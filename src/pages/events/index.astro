@@ -1,16 +1,23 @@
 ---
-/** 설명회 목록 껍데기(T0). docs/02 공통 메뉴 "설명회". */
+/**
+ * 설명회(docs/02 공통 메뉴, docs/04 6절).
+ * - /events/        : 다가오는 설명회 목록
+ * - /events/?id=…   : 빌드 이후 등록된 설명회의 상세(브라우저 조회). 빌드 때 있던 설명회는 /events/{id}/.
+ */
 import HubLayout from '../../layouts/HubLayout.astro';
 import PageHead from '../../components/common/PageHead.astro';
-import Section from '../../components/common/Section.astro';
-import SkeletonBlock from '../../components/common/SkeletonBlock.astro';
+import EventList from '../../components/hub/EventList.astro';
+import EventDetail from '../../components/hub/EventDetail.astro';
+import { getBuiltEvents } from '../../components/hub/events-build';
+import { getCenters } from '../../lib/centers';
 import { BRAND } from '../../lib/site';
+
+const centers = await getCenters();
+const builtIds = (await getBuiltEvents()).map((e) => e.id);
 ---
 
 <HubLayout title={`설명회 | ${BRAND}`} description="[설명회 페이지 설명 문구 — 확정 필요]">
   <PageHead title="설명회" />
-  <Section id="events" label="설명회 일정">
-    <SkeletonBlock height={240} />
-  </Section>
+  <EventList variant="page" centers={centers} builtIds={builtIds} />
+  <EventDetail centers={centers} />
 </HubLayout>
-

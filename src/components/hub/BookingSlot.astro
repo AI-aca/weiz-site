@@ -1,0 +1,23 @@
+---
+/**
+ * 임시 자리: T3 의 예약 양식(src/components/forms/BookingForm.astro, mode="hub")이 병합되면
+ * src/pages/index.astro 에서 이 컴포넌트 대신 <BookingForm mode="hub" /> 를 넣고 이 파일을 지운다.
+ * 양식 필드·동작은 docs/06 이 정하고 T3 가 만든다.
+ */
+---
+
+<div class="booking-slot">
+  <p>[예약 양식 — T3 예약 양식(BookingForm, 통합 메인용) 병합 후 이 자리에 들어갑니다]</p>
+</div>
+
+<style>
+  .booking-slot {
+    display: flex;
+    align-items: center;
+    min-height: 320px;
+    padding: 24px;
+    border: 1px dashed var(--c-input-border);
+    font-size: var(--fs-body);
+    color: var(--c-body);
+  }
+</style>

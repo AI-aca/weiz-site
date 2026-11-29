@@ -1,0 +1,187 @@
+---
+/**
+ * 설명회 상세(docs/04 6절).
+ * - event 를 주면(빌드 때 만든 /events/{id}/) 내용을 HTML 로 그린다. 제목은 h1.
+ * - event 가 없으면(/events/?id=…) 숨겨 두었다가 주소의 id 로 브라우저 조회해 채운다. 제목은 h2.
+ * 비어 있는 칸(장소·정원·내용)은 지어내지 않고 줄을 뺀다. 지난 설명회는 예약 버튼을 숨긴다.
+ */
+import Button from '../common/Button.astro';
+import type { Center } from '../../lib/centers';
+import { eventOwnerLabel, eventReserveHref, formatEventDate, type EventRow } from './hub-data';
+
+interface Props {
+  centers: readonly Pick<Center, 'id' | 'name'>[];
+  event?: EventRow;
+}
+
+const { centers, event } = Astro.props;
+const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
+const Heading = event ? 'h1' : 'h2';
+
+const isPast = event ? new Date(event.event_at).getTime() < Date.now() : false;
+---
+
+<article
+  id="event"
+  class="container detail"
+  aria-labelledby="event-title"
+  data-event-detail
+  data-mode={event ? 'static' : 'query'}
+  data-names={JSON.stringify(names)}
+  hidden={!event}
+>
+  <div data-found hidden={!event}>
+    <p class="detail__owner" data-f="owner">{event ? eventOwnerLabel(event.center_id, names) : ''}</p>
+    <Heading id="event-title" class="detail__title" data-f="title">{event?.title ?? '설명회'}</Heading>
+    <p class="detail__past" data-past hidden={!isPast}>지난 설명회입니다.</p>
+    <dl class="detail__facts">
+      <div>
+        <dt>일시</dt>
+        <dd data-f="date">{event ? formatEventDate(event.event_at, true) : ''}</dd>
+      </div>
+      <div data-row="location" hidden={!event?.location}>
+        <dt>장소</dt>
+        <dd data-f="location">{event?.location ?? ''}</dd>
+      </div>
+      <div data-row="capacity" hidden={!event?.capacity}>
+        <dt>정원</dt>
+        <dd data-f="capacity">{event?.capacity ? `${event.capacity}명` : ''}</dd>
+      </div>
+    </dl>
+    <p class="detail__body" data-f="body" hidden={!event?.body}>{event?.body ?? ''}</p>
+    <div class="detail__actions" data-reserve hidden={isPast}>
+      <Button href={event ? eventReserveHref(event) : '/reserve/?type=event'} data-reserve-link>설명회 참석 예약</Button>
+    </div>
+  </div>
+
+  <div class="detail__missing" data-missing hidden>
+    <p>설명회를 찾을 수 없습니다. 일정이 바뀌었거나 공개가 끝났을 수 있습니다.</p>
+  </div>
+
+  <p class="detail__loading" role="status" data-loading hidden>설명회 정보를 불러오는 중입니다.</p>
+
+  <a class="detail__back" href="/events/">
+    <span aria-hidden="true">←</span> 설명회 목록
+  </a>
+</article>
+
+<script>
+  import { eventOwnerLabel, eventReserveHref, fetchEvent, formatEventDate } from './hub-data';
+
+  const root = document.querySelector<HTMLElement>('[data-event-detail]');
+  const id = new URLSearchParams(location.search).get('id');
+
+  if (root && root.dataset.mode === 'query' && id) {
+    const names = JSON.parse(root.dataset.names ?? '{}') as Record<string, string>;
+    const q = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
+    const set = (field: string, value: string | null, row?: string) => {
+      q(`[data-f="${field}"]`).textContent = value ?? '';
+      if (row) q(`[data-row="${row}"]`).hidden = !value;
+    };
+
+    root.hidden = false;
+    q('[data-loading]').hidden = false;
+
+    fetchEvent(id).then((event) => {
+      q('[data-loading]').hidden = true;
+      if (!event) {
+        q('[data-missing]').hidden = false;
+        return;
+      }
+      set('owner', eventOwnerLabel(event.center_id, names));
+      set('title', event.title);
+      set('date', formatEventDate(event.event_at, true));
+      set('location', event.location, 'location');
+      set('capacity', event.capacity ? `${event.capacity}명` : null, 'capacity');
+      set('body', event.body);
+      q('[data-f="body"]').hidden = !event.body;
+
+      const past = new Date(event.event_at).getTime() < Date.now();
+      q('[data-past]').hidden = !past;
+      q('[data-reserve]').hidden = past;
+      q<HTMLAnchorElement>('[data-reserve-link]').href = eventReserveHref(event);
+
+      document.title = `${event.title} | ${document.title}`;
+      q('[data-found]').hidden = false;
+    });
+  }
+</script>
+
+<style>
+  .detail {
+    padding-bottom: var(--section-y);
+  }
+
+  .detail__owner {
+    font-size: 13px;
+    color: var(--c-accent);
+  }
+
+  .detail__title {
+    margin-top: 6px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: var(--fs-h2);
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+  }
+
+  .detail__past {
+    margin-top: 8px;
+    font-size: 14px;
+    color: var(--c-muted);
+  }
+
+  .detail__facts {
+    margin-top: 24px;
+    border-top: 1px solid var(--c-ink);
+  }
+
+  .detail__facts > div {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 12px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  .detail__facts dt {
+    font-size: 14px;
+    color: var(--c-muted);
+  }
+
+  .detail__facts dd {
+    font-size: var(--fs-body);
+  }
+
+  .detail__body {
+    max-width: 720px;
+    margin-top: 24px;
+    font-size: var(--fs-body-lg);
+    line-height: var(--lh-body);
+    color: var(--c-body);
+    white-space: pre-line;
+  }
+
+  .detail__actions {
+    margin-top: 32px;
+  }
+
+  .detail__missing,
+  .detail__loading {
+    padding: 18px 0;
+    border-top: 1px solid var(--c-ink);
+    border-bottom: 1px solid var(--c-line);
+    font-size: var(--fs-body);
+    color: var(--c-body);
+  }
+
+  .detail__back {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--tap);
+    margin-top: 24px;
+    font-size: 14px;
+  }
+</style>

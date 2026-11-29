@@ -1,0 +1,188 @@
+---
+/**
+ * 설명회 일정(docs/04 6절). 다가오는 설명회(event_at >= 지금)를 가까운 순으로.
+ * - variant="hub": 통합 메인 #events, 최대 3개 + "전체 일정 보기 →"
+ * - variant="page": /events 목록 전체. 주소에 ?id= 가 있으면 목록 대신 상세(EventDetail)가 보인다.
+ * 로딩 중에는 고정 높이 스켈레톤(CLS 방지), 없으면 안내 문구.
+ */
+import SkeletonBlock from '../common/SkeletonBlock.astro';
+import type { Center } from '../../lib/centers';
+
+interface Props {
+  variant: 'hub' | 'page';
+  centers: readonly Pick<Center, 'id' | 'name'>[];
+  /** 빌드 때 상세 페이지가 만들어진 설명회 id */
+  builtIds: readonly string[];
+}
+
+const { variant, centers, builtIds } = Astro.props;
+const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
+const limit = variant === 'hub' ? 3 : 0;
+---
+
+<section
+  id="events"
+  class:list={['container', 'events', `events--${variant}`]}
+  aria-labelledby="events-title"
+  data-event-list
+  data-variant={variant}
+  data-limit={limit}
+  data-names={JSON.stringify(names)}
+  data-built={JSON.stringify(builtIds)}
+>
+  {variant === 'hub' && <p class="eyebrow" lang="en">BRIEFING</p>}
+  <h2 id="events-title" class="events__title">{variant === 'hub' ? '설명회 일정' : '다가오는 설명회'}</h2>
+  <div data-holder>
+    <SkeletonBlock height={variant === 'hub' ? 252 : 336} label="설명회 일정을 불러오는 중" />
+  </div>
+  {
+    variant === 'hub' && (
+      <a class="events__more" href="/events/">
+        전체 일정 보기 <span aria-hidden="true">→</span>
+      </a>
+    )
+  }
+
+  <template data-tpl-list>
+    <ul class="events__list"></ul>
+  </template>
+  <template data-tpl-item>
+    <li>
+      <a class="events__item">
+        <span class="events__meta" data-f="meta"></span>
+        <span class="events__name" data-f="title"></span>
+        <span class="events__place" data-f="place"></span>
+      </a>
+    </li>
+  </template>
+  <template data-tpl-empty>
+    <p class="events__empty">
+      예정된 설명회가 없습니다. 예약 양식에서 '설명회 참석'으로 알림을 신청하세요.
+    </p>
+  </template>
+</section>
+
+<script>
+  import {
+    eventHref,
+    eventOwnerLabel,
+    fetchUpcomingEvents,
+    fillTemplate,
+    formatEventDate,
+    whenNear,
+  } from './hub-data';
+
+  const root = document.querySelector<HTMLElement>('[data-event-list]');
+  if (root) {
+    const isPage = root.dataset.variant === 'page';
+    if (isPage && new URLSearchParams(location.search).has('id')) {
+      // 상세 보기 주소: 목록은 숨기고 EventDetail 이 보인다.
+      root.hidden = true;
+    } else {
+      const names = JSON.parse(root.dataset.names ?? '{}') as Record<string, string>;
+      const built = new Set(JSON.parse(root.dataset.built ?? '[]') as string[]);
+      const limit = Number(root.dataset.limit) || undefined;
+      const holder = root.querySelector<HTMLElement>('[data-holder]')!;
+      const tpl = (name: string) => root.querySelector<HTMLTemplateElement>(`[data-tpl-${name}]`)!;
+
+      whenNear(root, async () => {
+        const events = await fetchUpcomingEvents(limit);
+        if (events.length === 0) {
+          holder.replaceChildren(fillTemplate(tpl('empty'), {}));
+          return;
+        }
+        const list = fillTemplate(tpl('list'), {});
+        const ul = list.querySelector('ul')!;
+        for (const e of events) {
+          const item = fillTemplate(tpl('item'), {
+            meta: `${eventOwnerLabel(e.center_id, names)} · ${formatEventDate(e.event_at)}`,
+            title: e.title,
+            place: isPage ? e.location : null,
+          });
+          item.querySelector<HTMLAnchorElement>('a')!.href = eventHref(e.id, built);
+          ul.append(item);
+        }
+        holder.replaceChildren(list);
+      });
+    }
+  }
+</script>
+
+<style>
+  .events {
+    padding-top: 64px;
+    padding-bottom: 48px;
+  }
+
+  .events--page {
+    padding-top: 0;
+    padding-bottom: var(--section-y);
+  }
+
+  .events__title {
+    margin: 10px 0 20px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: var(--fs-h2);
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+  }
+
+  .events--page .events__title {
+    margin-top: 0;
+    font-size: var(--fs-h3);
+  }
+
+  .events__list {
+    border-top: 1px solid var(--c-ink);
+    list-style: none;
+  }
+
+  .events__item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-height: 84px;
+    padding: 18px 0;
+    border-bottom: 1px solid var(--c-line);
+    text-decoration: none;
+  }
+
+  .events__meta {
+    font-size: 13px;
+    color: var(--c-accent);
+  }
+
+  .events__name {
+    font-size: 17px;
+    font-weight: 500;
+  }
+
+  .events__place {
+    font-size: 14px;
+    color: var(--c-muted);
+  }
+
+  .events__empty {
+    padding: 18px 0;
+    border-top: 1px solid var(--c-ink);
+    border-bottom: 1px solid var(--c-line);
+    font-size: var(--fs-body);
+    color: var(--c-body);
+  }
+
+  .events__more {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--tap);
+    margin-top: 8px;
+    font-size: 14px;
+  }
+
+  @media (min-width: 1024px) {
+    .events--hub {
+      padding-top: var(--section-y);
+    }
+  }
+</style>

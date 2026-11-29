@@ -1,0 +1,30 @@
+/**
+ * 빌드 때 설명회 목록을 읽어 상세 페이지(/events/{id}/)를 만든다(검색 노출용, docs/12).
+ * 빌드 이후 등록된 설명회는 /events/?id=… 에서 브라우저 조회로 보여 준다(hub-data.ts eventHref).
+ * Supabase 설정이 없거나 조회에 실패하면 빈 목록 → 상세 페이지를 만들지 않는다.
+ */
+import { getSupabase } from '../../lib/supabase';
+import { EVENT_COLUMNS, toEvent, type EventRow } from './hub-data';
+
+let cache: Promise<EventRow[]> | undefined;
+
+async function load(): Promise<EventRow[]> {
+  const sb = getSupabase();
+  if (!sb) return [];
+  const { data, error } = await sb
+    .from('events')
+    .select(EVENT_COLUMNS)
+    .eq('is_visible', true)
+    .order('event_at', { ascending: true });
+  if (error || !data) {
+    console.warn(`[events] 빌드 시 설명회 조회 실패 → 상세 페이지 없이 빌드 (${error?.message ?? '응답 없음'})`);
+    return [];
+  }
+  return data.map(toEvent);
+}
+
+/** 빌드 한 번에 한 번만 조회한다. */
+export function getBuiltEvents(): Promise<EventRow[]> {
+  cache ??= load();
+  return cache;
+}

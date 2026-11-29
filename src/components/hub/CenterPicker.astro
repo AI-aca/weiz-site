@@ -1,0 +1,225 @@
+---
+/**
+ * 센터 선택(docs/04 3절, 시안 #centers). 5개 행(모바일) → 5열(PC). 행 전체가 /[center]/ 링크.
+ * [내 위치에서 가까운 센터]: navigator.geolocation → 하버사인 거리 → 가까운 순 정렬 + "약 2.3km".
+ * 권한 거부·실패·좌표 미등록이면 원래 순서를 유지하고 짧은 안내만 보여 준다.
+ * 동 이름은 DB 칸이 없어 자리표시로 둔다.
+ */
+import type { Center } from '../../lib/centers';
+import { centerPath } from '../../lib/site';
+
+interface Props {
+  centers: readonly Pick<Center, 'id' | 'name' | 'lat' | 'lng' | 'subjects'>[];
+}
+
+const { centers } = Astro.props;
+const SUBJECT_LABEL = { math: '수학', science: '과학' } as const;
+---
+
+<section id="centers" class="container picker" aria-labelledby="centers-title" data-picker>
+  <p class="eyebrow" lang="en">CENTERS</p>
+  <div class="picker__head">
+    <h2 id="centers-title" class="picker__title">센터 선택</h2>
+    <button class="picker__locate" type="button" data-locate>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.8"></circle>
+        <path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="1.8"></path>
+      </svg>
+      내 위치에서 가까운 센터
+    </button>
+  </div>
+  <p class="picker__notice" role="status" data-notice></p>
+  <ul class="picker__list" data-list>
+    {
+      centers.map((c, index) => (
+        <li data-index={index} data-lat={c.lat ?? undefined} data-lng={c.lng ?? undefined}>
+          <a href={centerPath(c.id)}>
+            <span class="picker__text">
+              <span class="picker__name">{c.name}</span>
+              <span class="picker__meta">
+                {c.subjects.map((s) => SUBJECT_LABEL[s]).join(' · ')} · [동 이름]
+                <span class="picker__distance" data-distance></span>
+              </span>
+            </span>
+            <span class="picker__arrow" aria-hidden="true">
+              →
+            </span>
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+</section>
+
+<script>
+  import { distanceText, haversineKm } from './hub-data';
+
+  const root = document.querySelector<HTMLElement>('[data-picker]');
+  const button = root?.querySelector<HTMLButtonElement>('[data-locate]');
+  const notice = root?.querySelector<HTMLElement>('[data-notice]');
+  const list = root?.querySelector<HTMLElement>('[data-list]');
+
+  if (root && button && notice && list) {
+    const items = [...list.querySelectorAll<HTMLLIElement>('li')];
+    const coords = (li: HTMLLIElement) => {
+      const lat = Number(li.dataset.lat);
+      const lng = Number(li.dataset.lng);
+      return li.dataset.lat && li.dataset.lng && Number.isFinite(lat) && Number.isFinite(lng)
+        ? { lat, lng }
+        : null;
+    };
+
+    const say = (text: string) => {
+      notice.textContent = text;
+    };
+
+    button.addEventListener('click', () => {
+      if (!items.some(coords)) {
+        say('센터 위치 정보가 아직 등록되지 않아 거리순으로 정렬할 수 없습니다.');
+        return;
+      }
+      if (!('geolocation' in navigator)) {
+        say('이 브라우저에서는 위치를 확인할 수 없습니다.');
+        return;
+      }
+      button.disabled = true;
+      say('위치를 확인하는 중입니다.');
+      navigator.geolocation.getCurrentPosition(
+        ({ coords: me }) => {
+          const ranked = items.map((li) => {
+            const c = coords(li);
+            const km = c ? haversineKm(me.latitude, me.longitude, c.lat, c.lng) : Infinity;
+            const label = li.querySelector<HTMLElement>('[data-distance]');
+            if (label) label.textContent = Number.isFinite(km) ? ` · ${distanceText(km)}` : '';
+            return { li, km, index: Number(li.dataset.index) };
+          });
+          ranked.sort((a, b) => a.km - b.km || a.index - b.index);
+          list.append(...ranked.map((r) => r.li));
+          button.disabled = false;
+          say('가까운 순으로 정렬했습니다.');
+        },
+        () => {
+          button.disabled = false;
+          say('위치를 확인하지 못해 기본 순서로 보여 드립니다.');
+        },
+        { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 },
+      );
+    });
+  }
+</script>
+
+<style>
+  .picker {
+    padding-top: 64px;
+    padding-bottom: 64px;
+  }
+
+  .picker__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 10px 0 20px;
+  }
+
+  .picker__title {
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: var(--fs-h2);
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+  }
+
+  .picker__locate {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: var(--tap);
+    padding: 0 16px;
+    border: 1px solid var(--c-input-border);
+    background: transparent;
+    font-size: 14px;
+  }
+
+  .picker__locate svg {
+    color: var(--c-accent);
+  }
+
+  .picker__notice {
+    font-size: 13px;
+    color: var(--c-muted);
+  }
+
+  .picker__notice:not(:empty) {
+    margin: -8px 0 12px;
+  }
+
+  .picker__list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    border-top: 1px solid var(--c-ink);
+    list-style: none;
+  }
+
+  .picker__list a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    height: 100%;
+    min-height: 76px;
+    padding: 16px 4px;
+    border-bottom: 1px solid var(--c-line);
+    text-decoration: none;
+  }
+
+  .picker__text {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .picker__name {
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: 21px;
+    line-height: 1.3;
+  }
+
+  .picker__meta {
+    font-size: 13px;
+    color: var(--c-muted);
+  }
+
+  .picker__arrow {
+    font-size: 20px;
+    color: var(--c-accent);
+  }
+
+  @media (min-width: 1024px) {
+    .picker {
+      padding-top: var(--section-y);
+      padding-bottom: var(--section-y);
+    }
+
+    .picker__list {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+
+    .picker__list li + li a {
+      border-left: 1px solid var(--c-line);
+    }
+
+    .picker__list a {
+      align-items: flex-start;
+      flex-direction: column;
+      min-height: 160px;
+      padding: 20px 16px;
+    }
+
+    .picker__list li:first-child a {
+      padding-left: 4px;
+    }
+  }
+</style>
