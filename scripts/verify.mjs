@@ -7,6 +7,8 @@
  * 검사(폭 360·390·768·1024·1440 마다):
  *   응답 코드 · 섹션 id · 가로 스크롤 · 터치 영역 44px · 입력 글자 16px · axe 위반 · 콘솔 오류
  *   + prefers-reduced-motion 에서 opacity 0 / clip 으로 숨은 채 남는 요소
+ *   일반 모드는 진행 중인 유한한 Web Animations(첫 화면 모션·CSS 전환)가 끝난 최종 상태를 잰다(최대 3초).
+ *   무한 반복 애니메이션은 기다리지 않는다. 3초가 지나도 움직이는 요소가 있으면 실패로 보고한다.
  *
  * 옵션: --routes hub,center-songdo   --widths 360,1440   (일부만 빠르게 볼 때)
  *       --config 다른-경로.json                     (routes.json 대신 쓸 목록)
@@ -24,6 +26,7 @@ const PORT = Number(process.env.VERIFY_PORT ?? 4329);
 const BASE = `http://127.0.0.1:${PORT}`;
 const MIN_TAP = 44;
 const MIN_INPUT_FONT = 16;
+const MAX_ANIMATION_WAIT = 3000;
 
 const FIX = {
   status: '페이지가 기대한 응답 코드로 열리지 않습니다. 라우트 파일 위치·getStaticPaths·끝 슬래시 정책(docs/02)을 확인하세요.',
@@ -34,6 +37,8 @@ const FIX = {
   input: '입력칸 글자가 16px 보다 작으면 아이폰이 입력할 때 화면을 확대합니다. font-size: var(--fs-input) 을 쓰세요.',
   axe: '접근성 규칙 위반입니다. 아래 도움말 링크의 고치는 방법을 따르세요(진짜 <button>/<a href>/<label>, 대비 4.5:1, 아이콘 버튼 aria-label).',
   console: '브라우저 콘솔 오류가 있습니다. 스크립트 예외나 404 자원(경로·끝 슬래시)을 고치세요.',
+  animation:
+    '페이지를 연 뒤 3초가 지나도 끝나지 않는 애니메이션이 있습니다. 첫 화면 모션은 3초 안에 끝나게 하고(docs/10), 계속 도는 효과는 무한 반복(iterations: Infinity)으로 두세요.',
   reduced:
     '동작 줄이기(prefers-reduced-motion) 설정에서 숨은 채 남는 요소가 있습니다. 초기 숨김은 JS 가 붙인 클래스로만 하고, 동작 줄이기에서는 최종 상태(opacity: 1, clip-path: none)로 두세요(docs/10).',
 };
@@ -139,6 +144,40 @@ function inspectLayout({ minTap, minFont, sections, viewportWidth }) {
   return { overflow, tap, input, missing };
 }
 
+/**
+ * 페이지 안에서 실행: 진행 중(지연 포함)인 유한한 Web Animations 가 끝나길 기다린다.
+ * 시간 안에 끝나면 빈 배열, 넘기면 아직 움직이는 요소 목록.
+ */
+async function waitAnimations(timeout) {
+  const describe = (el) => {
+    if (!(el instanceof Element)) return '(대상 없음)';
+    let s = el.tagName.toLowerCase();
+    if (el.id) s += `#${el.id}`;
+    const cls = [...el.classList].filter((c) => !c.startsWith('astro-')).slice(0, 2);
+    if (cls.length) s += `.${cls.join('.')}`;
+    const text = (el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 30);
+    return text ? `${s} "${text}"` : s;
+  };
+  const running = () =>
+    document.getAnimations().filter((a) => {
+      if (a.playState !== 'running' && !a.pending) return false;
+      const end = a.effect?.getComputedTiming().endTime;
+      return typeof end === 'number' && Number.isFinite(end);
+    });
+  const deadline = performance.now() + timeout;
+  for (let list = running(); list.length; list = running()) {
+    const left = deadline - performance.now();
+    if (left <= 0) {
+      return list.slice(0, 10).map((a) => {
+        const name = a.animationName || a.transitionProperty || a.constructor.name;
+        return `${describe(a.effect?.target)} (${name}, 끝 ${Math.round(a.effect.getComputedTiming().endTime)}ms)`;
+      });
+    }
+    await Promise.race([Promise.allSettled(list.map((a) => a.finished)), new Promise((r) => setTimeout(r, left))]);
+  }
+  return [];
+}
+
 /** 페이지 안에서 실행: 동작 줄이기에서 opacity 0 · clip 으로 숨은 요소 */
 function inspectHidden() {
   const describe = (el) => {
@@ -229,6 +268,8 @@ async function main() {
           if (reduced) {
             fail(route, width, 'reduced', await page.evaluate(inspectHidden));
           } else {
+            // 모션이 끝난 최종 상태를 잰다(동작 줄이기 검사는 위에서 그대로).
+            fail(route, width, 'animation', await page.evaluate(waitAnimations, MAX_ANIMATION_WAIT));
             const expected = route.status ?? 200;
             if (response?.status() !== expected) {
               fail(route, width, 'status', [`응답 ${response?.status()} (기대 ${expected})`]);
