@@ -1,0 +1,54 @@
+# GitHub Pages 배포 — 수동 실행 전용.
+# 도메인·공개 여부가 정해지기 전이라 자동 트리거(push·schedule)는 두지 않는다.
+# 실행 전 준비(사람): 저장소 Settings → Pages → Source 를 "GitHub Actions" 로,
+#   Settings → Secrets and variables → Actions → Variables 에 PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_ANON_KEY, PUBLIC_SITE_URL.
+# 커스텀 도메인은 public/CNAME 으로 지정한다(도메인 확정 후, docs/02 "배포" 참고).
+name: Deploy (manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  ASTRO_TELEMETRY_DISABLED: '1'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: 빌드
+        env:
+          PUBLIC_SUPABASE_URL: ${{ vars.PUBLIC_SUPABASE_URL }}
+          PUBLIC_SUPABASE_ANON_KEY: ${{ vars.PUBLIC_SUPABASE_ANON_KEY }}
+          PUBLIC_SITE_URL: ${{ vars.PUBLIC_SITE_URL }}
+        run: npm run build
+      - name: 검사(빌드 결과 포함)
+        run: npm run check && node scripts/check/run.mjs --require-dist
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

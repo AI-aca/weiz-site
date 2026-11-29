@@ -1,0 +1,320 @@
+/**
+ * stylelint·eslint 로 표현하기 어려운 저장소 규칙(AGENTS.md)을 검사한다.
+ * 각 규칙은 (상대 경로, 파일 내용) → 위반 목록 을 돌려주는 순수 함수라서 selftest.mjs 가 예시 코드로 시험한다.
+ * 오류 문구는 "왜 금지인지 + 무엇으로 고칠지"를 담는다.
+ */
+import path from 'node:path';
+
+/** @typedef {{ line: number, message: string }} Finding */
+/** @typedef {{ id: string, scope: 'src' | 'both', applies: (file: string) => boolean, check: (file: string, text: string) => Finding[] }} Rule */
+
+const CODE_EXT = /\.(astro|ts|tsx|js|mjs|cjs)$/;
+const MARKUP_EXT = /\.(astro|html)$/;
+const TEXT_EXT = /\.(astro|html|ts|tsx|js|mjs|cjs|css|json|md|txt|xml|svg|webmanifest)$/;
+
+function lineOf(text, index) {
+  let line = 1;
+  for (let i = 0; i < index && i < text.length; i += 1) if (text.charCodeAt(i) === 10) line += 1;
+  return line;
+}
+
+/** 줄 번호가 유지되도록 구간을 공백으로 지운다(줄바꿈은 남긴다). */
+function blank(text, start, end) {
+  return text.slice(0, start) + text.slice(start, end).replace(/[^\n]/g, ' ') + text.slice(end);
+}
+
+/** .astro/.html 에서 프런트매터·<script>·<style> 을 지워 마크업만 남긴다. */
+export function markupOnly(file, text) {
+  let out = text;
+  if (file.endsWith('.astro')) {
+    const fm = /^\s*---\r?\n[\s\S]*?\r?\n---/.exec(out);
+    if (fm) out = blank(out, fm.index, fm.index + fm[0].length);
+  }
+  for (const re of [/<script\b[\s\S]*?<\/script>/gi, /<style\b[\s\S]*?<\/style>/gi]) {
+    let m;
+    while ((m = re.exec(out))) out = blank(out, m.index, m.index + m[0].length);
+  }
+  return out;
+}
+
+/** 속성 값 목록: name="v" | name='v' | name={expr}(중괄호 균형 맞춤). */
+export function attributes(markup, names) {
+  const result = [];
+  const re = new RegExp(`(?<![\\w-])(${names.join('|')})\\s*=\\s*`, 'gi');
+  let m;
+  while ((m = re.exec(markup))) {
+    const start = re.lastIndex;
+    const open = markup[start];
+    let value = null;
+    let end = start;
+    if (open === '"' || open === "'") {
+      end = markup.indexOf(open, start + 1);
+      if (end < 0) continue;
+      value = markup.slice(start + 1, end);
+    } else if (open === '{') {
+      let depth = 0;
+      for (end = start; end < markup.length; end += 1) {
+        if (markup[end] === '{') depth += 1;
+        else if (markup[end] === '}' && --depth === 0) break;
+      }
+      value = markup.slice(start + 1, end);
+    }
+    if (value !== null) result.push({ name: m[1].toLowerCase(), value, index: start, expression: open === '{' });
+    re.lastIndex = end + 1;
+  }
+  return result;
+}
+
+const HEX = /#[0-9a-fA-F]{3,8}\b/;
+// 숫자 뒤 또는 템플릿 값(${…}) 뒤에 붙은 rem
+const REM = /(?:\d|\})rem\b/;
+const COLOR_FN = /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\s*\(/i;
+const COLOR_REASON =
+  '본사 CI 수령 시 src/styles/tokens.css 의 값만 바꿔 전체 색을 바꾸기 위해서입니다. var(--c-…) 토큰(SVG 는 currentColor)을 쓰세요.';
+
+/** @type {Rule[]} */
+export const rules = [
+  {
+    id: 'inline-color-unit',
+    scope: 'src',
+    applies: (f) => f.startsWith('src/') && MARKUP_EXT.test(f),
+    check(file, text) {
+      const findings = [];
+      const markup = markupOnly(file, text);
+      const colorAttrs = ['style', 'fill', 'stroke', 'color', 'stop-color', 'flood-color', 'lighting-color', 'bgcolor'];
+      for (const attr of attributes(markup, colorAttrs)) {
+        // 따옴표로 쓴 style 속성은 stylelint(postcss-html)가 검사한다. 여기서는 {식} 형태만 본다.
+        if (attr.name === 'style' && !attr.expression) continue;
+        const line = lineOf(markup, attr.index);
+        if (HEX.test(attr.value)) {
+          findings.push({ line, message: `${attr.name} 속성에 hex 색상을 쓸 수 없습니다. ${COLOR_REASON}` });
+        } else if (COLOR_FN.test(attr.value)) {
+          findings.push({ line, message: `${attr.name} 속성에 색 함수(rgb 등)를 쓸 수 없습니다. ${COLOR_REASON}` });
+        }
+        if (attr.name === 'style' && REM.test(attr.value)) {
+          findings.push({
+            line,
+            message: 'style 속성에 rem 단위를 쓸 수 없습니다. 저장소 소유자 규칙으로 크기는 px 로 통일합니다. px 값을 쓰세요.',
+          });
+        }
+      }
+      return findings;
+    },
+  },
+  {
+    id: 'script-style-color',
+    scope: 'src',
+    applies: (f) => f.startsWith('src/') && CODE_EXT.test(f),
+    check(_file, text) {
+      const findings = [];
+      text.split('\n').forEach((lineText, i) => {
+        if (/\.style\b/.test(lineText) && (HEX.test(lineText) || COLOR_FN.test(lineText))) {
+          findings.push({ line: i + 1, message: `스크립트로 넣는 스타일에 색을 직접 쓸 수 없습니다. ${COLOR_REASON}` });
+        }
+        if (/\.style\b/.test(lineText) && REM.test(lineText)) {
+          findings.push({ line: i + 1, message: '스크립트로 넣는 스타일에 rem 단위를 쓸 수 없습니다. px 를 쓰세요.' });
+        }
+      });
+      return findings;
+    },
+  },
+  {
+    id: 'media-max-width-script',
+    scope: 'src',
+    applies: (f) => f.startsWith('src/') && CODE_EXT.test(f),
+    check(_file, text) {
+      const findings = [];
+      const re = /matchMedia\(\s*[`'"][^`'"]*(max-width|width\s*<)/g;
+      let m;
+      while ((m = re.exec(text))) {
+        findings.push({
+          line: lineOf(text, m.index),
+          message:
+            'matchMedia 에 max-width 조건을 쓸 수 없습니다. 모바일 기본 + min-width 확장 구조(docs/09)를 지키기 위해서입니다. (min-width: 1024px) 처럼 넓은 화면 조건으로 뒤집어 쓰세요.',
+        });
+      }
+      return findings;
+    },
+  },
+  {
+    id: 'viewport-zoom',
+    scope: 'both',
+    applies: (f) => (f.startsWith('src/') && TEXT_EXT.test(f)) || (f.startsWith('dist/') && /\.html$/.test(f)),
+    check(_file, text) {
+      const findings = [];
+      const re = /user-scalable\s*=\s*(no|0)|maximum-scale/gi;
+      let m;
+      while ((m = re.exec(text))) {
+        findings.push({
+          line: lineOf(text, m.index),
+          message: `viewport 에 "${m[0]}" 를 쓸 수 없습니다. 핀치 확대를 막으면 저시력 사용자가 글을 읽지 못합니다(docs/09). width=device-width, initial-scale=1, viewport-fit=cover 만 쓰세요.`,
+        });
+      }
+      return findings;
+    },
+  },
+  {
+    id: 'no-service-role',
+    scope: 'both',
+    applies: (f) => /^(src|public|dist)\//.test(f) && TEXT_EXT.test(f),
+    check(_file, text) {
+      const findings = [];
+      const re = /service[_-]?role/gi;
+      let m;
+      while ((m = re.exec(text))) {
+        findings.push({
+          line: lineOf(text, m.index),
+          message:
+            '"service_role" 이 프런트엔드 파일에 있습니다. 이 키는 RLS 를 우회하므로 브라우저나 공개 저장소에 들어가면 DB 전체가 노출됩니다. anon key(PUBLIC_SUPABASE_ANON_KEY)만 쓰고, 관리 작업은 Supabase Edge Function 으로 옮기세요. 설명 주석이라도 단어를 빼 주세요(검사가 구분하지 못합니다).',
+        });
+      }
+      return findings;
+    },
+  },
+  {
+    id: 'area-imports',
+    scope: 'src',
+    applies: (f) => f.startsWith('src/') && CODE_EXT.test(f),
+    check(file, text) {
+      const findings = [];
+      for (const { spec, index } of importSpecifiers(text)) {
+        const target = resolveSpecifier(file, spec);
+        if (!target) continue;
+        const problem = areaViolation(file, target);
+        if (problem) findings.push({ line: lineOf(text, index), message: `"${spec}" ${problem}` });
+      }
+      return findings;
+    },
+  },
+  {
+    id: 'banned-phrases',
+    scope: 'both',
+    applies: (f) =>
+      (f.startsWith('src/') && TEXT_EXT.test(f)) || (f.startsWith('dist/') && /\.(html|js)$/.test(f)),
+    check(_file, text) {
+      const findings = [];
+      for (const phrase of BANNED_PHRASES) {
+        phrase.re.lastIndex = 0;
+        let m;
+        while ((m = phrase.re.exec(text))) {
+          findings.push({ line: lineOf(text, m.index), message: `"${m[0]}" — ${phrase.why}` });
+        }
+      }
+      return findings;
+    },
+  },
+  {
+    id: 'trailing-slash',
+    scope: 'src',
+    applies: (f) => f.startsWith('src/') && CODE_EXT.test(f),
+    check(_file, source) {
+      const findings = [];
+      const re = /(?<![\w-])href(?:\s*=\s*|\s*:\s*)(?:\{\s*)?(["'`])(\/[^"'`]*)/g;
+      let m;
+      while ((m = re.exec(source))) {
+        const raw = m[2];
+        const quote = m[1];
+        let candidate = raw;
+        if (quote === '`') {
+          const dyn = raw.indexOf('${');
+          if (dyn >= 0) {
+            const beforeDyn = raw.slice(0, dyn);
+            if (!/[?#]/.test(beforeDyn)) continue;
+            candidate = beforeDyn;
+          }
+        }
+        const pathPart = candidate.split(/[?#]/)[0];
+        if (pathPart === '' || pathPart === '/' || pathPart.startsWith('//')) continue;
+        const last = pathPart.split('/').pop() ?? '';
+        if (pathPart.endsWith('/') || last.includes('.')) continue;
+        findings.push({
+          line: lineOf(source, m.index),
+          message: `내부 링크 "${candidate}" 끝에 슬래시가 없습니다. 끝 슬래시 정책(docs/02: trailingSlash "always")과 다르면 GitHub Pages 에서 한 번 더 이동(301)하고 미리보기에서는 404 가 납니다. "${pathPart}/" 로 쓰세요.`,
+        });
+      }
+      return findings;
+    },
+  },
+];
+
+// ── 금지 문구 ─────────────────────────────────────────────
+
+const flexible = (s) => new RegExp(s.split('').map((ch) => (ch === ' ' ? '\\s*' : ch)).join(''), 'g');
+
+const BANNED_PHRASES = [
+  {
+    re: flexible('상담은 원장이 직접 합니다'),
+    why: '이전 시안에서 삭제된 문구입니다(docs/11 6절, 사실 확인 안 됨). [자리표시]로 두고 원장님 확정 문구를 받으세요.',
+  },
+  {
+    re: flexible('원장이 매 학기 직접 반을 편성합니다'),
+    why: '이전 시안에서 삭제된 문구입니다(docs/11 6절, 사실 확인 안 됨). [자리표시]로 두고 원장님 확정 문구를 받으세요.',
+  },
+  {
+    re: /최강|압도적|독보적/g,
+    why: '과장 형용사는 쓰지 않습니다(docs/11 6절, 학원법 과대광고 위험). 사실을 담은 짧은 문장으로 바꾸세요.',
+  },
+  {
+    re: /(?<![0-9])1위|최다|최고/g,
+    why: '비교·최상급 표현은 객관적 근거 없이 쓸 수 없습니다(docs/11 4절, 학원법 제17조 과대광고). 표현을 빼거나, 근거 자료가 있으면 원장님 확인을 받은 뒤 이 규칙(scripts/check/rules.mjs)을 고치는 PR 로 예외를 등록하세요.',
+  },
+];
+
+// ── 영역 간 import ────────────────────────────────────────
+
+export function importSpecifiers(text) {
+  const out = [];
+  const re =
+    /(?:\bimport\s+(?:type\s+)?(?:[\w*{}\s,]+?\s+from\s+)?|\bexport\s+(?:type\s+)?[\w*{}\s,]+?\s+from\s+|\bimport\s*\(\s*)(["'])([^"'\n]+)\1/g;
+  let m;
+  while ((m = re.exec(text))) out.push({ spec: m[2], index: m.index });
+  return out;
+}
+
+/** 저장소 기준 상대 경로(posix)로 바꾼다. 패키지 import 는 null. */
+export function resolveSpecifier(file, spec) {
+  if (spec.startsWith('.')) return path.posix.normalize(path.posix.join(path.posix.dirname(file), spec));
+  if (spec.startsWith('/src/')) return spec.slice(1);
+  if (spec.startsWith('src/')) return spec;
+  return null;
+}
+
+const AREAS = ['hub', 'center', 'forms', 'admin'];
+
+function areaOf(file) {
+  const m = /^src\/components\/([^/]+)\//.exec(file);
+  if (m && AREAS.includes(m[1])) return m[1];
+  if (/^src\/lib\/admin\//.test(file)) return 'admin';
+  return null;
+}
+
+/** forms 의 공개 컴포넌트 = src/components/forms/ 바로 아래 파일. 하위 폴더는 forms 내부용. */
+function isPublicForms(target) {
+  return /^src\/components\/forms\/[^/]+$/.test(target);
+}
+
+function areaViolation(file, target) {
+  const from = areaOf(file);
+  const to = areaOf(target);
+  if (!to || from === to) return null;
+
+  const fix =
+    '공용으로 쓸 것은 src/components/common 또는 src/lib 에 두세요(공용 파일 변경은 PR 설명에 이유를 적고 별도 커밋).';
+
+  if (to === 'forms' && (from === 'hub' || from === 'center' || (!from && file.startsWith('src/pages/')))) {
+    if (isPublicForms(target)) return null;
+    return `는 forms 내부 파일입니다. 다른 영역은 src/components/forms/ 바로 아래의 공개 컴포넌트(예: BookingForm.astro)만 import 할 수 있습니다. 내부 구현이 바뀌어도 다른 작업이 깨지지 않게 하기 위해서입니다.`;
+  }
+
+  if (!from) {
+    if (file.startsWith('src/pages/')) {
+      if (to === 'admin' && !file.startsWith('src/pages/admin/')) {
+        return `는 관리자 영역입니다. 방문자 페이지에 관리자 코드가 섞이면 관리자 기능이 공개 번들에 실립니다. 관리자 코드는 src/pages/admin/** 에서만 쓰세요.`;
+      }
+      return null;
+    }
+    return `는 ${to} 영역 파일입니다. 공용 코드(layouts·components/common·lib)가 특정 영역에 기대면 병렬 작업끼리 엉킵니다. 영역 컴포넌트는 페이지에서 조립하세요.`;
+  }
+
+  return `는 ${to} 영역 파일이라 ${from} 영역에서 import 할 수 없습니다. 작업(T1~T5)별 폴더가 서로 기대지 않아야 병렬 작업이 충돌하지 않습니다(AGENTS.md 3절). ${fix}`;
+}

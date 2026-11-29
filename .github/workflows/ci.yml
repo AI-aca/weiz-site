@@ -1,0 +1,62 @@
+# PR 마다 실행: 폴더 소유권 → 정적 검사 → 빌드 → 빌드 결과 검사 → 화면 검사(verify)
+# 결과(verify 캡처·보고서, 자리표시 목록)는 실행 페이지의 Artifacts 에서 받는다.
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  ASTRO_TELEMETRY_DISABLED: '1'
+
+jobs:
+  ownership:
+    name: 폴더 소유권 (t1~t7 브랜치)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: 소유권 검사
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: node scripts/check-ownership.mjs
+
+  quality:
+    name: check · build · verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Playwright 브라우저 설치
+        run: npx playwright install --with-deps chromium
+      # 비밀값 없이 빌드한다(centers 는 폴백 JSON). PR 에서 실제 DB 를 읽지 않는다.
+      - name: 빌드
+        run: npm run build
+      - name: 정적 검사 + 빌드 결과 검사
+        run: npm run check && node scripts/check/run.mjs --require-dist
+      - name: 화면 검사
+        run: npm run verify
+      - name: 자리표시 목록
+        if: always()
+        run: npm run placeholders
+      - name: 결과 올리기
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports
+          path: reports/
+          if-no-files-found: ignore
