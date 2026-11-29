@@ -1,0 +1,94 @@
+/**
+ * 폴더 소유권 표(AGENTS.md 3절)와 판정 함수. git 에 기대지 않는 순수 함수라서
+ * scripts/check-ownership.mjs(CI)와 scripts/check/selftest.mjs(자가 시험)가 함께 쓴다.
+ * 표를 바꾸면 AGENTS.md 3절도 함께 고친다.
+ */
+
+/** @type {Record<string, { name: string, owns: RegExp[], attributeOnly?: RegExp }>} */
+export const TASKS = {
+  t1: {
+    name: 'T1 통합 메인',
+    owns: [
+      /^src\/pages\/index\.astro$/,
+      /^src\/components\/hub\//,
+      /^src\/pages\/results\//,
+      /^src\/pages\/events\//,
+    ],
+  },
+  t2: {
+    name: 'T2 센터 페이지',
+    owns: [/^src\/pages\/\[center\]\//, /^src\/components\/center\//, /^src\/data\/roadmap\.json$/],
+  },
+  t3: {
+    name: 'T3 예약 폼',
+    owns: [
+      /^src\/components\/forms\//,
+      /^src\/lib\/booking\.ts$/,
+      /^src\/pages\/reserve\//,
+      /^src\/pages\/privacy\//,
+    ],
+  },
+  t4: {
+    name: 'T4 관리자',
+    owns: [
+      /^src\/pages\/admin\//,
+      /^src\/components\/admin\//,
+      /^src\/lib\/admin\//,
+      /^supabase\/storage-policies\.sql$/,
+      /^supabase\/functions\/invite-admin\//,
+      /^docs\/07-database-and-security\.md$/,
+    ],
+  },
+  t5: {
+    name: 'T5 SEO',
+    owns: [/^src\/components\/seo\//, /^public\/robots\.txt$/, /^astro\.config\.(mjs|ts|js)$/],
+  },
+  t6: {
+    name: 'T6 모션',
+    owns: [/^src\/lib\/motion\.ts$/],
+    // 그 밖의 .astro 파일은 data-motion 속성만 더하거나 뺄 수 있다.
+    attributeOnly: /^src\/.*\.astro$/,
+  },
+  t7: { name: 'T7 QA', owns: [/^QA-REPORT\.md$/] },
+};
+
+/** 모든 작업이 늘려 쓰는 공동 목록 */
+export const COMMON_EDITABLE = [/^verify\/routes\.json$/];
+
+/** 바꾸려면 PR 설명에 이유가 필요한 공용 파일 */
+export const SHARED = [
+  /^src\/layouts\//,
+  /^src\/components\/common\//,
+  /^src\/styles\//,
+  /^src\/lib\/supabase\.ts$/,
+  /^src\/lib\/centers\.ts$/,
+  /^src\/lib\/site\.ts$/,
+  /^package(-lock)?\.json$/,
+];
+
+/** 브랜치 이름 → 작업 키(t1~t7). 마지막 경로 조각이 t1~t7 로 시작해야 한다. 아니면 null. */
+export function taskKeyOf(branch) {
+  const match = /^t([1-7])(?:[-_]|$)/i.exec(branch.split('/').pop() ?? '');
+  return match ? `t${match[1]}` : null;
+}
+
+/**
+ * 변경 파일 하나를 판정한다.
+ * @param {string} taskKey
+ * @param {string} file 저장소 기준 경로
+ * @param {() => boolean} [motionOnly] T6 의 attributeOnly 파일일 때 data-motion 만 바뀌었는지 알려 주는 함수
+ * @returns {'own' | 'shared' | 'outside'}
+ */
+export function classify(taskKey, file, motionOnly = () => false) {
+  const task = TASKS[taskKey];
+  if (task.owns.some((re) => re.test(file)) || COMMON_EDITABLE.some((re) => re.test(file))) return 'own';
+  if (task.attributeOnly?.test(file) && motionOnly()) return 'own';
+  if (SHARED.some((re) => re.test(file))) return 'shared';
+  return 'outside';
+}
+
+/** PR 설명에 "## 공용 파일 변경 이유" 절과 (주석이 아닌) 내용이 있는지 */
+export function hasSharedReason(body) {
+  const m = /^##\s*공용 파일 변경 이유\s*$([\s\S]*?)(?=^##\s|(?![\s\S]))/m.exec(body ?? '');
+  return Boolean(m && m[1].replace(/<!--[\s\S]*?-->/g, '').trim());
+}

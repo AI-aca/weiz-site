@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import stylelint from 'stylelint';
 import { ESLint } from 'eslint';
 import { rules } from './rules.mjs';
+import { classify, hasSharedReason, taskKeyOf } from './ownership.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -129,8 +130,76 @@ for (const c of cases) {
   }
 }
 
+
+// ── 폴더 소유권 (scripts/check/ownership.mjs, CI 의 check-ownership 이 사용) ──
+/** @type {{ branch: string, file: string, expect: 'own' | 'shared' | 'outside', motionOnly?: boolean }[]} */
+const ownershipCases = [
+  { branch: 'AI-aca/t1-hub', file: 'src/pages/index.astro', expect: 'own' },
+  { branch: 'AI-aca/t1-hub', file: 'src/components/hub/Hero.astro', expect: 'own' },
+  { branch: 'AI-aca/t1-hub', file: 'src/pages/results/index.astro', expect: 'own' },
+  { branch: 'AI-aca/t1-hub', file: 'src/pages/events/[id].astro', expect: 'own' },
+  { branch: 'AI-aca/t1-hub', file: 'src/pages/privacy/index.astro', expect: 'outside' },
+  { branch: 'AI-aca/t1-hub', file: 'src/components/center/About.astro', expect: 'outside' },
+  { branch: 'AI-aca/t1-hub', file: 'src/components/common/Button.astro', expect: 'shared' },
+  { branch: 't1-hub', file: 'verify/routes.json', expect: 'own' },
+  { branch: 'AI-aca/t2-center', file: 'src/pages/[center]/timetable.astro', expect: 'own' },
+  { branch: 'AI-aca/t2-center', file: 'src/data/roadmap.json', expect: 'own' },
+  { branch: 'AI-aca/t2-center', file: 'src/pages/results/index.astro', expect: 'outside' },
+  { branch: 'AI-aca/t3-forms', file: 'src/pages/privacy/index.astro', expect: 'own' },
+  { branch: 'AI-aca/t3-forms', file: 'src/pages/reserve/index.astro', expect: 'own' },
+  { branch: 'feature/t3_forms', file: 'src/components/forms/BookingForm.astro', expect: 'own' },
+  { branch: 'AI-aca/t3-forms', file: 'src/pages/events/index.astro', expect: 'outside' },
+  { branch: 'AI-aca/t4-admin', file: 'src/pages/privacy/index.astro', expect: 'outside' },
+  { branch: 'AI-aca/t4-admin', file: 'supabase/storage-policies.sql', expect: 'own' },
+  { branch: 'AI-aca/t5-seo', file: 'package.json', expect: 'shared' },
+  { branch: 'AI-aca/t6-motion', file: 'src/components/hub/Hero.astro', expect: 'own', motionOnly: true },
+  { branch: 'AI-aca/t6-motion', file: 'src/components/hub/Hero.astro', expect: 'outside', motionOnly: false },
+  { branch: 'AI-aca/t7-qa', file: 'QA-REPORT.md', expect: 'own' },
+];
+let ownershipTotal = 0;
+for (const c of ownershipCases) {
+  ownershipTotal += 1;
+  const key = taskKeyOf(c.branch);
+  const got = key ? classify(key, c.file, () => Boolean(c.motionOnly)) : '(작업 브랜치 아님)';
+  if (got !== c.expect) {
+    failed += 1;
+    console.error(`✗ [ownership] ${c.branch} · ${c.file}: 기대 ${c.expect}, 결과 ${got}`);
+  } else {
+    console.log(`✓ [ownership] ${c.branch} · ${c.file} → ${got}`);
+  }
+}
+const branchCases = [
+  ['AI-aca/t0-scaffold', null],
+  ['main', null],
+  ['t12-x', null],
+  ['AI-aca/t2-center', 't2'],
+  ['T7', 't7'],
+];
+for (const [branch, expect] of branchCases) {
+  ownershipTotal += 1;
+  const got = taskKeyOf(branch);
+  if (got !== expect) {
+    failed += 1;
+    console.error(`✗ [ownership] 브랜치 ${branch}: 기대 ${expect}, 결과 ${got}`);
+  } else console.log(`✓ [ownership] 브랜치 ${branch} → ${got}`);
+}
+const reasonCases = [
+  ['## 바꾼 것\n- x', false],
+  ['## 공용 파일 변경 이유\n버튼 크기 변형이 필요함\n## 확인 방법', true],
+  ['## 공용 파일 변경 이유\n<!-- 여기에 -->\n## 확인', false],
+  ['## 공용 파일 변경 이유\n마지막 절이어도 내용이 있으면 통과', true],
+];
+for (const [body, expect] of reasonCases) {
+  ownershipTotal += 1;
+  if (hasSharedReason(body) !== expect) {
+    failed += 1;
+    console.error(`✗ [ownership] 공용 파일 이유 판정 오류: ${JSON.stringify(body)}`);
+  } else console.log(`✓ [ownership] 공용 파일 이유 ${expect ? '있음' : '없음'}`);
+}
+
+const total = cases.length + ownershipTotal;
 if (failed) {
-  console.error(`\n자가 시험 실패 ${failed}/${cases.length}`);
+  console.error(`\n자가 시험 실패 ${failed}/${total}`);
   process.exit(1);
 }
-console.log(`\n자가 시험 통과 ${cases.length}/${cases.length}`);
+console.log(`\n자가 시험 통과 ${total}/${total}`);

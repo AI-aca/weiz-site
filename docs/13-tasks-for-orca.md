@@ -72,12 +72,14 @@ HANDOFF.md, AGENTS.md, docs/02, docs/03, docs/09 를 읽고 프로젝트 뼈대�
 
 ```
 HANDOFF.md, AGENTS.md, docs/03, docs/04, docs/09, docs/11 을 읽고 design/reference/Hub.dc.html 시안을 기준으로
-src/pages/index.astro 와 src/components/hub/** 만 수정해서 통합 메인을 구현하라.
+src/pages/index.astro, src/components/hub/**, src/pages/results/**, src/pages/events/** 만 수정해서
+통합 메인과 합격 실적(/results)·설명회(/events) 페이지를 구현하라.
 
 - 섹션 순서·문구·동작은 docs/04 그대로. 확인되지 않은 문구는 [자리표시] 유지.
 - 실적: results_total(연도 칩), 값 없으면 '—', 각주 필수.
 - 센터 선택: 5개 링크 + '내 위치에서 가까운 센터'(geolocation, 하버사인, 실패 시 조용히 원래 순서).
 - 설명회·대표 후기: Supabase 조회, 로딩 중 고정 높이 스켈레톤.
+- /results: 통합·센터별 실적(?center=songdo 로 필터, docs/02), 각주 필수. /events: 설명회 목록과 상세(/events/[id], docs/04 6절).
 - 예약 양식 자리는 T3의 <BookingForm mode="hub" /> 를 import 하는 자리만 만들고, 없으면 임시 placeholder 컴포넌트.
 - 모바일 먼저. 360/390/768/1024/1440 스크린샷을 PR에 첨부.
 완료 조건: docs/09 체크리스트 중 레이아웃·터치·대비 항목 통과, 콘솔 에러 없음.
@@ -107,13 +109,14 @@ src/pages/[center]/** 와 src/components/center/** 만 수정해서 센터 메�
 ## T3 예약 · 수강신청 폼
 
 ```
-HANDOFF.md, AGENTS.md, docs/06, docs/07, docs/11 을 읽고 src/components/forms/**, src/lib/booking.ts, src/pages/reserve/** 만 수정하라.
+HANDOFF.md, AGENTS.md, docs/06, docs/07, docs/11 을 읽고 src/components/forms/**, src/lib/booking.ts, src/pages/reserve/**, src/pages/privacy/** 만 수정하라.
 
 - <BookingForm mode="hub|center" centerId?> : docs/06 A의 필드·검증·동의문(센터 법인명 동적 표시, 아코디언).
 - <ApplicationForm courseId> : docs/06 B.
 - supabase .insert() 만 사용(.select() 금지). 성공/실패 화면, 전송 중 비활성.
 - 스팸 1단계: 허니팟 + 3초 미만 제출 차단 + 1분 재제출 차단.
 - /reserve?center=&type= 쿼리로 미리 선택된 독립 예약 페이지.
+- /privacy: 개인정보처리방침 페이지(docs/11 2절, 공통 + 센터별 섹션 /privacy/#songdo). 문안은 원장님 확정본 전까지 [자리표시].
 - 입력칸 16px, 높이 52px, tel/inputmode/autocomplete 지정, 첫 오류 칸 포커스.
 완료 조건: 로컬 Supabase(또는 개발 프로젝트)에서 anon 제출 성공, anon 조회는 실패함을 테스트로 확인, 키보드만으로 제출 가능.
 ```

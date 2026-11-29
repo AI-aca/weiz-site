@@ -42,9 +42,9 @@
 | 작업 | 수정 가능한 경로 |
 |---|---|
 | T0 스캐폴드 | 전체 (먼저 끝내고 병합) |
-| T1 통합 메인 | `src/pages/index.astro`, `src/components/hub/**` |
+| T1 통합 메인 | `src/pages/index.astro`, `src/components/hub/**`, `src/pages/results/**`, `src/pages/events/**` |
 | T2 센터 페이지 | `src/pages/[center]/**`, `src/components/center/**`, `src/data/roadmap.json`(docs/05) |
-| T3 예약 폼 | `src/components/forms/**`, `src/lib/booking.ts`, `src/pages/reserve/**` |
+| T3 예약 폼 | `src/components/forms/**`, `src/lib/booking.ts`, `src/pages/reserve/**`, `src/pages/privacy/**` |
 | T4 관리자 | `src/pages/admin/**`, `src/components/admin/**`, `src/lib/admin/**`, `supabase/storage-policies.sql`, `supabase/functions/invite-admin/**`, `docs/07`(docs/13 T4) |
 | T5 SEO | `src/components/seo/**`, `public/robots.txt`, `astro.config.*`의 sitemap 설정 |
 | T6 모션 | `src/lib/motion.ts`, 각 섹션에 `data-motion` 속성 추가만 |
@@ -53,7 +53,7 @@
 
 - 공용 파일(`src/layouts/**`, `src/components/common/**`, `src/styles/**`, `src/lib/supabase.ts`, `src/lib/centers.ts`, `src/lib/site.ts`, `package.json`)은 **T0 이후 수정하지 않는다.** 꼭 필요하면 PR 설명에 `## 공용 파일 변경 이유` 절을 쓰고 별도 커밋으로 분리한다.
 - 영역끼리 import 하지 않는다: `components/hub` · `center` · `forms` · `admin` 은 서로 기대지 않고 공용(`components/common`, `lib`)만 쓴다. 예외로 페이지·hub·center 는 `components/forms/` **바로 아래 파일**(공개 컴포넌트, 예: `BookingForm.astro`)을 import 할 수 있다. forms 의 하위 폴더는 forms 내부용이다. (검사됨)
-- 브랜치 이름의 마지막 부분을 `t1-…` ~ `t7-…`로 시작하면(예: `AI-aca/t2-center`) CI가 위 표 밖 파일 변경을 실패 처리한다. 표는 `scripts/check-ownership.mjs`와 같이 고친다.
+- 브랜치 이름의 마지막 부분을 `t1-…` ~ `t7-…`로 시작하면(예: `AI-aca/t2-center`) CI가 위 표 밖 파일 변경을 실패 처리한다. 표는 `scripts/check/ownership.mjs`(자가 시험 포함)와 같이 고친다.
 
 ## 4. 커밋 · PR 규칙
 
