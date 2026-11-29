@@ -2,6 +2,7 @@
  * 브라우저 전용 화면 도우미. 관리자가 입력한 값은 전부 textContent 로 넣는다(HTML 해석 금지, XSS 방지).
  * 카드 모양은 각 컴포넌트의 <template> 마크업에 두고(스타일이 그대로 적용되도록) 여기서 복제해 채운다.
  */
+import { afterFirstScreen } from '../../../lib/lazy-data';
 import { linkifyParts, safeHttpUrl } from './format';
 
 /** <template data-tpl="name"> 의 첫 요소를 복제한다. */
@@ -78,22 +79,27 @@ export function renderAttachment(
   return true;
 }
 
-/** 요소가 화면 가까이 오면 한 번 실행(docs/09: 섹션이 가까워질 때 조회). */
+/**
+ * 요소가 화면 가까이 오면 한 번 실행(docs/09: 섹션이 가까워질 때 조회).
+ * 첫 화면(글꼴·히어로)을 다 받은 뒤부터 지켜본다(src/lib/lazy-data.ts).
+ */
 export function whenNear(el: Element, run: () => void, margin = '400px 0px'): void {
-  if (!('IntersectionObserver' in window)) {
-    run();
-    return;
-  }
-  const io = new IntersectionObserver(
-    (entries) => {
-      if (entries.some((e) => e.isIntersecting)) {
-        io.disconnect();
-        run();
-      }
-    },
-    { rootMargin: margin },
-  );
-  io.observe(el);
+  void afterFirstScreen().then(() => {
+    if (!('IntersectionObserver' in window)) {
+      run();
+      return;
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          io.disconnect();
+          run();
+        }
+      },
+      { rootMargin: margin },
+    );
+    io.observe(el);
+  });
 }
 
 /** 상태 문구(불러오는 중/빈 목록/실패)를 바꾼다. */

@@ -2,17 +2,17 @@
  * 통합 영역(통합 메인 · /results · /events) 브라우저 조회와 표시용 계산.
  *
  * - Supabase 클라이언트는 src/lib/supabase.ts 의 getSupabase() 만 쓴다(AGENTS.md 2절).
- *   supabase-js 는 첫 화면 JS 를 키우지 않도록 섹션이 화면에 가까워질 때 동적 import 한다(docs/09).
+ *   supabase-js 는 첫 화면 JS 를 키우지 않도록 섹션이 화면에 가까워질 때 동적 import 한다(docs/09, src/lib/lazy-data.ts).
  * - 설정이 없거나(null) 조회가 실패하면 빈 배열을 돌려준다. 화면은 '—' · 빈 목록 안내를 보여 준다.
  * - 화면에 넣는 값은 모두 textContent 로 넣는다(DB 값을 HTML 로 해석하지 않는다).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { afterFirstScreen, lazySupabase } from '../../lib/lazy-data';
 
 // ── 조회 ────────────────────────────────────────────────
 
 async function client(): Promise<SupabaseClient | null> {
-  const { getSupabase } = await import('../../lib/supabase');
-  return getSupabase();
+  return lazySupabase();
 }
 
 export interface ResultRow {
@@ -242,22 +242,27 @@ export function distanceText(km: number): string {
   return `약 ${km < 10 ? km.toFixed(1) : Math.round(km)}km`;
 }
 
-/** 섹션이 화면에 가까워지면 한 번 실행(docs/09: Supabase 조회는 섹션이 가까워질 때). */
+/**
+ * 섹션이 화면에 가까워지면 한 번 실행(docs/09: Supabase 조회는 섹션이 가까워질 때).
+ * 첫 화면(글꼴·히어로)을 다 받은 뒤부터 지켜본다(src/lib/lazy-data.ts).
+ */
 export function whenNear(el: Element, run: () => void, margin = '400px'): void {
-  if (!('IntersectionObserver' in window)) {
-    run();
-    return;
-  }
-  const observer = new IntersectionObserver(
-    (entries) => {
-      if (entries.some((e) => e.isIntersecting)) {
-        observer.disconnect();
-        run();
-      }
-    },
-    { rootMargin: `${margin} 0px` },
-  );
-  observer.observe(el);
+  void afterFirstScreen().then(() => {
+    if (!('IntersectionObserver' in window)) {
+      run();
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          observer.disconnect();
+          run();
+        }
+      },
+      { rootMargin: `${margin} 0px` },
+    );
+    observer.observe(el);
+  });
 }
 
 /** <template> 을 복제해 [data-f="이름"] 칸에 글자를 넣는다. 값이 null 이면 그 칸을 지운다. */
