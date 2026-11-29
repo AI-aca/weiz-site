@@ -58,8 +58,37 @@ supabase.from('events').select('*').gte('event_at', new Date().toISOString()).or
 ## Storage
 
 - 공개 버킷 `media` 하나: `media/{center_id}/timetables/…`, `media/{center_id}/exams/…`, `media/{center_id}/photos/…`, `media/common/…`
-- 업로드는 관리자만: Storage 정책을 `storage.objects`에 추가 (경로 첫 폴더 = center_id, `can_manage(첫 폴더)`일 때 insert/update/delete 허용). schema.sql에는 아직 없음 → **T4에서 작성하고 이 문서에 추가**
-- 업로드 전 브라우저에서 이미지 리사이즈(긴 변 2000px, WebP) 권장
+- 업로드는 관리자만: `supabase/storage-policies.sql` (T4). schema.sql 다음에 SQL Editor 에서 실행한다(여러 번 실행해도 같은 결과).
+  - 버킷 `media`: 공개(public), 파일 최대 10MB, 형식 `image/webp`·`image/jpeg`·`image/png`·`application/pdf`
+  - `storage.objects` 정책 4개(`media_admin_select/insert/update/delete`, authenticated): `bucket_id = 'media' and can_manage((storage.foldername(name))[1])`
+  - 센터 관리자는 자기 센터 폴더만, 통합 관리자는 전체 + `common`. `common`은 어떤 센터 id 와도 같지 않으므로 통합 관리자만 쓸 수 있다.
+  - 방문자는 공개 주소(`/storage/v1/object/public/media/…`)로만 읽는다. 목록 조회 권한은 없다.
+- 관리자 화면은 올리기 전에 브라우저에서 이미지를 긴 변 2000px WebP 로 바꾼다(WebP 인코딩을 못 하는 브라우저는 JPEG). PDF 는 그대로. 경로: `{center_id 또는 common}/{timetables|exams|photos}/{연도}/{임의 id}.{확장자}` (`src/lib/admin/media.ts`)
+- 글을 지우거나 파일을 바꾸면 옛 파일도 지운다(실패해도 글 저장은 유지). 공지 본문에 넣은 이미지(`![이미지](주소)` 줄)는 공지를 지워도 남는다.
+
+## 관리자 계정 함수 (Edge Function `invite-admin`)
+
+- 위치: `supabase/functions/invite-admin/index.ts` (T4). Auth 관리자 API(초대·차단·이메일 조회)는 서비스 키가 필요해 브라우저 대신 이 함수가 부른다.
+- 함수는 요청의 access token 으로 호출자를 확인하고, `admins.role = 'owner'`가 아니면 403 을 돌려준다.
+- 동작: `list`(관리자 + 이메일·최근 로그인·초대 수락 여부·차단 여부), `invite`(센터 관리자 초대 메일 + `admins` 행 추가, 행 추가 실패 시 계정 삭제로 되돌림), `update`(이름·소속 센터), `disable`/`enable`(Auth ban, `admins` 행은 남김).
+- 비활성화한 계정은 새로 로그인할 수 없다. 이미 발급된 access token 은 만료(기본 1시간)까지 유효하다(RLS 는 `admins` 행만 보기 때문). 즉시 끊어야 하면 `admins` 행을 지운다.
+- 환경변수: `SUPABASE_URL`·`SUPABASE_ANON_KEY`·`SUPABASE_SERVICE_ROLE_KEY`는 Supabase 가 자동으로 넣는다. 선택: `ADMIN_ALLOWED_ORIGINS`(허용 출처, 쉼표 구분), `ADMIN_RESET_URL`(초대 링크 기본 주소).
+- 초대·재설정 메일 링크는 `/admin/reset/`으로 와서 비밀번호(10자 이상)를 정한다. 이 주소를 Auth → URL Configuration 의 Redirect URLs 에 넣어야 한다.
+
+## 관리자 화면에서 아직 못 하는 것 (DB 칸 없음 · 결정 대기)
+
+- 합격 실적 "연도별 각주 문구"(docs/08): 저장할 테이블·칸이 schema.sql 에 없다. 칸이 정해지면 관리자 화면에 추가한다. `[소유자 결정 필요]`
+- 보관 기간 지난 예약 일괄 삭제(owner): 보관 기간 확정 후(아래 보안 체크).
+- 공지 "이미지 첨부": 별도 칸이 없어 본문에 `![이미지](주소)` 줄로 넣는다. 센터·통합 페이지가 이 줄을 이미지로 보여 줄지는 T2/T1 의 본문 표시 방식에 달렸다.
+
+## T4 완료 조건 확인 절차 (실제 프로젝트)
+
+docs/08 완료 조건 3가지를 실제 Supabase 프로젝트에서 확인한 기록은 T4 PR 에 붙인다. 순서:
+
+1. 송도 관리자로 로그인 → 예약함·강좌·공지 등에 송도 자료만 보이고 수정됨. 청라 자료를 주소로 열거나 고치려 하면 RLS 로 막힘(0행 또는 권한 오류).
+2. 통합 관리자로 통합 공지 작성(센터 = 통합) → 통합 메인과 5개 센터 페이지에 표시(T1·T2 병합 후 확인).
+3. 390px 휴대폰에서 예약함 → 상세 → 전화 걸기(tel:) → 상태 변경까지.
+
 
 ## 보안 체크
 

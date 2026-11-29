@@ -1,0 +1,746 @@
+---
+/**
+ * 관리자 화면 틀(docs/08). 빌드 결과는 빈 껍데기이고, 브라우저에서 로그인·권한을 확인한 뒤
+ * src/lib/admin/boot.ts 가 메뉴·센터 선택·본문을 켠다. 검색 제외(noindex), 사이트 어디에도 링크하지 않는다.
+ * 디자인: 사이트 토큰을 쓰되 장식 없이 흰 바탕, 정보 밀도 우선. 표 대신 카드 목록(휴대폰 우선).
+ */
+import Base from '../../layouts/Base.astro';
+import { BRAND } from '../../lib/site';
+import { ADMIN_NAV } from './nav';
+
+interface Props {
+  title: string;
+  /** ADMIN_NAV 의 key. 로그인·비밀번호 화면은 메뉴 없이 쓴다. */
+  active?: string;
+  /** 로그인 전 화면(메뉴·상태 상자 없음) */
+  bare?: boolean;
+}
+
+const { title, active, bare = false } = Astro.props;
+---
+
+<Base title={`${title} | ${BRAND} 관리자`} description="관리자 전용 화면" noindex>
+  <div class="adm">
+    <header class="adm-top">
+      <a class="adm-brand" href="/admin/">{BRAND} 관리자</a>
+      {
+        !bare && (
+          <div class="adm-top__user">
+            <span class="adm-top__name" data-admin-user hidden />
+            <button type="button" class="adm-btn adm-btn--small" data-admin-logout hidden>
+              로그아웃
+            </button>
+          </div>
+        )
+      }
+    </header>
+
+    <div class="adm-frame">
+      {
+        !bare && (
+          <nav class="adm-nav" aria-label="관리자 메뉴" data-admin-nav hidden>
+            <ul class="adm-nav__list">
+              {ADMIN_NAV.map((item) => (
+                <li data-owner-only={item.ownerOnly ? '' : undefined}>
+                  <a
+                    class="adm-nav__link"
+                    href={item.href}
+                    aria-current={item.key === active ? 'page' : undefined}
+                  >
+                    {item.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )
+      }
+
+      <main id="main" class="adm-main">
+        <h1 class="adm-h1">{title}</h1>
+        {
+          !bare && (
+            <div class="adm-scope" data-admin-scope hidden>
+              <label for="adm-scope-select">센터 선택</label>
+              <select id="adm-scope-select" class="adm-input" data-admin-scope-select />
+            </div>
+          )
+        }
+        {
+          !bare && (
+            <div class="adm-state" data-admin-state role="status">
+              <p class="adm-state__title">불러오는 중…</p>
+            </div>
+          )
+        }
+        {
+          bare ? (
+            <slot />
+          ) : (
+            <div class="adm-body" data-admin-body hidden>
+              <slot />
+            </div>
+          )
+        }
+      </main>
+    </div>
+  </div>
+</Base>
+
+<style is:global>
+  /* 관리자 전용 클래스(adm-*). 스크립트가 만든 요소·body 에 붙는 대화상자에도 적용되도록 전역으로 둔다. */
+  .adm {
+    min-height: 100svh;
+    background: var(--c-surface);
+    color: var(--c-ink);
+  }
+
+  .adm-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px var(--gutter);
+    border-bottom: 1px solid var(--c-line);
+    background: var(--c-surface);
+  }
+
+  .adm-brand {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    font-family: var(--f-display);
+    font-size: 17px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .adm-top__user {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .adm-top__name {
+    font-size: 13px;
+    color: var(--c-muted);
+  }
+
+  .adm-frame {
+    display: block;
+  }
+
+  .adm-nav {
+    border-bottom: 1px solid var(--c-line);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .adm-nav__list {
+    display: flex;
+    gap: 4px;
+    padding: 4px var(--gutter);
+    list-style: none;
+    white-space: nowrap;
+  }
+
+  .adm-nav__link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    padding: 0 12px;
+    font-size: 15px;
+    text-decoration: none;
+    color: var(--c-body);
+    border-bottom: 2px solid transparent;
+  }
+
+  .adm-nav__link[aria-current='page'] {
+    color: var(--c-ink);
+    font-weight: 500;
+    border-bottom-color: var(--c-ink);
+  }
+
+  .adm-main {
+    min-width: 0;
+    padding: 20px var(--gutter) 64px;
+  }
+
+  .adm-h1 {
+    margin-bottom: 16px;
+    font-family: var(--f-display);
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  .adm-h2 {
+    margin-bottom: 12px;
+    font-family: var(--f-display);
+    font-size: 19px;
+    font-weight: 600;
+    line-height: 1.45;
+  }
+
+  .adm-section {
+    margin-top: 32px;
+  }
+
+  .adm-scope {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-bottom: 20px;
+    padding: 12px;
+    background: var(--c-bg);
+    border: 1px solid var(--c-line);
+  }
+
+  .adm-scope label {
+    font-weight: 500;
+  }
+
+  .adm-scope .adm-input {
+    flex: 1 1 200px;
+    width: auto;
+  }
+
+  .adm-state {
+    padding: 24px 0;
+  }
+
+  .adm-state__title {
+    font-size: 17px;
+    font-weight: 500;
+  }
+
+  .adm-state__text {
+    margin-top: 4px;
+    color: var(--c-body);
+  }
+
+  .adm-state__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 16px;
+  }
+
+  .adm-intro {
+    margin-bottom: 12px;
+    color: var(--c-body);
+  }
+
+  /* 버튼 */
+  .adm-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: var(--tap);
+    min-width: var(--tap);
+    padding: 0 16px;
+    border: 1px solid var(--c-input-border);
+    border-radius: var(--radius);
+    background: var(--c-surface);
+    color: var(--c-ink);
+    font-size: 15px;
+    line-height: 1.3;
+    text-decoration: none;
+  }
+
+  .adm-btn:hover {
+    border-color: var(--c-ink);
+    color: var(--c-ink);
+  }
+
+  .adm-btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  .adm-btn--primary {
+    border-color: var(--c-ink);
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+  }
+
+  .adm-btn--primary:hover {
+    background: var(--c-body);
+    color: var(--c-on-dark);
+  }
+
+  .adm-btn--danger {
+    border-color: var(--c-accent);
+    color: var(--c-accent);
+  }
+
+  .adm-btn--small {
+    padding: 0 12px;
+    font-size: 14px;
+  }
+
+  .adm-btn--icon {
+    padding: 0;
+    font-size: 20px;
+  }
+
+  .adm-btn--block {
+    display: flex;
+    width: 100%;
+  }
+
+  .adm-call {
+    min-height: var(--btn-h);
+    font-size: 17px;
+  }
+
+  .adm-more {
+    display: flex;
+    width: 100%;
+    margin-top: 12px;
+  }
+
+  .adm-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+  }
+
+  /* 입력 */
+  .adm-input {
+    display: block;
+    width: 100%;
+    min-height: var(--tap);
+    padding: 8px 12px;
+    border: 1px solid var(--c-input-border);
+    border-radius: var(--radius);
+    background: var(--c-surface);
+    color: var(--c-ink);
+    font-size: var(--fs-input);
+  }
+
+  .adm-textarea {
+    min-height: 120px;
+    line-height: 1.6;
+    resize: vertical;
+  }
+
+  .adm-file {
+    display: block;
+    width: 100%;
+    min-height: var(--tap);
+    padding: 8px 0;
+    font-size: var(--fs-input);
+  }
+
+  .adm-file::file-selector-button {
+    min-height: var(--tap);
+    margin-right: 12px;
+    padding: 0 16px;
+    border: 1px solid var(--c-input-border);
+    background: var(--c-bg);
+    color: var(--c-ink);
+    font: inherit;
+  }
+
+  .adm-field {
+    display: grid;
+    gap: 6px;
+    margin-bottom: 16px;
+  }
+
+  .adm-field > label {
+    font-weight: 500;
+  }
+
+  .adm-req {
+    font-weight: 400;
+    font-size: 13px;
+    color: var(--c-muted);
+  }
+
+  .adm-help {
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--c-muted);
+  }
+
+  .adm-check {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: var(--tap);
+    cursor: pointer;
+  }
+
+  .adm-check__box {
+    width: 22px;
+    height: 22px;
+    margin: 0;
+    flex: none;
+    accent-color: var(--c-ink);
+  }
+
+  .adm-fieldset {
+    margin: 0 0 24px;
+    padding: 16px;
+    border: 1px solid var(--c-line);
+    min-width: 0;
+  }
+
+  .adm-fieldset legend {
+    padding: 0 6px;
+    font-weight: 500;
+  }
+
+  .adm-form__error {
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border-left: 3px solid var(--c-accent);
+    background: var(--c-bg);
+    color: var(--c-ink);
+  }
+
+  .adm-form__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .adm-form--page {
+    max-width: 720px;
+  }
+
+  .adm-insert {
+    display: grid;
+    gap: 4px;
+    padding: 8px 12px;
+    background: var(--c-bg);
+  }
+
+  .adm-insert__label {
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  /* 목록 */
+  .adm-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .adm-filter {
+    display: grid;
+    gap: 4px;
+    flex: 1 1 160px;
+    min-width: 0;
+    font-size: 14px;
+  }
+
+  .adm-count {
+    min-height: 24px;
+    margin-bottom: 8px;
+    font-size: 14px;
+    color: var(--c-muted);
+  }
+
+  .adm-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .adm-chip {
+    min-height: var(--tap);
+    padding: 0 14px;
+    border: 1px solid var(--c-input-border);
+    border-radius: var(--radius-pill);
+    background: var(--c-surface);
+    color: var(--c-body);
+    font-size: 15px;
+  }
+
+  .adm-chip[aria-pressed='true'] {
+    border-color: var(--c-ink);
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+  }
+
+  .adm-list {
+    display: grid;
+    gap: 10px;
+    list-style: none;
+  }
+
+  .adm-card {
+    display: grid;
+    gap: 4px;
+    width: 100%;
+    padding: 14px 16px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-surface);
+    color: var(--c-ink);
+    text-align: left;
+  }
+
+  .adm-card--button {
+    cursor: pointer;
+  }
+
+  .adm-card--button:hover {
+    border-color: var(--c-ink);
+    color: var(--c-ink);
+  }
+
+  .adm-card--new {
+    border-left: 4px solid var(--c-ink);
+  }
+
+  .adm-card--muted {
+    background: var(--c-bg);
+  }
+
+  .adm-card__title {
+    display: block;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.5;
+  }
+
+  .adm-card__meta {
+    display: block;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--c-body);
+  }
+
+  .adm-card__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .adm-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .adm-badge {
+    display: inline-block;
+    padding: 1px 8px;
+    border: 1px solid var(--c-line);
+    background: var(--c-bg);
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--c-ink);
+  }
+
+  .adm-notice {
+    padding: 16px;
+    background: var(--c-bg);
+    color: var(--c-body);
+  }
+
+  .adm-notice--error {
+    border-left: 3px solid var(--c-accent);
+    color: var(--c-ink);
+  }
+
+  /* 대시보드 */
+  .adm-stats {
+    display: grid;
+    gap: 10px;
+  }
+
+  .adm-stat {
+    display: grid;
+    gap: 4px;
+    justify-items: start;
+    padding: 16px;
+    border: 1px solid var(--c-line);
+  }
+
+  .adm-stat__label {
+    color: var(--c-body);
+  }
+
+  .adm-stat__value {
+    font-family: var(--f-display);
+    font-size: 32px;
+    font-weight: 600;
+    line-height: 1.2;
+  }
+
+  /* 상세 */
+  .adm-detail {
+    display: grid;
+    gap: 12px;
+  }
+
+  .adm-detail__label {
+    margin-top: 8px;
+    font-weight: 500;
+  }
+
+  .adm-dl {
+    display: grid;
+    grid-template-columns: minmax(88px, auto) minmax(0, 1fr);
+    gap: 8px 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--c-line);
+  }
+
+  .adm-dl dt {
+    color: var(--c-muted);
+    font-size: 14px;
+  }
+
+  .adm-dl dd {
+    white-space: pre-wrap;
+  }
+
+  /* 대화상자: 휴대폰은 화면 전체, 넓은 화면은 가운데 */
+  .adm-dialog {
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
+    max-height: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: var(--c-surface);
+    color: var(--c-ink);
+  }
+
+  .adm-dialog::backdrop {
+    background: color-mix(in srgb, var(--c-ink) 55%, transparent);
+  }
+
+  .adm-dialog__head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 8px 8px var(--gutter);
+    border-bottom: 1px solid var(--c-line);
+    background: var(--c-surface);
+  }
+
+  .adm-dialog__title {
+    font-size: 18px;
+    font-weight: 500;
+    line-height: 1.4;
+  }
+
+  .adm-dialog .adm-form,
+  .adm-dialog .adm-detail {
+    padding: 16px var(--gutter) 24px;
+  }
+
+  .adm-dialog__footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 8px;
+  }
+
+  .adm-toast {
+    position: fixed;
+    left: 16px;
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    z-index: 200;
+    padding: 12px 16px;
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+    font-size: 15px;
+  }
+
+  .adm-toast[data-tone='error'] {
+    border-left: 4px solid var(--c-accent-soft);
+  }
+
+  /* 로그인 */
+  .adm-auth {
+    max-width: 420px;
+  }
+
+  .adm-auth details {
+    margin-top: 24px;
+    border-top: 1px solid var(--c-line);
+  }
+
+  .adm-auth summary {
+    display: flex;
+    align-items: center;
+    min-height: var(--tap);
+    cursor: pointer;
+  }
+
+  @media (min-width: 768px) {
+    .adm-stats {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .adm-dialog {
+      width: 640px;
+      height: auto;
+      max-height: 90svh;
+      margin: auto;
+    }
+
+    .adm-toast {
+      left: auto;
+      max-width: 420px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .adm-frame {
+      display: grid;
+      grid-template-columns: 200px minmax(0, 1fr);
+    }
+
+    .adm-nav {
+      border-right: 1px solid var(--c-line);
+      border-bottom: 0;
+      overflow: visible;
+    }
+
+    .adm-nav__list {
+      flex-direction: column;
+      padding: 16px 0;
+      white-space: normal;
+    }
+
+    .adm-nav__link {
+      display: flex;
+      padding: 0 20px;
+      border-bottom: 0;
+      border-left: 3px solid transparent;
+    }
+
+    .adm-nav__link[aria-current='page'] {
+      border-left-color: var(--c-ink);
+    }
+
+    .adm-main {
+      max-width: 1000px;
+      padding-top: 28px;
+    }
+  }
+</style>

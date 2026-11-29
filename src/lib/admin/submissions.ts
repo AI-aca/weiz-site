@@ -1,0 +1,295 @@
+/**
+ * 방문자 제출함(예약함·수강신청) 공통 화면. docs/08: 예약함이 가장 중요, 모바일 카드형.
+ * - 목록: 최신순, 상태 필터, 연락처 일부 가림(010-****-1234)
+ * - 상세: 전체 연락처 + 전화 걸기(tel:), 상태 변경(누르면 바로 저장), 관리자 메모
+ * - CSV 내보내기: 통합 관리자만, 확인창 후
+ */
+import type { AdminContext } from './boot';
+import { downloadCsv, toCsv } from './csv';
+import { clear, errorText, formatPhone, h, maskPhone, notice, telHref, toast, uid } from './dom';
+import { labelOf, type Option } from './labels';
+
+export type Submission = Record<string, unknown> & { id: string; status: string; parent_phone: string; student_name: string };
+
+export interface SubmissionFilter {
+  column: string;
+  label: string;
+  options: Option[];
+}
+
+export interface SubmissionConfig {
+  table: string;
+  noun: string;
+  select: string;
+  /** 센터 범위를 거는 칸(수강신청은 강좌를 거친다: courses.center_id) */
+  centerColumn: string;
+  statuses: readonly Option[];
+  filters: (ctx: AdminContext) => Promise<SubmissionFilter[]>;
+  centerOf: (row: Submission) => string | null;
+  card: (row: Submission) => { subtitle: string; meta: string[]; badges: string[] };
+  details: (row: Submission, ctx: AdminContext) => [string, string][];
+  memoColumn?: string;
+  csv: { header: string[]; row: (r: Submission, ctx: AdminContext) => unknown[]; filename: string };
+  emptyText: string;
+}
+
+const PAGE = 20;
+const CSV_LIMIT = 5000;
+
+export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: SubmissionConfig): void {
+  const params = new URLSearchParams(location.search);
+  const initialStatus = params.get('status');
+  let status = config.statuses.some((s) => s.value === initialStatus) ? (initialStatus as string) : '';
+  const filterValues: Record<string, string> = {};
+  let rows: Submission[] = [];
+  let loading = false;
+
+  const chips = h('div', { class: 'adm-chips', role: 'group', 'aria-label': '상태로 거르기' });
+  const filterBox = h('div', { class: 'adm-toolbar' });
+  const count = h('p', { class: 'adm-count', role: 'status' });
+  const list = h('ul', { class: 'adm-list' });
+  const more = h('button', { type: 'button', class: 'adm-btn adm-more', hidden: true }, '더 보기');
+  body.append(chips, filterBox, count, list, more);
+  more.addEventListener('click', () => void load(false));
+
+  function renderChips(): void {
+    clear(chips);
+    for (const option of [{ value: '', label: '전체' }, ...config.statuses]) {
+      chips.append(
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'adm-chip',
+            'aria-pressed': String(status === option.value),
+            onclick: () => {
+              status = option.value;
+              renderChips();
+              void load(true);
+            },
+          },
+          option.label,
+        ),
+      );
+    }
+  }
+
+  async function setupFilters(): Promise<void> {
+    const filters = await config.filters(ctx);
+    for (const f of filters) {
+      const id = uid('filter');
+      filterBox.append(
+        h(
+          'div',
+          { class: 'adm-filter' },
+          h('label', { for: id }, f.label),
+          h(
+            'select',
+            {
+              id,
+              class: 'adm-input',
+              onchange: (e: Event) => {
+                filterValues[f.column] = (e.target as HTMLSelectElement).value;
+                void load(true);
+              },
+            },
+            h('option', { value: '' }, '전체'),
+            f.options.map((o) => h('option', { value: o.value }, o.label)),
+          ),
+        ),
+      );
+    }
+    if (ctx.isOwner) {
+      filterBox.append(h('button', { type: 'button', class: 'adm-btn', onclick: () => void exportCsv() }, 'CSV 내보내기'));
+    }
+  }
+
+  function query() {
+    let q = ctx.supabase.from(config.table).select(config.select);
+    if (ctx.scope) q = q.eq(config.centerColumn, ctx.scope);
+    if (status) q = q.eq('status', status);
+    for (const [column, value] of Object.entries(filterValues)) if (value) q = q.eq(column, value);
+    return q.order('created_at', { ascending: false });
+  }
+
+  async function load(reset: boolean): Promise<void> {
+    if (loading) return;
+    loading = true;
+    more.disabled = true;
+    if (reset) {
+      rows = [];
+      clear(list);
+      count.textContent = '불러오는 중…';
+    }
+    const from = rows.length;
+    const { data, error } = await query().range(from, from + PAGE - 1);
+    loading = false;
+    more.disabled = false;
+    if (error) {
+      count.textContent = '';
+      list.replaceChildren(h('li', {}, notice(`목록을 불러오지 못했습니다. ${errorText(error)}`, 'error')));
+      more.hidden = true;
+      return;
+    }
+    const page = (data ?? []) as unknown as Submission[];
+    rows = rows.concat(page);
+    more.hidden = page.length < PAGE;
+    renderList();
+  }
+
+  function renderList(): void {
+    clear(list);
+    if (rows.length === 0) {
+      count.textContent = '';
+      list.append(h('li', {}, notice(config.emptyText)));
+      return;
+    }
+    count.textContent = `${rows.length}건${more.hidden ? '' : ' (더 있음)'}`;
+    for (const row of rows) list.append(renderCard(row));
+  }
+
+  function renderCard(row: Submission): HTMLElement {
+    const view = config.card(row);
+    const badges = [labelOf(config.statuses, row.status), ...view.badges];
+    if (!ctx.scope) badges.unshift(ctx.centerName(config.centerOf(row)));
+    return h(
+      'li',
+      {},
+      h(
+        'button',
+        {
+          type: 'button',
+          class: `adm-card adm-card--button${row.status === 'new' ? ' adm-card--new' : ''}`,
+          'aria-haspopup': 'dialog',
+          onclick: () => openDetail(row),
+        },
+        h('span', { class: 'adm-card__title' }, `${row.student_name} · ${view.subtitle}`),
+        h('span', { class: 'adm-badges' }, badges.map((b) => h('span', { class: 'adm-badge' }, b))),
+        h('span', { class: 'adm-card__meta' }, maskPhone(row.parent_phone)),
+        view.meta.filter(Boolean).map((m) => h('span', { class: 'adm-card__meta' }, m)),
+      ),
+    );
+  }
+
+  function openDetail(row: Submission): void {
+    const titleId = uid('dlg');
+    const dialog = h('dialog', { class: 'adm-dialog', 'aria-labelledby': titleId });
+    const tel = telHref(row.parent_phone);
+
+    const statusGroup = h('div', { class: 'adm-chips', role: 'group', 'aria-labelledby': `${titleId}-st` });
+    const renderStatus = () => {
+      clear(statusGroup);
+      for (const option of config.statuses) {
+        statusGroup.append(
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'adm-chip',
+              'aria-pressed': String(row.status === option.value),
+              onclick: () => void changeStatus(option.value),
+            },
+            option.label,
+          ),
+        );
+      }
+    };
+
+    async function changeStatus(value: string): Promise<void> {
+      if (value === row.status) return;
+      const { error } = await ctx.supabase.from(config.table).update({ status: value }).eq('id', row.id);
+      if (error) {
+        toast(errorText(error), 'error');
+        return;
+      }
+      row.status = value;
+      renderStatus();
+      renderList();
+      toast(`상태를 "${labelOf(config.statuses, value)}"(으)로 바꿨습니다.`);
+    }
+
+    let memoBlock: HTMLElement | null = null;
+    const memoColumn = config.memoColumn;
+    if (memoColumn) {
+      const id = uid('memo');
+      const area = h('textarea', { id, class: 'adm-input adm-textarea', rows: 4 });
+      area.value = typeof row[memoColumn] === 'string' ? (row[memoColumn] as string) : '';
+      const save = h('button', { type: 'button', class: 'adm-btn' }, '메모 저장');
+      save.addEventListener('click', async () => {
+        save.disabled = true;
+        const value = area.value.trim() || null;
+        const { error } = await ctx.supabase.from(config.table).update({ [memoColumn]: value }).eq('id', row.id);
+        save.disabled = false;
+        if (error) {
+          toast(errorText(error), 'error');
+          return;
+        }
+        row[memoColumn] = value;
+        toast('메모를 저장했습니다.');
+      });
+      memoBlock = h(
+        'div',
+        { class: 'adm-field' },
+        h('label', { for: id }, '관리자 메모'),
+        area,
+        h('p', { class: 'adm-help' }, '방문자에게는 보이지 않습니다.'),
+        save,
+      );
+    }
+
+    dialog.append(
+      h(
+        'div',
+        { class: 'adm-dialog__head' },
+        h('h2', { id: titleId, class: 'adm-dialog__title' }, `${row.student_name} ${config.noun}`),
+        h('button', { type: 'button', class: 'adm-btn adm-btn--icon', 'aria-label': '닫기', onclick: () => dialog.close() }, '×'),
+      ),
+      h(
+        'div',
+        { class: 'adm-detail' },
+        tel
+          ? h('a', { class: 'adm-btn adm-btn--primary adm-btn--block adm-call', href: tel }, `전화 걸기 ${formatPhone(row.parent_phone)}`)
+          : h('p', { class: 'adm-notice' }, `연락처: ${row.parent_phone || '—'}`),
+        h('p', { class: 'adm-detail__label', id: `${titleId}-st` }, '상태 (누르면 바로 저장)'),
+        statusGroup,
+        h(
+          'dl',
+          { class: 'adm-dl' },
+          config.details(row, ctx).flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v || '—')]),
+        ),
+        memoBlock,
+      ),
+    );
+    renderStatus();
+    dialog.addEventListener('close', () => dialog.remove());
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+
+  async function exportCsv(): Promise<void> {
+    if (!ctx.isOwner) return;
+    const where = ctx.scope ? ctx.centerName(ctx.scope) : '5개 센터 전체';
+    const ok = window.confirm(
+      `${where} ${config.noun} 목록(현재 필터 기준)을 CSV 파일로 내려받습니다.\n개인정보가 들어 있습니다. 파일은 업무용 기기에만 저장하고, 쓴 뒤에는 지우세요.\n계속할까요?`,
+    );
+    if (!ok) return;
+    const all: Submission[] = [];
+    for (let from = 0; from < CSV_LIMIT; from += 1000) {
+      const { data, error } = await query().range(from, from + 999);
+      if (error) {
+        toast(errorText(error), 'error');
+        return;
+      }
+      const page = (data ?? []) as unknown as Submission[];
+      all.push(...page);
+      if (page.length < 1000) break;
+    }
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadCsv(`${config.csv.filename}-${ctx.scope ?? 'all'}-${stamp}.csv`, toCsv(config.csv.header, all.map((r) => config.csv.row(r, ctx))));
+    toast(`${all.length}건을 내보냈습니다.`);
+  }
+
+  renderChips();
+  void setupFilters();
+  void load(true);
+}

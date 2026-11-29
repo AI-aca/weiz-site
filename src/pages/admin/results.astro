@@ -1,0 +1,13 @@
+---
+/** 관리자 합격 실적 화면(docs/08). 내용은 브라우저에서 로그인 확인 후 그린다. */
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+---
+
+<AdminLayout title="합격 실적" active="results" />
+
+<script>
+  import { boot } from '../../lib/admin/boot';
+  import { resultsConfig, resourceScreen } from '../../lib/admin/screens/content';
+
+  void boot(resourceScreen(resultsConfig));
+</script>

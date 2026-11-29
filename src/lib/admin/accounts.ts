@@ -1,0 +1,50 @@
+/**
+ * 관리자 계정 함수(supabase/functions/invite-admin) 호출부.
+ * Auth 관리자 API 는 브라우저 키로 부를 수 없으므로 Edge Function 이 대신하고,
+ * 함수는 호출한 사람이 owner 인지 admins 에서 다시 확인한다.
+ */
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+export const FUNCTION_NAME = 'invite-admin';
+
+export interface AccountRow {
+  id: string;
+  name: string;
+  role: 'owner' | 'manager';
+  center_id: string | null;
+  email: string | null;
+  created_at: string | null;
+  last_sign_in_at: string | null;
+  invited_at: string | null;
+  confirmed: boolean;
+  disabled: boolean;
+}
+
+export type AccountRequest =
+  | { action: 'list' }
+  | { action: 'invite'; email: string; name: string; center_id: string; redirect_to: string }
+  | { action: 'update'; user_id: string; name?: string; center_id?: string }
+  | { action: 'disable'; user_id: string }
+  | { action: 'enable'; user_id: string };
+
+async function messageOf(error: unknown): Promise<string> {
+  const context = (error as { context?: unknown }).context;
+  if (context instanceof Response) {
+    try {
+      const body = (await context.clone().json()) as { error?: string };
+      if (body.error) return body.error;
+    } catch {
+      // JSON 이 아닌 응답이면 아래 기본 문구를 쓴다.
+    }
+    if (context.status === 404) return '관리자 계정 함수가 아직 배포되지 않았습니다(invite-admin).';
+  }
+  const msg = (error as { message?: string }).message ?? '';
+  if (/Failed to send|fetch/i.test(msg)) return '관리자 계정 함수에 연결하지 못했습니다. 배포 여부와 인터넷 연결을 확인하세요.';
+  return msg || '요청을 처리하지 못했습니다.';
+}
+
+export async function callAccounts<T>(supabase: SupabaseClient, body: AccountRequest): Promise<T> {
+  const { data, error } = await supabase.functions.invoke(FUNCTION_NAME, { body });
+  if (error) throw new Error(await messageOf(error));
+  return data as T;
+}

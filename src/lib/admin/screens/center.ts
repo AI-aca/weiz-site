@@ -1,0 +1,174 @@
+/**
+ * 센터 정보(docs/08): 주소·전화·카카오·운영시간·지도 링크·좌표·법인 정보·개인정보 보호책임자.
+ * 센터 관리자는 자기 센터만(RLS centers_update). 노출·순서는 통합 관리자만.
+ * 센터 정보는 빌드 시 정적으로 만들어지므로 저장 후 사이트를 다시 빌드해야 방문자 화면에 반영된다(docs/02).
+ */
+import type { AdminContext } from '../boot';
+import { errorText, h, notice, toast, uid } from '../dom';
+import { SUBJECT } from '../labels';
+
+interface TextField {
+  name: string;
+  label: string;
+  type?: 'text' | 'url' | 'tel' | 'coord';
+  placeholder?: string;
+  help?: string;
+}
+
+const GROUPS: { title: string; fields: TextField[] }[] = [
+  {
+    title: '연락처·위치',
+    fields: [
+      { name: 'address', label: '주소' },
+      { name: 'phone', label: '전화', type: 'tel', placeholder: '예: 032-000-0000' },
+      { name: 'kakao_url', label: '카카오톡 채널 주소', type: 'url', placeholder: 'https://pf.kakao.com/…' },
+      { name: 'hours', label: '운영시간', placeholder: '예: 평일 14:00~22:00' },
+      { name: 'map_url', label: '지도 링크(네이버·카카오맵)', type: 'url' },
+      { name: 'lat', label: '위도', type: 'coord', help: '"내 위치에서 가까운 센터" 계산에 씁니다. 예: 37.3xxxxx' },
+      { name: 'lng', label: '경도', type: 'coord', help: '예: 126.6xxxxx' },
+    ],
+  },
+  {
+    title: '사업자(법인) 정보',
+    fields: [
+      { name: 'corp_name', label: '상호(법인명)' },
+      { name: 'ceo_name', label: '대표자' },
+      { name: 'biz_no', label: '사업자등록번호' },
+      { name: 'academy_reg_no', label: '학원 등록번호', help: '관할 교육지원청 등록번호' },
+    ],
+  },
+  {
+    title: '개인정보 보호책임자',
+    fields: [
+      { name: 'privacy_officer', label: '보호책임자' },
+      { name: 'privacy_contact', label: '보호책임자 연락처' },
+    ],
+  },
+];
+
+export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promise<void> {
+  const centerId = ctx.scope;
+  if (!centerId) {
+    body.append(notice('위의 "센터 선택"에서 정보를 고칠 센터를 고르세요.'));
+    return;
+  }
+
+  const { data, error } = await ctx.supabase.from('centers').select('*').eq('id', centerId).maybeSingle();
+  if (error || !data) {
+    body.append(notice(`센터 정보를 불러오지 못했습니다. ${error ? errorText(error) : ''}`, 'error'));
+    return;
+  }
+  const row = data as Record<string, unknown>;
+
+  const form = h('form', { class: 'adm-form adm-form--page', novalidate: true });
+  const inputs = new Map<string, HTMLInputElement>();
+  form.append(
+    h('p', { class: 'adm-intro' }, `${ctx.centerName(centerId)} 정보입니다. 비워 둔 칸은 방문자 화면에 [자리표시]로 나옵니다.`),
+    h('p', { class: 'adm-intro' }, '저장한 내용은 사이트를 다시 빌드할 때 방문자 화면에 반영됩니다(GitHub Actions 수동 실행 또는 예약 빌드).'),
+  );
+
+  for (const group of GROUPS) {
+    const fieldset = h('fieldset', { class: 'adm-fieldset' }, h('legend', {}, group.title));
+    for (const f of group.fields) {
+      const id = uid(f.name);
+      const value = row[f.name];
+      const input = h('input', {
+        id,
+        class: 'adm-input',
+        type: f.type === 'coord' ? 'number' : (f.type ?? 'text'),
+        step: f.type === 'coord' ? 'any' : null,
+        inputmode: f.type === 'coord' ? 'decimal' : f.type === 'tel' ? 'tel' : null,
+        value: value === null || value === undefined ? '' : String(value),
+        placeholder: f.placeholder,
+        'aria-describedby': f.help ? `${id}-help` : null,
+      });
+      inputs.set(f.name, input);
+      fieldset.append(
+        h(
+          'div',
+          { class: 'adm-field' },
+          h('label', { for: id }, f.label),
+          input,
+          f.help ? h('p', { class: 'adm-help', id: `${id}-help` }, f.help) : null,
+        ),
+      );
+    }
+    form.append(fieldset);
+  }
+
+  const subjects = Array.isArray(row.subjects) ? (row.subjects as string[]) : [];
+  const subjectBoxes = SUBJECT.map((s) => {
+    const id = uid('subj');
+    const box = h('input', { id, type: 'checkbox', class: 'adm-check__box', value: s.value, checked: subjects.includes(s.value) });
+    return { box, el: h('label', { class: 'adm-check', for: id }, box, s.label) };
+  });
+  const settings = h('fieldset', { class: 'adm-fieldset' }, h('legend', {}, '개설 과목'), subjectBoxes.map((s) => s.el));
+  form.append(settings);
+
+  let visibleBox: HTMLInputElement | null = null;
+  let sortInput: HTMLInputElement | null = null;
+  if (ctx.isOwner) {
+    const vId = uid('vis');
+    const sId = uid('sort');
+    visibleBox = h('input', { id: vId, type: 'checkbox', class: 'adm-check__box', checked: row.is_visible !== false });
+    sortInput = h('input', { id: sId, type: 'number', inputmode: 'numeric', class: 'adm-input', value: String(row.sort_order ?? 0) });
+    form.append(
+      h(
+        'fieldset',
+        { class: 'adm-fieldset' },
+        h('legend', {}, '노출 (통합 관리자)'),
+        h('label', { class: 'adm-check', for: vId }, visibleBox, '사이트에 이 센터 보이기'),
+        h('div', { class: 'adm-field' }, h('label', { for: sId }, '표시 순서'), sortInput),
+      ),
+    );
+  }
+
+  const errorBox = h('p', { class: 'adm-form__error', role: 'alert', hidden: true });
+  const save = h('button', { type: 'submit', class: 'adm-btn adm-btn--primary' }, '저장');
+  form.append(errorBox, h('div', { class: 'adm-form__actions' }, save));
+  body.append(form);
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    errorBox.hidden = true;
+    const payload: Record<string, unknown> = {};
+    for (const [name, input] of inputs) {
+      const raw = input.value.trim();
+      if (input.type === 'number') {
+        if (raw === '') payload[name] = null;
+        else {
+          const n = Number(raw);
+          if (!Number.isFinite(n)) {
+            errorBox.textContent = '위도·경도는 숫자로 입력하세요.';
+            errorBox.hidden = false;
+            return;
+          }
+          payload[name] = n;
+        }
+      } else {
+        payload[name] = raw || null;
+      }
+    }
+    const chosen = subjectBoxes.filter((s) => s.box.checked).map((s) => s.box.value);
+    if (chosen.length === 0) {
+      errorBox.textContent = '개설 과목을 하나 이상 고르세요.';
+      errorBox.hidden = false;
+      return;
+    }
+    payload.subjects = chosen;
+    if (visibleBox && sortInput) {
+      payload.is_visible = visibleBox.checked;
+      payload.sort_order = Number.parseInt(sortInput.value, 10) || 0;
+    }
+
+    save.disabled = true;
+    const { error: saveError } = await ctx.supabase.from('centers').update(payload).eq('id', centerId);
+    save.disabled = false;
+    if (saveError) {
+      errorBox.textContent = errorText(saveError);
+      errorBox.hidden = false;
+      return;
+    }
+    toast('센터 정보를 저장했습니다. 사이트 다시 빌드 후 반영됩니다.');
+  });
+}

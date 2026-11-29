@@ -13,6 +13,19 @@
     { "name": "privacy", "path": "/privacy/", "sections": ["common", "songdo", "cheongna", "baegot", "gimpo", "sanbon"] },
     { "name": "reserve", "path": "/reserve/", "sections": ["reserve"] },
     { "name": "admin-login", "path": "/admin/login/", "sections": ["main"] },
+    { "name": "admin-dashboard", "path": "/admin/", "sections": ["main"] },
+    { "name": "admin-inquiries", "path": "/admin/inquiries/", "sections": ["main"] },
+    { "name": "admin-applications", "path": "/admin/applications/", "sections": ["main"] },
+    { "name": "admin-courses", "path": "/admin/courses/", "sections": ["main"] },
+    { "name": "admin-notices", "path": "/admin/notices/", "sections": ["main"] },
+    { "name": "admin-events", "path": "/admin/events/", "sections": ["main"] },
+    { "name": "admin-results", "path": "/admin/results/", "sections": ["main"] },
+    { "name": "admin-timetables", "path": "/admin/timetables/", "sections": ["main"] },
+    { "name": "admin-exams", "path": "/admin/exams/", "sections": ["main"] },
+    { "name": "admin-reviews", "path": "/admin/reviews/", "sections": ["main"] },
+    { "name": "admin-center", "path": "/admin/center/", "sections": ["main"] },
+    { "name": "admin-accounts", "path": "/admin/accounts/", "sections": ["main"] },
+    { "name": "admin-reset", "path": "/admin/reset/", "sections": ["main"] },
     { "name": "not-found", "path": "/this-page-does-not-exist/", "status": 404, "sections": ["centers"] }
   ]
 }
