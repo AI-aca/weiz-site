@@ -15,6 +15,7 @@ import FieldError from './internal/FieldError.astro';
 import './internal/form.css';
 import { getCenters, type Center } from '../../lib/centers';
 import { centerPath } from '../../lib/site';
+import { euroRo } from '../../lib/josa';
 import {
   GRADE_OPTIONS,
   KIND_OPTIONS,
@@ -267,7 +268,7 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
 
     <div class="bf-notice bf-full" data-submit-error role="alert" hidden>
       <p>
-        잠시 후 다시 시도해 주세요. 급하시면 <span data-center-phone-text>{preset ? phoneOf(preset) : '센터 전화'}</span>로 연락 주세요.
+        잠시 후 다시 시도해 주세요. 급하시면 <span data-center-phone-text>{preset ? phoneOf(preset) : '센터 전화'}</span><span data-center-phone-josa>{euroRo(preset ? phoneOf(preset) : '센터 전화')}</span> 연락 주세요.
       </p>
       <div class="bf-actions">
         <Button variant="secondary" href={preset?.phone ? telHref(preset.phone) : '#'} data-center-phone-link hidden={!preset?.phone}>

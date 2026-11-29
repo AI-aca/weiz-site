@@ -17,6 +17,7 @@ import FieldError from './internal/FieldError.astro';
 import './internal/form.css';
 import { getCenter } from '../../lib/centers';
 import { centerPath } from '../../lib/site';
+import { euroRo } from '../../lib/josa';
 import { GRADE_OPTIONS, MESSAGE_MAX, NAME_MAX, SCHOOL_MAX, telHref } from '../../lib/booking';
 
 interface Props {
@@ -163,7 +164,7 @@ const items = ['학생 이름', '학교', '학년', '학부모 연락처', '메�
         <p class="bf-notice bf-full" data-form-notice role="status" hidden></p>
 
         <div class="bf-notice bf-full" data-submit-error role="alert" hidden>
-          <p>잠시 후 다시 시도해 주세요. 급하시면 {phoneText}로 연락 주세요.</p>
+          <p>잠시 후 다시 시도해 주세요. 급하시면 {phoneText}{euroRo(phoneText)} 연락 주세요.</p>
           {center.phone && (
             <div class="bf-actions">
               <Button variant="secondary" href={telHref(center.phone)}>
