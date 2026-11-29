@@ -11,8 +11,7 @@ export interface NavItem {
 
 /**
  * 통합 헤더 메뉴(docs/02 "공통 메뉴", docs/04 헤더).
- * 브랜드 소개는 docs/02 에 /about 으로 적혀 있으나 이 페이지를 만드는 작업이 없어
- * 시안(Hub.dc.html)대로 통합 메인의 #brand 로 연결한다.
+ * 브랜드 소개는 별도 페이지(/about)를 두지 않고 통합 메인 첫 화면 /#brand 로 연결한다(소유자 결정, docs/02).
  */
 export const HUB_NAV: readonly NavItem[] = [
   { label: '브랜드 소개', href: '/#brand' },
