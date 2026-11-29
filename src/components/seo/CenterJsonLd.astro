@@ -1,0 +1,17 @@
+---
+/**
+ * 센터 페이지 구조화 데이터: EducationalOrganization(주소·전화·좌표·운영시간은 값이 있을 때만). docs/12.
+ * 사용: src/pages/[center]/index.astro 의 CenterLayout 안에 <CenterJsonLd slot="head" center={center} />
+ */
+import JsonLd from './JsonLd.astro';
+import { centerJsonLd } from './schema';
+import type { Center } from '../../lib/centers';
+
+interface Props {
+  center: Center;
+}
+
+const { center } = Astro.props;
+---
+
+<JsonLd data={centerJsonLd(center, Astro.site)} />

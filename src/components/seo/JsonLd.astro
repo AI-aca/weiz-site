@@ -1,0 +1,16 @@
+---
+/**
+ * JSON-LD 한 덩어리를 <script type="application/ld+json"> 로 출력한다.
+ * data 가 null 이면(필수 칸을 못 채운 설명회 등) 아무것도 출력하지 않는다.
+ * 레이아웃의 name="head" 슬롯에 넣는다: <JsonLd slot="head" data={...} />
+ */
+import { serializeJsonLd, type JsonLdNode } from './schema';
+
+interface Props {
+  data: JsonLdNode | readonly JsonLdNode[] | null;
+}
+
+const { data } = Astro.props;
+---
+
+{data && <script is:inline type="application/ld+json" set:html={serializeJsonLd(data)} />}

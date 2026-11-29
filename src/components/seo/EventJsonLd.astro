@@ -1,0 +1,24 @@
+---
+/**
+ * 설명회 구조화 데이터(Event). 빌드 시 읽은 설명회 행을 넘긴다. docs/12.
+ * 필수 칸(제목·일시·개최 센터 주소)을 못 채우면 출력하지 않는다(schema.ts eventJsonLd 참고).
+ * 사용: <EventJsonLd slot="head" events={rows} centers={centers} />
+ */
+import JsonLd from './JsonLd.astro';
+import { eventJsonLd, type EventRow, type JsonLdNode } from './schema';
+import type { Center } from '../../lib/centers';
+
+interface Props {
+  events: readonly EventRow[];
+  centers: readonly Center[];
+  /** 설명회가 보이는 페이지 경로(기본 /events/) */
+  pagePath?: string;
+}
+
+const { events, centers, pagePath = '/events/' } = Astro.props;
+const nodes = events
+  .map((e) => eventJsonLd(e, centers.find((c) => c.id === e.center_id) ?? null, Astro.site, pagePath))
+  .filter((n): n is JsonLdNode => n !== null);
+---
+
+<JsonLd data={nodes.length === 0 ? null : nodes.length === 1 ? nodes[0] : nodes} />
