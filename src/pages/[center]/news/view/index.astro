@@ -59,7 +59,15 @@ const { center } = Astro.props;
           body: row.body,
         });
         const cta = root.querySelector<HTMLElement>('[data-event-cta]');
-        if (cta && new Date(row.event_at).getTime() > Date.now()) cta.hidden = false;
+        if (cta && new Date(row.event_at).getTime() > Date.now()) {
+          // 예약 양식이 이 설명회를 미리 고르도록 설명회 id 를 함께 넘긴다(/reserve/ 의 ?event=).
+          const link = cta.querySelector<HTMLAnchorElement>('a[href^="/reserve/"]');
+          if (link) {
+            const params = new URLSearchParams({ center: centerId, type: 'event', event: row.id });
+            link.href = `/reserve/?${params.toString()}`;
+          }
+          cta.hidden = false;
+        }
       }
     } else {
       const loaded = await loadNotice(centerId, id);

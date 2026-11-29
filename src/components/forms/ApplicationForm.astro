@@ -4,6 +4,9 @@
  * 회원가입·로그인 없이 제출만 한다(.insert() 만, 조회 없음).
  *
  * 사용: <ApplicationForm courseId={course.id} centerId={course.center_id} status={course.status} />
+ *   강좌 id 가 빌드 시가 아니라 주소(?id=)에서 정해지는 페이지(/[center]/courses/view/?id=…)는
+ *   <ApplicationForm centerId={center.id} readQuery /> — 브라우저에서 ?id= 를 읽어 course_id 에 넣는다.
+ *   이때 마감 여부는 강좌를 불러온 페이지가 판단해 양식을 보이거나 숨긴다.
  * - status="closed" 이면 신청서 대신 "마감되었습니다" + [대기·상담 예약](/reserve/?center=…&type=consult).
  * - 수집 주체 = 강좌 센터의 법인.
  * 섹션 틀(제목 등)은 쓰는 페이지가 그린다.
@@ -17,14 +20,20 @@ import { centerPath } from '../../lib/site';
 import { GRADE_OPTIONS, MESSAGE_MAX, NAME_MAX, SCHOOL_MAX, telHref } from '../../lib/booking';
 
 interface Props {
-  courseId: string;
+  /** 빌드 시 정해진 강좌 id. readQuery 를 쓰면 생략한다. */
+  courseId?: string;
   centerId: string;
   /** courses.status. 없으면 open 으로 본다. */
   status?: 'open' | 'closing' | 'waitlist' | 'closed' | null;
+  /** 주소의 ?id= 를 강좌 id 로 읽는다(브라우저). */
+  readQuery?: boolean;
   id?: string;
 }
 
-const { courseId, centerId, status, id = 'apply' } = Astro.props;
+const { courseId = '', centerId, status, readQuery = false, id = 'apply' } = Astro.props;
+if (!courseId && !readQuery) {
+  throw new Error('ApplicationForm: courseId 또는 readQuery 가 필요합니다.');
+}
 const center = await getCenter(centerId);
 if (!center) {
   throw new Error(`ApplicationForm: 있는 센터 id 가 필요합니다(받은 값: ${centerId}).`);
@@ -48,7 +57,7 @@ const items = ['학생 이름', '학교', '학년', '학부모 연락처', '메�
       </div>
     </div>
   ) : (
-    <div class="bf" data-application-root>
+    <div class="bf" data-application-root data-read-query={readQuery ? 'true' : undefined}>
       <form class="bf-form" novalidate data-application-form aria-label="수강신청서">
         <input type="hidden" name="course_id" value={courseId} />
 

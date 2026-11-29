@@ -3,7 +3,7 @@
  * 통합 메인 히어로(docs/04 1절, 시안 Hub.dc.html #brand).
  * - 모바일: 글 → 이미지. PC(1024+): 2열(글 1.1fr | 이미지 1fr), 아래 정렬.
  * - 재방문자: localStorage['weiz.center'] 가 있으면 히어로 위에 "최근 본 센터" 띠(자동 이동 없음, docs/02).
- * - 제목은 임시 문구(원장님 확정 필요). 사진은 실제 촬영본을 받을 때까지 자리표시.
+ * - 제목은 임시 문구(원장님 확정 필요). 설명 첫 줄은 docs/16 6-1절 H2 초안. 사진은 실제 촬영본을 받을 때까지 자리표시.
  */
 import Button from '../common/Button.astro';
 import type { Center } from '../../lib/centers';
@@ -33,7 +33,7 @@ const recent = Object.fromEntries(centers.map((c) => [c.id, { name: c.name, href
     <p class="hero__label" lang="en">Mathematics &amp; Science</p>
     <h1 id="brand-title" class="hero__title">수학과 과학,<br />생각의 깊이를<br />가르칩니다</h1>
     <p class="hero__desc">
-      {regions}<br />다섯 개 센터가 같은 기준으로 가르칩니다.
+      질문하고, 탐구하고, 설명하는 수업.<br />{regions}<br />다섯 개 센터가 같은 기준으로 가르칩니다.
     </p>
     <div class="hero__actions">
       <Button href="#reserve">진단 테스트 예약</Button>

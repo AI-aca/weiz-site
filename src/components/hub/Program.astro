@@ -1,17 +1,54 @@
 ---
 /**
  * 프로그램 + 목표별 트랙(docs/04 4절, 시안 PROGRAM). 교차 바탕.
- * 소개 문구는 원장님 확인 전까지 자리표시로 둔다(본사 참고 자료 확인 후 채움).
+ * 문구: docs/16 6-1절 초안(P1·P2·T1~T3). 프로그램 이름은 원장님 결정(2026-11-29)으로 표기한다 —
+ * 5개 센터 모두 개설: 초등 수학 GT · GT어드밴스 · WMO · 매쓰파워, 초등 과학 Askwhat · Askwhy · Askhow, 중등 CNI.
+ * 프로그램 설명은 docs/16 3절 한 줄 요약 수준만 쓴다(대상 학년·수업 시간은 미확인이라 쓰지 않는다).
+ * 비교·최상급 표현은 쓰지 않는다(docs/11, npm run check 금지 문구).
  */
-const subjects = [
-  { en: 'Mathematics', ko: '수학', body: '[수학 프로그램 소개 2–3줄 — 사고력 · 심화 · 영재학교 대비]' },
-  { en: 'Science', ko: '과학', body: '[과학 프로그램 소개 2–3줄 — 실험탐구 · 내신 · 과학고 대비]' },
+interface ProgramItem {
+  name: string;
+  body: string;
+}
+
+interface SubjectCard {
+  en: string;
+  ko: string;
+  body: string;
+  elementary: ProgramItem[];
+  middle: ProgramItem;
+}
+
+const subjects: SubjectCard[] = [
+  {
+    en: 'Mathematics',
+    ko: '수학',
+    body: '한 문제를 여러 방법으로 풀어 보고, 가장 나은 풀이를 고릅니다. 풀이 과정을 글로 쓰고 친구들 앞에서 설명합니다. 교과 개념에서 시작해 심화 문제까지 단계별로 나아갑니다.',
+    elementary: [
+      { name: 'GT', body: '수학에 대한 흥미와 자신감을 기르는 사고력 입문 과정' },
+      { name: 'GT어드밴스', body: '스스로 도전하며 창의적 문제해결력을 기르는 심화 과정' },
+      { name: 'WMO', body: '상위 학생을 위한 고난도 문제 해결 과정' },
+      { name: '매쓰파워', body: '교과 개념부터 응용·심화까지 다루는 교과 수학 과정' },
+    ],
+    middle: { name: 'CNI', body: '중등 교과 개념에서 유형별 풀이 전략, 서술형까지 다루는 과정' },
+  },
+  {
+    en: 'Science',
+    ko: '과학',
+    body: '실험 과정을 직접 계획하고 수행합니다. 결과를 모둠에서 토론하고 탐구보고서로 정리합니다. 교과 개념과 연결해 원리를 스스로 이해하도록 돕습니다.',
+    elementary: [
+      { name: 'Askwhat', body: '매주 새로운 실험 탐구로 과학을 경험하는 입문 과정' },
+      { name: 'Askwhy', body: '단계적으로 창의적 문제해결력을 기르는 심화 과정' },
+      { name: 'Askhow', body: '자기주도 융합 프로젝트로 융합사고력을 정리하는 과정' },
+    ],
+    middle: { name: 'CNI', body: '이론과 탐구 활동을 함께 하는 중등 교과 과학 과정' },
+  },
 ];
 
 const tracks = [
-  { title: '영재학교 · 과학고', body: '[영재학교 · 과학고 트랙 설명 한 줄]' },
-  { title: '영재교육원 · 올림피아드', body: '[영재교육원 · 올림피아드 트랙 설명 한 줄]' },
-  { title: '내신 최상위', body: '[내신 최상위 트랙 설명 한 줄]' },
+  { title: '영재학교 · 과학고', body: '전형 단계에 맞춰 사고력 문제와 면접을 함께 준비합니다.' },
+  { title: '영재교육원 · 올림피아드', body: '사고력 심화 문제와 서술형 답안 쓰기로 선발 시험과 대회를 준비합니다.' },
+  { title: '내신 최상위', body: '교과 개념과 서술형 평가를 다지고, 학교별 시험 범위에 맞춰 준비합니다.' },
 ];
 ---
 
@@ -28,10 +65,27 @@ const tracks = [
             </p>
             <h3 class="program__name">{s.ko}</h3>
             <p class="program__body">{s.body}</p>
+            <p class="program__level">초등</p>
+            <ul class="program__list" aria-label={`초등 ${s.ko} 프로그램`}>
+              {s.elementary.map((p) => (
+                <li>
+                  <span class="program__item-name">{p.name}</span>
+                  <span class="program__item-body">{p.body}</span>
+                </li>
+              ))}
+            </ul>
+            <p class="program__level">중등</p>
+            <ul class="program__list" aria-label={`중등 ${s.ko} 프로그램`}>
+              <li>
+                <span class="program__item-name">{s.middle.name}</span>
+                <span class="program__item-body">{s.middle.body}</span>
+              </li>
+            </ul>
           </article>
         ))
       }
     </div>
+    <p class="program__note">위 프로그램은 다섯 개 센터에서 모두 운영합니다.</p>
     <h3 class="program__tracks-title">목표별 트랙</h3>
     <ul class="program__tracks">
       {
@@ -88,6 +142,46 @@ const tracks = [
   .program__body {
     font-size: var(--fs-body);
     line-height: 1.75;
+    color: var(--c-body);
+  }
+
+  .program__level {
+    margin: 24px 0 8px;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    color: var(--c-accent);
+  }
+
+  .program__list {
+    border-top: 1px solid var(--c-line);
+    list-style: none;
+  }
+
+  .program__list li {
+    display: grid;
+    gap: 2px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  .program__item-name {
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: 17px;
+    color: var(--c-ink);
+  }
+
+  .program__item-body {
+    font-size: 14px;
+    line-height: 1.65;
+    color: var(--c-body);
+  }
+
+  .program__note {
+    margin-top: 16px;
+    font-size: 14px;
+    line-height: 1.7;
     color: var(--c-body);
   }
 
