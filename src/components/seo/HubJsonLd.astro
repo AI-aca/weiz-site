@@ -1,0 +1,13 @@
+---
+/**
+ * 통합 메인 구조화 데이터: Organization + subOrganization(센터 5곳). docs/12.
+ * 사용: src/pages/index.astro 의 HubLayout 안에 <HubJsonLd slot="head" />
+ */
+import JsonLd from './JsonLd.astro';
+import { hubJsonLd } from './schema';
+import { getCenters } from '../../lib/centers';
+
+const centers = await getCenters();
+---
+
+<JsonLd data={hubJsonLd(centers, Astro.site)} />

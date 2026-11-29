@@ -1,0 +1,5 @@
+# 관리자 화면(/admin/)은 검색에서 제외한다(docs/12). 각 페이지에도 noindex 가 있다.
+# Sitemap 줄은 사이트 주소(PUBLIC_SITE_URL)가 있을 때 빌드가 dist/robots.txt 끝에 붙인다.
+User-agent: *
+Allow: /
+Disallow: /admin/

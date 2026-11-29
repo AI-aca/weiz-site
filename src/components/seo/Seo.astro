@@ -1,0 +1,75 @@
+---
+/**
+ * 검색·공유 메타(docs/12 "페이지별 메타"). 레이아웃의 name="head" 슬롯에 넣는다.
+ *   <HubLayout title={t} description={d}>
+ *     <Seo slot="head" title={t} description={d} />
+ *
+ * - <title> 과 <meta name="description"> 은 Base.astro 가 이미 출력한다. 여기서는 같은 값을 OG 로 쓴다.
+ * - canonical·og:url·og:image 는 절대 주소여야 한다. 사이트 주소(PUBLIC_SITE_URL → Astro.site)가
+ *   없으면(도메인 미정) 이 셋은 출력하지 않는다. 상대 주소 canonical 은 Lighthouse SEO 감점이고
+ *   카카오톡 미리보기도 상대 주소 이미지를 읽지 못한다.
+ * - og:image(1200×630)는 아직 파일이 없다(대표 이미지 수령 대기). image 를 넘기지 않으면 빠진다.
+ * - 네이버 서치어드바이저·구글 서치 콘솔 소유 확인 메타는 통합 메인(/)에서만, 환경변수에 값이 있을 때만 출력한다.
+ *   값: PUBLIC_NAVER_SITE_VERIFICATION, PUBLIC_GOOGLE_SITE_VERIFICATION ([원장님 계정으로 발급]).
+ */
+import { BRAND } from '../../lib/site';
+import { absoluteUrl } from './schema';
+
+interface Props {
+  /** Base 에 넘긴 title 과 같은 값 */
+  title: string;
+  /** Base 에 넘긴 description 과 같은 값 */
+  description: string;
+  /** 대표 이미지 경로(/og/songdo.jpg 등, 1200×630 권장). 없으면 og:image 를 빼고 작은 카드로 공유된다. */
+  image?: string;
+  /** 대표 이미지 대체 글 */
+  imageAlt?: string;
+  /** 대표 이미지 실제 크기(기본 1200×630, docs/12) */
+  imageWidth?: number;
+  imageHeight?: number;
+  /** 글 상세는 article, 그 밖은 website */
+  type?: 'website' | 'article';
+  /** canonical 경로. 기본은 현재 페이지 경로(끝 슬래시 정책상 항상 / 로 끝남). false 면 canonical 을 빼고 og:url 도 뺀다. */
+  canonical?: string | false;
+}
+
+const {
+  title,
+  description,
+  image,
+  imageAlt,
+  imageWidth = 1200,
+  imageHeight = 630,
+  type = 'website',
+  canonical,
+} = Astro.props;
+
+const site = Astro.site;
+const canonicalUrl = canonical === false ? null : absoluteUrl(canonical ?? Astro.url.pathname, site);
+const imageUrl = image ? absoluteUrl(image, site) : null;
+
+const isHome = Astro.url.pathname === '/';
+const naverVerification = isHome ? import.meta.env.PUBLIC_NAVER_SITE_VERIFICATION?.trim() : undefined;
+const googleVerification = isHome ? import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION?.trim() : undefined;
+---
+
+{canonicalUrl && <link rel="canonical" href={canonicalUrl} />}
+<meta property="og:type" content={type} />
+<meta property="og:site_name" content={BRAND} />
+<meta property="og:locale" content="ko_KR" />
+<meta property="og:title" content={title} />
+<meta property="og:description" content={description} />
+{canonicalUrl && <meta property="og:url" content={canonicalUrl} />}
+{
+  imageUrl && (
+    <>
+      <meta property="og:image" content={imageUrl} />
+      <meta property="og:image:width" content={String(imageWidth)} />
+      <meta property="og:image:height" content={String(imageHeight)} />
+      {imageAlt && <meta property="og:image:alt" content={imageAlt} />}
+    </>
+  )
+}
+<meta name="twitter:card" content={imageUrl ? 'summary_large_image' : 'summary'} />
+{naverVerification && <meta name="naver-site-verification" content={naverVerification} />}
+{googleVerification && <meta name="google-site-verification" content={googleVerification} />}

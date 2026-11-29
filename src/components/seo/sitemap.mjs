@@ -1,0 +1,105 @@
+/**
+ * sitemap.xml 생성 + robots.txt 에 Sitemap 줄 덧붙이기(docs/12 "기술 설정"). astro.config.mjs 의 integrations 에 등록한다.
+ *
+ * @astrojs/sitemap 대신 직접 만든 이유: package.json 은 공용 파일(AGENTS.md 3절)이라 T5 가 의존성을 늘릴 수 없고,
+ * 이 사이트는 정적 페이지 수가 적어 빌드가 끝난 뒤 생성된 페이지 목록으로 충분하다.
+ *
+ * - 사이트 주소(astro.config 의 site ← PUBLIC_SITE_URL)가 없으면(도메인 미정) sitemap.xml 을 만들지 않고 경고만 남긴다.
+ *   sitemap·robots 의 Sitemap 줄은 절대 주소여야 해서, 주소 없이 만들면 잘못된 파일이 된다. 빌드는 그대로 성공한다.
+ * - 제외: /admin/ 아래 전부(관리자, noindex), 404 페이지.
+ * - robots.txt 원본은 public/robots.txt. 사이트 주소가 있을 때만 dist/robots.txt 끝에 Sitemap 줄을 붙인다.
+ */
+import { readFile, writeFile } from 'node:fs/promises';
+
+/** 사이트맵에서 뺄 경로(앞 슬래시 없는 pathname 기준) */
+export const DEFAULT_EXCLUDE = [/^admin(\/|$)/, /^404(\/|$)/];
+
+/**
+ * 빌드된 페이지 pathname 목록 → 사이트맵에 넣을 절대 주소(정렬·중복 제거).
+ * @param {string[]} pathnames Astro 가 넘기는 pathname("", "songdo/", "admin/login/" 등)
+ * @param {string} site 사이트 주소(https://example.com)
+ * @param {RegExp[]} [exclude]
+ * @returns {string[]}
+ */
+export function sitemapUrls(pathnames, site, exclude = DEFAULT_EXCLUDE) {
+  const urls = new Set();
+  for (const raw of pathnames) {
+    const path = raw.replace(/^\/+/, '');
+    if (exclude.some((re) => re.test(path))) continue;
+    urls.add(new URL(`/${path}`, site).href);
+  }
+  return [...urls].sort();
+}
+
+/** @param {string} s */
+function escapeXml(s) {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+/**
+ * @param {string[]} urls
+ * @returns {string}
+ */
+export function sitemapXml(urls) {
+  const body = urls.map((u) => `  <url><loc>${escapeXml(u)}</loc></url>`).join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
+}
+
+/**
+ * robots.txt 내용에 Sitemap 줄을 붙인다(이미 있으면 그대로).
+ * @param {string} robots
+ * @param {string} sitemapUrl
+ */
+export function withSitemapLine(robots, sitemapUrl) {
+  if (/^sitemap:/im.test(robots)) return robots;
+  const base = robots.endsWith('\n') ? robots : `${robots}\n`;
+  return `${base}\nSitemap: ${sitemapUrl}\n`;
+}
+
+/**
+ * @param {{ exclude?: RegExp[] }} [options]
+ * @returns {import('astro').AstroIntegration}
+ */
+export default function sitemap(options = {}) {
+  const exclude = options.exclude ?? DEFAULT_EXCLUDE;
+  /** @type {string | undefined} */
+  let site;
+
+  return {
+    name: 'weiz-sitemap',
+    hooks: {
+      'astro:config:done': ({ config }) => {
+        site = config.site;
+      },
+      'astro:build:done': async ({ pages, dir, logger }) => {
+        if (!site) {
+          logger.warn(
+            'PUBLIC_SITE_URL 이 없거나 올바른 주소가 아니라 sitemap.xml 을 만들지 않았습니다. 도메인이 정해지면 PUBLIC_SITE_URL 에 https 주소를 넣고 다시 빌드하세요.',
+          );
+          return;
+        }
+        const urls = sitemapUrls(
+          pages.map((p) => p.pathname),
+          site,
+          exclude,
+        );
+        const sitemapUrl = new URL('/sitemap.xml', site).href;
+        await writeFile(new URL('sitemap.xml', dir), sitemapXml(urls), 'utf8');
+
+        const robotsFile = new URL('robots.txt', dir);
+        try {
+          const robots = await readFile(robotsFile, 'utf8');
+          await writeFile(robotsFile, withSitemapLine(robots, sitemapUrl), 'utf8');
+        } catch {
+          logger.warn('dist/robots.txt 가 없어 Sitemap 줄을 붙이지 못했습니다. public/robots.txt 를 확인하세요.');
+        }
+        logger.info(`sitemap.xml: ${urls.length}개 주소`);
+      },
+    },
+  };
+}
