@@ -271,6 +271,15 @@ grant select on public.centers, public.courses, public.timetables, public.exam_a
 grant insert on public.inquiries, public.course_applications to anon;
 grant select, insert, update, delete on all tables in schema public to authenticated;
 grant execute on function public.can_manage(text), public.is_owner() to anon, authenticated;
+-- 개인정보·관리자 테이블의 방문자(anon) 기본 권한 회수
+--   Supabase 는 새 테이블을 만들 때 anon 에게도 기본 권한(조회·수정·삭제 등)을 준다.
+--   RLS 가 행을 모두 가리지만 방어선이 하나뿐이므로, 테이블 권한도 회수해 두 겹으로 막는다.
+--   (회수하지 않으면 방문자 조회가 권한 거부가 아니라 200 빈 목록이 된다)
+--   반드시 위 grant 줄들 다음에 둔다. 방문자 제출에 필요한 insert(inquiries·course_applications)는 남긴다.
+--   운영 DB 적용: 2026-11-30
+revoke select, update, delete, truncate, references, trigger
+  on public.inquiries, public.course_applications, public.admins from anon;
+revoke insert on public.admins from anon;
 -- ※ 방문자 제출은 JS 에서 .insert(...) 만 호출 (.select() 붙이면 조회 권한이 없어 오류)
 
 -- =====================================================================
