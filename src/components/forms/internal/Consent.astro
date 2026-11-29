@@ -1,0 +1,78 @@
+---
+/**
+ * 개인정보 수집·이용 동의(docs/06 A, docs/11 2절).
+ * - 수집 주체 = 예약(신청)한 센터의 법인. 통합 양식은 센터를 바꾸면 스크립트가 법인명·방침 링크를 바꾼다.
+ * - "내용 보기"는 같은 화면에서 펼치는 아코디언(새 페이지로 보내지 않는다).
+ * 최종 문안은 원장님 확정 전까지 [확정 필요] 표시를 남긴다.
+ */
+import FieldError from './FieldError.astro';
+
+interface Props {
+  idPrefix: string;
+  /** 화면에 보일 법인명(값이 없으면 [자리표시] 글자) */
+  corpName: string;
+  /** /privacy/#센터 */
+  privacyHref: string;
+  /** 수집 항목 */
+  items: readonly string[];
+  /** 수집·이용 목적 */
+  purpose: string;
+  /** 거부 시 불이익 문장의 동작 이름: "예약", "수강신청" */
+  action: string;
+}
+
+const { idPrefix, corpName, privacyHref, items, purpose, action } = Astro.props;
+const corpId = `${idPrefix}-consent-corp`;
+const errorId = `${idPrefix}-privacy_agreed-error`;
+---
+
+<div class="bf-consent bf-full">
+  <label class="bf-check">
+    <input
+      type="checkbox"
+      name="privacy_agreed"
+      value="yes"
+      required
+      aria-describedby={`${corpId} ${errorId}`}
+    />
+    <span>개인정보 수집·이용 동의 (필수)</span>
+  </label>
+  <p class="bf-consent__corp" id={corpId}>
+    수집 주체: <span data-consent-corp>{corpName}</span>
+  </p>
+  <details>
+    <summary>내용 보기</summary>
+    <div class="bf-terms">
+      <dl class="bf-terms__list">
+      <div>
+        <dt>수집 주체</dt>
+        <dd><span data-consent-corp>{corpName}</span></dd>
+      </div>
+      <div>
+        <dt>수집 항목</dt>
+        <dd>{items.join(', ')}</dd>
+      </div>
+      <div>
+        <dt>수집·이용 목적</dt>
+        <dd>{purpose}</dd>
+      </div>
+      <div>
+        <dt>보유·이용 기간</dt>
+        <dd>[보유·이용 기간 — 원장님·법무 확인 필요]</dd>
+      </div>
+      <div>
+        <dt>동의를 거부할 권리</dt>
+        <dd>동의를 거부할 수 있습니다. 동의하지 않으면 {action}할 수 없습니다.</dd>
+      </div>
+      <div>
+        <dt>법정대리인</dt>
+        <dd>
+          학생 정보는 학부모(법정대리인)가 입력하고 동의합니다. [법정대리인 동의 문구 — 확정 필요]
+        </dd>
+      </div>
+      </dl>
+      <a href={privacyHref} data-consent-link>개인정보처리방침 전체 보기</a>
+    </div>
+  </details>
+  <FieldError name="privacy_agreed" id={errorId} />
+</div>

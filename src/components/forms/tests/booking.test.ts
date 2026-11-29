@@ -1,0 +1,275 @@
+/**
+ * src/lib/booking.ts 단위 시험(DB 접속 없음, 가짜 클라이언트).
+ * 실행: node --test src/components/forms/tests/booking.test.ts
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  fetchUpcomingEvents,
+  isSunday,
+  isValidPhone,
+  normalizePhone,
+  readLastSubmit,
+  spamCheck,
+  submitApplication,
+  submitInquiry,
+  toApplicationRow,
+  toInquiryRow,
+  validateApplication,
+  validateInquiry,
+  writeLastSubmit,
+  LAST_SUBMIT_KEY,
+  type InquiryInput,
+} from '../../../lib/booking.ts';
+
+const CENTERS = ['songdo', 'cheongna', 'baegot', 'gimpo', 'sanbon'];
+const TODAY = '2026-11-29';
+
+const base: InquiryInput = {
+  kind: 'test',
+  event_id: '',
+  center_id: 'songdo',
+  subject: 'math',
+  method: 'visit',
+  preferred_date: '2026-12-01',
+  preferred_time: '평일 16:00–18:00',
+  student_name: '홍길동',
+  school: '송도중',
+  grade: '중1',
+  parent_phone: '010-1234-5678',
+  message: '',
+  privacy_agreed: true,
+};
+
+test('연락처: 하이픈 제거 후 01X 형식만 통과', () => {
+  assert.equal(normalizePhone('010-1234-5678'), '01012345678');
+  assert.equal(normalizePhone(' 010 1234 5678 '), '01012345678');
+  assert.ok(isValidPhone('01012345678'));
+  assert.ok(isValidPhone('0111234567'));
+  assert.ok(!isValidPhone('0212345678'));
+  assert.ok(!isValidPhone('01212345678'));
+  assert.ok(!isValidPhone('010123456789'));
+});
+
+test('일요일 판정', () => {
+  assert.ok(isSunday('2026-11-29'));
+  assert.ok(!isSunday('2026-11-30'));
+  assert.ok(!isSunday('not-a-date'));
+});
+
+test('예약 검증: 올바른 입력은 오류 없음', () => {
+  assert.deepEqual(validateInquiry(base, TODAY, CENTERS), {});
+});
+
+test('예약 검증: 필수 칸·형식 오류', () => {
+  const errors = validateInquiry(
+    {
+      ...base,
+      center_id: '',
+      student_name: '김',
+      school: '',
+      grade: '고3',
+      parent_phone: '02-123-4567',
+      preferred_date: '2026-11-28',
+      preferred_time: '',
+      message: 'x'.repeat(501),
+      privacy_agreed: false,
+    },
+    TODAY,
+    CENTERS,
+  );
+  assert.deepEqual(Object.keys(errors).sort(), [
+    'center_id',
+    'grade',
+    'message',
+    'parent_phone',
+    'preferred_date',
+    'preferred_time',
+    'privacy_agreed',
+    'school',
+    'student_name',
+  ]);
+});
+
+test('예약 검증: 오늘 날짜는 허용', () => {
+  assert.deepEqual(validateInquiry({ ...base, preferred_date: TODAY }, TODAY, CENTERS), {});
+});
+
+test('예약 검증: 설명회는 설명회 선택 필수, 희망 일시는 받지 않음', () => {
+  const event = { ...base, kind: 'event', preferred_date: '', preferred_time: '' };
+  assert.deepEqual(Object.keys(validateInquiry(event, TODAY, CENTERS)), ['event_id']);
+  assert.deepEqual(validateInquiry({ ...event, event_id: 'e1' }, TODAY, CENTERS), {});
+});
+
+test('예약 검증: 상담은 상담 방식 필수', () => {
+  assert.deepEqual(Object.keys(validateInquiry({ ...base, kind: 'consult', method: '' }, TODAY, CENTERS)), [
+    'method',
+  ]);
+});
+
+test('예약 행: 종류에 맞지 않는 칸은 null, 연락처는 숫자만, status 없음', () => {
+  const row = toInquiryRow({ ...base, student_name: '  홍길동 ', message: '  ' });
+  assert.deepEqual(row, {
+    center_id: 'songdo',
+    kind: 'test',
+    event_id: null,
+    subject: 'math',
+    method: null,
+    preferred_date: '2026-12-01',
+    preferred_time: '평일 16:00–18:00',
+    student_name: '홍길동',
+    school: '송도중',
+    grade: '중1',
+    parent_phone: '01012345678',
+    message: null,
+    privacy_agreed: true,
+  });
+  assert.ok(!('status' in row));
+  const consult = toInquiryRow({ ...base, kind: 'consult', method: 'phone' });
+  assert.equal(consult.method, 'phone');
+  const event = toInquiryRow({ ...base, kind: 'event', event_id: 'e1' });
+  assert.equal(event.event_id, 'e1');
+  assert.equal(event.preferred_date, null);
+  assert.equal(event.preferred_time, null);
+});
+
+test('수강신청 검증과 행', () => {
+  const input = {
+    course_id: 'c1',
+    student_name: '홍길동',
+    school: '송도중',
+    grade: '중2',
+    parent_phone: '010 9876 5432',
+    memo: '',
+    privacy_agreed: true,
+  };
+  assert.deepEqual(validateApplication(input), {});
+  assert.deepEqual(Object.keys(validateApplication({ ...input, privacy_agreed: false })), ['privacy_agreed']);
+  assert.deepEqual(toApplicationRow(input), {
+    course_id: 'c1',
+    student_name: '홍길동',
+    school: '송도중',
+    grade: '중2',
+    parent_phone: '01098765432',
+    memo: null,
+    privacy_agreed: true,
+  });
+});
+
+test('스팸 1단계: 허니팟 · 3초 · 1분', () => {
+  const t0 = 1_000_000;
+  assert.equal(spamCheck({ honeypot: 'x', loadedAt: t0, now: t0 + 10_000, lastSubmitAt: null }), 'honeypot');
+  assert.equal(spamCheck({ honeypot: '', loadedAt: t0, now: t0 + 2_999, lastSubmitAt: null }), 'too-fast');
+  assert.equal(spamCheck({ honeypot: '', loadedAt: t0, now: t0 + 3_000, lastSubmitAt: null }), 'ok');
+  assert.equal(spamCheck({ honeypot: '', loadedAt: t0, now: t0 + 10_000, lastSubmitAt: t0 + 9_000 }), 'repeat');
+  assert.equal(spamCheck({ honeypot: '', loadedAt: t0, now: t0 + 70_000, lastSubmitAt: t0 + 9_000 }), 'ok');
+});
+
+test('마지막 제출 시각 저장: 저장소가 막혀도 예외 없음', () => {
+  const map = new Map<string, string>();
+  const store = { getItem: (k: string) => map.get(k) ?? null, setItem: (k: string, v: string) => void map.set(k, v) };
+  writeLastSubmit(store, 123);
+  assert.equal(map.get(LAST_SUBMIT_KEY), '123');
+  assert.equal(readLastSubmit(store), 123);
+  const broken = {
+    getItem: () => {
+      throw new Error('blocked');
+    },
+    setItem: () => {
+      throw new Error('blocked');
+    },
+  };
+  assert.equal(readLastSubmit(broken), null);
+  assert.doesNotThrow(() => writeLastSubmit(broken, 1));
+  assert.equal(readLastSubmit(null), null);
+});
+
+/** .from(table).insert(row) 만 흉내 내는 가짜 클라이언트. select 를 부르면 실패시킨다. */
+function fakeClient(result: { error: { message: string } | null }) {
+  const calls: { table: string; row: unknown }[] = [];
+  const client = {
+    from(table: string) {
+      return {
+        insert(row: unknown) {
+          calls.push({ table, row });
+          const promise = Promise.resolve(result);
+          return Object.assign(promise, {
+            select() {
+              throw new Error('insert 뒤 select 를 부르면 안 됩니다');
+            },
+          });
+        },
+      };
+    },
+  };
+  return { client: client as never, calls };
+}
+
+test('제출: inquiries 에 insert 만 하고 error 로 성공 판단', async () => {
+  const ok = fakeClient({ error: null });
+  const row = toInquiryRow(base);
+  assert.deepEqual(await submitInquiry(ok.client, row), { ok: true });
+  assert.deepEqual(ok.calls, [{ table: 'inquiries', row }]);
+
+  const denied = fakeClient({ error: { message: 'new row violates row-level security policy' } });
+  assert.equal((await submitInquiry(denied.client, row)).ok, false);
+
+  assert.deepEqual(await submitInquiry(null, row), { ok: false, error: 'Supabase 설정 없음' });
+});
+
+test('제출: course_applications 에 insert', async () => {
+  const ok = fakeClient({ error: null });
+  const row = toApplicationRow({
+    course_id: 'c1',
+    student_name: '홍길동',
+    school: '송도중',
+    grade: '중2',
+    parent_phone: '01098765432',
+    memo: '',
+    privacy_agreed: true,
+  });
+  assert.deepEqual(await submitApplication(ok.client, row), { ok: true });
+  assert.equal(ok.calls[0].table, 'course_applications');
+});
+
+test('제출: 네트워크 예외도 실패로 돌려준다', async () => {
+  const throwing = {
+    from() {
+      return {
+        insert() {
+          return Promise.reject(new Error('Failed to fetch'));
+        },
+      };
+    },
+  };
+  assert.deepEqual(await submitInquiry(throwing as never, toInquiryRow(base)), { ok: false, error: 'Failed to fetch' });
+});
+
+test('설명회 조회: 센터 + 통합, 실패하면 빈 목록', async () => {
+  const seen: string[] = [];
+  const rows = [{ id: 'e1', title: '설명회', event_at: '2026-12-06T05:00:00Z', center_id: null }];
+  const chain = {
+    select: (cols: string) => (seen.push(`select:${cols}`), chain),
+    gte: (col: string) => (seen.push(`gte:${col}`), chain),
+    or: (expr: string) => (seen.push(`or:${expr}`), chain),
+    order: (col: string) => (seen.push(`order:${col}`), chain),
+    limit: () => Promise.resolve({ data: rows, error: null }),
+  };
+  const client = { from: (t: string) => (seen.push(`from:${t}`), chain) };
+  assert.deepEqual(await fetchUpcomingEvents(client as never, 'songdo'), rows);
+  assert.ok(seen.includes('from:events'));
+  assert.ok(seen.includes('or:center_id.eq.songdo,center_id.is.null'));
+
+  const failing = {
+    from: () => ({
+      select: () => failing.from(),
+      gte: () => failing.from(),
+      or: () => failing.from(),
+      order: () => failing.from(),
+      limit: () => Promise.resolve({ data: null, error: { message: 'x' } }),
+    }),
+  };
+  assert.deepEqual(await fetchUpcomingEvents(failing as never, 'songdo'), []);
+  assert.deepEqual(await fetchUpcomingEvents(null, 'songdo'), []);
+  assert.deepEqual(await fetchUpcomingEvents(client as never, 'bad,id'), []);
+});

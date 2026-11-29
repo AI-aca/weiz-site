@@ -1,0 +1,21 @@
+---
+/**
+ * 칸 아래 오류 자리. 평소에는 숨기고, 검증에 걸리면 스크립트가 글자를 넣고 보인다.
+ * 입력칸의 aria-describedby 가 이 id 를 가리킨다.
+ */
+interface Props {
+  /** 입력칸 name (스크립트가 data-error-for 로 찾는다) */
+  name: string;
+  id: string;
+}
+
+const { name, id } = Astro.props;
+---
+
+<p class="bf-error" id={id} data-error-for={name} hidden>
+  <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+    <circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5"></circle>
+    <path d="M8 4.5v4.5M8 11v.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"></path>
+  </svg>
+  <span data-error-text></span>
+</p>

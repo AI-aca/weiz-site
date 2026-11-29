@@ -1,0 +1,230 @@
+/**
+ * BookingForm 브라우저 동작(docs/06 A).
+ * - 예약 종류에 따라 설명회·상담 방식·희망 일시 칸을 보이거나 숨긴다.
+ * - 통합 양식은 센터를 바꾸면 동의문 법인명·방침 링크·전화 안내를 바꾼다.
+ * - 제출: 검증 → 스팸 1단계 → inquiries.insert() → 접수 완료 화면.
+ */
+import { getSupabase } from '../../../lib/supabase';
+import {
+  eventLabel,
+  fetchUpcomingEvents,
+  isKind,
+  isSunday,
+  localDateString,
+  readLastSubmit,
+  spamCheck,
+  submitInquiry,
+  telHref,
+  toInquiryRow,
+  validateInquiry,
+  writeLastSubmit,
+  type InquiryInput,
+} from '../../../lib/booking';
+import { checked, clearOnEdit, control, setNotice, setSending, showErrors, showResult, storage, value } from './form-client';
+
+interface CenterInfo {
+  id: string;
+  name: string;
+  corp: string;
+  phone: string | null;
+  phoneText: string;
+}
+
+/** T2 가 센터 페이지에서 저장하는 "마지막으로 본 센터"(docs/05). */
+const LAST_CENTER_KEY = 'weiz.center';
+
+const NOTICE = {
+  tooFast: '입력 내용을 확인한 뒤 잠시 후 다시 눌러 주세요.',
+  repeat: '방금 예약이 접수되었습니다. 다시 보내시려면 1분 뒤에 시도해 주세요.',
+};
+
+function readCenters(root: HTMLElement): CenterInfo[] {
+  try {
+    const parsed: unknown = JSON.parse(root.dataset.centers ?? '[]');
+    return Array.isArray(parsed) ? (parsed as CenterInfo[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function init(root: HTMLElement): void {
+  const form = root.querySelector<HTMLFormElement>('[data-booking-form]');
+  const result = root.querySelector<HTMLElement>('[data-booking-result]');
+  const submit = form?.querySelector<HTMLButtonElement>('[data-submit]');
+  if (!form || !submit) return;
+
+  const loadedAt = Date.now();
+  const centers = readCenters(root);
+  const centerIds = centers.map((c) => c.id);
+  const kindSelect = control(form, 'kind') as HTMLSelectElement | null;
+  const centerControl = control(form, 'center_id');
+  const eventSelect = control(form, 'event_id') as HTMLSelectElement | null;
+  const eventStatus = form.querySelector<HTMLElement>('[data-event-status]');
+  const dateInput = control(form, 'preferred_date') as HTMLInputElement | null;
+  const sundayHint = form.querySelector<HTMLElement>('[data-sunday-hint]');
+  const notice = form.querySelector<HTMLElement>('[data-form-notice]');
+  const submitError = form.querySelector<HTMLElement>('[data-submit-error]');
+
+  const currentCenter = (): CenterInfo | undefined => centers.find((c) => c.id === centerControl?.value);
+
+  // ── 미리 선택: ?center=&type= (readQuery) → 마지막으로 본 센터 ──
+  if (root.dataset.readQuery === 'true') {
+    const params = new URLSearchParams(window.location.search);
+    const qCenter = params.get('center');
+    const qType = params.get('type');
+    if (qCenter && centerIds.includes(qCenter) && centerControl instanceof HTMLSelectElement) {
+      centerControl.value = qCenter;
+    }
+    if (kindSelect && isKind(qType)) kindSelect.value = qType;
+  }
+  if (centerControl instanceof HTMLSelectElement && centerControl.value === '') {
+    try {
+      const last = storage()?.getItem(LAST_CENTER_KEY);
+      if (last && centerIds.includes(last)) centerControl.value = last;
+    } catch {
+      // 저장소가 막힌 브라우저: 미리 선택 없이 진행
+    }
+  }
+
+  // ── 설명회 목록 ──
+  let eventsFor: string | null = null;
+  let eventsRequest = 0;
+  const loadEvents = async () => {
+    if (!eventSelect || !eventStatus) return;
+    const center = currentCenter();
+    if (!center) {
+      eventsFor = null;
+      eventSelect.replaceChildren(new Option('설명회를 선택해 주세요', ''));
+      eventStatus.textContent = '센터를 고르면 다가오는 설명회를 불러옵니다.';
+      return;
+    }
+    if (eventsFor === center.id) return;
+    eventsFor = center.id;
+    const request = ++eventsRequest;
+    eventSelect.disabled = true;
+    eventStatus.textContent = '설명회 일정을 불러오는 중입니다.';
+    const events = await fetchUpcomingEvents(getSupabase(), center.id);
+    if (request !== eventsRequest) return;
+    eventSelect.replaceChildren(
+      new Option(events.length ? '설명회를 선택해 주세요' : '예정된 설명회가 없습니다', ''),
+      ...events.map((e) => new Option(eventLabel(e), e.id)),
+    );
+    eventSelect.disabled = events.length === 0;
+    eventStatus.textContent = events.length
+      ? `${center.name} 및 통합 설명회 ${events.length}건`
+      : '예정된 설명회가 없습니다. 진단 테스트나 상담으로 예약해 주세요.';
+  };
+
+  // ── 종류별 칸 ──
+  const applyKind = () => {
+    const kind = kindSelect?.value ?? 'test';
+    for (const el of form.querySelectorAll<HTMLElement>('[data-when]')) {
+      const when = el.dataset.when;
+      el.hidden = when === 'schedule' ? kind === 'event' : when !== kind;
+    }
+    if (kind === 'event') void loadEvents();
+  };
+
+  // ── 센터별 동의문·전화 ──
+  const applyCenter = () => {
+    const center = currentCenter();
+    for (const el of root.querySelectorAll('[data-consent-corp]')) {
+      el.textContent = center ? center.corp : '선택한 센터의 법인';
+    }
+    for (const el of root.querySelectorAll<HTMLAnchorElement>('[data-consent-link]')) {
+      el.href = center ? `/privacy/#${center.id}` : '/privacy/';
+    }
+    for (const el of root.querySelectorAll('[data-center-name]')) el.textContent = center?.name ?? '센터';
+    for (const el of root.querySelectorAll('[data-center-phone-text]')) {
+      el.textContent = center ? center.phoneText : '센터 전화';
+    }
+    for (const el of root.querySelectorAll<HTMLAnchorElement>('[data-center-phone-link]')) {
+      el.hidden = !center?.phone;
+      if (center?.phone) el.href = telHref(center.phone);
+    }
+    for (const el of root.querySelectorAll<HTMLElement>('[data-center-phone-empty]')) {
+      el.hidden = !center || Boolean(center.phone);
+    }
+    if (kindSelect?.value === 'event') void loadEvents();
+  };
+
+  // ── 날짜: 오늘 이후, 일요일 안내 ──
+  const today = localDateString(new Date());
+  if (dateInput) {
+    dateInput.min = today;
+    dateInput.addEventListener('change', () => {
+      if (sundayHint) sundayHint.hidden = !isSunday(dateInput.value);
+    });
+  }
+
+  kindSelect?.addEventListener('change', applyKind);
+  centerControl?.addEventListener('change', applyCenter);
+  clearOnEdit(form);
+  applyKind();
+  applyCenter();
+
+  // ── 제출 ──
+  let sending = false;
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (sending) return;
+    setNotice(notice, '');
+    if (submitError) submitError.hidden = true;
+
+    const input: InquiryInput = {
+      kind: value(form, 'kind'),
+      event_id: value(form, 'event_id'),
+      center_id: value(form, 'center_id'),
+      subject: value(form, 'subject'),
+      method: value(form, 'method'),
+      preferred_date: value(form, 'preferred_date'),
+      preferred_time: value(form, 'preferred_time'),
+      student_name: value(form, 'student_name'),
+      school: value(form, 'school'),
+      grade: value(form, 'grade'),
+      parent_phone: value(form, 'parent_phone'),
+      message: value(form, 'message'),
+      privacy_agreed: checked(form, 'privacy_agreed'),
+    };
+
+    if (showErrors(form, validateInquiry(input, localDateString(new Date()), centerIds))) return;
+
+    const store = storage();
+    const now = Date.now();
+    const verdict = spamCheck({
+      honeypot: value(form, 'website'),
+      loadedAt,
+      now,
+      lastSubmitAt: readLastSubmit(store),
+    });
+    if (verdict === 'honeypot') {
+      showResult(form, result);
+      return;
+    }
+    if (verdict === 'too-fast' || verdict === 'repeat') {
+      setNotice(notice, verdict === 'too-fast' ? NOTICE.tooFast : NOTICE.repeat);
+      return;
+    }
+
+    sending = true;
+    setSending(submit, true, '예약 중…');
+    const outcome = await submitInquiry(getSupabase(), toInquiryRow(input));
+    sending = false;
+    setSending(submit, false, '예약 중…');
+
+    if (outcome.ok) {
+      writeLastSubmit(store, Date.now());
+      showResult(form, result);
+    } else {
+      console.warn('[BookingForm] 예약 전송 실패:', outcome.error);
+      if (submitError) {
+        submitError.hidden = false;
+        submitError.scrollIntoView({ block: 'center' });
+      }
+    }
+  });
+}
+
+export function initBookingForms(): void {
+  for (const root of document.querySelectorAll<HTMLElement>('[data-booking-root]')) init(root);
+}
