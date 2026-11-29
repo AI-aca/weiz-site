@@ -16,7 +16,7 @@ const { center } = Astro.props;
 
 <section id="reviews" class="reviews" aria-labelledby="reviews-title" data-center-reviews={center.id}>
   <div class="container">
-    <h2 id="reviews-title" class="reviews__title">수강후기</h2>
+    <h2 id="reviews-title" class="reviews__title" data-motion="fade-up">수강후기</h2>
     <SkeletonBlock height={180} label="수강후기를 불러오는 중" class="reviews__skeleton" />
     <ul class="reviews__track" data-review-list hidden aria-label="수강후기 목록 (옆으로 넘겨 보기)" tabindex="0"></ul>
     <p class="reviews__status" data-review-status hidden></p>

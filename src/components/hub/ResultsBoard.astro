@@ -58,7 +58,7 @@ const allNote = `${regions} ${centers.length}개 센터 재원생`;
   data-all-note={allNote}
 >
   <div class="container">
-    <div class="board__head">
+    <div class="board__head" data-motion="fade-up">
       <div>
         <p class="eyebrow board__eyebrow" lang="en">RESULTS</p>
         <h2 id="results-title" class="board__title">
@@ -69,7 +69,7 @@ const allNote = `${regions} ${centers.length}개 센터 재원생`;
       <div class="board__years" role="group" aria-label="연도 선택" data-years hidden></div>
     </div>
 
-    <div class="board__stats" data-stats aria-busy="true">
+    <div class="board__stats" data-stats aria-busy="true" data-motion="stat-count">
       {
         DEFAULT_CATEGORIES.map((category) => (
           <div class="board__stat">

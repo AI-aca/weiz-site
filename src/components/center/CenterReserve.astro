@@ -14,7 +14,7 @@ const { center } = Astro.props;
 
 <section id="reserve" class="reserve" aria-labelledby="reserve-title">
   <div class="container reserve__inner">
-    <h2 id="reserve-title" class="reserve__title">진단 테스트 · 상담 예약</h2>
+    <h2 id="reserve-title" class="reserve__title" data-motion="fade-up">진단 테스트 · 상담 예약</h2>
     {/* "{센터명}로 예약됩니다…" 안내 줄은 BookingForm(mode="center")이 그린다. */}
     <BookingForm mode="center" centerId={center.id} />
   </div>

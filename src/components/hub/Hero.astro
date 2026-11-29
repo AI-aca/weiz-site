@@ -30,19 +30,19 @@ const recent = Object.fromEntries(centers.map((c) => [c.id, { name: c.name, href
 
 <section id="brand" class="container hero" aria-labelledby="brand-title">
   <div class="hero__text">
-    <p class="hero__label" lang="en">Mathematics &amp; Science</p>
-    <h1 id="brand-title" class="hero__title">수학과 과학,<br />생각의 깊이를<br />가르칩니다</h1>
-    <p class="hero__desc">
+    <p class="hero__label" lang="en" data-motion="hero-label">Mathematics &amp; Science</p>
+    <h1 id="brand-title" class="hero__title" data-motion="hero-title">수학과 과학,<br />생각의 깊이를<br />가르칩니다</h1>
+    <p class="hero__desc" data-motion="hero-desc">
       질문하고, 탐구하고, 설명하는 수업.<br />{regions}<br />다섯 개 센터가 같은 기준으로 가르칩니다.
     </p>
-    <div class="hero__actions">
+    <div class="hero__actions" data-motion="hero-actions">
       <Button href="#reserve">진단 테스트 예약</Button>
       <Button href="#centers" variant="secondary">
         가까운 센터 찾기 <span aria-hidden="true">↓</span>
       </Button>
     </div>
   </div>
-  <div class="hero__media">
+  <div class="hero__media" data-motion="hero-media">
     <span class="hero__media-note">[실제 수업 사진·짧은 영상 — 저채도, 세로 비율로 촬영]</span>
   </div>
 </section>

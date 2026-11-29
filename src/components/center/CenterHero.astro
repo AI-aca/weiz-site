@@ -17,11 +17,11 @@ const en = centerEnglishName(center.id);
 
 <section id="about" class="container hero" aria-labelledby="about-title">
   <div class="hero__text">
-    <p class="hero__label">{en ? `${en} Center` : `[${center.name} 영문 표기] Center`}</p>
-    <h1 id="about-title" class="hero__title">{BRAND}<br />{center.name}</h1>
-    <p class="hero__desc">[센터 소개 한두 줄 — 지역 학교, 개설 학년, 특징]</p>
+    <p class="hero__label" data-motion="hero-label">{en ? `${en} Center` : `[${center.name} 영문 표기] Center`}</p>
+    <h1 id="about-title" class="hero__title" data-motion="hero-title">{BRAND}<br />{center.name}</h1>
+    <p class="hero__desc" data-motion="hero-desc">[센터 소개 한두 줄 — 지역 학교, 개설 학년, 특징]</p>
   </div>
-  <div class="hero__photo" role="img" aria-label={`[${center.name} 강의실·외관 사진 자리]`}>
+  <div class="hero__photo" data-motion="hero-media" role="img" aria-label={`[${center.name} 강의실·외관 사진 자리]`}>
     <span class="hero__photo-note" aria-hidden="true">[{center.name} 강의실·외관 사진]</span>
   </div>
 </section>

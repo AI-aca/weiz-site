@@ -28,7 +28,7 @@ const headingId = title ? `${id ?? 'section'}-title` : undefined;
   <div class="container">
     {
       title && (
-        <header class="section__head">
+        <header class="section__head" data-motion="fade-up">
           {eyebrow && <p class="eyebrow section__eyebrow">{eyebrow}</p>}
           <h2 id={headingId} class="section__title">
             {title}

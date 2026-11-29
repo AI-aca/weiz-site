@@ -1,0 +1,350 @@
+/**
+ * 모션(docs/10). 섹션에는 data-motion="…" 속성만 붙이고, 동작은 전부 이 파일이 맡는다.
+ * HubLayout · CenterLayout 이 한 줄로 불러온다(관리자 화면에는 넣지 않는다).
+ *
+ * 원칙
+ * - prefers-reduced-motion: reduce 이면 아무것도 하지 않는다(숨기지도 않으므로 최종 상태 그대로).
+ *   보는 중에 설정이 바뀌어도 진행 중인 모션을 멈추고 최종 상태로 되돌린다.
+ * - 초기 숨김은 CSS 로 하지 않고, 이 스크립트가 붙이는 인라인 스타일로만 한다.
+ *   스크립트가 실패하거나 늦으면 아무것도 숨기지 않으므로 콘텐츠는 그대로 보인다.
+ * - 이미 화면 안(또는 위)에 있는 요소는 숨기지 않는다. 보이던 것이 사라졌다 나타나는 깜빡임을 막는다.
+ * - 모바일(768px 미만)은 거리·시간을 70% 로 줄인다(fade-up 거리는 표의 40px/64px).
+ *
+ * 첫 화면 JS 예산(docs/09)
+ * - 첫 화면 시퀀스(hero-*)는 GSAP 없이 브라우저 내장 Web Animations 로 돌린다(이 파일만 첫 화면에 실린다).
+ * - 스크롤 모션(GSAP + ScrollTrigger)은 방문자가 처음 스크롤·터치·키 입력을 할 때 지연 로드한다.
+ *   그 전에는 아무 요소도 숨기지 않는다.
+ *
+ * data-motion 값
+ *   첫 화면(로딩 시 1회): hero-header · hero-media · hero-label · hero-title · hero-desc · hero-actions
+ *   스크롤: fade-up · stat-count · image-reveal · line-draw · stagger-list
+ */
+
+type ScrollKind = 'fade-up' | 'stat-count' | 'image-reveal' | 'line-draw' | 'stagger-list';
+
+/** docs/10 공통 이징 */
+const EASE_OUT = 'cubic-bezier(.2,.7,.1,1)';
+const EASE_CURTAIN = 'cubic-bezier(.7,0,.2,1)';
+/** GSAP 쪽 근사값(docs/10 표) */
+const GSAP_EASE_OUT = 'power3.out';
+
+const reduceQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+/** 768px 이상은 표의 PC 수치, 그 아래는 모바일(70%) */
+const wideQuery = window.matchMedia('(min-width: 768px)');
+
+const factor = () => (wideQuery.matches ? 1 : 0.7);
+const sel = (name: string) => `[data-motion="${name}"]`;
+
+/** 화면에 그려지는 요소인지(hidden · display: none 조상 안이면 false) */
+const rendered = (el: Element) => el.getClientRects().length > 0;
+
+// ── 첫 화면 시퀀스 (Web Animations) ─────────────────────────────
+
+const introAnimations: Animation[] = [];
+let restoreTitle: (() => void) | null = null;
+
+interface Step {
+  delay: number;
+  duration: number;
+  easing?: string;
+}
+
+/** fill: backwards — 지연 시간 동안만 시작 상태를 유지하고, 끝나면 인라인 효과 없이 CSS 상태(최종)로 돌아간다. */
+function animate(el: Element, keyframes: Keyframe[], { delay, duration, easing = EASE_OUT }: Step, scaleTime = true) {
+  if (!(el instanceof HTMLElement) || typeof el.animate !== 'function') return;
+  const k = scaleTime ? factor() : 1;
+  introAnimations.push(
+    el.animate(keyframes, { delay: delay * 1000 * k, duration: duration * 1000 * k, easing, fill: 'backwards' }),
+  );
+}
+
+function fadeUp(distance: number): Keyframe[] {
+  const y = Math.round(distance * factor());
+  return [
+    { opacity: 0, transform: `translateY(${y}px)` },
+    { opacity: 1, transform: 'translateY(0)' },
+  ];
+}
+
+/**
+ * 큰 제목을 <br> 기준으로 줄마다 감싸 마스크 리빌을 만든다. 모션이 끝나면 원래 노드로 되돌린다.
+ * 바깥 줄은 overflow: hidden(가림막), 안쪽 줄이 아래에서 올라온다.
+ */
+function splitLines(title: HTMLElement): HTMLElement[] {
+  const original = [...title.childNodes];
+  const groups: Node[][] = [[]];
+  for (const node of original) {
+    if (node.nodeName === 'BR') groups.push([]);
+    else groups[groups.length - 1].push(node);
+  }
+  // 글자 아래쪽(받침·디센더)이 가림막에 잘리지 않도록 여유를 주고 같은 만큼 되돌린다.
+  const pad = `${Math.ceil(parseFloat(getComputedStyle(title).fontSize) * 0.12)}px`;
+  const inners: HTMLElement[] = [];
+  const outers = groups.map((group) => {
+    const outer = document.createElement('span');
+    outer.style.display = 'block';
+    outer.style.overflow = 'hidden';
+    outer.style.paddingBottom = pad;
+    outer.style.marginBottom = `-${pad}`;
+    const inner = document.createElement('span');
+    inner.style.display = 'block';
+    inner.append(...group);
+    outer.append(inner);
+    inners.push(inner);
+    return outer;
+  });
+  title.replaceChildren(...outers);
+  restoreTitle = () => {
+    title.replaceChildren(...original);
+    restoreTitle = null;
+  };
+  return inners;
+}
+
+function runIntro() {
+  const label = document.querySelector(sel('hero-label'));
+  const title = document.querySelector<HTMLElement>(sel('hero-title'));
+  const media = document.querySelector(sel('hero-media'));
+  // 히어로가 없는 하위 페이지는 헤더도 움직이지 않는다(페이지를 옮길 때마다 깜빡이지 않게).
+  if (!label && !title && !media) return;
+
+  // 스크립트가 늦게 실행돼 이미 그려진 뒤라면(첫 페인트 후 0.3초 넘음) 보이던 것을 숨기지 않는다.
+  const fcp = performance.getEntriesByName('first-contentful-paint')[0];
+  if (fcp && performance.now() - fcp.startTime > 300) return;
+
+  const header = document.querySelector(sel('hero-header'));
+  if (header) animate(header, [{ opacity: 0 }, { opacity: 1 }], { delay: 0.05, duration: 1.0 });
+
+  if (media) {
+    animate(media, [{ clipPath: 'inset(100% 0 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], {
+      delay: 0.1,
+      duration: 1.5,
+      easing: EASE_CURTAIN,
+    });
+    // 사진·영상이 들어오면 안쪽을 천천히 줌아웃(지금은 자리표시라 대상이 없으면 건너뜀)
+    const inner = media.querySelector('img, video, picture');
+    if (inner) {
+      animate(inner, [{ transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { delay: 0.1, duration: 7 });
+    }
+  }
+
+  if (label) animate(label, fadeUp(20), { delay: 0.1, duration: 1.0 });
+
+  if (title) {
+    const lines = splitLines(title);
+    lines.forEach((line, i) => {
+      animate(line, [{ transform: 'translateY(105%)' }, { transform: 'translateY(0)' }], {
+        delay: 0.4 + i * 0.12,
+        duration: 1.3,
+      });
+    });
+  }
+
+  const desc = document.querySelector(sel('hero-desc'));
+  if (desc) animate(desc, fadeUp(20), { delay: 0.8, duration: 1.0 });
+  const actions = document.querySelector(sel('hero-actions'));
+  if (actions) animate(actions, fadeUp(20), { delay: 1.0, duration: 1.0 });
+
+  const all = introAnimations.map((a) => a.finished);
+  Promise.allSettled(all).then(() => restoreTitle?.());
+}
+
+function stopIntro() {
+  for (const a of introAnimations) a.cancel();
+  introAnimations.length = 0;
+  restoreTitle?.();
+}
+
+// ── 스크롤 모션 (GSAP + ScrollTrigger, 지연 로드) ─────────────────
+
+const SCROLL_KINDS: ScrollKind[] = ['fade-up', 'stat-count', 'image-reveal', 'line-draw', 'stagger-list'];
+const CLEAR = 'opacity,transform,clipPath';
+/** 스크롤로 들어오기를 기다리며 숨겨 둔 요소 → 보여 주는 함수 */
+const pending = new Map<Element, () => void>();
+/** 숫자 카운트업 중인 요소 → 원래 글자 */
+const counting = new Map<Element, string>();
+let teardown: (() => void) | null = null;
+
+const NUMBER = /^(\D*?)(\d{1,3}(?:,\d{3})+|\d+)(\D*)$/;
+
+function statTargets(root: Element): HTMLElement[] {
+  return [...root.querySelectorAll<HTMLElement>('*')].filter(
+    (el) => el.childElementCount === 0 && NUMBER.test((el.textContent ?? '').trim()),
+  );
+}
+
+async function startScroll() {
+  const targets = SCROLL_KINDS.flatMap((kind) =>
+    [...document.querySelectorAll(sel(kind))].map((el) => ({ el, kind })),
+  );
+  const parallax = window.matchMedia('(min-width: 1024px)').matches
+    ? document.querySelector(sel('hero-media'))
+    : null;
+  if (!targets.length && !parallax) return;
+
+  const [{ gsap }, { ScrollTrigger }] = await Promise.all([import('gsap'), import('gsap/ScrollTrigger')]);
+  if (reduceQuery.matches) return;
+  gsap.registerPlugin(ScrollTrigger);
+
+  const k = factor();
+  const distance = wideQuery.matches ? 64 : 40;
+  const duration = 1.0 * k;
+  const viewportBottom = window.innerHeight;
+  // 지금 화면 안이나 위에 있는 요소, 그려지지 않는 요소(닫힌 탭 등)는 건드리지 않는다.
+  const waiting = (el: Element) => rendered(el) && el.getBoundingClientRect().top >= viewportBottom;
+
+  const reveal = (el: Element) => {
+    const show = pending.get(el);
+    if (!show) return;
+    pending.delete(el);
+    show();
+  };
+
+  for (const { el, kind } of targets) {
+    if (!waiting(el)) continue;
+    let show: () => void;
+
+    if (kind === 'fade-up') {
+      gsap.set(el, { opacity: 0, y: distance });
+      show = () => gsap.to(el, { opacity: 1, y: 0, duration, ease: GSAP_EASE_OUT, clearProps: CLEAR });
+    } else if (kind === 'stagger-list') {
+      const items = [...el.children].filter(rendered);
+      if (!items.length) continue;
+      gsap.set(items, { opacity: 0, y: distance });
+      show = () =>
+        gsap.to(items, {
+          opacity: 1,
+          y: 0,
+          duration,
+          ease: GSAP_EASE_OUT,
+          // 0.08초 간격, 6번째 항목까지만 늦추고 그 뒤는 6번째와 함께
+          stagger: (i: number) => Math.min(i, 5) * 0.08 * k,
+          clearProps: CLEAR,
+        });
+    } else if (kind === 'image-reveal') {
+      gsap.set(el, { clipPath: 'inset(22% 12%)', opacity: 0.4 });
+      show = () =>
+        gsap.to(el, { clipPath: 'inset(0% 0%)', opacity: 1, duration: 1.1 * k, ease: GSAP_EASE_OUT, clearProps: CLEAR });
+    } else if (kind === 'line-draw') {
+      gsap.set(el, { scaleX: 0, transformOrigin: 'left center' });
+      show = () => gsap.to(el, { scaleX: 1, duration, ease: GSAP_EASE_OUT, clearProps: 'transform,transformOrigin' });
+    } else {
+      // stat-count: 숫자만 잠시 감췄다가 0 → 값으로 센다. 값이 없으면(—) 대상이 아니다.
+      const nums = statTargets(el);
+      if (!nums.length) continue;
+      gsap.set(nums, { opacity: 0 });
+      show = () => {
+        for (const num of nums) {
+          const text = (num.textContent ?? '').trim();
+          const m = NUMBER.exec(text);
+          gsap.set(num, { clearProps: 'opacity' });
+          if (!m) continue;
+          const [, before, digits, after] = m;
+          const value = Number(digits.replace(/,/g, ''));
+          const comma = digits.includes(',');
+          const counter = { v: 0 };
+          counting.set(num, num.textContent ?? '');
+          num.textContent = `${before}0${after}`;
+          gsap.to(counter, {
+            v: value,
+            duration: 1.2 * k,
+            ease: GSAP_EASE_OUT,
+            onUpdate: () => {
+              const n = Math.round(counter.v);
+              num.textContent = `${before}${comma ? n.toLocaleString('en-US') : n}${after}`;
+            },
+            onComplete: () => {
+              num.textContent = counting.get(num) ?? text;
+              counting.delete(num);
+            },
+          });
+        }
+      };
+    }
+
+    pending.set(el, show);
+    ScrollTrigger.create({
+      trigger: el,
+      // 요소 위쪽이 화면 85% 지점에 닿으면 1회. clamp: 페이지 끝 요소도 반드시 닿게 한다.
+      start: 'clamp(top 85%)',
+      once: true,
+      onEnter: () => reveal(el),
+    });
+  }
+
+  // 안전장치: 높이 변화·탭 전환·앵커 이동 뒤 화면 안(또는 위)에 들어온 요소는 바로 보여 준다.
+  const sweep = () => {
+    for (const el of [...pending.keys()]) {
+      if (rendered(el) && el.getBoundingClientRect().top < window.innerHeight) reveal(el);
+    }
+  };
+  let refreshTimer = 0;
+  const resize = new ResizeObserver(() => {
+    window.clearTimeout(refreshTimer);
+    refreshTimer = window.setTimeout(() => ScrollTrigger.refresh(), 200);
+  });
+  resize.observe(document.body);
+  const onClick = () => window.setTimeout(sweep, 100);
+  document.addEventListener('click', onClick);
+  ScrollTrigger.addEventListener('refresh', sweep);
+  ScrollTrigger.addEventListener('scrollEnd', sweep);
+
+  // 히어로 사진 패럴랙스: PC 만, 아주 약하게
+  const mm = gsap.matchMedia();
+  if (parallax) {
+    mm.add('(min-width: 1024px)', () => {
+      gsap.to(parallax, {
+        y: -32,
+        ease: 'none',
+        scrollTrigger: { trigger: parallax.closest('section') ?? parallax, start: 'top top', end: 'bottom top', scrub: true },
+      });
+    });
+  }
+
+  teardown = () => {
+    resize.disconnect();
+    document.removeEventListener('click', onClick);
+    ScrollTrigger.removeEventListener('refresh', sweep);
+    ScrollTrigger.removeEventListener('scrollEnd', sweep);
+    mm.revert();
+    for (const st of ScrollTrigger.getAll()) st.kill();
+    for (const el of pending.keys()) {
+      gsap.killTweensOf(el);
+      gsap.set(el.getAttribute('data-motion') === 'stagger-list' ? [...el.children] : el, { clearProps: CLEAR });
+      if (el.getAttribute('data-motion') === 'stat-count') gsap.set(statTargets(el), { clearProps: 'opacity' });
+    }
+    pending.clear();
+    for (const [num, text] of counting) {
+      gsap.killTweensOf(num);
+      num.textContent = text;
+    }
+    counting.clear();
+    teardown = null;
+  };
+}
+
+/** 처음 스크롤·터치·키 입력 때 스크롤 모션을 준비한다(앵커 이동·위치 복원도 scroll 이벤트로 온다). */
+function armScroll() {
+  const events = ['scroll', 'wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+  const start = () => {
+    for (const type of events) window.removeEventListener(type, start, true);
+    startScroll().catch(() => {
+      // 모듈을 못 불러오면 모션 없이 둔다(아무것도 숨기지 않았으므로 콘텐츠는 보인다).
+    });
+  };
+  for (const type of events) window.addEventListener(type, start, { capture: true, passive: true });
+  if (window.scrollY > 0) start();
+}
+
+// ── 시작 ───────────────────────────────────────────────────────
+
+if (!reduceQuery.matches) {
+  runIntro();
+  armScroll();
+}
+
+reduceQuery.addEventListener('change', () => {
+  if (!reduceQuery.matches) return;
+  stopIntro();
+  teardown?.();
+});
