@@ -2,6 +2,8 @@
 
 이 저장소에서 일하는 모든 에이전트(Claude Code, Codex, Cursor, Gemini 등)는 작업 전에 이 파일과 `HANDOFF.md`를 읽는다.
 
+**규칙은 검사로 확인된다.** 아래 규칙 중 기계로 판단할 수 있는 것은 `npm run check`(정적 검사)와 `npm run verify`(화면 검사)가 강제하고, PR마다 CI가 같은 검사를 돌린다. 오류 문구에 이유와 고치는 방법이 나오므로 그대로 따른다. 검사를 끄거나 예외 주석으로 피하지 않는다.
+
 ## 0. 읽는 순서
 
 1. `HANDOFF.md` — 전체 요약과 원칙
@@ -11,26 +13,29 @@
 
 ## 1. 최우선 규칙
 
-- **모바일 먼저.** CSS는 360px 기준으로 쓰고 `min-width` 미디어쿼리(768px, 1024px)로 넓힌다. `max-width` 쿼리로 모바일을 덧칠하지 않는다.
-- **터치 영역 44px 이상**, 입력칸 `font-size: 16px` 이상(아이폰 자동 확대 방지), `user-scalable=no` 금지.
-- **가로 스크롤 금지.** 넓은 표는 `overflow-x: auto` 상자 안에.
+- **모바일 먼저.** 360px 기준으로 쓰고 `min-width`(768px, 1024px)로 넓힌다. (검사됨)
+- **터치 44px, 입력칸 16px, 핀치 줌 허용, 가로 스크롤 금지.** 넓은 표는 `overflow-x: auto` 상자 안에. (검사됨)
 - **자동으로 넘어가는 슬라이드, 진입 팝업 금지.**
-- **사실이 아닌 문구를 만들지 않는다.** 숫자·이름·주소·연혁·수상 등 확인되지 않은 정보는 `[대괄호 자리표시]` 그대로 둔다.
+- **사실이 아닌 문구를 만들지 않는다.** 숫자·이름·주소·연혁·수상 등 확인되지 않은 정보는 `[대괄호 자리표시]` 그대로 둔다. 과장·최상급 표현과 삭제된 문구는 검사로 막힌다(docs/11 6절).
 - **본사(와이즈만) 실적 문구를 쓰지 않는다.** 실적은 DB `results`(우리 5개 센터)만.
-- **service_role 키를 프론트엔드에 넣지 않는다.** 브라우저에는 anon key만.
+- **브라우저에는 Supabase anon key만.** 관리자용 비밀 키 이름이 프런트엔드·빌드 결과에 나오면 검사가 실패한다.
 - 방문자 회원가입·로그인 화면을 만들지 않는다. 로그인은 `/admin`만.
 
 ## 2. 기술 규칙
 
 - Astro(정적 출력) + TypeScript. 프레임워크 섬(React 등)은 꼭 필요한 곳만. 기본은 `.astro` + 순수 TS.
-- 스타일: `src/styles/tokens.css`(= `design/tokens.css`)의 CSS 변수만 사용. 색상 hex를 컴포넌트에 직접 쓰지 않는다.
-- 글꼴: `public/fonts/`의 woff2를 `@font-face`로 로드, `font-display: swap`. 마루부리는 제목에만(용량이 큼). 가능하면 서브셋/`unicode-range` 분할 고려.
-- Supabase 클라이언트는 `src/lib/supabase.ts` 하나만 사용.
-- 방문자 제출은 `.insert()`만 호출하고 `.select()`를 붙이지 않는다(조회 권한이 없어 실패함).
+- 색은 `src/styles/tokens.css`의 `var(--c-…)`만, 크기는 px만. (검사됨)
+- 페이지 틀: `src/layouts/HubLayout.astro`(통합 영역), `CenterLayout.astro`(센터 영역), 둘 다 `Base.astro` 위에 있다. 검색 메타는 `slot="head"`로 넣는다.
+- 공용 컴포넌트: `src/components/common/`(SiteHeader, CenterHeader, BottomBar, Footer, Section, PageHead, Button, SkeletonBlock).
+- 센터 정보: `src/lib/centers.ts`의 `getCenters()` / `getCenter(id)`. 값이 없으면(null) 지어내지 말고 `[자리표시]`를 보여 준다.
+- Supabase: `src/lib/supabase.ts`의 `getSupabase()`만 쓴다(null이면 조회 생략). 방문자 제출은 `.insert()`만. (둘 다 검사됨)
+- 내부 링크는 끝 슬래시를 붙인다: `/songdo/`, `/reserve/?center=songdo`. (검사됨, docs/02)
+- 글꼴: 마루부리는 제목에만(용량이 큼). 서브셋/`unicode-range` 분할 고려.
 - 이미지: `loading="lazy"`(첫 화면 제외), `width/height` 지정, WebP/AVIF.
 - 외부 스크립트 최소화. 지도는 "지도 열기" 링크(네이버/카카오맵)로 시작하고, 임베드는 탭 시 로드.
-- 접근성: 진짜 `<button>`, `<a href>`, `<label>` 사용. 아이콘 버튼은 `aria-label`. 대비 4.5:1 이상.
-- `prefers-reduced-motion: reduce`이면 모션 끔.
+- 접근성: 진짜 `<button>`, `<a href>`, `<label>`, 아이콘 버튼은 `aria-label`. (axe 로 검사됨)
+- `prefers-reduced-motion: reduce`이면 모션 끔. 이 설정에서 숨은 채 남는 요소는 verify 가 잡는다.
+- 화면에서 숨기고 스크린리더만 읽게 할 글자는 `.sr-only` 클래스를 쓴다.
 
 ## 3. 폴더 소유권 (병렬 작업 충돌 방지)
 
@@ -38,27 +43,42 @@
 |---|---|
 | T0 스캐폴드 | 전체 (먼저 끝내고 병합) |
 | T1 통합 메인 | `src/pages/index.astro`, `src/components/hub/**` |
-| T2 센터 페이지 | `src/pages/[center]/**`, `src/components/center/**` |
+| T2 센터 페이지 | `src/pages/[center]/**`, `src/components/center/**`, `src/data/roadmap.json`(docs/05) |
 | T3 예약 폼 | `src/components/forms/**`, `src/lib/booking.ts`, `src/pages/reserve/**` |
-| T4 관리자 | `src/pages/admin/**`, `src/components/admin/**`, `src/lib/admin/**` |
+| T4 관리자 | `src/pages/admin/**`, `src/components/admin/**`, `src/lib/admin/**`, `supabase/storage-policies.sql`, `supabase/functions/invite-admin/**`, `docs/07`(docs/13 T4) |
 | T5 SEO | `src/components/seo/**`, `public/robots.txt`, `astro.config.*`의 sitemap 설정 |
 | T6 모션 | `src/lib/motion.ts`, 각 섹션에 `data-motion` 속성 추가만 |
-| T7 QA | 수정은 이슈로 보고, 직접 수정은 담당 작업 폴더 범위 안에서 |
+| T7 QA | `QA-REPORT.md`. 수정은 이슈로 보고, 직접 수정은 담당 작업 폴더 범위 안에서 |
+| 모든 작업 | `verify/routes.json`(검사 대상 경로·섹션 id 추가) |
 
-공용 파일(`src/layouts/**`, `src/components/common/**`, `src/styles/**`, `src/lib/supabase.ts`)은 **T0 이후 수정하지 않는다.** 꼭 필요하면 변경 이유를 PR 설명에 적고 별도 커밋으로 분리한다.
+- 공용 파일(`src/layouts/**`, `src/components/common/**`, `src/styles/**`, `src/lib/supabase.ts`, `src/lib/centers.ts`, `src/lib/site.ts`, `package.json`)은 **T0 이후 수정하지 않는다.** 꼭 필요하면 PR 설명에 `## 공용 파일 변경 이유` 절을 쓰고 별도 커밋으로 분리한다.
+- 영역끼리 import 하지 않는다: `components/hub` · `center` · `forms` · `admin` 은 서로 기대지 않고 공용(`components/common`, `lib`)만 쓴다. 예외로 페이지·hub·center 는 `components/forms/` **바로 아래 파일**(공개 컴포넌트, 예: `BookingForm.astro`)을 import 할 수 있다. forms 의 하위 폴더는 forms 내부용이다. (검사됨)
+- 브랜치 이름의 마지막 부분을 `t1-…` ~ `t7-…`로 시작하면(예: `AI-aca/t2-center`) CI가 위 표 밖 파일 변경을 실패 처리한다. 표는 `scripts/check-ownership.mjs`와 같이 고친다.
 
 ## 4. 커밋 · PR 규칙
 
 - 작업 번호를 접두어로: `T2: 센터 페이지 수강신청 탭`
-- 한 PR = 한 작업. 다른 작업 폴더 파일이 diff에 섞이면 안 됨.
-- PR 설명에 반드시 포함: 바꾼 것, 확인 방법(모바일 폭 스크린샷 360/390px), 남은 `[자리표시]` 목록.
+- 한 PR = 한 작업. 다른 작업 폴더 파일이 diff에 섞이면 안 됨. (t1~t7 브랜치는 검사됨)
+- PR 설명에 반드시 포함: 바꾼 것, 확인 방법(`npm run verify` 결과와 360/390px 캡처), 남은 `[자리표시]` 목록(`npm run placeholders`).
 
-## 5. 완료 전 셀프 체크
+## 5. 검사 명령
 
-- [ ] 360px에서 가로 스크롤 없음
-- [ ] 버튼·링크 높이 44px 이상
-- [ ] 입력칸 16px
+| 명령 | 하는 일 |
+|---|---|
+| `npm run build` | 정적 빌드(`dist/`). `.env`가 없어도 센터 폴백 데이터로 성공한다. |
+| `npm run check` | 타입(astro check) · CSS(stylelint) · 코드(eslint) · 저장소 규칙(`scripts/check/rules.mjs`) · 규칙 자가 시험. `dist/`가 있으면 빌드 결과도 검사한다. |
+| `npm run verify` | `dist/`를 미리보기 서버로 띄워 `verify/routes.json`의 모든 경로를 폭 360·390·768·1024·1440에서 검사(가로 스크롤, 터치 44px, 입력 16px, axe, 콘솔 오류, 동작 줄이기 숨김, 섹션 id). 결과·캡처: `reports/verify/`. 일부만: `npm run verify -- --routes hub --widths 360` |
+| `npm run placeholders` | 빌드 결과의 `[자리표시]`를 페이지별로 모아 `reports/placeholders.md`로 출력 |
+| `npm run check:ownership` | 현재 브랜치의 폴더 소유권 검사(CI와 같음) |
+
+- 처음 한 번: `npm ci` → `npx playwright install chromium`.
+- 순서: `npm run build` → `npm run check` → `npm run verify`.
+- 새 경로나 주요 섹션을 만들면 `verify/routes.json`에 추가한다.
+- 규칙을 바꾸거나 늘릴 때는 `scripts/check/selftest.mjs`에 통과·실패 예시를 함께 넣는다.
+
+## 6. 완료 전 셀프 체크
+
+- [ ] `npm run build`, `npm run check`, `npm run verify` 통과
 - [ ] 키보드 Tab으로 모든 조작 가능
-- [ ] `prefers-reduced-motion`에서 모션 꺼짐
-- [ ] 콘솔 에러 없음
-- [ ] 지어낸 문구·숫자 없음
+- [ ] 지어낸 문구·숫자·본사 실적 없음
+- [ ] 시안(`design/reference`)과 섹션 순서·수치 대조

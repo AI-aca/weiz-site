@@ -81,6 +81,8 @@ src/pages/index.astro 와 src/components/hub/** 만 수정해서 통합 메인�
 - 예약 양식 자리는 T3의 <BookingForm mode="hub" /> 를 import 하는 자리만 만들고, 없으면 임시 placeholder 컴포넌트.
 - 모바일 먼저. 360/390/768/1024/1440 스크린샷을 PR에 첨부.
 완료 조건: docs/09 체크리스트 중 레이아웃·터치·대비 항목 통과, 콘솔 에러 없음.
+  npm run check · npm run verify 통과 결과(reports/verify/report.md)를 PR에 첨부,
+  시안(design/reference/Hub.dc.html)과 섹션 순서·수치(글자 크기·높이·여백) 대조 결과를 PR에 적기.
 ```
 
 ## T2 센터 페이지
@@ -98,6 +100,8 @@ src/pages/[center]/** 와 src/components/center/** 만 수정해서 센터 메�
 - 예약 영역은 <BookingForm mode="center" centerId=... /> 자리.
 - localStorage['weiz.center'] 저장(try/catch).
 완료 조건: 5개 센터 모두 빌드, 각 페이지 고유 title/description, 360px 가로 스크롤 없음.
+  npm run check · npm run verify 통과 결과(reports/verify/report.md)를 PR에 첨부(새 하위 페이지는 verify/routes.json 에 추가),
+  시안(design/reference/Center.dc.html)과 섹션 순서·수치(글자 크기·높이·여백) 대조 결과를 PR에 적기.
 ```
 
 ## T3 예약 · 수강신청 폼
@@ -151,6 +155,7 @@ HANDOFF.md, AGENTS.md, docs/10 을 읽고 src/lib/motion.ts 를 만들고, 각 �
 ```
 HANDOFF.md 와 docs/09 의 '최종 QA 체크리스트'를 전부 수행하고 결과 보고서(QA-REPORT.md)를 작성하라.
 - 각 항목 통과/실패, 실패는 재현 방법과 담당 작업 번호.
-- 사이트 전체에 남은 [자리표시] 목록을 페이지별로 정리(원장님께 전달용).
+- 사이트 전체에 남은 [자리표시] 목록을 페이지별로 정리(원장님께 전달용): npm run build 후 npm run placeholders 의 결과(reports/placeholders.md)를 쓰고,
+  브라우저에서 불러오는 동적 데이터의 빈 값은 화면을 보고 따로 보탠다.
 - 지어낸 문구·본사 실적 인용·가상 후기가 없는지 검사.
 ```
