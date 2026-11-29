@@ -26,13 +26,26 @@
 ## 로컬 검증 결과 (PostgreSQL 16, Supabase auth 흉내)
 
 통과한 항목:
-- 방문자: 공개 공지 조회 O, 숨김 공지 조회 X, 예약·수강신청 제출 O, 예약 목록 조회 X(권한 거부), 관리자 목록 조회 X
+- 방문자: 공개 공지 조회 O, 숨김 공지 조회 X, 예약·수강신청 제출 O, 예약 목록 조회 X(권한 거부), 관리자 목록 조회 X — 운영 DB 결과는 아래 "운영 DB 방문자 권한 확인" 절
 - 송도 관리자: 송도 예약 조회 O, 청라 공지 작성 X, 통합 공지 작성 X, 송도 센터 정보 수정 O, 산본 센터 정보 수정 X, 관리자 계정 생성 X
 - 통합 관리자: 통합 공지 작성 O
 - 합계 뷰: 숨김(is_visible=false) 실적은 합계에서 제외 O
 - 마감(closed) 강좌에 수강신청 X
 
 운영 Supabase에서도 같은 시나리오로 한 번 더 확인할 것(T4 완료 조건).
+
+## 운영 DB 방문자 권한 확인 (2026-11-30)
+
+`schema.sql`의 "Data API 권한" 끝에 있는 `revoke`(개인정보·관리자 테이블의 방문자 기본 권한 회수)를 운영 DB에 적용한 뒤 방문자(anon key)로 확인한 결과:
+
+| 요청 | 결과 |
+|---|---|
+| `inquiries`·`course_applications`·`admins` 조회 | 권한 거부(HTTP 401) |
+| 예약 제출(insert, 결과를 되돌려 받지 않음) | 201 성공 |
+| `status`를 조작한 제출 | 거부 |
+
+- 적용 전에는 같은 조회가 `200 []`(RLS가 행만 가림)이었다. 지금은 테이블 권한과 RLS 두 겹으로 막힌다.
+- 방문자 제출은 `.insert()`만 쓴다. `.select()`를 붙여 결과를 돌려받으려 하면 조회 권한이 없어 실패한다.
 
 ## 조회 예시
 
@@ -58,7 +71,7 @@ supabase.from('events').select('*').gte('event_at', new Date().toISOString()).or
 ## Storage
 
 - 공개 버킷 `media` 하나: `media/{center_id}/timetables/…`, `media/{center_id}/exams/…`, `media/{center_id}/photos/…`, `media/common/…`
-- 업로드는 관리자만: `supabase/storage-policies.sql` (T4). schema.sql 다음에 SQL Editor 에서 실행한다(여러 번 실행해도 같은 결과).
+- 업로드는 관리자만: `supabase/storage-policies.sql` (T4). schema.sql 다음에 SQL Editor 에서 실행한다(여러 번 실행해도 같은 결과). 운영 DB: media 보관함과 정책 **적용됨(2026-11-29)**.
   - 버킷 `media`: 공개(public), 파일 최대 10MB, 형식 `image/webp`·`image/jpeg`·`image/png`·`application/pdf`
   - `storage.objects` 정책 4개(`media_admin_select/insert/update/delete`, authenticated): `bucket_id = 'media' and can_manage((storage.foldername(name))[1])`
   - 센터 관리자는 자기 센터 폴더만, 통합 관리자는 전체 + `common`. `common`은 어떤 센터 id 와도 같지 않으므로 통합 관리자만 쓸 수 있다.
@@ -69,6 +82,7 @@ supabase.from('events').select('*').gte('event_at', new Date().toISOString()).or
 ## 관리자 계정 함수 (Edge Function `invite-admin`)
 
 - 위치: `supabase/functions/invite-admin/index.ts` (T4). Auth 관리자 API(초대·차단·이메일 조회)는 서비스 키가 필요해 브라우저 대신 이 함수가 부른다.
+- 운영 프로젝트 배포: **적용됨(2026-11-29)**. 통합 관리자(owner) 1명 등록: **적용됨(2026-11-29)**.
 - 함수는 요청의 access token 으로 호출자를 확인하고, `admins.role = 'owner'`가 아니면 403 을 돌려준다.
 - 동작: `list`(관리자 + 이메일·최근 로그인·초대 수락 여부·차단 여부), `invite`(센터 관리자 초대 메일 + `admins` 행 추가, 행 추가 실패 시 계정 삭제로 되돌림), `update`(이름·소속 센터), `disable`/`enable`(Auth ban, `admins` 행은 남김).
 - 비활성화한 계정은 새로 로그인할 수 없다. 이미 발급된 access token 은 만료(기본 1시간)까지 유효하다(RLS 는 `admins` 행만 보기 때문). 즉시 끊어야 하면 `admins` 행을 지운다.
@@ -93,7 +107,7 @@ docs/08 완료 조건 3가지를 실제 Supabase 프로젝트에서 확인한 �
 ## 보안 체크
 
 - 프론트엔드에는 anon key만. service_role 키는 Edge Function 환경변수에만.
-- Auth 설정: 외부 가입 끄기, 비밀번호 최소 길이 10, (가능하면) 관리자 2단계 인증
+- Auth 설정: 외부 가입 끄기 **적용됨(2026-11-29)**, 비밀번호 최소 길이 10 **적용됨(2026-11-29)**, (가능하면) 관리자 2단계 인증
 - 관리자 페이지 `noindex`, robots.txt에서 `/admin` 제외
 - 관리자가 입력한 본문은 이스케이프 후 출력(XSS)
 - 개인정보(inquiries, course_applications) 보관 기간: `[원장님·법무 확인 필요 — 예: 상담 종료 후 1년]` → 정해지면 주기적 삭제(pg_cron 또는 관리자 일괄 삭제 버튼)
