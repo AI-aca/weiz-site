@@ -197,7 +197,92 @@ for (const [body, expect] of reasonCases) {
   } else console.log(`✓ [ownership] 공용 파일 이유 ${expect ? '있음' : '없음'}`);
 }
 
-const total = cases.length + ownershipTotal;
+// ── 성능 예산(budget.mjs): 임시 폴더에 가짜 dist 를 만들어 검사한다(저장소에는 만들지 않음) ──
+const { checkBudget, staticImports } = await import('./budget.mjs');
+const { mkdtemp, mkdir, writeFile, rm } = await import('node:fs/promises');
+const { tmpdir } = await import('node:os');
+const { randomBytes } = await import('node:crypto');
+let budgetTotal = 0;
+const expectBudget = (name, ok, detail) => {
+  budgetTotal += 1;
+  if (ok) console.log(`✓ [perf-budget] ${name}`);
+  else {
+    failed += 1;
+    console.error(`✗ [perf-budget] ${name}: ${detail}`);
+  }
+};
+{
+  const got = staticImports('import{a as b}from"./x.js";import"./y.js";const c=()=>import("./big.js");export{d}from"./z.js";o.import("./w.js")');
+  expectBudget('정적 import 만 첫 화면으로 센다', JSON.stringify(got) === JSON.stringify(['./x.js', './y.js', './z.js']), JSON.stringify(got));
+}
+const BIG = randomBytes(40 * 1024).toString('base64'); // 압축이 거의 안 되는 큰 파일(gzip 약 41KB)
+const budgetCases = [
+  {
+    name: '큰 라이브러리를 정적 import 하면 실패',
+    files: { 'index.html': '<script type="module" src="/_astro/a.js"></script>', '_astro/a.js': 'import"./big.js";', '_astro/big.js': `var x="${BIG}";` },
+    expect: ['첫 화면 JS'],
+  },
+  {
+    name: '큰 라이브러리를 동적 import 하면 통과',
+    files: { 'index.html': '<script type="module" src="/_astro/a.js"></script>', '_astro/a.js': 'const m=()=>import("./big.js");', '_astro/big.js': `var x="${BIG}";` },
+    expect: [],
+  },
+  {
+    name: '관리자 페이지는 첫 화면 JS 예산에서 제외',
+    files: { 'admin/index.html': '<script type="module" src="/_astro/a.js"></script>', '_astro/a.js': 'import"./big.js";', '_astro/big.js': `var x="${BIG}";` },
+    expect: [],
+  },
+  {
+    name: '글꼴 preload 2개는 실패',
+    files: {
+      'index.html': '<link rel="preload" href="/fonts/subset/a.woff2" as="font" crossorigin><link rel="preload" href="/fonts/subset/b.woff2" as="font" crossorigin>',
+      'fonts/subset/a.woff2': 'x',
+      'fonts/subset/b.woff2': 'x',
+      '_astro/s.css': "src:url('/fonts/subset/a.woff2');src:url('/fonts/subset/b.woff2')",
+    },
+    expect: ['글꼴 preload 2개'],
+  },
+  {
+    name: '큰 글꼴 preload 는 실패',
+    files: {
+      'index.html': '<link rel="preload" href="/fonts/MaruBuri-SemiBold.woff2" as="font" type="font/woff2" crossorigin>',
+      'fonts/MaruBuri-SemiBold.woff2': BIG,
+      '_astro/s.css': "src:url('/fonts/MaruBuri-SemiBold.woff2')",
+    },
+    expect: ['preload 글꼴'],
+  },
+  {
+    name: '작은 조각 1개 preload 는 통과',
+    files: {
+      'index.html': '<link rel="preload" href="/fonts/subset/k0.woff2" as="font" type="font/woff2" crossorigin>',
+      'fonts/subset/k0.woff2': 'x'.repeat(14 * 1024),
+      '_astro/s.css': "src:url('/fonts/subset/k0.woff2')",
+    },
+    expect: [],
+  },
+  {
+    name: 'CSS 에서 안 쓰는 글꼴 파일(통글꼴 원본)이 배포되면 실패',
+    files: { 'index.html': '<p>x</p>', 'fonts/Pretendard-Regular.woff2': 'x', '_astro/s.css': 'body{}' },
+    expect: ['CSS 에서 쓰지 않는 글꼴'],
+  },
+];
+for (const c of budgetCases) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'weiz-budget-'));
+  try {
+    for (const [rel, body] of Object.entries(c.files)) {
+      const full = path.join(dir, ...rel.split('/'));
+      await mkdir(path.dirname(full), { recursive: true });
+      await writeFile(full, body);
+    }
+    const { findings } = await checkBudget(dir);
+    const ok = findings.length === c.expect.length && c.expect.every((e, i) => findings[i].message.includes(e));
+    expectBudget(c.name, ok, `기대 ${JSON.stringify(c.expect)}, 결과 ${JSON.stringify(findings.map((f) => f.message.slice(0, 40)))}`);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+const total = cases.length + ownershipTotal + budgetTotal;
 if (failed) {
   console.error(`\n자가 시험 실패 ${failed}/${total}`);
   process.exit(1);

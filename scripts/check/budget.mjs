@@ -1,0 +1,178 @@
+/**
+ * 성능 예산(docs/09) — 빌드 결과(dist)의 공개 페이지마다 검사한다. scripts/check/run.mjs 가 dist 가 있으면 부른다.
+ *
+ * 1) 첫 화면 JS(gzip): 페이지의 <script type="module"> 과 그것이 정적 import 로 끌어오는 파일의 gzip 합.
+ *    동적 import(import('…'))로 나중에 받는 파일은 넣지 않는다. 관리자(/admin)는 방문자 화면이 아니라 제외.
+ * 2) preload 글꼴: <link rel="preload" as="font"> 개수와 파일 용량 합.
+ * 3) dist/fonts 의 글꼴 파일이 모두 CSS 에서 쓰이는지(원본 통글꼴이 배포에 섞이지 않게).
+ *
+ * 상한 근거(2026-11-30 측정, PR 설명 참고): 첫 화면 JS 최대 15.8KB(센터 메인), 통합 메인 13.7KB
+ *   → 상한 25KB(docs/09 목표 50KB 보다 낮게 두어 다시 커지는 것을 일찍 잡고, 작은 기능 추가 여유 약 9KB).
+ * preload 글꼴 14.3KB(마루부리 k0 조각) → 상한 24KB(첫 화면 제목 글자가 늘어도 여유, 통글꼴 0.9MB 는 바로 걸림).
+ */
+import { readdir, readFile, stat } from 'node:fs/promises';
+import path from 'node:path';
+import { gzipSync } from 'node:zlib';
+
+export const BUDGET = {
+  firstScreenJsGzip: 25 * 1024,
+  preloadFontBytes: 24 * 1024,
+  preloadFontCount: 1,
+};
+
+const FIX = {
+  js:
+    '첫 화면 JS 가 성능 예산을 넘었습니다. 모바일(느린 4G)에서 JS 가 크면 첫 화면이 늦게 반응합니다(docs/09 목표 50KB gzip). ' +
+    '첫 화면에 필요 없는 큰 라이브러리(supabase-js, GSAP 등)는 정적 import 대신 섹션이 화면에 가까워질 때 ' +
+    "await import('…') 로 불러오세요(예: src/components/hub/hub-data.ts, src/components/center/lib/api.ts). " +
+    '아래 목록에서 큰 파일을 끌어오는 import 를 찾으세요.',
+  fontBytes:
+    'preload 하는 글꼴이 너무 큽니다. preload 는 다른 자원보다 먼저 받으므로 크면 첫 화면이 늦어집니다. ' +
+    '첫 화면 제목 글자만 든 조각(public/fonts/subset/*.k0.woff2) 하나만 preload 하세요. ' +
+    '조각이 커졌다면 첫 화면 제목 글자가 늘어난 것이니 npm run build → npm run fonts → npm run build 로 다시 만들고 확인하세요.',
+  fontCount:
+    '글꼴 preload 는 첫 화면 제목용 마루부리 조각 1개만 둡니다(docs/09). 나머지 글꼴은 font-display: swap 으로 필요할 때 받습니다.',
+  fontMissing: 'preload 한 글꼴 파일이 dist 에 없습니다. 조각 이름이 바뀌었으면 src/layouts/Base.astro 의 href 를 고치세요(npm run fonts 출력 참고).',
+  fontUnused:
+    'CSS 에서 쓰지 않는 글꼴 파일이 배포됩니다(통글꼴 원본이 public 에 들어갔을 수 있음). ' +
+    '원본은 fonts/source 에 두고, 배포용 조각은 npm run fonts 로 public/fonts/subset 에 만드세요.',
+};
+
+async function walk(dir) {
+  const out = [];
+  for (const e of await readdir(dir, { withFileTypes: true })) {
+    const full = path.join(dir, e.name);
+    if (e.isDirectory()) out.push(...(await walk(full)));
+    else out.push(full);
+  }
+  return out;
+}
+
+/** 정적 import·export-from·side-effect import 의 경로. 동적 import('…')는 넣지 않는다. */
+export function staticImports(code) {
+  const out = [];
+  const re = /(?:^|[^.\w$])(?:import|export)\s*(?:[\w$*{}\s,]*?\bfrom\s*)?["']([^"']+)["']/g;
+  for (let m = re.exec(code); m; m = re.exec(code)) out.push(m[1]);
+  return out;
+}
+
+/** 페이지의 module 스크립트: 외부 파일 경로와 인라인 본문 */
+export function moduleScripts(html) {
+  const srcs = [];
+  const inline = [];
+  const re = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  for (let m = re.exec(html); m; m = re.exec(html)) {
+    const attrs = m[1];
+    if (!/\btype\s*=\s*["']?module/i.test(attrs)) continue;
+    const src = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(attrs);
+    if (src) srcs.push(src[1]);
+    else inline.push(m[2]);
+  }
+  return { srcs, inline };
+}
+
+/** <link rel="preload" as="font" href="…"> 의 href */
+export function preloadFonts(html) {
+  const out = [];
+  for (const m of html.matchAll(/<link\b[^>]*>/gi)) {
+    const tag = m[0];
+    if (!/\brel\s*=\s*["']?preload/i.test(tag) || !/\bas\s*=\s*["']?font/i.test(tag)) continue;
+    const href = /\bhref\s*=\s*["']([^"']+)["']/i.exec(tag);
+    if (href) out.push(href[1]);
+  }
+  return out;
+}
+
+function resolveUrl(from, spec) {
+  if (/^[a-z]+:/i.test(spec) || spec.startsWith('//')) return null; // 외부 주소는 dist 밖
+  if (spec.startsWith('/')) return spec.split(/[?#]/)[0];
+  if (!spec.startsWith('.')) return null; // 맨 이름(번들되지 않은 패키지)은 없음
+  return path.posix.join(path.posix.dirname(from), spec).split(/[?#]/)[0];
+}
+
+const gz = (buf) => gzipSync(buf).length;
+
+/**
+ * 한 페이지의 첫 화면 JS. readJs(url) 은 dist 기준 경로의 파일 내용(Buffer|null).
+ * 반환: { total, files: [{ url, gzip }] } (inline 은 url '(inline)')
+ */
+export async function firstScreenJs(html, pageUrl, readJs) {
+  const { srcs, inline } = moduleScripts(html);
+  const files = [];
+  const seen = new Set();
+  const queue = [];
+  for (const s of srcs) {
+    const u = resolveUrl(pageUrl, s);
+    if (u) queue.push(u);
+  }
+  for (const code of inline) {
+    files.push({ url: '(inline)', gzip: gz(Buffer.from(code)) });
+    for (const spec of staticImports(code)) {
+      const u = resolveUrl(pageUrl, spec);
+      if (u) queue.push(u);
+    }
+  }
+  while (queue.length) {
+    const u = queue.shift();
+    if (seen.has(u)) continue;
+    seen.add(u);
+    const buf = await readJs(u);
+    if (!buf) continue;
+    files.push({ url: u, gzip: gz(buf) });
+    for (const spec of staticImports(buf.toString('utf8'))) {
+      const next = resolveUrl(u, spec);
+      if (next) queue.push(next);
+    }
+  }
+  return { total: files.reduce((n, f) => n + f.gzip, 0), files };
+}
+
+const kb = (n) => `${(n / 1024).toFixed(1)}KB`;
+
+/** dist 를 검사해 위반 목록과 페이지별 측정값을 돌려준다. */
+export async function checkBudget(distDir, budget = BUDGET) {
+  const findings = [];
+  const pages = [];
+  const all = await walk(distDir);
+  const rel = (f) => '/' + path.relative(distDir, f).split(path.sep).join('/');
+  const readDist = async (url) => {
+    try {
+      return await readFile(path.join(distDir, ...url.split('/').filter(Boolean)));
+    } catch {
+      return null;
+    }
+  };
+
+  for (const file of all.filter((f) => f.endsWith('.html'))) {
+    const url = rel(file);
+    if (url.startsWith('/admin/')) continue;
+    const html = await readFile(file, 'utf8');
+    const js = await firstScreenJs(html, url, readDist);
+    const fonts = preloadFonts(html);
+    let fontBytes = 0;
+    for (const href of fonts) {
+      const u = resolveUrl(url, href);
+      const s = u ? await stat(path.join(distDir, ...u.split('/').filter(Boolean))).catch(() => null) : null;
+      if (!s) findings.push({ file: url, message: `preload 글꼴 ${href} 없음. ${FIX.fontMissing}` });
+      else fontBytes += s.size;
+    }
+    pages.push({ url, js: js.total, fontBytes, fontCount: fonts.length });
+    if (js.total > budget.firstScreenJsGzip) {
+      const top = [...js.files].sort((a, b) => b.gzip - a.gzip).slice(0, 5).map((f) => `${f.url} ${kb(f.gzip)}`).join(', ');
+      findings.push({ file: url, message: `첫 화면 JS ${kb(js.total)} gzip > 상한 ${kb(budget.firstScreenJsGzip)}. ${FIX.js} 큰 파일: ${top}` });
+    }
+    if (fonts.length > budget.preloadFontCount) {
+      findings.push({ file: url, message: `글꼴 preload ${fonts.length}개 > 상한 ${budget.preloadFontCount}개. ${FIX.fontCount}` });
+    }
+    if (fontBytes > budget.preloadFontBytes) {
+      findings.push({ file: url, message: `preload 글꼴 ${kb(fontBytes)} > 상한 ${kb(budget.preloadFontBytes)}. ${FIX.fontBytes}` });
+    }
+  }
+
+  const css = (await Promise.all(all.filter((f) => f.endsWith('.css')).map((f) => readFile(f, 'utf8')))).join('\n');
+  for (const f of all.filter((x) => /\.(woff2?|ttf|otf)$/i.test(x))) {
+    const url = rel(f);
+    if (!css.includes(url)) findings.push({ file: url, message: FIX.fontUnused });
+  }
+  return { findings, pages };
+}
