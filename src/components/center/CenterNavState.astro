@@ -1,0 +1,108 @@
+---
+/**
+ * 센터 페이지 공통 동작(마크업 없음):
+ * 1) localStorage['weiz.center'] 에 현재 센터 저장(docs/02 "센터 선택 기억", 막혀 있으면 조용히 넘어감)
+ * 2) 칩 띠 현재 섹션 강조(IntersectionObserver) + 강조된 칩이 보이게 띠 가로 스크롤(docs/05 0절)
+ *    하위 페이지는 current 로 해당 칩을 고정 강조한다.
+ * 칩 마크업은 공용 CenterHeader(data-chip, aria-current="true" 스타일)에 있다.
+ */
+interface Props {
+  centerId: string;
+  /** 하위 페이지에서 고정 강조할 칩 id(예: 내신분석 → 'exam') */
+  current?: string;
+}
+
+const { centerId, current } = Astro.props;
+---
+
+<div hidden data-center-nav={centerId} data-center-nav-current={current}></div>
+
+<script>
+  const host = document.querySelector<HTMLElement>('[data-center-nav]');
+  const strip = document.querySelector<HTMLElement>('[data-center-chips]');
+
+  if (host) {
+    try {
+      localStorage.setItem('weiz.center', host.dataset.centerNav ?? '');
+    } catch {
+      // 사생활 보호 모드 등에서 저장이 막혀도 페이지는 그대로 동작한다.
+    }
+  }
+
+  const chips = new Map<string, HTMLAnchorElement>();
+  for (const a of strip?.querySelectorAll<HTMLAnchorElement>('a[data-chip]') ?? []) {
+    chips.set(a.dataset.chip ?? '', a);
+  }
+
+  const reduce = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function highlight(id: string | null) {
+    for (const [chipId, a] of chips) {
+      if (chipId === id) a.setAttribute('aria-current', 'true');
+      else a.removeAttribute('aria-current');
+    }
+    const chip = id ? chips.get(id) : undefined;
+    if (!strip || !chip) return;
+    const s = strip.getBoundingClientRect();
+    const c = chip.getBoundingClientRect();
+    const pad = 20;
+    let left: number | null = null;
+    if (c.left < s.left + pad) left = strip.scrollLeft + (c.left - s.left) - pad;
+    else if (c.right > s.right - pad) left = strip.scrollLeft + (c.right - s.right) + pad;
+    if (left !== null) strip.scrollTo({ left, behavior: reduce() ? 'auto' : 'smooth' });
+  }
+
+  const fixed = host?.dataset.centerNavCurrent;
+  if (fixed) {
+    highlight(fixed);
+  } else if (chips.size && 'IntersectionObserver' in window) {
+    const header = document.querySelector<HTMLElement>('[data-center-header]');
+    const sections = [...chips.keys()]
+      .map((id) => document.getElementById(id))
+      .filter((el): el is HTMLElement => el !== null);
+    const visible = new Set<HTMLElement>();
+    let active: string | null = null;
+    let io: IntersectionObserver | null = null;
+
+    const pick = () => {
+      // 문서 순서상 마지막으로 띠 근처에 들어온 섹션(#notice 는 #exam 안에 있으므로 더 안쪽이 이긴다).
+      const last = sections.filter((el) => visible.has(el)).pop();
+      const next = last?.id ?? active;
+      if (next !== active) {
+        active = next;
+        highlight(active);
+      }
+    };
+
+    const observe = () => {
+      io?.disconnect();
+      visible.clear();
+      const top = Math.round(header?.getBoundingClientRect().height ?? 108);
+      // 헤더 바로 아래 ~ 화면 45% 지점 사이에 걸친 섹션을 '현재'로 본다.
+      io = new IntersectionObserver(
+        (entries) => {
+          for (const e of entries) {
+            if (e.isIntersecting) visible.add(e.target as HTMLElement);
+            else visible.delete(e.target as HTMLElement);
+          }
+          pick();
+        },
+        { rootMargin: `-${top + 1}px 0px -55% 0px` },
+      );
+      for (const el of sections) io.observe(el);
+    };
+
+    observe();
+    // 모바일 주소창이 접힐 때도 resize 가 오므로 폭이 바뀔 때만 다시 건다.
+    let width = window.innerWidth;
+    window.addEventListener(
+      'resize',
+      () => {
+        if (window.innerWidth === width) return;
+        width = window.innerWidth;
+        observe();
+      },
+      { passive: true },
+    );
+  }
+</script>

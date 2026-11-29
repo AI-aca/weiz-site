@@ -1,0 +1,62 @@
+---
+/**
+ * 예약(#reserve, docs/05 8절). 센터 선택 칸 없이 이 센터로 고정(필드·동작은 T3 BookingForm, docs/06).
+ */
+import type { Center } from '../../lib/centers';
+import BookingFormSlot from './BookingFormSlot.astro';
+
+interface Props {
+  center: Pick<Center, 'id' | 'name'>;
+}
+
+const { center } = Astro.props;
+---
+
+<section id="reserve" class="reserve" aria-labelledby="reserve-title">
+  <div class="container reserve__inner">
+    <h2 id="reserve-title" class="reserve__title">진단 테스트 · 상담 예약</h2>
+    <p class="reserve__lead">
+      <strong>{center.name}</strong>로 예약됩니다. 회원가입 없이 예약하고, 센터에서 확정 연락을 드립니다.
+    </p>
+    <BookingFormSlot centerId={center.id} centerName={center.name} />
+  </div>
+</section>
+
+<style>
+  .reserve {
+    background: var(--c-bg-alt);
+  }
+
+  .reserve__inner {
+    padding-top: 56px;
+    padding-bottom: 56px;
+  }
+
+  .reserve__title {
+    margin-bottom: 8px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: var(--fs-h2);
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+  }
+
+  .reserve__lead {
+    margin-bottom: 24px;
+    font-size: 15px;
+    line-height: 1.7;
+    color: var(--c-body);
+  }
+
+  .reserve__lead strong {
+    font-weight: 500;
+  }
+
+  @media (min-width: 1024px) {
+    .reserve__inner {
+      max-width: 880px;
+      padding-top: var(--section-y);
+      padding-bottom: var(--section-y);
+    }
+  }
+</style>

@@ -1,0 +1,219 @@
+---
+/**
+ * 수강신청(#courses, docs/05 4절). 탭: 센터 subjects 에 있는 과목만.
+ * 강좌 카드(모바일 1열 → 768px 2열): courses where center_id, is_visible order by sort_order, 과목으로 거른다.
+ * 교습비 표시 위치는 미정(docs/11 3절)이라 카드에는 넣지 않고 강좌 상세에 둔다.
+ */
+import type { Center } from '../../lib/centers';
+import type { Subject } from './lib/format';
+import SubjectTabs from './SubjectTabs.astro';
+import SkeletonBlock from '../common/SkeletonBlock.astro';
+import Button from '../common/Button.astro';
+
+interface Props {
+  center: Pick<Center, 'id'>;
+  subjects: readonly Subject[];
+}
+
+const { center, subjects } = Astro.props;
+const many = subjects.length > 1;
+---
+
+<section
+  id="courses"
+  class="container courses"
+  aria-labelledby="courses-title"
+  data-center-courses={center.id}
+  data-subjects={subjects.join(',')}
+>
+  <h2 id="courses-title" class="courses__title">수강신청</h2>
+  {
+    many && (
+      <div class="courses__tabs">
+        <SubjectTabs idPrefix="courses-tab" subjects={subjects} controls={() => 'courses-panel'} label="과목 선택" />
+      </div>
+    )
+  }
+  <div
+    id="courses-panel"
+    role={many ? 'tabpanel' : undefined}
+    aria-labelledby={many ? `courses-tab-${subjects[0]}` : undefined}
+    aria-live="polite"
+  >
+    <SkeletonBlock height={320} label="강좌 목록을 불러오는 중" class="courses__skeleton" />
+    <ul class="courses__list" data-course-list hidden></ul>
+    <div class="courses__empty" data-course-empty hidden>
+      <p data-course-empty-text>개강 예정 강좌는 상담으로 안내해 드립니다.</p>
+      <Button variant="secondary" href="#reserve">상담 예약</Button>
+    </div>
+  </div>
+
+  <template data-tpl="course">
+    <li class="course">
+      <p class="course__meta">
+        <span class="course__tag" data-slot="tag"></span>
+        <span class="course__status" data-slot="status"></span>
+      </p>
+      <h3 class="course__title" data-slot="title"></h3>
+      <p class="course__when" data-slot="when"></p>
+      <a class="course__cta" data-slot="link" href="#courses">신청하기</a>
+    </li>
+  </template>
+</section>
+
+<script>
+  import { loadCourses, type CourseRow } from './lib/api';
+  import { COURSE_STATUS_LABEL, SUBJECT_LABEL, courseWhen, detailHref, type Subject } from './lib/format';
+  import { cloneTpl, fill, failMessage, setHref, whenNear } from './lib/dom';
+  import { getSubject, onSubject } from './lib/subject';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-center-courses]')) {
+    const centerId = root.dataset.centerCourses ?? '';
+    const subjects = (root.dataset.subjects ?? '').split(',') as Subject[];
+    const list = root.querySelector<HTMLElement>('[data-course-list]');
+    const empty = root.querySelector<HTMLElement>('[data-course-empty]');
+    const emptyText = root.querySelector<HTMLElement>('[data-course-empty-text]');
+    const panel = root.querySelector<HTMLElement>('#courses-panel');
+    if (!list || !empty || !emptyText) continue;
+    const defaultEmpty = emptyText.textContent ?? '';
+    let rows: CourseRow[] | null = null;
+
+    const card = (row: CourseRow) => {
+      const li = cloneTpl(root, 'course');
+      fill(li, 'tag', row.target ?? SUBJECT_LABEL[row.subject]);
+      fill(li, 'status', COURSE_STATUS_LABEL[row.status] ?? '');
+      fill(li, 'title', row.title);
+      fill(li, 'when', courseWhen(row.period, row.schedule));
+      setHref(li, 'link', detailHref(centerId, 'course', row.id));
+      const link = li.querySelector<HTMLAnchorElement>('[data-slot="link"]');
+      if (link) {
+        link.textContent = row.status === 'closed' ? '강좌 보기' : '신청하기';
+        link.setAttribute('aria-label', `${row.title} ${link.textContent}`);
+      }
+      return li;
+    };
+
+    const render = () => {
+      if (rows === null) return;
+      const subject = getSubject(subjects[0]);
+      if (panel && subjects.length > 1) panel.setAttribute('aria-labelledby', `courses-tab-${subject}`);
+      const shown = rows.filter((r) => r.subject === subject);
+      list.replaceChildren(...shown.map(card));
+      list.hidden = shown.length === 0;
+      empty.hidden = shown.length > 0;
+    };
+
+    whenNear(root, async () => {
+      const loaded = await loadCourses(centerId);
+      root.querySelector('.courses__skeleton')?.remove();
+      if (!loaded.ok) {
+        // 조회할 수 없을 때도 상담 예약으로 이어지게 빈 상태를 보여 준다.
+        emptyText.textContent = loaded.reason === 'error' ? `${failMessage('error')} ${defaultEmpty}` : defaultEmpty;
+        empty.hidden = false;
+        return;
+      }
+      rows = loaded.data;
+      render();
+    });
+
+    onSubject(render);
+  }
+</script>
+
+<style>
+  .courses {
+    padding-top: 56px;
+    padding-bottom: 56px;
+  }
+
+  .courses__title {
+    margin-bottom: 20px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: var(--fs-h2);
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+  }
+
+  .courses__tabs {
+    margin-bottom: 20px;
+  }
+
+  .courses__list {
+    display: grid;
+    gap: 12px;
+    list-style: none;
+  }
+
+  .course {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 20px;
+    border: 1px solid var(--c-line-soft);
+    background: var(--c-surface);
+  }
+
+  .course__meta {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13px;
+  }
+
+  .course__tag {
+    color: var(--c-accent);
+  }
+
+  .course__status {
+    color: var(--c-muted);
+  }
+
+  .course__title {
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: var(--fs-h3);
+    line-height: 1.45;
+  }
+
+  .course__when {
+    margin-bottom: 8px;
+    font-size: 14px;
+    color: var(--c-muted);
+  }
+
+  .course__cta {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 46px;
+    margin-top: auto;
+    border: 1px solid var(--c-ink);
+    font-size: 15px;
+    text-decoration: none;
+  }
+
+  .courses__empty {
+    display: grid;
+    gap: 16px;
+    justify-items: start;
+    padding: 24px 20px;
+    border: 1px solid var(--c-line-soft);
+    background: var(--c-surface);
+    font-size: 15px;
+    color: var(--c-body);
+  }
+
+  @media (min-width: 768px) {
+    .courses__list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .courses {
+      padding-top: 40px;
+      padding-bottom: var(--section-y);
+    }
+  }
+</style>

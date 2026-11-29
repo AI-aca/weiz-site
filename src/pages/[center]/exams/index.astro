@@ -1,0 +1,72 @@
+---
+/** 내신분석 목록(/[center]/exams/, docs/05 5절): 최신순, 20개씩 '더 보기'. */
+import type { GetStaticPaths } from 'astro';
+import CenterSubPage from '../../../components/center/CenterSubPage.astro';
+import PagedList from '../../../components/center/PagedList.astro';
+import { centerStaticPaths } from '../../../components/center/lib/paths';
+import type { Center } from '../../../lib/centers';
+
+export const getStaticPaths = (() => centerStaticPaths()) satisfies GetStaticPaths;
+
+interface Props {
+  center: Center;
+}
+
+const { center } = Astro.props;
+---
+
+<CenterSubPage
+  center={center}
+  pageTitle="내신분석"
+  heading="내신분석"
+  description={`${center.name}의 학교별 내신분석 글 목록입니다.`}
+  chip="exam"
+>
+  <p slot="lead">[{center.name} 내신분석 안내 한 줄 — 예: 분석하는 주변 학교·주기]</p>
+  <div data-page-center={center.id}>
+    <PagedList name="exams" label="내신분석 글">
+      <template data-tpl="item">
+        <li>
+          <a class="plist-row" data-slot="link" href="#main">
+            <span class="plist-row__text">
+              <span class="plist-meta" data-slot="meta"></span>
+              <span class="plist-title" data-slot="title"></span>
+            </span>
+            <span class="plist-row__arrow" aria-hidden="true">→</span>
+          </a>
+        </li>
+      </template>
+    </PagedList>
+  </div>
+</CenterSubPage>
+
+<script>
+  import { loadExams, type ExamRow } from '../../../components/center/lib/api';
+  import { SUBJECT_LABEL, detailHref, formatDate } from '../../../components/center/lib/format';
+  import { cloneTpl, fill, pager, setHref } from '../../../components/center/lib/dom';
+
+  const host = document.querySelector<HTMLElement>('[data-page-center]');
+  const root = host?.querySelector<HTMLElement>('[data-plist="exams"]');
+  const centerId = host?.dataset.pageCenter ?? '';
+  const list = root?.querySelector<HTMLElement>('[data-plist-list]');
+  const button = root?.querySelector<HTMLButtonElement>('[data-plist-more]');
+  const status = root?.querySelector<HTMLElement>('[data-plist-status]');
+
+  if (root && list && button && status) {
+    pager<ExamRow>({
+      list,
+      button,
+      status,
+      skeleton: root.querySelector<HTMLElement>('[data-plist-skeleton]'),
+      empty: '등록된 내신분석 글이 없습니다.',
+      loadPage: (page) => loadExams(centerId, page),
+      render: (row) => {
+        const li = cloneTpl(root, 'item');
+        fill(li, 'meta', [SUBJECT_LABEL[row.subject], row.school, formatDate(row.published_at)].filter(Boolean).join(' · '));
+        fill(li, 'title', row.title);
+        setHref(li, 'link', detailHref(centerId, 'exam', row.id));
+        return li;
+      },
+    });
+  }
+</script>

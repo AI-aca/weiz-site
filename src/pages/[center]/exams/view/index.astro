@@ -1,0 +1,63 @@
+---
+/**
+ * 내신분석 글(/[center]/exams/view/?id=…, docs/02 "[3] 분석 글").
+ * 글은 관리자가 올리면 재배포 없이 보여야 하므로 정적 페이지 하나가 ?id= 로 브라우저에서 불러온다.
+ */
+import type { GetStaticPaths } from 'astro';
+import CenterSubPage from '../../../../components/center/CenterSubPage.astro';
+import ArticleView from '../../../../components/center/ArticleView.astro';
+import { centerStaticPaths } from '../../../../components/center/lib/paths';
+import type { Center } from '../../../../lib/centers';
+import { centerPath } from '../../../../lib/site';
+
+export const getStaticPaths = (() => centerStaticPaths()) satisfies GetStaticPaths;
+
+interface Props {
+  center: Center;
+}
+
+const { center } = Astro.props;
+---
+
+<CenterSubPage center={center} pageTitle="내신분석 글" description={`${center.name} 내신분석 글입니다.`} chip="exam">
+  <div data-page-center={center.id} data-page-center-name={center.name}>
+    <ArticleView heading="내신분석" backHref={`${centerPath(center.id)}exams/`} />
+  </div>
+</CenterSubPage>
+
+<script>
+  import { loadExam } from '../../../../components/center/lib/api';
+  import { SUBJECT_LABEL, formatDate, isUuid } from '../../../../components/center/lib/format';
+  import { ARTICLE_MSG, articleRoot, queryParam, showArticle, showArticleMessage } from '../../../../components/center/lib/article';
+
+  async function main(host: HTMLElement, root: HTMLElement) {
+    const centerId = host.dataset.pageCenter ?? '';
+    const centerName = host.dataset.pageCenterName ?? '';
+    const id = queryParam('id');
+    if (!isUuid(id)) {
+      showArticleMessage(root, ARTICLE_MSG.notFound);
+    } else {
+      const loaded = await loadExam(centerId, id);
+      if (!loaded.ok) showArticleMessage(root, ARTICLE_MSG[loaded.reason]);
+      else if (!loaded.data) showArticleMessage(root, ARTICLE_MSG.notFound);
+      else {
+        const row = loaded.data;
+        showArticle(root, centerName, {
+          kind: `내신분석 · ${SUBJECT_LABEL[row.subject] ?? ''}`,
+          title: row.title,
+          meta: [
+            { term: '학교', value: row.school },
+            { term: '시험', value: row.exam },
+            { term: '게시일', value: formatDate(row.published_at) },
+          ],
+          body: row.body,
+          attachment: { url: row.file_url, alt: `${row.title} 첨부` },
+        });
+      }
+    }
+  }
+
+  const host = document.querySelector<HTMLElement>('[data-page-center]');
+  const root = articleRoot();
+  if (host && root) void main(host, root);
+</script>

@@ -1,91 +1,52 @@
 ---
 /**
- * 센터 메인 껍데기(T0). 섹션 내용은 T2 가 docs/05 와 시안(Center.dc.html)대로 채운다.
- * 5개 센터를 한 템플릿으로 생성한다. 섹션 id 는 칩 띠(CENTER_CHIPS)·verify/routes.json 과 같다.
+ * 센터 메인(docs/05). 5개 센터를 한 템플릿으로 생성한다(getStaticPaths).
+ * 섹션 순서·수치는 시안 design/reference/Center.dc.html 기준. 섹션 id 는 칩 띠(CENTER_CHIPS)·verify/routes.json 과 같다.
+ * 센터명·주소·전화·법인 정보·실적(빌드 시점 값)은 정적으로, 강좌·공지·내신분석·후기는 브라우저에서 조회한다.
  */
 import type { GetStaticPaths } from 'astro';
 import CenterLayout from '../../layouts/CenterLayout.astro';
-import Section from '../../components/common/Section.astro';
-import SkeletonBlock from '../../components/common/SkeletonBlock.astro';
-import { getCenters, type Center } from '../../lib/centers';
+import CenterHero from '../../components/center/CenterHero.astro';
+import CenterResults from '../../components/center/CenterResults.astro';
+import CenterRoadmap from '../../components/center/CenterRoadmap.astro';
+import CenterCourses from '../../components/center/CenterCourses.astro';
+import CenterExamNotice from '../../components/center/CenterExamNotice.astro';
+import CenterReviews from '../../components/center/CenterReviews.astro';
+import CenterMap from '../../components/center/CenterMap.astro';
+import CenterReserve from '../../components/center/CenterReserve.astro';
+import CenterNavState from '../../components/center/CenterNavState.astro';
+import { centerStaticPaths } from '../../components/center/lib/paths';
+import { loadResults } from '../../components/center/lib/api';
+import { summarizeResults, type Subject } from '../../components/center/lib/format';
+import type { Center } from '../../lib/centers';
 import { BRAND } from '../../lib/site';
 
-export const getStaticPaths = (async () => {
-  const centers = await getCenters();
-  return centers.map((center) => ({ params: { center: center.id }, props: { center } }));
-}) satisfies GetStaticPaths;
+export const getStaticPaths = (() => centerStaticPaths()) satisfies GetStaticPaths;
 
 interface Props {
   center: Center;
 }
 
 const { center } = Astro.props;
+const ALL_SUBJECTS: Subject[] = ['math', 'science'];
+const offered = ALL_SUBJECTS.filter((s) => center.subjects.includes(s));
+const subjects = offered.length ? offered : ALL_SUBJECTS;
+const results = await loadResults(center.id);
+const initialResults = summarizeResults(results.ok ? results.data : []);
 ---
 
 <CenterLayout
   center={center}
   title={`${center.name} 수학·과학 학원 | ${BRAND}`}
-  description={`[${center.name} 설명 문구 — 확정 필요]`}
+  description={`[${center.name} 설명 문구 확정 필요 — 지역 · 영재학교·과학고·내신 대비 수학·과학 · 주소 요약 · 진단 테스트 예약]`}
 >
-  <section id="about" class="container center-hero" aria-labelledby="about-title">
-    <h1 id="about-title" class="center-hero__title">{BRAND}<br />{center.name}</h1>
-    <SkeletonBlock height={240} />
-  </section>
-
-  <Section id="results" tone="dark" eyebrow="RESULTS" title={`${center.name} 합격 실적`}>
-    <SkeletonBlock height={240} tone="dark" />
-  </Section>
-
-  <Section id="roadmap" eyebrow="ROADMAP" title="학년별 로드맵">
-    <SkeletonBlock height={240} />
-  </Section>
-
-  <Section id="courses" eyebrow="COURSES" title="수강신청">
-    <SkeletonBlock height={320} />
-  </Section>
-
-  <Section id="exam" tone="alt" title="시간표 · 내신분석">
-    <SkeletonBlock height={200} />
-  </Section>
-
-  <Section id="notice" title="설명회 · 공지">
-    <SkeletonBlock height={200} />
-  </Section>
-
-  <Section id="reviews" title="수강후기">
-    <SkeletonBlock height={180} />
-  </Section>
-
-  <Section id="map" title="오시는 길">
-    <SkeletonBlock height={200} />
-  </Section>
-
-  <Section id="reserve" tone="alt" eyebrow="RESERVATION" title="진단 테스트 · 상담 예약">
-    <SkeletonBlock height={320} />
-  </Section>
+  <CenterHero center={center} />
+  <CenterResults center={center} initial={initialResults} />
+  <CenterRoadmap subjects={subjects} />
+  <CenterCourses center={center} subjects={subjects} />
+  <CenterExamNotice center={center} />
+  <CenterReviews center={center} />
+  <CenterMap center={center} />
+  <CenterReserve center={center} />
+  <CenterNavState centerId={center.id} />
 </CenterLayout>
-
-<style>
-  .center-hero {
-    display: grid;
-    gap: 28px;
-    padding-top: 32px;
-    padding-bottom: 48px;
-  }
-
-  .center-hero__title {
-    font-family: var(--f-display);
-    font-weight: 600;
-    font-size: clamp(32px, 8.4vw, 72px);
-    line-height: var(--lh-display);
-    letter-spacing: -0.03em;
-  }
-
-  @media (min-width: 1024px) {
-    .center-hero {
-      grid-template-columns: 1fr 1fr;
-      align-items: end;
-      gap: 64px;
-    }
-  }
-</style>
