@@ -1,0 +1,305 @@
+---
+/**
+ * 예약 양식: 진단 테스트 · 상담 · 설명회 참석 → inquiries (docs/06 A).
+ * 회원가입·로그인 없이 제출만 한다(.insert() 만, 조회 없음).
+ *
+ * 사용:
+ *   통합 메인   <BookingForm mode="hub" />                      센터 선택 칸 있음
+ *   센터 메인   <BookingForm mode="center" centerId="songdo" />  센터 칸 없음(숨은 값), "{센터명}로 예약됩니다."
+ *   /reserve    <BookingForm mode="hub" readQuery />            ?center=&type= 로 미리 선택
+ * 섹션 틀(제목·설명·#reserve)은 쓰는 페이지가 그린다. 이 컴포넌트는 양식과 접수 결과 화면만 그린다.
+ */
+import Button from '../common/Button.astro';
+import Consent from './internal/Consent.astro';
+import FieldError from './internal/FieldError.astro';
+import './internal/form.css';
+import { getCenters, type Center } from '../../lib/centers';
+import { centerPath } from '../../lib/site';
+import {
+  GRADE_OPTIONS,
+  KIND_OPTIONS,
+  MESSAGE_MAX,
+  METHOD_OPTIONS,
+  NAME_MAX,
+  SCHOOL_MAX,
+  SUBJECT_OPTIONS,
+  TIME_OPTIONS,
+  isKind,
+  telHref,
+  type InquiryKind,
+} from '../../lib/booking';
+
+interface Props {
+  mode: 'hub' | 'center';
+  /** center 모드: 필수(예약 센터). hub 모드: 처음에 골라 둘 센터(선택). */
+  centerId?: string;
+  /** hub 모드에서 처음에 골라 둘 예약 종류 */
+  kind?: InquiryKind;
+  /** 주소의 ?center=&type= 로 미리 선택(/reserve 용) */
+  readQuery?: boolean;
+  /** 한 페이지에 양식이 둘 이상일 때 id 충돌을 막는 접두어 */
+  id?: string;
+}
+
+const { mode, centerId, kind = 'test', readQuery = false, id = 'booking' } = Astro.props;
+const centers = await getCenters();
+
+const fixed: Center | undefined = mode === 'center' ? centers.find((c) => c.id === centerId) : undefined;
+if (mode === 'center' && !fixed) {
+  throw new Error(`BookingForm: mode="center" 에는 있는 센터 id 가 필요합니다(받은 값: ${centerId ?? '없음'}).`);
+}
+const preset = fixed ?? centers.find((c) => c.id === centerId);
+const initialKind: InquiryKind = isKind(kind) ? kind : 'test';
+
+const corpOf = (c: Pick<Center, 'name' | 'corp_name'>) => c.corp_name ?? `[${c.name} 법인명]`;
+const phoneOf = (c: Pick<Center, 'name' | 'phone'>) => c.phone ?? `[${c.name} 전화번호]`;
+
+/** 스크립트가 센터를 바꿀 때 쓰는 값(공개 정보만). */
+const centerData = centers.map((c) => ({
+  id: c.id,
+  name: c.name,
+  corp: corpOf(c),
+  phone: c.phone,
+  phoneText: phoneOf(c),
+}));
+
+const f = (name: string) => `${id}-${name}`;
+const err = (name: string) => `${id}-${name}-error`;
+
+const items = ['학생 이름', '학교', '학년', '학부모 연락처', '희망 날짜·시간', '궁금한 점(입력한 경우)'];
+const homeHref = fixed ? centerPath(fixed.id) : '/';
+---
+
+<div
+  class="bf"
+  data-booking-root
+  data-mode={mode}
+  data-read-query={readQuery ? 'true' : undefined}
+  data-centers={JSON.stringify(centerData)}
+>
+  {
+    fixed && (
+      <p class="bf-lead">
+        <strong>{fixed.name}</strong>로 예약됩니다. 회원가입 없이 예약하고, 센터에서 확정 연락을 드립니다.
+      </p>
+    )
+  }
+
+  <form class="bf-form" novalidate data-booking-form aria-label="진단 테스트 · 상담 예약 양식">
+    <div class="bf-field bf-full">
+      <label class="bf-label" for={f('kind')}>예약 종류</label>
+      <select class="bf-input" id={f('kind')} name="kind" required aria-describedby={err('kind')}>
+        {
+          KIND_OPTIONS.map((o) => (
+            <option value={o.value} selected={o.value === initialKind}>
+              {o.label}
+            </option>
+          ))
+        }
+      </select>
+      <FieldError name="kind" id={err('kind')} />
+    </div>
+
+    <div class="bf-field bf-full" data-when="event" hidden={initialKind !== 'event'}>
+      <label class="bf-label" for={f('event_id')}>설명회 선택</label>
+      <select
+        class="bf-input"
+        id={f('event_id')}
+        name="event_id"
+        aria-describedby={`${f('event-status')} ${err('event_id')}`}
+      >
+        <option value="">설명회를 선택해 주세요</option>
+      </select>
+      <p class="bf-hint" id={f('event-status')} data-event-status aria-live="polite">
+        센터를 고르면 다가오는 설명회를 불러옵니다.
+      </p>
+      <FieldError name="event_id" id={err('event_id')} />
+    </div>
+
+    {
+      fixed ? (
+        <input type="hidden" name="center_id" value={fixed.id} />
+      ) : (
+        <div class="bf-field">
+          <label class="bf-label" for={f('center_id')}>센터</label>
+          <select class="bf-input" id={f('center_id')} name="center_id" required aria-describedby={err('center_id')}>
+            <option value="" selected={!preset}>
+              센터를 선택해 주세요
+            </option>
+            {centers.map((c) => (
+              <option value={c.id} selected={preset?.id === c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+          <FieldError name="center_id" id={err('center_id')} />
+        </div>
+      )
+    }
+
+    <div class="bf-field">
+      <label class="bf-label" for={f('subject')}>과목</label>
+      <select class="bf-input" id={f('subject')} name="subject" required aria-describedby={err('subject')}>
+        {SUBJECT_OPTIONS.map((o) => <option value={o.value}>{o.label}</option>)}
+      </select>
+      <FieldError name="subject" id={err('subject')} />
+    </div>
+
+    <div class="bf-field" data-when="consult" hidden={initialKind !== 'consult'}>
+      <label class="bf-label" for={f('method')}>상담 방식</label>
+      <select class="bf-input" id={f('method')} name="method" aria-describedby={err('method')}>
+        {METHOD_OPTIONS.map((o) => <option value={o.value}>{o.label}</option>)}
+      </select>
+      <FieldError name="method" id={err('method')} />
+    </div>
+
+    <div class="bf-field">
+      <label class="bf-label" for={f('student_name')}>학생 이름</label>
+      <input
+        class="bf-input"
+        id={f('student_name')}
+        name="student_name"
+        type="text"
+        required
+        minlength="2"
+        maxlength={NAME_MAX}
+        autocomplete="off"
+        aria-describedby={err('student_name')}
+      />
+      <FieldError name="student_name" id={err('student_name')} />
+    </div>
+
+    <div class="bf-field">
+      <div class="bf-pair">
+        <div class="bf-field">
+          <label class="bf-label" for={f('school')}>학교</label>
+          <input
+            class="bf-input"
+            id={f('school')}
+            name="school"
+            type="text"
+            required
+            maxlength={SCHOOL_MAX}
+            autocomplete="off"
+            aria-describedby={err('school')}
+          />
+        </div>
+        <div class="bf-field">
+          <label class="bf-label" for={f('grade')}>학년</label>
+          <select class="bf-input" id={f('grade')} name="grade" required aria-describedby={err('grade')}>
+            <option value="">선택</option>
+            {GRADE_OPTIONS.map((g) => <option value={g}>{g}</option>)}
+          </select>
+        </div>
+      </div>
+      <FieldError name="school" id={err('school')} />
+      <FieldError name="grade" id={err('grade')} />
+    </div>
+
+    <div class="bf-field">
+      <label class="bf-label" for={f('parent_phone')}>학부모 연락처</label>
+      <input
+        class="bf-input"
+        id={f('parent_phone')}
+        name="parent_phone"
+        type="tel"
+        inputmode="tel"
+        autocomplete="tel"
+        required
+        maxlength="13"
+        placeholder="010-0000-0000"
+        aria-describedby={err('parent_phone')}
+      />
+      <FieldError name="parent_phone" id={err('parent_phone')} />
+    </div>
+
+    <div class="bf-field" data-when="schedule" hidden={initialKind === 'event'}>
+      <label class="bf-label" for={f('preferred_date')}>희망 날짜</label>
+      <input
+        class="bf-input"
+        id={f('preferred_date')}
+        name="preferred_date"
+        type="date"
+        required
+        aria-describedby={`${f('sunday')} ${err('preferred_date')}`}
+      />
+      <p class="bf-hint" id={f('sunday')} data-sunday-hint hidden>
+        일요일을 고르셨습니다. [일요일 운영 여부 안내 — 센터별 확정 필요]
+      </p>
+      <FieldError name="preferred_date" id={err('preferred_date')} />
+    </div>
+
+    <div class="bf-field bf-full" data-when="schedule" hidden={initialKind === 'event'}>
+      <label class="bf-label" for={f('preferred_time')}>희망 시간</label>
+      <select class="bf-input" id={f('preferred_time')} name="preferred_time" required aria-describedby={err('preferred_time')}>
+        {TIME_OPTIONS.map((t) => <option value={t}>{t}</option>)}
+      </select>
+      <FieldError name="preferred_time" id={err('preferred_time')} />
+    </div>
+
+    <div class="bf-field bf-full">
+      <label class="bf-label" for={f('message')}>궁금한 점 <span class="bf-label__opt">(선택, {MESSAGE_MAX}자 이내)</span></label>
+      <textarea
+        class="bf-input"
+        id={f('message')}
+        name="message"
+        rows="4"
+        maxlength={MESSAGE_MAX}
+        aria-describedby={err('message')}></textarea>
+      <FieldError name="message" id={err('message')} />
+    </div>
+
+    <div class="bf-hp" aria-hidden="true">
+      <label for={f('website')}>웹사이트(비워 두세요)</label>
+      <input id={f('website')} name="website" type="text" tabindex="-1" autocomplete="off" />
+    </div>
+
+    <Consent
+      idPrefix={id}
+      corpName={preset ? corpOf(preset) : '선택한 센터의 법인'}
+      privacyHref={preset ? `/privacy/#${preset.id}` : '/privacy/'}
+      items={items}
+      purpose="상담·진단 테스트·설명회 일정 안내"
+      action="예약"
+    />
+
+    <p class="bf-notice bf-full" data-form-notice role="status" hidden></p>
+
+    <div class="bf-notice bf-full" data-submit-error role="alert" hidden>
+      <p>
+        잠시 후 다시 시도해 주세요. 급하시면 <span data-center-phone-text>{preset ? phoneOf(preset) : '센터 전화'}</span>로 연락 주세요.
+      </p>
+      <div class="bf-actions">
+        <Button variant="secondary" href={preset?.phone ? telHref(preset.phone) : '#'} data-center-phone-link hidden={!preset?.phone}>
+          센터 전화 걸기
+        </Button>
+      </div>
+    </div>
+
+    <div class="bf-full">
+      <Button type="submit" size="lg" block data-submit>예약하기</Button>
+    </div>
+  </form>
+
+  <div class="bf-result" data-booking-result tabindex="-1" hidden>
+    <p class="bf-result__title">예약이 접수되었습니다.</p>
+    <p class="bf-result__body">
+      <span data-center-name>{preset?.name ?? '센터'}</span>에서 확인 후 [영업일 기준 연락 소요 시간 — 확정 필요] 안에 연락드립니다.
+    </p>
+    <div class="bf-actions">
+      <Button href={preset?.phone ? telHref(preset.phone) : '#'} data-center-phone-link hidden={!preset?.phone}>
+        센터 전화 걸기
+      </Button>
+      <span class="bf-phone-empty" data-center-phone-empty hidden={!preset || Boolean(preset.phone)}>
+        <span data-center-phone-text>{preset ? phoneOf(preset) : ''}</span>
+      </span>
+      <Button variant="secondary" href={homeHref}>홈으로</Button>
+    </div>
+  </div>
+</div>
+
+<script>
+  import { initBookingForms } from './internal/booking-client';
+
+  initBookingForms();
+</script>
