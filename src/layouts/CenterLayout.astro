@@ -29,3 +29,8 @@ const centers = await getCenters();
   <Footer variant="center" center={center} />
   <BottomBar variant="center" center={center} reserveHref={`${centerPath(center.id)}#reserve`} />
 </Base>
+
+<script>
+  // 모션(docs/10, T6). 관리자 화면(AdminLayout)에는 넣지 않는다.
+  import '../lib/motion';
+</script>
