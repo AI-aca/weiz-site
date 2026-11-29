@@ -1,0 +1,53 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+
+/**
+ * 방문자 화면의 DB 조회를 첫 화면 뒤로 미루는 도우미(docs/09 "Supabase 조회는 섹션이 화면에 가까워질 때").
+ *
+ * - lazySupabase(): supabase-js(약 56KB gzip)를 정적 import 하지 않고 처음 조회할 때 동적 import 한다.
+ *   빌드 결과에서 별도 파일로 나뉘어 첫 화면 JS 에 들지 않는다(npm run check 의 성능 예산이 검사).
+ *   클라이언트 생성은 여전히 src/lib/supabase.ts 의 getSupabase() 한 곳에서만 한다.
+ * - afterFirstScreen(): 페이지 load 뒤 브라우저가 한가해지고(최대 1초), 그때 돌고 있던 첫 화면 등장 모션이
+ *   끝나면(최대 2초) 끝나는 약속. 등장 모션이 없으면(동작 줄이기 설정 등) 기다리지 않는다.
+ *   메인 페이지 섹션의 조회(whenNear)가 이것을 기다려, 느린 모바일 회선에서 첫 화면 글꼴·제목보다 먼저
+ *   대역폭을 쓰지 않게 한다. 글 상세처럼 조회 결과가 곧 첫 화면인 곳은 기다리지 않는다.
+ */
+let pending: Promise<SupabaseClient | null> | null = null;
+
+export function lazySupabase(): Promise<SupabaseClient | null> {
+  if (pending) return pending;
+  const p = import('./supabase').then(({ getSupabase }) => getSupabase());
+  pending = p;
+  // 파일을 못 받았으면(회선 끊김 등) 다음 조회 때 다시 시도한다.
+  p.catch(() => {
+    if (pending === p) pending = null;
+  });
+  return p;
+}
+
+/** 첫 화면 등장 모션을 기다리는 최대 시간(ms). 모션이 길어져도 조회가 이보다 늦어지지 않는다. */
+const INTRO_WAIT_MAX = 2000;
+
+let firstScreen: Promise<void> | null = null;
+
+/** 지금 돌고 있는 유한한 애니메이션(첫 화면 등장 모션)이 끝나기를 기다린다. 무한 반복은 제외. */
+function introDone(): Promise<void> {
+  const running = document
+    .getAnimations()
+    .filter((a) => a.playState === 'running' && Number.isFinite(Number(a.effect?.getComputedTiming().endTime)));
+  if (running.length === 0) return Promise.resolve();
+  const all = Promise.allSettled(running.map((a) => a.finished)).then(() => undefined);
+  const cap = new Promise<void>((resolve) => setTimeout(resolve, INTRO_WAIT_MAX));
+  return Promise.race([all, cap]);
+}
+
+export function afterFirstScreen(): Promise<void> {
+  firstScreen ??= new Promise<void>((resolve) => {
+    const idle = () => {
+      if ('requestIdleCallback' in window) window.requestIdleCallback(() => resolve(), { timeout: 1000 });
+      else setTimeout(resolve, 200);
+    };
+    if (document.readyState === 'complete') idle();
+    else window.addEventListener('load', idle, { once: true });
+  }).then(introDone);
+  return firstScreen;
+}

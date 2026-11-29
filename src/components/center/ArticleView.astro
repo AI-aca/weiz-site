@@ -33,7 +33,10 @@ const { heading, backHref, backLabel = '목록으로' } = Astro.props;
 </article>
 
 <style>
+  /* 글은 브라우저에서 불러와 채우므로 높이가 바뀐다. 아래 바닥글이 첫 화면 안에서 위아래로 밀리지 않게(CLS, docs/09)
+     글 영역을 화면 높이 이상으로 두고, [목록으로] 는 불러온 뒤에 보인다(새로 나타나는 요소는 흔들림으로 세지 않는다). */
   .article {
+    min-height: 100svh;
     max-width: 880px;
     padding-top: 32px;
     padding-bottom: 56px;
@@ -120,6 +123,10 @@ const { heading, backHref, backLabel = '목록으로' } = Astro.props;
 
   .article__back {
     margin-top: 32px;
+  }
+
+  .article[aria-busy='true'] .article__back {
+    display: none;
   }
 
   .article__back a {

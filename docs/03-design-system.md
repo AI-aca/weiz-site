@@ -34,9 +34,9 @@
 
 | 역할 | 글꼴 | 굵기 | 파일 |
 |---|---|---|---|
-| 제목(한글) | MaruBuri | 600 (일부 400) | `public/fonts/MaruBuri-SemiBold.woff2`, `-Regular` |
-| 본문·UI | Pretendard | 400 / 500 | `public/fonts/Pretendard-Regular.woff2`, `-Medium` (`-Light` 300 선택) |
-| 영문 장식(이탤릭 라벨) | Cormorant Garamond | 500 italic | Google Fonts 또는 셀프호스팅 |
+| 제목(한글) | MaruBuri | 600 (일부 400) | 원본 `fonts/source/MaruBuri-SemiBold.woff2`, `-Regular` → 배포 `public/fonts/subset/`(npm run fonts, 현재 화면에 쓰이는 600 만 만든다) |
+| 본문·UI | Pretendard | 400 / 500 | 원본 `fonts/source/Pretendard-Regular.woff2`, `-Medium` (`-Light` 300 선택) → 배포 `public/fonts/subset/` |
+| 영문 장식(이탤릭 라벨) | Cormorant Garamond | 500 italic | 셀프호스팅: 원본 `fonts/source/CormorantGaramond*[wght].ttf` → 배포 `public/fonts/subset/` |
 
 - 마루부리 woff2는 한 굵기당 약 0.8MB → **제목에만** 쓰고, 가능하면 `unicode-range` 서브셋 또는 사용 글자 서브셋으로 줄인다. 첫 화면 제목 글꼴만 `preload`.
 - 라이선스: 마루부리 = 네이버 나눔글꼴 라이선스(OFL 계열, 상업적 이용·웹 임베딩 가능, 글꼴 단독 판매 금지). 프리텐다드 = SIL OFL 1.1. Cormorant = SIL OFL. 원문은 `public/fonts/licenses/`.

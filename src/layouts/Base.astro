@@ -31,18 +31,14 @@ const isNotFound = /^\/404(\.html)?\/?$/.test(Astro.url.pathname);
     <meta name="description" content={description} />
     {noindex && <meta name="robots" content="noindex,nofollow" />}
     {!noindex && <Seo title={title} description={description} canonical={isNotFound ? false : undefined} />}
+    {/* 첫 화면 제목 글자만 든 마루부리 조각(k0, 약 15KB). 나머지 조각은 fonts.css 의 unicode-range 로 필요할 때 받는다.
+        조각 이름은 npm run fonts(scripts/fonts.mjs)가 정한다. 용량 상한은 npm run check 가 검사한다. */}
     <link
       rel="preload"
-      href="/fonts/MaruBuri-SemiBold.woff2"
+      href="/fonts/subset/MaruBuri-SemiBold.k0.woff2"
       as="font"
       type="font/woff2"
       crossorigin
-    />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,500&display=swap"
     />
     <slot name="head" />
   </head>

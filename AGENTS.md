@@ -30,7 +30,8 @@
 - 센터 정보: `src/lib/centers.ts`의 `getCenters()` / `getCenter(id)`. 값이 없으면(null) 지어내지 말고 `[자리표시]`를 보여 준다.
 - Supabase: `src/lib/supabase.ts`의 `getSupabase()`만 쓴다(null이면 조회 생략). 방문자 제출은 `.insert()`만. (둘 다 검사됨)
 - 내부 링크는 끝 슬래시를 붙인다: `/songdo/`, `/reserve/?center=songdo`. (검사됨, docs/02)
-- 글꼴: 마루부리는 제목에만(용량이 큼). 서브셋/`unicode-range` 분할 고려.
+- 글꼴: 마루부리는 제목에만(용량이 큼). 배포 글꼴은 `npm run fonts`가 원본(`fonts/source`)을 `unicode-range` 조각(`public/fonts/subset`)과 `src/styles/fonts.css`로 만든다. 직접 고치지 말고, 화면 글이 바뀌면 `npm run build` → `npm run fonts` → `npm run build`(안 돌려도 글자는 깨지지 않고 조각만 더 받는다).
+- preload 는 첫 화면 제목 조각(`MaruBuri-SemiBold.k0.woff2`) 하나만. 첫 화면 JS·preload 글꼴 용량 상한은 `npm run check`가 검사한다(`scripts/check/budget.mjs`).
 - 이미지: `loading="lazy"`(첫 화면 제외), `width/height` 지정, WebP/AVIF.
 - 외부 스크립트 최소화. 지도는 "지도 열기" 링크(네이버/카카오맵)로 시작하고, 임베드는 탭 시 로드.
 - 접근성: 진짜 `<button>`, `<a href>`, `<label>`, 아이콘 버튼은 `aria-label`. (axe 로 검사됨)
@@ -66,7 +67,7 @@
 | 명령 | 하는 일 |
 |---|---|
 | `npm run build` | 정적 빌드(`dist/`). `.env`가 없어도 센터 폴백 데이터로 성공한다. |
-| `npm run check` | 타입(astro check) · CSS(stylelint) · 코드(eslint) · 저장소 규칙(`scripts/check/rules.mjs`) · 규칙 자가 시험. `dist/`가 있으면 빌드 결과도 검사한다. |
+| `npm run check` | 타입(astro check) · CSS(stylelint) · 코드(eslint) · 저장소 규칙(`scripts/check/rules.mjs`) · 규칙 자가 시험. `dist/`가 있으면 빌드 결과와 성능 예산(첫 화면 JS·preload 글꼴)도 검사한다. |
 | `npm run verify` | `dist/`를 미리보기 서버로 띄워 `verify/routes.json`의 모든 경로를 폭 360·390·768·1024·1440에서 검사(가로 스크롤, 터치 44px, 입력 16px, axe, 콘솔 오류, 동작 줄이기 숨김, 섹션 id). 결과·캡처: `reports/verify/`. 일부만: `npm run verify -- --routes hub --widths 360` |
 | `npm run placeholders` | 빌드 결과의 `[자리표시]`를 페이지별로 모아 `reports/placeholders.md`로 출력 |
 | `npm run check:ownership` | 현재 브랜치의 폴더 소유권 검사(CI와 같음) |
