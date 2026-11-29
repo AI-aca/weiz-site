@@ -3,7 +3,7 @@
  * 예약(#reserve, docs/05 8절). 센터 선택 칸 없이 이 센터로 고정(필드·동작은 T3 BookingForm, docs/06).
  */
 import type { Center } from '../../lib/centers';
-import BookingFormSlot from './BookingFormSlot.astro';
+import BookingForm from '../forms/BookingForm.astro';
 
 interface Props {
   center: Pick<Center, 'id' | 'name'>;
@@ -15,10 +15,8 @@ const { center } = Astro.props;
 <section id="reserve" class="reserve" aria-labelledby="reserve-title">
   <div class="container reserve__inner">
     <h2 id="reserve-title" class="reserve__title">진단 테스트 · 상담 예약</h2>
-    <p class="reserve__lead">
-      <strong>{center.name}</strong>로 예약됩니다. 회원가입 없이 예약하고, 센터에서 확정 연락을 드립니다.
-    </p>
-    <BookingFormSlot centerId={center.id} centerName={center.name} />
+    {/* "{센터명}로 예약됩니다…" 안내 줄은 BookingForm(mode="center")이 그린다. */}
+    <BookingForm mode="center" centerId={center.id} />
   </div>
 </section>
 
@@ -39,17 +37,6 @@ const { center } = Astro.props;
     font-size: var(--fs-h2);
     line-height: 1.35;
     letter-spacing: -0.02em;
-  }
-
-  .reserve__lead {
-    margin-bottom: 24px;
-    font-size: 15px;
-    line-height: 1.7;
-    color: var(--c-body);
-  }
-
-  .reserve__lead strong {
-    font-weight: 500;
   }
 
   @media (min-width: 1024px) {

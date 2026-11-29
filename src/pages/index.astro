@@ -13,8 +13,8 @@ import Program from '../components/hub/Program.astro';
 import Process from '../components/hub/Process.astro';
 import EventList from '../components/hub/EventList.astro';
 import Reviews from '../components/hub/Reviews.astro';
-// T3 병합 후: import BookingForm from '../components/forms/BookingForm.astro'; 로 바꾼다.
-import BookingSlot from '../components/hub/BookingSlot.astro';
+import BookingForm from '../components/forms/BookingForm.astro';
+import HubJsonLd from '../components/seo/HubJsonLd.astro';
 import { getBuiltEvents } from '../components/hub/events-build';
 import { getCenters } from '../lib/centers';
 import { BRAND } from '../lib/site';
@@ -29,6 +29,7 @@ const regions = centers.map((c) => c.name.replace(/센터$/, '')).join('·');
   description="[통합 메인 설명 문구 — 확정 필요]"
   reserveHref="#reserve"
 >
+  <HubJsonLd slot="head" />
   <Hero centers={centers} />
   <ResultsBoard variant="hub" centers={centers} />
   <CenterPicker centers={centers} />
@@ -39,7 +40,7 @@ const regions = centers.map((c) => c.name.replace(/센터$/, '')).join('·');
 
   <Section id="reserve" tone="alt" eyebrow="RESERVATION" title="진단 테스트 · 상담 예약">
     <p class="reserve__desc">회원가입 없이 예약할 수 있습니다. 센터에서 확인 후 확정 연락을 드립니다.</p>
-    <BookingSlot />
+    <BookingForm mode="hub" />
   </Section>
 </HubLayout>
 

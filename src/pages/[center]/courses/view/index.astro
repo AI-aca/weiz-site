@@ -7,7 +7,7 @@
 import type { GetStaticPaths } from 'astro';
 import CenterSubPage from '../../../../components/center/CenterSubPage.astro';
 import ArticleView from '../../../../components/center/ArticleView.astro';
-import ApplicationFormSlot from '../../../../components/center/ApplicationFormSlot.astro';
+import ApplicationForm from '../../../../components/forms/ApplicationForm.astro';
 import Button from '../../../../components/common/Button.astro';
 import { centerStaticPaths } from '../../../../components/center/lib/paths';
 import type { Center } from '../../../../lib/centers';
@@ -26,7 +26,11 @@ const base = centerPath(center.id);
 <CenterSubPage center={center} pageTitle="강좌 안내" description={`${center.name} 수강신청 강좌 안내입니다.`} chip="courses">
   <div data-page-center={center.id} data-page-center-name={center.name}>
     <ArticleView heading="강좌 안내" backHref={`${base}#courses`} backLabel="강좌 목록으로">
-      <ApplicationFormSlot />
+      {/* 강좌 id 는 주소(?id=)에서 정해진다. 강좌를 불러온 뒤 마감이 아니면 아래 스크립트가 이 칸을 보이게 한다. */}
+      <section class="apply" aria-labelledby="apply-title" data-application-slot hidden>
+        <h2 id="apply-title" class="apply__title">수강신청</h2>
+        <ApplicationForm centerId={center.id} readQuery />
+      </section>
       <div class="course-closed" data-course-closed hidden>
         <p>마감된 강좌입니다.</p>
         <Button variant="secondary" href={`${base}#reserve`}>상담 예약</Button>
@@ -85,6 +89,18 @@ const base = centerPath(center.id);
 </script>
 
 <style>
+  .apply {
+    margin-top: 40px;
+  }
+
+  .apply__title {
+    margin-bottom: 16px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: var(--fs-h3);
+    line-height: 1.45;
+  }
+
   .course-closed {
     display: grid;
     gap: 16px;

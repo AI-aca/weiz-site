@@ -4,7 +4,6 @@
  * - 통합 양식은 센터를 바꾸면 동의문 법인명·방침 링크·전화 안내를 바꾼다.
  * - 제출: 검증 → 스팸 1단계 → inquiries.insert() → 접수 완료 화면.
  */
-import { getSupabase } from '../../../lib/supabase';
 import {
   eventLabel,
   fetchUpcomingEvents,
@@ -38,6 +37,12 @@ const NOTICE = {
   repeat: '방금 예약이 접수되었습니다. 다시 보내시려면 1분 뒤에 시도해 주세요.',
 };
 
+/** supabase-js 는 설명회 목록·제출이 필요할 때 불러온다(첫 화면 JS 에 넣지 않음, docs/09). */
+async function loadClient() {
+  const { getSupabase } = await import('../../../lib/supabase');
+  return getSupabase();
+}
+
 function readCenters(root: HTMLElement): CenterInfo[] {
   try {
     const parsed: unknown = JSON.parse(root.dataset.centers ?? '[]');
@@ -67,9 +72,12 @@ function init(root: HTMLElement): void {
 
   const currentCenter = (): CenterInfo | undefined => centers.find((c) => c.id === centerControl?.value);
 
-  // ── 미리 선택: ?center=&type= (readQuery) → 마지막으로 본 센터 ──
+  // ── 미리 선택: ?center=&type=&event= (readQuery) → 마지막으로 본 센터 ──
+  // event: 설명회 상세의 [설명회 참석 예약]이 넘기는 설명회 id. 목록을 불러온 뒤 그 설명회를 고른다.
+  let pendingEventId = '';
   if (root.dataset.readQuery === 'true') {
     const params = new URLSearchParams(window.location.search);
+    pendingEventId = params.get('event') ?? '';
     const qCenter = params.get('center');
     const qType = params.get('type');
     if (qCenter && centerIds.includes(qCenter) && centerControl instanceof HTMLSelectElement) {
@@ -103,13 +111,17 @@ function init(root: HTMLElement): void {
     const request = ++eventsRequest;
     eventSelect.disabled = true;
     eventStatus.textContent = '설명회 일정을 불러오는 중입니다.';
-    const events = await fetchUpcomingEvents(getSupabase(), center.id);
+    const events = await fetchUpcomingEvents(await loadClient(), center.id);
     if (request !== eventsRequest) return;
     eventSelect.replaceChildren(
       new Option(events.length ? '설명회를 선택해 주세요' : '예정된 설명회가 없습니다', ''),
       ...events.map((e) => new Option(eventLabel(e), e.id)),
     );
     eventSelect.disabled = events.length === 0;
+    if (pendingEventId && events.some((e) => e.id === pendingEventId)) {
+      eventSelect.value = pendingEventId;
+      pendingEventId = '';
+    }
     eventStatus.textContent = events.length
       ? `${center.name} 및 통합 설명회 ${events.length}건`
       : '예정된 설명회가 없습니다. 진단 테스트나 상담으로 예약해 주세요.';
@@ -208,7 +220,7 @@ function init(root: HTMLElement): void {
 
     sending = true;
     setSending(submit, true, '예약 중…');
-    const outcome = await submitInquiry(getSupabase(), toInquiryRow(input));
+    const outcome = await submitInquiry(await loadClient(), toInquiryRow(input));
     sending = false;
     setSending(submit, false, '예약 중…');
 

@@ -11,6 +11,14 @@ test('관리자·404 를 빼고 끝 슬래시 절대 주소로 정렬한다', ()
   assert.deepEqual(urls, ['https://example.com/', 'https://example.com/events/', 'https://example.com/songdo/']);
 });
 
+test('?id= 로 채우는 글 상세 껍데기(view/)를 뺀다', () => {
+  const urls = sitemapUrls(
+    ['songdo/news/', 'songdo/news/view/', 'songdo/courses/view/', 'songdo/exams/view/', 'reviews/'],
+    'https://example.com',
+  );
+  assert.deepEqual(urls, ['https://example.com/reviews/', 'https://example.com/songdo/news/']);
+});
+
 test('XML 특수문자를 이스케이프한다', () => {
   const xml = sitemapXml(['https://example.com/?a=1&b=2']);
   assert.match(xml, /<loc>https:\/\/example\.com\/\?a=1&amp;b=2<\/loc>/);

@@ -6,6 +6,7 @@
 import type { GetStaticPaths } from 'astro';
 import HubLayout from '../../layouts/HubLayout.astro';
 import EventDetail from '../../components/hub/EventDetail.astro';
+import EventJsonLd from '../../components/seo/EventJsonLd.astro';
 import { getBuiltEvents } from '../../components/hub/events-build';
 import { eventOwnerLabel, formatEventDate, type EventRow } from '../../components/hub/hub-data';
 import { getCenters } from '../../lib/centers';
@@ -27,6 +28,7 @@ const description = `${eventOwnerLabel(event.center_id, names)} 설명회 · ${f
 ---
 
 <HubLayout title={`${event.title} | 설명회 | ${BRAND}`} description={description}>
+  <EventJsonLd slot="head" events={[event]} centers={centers} pagePath={`/events/${event.id}/`} />
   <div class="event-page">
     <EventDetail centers={centers} event={event} />
   </div>
