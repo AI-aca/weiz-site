@@ -22,7 +22,8 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "2.119.2",
-    "astro": "7.4.13"
+    "astro": "7.4.13",
+    "gsap": "3.15.1"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
