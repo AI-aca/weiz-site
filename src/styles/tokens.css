@@ -3,13 +3,9 @@
    본사 CI 수령 시 색상 값만 교체. 컴포넌트에는 hex 대신 변수만 사용.
    ===================================================================== */
 
-@font-face { font-family: 'MaruBuri';   font-weight: 400; font-display: swap; src: url('/fonts/MaruBuri-Regular.woff2') format('woff2'); }
-@font-face { font-family: 'MaruBuri';   font-weight: 600; font-display: swap; src: url('/fonts/MaruBuri-SemiBold.woff2') format('woff2'); }
-@font-face { font-family: 'Pretendard'; font-weight: 300; font-display: swap; src: url('/fonts/Pretendard-Light.woff2') format('woff2'); }
-@font-face { font-family: 'Pretendard'; font-weight: 400; font-display: swap; src: url('/fonts/Pretendard-Regular.woff2') format('woff2'); }
-@font-face { font-family: 'Pretendard'; font-weight: 500; font-display: swap; src: url('/fonts/Pretendard-Medium.woff2') format('woff2'); }
-/* Cormorant Garamond(영문 이탤릭 라벨): Google Fonts 링크 또는 셀프호스팅
-   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,500&display=swap" rel="stylesheet"> */
+/* 글꼴 선언(@font-face)은 npm run fonts 가 만드는 fonts.css 에 있다(unicode-range 조각 + 흔들림 줄이는 폴백).
+   MaruBuri 600 · Pretendard 400/500 · Cormorant Garamond 500(보통·이탤릭, 셀프호스팅). 원본은 fonts/source. */
+@import './fonts.css';
 
 :root {
   /* 색 */
@@ -30,9 +26,10 @@
   --c-on-dark-note: #A9A294;
 
   /* 글꼴 */
-  --f-display: 'MaruBuri', 'Noto Serif KR', serif;
-  --f-body: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
-  --f-accent: 'Cormorant Garamond', Georgia, serif;
+  /* '… Fallback …' 은 같은 기기 글꼴을 웹 글꼴 크기에 맞춘 것(fonts.css). 기기 글꼴 순서는 그대로다. */
+  --f-display: 'MaruBuri', 'MaruBuri Fallback Noto', 'Noto Serif KR', 'MaruBuri Fallback Batang', serif;
+  --f-body: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard Fallback Malgun', 'Malgun Gothic', 'Pretendard Fallback Noto', sans-serif;
+  --f-accent: 'Cormorant Garamond', 'Cormorant Fallback Georgia', Georgia, serif;
 
   /* 글자 크기 (모바일 기준, PC는 미디어쿼리에서 재정의) */
   --fs-display: clamp(34px, 8.6vw, 80px);
