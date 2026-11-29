@@ -42,7 +42,7 @@ const base = centerPath(center.id);
 <script>
   import { loadCourse } from '../../../../components/center/lib/api';
   import { COURSE_STATUS_LABEL, SUBJECT_LABEL, isUuid } from '../../../../components/center/lib/format';
-  import { ARTICLE_MSG, articleRoot, queryParam, showArticle, showArticleMessage } from '../../../../components/center/lib/article';
+  import { COURSE_MSG, articleRoot, queryParam, showArticle, showArticleMessage } from '../../../../components/center/lib/article';
 
   async function main() {
     const host = document.querySelector<HTMLElement>('[data-page-center]');
@@ -51,11 +51,11 @@ const base = centerPath(center.id);
     const centerId = host.dataset.pageCenter ?? '';
     const centerName = host.dataset.pageCenterName ?? '';
     const id = queryParam('id');
-    if (!isUuid(id)) return showArticleMessage(root, ARTICLE_MSG.notFound);
+    if (!isUuid(id)) return showArticleMessage(root, COURSE_MSG.notFound);
 
     const loaded = await loadCourse(centerId, id);
-    if (!loaded.ok) return showArticleMessage(root, ARTICLE_MSG[loaded.reason]);
-    if (!loaded.data) return showArticleMessage(root, ARTICLE_MSG.notFound);
+    if (!loaded.ok) return showArticleMessage(root, COURSE_MSG[loaded.reason]);
+    if (!loaded.data) return showArticleMessage(root, COURSE_MSG.notFound);
 
     const row = loaded.data;
     showArticle(root, centerName, {
