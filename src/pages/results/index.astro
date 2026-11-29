@@ -1,19 +1,20 @@
 ---
 /**
- * 합격 실적 껍데기(T0). docs/02: 통합/센터별, ?center=songdo 로 필터.
- * 실적은 DB results(우리 5개 센터)만 쓴다. 본사 실적 금지(docs/11 4절).
+ * 합격 실적(docs/02): 통합 합산 + 센터별 표. ?center=songdo 로 한 센터만(브라우저에서 주소를 읽는다).
+ * 실적은 DB results(우리 5개 센터)만 쓴다. 본사 실적 금지(docs/11 4절). 숫자 아래 집계 기준 각주 필수.
  */
 import HubLayout from '../../layouts/HubLayout.astro';
 import PageHead from '../../components/common/PageHead.astro';
-import Section from '../../components/common/Section.astro';
-import SkeletonBlock from '../../components/common/SkeletonBlock.astro';
+import ResultsBoard from '../../components/hub/ResultsBoard.astro';
+import { getCenters } from '../../lib/centers';
 import { BRAND } from '../../lib/site';
+
+const centers = await getCenters();
 ---
 
 <HubLayout title={`합격 실적 | ${BRAND}`} description="[합격 실적 페이지 설명 문구 — 확정 필요]">
-  <PageHead title="합격 실적" />
-  <Section id="results" tone="dark" label="합격 실적 숫자">
-    <SkeletonBlock height={240} tone="dark" />
-  </Section>
+  <PageHead title="합격 실적">
+    <p>{centers.length}개 센터 재원생의 합격 실적입니다. 센터를 고르면 센터별 실적을 볼 수 있습니다.</p>
+  </PageHead>
+  <ResultsBoard variant="page" centers={centers} />
 </HubLayout>
-

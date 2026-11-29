@@ -1,0 +1,538 @@
+---
+/**
+ * 합격 실적 숫자판(어두운 섹션). 통합 메인(docs/04 2절)과 /results(docs/02) 공용.
+ *
+ * - variant="hub": 5개 센터 합산(뷰 results_total) + "센터별 실적 보기 →" (/results/)
+ * - variant="page": 위쪽에 범위 선택(전체 · 5개 센터, ?center=songdo). 전체면 센터×카테고리 표,
+ *   센터를 고르면 그 센터 실적과 학교별 내역.
+ * - 연도 칩: DB 에 있는 연도 중 최근 3개, 기본 최신. 데이터가 없으면 칩을 숨기고 숫자는 '—'.
+ * - 숫자 아래 집계 기준 각주는 항상 보인다(docs/11 4절). 연도별 각주 문구 입력(docs/08)은
+ *   아직 DB 칸이 없어 docs/04 의 기본 문구를 쓴다.
+ * - 실적은 우리 5개 센터 DB 값만. 본사 실적은 쓰지 않는다.
+ */
+import SkeletonBlock from '../common/SkeletonBlock.astro';
+import type { Center } from '../../lib/centers';
+import { DEFAULT_CATEGORIES } from './hub-data';
+
+interface Props {
+  variant: 'hub' | 'page';
+  centers: readonly Pick<Center, 'id' | 'name'>[];
+}
+
+const { variant, centers } = Astro.props;
+const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
+const regions = centers.map((c) => c.name.replace(/센터$/, '')).join('·');
+const allScope = `${centers.length}개 센터 합산`;
+const allNote = `${regions} ${centers.length}개 센터 재원생`;
+---
+
+{
+  variant === 'page' && (
+    <nav class="container scope" aria-label="실적 범위">
+      <ul class="scope__list" data-scope-list>
+        <li>
+          <a href="/results/" data-scope-link="" aria-current="page">
+            전체
+          </a>
+        </li>
+        {centers.map((c) => (
+          <li>
+            <a href={`/results/?center=${c.id}`} data-scope-link={c.id}>
+              {c.name}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  )
+}
+
+<section
+  id="results"
+  class="board"
+  aria-labelledby="results-title"
+  data-results-board
+  data-variant={variant}
+  data-names={JSON.stringify(names)}
+  data-all-scope={allScope}
+  data-all-note={allNote}
+>
+  <div class="container">
+    <div class="board__head">
+      <div>
+        <p class="eyebrow board__eyebrow" lang="en">RESULTS</p>
+        <h2 id="results-title" class="board__title">
+          <span data-title>합격 실적</span>
+          <span class="board__scope" data-scope>{allScope}</span>
+        </h2>
+      </div>
+      <div class="board__years" role="group" aria-label="연도 선택" data-years hidden></div>
+    </div>
+
+    <div class="board__stats" data-stats aria-busy="true">
+      {
+        DEFAULT_CATEGORIES.map((category) => (
+          <div class="board__stat">
+            <p class="board__num">—</p>
+            <p class="board__cat">{category}</p>
+          </div>
+        ))
+      }
+    </div>
+
+    <p class="board__note" data-note>* 집계 기준: [연도]학년도 최종 합격 · {allNote}</p>
+
+    {
+      variant === 'hub' ? (
+        <a class="board__more" href="/results/">
+          센터별 실적 보기 <span aria-hidden="true">→</span>
+        </a>
+      ) : (
+        <div class="board__detail" data-detail>
+          <SkeletonBlock height={300} tone="dark" label="센터별 실적을 불러오는 중" />
+        </div>
+      )
+    }
+  </div>
+
+  <template data-tpl-stat>
+    <div class="board__stat">
+      <p class="board__num" data-f="num"></p>
+      <p class="board__cat" data-f="cat"></p>
+    </div>
+  </template>
+  <template data-tpl-year>
+    <button class="board__year" type="button" aria-pressed="false" data-f="year"></button>
+  </template>
+  <template data-tpl-table>
+    <h3 class="board__sub">센터별 실적</h3>
+    <div class="board__table-wrap" role="region" aria-label="센터별 실적 표" tabindex="0">
+      <table class="board__table">
+        <thead><tr><th scope="col">센터</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </template>
+  <template data-tpl-schools>
+    <h3 class="board__sub">학교별 내역</h3>
+    <div class="board__schools"></div>
+  </template>
+  <template data-tpl-school-group>
+    <div class="board__group">
+      <h4 class="board__group-title" data-f="cat"></h4>
+      <ul class="board__school-list"></ul>
+    </div>
+  </template>
+  <template data-tpl-school>
+    <li><span data-f="school"></span><span class="board__school-count" data-f="count"></span></li>
+  </template>
+  <template data-tpl-empty>
+    <p class="board__empty" data-f="text"></p>
+  </template>
+</section>
+
+<script>
+  import {
+    fetchResultRows,
+    fetchResultTotals,
+    fillTemplate,
+    recentYears,
+    statText,
+    totalsByCategory,
+    whenNear,
+    type ResultRow,
+  } from './hub-data';
+
+  const board = document.querySelector<HTMLElement>('[data-results-board]');
+  if (board) setup(board);
+
+  function setup(root: HTMLElement) {
+    const variant = root.dataset.variant;
+    const names = JSON.parse(root.dataset.names ?? '{}') as Record<string, string>;
+    const $ = <T extends Element>(sel: string) => root.querySelector<T>(sel);
+    const tpl = (name: string) => $<HTMLTemplateElement>(`[data-tpl-${name}]`)!;
+
+    // 범위(?center=…) — /results 에서만. 모르는 값이면 전체로 본다.
+    const param = variant === 'page' ? new URLSearchParams(location.search).get('center') : null;
+    const centerId = param && names[param] ? param : null;
+    const scopeText = centerId ? names[centerId] : root.dataset.allScope ?? '';
+    const noteTarget = centerId ? `${names[centerId]} 재원생` : root.dataset.allNote ?? '';
+
+    if (variant === 'page') {
+      for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-scope-link]')) {
+        if ((link.dataset.scopeLink || null) === centerId) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute('aria-current');
+      }
+    }
+    $<HTMLElement>('[data-scope]')!.textContent = scopeText;
+
+    let rows: ResultRow[] = [];
+    let year: number | null = null;
+
+    const render = () => {
+      $<HTMLElement>('[data-title]')!.textContent = year ? `${year} 합격 실적` : '합격 실적';
+      $<HTMLElement>('[data-note]')!.textContent =
+        `* 집계 기준: ${year ?? '[연도]'}학년도 최종 합격 · ${noteTarget}`;
+
+      const stats = $<HTMLElement>('[data-stats]')!;
+      stats.replaceChildren(
+        ...totalsByCategory(rows, year).map(({ category, total }) =>
+          fillTemplate(tpl('stat'), { num: statText(total), cat: category }),
+        ),
+      );
+      stats.removeAttribute('aria-busy');
+
+      for (const btn of root.querySelectorAll<HTMLButtonElement>('[data-year]')) {
+        btn.setAttribute('aria-pressed', String(Number(btn.dataset.year) === year));
+      }
+
+      const detail = $<HTMLElement>('[data-detail]');
+      if (detail) detail.replaceChildren(centerId ? schoolDetail() : centerTable());
+    };
+
+    /** 전체 범위: 센터(행) × 카테고리(열) 표. */
+    const centerTable = () => {
+      const frag = fillTemplate(tpl('table'), {});
+      const headRow = frag.querySelector('thead tr')!;
+      const body = frag.querySelector('tbody')!;
+      const categories = totalsByCategory(rows, year).map((t) => t.category);
+      for (const category of categories) {
+        const th = document.createElement('th');
+        th.scope = 'col';
+        th.textContent = category;
+        headRow.append(th);
+      }
+      for (const [id, name] of Object.entries(names)) {
+        const own = totalsByCategory(
+          rows.filter((r) => r.center_id === id),
+          year,
+        );
+        const tr = document.createElement('tr');
+        const th = document.createElement('th');
+        th.scope = 'row';
+        th.textContent = name;
+        tr.append(th);
+        for (const category of categories) {
+          const td = document.createElement('td');
+          td.textContent = statText(own.find((t) => t.category === category)?.total ?? null);
+          tr.append(td);
+        }
+        body.append(tr);
+      }
+      return frag;
+    };
+
+    /** 센터 범위: 카테고리별 학교 내역. */
+    const schoolDetail = () => {
+      const frag = fillTemplate(tpl('schools'), {});
+      const holder = frag.querySelector('.board__schools')!;
+      const own = rows.filter((r) => r.year === year);
+      if (own.length === 0) {
+        holder.append(fillTemplate(tpl('empty'), { text: '등록된 실적이 없습니다.' }));
+        return frag;
+      }
+      const groups = new Map<string, Map<string, number>>();
+      for (const r of own) {
+        const schools = groups.get(r.category) ?? new Map<string, number>();
+        const key = r.school ?? '[학교명 미입력]';
+        schools.set(key, (schools.get(key) ?? 0) + r.count);
+        groups.set(r.category, schools);
+      }
+      for (const { category } of totalsByCategory(rows, year)) {
+        const schools = groups.get(category);
+        if (!schools) continue;
+        const group = fillTemplate(tpl('school-group'), { cat: category });
+        const list = group.querySelector('ul')!;
+        for (const [school, count] of schools) {
+          list.append(fillTemplate(tpl('school'), { school, count: `${count}명` }));
+        }
+        holder.append(group);
+      }
+      return frag;
+    };
+
+    const renderYears = () => {
+      const years = recentYears(rows);
+      const holder = $<HTMLElement>('[data-years]')!;
+      holder.replaceChildren(
+        ...years.map((y) => {
+          const frag = fillTemplate(tpl('year'), { year: String(y) });
+          const btn = frag.querySelector<HTMLButtonElement>('button')!;
+          btn.dataset.year = String(y);
+          btn.addEventListener('click', () => {
+            year = y;
+            render();
+          });
+          return frag;
+        }),
+      );
+      holder.hidden = years.length === 0;
+      year = years[0] ?? null;
+    };
+
+    whenNear(root, async () => {
+      rows = variant === 'hub' ? await fetchResultTotals() : await fetchResultRows(centerId ?? undefined);
+      renderYears();
+      render();
+    });
+  }
+</script>
+
+<style>
+  .scope__list {
+    display: flex;
+    gap: 6px;
+    padding-bottom: 20px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    list-style: none;
+    scrollbar-width: none;
+  }
+
+  .scope__list::-webkit-scrollbar {
+    display: none;
+  }
+
+  .scope__list li {
+    flex-shrink: 0;
+  }
+
+  .scope__list a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    padding: 0 16px;
+    border: 1px solid var(--c-input-border);
+    border-radius: var(--radius-pill);
+    font-size: 14px;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .scope__list a[aria-current='page'] {
+    border-color: var(--c-ink);
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+  }
+
+  .board {
+    padding: var(--section-y) 0;
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+  }
+
+  .board__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 28px;
+  }
+
+  .board__eyebrow {
+    color: var(--c-accent-soft);
+  }
+
+  .board__title {
+    display: flex;
+    flex-direction: column;
+    margin-top: 10px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: 26px;
+    line-height: 1.4;
+  }
+
+  .board__scope {
+    font-family: var(--f-body);
+    font-weight: 400;
+    font-size: 15px;
+    color: var(--c-on-dark-muted);
+  }
+
+  .board__years {
+    display: flex;
+    gap: 6px;
+  }
+
+  .board__year {
+    min-width: var(--tap);
+    min-height: var(--tap);
+    padding: 0 14px;
+    border: 1px solid var(--c-muted);
+    background: transparent;
+    color: var(--c-on-dark-muted);
+    font-size: 14px;
+  }
+
+  .board__year[aria-pressed='true'] {
+    border-color: var(--c-on-dark);
+    background: var(--c-on-dark);
+    color: var(--c-ink);
+  }
+
+  .board__stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-top: 1px solid var(--c-on-dark-line);
+  }
+
+  .board__stat {
+    padding: 24px 12px 24px 0;
+    border-bottom: 1px solid var(--c-on-dark-line);
+  }
+
+  .board__stat:nth-child(2n) {
+    padding-left: 16px;
+    border-left: 1px solid var(--c-on-dark-line);
+  }
+
+  .board__num {
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: 40px;
+    line-height: 1.1;
+  }
+
+  .board__cat {
+    margin-top: 6px;
+    font-size: 14px;
+    color: var(--c-on-dark-muted);
+  }
+
+  .board__note {
+    margin-top: 14px;
+    font-size: var(--fs-caption);
+    line-height: 1.6;
+    color: var(--c-on-dark-note);
+  }
+
+  .board__more {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--tap);
+    margin-top: 4px;
+    color: var(--c-on-dark);
+    font-size: 14px;
+  }
+
+  .board__more:hover {
+    color: var(--c-accent-soft);
+  }
+
+  .board__detail {
+    margin-top: 40px;
+  }
+
+  .board__sub {
+    margin-bottom: 14px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: var(--fs-h3);
+  }
+
+  .board__table-wrap {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+
+  .board__table {
+    width: 100%;
+    min-width: 520px;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+
+  /* 표의 칸은 스크립트가 createElement 로 만들어 범위 속성이 없으므로 :global 로 맞춘다. */
+  .board__table :global(th),
+  .board__table :global(td) {
+    padding: 12px 8px;
+    border-bottom: 1px solid var(--c-on-dark-line);
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .board__table thead :global(th) {
+    font-weight: 400;
+    color: var(--c-on-dark-muted);
+  }
+
+  .board__table :global(th:first-child) {
+    padding-left: 0;
+    text-align: left;
+  }
+
+  .board__table tbody :global(th) {
+    font-weight: 500;
+  }
+
+  .board__schools {
+    display: grid;
+    gap: 24px;
+  }
+
+  .board__group-title {
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--c-on-dark-line);
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--c-accent-soft);
+  }
+
+  .board__school-list {
+    list-style: none;
+  }
+
+  .board__school-list li {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--c-on-dark-line);
+    font-size: 15px;
+  }
+
+  .board__school-count {
+    flex-shrink: 0;
+    color: var(--c-on-dark-muted);
+  }
+
+  .board__empty {
+    font-size: 15px;
+    color: var(--c-on-dark-muted);
+  }
+
+  @media (min-width: 768px) {
+    .board__schools {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 40px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .board__title {
+      font-size: var(--fs-h2);
+    }
+
+    .board__stats {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .board__stat,
+    .board__stat:nth-child(2n) {
+      padding: 32px 16px;
+      border-left: 1px solid var(--c-on-dark-line);
+    }
+
+    .board__stat:nth-child(4n + 1) {
+      padding-left: 0;
+      border-left: 0;
+    }
+
+    .board__num {
+      font-size: var(--fs-stat);
+    }
+  }
+</style>

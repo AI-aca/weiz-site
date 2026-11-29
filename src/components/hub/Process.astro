@@ -1,0 +1,118 @@
+---
+/**
+ * 입학 절차(docs/04 5절, 시안 #process). 4단계 번호 목록.
+ * 단계 이름은 docs/04 그대로, 설명은 01(예약 방식, docs/06)만 쓰고 나머지는 원장님 확인 전까지 자리표시.
+ */
+const steps = [
+  { no: '01', title: '온라인 예약', body: '회원가입 없이 센터 · 날짜 선택' },
+  { no: '02', title: '진단 테스트', body: '[수학 · 과학 진단 방식 · 소요 시간]' },
+  { no: '03', title: '결과 상담 · 로드맵', body: '[결과 상담 · 로드맵 안내 방식]' },
+  { no: '04', title: '반 배정 · 첫 수업', body: '[등원 안내 방식]' },
+];
+---
+
+<section id="process" class="container process" aria-labelledby="process-title">
+  <p class="eyebrow" lang="en">ADMISSION</p>
+  <h2 id="process-title" class="process__title">입학 절차</h2>
+  <ol class="process__list">
+    {
+      steps.map((s) => (
+        <li>
+          <span class="process__no" aria-hidden="true">
+            {s.no}
+          </span>
+          <div>
+            <p class="process__name">
+              <span class="sr-only">{Number(s.no)}단계 </span>
+              {s.title}
+            </p>
+            <p class="process__body">{s.body}</p>
+          </div>
+        </li>
+      ))
+    }
+  </ol>
+</section>
+
+<style>
+  .process {
+    padding-top: 64px;
+    padding-bottom: 16px;
+  }
+
+  .process__title {
+    margin: 10px 0 24px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: var(--fs-h2);
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+  }
+
+  .process__list {
+    list-style: none;
+  }
+
+  .process__list li {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr);
+    gap: 12px;
+    padding: 16px 0;
+    border-top: 1px solid var(--c-line);
+  }
+
+  .process__list li:first-child {
+    border-top-color: var(--c-ink);
+  }
+
+  .process__list li:last-child {
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  .process__no {
+    font-family: var(--f-accent);
+    font-size: 28px;
+    line-height: 1;
+    color: var(--c-accent);
+  }
+
+  .process__name {
+    font-size: 17px;
+    font-weight: 500;
+  }
+
+  .process__body {
+    margin-top: 4px;
+    font-size: 14px;
+    color: var(--c-muted);
+  }
+
+  @media (min-width: 1024px) {
+    .process {
+      padding-top: var(--section-y);
+      padding-bottom: 24px;
+    }
+
+    .process__list {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      border-top: 1px solid var(--c-ink);
+      border-bottom: 1px solid var(--c-line);
+    }
+
+    .process__list li,
+    .process__list li:first-child,
+    .process__list li:last-child {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 24px 20px;
+      border-top: 0;
+      border-bottom: 0;
+      border-left: 1px solid var(--c-line);
+    }
+
+    .process__list li:first-child {
+      padding-left: 0;
+      border-left: 0;
+    }
+  }
+</style>

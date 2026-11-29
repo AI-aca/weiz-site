@@ -1,0 +1,139 @@
+---
+/**
+ * 프로그램 + 목표별 트랙(docs/04 4절, 시안 PROGRAM). 교차 바탕.
+ * 소개 문구는 원장님 확인 전까지 자리표시로 둔다(본사 참고 자료 확인 후 채움).
+ */
+const subjects = [
+  { en: 'Mathematics', ko: '수학', body: '[수학 프로그램 소개 2–3줄 — 사고력 · 심화 · 영재학교 대비]' },
+  { en: 'Science', ko: '과학', body: '[과학 프로그램 소개 2–3줄 — 실험탐구 · 내신 · 과학고 대비]' },
+];
+
+const tracks = [
+  { title: '영재학교 · 과학고', body: '[영재학교 · 과학고 트랙 설명 한 줄]' },
+  { title: '영재교육원 · 올림피아드', body: '[영재교육원 · 올림피아드 트랙 설명 한 줄]' },
+  { title: '내신 최상위', body: '[내신 최상위 트랙 설명 한 줄]' },
+];
+---
+
+<section id="program" class="program" aria-labelledby="program-title">
+  <div class="container">
+    <p class="eyebrow" lang="en">PROGRAM</p>
+    <h2 id="program-title" class="program__title">두 과목에 집중합니다</h2>
+    <div class="program__cards">
+      {
+        subjects.map((s) => (
+          <article class="program__card">
+            <p class="program__en" lang="en">
+              {s.en}
+            </p>
+            <h3 class="program__name">{s.ko}</h3>
+            <p class="program__body">{s.body}</p>
+          </article>
+        ))
+      }
+    </div>
+    <h3 class="program__tracks-title">목표별 트랙</h3>
+    <ul class="program__tracks">
+      {
+        tracks.map((t) => (
+          <li>
+            <p class="program__track">{t.title}</p>
+            <p class="program__track-body">{t.body}</p>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</section>
+
+<style>
+  .program {
+    padding: 64px 0;
+    background: var(--c-bg-alt);
+  }
+
+  .program__title {
+    margin: 10px 0 24px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: var(--fs-h2);
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+  }
+
+  .program__cards {
+    display: grid;
+    gap: 16px;
+  }
+
+  .program__card {
+    padding: 28px 24px;
+    background: var(--c-bg);
+  }
+
+  .program__en {
+    font-family: var(--f-accent);
+    font-style: italic;
+    font-size: 20px;
+    color: var(--c-accent);
+  }
+
+  .program__name {
+    margin: 6px 0 12px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: 24px;
+  }
+
+  .program__body {
+    font-size: var(--fs-body);
+    line-height: 1.75;
+    color: var(--c-body);
+  }
+
+  .program__tracks-title {
+    margin: 40px 0 12px;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--c-accent);
+  }
+
+  .program__tracks {
+    border-top: 1px solid var(--c-ink);
+    list-style: none;
+  }
+
+  .program__tracks li {
+    padding: 18px 0;
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  .program__track {
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: 19px;
+  }
+
+  .program__track-body {
+    margin-top: 6px;
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--c-body);
+  }
+
+  @media (min-width: 768px) {
+    .program__cards {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .program {
+      padding: var(--section-y) 0;
+    }
+
+    .program__card {
+      padding: 40px 36px;
+    }
+  }
+</style>
