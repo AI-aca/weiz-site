@@ -1,0 +1,48 @@
+---
+/**
+ * 모든 페이지의 바깥 틀.
+ * - viewport: 확대를 막는 옵션을 넣지 않는다(npm run check 가 강제).
+ * - 글꼴 preload 는 첫 화면 제목용 마루부리 1개만(docs/09 성능 규칙).
+ * - 검색 메타(canonical, OG, JSON-LD)는 T5 의 <Seo> 를 name="head" 슬롯에 넣는다.
+ */
+import '../styles/tokens.css';
+import '../styles/global.css';
+
+interface Props {
+  title: string;
+  description: string;
+  /** 관리자 화면 등 검색에 나오면 안 되는 페이지 */
+  noindex?: boolean;
+}
+
+const { title, description, noindex = false } = Astro.props;
+---
+
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    {noindex && <meta name="robots" content="noindex,nofollow" />}
+    <link
+      rel="preload"
+      href="/fonts/MaruBuri-SemiBold.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,500&display=swap"
+    />
+    <slot name="head" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">본문 바로가기</a>
+    <slot />
+  </body>
+</html>

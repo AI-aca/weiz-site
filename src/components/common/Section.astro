@@ -1,0 +1,76 @@
+---
+/**
+ * 페이지 섹션 틀. 바탕 톤 + 위아래 여백(--section-y) + 가운데 정렬 컨테이너.
+ * title 을 주면 라벨(eyebrow)·h2 제목을 그리고 aria-labelledby 로 연결한다.
+ * 제목 모양을 직접 그리려면 title 을 비우고 slot 에 넣는다.
+ */
+interface Props {
+  id?: string;
+  tone?: 'base' | 'alt' | 'dark';
+  /** 영문 대문자 라벨(예: RESULTS) */
+  eyebrow?: string;
+  title?: string;
+  /** title 없이 쓸 때 스크린리더용 이름 */
+  label?: string;
+  class?: string;
+}
+
+const { id, tone = 'base', eyebrow, title, label, class: className } = Astro.props;
+const headingId = title ? `${id ?? 'section'}-title` : undefined;
+---
+
+<section
+  id={id}
+  class:list={['section', `section--${tone}`, className]}
+  aria-labelledby={headingId}
+  aria-label={headingId ? undefined : label}
+>
+  <div class="container">
+    {
+      title && (
+        <header class="section__head">
+          {eyebrow && <p class="eyebrow section__eyebrow">{eyebrow}</p>}
+          <h2 id={headingId} class="section__title">
+            {title}
+          </h2>
+        </header>
+      )
+    }
+    <slot />
+  </div>
+</section>
+
+<style>
+  .section {
+    padding: var(--section-y) 0;
+  }
+
+  .section--alt {
+    background: var(--c-bg-alt);
+  }
+
+  .section--dark {
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+  }
+
+  .section__head {
+    margin-bottom: 24px;
+  }
+
+  .section__title {
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: var(--fs-h2);
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+  }
+
+  .section__eyebrow + .section__title {
+    margin-top: 10px;
+  }
+
+  .section--dark .section__eyebrow {
+    color: var(--c-accent-soft);
+  }
+</style>

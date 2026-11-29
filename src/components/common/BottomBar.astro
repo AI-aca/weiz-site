@@ -1,0 +1,244 @@
+---
+/**
+ * 모바일 하단 고정 바(docs/03, docs/04 10절, docs/05 10절). 1024px 이상에서는 숨긴다.
+ * - variant="center": [전화] tel: · [카카오톡] 채널 · [예약하기]
+ * - variant="hub": [센터 전화]·[카카오톡]은 5개 센터 목록 창을 연다 · [예약하기]
+ * 전화·카카오 값이 DB에 없으면 링크 대신 [자리표시]를 보여 준다.
+ */
+import type { Center } from '../../lib/centers';
+
+type BarCenter = Pick<Center, 'id' | 'name' | 'phone' | 'kakao_url'>;
+
+type Props =
+  | { variant: 'hub'; centers: readonly BarCenter[]; reserveHref?: string }
+  | { variant: 'center'; center: BarCenter; reserveHref?: string };
+
+const props = Astro.props;
+const reserveHref = props.reserveHref ?? '#reserve';
+
+const telHref = (phone: string) => `tel:${phone.replace(/[^0-9+]/g, '')}`;
+---
+
+<div class="bottom-bar" data-bottom-bar>
+  <nav class="bottom-bar__inner" aria-label="빠른 연락">
+    {
+      props.variant === 'center' ? (
+        <>
+          {props.center.phone ? (
+            <a class="bottom-bar__item" href={telHref(props.center.phone)}>
+              전화
+            </a>
+          ) : (
+            <span class="bottom-bar__item bottom-bar__item--empty">
+              전화<span class="sr-only">[{props.center.name} 전화번호]</span>
+            </span>
+          )}
+          {props.center.kakao_url ? (
+            <a class="bottom-bar__item" href={props.center.kakao_url}>
+              카카오톡
+            </a>
+          ) : (
+            <span class="bottom-bar__item bottom-bar__item--empty">
+              카카오톡<span class="sr-only">[{props.center.name} 카카오 채널]</span>
+            </span>
+          )}
+        </>
+      ) : (
+        <>
+          <button class="bottom-bar__item" type="button" data-sheet-open="bottom-sheet-call">
+            센터 전화
+          </button>
+          <button class="bottom-bar__item" type="button" data-sheet-open="bottom-sheet-kakao">
+            카카오톡
+          </button>
+        </>
+      )
+    }
+    <a class="bottom-bar__item bottom-bar__item--primary" href={reserveHref}>예약하기</a>
+  </nav>
+</div>
+
+{
+  props.variant === 'hub' && (
+    <>
+      <dialog id="bottom-sheet-call" class="sheet" aria-labelledby="bottom-sheet-call-title">
+        <div class="sheet__head">
+          <h2 id="bottom-sheet-call-title">센터 전화</h2>
+          <button class="sheet__close" type="button" data-sheet-close aria-label="닫기">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.6" />
+            </svg>
+          </button>
+        </div>
+        <ul class="sheet__list">
+          {props.centers.map((c) => (
+            <li>
+              {c.phone ? (
+                <a href={telHref(c.phone)}>
+                  {c.name}
+                  <span class="sheet__value">{c.phone}</span>
+                </a>
+              ) : (
+                <span class="sheet__row">
+                  {c.name}
+                  <span class="sheet__value">[{c.name} 전화번호]</span>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      </dialog>
+      <dialog id="bottom-sheet-kakao" class="sheet" aria-labelledby="bottom-sheet-kakao-title">
+        <div class="sheet__head">
+          <h2 id="bottom-sheet-kakao-title">카카오톡 상담</h2>
+          <button class="sheet__close" type="button" data-sheet-close aria-label="닫기">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.6" />
+            </svg>
+          </button>
+        </div>
+        <ul class="sheet__list">
+          {props.centers.map((c) => (
+            <li>
+              {c.kakao_url ? (
+                <a href={c.kakao_url}>{c.name}</a>
+              ) : (
+                <span class="sheet__row">
+                  {c.name}
+                  <span class="sheet__value">[{c.name} 카카오 채널]</span>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      </dialog>
+    </>
+  )
+}
+
+<script>
+  for (const opener of document.querySelectorAll<HTMLButtonElement>('[data-sheet-open]')) {
+    const dialog = document.getElementById(opener.dataset.sheetOpen ?? '');
+    if (!(dialog instanceof HTMLDialogElement)) continue;
+    opener.addEventListener('click', () => dialog.showModal());
+  }
+
+  for (const dialog of document.querySelectorAll<HTMLDialogElement>('dialog.sheet')) {
+    dialog.querySelector('[data-sheet-close]')?.addEventListener('click', () => dialog.close());
+    // 바깥(배경)을 누르면 닫는다.
+    dialog.addEventListener('click', (event) => {
+      if (event.target === dialog) dialog.close();
+    });
+  }
+</script>
+
+<style>
+  .bottom-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    background: var(--c-bg);
+    border-top: 1px solid var(--c-line);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .bottom-bar__inner {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .bottom-bar__item {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: var(--bottombar-h);
+    padding: 0;
+    border: 0;
+    border-right: 1px solid var(--c-line);
+    background: transparent;
+    font-size: 14px;
+    text-decoration: none;
+  }
+
+  .bottom-bar__item--empty {
+    color: var(--c-muted);
+  }
+
+  .bottom-bar__item--primary {
+    border-right: 0;
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+  }
+
+  .bottom-bar__item--primary:hover {
+    color: var(--c-on-dark);
+  }
+
+  .sheet {
+    width: 100%;
+    max-width: 480px;
+    max-height: 80svh;
+    margin: auto auto 0;
+    padding: 0 var(--gutter) calc(16px + env(safe-area-inset-bottom));
+    border: 0;
+    background: var(--c-bg);
+    color: var(--c-ink);
+  }
+
+  .sheet::backdrop {
+    background: color-mix(in srgb, var(--c-ink) 45%, transparent);
+  }
+
+  .sheet__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 60px;
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  .sheet__head h2 {
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: var(--fs-h3);
+  }
+
+  .sheet__close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--tap);
+    height: var(--tap);
+    margin-right: -10px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .sheet__list {
+    list-style: none;
+  }
+
+  .sheet__list a,
+  .sheet__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 52px;
+    border-bottom: 1px solid var(--c-line-soft);
+    font-size: 17px;
+    text-decoration: none;
+  }
+
+  .sheet__value {
+    font-size: 14px;
+    color: var(--c-muted);
+  }
+
+  @media (min-width: 1024px) {
+    .bottom-bar {
+      display: none;
+    }
+  }
+</style>

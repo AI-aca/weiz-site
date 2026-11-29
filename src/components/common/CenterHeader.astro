@@ -1,0 +1,244 @@
+---
+/**
+ * 센터 페이지 헤더(docs/05 0절, 하위 페이지 공통).
+ * ‹(통합 메인으로) · WEIZ + 센터명 ▾(5개 센터 목록 펼침) · [상담 예약]
+ * 아래 48px 칩 띠(가로 스크롤). 칩은 /{센터}/#섹션 링크라 하위 페이지에서도 그대로 동작한다.
+ *
+ * 현재 섹션 강조(IntersectionObserver)는 T2 가 맡는다.
+ * 칩에 data-chip="{섹션 id}" 가 있으니 해당 칩에 aria-current="true" 를 붙이면 강조 스타일이 적용된다.
+ */
+import type { Center } from '../../lib/centers';
+import { BRAND, CENTER_CHIPS, centerPath } from '../../lib/site';
+
+interface Props {
+  center: Pick<Center, 'id' | 'name'>;
+  centers: readonly Pick<Center, 'id' | 'name'>[];
+}
+
+const { center, centers } = Astro.props;
+const base = centerPath(center.id);
+const listId = `center-switch-${center.id}`;
+---
+
+<header class="center-header" data-center-header>
+  <div class="container center-header__bar">
+    <div class="center-header__left">
+      <a class="center-header__back" href="/" aria-label="통합 메인으로">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="1.6"></path>
+        </svg>
+      </a>
+      <button
+        class="center-header__switch"
+        type="button"
+        aria-expanded="false"
+        aria-controls={listId}
+        data-switch-toggle
+      >
+        <span class="center-header__brand">{BRAND}</span>
+        <span class="center-header__name">{center.name}</span>
+        <span class="sr-only">다른 센터 보기</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2"></path>
+        </svg>
+      </button>
+    </div>
+    <a class="center-header__cta" href={`${base}#reserve`}>상담 예약</a>
+  </div>
+
+  <nav id={listId} class="center-header__switch-list" aria-label="센터 바꾸기" hidden data-switch-list>
+    <ul class="container">
+      {
+        centers.map((c) => (
+          <li>
+            <a href={centerPath(c.id)} aria-current={c.id === center.id ? 'page' : undefined}>
+              {c.name}
+              {c.id === center.id && <span class="center-header__current">현재 센터</span>}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </nav>
+
+  <nav class="center-header__chips" aria-label="센터 메뉴">
+    <ul class="container" data-center-chips>
+      {
+        CENTER_CHIPS.map((chip) => (
+          <li>
+            <a href={`${base}#${chip.id}`} data-chip={chip.id}>
+              {chip.label}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </nav>
+</header>
+
+<script>
+  for (const header of document.querySelectorAll<HTMLElement>('[data-center-header]')) {
+    const toggle = header.querySelector<HTMLButtonElement>('[data-switch-toggle]');
+    const list = header.querySelector<HTMLElement>('[data-switch-list]');
+    if (!toggle || !list) continue;
+
+    const setOpen = (open: boolean) => {
+      list.hidden = !open;
+      toggle.setAttribute('aria-expanded', String(open));
+    };
+
+    toggle.addEventListener('click', () => setOpen(toggle.getAttribute('aria-expanded') !== 'true'));
+    header.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+        setOpen(false);
+        toggle.focus();
+      }
+    });
+  }
+</script>
+
+<style>
+  /* 칩 띠까지 sticky 이므로 앵커 이동 시 제목이 띠 아래에 가리지 않게 한다. */
+  :global(html:has([data-center-header])) {
+    scroll-padding-top: calc(var(--header-h) + var(--chips-h));
+  }
+
+  .center-header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--c-bg);
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  .center-header__bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    height: var(--header-h);
+  }
+
+  .center-header__left {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .center-header__back {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: var(--tap);
+    height: var(--tap);
+    margin-left: -12px;
+  }
+
+  .center-header__switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    min-height: var(--tap);
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+  }
+
+  .center-header__brand {
+    font-family: var(--f-accent);
+    font-size: 20px;
+    letter-spacing: 0.16em;
+  }
+
+  .center-header__name {
+    overflow: hidden;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: 17px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .center-header__cta {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    min-height: var(--tap);
+    padding: 0 16px;
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+    font-size: 14px;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .center-header__cta:hover {
+    color: var(--c-on-dark);
+  }
+
+  .center-header__switch-list {
+    border-top: 1px solid var(--c-line);
+  }
+
+  .center-header__switch-list ul {
+    list-style: none;
+    padding-top: 4px;
+    padding-bottom: 12px;
+  }
+
+  .center-header__switch-list a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 52px;
+    border-bottom: 1px solid var(--c-line-soft);
+    font-size: 17px;
+    text-decoration: none;
+  }
+
+  .center-header__current {
+    font-size: 13px;
+    color: var(--c-accent);
+  }
+
+  .center-header__chips {
+    border-top: 1px solid var(--c-line-soft);
+  }
+
+  .center-header__chips ul {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: var(--chips-h);
+    list-style: none;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+  }
+
+  .center-header__chips ul::-webkit-scrollbar {
+    display: none;
+  }
+
+  .center-header__chips li {
+    flex-shrink: 0;
+  }
+
+  .center-header__chips a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    padding: 0 12px;
+    font-size: 14px;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .center-header__chips a[aria-current='true'] {
+    font-weight: 500;
+    color: var(--c-accent);
+  }
+</style>

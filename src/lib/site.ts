@@ -1,0 +1,38 @@
+/**
+ * 사이트 공통 상수.
+ * BRAND 는 본사 CI 수령 전 임시 이름이다(HANDOFF 3절). CI를 받으면 이 값과 tokens.css 만 바꾼다.
+ */
+export const BRAND = 'WEIZ';
+
+export interface NavItem {
+  label: string;
+  href: string;
+}
+
+/**
+ * 통합 헤더 메뉴(docs/02 "공통 메뉴", docs/04 헤더).
+ * 브랜드 소개는 별도 페이지(/about)를 두지 않고 통합 메인 첫 화면 /#brand 로 연결한다(소유자 결정, docs/02).
+ */
+export const HUB_NAV: readonly NavItem[] = [
+  { label: '브랜드 소개', href: '/#brand' },
+  { label: '합격 실적', href: '/results/' },
+  { label: '센터 찾기', href: '/#centers' },
+  { label: '입학 절차', href: '/#process' },
+  { label: '설명회', href: '/events/' },
+];
+
+/** 센터 페이지 칩 띠(docs/05 0절). id 는 센터 메인의 섹션 id 와 같다. */
+export const CENTER_CHIPS: readonly { id: string; label: string }[] = [
+  { id: 'about', label: '센터 소개' },
+  { id: 'roadmap', label: '로드맵' },
+  { id: 'courses', label: '수강신청' },
+  { id: 'exam', label: '시간표·내신분석' },
+  { id: 'notice', label: '설명회·공지' },
+  { id: 'reviews', label: '수강후기' },
+  { id: 'map', label: '오시는 길' },
+];
+
+/** 센터 메인 경로. 끝 슬래시 정책(docs/02)에 맞춘다. */
+export function centerPath(centerId: string): string {
+  return `/${centerId}/`;
+}

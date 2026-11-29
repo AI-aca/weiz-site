@@ -1,0 +1,47 @@
+---
+/**
+ * 개인정보처리방침 껍데기(T0). docs/11 2절: 공통 + 센터별 섹션(앵커 /privacy/#songdo).
+ * 문안은 원장님 확정본으로 채운다. 그 전에는 [자리표시]만 둔다.
+ */
+import HubLayout from '../../layouts/HubLayout.astro';
+import PageHead from '../../components/common/PageHead.astro';
+import Section from '../../components/common/Section.astro';
+import { getCenters } from '../../lib/centers';
+import { BRAND } from '../../lib/site';
+
+const centers = await getCenters();
+---
+
+<HubLayout title={`개인정보처리방침 | ${BRAND}`} description="[개인정보처리방침 설명 문구 — 확정 필요]">
+  <PageHead title="개인정보처리방침" />
+  <Section id="common" title="공통">
+    <p>[개인정보처리방침 공통 문안 — 원장님 확정본]</p>
+  </Section>
+  {
+    centers.map((c) => (
+      <Section id={c.id} title={c.name}>
+        <dl class="officer">
+          <dt>개인정보 보호책임자</dt>
+          <dd>{c.privacy_officer ?? `[${c.name} 개인정보 보호책임자]`}</dd>
+          <dt>연락처</dt>
+          <dd>{c.privacy_contact ?? `[${c.name} 보호책임자 연락처]`}</dd>
+        </dl>
+        <p>[{c.name} 개인정보처리방침 문안 — 원장님 확정본]</p>
+      </Section>
+    ))
+  }
+</HubLayout>
+
+<style>
+  .officer {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 12px;
+    row-gap: 4px;
+    margin-bottom: 16px;
+  }
+
+  .officer dt {
+    color: var(--c-muted);
+  }
+</style>

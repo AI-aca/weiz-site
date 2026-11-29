@@ -8,7 +8,7 @@
  │   · 입학 절차 · 설명회 일정 · 후기 · 예약 양식
  │
  ├─[1] 공통 메뉴 (모든 페이지 상단/햄버거)
- │    ├─ 브랜드 소개            /about
+ │    ├─ 브랜드 소개            /#brand              (통합 메인 첫 화면, 별도 페이지 없음)
  │    ├─ 합격 실적 (통합/센터별)  /results            ?center=songdo 로 필터
  │    ├─ 센터 찾기              /#centers (메인 앵커) 또는 /centers
  │    ├─ 입학 절차              /#process
@@ -47,6 +47,20 @@
 - 경로 id = DB `centers.id`. 바꾸지 말 것(검색 노출·링크 유지).
 - 모든 URL은 소문자, 끝 슬래시 정책은 한 가지로 통일(Astro `trailingSlash` 설정).
 - 상세 글은 uuid 대신 짧은 slug를 써도 되지만, DB에 slug 칼럼을 추가해야 하므로 T0에서 결정하고 문서에 기록.
+
+### T0 결정 (2026-11-29)
+
+- **끝 슬래시: 항상 붙인다.** `astro.config.mjs`의 `trailingSlash: 'always'`, `build.format: 'directory'` → `/songdo/` 는 `dist/songdo/index.html`로 생성된다.
+  - 이유: GitHub Pages는 폴더 주소(`/songdo`)로 들어오면 `/songdo/`로 이동시켜 `index.html`을 연다. 이 동작이 확실한 방식을 택해 하위 페이지(`/songdo/timetable/`)와 센터 메인이 같은 폴더 구조를 갖게 했다. 이 문서의 표기(`/songdo`)로 들어와도 열린다. (Pages 배포 전이라 이 저장소에서 실제 동작은 아직 확인하지 않았다. 첫 배포 때 확인.)
+  - 코드의 내부 링크는 끝 슬래시를 붙여 쓴다(`/songdo/`, `/reserve/?center=songdo`, `/songdo/#courses`). `npm run check`가 검사한다.
+  - 404 페이지는 `dist/404.html`(GitHub Pages가 자동 사용).
+- **상세 글 주소: uuid 유지.** slug는 `schema.sql` 변경(칼럼 추가·고유 제약)이 필요해 T0 범위에서 정하지 않았다. 바꾸려면 원장님(소유자) 결정 후 스키마 변경과 함께 진행한다.
+- **커스텀 도메인(CNAME): 자리만.** 도메인이 정해지면 `public/CNAME` 파일에 도메인 한 줄을 넣고, `PUBLIC_SITE_URL`을 같은 주소로 맞춘다. 배포는 `.github/workflows/deploy.yml`(수동 실행 전용).
+
+### 소유자 결정 (2026-11-29, PR #1)
+
+- **브랜드 소개는 별도 페이지(`/about`)를 만들지 않는다.** 메뉴의 "브랜드 소개"는 통합 메인 첫 화면 `/#brand`로 연결한다.
+- **`/results`, `/events` 페이지는 T1 담당**, **`/privacy` 페이지는 T3 담당**이다(AGENTS.md 3절 소유권 표).
 
 ## 센터 선택 기억
 

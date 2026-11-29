@@ -1,0 +1,119 @@
+import fallbackRows from '../data/centers.fallback.json';
+import { getSupabase } from './supabase';
+
+/**
+ * 센터 정적 정보(docs/02 "페이지별 데이터 출처").
+ * 빌드 시 Supabase `centers` 를 읽고, 설정이 없거나 조회에 실패하면
+ * src/data/centers.fallback.json(schema.sql 의 id·이름·순서만)을 쓴다.
+ * 폴백에는 주소·전화·법인 정보가 없으므로 해당 칸은 null 이고, 화면은 [자리표시]를 보여 준다.
+ */
+
+export type Subject = 'math' | 'science';
+
+export interface Center {
+  id: string;
+  name: string;
+  address: string | null;
+  phone: string | null;
+  kakao_url: string | null;
+  hours: string | null;
+  map_url: string | null;
+  lat: number | null;
+  lng: number | null;
+  corp_name: string | null;
+  ceo_name: string | null;
+  biz_no: string | null;
+  academy_reg_no: string | null;
+  privacy_officer: string | null;
+  privacy_contact: string | null;
+  subjects: Subject[];
+  sort_order: number;
+  is_visible: boolean;
+}
+
+export type CentersSource = 'supabase' | 'fallback';
+
+const SUBJECTS: readonly Subject[] = ['math', 'science'];
+
+function text(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value : null;
+}
+
+function num(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** DB 행(또는 폴백 행)을 Center 로 맞춘다. 빠진 칸은 schema.sql 의 기본값 또는 null. */
+function normalize(row: Record<string, unknown>): Center {
+  const subjects = Array.isArray(row.subjects)
+    ? row.subjects.filter((s): s is Subject => SUBJECTS.includes(s as Subject))
+    : [...SUBJECTS];
+  return {
+    id: String(row.id),
+    name: String(row.name),
+    address: text(row.address),
+    phone: text(row.phone),
+    kakao_url: text(row.kakao_url),
+    hours: text(row.hours),
+    map_url: text(row.map_url),
+    lat: num(row.lat),
+    lng: num(row.lng),
+    corp_name: text(row.corp_name),
+    ceo_name: text(row.ceo_name),
+    biz_no: text(row.biz_no),
+    academy_reg_no: text(row.academy_reg_no),
+    privacy_officer: text(row.privacy_officer),
+    privacy_contact: text(row.privacy_contact),
+    subjects,
+    sort_order: num(row.sort_order) ?? 0,
+    is_visible: row.is_visible !== false,
+  };
+}
+
+function bySortOrder(a: Center, b: Center): number {
+  return a.sort_order - b.sort_order;
+}
+
+async function load(): Promise<{ centers: Center[]; source: CentersSource }> {
+  const fallback = () => ({
+    centers: (fallbackRows as Record<string, unknown>[]).map(normalize).sort(bySortOrder),
+    source: 'fallback' as const,
+  });
+
+  const supabase = getSupabase();
+  if (!supabase) return fallback();
+
+  const { data, error } = await supabase
+    .from('centers')
+    .select('*')
+    .eq('is_visible', true)
+    .order('sort_order');
+
+  if (error || !data || data.length === 0) {
+    console.warn(
+      `[centers] Supabase 조회 실패 또는 결과 없음 → centers.fallback.json 사용 (${error?.message ?? '0행'})`,
+    );
+    return fallback();
+  }
+  return { centers: data.map(normalize).sort(bySortOrder), source: 'supabase' };
+}
+
+let cache: ReturnType<typeof load> | undefined;
+
+/** 빌드 한 번에 한 번만 조회한다. */
+function loadOnce(): ReturnType<typeof load> {
+  cache ??= load();
+  return cache;
+}
+
+export async function getCenters(): Promise<Center[]> {
+  return (await loadOnce()).centers;
+}
+
+export async function getCentersSource(): Promise<CentersSource> {
+  return (await loadOnce()).source;
+}
+
+export async function getCenter(id: string): Promise<Center | undefined> {
+  return (await getCenters()).find((c) => c.id === id);
+}

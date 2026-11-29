@@ -1,0 +1,37 @@
+---
+/**
+ * 동적 조회 전 자리를 잡아 두는 고정 높이 상자(CLS 방지, docs/09).
+ * 조회가 끝나면 상자를 실제 내용으로 바꾼다. 움직임(반짝임)은 넣지 않는다.
+ * label 은 스크린리더에만 읽힌다(예: "설명회 일정을 불러오는 중").
+ */
+interface Props {
+  /** px 단위 높이 */
+  height: number;
+  label?: string;
+  tone?: 'light' | 'dark';
+  class?: string;
+}
+
+const { height, label, tone = 'light', class: className } = Astro.props;
+---
+
+<div
+  class:list={['skeleton', `skeleton--${tone}`, className]}
+  style={`--skeleton-h: ${height}px`}
+  role={label ? 'status' : undefined}
+  aria-hidden={label ? undefined : 'true'}
+  data-skeleton
+>
+  {label && <span class="sr-only">{label}</span>}
+</div>
+
+<style>
+  .skeleton {
+    height: var(--skeleton-h);
+    background: var(--c-line-soft);
+  }
+
+  .skeleton--dark {
+    background: var(--c-on-dark-line);
+  }
+</style>

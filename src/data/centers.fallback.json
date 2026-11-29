@@ -1,0 +1,7 @@
+[
+  { "id": "songdo", "name": "송도센터", "sort_order": 1 },
+  { "id": "cheongna", "name": "청라센터", "sort_order": 2 },
+  { "id": "baegot", "name": "시흥배곧센터", "sort_order": 3 },
+  { "id": "gimpo", "name": "김포한강센터", "sort_order": 4 },
+  { "id": "sanbon", "name": "산본센터", "sort_order": 5 }
+]

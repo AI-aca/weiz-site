@@ -1,0 +1,51 @@
+---
+/** 404 페이지(docs/12): 센터 바로가기 5개 + 홈 링크. */
+import HubLayout from '../layouts/HubLayout.astro';
+import PageHead from '../components/common/PageHead.astro';
+import Section from '../components/common/Section.astro';
+import Button from '../components/common/Button.astro';
+import { getCenters } from '../lib/centers';
+import { BRAND, centerPath } from '../lib/site';
+
+const centers = await getCenters();
+---
+
+<HubLayout title={`페이지를 찾을 수 없습니다 | ${BRAND}`} description="요청한 페이지를 찾을 수 없습니다.">
+  <PageHead title="페이지를 찾을 수 없습니다">
+    <p>주소가 바뀌었거나 없는 페이지입니다. 아래에서 센터를 고르거나 처음 화면으로 이동하세요.</p>
+  </PageHead>
+  <Section id="centers" title="센터 바로가기">
+    <ul class="links">
+      {
+        centers.map((c) => (
+          <li>
+            <a href={centerPath(c.id)}>{c.name}</a>
+          </li>
+        ))
+      }
+    </ul>
+    <div class="home">
+      <Button href="/" variant="secondary">처음 화면으로</Button>
+    </div>
+  </Section>
+</HubLayout>
+
+<style>
+  .links {
+    list-style: none;
+    border-top: 1px solid var(--c-ink);
+  }
+
+  .links a {
+    display: flex;
+    align-items: center;
+    min-height: 56px;
+    border-bottom: 1px solid var(--c-line);
+    font-size: 17px;
+    text-decoration: none;
+  }
+
+  .home {
+    margin-top: 24px;
+  }
+</style>

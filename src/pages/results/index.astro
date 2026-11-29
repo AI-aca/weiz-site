@@ -1,0 +1,19 @@
+---
+/**
+ * 합격 실적 껍데기(T0). docs/02: 통합/센터별, ?center=songdo 로 필터.
+ * 실적은 DB results(우리 5개 센터)만 쓴다. 본사 실적 금지(docs/11 4절).
+ */
+import HubLayout from '../../layouts/HubLayout.astro';
+import PageHead from '../../components/common/PageHead.astro';
+import Section from '../../components/common/Section.astro';
+import SkeletonBlock from '../../components/common/SkeletonBlock.astro';
+import { BRAND } from '../../lib/site';
+---
+
+<HubLayout title={`합격 실적 | ${BRAND}`} description="[합격 실적 페이지 설명 문구 — 확정 필요]">
+  <PageHead title="합격 실적" />
+  <Section id="results" tone="dark" label="합격 실적 숫자">
+    <SkeletonBlock height={240} tone="dark" />
+  </Section>
+</HubLayout>
+

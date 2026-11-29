@@ -1,0 +1,176 @@
+---
+/**
+ * 푸터(docs/04 9절, docs/05 9절, docs/11 1절).
+ * - variant="hub": 사이트 운영 주체 + 5개 센터 사업자 정보 접이식
+ * - variant="center": 해당 센터 법인 정보
+ * DB 값이 없으면 지어내지 않고 [자리표시]를 보여 준다.
+ */
+import type { Center } from '../../lib/centers';
+import { BRAND } from '../../lib/site';
+
+type FooterCenter = Pick<
+  Center,
+  'id' | 'name' | 'corp_name' | 'ceo_name' | 'biz_no' | 'academy_reg_no' | 'address' | 'phone'
+>;
+
+type Props =
+  | { variant: 'hub'; centers: readonly FooterCenter[] }
+  | { variant: 'center'; center: FooterCenter };
+
+const props = Astro.props;
+
+function bizRows(c: FooterCenter) {
+  const or = (value: string | null, what: string) => value ?? `[${c.name} ${what}]`;
+  return [
+    { term: '상호', value: or(c.corp_name, '법인명') },
+    { term: '대표자', value: or(c.ceo_name, '대표자') },
+    { term: '사업자등록번호', value: or(c.biz_no, '사업자등록번호') },
+    { term: '학원 등록번호', value: or(c.academy_reg_no, '학원 등록번호 · 관할 교육지원청') },
+    { term: '주소', value: or(c.address, '주소') },
+    { term: '전화', value: or(c.phone, '전화') },
+  ];
+}
+---
+
+<footer class="site-footer">
+  <div class="container site-footer__inner">
+    {
+      props.variant === 'hub' ? (
+        <>
+          <p class="site-footer__logo">{BRAND}</p>
+          <p>사이트 운영: [운영 주체 법인명] · [대표자] · [사업자등록번호]</p>
+          <div class="site-footer__centers">
+            {props.centers.map((c) => (
+              <details>
+                <summary>{c.name} 사업자 정보</summary>
+                <dl class="site-footer__dl">
+                  {bizRows(c).map((row) => (
+                    <>
+                      <dt>{row.term}</dt>
+                      <dd>{row.value}</dd>
+                    </>
+                  ))}
+                </dl>
+              </details>
+            ))}
+          </div>
+          <ul class="site-footer__links">
+            <li>
+              <a class="site-footer__privacy" href="/privacy/">
+                개인정보처리방침
+              </a>
+            </li>
+            <li>[블로그·인스타그램 링크 미정]</li>
+          </ul>
+        </>
+      ) : (
+        <>
+          <p class="site-footer__logo">
+            {BRAND} <span class="site-footer__center-name">{props.center.name}</span>
+          </p>
+          <dl class="site-footer__dl">
+            {bizRows(props.center).map((row) => (
+              <>
+                <dt>{row.term}</dt>
+                <dd>{row.value}</dd>
+              </>
+            ))}
+          </dl>
+          <ul class="site-footer__links">
+            <li>
+              <a href="/">다른 센터 보기</a>
+            </li>
+            <li>
+              <a class="site-footer__privacy" href={`/privacy/#${props.center.id}`}>
+                개인정보처리방침
+              </a>
+            </li>
+          </ul>
+        </>
+      )
+    }
+  </div>
+</footer>
+
+<style>
+  .site-footer {
+    background: var(--c-ink);
+    color: var(--c-on-dark-muted);
+  }
+
+  .site-footer__inner {
+    padding-top: 40px;
+    padding-bottom: 40px;
+    font-size: 13px;
+    line-height: 1.9;
+  }
+
+  .site-footer a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    color: var(--c-on-dark);
+  }
+
+  .site-footer a:hover {
+    color: var(--c-accent-soft);
+  }
+
+  .site-footer__logo {
+    margin-bottom: 10px;
+    font-family: var(--f-accent);
+    font-size: 24px;
+    letter-spacing: 0.18em;
+    color: var(--c-on-dark);
+  }
+
+  .site-footer__center-name {
+    font-family: var(--f-body);
+    font-size: 15px;
+    letter-spacing: 0;
+  }
+
+  .site-footer__centers {
+    margin-top: 12px;
+  }
+
+  .site-footer details {
+    border-top: 1px solid var(--c-on-dark-line);
+  }
+
+  .site-footer details:last-child {
+    border-bottom: 1px solid var(--c-on-dark-line);
+  }
+
+  .site-footer summary {
+    display: flex;
+    align-items: center;
+    min-height: var(--tap);
+    color: var(--c-on-dark);
+    cursor: pointer;
+  }
+
+  .site-footer details .site-footer__dl {
+    padding-bottom: 12px;
+  }
+
+  .site-footer__dl {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 12px;
+    row-gap: 2px;
+  }
+
+  .site-footer__links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 16px;
+    margin-top: 12px;
+    list-style: none;
+  }
+
+  .site-footer__privacy {
+    font-weight: 500;
+  }
+</style>

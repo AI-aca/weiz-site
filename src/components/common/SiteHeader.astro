@@ -1,0 +1,185 @@
+---
+/**
+ * 통합 헤더(docs/03 상단 헤더, docs/04 0절).
+ * 모바일: 로고 · [상담 예약] · 햄버거 → 펼침 메뉴(항목 52px, 18px).
+ * PC(1024+): 가운데 메뉴 노출, 햄버거 숨김. 방문자 로그인 링크는 두지 않는다.
+ */
+import { BRAND, HUB_NAV } from '../../lib/site';
+
+interface Props {
+  /** [상담 예약] 버튼 목적지. 통합 메인은 같은 페이지의 '#reserve' 를 넘긴다. */
+  reserveHref?: string;
+}
+
+const { reserveHref = '/reserve/' } = Astro.props;
+---
+
+<header class="site-header" data-site-header>
+  <div class="container site-header__bar">
+    <a class="site-header__logo" href="/">{BRAND}</a>
+    <nav class="site-header__desk" aria-label="주 메뉴">
+      {HUB_NAV.map((item) => <a href={item.href}>{item.label}</a>)}
+    </nav>
+    <div class="site-header__actions">
+      <a class="site-header__cta" href={reserveHref}>상담 예약</a>
+      <button
+        class="site-header__toggle"
+        type="button"
+        aria-expanded="false"
+        aria-controls="site-menu"
+        aria-label="메뉴 열기"
+        data-menu-toggle
+      >
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M3 7h18M3 12h18M3 17h18" stroke="currentColor" stroke-width="1.6"></path>
+        </svg>
+      </button>
+    </div>
+  </div>
+  <nav id="site-menu" class="site-header__menu" aria-label="모바일 메뉴" hidden data-menu>
+    <ul class="container">
+      {
+        HUB_NAV.map((item) => (
+          <li>
+            <a href={item.href}>{item.label}</a>
+          </li>
+        ))
+      }
+    </ul>
+  </nav>
+</header>
+
+<script>
+  for (const header of document.querySelectorAll<HTMLElement>('[data-site-header]')) {
+    const toggle = header.querySelector<HTMLButtonElement>('[data-menu-toggle]');
+    const menu = header.querySelector<HTMLElement>('[data-menu]');
+    if (!toggle || !menu) continue;
+
+    const setOpen = (open: boolean) => {
+      menu.hidden = !open;
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.setAttribute('aria-label', open ? '메뉴 닫기' : '메뉴 열기');
+    };
+
+    toggle.addEventListener('click', () => setOpen(toggle.getAttribute('aria-expanded') !== 'true'));
+    menu.addEventListener('click', (event) => {
+      if ((event.target as HTMLElement).closest('a')) setOpen(false);
+    });
+    header.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+        setOpen(false);
+        toggle.focus();
+      }
+    });
+  }
+</script>
+
+<style>
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--c-bg);
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  .site-header__bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    height: var(--header-h);
+  }
+
+  .site-header__logo {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    font-family: var(--f-accent);
+    font-size: 26px;
+    letter-spacing: 0.18em;
+    text-decoration: none;
+  }
+
+  .site-header__desk {
+    display: none;
+  }
+
+  .site-header__actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .site-header__cta {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    padding: 0 16px;
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+    font-size: 14px;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .site-header__cta:hover {
+    color: var(--c-on-dark);
+  }
+
+  .site-header__toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--tap);
+    height: var(--tap);
+    margin-right: -10px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .site-header__menu {
+    border-top: 1px solid var(--c-line);
+    background: var(--c-bg);
+  }
+
+  .site-header__menu ul {
+    list-style: none;
+    padding-top: 8px;
+    padding-bottom: 16px;
+  }
+
+  .site-header__menu li + li {
+    border-top: 1px solid var(--c-line-soft);
+  }
+
+  .site-header__menu a {
+    display: flex;
+    align-items: center;
+    min-height: 52px;
+    font-size: 18px;
+    text-decoration: none;
+  }
+
+  @media (min-width: 1024px) {
+    .site-header__desk {
+      display: flex;
+      gap: 12px;
+      font-size: 15px;
+    }
+
+    .site-header__desk a {
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--tap);
+      padding: 0 8px;
+      text-decoration: none;
+    }
+
+    .site-header__toggle,
+    .site-header__menu {
+      display: none;
+    }
+  }
+</style>
