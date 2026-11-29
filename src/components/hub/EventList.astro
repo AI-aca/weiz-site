@@ -30,9 +30,9 @@ const limit = variant === 'hub' ? 3 : 0;
   data-names={JSON.stringify(names)}
   data-built={JSON.stringify(builtIds)}
 >
-  {variant === 'hub' && <p class="eyebrow" lang="en">BRIEFING</p>}
-  <h2 id="events-title" class="events__title">{variant === 'hub' ? '설명회 일정' : '다가오는 설명회'}</h2>
-  <div data-holder>
+  {variant === 'hub' && <p class="eyebrow" lang="en" data-motion="fade-up">BRIEFING</p>}
+  <h2 id="events-title" class="events__title" data-motion="fade-up">{variant === 'hub' ? '설명회 일정' : '다가오는 설명회'}</h2>
+  <div data-holder data-motion="fade-up">
     <SkeletonBlock height={variant === 'hub' ? 252 : 336} label="설명회 일정을 불러오는 중" />
   </div>
   {

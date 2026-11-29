@@ -17,7 +17,7 @@ const base = centerPath(center.id);
 
 <section id="exam" class="exam" aria-labelledby="exam-title" data-center-exam={center.id}>
   <div class="container exam__grid">
-    <div class="exam__block">
+    <div class="exam__block" data-motion="fade-up">
       <h2 id="exam-title" class="exam__title">시간표 · 내신분석</h2>
       <p class="exam__lead">[{center.name} 내신분석 안내 한 줄 — 예: 분석하는 주변 학교·주기]</p>
       <SkeletonBlock height={168} label="내신분석 글을 불러오는 중" class="exam__skeleton" />
@@ -29,7 +29,7 @@ const base = centerPath(center.id);
       </div>
     </div>
 
-    <section id="notice" class="exam__block" aria-labelledby="notice-title">
+    <section id="notice" class="exam__block" aria-labelledby="notice-title" data-motion="fade-up">
       <h2 id="notice-title" class="exam__title exam__title--notice">설명회 · 공지</h2>
       <SkeletonBlock height={252} label="설명회·공지를 불러오는 중" class="notice__skeleton" />
       <ul class="notice__list" data-notice-list hidden></ul>

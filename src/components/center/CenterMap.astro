@@ -22,7 +22,7 @@ const rows = [
 ---
 
 <section id="map" class="container map" aria-labelledby="map-title">
-  <div class="map__frame">
+  <div class="map__frame" data-motion="image-reveal">
     {
       mapUrl ? (
         <a class="map__open" href={mapUrl} target="_blank" rel="noopener noreferrer">
@@ -33,7 +33,7 @@ const rows = [
       )
     }
   </div>
-  <div class="map__info">
+  <div class="map__info" data-motion="fade-up">
     <h2 id="map-title" class="map__title">오시는 길</h2>
     <dl class="map__list">
       {

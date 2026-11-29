@@ -17,8 +17,8 @@ const SUBJECT_LABEL = { math: '수학', science: '과학' } as const;
 ---
 
 <section id="centers" class="container picker" aria-labelledby="centers-title" data-picker>
-  <p class="eyebrow" lang="en">CENTERS</p>
-  <div class="picker__head">
+  <p class="eyebrow" lang="en" data-motion="fade-up">CENTERS</p>
+  <div class="picker__head" data-motion="fade-up">
     <h2 id="centers-title" class="picker__title">센터 선택</h2>
     <button class="picker__locate" type="button" data-locate>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -29,7 +29,7 @@ const SUBJECT_LABEL = { math: '수학', science: '과학' } as const;
     </button>
   </div>
   <p class="picker__notice" role="status" data-notice></p>
-  <ul class="picker__list" data-list>
+  <ul class="picker__list" data-list data-motion="stagger-list">
     {
       centers.map((c, index) => (
         <li data-index={index} data-lat={c.lat ?? undefined} data-lng={c.lng ?? undefined}>

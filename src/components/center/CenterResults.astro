@@ -25,10 +25,10 @@ const noteYear = (year: number | null) => (year === null ? '[연도]' : String(y
   data-center-name={center.name}
 >
   <div class="container results__inner">
-    <h2 id="results-title" class="results__title">
+    <h2 id="results-title" class="results__title" data-motion="fade-up">
       {center.name} <span data-results-year>{yearText(initial.year)}</span>합격 실적
     </h2>
-    <dl class="results__grid" data-results-grid>
+    <dl class="results__grid" data-results-grid data-motion="stat-count">
       {
         initial.items.map((item) => (
           <div class="results__cell">

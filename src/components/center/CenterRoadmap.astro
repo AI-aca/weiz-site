@@ -24,7 +24,7 @@ const many = subjects.length > 1;
 ---
 
 <section id="roadmap" class="container roadmap" aria-labelledby="roadmap-title">
-  <div class="roadmap__head">
+  <div class="roadmap__head" data-motion="fade-up">
     <h2 id="roadmap-title" class="roadmap__title">학년별 로드맵</h2>
     {
       many && (
@@ -32,7 +32,7 @@ const many = subjects.length > 1;
       )
     }
   </div>
-  <p class="roadmap__lead">[로드맵 안내 한 줄 — 예: 진단 결과에 따른 시작 단계]</p>
+  <p class="roadmap__lead" data-motion="fade-up">[로드맵 안내 한 줄 — 예: 진단 결과에 따른 시작 단계]</p>
   {
     subjects.map((s, i) => (
       <div
@@ -43,7 +43,7 @@ const many = subjects.length > 1;
         data-roadmap-panel={s}
       >
         <p class="sr-only">{SUBJECT_LABEL[s]} 로드맵</p>
-        <ol class="roadmap__list">
+        <ol class="roadmap__list" data-motion="stagger-list">
           {stages[s].map((stage) => (
             <li class="roadmap__item">
               <span class="roadmap__dot" aria-hidden="true" />

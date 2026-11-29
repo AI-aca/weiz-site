@@ -17,8 +17,8 @@ const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
 
 <section id="reviews" class="reviews" aria-labelledby="reviews-title" data-reviews data-names={JSON.stringify(names)}>
   <div class="container">
-    <h2 id="reviews-title" class="reviews__title">수강후기</h2>
-    <div data-holder>
+    <h2 id="reviews-title" class="reviews__title" data-motion="fade-up">수강후기</h2>
+    <div data-holder data-motion="fade-up">
       <SkeletonBlock height={220} label="수강후기를 불러오는 중" />
     </div>
   </div>
