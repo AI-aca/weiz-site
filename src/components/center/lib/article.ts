@@ -76,6 +76,13 @@ export const ARTICLE_MSG = {
   unconfigured: '지금은 글을 불러올 수 없습니다.',
 } as const;
 
+/** 강좌 상세용(같은 열쇠, '글' 대신 '강좌'). */
+export const COURSE_MSG = {
+  notFound: '강좌를 찾을 수 없습니다. 삭제되었거나 주소가 바뀌었을 수 있습니다.',
+  error: '강좌를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.',
+  unconfigured: '지금은 강좌를 불러올 수 없습니다.',
+} as const satisfies Record<keyof typeof ARTICLE_MSG, string>;
+
 /** 주소의 ?id= 값(uuid 형식만) */
 export function queryParam(name: string): string | null {
   return new URLSearchParams(window.location.search).get(name);

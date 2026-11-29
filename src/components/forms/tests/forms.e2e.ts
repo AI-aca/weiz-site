@@ -7,7 +7,8 @@
  *
  * 환경변수
  *   WEIZ_BASE=http://localhost:4374   미리보기 주소
- *   WEIZ_APPLY_PATH=/경로/            ApplicationForm 이 있는 페이지(T2 의 강좌 상세). 없으면 그 시험은 건너뛴다.
+ *   WEIZ_APPLY_PATH=/경로/            ApplicationForm 이 있는 강좌 상세 경로(기본 /songdo/courses/view/).
+ *                                     시험이 ?id=가짜 강좌 를 붙이고 courses 조회에 가짜 강좌를 준다(강좌 자료가 있어야 신청서가 보임).
  *   WEIZ_LIVE_INSERT=1                키보드 제출 시험만 가로채지 않고 실제 DB 에 제출(시험 행 1개, 소유자 승인 후에만)
  *
  * 3초 제출 차단은 Playwright 의 가짜 시계(page.clock)로 시간을 앞당겨 통과시킨다.
@@ -17,8 +18,20 @@ import assert from 'node:assert/strict';
 import { chromium, type Browser, type Page, type Route } from 'playwright';
 
 const BASE = process.env.WEIZ_BASE ?? 'http://localhost:4374';
-const APPLY_PATH = process.env.WEIZ_APPLY_PATH;
+const APPLY_PATH = process.env.WEIZ_APPLY_PATH ?? '/songdo/courses/view/';
 const LIVE = process.env.WEIZ_LIVE_INSERT === '1';
+/** 수강신청 시험용 가짜 강좌(모집중). 강좌 상세는 ?id= 와 이 자료가 있어야 신청서를 보인다. */
+const FAKE_COURSE = {
+  id: '00000000-0000-4000-8000-000000000101',
+  subject: 'math',
+  title: '[가짜] 수학 강좌',
+  target: '중2',
+  period: null,
+  schedule: null,
+  status: 'open',
+  fee: null,
+  capacity: null,
+};
 
 let browser: Browser;
 before(async () => {
@@ -32,10 +45,13 @@ interface Captured {
   posts: { table: string; body: Record<string, unknown> }[];
 }
 
-/** Supabase REST 요청 가로채기. inquiries/course_applications POST 는 status 로 응답, events GET 은 events 로 응답. */
+/**
+ * Supabase REST 요청 가로채기. inquiries/course_applications POST 는 status 로 응답, events GET 은 events 로,
+ * courses GET 은 courses 중 id=eq.… 에 맞는 것으로 응답.
+ */
 async function mockSupabase(
   page: Page,
-  opts: { status?: number; events?: unknown[]; passthroughInsert?: boolean } = {},
+  opts: { status?: number; events?: unknown[]; courses?: { id: string }[]; passthroughInsert?: boolean } = {},
 ): Promise<Captured> {
   const captured: Captured = { posts: [] };
   await page.route('**/rest/v1/**', async (route: Route) => {
@@ -49,6 +65,11 @@ async function mockSupabase(
     }
     if (req.method() === 'GET' && table === 'events') {
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(opts.events ?? []) });
+    }
+    if (req.method() === 'GET' && table === 'courses' && opts.courses) {
+      const id = url.searchParams.get('id');
+      const rows = id?.startsWith('eq.') ? opts.courses.filter((c) => c.id === id.slice(3)) : opts.courses;
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) });
     }
     return route.continue();
   });
@@ -264,12 +285,13 @@ test('상담: 상담 방식 칸이 보이고 method 가 저장된다', async () 
   await page.context().close();
 });
 
-test('수강신청서: 키보드로 제출 → course_applications', { skip: APPLY_PATH ? false : 'WEIZ_APPLY_PATH 없음' }, async () => {
+test('수강신청서: 가짜 강좌 상세에서 키보드로 제출 → course_applications', async () => {
   const page = await open();
-  const captured = await mockSupabase(page);
-  await page.goto(`${BASE}${APPLY_PATH}`);
+  const captured = await mockSupabase(page, { courses: [FAKE_COURSE] });
+  await page.goto(`${BASE}${APPLY_PATH}?id=${FAKE_COURSE.id}`);
   await page.clock.fastForward(4_000);
   const form = '[data-application-form]';
+  await page.locator('[data-application-slot]').waitFor({ state: 'visible' });
   await tabTo(page, `${form} [name="student_name"]`);
   await page.keyboard.type('홍길동');
   await tabTo(page, `${form} [name="school"]`);
@@ -285,6 +307,7 @@ test('수강신청서: 키보드로 제출 → course_applications', { skip: APP
   await page.locator('[data-application-result]').waitFor({ state: 'visible' });
   assert.match((await page.locator('[data-application-result]').textContent()) ?? '', /신청이 접수되었습니다/);
   assert.equal(captured.posts[0].table, 'course_applications');
+  assert.equal(captured.posts[0].body.course_id, FAKE_COURSE.id);
   assert.equal(captured.posts[0].body.grade, '중2');
   assert.equal(captured.posts[0].body.parent_phone, '01012345678');
   await page.context().close();

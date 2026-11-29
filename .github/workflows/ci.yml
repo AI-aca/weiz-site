@@ -53,6 +53,22 @@ jobs:
       - name: 자리표시 목록
         if: always()
         run: npm run placeholders
+      # 가짜 응답 브라우저 시험: 조회·제출 코드가 돌도록 닿지 않는 가짜 주소로 다시 빌드한다(실제 DB 에 닿지 않음).
+      # 위 검사가 쓴 dist 를 덮으므로 자리표시 목록 뒤에 둔다. 빌드 때 centers·설명회 조회는 실패 → 폴백.
+      - name: 가짜 응답 시험용 빌드
+        env:
+          PUBLIC_SUPABASE_URL: http://127.0.0.1:9
+          PUBLIC_SUPABASE_ANON_KEY: fake-anon-key-for-tests
+        run: npm run build
+      - name: 단위 시험(조사)
+        run: node --test src/lib/__tests__/josa.test.ts
+      - name: 센터 가짜 데이터 시험
+        run: node --test src/components/center/tests/fake-data.test.mjs
+      - name: 예약 폼 시험
+        run: |
+          npx astro preview --host 127.0.0.1 --port 4374 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:4374/ > /dev/null && break; sleep 0.5; done
+          WEIZ_BASE=http://127.0.0.1:4374 node --test src/components/forms/tests/forms.e2e.ts
       - name: 결과 올리기
         if: always()
         uses: actions/upload-artifact@v7

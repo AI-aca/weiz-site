@@ -106,19 +106,32 @@ async function open(pathname, width = 390) {
   return { page, errors, context };
 }
 
-/** 모든 섹션을 한 번씩 화면에 지나가게 해 '가까워지면 조회'를 일으킨다. */
+/**
+ * 섹션마다 화면 근처로 옮기고 조회 결과가 그려질 때까지 기다린다.
+ * 실제 동작(src/lib/lazy-data.ts, center/lib/dom.ts whenNear): 조회 감시는 첫 화면(load · 한가해짐 · 등장 모션)이
+ * 끝난 뒤 시작하고, 섹션이 화면 400px 안에 있을 때만 조회한다. 그래서 첫 화면이 끝나기 전에 맨 아래까지 훑고
+ * 지나가면 위쪽 섹션은 조회되지 않는다. 사람이 읽으며 내려가는 것처럼 섹션에 머물러 결과를 기다린다.
+ */
+const SECTION_READY = [
+  ['results', () => document.querySelector('#results .results__num')?.textContent?.trim() === '3'],
+  ['courses', () => document.querySelectorAll('[data-course-list] li').length > 0],
+  ['exam', () => document.querySelectorAll('[data-exam-list] li').length > 0 && document.querySelectorAll('[data-notice-list] li').length > 0],
+  ['reviews', () => document.querySelectorAll('[data-review-list] li').length > 0],
+];
+
 async function scrollThrough(page) {
-  for (const id of ['results', 'courses', 'exam', 'reviews', 'map']) {
+  await page.waitForLoadState('load');
+  for (const [id, ready] of SECTION_READY) {
     await page.locator(`#${id}`).scrollIntoViewIfNeeded();
-    await page.waitForTimeout(150);
+    await page.waitForFunction(ready, undefined, { timeout: 10_000 });
   }
+  await page.locator('#map').scrollIntoViewIfNeeded();
 }
 
 test('센터 메인: 실적·강좌(과목 탭 공유)·내신분석·공지·후기, 관리자 입력은 글자로만', async () => {
   for (const width of [360, 390]) {
     const { page, errors, context } = await open('/songdo/', width);
     await scrollThrough(page);
-    await page.waitForSelector('[data-course-list] li');
 
     const nums = await page.locator('#results .results__num').allTextContents();
     assert.deepEqual(nums.slice(0, 4), ['3', '5', '—', '—']);
@@ -199,6 +212,23 @@ test('강좌 상세: 모집중 → 신청서 자리 + 교습비, 마감 → 상�
   assert.equal(await open2.page.locator('[data-application-slot]').isVisible(), false);
   assert.match(await open2.page.locator('[data-article-meta]').textContent(), /교습비 표시/);
   await open2.context.close();
+
+  // 없는 강좌는 '글'이 아니라 '강좌'로 안내한다
+  const open3 = await open(`/songdo/courses/view/?id=${uuid(999)}`);
+  await open3.page.waitForSelector('[data-article-status]:not([hidden])');
+  assert.match(await open3.page.locator('[data-article-status]').textContent(), /^강좌를 찾을 수 없습니다/);
+  await open3.context.close();
+});
+
+test('하위 목록 로딩 안내: 받침에 맞는 조사', async () => {
+  for (const [sub, text] of [
+    ['news', '설명회·공지를 불러오는 중'],
+    ['reviews', '수강후기를 불러오는 중'],
+    ['exams', '내신분석 글을 불러오는 중'],
+  ]) {
+    const html = await (await fetch(`${BASE}/songdo/${sub}/`)).text();
+    assert.ok(html.includes(text), `${sub}: "${text}" 없음`);
+  }
 });
 
 test('없는 글·잘못된 id → 안내 문구', async () => {

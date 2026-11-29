@@ -68,7 +68,7 @@
 |---|---|
 | `npm run build` | 정적 빌드(`dist/`). `.env`가 없어도 센터 폴백 데이터로 성공한다. |
 | `npm run check` | 타입(astro check) · CSS(stylelint) · 코드(eslint) · 저장소 규칙(`scripts/check/rules.mjs`) · 규칙 자가 시험. `dist/`가 있으면 빌드 결과와 성능 예산(첫 화면 JS·preload 글꼴)도 검사한다. |
-| `npm run verify` | `dist/`를 미리보기 서버로 띄워 `verify/routes.json`의 모든 경로를 폭 360·390·768·1024·1440에서 검사(가로 스크롤, 터치 44px, 입력 16px, axe, 콘솔 오류, 동작 줄이기 숨김, 섹션 id). 결과·캡처: `reports/verify/`. 일부만: `npm run verify -- --routes hub --widths 360` |
+| `npm run verify` | `dist/`를 미리보기 서버로 띄워 `verify/routes.json`의 모든 경로를 폭 360·390·430·768·1024·1440에서 검사(가로 스크롤, 터치 44px, 입력 16px, axe, 콘솔 오류, 동작 줄이기 숨김, 섹션 id). 결과·캡처: `reports/verify/`. 일부만: `npm run verify -- --routes hub --widths 360` |
 | `npm run placeholders` | 빌드 결과의 `[자리표시]`를 페이지별로 모아 `reports/placeholders.md`로 출력 |
 | `npm run check:ownership` | 현재 브랜치의 폴더 소유권 검사(CI와 같음) |
 

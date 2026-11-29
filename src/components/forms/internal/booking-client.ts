@@ -19,6 +19,7 @@ import {
   writeLastSubmit,
   type InquiryInput,
 } from '../../../lib/booking';
+import { euroRo } from '../../../lib/josa';
 import { checked, clearOnEdit, control, setNotice, setSending, showErrors, showResult, storage, value } from './form-client';
 
 interface CenterInfo {
@@ -149,6 +150,9 @@ function init(root: HTMLElement): void {
     for (const el of root.querySelectorAll('[data-center-name]')) el.textContent = center?.name ?? '센터';
     for (const el of root.querySelectorAll('[data-center-phone-text]')) {
       el.textContent = center ? center.phoneText : '센터 전화';
+    }
+    for (const el of root.querySelectorAll('[data-center-phone-josa]')) {
+      el.textContent = euroRo(center ? center.phoneText : '센터 전화');
     }
     for (const el of root.querySelectorAll<HTMLAnchorElement>('[data-center-phone-link]')) {
       el.hidden = !center?.phone;

@@ -4,6 +4,8 @@
  * 항목 모양은 페이지가 <template data-tpl="item"> 로 slot 에 넣고, 페이지 스크립트가 lib/dom.ts 의 pager() 로 채운다.
  * 항목 공통 클래스: .plist-row(제목 줄 링크), .plist-meta(작은 라벨), .plist-title, .plist-card(카드형).
  */
+import { eulReul } from '../../lib/josa';
+
 interface Props {
   /** 페이지 스크립트가 찾는 이름 */
   name: string;
@@ -17,7 +19,7 @@ const { name, label, layout = 'rows', skeletonHeight = 336 } = Astro.props;
 
 <div class:list={['container', 'plist', `plist--${layout}`]} data-plist={name}>
   <div class="plist__skeleton" style={`height: ${skeletonHeight}px`} role="status" data-plist-skeleton>
-    <span class="sr-only">{label}을 불러오는 중</span>
+    <span class="sr-only">{label}{eulReul(label)} 불러오는 중</span>
   </div>
   <ul class="plist__list" aria-label={label} data-plist-list></ul>
   <p class="plist__status" data-plist-status hidden></p>

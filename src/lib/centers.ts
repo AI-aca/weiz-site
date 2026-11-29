@@ -39,6 +39,17 @@ function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
 
+/** 링크로 쓸 주소(카카오 채널·지도): https: 로 시작하는 올바른 주소만, 아니면 빈 값(null)처럼 다룬다. */
+function httpsUrl(value: unknown): string | null {
+  const s = text(value)?.trim();
+  if (!s) return null;
+  try {
+    return new URL(s).protocol === 'https:' ? s : null;
+  } catch {
+    return null;
+  }
+}
+
 function num(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
@@ -53,9 +64,9 @@ function normalize(row: Record<string, unknown>): Center {
     name: String(row.name),
     address: text(row.address),
     phone: text(row.phone),
-    kakao_url: text(row.kakao_url),
+    kakao_url: httpsUrl(row.kakao_url),
     hours: text(row.hours),
-    map_url: text(row.map_url),
+    map_url: httpsUrl(row.map_url),
     lat: num(row.lat),
     lng: num(row.lng),
     corp_name: text(row.corp_name),

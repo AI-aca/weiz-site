@@ -4,7 +4,7 @@
  * 대상: verify/routes.json (경로 · 주요 섹션 id · 기대 응답 코드). T1~T7 이 같은 파일을 늘려 쓴다.
  * 결과: reports/verify/ (report.md, report.json, screens/{경로}-{폭}.png)
  *
- * 검사(폭 360·390·768·1024·1440 마다):
+ * 검사(폭 360·390·430·768·1024·1440 마다 — verify/routes.json 의 widths):
  *   응답 코드 · 섹션 id · 가로 스크롤 · 터치 영역 44px · 입력 글자 16px · axe 위반 · 콘솔 오류
  *   + prefers-reduced-motion 에서 opacity 0 / clip 으로 숨은 채 남는 요소
  *   일반 모드는 진행 중인 유한한 Web Animations(첫 화면 모션·CSS 전환)가 끝난 최종 상태를 잰다(최대 3초).
