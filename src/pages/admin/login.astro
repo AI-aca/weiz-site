@@ -1,0 +1,19 @@
+---
+/**
+ * 관리자 로그인 껍데기(T0). 로그인 양식과 Supabase Auth 연결은 T4 가 만든다(docs/08).
+ * 검색 제외(noindex), 사이트 어디에도 링크하지 않는다.
+ */
+import Base from '../../layouts/Base.astro';
+import PageHead from '../../components/common/PageHead.astro';
+import SkeletonBlock from '../../components/common/SkeletonBlock.astro';
+import { BRAND } from '../../lib/site';
+---
+
+<Base title={`관리자 로그인 | ${BRAND}`} description="관리자 전용 화면" noindex>
+  <main id="main">
+    <PageHead title="관리자 로그인" />
+    <div class="container">
+      <SkeletonBlock height={240} />
+    </div>
+  </main>
+</Base>

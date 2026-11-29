@@ -1,0 +1,119 @@
+/* =====================================================================
+   디자인 토큰 — "에디토리얼 아이보리"
+   본사 CI 수령 시 색상 값만 교체. 컴포넌트에는 hex 대신 변수만 사용.
+   ===================================================================== */
+
+@font-face { font-family: 'MaruBuri';   font-weight: 400; font-display: swap; src: url('/fonts/MaruBuri-Regular.woff2') format('woff2'); }
+@font-face { font-family: 'MaruBuri';   font-weight: 600; font-display: swap; src: url('/fonts/MaruBuri-SemiBold.woff2') format('woff2'); }
+@font-face { font-family: 'Pretendard'; font-weight: 300; font-display: swap; src: url('/fonts/Pretendard-Light.woff2') format('woff2'); }
+@font-face { font-family: 'Pretendard'; font-weight: 400; font-display: swap; src: url('/fonts/Pretendard-Regular.woff2') format('woff2'); }
+@font-face { font-family: 'Pretendard'; font-weight: 500; font-display: swap; src: url('/fonts/Pretendard-Medium.woff2') format('woff2'); }
+/* Cormorant Garamond(영문 이탤릭 라벨): Google Fonts 링크 또는 셀프호스팅
+   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,500&display=swap" rel="stylesheet"> */
+
+:root {
+  /* 색 */
+  --c-bg: #F6F3EC;
+  --c-bg-alt: #EDE8DC;
+  --c-surface: #FFFFFF;
+  --c-ink: #1C1B19;
+  --c-body: #4A463F;
+  --c-muted: #5E5A52;
+  --c-accent: #7A5C2E;
+  --c-accent-soft: #C9B48A;
+  --c-line: #D9D3C5;
+  --c-line-soft: #E4DED1;
+  --c-input-border: #BDB5A3;
+  --c-on-dark: #F6F3EC;
+  --c-on-dark-muted: #CFC8B8;
+  --c-on-dark-line: #3A3833;
+  --c-on-dark-note: #A9A294;
+
+  /* 글꼴 */
+  --f-display: 'MaruBuri', 'Noto Serif KR', serif;
+  --f-body: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --f-accent: 'Cormorant Garamond', Georgia, serif;
+
+  /* 글자 크기 (모바일 기준, PC는 미디어쿼리에서 재정의) */
+  --fs-display: clamp(34px, 8.6vw, 80px);
+  --fs-h2: 28px;
+  --fs-h3: 19px;
+  --fs-stat: 38px;
+  --fs-body-lg: 16px;
+  --fs-body: 15px;
+  --fs-label: 12px;
+  --fs-caption: 12px;
+  --fs-input: 16px;      /* 아이폰 자동 확대 방지: 16px 미만 금지 */
+
+  --lh-display: 1.3;
+  --lh-body: 1.75;
+
+  /* 간격 */
+  --container: 1240px;
+  --gutter: 20px;
+  --section-y: 56px;
+
+  /* 컴포넌트 */
+  --header-h: 60px;
+  --chips-h: 48px;
+  --bottombar-h: 56px;
+  --tap: 44px;           /* 최소 터치 영역 */
+  --btn-h: 52px;
+  --btn-h-lg: 56px;
+  --input-h: 52px;
+  --radius: 0px;
+  --radius-pill: 999px;
+
+  /* 모션 */
+  --ease-out: cubic-bezier(.2, .7, .1, 1);
+  --ease-curtain: cubic-bezier(.7, 0, .2, 1);
+  --dur: 1s;
+}
+
+@media (min-width: 768px) {
+  :root {
+    --gutter: 40px;
+    --fs-h2: 34px;
+    --fs-h3: 21px;
+    --fs-body-lg: 17px;
+  }
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --fs-h2: 40px;
+    --fs-h3: 22px;
+    --fs-stat: 52px;
+    --fs-body-lg: 18px;
+    --fs-label: 13px;
+    --section-y: 104px;
+  }
+}
+
+/* 기본 */
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--c-bg);
+  color: var(--c-ink);
+  font-family: var(--f-body);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  -webkit-font-smoothing: antialiased;
+}
+input, select, textarea, button { font: inherit; }
+input, select, textarea { font-size: var(--fs-input); }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+
+.container {
+  max-width: var(--container);
+  margin: 0 auto;
+  padding-left: var(--gutter);
+  padding-right: var(--gutter);
+  box-sizing: border-box;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}

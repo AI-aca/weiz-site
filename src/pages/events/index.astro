@@ -1,0 +1,16 @@
+---
+/** 설명회 목록 껍데기(T0). docs/02 공통 메뉴 "설명회". */
+import HubLayout from '../../layouts/HubLayout.astro';
+import PageHead from '../../components/common/PageHead.astro';
+import Section from '../../components/common/Section.astro';
+import SkeletonBlock from '../../components/common/SkeletonBlock.astro';
+import { BRAND } from '../../lib/site';
+---
+
+<HubLayout title={`설명회 | ${BRAND}`} description="[설명회 페이지 설명 문구 — 확정 필요]">
+  <PageHead title="설명회" />
+  <Section id="events" label="설명회 일정">
+    <SkeletonBlock height={240} />
+  </Section>
+</HubLayout>
+

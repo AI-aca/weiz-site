@@ -1,0 +1,31 @@
+---
+/**
+ * 센터 영역 페이지 틀(센터 메인·하위 페이지 공통, docs/05):
+ * 센터 헤더(센터 전환 + 칩 띠) + 본문(main#main) + 센터 푸터 + 모바일 하단 바.
+ */
+import Base from './Base.astro';
+import CenterHeader from '../components/common/CenterHeader.astro';
+import Footer from '../components/common/Footer.astro';
+import BottomBar from '../components/common/BottomBar.astro';
+import { getCenters, type Center } from '../lib/centers';
+import { centerPath } from '../lib/site';
+
+interface Props {
+  center: Center;
+  title: string;
+  description: string;
+}
+
+const { center, title, description } = Astro.props;
+const centers = await getCenters();
+---
+
+<Base title={title} description={description}>
+  <slot name="head" slot="head" />
+  <CenterHeader center={center} centers={centers} />
+  <main id="main">
+    <slot />
+  </main>
+  <Footer variant="center" center={center} />
+  <BottomBar variant="center" center={center} reserveHref={`${centerPath(center.id)}#reserve`} />
+</Base>

@@ -1,0 +1,30 @@
+---
+/**
+ * 통합 영역 페이지 틀: 통합 헤더 + 본문(main#main) + 통합 푸터 + 모바일 하단 바.
+ * 통합 메인처럼 같은 페이지에 예약 양식이 있으면 reserveHref="#reserve" 를 넘긴다.
+ */
+import Base from './Base.astro';
+import SiteHeader from '../components/common/SiteHeader.astro';
+import Footer from '../components/common/Footer.astro';
+import BottomBar from '../components/common/BottomBar.astro';
+import { getCenters } from '../lib/centers';
+
+interface Props {
+  title: string;
+  description: string;
+  reserveHref?: string;
+}
+
+const { title, description, reserveHref = '/reserve/' } = Astro.props;
+const centers = await getCenters();
+---
+
+<Base title={title} description={description}>
+  <slot name="head" slot="head" />
+  <SiteHeader reserveHref={reserveHref} />
+  <main id="main">
+    <slot />
+  </main>
+  <Footer variant="hub" centers={centers} />
+  <BottomBar variant="hub" centers={centers} reserveHref={reserveHref} />
+</Base>
