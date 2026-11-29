@@ -1,0 +1,81 @@
+---
+/** 설명회 · 공지 목록(/[center]/news/, docs/05 5절): 이 센터 + 통합 글, 고정 공지 먼저 그다음 최신순, 20개씩 '더 보기'. */
+import type { GetStaticPaths } from 'astro';
+import CenterSubPage from '../../../components/center/CenterSubPage.astro';
+import PagedList from '../../../components/center/PagedList.astro';
+import { centerStaticPaths } from '../../../components/center/lib/paths';
+import type { Center } from '../../../lib/centers';
+
+export const getStaticPaths = (() => centerStaticPaths()) satisfies GetStaticPaths;
+
+interface Props {
+  center: Center;
+}
+
+const { center } = Astro.props;
+---
+
+<CenterSubPage
+  center={center}
+  pageTitle="설명회 · 공지"
+  heading="설명회 · 공지"
+  description={`${center.name}와 5개 센터 통합 설명회·공지 목록입니다.`}
+  chip="notice"
+>
+  <div data-page-center={center.id}>
+    <PagedList name="news" label="설명회·공지">
+      <template data-tpl="item">
+        <li>
+          <a class="plist-row" data-slot="link" href="#main">
+            <span class="plist-row__text">
+              <span class="plist-meta" data-slot="meta"></span>
+              <span class="plist-title" data-slot="title"></span>
+            </span>
+            <span class="plist-row__arrow" aria-hidden="true">→</span>
+          </a>
+        </li>
+      </template>
+    </PagedList>
+  </div>
+</CenterSubPage>
+
+<script>
+  import { PAGE_SIZE, loadNewsSources } from '../../../components/center/lib/api';
+  import { NEWS_KIND_LABEL, detailHref, formatDate, mergeNews, type NewsItem } from '../../../components/center/lib/format';
+  import { cloneTpl, fill, pager, setHref } from '../../../components/center/lib/dom';
+
+  const host = document.querySelector<HTMLElement>('[data-page-center]');
+  const root = host?.querySelector<HTMLElement>('[data-plist="news"]');
+  const centerId = host?.dataset.pageCenter ?? '';
+  const list = root?.querySelector<HTMLElement>('[data-plist-list]');
+  const button = root?.querySelector<HTMLButtonElement>('[data-plist-more]');
+  const status = root?.querySelector<HTMLElement>('[data-plist-status]');
+
+  if (root && list && button && status) {
+    pager<NewsItem>({
+      list,
+      button,
+      status,
+      skeleton: root.querySelector<HTMLElement>('[data-plist-skeleton]'),
+      empty: '등록된 설명회·공지가 없습니다.',
+      // 두 표를 합쳐 정렬하므로 앞쪽 전체를 받아 이번 쪽만 잘라 쓴다.
+      loadPage: async (page) => {
+        const end = (page + 1) * PAGE_SIZE;
+        const loaded = await loadNewsSources(centerId, end);
+        if (!loaded.ok) return loaded;
+        const all = mergeNews(loaded.data.notices, loaded.data.events);
+        return { ok: true, data: { rows: all.slice(page * PAGE_SIZE, end), more: all.length > end } };
+      },
+      render: (item) => {
+        const li = cloneTpl(root, 'item');
+        const meta = li.querySelector('[data-slot="meta"]');
+        meta?.classList.toggle('plist-meta--accent', item.kind === 'event');
+        const label = item.pinned ? `${NEWS_KIND_LABEL[item.kind]} · 고정` : NEWS_KIND_LABEL[item.kind];
+        fill(li, 'meta', [label, formatDate(item.date)].filter(Boolean).join(' · '));
+        fill(li, 'title', item.title);
+        setHref(li, 'link', detailHref(centerId, item.kind, item.id));
+        return li;
+      },
+    });
+  }
+</script>

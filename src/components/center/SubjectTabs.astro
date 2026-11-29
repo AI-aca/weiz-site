@@ -1,0 +1,96 @@
+---
+/**
+ * 과목 세그먼트 탭(docs/03: 2칸, 높이 48px, 선택=검정 바탕 / docs/09: role=tablist + 화살표 키).
+ * 같은 페이지의 모든 SubjectTabs 가 한 상태를 공유한다(lib/subject.ts).
+ * size="sm" 은 로드맵 위의 작은 전환 표시.
+ */
+import { SUBJECT_LABEL, type Subject } from './lib/format';
+
+interface Props {
+  /** 탭 id 접두어(페이지 안에서 고유) */
+  idPrefix: string;
+  subjects: readonly Subject[];
+  /** 탭이 제어하는 패널 id(과목별로 다르면 함수) */
+  controls: (subject: Subject) => string;
+  label: string;
+  size?: 'md' | 'sm';
+}
+
+const { idPrefix, subjects, controls, label, size = 'md' } = Astro.props;
+---
+
+<div class:list={['subject-tabs', `subject-tabs--${size}`]} role="tablist" aria-label={label} data-subject-tablist>
+  {
+    subjects.map((s, i) => (
+      <button
+        type="button"
+        role="tab"
+        id={`${idPrefix}-${s}`}
+        aria-selected={i === 0 ? 'true' : 'false'}
+        aria-controls={controls(s)}
+        tabindex={i === 0 ? 0 : -1}
+        data-subject-tab={s}
+      >
+        {SUBJECT_LABEL[s]}
+      </button>
+    ))
+  }
+</div>
+
+<script>
+  import { setSubject } from './lib/subject';
+  import type { Subject } from './lib/format';
+
+  for (const list of document.querySelectorAll<HTMLElement>('[data-subject-tablist]')) {
+    const tabs = [...list.querySelectorAll<HTMLButtonElement>('[data-subject-tab]')];
+    for (const tab of tabs) {
+      tab.addEventListener('click', () => setSubject(tab.dataset.subjectTab as Subject));
+    }
+    list.addEventListener('keydown', (event) => {
+      const i = tabs.indexOf(document.activeElement as HTMLButtonElement);
+      if (i < 0) return;
+      let to = -1;
+      if (event.key === 'ArrowRight') to = (i + 1) % tabs.length;
+      else if (event.key === 'ArrowLeft') to = (i - 1 + tabs.length) % tabs.length;
+      else if (event.key === 'Home') to = 0;
+      else if (event.key === 'End') to = tabs.length - 1;
+      if (to < 0) return;
+      event.preventDefault();
+      tabs[to].focus();
+      setSubject(tabs[to].dataset.subjectTab as Subject);
+    });
+  }
+</script>
+
+<style>
+  .subject-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 420px;
+    border: 1px solid var(--c-ink);
+  }
+
+  .subject-tabs button {
+    min-height: 48px;
+    padding: 0 12px;
+    border: 0;
+    background: transparent;
+    color: var(--c-ink);
+    font-size: 15px;
+  }
+
+  .subject-tabs button[aria-selected='true'] {
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+    font-weight: 500;
+  }
+
+  .subject-tabs--sm {
+    max-width: 200px;
+  }
+
+  .subject-tabs--sm button {
+    min-height: var(--tap);
+    font-size: 14px;
+  }
+</style>

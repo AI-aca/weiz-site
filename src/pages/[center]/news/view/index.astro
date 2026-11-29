@@ -1,0 +1,89 @@
+---
+/**
+ * 설명회·공지 글(/[center]/news/view/?kind=notice|event&id=…, docs/02 "[3] 글 보기").
+ * 이 센터 또는 통합(center_id null) 글만 연다. 설명회는 참석 예약으로 이어진다.
+ */
+import type { GetStaticPaths } from 'astro';
+import CenterSubPage from '../../../../components/center/CenterSubPage.astro';
+import ArticleView from '../../../../components/center/ArticleView.astro';
+import Button from '../../../../components/common/Button.astro';
+import { centerStaticPaths } from '../../../../components/center/lib/paths';
+import type { Center } from '../../../../lib/centers';
+import { centerPath } from '../../../../lib/site';
+
+export const getStaticPaths = (() => centerStaticPaths()) satisfies GetStaticPaths;
+
+interface Props {
+  center: Center;
+}
+
+const { center } = Astro.props;
+---
+
+<CenterSubPage center={center} pageTitle="설명회 · 공지" description={`${center.name} 설명회·공지 글입니다.`} chip="notice">
+  <div data-page-center={center.id} data-page-center-name={center.name}>
+    <ArticleView heading="설명회 · 공지" backHref={`${centerPath(center.id)}news/`}>
+      <div class="event-cta" data-event-cta hidden>
+        <Button href={`/reserve/?center=${center.id}&type=event`} size="lg">설명회 참석 예약</Button>
+      </div>
+    </ArticleView>
+  </div>
+</CenterSubPage>
+
+<script>
+  import { loadEvent, loadNotice } from '../../../../components/center/lib/api';
+  import { formatDate, formatDateTime, isUuid } from '../../../../components/center/lib/format';
+  import { ARTICLE_MSG, articleRoot, queryParam, showArticle, showArticleMessage } from '../../../../components/center/lib/article';
+
+  async function main(host: HTMLElement, root: HTMLElement) {
+    const centerId = host.dataset.pageCenter ?? '';
+    const centerName = host.dataset.pageCenterName ?? '';
+    const id = queryParam('id');
+    const kind = queryParam('kind') === 'event' ? 'event' : 'notice';
+    if (!isUuid(id)) {
+      showArticleMessage(root, ARTICLE_MSG.notFound);
+    } else if (kind === 'event') {
+      const loaded = await loadEvent(centerId, id);
+      if (!loaded.ok) showArticleMessage(root, ARTICLE_MSG[loaded.reason]);
+      else if (!loaded.data) showArticleMessage(root, ARTICLE_MSG.notFound);
+      else {
+        const row = loaded.data;
+        showArticle(root, centerName, {
+          kind: '설명회',
+          title: row.title,
+          meta: [
+            { term: '일시', value: formatDateTime(row.event_at) },
+            { term: '장소', value: row.location ?? '' },
+            { term: '정원', value: row.capacity ? `${row.capacity}명` : '' },
+          ],
+          body: row.body,
+        });
+        const cta = root.querySelector<HTMLElement>('[data-event-cta]');
+        if (cta && new Date(row.event_at).getTime() > Date.now()) cta.hidden = false;
+      }
+    } else {
+      const loaded = await loadNotice(centerId, id);
+      if (!loaded.ok) showArticleMessage(root, ARTICLE_MSG[loaded.reason]);
+      else if (!loaded.data) showArticleMessage(root, ARTICLE_MSG.notFound);
+      else {
+        const row = loaded.data;
+        showArticle(root, centerName, {
+          kind: '공지',
+          title: row.title,
+          meta: [{ term: '작성일', value: formatDate(row.created_at) }],
+          body: row.body,
+        });
+      }
+    }
+  }
+
+  const host = document.querySelector<HTMLElement>('[data-page-center]');
+  const root = articleRoot();
+  if (host && root) void main(host, root);
+</script>
+
+<style>
+  .event-cta {
+    margin-top: 24px;
+  }
+</style>

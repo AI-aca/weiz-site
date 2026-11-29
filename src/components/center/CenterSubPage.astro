@@ -1,0 +1,36 @@
+---
+/**
+ * 센터 하위 페이지 틀(docs/05 "하위 페이지 공통"): 헤더·칩 띠·하단 바는 센터 메인과 같고,
+ * 본문 위에 h1 머리말(heading 을 주면)과 해당 칩 고정 강조를 붙인다.
+ */
+import CenterLayout from '../../layouts/CenterLayout.astro';
+import PageHead from '../common/PageHead.astro';
+import CenterNavState from './CenterNavState.astro';
+import type { Center } from '../../lib/centers';
+import { BRAND } from '../../lib/site';
+
+interface Props {
+  center: Center;
+  /** 문서 제목 앞부분(예: '내신분석') → '내신분석 | 송도센터 | WEIZ' */
+  pageTitle: string;
+  description: string;
+  /** 머리말 h1. 글 상세처럼 본문이 h1 을 직접 그리면 생략 */
+  heading?: string;
+  /** 고정 강조할 칩 id */
+  chip: string;
+}
+
+const { center, pageTitle, description, heading, chip } = Astro.props;
+---
+
+<CenterLayout center={center} title={`${pageTitle} | ${center.name} | ${BRAND}`} description={description}>
+  {
+    heading && (
+      <PageHead title={heading}>
+        <slot name="lead" />
+      </PageHead>
+    )
+  }
+  <slot />
+  <CenterNavState centerId={center.id} current={chip} />
+</CenterLayout>

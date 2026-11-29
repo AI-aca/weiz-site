@@ -1,0 +1,158 @@
+---
+/**
+ * 오시는 길(#map, docs/05 7절). 지도 임베드는 넣지 않고 [지도 열기](centers.map_url, 네이버지도·카카오맵 링크)로 시작한다.
+ * 탭 시 임베드는 지도 서비스(키·주소 형식)가 정해지면 붙인다(PR 설명 "소유자가 정할 것").
+ * 주소·운영시간·전화는 빌드 시 centers 값. 없으면 [자리표시].
+ */
+import type { Center } from '../../lib/centers';
+import { safeHttpUrl } from './lib/format';
+
+interface Props {
+  center: Pick<Center, 'name' | 'address' | 'hours' | 'phone' | 'map_url'>;
+}
+
+const { center } = Astro.props;
+const mapUrl = safeHttpUrl(center.map_url);
+const tel = center.phone ? `tel:${center.phone.replace(/[^0-9+]/g, '')}` : null;
+const rows = [
+  { term: '주소', value: center.address ?? `[${center.name} 주소]` },
+  { term: '운영', value: center.hours ?? '[운영 시간]' },
+  { term: '전화', value: center.phone ?? '[센터 전화번호]' },
+];
+---
+
+<section id="map" class="container map" aria-labelledby="map-title">
+  <div class="map__frame">
+    {
+      mapUrl ? (
+        <a class="map__open" href={mapUrl} target="_blank" rel="noopener noreferrer">
+          지도 열기<span class="sr-only"> (새 창, {center.name})</span>
+        </a>
+      ) : (
+        <p class="map__note">[네이버 지도 · 카카오맵 연결]</p>
+      )
+    }
+  </div>
+  <div class="map__info">
+    <h2 id="map-title" class="map__title">오시는 길</h2>
+    <dl class="map__list">
+      {
+        rows.map((row) => (
+          <div class="map__row">
+            <dt>{row.term}</dt>
+            <dd>{row.value}</dd>
+          </div>
+        ))
+      }
+    </dl>
+    <div class="map__actions">
+      {tel ? <a class="map__btn" href={tel}>전화 걸기</a> : <span class="map__btn map__btn--off">전화 걸기<span class="sr-only"> [센터 전화번호 미정]</span></span>}
+      {
+        mapUrl ? (
+          <a class="map__btn" href={mapUrl} target="_blank" rel="noopener noreferrer">
+            길찾기<span class="sr-only"> (새 창)</span>
+          </a>
+        ) : (
+          <span class="map__btn map__btn--off">길찾기<span class="sr-only"> [지도 링크 미정]</span></span>
+        )
+      }
+    </div>
+  </div>
+</section>
+
+<style>
+  .map {
+    display: grid;
+    gap: 40px;
+    padding-top: 16px;
+    padding-bottom: 56px;
+  }
+
+  .map__frame {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    aspect-ratio: 4 / 3;
+    background: var(--c-line-soft);
+  }
+
+  .map__note {
+    font-size: 13px;
+    color: var(--c-muted);
+  }
+
+  .map__open {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    padding: 0 20px;
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+    font-size: 15px;
+    text-decoration: none;
+  }
+
+  .map__open:hover {
+    color: var(--c-on-dark);
+  }
+
+  .map__title {
+    margin-bottom: 16px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: var(--fs-h2);
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+  }
+
+  .map__list {
+    font-size: 15px;
+    line-height: 1.7;
+  }
+
+  .map__row {
+    display: grid;
+    grid-template-columns: 72px minmax(0, 1fr);
+    padding: 12px 0;
+    border-top: 1px solid var(--c-line);
+  }
+
+  .map__row:last-child {
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  .map__row dt {
+    color: var(--c-muted);
+  }
+
+  .map__actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 16px;
+  }
+
+  .map__btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--btn-h);
+    border: 1px solid var(--c-ink);
+    font-size: 15px;
+    text-decoration: none;
+  }
+
+  .map__btn--off {
+    border-color: var(--c-line);
+    color: var(--c-muted);
+  }
+
+  @media (min-width: 1024px) {
+    .map {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 64px;
+      padding-top: 24px;
+      padding-bottom: var(--section-y);
+    }
+  }
+</style>

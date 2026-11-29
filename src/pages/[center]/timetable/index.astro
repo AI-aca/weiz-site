@@ -1,0 +1,153 @@
+---
+/**
+ * 시간표(/[center]/timetable/, docs/05 5절): timetables 최신 학기 이미지/PDF.
+ * 이미지는 눌러서 원본을 새 창으로 열어 확대할 수 있다(핀치 줌도 허용).
+ */
+import type { GetStaticPaths } from 'astro';
+import CenterSubPage from '../../../components/center/CenterSubPage.astro';
+import { centerStaticPaths } from '../../../components/center/lib/paths';
+import type { Center } from '../../../lib/centers';
+
+export const getStaticPaths = (() => centerStaticPaths()) satisfies GetStaticPaths;
+
+interface Props {
+  center: Center;
+}
+
+const { center } = Astro.props;
+---
+
+<CenterSubPage
+  center={center}
+  pageTitle="시간표"
+  heading="시간표"
+  description={`${center.name} 최신 학기 수업 시간표입니다.`}
+  chip="exam"
+>
+  <p slot="lead" data-timetable-term hidden></p>
+  <div class="container timetable" data-timetable={center.id} aria-live="polite">
+    <div class="timetable__skeleton" role="status" data-timetable-skeleton>
+      <span class="sr-only">시간표를 불러오는 중</span>
+    </div>
+    <div class="timetable__list" data-timetable-list></div>
+    <p class="timetable__status" data-timetable-status hidden></p>
+
+    <template data-tpl="sheet">
+      <section class="sheet" aria-label="시간표">
+        <h2 class="sheet__title" data-slot="title"></h2>
+        <div class="sheet__file" data-slot="file"></div>
+        <p class="sheet__body" data-slot="body"></p>
+      </section>
+    </template>
+  </div>
+</CenterSubPage>
+
+<script>
+  import { loadLatestTimetables } from '../../../components/center/lib/api';
+  import { SUBJECT_LABEL, fileKind } from '../../../components/center/lib/format';
+  import { cloneTpl, failMessage, fill, renderAttachment, renderBody, setStatus } from '../../../components/center/lib/dom';
+
+  async function main(root: HTMLElement) {
+    const centerId = root.dataset.timetable ?? '';
+    const list = root.querySelector<HTMLElement>('[data-timetable-list]');
+    const status = root.querySelector<HTMLElement>('[data-timetable-status]');
+    const termEl = document.querySelector<HTMLElement>('[data-timetable-term]');
+    const loaded = await loadLatestTimetables(centerId);
+    root.querySelector('[data-timetable-skeleton]')?.remove();
+    if (!list) return;
+    if (!loaded.ok) return setStatus(status, failMessage(loaded.reason));
+    if (loaded.data.length === 0) return setStatus(status, '등록된 시간표가 없습니다.');
+
+    const term = loaded.data[0].term;
+    if (termEl) {
+      termEl.textContent = term;
+      termEl.hidden = false;
+    }
+    list.replaceChildren(
+      ...loaded.data.map((row) => {
+        const sheet = cloneTpl(root, 'sheet');
+        const label = row.subject ? `${SUBJECT_LABEL[row.subject]} 시간표` : '전체 시간표';
+        fill(sheet, 'title', label);
+        sheet.setAttribute('aria-label', `${term} ${label}`);
+        const file = sheet.querySelector<HTMLElement>('[data-slot="file"]');
+        if (file) {
+          file.hidden = !(row.file_url && renderAttachment(file, row.file_url, `${term} ${label}`, fileKind(row.file_url)));
+        }
+        const body = sheet.querySelector<HTMLElement>('[data-slot="body"]');
+        if (body) {
+          if (row.body?.trim()) renderBody(body, row.body);
+          else body.hidden = true;
+        }
+        return sheet;
+      }),
+    );
+  }
+
+  const root = document.querySelector<HTMLElement>('[data-timetable]');
+  if (root) void main(root);
+</script>
+
+<style>
+  .timetable {
+    padding-bottom: 56px;
+  }
+
+  .timetable__skeleton {
+    height: 420px;
+    background: var(--c-line-soft);
+  }
+
+  .timetable__list {
+    display: grid;
+    gap: 40px;
+  }
+
+  .sheet__title {
+    margin-bottom: 12px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: var(--fs-h3);
+    line-height: 1.45;
+  }
+
+  .sheet__file :global(.attach--image) {
+    display: block;
+  }
+
+  .sheet__file :global(.attach--image img) {
+    width: 100%;
+    border: 1px solid var(--c-line-soft);
+    background: var(--c-surface);
+  }
+
+  .sheet__file :global(.attach--file) {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--btn-h);
+    padding: 0 20px;
+    border: 1px solid var(--c-ink);
+    text-decoration: none;
+  }
+
+  .sheet__body {
+    margin-top: 12px;
+    font-size: 15px;
+    line-height: 1.7;
+    white-space: pre-line;
+    color: var(--c-body);
+  }
+
+  .timetable__status {
+    padding: 24px 0;
+    border-top: 1px solid var(--c-ink);
+    border-bottom: 1px solid var(--c-line);
+    font-size: 15px;
+    color: var(--c-body);
+  }
+
+  @media (min-width: 1024px) {
+    .timetable {
+      padding-bottom: var(--section-y);
+    }
+  }
+</style>

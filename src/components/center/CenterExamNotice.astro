@@ -1,0 +1,254 @@
+---
+/**
+ * 시간표 · 내신분석(#exam, 교차 바탕) / 설명회 · 공지(#notice), docs/05 5절.
+ * 모바일 세로 2블록 → PC 2열. 각 목록은 최근 3개, 화면에 가까워지면 조회한다.
+ */
+import type { Center } from '../../lib/centers';
+import { centerPath } from '../../lib/site';
+import SkeletonBlock from '../common/SkeletonBlock.astro';
+
+interface Props {
+  center: Pick<Center, 'id' | 'name'>;
+}
+
+const { center } = Astro.props;
+const base = centerPath(center.id);
+---
+
+<section id="exam" class="exam" aria-labelledby="exam-title" data-center-exam={center.id}>
+  <div class="container exam__grid">
+    <div class="exam__block">
+      <h2 id="exam-title" class="exam__title">시간표 · 내신분석</h2>
+      <p class="exam__lead">[{center.name} 내신분석 안내 한 줄 — 예: 분석하는 주변 학교·주기]</p>
+      <SkeletonBlock height={168} label="내신분석 글을 불러오는 중" class="exam__skeleton" />
+      <ul class="exam__list" data-exam-list hidden></ul>
+      <p class="exam__status" data-exam-status hidden></p>
+      <div class="exam__actions">
+        <a class="exam__primary" href={`${base}timetable/`} data-timetable-link>전체 시간표 보기</a>
+        <a class="exam__more" href={`${base}exams/`}>내신분석 전체 보기</a>
+      </div>
+    </div>
+
+    <section id="notice" class="exam__block" aria-labelledby="notice-title">
+      <h2 id="notice-title" class="exam__title exam__title--notice">설명회 · 공지</h2>
+      <SkeletonBlock height={252} label="설명회·공지를 불러오는 중" class="notice__skeleton" />
+      <ul class="notice__list" data-notice-list hidden></ul>
+      <p class="exam__status" data-notice-status hidden></p>
+      <div class="exam__actions">
+        <a class="exam__more" href={`${base}news/`}>설명회 · 공지 전체 보기</a>
+      </div>
+    </section>
+  </div>
+
+  <template data-tpl="exam">
+    <li><a class="exam__item" data-slot="link" href="#exam"><span data-slot="title"></span><span class="exam__arrow" aria-hidden="true">→</span></a></li>
+  </template>
+  <template data-tpl="notice">
+    <li>
+      <a class="notice__item" data-slot="link" href="#notice">
+        <span class="notice__meta" data-slot="meta"></span>
+        <span class="notice__title" data-slot="title"></span>
+      </a>
+    </li>
+  </template>
+</section>
+
+<script>
+  import { loadExams, loadLatestTimetables, loadNewsSources } from './lib/api';
+  import { NEWS_KIND_LABEL, detailHref, formatDate, mergeNews } from './lib/format';
+  import { cloneTpl, failMessage, fill, setHref, setStatus, whenNear } from './lib/dom';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-center-exam]')) {
+    const centerId = root.dataset.centerExam ?? '';
+
+    whenNear(root, async () => {
+      const examList = root.querySelector<HTMLElement>('[data-exam-list]');
+      const examStatus = root.querySelector<HTMLElement>('[data-exam-status]');
+      const newsList = root.querySelector<HTMLElement>('[data-notice-list]');
+      const newsStatus = root.querySelector<HTMLElement>('[data-notice-status]');
+      const timetableLink = root.querySelector<HTMLElement>('[data-timetable-link]');
+      if (!examList || !newsList) return;
+
+      const [exams, news, timetables] = await Promise.all([
+        loadExams(centerId, 0, 3),
+        loadNewsSources(centerId, 3),
+        loadLatestTimetables(centerId),
+      ]);
+
+      root.querySelector('.exam__skeleton')?.remove();
+      if (exams.ok) {
+        examList.replaceChildren(
+          ...exams.data.rows.map((row) => {
+            const li = cloneTpl(root, 'exam');
+            fill(li, 'title', row.title);
+            setHref(li, 'link', detailHref(centerId, 'exam', row.id));
+            return li;
+          }),
+        );
+        examList.hidden = exams.data.rows.length === 0;
+        setStatus(examStatus, exams.data.rows.length === 0 ? '등록된 내신분석 글이 없습니다.' : '');
+      } else {
+        setStatus(examStatus, failMessage(exams.reason));
+      }
+
+      root.querySelector('.notice__skeleton')?.remove();
+      if (news.ok) {
+        const items = mergeNews(news.data.notices, news.data.events).slice(0, 3);
+        newsList.replaceChildren(
+          ...items.map((item) => {
+            const li = cloneTpl(root, 'notice');
+            const date = formatDate(item.date);
+            fill(li, 'meta', [NEWS_KIND_LABEL[item.kind], date].filter(Boolean).join(' · '));
+            fill(li, 'title', item.title);
+            li.querySelector('.notice__item')?.classList.toggle('notice__item--event', item.kind === 'event');
+            setHref(li, 'link', detailHref(centerId, item.kind, item.id));
+            return li;
+          }),
+        );
+        newsList.hidden = items.length === 0;
+        setStatus(newsStatus, items.length === 0 ? '등록된 설명회·공지가 없습니다.' : '');
+      } else {
+        setStatus(newsStatus, failMessage(news.reason));
+      }
+
+      const term = timetables.ok ? timetables.data[0]?.term : undefined;
+      if (timetableLink && term) timetableLink.textContent = `${term} 전체 시간표 보기`;
+    });
+  }
+</script>
+
+<style>
+  .exam {
+    background: var(--c-bg-alt);
+  }
+
+  .exam__grid {
+    display: grid;
+    gap: 40px;
+    padding-top: 56px;
+    padding-bottom: 56px;
+  }
+
+  .exam__block {
+    min-width: 0;
+  }
+
+  .exam__title {
+    margin-bottom: 8px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: var(--fs-h2);
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+  }
+
+  .exam__title--notice {
+    margin-bottom: 20px;
+  }
+
+  .exam__lead {
+    margin-bottom: 20px;
+    font-size: 15px;
+    line-height: 1.7;
+    color: var(--c-body);
+  }
+
+  .exam__list,
+  .notice__list {
+    list-style: none;
+    border-top: 1px solid var(--c-ink);
+  }
+
+  .exam__item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 56px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--c-line);
+    font-size: 16px;
+    line-height: 1.5;
+    text-decoration: none;
+  }
+
+  .exam__arrow {
+    flex-shrink: 0;
+    color: var(--c-accent);
+  }
+
+  .notice__item {
+    display: block;
+    padding: 16px 0;
+    border-bottom: 1px solid var(--c-line);
+    text-decoration: none;
+  }
+
+  .notice__meta {
+    display: block;
+    font-size: 12px;
+    color: var(--c-muted);
+  }
+
+  .notice__item--event .notice__meta {
+    color: var(--c-accent);
+  }
+
+  .notice__title {
+    display: block;
+    font-size: 16px;
+    line-height: 1.5;
+  }
+
+  .notice__item--event .notice__title {
+    font-weight: 500;
+  }
+
+  .exam__status {
+    padding: 20px 0;
+    border-top: 1px solid var(--c-ink);
+    border-bottom: 1px solid var(--c-line);
+    font-size: 15px;
+    color: var(--c-body);
+  }
+
+  .exam__actions {
+    display: grid;
+    gap: 8px;
+    margin-top: 20px;
+  }
+
+  .exam__primary,
+  .exam__more {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--btn-h);
+    padding: 0 16px;
+    font-size: 15px;
+    text-align: center;
+    text-decoration: none;
+  }
+
+  .exam__primary {
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+  }
+
+  .exam__primary:hover {
+    color: var(--c-on-dark);
+  }
+
+  .exam__more {
+    border: 1px solid var(--c-ink);
+  }
+
+  @media (min-width: 1024px) {
+    .exam__grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 64px;
+      padding-top: var(--section-y);
+      padding-bottom: var(--section-y);
+    }
+  }
+</style>

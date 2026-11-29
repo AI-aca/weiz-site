@@ -1,0 +1,141 @@
+---
+/**
+ * 하위 목록 페이지의 목록 틀: 스켈레톤 · 목록(ul) · 상태 문구 · '더 보기'(20개씩, 무한 스크롤 금지 — docs/05).
+ * 항목 모양은 페이지가 <template data-tpl="item"> 로 slot 에 넣고, 페이지 스크립트가 lib/dom.ts 의 pager() 로 채운다.
+ * 항목 공통 클래스: .plist-row(제목 줄 링크), .plist-meta(작은 라벨), .plist-title, .plist-card(카드형).
+ */
+interface Props {
+  /** 페이지 스크립트가 찾는 이름 */
+  name: string;
+  label: string;
+  layout?: 'rows' | 'cards';
+  skeletonHeight?: number;
+}
+
+const { name, label, layout = 'rows', skeletonHeight = 336 } = Astro.props;
+---
+
+<div class:list={['container', 'plist', `plist--${layout}`]} data-plist={name}>
+  <div class="plist__skeleton" style={`height: ${skeletonHeight}px`} role="status" data-plist-skeleton>
+    <span class="sr-only">{label}을 불러오는 중</span>
+  </div>
+  <ul class="plist__list" aria-label={label} data-plist-list></ul>
+  <p class="plist__status" data-plist-status hidden></p>
+  <button class="plist__more" type="button" data-plist-more hidden>더 보기</button>
+  <slot />
+</div>
+
+<style>
+  .plist {
+    padding-bottom: 56px;
+  }
+
+  .plist__skeleton {
+    background: var(--c-line-soft);
+  }
+
+  .plist__list {
+    list-style: none;
+  }
+
+  .plist--rows .plist__list:not(:empty) {
+    border-top: 1px solid var(--c-ink);
+  }
+
+  .plist--cards .plist__list {
+    display: grid;
+    gap: 12px;
+  }
+
+  .plist :global(.plist-row) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 64px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--c-line);
+    text-decoration: none;
+  }
+
+  .plist :global(.plist-row__text) {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .plist :global(.plist-row__arrow) {
+    flex-shrink: 0;
+    color: var(--c-accent);
+  }
+
+  .plist :global(.plist-meta) {
+    font-size: 12px;
+    color: var(--c-muted);
+  }
+
+  .plist :global(.plist-meta--accent) {
+    color: var(--c-accent);
+  }
+
+  .plist :global(.plist-title) {
+    font-size: 16px;
+    line-height: 1.5;
+  }
+
+  .plist :global(.plist-card) {
+    padding: 24px;
+    border: 1px solid var(--c-line-soft);
+    background: var(--c-surface);
+  }
+
+  .plist__status {
+    padding: 24px 0;
+    border-top: 1px solid var(--c-ink);
+    border-bottom: 1px solid var(--c-line);
+    font-size: 15px;
+    color: var(--c-body);
+  }
+
+  .plist--cards .plist__status {
+    padding: 24px 20px;
+    border: 1px solid var(--c-line-soft);
+    background: var(--c-surface);
+  }
+
+  .plist__more {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: var(--btn-h);
+    margin-top: 24px;
+    border: 1px solid var(--c-ink);
+    background: transparent;
+    font-size: 15px;
+  }
+
+  .plist__more:disabled {
+    cursor: progress;
+    opacity: 0.55;
+  }
+
+  @media (min-width: 768px) {
+    .plist--cards .plist__list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .plist__more {
+      max-width: 320px;
+      margin-right: auto;
+      margin-left: auto;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .plist {
+      padding-bottom: var(--section-y);
+    }
+  }
+</style>

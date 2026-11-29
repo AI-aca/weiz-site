@@ -1,0 +1,82 @@
+---
+/** 수강후기 목록(/[center]/reviews/, docs/05 6절): 관리자가 동의받아 등록한 후기만, 최신순 20개씩 '더 보기'. */
+import type { GetStaticPaths } from 'astro';
+import CenterSubPage from '../../../components/center/CenterSubPage.astro';
+import PagedList from '../../../components/center/PagedList.astro';
+import { centerStaticPaths } from '../../../components/center/lib/paths';
+import type { Center } from '../../../lib/centers';
+
+export const getStaticPaths = (() => centerStaticPaths()) satisfies GetStaticPaths;
+
+interface Props {
+  center: Center;
+}
+
+const { center } = Astro.props;
+---
+
+<CenterSubPage
+  center={center}
+  pageTitle="수강후기"
+  heading="수강후기"
+  description={`${center.name} 수강후기 목록입니다.`}
+  chip="reviews"
+>
+  <div data-page-center={center.id}>
+    <PagedList name="reviews" label="수강후기" layout="cards">
+      <template data-tpl="item">
+        <li class="plist-card">
+          <figure>
+            <blockquote class="review-body" data-slot="body"></blockquote>
+            <figcaption class="review-cap" data-slot="cap"></figcaption>
+          </figure>
+        </li>
+      </template>
+    </PagedList>
+  </div>
+</CenterSubPage>
+
+<script>
+  import { loadReviews, type ReviewRow } from '../../../components/center/lib/api';
+  import { reviewCaption } from '../../../components/center/lib/format';
+  import { cloneTpl, fill, pager } from '../../../components/center/lib/dom';
+
+  const host = document.querySelector<HTMLElement>('[data-page-center]');
+  const root = host?.querySelector<HTMLElement>('[data-plist="reviews"]');
+  const centerId = host?.dataset.pageCenter ?? '';
+  const list = root?.querySelector<HTMLElement>('[data-plist-list]');
+  const button = root?.querySelector<HTMLButtonElement>('[data-plist-more]');
+  const status = root?.querySelector<HTMLElement>('[data-plist-status]');
+
+  if (root && list && button && status) {
+    pager<ReviewRow>({
+      list,
+      button,
+      status,
+      skeleton: root.querySelector<HTMLElement>('[data-plist-skeleton]'),
+      empty: '등록된 수강후기가 없습니다.',
+      loadPage: (page) => loadReviews(centerId, page),
+      render: (row) => {
+        const li = cloneTpl(root, 'item');
+        fill(li, 'body', row.body);
+        fill(li, 'cap', reviewCaption(row.subject, row.author_display));
+        return li;
+      },
+    });
+  }
+</script>
+
+<style>
+  .review-body {
+    font-family: var(--f-display);
+    font-size: 17px;
+    line-height: 1.7;
+    white-space: pre-line;
+  }
+
+  .review-cap {
+    margin-top: 14px;
+    font-size: 13px;
+    color: var(--c-muted);
+  }
+</style>
