@@ -1,0 +1,48 @@
+---
+/**
+ * 새 비밀번호 정하기. 비밀번호 재설정 메일과 관리자 초대 메일의 링크가 이 화면으로 온다.
+ * 링크에 담긴 일회용 세션을 Supabase 클라이언트가 읽고, 여기서 비밀번호를 바꾼다.
+ */
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+---
+
+<AdminLayout title="비밀번호 정하기" bare>
+  <div class="adm-auth">
+    <div data-newpw-invalid hidden>
+      <p class="adm-notice">
+        링크가 만료되었거나 올바르지 않습니다. 로그인 화면에서 재설정 메일을 다시 요청하거나, 통합 관리자에게 초대를 다시
+        요청하세요.
+      </p>
+      <p><a class="adm-btn" href="/admin/login/">로그인 화면으로</a></p>
+    </div>
+
+    <form class="adm-form" data-newpw-form novalidate hidden>
+      <div class="adm-field">
+        <label for="newpw">새 비밀번호</label>
+        <input
+          id="newpw"
+          class="adm-input"
+          name="password"
+          type="password"
+          autocomplete="new-password"
+          minlength="10"
+          aria-describedby="newpw-help"
+          required
+        />
+        <p class="adm-help" id="newpw-help">10자 이상</p>
+      </div>
+      <div class="adm-field">
+        <label for="newpw2">새 비밀번호 확인</label>
+        <input id="newpw2" class="adm-input" name="password2" type="password" autocomplete="new-password" required />
+      </div>
+      <p class="adm-form__error" role="alert" data-newpw-message hidden></p>
+      <button type="submit" class="adm-btn adm-btn--primary adm-btn--block">비밀번호 저장</button>
+    </form>
+  </div>
+</AdminLayout>
+
+<script>
+  import { initReset } from '../../lib/admin/auth-pages';
+
+  void initReset();
+</script>

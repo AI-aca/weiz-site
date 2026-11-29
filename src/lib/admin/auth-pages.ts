@@ -1,0 +1,121 @@
+/**
+ * /admin/login/ (이메일 + 비밀번호, 재설정 메일 요청)과 /admin/reset/ (새 비밀번호 정하기) 동작.
+ * 방문자 가입 화면은 만들지 않는다. 계정은 통합 관리자가 초대한다(docs/08).
+ */
+import { getSupabase } from '../supabase';
+import { safeNext } from './boot';
+
+/** Auth 설정의 최소 길이와 같게 둔다(docs/07 보안 체크: 비밀번호 최소 10자). */
+export const MIN_PASSWORD = 10;
+
+function el<T extends HTMLElement>(selector: string): T {
+  const found = document.querySelector<T>(selector);
+  if (!found) throw new Error(`화면 요소를 찾지 못했습니다: ${selector}`);
+  return found;
+}
+
+function say(box: HTMLElement, text: string): void {
+  box.textContent = text;
+  box.hidden = false;
+}
+
+export async function initLogin(): Promise<void> {
+  const form = el<HTMLFormElement>('[data-login-form]');
+  const message = el<HTMLElement>('[data-login-message]');
+  const submit = el<HTMLButtonElement>('[data-login-submit]');
+  const resetForm = el<HTMLFormElement>('[data-reset-form]');
+  const resetMessage = el<HTMLElement>('[data-reset-message]');
+  const already = el<HTMLElement>('[data-login-already]');
+
+  const supabase = getSupabase();
+  if (!supabase) {
+    say(message, 'Supabase 접속 정보 없이 빌드된 사이트라 로그인할 수 없습니다. 사이트 관리 담당자에게 문의하세요.');
+    submit.disabled = true;
+    return;
+  }
+
+  const next = safeNext(new URLSearchParams(location.search).get('next'));
+  const { data } = await supabase.auth.getSession();
+  if (data.session) already.hidden = false;
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    message.hidden = true;
+    const fd = new FormData(form);
+    const email = String(fd.get('email') ?? '').trim();
+    const password = String(fd.get('password') ?? '');
+    if (!email || !password) return say(message, '이메일과 비밀번호를 입력하세요.');
+
+    submit.disabled = true;
+    submit.textContent = '확인 중…';
+    const reset = () => {
+      submit.disabled = false;
+      submit.textContent = '로그인';
+    };
+
+    const { data: signIn, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error || !signIn.user) {
+      reset();
+      const banned = /banned/i.test(error?.message ?? '');
+      return say(message, banned ? '비활성화된 계정입니다. 통합 관리자에게 문의하세요.' : '이메일 또는 비밀번호가 맞지 않습니다.');
+    }
+
+    const { data: admin, error: adminError } = await supabase.from('admins').select('id').eq('id', signIn.user.id).maybeSingle();
+    if (adminError || !admin) {
+      await supabase.auth.signOut();
+      reset();
+      return say(message, adminError ? '관리자 정보를 확인하지 못했습니다. 잠시 후 다시 시도하세요.' : '권한이 없습니다. 관리자로 등록된 계정이 아닙니다.');
+    }
+    location.assign(next);
+  });
+
+  resetForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = String(new FormData(resetForm).get('email') ?? '').trim();
+    if (!email) return say(resetMessage, '이메일을 입력하세요.');
+    const button = resetForm.querySelector<HTMLButtonElement>('button[type="submit"]');
+    if (button) button.disabled = true;
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${location.origin}/admin/reset/` });
+    if (button) button.disabled = false;
+    // 가입 여부를 알려 주지 않도록 성공·실패 문구를 같게 둔다. 요청 횟수 제한만 따로 알린다.
+    if (error && /rate|too many/i.test(error.message)) {
+      return say(resetMessage, '요청이 너무 많습니다. 잠시 후 다시 시도하세요.');
+    }
+    say(resetMessage, '등록된 주소라면 비밀번호 재설정 메일을 보냈습니다. 메일의 링크를 열어 새 비밀번호를 정하세요.');
+  });
+}
+
+export async function initReset(): Promise<void> {
+  const form = el<HTMLFormElement>('[data-newpw-form]');
+  const message = el<HTMLElement>('[data-newpw-message]');
+  const invalid = el<HTMLElement>('[data-newpw-invalid]');
+
+  const supabase = getSupabase();
+  if (!supabase) {
+    invalid.hidden = false;
+    return;
+  }
+
+  const hashError = new URLSearchParams(location.hash.slice(1)).get('error_description');
+  const { data } = await supabase.auth.getSession();
+  if (hashError || !data.session) {
+    invalid.hidden = false;
+    return;
+  }
+  form.hidden = false;
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const pw = String(fd.get('password') ?? '');
+    const pw2 = String(fd.get('password2') ?? '');
+    if (pw.length < MIN_PASSWORD) return say(message, `비밀번호는 ${MIN_PASSWORD}자 이상이어야 합니다.`);
+    if (pw !== pw2) return say(message, '두 비밀번호가 같지 않습니다.');
+    const button = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    if (button) button.disabled = true;
+    const { error } = await supabase.auth.updateUser({ password: pw });
+    if (button) button.disabled = false;
+    if (error) return say(message, `비밀번호를 바꾸지 못했습니다: ${error.message}`);
+    location.assign('/admin/');
+  });
+}

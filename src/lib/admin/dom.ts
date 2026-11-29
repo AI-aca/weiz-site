@@ -1,0 +1,169 @@
+/**
+ * 관리자 화면 DOM 도우미.
+ * 관리자·방문자가 입력한 글은 모두 textContent 로만 넣는다(innerHTML 금지, docs/07 보안 체크 XSS).
+ */
+
+type Child = Node | string | number | null | undefined | false;
+type Attrs = Record<string, string | number | boolean | null | undefined | EventListener>;
+
+/** 요소를 만든다. on으로 시작하는 함수 속성은 이벤트로, 나머지는 속성으로 붙인다. 자식 문자열은 텍스트 노드가 된다. */
+export function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  attrs: Attrs = {},
+  ...children: (Child | Child[])[]
+): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === null || value === undefined || value === false) continue;
+    if (typeof value === 'function') {
+      el.addEventListener(key.slice(2).toLowerCase(), value);
+    } else if (value === true) {
+      el.setAttribute(key, '');
+    } else {
+      el.setAttribute(key, String(value));
+    }
+  }
+  append(el, children);
+  return el;
+}
+
+function append(el: Element, children: (Child | Child[])[]): void {
+  for (const child of children) {
+    if (Array.isArray(child)) append(el, child);
+    else if (child === null || child === undefined || child === false) continue;
+    else el.append(child instanceof Node ? child : String(child));
+  }
+}
+
+export function clear(el: Element): void {
+  el.replaceChildren();
+}
+
+const KST = 'Asia/Seoul';
+
+/** 2026. 11. 29. 14:05 형식(한국 시간) */
+export function formatDateTime(value: string | null | undefined): string {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('ko-KR', {
+    timeZone: KST,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+}
+
+export function formatDate(value: string | null | undefined): string {
+  if (!value) return '—';
+  // date 칸(YYYY-MM-DD)은 시간대 변환 없이 그대로 보여 준다.
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value.replaceAll('-', '. ') + '.';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleDateString('ko-KR', { timeZone: KST, year: 'numeric', month: '2-digit', day: '2-digit' });
+}
+
+/** timestamptz → datetime-local 입력값(한국 시간 기준 YYYY-MM-DDTHH:mm) */
+export function toKstInput(value: string | null | undefined): string {
+  if (!value) return '';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: KST,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(d);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '00';
+  const hour = get('hour') === '24' ? '00' : get('hour');
+  return `${get('year')}-${get('month')}-${get('day')}T${hour}:${get('minute')}`;
+}
+
+/** datetime-local 입력값을 한국 시간으로 보고 ISO 문자열로 바꾼다. 브라우저 시간대와 무관하다. */
+export function fromKstInput(value: string): string | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null;
+  const d = new Date(`${value}:00+09:00`);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+export function digits(value: string | null | undefined): string {
+  return (value ?? '').replace(/\D/g, '');
+}
+
+/** 010-1234-5678 형식으로 보여 준다. 숫자 자릿수가 맞지 않으면 원문 그대로. */
+export function formatPhone(value: string | null | undefined): string {
+  const d = digits(value);
+  if (d.length === 11) return `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}`;
+  if (d.length === 10) {
+    return d.startsWith('02')
+      ? `${d.slice(0, 2)}-${d.slice(2, 6)}-${d.slice(6)}`
+      : `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}`;
+  }
+  return value?.trim() || '—';
+}
+
+/** 목록용 일부 가림: 010-****-1234 (docs/08 개인정보 화면 원칙) */
+export function maskPhone(value: string | null | undefined): string {
+  const d = digits(value);
+  if (d.length < 7) return d ? '*'.repeat(d.length) : '—';
+  const head = d.startsWith('02') ? d.slice(0, 2) : d.slice(0, 3);
+  const tail = d.slice(-4);
+  return `${head}-****-${tail}`;
+}
+
+/** tel: 링크 값. 숫자만 남긴다. */
+export function telHref(value: string | null | undefined): string | null {
+  const d = digits(value);
+  return d.length >= 7 ? `tel:${d}` : null;
+}
+
+let toastTimer: number | undefined;
+
+/** 화면 아래에 짧은 결과 문구를 띄운다. 스크린리더는 role=status 로 읽는다. */
+export function toast(message: string, tone: 'ok' | 'error' = 'ok'): void {
+  let box = document.querySelector<HTMLElement>('[data-admin-toast]');
+  if (!box) {
+    box = h('div', { class: 'adm-toast', role: 'status', 'aria-live': 'polite', 'data-admin-toast': '' });
+    document.body.append(box);
+  }
+  box.textContent = message;
+  box.dataset.tone = tone;
+  box.hidden = false;
+  window.clearTimeout(toastTimer);
+  // 사용자가 읽을 시간을 준 뒤 닫는다(표시 시간이며 동작 순서를 맞추는 용도가 아니다).
+  toastTimer = window.setTimeout(() => {
+    if (box) box.hidden = true;
+  }, 4000);
+}
+
+/** Supabase 오류를 관리자가 이해할 문구로 바꾼다. */
+export function errorText(error: { message?: string; code?: string } | null | undefined): string {
+  if (!error) return '알 수 없는 오류가 났습니다.';
+  const msg = error.message ?? '';
+  if (error.code === '42501' || /row-level security|permission denied/i.test(msg)) {
+    return '권한이 없습니다. 자기 센터 자료만 고칠 수 있습니다.';
+  }
+  if (/JWT|token/i.test(msg)) return '로그인이 만료되었습니다. 다시 로그인하세요.';
+  if (/Failed to fetch|NetworkError|aborted|timeout/i.test(msg)) {
+    return '서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.';
+  }
+  return `저장하지 못했습니다: ${msg}`;
+}
+
+/** 빈 목록·오류 안내 문단 */
+export function notice(text: string, tone: 'empty' | 'error' = 'empty'): HTMLElement {
+  return h('p', { class: `adm-notice adm-notice--${tone}`, role: tone === 'error' ? 'alert' : null }, text);
+}
+
+/** 고유 id(라벨 연결용) */
+let seq = 0;
+export function uid(prefix = 'f'): string {
+  seq += 1;
+  return `adm-${prefix}-${seq}`;
+}

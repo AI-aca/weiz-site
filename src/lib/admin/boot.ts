@@ -1,0 +1,263 @@
+/**
+ * 관리자 화면 공통 시작 절차(docs/08 로그인).
+ * 1) Supabase 설정 확인 → 2) 세션 확인 → 3) admins 에서 역할·센터 조회 → 4) 센터 목록 → 5) 화면 그리기
+ * 화면 권한은 편의일 뿐이고, 실제 보안은 DB 의 RLS(can_manage)가 맡는다.
+ */
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { getSupabase } from '../supabase';
+import { clear, h } from './dom';
+
+export type Role = 'owner' | 'manager';
+
+export interface AdminRow {
+  id: string;
+  name: string;
+  role: Role;
+  center_id: string | null;
+}
+
+export interface CenterLite {
+  id: string;
+  name: string;
+  is_visible: boolean;
+  sort_order: number;
+}
+
+export interface AdminContext {
+  supabase: SupabaseClient;
+  admin: AdminRow;
+  email: string;
+  isOwner: boolean;
+  centers: CenterLite[];
+  /** 지금 보고 있는 센터. null = 통합(5개 센터 전체 + 통합 콘텐츠). 통합 관리자만 null 이 될 수 있다. */
+  scope: string | null;
+  centerName(id: string | null | undefined): string;
+}
+
+export type Mount = (body: HTMLElement, ctx: AdminContext) => void | Promise<void>;
+
+export interface BootOptions {
+  /** 통합 관리자만 쓰는 화면(관리자 계정) */
+  ownerOnly?: boolean;
+}
+
+const SCOPE_KEY = 'weiz.admin.scope';
+export const COMMON_LABEL = '통합';
+
+function q<T extends HTMLElement>(selector: string): T | null {
+  return document.querySelector<T>(selector);
+}
+
+function readStoredScope(): string | null {
+  try {
+    return window.localStorage.getItem(SCOPE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function storeScope(value: string | null): void {
+  try {
+    if (value) window.localStorage.setItem(SCOPE_KEY, value);
+    else window.localStorage.removeItem(SCOPE_KEY);
+  } catch {
+    // 저장소를 못 쓰는 브라우저(사생활 보호 모드 등)는 기억만 못 할 뿐 동작에는 지장이 없다.
+  }
+}
+
+/** 로그인 후 돌아갈 주소. /admin/ 아래 경로만 허용한다(외부 주소로 보내는 열린 이동 방지). */
+export function safeNext(raw: string | null): string {
+  if (raw && raw.startsWith('/admin/') && !raw.startsWith('//') && !raw.includes('\\')) return raw;
+  return '/admin/';
+}
+
+export function loginHref(): string {
+  const next = `${location.pathname}${location.search}`;
+  return `/admin/login/?next=${encodeURIComponent(next)}`;
+}
+
+/** 상태 안내(불러오는 중·로그인 필요·권한 없음 등)를 보여 주고 본문을 숨긴다. */
+function showState(title: string, text: string, actions: Node[] = []): void {
+  const state = q<HTMLElement>('[data-admin-state]');
+  const body = q<HTMLElement>('[data-admin-body]');
+  if (body) body.hidden = true;
+  if (!state) return;
+  clear(state);
+  state.append(h('p', { class: 'adm-state__title' }, title), h('p', { class: 'adm-state__text' }, text));
+  if (actions.length) state.append(h('div', { class: 'adm-state__actions' }, actions));
+  state.hidden = false;
+}
+
+function loginLink(): HTMLElement {
+  return h('a', { class: 'adm-btn adm-btn--primary', href: loginHref() }, '로그인 화면으로');
+}
+
+function logoutButton(supabase: SupabaseClient): HTMLElement {
+  return h(
+    'button',
+    {
+      type: 'button',
+      class: 'adm-btn',
+      onclick: async () => {
+        await supabase.auth.signOut();
+        location.assign('/admin/login/');
+      },
+    },
+    '로그아웃',
+  );
+}
+
+function isAuthError(error: { message?: string; code?: string; status?: number } | null): boolean {
+  if (!error) return false;
+  return error.status === 401 || error.code === 'PGRST301' || /JWT|token/i.test(error.message ?? '');
+}
+
+export async function boot(mount: Mount, options: BootOptions = {}): Promise<void> {
+  const supabase = getSupabase();
+  if (!supabase) {
+    showState(
+      '관리자 화면을 쓸 수 없습니다',
+      'Supabase 접속 정보(PUBLIC_SUPABASE_URL·ANON_KEY) 없이 빌드된 사이트입니다. 사이트 관리 담당자에게 문의하세요.',
+    );
+    return;
+  }
+
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  const session = sessionData.session;
+  if (sessionError || !session) {
+    showState('로그인이 필요합니다', '관리자 계정으로 로그인한 뒤 이용하세요.', [loginLink()]);
+    return;
+  }
+
+  const { data: adminRow, error: adminError } = await supabase
+    .from('admins')
+    .select('id,name,role,center_id')
+    .eq('id', session.user.id)
+    .maybeSingle();
+
+  if (adminError) {
+    if (isAuthError(adminError)) {
+      showState('로그인이 만료되었습니다', '다시 로그인하세요.', [loginLink()]);
+    } else {
+      showState('관리자 정보를 불러오지 못했습니다', '잠시 후 다시 시도하세요.', [
+        h('button', { type: 'button', class: 'adm-btn', onclick: () => location.reload() }, '다시 시도'),
+      ]);
+    }
+    return;
+  }
+  if (!adminRow) {
+    showState('권한이 없습니다', '이 계정은 관리자로 등록되어 있지 않습니다. 통합 관리자에게 문의하세요.', [
+      logoutButton(supabase),
+    ]);
+    return;
+  }
+  const admin = adminRow as AdminRow;
+  const isOwner = admin.role === 'owner';
+
+  const { data: centerRows, error: centerError } = await supabase
+    .from('centers')
+    .select('id,name,is_visible,sort_order')
+    .order('sort_order');
+  if (centerError) {
+    showState('센터 목록을 불러오지 못했습니다', '잠시 후 다시 시도하세요.', [
+      h('button', { type: 'button', class: 'adm-btn', onclick: () => location.reload() }, '다시 시도'),
+    ]);
+    return;
+  }
+  const centers = (centerRows ?? []) as CenterLite[];
+  const names = new Map(centers.map((c) => [c.id, c.name]));
+
+  let scope: string | null;
+  if (isOwner) {
+    const stored = readStoredScope();
+    scope = stored && names.has(stored) ? stored : null;
+  } else {
+    scope = admin.center_id;
+  }
+
+  const ctx: AdminContext = {
+    supabase,
+    admin,
+    email: session.user.email ?? '',
+    isOwner,
+    centers,
+    scope,
+    centerName: (id) => (id ? (names.get(id) ?? id) : COMMON_LABEL),
+  };
+
+  setupChrome(ctx);
+
+  if (options.ownerOnly && !isOwner) {
+    showState('통합 관리자만 쓸 수 있는 화면입니다', '센터 관리자 계정으로는 열 수 없습니다.', [
+      h('a', { class: 'adm-btn', href: '/admin/' }, '대시보드로'),
+    ]);
+    return;
+  }
+
+  const body = q<HTMLElement>('[data-admin-body]');
+  const state = q<HTMLElement>('[data-admin-state]');
+  if (!body || !state) return;
+
+  const render = async () => {
+    clear(body);
+    state.hidden = true;
+    body.hidden = false;
+    await mount(body, ctx);
+  };
+
+  const scopeSelect = q<HTMLSelectElement>('[data-admin-scope-select]');
+  scopeSelect?.addEventListener('change', () => {
+    ctx.scope = scopeSelect.value || null;
+    storeScope(ctx.scope);
+    void render();
+  });
+
+  supabase.auth.onAuthStateChange((event) => {
+    if (event === 'SIGNED_OUT') {
+      showState('로그인이 만료되었습니다', '다시 로그인하세요.', [loginLink()]);
+    }
+  });
+
+  await render();
+}
+
+/** 머리글(이름·로그아웃·센터 선택)과 메뉴를 로그인 상태에 맞게 켠다. */
+function setupChrome(ctx: AdminContext): void {
+  const user = q<HTMLElement>('[data-admin-user]');
+  if (user) {
+    const where = ctx.isOwner ? '통합 관리자' : `${ctx.centerName(ctx.admin.center_id)} 관리자`;
+    user.textContent = `${ctx.admin.name} · ${where}`;
+    user.hidden = false;
+  }
+
+  const logout = q<HTMLButtonElement>('[data-admin-logout]');
+  if (logout) {
+    logout.hidden = false;
+    logout.addEventListener('click', async () => {
+      await ctx.supabase.auth.signOut();
+      location.assign('/admin/login/');
+    });
+  }
+
+  const nav = q<HTMLElement>('[data-admin-nav]');
+  if (nav) {
+    nav.hidden = false;
+    if (!ctx.isOwner) {
+      nav.querySelectorAll<HTMLElement>('[data-owner-only]').forEach((el) => el.remove());
+    }
+    // 휴대폰의 가로 메뉴에서 지금 화면 메뉴가 보이도록 옮긴다(세로 위치는 그대로).
+    nav.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
+
+  const scopeBox = q<HTMLElement>('[data-admin-scope]');
+  const scopeSelect = q<HTMLSelectElement>('[data-admin-scope-select]');
+  if (ctx.isOwner && scopeBox && scopeSelect) {
+    clear(scopeSelect);
+    scopeSelect.append(h('option', { value: '' }, `${COMMON_LABEL} (5개 센터 전체)`));
+    for (const c of ctx.centers) {
+      scopeSelect.append(h('option', { value: c.id }, c.is_visible ? c.name : `${c.name} (숨김)`));
+    }
+    scopeSelect.value = ctx.scope ?? '';
+    scopeBox.hidden = false;
+  }
+}
