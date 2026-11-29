@@ -1,0 +1,65 @@
+# 02. 사이트 구조도 · URL
+
+## 뎁스 구조
+
+```
+[0] 통합 메인  /
+ │   히어로 · 5개 센터 합산 실적 · 센터 선택 · 프로그램(수학/과학) · 목표별 트랙
+ │   · 입학 절차 · 설명회 일정 · 후기 · 예약 양식
+ │
+ ├─[1] 공통 메뉴 (모든 페이지 상단/햄버거)
+ │    ├─ 브랜드 소개            /about
+ │    ├─ 합격 실적 (통합/센터별)  /results            ?center=songdo 로 필터
+ │    ├─ 센터 찾기              /#centers (메인 앵커) 또는 /centers
+ │    ├─ 입학 절차              /#process
+ │    ├─ 설명회                 /events
+ │    └─ 예약하기               /reserve             ?center=songdo&type=test
+ │
+ ├─[1] 센터 메인  /songdo  /cheongna  /baegot  /gimpo  /sanbon
+ │    └─[2] 센터 메뉴 (가로 스크롤 칩, 같은 페이지 앵커 + 하위 페이지)
+ │         ├─ 센터 소개 · 센터 실적        /[center]#about
+ │         ├─ 학년별 로드맵               /[center]#roadmap
+ │         ├─ 수강신청 (수학/과학 탭)       /[center]#courses
+ │         │    └─[3] 강좌 상세 + 신청서   /[center]/courses/[id]
+ │         ├─ 시간표                      /[center]/timetable
+ │         ├─ 내신분석                    /[center]/exams
+ │         │    └─[3] 분석 글             /[center]/exams/[id]
+ │         ├─ 설명회 · 공지               /[center]/news
+ │         │    └─[3] 글 보기             /[center]/news/[id]
+ │         ├─ 수강후기                    /[center]/reviews
+ │         ├─ 오시는 길                   /[center]#map
+ │         └─ 예약 (센터 고정)            /[center]#reserve
+ │
+ ├─ 개인정보처리방침   /privacy   (센터별 섹션 포함)
+ └─ 관리자             /admin/**  (noindex, 로그인 필요)
+```
+
+## URL 규칙
+
+| 센터 | 경로(id) | 표시명 |
+|---|---|---|
+| 송도 | `songdo` | 송도센터 |
+| 청라 | `cheongna` | 청라센터 |
+| 시흥배곧 | `baegot` | 시흥배곧센터 |
+| 김포한강 | `gimpo` | 김포한강센터 |
+| 산본 | `sanbon` | 산본센터 |
+
+- 경로 id = DB `centers.id`. 바꾸지 말 것(검색 노출·링크 유지).
+- 모든 URL은 소문자, 끝 슬래시 정책은 한 가지로 통일(Astro `trailingSlash` 설정).
+- 상세 글은 uuid 대신 짧은 slug를 써도 되지만, DB에 slug 칼럼을 추가해야 하므로 T0에서 결정하고 문서에 기록.
+
+## 센터 선택 기억
+
+- 센터 페이지 방문 시 `localStorage['weiz.center'] = 'songdo'` 저장 (try/catch).
+- 통합 메인 재방문 시 상단에 "최근 본 센터: 송도센터 →" 바로가기 표시 (자동 이동은 하지 않음).
+- 센터 페이지 헤더의 "송도센터 ▾"로 언제든 다른 센터로 이동.
+
+## 페이지별 데이터 출처
+
+| 페이지 | 빌드 시(정적) | 브라우저 조회(동적) |
+|---|---|---|
+| 통합 메인 | 센터 목록·이름 | 실적 합계, 설명회, 대표 후기 |
+| 센터 메인 | 센터명·주소·전화·사업자 정보(검색 노출용) | 센터 실적, 강좌, 공지, 내신분석 목록, 후기 |
+| 상세 글 | 없음(클라이언트 렌더) 또는 빌드 시 생성 | 글 본문 |
+
+정적 정보는 빌드 시 Supabase `centers`를 읽어 생성하고, 실패하면 `src/data/centers.fallback.json`을 쓴다. 센터 정보를 바꾸면 GitHub Actions를 수동 실행하거나 하루 1회 예약 빌드로 반영.

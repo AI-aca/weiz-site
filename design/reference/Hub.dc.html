@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>통합 메인 (모바일 우선)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,500&amp;display=swap" rel="stylesheet">
+<style>
+@font-face{font-family:'MaruBuri';font-weight:400;font-display:swap;src:url(/_blob/1300dd3c1954f6c1fc0d4fbd8980766b) format('woff2')}
+@font-face{font-family:'MaruBuri';font-weight:600;font-display:swap;src:url(/_blob/c171491120dbae0fb57c4321e805e9b0) format('woff2')}
+@font-face{font-family:'Pretendard';font-weight:400;font-display:swap;src:url(/_blob/0a42125b885fb53ce380c95ff4c3bc26) format('woff2')}
+@font-face{font-family:'Pretendard';font-weight:500;font-display:swap;src:url(/_blob/6c83b73cd97d4abf9a08d88f25b2ea2a) format('woff2')}
+body{margin:0;background:#F6F3EC;-webkit-text-size-adjust:100%}
+a{color:#1C1B19}a:hover{color:#7A5C2E}
+input,select,textarea,button{font:inherit}
+.wrap{max-width:1240px;margin:0 auto;padding-left:20px;padding-right:20px;box-sizing:border-box}
+.hero{display:grid;gap:32px}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.centers{display:grid;grid-template-columns:minmax(0,1fr)}
+.prog{display:grid;gap:16px}
+.form{display:grid;gap:16px}
+.desk{display:none}
+.hscroll{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:8px;-webkit-overflow-scrolling:touch}
+.hscroll>*{scroll-snap-align:start;flex:0 0 82%}
+@media (min-width:768px){
+.wrap{padding-left:40px;padding-right:40px}
+.prog{grid-template-columns:repeat(2,minmax(0,1fr))}
+.form{grid-template-columns:repeat(2,minmax(0,1fr))}
+.form .full{grid-column:1/-1}
+.hscroll>*{flex-basis:44%}
+}
+@media (min-width:1024px){
+.hero{grid-template-columns:1.1fr 1fr;align-items:end;gap:64px}
+.stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+.centers{grid-template-columns:repeat(5,minmax(0,1fr))}
+.desk{display:flex}
+.mob{display:none !important}
+.hscroll>*{flex-basis:31%}
+}
+/* 모션: .mo 가 붙어 있을 때만 재생 (실사이트에서는 기기의 동작 줄이기 설정을 따름) */
+.mo .hero-img{clip-path:inset(100% 0 0 0);animation:curtain 1.5s cubic-bezier(.7,0,.2,1) .1s forwards}
+.mo .hero-img-in{transform:scale(1.18);animation:kb 7s cubic-bezier(.2,.7,.1,1) .1s forwards}
+.mo .hx{opacity:0;transform:translateY(20px);animation:hxIn 1s cubic-bezier(.2,.7,.1,1) forwards}
+.mo .d2{animation-delay:.5s}.mo .d3{animation-delay:.8s}.mo .d4{animation-delay:1s}
+@keyframes curtain{to{clip-path:inset(0 0 0 0)}}
+@keyframes kb{to{transform:scale(1)}}
+@keyframes hxIn{to{opacity:1;transform:none}}
+@supports (animation-timeline: view()){
+.mo .rv{animation:rvIn linear both;animation-timeline:view();animation-range:entry 0% entry 45%}
+@keyframes rvIn{from{opacity:0;transform:translateY(40px)}to{opacity:1;transform:none}}
+}
+
+</style>
+</helmet>
+<div class="{{mo}}" style="background: #F6F3EC; color: #1C1B19; font-family: 'Pretendard', sans-serif; min-height: 100vh">
+
+  <div style="position: fixed; top: 120px; right: 12px; z-index: 40; display: flex; flex-direction: column; align-items: flex-end; gap: 6px">
+    <button type="button" onClick="{{replay}}" style="height: 40px; padding: 0 14px; border: 1px solid #7A5C2E; border-radius: 999px; background: #FFFFFF; color: #7A5C2E; font-size: 13px; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,0.08)">▶ 모션 다시 보기 (시안 전용)</button>
+    <sc-if value="{{reducedNote}}" hint-placeholder-val="{{ false }}">
+      <p style="margin: 0; max-width: 220px; padding: 8px 12px; background: #1C1B19; color: #F6F3EC; font-size: 12px; line-height: 1.5; border-radius: 8px">이 기기는 '동작 줄이기(애니메이션 끄기)'가 켜져 있어 모션이 꺼져 있었습니다. 위 버튼으로 강제로 볼 수 있습니다.</p>
+    </sc-if>
+  </div>
+
+  <header style="position: sticky; top: 0; z-index: 20; background: #F6F3EC; border-bottom: 1px solid #D9D3C5">
+    <div class="wrap" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 60px">
+      <a href="Hub.dc.html" style="font-family: 'Cormorant Garamond', serif; font-size: 26px; letter-spacing: 0.18em; text-decoration: none">WEIZ</a>
+      <nav class="desk" aria-label="주 메뉴" style="gap: 28px; font-size: 15px">
+        <a href="#brand" style="text-decoration: none">브랜드 소개</a>
+        <a href="#results" style="text-decoration: none">합격 실적</a>
+        <a href="#centers" style="text-decoration: none">센터 찾기</a>
+        <a href="#process" style="text-decoration: none">입학 절차</a>
+        <a href="#events" style="text-decoration: none">설명회</a>
+      </nav>
+      <div style="display: flex; align-items: center; gap: 4px">
+        <a href="#reserve" style="background: #1C1B19; color: #F6F3EC; text-decoration: none; font-size: 14px; padding: 0 16px; height: 44px; display: flex; align-items: center">상담 예약</a>
+        <button class="mob" type="button" aria-label="메뉴 열기" onClick="{{toggleMenu}}" style="width: 44px; height: 44px; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#1C1B19" stroke-width="1.6" aria-hidden="true"><path d="M3 7h18M3 12h18M3 17h18"></path></svg>
+        </button>
+      </div>
+    </div>
+    <sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
+      <nav class="mob" aria-label="모바일 메뉴" style="border-top: 1px solid #D9D3C5; background: #F6F3EC">
+        <div class="wrap" style="display: flex; flex-direction: column; padding-top: 8px; padding-bottom: 16px">
+          <a href="#brand" style="text-decoration: none; font-size: 18px; padding: 14px 0; border-bottom: 1px solid #E4DED1">브랜드 소개</a>
+          <a href="#results" style="text-decoration: none; font-size: 18px; padding: 14px 0; border-bottom: 1px solid #E4DED1">합격 실적</a>
+          <a href="#centers" style="text-decoration: none; font-size: 18px; padding: 14px 0; border-bottom: 1px solid #E4DED1">센터 찾기</a>
+          <a href="#process" style="text-decoration: none; font-size: 18px; padding: 14px 0; border-bottom: 1px solid #E4DED1">입학 절차</a>
+          <a href="#events" style="text-decoration: none; font-size: 18px; padding: 14px 0">설명회</a>
+        </div>
+      </nav>
+    </sc-if>
+  </header>
+
+  <section id="brand" class="wrap hero" style="padding-top: 32px; padding-bottom: 56px">
+    <div class="hero-img" style="aspect-ratio: 4 / 5; max-height: 640px; position: relative; overflow: hidden; background: #E7E1D3">
+      <div class="hero-img-in" style="position: absolute; inset: 0; background: linear-gradient(160deg, #E9E3D6 0%, #D6CDBA 100%)"></div>
+      <span style="position: absolute; left: 20px; bottom: 20px; right: 20px; font-size: 12px; color: #5E5A52">[실제 수업 사진·짧은 영상 — 저채도, 세로 비율로 촬영]</span>
+    </div>
+    <div style="order: -1">
+      <p class="hx" style="margin: 0 0 16px; font-family: 'Cormorant Garamond', serif; font-style: italic; font-size: 19px; color: #7A5C2E">Mathematics &amp; Science</p>
+      <h1 class="hx d2" style="margin: 0; font-family: 'MaruBuri', serif; font-weight: 600; font-size: clamp(34px, 8.6vw, 80px); line-height: 1.3; letter-spacing: -0.03em">수학과 과학,<br>생각의 깊이를<br>가르칩니다</h1>
+      <p class="hx d3" style="margin: 20px 0 0; font-size: 16px; line-height: 1.75; color: #4A463F; max-width: 480px">송도 · 청라 · 시흥배곧 · 김포한강 · 산본<br>다섯 개 센터가 같은 기준으로 가르칩니다.</p>
+      <div class="hx d4" style="margin-top: 28px; display: flex; flex-wrap: wrap; gap: 8px">
+        <a href="#reserve" style="flex: 1 1 160px; display: flex; align-items: center; justify-content: center; height: 52px; padding: 0 20px; background: #1C1B19; color: #F6F3EC; text-decoration: none; font-size: 15px">진단 테스트 예약</a>
+        <a href="#centers" style="flex: 1 1 160px; display: flex; align-items: center; justify-content: center; gap: 8px; height: 52px; padding: 0 20px; border: 1px solid #1C1B19; text-decoration: none; font-size: 15px">가까운 센터 찾기 <span aria-hidden="true">↓</span></a>
+      </div>
+    </div>
+  </section>
+
+  <section id="results" class="rv" style="background: #1C1B19; color: #F6F3EC">
+    <div class="wrap" style="padding-top: 56px; padding-bottom: 56px">
+      <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: end; gap: 16px; margin-bottom: 28px">
+        <div>
+          <p style="margin: 0; font-size: 12px; letter-spacing: 0.2em; color: #C9B48A">RESULTS</p>
+          <h2 style="margin: 10px 0 0; font-family: 'MaruBuri', serif; font-weight: 600; font-size: 26px; line-height: 1.4">{{year}} 합격 실적<br><span style="font-family: 'Pretendard', sans-serif; font-weight: 400; font-size: 15px; color: #CFC8B8">5개 센터 합산</span></h2>
+        </div>
+        <div role="tablist" aria-label="연도 선택" style="display: flex; gap: 6px">
+          <sc-for list="{{years}}" as="y" hint-placeholder-count="3">
+            <sc-if value="{{y.active}}" hint-placeholder-val="{{ false }}">
+              <button role="tab" aria-selected="true" onClick="{{y.pick}}" style="height: 40px; padding: 0 14px; border: 1px solid #F6F3EC; background: #F6F3EC; color: #1C1B19; font-size: 14px; cursor: pointer">{{y.label}}</button>
+            </sc-if>
+            <sc-if value="{{y.idle}}" hint-placeholder-val="{{ true }}">
+              <button role="tab" aria-selected="false" onClick="{{y.pick}}" style="height: 40px; padding: 0 14px; border: 1px solid #5E5A52; background: transparent; color: #CFC8B8; font-size: 14px; cursor: pointer">{{y.label}}</button>
+            </sc-if>
+          </sc-for>
+        </div>
+      </div>
+      <div class="stats" style="border-top: 1px solid #3A3833">
+        <div style="padding: 24px 12px 24px 0; border-bottom: 1px solid #3A3833"><p style="margin: 0; font-family: 'MaruBuri', serif; font-weight: 600; font-size: 40px">[00]</p><p style="margin: 6px 0 0; font-size: 14px; color: #CFC8B8">영재학교</p></div>
+        <div style="padding: 24px 0 24px 16px; border-bottom: 1px solid #3A3833; border-left: 1px solid #3A3833"><p style="margin: 0; font-family: 'MaruBuri', serif; font-weight: 600; font-size: 40px">[00]</p><p style="margin: 6px 0 0; font-size: 14px; color: #CFC8B8">과학고</p></div>
+        <div style="padding: 24px 12px 24px 0; border-bottom: 1px solid #3A3833"><p style="margin: 0; font-family: 'MaruBuri', serif; font-weight: 600; font-size: 40px">[00]</p><p style="margin: 6px 0 0; font-size: 14px; color: #CFC8B8">영재교육원</p></div>
+        <div style="padding: 24px 0 24px 16px; border-bottom: 1px solid #3A3833; border-left: 1px solid #3A3833"><p style="margin: 0; font-family: 'MaruBuri', serif; font-weight: 600; font-size: 40px">[00]</p><p style="margin: 6px 0 0; font-size: 14px; color: #CFC8B8">올림피아드 입상</p></div>
+      </div>
+      <p style="margin: 14px 0 0; font-size: 12px; line-height: 1.6; color: #A9A294">* 집계 기준: [2026학년도 최종 합격 · 송도·청라·시흥배곧·김포한강·산본 5개 센터 재원생]</p>
+      <a href="#results-by-center" style="display: inline-flex; align-items: center; height: 44px; margin-top: 4px; color: #F6F3EC; font-size: 14px">센터별 실적 보기 →</a>
+    </div>
+  </section>
+
+  <section id="centers" class="wrap rv" style="padding-top: 64px; padding-bottom: 64px">
+    <p style="margin: 0; font-size: 12px; letter-spacing: 0.2em; color: #7A5C2E">CENTERS</p>
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin: 10px 0 20px">
+      <h2 style="margin: 0; font-family: 'MaruBuri', serif; font-weight: 600; font-size: 28px">센터 선택</h2>
+      <button type="button" style="display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border: 1px solid #BDB5A3; background: transparent; font-size: 14px; cursor: pointer; color: #1C1B19">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#7A5C2E" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path></svg>내 위치에서 가까운 센터
+      </button>
+    </div>
+    <div class="centers" style="border-top: 1px solid #1C1B19">
+      <sc-for list="{{centers}}" as="c" hint-placeholder-count="5">
+        <a href="Center.dc.html" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 76px; padding: 16px 4px; border-bottom: 1px solid #D9D3C5; text-decoration: none">
+          <div>
+            <p style="margin: 0; font-family: 'MaruBuri', serif; font-weight: 600; font-size: 21px">{{c.name}}</p>
+            <p style="margin: 4px 0 0; font-size: 13px; color: #5E5A52">수학 · 과학 · [동 이름]</p>
+          </div>
+          <span aria-hidden="true" style="font-size: 20px; color: #7A5C2E">→</span>
+        </a>
+      </sc-for>
+    </div>
+  </section>
+
+  <section class="rv" style="background: #EDE8DC">
+    <div class="wrap" style="padding-top: 64px; padding-bottom: 64px">
+      <p style="margin: 0; font-size: 12px; letter-spacing: 0.2em; color: #7A5C2E">PROGRAM</p>
+      <h2 style="margin: 10px 0 24px; font-family: 'MaruBuri', serif; font-weight: 600; font-size: 28px">두 과목에 집중합니다</h2>
+      <div class="prog">
+        <article style="background: #F6F3EC; padding: 28px 24px">
+          <p style="margin: 0; font-family: 'Cormorant Garamond', serif; font-style: italic; font-size: 20px; color: #7A5C2E">Mathematics</p>
+          <h3 style="margin: 6px 0 12px; font-family: 'MaruBuri', serif; font-weight: 600; font-size: 24px">수학</h3>
+          <p style="margin: 0; font-size: 15px; line-height: 1.75; color: #4A463F">[수학 프로그램 소개 2–3줄 — 사고력 · 심화 · 영재학교 대비]</p>
+        </article>
+        <article style="background: #F6F3EC; padding: 28px 24px">
+          <p style="margin: 0; font-family: 'Cormorant Garamond', serif; font-style: italic; font-size: 20px; color: #7A5C2E">Science</p>
+          <h3 style="margin: 6px 0 12px; font-family: 'MaruBuri', serif; font-weight: 600; font-size: 24px">과학</h3>
+          <p style="margin: 0; font-size: 15px; line-height: 1.75; color: #4A463F">[과학 프로그램 소개 2–3줄 — 실험탐구 · 내신 · 과학고 대비]</p>
+        </article>
+      </div>
+      <h3 style="margin: 40px 0 12px; font-size: 15px; font-weight: 500; color: #7A5C2E">목표별 트랙</h3>
+      <ul style="list-style: none; margin: 0; padding: 0; border-top: 1px solid #1C1B19">
+        <li style="padding: 18px 0; border-bottom: 1px solid #D9D3C5"><p style="margin: 0; font-family: 'MaruBuri', serif; font-weight: 600; font-size: 19px">영재학교 · 과학고</p><p style="margin: 6px 0 0; font-size: 14px; line-height: 1.7; color: #4A463F">[심화 · 경시 · 서류 · 면접까지 이어지는 과정 한 줄]</p></li>
+        <li style="padding: 18px 0; border-bottom: 1px solid #D9D3C5"><p style="margin: 0; font-family: 'MaruBuri', serif; font-weight: 600; font-size: 19px">영재교육원 · 올림피아드</p><p style="margin: 6px 0 0; font-size: 14px; line-height: 1.7; color: #4A463F">[초등 고학년 ~ 중등 사고력 · 경시 과정 한 줄]</p></li>
+        <li style="padding: 18px 0; border-bottom: 1px solid #D9D3C5"><p style="margin: 0; font-family: 'MaruBuri', serif; font-weight: 600; font-size: 19px">내신 최상위</p><p style="margin: 6px 0 0; font-size: 14px; line-height: 1.7; color: #4A463F">[지역 학교별 기출 분석 기반 내신 과정 한 줄]</p></li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="process" class="wrap rv" style="padding-top: 64px; padding-bottom: 16px">
+    <p style="margin: 0; font-size: 12px; letter-spacing: 0.2em; color: #7A5C2E">ADMISSION</p>
+    <h2 style="margin: 10px 0 24px; font-family: 'MaruBuri', serif; font-weight: 600; font-size: 28px">입학 절차</h2>
+    <ol style="list-style: none; margin: 0; padding: 0; display: grid; gap: 0">
+      <li style="display: grid; grid-template-columns: 48px 1fr; gap: 12px; padding: 16px 0; border-top: 1px solid #1C1B19"><span style="font-family: 'Cormorant Garamond', serif; font-size: 28px; line-height: 1; color: #7A5C2E">01</span><div><p style="margin: 0; font-size: 17px; font-weight: 500">온라인 예약</p><p style="margin: 4px 0 0; font-size: 14px; color: #5E5A52">회원가입 없이 센터 · 날짜 선택</p></div></li>
+      <li style="display: grid; grid-template-columns: 48px 1fr; gap: 12px; padding: 16px 0; border-top: 1px solid #D9D3C5"><span style="font-family: 'Cormorant Garamond', serif; font-size: 28px; line-height: 1; color: #7A5C2E">02</span><div><p style="margin: 0; font-size: 17px; font-weight: 500">진단 테스트</p><p style="margin: 4px 0 0; font-size: 14px; color: #5E5A52">[수학 · 과학 진단 방식 · 소요 시간]</p></div></li>
+      <li style="display: grid; grid-template-columns: 48px 1fr; gap: 12px; padding: 16px 0; border-top: 1px solid #D9D3C5"><span style="font-family: 'Cormorant Garamond', serif; font-size: 28px; line-height: 1; color: #7A5C2E">03</span><div><p style="margin: 0; font-size: 17px; font-weight: 500">결과 상담 · 로드맵</p><p style="margin: 4px 0 0; font-size: 14px; color: #5E5A52">목표 학교와 학년에 맞춘 과정 안내</p></div></li>
+      <li style="display: grid; grid-template-columns: 48px 1fr; gap: 12px; padding: 16px 0; border-top: 1px solid #D9D3C5; border-bottom: 1px solid #D9D3C5"><span style="font-family: 'Cormorant Garamond', serif; font-size: 28px; line-height: 1; color: #7A5C2E">04</span><div><p style="margin: 0; font-size: 17px; font-weight: 500">반 배정 · 첫 수업</p><p style="margin: 4px 0 0; font-size: 14px; color: #5E5A52">[등원 안내 방식]</p></div></li>
+    </ol>
+  </section>
+
+  <section id="events" class="wrap rv" style="padding-top: 64px; padding-bottom: 48px">
+    <p style="margin: 0; font-size: 12px; letter-spacing: 0.2em; color: #7A5C2E">BRIEFING</p>
+    <h2 style="margin: 10px 0 20px; font-family: 'MaruBuri', serif; font-weight: 600; font-size: 28px">설명회 일정</h2>
+    <ul style="list-style: none; margin: 0; padding: 0; border-top: 1px solid #1C1B19">
+      <li style="padding: 18px 0; border-bottom: 1px solid #D9D3C5"><p style="margin: 0; font-size: 13px; color: #7A5C2E">통합 · [날짜 시간]</p><p style="margin: 4px 0 0; font-size: 17px; font-weight: 500">[설명회 제목]</p></li>
+      <li style="padding: 18px 0; border-bottom: 1px solid #D9D3C5"><p style="margin: 0; font-size: 13px; color: #7A5C2E">송도센터 · [날짜 시간]</p><p style="margin: 4px 0 0; font-size: 17px; font-weight: 500">[설명회 제목]</p></li>
+      <li style="padding: 18px 0; border-bottom: 1px solid #D9D3C5"><p style="margin: 0; font-size: 13px; color: #7A5C2E">산본센터 · [날짜 시간]</p><p style="margin: 4px 0 0; font-size: 17px; font-weight: 500">[설명회 제목]</p></li>
+    </ul>
+  </section>
+
+  <section class="rv" style="padding-top: 24px; padding-bottom: 64px">
+    <div class="wrap">
+      <h2 style="margin: 0 0 20px; font-family: 'MaruBuri', serif; font-weight: 600; font-size: 28px">수강후기</h2>
+      <div class="hscroll">
+        <figure style="margin: 0; background: #FFFFFF; padding: 24px; border: 1px solid #E4DED1"><blockquote style="margin: 0; font-family: 'MaruBuri', serif; font-size: 17px; line-height: 1.7">[승인된 실제 후기]</blockquote><figcaption style="margin-top: 14px; font-size: 13px; color: #5E5A52">[센터 · 학교 · 학년]</figcaption></figure>
+        <figure style="margin: 0; background: #FFFFFF; padding: 24px; border: 1px solid #E4DED1"><blockquote style="margin: 0; font-family: 'MaruBuri', serif; font-size: 17px; line-height: 1.7">[승인된 실제 후기]</blockquote><figcaption style="margin-top: 14px; font-size: 13px; color: #5E5A52">[센터 · 학교 · 학년]</figcaption></figure>
+        <figure style="margin: 0; background: #FFFFFF; padding: 24px; border: 1px solid #E4DED1"><blockquote style="margin: 0; font-family: 'MaruBuri', serif; font-size: 17px; line-height: 1.7">[승인된 실제 후기]</blockquote><figcaption style="margin-top: 14px; font-size: 13px; color: #5E5A52">[센터 · 학교 · 학년]</figcaption></figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="reserve" class="rv" style="background: #EDE8DC">
+    <div class="wrap" style="padding-top: 64px; padding-bottom: 64px">
+      <p style="margin: 0; font-size: 12px; letter-spacing: 0.2em; color: #7A5C2E">RESERVATION</p>
+      <h2 style="margin: 10px 0 8px; font-family: 'MaruBuri', serif; font-weight: 600; font-size: 28px">진단 테스트 · 상담 예약</h2>
+      <p style="margin: 0 0 28px; font-size: 15px; line-height: 1.7; color: #4A463F">회원가입 없이 예약할 수 있습니다. 센터에서 확인 후 확정 연락을 드립니다.</p>
+      <form class="form">
+        <label class="full" style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #4A463F">예약 종류<select style="height: 52px; padding: 0 14px; border: 1px solid #BDB5A3; background: #F6F3EC; font-size: 16px"><option>진단 테스트</option><option>상담</option><option>설명회 참석</option></select></label>
+        <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #4A463F">센터<select style="height: 52px; padding: 0 14px; border: 1px solid #BDB5A3; background: #F6F3EC; font-size: 16px"><option>송도센터</option><option>청라센터</option><option>시흥배곧센터</option><option>김포한강센터</option><option>산본센터</option></select></label>
+        <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #4A463F">과목<select style="height: 52px; padding: 0 14px; border: 1px solid #BDB5A3; background: #F6F3EC; font-size: 16px"><option>수학</option><option>과학</option><option>수학 · 과학 모두</option></select></label>
+        <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #4A463F">학생 이름<input type="text" autocomplete="off" style="height: 52px; padding: 0 14px; border: 1px solid #BDB5A3; background: #F6F3EC; font-size: 16px"></input></label>
+        <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #4A463F">학교 · 학년<input type="text" style="height: 52px; padding: 0 14px; border: 1px solid #BDB5A3; background: #F6F3EC; font-size: 16px"></input></label>
+        <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #4A463F">학부모 연락처<input type="tel" inputmode="tel" autocomplete="tel" style="height: 52px; padding: 0 14px; border: 1px solid #BDB5A3; background: #F6F3EC; font-size: 16px"></input></label>
+        <label style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #4A463F">희망 날짜<input type="date" style="height: 52px; padding: 0 14px; border: 1px solid #BDB5A3; background: #F6F3EC; font-size: 16px"></input></label>
+        <label class="full" style="display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #4A463F">희망 시간<select style="height: 52px; padding: 0 14px; border: 1px solid #BDB5A3; background: #F6F3EC; font-size: 16px"><option>평일 14:00 – 16:00</option><option>평일 16:00 – 18:00</option><option>평일 18:00 – 20:00</option><option>토요일 오전</option><option>토요일 오후</option></select></label>
+        <label class="full" style="display: flex; gap: 10px; align-items: center; min-height: 44px; font-size: 14px; color: #4A463F"><input type="checkbox" style="width: 22px; height: 22px"></input><span>개인정보 수집·이용 동의 (필수)<br><span style="font-size: 12px; color: #5E5A52">수집 주체: 선택한 센터의 법인 · <a href="#privacy" style="color: #5E5A52">내용 보기</a></span></span></label>
+        <button class="full" type="button" style="height: 56px; background: #1C1B19; color: #F6F3EC; border: 0; font-size: 16px; cursor: pointer">예약하기</button>
+      </form>
+    </div>
+  </section>
+
+  <footer style="background: #1C1B19; color: #CFC8B8">
+    <div class="wrap" style="padding-top: 40px; padding-bottom: 40px; font-size: 13px; line-height: 1.9">
+      <p style="margin: 0 0 10px; font-family: 'Cormorant Garamond', serif; font-size: 24px; letter-spacing: 0.18em; color: #F6F3EC">WEIZ</p>
+      <p style="margin: 0 0 12px">사이트 운영: [운영 주체 법인명] · [대표자] · [사업자등록번호]</p>
+      <sc-for list="{{centers}}" as="c" hint-placeholder-count="5">
+        <details style="border-top: 1px solid #3A3833">
+          <summary style="min-height: 44px; display: flex; align-items: center; cursor: pointer; color: #F6F3EC">{{c.name}} 사업자 정보</summary>
+          <p style="margin: 0 0 12px">[법인명] · 대표 [대표자] · 사업자 [000-00-00000] · 학원 등록 [제0000호] · [주소] · [전화]</p>
+        </details>
+      </sc-for>
+      <p style="margin: 12px 0 0"><a href="#privacy" style="color: #F6F3EC">개인정보처리방침</a></p>
+    </div>
+  </footer>
+
+  <div class="mob" style="position: sticky; bottom: 0; z-index: 20; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: #F6F3EC; border-top: 1px solid #D9D3C5; padding-bottom: env(safe-area-inset-bottom)">
+    <a href="#centers" style="height: 56px; display: flex; align-items: center; justify-content: center; text-decoration: none; font-size: 14px; border-right: 1px solid #D9D3C5">센터 전화</a>
+    <a href="#kakao" style="height: 56px; display: flex; align-items: center; justify-content: center; text-decoration: none; font-size: 14px; border-right: 1px solid #D9D3C5">카카오톡</a>
+    <a href="#reserve" style="height: 56px; display: flex; align-items: center; justify-content: center; text-decoration: none; font-size: 14px; background: #1C1B19; color: #F6F3EC">예약하기</a>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":6200}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { menuOpen: false, year: '2026' }; }
+  componentDidMount() {
+    try {
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) this.setState({ moOn: false, reduced: true });
+    } catch (e) {}
+  }
+  componentWillUnmount() { clearTimeout(this._t); }
+  replayMotion() {
+    clearTimeout(this._t);
+    this.setState({ moOn: false });
+    this._t = setTimeout(() => this.setState({ moOn: true }), 60);
+  }
+  renderVals() {
+    const years = ['2026', '2025', '2024'].map((y) => ({
+      label: y, pick: () => this.setState({ year: y }), active: y === this.state.year, idle: y !== this.state.year
+    }));
+    const centers = ['송도센터', '청라센터', '시흥배곧센터', '김포한강센터', '산본센터'].map((name) => ({ name }));
+    return {
+      mo: this.state.moOn === false ? '' : 'mo', replay: () => this.replayMotion(), reducedNote: !!this.state.reduced && this.state.moOn === false,
+      menuOpen: this.state.menuOpen,
+      toggleMenu: () => this.setState({ menuOpen: !this.state.menuOpen }),
+      years, centers, year: this.state.year
+    };
+  }
+}
+</script>
+</body>
+</html>
