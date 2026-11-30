@@ -269,6 +269,42 @@ const budgetCases = [
     expect: [],
   },
   {
+    name: '첫 화면 이미지(fetchpriority=high)가 크면 실패',
+    files: { 'index.html': '<img src="/img/hero.jpg" fetchpriority="high" alt="">', 'img/hero.jpg': BIG.repeat(2) },
+    expect: ['첫 화면 이미지'],
+  },
+  {
+    name: '첫 화면 이미지 preload 의 srcset 후보 하나라도 크면 실패',
+    files: {
+      'index.html': '<link rel="preload" as="image" type="image/avif" imagesrcset="/img/h-400.avif 400w, /img/h-800.avif 800w">',
+      'img/h-400.avif': 'x'.repeat(5 * 1024),
+      'img/h-800.avif': BIG.repeat(2),
+    },
+    expect: ['첫 화면 이미지'],
+  },
+  {
+    name: '작은 첫 화면 이미지(휴대폰판·PC판 preload 2개)는 통과, 외부 주소는 재지 않음',
+    files: {
+      'index.html':
+        '<link rel="preload" as="image" imagesrcset="/img/t-400.avif 400w" media="not all and (min-width: 768px)">' +
+        '<link rel="preload" as="image" imagesrcset="/img/w-800.avif 800w" media="(min-width: 768px)">' +
+        '<img src="https://example.com/cover.jpg" fetchpriority="high" alt="">',
+      'img/t-400.avif': 'x'.repeat(5 * 1024),
+      'img/w-800.avif': 'x'.repeat(9 * 1024),
+    },
+    expect: [],
+  },
+  {
+    name: '이미지 preload 3개는 실패',
+    files: {
+      'index.html': '<link rel="preload" as="image" href="/img/a.avif"><link rel="preload" as="image" href="/img/b.avif"><link rel="preload" as="image" href="/img/c.avif">',
+      'img/a.avif': 'x',
+      'img/b.avif': 'x',
+      'img/c.avif': 'x',
+    },
+    expect: ['이미지 preload 3개'],
+  },
+  {
     name: 'CSS 에서 안 쓰는 글꼴 파일(통글꼴 원본)이 배포되면 실패',
     files: { 'index.html': '<p>x</p>', 'fonts/Pretendard-Regular.woff2': 'x', '_astro/s.css': 'body{}' },
     expect: ['CSS 에서 쓰지 않는 글꼴'],

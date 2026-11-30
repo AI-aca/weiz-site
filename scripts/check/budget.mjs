@@ -5,10 +5,15 @@
  *    동적 import(import('…'))로 나중에 받는 파일은 넣지 않는다. 관리자(/admin)는 방문자 화면이 아니라 제외.
  * 2) preload 글꼴: <link rel="preload" as="font"> 개수와 파일 용량 합.
  * 3) dist/fonts 의 글꼴 파일이 모두 CSS 에서 쓰이는지(원본 통글꼴이 배포에 섞이지 않게).
+ * 4) 첫 화면 이미지(LCP 후보): <link rel="preload" as="image"> 의 href·imagesrcset 과 <img fetchpriority="high"> 의 src·srcset 이
+ *    가리키는 사이트 안 파일 하나하나의 용량, 그리고 이미지 preload 개수. 외부 주소(글 대표 이미지 등 Storage)는 재지 않는다.
  *
  * 상한 근거(2026-11-30 측정, PR 설명 참고): 첫 화면 JS 최대 15.8KB(센터 메인), 통합 메인 13.7KB
  *   → 상한 25KB(docs/09 목표 50KB 보다 낮게 두어 다시 커지는 것을 일찍 잡고, 작은 기능 추가 여유 약 9KB).
  * preload 글꼴 14.3KB(마루부리 k0 조각) → 상한 24KB(첫 화면 제목 글자가 늘어도 여유, 통글꼴 0.9MB 는 바로 걸림).
+ * 첫 화면 이미지(2026-11-30 디자인 A, npm run images): 가장 큰 파일 12.7KB(통합 메인 세로판 770px WebP)
+ *   → 파일당 상한 60KB(2배 해상도 원본을 받아 다시 만들어도 들어갈 여유, 원본 JPG 0.5MB 를 그대로 쓰면 바로 걸림).
+ *   이미지 preload 는 휴대폰판·PC판(media 로 하나만 받음) 2개까지.
  */
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -18,6 +23,8 @@ export const BUDGET = {
   firstScreenJsGzip: 25 * 1024,
   preloadFontBytes: 24 * 1024,
   preloadFontCount: 1,
+  firstScreenImageBytes: 60 * 1024,
+  preloadImageCount: 2,
 };
 
 const FIX = {
@@ -33,6 +40,12 @@ const FIX = {
   fontCount:
     '글꼴 preload 는 첫 화면 제목용 마루부리 조각 1개만 둡니다(docs/09). 나머지 글꼴은 font-display: swap 으로 필요할 때 받습니다.',
   fontMissing: 'preload 한 글꼴 파일이 dist 에 없습니다. 조각 이름이 바뀌었으면 src/layouts/Base.astro 의 href 를 고치세요(npm run fonts 출력 참고).',
+  image:
+    '첫 화면 이미지가 너무 큽니다. 첫 화면 이미지는 LCP(가장 큰 그림이 보이는 시간)를 정하므로 느린 4G 에서 2.5초 안에 보이려면 작아야 합니다(docs/09). ' +
+    '원본을 직접 쓰지 말고 npm run images(scripts/images.mjs)로 화면 크기에 맞춰 자른 AVIF·WebP 와 srcset 을 쓰세요(src/components/common/Picture.astro).',
+  imageCount:
+    '이미지 preload 가 너무 많습니다. preload 는 다른 자원보다 먼저 받으므로 첫 화면 정물 하나(휴대폰판·PC판을 media 로 나눠 2개)만 두세요(src/components/common/ImagePreload.astro).',
+  imageMissing: '첫 화면 이미지 파일이 dist 에 없습니다. npm run images 를 실행했는지, 주소가 맞는지 확인하세요.',
   fontUnused:
     'CSS 에서 쓰지 않는 글꼴 파일이 배포됩니다(통글꼴 원본이 public 에 들어갔을 수 있음). ' +
     '원본은 fonts/source 에 두고, 배포용 조각은 npm run fonts 로 public/fonts/subset 에 만드세요.',
@@ -81,6 +94,39 @@ export function preloadFonts(html) {
     if (href) out.push(href[1]);
   }
   return out;
+}
+
+/** srcset 문자열의 주소들 */
+function srcsetUrls(value) {
+  return value
+    .split(',')
+    .map((part) => part.trim().split(/\s+/)[0])
+    .filter(Boolean);
+}
+
+/** 첫 화면 이미지: { preloads: 이미지 preload 개수, urls: 가리키는 주소 목록 } */
+export function firstScreenImages(html) {
+  const urls = [];
+  let preloads = 0;
+  const attr = (tag, name) => new RegExp(`(?:^|\\s)${name}\\s*=\\s*["']([^"']*)["']`, 'i').exec(tag)?.[1] ?? null;
+  for (const m of html.matchAll(/<link\b[^>]*>/gi)) {
+    const tag = m[0];
+    if (!/\brel\s*=\s*["']?preload/i.test(tag) || !/\bas\s*=\s*["']?image/i.test(tag)) continue;
+    preloads += 1;
+    const href = attr(tag, 'href');
+    if (href) urls.push(href);
+    const set = attr(tag, 'imagesrcset');
+    if (set) urls.push(...srcsetUrls(set));
+  }
+  for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
+    const tag = m[0];
+    if (!/\bfetchpriority\s*=\s*["']?high/i.test(tag)) continue;
+    const src = attr(tag, 'src');
+    if (src) urls.push(src);
+    const set = attr(tag, 'srcset');
+    if (set) urls.push(...srcsetUrls(set));
+  }
+  return { preloads, urls: [...new Set(urls)] };
 }
 
 function resolveUrl(from, spec) {
@@ -156,7 +202,25 @@ export async function checkBudget(distDir, budget = BUDGET) {
       if (!s) findings.push({ file: url, message: `preload 글꼴 ${href} 없음. ${FIX.fontMissing}` });
       else fontBytes += s.size;
     }
-    pages.push({ url, js: js.total, fontBytes, fontCount: fonts.length });
+    const images = firstScreenImages(html);
+    let imageMax = 0;
+    for (const href of images.urls) {
+      const u = resolveUrl(url, href);
+      if (!u) continue; // 외부 주소(글 대표 이미지 등)
+      const s = await stat(path.join(distDir, ...u.split('/').filter(Boolean))).catch(() => null);
+      if (!s) {
+        findings.push({ file: url, message: `첫 화면 이미지 ${href} 없음. ${FIX.imageMissing}` });
+        continue;
+      }
+      imageMax = Math.max(imageMax, s.size);
+      if (s.size > budget.firstScreenImageBytes) {
+        findings.push({ file: url, message: `첫 화면 이미지 ${href} ${kb(s.size)} > 상한 ${kb(budget.firstScreenImageBytes)}. ${FIX.image}` });
+      }
+    }
+    if (images.preloads > budget.preloadImageCount) {
+      findings.push({ file: url, message: `이미지 preload ${images.preloads}개 > 상한 ${budget.preloadImageCount}개. ${FIX.imageCount}` });
+    }
+    pages.push({ url, js: js.total, fontBytes, fontCount: fonts.length, imageMax });
     if (js.total > budget.firstScreenJsGzip) {
       const top = [...js.files].sort((a, b) => b.gzip - a.gzip).slice(0, 5).map((f) => `${f.url} ${kb(f.gzip)}`).join(', ');
       findings.push({ file: url, message: `첫 화면 JS ${kb(js.total)} gzip > 상한 ${kb(budget.firstScreenJsGzip)}. ${FIX.js} 큰 파일: ${top}` });
