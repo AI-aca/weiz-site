@@ -192,12 +192,15 @@ test('404: 아직 빌드되지 않은 글 주소 → 대체 주소', async () =>
   await context.close();
 });
 
-test('통합 메인: 수강후기 없음, 입시정보(프로그램 다음·입학 절차 앞)·통합 공지, 상단 메뉴 입시정보', async () => {
+test('통합 메인: 수강후기 없음, 디자인 A 순서(프로그램 → 입학 절차 → 입시정보), 통합 공지 한 줄, 상단 메뉴 입시정보', async () => {
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/', width);
     const ids = await page.evaluate(() => [...document.querySelectorAll('main > section[id], main section[id]')].map((s) => s.id));
     assert.ok(!ids.includes('reviews'));
-    assert.ok(ids.indexOf('program') < ids.indexOf('admission') && ids.indexOf('admission') < ids.indexOf('process'), ids.join(','));
+    assert.ok(ids.indexOf('notices') < ids.indexOf('brand'), ids.join(','));
+    assert.ok(ids.indexOf('program') < ids.indexOf('process') && ids.indexOf('process') < ids.indexOf('admission') && ids.indexOf('admission') < ids.indexOf('reserve'), ids.join(','));
+    // 대표 이미지가 없는 입시정보 글은 기본 정물(입시정보 P1)
+    assert.ok((await page.locator('#admission picture[data-slot="fallback"]:not([hidden]) img').first().getAttribute('src'))?.includes('/img/post-admission-'));
     assert.equal(await page.locator('#admission').isVisible(), true);
     assert.deepEqual(await page.locator('#admission [data-slot="title"]').allTextContents(), ['[가짜] 영재학교 입시정보', '[가짜] 과학고 입시정보']);
     assert.deepEqual(await page.locator('#notices [data-slot="title"]').allTextContents(), ['[가짜] 통합 공지']);
