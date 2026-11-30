@@ -11,12 +11,16 @@ test('관리자·404 를 빼고 끝 슬래시 절대 주소로 정렬한다', ()
   assert.deepEqual(urls, ['https://example.com/', 'https://example.com/events/', 'https://example.com/songdo/']);
 });
 
-test('?id= 로 채우는 글 상세 껍데기(view/)를 뺀다', () => {
+test('?no= 로 채우는 글 대체 주소(view/)와 RSS 파일을 빼고 글 페이지는 넣는다', () => {
   const urls = sitemapUrls(
-    ['songdo/news/', 'songdo/news/view/', 'songdo/courses/view/', 'songdo/exams/view/', 'reviews/'],
+    ['songdo/stories/', 'songdo/stories/view/', 'songdo/stories/12/', 'admission/view/', 'notices/3/', 'rss.xml', 'songdo/rss.xml'],
     'https://example.com',
   );
-  assert.deepEqual(urls, ['https://example.com/reviews/', 'https://example.com/songdo/news/']);
+  assert.deepEqual(urls, [
+    'https://example.com/notices/3/',
+    'https://example.com/songdo/stories/',
+    'https://example.com/songdo/stories/12/',
+  ]);
 });
 
 test('XML 특수문자를 이스케이프한다', () => {
