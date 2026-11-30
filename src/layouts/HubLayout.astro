@@ -4,6 +4,7 @@
  * 통합 메인처럼 같은 페이지에 예약 양식이 있으면 reserveHref="#reserve" 를 넘긴다.
  */
 import Base from './Base.astro';
+import type { SeoExtra } from '../components/seo/schema';
 import SiteHeader from '../components/common/SiteHeader.astro';
 import Footer from '../components/common/Footer.astro';
 import BottomBar from '../components/common/BottomBar.astro';
@@ -13,13 +14,15 @@ interface Props {
   title: string;
   description: string;
   reserveHref?: string;
+  /** 글 페이지의 공유 메타(대표 이미지 등) */
+  seo?: SeoExtra;
 }
 
-const { title, description, reserveHref = '/reserve/' } = Astro.props;
+const { title, description, reserveHref = '/reserve/', seo } = Astro.props;
 const centers = await getCenters();
 ---
 
-<Base title={title} description={description}>
+<Base title={title} description={description} seo={seo}>
   <slot name="head" slot="head" />
   <SiteHeader reserveHref={reserveHref} />
   <main id="main">

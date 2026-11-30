@@ -1,0 +1,44 @@
+---
+/**
+ * 센터 글 목록 페이지 본문: 센터 이야기(/{center}/stories/, 카드 · 분류 거르기) · 공지사항(/{center}/notices/, 줄 · 통합 공지 포함).
+ */
+import CenterSubPage from './CenterSubPage.astro';
+import PostList from '../posts/PostList.astro';
+import type { Center } from '../../lib/centers';
+import { POST_TYPE_LABEL, STORY_CATEGORIES } from '../../lib/posts';
+import { builtIds, builtList } from '../../lib/posts-build';
+import type { Scope } from '../../lib/posts-data';
+
+interface Props {
+  center: Center;
+  type: 'story' | 'notice';
+}
+
+const { center, type } = Astro.props;
+const scope: Scope = type === 'story' ? { type, centerId: center.id } : { type, centerId: center.id, withHub: true };
+const initial = await builtList(scope);
+const built = await builtIds();
+const label = POST_TYPE_LABEL[type];
+const description =
+  type === 'story'
+    ? `${center.name}의 내신분석·내신 우수자·수업 모습·행사 소식입니다.`
+    : `${center.name}와 5개 센터 통합 공지사항입니다.`;
+---
+
+<CenterSubPage
+  center={center}
+  pageTitle={label}
+  heading={label}
+  description={description}
+  chip={type === 'story' ? 'stories' : 'notice'}
+>
+  <PostList
+    scope={scope}
+    initial={initial}
+    built={built}
+    layout={type === 'story' ? 'cards' : 'rows'}
+    label={label}
+    categories={type === 'story' ? STORY_CATEGORIES : []}
+    emptyText="등록된 글이 없습니다."
+  />
+</CenterSubPage>

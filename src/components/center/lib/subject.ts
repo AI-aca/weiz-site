@@ -1,5 +1,5 @@
 /**
- * 로드맵과 수강신청의 과목 탭이 같은 상태를 쓰게 하는 작은 저장소(docs/05 3절).
+ * 같은 페이지의 과목 탭(로드맵)이 한 상태를 쓰게 하는 작은 저장소(docs/05 3절).
  * 탭 마크업은 SubjectTabs.astro, 상태를 받는 쪽은 onSubject() 로 구독한다.
  */
 import type { Subject } from './format';

@@ -19,20 +19,6 @@ export const INQUIRY_KIND: readonly Option[] = [
   { value: 'event', label: '설명회' },
 ];
 
-export const APPLICATION_STATUS: readonly Option[] = [
-  { value: 'new', label: '새 신청' },
-  { value: 'confirmed', label: '확정' },
-  { value: 'waitlist', label: '대기' },
-  { value: 'canceled', label: '취소' },
-];
-
-export const COURSE_STATUS: readonly Option[] = [
-  { value: 'open', label: '모집중' },
-  { value: 'closing', label: '마감임박' },
-  { value: 'waitlist', label: '대기' },
-  { value: 'closed', label: '마감' },
-];
-
 export const SUBJECT: readonly Option[] = [
   { value: 'math', label: '수학' },
   { value: 'science', label: '과학' },

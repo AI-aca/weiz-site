@@ -1,0 +1,126 @@
+---
+/**
+ * 공지사항(#notice, 교차 바탕, 원장님 결정 2026-11-30): 이 센터 + 통합 공지 최근 3개(상단 고정 먼저).
+ * 빌드 때 읽은 글을 먼저 그리고, 화면에 가까워지면 최신을 다시 조회한다. 글이 0건이면 칸과 칩을 감춘다.
+ */
+import PostRow from '../posts/PostRow.astro';
+import type { Center } from '../../lib/centers';
+import { listPath, postHref } from '../../lib/posts';
+import { builtIds, builtList } from '../../lib/posts-build';
+
+interface Props {
+  center: Pick<Center, 'id' | 'name'>;
+}
+
+const { center } = Astro.props;
+const LIMIT = 3;
+const initial = (await builtList({ type: 'notice', centerId: center.id, withHub: true })).slice(0, LIMIT);
+const built = await builtIds();
+const builtSet = new Set(built);
+---
+
+<section
+  id="notice"
+  class="notice"
+  aria-labelledby="notice-title"
+  data-center-notices={center.id}
+  data-built={JSON.stringify(built)}
+  data-limit={LIMIT}
+  hidden={initial.length === 0}
+>
+  <div class="container notice__inner">
+    <header class="notice__head" data-motion="fade-up">
+      <p class="eyebrow">NOTICE</p>
+      <h2 id="notice-title" class="notice__title">공지사항</h2>
+    </header>
+    <ul class="notice__list" aria-label={`${center.name} 공지사항 최근 글`} data-list>
+      {initial.map((post) => <PostRow post={post} href={postHref(post, builtSet)} markHub />)}
+    </ul>
+    <a class="notice__more" href={listPath('notice', center.id)}>공지사항 전체 보기</a>
+  </div>
+  <template data-tpl="row"><PostRow /></template>
+</section>
+
+<script>
+  import { fetchPostPage } from '../../lib/posts-data';
+  import { fillRow, readBuilt } from '../posts/client';
+  import { showSection, whenNear } from './lib/dom';
+  import { afterFirstScreen } from '../../lib/lazy-data';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-center-notices]')) {
+    const centerId = root.dataset.centerNotices ?? '';
+    const limit = Number(root.dataset.limit ?? 3);
+    const built = readBuilt(root);
+    const list = root.querySelector<HTMLElement>('[data-list]')!;
+    const refresh = async () => {
+      const loaded = await fetchPostPage({ type: 'notice', centerId, withHub: true }, 0, limit);
+      if (!loaded.ok) return; // 조회를 못 하면 빌드 때 그린 대로 둔다.
+      list.replaceChildren(...loaded.data.rows.map((post) => fillRow(root, post, built, true)));
+      showSection(root, loaded.data.rows.length > 0);
+    };
+    if (root.hidden) void afterFirstScreen().then(refresh);
+    else whenNear(root, () => void refresh());
+  }
+</script>
+
+<style>
+  .notice {
+    background: var(--c-bg-alt);
+  }
+
+  .notice__inner {
+    padding-top: 56px;
+    padding-bottom: 56px;
+  }
+
+  .notice__head {
+    margin-bottom: 20px;
+  }
+
+  .notice__title {
+    margin-top: 10px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: var(--fs-h2);
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+  }
+
+  .notice__list {
+    list-style: none;
+    border-top: 1px solid var(--c-ink);
+  }
+
+  .notice__more {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--btn-h);
+    margin-top: 20px;
+    border: 1px solid var(--c-ink);
+    font-size: 15px;
+    text-decoration: none;
+  }
+
+  @media (min-width: 1024px) {
+    .notice__inner {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+      column-gap: 64px;
+      align-items: start;
+      padding-top: var(--section-y);
+      padding-bottom: var(--section-y);
+    }
+
+    .notice__list {
+      grid-column: 2;
+      grid-row: 1 / span 2;
+    }
+
+    .notice__more {
+      grid-column: 1;
+      grid-row: 2;
+      max-width: 240px;
+    }
+  }
+</style>

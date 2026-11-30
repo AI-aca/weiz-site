@@ -1,5 +1,8 @@
 ---
-/** 404 페이지(docs/12): 센터 바로가기 5개 + 홈 링크. */
+/**
+ * 404 페이지(docs/12): 센터 바로가기 5개 + 홈 링크.
+ * 글 주소(/songdo/stories/12/ 등)인데 정적 페이지가 아직 없으면(마지막 빌드 뒤 발행된 글) 같은 글의 대체 주소(…/view/?no=12)로 옮긴다.
+ */
 import HubLayout from '../layouts/HubLayout.astro';
 import PageHead from '../components/common/PageHead.astro';
 import Section from '../components/common/Section.astro';
@@ -28,7 +31,17 @@ const centers = await getCenters();
       <Button href="/" variant="secondary">처음 화면으로</Button>
     </div>
   </Section>
+  <div hidden data-post-fallback={JSON.stringify(centers.map((c) => c.id))}></div>
 </HubLayout>
+
+<script>
+  import { fallbackForMissing } from '../lib/posts';
+
+  const host = document.querySelector<HTMLElement>('[data-post-fallback]');
+  const ids = JSON.parse(host?.dataset.postFallback ?? '[]') as string[];
+  const target = fallbackForMissing(location.pathname, ids);
+  if (target) location.replace(target);
+</script>
 
 <style>
   .links {

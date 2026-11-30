@@ -1,5 +1,5 @@
 /**
- * 통합 영역(통합 메인 · /results · /events) 브라우저 조회와 표시용 계산.
+ * 통합 영역(통합 메인 · /results · /events) 브라우저 조회와 표시용 계산. 글(입시정보·공지)은 src/lib/posts-data.ts.
  *
  * - Supabase 클라이언트는 src/lib/supabase.ts 의 getSupabase() 만 쓴다(AGENTS.md 2절).
  *   supabase-js 는 첫 화면 JS 를 키우지 않도록 섹션이 화면에 가까워질 때 동적 import 한다(docs/09, src/lib/lazy-data.ts).
@@ -115,34 +115,6 @@ export async function fetchEvent(id: string): Promise<EventRow | null> {
     .maybeSingle();
   if (error || !data) return null;
   return toEvent(data);
-}
-
-export interface ReviewRow {
-  id: string;
-  center_id: string;
-  body: string;
-  author_display: string | null;
-}
-
-/** 통합 메인 대표 후기: is_featured · is_visible, 최근 등록 순 6개(docs/04 7절). */
-export async function fetchFeaturedReviews(): Promise<ReviewRow[]> {
-  const sb = await client();
-  if (!sb) return [];
-  const { data, error } = await sb
-    .from('reviews')
-    .select('id, center_id, body, author_display')
-    .eq('is_featured', true)
-    .eq('is_visible', true)
-    .order('created_at', { ascending: false })
-    .limit(6);
-  if (error || !data) return [];
-  return data.map((r) => ({
-    id: String(r.id),
-    center_id: String(r.center_id),
-    body: String(r.body),
-    author_display:
-      typeof r.author_display === 'string' && r.author_display.trim() !== '' ? r.author_display : null,
-  }));
 }
 
 // ── 계산 · 표시 ────────────────────────────────────────

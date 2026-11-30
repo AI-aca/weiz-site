@@ -1,0 +1,86 @@
+---
+/**
+ * 통합 메인 공지(#notices, 작게): 통합 공지 최근 3개 한 줄씩. 설명회 일정 다음에 둔다.
+ * 빌드 때 읽은 글을 먼저 그리고, 화면에 가까워지면 최신을 다시 조회한다. 글이 0건이면 칸을 감춘다.
+ */
+import PostRow from '../posts/PostRow.astro';
+import { listPath, postHref } from '../../lib/posts';
+import { builtIds, builtList } from '../../lib/posts-build';
+
+const LIMIT = 3;
+const initial = (await builtList({ type: 'notice', centerId: null })).slice(0, LIMIT);
+const built = await builtIds();
+const builtSet = new Set(built);
+---
+
+<section
+  id="notices"
+  class="container hub-notices"
+  aria-labelledby="hub-notices-title"
+  data-hub-notices
+  data-built={JSON.stringify(built)}
+  data-limit={LIMIT}
+  hidden={initial.length === 0}
+>
+  <div class="hub-notices__head">
+    <h2 id="hub-notices-title" class="hub-notices__title">공지사항</h2>
+    <a class="hub-notices__more" href={listPath('notice', null)}>전체 보기 <span aria-hidden="true">→</span></a>
+  </div>
+  <ul class="hub-notices__list" aria-label="통합 공지사항 최근 글" data-list>
+    {initial.map((post) => <PostRow post={post} href={postHref(post, builtSet)} />)}
+  </ul>
+  <template data-tpl="row"><PostRow /></template>
+</section>
+
+<script>
+  import { fetchPostPage } from '../../lib/posts-data';
+  import { fillRow, readBuilt } from '../posts/client';
+  import { afterFirstScreen } from '../../lib/lazy-data';
+  import { whenNear } from './hub-data';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-hub-notices]')) {
+    const limit = Number(root.dataset.limit ?? 3);
+    const built = readBuilt(root);
+    const list = root.querySelector<HTMLElement>('[data-list]')!;
+    const refresh = async () => {
+      const loaded = await fetchPostPage({ type: 'notice', centerId: null }, 0, limit);
+      if (!loaded.ok) return; // 조회를 못 하면 빌드 때 그린 대로 둔다.
+      list.replaceChildren(...loaded.data.rows.map((post) => fillRow(root, post, built, false)));
+      root.hidden = loaded.data.rows.length === 0;
+    };
+    if (root.hidden) void afterFirstScreen().then(refresh);
+    else whenNear(root, () => void refresh());
+  }
+</script>
+
+<style>
+  .hub-notices {
+    padding-bottom: var(--section-y);
+  }
+
+  .hub-notices__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--c-ink);
+  }
+
+  .hub-notices__title {
+    font-size: 17px;
+    font-weight: 600;
+  }
+
+  .hub-notices__more {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--tap);
+    font-size: 14px;
+  }
+
+  .hub-notices__list {
+    list-style: none;
+  }
+</style>

@@ -142,7 +142,20 @@ async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}
       const n = counts[table] ?? 0;
       return route.fulfill({ status: 200, headers: { ...CORS, 'content-range': `*/${n}` }, body: '' });
     }
-    if (method !== 'GET') return route.fulfill({ status: 204, body: '' });
+    if (method !== 'GET') {
+      // insert/update 뒤 .select().single(): 저장된 행 하나를 돌려준다(글쓰기 화면).
+      if ((req.headers()['accept'] ?? '').includes('vnd.pgrst.object')) {
+        const saved = {
+          id: Number(url.searchParams.get('id')?.replace(/^eq\./, '') ?? 501),
+          created_at: '2026-11-30T00:00:00Z',
+          updated_at: '2026-11-30T00:00:00Z',
+          published_at: body?.status === 'published' ? '2026-11-30T00:00:00Z' : null,
+          ...body,
+        };
+        return route.fulfill({ json: saved });
+      }
+      return route.fulfill({ status: 204, body: '' });
+    }
 
     let rows;
     if (table === 'admins') rows = admin ? [{ id: admin.id, name: admin.name, role: admin.role, center_id: admin.center_id }] : [];
@@ -150,7 +163,7 @@ async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}
     else rows = tables[table] ?? [];
 
     const idEq = url.searchParams.get('id')?.replace(/^eq\./, '');
-    if (idEq && table !== 'admins') rows = rows.filter((r) => r.id === idEq);
+    if (idEq && table !== 'admins') rows = rows.filter((r) => String(r.id) === idEq);
 
     const accept = req.headers()['accept'] ?? '';
     if (accept.includes('vnd.pgrst.object')) {
@@ -158,6 +171,14 @@ async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}
       return route.fulfill({ json: rows[0] });
     }
     return route.fulfill({ json: rows, headers: { 'content-range': `0-${Math.max(rows.length - 1, 0)}/${rows.length}` } });
+  });
+
+  await page.route(/\.supabase\.co\/storage\/v1\//, async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    log.push({ method: req.method(), table: 'storage', search: decodeURIComponent(url.pathname), body: null });
+    if (req.method() === 'DELETE') return route.fulfill({ json: [] });
+    return route.fulfill({ json: { Key: url.pathname.split('/object/')[1] ?? '' } });
   });
 
   await page.route(/\.supabase\.co\/functions\/v1\//, async (route) => {
@@ -218,13 +239,17 @@ async function main() {
   try {
     await scenario('센터 관리자 대시보드: 자기 센터 건수만 조회', async () => {
       const page = await newPage();
-      const log = await mock(page, ref, { admin: MANAGER, counts: { inquiries: 3, course_applications: 1 } });
+      const log = await mock(page, ref, { admin: MANAGER, counts: { inquiries: 3 } });
       await page.goto(`${BASE}/admin/`);
       await page.getByText('3건').waitFor();
-      await page.getByText('1건').waitFor();
+      assert.equal(await page.getByText('새 수강신청').count(), 0, '수강신청 건수가 남아 있습니다');
       const head = log.filter((l) => l.method === 'HEAD');
       assert.ok(head.find((l) => l.table === 'inquiries' && l.search.includes('center_id=eq.songdo')), '예약 건수 조회에 송도 필터가 없습니다');
-      assert.ok(head.find((l) => l.table === 'course_applications' && l.search.includes('courses.center_id=eq.songdo')), '수강신청 건수에 송도 필터가 없습니다');
+      assert.deepEqual(
+        await page.locator('.adm-nav a').allTextContents(),
+        ['대시보드', '예약함', '공지사항', '센터 이야기', '설명회', '합격 실적', '센터 정보'],
+        '센터 관리자 메뉴',
+      );
       assert.equal(await page.locator('[data-admin-scope]').isVisible(), false, '센터 관리자에게 센터 선택이 보입니다');
       assert.equal(await page.locator('.adm-nav a[href="/admin/accounts/"]').count(), 0, '센터 관리자 메뉴에 관리자 계정이 있습니다');
       await page.screenshot({ path: path.join(OUT, 'dashboard-manager-390.png'), fullPage: true });
@@ -291,79 +316,146 @@ async function main() {
       await page.getByText('권한이 없습니다').waitFor();
     });
 
-    await scenario('통합 관리자: 통합 공지 작성 시 center_id = null', async () => {
+    await scenario('통합 관리자: 통합 공지 임시저장 → center_id = null, status = draft', async () => {
       const page = await newPage();
-      const log = await mock(page, ref, { admin: OWNER, tables: { notices: [] } });
+      const log = await mock(page, ref, { admin: OWNER, tables: { posts: [] } });
       await page.goto(`${BASE}/admin/notices/`);
       await page.locator('[data-admin-scope]').waitFor({ state: 'visible' });
-      await page.getByText('등록된 공지가 없습니다.').waitFor();
-      await page.getByRole('button', { name: '새 공지' }).click();
-      const dialog = page.locator('dialog');
-      await dialog.getByLabel('센터').waitFor();
-      assert.equal(await dialog.getByLabel('센터').inputValue(), '');
-      await dialog.getByLabel('제목').fill('가짜 응답 시험 공지');
-      await dialog.locator('textarea').fill('본문');
-      await page.screenshot({ path: path.join(OUT, 'notice-new-owner-390.png') });
-      await checkScreen(page, '공지 작성', 390);
-      await dialog.getByRole('button', { name: '저장' }).click();
-      await page.getByText('저장했습니다.').waitFor();
-      const post = log.find((l) => l.method === 'POST' && l.table === 'notices');
-      assert.ok(post, '공지 저장 요청이 없습니다');
-      assert.equal(post.body.center_id, null);
-      assert.equal(post.body.title, '가짜 응답 시험 공지');
-      assert.equal(post.body.is_visible, true);
-    });
-
-    await scenario('센터 관리자: 공지 작성 시 자기 센터로 고정', async () => {
-      const page = await newPage();
-      const log = await mock(page, ref, { admin: MANAGER, tables: { notices: [] } });
-      await page.goto(`${BASE}/admin/notices/`);
-      await page.getByRole('button', { name: '새 공지' }).click();
-      const dialog = page.locator('dialog');
-      assert.equal(await dialog.getByLabel('센터').count(), 0, '센터 관리자에게 센터 선택이 보입니다');
-      await dialog.getByLabel('제목').fill('송도 공지');
-      await dialog.locator('textarea').fill('본문');
-      await dialog.getByRole('button', { name: '저장' }).click();
-      await page.getByText('저장했습니다.').waitFor();
-      const post = log.find((l) => l.method === 'POST' && l.table === 'notices');
-      assert.equal(post.body.center_id, 'songdo');
-    });
-
-    await scenario('후기 등록: 작성자 동의 체크 없으면 저장 안 됨', async () => {
-      const page = await newPage();
-      const log = await mock(page, ref, { admin: MANAGER, tables: { reviews: [] } });
-      await page.goto(`${BASE}/admin/reviews/`);
-      await page.getByRole('button', { name: '새 후기' }).click();
-      const dialog = page.locator('dialog');
-      await dialog.getByLabel('후기 본문').fill('시험용 본문');
-      await dialog.getByRole('button', { name: '저장' }).click();
-      await dialog.getByText('확인이 필요합니다').waitFor();
-      assert.equal(log.filter((l) => l.method === 'POST').length, 0);
-      await dialog.getByLabel('작성자 동의를 받았습니다.').check();
-      await dialog.getByRole('button', { name: '저장' }).click();
-      await page.getByText('저장했습니다.').waitFor();
-      assert.equal(log.filter((l) => l.method === 'POST' && l.table === 'reviews').length, 1);
-    });
-
-    await scenario('강좌 순서 바꾸기: 같은 과목 안에서 sort_order 재번호', async () => {
-      const page = await newPage();
-      const courses = [
-        { id: 'c1', center_id: 'songdo', subject: 'math', title: '강좌 가', status: 'open', sort_order: 0, is_visible: true },
-        { id: 'c2', center_id: 'songdo', subject: 'math', title: '강좌 나', status: 'closed', sort_order: 0, is_visible: true },
-        { id: 'c3', center_id: 'songdo', subject: 'science', title: '강좌 다', status: 'open', sort_order: 0, is_visible: false },
-      ];
-      const log = await mock(page, ref, { admin: MANAGER, tables: { courses } });
-      await page.goto(`${BASE}/admin/courses/`);
-      await page.getByRole('button', { name: '강좌 나 위로' }).click();
-      await page.getByText('순서를 바꿨습니다.').waitFor();
-      const patches = log.filter((l) => l.method === 'PATCH' && l.table === 'courses');
       assert.deepEqual(
-        patches.map((p) => [p.search.match(/id=eq\.(\w+)/)[1], p.body.sort_order]),
-        [['c2', 10], ['c1', 20]],
+        await page.locator('.adm-nav a').allTextContents(),
+        ['대시보드', '예약함', '공지사항', '센터 이야기', '입시정보', '설명회', '합격 실적', '센터 정보', '관리자 계정'],
       );
-      assert.equal(await page.getByRole('button', { name: '강좌 다 위로' }).isDisabled(), true, '다른 과목과 순서가 섞입니다');
-      await page.screenshot({ path: path.join(OUT, 'courses-manager-390.png'), fullPage: true });
-      await checkScreen(page, '강좌 목록', 390);
+      await page.getByText('조건에 맞는 공지사항 글이 없습니다.').waitFor();
+      const list = log.find((l) => l.method === 'GET' && l.table === 'posts');
+      assert.ok(list.search.includes('type=eq.notice'));
+      await page.getByRole('link', { name: '새 공지사항' }).click();
+      await page.getByLabel('센터').waitFor();
+      assert.equal(await page.getByLabel('센터').inputValue(), '');
+      await page.getByLabel('제목').fill('가짜 응답 시험 공지');
+      await page.getByLabel('본문', { exact: true }).fill('본문');
+      await page.getByRole('button', { name: '임시저장' }).click();
+      await page.getByText('임시저장했습니다.').waitFor();
+      const post = log.find((l) => l.method === 'POST' && l.table === 'posts');
+      assert.equal(post.body.center_id, null);
+      assert.equal(post.body.type, 'notice');
+      assert.equal(post.body.status, 'draft');
+      assert.equal(post.body.title, '가짜 응답 시험 공지');
+      await page.waitForURL(/#edit-501$/);
+      await page.getByRole('button', { name: '발행', exact: true }).waitFor();
+    });
+
+    for (const width of [390, 1440]) {
+      await scenario(`센터 관리자 글쓰기 ${width}px: 자기 센터 고정 · 분류 필수 · 내신 우수자 동의 확인 · 미리보기(스크립트는 글자) · 이미지 올리기 · 발행`, async () => {
+        const page = await newPage(width);
+        const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+        await page.goto(`${BASE}/admin/stories/#new`);
+        await page.getByLabel('제목').waitFor();
+        assert.equal(await page.getByLabel('센터', { exact: true }).count(), 0, '센터 관리자에게 센터 선택이 보입니다');
+        await page.getByLabel('제목').fill('[가짜] 내신 우수자 글');
+        await page.getByLabel('본문', { exact: true }).fill('## 소제목\n<script>window.__xss=1</script> **굵게**');
+        await page.getByRole('button', { name: '발행', exact: true }).click();
+        await page.getByText('분류를 고르세요.').waitFor();
+        await page.getByLabel('분류').selectOption('내신 우수자');
+        await page.getByRole('button', { name: '발행', exact: true }).click();
+        await page.getByText('발행하려면 확인이 필요합니다').waitFor();
+        assert.equal(log.filter((l) => l.method === 'POST' && l.table === 'posts').length, 0, '동의 확인 없이 저장 요청이 갔습니다');
+
+        await page.getByRole('button', { name: '미리보기' }).click();
+        const preview = page.locator('[data-preview]');
+        await preview.locator('h2', { hasText: '소제목' }).waitFor();
+        assert.match(await preview.textContent(), /<script>window\.__xss=1<\/script>/);
+        assert.equal(await preview.locator('script').count(), 0);
+        assert.equal(await preview.locator('strong').textContent(), '굵게');
+        assert.equal(await page.evaluate(() => window.__xss), undefined);
+
+        // 1×1 PNG 를 올리면 브라우저에서 WebP 로 바꿔 {센터}/posts/ 에 올린다(가로챈 Storage).
+        const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+        await page.getByLabel('이미지 올리기(여러 장 가능)').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
+        await page.getByLabel('1번 이미지 설명').fill('[가짜] 설명');
+        const upload = log.find((l) => l.table === 'storage' && l.method === 'POST');
+        assert.match(upload.search, /\/object\/media\/songdo\/posts\/\d{4}\/.+\.(webp|jpg)$/);
+        await page.getByRole('button', { name: '본문에 넣기' }).click();
+        assert.match(await page.getByLabel('본문', { exact: true }).inputValue(), /!\[ 가짜  설명\]\(https:\/\/.+\/storage\/v1\/object\/public\/media\/songdo\/posts\//);
+
+        await page.getByLabel('본인·학부모 동의를 받았습니다.').check();
+        await page.screenshot({ path: path.join(OUT, `post-editor-manager-${width}.png`), fullPage: true });
+        await checkScreen(page, `글쓰기 ${width}`, width);
+        await page.getByRole('button', { name: '발행', exact: true }).click();
+        await page.getByText('발행했습니다.', { exact: false }).waitFor();
+        const post = log.find((l) => l.method === 'POST' && l.table === 'posts');
+        assert.equal(post.body.center_id, 'songdo');
+        assert.equal(post.body.type, 'story');
+        assert.equal(post.body.category, '내신 우수자');
+        assert.equal(post.body.status, 'published');
+        assert.equal(post.body.consent_confirmed, true);
+        assert.equal(post.body.images.length, 1);
+        assert.equal(post.body.images[0].alt, '[가짜] 설명');
+        assert.ok(post.body.images[0].width > 0);
+        assert.equal('published_at' in post.body, false, '발행 시각은 DB 트리거가 넣는다');
+      });
+    }
+
+    await scenario('글 목록: 분류·상태 거르기, 발행 취소·삭제(확인창)', async () => {
+      const page = await newPage();
+      const rows = [
+        {
+          id: 7,
+          type: 'story',
+          center_id: 'songdo',
+          category: '행사',
+          title: '발행된 글',
+          status: 'published',
+          pinned: false,
+          published_at: '2026-11-20T00:00:00Z',
+          updated_at: '2026-11-21T00:00:00Z',
+          body: '본문',
+          images: [],
+          attachments: [],
+          cover_url: null,
+          consent_confirmed: false,
+        },
+      ];
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: rows } });
+      await page.goto(`${BASE}/admin/stories/`);
+      await page.getByText('발행된 글').waitFor();
+      const first = log.find((l) => l.method === 'GET' && l.table === 'posts');
+      assert.ok(first.search.includes('center_id=eq.songdo') && first.search.includes('type=eq.story'));
+      await page.getByLabel('분류').selectOption('행사');
+      await page.getByLabel('상태').selectOption('draft');
+      await page.waitForFunction(() => document.querySelector('.adm-count')?.textContent !== '불러오는 중…');
+      const last = log.filter((l) => l.method === 'GET' && l.table === 'posts').pop();
+      assert.ok(last.search.includes('category=eq.행사') && last.search.includes('status=eq.draft'), last.search);
+      await page.screenshot({ path: path.join(OUT, 'posts-list-manager-390.png'), fullPage: true });
+
+      await page.goto(`${BASE}/admin/stories/#edit-7`);
+      await page.getByRole('button', { name: '발행 취소' }).click();
+      await page.getByText('발행을 취소했습니다.').waitFor();
+      const patch = log.find((l) => l.method === 'PATCH' && l.table === 'posts');
+      assert.equal(patch.body.status, 'draft');
+      assert.ok(patch.search.includes('id=eq.7'));
+      await page.getByRole('button', { name: '삭제' }).click();
+      await page.getByText('삭제했습니다.').waitFor();
+      assert.ok(log.find((l) => l.method === 'DELETE' && l.table === 'posts' && l.search.includes('id=eq.7')));
+    });
+
+    await scenario('입시정보는 통합 관리자만', async () => {
+      const page = await newPage();
+      await mock(page, ref, { admin: MANAGER });
+      await page.goto(`${BASE}/admin/admission/`);
+      await page.getByText('통합 관리자만 쓸 수 있는 화면입니다').waitFor();
+
+      const owner = await newPage();
+      const log = await mock(owner, ref, { admin: OWNER, tables: { posts: [] } });
+      await owner.goto(`${BASE}/admin/admission/#new`);
+      await owner.getByLabel('제목').waitFor();
+      assert.equal(await owner.getByLabel('센터', { exact: true }).count(), 0, '입시정보에는 센터 선택이 없다(항상 통합)');
+      await owner.getByLabel('제목').fill('[가짜] 입시정보');
+      await owner.getByLabel('분류').selectOption('과학고');
+      await owner.getByRole('button', { name: '발행', exact: true }).click();
+      await owner.getByText('발행했습니다.', { exact: false }).waitFor();
+      const post = log.find((l) => l.method === 'POST' && l.table === 'posts');
+      assert.equal(post.body.center_id, null);
+      assert.equal(post.body.type, 'admission');
     });
 
     await scenario('센터 정보: 센터 관리자는 자기 센터만 수정', async () => {

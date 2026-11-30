@@ -1,0 +1,40 @@
+---
+/**
+ * 통합 글 목록 페이지 본문: 입시정보(/admission/, 카드 · 분류 거르기) · 통합 공지사항(/notices/, 줄).
+ * 통합 관리자(owner)만 쓰는 글이다(posts RLS: center_id null).
+ */
+import HubLayout from '../../layouts/HubLayout.astro';
+import PageHead from '../common/PageHead.astro';
+import PostList from '../posts/PostList.astro';
+import { BRAND } from '../../lib/site';
+import { ADMISSION_CATEGORIES, POST_TYPE_LABEL } from '../../lib/posts';
+import { builtIds, builtList } from '../../lib/posts-build';
+import type { Scope } from '../../lib/posts-data';
+
+interface Props {
+  type: 'admission' | 'notice';
+}
+
+const { type } = Astro.props;
+const scope: Scope = { type, centerId: null };
+const initial = await builtList(scope);
+const built = await builtIds();
+const label = POST_TYPE_LABEL[type];
+const description =
+  type === 'admission'
+    ? '영재학교·과학고·영재교육원 입시정보를 모았습니다.'
+    : '송도·청라·시흥배곧·김포한강·산본 5개 센터 통합 공지사항입니다.';
+---
+
+<HubLayout title={`${label} | ${BRAND}`} description={description}>
+  <PageHead title={label} />
+  <PostList
+    scope={scope}
+    initial={initial}
+    built={built}
+    layout={type === 'admission' ? 'cards' : 'rows'}
+    label={label}
+    categories={type === 'admission' ? ADMISSION_CATEGORIES : []}
+    emptyText="등록된 글이 없습니다."
+  />
+</HubLayout>

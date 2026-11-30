@@ -1,0 +1,17 @@
+---
+/** 센터 이야기 목록(/{center}/stories/, docs/02). 원장님 결정(2026-11-30)으로 posts 표에서 읽는다. */
+import type { GetStaticPaths } from 'astro';
+import CenterPostList from '../../../components/center/CenterPostList.astro';
+import { centerStaticPaths } from '../../../components/center/lib/paths';
+import type { Center } from '../../../lib/centers';
+
+export const getStaticPaths = (() => centerStaticPaths()) satisfies GetStaticPaths;
+
+interface Props {
+  center: Center;
+}
+
+const { center } = Astro.props;
+---
+
+<CenterPostList center={center} type="story" />

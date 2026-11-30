@@ -1,4 +1,7 @@
-# 06. 예약 · 수강신청 흐름
+# 06. 예약 흐름
+
+> 원장님 결정(2026-11-30): 진단 후 운영실에서 반을 배정하므로 **수강신청은 쓰지 않는다.** 아래 B절(수강신청)은 삭제 표시만 남긴다.
+> 수강신청서(ApplicationForm)·강좌 상세·관리자 수강신청 화면을 지웠고, `course_applications` 표는 남아 있지만 쓰지 않는다(docs/07).
 
 ## 원칙
 
@@ -59,7 +62,10 @@ const { error } = await supabase.from('inquiries').insert({
 - 새 예약 시 센터 관리자에게 알림: Supabase Database Webhook → Edge Function → 이메일 / 문자 / 카카오 알림톡 중 원장님 결정 후 구현
 - 결정 전까지 관리자 화면 대시보드에 "새 예약 n건" 배지
 
-## B. 수강신청 → 테이블 `course_applications`
+## ~~B. 수강신청 → 테이블 `course_applications`~~ (삭제, 원장님 결정 2026-11-30)
+
+아래는 기록으로만 남긴다. 화면·코드는 없다.
+
 
 - 강좌 상세(`/[center]/courses/[id]`) 하단 신청서
 - 필드: 학생 이름 · 학교 · 학년 · 학부모 연락처 · 메모 · 개인정보 동의(수집 주체 = 강좌 센터 법인)
@@ -71,5 +77,5 @@ const { error } = await supabase.from('inquiries').insert({
 ```
 inquiries:            new → contacted → booked → done
                          ↘ canceled
-course_applications:  new → confirmed / waitlist / canceled
+course_applications:  (쓰지 않음)
 ```

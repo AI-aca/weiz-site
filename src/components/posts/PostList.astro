@@ -1,0 +1,234 @@
+---
+/**
+ * 글 목록(/{center}/stories/ · /{center}/notices/ · /admission/ · /notices/), docs/02 · docs/05 "하위 페이지 공통".
+ * - 빌드 때 읽은 글(최대 20개)을 먼저 그린다(검색 노출). 브라우저에서 최신을 다시 조회해 바꾼다.
+ * - 분류로 거르기: ?category=분류 (센터 이야기·입시정보). 최신순(상단 고정 먼저), 20개씩 '더 보기'(무한 스크롤 금지).
+ * - 빌드 뒤 발행돼 정적 페이지가 없는 글은 대체 주소(…/view/?no=)로 연결한다.
+ */
+import PostCard from './PostCard.astro';
+import PostRow from './PostRow.astro';
+import { listPath, postHref, type PostSummary } from '../../lib/posts';
+import type { Scope } from '../../lib/posts-data';
+import { PAGE_SIZE } from './page-size';
+
+interface Props {
+  scope: Scope;
+  /** 빌드 때 읽은 이 목록의 글(정렬됨) */
+  initial: readonly PostSummary[];
+  /** 정적 페이지가 있는 글 번호 전체 */
+  built: readonly number[];
+  layout: 'cards' | 'rows';
+  label: string;
+  categories?: readonly string[];
+  emptyText: string;
+}
+
+const { scope, initial, built, layout, label, categories = [], emptyText } = Astro.props;
+const builtSet = new Set(built);
+const first = initial.slice(0, PAGE_SIZE);
+const base = listPath(scope.type, scope.centerId);
+const markHub = Boolean(scope.withHub);
+---
+
+<div
+  class="container plist"
+  data-post-list
+  data-scope={JSON.stringify(scope)}
+  data-built={JSON.stringify(built)}
+  data-layout={layout}
+  data-categories={JSON.stringify(categories)}
+  data-empty={emptyText}
+>
+  {
+    categories.length > 0 && (
+      <nav class="plist__filter" aria-label={`${label} 분류`}>
+        <ul>
+          <li>
+            <a href={base} aria-current="true" data-category="">
+              전체
+            </a>
+          </li>
+          {categories.map((c) => (
+            <li>
+              <a href={`${base}?category=${encodeURIComponent(c)}`} data-category={c}>
+                {c}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    )
+  }
+  <ul class:list={['plist__list', `plist__list--${layout}`]} aria-label={label} data-list>
+    {
+      first.map((post) =>
+        layout === 'cards' ? (
+          <PostCard post={post} href={postHref(post, builtSet)} />
+        ) : (
+          <PostRow post={post} href={postHref(post, builtSet)} markHub={markHub} />
+        ),
+      )
+    }
+  </ul>
+  <p class="plist__status" role="status" data-status hidden={first.length > 0}>{first.length > 0 ? '' : emptyText}</p>
+  <button class="plist__more" type="button" data-more hidden={initial.length <= PAGE_SIZE}>더 보기</button>
+  <template data-tpl="card"><PostCard /></template>
+  <template data-tpl="row"><PostRow /></template>
+</div>
+
+<script>
+  import { fetchPostPage, type Scope } from '../../lib/posts-data';
+  import { fillCard, fillRow, readBuilt } from './client';
+  import { PAGE_SIZE } from './page-size';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-post-list]')) {
+    const scope = JSON.parse(root.dataset.scope ?? '{}') as Scope;
+    const built = readBuilt(root);
+    const cards = root.dataset.layout === 'cards';
+    const categories = JSON.parse(root.dataset.categories ?? '[]') as string[];
+    const list = root.querySelector<HTMLElement>('[data-list]')!;
+    const status = root.querySelector<HTMLElement>('[data-status]')!;
+    const more = root.querySelector<HTMLButtonElement>('[data-more]')!;
+
+    const wanted = new URLSearchParams(location.search).get('category');
+    const category = wanted && categories.includes(wanted) ? wanted : null;
+    for (const a of root.querySelectorAll<HTMLAnchorElement>('[data-category]')) {
+      if ((a.dataset.category || null) === category) a.setAttribute('aria-current', 'true');
+      else a.removeAttribute('aria-current');
+    }
+
+    const empty = () => (category ? `'${category}' 분류의 글이 없습니다.` : (root.dataset.empty ?? ''));
+    const render = (rows: Parameters<typeof fillCard>[1][]) =>
+      rows.map((post) => (cards ? fillCard(root, post, built) : fillRow(root, post, built, Boolean(scope.withHub))));
+
+    let page = 0;
+    const load = async (reset: boolean) => {
+      more.disabled = true;
+      list.setAttribute('aria-busy', 'true');
+      const loaded = await fetchPostPage(scope, page, PAGE_SIZE, category);
+      list.removeAttribute('aria-busy');
+      more.disabled = false;
+      if (!loaded.ok) {
+        // 조회를 못 하면 빌드 때 그린 목록을 그대로 둔다. 분류를 고른 경우에는 그 분류만 남긴다.
+        if (reset && category) {
+          for (const li of [...list.children] as HTMLElement[]) {
+            const c = li.querySelector('[data-slot="category"]')?.textContent ?? '';
+            if (c !== category) li.remove();
+          }
+          status.textContent = list.children.length ? '' : empty();
+          status.hidden = list.children.length > 0;
+          more.hidden = true;
+        }
+        return;
+      }
+      const { rows, more: hasMore } = loaded.data;
+      if (reset) list.replaceChildren(...render(rows));
+      else list.append(...render(rows));
+      page += 1;
+      more.hidden = !hasMore;
+      status.textContent = list.children.length ? '' : empty();
+      status.hidden = list.children.length > 0;
+    };
+
+    more.addEventListener('click', () => void load(false));
+    void load(true);
+  }
+</script>
+
+<style>
+  .plist {
+    padding-bottom: 56px;
+  }
+
+  .plist__filter ul {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 24px;
+    padding-bottom: 4px;
+    overflow-x: auto;
+    list-style: none;
+    scrollbar-width: none;
+  }
+
+  .plist__filter ul::-webkit-scrollbar {
+    display: none;
+  }
+
+  .plist__filter a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    padding: 0 16px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius-pill);
+    font-size: 15px;
+    white-space: nowrap;
+    text-decoration: none;
+  }
+
+  .plist__filter a[aria-current='true'] {
+    border-color: var(--c-ink);
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+  }
+
+  .plist__list {
+    list-style: none;
+  }
+
+  .plist__list--rows:not(:empty) {
+    border-top: 1px solid var(--c-ink);
+  }
+
+  .plist__list--cards {
+    display: grid;
+    gap: 16px;
+  }
+
+  .plist__status {
+    padding: 24px 0;
+    border-top: 1px solid var(--c-ink);
+    border-bottom: 1px solid var(--c-line);
+    font-size: 15px;
+    color: var(--c-body);
+  }
+
+  .plist__more {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    min-height: var(--btn-h);
+    margin-top: 24px;
+    border: 1px solid var(--c-ink);
+    background: transparent;
+    font-size: 15px;
+  }
+
+  .plist__more:disabled {
+    cursor: progress;
+    opacity: 0.55;
+  }
+
+  @media (min-width: 768px) {
+    .plist__list--cards {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .plist__more {
+      max-width: 320px;
+      margin-right: auto;
+      margin-left: auto;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .plist {
+      padding-bottom: var(--section-y);
+    }
+
+    .plist__list--cards {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+</style>

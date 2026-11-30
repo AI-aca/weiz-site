@@ -1,0 +1,13 @@
+---
+/** 관리자 입시정보 화면(docs/08 "글"). 내용은 브라우저에서 로그인 확인 후 그린다. */
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+---
+
+<AdminLayout title="입시정보" active="admission" />
+
+<script>
+  import { boot } from '../../lib/admin/boot';
+  import { postsScreen } from '../../lib/admin/screens/posts';
+
+  void boot(postsScreen('admission'), { ownerOnly: true });
+</script>

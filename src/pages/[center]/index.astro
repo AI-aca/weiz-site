@@ -2,16 +2,16 @@
 /**
  * 센터 메인(docs/05). 5개 센터를 한 템플릿으로 생성한다(getStaticPaths).
  * 섹션 순서·수치는 시안 design/reference/Center.dc.html 기준. 섹션 id 는 칩 띠(CENTER_CHIPS)·verify/routes.json 과 같다.
- * 센터명·주소·전화·법인 정보·실적(빌드 시점 값)은 정적으로, 강좌·공지·내신분석·후기는 브라우저에서 조회한다.
+ * 센터명·주소·전화·법인 정보·실적·글(빌드 시점 값)은 정적으로 그리고, 실적·센터 이야기·공지사항은 브라우저에서 최신을 다시 조회한다.
+ * 칸 순서(원장님 결정 2026-11-30): 센터 소개 · 실적 · 로드맵 · 센터 이야기 · 공지사항 · 오시는 길 · 예약.
  */
 import type { GetStaticPaths } from 'astro';
 import CenterLayout from '../../layouts/CenterLayout.astro';
 import CenterHero from '../../components/center/CenterHero.astro';
 import CenterResults from '../../components/center/CenterResults.astro';
 import CenterRoadmap from '../../components/center/CenterRoadmap.astro';
-import CenterCourses from '../../components/center/CenterCourses.astro';
-import CenterExamNotice from '../../components/center/CenterExamNotice.astro';
-import CenterReviews from '../../components/center/CenterReviews.astro';
+import CenterStories from '../../components/center/CenterStories.astro';
+import CenterNotices from '../../components/center/CenterNotices.astro';
 import CenterMap from '../../components/center/CenterMap.astro';
 import CenterReserve from '../../components/center/CenterReserve.astro';
 import CenterNavState from '../../components/center/CenterNavState.astro';
@@ -45,9 +45,8 @@ const initialResults = summarizeResults(results.ok ? results.data : []);
   <CenterHero center={center} />
   <CenterResults center={center} initial={initialResults} />
   <CenterRoadmap subjects={subjects} />
-  <CenterCourses center={center} subjects={subjects} />
-  <CenterExamNotice center={center} />
-  <CenterReviews center={center} />
+  <CenterStories center={center} />
+  <CenterNotices center={center} />
   <CenterMap center={center} />
   <CenterReserve center={center} />
   <CenterNavState centerId={center.id} />

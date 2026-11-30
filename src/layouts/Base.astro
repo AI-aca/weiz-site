@@ -10,15 +10,18 @@
 import '../styles/tokens.css';
 import '../styles/global.css';
 import Seo from '../components/seo/Seo.astro';
+import type { SeoExtra } from '../components/seo/schema';
 
 interface Props {
   title: string;
   description: string;
   /** 관리자 화면 등 검색에 나오면 안 되는 페이지 */
   noindex?: boolean;
+  seo?: SeoExtra;
 }
 
-const { title, description, noindex = false } = Astro.props;
+const { title, description, seo = {} } = Astro.props;
+const noindex = Astro.props.noindex === true || seo.index === false;
 const isNotFound = /^\/404(\.html)?\/?$/.test(Astro.url.pathname);
 ---
 
@@ -30,7 +33,20 @@ const isNotFound = /^\/404(\.html)?\/?$/.test(Astro.url.pathname);
     <title>{title}</title>
     <meta name="description" content={description} />
     {noindex && <meta name="robots" content="noindex,nofollow" />}
-    {!noindex && <Seo title={title} description={description} canonical={isNotFound ? false : undefined} />}
+    {
+      !noindex && (
+        <Seo
+          title={title}
+          description={description}
+          canonical={isNotFound ? false : undefined}
+          image={seo.image}
+          imageAlt={seo.imageAlt}
+          imageWidth={seo.imageWidth}
+          imageHeight={seo.imageHeight}
+          type={seo.type}
+        />
+      )
+    }
     {/* 첫 화면 제목 글자만 든 마루부리 조각(k0, 약 15KB). 나머지 조각은 fonts.css 의 unicode-range 로 필요할 때 받는다.
         조각 이름은 npm run fonts(scripts/fonts.mjs)가 정한다. 용량 상한은 npm run check 가 검사한다. */}
     <link

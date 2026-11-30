@@ -1,7 +1,8 @@
 ---
 /**
  * 통합 메인(docs/04, 시안 design/reference/Hub.dc.html).
- * 섹션 순서: 히어로 → 합격 실적 → 센터 선택 → 프로그램 → 입학 절차 → 설명회 → 수강후기 → 예약.
+ * 섹션 순서: 히어로 → 합격 실적 → 센터 선택 → 프로그램 → 입시정보 → 입학 절차 → 설명회 → 공지(작게) → 예약.
+ * 수강후기 칸은 없애고 입시정보 칸을 넣었다(원장님 결정 2026-11-30). 글이 0건인 칸(입시정보·공지)은 감춘다.
  * 섹션 id 는 verify/routes.json 과 헤더 메뉴(/#brand, /#centers, /#process)에 맞춘다.
  */
 import HubLayout from '../layouts/HubLayout.astro';
@@ -12,7 +13,8 @@ import CenterPicker from '../components/hub/CenterPicker.astro';
 import Program from '../components/hub/Program.astro';
 import Process from '../components/hub/Process.astro';
 import EventList from '../components/hub/EventList.astro';
-import Reviews from '../components/hub/Reviews.astro';
+import AdmissionPosts from '../components/hub/AdmissionPosts.astro';
+import HubNotices from '../components/hub/HubNotices.astro';
 import BookingForm from '../components/forms/BookingForm.astro';
 import HubJsonLd from '../components/seo/HubJsonLd.astro';
 import { getBuiltEvents } from '../components/hub/events-build';
@@ -34,9 +36,10 @@ const regions = centers.map((c) => c.name.replace(/센터$/, '')).join('·');
   <ResultsBoard variant="hub" centers={centers} />
   <CenterPicker centers={centers} />
   <Program />
+  <AdmissionPosts />
   <Process />
   <EventList variant="hub" centers={centers} builtIds={builtIds} />
-  <Reviews centers={centers} />
+  <HubNotices />
 
   <Section id="reserve" tone="alt" eyebrow="RESERVATION" title="진단 테스트 · 상담 예약">
     <p class="reserve__desc">회원가입 없이 예약할 수 있습니다. 센터에서 확인 후 확정 연락을 드립니다.</p>

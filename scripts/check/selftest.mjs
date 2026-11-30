@@ -66,12 +66,15 @@ const cases = [
 
   // ── 방문자 제출 insert 뒤 select 금지 (eslint) ──
   { tool: 'eslint', rule: 'no-restricted-syntax', expect: 'fail', file: 'src/lib/booking.ts', code: "declare const s: { from(t: string): { insert(r: object): { select(): Promise<void> } } };\nexport const run = () => s.from('inquiries').insert({}).select();\n" },
-  { tool: 'eslint', rule: 'no-restricted-syntax', expect: 'fail', file: 'src/components/forms/G.astro', code: "<script>\n  import { getSupabase } from '../../lib/supabase';\n  getSupabase()?.from('course_applications').insert({ a: 1 }).select('id');\n</script>\n" },
+  { tool: 'eslint', rule: 'no-restricted-syntax', expect: 'fail', file: 'src/components/forms/G.astro', code: "<script>\n  import { getSupabase } from '../../lib/supabase';\n  getSupabase()?.from('inquiries').insert({ a: 1 }).select('id');\n</script>\n" },
   { tool: 'eslint', rule: 'no-restricted-syntax', expect: 'pass', file: 'src/lib/booking.ts', code: "declare const s: { from(t: string): { insert(r: object): Promise<void> } };\nexport const run = () => s.from('inquiries').insert({});\n" },
   { tool: 'eslint', rule: 'no-restricted-syntax', expect: 'pass', file: 'src/lib/admin/x.ts', code: "declare const s: { from(t: string): { insert(r: object): { select(): Promise<void> } } };\nexport const run = () => s.from('notices').insert({}).select();\n" },
 
   // ── 영역 간 import ──
-  { tool: 'rules', rule: 'area-imports', expect: 'fail', file: 'src/components/hub/H.astro', code: "---\nimport X from '../center/CourseCard.astro';\n---" },
+  { tool: 'rules', rule: 'area-imports', expect: 'fail', file: 'src/components/hub/H.astro', code: "---\nimport X from '../center/CenterStories.astro';\n---" },
+  // 글 공용 틀(components/posts)은 영역이 아니어서 hub·center 가 쓸 수 있고, posts 는 영역에 기대지 않는다.
+  { tool: 'rules', rule: 'area-imports', expect: 'pass', file: 'src/components/hub/H.astro', code: "---\nimport C from '../posts/PostCard.astro';\n---" },
+  { tool: 'rules', rule: 'area-imports', expect: 'fail', file: 'src/components/posts/H.astro', code: "---\nimport X from '../center/CenterSubPage.astro';\n---" },
   { tool: 'rules', rule: 'area-imports', expect: 'fail', file: 'src/components/center/H.astro', code: "---\nimport X from '../admin/Table.astro';\n---" },
   { tool: 'rules', rule: 'area-imports', expect: 'fail', file: 'src/components/forms/H.ts', code: "import { a } from '../hub/util';" },
   { tool: 'rules', rule: 'area-imports', expect: 'fail', file: 'src/components/admin/H.ts', code: "import { a } from '../forms/BookingForm.astro';" },
@@ -155,6 +158,11 @@ const ownershipCases = [
   { branch: 'AI-aca/t6-motion', file: 'src/components/hub/Hero.astro', expect: 'own', motionOnly: true },
   { branch: 'AI-aca/t6-motion', file: 'src/components/hub/Hero.astro', expect: 'outside', motionOnly: false },
   { branch: 'AI-aca/t7-qa', file: 'QA-REPORT.md', expect: 'own' },
+  { branch: 'AI-aca/t1-hub', file: 'src/pages/admission/[no].astro', expect: 'own' },
+  { branch: 'AI-aca/t2-center', file: 'src/pages/[center]/stories/[no].astro', expect: 'own' },
+  { branch: 'AI-aca/t2-center', file: 'src/components/posts/PostCard.astro', expect: 'shared' },
+  { branch: 'AI-aca/t4-admin', file: 'src/lib/posts.ts', expect: 'shared' },
+  { branch: 'AI-aca/t2-center', file: 'verify/fake-data.mjs', expect: 'own' },
 ];
 let ownershipTotal = 0;
 for (const c of ownershipCases) {

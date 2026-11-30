@@ -6,13 +6,15 @@
  *
  * - 사이트 주소(astro.config 의 site ← PUBLIC_SITE_URL)가 없으면(도메인 미정) sitemap.xml 을 만들지 않고 경고만 남긴다.
  *   sitemap·robots 의 Sitemap 줄은 절대 주소여야 해서, 주소 없이 만들면 잘못된 파일이 된다. 빌드는 그대로 성공한다.
- * - 제외: /admin/ 아래 전부(관리자, noindex), 404 페이지, 센터 글 상세 껍데기(/{센터}/…/view/ — 내용은 ?id= 로 브라우저에서 채우므로 빌드 결과는 빈 틀).
+ * - 제외: /admin/ 아래 전부(관리자, noindex), 404 페이지, 글 대체 주소 껍데기(…/view/ — 내용은 ?no= 로 브라우저에서 채우므로 빌드 결과는 빈 틀),
+ *   RSS 파일(/rss.xml, /{센터}/rss.xml — 페이지가 아니다).
+ * - 글 페이지(/{센터}/stories/{번호}/ 등)는 빌드 때 발행된 글마다 만들어지므로 그대로 들어간다(docs/12 "글 SEO").
  * - robots.txt 원본은 public/robots.txt. 사이트 주소가 있을 때만 dist/robots.txt 끝에 Sitemap 줄을 붙인다.
  */
 import { readFile, writeFile } from 'node:fs/promises';
 
 /** 사이트맵에서 뺄 경로(앞 슬래시 없는 pathname 기준) */
-export const DEFAULT_EXCLUDE = [/^admin(\/|$)/, /^404(\/|$)/, /(^|\/)view\/$/];
+export const DEFAULT_EXCLUDE = [/^admin(\/|$)/, /^404(\/|$)/, /(^|\/)view\/$/, /\.xml$/];
 
 /**
  * 빌드된 페이지 pathname 목록 → 사이트맵에 넣을 절대 주소(정렬·중복 제거).

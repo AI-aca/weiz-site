@@ -1,0 +1,56 @@
+/**
+ * 글 페이지 전용 작은 글꼴(빌드 시 생성) — 글 페이지 첫 화면 속도(docs/09 Lighthouse 90+).
+ *
+ * 글 제목·본문은 관리자가 쓴 아무 글자나 들어오므로, 사이트 공용 조각(src/styles/fonts.css)만으로는 글 하나를 그리려고
+ * 마루부리·프리텐다드 큰 조각(각 30~60KB) 여러 개를 받아야 해 첫 화면(제목, LCP)이 늦게 그려진다.
+ * 그래서 빌드 때 글마다 "그 글에 쓰인 글자만" 든 작은 woff2 두 개를 만들어 글 페이지 head 에 data: 주소로 넣는다
+ * (src/lib/post-fonts-subset.js, components/posts/PostFonts.astro).
+ *   - TITLE_FAMILY: 마루부리 600 — 제목(h1)·본문 소제목(h2)
+ *   - TEXT_FAMILY : 프리텐다드 400 — 본문·이미지 설명·첨부 이름·이전/다음 글 제목
+ * 각 자리의 font-family 는 이 이름을 먼저 쓰고 없으면 원래 글꼴(var(--f-display)·var(--f-body))로 넘어간다.
+ * 대체 주소(…/view/)처럼 이 글꼴이 없는 화면도 같은 모양이다. 같은 원본에서 뽑으므로 글자 모양은 공용 조각과 같다.
+ */
+import { parseBody, type Block, type Inline } from './post-body.ts';
+import type { Post, PostSummary } from './posts.ts';
+
+/** 제목·소제목 전용 글꼴 이름(PostArticle 의 font-family 와 같다). */
+export const TITLE_FAMILY = 'WEIZ Post Title';
+/** 본문 전용 글꼴 이름(PostArticle 의 font-family 와 같다). */
+export const TEXT_FAMILY = 'WEIZ Post Text';
+
+/** 글에 쓰인 글자(공백 제외, 중복 없이). */
+export function codepoints(text: string): number[] {
+  const set = new Set<number>();
+  for (const ch of text) {
+    const cp = ch.codePointAt(0);
+    if (cp !== undefined && !/\s/.test(ch)) set.add(cp);
+  }
+  return [...set].sort((a, b) => a - b);
+}
+
+function inlineText(nodes: readonly Inline[]): string {
+  return nodes.map((n) => (n.t === 'text' || n.t === 'link' ? n.v : n.t === 'strong' ? inlineText(n.c) : '')).join('');
+}
+
+/** 글 페이지에 그려지는 글자를 글꼴별로 나눈다. */
+export function postGlyphs(
+  post: Pick<Post, 'title' | 'body' | 'images' | 'attachments'>,
+  neighbors: readonly (Pick<PostSummary, 'title'> | null)[] = [],
+): { title: string; text: string } {
+  const { blocks } = parseBody(post.body, post.images);
+  const headings = blocks.filter((b): b is Extract<Block, { t: 'h' }> => b.t === 'h');
+  const title = [post.title, ...headings.filter((h) => h.level === 2).map((h) => inlineText(h.c))].join(' ');
+  const text = [
+    ...blocks.map((b) => (b.t === 'img' ? b.alt : b.t === 'list' ? b.items.map(inlineText).join(' ') : inlineText(b.c))),
+    ...post.images.map((i) => i.alt),
+    ...post.attachments.map((f) => f.name),
+    ...neighbors.map((n) => n?.title ?? ''),
+  ].join(' ');
+  return { title, text };
+}
+
+/** data: 주소 글꼴의 @font-face 한 줄. src 가 없으면 빈 문자열. */
+export function fontFaceCss(family: string, weight: number, src: string): string {
+  if (!src) return '';
+  return `@font-face { font-family: '${family}'; font-weight: ${weight}; font-style: normal; font-display: swap; src: url('${src}') format('woff2'); }`;
+}

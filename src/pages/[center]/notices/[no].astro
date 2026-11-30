@@ -1,0 +1,19 @@
+---
+/** 공지사항 글(/{center}/notices/{번호}/). 빌드 때 발행된 글마다 만든다(검색 노출, docs/12). */
+import type { GetStaticPaths } from 'astro';
+import CenterPostPage from '../../../components/center/CenterPostPage.astro';
+import { centerPostPaths } from '../../../components/center/lib/paths';
+import type { Center } from '../../../lib/centers';
+import type { Post } from '../../../lib/posts';
+
+export const getStaticPaths = (() => centerPostPaths('notice')) satisfies GetStaticPaths;
+
+interface Props {
+  center: Center;
+  post: Post;
+}
+
+const { center, post } = Astro.props;
+---
+
+<CenterPostPage center={center} type="notice" post={post} />

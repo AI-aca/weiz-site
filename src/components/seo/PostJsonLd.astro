@@ -1,0 +1,19 @@
+---
+/**
+ * 글 페이지 구조화 데이터(BlogPosting: 발행일·수정일·작성 주체 = 센터). docs/12.
+ * 사용: 글 페이지의 레이아웃 안에 <PostJsonLd slot="head" post={…} center={센터 또는 null} pagePath="/songdo/stories/12/" />
+ */
+import JsonLd from './JsonLd.astro';
+import { postJsonLd, type PostLdInput } from './schema';
+import type { Center } from '../../lib/centers';
+
+interface Props {
+  post: PostLdInput;
+  center: Center | null;
+  pagePath: string;
+}
+
+const { post, center, pagePath } = Astro.props;
+---
+
+<JsonLd data={postJsonLd(post, center, Astro.site, pagePath)} />

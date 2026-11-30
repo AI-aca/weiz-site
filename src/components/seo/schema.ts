@@ -13,6 +13,17 @@ import { BRAND, centerPath } from '../../lib/site';
 
 export type JsonLdNode = Record<string, unknown>;
 
+/** 글 페이지 등이 레이아웃에 덧붙이는 공유 메타(Seo.astro 의 같은 이름 속성) */
+export interface SeoExtra {
+  image?: string;
+  imageAlt?: string;
+  imageWidth?: number;
+  imageHeight?: number;
+  type?: 'website' | 'article';
+  /** false: 검색에 넣지 않는 임시 화면(빌드 뒤 발행된 글의 대체 주소) */
+  index?: boolean;
+}
+
 /** 사이트 주소가 있으면 path 를 절대 주소로, 없으면 null. */
 export function absoluteUrl(path: string, site: URL | string | undefined): string | null {
   if (!site) return null;
@@ -167,6 +178,49 @@ export function eventJsonLd(
       name: centerDisplayName(center),
       url: absoluteUrl(centerPath(center.id), site),
     }),
+  });
+}
+
+/** 글(posts) 중 JSON-LD 에 쓰는 칸(supabase/posts.sql). */
+export interface PostLdInput {
+  title: string;
+  description: string;
+  published_at: string | null;
+  updated_at: string | null;
+  cover_url: string | null;
+}
+
+/**
+ * 글 페이지용 BlogPosting(docs/12 "글 SEO"). 작성 주체는 센터(통합 글은 통합 사이트).
+ * 발행일이 없으면(임시저장) null — 정적 글 페이지는 발행된 글만 만들므로 보통 생기지 않는다.
+ *
+ * @param center 센터 글이면 그 센터, 통합 글(입시정보·통합 공지)이면 null
+ * @param pagePath 글의 정적 주소(canonical)
+ */
+export function postJsonLd(
+  post: PostLdInput,
+  center: Center | null,
+  site: URL | string | undefined,
+  pagePath: string,
+): JsonLdNode | null {
+  if (!post.title.trim() || !post.published_at || Number.isNaN(new Date(post.published_at).getTime())) return null;
+  const url = absoluteUrl(pagePath, site);
+  const author = center
+    ? compact({ '@type': 'EducationalOrganization', name: centerDisplayName(center), url: absoluteUrl(centerPath(center.id), site) })
+    : siteOrganizationRef(site);
+  return compact({
+    '@context': 'https://schema.org',
+    '@type': 'BlogPosting',
+    headline: post.title.length > 110 ? `${post.title.slice(0, 109)}…` : post.title,
+    description: shorten(post.description),
+    datePublished: post.published_at,
+    dateModified: post.updated_at ?? post.published_at,
+    image: post.cover_url ? [post.cover_url] : null,
+    url,
+    mainEntityOfPage: url,
+    author,
+    publisher: author,
+    inLanguage: 'ko-KR',
   });
 }
 

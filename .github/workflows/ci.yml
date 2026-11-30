@@ -53,15 +53,14 @@ jobs:
       - name: 자리표시 목록
         if: always()
         run: npm run placeholders
-      # 가짜 응답 브라우저 시험: 조회·제출 코드가 돌도록 닿지 않는 가짜 주소로 다시 빌드한다(실제 DB 에 닿지 않음).
-      # 위 검사가 쓴 dist 를 덮으므로 자리표시 목록 뒤에 둔다. 빌드 때 centers·설명회 조회는 실패 → 폴백.
+      # 가짜 응답 브라우저 시험: 시험 전용 가짜 Supabase(verify/fake-postgrest.mjs, 읽기만)를 띄워 [가짜] 글로 다시 빌드한다.
+      # 실제 DB 에 닿지 않는다. 가짜 글의 정적 글 페이지가 생긴다. 위 검사가 쓴 dist 를 덮으므로 자리표시 목록 뒤에 둔다.
       - name: 가짜 응답 시험용 빌드
-        env:
-          PUBLIC_SUPABASE_URL: http://127.0.0.1:9
-          PUBLIC_SUPABASE_ANON_KEY: fake-anon-key-for-tests
-        run: npm run build
-      - name: 단위 시험(조사)
-        run: node --test src/lib/__tests__/josa.test.ts
+        run: node scripts/build-fake.mjs
+      - name: 단위 시험(조사 · 글 규칙 · 본문 표시)
+        run: node --test src/lib/__tests__/josa.test.ts src/lib/__tests__/posts.test.ts
+      - name: 글 화면 시험(목록 · 글 페이지 · 대체 주소 · RSS)
+        run: node --test src/components/posts/tests/posts.e2e.mjs
       - name: 센터 가짜 데이터 시험
         run: node --test src/components/center/tests/fake-data.test.mjs
       - name: 예약 폼 시험
