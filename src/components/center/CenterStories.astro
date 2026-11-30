@@ -88,7 +88,7 @@ const builtSet = new Set(built);
   /* 모바일: 가로 스크롤 카드(한 장의 일부가 다음 장을 엿보이게) */
   .stories__list {
     display: grid;
-    grid-auto-columns: minmax(0, 78%);
+    grid-auto-columns: 78%;
     grid-auto-flow: column;
     gap: 12px;
     padding: 0 var(--gutter) 4px;
@@ -120,7 +120,7 @@ const builtSet = new Set(built);
 
   @media (min-width: 768px) {
     .stories__list {
-      grid-auto-columns: minmax(0, 44%);
+      grid-auto-columns: 44%;
     }
   }
 

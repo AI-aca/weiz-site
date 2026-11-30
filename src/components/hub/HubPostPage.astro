@@ -20,7 +20,7 @@ interface Props {
 const { type, post } = Astro.props;
 const scope: Scope = { type, centerId: null };
 const built = await builtIds();
-const siblings = post ? await builtList(scope) : [];
+const siblings = await builtList(scope);
 const { prev, next } = post ? neighbors(siblings, post.id) : { prev: null, next: null };
 const label = POST_TYPE_LABEL[type];
 const description = post ? postDescription(post) || label : label;
@@ -39,6 +39,7 @@ const description = post ? postDescription(post) || label : label;
     backHref={listPath(type, null)}
     reserveHref="/reserve/?type=test"
     built={built}
+    builtHere={siblings.map((p) => p.id)}
     prev={prev}
     next={next}
   />

@@ -54,6 +54,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
   const categories = categoriesOf(type);
   /** 지금 편집 화면에서 저장 전 정리할 일(새로 올린 파일 지우기) */
   let leaveEditor: (() => Promise<boolean>) | null = null;
+  /** 방금 저장한 행(새 글 저장 뒤 #edit-번호 로 옮길 때 다시 조회하지 않는다) */
+  let justSaved: Row | null = null;
 
   const route = async () => {
     if (leaveEditor && !(await leaveEditor())) return;
@@ -62,7 +64,11 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     const hash = location.hash;
     if (hash === '#new') return openEditor(null);
     const m = /^#edit-(\d+)$/.exec(hash);
-    if (m) return loadAndEdit(Number(m[1]));
+    if (m) {
+      const saved = justSaved;
+      justSaved = null;
+      return saved && saved.id === Number(m[1]) ? openEditor(saved) : loadAndEdit(Number(m[1]));
+    }
     renderList();
   };
 
@@ -595,6 +601,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         clear(body);
         openEditor(saved);
       } else {
+        justSaved = saved;
         location.hash = `#edit-${saved.id}`;
       }
     }

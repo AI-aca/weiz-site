@@ -18,11 +18,13 @@ interface Props {
   backHref: string;
   reserveHref: string;
   built: readonly number[];
+  /** 이 목록(종류·범위)에서 정적 페이지가 있는 글 번호 — 대체 주소가 정적 주소로 옮길지 정할 때 */
+  builtHere: readonly number[];
   prev?: PostSummary | null;
   next?: PostSummary | null;
 }
 
-const { post, scope, centerName, backHref, reserveHref, built, prev = null, next = null } = Astro.props;
+const { post, scope, centerName, backHref, reserveHref, built, builtHere, prev = null, next = null } = Astro.props;
 const builtSet = new Set(built);
 const html = post ? bodyToHtml(post.body, post.images) : { body: '', gallery: '' };
 const files = post?.attachments ?? [];
@@ -34,6 +36,7 @@ const files = post?.attachments ?? [];
   data-mode={post ? 'static' : 'query'}
   data-scope={JSON.stringify(scope)}
   data-built={JSON.stringify(built)}
+  data-built-here={JSON.stringify(builtHere)}
   data-center-name={centerName ?? ''}
   aria-busy={post ? undefined : 'true'}
 >
@@ -113,7 +116,9 @@ const files = post?.attachments ?? [];
 
     const no = parsePostNo(new URLSearchParams(location.search).get('no'));
     if (no === null) return done(MSG.notFound);
-    if (built.has(no)) {
+    // 이 목록의 정적 글이면 정적 주소로(정적 주소가 canonical). 다른 범위의 번호는 아래 조회에서 없는 글이 된다.
+    const builtHere = new Set(JSON.parse(root.dataset.builtHere ?? '[]') as number[]);
+    if (builtHere.has(no)) {
       location.replace(postPath({ id: no, type: scope.type, center_id: scope.centerId }));
       return;
     }
