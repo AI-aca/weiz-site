@@ -21,6 +21,8 @@ const css = [
 ]
   .filter(Boolean)
   .join('\n');
+// 값은 빌드가 만든 글꼴 이름·base64 뿐이라 그대로 넣는다(태그를 마크업에 쓰면 stylelint 가 식을 CSS 로 읽는다).
+const tag = css ? `<style>${css}</style>` : '';
 ---
 
-{css && <style is:inline set:html={css} />}
+{tag && <Fragment set:html={tag} />}
