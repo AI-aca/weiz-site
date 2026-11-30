@@ -61,9 +61,9 @@ const markHub = Boolean(scope.withHub);
   }
   <ul class:list={['plist__list', `plist__list--${layout}`]} aria-label={label} data-list>
     {
-      first.map((post) =>
+      first.map((post, i) =>
         layout === 'cards' ? (
-          <PostCard post={post} href={postHref(post, builtSet)} />
+          <PostCard post={post} href={postHref(post, builtSet)} eager={i === 0} />
         ) : (
           <PostRow post={post} href={postHref(post, builtSet)} markHub={markHub} />
         ),
@@ -98,8 +98,10 @@ const markHub = Boolean(scope.withHub);
     }
 
     const empty = () => (category ? `'${category}' 분류의 글이 없습니다.` : (root.dataset.empty ?? ''));
-    const render = (rows: Parameters<typeof fillCard>[1][]) =>
-      rows.map((post) => (cards ? fillCard(root, post, built) : fillRow(root, post, built, Boolean(scope.withHub))));
+    const render = (rows: Parameters<typeof fillCard>[1][], first: boolean) =>
+      rows.map((post, i) =>
+        cards ? fillCard(root, post, built, first && i === 0) : fillRow(root, post, built, Boolean(scope.withHub)),
+      );
 
     let page = 0;
     const load = async (reset: boolean) => {
@@ -122,8 +124,8 @@ const markHub = Boolean(scope.withHub);
         return;
       }
       const { rows, more: hasMore } = loaded.data;
-      if (reset) list.replaceChildren(...render(rows));
-      else list.append(...render(rows));
+      if (reset) list.replaceChildren(...render(rows, true));
+      else list.append(...render(rows, false));
       page += 1;
       more.hidden = !hasMore;
       status.textContent = list.children.length ? '' : empty();

@@ -3,6 +3,7 @@
  */
 import { formatPostDate, postHref, type PostSummary } from '../../lib/posts';
 import { rowMeta } from './meta';
+import { imageSet, postDefaultImage } from '../../lib/images';
 
 /** <template data-tpl="name"> 의 첫 요소를 복제한다. */
 export function cloneTpl(root: ParentNode, name: string): HTMLElement {
@@ -28,7 +29,8 @@ function setDate(el: HTMLElement | null, iso: string | null): void {
   if (iso) el.setAttribute('datetime', iso);
 }
 
-export function fillCard(root: ParentNode, post: PostSummary, built: ReadonlySet<number>): HTMLElement {
+/** eager: 첫 화면에 걸리는 카드(목록 첫 카드)는 보이는 그림을 바로 받는다(LCP). */
+export function fillCard(root: ParentNode, post: PostSummary, built: ReadonlySet<number>, eager = false): HTMLElement {
   const li = cloneTpl(root, 'card');
   slot<HTMLAnchorElement>(li, 'link')?.setAttribute('href', postHref(post, built));
   const img = slot<HTMLImageElement>(li, 'cover');
@@ -36,10 +38,29 @@ export function fillCard(root: ParentNode, post: PostSummary, built: ReadonlySet
     if (post.cover_url) img.src = post.cover_url;
     else img.removeAttribute('src');
     img.hidden = !post.cover_url;
+    if (eager && post.cover_url) img.loading = 'eager';
+  }
+  // 대표 이미지가 없으면 분류별 기본 정물(src/data/visuals.json)
+  const fallback = slot(li, 'fallback');
+  if (fallback) {
+    fallback.hidden = Boolean(post.cover_url);
+    if (!post.cover_url) {
+      const set = imageSet(postDefaultImage(post));
+      slot(li, 'fallback-avif')?.setAttribute('srcset', set.avif);
+      const fimg = slot<HTMLImageElement>(li, 'fallback-img');
+      if (fimg) {
+        fimg.srcset = set.webp;
+        fimg.src = set.src;
+        fimg.width = set.width;
+        fimg.height = set.height;
+        if (eager) fimg.loading = 'eager';
+      }
+    }
   }
   setText(slot(li, 'category'), post.category);
   setDate(slot(li, 'date'), post.published_at);
   setText(slot(li, 'title'), post.title);
+  setText(slot(li, 'summary'), post.summary);
   return li;
 }
 
