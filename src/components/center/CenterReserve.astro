@@ -1,6 +1,7 @@
 ---
 /**
- * 예약(#reserve, docs/05 8절). 센터 선택 칸 없이 이 센터로 고정(필드·동작은 T3 BookingForm, docs/06).
+ * 예약(#reserve, docs/05 8절, 디자인 A 문법): 왼쪽 제목·안내(PC 에서 따라 내려옴) | 오른쪽 흰 상자 안 예약 양식.
+ * 센터 선택 칸 없이 이 센터로 고정(필드·동작은 forms 의 공개 컴포넌트 BookingForm, docs/06).
  */
 import type { Center } from '../../lib/centers';
 import BookingForm from '../forms/BookingForm.astro';
@@ -13,37 +14,68 @@ const { center } = Astro.props;
 ---
 
 <section id="reserve" class="reserve" aria-labelledby="reserve-title">
-  <div class="container reserve__inner">
-    <h2 id="reserve-title" class="reserve__title" data-motion="fade-up">진단 테스트 · 상담 예약</h2>
-    {/* "{센터명}로 예약됩니다…" 안내 줄은 BookingForm(mode="center")이 그린다. */}
-    <BookingForm mode="center" centerId={center.id} />
+  <div class="container reserve__in">
+    <div class="reserve__head" data-motion="fade-up">
+      <p class="kicker">{center.name}</p>
+      <h2 id="reserve-title" class="h-section">진단 테스트 ·<br />상담 예약</h2>
+      <ol class="reserve__steps" aria-label="예약 뒤 진행 순서">
+        <li><span class="numeral" aria-hidden="true">01</span>회원가입 없이 예약</li>
+        <li><span class="numeral" aria-hidden="true">02</span>센터에서 확인 후 확정 연락</li>
+        <li><span class="numeral" aria-hidden="true">03</span>센터 방문 진단 · 결과 상담</li>
+      </ol>
+    </div>
+    <div class="reserve__form">
+      {/* "{센터명}로 예약됩니다…" 안내 줄은 BookingForm(mode="center")이 그린다. */}
+      <BookingForm mode="center" centerId={center.id} />
+    </div>
   </div>
 </section>
 
 <style>
   .reserve {
+    padding: 56px 0 64px;
     background: var(--c-bg-alt);
   }
 
-  .reserve__inner {
-    padding-top: 56px;
-    padding-bottom: 56px;
+  .reserve__steps {
+    margin: 20px 0 24px;
+    border-top: 1px solid var(--c-line);
+    list-style: none;
   }
 
-  .reserve__title {
-    margin-bottom: 8px;
-    font-family: var(--f-display);
-    font-weight: 600;
-    font-size: var(--fs-h2);
-    line-height: 1.35;
-    letter-spacing: -0.02em;
+  .reserve__steps li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--c-line);
+    font-size: 15px;
+  }
+
+  .reserve__form {
+    padding: 24px 20px 4px;
+    background: var(--c-surface);
   }
 
   @media (min-width: 1024px) {
-    .reserve__inner {
-      max-width: 880px;
-      padding-top: var(--section-y);
-      padding-bottom: var(--section-y);
+    .reserve {
+      padding: var(--section-y) 0;
+    }
+
+    .reserve__in {
+      display: grid;
+      grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+      gap: 64px;
+      align-items: start;
+    }
+
+    .reserve__head {
+      position: sticky;
+      top: calc(var(--header-h) + var(--chips-h) + 32px);
+    }
+
+    .reserve__form {
+      padding: 40px 40px 16px;
     }
   }
 </style>

@@ -30,8 +30,8 @@ const builtSet = new Set(built);
 >
   <div class="container notice__inner">
     <header class="notice__head" data-motion="fade-up">
-      <p class="eyebrow">NOTICE</p>
-      <h2 id="notice-title" class="notice__title">공지사항</h2>
+      <p class="kicker">{center.name} · 통합</p>
+      <h2 id="notice-title" class="h-section">공지사항</h2>
     </header>
     <ul class="notice__list" aria-label={`${center.name} 공지사항 최근 글`} data-list>
       {initial.map((post) => <PostRow post={post} href={postHref(post, builtSet)} markHub />)}
@@ -75,15 +75,6 @@ const builtSet = new Set(built);
 
   .notice__head {
     margin-bottom: 20px;
-  }
-
-  .notice__title {
-    margin-top: 10px;
-    font-family: var(--f-display);
-    font-weight: 600;
-    font-size: var(--fs-h2);
-    line-height: 1.35;
-    letter-spacing: -0.02em;
   }
 
   .notice__list {
