@@ -1,0 +1,340 @@
+{
+  "$comment": "npm run images 가 만든다(scripts/images.mjs). 직접 고치지 않는다.",
+  "images": {
+    "hero-wide": {
+      "ratio": [
+        800,
+        640
+      ],
+      "widths": [
+        640,
+        800
+      ],
+      "bytes": {
+        "640": {
+          "avif": 5279,
+          "webp": 6160
+        },
+        "800": {
+          "avif": 7393,
+          "webp": 9140
+        }
+      },
+      "source": "A1-hero.jpg",
+      "note": "황동 컴퍼스·삼각자·연필 (PC 첫 화면)"
+    },
+    "hero-tall": {
+      "ratio": [
+        770,
+        962
+      ],
+      "widths": [
+        400,
+        600,
+        770
+      ],
+      "bytes": {
+        "400": {
+          "avif": 4133,
+          "webp": 4592
+        },
+        "600": {
+          "avif": 7564,
+          "webp": 8446
+        },
+        "770": {
+          "avif": 11864,
+          "webp": 12978
+        }
+      },
+      "source": "A5-hero-tall.jpg",
+      "note": "같은 정물 세로판 (휴대폰 첫 화면, 4:5)"
+    },
+    "band-hub": {
+      "ratio": [
+        1376,
+        500
+      ],
+      "widths": [
+        800,
+        1376
+      ],
+      "bytes": {
+        "800": {
+          "avif": 3590,
+          "webp": 3476
+        },
+        "1376": {
+          "avif": 8047,
+          "webp": 7820
+        }
+      },
+      "source": "A2-band.jpg",
+      "note": "유리 기구 띠 (통합 메인)"
+    },
+    "band-center": {
+      "ratio": [
+        1376,
+        500
+      ],
+      "widths": [
+        800,
+        1376
+      ],
+      "bytes": {
+        "800": {
+          "avif": 3718,
+          "webp": 3178
+        },
+        "1376": {
+          "avif": 9165,
+          "webp": 8112
+        }
+      },
+      "source": "A7-band.jpg",
+      "note": "자·각도기·전개도 띠 (센터 페이지)"
+    },
+    "program-math": {
+      "ratio": [
+        880,
+        660
+      ],
+      "widths": [
+        480,
+        880
+      ],
+      "bytes": {
+        "480": {
+          "avif": 2534,
+          "webp": 2680
+        },
+        "880": {
+          "avif": 5675,
+          "webp": 6288
+        }
+      },
+      "source": "A3-math.jpg",
+      "note": "종이 다면체 (수학 카드)"
+    },
+    "program-science": {
+      "ratio": [
+        760,
+        570
+      ],
+      "widths": [
+        480,
+        760
+      ],
+      "bytes": {
+        "480": {
+          "avif": 3367,
+          "webp": 3836
+        },
+        "760": {
+          "avif": 5892,
+          "webp": 7168
+        }
+      },
+      "source": "A4-science.jpg",
+      "note": "프리즘·돋보기 (과학 카드, 예약 칸)"
+    },
+    "center-c1": {
+      "ratio": [
+        880,
+        660
+      ],
+      "widths": [
+        480,
+        880
+      ],
+      "bytes": {
+        "480": {
+          "avif": 3400,
+          "webp": 4466
+        },
+        "880": {
+          "avif": 7480,
+          "webp": 10296
+        }
+      },
+      "source": "C1-center.jpg",
+      "note": "황동 혼천의"
+    },
+    "center-c2": {
+      "ratio": [
+        760,
+        570
+      ],
+      "widths": [
+        480,
+        760
+      ],
+      "bytes": {
+        "480": {
+          "avif": 2320,
+          "webp": 2484
+        },
+        "760": {
+          "avif": 4102,
+          "webp": 4820
+        }
+      },
+      "source": "C2-center.jpg",
+      "note": "플라스크와 잎"
+    },
+    "center-c3": {
+      "ratio": [
+        800,
+        600
+      ],
+      "widths": [
+        480,
+        800
+      ],
+      "bytes": {
+        "480": {
+          "avif": 5154,
+          "webp": 6860
+        },
+        "800": {
+          "avif": 10441,
+          "webp": 13068
+        }
+      },
+      "source": "C3-center.jpg",
+      "note": "나무 주판"
+    },
+    "center-c4": {
+      "ratio": [
+        720,
+        540
+      ],
+      "widths": [
+        480,
+        720
+      ],
+      "bytes": {
+        "480": {
+          "avif": 4173,
+          "webp": 5210
+        },
+        "720": {
+          "avif": 7094,
+          "webp": 9074
+        }
+      },
+      "source": "C4-center.jpg",
+      "note": "황동 현미경"
+    },
+    "center-c5": {
+      "ratio": [
+        840,
+        630
+      ],
+      "widths": [
+        480,
+        840
+      ],
+      "bytes": {
+        "480": {
+          "avif": 3963,
+          "webp": 4510
+        },
+        "840": {
+          "avif": 8465,
+          "webp": 9392
+        }
+      },
+      "source": "C5-center.jpg",
+      "note": "종이 입체와 컴퍼스"
+    },
+    "post-admission": {
+      "ratio": [
+        900,
+        600
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 2189,
+          "webp": 2166
+        },
+        "900": {
+          "avif": 5171,
+          "webp": 5468
+        }
+      },
+      "source": "P1-admission.jpg",
+      "note": "펼친 공책 (입시정보)"
+    },
+    "post-analysis": {
+      "ratio": [
+        900,
+        600
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 3134,
+          "webp": 2760
+        },
+        "900": {
+          "avif": 9604,
+          "webp": 7870
+        }
+      },
+      "source": "P2-analysis.jpg",
+      "note": "모눈종이·삼각자 (내신분석·내신 우수자)"
+    },
+    "post-class": {
+      "ratio": [
+        1080,
+        720
+      ],
+      "widths": [
+        480,
+        1080
+      ],
+      "bytes": {
+        "480": {
+          "avif": 2920,
+          "webp": 2904
+        },
+        "1080": {
+          "avif": 8603,
+          "webp": 9090
+        }
+      },
+      "source": "P3-class.jpg",
+      "note": "비커·종이 (수업 모습)"
+    },
+    "post-notice": {
+      "ratio": [
+        810,
+        540
+      ],
+      "widths": [
+        480,
+        810
+      ],
+      "bytes": {
+        "480": {
+          "avif": 1798,
+          "webp": 2068
+        },
+        "810": {
+          "avif": 3680,
+          "webp": 4358
+        }
+      },
+      "source": "P4-notice.jpg",
+      "note": "접은 종이·황동 문진 (공지·행사)"
+    }
+  }
+}
