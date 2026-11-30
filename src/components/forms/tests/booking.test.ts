@@ -11,11 +11,8 @@ import {
   normalizePhone,
   readLastSubmit,
   spamCheck,
-  submitApplication,
   submitInquiry,
-  toApplicationRow,
   toInquiryRow,
-  validateApplication,
   validateInquiry,
   writeLastSubmit,
   LAST_SUBMIT_KEY,
@@ -133,29 +130,6 @@ test('예약 행: 종류에 맞지 않는 칸은 null, 연락처는 숫자만, s
   assert.equal(event.preferred_time, null);
 });
 
-test('수강신청 검증과 행', () => {
-  const input = {
-    course_id: 'c1',
-    student_name: '홍길동',
-    school: '송도중',
-    grade: '중2',
-    parent_phone: '010 9876 5432',
-    memo: '',
-    privacy_agreed: true,
-  };
-  assert.deepEqual(validateApplication(input), {});
-  assert.deepEqual(Object.keys(validateApplication({ ...input, privacy_agreed: false })), ['privacy_agreed']);
-  assert.deepEqual(toApplicationRow(input), {
-    course_id: 'c1',
-    student_name: '홍길동',
-    school: '송도중',
-    grade: '중2',
-    parent_phone: '01098765432',
-    memo: null,
-    privacy_agreed: true,
-  });
-});
-
 test('스팸 1단계: 허니팟 · 3초 · 1분', () => {
   const t0 = 1_000_000;
   assert.equal(spamCheck({ honeypot: 'x', loadedAt: t0, now: t0 + 10_000, lastSubmitAt: null }), 'honeypot');
@@ -215,21 +189,6 @@ test('제출: inquiries 에 insert 만 하고 error 로 성공 판단', async ()
   assert.equal((await submitInquiry(denied.client, row)).ok, false);
 
   assert.deepEqual(await submitInquiry(null, row), { ok: false, error: 'Supabase 설정 없음' });
-});
-
-test('제출: course_applications 에 insert', async () => {
-  const ok = fakeClient({ error: null });
-  const row = toApplicationRow({
-    course_id: 'c1',
-    student_name: '홍길동',
-    school: '송도중',
-    grade: '중2',
-    parent_phone: '01098765432',
-    memo: '',
-    privacy_agreed: true,
-  });
-  assert.deepEqual(await submitApplication(ok.client, row), { ok: true });
-  assert.equal(ok.calls[0].table, 'course_applications');
 });
 
 test('제출: 네트워크 예외도 실패로 돌려준다', async () => {

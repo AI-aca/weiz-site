@@ -1,5 +1,5 @@
 /**
- * 예약(inquiries)·수강신청(course_applications) 제출 규칙(docs/06).
+ * 예약(inquiries) 제출 규칙(docs/06). 수강신청은 쓰지 않는다(원장님 결정 2026-11-30: 진단 후 운영실이 반 배정).
  * - 입력 정리·검증, DB 행 만들기, 스팸 1단계(허니팟·3초·1분), 제출(.insert() 만)을 담는다.
  * - Supabase 클라이언트는 호출하는 쪽이 getSupabase() 로 받아 넘긴다.
  *   이 파일은 다른 모듈을 import 하지 않아 node --test 로 바로 시험할 수 있다
@@ -116,11 +116,6 @@ export interface InquiryInput extends PersonInput {
   message: string;
 }
 
-export interface ApplicationInput extends PersonInput {
-  course_id: string;
-  memo: string;
-}
-
 function checkPerson(input: PersonInput, errors: FieldErrors): void {
   const name = clean(input.student_name);
   if (name === '') errors.student_name = '학생 이름을 입력해 주세요.';
@@ -166,15 +161,6 @@ export function validateInquiry(input: InquiryInput, today: string, centerIds: r
   return errors;
 }
 
-/** 수강신청서 검증(docs/06 B). */
-export function validateApplication(input: ApplicationInput): FieldErrors {
-  const errors: FieldErrors = {};
-  checkPerson(input, errors);
-  if (clean(input.memo).length > MESSAGE_MAX) errors.memo = `${MESSAGE_MAX}자 이내로 입력해 주세요.`;
-  if (!input.privacy_agreed) errors.privacy_agreed = '개인정보 수집·이용에 동의해 주세요.';
-  return errors;
-}
-
 // ── DB 행 ─────────────────────────────────────────────────
 
 /** inquiries insert 행. status·admin_memo 는 넣지 않는다(DB 기본값 new, RLS 가 강제). */
@@ -194,16 +180,6 @@ export interface InquiryRow {
   privacy_agreed: true;
 }
 
-export interface ApplicationRow {
-  course_id: string;
-  student_name: string;
-  school: string;
-  grade: string;
-  parent_phone: string;
-  memo: string | null;
-  privacy_agreed: true;
-}
-
 /** 검증을 통과한 입력으로 행을 만든다. 종류에 맞지 않는 칸은 null 로 비운다. */
 export function toInquiryRow(input: InquiryInput): InquiryRow {
   const kind = clean(input.kind) as InquiryKind;
@@ -220,18 +196,6 @@ export function toInquiryRow(input: InquiryInput): InquiryRow {
     grade: clean(input.grade),
     parent_phone: normalizePhone(input.parent_phone),
     message: orNull(clean(input.message)),
-    privacy_agreed: true,
-  };
-}
-
-export function toApplicationRow(input: ApplicationInput): ApplicationRow {
-  return {
-    course_id: clean(input.course_id),
-    student_name: clean(input.student_name),
-    school: clean(input.school),
-    grade: clean(input.grade),
-    parent_phone: normalizePhone(input.parent_phone),
-    memo: orNull(clean(input.memo)),
     privacy_agreed: true,
   };
 }
@@ -296,17 +260,6 @@ export async function submitInquiry(client: Client | null, row: InquiryRow): Pro
   if (!client) return { ok: false, error: 'Supabase 설정 없음' };
   try {
     const { error } = await client.from('inquiries').insert(row);
-    return error ? { ok: false, error: error.message } : { ok: true };
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
-  }
-}
-
-/** 수강신청 제출. 마감·비노출 강좌는 RLS 가 거부한다. */
-export async function submitApplication(client: Client | null, row: ApplicationRow): Promise<SubmitResult> {
-  if (!client) return { ok: false, error: 'Supabase 설정 없음' };
-  try {
-    const { error } = await client.from('course_applications').insert(row);
     return error ? { ok: false, error: error.message } : { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
