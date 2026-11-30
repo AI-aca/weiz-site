@@ -1,28 +1,38 @@
 ---
 /**
- * 통합 메인(docs/04, 시안 design/reference/Hub.dc.html).
- * 섹션 순서: 히어로 → 합격 실적 → 센터 선택 → 프로그램 → 입시정보 → 입학 절차 → 설명회 → 공지(작게) → 예약.
- * 수강후기 칸은 없애고 입시정보 칸을 넣었다(원장님 결정 2026-11-30). 글이 0건인 칸(입시정보·공지)은 감춘다.
- * 섹션 id 는 verify/routes.json 과 헤더 메뉴(/#brand, /#centers, /#process)에 맞춘다.
+ * 통합 메인(docs/04, 디자인 A design/proposals/A.html — 원장님 선택 2026-11-30).
+ * 섹션 순서: 통합 공지 한 줄 → 첫 화면 → 합격 실적 → 센터 선택 → 이미지 띠 → 두 과목 → 교육 방식 → 목표별 트랙(어두운 칸)
+ *   → 입학 절차 → 설명회 → 입시정보 → 예약.
+ * 자료가 0건인 칸(공지·실적·설명회·입시정보)은 감춘다. 섹션 id 는 verify/routes.json 과 헤더 메뉴(/#brand, /#centers, /#process)에 맞춘다.
+ * 첫 화면 정물이 LCP 라 head 에 preload 를 넣는다(Hero 와 같은 HERO_IMAGE).
  */
 import HubLayout from '../layouts/HubLayout.astro';
-import Section from '../components/common/Section.astro';
+import ImagePreload from '../components/common/ImagePreload.astro';
+import ImageBand from '../components/common/ImageBand.astro';
+import HubNotices from '../components/hub/HubNotices.astro';
 import Hero from '../components/hub/Hero.astro';
 import ResultsBoard from '../components/hub/ResultsBoard.astro';
 import CenterPicker from '../components/hub/CenterPicker.astro';
 import Program from '../components/hub/Program.astro';
+import Method from '../components/hub/Method.astro';
+import Tracks from '../components/hub/Tracks.astro';
 import Process from '../components/hub/Process.astro';
 import EventList from '../components/hub/EventList.astro';
 import AdmissionPosts from '../components/hub/AdmissionPosts.astro';
-import HubNotices from '../components/hub/HubNotices.astro';
-import BookingForm from '../components/forms/BookingForm.astro';
+import HubReserve from '../components/hub/HubReserve.astro';
 import HubJsonLd from '../components/seo/HubJsonLd.astro';
+import { HERO_IMAGE } from '../components/hub/hero-image';
 import { getBuiltEvents } from '../components/hub/events-build';
+import { getBuiltResultTotals } from '../components/hub/results-build';
 import { getCenters } from '../lib/centers';
 import { BRAND } from '../lib/site';
 
 const centers = await getCenters();
-const builtIds = (await getBuiltEvents()).map((e) => e.id);
+const events = await getBuiltEvents();
+const builtIds = events.map((e) => e.id);
+const now = Date.now();
+const upcoming = events.some((e) => new Date(e.event_at).getTime() >= now);
+const resultTotals = await getBuiltResultTotals();
 const regions = centers.map((c) => c.name.replace(/센터$/, '')).join('·');
 ---
 
@@ -31,27 +41,18 @@ const regions = centers.map((c) => c.name.replace(/센터$/, '')).join('·');
   description="[통합 메인 설명 문구 — 확정 필요]"
   reserveHref="#reserve"
 >
+  <ImagePreload slot="head" {...HERO_IMAGE} />
   <HubJsonLd slot="head" />
-  <Hero centers={centers} />
-  <ResultsBoard variant="hub" centers={centers} />
-  <CenterPicker centers={centers} />
-  <Program />
-  <AdmissionPosts />
-  <Process />
-  <EventList variant="hub" centers={centers} builtIds={builtIds} />
   <HubNotices />
-
-  <Section id="reserve" tone="alt" eyebrow="RESERVATION" title="진단 테스트 · 상담 예약">
-    <p class="reserve__desc">회원가입 없이 예약할 수 있습니다. 센터에서 확인 후 확정 연락을 드립니다.</p>
-    <BookingForm mode="hub" />
-  </Section>
+  <Hero centers={centers} />
+  <ResultsBoard variant="hub" centers={centers} initial={resultTotals} />
+  <CenterPicker centers={centers} />
+  <ImageBand image="band-hub" lines={['질문하고, 탐구하고,', '설명하는 수업.']} />
+  <Program />
+  <Method />
+  <Tracks />
+  <Process />
+  <EventList variant="hub" centers={centers} builtIds={builtIds} upcoming={upcoming} />
+  <AdmissionPosts />
+  <HubReserve />
 </HubLayout>
-
-<style>
-  .reserve__desc {
-    margin: -12px 0 28px;
-    font-size: var(--fs-body);
-    line-height: 1.7;
-    color: var(--c-body);
-  }
-</style>

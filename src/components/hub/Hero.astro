@@ -1,13 +1,16 @@
 ---
 /**
- * 통합 메인 히어로(docs/04 1절, 시안 Hub.dc.html #brand).
- * - 모바일: 글 → 이미지. PC(1024+): 2열(글 1.1fr | 이미지 1fr), 아래 정렬.
+ * 통합 메인 첫 화면(#brand, docs/04 1절, 디자인 A design/proposals/A.html).
+ * - 모바일: 라벨 → 제목 → 화면 폭 세로 정물(4:5) → 설명 → 버튼. PC(1024+): 왼쪽 글 6 : 오른쪽 가로 정물 6, 정물이 화면 오른쪽 끝까지.
+ * - 정물이 LCP 다. 페이지 head 에 같은 name·sizes 로 <ImagePreload> 를 넣는다(HERO_IMAGE).
  * - 재방문자: localStorage['weiz.center'] 가 있으면 히어로 위에 "최근 본 센터" 띠(자동 이동 없음, docs/02).
- * - 제목은 임시 문구(원장님 확정 필요). 설명 첫 줄은 docs/16 6-1절 H2 초안. 사진은 실제 촬영본을 받을 때까지 자리표시.
+ * - 정물은 장식(alt 빈 값). 실제 수업·교실 사진이 아니다.
  */
 import Button from '../common/Button.astro';
+import Picture from '../common/Picture.astro';
 import type { Center } from '../../lib/centers';
 import { centerPath } from '../../lib/site';
+import { HERO_IMAGE } from './hero-image';
 
 interface Props {
   centers: readonly Pick<Center, 'id' | 'name'>[];
@@ -28,7 +31,7 @@ const recent = Object.fromEntries(centers.map((c) => [c.id, { name: c.name, href
   </div>
 </div>
 
-<section id="brand" class="container hero" aria-labelledby="brand-title">
+<section id="brand" class="hero" aria-labelledby="brand-title">
   <div class="hero__text">
     <p class="hero__label" lang="en" data-motion="hero-label">Mathematics &amp; Science</p>
     <h1 id="brand-title" class="hero__title" data-motion="hero-title">수학과 과학,<br />스스로 묻고<br />답을 찾습니다</h1>
@@ -36,14 +39,14 @@ const recent = Object.fromEntries(centers.map((c) => [c.id, { name: c.name, href
       질문하고, 탐구하고, 설명하는 수업.<br />{regions}<br />다섯 개 센터가 같은 기준으로 가르칩니다.
     </p>
     <div class="hero__actions" data-motion="hero-actions">
-      <Button href="#reserve">진단 테스트 예약</Button>
-      <Button href="#centers" variant="secondary">
+      <Button href="#reserve" size="lg">진단 테스트 예약</Button>
+      <Button href="#centers" variant="secondary" size="lg">
         가까운 센터 찾기 <span aria-hidden="true">↓</span>
       </Button>
     </div>
   </div>
   <div class="hero__media" data-motion="hero-media">
-    <span class="hero__media-note">[실제 수업 사진·짧은 영상 — 저채도, 세로 비율로 촬영]</span>
+    <Picture {...HERO_IMAGE} priority class="fill-img" />
   </div>
 </section>
 
@@ -87,15 +90,26 @@ const recent = Object.fromEntries(centers.map((c) => [c.id, { name: c.name, href
     color: var(--c-muted);
   }
 
+  /* 모바일: 글 덩어리를 풀어(display: contents) 제목과 설명 사이에 정물을 끼운다. */
   .hero {
     display: grid;
-    gap: 32px;
-    padding-top: 32px;
-    padding-bottom: var(--section-y);
+    padding-bottom: 48px;
+  }
+
+  .hero__text {
+    display: contents;
+  }
+
+  .hero__label,
+  .hero__title,
+  .hero__desc,
+  .hero__actions {
+    padding: 0 var(--gutter);
   }
 
   .hero__label {
-    margin-bottom: 16px;
+    order: 1;
+    padding-top: 24px;
     font-family: var(--f-accent);
     font-style: italic;
     font-size: 19px;
@@ -103,54 +117,103 @@ const recent = Object.fromEntries(centers.map((c) => [c.id, { name: c.name, href
   }
 
   .hero__title {
+    order: 2;
+    margin-top: 6px;
     font-family: var(--f-display);
     font-weight: 600;
     font-size: var(--fs-display);
-    line-height: var(--lh-display);
+    line-height: 1.25;
     letter-spacing: -0.03em;
   }
 
-  .hero__desc {
-    max-width: 480px;
+  .hero__media {
+    order: 3;
     margin-top: 20px;
+    aspect-ratio: 4 / 5;
+    max-height: 72svh;
+    overflow: hidden;
+    background: var(--c-bg-alt);
+  }
+
+  .hero__desc {
+    order: 4;
+    margin-top: 24px;
     font-size: var(--fs-body-lg);
     line-height: 1.75;
     color: var(--c-body);
   }
 
   .hero__actions {
+    order: 5;
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    margin-top: 28px;
+    margin-top: 24px;
   }
 
   .hero__actions > :global(*) {
-    flex: 1 1 160px;
+    flex: 1 1 150px;
   }
 
-  .hero__media {
-    position: relative;
-    aspect-ratio: 4 / 5;
-    max-height: 640px;
-    overflow: hidden;
-    background: linear-gradient(160deg, var(--c-bg-alt) 0%, var(--c-line-soft) 100%);
-  }
-
-  .hero__media-note {
-    position: absolute;
-    right: 20px;
-    bottom: 20px;
-    left: 20px;
-    font-size: 12px;
-    color: var(--c-muted);
+  @media (min-width: 768px) {
+    .hero__media {
+      aspect-ratio: 16 / 11;
+      max-height: none;
+    }
   }
 
   @media (min-width: 1024px) {
     .hero {
-      grid-template-columns: 1.1fr 1fr;
-      align-items: end;
-      gap: 64px;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      align-items: stretch;
+      max-width: 1600px;
+      margin: 0 auto;
+      padding-bottom: 0;
+    }
+
+    .hero__text {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 64px 56px 64px max(var(--gutter), calc((100vw - var(--container)) / 2 + var(--gutter)));
+    }
+
+    .hero__label,
+    .hero__title,
+    .hero__desc,
+    .hero__actions {
+      padding: 0;
+    }
+
+    .hero__label {
+      padding-top: 0;
+    }
+
+    .hero__title {
+      margin-top: 12px;
+      font-size: var(--fs-display-pc);
+      line-height: 1.22;
+      white-space: nowrap;
+    }
+
+    .hero__desc {
+      margin-top: 28px;
+    }
+
+    .hero__actions {
+      margin-top: 36px;
+    }
+
+    .hero__actions > :global(*) {
+      flex: 0 0 auto;
+      padding: 0 32px;
+    }
+
+    .hero__media {
+      margin: 0;
+      aspect-ratio: auto;
+      height: min(calc(100svh - var(--header-h) - var(--tap)), var(--hero-max));
+      min-height: 560px;
     }
   }
 </style>

@@ -1,6 +1,7 @@
 ---
 /**
- * 센터 선택(docs/04 3절, 시안 #centers). 5개 행(모바일) → 5열(PC). 행 전체가 /[center]/ 링크.
+ * 센터 선택(#centers, docs/04 3절, 디자인 A). 모바일: 번호 붙은 5개 행. PC: 왼쪽 제목(4) | 오른쪽 목록(8, 2열, 첫 줄 넓게).
+ * 행 전체가 /[center]/ 링크.
  * [내 위치에서 가까운 센터]: navigator.geolocation → 하버사인 거리 → 가까운 순 정렬 + "약 2.3km".
  * 권한 거부·실패·좌표 미등록이면 원래 순서를 유지하고 짧은 안내만 보여 준다.
  * 동 이름은 DB 칸이 없어 자리표시로 둔다.
@@ -16,39 +17,42 @@ const { centers } = Astro.props;
 const SUBJECT_LABEL = { math: '수학', science: '과학' } as const;
 ---
 
-<section id="centers" class="container picker" aria-labelledby="centers-title" data-picker>
-  <p class="eyebrow" lang="en" data-motion="fade-up">CENTERS</p>
-  <div class="picker__head" data-motion="fade-up">
-    <h2 id="centers-title" class="picker__title">센터 선택</h2>
-    <button class="picker__locate" type="button" data-locate>
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-        <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.8"></circle>
-        <path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="1.8"></path>
-      </svg>
-      내 위치에서 가까운 센터
-    </button>
-  </div>
-  <p class="picker__notice" role="status" data-notice></p>
-  <ul class="picker__list" data-list data-motion="stagger-list">
-    {
-      centers.map((c, index) => (
-        <li data-index={index} data-lat={c.lat ?? undefined} data-lng={c.lng ?? undefined}>
-          <a href={centerPath(c.id)}>
-            <span class="picker__text">
+<section id="centers" class="picker" aria-labelledby="centers-title" data-picker>
+  <div class="container picker__in">
+    <div class="picker__head" data-motion="fade-up">
+      <p class="kicker">다섯 개 센터</p>
+      <h2 id="centers-title" class="h-section">센터 선택</h2>
+      <button class="picker__locate" type="button" data-locate>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.8"></circle>
+          <path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="1.8"></path>
+        </svg>
+        내 위치에서 가까운 센터
+      </button>
+      <p class="picker__notice" role="status" data-notice></p>
+    </div>
+    <ul class="picker__list" data-list data-motion="stagger-list">
+      {
+        centers.map((c, index) => (
+          <li data-index={index} data-lat={c.lat ?? undefined} data-lng={c.lng ?? undefined}>
+            <a href={centerPath(c.id)}>
+              <span class="numeral picker__no" aria-hidden="true">
+                {String(index + 1).padStart(2, '0')}
+              </span>
               <span class="picker__name">{c.name}</span>
               <span class="picker__meta">
                 {c.subjects.map((s) => SUBJECT_LABEL[s]).join(' · ')} · [동 이름]
                 <span class="picker__distance" data-distance></span>
               </span>
-            </span>
-            <span class="picker__arrow" aria-hidden="true">
-              →
-            </span>
-          </a>
-        </li>
-      ))
-    }
-  </ul>
+              <span class="picker__arrow" aria-hidden="true">
+                →
+              </span>
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </div>
 </section>
 
 <script>
@@ -110,25 +114,11 @@ const SUBJECT_LABEL = { math: '수학', science: '과학' } as const;
 
 <style>
   .picker {
-    padding-top: 64px;
-    padding-bottom: 64px;
+    padding: 64px 0 56px;
   }
 
   .picker__head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin: 10px 0 20px;
-  }
-
-  .picker__title {
-    font-family: var(--f-display);
-    font-weight: 600;
-    font-size: var(--fs-h2);
-    line-height: 1.35;
-    letter-spacing: -0.02em;
+    margin-bottom: 20px;
   }
 
   .picker__locate {
@@ -136,9 +126,11 @@ const SUBJECT_LABEL = { math: '수학', science: '과학' } as const;
     align-items: center;
     gap: 8px;
     min-height: var(--tap);
+    margin-top: 16px;
     padding: 0 16px;
-    border: 1px solid var(--c-input-border);
-    background: transparent;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius-pill);
+    background: var(--c-surface);
     font-size: 14px;
   }
 
@@ -152,74 +144,86 @@ const SUBJECT_LABEL = { math: '수학', science: '과학' } as const;
   }
 
   .picker__notice:not(:empty) {
-    margin: -8px 0 12px;
+    margin-top: 8px;
   }
 
   .picker__list {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    border-top: 1px solid var(--c-ink);
+    border-top: 2px solid var(--c-ink);
     list-style: none;
   }
 
   .picker__list a {
-    display: flex;
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    grid-template-areas: 'no name arrow' 'no meta arrow';
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    height: 100%;
-    min-height: 76px;
-    padding: 16px 4px;
+    column-gap: 8px;
+    min-height: 80px;
+    padding: 14px 0;
     border-bottom: 1px solid var(--c-line);
     text-decoration: none;
   }
 
-  .picker__text {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+  .picker__no {
+    grid-area: no;
   }
 
   .picker__name {
+    grid-area: name;
     font-family: var(--f-display);
     font-weight: 600;
     font-size: 21px;
-    line-height: 1.3;
+    line-height: 1.35;
   }
 
   .picker__meta {
+    grid-area: meta;
     font-size: 13px;
     color: var(--c-muted);
   }
 
   .picker__arrow {
+    grid-area: arrow;
     font-size: 20px;
+    color: var(--c-accent);
+  }
+
+  .picker__list a:hover .picker__name {
     color: var(--c-accent);
   }
 
   @media (min-width: 1024px) {
     .picker {
-      padding-top: var(--section-y);
-      padding-bottom: var(--section-y);
+      padding: var(--section-y) 0;
+    }
+
+    .picker__in {
+      display: grid;
+      grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+      gap: 64px;
+      align-items: start;
     }
 
     .picker__list {
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 40px;
     }
 
-    .picker__list li + li a {
-      border-left: 1px solid var(--c-line);
+    .picker__list li:first-child {
+      grid-column: 1 / -1;
+    }
+
+    .picker__list li:first-child .picker__name {
+      font-size: 30px;
     }
 
     .picker__list a {
-      align-items: flex-start;
-      flex-direction: column;
-      min-height: 160px;
-      padding: 20px 16px;
+      min-height: 96px;
     }
 
-    .picker__list li:first-child a {
-      padding-left: 4px;
+    .picker__name {
+      font-size: 24px;
     }
   }
 </style>

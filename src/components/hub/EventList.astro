@@ -13,9 +13,11 @@ interface Props {
   centers: readonly Pick<Center, 'id' | 'name'>[];
   /** 빌드 때 상세 페이지가 만들어진 설명회 id */
   builtIds: readonly string[];
+  /** hub: 빌드 때 다가오는 설명회가 있었는지. 없으면 칸을 감춘 채 그린다(디자인 A: 자료 0건 칸은 감춤). */
+  upcoming?: boolean;
 }
 
-const { variant, centers, builtIds } = Astro.props;
+const { variant, centers, builtIds, upcoming = true } = Astro.props;
 const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
 const limit = variant === 'hub' ? 3 : 0;
 ---
@@ -29,9 +31,9 @@ const limit = variant === 'hub' ? 3 : 0;
   data-limit={limit}
   data-names={JSON.stringify(names)}
   data-built={JSON.stringify(builtIds)}
+  hidden={variant === 'hub' && !upcoming}
 >
-  {variant === 'hub' && <p class="eyebrow" lang="en" data-motion="fade-up">BRIEFING</p>}
-  <h2 id="events-title" class="events__title" data-motion="fade-up">{variant === 'hub' ? '설명회 일정' : '다가오는 설명회'}</h2>
+  <h2 id="events-title" class="h-section events__title" data-motion="fade-up">{variant === 'hub' ? '설명회 일정' : '다가오는 설명회'}</h2>
   <div data-holder data-motion="fade-up">
     <SkeletonBlock height={variant === 'hub' ? 252 : 336} label="설명회 일정을 불러오는 중" />
   </div>
@@ -71,6 +73,7 @@ const limit = variant === 'hub' ? 3 : 0;
     formatEventDate,
     whenNear,
   } from './hub-data';
+  import { afterFirstScreen } from '../../lib/lazy-data';
 
   const root = document.querySelector<HTMLElement>('[data-event-list]');
   if (root) {
@@ -85,8 +88,10 @@ const limit = variant === 'hub' ? 3 : 0;
       const holder = root.querySelector<HTMLElement>('[data-holder]')!;
       const tpl = (name: string) => root.querySelector<HTMLTemplateElement>(`[data-tpl-${name}]`)!;
 
-      whenNear(root, async () => {
+      const load = async () => {
         const events = await fetchUpcomingEvents(limit);
+        // 통합 메인: 다가오는 설명회가 없으면 칸을 감춘다(디자인 A). /events 는 안내 문구.
+        if (!isPage) root.hidden = events.length === 0;
         if (events.length === 0) {
           holder.replaceChildren(fillTemplate(tpl('empty'), {}));
           return;
@@ -103,7 +108,10 @@ const limit = variant === 'hub' ? 3 : 0;
           ul.append(item);
         }
         holder.replaceChildren(list);
-      });
+      };
+      // 감춘 칸은 화면 위치를 잴 수 없으므로 첫 화면 뒤 바로 조회한다(빌드 뒤 설명회가 생긴 경우).
+      if (root.hidden) void afterFirstScreen().then(load);
+      else whenNear(root, () => void load());
     }
   }
 </script>
@@ -120,16 +128,10 @@ const limit = variant === 'hub' ? 3 : 0;
   }
 
   .events__title {
-    margin: 10px 0 20px;
-    font-family: var(--f-display);
-    font-weight: 600;
-    font-size: var(--fs-h2);
-    line-height: 1.35;
-    letter-spacing: -0.02em;
+    margin: 0 0 20px;
   }
 
   .events--page .events__title {
-    margin-top: 0;
     font-size: var(--fs-h3);
   }
 
@@ -154,8 +156,10 @@ const limit = variant === 'hub' ? 3 : 0;
   }
 
   .events__name {
-    font-size: 17px;
-    font-weight: 500;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: 18px;
+    line-height: 1.45;
   }
 
   .events__place {

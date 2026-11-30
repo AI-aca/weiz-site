@@ -1,0 +1,121 @@
+---
+/**
+ * 교육 방식 6가지(#method, 디자인 A): 왼쪽 큰 제목(PC 에서 따라 내려옴) | 오른쪽 6칸. 교차 바탕.
+ * 문구는 src/data/programs.json 의 methods(docs/16 2-3절 학습 방식을 우리 문장으로 요약).
+ * 학습 방식 이름을 사이트에 쓰는 것은 docs/16 7절 11번(본사 문구 사용 범위) 원장님 확인 대상이다.
+ */
+import programs from '../../data/programs.json';
+---
+
+<section id="method" class="method" aria-labelledby="method-title">
+  <div class="container method__in">
+    <div class="method__head" data-motion="fade-up">
+      <p class="kicker">교육 방식</p>
+      <h2 id="method-title" class="h-section">질문에서 시작하는<br />여섯 가지 수업</h2>
+    </div>
+    <ol class="method__list" data-motion="stagger-list">
+      {
+        programs.methods.map((m, i) => (
+          <li>
+            <span class="numeral method__no" aria-hidden="true">
+              {String(i + 1).padStart(2, '0')}
+            </span>
+            <h3>{m.title}</h3>
+            <p>{m.body}</p>
+          </li>
+        ))
+      }
+    </ol>
+  </div>
+</section>
+
+<style>
+  .method {
+    padding: 56px 0 64px;
+    background: var(--c-bg-alt);
+  }
+
+  .method__head {
+    margin-bottom: 24px;
+  }
+
+  .method__list {
+    display: grid;
+    border-top: 1px solid var(--c-ink);
+    list-style: none;
+  }
+
+  .method__list li {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    column-gap: 8px;
+    padding: 18px 0;
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  .method__no {
+    grid-row: span 2;
+    padding-top: 4px;
+  }
+
+  .method__list h3 {
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: 19px;
+    line-height: 1.45;
+  }
+
+  .method__list p {
+    margin-top: 4px;
+    font-size: 14px;
+    line-height: 1.65;
+    color: var(--c-body);
+  }
+
+  @media (min-width: 768px) {
+    .method__list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 32px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .method {
+      padding: var(--section-y) 0;
+    }
+
+    .method__in {
+      display: grid;
+      grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+      gap: 64px;
+    }
+
+    .method__head {
+      position: sticky;
+      top: calc(var(--header-h) + 32px);
+      align-self: start;
+    }
+
+    .method__list {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border-top: 0;
+    }
+
+    .method__list li {
+      grid-template-columns: minmax(0, 1fr);
+      padding: 28px 0 32px;
+      border-top: 1px solid var(--c-ink);
+      border-bottom: 0;
+    }
+
+    .method__no {
+      grid-row: auto;
+      margin-bottom: 18px;
+      font-size: 36px;
+    }
+
+    .method__list h3 {
+      font-size: 21px;
+    }
+  }
+</style>
