@@ -1,6 +1,6 @@
 ---
 /**
- * 입학 절차(docs/04 5절, 시안 #process). 4단계 번호 목록.
+ * 입학 절차(#process, docs/04 5절, 디자인 A): 4단계 타임라인. 모바일은 세로 선, PC 는 가로 선 위 원 4개.
  * 단계 이름은 docs/04 그대로. 설명: 01 은 예약 방식(docs/06), 02·03 은 docs/16 6-1절 초안(A2·A3).
  * 02 진단 테스트의 소요 시간·비용은 표기하지 않는다(원장님 결정). 04 등원 안내는 근거 자료가 없어 자리표시.
  */
@@ -12,108 +12,135 @@ const steps = [
 ];
 ---
 
-<section id="process" class="container process" aria-labelledby="process-title">
-  <p class="eyebrow" lang="en" data-motion="fade-up">ADMISSION</p>
-  <h2 id="process-title" class="process__title" data-motion="fade-up">입학 절차</h2>
-  <ol class="process__list" data-motion="stagger-list">
-    {
-      steps.map((s) => (
-        <li>
-          <span class="process__no" aria-hidden="true">
-            {s.no}
-          </span>
-          <div>
-            <p class="process__name">
+<section id="process" class="process" aria-labelledby="process-title">
+  <div class="container">
+    <h2 id="process-title" class="h-section process__title" data-motion="fade-up">입학 절차</h2>
+    <ol class="process__list" data-motion="stagger-list">
+      {
+        steps.map((s) => (
+          <li>
+            <span class="process__dot" aria-hidden="true">
+              {s.no}
+            </span>
+            <h3>
               <span class="sr-only">{Number(s.no)}단계 </span>
               {s.title}
-            </p>
-            <p class="process__body">{s.body}</p>
-          </div>
-        </li>
-      ))
-    }
-  </ol>
+            </h3>
+            <p>{s.body}</p>
+          </li>
+        ))
+      }
+    </ol>
+  </div>
 </section>
 
 <style>
   .process {
-    padding-top: 64px;
-    padding-bottom: 16px;
-  }
-
-  .process__title {
-    margin: 10px 0 24px;
-    font-family: var(--f-display);
-    font-weight: 600;
-    font-size: var(--fs-h2);
-    line-height: 1.35;
-    letter-spacing: -0.02em;
+    padding: 64px 0 56px;
   }
 
   .process__list {
+    position: relative;
+    display: grid;
+    gap: 28px;
+    margin-top: 28px;
     list-style: none;
   }
 
+  .process__list::before {
+    content: '';
+    position: absolute;
+    top: 22px;
+    bottom: 22px;
+    left: 21px;
+    width: 1px;
+    background: var(--c-accent);
+  }
+
   .process__list li {
+    position: relative;
     display: grid;
-    grid-template-columns: 48px minmax(0, 1fr);
-    gap: 12px;
-    padding: 16px 0;
-    border-top: 1px solid var(--c-line);
+    grid-template-columns: 44px minmax(0, 1fr);
+    column-gap: 16px;
   }
 
-  .process__list li:first-child {
-    border-top-color: var(--c-ink);
-  }
-
-  .process__list li:last-child {
-    border-bottom: 1px solid var(--c-line);
-  }
-
-  .process__no {
+  .process__dot {
+    display: grid;
+    grid-row: span 2;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--c-accent);
+    border-radius: var(--radius-pill);
+    background: var(--c-bg);
     font-family: var(--f-accent);
-    font-size: 28px;
-    line-height: 1;
+    font-size: 17px;
     color: var(--c-accent);
   }
 
-  .process__name {
-    font-size: 17px;
-    font-weight: 500;
+  .process__list li:first-child .process__dot {
+    background: var(--c-accent);
+    color: var(--c-on-dark);
   }
 
-  .process__body {
+  .process__list h3 {
+    padding-top: 8px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: 19px;
+  }
+
+  .process__list p {
     margin-top: 4px;
     font-size: 14px;
-    color: var(--c-muted);
+    line-height: 1.65;
+    color: var(--c-body);
   }
 
   @media (min-width: 1024px) {
     .process {
-      padding-top: var(--section-y);
-      padding-bottom: 24px;
+      padding: var(--section-y) 0;
+    }
+
+    .process__title {
+      text-align: center;
     }
 
     .process__list {
-      display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      border-top: 1px solid var(--c-ink);
-      border-bottom: 1px solid var(--c-line);
+      gap: 32px;
+      margin-top: 56px;
     }
 
-    .process__list li,
-    .process__list li:first-child,
-    .process__list li:last-child {
+    .process__list::before {
+      top: 32px;
+      right: 12.5%;
+      bottom: auto;
+      left: 12.5%;
+      width: auto;
+      height: 1px;
+    }
+
+    .process__list li {
       grid-template-columns: minmax(0, 1fr);
-      padding: 24px 20px;
-      border-top: 0;
-      border-bottom: 0;
-      border-left: 1px solid var(--c-line);
+      justify-items: center;
+      text-align: center;
     }
 
-    .process__list li:first-child {
-      padding-left: 0;
-      border-left: 0;
+    .process__dot {
+      grid-row: auto;
+      width: 64px;
+      height: 64px;
+      font-size: 22px;
+    }
+
+    .process__list h3 {
+      padding-top: 20px;
+      font-size: 22px;
+    }
+
+    .process__list p {
+      max-width: 260px;
     }
   }
 </style>

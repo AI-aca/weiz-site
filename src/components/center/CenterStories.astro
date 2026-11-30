@@ -1,7 +1,7 @@
 ---
 /**
  * 센터 이야기(#stories, 원장님 결정 2026-11-30): 최근 글 카드(대표 이미지 · 분류 · 제목 · 날짜).
- * 모바일은 가로 스크롤 카드, 1024px 이상은 3열. 빌드 때 읽은 글을 먼저 그리고, 화면에 가까워지면 최신을 다시 조회한다.
+ * 모바일은 가로 스크롤 카드, 1024px 이상은 3열(디자인 A: 첫 카드를 2×2 로 크게). 대표 이미지가 없으면 분류별 기본 정물(PostCard). 빌드 때 읽은 글을 먼저 그리고, 화면에 가까워지면 최신을 다시 조회한다.
  * 글이 0건이면 칸과 칩을 감춘다.
  */
 import PostCard from '../posts/PostCard.astro';
@@ -31,16 +31,16 @@ const builtSet = new Set(built);
 >
   <div class="container">
     <header class="stories__head" data-motion="fade-up">
-      <p class="eyebrow">STORIES</p>
-      <h2 id="stories-title" class="stories__title">센터 이야기</h2>
+      <div>
+        <p class="kicker">{center.name} 소식</p>
+        <h2 id="stories-title" class="h-section">센터 이야기</h2>
+      </div>
+      <a class="more-link" href={listPath('story', center.id)}>전체 보기 <span aria-hidden="true">→</span></a>
     </header>
   </div>
   <ul class="stories__list" aria-label={`${center.name} 센터 이야기 최근 글`} data-list>
-    {initial.map((post) => <PostCard post={post} href={postHref(post, builtSet)} />)}
+    {initial.map((post, i) => <PostCard post={post} href={postHref(post, builtSet)} sizes={i === 0 ? '(min-width: 1024px) 60vw, 80vw' : undefined} />)}
   </ul>
-  <div class="container">
-    <a class="stories__more" href={listPath('story', center.id)}>센터 이야기 전체 보기</a>
-  </div>
   <template data-tpl="card"><PostCard /></template>
 </section>
 
@@ -73,16 +73,12 @@ const builtSet = new Set(built);
   }
 
   .stories__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
     margin-bottom: 24px;
-  }
-
-  .stories__title {
-    margin-top: 10px;
-    font-family: var(--f-display);
-    font-weight: 600;
-    font-size: var(--fs-h2);
-    line-height: 1.35;
-    letter-spacing: -0.02em;
   }
 
   /* 모바일: 가로 스크롤 카드(한 장의 일부가 다음 장을 엿보이게) */
@@ -93,6 +89,7 @@ const builtSet = new Set(built);
     gap: 12px;
     padding: 0 var(--gutter) 4px;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
     list-style: none;
     scroll-padding: 0 var(--gutter);
     scroll-snap-type: x mandatory;
@@ -105,17 +102,6 @@ const builtSet = new Set(built);
 
   .stories__list > :global(li) {
     scroll-snap-align: start;
-  }
-
-  .stories__more {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: var(--btn-h);
-    margin-top: 24px;
-    border: 1px solid var(--c-ink);
-    font-size: 15px;
-    text-decoration: none;
   }
 
   @media (min-width: 768px) {
@@ -131,7 +117,7 @@ const builtSet = new Set(built);
 
     .stories__list {
       grid-auto-columns: unset;
-      grid-auto-flow: row;
+      grid-auto-flow: row dense;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 20px;
       max-width: var(--container);
@@ -139,10 +125,23 @@ const builtSet = new Set(built);
       overflow: visible;
     }
 
-    .stories__more {
-      max-width: 320px;
-      margin-right: auto;
-      margin-left: auto;
+    .stories__list > :global(li:first-child) {
+      grid-row: span 2;
+      grid-column: span 2;
+    }
+
+    .stories__list > :global(li:first-child .pcard__media) {
+      flex: 1;
+      aspect-ratio: auto;
+      min-height: 360px;
+    }
+
+    .stories__list > :global(li:first-child .pcard__text) {
+      padding: 24px 28px 28px;
+    }
+
+    .stories__list > :global(li:first-child .pcard__title) {
+      font-size: 21px;
     }
   }
 </style>

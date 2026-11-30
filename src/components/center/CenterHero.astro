@@ -1,41 +1,56 @@
 ---
 /**
- * 센터 소개(#about, docs/05 1절). 시안 Center.dc.html 의 hero 와 같은 수치.
- * 영문 라벨·소개 문구·사진은 원장님 자료 수령 전 [자리표시].
+ * 센터 첫 화면(#about, docs/05 1절, 디자인 A 문법).
+ * 센터 페이지로 바로 들어오는 방문자가 많아 첫 화면에 센터명 · 가르치는 과목·과정 · 예약 버튼을 먼저 둔다.
+ * 오른쪽(모바일은 아래) 정물은 센터마다 하나 고정(src/data/visuals.json centers). 정물은 장식이며 그 지역·교실을 뜻하지 않는다.
+ * 소개 문구는 원장님 자료 수령 전 [자리표시]. 페이지 head 에 같은 name·sizes 로 ImagePreload 를 넣는다(heroImage).
  */
+import Picture from '../common/Picture.astro';
 import type { Center } from '../../lib/centers';
 import { BRAND } from '../../lib/site';
+import { centerImage } from '../../lib/images';
 import { centerEnglishName } from './lib/names';
+import { SUBJECT_LABEL } from './lib/format';
+import { heroSizes } from './lib/hero';
 
 interface Props {
-  center: Pick<Center, 'id' | 'name'>;
+  center: Pick<Center, 'id' | 'name' | 'subjects'>;
 }
 
 const { center } = Astro.props;
 const en = centerEnglishName(center.id);
+const subjects = (center.subjects.length ? center.subjects : (['math', 'science'] as const)).map((s) => SUBJECT_LABEL[s]).join(' · ');
 ---
 
-<section id="about" class="container hero" aria-labelledby="about-title">
+<section id="about" class="hero" aria-labelledby="about-title">
   <div class="hero__text">
     <p class="hero__label" data-motion="hero-label">{en ? `${en} Center` : `[${center.name} 영문 표기] Center`}</p>
     <h1 id="about-title" class="hero__title" data-motion="hero-title">{BRAND}<br />{center.name}</h1>
-    <p class="hero__desc" data-motion="hero-desc">[센터 소개 한두 줄 — 지역 학교, 개설 학년, 특징]</p>
+    <div class="hero__teach" data-motion="hero-desc">
+      <p class="hero__subjects">초등 · 중등 <strong>{subjects}</strong></p>
+      <p class="hero__desc">[센터 소개 한두 줄 — 지역 학교, 개설 학년, 특징]</p>
+    </div>
+    <div class="hero__actions" data-motion="hero-actions">
+      <a class="hero__btn" href="#reserve">진단 테스트 예약</a>
+      <a class="hero__btn hero__btn--line" href="#map">오시는 길</a>
+    </div>
   </div>
-  <div class="hero__photo" data-motion="hero-media" role="img" aria-label={`[${center.name} 강의실·외관 사진 자리]`}>
-    <span class="hero__photo-note" aria-hidden="true">[{center.name} 강의실·외관 사진]</span>
+  <div class="hero__media" data-motion="hero-media">
+    <Picture name={centerImage(center.id)} sizes={heroSizes} priority class="fill-img" />
   </div>
 </section>
 
 <style>
   .hero {
     display: grid;
-    gap: 28px;
-    padding-top: 32px;
     padding-bottom: 48px;
   }
 
+  .hero__text {
+    padding: 24px var(--gutter) 0;
+  }
+
   .hero__label {
-    margin-bottom: 12px;
     font-family: var(--f-accent);
     font-style: italic;
     font-size: 19px;
@@ -43,47 +58,127 @@ const en = centerEnglishName(center.id);
   }
 
   .hero__title {
+    margin-top: 6px;
     font-family: var(--f-display);
     font-weight: 600;
-    font-size: clamp(32px, 8.4vw, 72px);
-    line-height: var(--lh-display);
+    font-size: clamp(34px, 9vw, 72px);
+    line-height: 1.22;
     letter-spacing: -0.03em;
   }
 
-  .hero__desc {
+  .hero__teach {
     margin-top: 16px;
-    font-size: 16px;
+  }
+
+  .hero__subjects {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0 8px;
+    padding: 6px 12px;
+    border: 1px solid var(--c-accent);
+    font-size: 14px;
+    color: var(--c-accent);
+  }
+
+  .hero__subjects strong {
+    font-weight: 500;
+    color: var(--c-ink);
+  }
+
+  .hero__desc {
+    margin-top: 12px;
+    font-size: var(--fs-body-lg);
     line-height: 1.75;
     color: var(--c-body);
   }
 
-  .hero__photo {
-    position: relative;
-    aspect-ratio: 4 / 3;
-    overflow: hidden;
-    background: linear-gradient(160deg, var(--c-bg-alt) 0%, var(--c-line-soft) 100%);
+  .hero__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 20px;
   }
 
-  .hero__photo-note {
-    position: absolute;
-    right: 16px;
-    bottom: 16px;
-    left: 16px;
-    font-size: 12px;
-    color: var(--c-muted);
+  .hero__btn {
+    display: inline-flex;
+    flex: 1 1 140px;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--btn-h);
+    padding: 0 20px;
+    border: 1px solid var(--c-ink);
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+    font-size: 15px;
+    font-weight: 500;
+    text-decoration: none;
+  }
+
+  .hero__btn:hover {
+    border-color: var(--c-accent);
+    background: var(--c-accent);
+    color: var(--c-on-dark);
+  }
+
+  .hero__btn--line {
+    background: transparent;
+    color: var(--c-ink);
+  }
+
+  .hero__media {
+    margin-top: 28px;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    background: var(--c-bg-alt);
+  }
+
+  @media (min-width: 768px) {
+    .hero__media {
+      margin-right: var(--gutter);
+      margin-left: var(--gutter);
+    }
   }
 
   @media (min-width: 1024px) {
     .hero {
-      grid-template-columns: 1fr 1fr;
-      align-items: end;
-      gap: 64px;
-      padding-top: 56px;
-      padding-bottom: 72px;
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+      align-items: stretch;
+      max-width: 1600px;
+      margin: 0 auto;
+      padding-bottom: 0;
     }
 
-    .hero__desc {
-      font-size: var(--fs-body-lg);
+    .hero__text {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 56px 56px 56px max(var(--gutter), calc((100vw - var(--container)) / 2 + var(--gutter)));
+    }
+
+    .hero__title {
+      margin-top: 12px;
+      white-space: nowrap;
+    }
+
+    .hero__teach {
+      margin-top: 24px;
+    }
+
+    .hero__actions {
+      margin-top: 32px;
+    }
+
+    .hero__btn {
+      flex: 0 0 auto;
+      min-height: var(--btn-h-lg);
+      padding: 0 32px;
+    }
+
+    .hero__media {
+      height: min(calc(100svh - var(--header-h) - var(--chips-h) - var(--tap)), 640px);
+      min-height: 480px;
+      margin: 0;
+      aspect-ratio: auto;
     }
   }
 </style>

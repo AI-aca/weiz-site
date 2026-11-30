@@ -4,11 +4,13 @@
  * 진단 테스트 예약 한 줄 · 이전/다음 글 · 목록으로.
  * - post 를 주면(정적 글 주소) 빌드 때 그린다. 본문은 post-body.ts 가 허용한 요소만 만든 HTML(나머지는 이스케이프).
  * - post 가 없으면(대체 주소 …/view/?no=) 주소의 번호로 브라우저에서 조회해 같은 틀을 채운다(textContent).
+ * - 디자인 A: 본문 읽기 폭 720px(--measure), 행간 1.85. 대표 이미지가 없으면 분류별 기본 정물(장식, src/data/visuals.json).
  *   그 글의 정적 페이지가 이미 있으면 정적 주소로 옮긴다(정적 주소가 canonical).
  */
 import { formatPostDate, postHref, type Post, type PostSummary } from '../../lib/posts';
 import type { Scope } from '../../lib/posts-data';
 import { bodyToHtml } from '../../lib/post-body';
+import { imageSet, postDefaultImage } from '../../lib/images';
 
 interface Props {
   post?: Post;
@@ -28,6 +30,8 @@ const { post, scope, centerName, backHref, reserveHref, built, builtHere, prev =
 const builtSet = new Set(built);
 const html = post ? bodyToHtml(post.body, post.images) : { body: '', gallery: '' };
 const files = post?.attachments ?? [];
+const fallback = imageSet(postDefaultImage(post ?? { type: scope.type, category: null }));
+const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
 ---
 
 <article
@@ -52,6 +56,22 @@ const files = post?.attachments ?? [];
 
   <figure class="post__cover" data-f="cover" hidden={!post?.cover_url}>
     <img src={post?.cover_url ?? undefined} alt="" width="1200" height="800" decoding="async" fetchpriority="high" />
+  </figure>
+  <figure class="post__cover" data-f="fallback" hidden={!post || Boolean(post.cover_url)}>
+    <picture>
+      <source type="image/avif" srcset={fallback.avif} sizes={COVER_SIZES} data-f="fallback-avif" />
+      <img
+        src={fallback.src}
+        srcset={fallback.webp}
+        sizes={COVER_SIZES}
+        alt=""
+        width={fallback.width}
+        height={fallback.height}
+        fetchpriority={post && !post.cover_url ? 'high' : undefined}
+        loading={post && !post.cover_url ? 'eager' : 'lazy'}
+        data-f="fallback-img"
+      />
+    </picture>
   </figure>
 
   <div class="post-body" data-f="body" set:html={html.body} />
@@ -97,6 +117,7 @@ const files = post?.attachments ?? [];
   import { renderBody } from '../../lib/post-body';
   import { formatPostDate, parsePostNo, postDescription, postDocTitle, postHref, postPath, type PostSummary } from '../../lib/posts';
   import { readBuilt } from './client';
+  import { imageSet, postDefaultImage } from '../../lib/images';
 
   const MSG = {
     notFound: '글을 찾을 수 없습니다. 삭제되었거나 발행이 취소되었을 수 있습니다.',
@@ -141,6 +162,17 @@ const files = post?.attachments ?? [];
     const img = cover.querySelector('img');
     if (post.cover_url && img) img.src = post.cover_url;
     cover.hidden = !post.cover_url;
+    // 대표 이미지가 없으면 분류별 기본 정물
+    const fb = f('fallback');
+    fb.hidden = Boolean(post.cover_url);
+    if (!post.cover_url) {
+      const set = imageSet(postDefaultImage(post));
+      f('fallback-avif').setAttribute('srcset', set.avif);
+      const fimg = f<HTMLImageElement>('fallback-img');
+      fimg.srcset = set.webp;
+      fimg.src = set.src;
+      fimg.loading = 'eager';
+    }
 
     renderBody(f('body'), f('gallery'), post.body, post.images);
 
@@ -180,9 +212,22 @@ const files = post?.attachments ?? [];
 
 <style>
   .post {
-    max-width: 880px;
+    max-width: calc(960px + var(--gutter) * 2);
     padding-top: 32px;
     padding-bottom: 56px;
+  }
+
+  /* 글자 덩어리는 읽기 폭(--measure)으로, 대표 이미지만 넓게 */
+  .post__head,
+  .post__state,
+  .post-body,
+  .post__files,
+  .post__cta,
+  .post__nav,
+  .post__back {
+    max-width: var(--measure);
+    margin-right: auto;
+    margin-left: auto;
   }
 
   .post[aria-busy='true'] {
@@ -198,6 +243,9 @@ const files = post?.attachments ?? [];
   }
 
   .post__category {
+    padding: 0 8px;
+    border: 1px solid var(--c-accent);
+    font-weight: 500;
     color: var(--c-accent);
   }
 
@@ -212,6 +260,13 @@ const files = post?.attachments ?? [];
     overflow-wrap: anywhere;
   }
 
+  @media (min-width: 1024px) {
+    .post__title {
+      font-size: 44px;
+      line-height: 1.3;
+    }
+  }
+
   .post__state {
     margin-top: 24px;
     padding: 24px 0;
@@ -222,10 +277,14 @@ const files = post?.attachments ?? [];
   }
 
   .post__cover {
-    margin-top: 24px;
+    margin-top: 28px;
     aspect-ratio: 3 / 2;
     overflow: hidden;
-    background: var(--c-line-soft);
+    background: var(--c-bg-alt);
+  }
+
+  .post__cover picture {
+    height: 100%;
   }
 
   .post__cover img {
@@ -237,12 +296,12 @@ const files = post?.attachments ?? [];
   .post-body {
     font-family: 'WEIZ Post Text', var(--f-body);
     font-size: var(--fs-body-lg);
-    line-height: 1.8;
+    line-height: 1.85;
     overflow-wrap: anywhere;
   }
 
   .post-body:not(:empty) {
-    margin-top: 24px;
+    margin-top: 32px;
   }
 
   .post-body :global(p + p),

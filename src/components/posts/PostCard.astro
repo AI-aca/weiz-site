@@ -1,32 +1,57 @@
 ---
 /**
- * 글 카드(센터 이야기·입시정보): 대표 이미지 · 분류 · 제목 · 날짜. 카드 전체가 글 링크.
+ * 글 카드(센터 이야기·입시정보): 대표 이미지 · 분류 · 제목 · 요약 · 날짜. 카드 전체가 글 링크.
  * post 를 주면 빌드 때 채워 그리고, 없으면 브라우저가 복제해 채우는 빈 틀(<template> 안에서 쓴다, client.ts fillCard).
- * 대표 이미지가 없으면 그림 자리를 비운 채 바탕색만 둔다(사진을 지어 넣지 않는다).
+ * 대표 이미지가 없으면 분류별 기본 정물(src/data/visuals.json postDefaults, 장식)을 보여 준다.
+ * 정물은 글 내용(학생·수업)을 나타내지 않으므로 alt 는 빈 값이다.
  */
 import { formatPostDate, type PostSummary } from '../../lib/posts';
+import { imageSet, postDefaultImage } from '../../lib/images';
 
 interface Props {
   post?: PostSummary;
   href?: string;
+  /** 이미지 srcset 고르기 기준(카드가 놓이는 폭) */
+  sizes?: string;
+  /** 첫 화면에 걸리는 카드(목록 첫 카드): lazy 대신 바로 받는다(LCP) */
+  eager?: boolean;
 }
 
-const { post, href } = Astro.props;
+const { post, href, sizes = '(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 85vw', eager = false } = Astro.props;
+const cover = post?.cover_url ?? null;
+// 감춘 그림은 받지 않도록, 바로 받기는 실제로 보이는 쪽(대표 이미지 또는 기본 정물)에만 준다.
+const coverLoading = eager && cover ? 'eager' : 'lazy';
+const fallbackLoading = eager && !cover ? 'eager' : 'lazy';
+const fallback = imageSet(postDefaultImage(post ?? { type: 'story', category: null }));
 ---
 
 <li class="pcard">
   <a class="pcard__link" href={href ?? '#main'} data-slot="link">
     <span class="pcard__media">
       <img
-        src={post?.cover_url ?? undefined}
+        src={cover ?? undefined}
         alt=""
         width="600"
         height="400"
-        loading="lazy"
+        loading={coverLoading}
         decoding="async"
         data-slot="cover"
-        hidden={!post?.cover_url}
+        hidden={!cover}
       />
+      <picture data-slot="fallback" hidden={Boolean(cover)}>
+        <source type="image/avif" srcset={fallback.avif} sizes={sizes} data-slot="fallback-avif" />
+        <img
+          src={fallback.src}
+          srcset={fallback.webp}
+          sizes={sizes}
+          alt=""
+          width={fallback.width}
+          height={fallback.height}
+          loading={fallbackLoading}
+          decoding="async"
+          data-slot="fallback-img"
+        />
+      </picture>
     </span>
     <span class="pcard__text">
       <span class="pcard__meta">
@@ -34,6 +59,7 @@ const { post, href } = Astro.props;
         <time datetime={post?.published_at ?? undefined} data-slot="date">{formatPostDate(post?.published_at)}</time>
       </span>
       <span class="pcard__title" data-slot="title">{post?.title}</span>
+      <span class="pcard__summary" data-slot="summary" hidden={!post?.summary}>{post?.summary}</span>
     </span>
   </a>
 </li>
@@ -56,20 +82,29 @@ const { post, href } = Astro.props;
     display: block;
     aspect-ratio: 3 / 2;
     overflow: hidden;
-    background: var(--c-line-soft);
+    background: var(--c-bg-alt);
   }
 
   .pcard__media img {
     width: 100%;
     height: 100%;
     object-fit: cover;
+    transition: transform 0.6s var(--ease-out);
+  }
+
+  .pcard__media picture {
+    height: 100%;
+  }
+
+  .pcard__link:hover .pcard__media img {
+    transform: scale(1.03);
   }
 
   .pcard__text {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    padding: 16px 16px 20px;
+    padding: 18px 18px 22px;
   }
 
   .pcard__meta {
@@ -81,9 +116,11 @@ const { post, href } = Astro.props;
   }
 
   .pcard__category {
+    font-weight: 500;
     color: var(--c-accent);
   }
 
+  /* 제목은 관리자가 쓰는 글자라 마루부리 조각을 새로 받지 않도록 본문 글꼴(500)로 쓴다(docs/09 글꼴 용량). */
   .pcard__title {
     font-size: 17px;
     font-weight: 500;
@@ -91,8 +128,21 @@ const { post, href } = Astro.props;
     overflow-wrap: anywhere;
   }
 
+  .pcard__summary {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--c-body);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .pcard__summary[hidden] {
+    display: none;
+  }
+
   .pcard__link:hover .pcard__title {
-    text-decoration: underline;
-    text-underline-offset: 3px;
+    color: var(--c-accent);
   }
 </style>

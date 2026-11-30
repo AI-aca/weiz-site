@@ -1,0 +1,97 @@
+---
+/**
+ * 한 문장 + 화면 폭 정물 띠(디자인 A). 통합 메인·센터 페이지가 함께 쓴다.
+ * 정물은 장식이다(alt 빈 값). 위아래 끝을 바탕색으로 흐리게 녹여 섹션 사이에 자연스럽게 놓는다.
+ * 원본 폭이 1376px 라 PC 에서는 띠 높이를 낮춰(최대 480px) 흐려 보이지 않게 한다.
+ */
+import Picture from './Picture.astro';
+
+interface Props {
+  image: string;
+  /** 문장. <br> 위치는 lines 로 나눈다(모바일에서만 줄을 바꾸려면 mobileBreak). */
+  lines: readonly string[];
+  label?: string;
+}
+
+const { image, lines, label = '수업 소개' } = Astro.props;
+---
+
+<section class="band" aria-label={label}>
+  <blockquote class="container band__quote" data-motion="fade-up">
+    <p>
+      {
+        lines.map((line, i) => (
+          <>
+            {i > 0 && ' '}
+            {i > 0 && <br class="band__br" />}
+            {line}
+          </>
+        ))
+      }
+    </p>
+  </blockquote>
+  <div class="band__img" data-motion="image-reveal">
+    <Picture name={image} sizes="100vw" class="fill-img" />
+  </div>
+</section>
+
+<style>
+  .band {
+    padding-top: 48px;
+    background: var(--c-bg-alt);
+  }
+
+  .band__quote p {
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: 26px;
+    line-height: 1.4;
+    letter-spacing: -0.02em;
+    text-align: center;
+  }
+
+  .band__quote p::before {
+    content: '';
+    display: block;
+    width: 40px;
+    height: 2px;
+    margin: 0 auto 20px;
+    background: var(--c-accent);
+  }
+
+  .band__img {
+    height: 220px;
+    margin-top: 8px;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--c-ink) 18%, var(--c-ink) 88%, transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, var(--c-ink) 18%, var(--c-ink) 88%, transparent 100%);
+  }
+
+  @media (min-width: 768px) {
+    .band__quote p {
+      font-size: 34px;
+    }
+
+    .band__br {
+      display: none;
+    }
+
+    .band__img {
+      height: 340px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .band {
+      padding-top: 96px;
+    }
+
+    .band__quote p {
+      font-size: 44px;
+    }
+
+    .band__img {
+      height: clamp(380px, 33vw, 480px);
+    }
+  }
+</style>

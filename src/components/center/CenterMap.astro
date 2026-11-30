@@ -34,7 +34,8 @@ const rows = [
     }
   </div>
   <div class="map__info" data-motion="fade-up">
-    <h2 id="map-title" class="map__title">오시는 길</h2>
+    <p class="kicker">{center.name}</p>
+    <h2 id="map-title" class="h-section map__title">오시는 길</h2>
     <dl class="map__list">
       {
         rows.map((row) => (
@@ -64,16 +65,21 @@ const rows = [
   .map {
     display: grid;
     gap: 40px;
-    padding-top: 16px;
+    padding-top: 56px;
     padding-bottom: 56px;
   }
 
+  /* 지도 자리: 모눈(괘선) 바탕으로 빈 상자처럼 보이지 않게(지도 임베드는 탭 시 로드 원칙, docs/09) */
   .map__frame {
     display: flex;
     align-items: center;
     justify-content: center;
     aspect-ratio: 4 / 3;
-    background: var(--c-line-soft);
+    border: 1px solid var(--c-line);
+    background:
+      linear-gradient(var(--c-line-soft) 1px, transparent 1px) 0 0 / 32px 32px,
+      linear-gradient(90deg, var(--c-line-soft) 1px, transparent 1px) 0 0 / 32px 32px,
+      var(--c-bg-alt);
   }
 
   .map__note {
@@ -97,12 +103,7 @@ const rows = [
   }
 
   .map__title {
-    margin-bottom: 16px;
-    font-family: var(--f-display);
-    font-weight: 600;
-    font-size: var(--fs-h2);
-    line-height: 1.35;
-    letter-spacing: -0.02em;
+    margin-bottom: 20px;
   }
 
   .map__list {
@@ -151,7 +152,8 @@ const rows = [
     .map {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 64px;
-      padding-top: 24px;
+      align-items: center;
+      padding-top: var(--section-y);
       padding-bottom: var(--section-y);
     }
   }

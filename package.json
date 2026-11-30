@@ -19,7 +19,9 @@
     "check:ownership": "node scripts/check-ownership.mjs",
     "verify": "node scripts/verify.mjs",
     "placeholders": "node scripts/placeholders.mjs",
-    "fonts": "node scripts/fonts.mjs"
+    "fonts": "node scripts/fonts.mjs",
+    "images": "node scripts/images.mjs",
+    "og": "node scripts/og.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.119.2",
@@ -37,6 +39,7 @@
     "harfbuzzjs": "1.6.4",
     "playwright": "1.65.1",
     "postcss-html": "2.0.1",
+    "sharp": "0.35.6",
     "stylelint": "18.1.0",
     "subset-font": "2.9.0",
     "typescript": "6.0.3",

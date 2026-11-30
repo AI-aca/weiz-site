@@ -41,6 +41,8 @@
 
 - 글꼴: 첫 화면 제목용 마루부리 1개만 preload, 나머지는 swap. 마루부리는 사용 글자 서브셋(빌드 시 `subset-font`/`glyphhanger` 등) 권장 — 원본 0.8MB/굵기
 - 이미지: AVIF/WebP + `srcset`, 히어로만 `fetchpriority="high"`, 나머지 lazy
+  - 디자인 A 정물: `npm run images` 가 원본(`images/source`)을 잘라 `public/img` 에 AVIF·WebP 를 만든다. 첫 화면 정물은 `<ImagePreload>`(AVIF, 휴대폰판·PC판을 media 로 나눔) + `<Picture priority>`, `width/height` 지정
+  - **첫 화면 이미지 예산**: preload·`fetchpriority="high"` 이미지 파일당 60KB, 이미지 preload 2개까지 — `npm run check`(scripts/check/budget.mjs)가 검사. 2026-11-30 실측 최대 12.8KB(통합 메인 세로판 770px)
 - 히어로 영상: 2MB 이하, `muted playsinline autoplay loop`, `poster` 필수, 데이터 절약 모드(`prefers-reduced-data`)·저전력에선 이미지로
 - Supabase 조회는 섹션이 화면에 가까워질 때 실행, 로딩 중엔 고정 높이 스켈레톤(CLS 방지)
 - 지도 임베드 금지(탭 시 로드)

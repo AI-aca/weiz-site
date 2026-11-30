@@ -16,7 +16,7 @@ import { BRAND } from '../../lib/site';
   description="[예약 페이지 설명 문구 — 확정 필요]"
   reserveHref="#reserve"
 >
-  <PageHead title="진단 테스트 · 상담 예약">
+  <PageHead title="진단 테스트 · 상담 예약" kicker="다섯 개 센터">
     <p>회원가입 없이 예약할 수 있습니다. 센터에서 확인 후 확정 연락을 드립니다.</p>
   </PageHead>
   <Section id="reserve" tone="alt" label="예약 양식">
@@ -27,7 +27,16 @@ import { BRAND } from '../../lib/site';
 </HubLayout>
 
 <style>
+  /* 디자인 A: 흰 상자 안 양식 */
   .reserve-form {
     max-width: 880px;
+    padding: 24px 20px 4px;
+    background: var(--c-surface);
+  }
+
+  @media (min-width: 1024px) {
+    .reserve-form {
+      padding: 40px 40px 16px;
+    }
   }
 </style>

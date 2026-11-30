@@ -14,12 +14,14 @@ interface Props {
   controls: (subject: Subject) => string;
   label: string;
   size?: 'md' | 'sm';
+  /** 어두운 칸 위(디자인 A 로드맵) */
+  tone?: 'light' | 'dark';
 }
 
-const { idPrefix, subjects, controls, label, size = 'md' } = Astro.props;
+const { idPrefix, subjects, controls, label, size = 'md', tone = 'light' } = Astro.props;
 ---
 
-<div class:list={['subject-tabs', `subject-tabs--${size}`]} role="tablist" aria-label={label} data-subject-tablist>
+<div class:list={['subject-tabs', `subject-tabs--${size}`, tone === 'dark' && 'subject-tabs--dark']} role="tablist" aria-label={label} data-subject-tablist>
   {
     subjects.map((s, i) => (
       <button
@@ -83,6 +85,19 @@ const { idPrefix, subjects, controls, label, size = 'md' } = Astro.props;
     background: var(--c-ink);
     color: var(--c-on-dark);
     font-weight: 500;
+  }
+
+  .subject-tabs--dark {
+    border-color: var(--c-on-dark-muted);
+  }
+
+  .subject-tabs--dark button {
+    color: var(--c-on-dark);
+  }
+
+  .subject-tabs--dark button[aria-selected='true'] {
+    background: var(--c-on-dark);
+    color: var(--c-ink);
   }
 
   .subject-tabs--sm {

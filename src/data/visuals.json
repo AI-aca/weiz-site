@@ -1,0 +1,40 @@
+{
+  "$comment": "정물 이미지 배정표(디자인 A). 이미지 파일은 npm run images 가 만든다(scripts/images.mjs, 이름은 src/data/image-manifest.json). 정물은 장식·분위기용이며 특정 센터·지역·수업을 뜻하지 않는다. 사람·교실 사진처럼 설명하지 않는다(docs/03 이미지 사용 규칙). alt 가 빈 값이면 장식 이미지.",
+  "centers": {
+    "songdo": "center-c1",
+    "cheongna": "center-c2",
+    "baegot": "center-c3",
+    "gimpo": "center-c4",
+    "sanbon": "center-c5"
+  },
+  "centerFallback": "center-c1",
+  "postDefaults": {
+    "$comment": "대표 이미지가 없는 글의 기본 이미지. 입시정보는 종류(admission)로, 센터 이야기는 분류로, 공지는 종류(notice)로 고른다. 목록에 없는 분류는 story 기본값.",
+    "admission": "post-admission",
+    "notice": "post-notice",
+    "story": "post-class",
+    "categories": {
+      "내신분석": "post-analysis",
+      "내신 우수자": "post-analysis",
+      "수업 모습": "post-class",
+      "행사": "post-notice"
+    }
+  },
+  "alt": {
+    "hero-wide": "",
+    "hero-tall": "",
+    "band-hub": "",
+    "band-center": "",
+    "program-math": "종이로 접은 정다면체 세 개와 황동 구슬",
+    "program-science": "유리 프리즘과 황동 돋보기",
+    "center-c1": "",
+    "center-c2": "",
+    "center-c3": "",
+    "center-c4": "",
+    "center-c5": "",
+    "post-admission": "",
+    "post-analysis": "",
+    "post-class": "",
+    "post-notice": ""
+  }
+}

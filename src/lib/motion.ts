@@ -121,10 +121,11 @@ function runIntro() {
       duration: 1.5,
       easing: EASE_CURTAIN,
     });
-    // 사진·영상이 들어오면 안쪽을 천천히 줌아웃(지금은 자리표시라 대상이 없으면 건너뜀)
-    const inner = media.querySelector('img, video, picture');
+    // 정물 안쪽을 천천히 줌아웃. verify 가 3초 안에 끝난 화면을 재므로 7초 → 2.4초(docs/10 "디자인 A").
+    // 커튼(1.6초)이 다 열린 뒤에도 0.8초 더 움직여 멈춘 느낌이 나지 않게 한다. 배율도 1.18 → 1.08 로 낮춰 원본 해상도 안에서 흐려지지 않게 한다.
+    const inner = media.querySelector('img, video');
     if (inner) {
-      animate(inner, [{ transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { delay: 0.1, duration: 7 });
+      animate(inner, [{ transform: 'scale(1.08)' }, { transform: 'scale(1)' }], { delay: 0.1, duration: 2.4 });
     }
   }
 

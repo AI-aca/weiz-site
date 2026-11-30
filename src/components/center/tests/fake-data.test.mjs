@@ -82,7 +82,8 @@ async function open(pathname, width = 390) {
 async function scrollThrough(page, ready) {
   await page.waitForLoadState('load');
   for (const [id, fn] of ready) {
-    await page.locator(`#${id}`).scrollIntoViewIfNeeded();
+    // 감춘 칸(빌드 때 자료 0건)은 화면 위치가 없으므로 스크롤하지 않고 조회 결과만 기다린다.
+    if (await page.locator(`#${id}`).isVisible()) await page.locator(`#${id}`).scrollIntoViewIfNeeded();
     await page.waitForFunction(fn, undefined, { timeout: 10_000 });
   }
   await page.locator('#map').scrollIntoViewIfNeeded();
@@ -95,7 +96,7 @@ test('송도 메인: 실적·로드맵 탭·센터 이야기(최신 조회)·공
     assert.equal(await page.locator('#stories').isVisible(), true);
     assert.equal(await page.locator('[data-chip="stories"]').isVisible(), true);
     assert.equal(await page.locator('[data-chip="notice"]').isVisible(), true);
-    assert.deepEqual(await page.locator('[data-center-chips] a').allTextContents(), ['센터 소개', '로드맵', '센터 이야기', '공지사항', '오시는 길']);
+    assert.deepEqual(await page.locator('[data-center-chips] a').allTextContents(), ['센터 소개', '과정', '로드맵', '센터 이야기', '공지사항', '오시는 길']);
 
     await scrollThrough(page, [
       ['results', () => document.querySelector('#results .results__num')?.textContent?.trim() === '3'],
@@ -104,7 +105,9 @@ test('송도 메인: 실적·로드맵 탭·센터 이야기(최신 조회)·공
     ]);
 
     const nums = await page.locator('#results .results__num').allTextContents();
-    assert.deepEqual(nums.slice(0, 4), ['3', '5', '—', '—']);
+    // 디자인 A: 숫자가 있는 카테고리만 보인다('—' 칸 없음). 빌드 때 실적이 없어 감춰 둔 칸이 조회 뒤 나타난다.
+    assert.deepEqual(nums, ['3', '5']);
+    assert.equal(await page.locator('#results').isVisible(), true);
 
     const titles = await page.locator('#stories [data-slot="title"]').allTextContents();
     assert.ok(!titles.includes('[가짜] 임시저장 글'), '임시저장 글이 보입니다');

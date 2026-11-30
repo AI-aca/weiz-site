@@ -1,0 +1,23 @@
+---
+/**
+ * 첫 화면 정물(LCP)을 글꼴·스크립트보다 먼저 받게 하는 preload. 페이지의 slot="head" 에 넣는다.
+ * <Picture priority> 와 같은 name·sizes·art 를 넘긴다(다르면 같은 그림을 두 번 받는다).
+ * AVIF 만 preload 한다(type 을 모르는 브라우저는 건너뛰고 <picture> 의 WebP 를 받는다).
+ * 용량 상한은 npm run check 의 성능 예산(scripts/check/budget.mjs, 첫 화면 이미지)이 검사한다.
+ */
+import { imageSet } from '../../lib/images';
+
+interface Props {
+  name: string;
+  sizes: string;
+  art?: { name: string; media: string; sizes: string };
+}
+
+const { name, sizes, art } = Astro.props;
+const main = imageSet(name);
+const wide = art ? imageSet(art.name) : null;
+const narrowMedia = art ? `not all and ${art.media}` : undefined;
+---
+
+<link rel="preload" as="image" type="image/avif" imagesrcset={main.avif} imagesizes={sizes} media={narrowMedia} fetchpriority="high" />
+{wide && art && <link rel="preload" as="image" type="image/avif" imagesrcset={wide.avif} imagesizes={art.sizes} media={art.media} fetchpriority="high" />}

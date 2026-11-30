@@ -1,7 +1,7 @@
 /**
  * npm run check:rules — scripts/check/rules.mjs 의 규칙을 src·public 과 빌드 결과(dist)에 적용한다.
  * dist 가 없으면 빌드 결과 검사는 건너뛰고 그 사실을 출력한다(CI 는 build 뒤에 실행).
- * dist 가 있으면 성능 예산(scripts/check/budget.mjs: 첫 화면 JS·preload 글꼴)도 검사한다.
+ * dist 가 있으면 성능 예산(scripts/check/budget.mjs: 첫 화면 JS·preload 글꼴·첫 화면 이미지)도 검사한다.
  *   --require-dist : dist 가 없으면 실패로 처리
  */
 import { readdir, readFile, stat } from 'node:fs/promises';
@@ -64,7 +64,8 @@ if (hasDist) {
   }
   const maxJs = Math.max(...pages.map((p) => p.js));
   const maxFont = Math.max(...pages.map((p) => p.fontBytes));
-  budgetNote = `, 성능 예산: 첫 화면 JS 최대 ${(maxJs / 1024).toFixed(1)}/${BUDGET.firstScreenJsGzip / 1024}KB gzip · preload 글꼴 최대 ${(maxFont / 1024).toFixed(1)}/${BUDGET.preloadFontBytes / 1024}KB`;
+  const maxImage = Math.max(...pages.map((p) => p.imageMax ?? 0));
+  budgetNote = `, 성능 예산: 첫 화면 JS 최대 ${(maxJs / 1024).toFixed(1)}/${BUDGET.firstScreenJsGzip / 1024}KB gzip · preload 글꼴 최대 ${(maxFont / 1024).toFixed(1)}/${BUDGET.preloadFontBytes / 1024}KB · 첫 화면 이미지 최대 ${(maxImage / 1024).toFixed(1)}/${BUDGET.firstScreenImageBytes / 1024}KB`;
 }
 
 if (!hasDist) {

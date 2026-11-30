@@ -1,0 +1,43 @@
+---
+/**
+ * 정물 이미지(AVIF + WebP, srcset). docs/03 "이미지 사용 규칙".
+ * - 첫 화면 이미지만 priority(eager + fetchpriority="high"), 나머지는 lazy.
+ * - width/height 로 비율을 알려 CLS 를 막는다. 상자 크기·자르기(object-fit)는 쓰는 쪽 CSS 가 정한다.
+ * - art: 넓은 화면에서 다른 구도로 바꿀 때(예: 휴대폰 세로판 → PC 가로판). media 는 min-width 로 쓴다.
+ * - alt 를 넘기지 않으면 src/data/visuals.json 의 값(빈 값이면 장식).
+ */
+import { imageAlt, imageSet } from '../../lib/images';
+
+interface Props {
+  name: string;
+  /** srcset 고르기 기준(예: "(min-width: 1024px) 50vw, 100vw") */
+  sizes: string;
+  alt?: string;
+  priority?: boolean;
+  art?: { name: string; media: string; sizes: string };
+  class?: string;
+  imgClass?: string;
+}
+
+const { name, sizes, alt, priority = false, art, class: className, imgClass } = Astro.props;
+const main = imageSet(name);
+const wide = art ? imageSet(art.name) : null;
+---
+
+<picture class={className}>
+  {wide && art && <source type="image/avif" media={art.media} srcset={wide.avif} sizes={art.sizes} width={wide.width} height={wide.height} />}
+  {wide && art && <source type="image/webp" media={art.media} srcset={wide.webp} sizes={art.sizes} width={wide.width} height={wide.height} />}
+  <source type="image/avif" srcset={main.avif} sizes={sizes} />
+  <img
+    class={imgClass}
+    src={main.src}
+    srcset={main.webp}
+    sizes={sizes}
+    width={main.width}
+    height={main.height}
+    alt={alt ?? imageAlt(name)}
+    loading={priority ? 'eager' : 'lazy'}
+    fetchpriority={priority ? 'high' : undefined}
+    decoding={priority ? undefined : 'async'}
+  />
+</picture>

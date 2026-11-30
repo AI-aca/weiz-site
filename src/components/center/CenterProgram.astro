@@ -1,0 +1,145 @@
+---
+/**
+ * 이 센터에서 배우는 과정(#program, 디자인 A 문법): 과목 2칸 × 과정 단계(초등·중등) 이름 목록. 교차 바탕.
+ * 첫 화면 바로 아래에서 "무엇을 가르치는지"를 한눈에 보여 준다. 자세한 한 줄 설명은 통합 메인 /#program.
+ * 문구는 src/data/programs.json 한 곳(통합 메인과 같은 자료). 5개 센터 모두 같은 과정을 운영한다(원장님 확인 2026-11-29, docs/16 7절).
+ */
+import programs from '../../data/programs.json';
+import type { Center } from '../../lib/centers';
+
+interface Props {
+  center: Pick<Center, 'name' | 'subjects'>;
+}
+
+interface Level {
+  id: string;
+  label: string;
+  items: { name: string }[];
+}
+
+const { center } = Astro.props;
+const offered = programs.subjects.filter((s) => center.subjects.length === 0 || center.subjects.includes(s.id as 'math' | 'science'));
+---
+
+<section id="program" class="cprog" aria-labelledby="program-title">
+  <div class="container cprog__in">
+    <div class="cprog__head" data-motion="fade-up">
+      <p class="kicker">{center.name}에서 배우는 과정</p>
+      <h2 id="program-title" class="h-section">수학과 과학,<br />초등부터 중등까지</h2>
+      <a class="more-link cprog__more" href="/#program">과정 설명 자세히 <span aria-hidden="true">→</span></a>
+    </div>
+    <div class="cprog__grid" data-motion="stagger-list">
+      {
+        offered.map((s) => (
+          <div class="cprog__subject">
+            <p class="cprog__en" lang="en" aria-hidden="true">
+              {s.en}
+            </p>
+            <h3 class="cprog__name">{s.ko}</h3>
+            {(s.levels as Level[]).map((level) => (
+              <div class="cprog__level">
+                <p class="cprog__label">{level.label}</p>
+                <ul aria-label={`${level.label} ${s.ko} 과정`}>
+                  {level.items.map((p) => (
+                    <li>{p.name}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        ))
+      }
+    </div>
+  </div>
+</section>
+
+<style>
+  .cprog {
+    padding: 56px 0;
+    background: var(--c-bg-alt);
+  }
+
+  .cprog__head {
+    margin-bottom: 24px;
+  }
+
+  .cprog__more {
+    margin-top: 16px;
+  }
+
+  .cprog__grid {
+    display: grid;
+    gap: 16px;
+  }
+
+  .cprog__subject {
+    padding: 24px 20px;
+    border-top: 2px solid var(--c-ink);
+    background: var(--c-surface);
+  }
+
+  .cprog__en {
+    font-family: var(--f-accent);
+    font-style: italic;
+    font-size: 20px;
+    color: var(--c-accent);
+  }
+
+  .cprog__name {
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: 24px;
+  }
+
+  .cprog__level {
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr);
+    gap: 12px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--c-line);
+  }
+
+  .cprog__label {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--c-accent);
+  }
+
+  .cprog__level ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 8px;
+    list-style: none;
+  }
+
+  .cprog__level li {
+    padding: 3px 10px;
+    border: 1px solid var(--c-line);
+    font-size: 14px;
+    line-height: 1.6;
+  }
+
+  @media (min-width: 768px) {
+    .cprog__grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .cprog {
+      padding: var(--section-y) 0;
+    }
+
+    .cprog__in {
+      display: grid;
+      grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+      gap: 64px;
+      align-items: start;
+    }
+
+    .cprog__subject {
+      padding: 32px 32px 36px;
+    }
+  }
+</style>

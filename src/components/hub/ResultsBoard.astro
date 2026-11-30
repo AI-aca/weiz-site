@@ -12,14 +12,22 @@
  */
 import SkeletonBlock from '../common/SkeletonBlock.astro';
 import type { Center } from '../../lib/centers';
-import { DEFAULT_CATEGORIES } from './hub-data';
+import { DEFAULT_CATEGORIES, recentYears, statText, totalsByCategory, type ResultRow } from './hub-data';
 
 interface Props {
   variant: 'hub' | 'page';
   centers: readonly Pick<Center, 'id' | 'name'>[];
+  /** hub: 빌드 때 읽은 합계(results-build.ts). 숫자가 하나도 없으면 칸을 감춘 채 그린다(디자인 A). */
+  initial?: readonly ResultRow[];
 }
 
-const { variant, centers } = Astro.props;
+const { variant, centers, initial = [] } = Astro.props;
+// 통합 메인은 숫자가 있는 카테고리만 보이고, 하나도 없으면 칸 전체를 감춘다. /results 는 기존대로 4칸('—').
+const hubYear = recentYears(initial)[0] ?? null;
+const hubStats = totalsByCategory(initial, hubYear).filter((t) => t.total !== null && t.total > 0);
+const startStats =
+  variant === 'hub' ? hubStats.map((t) => ({ category: t.category, num: statText(t.total) })) : DEFAULT_CATEGORIES.map((category) => ({ category, num: '—' }));
+const hidden = variant === 'hub' && hubStats.length === 0;
 const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
 const regions = centers.map((c) => c.name.replace(/센터$/, '')).join('·');
 const allScope = `${centers.length}개 센터 합산`;
@@ -56,13 +64,13 @@ const allNote = `${regions} ${centers.length}개 센터 재원생`;
   data-names={JSON.stringify(names)}
   data-all-scope={allScope}
   data-all-note={allNote}
+  hidden={hidden}
 >
   <div class="container">
     <div class="board__head" data-motion="fade-up">
       <div>
-        <p class="eyebrow board__eyebrow" lang="en">RESULTS</p>
         <h2 id="results-title" class="board__title">
-          <span data-title>합격 실적</span>
+          <span data-title>{hubYear ? `${hubYear} 합격 실적` : '합격 실적'}</span>
           <span class="board__scope" data-scope>{allScope}</span>
         </h2>
       </div>
@@ -71,16 +79,16 @@ const allNote = `${regions} ${centers.length}개 센터 재원생`;
 
     <div class="board__stats" data-stats aria-busy="true" data-motion="stat-count">
       {
-        DEFAULT_CATEGORIES.map((category) => (
+        startStats.map((s) => (
           <div class="board__stat">
-            <p class="board__num">—</p>
-            <p class="board__cat">{category}</p>
+            <p class="board__num">{s.num}</p>
+            <p class="board__cat">{s.category}</p>
           </div>
         ))
       }
     </div>
 
-    <p class="board__note" data-note>* 집계 기준: [연도]학년도 최종 합격 · {allNote}</p>
+    <p class="board__note" data-note>* 집계 기준: {hubYear ?? '[연도]'}학년도 최종 합격 · {allNote}</p>
 
     {
       variant === 'hub' ? (
@@ -142,6 +150,7 @@ const allNote = `${regions} ${centers.length}개 센터 재원생`;
     whenNear,
     type ResultRow,
   } from './hub-data';
+  import { afterFirstScreen } from '../../lib/lazy-data';
 
   const board = document.querySelector<HTMLElement>('[data-results-board]');
   if (board) setup(board);
@@ -175,10 +184,11 @@ const allNote = `${regions} ${centers.length}개 센터 재원생`;
         `* 집계 기준: ${year ?? '[연도]'}학년도 최종 합격 · ${noteTarget}`;
 
       const stats = $<HTMLElement>('[data-stats]')!;
+      // 통합 메인: 숫자가 있는 카테고리만, 하나도 없으면 칸을 감춘다(디자인 A).
+      const totals = totalsByCategory(rows, year).filter((t) => variant !== 'hub' || (t.total !== null && t.total > 0));
+      if (variant === 'hub') root.hidden = totals.length === 0;
       stats.replaceChildren(
-        ...totalsByCategory(rows, year).map(({ category, total }) =>
-          fillTemplate(tpl('stat'), { num: statText(total), cat: category }),
-        ),
+        ...totals.map(({ category, total }) => fillTemplate(tpl('stat'), { num: statText(total), cat: category })),
       );
       stats.removeAttribute('aria-busy');
 
@@ -270,11 +280,14 @@ const allNote = `${regions} ${centers.length}개 센터 재원생`;
       year = years[0] ?? null;
     };
 
-    whenNear(root, async () => {
+    const load = async () => {
       rows = variant === 'hub' ? await fetchResultTotals() : await fetchResultRows(centerId ?? undefined);
       renderYears();
       render();
-    });
+    };
+    // 감춘 칸은 화면 위치를 잴 수 없으므로 첫 화면 뒤 바로 조회한다(빌드 뒤 실적이 생긴 경우).
+    if (root.hidden) void afterFirstScreen().then(load);
+    else whenNear(root, () => void load());
   }
 </script>
 

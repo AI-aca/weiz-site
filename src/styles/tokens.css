@@ -24,6 +24,9 @@
   --c-on-dark-muted: #CFC8B8;
   --c-on-dark-line: #3A3833;
   --c-on-dark-note: #A9A294;
+  /* 어두운 칸 안의 한 단계 밝은 면(디자인 A 목표별 트랙 카드). 새 색이 아니라 기존 두 색을 섞은 값(약 #292826).
+     그 위 글자 대비: --c-on-dark 13.3:1 · --c-on-dark-muted 8.8:1 · --c-accent-soft 7.3:1 · --c-on-dark-note 5.8:1 (모두 4.5:1 이상) */
+  --c-ink-raise: color-mix(in srgb, var(--c-on-dark) 6%, var(--c-ink));
 
   /* 글꼴 */
   /* '… Fallback …' 은 같은 기기 글꼴을 웹 글꼴 크기에 맞춘 것(fonts.css). 기기 글꼴 순서는 그대로다. */
@@ -46,7 +49,10 @@
   --lh-body: 1.75;
 
   /* 간격 */
-  --container: 1240px;
+  --container: 1320px;   /* 디자인 A: PC 여백이 넓어 보이지 않게 1240 → 1320 */
+  --measure: 720px;      /* 글 본문 읽기 폭 */
+  --hero-max: 760px;     /* PC 첫 화면 이미지 최대 높이 */
+  --fs-display-pc: 76px; /* PC 통합 메인 첫 화면 제목 */
   --gutter: 20px;
   --section-y: 56px;
 
@@ -83,7 +89,7 @@
     --fs-stat: 52px;
     --fs-body-lg: 18px;
     --fs-label: 13px;
-    --section-y: 104px;
+    --section-y: 120px;
   }
 }
 

@@ -22,7 +22,10 @@ const centers = await getCenters();
       {
         centers.map((c) => (
           <li>
-            <a href={centerPath(c.id)}>{c.name}</a>
+            <a href={centerPath(c.id)}>
+              {c.name}
+              <span aria-hidden="true">→</span>
+            </a>
           </li>
         ))
       }
@@ -52,10 +55,17 @@ const centers = await getCenters();
   .links a {
     display: flex;
     align-items: center;
-    min-height: 56px;
+    justify-content: space-between;
+    min-height: 64px;
     border-bottom: 1px solid var(--c-line);
-    font-size: 17px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: 19px;
     text-decoration: none;
+  }
+
+  .links span {
+    color: var(--c-accent);
   }
 
   .home {

@@ -93,6 +93,62 @@ a:hover {
   color: var(--c-on-dark);
 }
 
+picture {
+  display: block;
+}
+
+/* ── 디자인 A 공용 글자 모양(docs/03 "디자인 A 컴포넌트") ──
+   섹션은 영문 라벨 없이 큰 제목 하나로 시작하고, 필요하면 위에 한글 작은 머리(kicker)를 단다. */
+.h-section {
+  font-family: var(--f-display);
+  font-weight: 600;
+  font-size: var(--fs-h2);
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+}
+
+.kicker {
+  margin-bottom: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--c-accent);
+}
+
+/* 번호(01, 02 …): Cormorant 숫자, 브라스 */
+.numeral {
+  font-family: var(--f-accent);
+  font-size: 22px;
+  line-height: 1;
+  color: var(--c-accent);
+  font-variant-numeric: lining-nums;
+}
+
+/* "전체 보기 →" 같은 글 링크. 터치 44px */
+.more-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--tap);
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+  border-bottom: 1px solid currentColor;
+}
+
+/* 이미지가 상자를 채운다(상자 크기는 쓰는 쪽에서) */
+.fill-img,
+.fill-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+@media (min-width: 1024px) {
+  .h-section {
+    font-size: 44px;
+  }
+}
+
 /* 영문 대문자 라벨(RESULTS, CENTERS …) */
 .eyebrow {
   font-size: var(--fs-label);
