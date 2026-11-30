@@ -427,6 +427,132 @@ const { title, active, bare = false } = Astro.props;
     font-weight: 500;
   }
 
+  /* 글쓰기(screens/posts.ts) */
+  .adm-post-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-bottom: 16px;
+  }
+
+  .adm-post-state {
+    font-size: 14px;
+    color: var(--c-muted);
+  }
+
+  .adm-textarea--short {
+    min-height: 72px;
+  }
+
+  .adm-textarea--body {
+    min-height: 320px;
+  }
+
+  .adm-media,
+  .adm-media-list {
+    display: grid;
+    gap: 12px;
+    margin-bottom: 12px;
+    list-style: none;
+  }
+
+  .adm-media__item {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--c-line);
+    background: var(--c-surface);
+  }
+
+  .adm-media__item .adm-field {
+    margin-bottom: 0;
+  }
+
+  .adm-thumb {
+    width: 96px;
+    height: 64px;
+    object-fit: cover;
+    background: var(--c-line-soft);
+  }
+
+  .adm-preview {
+    margin-top: 8px;
+    padding: 16px;
+    border: 1px dashed var(--c-input-border);
+    background: var(--c-surface);
+  }
+
+  .adm-preview__meta {
+    margin-top: 8px;
+    font-size: 13px;
+    color: var(--c-accent);
+  }
+
+  .adm-preview__title {
+    margin-top: 4px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: 22px;
+    line-height: 1.4;
+  }
+
+  .adm-preview__cover {
+    width: 100%;
+    margin-top: 12px;
+    aspect-ratio: 3 / 2;
+    object-fit: cover;
+  }
+
+  .adm-preview__body {
+    margin-top: 12px;
+    font-size: 16px;
+    line-height: 1.8;
+    overflow-wrap: anywhere;
+  }
+
+  .adm-preview__body p + p,
+  .adm-preview__body ul,
+  .adm-preview__body ol,
+  .adm-preview__body figure {
+    margin-top: 12px;
+  }
+
+  .adm-preview__body h2,
+  .adm-preview__body h3 {
+    margin-top: 24px;
+    font-size: 18px;
+    font-weight: 600;
+  }
+
+  .adm-preview__body ul,
+  .adm-preview__body ol {
+    padding-left: 24px;
+  }
+
+  .adm-preview__body img {
+    width: 100%;
+    height: auto;
+  }
+
+  .adm-preview__body figcaption {
+    font-size: 14px;
+    color: var(--c-muted);
+  }
+
+  .adm-preview__body a {
+    color: var(--c-accent);
+    text-decoration: underline;
+  }
+
+  .adm-post-actions {
+    position: sticky;
+    bottom: 0;
+    padding: 12px 0;
+    border-top: 1px solid var(--c-line);
+    background: var(--c-surface);
+  }
+
   /* 목록 */
   .adm-toolbar {
     display: flex;

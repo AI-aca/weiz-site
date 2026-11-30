@@ -1,6 +1,6 @@
 /**
  * Storage 'media' 버킷 업로드(docs/07 Storage).
- * 경로: {center_id 또는 common}/{종류}/{연도}/{임의 id}.{확장자}
+ * 경로: {center_id 또는 common}/{종류}/{연도}/{임의 id}.{확장자} — 글(posts)의 이미지·첨부는 종류 'posts'.
  * 첫 폴더가 center_id 여야 supabase/storage-policies.sql 의 can_manage(첫 폴더) 정책을 통과한다.
  * 이미지는 올리기 전에 브라우저에서 긴 변 2000px WebP 로 줄인다(docs/13 T4).
  */
@@ -13,12 +13,22 @@ export const WEBP_QUALITY = 0.85;
 export const MAX_BYTES = 10 * 1024 * 1024;
 export const COMMON_FOLDER = 'common';
 
-export type MediaKind = 'timetables' | 'exams' | 'photos';
+/** 새로 올리는 파일의 둘째 폴더. 예전 timetables·exams·photos 폴더의 파일은 그대로 둔다. */
+export type MediaKind = 'posts';
 
 export interface Prepared {
   blob: Blob;
   ext: string;
   type: string;
+  /** 이미지면 줄인 뒤 크기(화면의 width/height 속성용) */
+  width?: number;
+  height?: number;
+}
+
+export interface Uploaded {
+  url: string;
+  width?: number;
+  height?: number;
 }
 
 function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality: number): Promise<Blob | null> {
@@ -45,9 +55,9 @@ export async function resizeImage(file: File, maxEdge = MAX_EDGE): Promise<Prepa
   bitmap.close();
 
   const webp = await canvasToBlob(canvas, 'image/webp', WEBP_QUALITY);
-  if (webp && webp.type === 'image/webp') return { blob: webp, ext: 'webp', type: 'image/webp' };
+  if (webp && webp.type === 'image/webp') return { blob: webp, ext: 'webp', type: 'image/webp', width, height };
   const jpeg = await canvasToBlob(canvas, 'image/jpeg', WEBP_QUALITY);
-  if (jpeg) return { blob: jpeg, ext: 'jpg', type: 'image/jpeg' };
+  if (jpeg) return { blob: jpeg, ext: 'jpg', type: 'image/jpeg', width, height };
   throw new Error('이미지를 변환하지 못했습니다.');
 }
 
@@ -65,13 +75,13 @@ export function mediaPath(centerId: string | null, kind: MediaKind, ext: string,
   return `${folder}/${kind}/${now.getFullYear()}/${crypto.randomUUID()}.${ext}`;
 }
 
-/** 파일을 올리고 공개 주소를 돌려준다. */
+/** 파일을 올리고 공개 주소(이미지면 크기도)를 돌려준다. */
 export async function uploadMedia(
   supabase: SupabaseClient,
   file: File,
   centerId: string | null,
   kind: MediaKind,
-): Promise<string> {
+): Promise<Uploaded> {
   const prepared = await prepareFile(file);
   if (prepared.blob.size > MAX_BYTES) {
     throw new Error(`파일이 너무 큽니다(최대 ${MAX_BYTES / 1024 / 1024}MB). 크기를 줄여 다시 올리세요.`);
@@ -87,7 +97,11 @@ export async function uploadMedia(
         : `파일을 올리지 못했습니다: ${error.message}`,
     );
   }
-  return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+  return {
+    url: supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl,
+    width: prepared.width,
+    height: prepared.height,
+  };
 }
 
 /** 공개 주소에서 버킷 안 경로를 꺼낸다. 이 버킷 주소가 아니면 null. */

@@ -1,12 +1,11 @@
 /**
  * 목록 + 편집 대화상자로 이뤄진 관리 화면을 설정 하나로 만든다.
- * 강좌·공지·설명회·합격 실적·시간표·내신분석·후기가 이 엔진을 쓴다(docs/08 메뉴).
+ * 설명회·합격 실적이 이 엔진을 쓴다(docs/08 메뉴). 글(공지사항·센터 이야기·입시정보)은 screens/posts.ts.
  * 센터 범위: 센터 관리자는 자기 센터로 고정, 통합 관리자는 머리글의 센터 선택을 따른다.
  */
 import type { AdminContext } from './boot';
 import { clear, errorText, fromKstInput, h, notice, toKstInput, toast, uid } from './dom';
 import type { Option } from './labels';
-import { type MediaKind, removeMedia, uploadMedia } from './media';
 
 export type Row = Record<string, unknown> & { id: string };
 
@@ -21,12 +20,11 @@ interface FieldBase {
 
 export type Field =
   | (FieldBase & { type: 'text'; placeholder?: string; datalist?: readonly string[]; maxLength?: number })
-  | (FieldBase & { type: 'textarea'; placeholder?: string; rows?: number; imageInsert?: boolean })
+  | (FieldBase & { type: 'textarea'; placeholder?: string; rows?: number })
   | (FieldBase & { type: 'number'; min?: number; placeholder?: string })
   | (FieldBase & { type: 'select'; options: readonly Option[]; emptyLabel?: string; defaultValue?: string })
   | (FieldBase & { type: 'checkbox'; defaultValue?: boolean })
-  | (FieldBase & { type: 'datetime' })
-  | (FieldBase & { type: 'file'; kind: MediaKind; accept: string });
+  | (FieldBase & { type: 'datetime' });
 
 export interface CardView {
   title: string;
@@ -44,7 +42,7 @@ export interface ResourceConfig {
   table: string;
   /** 대화상자 제목 등에 쓰는 이름(예: 공지) */
   noun: string;
-  /** center_id 가 null(통합)일 수 있는 표: 공지·설명회 */
+  /** center_id 가 null(통합)일 수 있는 표: 설명회 */
   allowCommon?: boolean;
   order: { column: string; ascending: boolean }[];
   fields: Field[];
@@ -52,12 +50,6 @@ export interface ResourceConfig {
   emptyText: string;
   filters?: Filter[];
   pageSize?: number;
-  /** 같은 센터·같은 그룹 안에서 위/아래 순서 바꾸기(강좌) */
-  reorder?: { column: string; groupBy: string };
-  /** 새로 등록할 때만 확인 체크(후기 작성자 동의) */
-  createConsent?: string;
-  /** 저장 직전 값 보정 */
-  beforeSave?: (payload: Record<string, unknown>, isNew: boolean) => void;
   /** 목록 위 안내 문단 */
   intro?: string;
 }
@@ -142,16 +134,10 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       return;
     }
     status.textContent = `${rows.length}건${more.hidden ? '' : ' (더 있음)'}`;
-    rows.forEach((row, index) => list.append(renderCard(row, index)));
+    rows.forEach((row) => list.append(renderCard(row)));
   }
 
-  function canReorder(row: Row, index: number, dir: -1 | 1): boolean {
-    if (!config.reorder || !ctx.scope) return false;
-    const neighbor = rows[index + dir];
-    return Boolean(neighbor) && neighbor[config.reorder.groupBy] === row[config.reorder.groupBy];
-  }
-
-  function renderCard(row: Row, index: number): HTMLElement {
+  function renderCard(row: Row): HTMLElement {
     const view = config.card(row, ctx);
     const hidden = row.is_visible === false;
     const badges = [...(view.badges ?? [])];
@@ -168,32 +154,6 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
             { type: 'button', class: 'adm-btn', onclick: () => void toggleVisible(row) },
             hidden ? '보이기' : '숨기기',
           )
-        : null,
-      config.reorder && ctx.scope
-        ? [
-            h(
-              'button',
-              {
-                type: 'button',
-                class: 'adm-btn adm-btn--icon',
-                'aria-label': `${view.title} 위로`,
-                disabled: !canReorder(row, index, -1),
-                onclick: () => void move(index, -1),
-              },
-              '↑',
-            ),
-            h(
-              'button',
-              {
-                type: 'button',
-                class: 'adm-btn adm-btn--icon',
-                'aria-label': `${view.title} 아래로`,
-                disabled: !canReorder(row, index, 1),
-                onclick: () => void move(index, 1),
-              },
-              '↓',
-            ),
-          ]
         : null,
     );
 
@@ -219,30 +179,6 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     toast(next ? '화면에 보이게 했습니다.' : '숨겼습니다. 방문자 화면에서 빠집니다.');
   }
 
-  /** 같은 그룹 안에서 순서를 바꾸고, 그룹 전체를 10 간격으로 다시 매긴다(기본값 0 이 겹친 경우 대비). */
-  async function move(index: number, dir: -1 | 1): Promise<void> {
-    const reorder = config.reorder;
-    if (!reorder || !canReorder(rows[index], index, dir)) return;
-    const group = rows[index][reorder.groupBy];
-    const target = index + dir;
-    [rows[index], rows[target]] = [rows[target], rows[index]];
-    const members = rows.filter((r) => r[reorder.groupBy] === group);
-    const changes = members
-      .map((r, i) => ({ row: r, value: (i + 1) * 10 }))
-      .filter(({ row, value }) => row[reorder.column] !== value);
-    for (const { row, value } of changes) {
-      const { error } = await ctx.supabase.from(config.table).update({ [reorder.column]: value }).eq('id', row.id);
-      if (error) {
-        toast(errorText(error), 'error');
-        await load(true);
-        return;
-      }
-      row[reorder.column] = value;
-    }
-    renderList();
-    toast('순서를 바꿨습니다.');
-  }
-
   // ── 편집 대화상자 ─────────────────────────────────────
 
   function openEditor(row: Row | null): void {
@@ -252,7 +188,6 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     const form = h('form', { class: 'adm-form', novalidate: true });
     const errorBox = h('p', { class: 'adm-form__error', role: 'alert', hidden: true });
     const controls = new Map<string, () => Promise<unknown>>();
-    const fileState = new Map<string, { input: HTMLInputElement; old: string | null; remove: HTMLInputElement | null }>();
 
     // 센터 칸
     let centerSelect: HTMLSelectElement | null = null;
@@ -329,8 +264,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
             'aria-describedby': describedBy,
           });
           area.value = (value as string | null) ?? '';
-          const extra = field.imageInsert ? imageInsertControl(area, currentCenter) : null;
-          form.append(h('div', { class: 'adm-field' }, label, area, extra, help));
+          form.append(h('div', { class: 'adm-field' }, label, area, help));
           controls.set(field.name, async () => area.value.trim() || null);
           break;
         }
@@ -393,47 +327,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
           controls.set(field.name, async () => (input.value ? fromKstInput(input.value) : null));
           break;
         }
-        case 'file': {
-          const old = (value as string | null) ?? null;
-          const input = h('input', { id, 'data-field': field.name, type: 'file', class: 'adm-file', accept: field.accept, 'aria-describedby': describedBy });
-          const removeId = uid('rm');
-          const remove = old ? h('input', { id: removeId, type: 'checkbox', class: 'adm-check__box' }) : null;
-          form.append(
-            h(
-              'div',
-              { class: 'adm-field' },
-              label,
-              old
-                ? h(
-                    'p',
-                    { class: 'adm-help' },
-                    '현재 파일: ',
-                    h('a', { href: old, target: '_blank', rel: 'noopener', class: 'adm-link' }, '새 창에서 보기'),
-                  )
-                : null,
-              input,
-              remove ? h('label', { class: 'adm-check', for: removeId }, remove, '현재 파일 지우기') : null,
-              h('p', { class: 'adm-help' }, '이미지는 올릴 때 긴 변 2000px WebP 로 자동 변환됩니다. PDF 는 그대로 올라갑니다(최대 10MB).'),
-              help,
-            ),
-          );
-          fileState.set(field.name, { input, old, remove });
-          controls.set(field.name, async () => {
-            const file = input.files?.[0];
-            if (file) return uploadMedia(ctx.supabase, file, currentCenter(), field.kind);
-            if (remove?.checked) return null;
-            return old;
-          });
-          break;
-        }
       }
-    }
-
-    let consent: HTMLInputElement | null = null;
-    if (isNew && config.createConsent) {
-      const id = uid('consent');
-      consent = h('input', { id, type: 'checkbox', class: 'adm-check__box', required: true });
-      form.append(h('div', { class: 'adm-field adm-field--consent' }, h('label', { class: 'adm-check', for: id }, consent, config.createConsent)));
     }
 
     const saveBtn = h('button', { type: 'submit', class: 'adm-btn adm-btn--primary' }, '저장');
@@ -473,13 +367,12 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       errorBox.hidden = true;
 
       const missing = config.fields.filter((f) => {
-        if (!f.required || f.type === 'checkbox' || f.type === 'file') return false;
+        if (!f.required || f.type === 'checkbox') return false;
         const el = form.querySelector<HTMLInputElement>(`[data-field="${f.name}"]`);
         return el ? el.value.trim() === '' : false;
       });
       if (missing.length) return fail(`필수 칸을 채우세요: ${missing.map((f) => f.label).join(', ')}`);
       if (ctx.isOwner && !config.allowCommon && !currentCenter()) return fail('센터를 고르세요.');
-      if (consent && !consent.checked) return fail(`확인이 필요합니다: ${config.createConsent}`);
 
       saveBtn.disabled = true;
       saveBtn.textContent = '저장 중…';
@@ -489,16 +382,12 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       } catch (err) {
         return fail(err instanceof Error ? err.message : String(err));
       }
-      config.beforeSave?.(payload, isNew);
 
       const result = isNew
         ? await ctx.supabase.from(config.table).insert(payload)
         : await ctx.supabase.from(config.table).update(payload).eq('id', row.id);
       if (result.error) return fail(errorText(result.error));
 
-      for (const [name, state] of fileState) {
-        if (state.old && payload[name] !== state.old) await removeMedia(ctx.supabase, state.old);
-      }
       dialog.close();
       toast('저장했습니다.');
       await load(true);
@@ -509,37 +398,10 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       if (!window.confirm(`이 ${config.noun}을(를) 삭제할까요? 되돌릴 수 없습니다.`)) return;
       const { error } = await ctx.supabase.from(config.table).delete().eq('id', row.id);
       if (error) return fail(errorText(error));
-      for (const [, state] of fileState) if (state.old) await removeMedia(ctx.supabase, state.old);
       dialog.close();
       toast('삭제했습니다.');
       await load(true);
     }
-  }
-
-  /** 본문에 이미지를 올려 마크다운 줄(![설명](주소))로 넣는다. 공지 '이미지 첨부'(docs/08). */
-  function imageInsertControl(area: HTMLTextAreaElement, center: () => string | null): HTMLElement {
-    const id = uid('img');
-    const input = h('input', { id, type: 'file', accept: 'image/*', class: 'adm-file' });
-    const state = h('p', { class: 'adm-help', role: 'status' });
-    input.addEventListener('change', async () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      state.textContent = '이미지를 올리는 중…';
-      try {
-        const url = await uploadMedia(ctx.supabase, file, center(), 'photos');
-        const line = `![이미지](${url})`;
-        const at = area.selectionEnd ?? area.value.length;
-        const before = area.value.slice(0, at);
-        const after = area.value.slice(at);
-        const lead = before && !before.endsWith('\n') ? '\n' : '';
-        area.value = `${before}${lead}${line}\n${after}`;
-        state.textContent = '본문에 이미지를 넣었습니다. 저장해야 반영됩니다.';
-      } catch (err) {
-        state.textContent = err instanceof Error ? err.message : String(err);
-      }
-      input.value = '';
-    });
-    return h('div', { class: 'adm-insert' }, h('label', { for: id, class: 'adm-insert__label' }, '본문에 이미지 넣기'), input, state);
   }
 
   void load(true);

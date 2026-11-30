@@ -1,14 +1,12 @@
-/** 예약함·수강신청 화면 설정(docs/08). 칸 이름은 supabase/schema.sql 과 같다. */
+/** 예약함 화면 설정(docs/08). 수강신청은 쓰지 않는다(원장님 결정 2026-11-30). 칸 이름은 supabase/schema.sql 과 같다. */
 import type { AdminContext } from '../boot';
 import { formatDate, formatDateTime, formatPhone } from '../dom';
 import {
-  APPLICATION_STATUS,
   INQUIRY_KIND,
   INQUIRY_STATUS,
   INQUIRY_SUBJECT,
   labelOf,
   METHOD,
-  SUBJECT,
 } from '../labels';
 import { mountSubmissions, type Submission, type SubmissionConfig } from '../submissions';
 
@@ -18,14 +16,8 @@ interface EventRef {
   title?: string;
   event_at?: string;
 }
-interface CourseRef {
-  title?: string;
-  subject?: string;
-  center_id?: string;
-}
 
 const eventOf = (row: Submission): EventRef | null => (row.events as EventRef | null) ?? null;
-const courseOf = (row: Submission): CourseRef => (row.courses as CourseRef | null) ?? {};
 
 function preferred(row: Submission): string {
   return [row.preferred_date ? formatDate(str(row.preferred_date)) : '', str(row.preferred_time)].filter(Boolean).join(' ');
@@ -91,59 +83,4 @@ export const inquiriesConfig: SubmissionConfig = {
   emptyText: '조건에 맞는 예약이 없습니다.',
 };
 
-async function courseOptions(ctx: AdminContext) {
-  let q = ctx.supabase.from('courses').select('id,title,subject,center_id').order('subject').order('sort_order');
-  if (ctx.scope) q = q.eq('center_id', ctx.scope);
-  const { data } = await q;
-  const courses = (data ?? []) as { id: string; title: string; subject: string; center_id: string }[];
-  return courses.map((c) => ({
-    value: c.id,
-    label: `${ctx.scope ? '' : `${ctx.centerName(c.center_id)} · `}${labelOf(SUBJECT, c.subject)} · ${c.title}`,
-  }));
-}
-
-export const applicationsConfig: SubmissionConfig = {
-  table: 'course_applications',
-  noun: '수강신청',
-  select: '*, courses!inner(title,subject,center_id)',
-  centerColumn: 'courses.center_id',
-  statuses: APPLICATION_STATUS,
-  filters: async (ctx) => [{ column: 'course_id', label: '강좌', options: await courseOptions(ctx) }],
-  centerOf: (row) => courseOf(row).center_id ?? null,
-  card: (row) => ({
-    subtitle: courseOf(row).title ?? '강좌',
-    badges: [labelOf(SUBJECT, courseOf(row).subject)],
-    meta: [[str(row.school), str(row.grade)].filter(Boolean).join(' '), `접수 ${formatDateTime(str(row.created_at))}`],
-  }),
-  details: (row, ctx) => [
-    ['센터', ctx.centerName(courseOf(row).center_id)],
-    ['강좌', `${labelOf(SUBJECT, courseOf(row).subject)} · ${courseOf(row).title ?? ''}`],
-    ['학생', str(row.student_name)],
-    ['학교', str(row.school)],
-    ['학년', str(row.grade)],
-    ['학부모 연락처', formatPhone(str(row.parent_phone))],
-    ['요청 사항', str(row.memo)],
-    ['접수', formatDateTime(str(row.created_at))],
-    ['개인정보 동의', row.privacy_agreed === true ? '동의함' : '—'],
-  ],
-  csv: {
-    filename: 'course-applications',
-    header: ['접수일시', '센터', '과목', '강좌', '상태', '학생', '학교', '학년', '학부모 연락처', '요청 사항'],
-    row: (r, ctx) => [
-      formatDateTime(str(r.created_at)),
-      ctx.centerName(courseOf(r).center_id),
-      labelOf(SUBJECT, courseOf(r).subject),
-      courseOf(r).title ?? '',
-      labelOf(APPLICATION_STATUS, r.status),
-      r.student_name,
-      str(r.school),
-      str(r.grade),
-      formatPhone(r.parent_phone),
-      str(r.memo),
-    ],
-  },
-  emptyText: '조건에 맞는 수강신청이 없습니다.',
-};
-
 export const inquiriesScreen = (body: HTMLElement, ctx: AdminContext) => mountSubmissions(body, ctx, inquiriesConfig);
-export const applicationsScreen = (body: HTMLElement, ctx: AdminContext) => mountSubmissions(body, ctx, applicationsConfig);

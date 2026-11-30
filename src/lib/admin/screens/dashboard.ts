@@ -1,4 +1,4 @@
-/** 대시보드(docs/08 첫 화면): 새 예약 n건, 새 수강신청 n건, 이번 주 설명회 */
+/** 대시보드(docs/08 첫 화면): 새 예약 n건, 이번 주 설명회. 수강신청 건수는 뺐다(원장님 결정 2026-11-30). */
 import type { AdminContext } from '../boot';
 import { errorText, formatDateTime, h, notice } from '../dom';
 
@@ -31,25 +31,18 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
   let inquiries = ctx.supabase.from('inquiries').select('id', { count: 'exact', head: true }).eq('status', 'new');
   if (ctx.scope) inquiries = inquiries.eq('center_id', ctx.scope);
 
-  let applications = ctx.supabase
-    .from('course_applications')
-    .select('id, courses!inner(center_id)', { count: 'exact', head: true })
-    .eq('status', 'new');
-  if (ctx.scope) applications = applications.eq('courses.center_id', ctx.scope);
-
   const { start, end } = kstWeekRange();
   let events = ctx.supabase.from('events').select('id,title,event_at,location,center_id').gte('event_at', start).lt('event_at', end).order('event_at');
   if (ctx.scope) events = events.or(`center_id.eq.${ctx.scope},center_id.is.null`);
 
-  const [inq, app, ev] = await Promise.all([inquiries, applications, events]);
+  const [inq, ev] = await Promise.all([inquiries, events]);
 
   const count = (r: { count: number | null; error: unknown }) => (r.error || r.count === null ? '—' : `${r.count}건`);
   stats.replaceChildren(
     stat('새 예약', count(inq), '/admin/inquiries/?status=new', '예약함 열기'),
-    stat('새 수강신청', count(app), '/admin/applications/?status=new', '수강신청 열기'),
   );
-  if (inq.error || app.error) {
-    stats.append(notice(`건수를 불러오지 못했습니다. ${errorText((inq.error ?? app.error) as { message?: string })}`, 'error'));
+  if (inq.error) {
+    stats.append(notice(`건수를 불러오지 못했습니다. ${errorText(inq.error as { message?: string })}`, 'error'));
   }
 
   if (ev.error) {
