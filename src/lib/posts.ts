@@ -1,0 +1,278 @@
+/**
+ * 글(posts 표: 공지사항 · 센터 이야기 · 입시정보) 공용 규칙 — 원장님 결정(2026-11-30), docs/07 "posts", docs/02 주소.
+ * 브라우저·빌드·관리자 화면이 함께 쓰는 순수 함수(DOM·Supabase 없음). 조회는 posts-data.ts, 본문 표시는 post-body.ts.
+ *
+ * 분류 목록은 이 파일 한 곳에서 관리한다. 이름을 바꾸거나 늘리면 이미 저장된 글의 분류 값은 그대로이므로
+ * 관리자 화면에서 고쳐 저장하거나 SQL 로 한꺼번에 바꾼다.
+ * 예외: '내신 우수자'(동의 확인이 필요한 분류)는 DB 제약(supabase/posts.sql posts_consent_check)과 같은 이름이어야 한다.
+ */
+import { BRAND } from './site.ts';
+
+export type PostType = 'notice' | 'story' | 'admission';
+export type PostStatus = 'draft' | 'published';
+
+export const POST_TYPES: readonly PostType[] = ['notice', 'story', 'admission'];
+
+export const POST_TYPE_LABEL: Record<PostType, string> = {
+  notice: '공지사항',
+  story: '센터 이야기',
+  admission: '입시정보',
+};
+
+/** 센터 이야기 분류(관리자가 고름). */
+export const STORY_CATEGORIES: readonly string[] = ['내신분석', '내신 우수자', '수업 모습', '행사'];
+
+/** 입시정보 분류 — 기본값. 원장님 확정 전(docs/14). */
+export const ADMISSION_CATEGORIES: readonly string[] = ['영재학교', '과학고', '영재교육원', '일반'];
+
+/** 학생이 드러나는 분류: "본인·학부모 동의를 받았습니다" 확인이 있어야 발행된다(DB 제약과 같은 이름). */
+export const CONSENT_CATEGORIES: readonly string[] = ['내신 우수자'];
+
+export const CONSENT_LABEL = '본인·학부모 동의를 받았습니다.';
+
+export function categoriesOf(type: PostType): readonly string[] {
+  if (type === 'story') return STORY_CATEGORIES;
+  if (type === 'admission') return ADMISSION_CATEGORIES;
+  return [];
+}
+
+export function needsConsent(category: string | null | undefined): boolean {
+  return Boolean(category && CONSENT_CATEGORIES.includes(category));
+}
+
+/** 종류별 범위 규칙(DB posts_scope_check 와 같다): 입시정보는 통합만, 센터 이야기는 센터만, 공지는 둘 다. */
+export function scopeAllowed(type: PostType, centerId: string | null): boolean {
+  if (type === 'admission') return centerId === null;
+  if (type === 'story') return centerId !== null;
+  return true;
+}
+
+export interface PostImage {
+  url: string;
+  alt: string;
+  width?: number;
+  height?: number;
+}
+
+export interface PostFile {
+  url: string;
+  name: string;
+}
+
+export interface Post {
+  id: number;
+  type: PostType;
+  center_id: string | null;
+  category: string | null;
+  title: string;
+  summary: string | null;
+  body: string;
+  cover_url: string | null;
+  images: PostImage[];
+  attachments: PostFile[];
+  pinned: boolean;
+  status: PostStatus;
+  published_at: string | null;
+  updated_at: string | null;
+  created_at: string | null;
+}
+
+/** 목록·카드에 필요한 칸만(본문은 받지 않는다). */
+export type PostSummary = Pick<
+  Post,
+  'id' | 'type' | 'center_id' | 'category' | 'title' | 'summary' | 'cover_url' | 'pinned' | 'published_at'
+>;
+
+export const POST_LIST_COLUMNS = 'id,type,center_id,category,title,summary,cover_url,pinned,published_at';
+export const POST_COLUMNS =
+  'id,type,center_id,category,title,summary,body,cover_url,images,attachments,pinned,status,published_at,updated_at,created_at';
+
+// ── 값 정리(외부 도구가 넣은 값도 안전하게) ──────────────────────
+
+const text = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v : null);
+
+/** http(s) 주소만 통과시킨다(javascript: 등 차단). */
+export function safeUrl(value: unknown): string | null {
+  const s = text(value)?.trim();
+  if (!s) return null;
+  try {
+    const url = new URL(s);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+const positiveInt = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : undefined;
+
+export function toImages(value: unknown): PostImage[] {
+  if (!Array.isArray(value)) return [];
+  const out: PostImage[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Record<string, unknown>;
+    const url = safeUrl(r.url);
+    if (!url) continue;
+    out.push({ url, alt: text(r.alt)?.trim() ?? '', width: positiveInt(r.width), height: positiveInt(r.height) });
+  }
+  return out;
+}
+
+export function toFiles(value: unknown): PostFile[] {
+  if (!Array.isArray(value)) return [];
+  const out: PostFile[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Record<string, unknown>;
+    const url = safeUrl(r.url);
+    if (!url) continue;
+    out.push({ url, name: text(r.name)?.trim() ?? '첨부 파일' });
+  }
+  return out;
+}
+
+function toType(v: unknown): PostType {
+  return v === 'story' || v === 'admission' ? v : 'notice';
+}
+
+export function toSummary(r: Record<string, unknown>): PostSummary {
+  return {
+    id: Number(r.id),
+    type: toType(r.type),
+    center_id: text(r.center_id),
+    category: text(r.category),
+    title: String(r.title ?? ''),
+    summary: text(r.summary),
+    cover_url: safeUrl(r.cover_url),
+    pinned: r.pinned === true,
+    published_at: text(r.published_at),
+  };
+}
+
+export function toPost(r: Record<string, unknown>): Post {
+  return {
+    ...toSummary(r),
+    body: typeof r.body === 'string' ? r.body : '',
+    images: toImages(r.images),
+    attachments: toFiles(r.attachments),
+    status: r.status === 'published' ? 'published' : 'draft',
+    updated_at: text(r.updated_at),
+    created_at: text(r.created_at),
+  };
+}
+
+/** 주소 번호로 쓸 수 있는 값(양의 정수)만. */
+export function parsePostNo(value: string | null | undefined): number | null {
+  if (!value || !/^[1-9][0-9]{0,15}$/.test(value)) return null;
+  const n = Number(value);
+  return Number.isSafeInteger(n) ? n : null;
+}
+
+// ── 주소(docs/02) ────────────────────────────────────────
+
+/** 목록 주소: /{center}/stories/ · /{center}/notices/ · /admission/ · /notices/ */
+export function listPath(type: PostType, centerId: string | null): string {
+  if (type === 'admission') return '/admission/';
+  if (type === 'story') return `/${centerId}/stories/`;
+  return centerId ? `/${centerId}/notices/` : '/notices/';
+}
+
+/** 정적 글 주소(canonical). */
+export function postPath(post: Pick<Post, 'id' | 'type' | 'center_id'>): string {
+  return `${listPath(post.type, post.center_id)}${post.id}/`;
+}
+
+/** 빌드 뒤에 발행돼 정적 페이지가 아직 없는 글: 같은 틀을 브라우저에서 그리는 대체 주소. */
+export function postFallbackPath(post: Pick<Post, 'id' | 'type' | 'center_id'>): string {
+  return `${listPath(post.type, post.center_id)}view/?no=${post.id}`;
+}
+
+/** 빌드 때 만든 글이면 정적 주소, 아니면 대체 주소. */
+export function postHref(post: Pick<Post, 'id' | 'type' | 'center_id'>, built: ReadonlySet<number>): string {
+  return built.has(post.id) ? postPath(post) : postFallbackPath(post);
+}
+
+/**
+ * 대체 주소가 정적 글 주소의 404 로 들어왔는지(404.html 이 대체 주소로 옮길 때 쓴다).
+ * /songdo/stories/12/ → /songdo/stories/view/?no=12
+ */
+export function fallbackForMissing(pathname: string, centerIds: readonly string[]): string | null {
+  const m = /^\/(?:([a-z]+)\/)?(stories|notices|admission)\/([1-9][0-9]{0,15})\/?$/.exec(pathname);
+  if (!m) return null;
+  const [, center, kind, no] = m;
+  if (center && !centerIds.includes(center)) return null;
+  if (kind === 'stories' && !center) return null;
+  if (kind === 'admission' && center) return null;
+  return `${center ? `/${center}` : ''}/${kind}/view/?no=${no}`;
+}
+
+// ── 표시 ────────────────────────────────────────────────
+
+const KST_DATE = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Seoul',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/** 2026.11.30 (한국 시간). 값이 없거나 틀리면 빈 문자열. */
+export function formatPostDate(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const p: Record<string, string> = {};
+  for (const part of KST_DATE.formatToParts(d)) p[part.type] = part.value;
+  return `${p.year}.${p.month}.${p.day}`;
+}
+
+/** 본문(제한된 마크다운)을 평범한 글자 한 줄로: 기호·이미지 줄을 빼고 링크는 글자만 남긴다. */
+export function plainText(body: string): string {
+  return body
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .filter((line) => !/^\s*!\[[^\]]*\]\([^)]*\)\s*$/.test(line) && !/^\s*\[이미지\s*\d+\]\s*$/.test(line))
+    .map((line) => line.replace(/^\s*(#{1,3}\s+|[-*]\s+|\d+[.)]\s+)/, ''))
+    .join(' ')
+    .replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, '$1')
+    .replace(/\*\*([^*\n]+?)\*\*/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function cut(s: string, n: number): string {
+  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
+}
+
+/** 목록·검색 설명: 요약, 비면 본문 앞부분. */
+export function postDescription(post: Pick<Post, 'summary' | 'body'>, n = 120): string {
+  const summary = post.summary?.replace(/\s+/g, ' ').trim();
+  return cut(summary || plainText(post.body), n);
+}
+
+/** 글 페이지 제목: "{글 제목} | {센터명 또는 브랜드}" */
+export function postDocTitle(title: string, centerName: string | null): string {
+  return `${title} | ${centerName ?? BRAND}`;
+}
+
+/** 목록 정렬: 상단 고정 먼저, 그다음 발행 최신순, 같으면 번호 큰 것 먼저. */
+export function comparePosts(a: PostSummary, b: PostSummary): number {
+  const time = (s: string | null) => (s ? new Date(s).getTime() || 0 : 0);
+  return Number(b.pinned) - Number(a.pinned) || time(b.published_at) - time(a.published_at) || b.id - a.id;
+}
+
+/** 이전·다음 글(발행 시각 순, 고정과 무관). list 는 같은 목록의 글들. */
+export function neighbors<T extends PostSummary>(list: readonly T[], id: number): { prev: T | null; next: T | null } {
+  const sorted = [...list].sort((a, b) => {
+    const t = (s: string | null) => (s ? new Date(s).getTime() || 0 : 0);
+    return t(a.published_at) - t(b.published_at) || a.id - b.id;
+  });
+  const i = sorted.findIndex((p) => p.id === id);
+  if (i < 0) return { prev: null, next: null };
+  return { prev: sorted[i - 1] ?? null, next: sorted[i + 1] ?? null };
+}
+
+/** 같은 목록인지: 종류가 같고 범위(센터/통합)가 같다. */
+export function sameList(a: Pick<Post, 'type' | 'center_id'>, b: Pick<Post, 'type' | 'center_id'>): boolean {
+  return a.type === b.type && a.center_id === b.center_id;
+}
