@@ -28,6 +28,7 @@ export const HUB_NAV: readonly NavItem[] = [
  */
 export const CENTER_CHIPS: readonly { id: string; label: string }[] = [
   { id: 'about', label: '센터 소개' },
+  { id: 'program', label: '과정' },
   { id: 'roadmap', label: '로드맵' },
   { id: 'stories', label: '센터 이야기' },
   { id: 'notice', label: '공지사항' },

@@ -1,34 +1,41 @@
 ---
-/** 하위 페이지 머리말: h1 제목(+ 선택 설명). 통합·센터 하위 페이지 공통. */
+/**
+ * 하위 페이지 머리말: (작은 머리) + h1 제목 + 선택 설명. 통합·센터 하위 페이지 공통.
+ * 디자인 A: 큰 제목 하나로 시작하고 아래 굵은 선으로 본문과 나눈다.
+ */
 interface Props {
   title: string;
+  /** 제목 위 작은 머리(예: 센터명) */
+  kicker?: string;
 }
 
-const { title } = Astro.props;
+const { title, kicker } = Astro.props;
 ---
 
 <div class="container page-head">
-  <h1>{title}</h1>
+  {kicker && <p class="kicker">{kicker}</p>}
+  <h1 class="h-section">{title}</h1>
   <slot />
 </div>
 
 <style>
   .page-head {
-    padding-top: 32px;
-    padding-bottom: 24px;
+    padding-top: 40px;
+    padding-bottom: 28px;
   }
 
-  h1 {
-    font-family: var(--f-display);
-    font-weight: 600;
-    font-size: var(--fs-h2);
-    line-height: 1.35;
-    letter-spacing: -0.02em;
-  }
-
-  .page-head :global(p) {
+  .page-head :global(p:not(.kicker)) {
+    max-width: var(--measure);
     margin-top: 12px;
     font-size: var(--fs-body-lg);
+    line-height: 1.7;
     color: var(--c-body);
+  }
+
+  @media (min-width: 1024px) {
+    .page-head {
+      padding-top: 72px;
+      padding-bottom: 40px;
+    }
   }
 </style>

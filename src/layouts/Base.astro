@@ -11,6 +11,8 @@ import '../styles/tokens.css';
 import '../styles/global.css';
 import Seo from '../components/seo/Seo.astro';
 import type { SeoExtra } from '../components/seo/schema';
+import { BRAND } from '../lib/site';
+import { OG_DEFAULT, OG_SIZE } from '../lib/images';
 
 interface Props {
   title: string;
@@ -23,6 +25,10 @@ interface Props {
 const { title, description, seo = {} } = Astro.props;
 const noindex = Astro.props.noindex === true || seo.index === false;
 const isNotFound = /^\/404(\.html)?\/?$/.test(Astro.url.pathname);
+// 공유 미리보기 이미지: 넘긴 것(글 대표 이미지·센터 판)이 없으면 기본판(npm run og 가 만든 1200×630).
+const ogImage = seo.image
+  ? { image: seo.image, imageAlt: seo.imageAlt, imageWidth: seo.imageWidth, imageHeight: seo.imageHeight }
+  : { image: OG_DEFAULT, imageAlt: `${BRAND} 수학·과학`, imageWidth: OG_SIZE.width, imageHeight: OG_SIZE.height };
 ---
 
 <!doctype html>
@@ -39,10 +45,10 @@ const isNotFound = /^\/404(\.html)?\/?$/.test(Astro.url.pathname);
           title={title}
           description={description}
           canonical={isNotFound ? false : undefined}
-          image={seo.image}
-          imageAlt={seo.imageAlt}
-          imageWidth={seo.imageWidth}
-          imageHeight={seo.imageHeight}
+          image={ogImage.image}
+          imageAlt={ogImage.imageAlt}
+          imageWidth={ogImage.imageWidth}
+          imageHeight={ogImage.imageHeight}
           type={seo.type}
         />
       )
