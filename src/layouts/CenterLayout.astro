@@ -4,25 +4,31 @@
  * 센터 헤더(센터 전환 + 칩 띠) + 본문(main#main) + 센터 푸터 + 모바일 하단 바.
  */
 import Base from './Base.astro';
+import type { SeoExtra } from '../components/seo/schema';
 import CenterHeader from '../components/common/CenterHeader.astro';
 import Footer from '../components/common/Footer.astro';
 import BottomBar from '../components/common/BottomBar.astro';
 import { getCenters, type Center } from '../lib/centers';
 import { centerPath } from '../lib/site';
+import { centerHiddenChips } from '../lib/posts-build';
 
 interface Props {
   center: Center;
   title: string;
   description: string;
+  /** 글 페이지의 공유 메타(대표 이미지 등) */
+  seo?: SeoExtra;
 }
 
-const { center, title, description } = Astro.props;
+const { center, title, description, seo } = Astro.props;
 const centers = await getCenters();
+// 빌드 때 글이 없는 칸(센터 이야기·공지사항)의 칩은 감춘다. 센터 메인은 브라우저에서 최신 글로 다시 맞춘다.
+const hiddenChips = await centerHiddenChips(center.id);
 ---
 
-<Base title={title} description={description}>
+<Base title={title} description={description} seo={seo}>
   <slot name="head" slot="head" />
-  <CenterHeader center={center} centers={centers} />
+  <CenterHeader center={center} centers={centers} hiddenChips={hiddenChips} />
   <main id="main">
     <slot />
   </main>

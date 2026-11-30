@@ -18,17 +18,19 @@ export const HUB_NAV: readonly NavItem[] = [
   { label: '합격 실적', href: '/results/' },
   { label: '센터 찾기', href: '/#centers' },
   { label: '입학 절차', href: '/#process' },
+  { label: '입시정보', href: '/admission/' },
   { label: '설명회', href: '/events/' },
 ];
 
-/** 센터 페이지 칩 띠(docs/05 0절). id 는 센터 메인의 섹션 id 와 같다. */
+/**
+ * 센터 페이지 칩 띠(docs/05 0절, 원장님 결정 2026-11-30). id 는 센터 메인의 섹션 id 와 같다.
+ * 글이 없는 칸(센터 이야기·공지사항)은 섹션과 함께 칩도 감춘다(CenterHeader 의 hiddenChips).
+ */
 export const CENTER_CHIPS: readonly { id: string; label: string }[] = [
   { id: 'about', label: '센터 소개' },
   { id: 'roadmap', label: '로드맵' },
-  { id: 'courses', label: '수강신청' },
-  { id: 'exam', label: '시간표·내신분석' },
-  { id: 'notice', label: '설명회·공지' },
-  { id: 'reviews', label: '수강후기' },
+  { id: 'stories', label: '센터 이야기' },
+  { id: 'notice', label: '공지사항' },
   { id: 'map', label: '오시는 길' },
 ];
 
