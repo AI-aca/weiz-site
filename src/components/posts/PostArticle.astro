@@ -1,0 +1,421 @@
+---
+/**
+ * 글 페이지(docs/05 "하위 페이지 공통"): 분류 · 날짜 · 제목(MaruBuri) · 대표 이미지 · 본문 · 이미지 · 첨부 ·
+ * 진단 테스트 예약 한 줄 · 이전/다음 글 · 목록으로.
+ * - post 를 주면(정적 글 주소) 빌드 때 그린다. 본문은 post-body.ts 가 허용한 요소만 만든 HTML(나머지는 이스케이프).
+ * - post 가 없으면(대체 주소 …/view/?no=) 주소의 번호로 브라우저에서 조회해 같은 틀을 채운다(textContent).
+ *   그 글의 정적 페이지가 이미 있으면 정적 주소로 옮긴다(정적 주소가 canonical).
+ */
+import { formatPostDate, postHref, type Post, type PostSummary } from '../../lib/posts';
+import type { Scope } from '../../lib/posts-data';
+import { bodyToHtml } from '../../lib/post-body';
+
+interface Props {
+  post?: Post;
+  scope: Scope;
+  /** 문서 제목 뒤쪽: 센터명 또는 null(브랜드) */
+  centerName: string | null;
+  backHref: string;
+  reserveHref: string;
+  built: readonly number[];
+  prev?: PostSummary | null;
+  next?: PostSummary | null;
+}
+
+const { post, scope, centerName, backHref, reserveHref, built, prev = null, next = null } = Astro.props;
+const builtSet = new Set(built);
+const html = post ? bodyToHtml(post.body, post.images) : { body: '', gallery: '' };
+const files = post?.attachments ?? [];
+---
+
+<article
+  class="container post"
+  data-post-article
+  data-mode={post ? 'static' : 'query'}
+  data-scope={JSON.stringify(scope)}
+  data-built={JSON.stringify(built)}
+  data-center-name={centerName ?? ''}
+  aria-busy={post ? undefined : 'true'}
+>
+  <header class="post__head">
+    <p class="post__meta">
+      <span class="post__category" data-f="category" hidden={!post?.category}>{post?.category}</span>
+      <time datetime={post?.published_at ?? undefined} data-f="date">{formatPostDate(post?.published_at)}</time>
+    </p>
+    <h1 class="post__title" data-f="title">{post?.title ?? '글'}</h1>
+  </header>
+
+  <p class="post__state" role="status" data-f="state" hidden={Boolean(post)}>{post ? '' : '글을 불러오는 중입니다.'}</p>
+
+  <figure class="post__cover" data-f="cover" hidden={!post?.cover_url}>
+    <img src={post?.cover_url ?? undefined} alt="" width="1200" height="800" decoding="async" fetchpriority="high" />
+  </figure>
+
+  <div class="post-body" data-f="body" set:html={html.body} />
+  <div class="post-body post__gallery" data-f="gallery" set:html={html.gallery} />
+
+  <section class="post__files" aria-label="첨부 파일" data-f="files" hidden={files.length === 0}>
+    <ul data-f="file-list">
+      {
+        files.map((f) => (
+          <li>
+            <a href={f.url} target="_blank" rel="noopener noreferrer">
+              {f.name}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+  </section>
+
+  <aside class="post__cta" aria-label="진단 테스트 예약" data-f="cta" hidden={!post}>
+    <p>회원가입 없이 예약할 수 있습니다.</p>
+    <a href={reserveHref}>진단 테스트 예약 →</a>
+  </aside>
+
+  <nav class="post__nav" aria-label="이전·다음 글" data-f="nav" hidden={!prev && !next}>
+    <a class="post__prev" href={prev ? postHref(prev, builtSet) : backHref} data-f="prev" hidden={!prev}>
+      <span class="post__nav-label">이전 글</span>
+      <span class="post__nav-title" data-f="prev-title">{prev?.title}</span>
+    </a>
+    <a class="post__next" href={next ? postHref(next, builtSet) : backHref} data-f="next" hidden={!next}>
+      <span class="post__nav-label">다음 글</span>
+      <span class="post__nav-title" data-f="next-title">{next?.title}</span>
+    </a>
+  </nav>
+
+  <p class="post__back">
+    <a href={backHref}>목록으로</a>
+  </p>
+</article>
+
+<script>
+  import { fetchNeighbors, fetchPost, type Scope } from '../../lib/posts-data';
+  import { renderBody } from '../../lib/post-body';
+  import { formatPostDate, parsePostNo, postDescription, postDocTitle, postHref, postPath, type PostSummary } from '../../lib/posts';
+  import { readBuilt } from './client';
+
+  const MSG = {
+    notFound: '글을 찾을 수 없습니다. 삭제되었거나 발행이 취소되었을 수 있습니다.',
+    error: '글을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.',
+    unconfigured: '지금은 글을 불러올 수 없습니다.',
+  } as const;
+
+  async function main(root: HTMLElement) {
+    const f = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>(`[data-f="${name}"]`)!;
+    const scope = JSON.parse(root.dataset.scope ?? '{}') as Scope;
+    const built = readBuilt(root);
+    const done = (message: string) => {
+      root.removeAttribute('aria-busy');
+      f('state').textContent = message;
+      f('state').hidden = message === '';
+    };
+
+    const no = parsePostNo(new URLSearchParams(location.search).get('no'));
+    if (no === null) return done(MSG.notFound);
+    if (built.has(no)) {
+      location.replace(postPath({ id: no, type: scope.type, center_id: scope.centerId }));
+      return;
+    }
+    const loaded = await fetchPost(scope, no);
+    if (!loaded.ok) return done(MSG[loaded.reason]);
+    const post = loaded.data;
+    if (!post) return done(MSG.notFound);
+
+    const category = f('category');
+    category.textContent = post.category ?? '';
+    category.hidden = !post.category;
+    const date = f('date');
+    date.textContent = formatPostDate(post.published_at);
+    if (post.published_at) date.setAttribute('datetime', post.published_at);
+    f('title').textContent = post.title;
+    document.title = postDocTitle(post.title, root.dataset.centerName || null);
+    document.querySelector('meta[name="description"]')?.setAttribute('content', postDescription(post));
+
+    const cover = f('cover');
+    const img = cover.querySelector('img');
+    if (post.cover_url && img) img.src = post.cover_url;
+    cover.hidden = !post.cover_url;
+
+    renderBody(f('body'), f('gallery'), post.body, post.images);
+
+    const list = f('file-list');
+    list.replaceChildren(
+      ...post.attachments.map((file) => {
+        const li = document.createElement('li');
+        const a = document.createElement('a');
+        a.href = file.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = file.name;
+        li.append(a);
+        return li;
+      }),
+    );
+    f('files').hidden = post.attachments.length === 0;
+    f('cta').hidden = false;
+    done('');
+
+    const { prev, next } = await fetchNeighbors(post);
+    const link = (name: 'prev' | 'next', p: PostSummary | null) => {
+      const a = f<HTMLAnchorElement>(name);
+      a.hidden = !p;
+      if (!p) return;
+      a.href = postHref(p, built);
+      f(`${name}-title`).textContent = p.title;
+    };
+    link('prev', prev);
+    link('next', next);
+    f('nav').hidden = !prev && !next;
+  }
+
+  const root = document.querySelector<HTMLElement>('[data-post-article][data-mode="query"]');
+  if (root) void main(root);
+</script>
+
+<style>
+  .post {
+    max-width: 880px;
+    padding-top: 32px;
+    padding-bottom: 56px;
+  }
+
+  .post[aria-busy='true'] {
+    min-height: 100svh;
+  }
+
+  .post__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    font-size: 14px;
+    color: var(--c-muted);
+  }
+
+  .post__category {
+    color: var(--c-accent);
+  }
+
+  .post__title {
+    margin-top: 8px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: var(--fs-h2);
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+  }
+
+  .post__state {
+    margin-top: 24px;
+    padding: 24px 0;
+    border-top: 1px solid var(--c-ink);
+    border-bottom: 1px solid var(--c-line);
+    font-size: 15px;
+    color: var(--c-body);
+  }
+
+  .post__cover {
+    margin-top: 24px;
+    aspect-ratio: 3 / 2;
+    overflow: hidden;
+    background: var(--c-line-soft);
+  }
+
+  .post__cover img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .post-body {
+    font-size: var(--fs-body-lg);
+    line-height: 1.8;
+    overflow-wrap: anywhere;
+  }
+
+  .post-body:not(:empty) {
+    margin-top: 24px;
+  }
+
+  .post-body :global(p + p),
+  .post-body :global(p + ul),
+  .post-body :global(p + ol),
+  .post-body :global(ul + p),
+  .post-body :global(ol + p) {
+    margin-top: 16px;
+  }
+
+  .post-body :global(h2) {
+    margin-top: 40px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: var(--fs-h3);
+    line-height: 1.4;
+  }
+
+  .post-body :global(h3) {
+    margin-top: 32px;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  .post-body :global(h2 + p),
+  .post-body :global(h3 + p),
+  .post-body :global(h2 + ul),
+  .post-body :global(h3 + ul) {
+    margin-top: 12px;
+  }
+
+  .post-body :global(ul),
+  .post-body :global(ol) {
+    padding-left: 24px;
+  }
+
+  .post-body :global(li + li) {
+    margin-top: 4px;
+  }
+
+  .post-body :global(strong) {
+    font-weight: 600;
+  }
+
+  .post-body :global(a) {
+    color: var(--c-accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .post-body :global(.post-figure) {
+    margin-top: 24px;
+    margin-bottom: 24px;
+  }
+
+  .post-body :global(.post-figure img) {
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--c-line-soft);
+  }
+
+  .post-body :global(figcaption) {
+    margin-top: 8px;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--c-muted);
+  }
+
+  .post__files {
+    margin-top: 32px;
+    border-top: 1px solid var(--c-ink);
+  }
+
+  .post__files ul {
+    list-style: none;
+  }
+
+  .post__files a {
+    display: flex;
+    align-items: center;
+    min-height: 56px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--c-line);
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
+
+  .post__files a::before {
+    content: 'PDF';
+    flex-shrink: 0;
+    margin-right: 12px;
+    font-size: 12px;
+    color: var(--c-accent);
+  }
+
+  .post__cta {
+    display: grid;
+    gap: 12px;
+    margin-top: 40px;
+    padding: 24px 20px;
+    background: var(--c-bg-alt);
+  }
+
+  .post__cta p {
+    font-size: 15px;
+    color: var(--c-body);
+  }
+
+  .post__cta a {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--btn-h);
+    padding: 0 20px;
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+    font-size: 16px;
+    text-decoration: none;
+  }
+
+  .post__nav {
+    display: grid;
+    margin-top: 40px;
+    border-top: 1px solid var(--c-ink);
+  }
+
+  .post__nav a {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-height: 64px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--c-line);
+    text-decoration: none;
+  }
+
+  .post__nav-label {
+    font-size: 12px;
+    color: var(--c-muted);
+  }
+
+  .post__nav-title {
+    font-size: 16px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  .post__back {
+    margin-top: 32px;
+  }
+
+  .post[aria-busy='true'] .post__back {
+    display: none;
+  }
+
+  .post__back a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 160px;
+    min-height: var(--btn-h);
+    padding: 0 20px;
+    border: 1px solid var(--c-ink);
+    font-size: 15px;
+    text-decoration: none;
+  }
+
+  @media (min-width: 768px) {
+    .post__cta {
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+      padding: 24px 28px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .post {
+      padding-top: 56px;
+      padding-bottom: var(--section-y);
+    }
+  }
+</style>

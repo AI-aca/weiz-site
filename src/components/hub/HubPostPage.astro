@@ -1,0 +1,45 @@
+---
+/**
+ * 통합 글 페이지: 입시정보(/admission/{번호}/) · 통합 공지(/notices/{번호}/)와 대체 주소(…/view/?no=) 공통.
+ * 메타: '{글 제목} | {브랜드}', 설명 = 요약, og:image = 대표 이미지.
+ */
+import HubLayout from '../../layouts/HubLayout.astro';
+import PostArticle from '../posts/PostArticle.astro';
+import PostJsonLd from '../seo/PostJsonLd.astro';
+import { BRAND } from '../../lib/site';
+import { POST_TYPE_LABEL, listPath, neighbors, postDescription, postDocTitle, postPath, type Post } from '../../lib/posts';
+import { builtIds, builtList } from '../../lib/posts-build';
+import type { Scope } from '../../lib/posts-data';
+
+interface Props {
+  type: 'admission' | 'notice';
+  /** 없으면 대체 주소(브라우저 조회) */
+  post?: Post;
+}
+
+const { type, post } = Astro.props;
+const scope: Scope = { type, centerId: null };
+const built = await builtIds();
+const siblings = post ? await builtList(scope) : [];
+const { prev, next } = post ? neighbors(siblings, post.id) : { prev: null, next: null };
+const label = POST_TYPE_LABEL[type];
+const description = post ? postDescription(post) || label : label;
+---
+
+<HubLayout
+  title={post ? postDocTitle(post.title, null) : `${label} | ${BRAND}`}
+  description={description}
+  seo={post ? { type: 'article', image: post.cover_url ?? undefined, imageAlt: post.cover_url ? post.title : undefined } : { index: false }}
+>
+  {post && <PostJsonLd slot="head" post={{ ...post, description }} center={null} pagePath={postPath(post)} />}
+  <PostArticle
+    post={post}
+    scope={scope}
+    centerName={null}
+    backHref={listPath(type, null)}
+    reserveHref="/reserve/?type=test"
+    built={built}
+    prev={prev}
+    next={next}
+  />
+</HubLayout>

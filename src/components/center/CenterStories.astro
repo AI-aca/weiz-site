@@ -1,0 +1,148 @@
+---
+/**
+ * 센터 이야기(#stories, 원장님 결정 2026-11-30): 최근 글 카드(대표 이미지 · 분류 · 제목 · 날짜).
+ * 모바일은 가로 스크롤 카드, 1024px 이상은 3열. 빌드 때 읽은 글을 먼저 그리고, 화면에 가까워지면 최신을 다시 조회한다.
+ * 글이 0건이면 칸과 칩을 감춘다.
+ */
+import PostCard from '../posts/PostCard.astro';
+import type { Center } from '../../lib/centers';
+import { listPath, postHref } from '../../lib/posts';
+import { builtIds, builtList } from '../../lib/posts-build';
+
+interface Props {
+  center: Pick<Center, 'id' | 'name'>;
+}
+
+const { center } = Astro.props;
+const LIMIT = 6;
+const initial = (await builtList({ type: 'story', centerId: center.id })).slice(0, LIMIT);
+const built = await builtIds();
+const builtSet = new Set(built);
+---
+
+<section
+  id="stories"
+  class="stories"
+  aria-labelledby="stories-title"
+  data-center-stories={center.id}
+  data-built={JSON.stringify(built)}
+  data-limit={LIMIT}
+  hidden={initial.length === 0}
+>
+  <div class="container">
+    <header class="stories__head" data-motion="fade-up">
+      <p class="eyebrow">STORIES</p>
+      <h2 id="stories-title" class="stories__title">센터 이야기</h2>
+    </header>
+  </div>
+  <ul class="stories__list" aria-label={`${center.name} 센터 이야기 최근 글`} data-list>
+    {initial.map((post) => <PostCard post={post} href={postHref(post, builtSet)} />)}
+  </ul>
+  <div class="container">
+    <a class="stories__more" href={listPath('story', center.id)}>센터 이야기 전체 보기</a>
+  </div>
+  <template data-tpl="card"><PostCard /></template>
+</section>
+
+<script>
+  import { fetchPostPage } from '../../lib/posts-data';
+  import { fillCard, readBuilt } from '../posts/client';
+  import { showSection, whenNear } from './lib/dom';
+  import { afterFirstScreen } from '../../lib/lazy-data';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-center-stories]')) {
+    const centerId = root.dataset.centerStories ?? '';
+    const limit = Number(root.dataset.limit ?? 6);
+    const built = readBuilt(root);
+    const list = root.querySelector<HTMLElement>('[data-list]')!;
+    const refresh = async () => {
+      const loaded = await fetchPostPage({ type: 'story', centerId }, 0, limit);
+      if (!loaded.ok) return; // 조회를 못 하면 빌드 때 그린 대로 둔다.
+      list.replaceChildren(...loaded.data.rows.map((post) => fillCard(root, post, built)));
+      showSection(root, loaded.data.rows.length > 0);
+    };
+    // 감춰진 칸은 화면 위치를 잴 수 없으므로 첫 화면 뒤 바로 조회한다(빌드 뒤 첫 글이 생긴 경우).
+    if (root.hidden) void afterFirstScreen().then(refresh);
+    else whenNear(root, () => void refresh());
+  }
+</script>
+
+<style>
+  .stories {
+    padding: 56px 0;
+  }
+
+  .stories__head {
+    margin-bottom: 24px;
+  }
+
+  .stories__title {
+    margin-top: 10px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: var(--fs-h2);
+    line-height: 1.35;
+    letter-spacing: -0.02em;
+  }
+
+  /* 모바일: 가로 스크롤 카드(한 장의 일부가 다음 장을 엿보이게) */
+  .stories__list {
+    display: grid;
+    grid-auto-columns: minmax(0, 78%);
+    grid-auto-flow: column;
+    gap: 12px;
+    padding: 0 var(--gutter) 4px;
+    overflow-x: auto;
+    list-style: none;
+    scroll-padding: 0 var(--gutter);
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+
+  .stories__list::-webkit-scrollbar {
+    display: none;
+  }
+
+  .stories__list > :global(li) {
+    scroll-snap-align: start;
+  }
+
+  .stories__more {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--btn-h);
+    margin-top: 24px;
+    border: 1px solid var(--c-ink);
+    font-size: 15px;
+    text-decoration: none;
+  }
+
+  @media (min-width: 768px) {
+    .stories__list {
+      grid-auto-columns: minmax(0, 44%);
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .stories {
+      padding: var(--section-y) 0;
+    }
+
+    .stories__list {
+      grid-auto-columns: unset;
+      grid-auto-flow: row;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+      max-width: var(--container);
+      margin: 0 auto;
+      overflow: visible;
+    }
+
+    .stories__more {
+      max-width: 320px;
+      margin-right: auto;
+      margin-left: auto;
+    }
+  }
+</style>

@@ -1,0 +1,73 @@
+---
+/**
+ * 글 한 줄(공지사항 목록): [고정 · 통합 ·] 날짜 / 제목 →
+ * post 를 주면 빌드 때 채워 그리고, 없으면 브라우저가 복제해 채우는 빈 틀(client.ts fillRow).
+ */
+import { formatPostDate, type PostSummary } from '../../lib/posts';
+import { rowMeta } from './meta';
+
+interface Props {
+  post?: PostSummary;
+  href?: string;
+  /** 센터 공지 목록에서 통합 공지에 "통합" 표시 */
+  markHub?: boolean;
+}
+
+const { post, href, markHub = false } = Astro.props;
+---
+
+<li class="prow">
+  <a class="prow__link" href={href ?? '#main'} data-slot="link">
+    <span class="prow__text">
+      <span class="prow__meta">
+        <span data-slot="meta">{post ? rowMeta(post, markHub) : ''}</span>
+        <time datetime={post?.published_at ?? undefined} data-slot="date">{formatPostDate(post?.published_at)}</time>
+      </span>
+      <span class="prow__title" data-slot="title">{post?.title}</span>
+    </span>
+    <span class="prow__arrow" aria-hidden="true">→</span>
+  </a>
+</li>
+
+<style>
+  .prow__link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 64px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--c-line);
+    text-decoration: none;
+  }
+
+  .prow__text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .prow__meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 8px;
+    font-size: 12px;
+    color: var(--c-muted);
+  }
+
+  .prow__meta [data-slot='meta']:empty {
+    display: none;
+  }
+
+  .prow__title {
+    font-size: 16px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  .prow__arrow {
+    flex-shrink: 0;
+    color: var(--c-accent);
+  }
+</style>

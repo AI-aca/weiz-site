@@ -1,0 +1,17 @@
+---
+/** 센터 이야기 대체 주소(/{center}/stories/view/?no=번호): 마지막 빌드 뒤 발행돼 정적 페이지가 아직 없는 글을 브라우저에서 그린다. */
+import type { GetStaticPaths } from 'astro';
+import CenterPostPage from '../../../../components/center/CenterPostPage.astro';
+import { centerStaticPaths } from '../../../../components/center/lib/paths';
+import type { Center } from '../../../../lib/centers';
+
+export const getStaticPaths = (() => centerStaticPaths()) satisfies GetStaticPaths;
+
+interface Props {
+  center: Center;
+}
+
+const { center } = Astro.props;
+---
+
+<CenterPostPage center={center} type="story" />
