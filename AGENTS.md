@@ -43,22 +43,22 @@
 | 작업 | 수정 가능한 경로 |
 |---|---|
 | T0 스캐폴드 | 전체 (먼저 끝내고 병합) |
-| T1 통합 메인 | `src/pages/index.astro`, `src/components/hub/**`, `src/pages/results/**`, `src/pages/events/**` |
+| T1 통합 메인 | `src/pages/index.astro`, `src/components/hub/**`, `src/pages/results/**`, `src/pages/events/**`, `src/pages/admission/**`, `src/pages/notices/**`, `src/pages/rss.xml.ts` |
 | T2 센터 페이지 | `src/pages/[center]/**`, `src/components/center/**`, `src/data/roadmap.json`(docs/05) |
 | T3 예약 폼 | `src/components/forms/**`, `src/lib/booking.ts`, `src/pages/reserve/**`, `src/pages/privacy/**` |
 | T4 관리자 | `src/pages/admin/**`, `src/components/admin/**`, `src/lib/admin/**`, `supabase/storage-policies.sql`, `supabase/functions/invite-admin/**`, `docs/07`(docs/13 T4) |
 | T5 SEO | `src/components/seo/**`, `public/robots.txt`, `astro.config.*`의 sitemap 설정 |
 | T6 모션 | `src/lib/motion.ts`, 각 섹션에 `data-motion` 속성 추가만 |
 | T7 QA | `QA-REPORT.md`. 수정은 이슈로 보고, 직접 수정은 담당 작업 폴더 범위 안에서 |
-| 모든 작업 | `verify/routes.json`(검사 대상 경로·섹션 id 추가) |
+| 모든 작업 | `verify/routes.json`(검사 대상 경로·섹션 id 추가), `verify/fake-data.mjs`(시험용 [가짜] 글·센터) |
 
-- 공용 파일(`src/layouts/**`, `src/components/common/**`, `src/styles/**`, `src/lib/supabase.ts`, `src/lib/centers.ts`, `src/lib/site.ts`, `package.json`)은 **T0 이후 수정하지 않는다.** 꼭 필요하면 PR 설명에 `## 공용 파일 변경 이유` 절을 쓰고 별도 커밋으로 분리한다.
-- 영역끼리 import 하지 않는다: `components/hub` · `center` · `forms` · `admin` 은 서로 기대지 않고 공용(`components/common`, `lib`)만 쓴다. 예외로 페이지·hub·center 는 `components/forms/` **바로 아래 파일**(공개 컴포넌트, 예: `BookingForm.astro`)을 import 할 수 있다. forms 의 하위 폴더는 forms 내부용이다. (검사됨)
+- 공용 파일(`src/layouts/**`, `src/components/common/**`, `src/styles/**`, `src/lib/supabase.ts`, `src/lib/centers.ts`, `src/lib/site.ts`, `package.json`, 그리고 글 공용 코드 `src/lib/posts.ts`·`posts-build.ts`·`posts-data.ts`·`post-body.ts`·`src/components/posts/**`)은 **T0 이후 수정하지 않는다.** 꼭 필요하면 PR 설명에 `## 공용 파일 변경 이유` 절을 쓰고 별도 커밋으로 분리한다.
+- 영역끼리 import 하지 않는다: `components/hub` · `center` · `forms` · `admin` 은 서로 기대지 않고 공용(`components/common`, `components/posts`, `lib`)만 쓴다. `components/posts`(글 카드·목록·글 페이지 틀)는 영역에 기대지 않는다. 예외로 페이지·hub·center 는 `components/forms/` **바로 아래 파일**(공개 컴포넌트, 예: `BookingForm.astro`)을 import 할 수 있다. forms 의 하위 폴더는 forms 내부용이다. (검사됨)
 - 브랜치 이름의 마지막 부분을 `t1-…` ~ `t7-…`로 시작하면(예: `AI-aca/t2-center`) CI가 위 표 밖 파일 변경을 실패 처리한다. 표는 `scripts/check/ownership.mjs`(자가 시험 포함)와 같이 고친다.
 
 ## 4. 커밋 · PR 규칙
 
-- 작업 번호를 접두어로: `T2: 센터 페이지 수강신청 탭`
+- 작업 번호를 접두어로: `T2: 센터 페이지 센터 이야기 칸`. 여러 영역을 고치는 작업은 정해진 접두어(예: `구성: `)를 쓴다.
 - 한 PR = 한 작업. 다른 작업 폴더 파일이 diff에 섞이면 안 됨. (t1~t7 브랜치는 검사됨)
 - PR 설명에 반드시 포함: 바꾼 것, 확인 방법(`npm run verify` 결과와 360/390px 캡처), 남은 `[자리표시]` 목록(`npm run placeholders`).
 
@@ -71,6 +71,7 @@
 | `npm run verify` | `dist/`를 미리보기 서버로 띄워 `verify/routes.json`의 모든 경로를 폭 360·390·430·768·1024·1440에서 검사(가로 스크롤, 터치 44px, 입력 16px, axe, 콘솔 오류, 동작 줄이기 숨김, 섹션 id). 결과·캡처: `reports/verify/`. 일부만: `npm run verify -- --routes hub --widths 360` |
 | `npm run placeholders` | 빌드 결과의 `[자리표시]`를 페이지별로 모아 `reports/placeholders.md`로 출력 |
 | `npm run check:ownership` | 현재 브랜치의 폴더 소유권 검사(CI와 같음) |
+| `node scripts/build-fake.mjs` | 시험 전용 가짜 Supabase([가짜] 글)로 빌드 — 정적 글 페이지가 생긴다. 그 뒤 `node --test src/components/posts/tests/posts.e2e.mjs`, `node --test src/components/center/tests/fake-data.test.mjs`. 실제 DB 에 닿지 않는다. 끝나면 `npm run build` 로 다시 빌드 |
 
 - 처음 한 번: `npm ci` → `npx playwright install chromium`.
 - 순서: `npm run build` → `npm run check` → `npm run verify`.

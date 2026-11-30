@@ -5,7 +5,8 @@
 import astro from 'eslint-plugin-astro';
 import tseslint from 'typescript-eslint';
 
-const PUBLIC_SUBMIT_TABLES = '/^(inquiries|course_applications)$/';
+// 방문자 제출 표. 수강신청(course_applications)은 원장님 결정(2026-11-30)으로 쓰지 않는다.
+const PUBLIC_SUBMIT_TABLES = '/^(inquiries)$/';
 
 const insertThenSelect = (path) =>
   `CallExpression[callee.property.name="select"][callee.object.callee.property.name="insert"][${path}.arguments.0.value=${PUBLIC_SUBMIT_TABLES}]`;
@@ -38,7 +39,7 @@ export default [
           // supabase.from('inquiries').insert(row).select()
           selector: insertThenSelect('callee.object.callee.object'),
           message:
-            'inquiries·course_applications 에 .insert() 뒤 .select() 를 붙일 수 없습니다. 방문자(anon)는 조회 권한이 없어 제출 자체가 실패합니다(docs/07). .insert(row) 만 호출하고 결과는 error 여부로 판단하세요.',
+            'inquiries 에 .insert() 뒤 .select() 를 붙일 수 없습니다. 방문자(anon)는 조회 권한이 없어 제출 자체가 실패합니다(docs/07). .insert(row) 만 호출하고 결과는 error 여부로 판단하세요.',
         },
       ],
     },

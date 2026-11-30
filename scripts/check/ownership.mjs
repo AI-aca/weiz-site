@@ -13,6 +13,10 @@ export const TASKS = {
       /^src\/components\/hub\//,
       /^src\/pages\/results\//,
       /^src\/pages\/events\//,
+      // 통합 글(입시정보·통합 공지)과 통합 RSS — 원장님 결정(2026-11-30)
+      /^src\/pages\/admission\//,
+      /^src\/pages\/notices\//,
+      /^src\/pages\/rss\.xml\.ts$/,
     ],
   },
   t2: {
@@ -53,7 +57,7 @@ export const TASKS = {
 };
 
 /** 모든 작업이 늘려 쓰는 공동 목록 */
-export const COMMON_EDITABLE = [/^verify\/routes\.json$/];
+export const COMMON_EDITABLE = [/^verify\/routes\.json$/, /^verify\/fake-data\.mjs$/];
 
 /** 바꾸려면 PR 설명에 이유가 필요한 공용 파일 */
 export const SHARED = [
@@ -63,6 +67,10 @@ export const SHARED = [
   /^src\/lib\/supabase\.ts$/,
   /^src\/lib\/centers\.ts$/,
   /^src\/lib\/site\.ts$/,
+  // 글(posts) 공용 규칙·조회·본문 렌더러와 공용 틀 — 통합·센터·관리자가 함께 쓴다
+  /^src\/lib\/posts(-build|-data)?\.ts$/,
+  /^src\/lib\/post-body\.ts$/,
+  /^src\/components\/posts\//,
   /^package(-lock)?\.json$/,
 ];
 
