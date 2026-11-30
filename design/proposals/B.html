@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>시안 B · 글자와 선이 이끄는 통합 메인</title>
+  <meta name="robots" content="noindex" />
+  <!-- 실제 사이트 토큰·기본값을 그대로 불러온다 -->
+  <link rel="stylesheet" href="../../src/styles/tokens.css" />
+  <link rel="stylesheet" href="../../src/styles/global.css" />
+  <link rel="stylesheet" href="fonts-local.css" />
+  <link rel="stylesheet" href="common.css" />
+  <link rel="stylesheet" href="b.css" />
+</head>
+<body class="pb">
+
+<header class="hd">
+  <div class="wrap hd__in">
+    <a class="hd__logo" href="#brand">WEIZ</a>
+    <nav class="hd__nav" aria-label="주 메뉴">
+      <a href="#brand">브랜드 소개</a>
+      <a href="#results">합격 실적</a>
+      <a href="#centers">센터 찾기</a>
+      <a href="#process">입학 절차</a>
+      <a href="#admission">입시정보</a>
+    </nav>
+    <a class="hd__cta" href="#reserve">상담 예약</a>
+    <button class="hd__menu" type="button" aria-label="메뉴 열기" aria-expanded="false" aria-controls="drawer" data-menu>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 7h18M3 12h18M3 17h18" stroke="currentColor" stroke-width="1.6"/></svg>
+    </button>
+  </div>
+  <nav id="drawer" class="hd__drawer" aria-label="모바일 메뉴" hidden>
+    <div class="wrap">
+      <a href="#brand">브랜드 소개</a>
+      <a href="#results">합격 실적</a>
+      <a href="#centers">센터 찾기</a>
+      <a href="#process">입학 절차</a>
+      <a href="#admission">입시정보</a>
+    </div>
+  </nav>
+</header>
+
+<!-- 통합 공지 한 줄: 공지가 0건이면 이 띠 전체를 감춘다 -->
+<div class="b-notice">
+  <div class="wrap">
+    <a href="#admission"><span class="b-notice__tag">공지</span><span class="notice__text">[예시] 통합 공지 제목 자리 — 관리자가 등록한 최신 공지 한 줄</span><span class="notice__arrow" aria-hidden="true">→</span></a>
+  </div>
+</div>
+
+<main>
+
+  <!-- 1. 히어로: 격자 + 도해 + 색인 숫자 -->
+  <section id="brand" class="b-hero" aria-labelledby="brand-title">
+    <div class="wrap b-hero__in">
+      <img class="b-hero__fig" src="img/b-hero.webp" width="580" height="580" alt="" fetchpriority="high" />
+      <div class="b-hero__text">
+        <p class="b-hero__label" lang="en">Mathematics &amp; Science</p>
+        <h1 id="brand-title" class="b-hero__title">수학과 과학,<br />스스로 묻고<br />답을 찾습니다</h1>
+        <p class="b-hero__desc">질문하고, 탐구하고, 설명하는 수업.<br />송도 · 청라 · 시흥배곧 · 김포한강 · 산본<br />다섯 개 센터가 같은 기준으로 가르칩니다.</p>
+        <div class="b-hero__actions">
+          <a class="btn" href="#reserve">진단 테스트 예약</a>
+          <a class="btn btn--line" href="#centers">가까운 센터 찾기 <span aria-hidden="true">↓</span></a>
+        </div>
+      </div>
+      <dl class="b-index" aria-label="한눈에 보기">
+        <div><dt>과목</dt><dd class="b-index__num">02</dd><dd class="b-index__sub">수학 · 과학</dd></div>
+        <div><dt>센터</dt><dd class="b-index__num">05</dd><dd class="b-index__sub">송도 · 청라 · 시흥배곧 · 김포한강 · 산본</dd></div>
+        <div><dt>수업 방식</dt><dd class="b-index__num">06</dd><dd class="b-index__sub">구성주의 학습부터 발문형 교재까지</dd></div>
+        <div><dt>입학 단계</dt><dd class="b-index__num">04</dd><dd class="b-index__sub">예약 → 진단 → 상담 → 첫 수업</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <!-- 2. 합격 실적: 숫자가 없으면 칸 전체를 감춘다(기본). ?show=results 로 [예시] 변형 -->
+  <section id="results" class="b-results" aria-labelledby="results-title" data-optional="results" hidden>
+    <div class="wrap">
+      <div class="b-head b-head--dark">
+        <span class="b-head__no" aria-hidden="true">§</span>
+        <h2 id="results-title" class="b-h2">[예시] 연도 합격 실적 <small>5개 센터 합산</small></h2>
+      </div>
+      <dl class="b-results__grid">
+        <div><dt>영재학교</dt><dd>[예시]</dd></div>
+        <div><dt>과학고</dt><dd>[예시]</dd></div>
+        <div><dt>영재교육원</dt><dd>[예시]</dd></div>
+        <div><dt>올림피아드 입상</dt><dd>[예시]</dd></div>
+      </dl>
+      <p class="b-results__note">* 집계 기준: [연도]학년도 최종 합격 · 송도·청라·시흥배곧·김포한강·산본 5개 센터 재원생</p>
+    </div>
+  </section>
+
+  <!-- 3. 센터 선택: 5칸 격자 -->
+  <section id="centers" class="b-centers" aria-labelledby="centers-title">
+    <div class="wrap">
+      <div class="b-head">
+        <span class="b-head__no" aria-hidden="true">01</span>
+        <h2 id="centers-title" class="b-h2">센터 선택</h2>
+        <button class="b-locate" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="1.8"/></svg>
+          내 위치에서 가까운 센터
+        </button>
+      </div>
+      <ol class="b-centers__grid">
+        <li><a href="#centers"><span class="b-tag" lang="en">No. 1</span><span class="b-centers__name">송도센터</span><span class="b-centers__meta">수학 · 과학 · [동 이름]</span><span class="b-centers__arrow" aria-hidden="true">→</span></a></li>
+        <li><a href="#centers"><span class="b-tag" lang="en">No. 2</span><span class="b-centers__name">청라센터</span><span class="b-centers__meta">수학 · 과학 · [동 이름]</span><span class="b-centers__arrow" aria-hidden="true">→</span></a></li>
+        <li><a href="#centers"><span class="b-tag" lang="en">No. 3</span><span class="b-centers__name">시흥배곧센터</span><span class="b-centers__meta">수학 · 과학 · [동 이름]</span><span class="b-centers__arrow" aria-hidden="true">→</span></a></li>
+        <li><a href="#centers"><span class="b-tag" lang="en">No. 4</span><span class="b-centers__name">김포한강센터</span><span class="b-centers__meta">수학 · 과학 · [동 이름]</span><span class="b-centers__arrow" aria-hidden="true">→</span></a></li>
+        <li><a href="#centers"><span class="b-tag" lang="en">No. 5</span><span class="b-centers__name">산본센터</span><span class="b-centers__meta">수학 · 과학 · [동 이름]</span><span class="b-centers__arrow" aria-hidden="true">→</span></a></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- 4. 프로그램: 도판 + 촘촘한 표 -->
+  <section id="program" class="b-program" aria-labelledby="program-title">
+    <div class="wrap">
+      <div class="b-head">
+        <span class="b-head__no" aria-hidden="true">02</span>
+        <h2 id="program-title" class="b-h2">두 과목에 집중합니다</h2>
+        <p class="b-head__aside">위 프로그램은 다섯 개 센터에서 모두 운영합니다.</p>
+      </div>
+      <div class="b-program__cols">
+        <article class="b-plate">
+          <figure class="b-plate__fig">
+            <img src="img/b-math.webp" width="720" height="540" alt="" loading="lazy" />
+            <figcaption><span lang="en">Plate I</span> · 수학</figcaption>
+          </figure>
+          <h3 class="b-plate__name"><span lang="en">Mathematics</span>수학</h3>
+          <p class="b-plate__text">한 문제를 여러 방법으로 풀어 보고, 가장 나은 풀이를 고릅니다. 풀이 과정을 글로 쓰고 친구들 앞에서 설명합니다. 교과 개념에서 시작해 심화 문제까지 단계별로 나아갑니다.</p>
+          <table class="b-table">
+            <caption class="sr-only">수학 프로그램</caption>
+            <thead><tr><th scope="col">과정</th><th scope="col">구분</th><th scope="col">내용</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">GT</th><td>초등</td><td>수학에 대한 흥미와 자신감을 기르는 사고력 입문 과정</td></tr>
+              <tr><th scope="row">GT어드밴스</th><td>초등</td><td>스스로 도전하며 창의적 문제해결력을 기르는 심화 과정</td></tr>
+              <tr><th scope="row">WMO</th><td>초등</td><td>상위 학생을 위한 고난도 문제 해결 과정</td></tr>
+              <tr><th scope="row">매쓰파워</th><td>초등</td><td>교과 개념부터 응용·심화까지 다루는 교과 수학 과정</td></tr>
+              <tr><th scope="row">CNI</th><td>중등</td><td>중등 교과 개념에서 유형별 풀이 전략, 서술형까지 다루는 과정</td></tr>
+            </tbody>
+          </table>
+        </article>
+        <article class="b-plate">
+          <figure class="b-plate__fig">
+            <img src="img/b-science.webp" width="510" height="510" alt="" loading="lazy" />
+            <figcaption><span lang="en">Plate II</span> · 과학</figcaption>
+          </figure>
+          <h3 class="b-plate__name"><span lang="en">Science</span>과학</h3>
+          <p class="b-plate__text">실험 과정을 직접 계획하고 수행합니다. 결과를 모둠에서 토론하고 탐구보고서로 정리합니다. 교과 개념과 연결해 원리를 스스로 이해하도록 돕습니다.</p>
+          <table class="b-table">
+            <caption class="sr-only">과학 프로그램</caption>
+            <thead><tr><th scope="col">과정</th><th scope="col">구분</th><th scope="col">내용</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Askwhat</th><td>초등</td><td>매주 새로운 실험 탐구로 과학을 경험하는 입문 과정</td></tr>
+              <tr><th scope="row">Askwhy</th><td>초등</td><td>단계적으로 창의적 문제해결력을 기르는 심화 과정</td></tr>
+              <tr><th scope="row">Askhow</th><td>초등</td><td>자기주도 융합 프로젝트로 융합사고력을 정리하는 과정</td></tr>
+              <tr><th scope="row">CNI</th><td>중등</td><td>이론과 탐구 활동을 함께 하는 중등 교과 과학 과정</td></tr>
+            </tbody>
+          </table>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. 목표별 트랙: 가로 3칸 표 -->
+  <section id="tracks" class="b-tracks" aria-labelledby="tracks-title">
+    <div class="wrap">
+      <div class="b-head">
+        <span class="b-head__no" aria-hidden="true">03</span>
+        <h2 id="tracks-title" class="b-h2">목표별 트랙</h2>
+      </div>
+      <ol class="b-tracks__grid">
+        <li><span class="b-tracks__k" lang="en">Track A</span><h3>영재학교 · 과학고</h3><p>전형 단계에 맞춰 사고력 문제와 면접을 함께 준비합니다.</p></li>
+        <li><span class="b-tracks__k" lang="en">Track B</span><h3>영재교육원 · 올림피아드</h3><p>사고력 심화 문제와 서술형 답안 쓰기로 선발 시험과 대회를 준비합니다.</p></li>
+        <li><span class="b-tracks__k" lang="en">Track C</span><h3>내신 최상위</h3><p>교과 개념과 서술형 평가를 다지고, 학교별 시험 범위에 맞춰 준비합니다.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- 6. 교육 방식: 어두운 섹션, 큰 숫자 6칸 + 도해 띠 -->
+  <section id="method" class="b-method" aria-labelledby="method-title">
+    <div class="wrap">
+      <div class="b-method__head">
+        <h2 id="method-title" class="b-h2 b-h2--xl">질문에서 시작하는<br />여섯 가지 수업</h2>
+        <p class="b-method__lead">교육 방식</p>
+      </div>
+      <ol class="b-method__grid">
+        <li><span class="b-big" aria-hidden="true">01</span><h3>구성주의 학습</h3><p>답을 듣기 전에 스스로 탐구하고 토론하며 개념을 세웁니다.</p></li>
+        <li><span class="b-big" aria-hidden="true">02</span><h3>협동 학습</h3><p>친구들과 함께 문제를 풀고 서로의 생각을 나눕니다.</p></li>
+        <li><span class="b-big" aria-hidden="true">03</span><h3>융합프로젝트 수업</h3><p>생활 속 주제에서 출발해 수학과 과학을 함께 씁니다.</p></li>
+        <li><span class="b-big" aria-hidden="true">04</span><h3>발표토론학습</h3><p>같은 문제를 다른 방법으로 풀고, 자기 풀이를 설명합니다.</p></li>
+        <li><span class="b-big" aria-hidden="true">05</span><h3>창의력 글쓰기</h3><p>수학일기와 탐구 글로 생각의 순서를 정리합니다.</p></li>
+        <li><span class="b-big" aria-hidden="true">06</span><h3>발문형 교재</h3><p>이야기 속 질문을 따라가며 스스로 생각을 넓힙니다.</p></li>
+      </ol>
+    </div>
+    <div class="b-method__band">
+      <img src="img/b-band.webp" width="1296" height="360" alt="" loading="lazy" />
+    </div>
+  </section>
+
+  <!-- 7. 입학 절차: 큰 숫자 4칸 -->
+  <section id="process" class="b-process" aria-labelledby="process-title">
+    <div class="wrap">
+      <div class="b-head">
+        <span class="b-head__no" aria-hidden="true">04</span>
+        <h2 id="process-title" class="b-h2">입학 절차</h2>
+      </div>
+      <ol class="b-process__grid">
+        <li><span class="b-big" aria-hidden="true">01</span><h3><span class="sr-only">1단계 </span>온라인 예약</h3><p>회원가입 없이 센터 · 날짜 선택</p></li>
+        <li><span class="b-big" aria-hidden="true">02</span><h3><span class="sr-only">2단계 </span>진단 테스트</h3><p>센터에 방문해 수학·과학 사고력과 학습 성향을 진단합니다.</p></li>
+        <li><span class="b-big" aria-hidden="true">03</span><h3><span class="sr-only">3단계 </span>결과 상담 · 로드맵</h3><p>진단 결과를 바탕으로 상담하고, 학생에게 맞는 반과 학습 계획을 안내합니다.</p></li>
+        <li><span class="b-big" aria-hidden="true">04</span><h3><span class="sr-only">4단계 </span>반 배정 · 첫 수업</h3><p class="ph">[등원 안내 방식]</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- 8. 설명회: 0건이면 감춘다(기본). ?show=events 로 [예시] 변형 -->
+  <section id="events" class="b-events" aria-labelledby="events-title" data-optional="events" hidden>
+    <div class="wrap">
+      <div class="b-head">
+        <span class="b-head__no" aria-hidden="true">§</span>
+        <h2 id="events-title" class="b-h2">설명회 일정</h2>
+      </div>
+      <ul class="b-rows">
+        <li><a href="#events"><span class="b-rows__k">[예시] 날짜 · 시간</span><span class="b-rows__t">[예시] 설명회 제목 자리</span><span class="b-rows__m">[예시] 통합</span></a></li>
+        <li><a href="#events"><span class="b-rows__k">[예시] 날짜 · 시간</span><span class="b-rows__t">[예시] 설명회 제목 자리</span><span class="b-rows__m">[예시] 송도센터</span></a></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 9. 입시정보: 4칸 격자 카드 -->
+  <section id="admission" class="b-news" aria-labelledby="admission-title">
+    <div class="wrap">
+      <div class="b-head">
+        <span class="b-head__no" aria-hidden="true">05</span>
+        <h2 id="admission-title" class="b-h2">입시정보</h2>
+        <a class="more b-head__more" href="#admission">전체 보기 <span aria-hidden="true">→</span></a>
+      </div>
+      <ul class="b-news__grid">
+        <li><a href="#admission"><span class="b-news__no" aria-hidden="true">01</span><span class="ex-tag">[예시] 분류</span><span class="b-news__title">[예시] 글 제목 자리</span><span class="b-news__sum">[예시] 요약 한 줄 자리</span><span class="b-news__date">[예시] 날짜</span></a></li>
+        <li><a href="#admission"><span class="b-news__no" aria-hidden="true">02</span><span class="ex-tag">[예시] 분류</span><span class="b-news__title">[예시] 글 제목 자리</span><span class="b-news__sum">[예시] 요약 한 줄 자리</span><span class="b-news__date">[예시] 날짜</span></a></li>
+        <li><a href="#admission"><span class="b-news__no" aria-hidden="true">03</span><span class="ex-tag">[예시] 분류</span><span class="b-news__title">[예시] 글 제목 자리</span><span class="b-news__sum">[예시] 요약 한 줄 자리</span><span class="b-news__date">[예시] 날짜</span></a></li>
+        <li><a href="#admission"><span class="b-news__no" aria-hidden="true">04</span><span class="ex-tag">[예시] 분류</span><span class="b-news__title">[예시] 글 제목 자리</span><span class="b-news__sum">[예시] 요약 한 줄 자리</span><span class="b-news__date">[예시] 날짜</span></a></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 10. 예약 -->
+  <section id="reserve" class="b-reserve" aria-labelledby="reserve-title">
+    <div class="wrap b-reserve__in">
+      <div class="b-reserve__head">
+        <span class="b-head__no" aria-hidden="true">06</span>
+        <h2 id="reserve-title" class="b-h2">진단 테스트 · 상담 예약</h2>
+        <p class="b-reserve__desc">회원가입 없이 예약할 수 있습니다. 센터에서 확인 후 확정 연락을 드립니다.</p>
+        <ol class="b-reserve__steps" aria-label="예약 후 진행">
+          <li><b>01</b> 온라인 예약</li>
+          <li><b>02</b> 진단 테스트</li>
+          <li><b>03</b> 결과 상담 · 로드맵</li>
+          <li><b>04</b> 반 배정 · 첫 수업</li>
+        </ol>
+      </div>
+      <form class="form b-reserve__form" aria-label="진단 테스트 · 상담 예약 양식">
+        <div class="form__row">
+          <div class="field"><label for="kind">예약 종류</label><select id="kind"><option>진단 테스트</option><option>상담</option><option>설명회 참석</option></select></div>
+          <div class="field"><label for="center">센터</label><select id="center"><option>센터를 선택해 주세요</option><option>송도센터</option><option>청라센터</option><option>시흥배곧센터</option><option>김포한강센터</option><option>산본센터</option></select></div>
+        </div>
+        <div class="form__row">
+          <div class="field"><label for="subject">과목</label><select id="subject"><option>수학</option><option>과학</option><option>수학 · 과학 모두</option></select></div>
+          <div class="field"><label for="sname">학생 이름</label><input id="sname" type="text" autocomplete="name" /></div>
+        </div>
+        <div class="form__row form__row--3">
+          <div class="field"><label for="school">학교</label><input id="school" type="text" /></div>
+          <div class="field"><label for="phone">학부모 연락처</label><input id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="010-0000-0000" /></div>
+          <div class="field"><label for="grade">학년</label><select id="grade"><option>선택</option><option>초4</option><option>초5</option><option>초6</option><option>중1</option><option>중2</option><option>중3</option><option>고1</option></select></div>
+        </div>
+        <div class="form__row">
+          <div class="field"><label for="date">희망 날짜</label><input id="date" type="date" /></div>
+          <div class="field"><label for="time">희망 시간</label><select id="time"><option>평일 14:00–16:00</option><option>평일 16:00–18:00</option><option>평일 18:00–20:00</option><option>토요일 오전</option><option>토요일 오후</option></select></div>
+        </div>
+        <div class="field"><label for="msg">궁금한 점 <span class="opt">(선택)</span></label><textarea id="msg"></textarea></div>
+        <div class="consent"><input id="agree" type="checkbox" /><label for="agree">개인정보 수집·이용 동의 (필수)</label></div>
+        <p class="form__fine">수집 주체: 선택한 센터의 법인 · 목적: 상담·진단 테스트·설명회 일정 안내</p>
+        <button class="btn" type="submit">예약하기</button>
+      </form>
+    </div>
+  </section>
+</main>
+
+<footer class="ft">
+  <div class="wrap ft__grid">
+    <div>
+      <p class="ft__logo">WEIZ</p>
+      <p class="ft__op">사이트 운영: [운영 주체 법인명] · [대표자] · [사업자등록번호]</p>
+      <ul class="ft__links">
+        <li><a href="#reserve">개인정보처리방침</a></li>
+        <li>[블로그·인스타그램 링크 미정]</li>
+      </ul>
+    </div>
+    <div class="ft__corp">
+      <details><summary>송도센터 사업자 정보</summary><dl><dd>[송도센터 법인명] · [대표] · [사업자번호] · [학원 등록번호] · [주소] · [전화]</dd></dl></details>
+      <details><summary>청라센터 사업자 정보</summary><dl><dd>[청라센터 법인명] · [대표] · [사업자번호] · [학원 등록번호] · [주소] · [전화]</dd></dl></details>
+      <details><summary>시흥배곧센터 사업자 정보</summary><dl><dd>[시흥배곧센터 법인명] · [대표] · [사업자번호] · [학원 등록번호] · [주소] · [전화]</dd></dl></details>
+      <details><summary>김포한강센터 사업자 정보</summary><dl><dd>[김포한강센터 법인명] · [대표] · [사업자번호] · [학원 등록번호] · [주소] · [전화]</dd></dl></details>
+      <details><summary>산본센터 사업자 정보</summary><dl><dd>[산본센터 법인명] · [대표] · [사업자번호] · [학원 등록번호] · [주소] · [전화]</dd></dl></details>
+    </div>
+  </div>
+</footer>
+
+<nav class="bar" aria-label="빠른 연락">
+  <a href="#centers">센터 전화</a>
+  <a href="#centers">카카오톡</a>
+  <a href="#reserve">예약하기</a>
+</nav>
+
+<script src="common.js"></script>
+</body>
+</html>
