@@ -1,0 +1,26 @@
+---
+/**
+ * 글 페이지 head: 이 글에 쓰인 글자만 든 작은 글꼴 두 개(data: 주소 @font-face, src/lib/post-fonts.ts).
+ * 정적 글 페이지에서만 쓴다(대체 주소는 빌드 때 글을 모른다).
+ */
+import { TEXT_FAMILY, TITLE_FAMILY, codepoints, fontFaceCss, postGlyphs } from '../../lib/post-fonts';
+import { subsetDataUrl } from '../../lib/post-fonts-subset.js';
+import type { Post, PostSummary } from '../../lib/posts';
+
+interface Props {
+  post: Post;
+  prev: PostSummary | null;
+  next: PostSummary | null;
+}
+
+const { post, prev, next } = Astro.props;
+const glyphs = postGlyphs(post, [prev, next]);
+const css = [
+  fontFaceCss(TITLE_FAMILY, 600, await subsetDataUrl('MaruBuri-SemiBold.woff2', codepoints(glyphs.title))),
+  fontFaceCss(TEXT_FAMILY, 400, await subsetDataUrl('Pretendard-Regular.woff2', codepoints(glyphs.text))),
+]
+  .filter(Boolean)
+  .join('\n');
+---
+
+{css && <style is:inline set:html={css} />}

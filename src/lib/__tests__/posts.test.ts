@@ -154,3 +154,21 @@ test('본문 이미지: [이미지 N]·같은 주소 줄은 그 자리에, 나�
     '<figure class="post-figure"><img src="https://a.test/3.webp" alt="&lt;셋째&gt;" loading="lazy" decoding="async"><figcaption>&lt;셋째&gt;</figcaption></figure>',
   );
 });
+
+test('글 페이지 전용 글꼴: 제목·h2 글자는 마루부리, 본문·설명·첨부·이전/다음 제목은 프리텐다드', async () => {
+  const { codepoints, postGlyphs, fontFaceCss } = await import('../post-fonts.ts');
+  const g = postGlyphs(
+    {
+      title: '제목 가',
+      body: '## 소제목\n### 작은\n본문 **굵게** [링크](https://a.test)\n- 목록\n![설명](https://a.test/x.webp)',
+      images: [{ url: 'https://a.test/y.webp', alt: '아래' }],
+      attachments: [{ url: 'https://a.test/f.pdf', name: '첨부.pdf' }],
+    },
+    [{ title: '이전' }, null],
+  );
+  assert.equal(g.title, '제목 가 소제목');
+  for (const word of ['작은', '본문', '굵게', '링크', '목록', '설명', '아래', '첨부.pdf', '이전']) assert.ok(g.text.includes(word), word);
+  assert.deepEqual(codepoints('가 가나'), [0xac00, 0xb098]);
+  assert.equal(fontFaceCss('X', 400, ''), '');
+  assert.match(fontFaceCss('X', 400, 'data:font/woff2;base64,AA'), /^@font-face \{ font-family: 'X'; font-weight: 400;/);
+});

@@ -298,3 +298,4 @@ export function renderBody(
   gallery?.replaceChildren(...rest.map((img) => figureDom(doc, { src: img.url, alt: img.alt, width: img.width, height: img.height })));
   return blocks.length > 0 || rest.length > 0;
 }
+

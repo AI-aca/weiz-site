@@ -203,7 +203,8 @@ const files = post?.attachments ?? [];
 
   .post__title {
     margin-top: 8px;
-    font-family: var(--f-display);
+    /* 정적 글 페이지는 이 글의 글자만 든 작은 글꼴(PostFonts, src/lib/post-fonts.ts)을 먼저 쓴다. 모양은 원래 글꼴과 같다. */
+    font-family: 'WEIZ Post Title', var(--f-display);
     font-weight: 600;
     font-size: var(--fs-h2);
     line-height: 1.35;
@@ -234,6 +235,7 @@ const files = post?.attachments ?? [];
   }
 
   .post-body {
+    font-family: 'WEIZ Post Text', var(--f-body);
     font-size: var(--fs-body-lg);
     line-height: 1.8;
     overflow-wrap: anywhere;
@@ -253,7 +255,7 @@ const files = post?.attachments ?? [];
 
   .post-body :global(h2) {
     margin-top: 40px;
-    font-family: var(--f-display);
+    font-family: 'WEIZ Post Title', var(--f-display);
     font-weight: 600;
     font-size: var(--fs-h3);
     line-height: 1.4;
@@ -321,6 +323,7 @@ const files = post?.attachments ?? [];
 
   .post__files a {
     display: flex;
+    font-family: 'WEIZ Post Text', var(--f-body);
     align-items: center;
     min-height: 56px;
     padding: 8px 0;
@@ -384,6 +387,7 @@ const files = post?.attachments ?? [];
   }
 
   .post__nav-title {
+    font-family: 'WEIZ Post Text', var(--f-body);
     font-size: 16px;
     line-height: 1.5;
     overflow-wrap: anywhere;

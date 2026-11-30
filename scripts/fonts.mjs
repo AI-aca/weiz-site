@@ -53,10 +53,17 @@ const FACES = [
   { family: 'Cormorant Garamond', weight: 500, style: 'italic', file: 'CormorantGaramond-Italic[wght].ttf', name: 'CormorantGaramond-MediumItalic', script: 'latin', axes: { wght: 500 } },
 ];
 
-/** 항상 s 조각에 넣는 글자: 숫자·기본 문장부호(DB 에서 오는 숫자·날짜용). 나머지는 실제 쓰인 글자만. */
+/**
+ * 항상 s 조각에 넣는 글자: 기본 라틴 전부(숫자·문장부호·영문 — DB 에서 오는 날짜·파일 이름·주소용), 가운뎃점·말줄임표·화살표.
+ * 관리자가 쓴 글("[공지] …", "안내.pdf")의 기호·영문 한두 글자 때문에 큰 기호 조각(x1)을 받지 않게 한다(2026-11-30 글 기능).
+ * 나머지는 실제 쓰인 글자만.
+ */
 const ALWAYS = [
-  [0x20, 0x2f],
-  [0x30, 0x3a],
+  [0x20, 0x7e],
+  [0xb7, 0xb7],
+  [0x2026, 0x2026],
+  [0x2190, 0x2190],
+  [0x2192, 0x2192],
 ];
 /** 영문 장식 글꼴은 이 범위만 남긴다(라틴만 필요): 기본 라틴과 자주 쓰는 문장부호. */
 const LATIN = [
