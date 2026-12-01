@@ -1,0 +1,24 @@
+/* 시안 V4 "딥 그린 & 크림" — 밝은 크림 바탕, 짙은 그린(어두운 칸·제목·버튼), 골드 포인트. 제목은 굵은 명조(Noto Serif KR 700).
+   실제 적용 시: 색 토큰 값 + 제목 글꼴(Noto Serif KR Bold). 번호는 Cormorant 그대로. */
+@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@700&display=block');
+
+html:root {
+  --c-bg: #FCF9F1;
+  --c-bg-alt: #F2ECDC;
+  --c-surface: #FFFFFF;
+  --c-ink: #0F3A2C;
+  --c-body: #2B3530;
+  --c-muted: #48534D;
+  --c-accent: #87620F;
+  --c-accent-soft: #DCBA68;
+  --c-line: #D9D1BC;
+  --c-line-soft: #E8E1CF;
+  --c-input-border: #A1997F;
+  --c-on-dark: #FCF9F1;
+  --c-on-dark-muted: #D2DDD4;
+  --c-on-dark-line: #2B5446;
+  --c-on-dark-note: #A9BDB1;
+
+  --f-display: 'Noto Serif KR', 'MaruBuri', serif;
+  --fs-body: 16px;
+}

@@ -1,0 +1,36 @@
+/* 시안 V3 "화이트 & 레드 포인트" — 흰 바탕, 짙은 차콜 글자, 레드는 포인트(버튼·선·번호)에만. 제목은 굵은 고딕(SUIT).
+   레드는 본사 사이트 테마 색(#e30613, docs/15)과 같은 계열. 본사 CI(로고·서체)는 흉내 내지 않는다.
+   실제 적용 시: 색 토큰 값 + 제목·번호 글꼴(SUIT ExtraBold 800). */
+@font-face {
+  font-family: 'Tone Display';
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+  src: url('https://cdn.jsdelivr.net/gh/sun-typeface/SUIT@2.0.5/fonts/static/woff2/SUIT-ExtraBold.woff2') format('woff2');
+}
+
+html:root {
+  --c-bg: #FFFFFF;
+  --c-bg-alt: #F4F4F3;
+  --c-surface: #FFFFFF;
+  --c-ink: #1B1B1B;
+  --c-body: #333333;
+  --c-muted: #555555;
+  --c-accent: #D20A14;
+  --c-accent-soft: #FF8A8A;
+  --c-line: #E0E0E0;
+  --c-line-soft: #ECECEC;
+  --c-input-border: #9A9A9A;
+  --c-on-dark: #FFFFFF;
+  --c-on-dark-muted: #CFCFCF;
+  --c-on-dark-line: #3C3C3C;
+  --c-on-dark-note: #A9A9A9;
+
+  --f-display: 'Tone Display', 'Pretendard', sans-serif;
+  --f-accent: 'Tone Display', 'Pretendard', sans-serif;
+  --fs-body: 16px;
+}
+
+.h-section { letter-spacing: -0.035em; }
+/* 레드는 조금만: 한글 작은 머리(kicker)는 차콜로 두고, 번호·선·버튼만 레드 */
+.kicker { color: var(--c-ink); }

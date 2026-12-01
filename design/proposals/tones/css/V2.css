@@ -1,0 +1,34 @@
+/* 시안 V2 "화이트 & 네이비" — 흰 바탕, 깊은 네이비(제목·어두운 칸·버튼), 골드 포인트. 제목은 굵은 고딕.
+   실제 적용 시: 색 토큰 값 + 제목 글꼴(Pretendard Bold 700) + 번호 글꼴(Cormorant → Pretendard). */
+@font-face {
+  font-family: 'Tone Display';
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+  src: url('https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/woff2/Pretendard-Bold.woff2') format('woff2');
+}
+
+html:root {
+  --c-bg: #FFFFFF;
+  --c-bg-alt: #F0F3F8;
+  --c-surface: #FFFFFF;
+  --c-ink: #0E2240;
+  --c-body: #2A3344;
+  --c-muted: #4A5466;
+  --c-accent: #8F6410;
+  --c-accent-soft: #E2BE6E;
+  --c-line: #D3DAE5;
+  --c-line-soft: #E4E9F0;
+  --c-input-border: #95A1B3;
+  --c-on-dark: #FFFFFF;
+  --c-on-dark-muted: #C8D2E2;
+  --c-on-dark-line: #2A4166;
+  --c-on-dark-note: #A3B2C9;
+
+  --f-display: 'Tone Display', 'Pretendard', sans-serif;
+  --f-accent: 'Tone Display', 'Pretendard', sans-serif;
+  --fs-body: 16px;
+}
+
+/* 고딕 제목은 명조보다 자간을 조금 더 좁혀야 단단해 보인다 */
+.h-section { letter-spacing: -0.03em; }

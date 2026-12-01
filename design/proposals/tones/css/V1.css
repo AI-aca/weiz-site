@@ -1,0 +1,30 @@
+/* 시안 V1 "또렷한 아이보리" — 지금 방향(아이보리·브라스·명조 제목)을 유지하고 빛바랜 느낌만 걷어낸다.
+   실제 적용 시: src/styles/tokens.css 의 색 토큰 값만 바꾸고, 제목 글꼴을 MaruBuri Bold(700)로 바꾼다. */
+@font-face {
+  font-family: 'Tone Display';
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+  src: url('https://hangeul.pstatic.net/hangeul_static/webfont/MaruBuri/MaruBuri-Bold.woff2') format('woff2');
+}
+
+html:root {
+  --c-bg: #FBF9F4;
+  --c-bg-alt: #F1EBDD;
+  --c-surface: #FFFFFF;
+  --c-ink: #121110;
+  --c-body: #2C2925;
+  --c-muted: #45413A;
+  --c-accent: #87570F;
+  --c-accent-soft: #DDB86C;
+  --c-line: #D8CFBC;
+  --c-line-soft: #E7E0D0;
+  --c-input-border: #A39985;
+  --c-on-dark: #FBF9F4;
+  --c-on-dark-muted: #DCD5C5;
+  --c-on-dark-line: #3B3832;
+  --c-on-dark-note: #B8B0A0;
+
+  --f-display: 'Tone Display', 'MaruBuri', serif;
+  --fs-body: 16px;
+}
