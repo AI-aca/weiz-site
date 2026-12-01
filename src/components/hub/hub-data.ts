@@ -127,6 +127,19 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 export const DEFAULT_CATEGORIES: readonly string[] = ['영재학교', '과학고', '영재교육원', '올림피아드 입상'];
 
+/**
+ * 센터 선택 줄의 동 이름(docs/04 3절). DB centers 에 동 칸이 없어 여기 둔다.
+ * 값: 본사 센터 목록·센터 상세 글에 적힌 우리 센터 주소의 동(docs/16 8절, 원장님 결정 2026-12-01).
+ * 주소·전화·운영 요일·지도는 DB centers 값만 쓴다(여기 적지 않는다).
+ */
+export const CENTER_AREA: Readonly<Record<string, string>> = {
+  songdo: '송도동',
+  cheongna: '청라동',
+  baegot: '정왕동(배곧)',
+  gimpo: '장기동',
+  sanbon: '광정동',
+};
+
 /** DB 에 있는 연도 중 최근 3개(내림차순). */
 export function recentYears(rows: readonly ResultRow[], max = 3): number[] {
   return [...new Set(rows.map((r) => r.year))].sort((a, b) => b - a).slice(0, max);
