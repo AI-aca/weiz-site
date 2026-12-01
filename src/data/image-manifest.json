@@ -12,16 +12,16 @@
       ],
       "bytes": {
         "640": {
-          "avif": 5279,
-          "webp": 6160
+          "avif": 11915,
+          "webp": 17666
         },
         "800": {
-          "avif": 7393,
-          "webp": 9140
+          "avif": 17785,
+          "webp": 24054
         }
       },
-      "source": "A1-hero.jpg",
-      "note": "황동 컴퍼스·삼각자·연필 (PC 첫 화면)"
+      "source": "v2/V2-hero-wide.jpg",
+      "note": "네이비 위 황동 컴퍼스·자·연필 (PC 첫 화면)"
     },
     "hero-tall": {
       "ratio": [
@@ -35,19 +35,19 @@
       ],
       "bytes": {
         "400": {
-          "avif": 4133,
-          "webp": 4592
+          "avif": 9782,
+          "webp": 13430
         },
         "600": {
-          "avif": 7564,
-          "webp": 8446
+          "avif": 19440,
+          "webp": 23904
         },
         "770": {
-          "avif": 11864,
-          "webp": 12978
+          "avif": 31832,
+          "webp": 36078
         }
       },
-      "source": "A5-hero-tall.jpg",
+      "source": "v2/V2-hero-tall.jpg",
       "note": "같은 정물 세로판 (휴대폰 첫 화면, 4:5)"
     },
     "band-hub": {
@@ -61,15 +61,15 @@
       ],
       "bytes": {
         "800": {
-          "avif": 3590,
-          "webp": 3476
+          "avif": 9207,
+          "webp": 11958
         },
         "1376": {
-          "avif": 8047,
-          "webp": 7820
+          "avif": 20918,
+          "webp": 26020
         }
       },
-      "source": "A2-band.jpg",
+      "source": "v2/N1-band-hub.jpg",
       "note": "유리 기구 띠 (통합 메인)"
     },
     "band-center": {
@@ -83,21 +83,21 @@
       ],
       "bytes": {
         "800": {
-          "avif": 3718,
-          "webp": 3178
+          "avif": 8139,
+          "webp": 10968
         },
         "1376": {
-          "avif": 9165,
-          "webp": 8112
+          "avif": 19541,
+          "webp": 22774
         }
       },
-      "source": "A7-band.jpg",
-      "note": "자·각도기·전개도 띠 (센터 페이지)"
+      "source": "v2/N2-band-center.jpg",
+      "note": "각도기·자·전개도 띠 (센터 페이지)"
     },
     "program-math": {
       "ratio": [
-        880,
-        660
+        1075,
+        806
       ],
       "widths": [
         480,
@@ -105,43 +105,21 @@
       ],
       "bytes": {
         "480": {
-          "avif": 2534,
-          "webp": 2680
+          "avif": 4162,
+          "webp": 4902
         },
         "880": {
-          "avif": 5675,
-          "webp": 6288
+          "avif": 9182,
+          "webp": 10896
         }
       },
-      "source": "A3-math.jpg",
-      "note": "종이 다면체 (수학 카드)"
+      "source": "v2/N3-math-card.jpg",
+      "note": "종이 다면체와 황동 구슬 (수학 카드)"
     },
     "program-science": {
       "ratio": [
-        760,
-        570
-      ],
-      "widths": [
-        480,
-        760
-      ],
-      "bytes": {
-        "480": {
-          "avif": 3367,
-          "webp": 3836
-        },
-        "760": {
-          "avif": 5892,
-          "webp": 7168
-        }
-      },
-      "source": "A4-science.jpg",
-      "note": "프리즘·돋보기 (과학 카드, 예약 칸)"
-    },
-    "center-c1": {
-      "ratio": [
-        880,
-        660
+        1075,
+        806
       ],
       "widths": [
         480,
@@ -149,21 +127,65 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3400,
-          "webp": 4466
+          "avif": 5894,
+          "webp": 7926
         },
         "880": {
-          "avif": 7480,
-          "webp": 10296
+          "avif": 13970,
+          "webp": 18116
         }
       },
-      "source": "C1-center.jpg",
+      "source": "v2/V2-card.jpg",
+      "note": "플라스크와 프리즘 (과학 카드)"
+    },
+    "reserve": {
+      "ratio": [
+        1075,
+        806
+      ],
+      "widths": [
+        480,
+        880
+      ],
+      "bytes": {
+        "480": {
+          "avif": 4198,
+          "webp": 5550
+        },
+        "880": {
+          "avif": 9868,
+          "webp": 12548
+        }
+      },
+      "source": "v2/N4-reserve.jpg",
+      "note": "돋보기와 프리즘 (예약 칸)"
+    },
+    "center-c1": {
+      "ratio": [
+        1075,
+        806
+      ],
+      "widths": [
+        480,
+        880
+      ],
+      "bytes": {
+        "480": {
+          "avif": 5926,
+          "webp": 9312
+        },
+        "880": {
+          "avif": 14694,
+          "webp": 20574
+        }
+      },
+      "source": "v2/C1-center.jpg",
       "note": "황동 혼천의"
     },
     "center-c2": {
       "ratio": [
-        760,
-        570
+        1075,
+        806
       ],
       "widths": [
         480,
@@ -171,21 +193,21 @@
       ],
       "bytes": {
         "480": {
-          "avif": 2320,
-          "webp": 2484
+          "avif": 4746,
+          "webp": 6182
         },
         "760": {
-          "avif": 4102,
-          "webp": 4820
+          "avif": 9215,
+          "webp": 12752
         }
       },
-      "source": "C2-center.jpg",
+      "source": "v2/C2-center.jpg",
       "note": "플라스크와 잎"
     },
     "center-c3": {
       "ratio": [
-        800,
-        600
+        1075,
+        806
       ],
       "widths": [
         480,
@@ -193,21 +215,21 @@
       ],
       "bytes": {
         "480": {
-          "avif": 5154,
-          "webp": 6860
+          "avif": 6448,
+          "webp": 9638
         },
         "800": {
-          "avif": 10441,
-          "webp": 13068
+          "avif": 13232,
+          "webp": 18444
         }
       },
-      "source": "C3-center.jpg",
+      "source": "v2/C3-center.jpg",
       "note": "나무 주판"
     },
     "center-c4": {
       "ratio": [
-        720,
-        540
+        1075,
+        806
       ],
       "widths": [
         480,
@@ -215,15 +237,15 @@
       ],
       "bytes": {
         "480": {
-          "avif": 4173,
-          "webp": 5210
+          "avif": 4760,
+          "webp": 6220
         },
         "720": {
-          "avif": 7094,
-          "webp": 9074
+          "avif": 7802,
+          "webp": 10938
         }
       },
-      "source": "C4-center.jpg",
+      "source": "v2/C4-center.jpg",
       "note": "황동 현미경"
     },
     "center-c5": {
@@ -237,15 +259,16 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3963,
-          "webp": 4510
+          "avif": 4189,
+          "webp": 5046
         },
         "840": {
-          "avif": 8465,
-          "webp": 9392
+          "avif": 9217,
+          "webp": 10546
         }
       },
       "source": "C5-center.jpg",
+      "temporary": true,
       "note": "종이 입체와 컴퍼스"
     },
     "post-admission": {
@@ -259,16 +282,17 @@
       ],
       "bytes": {
         "480": {
-          "avif": 2189,
-          "webp": 2166
+          "avif": 2315,
+          "webp": 2380
         },
         "900": {
-          "avif": 5171,
-          "webp": 5468
+          "avif": 5430,
+          "webp": 5950
         }
       },
       "source": "P1-admission.jpg",
-      "note": "펼친 공책 (입시정보)"
+      "temporary": true,
+      "note": "입시정보"
     },
     "post-analysis": {
       "ratio": [
@@ -281,16 +305,17 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3134,
-          "webp": 2760
+          "avif": 3449,
+          "webp": 3132
         },
         "900": {
-          "avif": 9604,
-          "webp": 7870
+          "avif": 11283,
+          "webp": 9110
         }
       },
       "source": "P2-analysis.jpg",
-      "note": "모눈종이·삼각자 (내신분석·내신 우수자)"
+      "temporary": true,
+      "note": "내신분석·내신 우수자"
     },
     "post-class": {
       "ratio": [
@@ -299,20 +324,21 @@
       ],
       "widths": [
         480,
-        1080
+        900
       ],
       "bytes": {
         "480": {
-          "avif": 2920,
-          "webp": 2904
+          "avif": 3063,
+          "webp": 3262
         },
-        "1080": {
-          "avif": 8603,
-          "webp": 9090
+        "900": {
+          "avif": 7759,
+          "webp": 7712
         }
       },
       "source": "P3-class.jpg",
-      "note": "비커·종이 (수업 모습)"
+      "temporary": true,
+      "note": "수업 모습·그 밖의 센터 이야기"
     },
     "post-notice": {
       "ratio": [
@@ -325,16 +351,40 @@
       ],
       "bytes": {
         "480": {
-          "avif": 1798,
-          "webp": 2068
+          "avif": 1916,
+          "webp": 2226
         },
         "810": {
-          "avif": 3680,
-          "webp": 4358
+          "avif": 4251,
+          "webp": 4722
         }
       },
       "source": "P4-notice.jpg",
-      "note": "접은 종이·황동 문진 (공지·행사)"
+      "temporary": true,
+      "note": "공지"
+    },
+    "post-event": {
+      "ratio": [
+        810,
+        540
+      ],
+      "widths": [
+        480,
+        810
+      ],
+      "bytes": {
+        "480": {
+          "avif": 1916,
+          "webp": 2226
+        },
+        "810": {
+          "avif": 4251,
+          "webp": 4722
+        }
+      },
+      "source": "P4-notice.jpg",
+      "temporary": true,
+      "note": "행사"
     }
   }
 }
