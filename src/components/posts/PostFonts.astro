@@ -16,7 +16,7 @@ interface Props {
 const { post, prev, next } = Astro.props;
 const glyphs = postGlyphs(post, [prev, next]);
 const css = [
-  fontFaceCss(TITLE_FAMILY, 600, await subsetDataUrl('MaruBuri-SemiBold.woff2', codepoints(glyphs.title))),
+  fontFaceCss(TITLE_FAMILY, 700, await subsetDataUrl('Pretendard-Bold.woff2', codepoints(glyphs.title))),
   fontFaceCss(TEXT_FAMILY, 400, await subsetDataUrl('Pretendard-Regular.woff2', codepoints(glyphs.text))),
 ]
   .filter(Boolean)

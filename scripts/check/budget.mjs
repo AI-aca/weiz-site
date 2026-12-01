@@ -11,6 +11,7 @@
  * 상한 근거(2026-11-30 측정, PR 설명 참고): 첫 화면 JS 최대 15.8KB(센터 메인), 통합 메인 13.7KB
  *   → 상한 25KB(docs/09 목표 50KB 보다 낮게 두어 다시 커지는 것을 일찍 잡고, 작은 기능 추가 여유 약 9KB).
  * preload 글꼴 14.3KB(마루부리 k0 조각) → 상한 24KB(첫 화면 제목 글자가 늘어도 여유, 통글꼴 0.9MB 는 바로 걸림).
+ *   2026-12-01 시안 V2: 제목 글꼴을 Pretendard Bold 로 바꿔 k0 조각 7.7KB(상한은 그대로).
  * 첫 화면 이미지(2026-11-30 디자인 A, npm run images): 가장 큰 파일 12.7KB(통합 메인 세로판 770px WebP)
  *   → 파일당 상한 60KB(2배 해상도 원본을 받아 다시 만들어도 들어갈 여유, 원본 JPG 0.5MB 를 그대로 쓰면 바로 걸림).
  *   이미지 preload 는 휴대폰판·PC판(media 로 하나만 받음) 2개까지.
@@ -38,7 +39,7 @@ const FIX = {
     '첫 화면 제목 글자만 든 조각(public/fonts/subset/*.k0.woff2) 하나만 preload 하세요. ' +
     '조각이 커졌다면 첫 화면 제목 글자가 늘어난 것이니 npm run build → npm run fonts → npm run build 로 다시 만들고 확인하세요.',
   fontCount:
-    '글꼴 preload 는 첫 화면 제목용 마루부리 조각 1개만 둡니다(docs/09). 나머지 글꼴은 font-display: swap 으로 필요할 때 받습니다.',
+    '글꼴 preload 는 첫 화면 제목용 조각(Pretendard Bold k0) 1개만 둡니다(docs/09). 나머지 글꼴은 font-display: swap 으로 필요할 때 받습니다.',
   fontMissing: 'preload 한 글꼴 파일이 dist 에 없습니다. 조각 이름이 바뀌었으면 src/layouts/Base.astro 의 href 를 고치세요(npm run fonts 출력 참고).',
   image:
     '첫 화면 이미지가 너무 큽니다. 첫 화면 이미지는 LCP(가장 큰 그림이 보이는 시간)를 정하므로 느린 4G 에서 2.5초 안에 보이려면 작아야 합니다(docs/09). ' +

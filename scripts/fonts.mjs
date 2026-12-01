@@ -10,7 +10,7 @@
  *      글꼴(패밀리·굵기·스타일)별로 실제 쓰인 글자와 첫 화면(모바일) 제목 글자를 모은다 → fonts/usage.json
  *      (--cached 를 주면 이 단계를 건너뛰고 fonts/usage.json 을 그대로 쓴다)
  *   2) fonts/source 의 원본에서 조각을 만든다 → public/fonts/subset/*.woff2
- *        k0 : 첫 화면 제목 글자(마루부리 600 만, Base.astro 가 이것 하나만 preload)
+ *        k0 : 첫 화면 제목 글자(제목 글꼴 WEIZ Display 만, Base.astro 가 이것 하나만 preload)
  *        s  : 사이트에 쓰인 글자 + 기본 라틴·문장부호
  *        c1…: KS X 1001 완성형 한글 2350자 중 나머지(자주 쓰는 글자)
  *        r1…: 나머지 한글 음절(드문 글자)
@@ -41,16 +41,17 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const CHUNK = { common: 500, rare: 1500, other: 800 };
 
 /**
- * 만들 글꼴. 쓰지 않는 굵기(MaruBuri Light·Regular, Pretendard Light)는 만들지 않는다.
- * (2026-11 기준 공개 페이지 전체에서 MaruBuri 는 600, Pretendard 는 400·500 만 쓰인다. fonts/usage.json 참고)
+ * 만들 글꼴. 쓰지 않는 굵기(Pretendard Light)는 만들지 않는다.
+ * 색·글꼴 시안 V2(원장님 결정 2026-12-01): 제목·번호·영문 장식은 Pretendard Bold 하나(CSS 이름 'WEIZ Display',
+ * tokens.css 의 --f-display·--f-accent). 이 이름에는 700 face 하나만 있어 600·500 을 요청해도 모두 Bold 로 그려진다(시안과 같은 모양).
+ * 본문 'Pretendard' 400·500 과 이름을 나눠, 본문 굵기 짝짓기(500 → 500)에 Bold 가 끼어들지 않게 했다.
+ * MaruBuri·Cormorant Garamond 는 V2 에서 쓰지 않아 조각을 만들지 않는다(원본은 fonts/source 에 남아 있다).
+ * 가변 글꼴(axes)·라틴 전용(script: 'latin') 처리는 다시 쓸 때를 위해 남겨 둔다.
  */
 const FACES = [
-  { family: 'MaruBuri', weight: 600, style: 'normal', file: 'MaruBuri-SemiBold.woff2', name: 'MaruBuri-SemiBold', script: 'hangul', preload: true },
+  { family: 'WEIZ Display', weight: 700, style: 'normal', file: 'Pretendard-Bold.woff2', name: 'Pretendard-Bold', script: 'hangul', preload: true },
   { family: 'Pretendard', weight: 400, style: 'normal', file: 'Pretendard-Regular.woff2', name: 'Pretendard-Regular', script: 'hangul' },
   { family: 'Pretendard', weight: 500, style: 'normal', file: 'Pretendard-Medium.woff2', name: 'Pretendard-Medium', script: 'hangul' },
-  // 가변 글꼴 원본에서 500 굵기 하나만 뽑는다(기존 Google Fonts 요청과 같은 ital 0/1 × wght 500).
-  { family: 'Cormorant Garamond', weight: 500, style: 'normal', file: 'CormorantGaramond[wght].ttf', name: 'CormorantGaramond-Medium', script: 'latin', axes: { wght: 500 } },
-  { family: 'Cormorant Garamond', weight: 500, style: 'italic', file: 'CormorantGaramond-Italic[wght].ttf', name: 'CormorantGaramond-MediumItalic', script: 'latin', axes: { wght: 500 } },
 ];
 
 /**
@@ -86,9 +87,10 @@ const SAMPLE = {
   latin: 'Mathematics & Science Songdo Center WEIZ Cheongna Baegot Gimpo Sanbon RESULTS',
 };
 const FALLBACKS = {
-  MaruBuri: [
-    { name: 'MaruBuri Fallback Noto', local: ['Noto Serif KR', 'Noto Serif CJK KR', 'NotoSerifKR'], advance: 0.9526, script: 'hangul' },
-    { name: 'MaruBuri Fallback Batang', local: ['Batang', '바탕'], advance: 0.9852, script: 'hangul' },
+  // 맑은 고딕 Bold(malgunbd.ttf)의 한글 평균 폭은 보통 굵기(malgun.ttf)와 같다(harfbuzz 로 두 파일을 같은 방법으로 잼) → 보통 굵기 값.
+  // Noto Sans KR Bold 는 재지 못했다(미확인) → 넣지 않는다(보정 없이 기기 글꼴 순서대로).
+  'WEIZ Display': [
+    { name: 'WEIZ Display Fallback Malgun', local: ['Malgun Gothic Bold', 'MalgunGothicBold', '맑은 고딕 Bold'], advance: 0.9837, script: 'hangul' },
   ],
   Pretendard: [
     { name: 'Pretendard Fallback Malgun', local: ['Malgun Gothic', '맑은 고딕'], advance: 0.9837, script: 'hangul' },

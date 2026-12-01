@@ -30,8 +30,8 @@
 - 센터 정보: `src/lib/centers.ts`의 `getCenters()` / `getCenter(id)`. 값이 없으면(null) 지어내지 말고 `[자리표시]`를 보여 준다.
 - Supabase: `src/lib/supabase.ts`의 `getSupabase()`만 쓴다(null이면 조회 생략). 방문자 제출은 `.insert()`만. (둘 다 검사됨)
 - 내부 링크는 끝 슬래시를 붙인다: `/songdo/`, `/reserve/?center=songdo`. (검사됨, docs/02)
-- 글꼴: 마루부리는 제목에만(용량이 큼). 배포 글꼴은 `npm run fonts`가 원본(`fonts/source`)을 `unicode-range` 조각(`public/fonts/subset`)과 `src/styles/fonts.css`로 만든다. 직접 고치지 말고, 화면 글이 바뀌면 `npm run build` → `npm run fonts` → `npm run build`(안 돌려도 글자는 깨지지 않고 조각만 더 받는다).
-- preload 는 첫 화면 제목 조각(`MaruBuri-SemiBold.k0.woff2`) 하나만. 첫 화면 JS·preload 글꼴 용량 상한은 `npm run check`가 검사한다(`scripts/check/budget.mjs`).
+- 글꼴: 제목·번호는 Pretendard Bold(`--f-display`, 시안 V2 2026-12-01), 본문은 Pretendard 400·500. 제목 글꼴은 제목에만(굵기 하나당 용량이 큼). 배포 글꼴은 `npm run fonts`가 원본(`fonts/source`)을 `unicode-range` 조각(`public/fonts/subset`)과 `src/styles/fonts.css`로 만든다. 직접 고치지 말고, 화면 글이 바뀌면 `npm run build` → `npm run fonts` → `npm run build`(안 돌려도 글자는 깨지지 않고 조각만 더 받는다).
+- preload 는 첫 화면 제목 조각(`Pretendard-Bold.k0.woff2`, 시안 V2 제목 글꼴) 하나만. 첫 화면 JS·preload 글꼴 용량 상한은 `npm run check`가 검사한다(`scripts/check/budget.mjs`).
 - 이미지: `loading="lazy"`(첫 화면 제외), `width/height` 지정, WebP/AVIF. 정물 이미지는 `src/components/common/Picture.astro` 로 넣고, 원본(`images/source`)을 바꾸면 `npm run images`, 브랜드명·센터가 바뀌면 `npm run og`(공유 이미지). 배정은 `src/data/visuals.json`, 규칙은 docs/03 "이미지 사용 규칙". 첫 화면 이미지 용량 상한도 `npm run check` 가 검사한다.
 - 외부 스크립트 최소화. 지도는 "지도 열기" 링크(네이버/카카오맵)로 시작하고, 임베드는 탭 시 로드.
 - 접근성: 진짜 `<button>`, `<a href>`, `<label>`, 아이콘 버튼은 `aria-label`. (axe 로 검사됨)
