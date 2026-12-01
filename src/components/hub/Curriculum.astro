@@ -5,8 +5,10 @@
  * 모바일 세로 카드, 768px 2열, 1024px 5열(본사 표처럼 학년이 가로로 흐름). 교차 바탕 + 흰 카드.
  * 자료는 src/data/roadmap.json — 센터 페이지 학년별 로드맵(CenterRoadmap)과 같은 자료다. 유아 과정은 넣지 않는다(원장님 결정 2026-12-01).
  * 탭: role=tablist, 좌우 화살표·Home·End(docs/09). JS 가 없으면 수학만 보인다.
+ * 휴대폰·태블릿(1024px 아래)은 학년 구간 카드를 접어 학년·제목·과정 이름만 보이고, 펼치면 과정표 줄별로 보인다(fold.ts). PC 는 펼친 채.
  */
 import roadmap from '../../data/roadmap.json';
+import './fold.css';
 
 type SubjectId = 'math' | 'science';
 interface Line {
@@ -67,8 +69,15 @@ const stages = roadmap as unknown as Record<SubjectId, Stage[]>;
           <ol class="curri__list">
             {stages[s.id].map((stage) => (
               <li class="curri__stage">
-                <p class="curri__grade">{stage.grade}</p>
-                <p class="curri__title">{stage.title}</p>
+                <details class="fold" open data-fold>
+                <summary class="curri__sum">
+                  <span class="fold__head">
+                    <span class="curri__grade">{stage.grade}</span>
+                    <span class="curri__title">{stage.title}</span>
+                    <span class="fold__peek">{[...new Set(stage.lines.flatMap((l) => l.items))].join(' · ')}</span>
+                  </span>
+                  <span class="fold__icon" aria-hidden="true" />
+                </summary>
                 <dl class="curri__lines">
                   {stage.lines.map((line) => (
                     <div class="curri__line">
@@ -83,6 +92,7 @@ const stages = roadmap as unknown as Record<SubjectId, Stage[]>;
                     </div>
                   ))}
                 </dl>
+                </details>
               </li>
             ))}
           </ol>
@@ -93,6 +103,8 @@ const stages = roadmap as unknown as Record<SubjectId, Stage[]>;
 </section>
 
 <script>
+  import './fold';
+
   const root = document.querySelector<HTMLElement>('[data-curri]');
   if (root) {
     const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-curri-tab]')];
@@ -175,13 +187,19 @@ const stages = roadmap as unknown as Record<SubjectId, Stage[]>;
     background: var(--c-surface);
   }
 
+  .curri__sum {
+    padding: 2px 0;
+  }
+
   .curri__grade {
+    display: block;
     font-size: 14px;
     font-weight: 500;
     color: var(--c-accent);
   }
 
   .curri__title {
+    display: block;
     margin-top: 2px;
     font-family: var(--f-display);
     font-weight: 600;
@@ -256,6 +274,10 @@ const stages = roadmap as unknown as Record<SubjectId, Stage[]>;
 
     .curri__stage {
       padding: 24px 18px 26px;
+    }
+
+    .curri__sum {
+      padding: 0;
     }
 
     .curri__line {
