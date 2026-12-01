@@ -397,15 +397,19 @@ const extras = (programs.extras as Extra[]).map((x) => ({
     }
 
     /* PC 는 지금처럼 펼친 채: 구분선 없이 단계 이름만 */
+    /* summary 는 누르는 요소라 44px 를 지키되(fold.ts 가 PC 에서는 접히지 않게 막는다), 글자는 아래에 붙이고
+       위 여백을 그만큼 줄여 전과 같은 자리·높이(위 24px + 글자 29px)로 둔다. */
     .card__fold,
     .card__fold[open] {
-      margin-top: 24px;
+      margin-top: 8.5px;
       padding-bottom: 0;
       border-top: 0;
     }
 
     .card__sum,
     .card__fold[open] > .card__sum {
+      align-items: flex-end;
+      min-height: var(--tap);
       padding: 0 0 6px;
     }
 
