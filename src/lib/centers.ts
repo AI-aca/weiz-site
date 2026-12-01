@@ -4,8 +4,9 @@ import { getSupabase } from './supabase';
 /**
  * 센터 정적 정보(docs/02 "페이지별 데이터 출처").
  * 빌드 시 Supabase `centers` 를 읽고, 설정이 없거나 조회에 실패하면
- * src/data/centers.fallback.json(schema.sql 의 id·이름·순서만)을 쓴다.
- * 폴백에는 주소·전화·법인 정보가 없으므로 해당 칸은 null 이고, 화면은 [자리표시]를 보여 준다.
+ * src/data/centers.fallback.json 을 쓴다. 폴백에는 id·이름·순서와, DB 와 같은 값으로 맞춘 주소·전화·운영 요일·지도 링크가 있다
+ * (원장님이 DB 에 넣은 본사 표기 값, 2026-12-01 — DB 를 고치면 폴백도 같이 고친다).
+ * 법인 정보 등 폴백에 없는 칸은 null 이고, 화면은 [자리표시]를 보여 준다.
  */
 
 export type Subject = 'math' | 'science';
