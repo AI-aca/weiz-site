@@ -155,7 +155,7 @@ test('본문 이미지: [이미지 N]·같은 주소 줄은 그 자리에, 나�
   );
 });
 
-test('글 페이지 전용 글꼴: 제목·h2 글자는 마루부리, 본문·설명·첨부·이전/다음 제목은 프리텐다드', async () => {
+test('글 페이지 전용 글꼴: 제목·h2 글자는 제목 글꼴(Pretendard Bold), 본문·설명·첨부·이전/다음 제목은 프리텐다드', async () => {
   const { codepoints, postGlyphs, fontFaceCss } = await import('../post-fonts.ts');
   const g = postGlyphs(
     {

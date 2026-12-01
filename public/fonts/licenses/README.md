@@ -2,9 +2,9 @@
 
 | 파일 | 글꼴 | 라이선스 |
 |---|---|---|
-| MaruBuri-Light/Regular/SemiBold.woff2 | 마루 부리 (네이버) | 네이버 나눔글꼴 라이선스 — MaruBuri-LICENSE.md |
-| Pretendard-Light/Regular/Medium.woff2 | Pretendard v1.3.9 (길형진) | SIL Open Font License 1.1 — Pretendard-OFL.txt |
-| (Google Fonts) Cormorant Garamond | Christian Thalmann | SIL Open Font License 1.1 — CormorantGaramond-OFL.txt |
+| MaruBuri-Light/Regular/SemiBold.woff2 | 마루 부리 (네이버) — 시안 V2(2026-12-01) 뒤로 배포하지 않음(원본만 남음) | 네이버 나눔글꼴 라이선스 — MaruBuri-LICENSE.md |
+| Pretendard-Light/Regular/Medium/Bold.woff2 | Pretendard v1.3.9 (길형진). Bold 는 시안 V2 제목 글꼴(CSS 이름 'WEIZ Display', 2026-12-01 추가, npm pretendard@1.3.9 dist/web/static) | SIL Open Font License 1.1 — Pretendard-OFL.txt |
+| (Google Fonts) Cormorant Garamond | Christian Thalmann — 시안 V2(2026-12-01) 뒤로 배포하지 않음(원본만 남음) | SIL Open Font License 1.1 — CormorantGaramond-OFL.txt |
 
 각 파일은 굵기당 약 0.75–0.9MB(한글 전체 글리프)다. 운영 전 사용 글자 서브셋 또는 unicode-range 분할을 권장한다(docs/09).
 

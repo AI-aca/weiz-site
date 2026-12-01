@@ -39,7 +39,7 @@
 
 ## 성능 규칙
 
-- 글꼴: 첫 화면 제목용 마루부리 1개만 preload, 나머지는 swap. 마루부리는 사용 글자 서브셋(빌드 시 `subset-font`/`glyphhanger` 등) 권장 — 원본 0.8MB/굵기
+- 글꼴: 첫 화면 제목 글자만 든 제목 글꼴 조각 1개만 preload(시안 V2 2026-12-01: `Pretendard-Bold.k0.woff2` 7.7KB), 나머지는 swap. 한글 글꼴은 `npm run fonts` 가 unicode-range 조각으로 나눈다 — 원본 0.8MB/굵기
 - 이미지: AVIF/WebP + `srcset`, 히어로만 `fetchpriority="high"`, 나머지 lazy
   - 디자인 A 정물: `npm run images` 가 원본(`images/source`)을 잘라 `public/img` 에 AVIF·WebP 를 만든다. 첫 화면 정물은 `<ImagePreload>`(AVIF, 휴대폰판·PC판을 media 로 나눔) + `<Picture priority>`, `width/height` 지정
   - **첫 화면 이미지 예산**: preload·`fetchpriority="high"` 이미지 파일당 60KB, 이미지 preload 2개까지 — `npm run check`(scripts/check/budget.mjs)가 검사. 2026-11-30 실측 최대 12.8KB(통합 메인 세로판 770px)

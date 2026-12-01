@@ -104,7 +104,8 @@ picture {
   font-weight: 600;
   font-size: var(--fs-h2);
   line-height: 1.3;
-  letter-spacing: -0.02em;
+  /* 시안 V2: 고딕 제목은 명조보다 자간을 조금 더 좁혀야 단단해 보인다 */
+  letter-spacing: -0.03em;
 }
 
 .kicker {
@@ -114,7 +115,7 @@ picture {
   color: var(--c-accent);
 }
 
-/* 번호(01, 02 …): Cormorant 숫자, 브라스 */
+/* 번호(01, 02 …): 제목과 같은 굵은 고딕 숫자(시안 V2), 골드 */
 .numeral {
   font-family: var(--f-accent);
   font-size: 22px;

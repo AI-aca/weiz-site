@@ -1,5 +1,5 @@
 {
-  "$comment": "정물 이미지 배정표(디자인 A). 이미지 파일은 npm run images 가 만든다(scripts/images.mjs, 이름은 src/data/image-manifest.json). 정물은 장식·분위기용이며 특정 센터·지역·수업을 뜻하지 않는다. 사람·교실 사진처럼 설명하지 않는다(docs/03 이미지 사용 규칙). alt 가 빈 값이면 장식 이미지.",
+  "$comment": "정물 이미지 배정표(디자인 A, 색·글꼴 시안 V2 네이비 정물 2026-12-01). 이미지 파일은 npm run images 가 만든다(scripts/images.mjs, 이름은 src/data/image-manifest.json). 정물은 장식·분위기용이며 특정 센터·지역·수업을 뜻하지 않는다. 사람·교실 사진처럼 설명하지 않는다(docs/03 이미지 사용 규칙). alt 가 빈 값이면 장식 이미지.",
   "centers": {
     "songdo": "center-c1",
     "cheongna": "center-c2",
@@ -17,7 +17,7 @@
       "내신분석": "post-analysis",
       "내신 우수자": "post-analysis",
       "수업 모습": "post-class",
-      "행사": "post-notice"
+      "행사": "post-event"
     }
   },
   "alt": {
@@ -25,8 +25,9 @@
     "hero-tall": "",
     "band-hub": "",
     "band-center": "",
-    "program-math": "종이로 접은 정다면체 세 개와 황동 구슬",
-    "program-science": "유리 프리즘과 황동 돋보기",
+    "reserve": "",
+    "program-math": "네이비 바탕 위 흰 종이 다면체 네 개와 황동 구슬",
+    "program-science": "네이비 바탕 위 유리 플라스크 두 개와 프리즘",
     "center-c1": "",
     "center-c2": "",
     "center-c3": "",
@@ -35,6 +36,7 @@
     "post-admission": "",
     "post-analysis": "",
     "post-class": "",
-    "post-notice": ""
+    "post-notice": "",
+    "post-event": ""
   }
 }

@@ -3,11 +3,13 @@
  * 학습 관리(#care, 디자인 A 문법): 초등 · 중등 두 칸. 교차 바탕.
  * 초등 = 관리 네 가지(2×2 흰 칸), 중등 = PDCA 한 바퀴(Plan → Do → Check → Action, 번호 선으로 이은 4단계) + 담임·부담임 · 자기소개서·면접 지도.
  * 모바일은 초등 → 중등 순서로 쌓고, 1024px 에서 6 : 6 으로 나란히.
+ * 휴대폰·태블릿(1024px 아래)은 두 칸을 접어 제목과 항목 이름만 보이고, 펼치면 설명이 보인다(fold.ts). PC 는 펼친 채.
  * 문구는 src/data/programs.json 의 care(docs/16 4-6절 본사 관리 제도, 원장님 결정 2026-12-01 "학습 관리는 본사 내용 그대로 우리 센터가 운영").
  * 주기·인원 비율처럼 본사 페이지마다 다르게 적힌 수치(월별/분기별 상담, 1:1·3:1 클리닉)는 쓰지 않는다.
  * 센터 페이지는 같은 자료를 CenterCare.astro 가 그린다(영역끼리 import 금지라 따로 둔다).
  */
 import programs from '../../data/programs.json';
+import './fold.css';
 
 const { elementary, middle } = programs.care;
 ---
@@ -19,9 +21,15 @@ const { elementary, middle } = programs.care;
       <h2 id="care-title" class="h-section">배운 것을 확인하고<br />다음 단계를 정합니다</h2>
     </div>
     <div class="care__grid">
-      <div class="care__block" data-motion="fade-up">
-        <p class="care__label">{elementary.label}</p>
-        <h3 class="care__title">{elementary.title}</h3>
+      <details class="fold care__block" open data-fold data-motion="fade-up">
+        <summary>
+          <span class="fold__head">
+            <span class="care__label">{elementary.label}</span>
+            <h3 class="care__title">{elementary.title}</h3>
+            <span class="fold__peek">{elementary.items.map((it) => it.title).join(' · ')}</span>
+          </span>
+          <span class="fold__icon" aria-hidden="true" />
+        </summary>
         <ul class="care__cells">
           {
             elementary.items.map((it) => (
@@ -32,10 +40,16 @@ const { elementary, middle } = programs.care;
             ))
           }
         </ul>
-      </div>
-      <div class="care__block" data-motion="fade-up">
-        <p class="care__label">{middle.label}</p>
-        <h3 class="care__title">{middle.title}</h3>
+      </details>
+      <details class="fold care__block" open data-fold data-motion="fade-up">
+        <summary>
+          <span class="fold__head">
+            <span class="care__label">{middle.label}</span>
+            <h3 class="care__title">{middle.title}</h3>
+            <span class="fold__peek">{[middle.cycle.map((c) => c.en).join('·'), ...middle.items.map((it) => it.title)].join(' · ')}</span>
+          </span>
+          <span class="fold__icon" aria-hidden="true" />
+        </summary>
         <ol class="care__cycle" aria-label="중등 PDCA 관리 순서">
           {
             middle.cycle.map((c) => (
@@ -58,10 +72,14 @@ const { elementary, middle } = programs.care;
             ))
           }
         </ul>
-      </div>
+      </details>
     </div>
   </div>
 </section>
+
+<script>
+  import './fold';
+</script>
 
 <style>
   .care {
@@ -75,10 +93,16 @@ const { elementary, middle } = programs.care;
 
   .care__grid {
     display: grid;
-    gap: 40px;
+    gap: 16px;
+  }
+
+  .care__block {
+    padding: 12px 0;
+    border-top: 1px solid var(--c-line);
   }
 
   .care__label {
+    display: block;
     font-size: 13px;
     font-weight: 500;
     color: var(--c-accent);
@@ -220,6 +244,11 @@ const { elementary, middle } = programs.care;
     .care__grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 64px;
+    }
+
+    .care__block {
+      padding: 0;
+      border-top: 0;
     }
 
     .care__title {

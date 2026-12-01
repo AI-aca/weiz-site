@@ -2,7 +2,7 @@
 /**
  * 모든 페이지의 바깥 틀.
  * - viewport: 확대를 막는 옵션을 넣지 않는다(npm run check 가 강제).
- * - 글꼴 preload 는 첫 화면 제목용 마루부리 1개만(docs/09 성능 규칙).
+ * - 글꼴 preload 는 첫 화면 제목용 조각(Pretendard Bold k0) 1개만(docs/09 성능 규칙).
  * - 검색·공유 메타(canonical, OG)는 T5 의 <Seo> 를 여기서 한 번 넣는다(모든 공개 페이지가 같은 title·description 을 OG 로 받는다).
  *   noindex 페이지(관리자)에는 넣지 않는다. 404 는 canonical·og:url 을 뺀다.
  * - 페이지별 구조화 데이터(JSON-LD)는 각 페이지가 name="head" 슬롯에 넣는다.
@@ -53,11 +53,11 @@ const ogImage = seo.image
         />
       )
     }
-    {/* 첫 화면 제목 글자만 든 마루부리 조각(k0, 약 15KB). 나머지 조각은 fonts.css 의 unicode-range 로 필요할 때 받는다.
+    {/* 첫 화면 제목 글자만 든 제목 글꼴(Pretendard Bold) 조각(k0). 나머지 조각은 fonts.css 의 unicode-range 로 필요할 때 받는다.
         조각 이름은 npm run fonts(scripts/fonts.mjs)가 정한다. 용량 상한은 npm run check 가 검사한다. */}
     <link
       rel="preload"
-      href="/fonts/subset/MaruBuri-SemiBold.k0.woff2"
+      href="/fonts/subset/Pretendard-Bold.k0.woff2"
       as="font"
       type="font/woff2"
       crossorigin

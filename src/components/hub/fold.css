@@ -1,0 +1,60 @@
+/* 휴대폰·태블릿에서 접는 목록(통합 메인 프로그램 · 과정표 · 학습 관리). 동작은 fold.ts.
+   <details class="fold" open data-fold><summary class="fold__sum"> 머리 · 요약(.fold__peek) · 화살표(.fold__icon) </summary> 본문 </details>
+   HTML 은 펼친 채(open)로 나가고, 1024px 아래에서만 fold.ts 가 접는다. 요약은 접혔을 때만 보인다(펼치면 본문에 같은 이름이 있다). */
+.fold > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--tap);
+  cursor: pointer;
+  list-style: none;
+}
+
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+
+.fold__head {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.fold__peek {
+  display: block;
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.6;
+  color: var(--c-body);
+}
+
+.fold[open] .fold__peek {
+  display: none;
+}
+
+.fold__icon {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  margin-right: 4px;
+  border-right: 2px solid var(--c-ink);
+  border-bottom: 2px solid var(--c-ink);
+  transform: translateY(-3px) rotate(45deg);
+  transition: transform 0.2s var(--ease-out);
+}
+
+.fold[open] .fold__icon {
+  transform: translateY(3px) rotate(-135deg);
+}
+
+@media (min-width: 1024px) {
+  /* PC 는 늘 펼친 채(지금 화면 그대로). 머리는 제목으로만 보인다. */
+  .fold > summary {
+    min-height: 0;
+    cursor: default;
+  }
+
+  .fold__icon {
+    display: none;
+  }
+}
