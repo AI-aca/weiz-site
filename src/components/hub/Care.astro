@@ -1,0 +1,233 @@
+---
+/**
+ * 학습 관리(#care, 디자인 A 문법): 초등 · 중등 두 칸. 교차 바탕.
+ * 초등 = 관리 네 가지(2×2 흰 칸), 중등 = PDCA 한 바퀴(Plan → Do → Check → Action, 번호 선으로 이은 4단계) + 담임·부담임 · 자기소개서·면접 지도.
+ * 모바일은 초등 → 중등 순서로 쌓고, 1024px 에서 6 : 6 으로 나란히.
+ * 문구는 src/data/programs.json 의 care(docs/16 4-6절 본사 관리 제도, 원장님 결정 2026-12-01 "학습 관리는 본사 내용 그대로 우리 센터가 운영").
+ * 주기·인원 비율처럼 본사 페이지마다 다르게 적힌 수치(월별/분기별 상담, 1:1·3:1 클리닉)는 쓰지 않는다.
+ * 센터 페이지는 같은 자료를 CenterCare.astro 가 그린다(영역끼리 import 금지라 따로 둔다).
+ */
+import programs from '../../data/programs.json';
+
+const { elementary, middle } = programs.care;
+---
+
+<section id="care" class="care" aria-labelledby="care-title">
+  <div class="container">
+    <div class="care__head" data-motion="fade-up">
+      <p class="kicker">학습 관리</p>
+      <h2 id="care-title" class="h-section">배운 것을 확인하고<br />다음 단계를 정합니다</h2>
+    </div>
+    <div class="care__grid">
+      <div class="care__block" data-motion="fade-up">
+        <p class="care__label">{elementary.label}</p>
+        <h3 class="care__title">{elementary.title}</h3>
+        <ul class="care__cells">
+          {
+            elementary.items.map((it) => (
+              <li>
+                <p class="care__name">{it.title}</p>
+                <p class="care__body">{it.body}</p>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+      <div class="care__block" data-motion="fade-up">
+        <p class="care__label">{middle.label}</p>
+        <h3 class="care__title">{middle.title}</h3>
+        <ol class="care__cycle" aria-label="중등 PDCA 관리 순서">
+          {
+            middle.cycle.map((c) => (
+              <li>
+                <span class="care__en" lang="en">
+                  {c.en}
+                </span>
+                <span class="care__step">{c.title}</span>
+              </li>
+            ))
+          }
+        </ol>
+        <ul class="care__more">
+          {
+            middle.items.map((it) => (
+              <li>
+                <p class="care__name">{it.title}</p>
+                <p class="care__body">{it.body}</p>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .care {
+    padding: 56px 0 64px;
+    background: var(--c-bg-alt);
+  }
+
+  .care__head {
+    margin-bottom: 28px;
+  }
+
+  .care__grid {
+    display: grid;
+    gap: 40px;
+  }
+
+  .care__label {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--c-accent);
+  }
+
+  .care__title {
+    margin-top: 2px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: 21px;
+    line-height: 1.45;
+  }
+
+  .care__cells {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 16px;
+    list-style: none;
+  }
+
+  .care__cells li {
+    padding: 16px 14px 18px;
+    border-top: 2px solid var(--c-ink);
+    background: var(--c-surface);
+  }
+
+  .care__name {
+    font-size: 15px;
+    font-weight: 500;
+    line-height: 1.5;
+  }
+
+  .care__body {
+    margin-top: 4px;
+    font-size: 14px;
+    line-height: 1.65;
+    color: var(--c-body);
+  }
+
+  .care__cycle {
+    position: relative;
+    display: grid;
+    gap: 10px;
+    margin-top: 16px;
+    list-style: none;
+  }
+
+  .care__cycle::before {
+    content: '';
+    position: absolute;
+    top: 22px;
+    bottom: 22px;
+    left: 21px;
+    width: 1px;
+    background: var(--c-accent);
+  }
+
+  .care__cycle li {
+    position: relative;
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 14px;
+    align-items: center;
+  }
+
+  .care__en {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--c-accent);
+    border-radius: var(--radius-pill);
+    background: var(--c-bg-alt);
+    font-family: var(--f-accent);
+    font-size: 13px;
+    color: var(--c-accent);
+  }
+
+  .care__cycle li:first-child .care__en {
+    background: var(--c-accent);
+    color: var(--c-on-dark);
+  }
+
+  .care__step {
+    font-size: 15px;
+    font-weight: 500;
+  }
+
+  .care__more {
+    margin-top: 20px;
+    border-top: 1px solid var(--c-ink);
+    list-style: none;
+  }
+
+  .care__more li {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  @media (min-width: 768px) {
+    .care__cycle {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .care__cycle::before {
+      top: 22px;
+      right: 12.5%;
+      bottom: auto;
+      left: 12.5%;
+      width: auto;
+      height: 1px;
+    }
+
+    .care__cycle li {
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: center;
+      gap: 8px;
+      text-align: center;
+    }
+
+    .care__more {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 24px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .care {
+      padding: var(--section-y) 0;
+    }
+
+    .care__head {
+      margin-bottom: 48px;
+    }
+
+    .care__grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 64px;
+    }
+
+    .care__title {
+      font-size: 24px;
+    }
+
+    .care__cells li {
+      padding: 22px 20px 24px;
+    }
+  }
+</style>

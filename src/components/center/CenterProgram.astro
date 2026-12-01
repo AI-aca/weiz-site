@@ -1,24 +1,43 @@
 ---
 /**
- * 이 센터에서 배우는 과정(#program, 디자인 A 문법): 과목 2칸 × 과정 단계(초등·중등) 이름 목록. 교차 바탕.
- * 첫 화면 바로 아래에서 "무엇을 가르치는지"를 한눈에 보여 준다. 자세한 한 줄 설명은 통합 메인 /#program.
- * 문구는 src/data/programs.json 한 곳(통합 메인과 같은 자료). 5개 센터 모두 같은 과정을 운영한다(원장님 확인 2026-11-29, docs/16 7절).
+ * 이 센터에서 배우는 과정(#program, 디자인 A 문법): PC 왼쪽 제목 4 : 오른쪽 과목 2칸. 교차 바탕.
+ * 과목 칸 안에 과정 단계(초등·중등)별 과정: 이름 · 대상 학년 · 과정표 줄(중등은 내신·특목 과정) · 한 줄 설명.
+ * 아래 "함께 운영" 줄: 후츠파(모든 센터) · WTC(programs.json extras[].centers 에 든 센터만 — 송도·시흥배곧·김포한강, 원장님 결정 2026-12-01).
+ * 문구는 src/data/programs.json 한 곳(통합 메인과 같은 자료). 정규 과정은 5개 센터 모두 같다(원장님 결정 2026-11-29, 중등 CNI 포함 2026-12-01).
+ * 수업 시간·횟수는 쓰지 않는다(본사 두 사이트 표기가 다른 곳이 있음).
  */
 import programs from '../../data/programs.json';
 import type { Center } from '../../lib/centers';
 
 interface Props {
-  center: Pick<Center, 'name' | 'subjects'>;
+  center: Pick<Center, 'id' | 'name' | 'subjects'>;
 }
 
+interface Item {
+  name: string;
+  sub?: string;
+  grade: string;
+  line: string;
+  body: string;
+}
 interface Level {
   id: string;
   label: string;
-  items: { name: string }[];
+  note?: string;
+  items: Item[];
+}
+interface Extra {
+  id: string;
+  name: string;
+  kind: string;
+  grade: string;
+  body: string;
+  centers?: string[];
 }
 
 const { center } = Astro.props;
 const offered = programs.subjects.filter((s) => center.subjects.length === 0 || center.subjects.includes(s.id as 'math' | 'science'));
+const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.centers.includes(center.id));
 ---
 
 <section id="program" class="cprog" aria-labelledby="program-title">
@@ -26,29 +45,57 @@ const offered = programs.subjects.filter((s) => center.subjects.length === 0 || 
     <div class="cprog__head" data-motion="fade-up">
       <p class="kicker">{center.name}에서 배우는 과정</p>
       <h2 id="program-title" class="h-section">수학과 과학,<br />초등부터 중등까지</h2>
-      <a class="more-link cprog__more" href="/#program">과정 설명 자세히 <span aria-hidden="true">→</span></a>
+      <p class="cprog__lead">{programs.note}</p>
+      <a class="more-link cprog__more" href="/#curriculum">학년별 과정표 보기 <span aria-hidden="true">→</span></a>
     </div>
-    <div class="cprog__grid" data-motion="stagger-list">
-      {
-        offered.map((s) => (
-          <div class="cprog__subject">
-            <p class="cprog__en" lang="en" aria-hidden="true">
-              {s.en}
-            </p>
-            <h3 class="cprog__name">{s.ko}</h3>
-            {(s.levels as Level[]).map((level) => (
-              <div class="cprog__level">
-                <p class="cprog__label">{level.label}</p>
-                <ul aria-label={`${level.label} ${s.ko} 과정`}>
-                  {level.items.map((p) => (
-                    <li>{p.name}</li>
-                  ))}
-                </ul>
-              </div>
-            ))}
-          </div>
-        ))
-      }
+    <div class="cprog__body">
+      <div class="cprog__grid" data-motion="stagger-list">
+        {
+          offered.map((s) => (
+            <div class="cprog__subject">
+              <p class="cprog__en" lang="en" aria-hidden="true">
+                {s.en}
+              </p>
+              <h3 class="cprog__name">{s.ko}</h3>
+              {(s.levels as Level[]).map((level) => (
+                <div class="cprog__level">
+                  <p class="cprog__label">{level.label}</p>
+                  {level.note && <p class="cprog__note">{level.note}</p>}
+                  <ul aria-label={`${level.label} ${s.ko} 과정`}>
+                    {level.items.map((p) => (
+                      <li>
+                        <p class="cprog__item">
+                          <b>{p.name}</b>
+                          <span class="cprog__grade">
+                            <span class="sr-only">대상 </span>
+                            {p.grade}
+                          </span>
+                          <span class="cprog__line">{p.line}</span>
+                        </p>
+                        <p class="cprog__desc">{p.body}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          ))
+        }
+      </div>
+      <ul class="cprog__extras" aria-label={`${center.name}에서 함께 운영하는 과정`}>
+        {
+          extras.map((x) => (
+            <li>
+              <p class="cprog__item">
+                <span class="cprog__kind">{x.kind}</span>
+                <b>{x.name}</b>
+                <span class="cprog__grade">{x.grade}</span>
+              </p>
+              <p class="cprog__desc">{x.body}</p>
+            </li>
+          ))
+        }
+      </ul>
     </div>
   </div>
 </section>
@@ -63,8 +110,14 @@ const offered = programs.subjects.filter((s) => center.subjects.length === 0 || 
     margin-bottom: 24px;
   }
 
+  .cprog__lead {
+    margin-top: 8px;
+    font-size: 14px;
+    color: var(--c-body);
+  }
+
   .cprog__more {
-    margin-top: 16px;
+    margin-top: 12px;
   }
 
   .cprog__grid {
@@ -92,9 +145,6 @@ const offered = programs.subjects.filter((s) => center.subjects.length === 0 || 
   }
 
   .cprog__level {
-    display: grid;
-    grid-template-columns: 48px minmax(0, 1fr);
-    gap: 12px;
     margin-top: 16px;
     padding-top: 14px;
     border-top: 1px solid var(--c-line);
@@ -106,23 +156,88 @@ const offered = programs.subjects.filter((s) => center.subjects.length === 0 || 
     color: var(--c-accent);
   }
 
+  .cprog__note {
+    margin-top: 2px;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--c-muted);
+  }
+
   .cprog__level ul {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 8px;
     list-style: none;
   }
 
   .cprog__level li {
-    padding: 3px 10px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--c-line-soft);
+  }
+
+  .cprog__level li:last-child {
+    border-bottom: 0;
+  }
+
+  .cprog__item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+  }
+
+  .cprog__item b {
+    font-size: 15px;
+    font-weight: 500;
+  }
+
+  .cprog__grade,
+  .cprog__line {
+    padding: 0 7px;
+    font-size: 12px;
+    line-height: 1.7;
+    white-space: nowrap;
+  }
+
+  .cprog__grade {
+    border: 1px solid var(--c-ink);
+  }
+
+  .cprog__line {
     border: 1px solid var(--c-line);
-    font-size: 14px;
+    color: var(--c-accent);
+  }
+
+  .cprog__desc {
+    margin-top: 2px;
+    font-size: 13px;
     line-height: 1.6;
+    color: var(--c-body);
+  }
+
+  .cprog__extras {
+    display: grid;
+    margin-top: 16px;
+    border-top: 1px solid var(--c-ink);
+    list-style: none;
+  }
+
+  .cprog__extras li {
+    padding: 14px 0;
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  .cprog__kind {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--c-accent);
   }
 
   @media (min-width: 768px) {
     .cprog__grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .cprog__extras {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 24px;
     }
   }
 
@@ -136,6 +251,11 @@ const offered = programs.subjects.filter((s) => center.subjects.length === 0 || 
       grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
       gap: 64px;
       align-items: start;
+    }
+
+    .cprog__head {
+      position: sticky;
+      top: calc(var(--header-h) + var(--chips-h) + 32px);
     }
 
     .cprog__subject {

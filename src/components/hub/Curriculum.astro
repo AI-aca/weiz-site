@@ -1,0 +1,266 @@
+---
+/**
+ * 학년별 과정표(#curriculum, 디자인 A 문법): 본사 "유아부터 중등까지" 과정표의 초1~중3 부분을 휴대폰에서 가로 스크롤 없이 읽히게 다시 짰다.
+ * 과목 탭(수학/과학) → 학년 구간 카드 5장(초1–2 · 초3–5 · 초6 예비중 · 중1–2 · 중3). 카드 안에 과정표 줄별 과정 이름.
+ * 모바일 세로 카드, 768px 2열, 1024px 5열(본사 표처럼 학년이 가로로 흐름). 교차 바탕 + 흰 카드.
+ * 자료는 src/data/roadmap.json — 센터 페이지 학년별 로드맵(CenterRoadmap)과 같은 자료다. 유아 과정은 넣지 않는다(원장님 결정 2026-12-01).
+ * 탭: role=tablist, 좌우 화살표·Home·End(docs/09). JS 가 없으면 수학만 보인다.
+ */
+import roadmap from '../../data/roadmap.json';
+
+type SubjectId = 'math' | 'science';
+interface Line {
+  label: string;
+  items: string[];
+}
+interface Stage {
+  grade: string;
+  title: string;
+  lines: Line[];
+}
+
+const SUBJECTS: { id: SubjectId; ko: string }[] = [
+  { id: 'math', ko: '수학' },
+  { id: 'science', ko: '과학' },
+];
+const stages = roadmap as unknown as Record<SubjectId, Stage[]>;
+---
+
+<section id="curriculum" class="curri" aria-labelledby="curriculum-title" data-curri>
+  <div class="container">
+    <div class="curri__head" data-motion="fade-up">
+      <div>
+        <p class="kicker">초1부터 중3까지</p>
+        <h2 id="curriculum-title" class="h-section">학년별 과정표</h2>
+      </div>
+      <div class="curri__tabs" role="tablist" aria-label="과정표 과목">
+        {
+          SUBJECTS.map((s, i) => (
+            <button
+              type="button"
+              role="tab"
+              id={`curri-tab-${s.id}`}
+              aria-selected={i === 0 ? 'true' : 'false'}
+              aria-controls={`curri-panel-${s.id}`}
+              tabindex={i === 0 ? 0 : -1}
+              data-curri-tab={s.id}
+            >
+              {s.ko}
+            </button>
+          ))
+        }
+      </div>
+    </div>
+    <p class="curri__lead" data-motion="fade-up">
+      과정표는 사고력·교과대비·실전대비 줄로 나뉩니다. 중등은 초6(예비중)부터 시작하고, 교과대비 줄의 내신 과정과 실전대비 줄의 특목
+      과정이 처음부터 나란히 갑니다.
+    </p>
+    {
+      SUBJECTS.map((s, i) => (
+        <div
+          id={`curri-panel-${s.id}`}
+          role="tabpanel"
+          aria-labelledby={`curri-tab-${s.id}`}
+          hidden={i !== 0}
+          data-curri-panel={s.id}
+        >
+          <ol class="curri__list">
+            {stages[s.id].map((stage) => (
+              <li class="curri__stage">
+                <p class="curri__grade">{stage.grade}</p>
+                <p class="curri__title">{stage.title}</p>
+                <dl class="curri__lines">
+                  {stage.lines.map((line) => (
+                    <div class="curri__line">
+                      <dt>{line.label}</dt>
+                      <dd>
+                        <ul>
+                          {line.items.map((name) => (
+                            <li>{name}</li>
+                          ))}
+                        </ul>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ))
+    }
+  </div>
+</section>
+
+<script>
+  const root = document.querySelector<HTMLElement>('[data-curri]');
+  if (root) {
+    const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-curri-tab]')];
+    const panels = [...root.querySelectorAll<HTMLElement>('[data-curri-panel]')];
+    const select = (tab: HTMLButtonElement, focus: boolean) => {
+      for (const t of tabs) {
+        const on = t === tab;
+        t.setAttribute('aria-selected', String(on));
+        t.tabIndex = on ? 0 : -1;
+      }
+      for (const p of panels) p.hidden = p.dataset.curriPanel !== tab.dataset.curriTab;
+      if (focus) tab.focus();
+    };
+    for (const tab of tabs) tab.addEventListener('click', () => select(tab, false));
+    root.querySelector('[role="tablist"]')?.addEventListener('keydown', (event) => {
+      const e = event as KeyboardEvent;
+      const i = tabs.indexOf(document.activeElement as HTMLButtonElement);
+      if (i < 0) return;
+      let to = -1;
+      if (e.key === 'ArrowRight') to = (i + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') to = (i - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') to = 0;
+      else if (e.key === 'End') to = tabs.length - 1;
+      if (to < 0) return;
+      e.preventDefault();
+      select(tabs[to], true);
+    });
+  }
+</script>
+
+<style>
+  .curri {
+    padding: 56px 0 64px;
+    background: var(--c-bg-alt);
+  }
+
+  .curri__head {
+    display: grid;
+    gap: 16px;
+  }
+
+  .curri__tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 280px;
+    border: 1px solid var(--c-ink);
+  }
+
+  .curri__tabs button {
+    min-height: 48px;
+    padding: 0 12px;
+    border: 0;
+    background: transparent;
+    color: var(--c-ink);
+    font-size: 15px;
+  }
+
+  .curri__tabs button[aria-selected='true'] {
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+    font-weight: 500;
+  }
+
+  .curri__lead {
+    margin: 16px 0 24px;
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--c-body);
+  }
+
+  .curri__list {
+    display: grid;
+    gap: 12px;
+    list-style: none;
+  }
+
+  .curri__stage {
+    padding: 20px 20px 22px;
+    border-top: 2px solid var(--c-accent);
+    background: var(--c-surface);
+  }
+
+  .curri__grade {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--c-accent);
+  }
+
+  .curri__title {
+    margin-top: 2px;
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: 19px;
+    line-height: 1.45;
+  }
+
+  .curri__lines {
+    margin-top: 12px;
+  }
+
+  .curri__line {
+    display: grid;
+    grid-template-columns: 76px minmax(0, 1fr);
+    gap: 8px;
+    padding: 8px 0;
+    border-top: 1px solid var(--c-line-soft);
+  }
+
+  .curri__line dt {
+    padding-top: 3px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--c-muted);
+  }
+
+  .curri__line ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    list-style: none;
+  }
+
+  .curri__line li {
+    padding: 2px 8px;
+    border: 1px solid var(--c-line);
+    font-size: 14px;
+    line-height: 1.6;
+  }
+
+  @media (min-width: 768px) {
+    .curri__head {
+      grid-auto-flow: column;
+      align-items: end;
+      justify-content: space-between;
+    }
+
+    .curri__tabs {
+      width: 240px;
+    }
+
+    .curri__list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .curri {
+      padding: var(--section-y) 0;
+    }
+
+    .curri__lead {
+      max-width: var(--measure);
+      margin: 20px 0 40px;
+      font-size: 15px;
+    }
+
+    .curri__list {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .curri__stage {
+      padding: 24px 18px 26px;
+    }
+
+    .curri__line {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 6px;
+    }
+  }
+</style>

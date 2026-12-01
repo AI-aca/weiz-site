@@ -1,7 +1,8 @@
 ---
 /**
  * 목표별 트랙(#tracks, 디자인 A 의 어두운 칸): 3칸 카드 + 브라스 예약 버튼.
- * 문구는 src/data/programs.json 의 tracks(docs/16 6-1절 T1~T3 초안).
+ * 문구는 src/data/programs.json 의 tracks(docs/16 6-1절 T1~T3 초안). 카드 끝에 연결 과정 이름(programs).
+ * 영재학교·과학고 트랙의 모의고사·구술·면접·자기소개서는 우리 센터 입시 대비(원장님 결정 2026-12-01). 본사 본부 센터 행사(실전반·캠프)는 쓰지 않는다.
  */
 import programs from '../../data/programs.json';
 ---
@@ -21,6 +22,10 @@ import programs from '../../data/programs.json';
             </span>
             <h3>{t.title}</h3>
             <p>{t.body}</p>
+            <p class="tracks__programs">
+              <span class="sr-only">연결 과정: </span>
+              {t.programs.join(' · ')}
+            </p>
           </li>
         ))
       }
@@ -92,6 +97,15 @@ import programs from '../../data/programs.json';
     font-size: 15px;
     line-height: 1.7;
     color: var(--c-on-dark-muted);
+  }
+
+  .tracks__list .tracks__programs {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid var(--c-on-dark-line);
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--c-accent-soft);
   }
 
   @media (min-width: 1024px) {
