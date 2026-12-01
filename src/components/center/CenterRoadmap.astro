@@ -1,7 +1,9 @@
 ---
 /**
- * 학년별 로드맵(#roadmap, docs/05 3절). 세로 타임라인 4단계, 내용은 src/data/roadmap.json.
- * 디자인 A: 센터 페이지의 어두운 칸. 모바일 세로 선, PC 가로 선 4칸.
+ * 학년별 로드맵(#roadmap, docs/05 3절). 본사 과정표 구간을 따른 5단계(초1–2 · 초3–5 · 초6 예비중 · 중1–2 · 중3, 원장님 결정 2026-12-01).
+ * 단계마다 학년 · 단계명 · 과정 이름이 든 문장 · 과정표 줄(중등은 내신 과정과 특목 과정을 나란히).
+ * 내용은 src/data/roadmap.json — 통합 메인 과정표(#curriculum)와 같은 자료.
+ * 디자인 A: 센터 페이지의 어두운 칸. 모바일 세로 선, PC 가로 선 5칸.
  * 과목 탭 상태는 lib/subject.ts 에 둔다(작은 과목 전환 표시 포함).
  */
 import roadmap from '../../data/roadmap.json';
@@ -16,10 +18,12 @@ interface Stage {
   grade: string;
   title: string;
   desc: string;
+  lines: { label: string; items: string[] }[];
 }
 
 const { subjects } = Astro.props;
 const stages = roadmap as unknown as Record<Subject, Stage[]>;
+const lead = roadmap.lead;
 const panelId = (s: Subject) => `roadmap-panel-${s}`;
 const many = subjects.length > 1;
 ---
@@ -34,7 +38,7 @@ const many = subjects.length > 1;
       )
     }
   </div>
-  <p class="roadmap__lead" data-motion="fade-up">[로드맵 안내 한 줄 — 예: 진단 결과에 따른 시작 단계]</p>
+  <p class="roadmap__lead" data-motion="fade-up">{lead}</p>
   {
     subjects.map((s, i) => (
       <div
@@ -52,6 +56,14 @@ const many = subjects.length > 1;
               <p class="roadmap__grade">{stage.grade}</p>
               <p class="roadmap__name">{stage.title}</p>
               <p class="roadmap__desc">{stage.desc}</p>
+              <dl class="roadmap__lines">
+                {stage.lines.map((line) => (
+                  <div>
+                    <dt>{line.label}</dt>
+                    <dd>{line.items.join(' · ')}</dd>
+                  </div>
+                ))}
+              </dl>
             </li>
           ))}
         </ol>
@@ -140,6 +152,28 @@ const many = subjects.length > 1;
     color: var(--c-on-dark-muted);
   }
 
+  .roadmap__lines {
+    margin-top: 10px;
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .roadmap__lines div {
+    display: grid;
+    grid-template-columns: 68px minmax(0, 1fr);
+    gap: 8px;
+    padding: 6px 0;
+    border-top: 1px solid var(--c-on-dark-line);
+  }
+
+  .roadmap__lines dt {
+    color: var(--c-accent-soft);
+  }
+
+  .roadmap__lines dd {
+    color: var(--c-on-dark);
+  }
+
   @media (min-width: 1024px) {
     .roadmap {
       padding: var(--section-y) 0;
@@ -147,14 +181,14 @@ const many = subjects.length > 1;
 
     .roadmap__list {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       margin-left: 0;
       border-top: 1px solid var(--c-accent-soft);
       border-left: 0;
     }
 
     .roadmap__item {
-      padding: 32px 28px 0 0;
+      padding: 32px 24px 0 0;
     }
 
     .roadmap__dot {
@@ -163,7 +197,7 @@ const many = subjects.length > 1;
     }
 
     .roadmap__name {
-      font-size: 22px;
+      font-size: 21px;
     }
   }
 </style>

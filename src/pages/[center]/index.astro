@@ -4,7 +4,7 @@
  * 섹션 순서·수치는 시안 design/reference/Center.dc.html 기준. 섹션 id 는 칩 띠(CENTER_CHIPS)·verify/routes.json 과 같다.
  * 센터명·주소·전화·법인 정보·실적·글(빌드 시점 값)은 정적으로 그리고, 실적·센터 이야기·공지사항은 브라우저에서 최신을 다시 조회한다.
  * 칸 순서(원장님 결정 2026-11-30, 디자인 A 적용): 센터 소개(첫 화면 정물) · 실적(숫자가 있을 때만) · 배우는 과정 ·
- *   로드맵(어두운 칸) · 이미지 띠 · 센터 이야기 · 공지사항 · 오시는 길 · 예약.
+ *   로드맵(어두운 칸) · 학습 관리(2026-12-01) · 이미지 띠 · 센터 이야기 · 공지사항 · 오시는 길 · 예약.
  * 첫 화면 정물이 LCP 라 head 에 preload 를 넣는다(CenterHero 와 같은 name·sizes).
  */
 import type { GetStaticPaths } from 'astro';
@@ -13,6 +13,7 @@ import CenterHero from '../../components/center/CenterHero.astro';
 import CenterResults from '../../components/center/CenterResults.astro';
 import CenterRoadmap from '../../components/center/CenterRoadmap.astro';
 import CenterProgram from '../../components/center/CenterProgram.astro';
+import CenterCare from '../../components/center/CenterCare.astro';
 import ImagePreload from '../../components/common/ImagePreload.astro';
 import ImageBand from '../../components/common/ImageBand.astro';
 import { heroSizes } from '../../components/center/lib/hero';
@@ -54,6 +55,7 @@ const initialResults = summarizeResults(results.ok ? results.data : []);
   <CenterResults center={center} initial={initialResults} />
   <CenterProgram center={center} />
   <CenterRoadmap subjects={subjects} />
+  <CenterCare center={center} />
   <ImageBand image="band-center" lines={[`${center.name}에서도`, '질문하고, 탐구하고, 설명합니다.']} />
   <CenterStories center={center} />
   <CenterNotices center={center} />

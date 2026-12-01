@@ -1,21 +1,30 @@
 ---
 /**
  * 프로그램(#program, docs/04 4절, 디자인 A): 과목마다 정물 이미지 카드 1장, 카드 안에 과정 단계별(초등·중등) 프로그램 목록.
- * 초등과 중등은 같은 모양·같은 비중으로 보인다. 문구는 src/data/programs.json 한 곳에서 바꾼다
- * (유아 과정 등 단계를 더해도 이 파일은 고치지 않는다). 목표별 트랙은 Tracks.astro, 교육 방식은 Method.astro.
- * 대상 학년·수업 시간은 미확인이라 쓰지 않는다. 비교·최상급 표현은 쓰지 않는다(docs/11, npm run check 금지 문구).
+ * 초등과 중등은 같은 모양·같은 비중으로 보인다. 과정마다 이름 · 대상 학년 · 과정표 줄(또는 내신·특목 과정) · 한 줄 설명.
+ * 카드 아래에 함께 운영하는 과정(후츠파 · WTC) 줄. WTC 는 운영 센터 이름을 붙여 "일부 센터 운영"임을 드러낸다(원장님 결정 2026-12-01).
+ * 문구는 src/data/programs.json 한 곳에서 바꾼다. 목표별 트랙은 Tracks.astro, 교육 방식은 Method.astro, 학년별 배치는 Curriculum.astro.
+ * 수업 시간·횟수는 본사 두 사이트 표기가 다른 곳이 있어 쓰지 않는다. 비교·최상급 표현은 쓰지 않는다(docs/11, npm run check 금지 문구).
  */
 import Picture from '../common/Picture.astro';
 import programs from '../../data/programs.json';
+import type { Center } from '../../lib/centers';
+
+interface Props {
+  centers: readonly Pick<Center, 'id' | 'name'>[];
+}
 
 interface Item {
   name: string;
   sub?: string;
+  grade: string;
+  line: string;
   body: string;
 }
 interface Level {
   id: string;
   label: string;
+  note?: string;
   items: Item[];
 }
 interface Subject {
@@ -26,8 +35,23 @@ interface Subject {
   body: string;
   levels: Level[];
 }
+interface Extra {
+  id: string;
+  name: string;
+  kind: string;
+  grade: string;
+  body: string;
+  centers?: string[];
+}
 
+const { centers } = Astro.props;
 const subjects = programs.subjects as Subject[];
+const extras = (programs.extras as Extra[]).map((x) => ({
+  ...x,
+  centerNames: x.centers
+    ? x.centers.map((id) => centers.find((c) => c.id === id)?.name).filter((n): n is string => Boolean(n))
+    : null,
+}));
 ---
 
 <section id="program" class="program" aria-labelledby="program-title">
@@ -54,12 +78,20 @@ const subjects = programs.subjects as Subject[];
               {s.levels.map((level) => (
                 <>
                   <p class="card__level">{level.label}</p>
+                  {level.note && <p class="card__note">{level.note}</p>}
                   <ul class="card__list" aria-label={`${level.label} ${s.ko} 프로그램`}>
                     {level.items.map((p) => (
                       <li>
                         <span class="card__item">
                           <b>{p.name}</b>
                           {p.sub && <span class="card__sub">{p.sub}</span>}
+                          <span class="card__meta">
+                            <span class="card__grade">
+                              <span class="sr-only">대상 </span>
+                              {p.grade}
+                            </span>
+                            <span class="card__line">{p.line}</span>
+                          </span>
                         </span>
                         <span class="card__desc">{p.body}</span>
                       </li>
@@ -72,6 +104,24 @@ const subjects = programs.subjects as Subject[];
         ))
       }
     </div>
+    <ul class="extras" aria-label="함께 운영하는 과정" data-motion="stagger-list">
+      {
+        extras.map((x) => (
+          <li class="extras__item">
+            <p class="extras__kind">{x.kind}</p>
+            <p class="extras__name">
+              <b>{x.name}</b>
+              <span class="extras__grade">{x.grade}</span>
+              {x.centerNames && <span class="extras__some">일부 센터 운영</span>}
+            </p>
+            <p class="extras__body">{x.body}</p>
+            {x.centerNames && x.centerNames.length > 0 && (
+              <p class="extras__centers">운영 센터 · {x.centerNames.join(' · ')}</p>
+            )}
+          </li>
+        ))
+      }
+    </ul>
   </div>
 </section>
 
@@ -142,6 +192,13 @@ const subjects = programs.subjects as Subject[];
     color: var(--c-accent);
   }
 
+  .card__note {
+    margin: -2px 0 8px;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--c-muted);
+  }
+
   .card__list {
     border-top: 1px solid var(--c-ink);
     list-style: none;
@@ -149,8 +206,8 @@ const subjects = programs.subjects as Subject[];
 
   .card__list li {
     display: grid;
-    gap: 2px;
-    padding: 11px 0;
+    gap: 4px;
+    padding: 12px 0;
     border-bottom: 1px solid var(--c-line-soft);
   }
 
@@ -158,7 +215,7 @@ const subjects = programs.subjects as Subject[];
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
-    gap: 0 8px;
+    gap: 2px 8px;
   }
 
   .card__item b {
@@ -173,15 +230,107 @@ const subjects = programs.subjects as Subject[];
     color: var(--c-muted);
   }
 
+  .card__meta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-left: auto;
+  }
+
+  .card__grade,
+  .card__line {
+    padding: 1px 8px;
+    font-size: 12px;
+    line-height: 1.6;
+    white-space: nowrap;
+  }
+
+  .card__grade {
+    border: 1px solid var(--c-ink);
+    color: var(--c-ink);
+  }
+
+  .card__line {
+    border: 1px solid var(--c-line);
+    color: var(--c-accent);
+  }
+
   .card__desc {
     font-size: 14px;
     line-height: 1.6;
     color: var(--c-body);
   }
 
+  .extras {
+    display: grid;
+    margin-top: 32px;
+    border-top: 2px solid var(--c-ink);
+    list-style: none;
+  }
+
+  .extras__item {
+    padding: 18px 0 20px;
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  .extras__kind {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--c-accent);
+  }
+
+  .extras__name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 8px;
+    margin-top: 2px;
+  }
+
+  .extras__name b {
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: 21px;
+    line-height: 1.4;
+  }
+
+  .extras__grade,
+  .extras__some {
+    padding: 1px 8px;
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  .extras__grade {
+    border: 1px solid var(--c-ink);
+  }
+
+  .extras__some {
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+  }
+
+  .extras__body {
+    margin-top: 6px;
+    font-size: 14px;
+    line-height: 1.65;
+    color: var(--c-body);
+  }
+
+  .extras__centers {
+    margin-top: 6px;
+    font-size: 13px;
+    color: var(--c-muted);
+  }
+
   @media (min-width: 768px) {
     .program__cards {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .extras {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 40px;
     }
   }
 
@@ -217,14 +366,26 @@ const subjects = programs.subjects as Subject[];
     }
 
     .card__list li {
-      grid-template-columns: 180px minmax(0, 1fr);
+      grid-template-columns: 176px minmax(0, 1fr);
       gap: 16px;
-      align-items: baseline;
+      align-items: start;
     }
 
     .card__item {
       flex-direction: column;
       align-items: flex-start;
+    }
+
+    .card__meta {
+      margin-left: 0;
+    }
+
+    .extras {
+      margin-top: 48px;
+    }
+
+    .extras__item {
+      padding: 28px 0 32px;
     }
   }
 </style>

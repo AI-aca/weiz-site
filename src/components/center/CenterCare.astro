@@ -1,0 +1,187 @@
+---
+/**
+ * 학습 관리(#care, 디자인 A 문법): 로드맵(어두운 칸) 다음, 기본 바탕. 초등 · 중등 두 칸을 번호 목록으로.
+ * 초등 = 형성평가 · 관찰평가 · 첨삭 · 정기 상담과 승급, 중등 = PDCA 흐름 한 줄(목표 설정 → 수업 → 모의고사·형성평가 → 보충) + 담임·부담임 · 자기소개서·면접 지도.
+ * 문구는 src/data/programs.json 의 care — 통합 메인 학습 관리(#care)와 같은 자료(원장님 결정 2026-12-01: 본사 관리 제도를 우리 센터가 운영).
+ * 본사 페이지마다 다르게 적힌 주기·비율은 쓰지 않는다.
+ */
+import programs from '../../data/programs.json';
+import type { Center } from '../../lib/centers';
+
+interface Props {
+  center: Pick<Center, 'name'>;
+}
+
+const { center } = Astro.props;
+const { elementary, middle } = programs.care;
+---
+
+<section id="care" class="container ccare" aria-labelledby="care-title">
+  <div class="ccare__head" data-motion="fade-up">
+    <p class="kicker">{center.name} 학습 관리</p>
+    <h2 id="care-title" class="h-section">배운 것을 확인하고<br />다음 단계를 정합니다</h2>
+  </div>
+  <div class="ccare__grid" data-motion="stagger-list">
+    <div class="ccare__block">
+      <h3 class="ccare__title"><span class="ccare__label">{elementary.label}</span>{elementary.title}</h3>
+      <ol class="ccare__list">
+        {
+          elementary.items.map((it, i) => (
+            <li>
+              <span class="numeral ccare__no" aria-hidden="true">
+                {String(i + 1).padStart(2, '0')}
+              </span>
+              <p class="ccare__name">{it.title}</p>
+              <p class="ccare__body">{it.body}</p>
+            </li>
+          ))
+        }
+      </ol>
+    </div>
+    <div class="ccare__block">
+      <h3 class="ccare__title"><span class="ccare__label">{middle.label}</span>{middle.title}</h3>
+      <ol class="ccare__flow" aria-label="중등 PDCA 관리 순서">
+        {
+          middle.cycle.map((c) => (
+            <li>
+              <span class="ccare__en" lang="en">
+                {c.en}
+              </span>
+              {c.title}
+            </li>
+          ))
+        }
+      </ol>
+      <ul class="ccare__list ccare__list--plain">
+        {
+          middle.items.map((it) => (
+            <li>
+              <p class="ccare__name">{it.title}</p>
+              <p class="ccare__body">{it.body}</p>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+  </div>
+</section>
+
+<style>
+  .ccare {
+    padding-top: 56px;
+    padding-bottom: 56px;
+  }
+
+  .ccare__head {
+    margin-bottom: 24px;
+  }
+
+  .ccare__grid {
+    display: grid;
+    gap: 32px;
+  }
+
+  .ccare__title {
+    display: grid;
+    gap: 2px;
+    padding-bottom: 12px;
+    border-bottom: 2px solid var(--c-ink);
+    font-family: var(--f-display);
+    font-weight: 600;
+    font-size: 20px;
+    line-height: 1.45;
+  }
+
+  .ccare__label {
+    font-family: var(--f-body);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--c-accent);
+  }
+
+  .ccare__list {
+    list-style: none;
+  }
+
+  .ccare__list li {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    column-gap: 8px;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  .ccare__list--plain li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ccare__no {
+    grid-row: span 2;
+  }
+
+  .ccare__name {
+    font-size: 15px;
+    font-weight: 500;
+  }
+
+  .ccare__body {
+    margin-top: 2px;
+    font-size: 14px;
+    line-height: 1.65;
+    color: var(--c-body);
+  }
+
+  .ccare__flow {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 0;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--c-line);
+    list-style: none;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.7;
+  }
+
+  .ccare__flow li + li::before {
+    content: '→';
+    padding: 0 8px;
+    font-weight: 400;
+    color: var(--c-accent);
+  }
+
+  .ccare__en {
+    margin-right: 4px;
+    font-family: var(--f-accent);
+    font-style: italic;
+    font-size: 16px;
+    font-weight: 500;
+    color: var(--c-accent);
+  }
+
+  @media (min-width: 768px) {
+    .ccare__grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 40px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .ccare {
+      padding-top: var(--section-y);
+      padding-bottom: var(--section-y);
+    }
+
+    .ccare__head {
+      margin-bottom: 40px;
+    }
+
+    .ccare__grid {
+      gap: 64px;
+    }
+
+    .ccare__title {
+      font-size: 22px;
+    }
+  }
+</style>

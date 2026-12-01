@@ -1,8 +1,8 @@
 ---
 /**
  * 통합 메인(docs/04, 디자인 A design/proposals/A.html — 원장님 선택 2026-11-30).
- * 섹션 순서: 통합 공지 한 줄 → 첫 화면 → 합격 실적 → 센터 선택 → 이미지 띠 → 두 과목 → 교육 방식 → 목표별 트랙(어두운 칸)
- *   → 입학 절차 → 설명회 → 입시정보 → 예약.
+ * 섹션 순서: 통합 공지 한 줄 → 첫 화면 → 합격 실적 → 센터 선택 → 이미지 띠 → 두 과목 → 학년별 과정표 → 교육 방식
+ *   → 학습 관리 → 목표별 트랙(어두운 칸) → 입학 절차 → 설명회 → 입시정보 → 예약.
  * 자료가 0건인 칸(공지·실적·설명회·입시정보)은 감춘다. 섹션 id 는 verify/routes.json 과 헤더 메뉴(/#brand, /#centers, /#process)에 맞춘다.
  * 첫 화면 정물이 LCP 라 head 에 preload 를 넣는다(Hero 와 같은 HERO_IMAGE).
  */
@@ -14,7 +14,9 @@ import Hero from '../components/hub/Hero.astro';
 import ResultsBoard from '../components/hub/ResultsBoard.astro';
 import CenterPicker from '../components/hub/CenterPicker.astro';
 import Program from '../components/hub/Program.astro';
+import Curriculum from '../components/hub/Curriculum.astro';
 import Method from '../components/hub/Method.astro';
+import Care from '../components/hub/Care.astro';
 import Tracks from '../components/hub/Tracks.astro';
 import Process from '../components/hub/Process.astro';
 import EventList from '../components/hub/EventList.astro';
@@ -48,8 +50,10 @@ const regions = centers.map((c) => c.name.replace(/센터$/, '')).join('·');
   <ResultsBoard variant="hub" centers={centers} initial={resultTotals} />
   <CenterPicker centers={centers} />
   <ImageBand image="band-hub" lines={['질문하고, 탐구하고,', '설명하는 수업.']} />
-  <Program />
+  <Program centers={centers} />
+  <Curriculum />
   <Method />
+  <Care />
   <Tracks />
   <Process />
   <EventList variant="hub" centers={centers} builtIds={builtIds} upcoming={upcoming} />

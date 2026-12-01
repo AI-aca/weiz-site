@@ -4,10 +4,11 @@
  * 행 전체가 /[center]/ 링크.
  * [내 위치에서 가까운 센터]: navigator.geolocation → 하버사인 거리 → 가까운 순 정렬 + "약 2.3km".
  * 권한 거부·실패·좌표 미등록이면 원래 순서를 유지하고 짧은 안내만 보여 준다.
- * 동 이름은 DB 칸이 없어 자리표시로 둔다.
+ * 동 이름은 DB 칸이 없어 hub-data.ts 의 CENTER_AREA(본사 센터 목록 표기 주소의 동, docs/16 8절)에서 읽는다. 없으면 자리표시.
  */
 import type { Center } from '../../lib/centers';
 import { centerPath } from '../../lib/site';
+import { CENTER_AREA } from './hub-data';
 
 interface Props {
   centers: readonly Pick<Center, 'id' | 'name' | 'lat' | 'lng' | 'subjects'>[];
@@ -41,7 +42,7 @@ const SUBJECT_LABEL = { math: '수학', science: '과학' } as const;
               </span>
               <span class="picker__name">{c.name}</span>
               <span class="picker__meta">
-                {c.subjects.map((s) => SUBJECT_LABEL[s]).join(' · ')} · [동 이름]
+                {c.subjects.map((s) => SUBJECT_LABEL[s]).join(' · ')} · {CENTER_AREA[c.id] ?? '[동 이름]'}
                 <span class="picker__distance" data-distance></span>
               </span>
               <span class="picker__arrow" aria-hidden="true">
