@@ -250,8 +250,8 @@
     },
     "center-c5": {
       "ratio": [
-        840,
-        630
+        1075,
+        806
       ],
       "widths": [
         480,
@@ -259,22 +259,21 @@
       ],
       "bytes": {
         "480": {
-          "avif": 4189,
-          "webp": 5046
+          "avif": 4108,
+          "webp": 5328
         },
         "840": {
-          "avif": 9217,
-          "webp": 10546
+          "avif": 9727,
+          "webp": 11442
         }
       },
-      "source": "C5-center.jpg",
-      "temporary": true,
+      "source": "v2/C5-center.jpg",
       "note": "종이 입체와 컴퍼스"
     },
     "post-admission": {
       "ratio": [
-        900,
-        600
+        1037,
+        691
       ],
       "widths": [
         480,
@@ -282,22 +281,21 @@
       ],
       "bytes": {
         "480": {
-          "avif": 2315,
-          "webp": 2380
+          "avif": 2742,
+          "webp": 2706
         },
         "900": {
-          "avif": 5430,
-          "webp": 5950
+          "avif": 6693,
+          "webp": 6792
         }
       },
-      "source": "P1-admission.jpg",
-      "temporary": true,
+      "source": "v2/P1-admission.jpg",
       "note": "입시정보"
     },
     "post-analysis": {
       "ratio": [
-        900,
-        600
+        1037,
+        691
       ],
       "widths": [
         480,
@@ -305,22 +303,21 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3449,
-          "webp": 3132
+          "avif": 4264,
+          "webp": 4320
         },
         "900": {
-          "avif": 11283,
-          "webp": 9110
+          "avif": 11004,
+          "webp": 10328
         }
       },
-      "source": "P2-analysis.jpg",
-      "temporary": true,
+      "source": "v2/P2-analysis.jpg",
       "note": "내신분석·내신 우수자"
     },
     "post-class": {
       "ratio": [
-        1080,
-        720
+        1037,
+        691
       ],
       "widths": [
         480,
@@ -328,22 +325,21 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3063,
-          "webp": 3262
+          "avif": 4363,
+          "webp": 5438
         },
         "900": {
-          "avif": 7759,
-          "webp": 7712
+          "avif": 11269,
+          "webp": 13028
         }
       },
-      "source": "P3-class.jpg",
-      "temporary": true,
+      "source": "v2/P3-class.jpg",
       "note": "수업 모습·그 밖의 센터 이야기"
     },
     "post-notice": {
       "ratio": [
-        810,
-        540
+        1037,
+        691
       ],
       "widths": [
         480,
@@ -351,22 +347,21 @@
       ],
       "bytes": {
         "480": {
-          "avif": 1916,
-          "webp": 2226
+          "avif": 2221,
+          "webp": 2310
         },
         "810": {
-          "avif": 4251,
-          "webp": 4722
+          "avif": 4720,
+          "webp": 5062
         }
       },
-      "source": "P4-notice.jpg",
-      "temporary": true,
+      "source": "v2/P4-notice.jpg",
       "note": "공지"
     },
     "post-event": {
       "ratio": [
-        810,
-        540
+        1037,
+        691
       ],
       "widths": [
         480,
@@ -374,16 +369,15 @@
       ],
       "bytes": {
         "480": {
-          "avif": 1916,
-          "webp": 2226
+          "avif": 3217,
+          "webp": 3768
         },
         "810": {
-          "avif": 4251,
-          "webp": 4722
+          "avif": 6474,
+          "webp": 7404
         }
       },
-      "source": "P4-notice.jpg",
-      "temporary": true,
+      "source": "v2/P5-event.jpg",
       "note": "행사"
     }
   }
