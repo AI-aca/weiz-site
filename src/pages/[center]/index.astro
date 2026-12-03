@@ -63,3 +63,15 @@ const initialResults = summarizeResults(results.ok ? results.data : []);
   <CenterReserve center={center} />
   <CenterNavState centerId={center.id} />
 </CenterLayout>
+
+<style>
+  /* 첫 화면 뒤 칸 그리기 미룸(docs/09 "첫 화면 뒤 칸"): 첫 화면(#about) 밖의 칸은 화면에 가까워질 때 그린다.
+     안 미루면 휴대폰 첫 페인트 전에 긴 페이지 전체를 배치하고, 아래 칸 글(센터 이야기 제목 등)이 쓰는 글꼴 조각까지
+     첫 페인트 전에 받아 LCP 가 늦어진다(2026-12-03 측정: 송도센터 82 → 96). 글은 DOM 에 그대로 있어 찾기·화면 읽기·검색은 같다.
+     높이 720px 는 그리기 전 자리 추정값(auto: 한 번 그린 뒤에는 실제 높이를 기억). */
+  :global(#main > section:not(#about)),
+  :global(.site-footer) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 720px;
+  }
+</style>
