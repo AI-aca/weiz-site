@@ -305,6 +305,45 @@ const budgetCases = [
     expect: ['이미지 preload 3개'],
   },
   {
+    name: '렌더를 막는 CSS 가 크면 실패',
+    files: { 'index.html': '<head><link rel="stylesheet" href="/_astro/big.css"></head><p>x</p>', '_astro/big.css': `a{b:"${BIG}"}` },
+    expect: ['렌더를 막는 CSS'],
+  },
+  {
+    name: '글 페이지 인라인 글꼴(data: URI)은 CSS 용량에서 빼고 통과',
+    files: {
+      'index.html': `<head><style>@font-face{font-family:P;src:url(data:font/woff2;base64,${BIG})}</style></head><p>x</p>`,
+    },
+    expect: [],
+  },
+  {
+    name: '첫 화면 제목 글자가 preload 조각에 없으면 실패',
+    files: {
+      'index.html':
+        '<head><link rel="preload" href="/fonts/subset/k0.woff2" as="font" crossorigin><style>main>section+section{content-visibility:auto}</style></head>' +
+        '<p data-motion="hero-label">Ab</p><h1 data-motion="hero-title">가나<br />다</h1><div data-motion="hero-media"></div>',
+      'fonts/subset/k0.woff2': 'x',
+      '_astro/s.css': "@font-face{src:url('/fonts/subset/k0.woff2');unicode-range:U+AC00,U+B098,U+B2E4}",
+    },
+    expect: ['첫 화면 제목 글자 "Ab"'],
+  },
+  {
+    name: '첫 화면 제목·라벨 글자가 모두 preload 조각에 있으면 통과',
+    files: {
+      'index.html':
+        '<head><link rel="preload" href="/fonts/subset/k0.woff2" as="font" crossorigin><style>main>section+section{content-visibility:auto}</style></head>' +
+        '<p data-motion="hero-label">A &amp; b</p><h1 data-motion="hero-title">가나,<br />다</h1><div data-motion="hero-media"></div>',
+      'fonts/subset/k0.woff2': 'x',
+      '_astro/s.css': "@font-face{src:url('/fonts/subset/k0.woff2');unicode-range:U+20,U+26,U+2C,U+41,U+62,U+AC00,U+B098,U+B2E4}",
+    },
+    expect: [],
+  },
+  {
+    name: '첫 화면 정물이 있는 페이지에 첫 화면 뒤 칸 그리기 미룸이 없으면 실패',
+    files: { 'index.html': '<head><style>main{display:block}</style></head><section><div data-motion="hero-media"></div></section>' },
+    expect: ['첫 화면 뒤 칸 그리기 미룸'],
+  },
+  {
     name: 'CSS 에서 안 쓰는 글꼴 파일(통글꼴 원본)이 배포되면 실패',
     files: { 'index.html': '<p>x</p>', 'fonts/Pretendard-Regular.woff2': 'x', '_astro/s.css': 'body{}' },
     expect: ['CSS 에서 쓰지 않는 글꼴'],

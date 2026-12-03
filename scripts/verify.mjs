@@ -285,6 +285,9 @@ async function main() {
             fail(route, width, 'tap', layout.tap);
             fail(route, width, 'input', layout.input);
 
+            // 첫 화면 뒤 칸 그리기 미룸(content-visibility: auto, docs/09)으로 아직 안 그린 칸은 axe 가 배경색을 찾지 못해
+            // 흰 바탕으로 보고 대비 위반을 낸다. 방문자는 스크롤해 그 칸이 그려진 뒤에 보므로, 모두 그린 상태로 검사한다.
+            await page.addStyleTag({ content: '*{content-visibility:visible !important}' });
             const axe = await new AxeBuilder({ page }).analyze();
             fail(
               route,

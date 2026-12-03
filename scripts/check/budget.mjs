@@ -7,6 +7,14 @@
  * 3) dist/fonts 의 글꼴 파일이 모두 CSS 에서 쓰이는지(원본 통글꼴이 배포에 섞이지 않게).
  * 4) 첫 화면 이미지(LCP 후보): <link rel="preload" as="image"> 의 href·imagesrcset 과 <img fetchpriority="high"> 의 src·srcset 이
  *    가리키는 사이트 안 파일 하나하나의 용량, 그리고 이미지 preload 개수. 외부 주소(글 대표 이미지 등 Storage)는 재지 않는다.
+ * 5) 렌더를 막는 CSS(gzip): <head> 의 stylesheet 링크 파일과 인라인 <style> 의 합.
+ * 6) 첫 화면 제목·라벨(data-motion="hero-title"·"hero-label") 글자가 모두 preload 조각(k0)의 unicode-range 안에 있는지.
+ * 7) 첫 화면 정물(data-motion="hero-media")이 있는 긴 페이지(통합 메인·센터 메인)의 CSS 에 content-visibility: auto(첫 화면 뒤 칸 그리기 미룸)가 있는지.
+ *
+ * 5)~7)은 2026-12-03 성능 회귀(PR #22 뒤 통합 메인 94 → 76~83, 송도센터 96 → 80~82)를 다시 잡으려고 넣었다.
+ *   원인: 첫 페인트 전에 긴 페이지 전체를 배치하면서 아래 칸 글(글 목록 제목 등)이 쓰는 글꼴 조각(c1~c5, 각 30~40KB)까지 받았고,
+ *   첫 화면 영문 라벨(italic)·빈칸이 k0 에 없어 제목 글꼴 s 조각도 첫 페인트 전에 받았다. 측정·근거: docs/09 "성능 회귀 기록".
+ *   CSS 상한 16KB: 2026-12-03 최대 12.9KB(통합 메인) → 내용이 늘어날 여유를 두되 두 배 가까이 커지면 잡는다.
  *
  * 상한 근거(2026-11-30 측정, PR 설명 참고): 첫 화면 JS 최대 15.8KB(센터 메인), 통합 메인 13.7KB
  *   → 상한 25KB(docs/09 목표 50KB 보다 낮게 두어 다시 커지는 것을 일찍 잡고, 작은 기능 추가 여유 약 9KB).
@@ -26,6 +34,7 @@ export const BUDGET = {
   preloadFontCount: 1,
   firstScreenImageBytes: 60 * 1024,
   preloadImageCount: 2,
+  renderBlockingCssGzip: 16 * 1024,
 };
 
 const FIX = {
@@ -47,6 +56,16 @@ const FIX = {
   imageCount:
     '이미지 preload 가 너무 많습니다. preload 는 다른 자원보다 먼저 받으므로 첫 화면 정물 하나(휴대폰판·PC판을 media 로 나눠 2개)만 두세요(src/components/common/ImagePreload.astro).',
   imageMissing: '첫 화면 이미지 파일이 dist 에 없습니다. npm run images 를 실행했는지, 주소가 맞는지 확인하세요.',
+  css:
+    '렌더를 막는 CSS 가 성능 예산을 넘었습니다. <head> 의 CSS 는 다 받기 전까지 화면을 그리지 않으므로 느린 4G 에서 첫 페인트가 늦어집니다(docs/09). ' +
+    '쓰지 않는 규칙을 지우고, 한 페이지에서만 쓰는 큰 규칙은 그 컴포넌트의 <style> 로 옮겨 다른 페이지가 받지 않게 하세요. 아래 목록에서 큰 파일을 찾으세요.',
+  k0:
+    '첫 화면 제목·라벨 글자가 preload 하는 제목 글꼴 조각(k0)에 없습니다. 없는 글자 때문에 첫 페인트 전에 큰 조각(s·c, 20~40KB)을 더 받아 LCP 가 늦어집니다(2026-12-03 성능 회귀). ' +
+    '첫 화면 글이 바뀌었으면 npm run build → npm run fonts → npm run build 로 조각을 다시 만드세요(scripts/fonts.mjs 가 첫 화면 글자를 k0 에 넣는다).',
+  defer:
+    '첫 화면 정물(data-motion="hero-media")이 있는 긴 페이지인데 첫 화면 뒤 칸 그리기 미룸(content-visibility: auto)이 없습니다. ' +
+    '없으면 첫 페인트 전에 페이지 전체를 배치하고 아래 칸 글(글 목록 제목 등)이 쓰는 글꼴 조각까지 받아 LCP 가 늦어집니다(2026-12-03 측정: 통합 메인 95 → 83). ' +
+    '페이지 파일의 <style> 에 첫 화면 칸을 뺀 #main > section 과 .site-footer 에 content-visibility: auto; contain-intrinsic-size: auto 720px 를 두세요(src/pages/index.astro 참고, docs/09).',
   fontUnused:
     'CSS 에서 쓰지 않는 글꼴 파일이 배포됩니다(통글꼴 원본이 public 에 들어갔을 수 있음). ' +
     '원본은 fonts/source 에 두고, 배포용 조각은 npm run fonts 로 public/fonts/subset 에 만드세요.',
@@ -174,6 +193,82 @@ export async function firstScreenJs(html, pageUrl, readJs) {
   return { total: files.reduce((n, f) => n + f.gzip, 0), files };
 }
 
+/**
+ * 렌더를 막는 CSS: <head> 의 <link rel="stylesheet"> 파일과 인라인 <style> 의 gzip 합.
+ * 반환: { total, files: [{ url, gzip }], text: 모든 CSS 본문(다른 검사용) }
+ */
+export async function renderBlockingCss(html, pageUrl, readFileAt) {
+  const head = html.split(/<\/head>/i)[0];
+  const files = [];
+  const texts = [];
+  for (const m of head.matchAll(/<link\b[^>]*>/gi)) {
+    const tag = m[0];
+    if (!/\brel\s*=\s*["']?stylesheet/i.test(tag) || /\bmedia\s*=\s*["']?print/i.test(tag)) continue;
+    const href = /\bhref\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1];
+    const u = href ? resolveUrl(pageUrl, href) : null;
+    const buf = u ? await readFileAt(u) : null;
+    if (!buf) continue;
+    files.push({ url: u, gzip: gz(buf) });
+    texts.push(buf.toString('utf8'));
+  }
+  for (const m of head.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+    // 글 페이지의 글마다 만든 작은 글꼴(data: URI, src/components/posts)은 글꼴이라 CSS 용량에서 뺀다.
+    const rules = m[1].replace(/url\(\s*["']?data:font\/[^)]*\)/gi, 'url()');
+    files.push({ url: '(inline)', gzip: gz(Buffer.from(rules)) });
+    texts.push(m[1]);
+  }
+  return { total: files.reduce((n, f) => n + f.gzip, 0), files, text: texts.join('\n') };
+}
+
+/** 'U+20, U+AC00-AC0F, U+4??' → (cp) => boolean */
+export function parseUnicodeRange(value) {
+  const ranges = value.split(',').map((part) => {
+    const v = part.trim().replace(/^U\+/i, '');
+    if (v.includes('?')) return [parseInt(v.replace(/\?/g, '0'), 16), parseInt(v.replace(/\?/g, 'F'), 16)];
+    const [a, b = a] = v.split('-');
+    return [parseInt(a, 16), parseInt(b, 16)];
+  });
+  return (cp) => ranges.some(([a, b]) => cp >= a && cp <= b);
+}
+
+const ENTITY = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', middot: '·' };
+const decode = (s) =>
+  s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (all, e) =>
+    e[0] === '#' ? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : (ENTITY[e] ?? all),
+  );
+
+/** 첫 화면 제목·라벨(data-motion="hero-title" · "hero-label")의 글자. 줄바꿈·연속 공백은 빈칸 하나로. */
+export function heroText(html) {
+  let out = '';
+  for (const m of html.matchAll(/<(\w+)\b[^>]*\bdata-motion\s*=\s*["']?hero-(?:title|label)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
+    out += decode(m[2].replace(/<br\s*\/?>/gi, '').replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+  }
+  return out;
+}
+
+/**
+ * preload 한 글꼴 조각(@font-face src 가 그 주소인 것)의 unicode-range 에 첫 화면 제목 글자가 다 들어 있는지.
+ * 들어 있지 않은 글자들(없으면 '')을 돌려준다. 그 조각의 @font-face 를 못 찾으면 검사하지 않는다.
+ */
+export async function missingFromPreload(html, pageUrl, fontHrefs, css) {
+  const text = heroText(html);
+  if (!text) return '';
+  const covers = [];
+  for (const href of fontHrefs) {
+    const u = resolveUrl(pageUrl, href);
+    if (!u) continue;
+    for (const m of css.matchAll(/@font-face\s*{([^}]*)}/gi)) {
+      const body = m[1];
+      if (!body.includes(u)) continue;
+      const range = /unicode-range\s*:\s*([^;}]+)/i.exec(body)?.[1];
+      covers.push(range ? parseUnicodeRange(range) : () => true);
+    }
+  }
+  if (!covers.length) return '';
+  const miss = [...new Set(text)].filter((ch) => !covers.some((c) => c(ch.codePointAt(0))));
+  return miss.map((ch) => (ch === ' ' ? '(빈칸)' : ch)).join('');
+}
+
 const kb = (n) => `${(n / 1024).toFixed(1)}KB`;
 
 /** dist 를 검사해 위반 목록과 페이지별 측정값을 돌려준다. */
@@ -189,6 +284,10 @@ export async function checkBudget(distDir, budget = BUDGET) {
       return null;
     }
   };
+
+  let cssCache = null;
+  const allCss = async () =>
+    (cssCache ??= (await Promise.all(all.filter((f) => f.endsWith('.css')).map((f) => readFile(f, 'utf8')))).join('\n'));
 
   for (const file of all.filter((f) => f.endsWith('.html'))) {
     const url = rel(file);
@@ -221,7 +320,20 @@ export async function checkBudget(distDir, budget = BUDGET) {
     if (images.preloads > budget.preloadImageCount) {
       findings.push({ file: url, message: `이미지 preload ${images.preloads}개 > 상한 ${budget.preloadImageCount}개. ${FIX.imageCount}` });
     }
-    pages.push({ url, js: js.total, fontBytes, fontCount: fonts.length, imageMax });
+    const css = await renderBlockingCss(html, url, readDist);
+    if (css.total > budget.renderBlockingCssGzip) {
+      const top = [...css.files].sort((a, b) => b.gzip - a.gzip).slice(0, 5).map((f) => `${f.url} ${kb(f.gzip)}`).join(', ');
+      findings.push({ file: url, message: `렌더를 막는 CSS ${kb(css.total)} gzip > 상한 ${kb(budget.renderBlockingCssGzip)}. ${FIX.css} 큰 파일: ${top}` });
+    }
+    const pageCss = css.text;
+    if (fonts.length) {
+      const missing = await missingFromPreload(html, url, fonts, pageCss + '\n' + (await allCss()));
+      if (missing) findings.push({ file: url, message: `첫 화면 제목 글자 "${missing}" 가 preload 조각에 없음. ${FIX.k0}` });
+    }
+    if (/\bdata-motion\s*=\s*["']?hero-media/.test(html) && !/content-visibility\s*:\s*auto/i.test(pageCss)) {
+      findings.push({ file: url, message: FIX.defer });
+    }
+    pages.push({ url, js: js.total, fontBytes, fontCount: fonts.length, imageMax, css: css.total });
     if (js.total > budget.firstScreenJsGzip) {
       const top = [...js.files].sort((a, b) => b.gzip - a.gzip).slice(0, 5).map((f) => `${f.url} ${kb(f.gzip)}`).join(', ');
       findings.push({ file: url, message: `첫 화면 JS ${kb(js.total)} gzip > 상한 ${kb(budget.firstScreenJsGzip)}. ${FIX.js} 큰 파일: ${top}` });
