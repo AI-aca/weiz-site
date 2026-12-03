@@ -31,7 +31,7 @@
 - Supabase: `src/lib/supabase.ts`의 `getSupabase()`만 쓴다(null이면 조회 생략). 방문자 제출은 `.insert()`만. (둘 다 검사됨)
 - 내부 링크는 끝 슬래시를 붙인다: `/songdo/`, `/reserve/?center=songdo`. (검사됨, docs/02)
 - 글꼴: 제목·번호는 Pretendard Bold(`--f-display`, 시안 V2 2026-12-01), 본문은 Pretendard 400·500. 제목 글꼴은 제목에만(굵기 하나당 용량이 큼). 배포 글꼴은 `npm run fonts`가 원본(`fonts/source`)을 `unicode-range` 조각(`public/fonts/subset`)과 `src/styles/fonts.css`로 만든다. 직접 고치지 말고, 화면 글이 바뀌면 `npm run build` → `npm run fonts` → `npm run build`(안 돌려도 글자는 깨지지 않고 조각만 더 받는다).
-- preload 는 첫 화면 제목 조각(`Pretendard-Bold.k0.woff2`, 시안 V2 제목 글꼴) 하나만. 첫 화면 JS·preload 글꼴 용량 상한은 `npm run check`가 검사한다(`scripts/check/budget.mjs`).
+- preload 는 첫 화면 제목 조각(`Pretendard-Bold.k0.woff2`, 시안 V2 제목 글꼴) 하나만. 첫 화면 JS·preload 글꼴 용량 상한, 렌더를 막는 CSS 용량, 첫 화면 제목 글자의 k0 포함, 통합 메인·센터 메인의 첫 화면 뒤 칸 그리기 미룸(`content-visibility: auto`)은 `npm run check`가 검사한다(`scripts/check/budget.mjs`, docs/09).
 - 이미지: `loading="lazy"`(첫 화면 제외), `width/height` 지정, WebP/AVIF. 정물 이미지는 `src/components/common/Picture.astro` 로 넣고, 원본(`images/source`)을 바꾸면 `npm run images`, 브랜드명·센터가 바뀌면 `npm run og`(공유 이미지). 배정은 `src/data/visuals.json`, 규칙은 docs/03 "이미지 사용 규칙". 첫 화면 이미지 용량 상한도 `npm run check` 가 검사한다.
 - 외부 스크립트 최소화. 지도는 "지도 열기" 링크(네이버/카카오맵)로 시작하고, 임베드는 탭 시 로드.
 - 접근성: 진짜 `<button>`, `<a href>`, `<label>`, 아이콘 버튼은 `aria-label`. (axe 로 검사됨)
@@ -71,6 +71,7 @@
 | `npm run verify` | `dist/`를 미리보기 서버로 띄워 `verify/routes.json`의 모든 경로를 폭 360·390·430·768·1024·1440에서 검사(가로 스크롤, 터치 44px, 입력 16px, axe, 콘솔 오류, 동작 줄이기 숨김, 섹션 id). 결과·캡처: `reports/verify/`. 일부만: `npm run verify -- --routes hub --widths 360` |
 | `npm run images` | `images/source` 원본 → `public/img` AVIF·WebP(srcset) + `src/data/image-manifest.json` (scripts/images.mjs) |
 | `npm run og` | 공유 미리보기 `public/og/*.jpg` 1200×630 (scripts/og.mjs, Playwright chromium 필요) |
+| `npm run lighthouse` | Lighthouse 모바일 5회 가운데 값(통합 메인·송도센터·글 페이지). 먼저 `node scripts/build-fake.mjs`. 결과 `reports/lighthouse/summary.md`. 빌드·verify 와 동시에 돌리지 않는다(docs/09 "측정 방법") |
 | `npm run placeholders` | 빌드 결과의 `[자리표시]`를 페이지별로 모아 `reports/placeholders.md`로 출력 |
 | `npm run check:ownership` | 현재 브랜치의 폴더 소유권 검사(CI와 같음) |
 | `node scripts/build-fake.mjs` | 시험 전용 가짜 Supabase([가짜] 글)로 빌드 — 정적 글 페이지가 생긴다. 그 뒤 `node --test src/components/posts/tests/posts.e2e.mjs`, `node --test src/components/center/tests/fake-data.test.mjs`. 실제 DB 에 닿지 않는다. 끝나면 `npm run build` 로 다시 빌드 |

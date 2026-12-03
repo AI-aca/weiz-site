@@ -63,6 +63,11 @@ jobs:
         run: node --test src/components/posts/tests/posts.e2e.mjs
       - name: 센터 가짜 데이터 시험
         run: node --test src/components/center/tests/fake-data.test.mjs
+      # Lighthouse 모바일(가짜 글 빌드, 3회 가운데 값). 러너마다 점수가 흔들려 실패 조건으로 쓰지 않고 기록만 남긴다
+      # (reports/lighthouse/summary.md — 아래 '결과 올리기' 아티팩트). 기준 측정은 한가한 PC 에서 npm run lighthouse(5회).
+      - name: Lighthouse 기록(실패로 치지 않음)
+        continue-on-error: true
+        run: npm run lighthouse -- --runs 3 --no-wait --label "CI ${{ github.event.pull_request.head.sha }}"
       - name: 예약 폼 시험
         run: |
           npx astro preview --host 127.0.0.1 --port 4374 &

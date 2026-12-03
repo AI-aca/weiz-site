@@ -325,9 +325,13 @@ function matchWeight(want, have) {
 /** usage 중 이 face 로 그려지는 글자(all 또는 fold) */
 function usedText(usage, face, kind) {
   const have = FACES.filter((f) => f.family === face.family && f.style === face.style).map((f) => f.weight);
+  // 그 스타일(italic) face 가 없는 이름이면 브라우저는 normal face 를 기울여(합성) 그린다 → normal face 의 글자로 센다.
+  // 예: 첫 화면 영문 라벨(Mathematics & Science, italic)은 'WEIZ Display' normal 로 그려지므로 k0 에 들어가야 한다(2026-12-03).
+  const styles = new Set(FACES.filter((f) => f.family === face.family).map((f) => f.style));
   let text = '';
   for (const [key, v] of Object.entries(usage.faces)) {
-    const [family, weight, style] = key.split('|');
+    const [family, weight, rawStyle] = key.split('|');
+    const style = styles.has(rawStyle) ? rawStyle : 'normal';
     if (family !== face.family || style !== face.style) continue;
     if (matchWeight(Number(weight), have) === face.weight) text += v[kind];
   }
@@ -347,7 +351,9 @@ function planSlices(face, cmap, usage, ks) {
   const slices = []; // 우선순위 높은 순(k0, s). 선언은 거꾸로 한다.
   if (face.preload) {
     const foldText = usedText(usage, face, 'fold');
-    const k0 = [...new Set([...foldText].map((c) => c.codePointAt(0)))].filter(has);
+    // 빈칸(U+0020)도 넣는다: 모을 때 공백을 지우므로 빠지는데, 빠지면 "수학과 과학," 의 빈칸 하나 때문에
+    // 첫 페인트 전에 s 조각(약 22KB)을 더 받는다(2026-12-03 측정).
+    const k0 = [...new Set([0x20, ...[...foldText].map((c) => c.codePointAt(0))])].filter(has);
     if (k0.length === 0) throw new Error(`${face.name}: 첫 화면 글자가 없습니다. fonts/usage.json 을 확인하세요.`);
     k0.forEach((c) => taken.add(c));
     slices.push({ id: 'k0', cps: k0 });
