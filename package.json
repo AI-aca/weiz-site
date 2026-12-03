@@ -21,7 +21,8 @@
     "placeholders": "node scripts/placeholders.mjs",
     "fonts": "node scripts/fonts.mjs",
     "images": "node scripts/images.mjs",
-    "og": "node scripts/og.mjs"
+    "og": "node scripts/og.mjs",
+    "lighthouse": "node scripts/lighthouse.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.119.2",
@@ -37,6 +38,7 @@
     "eslint-plugin-astro": "3.2.3",
     "fontverter": "2.1.0",
     "harfbuzzjs": "1.6.4",
+    "lighthouse": "12.8.2",
     "playwright": "1.65.1",
     "postcss-html": "2.0.1",
     "sharp": "0.35.6",
