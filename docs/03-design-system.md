@@ -59,7 +59,7 @@
 - 제목 글꼴을 본문과 다른 CSS 이름으로 둔 까닭: 같은 `'Pretendard'` 에 700 을 넣으면 본문의 굵기 짝짓기(600 → 700 등)가 바뀌고, 제목에서 400·500 을 요청한 자리가 가늘게 나온다. 시안처럼 제목 자리는 모두 Bold 로 보이게 했다.
 - 영문 장식(`Mathematics & Science`, `Songdo Center`, 번호 01…, `Plan/Do/Check/Action`)은 시안 V2 대로 Cormorant 대신 제목 글꼴(굵은 고딕). 이탤릭 자리는 브라우저가 기울여 그린다(시안과 같음).
 - 첫 화면 preload 는 `Pretendard-Bold.k0.woff2` 하나(7.7KB, 이전 `MaruBuri-SemiBold.k0` 14.7KB).
-- **MaruBuri·Cormorant Garamond 는 더 쓰지 않는다**: 조각(`public/fonts/subset`)과 preload 를 배포에서 뺐다. 원본(`fonts/source/MaruBuri-*`, `CormorantGaramond*`)과 라이선스 원문은 남겨 두었다(지울지는 원장님 결정 후).
+- **MaruBuri·Cormorant Garamond 는 더 쓰지 않는다**: 조각(`public/fonts/subset`)과 preload 를 배포에서 뺐다. 원본(`fonts/source/MaruBuri-*`, `CormorantGaramond*`)은 원장님 결정(2026-12-05)으로 지웠다(복구: git 이력). 라이선스 원문(`public/fonts/licenses`)은 남겨 두었다.
 - 라이선스: 프리텐다드 = SIL OFL 1.1(Bold 포함, 원문 `public/fonts/licenses/Pretendard-OFL.txt`). 이전에 쓰던 마루부리 = 네이버 나눔글꼴 라이선스, Cormorant = SIL OFL.
 
 ## 글자 크기 (모바일 → PC)
@@ -152,7 +152,7 @@
 - **정물 이미지**(황동 컴퍼스, 유리 기구, 종이 다면체 등, 미리 만든 AI 생성 이미지)만 쓴다. 사람·교실 사진, 무료 스톡 이미지 금지. 새 이미지가 필요하면 만들지 말고 목록으로 요청한다.
 - 시안 V2 부터 정물은 **네이비 배경**(어두운 청색 종이 위 황동·유리·흰 종이)이다. 흰 바탕 위에 어두운 사진이 놓이므로 사진 칸은 테두리·흐림 없이 또렷한 사각형으로 둔다. 네이비 칸(목표별 트랙·실적·푸터) 안에는 사진을 넣지 않는다(경계가 사라진다).
 - 정물은 **장식·분위기용**이다. alt 는 장식이면 빈 값, 내용을 전하는 자리면 보이는 그대로("네이비 바탕 위 유리 플라스크 두 개와 프리즘"). "우리 교실", "수업 모습"처럼 실제 장면인 것처럼 설명하지 않는다. 센터별 정물은 그 지역을 뜻하지 않는다.
-- 원본: `images/source/v2/*.jpg`(시안 V2, 재생성용, 배포 안 함). 디자인 A 원본 `images/source/*.jpg` 는 V2 원본이 아직 없는 자리의 임시본(시안 보정: 화이트밸런스 R·G·B 0.96·0.99·1.04, 대비 1.16)에만 쓴다 — 임시본은 `src/data/image-manifest.json` 에 `temporary: true` 로 표시되고 `npm run images` 끝에 목록이 나온다.
+- 원본: `images/source/v2/*.jpg`(시안 V2, 재생성용, 배포 안 함). 디자인 A 아이보리 원본(`images/source/*.jpg`)과 그것을 보정해 임시로 쓰던 경로는 원장님 결정(2026-12-05)으로 지웠다(복구: git 이력). V2 원본이 하나라도 없으면 `npm run images`·`npm run og` 는 없는 파일 이름을 알리고 멈춘다.
 - 배포본: `npm run images`(scripts/images.mjs)가 주제가 화면을 채우게 잘라 `public/img/{이름}-{폭}.avif·.webp` 와 `src/data/image-manifest.json` 을 만든다. 원본보다 크게 만들지 않는다(원본 최대 1376px).
 
 | 자리(이름) | 시안 V2 원본 |
@@ -167,7 +167,7 @@
 
 - 배정표: `src/data/visuals.json` — 센터별 첫 화면 정물(C1~C5), 글 분류별 기본 이미지(위 표), alt.
 - 첫 화면 정물만 `priority` + `ImagePreload`, 나머지는 lazy. 첫 화면 이미지 파일당 60KB 상한은 `npm run check`(성능 예산)가 검사한다(시안 V2 최대 35.2KB, 휴대폰 첫 화면 770px WebP — 네이비 사진은 아이보리보다 무늬가 많아 커졌다).
-- 공유 미리보기(og:image): `npm run og`(scripts/og.mjs)가 O1 정물 위에 브랜드명·한 줄을 제목 글꼴로 얹어 `public/og/default.jpg`(기본), `public/og/{센터}.jpg`(센터명) 1200×630 을 만든다. 네이비 O1 위에서는 흰 글자·골드 선(어두운 칸 토큰), V2 O1 이 아직 없을 때는 디자인 A O1 보정본 위에 네이비 글자. 글 페이지는 글의 대표 이미지(없으면 센터판·기본판). 브랜드명(`src/lib/site.ts` BRAND)이 바뀌면 다시 실행한다.
+- 공유 미리보기(og:image): `npm run og`(scripts/og.mjs)가 O1 정물 위에 브랜드명·한 줄을 제목 글꼴로 얹어 `public/og/default.jpg`(기본), `public/og/{센터}.jpg`(센터명) 1200×630 을 만든다. 네이비 O1 위에 흰 글자·골드 선(어두운 칸 토큰). 글 페이지는 글의 대표 이미지(없으면 센터판·기본판). 브랜드명(`src/lib/site.ts` BRAND)이 바뀌면 다시 실행한다.
 
 ## 사진 가이드 (원장님 촬영용)
 

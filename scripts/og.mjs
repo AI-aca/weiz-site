@@ -1,7 +1,7 @@
 /**
  * npm run og — 공유 미리보기 이미지(og:image, 1200×630)를 만든다.
  *
- * 바탕: images/source/v2/O1-share.jpg(시안 V2 네이비 정물, 없으면 images/source/O1-share.jpg 보정본). 그 위에 브랜드명과 한 줄을 사이트 글꼴(fonts/source 원본)로 얹는다.
+ * 바탕: images/source/v2/O1-share.jpg(시안 V2 네이비 정물, 없으면 오류로 멈춘다). 그 위에 브랜드명과 한 줄을 사이트 글꼴(fonts/source 원본)로 얹는다.
  * 브라우저(Playwright chromium)로 그려 찍으므로 한글 글꼴이 그대로 들어간다.
  *   public/og/default.jpg   — 통합(기본). 브랜드명 + "수학과 과학, 스스로 묻고 답을 찾습니다"
  *   public/og/{센터 id}.jpg — 센터 페이지. 브랜드명 + 센터명
@@ -13,8 +13,6 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import sharp from 'sharp';
-import { GRADE } from './images.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'public/og');
@@ -42,21 +40,13 @@ const FONTS = {
   'Pretendard-Medium.woff2': await dataUrl('fonts/source/Pretendard-Medium.woff2', 'font/woff2'),
 };
 const font = (file) => FONTS[file];
-// 바탕: 시안 V2 네이비 정물(images/source/v2/O1-share.jpg)이 있으면 그것에 흰 글자·골드 선(어두운 칸과 같은 토큰).
-// 아직 없으면 디자인 A 정물을 시안 V2 보정(scripts/images.mjs GRADE)으로 임시로 쓰고 네이비 글자.
+// 바탕: 시안 V2 네이비 정물(images/source/v2/O1-share.jpg)에 흰 글자·골드 선(어두운 칸과 같은 토큰).
+// 디자인 A 아이보리 정물로 대신 그리던 경로는 원장님 결정(2026-12-05)으로 원본과 함께 지웠다.
 const V2_BG = path.join(ROOT, 'images/source/v2/O1-share.jpg');
-const dark = existsSync(V2_BG);
-const bgBuf = dark
-  ? await readFile(V2_BG)
-  : await sharp(path.join(ROOT, 'images/source/O1-share.jpg'))
-      .recomb([[GRADE.wb[0], 0, 0], [0, GRADE.wb[1], 0], [0, 0, GRADE.wb[2]]])
-      .linear(GRADE.contrast, -(GRADE.contrast - 1) * 128)
-      .jpeg({ quality: 92 })
-      .toBuffer();
+if (!existsSync(V2_BG)) throw new Error('시안 V2 원본이 없습니다(images/source/v2): O1-share.jpg. 원본을 넣고 다시 실행하세요.');
+const bgBuf = await readFile(V2_BG);
 const bg = `data:image/jpeg;base64,${bgBuf.toString('base64')}`;
-const C = dark
-  ? { text: token('c-on-dark'), line: token('c-accent-soft'), sub: token('c-on-dark-muted') }
-  : { text: token('c-ink'), line: token('c-accent'), sub: token('c-body') };
+const C = { text: token('c-on-dark'), line: token('c-accent-soft'), sub: token('c-on-dark-muted') };
 
 function page({ title, sub }) {
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8"><style>
