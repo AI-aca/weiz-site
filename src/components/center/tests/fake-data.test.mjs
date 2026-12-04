@@ -57,11 +57,13 @@ after(async () => {
   server?.kill();
 });
 
-async function open(pathname, width = 390) {
+/** data: 브라우저 조회에 돌려줄 표. fail 이면 조회가 실패(500)한다. */
+async function open(pathname, width = 390, { data = DATA, fail = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR' });
   await context.route('**/rest/v1/**', (route) => {
     requests.push(route.request().method());
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(respond(route.request().url(), DATA)) });
+    if (fail) return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"fake failure"}' });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(respond(route.request().url(), data)) });
   });
   await context.route('**/fake/**', (route) => {
     const file = FAKE_FILES[new URL(route.request().url()).pathname];
@@ -82,7 +84,7 @@ async function open(pathname, width = 390) {
 async function scrollThrough(page, ready) {
   await page.waitForLoadState('load');
   for (const [id, fn] of ready) {
-    // 감춘 칸(빌드 때 자료 0건)은 화면 위치가 없으므로 스크롤하지 않고 조회 결과만 기다린다.
+    // 감춘 칸(빌드 때 실적 0건 등)은 화면 위치가 없으므로 스크롤하지 않고 조회 결과만 기다린다.
     if (await page.locator(`#${id}`).isVisible()) await page.locator(`#${id}`).scrollIntoViewIfNeeded();
     await page.waitForFunction(fn, undefined, { timeout: 10_000 });
   }
@@ -137,15 +139,125 @@ test('송도 메인: 실적·로드맵 탭·센터 이야기(최신 조회)·공
   }
 });
 
-test('산본 메인: 센터 이야기 0건 → 칸·칩 감춤, 공지사항은 통합 공지만', async () => {
-  const { page, errors, context } = await open('/sanbon/');
-  assert.equal(await page.locator('#stories').isHidden(), true);
-  assert.equal(await page.locator('[data-chip="stories"]').isHidden(), true);
-  await page.locator('#notice').scrollIntoViewIfNeeded();
+const EMPTY = '준비 중입니다';
+
+/** 칸이 보이고 제목이 그대로이며, 0건이면 '준비 중입니다'만(목록 감춤), 1건 이상이면 목록만 보이는지 확인한다. */
+async function assertSection(page, id, title, empty) {
+  assert.equal(await page.locator(`#${id}`).isVisible(), true, `#${id} 칸이 보여야 함`);
+  assert.equal(await page.locator(`#${id} h2`).textContent(), title);
+  assert.equal(await page.locator(`[data-chip="${id}"]`).isVisible(), true, `${id} 칩이 보여야 함`);
+  const note = page.locator(`#${id} [data-empty]`);
+  assert.equal(await note.isVisible(), empty, `#${id} '준비 중입니다' ${empty ? '보임' : '감춤'}`);
+  assert.equal(await note.textContent(), EMPTY);
+  assert.equal(await page.locator(`#${id} [data-list]`).isVisible(), !empty, `#${id} 목록 ${empty ? '감춤' : '보임'}`);
+}
+
+/** 칸 높이(첫 화면 뒤 칸은 content-visibility: auto 라 화면에 들어온 뒤 재야 실제 높이가 나온다). */
+async function sectionHeight(page, id) {
+  await page.locator(`#${id}`).scrollIntoViewIfNeeded();
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  return (await page.locator(`#${id}`).boundingBox())?.height ?? 0;
+}
+
+/** 칸 캡처: 화면에 들여 등장 모션(docs/10)이 끝난 뒤 찍는다. */
+async function shot(page, id, name) {
+  await page.locator(`#${id}`).scrollIntoViewIfNeeded();
   await page.waitForTimeout(1500);
-  assert.equal(await page.locator('#stories').isHidden(), true, '조회 뒤에도 0건이면 감춘 채여야 함');
-  assert.deepEqual(await page.locator('#notice [data-slot="title"]').allTextContents(), ['[가짜] 통합 공지']);
+  await page.locator(`#${id}`).screenshot({ path: path.join(SHOTS, name) });
+}
+
+/** 칸 근처로 옮겨 브라우저 조회가 끝나기를 기다린다(조회 결과가 같은 상태면 그대로 둔 채 시간만 준다). */
+async function nearAndWait(page, id, fn) {
+  await page.waitForLoadState('load');
+  await page.locator(`#${id}`).scrollIntoViewIfNeeded();
+  if (fn) await page.waitForFunction(fn, undefined, { timeout: 10_000 });
+  else await page.waitForTimeout(2500);
+}
+
+test('산본 메인: 센터 이야기 0건 → 칸·칩은 보이고 "준비 중입니다", 공지사항은 통합 공지만', async () => {
+  for (const width of [360, 1440]) {
+    const { page, errors, context } = await open('/sanbon/', width);
+    // 빌드 때 그린 상태: 센터 이야기 0건, 공지사항 1건(통합 공지)
+    await assertSection(page, 'stories', '센터 이야기', true);
+    await assertSection(page, 'notice', '공지사항', false);
+    await nearAndWait(page, 'stories');
+    await nearAndWait(page, 'notice');
+    await assertSection(page, 'stories', '센터 이야기', true);
+    assert.deepEqual(await page.locator('#notice [data-slot="title"]').allTextContents(), ['[가짜] 통합 공지']);
+    // 빈 칸이 지나치게 커지지 않는다(제목 + 한 줄).
+    const h = await sectionHeight(page, 'stories');
+    assert.ok(h > 0 && h < (width < 1024 ? 320 : 480), `빈 센터 이야기 칸 높이 ${h}px`);
+    await shot(page, 'stories', `sanbon-stories-empty-${width}.png`);
+    await shot(page, 'notice', `sanbon-notice-1-${width}.png`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('빌드 때 0건 → 브라우저 조회로 글이 생기면 "준비 중입니다"가 사라지고 글이 보인다', async () => {
+  const late = {
+    ...FAKE_TABLES.posts.find((p) => p.type === 'story' && p.center_id === 'songdo'),
+    id: 901,
+    center_id: 'sanbon',
+    pinned: false,
+    title: '[가짜] 산본 첫 이야기',
+  };
+  const data = { ...DATA, posts: [...DATA.posts, late] };
+  const { page, errors, context } = await open('/sanbon/', 360, { data });
+  await assertSection(page, 'stories', '센터 이야기', true);
+  await nearAndWait(page, 'stories', () => document.querySelector('#stories [data-empty]')?.hidden === true);
+  await assertSection(page, 'stories', '센터 이야기', false);
+  assert.deepEqual(await page.locator('#stories [data-slot="title"]').allTextContents(), ['[가짜] 산본 첫 이야기']);
+  assert.equal(await page.locator('#stories a[data-slot="link"]').first().getAttribute('href'), '/sanbon/stories/view/?no=901');
   assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('빌드 때 글 있음 → 브라우저 조회 0건이면 두 칸 모두 "준비 중입니다"(칸·칩 유지)', async () => {
+  const data = { ...DATA, posts: [] };
+  for (const width of [360, 1440]) {
+    const { page, errors, context } = await open('/songdo/', width, { data });
+    await assertSection(page, 'stories', '센터 이야기', false);
+    await assertSection(page, 'notice', '공지사항', false);
+    await nearAndWait(page, 'stories', () => document.querySelector('#stories [data-empty]')?.hidden === false);
+    await nearAndWait(page, 'notice', () => document.querySelector('#notice [data-empty]')?.hidden === false);
+    await assertSection(page, 'stories', '센터 이야기', true);
+    await assertSection(page, 'notice', '공지사항', true);
+    const h = await sectionHeight(page, 'notice');
+    assert.ok(h > 0 && h < (width < 1024 ? 420 : 480), `빈 공지사항 칸 높이 ${h}px`);
+    await shot(page, 'stories', `songdo-stories-empty-${width}.png`);
+    await shot(page, 'notice', `songdo-notice-empty-${width}.png`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('조회 실패 → 빌드 때 그린 대로(0건 칸은 "준비 중입니다", 글 있는 칸은 글)', async () => {
+  const { page, errors, context } = await open('/sanbon/', 360, { fail: true });
+  await nearAndWait(page, 'stories');
+  await nearAndWait(page, 'notice');
+  await assertSection(page, 'stories', '센터 이야기', true);
+  await assertSection(page, 'notice', '공지사항', false);
+  assert.deepEqual(await page.locator('#notice [data-slot="title"]').allTextContents(), ['[가짜] 통합 공지']);
+  // 조회 실패는 콘솔 오류로만 남고 페이지 오류(예외)는 없어야 한다.
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('글 목록 0건: 센터 이야기·공지사항·통합 공지 목록이 "준비 중입니다"', async () => {
+  const data = { ...DATA, posts: [] };
+  for (const pathname of ['/sanbon/stories/', '/songdo/notices/', '/notices/']) {
+    const { page, errors, context } = await open(pathname, 360, { data });
+    await page.locator('[data-status]:not([hidden])').waitFor({ timeout: 10_000 });
+    assert.equal(await page.locator('[data-status]').textContent(), EMPTY, pathname);
+    assert.equal(await page.locator('[data-list] > li').count(), 0, pathname);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  // 글이 있으면 문구가 없다.
+  const { page, context } = await open('/songdo/notices/', 360);
+  await page.locator('[data-list] > li').first().waitFor();
+  assert.equal(await page.locator('[data-status]').isHidden(), true);
   await context.close();
 });
 

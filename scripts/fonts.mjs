@@ -45,7 +45,7 @@ const CHUNK = { common: 500, rare: 1500, other: 800 };
  * 색·글꼴 시안 V2(원장님 결정 2026-12-01): 제목·번호·영문 장식은 Pretendard Bold 하나(CSS 이름 'WEIZ Display',
  * tokens.css 의 --f-display·--f-accent). 이 이름에는 700 face 하나만 있어 600·500 을 요청해도 모두 Bold 로 그려진다(시안과 같은 모양).
  * 본문 'Pretendard' 400·500 과 이름을 나눠, 본문 굵기 짝짓기(500 → 500)에 Bold 가 끼어들지 않게 했다.
- * MaruBuri·Cormorant Garamond 는 V2 에서 쓰지 않아 조각을 만들지 않는다(원본은 fonts/source 에 남아 있다).
+ * MaruBuri·Cormorant Garamond 는 V2 에서 쓰지 않아 조각을 만들지 않는다(원본은 원장님 결정 2026-12-05 로 지웠다, git 이력에 있다).
  * 가변 글꼴(axes)·라틴 전용(script: 'latin') 처리는 다시 쓸 때를 위해 남겨 둔다.
  */
 const FACES = [

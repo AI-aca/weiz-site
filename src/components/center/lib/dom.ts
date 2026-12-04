@@ -49,12 +49,12 @@ export function whenNear(el: Element, run: () => void, margin = '400px 0px'): vo
 }
 
 /**
- * 글이 없는 칸은 감춘다(빈 안내 문구를 크게 보여 주지 않음). 칩 띠의 같은 id 칩도 함께 감추거나 보인다
- * (칩 마크업은 공용 CenterHeader 의 [data-chip], 빌드 때 상태는 CenterLayout 의 hiddenChips).
+ * 글 칸(센터 이야기·공지사항)의 빈 상태: 글이 0건이면 목록([data-list])을 감추고 '준비 중입니다'([data-empty])를 보인다.
+ * 칸과 칩은 감추지 않는다(원장님 결정 2026-12-05: 항상 보이고 '준비 중입니다' 표시).
  */
-export function showSection(section: HTMLElement, shown: boolean): void {
-  section.hidden = !shown;
-  const chip = document.querySelector<HTMLElement>(`[data-center-chips] [data-chip="${section.id}"]`);
-  const item = chip?.closest('li');
-  if (item) item.hidden = !shown;
+export function showEmpty(section: HTMLElement, empty: boolean): void {
+  const list = section.querySelector<HTMLElement>('[data-list]');
+  const note = section.querySelector<HTMLElement>('[data-empty]');
+  if (list) list.hidden = empty;
+  if (note) note.hidden = !empty;
 }

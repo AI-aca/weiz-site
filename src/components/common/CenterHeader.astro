@@ -4,8 +4,8 @@
  * ‹(통합 메인으로) · WEIZ + 센터명 ▾(5개 센터 목록 펼침) · [상담 예약]
  * 아래 48px 칩 띠(가로 스크롤). 칩은 /{센터}/#섹션 링크라 하위 페이지에서도 그대로 동작한다.
  *
- * 글이 없어 감춘 섹션의 칩은 hiddenChips 로 감춘다(빌드 시점 기준). 센터 메인은 브라우저에서 최신 글을 조회한 뒤
- * 칩의 감춤 상태를 다시 맞춘다(src/components/center/lib/dom.ts showSection).
+ * 칩은 항상 모두 보인다. 글이 0건인 칸(센터 이야기·공지사항)도 칸에 '준비 중입니다'를 보이므로 칩을 감추지 않는다
+ * (원장님 결정 2026-12-05).
  *
  * 현재 섹션 강조(IntersectionObserver)는 T2 가 맡는다.
  * 칩에 data-chip="{섹션 id}" 가 있으니 해당 칩에 aria-current="true" 를 붙이면 강조 스타일이 적용된다.
@@ -16,11 +16,9 @@ import { BRAND, CENTER_CHIPS, centerPath } from '../../lib/site';
 interface Props {
   center: Pick<Center, 'id' | 'name'>;
   centers: readonly Pick<Center, 'id' | 'name'>[];
-  /** 감출 칩 id(글이 없는 칸) */
-  hiddenChips?: readonly string[];
 }
 
-const { center, centers, hiddenChips = [] } = Astro.props;
+const { center, centers } = Astro.props;
 const base = centerPath(center.id);
 const listId = `center-switch-${center.id}`;
 ---
@@ -70,7 +68,7 @@ const listId = `center-switch-${center.id}`;
     <ul class="container" data-center-chips>
       {
         CENTER_CHIPS.map((chip) => (
-          <li hidden={hiddenChips.includes(chip.id)}>
+          <li>
             <a href={`${base}#${chip.id}`} data-chip={chip.id}>
               {chip.label}
             </a>
