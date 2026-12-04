@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
-import { MANAGER, OWNER, ROOT, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
+import { MANAGER, OWNER, ROOT, api, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
 import { inspect, photo } from './fixtures.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'editor', 'after');
@@ -302,7 +302,7 @@ async function main() {
       await checkScreen(page, '글 목록 1440', 1440);
       for (const width of [360, 1440]) {
         const login = await newPage(width, { height: 800 });
-        await login.route(/supabase\.co/, (r) => r.fulfill({ json: {} }));
+        await login.route(api(), (r) => r.fulfill({ json: {} }));
         await login.goto(`${BASE}/admin/login/`);
         const box = await login.locator('[data-login-form]').boundingBox();
         if (width === 1440) {

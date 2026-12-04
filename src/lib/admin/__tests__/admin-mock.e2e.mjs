@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
-import { CENTERS, MANAGER, OWNER, ROOT, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
+import { CENTERS, MANAGER, OWNER, ROOT, api, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
 const PORT = Number(process.env.ADMIN_MOCK_PORT ?? 4405);
@@ -160,8 +160,8 @@ async function main() {
     await scenario('admins 행이 없으면 권한 없음', async () => {
       const page = await newPage();
       await mock(page, ref, { admin: { ...MANAGER, id: 'no-row' } });
-      await page.unroute(/\.supabase\.co\/rest\/v1\//);
-      await page.route(/\.supabase\.co\/rest\/v1\//, (route) => route.fulfill({ json: [] }));
+      await page.unroute(api('rest'));
+      await page.route(api('rest'), (route) => route.fulfill({ json: [] }));
       await page.goto(`${BASE}/admin/`);
       await page.getByText('권한이 없습니다').waitFor();
     });

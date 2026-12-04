@@ -13,11 +13,26 @@ import { AxeBuilder } from '@axe-core/playwright';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 
+let origin = null;
+
+/**
+ * 빌드에 들어간 Supabase 주소: 환경변수 PUBLIC_SUPABASE_URL(CI 의 가짜 글 빌드 주소 등), 없으면 .env.
+ * 세션 열쇠 이름(sb-{ref}-auth-token)과 가로챌 주소를 맞추는 데만 쓴다. 이 주소로 실제 요청은 가지 않는다(모두 가로챔).
+ */
 export async function supabaseRef() {
-  const env = await readFile(path.join(ROOT, '.env'), 'utf8').catch(() => '');
-  const url = /^PUBLIC_SUPABASE_URL=(.+)$/m.exec(env)?.[1]?.trim();
-  if (!url) throw new Error('.env 에 PUBLIC_SUPABASE_URL 이 없습니다. 이 시험은 Supabase 주소가 들어간 빌드가 필요합니다.');
+  const fromEnv = process.env.PUBLIC_SUPABASE_URL?.trim();
+  const env = fromEnv ? '' : await readFile(path.join(ROOT, '.env'), 'utf8').catch(() => '');
+  const url = fromEnv || /^PUBLIC_SUPABASE_URL=(.+)$/m.exec(env)?.[1]?.trim();
+  if (!url) throw new Error('PUBLIC_SUPABASE_URL(환경변수 또는 .env)이 없습니다. 이 시험은 Supabase 주소가 들어간 빌드가 필요합니다.');
+  origin = new URL(url).origin;
   return new URL(url).hostname.split('.')[0];
+}
+
+/** 가짜로 답할 Supabase 주소: part(auth · rest · storage · functions)의 요청, 없으면 전부. supabaseRef() 뒤에 쓴다. */
+export function api(part) {
+  if (!origin) throw new Error('supabaseRef() 를 먼저 부르세요.');
+  const prefix = `${origin}/${part ? `${part}/v1/` : ''}`;
+  return (url) => url.href.startsWith(prefix);
 }
 
 export async function startPreview(port) {
@@ -82,14 +97,14 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [`sb-${ref}-auth-token`, JSON.stringify(session)]);
   }
 
-  await page.route(/\.supabase\.co\/auth\/v1\//, (route) => {
+  await page.route(api('auth'), (route) => {
     const url = new URL(route.request().url());
     if (url.pathname.endsWith('/user')) return route.fulfill({ json: fakeSession(admin).user });
     if (url.pathname.endsWith('/logout')) return route.fulfill({ status: 204, body: '' });
     return route.fulfill({ json: fakeSession(admin) });
   });
 
-  await page.route(/\.supabase\.co\/rest\/v1\//, async (route) => {
+  await page.route(api('rest'), async (route) => {
     const req = route.request();
     const url = new URL(req.url());
     const table = url.pathname.split('/').pop();
@@ -132,7 +147,7 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     return route.fulfill({ json: rows, headers: { 'content-range': `0-${Math.max(rows.length - 1, 0)}/${rows.length}` } });
   });
 
-  await page.route(/\.supabase\.co\/storage\/v1\//, async (route) => {
+  await page.route(api('storage'), async (route) => {
     const req = route.request();
     const url = new URL(req.url());
     const pathname = decodeURIComponent(url.pathname);
@@ -151,7 +166,7 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     return route.fulfill({ json: { Key: pathname.split('/object/')[1] ?? '' } });
   });
 
-  await page.route(/\.supabase\.co\/functions\/v1\//, async (route) => {
+  await page.route(api('functions'), async (route) => {
     const req = route.request();
     const body = JSON.parse(req.postData() ?? '{}');
     log.push({ method: 'FN', table: 'invite-admin', search: '', body });
