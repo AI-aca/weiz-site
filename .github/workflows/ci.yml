@@ -1,5 +1,6 @@
-# PR 마다 실행: 폴더 소유권 → 정적 검사 → 빌드 → 빌드 결과 검사 → 화면 검사(verify)
-# 결과(verify 캡처·보고서, 자리표시 목록)는 실행 페이지의 Artifacts 에서 받는다.
+# PR 마다 실행: 폴더 소유권 → 정적 검사 → 빌드 → 빌드 결과 검사 → 화면 검사(verify) → 품질 채점(기계 칸, docs/18)
+# 결과(verify 캡처·보고서, 자리표시 목록, 품질 채점 reports/quality)는 실행 페이지의 Artifacts 에서 받는다.
+# 각 단계를 scripts/quality/record.mjs 로 감싸 시험별 결과를 reports/quality/runs 에 남긴다(종료 코드는 그대로).
 name: CI
 
 on:
@@ -45,31 +46,42 @@ jobs:
         run: npx playwright install --with-deps chromium
       # 비밀값 없이 빌드한다(centers 는 폴백 JSON). PR 에서 실제 DB 를 읽지 않는다.
       - name: 빌드
-        run: npm run build
+        run: node scripts/quality/record.mjs build -- npm run build
       - name: 정적 검사 + 빌드 결과 검사
-        run: npm run check && node scripts/check/run.mjs --require-dist
+        run: |
+          node scripts/quality/record.mjs check-types -- npm run check:types
+          node scripts/quality/record.mjs check-style -- npm run check:style
+          node scripts/quality/record.mjs check-lint -- npm run check:lint
+          node scripts/quality/record.mjs check-rules -- node scripts/check/run.mjs --require-dist
+          node scripts/quality/record.mjs check-selftest -- npm run check:selftest
+      - name: 품질 정적 점검(내부 링크 · 금지 문구 · 본사 실적 · 비밀 키 · 동의 제약)
+        run: node scripts/quality/static-probe.mjs
       - name: 화면 검사
-        run: npm run verify
+        run: node scripts/quality/record.mjs verify -- npm run verify
       - name: 자리표시 목록
         if: always()
         run: npm run placeholders
+      - name: 디자인 점검(360 · 1440, 토큰 밖 색 · 글꼴 · 제목 위계 · 모서리 · 장식)
+        run: node scripts/quality/design-probe.mjs
+      - name: 품질 채점 자가 시험
+        run: npm run score:selftest
       # 가짜 응답 브라우저 시험: 시험 전용 가짜 Supabase(verify/fake-postgrest.mjs, 읽기만)를 띄워 [가짜] 글로 다시 빌드한다.
       # 실제 DB 에 닿지 않는다. 가짜 글의 정적 글 페이지가 생긴다. 위 검사가 쓴 dist 를 덮으므로 자리표시 목록 뒤에 둔다.
       - name: 가짜 응답 시험용 빌드
         run: node scripts/build-fake.mjs
       - name: 단위 시험(조사 · 글 규칙 · 본문 표시 · 글쓰기 서식 · 배포 주소 검사 · 다시 빌드 판단)
-        run: node --test src/lib/__tests__/josa.test.ts src/lib/__tests__/posts.test.ts src/lib/admin/__tests__/editor.test.ts scripts/check/site-url.test.mjs supabase/functions/rebuild-site/decide.test.ts
+        run: node scripts/quality/record.mjs unit -- node --test src/lib/__tests__/josa.test.ts src/lib/__tests__/posts.test.ts src/lib/admin/__tests__/editor.test.ts scripts/check/site-url.test.mjs supabase/functions/rebuild-site/decide.test.ts
       - name: 글 화면 시험(목록 · 글 페이지 · 대체 주소 · RSS)
-        run: node --test src/components/posts/tests/posts.e2e.mjs
+        run: node scripts/quality/record.mjs posts-e2e -- node --test src/components/posts/tests/posts.e2e.mjs
       - name: 센터 가짜 데이터 시험
-        run: node --test src/components/center/tests/fake-data.test.mjs
+        run: node scripts/quality/record.mjs center-fake -- node --test src/components/center/tests/fake-data.test.mjs
       # 관리자 화면 · 글쓰기 가짜 응답 시험: 가짜 글 빌드의 Supabase 주소로 가는 요청을 Playwright 가 모두 가로채 답한다(로그인·저장·사진 올리기 흉내).
       - name: 관리자 · 글쓰기 시험(가짜 응답)
         env:
           PUBLIC_SUPABASE_URL: http://127.0.0.1:54329
         run: |
-          node src/lib/admin/__tests__/admin-mock.e2e.mjs
-          node src/lib/admin/__tests__/editor.e2e.mjs
+          node scripts/quality/record.mjs admin-mock -- node src/lib/admin/__tests__/admin-mock.e2e.mjs
+          node scripts/quality/record.mjs editor-e2e -- node src/lib/admin/__tests__/editor.e2e.mjs
       # Lighthouse 모바일(가짜 글 빌드, 3회 가운데 값). 러너마다 점수가 흔들려 실패 조건으로 쓰지 않고 기록만 남긴다
       # (reports/lighthouse/summary.md — 아래 '결과 올리기' 아티팩트). 기준 측정은 한가한 PC 에서 npm run lighthouse(5회).
       - name: Lighthouse 기록(실패로 치지 않음)
@@ -79,7 +91,13 @@ jobs:
         run: |
           npx astro preview --host 127.0.0.1 --port 4374 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:4374/ > /dev/null && break; sleep 0.5; done
-          WEIZ_BASE=http://127.0.0.1:4374 node --test src/components/forms/tests/forms.e2e.ts
+          WEIZ_BASE=http://127.0.0.1:4374 node scripts/quality/record.mjs forms-e2e -- node --test src/components/forms/tests/forms.e2e.ts
+      # 품질 채점(docs/18): 기계로 잴 수 있는 칸만 채점한다. 판단 칸(검수 파일)이 없으므로 대부분 '판정 보류'로 나오고,
+      # 실패 조건은 기계로 찾은 즉시 불합격(F2 비밀 키 · F4 동의 제약 · F5 본사 실적 · F6 360px 가로 스크롤/기능 막힘)뿐이다.
+      # 위 Lighthouse(3회)는 5회 가운데 값이 아니라 속도 칸은 미채점 — 러너마다 흔들려 실패 조건으로 쓰지 않는다.
+      - name: 품질 채점(기계 칸, 결과 reports/quality/score.md)
+        if: always()
+        run: npm run score -- --ci
       - name: 결과 올리기
         if: always()
         uses: actions/upload-artifact@v7

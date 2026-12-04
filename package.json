@@ -22,7 +22,10 @@
     "fonts": "node scripts/fonts.mjs",
     "images": "node scripts/images.mjs",
     "og": "node scripts/og.mjs",
-    "lighthouse": "node scripts/lighthouse.mjs"
+    "lighthouse": "node scripts/lighthouse.mjs",
+    "score": "node scripts/quality/score.mjs",
+    "score:collect": "node scripts/quality/collect.mjs",
+    "score:selftest": "node --test scripts/quality/tests/facts.test.mjs scripts/quality/tests/post-score.test.mjs scripts/quality/tests/score.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.119.2",
