@@ -1,0 +1,327 @@
+/**
+ * 글쓰기 도구 가짜 응답 시험(실제 DB·보관함에 쓰지 않는다. 도구는 mock.mjs).
+ * 사진 여러 장(줄이기 · 방향 · 메타데이터 · 순서 · 빼기 · 대표 · 설명 · 실패 다시 시도) · 서식 버튼 · 자동 보관(새로고침 뒤 이어 쓰기) ·
+ * 미리보기(방문자 화면 iframe) · 키보드가 올라왔을 때 버튼 줄 · 권한별 선택지 · 목록 상태 표시 · 로그인 화면 폭.
+ *
+ * 실행: npm run build 후  node src/lib/admin/__tests__/editor.e2e.mjs
+ * 조건: .env 에 PUBLIC_SUPABASE_URL(빌드에 들어간 주소의 세션 키 이름을 맞추기 위해)
+ * 결과 캡처: reports/editor/after/*.png
+ */
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { chromium } from 'playwright';
+import { MANAGER, OWNER, ROOT, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
+import { inspect, photo } from './fixtures.mjs';
+
+const OUT = path.join(ROOT, 'reports', 'editor', 'after');
+const PORT = Number(process.env.EDITOR_MOCK_PORT ?? 4406);
+const BASE = `http://127.0.0.1:${PORT}`;
+
+const ROWS = [
+  { id: 7, type: 'story', center_id: 'songdo', category: '행사', title: '[가짜] 발행된 글', status: 'published', pinned: true, published_at: '2026-11-20T00:00:00Z', updated_at: '2026-11-21T00:00:00Z', body: '본문', images: [], attachments: [], cover_url: null, consent_confirmed: false },
+  { id: 8, type: 'story', center_id: 'songdo', category: '수업 모습', title: '[가짜] 임시저장 글', status: 'draft', pinned: false, published_at: null, updated_at: '2026-11-22T00:00:00Z', body: '쓰는 중', images: [], attachments: [], cover_url: null, consent_confirmed: false },
+];
+
+const results = [];
+async function scenario(name, fn) {
+  try {
+    await fn();
+    results.push({ name, ok: true });
+    console.log(`✓ ${name}`);
+  } catch (err) {
+    results.push({ name, ok: false, err });
+    console.error(`✗ ${name}\n  ${err.stack ?? err}`);
+  }
+}
+
+/** 전체 길이 캡처: 아래에 붙은 버튼 줄은 캡처에서만 제자리(맨 아래)에 둔다(전체 캡처에서 sticky 가 가운데에 찍히지 않게). */
+async function fullShot(page, name) {
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    document.querySelector('[data-post-actions]')?.style.setProperty('position', 'static');
+  });
+  await page.screenshot({ path: path.join(OUT, name), fullPage: true });
+  await page.evaluate(() => document.querySelector('[data-post-actions]')?.style.removeProperty('position'));
+}
+
+const body = (page) => page.getByLabel('본문', { exact: true });
+const select = async (page, start, end) => body(page).evaluate((el, [s, e]) => el.setSelectionRange(s, e), [start, end]);
+
+async function main() {
+  const ref = await supabaseRef();
+  await mkdir(OUT, { recursive: true });
+  const big = await photo();
+  const server = await startPreview(PORT);
+  const browser = await chromium.launch();
+  const newPage = async (width, { height = 844, init } = {}) => {
+    const mobile = width < 1024;
+    const context = await browser.newContext({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile, locale: 'ko-KR' });
+    const page = await context.newPage();
+    if (init) await page.addInitScript(init);
+    page.on('pageerror', (e) => console.error(`  [pageerror] ${e.message}`));
+    page.on('dialog', (d) => d.accept());
+    return page;
+  };
+
+  try {
+    for (const width of [360, 1440]) {
+      await scenario(`${width}px 사진 3장 한 번에 → 1600px WebP · 방향 · 메타데이터 없음 → 순서 · 대표 · 빼기 · 서식 → 미리보기 → 발행`, async () => {
+        const page = await newPage(width);
+        const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+        await page.goto(`${BASE}/admin/stories/#new`);
+        await page.getByLabel('제목').fill('[가짜] 사진 여러 장 글');
+        await page.getByLabel('분류').selectOption('수업 모습');
+        await fullShot(page, `new-${width}.png`);
+
+        // 서식 버튼: 소제목 → 굵게 → 목록 → 링크(틀린 주소는 거절)
+        await body(page).fill('수업 소개');
+        await page.locator('[data-format="heading"]').click();
+        assert.equal(await body(page).inputValue(), '## 수업 소개');
+        await body(page).press('End');
+        await body(page).pressSequentially('\n\n오늘은 실험');
+        const v = await body(page).inputValue();
+        await select(page, v.length - 2, v.length);
+        await page.locator('[data-format="bold"]').click();
+        assert.match(await body(page).inputValue(), /오늘은 \*\*실험\*\*$/);
+        await body(page).press('End');
+        await body(page).pressSequentially('\n\n준비물\n공책');
+        const w = await body(page).inputValue();
+        await select(page, w.indexOf('준비물'), w.length);
+        await page.locator('[data-format="bullet"]').click();
+        assert.match(await body(page).inputValue(), /- 준비물\n- 공책$/);
+        await body(page).press('End');
+        await body(page).pressSequentially('\n\n');
+        await page.locator('[data-format="link"]').click();
+        await page.getByLabel('링크로 보일 글자').fill('센터 블로그');
+        await page.getByLabel('주소').fill('javascript:alert(1)');
+        await page.locator('[data-link-insert]').click();
+        await page.getByText('주소를 확인하세요').waitFor();
+        await page.getByLabel('주소').fill('example.com/blog');
+        await page.locator('[data-link-insert]').click();
+        assert.match(await body(page).inputValue(), /\[센터 블로그\]\(https:\/\/example\.com\/blog\)/);
+
+        // 사진 3장을 한 번에
+        await page.locator('[data-photo-input]').setInputFiles([1, 2, 3].map((i) => ({ name: `IMG_000${i}.jpg`, mimeType: 'image/jpeg', buffer: big })));
+        await page.getByText('사진 올리는 중', { exact: false }).waitFor();
+        await page.getByText('사진 3장', { exact: true }).waitFor({ timeout: 30_000 });
+        const uploads = [...log.files.values()];
+        assert.equal(uploads.length, 3);
+        for (const up of uploads) {
+          assert.match(up.path, /^songdo\/posts\/\d{4}\/[0-9a-f-]+\.webp$/, up.path);
+          const info = await inspect(up.bytes);
+          assert.equal(info.format, 'webp');
+          assert.deepEqual([info.width, info.height], [1200, 1600], '세로 사진(EXIF 방향 6)이 긴 변 1600px 세로로');
+          assert.equal(info.exif, false, '위치 정보 등 EXIF 가 남았습니다');
+          assert.ok(info.topLeft[2] > 150 && info.topLeft[0] < 60, `왼쪽 위가 파랑이어야(돌려 그림): ${info.topLeft}`);
+          assert.ok(info.bytes < big.length, '줄인 파일이 원본보다 큽니다');
+        }
+        for (const n of [1, 2, 3]) await page.getByLabel(`${n}번 사진 설명`).fill(`[가짜] 사진 ${n}`);
+
+        // 본문에 1·3번 넣기 → 3번을 앞으로 → 번호가 따라 바뀐다
+        await body(page).press('End');
+        await page.locator('.adm-photo').nth(0).locator('[data-insert]').click();
+        await page.locator('.adm-photo').nth(2).locator('[data-insert]').click();
+        assert.match(await body(page).inputValue(), /\[이미지 1\]\n\[이미지 3\]\n?$/);
+        await page.getByRole('button', { name: '3번 사진 앞으로' }).click();
+        assert.match(await body(page).inputValue(), /\[이미지 1\]\n\[이미지 2\]\n?$/, '순서를 바꾸면 본문 번호도 바뀐다');
+        // 2번(원래 3번) 대표로, 3번(원래 2번) 빼기
+        await page.locator('.adm-photo').nth(1).locator('[data-cover]').click();
+        await page.locator('.adm-photo--cover').waitFor();
+        await page.locator('.adm-photo').nth(2).locator('[data-remove]').click();
+        assert.equal(await page.locator('.adm-photo').count(), 2);
+        await fullShot(page, `photos-${width}.png`);
+        await checkScreen(page, `글쓰기 사진 ${width}`, width);
+
+        // 미리보기: 방문자 글 페이지와 같은 틀(iframe)
+        await page.getByRole('button', { name: '미리보기' }).click();
+        const frame = page.frameLocator('[data-preview-frame]');
+        await frame.locator('h1', { hasText: '[가짜] 사진 여러 장 글' }).waitFor();
+        await frame.locator('.post-body h2', { hasText: '수업 소개' }).waitFor();
+        assert.equal(await frame.locator('.post-body').first().locator('figure').count(), 2, '본문 안 사진 2장');
+        assert.equal(await frame.locator('.post-body a', { hasText: '센터 블로그' }).getAttribute('href'), 'https://example.com/blog');
+        await page.waitForTimeout(800);
+        await page.screenshot({ path: path.join(OUT, `preview-${width}.png`) });
+        await page.getByRole('button', { name: '닫기' }).click();
+
+        await page.getByRole('button', { name: '발행', exact: true }).click();
+        await page.getByText('발행했습니다.', { exact: false }).waitFor();
+        const post = log.find((l) => l.method === 'POST' && l.table === 'posts').body;
+        assert.equal(post.images.length, 2);
+        assert.deepEqual(post.images.map((i) => i.alt), ['[가짜] 사진 1', '[가짜] 사진 3']);
+        assert.equal(post.cover_url, post.images[1].url);
+        assert.deepEqual([post.images[0].width, post.images[0].height], [1200, 1600]);
+        assert.match(post.body, /\[이미지 1\]\n\[이미지 2\]$/);
+        assert.equal(post.center_id, 'songdo');
+        // 뺀 사진 파일은 저장 뒤 보관함에서 지운다
+        assert.equal(log.filter((l) => l.table === 'storage' && l.method === 'DELETE').length, 1);
+      });
+    }
+
+    await scenario('사진 올리기 실패 → 실패 표시 · 나머지는 계속 → [다시 시도]로 성공', async () => {
+      const page = await newPage(390);
+      let fails = 1;
+      const log = await mock(page, ref, {
+        admin: MANAGER,
+        tables: { posts: [] },
+        storage: (req) => (req.method() === 'POST' && fails-- > 0 ? { status: 500, json: { statusCode: '500', error: 'fail', message: 'Internal error' } } : null),
+      });
+      await page.goto(`${BASE}/admin/stories/#new`);
+      await page.locator('[data-photo-input]').setInputFiles([1, 2].map((i) => ({ name: `p${i}.jpg`, mimeType: 'image/jpeg', buffer: big })));
+      await page.getByText('1장을 올리지 못했습니다', { exact: false }).waitFor({ timeout: 30_000 });
+      assert.equal(await page.locator('.adm-photo[data-status="ready"]').count(), 1);
+      await page.locator('.adm-photo[data-status="failed"]').getByText('실패:', { exact: false }).waitFor();
+      await page.screenshot({ path: path.join(OUT, 'photo-retry-390.png'), fullPage: true });
+      await page.getByRole('button', { name: '다시 시도' }).click();
+      await page.getByText('사진 2장', { exact: true }).waitFor({ timeout: 30_000 });
+      assert.equal(log.files.size, 2);
+    });
+
+    await scenario('자동 보관: 새로고침(창 닫기 흉내) 뒤 [이어 쓰기]로 돌아옴 · 저장하면 보관본 지움 · 목록에 표시', async () => {
+      const page = await newPage(390);
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: structuredClone(ROWS) } });
+      await page.goto(`${BASE}/admin/stories/#new`);
+      await page.getByLabel('제목').fill('[가짜] 쓰다 만 글');
+      await body(page).fill('전화가 와서 멈춘 글');
+      await page.getByText('이 기기에 자동 보관', { exact: false }).waitFor();
+      await page.reload();
+      await page.locator('[data-restore]').waitFor();
+      await page.locator('[data-restore-use]').click();
+      assert.equal(await page.getByLabel('제목').inputValue(), '[가짜] 쓰다 만 글');
+      assert.equal(await body(page).inputValue(), '전화가 와서 멈춘 글');
+
+      // 목록에 "쓰던 새 글"
+      await page.goto(`${BASE}/admin/stories/`);
+      await page.locator('[data-local-new]').waitFor();
+      await page.getByText('[가짜] 발행된 글').waitFor();
+      assert.equal(await page.locator('[data-status="published"] .adm-badge--on').count(), 1);
+      assert.equal(await page.locator('[data-status="draft"] .adm-badge--draft').count(), 1);
+      await page.screenshot({ path: path.join(OUT, 'list-390.png'), fullPage: true });
+      await checkScreen(page, '글 목록 390', 390);
+
+      // 이어 쓰기 → 임시저장(서버) → 보관본 지움
+      await page.locator('[data-local-new] a').click();
+      await page.locator('[data-restore-use]').click();
+      await page.getByLabel('분류').selectOption('행사');
+      await page.getByRole('button', { name: '임시저장' }).click();
+      await page.getByText('임시저장했습니다.', { exact: false }).waitFor();
+      const post = log.find((l) => l.method === 'POST' && l.table === 'posts').body;
+      assert.equal(post.status, 'draft');
+      assert.equal(post.title, '[가짜] 쓰다 만 글');
+      const left = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('weiz.admin.draft')));
+      assert.deepEqual(left, [], '저장 뒤에도 보관본이 남았습니다');
+    });
+
+    await scenario('발행된 글 고치다 나가면 확인 · 다시 열면 [버리기]로 서버 글 그대로', async () => {
+      const page = await newPage(390);
+      await mock(page, ref, { admin: MANAGER, tables: { posts: structuredClone(ROWS) } });
+      await page.goto(`${BASE}/admin/stories/#edit-7`);
+      await body(page).fill('고치는 중');
+      await page.getByText('이 기기에 자동 보관', { exact: false }).waitFor();
+      await page.getByRole('link', { name: '← 목록으로' }).click();
+      await page.getByText('[가짜] 임시저장 글').waitFor();
+      assert.equal(await page.locator('[data-post-id="7"] .adm-badge--local').count(), 1, '목록에 기기 보관 표시');
+      await page.goto(`${BASE}/admin/stories/#edit-7`);
+      await page.locator('[data-restore-drop]').click();
+      await page.locator('[data-restore]').waitFor({ state: 'detached' });
+      assert.equal(await body(page).inputValue(), '본문');
+    });
+
+    await scenario('키보드가 올라오면 저장 버튼 줄이 보이는 영역 아래에 붙는다(visualViewport 흉내)', async () => {
+      const init = () => {
+        const target = new EventTarget();
+        const vv = { height: innerHeight, width: innerWidth, offsetTop: 0, offsetLeft: 0, scale: 1 };
+        for (const k of ['addEventListener', 'removeEventListener', 'dispatchEvent']) vv[k] = target[k].bind(target);
+        Object.defineProperty(window, 'visualViewport', { get: () => vv, configurable: true });
+        window.__kb = (px) => {
+          vv.height = innerHeight - px;
+          target.dispatchEvent(new Event('resize'));
+        };
+      };
+      const page = await newPage(360, { height: 740, init });
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+      await page.goto(`${BASE}/admin/stories/#new`);
+      await body(page).focus();
+      await page.evaluate(() => window.__kb(320));
+      const bar = page.locator('[data-post-actions]');
+      const box = await bar.boundingBox();
+      assert.ok(box.y + box.height <= 740 - 320 + 1, `버튼 줄 아래 끝 ${Math.round(box.y + box.height)}px 이 키보드(420px 부터)에 가려짐`);
+      await page.screenshot({ path: path.join(OUT, 'keyboard-360.png') });
+      await page.evaluate(() => window.__kb(0));
+      const after = await bar.boundingBox();
+      assert.ok(after.y + after.height <= 740 + 1 && after.y + after.height > 700);
+    });
+
+    await scenario('권한별 선택지: 센터 관리자 공지는 센터 칸 없음 · 통합 관리자 공지는 통합 포함 · 센터 이야기는 통합 없음', async () => {
+      const manager = await newPage(390);
+      await mock(manager, ref, { admin: MANAGER, tables: { posts: [] } });
+      await manager.goto(`${BASE}/admin/notices/#new`);
+      await manager.getByLabel('제목').waitFor();
+      assert.equal(await manager.getByLabel('센터', { exact: true }).count(), 0);
+
+      const owner = await newPage(390);
+      await mock(owner, ref, { admin: OWNER, tables: { posts: [] } });
+      await owner.goto(`${BASE}/admin/notices/#new`);
+      await owner.getByLabel('센터', { exact: true }).waitFor();
+      const opts = await owner.getByLabel('센터', { exact: true }).locator('option').allTextContents();
+      assert.ok(opts[0].startsWith('통합'), opts.join(','));
+      await owner.goto(`${BASE}/admin/stories/#new`);
+      await owner.reload();
+      await owner.getByLabel('센터', { exact: true }).waitFor();
+      const storyOpts = await owner.getByLabel('센터', { exact: true }).locator('option').allTextContents();
+      assert.ok(!storyOpts.some((o) => o.startsWith('통합')), storyOpts.join(','));
+      // 센터를 고르기 전 미리보기는 센터를 고르라고 안내
+      await owner.getByLabel('제목').fill('[가짜]');
+      await owner.getByRole('button', { name: '미리보기' }).click();
+      await owner.getByText('미리보기를 보려면 센터를 먼저 고르세요.').waitFor();
+    });
+
+    await scenario('내신 우수자: 동의 확인 없이 발행 불가 · 임시저장은 됨(consent=false)', async () => {
+      const page = await newPage(390);
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+      await page.goto(`${BASE}/admin/stories/#new`);
+      await page.getByLabel('제목').fill('[가짜] 우수자');
+      await page.getByLabel('분류').selectOption('내신 우수자');
+      await page.getByRole('button', { name: '발행', exact: true }).click();
+      await page.getByText('발행하려면 확인이 필요합니다', { exact: false }).waitFor();
+      assert.equal(await page.getByLabel('본인·학부모 동의를 받았습니다.').evaluate((el) => document.activeElement === el), true);
+      assert.equal(log.filter((l) => l.method === 'POST' && l.table === 'posts').length, 0);
+      await page.getByRole('button', { name: '임시저장' }).click();
+      await page.getByText('임시저장했습니다.', { exact: false }).waitFor();
+      const post = log.find((l) => l.method === 'POST' && l.table === 'posts').body;
+      assert.equal(post.status, 'draft');
+      assert.equal(post.consent_confirmed, false);
+    });
+
+    await scenario('1440px 글 목록 · 360/1440px 로그인 화면(PC 에서 가운데, 넓게)', async () => {
+      const page = await newPage(1440, { height: 900 });
+      await mock(page, ref, { admin: MANAGER, tables: { posts: structuredClone(ROWS) } });
+      await page.goto(`${BASE}/admin/stories/`);
+      await page.getByText('[가짜] 발행된 글').waitFor();
+      await page.screenshot({ path: path.join(OUT, 'list-1440.png'), fullPage: true });
+      await checkScreen(page, '글 목록 1440', 1440);
+      for (const width of [360, 1440]) {
+        const login = await newPage(width, { height: 800 });
+        await login.route(/supabase\.co/, (r) => r.fulfill({ json: {} }));
+        await login.goto(`${BASE}/admin/login/`);
+        const box = await login.locator('[data-login-form]').boundingBox();
+        if (width === 1440) {
+          assert.ok(box.width >= 400, `로그인 폼 폭 ${box.width}`);
+          assert.ok(Math.abs(box.x + box.width / 2 - 720) < 40, '로그인 폼이 가운데가 아닙니다');
+        } else {
+          assert.ok(box.width >= 300, `로그인 폼 폭 ${box.width}`);
+        }
+        await login.screenshot({ path: path.join(OUT, `login-${width}.png`) });
+      }
+    });
+  } finally {
+    await browser.close();
+    server.kill();
+  }
+
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n글쓰기 가짜 응답 시험: ${results.length - failed.length}/${results.length} 통과. 캡처: reports/editor/after/`);
+  if (failed.length) process.exit(1);
+}
+
+await main();

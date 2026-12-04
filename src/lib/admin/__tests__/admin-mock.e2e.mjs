@@ -179,8 +179,8 @@ async function main() {
       const list = log.find((l) => l.method === 'GET' && l.table === 'posts');
       assert.ok(list.search.includes('type=eq.notice'));
       await page.getByRole('link', { name: '새 공지사항' }).click();
-      await page.getByLabel('센터').waitFor();
-      assert.equal(await page.getByLabel('센터').inputValue(), '');
+      await page.getByLabel('센터', { exact: true }).waitFor();
+      assert.equal(await page.getByLabel('센터', { exact: true }).inputValue(), '');
       await page.getByLabel('제목').fill('가짜 응답 시험 공지');
       await page.getByLabel('본문', { exact: true }).fill('본문');
       await page.getByRole('button', { name: '임시저장' }).click();
@@ -210,22 +210,24 @@ async function main() {
         await page.getByText('발행하려면 확인이 필요합니다').waitFor();
         assert.equal(log.filter((l) => l.method === 'POST' && l.table === 'posts').length, 0, '동의 확인 없이 저장 요청이 갔습니다');
 
+        // 미리보기: 방문자 글 페이지(iframe)가 같은 규칙으로 그린다. 스크립트는 글자로 보인다.
         await page.getByRole('button', { name: '미리보기' }).click();
-        const preview = page.locator('[data-preview]');
+        const preview = page.frameLocator('[data-preview-frame]').locator('.post-body').first();
         await preview.locator('h2', { hasText: '소제목' }).waitFor();
         assert.match(await preview.textContent(), /<script>window\.__xss=1<\/script>/);
         assert.equal(await preview.locator('script').count(), 0);
         assert.equal(await preview.locator('strong').textContent(), '굵게');
         assert.equal(await page.evaluate(() => window.__xss), undefined);
+        await page.getByRole('button', { name: '닫기' }).click();
 
         // 1×1 PNG 를 올리면 브라우저에서 WebP 로 바꿔 {센터}/posts/ 에 올린다(가로챈 Storage).
         const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
-        await page.getByLabel('이미지 올리기(여러 장 가능)').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
-        await page.getByLabel('1번 이미지 설명').fill('[가짜] 설명');
+        await page.getByLabel('사진 고르기(여러 장)').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
+        await page.getByLabel('1번 사진 설명').fill('[가짜] 설명');
         const upload = log.find((l) => l.table === 'storage' && l.method === 'POST');
         assert.match(upload.search, /\/object\/media\/songdo\/posts\/\d{4}\/.+\.(webp|jpg)$/);
         await page.getByRole('button', { name: '본문에 넣기' }).click();
-        assert.match(await page.getByLabel('본문', { exact: true }).inputValue(), /!\[ 가짜  설명\]\(https:\/\/.+\/storage\/v1\/object\/public\/media\/songdo\/posts\//);
+        assert.match(await page.getByLabel('본문', { exact: true }).inputValue(), /^\[이미지 1\]$/m);
 
         await page.getByLabel('본인·학부모 동의를 받았습니다.').check();
         await page.screenshot({ path: path.join(OUT, `post-editor-manager-${width}.png`), fullPage: true });
