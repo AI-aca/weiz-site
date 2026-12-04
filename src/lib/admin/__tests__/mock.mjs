@@ -1,0 +1,207 @@
+/**
+ * 관리자 화면 가짜 응답 시험의 공용 도구(실제 DB·보관함에 닿지 않는다).
+ * dist 를 미리보기 서버로 띄우고, Supabase 주소로 가는 요청(auth·rest·functions·storage)을 Playwright 가 가로채
+ * 가짜 응답을 돌려준다. 로그인 세션도 가짜 토큰을 localStorage 에 넣어 흉내 낸다.
+ * 쓰는 곳: admin-mock.e2e.mjs(관리자 화면 전반), editor.e2e.mjs(글쓰기 도구).
+ */
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { AxeBuilder } from '@axe-core/playwright';
+
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+
+export async function supabaseRef() {
+  const env = await readFile(path.join(ROOT, '.env'), 'utf8').catch(() => '');
+  const url = /^PUBLIC_SUPABASE_URL=(.+)$/m.exec(env)?.[1]?.trim();
+  if (!url) throw new Error('.env 에 PUBLIC_SUPABASE_URL 이 없습니다. 이 시험은 Supabase 주소가 들어간 빌드가 필요합니다.');
+  return new URL(url).hostname.split('.')[0];
+}
+
+export async function startPreview(port) {
+  const base = `http://127.0.0.1:${port}`;
+  const child = spawn(
+    process.execPath,
+    [path.join(ROOT, 'node_modules/astro/bin/astro.mjs'), 'preview', '--host', '127.0.0.1', '--port', String(port)],
+    { cwd: ROOT, stdio: 'ignore', env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' } },
+  );
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    try {
+      if ((await fetch(`${base}/admin/login/`)).ok) return child;
+    } catch {
+      // 서버가 뜨는 중
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  child.kill();
+  throw new Error('미리보기 서버가 뜨지 않았습니다.');
+}
+
+const b64url = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+
+export function fakeSession(user) {
+  const exp = Math.floor(Date.now() / 1000) + 3600;
+  const token = `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url({ sub: user.id, exp, role: 'authenticated', email: user.email })}.sig`;
+  return {
+    access_token: token,
+    token_type: 'bearer',
+    expires_in: 3600,
+    expires_at: exp,
+    refresh_token: 'fake-refresh',
+    user: { id: user.id, aud: 'authenticated', role: 'authenticated', email: user.email, app_metadata: {}, user_metadata: {}, created_at: '2026-11-01T00:00:00Z' },
+  };
+}
+
+export const CENTERS = [
+  { id: 'songdo', name: '송도센터', is_visible: true, sort_order: 1 },
+  { id: 'cheongna', name: '청라센터', is_visible: true, sort_order: 2 },
+  { id: 'baegot', name: '시흥배곧센터', is_visible: true, sort_order: 3 },
+  { id: 'gimpo', name: '김포한강센터', is_visible: true, sort_order: 4 },
+  { id: 'sanbon', name: '산본센터', is_visible: true, sort_order: 5 },
+];
+
+export const MANAGER = { id: '00000000-0000-0000-0000-00000000000a', name: '테스트 실장', role: 'manager', center_id: 'songdo', email: 'manager@example.test' };
+export const OWNER = { id: '00000000-0000-0000-0000-00000000000b', name: '테스트 원장', role: 'owner', center_id: null, email: 'owner@example.test' };
+
+const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'content-range' };
+
+/**
+ * 요청을 가로채 가짜 응답을 돌려주고, 보낸 요청을 기록한다.
+ * storage(req, url): 보관함 요청마다 불린다. 값을 돌려주면 그 응답(route.fulfill 인자)을 쓰고, 없으면 성공으로 답한다.
+ * 올린 파일은 files 에 { path, type, bytes } 로 남고, 같은 공개 주소로 다시 읽을 수 있다.
+ */
+export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null } = {}) {
+  const log = [];
+  const files = new Map();
+  log.files = files;
+  if (admin) {
+    const session = fakeSession(admin);
+    await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [`sb-${ref}-auth-token`, JSON.stringify(session)]);
+  }
+
+  await page.route(/\.supabase\.co\/auth\/v1\//, (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/user')) return route.fulfill({ json: fakeSession(admin).user });
+    if (url.pathname.endsWith('/logout')) return route.fulfill({ status: 204, body: '' });
+    return route.fulfill({ json: fakeSession(admin) });
+  });
+
+  await page.route(/\.supabase\.co\/rest\/v1\//, async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const table = url.pathname.split('/').pop();
+    const method = req.method();
+    const body = req.postData() ? JSON.parse(req.postData()) : null;
+    log.push({ method, table, search: decodeURIComponent(url.search), body });
+
+    if (method === 'HEAD') {
+      const n = counts[table] ?? 0;
+      return route.fulfill({ status: 200, headers: { ...CORS, 'content-range': `*/${n}` }, body: '' });
+    }
+    if (method !== 'GET') {
+      // insert/update 뒤 .select().single(): 저장된 행 하나를 돌려준다(글쓰기 화면).
+      if ((req.headers()['accept'] ?? '').includes('vnd.pgrst.object')) {
+        const saved = {
+          id: Number(url.searchParams.get('id')?.replace(/^eq\./, '') ?? 501),
+          created_at: '2026-11-30T00:00:00Z',
+          updated_at: '2026-11-30T00:00:00Z',
+          published_at: body?.status === 'published' ? '2026-11-30T00:00:00Z' : null,
+          ...body,
+        };
+        return route.fulfill({ json: saved });
+      }
+      return route.fulfill({ status: 204, body: '' });
+    }
+
+    let rows;
+    if (table === 'admins') rows = admin ? [{ id: admin.id, name: admin.name, role: admin.role, center_id: admin.center_id }] : [];
+    else if (table === 'centers' && !tables.centers) rows = CENTERS;
+    else rows = tables[table] ?? [];
+
+    const idEq = url.searchParams.get('id')?.replace(/^eq\./, '');
+    if (idEq && table !== 'admins') rows = rows.filter((r) => String(r.id) === idEq);
+
+    const accept = req.headers()['accept'] ?? '';
+    if (accept.includes('vnd.pgrst.object')) {
+      if (rows.length === 0) return route.fulfill({ status: 406, json: { code: 'PGRST116', message: 'no rows' } });
+      return route.fulfill({ json: rows[0] });
+    }
+    return route.fulfill({ json: rows, headers: { 'content-range': `0-${Math.max(rows.length - 1, 0)}/${rows.length}` } });
+  });
+
+  await page.route(/\.supabase\.co\/storage\/v1\//, async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const pathname = decodeURIComponent(url.pathname);
+    // 공개 주소 읽기: 올린 파일이 있으면 그대로 돌려준다(미리보기·썸네일).
+    const pub = /\/object\/public\/media\/(.+)$/.exec(pathname);
+    if (req.method() === 'GET' && pub) {
+      const file = files.get(pub[1]);
+      return file ? route.fulfill({ status: 200, contentType: file.type, body: file.bytes }) : route.fulfill({ status: 404, body: '' });
+    }
+    log.push({ method: req.method(), table: 'storage', search: pathname, body: null });
+    const custom = storage ? await storage(req, url) : null;
+    if (custom) return route.fulfill(custom);
+    if (req.method() === 'DELETE') return route.fulfill({ json: [] });
+    const key = /\/object\/media\/(.+)$/.exec(pathname)?.[1];
+    if (key && req.method() === 'POST') files.set(key, { path: key, ...filePart(req) });
+    return route.fulfill({ json: { Key: pathname.split('/object/')[1] ?? '' } });
+  });
+
+  await page.route(/\.supabase\.co\/functions\/v1\//, async (route) => {
+    const req = route.request();
+    const body = JSON.parse(req.postData() ?? '{}');
+    log.push({ method: 'FN', table: 'invite-admin', search: '', body });
+    const handler = functions[body.action];
+    if (!handler) return route.fulfill({ status: 400, json: { error: 'unknown action' } });
+    return route.fulfill({ json: handler(body) });
+  });
+
+  return log;
+}
+
+/** supabase-js 는 Blob 을 multipart(form-data)로 보낸다. 파일 부분의 형식과 바이트를 꺼낸다. */
+function filePart(req) {
+  const raw = req.postDataBuffer() ?? Buffer.alloc(0);
+  const contentType = req.headers()['content-type'] ?? '';
+  const boundary = /boundary=([^;]+)/.exec(contentType)?.[1];
+  if (!boundary) return { type: contentType, bytes: raw };
+  const sep = Buffer.from(`--${boundary}`);
+  let at = raw.indexOf(sep);
+  while (at >= 0) {
+    const next = raw.indexOf(sep, at + sep.length);
+    if (next < 0) break;
+    const part = raw.subarray(at + sep.length + 2, next - 2);
+    const headEnd = part.indexOf('\r\n\r\n');
+    const head = part.subarray(0, headEnd).toString('latin1');
+    const type = /content-type:\s*([^\r\n]+)/i.exec(head)?.[1];
+    if (type) return { type: type.trim(), bytes: Buffer.from(part.subarray(headEnd + 4)) };
+    at = next;
+  }
+  return { type: contentType, bytes: raw };
+}
+
+/** 로그인 후 화면도 verify 와 같은 기준(axe 위반 0, 가로 스크롤 없음, 터치 44px, 입력 16px)으로 본다. */
+export async function checkScreen(page, label, width) {
+  const axe = await new AxeBuilder({ page }).analyze();
+  assert.deepEqual(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`), [], `${label}: axe 위반`);
+  const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  assert.ok(scrollWidth <= width, `${label}: 가로 스크롤(문서 폭 ${scrollWidth}px)`);
+  const small = await page.evaluate(() =>
+    [...document.querySelectorAll('a[href], button, select, summary')]
+      .filter((el) => el.checkVisibility() && !el.closest('.adm-nav'))
+      .map((el) => [el.textContent.trim().slice(0, 20), el.getBoundingClientRect()])
+      .filter(([, r]) => r.width > 0 && (r.width < 43.5 || r.height < 43.5))
+      .map(([t, r]) => `${t} ${Math.round(r.width)}x${Math.round(r.height)}`),
+  );
+  assert.deepEqual(small, [], `${label}: 터치 영역 44px 미만`);
+  const tinyInputs = await page.evaluate(() =>
+    [...document.querySelectorAll('input:not([type=checkbox]):not([type=radio]):not([type=file]), select, textarea')]
+      .filter((el) => el.checkVisibility() && parseFloat(getComputedStyle(el).fontSize) < 16)
+      .map((el) => el.id || el.name || el.tagName),
+  );
+  assert.deepEqual(tinyInputs, [], `${label}: 입력 글자 16px 미만`);
+}

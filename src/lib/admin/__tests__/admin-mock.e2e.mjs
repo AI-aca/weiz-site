@@ -8,69 +8,14 @@
  * 결과 캡처: reports/admin-mock/*.png
  */
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { AxeBuilder } from '@axe-core/playwright';
+import { CENTERS, MANAGER, OWNER, ROOT, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
 const PORT = Number(process.env.ADMIN_MOCK_PORT ?? 4405);
 const BASE = `http://127.0.0.1:${PORT}`;
-
-async function supabaseRef() {
-  const env = await readFile(path.join(ROOT, '.env'), 'utf8').catch(() => '');
-  const url = /^PUBLIC_SUPABASE_URL=(.+)$/m.exec(env)?.[1]?.trim();
-  if (!url) throw new Error('.env 에 PUBLIC_SUPABASE_URL 이 없습니다. 이 시험은 Supabase 주소가 들어간 빌드가 필요합니다.');
-  return new URL(url).hostname.split('.')[0];
-}
-
-async function startPreview() {
-  const child = spawn(
-    process.execPath,
-    [path.join(ROOT, 'node_modules/astro/bin/astro.mjs'), 'preview', '--host', '127.0.0.1', '--port', String(PORT)],
-    { cwd: ROOT, stdio: 'ignore', env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' } },
-  );
-  const deadline = Date.now() + 30_000;
-  while (Date.now() < deadline) {
-    try {
-      if ((await fetch(`${BASE}/admin/login/`)).ok) return child;
-    } catch {
-      // 서버가 뜨는 중
-    }
-    await new Promise((r) => setTimeout(r, 300));
-  }
-  child.kill();
-  throw new Error('미리보기 서버가 뜨지 않았습니다.');
-}
-
-const b64url = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url');
-
-function fakeSession(user) {
-  const exp = Math.floor(Date.now() / 1000) + 3600;
-  const token = `${b64url({ alg: 'HS256', typ: 'JWT' })}.${b64url({ sub: user.id, exp, role: 'authenticated', email: user.email })}.sig`;
-  return {
-    access_token: token,
-    token_type: 'bearer',
-    expires_in: 3600,
-    expires_at: exp,
-    refresh_token: 'fake-refresh',
-    user: { id: user.id, aud: 'authenticated', role: 'authenticated', email: user.email, app_metadata: {}, user_metadata: {}, created_at: '2026-11-01T00:00:00Z' },
-  };
-}
-
-const CENTERS = [
-  { id: 'songdo', name: '송도센터', is_visible: true, sort_order: 1 },
-  { id: 'cheongna', name: '청라센터', is_visible: true, sort_order: 2 },
-  { id: 'baegot', name: '시흥배곧센터', is_visible: true, sort_order: 3 },
-  { id: 'gimpo', name: '김포한강센터', is_visible: true, sort_order: 4 },
-  { id: 'sanbon', name: '산본센터', is_visible: true, sort_order: 5 },
-];
-
-const MANAGER = { id: '00000000-0000-0000-0000-00000000000a', name: '테스트 실장', role: 'manager', center_id: 'songdo', email: 'manager@example.test' };
-const OWNER = { id: '00000000-0000-0000-0000-00000000000b', name: '테스트 원장', role: 'owner', center_id: null, email: 'owner@example.test' };
 
 const INQUIRIES = [
   {
@@ -115,101 +60,6 @@ const INQUIRIES = [
   },
 ];
 
-/** 요청을 가로채 가짜 응답을 돌려주고, 보낸 요청을 기록한다. */
-async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {} }) {
-  const log = [];
-  if (admin) {
-    const session = fakeSession(admin);
-    await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [`sb-${ref}-auth-token`, JSON.stringify(session)]);
-  }
-
-  await page.route(/\.supabase\.co\/auth\/v1\//, (route) => {
-    const url = new URL(route.request().url());
-    if (url.pathname.endsWith('/user')) return route.fulfill({ json: fakeSession(admin).user });
-    if (url.pathname.endsWith('/logout')) return route.fulfill({ status: 204, body: '' });
-    return route.fulfill({ json: fakeSession(admin) });
-  });
-
-  await page.route(/\.supabase\.co\/rest\/v1\//, async (route) => {
-    const req = route.request();
-    const url = new URL(req.url());
-    const table = url.pathname.split('/').pop();
-    const method = req.method();
-    const body = req.postData() ? JSON.parse(req.postData()) : null;
-    log.push({ method, table, search: decodeURIComponent(url.search), body });
-
-    if (method === 'HEAD') {
-      const n = counts[table] ?? 0;
-      return route.fulfill({ status: 200, headers: { ...CORS, 'content-range': `*/${n}` }, body: '' });
-    }
-    if (method !== 'GET') {
-      // insert/update 뒤 .select().single(): 저장된 행 하나를 돌려준다(글쓰기 화면).
-      if ((req.headers()['accept'] ?? '').includes('vnd.pgrst.object')) {
-        const saved = {
-          id: Number(url.searchParams.get('id')?.replace(/^eq\./, '') ?? 501),
-          created_at: '2026-11-30T00:00:00Z',
-          updated_at: '2026-11-30T00:00:00Z',
-          published_at: body?.status === 'published' ? '2026-11-30T00:00:00Z' : null,
-          ...body,
-        };
-        return route.fulfill({ json: saved });
-      }
-      return route.fulfill({ status: 204, body: '' });
-    }
-
-    let rows;
-    if (table === 'admins') rows = admin ? [{ id: admin.id, name: admin.name, role: admin.role, center_id: admin.center_id }] : [];
-    else if (table === 'centers' && !tables.centers) rows = CENTERS;
-    else rows = tables[table] ?? [];
-
-    const idEq = url.searchParams.get('id')?.replace(/^eq\./, '');
-    if (idEq && table !== 'admins') rows = rows.filter((r) => String(r.id) === idEq);
-
-    const accept = req.headers()['accept'] ?? '';
-    if (accept.includes('vnd.pgrst.object')) {
-      if (rows.length === 0) return route.fulfill({ status: 406, json: { code: 'PGRST116', message: 'no rows' } });
-      return route.fulfill({ json: rows[0] });
-    }
-    return route.fulfill({ json: rows, headers: { 'content-range': `0-${Math.max(rows.length - 1, 0)}/${rows.length}` } });
-  });
-
-  await page.route(/\.supabase\.co\/storage\/v1\//, async (route) => {
-    const req = route.request();
-    const url = new URL(req.url());
-    log.push({ method: req.method(), table: 'storage', search: decodeURIComponent(url.pathname), body: null });
-    if (req.method() === 'DELETE') return route.fulfill({ json: [] });
-    return route.fulfill({ json: { Key: url.pathname.split('/object/')[1] ?? '' } });
-  });
-
-  await page.route(/\.supabase\.co\/functions\/v1\//, async (route) => {
-    const req = route.request();
-    const body = JSON.parse(req.postData() ?? '{}');
-    log.push({ method: 'FN', table: 'invite-admin', search: '', body });
-    const handler = functions[body.action];
-    if (!handler) return route.fulfill({ status: 400, json: { error: 'unknown action' } });
-    return route.fulfill({ json: handler(body) });
-  });
-
-  return log;
-}
-
-/** 로그인 후 화면도 verify 와 같은 기준(axe 위반 0, 가로 스크롤 없음, 터치 44px)으로 본다. */
-async function checkScreen(page, label, width) {
-  const axe = await new AxeBuilder({ page }).analyze();
-  assert.deepEqual(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`), [], `${label}: axe 위반`);
-  const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
-  assert.ok(scrollWidth <= width, `${label}: 가로 스크롤(문서 폭 ${scrollWidth}px)`);
-  const small = await page.evaluate(() =>
-    [...document.querySelectorAll('a[href], button, select, summary')]
-      .filter((el) => el.checkVisibility() && !el.closest('.adm-nav'))
-      .map((el) => [el.textContent.trim().slice(0, 20), el.getBoundingClientRect()])
-      .filter(([, r]) => r.width > 0 && (r.width < 43.5 || r.height < 43.5))
-      .map(([t, r]) => `${t} ${Math.round(r.width)}x${Math.round(r.height)}`),
-  );
-  assert.deepEqual(small, [], `${label}: 터치 영역 44px 미만`);
-}
-
-const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'content-range' };
 
 const results = [];
 async function scenario(name, fn) {
@@ -226,7 +76,7 @@ async function scenario(name, fn) {
 async function main() {
   const ref = await supabaseRef();
   await mkdir(OUT, { recursive: true });
-  const server = await startPreview();
+  const server = await startPreview(PORT);
   const browser = await chromium.launch();
   const newPage = async (width = 390) => {
     const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR' });
