@@ -35,7 +35,7 @@ const { title, active, bare = false } = Astro.props;
       }
     </header>
 
-    <div class="adm-frame">
+    <div class={bare ? 'adm-frame adm-frame--bare' : 'adm-frame'}>
       {
         !bare && (
           <nav class="adm-nav" aria-label="관리자 메뉴" data-admin-nav hidden>
@@ -56,7 +56,7 @@ const { title, active, bare = false } = Astro.props;
         )
       }
 
-      <main id="main" class="adm-main">
+      <main id="main" class={bare ? 'adm-main adm-main--bare' : 'adm-main'}>
         <h1 class="adm-h1">{title}</h1>
         {
           !bare && (
@@ -818,6 +818,21 @@ const { title, active, bare = false } = Astro.props;
   }
 
   @media (min-width: 768px) {
+    /* 로그인·비밀번호 화면: 넓은 화면에서는 가운데 카드(메뉴 칸 없음) */
+    .adm-main--bare {
+      width: 100%;
+      max-width: calc(480px + var(--gutter) * 2);
+      margin: 0 auto;
+      padding-top: 56px;
+    }
+
+    .adm-main--bare .adm-auth {
+      max-width: none;
+      padding: 32px;
+      border: 1px solid var(--c-line);
+      border-radius: var(--radius);
+    }
+
     .adm-stats {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -839,6 +854,11 @@ const { title, active, bare = false } = Astro.props;
     .adm-frame {
       display: grid;
       grid-template-columns: 200px minmax(0, 1fr);
+    }
+
+    /* 로그인 전 화면은 메뉴 칸이 없으므로 한 칸(본문이 200px 메뉴 칸에 들어가 좁아지던 문제) */
+    .adm-frame--bare {
+      display: block;
     }
 
     .adm-nav {
@@ -867,6 +887,11 @@ const { title, active, bare = false } = Astro.props;
     .adm-main {
       max-width: 1000px;
       padding-top: 28px;
+    }
+
+    .adm-main--bare {
+      max-width: calc(480px + var(--gutter) * 2);
+      padding-top: 56px;
     }
   }
 </style>
