@@ -115,7 +115,17 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
 <script>
   import { fetchNeighbors, fetchPost, type Scope } from '../../lib/posts-data';
   import { renderBody } from '../../lib/post-body';
-  import { formatPostDate, parsePostNo, postDescription, postDocTitle, postHref, postPath, type PostSummary } from '../../lib/posts';
+  import {
+    formatPostDate,
+    parsePostNo,
+    postDescription,
+    postDocTitle,
+    postHref,
+    postPath,
+    toPost,
+    type Post,
+    type PostSummary,
+  } from '../../lib/posts';
   import { readBuilt } from './client';
   import { imageSet, postDefaultImage } from '../../lib/images';
 
@@ -124,6 +134,20 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     error: '글을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.',
     unconfigured: '지금은 글을 불러올 수 없습니다.',
   } as const;
+
+  /**
+   * 관리자 글쓰기의 미리보기(src/lib/admin/editor/preview.ts): 같은 사이트의 관리자 화면이 이 페이지를 iframe 으로 열고
+   * ?preview=1 을 붙이면, 부모 창이 넘긴 저장 전 글을 그린다. 다른 사이트가 감싸면 부모에 접근할 수 없어 null(평소대로).
+   */
+  function previewPost(): Post | null {
+    if (window.parent === window || !new URLSearchParams(location.search).has('preview')) return null;
+    try {
+      const raw: unknown = (window.parent as unknown as { __weizPostPreview?: unknown }).__weizPostPreview;
+      return raw && typeof raw === 'object' ? toPost(raw as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  }
 
   async function main(root: HTMLElement) {
     const f = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>(`[data-f="${name}"]`)!;
@@ -135,17 +159,21 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
       f('state').hidden = message === '';
     };
 
-    const no = parsePostNo(new URLSearchParams(location.search).get('no'));
-    if (no === null) return done(MSG.notFound);
-    // 이 목록의 정적 글이면 정적 주소로(정적 주소가 canonical). 다른 범위의 번호는 아래 조회에서 없는 글이 된다.
-    const builtHere = new Set(JSON.parse(root.dataset.builtHere ?? '[]') as number[]);
-    if (builtHere.has(no)) {
-      location.replace(postPath({ id: no, type: scope.type, center_id: scope.centerId }));
-      return;
+    const preview = previewPost();
+    let post: Post | null = preview;
+    if (!preview) {
+      const no = parsePostNo(new URLSearchParams(location.search).get('no'));
+      if (no === null) return done(MSG.notFound);
+      // 이 목록의 정적 글이면 정적 주소로(정적 주소가 canonical). 다른 범위의 번호는 아래 조회에서 없는 글이 된다.
+      const builtHere = new Set(JSON.parse(root.dataset.builtHere ?? '[]') as number[]);
+      if (builtHere.has(no)) {
+        location.replace(postPath({ id: no, type: scope.type, center_id: scope.centerId }));
+        return;
+      }
+      const loaded = await fetchPost(scope, no);
+      if (!loaded.ok) return done(MSG[loaded.reason]);
+      post = loaded.data;
     }
-    const loaded = await fetchPost(scope, no);
-    if (!loaded.ok) return done(MSG[loaded.reason]);
-    const post = loaded.data;
     if (!post) return done(MSG.notFound);
 
     const category = f('category');
@@ -192,6 +220,7 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     f('files').hidden = post.attachments.length === 0;
     f('cta').hidden = false;
     done('');
+    if (preview) return;
 
     const { prev, next } = await fetchNeighbors(post);
     const link = (name: 'prev' | 'next', p: PostSummary | null) => {
