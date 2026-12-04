@@ -124,8 +124,8 @@ supabase.from('events').select('*').gte('event_at', new Date().toISOString()).or
   - `storage.objects` 정책 4개(`media_admin_select/insert/update/delete`, authenticated): `bucket_id = 'media' and can_manage((storage.foldername(name))[1])`
   - 센터 관리자는 자기 센터 폴더만, 통합 관리자는 전체 + `common`. `common`은 어떤 센터 id 와도 같지 않으므로 통합 관리자만 쓸 수 있다.
   - 방문자는 공개 주소(`/storage/v1/object/public/media/…`)로만 읽는다. 목록 조회 권한은 없다.
-- 관리자 화면은 올리기 전에 브라우저에서 이미지를 긴 변 2000px WebP 로 바꾼다(WebP 인코딩을 못 하는 브라우저는 JPEG). PDF 는 그대로. 경로: `{center_id 또는 common}/posts/{연도}/{임의 id}.{확장자}` (`src/lib/admin/media.ts`)
-- 글쓰기 화면은 이미지·PDF 를 고르는 즉시 올린다. 저장하지 않고 나가면 새로 올린 파일을 지우고, 저장하면 글에서 빠진 옛 파일을 지운다. 글을 지우면 그 글의 대표 이미지·본문 이미지·첨부를 지운다(실패해도 글 저장·삭제는 유지).
+- 관리자 화면은 올리기 전에 브라우저에서 이미지를 긴 변 1600px WebP(품질 0.82)로 바꾼다(WebP 인코딩을 못 하는 브라우저는 JPEG). 방향 정보는 반영해 세우고 위치 정보 등 메타데이터는 남기지 않는다(2026-12-04, 근거는 docs/08 "사진 크기"). PDF 는 그대로. 경로: `{center_id 또는 common}/posts/{연도}/{임의 id}.{확장자}` (`src/lib/admin/media.ts`)
+- 글쓰기 화면은 이미지·PDF 를 고르는 즉시 올린다. 저장하지 않고 나가면 새로 올린 파일은 기기 자동 보관본(docs/08 "임시저장")이 쓰므로 남기고 보관본을 [버리기]할 때 지운다(자동 보관을 못 쓰는 브라우저는 나갈 때 지운다), 저장하면 글에서 빠진 옛 파일을 지운다. 글을 지우면 그 글의 대표 이미지·본문 이미지·첨부를 지운다(실패해도 글 저장·삭제는 유지).
 
 ## 관리자 계정 함수 (Edge Function `invite-admin`)
 

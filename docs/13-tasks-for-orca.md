@@ -130,7 +130,7 @@ HANDOFF.md, AGENTS.md, docs/07, docs/08, docs/11 을 읽고 src/pages/admin/**, 
 - docs/08 메뉴 전부. 예약함이 최우선(모바일 카드형, tel: 링크, 상태 변경, 메모, 연락처 일부 가림).
 - 통합 관리자: 센터 선택 드롭다운 + 통합 공지/설명회, 관리자 계정 초대는 Edge Function(supabase/functions/invite-admin)으로.
 - Storage 'media' 버킷 정책 SQL 작성(경로 첫 폴더 = center_id, can_manage 기반) → supabase/storage-policies.sql 로 추가하고 docs/07 갱신.
-- 이미지 업로드 전 리사이즈(WebP, 긴 변 2000px).
+- 이미지 업로드 전 리사이즈(WebP, 긴 변 2000px). → 2026-12-04 글쓰기 도구 강화에서 긴 변 1600px·품질 0.82 로 바꿈(docs/08 "사진 크기").
 완료 조건: docs/08 '완료 조건' 3가지를 실제 Supabase 개발 프로젝트에서 확인한 기록을 PR에 첨부.
 ```
 
