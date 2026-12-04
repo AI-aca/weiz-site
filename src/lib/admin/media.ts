@@ -2,13 +2,19 @@
  * Storage 'media' 버킷 업로드(docs/07 Storage).
  * 경로: {center_id 또는 common}/{종류}/{연도}/{임의 id}.{확장자} — 글(posts)의 이미지·첨부는 종류 'posts'.
  * 첫 폴더가 center_id 여야 supabase/storage-policies.sql 의 can_manage(첫 폴더) 정책을 통과한다.
- * 이미지는 올리기 전에 브라우저에서 긴 변 2000px WebP 로 줄인다(docs/13 T4).
+ *
+ * 사진은 올리기 전에 브라우저에서 긴 변 1600px WebP(품질 0.82)로 줄인다. 값과 근거는 docs/08 "사진 크기".
+ *   - 방문자 화면의 사진 표시 폭은 본문 720px · 대표 이미지 960px(PostArticle). 1600px 이면 본문 사진은 2배 화면에서도
+ *     선명하고, 휴대폰(폭 360~430px, 3배 화면 약 1290px)도 채운다. 2000px 보다 화소가 36% 적어 글 페이지가 빨리 뜨고
+ *     휴대폰 데이터로 올리는 시간도 준다.
+ *   - 캔버스에 다시 그려 저장하므로 EXIF(위치 정보 · 기기 정보 · 촬영 시각)는 모두 빠진다. 방향 정보는 읽을 때 반영해
+ *     사진이 눕지 않게 그린다(createImageBitmap from-image, 못 읽으면 <img> 로 읽기 — 브라우저가 방향을 반영한다).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 export const BUCKET = 'media';
-export const MAX_EDGE = 2000;
-export const WEBP_QUALITY = 0.85;
+export const MAX_EDGE = 1600;
+export const WEBP_QUALITY = 0.82;
 /** storage-policies.sql 의 버킷 file_size_limit 과 같은 값 */
 export const MAX_BYTES = 10 * 1024 * 1024;
 export const COMMON_FOLDER = 'common';
@@ -35,30 +41,78 @@ function canvasToBlob(canvas: HTMLCanvasElement, type: string, quality: number):
   return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
 }
 
-/** 이미지를 긴 변 MAX_EDGE 이하 WebP 로 바꾼다. WebP 인코딩을 못 하는 브라우저는 JPEG 로 바꾼다. */
-export async function resizeImage(file: File, maxEdge = MAX_EDGE): Promise<Prepared> {
-  let bitmap: ImageBitmap;
+interface Decoded {
+  source: CanvasImageSource;
+  width: number;
+  height: number;
+  done: () => void;
+}
+
+/** 그림 파일을 방향 정보를 반영해 읽는다. createImageBitmap 이 못 읽는 형식(예: 사파리의 HEIC)은 <img> 로 읽는다. */
+async function decode(file: Blob): Promise<Decoded> {
   try {
-    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    return { source: bitmap, width: bitmap.width, height: bitmap.height, done: () => bitmap.close() };
   } catch {
-    throw new Error('이 이미지 형식은 읽을 수 없습니다. JPG·PNG·WebP 로 저장해서 다시 올리세요.');
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.src = url;
+    try {
+      await img.decode();
+    } catch {
+      URL.revokeObjectURL(url);
+      throw new Error('이 사진 형식은 읽을 수 없습니다. JPG·PNG·WebP 로 저장해서 다시 올리세요.');
+    }
+    return { source: img, width: img.naturalWidth, height: img.naturalHeight, done: () => URL.revokeObjectURL(url) };
   }
-  const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
-  const width = Math.max(1, Math.round(bitmap.width * scale));
-  const height = Math.max(1, Math.round(bitmap.height * scale));
+}
+
+/** 긴 변이 maxEdge 를 넘으면 비율대로 줄인 크기(작은 사진은 키우지 않는다). */
+export function fitSize(width: number, height: number, maxEdge = MAX_EDGE): { width: number; height: number } {
+  const scale = Math.min(1, maxEdge / Math.max(width, height));
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+
+/** 사진을 긴 변 maxEdge 이하 WebP 로 바꾼다. WebP 로 저장하지 못하는 브라우저(사파리)는 JPEG. 메타데이터는 남지 않는다. */
+export async function resizeImage(file: Blob, maxEdge = MAX_EDGE): Promise<Prepared> {
+  const decoded = await decode(file);
+  const { width, height } = fitSize(decoded.width, decoded.height, maxEdge);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext('2d');
-  if (!context) throw new Error('이미지를 변환하지 못했습니다.');
-  context.drawImage(bitmap, 0, 0, width, height);
-  bitmap.close();
+  if (!context) {
+    decoded.done();
+    throw new Error('사진을 변환하지 못했습니다.');
+  }
+  // 투명한 부분은 흰 바탕으로(JPEG 로 저장될 때 검게 되지 않게. 방문자 화면 바탕도 흰색)
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, width, height);
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(decoded.source, 0, 0, width, height);
+  decoded.done();
 
   const webp = await canvasToBlob(canvas, 'image/webp', WEBP_QUALITY);
-  if (webp && webp.type === 'image/webp') return { blob: webp, ext: 'webp', type: 'image/webp', width, height };
+  // 캔버스를 비워 휴대폰 메모리를 바로 돌려준다(여러 장을 이어서 줄일 때).
+  const release = () => {
+    canvas.width = 0;
+    canvas.height = 0;
+  };
+  if (webp && webp.type === 'image/webp') {
+    release();
+    return { blob: webp, ext: 'webp', type: 'image/webp', width, height };
+  }
   const jpeg = await canvasToBlob(canvas, 'image/jpeg', WEBP_QUALITY);
+  release();
   if (jpeg) return { blob: jpeg, ext: 'jpg', type: 'image/jpeg', width, height };
-  throw new Error('이미지를 변환하지 못했습니다.');
+  throw new Error('사진을 변환하지 못했습니다.');
+}
+
+const IMAGE_NAME = /\.(jpe?g|png|webp|gif|heic|heif|avif)$/i;
+
+export function isImageFile(file: File): boolean {
+  return file.type.startsWith('image/') || (!file.type && IMAGE_NAME.test(file.name));
 }
 
 /** 이미지는 줄이고, PDF 는 그대로 둔다. 그 밖의 형식은 거절한다. */
@@ -66,7 +120,7 @@ export async function prepareFile(file: File): Promise<Prepared> {
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
     return { blob: file, ext: 'pdf', type: 'application/pdf' };
   }
-  if (file.type.startsWith('image/')) return resizeImage(file);
+  if (isImageFile(file)) return resizeImage(file);
   throw new Error('이미지(JPG·PNG·WebP) 또는 PDF 만 올릴 수 있습니다.');
 }
 
@@ -75,14 +129,13 @@ export function mediaPath(centerId: string | null, kind: MediaKind, ext: string,
   return `${folder}/${kind}/${now.getFullYear()}/${crypto.randomUUID()}.${ext}`;
 }
 
-/** 파일을 올리고 공개 주소(이미지면 크기도)를 돌려준다. */
-export async function uploadMedia(
+/** 준비된(줄인) 파일을 올리고 공개 주소를 돌려준다. 실패하면 관리자가 읽을 문구로 Error. */
+export async function uploadPrepared(
   supabase: SupabaseClient,
-  file: File,
+  prepared: Prepared,
   centerId: string | null,
   kind: MediaKind,
 ): Promise<Uploaded> {
-  const prepared = await prepareFile(file);
   if (prepared.blob.size > MAX_BYTES) {
     throw new Error(`파일이 너무 큽니다(최대 ${MAX_BYTES / 1024 / 1024}MB). 크기를 줄여 다시 올리세요.`);
   }
@@ -94,7 +147,9 @@ export async function uploadMedia(
     throw new Error(
       /row-level security|unauthorized|403/i.test(error.message)
         ? '파일을 올릴 권한이 없습니다. 자기 센터 자료만 올릴 수 있습니다.'
-        : `파일을 올리지 못했습니다: ${error.message}`,
+        : /Failed to fetch|NetworkError|network|timeout/i.test(error.message)
+          ? '인터넷 연결이 끊겨 올리지 못했습니다. 연결을 확인하고 다시 시도하세요.'
+          : `파일을 올리지 못했습니다: ${error.message}`,
     );
   }
   return {
@@ -102,6 +157,16 @@ export async function uploadMedia(
     width: prepared.width,
     height: prepared.height,
   };
+}
+
+/** 파일을 줄여(이미지) 올리고 공개 주소(이미지면 크기도)를 돌려준다. */
+export async function uploadMedia(
+  supabase: SupabaseClient,
+  file: File,
+  centerId: string | null,
+  kind: MediaKind,
+): Promise<Uploaded> {
+  return uploadPrepared(supabase, await prepareFile(file), centerId, kind);
 }
 
 /** 공개 주소에서 버킷 안 경로를 꺼낸다. 이 버킷 주소가 아니면 null. */

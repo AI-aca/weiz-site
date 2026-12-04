@@ -35,7 +35,7 @@ const { title, active, bare = false } = Astro.props;
       }
     </header>
 
-    <div class="adm-frame">
+    <div class={bare ? 'adm-frame adm-frame--bare' : 'adm-frame'}>
       {
         !bare && (
           <nav class="adm-nav" aria-label="관리자 메뉴" data-admin-nav hidden>
@@ -56,7 +56,7 @@ const { title, active, bare = false } = Astro.props;
         )
       }
 
-      <main id="main" class="adm-main">
+      <main id="main" class={bare ? 'adm-main adm-main--bare' : 'adm-main'}>
         <h1 class="adm-h1">{title}</h1>
         {
           !bare && (
@@ -329,24 +329,6 @@ const { title, active, bare = false } = Astro.props;
     resize: vertical;
   }
 
-  .adm-file {
-    display: block;
-    width: 100%;
-    min-height: var(--tap);
-    padding: 8px 0;
-    font-size: var(--fs-input);
-  }
-
-  .adm-file::file-selector-button {
-    min-height: var(--tap);
-    margin-right: 12px;
-    padding: 0 16px;
-    border: 1px solid var(--c-input-border);
-    background: var(--c-bg);
-    color: var(--c-ink);
-    font: inherit;
-  }
-
   .adm-field {
     display: grid;
     gap: 6px;
@@ -415,18 +397,6 @@ const { title, active, bare = false } = Astro.props;
     max-width: 720px;
   }
 
-  .adm-insert {
-    display: grid;
-    gap: 4px;
-    padding: 8px 12px;
-    background: var(--c-bg);
-  }
-
-  .adm-insert__label {
-    font-size: 14px;
-    font-weight: 500;
-  }
-
   /* 글쓰기(screens/posts.ts) */
   .adm-post-head {
     display: flex;
@@ -470,87 +440,274 @@ const { title, active, bare = false } = Astro.props;
   }
 
   .adm-thumb {
+    display: block;
+    flex: none;
     width: 96px;
-    height: 64px;
+    height: 72px;
     object-fit: cover;
     background: var(--c-line-soft);
   }
 
-  .adm-preview {
-    margin-top: 8px;
-    padding: 16px;
-    border: 1px dashed var(--c-input-border);
+  .adm-media__item--row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+
+  /* 파일 고르기: 기본 파일 칸(작은 글씨 · 영어 버튼) 대신 44px 버튼 모양 라벨. 실제 input 은 화면에서만 감추고 키보드로는 닿는다. */
+  .adm-file-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .adm-file-btn {
+    justify-self: start;
+    cursor: pointer;
+  }
+
+  .adm-file-btn:has(+ .adm-file-input:focus-visible) {
+    outline: 2px solid var(--c-ink);
+    outline-offset: 2px;
+  }
+
+  .adm-input[aria-invalid='true'] {
+    border-color: var(--c-accent);
+    box-shadow: 0 0 0 1px var(--c-accent);
+  }
+
+  /* 본문 서식 버튼 줄: 길게 쓸 때도 본문 칸 위에 붙어 있다 */
+  .adm-field--body {
+    position: relative;
+  }
+
+  .adm-fmtbar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 0;
     background: var(--c-surface);
   }
 
-  .adm-preview__meta {
-    margin-top: 8px;
-    font-size: 13px;
-    color: var(--c-accent);
+  .adm-fmt {
+    padding: 0 12px;
+    font-size: 15px;
   }
 
-  .adm-preview__title {
-    margin-top: 4px;
-    font-family: var(--f-display);
-    font-weight: 600;
-    font-size: 22px;
-    line-height: 1.4;
+  .adm-link-panel {
+    display: grid;
+    gap: 4px;
+    padding: 12px;
+    border: 1px solid var(--c-line);
+    background: var(--c-bg-alt);
   }
 
-  .adm-preview__cover {
-    width: 100%;
-    margin-top: 12px;
-    aspect-ratio: 3 / 2;
-    object-fit: cover;
+  .adm-link-panel .adm-field {
+    margin-bottom: 8px;
   }
 
-  .adm-preview__body {
-    margin-top: 12px;
-    font-size: 16px;
-    line-height: 1.8;
+  /* 사진 여러 장(editor/photos.ts) */
+  .adm-photos {
+    display: grid;
+    gap: 12px;
+    margin: 12px 0;
+    list-style: none;
+  }
+
+  .adm-photo {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid var(--c-line);
+    background: var(--c-surface);
+  }
+
+  .adm-photo--cover {
+    border-color: var(--c-ink);
+    box-shadow: inset 4px 0 0 var(--c-ink);
+  }
+
+  .adm-photo[data-status='failed'] {
+    border-color: var(--c-accent);
+  }
+
+  .adm-photo .adm-field {
+    margin-bottom: 0;
+  }
+
+  .adm-photo__head {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    min-width: 0;
+  }
+
+  .adm-photo__info {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .adm-photo__name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-weight: 500;
+  }
+
+  .adm-photo__state {
+    font-size: 14px;
+    color: var(--c-body);
     overflow-wrap: anywhere;
   }
 
-  .adm-preview__body p + p,
-  .adm-preview__body ul,
-  .adm-preview__body ol,
-  .adm-preview__body figure {
-    margin-top: 12px;
+  .adm-photo__state--error {
+    color: var(--c-accent);
   }
 
-  .adm-preview__body h2,
-  .adm-preview__body h3 {
-    margin-top: 24px;
-    font-size: 18px;
-    font-weight: 600;
+  .adm-photos__progress {
+    margin-top: 8px;
   }
 
-  .adm-preview__body ul,
-  .adm-preview__body ol {
-    padding-left: 24px;
+  /* 상태 표시: 발행(공개 중)은 진한 바탕, 임시저장(비공개)은 점선, 기기에만 있는 글은 금색 줄 */
+  .adm-badge.adm-badge--on {
+    border-color: var(--c-ink);
+    background: var(--c-ink);
+    color: var(--c-on-dark);
   }
 
-  .adm-preview__body img {
-    width: 100%;
-    height: auto;
+  .adm-badge.adm-badge--draft {
+    border: 1px dashed var(--c-ink);
+    background: var(--c-surface);
   }
 
-  .adm-preview__body figcaption {
-    font-size: 14px;
+  .adm-badge.adm-badge--local {
+    border-color: var(--c-accent);
+    background: var(--c-surface);
+    color: var(--c-ink);
+  }
+
+  .adm-local {
+    display: grid;
+    gap: 8px;
+    justify-items: start;
+    margin-bottom: 16px;
+    padding: 12px 16px;
+    border-left: 4px solid var(--c-accent);
+    background: var(--c-bg-alt);
+  }
+
+  /* 아래에 붙은 저장 버튼 줄. --kb: 휴대폰 키보드에 가려진 높이(editor/viewport.ts) */
+  .adm-post-actions {
+    position: sticky;
+    bottom: var(--kb, 0px);
+    z-index: 3;
+    display: grid;
+    gap: 6px;
+    margin: 8px calc(var(--gutter) * -1) 0;
+    padding: 10px var(--gutter) calc(10px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--c-line);
+    background: var(--c-surface);
+  }
+
+  .adm-post-actions[data-keyboard] {
+    padding-bottom: 10px;
+  }
+
+  .adm-post-actions .adm-form__error {
+    margin-bottom: 0;
+  }
+
+  .adm-post-actions .adm-form__actions {
+    flex-wrap: nowrap;
+  }
+
+  .adm-post-actions .adm-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0 8px;
+  }
+
+  .adm-autosave {
+    min-height: 18px;
+    font-size: 13px;
     color: var(--c-muted);
   }
 
-  .adm-preview__body a {
-    color: var(--c-accent);
-    text-decoration: underline;
+  .adm-post-danger {
+    margin-top: 32px;
+    padding-top: 16px;
+    border-top: 1px solid var(--c-line);
   }
 
-  .adm-post-actions {
-    position: sticky;
-    bottom: 0;
-    padding: 12px 0;
-    border-top: 1px solid var(--c-line);
+  /* 미리보기: 방문자 글 페이지를 iframe 으로(editor/preview.ts) */
+  .adm-dialog--preview {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .adm-dialog--preview:not([open]) {
+    display: none;
+  }
+
+  .adm-dialog--preview .adm-dialog__head {
+    flex-wrap: wrap;
+  }
+
+  .adm-preview-widths {
+    display: none;
+    gap: 6px;
+  }
+
+  .adm-preview-wrap {
+    display: flex;
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 0;
+    background: var(--c-bg-alt);
+  }
+
+  .adm-preview-frame {
+    width: var(--preview-w, 100%);
+    max-width: 100%;
+    height: 100%;
+    min-height: 480px;
+    border: 0;
     background: var(--c-surface);
+  }
+
+  /* 목록 카드: 대표 이미지 · 상태 */
+  .adm-post-card {
+    grid-template-columns: 64px minmax(0, 1fr);
+    column-gap: 12px;
+    align-items: start;
+  }
+
+  .adm-post-card__thumb {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 4 / 3;
+  }
+
+  .adm-post-card__main {
+    display: grid;
+    grid-column: 2;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .adm-card.adm-card--draft {
+    border-style: dashed;
+    background: var(--c-bg-alt);
   }
 
   /* 목록 */
@@ -818,6 +975,21 @@ const { title, active, bare = false } = Astro.props;
   }
 
   @media (min-width: 768px) {
+    /* 로그인·비밀번호 화면: 넓은 화면에서는 가운데 카드(메뉴 칸 없음) */
+    .adm-main--bare {
+      width: 100%;
+      max-width: calc(480px + var(--gutter) * 2);
+      margin: 0 auto;
+      padding-top: 56px;
+    }
+
+    .adm-main--bare .adm-auth {
+      max-width: none;
+      padding: 32px;
+      border: 1px solid var(--c-line);
+      border-radius: var(--radius);
+    }
+
     .adm-stats {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -827,6 +999,34 @@ const { title, active, bare = false } = Astro.props;
       height: auto;
       max-height: 90svh;
       margin: auto;
+    }
+
+    /* 미리보기는 넓은 화면에서도 크게(휴대폰 폭 · PC 폭 바꿔 보기) */
+    .adm-dialog.adm-dialog--preview {
+      width: min(1280px, 96vw);
+      height: 94svh;
+      max-height: 94svh;
+    }
+
+    .adm-preview-widths {
+      display: flex;
+    }
+
+    .adm-post-card {
+      grid-template-columns: 96px minmax(0, 1fr);
+      column-gap: 16px;
+    }
+
+    .adm-post-actions {
+      margin-right: 0;
+      margin-left: 0;
+      padding-right: 0;
+      padding-left: 0;
+    }
+
+    .adm-post-actions .adm-btn {
+      flex: 0 0 auto;
+      padding: 0 20px;
     }
 
     .adm-toast {
@@ -839,6 +1039,11 @@ const { title, active, bare = false } = Astro.props;
     .adm-frame {
       display: grid;
       grid-template-columns: 200px minmax(0, 1fr);
+    }
+
+    /* 로그인 전 화면은 메뉴 칸이 없으므로 한 칸(본문이 200px 메뉴 칸에 들어가 좁아지던 문제) */
+    .adm-frame--bare {
+      display: block;
     }
 
     .adm-nav {
@@ -867,6 +1072,11 @@ const { title, active, bare = false } = Astro.props;
     .adm-main {
       max-width: 1000px;
       padding-top: 28px;
+    }
+
+    .adm-main--bare {
+      max-width: calc(480px + var(--gutter) * 2);
+      padding-top: 56px;
     }
   }
 </style>
