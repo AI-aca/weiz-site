@@ -1,0 +1,243 @@
+# 17. 공개 당일 순서 (배포 점검표)
+
+- 작성: 2026-12-04, 배포 준비 PR(브랜치 `AI-aca/deploy-prep`). **이 PR 은 아무것도 공개하지 않았다** — Pages 를 켜지 않았고, 배포 워크플로를 실행하지 않았고, 저장소 설정·Supabase(DB·함수·웹훅·인증)를 바꾸지 않았다.
+- 표기: **확인됨** = 이 저장소 코드·빌드로 확인. **미확인** = 공개 주소·실제 계정이 있어야 확인할 수 있음.
+- 원장님 자료가 오면 1절부터 순서대로 한다. 각 절 끝의 "통과 조건"이 맞아야 다음 절로 간다.
+
+## 0. 원장님이 정해야 할 것 (자료가 오기 전에 결정)
+
+| # | 결정 | 영향 | 비고 |
+|---|---|---|---|
+| D1 | 도메인 주소(예: `weiz.kr` 또는 `www.…`) 와 `www` 유무 | `PUBLIC_SITE_URL`, Pages Custom domain, 검색 등록 | 루트 경로(https://도메인/)만 된다. 6절 |
+| D2 | 사이트 운영 주체 법인 (도메인·GitHub·Supabase 명의) | 통합 푸터, 개인정보처리방침 수탁자 | docs/14 A-3 |
+| D3 | 공개 직후 자동 반영을 켤지(글 공개 → 1~3분 뒤 정적 페이지) | 3절 적용 여부 | 켜지 않아도 새 글은 목록·대체 주소로 바로 보임 |
+| D4 | 자리표시가 남은 채 공개할지 | 법적 필수 항목(법인·개인정보) | QA-REPORT 6절 Go/No-Go. 법인·개인정보 항목은 0개 권장 |
+| D5 | 네이버 서치어드바이저·구글 서치 콘솔을 어느 계정으로 등록할지 | 4절 | 원장님 계정 권장(docs/12) |
+
+## 1. 원장님 자료를 받아 채울 곳
+
+`npm run placeholders`(2026-12-04, 실제 DB 로 빌드)의 결과: **서로 다른 자리표시 73개, 페이지 35개**. 자료 종류별로 묶었다.
+값을 채운 뒤 `npm run build` → `npm run placeholders` 로 다시 센다.
+
+### 1-1. 센터 법인·연락 정보 (센터마다, 5곳 × 6종 = 30개) → DB `centers`
+
+관리자 화면 `/admin/center/`(통합 관리자) 또는 Supabase 표 `centers` 에 넣는다. 코드에 적지 않는다(HANDOFF 4절).
+
+| 자리표시(송도 예) | DB 칸 |
+|---|---|
+| `[송도센터 법인명]` | `corp_name` |
+| `[송도센터 대표자]` | `ceo_name` |
+| `[송도센터 사업자등록번호]` | `biz_no` |
+| `[송도센터 학원 등록번호 · 관할 교육지원청]` | `academy_reg_no` |
+| `[송도센터 카카오 채널]` | `kakao_url` (https 주소만 링크로 쓴다) |
+| `[송도센터 개인정보 보호책임자]`, `[송도센터 보호책임자 연락처]` | `privacy_officer`, `privacy_contact` |
+
+- 표시 위치: 모든 통합 페이지 푸터, 각 센터 페이지 푸터·하단 바, 예약 동의문, `/privacy/`.
+- 센터 정보는 빌드 때 정적 페이지에 들어간다 → 바꾼 뒤 다시 빌드(3절 자동 반영을 켜면 `centers` 변경도 다시 빌드).
+
+### 1-2. 사이트 운영 주체 (3개 + 1개) → 코드 `src/components/common/Footer.astro`, `src/pages/privacy/index.astro`
+
+`[운영 주체 법인명]`, `[대표자]`, `[사업자등록번호]`, `[사이트 운영 주체 법인명 — 미정]` — D2 결정 후. 공용 파일이라 별도 PR.
+
+### 1-3. 개인정보처리방침·동의문 (센터별 1개 × 5 + 공통 14개) → `/privacy/`, 예약 동의문
+
+- 센터별: `[○○센터 개인정보처리방침 문안 — 원장님 확정본]`
+- 공통: `[개인정보처리방침 공통 문안 — 원장님 확정본]`, `[수집·이용 목적 — …]`, `[보유·이용 기간 — 원장님·법무 확인 필요]`, `[파기 절차·방법 — 확정 필요]`, `[위탁 업무 — 확정 필요]`, `[위탁 업무(예약 정보 저장) — 확정 필요]`, `[위탁 업무(홈페이지 호스팅) — 확정 필요]`, `[국외 이전 여부·항목·국가 — 확정 필요]`, `[안전성 확보 조치 — 확정 필요]`, `[열람·정정·삭제·처리정지 요구 방법 — 원장님 확정본]`, `[열람 권한 범위(센터 관리자·통합 관리자) 안내 문안 — 확정 필요]`, `[시행일 — 확정 필요]`, `[법정대리인 동의 관련 문안 — 확정 필요]`, `[법정대리인 동의 문구 — 확정 필요]`(동의문 `src/components/forms/internal/Consent.astro`)
+- 법무 검토 필요(docs/11). 개발자가 문안을 만들지 않는다.
+
+### 1-4. 검색·공유 설명 문구 (센터 5개 + 통합 5개) → 페이지 메타 description
+
+- `[○○센터 설명 문구 확정 필요 — …]` (`src/pages/[center]/index.astro`)
+- `[통합 메인 설명 문구 — 확정 필요]`, `[합격 실적 페이지 설명 문구 — 확정 필요]`, `[설명회 페이지 설명 문구 — 확정 필요]`, `[예약 페이지 설명 문구 — 확정 필요]`, `[개인정보처리방침 설명 문구 — 확정 필요]`
+- 검색 결과 아래 줄에 그대로 나오는 글이다. 비어 있으면 자리표시가 검색 결과에 보인다.
+
+### 1-5. 운영 안내 (3개)
+
+| 자리표시 | 위치 | 받을 것 |
+|---|---|---|
+| `[일요일 운영 여부 안내 — 센터별 확정 필요]` | 예약 양식(`BookingForm.astro`) | 센터별 일요일 운영 여부 |
+| `[영업일 기준 연락 소요 시간 — 확정 필요]` | 예약 완료 안내 | 예: "영업일 1일 안" |
+| `[센터 소개 한두 줄 — 지역 학교, 개설 학년, 특징]` | 센터 첫 화면(`CenterHero.astro`) | 센터별 소개 |
+
+### 1-6. 그 밖 (2개)
+
+- `[블로그·인스타그램 링크 미정]` — 통합 푸터. SNS 주소.
+- `[연도]` — 실적 각주 "집계 기준: [연도]학년도". DB `results` 에 실적이 들어가면 그 연도로 바뀐다(관리자 `/admin/results/`).
+
+**통합 조건:** `npm run placeholders` 의 남은 항목이 D4 에서 허락한 것뿐.
+
+## 2. 배포 설정 (사람이 GitHub 화면에서)
+
+배포 워크플로: `.github/workflows/deploy.yml` (이 PR 에서 고침). 지금은 **수동 실행만**이고, 아무도 실행하지 않았다.
+
+| 언제 도는가 | 조건 |
+|---|---|
+| `workflow_dispatch` | Actions → Deploy → Run workflow 를 누를 때만 |
+| `repository_dispatch`(`posts-changed`) | 3절 Edge Function 이 보낼 때, 그리고 저장소 변수 `AUTO_DEPLOY` 가 `true` 일 때만(지금 없음 → 신호가 와도 건너뜀). 신호를 보내려면 저장소 쓰기 권한 토큰이 필요한데 아직 없다 |
+| `schedule` | 주석 처리(꺼짐). 3절에서 판단 |
+| `push`·`pull_request` | 돌지 않음 |
+
+### 2-1. 저장소 Variables (Settings → Secrets and variables → Actions → **Variables**)
+
+비밀 값이 아니다(빌드 결과에 그대로 들어간다). 비밀 값(service_role 키·토큰)은 여기에 넣지 않는다.
+
+| 이름 | 값 | 출처 |
+|---|---|---|
+| `PUBLIC_SITE_URL` | `https://도메인` (끝 경로 없이) | D1 |
+| `PUBLIC_SUPABASE_URL` | Project URL | Supabase → Project Settings → API |
+| `PUBLIC_SUPABASE_ANON_KEY` | anon public 키 | 같은 화면. **service_role 키가 아님**(검사가 막는다) |
+| `PUBLIC_NAVER_SITE_VERIFICATION` | (선택) 소유 확인 태그의 content 값 | 4절 |
+| `PUBLIC_GOOGLE_SITE_VERIFICATION` | (선택) 소유 확인 태그의 content 값 | 4절 |
+| `AUTO_DEPLOY` | `true` (3절을 켤 때만) | D3 |
+
+### 2-2. 워크플로 안의 검사 (확인됨, 2026-12-04)
+
+- **빌드 전** `node scripts/check/site-url.mjs --env`: `PUBLIC_SITE_URL` 이 비었거나 `[도메인-미정]` 등 자리표시, http, 하위 경로, `example.com`·`localhost` 같은 시험 주소면 **실패 → 배포하지 않음**. Supabase 주소·키가 비었거나 자리표시이거나, 키 역할이 anon 이 아니면(service_role·`sb_secret_`) 실패.
+- **빌드 뒤** `node scripts/check/site-url.mjs --dist`: 통합 메인 canonical·og:url·og:image, sitemap.xml 의 모든 주소, robots.txt 의 `Sitemap:` 줄, rss.xml 링크가 `PUBLIC_SITE_URL` 로 만들어졌는지, 공개 파일에 `[도메인-미정]`·`localhost` 가 남았는지.
+- 그다음 `npm run check`(빌드 결과·성능 예산 포함), `npm run placeholders`(기록만).
+
+### 2-3. 주소가 빌드에 들어가는 곳 (확인됨)
+
+모두 `astro.config.mjs` 의 `site`(← `PUBLIC_SITE_URL` 의 origin) 하나에서 나온다. 다른 곳에 도메인을 적은 코드는 없다.
+
+| 곳 | 코드 | 주소 없을 때 |
+|---|---|---|
+| canonical, og:url, og:image | `src/components/seo/Seo.astro` | 출력 안 함 |
+| JSON-LD url | `src/components/seo/schema.ts` | 칸 뺌 |
+| RSS 링크 | `src/components/seo/rss.ts`, `src/pages/rss.xml.ts`, `src/pages/[center]/rss.xml.ts` | 경로만 |
+| sitemap.xml, robots.txt 의 Sitemap 줄 | `src/components/seo/sitemap.mjs` | 만들지 않음(경고) |
+| robots.txt 본문 | `public/robots.txt` (`Disallow: /admin/`) | 같음 |
+
+- 2026-12-04 시험 빌드(`PUBLIC_SITE_URL=https://weiz-launch-check.kr`, 공개하지 않음): sitemap 22개 주소(관리자·404·대체 주소·RSS 제외), robots.txt 끝에 `Sitemap: https://weiz-launch-check.kr/sitemap.xml`, RSS 링크 절대 주소, `--dist` 검사 통과.
+- 브라우저가 실행 중 주소를 쓰는 곳: 관리자 비밀번호 재설정·초대 링크 `location.origin + /admin/reset/` (`src/lib/admin/auth-pages.ts`, `screens/accounts.ts`). → 5절 Supabase Redirect URLs 에 넣어야 한다.
+
+### 2-4. Pages 켜기와 도메인 연결
+
+1. Settings → Pages → Build and deployment → Source: **GitHub Actions**.
+2. Settings → Pages → Custom domain 에 도메인 입력 → 저장. **Actions 로 배포하면 `CNAME` 파일은 쓰지 않는다**(GitHub 문서: 사용자 지정 워크플로로 배포하면 CNAME 파일은 무시되고 필요 없다. 도메인은 저장소 설정이나 API 로 정한다). 그래서 `public/CNAME` 은 만들지 않는다(docs/02 의 "public/CNAME" 안내는 이 문서로 대체).
+3. 도메인 관리 업체 DNS: 하위 도메인(`www`)은 CNAME 레코드 → `ai-aca.github.io`(저장소 이름 없이). 루트 도메인은 GitHub 문서의 A/AAAA 레코드 값 — **미확인**(공개 당일 GitHub 문서 "Managing a custom domain" 의 현재 값을 그대로 쓴다).
+4. 도메인 확인(DNS TXT, 남이 도메인을 가져가지 못하게): 조직 Settings → Pages → Verified domains — 권장. **미확인**(조직 관리자 권한 필요).
+5. HTTPS 인증서 발급 후 Settings → Pages → **Enforce HTTPS** 켜기. 발급까지 걸리는 시간 미확인.
+6. Actions → Deploy → **Run workflow**. 검사 단계가 실패하면 공개되지 않는다.
+
+**통과 조건:** `https://도메인/` 이 열리고, `https://도메인/songdo` 가 `/songdo/` 로 이동(docs/02, 미확인), `https://도메인/sitemap.xml`·`/robots.txt`·`/rss.xml` 이 열린다.
+
+## 3. 글 공개 시 자동 반영 (선택, D3)
+
+흐름: 관리자가 글을 공개·수정·삭제 → **Supabase Database Webhook** → **Edge Function `rebuild-site`** → GitHub **`repository_dispatch`(`posts-changed`)** → `deploy.yml` 이 다시 빌드·배포 → 정적 글 주소·RSS·sitemap 반영.
+
+코드(이 PR, 적용하지 않음): `supabase/functions/rebuild-site/index.ts`, 판단 규칙 `decide.ts`(시험 `decide.test.ts`, CI 에서 실행).
+
+- 다시 빌드하는 변경: `posts` 에서 발행 상태였거나 지금 발행 상태인 것(공개·공개 글 수정·공개 취소·공개 글 삭제). 임시저장끼리의 변경은 건너뜀. `centers`·`events`·`results` 는 변경마다(빌드 때 정적 페이지에 들어가는 표 — 2026-12-04 코드 기준).
+- 중복 줄이기: 신호 뒤 60초 기다렸다가 빌드 시작(그 사이 변경을 한 번에), 같은 그룹은 진행 중 1개 + 대기 1개만(대기 중에 새 신호가 오면 대기 것이 바뀜). 글 10개를 연달아 고쳐도 빌드는 많아야 2번. 진행 중 배포는 끊지 않는다.
+- 빌드 사이 방문자: 목록은 브라우저가 최신 글을 바로 조회하고, 아직 정적 페이지가 없는 글은 대체 주소 `…/view/?no={번호}`(noindex)로 보인다. 정적 주소로 먼저 들어오면 404 페이지가 대체 주소로 옮긴다 — **확인됨**(2026-12-04, 이 PR 빌드로 `posts.e2e.mjs` 10건 통과).
+
+### 3-1. 적용 순서 (누가 무엇을)
+
+| 순서 | 누가 | 무엇을 |
+|---|---|---|
+| 1 | 원장님(D3) | 자동 반영을 켤지 결정 |
+| 2 | 저장소 관리자(GitHub 조직 권한) | fine-grained 토큰 발급: 저장소 `AI-aca/weiz-site` 하나만, 권한 **Contents: Read and write**, 만료일 지정(예: 1년). 토큰 값은 바로 4번에 넣고 어디에도 적지 않는다. 만료일을 달력에 적는다 |
+| 3 | 개발 담당 | 긴 무작위 문자열 하나 만들기(`REBUILD_WEBHOOK_SECRET`) |
+| 4 | Supabase 프로젝트 관리자 | Edge Functions → Secrets 에 `GITHUB_DISPATCH_TOKEN`(2번), `REBUILD_WEBHOOK_SECRET`(3번) |
+| 5 | 개발 담당 | `supabase functions deploy rebuild-site --no-verify-jwt --project-ref <ref>` (JWT 검사를 끄고 공유 비밀 값으로 확인. 웹훅이 관리자 키를 싣지 않게) |
+| 6 | 개발 담당 | 시험: `curl -X POST https://<ref>.supabase.co/functions/v1/rebuild-site -H "x-rebuild-secret: <3번>" -d '{"type":"MANUAL"}'` → 202 · Actions 에 Deploy 실행이 생기되 `AUTO_DEPLOY` 가 없으면 build 가 건너뜀(skipped) |
+| 7 | 저장소 관리자 | Variables 에 `AUTO_DEPLOY` = `true` |
+| 8 | Supabase 프로젝트 관리자 | Database → Webhooks → 새 웹훅: 표 `posts`, 이벤트 Insert·Update·Delete, 종류 HTTP Request(POST) → 함수 주소, 머리글 `x-rebuild-secret: <3번>`, `Content-Type: application/json`. 같은 방식으로 `centers`·`events`·`results` |
+| 9 | 원장님(관리자 로그인) | 시험 글 하나 공개 → 2~4분 뒤 정적 주소가 열리는지, 삭제 → 다시 빌드 후 404 인지 |
+
+- 토큰이 새면: GitHub 에서 토큰 폐기 → 새로 발급 → 4번만 다시.
+- 끄기: `AUTO_DEPLOY` 를 지우거나 `false`(신호가 와도 빌드 안 함). 웹훅은 남겨도 된다.
+
+### 3-2. 하루 한 번 예비 빌드 — **켜는 것을 권장**
+
+- 이유: 웹훅·함수·GitHub 중 하나가 잠깐 실패하면 그 변경은 다음 변경까지 정적 페이지에 반영되지 않는다. 하루 한 번 빌드가 이를 메운다. 설명회 일정(지난 설명회)처럼 시간이 지나면 바뀌는 정적 내용도 하루 안에 맞춘다.
+- 비용: 하루 1회 빌드(수 분). 공개 저장소면 Actions 무료, 비공개 저장소면 월 무료 시간 안 — 저장소 공개 범위·요금제 미확인.
+- 켜는 법: 공개 당일 `deploy.yml` 의 `schedule` 주석 두 줄을 푸는 PR(한국 시각 새벽 3시). `AUTO_DEPLOY` 가 `true` 일 때만 빌드한다.
+- 지금 켜지 않은 이유: 공개 전에는 어떤 자동 실행도 두지 않는다(이 작업의 조건).
+
+## 4. 검색 등록 (네이버 서치어드바이저 · 구글 서치 콘솔)
+
+코드 준비(확인됨): 환경 변수에 값이 있을 때만 **통합 메인(/)** 의 `<head>` 에 태그가 나온다(`src/components/seo/Seo.astro`). 값이 없으면 태그 없음. 2026-12-04 시험 빌드로 확인(`/`에만 두 태그, `/songdo/` 에는 없음, 값을 비우면 없음).
+
+```html
+<meta name="naver-site-verification" content="PUBLIC_NAVER_SITE_VERIFICATION 값">
+<meta name="google-site-verification" content="PUBLIC_GOOGLE_SITE_VERIFICATION 값">
+```
+
+1. **네이버 서치어드바이저**(searchadvisor.naver.com, 원장님 계정): 사이트 등록에 `https://도메인` → 소유 확인 방법 **HTML 태그** → 보이는 태그의 `content="…"` 안 값만 복사 → 저장소 Variable `PUBLIC_NAVER_SITE_VERIFICATION` → Deploy 다시 실행 → `https://도메인/` 소스에 태그가 보이면 서치어드바이저에서 소유 확인.
+   - 대안 HTML 파일 방식: 받은 파일을 `public/` 에 이름 그대로 넣고 배포(파일 추가 PR 필요).
+   - 그다음 요청 → 사이트맵 제출 `https://도메인/sitemap.xml`, RSS 제출 `https://도메인/rss.xml`(센터별 `https://도메인/songdo/rss.xml` 등). 화면 이름·순서는 **미확인**(공개 당일 서치어드바이저 화면 기준).
+2. **구글 서치 콘솔**(원장님 Google 계정): 속성 유형 **URL 접두어** `https://도메인/` → 확인 방법 **HTML 태그** → content 값만 `PUBLIC_GOOGLE_SITE_VERIFICATION` → Deploy → 확인. (도메인 속성은 DNS TXT 방식이라 코드가 필요 없다.) 그다음 Sitemaps 에 `sitemap.xml` 제출.
+3. 네이버 플레이스(지도) 센터별 주소·전화가 사이트와 같은지 확인(docs/12).
+
+### 4-1. robots · sitemap · RSS 현재 상태 (확인됨, 2026-12-04)
+
+- `public/robots.txt`: 모두 허용, `Disallow: /admin/`. 주소가 있으면 빌드가 `Sitemap:` 줄을 붙인다. 관리자 페이지마다 `noindex,nofollow` 도 있다.
+- sitemap: 정적 페이지 전부(글 페이지 포함), 제외 = `/admin/`·404·`…/view/`(대체 주소)·`*.xml`. 주소가 없으면 만들지 않는다.
+- RSS: `/rss.xml`(입시정보+통합 공지), `/{center}/rss.xml`(센터 이야기+센터 공지), 최신 50개, 주소가 있으면 절대 주소.
+
+### 4-2. 공개 전 검색 차단 장치 — **지금은 필요 없음**(판단)
+
+- 사이트가 어떤 공개 주소에도 올라가 있지 않다(Pages 꺼짐). 검색 로봇이 볼 수 있는 곳이 없다.
+- 배포 워크플로는 자리표시·시험 주소면 실패하므로, 실제 도메인이 정해지기 전에는 공개될 수 없다.
+- 공개 = 검색 노출이 목적이므로 공개 시점에 막을 이유가 없다.
+- 필요해지는 경우: 공개 전에 원장님 확인용으로 실제 주소에 미리 올려야 할 때. 그때는 별도 PR 로 "전체 noindex + robots `Disallow: /`" 스위치를 만든다(빌드 뒤 검사는 `Disallow: /` 가 있으면 배포를 막도록 이미 되어 있어, 스위치를 끄지 않고 정식 공개하는 실수도 막힌다). 대신 실기기 확인은 QA-REPORT 4절처럼 PC 미리보기 + 같은 와이파이를 권장.
+
+## 5. Supabase 에서 바꿀 것 (Supabase 프로젝트 관리자, 공개 당일)
+
+| 곳 | 바꿀 값 | 이유 |
+|---|---|---|
+| Authentication → URL Configuration → **Site URL** | `https://도메인` | 인증 메일의 기본 주소 |
+| 같은 화면 → **Redirect URLs** | `https://도메인/admin/reset/` (개발 중이면 `http://localhost:4321/admin/reset/` 도) | 비밀번호 재설정·초대 링크가 `location.origin + /admin/reset/` 로 돌아온다. 목록에 없으면 Site URL 로 돌아간다 |
+| Edge Function `invite-admin` 의 Secrets | `ADMIN_ALLOWED_ORIGINS=https://도메인`, `ADMIN_RESET_URL=https://도메인/admin/reset/` | docs/07. 다른 사이트에서 함수를 부르지 못하게 |
+| Authentication → Sign In / Providers | "Allow new users to sign up" 꺼짐 확인 | HANDOFF 8절 |
+| 관리자 초대 | 통합 관리자 로그인 → `/admin/accounts/` 에서 센터 관리자 5명 초대(이메일은 원장님 자료) | docs/08 |
+
+- 현재 값은 **미확인**(이 작업은 Supabase 설정을 읽거나 바꾸지 않았다).
+
+## 6. github.io 하위 경로로 올릴 때 — **동작하지 않음**(확인됨)
+
+도메인 없이 `https://ai-aca.github.io/weiz-site/` 로 올리면 깨진다. 2026-12-04 `PUBLIC_SITE_URL=https://ai-aca.github.io/weiz-site` 로 시험 빌드(공개하지 않음):
+
+- canonical 이 `https://ai-aca.github.io/songdo/` (하위 경로가 빠짐) — `astro.config.mjs` 의 `siteUrl()` 이 origin 만 쓰고 `base` 설정이 없다.
+- 내부 링크(통합 메인에서만 서로 다른 루트 경로 링크 18개 — `/songdo/`, `/reserve/` 등), 스크립트 `/_astro/…`, 이미지 `/img/…`, 글꼴 CSS `url(/fonts/subset/…)`, 공유 이미지 `/og/…` 가 모두 루트 경로 → 하위 경로에서는 404. 루트 경로 링크를 쓰는 `.astro` 파일 16개 이상과 `src/lib/site.ts`(`HUB_NAV`, `centerPath`), `src/lib/posts.ts`(`postPath`), 404 페이지의 대체 주소 이동, 관리자 재설정 주소(`/admin/reset/`).
+- 고치려면: `astro.config.mjs` 에 `base` + 모든 내부 경로를 `import.meta.env.BASE_URL` 기준으로(여러 담당 영역 파일), `scripts/fonts.mjs` 가 만드는 글꼴 CSS 경로, 이미지 목록, 검사 규칙(끝 슬래시·preload 경로) 수정. 규모가 크고 도메인이 생기면 필요 없어진다.
+- 지금은 배포 검사가 하위 경로 주소를 **막는다**(`--env` 실패).
+- 도메인 없이 루트 경로로 올리는 다른 방법: 저장소 이름을 `ai-aca.github.io` 로 만든 조직 사이트(주소 `https://ai-aca.github.io/`)로 배포하면 루트 경로라 동작한다(검사 통과하는 주소). 조직 사이트 자리 사용 여부는 원장님·조직 관리자 결정.
+
+## 7. 공개 직후 확인
+
+### 7-1. 실제 주소에서 Lighthouse 다시 재기
+
+- 실험실 값(2026-12-04, 이 PC, 가짜 글 빌드, 5회 가운데): 통합 메인 성능 98 · LCP 2.18s, 송도센터 99 · 1.81s, 글 페이지 99 · 1.96s (docs/09).
+- 공개 주소는 GitHub Pages(HTTP/2·CDN)라 값이 다를 수 있다. 재는 법: Chrome 개발자 도구 Lighthouse(모바일, 성능) 또는 PageSpeed Insights 에 `https://도메인/`, `/songdo/`, 글 하나. 3회 이상 재고 가운데 값을 docs/09 에 적는다. 목표: 성능 90+, LCP 2.5초 이하, CLS 0.05 이하, SEO 100.
+- canonical 이 절대 주소가 되므로 SEO 점수는 공개 주소에서 다시 본다.
+
+### 7-2. 실제 기기 (QA-REPORT 4절 순서 그대로, 공개 주소에서)
+
+아이폰 사파리 → 갤럭시 크롬 → 갤럭시 삼성 인터넷 → 카카오톡에서 열기, 기기마다:
+
+- [ ] 하단 바가 홈 막대에 가리지 않음(통합 메인·송도센터)
+- [ ] 입력칸을 눌러도 화면 확대 없음, 두 손가락 확대는 됨
+- [ ] 진단 테스트 예약 제출 → 접수 완료(학생 이름에 `[테스트]`, 확인 뒤 관리자 예약함에서 삭제). 카카오톡 안에서도
+- [ ] 센터 [전화 걸기]·하단 [센터 전화]가 전화 앱을 엶
+- [ ] 동작 줄이기 켜고 모든 글·버튼 보임
+- [ ] VoiceOver 로 첫 화면 제목·실적·예약 칸 읽기
+- [ ] 카카오톡 공유 미리보기에 제목·설명·이미지(og:image 1200×630)가 나옴 — 절대 주소가 있어야 나오므로 공개 뒤에만 확인 가능
+
+### 7-3. 관리자 실제 로그인 (원장님 계정, 휴대폰과 PC 둘 다)
+
+- [ ] `/admin/login/` 로그인, 비밀번호 재설정 메일의 링크가 `https://도메인/admin/reset/` 으로 열림(5절 Redirect URLs)
+- [ ] 글 쓰기 → 임시저장 → 다시 열어 이어 쓰기 → 공개. 목록에 바로 보이고, 정적 주소는 3절을 켰으면 몇 분 뒤 열림(안 켰으면 대체 주소 `…/view/?no=`)
+- [ ] 사진 여러 장 올리기(휴대폰 사진첩에서). 순서 바꾸기·대표 지정·설명
+- [ ] **HEIC**: 아이폰 사진을 올렸을 때. 코드상 브라우저가 못 읽는 형식은 "JPG·PNG·WebP 로 저장해서 다시 올리세요" 안내(docs/08). 아이폰 사파리가 사진첩에서 고를 때 JPEG 로 바꿔 주는지는 **미확인** — 실제로 올려 보고 기록
+- [ ] **화질**: 올린 사진이 긴 변 1600px·WebP 품질 0.82(사파리 JPEG)로 줄어든다(docs/08). 글 페이지에서 휴대폰·PC 로 보고 흐리지 않은지 원장님 확인
+- [ ] 센터 관리자 계정으로 로그인해 자기 센터 예약만 보이는지(QA-REPORT 2-2 #4, 아직 확인 못 함)
+- [ ] 센터 정보(법인·카카오 채널) 수정 → 다시 빌드 뒤 센터 페이지·푸터에 반영
+
+## 8. 되돌리기
+
+- 사이트 내리기: Settings → Pages → Unpublish(또는 Source 를 None). 검색에 이미 잡힌 주소는 서치 콘솔 "삭제" 요청 — 방법 미확인.
+- 잘못된 배포: 이전 커밋으로 Deploy 를 다시 실행(Run workflow 에서 브랜치·커밋 선택은 main 만 — 되돌리는 커밋을 main 에 만든 뒤 실행).
+- 자동 반영 끄기: `AUTO_DEPLOY` 삭제.

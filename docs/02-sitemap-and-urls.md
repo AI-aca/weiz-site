@@ -71,6 +71,7 @@
 - **상세 글 주소: uuid 유지.** slug는 `schema.sql` 변경(칼럼 추가·고유 제약)이 필요해 T0 범위에서 정하지 않았다. 바꾸려면 원장님(소유자) 결정 후 스키마 변경과 함께 진행한다.
   - → 2026-11-30 원장님 결정으로 글(`posts`)은 짧은 번호 주소(`/{center}/stories/{번호}/` 등)를 쓴다(위 "글 구조 통일"). 설명회는 uuid 그대로.
 - **커스텀 도메인(CNAME): 자리만.** 도메인이 정해지면 `public/CNAME` 파일에 도메인 한 줄을 넣고, `PUBLIC_SITE_URL`을 같은 주소로 맞춘다. 배포는 `.github/workflows/deploy.yml`(수동 실행 전용).
+  - → 2026-12-04 정정: Actions 로 배포하면 CNAME 파일은 쓰이지 않는다(GitHub 문서). 도메인은 Settings → Pages → Custom domain 에 넣고 `public/CNAME` 은 만들지 않는다. 사이트 주소는 루트 경로만 된다(github.io 하위 경로는 동작하지 않음). 순서: docs/17.
 
 ### 소유자 결정 (2026-11-29, PR #1)
 

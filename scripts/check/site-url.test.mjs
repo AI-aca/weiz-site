@@ -1,0 +1,101 @@
+/**
+ * 배포 주소 검사(scripts/check/site-url.mjs) · 페이지 스크립트 묶기(scripts/build/page-scripts.mjs) 단위 시험.
+ * 실행: node --test scripts/check/site-url.test.mjs
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { checkDist, checkSiteUrl, checkSupabase } from './site-url.mjs';
+import { findPageScripts, replaceScripts } from '../build/page-scripts.mjs';
+
+const jwt = (payload) => `e30.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.sig`;
+
+test('PUBLIC_SITE_URL: 자리표시·시험 주소·하위 경로·http 는 막는다', () => {
+  for (const bad of [
+    undefined,
+    '',
+    'https://[도메인-미정]',
+    '[도메인-미정]',
+    'http://weiz.kr',
+    'https://example.com',
+    'https://www.example.com',
+    'https://localhost',
+    'https://127.0.0.1',
+    'https://weiz.test',
+    'https://ai-aca.github.io/weiz-site',
+    'https://ai-aca.github.io/weiz-site/',
+    'https://weiz.kr/?a=1',
+    'https://weiz.kr:8443',
+    'weiz.kr',
+  ]) {
+    assert.equal(checkSiteUrl(bad).ok, false, String(bad));
+  }
+});
+
+test('PUBLIC_SITE_URL: 루트 https 주소는 통과하고 origin 을 돌려준다', () => {
+  assert.deepEqual(checkSiteUrl('https://weiz.kr'), { ok: true, origin: 'https://weiz.kr' });
+  assert.deepEqual(checkSiteUrl(' https://www.weiz.co.kr/ '), { ok: true, origin: 'https://www.weiz.co.kr' });
+  assert.deepEqual(checkSiteUrl('https://ai-aca.github.io/'), { ok: true, origin: 'https://ai-aca.github.io' });
+});
+
+test('Supabase 공개 값: 자리표시·관리자 키를 막고 anon·publishable 키는 통과', () => {
+  const url = 'https://abcdefghijkl.supabase.co';
+  assert.deepEqual(checkSupabase(url, jwt({ role: 'anon' })), []);
+  assert.deepEqual(checkSupabase(url, 'sb_publishable_abc'), []);
+  assert.equal(checkSupabase(url, jwt({ role: 'service_role' })).length, 1);
+  assert.equal(checkSupabase(url, 'sb_secret_abc').length, 1);
+  assert.equal(checkSupabase(url, 'eyJhbGciOi...').length, 1);
+  assert.equal(checkSupabase('https://xxxxxxxxxxxx.supabase.co', jwt({ role: 'anon' })).length, 1);
+  assert.equal(checkSupabase('http://127.0.0.1:54329', 'fake-anon-key-for-tests').length, 3);
+  assert.equal(checkSupabase(undefined, undefined).length, 2);
+});
+
+test('빌드 결과: 주소가 맞으면 통과, 하나라도 다르면 실패', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'site-url-'));
+  const origin = 'https://weiz.kr';
+  const write = (rel, text) => writeFile(path.join(dir, rel), text, 'utf8');
+  try {
+    await write(
+      'index.html',
+      `<link rel="canonical" href="${origin}/"><meta property="og:url" content="${origin}/"><meta property="og:image" content="${origin}/og/default.jpg">`,
+    );
+    await write('sitemap.xml', `<urlset><url><loc>${origin}/</loc></url><url><loc>${origin}/songdo/</loc></url></urlset>`);
+    await write('robots.txt', `User-agent: *\nDisallow: /admin/\n\nSitemap: ${origin}/sitemap.xml\n`);
+    await write('rss.xml', `<rss><channel><link>${origin}/</link><item><link>${origin}/notices/1/</link></item></channel></rss>`);
+    assert.deepEqual(await checkDist(dir, origin), []);
+
+    await mkdir(path.join(dir, 'songdo'));
+    await write('songdo/index.html', '<a href="https://[도메인-미정]/songdo/">x</a>');
+    await write('rss.xml', '<rss><channel><link>/</link></channel></rss>');
+    const errors = await checkDist(dir, origin);
+    assert.equal(errors.length, 2, errors.join('\n'));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('페이지 스크립트 묶기: Astro 의 module 스크립트만 찾아 첫 자리에 묶음 하나를 둔다', () => {
+  const html =
+    '<head><script type="module">inline()</script></head><body>' +
+    '<script type="module" src="/_astro/A.1.js"></script><p>x</p>' +
+    '<script type="module" src="/_astro/B.2.js"></script>' +
+    '<script type="module" src="https://cdn.example/x.js"></script></body>';
+  const scripts = findPageScripts(html);
+  assert.deepEqual(
+    scripts.map((s) => s.rel),
+    ['_astro/A.1.js', '_astro/B.2.js'],
+  );
+  const out = replaceScripts(html, scripts, '/_astro/p/page.X.js');
+  assert.equal(
+    out,
+    '<head><script type="module">inline()</script></head><body>' +
+      '<script type="module" src="/_astro/p/page.X.js"></script><p>x</p>' +
+      '<script type="module" src="https://cdn.example/x.js"></script></body>',
+  );
+  assert.deepEqual(
+    findPageScripts('<script type="module" src="/weiz-site/_astro/A.js"></script>', '/weiz-site/').map((s) => s.rel),
+    ['_astro/A.js'],
+  );
+});
