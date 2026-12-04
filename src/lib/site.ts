@@ -24,7 +24,7 @@ export const HUB_NAV: readonly NavItem[] = [
 
 /**
  * 센터 페이지 칩 띠(docs/05 0절, 원장님 결정 2026-11-30). id 는 센터 메인의 섹션 id 와 같다.
- * 글이 없는 칸(센터 이야기·공지사항)은 섹션과 함께 칩도 감춘다(CenterHeader 의 hiddenChips).
+ * 글이 없는 칸(센터 이야기·공지사항)도 칩을 감추지 않는다(칸에 '준비 중입니다' 표시, 원장님 결정 2026-12-05).
  */
 export const CENTER_CHIPS: readonly { id: string; label: string }[] = [
   { id: 'about', label: '센터 소개' },

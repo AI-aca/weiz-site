@@ -10,7 +10,6 @@ import Footer from '../components/common/Footer.astro';
 import BottomBar from '../components/common/BottomBar.astro';
 import { getCenters, type Center } from '../lib/centers';
 import { BRAND, centerPath } from '../lib/site';
-import { centerHiddenChips } from '../lib/posts-build';
 import { OG_SIZE, centerOgImage } from '../lib/images';
 
 interface Props {
@@ -23,8 +22,6 @@ interface Props {
 
 const { center, title, description, seo } = Astro.props;
 const centers = await getCenters();
-// 빌드 때 글이 없는 칸(센터 이야기·공지사항)의 칩은 감춘다. 센터 메인은 브라우저에서 최신 글로 다시 맞춘다.
-const hiddenChips = await centerHiddenChips(center.id);
 // 공유 미리보기: 글 대표 이미지가 없으면 센터명이 든 판(npm run og)
 const shareSeo: SeoExtra = seo?.image
   ? seo
@@ -33,7 +30,7 @@ const shareSeo: SeoExtra = seo?.image
 
 <Base title={title} description={description} seo={shareSeo}>
   <slot name="head" slot="head" />
-  <CenterHeader center={center} centers={centers} hiddenChips={hiddenChips} />
+  <CenterHeader center={center} centers={centers} />
   <main id="main">
     <slot />
   </main>

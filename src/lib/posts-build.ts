@@ -50,12 +50,3 @@ export async function builtIds(): Promise<number[]> {
 export async function builtOfType(type: PostType, center: boolean): Promise<Post[]> {
   return (await getBuiltPosts()).filter((p) => p.type === type && (center ? p.center_id !== null : p.center_id === null));
 }
-
-/** 센터 칩 띠에서 감출 칸: 빌드 때 글이 없는 센터 이야기(stories)·공지사항(notice, 통합 공지 포함). */
-export async function centerHiddenChips(centerId: string): Promise<string[]> {
-  const posts = await getBuiltPosts();
-  const hidden: string[] = [];
-  if (!posts.some((p) => inScope(p, { type: 'story', centerId }))) hidden.push('stories');
-  if (!posts.some((p) => inScope(p, { type: 'notice', centerId, withHub: true }))) hidden.push('notice');
-  return hidden;
-}
