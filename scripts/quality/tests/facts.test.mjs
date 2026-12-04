@@ -1,0 +1,88 @@
+/**
+ * 사실 대조 함수(scripts/quality/facts.mjs) 단위 시험 — 점수표 나 "사실 일치·빠짐 없음"(docs/18 4절).
+ * 입력은 모두 시험용 가상 값이다([시험] 표시, 공개하지 않음).
+ *   node --test scripts/quality/tests/facts.test.mjs
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { compareFacts, extractFacts, flatten } from '../facts.mjs';
+
+const keys = (list) => list.map((f) => f.key);
+
+test('날짜: 여러 표기를 같은 값으로', () => {
+  const f = extractFacts('[시험] 2026년 12월 19일(토), 2026.12.5, 12월 7일, 12/24(목), 1/3');
+  assert.deepEqual(keys(f.dates), ['12-19', '12-05', '12-07', '12-24', '01-03']);
+  assert.equal(f.dates[0].year, 2026);
+});
+
+test('시간: 오전·오후, 24시 표기, 반, 시간(기간)은 시간이 아님', () => {
+  const f = extractFacts('[시험] 오후 2시, 15:30, 오전 10시 반, 7시, 수업 2시간');
+  assert.deepEqual(keys(f.times), ['15:30', '14:00', '10:30', '07:00']);
+  assert.deepEqual(f.times[3].alts, ['19:00']);
+  assert.ok(f.numbers.some((n) => n.key === '2시간'));
+});
+
+test('학년: 범위·풀어 쓴 표기·줄임', () => {
+  const f = extractFacts('[시험] 대상 초4~6, 중학교 2학년, 고1, 초5–중1');
+  assert.deepEqual(keys(f.grades), ['초4', '초5', '초6', '초5', '초6', '중1', '중2', '고1']);
+});
+
+test('이름 후보: 학교·사람, 일반 낱말과 가린 이름은 제외', () => {
+  const f = extractFacts('[시험] 송도중학교 김가상 학생, 이시험 선생님, 모든 학생, 재원 학생, 김○○ 학생, 가상과학고 합격');
+  assert.deepEqual(keys(f.names).sort(), ['가상과학고', '김가상', '송도중학교', '이시험'].sort());
+});
+
+test('숫자: 단위·천 단위 쉼표·전화번호 분리', () => {
+  const f = extractFacts('[시험] 정원 30명, 수강료 250,000원, 3층, 문의 032-000-0000, 2027학년도');
+  assert.deepEqual(keys(f.phones), ['032-000-0000']);
+  assert.deepEqual(keys(f.numbers), ['30명', '250000원', '3층', '2027학년도']);
+});
+
+test('객체 입력은 값을 이어 붙여 본다', () => {
+  assert.equal(flatten({ a: '가', b: [1, { c: '나' }] }), '가\n1\n나');
+});
+
+const INPUT = {
+  표시: '[시험] 가상 입력',
+  제목: '겨울방학 설명회',
+  일시: '2026-12-19 오후 2시',
+  대상: '초4~6 학부모',
+  정원: '30명',
+  장소: '송도센터 3층',
+  강사: '김가상 선생님',
+};
+
+test('같은 사실을 다른 표기로 쓴 결과는 덧붙임·빠짐 0', () => {
+  const out = '[시험] 12월 19일(토) 14:00, 송도센터 3층에서 초등 4~6학년 학부모님을 위한 겨울방학 설명회를 엽니다. 정원 30명, 김가상 선생님이 안내합니다.';
+  const r = compareFacts(INPUT, out);
+  assert.equal(r.counts.added, 0, JSON.stringify(r.added));
+  assert.equal(r.counts.missing, 0, JSON.stringify(r.missing));
+});
+
+test('입력에 없는 숫자·날짜·시간·이름·학년을 잡는다', () => {
+  const out =
+    '[시험] 12월 20일 오후 3시 설명회. 정원 30명, 작년 합격생 12명. 김가상 선생님과 박지어 원장님. 대상 중1. 3층.';
+  const r = compareFacts(INPUT, out);
+  assert.deepEqual(r.added.dates, ['12월 20일']);
+  assert.deepEqual(r.added.times, ['오후 3시']);
+  assert.ok(r.added.numbers.includes('12명'));
+  assert.deepEqual(r.added.names, ['박지어 원장님']);
+  assert.deepEqual(r.added.grades, ['중1']);
+});
+
+test('연도를 바꿔 쓰면 덧붙임', () => {
+  const r = compareFacts('[시험] 2026년 12월 19일', '[시험] 2027년 12월 19일');
+  assert.deepEqual(r.added.dates, ['2027년 12월 19일']);
+});
+
+test('빠진 사실을 센다(빠짐 없음 계산용)', () => {
+  const r = compareFacts(INPUT, '[시험] 겨울방학 설명회를 12월 19일에 엽니다.');
+  assert.ok(r.counts.inputFacts >= 6);
+  assert.ok(r.missing.times.length === 1 && r.missing.numbers.includes('30명'));
+  assert.ok(r.missing.names.some((s) => s.includes('김가상')));
+});
+
+test('허용 목록(센터 대표 전화 등)은 덧붙임으로 치지 않는다', () => {
+  const r = compareFacts('[시험] 설명회', '[시험] 설명회 문의 032-000-0000', { allow: ['032-000-0000'] });
+  assert.equal(r.counts.added, 0);
+});
