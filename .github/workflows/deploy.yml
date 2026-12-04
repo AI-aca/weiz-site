@@ -1,18 +1,37 @@
-# GitHub Pages 배포 — 수동 실행 전용.
-# 도메인·공개 여부가 정해지기 전이라 자동 트리거(push·schedule)는 두지 않는다.
-# 실행 전 준비(사람): 저장소 Settings → Pages → Source 를 "GitHub Actions" 로,
-#   Settings → Secrets and variables → Actions → Variables 에 PUBLIC_SUPABASE_URL, PUBLIC_SUPABASE_ANON_KEY, PUBLIC_SITE_URL.
-# 커스텀 도메인은 public/CNAME 으로 지정한다(도메인 확정 후, docs/02 "배포" 참고).
-name: Deploy (manual)
+# GitHub Pages 배포 — 공개 시점은 원장님이 정한다. 적용 순서: docs/17-launch-day.md
+#
+# 언제 도는가
+#  - workflow_dispatch : 사람이 Actions 화면에서 [Run workflow] 를 누를 때만.
+#  - repository_dispatch(posts-changed) : 글 공개·수정·삭제 시 Supabase Edge Function(rebuild-site)이 보내는 신호.
+#      저장소 변수 AUTO_DEPLOY 가 'true' 일 때만 빌드한다(공개 전에는 변수를 만들지 않는다 → 신호가 와도 건너뜀).
+#      신호를 보내려면 이 저장소 쓰기 권한 토큰이 필요하다(토큰은 공개 당일에 만든다).
+#  - push·pull_request 로는 돌지 않는다. 하루 한 번 예비 빌드(schedule)는 공개 당일에 아래 주석을 푼다(docs/17 3절).
+#
+# 빌드 값(Settings → Secrets and variables → Actions → Variables. 비밀 값이 아니다 — 빌드 결과에 그대로 들어간다)
+#  - PUBLIC_SITE_URL                  : 공개 주소 https://도메인 (루트 경로만. 자리표시·하위 경로면 검사가 배포를 막는다)
+#  - PUBLIC_SUPABASE_URL              : Supabase → Project Settings → API → Project URL
+#  - PUBLIC_SUPABASE_ANON_KEY         : 같은 화면의 anon public 키(공개 키). service_role·secret 키는 검사가 막는다
+#  - PUBLIC_NAVER_SITE_VERIFICATION   : (선택) 네이버 서치어드바이저 소유 확인 메타 태그의 content 값
+#  - PUBLIC_GOOGLE_SITE_VERIFICATION  : (선택) 구글 서치 콘솔 소유 확인 메타 태그의 content 값
+#  - AUTO_DEPLOY                      : (공개 뒤) 'true' 이면 글 변경 신호로 자동 배포
+# 커스텀 도메인은 Settings → Pages → Custom domain 에 넣는다(Actions 배포는 CNAME 파일을 쓰지 않는다, docs/17).
+name: Deploy
 
 on:
   workflow_dispatch:
+  repository_dispatch:
+    types: [posts-changed]
+  # 하루 한 번 예비 빌드(놓친 신호 보완) — 공개 당일 주석을 푼다. 18:00 UTC = 한국 시각 새벽 3시.
+  # schedule:
+  #   - cron: '0 18 * * *'
 
 permissions:
   contents: read
   pages: write
   id-token: write
 
+# 같은 그룹에서는 진행 중 1개 + 대기 1개만 둔다. 대기 중에 새 신호가 오면 대기 중인 것이 새 것으로 바뀐다.
+# 그래서 글을 연달아 고쳐도 빌드는 많아야 2번이다. 진행 중인 배포는 중간에 끊지 않는다(cancel-in-progress: false).
 concurrency:
   group: pages
   cancel-in-progress: false
@@ -22,22 +41,39 @@ env:
 
 jobs:
   build:
+    # 수동 실행은 언제나, 자동 신호(repository_dispatch·schedule)는 AUTO_DEPLOY 가 'true' 일 때만.
+    if: github.event_name == 'workflow_dispatch' || vars.AUTO_DEPLOY == 'true'
     runs-on: ubuntu-latest
+    env:
+      PUBLIC_SITE_URL: ${{ vars.PUBLIC_SITE_URL }}
+      PUBLIC_SUPABASE_URL: ${{ vars.PUBLIC_SUPABASE_URL }}
+      PUBLIC_SUPABASE_ANON_KEY: ${{ vars.PUBLIC_SUPABASE_ANON_KEY }}
+      PUBLIC_NAVER_SITE_VERIFICATION: ${{ vars.PUBLIC_NAVER_SITE_VERIFICATION }}
+      PUBLIC_GOOGLE_SITE_VERIFICATION: ${{ vars.PUBLIC_GOOGLE_SITE_VERIFICATION }}
     steps:
+      # 글 변경 신호는 몇 초 사이에 여러 번 올 수 있다(사진 순서 바꾸기·연속 저장). 잠깐 기다렸다가 받아
+      # 그 사이 변경을 한 번에 빌드한다. 기다리는 동안 온 신호는 위 concurrency 로 대기 1개로 합쳐진다.
+      - name: 연속 변경 모으기
+        if: github.event_name == 'repository_dispatch'
+        run: sleep 60
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
+      # 자리표시 주소·빈 Supabase 값·관리자 키로 공개되는 사고를 빌드 전에 막는다.
+      - name: 배포 주소 · 공개 값 검사
+        run: node scripts/check/site-url.mjs --env
       - run: npm ci
       - name: 빌드
-        env:
-          PUBLIC_SUPABASE_URL: ${{ vars.PUBLIC_SUPABASE_URL }}
-          PUBLIC_SUPABASE_ANON_KEY: ${{ vars.PUBLIC_SUPABASE_ANON_KEY }}
-          PUBLIC_SITE_URL: ${{ vars.PUBLIC_SITE_URL }}
         run: npm run build
       - name: 검사(빌드 결과 포함)
         run: npm run check && node scripts/check/run.mjs --require-dist
+      # canonical · og:url · sitemap · robots · RSS 가 PUBLIC_SITE_URL 로 만들어졌는지, 자리표시 주소가 남지 않았는지.
+      - name: 빌드 결과 주소 검사
+        run: node scripts/check/site-url.mjs --dist
+      - name: 자리표시 목록(기록)
+        run: npm run placeholders
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
