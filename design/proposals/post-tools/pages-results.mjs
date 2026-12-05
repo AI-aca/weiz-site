@@ -25,15 +25,15 @@ const post = (opt, inner) =>
 
 const pageHead = (d) => `<p class="pt-page__kicker">${CENTER}</p><h1 class="pt-page__t">합격 실적</h1><p class="pt-page__d">${d}</p>`;
 
-/** 기간 버튼(3개). mod: 'box'(R1 네모 칸) · 'line'(R2 밑줄) · 'dark'(R3 진한 바탕) */
-const seg = (mod) =>
-  `<div class="pt-rseg pt-rseg--${mod}" role="group" aria-label="기간">${PER.map((p, i) => `<button type="button" aria-pressed="${i === 0}" data-period="${p.key}">${p.label}</button>`).join('')}</div>`;
+/** 기간 버튼. mod: 'box'(R1 네모 칸) · 'line'(R2 밑줄) · 'dark'(R3 진한 바탕), list: 보일 기간 */
+const seg = (mod, list = PER) =>
+  `<div class="pt-rseg pt-rseg--${mod}" role="group" aria-label="기간">${list.map((p, i) => `<button type="button" aria-pressed="${i === 0}" data-period="${p.key}">${p.label}</button>`).join('')}</div>`;
 
 /** 합계 <dl>. live=true 면 기간 바꾸기로 다시 센다 */
 function totals(cls, list, test, live) {
   return `<dl class="${cls}">${list
     .map(
-      (c) => `<div><dt>${c.name}</dt><dd><span class="${cls}__v"${live ? ` data-cnt="" data-sel="${sel(c.key)}"` : ''}>${count(c, test)}</span><span class="${cls}__u">${c.unit}</span></dd></div>`,
+      (c) => `<div><dt>${c.short !== c.name ? `<span class="${cls}__kl">${c.name}</span><span class="${cls}__ks" aria-hidden="true">${c.short}</span>` : c.name}</dt><dd><span class="${cls}__v"${live ? ` data-cnt="" data-sel="${sel(c.key)}"` : ''}>${count(c, test)}</span><span class="${cls}__u">${c.unit}</span></dd></div>`,
     )
     .join('')}</dl>`;
 }
@@ -68,19 +68,51 @@ function r1Cats(list, { years, live }) {
     .join('');
 }
 
-const r1Page = `<div class="container pt-page pt-r pt-r1" data-res>
+/** R1 실적 페이지. 관리자 설정 '학년도별로 보기'가 꺼져 있으면(기본) 역대 누적만, 버튼 없음.
+    켜면 set.periods 에 고른 기간만 버튼으로 보이고 기간 바꾸기 코드가 붙는다. */
+function r1PageOf(set = { yearView: false }) {
+  const pers = set.yearView ? PER.filter((p) => set.periods.includes(p.key)) : [];
+  const live = pers.length > 1;
+  return `<div class="container pt-page pt-r pt-r1"${live ? ' data-res' : ''}>
   ${pageHead(`${CENTER} 재원생의 합격·수상 기록입니다. 합격 한 건을 한 줄로, 이름은 가운데 글자를 가려 적습니다.`)}
   <section class="pt-r1-top" aria-labelledby="r1sum"><h2 class="sr-only" id="r1sum">구분별 합계</h2>
-    <div class="pt-r1-top__bar"><p class="pt-r1-top__k">기간</p>${seg('box')}</div>
-    ${totals('pt-r1-tot', RC, () => true, true)}
-    <p class="pt-r-note" data-period-note>${PER[0].note}</p>
+    ${live ? `<div class="pt-r1-top__bar"><p class="pt-r1-top__k">보기</p>${seg('box', pers)}</div>` : `<p class="pt-r1-top__k">${PER[0].label}</p>`}
+    ${totals('pt-r1-tot', RC, () => true, live)}
+    <p class="pt-r-note"${live ? ' data-period-note' : ''}>${PER[0].note}</p>
   </section>
   ${legend()}
   ${tabs('r1')}
-  ${r1Cats(RC, { years: true, live: true })}
+  ${r1Cats(RC, { years: true, live })}
   ${foot}
 </div>
-${periodScript()}`;
+${live ? periodScript() : ''}`;
+}
+const r1Page = r1PageOf();
+const r1PageYear = r1PageOf({ yearView: true, periods: ['all', 'y2027'] });
+
+/* 관리자 설정 칸: 실적 페이지 보기(학년도별로 보기 끔/켬 + 켰을 때 보여 줄 기간). 켠 상태로 그린다 */
+const r1Setting = `<p class="adm-intro">센터 실적 페이지를 방문자에게 어떻게 보여 줄지 정합니다. 바꾼 설정은 다음 사이트 반영 때 적용됩니다.</p>
+<form class="adm-form adm-form--page pt-rset" onsubmit="return false">
+  <div class="adm-field"><label for="rs-center">센터</label><select id="rs-center" class="adm-input"><option>${CENTER}</option></select></div>
+  <fieldset class="adm-fieldset"><legend>학년도별로 보기</legend>
+    <div class="pt-segs" role="radiogroup" aria-label="학년도별로 보기"><label><input type="radio" name="rs-yv" />끔(역대 누적만)</label><label><input type="radio" name="rs-yv" checked />켬</label></div>
+    <p class="adm-help">끄면 합계는 역대 누적 한 가지만 보이고 기간 버튼이 없습니다(기본). 켜면 합계 위에 아래에서 고른 기간 버튼이 생깁니다.</p>
+  </fieldset>
+  <fieldset class="adm-fieldset"><legend>켰을 때 보여 줄 기간</legend>
+    <ul class="pt-checks">
+      <li><label><input type="checkbox" checked disabled />역대 누적 <span>(늘 보임, 첫 화면)</span></label></li>
+      <li><label><input type="checkbox" checked />올해 실적만 <span>(2027학년도)</span></label></li>
+      <li><label><input type="checkbox" />지난해 실적만 <span>(2026학년도)</span></label></li>
+      <li><label><input type="checkbox" />기간 묶음 <span>(2020~2027학년도)</span></label></li>
+    </ul>
+    <div class="adm-field"><label for="rs-year">올해로 볼 학년도</label><select id="rs-year" class="adm-input"><option>2027학년도</option><option>2026학년도</option></select><p class="adm-help">새 학년도 결과를 다 넣은 뒤 바꿉니다.</p></div>
+  </fieldset>
+  <section class="pt-rset__pv" aria-labelledby="rs-pv"><h2 class="pt-rset__pvt" id="rs-pv">방문자에게 보이는 모양</h2>
+    <p class="pt-rset__btns" aria-hidden="true"><span class="on">역대 누적</span><span>2027학년도</span></p>
+    <ul class="pt-rset__links"><li><a class="adm-link" href="/__p/res-r1-page-year">켠 상태의 실적 페이지 보기</a></li><li><a class="adm-link" href="/__p/res-r1-page">끈 상태(기본) 보기</a></li></ul>
+  </section>
+  <div class="adm-form__actions"><button type="button" class="adm-btn adm-btn--primary">저장</button></div>
+</form>`;
 
 const r1Post = post(
   'r1',
@@ -192,6 +224,8 @@ const r3Post = post(
 
 export const RESULT_PAGES = [
   { name: 'res-r1-page', group: '마', shell: 'main', title: '실적 R1 인쇄물형 — 실적 페이지', html: r1Page },
+  { name: 'res-r1-page-year', group: '마', shell: 'main', title: '실적 R1 인쇄물형 — 실적 페이지(학년도별로 보기를 켰을 때)', html: r1PageYear },
+  { name: 'res-r1-setting', group: '마', shell: 'admin', role: 'owner', active: 'results', title: '합격 실적 보기 설정', label: '실적 R1 — 관리자 설정 칸(학년도별로 보기)', html: r1Setting },
   { name: 'res-r1-post', group: '마', shell: 'story', title: '실적 R1 인쇄물형 — 합격 소식 글', html: r1Post },
   { name: 'res-r2-page', group: '마', shell: 'main', title: '실적 R2 표형 — 실적 페이지', html: r2Page },
   { name: 'res-r2-post', group: '마', shell: 'story', title: '실적 R2 표형 — 합격 소식 글', html: r2Post },

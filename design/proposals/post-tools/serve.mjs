@@ -30,6 +30,9 @@ const BASE = `http://127.0.0.1:${PORT}`;
 
 /* 실적 이전 안(results-*)은 차례에서 '마' 묶음 맨 뒤에 '이전 안'으로 둔다 */
 const OLD_RES = new Set(['results-post', 'results-page']);
+/* 소유자 결정: 실적은 R1 인쇄물형. 나머지는 '고르지 않은 안' 표시 */
+const NOT_PICKED = new Set(['res-r2-page', 'res-r2-post', 'res-r3-page', 'res-r3-post', 'results-post', 'results-page']);
+const PICKED = new Set(['res-r1-page', 'res-r1-page-year', 'res-r1-setting', 'res-r1-post']);
 export const PAGES = [
   ...VISITOR_PAGES.filter((p) => !OLD_RES.has(p.name)),
   ...ADMIN_PAGES,
@@ -83,7 +86,7 @@ async function render(page, opts) {
     } else {
       html = html.replace(/<li data-owner-only>[\s\S]*?<\/li>/g, '');
     }
-    const activeHref = { dashboard: '/admin/"', notices: '/admin/notices/"', review: '/__p/dir-queue"' }[page.active];
+    const activeHref = { dashboard: '/admin/"', notices: '/admin/notices/"', review: '/__p/dir-queue"', results: '/admin/results/"' }[page.active];
     if (activeHref) html = html.replace(`class="adm-nav__link" href="${activeHref}`, `class="adm-nav__link" aria-current="page" href="${activeHref}`);
     return html;
   }
@@ -103,7 +106,7 @@ async function indexPage() {
     ['나', '틀별 글 모양', '운영실이 넣은 값은 표·카드·상자가 그대로 그리고, AI 는 그 사이의 안내 문장만 씁니다.'],
     ['다', '운영실 화면', '센터에서 글을 넣는 직원 화면입니다. 휴대폰(360px)부터 맞췄습니다.'],
     ['라', '원장님 화면', '운영실이 확인을 요청한 글을 보고 공개 · 고쳐서 공개 · 돌려보내기를 합니다.'],
-    ['마', '실적 화면 — 3가지 안(다시 그림)', '같은 가상 자료(5구분: 영재학교 · 과학고 · 자사고·외고·국제고 · 영재교육원 · 경시대회)로 세 가지 배치를 그렸습니다. 안마다 센터 실적 페이지와 그해 합격 소식 글이 한 쌍입니다. 맨 뒤 두 개는 이전 안입니다.'],
+    ['마', '실적 화면 — 3가지 안(다시 그림)', '소유자 결정: R1 인쇄물형. 실적 페이지는 기본이 역대 누적만(기간 버튼 없음)이고, 관리자가 설정에서 학년도별로 보기를 켜면 고른 기간 버튼이 생깁니다. 같은 가상 자료(5구분: 영재학교 · 과학고 · 자사고·외고·국제고 · 영재교육원 · 경시대회)로 세 가지 배치를 그렸습니다. 안마다 센터 실적 페이지와 그해 합격 소식 글이 한 쌍입니다. 맨 뒤 두 개는 이전 안입니다.'],
   ];
   const DESC = {
     'nl-a': '큰 달력이 화면의 중심. PC 에서는 칸 안에 일정 글자, 위에 큰 월 숫자와 표시 설명. 머리 이미지 없음.',
@@ -112,7 +115,9 @@ async function indexPage() {
     'class-open': '반 정보는 PC 에서 표, 휴대폰에서 반마다 카드. 아래에 진단 테스트 예약 상자.',
     'event-open': '맨 위 진한 요약 상자(일시 · 장소 · 대상 · 정원)와 참석 예약 버튼.',
     'event-past': '행사가 지난 뒤: 요약 상자가 옅은 색으로 바뀌고 예약 버튼이 사라짐. 글은 남음.',
-    'res-r1-page': '인쇄물형: 맨 위 큰 합계 5칸과 기간 버튼, 네이비 구분 띠 → 회색 학교 띠(오른쪽 ○명) → 학년도 칸 + 여러 단으로 굵은 이름과 작은 출신 학교. 모두 펼친 채 빽빽하게.',
+    'res-r1-page': '기본 상태: 역대 누적 합계 5칸(휴대폰 3+2칸)만, 기간 버튼 없음. 네이비 구분 띠 → 회색 학교 띠(오른쪽 ○명) → 학년도 칸 + 여러 단으로 굵은 이름과 작은 출신 학교. 모두 펼친 채 빽빽하게.',
+    'res-r1-page-year': '관리자가 "학년도별로 보기"를 켰을 때: 합계 위에 역대 누적 / 2027학년도 두 갈래 버튼. 누르면 줄과 합계·학교 수가 그 기간으로 바뀜.',
+    'res-r1-setting': '관리자 설정 칸: 학년도별로 보기 끔(기본)/켬, 켰을 때 보여 줄 기간 고르기, 올해로 볼 학년도.',
     'res-r1-post': '인쇄물형 합격 소식 글: 그해 합계 5칸 + 구분 띠 · 학교 띠 · 여러 단 이름.',
     'res-r2-page': '표형: 흰 바탕, 진한 상자 없음. 합계는 가는 선 목록, 학년도(접기) → 학교 → 학생 순서의 줄 목록.',
     'res-r2-post': '표형 합격 소식 글: 합계 줄 목록 + 학교마다 가는 선 줄 목록.',
@@ -137,7 +142,7 @@ async function indexPage() {
   const body = GROUPS.map(
     ([g, t, d]) => `<section class="pti-g" aria-labelledby="g-${g}"><h2 id="g-${g}"><span>${g}</span>${t}</h2><p class="pti-g__d">${d}</p><ul class="pti-list">${PAGES.filter((p) => p.group === g)
       .map(
-        (p) => `<li><a href="/__p/${p.name}"><span class="pti-shot">${shot(p.name)}</span><span class="pti-t">${p.old ? '<span class="pti-old">이전 안</span> ' : ''}${esc(p.label ?? p.title)}</span><span class="pti-d">${esc(DESC[p.name] ?? '')}</span><span class="pti-files">캡처: screens/${p.name}-360.png · ${p.name}-1440.png</span></a></li>`,
+        (p) => `<li><a href="/__p/${p.name}"><span class="pti-shot">${shot(p.name)}</span><span class="pti-t">${PICKED.has(p.name) ? '<span class="pti-pick">고른 안</span> ' : ''}${p.old ? '<span class="pti-old">이전 안</span> ' : ''}${NOT_PICKED.has(p.name) ? '<span class="pti-old">고르지 않은 안</span> ' : ''}${esc(p.label ?? p.title)}</span><span class="pti-d">${esc(DESC[p.name] ?? '')}</span><span class="pti-files">캡처: screens/${p.name}-360.png · ${p.name}-1440.png</span></a></li>`,
       )
       .join('')}</ul></section>`,
   ).join('');
@@ -157,6 +162,7 @@ async function indexPage() {
   .pti-shot img{width:100%;height:auto}
   .pti-t{font-weight:500;font-size:17px;line-height:1.4}
   .pti-d{font-size:15px;line-height:1.6;color:var(--c-body)}
+  .pti-pick{display:inline-block;padding:0 6px;background:var(--c-ink);color:var(--c-on-dark);font-size:13px;font-weight:500}
   .pti-old{display:inline-block;padding:0 6px;border:1px solid var(--c-muted);color:var(--c-muted);font-size:13px;font-weight:500}
   .pti-files{font-size:13px;color:var(--c-muted)}
   @media (min-width:768px){.pti h1{font-size:40px}.pti-list{grid-template-columns:repeat(2,minmax(0,1fr))}}
