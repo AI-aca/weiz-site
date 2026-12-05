@@ -6,7 +6,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
  * - lazySupabase(): supabase-js(약 56KB gzip)를 정적 import 하지 않고 처음 조회할 때 동적 import 한다.
  *   빌드 결과에서 별도 파일로 나뉘어 첫 화면 JS 에 들지 않는다(npm run check 의 성능 예산이 검사).
  *   클라이언트 생성은 여전히 src/lib/supabase.ts 의 getSupabase() 한 곳에서만 한다.
- * - afterFirstScreen(): 페이지 load 뒤 브라우저가 한가해지고(최대 1초), 그때 돌고 있던 첫 화면 등장 모션이
+ * - afterFirstScreen(): 페이지 load 와 첫 그리기(최대 3초) 뒤 브라우저가 한가해지고(최대 1초), 그때 돌고 있던 첫 화면 등장 모션이
  *   끝나면(최대 2초) 끝나는 약속. 등장 모션이 없으면(동작 줄이기 설정 등) 기다리지 않는다.
  *   메인 페이지 섹션의 조회(whenNear)가 이것을 기다려, 느린 모바일 회선에서 첫 화면 글꼴·제목보다 먼저
  *   대역폭을 쓰지 않게 한다. 글 상세처럼 조회 결과가 곧 첫 화면인 곳은 기다리지 않는다.
@@ -40,14 +40,48 @@ function introDone(): Promise<void> {
   return Promise.race([all, cap]);
 }
 
+/** 첫 그리기(FCP)를 기다리는 최대 시간(ms). 첫 그리기 기록을 못 받는 브라우저에서도 조회가 이보다 늦어지지 않는다. */
+const FIRST_PAINT_WAIT_MAX = 3000;
+
+/**
+ * 첫 그리기(first-contentful-paint)가 끝나기를 기다린다. load 가 먼저 끝나도 글꼴 대기 때문에 첫 그리기가
+ * 늦을 수 있어(2026-12-05 측정: load 135ms, 첫 그리기 322ms), load 만 보면 조회가 첫 화면보다 먼저 끝났다.
+ */
+function firstPaint(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const painted = () => performance.getEntriesByType('paint').some((e) => e.name === 'first-contentful-paint');
+    if (painted() || typeof PerformanceObserver === 'undefined') return resolve();
+    const timer = setTimeout(done, FIRST_PAINT_WAIT_MAX);
+    let observer: PerformanceObserver | null = null;
+    function done() {
+      clearTimeout(timer);
+      observer?.disconnect();
+      resolve();
+    }
+    try {
+      observer = new PerformanceObserver(() => {
+        if (painted()) done();
+      });
+      observer.observe({ type: 'paint', buffered: true });
+    } catch {
+      done();
+    }
+  });
+}
+
 export function afterFirstScreen(): Promise<void> {
   firstScreen ??= new Promise<void>((resolve) => {
-    const idle = () => {
-      if ('requestIdleCallback' in window) window.requestIdleCallback(() => resolve(), { timeout: 1000 });
-      else setTimeout(resolve, 200);
-    };
-    if (document.readyState === 'complete') idle();
-    else window.addEventListener('load', idle, { once: true });
-  }).then(introDone);
+    if (document.readyState === 'complete') resolve();
+    else window.addEventListener('load', () => resolve(), { once: true });
+  })
+    .then(firstPaint)
+    .then(
+      () =>
+        new Promise<void>((resolve) => {
+          if ('requestIdleCallback' in window) window.requestIdleCallback(() => resolve(), { timeout: 1000 });
+          else setTimeout(resolve, 200);
+        }),
+    )
+    .then(introDone);
   return firstScreen;
 }

@@ -52,12 +52,15 @@ after(async () => {
   server?.kill();
 });
 
-async function open(pathname, width = 390) {
+/** data: 브라우저 조회에 돌려줄 표(기본 DATA). */
+async function open(pathname, width = 390, { data = DATA, init = null, delay = 0 } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR' });
-  await context.route('**/rest/v1/**', (route) => {
+  await context.route('**/rest/v1/**', async (route) => {
+    // delay: 느린 회선처럼 응답을 늦춘다(조회 결과가 첫 그리기 뒤에 오는 상황).
+    if (delay) await new Promise((r) => setTimeout(r, delay));
     const req = route.request();
     methods.push(req.method());
-    const rows = respond(req.url(), DATA);
+    const rows = respond(req.url(), data);
     if (wantsObject(req.headers().accept)) {
       return rows.length ? route.fulfill({ json: rows[0] }) : route.fulfill({ status: 406, json: { code: 'PGRST116' } });
     }
@@ -67,6 +70,7 @@ async function open(pathname, width = 390) {
     const file = FAKE_FILES[new URL(route.request().url()).pathname];
     return file ? route.fulfill({ status: 200, contentType: file.type, body: file.body }) : route.fulfill({ status: 404, body: '' });
   });
+  if (init) await context.addInitScript(init);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -242,6 +246,125 @@ test('RSS: 통합(입시정보+통합 공지) · 센터별(센터 이야기+센�
   assert.ok(!songdo.includes('/stories/106/'), '임시저장 글 제외');
   assert.ok(!songdo.includes('/notices/203/'), '통합 공지는 통합 RSS 에만');
   assert.ok(songdo.includes('&lt;img src=x'), '제목은 XML 이스케이프');
+});
+
+/**
+ * 빌드 뒤 발행된 글(정적 페이지 없음)을 더한 표: 통합 공지 204 · 송도 공지 205 · 입시정보 303.
+ * 대체 주소(…/view/?no=)와 목록의 대체 주소 링크를 확인하는 시험에서만 쓴다(다른 시험의 건수에 영향 없게 따로 둔다).
+ */
+const lateOf = (base, fields) => ({ ...FAKE_TABLES.posts.find((p) => p.id === base), ...fields });
+const LATE_MORE = [
+  lateOf(203, { id: 204, title: '[가짜] 빌드 뒤 통합 공지', body: '[가짜] 빌드 뒤 통합 공지 본문', published_at: '2026-11-26T01:00:00.000Z' }),
+  lateOf(202, { id: 205, title: '[가짜] 빌드 뒤 송도 공지', body: '[가짜] 빌드 뒤 송도 공지 본문', published_at: '2026-11-27T01:00:00.000Z' }),
+  lateOf(302, { id: 303, title: '[가짜] 빌드 뒤 입시정보', body: '[가짜] 빌드 뒤 입시정보 본문', published_at: '2026-11-28T01:00:00.000Z' }),
+];
+const DATA_MORE = { ...DATA, posts: [...DATA.posts, ...LATE_MORE] };
+
+/** 레이아웃 흔들림(layout-shift) 합을 window.__shift 에 모은다(페이지보다 먼저 실행). */
+const recordShifts = () => {
+  window.__shift = 0;
+  new PerformanceObserver((list) => {
+    for (const e of list.getEntries()) if (!e.hadRecentInput) window.__shift += e.value;
+  }).observe({ type: 'layout-shift', buffered: true });
+};
+
+/** 대체 주소에서 안내 문구가 나올 때까지 기다리고, 그 사이 화면이 밀리지 않았는지 본다. */
+async function expectNotFound(pathname) {
+  const { page, errors, context } = await open(pathname, 390, { data: DATA_MORE, init: recordShifts, delay: 500 });
+  await page.locator('[data-f="state"]', { hasText: '글을 찾을 수 없습니다' }).waitFor({ timeout: 10_000 });
+  await page.waitForTimeout(300);
+  // 불러오는 중 → 안내로 바뀔 때 바닥글이 밀리면 안 된다(2026-12-05 CLS 0.25~0.3 이던 결함)
+  const shift = await page.evaluate(() => window.__shift);
+  assert.ok(shift < 0.1, `${pathname}: 레이아웃 흔들림(CLS) ${shift.toFixed(3)}`);
+  assert.equal(await page.locator('[data-f="cta"]').isHidden(), true, `${pathname}: 없는 글에 예약 유도가 보입니다`);
+  assert.deepEqual(errors, [], pathname);
+  await context.close();
+}
+
+/** 대체 주소가 정적 글 주소로 바뀌는지 */
+async function expectRedirect(pathname, to) {
+  const { page, context } = await open(pathname, 390, { data: DATA_MORE });
+  await page.waitForURL(`${BASE}${to}`, { timeout: 10_000 });
+  await context.close();
+}
+
+test('통합 공지 목록: 통합 공지만(센터 공지 제외) · 최신순 · 빌드 뒤 글은 대체 주소', async () => {
+  for (const width of [360, 1440]) {
+    const { page, errors, context } = await open('/notices/', width, { data: DATA_MORE });
+    assert.equal(await page.title(), '공지사항 | WEIZ');
+    // 빌드 때 그린 목록: 통합 공지 203 하나
+    assert.deepEqual(await page.locator('[data-list] [data-slot="title"]').allTextContents(), ['[가짜] 통합 공지']);
+    // 브라우저 조회: 빌드 뒤 통합 공지 204 가 맨 앞(최신), 센터 공지(201·202·205)는 없다
+    await page.waitForFunction(() => document.querySelectorAll('[data-list] > li').length === 2, undefined, { timeout: 10_000 });
+    assert.deepEqual(await page.locator('[data-list] [data-slot="title"]').allTextContents(), ['[가짜] 빌드 뒤 통합 공지', '[가짜] 통합 공지']);
+    assert.equal(await page.locator('[data-list] a').first().getAttribute('href'), '/notices/view/?no=204');
+    assert.equal(await page.locator('[data-list] a').nth(1).getAttribute('href'), '/notices/203/');
+    assert.equal(await page.locator('[data-status]').isHidden(), true);
+    await axe(page, `통합 공지 목록 ${width}`);
+    await page.screenshot({ path: path.join(SHOTS, `notices-${width}.png`), fullPage: true });
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('통합 공지 대체 주소: 빌드 뒤 글 그리기 · 정적 글은 정적 주소로 · 없는 번호·센터 공지·다른 종류는 안내', async () => {
+  for (const width of [360, 1440]) {
+    const { page, errors, context } = await open('/notices/view/?no=204', width, { data: DATA_MORE });
+    await page.locator('h1', { hasText: '[가짜] 빌드 뒤 통합 공지' }).waitFor({ timeout: 10_000 });
+    assert.equal(await page.title(), '[가짜] 빌드 뒤 통합 공지 | WEIZ');
+    assert.equal(await page.locator('meta[name="robots"]').getAttribute('content'), 'noindex,nofollow');
+    assert.match(await page.locator('[data-f="body"]').textContent(), /빌드 뒤 통합 공지 본문/);
+    assert.equal(await page.locator('.post__cta a').getAttribute('href'), '/reserve/?type=test');
+    await page.locator('.post__prev:not([hidden])').waitFor({ timeout: 10_000 });
+    assert.equal(await page.locator('.post__prev').getAttribute('href'), '/notices/203/');
+    assert.equal(await page.locator('.post__back a').getAttribute('href'), '/notices/');
+    await axe(page, `통합 공지 대체 주소 ${width}`);
+    await page.screenshot({ path: path.join(SHOTS, `notices-view-204-${width}.png`), fullPage: true });
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  await expectRedirect('/notices/view/?no=203', '/notices/203/');
+  for (const no of ['1', '201', '205', '301', 'abc']) await expectNotFound(`/notices/view/?no=${no}`);
+});
+
+test('입시정보 대체 주소: 빌드 뒤 글 그리기(분류·예약 유도·이전 글) · 정적 글은 정적 주소로 · 없는 번호·공지는 안내', async () => {
+  for (const width of [360, 1440]) {
+    const { page, errors, context } = await open('/admission/view/?no=303', width, { data: DATA_MORE });
+    await page.locator('h1', { hasText: '[가짜] 빌드 뒤 입시정보' }).waitFor({ timeout: 10_000 });
+    assert.equal(await page.title(), '[가짜] 빌드 뒤 입시정보 | WEIZ');
+    assert.equal(await page.locator('[data-f="category"]').textContent(), '과학고');
+    assert.equal(await page.locator('.post__cta a').getAttribute('href'), '/reserve/?type=test');
+    await page.locator('.post__prev:not([hidden])').waitFor({ timeout: 10_000 });
+    assert.equal(await page.locator('.post__prev').getAttribute('href'), '/admission/301/', '이전 글은 같은 종류(입시정보)의 바로 앞 글');
+    assert.equal(await page.locator('.post__back a').getAttribute('href'), '/admission/');
+    await axe(page, `입시정보 대체 주소 ${width}`);
+    await page.screenshot({ path: path.join(SHOTS, `admission-view-303-${width}.png`), fullPage: true });
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  await expectRedirect('/admission/view/?no=301', '/admission/301/');
+  for (const no of ['1', '203', '101', '-1']) await expectNotFound(`/admission/view/?no=${no}`);
+});
+
+test('센터 공지 대체 주소: 빌드 뒤 송도 공지 그리기 · 정적 글은 정적 주소로 · 통합 공지·다른 센터·없는 번호는 안내', async () => {
+  for (const width of [360, 1440]) {
+    const { page, errors, context } = await open('/songdo/notices/view/?no=205', width, { data: DATA_MORE });
+    await page.locator('h1', { hasText: '[가짜] 빌드 뒤 송도 공지' }).waitFor({ timeout: 10_000 });
+    assert.equal(await page.title(), '[가짜] 빌드 뒤 송도 공지 | 송도센터');
+    assert.equal(await page.locator('.post__cta a').getAttribute('href'), '/reserve/?center=songdo&type=test');
+    await page.locator('.post__prev:not([hidden])').waitFor({ timeout: 10_000 });
+    assert.equal(await page.locator('.post__prev').getAttribute('href'), '/songdo/notices/202/');
+    assert.equal(await page.locator('.post__back a').getAttribute('href'), '/songdo/notices/');
+    if (width < 1024) assert.equal(await page.locator('.bottom-bar').first().isVisible(), true, '센터 하단 예약 바');
+    await axe(page, `센터 공지 대체 주소 ${width}`);
+    await page.screenshot({ path: path.join(SHOTS, `songdo-notices-view-205-${width}.png`), fullPage: true });
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  await expectRedirect('/songdo/notices/view/?no=202', '/songdo/notices/202/');
+  for (const pathname of ['/songdo/notices/view/?no=1', '/songdo/notices/view/?no=203', '/songdo/notices/view/?no=101', '/cheongna/notices/view/?no=205']) {
+    await expectNotFound(pathname);
+  }
 });
 
 test('글 화면 조회는 모두 GET(읽기)만', () => {

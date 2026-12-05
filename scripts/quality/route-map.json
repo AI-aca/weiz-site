@@ -9,9 +9,24 @@
       "source": ["src/pages/[center]/index.astro"],
       "flows": [{ "run": "center-fake", "test": "송도 메인:" }]
     },
-    "center-cheongna": { "source": ["src/pages/[center]/index.astro"], "flows": [] },
-    "center-baegot": { "source": ["src/pages/[center]/index.astro"], "flows": [] },
-    "center-gimpo": { "source": ["src/pages/[center]/index.astro"], "flows": [] },
+    "center-cheongna": {
+      "source": ["src/pages/[center]/index.astro"],
+      "flows": [
+        { "run": "center-fake", "test": "청라 메인:" }
+      ]
+    },
+    "center-baegot": {
+      "source": ["src/pages/[center]/index.astro"],
+      "flows": [
+        { "run": "center-fake", "test": "시흥배곧 메인:" }
+      ]
+    },
+    "center-gimpo": {
+      "source": ["src/pages/[center]/index.astro"],
+      "flows": [
+        { "run": "center-fake", "test": "김포한강 메인:" }
+      ]
+    },
     "center-sanbon": {
       "source": ["src/pages/[center]/index.astro"],
       "flows": [{ "run": "center-fake", "test": "산본 메인:" }]
@@ -35,19 +50,66 @@
       "source": ["src/pages/[center]/notices/index.astro"],
       "flows": [{ "run": "posts-e2e", "test": "센터 공지 목록:" }]
     },
-    "center-songdo-notice-view": { "source": ["src/pages/[center]/notices/view/index.astro"], "flows": [] },
-    "center-sanbon-stories": { "source": ["src/pages/[center]/stories/index.astro"], "flows": [] },
+    "center-songdo-notice-view": {
+      "source": ["src/pages/[center]/notices/view/index.astro"],
+      "flows": [
+        { "run": "posts-e2e", "test": "센터 공지 대체 주소:" }
+      ]
+    },
+    "center-sanbon-stories": {
+      "source": ["src/pages/[center]/stories/index.astro"],
+      "flows": [
+        { "run": "center-fake", "test": "산본 센터 이야기 목록:" },
+        { "run": "center-fake", "test": "글 목록 0건:" }
+      ]
+    },
     "admission": {
       "source": ["src/pages/admission/index.astro"],
       "flows": [{ "run": "posts-e2e", "test": "입시정보 목록·글" }]
     },
-    "admission-view": { "source": ["src/pages/admission/view/index.astro"], "flows": [] },
-    "notices": { "source": ["src/pages/notices/index.astro"], "flows": [] },
-    "notices-view": { "source": ["src/pages/notices/view/index.astro"], "flows": [] },
-    "results": { "source": ["src/pages/results/index.astro"], "flows": [] },
-    "results-songdo": { "source": ["src/pages/results/index.astro"], "flows": [] },
-    "events": { "source": ["src/pages/events/index.astro"], "flows": [] },
-    "events-detail-query": { "source": ["src/pages/events/index.astro"], "flows": [] },
+    "admission-view": {
+      "source": ["src/pages/admission/view/index.astro"],
+      "flows": [
+        { "run": "posts-e2e", "test": "입시정보 대체 주소:" }
+      ]
+    },
+    "notices": {
+      "source": ["src/pages/notices/index.astro"],
+      "flows": [
+        { "run": "posts-e2e", "test": "통합 공지 목록:" },
+        { "run": "center-fake", "test": "글 목록 0건:" }
+      ]
+    },
+    "notices-view": {
+      "source": ["src/pages/notices/view/index.astro"],
+      "flows": [
+        { "run": "posts-e2e", "test": "통합 공지 대체 주소:" }
+      ]
+    },
+    "results": {
+      "source": ["src/pages/results/index.astro"],
+      "flows": [
+        { "run": "hub-e2e", "test": "합격 실적 전체:" }
+      ]
+    },
+    "results-songdo": {
+      "source": ["src/pages/results/index.astro"],
+      "flows": [
+        { "run": "hub-e2e", "test": "합격 실적 센터(?center=songdo):" }
+      ]
+    },
+    "events": {
+      "source": ["src/pages/events/index.astro"],
+      "flows": [
+        { "run": "hub-e2e", "test": "설명회 목록:" }
+      ]
+    },
+    "events-detail-query": {
+      "source": ["src/pages/events/index.astro"],
+      "flows": [
+        { "run": "hub-e2e", "test": "설명회 상세 보기(?id=):" }
+      ]
+    },
     "privacy": { "source": ["src/pages/privacy/index.astro"], "interactive": false, "flows": [] },
     "reserve": {
       "source": ["src/pages/reserve/index.astro"],
@@ -73,7 +135,11 @@
     },
     "admin-login": {
       "source": ["src/pages/admin/login.astro"],
-      "flows": [{ "run": "editor-e2e", "test": "1440px 글 목록" }]
+      "flows": [
+        { "run": "editor-e2e", "test": "1440px 글 목록" },
+        { "run": "admin-mock", "test": "로그인: 빈 칸 안내" },
+        { "run": "admin-mock", "test": "로그인: 이미 로그인된" }
+      ]
     },
     "admin-dashboard": {
       "source": ["src/pages/admin/index.astro"],
@@ -111,8 +177,22 @@
       "source": ["src/pages/admin/admission.astro"],
       "flows": [{ "run": "admin-mock", "test": "입시정보는 통합 관리자만" }]
     },
-    "admin-events": { "source": ["src/pages/admin/events.astro"], "flows": [] },
-    "admin-results": { "source": ["src/pages/admin/results.astro"], "flows": [] },
+    "admin-events": {
+      "source": ["src/pages/admin/events.astro"],
+      "flows": [
+        { "run": "admin-mock", "test": "설명회 관리 390px:" },
+        { "run": "admin-mock", "test": "설명회 관리 1440px:" },
+        { "run": "admin-mock", "test": "설명회 관리(통합 관리자):" }
+      ]
+    },
+    "admin-results": {
+      "source": ["src/pages/admin/results.astro"],
+      "flows": [
+        { "run": "admin-mock", "test": "합격 실적 관리 390px:" },
+        { "run": "admin-mock", "test": "합격 실적 관리 1440px:" },
+        { "run": "admin-mock", "test": "합격 실적 관리(통합 관리자):" }
+      ]
+    },
     "admin-center": {
       "source": ["src/pages/admin/center.astro"],
       "flows": [{ "run": "admin-mock", "test": "센터 정보:" }]
@@ -124,7 +204,14 @@
         { "run": "admin-mock", "test": "통합 관리자: 관리자 계정" }
       ]
     },
-    "admin-reset": { "source": ["src/pages/admin/reset.astro"], "flows": [] },
+    "admin-reset": {
+      "source": ["src/pages/admin/reset.astro"],
+      "flows": [
+        { "run": "admin-mock", "test": "비밀번호 재설정: 링크(세션) 없음" },
+        { "run": "admin-mock", "test": "비밀번호 재설정: 링크 세션" },
+        { "run": "admin-mock", "test": "비밀번호 재설정: 링크 오류" }
+      ]
+    },
     "not-found": {
       "source": ["src/pages/404.astro"],
       "flows": [{ "run": "posts-e2e", "test": "404:" }]

@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
-import { CENTERS, MANAGER, OWNER, ROOT, api, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
+import { CENTERS, MANAGER, OWNER, ROOT, api, checkScreen, fakeSession, mock, startPreview, supabaseRef } from './mock.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
 const PORT = Number(process.env.ADMIN_MOCK_PORT ?? 4405);
@@ -355,6 +355,275 @@ async function main() {
       assert.ok(invite.body.redirect_to.endsWith('/admin/reset/'));
       await page.screenshot({ path: path.join(OUT, 'accounts-owner-390.png'), fullPage: true });
       await checkScreen(page, '관리자 계정', 390);
+    });
+
+    for (const width of [390, 1440]) {
+      await scenario(`설명회 관리 ${width}px: 센터 관리자는 자기 센터 목록 · 필수 칸 검사 · 새 설명회 저장(한국 시간) · 숨기기`, async () => {
+        const page = await newPage(width);
+        const events = [
+          { id: 'ev-1', center_id: 'songdo', title: '[가짜] 겨울 설명회', event_at: '2099-01-10T05:00:00Z', location: '[가짜] 3층 강의실', capacity: 30, body: null, is_visible: true },
+          { id: 'ev-2', center_id: 'songdo', title: '[가짜] 지난 설명회', event_at: '2020-01-10T05:00:00Z', location: null, capacity: null, body: null, is_visible: false },
+        ];
+        const log = await mock(page, ref, { admin: MANAGER, tables: { events } });
+        await page.goto(`${BASE}/admin/events/`);
+        await page.getByText('[가짜] 겨울 설명회').waitFor();
+        const list = log.find((l) => l.method === 'GET' && l.table === 'events');
+        assert.ok(list.search.includes('center_id=eq.songdo'), '설명회 목록에 송도 필터가 없습니다');
+        assert.ok(list.search.includes('order=event_at.desc'), '설명회 목록이 최신 일시순이 아닙니다');
+        assert.equal(await page.locator('.adm-count').textContent(), '2건');
+        const first = page.locator('.adm-card').first();
+        assert.match(await first.textContent(), /정원 30명/);
+        assert.match(await first.textContent(), /\[가짜\] 3층 강의실/);
+        const second = page.locator('.adm-card').nth(1);
+        assert.deepEqual(await second.locator('.adm-badge').allTextContents(), ['지난 설명회', '숨김']);
+        assert.equal(await second.getByRole('button', { name: '보이기' }).count(), 1);
+        await page.screenshot({ path: path.join(OUT, `events-list-${width}.png`), fullPage: true });
+        await checkScreen(page, `설명회 목록 ${width}`, width);
+
+        await page.getByRole('button', { name: '새 설명회' }).click();
+        const dialog = page.locator('dialog[open]');
+        await dialog.getByLabel('제목').waitFor();
+        assert.equal(await dialog.getByLabel('센터', { exact: true }).count(), 0, '센터 관리자에게 센터 선택이 보입니다');
+        await dialog.getByRole('button', { name: '저장' }).click();
+        await dialog.getByText('필수 칸을 채우세요: 제목, 일시').waitFor();
+        assert.equal(log.filter((l) => l.method === 'POST').length, 0, '필수 칸 없이 저장 요청이 갔습니다');
+        await dialog.getByLabel('제목').fill('[가짜] 새 설명회');
+        await dialog.getByLabel('일시').fill('2099-03-02T14:30');
+        await dialog.getByLabel('정원(명)').fill('25');
+        assert.equal(await dialog.getByLabel('방문자 화면에 보이기').isChecked(), true, '새 설명회는 기본으로 보이기');
+        await checkScreen(page, `설명회 편집 ${width}`, width);
+        await dialog.getByRole('button', { name: '저장' }).click();
+        await page.getByText('저장했습니다.').waitFor();
+        const post = log.find((l) => l.method === 'POST' && l.table === 'events');
+        assert.deepEqual(post.body, {
+          center_id: 'songdo',
+          title: '[가짜] 새 설명회',
+          event_at: '2099-03-02T05:30:00.000Z',
+          location: null,
+          capacity: 25,
+          body: null,
+          is_visible: true,
+        });
+
+        await page.locator('.adm-card').first().getByRole('button', { name: '숨기기' }).click();
+        await page.getByText('숨겼습니다.', { exact: false }).waitFor();
+        const patch = log.find((l) => l.method === 'PATCH' && l.table === 'events');
+        assert.deepEqual(patch.body, { is_visible: false });
+        assert.ok(patch.search.includes('id=eq.ev-1'));
+      });
+    }
+
+    await scenario('설명회 관리(통합 관리자): 전체 범위 목록에 센터 표시 · 통합 설명회 저장 → center_id = null', async () => {
+      const page = await newPage();
+      const events = [{ id: 'ev-9', center_id: null, title: '[가짜] 통합 설명회', event_at: '2099-02-01T05:00:00Z', location: null, capacity: null, body: null, is_visible: true }];
+      const log = await mock(page, ref, { admin: OWNER, tables: { events } });
+      await page.goto(`${BASE}/admin/events/`);
+      await page.getByText('[가짜] 통합 설명회').waitFor();
+      const list = log.find((l) => l.method === 'GET' && l.table === 'events');
+      assert.ok(!list.search.includes('center_id='), '통합 범위에서 센터를 거르면 안 됩니다');
+      assert.deepEqual(await page.locator('.adm-card').first().locator('.adm-badge').allTextContents(), ['통합', '통합 설명회']);
+      await page.getByRole('button', { name: '새 설명회' }).click();
+      const dialog = page.locator('dialog[open]');
+      assert.equal(await dialog.getByLabel('센터', { exact: true }).inputValue(), '', '기본은 통합');
+      await dialog.getByLabel('제목').fill('[가짜] 5개 센터 공통 설명회');
+      await dialog.getByLabel('일시').fill('2099-04-01T10:00');
+      await dialog.getByRole('button', { name: '저장' }).click();
+      await page.getByText('저장했습니다.').waitFor();
+      const post = log.find((l) => l.method === 'POST' && l.table === 'events');
+      assert.equal(post.body.center_id, null);
+      assert.equal(post.body.event_at, '2099-04-01T01:00:00.000Z');
+    });
+
+    for (const width of [390, 1440]) {
+      await scenario(`합격 실적 관리 ${width}px: 본사 실적 금지 안내 · 자기 센터 목록 · 1명 이상 검사 · 저장 · 삭제(확인창)`, async () => {
+        const page = await newPage(width);
+        const rows = [
+          { id: 'res-1', center_id: 'songdo', year: 2026, category: '과학고', school: '[가짜] 경기과학고', count: 5, is_visible: true, created_at: '2026-11-01T00:00:00Z' },
+          { id: 'res-2', center_id: 'songdo', year: 2025, category: '영재학교', school: null, count: 2, is_visible: false, created_at: '2026-11-01T00:00:00Z' },
+        ];
+        const log = await mock(page, ref, { admin: MANAGER, tables: { results: rows } });
+        await page.goto(`${BASE}/admin/results/`);
+        await page.getByText('2026 · 과학고').waitFor();
+        assert.match(await page.locator('.adm-intro').textContent(), /본사 실적 입력 금지/);
+        const list = log.find((l) => l.method === 'GET' && l.table === 'results');
+        assert.ok(list.search.includes('center_id=eq.songdo'), '실적 목록에 송도 필터가 없습니다');
+        assert.ok(list.search.includes('order=year.desc.nullslast,category.asc.nullslast,created_at.desc.nullslast'), `실적 목록 정렬: ${list.search}`);
+        assert.deepEqual(await page.locator('.adm-card').first().locator('.adm-badge').allTextContents(), ['5명']);
+        assert.match(await page.locator('.adm-card').first().textContent(), /\[가짜\] 경기과학고/);
+        assert.deepEqual(await page.locator('.adm-card').nth(1).locator('.adm-badge').allTextContents(), ['2명', '숨김']);
+        await page.screenshot({ path: path.join(OUT, `results-list-${width}.png`), fullPage: true });
+        await checkScreen(page, `합격 실적 목록 ${width}`, width);
+
+        await page.getByRole('button', { name: '새 합격 실적' }).click();
+        const dialog = page.locator('dialog[open]');
+        await dialog.getByLabel('연도').fill('2026');
+        await dialog.getByLabel('카테고리').fill('과학고');
+        await dialog.getByLabel('인원(명)').fill('0');
+        await dialog.getByRole('button', { name: '저장' }).click();
+        await dialog.getByText('인원(명): 1 이상이어야 합니다.').waitFor();
+        assert.equal(log.filter((l) => l.method === 'POST').length, 0, '0명으로 저장 요청이 갔습니다');
+        await dialog.getByLabel('인원(명)').fill('3');
+        await dialog.getByRole('button', { name: '저장' }).click();
+        await page.getByText('저장했습니다.').waitFor();
+        const post = log.find((l) => l.method === 'POST' && l.table === 'results');
+        assert.deepEqual(post.body, { center_id: 'songdo', year: 2026, category: '과학고', school: null, count: 3, is_visible: true });
+
+        await page.locator('.adm-card').first().getByRole('button', { name: '수정' }).click();
+        await page.locator('dialog[open]').getByRole('button', { name: '삭제' }).click();
+        await page.getByText('삭제했습니다.').waitFor();
+        assert.ok(log.find((l) => l.method === 'DELETE' && l.table === 'results' && l.search.includes('id=eq.res-1')), '삭제 요청이 없습니다');
+      });
+    }
+
+    await scenario('합격 실적 관리(통합 관리자): 센터를 고르지 않으면 저장하지 않음', async () => {
+      const page = await newPage();
+      const log = await mock(page, ref, { admin: OWNER, tables: { results: [] } });
+      await page.goto(`${BASE}/admin/results/`);
+      await page.getByText('입력된 합격 실적이 없습니다.').waitFor();
+      await page.getByRole('button', { name: '새 합격 실적' }).click();
+      const dialog = page.locator('dialog[open]');
+      await dialog.getByLabel('연도').fill('2026');
+      await dialog.getByLabel('카테고리').fill('영재학교');
+      await dialog.getByLabel('인원(명)').fill('1');
+      await dialog.getByRole('button', { name: '저장' }).click();
+      await dialog.getByText('센터를 고르세요.').waitFor();
+      assert.equal(log.filter((l) => l.method === 'POST').length, 0, '센터 없이 저장 요청이 갔습니다(실적은 센터 소속만)');
+      await dialog.getByLabel('센터', { exact: true }).selectOption('cheongna');
+      await dialog.getByRole('button', { name: '저장' }).click();
+      await page.getByText('저장했습니다.').waitFor();
+      assert.equal(log.find((l) => l.method === 'POST' && l.table === 'results').body.center_id, 'cheongna');
+    });
+
+    await scenario('로그인: 빈 칸 안내 · 틀린 비밀번호 안내 · 관리자 아니면 로그아웃 · 성공하면 next 로(외부 주소는 /admin/)', async () => {
+      /** 로그인 요청(token)에 답하는 가짜 Auth. password 가 맞으면 세션, 아니면 400. admins 조회는 adminRows 로 답한다. */
+      const setup = async (page, { adminRows }) => {
+        const log = await mock(page, ref, {});
+        const auth = [];
+        await page.unroute(api('auth'));
+        await page.route(api('auth'), (route) => {
+          const req = route.request();
+          const url = new URL(req.url());
+          auth.push({ path: url.pathname, grant: url.searchParams.get('grant_type'), body: req.postData() ? JSON.parse(req.postData()) : null });
+          if (url.pathname.endsWith('/logout')) return route.fulfill({ status: 204, body: '' });
+          const body = JSON.parse(req.postData() ?? '{}');
+          if (body.password !== 'fake-password-123') {
+            return route.fulfill({ status: 400, json: { code: 400, error_code: 'invalid_credentials', msg: 'Invalid login credentials' } });
+          }
+          return route.fulfill({ json: fakeSession(MANAGER) });
+        });
+        await page.unroute(api('rest'));
+        await page.route(api('rest'), (route) => {
+          const accept = route.request().headers()['accept'] ?? '';
+          if (accept.includes('vnd.pgrst.object')) {
+            return adminRows.length ? route.fulfill({ json: adminRows[0] }) : route.fulfill({ status: 406, json: { code: 'PGRST116' } });
+          }
+          return route.fulfill({ json: adminRows });
+        });
+        return { log, auth };
+      };
+
+      for (const width of [360, 1440]) {
+        const page = await newPage(width);
+        const { auth } = await setup(page, { adminRows: [{ id: MANAGER.id }] });
+        await page.goto(`${BASE}/admin/login/?next=${encodeURIComponent('/admin/inquiries/')}`);
+        await page.getByRole('button', { name: '로그인', exact: true }).click();
+        await page.getByText('이메일과 비밀번호를 입력하세요.').waitFor();
+        assert.equal(auth.length, 0, '빈 칸인데 로그인 요청이 갔습니다');
+        assert.equal(new URL(page.url()).search.includes('password'), false, '비밀번호가 주소에 실렸습니다(폼 기본 제출)');
+        await page.getByLabel('이메일').first().fill('manager@example.test');
+        await page.getByLabel('비밀번호', { exact: true }).fill('wrong-password');
+        await page.getByRole('button', { name: '로그인', exact: true }).click();
+        await page.getByText('이메일 또는 비밀번호가 맞지 않습니다.').waitFor();
+        assert.equal(await page.getByRole('button', { name: '로그인', exact: true }).isEnabled(), true, '실패 뒤 다시 누를 수 있어야 함');
+        assert.equal(await page.locator('[data-login-already]').isHidden(), true);
+        await checkScreen(page, `로그인 실패 ${width}`, width);
+        await page.getByLabel('비밀번호', { exact: true }).fill('fake-password-123');
+        await page.getByRole('button', { name: '로그인', exact: true }).click();
+        await page.waitForURL(`${BASE}/admin/inquiries/`);
+        const tokenCalls = auth.filter((a) => a.grant === 'password');
+        assert.equal(tokenCalls.length, 2);
+        assert.equal(tokenCalls[1].body.email, 'manager@example.test');
+      }
+
+      // 다른 사이트 주소로 보내는 next 는 무시하고 /admin/ 으로
+      const evil = await newPage();
+      await setup(evil, { adminRows: [{ id: MANAGER.id }] });
+      await evil.goto(`${BASE}/admin/login/?next=${encodeURIComponent('//evil.example/')}`);
+      await evil.getByLabel('이메일').first().fill('manager@example.test');
+      await evil.getByLabel('비밀번호', { exact: true }).fill('fake-password-123');
+      await evil.getByRole('button', { name: '로그인', exact: true }).click();
+      await evil.waitForURL(`${BASE}/admin/`);
+
+      // 비밀번호는 맞지만 admins 에 없는 계정: 로그아웃하고 권한 없음 안내, 이동하지 않음
+      const stranger = await newPage();
+      const s = await setup(stranger, { adminRows: [] });
+      await stranger.goto(`${BASE}/admin/login/`);
+      await stranger.getByLabel('이메일').first().fill('someone@example.test');
+      await stranger.getByLabel('비밀번호', { exact: true }).fill('fake-password-123');
+      await stranger.getByRole('button', { name: '로그인', exact: true }).click();
+      await stranger.getByText('권한이 없습니다. 관리자로 등록된 계정이 아닙니다.').waitFor();
+      assert.ok(s.auth.some((a) => a.path.endsWith('/logout')), '관리자가 아닌 계정을 로그아웃하지 않았습니다');
+      assert.equal(new URL(stranger.url()).pathname, '/admin/login/');
+    });
+
+    await scenario('로그인: 이미 로그인된 상태면 안내와 관리자 화면 링크', async () => {
+      const page = await newPage();
+      await mock(page, ref, { admin: MANAGER });
+      await page.goto(`${BASE}/admin/login/`);
+      await page.locator('[data-login-already]:not([hidden])').waitFor();
+      assert.equal(await page.locator('[data-login-already] a').getAttribute('href'), '/admin/');
+    });
+
+    await scenario('비밀번호 재설정: 링크(세션) 없음 → 만료 안내, 폼 숨김', async () => {
+      for (const width of [360, 1440]) {
+        const page = await newPage(width);
+        await mock(page, ref, {});
+        await page.goto(`${BASE}/admin/reset/`);
+        await page.locator('[data-newpw-invalid]:not([hidden])').waitFor();
+        assert.equal(await page.locator('[data-newpw-form]').isHidden(), true);
+        assert.equal(await page.getByRole('link', { name: '로그인 화면으로' }).getAttribute('href'), '/admin/login/');
+        await page.screenshot({ path: path.join(OUT, `reset-invalid-${width}.png`), fullPage: true });
+        await checkScreen(page, `재설정 만료 ${width}`, width);
+      }
+    });
+
+    await scenario('비밀번호 재설정: 링크 세션 → 10자 미만·불일치 막기 → 새 비밀번호 저장 → 대시보드로', async () => {
+      for (const width of [360, 1440]) {
+        const page = await newPage(width);
+        await mock(page, ref, { admin: MANAGER });
+        const updates = [];
+        page.on('request', (req) => {
+          if (req.method() === 'PUT' && /\/auth\/v1\/user$/.test(new URL(req.url()).pathname)) updates.push(JSON.parse(req.postData() ?? '{}'));
+        });
+        await page.goto(`${BASE}/admin/reset/`);
+        const form = page.locator('[data-newpw-form]:not([hidden])');
+        await form.waitFor();
+        assert.equal(await page.locator('[data-newpw-invalid]').isHidden(), true);
+        await checkScreen(page, `재설정 폼 ${width}`, width);
+        await page.getByLabel('새 비밀번호', { exact: true }).fill('short');
+        await page.getByLabel('새 비밀번호 확인').fill('short');
+        await page.getByRole('button', { name: '비밀번호 저장' }).click();
+        await page.getByText('비밀번호는 10자 이상이어야 합니다.').waitFor();
+        await page.getByLabel('새 비밀번호', { exact: true }).fill('fake-password-123');
+        await page.getByLabel('새 비밀번호 확인').fill('fake-password-124');
+        await page.getByRole('button', { name: '비밀번호 저장' }).click();
+        await page.getByText('두 비밀번호가 같지 않습니다.').waitFor();
+        assert.equal(updates.length, 0, '검사를 통과하지 않았는데 비밀번호 변경 요청이 갔습니다');
+        await page.screenshot({ path: path.join(OUT, `reset-form-${width}.png`), fullPage: true });
+        await page.getByLabel('새 비밀번호 확인').fill('fake-password-123');
+        await page.getByRole('button', { name: '비밀번호 저장' }).click();
+        await page.waitForURL(`${BASE}/admin/`);
+        assert.equal(updates.length, 1);
+        assert.equal(updates[0].password, 'fake-password-123');
+      }
+    });
+
+    await scenario('비밀번호 재설정: 링크 오류(만료된 링크) → 세션이 있어도 만료 안내', async () => {
+      const page = await newPage();
+      await mock(page, ref, { admin: MANAGER });
+      await page.goto(`${BASE}/admin/reset/#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired`);
+      await page.locator('[data-newpw-invalid]:not([hidden])').waitFor();
+      assert.equal(await page.locator('[data-newpw-form]').isHidden(), true);
     });
   } finally {
     await browser.close();

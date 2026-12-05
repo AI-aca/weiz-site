@@ -75,6 +75,8 @@ jobs:
         run: node scripts/quality/record.mjs posts-e2e -- node --test src/components/posts/tests/posts.e2e.mjs
       - name: 센터 가짜 데이터 시험
         run: node scripts/quality/record.mjs center-fake -- node --test src/components/center/tests/fake-data.test.mjs
+      - name: 합격 실적 · 설명회 시험(가짜 응답)
+        run: node scripts/quality/record.mjs hub-e2e -- node --test src/components/hub/tests/hub.e2e.mjs
       # 관리자 화면 · 글쓰기 가짜 응답 시험: 가짜 글 빌드의 Supabase 주소로 가는 요청을 Playwright 가 모두 가로채 답한다(로그인·저장·사진 올리기 흉내).
       - name: 관리자 · 글쓰기 시험(가짜 응답)
         env:
