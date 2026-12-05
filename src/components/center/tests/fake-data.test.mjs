@@ -60,8 +60,10 @@ after(async () => {
 /** data: 브라우저 조회에 돌려줄 표. fail 이면 조회가 실패(500)한다. */
 async function open(pathname, width = 390, { data = DATA, fail = false } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR' });
+  const restUrls = [];
   await context.route('**/rest/v1/**', (route) => {
     requests.push(route.request().method());
+    restUrls.push(route.request().url());
     if (fail) return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"fake failure"}' });
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(respond(route.request().url(), data)) });
   });
@@ -73,7 +75,7 @@ async function open(pathname, width = 390, { data = DATA, fail = false } = {}) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(BASE + pathname);
-  return { page, errors, context };
+  return { page, errors, context, restUrls };
 }
 
 /**
@@ -273,9 +275,11 @@ const OTHER_CENTERS = [
 
 for (const c of OTHER_CENTERS) {
   test(`${c.label} 메인: 센터 이름·예약 양식 센터·하단 예약 바·센터 이야기(${c.stories.length ? '1건' : '준비 중입니다'})·통합 공지·실적`, async () => {
-    const data = { ...DATA, results: [...DATA.results, { center_id: 'cheongna', year: 2026, category: '과학고', count: 4, is_visible: true }] };
+    // 실적 없는 센터에도 숨긴 실적(is_visible=false) 1건을 둔다: 조회에 이 센터·공개 조건이 빠지면 칸이 나타나 실패한다.
+    const hiddenRows = c.result ? [] : [{ center_id: c.id, year: 2026, category: '영재학교', count: 9, is_visible: false }];
+    const data = { ...DATA, results: [...DATA.results, { center_id: 'cheongna', year: 2026, category: '과학고', count: 4, is_visible: true }, ...hiddenRows] };
     for (const width of [360, 1440]) {
-      const { page, errors, context } = await open(`/${c.id}/`, width, { data });
+      const { page, errors, context, restUrls } = await open(`/${c.id}/`, width, { data });
       assert.equal(await page.title(), `${c.name} 수학·과학 학원 | WEIZ`);
       assert.match(await page.locator('h1').textContent(), new RegExp(`${c.name}$`));
       assert.equal(await page.locator('#reserve input[name="center_id"]').inputValue(), c.id, '예약 양식이 이 센터로 접수되어야 함');
@@ -303,8 +307,19 @@ for (const c of OTHER_CENTERS) {
         assert.deepEqual(await page.locator('#results .results__num').allTextContents(), [c.result]);
         assert.equal(await page.locator('#results').isVisible(), true);
       } else {
-        await page.waitForTimeout(1000);
+        // 조회가 실제로 이 센터·공개 조건으로 나가고, 그 응답(0건)을 처리한 뒤에도 칸이 감춰져 있어야 한다.
+        // (조회가 안 나가거나 다른 조건이면 아래 단언에서 실패한다. 1초 기다리고 감춰진 것만 보면 조회가 없어도 통과했다.)
+        const isOwnQuery = (u) => {
+          const q = new URL(u);
+          return q.pathname.endsWith('/rest/v1/results') && q.searchParams.get('center_id') === `eq.${c.id}` && q.searchParams.get('is_visible') === 'eq.true';
+        };
+        for (let i = 0; i < 100 && !restUrls.some(isOwnQuery); i += 1) await page.waitForTimeout(100);
+        const resultQueries = restUrls.filter((u) => new URL(u).pathname.endsWith('/rest/v1/results'));
+        assert.equal(resultQueries.length, 1, `실적 조회는 한 번: ${resultQueries.join(' , ')}`);
+        assert.ok(isOwnQuery(resultQueries[0]), `실적 조회 조건이 center_id=eq.${c.id}·is_visible=eq.true 여야 함: ${resultQueries[0]}`);
+        await page.waitForLoadState('networkidle');
         assert.equal(await page.locator('#results').isVisible(), false, '실적이 없으면 칸을 감춘다');
+        assert.equal(await page.locator('#results .results__num').count(), 0, '숨긴 실적(9)이 그려지면 안 됨');
       }
       assert.equal(await page.evaluate(() => localStorage.getItem('weiz.center')), c.id);
       await page.evaluate(() => window.scrollTo(0, 0));
