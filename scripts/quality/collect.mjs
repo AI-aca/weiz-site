@@ -5,7 +5,7 @@
  *
  * 순서(배포용 빌드로 재는 것 → 가짜 글 빌드로 재는 것 → 배포용 빌드로 되돌림):
  *   build → check 5종 → static-probe → verify(6개 폭) → placeholders → design-probe(360·1440)
- *   → build-fake → 단위 시험 → 글 화면 → 센터 가짜 데이터 → 관리자 가짜 응답 → 글쓰기 → 예약 폼
+ *   → build-fake → 단위 시험 → 글 화면 → 센터 가짜 데이터 → 실적·설명회 → 관리자 가짜 응답 → 글쓰기 → 예약 폼
  *   → (--lighthouse) Lighthouse 모든 경로 5회 → build
  *
  *   npm run score:collect                  # Lighthouse 빼고(약 15분)
@@ -43,6 +43,7 @@ export const STEPS = [
   { id: 'unit', cmd: ['node', '--test', ...UNIT_TESTS] },
   { id: 'posts-e2e', cmd: ['node', '--test', 'src/components/posts/tests/posts.e2e.mjs'] },
   { id: 'center-fake', cmd: ['node', '--test', 'src/components/center/tests/fake-data.test.mjs'] },
+  { id: 'hub-e2e', cmd: ['node', '--test', 'src/components/hub/tests/hub.e2e.mjs'] },
   { id: 'admin-mock', cmd: ['node', 'src/lib/admin/__tests__/admin-mock.e2e.mjs'], env: { PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54329' } },
   { id: 'editor-e2e', cmd: ['node', 'src/lib/admin/__tests__/editor.e2e.mjs'], env: { PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54329' } },
   { id: 'forms-e2e', cmd: ['node', '--test', 'src/components/forms/tests/forms.e2e.ts'], env: { WEIZ_BASE: `http://127.0.0.1:${FORMS_PORT}` }, server: true },

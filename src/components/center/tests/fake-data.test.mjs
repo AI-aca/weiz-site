@@ -261,6 +261,98 @@ test('글 목록 0건: 센터 이야기·공지사항·통합 공지 목록이 "
   await context.close();
 });
 
+/**
+ * 청라·시흥배곧·김포한강 메인: 같은 틀이지만 센터마다 다른 값(이름·예약 양식의 센터·하단 바·센터 이야기·실적)이 맞게 들어가는지.
+ * 가짜 글: 청라는 센터 이야기 1건(107), 시흥배곧·김포한강은 0건. 실적은 청라만 1건(조회 응답).
+ */
+const OTHER_CENTERS = [
+  { id: 'cheongna', name: '청라센터', label: '청라', stories: ['[가짜] 청라 행사'], result: '4' },
+  { id: 'baegot', name: '시흥배곧센터', label: '시흥배곧', stories: [], result: null },
+  { id: 'gimpo', name: '김포한강센터', label: '김포한강', stories: [], result: null },
+];
+
+for (const c of OTHER_CENTERS) {
+  test(`${c.label} 메인: 센터 이름·예약 양식 센터·하단 예약 바·센터 이야기(${c.stories.length ? '1건' : '준비 중입니다'})·통합 공지·실적`, async () => {
+    const data = { ...DATA, results: [...DATA.results, { center_id: 'cheongna', year: 2026, category: '과학고', count: 4, is_visible: true }] };
+    for (const width of [360, 1440]) {
+      const { page, errors, context } = await open(`/${c.id}/`, width, { data });
+      assert.equal(await page.title(), `${c.name} 수학·과학 학원 | WEIZ`);
+      assert.match(await page.locator('h1').textContent(), new RegExp(`${c.name}$`));
+      assert.equal(await page.locator('#reserve input[name="center_id"]').inputValue(), c.id, '예약 양식이 이 센터로 접수되어야 함');
+      if (width < 1024) {
+        const primary = page.locator('.bottom-bar__item--primary');
+        assert.equal(await primary.isVisible(), true, '하단 예약 바');
+        assert.equal(await primary.getAttribute('href'), `/${c.id}/#reserve`);
+      }
+      // 빌드 때 그린 칸
+      await assertSection(page, 'stories', '센터 이야기', c.stories.length === 0);
+      await assertSection(page, 'notice', '공지사항', false);
+      // 브라우저 조회 뒤에도 같은 내용(다른 센터 글이 섞이지 않음)
+      await nearAndWait(page, 'stories');
+      await nearAndWait(page, 'notice');
+      await assertSection(page, 'stories', '센터 이야기', c.stories.length === 0);
+      if (c.stories.length) {
+        assert.deepEqual(await page.locator('#stories [data-slot="title"]').allTextContents(), c.stories);
+        assert.equal(await page.locator('#stories a[data-slot="link"]').first().getAttribute('href'), `/${c.id}/stories/107/`);
+      }
+      assert.deepEqual(await page.locator('#notice [data-slot="title"]').allTextContents(), ['[가짜] 통합 공지']);
+      assert.equal(await page.locator('#notice a', { hasText: '[가짜] 통합 공지' }).getAttribute('href'), '/notices/203/');
+      // 실적: 이 센터 실적만(송도 실적 3·5 가 보이면 안 됨). 없으면 칸을 감춘 채 둔다.
+      if (c.result) {
+        await page.waitForFunction(() => document.querySelector('#results .results__num')?.textContent?.trim() === '4', undefined, { timeout: 10_000 });
+        assert.deepEqual(await page.locator('#results .results__num').allTextContents(), [c.result]);
+        assert.equal(await page.locator('#results').isVisible(), true);
+      } else {
+        await page.waitForTimeout(1000);
+        assert.equal(await page.locator('#results').isVisible(), false, '실적이 없으면 칸을 감춘다');
+      }
+      assert.equal(await page.evaluate(() => localStorage.getItem('weiz.center')), c.id);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({ path: path.join(SHOTS, `${c.id}-${width}.png`), fullPage: true });
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+  });
+}
+
+test('산본 센터 이야기 목록: 0건 "준비 중입니다" → 조회로 글이 생기면 대체 주소 카드, 분류 거르기', async () => {
+  for (const width of [360, 1440]) {
+    const { page, errors, context } = await open('/sanbon/stories/', width);
+    assert.equal(await page.title(), '센터 이야기 | 산본센터 | WEIZ');
+    assert.equal(await page.locator('[data-category=""]').getAttribute('aria-current'), 'true', '처음엔 "전체"');
+    assert.equal(await page.locator('[data-status]').textContent(), EMPTY);
+    assert.equal(await page.locator('[data-status]').isVisible(), true);
+    assert.equal(await page.locator('[data-list] > li').count(), 0);
+    await page.waitForLoadState('networkidle');
+    assert.equal(await page.locator('[data-status]').textContent(), EMPTY, '조회 뒤에도 0건이면 그대로');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+
+  const late = {
+    ...FAKE_TABLES.posts.find((p) => p.id === 104),
+    id: 902,
+    center_id: 'sanbon',
+    category: '행사',
+    title: '[가짜] 산본 행사 소식',
+  };
+  const data = { ...DATA, posts: [...DATA.posts, late] };
+  const a = await open('/sanbon/stories/', 360, { data });
+  await a.page.locator('[data-list] > li').first().waitFor({ timeout: 10_000 });
+  assert.deepEqual(await a.page.locator('[data-list] [data-slot="title"]').allTextContents(), ['[가짜] 산본 행사 소식']);
+  assert.equal(await a.page.locator('[data-list] a').first().getAttribute('href'), '/sanbon/stories/view/?no=902', '빌드 뒤 글은 대체 주소');
+  assert.equal(await a.page.locator('[data-status]').isHidden(), true);
+  await a.context.close();
+
+  // 다른 분류를 고르면 그 분류 글이 없다는 안내
+  const b = await open(`/sanbon/stories/?category=${encodeURIComponent('내신분석')}`, 360, { data });
+  assert.equal(await b.page.locator('[data-category="내신분석"]').getAttribute('aria-current'), 'true');
+  await b.page.waitForLoadState('networkidle');
+  await b.page.locator('[data-status]', { hasText: "'내신분석' 분류의 글이 없습니다." }).waitFor({ timeout: 10_000 });
+  assert.equal(await b.page.locator('[data-list] > li').count(), 0);
+  await b.context.close();
+});
+
 test('조회는 모두 GET(읽기)만', () => {
   assert.ok(requests.length > 0);
   assert.ok(requests.every((m) => m === 'GET'), `GET 외 요청: ${[...new Set(requests)]}`);
