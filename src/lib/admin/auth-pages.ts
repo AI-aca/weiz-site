@@ -2,8 +2,21 @@
  * /admin/login/ (이메일 + 비밀번호, 재설정 메일 요청)과 /admin/reset/ (새 비밀번호 정하기) 동작.
  * 방문자 가입 화면은 만들지 않는다. 계정은 통합 관리자가 초대한다(docs/08).
  */
-import { getSupabase } from '../supabase';
-import { safeNext } from './boot';
+import { afterFirstScreen, lazySupabase } from '../lazy-data';
+
+/**
+ * supabase-js(약 56KB gzip)는 정적 import 하지 않는다(src/lib/lazy-data.ts). 로그인 화면의 첫 화면은 정적 HTML 이라
+ * 스크립트가 필요 없고, 느린 회선에서 글꼴·첫 화면보다 먼저 대역폭을 쓰지 않게 첫 화면 뒤에 받는다.
+ * 제출 단추는 그 전에 눌러도 동작한다(제출 처리를 먼저 붙이고, 누르면 그때 받는다).
+ */
+
+/** 로그인 후 돌아갈 주소. /admin/ 아래 경로만 허용한다(외부 주소로 보내는 열린 이동 방지). */
+export function safeNext(raw: string | null): string {
+  if (raw && raw.startsWith('/admin/') && !raw.startsWith('//') && !raw.includes('\\')) return raw;
+  return '/admin/';
+}
+
+const NO_CONFIG = 'Supabase 접속 정보 없이 빌드된 사이트라 로그인할 수 없습니다. 사이트 관리 담당자에게 문의하세요.';
 
 /** Auth 설정의 최소 길이와 같게 둔다(docs/07 보안 체크: 비밀번호 최소 10자). */
 export const MIN_PASSWORD = 10;
@@ -27,16 +40,7 @@ export async function initLogin(): Promise<void> {
   const resetMessage = el<HTMLElement>('[data-reset-message]');
   const already = el<HTMLElement>('[data-login-already]');
 
-  const supabase = getSupabase();
-  if (!supabase) {
-    say(message, 'Supabase 접속 정보 없이 빌드된 사이트라 로그인할 수 없습니다. 사이트 관리 담당자에게 문의하세요.');
-    submit.disabled = true;
-    return;
-  }
-
   const next = safeNext(new URLSearchParams(location.search).get('next'));
-  const { data } = await supabase.auth.getSession();
-  if (data.session) already.hidden = false;
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -53,6 +57,11 @@ export async function initLogin(): Promise<void> {
       submit.textContent = '로그인';
     };
 
+    const supabase = await lazySupabase().catch(() => null);
+    if (!supabase) {
+      reset();
+      return say(message, NO_CONFIG);
+    }
     const { data: signIn, error } = await supabase.auth.signInWithPassword({ email, password });
     if (error || !signIn.user) {
       reset();
@@ -75,6 +84,11 @@ export async function initLogin(): Promise<void> {
     if (!email) return say(resetMessage, '이메일을 입력하세요.');
     const button = resetForm.querySelector<HTMLButtonElement>('button[type="submit"]');
     if (button) button.disabled = true;
+    const supabase = await lazySupabase().catch(() => null);
+    if (!supabase) {
+      if (button) button.disabled = false;
+      return say(resetMessage, NO_CONFIG);
+    }
     const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${location.origin}/admin/reset/` });
     if (button) button.disabled = false;
     // 가입 여부를 알려 주지 않도록 성공·실패 문구를 같게 둔다. 요청 횟수 제한만 따로 알린다.
@@ -83,6 +97,17 @@ export async function initLogin(): Promise<void> {
     }
     say(resetMessage, '등록된 주소라면 비밀번호 재설정 메일을 보냈습니다. 메일의 링크를 열어 새 비밀번호를 정하세요.');
   });
+
+  // 첫 화면 뒤: 접속 정보 확인(없으면 단추를 끈다)과 이미 로그인된 상태 안내.
+  await afterFirstScreen();
+  const supabase = await lazySupabase().catch(() => null);
+  if (!supabase) {
+    say(message, NO_CONFIG);
+    submit.disabled = true;
+    return;
+  }
+  const { data } = await supabase.auth.getSession();
+  if (data.session) already.hidden = false;
 }
 
 export async function initReset(): Promise<void> {
@@ -90,7 +115,8 @@ export async function initReset(): Promise<void> {
   const message = el<HTMLElement>('[data-newpw-message]');
   const invalid = el<HTMLElement>('[data-newpw-invalid]');
 
-  const supabase = getSupabase();
+  // 재설정 화면은 세션 확인 결과가 곧 첫 화면이라 기다리지 않고 받는다.
+  const supabase = await lazySupabase().catch(() => null);
   if (!supabase) {
     invalid.hidden = false;
     return;

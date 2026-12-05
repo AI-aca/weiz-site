@@ -65,12 +65,6 @@ function storeScope(value: string | null): void {
   }
 }
 
-/** 로그인 후 돌아갈 주소. /admin/ 아래 경로만 허용한다(외부 주소로 보내는 열린 이동 방지). */
-export function safeNext(raw: string | null): string {
-  if (raw && raw.startsWith('/admin/') && !raw.startsWith('//') && !raw.includes('\\')) return raw;
-  return '/admin/';
-}
-
 export function loginHref(): string {
   const next = `${location.pathname}${location.search}`;
   return `/admin/login/?next=${encodeURIComponent(next)}`;

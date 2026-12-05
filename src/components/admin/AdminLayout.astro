@@ -1046,6 +1046,11 @@ const { title, active, bare = false } = Astro.props;
       display: block;
     }
 
+    /* 메뉴가 숨은 상태(로그인 전·권한 없음·불러오는 중)도 한 칸. 숨은 메뉴는 칸을 차지하지 않아 본문이 200px 첫 칸에 갇혔다. */
+    .adm-frame:has(> .adm-nav[hidden]) {
+      display: block;
+    }
+
     .adm-nav {
       border-right: 1px solid var(--c-line);
       border-bottom: 0;
