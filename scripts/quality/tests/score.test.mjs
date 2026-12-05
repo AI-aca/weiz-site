@@ -161,6 +161,17 @@ test('Lighthouse 5회 미만은 미채점', () => {
   assert.equal(r.verdict, '판정 보류(미채점)');
 });
 
+test('Lighthouse 흔들림 10점 초과·LCP 없음(측정 못 함)은 0점이 아니라 미채점', () => {
+  const shaky = baseInputs();
+  shaky.lighthouse.pages[0] = { ...shaky.lighthouse.pages[0], min: 80, max: 95, scores: [80, 80, 80, 95, 95] };
+  assert.equal(scoreAll(shaky).results[0].items.speed.score, null);
+  const none = baseInputs();
+  none.lighthouse.pages[0] = { ...none.lighthouse.pages[0], medianScore: 0, min: 0, max: 0, scores: [0, 0, 0, 0, 0], median: { lcp: null } };
+  const r = scoreAll(none).results[0];
+  assert.equal(r.items.speed.score, null);
+  assert.equal(r.verdict, '판정 보류(미채점)');
+});
+
 test('흐름 시험이 없거나 기록이 없으면 기능 정확성 미채점, 실패하면 비율만큼', () => {
   const inp = baseInputs();
   inp.map.routes.p.flows = [];

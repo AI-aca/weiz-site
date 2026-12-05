@@ -212,6 +212,15 @@ export function scoreSpeed(inp, route) {
   if (runs < 5) {
     return item('speed', [unscored('perf', '성능 점수', R.perf.max, `${runs}회만 잼(5회 가운데 값 필요)`), unscored('lcp', 'LCP', R.lcp.max, `${runs}회만 잼`)]);
   }
+  if (lcp == null || !Number.isFinite(lcp)) {
+    // 404 응답 문서처럼 Lighthouse 가 측정하지 못한 경로(성능 0·LCP 없음)는 0점이 아니라 미채점이다.
+    const why = `Lighthouse 가 측정하지 못함(LCP 없음, 성능 ${p.medianScore}${route.status && route.status !== 200 ? ` · 응답 ${route.status}` : ''})`;
+    return item('speed', [unscored('perf', '성능 점수', R.perf.max, why), unscored('lcp', 'LCP', R.lcp.max, why)]);
+  }
+  if (p.max - p.min > R.maxSpread) {
+    const why = `흔들림 ${p.min}~${p.max}(${R.maxSpread}점 초과) — 다시 잴 것`;
+    return item('speed', [unscored('perf', '성능 점수', R.perf.max, why), unscored('lcp', 'LCP', R.lcp.max, why)]);
+  }
   return item('speed', [
     d('perf', '모바일 성능 점수(50→0점, 90 이상→10점, 선형)', perf, R.perf.max, `${p.medianScore}점(${note})`),
     d('lcp', '첫 화면 표시 LCP(4.0초→0점, 2.5초 이하→5점, 선형)', lcpPts, R.lcp.max, `${(lcp / 1000).toFixed(2)}s`),

@@ -59,6 +59,7 @@ export const RULES = {
   speed: {
     perf: { max: 10, zeroAt: 50, fullAt: 90 }, // Lighthouse 성능 점수(5회 가운데) → 선형
     lcp: { max: 5, fullAtMs: 2500, zeroAtMs: 4000 }, // LCP(가운데 회차) → 선형
+    maxSpread: 10, // 5회 최저~최고 차이가 이보다 크면 결과를 쓰지 않음(미채점, 다시 잼)
   },
   a11y: {
     axePerRule: 3, // axe 위반 규칙(서로 다른 id) 하나당
