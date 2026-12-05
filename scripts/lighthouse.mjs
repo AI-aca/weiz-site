@@ -17,6 +17,7 @@
  *   npm run lighthouse               # 결과: reports/lighthouse/summary.md · summary.json · <페이지>-<회차>.json
  *   npm run lighthouse -- --runs 3 --pages hub,songdo --dist <다른 dist> --out <폴더> --label <이름>
  *   npm run lighthouse -- --no-wait  # CPU 한가함 기다리지 않음(CI 처럼 전용 러너)
+ *   npm run lighthouse -- --pages routes --out reports/quality/lighthouse  # verify/routes.json 모든 경로(품질 채점, docs/18)
  *
  * 주의: 빌드·verify 와 동시에 돌리지 않는다. 결과는 이 PC 의 실험실 값이고 실제 배포 주소 값과 다를 수 있다.
  */
@@ -303,11 +304,15 @@ async function main() {
   const result = { label: opt.label, date: new Date().toISOString(), lighthouse: lhPkg.version, chrome: '', runs: opt.runs, dist: path.relative(ROOT, opt.dist) || '.', wait: opt.wait, idle: opt.idle, pages: [] };
 
   try {
-    for (const key of opt.pages) {
-      const page = PAGES[key];
-      if (!page) throw new Error(`모르는 페이지 ${key}. 가능한 값: ${Object.keys(PAGES).join(', ')}`);
+    // --pages routes : verify/routes.json 의 모든 경로(품질 채점 docs/18 "속도"). 경로 이름(name)을 하나씩 줄 수도 있다.
+    const routeList = JSON.parse(await readFile(path.join(ROOT, 'verify', 'routes.json'), 'utf8')).routes;
+    const ROUTES = Object.fromEntries(routeList.map((r) => [r.name, { name: r.name, path: r.path, status: r.status ?? 200 }]));
+    const keys = opt.pages.flatMap((k) => (k === 'routes' ? routeList.map((r) => r.name) : [k]));
+    for (const key of keys) {
+      const page = PAGES[key] ?? ROUTES[key];
+      if (!page) throw new Error(`모르는 페이지 ${key}. 가능한 값: ${Object.keys(PAGES).join(', ')}, routes, verify/routes.json 의 name`);
       const probe = await fetch(base + page.path);
-      if (!probe.ok) {
+      if (probe.status !== (page.status ?? 200)) {
         console.log(`${page.name} ${page.path}: ${probe.status} — 이 빌드에 없어 건너뜀`);
         continue;
       }

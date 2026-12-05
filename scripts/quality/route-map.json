@@ -1,0 +1,143 @@
+{
+  "$comment": "품질 채점(npm run score)용 경로 정보. 키는 verify/routes.json 의 name. source = 그 경로를 만드는 페이지 파일(코드 건전성 J10 증거 수집 대상). flows = 그 경로를 실제로 여는 흐름 시험(record 이름 + 시험 이름 앞부분). interactive=false 는 사용자 흐름이 없는 읽기 전용 페이지(흐름 시험 배점을 열림·콘솔·링크에 나눠 준다, docs/18 2-2). 시험이 없는 interactive 경로는 흐름 시험이 '미채점'이 된다 — 시험을 추가해 채운다. 시험 이름을 바꾸면 이 파일도 고친다.",
+  "routes": {
+    "hub": {
+      "source": ["src/pages/index.astro"],
+      "flows": [{ "run": "posts-e2e", "test": "통합 메인:" }]
+    },
+    "center-songdo": {
+      "source": ["src/pages/[center]/index.astro"],
+      "flows": [{ "run": "center-fake", "test": "송도 메인:" }]
+    },
+    "center-cheongna": { "source": ["src/pages/[center]/index.astro"], "flows": [] },
+    "center-baegot": { "source": ["src/pages/[center]/index.astro"], "flows": [] },
+    "center-gimpo": { "source": ["src/pages/[center]/index.astro"], "flows": [] },
+    "center-sanbon": {
+      "source": ["src/pages/[center]/index.astro"],
+      "flows": [{ "run": "center-fake", "test": "산본 메인:" }]
+    },
+    "center-songdo-stories": {
+      "source": ["src/pages/[center]/stories/index.astro"],
+      "flows": [{ "run": "posts-e2e", "test": "센터 이야기 목록:" }]
+    },
+    "center-songdo-stories-category": {
+      "source": ["src/pages/[center]/stories/index.astro"],
+      "flows": [{ "run": "posts-e2e", "test": "센터 이야기 목록:" }]
+    },
+    "center-songdo-story-view": {
+      "source": ["src/pages/[center]/stories/view/index.astro"],
+      "flows": [
+        { "run": "posts-e2e", "test": "대체 주소:" },
+        { "run": "posts-e2e", "test": "본문·제목에 넣은 HTML" }
+      ]
+    },
+    "center-songdo-notices": {
+      "source": ["src/pages/[center]/notices/index.astro"],
+      "flows": [{ "run": "posts-e2e", "test": "센터 공지 목록:" }]
+    },
+    "center-songdo-notice-view": { "source": ["src/pages/[center]/notices/view/index.astro"], "flows": [] },
+    "center-sanbon-stories": { "source": ["src/pages/[center]/stories/index.astro"], "flows": [] },
+    "admission": {
+      "source": ["src/pages/admission/index.astro"],
+      "flows": [{ "run": "posts-e2e", "test": "입시정보 목록·글" }]
+    },
+    "admission-view": { "source": ["src/pages/admission/view/index.astro"], "flows": [] },
+    "notices": { "source": ["src/pages/notices/index.astro"], "flows": [] },
+    "notices-view": { "source": ["src/pages/notices/view/index.astro"], "flows": [] },
+    "results": { "source": ["src/pages/results/index.astro"], "flows": [] },
+    "results-songdo": { "source": ["src/pages/results/index.astro"], "flows": [] },
+    "events": { "source": ["src/pages/events/index.astro"], "flows": [] },
+    "events-detail-query": { "source": ["src/pages/events/index.astro"], "flows": [] },
+    "privacy": { "source": ["src/pages/privacy/index.astro"], "interactive": false, "flows": [] },
+    "reserve": {
+      "source": ["src/pages/reserve/index.astro"],
+      "flows": [
+        { "run": "forms-e2e", "test": "키보드만으로 예약 제출" },
+        { "run": "forms-e2e", "test": "빈 양식 제출:" },
+        { "run": "forms-e2e", "test": "통합 양식:" },
+        { "run": "forms-e2e", "test": "전송 실패:" },
+        { "run": "forms-e2e", "test": "스팸: 허니팟" },
+        { "run": "forms-e2e", "test": "스팸: 진입 3초" }
+      ]
+    },
+    "reserve-consult": {
+      "source": ["src/pages/reserve/index.astro"],
+      "flows": [{ "run": "forms-e2e", "test": "상담:" }]
+    },
+    "reserve-event": {
+      "source": ["src/pages/reserve/index.astro"],
+      "flows": [
+        { "run": "forms-e2e", "test": "설명회 참석: 다가오는" },
+        { "run": "forms-e2e", "test": "설명회 참석: 예정된" }
+      ]
+    },
+    "admin-login": {
+      "source": ["src/pages/admin/login.astro"],
+      "flows": [{ "run": "editor-e2e", "test": "1440px 글 목록" }]
+    },
+    "admin-dashboard": {
+      "source": ["src/pages/admin/index.astro"],
+      "flows": [
+        { "run": "admin-mock", "test": "센터 관리자 대시보드:" },
+        { "run": "admin-mock", "test": "admins 행이 없으면" }
+      ]
+    },
+    "admin-inquiries": {
+      "source": ["src/pages/admin/inquiries.astro"],
+      "flows": [
+        { "run": "admin-mock", "test": "센터 관리자 대시보드:" },
+        { "run": "admin-mock", "test": "예약함 빈 목록" }
+      ]
+    },
+    "admin-notices": {
+      "source": ["src/pages/admin/notices.astro"],
+      "flows": [
+        { "run": "admin-mock", "test": "통합 관리자: 통합 공지" },
+        { "run": "editor-e2e", "test": "권한별 선택지:" }
+      ]
+    },
+    "admin-stories": {
+      "source": ["src/pages/admin/stories.astro"],
+      "flows": [
+        { "run": "admin-mock", "test": "글 목록:" },
+        { "run": "editor-e2e", "test": "사진 올리기 실패" },
+        { "run": "editor-e2e", "test": "자동 보관:" },
+        { "run": "editor-e2e", "test": "발행된 글 고치다" },
+        { "run": "editor-e2e", "test": "키보드가 올라오면" },
+        { "run": "editor-e2e", "test": "내신 우수자:" }
+      ]
+    },
+    "admin-admission": {
+      "source": ["src/pages/admin/admission.astro"],
+      "flows": [{ "run": "admin-mock", "test": "입시정보는 통합 관리자만" }]
+    },
+    "admin-events": { "source": ["src/pages/admin/events.astro"], "flows": [] },
+    "admin-results": { "source": ["src/pages/admin/results.astro"], "flows": [] },
+    "admin-center": {
+      "source": ["src/pages/admin/center.astro"],
+      "flows": [{ "run": "admin-mock", "test": "센터 정보:" }]
+    },
+    "admin-accounts": {
+      "source": ["src/pages/admin/accounts.astro"],
+      "flows": [
+        { "run": "admin-mock", "test": "센터 관리자는 관리자 계정" },
+        { "run": "admin-mock", "test": "통합 관리자: 관리자 계정" }
+      ]
+    },
+    "admin-reset": { "source": ["src/pages/admin/reset.astro"], "flows": [] },
+    "not-found": {
+      "source": ["src/pages/404.astro"],
+      "flows": [{ "run": "posts-e2e", "test": "404:" }]
+    }
+  },
+  "site": {
+    "$comment": "사이트 전체 즉시 불합격 점검에 쓰는 시험(docs/18 3절). 모두 통과해야 기계 점검이 '위반 없음'.",
+    "permissionTests": [
+      { "run": "admin-mock", "test": "센터 관리자 대시보드:" },
+      { "run": "admin-mock", "test": "센터 관리자는 관리자 계정" },
+      { "run": "admin-mock", "test": "입시정보는 통합 관리자만" },
+      { "run": "admin-mock", "test": "센터 정보:" }
+    ],
+    "consentTests": [{ "run": "editor-e2e", "test": "내신 우수자:" }]
+  }
+}

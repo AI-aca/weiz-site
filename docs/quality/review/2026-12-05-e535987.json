@@ -1,0 +1,1957 @@
+{
+  "reviewer": "Claude(채점 명령 작성 담당, 기준선 1차 검수 — 화면을 만든 담당 아님)",
+  "date": "2026-12-05",
+  "commit": "e535987",
+  "routes": {
+    "hub": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png 섹션 위아래 0px / 48px, 64px / 56px, 48px / 0px, 56px / 64px, 글 왼쪽 시작 0px / reports/quality/screens/hub-1440.png 섹션 위아래 0px / 0px, 120px / 120px, 96px / 0px, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png·reports/quality/screens/hub-1440.png 이미지 4장 모두 네이비 배경 정물, 사람·교실·스톡 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png·reports/quality/screens/hub-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png·reports/quality/screens/hub-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png·reports/quality/screens/hub-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "center-songdo": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png 섹션 위아래 0px / 48px, 56px / 56px, 48px / 0px, 56px / 64px, 글 왼쪽 시작 20px / reports/quality/screens/center-songdo-1440.png 섹션 위아래 0px / 0px, 120px / 120px, 96px / 0px, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png·reports/quality/screens/center-songdo-1440.png 이미지 2장 모두 네이비 배경 정물, 사람·교실·스톡 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png·reports/quality/screens/center-songdo-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png·reports/quality/screens/center-songdo-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png·reports/quality/screens/center-songdo-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "center-cheongna": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png 섹션 위아래 0px / 48px, 56px / 56px, 48px / 0px, 56px / 64px, 글 왼쪽 시작 20px / reports/quality/screens/center-cheongna-1440.png 섹션 위아래 0px / 0px, 120px / 120px, 96px / 0px, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png·reports/quality/screens/center-cheongna-1440.png 이미지 2장 모두 네이비 배경 정물, 사람·교실·스톡 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png·reports/quality/screens/center-cheongna-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png·reports/quality/screens/center-cheongna-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png·reports/quality/screens/center-cheongna-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "center-baegot": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png 섹션 위아래 0px / 48px, 56px / 56px, 48px / 0px, 56px / 64px, 글 왼쪽 시작 20px / reports/quality/screens/center-baegot-1440.png 섹션 위아래 0px / 0px, 120px / 120px, 96px / 0px, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png·reports/quality/screens/center-baegot-1440.png 이미지 2장 모두 네이비 배경 정물, 사람·교실·스톡 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png·reports/quality/screens/center-baegot-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png·reports/quality/screens/center-baegot-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png·reports/quality/screens/center-baegot-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "center-gimpo": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png 섹션 위아래 0px / 48px, 56px / 56px, 48px / 0px, 56px / 64px, 글 왼쪽 시작 20px / reports/quality/screens/center-gimpo-1440.png 섹션 위아래 0px / 0px, 120px / 120px, 96px / 0px, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png·reports/quality/screens/center-gimpo-1440.png 이미지 2장 모두 네이비 배경 정물, 사람·교실·스톡 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png·reports/quality/screens/center-gimpo-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png·reports/quality/screens/center-gimpo-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png·reports/quality/screens/center-gimpo-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "center-sanbon": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png 섹션 위아래 0px / 48px, 56px / 56px, 48px / 0px, 56px / 64px, 글 왼쪽 시작 20px / reports/quality/screens/center-sanbon-1440.png 섹션 위아래 0px / 0px, 120px / 120px, 96px / 0px, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png·reports/quality/screens/center-sanbon-1440.png 이미지 2장 모두 네이비 배경 정물, 사람·교실·스톡 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png·reports/quality/screens/center-sanbon-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png·reports/quality/screens/center-sanbon-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png·reports/quality/screens/center-sanbon-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "center-songdo-stories": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/center-songdo-stories-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-360.png·reports/quality/screens/center-songdo-stories-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-360.png·reports/quality/screens/center-songdo-stories-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-360.png·reports/quality/screens/center-songdo-stories-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "center-songdo-stories-category": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-category-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/center-songdo-stories-category-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-category-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-category-360.png·reports/quality/screens/center-songdo-stories-category-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-category-360.png·reports/quality/screens/center-songdo-stories-category-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-category-360.png·reports/quality/screens/center-songdo-stories-category-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-category-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-category-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "center-songdo-story-view": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-story-view-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/center-songdo-story-view-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 360px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-story-view-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-story-view-360.png·reports/quality/screens/center-songdo-story-view-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-story-view-360.png·reports/quality/screens/center-songdo-story-view-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-story-view-360.png·reports/quality/screens/center-songdo-story-view-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-story-view-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-story-view-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "center-songdo-notices": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notices-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/center-songdo-notices-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notices-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notices-360.png·reports/quality/screens/center-songdo-notices-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notices-360.png·reports/quality/screens/center-songdo-notices-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notices-360.png·reports/quality/screens/center-songdo-notices-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notices-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notices-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "center-songdo-notice-view": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notice-view-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/center-songdo-notice-view-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 360px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notice-view-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notice-view-360.png·reports/quality/screens/center-songdo-notice-view-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notice-view-360.png·reports/quality/screens/center-songdo-notice-view-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notice-view-360.png·reports/quality/screens/center-songdo-notice-view-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notice-view-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notice-view-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "center-sanbon-stories": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-stories-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/center-sanbon-stories-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-stories-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-stories-360.png·reports/quality/screens/center-sanbon-stories-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-stories-360.png·reports/quality/screens/center-sanbon-stories-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-stories-360.png·reports/quality/screens/center-sanbon-stories-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-stories-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-stories-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "admission": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/admission-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-360.png·reports/quality/screens/admission-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-360.png·reports/quality/screens/admission-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-360.png·reports/quality/screens/admission-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "admission-view": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-view-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/admission-view-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 360px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-view-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-view-360.png·reports/quality/screens/admission-view-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-view-360.png·reports/quality/screens/admission-view-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-view-360.png·reports/quality/screens/admission-view-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-view-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-view-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "notices": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/notices-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-360.png·reports/quality/screens/notices-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-360.png·reports/quality/screens/notices-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-360.png·reports/quality/screens/notices-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "notices-view": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-view-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/notices-view-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 360px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-view-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-view-360.png·reports/quality/screens/notices-view-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-view-360.png·reports/quality/screens/notices-view-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-view-360.png·reports/quality/screens/notices-view-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-view-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-view-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "results": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-360.png 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / reports/quality/screens/results-1440.png 섹션 위아래 120px / 120px, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-360.png·reports/quality/screens/results-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-360.png·reports/quality/screens/results-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-360.png·reports/quality/screens/results-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-360.png 실적 숫자 칸은 우리 센터 results 데이터만 쓰고 빈 값은 '—'(docs/04:52), 숫자 아래 '* 집계 기준: [연도]학년도 최종 합격 · 5개 센터 재원생' 각주 있음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "results-songdo": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-songdo-360.png 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / reports/quality/screens/results-songdo-1440.png 섹션 위아래 120px / 120px, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-songdo-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-songdo-360.png·reports/quality/screens/results-songdo-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-songdo-360.png·reports/quality/screens/results-songdo-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-songdo-360.png·reports/quality/screens/results-songdo-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-songdo-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-songdo-360.png 실적 숫자 칸은 우리 센터 results 데이터만 쓰고 빈 값은 '—'(docs/04:52), 숫자 아래 '* 집계 기준: [연도]학년도 최종 합격 · 5개 센터 재원생' 각주 있음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "events": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-360.png 섹션 위아래 0px / 56px, 글 왼쪽 시작 20px / reports/quality/screens/events-1440.png 섹션 위아래 0px / 120px, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-360.png·reports/quality/screens/events-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-360.png·reports/quality/screens/events-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-360.png·reports/quality/screens/events-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "events-detail-query": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-detail-query-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/events-detail-query-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-detail-query-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-detail-query-360.png·reports/quality/screens/events-detail-query-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-detail-query-360.png·reports/quality/screens/events-detail-query-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-detail-query-360.png·reports/quality/screens/events-detail-query-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-detail-query-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-detail-query-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "privacy": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/privacy-360.png 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / reports/quality/screens/privacy-1440.png 섹션 위아래 120px / 120px, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/privacy-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/privacy-360.png·reports/quality/screens/privacy-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/privacy-360.png·reports/quality/screens/privacy-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/privacy-360.png·reports/quality/screens/privacy-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/privacy-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/privacy-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "reserve": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-360.png 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / reports/quality/screens/reserve-1440.png 섹션 위아래 120px / 120px, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-360.png·reports/quality/screens/reserve-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-360.png·reports/quality/screens/reserve-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-360.png·reports/quality/screens/reserve-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "reserve-consult": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-consult-360.png 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / reports/quality/screens/reserve-consult-1440.png 섹션 위아래 120px / 120px, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-consult-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-consult-360.png·reports/quality/screens/reserve-consult-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-consult-360.png·reports/quality/screens/reserve-consult-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-consult-360.png·reports/quality/screens/reserve-consult-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-consult-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-consult-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "reserve-event": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-event-360.png 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / reports/quality/screens/reserve-event-1440.png 섹션 위아래 120px / 120px, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-event-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-event-360.png·reports/quality/screens/reserve-event-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-event-360.png·reports/quality/screens/reserve-event-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-event-360.png·reports/quality/screens/reserve-event-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-event-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-event-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "admin-login": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-login-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/admin-login-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 480px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-login-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-login-360.png·reports/quality/screens/admin-login-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-login-360.png·reports/quality/screens/admin-login-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-login-360.png·reports/quality/screens/admin-login-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-login-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-login-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "admin-dashboard": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-dashboard-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/admin-dashboard-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 40px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-dashboard-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-dashboard-360.png·reports/quality/screens/admin-dashboard-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": false,
+          "evidence": "reports/quality/screens/admin-dashboard-1440.png 로그인 전 상태에서 '로그인이 필요합니다' 안내가 왼쪽 약 120px 칸(.adm-frame 200px 열, 메뉴 숨김)에 갇혀 버튼 글자가 2줄로 꺾임 — src/layouts/AdminLayout.astro .adm-frame, src/lib/admin/boot.ts:80 showState"
+        },
+        "J5": {
+          "ok": false,
+          "evidence": "reports/quality/screens/admin-dashboard-1440.png 안내 상자가 좁은 칸에 눌려 오른쪽 넓은 빈 영역이 남고 버튼 글자 잘림 없이 2줄로 꺾임(겹침은 없음)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-dashboard-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-dashboard-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "admin-inquiries": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-inquiries-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/admin-inquiries-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 40px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-inquiries-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-inquiries-360.png·reports/quality/screens/admin-inquiries-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": false,
+          "evidence": "reports/quality/screens/admin-inquiries-1440.png 로그인 전 상태에서 '로그인이 필요합니다' 안내가 왼쪽 약 120px 칸(.adm-frame 200px 열, 메뉴 숨김)에 갇혀 버튼 글자가 2줄로 꺾임 — src/layouts/AdminLayout.astro .adm-frame, src/lib/admin/boot.ts:80 showState"
+        },
+        "J5": {
+          "ok": false,
+          "evidence": "reports/quality/screens/admin-inquiries-1440.png 안내 상자가 좁은 칸에 눌려 오른쪽 넓은 빈 영역이 남고 버튼 글자 잘림 없이 2줄로 꺾임(겹침은 없음)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-inquiries-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-inquiries-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "admin-notices": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-notices-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/admin-notices-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 40px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-notices-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-notices-360.png·reports/quality/screens/admin-notices-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": false,
+          "evidence": "reports/quality/screens/admin-notices-1440.png 로그인 전 상태에서 '로그인이 필요합니다' 안내가 왼쪽 약 120px 칸(.adm-frame 200px 열, 메뉴 숨김)에 갇혀 버튼 글자가 2줄로 꺾임 — src/layouts/AdminLayout.astro .adm-frame, src/lib/admin/boot.ts:80 showState"
+        },
+        "J5": {
+          "ok": false,
+          "evidence": "reports/quality/screens/admin-notices-1440.png 안내 상자가 좁은 칸에 눌려 오른쪽 넓은 빈 영역이 남고 버튼 글자 잘림 없이 2줄로 꺾임(겹침은 없음)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-notices-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-notices-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "admin-stories": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-stories-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/admin-stories-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 40px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-stories-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-stories-360.png·reports/quality/screens/admin-stories-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": false,
+          "evidence": "reports/quality/screens/admin-stories-1440.png 로그인 전 상태에서 '로그인이 필요합니다' 안내가 왼쪽 약 120px 칸(.adm-frame 200px 열, 메뉴 숨김)에 갇혀 버튼 글자가 2줄로 꺾임 — src/layouts/AdminLayout.astro .adm-frame, src/lib/admin/boot.ts:80 showState"
+        },
+        "J5": {
+          "ok": false,
+          "evidence": "reports/quality/screens/admin-stories-1440.png 안내 상자가 좁은 칸에 눌려 오른쪽 넓은 빈 영역이 남고 버튼 글자 잘림 없이 2줄로 꺾임(겹침은 없음)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-stories-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-stories-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "admin-admission": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-admission-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/admin-admission-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 40px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-admission-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-admission-360.png·reports/quality/screens/admin-admission-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": false,
+          "evidence": "reports/quality/screens/admin-admission-1440.png 로그인 전 상태에서 '로그인이 필요합니다' 안내가 왼쪽 약 120px 칸(.adm-frame 200px 열, 메뉴 숨김)에 갇혀 버튼 글자가 2줄로 꺾임 — src/layouts/AdminLayout.astro .adm-frame, src/lib/admin/boot.ts:80 showState"
+        },
+        "J5": {
+          "ok": false,
+          "evidence": "reports/quality/screens/admin-admission-1440.png 안내 상자가 좁은 칸에 눌려 오른쪽 넓은 빈 영역이 남고 버튼 글자 잘림 없이 2줄로 꺾임(겹침은 없음)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-admission-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-admission-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "admin-events": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-events-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/admin-events-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 40px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-events-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-events-360.png·reports/quality/screens/admin-events-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": false,
+          "evidence": "reports/quality/screens/admin-events-1440.png 로그인 전 상태에서 '로그인이 필요합니다' 안내가 왼쪽 약 120px 칸(.adm-frame 200px 열, 메뉴 숨김)에 갇혀 버튼 글자가 2줄로 꺾임 — src/layouts/AdminLayout.astro .adm-frame, src/lib/admin/boot.ts:80 showState"
+        },
+        "J5": {
+          "ok": false,
+          "evidence": "reports/quality/screens/admin-events-1440.png 안내 상자가 좁은 칸에 눌려 오른쪽 넓은 빈 영역이 남고 버튼 글자 잘림 없이 2줄로 꺾임(겹침은 없음)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-events-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-events-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "admin-results": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-results-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/admin-results-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 40px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-results-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-results-360.png·reports/quality/screens/admin-results-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": false,
+          "evidence": "reports/quality/screens/admin-results-1440.png 로그인 전 상태에서 '로그인이 필요합니다' 안내가 왼쪽 약 120px 칸(.adm-frame 200px 열, 메뉴 숨김)에 갇혀 버튼 글자가 2줄로 꺾임 — src/layouts/AdminLayout.astro .adm-frame, src/lib/admin/boot.ts:80 showState"
+        },
+        "J5": {
+          "ok": false,
+          "evidence": "reports/quality/screens/admin-results-1440.png 안내 상자가 좁은 칸에 눌려 오른쪽 넓은 빈 영역이 남고 버튼 글자 잘림 없이 2줄로 꺾임(겹침은 없음)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-results-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-results-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "admin-center": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-center-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/admin-center-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 40px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-center-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-center-360.png·reports/quality/screens/admin-center-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": false,
+          "evidence": "reports/quality/screens/admin-center-1440.png 로그인 전 상태에서 '로그인이 필요합니다' 안내가 왼쪽 약 120px 칸(.adm-frame 200px 열, 메뉴 숨김)에 갇혀 버튼 글자가 2줄로 꺾임 — src/layouts/AdminLayout.astro .adm-frame, src/lib/admin/boot.ts:80 showState"
+        },
+        "J5": {
+          "ok": false,
+          "evidence": "reports/quality/screens/admin-center-1440.png 안내 상자가 좁은 칸에 눌려 오른쪽 넓은 빈 영역이 남고 버튼 글자 잘림 없이 2줄로 꺾임(겹침은 없음)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-center-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-center-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "admin-accounts": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-accounts-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/admin-accounts-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 40px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-accounts-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-accounts-360.png·reports/quality/screens/admin-accounts-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": false,
+          "evidence": "reports/quality/screens/admin-accounts-1440.png 로그인 전 상태에서 '로그인이 필요합니다' 안내가 왼쪽 약 120px 칸(.adm-frame 200px 열, 메뉴 숨김)에 갇혀 버튼 글자가 2줄로 꺾임 — src/layouts/AdminLayout.astro .adm-frame, src/lib/admin/boot.ts:80 showState"
+        },
+        "J5": {
+          "ok": false,
+          "evidence": "reports/quality/screens/admin-accounts-1440.png 안내 상자가 좁은 칸에 눌려 오른쪽 넓은 빈 영역이 남고 버튼 글자 잘림 없이 2줄로 꺾임(겹침은 없음)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-accounts-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-accounts-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "admin-reset": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-reset-360.png 섹션 여백 규칙 없는 목록·글 화면, 글 왼쪽 시작 20px / reports/quality/screens/admin-reset-1440.png 섹션 여백 규칙 없는 목록·글 화면, 왼쪽 480px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-reset-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-reset-360.png·reports/quality/screens/admin-reset-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-reset-360.png·reports/quality/screens/admin-reset-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-reset-360.png·reports/quality/screens/admin-reset-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-reset-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-reset-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    },
+    "not-found": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/not-found-360.png 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / reports/quality/screens/not-found-1440.png 섹션 위아래 120px / 120px, 왼쪽 100px (design-probe spacing, 토큰 단계 값만 나옴)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/not-found-360.png 화면 안 이미지 0장(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/not-found-360.png·reports/quality/screens/not-found-1440.png 섹션 순서·칸 배치가 docs/03·04·05 화면 설명과 같음, h1 1개, 제목 단계 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/not-found-360.png·reports/quality/screens/not-found-1440.png 헤더·버튼·입력칸·하단 바 규격이 docs/03 과 같음, 모서리 둥글림 0건·토큰 밖 색 0건(design-probe)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/not-found-360.png·reports/quality/screens/not-found-1440.png 겹침·잘림·빈 상자·깨진 이미지 없음(아래쪽 고정 바가 중간에 보이는 것은 전체 캡처 방식 때문이며 실제 화면 문제 아님)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/not-found-360.png 화면 글 전체(reports/texts.txt 추출본) 읽음, 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구가 docs/04·05·16 및 src/data/programs.json 과 대조해 다른 문구 없음, 정해지지 않은 값은 [자리표시]로 남아 있음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/not-found-360.png 실적 숫자 없음, 날짜·이름은 데이터 파일(src/data, 가짜 Supabase 글)에서 옴"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "src/pages 의 이 화면 파일은 6~77줄 껍데기이고 공통 컴포넌트·src/lib 를 불러 씀, 복사된 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "검사 끄기 주석 0건, !important 는 src/styles/global.css:60([hidden])·src/styles/tokens.css:123(움직임 줄이기) 두 곳뿐이고 정당한 용도"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "J7 대조 결과 근거 없는 사실(날짜·숫자·이름) 0건"
+        }
+      }
+    }
+  },
+  "site": {
+    "F3": {
+      "violation": false,
+      "evidence": "supabase/posts.sql:73-79 posts_read(공개 글 또는 can_manage)·posts_write(can_manage), supabase/schema.sql:204-211 can_manage(원장 또는 같은 center_id 의 실장), 234-268 정책 검토. 코드 검토만 했고 실제 DB 에서 권한 시험은 하지 않음"
+    }
+  }
+}

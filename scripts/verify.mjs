@@ -82,7 +82,7 @@ async function startPreview() {
 }
 
 /** 페이지 안에서 실행: 가로 스크롤 · 터치 영역 · 입력 글자 · 섹션 id */
-function inspectLayout({ minTap, minFont, sections, viewportWidth }) {
+export function inspectLayout({ minTap, minFont, sections, viewportWidth }) {
   const describe = (el) => {
     let s = el.tagName.toLowerCase();
     if (el.id) s += `#${el.id}`;
@@ -148,7 +148,7 @@ function inspectLayout({ minTap, minFont, sections, viewportWidth }) {
  * 페이지 안에서 실행: 진행 중(지연 포함)인 유한한 Web Animations 가 끝나길 기다린다.
  * 시간 안에 끝나면 빈 배열, 넘기면 아직 움직이는 요소 목록.
  */
-async function waitAnimations(timeout) {
+export async function waitAnimations(timeout) {
   const describe = (el) => {
     if (!(el instanceof Element)) return '(대상 없음)';
     let s = el.tagName.toLowerCase();
@@ -179,7 +179,7 @@ async function waitAnimations(timeout) {
 }
 
 /** 페이지 안에서 실행: 동작 줄이기에서 opacity 0 · clip 으로 숨은 요소 */
-function inspectHidden() {
+export function inspectHidden() {
   const describe = (el) => {
     let s = el.tagName.toLowerCase();
     if (el.id) s += `#${el.id}`;
@@ -345,4 +345,7 @@ async function main() {
   console.log(`verify 통과: 경로 ${routes.length}개 × 폭 ${widths.length}개. 캡처와 보고서: reports/verify/`);
 }
 
-await main();
+// 다른 스크립트(품질 채점 자가 시험 scripts/quality/tests)가 검사 함수만 가져다 쓸 때는 실행하지 않는다.
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main();
+}

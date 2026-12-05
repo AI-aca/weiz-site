@@ -1,0 +1,227 @@
+/**
+ * 점수표 가 채점(scripts/quality/score.mjs) 자가 시험 — docs/18 7절.
+ * 일부러 기준을 어긴 시험용 화면(가로 스크롤·터치 영역 미달·대비 미달·입력 글자 작음·토큰 밖 색)을
+ * verify 와 같은 검사 함수(scripts/verify.mjs)·axe·디자인 점검(design-probe)으로 재고, 채점이 감점·불합격을 내는지 본다.
+ * 시험 화면은 메모리에서만 만든다(파일·DB 없음).
+ *   node --test scripts/quality/tests/score.test.mjs
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { AxeBuilder } from '@axe-core/playwright';
+import { chromium } from 'playwright';
+import { inspectLayout } from '../../verify.mjs';
+import { REQUIRED_WIDTHS } from '../config.mjs';
+import { probePage } from '../design-probe.mjs';
+import { scoreAll, scoreRoute, siteInstant } from '../score.mjs';
+import { parseTests } from '../record.mjs';
+import { hqResultClaims, secretFindings } from '../static-probe.mjs';
+
+const TOKENS = `:root{--c-bg:#FFFFFF;--c-ink:#0E2240;--c-body:#2A3344;--c-line:#D3DAE5}
+body{margin:0;background:var(--c-bg);color:var(--c-body);font:16px/1.6 Pretendard, sans-serif}
+main{padding:0 20px} h1{font-family:'WEIZ Display';color:var(--c-ink)}
+a,button{display:inline-flex;min-height:44px;min-width:44px;align-items:center;color:var(--c-ink)}
+input{font-size:16px;border:1px solid var(--c-line);color:var(--c-ink);background:var(--c-bg)}`;
+
+const page = (body, extra = '') => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>[시험]</title><style>${TOKENS}${extra}</style></head><body><main id="main"><h1>[시험] 제목</h1>${body}</main></body></html>`;
+
+const FIXTURES = {
+  good: page('<p>[시험] 바른 화면</p><a href="/x/">링크</a><label>이름 <input name="n"></label>'),
+  bad: page(
+    '<p class="faint">[시험] 흐린 글자</p><a class="tiny" href="/x/">작은 링크</a><label>이름 <input class="small" name="n"></label><div class="wide">[시험] 넓은 상자</div><p class="red">[시험] 토큰 밖 색</p>',
+    '.faint{color:#C8C8C8}.tiny{min-height:0;min-width:0;font-size:12px}.small{font-size:12px}.wide{width:600px}.red{color:#FF0000}',
+  ),
+};
+
+/** 시험 화면을 verify 와 같은 방식으로 재서 verify 보고서·디자인 점검 결과 모양으로 돌려준다. */
+async function measure(browser, name, html) {
+  const failures = [];
+  const design = { path: `/${name}/`, widths: {} };
+  for (const width of REQUIRED_WIDTHS) {
+    const ctx = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, deviceScaleFactor: 1 });
+    const p = await ctx.newPage();
+    await p.setContent(html);
+    const layout = await p.evaluate(inspectLayout, { minTap: 44, minFont: 16, sections: ['main'], viewportWidth: width });
+    const push = (kind, items) => items.length && failures.push({ route: name, path: `/${name}/`, width, kind, items });
+    push('overflow', layout.overflow);
+    push('tap', layout.tap);
+    push('input', layout.input);
+    push('section', layout.missing.map((id) => `#${id}`));
+    const axe = await new AxeBuilder({ page: p }).analyze();
+    push('axe', axe.violations.map((v) => `${v.id}: ${v.help}`));
+    if (width === 360 || width === 1440) design.widths[width] = await p.evaluate(probePage);
+    await ctx.close();
+  }
+  return { failures, design };
+}
+
+test('어긴 화면은 감점·즉시 불합격, 바른 화면은 기계 항목 만점', { timeout: 120_000 }, async () => {
+  const browser = await chromium.launch();
+  try {
+    const routes = Object.keys(FIXTURES).map((name) => ({ name, path: `/${name}/` }));
+    const verify = { routes: routes.map((r) => r.path), widths: REQUIRED_WIDTHS, failures: [] };
+    const design = { routes: {} };
+    for (const r of routes) {
+      const m = await measure(browser, r.name, FIXTURES[r.name]);
+      verify.failures.push(...m.failures);
+      design.routes[r.name] = m.design;
+    }
+    const inp = { routes, verify, design, static: null, placeholders: null, lighthouse: null, lighthouseFile: '-', review: null, runs: {}, map: { routes: {} } };
+    const site = { fails: [], unchecked: [] };
+    const good = scoreRoute(inp, routes[0], site);
+    const bad = scoreRoute(inp, routes[1], site);
+
+    // 바른 화면: 기계로 잰 칸은 만점
+    assert.equal(good.items.mobile.score, 20, JSON.stringify(good.items.mobile.details));
+    assert.equal(good.items.a11y.score, 10, JSON.stringify(good.items.a11y.details));
+    for (const id of ['D1', 'D2', 'D3', 'D4', 'D5']) assert.equal(good.items.design.details.find((x) => x.id === id).points, 2, id);
+    assert.equal(good.instant.length, 0);
+
+    // 어긴 화면: 360px 가로 스크롤 → 즉시 불합격, 휴대폰 사용성 70% 미달, 대비 위반 감점, 토큰 밖 색 0점
+    assert.ok(bad.instant.some((f) => f.id === 'F6'), JSON.stringify(bad.instant));
+    assert.equal(bad.verdict, '불합격(즉시)');
+    const mob = Object.fromEntries(bad.items.mobile.details.map((x) => [x.id, x.points]));
+    assert.equal(mob.overflow, 0, '6개 폭 모두 넘침 → 8점 모두 감점');
+    assert.ok(mob.tap <= 7, `터치 미달 감점 ${mob.tap}`);
+    assert.equal(mob.input, 2, '입력 글자 미달 1개 → -2');
+    assert.ok(bad.items.mobile.score < 20 * 0.7);
+    assert.ok(bad.items.a11y.details.find((x) => x.id === 'axe').note.includes('color-contrast'));
+    assert.ok(bad.items.a11y.score <= 7);
+    assert.equal(bad.items.design.details.find((x) => x.id === 'D1').points, 0);
+    assert.match(bad.items.design.details.find((x) => x.id === 'D1').note, /255,0,0/);
+    assert.equal(bad.pass, false);
+
+    // 판단 항목·나머지 측정이 없으면 미채점이고 합격이 아니다
+    assert.equal(good.pass, false);
+    assert.equal(good.total, null);
+    assert.ok(good.unscored.includes('design') && good.unscored.includes('speed'));
+  } finally {
+    await browser.close();
+  }
+});
+
+const baseInputs = () => ({
+  routes: [{ name: 'p', path: '/p/' }],
+  verify: { routes: ['/p/'], widths: REQUIRED_WIDTHS, failures: [] },
+  static: { routes: { p: { path: '/p/', links: 3, brokenLinks: [], banned: [], hqClaims: [] } }, site: { secrets: [], consentConstraint: true } },
+  design: {
+    routes: {
+      p: {
+        widths: Object.fromEntries(
+          [360, 1440].map((w) => [w, { colors: [], fonts: [{ family: 'Pretendard', examples: [] }], headings: { h1: 1, skips: [] }, radius: [], decor: [] }]),
+        ),
+      },
+    },
+  },
+  placeholders: [],
+  lighthouse: { pages: [{ key: 'p', path: '/p/', medianScore: 95, min: 94, max: 96, scores: [94, 95, 95, 96, 95], median: { lcp: 2000 } }] },
+  lighthouseFile: '-',
+  review: {
+    routes: {
+      p: {
+        design: Object.fromEntries(['J1', 'J2', 'J3', 'J4', 'J5'].map((k) => [k, { ok: true, evidence: '[시험] 캡처' }])),
+        content: Object.fromEntries(['J6', 'J7', 'J8'].map((k) => [k, { ok: true, evidence: '[시험] 파일:줄' }])),
+        code: { J9: { ok: true, evidence: '[시험]' }, J10: { ok: true, evidence: '[시험]' } },
+      },
+    },
+    site: { F3: { violation: false, evidence: '[시험] 권한 규칙 검토' } },
+  },
+  runs: Object.fromEntries(['check-types', 'check-style', 'check-lint', 'check-rules', 'check-selftest', 'flow'].map((id) => [id, { id, ok: true, exitCode: 0, tests: [{ name: '흐름 시험', ok: true }], tail: [] }])),
+  map: { routes: { p: { flows: [{ run: 'flow', test: '흐름' }] } }, site: { permissionTests: [], consentTests: [] } },
+});
+
+test('모든 측정이 만점이면 100점 합격', () => {
+  const out = scoreAll(baseInputs());
+  assert.equal(out.results[0].total, 100, JSON.stringify(out.results[0].reasons));
+  assert.equal(out.results[0].pass, true);
+});
+
+test('총점이 합격선(95) 이상이어도 한 항목이 70% 미달이면 불합격', () => {
+  const inp = baseInputs();
+  // 판단 항목 J6·J7 아니오 → 내용 정확성 10 - 4 = 6 (70% 미달), 총점 96
+  inp.review.routes.p.content.J6 = { ok: false, evidence: '[시험] 오탈자' };
+  inp.review.routes.p.content.J7 = { ok: false, evidence: '[시험] 문서와 다름' };
+  const r = scoreAll(inp).results[0];
+  assert.equal(r.total, 96);
+  assert.equal(r.pass, false);
+  assert.deepEqual(r.lowItems, ['content']);
+});
+
+test('속도 계산식: 성능 70점·LCP 3.25초 → 5 + 2.5', () => {
+  const inp = baseInputs();
+  inp.lighthouse.pages[0] = { ...inp.lighthouse.pages[0], medianScore: 70, median: { lcp: 3250 } };
+  const r = scoreAll(inp).results[0];
+  assert.equal(r.items.speed.score, 7.5);
+});
+
+test('Lighthouse 5회 미만은 미채점', () => {
+  const inp = baseInputs();
+  inp.lighthouse.pages[0].scores = [95, 95, 95];
+  const r = scoreAll(inp).results[0];
+  assert.equal(r.items.speed.score, null);
+  assert.equal(r.verdict, '판정 보류(미채점)');
+});
+
+test('Lighthouse 흔들림 10점 초과·LCP 없음(측정 못 함)은 0점이 아니라 미채점', () => {
+  const shaky = baseInputs();
+  shaky.lighthouse.pages[0] = { ...shaky.lighthouse.pages[0], min: 80, max: 95, scores: [80, 80, 80, 95, 95] };
+  assert.equal(scoreAll(shaky).results[0].items.speed.score, null);
+  const none = baseInputs();
+  none.lighthouse.pages[0] = { ...none.lighthouse.pages[0], medianScore: 0, min: 0, max: 0, scores: [0, 0, 0, 0, 0], median: { lcp: null } };
+  const r = scoreAll(none).results[0];
+  assert.equal(r.items.speed.score, null);
+  assert.equal(r.verdict, '판정 보류(미채점)');
+});
+
+test('흐름 시험이 없거나 기록이 없으면 기능 정확성 미채점, 실패하면 비율만큼', () => {
+  const inp = baseInputs();
+  inp.map.routes.p.flows = [];
+  assert.equal(scoreAll(inp).results[0].items.function.score, null);
+  const inp2 = baseInputs();
+  inp2.runs.flow.tests = [{ name: '흐름 시험 1', ok: true }, { name: '흐름 시험 2', ok: false }];
+  assert.equal(scoreAll(inp2).results[0].items.function.score, 16);
+});
+
+test('읽기 전용 페이지(interactive=false)는 흐름 배점을 나눠 20점 만점', () => {
+  const inp = baseInputs();
+  inp.map.routes.p = { interactive: false, flows: [] };
+  assert.equal(scoreAll(inp).results[0].items.function.score, 20);
+});
+
+test('증거 없는 판단 칸은 미채점', () => {
+  const inp = baseInputs();
+  inp.review.routes.p.design.J2 = { ok: true, evidence: '' };
+  assert.equal(scoreAll(inp).results[0].items.design.score, null);
+});
+
+test('사이트 즉시 불합격: 비밀 키·동의 제약 없음·권한 검토 없음', () => {
+  const inp = baseInputs();
+  inp.static.site.secrets = [{ file: 'x.js', line: 1, kind: 'JWT(role=service_role)' }];
+  inp.static.site.consentConstraint = false;
+  delete inp.review.site;
+  const s = siteInstant(inp, inp.review);
+  assert.deepEqual(s.fails.map((f) => f.id).sort(), ['F2', 'F4']);
+  assert.equal(s.unchecked.length, 1);
+  const r = scoreAll(inp).results[0];
+  assert.equal(r.verdict, '불합격(즉시)');
+});
+
+test('본사 실적·비밀 키 패턴', () => {
+  assert.equal(hqResultClaims('[시험] 와이즈만 전국 합격생 1,234명').length, 1);
+  assert.equal(hqResultClaims('[시험] 송도센터 합격 3명').length, 0);
+  const payload = (role) => Buffer.from(JSON.stringify({ role })).toString('base64url');
+  const jwt = (role) => `eyJhbGciOiJIUzI1NiJ9.${payload(role)}.c2lnbmF0dXJlc2lnbmF0dXJl`;
+  assert.equal(secretFindings('a.js', `const k = '${jwt('anon')}'`).length, 0, 'anon 키는 공개 키');
+  assert.equal(secretFindings('a.js', `const k = '${jwt('service_role')}'`).length, 1);
+  assert.equal(secretFindings('src/a.ts', "const password = 'hunter22'").length, 1);
+  assert.equal(secretFindings('src/__tests__/a.ts', "const password = 'hunter22'").length, 0, '시험 파일의 가짜 비밀번호는 제외');
+});
+
+test('시험 출력 줄 읽기(record)', () => {
+  const out = ['✔ 가 (1ms)', '✖ 나 (2ms)', '✓ 다', '✗ 라', '✖ failing tests:', '✖ 나 (2ms)'].join('\n');
+  assert.deepEqual(parseTests(out), [
+    { name: '가', ok: true },
+    { name: '나', ok: false },
+    { name: '다', ok: true },
+    { name: '라', ok: false },
+  ]);
+});
