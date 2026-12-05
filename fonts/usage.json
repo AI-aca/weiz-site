@@ -1,5 +1,5 @@
 {
-  "$comment": "npm run fonts 가 만든 파일. 공개 페이지에 쓰인 글자(글꼴별). 직접 고치지 않는다.",
+  "$comment": "npm run fonts 가 만든 파일. 공개 페이지(faces)·관리자 화면 로그인 전 상태(adminFaces)에 쓰인 글자(글꼴별). 직접 고치지 않는다.",
   "routes": [
     "/",
     "/songdo/",
@@ -54,6 +54,33 @@
     "WEIZ Post Title|600|normal": {
       "all": "글",
       "fold": "글"
+    }
+  },
+  "adminRoutes": [
+    "/admin/login/",
+    "/admin/",
+    "/admin/inquiries/",
+    "/admin/notices/",
+    "/admin/stories/",
+    "/admin/admission/",
+    "/admin/events/",
+    "/admin/results/",
+    "/admin/center/",
+    "/admin/accounts/",
+    "/admin/reset/"
+  ],
+  "adminFaces": {
+    "Pretendard|400|normal": {
+      "all": ",.가거게계관그기나내냅니다대되뒤로료르를리링만메면문밀바번보본비서설세습시않었에올요용으은을이인일입잊자재정지청초크통필하한합호화",
+      "fold": ""
+    },
+    "Pretendard|500|normal": {
+      "all": "그니다로메밀번비요이인일필합호",
+      "fold": ""
+    },
+    "WEIZ Display|600|normal": {
+      "all": "EIWZ격계공관그기대드로리명밀번보비사설센시실야약예이인입자적정지터하함합항호회",
+      "fold": ""
     }
   }
 }

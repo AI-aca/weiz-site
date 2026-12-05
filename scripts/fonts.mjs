@@ -6,12 +6,14 @@
  * 글자 전체가 되므로, 관리자가 올린 공지·후기의 드문 글자도 네모로 나오지 않는다(해당 조각을 추가로 받음).
  *
  * 순서: npm run build → npm run fonts → npm run build
- *   1) dist 를 미리보기 서버로 띄워 공개 페이지(verify/routes.json, 관리자 제외)를 열고
+ *   1) dist 를 미리보기 서버로 띄워 공개 페이지(verify/routes.json, 관리자 제외)와 관리자 화면(로그인 전 상태, 따로 셈)을 열고
  *      글꼴(패밀리·굵기·스타일)별로 실제 쓰인 글자와 첫 화면(모바일) 제목 글자를 모은다 → fonts/usage.json
- *      (--cached 를 주면 이 단계를 건너뛰고 fonts/usage.json 을 그대로 쓴다)
+ *      (--cached 를 주면 이 단계를 건너뛰고 fonts/usage.json 을 그대로 쓴다.
+ *       --cached --collect-admin 은 공개 페이지 글자는 그대로 두고 관리자 화면 글자만 다시 모은다)
  *   2) fonts/source 의 원본에서 조각을 만든다 → public/fonts/subset/*.woff2
  *        k0 : 첫 화면 제목 글자(제목 글꼴 WEIZ Display 만, Base.astro 가 이것 하나만 preload)
  *        s  : 사이트에 쓰인 글자 + 기본 라틴·문장부호
+ *        a  : 관리자 화면(로그인 전 상태)에만 쓰인 글자(s 에 없는 것). 공개 페이지는 받지 않는다
  *        c1…: KS X 1001 완성형 한글 2350자 중 나머지(자주 쓰는 글자)
  *        r1…: 나머지 한글 음절(드문 글자)
  *        x1…: 그 밖의 글자(라틴 확장·기호·자모 등)
@@ -231,52 +233,80 @@ async function collectUsage() {
     throw new Error('dist 가 없습니다. 먼저 npm run build 를 실행하세요(순서: build → fonts → build).');
   }
   const { chromium } = await import('playwright');
-  const routes = JSON.parse(await readFile(path.join(ROOT, 'verify/routes.json'), 'utf8')).routes.filter(
-    (r) => !r.name.startsWith('admin') && (r.status ?? 200) === 200,
-  );
+  const allRoutes = JSON.parse(await readFile(path.join(ROOT, 'verify/routes.json'), 'utf8')).routes.filter((r) => (r.status ?? 200) === 200);
+  const routes = allRoutes.filter((r) => !r.name.startsWith('admin'));
+  const adminRoutes = allRoutes.filter((r) => r.name.startsWith('admin'));
   const server = await startPreview();
   const browser = await chromium.launch();
+  const toFaces = (all, fold) => {
+    const faces = {};
+    for (const key of Object.keys(all).sort()) faces[key] = { all: toText(all[key]), fold: toText(fold[key] ?? new Set()) };
+    return faces;
+  };
+  let usage;
+  try {
+    // --cached --collect-admin: 공개 페이지 글자는 fonts/usage.json 그대로 두고 관리자 화면 글자만 다시 모은다.
+    const keepPublic = process.argv.includes('--collect-admin') ? JSON.parse(await readFile(USAGE, 'utf8')) : null;
+    // 첫 화면: Lighthouse 모바일(412×823)과 360×740. 전체 글자: 360·1440 폭(폭마다 보이는 글이 다를 수 있음).
+    const pub = keepPublic
+      ? null
+      : await walk(browser, routes, [
+          { width: 360, height: 740, fold: true, mobile: true },
+          { width: 412, height: 823, fold: true, mobile: true },
+          { width: 1440, height: 900, fold: false, mobile: false },
+        ]);
+    // 관리자 화면(로그인 전 상태): 공개 페이지와 따로 a 조각에 넣는다(공개 페이지의 s 조각을 키우지 않게).
+    const adm = await walk(browser, adminRoutes, [
+      { width: 360, height: 740, fold: false, mobile: true },
+      { width: 1440, height: 900, fold: false, mobile: false },
+    ]);
+    usage = {
+      $comment: 'npm run fonts 가 만든 파일. 공개 페이지(faces)·관리자 화면 로그인 전 상태(adminFaces)에 쓰인 글자(글꼴별). 직접 고치지 않는다.',
+      routes: keepPublic ? keepPublic.routes : routes.map((r) => r.path),
+      faces: keepPublic ? keepPublic.faces : toFaces(pub.all, pub.fold),
+      adminRoutes: adminRoutes.map((r) => r.path),
+      adminFaces: toFaces(adm.all, adm.fold),
+    };
+  } finally {
+    await browser.close();
+    server.kill();
+  }
+  await mkdir(path.dirname(USAGE), { recursive: true });
+  await writeFile(USAGE, JSON.stringify(usage, null, 2) + '\n');
+  return usage;
+}
+
+/** 경로들을 폭마다 열어 글꼴별 글자(all, fold)를 모은다. */
+async function walk(browser, routes, viewports) {
   const all = {};
   const fold = {};
   const add = (map, key, text) => {
     map[key] ??= new Set();
     for (const ch of text) map[key].add(ch.codePointAt(0));
   };
-  try {
-    // 첫 화면: Lighthouse 모바일(412×823)과 360×740. 전체 글자: 360·1440 폭(폭마다 보이는 글이 다를 수 있음).
-    for (const vp of [
-      { width: 360, height: 740, fold: true, mobile: true },
-      { width: 412, height: 823, fold: true, mobile: true },
-      { width: 1440, height: 900, fold: false, mobile: false },
-    ]) {
-      // 방문자 환경: 한국어 브라우저(날짜 칸·날짜 표시가 언어에 따라 달라짐), 모바일은 터치 기기.
-      const page = await browser.newPage({
-        viewport: { width: vp.width, height: vp.height },
-        locale: 'ko-KR',
-        isMobile: vp.mobile,
-        hasTouch: vp.mobile,
-      });
-      for (const r of routes) {
-        await page.goto(BASE + r.path, { waitUntil: 'networkidle' });
-        const got = await page.evaluate(collectText);
-        for (const [key, v] of Object.entries(got)) {
-          add(all, key, v.all);
-          if (vp.fold) add(fold, key, v.fold);
-        }
+  for (const vp of viewports) {
+    // 방문자 환경: 한국어 브라우저(날짜 칸·날짜 표시가 언어에 따라 달라짐), 모바일은 터치 기기.
+    const page = await browser.newPage({
+      viewport: { width: vp.width, height: vp.height },
+      locale: 'ko-KR',
+      isMobile: vp.mobile,
+      hasTouch: vp.mobile,
+    });
+    for (const r of routes) {
+      await page.goto(BASE + r.path, { waitUntil: 'networkidle' });
+      // 관리자 화면: 세션 확인 뒤 그리는 안내(로그인이 필요합니다 등)까지 기다린다.
+      await page
+        .waitForFunction(() => document.querySelector('[data-admin-state]')?.textContent !== '불러오는 중…', undefined, { timeout: 5000 })
+        .catch(() => {});
+      const got = await page.evaluate(collectText);
+      for (const [key, v] of Object.entries(got)) {
+        add(all, key, v.all);
+        if (vp.fold) add(fold, key, v.fold);
       }
-      await page.close();
     }
-  } finally {
-    await browser.close();
-    server.kill();
+    await page.close();
   }
-  const usage = { $comment: 'npm run fonts 가 만든 파일. 공개 페이지에 쓰인 글자(글꼴별). 직접 고치지 않는다.', routes: routes.map((r) => r.path), faces: {} };
-  for (const key of Object.keys(all).sort()) {
-    usage.faces[key] = { all: toText(all[key]), fold: toText(fold[key] ?? new Set()) };
-  }
-  await mkdir(path.dirname(USAGE), { recursive: true });
-  await writeFile(USAGE, JSON.stringify(usage, null, 2) + '\n');
-  return usage;
+  return { all, fold };
 }
 
 // ── 2) 조각 만들기 ─────────────────────────────────────────
@@ -322,14 +352,14 @@ function matchWeight(want, have) {
   return pick(sorted.filter((w) => w > want)) ?? pick(sorted.filter((w) => w < want).reverse());
 }
 
-/** usage 중 이 face 로 그려지는 글자(all 또는 fold) */
-function usedText(usage, face, kind) {
+/** usage 중 이 face 로 그려지는 글자(all 또는 fold). faces 는 usage.faces(공개) 또는 usage.adminFaces(관리자). */
+function usedText(usage, face, kind, faces = usage.faces) {
   const have = FACES.filter((f) => f.family === face.family && f.style === face.style).map((f) => f.weight);
   // 그 스타일(italic) face 가 없는 이름이면 브라우저는 normal face 를 기울여(합성) 그린다 → normal face 의 글자로 센다.
   // 예: 첫 화면 영문 라벨(Mathematics & Science, italic)은 'WEIZ Display' normal 로 그려지므로 k0 에 들어가야 한다(2026-12-03).
   const styles = new Set(FACES.filter((f) => f.family === face.family).map((f) => f.style));
   let text = '';
-  for (const [key, v] of Object.entries(usage.faces)) {
+  for (const [key, v] of Object.entries(faces ?? {})) {
     const [family, weight, rawStyle] = key.split('|');
     const style = styles.has(rawStyle) ? rawStyle : 'normal';
     if (family !== face.family || style !== face.style) continue;
@@ -363,6 +393,12 @@ function planSlices(face, cmap, usage, ks) {
   const site = [...new Set([...fromRanges(ALWAYS), ...used])].filter((c) => has(c) && !taken.has(c));
   site.forEach((c) => taken.add(c));
   slices.push({ id: 's', cps: site });
+  // 관리자 화면(로그인 전 상태)에만 쓰인 글자: 따로 작은 조각 a 에 넣는다. 공개 페이지 s 를 키우지 않으면서
+  // 관리자 화면이 큰 공용 조각(c1…, 굵기마다 약 30–40KB)을 여러 개 받지 않게 한다(2026-12-05 품질 재작업, 관리자 LCP).
+  const admin = [...usedText(usage, face, 'all', usage.adminFaces)].map((c) => c.codePointAt(0));
+  const adminOnly = [...new Set(admin)].filter((c) => has(c) && !taken.has(c));
+  adminOnly.forEach((c) => taken.add(c));
+  if (adminOnly.length) slices.push({ id: 'a', cps: adminOnly });
   const rest = [...cmap].filter((c) => !taken.has(c)).sort((a, b) => a - b);
   const isSyllable = (c) => c >= 0xac00 && c <= 0xd7a3;
   const common = rest.filter((c) => ks.has(c));
@@ -370,7 +406,7 @@ function planSlices(face, cmap, usage, ks) {
   const other = rest.filter((c) => !isSyllable(c));
   // 한글 음절 조각(c·r)은 CSS 를 짧게 하려고 unicode-range 를 첫 글자~끝 글자 구간 하나로 적는다.
   // 구간이 겹치므로 선언 순서가 중요하다: 같은 글자에 맞는 face 가 여럿이면 나중에 선언한 것을 먼저 본다(CSS Fonts 4 §4.5).
-  // 그래서 r → c → s → k0 순서로 선언해, 자주 쓰는 글자는 작은 조각에서 찾고 없을 때만 다음 조각으로 넘어가게 한다.
+  // 그래서 r → c → a → s → k0 순서로 선언해, 자주 쓰는 글자는 작은 조각에서 찾고 없을 때만 다음 조각으로 넘어가게 한다.
   const span = (cps) => [cps[0], cps[cps.length - 1]];
   const out = [];
   chunk(other, CHUNK.other).forEach((cps, i) => out.push({ id: `x${i + 1}`, cps }));
@@ -397,7 +433,7 @@ function fallbackCss(face, m) {
 
 async function main() {
   const cached = process.argv.includes('--cached');
-  const usage = cached ? JSON.parse(await readFile(USAGE, 'utf8')) : await collectUsage();
+  const usage = cached && !process.argv.includes('--collect-admin') ? JSON.parse(await readFile(USAGE, 'utf8')) : await collectUsage();
   const ks = ksx1001Hangul();
 
   await mkdir(OUT_DIR, { recursive: true });
