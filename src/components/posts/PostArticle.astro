@@ -155,6 +155,9 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     const built = readBuilt(root);
     const done = (message: string) => {
       root.removeAttribute('aria-busy');
+      // 안내 문구(없는 글·불러오기 실패)도 불러오는 동안과 같은 높이를 유지한다. 높이가 줄면 아래 바닥글이 위로 크게 밀렸다(CLS 0.25~0.3).
+      if (message) root.dataset.state = 'message';
+      else delete root.dataset.state;
       f('state').textContent = message;
       f('state').hidden = message === '';
     };
@@ -259,7 +262,8 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     margin-left: auto;
   }
 
-  .post[aria-busy='true'] {
+  .post[aria-busy='true'],
+  .post[data-state='message'] {
     min-height: 100svh;
   }
 
