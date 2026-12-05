@@ -220,7 +220,13 @@ function setupChrome(ctx: AdminContext): void {
   const user = q<HTMLElement>('[data-admin-user]');
   if (user) {
     const where = ctx.isOwner ? '통합 관리자' : `${ctx.centerName(ctx.admin.center_id)} 관리자`;
-    user.textContent = `${ctx.admin.name} · ${where}`;
+    // 휴대폰에서는 이름·역할을 두 줄로 쌓고 말줄임한다(AdminLayout 의 .adm-top__name). 전체 글은 title 로도 남긴다.
+    user.replaceChildren(
+      h('span', { class: 'adm-top__who' }, ctx.admin.name),
+      h('span', { class: 'adm-top__sep' }, ' · '),
+      h('span', { class: 'adm-top__role' }, where),
+    );
+    user.title = `${ctx.admin.name} · ${where}`;
     user.hidden = false;
   }
 

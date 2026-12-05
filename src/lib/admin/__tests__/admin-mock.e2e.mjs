@@ -106,6 +106,42 @@ async function main() {
       await checkScreen(page, '대시보드', 390);
     });
 
+    // 재작업 3차: 360px 에서 긴 이름·센터 이름이 사용자 칸을 둘째 줄로 밀어 헤더가 113px 이 되던 문제(docs/03 헤더 60px).
+    const HEADER_ACCOUNTS = [
+      ['통합 관리자', OWNER],
+      ['센터 관리자 짧은 이름', { ...MANAGER, name: '김민', center_id: 'gimpo' }],
+      ['센터 관리자 긴 이름', { ...MANAGER, name: '시흥배곧센터 운영실 담당자', center_id: 'baegot' }],
+    ];
+    for (const width of [360, 1440]) {
+      await scenario(`관리자 헤더 ${width}px: 긴 이름에서도 높이 60px 이하 · 로그아웃 44px · 전체 이름은 title 로`, async () => {
+        for (const [label, admin] of HEADER_ACCOUNTS) {
+          const page = await newPage(width);
+          await mock(page, ref, { admin });
+          await page.goto(`${BASE}/admin/`);
+          const user = page.locator('[data-admin-user]:not([hidden])');
+          await user.waitFor();
+          const m = await page.evaluate(() => {
+            const top = document.querySelector('.adm-top');
+            const logout = document.querySelector('[data-admin-logout]').getBoundingClientRect();
+            return {
+              height: top.getBoundingClientRect().height - parseFloat(getComputedStyle(top).borderBottomWidth),
+              logout: [logout.width, logout.height],
+              docWidth: document.documentElement.scrollWidth,
+            };
+          });
+          const where = admin.role === 'owner' ? '통합 관리자' : `${CENTERS.find((c) => c.id === admin.center_id).name} 관리자`;
+          assert.ok(m.height <= 60, `${label} ${width}px: 헤더 높이 ${m.height}px(60px 이하여야 함, docs/03)`);
+          assert.ok(m.logout[0] >= 44 && m.logout[1] >= 44, `${label} ${width}px: 로그아웃 ${m.logout.join('x')}px(44px 이상)`);
+          assert.ok(m.docWidth <= width, `${label} ${width}px: 가로 스크롤(${m.docWidth}px)`);
+          assert.equal(await user.getAttribute('title'), `${admin.name} · ${where}`, `${label}: 전체 이름 title`);
+          assert.equal((await user.textContent()).replace(/\s+/g, ' ').trim(), `${admin.name} · ${where}`, `${label}: 이름 글자(스크린리더)`);
+          await page.screenshot({ path: path.join(OUT, `header-${admin.role}-${admin.name.length}-${width}.png`), clip: { x: 0, y: 0, width, height: 160 } });
+          await checkScreen(page, `헤더 ${label} ${width}`, width);
+          await page.context().close();
+        }
+      });
+    }
+
     for (const width of [360, 390]) {
       await scenario(`예약함 ${width}px: 목록 가림 → 상세 전화 → 상태 변경 → 메모 저장`, async () => {
         const page = await newPage(width);

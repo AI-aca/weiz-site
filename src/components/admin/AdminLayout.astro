@@ -95,9 +95,10 @@ const { title, active, bare = false } = Astro.props;
     color: var(--c-ink);
   }
 
+  /* 헤더 높이 60px(docs/03)를 지키려고 한 줄로 고정한다. 사용자 칸이 길면 줄을 넘기지 않고 이름·역할을 말줄임한다. */
   .adm-top {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
@@ -107,6 +108,7 @@ const { title, active, bare = false } = Astro.props;
   }
 
   .adm-brand {
+    flex: none;
     display: inline-flex;
     align-items: center;
     min-height: var(--tap);
@@ -119,13 +121,35 @@ const { title, active, bare = false } = Astro.props;
   .adm-top__user {
     display: flex;
     align-items: center;
+    justify-content: flex-end;
     gap: 8px;
     min-width: 0;
   }
 
+  .adm-top__user .adm-btn {
+    flex: none;
+  }
+
+  /* 휴대폰: 이름과 역할을 두 줄(18px × 2)로 쌓아 44px 버튼 높이 안에 둔다. 잘린 글은 title·스크린리더로 전체를 알 수 있다. */
   .adm-top__name {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
     font-size: 13px;
+    line-height: 18px;
+    text-align: right;
     color: var(--c-muted);
+  }
+
+  .adm-top__who,
+  .adm-top__role {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .adm-top__sep {
+    display: none;
   }
 
   .adm-frame {
@@ -981,6 +1005,25 @@ const { title, active, bare = false } = Astro.props;
   }
 
   @media (min-width: 768px) {
+    /* 넓은 화면: 이름 · 역할을 한 줄로(넘치면 줄 전체를 말줄임) */
+    .adm-top__name {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      line-height: inherit;
+      text-align: left;
+    }
+
+    .adm-top__who,
+    .adm-top__role {
+      overflow: visible;
+    }
+
+    .adm-top__sep {
+      display: inline;
+    }
+
     /* 로그인·비밀번호 화면: 넓은 화면에서는 가운데 카드(메뉴 칸 없음) */
     .adm-main--bare {
       width: 100%;
