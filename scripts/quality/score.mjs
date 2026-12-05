@@ -15,6 +15,9 @@
  * 종료 코드
  *   0 모든 경로 합격
  *   1 합격하지 못한 경로가 있음(총점 미달·항목 70% 미달·즉시 불합격·미채점)
+ *
+ * 속도 항목 제외: config 의 SPEED_EXCLUDED_ROUTES(측정 도구가 구조적으로 잴 수 없는 경로, 지금은 not-found 404 하나)는
+ * 속도를 빼고 남은 항목 만점에 대한 비율로 100점 환산해 같은 합격선으로 판정한다(docs/18 2-4·5절, 2026-12-06 원장님 결정).
  *   --ci : 기계로 찾은 즉시 불합격(F2 비밀 키·F4 동의 제약·F5 본사 실적·F6 360px 가로 스크롤/기능 막힘)이 있을 때만 1.
  *          판단 항목이 없는 CI 에서 미채점·속도로 실패하지 않게 한다(Lighthouse 는 러너마다 흔들려 실패 조건이 아니다).
  */
@@ -22,7 +25,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ITEM_MIN_RATIO, PASS_TOTAL, REQUIRED_WIDTHS, REVIEW_ITEMS, REVIEW_WIDTHS, RULES, SHEET_A } from './config.mjs';
+import { ITEM_MIN_RATIO, PASS_TOTAL, REQUIRED_WIDTHS, REVIEW_ITEMS, REVIEW_WIDTHS, RULES, SHEET_A, SPEED_EXCLUDED_ROUTES } from './config.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const round1 = (n) => Math.round(n * 10) / 10;
@@ -213,7 +216,8 @@ export function scoreSpeed(inp, route) {
     return item('speed', [unscored('perf', '성능 점수', R.perf.max, `${runs}회만 잼(5회 가운데 값 필요)`), unscored('lcp', 'LCP', R.lcp.max, `${runs}회만 잼`)]);
   }
   if (lcp == null || !Number.isFinite(lcp)) {
-    // 404 응답 문서처럼 Lighthouse 가 측정하지 못한 경로(성능 0·LCP 없음)는 0점이 아니라 미채점이다.
+    // Lighthouse 가 측정하지 못한 경로(성능 0·LCP 없음)는 0점이 아니라 미채점이다.
+    // 구조적으로 잴 수 없는 경로(SPEED_EXCLUDED_ROUTES, 예: not-found 404)는 scoreRoute 에서 속도 항목을 빼므로 여기 오지 않는다.
     const why = `Lighthouse 가 측정하지 못함(LCP 없음, 성능 ${p.medianScore}${route.status && route.status !== 200 ? ` · 응답 ${route.status}` : ''})`;
     return item('speed', [unscored('perf', '성능 점수', R.perf.max, why), unscored('lcp', 'LCP', R.lcp.max, why)]);
   }
@@ -225,6 +229,23 @@ export function scoreSpeed(inp, route) {
     d('perf', '모바일 성능 점수(50→0점, 90 이상→10점, 선형)', perf, R.perf.max, `${p.medianScore}점(${note})`),
     d('lcp', '첫 화면 표시 LCP(4.0초→0점, 2.5초 이하→5점, 선형)', lcpPts, R.lcp.max, `${(lcp / 1000).toFixed(2)}s`),
   ]);
+}
+
+/**
+ * 속도 항목을 빼는 경로인가(docs/18 2-4, 2026-12-06 원장님 결정). 측정 도구가 구조적으로 잴 수 없는 경로만:
+ * config 의 SPEED_EXCLUDED_ROUTES 에 이름이 있고 응답 코드까지 같아야 한다. 일시적 측정 실패는 해당하지 않는다(미채점 그대로).
+ */
+export function speedExclusion(route) {
+  const ex = SPEED_EXCLUDED_ROUTES[route.name];
+  if (!ex || route.status !== ex.status) return null;
+  return ex;
+}
+
+/** 뺀 항목: 점수도 미채점도 아니다. 총점 계산·70% 판정에서 빠진다. */
+function excludedItem(key, ex) {
+  const max = SHEET_A[key].max;
+  const note = `제외: ${ex.reason} — 속도 항목을 빼고 남은 항목으로 판정(${ex.decided} 결정, docs/18 2-4)`;
+  return { label: SHEET_A[key].label, score: null, max, excluded: true, details: [{ id: 'excluded', label: '속도 항목 제외', points: null, max, excluded: true, note }] };
 }
 
 export function scoreA11y(inp, route) {
@@ -328,22 +349,28 @@ export function siteInstant(inp, review) {
 
 export function scoreRoute(inp, route, site) {
   const review = inp.review;
+  const speedEx = speedExclusion(route);
   const items = {
     mobile: scoreMobile(inp, route),
     function: scoreFunction(inp, route),
     design: scoreDesign(inp, route, review),
-    speed: scoreSpeed(inp, route),
+    speed: speedEx ? excludedItem('speed', speedEx) : scoreSpeed(inp, route),
     a11y: scoreA11y(inp, route),
     content: scoreContent(inp, route, review),
     code: scoreCode(inp, route, review),
   };
   const instant = [...routeInstant(inp, route, review), ...site.fails];
-  const unscoredItems = Object.entries(items).filter(([, v]) => v.score === null).map(([k]) => k);
-  const known = Object.values(items).filter((v) => v.score !== null);
-  const total = unscoredItems.length ? null : round1(known.reduce((n, v) => n + v.score, 0));
+  const counted = Object.entries(items).filter(([, v]) => !v.excluded);
+  const excluded = Object.entries(items).filter(([, v]) => v.excluded).map(([k]) => k);
+  const unscoredItems = counted.filter(([, v]) => v.score === null).map(([k]) => k);
+  const known = counted.map(([, v]) => v).filter((v) => v.score !== null);
   const knownSum = round1(known.reduce((n, v) => n + v.score, 0));
-  const low = Object.entries(items).filter(([, v]) => v.score !== null && v.score < v.max * ITEM_MIN_RATIO).map(([k]) => k);
+  // 뺀 항목이 있으면 남은 항목 배점 합에 대한 비율로 100점 환산한다(docs/18 5절).
+  const countedMax = counted.reduce((n, [, v]) => n + v.max, 0);
+  const total = unscoredItems.length ? null : excluded.length ? round1((knownSum / countedMax) * 100) : knownSum;
+  const low = counted.filter(([, v]) => v.score !== null && v.score < v.max * ITEM_MIN_RATIO).map(([k]) => k);
   const reasons = [];
+  for (const k of excluded) reasons.push(`${items[k].label} 항목 제외${total !== null ? `: 남은 ${countedMax}점 만점 ${knownSum}점 → 100점 환산 ${total}` : ''}`);
   for (const f of instant) reasons.push(`즉시 불합격 ${f.id}: ${f.reason}`);
   for (const u of site.unchecked) reasons.push(`미확인 ${u}`);
   for (const k of low) reasons.push(`${items[k].label} ${items[k].score}/${items[k].max} (배점 70% 미달)`);
@@ -351,7 +378,7 @@ export function scoreRoute(inp, route, site) {
   if (total !== null && total < PASS_TOTAL) reasons.push(`총점 ${total} < ${PASS_TOTAL}`);
   const pass = instant.length === 0 && site.unchecked.length === 0 && unscoredItems.length === 0 && low.length === 0 && total >= PASS_TOTAL;
   const verdict = instant.length ? '불합격(즉시)' : pass ? '합격' : unscoredItems.length || site.unchecked.length ? '판정 보류(미채점)' : '불합격';
-  return { name: route.name, path: route.path, items, total, knownSum, unscored: unscoredItems, lowItems: low, instant, pass, verdict, reasons };
+  return { name: route.name, path: route.path, items, total, knownSum, countedMax, excluded, unscored: unscoredItems, lowItems: low, instant, pass, verdict, reasons };
 }
 
 export function scoreAll(inp) {
@@ -362,7 +389,14 @@ export function scoreAll(inp) {
 
 // ── 출력 ───────────────────────────────────────────────────
 
-const fmt = (it) => (it.score === null ? '미채점' : `${it.score}`);
+const fmt = (it) => (it.excluded ? '제외' : it.score === null ? '미채점' : `${it.score}`);
+
+/** 총점 칸: 뺀 항목이 있으면 환산 근거를 함께 적는다. */
+function totalCell(r) {
+  const ex = r.excluded.map((k) => r.items[k].label).join('·');
+  if (r.total === null) return `미채점(채점된 항목 합 ${r.knownSum}${ex ? `, ${ex} 항목 제외` : ''})`;
+  return ex ? `${r.total}(${ex} 항목 제외: ${r.knownSum}/${r.countedMax} 환산)` : `${r.total}`;
+}
 
 export function toMarkdown(out, meta) {
   const L = [];
@@ -372,6 +406,8 @@ export function toMarkdown(out, meta) {
   L.push(`- 검수 결과 파일: ${meta.reviewFile ?? '없음(판단 항목 미채점)'} · Lighthouse: ${meta.lighthouseFile}`);
   const pass = out.results.filter((r) => r.pass).length;
   L.push(`- 결과: 경로 ${out.results.length}개 중 합격 ${pass}, 불합격 ${out.results.filter((r) => r.verdict.startsWith('불합격')).length}, 판정 보류 ${out.results.filter((r) => r.verdict.startsWith('판정 보류')).length}`);
+  const exRoutes = out.results.filter((r) => r.excluded.length);
+  if (exRoutes.length) L.push(`- 항목 제외 경로(docs/18 2-4·5절): ${exRoutes.map((r) => `${r.name}(${r.excluded.map((k) => r.items[k].label).join('·')} 항목 제외)`).join(', ')}`);
   if (out.site.fails.length || out.site.unchecked.length) {
     L.push('');
     L.push('## 사이트 전체 즉시 불합격 점검');
@@ -391,10 +427,10 @@ export function toMarkdown(out, meta) {
       const low = it.score !== null && it.score < it.max * ITEM_MIN_RATIO;
       return low ? `**${fmt(it)}**` : fmt(it);
     });
-    L.push(`| ${r.name} \`${r.path}\` | ${cells.join(' | ')} | ${r.total ?? `미채점(채점된 항목 합 ${r.knownSum})`} | ${r.verdict} |`);
+    L.push(`| ${r.name} \`${r.path}\` | ${cells.join(' | ')} | ${totalCell(r)} | ${r.verdict} |`);
   }
   L.push('');
-  L.push('굵은 점수 = 배점 70% 미달.');
+  L.push('굵은 점수 = 배점 70% 미달. 제외 = 측정 도구가 구조적으로 잴 수 없어 그 항목을 빼고 남은 항목 만점에 대한 비율로 100점 환산(docs/18 2-4·5절).');
   L.push('');
   L.push('## 경로별 감점 사유');
   for (const r of out.results) {
@@ -404,7 +440,8 @@ export function toMarkdown(out, meta) {
     for (const reason of r.reasons) L.push(`- ${reason}`);
     for (const k of keys) {
       for (const x of r.items[k].details) {
-        if (x.points === null || x.points < x.max) L.push(`  - ${r.items[k].label} ${x.id} ${x.label}: ${x.points ?? '미채점'}/${x.max} — ${x.note}`);
+        if (x.excluded) L.push(`  - ${x.label}(배점 ${x.max}) — ${x.note}`);
+        else if (x.points === null || x.points < x.max) L.push(`  - ${r.items[k].label} ${x.id} ${x.label}: ${x.points ?? '미채점'}/${x.max} — ${x.note}`);
       }
     }
   }

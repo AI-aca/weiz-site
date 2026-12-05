@@ -10,9 +10,9 @@ import test from 'node:test';
 import { AxeBuilder } from '@axe-core/playwright';
 import { chromium } from 'playwright';
 import { inspectLayout } from '../../verify.mjs';
-import { REQUIRED_WIDTHS } from '../config.mjs';
+import { REQUIRED_WIDTHS, SPEED_EXCLUDED_ROUTES } from '../config.mjs';
 import { probePage } from '../design-probe.mjs';
-import { scoreAll, scoreRoute, siteInstant } from '../score.mjs';
+import { scoreAll, scoreRoute, siteInstant, toMarkdown } from '../score.mjs';
 import { parseTests } from '../record.mjs';
 import { hqResultClaims, secretFindings } from '../static-probe.mjs';
 
@@ -170,6 +170,84 @@ test('Lighthouse 흔들림 10점 초과·LCP 없음(측정 못 함)은 0점이 �
   const r = scoreAll(none).results[0];
   assert.equal(r.items.speed.score, null);
   assert.equal(r.verdict, '판정 보류(미채점)');
+});
+
+/** baseInputs 의 경로 'p' 를 다른 이름·응답 코드로 바꾼다(Lighthouse 측정 못 함 = LCP 없음). */
+function unmeasuredRoute(name, status) {
+  const inp = baseInputs();
+  const rename = (obj) => ({ [name]: obj.p });
+  inp.routes = [{ name, path: '/x/', ...(status ? { status } : {}) }];
+  inp.verify.routes = ['/x/'];
+  inp.static.routes = rename(inp.static.routes);
+  inp.design.routes = rename(inp.design.routes);
+  inp.review.routes = rename(inp.review.routes);
+  inp.map.routes = rename(inp.map.routes);
+  inp.lighthouse.pages = [{ key: name, path: '/x/', medianScore: 0, min: 0, max: 0, scores: [0, 0, 0, 0, 0], median: { lcp: null } }];
+  return inp;
+}
+
+test('속도 항목 제외는 not-found(404) 하나뿐(2026-12-06 원장님 결정, 넓히려면 기준 변경)', () => {
+  assert.deepEqual(Object.keys(SPEED_EXCLUDED_ROUTES), ['not-found']);
+  assert.equal(SPEED_EXCLUDED_ROUTES['not-found'].status, 404);
+});
+
+test('not-found(404): 속도를 빼고 남은 85점 만점 비율로 100점 환산해 판정이 나온다', () => {
+  const r = scoreAll(unmeasuredRoute('not-found', 404)).results[0];
+  assert.equal(r.items.speed.excluded, true);
+  assert.deepEqual(r.excluded, ['speed']);
+  assert.deepEqual(r.unscored, []);
+  assert.equal(r.countedMax, 85);
+  assert.equal(r.total, 100);
+  assert.equal(r.verdict, '합격');
+  assert.ok(r.reasons.some((s) => s.includes('속도 항목 제외')), JSON.stringify(r.reasons));
+  // 기록에 "속도 항목 제외"가 드러난다
+  const md = toMarkdown({ site: { fails: [], unchecked: [] }, results: [r] }, { date: '-', commit: '-', reviewFile: '-', lighthouseFile: '-' });
+  assert.match(md, /\| 제외 \|/);
+  assert.match(md, /100\(속도 항목 제외: 85\/85 환산\)/);
+  assert.match(md, /속도 항목 제외/);
+});
+
+test('not-found 환산 점수에도 합격선(95·항목 70%)은 그대로', () => {
+  // 내용 정확성 J8 아니오 → 83/85 → 97.6 합격
+  const a = unmeasuredRoute('not-found', 404);
+  a.review.routes['not-found'].content.J8 = { ok: false, evidence: '[시험] 출처 없음' };
+  const ra = scoreAll(a).results[0];
+  assert.equal(ra.knownSum, 83);
+  assert.equal(ra.total, 97.6);
+  assert.equal(ra.pass, true);
+  // 디자인 J1·J3·J4 아니오 → 79/85 → 92.9 총점 미달
+  const b = unmeasuredRoute('not-found', 404);
+  for (const k of ['J1', 'J3', 'J4']) b.review.routes['not-found'].design[k] = { ok: false, evidence: '[시험] 규격 다름' };
+  const rb = scoreAll(b).results[0];
+  assert.equal(rb.total, 92.9);
+  assert.equal(rb.verdict, '불합격');
+  assert.ok(rb.reasons.includes('총점 92.9 < 95'), JSON.stringify(rb.reasons));
+  // 내용 정확성 J6·J7 아니오 → 6/10(70% 미달) → 총점 환산 95.3 이어도 불합격
+  const c = unmeasuredRoute('not-found', 404);
+  for (const k of ['J6', 'J7']) c.review.routes['not-found'].content[k] = { ok: false, evidence: '[시험] 오탈자' };
+  const rc = scoreAll(c).results[0];
+  assert.equal(rc.total, 95.3);
+  assert.equal(rc.pass, false);
+  assert.deepEqual(rc.lowItems, ['content']);
+  // 다른 항목이 미채점이면 여전히 판정 보류
+  const e = unmeasuredRoute('not-found', 404);
+  e.review = null;
+  const re = scoreAll(e).results[0];
+  assert.equal(re.total, null);
+  assert.equal(re.verdict, '판정 보류(미채점)');
+});
+
+test('제외 경로가 아니면 측정 실패는 여전히 미채점·판정 보류', () => {
+  // 다른 경로의 LCP 없음
+  const other = scoreAll(unmeasuredRoute('hub', 200)).results[0];
+  assert.equal(other.items.speed.excluded, undefined);
+  assert.equal(other.items.speed.score, null);
+  assert.deepEqual(other.excluded, []);
+  assert.equal(other.verdict, '판정 보류(미채점)');
+  // 같은 이름이어도 응답 코드가 404 가 아니면 빼지 않는다
+  const notFound200 = scoreAll(unmeasuredRoute('not-found', 200)).results[0];
+  assert.equal(notFound200.items.speed.score, null);
+  assert.equal(notFound200.verdict, '판정 보류(미채점)');
 });
 
 test('흐름 시험이 없거나 기록이 없으면 기능 정확성 미채점, 실패하면 비율만큼', () => {
