@@ -4,7 +4,7 @@
     "name": "송도센터",
     "sort_order": 1,
     "address": "인천 연수구 신송로 153 마란츠 7층",
-    "phone": "032-831-1553",
+    "phone": "032-831-1552 / 1553",
     "hours": "화–금 · 토 운영 (일 · 월 정기휴무)",
     "map_url": "https://map.naver.com/p/entry/place/20264401"
   },
@@ -12,7 +12,7 @@
     "id": "cheongna",
     "name": "청라센터",
     "sort_order": 2,
-    "address": "인천 서구 청라루비로 99, 9층 (중등 8층)",
+    "address": "인천 서구 청라루비로 99 대우메디피아 8층",
     "phone": "032-716-6060",
     "hours": "매일 운영 (월–일)",
     "map_url": "https://map.naver.com/p/entry/place/85131467"
@@ -30,7 +30,7 @@
     "id": "gimpo",
     "name": "김포한강센터",
     "sort_order": 4,
-    "address": "경기 김포시 김포한강11로 133 중앙프라자 701호",
+    "address": "경기 김포시 김포한강11로 133 중앙프라자 7층",
     "phone": "031-996-5880",
     "hours": "화–금 · 토 운영 (일 · 월 정기휴무)",
     "map_url": "https://map.naver.com/p/entry/place/38300987"

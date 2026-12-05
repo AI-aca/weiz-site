@@ -6,6 +6,7 @@
  * 전화·카카오 값이 DB에 없으면 링크 대신 [자리표시]를 보여 준다.
  */
 import type { Center } from '../../lib/centers';
+import { phoneTelHref } from '../../lib/phone';
 
 type BarCenter = Pick<Center, 'id' | 'name' | 'phone' | 'kakao_url'>;
 
@@ -16,7 +17,8 @@ type Props =
 const props = Astro.props;
 const reserveHref = props.reserveHref ?? '#reserve';
 
-const telHref = (phone: string) => `tel:${phone.replace(/[^0-9+]/g, '')}`;
+/** 전화 걸기 주소. "032-831-1552 / 1553"이면 첫 번호로 건다(src/lib/phone.ts). */
+const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
 ---
 
 <div class="bottom-bar" data-bottom-bar>
