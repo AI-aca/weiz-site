@@ -234,14 +234,14 @@ const { title, active, bare = false } = Astro.props;
     color: var(--c-body);
   }
 
-  /* 버튼 */
+  /* 버튼: docs/03 주요·보조 버튼 높이 52px(--btn-h). 작은 버튼(--small)·서식 버튼(.adm-fmt)만 44px(--tap) */
   .adm-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
-    min-height: var(--tap);
-    min-width: var(--tap);
+    min-height: var(--btn-h);
+    min-width: var(--btn-h);
     padding: 0 16px;
     border: 1px solid var(--c-input-border);
     border-radius: var(--radius);
@@ -278,7 +278,10 @@ const { title, active, bare = false } = Astro.props;
     color: var(--c-accent);
   }
 
+  /* 상단 헤더(높이 60px) 안 로그아웃·미리보기 폭 바꾸기: 헤더 규격을 지키려고 44px */
   .adm-btn--small {
+    min-height: var(--tap);
+    min-width: var(--tap);
     padding: 0 12px;
     font-size: 14px;
   }
@@ -314,7 +317,7 @@ const { title, active, bare = false } = Astro.props;
   .adm-input {
     display: block;
     width: 100%;
-    min-height: var(--tap);
+    min-height: var(--btn-h); /* docs/03 입력칸·선택칸 52px */
     padding: 8px 12px;
     border: 1px solid var(--c-input-border);
     border-radius: var(--radius);
@@ -496,7 +499,10 @@ const { title, active, bare = false } = Astro.props;
     background: var(--c-surface);
   }
 
+  /* 본문 위에 붙어 다니는 서식 도구 줄: 본문 칸을 덜 가리도록 44px(터치 최소) */
   .adm-fmt {
+    min-height: var(--tap);
+    min-width: var(--tap);
     padding: 0 12px;
     font-size: 15px;
   }
