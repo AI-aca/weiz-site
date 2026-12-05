@@ -70,7 +70,7 @@ jobs:
       - name: 가짜 응답 시험용 빌드
         run: node scripts/build-fake.mjs
       - name: 단위 시험(조사 · 글 규칙 · 본문 표시 · 글쓰기 서식 · 배포 주소 검사 · 다시 빌드 판단)
-        run: node scripts/quality/record.mjs unit -- node --test src/lib/__tests__/josa.test.ts src/lib/__tests__/posts.test.ts src/lib/admin/__tests__/editor.test.ts scripts/check/site-url.test.mjs supabase/functions/rebuild-site/decide.test.ts
+        run: node scripts/quality/record.mjs unit -- node --test src/lib/__tests__/josa.test.ts src/lib/__tests__/phone.test.ts src/lib/__tests__/posts.test.ts src/lib/admin/__tests__/editor.test.ts scripts/check/site-url.test.mjs supabase/functions/rebuild-site/decide.test.ts
       - name: 글 화면 시험(목록 · 글 페이지 · 대체 주소 · RSS)
         run: node scripts/quality/record.mjs posts-e2e -- node --test src/components/posts/tests/posts.e2e.mjs
       - name: 센터 가짜 데이터 시험

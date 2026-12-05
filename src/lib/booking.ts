@@ -2,10 +2,11 @@
  * 예약(inquiries) 제출 규칙(docs/06). 수강신청은 쓰지 않는다(원장님 결정 2026-11-30: 진단 후 운영실이 반 배정).
  * - 입력 정리·검증, DB 행 만들기, 스팸 1단계(허니팟·3초·1분), 제출(.insert() 만)을 담는다.
  * - Supabase 클라이언트는 호출하는 쪽이 getSupabase() 로 받아 넘긴다.
- *   이 파일은 다른 모듈을 import 하지 않아 node --test 로 바로 시험할 수 있다
+ *   이 파일은 ./phone.ts 말고 다른 모듈을 import 하지 않아 node --test 로 바로 시험할 수 있다
  *   (src/components/forms/tests/).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { phoneTelHref } from './phone.ts';
 
 // ── 선택지 ────────────────────────────────────────────────
 
@@ -312,7 +313,7 @@ export function eventLabel(event: Pick<UpcomingEvent, 'title' | 'event_at'>): st
   return `${when} · ${event.title}`;
 }
 
-/** 화면에 보일 전화 링크. 숫자·+ 만 남긴다. */
+/** 화면에 보일 전화 링크. 첫 번호의 숫자·+ 만 남긴다("032-831-1552 / 1553" → tel:0328311552, src/lib/phone.ts). */
 export function telHref(phone: string): string {
-  return `tel:${phone.replace(/[^0-9+]/g, '')}`;
+  return phoneTelHref(phone) ?? '#';
 }

@@ -9,6 +9,7 @@
  * - 이름은 화면과 같게 쓴다: 통합은 BRAND, 센터는 "BRAND 센터명".
  */
 import type { Center } from '../../lib/centers';
+import { firstPhone } from '../../lib/phone';
 import { BRAND, centerPath } from '../../lib/site';
 
 export type JsonLdNode = Record<string, unknown>;
@@ -90,7 +91,7 @@ function centerNode(center: Center, site: URL | string | undefined): JsonLdNode 
     name: centerDisplayName(center),
     url,
     address: postalAddress(center.address),
-    telephone: center.phone,
+    telephone: firstPhone(center.phone),
     geo: geoOf(center),
     openingHours: openingHoursOf(center.hours),
     hasMap: center.map_url,

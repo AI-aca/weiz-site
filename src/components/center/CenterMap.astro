@@ -5,6 +5,7 @@
  * 주소·운영시간·전화는 빌드 시 centers 값. 없으면 [자리표시].
  */
 import type { Center } from '../../lib/centers';
+import { phoneTelHref } from '../../lib/phone';
 import { safeHttpUrl } from './lib/format';
 
 interface Props {
@@ -13,7 +14,7 @@ interface Props {
 
 const { center } = Astro.props;
 const mapUrl = safeHttpUrl(center.map_url);
-const tel = center.phone ? `tel:${center.phone.replace(/[^0-9+]/g, '')}` : null;
+const tel = phoneTelHref(center.phone);
 const rows = [
   { term: '주소', value: center.address ?? `[${center.name} 주소]` },
   { term: '운영', value: center.hours ?? '[운영 시간]' },
