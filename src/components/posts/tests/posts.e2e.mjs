@@ -53,9 +53,11 @@ after(async () => {
 });
 
 /** data: 브라우저 조회에 돌려줄 표(기본 DATA). */
-async function open(pathname, width = 390, { data = DATA } = {}) {
+async function open(pathname, width = 390, { data = DATA, init = null, delay = 0 } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR' });
-  await context.route('**/rest/v1/**', (route) => {
+  await context.route('**/rest/v1/**', async (route) => {
+    // delay: 느린 회선처럼 응답을 늦춘다(조회 결과가 첫 그리기 뒤에 오는 상황).
+    if (delay) await new Promise((r) => setTimeout(r, delay));
     const req = route.request();
     methods.push(req.method());
     const rows = respond(req.url(), data);
@@ -68,6 +70,7 @@ async function open(pathname, width = 390, { data = DATA } = {}) {
     const file = FAKE_FILES[new URL(route.request().url()).pathname];
     return file ? route.fulfill({ status: 200, contentType: file.type, body: file.body }) : route.fulfill({ status: 404, body: '' });
   });
+  if (init) await context.addInitScript(init);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -257,10 +260,22 @@ const LATE_MORE = [
 ];
 const DATA_MORE = { ...DATA, posts: [...DATA.posts, ...LATE_MORE] };
 
-/** 대체 주소에서 안내 문구가 나올 때까지 기다린다. */
+/** 레이아웃 흔들림(layout-shift) 합을 window.__shift 에 모은다(페이지보다 먼저 실행). */
+const recordShifts = () => {
+  window.__shift = 0;
+  new PerformanceObserver((list) => {
+    for (const e of list.getEntries()) if (!e.hadRecentInput) window.__shift += e.value;
+  }).observe({ type: 'layout-shift', buffered: true });
+};
+
+/** 대체 주소에서 안내 문구가 나올 때까지 기다리고, 그 사이 화면이 밀리지 않았는지 본다. */
 async function expectNotFound(pathname) {
-  const { page, errors, context } = await open(pathname, 390, { data: DATA_MORE });
+  const { page, errors, context } = await open(pathname, 390, { data: DATA_MORE, init: recordShifts, delay: 500 });
   await page.locator('[data-f="state"]', { hasText: '글을 찾을 수 없습니다' }).waitFor({ timeout: 10_000 });
+  await page.waitForTimeout(300);
+  // 불러오는 중 → 안내로 바뀔 때 바닥글이 밀리면 안 된다(2026-12-05 CLS 0.25~0.3 이던 결함)
+  const shift = await page.evaluate(() => window.__shift);
+  assert.ok(shift < 0.1, `${pathname}: 레이아웃 흔들림(CLS) ${shift.toFixed(3)}`);
   assert.equal(await page.locator('[data-f="cta"]').isHidden(), true, `${pathname}: 없는 글에 예약 유도가 보입니다`);
   assert.deepEqual(errors, [], pathname);
   await context.close();
