@@ -55,13 +55,13 @@ async function main() {
   const big = await photo();
   const server = await startPreview(PORT);
   const browser = await chromium.launch();
-  const newPage = async (width, { height = 844, init } = {}) => {
+  const newPage = async (width, { height = 844, init, onDialog } = {}) => {
     const mobile = width < 1024;
     const context = await browser.newContext({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile, locale: 'ko-KR' });
     const page = await context.newPage();
     if (init) await page.addInitScript(init);
     page.on('pageerror', (e) => console.error(`  [pageerror] ${e.message}`));
-    page.on('dialog', (d) => d.accept());
+    page.on('dialog', (d) => (onDialog ? onDialog(d) : d.accept()));
     return page;
   };
 
@@ -272,6 +272,88 @@ async function main() {
         assert.equal(post.body, `[가짜] 표 앞 문단\n\n${table}\n\n표 앞 둘째 줄`);
       });
     }
+
+    await scenario('360px 표 고치기: | 글줄 바로 아래 표도 다시 열림 · 넘친 칸 글자 보존(R4) · 글자 든 칸을 지울 때만 한 번 묻기(R2)', async () => {
+      const dialogs = [];
+      let answer = false;
+      const page = await newPage(360, {
+        onDialog: (d) => {
+          dialogs.push(d.message());
+          return answer ? d.accept() : d.dismiss();
+        },
+      });
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+      await page.goto(`${BASE}/admin/stories/#new`);
+      const src = '| [가짜] 메모 글줄\n| 단계 | 시기 |\n| --- | --- |\n| [가짜] 1단계 | 여름 | [가짜] 넘친 글자 |\n| [가짜] 2단계 |  |';
+      await body(page).fill(src);
+      await select(page, src.indexOf('| [가짜] 1단계') + 3, src.indexOf('| [가짜] 1단계') + 3);
+      await page.locator('[data-format="table"]').click();
+      const panel = page.locator('[data-table-panel]');
+      await panel.waitFor();
+      assert.equal(await panel.locator('.adm-table-panel__t').textContent(), '표 고치기', '| 글줄 바로 아래 표도 다시 연다');
+      assert.equal(await panel.locator('[data-table-extra]').isVisible(), true, '넘친 칸 안내');
+      assert.equal(await panel.locator('[data-table-cell="0-2"]').inputValue(), '[가짜] 넘친 글자', '넘친 칸 글자를 버리지 않는다');
+      assert.equal(await panel.locator('[data-table-cell="h-2"]').inputValue(), '');
+      await fullShot(page, 'table-extra-360.png');
+
+      // 글자가 든 칸이 지워지면 묻는다 → 취소하면 그대로
+      await panel.getByLabel('칸 수').selectOption('2');
+      assert.equal(dialogs.length, 1, '칸 수 줄이기: 한 번 묻는다');
+      assert.match(dialogs[0], /1개/);
+      assert.equal(await panel.getByLabel('칸 수').inputValue(), '3', '취소 → 칸 수 되돌림');
+      assert.equal(await panel.locator('[data-table-cell="0-2"]').inputValue(), '[가짜] 넘친 글자');
+      await panel.getByLabel('줄 수').selectOption('1');
+      assert.equal(dialogs.length, 2, '줄 수 줄이기: 한 번 묻는다');
+      assert.equal(await panel.getByLabel('줄 수').inputValue(), '2', '취소 → 줄 수 되돌림');
+      // 빈 칸만 지워지면 묻지 않는다
+      await panel.locator('[data-table-add-row]').click();
+      await panel.getByLabel('줄 수').selectOption('2');
+      await panel.locator('[data-table-add-col]').click();
+      await panel.getByRole('button', { name: '4번째 칸 빼기' }).click();
+      assert.equal(dialogs.length, 2, '빈 줄 · 빈 칸만 빼면 묻지 않는다');
+      assert.equal(await panel.locator('[data-table-row]').count(), 2);
+      assert.equal(await panel.locator('[data-table-head] input').count(), 3);
+      // 줄 빼기 버튼도 글자가 든 줄이면 묻는다 → 확인하면 뺀다
+      answer = true;
+      await panel.getByRole('button', { name: '줄 2 빼기' }).click();
+      assert.equal(dialogs.length, 3, '글자 든 줄 빼기: 한 번 묻는다');
+      assert.equal(await panel.locator('[data-table-row]').count(), 1);
+      await panel.locator('[data-table-cell="h-2"]').fill('[가짜] 셋째');
+      await panel.locator('[data-table-insert]').click();
+      assert.equal(
+        await body(page).inputValue(),
+        '| [가짜] 메모 글줄\n| 단계 | 시기 | [가짜] 셋째 |\n| --- | --- | --- |\n| [가짜] 1단계 | 여름 | [가짜] 넘친 글자 |',
+        '표 자리만 바뀌고 넘친 글자는 남는다',
+      );
+    });
+
+    await scenario('360px 표 입력에서 Shift+Tab 으로 위로 옮겨도 칸이 위 서식 줄에 가리지 않는다(R3)', async () => {
+      const page = await newPage(360);
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+      await page.goto(`${BASE}/admin/stories/#new`);
+      await page.locator('[data-format="table"]').click();
+      const panel = page.locator('[data-table-panel]');
+      await panel.waitFor();
+      await panel.getByLabel('줄 수').selectOption('6');
+      const last = panel.locator('[data-table-cell="5-2"]');
+      await last.focus();
+      await page.waitForTimeout(150);
+      let checked = 0;
+      for (let k = 0; k < 40; k += 1) {
+        await page.keyboard.press('Shift+Tab');
+        await page.waitForTimeout(120);
+        const s = await page.evaluate(() => {
+          const el = document.activeElement;
+          const bar = document.querySelector('.adm-field--body .adm-fmtbar');
+          return { cell: el?.getAttribute('data-table-cell'), top: el?.getBoundingClientRect().top, under: bar?.getBoundingClientRect().bottom };
+        });
+        if (!s.cell) continue;
+        checked += 1;
+        assert.ok(s.top >= s.under, `칸 ${s.cell} 윗변 ${s.top.toFixed(1)}px 가 서식 줄 아랫변 ${s.under.toFixed(1)}px 위(가림)`);
+        if (s.cell === 'h-0') break;
+      }
+      assert.ok(checked >= 20, `확인한 칸 ${checked}개`);
+    });
 
     await scenario('사진 올리기 실패 → 실패 표시 · 나머지는 계속 → [다시 시도]로 성공', async () => {
       const page = await newPage(390);

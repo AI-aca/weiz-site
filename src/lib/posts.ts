@@ -7,6 +7,7 @@
  * 예외: '내신 우수자'(동의 확인이 필요한 분류)는 DB 제약(supabase/posts.sql posts_consent_check)과 같은 이름이어야 한다.
  */
 import { BRAND } from './site.ts';
+import { splitTableRow, tableSpans } from './body-table.ts';
 
 export type PostType = 'notice' | 'story' | 'admission';
 /** 임시저장 / 확인 대기 / 공개(supabase/review-flow.sql). 방문자 조회는 공개 글만 가져온다. */
@@ -255,13 +256,16 @@ export function formatPostDate(iso: string | null | undefined): string {
 
 /** 본문(제한된 마크다운)을 평범한 글자 한 줄로: 기호·이미지 줄을 빼고 링크는 글자만 남긴다. */
 export function plainText(body: string): string {
-  return body
-    .replace(/\r\n?/g, '\n')
-    .split('\n')
+  const lines = body.replace(/\r\n?/g, '\n').split('\n');
+  // 표: 본문 해석과 같은 규칙으로 표로 판정된 줄만(body-table.ts). 나눔 줄은 빼고, 칸은 빈칸으로 잇는다(칸 글자의 \| 는 |).
+  // 표가 아닌 | 줄은 글자 그대로 둔다(2026-12-07 채점 R6).
+  const kind = new Map<number, 'sep' | 'row'>();
+  for (const sp of tableSpans(lines)) {
+    for (let i = sp.head; i <= sp.end; i += 1) kind.set(i, i === sp.head + 1 ? 'sep' : 'row');
+  }
+  return lines
+    .flatMap((line, i) => (kind.get(i) === 'sep' ? [] : kind.get(i) === 'row' ? [splitTableRow(line).join(' ')] : [line]))
     .filter((line) => !/^\s*!\[[^\]]*\]\([^)]*\)\s*$/.test(line) && !/^\s*\[이미지\s*\d+\]\s*$/.test(line))
-    // 표: 나눔 줄(| --- |)은 빼고, 칸 사이 | 는 빈칸으로(칸 글자의 \| 는 | 로)
-    .filter((line) => !/^\s*\|[\s:|-]*-[\s:|-]*$/.test(line))
-    .map((line) => (/^\s*\|/.test(line) ? line.split(/(?<!\\)\|/).join(' ').replace(/\\\|/g, '|') : line))
     .map((line) => line.replace(/^\s*(#{1,3}\s+|[-*]\s+|\d+[.)]\s+)/, ''))
     .join(' ')
     .replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, '$1')

@@ -229,8 +229,29 @@ test('본문 표 글자 만들기(tableMarkdown) ↔ 읽기(tableAt): 칸의 줄
   assert.equal(tableAt('| 그냥 | 글자 |', 3), null, '나눔 줄 없음');
 });
 
+test('본문 표 읽기(tableAt): 넘친 칸 글자를 버리지 않는다 · | 로 시작하는 글줄 바로 아래 표도 다시 연다(채점 R4)', () => {
+  const src = '| a | b |\n| --- | --- |\n| 1 | 2 | 넘친 글자 |\n| 3 | 4 |  |';
+  const found = tableAt(src, src.indexOf('| 1'));
+  assert.ok(found);
+  assert.deepEqual(found.rows, [['1', '2', '넘친 글자'], ['3', '4']]);
+  assert.equal(found.extra, 1, '빈 넘친 칸은 세지 않음');
+  assert.equal(tableAt('| a | b |\n| --- | --- |\n| 1 | 2 |', 20)?.extra, 0);
+  // 방문자 화면(parseBody)에서 표인 것은 고치기에서도 찾는다
+  const glued = '| 메모 글줄\n| a | b |\n| --- | --- |\n| 1 | 2 |';
+  assert.deepEqual(parseBody(glued).blocks.map((b) => b.t), ['p', 'table']);
+  const reopened = tableAt(glued, glued.indexOf('| 1'));
+  assert.deepEqual(reopened && { head: reopened.head, rows: reopened.rows }, { head: ['a', 'b'], rows: [['1', '2']] });
+  assert.equal(reopened && glued.slice(reopened.start, reopened.end), '| a | b |\n| --- | --- |\n| 1 | 2 |');
+  assert.equal(tableAt(glued, 2), null, '글줄은 표 아님');
+});
+
 test('본문 표 설명 · 글꼴: 목록 설명에 표 기호가 나오지 않고, 표 글자는 글 페이지 글꼴에 든다', async () => {
   assert.equal(plainText('앞\n| 단계 | 시기 |\n| --- | --- |\n| 1단계 | 여름\\|가을 |'), '앞 단계 시기 1단계 여름|가을');
+  // 표로 판정된 줄만 바꾼다(채점 R6) — 표가 아닌 | 줄은 글자 그대로
+  assert.equal(plainText('|왼쪽 정렬 글'), '|왼쪽 정렬 글');
+  assert.equal(plainText('| 메모: 7시 | 8시'), '| 메모: 7시 | 8시');
+  assert.equal(plainText('A\n|---\nB'), 'A |--- B');
+  assert.equal(plainText('| 가 | 나 |\n| --- |\n| 1 | 2 |'), '| 가 | 나 | | --- | | 1 | 2 |', '나눔 줄 칸 수가 다르면 표 아님');
   const { postGlyphs } = await import('../post-fonts.ts');
   const g = postGlyphs({ title: '제목', body: '| 칸머리 | 둘 |\n| --- | --- |\n| 줄머리 | 칸값 |', images: [], attachments: [] });
   for (const word of ['칸머리', '줄머리', '칸값']) assert.ok(g.text.includes(word), word);

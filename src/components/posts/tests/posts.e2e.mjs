@@ -377,11 +377,18 @@ test('센터 공지 대체 주소: 빌드 뒤 송도 공지 그리기 · 정적 
 async function checkTables(page, width, label) {
   await page.locator('.post-table').first().waitFor({ timeout: 10_000 });
   const tables = page.locator('[data-f="body"] .post-table');
-  assert.equal(await tables.count(), 2, `${label}: 표 2개`);
+  assert.equal(await tables.count(), 3, `${label}: 표 3개`);
   assert.equal(await tables.nth(1).locator('tbody tr').count(), 20, `${label}: 큰 표 20줄`);
   assert.equal(await tables.nth(1).locator('thead th').count(), 6, `${label}: 큰 표 6칸`);
   // 화면 읽기 도구: 표 · 머리 칸 · 줄 머리 · 칸 역할이 카드 모양에서도 남는다
-  assert.equal(await page.getByRole('table').count(), 2, `${label}: role=table`);
+  assert.equal(await page.getByRole('table').count(), 3, `${label}: role=table`);
+  // 머리 줄만 있는 표(자료 줄 없음)도 모든 폭에서 머리 글자가 화면에 보인다(채점 R1: 360px 에서 높이 2px 로 사라졌다)
+  const headOnly = await tables.nth(2).evaluate((t) => ({
+    table: Math.round(t.getBoundingClientRect().height),
+    th: [...t.querySelectorAll('thead th')].map((th) => [th.textContent, Math.round(th.getBoundingClientRect().height), Math.round(th.getBoundingClientRect().width)]),
+  }));
+  assert.ok(headOnly.table > 40, `${label}: 머리 줄만 있는 표 높이 ${headOnly.table}px`);
+  for (const [text, hgt, wid] of headOnly.th) assert.ok(hgt > 15 && wid > 30, `${label}: 머리 칸 "${text}" 이 보이지 않음(${wid}×${hgt})`);
   assert.equal(await page.getByRole('columnheader', { name: '준비할 것' }).count(), 1, `${label}: 머리 칸`);
   assert.equal(await page.getByRole('rowheader', { name: '[가짜] 1단계' }).count(), 1, `${label}: 줄 머리`);
   const first = tables.first();
@@ -431,12 +438,13 @@ async function checkTables(page, width, label) {
   }
 }
 
-test('본문 표: 360px 줄마다 카드 · 1440px 보통 표 · 넘침 없음 · 대체 주소(브라우저 그리기)도 같은 모양', async () => {
-  for (const width of [360, 1440]) {
+test('본문 표: 360px 줄마다 카드 · 1440px 보통 표 · 768 · 1024 경계 · 머리 줄만 있는 표 · 넘침 없음 · 대체 주소(브라우저 그리기)도 같은 모양', async () => {
+  for (const width of [360, 767, 768, 1024, 1440]) {
     const { page, errors, context } = await open('/admission/302/', width);
     await checkTables(page, width, `정적 글 ${width}`);
     await axe(page, `본문 표 ${width}`);
     await page.locator('.post-table').first().screenshot({ path: path.join(SHOTS, `table-302-${width}.png`) });
+    await page.locator('[data-f="body"] .post-table').nth(2).screenshot({ path: path.join(SHOTS, `table-302-headonly-${width}.png`) });
     await page.screenshot({ path: path.join(SHOTS, `admission-302-table-${width}-full.png`), fullPage: true });
     const staticHtml = await page.locator('[data-f="body"]').innerHTML();
     assert.deepEqual(errors, []);
