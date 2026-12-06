@@ -1175,8 +1175,15 @@ const { title, active, bare = false } = Astro.props;
     margin: 0;
   }
 
+  /*
+   * 휴대폰(768px 미만): 미리보기 칸을 화면 끝까지 넓히고(본문 좌우 여백을 되돌림) 안쪽 여백 · 좌우 테두리를 없앤다.
+   * 방문자 글 페이지가 실제 휴대폰 폭(360px 화면이면 360px)으로 그려진다 — 여백 안 302px 상자에서는 머리의 센터 이름이 "송…"으로 잘렸다(2026-12-07).
+   */
   .adm-preview-pane {
-    border: 1px solid var(--c-line);
+    margin-right: calc(var(--gutter) * -1);
+    margin-left: calc(var(--gutter) * -1);
+    border-top: 1px solid var(--c-line);
+    border-bottom: 1px solid var(--c-line);
     background: var(--c-bg-alt);
   }
 
@@ -1196,7 +1203,7 @@ const { title, active, bare = false } = Astro.props;
 
   .adm-preview-pane .adm-preview-wrap {
     height: 560px;
-    padding: 12px;
+    padding: 0;
   }
 
   /* PC 폭: 1280px 로 그린 iframe 을 칸 폭에 맞게 줄인다(editor/preview.ts previewPane) */
@@ -1605,6 +1612,16 @@ const { title, active, bare = false } = Astro.props;
   }
 
   @media (min-width: 768px) {
+    .adm-preview-pane {
+      margin-right: 0;
+      margin-left: 0;
+      border: 1px solid var(--c-line);
+    }
+
+    .adm-preview-pane .adm-preview-wrap {
+      padding: 12px;
+    }
+
     /* 넓은 화면: 이름 · 역할을 한 줄로(넘치면 줄 전체를 말줄임) */
     .adm-top__name {
       display: block;

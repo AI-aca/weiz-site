@@ -21,7 +21,8 @@ import { TEMPLATES, TEMPLATE_CODES, isTemplateCode, problemLine, validateTemplat
 import { eulReul } from '../../josa';
 import { classPanel, type ClassPanel } from '../editor/classes';
 import { clearDraft, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
-import { imageRef, insertLine, remapImageRefs } from '../editor/format';
+import { BODY_HELP, bodyField } from '../editor/body-field';
+import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager, type Photos } from '../editor/photos';
 import { previewPane } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
@@ -586,29 +587,24 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       form.append(classes.el);
     }
 
-    // 본문(틀 요소 위에 보이는 글)
-    const bodyId = uid('body');
-    const bodyArea = h('textarea', { id: bodyId, class: 'adm-input adm-textarea adm-textarea--body', rows: 10, 'data-field': 'body', 'aria-describedby': `${bodyId}-help` });
-    bodyArea.value = state.body;
+    // 본문(틀 요소 위에 보이는 글) + 서식 버튼 — 글쓰기 화면과 같은 조각(../editor/body-field.ts)
+    const bodyBox = bodyField({
+      value: state.body,
+      required: def.data === 'none',
+      rows: 10,
+      help: def.data === 'class_open' ? `반 표 위에 보입니다. ${BODY_HELP}` : undefined,
+      onEdit: () => {
+        state.body = bodyArea.value;
+        changed();
+      },
+      onPhoto: () => photos?.pick(true),
+    });
+    const bodyArea = bodyBox.area;
     bodyArea.addEventListener('input', () => {
       state.body = bodyArea.value;
       changed();
     });
-    form.append(
-      h(
-        'div',
-        { class: 'adm-field adm-field--body' },
-        h('label', { for: bodyId }, '본문', def.data === 'none' ? h('span', { class: 'adm-req' }, ' (필수)') : null),
-        bodyArea,
-        h(
-          'p',
-          { class: 'adm-help', id: `${bodyId}-help` },
-          def.data === 'class_open'
-            ? '반 표 위에 보입니다. 빈 줄로 문단을 나눕니다.'
-            : '빈 줄로 문단을 나눕니다. ## 소제목, **굵게**, - 목록, [글자](주소), [이미지 1] 처럼 쓸 수 있습니다.',
-        ),
-      ),
-    );
+    form.append(bodyBox.el);
 
     // 사진(여러 장 · 대표 · 본문에 넣기) — 글쓰기 화면과 같은 조각
     photos = photoManager({
@@ -628,11 +624,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         changed();
       },
       onInsert: (n) => {
-        const at = bodyArea.selectionEnd ?? bodyArea.value.length;
-        const edit = insertLine(bodyArea.value, at, imageRef(n));
-        bodyArea.value = state.body = edit.value;
+        bodyBox.insertLine(imageRef(n), document.activeElement === bodyArea);
         toast(`본문에 [이미지 ${n}] 을 넣었습니다.`);
-        changed();
       },
     });
     form.append(photos.el);
@@ -688,12 +681,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         frame?.contentWindow?.location.reload();
       }, 400);
     };
-    const edit = (label: string, key: 'title' | 'summary' | 'body', help: string | null, rows: number) => {
+    const edit = (label: string, key: 'title' | 'summary', help: string | null, rows: number) => {
       const id = uid(key);
       const el =
         key === 'title'
           ? h('input', { id, type: 'text', class: 'adm-input', maxlength: 200, value: state.title, 'data-field': 'title' })
-          : h('textarea', { id, class: `adm-input adm-textarea${key === 'body' ? '' : ' adm-textarea--short'}`, rows, maxlength: key === 'summary' ? 300 : undefined, 'data-field': key });
+          : h('textarea', { id, class: 'adm-input adm-textarea adm-textarea--short', rows, maxlength: 300, 'data-field': key });
       if (el instanceof HTMLTextAreaElement) el.value = state[key];
       el.addEventListener('input', () => {
         state[key] = el.value;
@@ -703,6 +696,26 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       return field(label, id, el, help, key === 'title');
     };
     const def = TEMPLATES[state.template as TemplateCode];
+    // 본문: 주요 정보 걸음과 같은 서식 버튼 조각. [사진]은 사진 칸이 있는 주요 정보 걸음으로 가서 고르기 창을 연다(다 올리면 본문 끝에 들어간다).
+    const bodyBox = bodyField({
+      value: state.body,
+      required: def.data === 'none',
+      rows: 10,
+      onEdit: () => {
+        state.body = bodyBox.area.value;
+        changed();
+        redraw();
+      },
+      onPhoto: () => {
+        go('info');
+        photos?.pick(true);
+      },
+    });
+    bodyBox.area.addEventListener('input', () => {
+      state.body = bodyBox.area.value;
+      changed();
+      redraw();
+    });
     const side = h(
       'div',
       { class: 'adm-review__side' },
@@ -713,7 +726,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         h('p', { class: 'adm-help adm-write-side-help' }, '여기서 고치면 미리보기에 바로 보입니다.'),
         edit('제목', 'title', null, 1),
         edit('요약(선택)', 'summary', '목록과 검색 결과 설명에 쓰입니다. 비우면 본문 앞부분을 씁니다.', 2),
-        edit('본문', 'body', null, 10),
+        bodyBox.el,
         h('p', { class: 'adm-help' }, def.data === 'class_open' ? '반 정보(표) · 사진은 2단계 주요 정보에서 고칩니다.' : '사진은 2단계 주요 정보에서 고칩니다.'),
         h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-goto': 'info', onclick: () => go('info') }, '주요 정보 고치기'),
       ),

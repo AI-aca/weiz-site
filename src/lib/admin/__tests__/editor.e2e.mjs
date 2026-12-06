@@ -490,17 +490,21 @@ async function main() {
       assert.equal(post.consent_confirmed, false);
     });
 
-    // 학급개설안내 틀(editor/classes.ts · src/lib/post-template.ts): 틀 고르기 → 반 목록(더하기 · 순서 · 빼기) → 형식이 틀리면 확인 요청 막힘
-    // → 미리보기(방문자 화면과 같은 코드: 휴대폰 폭 카드 · PC 폭 표) → 임시저장(template · template_data) → 다시 열면 틀은 고정 → 고쳐 확인 요청(template 칸은 보내지 않음)
+    // 학급개설안내 틀(editor/classes.ts · src/lib/post-template.ts): 이 화면의 새 글은 틀을 고를 수 없다(틀 글의 새 글은 글 만들기 화면 — write.e2e.mjs).
+    // 이미 틀이 있는 글을 이 화면에서 열면(원장님 고쳐서 공개 등) 틀 이름은 고정, 반 목록(더하기 · 순서 · 빼기) → 형식이 틀리면 확인 요청 막힘
+    // → 미리보기(방문자 화면과 같은 코드: 휴대폰 폭 카드 · PC 폭 표) → 임시저장(template_data) → 고쳐 확인 요청(template 칸은 보내지 않음)
     for (const width of [360, 1440]) {
       await scenario(`${width}px 학급개설안내: 반 목록 입력 · 형식 검사 · 순서 · 미리보기 · 저장 값 · 틀 고정`, async () => {
         const page = await newPage(width);
-        const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
-        await page.goto(`${BASE}/admin/notices/#new`);
+        const tplRow = {
+          id: 41, type: 'notice', center_id: 'songdo', category: null, title: '[가짜] 틀 글', summary: null, body: '', images: [], attachments: [], cover_url: null,
+          pinned: false, consent_confirmed: false, status: 'draft', published_at: null, updated_at: '2026-12-05T00:00:00Z', template: 'class_open', template_data: null,
+        };
+        const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [tplRow] } });
+        await page.goto(`${BASE}/admin/notices/#edit-41`);
+        await page.locator('[data-template-fixed="class_open"]').waitFor();
+        assert.equal(await page.getByLabel('글 틀').count(), 0, '틀 고르기 칸이 있습니다');
         await page.getByLabel('제목').fill('[가짜] 학급개설안내 입력 시험');
-        assert.equal(await page.locator('[data-class-panel]').count(), 0, '틀을 고르기 전에는 반 목록 없음');
-        assert.deepEqual(await page.getByLabel('글 틀').locator('option').allTextContents(), ['틀 없이 직접 쓰기', '학급개설안내', '일반 공지']);
-        await page.getByLabel('글 틀').selectOption('class_open');
         const panel = page.locator('[data-class-panel]');
         await panel.waitFor();
         assert.equal(await panel.locator('[data-class-row]').count(), 1, '처음 반 1개');
@@ -575,11 +579,11 @@ async function main() {
         await page.screenshot({ path: path.join(OUT, `class-open-preview-${width}.png`) });
         await page.getByRole('button', { name: '닫기' }).click();
 
-        // 임시저장: 새 글에 template · template_data 를 함께 보낸다
+        // 임시저장: template_data 를 보내고 template 칸은 보내지 않는다(틀은 바꿀 수 없음)
         await page.getByRole('button', { name: '임시저장' }).click();
         await page.getByText('임시저장했습니다.', { exact: false }).waitFor();
-        const sent = log.find((l) => l.method === 'POST' && l.table === 'posts').body;
-        assert.equal(sent.template, 'class_open');
+        const sent = log.find((l) => l.method === 'PATCH' && l.table === 'posts').body;
+        assert.equal(Object.hasOwn(sent, 'template'), false);
         assert.equal(sent.type, 'notice');
         assert.equal(sent.category, null);
         assert.deepEqual(sent.template_data, {
