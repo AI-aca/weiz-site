@@ -12,6 +12,7 @@ import { BRAND } from '../../lib/site';
 import { POST_TYPE_LABEL, listPath, neighbors, postDescription, postDocTitle, postPath, type Post } from '../../lib/posts';
 import { builtIds, builtList } from '../../lib/posts-build';
 import type { Scope } from '../../lib/posts-data';
+import { templateSummary } from '../../lib/post-template';
 
 interface Props {
   center: Center;
@@ -26,7 +27,8 @@ const built = await builtIds();
 const siblings = await builtList(scope);
 const { prev, next } = post ? neighbors(siblings, post.id) : { prev: null, next: null };
 const label = POST_TYPE_LABEL[type];
-const description = post ? postDescription(post) || `${center.name} ${label}` : `${center.name} ${label}`;
+// 소식지는 자료에서 만든 요약(post-template.ts templateSummary)
+const description = post ? postDescription({ ...post, summary: templateSummary(post, center.name) }) || `${center.name} ${label}` : `${center.name} ${label}`;
 ---
 
 <CenterSubPage

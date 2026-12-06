@@ -162,7 +162,8 @@ export function publishCheck(fields: CheckField[], options: CheckOptions = {}): 
 
 /**
  * 글(posts)에서 방문자에게 보이는 글자 칸: 제목 · 요약 · 본문 · 사진 설명 · 첨부 이름 + 틀 자료 안의 글자
- * (학급개설안내의 반 이름 · 한 줄 설명 · 과목 · 학년, src/lib/post-template.ts templateTexts).
+ * (학급개설안내의 반 이름 · 한 줄 설명 · 과목 · 학년, 소식지의 일정 내용 · 공휴일 이름 · 납부 문구 · 소식 카드 · 카드 표,
+ * src/lib/post-template.ts templateTexts).
  */
 export function postCheckFields(p: {
   title?: unknown;

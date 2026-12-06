@@ -6,6 +6,7 @@ import type { Center } from '../../lib/centers';
 import { BRAND, centerPath } from '../../lib/site';
 import { POST_TYPE_LABEL, postDescription, postPath } from '../../lib/posts';
 import { getBuiltPosts } from '../../lib/posts-build';
+import { templateSummary } from '../../lib/post-template';
 
 export const getStaticPaths = (() => centerStaticPaths()) satisfies GetStaticPaths;
 
@@ -22,7 +23,8 @@ export const GET: APIRoute<{ center: Center }> = async ({ props, site }) => {
       items: posts.map((p) => ({
         title: p.title,
         path: postPath(p),
-        description: postDescription(p, 200),
+        // 소식지는 자료에서 만든 요약(post-template.ts templateSummary)
+        description: postDescription({ ...p, summary: templateSummary(p, center.name) }, 200),
         published_at: p.published_at ?? '',
         category: p.category ?? POST_TYPE_LABEL[p.type],
       })),

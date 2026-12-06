@@ -1032,8 +1032,12 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${CONSENT_LABEL}`, consent);
       }
       if (action === 'publish') {
-        const saved = validateTemplate({ template: isTemplateCode(row.template) ? row.template : null, template_data: row.template_data ?? null });
-        if (saved.kind === 'class_open' && !saved.ok) return fail(`반 목록을 고치세요: ${problemLine(saved.problems[0])}`);
+        const saved = validateTemplate({
+          template: isTemplateCode(row.template) ? row.template : null,
+          template_data: row.template_data ?? null,
+          newsletter_month: typeof row.newsletter_month === 'string' ? row.newsletter_month : null,
+        });
+        if (saved.kind !== 'plain' && !saved.ok) return fail(`${saved.kind === 'class_open' ? '반 목록' : '틀 자료'}을 고치세요: ${problemLine(saved.problems[0])}`);
       }
       setBusy(true);
       if (action === 'publish' && (await blocked({ ...row, images: toImages(row.images), attachments: toFiles(row.attachments) }))) return;

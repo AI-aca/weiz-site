@@ -147,3 +147,40 @@ test('학급개설안내 틀 자료: 배포 검사(빌드 결과 HTML 의 금지
   const found = rules.find((r) => r.id === 'banned-phrases').check('dist/songdo/notices/211/index.html', body);
   assert.equal(found.length, 1, JSON.stringify(found));
 });
+
+const FAKE_NL = {
+  month: '2027-05',
+  weeks: [],
+  pay: { start: '2027-05-24', end: '2027-05-29', text: '가짜 시험 납부' },
+  holidays: [],
+  events: [{ start: '2027-05-03', end: '', kind: 'event', title: '가짜 시험 행사', target: '', note: '' }],
+  cards: [{ title: '가짜 시험 카드', period: '', target: '', desc: '', table: { head: ['반', '시간'], rows: [['가짜 시험 반', '16:00']] }, monthly: false }],
+};
+
+test('소식지 틀 자료: 일정 내용 · 납부 문구 · 소식 카드 · 카드 표 칸의 금지 문구 · 전화번호는 공개 버튼 검사에 막힌다(칸 이름이 보인다)', () => {
+  const template_data = structuredClone(FAKE_NL);
+  template_data.events[0].note = '가짜 시험 지역 최고 행사';
+  template_data.pay.text = '문의 010-1234-5678';
+  template_data.cards[0].desc = '가짜 시험 합격자 수 1위';
+  template_data.cards[0].table.rows[0][0] = '가짜 시험 지역 최강 반';
+  const hits = publishCheck(postCheckFields({ title: '가짜 시험 소식지', body: '', template: 'newsletter', template_data }));
+  assert.equal(verdict(hits), 'blocked');
+  assert.deepEqual(hits.filter((x) => x.kind !== 'placeholder').map((x) => `${x.kind}:${x.field}`), [
+    'banned:소식지 일정 내용',
+    'privacy:소식지 납부 문구',
+    'banned:소식 카드',
+    'banned:소식 카드 표',
+  ]);
+  // 깨끗한 자료는 통과
+  assert.deepEqual(publishCheck(postCheckFields({ title: '가짜 시험 소식지', body: '', template: 'newsletter', template_data: FAKE_NL })), []);
+});
+
+test('소식지 틀 자료: 배포 검사(빌드 결과 HTML 의 금지 문구)가 한눈에 · 일정 목록 · 소식 카드 안의 글자도 잡는다', () => {
+  const template_data = structuredClone(FAKE_NL);
+  template_data.events[0].title = '가짜 시험 지역 최고 행사';
+  const { body, check } = postToHtml({ template: 'newsletter', template_data, body: '' }, { reserveHref: '/reserve/' });
+  assert.equal(check.kind === 'newsletter' && check.ok, true);
+  assert.ok(body.includes('<p class="post-nl-ag__t">가짜 시험 지역 최고 행사</p>'));
+  const found = rules.find((r) => r.id === 'banned-phrases').check('dist/songdo/notices/221/index.html', body);
+  assert.ok(found.length >= 1, JSON.stringify(found));
+});
