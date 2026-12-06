@@ -12,6 +12,7 @@
  *   - 사생활 보호 모드 등 저장소를 못 쓰면 조용히 건너뛴다(글쓰기는 그대로 된다).
  */
 import type { PostFile, PostImage, PostType } from '../../posts';
+import type { TemplateCode } from '../../post-template';
 
 export interface DraftFields {
   center_id: string | null;
@@ -30,6 +31,9 @@ export interface Draft {
   /** 보관을 시작할 때 서버 글의 updated_at(새 글은 null) */
   baseUpdatedAt: string | null;
   fields: DraftFields;
+  /** 글 틀 · 틀 자료(학급개설안내 반 목록). 이 칸이 생기기 전 보관본에는 없다(없으면 틀 없음). */
+  template?: TemplateCode | null;
+  templateData?: unknown;
   cover: string | null;
   images: PostImage[];
   files: PostFile[];
@@ -93,10 +97,20 @@ type ServerRow = Record<string, unknown>;
 const s = (v: unknown) => (typeof v === 'string' ? v : '');
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a ?? []) === JSON.stringify(b ?? []);
 
+/** 칸 순서와 무관한 JSON(DB jsonb 는 칸 순서를 바꿔 돌려준다) */
+export function stableJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stableJson).join(',')}]`;
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${stableJson(o[k])}`).join(',')}}`;
+  }
+  return JSON.stringify(v ?? null);
+}
+
 /** 보관본을 다시 쓸지 물어볼 만한가: 새 글이면 뭔가 적혀 있을 때, 서버 글이면 내용이 다를 때. */
 export function shouldOffer(draft: Draft, row: ServerRow | null): boolean {
   const f = draft.fields;
-  if (!row) return Boolean(f.title.trim() || f.body.trim() || f.summary.trim() || draft.images.length || draft.files.length);
+  if (!row) return Boolean(f.title.trim() || f.body.trim() || f.summary.trim() || draft.images.length || draft.files.length || draft.template);
   return !(
     f.title === s(row.title) &&
     f.body.replace(/\s+$/, '') === s(row.body).replace(/\s+$/, '') &&
@@ -107,6 +121,7 @@ export function shouldOffer(draft: Draft, row: ServerRow | null): boolean {
     f.consent === (row.consent_confirmed === true) &&
     (draft.cover ?? null) === ((row.cover_url as string | null) ?? null) &&
     sameJson(draft.images.map((i) => [i.url, i.alt]), ((row.images as PostImage[]) ?? []).map((i) => [i.url, i.alt])) &&
-    sameJson(draft.files.map((x) => [x.url, x.name]), ((row.attachments as PostFile[]) ?? []).map((x) => [x.url, x.name]))
+    sameJson(draft.files.map((x) => [x.url, x.name]), ((row.attachments as PostFile[]) ?? []).map((x) => [x.url, x.name])) &&
+    stableJson(draft.templateData ?? null) === stableJson(row.template_data ?? null)
   );
 }

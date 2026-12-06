@@ -407,6 +407,119 @@ async function main() {
       assert.equal(post.consent_confirmed, false);
     });
 
+    // 학급개설안내 틀(editor/classes.ts · src/lib/post-template.ts): 틀 고르기 → 반 목록(더하기 · 순서 · 빼기) → 형식이 틀리면 확인 요청 막힘
+    // → 미리보기(방문자 화면과 같은 코드: 휴대폰 폭 카드 · PC 폭 표) → 임시저장(template · template_data) → 다시 열면 틀은 고정 → 고쳐 확인 요청(template 칸은 보내지 않음)
+    for (const width of [360, 1440]) {
+      await scenario(`${width}px 학급개설안내: 반 목록 입력 · 형식 검사 · 순서 · 미리보기 · 저장 값 · 틀 고정`, async () => {
+        const page = await newPage(width);
+        const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+        await page.goto(`${BASE}/admin/notices/#new`);
+        await page.getByLabel('제목').fill('[가짜] 학급개설안내 입력 시험');
+        assert.equal(await page.locator('[data-class-panel]').count(), 0, '틀을 고르기 전에는 반 목록 없음');
+        assert.deepEqual(await page.getByLabel('글 틀').locator('option').allTextContents(), ['틀 없이 직접 쓰기', '학급개설안내', '일반 공지']);
+        await page.getByLabel('글 틀').selectOption('class_open');
+        const panel = page.locator('[data-class-panel]');
+        await panel.waitFor();
+        assert.equal(await panel.locator('[data-class-row]').count(), 1, '처음 반 1개');
+        assert.equal(await panel.locator('[data-class-problem]').count(), 0, '고치기 전에는 문제 목록을 늘어놓지 않음');
+        await body(page).fill('[가짜] 안내 문장입니다.');
+
+        const row = (n) => panel.locator(`[data-class-row="${n}"]`);
+        const fillRow = async (n, v) => {
+          const r = row(n);
+          await r.locator('[data-class-field="name"]').fill(v.name);
+          await r.locator('[data-class-field="subject"]').selectOption(v.subject);
+          await r.locator('[data-class-field="grade"]').fill(v.grade);
+          for (const d of v.days) await r.locator(`[data-class-day="${d}"]`).check();
+          await r.locator('[data-class-field="start_time"]').fill(v.start);
+          await r.locator('[data-class-field="end_time"]').fill(v.end);
+          if (v.date) await r.locator('[data-class-field="start_date"]').fill(v.date);
+          await r.locator('[data-class-field="desc"]').fill(v.desc);
+        };
+        await fillRow(1, { name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월', '수'], start: '16:00', end: '17:30', date: '2027-06-07', desc: '[가짜] 반 A 설명' });
+        await panel.locator('[data-class-add]').click();
+        assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-focus-key')), '1-name', '더한 반의 이름 칸으로');
+        await fillRow(2, { name: '[가짜] 반 B', subject: '과학', grade: '5학년', days: ['토'], start: '5:30', end: '', date: '', desc: '' });
+        // 틀린 형식은 고쳐 쓰지 않고 알린다
+        const problems = await panel.locator('[data-class-problem]').allTextContents();
+        assert.deepEqual(problems, ['2번째 반 · 대상 학년: "5학년" — 초5 · 중1 형식, 범위는 초5~초6 처럼 씁니다.', '2번째 반 · 시작 시간: "5:30" — 17:30 형식(24시간)으로 씁니다.']);
+        assert.equal(await row(2).locator('[data-class-field="grade"]').inputValue(), '5학년');
+        await fullShot(page, `class-open-problems-${width}.png`);
+        await page.getByRole('button', { name: '확인 요청', exact: true }).click();
+        await page.getByText('반 목록을 고치세요', { exact: false }).waitFor();
+        assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-focus-key')), '1-grade', '첫 문제 칸으로');
+        assert.equal(log.filter((l) => l.method === 'POST' && l.table === 'posts').length, 0, '형식이 틀리면 확인 요청을 보내지 않음');
+        await row(2).locator('[data-class-field="grade"]').fill('초6');
+        await row(2).locator('[data-class-field="start_time"]').fill('10:00');
+        assert.equal(await panel.locator('[data-class-problem]').count(), 0);
+        // 순서: 2번째 반을 위로 → 초점은 옮겨 간 반의 같은 버튼(맨 위라 [위로]가 꺼져 이름 칸)
+        await row(2).locator('[data-class-up]').click();
+        assert.equal(await row(1).locator('[data-class-field="name"]').inputValue(), '[가짜] 반 B');
+        assert.equal(await row(1).locator('[data-class-up]').isDisabled(), true);
+        // 반 더하기 → 빼기
+        await panel.locator('[data-class-add]').click();
+        assert.equal(await panel.locator('[data-class-row]').count(), 3);
+        await row(3).locator('[data-class-drop]').click();
+        assert.equal(await panel.locator('[data-class-row]').count(), 2);
+        await fullShot(page, `class-open-panel-${width}.png`);
+        await checkScreen(page, `학급개설안내 반 목록 ${width}`, width);
+
+        // 미리보기: 방문자 글 페이지와 같은 코드 — 반 정보 표 · 예약 상자, 휴대폰 폭은 반마다 카드
+        await page.getByRole('button', { name: '미리보기' }).click();
+        const frame = page.frameLocator('[data-preview-frame]');
+        await frame.locator('h1', { hasText: '[가짜] 학급개설안내 입력 시험' }).waitFor();
+        await frame.locator('.post-table--classes').waitFor();
+        assert.equal(await frame.locator('.post-table--classes tbody tr').count(), 2);
+        assert.equal(await frame.locator('.post-table--classes tbody th').first().textContent(), '[가짜] 반 B');
+        assert.equal(await frame.locator('.post-cta-box a').getAttribute('href'), '/reserve/?center=songdo&type=test');
+        assert.equal(await frame.locator('[data-f="category"]').textContent(), '학급 안내');
+        if (width >= 768) {
+          await page.locator('[data-preview-width="390px"]').click();
+          await page.waitForTimeout(500);
+          assert.equal(await frame.locator('.post-table--classes').evaluate((t) => getComputedStyle(t).display), 'block', '휴대폰 폭: 반마다 카드');
+          await frame.locator('h2', { hasText: '개설 반' }).scrollIntoViewIfNeeded();
+          await frame.locator('h2', { hasText: '개설 반' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+          await page.screenshot({ path: path.join(OUT, `class-open-preview-phone-${width}.png`) });
+          await page.locator('[data-preview-width="100%"]').click();
+          await page.waitForTimeout(500);
+          assert.equal(await frame.locator('.post-table--classes').evaluate((t) => getComputedStyle(t).display), 'table', 'PC 폭: 표');
+        } else {
+          assert.equal(await frame.locator('.post-table--classes').evaluate((t) => getComputedStyle(t).display), 'block');
+        }
+        await page.waitForTimeout(500);
+        await frame.locator('h2', { hasText: '개설 반' }).evaluate((el) => el.scrollIntoView({ block: 'start' }));
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: path.join(OUT, `class-open-preview-${width}.png`) });
+        await page.getByRole('button', { name: '닫기' }).click();
+
+        // 임시저장: 새 글에 template · template_data 를 함께 보낸다
+        await page.getByRole('button', { name: '임시저장' }).click();
+        await page.getByText('임시저장했습니다.', { exact: false }).waitFor();
+        const sent = log.find((l) => l.method === 'POST' && l.table === 'posts').body;
+        assert.equal(sent.template, 'class_open');
+        assert.equal(sent.type, 'notice');
+        assert.equal(sent.category, null);
+        assert.deepEqual(sent.template_data, {
+          classes: [
+            { name: '[가짜] 반 B', subject: '과학', grade: '초6', days: ['토'], start_time: '10:00', end_time: '', start_date: '', desc: '' },
+            { name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월', '수'], start_time: '16:00', end_time: '17:30', start_date: '2027-06-07', desc: '[가짜] 반 A 설명' },
+          ],
+        });
+
+        // 다시 연 글: 틀은 고정(고르기 칸 없음), 반 목록은 저장된 값
+        await page.locator('[data-template-fixed="class_open"]').waitFor();
+        assert.equal(await page.getByLabel('글 틀').count(), 0);
+        assert.equal(await row(1).locator('[data-class-field="name"]').inputValue(), '[가짜] 반 B');
+        await row(2).locator('[data-class-field="desc"]').fill('[가짜] 고친 설명');
+        await page.getByRole('button', { name: '확인 요청', exact: true }).click();
+        await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+        const patch = log.filter((l) => l.method === 'PATCH' && l.table === 'posts').at(-1).body;
+        assert.equal(Object.hasOwn(patch, 'template'), false, '고칠 때는 template 칸을 보내지 않음(posts_template_lock)');
+        assert.equal(patch.template_data.classes[1].desc, '[가짜] 고친 설명');
+        assert.equal(patch.status, 'pending');
+      });
+    }
+
     await scenario('1440px 글 목록 · 360/1440px 로그인 화면(PC 에서 가운데, 넓게)', async () => {
       const page = await newPage(1440, { height: 900 });
       await mock(page, ref, { admin: MANAGER, tables: { posts: structuredClone(ROWS) } });

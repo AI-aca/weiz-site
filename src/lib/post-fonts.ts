@@ -10,7 +10,8 @@
  * 각 자리의 font-family 는 이 이름을 먼저 쓰고 없으면 원래 글꼴(var(--f-display)·var(--f-body))로 넘어간다.
  * 대체 주소(…/view/)처럼 이 글꼴이 없는 화면도 같은 모양이다. 같은 원본에서 뽑으므로 글자 모양은 공용 조각과 같다.
  */
-import { parseBody, type Block, type Inline } from './post-body.ts';
+import type { Block, Inline } from './post-body.ts';
+import { postBlocks } from './post-template.ts';
 import type { Post, PostSummary } from './posts.ts';
 
 /** 제목·소제목 전용 글꼴 이름(PostArticle 의 font-family 와 같다). */
@@ -32,12 +33,14 @@ function inlineText(nodes: readonly Inline[]): string {
   return nodes.map((n) => (n.t === 'text' || n.t === 'link' ? n.v : n.t === 'strong' ? inlineText(n.c) : '')).join('');
 }
 
-/** 글 페이지에 그려지는 글자를 글꼴별로 나눈다. */
+/** 글 페이지에 그려지는 글자를 글꼴별로 나눈다. 틀 요소(반 정보 표 · 예약 상자, post-template.ts)의 글자도 본문 글자에 든다. */
 export function postGlyphs(
-  post: Pick<Post, 'title' | 'body' | 'images' | 'attachments'>,
+  post: Pick<Post, 'title' | 'body' | 'images' | 'attachments'> & Partial<Pick<Post, 'template' | 'template_data'>>,
   neighbors: readonly (Pick<PostSummary, 'title'> | null)[] = [],
 ): { title: string; text: string } {
-  const { blocks } = parseBody(post.body, post.images);
+  const all = postBlocks({ template: post.template ?? null, template_data: post.template_data ?? null, body: post.body, images: post.images }, { reserveHref: '' }).blocks;
+  const blocks = all.flatMap((b): Block[] => (b.t === 'cta' ? [] : b.t === 'classes' ? [b.table] : [b]));
+  const cta = all.flatMap((b) => (b.t === 'cta' ? [b.title, b.text, b.label] : []));
   const headings = blocks.filter((b): b is Extract<Block, { t: 'h' }> => b.t === 'h');
   const title = [post.title, ...headings.filter((h) => h.level === 2).map((h) => inlineText(h.c))].join(' ');
   const text = [
@@ -52,6 +55,7 @@ export function postGlyphs(
     ),
     ...post.images.map((i) => i.alt),
     ...post.attachments.map((f) => f.name),
+    ...cta,
     ...neighbors.map((n) => n?.title ?? ''),
   ].join(' ');
   return { title, text };

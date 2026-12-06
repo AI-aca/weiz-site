@@ -9,6 +9,7 @@ import { BANNED_PHRASES, findBanned } from '../../src/lib/content-rules.ts';
 import { rules } from './rules.mjs';
 import { BLOCKED_TEXT, CONFIRM_SAVE_TEXT, CONFIRM_TEXT, confirmGate, hitLine, phoneKeys, postCheckFields, publishCheck, sentenceAt, verdict, verdictText } from '../../src/lib/admin/publish-check.ts';
 import { bodyToHtml, tableMarkdown } from '../../src/lib/post-body.ts';
+import { postToHtml } from '../../src/lib/post-template.ts';
 
 const kinds = (hits) => hits.map((x) => x.kind);
 
@@ -125,5 +126,24 @@ test('본문 표: 배포 검사(빌드 결과 HTML 의 금지 문구)가 칸 안
   const { body } = bodyToHtml(tableMarkdown(['단계', '하는 일'], [['가짜 시험', '지역 최고 수업']]));
   assert.match(body, /<td role="cell" data-label="하는 일">지역 최고 수업<\/td>/);
   const found = rules.find((r) => r.id === 'banned-phrases').check('dist/admission/302/index.html', body);
+  assert.equal(found.length, 1, JSON.stringify(found));
+});
+
+const FAKE_CLASS = { name: '[가짜] 반', subject: '수학', grade: '초5', days: ['월'], start_time: '16:00', end_time: '', start_date: '', desc: '' };
+
+test('학급개설안내 틀 자료: 반 이름 · 설명 안의 금지 문구 · 전화번호는 공개 버튼 검사에 막힌다(칸 이름이 보인다)', () => {
+  const template_data = { classes: [{ ...FAKE_CLASS, name: '가짜 시험 지역 최고 반' }, { ...FAKE_CLASS, desc: '문의 010-1234-5678' }] };
+  const hits = publishCheck(postCheckFields({ title: '가짜 시험 글', body: '가짜 시험 본문', template: 'class_open', template_data }));
+  assert.equal(verdict(hits), 'blocked');
+  assert.deepEqual(hits.filter((x) => x.kind !== 'placeholder').map((x) => `${x.kind}:${x.field}`), ['banned:반 이름', 'privacy:반 한 줄 설명']);
+  // 틀이 없는 글이면 template_data 가 있어도 보지 않는다(방문자 화면에 그려지지 않음)
+  const none = publishCheck(postCheckFields({ title: '가짜 시험 글', body: '가짜 시험 본문', template: null, template_data }));
+  assert.deepEqual(none, []);
+});
+
+test('학급개설안내 틀 자료: 배포 검사(빌드 결과 HTML 의 금지 문구)가 반 정보 표 안의 글자도 잡는다', () => {
+  const { body } = postToHtml({ template: 'class_open', template_data: { classes: [{ ...FAKE_CLASS, desc: '가짜 시험 지역 최고 수업' }] }, body: '' }, { reserveHref: '/reserve/' });
+  assert.ok(body.includes('<th scope="row" role="rowheader" data-label="반"><strong>[가짜] 반</strong><br>가짜 시험 지역 최고 수업</th>'), body);
+  const found = rules.find((r) => r.id === 'banned-phrases').check('dist/songdo/notices/211/index.html', body);
   assert.equal(found.length, 1, JSON.stringify(found));
 });

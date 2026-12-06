@@ -69,6 +69,65 @@ export const TABLE_BODY = [
   '표 뒤 문단입니다.',
 ].join('\n');
 
+/**
+ * 학급개설안내(class_open) 틀 시험 글(src/lib/post-template.ts). 반 정보는 모두 지어낸 [가짜] 값이다.
+ * 송도 공지사항, 발행일은 다른 송도 공지보다 앞(센터 메인 공지 칸 최근 3개에 끼지 않게).
+ */
+const fakeClass = (n, fields = {}) => ({
+  name: `[가짜] 반 ${n}`,
+  subject: n % 2 ? '수학' : '과학',
+  grade: n % 3 ? '초5' : '초5~초6',
+  days: n % 2 ? ['월', '수'] : ['토'],
+  start_time: '16:00',
+  end_time: '17:30',
+  start_date: '2027-06-07',
+  desc: `[가짜] ${n}번째 반 한 줄 설명`,
+  ...fields,
+});
+/** 40자(반 이름 한도) 띄어쓰기 없는 낱말 — 360px 카드 · 1440px 표에서 넘치지 않는지 본다. */
+export const LONG_CLASS_NAME = '[가짜]띄어쓰기없이아주길게이어지는반이름으로칸의폭을넘기려는시험용글자입니다';
+export const CLASS_POSTS = [
+  post({
+    id: 211,
+    type: 'notice',
+    center_id: 'songdo',
+    category: null,
+    title: '[가짜] 학급개설안내 반 1개',
+    body: '[가짜] 학급개설안내 시험 글의 안내 문장입니다.\n\n[가짜] 둘째 문단입니다.',
+    template: 'class_open',
+    template_data: { classes: [fakeClass(1)] },
+    published_at: at(4),
+  }),
+  post({
+    id: 212,
+    type: 'notice',
+    center_id: 'songdo',
+    category: null,
+    title: '[가짜] 학급개설안내 반 8개',
+    body: '[가짜] 반 8개 · 긴 반 이름 · 빈 선택 칸(끝 시간 · 개강일 · 한 줄 설명) 시험 글입니다.',
+    template: 'class_open',
+    template_data: {
+      classes: [
+        fakeClass(1, { name: LONG_CLASS_NAME }),
+        fakeClass(2, { end_time: '', start_date: '', desc: '' }),
+        ...[3, 4, 5, 6, 7, 8].map((n) => fakeClass(n)),
+      ],
+    },
+    published_at: at(3),
+  }),
+  post({
+    id: 213,
+    type: 'notice',
+    center_id: 'songdo',
+    category: null,
+    title: '[가짜] 학급개설안내 형식이 틀린 시간',
+    body: '[가짜] 시간 형식이 틀린 틀 자료 — 반 정보 표 없이 본문만 보여야 합니다.',
+    template: 'class_open',
+    template_data: { classes: [fakeClass(1, { start_time: '5시 반' })] },
+    published_at: at(2),
+  }),
+];
+
 export const FAKE_POSTS = [
   post({
     id: 101,
@@ -137,6 +196,7 @@ export const FAKE_POSTS = [
     published_at: at(22),
   }),
   post({ id: 302, type: 'admission', center_id: null, category: '과학고', title: '[가짜] 과학고 입시정보', body: TABLE_BODY, published_at: at(15) }),
+  ...CLASS_POSTS,
 ];
 
 /** 빌드 뒤에 발행된 글(정적 페이지 없음) — 브라우저 가로채기 시험에서만 더한다. */

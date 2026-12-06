@@ -33,6 +33,8 @@ import {
 } from '../../posts';
 import { clearDraft, draftIds, draftKey, loadDraft, saveDraft, shouldOffer, type Draft } from '../editor/draft';
 import { tablePanel } from '../editor/table';
+import { classPanel, type ClassPanel } from '../editor/classes';
+import { TEMPLATES, isTemplateCode, problemLine, templatesFor, validateTemplate, type TemplateCode } from '../../post-template';
 import { imageRef, insertLine, insertLink, normalizeUrl, remapImageRefs, toggleBold, toggleLines, type Edit } from '../editor/format';
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
@@ -287,6 +289,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
           body: restore.fields.body,
           pinned: restore.fields.pinned,
           consent: restore.fields.consent,
+          template: restore.template ?? null,
+          templateData: restore.templateData ?? null,
           cover: restore.cover,
           images: restore.images,
           files: restore.files,
@@ -299,6 +303,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
           body: row ? str(row.body) : '',
           pinned: row?.pinned === true,
           consent: row?.consent_confirmed === true,
+          template: row && isTemplateCode(row.template) ? row.template : null,
+          templateData: row ? (row.template_data ?? null) : null,
           cover: original.cover,
           images: original.images,
           files: original.files,
@@ -409,6 +415,37 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     const titleId = uid('title');
     const title = h('input', { id: titleId, type: 'text', class: 'adm-input', maxlength: 200, value: start.title, 'data-field': 'title', enterkeyhint: 'next' });
     form.append(field('제목', titleId, title, null, true));
+
+    // ── 글 틀(설계안 3절): 새 글에서만 고른다. 저장한 뒤에는 바꿀 수 없다(DB 트리거 posts_template_lock — 원장님 포함).
+    //    고를 수 있는 틀은 자료 모양이 정해진 것만(src/lib/post-template.ts templatesFor). 입시정보(통합)는 틀이 없다(DB posts_template_type_check).
+    let template: TemplateCode | null = start.template;
+    let templateSelect: HTMLSelectElement | null = null;
+    const choices = templatesFor(type);
+    if (!row && choices.length) {
+      const id = uid('template');
+      templateSelect = h(
+        'select',
+        { id, class: 'adm-input', 'data-field': 'template' },
+        h('option', { value: '' }, '틀 없이 직접 쓰기'),
+        choices.map((t) => h('option', { value: t.code }, t.label)),
+      );
+      templateSelect.value = template && choices.some((t) => t.code === template) ? template : '';
+      template = (templateSelect.value || null) as TemplateCode | null;
+      templateSelect.addEventListener('change', () => {
+        template = (templateSelect!.value || null) as TemplateCode | null;
+        syncTemplate();
+      });
+      form.append(field('글 틀', id, templateSelect, '저장한 뒤에는 틀을 바꿀 수 없습니다.'));
+    } else if (template) {
+      form.append(
+        h(
+          'div',
+          { class: 'adm-field', 'data-template-fixed': template },
+          h('p', {}, h('strong', {}, '글 틀'), ` ${TEMPLATES[template].label}`),
+          h('p', { class: 'adm-help' }, '틀은 만든 뒤 바꿀 수 없습니다.'),
+        ),
+      );
+    }
 
     // ── 분류
     let category: HTMLSelectElement | null = null;
@@ -529,6 +566,24 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         h('p', { class: 'adm-help', id: `${bodyId}-help` }, BODY_HELP),
       ),
     );
+
+    // ── 학급개설안내: 반 목록(../editor/classes.ts). 틀을 고르면 보인다.
+    let classes: ClassPanel | null = null;
+    const classSlot = h('div', { 'data-class-slot': '' });
+    form.append(classSlot);
+    function syncTemplate(): void {
+      const wants = template !== null && TEMPLATES[template].data === 'class_open';
+      if (wants && !classes) {
+        classes = classPanel({ initial: start.templateData, onChange: () => changed() });
+        classSlot.replaceChildren(classes.el);
+      } else if (!wants && classes) {
+        classes = null;
+        classSlot.replaceChildren();
+      }
+    }
+    syncTemplate();
+    /** 저장할 틀 자료: 반 목록 틀이면 그 자료, 아니면 null(자료 없는 틀 · 틀 없음) */
+    const templateData = (): Record<string, unknown> | null => (classes ? { ...classes.data() } : null);
 
     // ── 사진 여러 장
     const photos = photoManager({
@@ -771,6 +826,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         pinned: pinned.checked,
         consent: consent.checked,
       },
+      template,
+      templateData: templateData(),
       cover,
       images: photos.images(),
       files,
@@ -857,6 +914,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         published_at: (row && str(row.published_at)) || new Date().toISOString(),
         updated_at: null,
         created_at: null,
+        template,
+        template_data: templateData(),
       };
     }
 
@@ -903,10 +962,17 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (photos.busy()) return fail('사진을 올리는 중입니다. 다 올라간 뒤 다시 누르세요.');
       const needs = needsConsent(category?.value);
       if (next !== 'draft' && needs && !consent.checked) return fail(`${ACTION_LABEL[action]}하려면 확인이 필요합니다: ${CONSENT_LABEL}`, consent);
+      // 틀 자료(반 목록)가 모양에 맞지 않으면 임시저장만 된다. 방문자 화면은 본문만 그리게 되므로 확인 요청 · 공개 전에 고친다.
+      const tcheck = classes?.check();
+      if (next !== 'draft' && tcheck && tcheck.kind === 'class_open' && !tcheck.ok) {
+        const focus = classes?.reveal() ?? null;
+        return fail(`반 목록을 고치세요: ${problemLine(tcheck.problems[0])}${tcheck.problems.length > 1 ? ` 외 ${tcheck.problems.length - 1}건` : ''}`, focus);
+      }
 
       setBusy(true);
       storeNow();
-      if (next === 'published' && (await blocked({ title: t, summary: summary.value, body: bodyArea.value, images: photos.images(), attachments: files }))) return;
+      const tdata = templateData();
+      if (next === 'published' && (await blocked({ title: t, summary: summary.value, body: bodyArea.value, images: photos.images(), attachments: files, template, template_data: tdata }))) return;
       const images = photos.images();
       const payload = {
         type,
@@ -921,8 +987,10 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         pinned: pinned.checked,
         consent_confirmed: needs ? consent.checked : false,
         status: next,
+        template_data: tdata,
       };
-      const result = row ? await updateRow(payload) : await ctx.supabase.from('posts').insert(payload).select('*').single();
+      // 틀은 새 글에서만 보낸다(고칠 때 template 칸을 보내지 않아 트리거 posts_template_lock 과 어긋나지 않는다).
+      const result = row ? await updateRow(payload) : await ctx.supabase.from('posts').insert({ ...payload, template }).select('*').single();
       if (result.error) return fail(`${errorText(result.error)} 쓰던 내용은 이 기기에 남아 있습니다.`);
 
       // 글에서 빠진 옛 파일 · 저장하지 않은 새 파일 정리(실패해도 저장은 끝났다)
@@ -947,6 +1015,10 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (action === 'unpublish' && !window.confirm('내릴까요? 방문자 화면에서 이 글이 빠집니다.')) return;
       if (action === 'publish' && needsConsent(str(row.category)) && row.consent_confirmed !== true) {
         return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${CONSENT_LABEL}`, consent);
+      }
+      if (action === 'publish') {
+        const saved = validateTemplate({ template: isTemplateCode(row.template) ? row.template : null, template_data: row.template_data ?? null });
+        if (saved.kind === 'class_open' && !saved.ok) return fail(`반 목록을 고치세요: ${problemLine(saved.problems[0])}`);
       }
       setBusy(true);
       if (action === 'publish' && (await blocked({ ...row, images: toImages(row.images), attachments: toFiles(row.attachments) }))) return;

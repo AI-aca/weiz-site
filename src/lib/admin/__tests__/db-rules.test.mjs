@@ -76,3 +76,17 @@ test('RLS(can_manage): 운영실은 다른 센터 줄을 고치거나 지울 수
   assert.equal(code(run('posts', 'INSERT', MANAGER, null, post('draft', { center_id: null }))), '42501', '통합 글은 원장님만');
   assert.equal(code(run('posts', 'INSERT', OWNER, null, post('draft', { center_id: null }))), 'ok');
 });
+
+test('글 틀(review-flow.sql 묶음 B): 만든 뒤 바꿀 수 없음(원장님 포함) · 틀 ↔ 영역 · 틀 자료는 객체', () => {
+  const tp = (extra = {}) => post('draft', { type: 'notice', template: 'class_open', template_data: { classes: [] }, ...extra });
+  assert.equal(code(run('posts', 'INSERT', MANAGER, null, tp())), 'ok');
+  assert.equal(code(run('posts', 'INSERT', MANAGER, null, tp({ type: 'story' }))), '23514', 'class_open 은 공지사항만');
+  assert.equal(code(run('posts', 'INSERT', MANAGER, null, tp({ template: 'study_note', type: 'story' }))), 'ok');
+  assert.equal(code(run('posts', 'INSERT', MANAGER, null, tp({ template_data: [1] }))), '23514', '틀 자료는 객체');
+  for (const admin of [MANAGER, OWNER]) {
+    assert.equal(code(run('posts', 'UPDATE', admin, tp(), { template: 'general_notice' })), '42501', '틀 바꾸기');
+    assert.equal(code(run('posts', 'UPDATE', admin, post('draft', { type: 'notice' }), { template: 'class_open' })), '42501', '틀 없는 글에 틀 넣기');
+    assert.equal(code(run('posts', 'UPDATE', admin, tp(), { template: 'class_open', title: '고침' })), 'ok', '같은 틀 값');
+    assert.equal(code(run('posts', 'UPDATE', admin, tp(), { template_data: { classes: [{ name: '반' }] } })), 'ok', '틀 자료는 고칠 수 있다');
+  }
+});

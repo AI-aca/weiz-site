@@ -32,6 +32,7 @@ import { checkFields } from '../resource';
 import { DONE_TEXT, reasonInput as makeReasonInput } from '../review-ui';
 import { updatePostIfSame, updateRowIfSame, type SaveError } from '../save';
 import { CONSENT_LABEL, needsConsent, toPost, type PostType } from '../../posts';
+import { TEMPLATES, problemLine, validateTemplate } from '../../post-template';
 import { eventsConfig, resultsConfig } from './content';
 
 type Row = Record<string, unknown> & { id: string | number };
@@ -227,6 +228,22 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   }
 
   const side = h('div', { class: 'adm-review__side' }, checkBox);
+  // 틀 자료(학급개설안내 반 목록)가 모양에 맞지 않으면 방문자 화면은 본문만 그린다 → 무엇이 맞지 않는지 보이고 공개를 막는다.
+  const post = part === 'post' ? toPost(row) : null;
+  const tcheck = post ? validateTemplate(post) : null;
+  const tbad = tcheck && tcheck.kind === 'class_open' && !tcheck.ok ? tcheck.problems : [];
+  if (post?.template) {
+    side.append(
+      h(
+        'section',
+        { class: 'adm-section', 'aria-labelledby': 'adm-tpl-h', 'data-review-template': tbad.length ? 'bad' : 'ok' },
+        h('h2', { id: 'adm-tpl-h', class: 'adm-h2' }, `글 틀 · ${TEMPLATES[post.template].label}`),
+        tbad.length
+          ? h('div', {}, h('p', {}, `틀 자료에서 맞지 않는 곳 ${tbad.length}건 — 방문자 화면에는 본문만 보입니다. 고쳐서 공개하세요.`), h('ul', { class: 'adm-check-hits' }, tbad.map((p) => h('li', {}, problemLine(p)))))
+          : h('p', { class: 'adm-help' }, '틀 자료 모양이 맞습니다.'),
+      ),
+    );
+  }
   // 운영실이 넣은 원본(post_sources, AI 단계부터 채워짐). 없으면 칸을 만들지 않는다.
   const src = source && !source.error ? (source.data as { input?: unknown; memo?: unknown } | null) : null;
   const input = src && src.input && typeof src.input === 'object' ? Object.entries(src.input as Record<string, unknown>).filter(([, v]) => v !== null && v !== '') : [];
@@ -301,6 +318,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
       checkBox.replaceChildren(checkBox.firstChild as Node, checkList(hits));
       // 문구는 버튼 바로 위(고정 줄 밖)에 보이게 스크롤한다. 걸린 문장 목록은 검사 칸에 그대로 있다.
       if (!gate.pass(hits)) return fail(verdictText(hits));
+      if (tbad.length) return fail(`틀 자료를 고친 뒤 공개하세요: ${problemLine(tbad[0])}`);
       if (part === 'post' && needsConsent(str(row.category)) && row.consent_confirmed !== true) {
         return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${CONSENT_LABEL}`);
       }

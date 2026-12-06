@@ -5,7 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { insertLine, insertLink, normalizeUrl, placedRefs, remapImageRefs, toggleBold, toggleLines } from '../editor/format.ts';
-import { draftKey, shouldOffer, type Draft } from '../editor/draft.ts';
+import { draftKey, shouldOffer, stableJson, type Draft } from '../editor/draft.ts';
+import { classData, classesFrom, emptyClass, moveClass } from '../editor/classes.ts';
 import { TABLE_LIMITS, emptyHeadAt, emptyTable, insertBlock, removeCol, removeRow, resizeTable } from '../editor/table.ts';
 import { parseBody } from '../../post-body.ts';
 import { EVENT_TEXT, RULE_TEXT, postPlan, resultPlan, returnReason, sendsContent, statusPayload } from '../review.ts';
@@ -187,4 +188,31 @@ test('표 넣기: 커서 자리에 앞뒤 빈 줄을 두고 넣는다(줄 가운
   const done = insertBlock('앞 문단\n뒤 문단', 0, md);
   assert.equal(done.value, `${md}\n\n앞 문단\n뒤 문단`);
   assert.deepEqual(parseBody(insertBlock('앞 문단\n뒤 문단', 4, md).value).blocks.map((b) => b.t), ['p', 'table', 'p']);
+});
+
+// ── 학급개설안내 반 목록(editor/classes.ts) ───────────────────────────────
+
+test('반 목록: 저장 값은 앞뒤 빈칸만 빼고 고쳐 쓰지 않음 · 요일은 월~일 순서 · 목록 밖 요일은 남김 · 순서 바꾸기', () => {
+  const rows = [{ ...emptyClass(), name: ' [가짜] 반 ', grade: '5학년', start_time: '5시', days: ['수', '월요일', '월'] }];
+  const d = classData(rows);
+  assert.deepEqual(d.classes[0], { name: '[가짜] 반', subject: '', grade: '5학년', days: ['월', '수', '월요일'], start_time: '5시', end_time: '', start_date: '', desc: '' });
+  assert.deepEqual(classesFrom({ classes: [{ name: 1, days: ['토', 3] }] })[0], { ...emptyClass(), days: ['토'] });
+  assert.deepEqual(classesFrom(null), []);
+  assert.deepEqual(moveClass(['a', 'b', 'c'], 0, 1), ['b', 'a', 'c']);
+  assert.deepEqual(moveClass(['a', 'b', 'c'], 2, -1), ['a', 'c', 'b']);
+  assert.deepEqual(moveClass(['a', 'b'], 0, -1), ['a', 'b'], '끝이면 그대로');
+});
+
+test('기기 임시 보관: 틀 자료는 칸 순서와 무관하게 비교(DB jsonb 가 칸 순서를 바꿈) · 틀만 고른 새 글도 묻는다', () => {
+  const base: Draft = {
+    v: 1, savedAt: 1, baseUpdatedAt: null,
+    fields: { center_id: 'songdo', title: '제목', category: '', summary: '', body: '', pinned: false, consent: false },
+    template: 'class_open', templateData: { classes: [{ name: '반', days: ['월'] }] },
+    cover: null, images: [], files: [], fresh: [],
+  };
+  const row = { id: 1, center_id: 'songdo', title: '제목', category: null, summary: null, body: '', pinned: false, consent_confirmed: false, cover_url: null, images: [], attachments: [], template: 'class_open', template_data: { classes: [{ days: ['월'], name: '반' }] } };
+  assert.equal(stableJson({ b: 1, a: [{ d: 2, c: 1 }] }), stableJson({ a: [{ c: 1, d: 2 }], b: 1 }));
+  assert.equal(shouldOffer(base, row), false, '칸 순서만 다르면 같은 글');
+  assert.equal(shouldOffer({ ...base, templateData: { classes: [{ name: '반 B', days: ['월'] }] } }, row), true);
+  assert.equal(shouldOffer({ ...base, fields: { ...base.fields, title: '' } }, null), true, '틀을 고른 새 글');
 });
