@@ -15,7 +15,11 @@
 --   * 주소 번호 = id (자동 증가, 직접 넣을 수 없음)
 --   * 발행(status = 'published')할 때 published_at 이 비어 있으면 지금 시각이 들어간다(트리거).
 --     수정할 때마다 updated_at 이 지금 시각으로 바뀐다(트리거).
---   * 외부 도구도 행 하나를 insert 하면 글이 된다(센터 관리자 계정의 access token, anon key 사용).
+--   * 외부 도구도 센터 관리자 계정의 access token(anon key)으로 행을 넣을 수 있지만, supabase/review-flow.sql(확인 흐름,
+--     운영 DB 적용됨 2026-12-06) 뒤에는 임시저장(draft)·확인 대기(pending)로만 들어간다. 공개(published)는 통합 관리자만 한다.
+--     상태 값도 review-flow.sql 이 draft/pending/published 로 늘린다(아래 표 정의는 처음 만들 때의 모양).
+--   * **review-flow.sql 을 적용한 DB 에는 이 파일을 다시 실행하지 않는다.** 아래 "grant select on public.posts to anon" 이
+--     방문자 칸 제한(review-flow 묶음 C)을 풀어 돌려보낸 사유 등 내부 칸이 방문자에게 열린다.
 -- =====================================================================
 
 create table if not exists public.posts (
