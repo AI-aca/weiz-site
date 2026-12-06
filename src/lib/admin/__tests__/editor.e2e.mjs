@@ -185,6 +185,7 @@ async function main() {
         assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-table-cell')), 'h-0');
         const heads = ['단계', '시기', '하는 일', '[가짜] 지울 칸'];
         for (const [j, v] of heads.entries()) await panel.locator(`[data-table-cell="h-${j}"]`).fill(v);
+        assert.equal(await panel.locator('.adm-form__error').isHidden(), true, '머리 줄을 다 채우면 안내 문구를 거둔다');
         // 자료 줄 입력칸 이름은 머리 글자를 따른다
         assert.equal(await panel.locator('[data-table-label="0-1"]').textContent(), '시기');
         const cells = [

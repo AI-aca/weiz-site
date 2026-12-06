@@ -102,6 +102,8 @@ export function tablePanel(opts: TablePanelOptions): { el: HTMLElement; open: ()
           v,
           (next) => {
             t.head[j] = next;
+            // 머리 줄을 다 채우면 "머리 줄의 칸을 모두 채우세요" 문구를 거둔다
+            if (emptyHeadAt(t) < 0) error.hidden = true;
             // 자료 줄 입력칸 이름은 머리 글자를 따른다
             for (const l of grid.querySelectorAll<HTMLElement>(`[data-table-label$="-${j}"]:not([data-table-label^="h-"])`)) l.textContent = colLabel(j);
           },
