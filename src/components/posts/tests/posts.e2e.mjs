@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
-import { FAKE_FILES, FAKE_TABLES, LATE_POSTS } from '../../../../verify/fake-data.mjs';
+import { CLASS_POSTS, FAKE_FILES, FAKE_TABLES, LATE_POSTS, LONG_CLASS_NAME } from '../../../../verify/fake-data.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const PORT = Number(process.env.POSTS_PORT ?? 4392);
@@ -110,7 +110,9 @@ test('센터 공지 목록: 통합 공지 포함, 고정 먼저', async () => {
   const { page, errors, context } = await open('/songdo/notices/');
   await page.waitForLoadState('networkidle');
   const rows = await page.locator('[data-list] .prow').allTextContents();
-  assert.equal(rows.length, 3);
+  // 송도 공지 2(201 · 202) + 통합 공지 1(203) + 학급개설안내 틀 시험 글 3(211~213, 발행일이 가장 앞이라 맨 뒤)
+  assert.equal(rows.length, 3 + CLASS_POSTS.length);
+  assert.ok(rows.slice(3).every((r) => r.includes('[가짜] 학급개설안내')), '틀 글도 목록 줄이 깨지지 않음');
   assert.match(rows[0], /고정/);
   assert.ok(rows.some((r) => /통합/.test(r) && r.includes('[가짜] 통합 공지')));
   assert.deepEqual(errors, []);
@@ -454,4 +456,130 @@ test('본문 표: 360px 줄마다 카드 · 1440px 보통 표 · 넘침 없음 �
 test('글 화면 조회는 모두 GET(읽기)만', () => {
   assert.ok(methods.length > 0);
   assert.ok(methods.every((m) => m === 'GET'), `GET 외 요청: ${[...new Set(methods)]}`);
+});
+
+/**
+ * 학급개설안내 틀(src/lib/post-template.ts, 시안 post-tools class-open): 가짜 글 211(반 1개) · 212(반 8개 · 긴 반 이름 · 빈 선택 칸) ·
+ * 213(형식이 틀린 시간 → 본문만). 360px 반마다 카드 · 1440px 표, 넘침 없음, 예약 상자는 지금 예약 길로.
+ * 세 그리기 길이 같은 마크업인지: ① 정적 글(빌드) ② 대체 주소(빌드 뒤 발행, 브라우저) ③ 관리자 미리보기(iframe ?preview=1, 부모가 넘긴 글).
+ */
+async function classMetrics(page) {
+  return page.evaluate(() => {
+    const body = document.querySelector('[data-f="body"]');
+    const t = body.querySelector('.post-table');
+    const cells = t ? [...t.querySelectorAll('th, td')] : [];
+    const box = body.querySelector('.post-cta-box');
+    const btn = box?.querySelector('a');
+    return {
+      scroll: document.documentElement.scrollWidth - innerWidth,
+      tables: body.querySelectorAll('.post-table').length,
+      rows: t ? t.querySelectorAll('tbody tr').length : 0,
+      display: t ? getComputedStyle(t).display : null,
+      overflow: cells
+        .filter((c) => getComputedStyle(c).display !== 'none')
+        .filter((c) => !(c.closest('thead') && c.closest('thead').getBoundingClientRect().height <= 1))
+        .filter((c) => c.scrollWidth > c.clientWidth + 1 || c.getBoundingClientRect().right > body.getBoundingClientRect().right + 1)
+        .map((c) => c.textContent.slice(0, 20)),
+      h2: [...body.querySelectorAll('h2')].map((h) => h.textContent),
+      box: Boolean(box),
+      boxRight: box ? box.getBoundingClientRect().right - body.getBoundingClientRect().right : 0,
+      btnHref: btn?.getAttribute('href') ?? null,
+      btnHeight: btn ? btn.getBoundingClientRect().height : 0,
+      ctaHidden: document.querySelector('[data-f="cta"]').hidden,
+      category: document.querySelector('[data-f="category"]').hidden ? null : document.querySelector('[data-f="category"]').textContent,
+    };
+  });
+}
+
+test('학급개설안내 틀: 반 1개 · 8개(긴 반 이름 · 빈 선택 칸) · 360 카드 · 768 · 1440 표 · 예약 상자 · 형식이 틀리면 본문만', async () => {
+  for (const width of [360, 768, 1440]) {
+    for (const [no, rows] of [[211, 1], [212, 8]]) {
+      const { page, errors, context } = await open(`/songdo/notices/${no}/`, width);
+      const m = await classMetrics(page);
+      assert.ok(m.scroll <= 0, `${no} ${width}: 가로 스크롤 ${m.scroll}px`);
+      assert.equal(m.tables, 1);
+      assert.equal(m.rows, rows);
+      assert.equal(m.display, width < 768 ? 'block' : 'table', '휴대폰은 반마다 카드, 넓은 화면은 표');
+      assert.deepEqual(m.overflow, [], `${no} ${width}: 넘친 칸`);
+      assert.deepEqual(m.h2, ['개설 반']);
+      assert.equal(m.box, true);
+      assert.ok(m.boxRight <= 1);
+      assert.equal(m.btnHref, '/reserve/?center=songdo&type=test', '지금 사이트의 진단 테스트 예약 길');
+      assert.ok(m.btnHeight >= 44, '터치 44px');
+      assert.equal(m.ctaHidden, true, '틀의 예약 상자가 있으면 아래 기본 예약 한 줄은 숨김');
+      assert.equal(m.category, '학급 안내');
+      assert.equal(await page.getByRole('rowheader', { name: no === 212 ? LONG_CLASS_NAME : '[가짜] 반 1' }).count() >= 1, true);
+      await axe(page, `학급개설안내 ${no} ${width}`);
+      await page.screenshot({ path: path.join(SHOTS, `class-open-${no}-${width}.png`), fullPage: true });
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+    // 213: 시간 형식이 틀린 틀 자료 → 반 정보 표 · 예약 상자 없이 본문만, 기본 예약 한 줄은 보인다(화면이 깨지지 않음)
+    const bad = await open('/songdo/notices/213/', width);
+    const b = await classMetrics(bad.page);
+    assert.equal(b.tables, 0);
+    assert.equal(b.box, false);
+    assert.equal(b.ctaHidden, false);
+    assert.ok(b.scroll <= 0);
+    assert.match(await bad.page.locator('[data-f="body"]').textContent(), /본문만 보여야 합니다/);
+    assert.ok(!(await bad.page.content()).includes('5시 반'), '틀린 자료 글자가 화면에 나오지 않음');
+    await bad.page.screenshot({ path: path.join(SHOTS, `class-open-213-bad-${width}.png`), fullPage: true });
+    assert.deepEqual(bad.errors, []);
+    await bad.context.close();
+  }
+});
+
+test('학급개설안내 틀: 세 그리기 길이 같은 마크업 — 정적 글(빌드) = 대체 주소(브라우저) = 관리자 미리보기(iframe)', async () => {
+  const src = CLASS_POSTS.find((p) => p.id === 212);
+  const late = { ...src, id: 219, title: '[가짜] 빌드 뒤 학급개설안내', published_at: '2026-11-29T02:00:00.000Z' };
+  const data = { ...DATA, posts: [...DATA.posts, late] };
+  for (const width of [360, 1440]) {
+    const s = await open('/songdo/notices/212/', width);
+    const staticHtml = (await s.page.locator('[data-f="body"]').innerHTML()).replace(/\n/g, '');
+    const staticGallery = await s.page.locator('[data-f="gallery"]').innerHTML();
+    await s.context.close();
+
+    // ② 대체 주소: 빌드 뒤 발행된 같은 자료의 글
+    const q = await open('/songdo/notices/view/?no=219', width, { data });
+    await q.page.locator('h1', { hasText: '[가짜] 빌드 뒤 학급개설안내' }).waitFor({ timeout: 10_000 });
+    assert.equal(await q.page.locator('[data-f="body"]').innerHTML(), staticHtml, '대체 주소 마크업이 정적 글과 다름');
+    assert.equal(await q.page.locator('[data-f="gallery"]').innerHTML(), staticGallery);
+    assert.equal(await q.page.locator('[data-f="cta"]').isHidden(), true);
+    assert.equal(await q.page.locator('[data-f="category"]').textContent(), '학급 안내');
+    await q.page.screenshot({ path: path.join(SHOTS, `class-open-view-219-${width}.png`), fullPage: true });
+    assert.deepEqual(q.errors, []);
+    await q.context.close();
+
+    // ③ 관리자 미리보기: src/lib/admin/editor/preview.ts 와 같은 방법(같은 사이트 부모 창의 __weizPostPreview + iframe ?preview=1)
+    const p = await open('/songdo/notices/', width);
+    await p.page.evaluate((post) => {
+      window.__weizPostPreview = post;
+      const frame = document.createElement('iframe');
+      frame.src = '/songdo/notices/view/?preview=1';
+      frame.id = 'pv';
+      frame.style.cssText = 'width:100%;height:600px';
+      document.body.append(frame);
+    }, { ...src, id: 0, status: 'draft' });
+    const frame = p.page.frameLocator('#pv');
+    await frame.locator('h1', { hasText: src.title }).waitFor({ timeout: 10_000 });
+    assert.equal(await frame.locator('[data-f="body"]').innerHTML(), staticHtml, '미리보기 마크업이 정적 글과 다름');
+    assert.equal(await frame.locator('[data-f="cta"]').isHidden(), true);
+    assert.deepEqual(p.errors, []);
+    await p.context.close();
+  }
+});
+
+test('학급개설안내 틀: 일부러 틀리게 하면 시험이 잡는다(가짜 자료를 바꾼 글이 같은 마크업 비교에서 실패)', async () => {
+  // 대체 주소에 반 이름 한 글자만 다른 자료를 주면 정적 글 212 와 마크업이 달라야 한다(비교 시험이 헛돌지 않는지 확인).
+  const src = CLASS_POSTS.find((p) => p.id === 212);
+  const changed = structuredClone(src.template_data);
+  changed.classes[3].name = '[가짜] 바뀐 반';
+  const late = { ...src, id: 218, title: '[가짜] 바뀐 학급개설안내', template_data: changed, published_at: '2026-11-29T03:00:00.000Z' };
+  const s = await open('/songdo/notices/212/', 360);
+  const staticHtml = (await s.page.locator('[data-f="body"]').innerHTML()).replace(/\n/g, '');
+  await s.context.close();
+  const q = await open('/songdo/notices/view/?no=218', 360, { data: { ...DATA, posts: [...DATA.posts, late] } });
+  await q.page.locator('h1', { hasText: '[가짜] 바뀐 학급개설안내' }).waitFor({ timeout: 10_000 });
+  assert.notEqual(await q.page.locator('[data-f="body"]').innerHTML(), staticHtml);
+  await q.context.close();
 });

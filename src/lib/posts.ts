@@ -48,6 +48,26 @@ export function scopeAllowed(type: PostType, centerId: string | null): boolean {
   return true;
 }
 
+/**
+ * 글 틀 코드 8종(DB 제약 posts_template_type_check 와 같은 값). 틀 이름 · 영역 · 자료 모양 · 검증 · 그리기는 등록부 post-template.ts 에 있다.
+ * 코드 목록만 여기 두는 까닭: toPost 가 틀 코드를 거를 때 등록부(그리기 코드 포함)를 끌어오지 않게 — 정적 글 페이지 스크립트가 커지지 않는다.
+ */
+export const TEMPLATE_CODES = [
+  'newsletter',
+  'class_open',
+  'event_notice',
+  'general_notice',
+  'result_news',
+  'admission_story',
+  'class_look',
+  'study_note',
+] as const;
+export type TemplateCode = (typeof TEMPLATE_CODES)[number];
+
+export function isTemplateCode(v: unknown): v is TemplateCode {
+  return typeof v === 'string' && (TEMPLATE_CODES as readonly string[]).includes(v);
+}
+
 export interface PostImage {
   url: string;
   alt: string;
@@ -76,6 +96,10 @@ export interface Post {
   published_at: string | null;
   updated_at: string | null;
   created_at: string | null;
+  /** 글 틀(null = 직접 쓰기). 등록부·그리기는 post-template.ts */
+  template: TemplateCode | null;
+  /** 틀 자료(jsonb). 모양 검사는 post-template.ts validateTemplate — 맞지 않으면 본문만 그린다 */
+  template_data: unknown;
 }
 
 /** 목록·카드에 필요한 칸만(본문은 받지 않는다). */
@@ -86,7 +110,7 @@ export type PostSummary = Pick<
 
 export const POST_LIST_COLUMNS = 'id,type,center_id,category,title,summary,cover_url,pinned,published_at';
 export const POST_COLUMNS =
-  'id,type,center_id,category,title,summary,body,cover_url,images,attachments,pinned,status,published_at,updated_at,created_at';
+  'id,type,center_id,category,title,summary,body,cover_url,images,attachments,pinned,status,published_at,updated_at,created_at,template,template_data';
 
 // ── 값 정리(외부 도구가 넣은 값도 안전하게) ──────────────────────
 
@@ -160,6 +184,8 @@ export function toPost(r: Record<string, unknown>): Post {
     status: r.status === 'published' || r.status === 'pending' ? r.status : 'draft',
     updated_at: text(r.updated_at),
     created_at: text(r.created_at),
+    template: isTemplateCode(r.template) ? r.template : null,
+    template_data: r.template_data && typeof r.template_data === 'object' && !Array.isArray(r.template_data) ? r.template_data : null,
   };
 }
 

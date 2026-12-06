@@ -235,3 +235,127 @@ test('본문 표 설명 · 글꼴: 목록 설명에 표 기호가 나오지 않�
   const g = postGlyphs({ title: '제목', body: '| 칸머리 | 둘 |\n| --- | --- |\n| 줄머리 | 칸값 |', images: [], attachments: [] });
   for (const word of ['칸머리', '줄머리', '칸값']) assert.ok(g.text.includes(word), word);
 });
+
+// ── 글 틀(post-template.ts) ──────────────────────────────
+
+test('틀 등록부: 8종 · 영역 짝이 DB 제약(posts_template_type_check)과 같고, 고를 수 있는 틀은 자료 모양이 정해진 것만', async () => {
+  const { TEMPLATES, TEMPLATE_CODES, templatesFor, isTemplateCode } = await import('../post-template.ts');
+  const { readFileSync } = await import('node:fs');
+  assert.equal(TEMPLATE_CODES.length, 8);
+  const sql = readFileSync(new URL('../../../supabase/review-flow.sql', import.meta.url), 'utf8');
+  const notice = /template in \(([^)]*)\) and type = 'notice'/.exec(sql)?.[1].match(/'(\w+)'/g)?.map((s) => s.slice(1, -1));
+  const story = /template in \(([^)]*)\) and type = 'story'/.exec(sql)?.[1].match(/'(\w+)'/g)?.map((s) => s.slice(1, -1));
+  assert.deepEqual(TEMPLATE_CODES.filter((c) => TEMPLATES[c].type === 'notice').sort(), [...(notice ?? [])].sort());
+  assert.deepEqual(TEMPLATE_CODES.filter((c) => TEMPLATES[c].type === 'story').sort(), [...(story ?? [])].sort());
+  assert.deepEqual(templatesFor('notice').map((t) => t.code), ['class_open', 'general_notice']);
+  assert.deepEqual(templatesFor('story').map((t) => t.code), ['admission_story', 'class_look', 'study_note']);
+  assert.deepEqual(templatesFor('admission'), []);
+  for (const c of ['newsletter', 'event_notice', 'result_news'] as const) assert.equal(TEMPLATES[c].data, 'pending');
+  assert.equal(isTemplateCode('class_open'), true);
+  assert.equal(isTemplateCode('toString'), false);
+  assert.equal(isTemplateCode(null), false);
+});
+
+const CLASS = { name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월', '수'], start_time: '16:00', end_time: '17:30', start_date: '2027-06-07', desc: '[가짜] 설명' };
+
+test('학급개설안내 검증: 맞는 자료 · 시간 17:30 형식 · 학년 초5 형식 · 필수 칸 · 고쳐 쓰지 않고 알린다', async () => {
+  const { validateClassOpen, classDate, problemLine } = await import('../post-template.ts');
+  const ok = validateClassOpen({ classes: [CLASS] });
+  assert.equal(ok.kind === 'class_open' && ok.ok, true);
+  const opt = validateClassOpen({ classes: [{ ...CLASS, end_time: '', start_date: '', desc: '' }] });
+  assert.equal(opt.kind === 'class_open' && opt.ok, true, '선택 칸(끝 시간 · 개강일 · 한 줄 설명)은 비어도 된다');
+  const lines = (data: unknown) => {
+    const c = validateClassOpen(data);
+    return c.kind === 'class_open' && !c.ok ? c.problems.map(problemLine) : [];
+  };
+  assert.deepEqual(lines({ classes: [{ ...CLASS, start_time: '5:30' }] }), ['1번째 반 · 시작 시간: "5:30" — 17:30 형식(24시간)으로 씁니다.']);
+  assert.match(lines({ classes: [{ ...CLASS, start_time: '5시 반' }] })[0], /시작 시간/);
+  assert.match(lines({ classes: [{ ...CLASS, end_time: '24:00' }] })[0], /끝 시간/);
+  assert.match(lines({ classes: [{ ...CLASS, end_time: '15:00' }] })[0], /시작 시간보다 늦어야/);
+  assert.match(lines({ classes: [{ ...CLASS, grade: '5학년' }] })[0], /대상 학년: "5학년"/);
+  assert.match(lines({ classes: [{ ...CLASS, grade: '초 5' }] })[0], /대상 학년/);
+  assert.match(lines({ classes: [{ ...CLASS, grade: '초6~초5' }] })[0], /낮은 학년~높은 학년/);
+  assert.equal(lines({ classes: [{ ...CLASS, grade: '초6~중1' }] }).length, 0);
+  assert.match(lines({ classes: [{ ...CLASS, subject: '영어' }] })[0], /과목/);
+  assert.match(lines({ classes: [{ ...CLASS, days: ['월요일'] }] })[0], /요일/);
+  assert.match(lines({ classes: [{ ...CLASS, days: [] }] })[0], /요일: 하나 이상/);
+  assert.match(lines({ classes: [{ ...CLASS, start_date: '2027-02-30' }] })[0], /개강일/);
+  assert.match(lines({ classes: [{ ...CLASS, name: '' }] })[0], /반 이름: 비어 있습니다/);
+  assert.match(lines({ classes: [{ ...CLASS, name: 'ㄱ'.repeat(41) }] })[0], /40자/);
+  assert.deepEqual(lines({ classes: [] }), ['반을 하나 이상 넣으세요.']);
+  assert.deepEqual(lines(null), ['틀 자료가 없습니다. 반을 하나 이상 넣으세요.']);
+  assert.match(lines({ classes: Array.from({ length: 21 }, () => CLASS) })[0], /20개까지/);
+  assert.match(lines({ classes: [{ ...CLASS, start_time: 1730 }] }).join(' '), /글자가 아닙니다/);
+  assert.equal(classDate('2027-06-07'), '6월 7일(월)');
+  assert.equal(classDate('2027-06-12'), '6월 12일(토)');
+  assert.equal(classDate('2027-6-7'), null);
+});
+
+test('틀 그리기: 학급개설안내 → 본문 + 개설 반 표(첫 칸 반 이름 · 설명) + 예약 상자, 기본 예약 한 줄은 숨김', async () => {
+  const { postToHtml, postBlocks } = await import('../post-template.ts');
+  const post = { template: 'class_open' as const, template_data: { classes: [CLASS, { ...CLASS, name: '[가짜] 반 B', end_time: '', start_date: '', desc: '' }] }, body: '[가짜] 안내 문장', images: [] };
+  const r = postBlocks(post, { reserveHref: '/reserve/?center=songdo&type=test' });
+  assert.deepEqual(r.blocks.map((b) => b.t), ['p', 'h', 'classes', 'cta']);
+  assert.ok(postToHtml(post, { reserveHref: '/r/' }).body.includes('<table class="post-table post-table--classes" role="table">'));
+  const html = postToHtml(post, { reserveHref: '/reserve/?center=songdo&type=test' });
+  assert.equal(html.cta, true);
+  assert.ok(html.body.includes('<h2>개설 반</h2>'));
+  assert.ok(html.body.includes('<th scope="row" role="rowheader" data-label="반"><strong>[가짜] 반 A</strong><br>[가짜] 설명</th>'));
+  assert.ok(html.body.includes('<td role="cell" data-label="과목 · 대상">수학 · 초5</td>'));
+  assert.ok(html.body.includes('<td role="cell" data-label="요일">월 · 수</td>'));
+  assert.ok(html.body.includes('<td role="cell" data-label="시간">16:00–17:30</td>'));
+  assert.ok(html.body.includes('<td role="cell" data-label="개강일">6월 7일(월)</td>'));
+  assert.ok(html.body.includes('<th scope="row" role="rowheader" data-label="반"><strong>[가짜] 반 B</strong></th>'), '설명이 없으면 줄바꿈 없음');
+  assert.ok(html.body.includes('<td role="cell" data-label="시간">16:00</td><td role="cell" data-label="개강일"></td>'), '빈 선택 칸은 빈 칸(카드에서는 줄을 만들지 않음)');
+  assert.ok(html.body.endsWith('<a class="post-cta-box__btn" href="/reserve/?center=songdo&amp;type=test">진단 테스트 예약 <span aria-hidden="true">→</span></a></div>'));
+});
+
+test('틀 그리기: 모양이 틀리면 본문만(화면을 깨뜨리지 않음) · 틀 없음 · 자료 없는 틀 · 등록만 한 틀은 지금 글 모양', async () => {
+  const { postToHtml } = await import('../post-template.ts');
+  const { bodyToHtml } = await import('../post-body.ts');
+  const body = '[가짜] 본문\n\n| a | b |\n| --- | --- |\n| 1 | 2 |';
+  const plain = bodyToHtml(body).body;
+  const opts = { reserveHref: '/reserve/' };
+  const bad = postToHtml({ template: 'class_open', template_data: { classes: [{ ...CLASS, start_time: '5시 반' }] }, body }, opts);
+  assert.equal(bad.body, plain);
+  assert.equal(bad.cta, false);
+  assert.equal(bad.check.kind === 'class_open' && !bad.check.ok && bad.check.problems.length, 1);
+  assert.equal(postToHtml({ template: 'class_open', template_data: 'x', body }, opts).body, plain);
+  for (const template of [null, 'general_notice', 'study_note', 'newsletter', 'event_notice', 'result_news'] as const) {
+    const r = postToHtml({ template, template_data: { classes: [CLASS] }, body }, opts);
+    assert.equal(r.body, plain, String(template));
+    assert.equal(r.cta, false);
+  }
+});
+
+test('틀 그리기: 반 이름 · 설명의 태그는 글자로(이스케이프) · toPost 가 틀 칸을 받는다(모르는 틀 코드는 null)', async () => {
+  const { postToHtml } = await import('../post-template.ts');
+  const html = postToHtml({ template: 'class_open', template_data: { classes: [{ ...CLASS, name: '<img src=x onerror=1>', desc: '"a"&b' }] }, body: '' }, { reserveHref: '/r/?a="1"' }).body;
+  assert.ok(!html.includes('<img'));
+  assert.ok(html.includes('&lt;img src=x onerror=1&gt;</strong><br>&quot;a&quot;&amp;b'));
+  assert.ok(html.includes('href="/r/?a=&quot;1&quot;"'));
+  const p = toPost({ id: 1, type: 'notice', title: 't', template: 'class_open', template_data: { classes: [] } });
+  assert.equal(p.template, 'class_open');
+  assert.deepEqual(p.template_data, { classes: [] });
+  const q = toPost({ id: 1, type: 'notice', title: 't', template: 'nope', template_data: [1] });
+  assert.equal(q.template, null);
+  assert.equal(q.template_data, null);
+});
+
+test('틀 글꼴 · 목록 설명: 반 정보 · 예약 상자 글자가 글 페이지 글꼴에 들고, 설명은 지금 규칙(요약 → 본문)대로', async () => {
+  const { postGlyphs } = await import('../post-fonts.ts');
+  const g = postGlyphs({ title: '제목', body: '', images: [], attachments: [], template: 'class_open', template_data: { classes: [{ ...CLASS, name: '반이름글자' }] } });
+  for (const word of ['반이름글자', '개강일', '6월', '진단', '회원가입']) assert.ok(g.text.includes(word), word);
+  assert.ok(g.title.includes('개설 반'), '소제목(개설 반)은 제목 글꼴');
+  assert.equal(postDescription({ summary: null, body: '[가짜] 안내' }), '[가짜] 안내');
+});
+
+test('자동 검사 칸: 틀 자료 안의 글자(반 이름 · 설명 · 과목 · 학년)도 공개 버튼 검사 대상', async () => {
+  const { templateTexts } = await import('../post-template.ts');
+  const t = templateTexts({ template: 'class_open', template_data: { classes: [{ ...CLASS, name: '반 가', desc: '설명 가' }, { name: '반 나', start_time: 7 }] } });
+  assert.deepEqual(t.map((x) => x.label), ['반 이름', '반 한 줄 설명', '반 과목 · 학년']);
+  assert.equal(t[0].text, '반 가\n반 나');
+  assert.equal(t[1].text, '설명 가');
+  assert.deepEqual(templateTexts({ template: 'general_notice', template_data: null }), []);
+  assert.deepEqual(templateTexts({ template: null, template_data: { classes: [CLASS] } }), []);
+});

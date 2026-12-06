@@ -70,6 +70,8 @@ export const SHARED = [
   // 글(posts) 공용 규칙·조회·본문 렌더러와 공용 틀 — 통합·센터·관리자가 함께 쓴다
   /^src\/lib\/posts(-build|-data)?\.ts$/,
   /^src\/lib\/post-body\.ts$/,
+  // 글 틀 등록부 · 틀 공통 그리기 — 빌드 글 페이지 · 대체 주소 · 관리자 미리보기 · 공개 버튼 검사가 함께 쓴다
+  /^src\/lib\/post-template\.ts$/,
   /^src\/components\/posts\//,
   // 금지 문구 목록 — 배포 검사(scripts/check/rules.mjs)와 관리자 화면의 공개 버튼 검사가 함께 쓴다(설계안 T9)
   /^src\/lib\/content-rules\.ts$/,
