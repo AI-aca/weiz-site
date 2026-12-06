@@ -17,6 +17,9 @@
  * 같은 해석 결과(parseBody)를 빌드(bodyToHtml, 문자열 이스케이프)와 브라우저(renderBody, textContent)가 그린다.
  */
 import { safeUrl, type PostImage } from './posts.ts';
+import { splitTableRow, tableSpans } from './body-table.ts';
+
+export { isTableLine, isTableSeparator, splitTableRow, tableSpans } from './body-table.ts';
 
 export type Inline =
   | { t: 'text'; v: string }
@@ -80,24 +83,7 @@ export function inlineText(nodes: readonly Inline[]): string {
 
 // ── 표 ───────────────────────────────────────────────
 
-/** | 로 시작하는 줄인가(표 줄 후보) */
-export const isTableLine = (line: string): boolean => line.trim().startsWith('|');
-
-/** 표 한 줄을 칸 글자로 나눈다. 앞뒤 | 는 떼고, \| 는 칸 안의 | 글자다. */
-export function splitTableRow(line: string): string[] {
-  let s = line.trim();
-  if (s.startsWith('|')) s = s.slice(1);
-  if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
-  return s.split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, '|').trim());
-}
-
-const SEPARATOR_CELL = /^:?-+:?$/;
-/** 나눔 줄(| --- | --- |)인가. 칸 수가 머리 줄과 같아야 한다. */
-export function isTableSeparator(line: string, columns: number): boolean {
-  if (!isTableLine(line)) return false;
-  const cells = splitTableRow(line);
-  return cells.length === columns && cells.every((c) => SEPARATOR_CELL.test(c));
-}
+// 표 줄 판정(isTableLine · splitTableRow · isTableSeparator · tableSpans)은 body-table.ts 한 곳.
 
 /** 칸 글자 하나를 표 줄에 넣을 모양으로: 줄바꿈은 빈칸, | 는 \| */
 function tableCell(text: string): string {
@@ -116,8 +102,13 @@ export interface TableText {
   rows: string[][];
 }
 
-/** 본문 글자에서 at 자리(커서)가 든 표의 범위와 칸 글자. 표 안이 아니면 null. 관리자 표 고치기가 쓴다. */
-export function tableAt(src: string, at: number): (TableText & { start: number; end: number }) | null {
+/**
+ * 본문 글자에서 at 자리(커서)가 든 표의 범위와 칸 글자. 표 안이 아니면 null. 관리자 표 고치기가 쓴다.
+ * 표를 찾는 규칙은 본문 해석(parseBody)과 같다(tableSpans) — 바로 위가 | 로 시작하는 글줄이어도 방문자 화면에서 표이면 찾는다.
+ * 자료 줄의 칸이 머리 줄보다 많으면 그 칸 글자를 버리지 않고 rows 에 그대로 둔다(extra: 넘친 칸이 있는 줄 수).
+ * 방문자 화면에는 넘친 칸이 보이지 않지만, 고칠 때 확인 없이 지우지 않기 위해서다(2026-12-07 채점 R4).
+ */
+export function tableAt(src: string, at: number): (TableText & { start: number; end: number; extra: number }) | null {
   const lines = src.split('\n');
   const starts: number[] = [];
   let pos = 0;
@@ -128,15 +119,13 @@ export function tableAt(src: string, at: number): (TableText & { start: number; 
   // 커서가 든 줄(줄 끝, 줄바꿈 바로 앞도 그 줄)
   let cursorLine = 0;
   while (cursorLine < lines.length - 1 && at > starts[cursorLine] + lines[cursorLine].length) cursorLine += 1;
-  if (!isTableLine(lines[cursorLine] ?? '')) return null;
-  let first = cursorLine;
-  while (first > 0 && isTableLine(lines[first - 1])) first -= 1;
-  let last = cursorLine;
-  while (last < lines.length - 1 && isTableLine(lines[last + 1])) last += 1;
-  const head = splitTableRow(lines[first]);
-  if (first + 1 > last || !isTableSeparator(lines[first + 1], head.length)) return null;
-  const rows = lines.slice(first + 2, last + 1).map((l) => fit(splitTableRow(l), head.length, ''));
-  return { head, rows, start: starts[first], end: starts[last] + lines[last].length };
+  const span = tableSpans(lines).find((sp) => sp.head <= cursorLine && cursorLine <= sp.end);
+  if (!span) return null;
+  const head = splitTableRow(lines[span.head]);
+  const raw = lines.slice(span.head + 2, span.end + 1).map(splitTableRow);
+  const extra = raw.filter((r) => r.length > head.length && r.slice(head.length).some((c) => c !== '')).length;
+  const rows = raw.map((r) => (r.length > head.length && r.slice(head.length).some((c) => c !== '') ? r : fit(r, head.length, '')));
+  return { head, rows, start: starts[span.head], end: starts[span.end] + lines[span.end].length, extra };
 }
 
 function fit<T>(cells: T[], n: number, empty: T): T[] {
@@ -181,6 +170,8 @@ export function parseBody(src: string | null | undefined, images: readonly PostI
   };
 
   const lines = (src ?? '').replace(/\r\n?/g, '\n').split('\n');
+  // 표 범위는 관리자 표 고치기(tableAt) · 목록 설명(plainText)과 같은 함수로 찾는다(body-table.ts).
+  const spans = new Map(tableSpans(lines).map((sp) => [sp.head, sp.end]));
   for (let i = 0; i < lines.length; i += 1) {
     const raw = lines[i];
     const line = raw.trim();
@@ -189,20 +180,14 @@ export function parseBody(src: string | null | undefined, images: readonly PostI
       continue;
     }
     // 표: 머리 줄 + 나눔 줄이 있어야 표다(없으면 아래로 내려가 글자로 보인다).
-    if (isTableLine(line)) {
+    const tableEnd = spans.get(i);
+    if (tableEnd !== undefined) {
+      flush();
       const headCells = splitTableRow(line);
-      if (i + 1 < lines.length && isTableSeparator(lines[i + 1], headCells.length)) {
-        flush();
-        const rows: Inline[][][] = [];
-        i += 2;
-        while (i < lines.length && isTableLine(lines[i])) {
-          rows.push(fit(splitTableRow(lines[i]), headCells.length, '').map(parseInline));
-          i += 1;
-        }
-        i -= 1;
-        blocks.push({ t: 'table', head: headCells.map(parseInline), rows });
-        continue;
-      }
+      const rows = lines.slice(i + 2, tableEnd + 1).map((l) => fit(splitTableRow(l), headCells.length, '').map(parseInline));
+      blocks.push({ t: 'table', head: headCells.map(parseInline), rows });
+      i = tableEnd;
+      continue;
     }
     const heading = HEADING.exec(line);
     if (heading) {
