@@ -9,6 +9,9 @@
  *   [글자](https://…) 링크 (http·https 만. 그냥 적은 주소도 링크가 된다)
  *   ![설명](https://…) 그 줄에 이미지 (http·https 만. 본문 이미지와 같은 주소면 그 이미지를 이 자리에 둔다)
  *   [이미지 2]        그 줄에 "본문 이미지" 2번째 장 (images 칸)
+ *   | 머리 | 머리 |      표: 첫 줄은 머리 줄, 둘째 줄은 나눔 줄(| --- | --- |), 그 아래 줄마다 자료 줄.
+ *   | --- | --- |      칸 병합 없음. 칸 안에서는 굵게·링크만. 칸 글자의 | 는 \| 로 적는다.
+ *   | 값 | 값 |        자료 줄의 칸 수는 머리 줄에 맞춘다(모자라면 빈 칸, 넘치면 버림). 나눔 줄이 없으면 표가 아니라 글자다.
  *
  * 평범한 글자만 넣어도 문단·줄바꿈 그대로 읽힌다. 본문에 넣지 않은 본문 이미지는 본문 아래에 순서대로 붙는다.
  * 같은 해석 결과(parseBody)를 빌드(bodyToHtml, 문자열 이스케이프)와 브라우저(renderBody, textContent)가 그린다.
@@ -25,7 +28,9 @@ export type Block =
   | { t: 'p'; c: Inline[] }
   | { t: 'h'; level: 2 | 3; c: Inline[] }
   | { t: 'list'; ordered: boolean; items: Inline[][] }
-  | { t: 'img'; src: string; alt: string; width?: number; height?: number };
+  | { t: 'img'; src: string; alt: string; width?: number; height?: number }
+  /** 머리 줄 1줄 + 자료 줄. 모든 줄의 칸 수는 head.length 와 같다. */
+  | { t: 'table'; head: Inline[][]; rows: Inline[][][] };
 
 const URL_IN_TEXT = /https?:\/\/[^\s<>"']+/;
 /** 문장 끝 구두점은 주소에서 뺀다. */
@@ -68,6 +73,76 @@ export function parseInline(src: string): Inline[] {
   return out;
 }
 
+/** 굵게·링크를 뺀 글자만(표 머리 글자를 카드의 "머리 글자:" 로 쓸 때) */
+export function inlineText(nodes: readonly Inline[]): string {
+  return nodes.map((n) => (n.t === 'text' || n.t === 'link' ? n.v : n.t === 'strong' ? inlineText(n.c) : ' ')).join('');
+}
+
+// ── 표 ───────────────────────────────────────────────
+
+/** | 로 시작하는 줄인가(표 줄 후보) */
+export const isTableLine = (line: string): boolean => line.trim().startsWith('|');
+
+/** 표 한 줄을 칸 글자로 나눈다. 앞뒤 | 는 떼고, \| 는 칸 안의 | 글자다. */
+export function splitTableRow(line: string): string[] {
+  let s = line.trim();
+  if (s.startsWith('|')) s = s.slice(1);
+  if (s.endsWith('|') && !s.endsWith('\\|')) s = s.slice(0, -1);
+  return s.split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, '|').trim());
+}
+
+const SEPARATOR_CELL = /^:?-+:?$/;
+/** 나눔 줄(| --- | --- |)인가. 칸 수가 머리 줄과 같아야 한다. */
+export function isTableSeparator(line: string, columns: number): boolean {
+  if (!isTableLine(line)) return false;
+  const cells = splitTableRow(line);
+  return cells.length === columns && cells.every((c) => SEPARATOR_CELL.test(c));
+}
+
+/** 칸 글자 하나를 표 줄에 넣을 모양으로: 줄바꿈은 빈칸, | 는 \| */
+function tableCell(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().replace(/\|/g, '\\|');
+}
+
+/** 머리 줄 + 자료 줄을 본문 표 글자로(관리자 표 넣기가 쓴다). 칸 수는 머리 줄에 맞춘다. */
+export function tableMarkdown(head: readonly string[], rows: readonly (readonly string[])[]): string {
+  const n = Math.max(1, head.length);
+  const line = (cells: readonly string[]) => `| ${Array.from({ length: n }, (_, i) => tableCell(cells[i] ?? '')).join(' | ')} |`;
+  return [line(head), line(Array.from({ length: n }, () => '---')), ...rows.map(line)].join('\n');
+}
+
+export interface TableText {
+  head: string[];
+  rows: string[][];
+}
+
+/** 본문 글자에서 at 자리(커서)가 든 표의 범위와 칸 글자. 표 안이 아니면 null. 관리자 표 고치기가 쓴다. */
+export function tableAt(src: string, at: number): (TableText & { start: number; end: number }) | null {
+  const lines = src.split('\n');
+  const starts: number[] = [];
+  let pos = 0;
+  for (const l of lines) {
+    starts.push(pos);
+    pos += l.length + 1;
+  }
+  // 커서가 든 줄(줄 끝, 줄바꿈 바로 앞도 그 줄)
+  let cursorLine = 0;
+  while (cursorLine < lines.length - 1 && at > starts[cursorLine] + lines[cursorLine].length) cursorLine += 1;
+  if (!isTableLine(lines[cursorLine] ?? '')) return null;
+  let first = cursorLine;
+  while (first > 0 && isTableLine(lines[first - 1])) first -= 1;
+  let last = cursorLine;
+  while (last < lines.length - 1 && isTableLine(lines[last + 1])) last += 1;
+  const head = splitTableRow(lines[first]);
+  if (first + 1 > last || !isTableSeparator(lines[first + 1], head.length)) return null;
+  const rows = lines.slice(first + 2, last + 1).map((l) => fit(splitTableRow(l), head.length, ''));
+  return { head, rows, start: starts[first], end: starts[last] + lines[last].length };
+}
+
+function fit<T>(cells: T[], n: number, empty: T): T[] {
+  return Array.from({ length: n }, (_, i) => cells[i] ?? empty);
+}
+
 export interface ParsedBody {
   blocks: Block[];
   /** 본문 안에 놓인 본문 이미지(images 칸)의 번호(0부터) */
@@ -105,11 +180,29 @@ export function parseBody(src: string | null | undefined, images: readonly PostI
     flushList();
   };
 
-  for (const raw of (src ?? '').replace(/\r\n?/g, '\n').split('\n')) {
+  const lines = (src ?? '').replace(/\r\n?/g, '\n').split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    const raw = lines[i];
     const line = raw.trim();
     if (line === '') {
       flush();
       continue;
+    }
+    // 표: 머리 줄 + 나눔 줄이 있어야 표다(없으면 아래로 내려가 글자로 보인다).
+    if (isTableLine(line)) {
+      const headCells = splitTableRow(line);
+      if (i + 1 < lines.length && isTableSeparator(lines[i + 1], headCells.length)) {
+        flush();
+        const rows: Inline[][][] = [];
+        i += 2;
+        while (i < lines.length && isTableLine(lines[i])) {
+          rows.push(fit(splitTableRow(lines[i]), headCells.length, '').map(parseInline));
+          i += 1;
+        }
+        i -= 1;
+        blocks.push({ t: 'table', head: headCells.map(parseInline), rows });
+        continue;
+      }
     }
     const heading = HEADING.exec(line);
     if (heading) {
@@ -195,6 +288,29 @@ export function figureHtml(img: { src: string; alt: string; width?: number; heig
   return `<figure class="post-figure"><img src="${escapeHtml(img.src)}" alt="${escapeHtml(img.alt)}"${size} loading="lazy" decoding="async">${caption}</figure>`;
 }
 
+/**
+ * 표: 넓은 화면은 보통 표, 휴대폰은 줄마다 카드(CSS 만, PostArticle.astro). 첫 칸은 줄 머리(카드 제목),
+ * 나머지 칸은 data-label(머리 글자)을 카드에서 "머리 글자: 값"으로 보인다.
+ * 카드 모양(display: block)에서도 화면 읽기 도구가 표·머리 관계를 읽도록 role 을 함께 적는다.
+ */
+export function tableHtml(b: Extract<Block, { t: 'table' }>): string {
+  const labels = b.head.map((c) => escapeHtml(inlineText(c).replace(/\s+/g, ' ').trim()));
+  const head = b.head.map((c) => `<th scope="col" role="columnheader">${inlineHtml(c)}</th>`).join('');
+  const rows = b.rows
+    .map(
+      (r) =>
+        `<tr role="row">${r
+          .map((c, i) =>
+            i === 0
+              ? `<th scope="row" role="rowheader" data-label="${labels[i]}">${inlineHtml(c)}</th>`
+              : `<td role="cell" data-label="${labels[i]}">${inlineHtml(c)}</td>`,
+          )
+          .join('')}</tr>`,
+    )
+    .join('');
+  return `<table class="post-table" role="table"><thead role="rowgroup"><tr role="row">${head}</tr></thead><tbody role="rowgroup">${rows}</tbody></table>`;
+}
+
 export function blocksToHtml(blocks: readonly Block[]): string {
   return blocks
     .map((b) => {
@@ -209,6 +325,8 @@ export function blocksToHtml(blocks: readonly Block[]): string {
         }
         case 'img':
           return figureHtml(b);
+        case 'table':
+          return tableHtml(b);
       }
     })
     .join('\n');
@@ -266,9 +384,42 @@ export function figureDom(doc: Document, img: { src: string; alt: string; width?
   return figure;
 }
 
+/** tableHtml 과 같은 모양(브라우저, textContent 만) */
+export function tableDom(doc: Document, b: Extract<Block, { t: 'table' }>): HTMLElement {
+  const labels = b.head.map((c) => inlineText(c).replace(/\s+/g, ' ').trim());
+  const el = (tag: string, attrs: Record<string, string>) => {
+    const e = doc.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    return e;
+  };
+  const table = el('table', { class: 'post-table', role: 'table' });
+  const thead = el('thead', { role: 'rowgroup' });
+  const headRow = el('tr', { role: 'row' });
+  for (const c of b.head) {
+    const th = el('th', { scope: 'col', role: 'columnheader' });
+    inlineDom(doc, th, c);
+    headRow.append(th);
+  }
+  thead.append(headRow);
+  const tbody = el('tbody', { role: 'rowgroup' });
+  for (const r of b.rows) {
+    const tr = el('tr', { role: 'row' });
+    r.forEach((c, i) => {
+      const cell =
+        i === 0 ? el('th', { scope: 'row', role: 'rowheader', 'data-label': labels[i] }) : el('td', { role: 'cell', 'data-label': labels[i] });
+      inlineDom(doc, cell, c);
+      tr.append(cell);
+    });
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  return table;
+}
+
 export function blocksDom(doc: Document, blocks: readonly Block[]): HTMLElement[] {
   return blocks.map((b) => {
     if (b.t === 'img') return figureDom(doc, b);
+    if (b.t === 'table') return tableDom(doc, b);
     if (b.t === 'list') {
       const list = doc.createElement(b.ordered ? 'ol' : 'ul');
       for (const item of b.items) {

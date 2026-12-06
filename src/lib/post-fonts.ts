@@ -41,7 +41,15 @@ export function postGlyphs(
   const headings = blocks.filter((b): b is Extract<Block, { t: 'h' }> => b.t === 'h');
   const title = [post.title, ...headings.filter((h) => h.level === 2).map((h) => inlineText(h.c))].join(' ');
   const text = [
-    ...blocks.map((b) => (b.t === 'img' ? b.alt : b.t === 'list' ? b.items.map(inlineText).join(' ') : inlineText(b.c))),
+    ...blocks.map((b) =>
+      b.t === 'img'
+        ? b.alt
+        : b.t === 'list'
+          ? b.items.map(inlineText).join(' ')
+          : b.t === 'table'
+            ? [b.head, ...b.rows].flat().map(inlineText).join(' ')
+            : inlineText(b.c),
+    ),
     ...post.images.map((i) => i.alt),
     ...post.attachments.map((f) => f.name),
     ...neighbors.map((n) => n?.title ?? ''),

@@ -404,6 +404,134 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     color: var(--c-muted);
   }
 
+  /*
+   * 본문 표(post-body.ts tableHtml, 시안 post-tools admission-b): 휴대폰은 줄마다 카드, 768px 이상은 보통 표. 자바스크립트 없음.
+   * 카드: 첫 칸(줄 머리)이 카드 제목, 나머지 칸은 "머리 글자  값"(data-label). 머리 줄은 화면에서만 숨긴다(화면 읽기 도구는 읽음).
+   */
+  .post-body :global(.post-table) {
+    display: block;
+    width: 100%;
+    margin-top: 24px;
+    border-top: 2px solid var(--c-ink);
+    border-collapse: collapse;
+    font-size: 14px;
+    line-height: 1.6;
+    word-break: keep-all;
+  }
+
+  .post-body :global(h2 + .post-table),
+  .post-body :global(h3 + .post-table) {
+    margin-top: 16px;
+  }
+
+  .post-body :global(.post-table + *) {
+    margin-top: 24px;
+  }
+
+  .post-body :global(.post-table thead) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .post-body :global(.post-table tbody),
+  .post-body :global(.post-table tr),
+  .post-body :global(.post-table th),
+  .post-body :global(.post-table td) {
+    display: block;
+    text-align: left;
+  }
+
+  .post-body :global(.post-table tbody tr) {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  .post-body :global(.post-table tbody th) {
+    padding-bottom: 6px;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--c-ink);
+  }
+
+  /* 칸 안에 굵게·링크가 섞여도 한 덩어리로 흐르게 grid 대신 float(머리 글자 72px + 간격 8px) */
+  .post-body :global(.post-table td) {
+    display: flow-root;
+    padding: 3px 0 3px 80px;
+  }
+
+  .post-body :global(.post-table td::before) {
+    content: attr(data-label);
+    float: left;
+    width: 72px;
+    margin-left: -80px;
+    font-size: 13px;
+    color: var(--c-muted);
+  }
+
+  /* 빈 칸은 카드에서 줄을 만들지 않는다(표에서는 빈 칸으로 남는다) */
+  .post-body :global(.post-table td:empty),
+  .post-body :global(.post-table tbody th:empty) {
+    display: none;
+  }
+
+  @media (min-width: 768px) {
+    .post-body :global(.post-table) {
+      display: table;
+      font-size: 15px;
+    }
+
+    .post-body :global(.post-table thead) {
+      position: static;
+      display: table-header-group;
+      width: auto;
+      height: auto;
+      overflow: visible;
+      clip-path: none;
+      white-space: normal;
+    }
+
+    .post-body :global(.post-table tbody) {
+      display: table-row-group;
+    }
+
+    .post-body :global(.post-table tr),
+    .post-body :global(.post-table tbody tr) {
+      display: table-row;
+      padding: 0;
+      border-bottom: 0;
+    }
+
+    .post-body :global(.post-table th),
+    .post-body :global(.post-table td),
+    .post-body :global(.post-table td:empty),
+    .post-body :global(.post-table tbody th),
+    .post-body :global(.post-table tbody th:empty) {
+      display: table-cell;
+      padding: 10px;
+      border-bottom: 1px solid var(--c-line);
+      vertical-align: top;
+      font-size: inherit;
+    }
+
+    .post-body :global(.post-table thead th) {
+      background: var(--c-bg-alt);
+      font-weight: 500;
+      color: var(--c-ink);
+    }
+
+    .post-body :global(.post-table tbody th) {
+      font-weight: 500;
+    }
+
+    .post-body :global(.post-table td::before) {
+      content: none;
+    }
+  }
+
   .post__files {
     margin-top: 32px;
     border-top: 1px solid var(--c-ink);
