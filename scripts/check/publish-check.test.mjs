@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BANNED_PHRASES, findBanned } from '../../src/lib/content-rules.ts';
 import { rules } from './rules.mjs';
-import { hitLine, phoneKeys, publishCheck, sentenceAt } from '../../src/lib/admin/publish-check.ts';
+import { BLOCKED_TEXT, CONFIRM_TEXT, confirmGate, hitLine, phoneKeys, publishCheck, sentenceAt, verdict, verdictText } from '../../src/lib/admin/publish-check.ts';
 
 const kinds = (hits) => hits.map((x) => x.kind);
 
@@ -27,8 +27,37 @@ test('통과: 금지 문구 · 개인정보 · 자리표시가 없는 글, 사�
   assert.deepEqual(hits, []);
 });
 
-test('시험 표시 [가짜]도 대괄호 자리표시 모양이라 공개를 막는다', () => {
-  assert.deepEqual(kinds(publishCheck([{ label: '제목', text: '[가짜] 글' }])), ['placeholder']);
+test('대괄호 머리말([안내] · [모집] · [가짜])은 막지 않고 확인을 받는다', () => {
+  for (const title of ['[안내] 가짜 시험 글', '[모집] 가짜 시험 글', '[가짜] 글']) {
+    const hits = publishCheck([{ label: '제목', text: title }]);
+    assert.deepEqual(kinds(hits), ['placeholder']);
+    assert.equal(verdict(hits), 'confirm');
+    assert.equal(verdictText(hits), CONFIRM_TEXT);
+  }
+});
+
+test('금지 문구·개인정보가 대괄호와 함께 걸리면 막는다', () => {
+  const hits = publishCheck([{ label: '본문', text: '[안내] 가짜 시험. 지역 최고 학원입니다. 문의 010-1234-5678' }]);
+  assert.deepEqual(kinds(hits), ['banned', 'privacy', 'placeholder']);
+  assert.equal(verdict(hits), 'blocked');
+  assert.equal(verdictText(hits), BLOCKED_TEXT);
+  assert.equal(verdict([]), 'ok');
+});
+
+test('한 번 더 누르면 공개: 같은 내용이면 두 번째에 통과, 내용이 바뀌거나 막히는 글이면 다시 확인', () => {
+  const gate = confirmGate();
+  const a = publishCheck([{ label: '제목', text: '[안내] 가짜 시험 글' }]);
+  const b = publishCheck([{ label: '제목', text: '[모집] 가짜 시험 글' }]);
+  const bad = publishCheck([{ label: '제목', text: '[안내] 지역 최고 가짜 시험 글' }]);
+  assert.equal(gate.pass(a), false, '첫 누름');
+  assert.equal(gate.pass(a), true, '같은 내용 두 번째');
+  assert.equal(gate.pass(b), false, '걸린 문장이 바뀌면 다시 확인');
+  assert.equal(gate.pass(bad), false, '금지 문구');
+  assert.equal(gate.pass(bad), false, '금지 문구는 몇 번 눌러도 막힘');
+  assert.equal(gate.pass(b), false, '막힌 뒤에는 다시 확인부터');
+  assert.equal(gate.pass(b, 'row-1'), false, '다른 줄');
+  assert.equal(gate.pass(b, 'row-1'), true);
+  assert.equal(gate.pass([]), true, '걸린 것 없으면 바로 통과');
 });
 
 test('금지 문구: 어느 칸의 어느 문장인지와 짧은 이유', () => {
@@ -51,7 +80,7 @@ test('개인정보 모양: 전화번호(센터 대표 전화는 허용) · 이�
   assert.deepEqual(allowed.map((x) => x.match), ['900101-1…', 'fake@example.test', '010-1234-5678']);
 });
 
-test('채우지 않은 [자리표시]: 남으면 걸림', () => {
+test('채우지 않은 [자리표시]: 남으면 대괄호 글자로 걸림(확인)', () => {
   const hits = publishCheck([{ label: '요약', text: '가짜 시험: 개강일은 [개강일 확인 필요]입니다.' }]);
   assert.deepEqual(kinds(hits), ['placeholder']);
   assert.equal(hits[0].match, '[개강일 확인 필요]');

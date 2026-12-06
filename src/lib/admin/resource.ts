@@ -12,7 +12,7 @@
 import type { AdminContext } from './boot';
 import { clear, errorText, formatDateTime, fromKstInput, h, notice, toKstInput, toast, uid } from './dom';
 import type { Option } from './labels';
-import { BLOCKED_TEXT, centerPhones, hitLine, publishCheck, type CheckField } from './publish-check';
+import { centerPhones, confirmGate, hitLine, publishCheck, verdictText, type CheckField } from './publish-check';
 import { updateRowIfSame } from './save';
 import {
   ACTION_LABEL,
@@ -254,18 +254,20 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
   /**
    * 공개 버튼 자동 검사(publish-check.ts): 글자 칸(설명회: 제목 · 장소 · 내용 / 실적: 카테고리 · 학교).
    * 걸리면 공개하지 않을 이유 문구(걸린 칸 · 문장 · 이유), 통과면 null.
+   * 대괄호 글자만 걸렸으면 같은 줄(scope)을 같은 내용으로 한 번 더 누를 때 통과.
    */
-  async function blockedBy(values: Record<string, unknown>): Promise<string | null> {
+  const gate = confirmGate();
+  async function blockedBy(values: Record<string, unknown>, scope: string): Promise<string | null> {
     const fields: CheckField[] = config.fields
       .filter((f) => f.type === 'text' || f.type === 'textarea')
       .map((f) => ({ label: f.label, text: typeof values[f.name] === 'string' ? (values[f.name] as string) : null }));
     const hits = publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase) });
-    return hits.length ? `${BLOCKED_TEXT} ${hits.map(hitLine).join(' / ')}` : null;
+    return gate.pass(hits, scope) ? null : `${verdictText(hits)} ${hits.map(hitLine).join(' / ')}`;
   }
 
   async function toggleVisible(row: Row, next: boolean): Promise<void> {
     if (!next && !window.confirm('내릴까요? 방문자 화면에서 빠집니다.')) return;
-    const blocked = next ? await blockedBy(row) : null;
+    const blocked = next ? await blockedBy(row, `list-${String(row.id)}`) : null;
     if (blocked) {
       toast(blocked, 'error');
       return;
@@ -598,7 +600,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       }
       // 공개 · 고쳐서 공개: 저장 전 자동 검사(내용과 함께 보내면 보낼 내용, 상태만 바꾸면 지금 줄의 내용)
       if (nextStatus(action) === 'published') {
-        const blocked = await blockedBy(sendsContent(action, evPlan.status) ? values : (row ?? values));
+        const blocked = await blockedBy(sendsContent(action, evPlan.status) ? values : (row ?? values), `edit-${String(row?.id ?? 'new')}`);
         if (blocked) return fail(blocked);
       }
       const error = isNew ? (await ctx.supabase.from(config.table).insert(values)).error : await updateRow(row, values);
@@ -613,7 +615,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       busy(true);
       const payload = await collect();
       if (!payload) return;
-      const blocked = await blockedBy(payload);
+      const blocked = await blockedBy(payload, `edit-${String(row.id)}`);
       if (blocked) return fail(blocked);
       const error = await updateRow(row, { ...payload, is_visible: true });
       if (error) return fail(errorText(error));

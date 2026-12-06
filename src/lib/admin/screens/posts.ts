@@ -36,7 +36,7 @@ import { imageRef, insertLine, insertLink, normalizeUrl, remapImageRefs, toggleB
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
 import { followKeyboard } from '../editor/viewport';
-import { BLOCKED_TEXT, centerPhones, checkList, postCheckFields, publishCheck } from '../publish-check';
+import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, verdictText } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import {
   ACTION_LABEL,
@@ -863,14 +863,16 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     /**
      * 공개 버튼 자동 검사(../publish-check.ts): [공개] · [고쳐서 공개] 저장 전. 원장님이 고친 내용도 같은 검사를 거친다.
      * 걸리면 버튼 줄 바로 위에 어느 칸의 어느 문장이 왜 걸렸는지 보이고 true 를 돌려준다(저장하지 않음).
+     * 대괄호 글자만 걸렸으면 같은 내용으로 한 번 더 누를 때 false(공개 진행).
      */
+    const gate = confirmGate();
     async function blocked(content: Parameters<typeof postCheckFields>[0]): Promise<boolean> {
       form.querySelector('[data-check-report]')?.remove();
       const hits = publishCheck(postCheckFields(content), { allowPhones: await centerPhones(ctx.supabase) });
-      if (!hits.length) return false;
+      if (gate.pass(hits)) return false;
       const report = h('div', { class: 'adm-check-report', 'data-check-report': '' }, h('p', { class: 'adm-check-report__t' }, '자동 검사'), checkList(hits));
       bar.before(report);
-      fail(BLOCKED_TEXT);
+      fail(verdictText(hits));
       report.scrollIntoView({ block: 'center' });
       return true;
     }

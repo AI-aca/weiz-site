@@ -16,7 +16,7 @@
 import type { AdminContext, Mount } from '../boot';
 import { errorText, formatDateTime, h, notice, toast, uid } from '../dom';
 import { previewPane } from '../editor/preview';
-import { BLOCKED_TEXT, centerPhones, checkList, postCheckFields, publishCheck, type CheckField, type CheckHit } from '../publish-check';
+import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, verdictText, type CheckField, type CheckHit } from '../publish-check';
 import { KIND_LABEL, KIND_ORDER, loadQueue, queueCard, refreshNavCount, resultTitle, sortQueue, type QueueItem, type QueueKind } from '../review-queue';
 import {
   ACTION_LABEL,
@@ -205,6 +205,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
             { label: '학교', text: str(row.school) },
           ];
   const runCheck = (): CheckHit[] => publishCheck(fields, { allowPhones: phones });
+  const gate = confirmGate();
   const checkBox = h('section', { class: 'adm-section', tabindex: -1, 'aria-labelledby': 'adm-check-h', 'data-review-check': '' }, h('h2', { id: 'adm-check-h', class: 'adm-h2' }, '자동 검사'), checkList(runCheck()));
 
   // 내용: 글은 미리보기, 일정·실적은 칸 목록
@@ -306,10 +307,10 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
       }
       values = statusPayload('return', why);
     } else {
-      // 공개: 저장 전 자동 검사를 한 번 더
+      // 공개: 저장 전 자동 검사를 한 번 더. 금지 문구·개인정보는 막고, 대괄호 글자만 걸렸으면 한 번 더 눌러야 공개.
       const hits = runCheck();
       checkBox.replaceChildren(checkBox.firstChild as Node, checkList(hits));
-      if (hits.length) return fail(BLOCKED_TEXT, checkBox);
+      if (!gate.pass(hits)) return fail(verdictText(hits), checkBox);
       if (part === 'post' && needsConsent(str(row.category)) && row.consent_confirmed !== true) {
         return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${CONSENT_LABEL}`);
       }

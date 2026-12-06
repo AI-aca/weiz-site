@@ -837,7 +837,7 @@ async function main() {
     });
 
     // ── 확인 대기(2단계-나): 원장님 대시보드 · 확인 대기 목록 · 글 확인 · 공개 버튼 자동 검사 / 운영실 대시보드 ──
-    // 공개가 되는 줄은 제목에 [가짜] 대신 "가짜 시험"을 쓴다([가짜]는 대괄호 자리표시 모양이라 자동 검사가 막는다).
+    // 공개가 되는 줄은 제목에 [가짜] 대신 "가짜 시험"을 쓴다([가짜]는 대괄호 글자라 자동 검사가 한 번 더 누르라고 확인을 받는다).
     // 금지 문구는 이 파일이 금지 문구 검사(src 전체)에 걸리지 않게 글자 코드로 만든다.
     const BEST = String.fromCharCode(0xcd5c, 0xace0);
     const QUEUE = () => ({
@@ -946,14 +946,18 @@ async function main() {
         const log = await mock(page, ref, { admin: OWNER, tables: t, counts: queueCounts(t), filterState: true });
         await page.goto(`${BASE}/admin/review/#post-23`);
         await page.locator('[data-publish-check="blocked"]').waitFor();
-        assert.deepEqual(await page.locator('[data-review-check] [data-check-kind]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check-kind')}:${e.getAttribute('data-state')}`)), ['banned:bad', 'privacy:bad', 'placeholder:bad']);
+        assert.deepEqual(await page.locator('[data-review-check] [data-check-kind]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check-kind')}:${e.getAttribute('data-state')}`)), ['banned:bad', 'privacy:bad', 'placeholder:warn']);
         const lines = await page.locator('[data-review-check] [data-check-hit]').allTextContents();
         assert.ok(lines.includes(`본문: "지역 ${BEST} 학원입니다." — ${BEST} · 비교·최상급 표현은 객관적 근거 없이 쓸 수 없습니다.`), lines.join('\n'));
         assert.ok(lines.some((l) => l.startsWith('본문: "문의 010-1234-5678" — 010-1234-5678 · 전화번호 모양입니다.')), lines.join('\n'));
-        assert.ok(lines.some((l) => l.startsWith('본문: "개강일은 [개강일 확인 필요]입니다." — [개강일 확인 필요] · 채우지 않은 자리표시입니다.')), lines.join('\n'));
+        assert.ok(lines.some((l) => l.startsWith('본문: "개강일은 [개강일 확인 필요]입니다." — [개강일 확인 필요] · 대괄호 글자입니다.')), lines.join('\n'));
         await page.getByRole('button', { name: '공개', exact: true }).click();
         assert.equal(await page.locator('[data-post-error]').textContent(), '자동 검사에 걸려 공개하지 않았습니다. 걸린 문장을 고친 뒤 다시 누르세요.');
         assert.equal(log.filter((l) => l.method === 'PATCH').length, 0, '검사에 걸렸는데 공개 요청이 갔습니다');
+        // 금지 문구·개인정보가 대괄호와 함께 걸렸으면 한 번 더 눌러도 막힌다
+        await page.getByRole('button', { name: '공개', exact: true }).click();
+        assert.equal(await page.locator('[data-post-error]').textContent(), '자동 검사에 걸려 공개하지 않았습니다. 걸린 문장을 고친 뒤 다시 누르세요.');
+        assert.equal(log.filter((l) => l.method === 'PATCH').length, 0, '두 번 눌렀더니 금지 문구가 있는 글이 공개되었습니다');
         await page.locator('[data-preview-pane] iframe').evaluate((fr) => new Promise((r) => (fr.contentDocument?.readyState === 'complete' ? r() : fr.addEventListener('load', r))));
         await page.waitForTimeout(500);
         await page.screenshot({ path: path.join(OUT, `review-blocked-${width}.png`), fullPage: true });
@@ -973,6 +977,9 @@ async function main() {
         await page.locator('[data-check-report] [data-publish-check="blocked"]').waitFor();
         assert.equal(await page.locator('[data-post-error]').textContent(), '자동 검사에 걸려 공개하지 않았습니다. 걸린 문장을 고친 뒤 다시 누르세요.');
         assert.equal(log.filter((l) => l.method === 'PATCH').length, 0, '편집 화면에서도 검사에 걸리면 저장하지 않아야 합니다');
+        await page.getByRole('button', { name: '고쳐서 공개' }).click();
+        await page.locator('[data-check-report] [data-publish-check="blocked"]').waitFor();
+        assert.equal(log.filter((l) => l.method === 'PATCH').length, 0, '편집 화면에서 두 번 눌렀더니 금지 문구가 있는 글이 공개되었습니다');
         await page.waitForTimeout(300);
         await page.screenshot({ path: path.join(OUT, `review-fix-blocked-${width}.png`), fullPage: true });
         await page.locator('textarea[data-field="body"]').fill('가짜 시험 첫 문장입니다. 고친 문장입니다.\n문의는 센터 대표 전화로 해 주세요.');
@@ -985,6 +992,70 @@ async function main() {
         assert.equal(await page.locator('[data-queue-item="notice-23"]').count(), 0);
       });
     }
+
+    const CONFIRM = '대괄호 글자가 있습니다. 채우지 않은 자리표시이면 고치세요. 일부러 쓴 대괄호이면 같은 버튼을 한 번 더 누르면 그대로 공개합니다.';
+    for (const width of [360, 1440]) {
+      await scenario(`공개 버튼 자동 검사 ${width}px: 대괄호 머리말만 걸린 글은 확인 받고 한 번 더 누르면 공개 → 편집 화면 고쳐서 공개도 같음`, async () => {
+        const page = await newPage(width);
+        const t = QUEUE();
+        t.posts.push(
+          reviewRow(24, 'pending', { title: '[안내] 가짜 시험: 송도 겨울 방학 수업', body: '가짜 시험 본문입니다.', requested_at: '2026-12-06T02:00:00Z' }),
+          reviewRow(25, 'pending', { center_id: 'cheongna', title: '[모집] 가짜 시험: 청라 신입생', body: '가짜 시험 본문입니다.', requested_at: '2026-12-06T03:00:00Z' }),
+        );
+        const log = await mock(page, ref, { admin: OWNER, tables: t, counts: queueCounts(t), filterState: true });
+        const patches = () => log.filter((l) => l.method === 'PATCH');
+        await page.goto(`${BASE}/admin/review/#post-24`);
+        await page.locator('[data-review-check] [data-publish-check="confirm"]').waitFor();
+        assert.deepEqual(await page.locator('[data-review-check] [data-check-kind]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check-kind')}:${e.getAttribute('data-state')}`)), ['banned:done', 'privacy:done', 'placeholder:warn']);
+        assert.deepEqual(await page.locator('[data-review-check] [data-check-hit]').allTextContents(), ['제목: "[안내] 가짜 시험: 송도 겨울 방학 수업" — [안내] · 대괄호 글자입니다. 채우지 않은 자리표시이면 확인된 내용으로 바꾸세요.']);
+        await page.getByRole('button', { name: '공개', exact: true }).click();
+        assert.equal(await page.locator('[data-post-error]').textContent(), CONFIRM);
+        assert.equal(patches().length, 0, '첫 누름에 공개되었습니다');
+        await page.locator('[data-preview-pane] iframe').evaluate((fr) => new Promise((r) => (fr.contentDocument?.readyState === 'complete' ? r() : fr.addEventListener('load', r))));
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: path.join(OUT, `review-confirm-${width}.png`), fullPage: true });
+        await checkScreen(page, `대괄호 확인 ${width}`, width);
+        await page.getByRole('button', { name: '공개', exact: true }).click();
+        await page.getByText('공개했습니다.', { exact: false }).waitFor();
+        assert.deepEqual(patches().pop().body, { status: 'published' }, '두 번째 누름에 상태만 공개');
+        await page.locator('[data-queue-list] [data-queue-item]').first().waitFor();
+        assert.equal(await page.locator('[data-queue-item="notice-24"]').count(), 0);
+
+        // 편집 화면: 대괄호만 걸리면 확인 → 한 번 더 누르면 고쳐서 공개 → 확인 대기로 돌아옴
+        await page.goto(`${BASE}/admin/notices/?from=review#edit-25`);
+        await page.getByRole('button', { name: '고쳐서 공개' }).waitFor();
+        await page.locator('textarea[data-field="body"]').fill('가짜 시험 본문을 고쳤습니다.');
+        await page.getByRole('button', { name: '고쳐서 공개' }).click();
+        await page.locator('[data-check-report] [data-publish-check="confirm"]').waitFor();
+        assert.equal(await page.locator('[data-post-error]').textContent(), CONFIRM);
+        assert.equal(patches().length, 1, '편집 화면 첫 누름에 저장되었습니다');
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: path.join(OUT, `review-fix-confirm-${width}.png`), fullPage: true });
+        await page.getByRole('button', { name: '고쳐서 공개' }).click();
+        await page.waitForURL(/\/admin\/review\/$/);
+        const fix = patches().pop();
+        assert.equal(fix.body.status, 'published');
+        assert.equal(fix.body.title, '[모집] 가짜 시험: 청라 신입생');
+      });
+    }
+
+    await scenario('공개 버튼 자동 검사: 대괄호를 확인한 뒤 금지 문구를 넣으면 다시 막힘(편집 화면)', async () => {
+      const page = await newPage(390);
+      const t = QUEUE();
+      t.posts.push(reviewRow(26, 'pending', { title: '[안내] 가짜 시험: 김포 수업', body: '가짜 시험 본문입니다.', requested_at: '2026-12-06T02:00:00Z' }));
+      const log = await mock(page, ref, { admin: OWNER, tables: t, counts: queueCounts(t), filterState: true });
+      await page.goto(`${BASE}/admin/notices/?from=review#edit-26`);
+      await page.getByRole('button', { name: '고쳐서 공개' }).waitFor();
+      await page.getByRole('button', { name: '고쳐서 공개' }).click();
+      await page.locator('[data-check-report] [data-publish-check="confirm"]').waitFor();
+      await page.locator('textarea[data-field="body"]').fill(`가짜 시험 본문입니다. 지역 ${BEST} 학원입니다.`);
+      await page.getByRole('button', { name: '고쳐서 공개' }).click();
+      await page.locator('[data-check-report] [data-publish-check="blocked"]').waitFor();
+      assert.equal(await page.locator('[data-post-error]').textContent(), '자동 검사에 걸려 공개하지 않았습니다. 걸린 문장을 고친 뒤 다시 누르세요.');
+      await page.getByRole('button', { name: '고쳐서 공개' }).click();
+      await page.locator('[data-check-report] [data-publish-check="blocked"]').waitFor();
+      assert.equal(log.filter((l) => l.method === 'PATCH').length, 0, '금지 문구가 있는데 공개되었습니다');
+    });
 
     await scenario('확인 대기 원장님: 돌려보내기(사유) · 일정 공개(상태만) · 실적 공개(is_visible) · 실적 고쳐서 공개(실적 화면 → 돌아옴)', async () => {
       const page = await newPage(390);

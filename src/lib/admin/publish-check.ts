@@ -6,8 +6,11 @@
  *   1) 금지 문구 — 배포 검사와 같은 목록(src/lib/content-rules.ts)
  *   2) 개인정보 모양 — 전화번호(센터 대표 전화는 허용) · 이메일 주소 · 주민번호
  *      (품질 채점 scripts/quality/post-score.mjs P2 · facts.mjs 의 전화번호 모양과 같은 정규식)
- *   3) 채우지 않은 [자리표시] — 빌드 결과 자리표시 목록(scripts/placeholders.mjs)과 같은 대괄호 모양.
- *      단, 글 본문 문법인 사진 자리([이미지 1])와 링크([글자](주소))는 자리표시가 아니다(src/lib/post-body.ts).
+ * 확인 받는 것(막지 않음):
+ *   3) 대괄호 글자 — 빌드 결과 자리표시 목록(scripts/placeholders.mjs)과 같은 대괄호 모양.
+ *      [안내] · [모집] 같은 제목 머리말도 같은 모양이라, 걸리면 문장을 보여 주고 같은 버튼을 한 번 더 누르면 그대로 공개한다.
+ *      글 본문 문법인 사진 자리([이미지 1])와 링크([글자](주소))는 처음부터 세지 않는다(src/lib/post-body.ts).
+ *   1·2가 함께 걸렸으면 한 번 더 눌러도 막힌다.
  * 학생 이름 추정(post-score F4)은 이름 후보를 어림으로 뽑는 규칙이라 공개를 막는 데는 쓰지 않는다.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -32,13 +35,55 @@ export interface CheckHit {
   why: string;
 }
 
-export const CHECK_LABEL: Record<CheckKind, { ok: string; bad: string }> = {
-  banned: { ok: '금지 문구 없음', bad: '금지 문구' },
-  privacy: { ok: '전화번호 · 이메일 · 주민번호 없음', bad: '개인정보 모양' },
-  placeholder: { ok: '[자리표시] 없음', bad: '채우지 않은 [자리표시]' },
+export const CHECK_LABEL: Record<CheckKind, { ok: string; bad: (n: number) => string }> = {
+  banned: { ok: '금지 문구 없음', bad: (n) => `금지 문구 ${n}건` },
+  privacy: { ok: '전화번호 · 이메일 · 주민번호 없음', bad: (n) => `개인정보 모양 ${n}건` },
+  placeholder: { ok: '[자리표시] 없음', bad: (n) => `대괄호 글자 ${n}건 · 자리표시인지 확인` },
 };
 
 export const BLOCKED_TEXT = '자동 검사에 걸려 공개하지 않았습니다. 걸린 문장을 고친 뒤 다시 누르세요.';
+export const CONFIRM_TEXT = '대괄호 글자가 있습니다. 채우지 않은 자리표시이면 고치세요. 일부러 쓴 대괄호이면 같은 버튼을 한 번 더 누르면 그대로 공개합니다.';
+
+/** 공개를 막는 종류(금지 문구 · 개인정보). 대괄호 글자는 확인만 받는다. */
+export function blocks(hit: CheckHit): boolean {
+  return hit.kind !== 'placeholder';
+}
+
+/** ok: 통과 · blocked: 막음 · confirm: 대괄호 글자만 걸림(한 번 더 누르면 공개) */
+export type CheckVerdict = 'ok' | 'blocked' | 'confirm';
+
+export function verdict(hits: CheckHit[]): CheckVerdict {
+  if (hits.some(blocks)) return 'blocked';
+  return hits.length ? 'confirm' : 'ok';
+}
+
+/** 막히거나 확인을 받을 때 보일 문구(통과면 빈 글자) */
+export function verdictText(hits: CheckHit[]): string {
+  const v = verdict(hits);
+  return v === 'blocked' ? BLOCKED_TEXT : v === 'confirm' ? CONFIRM_TEXT : '';
+}
+
+/**
+ * "한 번 더 누르면 공개" 문지기. pass() 가 true 면 공개해도 된다.
+ * 대괄호 글자만 걸렸을 때 첫 누름은 false(문장을 보여 줌), 같은 내용으로 다시 누르면 true.
+ * 사이에 글을 고쳐 걸린 문장이 바뀌었으면 다시 확인 받는다. scope 는 같은 화면에서 줄을 구분할 때 쓴다.
+ */
+export function confirmGate(): { pass(hits: CheckHit[], scope?: string): boolean } {
+  let last: string | null = null;
+  return {
+    pass(hits, scope = '') {
+      const v = verdict(hits);
+      if (v !== 'confirm') {
+        last = null;
+        return v === 'ok';
+      }
+      const key = `${scope}\n${hits.map(hitLine).join('\n')}`;
+      if (last === key) return true;
+      last = key;
+      return false;
+    },
+  };
+}
 
 const PHONE_RE = /(?<!\d)(0\d{1,2})[-.\s]?(\d{3,4})[-.\s]?(\d{4})(?!\d)/g;
 const EMAIL_RE = /[\w.+-]+@[\w-]+\.[\w.]+/g;
@@ -104,7 +149,7 @@ export function publishCheck(fields: CheckField[], options: CheckOptions = {}): 
 
     for (const m of text.matchAll(PLACEHOLDER_RE)) {
       if (IMAGE_REF_RE.test(m[0])) continue;
-      add('placeholder', m.index, m[0], m[0], '채우지 않은 자리표시입니다. 확인된 내용으로 바꾸세요.');
+      add('placeholder', m.index, m[0], m[0], '대괄호 글자입니다. 채우지 않은 자리표시이면 확인된 내용으로 바꾸세요.');
     }
   }
   return hits;
@@ -133,21 +178,25 @@ export function hitLine(hit: CheckHit): string {
   return `${hit.field}: "${hit.sentence}" — ${hit.match} · ${hit.why}`;
 }
 
-/** 검사 결과 목록(종류마다 통과 ✓ / 걸림 ! + 걸린 문장). data-check-kind · data-state 로 시험한다. */
+/**
+ * 검사 결과 목록(종류마다 통과 ✓ / 막힘 ! / 확인 ? + 걸린 문장). data-publish-check(ok · blocked · confirm) ·
+ * data-check-kind · data-state(done · bad · warn) 로 시험한다.
+ */
 export function checkList(hits: CheckHit[]): HTMLElement {
   return h(
     'ul',
-    { class: 'adm-progress', 'data-publish-check': hits.length ? 'blocked' : 'ok' },
+    { class: 'adm-progress', 'data-publish-check': verdict(hits) },
     (Object.keys(CHECK_LABEL) as CheckKind[]).map((kind) => {
       const mine = hits.filter((x) => x.kind === kind);
+      const state = !mine.length ? 'done' : kind === 'placeholder' ? 'warn' : 'bad';
       return h(
         'li',
-        { 'data-state': mine.length ? 'bad' : 'done', 'data-check-kind': kind },
-        h('span', { class: 'adm-progress__ic', 'aria-hidden': 'true' }, mine.length ? '!' : '✓'),
+        { 'data-state': state, 'data-check-kind': kind },
+        h('span', { class: 'adm-progress__ic', 'aria-hidden': 'true' }, state === 'done' ? '✓' : state === 'warn' ? '?' : '!'),
         h(
           'div',
           {},
-          h('p', { class: 'adm-progress__t' }, mine.length ? `${CHECK_LABEL[kind].bad} ${mine.length}건` : CHECK_LABEL[kind].ok),
+          h('p', { class: 'adm-progress__t' }, mine.length ? CHECK_LABEL[kind].bad(mine.length) : CHECK_LABEL[kind].ok),
           mine.length ? h('ul', { class: 'adm-check-hits' }, mine.map((x) => h('li', { 'data-check-hit': '' }, hitLine(x)))) : null,
         ),
       );
