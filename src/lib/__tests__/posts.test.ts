@@ -380,3 +380,191 @@ test('자동 검사 칸: 틀 자료 안의 글자(반 이름 · 설명 · 과목
   assert.deepEqual(templateTexts({ template: 'general_notice', template_data: null }), []);
   assert.deepEqual(templateTexts({ template: null, template_data: { classes: [CLASS] } }), []);
 });
+
+// ── 소식지 틀(post-newsletter.ts) ─────────────────────────────
+
+const NL = {
+  month: '2027-05',
+  weeks: [
+    { start: '2027-05-03', end: '2027-05-08' },
+    { start: '2027-05-10', end: '2027-05-15' },
+  ],
+  pay: { start: '2027-05-24', end: '2027-05-29', text: '[가짜] 납부 문구' },
+  holidays: [
+    { date: '2027-05-05', name: '[가짜] 쉬는 날', open: false },
+    { date: '2027-05-13', name: '[가짜] 수업하는 날', open: true },
+  ],
+  events: [
+    { start: '2027-05-06', end: '2027-05-08', kind: 'exam', title: '[가짜] 평가', target: '중1', note: '[가짜] 덧붙임' },
+    { start: '2027-05-20', end: '2027-05-21', kind: 'closed', title: '[가짜] 휴원 일정', target: '', note: '' },
+    { start: '2027-05-31', end: '', kind: 'event', title: '[가짜] 주차 밖 행사', target: '', note: '' },
+  ],
+  cards: [{ title: '[가짜] 카드', period: '[가짜] 기간', target: '[가짜] 대상', desc: '첫 줄\n둘째 줄', table: { head: ['반', '요일'], rows: [['[가짜] A', '월']] }, monthly: true }],
+};
+
+test('소식지 등록부: 입력 화면 전이라 글 만들기에서 고를 수 없고(pending), 분류 자리는 "소식지"', async () => {
+  const { TEMPLATES, templatesFor, categoryLabel } = await import('../post-template.ts');
+  assert.equal(TEMPLATES.newsletter.data, 'pending');
+  assert.ok(!templatesFor('notice').some((t) => t.code === 'newsletter'));
+  assert.equal(categoryLabel({ category: null, template: 'newsletter' }), '소식지');
+});
+
+test('소식지 검증: 맞는 자료 · 달 밖 날짜 · 시작일 > 종료일 · 주차 겹침 · 주차 순서 · 없는 종류 · 빈 칸 · 한도 · 글의 소식지 달과 다름', async () => {
+  const { validateTemplate, problemLine } = await import('../post-template.ts');
+  const lines = (data: unknown, newsletter_month?: string) => {
+    const c = validateTemplate({ template: 'newsletter', template_data: data, newsletter_month });
+    assert.equal(c.kind, 'newsletter');
+    return c.kind === 'newsletter' && !c.ok ? c.problems.map(problemLine) : [];
+  };
+  assert.deepEqual(lines(NL), []);
+  assert.deepEqual(lines(NL, '2027-05-01'), []);
+  assert.deepEqual(lines({ ...NL, pay: null, weeks: [], holidays: [], events: [], cards: [] }), [], '납부 · 주차 · 공휴일 · 일정 · 카드는 비어도 된다');
+  assert.deepEqual(lines({ month: '2027-05' }), [], '목록 칸이 없으면 빈 목록');
+  assert.match(lines(NL, '2027-06-01')[0], /^달: 자료의 달\(2027-05\)이 글의 소식지 달\(2027-06-01\)과 다릅니다/);
+  assert.deepEqual(lines(null), ['틀 자료가 없습니다. 소식지의 달을 넣으세요.']);
+  assert.match(lines({ ...NL, month: '2027-5' })[0], /^달: "2027-5" — 2027-05 형식/);
+  assert.match(lines({ ...NL, events: [{ ...NL.events[0], start: '2027-06-01', end: '' }] })[0], /^1번째 일정 · 시작일: "2027-06-01" — 소식지의 달\(2027-05\) 밖의 날짜/);
+  assert.match(lines({ ...NL, events: [{ ...NL.events[0], start: '2027-05-09', end: '2027-05-08' }] })[0], /^1번째 일정 · 종료일: 시작일보다 앞설 수 없습니다/);
+  assert.match(lines({ ...NL, events: [{ ...NL.events[0], start: '2027-02-30' }] })[0], /날짜가 아닙니다/);
+  assert.match(lines({ ...NL, events: [{ ...NL.events[0], kind: 'open' }] })[0], /^1번째 일정 · 종류: "open" — 휴원 · 시험·평가 · 행사 · 개강·종강 · 납부 가운데/);
+  assert.match(lines({ ...NL, events: [{ ...NL.events[0], kind: '시험' }] })[0], /종류/);
+  assert.match(lines({ ...NL, events: [{ ...NL.events[0], title: ' ' }] })[0], /^1번째 일정 · 내용: 비어 있습니다/);
+  assert.match(lines({ ...NL, events: [{ ...NL.events[0], title: 'ㄱ'.repeat(41) }] })[0], /40자를 넘습니다/);
+  assert.match(lines({ ...NL, events: [{ ...NL.events[0], title: '가\n나' }] })[0], /한 줄로/);
+  assert.match(lines({ ...NL, events: [{ ...NL.events[0], start: 20270506 }] })[0], /시작일: 글자가 아닙니다/);
+  assert.match(lines({ ...NL, events: Array.from({ length: 61 }, () => NL.events[0]) })[0], /60개까지/);
+  assert.deepEqual(lines({ ...NL, events: Array.from({ length: 60 }, () => NL.events[0]) }), []);
+  assert.match(lines({ ...NL, weeks: [{ start: '2027-05-03', end: '2027-05-10' }, { start: '2027-05-10', end: '2027-05-15' }] })[0], /^2번째 주차 · 시작일: 1주차와 날짜가 겹칩니다/);
+  assert.match(lines({ ...NL, weeks: [{ start: '2027-05-10', end: '2027-05-15' }, { start: '2027-05-03', end: '2027-05-08' }] })[0], /날짜 순서로/);
+  assert.match(lines({ ...NL, weeks: [{ start: '2027-05-08', end: '2027-05-03' }] })[0], /^1번째 주차 · 종료일: 시작일보다 앞설 수 없습니다/);
+  assert.match(lines({ ...NL, pay: { start: '2027-05-29', end: '2027-05-24', text: '[가짜]' } })[0], /^수강료 납부 · 종료일/);
+  assert.match(lines({ ...NL, pay: { start: '2027-05-24', end: '2027-05-29', text: '' } })[0], /^수강료 납부 · 문구: 비어 있습니다/);
+  assert.match(lines({ ...NL, holidays: [{ date: '2027-05-05', name: '[가짜]' }] })[0], /^1번째 공휴일 · 수업: 정상수업 · 휴원/);
+  assert.match(lines({ ...NL, holidays: [NL.holidays[0], NL.holidays[0]] })[0], /같은 날짜가 두 번/);
+  assert.match(lines({ ...NL, cards: [{ ...NL.cards[0], table: { head: ['a', 'b'], rows: [['1']] } }] })[0], /^1번째 소식 카드 · 표: 줄마다 칸 수가/);
+  assert.match(lines({ ...NL, cards: [{ ...NL.cards[0], table: { head: ['1', '2', '3', '4', '5', '6', '7'], rows: [['', '', '', '', '', '', '']] } }] })[0], /6개까지/);
+  assert.match(lines({ ...NL, cards: [{ ...NL.cards[0], title: '' }] })[0], /^1번째 소식 카드 · 제목: 비어 있습니다/);
+  assert.match(lines({ ...NL, cards: Array.from({ length: 16 }, () => NL.cards[0]) })[0], /15개까지/);
+});
+
+test('공휴일 자료: 공식 출처 · 확인한 날이 있고, 날짜는 모두 맞는 날짜 · 대체공휴일 · 선거일은 넣지 않음(미확인)', async () => {
+  const { HOLIDAYS, HOLIDAY_SOURCES, HOLIDAYS_CHECKED, holidaysOf, holidayYears } = await import('../holidays.ts');
+  const { parseYmd } = await import('../post-newsletter.ts');
+  assert.match(HOLIDAYS_CHECKED, /^\d{4}-\d{2}-\d{2}$/);
+  assert.ok(HOLIDAY_SOURCES.length >= 2 && HOLIDAY_SOURCES.every((s) => /^https:\/\/(www\.law\.go\.kr|astro\.kasi\.re\.kr)\//.test(s.url)));
+  assert.deepEqual(holidayYears(), [2026, 2027]);
+  for (const h of HOLIDAYS) {
+    assert.ok(parseYmd(h.date), h.date);
+    assert.ok(h.name.trim(), h.date);
+  }
+  assert.equal(new Set(HOLIDAYS.map((h) => h.date)).size, HOLIDAYS.length, '같은 날짜 두 번 없음');
+  assert.deepEqual(holidaysOf('2027-05').map((h) => `${h.date} ${h.name}`), ['2027-05-01 노동절', '2027-05-05 어린이날', '2027-05-13 부처님 오신 날']);
+  assert.deepEqual(holidaysOf('2028-01'), [], '자료가 없는 해는 비운다(지어내지 않음)');
+  for (const d of ['2026-03-02', '2026-05-25', '2026-06-03', '2026-08-17', '2026-10-05', '2027-02-09', '2027-08-16', '2027-10-04', '2027-10-11', '2027-12-27']) {
+    assert.ok(!HOLIDAYS.some((h) => h.date === d), `${d}: 대체공휴일 · 선거일은 공식 공고 확인 전에는 넣지 않는다`);
+  }
+});
+
+test('소식지 그리기: 한눈에 건수는 자료에서 센다 · 달력 줄 수(4~6) · 1일 요일 · 주차 표시 · 주차 밖 묶음 · 소식 카드 표는 본문 표 모양', async () => {
+  const { postToHtml } = await import('../post-template.ts');
+  const { calendarRows, newsletterView, validateNewsletter } = await import('../post-newsletter.ts');
+  const r = postToHtml({ template: 'newsletter', template_data: NL, body: '' }, { reserveHref: '/r/', centerName: '[가짜]센터' });
+  assert.equal(r.check.kind === 'newsletter' && r.check.ok, true);
+  assert.equal(r.cta, false, '소식지는 예약 상자가 없다(아래 기본 예약 한 줄은 보인다)');
+  const html = r.body;
+  // 휴원: 공휴일 휴원 1일 + 휴원 일정 2일(20~21) = 3일
+  assert.ok(html.includes('<dd><strong>3일</strong> <span>5월 5일(수) [가짜] 쉬는 날 · 5월 20일(목) – 21일(금) [가짜] 휴원 일정</span></dd>'), html);
+  assert.ok(html.includes('<dd><strong>1건</strong> <span>[가짜] 평가</span></dd>'));
+  assert.ok(html.includes('<dd><strong>1건</strong> <span>[가짜] 주차 밖 행사</span></dd>'));
+  assert.ok(html.includes('<dd><strong>24–29일</strong> <span>[가짜] 납부 문구</span></dd>'));
+  assert.ok(html.includes('<div class="post-nl-side" aria-hidden="true"><table class="post-nl-cal">'), '달력은 화면 읽기 도구에 숨긴다(같은 내용이 목록에 있음)');
+  assert.equal((html.match(/<tr><th class="post-nl-cal__wk">/g) ?? []).length, 6, '2027년 5월: 6줄');
+  assert.ok(html.includes('<tbody><tr><th class="post-nl-cal__wk"></th>' + '<td class="post-nl-day post-nl-day--out"></td>'.repeat(6) + '<td class="post-nl-day"><span class="post-nl-day__n">1</span></td></tr>'), '1일은 토요일 칸');
+  assert.ok(html.includes('<span class="post-nl-wk">1<small>주차</small></span>'));
+  assert.ok(html.includes('<span class="post-nl-wk post-nl-wk--even">2<small>주차</small></span>'));
+  assert.ok(html.includes('<td class="post-nl-day post-nl-day--closed"><span class="post-nl-day__n">5</span><span class="post-nl-day__marks"><i class="post-nl-m post-nl-m--closed" aria-hidden="true"></i></span></td>'));
+  assert.ok(html.includes('<td class="post-nl-day post-nl-day--pay"><span class="post-nl-day__n">25</span></td>'));
+  assert.ok(html.includes('<h3 class="post-nl-grp__t"><span class="post-nl-grp__wk post-nl-grp__wk--none">주차 밖</span> <span class="post-nl-grp__range">5월 16일(일) – 31일(월)</span></h3>'));
+  assert.ok(!html.includes('5월 1일(토) – 2일(일)'), '일정이 없는 주차 밖 날은 묶음을 만들지 않는다');
+  assert.ok(html.includes('<span class="sr-only">5월 6일(목) – 8일(토)</span><span aria-hidden="true">6–8</span><small aria-hidden="true">목–토</small>'));
+  assert.ok(html.includes('<p class="post-nl-ag__d">중1 · [가짜] 덧붙임</p>'));
+  assert.ok(html.includes('<h2 class="post-nl-h"><small>[가짜]센터</small> 5월 소식</h2>'));
+  assert.ok(html.includes('<p class="post-nl-card__d">첫 줄<br>둘째 줄</p><table class="post-table" role="table">'));
+  assert.ok(html.includes('<p class="post-nl-card__when">[가짜] 기간 · [가짜] 대상</p>'));
+  // 일정이 없는 주차: 시안 문구. 앞에서 이어지는 일정이 걸치면 "정상 수업합니다"를 붙이지 않는다
+  const empty = postToHtml({ template: 'newsletter', template_data: { ...NL, events: [], holidays: [], pay: null, cards: [] }, body: '' }, { reserveHref: '/r/' }).body;
+  assert.equal((empty.match(/따로 있는 일정이 없습니다\. 정상 수업합니다\./g) ?? []).length, 2);
+  assert.ok(!empty.includes('post-nl-news'), '소식 카드 0개면 칸 없음');
+  assert.ok(!empty.includes('납부</span></dt>'), '납부 기간이 없으면 한눈에 납부 칸 없음');
+  assert.ok(empty.includes('<dd><strong>0일</strong></dd>'));
+  const span = postToHtml({ template: 'newsletter', template_data: { ...NL, events: [{ ...NL.events[1], start: '2027-05-01', end: '2027-05-04' }], holidays: [], pay: null }, body: '' }, { reserveHref: '/r/' }).body;
+  assert.ok(span.includes('<p class="post-nl-grp__none">따로 있는 일정이 없습니다.</p>'), '앞 묶음에서 이어지는 휴원이 걸친 1주차');
+  // 줄 수: 2026년 2월(1일 일요일, 28일) 4줄 · 2027년 5월 6줄 · 2027년 3월 5줄
+  const rows = (month: string) => {
+    const c = validateNewsletter({ month });
+    assert.ok(c.ok);
+    return calendarRows(newsletterView(c.data!)).length;
+  };
+  assert.equal(rows('2026-02'), 4);
+  assert.equal(rows('2027-05'), 6);
+  assert.equal(rows('2027-03'), 5);
+  // 일정 0건 · 주차 없음: 달 전체 "주차 밖" 한 묶음
+  const none = postToHtml({ template: 'newsletter', template_data: { month: '2026-02' }, body: '' }, { reserveHref: '/r/' }).body;
+  assert.ok(none.includes('<span class="post-nl-grp__range">2월 1일(일) – 28일(토)</span></h3><p class="post-nl-grp__none">따로 있는 일정이 없습니다. 정상 수업합니다.</p>'));
+});
+
+test('소식지 그리기: 기기 시간대가 달라도 같은 날짜 · 요일(한국 날짜 글자만으로 센다)', async () => {
+  const { postToHtml } = await import('../post-template.ts');
+  const draw = () => postToHtml({ template: 'newsletter', template_data: NL, body: '' }, { reserveHref: '/r/' }).body;
+  const before = process.env.TZ;
+  try {
+    process.env.TZ = 'Asia/Seoul';
+    const seoul = draw();
+    process.env.TZ = 'America/Los_Angeles';
+    assert.equal(draw(), seoul);
+    process.env.TZ = 'Pacific/Kiritimati';
+    assert.equal(draw(), seoul);
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
+});
+
+test('소식지 그리기: 자료가 틀리면 본문만 · 태그는 글자로(이스케이프) · 제목 · 요약은 자료에서', async () => {
+  const { postToHtml, templateSummary, newsletterTitle, newsletterSummary } = await import('../post-template.ts');
+  const { bodyToHtml } = await import('../post-body.ts');
+  const body = '[가짜] 본문';
+  const bad = postToHtml({ template: 'newsletter', template_data: { ...NL, events: [{ ...NL.events[0], kind: 'party' }] }, body }, { reserveHref: '/r/' });
+  assert.equal(bad.body, bodyToHtml(body).body);
+  assert.ok(!bad.body.includes('post-nl'));
+  const evil = postToHtml(
+    { template: 'newsletter', template_data: { ...NL, events: [{ ...NL.events[0], title: '<img src=x onerror=1>' }], cards: [{ ...NL.cards[0], desc: '"a"&<b>' }] }, body: '' },
+    { reserveHref: '/r/', centerName: '<i>' },
+  ).body;
+  assert.ok(!/<img|<b>|<i>/.test(evil));
+  assert.ok(evil.includes('&lt;img src=x onerror=1&gt;'));
+  assert.ok(evil.includes('&quot;a&quot;&amp;&lt;b&gt;'));
+  assert.equal(newsletterTitle('2027-05'), '2027년 5월 소식지');
+  assert.equal(newsletterSummary(NL as never, '송도센터'), '송도센터 5월 소식지 — 주요 일정 3건');
+  assert.equal(newsletterSummary(NL as never, null), '2027년 5월 소식지 — 주요 일정 3건');
+  assert.equal(templateSummary({ template: 'newsletter', template_data: NL, summary: '[가짜] 손으로 쓴 요약' }, '송도센터'), '송도센터 5월 소식지 — 주요 일정 3건');
+  assert.equal(templateSummary({ template: 'newsletter', template_data: { month: 'x' }, summary: '[가짜] 요약' }, '송도센터'), '[가짜] 요약', '자료가 틀리면 요약 칸');
+  assert.equal(templateSummary({ template: 'general_notice', template_data: null, summary: null }, '송도센터'), null);
+});
+
+test('소식지 자동 검사 칸 · 글꼴: 일정 내용 · 공휴일 이름 · 납부 문구 · 소식 카드(표 칸 포함) 글자', async () => {
+  const { templateTexts } = await import('../post-template.ts');
+  const { postGlyphs } = await import('../post-fonts.ts');
+  const t = templateTexts({ template: 'newsletter', template_data: { ...NL, events: [...NL.events, { kind: 1, title: 2 }] } });
+  assert.deepEqual(t.map((x) => x.label), ['소식지 일정 내용', '소식지 공휴일 이름', '소식지 납부 문구', '소식 카드', '소식 카드 표']);
+  assert.match(t[0].text, /\[가짜\] 평가\n중1\n\[가짜\] 덧붙임/);
+  assert.equal(t[2].text, '[가짜] 납부 문구');
+  assert.match(t[3].text, /첫 줄\n둘째 줄/);
+  assert.equal(t[4].text, '반\n요일\n[가짜] A\n월');
+  assert.deepEqual(templateTexts({ template: 'newsletter', template_data: 'x' }).map((x) => x.text), ['', '', '', '', ''], '모양이 틀려도 칸은 낸다');
+  const g = postGlyphs({ title: '제목', body: '', images: [], attachments: [], template: 'newsletter', template_data: NL });
+  for (const w of ['주차별로', '한눈에', '휴원', '납부', '29일']) {
+    assert.ok(g.text.includes(w), w);
+    assert.ok(g.title.includes(w), w);
+  }
+});

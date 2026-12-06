@@ -132,6 +132,138 @@ export const CLASS_POSTS = [
   }),
 ];
 
+/**
+ * 소식지 틀(src/lib/post-newsletter.ts, 시안 post-tools nl-b) 시험 글 — 모두 [가짜]. 날짜 · 일정 · 공휴일 이름은 시험용 값이고,
+ * 공휴일 칸의 이름도 "[가짜]"를 붙여 실제 공휴일 자료(src/data/holidays.json)와 섞이지 않게 한다.
+ *   221: 2027년 5월 — 1일이 토요일, 6주에 걸친 달, 주차 4개 · 주차 밖 날(1일 · 2일 · 9일 … · 30~31일), 여러 날 일정, 같은 날(22일) 일정 5건,
+ *        납부 기간, 공휴일(휴원 · 정상수업), 소식 카드 3개(표 있는 카드 포함), 긴 글자
+ *   222: 2026년 2월 — 4주인 달(1일 일요일 · 28일), 일정 0건 · 납부 기간 없음 · 소식 카드 0개 · 주차 없음
+ *   223: 2027년 3월 — 일정 40건(한도 안), 긴 글자, 카드 표 6칸
+ *   224: 종류가 목록에 없는 일정 → 틀 요소 없이 본문만
+ */
+export const NL_LONG_TITLE = '[가짜]띄어쓰기없이아주길게이어지는일정내용으로칸폭을넘기려는시험글자';
+const nlEv = (start, kind, title, fields = {}) => ({ start, end: '', kind, title, target: '', note: '', ...fields });
+export const NL_POSTS = [
+  post({
+    id: 221,
+    type: 'notice',
+    center_id: 'songdo',
+    category: null,
+    title: '[가짜] 2027년 5월 소식지',
+    body: '',
+    template: 'newsletter',
+    template_data: {
+      month: '2027-05',
+      weeks: [
+        { start: '2027-05-03', end: '2027-05-08' },
+        { start: '2027-05-10', end: '2027-05-15' },
+        { start: '2027-05-17', end: '2027-05-22' },
+        { start: '2027-05-24', end: '2027-05-29' },
+      ],
+      pay: { start: '2027-05-24', end: '2027-05-29', text: '[가짜] 6월 수강료 납부 기간' },
+      holidays: [
+        { date: '2027-05-05', name: '[가짜] 공휴일 가', open: false },
+        { date: '2027-05-13', name: '[가짜] 공휴일 나', open: true },
+      ],
+      events: [
+        nlEv('2027-05-06', 'exam', '[가짜] 단원 평가', { end: '2027-05-08', target: '중1~중3', note: '수업 시간 안에서 봅니다' }),
+        nlEv('2027-05-10', 'term', '[가짜] 심화반 개강', { target: '초5~초6' }),
+        nlEv('2027-05-15', 'event', '[가짜] 학부모 간담회', { note: '오전 10:30' }),
+        nlEv('2027-05-22', 'event', '[가짜] 같은 날 일정 1'),
+        nlEv('2027-05-22', 'exam', '[가짜] 같은 날 일정 2'),
+        nlEv('2027-05-22', 'event', '[가짜] 같은 날 일정 3'),
+        nlEv('2027-05-22', 'term', '[가짜] 같은 날 일정 4'),
+        nlEv('2027-05-22', 'closed', '[가짜] 같은 날 일정 5'),
+        nlEv('2027-05-26', 'event', NL_LONG_TITLE, { end: '2027-05-28', target: '[가짜]대상글자도띄어쓰기없이길게씁니다', note: '[가짜] 덧붙임 글자를 육십 자 가까이 길게 써서 줄바꿈이 되는지 보는 시험용 문장입니다 끝' }),
+        nlEv('2027-05-31', 'term', '[가짜] 정규반 종강', { note: '주차 밖 날의 일정' }),
+      ],
+      cards: [
+        { title: '[가짜] 간담회 안내', period: '5월 15일(토)', target: '중등 학부모', desc: '[가짜] 카드 설명입니다.\n[가짜] 둘째 줄입니다.', table: null, monthly: false },
+        {
+          title: '[가짜] 6월 반 시간표',
+          period: '6월 1일(화)부터',
+          target: '',
+          desc: '[가짜] 표가 있는 카드입니다.',
+          table: {
+            head: ['반', '요일', '시간'],
+            rows: [
+              ['[가짜] 반 A', '월 · 수', '16:00–17:30'],
+              ['[가짜]띄어쓰기없이아주길게이어지는반이름칸', '화 · 목', '16:00–17:30'],
+            ],
+          },
+          monthly: false,
+        },
+        { title: '[가짜] 매월 카드', period: '매월', target: '전 학년', desc: '[가짜] '.repeat(60).trim(), table: null, monthly: true },
+      ],
+    },
+    published_at: at(1, 9),
+  }),
+  post({
+    id: 222,
+    type: 'notice',
+    center_id: 'songdo',
+    category: null,
+    title: '[가짜] 2026년 2월 소식지',
+    body: '[가짜] 일정이 없는 달의 안내 문장입니다.',
+    template: 'newsletter',
+    template_data: {
+      month: '2026-02',
+      weeks: [],
+      pay: null,
+      holidays: [{ date: '2026-02-17', name: '[가짜] 공휴일 다', open: false }],
+      events: [],
+      cards: [],
+    },
+    published_at: at(1, 8),
+  }),
+  post({
+    id: 223,
+    type: 'notice',
+    center_id: 'songdo',
+    category: null,
+    title: '[가짜] 2027년 3월 소식지',
+    body: '',
+    template: 'newsletter',
+    template_data: {
+      month: '2027-03',
+      weeks: [
+        { start: '2027-03-02', end: '2027-03-06' },
+        { start: '2027-03-08', end: '2027-03-13' },
+        { start: '2027-03-15', end: '2027-03-20' },
+        { start: '2027-03-22', end: '2027-03-27' },
+        { start: '2027-03-29', end: '2027-03-31' },
+      ],
+      pay: { start: '2027-03-25', end: '2027-03-25', text: '[가짜] 하루 납부' },
+      holidays: [],
+      events: Array.from({ length: 40 }, (_, i) =>
+        nlEv(`2027-03-${String((i % 31) + 1).padStart(2, '0')}`, ['exam', 'event', 'term', 'closed', 'pay'][i % 5], `[가짜] 일정 ${i + 1}`, { target: i % 3 ? '' : '초5' }),
+      ),
+      cards: [
+        {
+          title: NL_LONG_TITLE,
+          period: '[가짜]기간글자띄어쓰기없이길게',
+          target: '[가짜] 대상',
+          desc: '[가짜] 설명',
+          table: { head: ['칸1', '칸2', '칸3', '칸4', '칸5', '칸6'], rows: [['[가짜]', 'a', 'b', 'c', 'd', '[가짜]띄어쓰기없이아주길게이어지는칸글자입니다']] },
+          monthly: false,
+        },
+      ],
+    },
+    published_at: at(1, 7),
+  }),
+  post({
+    id: 224,
+    type: 'notice',
+    center_id: 'songdo',
+    category: null,
+    title: '[가짜] 소식지 자료가 틀린 글',
+    body: '[가짜] 일정 종류가 목록에 없는 자료 — 달력 없이 본문만 보여야 합니다.',
+    template: 'newsletter',
+    template_data: { month: '2027-05', weeks: [], pay: null, holidays: [], events: [nlEv('2027-05-03', 'party', '[가짜] 틀린 종류 일정')], cards: [] },
+    published_at: at(1, 6),
+  }),
+];
+
 export const FAKE_POSTS = [
   post({
     id: 101,
@@ -201,6 +333,7 @@ export const FAKE_POSTS = [
   }),
   post({ id: 302, type: 'admission', center_id: null, category: '과학고', title: '[가짜] 과학고 입시정보', body: TABLE_BODY, published_at: at(15) }),
   ...CLASS_POSTS,
+  ...NL_POSTS,
 ];
 
 /** 빌드 뒤에 발행된 글(정적 페이지 없음) — 브라우저 가로채기 시험에서만 더한다. */

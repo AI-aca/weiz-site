@@ -72,6 +72,10 @@ export const SHARED = [
   /^src\/lib\/post-body\.ts$/,
   // 글 틀 등록부 · 틀 공통 그리기 — 빌드 글 페이지 · 대체 주소 · 관리자 미리보기 · 공개 버튼 검사가 함께 쓴다
   /^src\/lib\/post-template\.ts$/,
+  // 소식지 틀(자료 모양 · 검증 · 화면)과 공휴일 자료 — 틀 공통 그리기의 일부(2026-12-07 4단계-가·나)
+  /^src\/lib\/post-newsletter\.ts$/,
+  /^src\/lib\/holidays\.ts$/,
+  /^src\/data\/holidays\.json$/,
   /^src\/components\/posts\//,
   // 금지 문구 목록 — 배포 검사(scripts/check/rules.mjs)와 관리자 화면의 공개 버튼 검사가 함께 쓴다(설계안 T9)
   /^src\/lib\/content-rules\.ts$/,

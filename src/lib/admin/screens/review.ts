@@ -228,10 +228,10 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   }
 
   const side = h('div', { class: 'adm-review__side' }, checkBox);
-  // 틀 자료(학급개설안내 반 목록)가 모양에 맞지 않으면 방문자 화면은 본문만 그린다 → 무엇이 맞지 않는지 보이고 공개를 막는다.
+  // 틀 자료(학급개설안내 반 목록 · 소식지 자료)가 모양에 맞지 않으면 방문자 화면은 본문만 그린다 → 무엇이 맞지 않는지 보이고 공개를 막는다.
   const post = part === 'post' ? toPost(row) : null;
-  const tcheck = post ? validateTemplate(post) : null;
-  const tbad = tcheck && tcheck.kind === 'class_open' && !tcheck.ok ? tcheck.problems : [];
+  const tcheck = post ? validateTemplate({ ...post, newsletter_month: str(row.newsletter_month) || null }) : null;
+  const tbad = tcheck && tcheck.kind !== 'plain' && !tcheck.ok ? tcheck.problems : [];
   if (post?.template) {
     side.append(
       h(

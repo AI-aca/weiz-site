@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
-import { CLASS_POSTS, FAKE_FILES, FAKE_TABLES, LATE_POSTS, LONG_CLASS_NAME } from '../../../../verify/fake-data.mjs';
+import { CLASS_POSTS, FAKE_FILES, FAKE_TABLES, LATE_POSTS, LONG_CLASS_NAME, NL_LONG_TITLE, NL_POSTS } from '../../../../verify/fake-data.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const PORT = Number(process.env.POSTS_PORT ?? 4392);
@@ -110,9 +110,10 @@ test('센터 공지 목록: 통합 공지 포함, 고정 먼저', async () => {
   const { page, errors, context } = await open('/songdo/notices/');
   await page.waitForLoadState('networkidle');
   const rows = await page.locator('[data-list] .prow').allTextContents();
-  // 송도 공지 2(201 · 202) + 통합 공지 1(203) + 학급개설안내 틀 시험 글 3(211~213, 발행일이 가장 앞이라 맨 뒤)
-  assert.equal(rows.length, 3 + CLASS_POSTS.length);
-  assert.ok(rows.slice(3).every((r) => r.includes('[가짜] 학급개설안내')), '틀 글도 목록 줄이 깨지지 않음');
+  // 송도 공지 2(201 · 202) + 통합 공지 1(203) + 학급개설안내 틀 시험 글 3(211~213) + 소식지 틀 시험 글 4(221~224, 발행일이 가장 앞이라 맨 뒤)
+  assert.equal(rows.length, 3 + CLASS_POSTS.length + NL_POSTS.length);
+  assert.ok(rows.slice(3, 3 + CLASS_POSTS.length).every((r) => r.includes('[가짜] 학급개설안내')), '틀 글도 목록 줄이 깨지지 않음');
+  assert.ok(rows.slice(3 + CLASS_POSTS.length).every((r) => r.includes('소식지')), '소식지 글도 목록 줄이 깨지지 않음');
   assert.match(rows[0], /고정/);
   assert.ok(rows.some((r) => /통합/.test(r) && r.includes('[가짜] 통합 공지')));
   assert.deepEqual(errors, []);
@@ -590,4 +591,154 @@ test('학급개설안내 틀: 일부러 틀리게 하면 시험이 잡는다(가
   await q.page.locator('h1', { hasText: '[가짜] 바뀐 학급개설안내' }).waitFor({ timeout: 10_000 });
   assert.notEqual(await q.page.locator('[data-f="body"]').innerHTML(), staticHtml);
   await q.context.close();
+});
+
+/**
+ * 소식지 틀(src/lib/post-newsletter.ts, 시안 post-tools nl-b): 가짜 글 221(2027년 5월 · 1일 토요일 · 6주 · 같은 날 일정 5건 · 여러 날 일정 ·
+ * 주차 밖 날 · 표 있는 카드 · 긴 글자) · 222(2026년 2월 · 4주 · 일정 0건 · 납부 없음 · 카드 0개) · 223(일정 40건 · 카드 표 6칸) · 224(틀린 종류 → 본문만).
+ * 360 · 768 · 1440: 가로 스크롤 · 넘친 글자 없음, 360 은 달력 칸에 날짜와 표시만(글자 없음) · 내용은 아래 목록, 1024 이상은 달력(왼쪽) | 목록(오른쪽).
+ */
+async function nlMetrics(page) {
+  return page.evaluate(() => {
+    const body = document.querySelector('[data-f="body"]');
+    const nl = body.querySelector('.post-nl');
+    const side = body.querySelector('.post-nl-side');
+    const list = body.querySelector('.post-nl-list');
+    const right = body.getBoundingClientRect().right;
+    const texty = nl ? [...nl.querySelectorAll('p, h2, h3, strong, span, td, th, li')] : [];
+    return {
+      scroll: document.documentElement.scrollWidth - innerWidth,
+      nl: Boolean(nl),
+      calRows: body.querySelectorAll('.post-nl-cal tbody tr').length,
+      sideHidden: side?.getAttribute('aria-hidden') ?? null,
+      sideBeside: side && list ? Math.round(list.getBoundingClientRect().left - side.getBoundingClientRect().right) : null,
+      glance: [...body.querySelectorAll('.post-nl-glance__i')].map((i) => i.innerText.replace(/\s+/g, ' ').trim()),
+      groups: [...body.querySelectorAll('.post-nl-grp__t')].map((t) => t.textContent.replace(/\s+/g, ' ').trim()),
+      agenda: body.querySelectorAll('.post-nl-ag').length,
+      cards: body.querySelectorAll('.post-nl-card').length,
+      cardTables: [...body.querySelectorAll('.post-nl-card .post-table')].map((t) => getComputedStyle(t).display),
+      dayTextChars: Math.max(0, ...[...body.querySelectorAll('.post-nl-day')].map((d) => d.textContent.trim().length)),
+      overflow: texty
+        .filter((el) => getComputedStyle(el).display !== 'none' && !el.closest('.sr-only') && !el.classList.contains('sr-only'))
+        .filter((el) => !(el.closest('thead') && el.closest('thead').getBoundingClientRect().height <= 1))
+        .filter((el) => el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > right + 1)
+        .map((el) => `${el.className || el.tagName}:${el.textContent.slice(0, 16)}`),
+      ctaHidden: document.querySelector('[data-f="cta"]').hidden,
+      category: document.querySelector('[data-f="category"]').hidden ? null : document.querySelector('[data-f="category"]').textContent,
+      h2: [...body.querySelectorAll('h2')].map((h) => h.textContent.replace(/\s+/g, ' ').trim()),
+    };
+  });
+}
+
+test('소식지 틀: 6주 · 4주 · 일정 40건 · 360/768/1440 넘침 없음 · 한눈에 건수 · 달력은 화면 읽기 도구에 숨김 · 1024 이상 달력 | 목록 · 틀리면 본문만', async () => {
+  for (const width of [360, 768, 1440]) {
+    for (const [no, calRows] of [[221, 6], [222, 4], [223, 5]]) {
+      const { page, errors, context } = await open(`/songdo/notices/${no}/`, width);
+      const m = await nlMetrics(page);
+      assert.ok(m.scroll <= 0, `${no} ${width}: 가로 스크롤 ${m.scroll}px`);
+      assert.equal(m.nl, true);
+      assert.equal(m.calRows, calRows, `${no}: 달력 줄 수`);
+      assert.equal(m.sideHidden, 'true');
+      assert.deepEqual(m.overflow, [], `${no} ${width}: 넘친 글자`);
+      assert.ok(m.dayTextChars <= 2, '달력 칸에는 날짜 숫자와 모양 표시만(일정 글자는 목록에)');
+      assert.equal(m.category, '소식지');
+      assert.equal(m.ctaHidden, false, '소식지는 예약 상자가 없어 기본 예약 한 줄이 보인다');
+      if (width >= 1024) assert.ok(m.sideBeside >= 24, `${no}: 1440 은 달력 오른쪽에 목록(${m.sideBeside})`);
+      else assert.equal(m.sideBeside < 0, true, `${no}: 좁은 화면은 달력 아래 목록`);
+      if (no === 221) {
+        assert.deepEqual(m.glance.map((t) => t.split(' ').slice(0, 2).join(' ')), ['휴원 2일', '시험·평가 2건', '행사 4건', '납부 24–29일']);
+        assert.ok(m.glance[2].endsWith('외 1건'), m.glance[2]);
+        assert.deepEqual(m.groups.slice(0, 2), ['1주차 5월 3일(월) – 8일(토)', '2주차 5월 10일(월) – 15일(토)']);
+        assert.equal(m.groups.at(-1), '주차 밖 5월 30일(일) – 31일(월)');
+        assert.equal(m.agenda, 2 + 10 + 1, '공휴일 2 + 일정 10 + 납부 1');
+        assert.equal(m.cards, 3);
+        assert.deepEqual(m.cardTables, [width < 768 ? 'block' : 'table'], '카드 표: 휴대폰 줄마다 카드 · 768 이상 표');
+        assert.equal(await page.getByText(NL_LONG_TITLE).count(), 1);
+        assert.deepEqual(m.h2, ['이번 달 한눈에', '주차별로 묶은 5월 일정', '송도센터 5월 소식']);
+      }
+      if (no === 222) {
+        assert.equal(m.glance.length, 3, '납부 기간이 없으면 한눈에 납부 칸 없음');
+        assert.equal(m.cards, 0);
+        assert.deepEqual(m.groups, ['주차 밖 2월 1일(일) – 28일(토)'], '주차가 없으면 달 전체가 주차 밖 한 묶음');
+      }
+      if (no === 223) assert.equal(m.agenda, 41);
+      await axe(page, `소식지 ${no} ${width}`);
+      await page.screenshot({ path: path.join(SHOTS, `newsletter-${no}-${width}.png`), fullPage: true });
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+    const bad = await open('/songdo/notices/224/', width);
+    const b = await nlMetrics(bad.page);
+    assert.equal(b.nl, false);
+    assert.equal(b.ctaHidden, false);
+    assert.ok(b.scroll <= 0);
+    assert.match(await bad.page.locator('[data-f="body"]').textContent(), /본문만 보여야 합니다/);
+    assert.ok(!(await bad.page.content()).includes('틀린 종류 일정'), '틀린 자료 글자가 화면에 나오지 않음');
+    assert.deepEqual(bad.errors, []);
+    await bad.context.close();
+  }
+});
+
+test('소식지 틀: 세 그리기 길이 같은 마크업 — 정적 글(빌드) = 대체 주소(브라우저) = 관리자 미리보기(iframe)', async () => {
+  const src = NL_POSTS.find((p) => p.id === 221);
+  const late = { ...src, id: 229, title: '[가짜] 빌드 뒤 소식지', published_at: '2026-11-29T02:00:00.000Z' };
+  const data = { ...DATA, posts: [...DATA.posts, late] };
+  for (const width of [360, 1440]) {
+    const s = await open('/songdo/notices/221/', width);
+    const staticHtml = (await s.page.locator('[data-f="body"]').innerHTML()).replace(/\n/g, '');
+    assert.ok(staticHtml.includes('post-nl-cal'));
+    await s.context.close();
+
+    const q = await open('/songdo/notices/view/?no=229', width, { data });
+    await q.page.locator('h1', { hasText: '[가짜] 빌드 뒤 소식지' }).waitFor({ timeout: 10_000 });
+    assert.equal(await q.page.locator('[data-f="body"]').innerHTML(), staticHtml, '대체 주소 마크업이 정적 글과 다름');
+    assert.equal(await q.page.locator('[data-f="category"]').textContent(), '소식지');
+    assert.equal(
+      await q.page.locator('meta[name="description"]').getAttribute('content'),
+      '송도센터 5월 소식지 — 주요 일정 10건',
+      '대체 주소의 설명도 자료에서 만든 요약',
+    );
+    const m = await nlMetrics(q.page);
+    assert.ok(m.scroll <= 0);
+    assert.deepEqual(m.overflow, []);
+    await q.page.screenshot({ path: path.join(SHOTS, `newsletter-view-229-${width}.png`), fullPage: true });
+    assert.deepEqual(q.errors, []);
+    await q.context.close();
+
+    const p = await open('/songdo/notices/', width);
+    await p.page.evaluate((post) => {
+      window.__weizPostPreview = post;
+      const frame = document.createElement('iframe');
+      frame.src = '/songdo/notices/view/?preview=1';
+      frame.id = 'pv';
+      frame.style.cssText = 'width:100%;height:600px';
+      document.body.append(frame);
+    }, { ...src, id: 0, status: 'draft' });
+    const frame = p.page.frameLocator('#pv');
+    await frame.locator('h1', { hasText: src.title }).waitFor({ timeout: 10_000 });
+    assert.equal(await frame.locator('[data-f="body"]').innerHTML(), staticHtml, '미리보기 마크업이 정적 글과 다름');
+    assert.deepEqual(p.errors, []);
+    await p.context.close();
+  }
+});
+
+test('소식지 틀: 일부러 틀리게 하면 시험이 잡는다(일정 하루를 바꾼 자료 · 틀린 자료는 같은 마크업 비교에서 실패)', async () => {
+  const src = NL_POSTS.find((p) => p.id === 221);
+  const s = await open('/songdo/notices/221/', 360);
+  const staticHtml = (await s.page.locator('[data-f="body"]').innerHTML()).replace(/\n/g, '');
+  const description = await s.page.locator('meta[name="description"]').getAttribute('content');
+  assert.equal(description, '송도센터 5월 소식지 — 주요 일정 10건', '정적 글의 검색 설명도 자료에서 만든 요약');
+  await s.context.close();
+  const changed = structuredClone(src.template_data);
+  changed.events[1].start = '2027-05-11';
+  const broken = structuredClone(src.template_data);
+  broken.weeks[1].start = '2027-05-07'; // 1주차와 겹침 → 검증 실패 → 본문만
+  for (const [id, template_data] of [[227, changed], [228, broken]]) {
+    const late = { ...src, id, title: `[가짜] 바뀐 소식지 ${id}`, template_data, published_at: '2026-11-29T03:00:00.000Z' };
+    const q = await open(`/songdo/notices/view/?no=${id}`, 360, { data: { ...DATA, posts: [...DATA.posts, late] } });
+    await q.page.locator('h1', { hasText: `[가짜] 바뀐 소식지 ${id}` }).waitFor({ timeout: 10_000 });
+    assert.notEqual(await q.page.locator('[data-f="body"]').innerHTML(), staticHtml);
+    if (id === 228) assert.equal(await q.page.locator('.post-nl').count(), 0, '주차가 겹치면 본문만');
+    await q.context.close();
+  }
 });
