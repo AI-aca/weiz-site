@@ -14,8 +14,8 @@
  * 자료 모양을 정한 틀: class_open(학급개설안내), newsletter(소식지 — 자료 모양 · 검증 · 화면은 post-newsletter.ts).
  * 자료 없는 틀(본문만): general_notice · admission_story · class_look · study_note.
  * 등록만 한 틀(자료 모양은 뒤 단계): event_notice · result_news — 이 틀의 글은 지금 글 모양으로 본문만 그린다.
- * 소식지는 자료 모양 · 방문자 화면이 있지만 운영실 입력 화면(4단계-다) 전이라 data 를 'pending' 으로 두어 글 만들기에서 고를 수 없다
- * ("준비 중"). 입력 화면을 붙일 때 data 를 'newsletter' 로 바꾼다. 검증 · 그리기는 data 와 무관하게 틀 코드로 고른다.
+ * 소식지는 운영실 입력 화면(4단계-다, src/lib/admin/editor/newsletter.ts)이 붙어 data 가 'newsletter' 다(글 만들기에서 고를 수 있다).
+ * 검증 · 그리기는 data 와 무관하게 틀 코드로 고른다.
  * 틀 코드 · 영역 짝은 DB 제약 posts_template_type_check 와 같아야 한다. 틀은 만든 뒤 바꿀 수 없다(트리거 posts_template_lock).
  */
 import { TEMPLATE_CODES, isTemplateCode, type Post, type PostImage, type TemplateCode } from './posts.ts';
@@ -50,7 +50,7 @@ export { TEMPLATE_CODES, isTemplateCode, type TemplateCode };
 
 /**
  * 입력 모양: none = 본문만 쓰는 틀, pending = 입력 화면 준비 중(글 만들기에서 고를 수 없음), class_open = 반 목록,
- * newsletter = 소식지(입력 화면을 붙일 때 쓴다 — 지금 소식지는 pending)
+ * newsletter = 소식지(달 · 주차 · 공휴일 · 일정 · 납부 · 소식 카드, 입력 화면 src/lib/admin/editor/newsletter.ts)
  */
 export type TemplateDataKind = 'none' | 'pending' | 'class_open' | 'newsletter';
 
@@ -94,8 +94,8 @@ export const CLASS_FIELDS: readonly TemplateField[] = [
 ];
 
 export const TEMPLATES: Readonly<Record<TemplateCode, TemplateDef>> = {
-  // 소식지: 자료 모양 · 화면은 post-newsletter.ts. 입력 화면(4단계-다) 전이라 pending(글 만들기에서 "준비 중"). 분류 자리 "소식지"(시안 nl-b)
-  newsletter: { code: 'newsletter', label: '소식지', type: 'notice', categoryLabel: '소식지', data: 'pending', fields: [] },
+  // 소식지: 자료 모양 · 화면은 post-newsletter.ts, 입력 화면은 src/lib/admin/editor/newsletter.ts(4단계-다). 분류 자리 "소식지"(시안 nl-b)
+  newsletter: { code: 'newsletter', label: '소식지', type: 'notice', categoryLabel: '소식지', data: 'newsletter', fields: [] },
   class_open: { code: 'class_open', label: '학급개설안내', type: 'notice', categoryLabel: '학급 안내', data: 'class_open', fields: CLASS_FIELDS },
   event_notice: { code: 'event_notice', label: '설명회·간담회', type: 'notice', categoryLabel: null, data: 'pending', fields: [] },
   general_notice: { code: 'general_notice', label: '일반 공지', type: 'notice', categoryLabel: null, data: 'none', fields: [] },
