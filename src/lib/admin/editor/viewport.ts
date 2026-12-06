@@ -23,6 +23,7 @@ export function followKeyboard(el: HTMLElement): () => void {
 /**
  * 초점 받은 입력 칸이 아래 고정 버튼 줄(bar)에 겹치지 않게 그만큼 위로 굴린다(2단계 채점 2026-12-07: 360px · 버튼 넷에서 본문 칸 아래 19px 겹침).
  * 브라우저는 칸이 조금이라도 보이면 굴리지 않고, 고정 줄은 칸을 가린다. 칸이 보이는 영역보다 크면 칸 윗변을 화면 위쪽에 맞춘다.
+ * 위에 붙어 다니는 서식 줄(.adm-fmtbar)에 칸 윗변이 가리면 아래로 굴린다(Shift+Tab 으로 위로 옮길 때).
  * 휴대폰 키보드가 올라와 보이는 영역이 줄어들 때도 다시 맞춘다.
  */
 export function keepFocusAboveBar(form: HTMLElement, bar: HTMLElement): () => void {
@@ -31,12 +32,20 @@ export function keepFocusAboveBar(form: HTMLElement, bar: HTMLElement): () => vo
     const el = document.activeElement;
     if (!(el instanceof HTMLElement) || !form.contains(el) || bar.contains(el) || el.matches('button, [type="checkbox"], [type="radio"]')) return;
     const r = el.getBoundingClientRect();
+    if (r.height === 0) return;
     const vvTop = window.visualViewport?.offsetTop ?? 0;
     const limit = bar.getBoundingClientRect().top - GAP;
-    if (r.bottom <= limit || r.height === 0) return;
-    // 칸 아래를 줄 위로. 다만 칸 윗변이 보이는 영역 위(본문 칸이면 위에 붙어 다니는 서식 줄 아래)로 넘어가지 않게.
+    // 위쪽 한계: 보이는 영역 위. 본문 칸 · 표 입력처럼 서식 줄(위에 붙어 다님) 아래에 있는 칸이면, 굴린 뒤 서식 줄이 위에 붙어 차지하는 높이 아래.
+    // (지금 서식 줄 아랫변을 쓰면, 서식 줄 바로 아래 본문 칸은 위로 굴릴 수 없게 된다)
     const fmtbar = el.closest('.adm-field--body')?.querySelector<HTMLElement>('.adm-fmtbar');
-    const top = vvTop + GAP + (fmtbar?.offsetHeight ?? 0);
+    const top = vvTop + (fmtbar && !fmtbar.contains(el) ? fmtbar.getBoundingClientRect().height : 0) + GAP;
+    if (r.top < top) {
+      // 위에 가림(Shift+Tab 으로 위로 옮길 때, 2026-12-07 채점 R3): 칸 윗변을 서식 줄 아래로
+      window.scrollBy({ top: r.top - top, behavior: 'instant' });
+      return;
+    }
+    if (r.bottom <= limit) return;
+    // 칸 아래를 줄 위로. 다만 칸 윗변이 위쪽 한계 위로 넘어가지 않게.
     const by = Math.min(r.bottom - limit, r.top - top);
     if (by > 0) window.scrollBy({ top: by, behavior: 'instant' });
   };

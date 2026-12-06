@@ -27,6 +27,21 @@ export function resizeTable(t: TableText, cols: number, rows: number): TableText
   return { head: fit(t.head), rows: Array.from({ length: r }, (_, i) => fit(t.rows[i] ?? [])) };
 }
 
+/** 칸 수 · 줄 수를 cols · rows 로 줄이면 지워지는 칸 가운데 글자가 든 칸 수(머리 줄 포함). 늘릴 때는 0. */
+export function lostCells(t: TableText, cols: number, rows: number): number {
+  let n = filledCount(t.head.slice(cols));
+  t.rows.forEach((r, i) => {
+    n += filledCount(i >= rows ? r : r.slice(cols));
+  });
+  return n;
+}
+
+/** 줄이는 확인 문구(글자가 든 칸이 지워질 때만 묻는다) */
+export const shrinkConfirmText = (n: number) => `글자가 든 칸 ${n}개가 지워집니다. 줄일까요?`;
+
+/** 지워지는 칸 가운데 글자가 든 칸 수 */
+export const filledCount = (cells: readonly (string | undefined)[]) => cells.filter((c) => (c ?? '').trim() !== '').length;
+
 /** i 번째(0부터) 줄을 뺀다. 마지막 한 줄은 빼지 않는다. */
 export function removeRow(t: TableText, i: number): TableText {
   if (t.rows.length <= TABLE_LIMITS.minRows) return t;
@@ -65,6 +80,11 @@ export function tablePanel(opts: TablePanelOptions): { el: HTMLElement; open: ()
   const rowsSel = h('select', { class: 'adm-input', id: uid('trows'), 'data-table-rows': '' });
   const grid = h('div', { class: 'adm-table-grid' });
   const error = h('p', { class: 'adm-form__error', role: 'alert', hidden: true });
+  const extraNote = h(
+    'p',
+    { class: 'adm-help', hidden: true, 'data-table-extra': '' },
+    '머리 줄보다 칸이 많은 줄이 있어 칸을 늘렸습니다. 늘린 칸의 머리 글자를 채우거나 빼세요.',
+  );
   const insertBtn = h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-table-insert': '' });
   const addRowBtn = h('button', { type: 'button', class: 'adm-btn', 'data-table-add-row': '' }, '줄 더하기');
   const addColBtn = h('button', { type: 'button', class: 'adm-btn', 'data-table-add-col': '' }, '칸 더하기');
@@ -73,6 +93,8 @@ export function tablePanel(opts: TablePanelOptions): { el: HTMLElement; open: ()
     sel.replaceChildren(...Array.from({ length: max - min + 1 }, (_, i) => h('option', { value: String(min + i) }, String(min + i))));
     sel.value = String(value);
   };
+  /** 글자가 든 칸이 지워질 때만 한 번 묻는다(2026-12-07 채점 R2) */
+  const sureToDrop = (lost: number) => lost === 0 || window.confirm(shrinkConfirmText(lost));
   const colLabel = (j: number) => t.head[j]?.trim() || `칸 ${j + 1}`;
 
   function draw(focus?: string): void {
@@ -116,6 +138,7 @@ export function tablePanel(opts: TablePanelOptions): { el: HTMLElement; open: ()
               'aria-label': `${j + 1}번째 칸 빼기`,
               'data-table-drop-col': String(j),
               onclick: () => {
+                if (!sureToDrop(filledCount([t.head[j], ...t.rows.map((r) => r[j])]))) return;
                 t = removeCol(t, j);
                 draw(`h-${Math.min(j, t.head.length - 1)}`);
               },
@@ -139,6 +162,7 @@ export function tablePanel(opts: TablePanelOptions): { el: HTMLElement; open: ()
             disabled: !canDropRow,
             'data-table-drop-row': String(i),
             onclick: () => {
+              if (!sureToDrop(filledCount(t.rows[i]))) return;
               t = removeRow(t, i);
               draw(`${Math.min(i, t.rows.length - 1)}-0`);
             },
@@ -151,14 +175,18 @@ export function tablePanel(opts: TablePanelOptions): { el: HTMLElement; open: ()
     if (focus) grid.querySelector<HTMLInputElement>(`[data-table-cell="${focus}"]`)?.focus();
   }
 
-  colsSel.addEventListener('change', () => {
-    t = resizeTable(t, Number(colsSel.value), t.rows.length);
+  // 칸 수 · 줄 수를 줄여 글자가 든 칸이 지워질 때는 한 번 묻는다(빈 칸만 줄면 바로). 취소하면 고르기를 되돌린다.
+  const resizeTo = (cols: number, rows: number) => {
+    if (!sureToDrop(lostCells(t, cols, rows))) {
+      colsSel.value = String(t.head.length);
+      rowsSel.value = String(t.rows.length);
+      return;
+    }
+    t = resizeTable(t, cols, rows);
     draw();
-  });
-  rowsSel.addEventListener('change', () => {
-    t = resizeTable(t, t.head.length, Number(rowsSel.value));
-    draw();
-  });
+  };
+  colsSel.addEventListener('change', () => resizeTo(Number(colsSel.value), t.rows.length));
+  rowsSel.addEventListener('change', () => resizeTo(t.head.length, Number(rowsSel.value)));
   addRowBtn.addEventListener('click', () => {
     t = resizeTable(t, t.head.length, t.rows.length + 1);
     draw(`${t.rows.length - 1}-0`);
@@ -179,6 +207,7 @@ export function tablePanel(opts: TablePanelOptions): { el: HTMLElement; open: ()
       h('div', { class: 'adm-field' }, h('label', { for: colsSel.id }, '칸 수'), colsSel),
       h('div', { class: 'adm-field' }, h('label', { for: rowsSel.id }, '줄 수'), rowsSel),
     ),
+    extraNote,
     grid,
     h('div', { class: 'adm-form__actions' }, addRowBtn, addColBtn),
     error,
@@ -226,7 +255,12 @@ export function tablePanel(opts: TablePanelOptions): { el: HTMLElement; open: ()
     const found = tableAt(opts.body.value, at);
     caret = opts.body.selectionEnd ?? at;
     range = found ? { start: found.start, end: found.end } : null;
-    t = found ? resizeTable({ head: found.head, rows: found.rows.length ? found.rows : [found.head.map(() => '')] }, found.head.length, Math.max(1, found.rows.length)) : emptyTable();
+    // 넘친 칸(머리 줄보다 많은 칸)이 있으면 그 폭까지 칸을 늘려 글자를 그대로 보인다. 머리 칸이 비어 있어 [표 고치기] 전에 채우거나 빼야 한다.
+    const width = found ? Math.max(found.head.length, ...found.rows.map((r) => r.length)) : 0;
+    t = found
+      ? resizeTable({ head: Array.from({ length: width }, (_, i) => found.head[i] ?? ''), rows: found.rows.length ? found.rows : [found.head.map(() => '')] }, width, Math.max(1, found.rows.length))
+      : emptyTable();
+    extraNote.hidden = !found?.extra;
     title.textContent = found ? '표 고치기' : '표 넣기';
     insertBtn.textContent = found ? '표 고치기' : '표 넣기';
     error.hidden = true;

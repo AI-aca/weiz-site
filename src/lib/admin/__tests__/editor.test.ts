@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { insertLine, insertLink, normalizeUrl, placedRefs, remapImageRefs, toggleBold, toggleLines } from '../editor/format.ts';
 import { draftKey, shouldOffer, stableJson, type Draft } from '../editor/draft.ts';
 import { classData, classesFrom, emptyClass, moveClass } from '../editor/classes.ts';
-import { TABLE_LIMITS, emptyHeadAt, emptyTable, insertBlock, removeCol, removeRow, resizeTable } from '../editor/table.ts';
+import { TABLE_LIMITS, emptyHeadAt, emptyTable, filledCount, insertBlock, lostCells, removeCol, removeRow, resizeTable, shrinkConfirmText } from '../editor/table.ts';
 import { parseBody } from '../../post-body.ts';
 import { EVENT_TEXT, RULE_TEXT, postPlan, resultPlan, returnReason, sendsContent, statusPayload } from '../review.ts';
 
@@ -177,6 +177,18 @@ test('표 넣기: 칸 수 · 줄 수 바꾸기(끝에서 더하고 빼기, 한�
   assert.deepEqual(removeCol({ head: ['a', 'b'], rows: [['1', '2']] }, 0).head, ['a', 'b'], '두 칸보다 적게는 빼지 않음');
   assert.equal(emptyHeadAt(filled), -1);
   assert.equal(emptyHeadAt({ head: ['가', ' '], rows: [] }), 1);
+});
+
+test('표 줄이기: 지워지는 칸 가운데 글자가 든 칸 수(채점 R2 — 0 이면 묻지 않고, 1 이상이면 한 번 묻는다)', () => {
+  const t = { head: ['가', '나', '다'], rows: [['1', '', '3'], ['', ' ', '']] };
+  assert.equal(lostCells(t, 3, 2), 0, '그대로');
+  assert.equal(lostCells(t, 5, 9), 0, '늘리기');
+  assert.equal(lostCells(t, 3, 1), 0, '빈 줄만 빠짐(공백뿐인 칸은 빈 칸)');
+  assert.equal(lostCells(t, 2, 2), 2, '머리 다 · 줄 1 의 3');
+  assert.equal(lostCells(t, 2, 0), 3, '줄이 모두 빠지면 그 줄의 글자도 센다');
+  assert.equal(lostCells({ head: ['a', ''], rows: [['1', '']] }, 1, 1), 0, '빈 칸만 빠짐');
+  assert.equal(filledCount(['', ' ', undefined, 'x']), 1);
+  assert.match(shrinkConfirmText(2), /2개/);
 });
 
 test('표 넣기: 커서 자리에 앞뒤 빈 줄을 두고 넣는다(줄 가운데면 그 줄 끝 뒤로) · 넣은 표는 본문 해석에서 표', () => {
