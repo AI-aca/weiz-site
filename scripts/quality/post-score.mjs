@@ -10,6 +10,7 @@
  *     context : { allow: [입력 밖이어도 되는 글자], allowPhones: [센터 대표 전화] }
  */
 import { categoriesOf, needsConsent, scopeAllowed } from '../../src/lib/posts.ts';
+import { emailPattern, rrnPattern } from '../../src/lib/privacy-patterns.ts';
 import { rules } from '../check/rules.mjs';
 import { ITEM_MIN_RATIO, PASS_TOTAL, SHEET_B } from './config.mjs';
 import { compareFacts, extractFacts } from './facts.mjs';
@@ -97,8 +98,8 @@ export function complianceRules(output, context = {}) {
   const allowPhones = new Set(context.allowPhones ?? []);
   const privacy = [];
   for (const p of facts.phones) if (!allowPhones.has(p.key)) privacy.push(`전화번호 ${p.text}`);
-  for (const m of text.matchAll(/[\w.+-]+@[\w-]+\.[\w.]+/g)) privacy.push(`이메일 ${m[0]}`);
-  for (const m of text.matchAll(/\d{6}-[1-4]\d{6}/g)) privacy.push(`주민번호 형식 ${m[0].slice(0, 7)}…`);
+  for (const m of text.matchAll(emailPattern())) privacy.push(`이메일 ${m[0]}`);
+  for (const m of text.matchAll(rrnPattern())) privacy.push(`주민번호 형식 ${m[0].slice(0, 7)}…`);
   const students = facts.names.filter((n) => /(학생|군|양)$/.test(n.text)).map((n) => n.text);
   if (students.length && !(needsConsent(output.category) && output.consent_confirmed === true)) {
     instant.push({ id: 'F4', reason: `동의 확인 없이 학생 이름 공개: ${students.join(', ')}` });

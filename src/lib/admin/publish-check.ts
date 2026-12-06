@@ -15,6 +15,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { findBanned } from '../content-rules.ts';
+import { emailPattern, phoneKey, phonePattern, rrnPattern } from '../privacy-patterns.ts';
 import { h } from './dom.ts';
 
 export type CheckKind = 'banned' | 'privacy' | 'placeholder';
@@ -85,16 +86,14 @@ export function confirmGate(): { pass(hits: CheckHit[], scope?: string): boolean
   };
 }
 
-const PHONE_RE = /(?<!\d)(0\d{1,2})[-.\s]?(\d{3,4})[-.\s]?(\d{4})(?!\d)/g;
-const EMAIL_RE = /[\w.+-]+@[\w-]+\.[\w.]+/g;
-const RRN_RE = /\d{6}-[1-4]\d{6}/g;
+// 개인정보 모양(전화번호 · 이메일 · 주민번호)은 품질 채점과 같은 공용 모듈(src/lib/privacy-patterns.ts)에서 가져온다.
 const PLACEHOLDER_RE = /\[[^[\]\n]{1,200}\](?!\()/g;
 const IMAGE_REF_RE = /^\[이미지 \d+\]$/;
 
 /** 전화번호 비교 값(032-123-4567). 센터 대표 전화를 허용 목록으로 만들 때도 쓴다. */
 export function phoneKeys(text: string | null | undefined): string[] {
   if (!text) return [];
-  return [...text.matchAll(PHONE_RE)].map((m) => `${m[1]}-${m[2]}-${m[3]}`);
+  return [...text.matchAll(phonePattern())].map(phoneKey);
 }
 
 /** 오류 문구의 첫 문장에서 괄호 속 근거 표기를 뺀 짧은 이유(관리자 화면용). */
@@ -134,16 +133,16 @@ export function publishCheck(fields: CheckField[], options: CheckOptions = {}): 
 
     // 주민번호를 먼저 지워 같은 숫자가 전화번호로 다시 잡히지 않게 한다.
     let rest = text;
-    for (const m of text.matchAll(RRN_RE)) {
+    for (const m of text.matchAll(rrnPattern())) {
       add('privacy', m.index, m[0], `${m[0].slice(0, 8)}…`, '주민번호 모양입니다. 공개하는 글에 넣지 않습니다.');
       rest = rest.slice(0, m.index) + ' '.repeat(m[0].length) + rest.slice(m.index + m[0].length);
     }
-    for (const m of rest.matchAll(EMAIL_RE)) {
+    for (const m of rest.matchAll(emailPattern())) {
       add('privacy', m.index, m[0], m[0], '이메일 주소 모양입니다. 공개하는 글에 개인 연락처를 넣지 않습니다.');
       rest = rest.slice(0, m.index) + ' '.repeat(m[0].length) + rest.slice(m.index + m[0].length);
     }
-    for (const m of rest.matchAll(PHONE_RE)) {
-      if (allow.has(`${m[1]}-${m[2]}-${m[3]}`)) continue;
+    for (const m of rest.matchAll(phonePattern())) {
+      if (allow.has(phoneKey(m))) continue;
       add('privacy', m.index, m[0], m[0], '전화번호 모양입니다. 센터 대표 전화 밖의 번호는 공개하지 않습니다.');
     }
 
