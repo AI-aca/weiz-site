@@ -434,6 +434,10 @@ const { title, active, bare = false } = Astro.props;
   }
 
   .adm-post-state {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
     font-size: 14px;
     color: var(--c-muted);
   }
@@ -608,7 +612,62 @@ const { title, active, bare = false } = Astro.props;
     margin-top: 8px;
   }
 
-  /* 상태 표시: 발행(공개 중)은 진한 바탕, 임시저장(비공개)은 점선, 기기에만 있는 글은 금색 줄 */
+  /* 상태 표시: 공개는 진한 바탕, 확인 대기는 금색 줄·금색 글자(시안 op-5 · dir-*), 임시저장은 점선,
+     돌려보냄은 금색 바탕, 기기에만 있는 글은 금색 줄 */
+  .adm-badge.adm-badge--wait {
+    border-color: var(--c-accent);
+    background: var(--c-surface);
+    color: var(--c-accent);
+    font-weight: 500;
+  }
+
+  .adm-badge.adm-badge--returned {
+    border-color: var(--c-accent);
+    background: var(--c-accent);
+    color: var(--c-on-dark);
+  }
+
+  /* 확인 흐름: 고칠 수 없는 이유 한 줄 · 돌려보낸 사유 */
+  .adm-lock-note {
+    max-width: 720px;
+    margin-bottom: 16px;
+    padding: 10px 12px;
+    border-left: 3px solid var(--c-accent);
+    background: var(--c-bg);
+    color: var(--c-ink);
+  }
+
+  .adm-return-box {
+    display: grid;
+    max-width: 720px;
+    gap: 4px;
+    margin-bottom: 16px;
+    padding: 12px 16px;
+    border-left: 4px solid var(--c-accent);
+    background: var(--c-bg-alt);
+    color: var(--c-ink);
+  }
+
+  .adm-return-box__t {
+    font-weight: 500;
+  }
+
+  .adm-return {
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--c-ink);
+  }
+
+  .adm-post-form[data-locked] .adm-file-btn,
+  .adm-post-form[data-locked] .adm-file-input,
+  .adm-post-form[data-locked] .adm-fmtbar {
+    display: none;
+  }
+
+  .adm-card.adm-card--wait {
+    border-color: var(--c-accent);
+  }
+
   .adm-badge.adm-badge--on {
     border-color: var(--c-ink);
     background: var(--c-ink);
@@ -659,6 +718,12 @@ const { title, active, bare = false } = Astro.props;
 
   .adm-post-actions .adm-form__actions {
     flex-wrap: nowrap;
+  }
+
+  /* 버튼이 넷(원장님 확인 대기 글)이면 휴대폰에서 두 줄 두 칸: 한 줄에 넷이면 "고쳐서 공개"가 버튼 안에서 꺾인다 */
+  .adm-post-actions .adm-form__actions[data-count='4'] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .adm-post-actions .adm-btn {
@@ -1076,6 +1141,10 @@ const { title, active, bare = false } = Astro.props;
     .adm-post-actions .adm-btn {
       flex: 0 0 auto;
       padding: 0 20px;
+    }
+
+    .adm-post-actions .adm-form__actions[data-count='4'] {
+      display: flex;
     }
 
     .adm-toast {

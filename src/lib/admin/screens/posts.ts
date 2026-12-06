@@ -1,13 +1,16 @@
 /**
  * 글 관리(공지사항 · 센터 이야기 · 입시정보) — 원장님 결정(2026-11-30), docs/08 "글".
  *
- * - 목록: 분류·상태로 거르기. 카드마다 발행(공개 중)/임시저장(비공개) 표시와 대표 이미지, 이 기기에 저장 안 한 글 표시.
+ * - 목록: 분류·상태(임시저장 · 확인 대기 · 공개)로 거르기. 카드마다 상태 · 돌려보낸 사유 · 요청/확인 시각 · 대표 이미지 · 이 기기에 저장 안 한 글 표시.
  * - 글쓰기(주소 #new, #edit-번호): 제목 · 분류 · 요약 · 본문(서식 버튼: 소제목 · 굵게 · 목록 · 번호 · 링크 · 사진) ·
  *   사진 여러 장(editor/photos.ts: 순서 · 빼기 · 대표 · 설명 · 진행 · 다시 시도) · 대표 이미지 · 첨부(PDF) · 상단 고정 · 동의 확인 ·
- *   미리보기(방문자 화면과 같은 모양, editor/preview.ts) · 임시저장 · 발행 · 발행 취소 · 삭제.
+ *   미리보기(방문자 화면과 같은 모양, editor/preview.ts) · 확인 흐름 버튼(역할 × 상태, ../review.ts) · 지우기.
+ * - 확인 흐름(supabase/review-flow.sql, docs/07·08): 운영실은 임시저장 · 확인 요청 · 요청 취소 · 내리기, 공개는 원장님만.
+ *   DB 트리거가 거절하면 그 한국어 문구를 그대로 보여 준다(dom.ts errorText).
+ * - 고칠 때는 "마지막으로 읽은 뒤 바뀌었는지"(updated_at)를 조건으로 저장한다. 그 사이 다른 곳에서 바뀌었으면 덮어쓰지 않고 알린다.
  * - 쓰는 중에는 이 기기에 자동 보관한다(editor/draft.ts). 서버에는 버튼을 누를 때만 저장한다(이유는 draft.ts).
  * - 저장은 posts 표에 행 하나를 넣거나 고치는 것뿐이다(외부 도구도 같은 방법으로 글을 올릴 수 있게, 화면에만 있는 가공 없음).
- *   발행 시각·수정 시각은 DB 트리거가 넣는다. 권한은 RLS(can_manage)가 지킨다: 센터 관리자는 자기 센터 글만,
+ *   공개 시각·수정 시각·요청/확인 시각·작성자는 DB 트리거가 넣는다. 권한은 RLS(can_manage)가 지킨다: 센터 관리자는 자기 센터 글만,
  *   통합 글(입시정보·통합 공지, center_id null)은 통합 관리자만. 화면도 권한에 맞는 선택지만 보여 준다.
  * - 저장하면 글에서 빠진 옛 파일을 지운다(실패해도 글 저장은 유지). 저장하지 않고 나간 글의 새 파일은 기기 보관본이 쓰므로 남기고,
  *   보관본을 [버리기]하면 지운다.
@@ -33,16 +36,33 @@ import { imageRef, insertLine, insertLink, normalizeUrl, remapImageRefs, toggleB
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
 import { followKeyboard } from '../editor/viewport';
+import {
+  ACTION_LABEL,
+  CONFLICT_TEXT,
+  REASON_MAX,
+  RULE_TEXT,
+  STATUS_LABEL,
+  postPlan,
+  returnReason,
+  nextStatus,
+  sendsContent,
+  statusOf,
+  statusPayload,
+  type PostAction,
+  type ReviewStatus,
+} from '../review';
 
 type Row = Record<string, unknown> & { id: number };
 
 const PAGE = 20;
-const LIST_COLUMNS = 'id,type,center_id,category,title,status,pinned,cover_url,published_at,updated_at,created_at';
+const LIST_COLUMNS =
+  'id,type,center_id,category,title,status,pinned,cover_url,published_at,updated_at,created_at,requested_at,reviewed_at,return_reason';
 
 const STATUS_OPTIONS = [
   { value: '', label: '전체' },
-  { value: 'draft', label: '임시저장(비공개)' },
-  { value: 'published', label: '발행(공개 중)' },
+  { value: 'draft', label: '임시저장' },
+  { value: 'pending', label: '확인 대기' },
+  { value: 'published', label: '공개' },
 ] as const;
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -172,8 +192,9 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         list.append(h('li', {}, notice(`조건에 맞는 ${noun} 글이 없습니다.`)));
         return;
       }
-      const drafts = rows.filter((r) => r.status !== 'published').length;
-      status.textContent = `${rows.length}건${more.hidden ? '' : ' (더 있음)'} · 임시저장 ${drafts}건`;
+      const drafts = rows.filter((r) => statusOf(r) === 'draft').length;
+      const pending = rows.filter((r) => statusOf(r) === 'pending').length;
+      status.textContent = `${rows.length}건${more.hidden ? '' : ' (더 있음)'} · 임시저장 ${drafts}건 · 확인 대기 ${pending}건`;
       for (const row of rows) list.append(card(row, local.has(row.id)));
     }
 
@@ -187,11 +208,14 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         ? '센터를 "통합"으로 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다.'
         : '우리 센터 공지사항에 보입니다. 통합 공지는 통합 관리자가 씁니다.';
     }
-    return '센터 메인의 "센터 이야기" 칸과 목록에 보입니다. 학생이 드러나는 글(내신 우수자)은 본인·학부모 동의를 받은 뒤 발행합니다.';
+    return '센터 메인의 "센터 이야기" 칸과 목록에 보입니다. 학생이 드러나는 글(내신 우수자)은 본인·학부모 동의를 받은 뒤 공개합니다.';
   }
 
   function card(row: Row, hasLocal: boolean): HTMLElement {
-    const published = row.status === 'published';
+    const st = statusOf(row);
+    const published = st === 'published';
+    const reason = returnReason(row);
+    const locked = postPlan(ctx.isOwner ? 'owner' : 'manager', row).locked;
     const cover = str(row.cover_url);
     const badges = [
       str(row.category),
@@ -201,7 +225,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     const href = published ? postPath({ id: row.id, type, center_id: (row.center_id as string | null) ?? null }) : null;
     return h(
       'li',
-      { class: `adm-card adm-post-card${published ? '' : ' adm-card--draft'}`, 'data-post-id': String(row.id), 'data-status': published ? 'published' : 'draft' },
+      { class: `adm-card adm-post-card${CARD_CLASS[st]}`, 'data-post-id': String(row.id), 'data-status': st },
       cover
         ? h('img', { class: 'adm-thumb adm-post-card__thumb', src: cover, alt: '', width: 96, height: 72, loading: 'lazy' })
         : h('span', { class: 'adm-thumb adm-post-card__thumb', 'aria-hidden': 'true' }),
@@ -211,23 +235,17 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         h(
           'p',
           { class: 'adm-badges' },
-          published
-            ? h('span', { class: 'adm-badge adm-badge--on' }, '발행 · 공개 중')
-            : h('span', { class: 'adm-badge adm-badge--draft' }, '임시저장 · 비공개'),
+          stateBadges(row),
           hasLocal ? h('span', { class: 'adm-badge adm-badge--local' }, '이 기기에 저장 안 한 수정') : null,
           badges.map((b) => h('span', { class: 'adm-badge' }, b)),
         ),
         h('p', { class: 'adm-card__title' }, str(row.title) || '(제목 없음)'),
-        h(
-          'p',
-          { class: 'adm-card__meta' },
-          published ? `발행 ${formatDate(str(row.published_at))} · ` : '',
-          `수정 ${formatDateTime(str(row.updated_at))}`,
-        ),
+        h('p', { class: 'adm-card__meta', 'data-post-times': '' }, [...stateTimes(row, formatDate), `수정 ${formatDateTime(str(row.updated_at))}`].join(' · ')),
+        reason ? h('p', { class: 'adm-return', 'data-return-reason': '' }, `돌려보낸 사유: ${reason}`) : null,
         h(
           'div',
           { class: 'adm-card__actions' },
-          h('a', { class: 'adm-btn', href: `#edit-${row.id}` }, '수정'),
+          h('a', { class: 'adm-btn', href: `#edit-${row.id}` }, locked ? '열어 보기' : '수정'),
           href ? h('a', { class: 'adm-btn', href, target: '_blank', rel: 'noopener' }, '사이트에서 보기') : null,
         ),
       ),
@@ -252,7 +270,6 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
 
   /** restore 를 주면 기기 보관본으로 칸을 채운다(이어 쓰기). */
   function openEditor(row: Row | null, restore: Draft | null = null): void {
-    const isNew = row === null;
     const key = keyOf(row?.id ?? null);
     const original = {
       cover: row ? str(row.cover_url) || null : null,
@@ -290,30 +307,40 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     const fresh = new Set<string>(restore?.fresh ?? []);
     let dirty = restore !== null;
     let savedLocally = false;
-    const status: 'draft' | 'published' = row?.status === 'published' ? 'published' : 'draft';
+    const status: ReviewStatus = statusOf(row);
+    const plan = postPlan(ctx.isOwner ? 'owner' : 'manager', row);
+    const reason = returnReason(row);
 
     const form = h('form', { class: 'adm-form--page adm-post-form', novalidate: true, 'data-post-form': '' });
     form.addEventListener('submit', (e) => e.preventDefault());
 
-    // ── 머리: 목록으로 · 상태
+    // ── 머리: 목록으로 · 상태 · 시각(DB 가 적은 값) · 고칠 수 없는 이유 · 돌려보낸 사유
+    const times = stateTimes(row);
     const head = h(
       'div',
       { class: 'adm-post-head' },
       h('a', { class: 'adm-btn', href: '#' }, '← 목록으로'),
       h(
         'p',
-        { class: 'adm-post-state', 'data-post-state': '' },
-        status === 'published'
-          ? h('span', { class: 'adm-badge adm-badge--on' }, '발행 · 공개 중')
-          : h('span', { class: 'adm-badge adm-badge--draft' }, isNew ? '새 글 · 비공개' : '임시저장 · 비공개'),
-        row && status === 'published' && row.published_at ? ` 발행 ${formatDateTime(str(row.published_at))}` : '',
+        { class: 'adm-post-state', 'data-post-state': status },
+        stateBadges(row),
+        times.length ? h('span', { class: 'adm-post-state__times', 'data-post-times': '' }, times.join(' · ')) : null,
       ),
     );
+    const lockNote = plan.lockNote ? h('p', { class: 'adm-lock-note', role: 'note', 'data-lock-note': '' }, plan.lockNote) : null;
+    const reasonNote = reason
+      ? h(
+          'div',
+          { class: 'adm-return-box', role: 'note', 'data-return-reason': '' },
+          h('p', { class: 'adm-return-box__t' }, '돌려보낸 사유'),
+          h('p', {}, reason),
+        )
+      : null;
 
     // ── 기기 보관본이 있으면 이어 쓸지 묻기
     let banner: HTMLElement | null = null;
     const stored = restore ? null : loadDraft(key);
-    if (stored && shouldOffer(stored, row)) {
+    if (stored && shouldOffer(stored, row) && !plan.locked) {
       const newerOnServer = row && stored.baseUpdatedAt && str(row.updated_at) && str(row.updated_at) !== stored.baseUpdatedAt;
       banner = h(
         'div',
@@ -661,40 +688,61 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       'div',
       { class: 'adm-field adm-field--consent', 'data-consent': '' },
       h('label', { class: 'adm-check', for: consentId }, consent, CONSENT_LABEL),
-      h('p', { class: 'adm-help' }, '학생 이름·사진·성적이 드러나는 글은 이 확인이 있어야 발행됩니다. 확인 전에는 임시저장만 됩니다.'),
+      h('p', { class: 'adm-help' }, '학생 이름·사진·성적이 드러나는 글은 이 확인이 있어야 확인 요청·공개됩니다. 확인 전에는 임시저장만 됩니다.'),
     );
     const syncConsent = () => (consentBox.hidden = !needsConsent(category?.value));
     category?.addEventListener('change', syncConsent);
     syncConsent();
     form.append(consentBox);
 
-    // ── 아래 고정 버튼 줄: 미리보기 · 임시저장 · 발행(저장) · 발행 취소 + 자동 보관 표시 + 오류
+    // ── 돌려보낼 때 사유(원장님, 확인 대기 글). 운영실에 보인다.
+    let reasonInput: HTMLInputElement | null = null;
+    if (plan.actions.includes('return')) {
+      const id = uid('reason');
+      reasonInput = h('input', { id, type: 'text', class: 'adm-input', maxlength: REASON_MAX, 'data-return-input': '', 'aria-describedby': `${id}-help` });
+      form.append(
+        h(
+          'fieldset',
+          { class: 'adm-fieldset', 'data-return-field': '' },
+          h('legend', {}, '돌려보낼 때 사유'),
+          h('div', { class: 'adm-field' }, h('label', { for: id }, '사유 한 줄'), reasonInput, h('p', { class: 'adm-help', id: `${id}-help` }, '운영실에 보입니다')),
+        ),
+      );
+    }
+
+    // ── 아래 고정 버튼 줄: 미리보기 + 역할 × 상태별 버튼(../review.ts postPlan) + 자동 보관 표시 + 오류
     const errorBox = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-post-error': '' });
     const autosave = h('p', { class: 'adm-autosave', 'aria-live': 'polite', 'data-autosave': '' });
-    const actions = h('div', { class: 'adm-form__actions' });
+    const actions = h('div', { class: 'adm-form__actions', 'data-count': String(plan.actions.length + 1) });
     const previewBtn = h('button', { type: 'button', class: 'adm-btn', 'data-action': 'preview', onclick: () => preview() }, '미리보기');
     const buttons = [
       previewBtn,
-      status === 'published'
-        ? h('button', { type: 'button', class: 'adm-btn', 'data-action': 'unpublish', onclick: () => void save('draft') }, '발행 취소')
-        : h('button', { type: 'button', class: 'adm-btn', 'data-action': 'draft', onclick: () => void save('draft') }, '임시저장'),
-      status === 'published'
-        ? h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-action': 'save', onclick: () => void save('published') }, '저장')
-        : h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-action': 'publish', onclick: () => void save('published') }, '발행'),
+      ...plan.actions.map((a) =>
+        h('button', { type: 'button', class: `adm-btn${a === plan.primary ? ' adm-btn--primary' : ''}`, 'data-action': a, onclick: () => void act(a) }, ACTION_LABEL[a]),
+      ),
     ];
     actions.replaceChildren(...buttons);
     const bar = h('div', { class: 'adm-post-actions', 'data-post-actions': '' }, errorBox, actions, autosave);
     form.append(bar);
-    if (row) {
+    if (row && (plan.canDelete || plan.deleteNote)) {
       form.append(
         h(
           'div',
           { class: 'adm-post-danger' },
-          h('button', { type: 'button', class: 'adm-btn adm-btn--danger', 'data-action': 'delete', onclick: () => void remove() }, '이 글 삭제'),
+          plan.canDelete
+            ? h('button', { type: 'button', class: 'adm-btn adm-btn--danger', 'data-action': 'delete', onclick: () => void remove() }, ACTION_LABEL.delete)
+            : h('p', { class: 'adm-help', 'data-delete-note': '' }, plan.deleteNote),
         ),
       );
     }
-    body.append(head, ...(banner ? [banner] : []), form);
+    // 고칠 수 없는 상태(운영실: 확인 대기 · 공개): 내용 칸과 사진·첨부 버튼을 막는다. 버튼 줄은 그대로.
+    if (plan.locked) {
+      form.setAttribute('data-locked', '');
+      for (const el of form.querySelectorAll<HTMLInputElement | HTMLButtonElement>('input, select, textarea, button')) {
+        if (!el.closest('[data-post-actions]')) el.disabled = true;
+      }
+    }
+    body.append(head, ...[lockNote, reasonNote, banner].filter((el): el is HTMLElement => el !== null), form);
     const stopKeyboard = followKeyboard(bar);
 
     // ── 자동 보관(이 기기)
@@ -734,11 +782,11 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       timer = window.setTimeout(storeNow, AUTOSAVE_MS);
     }
     form.addEventListener('input', (e) => {
-      if ((e.target as HTMLElement).closest('[data-link-panel]')) return;
+      if ((e.target as HTMLElement).closest('[data-link-panel], [data-return-field]')) return;
       changed();
     });
     form.addEventListener('change', (e) => {
-      if ((e.target as HTMLElement).matches('input[type=file]')) return;
+      if ((e.target as HTMLElement).matches('input[type=file]') || (e.target as HTMLElement).closest('[data-return-field]')) return;
       changed();
     });
     const onHide = () => {
@@ -772,7 +820,9 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         focus.setAttribute('aria-invalid', 'true');
         focus.addEventListener('input', () => focus.removeAttribute('aria-invalid'), { once: true });
         focus.addEventListener('change', () => focus.removeAttribute('aria-invalid'), { once: true });
-        focus.focus();
+        // 아래 고정 버튼 줄에 가리지 않게 칸을 화면 가운데로 옮긴 뒤 초점을 준다(예: 맨 아래의 돌려보낼 때 사유 칸).
+        focus.focus({ preventScroll: true });
+        focus.scrollIntoView({ block: 'center' });
       }
     };
 
@@ -800,8 +850,37 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (!openPreview(current(), previewBtn)) fail('미리보기를 보려면 센터를 먼저 고르세요.', centerSelect);
     }
 
-    async function save(next: 'draft' | 'published'): Promise<void> {
+    /**
+     * 고치기: "마지막으로 읽은 뒤 바뀌었는지"를 조건(updated_at)으로 건다. 그 사이 다른 곳에서 저장했으면 0줄이 바뀌고
+     * 덮어쓰지 않았다고 알린다(설계안 기술 부록 T11).
+     */
+    async function updateRow(values: Record<string, unknown>): Promise<{ data: Row | null; error: { message?: string; code?: string } | null }> {
+      if (!row) return { data: null, error: null };
+      let q = ctx.supabase.from('posts').update(values).eq('id', row.id);
+      const base = str(row.updated_at);
+      if (base) q = q.eq('updated_at', base);
+      const res = await q.select('*').maybeSingle();
+      if (res.error) return { data: null, error: res.error };
+      if (!res.data) return { data: null, error: { message: CONFLICT_TEXT } };
+      return { data: res.data as Row, error: null };
+    }
+
+    const DONE: Record<PostAction, string> = {
+      draft: '임시저장했습니다. 방문자에게는 보이지 않습니다.',
+      request: '원장님께 확인을 요청했습니다',
+      cancel: '요청을 취소했습니다. 고친 뒤 다시 확인 요청하세요.',
+      unpublish: '내렸습니다. 방문자 화면에서 빠집니다.',
+      publish: '공개했습니다. 사이트에 바로 보입니다.',
+      'fix-publish': '고쳐서 공개했습니다.',
+      return: '돌려보냈습니다. 사유가 운영실에 보입니다.',
+      delete: '지웠습니다.',
+    };
+
+    /** 버튼 하나의 동작. 내용과 함께 저장하는 동작과 상태만 바꾸는 동작(../review.ts sendsContent)으로 나뉜다. */
+    async function act(action: PostAction): Promise<void> {
       errorBox.hidden = true;
+      if (!sendsContent(action, status)) return changeStatus(action);
+      const next = nextStatus(action) ?? 'draft';
       const center = centerId();
       const t = title.value.trim();
       if (!t) return fail('제목을 입력하세요.', title);
@@ -809,8 +888,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (category && !category.value) return fail('분류를 고르세요.', category);
       if (photos.busy()) return fail('사진을 올리는 중입니다. 다 올라간 뒤 다시 누르세요.');
       const needs = needsConsent(category?.value);
-      if (next === 'published' && needs && !consent.checked) return fail(`발행하려면 확인이 필요합니다: ${CONSENT_LABEL}`, consent);
-      if (next === 'draft' && status === 'published' && !window.confirm('발행을 취소할까요? 방문자 화면에서 이 글이 빠집니다.')) return;
+      if (next !== 'draft' && needs && !consent.checked) return fail(`${ACTION_LABEL[action]}하려면 확인이 필요합니다: ${CONSENT_LABEL}`, consent);
 
       setBusy(true);
       storeNow();
@@ -829,9 +907,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         consent_confirmed: needs ? consent.checked : false,
         status: next,
       };
-      const result = row
-        ? await ctx.supabase.from('posts').update(payload).eq('id', row.id).select('*').single()
-        : await ctx.supabase.from('posts').insert(payload).select('*').single();
+      const result = row ? await updateRow(payload) : await ctx.supabase.from('posts').insert(payload).select('*').single();
       if (result.error) return fail(`${errorText(result.error)} 쓰던 내용은 이 기기에 남아 있습니다.`);
 
       // 글에서 빠진 옛 파일 · 저장하지 않은 새 파일 정리(실패해도 저장은 끝났다)
@@ -841,11 +917,32 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       fresh.clear();
       dirty = false;
       clearDraft(key);
+      done(action, result.data as Row);
+    }
+
+    /** 상태만 바꾸기: 요청 취소 · 내리기 · 돌려보내기(사유) · 확인 대기 글 공개. 내용 칸은 보내지 않는다(트리거가 "내용 그대로"를 본다). */
+    async function changeStatus(action: PostAction): Promise<void> {
+      if (!row) return;
+      let why = '';
+      if (action === 'return') {
+        why = reasonInput?.value.trim() ?? '';
+        if (!why) return fail(RULE_TEXT.reasonRequired, reasonInput);
+      }
+      if (action === 'publish' && dirty) return fail(`고친 내용이 있습니다. [${ACTION_LABEL['fix-publish']}]을 누르세요.`);
+      if (action === 'unpublish' && !window.confirm('내릴까요? 방문자 화면에서 이 글이 빠집니다.')) return;
+      if (action === 'publish' && needsConsent(str(row.category)) && row.consent_confirmed !== true) {
+        return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${CONSENT_LABEL}`, consent);
+      }
+      setBusy(true);
+      const result = await updateRow(statusPayload(action, why));
+      if (result.error) return fail(errorText(result.error));
+      done(action, result.data as Row);
+    }
+
+    function done(action: PostAction, saved: Row): void {
       teardown();
       leaveEditor = null;
-
-      const saved = result.data as Row;
-      toast(next === 'published' ? (status === 'published' ? '저장했습니다.' : '발행했습니다. 사이트에 바로 보입니다.') : status === 'published' ? '발행을 취소했습니다.' : '임시저장했습니다. 방문자에게는 보이지 않습니다.');
+      toast(DONE[action]);
       if (location.hash === `#edit-${saved.id}`) {
         clear(body);
         openEditor(saved);
@@ -857,7 +954,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
 
     async function remove(): Promise<void> {
       if (!row) return;
-      if (!window.confirm(`이 ${noun} 글을 삭제할까요? 되돌릴 수 없습니다.`)) return;
+      if (!window.confirm(`이 ${noun} 글을 지울까요? 되돌릴 수 없습니다.`)) return;
       const { error } = await ctx.supabase.from('posts').delete().eq('id', row.id);
       if (error) return fail(errorText(error));
       const all = new Set([original.cover, cover, ...original.images.map((i) => i.url), ...photos.images().map((i) => i.url), ...original.files.map((f) => f.url), ...files.map((f) => f.url), ...fresh]);
@@ -867,7 +964,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       clearDraft(key);
       teardown();
       leaveEditor = null;
-      toast('삭제했습니다.');
+      toast(DONE.delete);
       location.hash = '';
     }
 
@@ -888,6 +985,29 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       return true;
     };
   }
+}
+
+const CARD_CLASS: Record<ReviewStatus, string> = { draft: ' adm-card--draft', pending: ' adm-card--wait', published: '' };
+
+/** 상태 표시: 공개(진한 바탕) · 확인 대기(금색 줄) · 임시저장(점선) + 돌려보냄(금색 바탕) */
+function stateBadges(row: Row | null): HTMLElement[] {
+  const st = statusOf(row);
+  if (st === 'published') return [h('span', { class: 'adm-badge adm-badge--on', 'data-state-badge': st }, STATUS_LABEL.published)];
+  if (st === 'pending') return [h('span', { class: 'adm-badge adm-badge--wait', 'data-state-badge': st }, STATUS_LABEL.pending)];
+  return [
+    h('span', { class: 'adm-badge adm-badge--draft', 'data-state-badge': st }, row ? STATUS_LABEL.draft : '새 글'),
+    returnReason(row) ? h('span', { class: 'adm-badge adm-badge--returned' }, '돌려보냄') : null,
+  ].filter((el): el is HTMLSpanElement => el !== null);
+}
+
+/** DB(트리거)가 적은 시각: 공개 · 요청 · 확인(돌려보냈으면 돌려보냄) */
+function stateTimes(row: Row | null, fmt: (v: string) => string = formatDateTime): string[] {
+  if (!row) return [];
+  const out: string[] = [];
+  if (statusOf(row) === 'published' && str(row.published_at)) out.push(`공개 ${fmt(str(row.published_at))}`);
+  if (str(row.requested_at)) out.push(`요청 ${fmt(str(row.requested_at))}`);
+  if (str(row.reviewed_at)) out.push(`${returnReason(row) ? '돌려보냄' : '확인'} ${fmt(str(row.reviewed_at))}`);
+  return out;
 }
 
 function field(label: string, id: string, control: HTMLElement, help: string | null, required = false): HTMLElement {

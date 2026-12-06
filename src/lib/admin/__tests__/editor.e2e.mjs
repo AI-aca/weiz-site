@@ -66,7 +66,7 @@ async function main() {
 
   try {
     for (const width of [360, 1440]) {
-      await scenario(`${width}px 사진 3장 한 번에 → 1600px WebP · 방향 · 메타데이터 없음 → 순서 · 대표 · 빼기 · 서식 → 미리보기 → 발행`, async () => {
+      await scenario(`${width}px 사진 3장 한 번에 → 1600px WebP · 방향 · 메타데이터 없음 → 순서 · 대표 · 빼기 · 서식 → 미리보기 → 확인 요청`, async () => {
         const page = await newPage(width);
         const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
         await page.goto(`${BASE}/admin/stories/#new`);
@@ -144,9 +144,10 @@ async function main() {
         await page.screenshot({ path: path.join(OUT, `preview-${width}.png`) });
         await page.getByRole('button', { name: '닫기' }).click();
 
-        await page.getByRole('button', { name: '발행', exact: true }).click();
-        await page.getByText('발행했습니다.', { exact: false }).waitFor();
+        await page.getByRole('button', { name: '확인 요청', exact: true }).click();
+        await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
         const post = log.find((l) => l.method === 'POST' && l.table === 'posts').body;
+        assert.equal(post.status, 'pending');
         assert.equal(post.images.length, 2);
         assert.deepEqual(post.images.map((i) => i.alt), ['[가짜] 사진 1', '[가짜] 사진 3']);
         assert.equal(post.cover_url, post.images[1].url);
@@ -212,9 +213,9 @@ async function main() {
       assert.deepEqual(left, [], '저장 뒤에도 보관본이 남았습니다');
     });
 
-    await scenario('발행된 글 고치다 나가면 확인 · 다시 열면 [버리기]로 서버 글 그대로', async () => {
+    await scenario('공개된 글(원장님)을 고치다 나가면 확인 · 다시 열면 [버리기]로 서버 글 그대로', async () => {
       const page = await newPage(390);
-      await mock(page, ref, { admin: MANAGER, tables: { posts: structuredClone(ROWS) } });
+      await mock(page, ref, { admin: OWNER, tables: { posts: structuredClone(ROWS) } });
       await page.goto(`${BASE}/admin/stories/#edit-7`);
       await body(page).fill('고치는 중');
       await page.getByText('이 기기에 자동 보관', { exact: false }).waitFor();
@@ -276,14 +277,14 @@ async function main() {
       await owner.getByText('미리보기를 보려면 센터를 먼저 고르세요.').waitFor();
     });
 
-    await scenario('내신 우수자: 동의 확인 없이 발행 불가 · 임시저장은 됨(consent=false)', async () => {
+    await scenario('내신 우수자: 동의 확인 없이 확인 요청 불가 · 임시저장은 됨(consent=false)', async () => {
       const page = await newPage(390);
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
       await page.goto(`${BASE}/admin/stories/#new`);
       await page.getByLabel('제목').fill('[가짜] 우수자');
       await page.getByLabel('분류').selectOption('내신 우수자');
-      await page.getByRole('button', { name: '발행', exact: true }).click();
-      await page.getByText('발행하려면 확인이 필요합니다', { exact: false }).waitFor();
+      await page.getByRole('button', { name: '확인 요청', exact: true }).click();
+      await page.getByText('확인 요청하려면 확인이 필요합니다', { exact: false }).waitFor();
       assert.equal(await page.getByLabel('본인·학부모 동의를 받았습니다.').evaluate((el) => document.activeElement === el), true);
       assert.equal(log.filter((l) => l.method === 'POST' && l.table === 'posts').length, 0);
       await page.getByRole('button', { name: '임시저장' }).click();

@@ -146,6 +146,8 @@ export function toast(message: string, tone: 'ok' | 'error' = 'ok'): void {
 export function errorText(error: { message?: string; code?: string } | null | undefined): string {
   if (!error) return '알 수 없는 오류가 났습니다.';
   const msg = error.message ?? '';
+  // DB 트리거(supabase/review-flow.sql)가 거절할 때 쓰는 한국어 문구는 그대로 보여 준다(예: "공개는 원장님만 할 수 있습니다…").
+  if (/[가-힣]/.test(msg)) return msg;
   if (error.code === '42501' || /row-level security|permission denied/i.test(msg)) {
     return '권한이 없습니다. 자기 센터 자료만 고칠 수 있습니다.';
   }

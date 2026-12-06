@@ -87,9 +87,12 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-header
  * 요청을 가로채 가짜 응답을 돌려주고, 보낸 요청을 기록한다.
  * storage(req, url): 보관함 요청마다 불린다. 값을 돌려주면 그 응답(route.fulfill 인자)을 쓰고, 없으면 성공으로 답한다.
  * 올린 파일은 files 에 { path, type, bytes } 로 남고, 같은 공개 주소로 다시 읽을 수 있다.
+ * reject({ table, method, body, row }): 쓰기 요청마다 불린다. 문구를 돌려주면 DB 트리거가 거절한 것처럼 그 문구로 답한다.
+ * 고치기(PATCH)에 걸린 조건(updated_at 등)이 tables 의 줄과 다르면 0줄을 돌려준다(동시에 고치기 검사).
  */
-export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null } = {}) {
+export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null } = {}) {
   const log = [];
+  let tick = 0;
   const files = new Map();
   log.files = files;
   if (admin) {
@@ -117,18 +120,45 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
       return route.fulfill({ status: 200, headers: { ...CORS, 'content-range': `*/${n}` }, body: '' });
     }
     if (method !== 'GET') {
-      // insert/update 뒤 .select().single(): 저장된 행 하나를 돌려준다(글쓰기 화면).
-      if ((req.headers()['accept'] ?? '').includes('vnd.pgrst.object')) {
-        const saved = {
-          id: Number(url.searchParams.get('id')?.replace(/^eq\./, '') ?? 501),
-          created_at: '2026-11-30T00:00:00Z',
-          updated_at: '2026-11-30T00:00:00Z',
-          published_at: body?.status === 'published' ? '2026-11-30T00:00:00Z' : null,
-          ...body,
-        };
-        return route.fulfill({ json: saved });
+      const reply = (rows) => {
+        // .select().single(): 한 줄(없으면 406), 그 밖의 .select(): 배열
+        if ((req.headers()['accept'] ?? '').includes('vnd.pgrst.object')) {
+          return rows.length ? route.fulfill({ json: rows[0] }) : route.fulfill({ status: 406, json: { code: 'PGRST116', message: 'no rows' } });
+        }
+        return route.fulfill({ json: rows });
+      };
+      // 트리거 흉내: reject 가 오류를 돌려주면 그대로 답한다(supabase/review-flow.sql 의 한국어 문구 시험용).
+      const list = tables[table] ?? [];
+      const id = url.searchParams.get('id')?.replace(/^eq\./, '');
+      const base = id ? list.find((r) => String(r.id) === id) ?? null : null;
+      const fail = reject ? reject({ table, method, body, row: base }) : null;
+      if (fail) return route.fulfill({ status: 400, json: { code: '42501', message: fail, details: null, hint: null } });
+      if (method === 'DELETE' || !url.searchParams.has('select')) return route.fulfill({ status: 204, body: '' });
+      // 고치기 조건: 읽은 값과 다르면 0줄(동시에 고치기 검사). 걸린 조건(eq.·is.null)을 기존 줄과 맞춰 본다.
+      if (method === 'PATCH' && base) {
+        for (const [k, v] of url.searchParams) {
+          if (k === 'id' || k === 'select') continue;
+          const want = v.startsWith('eq.') ? v.slice(3) : v === 'is.null' ? null : undefined;
+          if (want === undefined) continue;
+          const have = base[k] === undefined || base[k] === null ? null : String(base[k]);
+          if (have !== want) return reply([]);
+        }
       }
-      return route.fulfill({ status: 204, body: '' });
+      // 저장된 줄: 트리거가 적는 칸(요청·확인 시각, 사유, 공개 시각, 수정 시각)을 흉내 낸다.
+      const now = `2026-12-06T0${Math.min(9, ++tick)}:00:00Z`;
+      const saved = {
+        id: Number(id ?? 501) || id,
+        created_at: '2026-11-30T00:00:00Z',
+        published_at: null,
+        ...(base ?? {}),
+        ...body,
+        updated_at: now,
+      };
+      if (body?.status === 'pending') Object.assign(saved, { requested_at: now, return_reason: null });
+      if (body?.status === 'published') Object.assign(saved, { reviewed_at: now, return_reason: null, published_at: base?.published_at ?? now });
+      if (body?.status === 'draft' && body?.return_reason) Object.assign(saved, { reviewed_at: now });
+      if (base) Object.assign(base, saved);
+      return reply([saved]);
     }
 
     let rows;

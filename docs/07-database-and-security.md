@@ -114,6 +114,7 @@ supabase.from('posts').update({ status: 'pending' }).eq('id', 123);
 - SQL Editor·마이그레이션(역할이 anon/authenticated 가 아닌 접속)은 트리거 검사를 건너뛴다. 서버 함수는 service 키로 글을 쓰지 않는다(부른 사람 토큰).
 - 표 권한 정리(묶음 H): 방문자(anon)는 centers·courses·timetables·exam_analyses·notices·events·reviews·results·results_total 에 읽기만, inquiries·course_applications 에 넣기만. 로그인 역할(authenticated)의 truncate·references·trigger·maintain 회수. RLS 와 두 겹으로 막는다.
 - **2단계(화면) 전 주의**: 지금 관리자 화면의 글쓰기는 저장할 때마다 `status` 를 보내고 [발행] 버튼이 있다. 센터 관리자가 [발행]을 누르면 DB 가 "공개는 원장님만…" 으로 거절한다. 확인 요청·확인 대기 화면(2단계)이 나오기 전에는 **센터 관리자 계정을 발급하지 않는다**(2026-12-06 기준 0명). 원장님 계정의 지금 화면 동작(발행·발행 취소·저장·삭제, 설명회·실적 보이기 켜고 끄기)은 같은 요청 모양으로 시험해 통과했다(실제 로그인 화면 시험은 미확인).
+- **2단계-가(관리자 화면, 2026-12-06)**: 글·설명회·실적 화면이 위 전이표를 따르도록 바뀌었다(docs/08 "확인 흐름"). 운영실 화면에는 [공개]가 없고, 상태만 바꾸는 동작은 `status`(+사유)만 보내며, 고칠 때 `updated_at`(설명회·실적은 읽은 칸 값) 조건을 건다. 시험은 가짜 응답만(운영 DB 에 쓰지 않음). 센터 관리자 계정 발급 시점은 원장님이 정한다.
 
 ## 로컬 검증 결과 (PostgreSQL 16, Supabase auth 흉내)
 
