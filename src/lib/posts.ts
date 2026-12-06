@@ -9,7 +9,8 @@
 import { BRAND } from './site.ts';
 
 export type PostType = 'notice' | 'story' | 'admission';
-export type PostStatus = 'draft' | 'published';
+/** 임시저장 / 확인 대기 / 공개(supabase/review-flow.sql). 방문자 조회는 공개 글만 가져온다. */
+export type PostStatus = 'draft' | 'pending' | 'published';
 
 export const POST_TYPES: readonly PostType[] = ['notice', 'story', 'admission'];
 
@@ -156,7 +157,7 @@ export function toPost(r: Record<string, unknown>): Post {
     body: typeof r.body === 'string' ? r.body : '',
     images: toImages(r.images),
     attachments: toFiles(r.attachments),
-    status: r.status === 'published' ? 'published' : 'draft',
+    status: r.status === 'published' || r.status === 'pending' ? r.status : 'draft',
     updated_at: text(r.updated_at),
     created_at: text(r.created_at),
   };

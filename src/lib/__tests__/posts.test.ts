@@ -82,6 +82,15 @@ test('외부 도구가 넣은 값 정리: 위험한 주소·잘못된 칸은 버
   assert.deepEqual(toImages(null), []);
 });
 
+test('상태: 임시저장 · 확인 대기 · 공개만, 모르는 값은 임시저장', () => {
+  const at = (status: unknown) => toPost({ id: 1, type: 'notice', title: '제목', status }).status;
+  assert.equal(at('published'), 'published');
+  assert.equal(at('pending'), 'pending');
+  assert.equal(at('draft'), 'draft');
+  assert.equal(at('archived'), 'draft');
+  assert.equal(at(undefined), 'draft');
+});
+
 test('설명·제목·날짜', () => {
   assert.equal(postDescription({ summary: '  요약  글 ', body: '본문' }), '요약 글');
   assert.equal(postDescription({ summary: null, body: '## 소제목\n- **굵게** [링크](https://a.test)\n![사진](https://a.test/p.webp)' }), '소제목 굵게 링크');
