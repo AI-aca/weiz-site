@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { insertLine, insertLink, normalizeUrl, placedRefs, remapImageRefs, toggleBold, toggleLines } from '../editor/format.ts';
 import { draftKey, shouldOffer, type Draft } from '../editor/draft.ts';
+import { TABLE_LIMITS, emptyHeadAt, emptyTable, insertBlock, removeCol, removeRow, resizeTable } from '../editor/table.ts';
 import { parseBody } from '../../post-body.ts';
 import { EVENT_TEXT, RULE_TEXT, postPlan, resultPlan, returnReason, sendsContent, statusPayload } from '../review.ts';
 
@@ -154,4 +155,36 @@ test('확인 흐름: 돌려보낸 사유는 임시저장 글에만 · 실적은 
   assert.equal(resultPlan('owner', { is_visible: false }).toggle, 'publish');
   assert.equal(resultPlan('owner', { is_visible: true }).toggle, 'unpublish');
   assert.equal(resultPlan('owner', null).toggle, null);
+});
+
+test('표 넣기: 칸 수 · 줄 수 바꾸기(끝에서 더하고 빼기, 한도 2~6칸 · 1~30줄) · 줄 · 칸 빼기 · 머리 줄 빈 칸', () => {
+  const t = emptyTable();
+  assert.deepEqual([t.head.length, t.rows.length], [3, 2]);
+  const filled = { head: ['가', '나', '다'], rows: [['1', '2', '3'], ['4', '5', '6']] };
+  assert.deepEqual(resizeTable(filled, 4, 3), { head: ['가', '나', '다', ''], rows: [['1', '2', '3', ''], ['4', '5', '6', ''], ['', '', '', '']] });
+  assert.deepEqual(resizeTable(filled, 2, 1), { head: ['가', '나'], rows: [['1', '2']] });
+  const big = resizeTable(filled, 99, 99);
+  assert.deepEqual([big.head.length, big.rows.length], [TABLE_LIMITS.maxCols, TABLE_LIMITS.maxRows]);
+  const small = resizeTable(filled, 0, 0);
+  assert.deepEqual([small.head.length, small.rows.length], [TABLE_LIMITS.minCols, TABLE_LIMITS.minRows]);
+  // 읽어 온 표가 한도보다 크면 그 크기는 둔다(글자를 잃지 않게)
+  const wide = { head: Array.from({ length: 8 }, (_, i) => String(i)), rows: [Array.from({ length: 8 }, () => 'x')] };
+  assert.equal(resizeTable(wide, 8, 1).head.length, 8);
+  assert.deepEqual(removeRow(filled, 0).rows, [['4', '5', '6']]);
+  assert.deepEqual(removeRow({ head: ['a', 'b'], rows: [['1', '2']] }, 0).rows, [['1', '2']], '마지막 줄은 빼지 않음');
+  assert.deepEqual(removeCol(filled, 1), { head: ['가', '다'], rows: [['1', '3'], ['4', '6']] });
+  assert.deepEqual(removeCol({ head: ['a', 'b'], rows: [['1', '2']] }, 0).head, ['a', 'b'], '두 칸보다 적게는 빼지 않음');
+  assert.equal(emptyHeadAt(filled), -1);
+  assert.equal(emptyHeadAt({ head: ['가', ' '], rows: [] }), 1);
+});
+
+test('표 넣기: 커서 자리에 앞뒤 빈 줄을 두고 넣는다(줄 가운데면 그 줄 끝 뒤로) · 넣은 표는 본문 해석에서 표', () => {
+  const md = '| a | b |\n| --- | --- |\n| 1 | 2 |';
+  assert.deepEqual(insertBlock('', 0, md), { value: `${md}\n`, caret: md.length + 1 });
+  assert.equal(insertBlock('첫 문단', 4, md).value, `첫 문단\n\n${md}\n`);
+  assert.equal(insertBlock('첫 문단\n둘째', 2, md).value, `첫 문단\n\n${md}\n\n둘째`, '줄 가운데 → 줄 끝 뒤');
+  assert.equal(insertBlock('첫\n\n\n둘째', 2, md).value, `첫\n\n${md}\n\n둘째`, '빈 줄이 겹치지 않음');
+  const done = insertBlock('앞 문단\n뒤 문단', 0, md);
+  assert.equal(done.value, `${md}\n\n앞 문단\n뒤 문단`);
+  assert.deepEqual(parseBody(insertBlock('앞 문단\n뒤 문단', 4, md).value).blocks.map((b) => b.t), ['p', 'table', 'p']);
 });

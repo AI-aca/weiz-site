@@ -23,7 +23,7 @@ import {
   toPost,
   type PostSummary,
 } from '../posts.ts';
-import { bodyToHtml, parseBody, parseInline } from '../post-body.ts';
+import { bodyToHtml, parseBody, parseInline, splitTableRow, tableAt, tableMarkdown } from '../post-body.ts';
 
 test('주소: 종류·범위별 목록과 글', () => {
   assert.equal(listPath('story', 'songdo'), '/songdo/stories/');
@@ -180,4 +180,58 @@ test('글 페이지 전용 글꼴: 제목·h2 글자는 제목 글꼴(Pretendard
   assert.deepEqual(codepoints('가 가나'), [0xac00, 0xb098]);
   assert.equal(fontFaceCss('X', 400, ''), '');
   assert.match(fontFaceCss('X', 400, 'data:font/woff2;base64,AA'), /^@font-face \{ font-family: 'X'; font-weight: 400;/);
+});
+
+test('본문 표: 머리 줄 + 나눔 줄 + 자료 줄 → 표(role 포함), 첫 칸은 줄 머리, 나머지 칸은 머리 글자(data-label)', () => {
+  const src = '앞 문단\n| 단계 | **시기** |\n| --- | :---: |\n| 1단계 | [안내](https://a.test/x) |\n| 2단계 |\n뒤 문단';
+  const { blocks } = parseBody(src);
+  assert.deepEqual(blocks.map((b) => b.t), ['p', 'table', 'p']);
+  const { body } = bodyToHtml(src);
+  assert.equal(
+    body.split('\n')[1],
+    '<table class="post-table" role="table"><thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">단계</th><th scope="col" role="columnheader"><strong>시기</strong></th></tr></thead>' +
+      '<tbody role="rowgroup"><tr role="row"><th scope="row" role="rowheader" data-label="단계">1단계</th><td role="cell" data-label="시기"><a href="https://a.test/x" rel="noopener noreferrer nofollow" target="_blank">안내</a></td></tr>' +
+      '<tr role="row"><th scope="row" role="rowheader" data-label="단계">2단계</th><td role="cell" data-label="시기"></td></tr></tbody></table>',
+  );
+});
+
+test('본문 표: 칸 안의 HTML · javascript: 링크는 글자로, 나눔 줄이 없으면 표가 아니라 글자', () => {
+  const { body } = bodyToHtml('| <b>머리</b> | 둘 |\n| --- | --- |\n| <script>x</script> | [눌러](javascript:alert(1)) |');
+  assert.doesNotMatch(body, /<script|<b>|javascript:"|href="javascript/);
+  assert.match(body, /<th scope="col" role="columnheader">&lt;b&gt;머리&lt;\/b&gt;<\/th>/);
+  assert.match(body, /data-label="&lt;b&gt;머리&lt;\/b&gt;">&lt;script&gt;x&lt;\/script&gt;<\/th>/);
+  assert.equal(bodyToHtml('| 그냥 | 글자 |\n다음 줄').body, '<p>| 그냥 | 글자 |<br>다음 줄</p>');
+  // 나눔 줄 칸 수가 머리 줄과 다르면 표가 아니다
+  assert.equal(parseBody('| 가 | 나 |\n| --- |\n| 1 | 2 |').blocks[0].t, 'p');
+  // 머리 글자에 따옴표가 있어도 속성이 깨지지 않는다
+  assert.match(bodyToHtml('| "머리" | 둘 |\n| --- | --- |\n| a | b |').body, /data-label="&quot;머리&quot;"/);
+});
+
+test('본문 표: 자료 줄 칸 수는 머리 줄에 맞춘다(모자라면 빈 칸, 넘치면 버림) · 칸 안의 \\| 는 | 글자', () => {
+  const t = parseBody('| a | b | c |\n|---|---|---|\n| 1 |\n| 1 | 2 | 3 | 4 |\n| x\\|y | | z |').blocks[0];
+  assert.equal(t.t, 'table');
+  if (t.t !== 'table') return;
+  assert.deepEqual(t.rows.map((r) => r.length), [3, 3, 3]);
+  assert.deepEqual(t.rows[2][0], [{ t: 'text', v: 'x|y' }]);
+  assert.deepEqual(t.rows[0][2], []);
+  assert.deepEqual(splitTableRow('| a\\|b |  | c |'), ['a|b', '', 'c']);
+});
+
+test('본문 표 글자 만들기(tableMarkdown) ↔ 읽기(tableAt): 칸의 줄바꿈·| 를 지키고, 커서가 든 표만 찾는다', () => {
+  const md = tableMarkdown(['단계', 'a|b'], [['1\n단계', ''], ['2', 'x']]);
+  assert.equal(md, '| 단계 | a\\|b |\n| --- | --- |\n| 1 단계 |  |\n| 2 | x |');
+  const src = `앞\n\n${md}\n\n뒤`;
+  const found = tableAt(src, src.indexOf('| 2'));
+  assert.deepEqual(found && { head: found.head, rows: found.rows }, { head: ['단계', 'a|b'], rows: [['1 단계', ''], ['2', 'x']] });
+  assert.equal(found && src.slice(found.start, found.end), md);
+  assert.equal(tableAt(src, 0), null, '표 밖');
+  assert.equal(tableAt(src, src.length), null, '표 밖(끝)');
+  assert.equal(tableAt('| 그냥 | 글자 |', 3), null, '나눔 줄 없음');
+});
+
+test('본문 표 설명 · 글꼴: 목록 설명에 표 기호가 나오지 않고, 표 글자는 글 페이지 글꼴에 든다', async () => {
+  assert.equal(plainText('앞\n| 단계 | 시기 |\n| --- | --- |\n| 1단계 | 여름\\|가을 |'), '앞 단계 시기 1단계 여름|가을');
+  const { postGlyphs } = await import('../post-fonts.ts');
+  const g = postGlyphs({ title: '제목', body: '| 칸머리 | 둘 |\n| --- | --- |\n| 줄머리 | 칸값 |', images: [], attachments: [] });
+  for (const word of ['칸머리', '줄머리', '칸값']) assert.ok(g.text.includes(word), word);
 });

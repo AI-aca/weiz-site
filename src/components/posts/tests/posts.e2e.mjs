@@ -367,6 +367,90 @@ test('센터 공지 대체 주소: 빌드 뒤 송도 공지 그리기 · 정적 
   }
 });
 
+/**
+ * 본문 표(post-body.ts · PostArticle.astro): 360px 은 줄마다 카드("머리 글자 값", 첫 칸은 카드 제목), 1440px 은 보통 표.
+ * 둘 다 가로 스크롤 · 글자 넘침 없음, 화면 읽기 도구용 표 · 머리 관계(role) 유지.
+ * 가짜 글 302(verify/fake-data.mjs TABLE_BODY): 표 1(5칸 × 4줄, 굵게 · 링크 · 빈 칸 · 긴 낱말 · 칸 안의 |), 표 2(6칸 × 20줄).
+ */
+async function checkTables(page, width, label) {
+  await page.locator('.post-table').first().waitFor({ timeout: 10_000 });
+  const tables = page.locator('[data-f="body"] .post-table');
+  assert.equal(await tables.count(), 2, `${label}: 표 2개`);
+  assert.equal(await tables.nth(1).locator('tbody tr').count(), 20, `${label}: 큰 표 20줄`);
+  assert.equal(await tables.nth(1).locator('thead th').count(), 6, `${label}: 큰 표 6칸`);
+  // 화면 읽기 도구: 표 · 머리 칸 · 줄 머리 · 칸 역할이 카드 모양에서도 남는다
+  assert.equal(await page.getByRole('table').count(), 2, `${label}: role=table`);
+  assert.equal(await page.getByRole('columnheader', { name: '준비할 것' }).count(), 1, `${label}: 머리 칸`);
+  assert.equal(await page.getByRole('rowheader', { name: '[가짜] 1단계' }).count(), 1, `${label}: 줄 머리`);
+  const first = tables.first();
+  assert.equal(await first.locator('td strong').textContent(), '학교생활기록부');
+  assert.equal(await first.locator('td a').getAttribute('href'), 'https://example.com/guide');
+  assert.equal(await first.locator('td', { hasText: '준비물 A|B' }).count(), 1, `${label}: 칸 안의 | 글자`);
+
+  const m = await page.evaluate(() => {
+    const t = document.querySelector('[data-f="body"] .post-table');
+    const cells = [...document.querySelectorAll('[data-f="body"] .post-table th, [data-f="body"] .post-table td')];
+    const body = document.querySelector('[data-f="body"]').getBoundingClientRect();
+    const td = t.querySelector('tbody td');
+    const empty = t.querySelector('tbody td:empty');
+    return {
+      scroll: document.documentElement.scrollWidth - innerWidth,
+      display: getComputedStyle(t).display,
+      theadHeight: t.querySelector('thead').getBoundingClientRect().height,
+      before: getComputedStyle(td, '::before').content,
+      label: td.dataset.label,
+      emptyDisplay: empty ? getComputedStyle(empty).display : null,
+      // 칸의 글자가 칸 밖으로 넘치거나 본문 폭을 넘는 칸
+      overflow: cells
+        .filter((c) => getComputedStyle(c).display !== 'none')
+        // 카드 모양에서 화면에서만 숨긴 머리 줄(1px 상자)은 빼고 본다
+        .filter((c) => !(c.closest('thead') && c.closest('thead').getBoundingClientRect().height <= 1))
+        .filter((c) => c.scrollWidth > c.clientWidth + 1 || c.getBoundingClientRect().right > body.right + 1)
+        .map((c) => c.textContent.slice(0, 20)),
+      tableRight: t.getBoundingClientRect().right - body.right,
+      rowTitleSize: getComputedStyle(t.querySelector('tbody th')).fontSize,
+    };
+  });
+  assert.ok(m.scroll <= 0, `${label}: 가로 스크롤 ${m.scroll}px`);
+  assert.deepEqual(m.overflow, [], `${label}: 넘친 칸`);
+  assert.ok(m.tableRight <= 1, `${label}: 표가 본문 폭을 ${m.tableRight}px 넘음`);
+  if (width < 768) {
+    assert.equal(m.display, 'block', `${label}: 카드 모양`);
+    assert.ok(m.theadHeight <= 1, `${label}: 머리 줄은 화면에서 숨김(화면 읽기 도구는 읽음)`);
+    assert.equal(m.before, `"${m.label}"`, `${label}: 카드 칸 앞에 머리 글자`);
+    assert.equal(m.label, '시기');
+    assert.equal(m.emptyDisplay, 'none', `${label}: 빈 칸은 카드에서 줄을 만들지 않음`);
+    assert.equal(m.rowTitleSize, '16px', `${label}: 첫 칸은 카드 제목`);
+  } else {
+    assert.equal(m.display, 'table', `${label}: 보통 표`);
+    assert.ok(m.theadHeight > 20, `${label}: 머리 줄 보임`);
+    assert.equal(m.before, 'none', `${label}: 표에서는 머리 글자를 칸 앞에 붙이지 않음`);
+    assert.equal(m.emptyDisplay, 'table-cell');
+  }
+}
+
+test('본문 표: 360px 줄마다 카드 · 1440px 보통 표 · 넘침 없음 · 대체 주소(브라우저 그리기)도 같은 모양', async () => {
+  for (const width of [360, 1440]) {
+    const { page, errors, context } = await open('/admission/302/', width);
+    await checkTables(page, width, `정적 글 ${width}`);
+    await axe(page, `본문 표 ${width}`);
+    await page.locator('.post-table').first().screenshot({ path: path.join(SHOTS, `table-302-${width}.png`) });
+    await page.screenshot({ path: path.join(SHOTS, `admission-302-table-${width}-full.png`), fullPage: true });
+    const staticHtml = await page.locator('[data-f="body"]').innerHTML();
+    assert.deepEqual(errors, []);
+    await context.close();
+
+    // 빌드 뒤 글(대체 주소): 브라우저 renderBody 가 그린 표가 빌드 HTML 과 같은 마크업
+    const late = { ...FAKE_TABLES.posts.find((p) => p.id === 302), id: 309, title: '[가짜] 빌드 뒤 표 글', published_at: '2026-11-29T01:00:00.000Z' };
+    const q = await open('/admission/view/?no=309', width, { data: { ...DATA, posts: [...DATA.posts, late] } });
+    await q.page.locator('h1', { hasText: '[가짜] 빌드 뒤 표 글' }).waitFor({ timeout: 10_000 });
+    await checkTables(q.page, width, `대체 주소 ${width}`);
+    assert.equal(await q.page.locator('[data-f="body"]').innerHTML(), staticHtml.replace(/\n/g, ''), '대체 주소 표 마크업이 정적 글과 다름');
+    assert.deepEqual(q.errors, []);
+    await q.context.close();
+  }
+});
+
 test('글 화면 조회는 모두 GET(읽기)만', () => {
   assert.ok(methods.length > 0);
   assert.ok(methods.every((m) => m === 'GET'), `GET 외 요청: ${[...new Set(methods)]}`);

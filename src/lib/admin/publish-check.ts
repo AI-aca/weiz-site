@@ -44,6 +44,8 @@ export const CHECK_LABEL: Record<CheckKind, { ok: string; bad: (n: number) => st
 
 export const BLOCKED_TEXT = '자동 검사에 걸려 공개하지 않았습니다. 걸린 문장을 고친 뒤 다시 누르세요.';
 export const CONFIRM_TEXT = '대괄호 글자가 있습니다. 채우지 않은 자리표시이면 고치세요. 일부러 쓴 대괄호이면 같은 버튼을 한 번 더 누르면 그대로 공개합니다.';
+/** 실제 동작이 저장인 길(공개 중인 줄을 고쳐 [저장]): 마지막 낱말만 "저장" */
+export const CONFIRM_SAVE_TEXT = CONFIRM_TEXT.replace(/공개합니다.$/, '저장합니다.');
 
 /** 공개를 막는 종류(금지 문구 · 개인정보). 대괄호 글자는 확인만 받는다. */
 export function blocks(hit: CheckHit): boolean {
@@ -58,10 +60,13 @@ export function verdict(hits: CheckHit[]): CheckVerdict {
   return hits.length ? 'confirm' : 'ok';
 }
 
-/** 막히거나 확인을 받을 때 보일 문구(통과면 빈 글자) */
-export function verdictText(hits: CheckHit[]): string {
+/**
+ * 막히거나 확인을 받을 때 보일 문구(통과면 빈 글자).
+ * action 'save': 공개 중인 줄을 고쳐 [저장]하는 길 — 확인 문구의 "그대로 공개합니다"를 "그대로 저장합니다"로.
+ */
+export function verdictText(hits: CheckHit[], action: 'publish' | 'save' = 'publish'): string {
   const v = verdict(hits);
-  return v === 'blocked' ? BLOCKED_TEXT : v === 'confirm' ? CONFIRM_TEXT : '';
+  return v === 'blocked' ? BLOCKED_TEXT : v === 'confirm' ? (action === 'save' ? CONFIRM_SAVE_TEXT : CONFIRM_TEXT) : '';
 }
 
 /**

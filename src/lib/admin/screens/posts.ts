@@ -32,10 +32,11 @@ import {
   type PostType,
 } from '../../posts';
 import { clearDraft, draftIds, draftKey, loadDraft, saveDraft, shouldOffer, type Draft } from '../editor/draft';
+import { tablePanel } from '../editor/table';
 import { imageRef, insertLine, insertLink, normalizeUrl, remapImageRefs, toggleBold, toggleLines, type Edit } from '../editor/format';
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
-import { followKeyboard } from '../editor/viewport';
+import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
 import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, verdictText } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import { eulReul } from '../../josa';
@@ -69,8 +70,8 @@ const STATUS_OPTIONS = [
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 const BODY_HELP =
-  '그냥 쓰면 됩니다. 빈 줄로 문단을 나눕니다. 위 버튼으로 소제목·굵게·목록·링크·사진을 넣을 수 있습니다' +
-  '(## 소제목, **굵게**, - 목록, [글자](주소), [이미지 1]). HTML 태그는 글자 그대로 보입니다.';
+  '그냥 쓰면 됩니다. 빈 줄로 문단을 나눕니다. 위 버튼으로 소제목·굵게·목록·링크·표·사진을 넣을 수 있습니다' +
+  '(## 소제목, **굵게**, - 목록, [글자](주소), | 표 |, [이미지 1]). 표를 고치려면 표 줄에 커서를 두고 [표]를 누르세요. HTML 태그는 글자 그대로 보입니다.';
 
 /** 자동 보관 간격(입력이 멈춘 뒤) */
 const AUTOSAVE_MS = 600;
@@ -480,6 +481,12 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       ),
     );
 
+    // 표 넣기 · 고치기(../editor/table.ts): 커서가 표 줄에 있으면 그 표를 읽어 와 고친다.
+    const table = tablePanel({
+      body: bodyArea,
+      apply: (value, caret) => applyEdit({ value, start: caret, end: caret }),
+    });
+
     const fmt = (label: string, name: string, run: () => void) => {
       const b = h('button', { type: 'button', class: 'adm-btn adm-fmt', 'data-format': name }, label);
       // 누르는 동안 본문 칸의 포커스(휴대폰 키보드)와 선택을 유지한다.
@@ -496,12 +503,17 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       fmt('• 목록', 'bullet', () => applyEdit(toggleLines(bodyArea.value, ...sel(), 'bullet', '항목'))),
       fmt('1. 목록', 'ordered', () => applyEdit(toggleLines(bodyArea.value, ...sel(), 'ordered', '항목'))),
       fmt('링크', 'link', () => {
+        table.el.hidden = true;
         linkRange = sel();
         linkText.value = bodyArea.value.slice(...linkRange).split('\n')[0];
         linkUrl.value = '';
         linkError.hidden = true;
         linkPanel.hidden = false;
         (linkText.value ? linkUrl : linkText).focus();
+      }),
+      fmt('표', 'table', () => {
+        linkPanel.hidden = true;
+        table.open();
       }),
       fmt('사진', 'photo', () => photos.pick(true)),
     );
@@ -512,6 +524,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         h('label', { for: bodyId }, '본문'),
         toolbar,
         linkPanel,
+        table.el,
         bodyArea,
         h('p', { class: 'adm-help', id: `${bodyId}-help` }, BODY_HELP),
       ),
@@ -740,6 +753,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     }
     body.append(head, ...[lockNote, reasonNote, banner].filter((el): el is HTMLElement => el !== null), form);
     const stopKeyboard = followKeyboard(bar);
+    // 초점 받은 칸이 아래 고정 줄에 겹치지 않게(360px · 버튼 넷에서 본문 칸 아래가 가려졌다)
+    const stopFocusFit = keepFocusAboveBar(form, bar);
 
     // ── 자동 보관(이 기기)
     let timer: number | undefined;
@@ -802,6 +817,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('beforeunload', onBeforeUnload);
       stopKeyboard();
+      stopFocusFit();
     }
     if (restore) storeNow();
 

@@ -263,9 +263,9 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
    * 대괄호 글자만 걸렸으면 같은 줄(scope)을 같은 내용으로 한 번 더 누를 때 통과.
    */
   const gate = confirmGate();
-  async function blockedBy(values: Record<string, unknown>, scope: string): Promise<string | null> {
+  async function blockedBy(values: Record<string, unknown>, scope: string, action: 'publish' | 'save' = 'publish'): Promise<string | null> {
     const hits = publishCheck(checkFields(config, values), { allowPhones: await centerPhones(ctx.supabase) });
-    return gate.pass(hits, scope) ? null : `${verdictText(hits)} ${hits.map(hitLine).join(' / ')}`;
+    return gate.pass(hits, scope) ? null : `${verdictText(hits, action)} ${hits.map(hitLine).join(' / ')}`;
   }
 
   async function toggleVisible(row: Row, next: boolean): Promise<void> {
@@ -554,7 +554,8 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       if (!payload) return;
       // 저장한 뒤에도 방문자에게 보이는 줄(원장님이 공개 중인 실적을 고쳐 저장 등)은 공개 버튼과 같은 자동 검사를 거친다.
       if ((payload.is_visible ?? row?.is_visible) === true) {
-        const blocked = await blockedBy(payload, `edit-${String(row?.id ?? 'new')}`);
+        // 실제 동작이 저장이므로 확인 문구도 "그대로 저장합니다"
+        const blocked = await blockedBy(payload, `edit-${String(row?.id ?? 'new')}`, 'save');
         if (blocked) return fail(blocked);
       }
       const error = isNew ? (await ctx.supabase.from(config.table).insert(payload)).error : await updateRow(row, payload);

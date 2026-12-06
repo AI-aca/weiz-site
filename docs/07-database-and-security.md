@@ -43,7 +43,7 @@
 | `category` | 분류. 목록은 코드 한 곳(`src/lib/posts.ts`)에서 관리(DB 는 값을 묶지 않음). 센터 이야기: 내신분석 · 내신 우수자 · 수업 모습 · 행사. 입시정보 기본값: 영재학교 · 과학고 · 영재교육원 · 일반(원장님 확정 전) |
 | `title` | 제목(1~200자) |
 | `summary` | 요약(목록·검색 설명). 비면 본문 앞부분 |
-| `body` | 본문 — 제한된 마크다운(docs/05 "하위 페이지 공통"). HTML 은 글자로 보인다 |
+| `body` | 본문 — 제한된 마크다운(docs/05 "하위 페이지 공통", 아래 "본문 표"). HTML 은 글자로 보인다 |
 | `cover_url` | 대표 이미지(카드·og:image) |
 | `images` | 본문 이미지 배열(순서 있음) `[{"url","alt","width","height"}]` — alt 가 이미지 설명 글 |
 | `attachments` | 첨부 PDF 배열 `[{"url","name"}]` |
@@ -60,6 +60,20 @@
 | `consent_confirmed` | 학생 관련 동의 확인. **분류가 '내신 우수자'면 true 여야 발행된다**(DB 제약 `posts_consent_check`) |
 | `author_id` | 작성자(기본 `auth.uid()`). 센터 관리자가 다른 값을 보내도 트리거가 로그인한 사람으로 바꾼다 |
 | `created_at` / `updated_at` | 만든 시각 / 고친 시각(트리거가 고칠 때마다 바꿈) |
+
+**본문 표**(글 자동화 3단계-가, 2026-12-07): DB 칸은 바꾸지 않는다. 표는 `body` 글자 안에 파이프 표로 적는다(`src/lib/post-body.ts`).
+
+```
+| 단계 | 시기 | 하는 일 |      ← 머리 줄(1줄)
+| --- | --- | --- |           ← 나눔 줄(칸 수가 머리 줄과 같아야 표. 없거나 다르면 글자 그대로 보인다)
+| 1단계 | 여름 | 서류 |        ← 자료 줄(줄마다 하나). 칸 수는 머리 줄에 맞춤(모자라면 빈 칸, 넘치면 버림)
+```
+
+- 칸 병합 없음. 칸 안에서는 굵게 · 링크만(다른 문법·HTML 은 글자). 칸 글자의 `|` 는 `\|` 로 적는다(관리자 [표] 버튼이 알아서 바꿈).
+- 그리는 요소는 `table · thead · tbody · tr · th · td` 와 정해진 속성(`class="post-table"` · `role` · `scope` · `data-label` = 머리 글자)뿐이다. 칸 글자는 이스케이프한다(빌드: `tableHtml`, 브라우저: `tableDom` textContent). 다른 요소는 여전히 만들지 않는다.
+- 방문자 화면: 768px 미만은 줄마다 카드(첫 칸이 카드 제목, 나머지 칸은 "머리 글자 값"), 768px 이상은 보통 표. CSS 만 쓴다(`components/posts/PostArticle.astro`). 카드 모양에서도 `role`(table · rowgroup · row · columnheader · rowheader · cell)을 적어 화면 읽기 도구가 표·머리 관계를 읽는다.
+- 외부 도구가 글을 넣을 때도 같은 문법을 쓰면 표가 된다. 목록 설명(`plainText`)은 나눔 줄과 칸 구분 `|` 를 뺀다.
+- 자동 검사: 공개 버튼 검사(`publish-check.ts`)는 본문 글자 전체를 보므로 표 칸 안의 금지 문구 · 전화번호 · 대괄호도 걸린다. 배포 검사(`scripts/check/rules.mjs` banned-phrases)도 빌드 결과 HTML 의 칸 글자를 본다(시험: `scripts/check/publish-check.test.mjs`).
 
 권한(RLS `supabase/posts.sql` + 트리거·칸 권한 `supabase/review-flow.sql`):
 
