@@ -855,6 +855,13 @@ const { title, active, bare = false } = Astro.props;
     gap: 6px;
   }
 
+  /* 지금 고른 미리보기 폭(aria-pressed)을 모양으로도 구별(분류 칩과 같은 진한 바탕) */
+  .adm-preview-widths .adm-btn[aria-pressed='true'] {
+    border-color: var(--c-ink);
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+  }
+
   .adm-preview-wrap {
     display: flex;
     flex: 1 1 auto;

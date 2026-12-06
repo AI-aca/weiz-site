@@ -36,7 +36,7 @@ import { tablePanel } from '../editor/table';
 import { imageRef, insertLine, insertLink, normalizeUrl, remapImageRefs, toggleBold, toggleLines, type Edit } from '../editor/format';
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
-import { followKeyboard } from '../editor/viewport';
+import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
 import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, verdictText } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import { eulReul } from '../../josa';
@@ -753,6 +753,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     }
     body.append(head, ...[lockNote, reasonNote, banner].filter((el): el is HTMLElement => el !== null), form);
     const stopKeyboard = followKeyboard(bar);
+    // 초점 받은 칸이 아래 고정 줄에 겹치지 않게(360px · 버튼 넷에서 본문 칸 아래가 가려졌다)
+    const stopFocusFit = keepFocusAboveBar(form, bar);
 
     // ── 자동 보관(이 기기)
     let timer: number | undefined;
@@ -815,6 +817,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       window.removeEventListener('pagehide', onPageHide);
       window.removeEventListener('beforeunload', onBeforeUnload);
       stopKeyboard();
+      stopFocusFit();
     }
     if (restore) storeNow();
 

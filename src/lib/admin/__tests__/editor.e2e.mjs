@@ -240,7 +240,14 @@ async function main() {
           }));
         assert.equal(await frame.locator('.post-body td', { hasText: '서류 a|b' }).count(), 1);
         if (width >= 768) {
+          // 폭 버튼: 처음은 PC 폭이 눌림. 고른 쪽만 aria-pressed=true 이고 모양(진한 바탕)도 다르다
+          const pressed = () =>
+            page.locator('[data-preview-width]').evaluateAll((els) =>
+              els.map((e) => `${e.textContent}:${e.getAttribute('aria-pressed')}:${getComputedStyle(e).backgroundColor === getComputedStyle(e.closest('dialog')).backgroundColor ? '보통' : '진함'}`),
+            );
+          assert.deepEqual(await pressed(), ['휴대폰 폭:false:보통', 'PC 폭:true:진함']);
           await page.locator('[data-preview-width="390px"]').click();
+          assert.deepEqual(await pressed(), ['휴대폰 폭:true:진함', 'PC 폭:false:보통']);
           await page.waitForTimeout(300);
           assert.deepEqual(await look(), { display: 'block', label: '"시기"', rows: 3, overflow: false }, '휴대폰 폭 미리보기는 카드');
           await t.scrollIntoViewIfNeeded();
