@@ -159,6 +159,111 @@ async function main() {
       });
     }
 
+    // 본문 표(editor/table.ts): 넣기(칸 수 · 줄 수) → 칸 글자 → 머리 줄 빈 칸 거절 → 표 고치기(커서가 표 줄) · 줄 · 칸 더하기 · 빼기
+    // → 미리보기 휴대폰 폭은 줄마다 카드, PC 폭은 보통 표(방문자 화면과 같은 코드) → 저장되는 본문은 표 문법
+    for (const width of [360, 1440]) {
+      await scenario(`${width}px 본문 표 넣기 · 고치기 → 미리보기(휴대폰 폭 카드 · PC 폭 표) → 저장 본문`, async () => {
+        const page = await newPage(width);
+        const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+        await page.goto(`${BASE}/admin/stories/#new`);
+        await page.getByLabel('제목').fill('[가짜] 표 글');
+        await page.getByLabel('분류').selectOption('수업 모습');
+        await body(page).fill('[가짜] 표 앞 문단\n표 앞 둘째 줄');
+        await select(page, 3, 3); // 첫 줄 가운데 → 표는 그 줄 끝 뒤가 아니라 문단 사이에 끼지 않게 들어간다
+
+        await page.locator('[data-format="table"]').click();
+        const panel = page.locator('[data-table-panel]');
+        await panel.waitFor();
+        assert.equal(await panel.locator('.adm-table-panel__t').textContent(), '표 넣기');
+        await panel.getByLabel('칸 수').selectOption('4');
+        await panel.getByLabel('줄 수').selectOption('3');
+        assert.equal(await panel.locator('[data-table-row]').count(), 3);
+        assert.equal(await panel.locator('[data-table-head] input').count(), 4);
+        // 머리 줄을 비우면 넣지 않는다
+        await panel.locator('[data-table-insert]').click();
+        await panel.getByText('머리 줄의 칸을 모두 채우세요', { exact: false }).waitFor();
+        assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-table-cell')), 'h-0');
+        const heads = ['단계', '시기', '하는 일', '[가짜] 지울 칸'];
+        for (const [j, v] of heads.entries()) await panel.locator(`[data-table-cell="h-${j}"]`).fill(v);
+        // 자료 줄 입력칸 이름은 머리 글자를 따른다
+        assert.equal(await panel.locator('[data-table-label="0-1"]').textContent(), '시기');
+        const cells = [
+          ['[가짜] 1단계', '여름', '서류 a|b', 'x'],
+          ['[가짜] 2단계', '', '면접', 'x'],
+          ['[가짜] 지울 줄', '-', '-', 'x'],
+        ];
+        for (const [i, r] of cells.entries()) for (const [j, v] of r.entries()) await panel.locator(`[data-table-cell="${i}-${j}"]`).fill(v);
+        await fullShot(page, `table-insert-${width}.png`);
+        await checkScreen(page, `표 넣기 ${width}`, width);
+        await panel.locator('[data-table-insert]').click();
+        assert.equal(await panel.isHidden(), true);
+        assert.equal(
+          await body(page).inputValue(),
+          '[가짜] 표 앞 문단\n\n| 단계 | 시기 | 하는 일 | [가짜] 지울 칸 |\n| --- | --- | --- | --- |\n| [가짜] 1단계 | 여름 | 서류 a\\|b | x |\n| [가짜] 2단계 |  | 면접 | x |\n| [가짜] 지울 줄 | - | - | x |\n\n표 앞 둘째 줄',
+        );
+
+        // 표 고치기: 커서를 표 줄에 두고 [표] → 읽어 온 칸 → 줄 · 칸 빼기 · 더하기 · 글자 고치기
+        const v = await body(page).inputValue();
+        await select(page, v.indexOf('| [가짜] 2단계') + 3, v.indexOf('| [가짜] 2단계') + 3);
+        await page.locator('[data-format="table"]').click();
+        assert.equal(await panel.locator('.adm-table-panel__t').textContent(), '표 고치기');
+        assert.equal(await panel.locator('[data-table-cell="0-2"]').inputValue(), '서류 a|b');
+        await panel.getByRole('button', { name: '줄 3 빼기' }).click();
+        await panel.getByRole('button', { name: '4번째 칸 빼기' }).click();
+        assert.equal(await panel.getByLabel('칸 수').inputValue(), '3');
+        assert.equal(await panel.getByLabel('줄 수').inputValue(), '2');
+        await panel.locator('[data-table-add-row]').click();
+        assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-table-cell')), '2-0', '더한 줄 첫 칸으로');
+        await panel.locator('[data-table-cell="2-0"]').fill('[가짜] 최종');
+        await panel.locator('[data-table-cell="2-2"]').fill('발표');
+        await panel.locator('[data-table-add-col]').click();
+        await panel.locator('[data-table-cell="h-3"]').fill('확인할 곳');
+        await panel.locator('[data-table-cell="0-3"]').fill('지원 학교 안내');
+        await panel.locator('[data-table-cell="1-1"]').fill('가을');
+        await panel.locator('[data-table-insert]').click();
+        const table =
+          '| 단계 | 시기 | 하는 일 | 확인할 곳 |\n| --- | --- | --- | --- |\n| [가짜] 1단계 | 여름 | 서류 a\\|b | 지원 학교 안내 |\n| [가짜] 2단계 | 가을 | 면접 |  |\n| [가짜] 최종 |  | 발표 |  |';
+        assert.equal(await body(page).inputValue(), `[가짜] 표 앞 문단\n\n${table}\n\n표 앞 둘째 줄`, '표 고치기는 그 표 자리만 바꾼다');
+
+        // 미리보기: 휴대폰 폭은 줄마다 카드, PC 폭(1440 화면)은 보통 표
+        await page.getByRole('button', { name: '미리보기' }).click();
+        const frame = page.frameLocator('[data-preview-frame]');
+        const t = frame.locator('.post-body .post-table');
+        await t.waitFor();
+        const look = () =>
+          t.evaluate((el) => ({
+            display: getComputedStyle(el).display,
+            label: getComputedStyle(el.querySelector('td'), '::before').content,
+            rows: el.querySelectorAll('tbody tr').length,
+            overflow: el.getBoundingClientRect().right > el.ownerDocument.documentElement.clientWidth + 1 || el.ownerDocument.documentElement.scrollWidth > el.ownerDocument.documentElement.clientWidth,
+          }));
+        assert.equal(await frame.locator('.post-body td', { hasText: '서류 a|b' }).count(), 1);
+        if (width >= 768) {
+          await page.locator('[data-preview-width="390px"]').click();
+          await page.waitForTimeout(300);
+          assert.deepEqual(await look(), { display: 'block', label: '"시기"', rows: 3, overflow: false }, '휴대폰 폭 미리보기는 카드');
+          await t.scrollIntoViewIfNeeded();
+          await page.screenshot({ path: path.join(OUT, `table-preview-phone-${width}.png`) });
+          await page.locator('[data-preview-width="100%"]').click();
+          await page.waitForTimeout(300);
+          assert.deepEqual(await look(), { display: 'table', label: 'none', rows: 3, overflow: false }, 'PC 폭 미리보기는 표');
+          await t.scrollIntoViewIfNeeded();
+          await page.screenshot({ path: path.join(OUT, `table-preview-pc-${width}.png`) });
+        } else {
+          await page.waitForTimeout(300);
+          assert.deepEqual(await look(), { display: 'block', label: '"시기"', rows: 3, overflow: false }, '360px 미리보기는 카드');
+          await t.scrollIntoViewIfNeeded();
+          await page.screenshot({ path: path.join(OUT, `table-preview-${width}.png`) });
+        }
+        await page.getByRole('button', { name: '닫기' }).click();
+
+        await page.getByRole('button', { name: '확인 요청', exact: true }).click();
+        await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+        const post = log.find((l) => l.method === 'POST' && l.table === 'posts').body;
+        assert.equal(post.body, `[가짜] 표 앞 문단\n\n${table}\n\n표 앞 둘째 줄`);
+      });
+    }
+
     await scenario('사진 올리기 실패 → 실패 표시 · 나머지는 계속 → [다시 시도]로 성공', async () => {
       const page = await newPage(390);
       let fails = 1;

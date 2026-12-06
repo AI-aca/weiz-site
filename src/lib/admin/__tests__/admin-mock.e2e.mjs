@@ -1231,6 +1231,13 @@ async function main() {
           assert.equal(patchesOf(log).length, 0, `${label}: 공개 중인 실적이 검사 없이 저장되었습니다(${i + 1}번째 누름)`);
         }
       }
+      // 대괄호만 걸리면 확인 문구 — 실제 동작이 저장이므로 "그대로 저장합니다"(공개합니다 아님), 첫 누름에는 요청 없음
+      await dialog.getByLabel('학교').fill('[가짜 시험] 학교');
+      await dialog.getByRole('button', { name: '저장' }).click();
+      const saveConfirm = dialog.locator('.adm-form__error');
+      await saveConfirm.getByText('같은 버튼을 한 번 더 누르면 그대로 저장합니다.', { exact: false }).waitFor();
+      assert.ok(!(await saveConfirm.textContent()).includes('그대로 공개합니다'), '[저장] 길의 확인 문구가 "공개합니다"입니다');
+      assert.equal(patchesOf(log).length, 0, '대괄호 첫 누름에 저장되었습니다');
       await dialog.getByLabel('학교').fill('가짜 시험 학교 2');
       await dialog.getByRole('button', { name: '저장' }).click();
       await page.getByText('저장했습니다.', { exact: false }).waitFor();

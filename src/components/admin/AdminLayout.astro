@@ -548,6 +548,89 @@ const { title, active, bare = false } = Astro.props;
     margin-bottom: 8px;
   }
 
+  /* 본문 표 넣기(editor/table.ts): 360px 에서도 쓰도록 줄마다 묶음으로 입력칸을 세로로 쌓는다 */
+  .adm-table-panel {
+    display: grid;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid var(--c-line);
+    background: var(--c-bg-alt);
+  }
+
+  .adm-table-panel__t {
+    font-weight: 600;
+    color: var(--c-ink);
+  }
+
+  .adm-table-size {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .adm-table-size .adm-field {
+    margin-bottom: 0;
+  }
+
+  .adm-table-grid {
+    display: grid;
+    gap: 12px;
+  }
+
+  .adm-table-row {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    padding: 12px;
+    border: 1px solid var(--c-line);
+    background: var(--c-surface);
+  }
+
+  .adm-table-row legend {
+    padding: 0 4px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--c-ink);
+  }
+
+  .adm-table-row--head {
+    border-top: 2px solid var(--c-ink);
+  }
+
+  .adm-table-cell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 8px;
+    align-items: center;
+  }
+
+  .adm-table-cell label {
+    grid-column: 1 / -1;
+    font-size: 14px;
+    color: var(--c-body);
+    overflow-wrap: anywhere;
+  }
+
+  .adm-table-cell .adm-input {
+    min-width: 0;
+  }
+
+  .adm-table-row__drop {
+    justify-self: start;
+  }
+
+  @media (min-width: 768px) {
+    .adm-table-row {
+      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+      align-items: end;
+    }
+
+    .adm-table-row__drop {
+      grid-column: 1 / -1;
+    }
+  }
+
   /* 사진 여러 장(editor/photos.ts) */
   .adm-photos {
     display: grid;

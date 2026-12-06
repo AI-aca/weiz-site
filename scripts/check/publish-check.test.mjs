@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BANNED_PHRASES, findBanned } from '../../src/lib/content-rules.ts';
 import { rules } from './rules.mjs';
-import { BLOCKED_TEXT, CONFIRM_TEXT, confirmGate, hitLine, phoneKeys, publishCheck, sentenceAt, verdict, verdictText } from '../../src/lib/admin/publish-check.ts';
+import { BLOCKED_TEXT, CONFIRM_SAVE_TEXT, CONFIRM_TEXT, confirmGate, hitLine, phoneKeys, postCheckFields, publishCheck, sentenceAt, verdict, verdictText } from '../../src/lib/admin/publish-check.ts';
+import { bodyToHtml, tableMarkdown } from '../../src/lib/post-body.ts';
 
 const kinds = (hits) => hits.map((x) => x.kind);
 
@@ -91,4 +92,38 @@ test('문장 자르기: 줄바꿈·마침표 기준, 길면 걸린 곳 둘레', 
   const long = `${'가'.repeat(100)}최고${'나'.repeat(100)}`;
   const s = sentenceAt(long, 100, 2);
   assert.ok(s.startsWith('…') && s.endsWith('…') && s.includes('최고'));
+});
+
+test('[저장] 길(공개 중인 줄을 고쳐 저장): 대괄호만 걸리면 확인 문구의 마지막 낱말만 "저장합니다"', () => {
+  const hits = publishCheck([{ label: '학교', text: '[가짜 시험] 학교' }]);
+  assert.equal(verdict(hits), 'confirm');
+  assert.equal(verdictText(hits, 'save'), CONFIRM_SAVE_TEXT);
+  assert.ok(CONFIRM_SAVE_TEXT.endsWith('같은 버튼을 한 번 더 누르면 그대로 저장합니다.'));
+  assert.equal(CONFIRM_SAVE_TEXT.replace(/저장합니다.$/, '공개합니다.'), CONFIRM_TEXT, '바뀐 곳은 마지막 낱말 하나뿐');
+  assert.equal(verdictText(hits), CONFIRM_TEXT, '공개 길은 그대로');
+  const bad = publishCheck([{ label: '학교', text: '[가짜] 지역 최고 학교' }]);
+  assert.equal(verdictText(bad, 'save'), BLOCKED_TEXT, '막힘 문구는 바꾸지 않음');
+});
+
+test('본문 표: 칸 안의 금지 문구 · 전화번호는 공개 버튼 검사에 막히고, 칸 안의 대괄호는 확인을 받는다', () => {
+  const table = tableMarkdown(['[가짜] 단계', '하는 일', '문의'], [['1단계', '지역 최고 수업', '010-1234-5678'], ['2단계', '면접', '']]);
+  const hits = publishCheck(postCheckFields({ title: '가짜 시험 글', body: `가짜 시험 본문입니다.
+
+${table}` }));
+  assert.deepEqual(kinds(hits).sort(), ['banned', 'placeholder', 'privacy']);
+  assert.equal(verdict(hits), 'blocked');
+  assert.ok(hits.every((x) => x.field === '본문'));
+  // 걸린 문장은 그 표 줄(칸 글자가 보인다)
+  assert.ok(hits.find((x) => x.kind === 'banned').sentence.includes('지역 최고 수업'), hitLine(hits[0]));
+  assert.ok(hits.find((x) => x.kind === 'privacy').sentence.includes('010-1234-5678'));
+  // 나눔 줄(| --- |)과 칸 구분 | 는 아무 검사에도 걸리지 않는다
+  const clean = publishCheck(postCheckFields({ title: '가짜 시험 글', body: tableMarkdown(['단계', '하는 일'], [['가짜 시험', '면접']]) }));
+  assert.deepEqual(clean, []);
+});
+
+test('본문 표: 배포 검사(빌드 결과 HTML 의 금지 문구)가 칸 안의 글자도 잡는다', () => {
+  const { body } = bodyToHtml(tableMarkdown(['단계', '하는 일'], [['가짜 시험', '지역 최고 수업']]));
+  assert.match(body, /<td role="cell" data-label="하는 일">지역 최고 수업<\/td>/);
+  const found = rules.find((r) => r.id === 'banned-phrases').check('dist/admission/302/index.html', body);
+  assert.equal(found.length, 1, JSON.stringify(found));
 });
