@@ -228,3 +228,84 @@ test('기기 임시 보관: 틀 자료는 칸 순서와 무관하게 비교(DB j
   assert.equal(shouldOffer({ ...base, templateData: { classes: [{ name: '반 B', days: ['월'] }] } }, row), true);
   assert.equal(shouldOffer({ ...base, fields: { ...base.fields, title: '' } }, null), true, '틀을 고른 새 글');
 });
+
+// ── 소식지 입력(editor/newsletter.ts) ─────────────────────────
+import { dropOutside, emptyNl, eventOrder, fillHolidays, kstToday, monthOptions, nlData, nlFrom, outsideMonth, outsideText, rangeLabel } from '../editor/newsletter.ts';
+import { validateNewsletter } from '../../post-newsletter.ts';
+import { existingKind, existingText } from '../editor/newsletter.ts';
+
+test('소식지 입력: 공휴일 자동 채우기(있는 달 · 없는 달 · 자료 없는 해) · 고른 정상수업/휴원은 같은 날이면 이어 씀', () => {
+  const may = fillHolidays('2027-05');
+  assert.equal(may.known, true);
+  assert.deepEqual(may.list.map((x) => [x.date, x.open]), [['2027-05-01', null], ['2027-05-05', null], ['2027-05-13', null]], '처음에는 고르지 않은 상태');
+  const again = fillHolidays('2027-05', [{ date: '2027-05-05', name: '어린이날', open: false }]);
+  assert.equal(again.list.find((x) => x.date === '2027-05-05')?.open, false);
+  const april = fillHolidays('2027-04');
+  assert.deepEqual([april.known, april.list.length], [true, 0], '공휴일 없는 달');
+  const far = fillHolidays('2031-05');
+  assert.deepEqual([far.known, far.list.length], [false, 0], '자료 없는 해는 지어내지 않음');
+  assert.deepEqual(fillHolidays('2027-13'), { list: [], known: false });
+});
+
+test('소식지 입력: 저장 자료 ↔ 입력 값 · 납부 세 칸이 비면 null · 고르지 않은 공휴일은 검증이 알림', () => {
+  const n = emptyNl('2027-05');
+  n.holidays = fillHolidays('2027-05').list;
+  n.events.push({ start: ' 2027-05-06 ', end: '', kind: 'exam', title: ' [가짜] 평가 ', target: '', note: '' });
+  const d = nlData(n);
+  assert.equal(d.pay, null);
+  assert.deepEqual((d.events as { start: string; title: string }[])[0], { start: '2027-05-06', end: '', kind: 'exam', title: '[가짜] 평가', target: '', note: '' });
+  const r = validateNewsletter(d, '2027-05-01');
+  assert.equal(r.ok, false);
+  assert.ok(r.problems.every((p) => p.item === '공휴일' && p.field === '수업'), JSON.stringify(r.problems));
+  n.holidays.forEach((x) => (x.open = false));
+  assert.equal(validateNewsletter(nlData(n), '2027-05-01').ok, true);
+  n.pay.text = '[가짜] 납부';
+  assert.deepEqual(nlData(n).pay, { start: '', end: '', text: '[가짜] 납부' }, '한 칸이라도 있으면 객체(검증이 빈 날짜를 알림)');
+  const back = nlFrom(nlData(n));
+  assert.deepEqual(back.events[0].title, '[가짜] 평가');
+  assert.equal(nlFrom(null, '2027-06').month, '2027-06', '자료에 달이 없으면 글의 소식지 달');
+  assert.deepEqual(nlFrom({ holidays: [{ date: '2027-05-05', name: 'x', open: 'yes' }] }).holidays[0].open, null);
+});
+
+test('소식지 입력: 달을 바꾸면 달 밖이 되는 주차 · 일정 · 납부를 세고, 뺄 때만 지운다', () => {
+  const n = emptyNl('2027-05');
+  n.weeks = [{ start: '2027-05-03', end: '2027-05-08' }, { start: '', end: '' }];
+  n.events = [
+    { start: '2027-05-06', end: '2027-05-08', kind: 'exam', title: 'a', target: '', note: '' },
+    { start: '', end: '', kind: '', title: '날짜 없음', target: '', note: '' },
+  ];
+  n.pay = { start: '2027-05-24', end: '', text: 't' };
+  assert.deepEqual(outsideMonth(n, '2027-05'), { weeks: [], events: [], pay: false, total: 0 });
+  const out = outsideMonth(n, '2027-06');
+  assert.deepEqual(out, { weeks: [0], events: [0], pay: true, total: 3 }, '빈 날짜는 달 밖이 아님');
+  assert.equal(outsideText(out), '주차 1개 · 일정 1건 · 수강료 납부');
+  const dropped = dropOutside(n, '2027-06');
+  assert.deepEqual([dropped.weeks.length, dropped.events.map((e) => e.title), dropped.pay], [1, ['날짜 없음'], { start: '', end: '', text: 't' }]);
+  assert.equal(n.events.length, 2, '원래 값은 그대로(뺄 때만 바뀜)');
+});
+
+test('소식지 입력: 일정은 날짜순으로 보임(같으면 넣은 순서, 날짜 없는 일정은 맨 뒤) · 날짜 글자 · 고를 수 있는 달', () => {
+  const ev = (start: string, end = '') => ({ start, end, kind: 'event', title: start, target: '', note: '' });
+  assert.deepEqual(eventOrder([ev('2027-05-20'), ev(''), ev('2027-05-03', '2027-05-09'), ev('2027-05-03')]), [3, 2, 0, 1]);
+  assert.equal(rangeLabel('2027-05-06', '2027-05-08'), '5월 6일(목) – 8일(토)');
+  assert.equal(rangeLabel('2027-05-06', ''), '5월 6일(목)');
+  assert.equal(rangeLabel('', ''), '날짜 없음');
+  const opts = monthOptions('2026-12-07');
+  assert.equal(opts[0], '2026-11');
+  assert.equal(opts.at(-1), '2027-12');
+  assert.equal(opts.length, 14);
+  assert.ok(monthOptions('2026-12-07', '2025-03').includes('2025-03'), '저장된 달은 범위 밖이어도 보임');
+  assert.equal(kstToday(new Date('2026-12-31T15:30:00Z')), '2027-01-01', '한국 날짜');
+});
+
+test('같은 센터 · 같은 달 소식지가 이미 있을 때: 다섯 상태 구분과 안내(지금 규칙 그대로)', () => {
+  assert.equal(existingKind({ status: 'draft', published_at: null, return_reason: null }), 'draft');
+  assert.equal(existingKind({ status: 'draft', published_at: null, return_reason: '[가짜] 사유' }), 'returned');
+  assert.equal(existingKind({ status: 'draft', published_at: '2026-12-01T00:00:00Z', return_reason: null }), 'unpublished');
+  assert.equal(existingKind({ status: 'pending' }), 'pending');
+  assert.equal(existingKind({ status: 'published' }), 'published');
+  assert.match(existingText('pending', false), new RegExp(RULE_TEXT.pendingLocked));
+  assert.match(existingText('published', false), new RegExp(RULE_TEXT.publishedLocked));
+  assert.match(existingText('returned', false), /다시 확인 요청/);
+  assert.match(existingText('published', true), /그 글을 열어 고칩니다/);
+});

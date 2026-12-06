@@ -268,10 +268,11 @@ test('틀 등록부: 8종 · 영역 짝이 DB 제약(posts_template_type_check)�
   const story = /template in \(([^)]*)\) and type = 'story'/.exec(sql)?.[1].match(/'(\w+)'/g)?.map((s) => s.slice(1, -1));
   assert.deepEqual(TEMPLATE_CODES.filter((c) => TEMPLATES[c].type === 'notice').sort(), [...(notice ?? [])].sort());
   assert.deepEqual(TEMPLATE_CODES.filter((c) => TEMPLATES[c].type === 'story').sort(), [...(story ?? [])].sort());
-  assert.deepEqual(templatesFor('notice').map((t) => t.code), ['class_open', 'general_notice']);
+  assert.deepEqual(templatesFor('notice').map((t) => t.code), ['newsletter', 'class_open', 'general_notice']);
   assert.deepEqual(templatesFor('story').map((t) => t.code), ['admission_story', 'class_look', 'study_note']);
   assert.deepEqual(templatesFor('admission'), []);
-  for (const c of ['newsletter', 'event_notice', 'result_news'] as const) assert.equal(TEMPLATES[c].data, 'pending');
+  for (const c of ['event_notice', 'result_news'] as const) assert.equal(TEMPLATES[c].data, 'pending');
+  assert.equal(TEMPLATES.newsletter.data, 'newsletter');
   assert.equal(isTemplateCode('class_open'), true);
   assert.equal(isTemplateCode('toString'), false);
   assert.equal(isTemplateCode(null), false);
@@ -402,10 +403,10 @@ const NL = {
   cards: [{ title: '[가짜] 카드', period: '[가짜] 기간', target: '[가짜] 대상', desc: '첫 줄\n둘째 줄', table: { head: ['반', '요일'], rows: [['[가짜] A', '월']] }, monthly: true }],
 };
 
-test('소식지 등록부: 입력 화면 전이라 글 만들기에서 고를 수 없고(pending), 분류 자리는 "소식지"', async () => {
+test('소식지 등록부: 입력 화면(4단계-다)이 붙어 글 만들기에서 고를 수 있고(newsletter), 분류 자리는 "소식지"', async () => {
   const { TEMPLATES, templatesFor, categoryLabel } = await import('../post-template.ts');
-  assert.equal(TEMPLATES.newsletter.data, 'pending');
-  assert.ok(!templatesFor('notice').some((t) => t.code === 'newsletter'));
+  assert.equal(TEMPLATES.newsletter.data, 'newsletter');
+  assert.ok(templatesFor('notice').some((t) => t.code === 'newsletter'));
   assert.equal(categoryLabel({ category: null, template: 'newsletter' }), '소식지');
 });
 

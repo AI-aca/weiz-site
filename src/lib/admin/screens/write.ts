@@ -4,8 +4,11 @@
  *
  * - 걸음은 STEPS 목록 하나가 정한다(걸음 표시 · 앞뒤 이동 · 기기 보관본의 step). AI "만들기" 걸음은 7단계 이후
  *   info 와 preview 사이에 { key: 'make', label: '만들기' } 를 넣고 그 걸음의 그리기 함수(drawMake)를 더하면 된다.
- * - 틀(src/lib/post-template.ts 등록부)이 영역(공지사항 · 센터 이야기)을 정한다. 자료 모양이 정해지지 않은 틀(소식지 · 설명회·간담회 ·
+ * - 틀(src/lib/post-template.ts 등록부)이 영역(공지사항 · 센터 이야기)을 정한다. 자료 모양이 정해지지 않은 틀(설명회·간담회 ·
  *   실적 소식)은 보이되 누를 수 없고 "준비 중입니다"를 붙인다.
+ * - 소식지(4단계-다): 2걸음이 소식지 입력(../editor/newsletter.ts — 달 · 공휴일 자동 · 주차 · 일정 · 납부 · 소식 카드). 제목 · 요약은 자료에서
+ *   만든다(newsletterTitle · newsletterSummary, 입력 칸 없음). 저장할 때 newsletter_month(그 달 1일)를 함께 보낸다. 같은 센터 · 같은 달 소식지가
+ *   이미 있으면(DB 유일 색인 posts_newsletter_month_uq) 새로 만들지 않고 그 글의 상태에 맞는 안내와 [그 소식지 열기]를 보인다.
  * - 저장은 글쓰기 화면(screens/posts.ts)과 같은 방법: posts 행 하나를 넣거나(updated_at 이 같을 때만) 고친다. 상태 전이 · 버튼은
  *   ../review.ts(postPlan · nextStatus · statusPayload), 최종 판정은 DB 트리거(supabase/review-flow.sql). DB 변경 없음.
  * - 확인 요청 · 공개 전 자동 검사는 [공개] 버튼과 같은 검사(../publish-check.ts: 금지 문구 · 개인정보 모양 · 대괄호 글자) + 틀 자료 검증.
@@ -17,9 +20,20 @@ import type { AdminContext, Mount } from '../boot';
 import { errorText, formatDateTime, h, notice, toast, uid } from '../dom';
 import { removeMedia } from '../media';
 import { CONSENT_LABEL, POST_TYPE_LABEL, categoriesOf, needsConsent, scopeAllowed, toFiles, toImages, type Post, type PostFile, type PostImage, type PostType } from '../../posts';
-import { TEMPLATES, TEMPLATE_CODES, isTemplateCode, problemLine, validateTemplate, type TemplateCode, type TemplateDef } from '../../post-template';
+import {
+  TEMPLATES,
+  TEMPLATE_CODES,
+  isTemplateCode,
+  newsletterSummary,
+  newsletterTitle,
+  problemLine,
+  validateTemplate,
+  type TemplateCode,
+  type TemplateDef,
+} from '../../post-template';
 import { eulReul } from '../../josa';
 import { classPanel, type ClassPanel } from '../editor/classes';
+import { EXISTING_LABEL, NL_TEXT, existingKind, existingText, monthLabel, newsletterPanel, nlFrom, type NewsletterPanel } from '../editor/newsletter';
 import { clearDraft, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { BODY_HELP, bodyField } from '../editor/body-field';
 import { imageRef, remapImageRefs } from '../editor/format';
@@ -262,6 +276,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   // ── 지금 글(미리보기 · 검사 · 저장이 같은 값을 쓴다)
   function current(): Post {
     const type = typeOf();
+    autoFields();
     return {
       id: row?.id ?? 0,
       type,
@@ -282,17 +297,100 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       template_data: tdata(),
     };
   }
-  /** 저장할 틀 자료: 반 목록 틀이면 그 자료, 자료 없는 틀이면 null */
+  /** 저장할 틀 자료: 반 목록 · 소식지 틀이면 그 자료, 자료 없는 틀이면 null */
   function tdata(): Record<string, unknown> | null {
-    if (!state.template || TEMPLATES[state.template].data !== 'class_open') return null;
+    if (!state.template) return null;
+    const kind = TEMPLATES[state.template].data;
+    if (kind === 'newsletter' && nl) return nl.data();
+    if (kind !== 'class_open' && kind !== 'newsletter') return null;
     const v = state.templateData;
     return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  }
+
+  // ── 소식지: 달 · 자동 제목/요약 · 같은 센터 · 같은 달 소식지
+  const isNl = () => state.template !== null && TEMPLATES[state.template].data === 'newsletter';
+  let nl: NewsletterPanel | null = null;
+  /** 같은 센터 · 같은 달에 이미 있는 다른 소식지(없으면 null) */
+  let existing: Row | null = null;
+  let existingKey = '';
+  function nlMonth(): string {
+    if (nl) return nl.value().month;
+    return nlFrom(state.templateData, row && typeof row.newsletter_month === 'string' ? row.newsletter_month.slice(0, 7) : '').month;
+  }
+  /** 제목 · 요약은 자료에서 만든다(방문자 화면 · 목록과 같은 규칙, 입력 칸 없음) */
+  function autoFields(): void {
+    if (!isNl()) return;
+    const month = nlMonth();
+    const data = tdata();
+    state.title = month ? newsletterTitle(month) : '';
+    const events = data && Array.isArray(data.events) ? data.events : [];
+    state.summary = month ? newsletterSummary({ month, events: events as never[] }, state.center_id ? ctx.centerName(state.center_id) : null) : '';
+  }
+  async function checkExisting(): Promise<Row | null> {
+    const month = nlMonth();
+    const center = state.center_id;
+    const key = `${center}|${month}`;
+    existingKey = key;
+    existing = null;
+    if (!isNl() || !month || !center) {
+      drawExisting(null);
+      return null;
+    }
+    const { data, error } = await ctx.supabase
+      .from('posts')
+      .select('id, status, published_at, return_reason, updated_at, title')
+      .eq('template', 'newsletter')
+      .eq('center_id', center)
+      .eq('newsletter_month', `${month}-01`);
+    if (existingKey !== key) return existing;
+    if (error) {
+      drawExisting(null, `같은 달 소식지가 있는지 확인하지 못했습니다. ${errorText(error)}`);
+      return null;
+    }
+    existing = ((data ?? []) as Row[]).find((r) => r.id !== row?.id) ?? null;
+    drawExisting(existing);
+    return existing;
+  }
+  function drawExisting(found: Row | null, error = ''): void {
+    const slot = nl?.notice;
+    if (!slot) return;
+    if (error) {
+      slot.replaceChildren(h('p', { class: 'adm-form__error', role: 'alert', 'data-nl-exists-error': '' }, error));
+      return;
+    }
+    if (!found) {
+      slot.replaceChildren();
+      return;
+    }
+    const kind = existingKind(found);
+    slot.replaceChildren(
+      h(
+        'div',
+        { class: 'adm-return-box', role: 'status', 'data-nl-exists': kind },
+        h('p', { class: 'adm-return-box__t' }, `${state.center_id ? ctx.centerName(state.center_id) : ''} ${monthLabel(nlMonth())} 소식지가 이미 있습니다(${EXISTING_LABEL[kind]}).`),
+        h('p', {}, existingText(kind, isOwner)),
+        h('a', { class: 'adm-btn adm-btn--small', href: `/admin/write/?id=${found.id}`, 'data-nl-exists-open': String(found.id) }, '그 소식지 열기'),
+      ),
+    );
   }
 
   /** 걸음을 넘기거나 저장하기 전 검사. final: 확인 요청 · 공개(동의 확인까지) */
   function problems(final: boolean, draftOnly = false): Problem | null {
     const type = typeOf();
     if (!state.template) return { message: '틀을 고르세요.', step: 'pick' };
+    if (isNl()) {
+      const month = nlMonth();
+      if (!state.center_id) return { message: '센터를 고르세요.', field: 'center_id', step: 'info' };
+      if (!month) return { message: '달을 고르세요.', field: 'month', step: 'info' };
+      if (existing) return { message: `${monthLabel(month)} 소식지가 이미 있습니다. 새로 만들지 않고 그 글을 엽니다.`, field: 'month', step: 'info' };
+      if (draftOnly) return null;
+      const check = validateTemplate({ template: state.template, template_data: tdata(), newsletter_month: `${month}-01` });
+      if (check.kind === 'newsletter' && !check.ok) {
+        const more = check.problems.length > 1 ? ` 외 ${check.problems.length - 1}건` : '';
+        return { message: `소식지 자료를 고치세요: ${problemLine(check.problems[0])}${more}`, field: 'newsletter', step: 'info' };
+      }
+      return null;
+    }
     if (!state.title.trim()) return { message: '제목을 입력하세요.', field: 'title', step: 'info' };
     if (!scopeAllowed(type, state.center_id)) return { message: '센터를 고르세요.', field: 'center_id', step: 'info' };
     if (categoriesOf(type).length && !state.category) return { message: '분류를 고르세요.', field: 'category', step: 'info' };
@@ -323,7 +421,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   function draw(focusField?: string): void {
     stopStep?.();
     stopStep = null;
-    document.querySelector('.adm-main')?.classList.toggle('adm-main--wide', step === 'preview');
+    document.querySelector('.adm-main')?.classList.toggle('adm-main--wide', step === 'preview' || (step === 'info' && isNl()));
     root.replaceChildren();
     const head = h('div', { class: 'adm-post-head' }, h('a', { class: 'adm-btn', href: LIST_HREF[typeOf()] }, '← 목록으로'));
     root.append(head, stepNav());
@@ -437,6 +535,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   function fieldEl(field?: string): HTMLElement | null {
     if (!field) return null;
     if (field === 'classes') return classes?.reveal() ?? root.querySelector('[data-class-panel]');
+    if (field === 'newsletter') return nl?.reveal() ?? root.querySelector('[data-nl-panel]');
+    if (field === 'month') return nl?.monthSelect ?? null;
     return root.querySelector<HTMLElement>(`[data-field="${field}"]`);
   }
 
@@ -472,7 +572,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
                     if (state.template !== t.code) {
                       if (state.template && TEMPLATES[state.template].type !== t.type) state.category = '';
                       state.template = t.code;
-                      state.templateData = t.data === 'class_open' ? state.templateData : null;
+                      state.templateData = null;
                       if (isOwner && t.type === 'story' && state.center_id === null) state.center_id = ctx.scope;
                     }
                     for (const x of buttons) x.setAttribute('aria-pressed', String(x === b));
@@ -519,7 +619,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       'p',
       { class: 'adm-status-line', 'data-status-line': '' },
       t ? h('span', { class: 'adm-badge' }, t.label) : null,
-      h('span', {}, [POST_TYPE_LABEL[typeOf()], t?.categoryLabel].filter(Boolean).join(' · ')),
+      h('span', {}, [POST_TYPE_LABEL[typeOf()], t?.categoryLabel, isNl() ? 'AI 를 쓰지 않음' : ''].filter(Boolean).join(' · ')),
       row ? returnedBadge(row) : null,
       h('span', {}, saved),
     );
@@ -531,6 +631,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     const form = h('form', { class: 'adm-form--page adm-post-form', novalidate: true, 'data-write-step': 'info' });
     form.addEventListener('submit', (e) => e.preventDefault());
     form.append(statusLine());
+    if (def.data === 'newsletter') {
+      form.classList.add('adm-form--nl');
+      return drawNewsletterInfo(form, focusField);
+    }
 
     // 센터(원장님만 고른다. 운영실은 자기 센터)
     if (isOwner) {
@@ -668,6 +772,68 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     if (target) target.focus({ preventScroll: true });
   }
 
+  // ── 2. 주요 정보 — 소식지(시안 op-newsletter). 제목 · 본문 · 사진 칸 없음(제목 · 요약은 자료에서 만든다).
+  function drawNewsletterInfo(form: HTMLFormElement, focusField?: string): void {
+    // 센터: 운영실은 자기 센터(고정 글자), 원장님은 고른다(소식지는 센터마다 — 통합 없음)
+    let centerField: HTMLElement;
+    if (isOwner) {
+      const id = uid('center');
+      const sel = h(
+        'select',
+        { id, class: 'adm-input', 'data-field': 'center_id' },
+        h('option', { value: '' }, '센터를 고르세요'),
+        ctx.centers.map((c) => h('option', { value: c.id }, c.name)),
+      );
+      sel.value = state.center_id ?? '';
+      sel.addEventListener('change', () => {
+        state.center_id = sel.value || null;
+        changed();
+        void checkExisting();
+      });
+      centerField = h('div', { class: 'adm-field' }, h('label', { for: id }, '센터', h('span', { class: 'adm-req' }, ' (필수)')), sel);
+    } else {
+      centerField = h(
+        'div',
+        { class: 'adm-field' },
+        h('span', { class: 'adm-field__label' }, '센터'),
+        h('p', { class: 'adm-input adm-input--static', 'data-nl-center': '' }, state.center_id ? ctx.centerName(state.center_id) : ''),
+      );
+    }
+    classes = null;
+    photos = null;
+    nl = newsletterPanel({
+      initial: state.templateData,
+      rowMonth: row && typeof row.newsletter_month === 'string' ? row.newsletter_month : null,
+      centerField,
+      onChange: () => {
+        state.templateData = nl ? nl.data() : state.templateData;
+        autoFields();
+        changed();
+      },
+      onMonth: () => void checkExisting(),
+    });
+    form.append(nl.el);
+    const leave = (to: StepKey) => {
+      if (nl) state.templateData = nl.data();
+      if (to === 'preview') {
+        const p = problems(false);
+        if (p) return showProblem(p);
+      }
+      go(to);
+    };
+    const buttons = [
+      row ? null : btn('이전', 'prev', () => leave('pick')),
+      btn('임시저장', 'draft', () => void saveDraftToServer()),
+      btn('다음', 'next', () => leave('preview'), true),
+    ].filter((b): b is HTMLButtonElement => b !== null);
+    root.append(form);
+    mountFooter(form, footer(buttons, NL_TEXT.noAi));
+    drawExisting(existing);
+    void checkExisting();
+    const target = fieldEl(focusField);
+    if (target) target.focus({ preventScroll: true });
+  }
+
   // ── 3. 미리보기와 고치기(시안 op-4). 실제 글과 같은 그리기 코드(방문자 글 페이지 iframe). "다시 만들기"(AI)는 넣지 않는다.
   function drawPreview(): void {
     const scope = h('div', { class: 'adm-review' });
@@ -716,7 +882,29 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       changed();
       redraw();
     });
-    const side = h(
+    // 소식지: 고칠 문장이 없다(제목 · 요약은 자료에서 만든다). 자료는 2걸음에서 고친다.
+    const nlSide = () =>
+      h(
+        'div',
+        { class: 'adm-review__side' },
+        h(
+          'section',
+          { class: 'adm-section', 'aria-labelledby': 'write-edit', 'data-nl-preview-side': '' },
+          h('h2', { class: 'adm-h2', id: 'write-edit' }, '소식지'),
+          h('p', { class: 'adm-help adm-write-side-help' }, NL_TEXT.noAi),
+          h(
+            'dl',
+            { class: 'adm-dl' },
+            h('dt', {}, '제목'),
+            h('dd', { 'data-nl-auto-title': '' }, state.title),
+            h('dt', {}, '요약'),
+            h('dd', { 'data-nl-auto-summary': '' }, state.summary),
+          ),
+          h('p', { class: 'adm-help' }, '제목 · 요약은 넣은 값에서 만듭니다.'),
+          h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-goto': 'info', onclick: () => go('info') }, '주요 정보 고치기'),
+        ),
+      );
+    const side = isNl() ? nlSide() : h(
       'div',
       { class: 'adm-review__side' },
       h(
@@ -744,7 +932,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
           if (p) return showProblem(p);
           go('request');
         }, true),
-      ], '고친 문장은 확인 요청 때 같은 자동 검사를 다시 거칩니다.'),
+      ], isNl() ? '' : '고친 문장은 확인 요청 때 같은 자동 검사를 다시 거칩니다.'),
     );
     const stop = stopStep;
     stopStep = () => {
@@ -783,9 +971,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   }
 
   function drawReport(report: HTMLElement, hits: CheckHit[], p: Problem | null): void {
-    const tcheck = validateTemplate({ template: state.template, template_data: tdata() });
+    const month = isNl() ? nlMonth() : '';
+    const tcheck = validateTemplate({ template: state.template, template_data: tdata(), newsletter_month: month ? `${month}-01` : null });
     const items: HTMLElement[] = [checkList(hits)];
-    if (tcheck.kind === 'class_open') {
+    if (tcheck.kind === 'class_open' || tcheck.kind === 'newsletter') {
+      const what = tcheck.kind === 'class_open' ? '반 목록' : '소식지 자료';
       items.push(
         h(
           'ul',
@@ -797,14 +987,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
             h(
               'div',
               {},
-              h('p', { class: 'adm-progress__t' }, tcheck.ok ? '반 목록 맞음' : `반 목록에서 맞지 않는 곳 ${tcheck.problems.length}건`),
+              h('p', { class: 'adm-progress__t' }, tcheck.ok ? `${what} 맞음` : `${what}에서 맞지 않는 곳 ${tcheck.problems.length}건`),
               tcheck.ok ? null : h('ul', { class: 'adm-check-hits' }, tcheck.problems.map((x) => h('li', { 'data-check-hit': '' }, problemLine(x)))),
             ),
           ),
         ),
       );
     }
-    if (p && p.field !== 'classes') items.push(h('p', { class: 'adm-form__error', 'data-write-problem': '' }, p.message));
+    if (p && p.field !== 'classes' && p.field !== 'newsletter') items.push(h('p', { class: 'adm-form__error', 'data-write-problem': '' }, p.message));
     const blocked = hits.some((x) => x.kind !== 'placeholder') || p !== null;
     report.dataset.writeCheck = blocked ? 'blocked' : hits.length ? 'confirm' : 'ok';
     report.replaceChildren(...items);
@@ -813,6 +1003,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   async function submit(): Promise<void> {
     const err = root.querySelector<HTMLElement>('[data-post-error]');
     if (err) err.hidden = true;
+    if (isNl()) await checkExisting();
     const p = problems(true);
     if (p) return showProblem(p);
     setBusy(true);
@@ -910,6 +1101,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   async function saveDraftToServer(): Promise<void> {
     if (photos) state.images = photos.images();
     if (classes) state.templateData = { ...classes.data() };
+    if (isNl()) await checkExisting();
     const p = problems(false, true);
     if (p) return showProblem(p);
     if (photos?.busy()) return fail('사진을 올리는 중입니다. 다 올라간 뒤 다시 누르세요.');
@@ -923,6 +1115,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   async function save(action: 'draft' | 'request' | 'publish'): Promise<Row | null> {
     const type = typeOf();
     const needs = needsConsent(state.category);
+    autoFields();
+    const month = isNl() ? nlMonth() : '';
     const payload = {
       type,
       center_id: state.center_id,
@@ -937,11 +1131,20 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       consent_confirmed: needs ? state.consent : false,
       status: nextStatus(action) ?? 'draft',
       template_data: tdata(),
+      // 소식지의 달(그 달 1일, DB 제약 posts_newsletter_check · 유일 색인 posts_newsletter_month_uq). 소식지가 아닌 글에는 보내지 않는다.
+      ...(month ? { newsletter_month: `${month}-01` } : {}),
     };
     // 틀은 새 글에서만 보낸다(고칠 때 template 칸을 보내지 않아 트리거 posts_template_lock 과 어긋나지 않는다).
     const result = row ? await updatePostIfSame(ctx.supabase, row, payload) : await ctx.supabase.from('posts').insert({ ...payload, template: state.template }).select('*').single();
     if (result.error) {
       storeNow();
+      // 같은 센터 · 같은 달 소식지(유일 색인): 그 사이 다른 곳에서 만들었다. DB 오류 문구 대신 그 글을 여는 안내를 보인다.
+      if (result.error.code === '23505' && isNl()) {
+        if (step !== 'info') go('info');
+        await checkExisting();
+        fail(`${monthLabel(month)} 소식지가 이미 있습니다. 새로 만들지 않고 그 글을 엽니다. 쓰던 내용은 이 기기에 남아 있습니다.`, nl?.monthSelect);
+        return null;
+      }
       fail(`${errorText(result.error)} 쓰던 내용은 이 기기에 남아 있습니다.`);
       return null;
     }

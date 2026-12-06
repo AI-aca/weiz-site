@@ -14,6 +14,7 @@ import { chromium } from 'playwright';
 import { MANAGER, OWNER, ROOT, api, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
 import { inspect, photo } from './fixtures.mjs';
 import { writeScenarios } from './write.e2e.mjs';
+import { newsletterScenarios } from './newsletter.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'editor', 'after');
 const PORT = Number(process.env.EDITOR_MOCK_PORT ?? 4406);
@@ -631,6 +632,7 @@ async function main() {
 
     // 글 만들기 화면(/admin/write/): 같은 서버 · 브라우저로 이어서(write.e2e.mjs, 캡처 reports/write/)
     await writeScenarios({ scenario, newPage, ref, base: BASE });
+    await newsletterScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();

@@ -8,6 +8,8 @@
  *   - supabase/schema.sql       can_manage(통합 관리자 전부, 센터 관리자는 자기 센터), events_write · results_write
  *   - review-flow.sql           posts/events_return_reason_len(1~300자)
  *   - review-flow.sql 묶음 B    posts_template_lock(틀은 만든 뒤 바꿀 수 없음) · posts_template_type_check(틀 ↔ 영역) · posts_template_data_check(객체)
+ *                               · posts_newsletter_check(소식지 ⇔ newsletter_month). 유일 색인 posts_newsletter_month_uq 는 다른 줄을 봐야 해서
+ *                               mock.mjs 가 newsletterClash 로 본다.
  * 흉내 내지 않는 것: auth.uid() 로 적는 *_by · author_id 칸(가짜 사용자 id 를 그대로 적음), 그 밖의 표(posts · events · results 만).
  */
 
@@ -138,6 +140,11 @@ export function dbWrite({ table, op, admin, old, values, now }) {
         if (tpl !== null && !((NOTICE_T.includes(tpl) && saved.type === 'notice') || (STORY_T.includes(tpl) && saved.type === 'story'))) {
           check('new row for relation "posts" violates check constraint "posts_template_type_check"');
         }
+        // posts_newsletter_check: 소식지 ⇔ newsletter_month, 그 달 1일 · 센터 필수
+        const nm = saved.newsletter_month ?? null;
+        if ((tpl === 'newsletter') !== (nm !== null) || (nm !== null && (!/^\d{4}-\d{2}-01$/.test(String(nm)) || !saved.center_id))) {
+          check('new row for relation "posts" violates check constraint "posts_newsletter_check"');
+        }
         const td = saved.template_data ?? null;
         if (td !== null && (typeof td !== 'object' || Array.isArray(td))) check('new row for relation "posts" violates check constraint "posts_template_data_check"');
         saved.updated_at = now; // posts_touch
@@ -158,4 +165,14 @@ export function dbWrite({ table, op, admin, old, values, now }) {
     if (e instanceof DbError) return { error: { code: e.code, message: e.message } };
     throw e;
   }
+}
+
+/**
+ * 유일 색인 posts_newsletter_month_uq(center_id, newsletter_month) where template = 'newsletter' — 같은 센터 · 같은 달 소식지가 이미 있으면
+ * 실제 DB 와 같은 코드(23505) · 문구를 돌려준다. rows: 표의 지금 줄들, saved: 저장될 줄, selfId: 고치는 줄의 id(새 줄은 null).
+ */
+export function newsletterClash(rows, saved, selfId) {
+  if (!saved || saved.template !== 'newsletter') return null;
+  const other = rows.find((r) => r.template === 'newsletter' && String(r.id) !== String(selfId) && r.center_id === saved.center_id && r.newsletter_month === saved.newsletter_month);
+  return other ? { code: '23505', message: 'duplicate key value violates unique constraint "posts_newsletter_month_uq"' } : null;
 }

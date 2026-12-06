@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AxeBuilder } from '@axe-core/playwright';
-import { GUARDED, dbWrite } from './db-rules.mjs';
+import { GUARDED, dbWrite, newsletterClash } from './db-rules.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 
@@ -94,8 +94,10 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-header
  *      판정한다. 거절이면 실제 DB 와 같은 코드 · 문구로 답하고, 통과면 트리거가 적은 칸까지 반영해 저장한다(지우기는 줄을 뺀다).
  *   ③ reject({ table, method, body, row }): 시험마다 거절을 더할 때. 문구를 돌려주면 그 문구로 거절한다.
  * filterState: 읽기(GET)에 걸린 status · is_visible 조건(eq.)으로 줄을 거른다(확인 대기 목록이 처리 뒤 줄어드는지 시험).
+ * keepInserts: 새 줄(POST)을 표에 남긴다(다시 읽기 · 유일 색인 시험). 기본은 남기지 않는다(지금 시험들과 같게).
+ * 소식지 유일 색인(posts_newsletter_month_uq)은 표의 다른 줄과 비교해 23505 로 거절한다(db-rules.mjs newsletterClash).
  */
-export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false } = {}) {
+export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false } = {}) {
   const log = [];
   let tick = 0;
   const files = new Map();
@@ -159,6 +161,9 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
         judged = dbWrite({ table, op, admin, old: method === 'POST' ? null : base, values: body, now });
         if (judged.skip) return none();
         if (judged.error) return refuse(judged.error);
+        // 유일 색인(소식지: 센터 · 달마다 한 건)
+        const clash = table === 'posts' && method !== 'DELETE' ? newsletterClash(list, judged.row, base ? base.id : null) : null;
+        if (clash) return route.fulfill({ status: 409, json: { code: clash.code, message: clash.message, details: null, hint: null } });
       }
       // ③ 시험마다 더하는 거절
       const fail = reject ? reject({ table, method, body, row: base }) : null;
@@ -172,7 +177,7 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
         if (base) {
           for (const k of Object.keys(base)) delete base[k];
           Object.assign(base, saved);
-        }
+        } else if (keepInserts && tables[table]) tables[table].push({ ...saved });
         return wantsRows ? reply([saved]) : route.fulfill({ status: 204, body: '' });
       }
       if (!wantsRows) return route.fulfill({ status: 204, body: '' });
@@ -189,6 +194,13 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
 
     const idEq = url.searchParams.get('id')?.replace(/^eq\./, '');
     if (idEq && table !== 'admins') rows = rows.filter((r) => String(r.id) === idEq);
+    // 소식지 같은 달 찾기(template=eq.…): 걸린 조건(eq.)으로 거른다. 다른 조회는 지금처럼 거르지 않는다.
+    if (url.searchParams.has('template')) {
+      for (const col of ['template', 'center_id', 'newsletter_month']) {
+        const v = url.searchParams.get(col);
+        if (v?.startsWith('eq.')) rows = rows.filter((r) => String(r[col]) === v.slice(3));
+      }
+    }
     if (filterState) {
       for (const col of ['status', 'is_visible']) {
         const v = url.searchParams.get(col);
