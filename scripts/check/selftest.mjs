@@ -98,6 +98,13 @@ const cases = [
   { tool: 'rules', rule: 'trailing-slash', expect: 'fail', file: 'src/lib/nav.ts', code: "export const n = [{ label: 'x', href: '/results' }];" },
   { tool: 'rules', rule: 'trailing-slash', expect: 'fail', file: 'src/components/hub/J.astro', code: '<a href="/reserve?center=songdo">예약</a>' },
   { tool: 'rules', rule: 'trailing-slash', expect: 'pass', file: 'src/components/hub/J.astro', code: '---\nconst id = "songdo";\n---\n<a href="/songdo/">송도</a><a href="/">홈</a><a href="/#centers">센터</a><a href="/reserve/?center=songdo">예약</a><a href={`/privacy/#${id}`}>방침</a><a href={`/${id}/`}>센터</a><link rel="preload" href="/fonts/MaruBuri-SemiBold.woff2"><a href="https://example.com/x">외부</a><a href="tel:0320000000">전화</a>' },
+
+  // ── 방문자 코드의 posts 전체 칸 읽기 금지(review-flow 묶음 C) ──
+  { tool: 'rules', rule: 'posts-select-star', expect: 'fail', file: 'src/lib/posts-data.ts', code: "const r = await sb.from('posts').select('*').eq('id', 1);" },
+  { tool: 'rules', rule: 'posts-select-star', expect: 'fail', file: 'src/components/hub/K.astro', code: "---\nconst r = await sb\n  .from(\"posts\")\n  .select()\n  .limit(1);\n---" },
+  { tool: 'rules', rule: 'posts-select-star', expect: 'fail', file: 'src/components/posts/K.ts', code: "sb.from('posts').select(' *, centers(name)')" },
+  { tool: 'rules', rule: 'posts-select-star', expect: 'pass', file: 'src/lib/posts-data.ts', code: "sb.from('posts').select(POST_COLUMNS).eq('status', 'published'); sb.from('posts').select('id,title'); sb.from('events').select('*');" },
+  { tool: 'rules', rule: 'posts-select-star', expect: 'pass', file: 'src/lib/admin/screens/posts.ts', code: "ctx.supabase.from('posts').select('*').eq('id', id);" },
 ];
 
 const eslint = new ESLint({ cwd: ROOT });

@@ -1,7 +1,8 @@
 # 07. 데이터베이스 · 보안
 
 전체 SQL: `supabase/schema.sql` (Supabase SQL Editor에서 한 번에 실행)
-글 표만: `supabase/posts.sql` (이미 운영 중인 DB 에 따로 실행, 여러 번 실행해도 안전 — schema.sql 12절과 같은 내용)
+글 표만: `supabase/posts.sql` (schema.sql 12절과 같은 내용. **확인 흐름 적용 뒤에는 다시 실행하지 않는다** — 방문자 칸 제한이 풀린다)
+확인 흐름 1단계: `supabase/review-flow.sql` (schema.sql 13절과 같은 내용, 운영 DB 적용됨 2026-12-06) · 시험 `supabase/tests/review-flow-test.sql`
 개발용 샘플: `supabase/seed-sample.sql` (**운영 DB에 넣지 말 것**)
 
 ## 테이블
@@ -10,16 +11,17 @@
 |---|---|---|---|---|
 | `centers` | 5개 센터 정보 + 법인 정보 + 좌표 + 개설 과목 | 읽기(노출분) | 자기 센터 수정 | 전체 |
 | `admins` | 관리자 계정(owner / manager + center_id) | ✕ | 본인 조회 | 전체 |
-| `posts` | **글**: 공지사항 · 센터 이야기 · 입시정보 (아래 "posts" 절) | 발행 글 읽기 | 자기 센터 글 CRUD | 전체 + 통합 |
+| `posts` | **글**: 공지사항 · 센터 이야기 · 입시정보 (아래 "posts" · "확인 흐름" 절) | 공개 글의 공개용 칸만 읽기 | 자기 센터 글: 임시저장·확인 요청·내리기(공개 불가) | 전체 + 통합 + **공개** |
+| `post_sources` | 운영실이 넣은 원본·AI 문장·채점 결과(글 1건당 1줄, 7단계부터 채움) | ✕ | 자기 센터 글 읽기, 임시저장 글일 때만 쓰기 | 전체 |
 | `courses` | (2026-11-30 이후 사용하지 않음) 수강신청 강좌 | 읽기 | 자기 센터 CRUD | 전체 |
 | `course_applications` | (2026-11-30 이후 사용하지 않음) 수강신청서 | **쓰기만** | 자기 센터 조회·처리 | 전체 |
 | `timetables` | (2026-11-30 이후 사용하지 않음) 학기별 시간표 파일 | 읽기 | 자기 센터 CRUD | 전체 |
 | `exam_analyses` | (2026-11-30 이후 사용하지 않음) 학교별 내신분석 글 → posts 센터 이야기 "내신분석" | 읽기 | 자기 센터 CRUD | 전체 |
 | `notices` | (2026-11-30 이후 사용하지 않음) 공지 → posts notice | 읽기 | 자기 센터 CRUD | 전체 + 통합 |
-| `events` | 설명회 (center_id null = 통합) | 읽기 | 자기 센터 CRUD | 전체 + 통합 |
+| `events` | 설명회 (center_id null = 통합) | 읽기(공개분) | 자기 센터: 임시저장·확인 요청·내리기(공개 불가) | 전체 + 통합 + **공개** |
 | `inquiries` | 예약(진단 테스트/상담/설명회) | **쓰기만** | 자기 센터 조회·처리 | 전체 |
 | `reviews` | (2026-11-30 이후 사용하지 않음) 후기 | 읽기 | 자기 센터 CRUD | 전체 |
-| `results` | 합격 실적 (센터·연도·카테고리·인원) | 읽기 | 자기 센터 CRUD | 전체 |
+| `results` | 합격 실적 (센터·연도·카테고리·인원) | 읽기(공개분) | 자기 센터: 숨긴 줄만 넣기·고치기, 공개 줄은 숨기기만 | 전체 + **공개** |
 | `results_total` (뷰) | 연도·카테고리별 5개 센터 합계 | 읽기 | 읽기 | 읽기 |
 
 - "읽기"는 `is_visible = true`인 행만. 관리자는 숨김 행도 본다.
@@ -30,7 +32,8 @@
 
 공지사항 · 센터 이야기 · 입시정보를 표 하나로 쓴다. 네이버 블로그를 대신해 글을 올리는 곳이다.
 글 쓰기는 **행 하나 insert/update** 로 끝난다(화면에만 있는 숨은 가공 없음). 외부 글쓰기 도구(AI 초안 도구)도 센터 관리자 계정으로
-로그인한 access token + anon key 로 같은 행을 넣으면 바로 글이 된다.
+로그인한 access token + anon key 로 같은 행을 넣을 수 있지만, **임시저장·확인 대기로만 들어가고 공개는 통합 관리자(원장님)만 한다**
+(DB 트리거가 거절, 아래 "확인 흐름"). 서버 함수는 service 키가 아니라 부른 사람의 토큰으로 저장해야 이 검사를 거친다.
 
 | 칸 | 내용 |
 |---|---|
@@ -45,22 +48,32 @@
 | `images` | 본문 이미지 배열(순서 있음) `[{"url","alt","width","height"}]` — alt 가 이미지 설명 글 |
 | `attachments` | 첨부 PDF 배열 `[{"url","name"}]` |
 | `pinned` | 상단 고정 |
-| `status` | `draft`(임시저장) / `published`(발행) |
+| `status` | `draft`(임시저장) / `pending`(확인 대기) / `published`(공개). 전이 규칙은 "확인 흐름" 절 |
+| `requested_at` · `requested_by` | 확인 요청 시각·요청자 — **트리거만 적는다** |
+| `reviewed_at` · `reviewed_by` | 마지막 공개·돌려보내기 시각·확인자 — 트리거만 적는다 |
+| `return_reason` | 돌려보낸 사유(1~300자, 운영실에 보임). 원장님이 확인 대기 글을 임시저장으로 돌릴 때 필수. 다시 요청하거나 공개하면 지워진다 |
+| `template` | 글 틀(null = 직접 쓰기 글). 공지사항: `newsletter`(소식지) · `class_open`(학급개설안내) · `event_notice`(설명회·간담회) · `general_notice`(일반 공지) / 센터 이야기: `result_news`(합격 소식) · `admission_story`(입시정보) · `class_look`(수업 살펴보기) · `study_note`(우수 학습노트). 만든 뒤 바꿀 수 없다(원장님 포함) |
+| `template_data` | 틀 자료(표·달력을 그릴 공개 값, JSON 객체, 200KB 이하). 운영실 원본 메모·채점은 `post_sources` 에 |
+| `event_id` | 설명회·간담회 안내 글 ↔ 일정(`event_notice` 틀만, 일정 하나에 글 하나) |
+| `newsletter_month` | 소식지의 달(그 달 1일, 센터 필수). **센터·달마다 소식지 한 건**(유일 색인) |
 | `published_at` | 발행 시각 — 발행할 때 비어 있으면 트리거가 지금 시각을 넣는다 |
 | `consent_confirmed` | 학생 관련 동의 확인. **분류가 '내신 우수자'면 true 여야 발행된다**(DB 제약 `posts_consent_check`) |
-| `author_id` | 작성자(기본 `auth.uid()`) |
+| `author_id` | 작성자(기본 `auth.uid()`). 센터 관리자가 다른 값을 보내도 트리거가 로그인한 사람으로 바꾼다 |
 | `created_at` / `updated_at` | 만든 시각 / 고친 시각(트리거가 고칠 때마다 바꿈) |
 
-권한(RLS, `supabase/posts.sql`):
+권한(RLS `supabase/posts.sql` + 트리거·칸 권한 `supabase/review-flow.sql`):
 
 | 누가 | 읽기 | 쓰기 |
 |---|---|---|
-| 방문자(anon) | `status = 'published'` 인 글만 | 없음 — 표 권한도 회수(insert·update·delete·truncate·references·trigger) |
-| 센터 관리자 | 발행 글 + 자기 센터 임시저장 글 | 자기 센터 글만(`can_manage(center_id)`) |
-| 통합 관리자 | 전체 | 전체 + 통합 글(입시정보 · 통합 공지, center_id null) |
+| 방문자(anon) | `status = 'published'` 인 글의 **공개용 19칸만**(아래) | 없음 — 표 권한 없음 |
+| 센터 관리자 | 공개 글 + 자기 센터 임시저장·확인 대기 글 | 자기 센터 글만(`can_manage(center_id)`), 상태 전이는 "확인 흐름" 표 |
+| 통합 관리자 | 전체 | 전체 + 통합 글(입시정보 · 통합 공지, center_id null) + 공개 |
+
+- 방문자 칸(칸 단위 권한): `id, type, center_id, category, title, summary, body, cover_url, images, attachments, pinned, status, published_at, updated_at, created_at, template, template_data, event_id, newsletter_month`.
+  확인 기록 칸·`consent_confirmed`·`author_id` 는 방문자가 읽을 수 없다. 그래서 **방문자 코드에서 posts 를 `select('*')`(또는 인자 없는 `select()`)로 읽으면 권한 오류**가 난다 — 칸을 적어 읽는다(`POST_COLUMNS`·`POST_LIST_COLUMNS`). `npm run check` 의 규칙 `posts-select-star` 가 막는다(관리자 코드는 로그인 역할이라 예외).
 
 - 통합 공지(notice, center_id null)는 5개 센터 공지사항 목록에도 함께 보인다(화면 쪽 조회: `center_id.eq.{센터},center_id.is.null`).
-- 운영 DB 적용: **적용됨(2026-11-30, supabase/posts.sql)**. 적용 뒤 확인: 칸 17개, RLS 켜짐, 정책 2개, 방문자 조회 200(0행), 방문자 쓰기 401, 로그인 사용자 쓰기 권한 있음.
+- 운영 DB 적용: **적용됨(2026-11-30, supabase/posts.sql)**. 적용 뒤 확인: 칸 17개, RLS 켜짐, 정책 2개, 방문자 조회 200(0행), 방문자 쓰기 401, 로그인 사용자 쓰기 권한 있음. 2026-12-06 확인 흐름 적용 뒤 칸 26개, 방문자 표 권한은 위 19칸 읽기만.
 - 글 이미지·첨부 경로: `{center_id 또는 common}/posts/{연도}/{임의 id}.{확장자}`(기존 media 버킷 정책 그대로).
 
 ```ts
@@ -69,9 +82,38 @@ supabase.from('posts').select('id,category,title,cover_url,published_at')
   .eq('type', 'story').eq('status', 'published').eq('center_id', 'songdo')
   .order('pinned', { ascending: false }).order('published_at', { ascending: false }).limit(6);
 
-// 외부 도구가 센터 관리자 권한으로 임시저장 글 하나 넣기
+// 외부 도구가 센터 관리자 권한으로 임시저장 글 하나 넣기(공개는 원장님만 — status: 'published' 로 넣으면 거절)
 supabase.from('posts').insert({ type: 'story', center_id: 'songdo', category: '수업 모습', title: '…', body: '…' });
+// 확인 요청
+supabase.from('posts').update({ status: 'pending' }).eq('id', 123);
 ```
+
+## 확인 흐름 — 공개는 통합 관리자만 (1단계, 원장님 결정 2026-12-05·06)
+
+`supabase/review-flow.sql`. 운영 DB 적용: **적용됨(2026-12-06)**, 묶음 A→B→C→D→E→F→H 를 묶음마다 한 거래로. 적용 전에 같은 SQL 을 운영 DB 한 거래 안에서 적용·시험·되돌림으로 확인했다(시험 69건 + 지금 관리자 화면 요청 모양 15건 = 84건 통과, 되돌림 SQL 확인). 적용 뒤 같은 84건과 Data API(anon key) 14건, 사이트 빌드·브라우저 확인(11쪽, Supabase 응답 모두 200)도 통과.
+
+글(posts)·설명회(events) 상태 전이 — 트리거 `posts_guard` / `events_guard` 가 옛 줄과 새 줄을 함께 보고 판정한다:
+
+| 지금 → 다음 | 센터 관리자(자기 센터) | 통합 관리자 | 트리거가 적는 것 |
+|---|---|---|---|
+| (새 글) → 임시저장 / 확인 대기 | 가능 | 가능 | 작성자, (확인 대기면) 요청 시각·요청자 |
+| (새 글) → 공개 | **거절** | 가능 | 확인 시각·확인자 |
+| 임시저장 → 고치기 / 확인 요청 | 가능 | 가능 | 요청 시각·요청자, 지난 사유 지움 |
+| 임시저장 → 공개 | **거절** | 가능 | 확인 시각·확인자 |
+| 확인 대기 → 고치기 | **거절** | 가능 | — |
+| 확인 대기 → 임시저장 | 내용 그대로일 때만(요청 취소) | **사유 필수**(돌려보내기) | 사유·확인 시각·확인자 |
+| 확인 대기 → 공개 | **거절** | 가능(고쳐서 공개 포함) | 확인 시각·확인자 |
+| 공개 → 고치기 | **거절** | 가능 | — |
+| 공개 → 임시저장(내리기) | 내용 그대로일 때만. 내린 글은 고쳐서 다시 확인 요청 가능 | 가능 | — |
+| 지우기 | 한 번도 공개된 적 없는 임시저장 글만(`published_at` 이 빈 글) | 전부 | — |
+
+- 설명회(events): 위와 같은 규칙. `is_visible` 은 트리거가 `status = 'published'` 로 맞춘다(방문자 조회·정책은 지금처럼 `is_visible`). 상태는 그대로이고 `is_visible` 만 바꾸면(지금 관리자 화면의 "보이기") 켬=공개, 끔=임시저장으로 본다. `is_visible` 기본값은 false.
+- 합격 실적(results): 확인 대기 상태는 없다(학생별 줄 구조와 함께 9단계). 센터 관리자는 숨긴 줄(`is_visible = false`)만 넣고 고칠 수 있고, 공개 줄은 숨기기만 한다(내용 그대로). 공개·공개 줄 고치기·공개 줄 지우기는 통합 관리자만. 기본값 false.
+- 글 틀은 만든 뒤 바꿀 수 없다(원장님 포함, 트리거 `posts_template_lock`). 틀과 글 종류(공지/센터 이야기)가 맞아야 한다(제약).
+- 수업 살펴보기·우수 학습노트에는 동의 확인 칸을 두지 않는다(원장님 결정 2026-12-06). '내신 우수자' 동의 검사는 그대로.
+- SQL Editor·마이그레이션(역할이 anon/authenticated 가 아닌 접속)은 트리거 검사를 건너뛴다. 서버 함수는 service 키로 글을 쓰지 않는다(부른 사람 토큰).
+- 표 권한 정리(묶음 H): 방문자(anon)는 centers·courses·timetables·exam_analyses·notices·events·reviews·results·results_total 에 읽기만, inquiries·course_applications 에 넣기만. 로그인 역할(authenticated)의 truncate·references·trigger·maintain 회수. RLS 와 두 겹으로 막는다.
+- **2단계(화면) 전 주의**: 지금 관리자 화면의 글쓰기는 저장할 때마다 `status` 를 보내고 [발행] 버튼이 있다. 센터 관리자가 [발행]을 누르면 DB 가 "공개는 원장님만…" 으로 거절한다. 확인 요청·확인 대기 화면(2단계)이 나오기 전에는 **센터 관리자 계정을 발급하지 않는다**(2026-12-06 기준 0명). 원장님 계정의 지금 화면 동작(발행·발행 취소·저장·삭제, 설명회·실적 보이기 켜고 끄기)은 같은 요청 모양으로 시험해 통과했다(실제 로그인 화면 시험은 미확인).
 
 ## 로컬 검증 결과 (PostgreSQL 16, Supabase auth 흉내)
 
