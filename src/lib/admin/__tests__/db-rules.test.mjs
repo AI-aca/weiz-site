@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dbWrite, sameContent } from './db-rules.mjs';
+import { dbWrite, newsletterClash, sameContent } from './db-rules.mjs';
 
 const OWNER = { role: 'owner', center_id: null };
 const MANAGER = { role: 'manager', center_id: 'songdo' };
@@ -89,4 +89,19 @@ test('글 틀(review-flow.sql 묶음 B): 만든 뒤 바꿀 수 없음(원장님 
     assert.equal(code(run('posts', 'UPDATE', admin, tp(), { template: 'class_open', title: '고침' })), 'ok', '같은 틀 값');
     assert.equal(code(run('posts', 'UPDATE', admin, tp(), { template_data: { classes: [{ name: '반' }] } })), 'ok', '틀 자료는 고칠 수 있다');
   }
+});
+
+test('소식지: posts_newsletter_check(달 ⇔ 틀, 그 달 1일 · 센터) · 유일 색인 posts_newsletter_month_uq(센터 · 달마다 한 건)', () => {
+  const nl = (extra = {}) => post('draft', { type: 'notice', template: 'newsletter', newsletter_month: '2027-05-01', template_data: { month: '2027-05' }, ...extra });
+  assert.equal(code(run('posts', 'INSERT', MANAGER, null, nl())), 'ok');
+  assert.equal(code(run('posts', 'INSERT', MANAGER, null, nl({ newsletter_month: null }))), '23514', '소식지에 달이 없음');
+  assert.equal(code(run('posts', 'INSERT', MANAGER, null, nl({ newsletter_month: '2027-05-02' }))), '23514', '1일이 아님');
+  assert.equal(code(run('posts', 'INSERT', OWNER, null, nl({ center_id: null }))), '23514', '센터 없음');
+  assert.equal(code(run('posts', 'INSERT', MANAGER, null, post('draft', { template: 'general_notice', type: 'notice', newsletter_month: '2027-05-01' }))), '23514', '소식지가 아닌 글에 달');
+  const rows = [{ id: 9, template: 'newsletter', center_id: 'songdo', newsletter_month: '2027-05-01' }];
+  assert.equal(newsletterClash(rows, nl(), null)?.code, '23505', '같은 센터 · 같은 달');
+  assert.equal(newsletterClash(rows, nl({ center_id: 'cheongna' }), null), null, '다른 센터');
+  assert.equal(newsletterClash(rows, nl({ newsletter_month: '2027-06-01' }), null), null, '다른 달');
+  assert.equal(newsletterClash(rows, nl(), 9), null, '자기 자신은 고치기');
+  assert.equal(newsletterClash(rows, post('draft', { template: 'general_notice' }), null), null);
 });

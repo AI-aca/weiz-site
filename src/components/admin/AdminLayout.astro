@@ -737,6 +737,425 @@ const { title, active, bare = false } = Astro.props;
     }
   }
 
+  /* 소식지 입력(editor/newsletter.ts, 시안 post-tools op-newsletter): 휴대폰은 접는 상자 목록("날짜 고르기 + 내용"),
+     1024px 이상은 달력에서 넣기 + 오른쪽 380px(그 날 칸 · 접는 상자). 종류는 색만이 아니라 모양 + 글자(방문자 소식지와 같은 모양) */
+  .adm-nl-head {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 10px;
+    max-width: 520px;
+  }
+
+  .adm-nl-head .adm-field {
+    min-width: 0;
+    margin-bottom: 8px;
+  }
+
+  .adm-field__label {
+    font-weight: 500;
+  }
+
+  .adm-input--static {
+    display: flex;
+    align-items: center;
+    background: var(--c-bg-alt);
+  }
+
+  .adm-nl-one {
+    margin-bottom: 16px;
+  }
+
+  .adm-nl-grid {
+    display: grid;
+    gap: 16px;
+  }
+
+  .adm-nl-wide {
+    display: none;
+  }
+
+  .adm-nl-side {
+    min-width: 0;
+  }
+
+  .adm-fold {
+    margin-bottom: 12px;
+    border: 1px solid var(--c-line);
+  }
+
+  .adm-fold > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 52px;
+    padding: 8px 16px;
+    cursor: pointer;
+    font-weight: 500;
+    list-style: none;
+  }
+
+  .adm-fold > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .adm-fold__s {
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--c-muted);
+    text-align: right;
+  }
+
+  .adm-fold__body {
+    display: grid;
+    gap: 12px;
+    padding: 4px 16px 16px;
+  }
+
+  .adm-fold__body .adm-field,
+  .adm-nl-evrow .adm-field,
+  .adm-nl-weeks .adm-field {
+    margin-bottom: 0;
+  }
+
+  .adm-nl-2col {
+    display: grid;
+    gap: 12px 10px;
+  }
+
+  .adm-nl-2col > .adm-field {
+    min-width: 0;
+  }
+
+  .adm-nl-row-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .adm-nl-row-head p {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-weight: 500;
+  }
+
+  .adm-nl-wk {
+    font-weight: 600;
+  }
+
+  .adm-nl-weeks,
+  .adm-nl-holi,
+  .adm-nl-evlist,
+  .adm-nl-cards {
+    display: grid;
+    gap: 10px;
+    list-style: none;
+  }
+
+  .adm-nl-weeks > li,
+  .adm-nl-holi > li {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--c-line);
+  }
+
+  .adm-nl-alert {
+    padding: 8px 12px 8px 28px;
+    border-left: 3px solid var(--c-accent);
+    background: var(--c-bg);
+    font-size: 14px;
+    line-height: 1.6;
+  }
+
+  .adm-nl-holi__t {
+    font-weight: 500;
+  }
+
+  .adm-nl-segs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border: 1px solid var(--c-input-border);
+  }
+
+  .adm-nl-segs label {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: var(--tap);
+    font-size: 15px;
+    cursor: pointer;
+  }
+
+  .adm-nl-segs input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+  }
+
+  .adm-nl-segs label:has(input:checked) {
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+    font-weight: 500;
+  }
+
+  .adm-nl-segs label:has(input:checked) .adm-nl-m--closed {
+    background: var(--c-on-dark);
+  }
+
+  .adm-nl-segs label:has(input:checked) .adm-nl-m--open {
+    border-color: var(--c-on-dark);
+  }
+
+  .adm-nl-segs label:has(input:focus-visible) {
+    outline: 2px solid var(--c-accent);
+    outline-offset: -2px;
+  }
+
+  .adm-nl-extra {
+    padding-top: 4px;
+  }
+
+  .adm-nl-evrow {
+    display: grid;
+    gap: 12px;
+    padding: 12px;
+    border: 1px solid var(--c-line);
+    border-left: 4px solid var(--c-ink);
+    background: var(--c-surface);
+  }
+
+  .adm-nl-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* 종류 표시: 휴원 채운 네모 · 공휴일 정상수업 빈 원 · 시험·평가 마름모 · 행사 채운 원 · 개강·종강 세모 · 납부 막대 */
+  .adm-nl-m {
+    display: inline-block;
+    flex: none;
+    width: 10px;
+    height: 10px;
+    vertical-align: middle;
+  }
+
+  .adm-nl-m--closed {
+    background: var(--c-ink);
+  }
+
+  .adm-nl-m--open {
+    border: 2px solid var(--c-ink);
+    border-radius: var(--radius-pill);
+  }
+
+  .adm-nl-m--exam {
+    width: 9px;
+    height: 9px;
+    background: var(--c-accent);
+    transform: rotate(45deg);
+  }
+
+  .adm-nl-m--event {
+    background: var(--c-ink);
+    border-radius: var(--radius-pill);
+  }
+
+  .adm-nl-m--term {
+    width: 11px;
+    background: var(--c-ink);
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  }
+
+  .adm-nl-m--pay {
+    width: 14px;
+    height: 4px;
+    background: var(--c-accent);
+  }
+
+  .adm-nl-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 1px 8px;
+    border: 1px solid var(--c-line);
+    background: var(--c-surface);
+    color: var(--c-ink);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.6;
+    white-space: nowrap;
+  }
+
+  .adm-nl-tag--closed {
+    border-color: var(--c-ink);
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+  }
+
+  .adm-nl-tag--closed .adm-nl-m--closed {
+    background: var(--c-on-dark);
+  }
+
+  .adm-nl-tag--exam {
+    border-color: var(--c-accent);
+    color: var(--c-accent);
+  }
+
+  .adm-nl-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+    list-style: none;
+  }
+
+  .adm-nl-cal {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+
+  .adm-nl-cal th {
+    padding: 6px 0;
+    border-bottom: 2px solid var(--c-ink);
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  .adm-nl-cal td {
+    padding: 0;
+    border: 1px solid var(--c-line);
+    vertical-align: top;
+  }
+
+  .adm-nl-cal td.is-out {
+    background: var(--c-bg-alt);
+  }
+
+  .adm-nl-cal button {
+    display: grid;
+    align-content: start;
+    gap: 3px;
+    width: 100%;
+    min-height: 96px;
+    padding: 6px;
+    border: 0;
+    background: var(--c-surface);
+    color: var(--c-ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .adm-nl-cal button:hover {
+    background: var(--c-bg-alt);
+  }
+
+  .adm-nl-cal button[aria-pressed='true'] {
+    box-shadow: inset 0 0 0 3px var(--c-ink);
+  }
+
+  .adm-nl-cal__n {
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .adm-nl-cal__ev {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+    font-size: 12px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+
+  .adm-nl-cal__ev .adm-nl-m {
+    position: relative;
+    top: -1px;
+  }
+
+  .adm-nl-cal__add {
+    font-size: 12px;
+    color: var(--c-muted);
+  }
+
+  .adm-nl-cal td.is-closed button {
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+  }
+
+  .adm-nl-cal td.is-closed .adm-nl-m--closed,
+  .adm-nl-cal td.is-closed .adm-nl-m--event,
+  .adm-nl-cal td.is-closed .adm-nl-m--term {
+    background: var(--c-on-dark);
+  }
+
+  .adm-nl-cal td.is-closed .adm-nl-m--open {
+    border-color: var(--c-on-dark);
+  }
+
+  .adm-nl-cal td.is-closed button[aria-pressed='true'] {
+    box-shadow: inset 0 0 0 3px var(--c-accent);
+  }
+
+  .adm-nl-cal td.is-pay button {
+    box-shadow: inset 0 -4px 0 var(--c-accent);
+  }
+
+  .adm-nl-cal td.is-pay button[aria-pressed='true'] {
+    box-shadow:
+      inset 0 0 0 3px var(--c-ink),
+      inset 0 -6px 0 var(--c-accent);
+  }
+
+  .adm-nl-daypanel {
+    display: grid;
+    gap: 12px;
+    margin-bottom: 16px;
+    padding: 16px;
+    border: 1px solid var(--c-ink);
+    background: var(--c-surface);
+  }
+
+  .adm-nl-daypanel__t {
+    font-family: var(--f-display);
+    font-size: 18px;
+  }
+
+  @media (min-width: 480px) {
+    .adm-nl-2col {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .adm-nl-wide {
+      display: block;
+    }
+
+    .adm-nl-narrow {
+      display: none;
+    }
+
+    /* 소식지 주요 정보는 달력 + 오른쪽 칸이라 글 칸 폭(720px)을 풀고 넓은 본문(1240px)을 쓴다 */
+    .adm-form--page.adm-form--nl {
+      max-width: none;
+    }
+
+    .adm-nl-grid {
+      grid-template-columns: minmax(0, 1fr) 380px;
+      gap: 24px;
+      align-items: start;
+    }
+  }
+
   /* 사진 여러 장(editor/photos.ts) */
   .adm-photos {
     display: grid;

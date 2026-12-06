@@ -486,8 +486,12 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       }
     }
     syncTemplate();
-    /** 저장할 틀 자료: 반 목록 틀이면 그 자료, 아니면 null(자료 없는 틀 · 틀 없음) */
-    const templateData = (): Record<string, unknown> | null => (classes ? { ...classes.data() } : null);
+    /**
+     * 저장할 틀 자료: 반 목록 틀이면 그 자료, 소식지면 연 그대로(이 화면에는 소식지 입력 칸이 없다 — 원장님 고쳐서 공개 · 내리기에서
+     * 자료가 지워지지 않게. 자료는 글 만들기 화면에서 고친다), 그 밖은 null(자료 없는 틀 · 틀 없음).
+     */
+    const keptData = template !== null && TEMPLATES[template].data === 'newsletter' && start.templateData && typeof start.templateData === 'object' ? (start.templateData as Record<string, unknown>) : null;
+    const templateData = (): Record<string, unknown> | null => (classes ? { ...classes.data() } : keptData);
 
     // ── 사진 여러 장
     const photos = photoManager({

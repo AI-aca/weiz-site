@@ -3,7 +3,7 @@
  * editor.e2e.mjs 가 같은 미리보기 서버 · 브라우저로 이어서 부른다(CI · npm run score:collect 의 editor-e2e 단계).
  *
  * - 운영실 × 틀 5종(학급개설안내 · 일반 공지 · 입시정보 · 수업 살펴보기 · 우수 학습노트) 틀 고르기 → 주요 정보 → 미리보기 → 확인 요청까지(360 · 1440)
- * - 준비 중 틀(소식지 · 설명회·간담회 · 실적 소식)은 누를 수 없음
+ * - 준비 중 틀(설명회·간담회 · 실적 소식)은 누를 수 없음 · 소식지는 고를 수 있음(입력은 newsletter.e2e.mjs)
  * - 중간에 나간 뒤 다시 들어오면 그 걸음부터 이어 하기 · 목록의 "쓰던 새 글"
  * - 돌려보낸 글: 사유가 보이고 주요 정보부터 → 다시 확인 요청
  * - 자동 검사에 막힘(개인정보 모양) · 대괄호 글자는 한 번 더 누르면 요청
@@ -26,7 +26,7 @@ export const READY = [
   { code: 'class_look', type: 'story', label: '수업 살펴보기', category: '수업 모습' },
   { code: 'study_note', type: 'story', label: '우수 학습노트', category: '행사' },
 ];
-export const SOON = ['newsletter', 'event_notice', 'result_news'];
+export const SOON = ['event_notice', 'result_news'];
 
 /** 버튼 묶음: 글자 한 줄 · 넘치지 않음 · 화면 안 · 겹치지 않음(admin-mock.e2e.mjs checkButtonRow 와 같은 기준) */
 async function checkButtons(page, selector, label, width) {
@@ -55,10 +55,10 @@ async function checkButtons(page, selector, label, width) {
 }
 
 /** 지금 걸음(data-step-nav 의 aria-current) */
-const stepNow = (page) => page.locator('[data-step-nav] [aria-current="step"]').getAttribute('data-step');
+export const stepNow = (page) => page.locator('[data-step-nav] [aria-current="step"]').getAttribute('data-step');
 
 /** 전체 길이 캡처(고정 줄은 캡처에서만 맨 아래 제자리) */
-async function shot(page, name) {
+export async function shot(page, name) {
   await page.evaluate(() => {
     window.scrollTo(0, 0);
     document.querySelector('[data-post-actions]')?.style.setProperty('position', 'static');
@@ -68,7 +68,7 @@ async function shot(page, name) {
 }
 
 /** 360px 고정 줄 높이 상한(화면 높이의 20%) · 버튼 · 초점 칸 겹침 */
-async function checkBar(page, label, width, height) {
+export async function checkBar(page, label, width, height) {
   await checkButtons(page, '[data-post-actions] .adm-btn', label, width);
   if (width > 400) return;
   const barH = await page.locator('[data-post-actions]').evaluate((el) => el.getBoundingClientRect().height);
@@ -107,7 +107,7 @@ async function fillClass(page, n, v) {
 }
 
 /** 확인 요청(대괄호 글자는 한 번 더 누르면 요청 — 시험 자료의 "[가짜]") */
-async function request(page, label = '확인 요청') {
+export async function request(page, label = '확인 요청') {
   const button = page.locator(`[data-post-actions] button`, { hasText: label });
   await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor();
   await button.click();
@@ -241,7 +241,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     }
   }
 
-  await scenario('글 만들기: 준비 중 틀(소식지 · 설명회·간담회 · 실적 소식)은 누를 수 없고 "준비 중입니다"', async () => {
+  await scenario('글 만들기: 준비 중 틀(설명회·간담회 · 실적 소식)은 누를 수 없고 "준비 중입니다"', async () => {
     const page = await newPage(390);
     await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
     await page.goto(`${base}/admin/write/`);
@@ -254,6 +254,8 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await b.getAttribute('aria-pressed'), 'false');
     }
     for (const t of READY) assert.equal(await page.locator(`[data-template="${t.code}"]`).isDisabled(), false, `${t.code} 를 누를 수 없습니다`);
+    assert.equal(await page.locator('[data-template="newsletter"]').isDisabled(), false, '소식지를 누를 수 없습니다');
+    assert.doesNotMatch(await page.locator('[data-template="newsletter"]').textContent(), /준비 중입니다/);
     assert.equal(await page.locator('[data-template]').count(), 8);
     await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
     assert.equal(await stepNow(page), 'pick');
