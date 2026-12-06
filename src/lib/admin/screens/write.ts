@@ -1,0 +1,982 @@
+/**
+ * 글 만들기(/admin/write/) — 설계안 s6Vq3Tn8Bh2Kd9M 6절 운영실 화면, 시안 post-tools op-1 ~ op-5.
+ * 이번 단계는 AI 없이 네 걸음: 틀 고르기 → 주요 정보 → 미리보기(고치기) → 확인 요청.
+ *
+ * - 걸음은 STEPS 목록 하나가 정한다(걸음 표시 · 앞뒤 이동 · 기기 보관본의 step). AI "만들기" 걸음은 7단계 이후
+ *   info 와 preview 사이에 { key: 'make', label: '만들기' } 를 넣고 그 걸음의 그리기 함수(drawMake)를 더하면 된다.
+ * - 틀(src/lib/post-template.ts 등록부)이 영역(공지사항 · 센터 이야기)을 정한다. 자료 모양이 정해지지 않은 틀(소식지 · 설명회·간담회 ·
+ *   실적 소식)은 보이되 누를 수 없고 "준비 중입니다"를 붙인다.
+ * - 저장은 글쓰기 화면(screens/posts.ts)과 같은 방법: posts 행 하나를 넣거나(updated_at 이 같을 때만) 고친다. 상태 전이 · 버튼은
+ *   ../review.ts(postPlan · nextStatus · statusPayload), 최종 판정은 DB 트리거(supabase/review-flow.sql). DB 변경 없음.
+ * - 확인 요청 · 공개 전 자동 검사는 [공개] 버튼과 같은 검사(../publish-check.ts: 금지 문구 · 개인정보 모양 · 대괄호 글자) + 틀 자료 검증.
+ * - 중간에 나가도 이 기기에 자동 보관(../editor/draft.ts)되고 다시 들어오면 그 걸음부터 이어 한다. 서버에는 버튼을 누를 때만 쓴다.
+ * - 돌려보낸 글을 열면 사유가 보이고 "주요 정보"부터 다시 한다. 확인 대기 · 공개 글과 틀 없는 글은 글쓰기 화면이 연다.
+ * data-write-step · data-template · data-step-nav · data-write-check · data-write-done 로 시험한다(__tests__/write.e2e.mjs).
+ */
+import type { AdminContext, Mount } from '../boot';
+import { errorText, formatDateTime, h, notice, toast, uid } from '../dom';
+import { removeMedia } from '../media';
+import { CONSENT_LABEL, POST_TYPE_LABEL, categoriesOf, needsConsent, scopeAllowed, toFiles, toImages, type Post, type PostFile, type PostImage, type PostType } from '../../posts';
+import { TEMPLATES, TEMPLATE_CODES, isTemplateCode, problemLine, validateTemplate, type TemplateCode, type TemplateDef } from '../../post-template';
+import { eulReul } from '../../josa';
+import { classPanel, type ClassPanel } from '../editor/classes';
+import { clearDraft, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
+import { imageRef, insertLine, remapImageRefs } from '../editor/format';
+import { photoManager, type Photos } from '../editor/photos';
+import { previewPane } from '../editor/preview';
+import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
+import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
+import { DONE_TEXT, returnedBadge, statusBadge } from '../review-ui';
+import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, returnReason, statusOf, statusPayload } from '../review';
+import { updatePostIfSame } from '../save';
+
+type Row = Record<string, unknown> & { id: number };
+
+export type StepKey = 'pick' | 'info' | 'preview' | 'request';
+
+export interface StepDef {
+  key: StepKey;
+  label: string;
+}
+
+/** 걸음 목록. 마지막 걸음 이름은 역할마다(운영실: 확인 요청, 원장님: 공개 — 원장님은 바로 공개할 수 있다). */
+export function stepsFor(isOwner: boolean): StepDef[] {
+  return [
+    { key: 'pick', label: '틀 고르기' },
+    { key: 'info', label: '주요 정보' },
+    // AI "만들기" 걸음 자리(7단계 이후): { key: 'make', label: '만들기' }
+    { key: 'preview', label: '미리보기' },
+    { key: 'request', label: isOwner ? ACTION_LABEL.publish : ACTION_LABEL.request },
+  ];
+}
+
+/** 지금 고를 수 있는 틀: 자료 모양이 정해진 틀(등록만 한 틀은 "준비 중") */
+export function templateReady(t: TemplateDef): boolean {
+  return t.data !== 'pending';
+}
+
+/** 틀 버튼 설명(시안 op-1 의 말. AI 가 문장을 쓴다는 말은 이번 단계에 없으므로 뺐다) */
+export const TEMPLATE_DESC: Record<TemplateCode, string> = {
+  newsletter: '달력 · 주요 일정 · 소식 카드.',
+  class_open: '반 정보를 넣으면 반 표가 만들어집니다.',
+  event_notice: '일정 · 예약과 안내 글이 함께 만들어집니다.',
+  general_notice: '제목 · 본문 · 사진을 넣습니다.',
+  result_news: '합격 실적 화면에 넣은 줄에서 그해 것을 골라 보여 줍니다.',
+  admission_story: '제목 · 본문 · 사진을 넣습니다.',
+  class_look: '제목 · 본문 · 사진을 넣습니다.',
+  study_note: '제목 · 본문 · 사진을 넣습니다.',
+};
+
+export const SOON_TEXT = '준비 중입니다';
+
+const GROUPS: { type: 'notice' | 'story'; title: string }[] = [
+  { type: 'notice', title: '공지사항에 올라가는 글' },
+  { type: 'story', title: '센터 이야기에 올라가는 글' },
+];
+
+const LIST_HREF: Record<PostType, string> = { notice: '/admin/notices/', story: '/admin/stories/', admission: '/admin/admission/' };
+
+/** 자동 보관 간격(입력이 멈춘 뒤) — 글쓰기 화면과 같다 */
+const AUTOSAVE_MS = 600;
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+interface WState {
+  template: TemplateCode | null;
+  center_id: string | null;
+  title: string;
+  category: string;
+  summary: string;
+  body: string;
+  consent: boolean;
+  pinned: boolean;
+  templateData: unknown;
+  cover: string | null;
+  images: PostImage[];
+  files: PostFile[];
+}
+
+/** 검사에 걸린 곳: 문구 + 초점을 줄 칸(data-field) + 고칠 걸음 */
+interface Problem {
+  message: string;
+  field?: string;
+  step: StepKey;
+}
+
+/** 확인 요청 · 공개 버튼 문구에 맞춘 자동 검사 안내(publish-check 문구의 "공개"를 "확인 요청"으로) */
+export function requestVerdictText(hits: CheckHit[], isOwner: boolean): string {
+  const text = verdictText(hits);
+  if (isOwner) return text;
+  return text.replace('공개하지 않았습니다', '확인 요청하지 않았습니다').replace(/그대로 공개합니다\.$/, '그대로 확인 요청합니다.');
+}
+
+export const writeScreen: Mount = (body, ctx) => mountWrite(body, ctx);
+
+async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
+  const params = new URLSearchParams(location.search);
+  const idParam = Number(params.get('id'));
+  const fromType: 'notice' | 'story' = params.get('from') === 'story' ? 'story' : 'notice';
+  const isOwner = ctx.isOwner;
+  const STEPS = stepsFor(isOwner);
+
+  let row: Row | null = null;
+  if (Number.isInteger(idParam) && idParam > 0) {
+    root.append(h('p', { class: 'adm-count', role: 'status' }, '불러오는 중…'));
+    const { data, error } = await ctx.supabase.from('posts').select('*').eq('id', idParam).maybeSingle();
+    root.replaceChildren();
+    if (error || !data) {
+      root.append(
+        notice(error ? `글을 불러오지 못했습니다. ${errorText(error)}` : '글을 찾을 수 없습니다. 삭제되었거나 권한이 없습니다.', 'error'),
+        h('a', { class: 'adm-btn', href: LIST_HREF[fromType] }, '목록으로'),
+      );
+      return;
+    }
+    row = data as Row;
+    const st = statusOf(row);
+    // 틀 없는 글 · 공개 글 · 원장님이 여는 확인 대기 글은 글쓰기 화면(고쳐서 공개 · 돌려보내기 · 내리기)이 맡는다.
+    if (!isTemplateCode(row.template) || st === 'published' || (st === 'pending' && isOwner)) {
+      location.replace(`${LIST_HREF[row.type as PostType] ?? LIST_HREF.notice}#edit-${row.id}`);
+      return;
+    }
+  }
+
+  const fromRow = (r: Row): WState => ({
+    template: isTemplateCode(r.template) ? r.template : null,
+    center_id: (r.center_id as string | null) ?? null,
+    title: str(r.title),
+    category: str(r.category),
+    summary: str(r.summary),
+    body: str(r.body),
+    consent: r.consent_confirmed === true,
+    pinned: r.pinned === true,
+    templateData: r.template_data ?? null,
+    cover: str(r.cover_url) || null,
+    images: toImages(r.images),
+    files: toFiles(r.attachments),
+  });
+  const fromDraft = (d: Draft): WState => ({
+    template: d.template ?? null,
+    center_id: d.fields.center_id,
+    title: d.fields.title,
+    category: d.fields.category,
+    summary: d.fields.summary,
+    body: d.fields.body,
+    consent: d.fields.consent,
+    pinned: d.fields.pinned,
+    templateData: d.templateData ?? null,
+    cover: d.cover,
+    images: d.images,
+    files: d.files,
+  });
+
+  // ── 처음 상태: 서버 글 → 기기 보관본이 있으면 그것으로 이어 하기
+  let state: WState = row
+    ? fromRow(row)
+    : { template: null, center_id: isOwner ? ctx.scope : ctx.admin.center_id, title: '', category: '', summary: '', body: '', consent: false, pinned: false, templateData: null, cover: null, images: [], files: [] };
+  let original = { cover: state.cover, images: state.images, files: state.files };
+  const fresh = new Set<string>();
+  let step: StepKey = row ? 'info' : 'pick';
+  let resumed: Draft | null = null;
+  const typeOf = (): PostType => (row ? (row.type as PostType) : state.template ? TEMPLATES[state.template].type : fromType);
+  const keyNow = () => (row ? draftKey(ctx.admin.id, row.type as PostType, row.id) : writeKey(ctx.admin.id));
+  {
+    const d = loadDraft(keyNow());
+    if (d && (row ? shouldOffer(d, row) : Boolean(d.template))) {
+      resumed = d;
+      state = fromDraft(d);
+      if (row) state.template = isTemplateCode(row.template) ? row.template : state.template;
+      for (const url of d.fresh) fresh.add(url);
+      const saved = STEPS.find((s) => s.key === d.step)?.key;
+      step = saved && saved !== 'pick' ? saved : 'info';
+    }
+  }
+  if (row && statusOf(row) === 'pending') step = 'request';
+  markNav();
+
+  let dirty = resumed !== null;
+  let timer: number | undefined;
+  let autosaveText = '';
+  let stopStep: (() => void) | null = null;
+  let afterRequest = false;
+  const gate = confirmGate();
+
+  // ── 기기 보관
+  function collect(): Draft {
+    return {
+      v: 1,
+      savedAt: Date.now(),
+      baseUpdatedAt: row ? str(row.updated_at) || null : null,
+      fields: {
+        center_id: state.center_id,
+        title: state.title,
+        category: state.category,
+        summary: state.summary,
+        body: state.body,
+        pinned: state.pinned,
+        consent: state.consent,
+      },
+      template: state.template,
+      templateData: state.templateData,
+      cover: state.cover,
+      images: state.images,
+      files: state.files,
+      fresh: [...fresh],
+      step,
+    };
+  }
+  function storeNow(): void {
+    window.clearTimeout(timer);
+    timer = undefined;
+    if (!dirty || !state.template) return;
+    if (row && statusOf(row) !== 'draft') return;
+    const d = collect();
+    const keep = row ? shouldOffer(d, row) : true;
+    const ok = keep ? saveDraft(keyNow(), d) : (clearDraft(keyNow()), false);
+    autosaveText = ok ? `이 기기에 자동 보관 ${formatDateTime(new Date(d.savedAt).toISOString()).slice(-5)} · 서버에는 저장 전` : '';
+    const el = root.querySelector('[data-autosave]');
+    if (el) el.textContent = autosaveText;
+  }
+  function changed(): void {
+    dirty = true;
+    const err = root.querySelector<HTMLElement>('[data-post-error]');
+    if (err) err.hidden = true;
+    window.clearTimeout(timer);
+    timer = window.setTimeout(storeNow, AUTOSAVE_MS);
+  }
+  const onHide = () => {
+    if (document.visibilityState === 'hidden') storeNow();
+  };
+  document.addEventListener('visibilitychange', onHide);
+  window.addEventListener('pagehide', () => storeNow());
+  window.addEventListener('beforeunload', () => storeNow());
+
+  function markNav(): void {
+    const href = LIST_HREF[typeOf()];
+    for (const a of document.querySelectorAll<HTMLAnchorElement>('.adm-nav__link')) {
+      if (a.getAttribute('href') === href) a.setAttribute('aria-current', 'page');
+      else if (a.getAttribute('aria-current') === 'page') a.removeAttribute('aria-current');
+    }
+  }
+
+  // ── 지금 글(미리보기 · 검사 · 저장이 같은 값을 쓴다)
+  function current(): Post {
+    const type = typeOf();
+    return {
+      id: row?.id ?? 0,
+      type,
+      center_id: state.center_id,
+      category: state.category || null,
+      title: state.title.trim() || '(제목 없음)',
+      summary: state.summary.trim() || null,
+      body: state.body,
+      cover_url: state.cover,
+      images: state.images,
+      attachments: state.files,
+      pinned: state.pinned,
+      status: statusOf(row),
+      published_at: (row && str(row.published_at)) || new Date().toISOString(),
+      updated_at: null,
+      created_at: null,
+      template: state.template,
+      template_data: tdata(),
+    };
+  }
+  /** 저장할 틀 자료: 반 목록 틀이면 그 자료, 자료 없는 틀이면 null */
+  function tdata(): Record<string, unknown> | null {
+    if (!state.template || TEMPLATES[state.template].data !== 'class_open') return null;
+    const v = state.templateData;
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  }
+
+  /** 걸음을 넘기거나 저장하기 전 검사. final: 확인 요청 · 공개(동의 확인까지) */
+  function problems(final: boolean, draftOnly = false): Problem | null {
+    const type = typeOf();
+    if (!state.template) return { message: '틀을 고르세요.', step: 'pick' };
+    if (!state.title.trim()) return { message: '제목을 입력하세요.', field: 'title', step: 'info' };
+    if (!scopeAllowed(type, state.center_id)) return { message: '센터를 고르세요.', field: 'center_id', step: 'info' };
+    if (categoriesOf(type).length && !state.category) return { message: '분류를 고르세요.', field: 'category', step: 'info' };
+    if (draftOnly) return null;
+    const def = TEMPLATES[state.template];
+    if (def.data === 'none' && !state.body.trim()) return { message: '본문을 입력하세요.', field: 'body', step: 'info' };
+    const check = validateTemplate({ template: state.template, template_data: tdata() });
+    if (check.kind === 'class_open' && !check.ok) {
+      const more = check.problems.length > 1 ? ` 외 ${check.problems.length - 1}건` : '';
+      return { message: `반 목록을 고치세요: ${problemLine(check.problems[0])}${more}`, field: 'classes', step: 'info' };
+    }
+    if (final && needsConsent(state.category) && !state.consent) {
+      return { message: `${ACTION_LABEL[isOwner ? 'publish' : 'request']}하려면 확인이 필요합니다: ${CONSENT_LABEL}`, field: 'consent_confirmed', step: 'info' };
+    }
+    return null;
+  }
+
+  // ── 화면 그리기
+  function go(next: StepKey, focusField?: string): void {
+    storeNow();
+    step = next;
+    dirty = dirty || Boolean(state.template);
+    draw(focusField);
+    storeNow();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
+  function draw(focusField?: string): void {
+    stopStep?.();
+    stopStep = null;
+    document.querySelector('.adm-main')?.classList.toggle('adm-main--wide', step === 'preview');
+    root.replaceChildren();
+    const head = h('div', { class: 'adm-post-head' }, h('a', { class: 'adm-btn', href: LIST_HREF[typeOf()] }, '← 목록으로'));
+    root.append(head, stepNav());
+    const reason = returnReason(row);
+    if (reason && step !== 'request') {
+      root.append(h('div', { class: 'adm-return-box', role: 'note', 'data-return-reason': '' }, h('p', { class: 'adm-return-box__t' }, '돌려보낸 사유'), h('p', {}, reason)));
+    }
+    if (resumed && step !== 'request') root.append(resumeBox());
+    if (step === 'pick') drawPick();
+    else if (step === 'info') drawInfo(focusField);
+    else if (step === 'preview') drawPreview();
+    else drawRequest();
+  }
+
+  function stepNav(): HTMLElement {
+    const at = STEPS.findIndex((s) => s.key === step);
+    const finished = afterRequest || (row !== null && statusOf(row) !== 'draft');
+    return h(
+      'ol',
+      { class: 'adm-steps', 'aria-label': '글 만들기 단계', 'data-step-nav': '' },
+      STEPS.map((s, i) => {
+        const done = i < at || (finished && i === at);
+        return h(
+          'li',
+          { 'data-done': done, 'aria-current': i === at ? 'step' : undefined, 'data-step': s.key },
+          s.label,
+          done ? h('span', { class: 'sr-only' }, ' (끝남)') : null,
+        );
+      }),
+    );
+  }
+
+  function resumeBox(): HTMLElement {
+    const at = resumed ? formatDateTime(new Date(resumed.savedAt).toISOString()) : '';
+    const newer = row && resumed?.baseUpdatedAt && str(row.updated_at) !== resumed.baseUpdatedAt;
+    return h(
+      'div',
+      { class: 'adm-local', role: 'region', 'aria-label': '이 기기에 남은 글', 'data-resume': '' },
+      h('p', {}, h('span', { class: 'adm-badge adm-badge--local' }, '이 기기에 남은 글'), ` ${at}에 자동 보관한 내용으로 이어 합니다.`),
+      newer ? h('p', { class: 'adm-help' }, '그 뒤에 서버의 글이 바뀌었습니다. 이어 쓰고 저장하면 서버 내용을 덮어씁니다.') : null,
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'adm-btn',
+          'data-resume-drop': '',
+          onclick: async () => {
+            if (!window.confirm('이 기기에 남은 내용을 버릴까요? 되돌릴 수 없습니다.')) return;
+            window.clearTimeout(timer);
+            dirty = false;
+            clearDraft(keyNow());
+            const inRow = new Set([original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url)]);
+            for (const url of fresh) if (!inRow.has(url)) await removeMedia(ctx.supabase, url);
+            location.reload();
+          },
+        },
+        '버리고 처음부터',
+      ),
+    );
+  }
+
+  /** 아래 고정 버튼 줄(버튼만) + 바로 위 안내 · 오류 · 자동 보관 표시. 글쓰기 화면과 같은 틀(.adm-post-actions). */
+  function footer(buttons: HTMLElement[], note = ''): { notes: HTMLElement; bar: HTMLElement } {
+    const errorBox = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-post-error': '' });
+    const autosave = h('p', { class: 'adm-autosave', 'aria-live': 'polite', 'data-autosave': '' }, autosaveText);
+    const notes = h('div', { class: 'adm-post-notes', 'data-post-notes': '' }, note ? h('p', { class: 'adm-help', 'data-step-note': '' }, note) : null, errorBox, autosave);
+    const bar = h('div', { class: 'adm-post-actions', 'data-post-actions': '' }, h('div', { class: 'adm-form__actions', 'data-count': String(buttons.length) }, buttons));
+    return { notes, bar };
+  }
+  function mountFooter(scope: HTMLElement, f: { notes: HTMLElement; bar: HTMLElement }): void {
+    scope.append(f.notes, f.bar);
+    const stopKb = followKeyboard(f.bar);
+    const stopFit = keepFocusAboveBar(scope, f.bar);
+    stopStep = () => {
+      stopKb();
+      stopFit();
+    };
+  }
+  const btn = (label: string, action: string, onclick: () => void, primary = false) =>
+    h('button', { type: 'button', class: `adm-btn${primary ? ' adm-btn--primary' : ''}`, 'data-action': action, onclick }, label);
+
+  function fail(message: string, focus?: HTMLElement | null): void {
+    const err = root.querySelector<HTMLElement>('[data-post-error]');
+    if (err) {
+      err.textContent = message;
+      err.hidden = false;
+    }
+    setBusy(false);
+    if (focus) {
+      focus.setAttribute('aria-invalid', 'true');
+      focus.addEventListener('input', () => focus.removeAttribute('aria-invalid'), { once: true });
+      focus.addEventListener('change', () => focus.removeAttribute('aria-invalid'), { once: true });
+      focus.focus({ preventScroll: true });
+      focus.scrollIntoView({ block: 'center' });
+    } else {
+      err?.scrollIntoView({ block: 'center' });
+    }
+  }
+  function setBusy(busy: boolean): void {
+    for (const b of root.querySelectorAll<HTMLButtonElement>('[data-action]')) b.disabled = busy;
+  }
+  /** 검사에 걸리면 그 걸음으로 가서 칸에 초점 */
+  function showProblem(p: Problem): void {
+    if (p.step !== step) {
+      go(p.step, p.field);
+      fail(p.message, fieldEl(p.field));
+      return;
+    }
+    fail(p.message, fieldEl(p.field));
+  }
+  function fieldEl(field?: string): HTMLElement | null {
+    if (!field) return null;
+    if (field === 'classes') return classes?.reveal() ?? root.querySelector('[data-class-panel]');
+    return root.querySelector<HTMLElement>(`[data-field="${field}"]`);
+  }
+
+  // ── 1. 틀 고르기(시안 op-1)
+  function drawPick(): void {
+    const note = h('p', { class: 'adm-help', 'aria-live': 'polite', 'data-step-note': '' });
+    const sayPicked = () => {
+      note.textContent = state.template ? `${TEMPLATES[state.template].label}${eulReul(TEMPLATES[state.template].label)} 골랐습니다.` : '틀을 고르세요.';
+    };
+    const buttons: HTMLButtonElement[] = [];
+    const groups = GROUPS.map((g) =>
+      h(
+        'section',
+        { 'aria-labelledby': `tpl-${g.type}` },
+        h('h2', { class: 'adm-tpl-group', id: `tpl-${g.type}` }, g.title),
+        h(
+          'ul',
+          { class: 'adm-tpls' },
+          TEMPLATE_CODES.map((c) => TEMPLATES[c])
+            .filter((t) => t.type === g.type)
+            .map((t) => {
+              const ready = templateReady(t);
+              const b = h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'adm-tpl',
+                  'aria-pressed': String(state.template === t.code),
+                  disabled: !ready,
+                  'data-template': t.code,
+                  'data-ready': ready ? 'true' : 'false',
+                  onclick: () => {
+                    if (state.template !== t.code) {
+                      if (state.template && TEMPLATES[state.template].type !== t.type) state.category = '';
+                      state.template = t.code;
+                      state.templateData = t.data === 'class_open' ? state.templateData : null;
+                      if (isOwner && t.type === 'story' && state.center_id === null) state.center_id = ctx.scope;
+                    }
+                    for (const x of buttons) x.setAttribute('aria-pressed', String(x === b));
+                    sayPicked();
+                    markNav();
+                    changed();
+                  },
+                },
+                h('span', { class: 'adm-tpl__t' }, t.label),
+                t.categoryLabel ? h('span', { class: 'adm-tpl__where' }, t.categoryLabel) : null,
+                h('span', { class: 'adm-tpl__d' }, TEMPLATE_DESC[t.code]),
+                ready ? null : h('span', { class: 'adm-tpl__soon', 'data-soon': '' }, SOON_TEXT),
+              );
+              buttons.push(b);
+              return h('li', {}, b);
+            }),
+        ),
+      ),
+    );
+    sayPicked();
+    const scope = h('div', { 'data-write-step': 'pick' });
+    scope.append(
+      h('p', { class: 'adm-intro' }, '어떤 글을 쓸지 고르세요. 틀을 고르면 올라갈 자리가 정해지고, 저장한 뒤에는 바꿀 수 없습니다.'),
+      ...groups,
+      h('p', { class: 'adm-help adm-tpl-direct' }, '틀 없이 쓰려면 ', h('a', { class: 'adm-btn adm-btn--small', href: `${LIST_HREF[fromType]}#new`, 'data-direct': '' }, '직접 쓰기')),
+    );
+    const f = footer([
+      h('a', { class: 'adm-btn', href: LIST_HREF[typeOf()], 'data-action': 'cancel' }, '취소'),
+      btn('다음: 주요 정보 넣기', 'next', () => (state.template ? go('info') : fail('틀을 고르세요.', buttons.find((b) => !b.disabled))), true),
+    ]);
+    f.notes.prepend(note);
+    root.append(scope);
+    mountFooter(scope, f);
+  }
+
+  // ── 2. 주요 정보(시안 op-2). 틀마다 필요한 칸만. "더 전할 말"(AI 참고 메모)은 AI 걸음과 함께 넣는다.
+  let classes: ClassPanel | null = null;
+  let photos: Photos | null = null;
+
+  function statusLine(): HTMLElement {
+    const t = state.template ? TEMPLATES[state.template] : null;
+    const saved = row ? `임시저장 ${formatDateTime(str(row.updated_at))}` : '저장 안 됨';
+    return h(
+      'p',
+      { class: 'adm-status-line', 'data-status-line': '' },
+      t ? h('span', { class: 'adm-badge' }, t.label) : null,
+      h('span', {}, [POST_TYPE_LABEL[typeOf()], t?.categoryLabel].filter(Boolean).join(' · ')),
+      row ? returnedBadge(row) : null,
+      h('span', {}, saved),
+    );
+  }
+
+  function drawInfo(focusField?: string): void {
+    const type = typeOf();
+    const def = TEMPLATES[state.template as TemplateCode];
+    const form = h('form', { class: 'adm-form--page adm-post-form', novalidate: true, 'data-write-step': 'info' });
+    form.addEventListener('submit', (e) => e.preventDefault());
+    form.append(statusLine());
+
+    // 센터(원장님만 고른다. 운영실은 자기 센터)
+    if (isOwner) {
+      const id = uid('center');
+      const sel = h(
+        'select',
+        { id, class: 'adm-input', 'data-field': 'center_id' },
+        type === 'notice' ? h('option', { value: '' }, '통합 (5개 센터 공통)') : h('option', { value: '' }, '센터를 고르세요'),
+        ctx.centers.map((c) => h('option', { value: c.id }, c.name)),
+      );
+      sel.value = state.center_id ?? '';
+      sel.addEventListener('change', () => {
+        state.center_id = sel.value || null;
+        changed();
+      });
+      form.append(field('센터', id, sel, type === 'notice' ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다.' : null, type === 'story'));
+    }
+
+    const titleId = uid('title');
+    const title = h('input', { id: titleId, type: 'text', class: 'adm-input', maxlength: 200, value: state.title, 'data-field': 'title', enterkeyhint: 'next' });
+    title.addEventListener('input', () => {
+      state.title = title.value;
+      changed();
+    });
+    form.append(field('제목', titleId, title, null, true));
+
+    // 분류(센터 이야기) + 동의 확인(내신 우수자)
+    const cats = categoriesOf(type);
+    let consentBox: HTMLElement | null = null;
+    if (cats.length) {
+      const id = uid('category');
+      const sel = h('select', { id, class: 'adm-input', 'data-field': 'category' }, h('option', { value: '' }, '분류를 고르세요'), cats.map((c) => h('option', { value: c }, c)));
+      if (state.category && !cats.includes(state.category)) sel.append(h('option', { value: state.category }, `${state.category} (목록에 없는 분류)`));
+      sel.value = state.category;
+      sel.addEventListener('change', () => {
+        state.category = sel.value;
+        if (consentBox) consentBox.hidden = !needsConsent(state.category);
+        changed();
+      });
+      form.append(field('분류', id, sel, null, true));
+    }
+
+    // 학급개설안내: 반 목록(지금 있는 입력 조각, 시간은 고르는 칸)
+    classes = null;
+    if (def.data === 'class_open') {
+      classes = classPanel({
+        initial: state.templateData,
+        pickTime: true,
+        onChange: () => {
+          state.templateData = classes ? { ...classes.data() } : null;
+          changed();
+        },
+      });
+      form.append(classes.el);
+    }
+
+    // 본문(틀 요소 위에 보이는 글)
+    const bodyId = uid('body');
+    const bodyArea = h('textarea', { id: bodyId, class: 'adm-input adm-textarea adm-textarea--body', rows: 10, 'data-field': 'body', 'aria-describedby': `${bodyId}-help` });
+    bodyArea.value = state.body;
+    bodyArea.addEventListener('input', () => {
+      state.body = bodyArea.value;
+      changed();
+    });
+    form.append(
+      h(
+        'div',
+        { class: 'adm-field adm-field--body' },
+        h('label', { for: bodyId }, '본문', def.data === 'none' ? h('span', { class: 'adm-req' }, ' (필수)') : null),
+        bodyArea,
+        h(
+          'p',
+          { class: 'adm-help', id: `${bodyId}-help` },
+          def.data === 'class_open'
+            ? '반 표 위에 보입니다. 빈 줄로 문단을 나눕니다.'
+            : '빈 줄로 문단을 나눕니다. ## 소제목, **굵게**, - 목록, [글자](주소), [이미지 1] 처럼 쓸 수 있습니다.',
+        ),
+      ),
+    );
+
+    // 사진(여러 장 · 대표 · 본문에 넣기) — 글쓰기 화면과 같은 조각
+    photos = photoManager({
+      supabase: ctx.supabase,
+      centerId: () => state.center_id,
+      initial: state.images,
+      cover: () => state.cover,
+      setCover: (url) => {
+        state.cover = url;
+        changed();
+      },
+      onFresh: (url) => fresh.add(url),
+      onChange: (before, after) => {
+        state.images = photos?.images() ?? state.images;
+        const next = remapImageRefs(bodyArea.value, before, after);
+        if (next !== bodyArea.value) bodyArea.value = state.body = next;
+        changed();
+      },
+      onInsert: (n) => {
+        const at = bodyArea.selectionEnd ?? bodyArea.value.length;
+        const edit = insertLine(bodyArea.value, at, imageRef(n));
+        bodyArea.value = state.body = edit.value;
+        toast(`본문에 [이미지 ${n}] 을 넣었습니다.`);
+        changed();
+      },
+    });
+    form.append(photos.el);
+
+    if (cats.length) {
+      const consentId = uid('consent');
+      const consent = h('input', { id: consentId, type: 'checkbox', class: 'adm-check__box', checked: state.consent, 'data-field': 'consent_confirmed' });
+      consent.addEventListener('change', () => {
+        state.consent = consent.checked;
+        changed();
+      });
+      consentBox = h(
+        'div',
+        { class: 'adm-field adm-field--consent', 'data-consent': '' },
+        h('label', { class: 'adm-check', for: consentId }, consent, CONSENT_LABEL),
+        h('p', { class: 'adm-help' }, '학생 이름·사진·성적이 드러나는 글은 이 확인이 있어야 확인 요청·공개됩니다. 확인 전에는 임시저장만 됩니다.'),
+      );
+      consentBox.hidden = !needsConsent(state.category);
+      form.append(consentBox);
+    }
+
+    const leave = (to: StepKey) => {
+      state.images = photos?.images() ?? state.images;
+      if (classes) state.templateData = { ...classes.data() };
+      if (photos?.busy()) return fail('사진을 올리는 중입니다. 다 올라간 뒤 다시 누르세요.');
+      if (to === 'preview') {
+        const p = problems(false);
+        if (p) return showProblem(p);
+      }
+      go(to);
+    };
+    const buttons = [
+      row ? null : btn('이전', 'prev', () => leave('pick')),
+      btn('임시저장', 'draft', () => void saveDraftToServer()),
+      btn('다음', 'next', () => leave('preview'), true),
+    ].filter((b): b is HTMLButtonElement => b !== null);
+    root.append(form);
+    mountFooter(form, footer(buttons));
+    const target = fieldEl(focusField);
+    if (target) target.focus({ preventScroll: true });
+  }
+
+  // ── 3. 미리보기와 고치기(시안 op-4). 실제 글과 같은 그리기 코드(방문자 글 페이지 iframe). "다시 만들기"(AI)는 넣지 않는다.
+  function drawPreview(): void {
+    const scope = h('div', { class: 'adm-review' });
+    const pane = previewPane(current());
+    const frame = pane?.querySelector<HTMLIFrameElement>('iframe') ?? null;
+    let refresh: number | undefined;
+    const redraw = () => {
+      window.clearTimeout(refresh);
+      refresh = window.setTimeout(() => {
+        window.__weizPostPreview = current();
+        frame?.contentWindow?.location.reload();
+      }, 400);
+    };
+    const edit = (label: string, key: 'title' | 'summary' | 'body', help: string | null, rows: number) => {
+      const id = uid(key);
+      const el =
+        key === 'title'
+          ? h('input', { id, type: 'text', class: 'adm-input', maxlength: 200, value: state.title, 'data-field': 'title' })
+          : h('textarea', { id, class: `adm-input adm-textarea${key === 'body' ? '' : ' adm-textarea--short'}`, rows, maxlength: key === 'summary' ? 300 : undefined, 'data-field': key });
+      if (el instanceof HTMLTextAreaElement) el.value = state[key];
+      el.addEventListener('input', () => {
+        state[key] = el.value;
+        changed();
+        redraw();
+      });
+      return field(label, id, el, help, key === 'title');
+    };
+    const def = TEMPLATES[state.template as TemplateCode];
+    const side = h(
+      'div',
+      { class: 'adm-review__side' },
+      h(
+        'section',
+        { class: 'adm-section', 'aria-labelledby': 'write-edit' },
+        h('h2', { class: 'adm-h2', id: 'write-edit' }, '문장 고치기'),
+        h('p', { class: 'adm-help adm-write-side-help' }, '여기서 고치면 미리보기에 바로 보입니다.'),
+        edit('제목', 'title', null, 1),
+        edit('요약(선택)', 'summary', '목록과 검색 결과 설명에 쓰입니다. 비우면 본문 앞부분을 씁니다.', 2),
+        edit('본문', 'body', null, 10),
+        h('p', { class: 'adm-help' }, def.data === 'class_open' ? '반 정보(표) · 사진은 2단계 주요 정보에서 고칩니다.' : '사진은 2단계 주요 정보에서 고칩니다.'),
+        h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-goto': 'info', onclick: () => go('info') }, '주요 정보 고치기'),
+      ),
+    );
+    scope.append(h('div', { class: 'adm-write-main' }, pane ?? notice('미리보기를 보려면 센터를 먼저 고르세요.', 'error')), side);
+    const wrap = h('div', { 'data-write-step': 'preview' }, scope);
+    root.append(wrap);
+    mountFooter(
+      wrap,
+      footer([
+        btn('이전', 'prev', () => go('info')),
+        btn('임시저장', 'draft', () => void saveDraftToServer()),
+        btn('다음', 'next', () => {
+          const p = problems(false);
+          if (p) return showProblem(p);
+          go('request');
+        }, true),
+      ], '고친 문장은 확인 요청 때 같은 자동 검사를 다시 거칩니다.'),
+    );
+    const stop = stopStep;
+    stopStep = () => {
+      stop?.();
+      window.clearTimeout(refresh);
+      delete window.__weizPostPreview;
+    };
+  }
+
+  // ── 4. 확인 요청(시안 op-5). 자동 검사 결과 → [확인 요청](원장님은 [공개]).
+  function drawRequest(): void {
+    const scope = h('div', { 'data-write-step': 'request' });
+    root.append(scope);
+    if (row && statusOf(row) !== 'draft') return drawDone(scope);
+
+    const report = h('div', { class: 'adm-section', 'data-write-check': 'loading' }, h('p', { class: 'adm-count', role: 'status' }, '검사하는 중…'));
+    scope.append(
+      h('section', { class: 'adm-section', 'aria-labelledby': 'write-check' }, h('h2', { class: 'adm-h2', id: 'write-check' }, '자동 검사'), report),
+      h('section', { class: 'adm-section', 'aria-labelledby': 'write-sum' }, h('h2', { class: 'adm-h2', id: 'write-sum' }, isOwner ? '공개할 글' : '요청할 글'), summaryCard(false)),
+    );
+    const final = isOwner ? 'publish' : 'request';
+    mountFooter(
+      scope,
+      footer([
+        btn('이전', 'prev', () => go('preview')),
+        btn('임시저장', 'draft', () => void saveDraftToServer()),
+        btn(ACTION_LABEL[final], final, () => void submit(), true),
+      ]),
+    );
+    void runCheck().then(({ hits, p }) => drawReport(report, hits, p));
+  }
+
+  async function runCheck(): Promise<{ hits: CheckHit[]; p: Problem | null }> {
+    const hits = publishCheck(postCheckFields({ ...current(), template_data: tdata() }), { allowPhones: await centerPhones(ctx.supabase) });
+    return { hits, p: problems(true) };
+  }
+
+  function drawReport(report: HTMLElement, hits: CheckHit[], p: Problem | null): void {
+    const tcheck = validateTemplate({ template: state.template, template_data: tdata() });
+    const items: HTMLElement[] = [checkList(hits)];
+    if (tcheck.kind === 'class_open') {
+      items.push(
+        h(
+          'ul',
+          { class: 'adm-progress adm-progress--more' },
+          h(
+            'li',
+            { 'data-state': tcheck.ok ? 'done' : 'bad', 'data-check-kind': 'template' },
+            h('span', { class: 'adm-progress__ic', 'aria-hidden': 'true' }, tcheck.ok ? '✓' : '!'),
+            h(
+              'div',
+              {},
+              h('p', { class: 'adm-progress__t' }, tcheck.ok ? '반 목록 맞음' : `반 목록에서 맞지 않는 곳 ${tcheck.problems.length}건`),
+              tcheck.ok ? null : h('ul', { class: 'adm-check-hits' }, tcheck.problems.map((x) => h('li', { 'data-check-hit': '' }, problemLine(x)))),
+            ),
+          ),
+        ),
+      );
+    }
+    if (p && p.field !== 'classes') items.push(h('p', { class: 'adm-form__error', 'data-write-problem': '' }, p.message));
+    const blocked = hits.some((x) => x.kind !== 'placeholder') || p !== null;
+    report.dataset.writeCheck = blocked ? 'blocked' : hits.length ? 'confirm' : 'ok';
+    report.replaceChildren(...items);
+  }
+
+  async function submit(): Promise<void> {
+    const err = root.querySelector<HTMLElement>('[data-post-error]');
+    if (err) err.hidden = true;
+    const p = problems(true);
+    if (p) return showProblem(p);
+    setBusy(true);
+    const { hits } = await runCheck();
+    const report = root.querySelector<HTMLElement>('[data-write-check]');
+    if (report) drawReport(report, hits, null);
+    if (!gate.pass(hits)) {
+      fail(requestVerdictText(hits, isOwner));
+      report?.scrollIntoView({ block: 'start' });
+      return;
+    }
+    const saved = await save(isOwner ? 'publish' : 'request');
+    if (!saved) return;
+    afterRequest = true;
+    toast(DONE_TEXT[isOwner ? 'publish' : 'request']);
+    draw();
+  }
+
+  // ── 요청 뒤(시안 op-5): 상태 안내 + 목록으로 · 새 글 만들기
+  function drawDone(scope: HTMLElement): void {
+    const st = statusOf(row);
+    const published = st === 'published';
+    const type = typeOf();
+    if (afterRequest) {
+      scope.append(
+        h(
+          'div',
+          { class: 'adm-done-box', role: 'status', 'data-write-done': st },
+          h('p', { class: 'adm-done-box__t' }, published ? '공개했습니다' : '원장님께 확인을 요청했습니다'),
+          h(
+            'p',
+            {},
+            published
+              ? '사이트에 바로 보입니다.'
+              : `원장님이 공개하면 홈페이지 ${POST_TYPE_LABEL[type]}에 올라갑니다. 돌려보내면 사유와 함께 이 글이 임시저장으로 돌아옵니다.`,
+          ),
+        ),
+      );
+    }
+    if (!published) {
+      const s = (v: unknown) => (typeof v === 'string' && v ? formatDateTime(v) : '');
+      scope.append(
+        h(
+          'section',
+          { class: 'adm-section', 'aria-labelledby': 'write-st' },
+          h('h2', { class: 'adm-h2', id: 'write-st' }, '이 글의 상태'),
+          h(
+            'ol',
+            { class: 'adm-progress adm-progress--steps', 'data-write-status': st },
+            stateItem('done', '✓', '임시저장', s(row?.created_at)),
+            stateItem('now', '2', STATUS_LABEL.pending, `${s(row?.requested_at) ? `${s(row?.requested_at)} 요청 · ` : ''}이 동안에는 고칠 수 없습니다`, true),
+            stateItem('todo', '3', '공개', '원장님만 공개할 수 있습니다'),
+          ),
+        ),
+      );
+    }
+    scope.append(
+      h('section', { class: 'adm-section', 'aria-labelledby': 'write-sum' }, h('h2', { class: 'adm-h2', id: 'write-sum' }, published ? '공개한 글' : '요청한 글'), summaryCard(!published)),
+    );
+    mountFooter(
+      scope,
+      footer([
+        h('a', { class: 'adm-btn', href: LIST_HREF[type], 'data-action': 'list' }, `${POST_TYPE_LABEL[type]} 목록으로`),
+        h('a', { class: 'adm-btn adm-btn--primary', href: `/admin/write/?from=${type === 'story' ? 'story' : 'notice'}`, 'data-action': 'new' }, '새 글 만들기'),
+      ]),
+    );
+  }
+
+  function stateItem(kind: 'done' | 'now' | 'todo', ic: string, title: string, desc: string, now = false): HTMLElement {
+    return h(
+      'li',
+      { 'data-state': kind },
+      h('span', { class: 'adm-progress__ic', 'aria-hidden': 'true' }, ic),
+      h('div', {}, h('p', { class: 'adm-progress__t' }, title, now ? h('span', { class: 'sr-only' }, ' (지금)') : null), desc ? h('p', { class: 'adm-help' }, desc) : null),
+    );
+  }
+
+  function summaryCard(withCancel: boolean): HTMLElement {
+    const t = state.template ? TEMPLATES[state.template] : null;
+    const st = statusOf(row);
+    const meta = [POST_TYPE_LABEL[typeOf()], state.category || t?.categoryLabel, typeOf() === 'admission' ? '' : state.center_id ? ctx.centerName(state.center_id) : '통합'].filter(Boolean).join(' · ');
+    return h(
+      'div',
+      { class: 'adm-card', 'data-write-card': '' },
+      h('p', { class: 'adm-badges' }, statusBadge(st, row ? undefined : '새 글'), t ? h('span', { class: 'adm-badge' }, t.label) : null),
+      h('p', { class: 'adm-card__title' }, state.title.trim() || '(제목 없음)'),
+      h('p', { class: 'adm-card__meta' }, meta),
+      withCancel && st === 'pending'
+        ? h('div', { class: 'adm-card__actions' }, h('button', { type: 'button', class: 'adm-btn', 'data-action': 'cancel', onclick: () => void cancel() }, ACTION_LABEL.cancel))
+        : null,
+    );
+  }
+
+  // ── 서버 저장(글쓰기 화면과 같은 값 · 같은 조건)
+  async function saveDraftToServer(): Promise<void> {
+    if (photos) state.images = photos.images();
+    if (classes) state.templateData = { ...classes.data() };
+    const p = problems(false, true);
+    if (p) return showProblem(p);
+    if (photos?.busy()) return fail('사진을 올리는 중입니다. 다 올라간 뒤 다시 누르세요.');
+    setBusy(true);
+    const saved = await save('draft');
+    if (!saved) return;
+    toast(DONE_TEXT.draft);
+    draw();
+  }
+
+  async function save(action: 'draft' | 'request' | 'publish'): Promise<Row | null> {
+    const type = typeOf();
+    const needs = needsConsent(state.category);
+    const payload = {
+      type,
+      center_id: state.center_id,
+      category: state.category || null,
+      title: state.title.trim(),
+      summary: state.summary.trim() || null,
+      body: state.body.replace(/\s+$/, ''),
+      cover_url: state.cover,
+      images: state.images,
+      attachments: state.files,
+      pinned: state.pinned,
+      consent_confirmed: needs ? state.consent : false,
+      status: nextStatus(action) ?? 'draft',
+      template_data: tdata(),
+    };
+    // 틀은 새 글에서만 보낸다(고칠 때 template 칸을 보내지 않아 트리거 posts_template_lock 과 어긋나지 않는다).
+    const result = row ? await updatePostIfSame(ctx.supabase, row, payload) : await ctx.supabase.from('posts').insert({ ...payload, template: state.template }).select('*').single();
+    if (result.error) {
+      storeNow();
+      fail(`${errorText(result.error)} 쓰던 내용은 이 기기에 남아 있습니다.`);
+      return null;
+    }
+    const saved = result.data as Row;
+    // 글에서 빠진 옛 파일 · 저장하지 않은 새 파일 정리(실패해도 저장은 끝났다)
+    const kept = new Set([state.cover, ...state.images.map((i) => i.url), ...state.files.map((f) => f.url)].filter(Boolean));
+    const old = [original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url), ...fresh];
+    for (const url of new Set(old)) if (url && !kept.has(url)) await removeMedia(ctx.supabase, url);
+    fresh.clear();
+    window.clearTimeout(timer);
+    clearDraft(keyNow());
+    if (!row) clearDraft(writeKey(ctx.admin.id));
+    row = saved;
+    clearDraft(keyNow());
+    dirty = false;
+    resumed = null;
+    autosaveText = '';
+    state = fromRow(saved);
+    original = { cover: state.cover, images: state.images, files: state.files };
+    history.replaceState(null, '', `/admin/write/?id=${saved.id}`);
+    return saved;
+  }
+
+  async function cancel(): Promise<void> {
+    if (!row) return;
+    setBusy(true);
+    const result = await updatePostIfSame(ctx.supabase, row, statusPayload('cancel'));
+    if (result.error) return fail(errorText(result.error));
+    row = result.data as Row;
+    state = fromRow(row);
+    afterRequest = false;
+    toast(DONE_TEXT.cancel);
+    go('info');
+  }
+
+  draw();
+  if (row && statusOf(row) === 'pending' && !isOwner) {
+    // 운영실이 확인 대기 글을 열었다: 상태 안내만(고칠 수 없음 — 요청 취소하고 고치기)
+    root.querySelector('[data-write-step]')?.prepend(h('p', { class: 'adm-lock-note', role: 'note' }, RULE_TEXT.pendingLocked));
+  }
+}
+
+function field(label: string, id: string, control: HTMLElement, help: string | null, required = false): HTMLElement {
+  return h(
+    'div',
+    { class: 'adm-field' },
+    h('label', { for: id }, label, required ? h('span', { class: 'adm-req' }, ' (필수)') : null),
+    control,
+    help ? h('p', { class: 'adm-help' }, help) : null,
+  );
+}

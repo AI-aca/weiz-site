@@ -31,7 +31,7 @@ import {
   type PostFile,
   type PostType,
 } from '../../posts';
-import { clearDraft, draftIds, draftKey, loadDraft, saveDraft, shouldOffer, type Draft } from '../editor/draft';
+import { clearDraft, draftIds, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { tablePanel } from '../editor/table';
 import { classPanel, type ClassPanel } from '../editor/classes';
 import { TEMPLATES, isTemplateCode, problemLine, templatesFor, validateTemplate, type TemplateCode } from '../../post-template';
@@ -60,7 +60,7 @@ type Row = Record<string, unknown> & { id: number };
 
 const PAGE = 20;
 const LIST_COLUMNS =
-  'id,type,center_id,category,title,status,pinned,cover_url,published_at,updated_at,created_at,requested_at,reviewed_at,return_reason';
+  'id,type,center_id,category,title,status,pinned,cover_url,published_at,updated_at,created_at,requested_at,reviewed_at,return_reason,template';
 
 const STATUS_OPTIONS = [
   { value: '', label: '전체' },
@@ -137,12 +137,16 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     };
 
     const newDraft = local.has(null) ? loadDraft(keyOf(null)) : null;
+    // 글 만들기 화면(screens/write.ts)에서 쓰다 만 새 글(이 영역의 틀을 골랐을 때)
+    const writeDraft = type === 'admission' ? null : loadDraft(writeKey(ctx.admin.id));
+    const writeType = writeDraft && isTemplateCode(writeDraft.template) ? TEMPLATES[writeDraft.template].type : null;
     body.append(
       h('p', { class: 'adm-intro' }, introText()),
       h(
         'div',
         { class: 'adm-toolbar' },
-        h('a', { class: 'adm-btn adm-btn--primary', href: '#new' }, `새 ${noun} 쓰기`),
+        // 공지사항 · 센터 이야기의 새 글은 글 만들기 화면(틀 고르기부터). 입시정보(통합, 틀 없음)는 지금 글쓰기 화면.
+        h('a', { class: 'adm-btn adm-btn--primary', href: type === 'admission' ? '#new' : `/admin/write/?from=${type}`, 'data-new-post': '' }, `새 ${noun} 쓰기`),
         categories.length
           ? select('분류', [{ value: '', label: '전체' }, ...categories.map((c) => ({ value: c, label: c }))], 'category')
           : null,
@@ -155,6 +159,15 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
             h('p', {}, h('span', { class: 'adm-badge adm-badge--local' }, '이 기기에만 있음'), ` 쓰던 새 글: ${newDraft.fields.title.trim() || '(제목 없음)'}`),
             h('p', { class: 'adm-help' }, `${formatDateTime(new Date(newDraft.savedAt).toISOString())} 자동 보관. 서버에 저장하지 않았습니다.`),
             h('a', { class: 'adm-btn', href: '#new' }, '이어 쓰기'),
+          )]
+        : []),
+      ...(writeDraft && writeType === type
+        ? [h(
+            'div',
+            { class: 'adm-local', 'data-local-write': '' },
+            h('p', {}, h('span', { class: 'adm-badge adm-badge--local' }, '이 기기에만 있음'), ` 글 만들기에서 쓰던 새 글: ${writeDraft.fields.title.trim() || '(제목 없음)'}`),
+            h('p', { class: 'adm-help' }, `${formatDateTime(new Date(writeDraft.savedAt).toISOString())} 자동 보관. 서버에 저장하지 않았습니다.`),
+            h('a', { class: 'adm-btn', href: `/admin/write/?from=${type}` }, '이어 하기'),
           )]
         : []),
       status,
@@ -227,6 +240,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       type !== 'admission' && !ctx.scope ? ctx.centerName(row.center_id as string | null) : '',
     ].filter(Boolean);
     const href = published ? postPath({ id: row.id, type, center_id: (row.center_id as string | null) ?? null }) : null;
+    // 틀로 만든 임시저장 글(돌려보낸 글 포함)은 글 만들기 화면에서 "주요 정보"부터 다시 한다. 확인 대기 · 공개 글은 지금 글쓰기 화면.
+    const editHref = st === 'draft' && isTemplateCode(row.template) ? `/admin/write/?id=${row.id}` : `#edit-${row.id}`;
     return h(
       'li',
       { class: `adm-card adm-post-card${CARD_CLASS[st]}`, 'data-post-id': String(row.id), 'data-status': st },
@@ -249,7 +264,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         h(
           'div',
           { class: 'adm-card__actions' },
-          h('a', { class: 'adm-btn', href: `#edit-${row.id}` }, locked ? '열어 보기' : '수정'),
+          h('a', { class: 'adm-btn', href: editHref }, locked ? '열어 보기' : '수정'),
           href ? h('a', { class: 'adm-btn', href, target: '_blank', rel: 'noopener' }, '사이트에서 보기') : null,
         ),
       ),

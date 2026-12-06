@@ -82,7 +82,11 @@ export interface ClassPanel {
 
 const LABEL = Object.fromEntries(CLASS_FIELDS.map((f) => [f.key, f.label])) as Record<keyof ClassRow, string>;
 
-export function classPanel(opts: { initial: unknown; onChange: () => void }): ClassPanel {
+/**
+ * pickTime: 시작 · 끝 시간을 고르는 칸(type=time, 값은 17:30 형식)으로 그린다 — 글 만들기 화면(screens/write.ts).
+ * 글쓰기 화면은 지금처럼 글자 칸(다른 도구가 넣은 틀린 값도 그대로 보이고 고칠 수 있게).
+ */
+export function classPanel(opts: { initial: unknown; onChange: () => void; pickTime?: boolean }): ClassPanel {
   let rows: ClassRow[] = classesFrom(opts.initial);
   if (!rows.length) rows = [emptyClass()];
   /** 처음 연 새 글에서 "비어 있습니다"를 바로 늘어놓지 않는다. 고치거나 저장을 누른 뒤부터 보인다. */
@@ -120,7 +124,7 @@ export function classPanel(opts: { initial: unknown; onChange: () => void }): Cl
     const el = h('input', {
       id,
       class: 'adm-input',
-      type: key === 'start_date' ? 'date' : 'text',
+      type: key === 'start_date' ? 'date' : opts.pickTime && (key === 'start_time' || key === 'end_time') ? 'time' : 'text',
       value: row[key],
       'data-class-field': key,
       'data-focus-key': `${i}-${key}`,
@@ -231,7 +235,11 @@ export function classPanel(opts: { initial: unknown; onChange: () => void }): Cl
               input(row, i, 'start_date'),
               input(row, i, 'desc', { maxlength: 60, enterkeyhint: 'done' }),
             ),
-            h('p', { class: 'adm-help' }, '학년은 초5 · 중1 형식(범위는 초5~초6), 시간은 17:30 형식(24시간)으로 씁니다.'),
+            h(
+              'p',
+              { class: 'adm-help' },
+              opts.pickTime ? '학년은 초5 · 중1 형식(범위는 초5~초6)으로 씁니다.' : '학년은 초5 · 중1 형식(범위는 초5~초6), 시간은 17:30 형식(24시간)으로 씁니다.',
+            ),
             h(
               'div',
               { class: 'adm-class__tools', role: 'group', 'aria-label': `반 ${i + 1} 순서 · 빼기` },

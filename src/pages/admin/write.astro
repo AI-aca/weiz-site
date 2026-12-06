@@ -1,0 +1,13 @@
+---
+/** 관리자 글 만들기 화면(docs/08 "글 만들기"): 틀 고르기 → 주요 정보 → 미리보기 → 확인 요청. 내용은 브라우저에서 로그인 확인 후 그린다. */
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+---
+
+<AdminLayout title="글 만들기" />
+
+<script>
+  import { boot } from '../../lib/admin/boot';
+  import { writeScreen } from '../../lib/admin/screens/write';
+
+  void boot(writeScreen);
+</script>

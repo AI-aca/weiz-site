@@ -254,7 +254,9 @@ async function main() {
       await page.getByText('조건에 맞는 공지사항 글이 없습니다.').waitFor();
       const list = log.find((l) => l.method === 'GET' && l.table === 'posts');
       assert.ok(list.search.includes('type=eq.notice'));
-      await page.getByRole('link', { name: '새 공지사항' }).click();
+      // 새 글은 글 만들기 화면(틀 고르기부터, write.e2e.mjs). 틀 없이 쓰는 글쓰기 화면은 #new 로 그대로 연다.
+      assert.equal(await page.getByRole('link', { name: '새 공지사항' }).getAttribute('href'), '/admin/write/?from=notice');
+      await page.goto(`${BASE}/admin/notices/#new`);
       await page.getByLabel('센터', { exact: true }).waitFor();
       assert.equal(await page.getByLabel('센터', { exact: true }).inputValue(), '');
       await page.getByLabel('제목').fill('가짜 응답 시험 공지');

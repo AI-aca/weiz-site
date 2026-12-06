@@ -1256,6 +1256,183 @@ const { title, active, bare = false } = Astro.props;
     overflow-wrap: anywhere;
   }
 
+  /* 글 만들기(screens/write.ts, 시안 post-tools op-1 ~ op-5): 걸음 표시 · 틀 버튼 · 상태 줄 · 요청 뒤 안내 */
+  .adm-steps {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: 4px;
+    margin-bottom: 20px;
+    list-style: none;
+    counter-reset: step;
+  }
+
+  .adm-steps > li {
+    display: grid;
+    justify-items: center;
+    gap: 4px;
+    font-size: 12px;
+    line-height: 1.35;
+    text-align: center;
+    color: var(--c-muted);
+  }
+
+  .adm-steps > li::before {
+    counter-increment: step;
+    content: counter(step);
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 1px solid var(--c-input-border);
+    border-radius: var(--radius-pill);
+    background: var(--c-surface);
+    font-size: 14px;
+    color: var(--c-muted);
+  }
+
+  .adm-steps > li[data-done]::before {
+    content: '✓';
+    border-color: var(--c-ink);
+    color: var(--c-ink);
+  }
+
+  .adm-steps > li[aria-current='step'] {
+    color: var(--c-ink);
+    font-weight: 500;
+  }
+
+  .adm-steps > li[aria-current='step']::before {
+    border-color: var(--c-ink);
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+  }
+
+  .adm-tpl-group {
+    margin: 20px 0 8px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--c-accent);
+  }
+
+  .adm-tpls {
+    display: grid;
+    gap: 10px;
+    list-style: none;
+  }
+
+  .adm-tpl {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 12px;
+    width: 100%;
+    min-height: 72px;
+    padding: 14px 16px;
+    border: 1px solid var(--c-line);
+    background: var(--c-surface);
+    color: var(--c-ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .adm-tpl:hover:not(:disabled) {
+    border-color: var(--c-ink);
+  }
+
+  .adm-tpl[aria-pressed='true'] {
+    border-color: var(--c-ink);
+    box-shadow: inset 4px 0 0 var(--c-ink);
+    background: var(--c-bg-alt);
+  }
+
+  /* 준비 중인 틀: 보이되 누를 수 없다. 글자는 흐리게 하지 않고(읽을 수 있게) 점선 테두리와 "준비 중입니다"로 구별 */
+  .adm-tpl:disabled {
+    border-style: dashed;
+    background: var(--c-bg-alt);
+    cursor: not-allowed;
+  }
+
+  .adm-tpl__t {
+    font-size: 17px;
+    font-weight: 500;
+  }
+
+  .adm-tpl__where {
+    grid-row: 1;
+    grid-column: 2;
+    align-self: center;
+    font-size: 13px;
+    color: var(--c-muted);
+  }
+
+  .adm-tpl__d {
+    grid-column: 1 / -1;
+    font-size: 14px;
+    line-height: 1.55;
+    color: var(--c-body);
+  }
+
+  .adm-tpl__soon {
+    grid-column: 1 / -1;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--c-ink);
+  }
+
+  .adm-tpl-direct {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 16px;
+  }
+
+  .adm-status-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin-bottom: 16px;
+    font-size: 14px;
+    color: var(--c-muted);
+  }
+
+  .adm-done-box {
+    display: grid;
+    gap: 6px;
+    margin-bottom: 20px;
+    padding: 16px;
+    border-left: 4px solid var(--c-ink);
+    background: var(--c-bg-alt);
+  }
+
+  .adm-done-box__t {
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.4;
+  }
+
+  .adm-progress--more {
+    border-top: 0;
+  }
+
+  .adm-progress > li[data-state='now'] .adm-progress__ic {
+    background: var(--c-surface);
+    color: var(--c-ink);
+    box-shadow: inset 0 0 0 3px var(--c-accent);
+  }
+
+  .adm-progress > li[data-state='todo'] .adm-progress__ic {
+    background: var(--c-surface);
+    color: var(--c-muted);
+    box-shadow: inset 0 0 0 1px var(--c-input-border);
+  }
+
+  .adm-write-main {
+    min-width: 0;
+  }
+
   .adm-check-report {
     max-width: 720px;
     margin-top: 16px;
@@ -1577,6 +1754,10 @@ const { title, active, bare = false } = Astro.props;
 
     .adm-preview-pane .adm-preview-wrap {
       height: 900px;
+    }
+
+    .adm-tpls {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 </style>
