@@ -39,12 +39,22 @@ export interface Draft {
   files: PostFile[];
   /** 이번에 새로 올렸고 아직 서버 글에 들어가지 않은 파일(보관본을 버리면 지운다) */
   fresh: string[];
+  /** 글 만들기 화면(screens/write.ts)의 걸음(info · preview · request). 글쓰기 화면 보관본에는 없다. */
+  step?: string;
 }
 
 const PREFIX = 'weiz.admin.draft';
 
 export function draftKey(adminId: string, type: PostType, id: number | null): string {
   return `${PREFIX}:${adminId}:${type}:${id ?? 'new'}`;
+}
+
+/**
+ * 글 만들기 화면에서 아직 서버에 저장하지 않은 새 글의 열쇠(영역은 고른 틀이 정하므로 영역과 무관하게 하나).
+ * 서버에 한 번 저장한 뒤에는 글쓰기 화면과 같은 draftKey(관리자 · 영역 · 글 번호)를 쓴다.
+ */
+export function writeKey(adminId: string): string {
+  return `${PREFIX}:${adminId}:write:new`;
 }
 
 export function saveDraft(key: string, draft: Draft): boolean {
