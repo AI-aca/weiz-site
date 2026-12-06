@@ -48,6 +48,7 @@ const { title, active, bare = false } = Astro.props;
                     aria-current={item.key === active ? 'page' : undefined}
                   >
                     {item.label}
+                    {item.key === 'review' && <span class="adm-badge adm-badge--wait adm-nav__count" data-review-count hidden />}
                   </a>
                 </li>
               ))}
@@ -935,6 +936,153 @@ const { title, active, bare = false } = Astro.props;
     color: var(--c-ink);
   }
 
+  /* 확인 대기(2단계-나, 시안 dir-dashboard · dir-queue · dir-review) */
+  .adm-stat.adm-stat--wait {
+    border-color: var(--c-ink);
+    border-left: 4px solid var(--c-accent);
+  }
+
+  .adm-nav__count {
+    margin-left: 6px;
+  }
+
+  .adm-status-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    margin-bottom: 16px;
+    font-size: 14px;
+    color: var(--c-muted);
+  }
+
+  .adm-review {
+    display: grid;
+    gap: 24px;
+  }
+
+  .adm-review__side {
+    display: grid;
+    gap: 20px;
+    min-width: 0;
+  }
+
+  .adm-review__side .adm-section {
+    margin: 0;
+  }
+
+  .adm-preview-pane {
+    border: 1px solid var(--c-line);
+    background: var(--c-bg-alt);
+  }
+
+  .adm-preview-pane__bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 56px;
+    padding: 6px 8px 6px 12px;
+    border-bottom: 1px solid var(--c-line);
+    background: var(--c-surface);
+    font-size: 14px;
+    font-weight: 500;
+  }
+
+  .adm-preview-pane .adm-preview-wrap {
+    height: 560px;
+    padding: 12px;
+  }
+
+  /* PC 폭: 1280px 로 그린 iframe 을 칸 폭에 맞게 줄인다(editor/preview.ts previewPane) */
+  .adm-preview-pane .adm-preview-wrap[data-scaled] {
+    justify-content: flex-start;
+    overflow: hidden;
+  }
+
+  .adm-progress {
+    display: grid;
+    list-style: none;
+    border-top: 1px solid var(--c-line);
+  }
+
+  .adm-progress > li {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: 10px;
+    align-items: start;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  .adm-progress__ic {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-pill);
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+    font-size: 13px;
+  }
+
+  .adm-progress > li[data-state='bad'] .adm-progress__ic {
+    background: var(--c-accent);
+  }
+
+  .adm-progress__t {
+    font-weight: 500;
+  }
+
+  .adm-check-hits {
+    display: grid;
+    gap: 6px;
+    margin-top: 6px;
+    padding-left: 18px;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--c-ink);
+    overflow-wrap: anywhere;
+  }
+
+  .adm-check-report {
+    max-width: 720px;
+    margin-top: 16px;
+    padding: 12px 16px;
+    border-left: 4px solid var(--c-accent);
+    background: var(--c-bg-alt);
+  }
+
+  .adm-check-report__t {
+    font-weight: 500;
+  }
+
+  .adm-fold {
+    border: 1px solid var(--c-line);
+  }
+
+  .adm-fold > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 52px;
+    padding: 8px 16px;
+    cursor: pointer;
+    font-weight: 500;
+  }
+
+  .adm-fold > summary span {
+    font-size: 14px;
+    font-weight: 400;
+    color: var(--c-muted);
+  }
+
+  .adm-fold__body {
+    padding: 4px 16px 16px;
+  }
+
   /* 대시보드 */
   .adm-stats {
     display: grid;
@@ -1200,6 +1348,25 @@ const { title, active, bare = false } = Astro.props;
     .adm-main--bare {
       max-width: calc(480px + var(--gutter) * 2);
       padding-top: 56px;
+    }
+
+    /* 글 확인(시안 dir-review): 미리보기 + 오른쪽 400px 칸 */
+    .adm-main.adm-main--wide {
+      max-width: 1240px;
+    }
+
+    .adm-review {
+      grid-template-columns: minmax(0, 1fr) 400px;
+      align-items: start;
+    }
+
+    .adm-review__side {
+      position: sticky;
+      top: 16px;
+    }
+
+    .adm-preview-pane .adm-preview-wrap {
+      height: 900px;
     }
   }
 </style>

@@ -36,9 +36,10 @@ import { imageRef, insertLine, insertLink, normalizeUrl, remapImageRefs, toggleB
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
 import { followKeyboard } from '../editor/viewport';
+import { BLOCKED_TEXT, centerPhones, checkList, postCheckFields, publishCheck } from '../publish-check';
+import { updatePostIfSame } from '../save';
 import {
   ACTION_LABEL,
-  CONFLICT_TEXT,
   REASON_MAX,
   RULE_TEXT,
   STATUS_LABEL,
@@ -856,13 +857,22 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
      */
     async function updateRow(values: Record<string, unknown>): Promise<{ data: Row | null; error: { message?: string; code?: string } | null }> {
       if (!row) return { data: null, error: null };
-      let q = ctx.supabase.from('posts').update(values).eq('id', row.id);
-      const base = str(row.updated_at);
-      if (base) q = q.eq('updated_at', base);
-      const res = await q.select('*').maybeSingle();
-      if (res.error) return { data: null, error: res.error };
-      if (!res.data) return { data: null, error: { message: CONFLICT_TEXT } };
-      return { data: res.data as Row, error: null };
+      return updatePostIfSame(ctx.supabase, row, values);
+    }
+
+    /**
+     * 공개 버튼 자동 검사(../publish-check.ts): [공개] · [고쳐서 공개] 저장 전. 원장님이 고친 내용도 같은 검사를 거친다.
+     * 걸리면 버튼 줄 바로 위에 어느 칸의 어느 문장이 왜 걸렸는지 보이고 true 를 돌려준다(저장하지 않음).
+     */
+    async function blocked(content: Parameters<typeof postCheckFields>[0]): Promise<boolean> {
+      form.querySelector('[data-check-report]')?.remove();
+      const hits = publishCheck(postCheckFields(content), { allowPhones: await centerPhones(ctx.supabase) });
+      if (!hits.length) return false;
+      const report = h('div', { class: 'adm-check-report', 'data-check-report': '' }, h('p', { class: 'adm-check-report__t' }, '자동 검사'), checkList(hits));
+      bar.before(report);
+      fail(BLOCKED_TEXT);
+      report.scrollIntoView({ block: 'center' });
+      return true;
     }
 
     const DONE: Record<PostAction, string> = {
@@ -892,6 +902,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
 
       setBusy(true);
       storeNow();
+      if (next === 'published' && (await blocked({ title: t, summary: summary.value, body: bodyArea.value, images: photos.images(), attachments: files }))) return;
       const images = photos.images();
       const payload = {
         type,
@@ -934,6 +945,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${CONSENT_LABEL}`, consent);
       }
       setBusy(true);
+      if (action === 'publish' && (await blocked({ ...row, images: toImages(row.images), attachments: toFiles(row.attachments) }))) return;
       const result = await updateRow(statusPayload(action, why));
       if (result.error) return fail(errorText(result.error));
       done(action, result.data as Row);
@@ -943,6 +955,11 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       teardown();
       leaveEditor = null;
       toast(DONE[action]);
+      // 확인 대기 화면의 [고쳐서 공개]로 왔으면 처리 뒤 확인 대기 목록으로 돌아간다.
+      if (new URLSearchParams(location.search).get('from') === 'review' && (action === 'publish' || action === 'fix-publish' || action === 'return')) {
+        location.assign('/admin/review/');
+        return;
+      }
       if (location.hash === `#edit-${saved.id}`) {
         clear(body);
         openEditor(saved);

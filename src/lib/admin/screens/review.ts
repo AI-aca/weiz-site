@@ -1,0 +1,325 @@
+/**
+ * 원장님 확인 대기 화면(2단계-나, 설계안 4-3절, 시안 dir-queue · dir-review) — /admin/review/, 통합 관리자만.
+ *
+ * - 목록(주소 #): 5개 센터의 확인 요청을 한 목록으로(./review-queue.ts). 종류 거르기(전체 · 공지사항 · 센터 이야기 · 일정 · 실적,
+ *   입시정보는 있을 때만) · 센터 고르기 · 정렬(오래된 순 기본 / 최근 순).
+ * - 확인(주소 #post-번호 · #event-id · #result-id): 요청 센터 · 요청 시각, 자동 검사 결과, 버튼.
+ *   글은 실제 글과 같은 모양의 미리보기(editor/preview.ts, 휴대폰 폭 / PC 폭). 운영실 원본(post_sources)이 있으면 그것도 보인다.
+ *   버튼은 2단계-가의 전이표(../review.ts postPlan)를 그대로 쓴다: [돌려보내기] [고쳐서 공개] [공개].
+ *     [공개]: 저장 전 자동 검사(../publish-check.ts) → 상태만 보낸다(statusPayload). 걸리면 막고 걸린 문장을 보인다.
+ *     [고쳐서 공개]: 그 글·일정·실적의 편집 화면을 연다(?from=review). 거기서 [고쳐서 공개]를 누르면 같은 검사를 다시 거치고 이 목록으로 돌아온다.
+ *     [돌려보내기]: 사유 한 줄 필수(status + return_reason 만).
+ *   실적은 확인 대기 상태·사유 칸이 없어(9단계) [고쳐서 공개] [공개]만 있다.
+ * - 처리 뒤 목록으로 돌아가고 메뉴 건수를 다시 센다. 고칠 때는 읽은 뒤 바뀌지 않았을 때만 저장한다(../save.ts).
+ * - 점수 · 감점 사유 · AI 문장 표시는 AI 단계(7단계 이후)에서 채운다. 지금은 자리를 만들지 않는다.
+ */
+import type { AdminContext, Mount } from '../boot';
+import { clear, errorText, formatDateTime, h, notice, toast, uid } from '../dom';
+import { previewPane } from '../editor/preview';
+import { BLOCKED_TEXT, centerPhones, checkList, postCheckFields, publishCheck, type CheckField, type CheckHit } from '../publish-check';
+import { KIND_LABEL, KIND_ORDER, loadQueue, queueCard, refreshNavCount, resultTitle, sortQueue, type QueueItem, type QueueKind } from '../review-queue';
+import {
+  ACTION_LABEL,
+  EVENT_TEXT,
+  REASON_MAX,
+  RULE_TEXT,
+  STATUS_LABEL,
+  postPlan,
+  statusOf,
+  statusPayload,
+  type PostAction,
+} from '../review';
+import { updatePostIfSame, updateRowIfSame, type SaveError } from '../save';
+import { CONSENT_LABEL, needsConsent, toPost, type PostType } from '../../posts';
+
+type Row = Record<string, unknown> & { id: string | number };
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+const ADMIN_LIST: Record<PostType, string> = { notice: '/admin/notices/', story: '/admin/stories/', admission: '/admin/admission/' };
+
+let listening = false;
+
+export const reviewScreen: Mount = (body, ctx) => {
+  // 확인 대기는 이 화면의 센터 고르기를 쓴다(머리글의 센터 선택과 두 개가 겹치지 않게 숨긴다. 처음 값은 머리글 선택을 따른다).
+  const scopeBox = document.querySelector<HTMLElement>('[data-admin-scope]');
+  if (scopeBox) scopeBox.hidden = true;
+  const route = () => {
+    clear(body);
+    const m = /^#(post|event|result)-([\w-]+)$/.exec(location.hash);
+    if (m) void openItem(body, ctx, m[1] as 'post' | 'event' | 'result', m[2]);
+    else void renderList(body, ctx);
+  };
+  if (!listening) {
+    listening = true;
+    window.addEventListener('hashchange', route);
+  }
+  route();
+};
+
+function setTitle(text: string, wide: boolean): void {
+  const h1 = document.querySelector<HTMLElement>('.adm-h1');
+  if (h1) h1.textContent = text;
+  document.querySelector('.adm-main')?.classList.toggle('adm-main--wide', wide);
+}
+
+// ── 목록 ─────────────────────────────────────────────
+
+async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
+  setTitle('확인 대기', false);
+  const filters = { kind: '' as '' | QueueKind, center: ctx.scope ?? '', order: 'old' as 'old' | 'new' };
+  const chips = h('div', { class: 'adm-chips', role: 'group', 'aria-label': '종류' });
+  const count = h('p', { class: 'adm-count', role: 'status' }, '불러오는 중…');
+  const list = h('ul', { class: 'adm-list', 'aria-live': 'polite', 'data-queue-list': '' });
+
+  const centerId = uid('center');
+  const centerSelect = h(
+    'select',
+    { id: centerId, class: 'adm-input', 'data-queue-center': '' },
+    h('option', { value: '' }, '전체 센터'),
+    ctx.centers.map((c) => h('option', { value: c.id }, c.name)),
+  );
+  centerSelect.value = filters.center;
+  const orderId = uid('order');
+  const orderSelect = h(
+    'select',
+    { id: orderId, class: 'adm-input', 'data-queue-order': '' },
+    h('option', { value: 'old' }, '오래된 순'),
+    h('option', { value: 'new' }, '최근 순'),
+  );
+  body.append(
+    h('p', { class: 'adm-intro' }, '운영실이 확인을 요청한 글입니다. 공개 전에는 방문자 화면에 나오지 않습니다.'),
+    chips,
+    h(
+      'div',
+      { class: 'adm-toolbar' },
+      h('div', { class: 'adm-filter' }, h('label', { for: centerId }, '센터'), centerSelect),
+      h('div', { class: 'adm-filter' }, h('label', { for: orderId }, '정렬'), orderSelect),
+    ),
+    count,
+    list,
+  );
+
+  const { items, error } = await loadQueue(ctx.supabase);
+  if (error) {
+    count.textContent = '';
+    list.replaceChildren(h('li', {}, notice(`확인 대기를 불러오지 못했습니다. ${errorText(error)}`, 'error')));
+    return;
+  }
+
+  const draw = () => {
+    const inCenter = items.filter((x) => !filters.center || x.centerId === filters.center);
+    const kinds = KIND_ORDER.filter((k) => k !== 'admission' || inCenter.some((x) => x.kind === k));
+    chips.replaceChildren(
+      ...[{ key: '' as const, label: '전체', n: inCenter.length }, ...kinds.map((k) => ({ key: k, label: KIND_LABEL[k], n: inCenter.filter((x) => x.kind === k).length }))].map((c) =>
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'adm-chip',
+            'aria-pressed': String(filters.kind === c.key),
+            'data-chip': c.key || 'all',
+            onclick: () => {
+              filters.kind = c.key;
+              draw();
+            },
+          },
+          `${c.label} ${c.n}`,
+        ),
+      ),
+    );
+    const shown: QueueItem[] = sortQueue(
+      inCenter.filter((x) => !filters.kind || x.kind === filters.kind),
+      filters.order,
+    );
+    count.textContent = `${shown.length}건`;
+    list.replaceChildren(...(shown.length ? shown.map((x) => queueCard(x, ctx)) : [h('li', {}, notice('확인 대기가 없습니다.'))]));
+  };
+  centerSelect.addEventListener('change', () => {
+    filters.center = centerSelect.value;
+    draw();
+  });
+  orderSelect.addEventListener('change', () => {
+    filters.order = orderSelect.value === 'new' ? 'new' : 'old';
+    draw();
+  });
+  draw();
+}
+
+// ── 하나 확인 ─────────────────────────────────────────
+
+const TABLE = { post: 'posts', event: 'events', result: 'results' } as const;
+
+async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'event' | 'result', id: string): Promise<void> {
+  setTitle(part === 'post' ? '글 확인' : part === 'event' ? '일정 확인' : '실적 확인', true);
+  const loading = h('p', { class: 'adm-count', role: 'status' }, '불러오는 중…');
+  body.append(loading);
+  const [res, phones, source] = await Promise.all([
+    ctx.supabase.from(TABLE[part]).select('*').eq('id', id).maybeSingle(),
+    centerPhones(ctx.supabase),
+    part === 'post' ? ctx.supabase.from('post_sources').select('input,memo').eq('post_id', id).maybeSingle() : Promise.resolve(null),
+  ]);
+  loading.remove();
+  const back = h('a', { class: 'adm-btn', href: '/admin/review/' }, '확인 대기 열기');
+  if (res.error || !res.data) {
+    body.append(notice(res.error ? `불러오지 못했습니다. ${errorText(res.error)}` : '찾을 수 없습니다. 이미 지워졌을 수 있습니다.', 'error'), h('p', { class: 'adm-card__actions' }, back));
+    return;
+  }
+  const row = res.data as Row;
+  const waiting = part === 'result' ? row.is_visible !== true : statusOf(row) === 'pending';
+
+  // 머리 줄: 상태 · 센터 · 종류(분류) · "운영실 · … 요청"
+  const kind: QueueKind = part === 'post' ? ((['notice', 'story', 'admission'] as const).find((t) => t === row.type) ?? 'notice') : part;
+  const at = part === 'result' ? str(row.created_at) : str(row.requested_at);
+  const stateLabel = part === 'result' ? (waiting ? '숨김' : '공개') : STATUS_LABEL[statusOf(row)];
+  body.append(
+    h(
+      'p',
+      { class: 'adm-status-line', 'data-review-head': '' },
+      h('span', { class: `adm-badge${waiting ? ' adm-badge--wait' : ' adm-badge--on'}` }, stateLabel),
+      h('span', { class: 'adm-badge' }, ctx.centerName(str(row.center_id) || null)),
+      h('span', { class: 'adm-badge' }, KIND_LABEL[kind]),
+      part === 'post' && str(row.category) ? h('span', { class: 'adm-badge' }, str(row.category)) : null,
+      at ? h('span', {}, part === 'result' ? `${formatDateTime(at)} 입력` : `운영실 · ${formatDateTime(at)} 요청`) : null,
+    ),
+  );
+  if (!waiting) {
+    body.append(notice('확인 대기가 아닙니다. 이미 처리되었습니다.'), h('p', { class: 'adm-card__actions' }, back));
+    return;
+  }
+
+  // 자동 검사(공개 버튼을 누르면 한 번 더 돈다)
+  const fields: CheckField[] =
+    part === 'post'
+      ? postCheckFields(toPost(row))
+      : part === 'event'
+        ? [
+            { label: '제목', text: str(row.title) },
+            { label: '장소', text: str(row.location) },
+            { label: '내용', text: str(row.body) },
+          ]
+        : [
+            { label: '카테고리', text: str(row.category) },
+            { label: '학교', text: str(row.school) },
+          ];
+  const runCheck = (): CheckHit[] => publishCheck(fields, { allowPhones: phones });
+  const checkBox = h('section', { class: 'adm-section', tabindex: -1, 'aria-labelledby': 'adm-check-h', 'data-review-check': '' }, h('h2', { id: 'adm-check-h', class: 'adm-h2' }, '자동 검사'), checkList(runCheck()));
+
+  // 내용: 글은 미리보기, 일정·실적은 칸 목록
+  const main = h('div', { class: 'adm-review__main' });
+  if (part === 'post') {
+    const pane = previewPane(toPost(row));
+    main.append(pane ?? notice('센터가 정해지지 않은 글이라 미리보기를 열 수 없습니다.', 'error'));
+  } else {
+    const dl = h('dl', { class: 'adm-dl', 'data-review-fields': '' });
+    const pairs: [string, string][] =
+      part === 'event'
+        ? [
+            ['제목', str(row.title)],
+            ['일시', formatDateTime(str(row.event_at))],
+            ['장소', str(row.location)],
+            ['정원', typeof row.capacity === 'number' ? `${row.capacity}명` : ''],
+            ['내용', str(row.body)],
+          ]
+        : [
+            ['실적', resultTitle(row)],
+            ['연도', typeof row.year === 'number' ? String(row.year) : ''],
+            ['카테고리', str(row.category)],
+            ['학교', str(row.school)],
+            ['인원', typeof row.count === 'number' ? `${row.count}명` : ''],
+          ];
+    for (const [k, v] of pairs) dl.append(h('dt', {}, k), h('dd', {}, v || '—'));
+    main.append(dl);
+  }
+
+  const side = h('div', { class: 'adm-review__side' }, checkBox);
+  // 운영실이 넣은 원본(post_sources, AI 단계부터 채워짐). 없으면 칸을 만들지 않는다.
+  const src = source && !source.error ? (source.data as { input?: unknown; memo?: unknown } | null) : null;
+  const input = src && src.input && typeof src.input === 'object' ? Object.entries(src.input as Record<string, unknown>).filter(([, v]) => v !== null && v !== '') : [];
+  if (input.length || str(src?.memo)) {
+    const dl = h('dl', { class: 'adm-dl' });
+    for (const [k, v] of input) dl.append(h('dt', {}, k), h('dd', {}, typeof v === 'string' ? v : JSON.stringify(v)));
+    if (str(src?.memo)) dl.append(h('dt', {}, '메모'), h('dd', {}, str(src?.memo)));
+    side.append(h('section', { class: 'adm-section', 'aria-labelledby': 'adm-src-h', 'data-review-source': '' }, h('h2', { id: 'adm-src-h', class: 'adm-h2' }, '운영실이 넣은 원본'), dl));
+  }
+
+  // 버튼: 글·일정은 2단계-가 전이표(원장님 × 확인 대기 = 돌려보내기 · 고쳐서 공개 · 공개). 실적은 고쳐서 공개 · 공개.
+  const actions: PostAction[] = part === 'result' ? ['fix-publish', 'publish'] : postPlan('owner', row, part === 'event' ? EVENT_TEXT : undefined).actions;
+  let reasonInput: HTMLInputElement | null = null;
+  let fold: HTMLDetailsElement | null = null;
+  if (actions.includes('return')) {
+    const rid = uid('reason');
+    reasonInput = h('input', { id: rid, type: 'text', class: 'adm-input', maxlength: REASON_MAX, 'data-return-input': '', 'aria-describedby': `${rid}-help` });
+    fold = h(
+      'details',
+      { class: 'adm-fold', 'data-return-field': '' },
+      h('summary', {}, '돌려보낼 때 사유', h('span', { id: `${rid}-help` }, '운영실에 보입니다')),
+      h('div', { class: 'adm-fold__body' }, h('div', { class: 'adm-field' }, h('label', { for: rid }, '사유 한 줄'), reasonInput)),
+    );
+    side.append(fold);
+  }
+
+  const errorBox = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-post-error': '' });
+  const buttons = actions.map((a) =>
+    h('button', { type: 'button', class: `adm-btn${a === 'publish' ? ' adm-btn--primary' : ''}`, 'data-action': a, onclick: () => void act(a) }, ACTION_LABEL[a]),
+  );
+  const bar = h(
+    'div',
+    { class: 'adm-post-actions', 'data-post-actions': '' },
+    h('p', { class: 'adm-autosave' }, '공개 버튼을 누르면 같은 자동 검사를 한 번 더 돌린 뒤 공개합니다.'),
+    errorBox,
+    h('div', { class: 'adm-form__actions', 'data-count': String(buttons.length) }, buttons),
+  );
+  body.append(h('div', { class: 'adm-review' }, main, side), bar);
+
+  const setBusy = (on: boolean) => buttons.forEach((b) => (b.disabled = on));
+  const fail = (message: string, focus?: HTMLElement | null) => {
+    errorBox.textContent = message;
+    errorBox.hidden = false;
+    setBusy(false);
+    if (focus) {
+      focus.focus({ preventScroll: true });
+      focus.scrollIntoView({ block: 'center' });
+    }
+  };
+
+  const DONE: Partial<Record<PostAction, string>> = {
+    publish: '공개했습니다. 사이트에 바로 보입니다.',
+    return: '돌려보냈습니다. 사유가 운영실에 보입니다.',
+  };
+
+  async function act(action: PostAction): Promise<void> {
+    errorBox.hidden = true;
+    if (action === 'fix-publish') {
+      const path = part === 'post' ? ADMIN_LIST[kind as PostType] : part === 'event' ? '/admin/events/' : '/admin/results/';
+      location.assign(`${path}?from=review#edit-${row.id}`);
+      return;
+    }
+    let values: Record<string, unknown>;
+    if (action === 'return') {
+      const why = reasonInput?.value.trim() ?? '';
+      if (!why) {
+        if (fold) fold.open = true;
+        return fail(RULE_TEXT.reasonRequired, reasonInput);
+      }
+      values = statusPayload('return', why);
+    } else {
+      // 공개: 저장 전 자동 검사를 한 번 더
+      const hits = runCheck();
+      checkBox.replaceChildren(checkBox.firstChild as Node, checkList(hits));
+      if (hits.length) return fail(BLOCKED_TEXT, checkBox);
+      if (part === 'post' && needsConsent(str(row.category)) && row.consent_confirmed !== true) {
+        return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${CONSENT_LABEL}`);
+      }
+      values = part === 'result' ? { is_visible: true } : statusPayload('publish');
+    }
+    setBusy(true);
+    let error: SaveError | null;
+    if (part === 'post') error = (await updatePostIfSame(ctx.supabase, row, values)).error;
+    else error = await updateRowIfSame(ctx.supabase, TABLE[part], row, values);
+    if (error) return fail(errorText(error));
+    toast(DONE[action] ?? '저장했습니다.');
+    void refreshNavCount(ctx.supabase);
+    location.hash = '';
+  }
+}
