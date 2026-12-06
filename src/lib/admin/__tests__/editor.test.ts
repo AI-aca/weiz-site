@@ -1,5 +1,5 @@
 /**
- * 글쓰기 도구의 순수 함수 시험(서식 버튼 · 사진 번호 맞추기 · 기기 임시 보관 판단).
+ * 글쓰기 도구의 순수 함수 시험(서식 버튼 · 사진 번호 맞추기 · 기기 임시 보관 판단 · 확인 흐름 버튼과 보내는 값).
  * 실행: node --test src/lib/admin/__tests__/editor.test.ts
  */
 import { test } from 'node:test';
@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { insertLine, insertLink, normalizeUrl, placedRefs, remapImageRefs, toggleBold, toggleLines } from '../editor/format.ts';
 import { draftKey, shouldOffer, type Draft } from '../editor/draft.ts';
 import { parseBody } from '../../post-body.ts';
+import { EVENT_TEXT, RULE_TEXT, postPlan, resultPlan, returnReason, sendsContent, statusPayload } from '../review.ts';
 
 test('굵게: 선택 감싸기 · 선택 없으면 자리 글자 선택 · 다시 누르면 풀기', () => {
   assert.deepEqual(toggleBold('가 나 다', 2, 3), { value: '가 **나** 다', start: 2, end: 7 });
@@ -90,4 +91,67 @@ test('기기 임시 보관: 관리자·종류·글마다 다른 열쇠, 서버 �
   const same = { id: 1, center_id: 'songdo', title: '제목', category: '행사', summary: null, body: '본문', pinned: false, consent_confirmed: false, cover_url: null, images: [], attachments: [] };
   assert.equal(shouldOffer(base, same), false, '서버 글과 같음');
   assert.equal(shouldOffer({ ...base, fields: { ...base.fields, body: '고친 본문' } }, same), true);
+});
+
+// ── 확인 흐름(supabase/review-flow.sql 전이표) ───────────────────────────────
+
+test('확인 흐름: 역할 × 상태별 버튼과 잠김', () => {
+  const row = (status: string, extra: Record<string, unknown> = {}) => ({ status, published_at: null, return_reason: null, ...extra });
+  const m = (r: Record<string, unknown> | null) => postPlan('manager', r);
+  const o = (r: Record<string, unknown> | null) => postPlan('owner', r);
+  // 운영실
+  assert.deepEqual(m(null).actions, ['draft', 'request']);
+  assert.equal(m(null).canDelete, false, '새 글은 지울 것이 없음');
+  assert.deepEqual(m(row('draft')).actions, ['draft', 'request']);
+  assert.equal(m(row('draft')).canDelete, true, '공개된 적 없는 임시저장 글은 지움');
+  assert.equal(m(row('draft', { published_at: '2026-12-01T00:00:00Z' })).canDelete, false, '내린 글은 못 지움');
+  assert.equal(m(row('draft', { published_at: '2026-12-01T00:00:00Z' })).deleteNote, RULE_TEXT.deleteLocked);
+  assert.deepEqual(m(row('pending')).actions, ['cancel']);
+  assert.equal(m(row('pending')).locked, true);
+  assert.equal(m(row('pending')).lockNote, RULE_TEXT.pendingLocked);
+  assert.deepEqual(m(row('published')).actions, ['unpublish']);
+  assert.equal(m(row('published')).lockNote, RULE_TEXT.publishedLocked);
+  assert.equal(m(row('published')).canDelete, false);
+  for (const s of ['draft', 'pending', 'published']) {
+    assert.ok(!m(row(s)).actions.some((a) => a === 'publish' || a === 'fix-publish' || a === 'return'), `운영실 ${s}: 공개·돌려보내기 없음`);
+  }
+  // 원장님
+  assert.deepEqual(o(null).actions, ['draft', 'publish']);
+  assert.deepEqual(o(row('draft')).actions, ['draft', 'publish']);
+  assert.deepEqual(o(row('pending')).actions, ['return', 'fix-publish', 'publish']);
+  assert.deepEqual(o(row('published')).actions, ['unpublish', 'fix-publish']);
+  for (const s of ['draft', 'pending', 'published']) {
+    assert.equal(o(row(s)).locked, false);
+    assert.equal(o(row(s)).canDelete, true);
+  }
+  // 설명회는 같은 전이표, 문구만 "일정"
+  assert.equal(postPlan('manager', row('pending'), EVENT_TEXT).lockNote, RULE_TEXT.eventPendingLocked);
+});
+
+test('확인 흐름: 상태만 바꾸는 동작은 status(+사유)만 보낸다', () => {
+  assert.equal(sendsContent('draft', 'draft'), true);
+  assert.equal(sendsContent('request', 'draft'), true);
+  assert.equal(sendsContent('fix-publish', 'pending'), true);
+  assert.equal(sendsContent('publish', 'draft'), true, '원장님 새 글·임시저장 글 공개는 내용과 함께');
+  assert.equal(sendsContent('publish', 'pending'), false, '확인 대기 글 공개는 상태만');
+  assert.equal(sendsContent('cancel', 'pending'), false);
+  assert.equal(sendsContent('unpublish', 'published'), false);
+  assert.equal(sendsContent('return', 'pending'), false);
+  assert.deepEqual(statusPayload('cancel'), { status: 'draft' });
+  assert.deepEqual(statusPayload('unpublish'), { status: 'draft' });
+  assert.deepEqual(statusPayload('publish'), { status: 'published' });
+  assert.deepEqual(statusPayload('return', '  날짜 확인  '), { status: 'draft', return_reason: '날짜 확인' });
+});
+
+test('확인 흐름: 돌려보낸 사유는 임시저장 글에만 · 실적은 공개를 원장님만', () => {
+  assert.equal(returnReason({ status: 'draft', return_reason: ' 사유 ' }), '사유');
+  assert.equal(returnReason({ status: 'pending', return_reason: '사유' }), null);
+  assert.equal(returnReason({ status: 'draft', return_reason: '' }), null);
+  assert.deepEqual(resultPlan('manager', { is_visible: false }), { label: '숨김', toggle: null, locked: false, note: RULE_TEXT.resultOwnerPublish, canDelete: true, deleteNote: null });
+  assert.deepEqual(resultPlan('manager', { is_visible: true }), {
+    label: '공개', toggle: 'unpublish', locked: true, note: RULE_TEXT.resultPublishedLocked, canDelete: false, deleteNote: RULE_TEXT.resultDeleteLocked,
+  });
+  assert.equal(resultPlan('owner', { is_visible: false }).toggle, 'publish');
+  assert.equal(resultPlan('owner', { is_visible: true }).toggle, 'unpublish');
+  assert.equal(resultPlan('owner', null).toggle, null);
 });

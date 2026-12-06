@@ -1,6 +1,8 @@
 /**
  * 목록형 관리 화면 설정(docs/08 메뉴 표): 설명회 · 합격 실적. 칸 이름은 supabase/schema.sql 과 같다.
  * 글(공지사항·센터 이야기·입시정보)은 screens/posts.ts.
+ * 예전의 "방문자 화면에 보이기" 체크는 확인 흐름(review)으로 바뀌었다: 설명회는 상태(임시저장 · 확인 대기 · 공개),
+ * 실적은 공개(is_visible)를 원장님만 켠다. 버튼은 resource.ts 가 역할 × 상태로 정한다(supabase/review-flow.sql).
  */
 import type { AdminContext, Mount } from '../boot';
 import { formatDateTime } from '../dom';
@@ -10,12 +12,11 @@ import { mountResource, type ResourceConfig, type Row } from '../resource';
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const num = (v: unknown): number | null => (typeof v === 'number' ? v : null);
 
-const visible = { name: 'is_visible', label: '방문자 화면에 보이기', type: 'checkbox', defaultValue: true } as const;
-
 export const eventsConfig: ResourceConfig = {
   table: 'events',
   noun: '설명회',
   allowCommon: true,
+  review: 'events',
   order: [{ column: 'event_at', ascending: false }],
   fields: [
     { name: 'title', label: '제목', type: 'text', required: true },
@@ -23,7 +24,6 @@ export const eventsConfig: ResourceConfig = {
     { name: 'location', label: '장소', type: 'text' },
     { name: 'capacity', label: '정원(명)', type: 'number', min: 0 },
     { name: 'body', label: '내용', type: 'textarea', rows: 8 },
-    visible,
   ],
   card: (row) => {
     const at = str(row.event_at);
@@ -40,6 +40,7 @@ export const eventsConfig: ResourceConfig = {
 export const resultsConfig: ResourceConfig = {
   table: 'results',
   noun: '합격 실적',
+  review: 'results',
   order: [
     { column: 'year', ascending: false },
     { column: 'category', ascending: true },
@@ -47,7 +48,7 @@ export const resultsConfig: ResourceConfig = {
   ],
   pageSize: 50,
   intro:
-    '우리 센터 실적만 입력합니다(본사 실적 입력 금지). 통합 메인의 합계는 보이는 실적을 자동으로 더합니다. 숨긴 실적은 합계에서 빠집니다. 연도별 각주 문구는 저장할 칸이 정해지면 이 화면에 추가됩니다.',
+    '우리 센터 실적만 입력합니다(본사 실적 입력 금지). 통합 메인의 합계는 공개한 실적을 자동으로 더합니다. 숨긴 실적은 합계에서 빠집니다. 공개는 원장님만 합니다. 연도별 각주 문구는 저장할 칸이 정해지면 이 화면에 추가됩니다.',
   fields: [
     { name: 'year', label: '연도', type: 'number', required: true, min: 2000, placeholder: '예: 2026' },
     {
@@ -60,7 +61,6 @@ export const resultsConfig: ResourceConfig = {
     },
     { name: 'school', label: '학교', type: 'text', placeholder: '예: 경기과학고' },
     { name: 'count', label: '인원(명)', type: 'number', required: true, min: 1 },
-    visible,
   ],
   card: (row) => ({
     title: `${num(row.year) ?? '—'} · ${str(row.category)}`,

@@ -2,10 +2,32 @@
  * 목록 + 편집 대화상자로 이뤄진 관리 화면을 설정 하나로 만든다.
  * 설명회·합격 실적이 이 엔진을 쓴다(docs/08 메뉴). 글(공지사항·센터 이야기·입시정보)은 screens/posts.ts.
  * 센터 범위: 센터 관리자는 자기 센터로 고정, 통합 관리자는 머리글의 센터 선택을 따른다.
+ * 확인 흐름(supabase/review-flow.sql, ./review.ts):
+ *   - 설명회(review: 'events'): 글과 같은 전이표. status 칸(임시저장 · 확인 대기 · 공개)을 보내고, is_visible 은 트리거가 맞춘다.
+ *     운영실은 임시저장 · 확인 요청 · 요청 취소 · 내리기, 원장님은 공개 · 고쳐서 공개 · 돌려보내기(사유) · 내리기.
+ *   - 실적(review: 'results'): 확인 대기 상태가 없다. 운영실은 숨긴 줄만 넣고 고치며 공개 줄은 내리기만, 공개는 원장님만(is_visible).
+ *   - 고칠 때는 읽은 값과 같을 때만 저장한다(이 두 표에는 updated_at 이 없어 본문을 뺀 칸을 조건으로 건다). 바뀌었으면 덮어쓰지 않고 알린다.
+ *   - DB 가 거절하면 트리거의 한국어 문구를 그대로 보여 준다(dom.ts errorText).
  */
 import type { AdminContext } from './boot';
-import { clear, errorText, fromKstInput, h, notice, toKstInput, toast, uid } from './dom';
+import { clear, errorText, formatDateTime, fromKstInput, h, notice, toKstInput, toast, uid } from './dom';
 import type { Option } from './labels';
+import {
+  ACTION_LABEL,
+  CONFLICT_TEXT,
+  EVENT_TEXT,
+  REASON_MAX,
+  RULE_TEXT,
+  STATUS_LABEL,
+  nextStatus,
+  postPlan,
+  resultPlan,
+  returnReason,
+  sendsContent,
+  statusOf,
+  statusPayload,
+  type PostAction,
+} from './review';
 
 export type Row = Record<string, unknown> & { id: string };
 
@@ -52,7 +74,12 @@ export interface ResourceConfig {
   pageSize?: number;
   /** 목록 위 안내 문단 */
   intro?: string;
+  /** 확인 흐름: 설명회(status 칸) / 실적(is_visible 잠금). 없으면 예전처럼 저장만. */
+  review?: 'events' | 'results';
 }
+
+/** 고칠 때 "읽은 값 그대로인지" 조건으로 거는 칸에서 뺄 것: 긴 글(주소 길이) · 묶음 값 */
+const SKIP_MATCH = new Set(['id', 'body']);
 
 const DEFAULT_PAGE = 20;
 
@@ -139,44 +166,108 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
 
   function renderCard(row: Row): HTMLElement {
     const view = config.card(row, ctx);
-    const hidden = row.is_visible === false;
     const badges = [...(view.badges ?? [])];
     if (!ctx.scope) badges.unshift(ctx.centerName(row.center_id as string | null));
-    if (hidden) badges.push('숨김');
+    const state = stateOf(row);
+    const reason = config.review === 'events' ? returnReason(row) : null;
 
     const actions = h(
       'div',
       { class: 'adm-card__actions' },
-      h('button', { type: 'button', class: 'adm-btn', onclick: () => openEditor(row) }, '수정'),
-      'is_visible' in row
+      h('button', { type: 'button', class: 'adm-btn', 'data-row-edit': '', onclick: () => openEditor(row) }, state.locked ? '열어 보기' : '수정'),
+      state.toggle
         ? h(
             'button',
-            { type: 'button', class: 'adm-btn', onclick: () => void toggleVisible(row) },
-            hidden ? '보이기' : '숨기기',
+            { type: 'button', class: 'adm-btn', 'data-row-action': state.toggle, onclick: () => void toggleVisible(row, state.toggle === 'publish') },
+            ACTION_LABEL[state.toggle],
           )
         : null,
     );
 
     return h(
       'li',
-      { class: `adm-card${hidden ? ' adm-card--muted' : ''}` },
+      { class: `adm-card${state.muted ? ' adm-card--muted' : ''}${state.status === 'pending' ? ' adm-card--wait' : ''}`, 'data-row-id': row.id, 'data-status': state.status ?? '' },
       h('p', { class: 'adm-card__title' }, view.title || '(제목 없음)'),
-      badges.length ? h('p', { class: 'adm-badges' }, badges.map((b) => h('span', { class: 'adm-badge' }, b))) : null,
+      h(
+        'p',
+        { class: 'adm-badges' },
+        state.badge,
+        reason ? h('span', { class: 'adm-badge adm-badge--returned' }, '돌려보냄') : null,
+        badges.map((b) => h('span', { class: 'adm-badge' }, b)),
+      ),
       (view.meta ?? []).filter(Boolean).map((m) => h('p', { class: 'adm-card__meta' }, m)),
+      state.times.length ? h('p', { class: 'adm-card__meta', 'data-row-times': '' }, state.times.join(' · ')) : null,
+      reason ? h('p', { class: 'adm-return', 'data-return-reason': '' }, `돌려보낸 사유: ${reason}`) : null,
       actions,
     );
   }
 
-  async function toggleVisible(row: Row): Promise<void> {
-    const next = row.is_visible === false;
-    const { error } = await ctx.supabase.from(config.table).update({ is_visible: next }).eq('id', row.id);
+  /** 카드에 보일 상태 표시 · 상태 버튼(실적만) · 잠김 여부 */
+  function stateOf(row: Row): {
+    status: ReturnType<typeof statusOf> | null;
+    badge: HTMLElement | null;
+    toggle: 'publish' | 'unpublish' | null;
+    locked: boolean;
+    muted: boolean;
+    times: string[];
+  } {
+    const role = ctx.isOwner ? 'owner' : 'manager';
+    if (config.review === 'events') {
+      const st = statusOf(row);
+      const cls = st === 'published' ? 'adm-badge--on' : st === 'pending' ? 'adm-badge--wait' : 'adm-badge--draft';
+      const times: string[] = [];
+      if (typeof row.requested_at === 'string' && row.requested_at) times.push(`요청 ${formatDateTime(row.requested_at)}`);
+      if (typeof row.reviewed_at === 'string' && row.reviewed_at) times.push(`${returnReason(row) ? '돌려보냄' : '확인'} ${formatDateTime(row.reviewed_at)}`);
+      return {
+        status: st,
+        badge: h('span', { class: `adm-badge ${cls}`, 'data-state-badge': st }, STATUS_LABEL[st]),
+        toggle: null,
+        locked: postPlan(role, row, EVENT_TEXT).locked,
+        muted: st !== 'published',
+        times,
+      };
+    }
+    if (config.review === 'results') {
+      const plan = resultPlan(role, row);
+      return {
+        status: null,
+        badge: h('span', { class: `adm-badge${plan.label === '공개' ? ' adm-badge--on' : ''}`, 'data-state-badge': plan.label }, plan.label),
+        toggle: plan.toggle,
+        locked: plan.locked,
+        muted: plan.label !== '공개',
+        times: [],
+      };
+    }
+    const hidden = row.is_visible === false;
+    return { status: null, badge: hidden ? h('span', { class: 'adm-badge' }, '숨김') : null, toggle: null, locked: false, muted: hidden, times: [] };
+  }
+
+  /**
+   * 고치기: 읽은 값 그대로일 때만(본문 제외 모든 칸을 조건으로) 저장한다. 0줄이 바뀌면 그 사이 다른 곳에서 바뀐 것이다.
+   * 실제로 바뀐 줄 수를 알려고 id 만 돌려받는다.
+   */
+  async function updateRow(row: Row, values: Record<string, unknown>): Promise<{ message?: string; code?: string } | null> {
+    let q = ctx.supabase.from(config.table).update(values).eq('id', row.id);
+    for (const [k, v] of Object.entries(row)) {
+      if (SKIP_MATCH.has(k)) continue;
+      if (v === null || v === undefined) q = q.is(k, null);
+      else if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') q = q.eq(k, v);
+    }
+    const { data, error } = await q.select('id');
+    if (error) return error;
+    if (!Array.isArray(data) || data.length === 0) return { message: CONFLICT_TEXT };
+    return null;
+  }
+
+  async function toggleVisible(row: Row, next: boolean): Promise<void> {
+    if (!next && !window.confirm('내릴까요? 방문자 화면에서 빠집니다.')) return;
+    const error = await updateRow(row, { is_visible: next });
     if (error) {
       toast(errorText(error), 'error');
       return;
     }
-    row.is_visible = next;
-    renderList();
-    toast(next ? '화면에 보이게 했습니다.' : '숨겼습니다. 방문자 화면에서 빠집니다.');
+    toast(next ? '공개했습니다. 사이트에 바로 보입니다.' : '내렸습니다. 방문자 화면에서 빠집니다.');
+    await load(true);
   }
 
   // ── 편집 대화상자 ─────────────────────────────────────
@@ -330,15 +421,62 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       }
     }
 
-    const saveBtn = h('button', { type: 'submit', class: 'adm-btn adm-btn--primary' }, '저장');
+    // ── 확인 흐름(설명회 · 실적): 역할 × 상태별 버튼 · 고칠 수 없는 이유 · 돌려보낼 때 사유
+    const role = ctx.isOwner ? 'owner' : 'manager';
+    const evPlan = config.review === 'events' ? postPlan(role, row, EVENT_TEXT) : null;
+    const resPlan = config.review === 'results' ? resultPlan(role, row) : null;
+    const locked = evPlan?.locked ?? resPlan?.locked ?? false;
+    const note = evPlan?.lockNote ?? resPlan?.note ?? null;
+    if (evPlan && row) {
+      const st = evPlan.status;
+      const cls = st === 'published' ? 'adm-badge--on' : st === 'pending' ? 'adm-badge--wait' : 'adm-badge--draft';
+      const reason = returnReason(row);
+      form.prepend(
+        h(
+          'p',
+          { class: 'adm-badges', 'data-dialog-state': st },
+          h('span', { class: `adm-badge ${cls}` }, STATUS_LABEL[st]),
+          reason ? h('span', { class: 'adm-badge adm-badge--returned' }, '돌려보냄') : null,
+        ),
+        ...(reason
+          ? [h('div', { class: 'adm-return-box', role: 'note', 'data-return-reason': '' }, h('p', { class: 'adm-return-box__t' }, '돌려보낸 사유'), h('p', {}, reason))]
+          : []),
+      );
+    }
+    if (note) form.prepend(h('p', { class: 'adm-lock-note', role: 'note', 'data-lock-note': '' }, note));
+    let reasonInput: HTMLInputElement | null = null;
+    if (evPlan?.actions.includes('return')) {
+      const id = uid('reason');
+      reasonInput = h('input', { id, type: 'text', class: 'adm-input', maxlength: REASON_MAX, 'data-return-input': '', 'aria-describedby': `${id}-help` });
+      form.append(
+        h(
+          'fieldset',
+          { class: 'adm-fieldset', 'data-return-field': '' },
+          h('legend', {}, '돌려보낼 때 사유'),
+          h('div', { class: 'adm-field' }, h('label', { for: id }, '사유 한 줄'), reasonInput, h('p', { class: 'adm-help', id: `${id}-help` }, '운영실에 보입니다')),
+        ),
+      );
+    }
+    if (locked) {
+      for (const el of form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea')) el.disabled = true;
+    }
+
+    const saveBtn = h('button', { type: 'submit', class: 'adm-btn adm-btn--primary', 'data-action': 'save' }, '저장');
+    const actionButtons: HTMLButtonElement[] = evPlan
+      ? evPlan.actions.map((a) =>
+          h('button', { type: 'button', class: `adm-btn${a === evPlan.primary ? ' adm-btn--primary' : ''}`, 'data-action': a, onclick: () => void act(a) }, ACTION_LABEL[a]),
+        )
+      : resPlan && locked
+        ? [h('button', { type: 'button', class: 'adm-btn', 'data-action': 'unpublish', onclick: () => void unpublishResult() }, ACTION_LABEL.unpublish)]
+        : [saveBtn];
+    const canDelete = evPlan ? evPlan.canDelete : resPlan ? resPlan.canDelete : !isNew;
+    const deleteNote = evPlan?.deleteNote ?? resPlan?.deleteNote ?? null;
     const footer = h(
       'div',
       { class: 'adm-dialog__footer' },
-      saveBtn,
+      actionButtons,
       h('button', { type: 'button', class: 'adm-btn', onclick: () => dialog.close() }, '취소'),
-      !isNew
-        ? h('button', { type: 'button', class: 'adm-btn adm-btn--danger', onclick: () => void remove() }, '삭제')
-        : null,
+      canDelete && !isNew ? h('button', { type: 'button', class: 'adm-btn adm-btn--danger', 'data-action': 'delete', onclick: () => void remove() }, ACTION_LABEL.delete) : null,
     );
 
     dialog.append(
@@ -350,57 +488,114 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       ),
       form,
     );
-    form.append(errorBox, footer);
+    form.append(errorBox, footer, ...(deleteNote && !isNew ? [h('p', { class: 'adm-help', 'data-delete-note': '' }, deleteNote)] : []));
     dialog.addEventListener('close', () => dialog.remove());
     document.body.append(dialog);
     dialog.showModal();
 
-    const fail = (message: string) => {
+    const busy = (on: boolean) => {
+      for (const b of footer.querySelectorAll<HTMLButtonElement>('[data-action]')) b.disabled = on;
+    };
+    const fail = (message: string, focus?: HTMLElement | null) => {
       errorBox.textContent = message;
       errorBox.hidden = false;
-      saveBtn.disabled = false;
-      saveBtn.textContent = '저장';
+      busy(false);
+      focus?.focus();
     };
 
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      errorBox.hidden = true;
-
+    /** 칸 값을 모아 요청 값을 만든다. 틀리면 null(오류 문구를 보인 뒤). */
+    async function collect(): Promise<Record<string, unknown> | null> {
       const missing = config.fields.filter((f) => {
         if (!f.required || f.type === 'checkbox') return false;
         const el = form.querySelector<HTMLInputElement>(`[data-field="${f.name}"]`);
         return el ? el.value.trim() === '' : false;
       });
-      if (missing.length) return fail(`필수 칸을 채우세요: ${missing.map((f) => f.label).join(', ')}`);
-      if (ctx.isOwner && !config.allowCommon && !currentCenter()) return fail('센터를 고르세요.');
-
-      saveBtn.disabled = true;
-      saveBtn.textContent = '저장 중…';
+      if (missing.length) {
+        fail(`필수 칸을 채우세요: ${missing.map((f) => f.label).join(', ')}`);
+        return null;
+      }
+      if (ctx.isOwner && !config.allowCommon && !currentCenter()) {
+        fail('센터를 고르세요.');
+        return null;
+      }
       const payload: Record<string, unknown> = { center_id: currentCenter() };
       try {
         for (const [name, read] of controls) payload[name] = await read();
       } catch (err) {
-        return fail(err instanceof Error ? err.message : String(err));
+        fail(err instanceof Error ? err.message : String(err));
+        return null;
       }
+      return payload;
+    }
 
-      const result = isNew
-        ? await ctx.supabase.from(config.table).insert(payload)
-        : await ctx.supabase.from(config.table).update(payload).eq('id', row.id);
-      if (result.error) return fail(errorText(result.error));
-
+    async function finish(message: string): Promise<void> {
       dialog.close();
-      toast('저장했습니다.');
+      toast(message);
       await load(true);
+    }
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (evPlan || locked) return;
+      errorBox.hidden = true;
+      busy(true);
+      const payload = await collect();
+      if (!payload) return;
+      const error = isNew ? (await ctx.supabase.from(config.table).insert(payload)).error : await updateRow(row, payload);
+      if (error) return fail(errorText(error));
+      await finish('저장했습니다.');
     });
+
+    const DONE: Partial<Record<PostAction, string>> = {
+      draft: '임시저장했습니다. 방문자에게는 보이지 않습니다.',
+      request: '원장님께 확인을 요청했습니다',
+      cancel: '요청을 취소했습니다. 고친 뒤 다시 확인 요청하세요.',
+      unpublish: '내렸습니다. 방문자 화면에서 빠집니다.',
+      publish: '공개했습니다. 사이트에 바로 보입니다.',
+      'fix-publish': '고쳐서 공개했습니다.',
+      return: '돌려보냈습니다. 사유가 운영실에 보입니다.',
+    };
+
+    /** 설명회 버튼: 내용과 함께 저장(임시저장 · 확인 요청 · 공개 · 고쳐서 공개) 또는 상태만(요청 취소 · 내리기 · 돌려보내기 · 확인 대기 공개) */
+    async function act(action: PostAction): Promise<void> {
+      if (!evPlan) return;
+      errorBox.hidden = true;
+      let values: Record<string, unknown>;
+      if (sendsContent(action, evPlan.status)) {
+        busy(true);
+        const payload = await collect();
+        if (!payload) return;
+        values = { ...payload, status: nextStatus(action) };
+      } else {
+        if (!row) return;
+        let why = '';
+        if (action === 'return') {
+          why = reasonInput?.value.trim() ?? '';
+          if (!why) return fail(RULE_TEXT.reasonRequired, reasonInput);
+        }
+        if (action === 'unpublish' && !window.confirm('내릴까요? 방문자 화면에서 빠집니다.')) return;
+        busy(true);
+        values = statusPayload(action, why);
+      }
+      const error = isNew ? (await ctx.supabase.from(config.table).insert(values)).error : await updateRow(row, values);
+      if (error) return fail(errorText(error));
+      await finish(DONE[action] ?? '저장했습니다.');
+    }
+
+    async function unpublishResult(): Promise<void> {
+      if (!row || !window.confirm('내릴까요? 방문자 화면에서 빠집니다.')) return;
+      busy(true);
+      const error = await updateRow(row, { is_visible: false });
+      if (error) return fail(errorText(error));
+      await finish('내렸습니다. 방문자 화면에서 빠집니다.');
+    }
 
     async function remove(): Promise<void> {
       if (!row) return;
-      if (!window.confirm(`이 ${config.noun}을(를) 삭제할까요? 되돌릴 수 없습니다.`)) return;
+      if (!window.confirm(`이 ${config.noun}을(를) 지울까요? 되돌릴 수 없습니다.`)) return;
       const { error } = await ctx.supabase.from(config.table).delete().eq('id', row.id);
       if (error) return fail(errorText(error));
-      dialog.close();
-      toast('삭제했습니다.');
-      await load(true);
+      await finish('지웠습니다.');
     }
   }
 
