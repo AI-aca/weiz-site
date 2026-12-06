@@ -28,9 +28,11 @@ import {
   statusPayload,
   type PostAction,
 } from '../review';
+import { checkFields } from '../resource';
 import { DONE_TEXT, reasonInput as makeReasonInput } from '../review-ui';
 import { updatePostIfSame, updateRowIfSame, type SaveError } from '../save';
 import { CONSENT_LABEL, needsConsent, toPost, type PostType } from '../../posts';
+import { eventsConfig, resultsConfig } from './content';
 
 type Row = Record<string, unknown> & { id: string | number };
 
@@ -90,7 +92,7 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
     h('option', { value: 'new' }, '최근 순'),
   );
   body.append(
-    h('p', { class: 'adm-intro' }, '운영실이 확인을 요청한 글입니다. 공개 전에는 방문자 화면에 나오지 않습니다.'),
+    h('p', { class: 'adm-intro' }, '운영실이 확인을 요청한 글 · 일정과 숨긴 실적입니다. 실적은 원장님이 내린 줄도 숨긴 줄이라 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.'),
     chips,
     h(
       'div',
@@ -191,19 +193,8 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   }
 
   // 자동 검사(공개 버튼을 누르면 한 번 더 돈다)
-  const fields: CheckField[] =
-    part === 'post'
-      ? postCheckFields(toPost(row))
-      : part === 'event'
-        ? [
-            { label: '제목', text: str(row.title) },
-            { label: '장소', text: str(row.location) },
-            { label: '내용', text: str(row.body) },
-          ]
-        : [
-            { label: '카테고리', text: str(row.category) },
-            { label: '학교', text: str(row.school) },
-          ];
+  // 검사 칸: 글은 postCheckFields, 일정 · 실적은 그 화면 설정(screens/content.ts)의 글자 칸 — 목록 화면과 같은 목록
+  const fields: CheckField[] = part === 'post' ? postCheckFields(toPost(row)) : checkFields(part === 'event' ? eventsConfig : resultsConfig, row);
   const runCheck = (): CheckHit[] => publishCheck(fields, { allowPhones: phones });
   const gate = confirmGate();
   const checkBox = h('section', { class: 'adm-section', tabindex: -1, 'aria-labelledby': 'adm-check-h', 'data-review-check': '' }, h('h2', { id: 'adm-check-h', class: 'adm-h2' }, '자동 검사'), checkList(runCheck()));
@@ -266,14 +257,15 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   const buttons = actions.map((a) =>
     h('button', { type: 'button', class: `adm-btn${a === 'publish' ? ' adm-btn--primary' : ''}`, 'data-action': a, onclick: () => void act(a) }, ACTION_LABEL[a]),
   );
-  const bar = h(
+  // 아래 고정 줄에는 버튼만 둔다. 안내 · 막힘 · 확인 문구는 고정 줄 바로 위(본문 흐름)에 두어 휴대폰에서 고정 줄이 커지지 않게 한다.
+  const notes = h(
     'div',
-    { class: 'adm-post-actions', 'data-post-actions': '' },
+    { class: 'adm-post-notes', 'data-post-notes': '' },
     h('p', { class: 'adm-autosave' }, '공개 버튼을 누르면 같은 자동 검사를 한 번 더 돌린 뒤 공개합니다.'),
     errorBox,
-    h('div', { class: 'adm-form__actions', 'data-count': String(buttons.length) }, buttons),
   );
-  body.append(h('div', { class: 'adm-review' }, main, side), bar);
+  const bar = h('div', { class: 'adm-post-actions', 'data-post-actions': '' }, h('div', { class: 'adm-form__actions', 'data-count': String(buttons.length) }, buttons));
+  body.append(h('div', { class: 'adm-review' }, main, side), notes, bar);
 
   const setBusy = (on: boolean) => buttons.forEach((b) => (b.disabled = on));
   const fail = (message: string, focus?: HTMLElement | null) => {
@@ -283,6 +275,8 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     if (focus) {
       focus.focus({ preventScroll: true });
       focus.scrollIntoView({ block: 'center' });
+    } else {
+      errorBox.scrollIntoView({ block: 'center' });
     }
   };
 
@@ -305,7 +299,8 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
       // 공개: 저장 전 자동 검사를 한 번 더. 금지 문구·개인정보는 막고, 대괄호 글자만 걸렸으면 한 번 더 눌러야 공개.
       const hits = runCheck();
       checkBox.replaceChildren(checkBox.firstChild as Node, checkList(hits));
-      if (!gate.pass(hits)) return fail(verdictText(hits), checkBox);
+      // 문구는 버튼 바로 위(고정 줄 밖)에 보이게 스크롤한다. 걸린 문장 목록은 검사 칸에 그대로 있다.
+      if (!gate.pass(hits)) return fail(verdictText(hits));
       if (part === 'post' && needsConsent(str(row.category)) && row.consent_confirmed !== true) {
         return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${CONSENT_LABEL}`);
       }

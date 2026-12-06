@@ -1027,6 +1027,8 @@ async function main() {
         const order = () => page.locator('[data-queue-list] [data-queue-item]').evaluateAll((els) => els.map((e) => e.getAttribute('data-queue-item')));
         assert.deepEqual(await order(), ['result-res-q1', 'event-ev-q1', 'story-22', 'notice-21', 'notice-23'], '오래된 순');
         assert.equal(await page.locator('.adm-count').textContent(), '5건');
+        // 목록 안내는 실제 목록과 같게: 글 · 일정은 운영실 요청, 실적은 숨긴 줄 전부(원장님이 내린 줄 포함)
+        assert.equal(await page.locator('.adm-intro').first().textContent(), '운영실이 확인을 요청한 글 · 일정과 숨긴 실적입니다. 실적은 원장님이 내린 줄도 숨긴 줄이라 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.');
         await checkScreen(page, `확인 대기 목록 ${width}`, width);
         await page.screenshot({ path: path.join(OUT, `review-queue-${width}.png`), fullPage: true });
         await page.getByRole('button', { name: '공지사항 2' }).click();
@@ -1050,6 +1052,13 @@ async function main() {
         assert.deepEqual(await page.locator('[data-post-actions] .adm-btn').allTextContents(), ['돌려보내기', '고쳐서 공개', '공개']);
         await checkButtonRow(page, '[data-post-actions] .adm-btn', `글 확인 버튼 ${width}`, width);
         if (width >= 768) {
+          // 처음은 휴대폰 폭(실제 크기, 줄이지 않음): PC 폭은 약 55%로 줄어 본문을 읽기 어렵다
+          assert.equal(await page.getByRole('button', { name: '휴대폰 폭' }).getAttribute('aria-pressed'), 'true', '처음 미리보기가 휴대폰 폭이 아닙니다');
+          assert.equal(await page.locator('[data-preview-pane] [data-scaled]').count(), 0, '처음 미리보기가 줄여 그려졌습니다');
+          assert.equal(await page.locator('[data-preview-pane] iframe').evaluate((f) => Math.round(f.getBoundingClientRect().width)), 390);
+          await page.screenshot({ path: path.join(OUT, `review-post-${width}-phone.png`), fullPage: true });
+          await page.getByRole('button', { name: 'PC 폭' }).click();
+          await page.locator('[data-preview-pane] [data-scaled]').waitFor();
           await page.getByRole('button', { name: '휴대폰 폭' }).click();
           assert.equal(await page.locator('[data-preview-pane] .adm-preview-wrap').evaluate((el) => el.style.getPropertyValue('--preview-w')), '390px');
           await page.locator('[data-preview-pane] [data-scaled]').waitFor({ state: 'detached', timeout: 3000 });
@@ -1194,6 +1203,202 @@ async function main() {
       await page.getByRole('button', { name: '고쳐서 공개' }).click();
       await page.locator('[data-check-report] [data-publish-check="blocked"]').waitFor();
       assert.equal(log.filter((l) => l.method === 'PATCH').length, 0, '금지 문구가 있는데 공개되었습니다');
+    });
+
+    // ── 공개 상태가 되는(또는 공개 상태로 남는) 저장 길마다 같은 자동 검사: 금지 문구 · 전화번호면 막고 요청을 보내지 않음 ──
+    const BLOCKED = '자동 검사에 걸려 공개하지 않았습니다. 걸린 문장을 고친 뒤 다시 누르세요.';
+    const PHONE = '010-1234-5678';
+    const patchesOf = (log) => log.filter((l) => l.method === 'PATCH');
+    const resRow = (extra = {}) => ({ id: 'res-p', center_id: 'songdo', year: 2026, category: '과학고', school: '가짜 시험 학교', count: 2, is_visible: true, created_at: '2026-11-01T00:00:00Z', ...extra });
+
+    await scenario('저장 길 실적 [저장](원장님, 공개 중인 줄): 금지 문구 · 전화번호면 막힘(요청 없음) → 고치면 저장 · 숨긴 줄 저장은 검사 없음', async () => {
+      const page = await newPage(360);
+      const rows = [resRow(), resRow({ id: 'res-h', is_visible: false })];
+      const log = await mock(page, ref, { admin: OWNER, tables: { results: rows } });
+      await page.goto(`${BASE}/admin/results/`);
+      await page.locator('[data-row-id="res-p"]').getByRole('button', { name: '수정' }).click();
+      const dialog = page.locator('dialog[open]');
+      assert.deepEqual(await dialog.locator('.adm-dialog__footer button').allTextContents(), ['저장', '취소', '지우기']);
+      for (const [label, school, why] of [
+        ['금지 문구', `가짜 시험 ${BEST} 학교`, '비교·최상급 표현'],
+        ['전화번호', `가짜 시험 학교 ${PHONE}`, '전화번호 모양입니다.'],
+      ]) {
+        await dialog.getByLabel('학교').fill(school);
+        for (let i = 0; i < 2; i += 1) {
+          await dialog.getByRole('button', { name: '저장' }).click();
+          await dialog.locator('.adm-form__error').getByText(BLOCKED, { exact: false }).waitFor();
+          assert.ok((await dialog.locator('.adm-form__error').textContent()).includes(why), `${label}: 걸린 이유가 없습니다`);
+          assert.equal(patchesOf(log).length, 0, `${label}: 공개 중인 실적이 검사 없이 저장되었습니다(${i + 1}번째 누름)`);
+        }
+      }
+      await dialog.getByLabel('학교').fill('가짜 시험 학교 2');
+      await dialog.getByRole('button', { name: '저장' }).click();
+      await page.getByText('저장했습니다.', { exact: false }).waitFor();
+      assert.equal(patchesOf(log).pop().body.school, '가짜 시험 학교 2');
+
+      // 숨긴 줄 저장은 방문자에게 보이지 않으므로 검사하지 않는다(공개할 때 검사)
+      await page.locator('[data-row-id="res-h"]').getByRole('button', { name: '수정' }).click();
+      await page.locator('dialog[open]').getByLabel('학교').fill(`가짜 시험 ${BEST} 학교`);
+      await page.locator('dialog[open]').getByRole('button', { name: '저장' }).click();
+      await page.getByText('저장했습니다.', { exact: false }).last().waitFor();
+      await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+      assert.equal(patchesOf(log).length, 2, '숨긴 줄 저장이 막혔습니다');
+
+      // 목록 [공개]: 같은 검사 → 막히면 알림만, 요청 없음
+      rows[1].school = `가짜 시험 학교 ${PHONE}`;
+      await page.reload();
+      await page.locator('[data-row-id="res-h"]').getByRole('button', { name: '공개' }).click();
+      await page.getByText(BLOCKED, { exact: false }).waitFor();
+      assert.equal(patchesOf(log).length, 2, '목록 [공개]가 검사 없이 공개했습니다');
+    });
+
+    await scenario('저장 길 실적 [고쳐서 공개](원장님, 숨긴 줄): 금지 문구면 막힘 · 대괄호만이면 확인 후 한 번 더 누르면 공개', async () => {
+      const page = await newPage(360);
+      const rows = [resRow({ is_visible: false })];
+      const log = await mock(page, ref, { admin: OWNER, tables: { results: rows } });
+      await page.goto(`${BASE}/admin/results/#edit-res-p`);
+      const dialog = page.locator('dialog[open]');
+      await dialog.waitFor();
+      await dialog.getByLabel('학교').fill(`가짜 시험 ${BEST} 학교`);
+      await dialog.getByRole('button', { name: '고쳐서 공개' }).click();
+      await dialog.locator('.adm-form__error').getByText(BLOCKED, { exact: false }).waitFor();
+      assert.equal(patchesOf(log).length, 0);
+      await dialog.getByLabel('학교').fill('[학교 이름 확인] 가짜 시험');
+      await dialog.getByRole('button', { name: '고쳐서 공개' }).click();
+      await dialog.locator('.adm-form__error').getByText(CONFIRM, { exact: false }).waitFor();
+      assert.equal(patchesOf(log).length, 0, '대괄호 첫 누름에 공개되었습니다');
+      await dialog.getByRole('button', { name: '고쳐서 공개' }).click();
+      await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+      assert.deepEqual([patchesOf(log).pop().body.is_visible, patchesOf(log).pop().body.school], [true, '[학교 이름 확인] 가짜 시험']);
+    });
+
+    await scenario('저장 길 설명회(원장님): 확인 대기 [공개](상태만, 지금 내용 검사) · [고쳐서 공개] · 공개 일정 [고쳐서 공개] 금지 문구 · 전화번호 막힘 · 대괄호만이면 확인', async () => {
+      const page = await newPage(360);
+      const rows = [
+        evRow({ id: 'ev-p', status: 'pending', title: '가짜 시험 설명회', body: `가짜 시험 내용. 지역 ${BEST} 학원입니다.`, requested_at: '2026-12-06T01:00:00Z' }),
+        evRow({ id: 'ev-v', status: 'published', is_visible: true, title: '가짜 시험 공개 설명회', location: '가짜 시험 장소', body: '가짜 시험 내용.', published_at: '2026-12-05T01:00:00Z' }),
+      ];
+      const log = await mock(page, ref, { admin: OWNER, tables: { events: rows } });
+      await page.goto(`${BASE}/admin/events/#edit-ev-p`);
+      let dialog = page.locator('dialog[open]');
+      await dialog.waitFor();
+      await dialog.getByRole('button', { name: '공개', exact: true }).click();
+      await dialog.locator('.adm-form__error').getByText(BLOCKED, { exact: false }).waitFor();
+      assert.equal(patchesOf(log).length, 0, '확인 대기 [공개]가 금지 문구를 공개했습니다');
+      await dialog.getByLabel('내용').fill('가짜 시험 내용.');
+      await dialog.getByLabel('장소').fill(`가짜 시험 장소 ${PHONE}`);
+      await dialog.getByRole('button', { name: '고쳐서 공개' }).click();
+      await dialog.locator('.adm-form__error').getByText(BLOCKED, { exact: false }).waitFor();
+      assert.ok((await dialog.locator('.adm-form__error').textContent()).includes('전화번호 모양입니다.'));
+      assert.equal(patchesOf(log).length, 0, '[고쳐서 공개]가 전화번호를 공개했습니다');
+      await dialog.getByRole('button', { name: '취소' }).click();
+
+      // 공개 중인 일정 [고쳐서 공개]: 금지 문구 막힘 → 대괄호만이면 확인 → 한 번 더 누르면 공개
+      await page.goto(`${BASE}/admin/events/#edit-ev-v`);
+      await page.reload();
+      dialog = page.locator('dialog[open]');
+      await dialog.waitFor();
+      assert.deepEqual(await dialog.locator('.adm-dialog__footer button').allTextContents(), ['내리기', '고쳐서 공개', '취소', '지우기']);
+      await dialog.getByLabel('제목').fill(`가짜 시험 ${BEST} 설명회`);
+      await dialog.getByRole('button', { name: '고쳐서 공개' }).click();
+      await dialog.locator('.adm-form__error').getByText(BLOCKED, { exact: false }).waitFor();
+      assert.equal(patchesOf(log).length, 0, '공개 일정 [고쳐서 공개]가 금지 문구를 저장했습니다');
+      await dialog.getByLabel('제목').fill('[안내] 가짜 시험 설명회');
+      await dialog.getByRole('button', { name: '고쳐서 공개' }).click();
+      await dialog.locator('.adm-form__error').getByText(CONFIRM, { exact: false }).waitFor();
+      assert.equal(patchesOf(log).length, 0, '대괄호 첫 누름에 저장되었습니다');
+      await dialog.getByRole('button', { name: '고쳐서 공개' }).click();
+      await page.waitForFunction(() => !document.querySelector('dialog[open]'));
+      const fix = patchesOf(log).pop();
+      assert.deepEqual([fix.table, fix.body.status, fix.body.title], ['events', 'published', '[안내] 가짜 시험 설명회']);
+    });
+
+    await scenario('저장 길 글(원장님): 공개 글 [고쳐서 공개]에 금지 문구 · 전화번호를 넣으면 막힘(요청 없음)', async () => {
+      const page = await newPage(360);
+      const log = await mock(page, ref, { admin: OWNER, tables: { posts: REVIEW_ROWS() } });
+      await page.goto(`${BASE}/admin/notices/#edit-13`);
+      await page.getByRole('button', { name: '고쳐서 공개' }).waitFor();
+      for (const body of [`가짜 시험 본문. 지역 ${BEST} 학원입니다.`, `가짜 시험 본문. 문의 ${PHONE}`]) {
+        await page.locator('textarea[data-field="body"]').fill(body);
+        for (let i = 0; i < 2; i += 1) {
+          await page.getByRole('button', { name: '고쳐서 공개' }).click();
+          await page.locator('[data-check-report] [data-publish-check="blocked"]').waitFor();
+          assert.equal(await page.locator('[data-post-error]').textContent(), BLOCKED);
+          assert.equal(patchesOf(log).length, 0, `공개 글 고치기가 검사 없이 저장되었습니다: ${body}`);
+        }
+      }
+    });
+
+    // ── 360px: 안내 · 확인 문구는 고정 줄 밖(본문 쪽, 버튼 바로 위)에 나오고 고정 줄은 버튼만 담는다 ──
+    const barOnly = async (page, label) => {
+      const bar = page.locator('[data-post-actions]');
+      assert.equal(await bar.locator('p, [data-post-error], [data-autosave], [data-check-report]').count(), 0, `${label}: 고정 줄 안에 문구가 있습니다`);
+      const barH = (await bar.boundingBox()).height;
+      assert.ok(barH <= 844 * 0.2, `${label}: 고정 줄 높이 ${Math.round(barH)}px(상한 ${Math.round(844 * 0.2)}px)`);
+      const err = page.locator('[data-post-notes] [data-post-error]');
+      assert.equal(await err.isVisible(), true, `${label}: 문구가 본문 쪽에 없습니다`);
+      // 문구가 고정 줄에 가리지 않고 화면 안에 보임
+      const box = await err.evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, barTop: document.querySelector('[data-post-actions]').getBoundingClientRect().top };
+      });
+      assert.ok(box.top >= 0 && box.bottom <= box.barTop + 1, `${label}: 문구가 고정 줄에 가립니다 ${JSON.stringify(box)}`);
+      return Math.round(barH);
+    };
+    await scenario('저장 길 확인 대기 화면 [공개]: 일정(내용 칸) · 실적(학교 칸)에 금지 문구 · 전화번호면 검사 칸에 걸린 문장 · 공개 막힘', async () => {
+      const page = await newPage(360);
+      const t = QUEUE();
+      t.events[0].body = `가짜 시험 안내. 지역 ${BEST} 학원입니다.`;
+      t.results[0].school = `가짜 시험 학교 ${PHONE}`;
+      const log = await mock(page, ref, { admin: OWNER, tables: t, counts: queueCounts(t), filterState: true });
+      for (const [hash, kinds, line] of [
+        ['event-ev-q1', ['banned:bad', 'privacy:done', 'placeholder:done'], `내용: "지역 ${BEST} 학원입니다." — ${BEST} · `],
+        ['result-res-q1', ['banned:done', 'privacy:bad', 'placeholder:done'], `학교: "가짜 시험 학교 ${PHONE}" — ${PHONE} · 전화번호 모양입니다.`],
+      ]) {
+        await page.goto(`${BASE}/admin/review/#${hash}`);
+        await page.reload();
+        await page.locator('[data-review-check] [data-publish-check="blocked"]').waitFor();
+        assert.deepEqual(await page.locator('[data-review-check] [data-check-kind]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check-kind')}:${e.getAttribute('data-state')}`)), kinds, hash);
+        const lines = await page.locator('[data-review-check] [data-check-hit]').allTextContents();
+        assert.ok(lines.some((l) => l.startsWith(line)), `${hash}: ${lines.join('\n')}`);
+        for (let i = 0; i < 2; i += 1) {
+          await page.getByRole('button', { name: '공개', exact: true }).click();
+          assert.equal(await page.locator('[data-post-error]').textContent(), BLOCKED);
+          assert.equal(patchesOf(log).length, 0, `${hash}: 검사에 걸렸는데 공개되었습니다`);
+        }
+        await barOnly(page, `${hash} 막힘`);
+      }
+    });
+
+    await scenario('360px 고정 버튼 줄: 글 확인(막힘 · 확인) · 글 편집(막힘 · 확인)에서 문구는 줄 밖, 줄 높이 상한', async () => {
+      const page = await newPage(360);
+      const t = QUEUE();
+      t.posts.push(reviewRow(24, 'pending', { title: '[안내] 가짜 시험: 송도 겨울 방학 수업', body: '가짜 시험 본문입니다.', requested_at: '2026-12-06T02:00:00Z' }));
+      await mock(page, ref, { admin: OWNER, tables: t, counts: queueCounts(t), filterState: true });
+      const heights = {};
+      await page.goto(`${BASE}/admin/review/#post-23`);
+      await page.locator('[data-publish-check="blocked"]').waitFor();
+      await page.getByRole('button', { name: '공개', exact: true }).click();
+      heights['글 확인 막힘'] = await barOnly(page, '글 확인 막힘');
+      await page.screenshot({ path: path.join(OUT, 'bar-review-blocked-360.png') });
+      await page.goto(`${BASE}/admin/review/#post-24`);
+      await page.locator('[data-review-check] [data-publish-check="confirm"]').waitFor();
+      await page.getByRole('button', { name: '공개', exact: true }).click();
+      await page.locator('[data-post-error]').getByText(CONFIRM).waitFor();
+      heights['글 확인 대괄호 확인'] = await barOnly(page, '글 확인 대괄호 확인');
+      await page.screenshot({ path: path.join(OUT, 'bar-review-confirm-360.png') });
+      await page.goto(`${BASE}/admin/notices/?from=review#edit-23`);
+      await page.getByRole('button', { name: '고쳐서 공개' }).click();
+      await page.locator('[data-check-report] [data-publish-check="blocked"]').waitFor();
+      heights['글 편집 막힘'] = await barOnly(page, '글 편집 막힘');
+      await page.screenshot({ path: path.join(OUT, 'bar-edit-blocked-360.png') });
+      await page.goto(`${BASE}/admin/notices/?from=review#edit-24`);
+      await page.reload();
+      await page.getByRole('button', { name: '고쳐서 공개' }).click();
+      await page.locator('[data-check-report] [data-publish-check="confirm"]').waitFor();
+      heights['글 편집 대괄호 확인'] = await barOnly(page, '글 편집 대괄호 확인');
+      await page.screenshot({ path: path.join(OUT, 'bar-edit-confirm-360.png') });
+      console.log(`    360px 고정 줄 높이: ${JSON.stringify(heights)}`);
     });
 
     await scenario('확인 대기 원장님: 돌려보내기(사유) · 일정 공개(상태만) · 실적 공개(is_visible) · 실적 고쳐서 공개(실적 화면 → 돌아옴)', async () => {

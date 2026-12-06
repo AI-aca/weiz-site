@@ -81,6 +81,16 @@ export interface ResourceConfig {
 
 const DEFAULT_PAGE = 20;
 
+/**
+ * 공개 버튼 자동 검사(publish-check.ts)가 보는 칸: 화면 설정의 글자 칸(text · textarea) 그대로.
+ * 설명회는 제목 · 장소 · 내용, 실적은 카테고리 · 학교. 목록 화면(이 파일)과 확인 대기 화면(screens/review.ts)이 함께 쓴다.
+ */
+export function checkFields(config: Pick<ResourceConfig, 'fields'>, values: Readonly<Record<string, unknown>>): CheckField[] {
+  return config.fields
+    .filter((f) => f.type === 'text' || f.type === 'textarea')
+    .map((f) => ({ label: f.label, text: typeof values[f.name] === 'string' ? (values[f.name] as string) : null }));
+}
+
 /** 확인 대기 화면(screens/review.ts)의 [고쳐서 공개]로 열렸는가. 처리 뒤 확인 대기 목록으로 돌아간다. */
 const fromReview = (): boolean => new URLSearchParams(location.search).get('from') === 'review';
 
@@ -254,10 +264,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
    */
   const gate = confirmGate();
   async function blockedBy(values: Record<string, unknown>, scope: string): Promise<string | null> {
-    const fields: CheckField[] = config.fields
-      .filter((f) => f.type === 'text' || f.type === 'textarea')
-      .map((f) => ({ label: f.label, text: typeof values[f.name] === 'string' ? (values[f.name] as string) : null }));
-    const hits = publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase) });
+    const hits = publishCheck(checkFields(config, values), { allowPhones: await centerPhones(ctx.supabase) });
     return gate.pass(hits, scope) ? null : `${verdictText(hits)} ${hits.map(hitLine).join(' / ')}`;
   }
 
@@ -545,6 +552,11 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       busy(true);
       const payload = await collect();
       if (!payload) return;
+      // 저장한 뒤에도 방문자에게 보이는 줄(원장님이 공개 중인 실적을 고쳐 저장 등)은 공개 버튼과 같은 자동 검사를 거친다.
+      if ((payload.is_visible ?? row?.is_visible) === true) {
+        const blocked = await blockedBy(payload, `edit-${String(row?.id ?? 'new')}`);
+        if (blocked) return fail(blocked);
+      }
       const error = isNew ? (await ctx.supabase.from(config.table).insert(payload)).error : await updateRow(row, payload);
       if (error) return fail(errorText(error));
       await finish('저장했습니다.');

@@ -713,7 +713,15 @@ const { title, active, bare = false } = Astro.props;
     padding-bottom: 10px;
   }
 
-  .adm-post-actions .adm-form__error {
+  /* 고정 줄 바로 위(본문 흐름)의 안내 · 오류 · 확인 문구와 자동 보관 표시. 고정 줄에는 버튼만 둔다(휴대폰에서 줄이 커지지 않게). */
+  .adm-post-notes {
+    display: grid;
+    gap: 6px;
+    margin-top: 16px;
+    scroll-margin-bottom: 160px;
+  }
+
+  .adm-post-notes .adm-form__error {
     margin-bottom: 0;
   }
 
