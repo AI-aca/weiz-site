@@ -32,10 +32,10 @@ import {
   type PostType,
 } from '../../posts';
 import { clearDraft, draftIds, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
-import { tablePanel } from '../editor/table';
+import { bodyField } from '../editor/body-field';
 import { classPanel, type ClassPanel } from '../editor/classes';
 import { TEMPLATES, isTemplateCode, problemLine, templatesFor, validateTemplate, type TemplateCode } from '../../post-template';
-import { imageRef, insertLine, insertLink, normalizeUrl, remapImageRefs, toggleBold, toggleLines, type Edit } from '../editor/format';
+import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
@@ -70,10 +70,6 @@ const STATUS_OPTIONS = [
 ] as const;
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
-
-const BODY_HELP =
-  '그냥 쓰면 됩니다. 빈 줄로 문단을 나눕니다. 위 버튼으로 소제목·굵게·목록·링크·표·사진을 넣을 수 있습니다' +
-  '(## 소제목, **굵게**, - 목록, [글자](주소), | 표 |, [이미지 1]). 표를 고치려면 표 줄에 커서를 두고 [표]를 누르세요. HTML 태그는 글자 그대로 보입니다.';
 
 /** 자동 보관 간격(입력이 멈춘 뒤) */
 const AUTOSAVE_MS = 600;
@@ -431,33 +427,25 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     const title = h('input', { id: titleId, type: 'text', class: 'adm-input', maxlength: 200, value: start.title, 'data-field': 'title', enterkeyhint: 'next' });
     form.append(field('제목', titleId, title, null, true));
 
-    // ── 글 틀(설계안 3절): 새 글에서만 고른다. 저장한 뒤에는 바꿀 수 없다(DB 트리거 posts_template_lock — 원장님 포함).
-    //    고를 수 있는 틀은 자료 모양이 정해진 것만(src/lib/post-template.ts templatesFor). 입시정보(통합)는 틀이 없다(DB posts_template_type_check).
-    let template: TemplateCode | null = start.template;
-    let templateSelect: HTMLSelectElement | null = null;
-    const choices = templatesFor(type);
-    if (!row && choices.length) {
-      const id = uid('template');
-      templateSelect = h(
-        'select',
-        { id, class: 'adm-input', 'data-field': 'template' },
-        h('option', { value: '' }, '틀 없이 직접 쓰기'),
-        choices.map((t) => h('option', { value: t.code }, t.label)),
-      );
-      templateSelect.value = template && choices.some((t) => t.code === template) ? template : '';
-      template = (templateSelect.value || null) as TemplateCode | null;
-      templateSelect.addEventListener('change', () => {
-        template = (templateSelect!.value || null) as TemplateCode | null;
-        syncTemplate();
-      });
-      form.append(field('글 틀', id, templateSelect, '저장한 뒤에는 틀을 바꿀 수 없습니다.'));
-    } else if (template) {
+    // ── 글 틀(설계안 3절): 틀 글의 새 글은 글 만들기 화면(screens/write.ts) 하나로 만든다(2026-12-07). 이 화면의 새 글은 틀 없이 쓴다.
+    //    이미 틀이 있는 글(원장님 고쳐서 공개 등)은 틀 이름과 틀 자료 입력을 그대로 보인다. 틀은 바꿀 수 없다(DB 트리거 posts_template_lock — 원장님 포함).
+    const template: TemplateCode | null = row ? start.template : null;
+    if (template) {
       form.append(
         h(
           'div',
           { class: 'adm-field', 'data-template-fixed': template },
           h('p', {}, h('strong', {}, '글 틀'), ` ${TEMPLATES[template].label}`),
           h('p', { class: 'adm-help' }, '틀은 만든 뒤 바꿀 수 없습니다.'),
+        ),
+      );
+    } else if (!row && templatesFor(type).length) {
+      form.append(
+        h(
+          'p',
+          { class: 'adm-help adm-tpl-direct', 'data-template-note': '' },
+          '학급개설안내 같은 틀로 쓰려면 ',
+          h('a', { class: 'adm-btn adm-btn--small', href: `/admin/write/?from=${type}` }, '글 만들기'),
         ),
       );
     }
@@ -478,109 +466,10 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       form.append(field('분류', id, category, null, true));
     }
 
-    // ── 본문 + 서식 버튼
-    const bodyId = uid('body');
-    const bodyArea = h('textarea', {
-      id: bodyId,
-      class: 'adm-input adm-textarea adm-textarea--body',
-      rows: 14,
-      'data-field': 'body',
-      'aria-describedby': `${bodyId}-help`,
-    });
-    bodyArea.value = start.body;
-
-    const applyEdit = (edit: Edit, focus = true) => {
-      bodyArea.value = edit.value;
-      if (focus) bodyArea.focus({ preventScroll: true });
-      bodyArea.setSelectionRange(edit.start, edit.end);
-      changed();
-    };
-
-    const linkText = h('input', { id: uid('ltext'), type: 'text', class: 'adm-input', maxlength: 200, 'data-link-text': '' });
-    const linkUrl = h('input', { id: uid('lurl'), type: 'url', inputmode: 'url', class: 'adm-input', autocomplete: 'url', placeholder: 'https://', 'data-link-url': '' });
-    const linkError = h('p', { class: 'adm-form__error', role: 'alert', hidden: true });
-    let linkRange: [number, number] = [0, 0];
-    const linkPanel = h(
-      'div',
-      { class: 'adm-link-panel', hidden: true, 'data-link-panel': '' },
-      h('div', { class: 'adm-field' }, h('label', { for: linkText.id }, '링크로 보일 글자'), linkText),
-      h('div', { class: 'adm-field' }, h('label', { for: linkUrl.id }, '주소'), linkUrl),
-      linkError,
-      h(
-        'div',
-        { class: 'adm-form__actions' },
-        h(
-          'button',
-          {
-            type: 'button',
-            class: 'adm-btn adm-btn--primary',
-            'data-link-insert': '',
-            onclick: () => {
-              const url = normalizeUrl(linkUrl.value);
-              if (!url) {
-                linkError.textContent = '주소를 확인하세요. 인터넷 주소(https://…)만 넣을 수 있습니다.';
-                linkError.hidden = false;
-                linkUrl.focus();
-                return;
-              }
-              linkPanel.hidden = true;
-              applyEdit(insertLink(bodyArea.value, linkRange[0], linkRange[1], linkText.value, url));
-            },
-          },
-          '링크 넣기',
-        ),
-        h('button', { type: 'button', class: 'adm-btn', onclick: () => ((linkPanel.hidden = true), bodyArea.focus()) }, '취소'),
-      ),
-    );
-
-    // 표 넣기 · 고치기(../editor/table.ts): 커서가 표 줄에 있으면 그 표를 읽어 와 고친다.
-    const table = tablePanel({
-      body: bodyArea,
-      apply: (value, caret) => applyEdit({ value, start: caret, end: caret }),
-    });
-
-    const fmt = (label: string, name: string, run: () => void) => {
-      const b = h('button', { type: 'button', class: 'adm-btn adm-fmt', 'data-format': name }, label);
-      // 누르는 동안 본문 칸의 포커스(휴대폰 키보드)와 선택을 유지한다.
-      b.addEventListener('pointerdown', (e) => e.preventDefault());
-      b.addEventListener('click', run);
-      return b;
-    };
-    const sel = (): [number, number] => [bodyArea.selectionStart ?? bodyArea.value.length, bodyArea.selectionEnd ?? bodyArea.value.length];
-    const toolbar = h(
-      'div',
-      { class: 'adm-fmtbar', role: 'toolbar', 'aria-label': '본문 서식', 'aria-controls': bodyId },
-      fmt('소제목', 'heading', () => applyEdit(toggleLines(bodyArea.value, ...sel(), 'heading', '소제목'))),
-      fmt('굵게', 'bold', () => applyEdit(toggleBold(bodyArea.value, ...sel(), '굵게 할 글자'))),
-      fmt('• 목록', 'bullet', () => applyEdit(toggleLines(bodyArea.value, ...sel(), 'bullet', '항목'))),
-      fmt('1. 목록', 'ordered', () => applyEdit(toggleLines(bodyArea.value, ...sel(), 'ordered', '항목'))),
-      fmt('링크', 'link', () => {
-        table.el.hidden = true;
-        linkRange = sel();
-        linkText.value = bodyArea.value.slice(...linkRange).split('\n')[0];
-        linkUrl.value = '';
-        linkError.hidden = true;
-        linkPanel.hidden = false;
-        (linkText.value ? linkUrl : linkText).focus();
-      }),
-      fmt('표', 'table', () => {
-        linkPanel.hidden = true;
-        table.open();
-      }),
-      fmt('사진', 'photo', () => photos.pick(true)),
-    );
-    form.append(
-      h(
-        'div',
-        { class: 'adm-field adm-field--body' },
-        h('label', { for: bodyId }, '본문'),
-        toolbar,
-        linkPanel,
-        table.el,
-        bodyArea,
-        h('p', { class: 'adm-help', id: `${bodyId}-help` }, BODY_HELP),
-      ),
-    );
+    // ── 본문 + 서식 버튼(../editor/body-field.ts — 글 만들기 화면과 같은 조각)
+    const bodyBox = bodyField({ value: start.body, onEdit: () => changed(), onPhoto: () => photos.pick(true) });
+    const bodyArea = bodyBox.area;
+    form.append(bodyBox.el);
 
     // ── 학급개설안내: 반 목록(../editor/classes.ts). 틀을 고르면 보인다.
     let classes: ClassPanel | null = null;
@@ -618,8 +507,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         changed();
       },
       onInsert: (n) => {
-        const [, end] = sel();
-        applyEdit(insertLine(bodyArea.value, end, imageRef(n)), document.activeElement === bodyArea);
+        bodyBox.insertLine(imageRef(n), document.activeElement === bodyArea);
         toast(`본문에 [이미지 ${n}] 을 넣었습니다.`);
       },
     });

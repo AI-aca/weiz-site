@@ -407,4 +407,126 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     assert.equal(post.center_id, null);
     await page.getByText('공개했습니다', { exact: true }).waitFor();
   });
+  // 본문 서식 버튼(editor/body-field.ts — 글쓰기 화면과 같은 조각): 2걸음 · 3걸음 모두, 표 넣기는 360px 에서
+  for (const width of [360, 1440]) {
+    await scenario(`글 만들기 ${width}px: 2 · 3걸음 본문 서식 버튼(소제목 · 굵게 · 목록 · 링크 · 표 · 사진) → 미리보기에 같은 모양`, async () => {
+      const height = 844;
+      const page = await newPage(width, { height });
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+      await page.goto(`${base}/admin/write/?from=notice`);
+      await page.locator('[data-template="general_notice"]').click();
+      await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
+      await page.getByLabel('제목').fill('가짜 시험 서식 글');
+      const area = page.locator('[data-write-step] [data-field="body"]');
+      const bar = page.locator('[data-write-step] .adm-fmtbar [data-format]');
+      assert.deepEqual(await bar.evaluateAll((els) => els.map((e) => e.getAttribute('data-format'))), ['heading', 'bold', 'bullet', 'ordered', 'link', 'table', 'photo']);
+      await area.fill('수업 소개');
+      await page.locator('[data-format="heading"]').click();
+      assert.equal(await area.inputValue(), '## 수업 소개');
+      // 표 넣기(360px 에서도 칸을 세로로 쌓은 입력)
+      await area.evaluate((el) => el.setSelectionRange(el.value.length, el.value.length));
+      await page.locator('[data-format="table"]').click();
+      const panel = page.locator('[data-table-panel]');
+      await panel.waitFor();
+      await panel.getByLabel('칸 수').selectOption('2');
+      await panel.getByLabel('줄 수').selectOption('1');
+      await panel.locator('[data-table-cell="h-0"]').fill('요일');
+      await panel.locator('[data-table-cell="h-1"]').fill('시간');
+      await panel.locator('[data-table-cell="0-0"]').fill('월');
+      await panel.locator('[data-table-cell="0-1"]').fill('16:00');
+      await checkScreen(page, `2걸음 표 넣기 ${width}`, width);
+      if (width === 360) await shot(page, 'format-table-360.png');
+      await panel.locator('[data-table-insert]').click();
+      assert.equal(await area.inputValue(), '## 수업 소개\n\n| 요일 | 시간 |\n| --- | --- |\n| 월 | 16:00 |\n');
+      await checkBar(page, `2걸음 서식 ${width}`, width, height);
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+
+      // 3걸음: 같은 서식 버튼 · 고치면 미리보기에 바로
+      await page.locator('[data-write-step="preview"]').waitFor();
+      const area3 = page.locator('[data-write-step="preview"] [data-field="body"]');
+      assert.equal(await area3.inputValue(), '## 수업 소개\n\n| 요일 | 시간 |\n| --- | --- |\n| 월 | 16:00 |\n');
+      assert.equal(await page.locator('[data-write-step="preview"] .adm-fmtbar [data-format]').count(), 7);
+      const frame = page.frameLocator('[data-preview-frame]');
+      await frame.locator('.post-body h2', { hasText: '수업 소개' }).waitFor();
+      await frame.locator('.post-body .post-table').first().waitFor();
+      await area3.evaluate((el) => el.setSelectionRange(el.value.length, el.value.length));
+      await page.locator('[data-write-step="preview"] [data-format="bold"]').click();
+      assert.match(await area3.inputValue(), /\*\*굵게 할 글자\*\*$/);
+      await frame.locator('.post-body strong', { hasText: '굵게 할 글자' }).waitFor({ timeout: 10_000 });
+      await page.locator('[data-write-step="preview"] [data-format="link"]').click();
+      await page.locator('[data-write-step="preview"] [data-link-url]').fill('example.com');
+      await page.locator('[data-write-step="preview"] [data-link-insert]').click();
+      assert.match(await area3.inputValue(), /\[굵게 할 글자\]\(https:\/\/example\.com\/\)/);
+      await checkScreen(page, `3걸음 서식 ${width}`, width);
+      await checkBar(page, `3걸음 서식 ${width}`, width, height);
+      if (width === 360) await shot(page, 'format-preview-360.png');
+    });
+  }
+
+  // 360px 미리보기는 실제 휴대폰 폭 그대로(상자 여백 없음) — 방문자 화면 머리의 센터 이름이 잘리지 않는다
+  await scenario('360px 미리보기 폭: 글 만들기 3걸음 · 확인 대기 글 확인 모두 iframe 360px · 센터 이름 잘림 없음', async () => {
+    const check = async (page, label) => {
+      const f = page.locator('[data-preview-pane] iframe');
+      await f.evaluate((fr) => new Promise((r) => (fr.contentDocument?.readyState === 'complete' ? r() : fr.addEventListener('load', r))));
+      const box = await f.evaluate((fr) => { const r = fr.getBoundingClientRect(); return { x: Math.round(r.x), w: Math.round(r.width), inner: fr.contentWindow.innerWidth }; });
+      assert.deepEqual(box, { x: 0, w: 360, inner: 360 }, `${label}: 미리보기 폭`);
+      const name = page.frameLocator('[data-preview-pane] iframe').locator('.center-header__name').first();
+      await name.waitFor();
+      const cut = await name.evaluate((el) => ({ t: el.textContent, cut: el.scrollWidth > el.clientWidth + 1 }));
+      assert.deepEqual(cut, { t: '송도센터', cut: false }, `${label}: 센터 이름이 잘림`);
+      const doc = await page.evaluate(() => document.documentElement.scrollWidth);
+      assert.ok(doc <= 360, `${label}: 가로 스크롤 ${doc}px`);
+    };
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+    await page.goto(`${base}/admin/write/?from=notice`);
+    await page.locator('[data-template="general_notice"]').click();
+    await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
+    await page.getByLabel('제목').fill('가짜 시험 폭 확인');
+    await page.locator('[data-write-step] [data-field="body"]').fill('가짜 시험 본문입니다.');
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    await check(page, '글 만들기 3걸음');
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: path.join(OUT, 'preview-width-360.png') });
+
+    const owner = await newPage(360);
+    const row = {
+      id: 21, type: 'notice', center_id: 'songdo', category: null, title: '가짜 시험: 송도 12월 공지', summary: null, body: '가짜 시험 본문입니다.', cover_url: null, images: [], attachments: [],
+      pinned: false, consent_confirmed: false, status: 'pending', published_at: null, requested_at: '2026-12-05T01:00:00Z', reviewed_at: null, return_reason: null,
+      created_at: '2026-11-30T00:00:00Z', updated_at: '2026-12-01T00:00:00Z',
+    };
+    const t = { posts: [row], events: [], results: [] };
+    await mock(owner, ref, { admin: OWNER, tables: t, counts: { posts: (q) => (q.includes('status=eq.pending') ? 1 : 0), events: 0, results: 0, inquiries: 0 }, filterState: true });
+    await owner.goto(`${base}/admin/review/#post-21`);
+    await owner.locator('[data-preview-pane] iframe').waitFor();
+    await check(owner, '확인 대기 글 확인');
+    await owner.waitForTimeout(300);
+    await owner.screenshot({ path: path.join(OUT, 'review-preview-width-360.png') });
+  });
+
+  await scenario('글쓰기 화면(#new): 새 글은 틀을 고를 수 없음 — 공지사항 · 센터 이야기는 [글 만들기] 안내, 입시정보는 안내 없음', async () => {
+    const page = await newPage(390);
+    const log = await mock(page, ref, { admin: OWNER, tables: { posts: [] } });
+    for (const [list, from] of [['notices', 'notice'], ['stories', 'story']]) {
+      await page.goto(`${base}/admin/${list}/#new`);
+      await page.reload();
+      await page.getByLabel('제목').waitFor();
+      assert.equal(await page.getByLabel('글 틀').count(), 0, `${list}: 글 틀 고르기 칸이 있습니다`);
+      assert.equal(await page.locator('[data-template-fixed]').count(), 0);
+      assert.equal(await page.locator('[data-template-note] a').getAttribute('href'), `/admin/write/?from=${from}`);
+    }
+    await page.goto(`${base}/admin/admission/#new`);
+    await page.reload();
+    await page.getByLabel('제목').waitFor();
+    assert.equal(await page.locator('[data-template-note]').count(), 0);
+    // 이 화면의 새 글 저장은 template 칸 없음(null)
+    await page.goto(`${base}/admin/notices/#new`);
+    await page.reload();
+    await page.getByLabel('제목').fill('가짜 시험 틀 없는 글');
+    await page.getByRole('button', { name: '임시저장' }).click();
+    await page.getByText('임시저장했습니다.', { exact: false }).waitFor();
+    const post = log.find((l) => l.method === 'POST' && l.table === 'posts').body;
+    assert.equal(post.template ?? null, null);
+  });
 }
