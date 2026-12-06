@@ -28,6 +28,7 @@
     { "name": "reserve-event", "path": "/reserve/?center=songdo&type=event", "sections": ["reserve"] },
     { "name": "admin-login", "path": "/admin/login/", "sections": ["main"] },
     { "name": "admin-dashboard", "path": "/admin/", "sections": ["main"] },
+    { "name": "admin-review", "path": "/admin/review/", "sections": ["main"] },
     { "name": "admin-inquiries", "path": "/admin/inquiries/", "sections": ["main"] },
     { "name": "admin-notices", "path": "/admin/notices/", "sections": ["main"] },
     { "name": "admin-stories", "path": "/admin/stories/", "sections": ["main"] },

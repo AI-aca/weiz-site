@@ -4,6 +4,8 @@
  * 그 페이지(src/components/posts/PostArticle.astro)는 iframe 안이고 부모가 같은 사이트일 때만 부모의
  * window.__weizPostPreview 값(아직 저장하지 않은 글)을 읽어 방문자 화면과 같은 코드(renderBody, textContent)로 그린다.
  * 서버에 저장하지 않으므로 다른 사람에게는 보이지 않는다.
+ * - openPreview: 글쓰기 화면의 [미리보기] 대화상자
+ * - previewPane: 확인 대기 화면(screens/review.ts)의 글 확인 칸 — 같은 iframe · 같은 폭 바꾸기
  */
 import type { Post } from '../../posts';
 import { listPath } from '../../posts';
@@ -15,17 +17,20 @@ declare global {
   }
 }
 
+/** 확인 화면 미리보기의 PC 폭(방문자 화면 넓은 화면 기준) */
+const PC_WIDTH = 1280;
+
 const WIDTHS = [
   { label: '휴대폰 폭', value: '390px' },
   { label: 'PC 폭', value: '100%' },
 ] as const;
 
-/** 미리보기를 연다. post.center_id 가 정해지지 않은 센터 글이면 null 을 돌려준다(주소를 정할 수 없음). */
-export function openPreview(post: Post, opener: HTMLElement): HTMLDialogElement | null {
+/** iframe + 폭 바꾸기 버튼(휴대폰 폭 / PC 폭). post.center_id 가 정해지지 않은 센터 글이면 null(주소를 정할 수 없음). */
+function previewParts(post: Post, title: string): { wrap: HTMLElement; widths: HTMLElement } | null {
   if (post.type === 'story' && !post.center_id) return null;
   window.__weizPostPreview = post;
   const src = `${listPath(post.type, post.center_id)}view/?preview=1`;
-  const frame = h('iframe', { class: 'adm-preview-frame', src, title: '방문자 화면 미리보기', 'data-preview-frame': '' });
+  const frame = h('iframe', { class: 'adm-preview-frame', src, title, 'data-preview-frame': '' });
   const wrap = h('div', { class: 'adm-preview-wrap' }, frame);
   const widthButtons = WIDTHS.map((w, i) =>
     h(
@@ -34,6 +39,7 @@ export function openPreview(post: Post, opener: HTMLElement): HTMLDialogElement 
         type: 'button',
         class: 'adm-btn adm-btn--small',
         'aria-pressed': String(i === WIDTHS.length - 1),
+        'data-preview-width': w.value,
         onclick: (e: Event) => {
           wrap.style.setProperty('--preview-w', w.value);
           for (const b of widthButtons) b.setAttribute('aria-pressed', String(b === e.currentTarget));
@@ -42,6 +48,14 @@ export function openPreview(post: Post, opener: HTMLElement): HTMLDialogElement 
       w.label,
     ),
   );
+  const widths = h('div', { class: 'adm-preview-widths', role: 'group', 'aria-label': '미리보기 폭' }, widthButtons);
+  return { wrap, widths };
+}
+
+/** 미리보기를 연다. post.center_id 가 정해지지 않은 센터 글이면 null 을 돌려준다(주소를 정할 수 없음). */
+export function openPreview(post: Post, opener: HTMLElement): HTMLDialogElement | null {
+  const parts = previewParts(post, '방문자 화면 미리보기');
+  if (!parts) return null;
   const dialog = h(
     'dialog',
     { class: 'adm-dialog adm-dialog--preview', 'aria-labelledby': 'adm-preview-title', 'data-preview-dialog': '' },
@@ -54,10 +68,10 @@ export function openPreview(post: Post, opener: HTMLElement): HTMLDialogElement 
         h('p', { class: 'adm-dialog__title', id: 'adm-preview-title' }, '미리보기'),
         h('p', { class: 'adm-help' }, post.status === 'published' ? '저장하기 전 모습입니다.' : '아직 공개되지 않았습니다. 방문자에게는 보이지 않습니다.'),
       ),
-      h('div', { class: 'adm-preview-widths', role: 'group', 'aria-label': '미리보기 폭' }, widthButtons),
+      parts.widths,
       h('button', { type: 'button', class: 'adm-btn', 'data-preview-close': '', onclick: () => dialog.close() }, '닫기'),
     ),
-    wrap,
+    parts.wrap,
   );
   dialog.addEventListener('close', () => {
     dialog.remove();
@@ -67,4 +81,38 @@ export function openPreview(post: Post, opener: HTMLElement): HTMLDialogElement 
   document.body.append(dialog);
   dialog.showModal();
   return dialog;
+}
+
+/** 화면 안에 놓는 미리보기 칸(시안 dir-review: "미리보기 — 실제 글과 같은 모양" + 휴대폰 폭 / PC 폭). */
+export function previewPane(post: Post): HTMLElement | null {
+  const parts = previewParts(post, '확인할 글 미리보기');
+  if (!parts) return null;
+  // PC 폭: 칸이 PC 화면보다 좁으므로 1280px 로 그린 뒤 칸 폭에 맞게 줄여 보인다(시안 dir-review). 휴대폰 폭은 390px 그대로.
+  const { wrap } = parts;
+  const frame = wrap.querySelector('iframe') as HTMLIFrameElement;
+  const fit = () => {
+    // 폭 버튼은 768px 이상에서만 보인다. 휴대폰 화면에서는 줄이지 않는다.
+    const pc =
+      getComputedStyle(parts.widths).display !== 'none' &&
+      parts.widths.querySelector('[aria-pressed="true"]')?.getAttribute('data-preview-width') === '100%';
+    const room = wrap.clientWidth - 24;
+    if (!pc || room <= 0 || room >= PC_WIDTH) {
+      frame.style.cssText = '';
+      wrap.removeAttribute('data-scaled');
+      return;
+    }
+    const s = room / PC_WIDTH;
+    const height = wrap.clientHeight - 24;
+    frame.style.cssText = `flex:none;width:${PC_WIDTH}px;max-width:none;height:${Math.round(height / s)}px;transform:scale(${s});transform-origin:top left`;
+    wrap.setAttribute('data-scaled', '');
+  };
+  // 버튼 자신의 onclick(aria-pressed 바꿈)이 먼저 돈 뒤 여기로 올라오므로 바로 맞춘다.
+  parts.widths.addEventListener('click', fit);
+  new ResizeObserver(fit).observe(wrap);
+  return h(
+    'div',
+    { class: 'adm-preview-pane', 'data-preview-pane': '' },
+    h('div', { class: 'adm-preview-pane__bar' }, h('p', {}, '미리보기 — 실제 글과 같은 모양'), parts.widths),
+    parts.wrap,
+  );
 }

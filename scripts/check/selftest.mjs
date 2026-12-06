@@ -92,6 +92,10 @@ const cases = [
   { tool: 'rules', rule: 'banned-phrases', expect: 'fail', file: 'src/data/x.json', code: '{"t": "합격자 수 1위"}' },
   { tool: 'rules', rule: 'banned-phrases', expect: 'fail', file: 'dist/index.html', code: '<p>최다 합격</p>' },
   { tool: 'rules', rule: 'banned-phrases', expect: 'pass', file: 'src/components/hub/I.astro', code: '<p>내신 최상위 · 11위 → 3위</p><p>[센터 소개 한두 줄]</p>' },
+  // 목록 파일(src/lib/content-rules.ts)은 금지 문구를 담고 있어 검사에서 뺀다. 다른 파일·빌드 결과는 그대로 검사한다.
+  { tool: 'rules', rule: 'banned-phrases', expect: 'pass', file: 'src/lib/content-rules.ts', code: "// 예: 최고 · 최다\nexport const x = /최강/g;" },
+  { tool: 'rules', rule: 'banned-phrases', expect: 'fail', file: 'src/lib/admin/publish-check.ts', code: "// 최고 수준" },
+  { tool: 'rules', rule: 'banned-phrases', expect: 'fail', file: 'dist/_astro/review.js', code: 'const t="독보적";' },
 
   // ── 끝 슬래시 정책 ──
   { tool: 'rules', rule: 'trailing-slash', expect: 'fail', file: 'src/components/hub/J.astro', code: '<a href="/songdo">송도</a>' },
@@ -169,6 +173,7 @@ const ownershipCases = [
   { branch: 'AI-aca/t2-center', file: 'src/pages/[center]/stories/[no].astro', expect: 'own' },
   { branch: 'AI-aca/t2-center', file: 'src/components/posts/PostCard.astro', expect: 'shared' },
   { branch: 'AI-aca/t4-admin', file: 'src/lib/posts.ts', expect: 'shared' },
+  { branch: 'AI-aca/t4-admin', file: 'src/lib/content-rules.ts', expect: 'shared' },
   { branch: 'AI-aca/t2-center', file: 'verify/fake-data.mjs', expect: 'own' },
 ];
 let ownershipTotal = 0;

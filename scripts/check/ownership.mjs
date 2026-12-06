@@ -71,6 +71,8 @@ export const SHARED = [
   /^src\/lib\/posts(-build|-data)?\.ts$/,
   /^src\/lib\/post-body\.ts$/,
   /^src\/components\/posts\//,
+  // 금지 문구 목록 — 배포 검사(scripts/check/rules.mjs)와 관리자 화면의 공개 버튼 검사가 함께 쓴다(설계안 T9)
+  /^src\/lib\/content-rules\.ts$/,
   /^package(-lock)?\.json$/,
 ];
 

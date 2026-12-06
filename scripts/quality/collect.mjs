@@ -17,13 +17,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const FORMS_PORT = 4374;
+import { FAKE_URL } from '../../verify/fake-data.mjs';
+
+// 포트는 환경변수로 바꿀 수 있다(다른 작업공간과 함께 돌릴 때): FORMS_PORT · FAKE_SUPABASE_PORT(가짜 글 빌드 주소) 등
+const FORMS_PORT = Number(process.env.FORMS_PORT ?? 4374);
 
 const UNIT_TESTS = [
   'src/lib/__tests__/josa.test.ts',
   'src/lib/__tests__/posts.test.ts',
   'src/lib/admin/__tests__/editor.test.ts',
   'scripts/check/site-url.test.mjs',
+  'scripts/check/publish-check.test.mjs',
   'supabase/functions/rebuild-site/decide.test.ts',
 ];
 
@@ -44,8 +48,8 @@ export const STEPS = [
   { id: 'posts-e2e', cmd: ['node', '--test', 'src/components/posts/tests/posts.e2e.mjs'] },
   { id: 'center-fake', cmd: ['node', '--test', 'src/components/center/tests/fake-data.test.mjs'] },
   { id: 'hub-e2e', cmd: ['node', '--test', 'src/components/hub/tests/hub.e2e.mjs'] },
-  { id: 'admin-mock', cmd: ['node', 'src/lib/admin/__tests__/admin-mock.e2e.mjs'], env: { PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54329' } },
-  { id: 'editor-e2e', cmd: ['node', 'src/lib/admin/__tests__/editor.e2e.mjs'], env: { PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54329' } },
+  { id: 'admin-mock', cmd: ['node', 'src/lib/admin/__tests__/admin-mock.e2e.mjs'], env: { PUBLIC_SUPABASE_URL: FAKE_URL } },
+  { id: 'editor-e2e', cmd: ['node', 'src/lib/admin/__tests__/editor.e2e.mjs'], env: { PUBLIC_SUPABASE_URL: FAKE_URL } },
   { id: 'forms-e2e', cmd: ['node', '--test', 'src/components/forms/tests/forms.e2e.ts'], env: { WEIZ_BASE: `http://127.0.0.1:${FORMS_PORT}` }, server: true },
   { id: 'lighthouse', cmd: ['npm', 'run', 'lighthouse', '--', '--pages', 'routes', '--out', 'reports/quality/lighthouse'], lighthouse: true },
   { id: 'rebuild', cmd: ['npm', 'run', 'build'] },

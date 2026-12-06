@@ -6,6 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabase } from '../supabase';
 import { clear, h } from './dom';
+import { refreshNavCount } from './review-queue';
 
 export type Role = 'owner' | 'manager';
 
@@ -180,6 +181,8 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
   };
 
   setupChrome(ctx);
+  // 알림은 "관리자 화면에 들어오면 건수로 보임"까지(이메일 알림 없음): 원장님 메뉴의 확인 대기 건수.
+  if (isOwner) void refreshNavCount(supabase);
 
   if (options.ownerOnly && !isOwner) {
     showState('통합 관리자만 쓸 수 있는 화면입니다', '센터 관리자 계정으로는 열 수 없습니다.', [

@@ -89,8 +89,9 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-header
  * 올린 파일은 files 에 { path, type, bytes } 로 남고, 같은 공개 주소로 다시 읽을 수 있다.
  * reject({ table, method, body, row }): 쓰기 요청마다 불린다. 문구를 돌려주면 DB 트리거가 거절한 것처럼 그 문구로 답한다.
  * 고치기(PATCH)에 걸린 조건(updated_at 등)이 tables 의 줄과 다르면 0줄을 돌려준다(동시에 고치기 검사).
+ * filterState: 읽기(GET)에 걸린 status · is_visible 조건(eq.)으로 줄을 거른다(확인 대기 목록이 처리 뒤 줄어드는지 시험).
  */
-export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null } = {}) {
+export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false } = {}) {
   const log = [];
   let tick = 0;
   const files = new Map();
@@ -116,7 +117,9 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     log.push({ method, table, search: decodeURIComponent(url.search), body });
 
     if (method === 'HEAD') {
-      const n = counts[table] ?? 0;
+      // counts[표]: 숫자, 또는 조건(주소의 검색 부분)을 받아 건수를 돌려주는 함수(같은 표를 조건별로 셀 때)
+      const c = counts[table];
+      const n = typeof c === 'function' ? c(decodeURIComponent(url.search)) : (c ?? 0);
       return route.fulfill({ status: 200, headers: { ...CORS, 'content-range': `*/${n}` }, body: '' });
     }
     if (method !== 'GET') {
@@ -168,6 +171,12 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
 
     const idEq = url.searchParams.get('id')?.replace(/^eq\./, '');
     if (idEq && table !== 'admins') rows = rows.filter((r) => String(r.id) === idEq);
+    if (filterState) {
+      for (const col of ['status', 'is_visible']) {
+        const v = url.searchParams.get(col);
+        if (v?.startsWith('eq.')) rows = rows.filter((r) => String(r[col]) === v.slice(3));
+      }
+    }
 
     const accept = req.headers()['accept'] ?? '';
     if (accept.includes('vnd.pgrst.object')) {
@@ -231,7 +240,9 @@ function filePart(req) {
 
 /** 로그인 후 화면도 verify 와 같은 기준(axe 위반 0, 가로 스크롤 없음, 터치 44px, 입력 16px)으로 본다. */
 export async function checkScreen(page, label, width) {
-  const axe = await new AxeBuilder({ page }).analyze();
+  // 미리보기 iframe 안은 방문자 글 페이지다(npm run verify 가 따로 검사). 그 머리글·본문이 관리자 화면의 것과 겹쳐
+  // landmark-unique 로 잡히므로 iframe 은 빼고 관리자 화면만 본다.
+  const axe = await new AxeBuilder({ page }).exclude('[data-preview-frame]').analyze();
   assert.deepEqual(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`), [], `${label}: axe 위반`);
   const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
   assert.ok(scrollWidth <= width, `${label}: 가로 스크롤(문서 폭 ${scrollWidth}px)`);

@@ -1,0 +1,13 @@
+---
+/** 원장님(통합 관리자) 확인 대기 화면(docs/08 "확인 흐름" 2단계-나). 내용은 브라우저에서 로그인 확인 후 그린다. */
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+---
+
+<AdminLayout title="확인 대기" active="review" />
+
+<script>
+  import { boot } from '../../lib/admin/boot';
+  import { reviewScreen } from '../../lib/admin/screens/review';
+
+  void boot(reviewScreen, { ownerOnly: true });
+</script>

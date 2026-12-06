@@ -1,0 +1,154 @@
+/**
+ * 확인 대기 모음(원장님 화면 2단계-나, 설계안 4-3절) — 5개 센터의 확인 요청을 한 목록으로.
+ * 기준은 DB(supabase/review-flow.sql):
+ *   - 글(posts): status = 'pending'(운영실이 [확인 요청]한 글). 요청 시각 requested_at.
+ *   - 설명회 일정(events): status = 'pending'. 요청 시각 requested_at.
+ *   - 합격 실적(results): 확인 대기 상태가 없다(9단계). 운영실은 숨긴 줄(is_visible = false)만 넣을 수 있으므로
+ *     숨긴 줄 = 공개를 기다리는 줄로 본다. 요청 시각 칸이 없어 넣은 시각(created_at)을 쓴다.
+ *     누가 넣었는지 적는 칸이 없어 원장님이 숨긴 줄·내린 줄도 함께 나온다.
+ * 원장님(통합 관리자)은 RLS 로 5개 센터 전부를 읽는다. 대시보드 건수 · 메뉴 건수 · 확인 대기 목록이 같은 함수를 쓴다.
+ */
+import type { SupabaseClient } from '@supabase/supabase-js';
+import type { AdminContext } from './boot';
+import { formatDateTime, h } from './dom';
+import { POST_TYPE_LABEL, type PostType } from '../posts';
+
+export type QueueKind = PostType | 'event' | 'result';
+
+/** 거르기 칩 · 카드의 종류 이름(메뉴 이름과 같게, 설명회는 docs/08 확인 흐름 문구 "일정") */
+export const KIND_LABEL: Record<QueueKind, string> = {
+  notice: POST_TYPE_LABEL.notice,
+  story: POST_TYPE_LABEL.story,
+  admission: POST_TYPE_LABEL.admission,
+  event: '일정',
+  result: '실적',
+};
+
+export const KIND_ORDER: readonly QueueKind[] = ['notice', 'story', 'admission', 'event', 'result'];
+
+export interface QueueItem {
+  kind: QueueKind;
+  id: string;
+  centerId: string | null;
+  title: string;
+  /** 분류(센터 이야기 분류 등) 또는 일정 일시 */
+  sub: string | null;
+  /** 요청 시각(실적은 넣은 시각) */
+  at: string | null;
+  href: string;
+}
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+const POST_KINDS: readonly PostType[] = ['notice', 'story', 'admission'];
+
+export function reviewHref(kind: QueueKind, id: string | number): string {
+  const part = POST_KINDS.includes(kind as PostType) ? 'post' : kind;
+  return `/admin/review/#${part}-${id}`;
+}
+
+/** 오래된 순(기본) / 최근 순. 시각이 없으면 맨 뒤. */
+export function sortQueue(items: QueueItem[], order: 'old' | 'new' = 'old'): QueueItem[] {
+  const t = (x: QueueItem) => (x.at ? new Date(x.at).getTime() : Number.NaN);
+  return [...items].sort((a, b) => {
+    const ta = t(a);
+    const tb = t(b);
+    if (Number.isNaN(ta) || Number.isNaN(tb)) return Number.isNaN(ta) ? (Number.isNaN(tb) ? 0 : 1) : -1;
+    return order === 'old' ? ta - tb : tb - ta;
+  });
+}
+
+export interface QueueResult {
+  items: QueueItem[];
+  /** 읽지 못한 종류가 있으면 그 오류 */
+  error: { message?: string } | null;
+}
+
+/** 확인 대기 전부(5개 센터). 정렬은 오래된 순. */
+export async function loadQueue(supabase: SupabaseClient): Promise<QueueResult> {
+  const [posts, events, results] = await Promise.all([
+    supabase.from('posts').select('id,type,center_id,category,title,requested_at').eq('status', 'pending').order('requested_at', { ascending: true }),
+    supabase.from('events').select('id,title,center_id,event_at,requested_at').eq('status', 'pending').order('requested_at', { ascending: true }),
+    supabase.from('results').select('id,center_id,year,category,school,count,created_at').eq('is_visible', false).order('created_at', { ascending: true }),
+  ]);
+  const items: QueueItem[] = [];
+  for (const r of (posts.data ?? []) as Record<string, unknown>[]) {
+    const kind = POST_KINDS.includes(r.type as PostType) ? (r.type as PostType) : 'notice';
+    items.push({ kind, id: String(r.id), centerId: str(r.center_id) || null, title: str(r.title) || '(제목 없음)', sub: str(r.category) || null, at: str(r.requested_at) || null, href: reviewHref(kind, String(r.id)) });
+  }
+  for (const r of (events.data ?? []) as Record<string, unknown>[]) {
+    items.push({ kind: 'event', id: String(r.id), centerId: str(r.center_id) || null, title: str(r.title) || '(제목 없음)', sub: str(r.event_at) ? formatDateTime(str(r.event_at)) : null, at: str(r.requested_at) || null, href: reviewHref('event', String(r.id)) });
+  }
+  for (const r of (results.data ?? []) as Record<string, unknown>[]) {
+    items.push({ kind: 'result', id: String(r.id), centerId: str(r.center_id) || null, title: resultTitle(r), sub: null, at: str(r.created_at) || null, href: reviewHref('result', String(r.id)) });
+  }
+  return { items: sortQueue(items), error: posts.error ?? events.error ?? results.error ?? null };
+}
+
+/** 실적 한 줄의 이름: 연도 · 카테고리 · 학교 · 인원 */
+export function resultTitle(r: Record<string, unknown>): string {
+  return [typeof r.year === 'number' ? String(r.year) : '', str(r.category), str(r.school), typeof r.count === 'number' ? `${r.count}명` : ''].filter(Boolean).join(' · ');
+}
+
+const head = (supabase: SupabaseClient, table: string) => supabase.from(table).select('id', { count: 'exact', head: true });
+const n = (r: { count: number | null; error: unknown }): number | null => (r.error || r.count === null ? null : r.count);
+
+/** 확인 대기 건수(메뉴 건수). 못 읽으면 null. */
+export async function queueCount(supabase: SupabaseClient): Promise<number | null> {
+  const [p, e, r] = await Promise.all([
+    head(supabase, 'posts').eq('status', 'pending'),
+    head(supabase, 'events').eq('status', 'pending'),
+    head(supabase, 'results').eq('is_visible', false),
+  ]);
+  const all = [n(p), n(e), n(r)];
+  return all.some((x) => x === null) ? null : all.reduce<number>((s, x) => s + (x ?? 0), 0);
+}
+
+/**
+ * 운영실 대시보드: 자기 센터의 확인 대기 · 돌려보냄 건수.
+ * 확인 대기 = 글·일정 pending + 숨긴 실적 줄, 돌려보냄 = 글·일정 중 돌려보낸 사유가 남은 임시저장(다시 요청하면 DB 가 사유를 지운다).
+ */
+export async function centerReviewCounts(supabase: SupabaseClient, centerId: string): Promise<{ pending: number | null; returned: number | null }> {
+  const [pp, ep, rp, pr, er] = await Promise.all([
+    head(supabase, 'posts').eq('center_id', centerId).eq('status', 'pending'),
+    head(supabase, 'events').eq('center_id', centerId).eq('status', 'pending'),
+    head(supabase, 'results').eq('center_id', centerId).eq('is_visible', false),
+    head(supabase, 'posts').eq('center_id', centerId).eq('status', 'draft').not('return_reason', 'is', null),
+    head(supabase, 'events').eq('center_id', centerId).eq('status', 'draft').not('return_reason', 'is', null),
+  ]);
+  const sum = (...xs: (number | null)[]) => (xs.some((x) => x === null) ? null : xs.reduce<number>((s, x) => s + (x ?? 0), 0));
+  return { pending: sum(n(pp), n(ep), n(rp)), returned: sum(n(pr), n(er)) };
+}
+
+/** 메뉴의 "확인 대기" 옆 건수를 채운다(원장님만). 처리 뒤 다시 부른다. */
+export async function refreshNavCount(supabase: SupabaseClient): Promise<void> {
+  const badge = document.querySelector<HTMLElement>('[data-review-count]');
+  if (!badge) return;
+  const count = await queueCount(supabase);
+  if (count === null) {
+    badge.hidden = true;
+    return;
+  }
+  badge.replaceChildren(String(count), h('span', { class: 'sr-only' }, '건'));
+  badge.hidden = false;
+}
+
+/** 목록 카드(시안 dir-queue): 센터 · 종류 · 분류 / 제목 / "… 요청 · 운영실" / [열어 보기] */
+export function queueCard(item: QueueItem, ctx: AdminContext): HTMLElement {
+  const when = item.at ? formatDateTime(item.at) : '';
+  const meta = item.kind === 'result' ? (when ? `${when} 입력` : '') : [when ? `${when} 요청` : '', '운영실'].filter(Boolean).join(' · ');
+  return h(
+    'li',
+    { class: 'adm-card adm-q-card', 'data-queue-item': `${item.kind}-${item.id}`, 'data-kind': item.kind },
+    h(
+      'p',
+      { class: 'adm-badges' },
+      h('span', { class: 'adm-badge' }, ctx.centerName(item.centerId)),
+      h('span', { class: 'adm-badge' }, KIND_LABEL[item.kind]),
+      item.kind !== 'event' && item.sub ? h('span', { class: 'adm-badge' }, item.sub) : null,
+    ),
+    h('p', { class: 'adm-card__title' }, item.title),
+    item.kind === 'event' && item.sub ? h('p', { class: 'adm-card__meta' }, item.sub) : null,
+    meta ? h('p', { class: 'adm-card__meta' }, meta) : null,
+    h('div', { class: 'adm-card__actions' }, h('a', { class: 'adm-btn adm-btn--small', href: item.href }, '열어 보기')),
+  );
+}

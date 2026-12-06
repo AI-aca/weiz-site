@@ -12,9 +12,10 @@
 import type { AdminContext } from './boot';
 import { clear, errorText, formatDateTime, fromKstInput, h, notice, toKstInput, toast, uid } from './dom';
 import type { Option } from './labels';
+import { centerPhones, confirmGate, hitLine, publishCheck, verdictText, type CheckField } from './publish-check';
+import { updateRowIfSame } from './save';
 import {
   ACTION_LABEL,
-  CONFLICT_TEXT,
   EVENT_TEXT,
   REASON_MAX,
   RULE_TEXT,
@@ -78,10 +79,10 @@ export interface ResourceConfig {
   review?: 'events' | 'results';
 }
 
-/** 고칠 때 "읽은 값 그대로인지" 조건으로 거는 칸에서 뺄 것: 긴 글(주소 길이) · 묶음 값 */
-const SKIP_MATCH = new Set(['id', 'body']);
-
 const DEFAULT_PAGE = 20;
+
+/** 확인 대기 화면(screens/review.ts)의 [고쳐서 공개]로 열렸는가. 처리 뒤 확인 대기 목록으로 돌아간다. */
+const fromReview = (): boolean => new URLSearchParams(location.search).get('from') === 'review';
 
 export function mountResource(body: HTMLElement, ctx: AdminContext, config: ResourceConfig): void {
   const pageSize = config.pageSize ?? DEFAULT_PAGE;
@@ -246,21 +247,31 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
    * 고치기: 읽은 값 그대로일 때만(본문 제외 모든 칸을 조건으로) 저장한다. 0줄이 바뀌면 그 사이 다른 곳에서 바뀐 것이다.
    * 실제로 바뀐 줄 수를 알려고 id 만 돌려받는다.
    */
-  async function updateRow(row: Row, values: Record<string, unknown>): Promise<{ message?: string; code?: string } | null> {
-    let q = ctx.supabase.from(config.table).update(values).eq('id', row.id);
-    for (const [k, v] of Object.entries(row)) {
-      if (SKIP_MATCH.has(k)) continue;
-      if (v === null || v === undefined) q = q.is(k, null);
-      else if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') q = q.eq(k, v);
-    }
-    const { data, error } = await q.select('id');
-    if (error) return error;
-    if (!Array.isArray(data) || data.length === 0) return { message: CONFLICT_TEXT };
-    return null;
+  function updateRow(row: Row, values: Record<string, unknown>): Promise<{ message?: string; code?: string } | null> {
+    return updateRowIfSame(ctx.supabase, config.table, row, values);
+  }
+
+  /**
+   * 공개 버튼 자동 검사(publish-check.ts): 글자 칸(설명회: 제목 · 장소 · 내용 / 실적: 카테고리 · 학교).
+   * 걸리면 공개하지 않을 이유 문구(걸린 칸 · 문장 · 이유), 통과면 null.
+   * 대괄호 글자만 걸렸으면 같은 줄(scope)을 같은 내용으로 한 번 더 누를 때 통과.
+   */
+  const gate = confirmGate();
+  async function blockedBy(values: Record<string, unknown>, scope: string): Promise<string | null> {
+    const fields: CheckField[] = config.fields
+      .filter((f) => f.type === 'text' || f.type === 'textarea')
+      .map((f) => ({ label: f.label, text: typeof values[f.name] === 'string' ? (values[f.name] as string) : null }));
+    const hits = publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase) });
+    return gate.pass(hits, scope) ? null : `${verdictText(hits)} ${hits.map(hitLine).join(' / ')}`;
   }
 
   async function toggleVisible(row: Row, next: boolean): Promise<void> {
     if (!next && !window.confirm('내릴까요? 방문자 화면에서 빠집니다.')) return;
+    const blocked = next ? await blockedBy(row, `list-${String(row.id)}`) : null;
+    if (blocked) {
+      toast(blocked, 'error');
+      return;
+    }
     const error = await updateRow(row, { is_visible: next });
     if (error) {
       toast(errorText(error), 'error');
@@ -468,7 +479,13 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
         )
       : resPlan && locked
         ? [h('button', { type: 'button', class: 'adm-btn', 'data-action': 'unpublish', onclick: () => void unpublishResult() }, ACTION_LABEL.unpublish)]
-        : [saveBtn];
+        : resPlan && ctx.isOwner && row && row.is_visible !== true
+          ? // 원장님: 숨긴 줄(운영실이 넣은 줄)은 고친 뒤 바로 공개할 수 있다(확인 대기 화면의 [고쳐서 공개]).
+            [
+              saveBtn,
+              h('button', { type: 'button', class: 'adm-btn', 'data-action': 'fix-publish', onclick: () => void fixPublishResult() }, ACTION_LABEL['fix-publish']),
+            ]
+          : [saveBtn];
     const canDelete = evPlan ? evPlan.canDelete : resPlan ? resPlan.canDelete : !isNew;
     const deleteNote = evPlan?.deleteNote ?? resPlan?.deleteNote ?? null;
     const footer = h(
@@ -531,6 +548,10 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     async function finish(message: string): Promise<void> {
       dialog.close();
       toast(message);
+      if (fromReview()) {
+        location.assign('/admin/review/');
+        return;
+      }
       await load(true);
     }
 
@@ -577,9 +598,28 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
         busy(true);
         values = statusPayload(action, why);
       }
+      // 공개 · 고쳐서 공개: 저장 전 자동 검사(내용과 함께 보내면 보낼 내용, 상태만 바꾸면 지금 줄의 내용)
+      if (nextStatus(action) === 'published') {
+        const blocked = await blockedBy(sendsContent(action, evPlan.status) ? values : (row ?? values), `edit-${String(row?.id ?? 'new')}`);
+        if (blocked) return fail(blocked);
+      }
       const error = isNew ? (await ctx.supabase.from(config.table).insert(values)).error : await updateRow(row, values);
       if (error) return fail(errorText(error));
       await finish(DONE[action] ?? '저장했습니다.');
+    }
+
+    /** 실적 고쳐서 공개(원장님, 숨긴 줄): 칸 값 + is_visible = true. 저장 전 자동 검사. */
+    async function fixPublishResult(): Promise<void> {
+      if (!row) return;
+      errorBox.hidden = true;
+      busy(true);
+      const payload = await collect();
+      if (!payload) return;
+      const blocked = await blockedBy(payload, `edit-${String(row.id)}`);
+      if (blocked) return fail(blocked);
+      const error = await updateRow(row, { ...payload, is_visible: true });
+      if (error) return fail(errorText(error));
+      await finish('고쳐서 공개했습니다.');
     }
 
     async function unpublishResult(): Promise<void> {
@@ -599,5 +639,17 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     }
   }
 
-  void load(true);
+  /** 주소 #edit-{id}: 그 줄의 편집 대화상자를 연다(확인 대기 화면의 [고쳐서 공개]에서 온다). */
+  async function openFromHash(): Promise<void> {
+    const m = /^#edit-([\w-]+)$/.exec(location.hash);
+    if (!m) return;
+    const { data, error } = await ctx.supabase.from(config.table).select('*').eq('id', m[1]).maybeSingle();
+    if (error || !data) {
+      toast(error ? errorText(error) : '찾을 수 없습니다. 이미 지워졌을 수 있습니다.', 'error');
+      return;
+    }
+    openEditor(data as Row);
+  }
+
+  void load(true).then(openFromHash);
 }
