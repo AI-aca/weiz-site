@@ -9,6 +9,7 @@
  * 판정 원칙: 결과의 사실은 입력에 있어야 한다. 입력은 글자 또는 객체(값을 모두 이어 붙여 본다).
  * 같은 뜻의 다른 표기(2026.12.5 / 12월 5일 / 12/5, 오후 3시 / 15:00, 중학교 2학년 / 중2)는 같은 값으로 바꿔 비교한다.
  */
+import { phoneKey, phonePattern } from '../../src/lib/privacy-patterns.ts';
 
 /** 객체·배열 입력을 대조용 글자로 */
 export function flatten(input) {
@@ -46,7 +47,7 @@ export function extractFacts(source) {
   };
 
   // 전화번호
-  take(/(?<!\d)(0\d{1,2})[-.\s]?(\d{3,4})[-.\s]?(\d{4})(?!\d)/g, (m) => facts.phones.push({ kind: 'phone', key: `${m[1]}-${m[2]}-${m[3]}`, text: m[0] }));
+  take(phonePattern(), (m) => facts.phones.push({ kind: 'phone', key: phoneKey(m), text: m[0] }));
 
   // 날짜: 2026-12-05 · 2026.12.5 · 2026년 12월 5일 · 2026/12/05
   take(/(?<!\d)(20\d{2})\s*(?:[.\-/]|년)\s*(\d{1,2})\s*(?:[.\-/]|월)\s*(\d{1,2})\s*일?(?:\s*\([월화수목금토일]\))?(?!\d)/g, (m) =>

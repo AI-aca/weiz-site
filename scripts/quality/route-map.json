@@ -162,7 +162,8 @@
         { "run": "editor-e2e", "test": "권한별 선택지:" },
         { "run": "admin-mock", "test": "확인 흐름 " },
         { "run": "admin-mock", "test": "동시에 고치기: 읽은 뒤" },
-        { "run": "admin-mock", "test": "원장님 글:" }
+        { "run": "admin-mock", "test": "원장님 글:" },
+        { "run": "admin-mock", "test": "저장 길 글(원장님):" }
       ]
     },
     "admin-stories": {
@@ -188,7 +189,8 @@
         { "run": "admin-mock", "test": "설명회 관리(통합 관리자):" },
         { "run": "admin-mock", "test": "설명회 확인 흐름:" },
         { "run": "admin-mock", "test": "동시에 고치기 설명회:" },
-        { "run": "admin-mock", "test": "운영실 설명회 지우기:" }
+        { "run": "admin-mock", "test": "운영실 설명회 지우기:" },
+        { "run": "admin-mock", "test": "저장 길 설명회(원장님):" }
       ]
     },
     "admin-results": {
@@ -198,7 +200,9 @@
         { "run": "admin-mock", "test": "합격 실적 관리 1440px:" },
         { "run": "admin-mock", "test": "합격 실적 관리(통합 관리자):" },
         { "run": "admin-mock", "test": "합격 실적 확인 흐름" },
-        { "run": "admin-mock", "test": "동시에 고치기 실적:" }
+        { "run": "admin-mock", "test": "동시에 고치기 실적:" },
+        { "run": "admin-mock", "test": "저장 길 실적 [저장]" },
+        { "run": "admin-mock", "test": "저장 길 실적 [고쳐서 공개]" }
       ]
     },
     "admin-review": {
@@ -208,6 +212,8 @@
         { "run": "admin-mock", "test": "확인 대기 1440px" },
         { "run": "admin-mock", "test": "확인 대기 원장님:" },
         { "run": "admin-mock", "test": "공개 버튼 자동 검사" },
+        { "run": "admin-mock", "test": "저장 길 확인 대기 화면" },
+        { "run": "admin-mock", "test": "360px 고정 버튼 줄:" },
         { "run": "admin-mock", "test": "운영실 대시보드" }
       ]
     },

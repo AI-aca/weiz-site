@@ -26,19 +26,20 @@ const WIDTHS = [
 ] as const;
 
 /** iframe + 폭 바꾸기 버튼(휴대폰 폭 / PC 폭). post.center_id 가 정해지지 않은 센터 글이면 null(주소를 정할 수 없음). */
-function previewParts(post: Post, title: string): { wrap: HTMLElement; widths: HTMLElement } | null {
+function previewParts(post: Post, title: string, start: number = WIDTHS.length - 1): { wrap: HTMLElement; widths: HTMLElement } | null {
   if (post.type === 'story' && !post.center_id) return null;
   window.__weizPostPreview = post;
   const src = `${listPath(post.type, post.center_id)}view/?preview=1`;
   const frame = h('iframe', { class: 'adm-preview-frame', src, title, 'data-preview-frame': '' });
   const wrap = h('div', { class: 'adm-preview-wrap' }, frame);
+  wrap.style.setProperty('--preview-w', WIDTHS[start].value);
   const widthButtons = WIDTHS.map((w, i) =>
     h(
       'button',
       {
         type: 'button',
         class: 'adm-btn adm-btn--small',
-        'aria-pressed': String(i === WIDTHS.length - 1),
+        'aria-pressed': String(i === start),
         'data-preview-width': w.value,
         onclick: (e: Event) => {
           wrap.style.setProperty('--preview-w', w.value);
@@ -85,7 +86,8 @@ export function openPreview(post: Post, opener: HTMLElement): HTMLDialogElement 
 
 /** 화면 안에 놓는 미리보기 칸(시안 dir-review: "미리보기 — 실제 글과 같은 모양" + 휴대폰 폭 / PC 폭). */
 export function previewPane(post: Post): HTMLElement | null {
-  const parts = previewParts(post, '확인할 글 미리보기');
+  // 처음은 휴대폰 폭(실제 크기). PC 폭은 칸에 맞춰 약 55%로 줄어 본문 글자를 읽기 어렵다. 방문자 대부분이 휴대폰이다.
+  const parts = previewParts(post, '확인할 글 미리보기', 0);
   if (!parts) return null;
   // PC 폭: 칸이 PC 화면보다 좁으므로 1280px 로 그린 뒤 칸 폭에 맞게 줄여 보인다(시안 dir-review). 휴대폰 폭은 390px 그대로.
   const { wrap } = parts;

@@ -73,6 +73,8 @@ export const SHARED = [
   /^src\/components\/posts\//,
   // 금지 문구 목록 — 배포 검사(scripts/check/rules.mjs)와 관리자 화면의 공개 버튼 검사가 함께 쓴다(설계안 T9)
   /^src\/lib\/content-rules\.ts$/,
+  // 개인정보 모양(전화번호 · 이메일 · 주민번호) — 관리자 공개 버튼 검사와 품질 채점(facts · post-score)이 함께 쓴다
+  /^src\/lib\/privacy-patterns\.ts$/,
   /^package(-lock)?\.json$/,
 ];
 

@@ -716,8 +716,10 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       ),
     ];
     actions.replaceChildren(...buttons);
-    const bar = h('div', { class: 'adm-post-actions', 'data-post-actions': '' }, errorBox, actions, autosave);
-    form.append(bar);
+    // 아래 고정 줄에는 버튼만 둔다. 오류 · 확인 문구와 자동 보관 표시는 고정 줄 바로 위(본문 흐름)에 두어 휴대폰에서 고정 줄이 커지지 않게 한다.
+    const notes = h('div', { class: 'adm-post-notes', 'data-post-notes': '' }, errorBox, autosave);
+    const bar = h('div', { class: 'adm-post-actions', 'data-post-actions': '' }, actions);
+    form.append(notes, bar);
     if (row && (plan.canDelete || plan.deleteNote)) {
       form.append(
         h(
@@ -817,6 +819,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         // 아래 고정 버튼 줄에 가리지 않게 칸을 화면 가운데로 옮긴 뒤 초점을 준다(예: 맨 아래의 돌려보낼 때 사유 칸).
         focus.focus({ preventScroll: true });
         focus.scrollIntoView({ block: 'center' });
+      } else {
+        errorBox.scrollIntoView({ block: 'center' });
       }
     };
 
@@ -864,9 +868,9 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       const hits = publishCheck(postCheckFields(content), { allowPhones: await centerPhones(ctx.supabase) });
       if (gate.pass(hits)) return false;
       const report = h('div', { class: 'adm-check-report', 'data-check-report': '' }, h('p', { class: 'adm-check-report__t' }, '자동 검사'), checkList(hits));
-      bar.before(report);
+      notes.before(report);
+      // 문구(버튼 바로 위)로 스크롤한다. 걸린 문장 목록은 그 바로 위에 붙어 있다.
       fail(verdictText(hits));
-      report.scrollIntoView({ block: 'center' });
       return true;
     }
 
