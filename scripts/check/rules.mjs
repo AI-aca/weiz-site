@@ -235,6 +235,29 @@ export const rules = [
       return findings;
     },
   },
+  {
+    // supabase/review-flow.sql 묶음 C: 방문자(anon)는 posts 를 칸 단위로만 읽는다(돌려보낸 사유 등 내부 칸 제외).
+    id: 'posts-select-star',
+    scope: 'src',
+    applies: (f) =>
+      f.startsWith('src/') &&
+      CODE_EXT.test(f) &&
+      !/^src\/(lib|components|pages)\/admin\//.test(f),
+    check(_file, text) {
+      const findings = [];
+      // from('posts') 뒤 select('*'), select('*, …'), select() — 사이 줄바꿈·공백 허용
+      const re = /\.from\(\s*(['"`])posts\1\s*\)\s*\.select\(\s*(?:(['"`])\s*\*[^'"`]*\2\s*)?\)/g;
+      let m;
+      while ((m = re.exec(text))) {
+        findings.push({
+          line: lineOf(text, m.index),
+          message:
+            '방문자 코드에서 posts 를 칸 지정 없이(select("*") 또는 select()) 읽습니다. 방문자는 posts 의 공개용 칸만 읽을 수 있어(supabase/review-flow.sql 묶음 C, docs/07) 권한 오류(42501)로 글이 안 보입니다. src/lib/posts.ts 의 POST_COLUMNS · POST_LIST_COLUMNS 처럼 칸을 적어 읽으세요.',
+        });
+      }
+      return findings;
+    },
+  },
 ];
 
 // ── 금지 문구 ─────────────────────────────────────────────
