@@ -631,6 +631,112 @@ const { title, active, bare = false } = Astro.props;
     }
   }
 
+  /* 학급개설안내 반 목록(editor/classes.ts): 360px 은 칸을 세로로, 768px 이상은 두 칸씩 */
+  .adm-classes {
+    display: grid;
+    gap: 12px;
+    margin: 12px 0;
+    list-style: none;
+  }
+
+  .adm-class__set {
+    min-width: 0;
+    margin: 0;
+    padding: 12px;
+    border: 1px solid var(--c-line);
+    border-top: 2px solid var(--c-ink);
+    background: var(--c-surface);
+  }
+
+  .adm-class__set > legend {
+    padding: 0 4px;
+    font-weight: 600;
+    color: var(--c-ink);
+  }
+
+  .adm-class__grid {
+    display: grid;
+    gap: 0 12px;
+  }
+
+  .adm-class__times {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .adm-class-days {
+    min-width: 0;
+    margin: 0 0 16px;
+    padding: 0;
+    border: 0;
+  }
+
+  .adm-class-days > legend {
+    margin-bottom: 6px;
+    padding: 0;
+    font-weight: 500;
+  }
+
+  .adm-days {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .adm-day {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: var(--tap);
+    min-height: var(--tap);
+    padding: 0 10px;
+    border: 1px solid var(--c-line);
+    cursor: pointer;
+  }
+
+  .adm-day:has(:checked) {
+    border-color: var(--c-ink);
+    background: var(--c-bg-alt);
+  }
+
+  .adm-class__tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .adm-class-problems[data-state='bad'] {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-left: 3px solid var(--c-accent);
+    background: var(--c-bg);
+    font-size: 14px;
+    line-height: 1.6;
+  }
+
+  .adm-class-problems ul {
+    margin-top: 4px;
+    padding-left: 20px;
+  }
+
+  .adm-class-problems__t {
+    font-weight: 500;
+    color: var(--c-ink);
+  }
+
+  @media (min-width: 768px) {
+    .adm-class__grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .adm-class-days,
+    .adm-class-field--desc {
+      grid-column: 1 / -1;
+    }
+  }
+
   /* 사진 여러 장(editor/photos.ts) */
   .adm-photos {
     display: grid;

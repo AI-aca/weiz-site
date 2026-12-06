@@ -7,6 +7,7 @@
  *   - supabase/posts.sql        posts_touch(updated_at · published_at), posts_consent_check, posts_write(can_manage)
  *   - supabase/schema.sql       can_manage(통합 관리자 전부, 센터 관리자는 자기 센터), events_write · results_write
  *   - review-flow.sql           posts/events_return_reason_len(1~300자)
+ *   - review-flow.sql 묶음 B    posts_template_lock(틀은 만든 뒤 바꿀 수 없음) · posts_template_type_check(틀 ↔ 영역) · posts_template_data_check(객체)
  * 흉내 내지 않는 것: auth.uid() 로 적는 *_by · author_id 칸(가짜 사용자 id 를 그대로 적음), 그 밖의 표(posts · events · results 만).
  */
 
@@ -129,6 +130,16 @@ export function dbWrite({ table, op, admin, old, values, now }) {
     else saved = reviewGuard(table, op, isOwner, old, row, now);
     if (saved) {
       if (table === 'posts') {
+        // posts_template_lock: before update of template — 보낸 값에 template 이 있고 옛 값과 다르면 거절(원장님 포함)
+        if (op === 'UPDATE' && Object.hasOwn(values, 'template') && norm(values.template) !== norm(old.template)) deny('글 틀은 만든 뒤 바꿀 수 없습니다.');
+        const tpl = saved.template ?? null;
+        const NOTICE_T = ['newsletter', 'class_open', 'event_notice', 'general_notice'];
+        const STORY_T = ['result_news', 'admission_story', 'class_look', 'study_note'];
+        if (tpl !== null && !((NOTICE_T.includes(tpl) && saved.type === 'notice') || (STORY_T.includes(tpl) && saved.type === 'story'))) {
+          check('new row for relation "posts" violates check constraint "posts_template_type_check"');
+        }
+        const td = saved.template_data ?? null;
+        if (td !== null && (typeof td !== 'object' || Array.isArray(td))) check('new row for relation "posts" violates check constraint "posts_template_data_check"');
         saved.updated_at = now; // posts_touch
         if (saved.status === 'published' && !saved.published_at) saved.published_at = now;
         if (saved.status === 'published' && saved.category === '내신 우수자' && saved.consent_confirmed !== true) {

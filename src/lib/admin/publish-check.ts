@@ -15,6 +15,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { findBanned } from '../content-rules.ts';
+import { isTemplateCode, templateTexts } from '../post-template.ts';
 import { emailPattern, phoneKey, phonePattern, rrnPattern } from '../privacy-patterns.ts';
 import { h } from './dom.ts';
 
@@ -159,21 +160,28 @@ export function publishCheck(fields: CheckField[], options: CheckOptions = {}): 
   return hits;
 }
 
-/** 글(posts)에서 방문자에게 보이는 글자 칸: 제목 · 요약 · 본문 · 사진 설명 · 첨부 이름 */
+/**
+ * 글(posts)에서 방문자에게 보이는 글자 칸: 제목 · 요약 · 본문 · 사진 설명 · 첨부 이름 + 틀 자료 안의 글자
+ * (학급개설안내의 반 이름 · 한 줄 설명 · 과목 · 학년, src/lib/post-template.ts templateTexts).
+ */
 export function postCheckFields(p: {
   title?: unknown;
   summary?: unknown;
   body?: unknown;
   images?: readonly { alt?: string }[];
   attachments?: readonly { name?: string }[];
+  template?: unknown;
+  template_data?: unknown;
 }): CheckField[] {
   const str = (v: unknown) => (typeof v === 'string' ? v : null);
+  const template = isTemplateCode(p.template) ? p.template : null;
   return [
     { label: '제목', text: str(p.title) },
     { label: '요약', text: str(p.summary) },
     { label: '본문', text: str(p.body) },
     { label: '사진 설명', text: (p.images ?? []).map((i) => i.alt ?? '').filter(Boolean).join('\n') },
     { label: '첨부 이름', text: (p.attachments ?? []).map((f) => f.name ?? '').filter(Boolean).join('\n') },
+    ...templateTexts({ template, template_data: p.template_data ?? null }),
   ];
 }
 
