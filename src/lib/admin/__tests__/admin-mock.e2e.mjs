@@ -515,7 +515,7 @@ async function main() {
       await page2.goto(`${BASE}/admin/notices/#edit-12`);
       await page2.getByLabel('제목').fill('가짜 시험: 원장님이 고친 제목');
       await page2.getByRole('button', { name: '공개', exact: true }).click();
-      assert.equal(await page2.locator('[data-post-error]').textContent(), '고친 내용이 있습니다. [고쳐서 공개]을 누르세요.');
+      assert.equal(await page2.locator('[data-post-error]').textContent(), '고친 내용이 있습니다. [고쳐서 공개]를 누르세요.');
       assert.equal(log2.filter((l) => l.method === 'PATCH').length, 0);
       await page2.getByRole('button', { name: '고쳐서 공개' }).click();
       await page2.getByText('고쳐서 공개했습니다.').waitFor();
@@ -547,13 +547,18 @@ async function main() {
       assert.equal(await page.getByLabel('제목').inputValue(), '[가짜] 내가 고친 제목', '쓰던 내용이 사라졌습니다');
       assert.equal(log.filter((l) => l.method === 'PATCH').length, 1);
 
+      // 실제로 일어나는 DB 거절: 운영실이 임시저장 글을 연 사이 다른 기기에서 확인 요청 → [지우기](조건 없음)를 DB 트리거가 거절
       const page2 = await newPage(360);
-      const reject = ({ table, body }) => (table === 'posts' && body?.status === 'pending' ? '확인 대기 중인 글은 고칠 수 없습니다. 요청을 취소한 뒤 고치세요.' : null);
-      await mock(page2, ref, { admin: MANAGER, tables: { posts: REVIEW_ROWS() }, reject });
+      const rows2 = REVIEW_ROWS();
+      const log2 = await mock(page2, ref, { admin: MANAGER, tables: { posts: rows2 } });
       await page2.goto(`${BASE}/admin/notices/#edit-11`);
-      await page2.getByRole('button', { name: '확인 요청' }).click();
-      await page2.getByText('확인 대기 중인 글은 고칠 수 없습니다. 요청을 취소한 뒤 고치세요.', { exact: false }).waitFor();
+      await page2.getByRole('button', { name: '지우기' }).waitFor();
+      Object.assign(rows2[0], { status: 'pending', requested_at: '2026-12-06T09:30:00Z', updated_at: '2026-12-06T09:30:00Z' });
+      await page2.getByRole('button', { name: '지우기' }).click();
+      await page2.getByText('확인 대기 중이거나 공개된 적이 있는 글은 원장님만 지울 수 있습니다.', { exact: false }).waitFor();
       assert.equal(await page2.getByText('권한이 없습니다').count(), 0, 'DB 문구 대신 일반 문구가 나왔습니다');
+      assert.equal(rows2.length, 4, '거절됐는데 줄이 지워졌습니다');
+      assert.equal(log2.filter((l) => l.method === 'DELETE').length, 1);
     });
 
     await scenario('설명회 확인 흐름: 운영실 확인 대기 일정은 잠김 · 요청 취소(상태만) / 원장님 돌려보내기(사유) · 공개', async () => {
@@ -609,6 +614,140 @@ async function main() {
       await page.locator('[data-row-id="res-b"]').getByRole('button', { name: '내리기' }).click();
       await page.getByText('내렸습니다.', { exact: false }).waitFor();
       assert.deepEqual(log.filter((l) => l.method === 'PATCH').pop().body, { is_visible: false });
+    });
+
+    // ── 동시에 고치기(설명회 · 실적): 읽은 뒤 다른 곳에서 값이 바뀌면 덮어쓰지 않고 알림(본문만 바뀐 경우 · 긴 본문 포함) ──
+    const CONFLICT = '다른 곳에서 먼저 바뀌었습니다. 덮어쓰지 않았습니다. 다시 열어 확인하세요.';
+    const evRow = (extra = {}) => ({ id: 'ev-c', center_id: 'songdo', title: '[가짜] 동시 일정', event_at: '2099-05-01T05:00:00Z', location: '[가짜] 2층', capacity: 10, body: '[가짜] 처음 내용', is_visible: false, status: 'draft', published_at: null, requested_at: null, reviewed_at: null, return_reason: null, ...extra });
+    const LONG = `가짜 시험 긴 내용입니다. ${'설명회 안내 문장입니다. '.repeat(30)}`;
+    for (const [label, start, change] of [
+      ['본문(짧음)만 바뀜', {}, { body: '[가짜] 다른 사람이 고친 내용' }],
+      ['본문(긴 글)만 바뀜', { body: LONG }, { body: `${LONG} 덧붙임` }],
+      ['장소가 바뀜', {}, { location: '[가짜] 3층' }],
+    ]) {
+      await scenario(`동시에 고치기 설명회: ${label} → 덮어쓰지 않고 알림, 쓰던 값은 남음`, async () => {
+        const page = await newPage(360);
+        const rows = [evRow(start)];
+        const log = await mock(page, ref, { admin: MANAGER, tables: { events: rows } });
+        await page.goto(`${BASE}/admin/events/`);
+        await page.locator('[data-row-id="ev-c"]').getByRole('button', { name: '수정' }).click();
+        const dialog = page.locator('dialog[open]');
+        await dialog.getByLabel('제목').fill('[가짜] 내가 고친 제목');
+        Object.assign(rows[0], change); // 다른 기기에서 먼저 저장
+        const before = JSON.stringify(rows[0]);
+        await dialog.getByRole('button', { name: '임시저장' }).click();
+        await dialog.getByText(CONFLICT).waitFor();
+        assert.equal(JSON.stringify(rows[0]), before, '다른 사람이 고친 값을 덮어썼습니다');
+        assert.equal(await dialog.getByLabel('제목').inputValue(), '[가짜] 내가 고친 제목', '쓰던 값이 사라졌습니다');
+        const patch = log.filter((l) => l.method === 'PATCH');
+        if (start.body === LONG) {
+          // 긴 본문: 주소에 넣지 않고 저장 직전에 다시 읽어 비교 → 고치기 요청을 보내지 않음
+          assert.equal(patch.length, 0, '긴 본문이 바뀌었는데 고치기 요청이 갔습니다');
+          assert.ok(log.some((l) => l.method === 'GET' && l.table === 'events' && l.search.includes('select=body') && l.search.includes('id=eq.ev-c')), '다시 읽기가 없습니다');
+        } else {
+          assert.equal(patch.length, 1);
+          assert.ok(patch[0].search.includes('body=eq.'), `짧은 본문이 조건에 없습니다: ${patch[0].search}`);
+        }
+      });
+    }
+
+    await scenario('동시에 고치기 설명회: 긴 본문이 그대로면 저장(본문은 조건 주소에 넣지 않음)', async () => {
+      const page = await newPage(360);
+      const rows = [evRow({ body: LONG })];
+      const log = await mock(page, ref, { admin: MANAGER, tables: { events: rows } });
+      await page.goto(`${BASE}/admin/events/`);
+      await page.locator('[data-row-id="ev-c"]').getByRole('button', { name: '수정' }).click();
+      const dialog = page.locator('dialog[open]');
+      await dialog.getByLabel('제목').fill('[가짜] 내가 고친 제목');
+      await dialog.getByRole('button', { name: '임시저장' }).click();
+      await page.getByText('임시저장했습니다.', { exact: false }).waitFor();
+      const patch = log.filter((l) => l.method === 'PATCH').pop();
+      assert.equal(patch.body.title, '[가짜] 내가 고친 제목');
+      assert.ok(!patch.search.includes('body='), '긴 본문이 주소에 들어갔습니다');
+      assert.ok(patch.search.includes('location=eq.'), patch.search);
+      assert.equal(rows[0].title, '[가짜] 내가 고친 제목');
+    });
+
+    await scenario('동시에 고치기 실적: 숨긴 줄을 연 사이 인원이 바뀌면 덮어쓰지 않고 알림', async () => {
+      const page = await newPage(360);
+      const rows = [{ id: 'res-c', center_id: 'songdo', year: 2026, category: '과학고', school: null, count: 2, is_visible: false, created_at: '2026-11-01T00:00:00Z' }];
+      const log = await mock(page, ref, { admin: MANAGER, tables: { results: rows } });
+      await page.goto(`${BASE}/admin/results/`);
+      await page.locator('[data-row-id="res-c"]').getByRole('button', { name: '수정' }).click();
+      const dialog = page.locator('dialog[open]');
+      await dialog.getByLabel('카테고리').fill('영재학교');
+      rows[0].count = 4;
+      await dialog.getByRole('button', { name: '저장' }).click();
+      await dialog.getByText(CONFLICT).waitFor();
+      assert.equal(rows[0].category, '과학고', '덮어썼습니다');
+      assert.equal(rows[0].count, 4);
+      assert.ok(log.filter((l) => l.method === 'PATCH').pop().search.includes('count=eq.2'));
+    });
+
+    await scenario('원장님 글: 공개 글 [내리기](상태만) · [고쳐서 공개](확인 기록 칸 없음) · [지우기]', async () => {
+      const page = await newPage(360);
+      const rows = REVIEW_ROWS();
+      const log = await mock(page, ref, { admin: OWNER, tables: { posts: rows } });
+      await page.goto(`${BASE}/admin/notices/#edit-13`);
+      await page.getByRole('button', { name: '내리기' }).click();
+      await page.getByText('내렸습니다.', { exact: false }).waitFor();
+      const down = log.filter((l) => l.method === 'PATCH').pop();
+      assert.deepEqual(down.body, { status: 'draft' }, '내리기는 상태만');
+      assert.ok(down.search.includes('updated_at=eq.'), down.search);
+      assert.equal(rows[2].status, 'draft');
+      assert.equal(rows[2].published_at, '2026-12-05T01:00:00Z', '내려도 처음 공개 시각은 남음');
+
+      // 다시 연 내린 글(공개된 적 있음): 원장님은 고쳐서 공개할 수 있다 — 보내는 값에 확인 기록 칸이 없어야 한다
+      rows.push(reviewRow(15, 'published', { title: '가짜 시험: 공개 글', published_at: '2026-12-05T01:00:00Z', reviewed_at: '2026-12-05T01:00:00Z' }));
+      const page2 = await newPage(360);
+      const log2 = await mock(page2, ref, { admin: OWNER, tables: { posts: rows } });
+      await page2.goto(`${BASE}/admin/notices/#edit-15`);
+      await page2.getByLabel('제목').fill('가짜 시험: 원장님이 고친 공개 글');
+      await page2.getByRole('button', { name: '고쳐서 공개' }).click();
+      await page2.getByText('고쳐서 공개했습니다.').waitFor();
+      const fix = log2.filter((l) => l.method === 'PATCH').pop();
+      assert.equal(fix.body.status, 'published');
+      assert.equal(fix.body.title, '가짜 시험: 원장님이 고친 공개 글');
+      for (const k of ['requested_at', 'requested_by', 'reviewed_at', 'reviewed_by', 'return_reason', 'author_id', 'published_at']) {
+        assert.ok(!(k in fix.body), `고쳐서 공개에 ${k} 를 보냈습니다`);
+      }
+
+      const page3 = await newPage(360);
+      const log3 = await mock(page3, ref, { admin: OWNER, tables: { posts: rows } });
+      await page3.goto(`${BASE}/admin/notices/#edit-15`);
+      await page3.getByRole('button', { name: '지우기' }).click();
+      await page3.getByText('지웠습니다.').waitFor();
+      assert.ok(log3.find((l) => l.method === 'DELETE' && l.search.includes('id=eq.15')));
+      assert.equal(rows.some((r) => r.id === 15), false, '원장님은 공개된 적 있는 글도 지울 수 있습니다');
+    });
+
+    await scenario('운영실 설명회 지우기: 공개된 적 없는 임시저장만 · 공개된 적 있으면 지우기 대신 안내 · 연 사이 확인 요청되면 DB 거절', async () => {
+      const page = await newPage(360);
+      const rows = [
+        evRow({ id: 'ev-d1', title: '[가짜] 지울 일정' }),
+        evRow({ id: 'ev-d2', title: '[가짜] 내린 일정', published_at: '2026-12-01T00:00:00Z' }),
+        evRow({ id: 'ev-d3', title: '[가짜] 연 사이 요청된 일정' }),
+      ];
+      const log = await mock(page, ref, { admin: MANAGER, tables: { events: rows } });
+      await page.goto(`${BASE}/admin/events/`);
+      await page.locator('[data-row-id="ev-d2"]').getByRole('button', { name: '수정' }).click();
+      let dialog = page.locator('dialog[open]');
+      assert.equal(await dialog.getByRole('button', { name: '지우기' }).count(), 0, '공개된 적 있는 일정에 운영실 지우기 버튼');
+      assert.equal(await dialog.locator('[data-delete-note]').textContent(), '확인 대기 중이거나 공개된 적이 있는 일정은 원장님만 지울 수 있습니다.');
+      await dialog.getByRole('button', { name: '취소' }).click();
+
+      await page.locator('[data-row-id="ev-d1"]').getByRole('button', { name: '수정' }).click();
+      await page.locator('dialog[open]').getByRole('button', { name: '지우기' }).click();
+      await page.getByText('지웠습니다.').waitFor();
+      assert.equal(rows.some((r) => r.id === 'ev-d1'), false);
+
+      await page.locator('[data-row-id="ev-d3"]').getByRole('button', { name: '수정' }).click();
+      dialog = page.locator('dialog[open]');
+      Object.assign(rows.find((r) => r.id === 'ev-d3'), { status: 'pending', requested_at: '2026-12-06T09:30:00Z' });
+      await dialog.getByRole('button', { name: '지우기' }).click();
+      await dialog.getByText('확인 대기 중이거나 공개된 적이 있는 일정은 원장님만 지울 수 있습니다.').waitFor();
+      assert.ok(rows.some((r) => r.id === 'ev-d3'), '거절됐는데 지워졌습니다');
+      assert.equal(log.filter((l) => l.method === 'DELETE').length, 2);
     });
 
     await scenario('입시정보는 통합 관리자만', async () => {

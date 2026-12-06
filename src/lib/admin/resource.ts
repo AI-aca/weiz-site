@@ -6,20 +6,20 @@
  *   - 설명회(review: 'events'): 글과 같은 전이표. status 칸(임시저장 · 확인 대기 · 공개)을 보내고, is_visible 은 트리거가 맞춘다.
  *     운영실은 임시저장 · 확인 요청 · 요청 취소 · 내리기, 원장님은 공개 · 고쳐서 공개 · 돌려보내기(사유) · 내리기.
  *   - 실적(review: 'results'): 확인 대기 상태가 없다. 운영실은 숨긴 줄만 넣고 고치며 공개 줄은 내리기만, 공개는 원장님만(is_visible).
- *   - 고칠 때는 읽은 값과 같을 때만 저장한다(이 두 표에는 updated_at 이 없어 본문을 뺀 칸을 조건으로 건다). 바뀌었으면 덮어쓰지 않고 알린다.
+ *   - 고칠 때는 읽은 값과 같을 때만 저장한다(이 두 표에는 updated_at 이 없어 모든 칸을 조건으로 건다. 긴 내용은 저장 직전에 다시 읽어 비교 — save.ts). 바뀌었으면 덮어쓰지 않고 알린다.
  *   - DB 가 거절하면 트리거의 한국어 문구를 그대로 보여 준다(dom.ts errorText).
  */
 import type { AdminContext } from './boot';
-import { clear, errorText, formatDateTime, fromKstInput, h, notice, toKstInput, toast, uid } from './dom';
+import { clear, errorText, fromKstInput, h, notice, toKstInput, toast, uid } from './dom';
 import type { Option } from './labels';
 import { centerPhones, confirmGate, hitLine, publishCheck, verdictText, type CheckField } from './publish-check';
 import { updateRowIfSame } from './save';
+import { eulReul } from '../josa';
+import { DONE_TEXT, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from './review-ui';
 import {
   ACTION_LABEL,
   EVENT_TEXT,
-  REASON_MAX,
   RULE_TEXT,
-  STATUS_LABEL,
   nextStatus,
   postPlan,
   resultPlan,
@@ -193,7 +193,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
         'p',
         { class: 'adm-badges' },
         state.badge,
-        reason ? h('span', { class: 'adm-badge adm-badge--returned' }, '돌려보냄') : null,
+        reason ? returnedBadge(row) : null,
         badges.map((b) => h('span', { class: 'adm-badge' }, b)),
       ),
       (view.meta ?? []).filter(Boolean).map((m) => h('p', { class: 'adm-card__meta' }, m)),
@@ -215,17 +215,13 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     const role = ctx.isOwner ? 'owner' : 'manager';
     if (config.review === 'events') {
       const st = statusOf(row);
-      const cls = st === 'published' ? 'adm-badge--on' : st === 'pending' ? 'adm-badge--wait' : 'adm-badge--draft';
-      const times: string[] = [];
-      if (typeof row.requested_at === 'string' && row.requested_at) times.push(`요청 ${formatDateTime(row.requested_at)}`);
-      if (typeof row.reviewed_at === 'string' && row.reviewed_at) times.push(`${returnReason(row) ? '돌려보냄' : '확인'} ${formatDateTime(row.reviewed_at)}`);
       return {
         status: st,
-        badge: h('span', { class: `adm-badge ${cls}`, 'data-state-badge': st }, STATUS_LABEL[st]),
+        badge: statusBadge(st, undefined, { 'data-state-badge': st }),
         toggle: null,
         locked: postPlan(role, row, EVENT_TEXT).locked,
         muted: st !== 'published',
-        times,
+        times: reviewTimes(row),
       };
     }
     if (config.review === 'results') {
@@ -244,8 +240,8 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
   }
 
   /**
-   * 고치기: 읽은 값 그대로일 때만(본문 제외 모든 칸을 조건으로) 저장한다. 0줄이 바뀌면 그 사이 다른 곳에서 바뀐 것이다.
-   * 실제로 바뀐 줄 수를 알려고 id 만 돌려받는다.
+   * 고치기: 읽은 값 그대로일 때만 저장한다(../save.ts updateRowIfSame — 모든 칸, 긴 내용은 다시 읽어 비교).
+   * 0줄이 바뀌면 그 사이 다른 곳에서 바뀐 것이다.
    */
   function updateRow(row: Row, values: Record<string, unknown>): Promise<{ message?: string; code?: string } | null> {
     return updateRowIfSame(ctx.supabase, config.table, row, values);
@@ -440,15 +436,9 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     const note = evPlan?.lockNote ?? resPlan?.note ?? null;
     if (evPlan && row) {
       const st = evPlan.status;
-      const cls = st === 'published' ? 'adm-badge--on' : st === 'pending' ? 'adm-badge--wait' : 'adm-badge--draft';
       const reason = returnReason(row);
       form.prepend(
-        h(
-          'p',
-          { class: 'adm-badges', 'data-dialog-state': st },
-          h('span', { class: `adm-badge ${cls}` }, STATUS_LABEL[st]),
-          reason ? h('span', { class: 'adm-badge adm-badge--returned' }, '돌려보냄') : null,
-        ),
+        h('p', { class: 'adm-badges', 'data-dialog-state': st }, statusBadge(st), returnedBadge(row)),
         ...(reason
           ? [h('div', { class: 'adm-return-box', role: 'note', 'data-return-reason': '' }, h('p', { class: 'adm-return-box__t' }, '돌려보낸 사유'), h('p', {}, reason))]
           : []),
@@ -457,16 +447,9 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     if (note) form.prepend(h('p', { class: 'adm-lock-note', role: 'note', 'data-lock-note': '' }, note));
     let reasonInput: HTMLInputElement | null = null;
     if (evPlan?.actions.includes('return')) {
-      const id = uid('reason');
-      reasonInput = h('input', { id, type: 'text', class: 'adm-input', maxlength: REASON_MAX, 'data-return-input': '', 'aria-describedby': `${id}-help` });
-      form.append(
-        h(
-          'fieldset',
-          { class: 'adm-fieldset', 'data-return-field': '' },
-          h('legend', {}, '돌려보낼 때 사유'),
-          h('div', { class: 'adm-field' }, h('label', { for: id }, '사유 한 줄'), reasonInput, h('p', { class: 'adm-help', id: `${id}-help` }, '운영실에 보입니다')),
-        ),
-      );
+      const reasonBox = reasonFieldset();
+      reasonInput = reasonBox.input;
+      form.append(reasonBox.field);
     }
     if (locked) {
       for (const el of form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea')) el.disabled = true;
@@ -567,16 +550,6 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       await finish('저장했습니다.');
     });
 
-    const DONE: Partial<Record<PostAction, string>> = {
-      draft: '임시저장했습니다. 방문자에게는 보이지 않습니다.',
-      request: '원장님께 확인을 요청했습니다',
-      cancel: '요청을 취소했습니다. 고친 뒤 다시 확인 요청하세요.',
-      unpublish: '내렸습니다. 방문자 화면에서 빠집니다.',
-      publish: '공개했습니다. 사이트에 바로 보입니다.',
-      'fix-publish': '고쳐서 공개했습니다.',
-      return: '돌려보냈습니다. 사유가 운영실에 보입니다.',
-    };
-
     /** 설명회 버튼: 내용과 함께 저장(임시저장 · 확인 요청 · 공개 · 고쳐서 공개) 또는 상태만(요청 취소 · 내리기 · 돌려보내기 · 확인 대기 공개) */
     async function act(action: PostAction): Promise<void> {
       if (!evPlan) return;
@@ -605,7 +578,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       }
       const error = isNew ? (await ctx.supabase.from(config.table).insert(values)).error : await updateRow(row, values);
       if (error) return fail(errorText(error));
-      await finish(DONE[action] ?? '저장했습니다.');
+      await finish(DONE_TEXT[action]);
     }
 
     /** 실적 고쳐서 공개(원장님, 숨긴 줄): 칸 값 + is_visible = true. 저장 전 자동 검사. */
@@ -632,7 +605,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
 
     async function remove(): Promise<void> {
       if (!row) return;
-      if (!window.confirm(`이 ${config.noun}을(를) 지울까요? 되돌릴 수 없습니다.`)) return;
+      if (!window.confirm(`이 ${config.noun}${eulReul(config.noun)} 지울까요? 되돌릴 수 없습니다.`)) return;
       const { error } = await ctx.supabase.from(config.table).delete().eq('id', row.id);
       if (error) return fail(errorText(error));
       await finish('지웠습니다.');

@@ -159,7 +159,10 @@
       "source": ["src/pages/admin/notices.astro"],
       "flows": [
         { "run": "admin-mock", "test": "통합 관리자: 통합 공지" },
-        { "run": "editor-e2e", "test": "권한별 선택지:" }
+        { "run": "editor-e2e", "test": "권한별 선택지:" },
+        { "run": "admin-mock", "test": "확인 흐름 " },
+        { "run": "admin-mock", "test": "동시에 고치기: 읽은 뒤" },
+        { "run": "admin-mock", "test": "원장님 글:" }
       ]
     },
     "admin-stories": {
@@ -168,7 +171,7 @@
         { "run": "admin-mock", "test": "글 목록:" },
         { "run": "editor-e2e", "test": "사진 올리기 실패" },
         { "run": "editor-e2e", "test": "자동 보관:" },
-        { "run": "editor-e2e", "test": "발행된 글 고치다" },
+        { "run": "editor-e2e", "test": "공개된 글(원장님)을 고치다" },
         { "run": "editor-e2e", "test": "키보드가 올라오면" },
         { "run": "editor-e2e", "test": "내신 우수자:" }
       ]
@@ -182,7 +185,10 @@
       "flows": [
         { "run": "admin-mock", "test": "설명회 관리 390px:" },
         { "run": "admin-mock", "test": "설명회 관리 1440px:" },
-        { "run": "admin-mock", "test": "설명회 관리(통합 관리자):" }
+        { "run": "admin-mock", "test": "설명회 관리(통합 관리자):" },
+        { "run": "admin-mock", "test": "설명회 확인 흐름:" },
+        { "run": "admin-mock", "test": "동시에 고치기 설명회:" },
+        { "run": "admin-mock", "test": "운영실 설명회 지우기:" }
       ]
     },
     "admin-results": {
@@ -190,7 +196,19 @@
       "flows": [
         { "run": "admin-mock", "test": "합격 실적 관리 390px:" },
         { "run": "admin-mock", "test": "합격 실적 관리 1440px:" },
-        { "run": "admin-mock", "test": "합격 실적 관리(통합 관리자):" }
+        { "run": "admin-mock", "test": "합격 실적 관리(통합 관리자):" },
+        { "run": "admin-mock", "test": "합격 실적 확인 흐름" },
+        { "run": "admin-mock", "test": "동시에 고치기 실적:" }
+      ]
+    },
+    "admin-review": {
+      "source": ["src/pages/admin/review.astro"],
+      "flows": [
+        { "run": "admin-mock", "test": "확인 대기 360px" },
+        { "run": "admin-mock", "test": "확인 대기 1440px" },
+        { "run": "admin-mock", "test": "확인 대기 원장님:" },
+        { "run": "admin-mock", "test": "공개 버튼 자동 검사" },
+        { "run": "admin-mock", "test": "운영실 대시보드" }
       ]
     },
     "admin-center": {

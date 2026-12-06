@@ -21,7 +21,6 @@ import { KIND_LABEL, KIND_ORDER, loadQueue, queueCard, refreshNavCount, resultTi
 import {
   ACTION_LABEL,
   EVENT_TEXT,
-  REASON_MAX,
   RULE_TEXT,
   STATUS_LABEL,
   postPlan,
@@ -29,6 +28,7 @@ import {
   statusPayload,
   type PostAction,
 } from '../review';
+import { DONE_TEXT, reasonInput as makeReasonInput } from '../review-ui';
 import { updatePostIfSame, updateRowIfSame, type SaveError } from '../save';
 import { CONSENT_LABEL, needsConsent, toPost, type PostType } from '../../posts';
 
@@ -252,7 +252,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   let fold: HTMLDetailsElement | null = null;
   if (actions.includes('return')) {
     const rid = uid('reason');
-    reasonInput = h('input', { id: rid, type: 'text', class: 'adm-input', maxlength: REASON_MAX, 'data-return-input': '', 'aria-describedby': `${rid}-help` });
+    reasonInput = makeReasonInput(rid);
     fold = h(
       'details',
       { class: 'adm-fold', 'data-return-field': '' },
@@ -286,11 +286,6 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     }
   };
 
-  const DONE: Partial<Record<PostAction, string>> = {
-    publish: '공개했습니다. 사이트에 바로 보입니다.',
-    return: '돌려보냈습니다. 사유가 운영실에 보입니다.',
-  };
-
   async function act(action: PostAction): Promise<void> {
     errorBox.hidden = true;
     if (action === 'fix-publish') {
@@ -321,7 +316,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     if (part === 'post') error = (await updatePostIfSame(ctx.supabase, row, values)).error;
     else error = await updateRowIfSame(ctx.supabase, TABLE[part], row, values);
     if (error) return fail(errorText(error));
-    toast(DONE[action] ?? '저장했습니다.');
+    toast(DONE_TEXT[action]);
     void refreshNavCount(ctx.supabase);
     location.hash = '';
   }

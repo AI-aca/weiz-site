@@ -7,6 +7,7 @@
 import type { AdminContext } from './boot';
 import { downloadCsv, toCsv } from './csv';
 import { clear, errorText, formatPhone, h, maskPhone, notice, telHref, toast, uid } from './dom';
+import { euroRo } from '../josa';
 import { labelOf, type Option } from './labels';
 
 export type Submission = Record<string, unknown> & { id: string; status: string; parent_phone: string; student_name: string };
@@ -205,7 +206,8 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       row.status = value;
       renderStatus();
       renderList();
-      toast(`상태를 "${labelOf(config.statuses, value)}"(으)로 바꿨습니다.`);
+      const label = labelOf(config.statuses, value);
+      toast(`상태를 "${label}"${euroRo(label)} 바꿨습니다.`);
     }
 
     let memoBlock: HTMLElement | null = null;
