@@ -820,7 +820,9 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         focus.setAttribute('aria-invalid', 'true');
         focus.addEventListener('input', () => focus.removeAttribute('aria-invalid'), { once: true });
         focus.addEventListener('change', () => focus.removeAttribute('aria-invalid'), { once: true });
-        focus.focus();
+        // 아래 고정 버튼 줄에 가리지 않게 칸을 화면 가운데로 옮긴 뒤 초점을 준다(예: 맨 아래의 돌려보낼 때 사유 칸).
+        focus.focus({ preventScroll: true });
+        focus.scrollIntoView({ block: 'center' });
       }
     };
 

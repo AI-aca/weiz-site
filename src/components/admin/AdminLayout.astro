@@ -720,6 +720,12 @@ const { title, active, bare = false } = Astro.props;
     flex-wrap: nowrap;
   }
 
+  /* 버튼이 넷(원장님 확인 대기 글)이면 휴대폰에서 두 줄 두 칸: 한 줄에 넷이면 "고쳐서 공개"가 버튼 안에서 꺾인다 */
+  .adm-post-actions .adm-form__actions[data-count='4'] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
   .adm-post-actions .adm-btn {
     flex: 1 1 0;
     min-width: 0;
@@ -1135,6 +1141,10 @@ const { title, active, bare = false } = Astro.props;
     .adm-post-actions .adm-btn {
       flex: 0 0 auto;
       padding: 0 20px;
+    }
+
+    .adm-post-actions .adm-form__actions[data-count='4'] {
+      display: flex;
     }
 
     .adm-toast {

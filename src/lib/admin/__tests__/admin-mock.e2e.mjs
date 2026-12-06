@@ -70,6 +70,36 @@ function reviewRow(id, status, extra = {}) {
   };
 }
 
+/**
+ * 버튼 묶음 검사: 버튼 글자가 한 줄(꺾이지 않음) · 넘치지 않음 · 높이 52px 이상 · 화면 안 · 서로 겹치지 않음.
+ * 글자 줄 수는 버튼 안 글자의 줄 상자(Range.getClientRects) 윗변이 몇 가지인지로 센다.
+ */
+async function checkButtonRow(page, selector, label, width) {
+  const boxes = await page.locator(selector).evaluateAll((els) =>
+    els
+      .filter((el) => el.checkVisibility())
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const lines = new Set([...range.getClientRects()].filter((q) => q.width > 0).map((q) => Math.round(q.top))).size;
+        return { t: el.textContent, x: r.x, y: r.y, w: r.width, hgt: r.height, lines, over: el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 };
+      }),
+  );
+  assert.ok(boxes.length > 0, `${label}: 버튼이 없습니다(${selector})`);
+  for (const [i, b] of boxes.entries()) {
+    assert.equal(b.lines, 1, `${label}: [${b.t}] 글자가 ${b.lines}줄로 꺾임`);
+    assert.ok(!b.over, `${label}: [${b.t}] 글자가 버튼을 넘침`);
+    assert.ok(b.hgt >= 51.5, `${label}: [${b.t}] 높이 ${b.hgt}px`);
+    assert.ok(b.x >= 0 && b.x + b.w <= width + 0.5, `${label}: [${b.t}] 화면 밖`);
+    for (const o of boxes.slice(i + 1)) {
+      const apart = o.x >= b.x + b.w - 0.5 || b.x >= o.x + o.w - 0.5 || o.y >= b.y + b.hgt - 0.5 || b.y >= o.y + o.hgt - 0.5;
+      assert.ok(apart, `${label}: [${b.t}] · [${o.t}] 겹침`);
+    }
+  }
+  return boxes;
+}
+
 const results = [];
 async function scenario(name, fn) {
   try {
@@ -378,6 +408,7 @@ async function main() {
       },
     };
     const STATE_NAME = { 11: 'draft', 12: 'pending', 13: 'published', 14: 'returned' };
+    const barHeights = {};
     for (const width of [360, 1440]) {
       for (const [role, admin] of [['manager', MANAGER], ['owner', OWNER]]) {
         await scenario(`확인 흐름 ${width}px ${role === 'owner' ? '원장님' : '운영실'}: 임시저장 · 확인 대기 · 공개 · 돌려보냄 버튼 · 잠김 · 사유 · 시각 · 버튼 줄 겹침 없음`, async () => {
@@ -400,23 +431,21 @@ async function main() {
             }
             const deleteBtn = await page.locator('[data-action="delete"]').count();
             assert.equal(deleteBtn, role === 'owner' || id === 11 || id === 14 ? 1 : 0, `${label}: 지우기`);
-            // 버튼 줄: 한 줄 안에서 겹치지 않고, 글자가 넘치지 않고, 높이 52px
-            const boxes = await page.locator('[data-post-actions] .adm-form__actions button').evaluateAll((els) =>
-              els.map((el) => {
-                const r = el.getBoundingClientRect();
-                return { t: el.textContent, x: r.x, y: r.y, w: r.width, hgt: r.height, over: el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 };
-              }),
-            );
-            for (const [i, b] of boxes.entries()) {
-              assert.ok(b.hgt >= 51.5, `${label}: ${b.t} 높이 ${b.hgt}px`);
-              assert.ok(!b.over, `${label}: ${b.t} 글자가 버튼을 넘침`);
-              assert.ok(b.x >= 0 && b.x + b.w <= width + 0.5, `${label}: ${b.t} 화면 밖`);
-              const next = boxes[i + 1];
-              if (next && Math.abs(next.y - b.y) < 1) assert.ok(next.x >= b.x + b.w - 0.5, `${label}: ${b.t} · ${next.t} 겹침`);
-            }
+            // 버튼 줄: 글자가 꺾이지 않고, 넘치지 않고, 겹치지 않고, 높이 52px. 고정 줄이 화면의 1/4 을 넘게 가리지 않음
+            await checkButtonRow(page, '[data-post-actions] .adm-form__actions button', label, width);
+            const barH = (await page.locator('[data-post-actions]').boundingBox()).height;
+            assert.ok(barH <= 844 / 4, `${label}: 고정 버튼 줄 높이 ${Math.round(barH)}px`);
+            barHeights[`${role} ${STATE_NAME[id]} ${width}`] = Math.round(barH);
             await page.screenshot({ path: path.join(OUT, `review-${role}-${STATE_NAME[id]}-${width}.png`), fullPage: true });
             await checkScreen(page, label, width);
           }
+          // 새 글
+          await page.goto(`${BASE}/admin/notices/#new`);
+          await page.reload();
+          await page.locator('[data-post-actions]').waitFor();
+          assert.deepEqual(await page.locator('[data-post-actions] button').allTextContents(), role === 'owner' ? ['미리보기', '임시저장', '공개'] : ['미리보기', '임시저장', '확인 요청']);
+          await checkButtonRow(page, '[data-post-actions] .adm-form__actions button', `${role} new ${width}`, width);
+          await page.screenshot({ path: path.join(OUT, `review-${role}-new-${width}.png`), fullPage: true });
           // 목록: 상태 표시 · 건수 · 돌려보낸 사유
           await page.goto(`${BASE}/admin/notices/`);
           await page.reload();
@@ -430,6 +459,8 @@ async function main() {
         });
       }
     }
+
+    console.log(`  고정 버튼 줄 높이(px): ${JSON.stringify(barHeights)}`);
 
     await scenario('확인 흐름 운영실: 확인 요청(내용 + pending, updated_at 조건) → 요청 취소(상태만) → 다시 고칠 수 있음', async () => {
       const page = await newPage(360);
@@ -460,6 +491,14 @@ async function main() {
       await page.goto(`${BASE}/admin/notices/#edit-12`);
       await page.getByRole('button', { name: '돌려보내기' }).click();
       assert.equal(await page.locator('[data-post-error]').textContent(), '돌려보낼 때는 사유를 한 줄 적어 주세요.');
+      // 사유 칸(화면 맨 아래)으로 옮겨 초점을 주고, 고정 버튼 줄에 가리지 않는다
+      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-return-input')), true, '사유 칸에 초점이 없습니다');
+      assert.equal(await page.getByLabel('사유 한 줄').getAttribute('aria-invalid'), 'true');
+      const reasonBox = await page.getByLabel('사유 한 줄').boundingBox();
+      const barBox = await page.locator('[data-post-actions]').boundingBox();
+      assert.ok(reasonBox.y >= 0 && reasonBox.y + reasonBox.height <= barBox.y + 0.5, `사유 칸이 화면 밖이거나 버튼 줄에 가림(칸 ${Math.round(reasonBox.y)}–${Math.round(reasonBox.y + reasonBox.height)}px, 줄 ${Math.round(barBox.y)}px)`);
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: path.join(OUT, 'review-owner-return-no-reason-360.png') });
       assert.equal(log.filter((l) => l.method === 'PATCH').length, 0, '사유 없이 돌려보내기 요청이 갔습니다');
       await page.getByLabel('사유 한 줄').fill('  [가짜] 날짜를 다시 확인해 주세요 ');
       await page.getByRole('button', { name: '돌려보내기' }).click();
@@ -527,6 +566,7 @@ async function main() {
       const dialog = page.locator('dialog[open]');
       assert.equal(await dialog.locator('[data-lock-note]').textContent(), '확인 대기 중인 일정은 고칠 수 없습니다. 요청을 취소한 뒤 고치세요.');
       assert.deepEqual(await dialog.locator('.adm-dialog__footer button').allTextContents(), ['요청 취소하고 고치기', '취소']);
+      await checkButtonRow(page, 'dialog[open] .adm-dialog__footer button', '설명회 확인 대기(운영실) 360', 360);
       await page.screenshot({ path: path.join(OUT, 'review-event-manager-pending-360.png'), fullPage: true });
       await checkScreen(page, '설명회 확인 대기(운영실)', 360);
       await dialog.getByRole('button', { name: '요청 취소하고 고치기' }).click();
@@ -541,8 +581,10 @@ async function main() {
       assert.deepEqual(await d2.locator('.adm-dialog__footer button').allTextContents(), ['돌려보내기', '고쳐서 공개', '공개', '취소', '지우기']);
       await owner.screenshot({ path: path.join(OUT, 'review-event-owner-pending-360.png'), fullPage: true });
       await checkScreen(owner, '설명회 확인 대기(원장님)', 360);
+      await checkButtonRow(owner, 'dialog[open] .adm-dialog__footer button', '설명회 확인 대기(원장님) 360', 360);
       await d2.getByRole('button', { name: '돌려보내기' }).click();
       assert.equal(await d2.locator('.adm-form__error').textContent(), '돌려보낼 때는 사유를 한 줄 적어 주세요.');
+      assert.equal(await owner.evaluate(() => document.activeElement?.hasAttribute('data-return-input')), true, '설명회: 사유 칸에 초점이 없습니다');
       await d2.getByLabel('사유 한 줄').fill('[가짜] 장소를 적어 주세요');
       await d2.getByRole('button', { name: '돌려보내기' }).click();
       await owner.getByText('돌려보냈습니다.', { exact: false }).waitFor();
