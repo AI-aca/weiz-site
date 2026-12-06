@@ -174,6 +174,8 @@ const ownershipCases = [
   { branch: 'AI-aca/t2-center', file: 'src/components/posts/PostCard.astro', expect: 'shared' },
   { branch: 'AI-aca/t4-admin', file: 'src/lib/posts.ts', expect: 'shared' },
   { branch: 'AI-aca/t1-hub', file: 'src/lib/post-template.ts', expect: 'shared' },
+  { branch: 'AI-aca/t4-admin', file: 'src/lib/post-newsletter.ts', expect: 'shared' },
+  { branch: 'AI-aca/t2-center', file: 'src/data/holidays.json', expect: 'shared' },
   { branch: 'AI-aca/t4-admin', file: 'src/lib/content-rules.ts', expect: 'shared' },
   { branch: 'AI-aca/t4-admin', file: 'src/lib/privacy-patterns.ts', expect: 'shared' },
   { branch: 'AI-aca/t2-center', file: 'verify/fake-data.mjs', expect: 'own' },

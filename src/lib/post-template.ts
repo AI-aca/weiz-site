@@ -11,8 +11,11 @@
  * 틀 자료가 모양에 맞지 않으면 틀 요소를 그리지 않고 본문만 그린다(화면을 깨뜨리지 않음). 무엇이 맞지 않는지는
  * validateTemplate() 의 problems 로 관리자 화면에 보인다. 입력을 멋대로 고쳐 쓰지 않는다(시간 17:30 · 학년 초5 형식이 아니면 알린다).
  *
- * 자료 모양을 정한 틀: class_open(학급개설안내). 자료 없는 틀(본문만): general_notice · admission_story · class_look · study_note.
- * 등록만 한 틀(자료 모양은 뒤 단계): newsletter · event_notice · result_news — 이 틀의 글은 지금 글 모양으로 본문만 그린다.
+ * 자료 모양을 정한 틀: class_open(학급개설안내), newsletter(소식지 — 자료 모양 · 검증 · 화면은 post-newsletter.ts).
+ * 자료 없는 틀(본문만): general_notice · admission_story · class_look · study_note.
+ * 등록만 한 틀(자료 모양은 뒤 단계): event_notice · result_news — 이 틀의 글은 지금 글 모양으로 본문만 그린다.
+ * 소식지는 자료 모양 · 방문자 화면이 있지만 운영실 입력 화면(4단계-다) 전이라 data 를 'pending' 으로 두어 글 만들기에서 고를 수 없다
+ * ("준비 중"). 입력 화면을 붙일 때 data 를 'newsletter' 로 바꾼다. 검증 · 그리기는 data 와 무관하게 틀 코드로 고른다.
  * 틀 코드 · 영역 짝은 DB 제약 posts_template_type_check 와 같아야 한다. 틀은 만든 뒤 바꿀 수 없다(트리거 posts_template_lock).
  */
 import { TEMPLATE_CODES, isTemplateCode, type Post, type PostImage, type TemplateCode } from './posts.ts';
@@ -29,14 +32,27 @@ import {
   type Block,
   type Inline,
 } from './post-body.ts';
+import {
+  newsletterNode,
+  newsletterSummary,
+  newsletterTexts,
+  nlDom,
+  nlHtml,
+  validateNewsletter,
+  type NewsletterData,
+  type NlNode,
+} from './post-newsletter.ts';
 
 // ── 등록부 ──────────────────────────────────────────────
 
 // 틀 코드 목록(TEMPLATE_CODES · TemplateCode · isTemplateCode)은 posts.ts 에 있다(방문자 조회가 등록부를 끌어오지 않게). 여기서 다시 내보낸다.
 export { TEMPLATE_CODES, isTemplateCode, type TemplateCode };
 
-/** 자료 모양: none = 본문만 쓰는 틀, pending = 등록만(자료 모양은 뒤 단계), class_open = 반 목록 */
-export type TemplateDataKind = 'none' | 'pending' | 'class_open';
+/**
+ * 입력 모양: none = 본문만 쓰는 틀, pending = 입력 화면 준비 중(글 만들기에서 고를 수 없음), class_open = 반 목록,
+ * newsletter = 소식지(입력 화면을 붙일 때 쓴다 — 지금 소식지는 pending)
+ */
+export type TemplateDataKind = 'none' | 'pending' | 'class_open' | 'newsletter';
 
 export interface TemplateField {
   key: string;
@@ -78,7 +94,8 @@ export const CLASS_FIELDS: readonly TemplateField[] = [
 ];
 
 export const TEMPLATES: Readonly<Record<TemplateCode, TemplateDef>> = {
-  newsletter: { code: 'newsletter', label: '소식지', type: 'notice', categoryLabel: null, data: 'pending', fields: [] },
+  // 소식지: 자료 모양 · 화면은 post-newsletter.ts. 입력 화면(4단계-다) 전이라 pending(글 만들기에서 "준비 중"). 분류 자리 "소식지"(시안 nl-b)
+  newsletter: { code: 'newsletter', label: '소식지', type: 'notice', categoryLabel: '소식지', data: 'pending', fields: [] },
   class_open: { code: 'class_open', label: '학급개설안내', type: 'notice', categoryLabel: '학급 안내', data: 'class_open', fields: CLASS_FIELDS },
   event_notice: { code: 'event_notice', label: '설명회·간담회', type: 'notice', categoryLabel: null, data: 'pending', fields: [] },
   general_notice: { code: 'general_notice', label: '일반 공지', type: 'notice', categoryLabel: null, data: 'none', fields: [] },
@@ -116,8 +133,10 @@ export interface ClassOpenData {
 }
 
 export interface TemplateProblem {
-  /** 몇 번째 반(1부터). 자료 전체 문제면 null */
+  /** 몇 번째(1부터). 자료 전체 문제면 null */
   row: number | null;
+  /** 무엇의 몇 번째인지(예: 일정 · 주차 · 소식 카드). 없으면 반 */
+  item?: string;
   /** 칸 이름(예: 시작 시간). 자료 전체 문제면 null */
   field: string | null;
   message: string;
@@ -126,7 +145,9 @@ export interface TemplateProblem {
 export type TemplateCheck =
   | { kind: 'plain' }
   | { kind: 'class_open'; ok: true; data: ClassOpenData; problems: [] }
-  | { kind: 'class_open'; ok: false; data: null; problems: TemplateProblem[] };
+  | { kind: 'class_open'; ok: false; data: null; problems: TemplateProblem[] }
+  | { kind: 'newsletter'; ok: true; data: NewsletterData; problems: [] }
+  | { kind: 'newsletter'; ok: false; data: null; problems: TemplateProblem[] };
 
 const TIME_RE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 const GRADE_ONE = '(?:초[1-6]|중[1-3]|고[1-3])';
@@ -211,21 +232,43 @@ export function validateClassOpen(value: unknown): TemplateCheck {
   return { kind: 'class_open', ok: true, data: { classes }, problems: [] };
 }
 
-/** 글의 틀 자료 검사. 틀이 없거나 자료 없는 틀 · 등록만 한 틀이면 plain(본문만). */
-export function validateTemplate(post: Pick<Post, 'template' | 'template_data'>): TemplateCheck {
+/**
+ * 글의 틀 자료 검사. 틀이 없거나 자료 없는 틀 · 등록만 한 틀이면 plain(본문만).
+ * newsletter_month(posts 칸, 소식지 달의 1일)를 주면 소식지 자료의 달과 같은지도 본다(방문자 조회는 이 칸을 받지 않아 보지 않는다).
+ */
+export function validateTemplate(post: Pick<Post, 'template' | 'template_data'> & { newsletter_month?: string | null }): TemplateCheck {
   if (!post.template) return { kind: 'plain' };
+  if (post.template === 'newsletter') {
+    const r = validateNewsletter(post.template_data, post.newsletter_month ?? null);
+    return r.ok ? { kind: 'newsletter', ok: true, data: r.data, problems: [] } : { kind: 'newsletter', ok: false, data: null, problems: r.problems };
+  }
   if (TEMPLATES[post.template].data === 'class_open') return validateClassOpen(post.template_data);
   return { kind: 'plain' };
 }
 
-/** 문제 한 줄: "2번째 반 · 시작 시간: …" */
+/** 문제 한 줄: "2번째 반 · 시작 시간: …" · "3번째 일정 · 종류: …" · "수강료 납부 · 문구: …" */
 export function problemLine(p: TemplateProblem): string {
-  const where = [p.row ? `${p.row}번째 반` : '', p.field ?? ''].filter(Boolean).join(' · ');
+  const where = [p.row ? `${p.row}번째 ${p.item ?? '반'}` : (p.item ?? ''), p.field ?? ''].filter(Boolean).join(' · ');
   return where ? `${where}: ${p.message}` : p.message;
+}
+
+export { newsletterSummary, newsletterTitle } from './post-newsletter.ts';
+
+/**
+ * 목록 · RSS · 검색 설명에 쓸 요약. 소식지는 자료에서 만든 문장("송도센터 5월 소식지 — 주요 일정 7건", AI 없음)이 글의 요약 칸보다 앞선다.
+ * 그 밖의 글 · 자료가 모양에 맞지 않는 소식지는 글의 요약 칸 그대로(없으면 null → 지금 규칙대로 본문 앞부분).
+ */
+export function templateSummary(post: Pick<Post, 'template' | 'template_data' | 'summary'>, centerName: string | null): string | null {
+  if (post.template === 'newsletter') {
+    const r = validateNewsletter(post.template_data);
+    if (r.ok) return newsletterSummary(r.data, centerName);
+  }
+  return post.summary;
 }
 
 /** 틀 자료 안의 글자(공개 버튼 자동 검사 · 배포 검사가 함께 본다). 칸 이름 → 글자. 모양이 틀려도 글자 칸은 모두 낸다. */
 export function templateTexts(post: Pick<Post, 'template' | 'template_data'>): { label: string; text: string }[] {
+  if (post.template === 'newsletter') return newsletterTexts(post.template_data);
   if (!post.template || TEMPLATES[post.template].data !== 'class_open') return [];
   const list = post.template_data && Array.isArray((post.template_data as Record<string, unknown>).classes)
     ? ((post.template_data as Record<string, unknown>).classes as unknown[])
@@ -245,7 +288,9 @@ export function templateTexts(post: Pick<Post, 'template' | 'template_data'>): {
 export type CtaBlock = { t: 'cta'; title: string; text: string; label: string; href: string };
 /** 틀 요소: 반 정보 표 — 본문 표(post-body.ts tableHtml/tableDom)와 같은 마크업에 class 하나(post-table--classes)만 더한다. */
 export type ClassesBlock = { t: 'classes'; table: Extract<Block, { t: 'table' }> };
-export type PostBlock = Block | CtaBlock | ClassesBlock;
+/** 틀 요소: 소식지(한눈에 · 달력 · 주차별 일정 · 소식 카드) — 마크업 나무 하나(post-newsletter.ts)를 두 출력이 같은 마크업으로 낸다. */
+export type NewsletterBlock = { t: 'newsletter'; node: NlNode };
+export type PostBlock = Block | CtaBlock | ClassesBlock | NewsletterBlock;
 
 export const CLASS_TABLE_CLASS = 'post-table--classes';
 
@@ -284,6 +329,8 @@ export interface RenderInput {
 export interface RenderOptions {
   /** 진단 테스트 예약 주소(지금 글 페이지의 예약 링크와 같은 값) */
   reserveHref: string;
+  /** 센터 이름(소식지 "○월 소식" 위 작은 글자). 통합 글이면 null */
+  centerName?: string | null;
 }
 
 export interface Rendered {
@@ -301,6 +348,9 @@ export function postBlocks(post: RenderInput, options: RenderOptions): Rendered 
   const { blocks, placed } = parseBody(post.body, images);
   const gallery = remainingImages(images, placed);
   const check = validateTemplate(post);
+  if (check.kind === 'newsletter' && check.ok) {
+    return { blocks: [...blocks, { t: 'newsletter', node: newsletterNode(check.data, options.centerName ?? null) }], gallery, cta: false, check };
+  }
   if (check.kind !== 'class_open' || !check.ok) return { blocks, gallery, cta: false, check };
   const out: PostBlock[] = [
     ...blocks,
@@ -326,7 +376,9 @@ export function postBlocksToHtml(blocks: readonly PostBlock[]): string {
     .map((b) =>
       b.t === 'cta'
         ? ctaHtml(b)
-        : b.t === 'classes'
+        : b.t === 'newsletter'
+          ? nlHtml(b.node)
+          : b.t === 'classes'
           ? tableHtml(b.table).replace('<table class="post-table"', `<table class="post-table ${CLASS_TABLE_CLASS}"`)
           : blocksToHtml([b]),
     )
@@ -369,6 +421,7 @@ function ctaDom(doc: Document, b: CtaBlock): HTMLElement {
 export function postBlocksDom(doc: Document, blocks: readonly PostBlock[]): HTMLElement[] {
   return blocks.map((b) => {
     if (b.t === 'cta') return ctaDom(doc, b);
+    if (b.t === 'newsletter') return nlDom(doc, b.node);
     if (b.t === 'classes') {
       const table = tableDom(doc, b.table);
       table.setAttribute('class', `post-table ${CLASS_TABLE_CLASS}`);

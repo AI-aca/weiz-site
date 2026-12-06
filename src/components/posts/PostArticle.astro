@@ -30,7 +30,7 @@ interface Props {
 
 const { post, scope, centerName, backHref, reserveHref, built, builtHere, prev = null, next = null } = Astro.props;
 const builtSet = new Set(built);
-const html = post ? postToHtml(post, { reserveHref }) : { body: '', gallery: '', cta: false };
+const html = post ? postToHtml(post, { reserveHref, centerName }) : { body: '', gallery: '', cta: false };
 const category = post ? categoryLabel(post) : null;
 const files = post?.attachments ?? [];
 const fallback = imageSet(postDefaultImage(post ?? { type: scope.type, category: null }));
@@ -191,7 +191,8 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     } catch {
       return done(MSG.error);
     }
-    const { categoryLabel, renderPost } = tpl;
+    const { categoryLabel, renderPost, templateSummary } = tpl;
+    const centerName = root.dataset.centerName || null;
 
     const category = f('category');
     const label = categoryLabel(post);
@@ -202,7 +203,7 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     if (post.published_at) date.setAttribute('datetime', post.published_at);
     f('title').textContent = post.title;
     document.title = postDocTitle(post.title, root.dataset.centerName || null);
-    document.querySelector('meta[name="description"]')?.setAttribute('content', postDescription(post));
+    document.querySelector('meta[name="description"]')?.setAttribute('content', postDescription({ ...post, summary: templateSummary(post, centerName) }));
 
     const cover = f('cover');
     const img = cover.querySelector('img');
@@ -220,7 +221,7 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
       fimg.loading = 'eager';
     }
 
-    const drawn = renderPost(f('body'), f('gallery'), post, { reserveHref: root.dataset.reserveHref ?? '/reserve/' });
+    const drawn = renderPost(f('body'), f('gallery'), post, { reserveHref: root.dataset.reserveHref ?? '/reserve/', centerName });
 
     const list = f('file-list');
     list.replaceChildren(
@@ -572,6 +573,519 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     .post-body :global(.post-table--classes tbody th strong) {
       font-size: 15px;
       font-weight: 500;
+    }
+  }
+
+  /*
+   * 틀 요소: 소식지(post-newsletter.ts, 시안 post-tools nl-b "일정 목록이 주인공"). 자바스크립트 없음.
+   * 휴대폰: 한눈에(2칸) → 달력(칸에 날짜와 표시만) · 범례 → 주차별 일정 → 소식 카드. 1024px 이상: 달력(왼쪽, 따라 내려옴) | 주차별 일정.
+   * 소식지 글은 머리 · 본문 · 목록으로를 달력 폭(960px)에 맞추고, 대표 이미지는 제목 옆 작은 그림으로 둔다(시안 nl-b).
+   * 종류 표시는 색만이 아니라 모양(.post-nl-m)과 글자(.post-nl-tag)로 나눈다.
+   */
+  .post:has(:global(.post-nl)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 104px;
+    column-gap: 16px;
+    align-items: end;
+  }
+
+  /* 격자 칸에서 좌우 auto 여백은 칸을 내용 폭으로 줄이므로 0 으로 둔다 */
+  .post:has(:global(.post-nl)) > * {
+    grid-column: 1 / -1;
+    max-width: none;
+    margin-right: 0;
+    margin-left: 0;
+  }
+
+  .post:has(:global(.post-nl)) > .post__head {
+    grid-row: 1;
+    grid-column: 1;
+    margin: 0;
+  }
+
+  .post:has(:global(.post-nl)) > .post__cover {
+    grid-row: 1;
+    grid-column: 2;
+    margin-top: 0;
+  }
+
+  .post-body :global(.post-nl) {
+    font-size: 15px;
+    line-height: 1.5;
+  }
+
+  .post-body :global(.post-nl p),
+  .post-body :global(.post-nl li + li) {
+    margin-top: 0;
+  }
+
+  .post-body :global(.post-nl ol),
+  .post-body :global(.post-nl ul) {
+    padding-left: 0;
+    list-style: none;
+  }
+
+  .post-body :global(.post-nl-m) {
+    display: inline-block;
+    flex: none;
+    width: 10px;
+    height: 10px;
+    vertical-align: middle;
+  }
+
+  .post-body :global(.post-nl-m--closed) {
+    background: var(--c-ink);
+  }
+
+  .post-body :global(.post-nl-m--open) {
+    border: 2px solid var(--c-ink);
+    border-radius: var(--radius-pill);
+  }
+
+  .post-body :global(.post-nl-m--exam) {
+    width: 9px;
+    height: 9px;
+    background: var(--c-accent);
+    transform: rotate(45deg);
+  }
+
+  .post-body :global(.post-nl-m--event) {
+    background: var(--c-ink);
+    border-radius: var(--radius-pill);
+  }
+
+  .post-body :global(.post-nl-m--term) {
+    width: 11px;
+    background: var(--c-ink);
+    clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  }
+
+  .post-body :global(.post-nl-m--pay) {
+    width: 14px;
+    height: 4px;
+    background: var(--c-accent);
+  }
+
+  .post-body :global(.post-nl-tag) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 1px 8px;
+    border: 1px solid var(--c-line);
+    background: var(--c-surface);
+    color: var(--c-ink);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.6;
+    white-space: nowrap;
+  }
+
+  .post-body :global(.post-nl-tag--closed) {
+    border-color: var(--c-ink);
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+  }
+
+  .post-body :global(.post-nl-tag--closed .post-nl-m--closed) {
+    background: var(--c-on-dark);
+  }
+
+  .post-body :global(.post-nl-tag--exam) {
+    border-color: var(--c-accent);
+    color: var(--c-accent);
+  }
+
+  /* 한눈에: 휴대폰 2칸, 768px 이상 4칸 */
+  .post-body :global(.post-nl-glance) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1px;
+    border: 1px solid var(--c-line);
+    background: var(--c-line);
+  }
+
+  .post-body :global(.post-nl-glance__i) {
+    display: grid;
+    align-content: start;
+    gap: 6px;
+    min-width: 0;
+    padding: 14px 12px;
+    background: var(--c-surface);
+  }
+
+  .post-body :global(.post-nl-glance__i--closed) {
+    background: var(--c-bg-alt);
+  }
+
+  .post-body :global(.post-nl-glance dt) {
+    line-height: 1;
+  }
+
+  .post-body :global(.post-nl-glance dd) {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+  }
+
+  .post-body :global(.post-nl-glance strong) {
+    font-family: 'WEIZ Post Title', var(--f-display);
+    font-size: 26px;
+    font-weight: 700;
+    line-height: 1.15;
+    color: var(--c-ink);
+  }
+
+  .post-body :global(.post-nl-glance dd span) {
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--c-body);
+  }
+
+  /* 달력(보는 사람용, 화면 읽기 도구에는 숨김 — 같은 내용이 주차별 일정에 있다) */
+  .post-body :global(.post-nl-side) {
+    margin-top: 24px;
+  }
+
+  .post-body :global(.post-nl-cal) {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .post-body :global(.post-nl-cal thead th) {
+    padding: 6px 0;
+    border-bottom: 2px solid var(--c-ink);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--c-body);
+    text-align: center;
+  }
+
+  .post-body :global(.post-nl-cal .post-nl-cal__wkcol) {
+    width: 26px;
+  }
+
+  .post-body :global(.post-nl-cal__wk) {
+    padding: 0;
+    border-bottom: 1px solid var(--c-line);
+    vertical-align: middle;
+    text-align: center;
+  }
+
+  .post-body :global(.post-nl-wk) {
+    display: inline-grid;
+    place-items: center;
+    width: 22px;
+    min-height: 34px;
+    border: 1px solid var(--c-ink);
+    font-family: 'WEIZ Post Title', var(--f-display);
+    font-size: 13px;
+    line-height: 1.1;
+    color: var(--c-ink);
+  }
+
+  .post-body :global(.post-nl-wk small) {
+    font-family: var(--f-body);
+    font-size: 10px;
+    font-weight: 500;
+  }
+
+  .post-body :global(.post-nl-wk--even) {
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+  }
+
+  .post-body :global(.post-nl-day) {
+    position: relative;
+    height: 52px;
+    padding: 4px 2px 8px;
+    border-bottom: 1px solid var(--c-line);
+    vertical-align: top;
+    text-align: center;
+  }
+
+  .post-body :global(.post-nl-day__n) {
+    display: block;
+    font-family: 'WEIZ Post Title', var(--f-display);
+    font-size: 15px;
+    line-height: 1.3;
+    color: var(--c-ink);
+  }
+
+  .post-body :global(.post-nl-day--sun .post-nl-day__n) {
+    color: var(--c-accent);
+  }
+
+  .post-body :global(.post-nl-day--out) {
+    background: var(--c-bg-alt);
+  }
+
+  .post-body :global(.post-nl-day__marks) {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 3px;
+    margin-top: 4px;
+  }
+
+  .post-body :global(.post-nl-day--closed) {
+    background: var(--c-ink);
+  }
+
+  .post-body :global(.post-nl-day--closed .post-nl-day__n) {
+    color: var(--c-on-dark);
+  }
+
+  .post-body :global(.post-nl-day--closed .post-nl-m--closed),
+  .post-body :global(.post-nl-day--closed .post-nl-m--event),
+  .post-body :global(.post-nl-day--closed .post-nl-m--term) {
+    background: var(--c-on-dark);
+  }
+
+  .post-body :global(.post-nl-day--closed .post-nl-m--open) {
+    border-color: var(--c-on-dark);
+  }
+
+  /* 납부 기간: 칸 아래 골드 막대 */
+  .post-body :global(.post-nl-day--pay::after) {
+    content: '';
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    height: 4px;
+    background: var(--c-accent);
+  }
+
+  .post-body :global(.post-nl-legend) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  /* 주차별 일정 */
+  .post-body :global(.post-nl-list) {
+    margin-top: 32px;
+  }
+
+  .post-body :global(.post-nl-h) {
+    margin-top: 40px;
+    margin-bottom: 12px;
+    font-size: 21px;
+    line-height: 1.4;
+    letter-spacing: -0.02em;
+  }
+
+  .post-body :global(.post-nl-h--first) {
+    margin-top: 0;
+  }
+
+  .post-body :global(.post-nl-h small) {
+    display: block;
+    font-family: var(--f-body);
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: 0;
+    color: var(--c-accent);
+  }
+
+  .post-body :global(.post-nl-grp + .post-nl-grp) {
+    margin-top: 20px;
+  }
+
+  .post-body :global(.post-nl-grp__t) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+    margin: 0 0 8px;
+    font-size: 15px;
+  }
+
+  .post-body :global(.post-nl-grp__wk) {
+    display: inline-grid;
+    place-items: center;
+    min-width: 64px;
+    min-height: 30px;
+    padding: 0 8px;
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+    font-family: 'WEIZ Post Title', var(--f-display);
+    font-size: 15px;
+  }
+
+  .post-body :global(.post-nl-grp__wk--none) {
+    border: 1px dashed var(--c-ink);
+    background: transparent;
+    color: var(--c-ink);
+  }
+
+  .post-body :global(.post-nl-grp__range) {
+    font-weight: 500;
+    color: var(--c-body);
+  }
+
+  .post-body :global(.post-nl-grp__none) {
+    padding: 10px 0;
+    border-top: 1px solid var(--c-line);
+    border-bottom: 1px solid var(--c-line);
+    font-size: 14px;
+    color: var(--c-muted);
+  }
+
+  .post-body :global(.post-nl-agenda) {
+    display: grid;
+    border-top: 1px solid var(--c-ink);
+  }
+
+  .post-body :global(.post-nl-ag) {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 12px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  .post-body :global(.post-nl-ag__date) {
+    display: grid;
+    align-content: start;
+    font-family: 'WEIZ Post Title', var(--f-display);
+    font-size: 20px;
+    line-height: 1.2;
+    color: var(--c-ink);
+  }
+
+  .post-body :global(.post-nl-ag__date small) {
+    font-family: var(--f-body);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--c-muted);
+  }
+
+  .post-body :global(.post-nl-ag__body) {
+    display: grid;
+    gap: 4px;
+    justify-items: start;
+    min-width: 0;
+  }
+
+  .post-body :global(.post-nl-ag__t) {
+    font-size: 16px;
+    font-weight: 500;
+  }
+
+  .post-body :global(.post-nl-ag__d) {
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--c-body);
+  }
+
+  /* 소식 카드: 표는 본문 표(휴대폰 줄마다 카드 · 768px 이상 표)를 그대로 쓴다 */
+  .post-body :global(.post-nl-cards) {
+    display: grid;
+    gap: 12px;
+  }
+
+  .post-body :global(.post-nl-card) {
+    display: grid;
+    align-content: start;
+    gap: 8px;
+    min-width: 0;
+    padding: 20px;
+    border: 1px solid var(--c-line);
+    border-left: 4px solid var(--c-ink);
+    background: var(--c-surface);
+  }
+
+  .post-body :global(.post-nl-card__no) {
+    font-family: 'WEIZ Post Title', var(--f-display);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--c-accent);
+  }
+
+  .post-body :global(.post-nl-card .post-nl-card__t) {
+    margin: 0;
+    font-family: 'WEIZ Post Title', var(--f-display);
+    font-size: 19px;
+    font-weight: 700;
+    line-height: 1.4;
+  }
+
+  .post-body :global(.post-nl-card__when) {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--c-accent);
+  }
+
+  .post-body :global(.post-nl-card__d) {
+    line-height: 1.7;
+    color: var(--c-body);
+  }
+
+  .post-body :global(.post-nl-card .post-table) {
+    margin-top: 4px;
+  }
+
+  @media (min-width: 768px) {
+    .post:has(:global(.post-nl)) {
+      grid-template-columns: minmax(0, 1fr) 240px;
+    }
+
+    .post-body :global(.post-nl-glance) {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .post-body :global(.post-nl-glance__i) {
+      padding: 18px 20px;
+    }
+
+    .post-body :global(.post-nl-glance strong) {
+      font-size: 32px;
+    }
+
+    .post-body :global(.post-nl-card) {
+      grid-template-columns: 96px minmax(0, 1fr);
+      column-gap: 24px;
+    }
+
+    .post-body :global(.post-nl-card > *) {
+      grid-column: 2;
+    }
+
+    .post-body :global(.post-nl-card .post-nl-card__no) {
+      grid-row: 1 / span 4;
+      grid-column: 1;
+      font-size: 28px;
+      line-height: 1.2;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .post-body :global(.post-nl-grid) {
+      display: grid;
+      grid-template-columns: 340px minmax(0, 1fr);
+      gap: 40px;
+      align-items: start;
+      margin-top: 32px;
+    }
+
+    .post-body :global(.post-nl-side) {
+      position: sticky;
+      top: calc(var(--header-h) + var(--chips-h) + 16px);
+      margin-top: 0;
+      padding: 16px;
+      border: 1px solid var(--c-line);
+    }
+
+    .post-body :global(.post-nl-list) {
+      margin-top: 0;
+    }
+
+    .post-body :global(.post-nl-h) {
+      font-size: 26px;
     }
   }
 

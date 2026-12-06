@@ -11,6 +11,7 @@
  * 대체 주소(…/view/)처럼 이 글꼴이 없는 화면도 같은 모양이다. 같은 원본에서 뽑으므로 글자 모양은 공용 조각과 같다.
  */
 import type { Block, Inline } from './post-body.ts';
+import { nlText } from './post-newsletter.ts';
 import { postBlocks } from './post-template.ts';
 import type { Post, PostSummary } from './posts.ts';
 
@@ -39,10 +40,12 @@ export function postGlyphs(
   neighbors: readonly (Pick<PostSummary, 'title'> | null)[] = [],
 ): { title: string; text: string } {
   const all = postBlocks({ template: post.template ?? null, template_data: post.template_data ?? null, body: post.body, images: post.images }, { reserveHref: '' }).blocks;
-  const blocks = all.flatMap((b): Block[] => (b.t === 'cta' ? [] : b.t === 'classes' ? [b.table] : [b]));
+  const blocks = all.flatMap((b): Block[] => (b.t === 'cta' || b.t === 'newsletter' ? [] : b.t === 'classes' ? [b.table] : [b]));
   const cta = all.flatMap((b) => (b.t === 'cta' ? [b.title, b.text, b.label] : []));
+  // 소식지(post-newsletter.ts): 숫자 · 소제목 · 주차 표시는 제목 글꼴, 나머지는 본문 글꼴 — 어느 쪽인지 칸마다 나누지 않고 두 글꼴에 모두 넣는다(글자 수가 적다).
+  const nl = all.flatMap((b) => (b.t === 'newsletter' ? [nlText(b.node)] : []));
   const headings = blocks.filter((b): b is Extract<Block, { t: 'h' }> => b.t === 'h');
-  const title = [post.title, ...headings.filter((h) => h.level === 2).map((h) => inlineText(h.c))].join(' ');
+  const title = [post.title, ...headings.filter((h) => h.level === 2).map((h) => inlineText(h.c)), ...nl].join(' ');
   const text = [
     ...blocks.map((b) =>
       b.t === 'img'
@@ -56,6 +59,7 @@ export function postGlyphs(
     ...post.images.map((i) => i.alt),
     ...post.attachments.map((f) => f.name),
     ...cta,
+    ...nl,
     ...neighbors.map((n) => n?.title ?? ''),
   ].join(' ');
   return { title, text };
