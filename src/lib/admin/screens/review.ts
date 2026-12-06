@@ -14,7 +14,7 @@
  * - 점수 · 감점 사유 · AI 문장 표시는 AI 단계(7단계 이후)에서 채운다. 지금은 자리를 만들지 않는다.
  */
 import type { AdminContext, Mount } from '../boot';
-import { clear, errorText, formatDateTime, h, notice, toast, uid } from '../dom';
+import { errorText, formatDateTime, h, notice, toast, uid } from '../dom';
 import { previewPane } from '../editor/preview';
 import { BLOCKED_TEXT, centerPhones, checkList, postCheckFields, publishCheck, type CheckField, type CheckHit } from '../publish-check';
 import { KIND_LABEL, KIND_ORDER, loadQueue, queueCard, refreshNavCount, resultTitle, sortQueue, type QueueItem, type QueueKind } from '../review-queue';
@@ -44,11 +44,13 @@ export const reviewScreen: Mount = (body, ctx) => {
   // 확인 대기는 이 화면의 센터 고르기를 쓴다(머리글의 센터 선택과 두 개가 겹치지 않게 숨긴다. 처음 값은 머리글 선택을 따른다).
   const scopeBox = document.querySelector<HTMLElement>('[data-admin-scope]');
   if (scopeBox) scopeBox.hidden = true;
+  // 주소가 바뀔 때마다 새 칸에 그린다. 앞 화면이 아직 불러오는 중이면 그 칸은 이미 떼어져 있어 늦게 와도 화면에 붙지 않는다.
   const route = () => {
-    clear(body);
+    const view = h('div', { class: 'adm-review-view' });
+    body.replaceChildren(view);
     const m = /^#(post|event|result)-([\w-]+)$/.exec(location.hash);
-    if (m) void openItem(body, ctx, m[1] as 'post' | 'event' | 'result', m[2]);
-    else void renderList(body, ctx);
+    if (m) void openItem(view, ctx, m[1] as 'post' | 'event' | 'result', m[2]);
+    else void renderList(view, ctx);
   };
   if (!listening) {
     listening = true;

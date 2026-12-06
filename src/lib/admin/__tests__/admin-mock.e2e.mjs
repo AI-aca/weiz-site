@@ -913,7 +913,7 @@ async function main() {
         if (width >= 768) {
           await page.getByRole('button', { name: '휴대폰 폭' }).click();
           assert.equal(await page.locator('[data-preview-pane] .adm-preview-wrap').evaluate((el) => el.style.getPropertyValue('--preview-w')), '390px');
-          assert.equal(await page.locator('[data-preview-pane] [data-scaled]').count(), 0, '휴대폰 폭인데 줄여 그림');
+          await page.locator('[data-preview-pane] [data-scaled]').waitFor({ state: 'detached', timeout: 3000 });
           await page.getByRole('button', { name: 'PC 폭' }).click();
           await page.locator('[data-preview-pane] [data-scaled]').waitFor();
           assert.equal(await page.locator('[data-preview-pane] iframe').evaluate((f) => f.getBoundingClientRect().width < 1280 && f.offsetWidth === 1280), true, 'PC 폭은 1280px 를 줄여 보여야 합니다');

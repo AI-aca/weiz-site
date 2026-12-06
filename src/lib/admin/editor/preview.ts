@@ -106,7 +106,8 @@ export function previewPane(post: Post): HTMLElement | null {
     frame.style.cssText = `flex:none;width:${PC_WIDTH}px;max-width:none;height:${Math.round(height / s)}px;transform:scale(${s});transform-origin:top left`;
     wrap.setAttribute('data-scaled', '');
   };
-  parts.widths.addEventListener('click', () => requestAnimationFrame(fit));
+  // 버튼 자신의 onclick(aria-pressed 바꿈)이 먼저 돈 뒤 여기로 올라오므로 바로 맞춘다.
+  parts.widths.addEventListener('click', fit);
   new ResizeObserver(fit).observe(wrap);
   return h(
     'div',
