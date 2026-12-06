@@ -4,6 +4,7 @@
  * 오류 문구는 "왜 금지인지 + 무엇으로 고칠지"를 담는다.
  */
 import path from 'node:path';
+import { BANNED_PHRASES } from '../../src/lib/content-rules.ts';
 
 /** @typedef {{ line: number, message: string }} Finding */
 /** @typedef {{ id: string, scope: 'src' | 'both', applies: (file: string) => boolean, check: (file: string, text: string) => Finding[] }} Rule */
@@ -189,8 +190,10 @@ export const rules = [
   {
     id: 'banned-phrases',
     scope: 'both',
+    // 목록 파일 자체(src/lib/content-rules.ts)는 금지 문구를 담고 있으므로 뺀다.
     applies: (f) =>
-      (f.startsWith('src/') && TEXT_EXT.test(f)) || (f.startsWith('dist/') && /\.(html|js)$/.test(f)),
+      (f.startsWith('src/') && TEXT_EXT.test(f) && f !== 'src/lib/content-rules.ts') ||
+      (f.startsWith('dist/') && /\.(html|js)$/.test(f)),
     check(_file, text) {
       const findings = [];
       for (const phrase of BANNED_PHRASES) {
@@ -261,27 +264,7 @@ export const rules = [
 ];
 
 // ── 금지 문구 ─────────────────────────────────────────────
-
-const flexible = (s) => new RegExp(s.split('').map((ch) => (ch === ' ' ? '\\s*' : ch)).join(''), 'g');
-
-const BANNED_PHRASES = [
-  {
-    re: flexible('상담은 원장이 직접 합니다'),
-    why: '이전 시안에서 삭제된 문구입니다(docs/11 6절, 사실 확인 안 됨). [자리표시]로 두고 원장님 확정 문구를 받으세요.',
-  },
-  {
-    re: flexible('원장이 매 학기 직접 반을 편성합니다'),
-    why: '이전 시안에서 삭제된 문구입니다(docs/11 6절, 사실 확인 안 됨). [자리표시]로 두고 원장님 확정 문구를 받으세요.',
-  },
-  {
-    re: /최강|압도적|독보적/g,
-    why: '과장 형용사는 쓰지 않습니다(docs/11 6절, 학원법 과대광고 위험). 사실을 담은 짧은 문장으로 바꾸세요.',
-  },
-  {
-    re: /(?<![0-9])1위|최다|최고/g,
-    why: '비교·최상급 표현은 객관적 근거 없이 쓸 수 없습니다(docs/11 4절, 학원법 제17조 과대광고). 표현을 빼거나, 근거 자료가 있으면 원장님 확인을 받은 뒤 이 규칙(scripts/check/rules.mjs)을 고치는 PR 로 예외를 등록하세요.',
-  },
-];
+// 목록(BANNED_PHRASES)은 src/lib/content-rules.ts 한 곳에 있다. 관리자 화면의 공개 버튼 자동 검사도 같은 목록을 쓴다(설계안 T9).
 
 // ── 영역 간 import ────────────────────────────────────────
 
