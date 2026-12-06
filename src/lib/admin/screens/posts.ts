@@ -38,11 +38,11 @@ import { openPreview } from '../editor/preview';
 import { followKeyboard } from '../editor/viewport';
 import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, verdictText } from '../publish-check';
 import { updatePostIfSame } from '../save';
+import { eulReul } from '../../josa';
+import { DONE_TEXT, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
 import {
   ACTION_LABEL,
-  REASON_MAX,
   RULE_TEXT,
-  STATUS_LABEL,
   postPlan,
   returnReason,
   nextStatus,
@@ -241,7 +241,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
           badges.map((b) => h('span', { class: 'adm-badge' }, b)),
         ),
         h('p', { class: 'adm-card__title' }, str(row.title) || '(제목 없음)'),
-        h('p', { class: 'adm-card__meta', 'data-post-times': '' }, [...stateTimes(row, formatDate), `수정 ${formatDateTime(str(row.updated_at))}`].join(' · ')),
+        h('p', { class: 'adm-card__meta', 'data-post-times': '' }, [...reviewTimes(row, { fmt: formatDate, published: true }), `수정 ${formatDateTime(str(row.updated_at))}`].join(' · ')),
         reason ? h('p', { class: 'adm-return', 'data-return-reason': '' }, `돌려보낸 사유: ${reason}`) : null,
         h(
           'div',
@@ -316,7 +316,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     form.addEventListener('submit', (e) => e.preventDefault());
 
     // ── 머리: 목록으로 · 상태 · 시각(DB 가 적은 값) · 고칠 수 없는 이유 · 돌려보낸 사유
-    const times = stateTimes(row);
+    const times = reviewTimes(row, { published: true });
     const head = h(
       'div',
       { class: 'adm-post-head' },
@@ -699,16 +699,9 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     // ── 돌려보낼 때 사유(원장님, 확인 대기 글). 운영실에 보인다.
     let reasonInput: HTMLInputElement | null = null;
     if (plan.actions.includes('return')) {
-      const id = uid('reason');
-      reasonInput = h('input', { id, type: 'text', class: 'adm-input', maxlength: REASON_MAX, 'data-return-input': '', 'aria-describedby': `${id}-help` });
-      form.append(
-        h(
-          'fieldset',
-          { class: 'adm-fieldset', 'data-return-field': '' },
-          h('legend', {}, '돌려보낼 때 사유'),
-          h('div', { class: 'adm-field' }, h('label', { for: id }, '사유 한 줄'), reasonInput, h('p', { class: 'adm-help', id: `${id}-help` }, '운영실에 보입니다')),
-        ),
-      );
+      const reasonBox = reasonFieldset();
+      reasonInput = reasonBox.input;
+      form.append(reasonBox.field);
     }
 
     // ── 아래 고정 버튼 줄: 미리보기 + 역할 × 상태별 버튼(../review.ts postPlan) + 자동 보관 표시 + 오류
@@ -877,17 +870,6 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       return true;
     }
 
-    const DONE: Record<PostAction, string> = {
-      draft: '임시저장했습니다. 방문자에게는 보이지 않습니다.',
-      request: '원장님께 확인을 요청했습니다',
-      cancel: '요청을 취소했습니다. 고친 뒤 다시 확인 요청하세요.',
-      unpublish: '내렸습니다. 방문자 화면에서 빠집니다.',
-      publish: '공개했습니다. 사이트에 바로 보입니다.',
-      'fix-publish': '고쳐서 공개했습니다.',
-      return: '돌려보냈습니다. 사유가 운영실에 보입니다.',
-      delete: '지웠습니다.',
-    };
-
     /** 버튼 하나의 동작. 내용과 함께 저장하는 동작과 상태만 바꾸는 동작(../review.ts sendsContent)으로 나뉜다. */
     async function act(action: PostAction): Promise<void> {
       errorBox.hidden = true;
@@ -941,7 +923,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         why = reasonInput?.value.trim() ?? '';
         if (!why) return fail(RULE_TEXT.reasonRequired, reasonInput);
       }
-      if (action === 'publish' && dirty) return fail(`고친 내용이 있습니다. [${ACTION_LABEL['fix-publish']}]을 누르세요.`);
+      if (action === 'publish' && dirty) return fail(`고친 내용이 있습니다. [${ACTION_LABEL['fix-publish']}]${eulReul(ACTION_LABEL['fix-publish'])} 누르세요.`);
       if (action === 'unpublish' && !window.confirm('내릴까요? 방문자 화면에서 이 글이 빠집니다.')) return;
       if (action === 'publish' && needsConsent(str(row.category)) && row.consent_confirmed !== true) {
         return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${CONSENT_LABEL}`, consent);
@@ -956,7 +938,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     function done(action: PostAction, saved: Row): void {
       teardown();
       leaveEditor = null;
-      toast(DONE[action]);
+      toast(DONE_TEXT[action]);
       // 확인 대기 화면의 [고쳐서 공개]로 왔으면 처리 뒤 확인 대기 목록으로 돌아간다.
       if (new URLSearchParams(location.search).get('from') === 'review' && (action === 'publish' || action === 'fix-publish' || action === 'return')) {
         location.assign('/admin/review/');
@@ -983,7 +965,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       clearDraft(key);
       teardown();
       leaveEditor = null;
-      toast(DONE.delete);
+      toast(DONE_TEXT.delete);
       location.hash = '';
     }
 
@@ -1008,26 +990,14 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
 
 const CARD_CLASS: Record<ReviewStatus, string> = { draft: ' adm-card--draft', pending: ' adm-card--wait', published: '' };
 
-/** 상태 표시: 공개(진한 바탕) · 확인 대기(금색 줄) · 임시저장(점선) + 돌려보냄(금색 바탕) */
+/** 상태 표시(../review-ui.ts): 공개 · 확인 대기 · 임시저장(새 글은 "새 글") + 돌려보냄 */
 function stateBadges(row: Row | null): HTMLElement[] {
   const st = statusOf(row);
-  if (st === 'published') return [h('span', { class: 'adm-badge adm-badge--on', 'data-state-badge': st }, STATUS_LABEL.published)];
-  if (st === 'pending') return [h('span', { class: 'adm-badge adm-badge--wait', 'data-state-badge': st }, STATUS_LABEL.pending)];
-  return [
-    h('span', { class: 'adm-badge adm-badge--draft', 'data-state-badge': st }, row ? STATUS_LABEL.draft : '새 글'),
-    returnReason(row) ? h('span', { class: 'adm-badge adm-badge--returned' }, '돌려보냄') : null,
-  ].filter((el): el is HTMLSpanElement => el !== null);
+  const main = statusBadge(st, row ? undefined : '새 글', { 'data-state-badge': st });
+  const returned = st === 'draft' ? returnedBadge(row) : null;
+  return returned ? [main, returned] : [main];
 }
 
-/** DB(트리거)가 적은 시각: 공개 · 요청 · 확인(돌려보냈으면 돌려보냄) */
-function stateTimes(row: Row | null, fmt: (v: string) => string = formatDateTime): string[] {
-  if (!row) return [];
-  const out: string[] = [];
-  if (statusOf(row) === 'published' && str(row.published_at)) out.push(`공개 ${fmt(str(row.published_at))}`);
-  if (str(row.requested_at)) out.push(`요청 ${fmt(str(row.requested_at))}`);
-  if (str(row.reviewed_at)) out.push(`${returnReason(row) ? '돌려보냄' : '확인'} ${fmt(str(row.reviewed_at))}`);
-  return out;
-}
 
 function field(label: string, id: string, control: HTMLElement, help: string | null, required = false): HTMLElement {
   return h(

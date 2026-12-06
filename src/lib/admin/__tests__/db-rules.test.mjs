@@ -1,0 +1,78 @@
+/**
+ * 가짜 응답의 DB 규칙(./db-rules.mjs)이 supabase/review-flow.sql 전이표와 같은지 — 역할 × 상태 × 동작 표.
+ * 실행: node --test src/lib/admin/__tests__/db-rules.test.mjs
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { dbWrite, sameContent } from './db-rules.mjs';
+
+const OWNER = { role: 'owner', center_id: null };
+const MANAGER = { role: 'manager', center_id: 'songdo' };
+const NOW = '2026-12-06T09:00:00Z';
+const post = (status, extra = {}) => ({ id: 1, center_id: 'songdo', title: '[가짜] 글', body: '본문', status, published_at: null, requested_at: null, reviewed_at: null, return_reason: null, ...extra });
+const run = (table, op, admin, old, values) => dbWrite({ table, op, admin, old, values, now: NOW });
+const code = (r) => r.error?.code ?? (r.skip ? 'skip' : 'ok');
+
+test('same_content: 상태·시각·사유 칸은 빼고 비교', () => {
+  assert.equal(sameContent(post('pending'), post('draft', { requested_at: NOW })), true);
+  assert.equal(sameContent(post('pending'), post('draft', { body: '다른 본문' })), false);
+});
+
+test('글 · 일정: 운영실 전이표(review-flow.sql posts_guard · events_guard)', () => {
+  for (const table of ['posts', 'events']) {
+    assert.equal(code(run(table, 'INSERT', MANAGER, null, post('published'))), '42501', `${table} 운영실 새 글 공개`);
+    assert.equal(code(run(table, 'INSERT', MANAGER, null, post('pending'))), 'ok');
+    assert.equal(code(run(table, 'UPDATE', MANAGER, post('draft'), { status: 'published' })), '42501', '운영실 공개');
+    assert.equal(code(run(table, 'UPDATE', MANAGER, post('draft'), { title: '고침', status: 'pending' })), 'ok', '확인 요청');
+    assert.equal(code(run(table, 'UPDATE', MANAGER, post('pending'), { status: 'draft' })), 'ok', '요청 취소(상태만)');
+    assert.equal(code(run(table, 'UPDATE', MANAGER, post('pending'), { status: 'draft', title: '고침' })), '42501', '요청 취소하며 내용 고침');
+    assert.equal(code(run(table, 'UPDATE', MANAGER, post('published'), { status: 'draft' })), 'ok', '내리기(상태만)');
+    assert.equal(code(run(table, 'UPDATE', MANAGER, post('published'), { title: '고침' })), '42501', '공개 글 고치기');
+    assert.equal(code(run(table, 'DELETE', MANAGER, post('draft'), null)), 'ok');
+    assert.equal(code(run(table, 'DELETE', MANAGER, post('pending'), null)), '42501');
+    assert.equal(code(run(table, 'DELETE', MANAGER, post('draft', { published_at: NOW }), null)), '42501', '내린 글 지우기');
+  }
+});
+
+test('글 · 일정: 원장님 — 돌려보내기는 사유 필수(23514), 트리거가 확인 기록 칸을 적음', () => {
+  for (const table of ['posts', 'events']) {
+    assert.equal(code(run(table, 'UPDATE', OWNER, post('pending'), { status: 'draft' })), '23514');
+    const back = run(table, 'UPDATE', OWNER, post('pending'), { status: 'draft', return_reason: '  [가짜] 사유 ' });
+    assert.equal(back.row.return_reason, '[가짜] 사유');
+    assert.equal(back.row.reviewed_at, NOW);
+    const pub = run(table, 'UPDATE', OWNER, post('pending', { return_reason: null }), { status: 'published', requested_at: 'x', reviewed_by: 'x' });
+    assert.equal(pub.row.requested_at, null, '화면이 보낸 확인 기록 칸은 버린다');
+    assert.equal(pub.row.reviewed_at, NOW);
+    assert.equal(code(run(table, 'DELETE', OWNER, post('published', { published_at: NOW }), null)), 'ok');
+  }
+  const ev = run('events', 'UPDATE', OWNER, post('draft', { is_visible: false }), { is_visible: true });
+  assert.equal(ev.row.status, 'published', '일정 호환: 보이기만 켜면 공개');
+  assert.equal(ev.row.is_visible, true);
+});
+
+test('글: 내신 우수자 동의 · 사유 길이 · posts_touch', () => {
+  assert.equal(code(run('posts', 'UPDATE', OWNER, post('draft', { category: '내신 우수자', consent_confirmed: false }), { status: 'published' })), '23514');
+  const ok = run('posts', 'UPDATE', OWNER, post('draft'), { status: 'published' });
+  assert.equal(ok.row.updated_at, NOW);
+  assert.equal(ok.row.published_at, NOW);
+  assert.equal(code(run('posts', 'UPDATE', OWNER, post('pending'), { status: 'draft', return_reason: '가'.repeat(301) })), '23514');
+});
+
+test('실적(results_guard): 운영실은 숨긴 줄만, 공개 줄은 숨기기만 · 지우기 불가', () => {
+  const res = (is_visible, extra = {}) => ({ id: 'r', center_id: 'songdo', year: 2026, category: '과학고', count: 1, is_visible, ...extra });
+  assert.equal(code(run('results', 'INSERT', MANAGER, null, res(true))), '42501');
+  assert.equal(code(run('results', 'INSERT', MANAGER, null, res(false))), 'ok');
+  assert.equal(code(run('results', 'UPDATE', MANAGER, res(false), { is_visible: true })), '42501');
+  assert.equal(code(run('results', 'UPDATE', MANAGER, res(true), { is_visible: false })), 'ok');
+  assert.equal(code(run('results', 'UPDATE', MANAGER, res(true), { is_visible: false, count: 2 })), '42501');
+  assert.equal(code(run('results', 'DELETE', MANAGER, res(true), null)), '42501');
+  assert.equal(code(run('results', 'UPDATE', OWNER, res(false), { is_visible: true })), 'ok');
+});
+
+test('RLS(can_manage): 운영실은 다른 센터 줄을 고치거나 지울 수 없고(0줄), 다른 센터로 넣을 수 없다', () => {
+  assert.equal(code(run('posts', 'UPDATE', MANAGER, post('draft', { center_id: 'gimpo' }), { title: '고침' })), 'skip');
+  assert.equal(code(run('events', 'DELETE', MANAGER, post('draft', { center_id: 'gimpo' }), null)), 'skip');
+  assert.equal(code(run('posts', 'INSERT', MANAGER, null, post('draft', { center_id: 'gimpo' }))), '42501');
+  assert.equal(code(run('posts', 'INSERT', MANAGER, null, post('draft', { center_id: null }))), '42501', '통합 글은 원장님만');
+  assert.equal(code(run('posts', 'INSERT', OWNER, null, post('draft', { center_id: null }))), 'ok');
+});

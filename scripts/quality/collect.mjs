@@ -26,6 +26,7 @@ const UNIT_TESTS = [
   'src/lib/__tests__/josa.test.ts',
   'src/lib/__tests__/posts.test.ts',
   'src/lib/admin/__tests__/editor.test.ts',
+  'src/lib/admin/__tests__/db-rules.test.mjs',
   'scripts/check/site-url.test.mjs',
   'scripts/check/publish-check.test.mjs',
   'supabase/functions/rebuild-site/decide.test.ts',

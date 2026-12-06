@@ -10,6 +10,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AxeBuilder } from '@axe-core/playwright';
+import { GUARDED, dbWrite } from './db-rules.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 
@@ -87,8 +88,11 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-header
  * 요청을 가로채 가짜 응답을 돌려주고, 보낸 요청을 기록한다.
  * storage(req, url): 보관함 요청마다 불린다. 값을 돌려주면 그 응답(route.fulfill 인자)을 쓰고, 없으면 성공으로 답한다.
  * 올린 파일은 files 에 { path, type, bytes } 로 남고, 같은 공개 주소로 다시 읽을 수 있다.
- * reject({ table, method, body, row }): 쓰기 요청마다 불린다. 문구를 돌려주면 DB 트리거가 거절한 것처럼 그 문구로 답한다.
- * 고치기(PATCH)에 걸린 조건(updated_at 등)이 tables 의 줄과 다르면 0줄을 돌려준다(동시에 고치기 검사).
+ * 쓰기 순서(실제 DB 와 같게):
+ *   ① 고치기(PATCH)에 걸린 조건(updated_at 등)이 tables 의 줄과 다르면 0줄(동시에 고치기 검사 — 트리거가 돌지 않음)
+ *   ② posts · events · results 는 DB 규칙(./db-rules.mjs: 트리거 전이표 · 내용 그대로 검사 · 사유 필수 · 동의 확인 · RLS)으로
+ *      판정한다. 거절이면 실제 DB 와 같은 코드 · 문구로 답하고, 통과면 트리거가 적은 칸까지 반영해 저장한다(지우기는 줄을 뺀다).
+ *   ③ reject({ table, method, body, row }): 시험마다 거절을 더할 때. 문구를 돌려주면 그 문구로 거절한다.
  * filterState: 읽기(GET)에 걸린 status · is_visible 조건(eq.)으로 줄을 거른다(확인 대기 목록이 처리 뒤 줄어드는지 시험).
  */
 export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false } = {}) {
@@ -130,36 +134,50 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
         }
         return route.fulfill({ json: rows });
       };
-      // 트리거 흉내: reject 가 오류를 돌려주면 그대로 답한다(supabase/review-flow.sql 의 한국어 문구 시험용).
       const list = tables[table] ?? [];
       const id = url.searchParams.get('id')?.replace(/^eq\./, '');
       const base = id ? list.find((r) => String(r.id) === id) ?? null : null;
-      const fail = reject ? reject({ table, method, body, row: base }) : null;
-      if (fail) return route.fulfill({ status: 400, json: { code: '42501', message: fail, details: null, hint: null } });
-      if (method === 'DELETE' || !url.searchParams.has('select')) return route.fulfill({ status: 204, body: '' });
-      // 고치기 조건: 읽은 값과 다르면 0줄(동시에 고치기 검사). 걸린 조건(eq.·is.null)을 기존 줄과 맞춰 본다.
+      const wantsRows = method !== 'DELETE' && url.searchParams.has('select');
+      const none = () => (wantsRows ? reply([]) : route.fulfill({ status: 204, body: '' }));
+      const refuse = (error) =>
+        route.fulfill({ status: error.code === '42501' ? 403 : 400, json: { code: error.code, message: error.message, details: null, hint: null } });
+      // ① 고치기 조건: 읽은 값과 다르면 0줄(동시에 고치기 검사). 걸린 조건(eq.·is.null)을 기존 줄과 맞춰 본다. 실제 DB 처럼 트리거보다 먼저.
       if (method === 'PATCH' && base) {
         for (const [k, v] of url.searchParams) {
           if (k === 'id' || k === 'select') continue;
           const want = v.startsWith('eq.') ? v.slice(3) : v === 'is.null' ? null : undefined;
           if (want === undefined) continue;
           const have = base[k] === undefined || base[k] === null ? null : String(base[k]);
-          if (have !== want) return reply([]);
+          if (have !== want) return none();
         }
       }
-      // 저장된 줄: 트리거가 적는 칸(요청·확인 시각, 사유, 공개 시각, 수정 시각)을 흉내 낸다.
       const now = `2026-12-06T0${Math.min(9, ++tick)}:00:00Z`;
-      const saved = {
-        id: Number(id ?? 501) || id,
-        created_at: '2026-11-30T00:00:00Z',
-        published_at: null,
-        ...(base ?? {}),
-        ...body,
-        updated_at: now,
-      };
-      if (body?.status === 'pending') Object.assign(saved, { requested_at: now, return_reason: null });
-      if (body?.status === 'published') Object.assign(saved, { reviewed_at: now, return_reason: null, published_at: base?.published_at ?? now });
-      if (body?.status === 'draft' && body?.return_reason) Object.assign(saved, { reviewed_at: now });
+      // ② DB 규칙(./db-rules.mjs: 트리거 · 제약 · RLS)
+      let judged = null;
+      if (GUARDED.has(table) && (method === 'POST' || base)) {
+        const op = method === 'POST' ? 'INSERT' : method === 'DELETE' ? 'DELETE' : 'UPDATE';
+        judged = dbWrite({ table, op, admin, old: method === 'POST' ? null : base, values: body, now });
+        if (judged.skip) return none();
+        if (judged.error) return refuse(judged.error);
+      }
+      // ③ 시험마다 더하는 거절
+      const fail = reject ? reject({ table, method, body, row: base }) : null;
+      if (fail) return refuse({ code: '42501', message: fail });
+      if (method === 'DELETE') {
+        if (base && GUARDED.has(table)) list.splice(list.indexOf(base), 1);
+        return route.fulfill({ status: 204, body: '' });
+      }
+      if (judged?.row) {
+        const saved = { id: Number(id ?? 501) || id, created_at: '2026-11-30T00:00:00Z', ...judged.row };
+        if (base) {
+          for (const k of Object.keys(base)) delete base[k];
+          Object.assign(base, saved);
+        }
+        return wantsRows ? reply([saved]) : route.fulfill({ status: 204, body: '' });
+      }
+      if (!wantsRows) return route.fulfill({ status: 204, body: '' });
+      // 그 밖의 표: 저장된 줄(수정 시각만 적는다)
+      const saved = { id: Number(id ?? 501) || id, created_at: '2026-11-30T00:00:00Z', ...(base ?? {}), ...body, updated_at: now };
       if (base) Object.assign(base, saved);
       return reply([saved]);
     }

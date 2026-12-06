@@ -23,17 +23,37 @@ export async function updatePostIfSame<T extends AnyRow>(
   return { data: res.data as T, error: null };
 }
 
-/** 고칠 때 "읽은 값 그대로인지" 조건으로 거는 칸에서 뺄 것: 긴 글(주소 길이) */
-const SKIP_MATCH = new Set(['id', 'body']);
+/**
+ * 조건 주소에 그대로 넣을 수 있는 글자 칸의 크기(주소로 바꾼 길이). 이보다 긴 글(설명회 내용 등)은 주소가 너무 길어지므로
+ * 조건에 넣지 않고 저장 직전에 다시 읽어 비교한다.
+ */
+export const MATCH_URL_MAX = 1500;
+
+/** 저장 직전에 다시 읽어 비교할 긴 글자 칸(조건 주소에서 뺀 칸) */
+export function longColumns(row: Readonly<Record<string, unknown>>): string[] {
+  return Object.entries(row)
+    .filter(([, v]) => typeof v === 'string' && encodeURIComponent(v).length > MATCH_URL_MAX)
+    .map(([k]) => k);
+}
 
 /**
- * updated_at 이 없는 표(설명회 · 실적): 본문을 뺀 모든 칸이 읽은 값과 같을 때만 고친다.
+ * updated_at 이 없는 표(설명회 · 실적): 모든 칸이 읽은 값과 같을 때만 고친다.
+ * - 짧은 칸(문자 · 숫자 · 참거짓 · 빈 값)은 고치기 조건(.eq / .is null)으로 건다.
+ * - 긴 글자 칸(설명회 내용이 길 때)은 저장 직전에 다시 읽어 읽은 값과 비교한다. 다르면 고치지 않는다.
+ *   (다시 읽은 뒤 고치기까지의 아주 짧은 틈은 막지 못한다 — 표에 updated_at 칸이 생기면 그 값으로 바꾼다.)
  * 실제로 바뀐 줄 수를 알려고 id 만 돌려받는다.
  */
 export async function updateRowIfSame(supabase: SupabaseClient, table: string, row: AnyRow, values: Record<string, unknown>): Promise<SaveError | null> {
+  const long = longColumns(row);
+  if (long.length) {
+    const fresh = await supabase.from(table).select(long.join(',')).eq('id', row.id).maybeSingle();
+    if (fresh.error) return fresh.error;
+    const now = fresh.data as Record<string, unknown> | null;
+    if (!now || long.some((k) => now[k] !== row[k])) return { message: CONFLICT_TEXT };
+  }
   let q = supabase.from(table).update(values).eq('id', row.id);
   for (const [k, v] of Object.entries(row)) {
-    if (SKIP_MATCH.has(k)) continue;
+    if (k === 'id' || long.includes(k)) continue;
     if (v === null || v === undefined) q = q.is(k, null);
     else if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') q = q.eq(k, v);
   }
