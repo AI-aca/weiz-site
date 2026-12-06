@@ -1,0 +1,2012 @@
+{
+  "reviewer": "Orca worker task_aaba1df81922 (PR #46·#47 을 만들지 않은 채점 담당)",
+  "date": "2026-12-07",
+  "commit": "bf80016",
+  "basis": "main bf80016(PR #47 글 틀 병합 뒤). 16254f0(3단계-가 채점 기준점) → bf80016 사이 바뀐 src: PostArticle.astro · post-template.ts(새) · post-fonts.ts · posts.ts(방문자 공용), admin 쪽 AdminLayout.astro · editor/classes.ts(새) · draft.ts · publish-check.ts · screens/posts.ts · screens/review.ts. supabase/** 변경 0줄. 다시 판정한 경로: 글 상세 4경로(center-songdo-story-view · center-songdo-notice-view · admission-view · notices-view, PostArticle 사용), 관리자 글 3경로(admin-notices · admin-stories · admin-admission, screens/posts.ts) · admin-review(screens/review.ts). 증거: design-probe 캡처 reports/quality/screens/*-{360,1440}.png(배포용 빌드), 가짜 글 빌드 캡처 reports/posts-fake/class-open-*.png(posts-e2e), 채점 담당 탐침 reports/quality/stage3bc/*(probe.json · 캡처). 나머지 경로(통합 메인 · 센터 메인 5 · 목록 · 실적 · 설명회 · 예약 · 개인정보 · 관리자 나머지 · not-found)는 판단 칸이 바뀔 화면 변경이 없어(목록 · 메인은 posts.ts 의 TEMPLATE_CODES 상수만 더 받음, 화면 글자 · 배치 변경 0) 2026-12-07-16254f0.json(3단계-가 채점)의 판정 · 증거를 인용한다.",
+  "routes": {
+    "hub": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png·reports/quality/screens/hub-1440.png — design-probe spacing 360px 섹션 위아래 0px / 48px, 64px / 56px, 48px / 0px, 56px / 64px, 글 왼쪽 시작 0px / 1440px 섹션 위아래 0px / 0px, 120px / 120px, 96px / 0px, 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴. hub 360 의 왼쪽 0px 은 화면 끝까지 차는 첫 화면 사진 칸이고 글은 캡처에서 왼쪽 20px 에서 시작"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png·reports/quality/screens/hub-1440.png 캡처에서 이미지 확인: 첫 화면 정물(컴퍼스·자 등)·띠 사진(플라스크·시험관)·수학(흰 종이 다면체·황동 구슬)·과학(플라스크·프리즘)·예약 칸 돋보기, 모두 네이비 바탕 정물. 사람·교실·스톡 사진 없음, alt 는 '네이비 바탕 위 …' 처럼 사물 설명 또는 장식 이미지 빈 alt(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png·reports/quality/screens/hub-1440.png 첫 화면 → 센터 선택 → 띠 사진 → 두 과목 → 학년별 과정표 → 교육 방식 → 학습 관리 → 목표별 트랙 → 입학 절차 → 설명회·입시정보 → 예약 → 바닥글, docs/04 디자인 A 순서와 같음. h1 1개, 제목 단계 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png·reports/quality/screens/hub-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png·reports/quality/screens/hub-1440.png 겹침·잘림·빈 상자·깨진 이미지·읽을 수 없는 글자 없음(아래쪽 고정 바가 중간에 보이거나 짧은 페이지에서 바닥글 끝줄을 덮는 것은 전체 길이 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png 실적 숫자 칸은 측정 빌드에서 '—'(값 없음), 아래 집계 각주 '* 집계 기준: [연도]학년도 최종 합격 · … 재원생'(연도·기준·대상 3가지) 있음. 날짜·이름은 데이터 파일에서 옴 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/hub-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "center-songdo": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png·reports/quality/screens/center-songdo-1440.png — design-probe spacing 360px 섹션 위아래 0px / 48px, 56px / 56px, 48px / 0px, 0px / 0px, 56px / 64px, 글 왼쪽 시작 20px / 1440px 섹션 위아래 0px / 0px, 120px / 120px, 96px / 0px, 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png·reports/quality/screens/center-songdo-1440.png 캡처에서 이미지 확인: 첫 화면 센터 정물 사진(center-c1)·띠 사진(흰 다면체·황동 자), 네이비 바탕 사물 정물. 사람·교실·스톡 사진 없음, alt 는 '네이비 바탕 위 …' 처럼 사물 설명 또는 장식 이미지 빈 alt(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png·reports/quality/screens/center-songdo-1440.png 센터 메뉴 띠 → 첫 화면 → 과정 → 학년별 로드맵 → 학습 관리 → 띠 사진 → 센터 이야기 → 공지사항 → 오시는 길 → 예약 → 센터 바닥글, docs/05 순서와 같음. h1 1개, 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png·reports/quality/screens/center-songdo-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png·reports/quality/screens/center-songdo-1440.png 겹침·잘림·빈 상자·깨진 이미지·읽을 수 없는 글자 없음(아래쪽 고정 바가 중간에 보이거나 짧은 페이지에서 바닥글 끝줄을 덮는 것은 전체 길이 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/center-songdo-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "center-cheongna": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png·reports/quality/screens/center-cheongna-1440.png — design-probe spacing 360px 섹션 위아래 0px / 48px, 56px / 56px, 48px / 0px, 0px / 0px, 56px / 64px, 글 왼쪽 시작 20px / 1440px 섹션 위아래 0px / 0px, 120px / 120px, 96px / 0px, 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png·reports/quality/screens/center-cheongna-1440.png 캡처에서 이미지 확인: 첫 화면 유리 화병·잎 정물·띠 사진(흰 다면체·황동 자), 네이비 바탕 정물. 사람·교실·스톡 사진 없음, alt 는 '네이비 바탕 위 …' 처럼 사물 설명 또는 장식 이미지 빈 alt(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png·reports/quality/screens/center-cheongna-1440.png 센터 메뉴 띠 → 첫 화면 → 과정 → 학년별 로드맵 → 학습 관리 → 띠 사진 → 센터 이야기 → 공지사항 → 오시는 길 → 예약 → 센터 바닥글, docs/05 순서와 같음. h1 1개, 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png·reports/quality/screens/center-cheongna-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png·reports/quality/screens/center-cheongna-1440.png 겹침·잘림·빈 상자·깨진 이미지·읽을 수 없는 글자 없음(아래쪽 고정 바가 중간에 보이거나 짧은 페이지에서 바닥글 끝줄을 덮는 것은 전체 길이 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/center-cheongna-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "center-baegot": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png·reports/quality/screens/center-baegot-1440.png — design-probe spacing 360px 섹션 위아래 0px / 48px, 56px / 56px, 48px / 0px, 0px / 0px, 56px / 64px, 글 왼쪽 시작 20px / 1440px 섹션 위아래 0px / 0px, 120px / 120px, 96px / 0px, 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png·reports/quality/screens/center-baegot-1440.png 캡처에서 이미지 확인: 첫 화면 주판 정물·띠 사진(흰 다면체·황동 자), 네이비 바탕 정물. 사람·교실·스톡 사진 없음, alt 는 '네이비 바탕 위 …' 처럼 사물 설명 또는 장식 이미지 빈 alt(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png·reports/quality/screens/center-baegot-1440.png 센터 메뉴 띠 → 첫 화면 → 과정 → 학년별 로드맵 → 학습 관리 → 띠 사진 → 센터 이야기 → 공지사항 → 오시는 길 → 예약 → 센터 바닥글, docs/05 순서와 같음. h1 1개, 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png·reports/quality/screens/center-baegot-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png·reports/quality/screens/center-baegot-1440.png 겹침·잘림·빈 상자·깨진 이미지·읽을 수 없는 글자 없음(아래쪽 고정 바가 중간에 보이거나 짧은 페이지에서 바닥글 끝줄을 덮는 것은 전체 길이 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/center-baegot-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "center-gimpo": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png·reports/quality/screens/center-gimpo-1440.png — design-probe spacing 360px 섹션 위아래 0px / 48px, 56px / 56px, 48px / 0px, 0px / 0px, 56px / 64px, 글 왼쪽 시작 20px / 1440px 섹션 위아래 0px / 0px, 120px / 120px, 96px / 0px, 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png·reports/quality/screens/center-gimpo-1440.png 캡처에서 이미지 확인: 첫 화면 현미경 정물·띠 사진(흰 다면체·황동 자), 네이비 바탕 정물. 사람·교실·스톡 사진 없음, alt 는 '네이비 바탕 위 …' 처럼 사물 설명 또는 장식 이미지 빈 alt(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png·reports/quality/screens/center-gimpo-1440.png 센터 메뉴 띠 → 첫 화면 → 과정 → 학년별 로드맵 → 학습 관리 → 띠 사진 → 센터 이야기 → 공지사항 → 오시는 길 → 예약 → 센터 바닥글, docs/05 순서와 같음. h1 1개, 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png·reports/quality/screens/center-gimpo-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png·reports/quality/screens/center-gimpo-1440.png 겹침·잘림·빈 상자·깨진 이미지·읽을 수 없는 글자 없음(아래쪽 고정 바가 중간에 보이거나 짧은 페이지에서 바닥글 끝줄을 덮는 것은 전체 길이 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/center-gimpo-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "center-sanbon": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png·reports/quality/screens/center-sanbon-1440.png — design-probe spacing 360px 섹션 위아래 0px / 48px, 56px / 56px, 48px / 0px, 0px / 0px, 56px / 64px, 글 왼쪽 시작 20px / 1440px 섹션 위아래 0px / 0px, 120px / 120px, 96px / 0px, 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png·reports/quality/screens/center-sanbon-1440.png 캡처에서 이미지 확인: 첫 화면 센터 정물 사진(center-c5)·띠 사진(흰 다면체·황동 자), 네이비 바탕 사물 정물. 사람·교실·스톡 사진 없음, alt 는 '네이비 바탕 위 …' 처럼 사물 설명 또는 장식 이미지 빈 alt(design-probe images)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png·reports/quality/screens/center-sanbon-1440.png 센터 메뉴 띠 → 첫 화면 → 과정 → 학년별 로드맵 → 학습 관리 → 띠 사진 → 센터 이야기 → 공지사항 → 오시는 길 → 예약 → 센터 바닥글, docs/05 순서와 같음. h1 1개, 건너뜀 0"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png·reports/quality/screens/center-sanbon-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png·reports/quality/screens/center-sanbon-1440.png 겹침·잘림·빈 상자·깨진 이미지·읽을 수 없는 글자 없음(아래쪽 고정 바가 중간에 보이거나 짧은 페이지에서 바닥글 끝줄을 덮는 것은 전체 길이 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/center-sanbon-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "center-songdo-stories": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-360.png·reports/quality/screens/center-songdo-stories-1440.png — design-probe spacing 360px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 20px / 1440px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440 합 0장), reports/quality/screens/center-songdo-stories-360.png·reports/quality/screens/center-songdo-stories-1440.png 에서도 사진 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-360.png·reports/quality/screens/center-songdo-stories-1440.png PageHead 머리말(제목·설명/분류 칩) + 본문 + 바닥글 구성. h1 1개, 제목 단계 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-360.png·reports/quality/screens/center-songdo-stories-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] reports/quality/screens/center-songdo-stories-360.png·-1440.png 겹침·잘림·빈 상자 없음(이 경로 화면에는 표가 없음). 표가 든 글(가짜 302)은 경로 밖 탐침: 360·390 카드, 768·1024·1440 표, 6종 본문 모두 가로 스크롤 0·넘친 칸 0·머리 글자와 값 겹침 0. 단 머리 줄만 있는 표는 768px 미만에서 높이 2px(글자가 화면에서 사라짐) — 경로 밖이라 감점 안 함, 재작업 목록 R1 / 이전: reports/quality/screens/center-songdo-stories-360.png·reports/quality/screens/center-songdo-stories-1440.png 겹침·잘림·빈 상자·깨진 이미지·읽을 수 없는 글자 없음(아래쪽 고정 바가 중간에 보이거나 짧은 페이지에서 바닥글 끝줄을 덮는 것은 전체 길이 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] src/lib/post-body.ts:296-312 tableHtml ↔ :388-417 tableDom 은 빌드 문자열 / 브라우저 DOM 두 그리기로, 기존 figureHtml·figureDom 과 같은 짝(같은 해석 결과 parseBody 를 씀, posts.e2e 가 두 마크업이 같음을 단언). posts.ts:236-238 plainText 의 칸 나누기 정규식은 splitTableRow 와 같은 일을 따로 함(post-body.ts 가 posts.ts 를 import 해 거꾸로 쓸 수 없음) — 작은 중복, 참고 / 이전: PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] grep eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important (src 전체, 16254f0): src/styles/global.css:60 · tokens.css:123(동작 줄이기) 2곳뿐, PR #46 추가 0 / 이전: grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/center-songdo-stories-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "center-songdo-stories-category": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-category-360.png·reports/quality/screens/center-songdo-stories-category-1440.png — design-probe spacing 360px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 20px / 1440px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440 합 0장), reports/quality/screens/center-songdo-stories-category-360.png·reports/quality/screens/center-songdo-stories-category-1440.png 에서도 사진 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-category-360.png·reports/quality/screens/center-songdo-stories-category-1440.png PageHead 머리말(제목·설명/분류 칩) + 본문 + 바닥글 구성. h1 1개, 제목 단계 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-category-360.png·reports/quality/screens/center-songdo-stories-category-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] reports/quality/screens/center-songdo-stories-category-360.png·-1440.png 겹침·잘림·빈 상자 없음(이 경로 화면에는 표가 없음). 표가 든 글(가짜 302)은 경로 밖 탐침: 360·390 카드, 768·1024·1440 표, 6종 본문 모두 가로 스크롤 0·넘친 칸 0·머리 글자와 값 겹침 0. 단 머리 줄만 있는 표는 768px 미만에서 높이 2px(글자가 화면에서 사라짐) — 경로 밖이라 감점 안 함, 재작업 목록 R1 / 이전: reports/quality/screens/center-songdo-stories-category-360.png·reports/quality/screens/center-songdo-stories-category-1440.png 겹침·잘림·빈 상자·깨진 이미지·읽을 수 없는 글자 없음(아래쪽 고정 바가 중간에 보이거나 짧은 페이지에서 바닥글 끝줄을 덮는 것은 전체 길이 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-category-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-category-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] src/lib/post-body.ts:296-312 tableHtml ↔ :388-417 tableDom 은 빌드 문자열 / 브라우저 DOM 두 그리기로, 기존 figureHtml·figureDom 과 같은 짝(같은 해석 결과 parseBody 를 씀, posts.e2e 가 두 마크업이 같음을 단언). posts.ts:236-238 plainText 의 칸 나누기 정규식은 splitTableRow 와 같은 일을 따로 함(post-body.ts 가 posts.ts 를 import 해 거꾸로 쓸 수 없음) — 작은 중복, 참고 / 이전: PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] grep eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important (src 전체, 16254f0): src/styles/global.css:60 · tokens.css:123(동작 줄이기) 2곳뿐, PR #46 추가 0 / 이전: grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/center-songdo-stories-category-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "center-songdo-story-view": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-story-view-360.png·reports/quality/screens/center-songdo-story-view-1440.png — design-probe spacing 360px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 20px / 1440px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 360px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440 합 0장), reports/quality/screens/center-songdo-story-view-360.png·reports/quality/screens/center-songdo-story-view-1440.png 에서도 사진 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-story-view-360.png·-1440.png(배포용 빌드: 없는 글 안내) + 가짜 글 reports/posts-fake/class-open-212-{360,768,1440}.png · reports/quality/stage3bc/visitor-212-360-viewport-cards.png: PageHead 머리말 + 본문 → \"개설 반\"(h2) → 반 정보 표(휴대폰 반마다 카드, 768px 이상 표) → 진단 테스트 예약 상자 → 이전/다음 → 목록으로. 시안 class-open-360/1440(chiton design/proposals/post-tools/screens)과 순서 같음. 시안과 다른 다섯 곳(신청 방법 소제목 · \"개설 반 N개\" 설명 · 과목/학년 태그 → 한 줄 · 목록 카드 분류 이름 · 요약 상자)은 PR 이 밝힌 대로이고 구성 순서를 바꾸지 않음(기록 \"시안과 다른 다섯 곳\" 판단). 본문 표(PR #46)는 TABLE_BODY 글 302 캡처 reports/posts-fake 에서 같은 틀"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-story-view-360.png·-1440.png 헤더 60px · 아래 선, 하단 고정 바 3칸(탐침 bar h 57px · sticky), 예약 상자 버튼 네이비 바탕 · 높이 52px 이상(posts-e2e \"학급개설안내 틀\" btnHeight≥44 통과, 캡처 visitor-212-360-viewport-cta.png 에서 버튼 52px 띠), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-story-view-360.png·-1440.png 겹침 · 잘림 없음(하단 바가 중간에 보이는 것은 전체 길이 캡처 방식). 실제 스크롤 탐침(reports/quality/stage3bc/probe.json visitor.*): 360 · 390px 에서 카드 9개 · 예약 버튼 모두 고정 줄 위로 올려 볼 수 있음(unreachable 0), 맨 끝에서 바닥글 아래끝 743px = 줄 윗변 743px(가려지는 내용 0), 가로 넘침 0, 넘친 칸 0. 뷰포트 캡처 visitor-212-360-viewport-cards.png · -cta.png"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "새 방문자 문구 \"개설 반\" · 표 머리 \"반 · 과목 · 대상 · 요일 · 시간 · 개강일\" · 예약 상자 \"진단 테스트 예약 / 반을 정하기 전에 지금 수준을 확인합니다. 회원가입 없이 예약할 수 있습니다.\"(src/lib/post-template.ts:252-258) · 분류 \"학급 안내\"(:82)와 캡처를 읽음. 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "방문자 문구를 docs/07 \"글 틀 · 틀 자료\"(PR #47 이 더한 절)와 시안 class-open 문구와 대조: 같음. 예약 상자 링크 /reserve/?center=songdo&type=test(posts-e2e 단언, 탐침 ctaHref)는 지금 예약 길(docs/06, src/components/forms/internal/booking-client.ts:83 type 읽음). 참고(감점 아님, 화면 글자가 아님): 본문 · 요약이 빈 글의 대체 주소는 meta description 이 빈 값(탐침 bad.236 desc \"\") — docs/07 은 \"글 페이지 설명은 센터 이름 + 공지사항으로 대신\"이라 적었고 정적 글(CenterPostPage.astro:29)만 그렇게 함(재작업 목록 R4)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-story-view-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나: 빌드 PostArticle.astro:33 postToHtml · 대체 주소/미리보기 PostArticle.astro:223 renderPost 가 모두 post-template.ts:299 postBlocks 를 거침. 반 정보 표는 post-body.ts tableHtml/tableDom 재사용(post-template.ts:330 · :373). 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "git diff 16254f0 bf80016 -- src 의 더한 줄에서 eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important 0건. 새 CSS(PostArticle.astro 반 정보 표 · 예약 상자)는 px · 토큰만"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/center-songdo-story-view-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "center-songdo-notices": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notices-360.png·reports/quality/screens/center-songdo-notices-1440.png — design-probe spacing 360px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 20px / 1440px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440 합 0장), reports/quality/screens/center-songdo-notices-360.png·reports/quality/screens/center-songdo-notices-1440.png 에서도 사진 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notices-360.png·reports/quality/screens/center-songdo-notices-1440.png PageHead 머리말(제목·설명/분류 칩) + 본문 + 바닥글 구성. h1 1개, 제목 단계 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notices-360.png·reports/quality/screens/center-songdo-notices-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] reports/quality/screens/center-songdo-notices-360.png·-1440.png 겹침·잘림·빈 상자 없음(이 경로 화면에는 표가 없음). 표가 든 글(가짜 302)은 경로 밖 탐침: 360·390 카드, 768·1024·1440 표, 6종 본문 모두 가로 스크롤 0·넘친 칸 0·머리 글자와 값 겹침 0. 단 머리 줄만 있는 표는 768px 미만에서 높이 2px(글자가 화면에서 사라짐) — 경로 밖이라 감점 안 함, 재작업 목록 R1 / 이전: reports/quality/screens/center-songdo-notices-360.png·reports/quality/screens/center-songdo-notices-1440.png 겹침·잘림·빈 상자·깨진 이미지·읽을 수 없는 글자 없음(아래쪽 고정 바가 중간에 보이거나 짧은 페이지에서 바닥글 끝줄을 덮는 것은 전체 길이 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notices-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notices-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] src/lib/post-body.ts:296-312 tableHtml ↔ :388-417 tableDom 은 빌드 문자열 / 브라우저 DOM 두 그리기로, 기존 figureHtml·figureDom 과 같은 짝(같은 해석 결과 parseBody 를 씀, posts.e2e 가 두 마크업이 같음을 단언). posts.ts:236-238 plainText 의 칸 나누기 정규식은 splitTableRow 와 같은 일을 따로 함(post-body.ts 가 posts.ts 를 import 해 거꾸로 쓸 수 없음) — 작은 중복, 참고 / 이전: PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] grep eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important (src 전체, 16254f0): src/styles/global.css:60 · tokens.css:123(동작 줄이기) 2곳뿐, PR #46 추가 0 / 이전: grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/center-songdo-notices-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "center-songdo-notice-view": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notice-view-360.png·reports/quality/screens/center-songdo-notice-view-1440.png — design-probe spacing 360px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 20px / 1440px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 360px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440 합 0장), reports/quality/screens/center-songdo-notice-view-360.png·reports/quality/screens/center-songdo-notice-view-1440.png 에서도 사진 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notice-view-360.png·-1440.png(배포용 빌드: 없는 글 안내) + 가짜 글 reports/posts-fake/class-open-212-{360,768,1440}.png · reports/quality/stage3bc/visitor-212-360-viewport-cards.png: PageHead 머리말 + 본문 → \"개설 반\"(h2) → 반 정보 표(휴대폰 반마다 카드, 768px 이상 표) → 진단 테스트 예약 상자 → 이전/다음 → 목록으로. 시안 class-open-360/1440(chiton design/proposals/post-tools/screens)과 순서 같음. 시안과 다른 다섯 곳(신청 방법 소제목 · \"개설 반 N개\" 설명 · 과목/학년 태그 → 한 줄 · 목록 카드 분류 이름 · 요약 상자)은 PR 이 밝힌 대로이고 구성 순서를 바꾸지 않음(기록 \"시안과 다른 다섯 곳\" 판단). 본문 표(PR #46)는 TABLE_BODY 글 302 캡처 reports/posts-fake 에서 같은 틀"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notice-view-360.png·-1440.png 헤더 60px · 아래 선, 하단 고정 바 3칸(탐침 bar h 57px · sticky), 예약 상자 버튼 네이비 바탕 · 높이 52px 이상(posts-e2e \"학급개설안내 틀\" btnHeight≥44 통과, 캡처 visitor-212-360-viewport-cta.png 에서 버튼 52px 띠), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notice-view-360.png·-1440.png 겹침 · 잘림 없음(하단 바가 중간에 보이는 것은 전체 길이 캡처 방식). 실제 스크롤 탐침(reports/quality/stage3bc/probe.json visitor.*): 360 · 390px 에서 카드 9개 · 예약 버튼 모두 고정 줄 위로 올려 볼 수 있음(unreachable 0), 맨 끝에서 바닥글 아래끝 743px = 줄 윗변 743px(가려지는 내용 0), 가로 넘침 0, 넘친 칸 0. 뷰포트 캡처 visitor-212-360-viewport-cards.png · -cta.png"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "새 방문자 문구 \"개설 반\" · 표 머리 \"반 · 과목 · 대상 · 요일 · 시간 · 개강일\" · 예약 상자 \"진단 테스트 예약 / 반을 정하기 전에 지금 수준을 확인합니다. 회원가입 없이 예약할 수 있습니다.\"(src/lib/post-template.ts:252-258) · 분류 \"학급 안내\"(:82)와 캡처를 읽음. 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "방문자 문구를 docs/07 \"글 틀 · 틀 자료\"(PR #47 이 더한 절)와 시안 class-open 문구와 대조: 같음. 예약 상자 링크 /reserve/?center=songdo&type=test(posts-e2e 단언, 탐침 ctaHref)는 지금 예약 길(docs/06, src/components/forms/internal/booking-client.ts:83 type 읽음). 참고(감점 아님, 화면 글자가 아님): 본문 · 요약이 빈 글의 대체 주소는 meta description 이 빈 값(탐침 bad.236 desc \"\") — docs/07 은 \"글 페이지 설명은 센터 이름 + 공지사항으로 대신\"이라 적었고 정적 글(CenterPostPage.astro:29)만 그렇게 함(재작업 목록 R4)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notice-view-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나: 빌드 PostArticle.astro:33 postToHtml · 대체 주소/미리보기 PostArticle.astro:223 renderPost 가 모두 post-template.ts:299 postBlocks 를 거침. 반 정보 표는 post-body.ts tableHtml/tableDom 재사용(post-template.ts:330 · :373). 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "git diff 16254f0 bf80016 -- src 의 더한 줄에서 eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important 0건. 새 CSS(PostArticle.astro 반 정보 표 · 예약 상자)는 px · 토큰만"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/center-songdo-notice-view-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "center-sanbon-stories": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-stories-360.png·reports/quality/screens/center-sanbon-stories-1440.png — design-probe spacing 360px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 20px / 1440px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440 합 0장), reports/quality/screens/center-sanbon-stories-360.png·reports/quality/screens/center-sanbon-stories-1440.png 에서도 사진 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-stories-360.png·reports/quality/screens/center-sanbon-stories-1440.png PageHead 머리말(제목·설명/분류 칩) + 본문 + 바닥글 구성. h1 1개, 제목 단계 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-stories-360.png·reports/quality/screens/center-sanbon-stories-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] reports/quality/screens/center-sanbon-stories-360.png·-1440.png 겹침·잘림·빈 상자 없음(이 경로 화면에는 표가 없음). 표가 든 글(가짜 302)은 경로 밖 탐침: 360·390 카드, 768·1024·1440 표, 6종 본문 모두 가로 스크롤 0·넘친 칸 0·머리 글자와 값 겹침 0. 단 머리 줄만 있는 표는 768px 미만에서 높이 2px(글자가 화면에서 사라짐) — 경로 밖이라 감점 안 함, 재작업 목록 R1 / 이전: reports/quality/screens/center-sanbon-stories-360.png·reports/quality/screens/center-sanbon-stories-1440.png 겹침·잘림·빈 상자·깨진 이미지·읽을 수 없는 글자 없음(아래쪽 고정 바가 중간에 보이거나 짧은 페이지에서 바닥글 끝줄을 덮는 것은 전체 길이 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-stories-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-stories-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] src/lib/post-body.ts:296-312 tableHtml ↔ :388-417 tableDom 은 빌드 문자열 / 브라우저 DOM 두 그리기로, 기존 figureHtml·figureDom 과 같은 짝(같은 해석 결과 parseBody 를 씀, posts.e2e 가 두 마크업이 같음을 단언). posts.ts:236-238 plainText 의 칸 나누기 정규식은 splitTableRow 와 같은 일을 따로 함(post-body.ts 가 posts.ts 를 import 해 거꾸로 쓸 수 없음) — 작은 중복, 참고 / 이전: PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] grep eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important (src 전체, 16254f0): src/styles/global.css:60 · tokens.css:123(동작 줄이기) 2곳뿐, PR #46 추가 0 / 이전: grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/center-sanbon-stories-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "admission": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-360.png·reports/quality/screens/admission-1440.png — design-probe spacing 360px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 20px / 1440px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440 합 0장), reports/quality/screens/admission-360.png·reports/quality/screens/admission-1440.png 에서도 사진 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-360.png·reports/quality/screens/admission-1440.png PageHead 머리말(제목·설명/분류 칩) + 본문 + 바닥글 구성. h1 1개, 제목 단계 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-360.png·reports/quality/screens/admission-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] reports/quality/screens/admission-360.png·-1440.png 겹침·잘림·빈 상자 없음(이 경로 화면에는 표가 없음). 표가 든 글(가짜 302)은 경로 밖 탐침: 360·390 카드, 768·1024·1440 표, 6종 본문 모두 가로 스크롤 0·넘친 칸 0·머리 글자와 값 겹침 0. 단 머리 줄만 있는 표는 768px 미만에서 높이 2px(글자가 화면에서 사라짐) — 경로 밖이라 감점 안 함, 재작업 목록 R1 / 이전: reports/quality/screens/admission-360.png·reports/quality/screens/admission-1440.png 겹침·잘림·빈 상자·깨진 이미지·읽을 수 없는 글자 없음(아래쪽 고정 바가 중간에 보이거나 짧은 페이지에서 바닥글 끝줄을 덮는 것은 전체 길이 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] src/lib/post-body.ts:296-312 tableHtml ↔ :388-417 tableDom 은 빌드 문자열 / 브라우저 DOM 두 그리기로, 기존 figureHtml·figureDom 과 같은 짝(같은 해석 결과 parseBody 를 씀, posts.e2e 가 두 마크업이 같음을 단언). posts.ts:236-238 plainText 의 칸 나누기 정규식은 splitTableRow 와 같은 일을 따로 함(post-body.ts 가 posts.ts 를 import 해 거꾸로 쓸 수 없음) — 작은 중복, 참고 / 이전: PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] grep eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important (src 전체, 16254f0): src/styles/global.css:60 · tokens.css:123(동작 줄이기) 2곳뿐, PR #46 추가 0 / 이전: grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admission-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "admission-view": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-view-360.png·reports/quality/screens/admission-view-1440.png — design-probe spacing 360px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 20px / 1440px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 360px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440 합 0장), reports/quality/screens/admission-view-360.png·reports/quality/screens/admission-view-1440.png 에서도 사진 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-view-360.png·-1440.png(배포용 빌드: 없는 글 안내) + 가짜 글 reports/posts-fake/class-open-212-{360,768,1440}.png · reports/quality/stage3bc/visitor-212-360-viewport-cards.png: PageHead 머리말 + 본문 → \"개설 반\"(h2) → 반 정보 표(휴대폰 반마다 카드, 768px 이상 표) → 진단 테스트 예약 상자 → 이전/다음 → 목록으로. 시안 class-open-360/1440(chiton design/proposals/post-tools/screens)과 순서 같음. 시안과 다른 다섯 곳(신청 방법 소제목 · \"개설 반 N개\" 설명 · 과목/학년 태그 → 한 줄 · 목록 카드 분류 이름 · 요약 상자)은 PR 이 밝힌 대로이고 구성 순서를 바꾸지 않음(기록 \"시안과 다른 다섯 곳\" 판단). 본문 표(PR #46)는 TABLE_BODY 글 302 캡처 reports/posts-fake 에서 같은 틀"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-view-360.png·-1440.png 헤더 60px · 아래 선, 하단 고정 바 3칸(탐침 bar h 57px · sticky), 예약 상자 버튼 네이비 바탕 · 높이 52px 이상(posts-e2e \"학급개설안내 틀\" btnHeight≥44 통과, 캡처 visitor-212-360-viewport-cta.png 에서 버튼 52px 띠), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-view-360.png·-1440.png 겹침 · 잘림 없음(하단 바가 중간에 보이는 것은 전체 길이 캡처 방식). 실제 스크롤 탐침(reports/quality/stage3bc/probe.json visitor.*): 360 · 390px 에서 카드 9개 · 예약 버튼 모두 고정 줄 위로 올려 볼 수 있음(unreachable 0), 맨 끝에서 바닥글 아래끝 743px = 줄 윗변 743px(가려지는 내용 0), 가로 넘침 0, 넘친 칸 0. 뷰포트 캡처 visitor-212-360-viewport-cards.png · -cta.png"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "새 방문자 문구 \"개설 반\" · 표 머리 \"반 · 과목 · 대상 · 요일 · 시간 · 개강일\" · 예약 상자 \"진단 테스트 예약 / 반을 정하기 전에 지금 수준을 확인합니다. 회원가입 없이 예약할 수 있습니다.\"(src/lib/post-template.ts:252-258) · 분류 \"학급 안내\"(:82)와 캡처를 읽음. 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "방문자 문구를 docs/07 \"글 틀 · 틀 자료\"(PR #47 이 더한 절)와 시안 class-open 문구와 대조: 같음. 예약 상자 링크 /reserve/?center=songdo&type=test(posts-e2e 단언, 탐침 ctaHref)는 지금 예약 길(docs/06, src/components/forms/internal/booking-client.ts:83 type 읽음). 참고(감점 아님, 화면 글자가 아님): 본문 · 요약이 빈 글의 대체 주소는 meta description 이 빈 값(탐침 bad.236 desc \"\") — docs/07 은 \"글 페이지 설명은 센터 이름 + 공지사항으로 대신\"이라 적었고 정적 글(CenterPostPage.astro:29)만 그렇게 함(재작업 목록 R4)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-view-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나: 빌드 PostArticle.astro:33 postToHtml · 대체 주소/미리보기 PostArticle.astro:223 renderPost 가 모두 post-template.ts:299 postBlocks 를 거침. 반 정보 표는 post-body.ts tableHtml/tableDom 재사용(post-template.ts:330 · :373). 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "git diff 16254f0 bf80016 -- src 의 더한 줄에서 eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important 0건. 새 CSS(PostArticle.astro 반 정보 표 · 예약 상자)는 px · 토큰만"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admission-view-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "notices": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-360.png·reports/quality/screens/notices-1440.png — design-probe spacing 360px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 20px / 1440px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440 합 0장), reports/quality/screens/notices-360.png·reports/quality/screens/notices-1440.png 에서도 사진 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-360.png·reports/quality/screens/notices-1440.png PageHead 머리말(제목·설명/분류 칩) + 본문 + 바닥글 구성. h1 1개, 제목 단계 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-360.png·reports/quality/screens/notices-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] reports/quality/screens/notices-360.png·-1440.png 겹침·잘림·빈 상자 없음(이 경로 화면에는 표가 없음). 표가 든 글(가짜 302)은 경로 밖 탐침: 360·390 카드, 768·1024·1440 표, 6종 본문 모두 가로 스크롤 0·넘친 칸 0·머리 글자와 값 겹침 0. 단 머리 줄만 있는 표는 768px 미만에서 높이 2px(글자가 화면에서 사라짐) — 경로 밖이라 감점 안 함, 재작업 목록 R1 / 이전: reports/quality/screens/notices-360.png·reports/quality/screens/notices-1440.png 겹침·잘림·빈 상자·깨진 이미지·읽을 수 없는 글자 없음(아래쪽 고정 바가 중간에 보이거나 짧은 페이지에서 바닥글 끝줄을 덮는 것은 전체 길이 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] src/lib/post-body.ts:296-312 tableHtml ↔ :388-417 tableDom 은 빌드 문자열 / 브라우저 DOM 두 그리기로, 기존 figureHtml·figureDom 과 같은 짝(같은 해석 결과 parseBody 를 씀, posts.e2e 가 두 마크업이 같음을 단언). posts.ts:236-238 plainText 의 칸 나누기 정규식은 splitTableRow 와 같은 일을 따로 함(post-body.ts 가 posts.ts 를 import 해 거꾸로 쓸 수 없음) — 작은 중복, 참고 / 이전: PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] grep eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important (src 전체, 16254f0): src/styles/global.css:60 · tokens.css:123(동작 줄이기) 2곳뿐, PR #46 추가 0 / 이전: grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/notices-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "notices-view": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-view-360.png·reports/quality/screens/notices-view-1440.png — design-probe spacing 360px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 20px / 1440px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 360px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440 합 0장), reports/quality/screens/notices-view-360.png·reports/quality/screens/notices-view-1440.png 에서도 사진 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-view-360.png·-1440.png(배포용 빌드: 없는 글 안내) + 가짜 글 reports/posts-fake/class-open-212-{360,768,1440}.png · reports/quality/stage3bc/visitor-212-360-viewport-cards.png: PageHead 머리말 + 본문 → \"개설 반\"(h2) → 반 정보 표(휴대폰 반마다 카드, 768px 이상 표) → 진단 테스트 예약 상자 → 이전/다음 → 목록으로. 시안 class-open-360/1440(chiton design/proposals/post-tools/screens)과 순서 같음. 시안과 다른 다섯 곳(신청 방법 소제목 · \"개설 반 N개\" 설명 · 과목/학년 태그 → 한 줄 · 목록 카드 분류 이름 · 요약 상자)은 PR 이 밝힌 대로이고 구성 순서를 바꾸지 않음(기록 \"시안과 다른 다섯 곳\" 판단). 본문 표(PR #46)는 TABLE_BODY 글 302 캡처 reports/posts-fake 에서 같은 틀"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-view-360.png·-1440.png 헤더 60px · 아래 선, 하단 고정 바 3칸(탐침 bar h 57px · sticky), 예약 상자 버튼 네이비 바탕 · 높이 52px 이상(posts-e2e \"학급개설안내 틀\" btnHeight≥44 통과, 캡처 visitor-212-360-viewport-cta.png 에서 버튼 52px 띠), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-view-360.png·-1440.png 겹침 · 잘림 없음(하단 바가 중간에 보이는 것은 전체 길이 캡처 방식). 실제 스크롤 탐침(reports/quality/stage3bc/probe.json visitor.*): 360 · 390px 에서 카드 9개 · 예약 버튼 모두 고정 줄 위로 올려 볼 수 있음(unreachable 0), 맨 끝에서 바닥글 아래끝 743px = 줄 윗변 743px(가려지는 내용 0), 가로 넘침 0, 넘친 칸 0. 뷰포트 캡처 visitor-212-360-viewport-cards.png · -cta.png"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "새 방문자 문구 \"개설 반\" · 표 머리 \"반 · 과목 · 대상 · 요일 · 시간 · 개강일\" · 예약 상자 \"진단 테스트 예약 / 반을 정하기 전에 지금 수준을 확인합니다. 회원가입 없이 예약할 수 있습니다.\"(src/lib/post-template.ts:252-258) · 분류 \"학급 안내\"(:82)와 캡처를 읽음. 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "방문자 문구를 docs/07 \"글 틀 · 틀 자료\"(PR #47 이 더한 절)와 시안 class-open 문구와 대조: 같음. 예약 상자 링크 /reserve/?center=songdo&type=test(posts-e2e 단언, 탐침 ctaHref)는 지금 예약 길(docs/06, src/components/forms/internal/booking-client.ts:83 type 읽음). 참고(감점 아님, 화면 글자가 아님): 본문 · 요약이 빈 글의 대체 주소는 meta description 이 빈 값(탐침 bad.236 desc \"\") — docs/07 은 \"글 페이지 설명은 센터 이름 + 공지사항으로 대신\"이라 적었고 정적 글(CenterPostPage.astro:29)만 그렇게 함(재작업 목록 R4)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-view-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나: 빌드 PostArticle.astro:33 postToHtml · 대체 주소/미리보기 PostArticle.astro:223 renderPost 가 모두 post-template.ts:299 postBlocks 를 거침. 반 정보 표는 post-body.ts tableHtml/tableDom 재사용(post-template.ts:330 · :373). 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "git diff 16254f0 bf80016 -- src 의 더한 줄에서 eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important 0건. 새 CSS(PostArticle.astro 반 정보 표 · 예약 상자)는 px · 토큰만"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/notices-view-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "results": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-360.png·reports/quality/screens/results-1440.png — design-probe spacing 360px 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / 1440px 섹션 위아래 120px / 120px, 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440 합 0장), reports/quality/screens/results-360.png·reports/quality/screens/results-1440.png 에서도 사진 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-360.png·reports/quality/screens/results-1440.png PageHead 머리말(제목·설명/분류 칩) + 본문 + 바닥글 구성. h1 1개, 제목 단계 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-360.png·reports/quality/screens/results-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-360.png·reports/quality/screens/results-1440.png 겹침·깨진 이미지 없음. 360 센터별 표의 4번째 열이 오른쪽에서 잘려 보이는 것은 가로 스크롤 칸(src/components/hub/ResultsBoard.astro:449 .board__table-wrap overflow-x:auto, role=region tabindex=0)이라 잘림으로 보지 않음. 하단 바가 중간에 보이는 것은 전체 길이 캡처 방식 때문"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-360.png 실적 숫자 칸은 측정 빌드에서 '—'(값 없음), 아래 집계 각주 '* 집계 기준: [연도]학년도 최종 합격 · … 재원생'(연도·기준·대상 3가지) 있음. 날짜·이름은 데이터 파일에서 옴 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/results-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "results-songdo": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-songdo-360.png·reports/quality/screens/results-songdo-1440.png — design-probe spacing 360px 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / 1440px 섹션 위아래 120px / 120px, 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440 합 0장), reports/quality/screens/results-songdo-360.png·reports/quality/screens/results-songdo-1440.png 에서도 사진 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-songdo-360.png·reports/quality/screens/results-songdo-1440.png PageHead 머리말(제목·설명/분류 칩) + 본문 + 바닥글 구성. h1 1개, 제목 단계 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-songdo-360.png·reports/quality/screens/results-songdo-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-songdo-360.png·reports/quality/screens/results-songdo-1440.png 겹침·깨진 이미지 없음. 360 센터별 표의 4번째 열이 오른쪽에서 잘려 보이는 것은 가로 스크롤 칸(src/components/hub/ResultsBoard.astro:449 .board__table-wrap overflow-x:auto, role=region tabindex=0)이라 잘림으로 보지 않음. 하단 바가 중간에 보이는 것은 전체 길이 캡처 방식 때문"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-songdo-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-songdo-360.png 실적 숫자 칸은 측정 빌드에서 '—'(값 없음), 아래 집계 각주 '* 집계 기준: [연도]학년도 최종 합격 · … 재원생'(연도·기준·대상 3가지) 있음. 날짜·이름은 데이터 파일에서 옴 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/results-songdo-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "events": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-360.png·reports/quality/screens/events-1440.png — design-probe spacing 360px 섹션 위아래 0px / 56px, 글 왼쪽 시작 20px / 1440px 섹션 위아래 0px / 120px, 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440 합 0장), reports/quality/screens/events-360.png·reports/quality/screens/events-1440.png 에서도 사진 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-360.png·reports/quality/screens/events-1440.png PageHead 머리말(제목·설명/분류 칩) + 본문 + 바닥글 구성. h1 1개, 제목 단계 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-360.png·reports/quality/screens/events-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-360.png·reports/quality/screens/events-1440.png 겹침·잘림·빈 상자·깨진 이미지·읽을 수 없는 글자 없음(아래쪽 고정 바가 중간에 보이거나 짧은 페이지에서 바닥글 끝줄을 덮는 것은 전체 길이 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/events-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "events-detail-query": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-detail-query-360.png·reports/quality/screens/events-detail-query-1440.png — design-probe spacing 360px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 20px / 1440px 섹션 위아래 (섹션 여백 규칙 없는 목록·글 화면), 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440 합 0장), reports/quality/screens/events-detail-query-360.png·reports/quality/screens/events-detail-query-1440.png 에서도 사진 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-detail-query-360.png·reports/quality/screens/events-detail-query-1440.png PageHead 머리말(제목·설명/분류 칩) + 본문 + 바닥글 구성. h1 1개, 제목 단계 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-detail-query-360.png·reports/quality/screens/events-detail-query-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-detail-query-360.png·reports/quality/screens/events-detail-query-1440.png 겹침·잘림·빈 상자·깨진 이미지·읽을 수 없는 글자 없음(아래쪽 고정 바가 중간에 보이거나 짧은 페이지에서 바닥글 끝줄을 덮는 것은 전체 길이 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-detail-query-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-detail-query-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/events-detail-query-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "privacy": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/privacy-360.png·reports/quality/screens/privacy-1440.png — design-probe spacing 360px 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / 1440px 섹션 위아래 120px / 120px, 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440 합 0장), reports/quality/screens/privacy-360.png·reports/quality/screens/privacy-1440.png 에서도 사진 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/privacy-360.png·reports/quality/screens/privacy-1440.png PageHead 머리말(제목·설명/분류 칩) + 본문 + 바닥글 구성. h1 1개, 제목 단계 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/privacy-360.png·reports/quality/screens/privacy-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/privacy-360.png·reports/quality/screens/privacy-1440.png 겹침·잘림·빈 상자·깨진 이미지·읽을 수 없는 글자 없음(아래쪽 고정 바가 중간에 보이거나 짧은 페이지에서 바닥글 끝줄을 덮는 것은 전체 길이 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/privacy-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/privacy-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/privacy-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "reserve": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-360.png·reports/quality/screens/reserve-1440.png — design-probe spacing 360px 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / 1440px 섹션 위아래 120px / 120px, 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440 합 0장), reports/quality/screens/reserve-360.png·reports/quality/screens/reserve-1440.png 에서도 사진 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-360.png·reports/quality/screens/reserve-1440.png PageHead 머리말(제목·설명/분류 칩) + 본문 + 바닥글 구성. h1 1개, 제목 단계 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-360.png·reports/quality/screens/reserve-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-360.png·reports/quality/screens/reserve-1440.png 겹침·잘림·빈 상자·깨진 이미지·읽을 수 없는 글자 없음(아래쪽 고정 바가 중간에 보이거나 짧은 페이지에서 바닥글 끝줄을 덮는 것은 전체 길이 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/reserve-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "reserve-consult": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-consult-360.png·reports/quality/screens/reserve-consult-1440.png — design-probe spacing 360px 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / 1440px 섹션 위아래 120px / 120px, 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440 합 0장), reports/quality/screens/reserve-consult-360.png·reports/quality/screens/reserve-consult-1440.png 에서도 사진 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-consult-360.png·reports/quality/screens/reserve-consult-1440.png PageHead 머리말(제목·설명/분류 칩) + 본문 + 바닥글 구성. h1 1개, 제목 단계 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-consult-360.png·reports/quality/screens/reserve-consult-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-consult-360.png·reports/quality/screens/reserve-consult-1440.png 겹침·잘림·빈 상자·깨진 이미지·읽을 수 없는 글자 없음(아래쪽 고정 바가 중간에 보이거나 짧은 페이지에서 바닥글 끝줄을 덮는 것은 전체 길이 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-consult-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-consult-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/reserve-consult-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "reserve-event": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-event-360.png·reports/quality/screens/reserve-event-1440.png — design-probe spacing 360px 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / 1440px 섹션 위아래 120px / 120px, 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440 합 0장), reports/quality/screens/reserve-event-360.png·reports/quality/screens/reserve-event-1440.png 에서도 사진 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-event-360.png·reports/quality/screens/reserve-event-1440.png PageHead 머리말(제목·설명/분류 칩) + 본문 + 바닥글 구성. h1 1개, 제목 단계 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-event-360.png·reports/quality/screens/reserve-event-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-event-360.png·reports/quality/screens/reserve-event-1440.png 겹침·잘림·빈 상자·깨진 이미지·읽을 수 없는 글자 없음(아래쪽 고정 바가 중간에 보이거나 짧은 페이지에서 바닥글 끝줄을 덮는 것은 전체 길이 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-event-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-event-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/reserve-event-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "admin-login": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-login-360.png·reports/quality/screens/admin-login-1440.png — design-probe spacing 360px 글 왼쪽 시작 20px / 1440px 480px, 섹션 여백 규칙 없는 관리자 화면(sectionPadding 빈 목록)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). 해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440). 확인 화면 미리보기 안의 정물은 방문자 글 페이지 그대로(네이비 배경 정물, reports/admin-mock/review-post-360.png)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-login-360.png·reports/quality/screens/admin-login-1440.png 관리자 헤더 + 화면 제목(h1) + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정. reports/quality/screens/admin-login-360.png·reports/quality/screens/admin-login-1440.png + admin-mock 캡처(reports/admin-mock/bar-*-360.png·review-*-360.png·-1440.png): 헤더 60px·아래 선, 주요 버튼 네이비 바탕, 버튼 높이 52px 이상·한 줄·겹침 없음(admin-mock checkButtonRow, 58/58 통과), 입력칸 52px·1px 테두리. 360px 고정 버튼 줄은 버튼만 담음(시험 \"360px 고정 버튼 줄\" + 채점 담당 탐침: 확인 화면 막힘·대괄호 확인 모두 73px, 줄 안 문구 0개)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] reports/quality/screens/admin-login-360.png·-1440.png 겹침·잘림 없음. 글쓰기 표 패널 360px(로그인 뒤, 탐침 panel-360): 조작 29개 모두 44px 이상, 초점 시 아래 고정 줄에 가림 0. Shift+Tab 으로 위로 옮기면 표 칸 4곳이 위에 붙은 서식 줄 밑에 46px 가림(경로 캡처 밖 · 로그인 뒤 화면, 재작업 R3) / 이전: main 83514b0 재판정. reports/quality/screens/admin-login-360.png·reports/quality/screens/admin-login-1440.png 겹침·잘림·빈 상자·읽을 수 없는 글자 없음. 로그인 뒤 reports/admin-mock/bar-{review,edit}-{blocked,confirm}-360.png 와 탐침 캡처를 봄: 막힘·확인 문구가 고정 줄 바로 위에 다 보이고(탐침: 확인 화면 문구 아래끝 699px < 줄 윗변 707px) 걸린 문장 목록도 같은 화면에 보임"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "새·바뀐 문구(src/lib/admin/screens/review.ts:95 목록 안내, posts.ts·review.ts 의 고정 줄 밖 문구 자리, docs/08 바뀐 절)와 캡처를 읽음. 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "바뀐 문구를 docs/08 \"공개 버튼 자동 검사\"(:105-125)·\"글쓰기\"(:43-44) 절과 대조: 막음·확인 문구, 검사 칸, 고정 줄 밖 문구 자리가 같음. 근거 없는 문구 없음. 참고: 공개 중인 실적 [저장]의 대괄호 확인 문구가 \"…그대로 공개합니다\"(publish-check.ts:46) — 이미 공개 중인 줄이라 동작은 \"저장\". 문서(docs/08:107)는 이 길을 \"같은 검사\"로만 적어 문서와 다른 문구는 아님(다음 재작업 목록 T1)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-login-360.png·reports/quality/screens/admin-login-1440.png 실적 숫자 없음(로그인 전 화면). 로그인 뒤 화면의 날짜·인원은 DB 칸 값(가짜 응답의 [가짜]·\"가짜 시험\" 자료)이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "앞선 기록 R3·S3·S4 의 복사 코드는 모두 한 곳으로 모였다(review-ui.ts · resource.ts checkFields · src/lib/privacy-patterns.ts). 이 경로의 페이지 파일과 화면 코드에 다른 파일과 같은 일을 하는 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] grep 결과 PR #46 추가 0(src/styles/global.css:60 · tokens.css:123 만) / 이전: git diff 4ddc6b6 83514b0 -- src scripts 의 더한 줄에서 grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" 0건. 새 CSS(src/components/admin/AdminLayout.astro:716-726 .adm-post-notes)는 px 만 씀"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-login-360.png·reports/quality/screens/admin-login-1440.png·reports/admin-mock/*.png 화면 글 대조 결과 근거 없는 날짜·숫자·이름·실적 0건(시각·인원은 DB 칸 값 — 가짜 응답의 \"가짜 시험\" 자료)"
+        }
+      }
+    },
+    "admin-dashboard": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-dashboard-360.png·reports/quality/screens/admin-dashboard-1440.png — design-probe spacing 360px 글 왼쪽 시작 20px / 1440px 40px, 섹션 여백 규칙 없는 관리자 화면(sectionPadding 빈 목록)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). 해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440). 확인 화면 미리보기 안의 정물은 방문자 글 페이지 그대로(네이비 배경 정물, reports/admin-mock/review-post-360.png)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-dashboard-360.png·reports/quality/screens/admin-dashboard-1440.png 관리자 헤더 + 화면 제목(h1) + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정. reports/quality/screens/admin-dashboard-360.png·reports/quality/screens/admin-dashboard-1440.png + admin-mock 캡처(reports/admin-mock/bar-*-360.png·review-*-360.png·-1440.png): 헤더 60px·아래 선, 주요 버튼 네이비 바탕, 버튼 높이 52px 이상·한 줄·겹침 없음(admin-mock checkButtonRow, 58/58 통과), 입력칸 52px·1px 테두리. 360px 고정 버튼 줄은 버튼만 담음(시험 \"360px 고정 버튼 줄\" + 채점 담당 탐침: 확인 화면 막힘·대괄호 확인 모두 73px, 줄 안 문구 0개)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] reports/quality/screens/admin-dashboard-360.png·-1440.png 겹침·잘림 없음. 글쓰기 표 패널 360px(로그인 뒤, 탐침 panel-360): 조작 29개 모두 44px 이상, 초점 시 아래 고정 줄에 가림 0. Shift+Tab 으로 위로 옮기면 표 칸 4곳이 위에 붙은 서식 줄 밑에 46px 가림(경로 캡처 밖 · 로그인 뒤 화면, 재작업 R3) / 이전: main 83514b0 재판정. reports/quality/screens/admin-dashboard-360.png·reports/quality/screens/admin-dashboard-1440.png 겹침·잘림·빈 상자·읽을 수 없는 글자 없음. 로그인 뒤 reports/admin-mock/bar-{review,edit}-{blocked,confirm}-360.png 와 탐침 캡처를 봄: 막힘·확인 문구가 고정 줄 바로 위에 다 보이고(탐침: 확인 화면 문구 아래끝 699px < 줄 윗변 707px) 걸린 문장 목록도 같은 화면에 보임"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "새·바뀐 문구(src/lib/admin/screens/review.ts:95 목록 안내, posts.ts·review.ts 의 고정 줄 밖 문구 자리, docs/08 바뀐 절)와 캡처를 읽음. 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "바뀐 문구를 docs/08 \"공개 버튼 자동 검사\"(:105-125)·\"글쓰기\"(:43-44) 절과 대조: 막음·확인 문구, 검사 칸, 고정 줄 밖 문구 자리가 같음. 근거 없는 문구 없음. 참고: 공개 중인 실적 [저장]의 대괄호 확인 문구가 \"…그대로 공개합니다\"(publish-check.ts:46) — 이미 공개 중인 줄이라 동작은 \"저장\". 문서(docs/08:107)는 이 길을 \"같은 검사\"로만 적어 문서와 다른 문구는 아님(다음 재작업 목록 T1)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-dashboard-360.png·reports/quality/screens/admin-dashboard-1440.png 실적 숫자 없음(로그인 전 화면). 로그인 뒤 화면의 날짜·인원은 DB 칸 값(가짜 응답의 [가짜]·\"가짜 시험\" 자료)이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "앞선 기록 R3·S3·S4 의 복사 코드는 모두 한 곳으로 모였다(review-ui.ts · resource.ts checkFields · src/lib/privacy-patterns.ts). 이 경로의 페이지 파일과 화면 코드에 다른 파일과 같은 일을 하는 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] grep 결과 PR #46 추가 0(src/styles/global.css:60 · tokens.css:123 만) / 이전: git diff 4ddc6b6 83514b0 -- src scripts 의 더한 줄에서 grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" 0건. 새 CSS(src/components/admin/AdminLayout.astro:716-726 .adm-post-notes)는 px 만 씀"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-dashboard-360.png·reports/quality/screens/admin-dashboard-1440.png·reports/admin-mock/*.png 화면 글 대조 결과 근거 없는 날짜·숫자·이름·실적 0건(시각·인원은 DB 칸 값 — 가짜 응답의 \"가짜 시험\" 자료)"
+        }
+      }
+    },
+    "admin-inquiries": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-inquiries-360.png·reports/quality/screens/admin-inquiries-1440.png — design-probe spacing 360px 글 왼쪽 시작 20px / 1440px 40px, 섹션 여백 규칙 없는 관리자 화면(sectionPadding 빈 목록)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). 해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440). 확인 화면 미리보기 안의 정물은 방문자 글 페이지 그대로(네이비 배경 정물, reports/admin-mock/review-post-360.png)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-inquiries-360.png·reports/quality/screens/admin-inquiries-1440.png 관리자 헤더 + 화면 제목(h1) + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정. reports/quality/screens/admin-inquiries-360.png·reports/quality/screens/admin-inquiries-1440.png + admin-mock 캡처(reports/admin-mock/bar-*-360.png·review-*-360.png·-1440.png): 헤더 60px·아래 선, 주요 버튼 네이비 바탕, 버튼 높이 52px 이상·한 줄·겹침 없음(admin-mock checkButtonRow, 58/58 통과), 입력칸 52px·1px 테두리. 360px 고정 버튼 줄은 버튼만 담음(시험 \"360px 고정 버튼 줄\" + 채점 담당 탐침: 확인 화면 막힘·대괄호 확인 모두 73px, 줄 안 문구 0개)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] reports/quality/screens/admin-inquiries-360.png·-1440.png 겹침·잘림 없음. 글쓰기 표 패널 360px(로그인 뒤, 탐침 panel-360): 조작 29개 모두 44px 이상, 초점 시 아래 고정 줄에 가림 0. Shift+Tab 으로 위로 옮기면 표 칸 4곳이 위에 붙은 서식 줄 밑에 46px 가림(경로 캡처 밖 · 로그인 뒤 화면, 재작업 R3) / 이전: main 83514b0 재판정. reports/quality/screens/admin-inquiries-360.png·reports/quality/screens/admin-inquiries-1440.png 겹침·잘림·빈 상자·읽을 수 없는 글자 없음. 로그인 뒤 reports/admin-mock/bar-{review,edit}-{blocked,confirm}-360.png 와 탐침 캡처를 봄: 막힘·확인 문구가 고정 줄 바로 위에 다 보이고(탐침: 확인 화면 문구 아래끝 699px < 줄 윗변 707px) 걸린 문장 목록도 같은 화면에 보임"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "새·바뀐 문구(src/lib/admin/screens/review.ts:95 목록 안내, posts.ts·review.ts 의 고정 줄 밖 문구 자리, docs/08 바뀐 절)와 캡처를 읽음. 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "바뀐 문구를 docs/08 \"공개 버튼 자동 검사\"(:105-125)·\"글쓰기\"(:43-44) 절과 대조: 막음·확인 문구, 검사 칸, 고정 줄 밖 문구 자리가 같음. 근거 없는 문구 없음. 참고: 공개 중인 실적 [저장]의 대괄호 확인 문구가 \"…그대로 공개합니다\"(publish-check.ts:46) — 이미 공개 중인 줄이라 동작은 \"저장\". 문서(docs/08:107)는 이 길을 \"같은 검사\"로만 적어 문서와 다른 문구는 아님(다음 재작업 목록 T1)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-inquiries-360.png·reports/quality/screens/admin-inquiries-1440.png 실적 숫자 없음(로그인 전 화면). 로그인 뒤 화면의 날짜·인원은 DB 칸 값(가짜 응답의 [가짜]·\"가짜 시험\" 자료)이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "앞선 기록 R3·S3·S4 의 복사 코드는 모두 한 곳으로 모였다(review-ui.ts · resource.ts checkFields · src/lib/privacy-patterns.ts). 이 경로의 페이지 파일과 화면 코드에 다른 파일과 같은 일을 하는 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] grep 결과 PR #46 추가 0(src/styles/global.css:60 · tokens.css:123 만) / 이전: git diff 4ddc6b6 83514b0 -- src scripts 의 더한 줄에서 grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" 0건. 새 CSS(src/components/admin/AdminLayout.astro:716-726 .adm-post-notes)는 px 만 씀"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-inquiries-360.png·reports/quality/screens/admin-inquiries-1440.png·reports/admin-mock/*.png 화면 글 대조 결과 근거 없는 날짜·숫자·이름·실적 0건(시각·인원은 DB 칸 값 — 가짜 응답의 \"가짜 시험\" 자료)"
+        }
+      }
+    },
+    "admin-notices": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-notices-360.png·reports/quality/screens/admin-notices-1440.png — design-probe spacing 360px 글 왼쪽 시작 20px / 1440px 40px, 섹션 여백 규칙 없는 관리자 화면(sectionPadding 빈 목록)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). 해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440). 확인 화면 미리보기 안의 정물은 방문자 글 페이지 그대로(네이비 배경 정물, reports/admin-mock/review-post-360.png)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-notices-360.png·reports/quality/screens/admin-notices-1440.png 관리자 헤더 + 화면 제목(h1) + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-notices-360.png·-1440.png + 로그인 뒤 reports/editor/after/class-open-panel-{360,1440}.png · 탐침 reports/quality/stage3bc/admin-classes-{360,1440}-viewport.png: 입력칸 52px · 1px 테두리, 요일 고르기 칸 44px 이상(.adm-day min var(--tap)), [위로][아래로][빼기][반 더하기] 44px 이상(탐침 taps 빈 목록, editor-e2e checkScreen 통과), 입력 글자 16px 미만 0, 고정 버튼 줄 73px 버튼만"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-notices-360.png·-1440.png 겹침 · 잘림 없음. 반 목록 탐침(360 · 1440, 높이 740): 마지막 반의 한 줄 설명 칸에 초점 → 칸 아래끝 426px < 고정 줄 윗변 667px, [반 더하기]도 줄 위로 올려 볼 수 있음. 가운데 반 빼기 → 위로 → 더하기 → 위로 뒤 입력 칸 값과 저장 본문(template_data)이 [다 · 라 · 가] 순서로 이름 · 시간 · 요일 · 설명 모두 보존(probe.json admin)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": false,
+          "evidence": "띄어쓰기 오류 1건: \"초5~초6 처럼\"(src/lib/post-template.ts:171, 대상 학년 형식이 틀릴 때 문제 목록 문구) — \"처럼\"은 조사라 붙여 써야 함(\"초5~초6처럼\"). editor-e2e 가 이 문구를 그대로 단언(editor.e2e.mjs \"2번째 반 · 대상 학년\") · 캡처 reports/editor/after/class-open-problems-{360,1440}.png. 나머지 새 문구(글 틀 · 반 목록 · 검증 문구 · 도움말)는 오류 없음"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "새 관리자 문구를 docs/08 글쓰기(글 틀 · 학급개설안내 · 개설 반 절)와 docs/07 \"글 틀 · 틀 자료\" 반 한 줄 칸 표와 대조: 칸 이름 · 형식 · 20개 한도 · 새 글에서만 틀 고르기 · 저장 뒤 고정 · 맞지 않으면 확인 요청 · 공개 막음이 같음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-notices-360.png·reports/quality/screens/admin-notices-1440.png 실적 숫자 없음(로그인 전 화면). 로그인 뒤 화면의 날짜·인원은 DB 칸 값(가짜 응답의 [가짜]·\"가짜 시험\" 자료)이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "반 목록 입력(editor/classes.ts)은 자료 모양 · 검증을 post-template.ts(CLASS_FIELDS · validateClassOpen)에서 가져다 씀. 참고(감점 아님): classes.ts:31-47 classesFrom 의 칸 꺼내기(글자 아니면 빈 칸, 요일 글자만)가 post-template.ts:153-162 checkClass 와 비슷하나, 한쪽은 앞뒤 빈칸을 남겨 입력 칸에 그대로 보이고 다른 쪽은 빼고 문제를 모으는 다른 일이라 복사 코드로 보지 않음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "git diff 16254f0 bf80016 -- src 더한 줄에서 검사 끄기 주석 · !important 0건. 참고: classes.ts:302 setDisabled 는 어디서도 부르지 않음(죽은 코드, 재작업 목록 R6) — 땜질 항목은 아님"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-notices-360.png·reports/quality/screens/admin-notices-1440.png·reports/admin-mock/*.png 화면 글 대조 결과 근거 없는 날짜·숫자·이름·실적 0건(시각·인원은 DB 칸 값 — 가짜 응답의 \"가짜 시험\" 자료)"
+        }
+      }
+    },
+    "admin-stories": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-stories-360.png·reports/quality/screens/admin-stories-1440.png — design-probe spacing 360px 글 왼쪽 시작 20px / 1440px 40px, 섹션 여백 규칙 없는 관리자 화면(sectionPadding 빈 목록)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). 해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440). 확인 화면 미리보기 안의 정물은 방문자 글 페이지 그대로(네이비 배경 정물, reports/admin-mock/review-post-360.png)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-stories-360.png·reports/quality/screens/admin-stories-1440.png 관리자 헤더 + 화면 제목(h1) + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-stories-360.png·-1440.png + 로그인 뒤 reports/editor/after/class-open-panel-{360,1440}.png · 탐침 reports/quality/stage3bc/admin-classes-{360,1440}-viewport.png: 입력칸 52px · 1px 테두리, 요일 고르기 칸 44px 이상(.adm-day min var(--tap)), [위로][아래로][빼기][반 더하기] 44px 이상(탐침 taps 빈 목록, editor-e2e checkScreen 통과), 입력 글자 16px 미만 0, 고정 버튼 줄 73px 버튼만"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-stories-360.png·-1440.png 겹침 · 잘림 없음. 반 목록 탐침(360 · 1440, 높이 740): 마지막 반의 한 줄 설명 칸에 초점 → 칸 아래끝 426px < 고정 줄 윗변 667px, [반 더하기]도 줄 위로 올려 볼 수 있음. 가운데 반 빼기 → 위로 → 더하기 → 위로 뒤 입력 칸 값과 저장 본문(template_data)이 [다 · 라 · 가] 순서로 이름 · 시간 · 요일 · 설명 모두 보존(probe.json admin)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "새·바뀐 문구(src/lib/admin/screens/review.ts:95 목록 안내, posts.ts·review.ts 의 고정 줄 밖 문구 자리, docs/08 바뀐 절)와 캡처를 읽음. 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "바뀐 문구를 docs/08 \"공개 버튼 자동 검사\"(:105-125)·\"글쓰기\"(:43-44) 절과 대조: 막음·확인 문구, 검사 칸, 고정 줄 밖 문구 자리가 같음. 근거 없는 문구 없음. 참고: 공개 중인 실적 [저장]의 대괄호 확인 문구가 \"…그대로 공개합니다\"(publish-check.ts:46) — 이미 공개 중인 줄이라 동작은 \"저장\". 문서(docs/08:107)는 이 길을 \"같은 검사\"로만 적어 문서와 다른 문구는 아님(다음 재작업 목록 T1)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-stories-360.png·reports/quality/screens/admin-stories-1440.png 실적 숫자 없음(로그인 전 화면). 로그인 뒤 화면의 날짜·인원은 DB 칸 값(가짜 응답의 [가짜]·\"가짜 시험\" 자료)이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "반 목록 입력(editor/classes.ts)은 자료 모양 · 검증을 post-template.ts(CLASS_FIELDS · validateClassOpen)에서 가져다 씀. 참고(감점 아님): classes.ts:31-47 classesFrom 의 칸 꺼내기(글자 아니면 빈 칸, 요일 글자만)가 post-template.ts:153-162 checkClass 와 비슷하나, 한쪽은 앞뒤 빈칸을 남겨 입력 칸에 그대로 보이고 다른 쪽은 빼고 문제를 모으는 다른 일이라 복사 코드로 보지 않음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "git diff 16254f0 bf80016 -- src 더한 줄에서 검사 끄기 주석 · !important 0건. 참고: classes.ts:302 setDisabled 는 어디서도 부르지 않음(죽은 코드, 재작업 목록 R6) — 땜질 항목은 아님"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-stories-360.png·reports/quality/screens/admin-stories-1440.png·reports/admin-mock/*.png 화면 글 대조 결과 근거 없는 날짜·숫자·이름·실적 0건(시각·인원은 DB 칸 값 — 가짜 응답의 \"가짜 시험\" 자료)"
+        }
+      }
+    },
+    "admin-admission": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-admission-360.png·reports/quality/screens/admin-admission-1440.png — design-probe spacing 360px 글 왼쪽 시작 20px / 1440px 40px, 섹션 여백 규칙 없는 관리자 화면(sectionPadding 빈 목록)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). 해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440). 확인 화면 미리보기 안의 정물은 방문자 글 페이지 그대로(네이비 배경 정물, reports/admin-mock/review-post-360.png)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-admission-360.png·reports/quality/screens/admin-admission-1440.png 관리자 헤더 + 화면 제목(h1) + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-admission-360.png·-1440.png + 로그인 뒤 reports/editor/after/class-open-panel-{360,1440}.png · 탐침 reports/quality/stage3bc/admin-classes-{360,1440}-viewport.png: 입력칸 52px · 1px 테두리, 요일 고르기 칸 44px 이상(.adm-day min var(--tap)), [위로][아래로][빼기][반 더하기] 44px 이상(탐침 taps 빈 목록, editor-e2e checkScreen 통과), 입력 글자 16px 미만 0, 고정 버튼 줄 73px 버튼만"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-admission-360.png·-1440.png 겹침 · 잘림 없음. 반 목록 탐침(360 · 1440, 높이 740): 마지막 반의 한 줄 설명 칸에 초점 → 칸 아래끝 426px < 고정 줄 윗변 667px, [반 더하기]도 줄 위로 올려 볼 수 있음. 가운데 반 빼기 → 위로 → 더하기 → 위로 뒤 입력 칸 값과 저장 본문(template_data)이 [다 · 라 · 가] 순서로 이름 · 시간 · 요일 · 설명 모두 보존(probe.json admin)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "새·바뀐 문구(src/lib/admin/screens/review.ts:95 목록 안내, posts.ts·review.ts 의 고정 줄 밖 문구 자리, docs/08 바뀐 절)와 캡처를 읽음. 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "바뀐 문구를 docs/08 \"공개 버튼 자동 검사\"(:105-125)·\"글쓰기\"(:43-44) 절과 대조: 막음·확인 문구, 검사 칸, 고정 줄 밖 문구 자리가 같음. 근거 없는 문구 없음. 참고: 공개 중인 실적 [저장]의 대괄호 확인 문구가 \"…그대로 공개합니다\"(publish-check.ts:46) — 이미 공개 중인 줄이라 동작은 \"저장\". 문서(docs/08:107)는 이 길을 \"같은 검사\"로만 적어 문서와 다른 문구는 아님(다음 재작업 목록 T1)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-admission-360.png·reports/quality/screens/admin-admission-1440.png 실적 숫자 없음(로그인 전 화면). 로그인 뒤 화면의 날짜·인원은 DB 칸 값(가짜 응답의 [가짜]·\"가짜 시험\" 자료)이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "반 목록 입력(editor/classes.ts)은 자료 모양 · 검증을 post-template.ts(CLASS_FIELDS · validateClassOpen)에서 가져다 씀. 참고(감점 아님): classes.ts:31-47 classesFrom 의 칸 꺼내기(글자 아니면 빈 칸, 요일 글자만)가 post-template.ts:153-162 checkClass 와 비슷하나, 한쪽은 앞뒤 빈칸을 남겨 입력 칸에 그대로 보이고 다른 쪽은 빼고 문제를 모으는 다른 일이라 복사 코드로 보지 않음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "git diff 16254f0 bf80016 -- src 더한 줄에서 검사 끄기 주석 · !important 0건. 참고: classes.ts:302 setDisabled 는 어디서도 부르지 않음(죽은 코드, 재작업 목록 R6) — 땜질 항목은 아님"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-admission-360.png·reports/quality/screens/admin-admission-1440.png·reports/admin-mock/*.png 화면 글 대조 결과 근거 없는 날짜·숫자·이름·실적 0건(시각·인원은 DB 칸 값 — 가짜 응답의 \"가짜 시험\" 자료)"
+        }
+      }
+    },
+    "admin-events": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-events-360.png·reports/quality/screens/admin-events-1440.png — design-probe spacing 360px 글 왼쪽 시작 20px / 1440px 40px, 섹션 여백 규칙 없는 관리자 화면(sectionPadding 빈 목록)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). 해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440). 확인 화면 미리보기 안의 정물은 방문자 글 페이지 그대로(네이비 배경 정물, reports/admin-mock/review-post-360.png)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-events-360.png·reports/quality/screens/admin-events-1440.png 관리자 헤더 + 화면 제목(h1) + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정. reports/quality/screens/admin-events-360.png·reports/quality/screens/admin-events-1440.png + admin-mock 캡처(reports/admin-mock/bar-*-360.png·review-*-360.png·-1440.png): 헤더 60px·아래 선, 주요 버튼 네이비 바탕, 버튼 높이 52px 이상·한 줄·겹침 없음(admin-mock checkButtonRow, 58/58 통과), 입력칸 52px·1px 테두리. 360px 고정 버튼 줄은 버튼만 담음(시험 \"360px 고정 버튼 줄\" + 채점 담당 탐침: 확인 화면 막힘·대괄호 확인 모두 73px, 줄 안 문구 0개)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] reports/quality/screens/admin-events-360.png·-1440.png 겹침·잘림 없음. 글쓰기 표 패널 360px(로그인 뒤, 탐침 panel-360): 조작 29개 모두 44px 이상, 초점 시 아래 고정 줄에 가림 0. Shift+Tab 으로 위로 옮기면 표 칸 4곳이 위에 붙은 서식 줄 밑에 46px 가림(경로 캡처 밖 · 로그인 뒤 화면, 재작업 R3) / 이전: main 83514b0 재판정. reports/quality/screens/admin-events-360.png·reports/quality/screens/admin-events-1440.png 겹침·잘림·빈 상자·읽을 수 없는 글자 없음. 로그인 뒤 reports/admin-mock/bar-{review,edit}-{blocked,confirm}-360.png 와 탐침 캡처를 봄: 막힘·확인 문구가 고정 줄 바로 위에 다 보이고(탐침: 확인 화면 문구 아래끝 699px < 줄 윗변 707px) 걸린 문장 목록도 같은 화면에 보임"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "새·바뀐 문구(src/lib/admin/screens/review.ts:95 목록 안내, posts.ts·review.ts 의 고정 줄 밖 문구 자리, docs/08 바뀐 절)와 캡처를 읽음. 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "바뀐 문구를 docs/08 \"공개 버튼 자동 검사\"(:105-125)·\"글쓰기\"(:43-44) 절과 대조: 막음·확인 문구, 검사 칸, 고정 줄 밖 문구 자리가 같음. 근거 없는 문구 없음. 참고: 공개 중인 실적 [저장]의 대괄호 확인 문구가 \"…그대로 공개합니다\"(publish-check.ts:46) — 이미 공개 중인 줄이라 동작은 \"저장\". 문서(docs/08:107)는 이 길을 \"같은 검사\"로만 적어 문서와 다른 문구는 아님(다음 재작업 목록 T1)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-events-360.png·reports/quality/screens/admin-events-1440.png 실적 숫자 없음(로그인 전 화면). 로그인 뒤 화면의 날짜·인원은 DB 칸 값(가짜 응답의 [가짜]·\"가짜 시험\" 자료)이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "앞선 기록 S3·S4 고쳐짐: 일정·실적 검사 칸은 src/lib/admin/resource.ts:88-92 checkFields(화면 설정의 text·textarea 칸) 한 곳, 확인 화면 screens/review.ts:197 과 대화상자 resource.ts:267 이 같은 함수. 개인정보 정규식은 src/lib/privacy-patterns.ts 한 곳(저장소 검색: 정규식 글자가 나오는 곳 이 파일뿐), publish-check.ts:18 · scripts/quality/facts.mjs:12 · post-score.mjs:13 이 가져다 씀. 이 경로의 페이지 파일과 화면 코드에 다른 파일과 같은 일을 하는 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] grep 결과 PR #46 추가 0(src/styles/global.css:60 · tokens.css:123 만) / 이전: git diff 4ddc6b6 83514b0 -- src scripts 의 더한 줄에서 grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" 0건. 새 CSS(src/components/admin/AdminLayout.astro:716-726 .adm-post-notes)는 px 만 씀"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-events-360.png·reports/quality/screens/admin-events-1440.png·reports/admin-mock/*.png 화면 글 대조 결과 근거 없는 날짜·숫자·이름·실적 0건(시각·인원은 DB 칸 값 — 가짜 응답의 \"가짜 시험\" 자료)"
+        }
+      }
+    },
+    "admin-results": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-results-360.png·reports/quality/screens/admin-results-1440.png — design-probe spacing 360px 글 왼쪽 시작 20px / 1440px 40px, 섹션 여백 규칙 없는 관리자 화면(sectionPadding 빈 목록)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). 해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440). 확인 화면 미리보기 안의 정물은 방문자 글 페이지 그대로(네이비 배경 정물, reports/admin-mock/review-post-360.png)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-results-360.png·reports/quality/screens/admin-results-1440.png 관리자 헤더 + 화면 제목(h1) + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정. reports/quality/screens/admin-results-360.png·reports/quality/screens/admin-results-1440.png + admin-mock 캡처(reports/admin-mock/bar-*-360.png·review-*-360.png·-1440.png): 헤더 60px·아래 선, 주요 버튼 네이비 바탕, 버튼 높이 52px 이상·한 줄·겹침 없음(admin-mock checkButtonRow, 58/58 통과), 입력칸 52px·1px 테두리. 360px 고정 버튼 줄은 버튼만 담음(시험 \"360px 고정 버튼 줄\" + 채점 담당 탐침: 확인 화면 막힘·대괄호 확인 모두 73px, 줄 안 문구 0개)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] reports/quality/screens/admin-results-360.png·-1440.png 겹침·잘림 없음. 글쓰기 표 패널 360px(로그인 뒤, 탐침 panel-360): 조작 29개 모두 44px 이상, 초점 시 아래 고정 줄에 가림 0. Shift+Tab 으로 위로 옮기면 표 칸 4곳이 위에 붙은 서식 줄 밑에 46px 가림(경로 캡처 밖 · 로그인 뒤 화면, 재작업 R3) / 이전: main 83514b0 재판정. reports/quality/screens/admin-results-360.png·reports/quality/screens/admin-results-1440.png 겹침·잘림·빈 상자·읽을 수 없는 글자 없음. 로그인 뒤 reports/admin-mock/bar-{review,edit}-{blocked,confirm}-360.png 와 탐침 캡처를 봄: 막힘·확인 문구가 고정 줄 바로 위에 다 보이고(탐침: 확인 화면 문구 아래끝 699px < 줄 윗변 707px) 걸린 문장 목록도 같은 화면에 보임"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "새·바뀐 문구(src/lib/admin/screens/review.ts:95 목록 안내, posts.ts·review.ts 의 고정 줄 밖 문구 자리, docs/08 바뀐 절)와 캡처를 읽음. 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "바뀐 문구를 docs/08 \"공개 버튼 자동 검사\"(:105-125)·\"글쓰기\"(:43-44) 절과 대조: 막음·확인 문구, 검사 칸, 고정 줄 밖 문구 자리가 같음. 근거 없는 문구 없음. 참고: 공개 중인 실적 [저장]의 대괄호 확인 문구가 \"…그대로 공개합니다\"(publish-check.ts:46) — 이미 공개 중인 줄이라 동작은 \"저장\". 문서(docs/08:107)는 이 길을 \"같은 검사\"로만 적어 문서와 다른 문구는 아님(다음 재작업 목록 T1)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-results-360.png·reports/quality/screens/admin-results-1440.png 실적 숫자 없음(로그인 전 화면). 로그인 뒤 화면의 날짜·인원은 DB 칸 값(가짜 응답의 [가짜]·\"가짜 시험\" 자료)이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "앞선 기록 S3·S4 고쳐짐: 일정·실적 검사 칸은 src/lib/admin/resource.ts:88-92 checkFields(화면 설정의 text·textarea 칸) 한 곳, 확인 화면 screens/review.ts:197 과 대화상자 resource.ts:267 이 같은 함수. 개인정보 정규식은 src/lib/privacy-patterns.ts 한 곳(저장소 검색: 정규식 글자가 나오는 곳 이 파일뿐), publish-check.ts:18 · scripts/quality/facts.mjs:12 · post-score.mjs:13 이 가져다 씀. 이 경로의 페이지 파일과 화면 코드에 다른 파일과 같은 일을 하는 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] grep 결과 PR #46 추가 0(src/styles/global.css:60 · tokens.css:123 만) / 이전: git diff 4ddc6b6 83514b0 -- src scripts 의 더한 줄에서 grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" 0건. 새 CSS(src/components/admin/AdminLayout.astro:716-726 .adm-post-notes)는 px 만 씀"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-results-360.png·reports/quality/screens/admin-results-1440.png·reports/admin-mock/*.png 화면 글 대조 결과 근거 없는 날짜·숫자·이름·실적 0건(시각·인원은 DB 칸 값 — 가짜 응답의 \"가짜 시험\" 자료)"
+        }
+      }
+    },
+    "admin-center": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-center-360.png·reports/quality/screens/admin-center-1440.png — design-probe spacing 360px 글 왼쪽 시작 20px / 1440px 40px, 섹션 여백 규칙 없는 관리자 화면(sectionPadding 빈 목록)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). 해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440). 확인 화면 미리보기 안의 정물은 방문자 글 페이지 그대로(네이비 배경 정물, reports/admin-mock/review-post-360.png)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-center-360.png·reports/quality/screens/admin-center-1440.png 관리자 헤더 + 화면 제목(h1) + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정. reports/quality/screens/admin-center-360.png·reports/quality/screens/admin-center-1440.png + admin-mock 캡처(reports/admin-mock/bar-*-360.png·review-*-360.png·-1440.png): 헤더 60px·아래 선, 주요 버튼 네이비 바탕, 버튼 높이 52px 이상·한 줄·겹침 없음(admin-mock checkButtonRow, 58/58 통과), 입력칸 52px·1px 테두리. 360px 고정 버튼 줄은 버튼만 담음(시험 \"360px 고정 버튼 줄\" + 채점 담당 탐침: 확인 화면 막힘·대괄호 확인 모두 73px, 줄 안 문구 0개)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] reports/quality/screens/admin-center-360.png·-1440.png 겹침·잘림 없음. 글쓰기 표 패널 360px(로그인 뒤, 탐침 panel-360): 조작 29개 모두 44px 이상, 초점 시 아래 고정 줄에 가림 0. Shift+Tab 으로 위로 옮기면 표 칸 4곳이 위에 붙은 서식 줄 밑에 46px 가림(경로 캡처 밖 · 로그인 뒤 화면, 재작업 R3) / 이전: main 83514b0 재판정. reports/quality/screens/admin-center-360.png·reports/quality/screens/admin-center-1440.png 겹침·잘림·빈 상자·읽을 수 없는 글자 없음. 로그인 뒤 reports/admin-mock/bar-{review,edit}-{blocked,confirm}-360.png 와 탐침 캡처를 봄: 막힘·확인 문구가 고정 줄 바로 위에 다 보이고(탐침: 확인 화면 문구 아래끝 699px < 줄 윗변 707px) 걸린 문장 목록도 같은 화면에 보임"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "새·바뀐 문구(src/lib/admin/screens/review.ts:95 목록 안내, posts.ts·review.ts 의 고정 줄 밖 문구 자리, docs/08 바뀐 절)와 캡처를 읽음. 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "바뀐 문구를 docs/08 \"공개 버튼 자동 검사\"(:105-125)·\"글쓰기\"(:43-44) 절과 대조: 막음·확인 문구, 검사 칸, 고정 줄 밖 문구 자리가 같음. 근거 없는 문구 없음. 참고: 공개 중인 실적 [저장]의 대괄호 확인 문구가 \"…그대로 공개합니다\"(publish-check.ts:46) — 이미 공개 중인 줄이라 동작은 \"저장\". 문서(docs/08:107)는 이 길을 \"같은 검사\"로만 적어 문서와 다른 문구는 아님(다음 재작업 목록 T1)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-center-360.png·reports/quality/screens/admin-center-1440.png 실적 숫자 없음(로그인 전 화면). 로그인 뒤 화면의 날짜·인원은 DB 칸 값(가짜 응답의 [가짜]·\"가짜 시험\" 자료)이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "앞선 기록 R3·S3·S4 의 복사 코드는 모두 한 곳으로 모였다(review-ui.ts · resource.ts checkFields · src/lib/privacy-patterns.ts). 이 경로의 페이지 파일과 화면 코드에 다른 파일과 같은 일을 하는 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] grep 결과 PR #46 추가 0(src/styles/global.css:60 · tokens.css:123 만) / 이전: git diff 4ddc6b6 83514b0 -- src scripts 의 더한 줄에서 grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" 0건. 새 CSS(src/components/admin/AdminLayout.astro:716-726 .adm-post-notes)는 px 만 씀"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-center-360.png·reports/quality/screens/admin-center-1440.png·reports/admin-mock/*.png 화면 글 대조 결과 근거 없는 날짜·숫자·이름·실적 0건(시각·인원은 DB 칸 값 — 가짜 응답의 \"가짜 시험\" 자료)"
+        }
+      }
+    },
+    "admin-accounts": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-accounts-360.png·reports/quality/screens/admin-accounts-1440.png — design-probe spacing 360px 글 왼쪽 시작 20px / 1440px 40px, 섹션 여백 규칙 없는 관리자 화면(sectionPadding 빈 목록)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). 해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440). 확인 화면 미리보기 안의 정물은 방문자 글 페이지 그대로(네이비 배경 정물, reports/admin-mock/review-post-360.png)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-accounts-360.png·reports/quality/screens/admin-accounts-1440.png 관리자 헤더 + 화면 제목(h1) + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정. reports/quality/screens/admin-accounts-360.png·reports/quality/screens/admin-accounts-1440.png + admin-mock 캡처(reports/admin-mock/bar-*-360.png·review-*-360.png·-1440.png): 헤더 60px·아래 선, 주요 버튼 네이비 바탕, 버튼 높이 52px 이상·한 줄·겹침 없음(admin-mock checkButtonRow, 58/58 통과), 입력칸 52px·1px 테두리. 360px 고정 버튼 줄은 버튼만 담음(시험 \"360px 고정 버튼 줄\" + 채점 담당 탐침: 확인 화면 막힘·대괄호 확인 모두 73px, 줄 안 문구 0개)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] reports/quality/screens/admin-accounts-360.png·-1440.png 겹침·잘림 없음. 글쓰기 표 패널 360px(로그인 뒤, 탐침 panel-360): 조작 29개 모두 44px 이상, 초점 시 아래 고정 줄에 가림 0. Shift+Tab 으로 위로 옮기면 표 칸 4곳이 위에 붙은 서식 줄 밑에 46px 가림(경로 캡처 밖 · 로그인 뒤 화면, 재작업 R3) / 이전: main 83514b0 재판정. reports/quality/screens/admin-accounts-360.png·reports/quality/screens/admin-accounts-1440.png 겹침·잘림·빈 상자·읽을 수 없는 글자 없음. 로그인 뒤 reports/admin-mock/bar-{review,edit}-{blocked,confirm}-360.png 와 탐침 캡처를 봄: 막힘·확인 문구가 고정 줄 바로 위에 다 보이고(탐침: 확인 화면 문구 아래끝 699px < 줄 윗변 707px) 걸린 문장 목록도 같은 화면에 보임"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "새·바뀐 문구(src/lib/admin/screens/review.ts:95 목록 안내, posts.ts·review.ts 의 고정 줄 밖 문구 자리, docs/08 바뀐 절)와 캡처를 읽음. 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "바뀐 문구를 docs/08 \"공개 버튼 자동 검사\"(:105-125)·\"글쓰기\"(:43-44) 절과 대조: 막음·확인 문구, 검사 칸, 고정 줄 밖 문구 자리가 같음. 근거 없는 문구 없음. 참고: 공개 중인 실적 [저장]의 대괄호 확인 문구가 \"…그대로 공개합니다\"(publish-check.ts:46) — 이미 공개 중인 줄이라 동작은 \"저장\". 문서(docs/08:107)는 이 길을 \"같은 검사\"로만 적어 문서와 다른 문구는 아님(다음 재작업 목록 T1)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-accounts-360.png·reports/quality/screens/admin-accounts-1440.png 실적 숫자 없음(로그인 전 화면). 로그인 뒤 화면의 날짜·인원은 DB 칸 값(가짜 응답의 [가짜]·\"가짜 시험\" 자료)이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "앞선 기록 R3·S3·S4 의 복사 코드는 모두 한 곳으로 모였다(review-ui.ts · resource.ts checkFields · src/lib/privacy-patterns.ts). 이 경로의 페이지 파일과 화면 코드에 다른 파일과 같은 일을 하는 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] grep 결과 PR #46 추가 0(src/styles/global.css:60 · tokens.css:123 만) / 이전: git diff 4ddc6b6 83514b0 -- src scripts 의 더한 줄에서 grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" 0건. 새 CSS(src/components/admin/AdminLayout.astro:716-726 .adm-post-notes)는 px 만 씀"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-accounts-360.png·reports/quality/screens/admin-accounts-1440.png·reports/admin-mock/*.png 화면 글 대조 결과 근거 없는 날짜·숫자·이름·실적 0건(시각·인원은 DB 칸 값 — 가짜 응답의 \"가짜 시험\" 자료)"
+        }
+      }
+    },
+    "admin-reset": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-reset-360.png·reports/quality/screens/admin-reset-1440.png — design-probe spacing 360px 글 왼쪽 시작 20px / 1440px 480px, 섹션 여백 규칙 없는 관리자 화면(sectionPadding 빈 목록)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). 해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440). 확인 화면 미리보기 안의 정물은 방문자 글 페이지 그대로(네이비 배경 정물, reports/admin-mock/review-post-360.png)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-reset-360.png·reports/quality/screens/admin-reset-1440.png 관리자 헤더 + 화면 제목(h1) + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정. reports/quality/screens/admin-reset-360.png·reports/quality/screens/admin-reset-1440.png + admin-mock 캡처(reports/admin-mock/bar-*-360.png·review-*-360.png·-1440.png): 헤더 60px·아래 선, 주요 버튼 네이비 바탕, 버튼 높이 52px 이상·한 줄·겹침 없음(admin-mock checkButtonRow, 58/58 통과), 입력칸 52px·1px 테두리. 360px 고정 버튼 줄은 버튼만 담음(시험 \"360px 고정 버튼 줄\" + 채점 담당 탐침: 확인 화면 막힘·대괄호 확인 모두 73px, 줄 안 문구 0개)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] reports/quality/screens/admin-reset-360.png·-1440.png 겹침·잘림 없음. 글쓰기 표 패널 360px(로그인 뒤, 탐침 panel-360): 조작 29개 모두 44px 이상, 초점 시 아래 고정 줄에 가림 0. Shift+Tab 으로 위로 옮기면 표 칸 4곳이 위에 붙은 서식 줄 밑에 46px 가림(경로 캡처 밖 · 로그인 뒤 화면, 재작업 R3) / 이전: main 83514b0 재판정. reports/quality/screens/admin-reset-360.png·reports/quality/screens/admin-reset-1440.png 겹침·잘림·빈 상자·읽을 수 없는 글자 없음. 로그인 뒤 reports/admin-mock/bar-{review,edit}-{blocked,confirm}-360.png 와 탐침 캡처를 봄: 막힘·확인 문구가 고정 줄 바로 위에 다 보이고(탐침: 확인 화면 문구 아래끝 699px < 줄 윗변 707px) 걸린 문장 목록도 같은 화면에 보임"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "새·바뀐 문구(src/lib/admin/screens/review.ts:95 목록 안내, posts.ts·review.ts 의 고정 줄 밖 문구 자리, docs/08 바뀐 절)와 캡처를 읽음. 오탈자·조사·띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "바뀐 문구를 docs/08 \"공개 버튼 자동 검사\"(:105-125)·\"글쓰기\"(:43-44) 절과 대조: 막음·확인 문구, 검사 칸, 고정 줄 밖 문구 자리가 같음. 근거 없는 문구 없음. 참고: 공개 중인 실적 [저장]의 대괄호 확인 문구가 \"…그대로 공개합니다\"(publish-check.ts:46) — 이미 공개 중인 줄이라 동작은 \"저장\". 문서(docs/08:107)는 이 길을 \"같은 검사\"로만 적어 문서와 다른 문구는 아님(다음 재작업 목록 T1)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-reset-360.png·reports/quality/screens/admin-reset-1440.png 실적 숫자 없음(로그인 전 화면). 로그인 뒤 화면의 날짜·인원은 DB 칸 값(가짜 응답의 [가짜]·\"가짜 시험\" 자료)이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "앞선 기록 R3·S3·S4 의 복사 코드는 모두 한 곳으로 모였다(review-ui.ts · resource.ts checkFields · src/lib/privacy-patterns.ts). 이 경로의 페이지 파일과 화면 코드에 다른 파일과 같은 일을 하는 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] grep 결과 PR #46 추가 0(src/styles/global.css:60 · tokens.css:123 만) / 이전: git diff 4ddc6b6 83514b0 -- src scripts 의 더한 줄에서 grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" 0건. 새 CSS(src/components/admin/AdminLayout.astro:716-726 .adm-post-notes)는 px 만 씀"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-reset-360.png·reports/quality/screens/admin-reset-1440.png·reports/admin-mock/*.png 화면 글 대조 결과 근거 없는 날짜·숫자·이름·실적 0건(시각·인원은 DB 칸 값 — 가짜 응답의 \"가짜 시험\" 자료)"
+        }
+      }
+    },
+    "not-found": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/not-found-360.png·reports/quality/screens/not-found-1440.png — design-probe spacing 360px 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / 1440px 섹션 위아래 120px / 120px, 글 왼쪽 시작 100px. 섹션 여백은 0 또는 48~64(모바일)·96~120(PC) 단계만 나옴"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440 합 0장), reports/quality/screens/not-found-360.png·reports/quality/screens/not-found-1440.png 에서도 사진 없음"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/not-found-360.png·reports/quality/screens/not-found-1440.png PageHead 머리말(제목·설명/분류 칩) + 본문 + 바닥글 구성. h1 1개, 제목 단계 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/not-found-360.png·reports/quality/screens/not-found-1440.png 헤더 60px + 아래 1px 선, 모바일 하단 고정 바 3칸(전화·카카오톡·예약하기 네이비), 주요 버튼 56px·입력칸 52px(/reserve/ 측정), 모서리 0(design-probe radius 0건)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/not-found-360.png·reports/quality/screens/not-found-1440.png 겹침·잘림·빈 상자·깨진 이미지·읽을 수 없는 글자 없음(아래쪽 고정 바가 중간에 보이거나 짧은 페이지에서 바닥글 끝줄을 덮는 것은 전체 길이 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/not-found-360.png 와 dist HTML 에서 뽑은 화면 글 전체(검수자 추출, script·style 제외) 를 읽음. 오탈자·조사·띄어쓰기 오류 0건('{센터}로 예약됩니다'는 <strong> 뒤 조사라 붙어 있음, src/components/forms/BookingForm.astro:84)"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04·05·06·08·11 과 대조, 다른 문구·근거 없는 문구 없음. 정해지지 않은 값은 [자리표시]로 남음(M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/not-found-360.png 실적 숫자 없음. 날짜·이름·전화는 src/data·센터 데이터·가짜 글에서 오고 화면이 지어낸 값 없음 / 2차: 송도 전화 \"032-831-1552 / 1553\"은 2026-12-05 원장님 확인 값(docs/16-hq-reference.md:567, src/data/centers.fallback.json:7). 화면 글자는 두 번호 그대로, 전화 걸기 링크는 모두 tel:0328311552(첫 번호, dist/songdo/index.html 4곳·dist/index.html·dist/reserve/index.html 각 1곳, src/lib/phone.ts:20), JSON-LD telephone \"032-831-1552\". 360px 오시는 길·바닥글에서 한 줄(높이 25~26px = 줄 높이, reports/quality/grader2/songdo-contact-360.png·songdo-footer-360.png). 조사 \"1553으로\" 맞음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "PR #33·#34 변경 파일 검토(git diff 2a524d6..aeb8566 -- src): 센터 전화 → tel: 변환이 CenterMap·BottomBar·booking·schema 네 곳에 따로 있던 것을 src/lib/phone.ts 하나로 모음(grep \"replace(/[^0-9+]/g\" → src/lib/phone.ts:15 1곳). src/lib/admin/dom.ts:120 telHref 는 학부모 연락처(7자리 이상 숫자만) 용으로 입력 범위와 규칙이 달라 복사 코드로 보지 않음(참고). AdminLayout 은 높이 값만 토큰(--btn-h·--tap)으로 바꿈. 이전 회차 확인(safeNext·keepCategory·afterFirstScreen 한 곳 정의) 그대로"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" (src 전체, aeb8566): src/styles/global.css:60 [hidden] display:none !important · src/styles/tokens.css:123 동작 줄이기 두 곳뿐(문서에 이유 있음). PR #34 의 44px 예외는 하드코딩 숫자가 아니라 토큰 var(--tap) + 이유 주석(src/components/admin/AdminLayout.astro:281·:502). 임시 하드코딩 값 없음"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/not-found-360.png 화면 글 대조(J7) 결과 근거 없는 날짜·숫자·이름·실적 0건"
+        }
+      }
+    },
+    "admin-review": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-review-360.png·reports/quality/screens/admin-review-1440.png — design-probe spacing 360px 글 왼쪽 시작 20px / 1440px 40px, 섹션 여백 규칙 없는 관리자 화면(sectionPadding 빈 목록)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). 해당 없음 — 이미지 0장(design-probe images 빈 목록, 360·1440). 확인 화면 미리보기 안의 정물은 방문자 글 페이지 그대로(네이비 배경 정물, reports/admin-mock/review-post-360.png)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-review-360.png·reports/quality/screens/admin-review-1440.png 관리자 헤더 + 화면 제목(h1) + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정. reports/quality/screens/admin-review-360.png·reports/quality/screens/admin-review-1440.png + admin-mock 캡처(reports/admin-mock/bar-*-360.png·review-*-360.png·-1440.png): 헤더 60px·아래 선, 주요 버튼 네이비 바탕, 버튼 높이 52px 이상·한 줄·겹침 없음(admin-mock checkButtonRow, 58/58 통과), 입력칸 52px·1px 테두리. 360px 고정 버튼 줄은 버튼만 담음(시험 \"360px 고정 버튼 줄\" + 채점 담당 탐침: 확인 화면 막힘·대괄호 확인 모두 73px, 줄 안 문구 0개)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-review-360.png·-1440.png 겹침 · 잘림 없음. 틀 칸(section data-review-template)은 검사 칸 옆 칸(adm-review__side)에 붙고 고정 줄 밖. 로그인 뒤 admin-mock 캡처(reports/admin-mock/review-*-360.png)에서 고정 줄 위로 내용이 다 보임"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": false,
+          "evidence": "띄어쓰기 오류 1건: 확인 대기 화면 틀 자료 문제 목록(screens/review.ts:242 problemLine)도 같은 문구를 보임 — \"초5~초6 처럼\"(src/lib/post-template.ts:171, 대상 학년 형식이 틀릴 때 문제 목록 문구) — \"처럼\"은 조사라 붙여 써야 함(\"초5~초6처럼\"). editor-e2e 가 이 문구를 그대로 단언(editor.e2e.mjs \"2번째 반 · 대상 학년\") · 캡처 reports/editor/after/class-open-problems-{360,1440}.png"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "확인 대기 화면 \"글 틀 · 이름\" · \"틀 자료 모양이 맞습니다.\" · \"틀 자료에서 맞지 않는 곳 N건 — 방문자 화면에는 본문만 보입니다. 고쳐서 공개하세요.\" (screens/review.ts:231-245) ↔ docs/08 \"확인 대기 화면은 틀 글이면 … 맞지 않으면 [공개]를 막는다\" 같음"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "main 83514b0 재판정(바뀐 곳 없음). reports/quality/screens/admin-review-360.png·reports/quality/screens/admin-review-1440.png 실적 숫자 없음(로그인 전 화면). 로그인 뒤 화면의 날짜·인원은 DB 칸 값(가짜 응답의 [가짜]·\"가짜 시험\" 자료)이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "틀 자료 검사는 post-template.ts validateTemplate · problemLine 한 곳을 글쓰기(screens/posts.ts:1020)와 확인 화면(screens/review.ts:233)이 함께 씀. 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "[3단계-가 다시 판정 16254f0] grep 결과 PR #46 추가 0(src/styles/global.css:60 · tokens.css:123 만) / 이전: git diff 4ddc6b6 83514b0 -- src scripts 의 더한 줄에서 grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" 0건. 새 CSS(src/components/admin/AdminLayout.astro:716-726 .adm-post-notes)는 px 만 씀"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-review-360.png·reports/quality/screens/admin-review-1440.png·reports/admin-mock/*.png 화면 글 대조 결과 근거 없는 날짜·숫자·이름·실적 0건(시각·인원은 DB 칸 값 — 가짜 응답의 \"가짜 시험\" 자료)"
+        }
+      }
+    }
+  },
+  "site": {
+    "F3": {
+      "violation": false,
+      "evidence": "권한 시험 다시 잼(admin-mock 60/60, 고유 포트 7705: 센터 관리자 자기 센터만 · 계정 화면 막힘 · 입시정보 통합만 · 센터 정보 자기 센터만). 이번 범위(16254f0 → bf80016)에 supabase/** 변경 0줄(git diff --stat). 글 틀 규칙(review-flow.sql:187-223 posts_template_type_check · posts_template_data_check · posts_template_lock)을 읽음: 틀 잠금은 원장님 포함 모두에게 걸리고 RLS(can_manage)와 별개 — 남의 센터 글 접근 길을 새로 열지 않음. 화면은 고칠 때 template 칸을 보내지 않음(screens/posts.ts:993, editor-e2e 단언). 쓰기 · 읽기 정책 검토는 앞선 기록(2026-12-07-stage2b · stage2c) 인용. 운영 DB 에 접속하지 않음"
+    }
+  }
+}
