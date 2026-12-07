@@ -58,6 +58,8 @@
 - 이 PC 안 서버로 가는 요청이 3초 넘게 멈춘 회차(측정 환경 문제)는 버리고 다시 잰다
 - CI 는 같은 스크립트를 3회 돌려 아티팩트(`reports/lighthouse`)로만 남긴다(러너마다 흔들려 실패 조건 아님)
 - 다른 커밋을 잴 때: 그 커밋을 따로 빌드한 dist 를 `npm run lighthouse -- --dist <폴더> --label <이름>`
+- 소식지 글 · 비교용 일반 공지(기본 측정 밖, 가짜 글 빌드의 221 · 223 · 201): `npm run lighthouse -- --pages newsletter,newsletter-40,notice`
+- 글 페이지 글꼴 규칙: 틀 요소(소식지 등) 글자 칸은 글 글꼴 조각(`'WEIZ Post Title'` · `'WEIZ Post Text'`, src/lib/post-fonts.ts)을 먼저 쓴다. `var(--f-body)` 만 쓰면 조각 밖 Pretendard 조각(Medium c1~c4, 각 30~40KB)을 더 받는다 — 2026-12-07 소식지가 이 때문에 141KB 를 더 받았다(4단계-가·나 재작업 Q4). 조각을 만들 때 센터 이름처럼 화면에만 더해지는 글자도 넣는다(`postGlyphs(post, 이웃 글, 센터 이름)`)
 
 ## 성능 회귀 기록 (2026-12-03)
 

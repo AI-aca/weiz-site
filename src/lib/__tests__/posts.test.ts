@@ -448,22 +448,77 @@ test('소식지 검증: 맞는 자료 · 달 밖 날짜 · 시작일 > 종료일
   assert.match(lines({ ...NL, cards: Array.from({ length: 16 }, () => NL.cards[0]) })[0], /15개까지/);
 });
 
-test('공휴일 자료: 공식 출처 · 확인한 날이 있고, 날짜는 모두 맞는 날짜 · 대체공휴일 · 선거일은 넣지 않음(미확인)', async () => {
+test('소식지 검증: 보이지 않는 글자(제어 · 폭 없는 · 방향 바꾸기)와 납부 문구의 금액은 받지 않는다', async () => {
+  const { validateTemplate, problemLine } = await import('../post-template.ts');
+  const lines = (data: unknown) => {
+    const c = validateTemplate({ template: 'newsletter', template_data: data });
+    return c.kind === 'plain' || c.ok ? [] : c.problems.map(problemLine);
+  };
+  const ch = (code: number) => String.fromCharCode(code);
+  for (const code of [0x0000, 0x0007, 0x001b, 0x007f, 0x200b, 0x200d, 0x202e, 0x2066, 0xfeff]) {
+    const bad = `[가짜] 평${ch(code)}가`;
+    assert.match(lines({ ...NL, events: [{ ...NL.events[0], title: bad }] }).join('\n'), /1번째 일정 · 내용: 보이지 않는 글자/, `U+${code.toString(16)}`);
+    assert.match(lines({ ...NL, cards: [{ ...NL.cards[0], table: { head: ['반', bad], rows: [['a', 'b']] } }] }).join('\n'), /소식 카드 · 표: 보이지 않는 글자/);
+  }
+  assert.match(lines({ ...NL, holidays: [{ ...NL.holidays[0], name: `[가짜]${ch(0x200b)}쉬는 날` }] }).join('\n'), /공휴일 · 이름: 보이지 않는 글자/);
+  assert.deepEqual(lines({ ...NL, cards: [{ ...NL.cards[0], desc: '첫 줄\n\t둘째 줄' }] }), [], '여러 줄 칸의 줄바꿈 · 탭은 된다');
+  for (const money of ['[가짜] 250,000원 납부', '[가짜] 25만 원', '[가짜] 25만원', '[가짜] ₩250000'])
+    assert.match(lines({ ...NL, pay: { ...NL.pay, text: money } }).join('\n'), /수강료 납부 · 문구: 금액은 넣지 않습니다/, money);
+  assert.deepEqual(lines({ ...NL, pay: { ...NL.pay, text: '[가짜] 5월분 수강료 · 원장님께 문의' } }), [], '숫자와 떨어진 "원"은 금액이 아님');
+});
+
+// 공식 값: 「2026년 월력요항」(우주항공청 2025-06-30) 공휴일 표 + 개정 규정(대통령령 제36290호)의 노동절 · 제헌절,
+// 「2027년 월력요항」(우주항공청 2026-06-29) 공휴일 표. 날짜를 바꾸려면 공고를 다시 열어 확인한다.
+const OFFICIAL_HOLIDAYS = [
+  '2026-01-01', '2026-02-16', '2026-02-17', '2026-02-18', '2026-03-01', '2026-03-02', '2026-05-01', '2026-05-05', '2026-05-24', '2026-05-25',
+  '2026-06-03', '2026-06-06', '2026-07-17', '2026-08-15', '2026-08-17', '2026-09-24', '2026-09-25', '2026-09-26', '2026-10-03', '2026-10-05',
+  '2026-10-09', '2026-12-25',
+  '2027-01-01', '2027-02-06', '2027-02-07', '2027-02-08', '2027-02-09', '2027-03-01', '2027-05-01', '2027-05-03', '2027-05-05', '2027-05-13',
+  '2027-06-06', '2027-07-17', '2027-07-19', '2027-08-15', '2027-08-16', '2027-09-14', '2027-09-15', '2027-09-16', '2027-10-03', '2027-10-04',
+  '2027-10-09', '2027-10-11', '2027-12-25', '2027-12-27',
+];
+
+test('공휴일 자료: 날짜가 월력요항 공식 표와 같음 · 날마다 근거 조문 · 확인 주소 · 확인일 · 대체공휴일 · 선거일 포함', async () => {
   const { HOLIDAYS, HOLIDAY_SOURCES, HOLIDAYS_CHECKED, holidaysOf, holidayYears } = await import('../holidays.ts');
   const { parseYmd } = await import('../post-newsletter.ts');
   assert.match(HOLIDAYS_CHECKED, /^\d{4}-\d{2}-\d{2}$/);
-  assert.ok(HOLIDAY_SOURCES.length >= 2 && HOLIDAY_SOURCES.every((s) => /^https:\/\/(www\.law\.go\.kr|astro\.kasi\.re\.kr)\//.test(s.url)));
+  const official = /^https:\/\/(www\.law\.go\.kr|www\.korea\.kr)\//;
+  assert.ok(HOLIDAY_SOURCES.length >= 2 && HOLIDAY_SOURCES.every((s) => official.test(s.url)));
   assert.deepEqual(holidayYears(), [2026, 2027]);
   for (const h of HOLIDAYS) {
     assert.ok(parseYmd(h.date), h.date);
-    assert.ok(h.name.trim(), h.date);
+    assert.ok(h.name.trim() && h.name.length <= 20, h.date);
+    assert.match(h.basis, /제\d+조/, `${h.date}: 근거 조문`);
+    assert.ok(h.urls.length > 0 && h.urls.every((u) => official.test(u) && HOLIDAY_SOURCES.some((s) => s.url === u)), `${h.date}: 확인 주소는 출처 목록에 있는 공식 주소`);
+    assert.match(h.checked, /^\d{4}-\d{2}-\d{2}$/, `${h.date}: 확인일`);
+    if (h.name.startsWith('대체공휴일')) assert.match(h.basis, /제3조/, `${h.date}: 대체공휴일 근거는 제3조`);
   }
   assert.equal(new Set(HOLIDAYS.map((h) => h.date)).size, HOLIDAYS.length, '같은 날짜 두 번 없음');
-  assert.deepEqual(holidaysOf('2027-05').map((h) => `${h.date} ${h.name}`), ['2027-05-01 노동절', '2027-05-05 어린이날', '2027-05-13 부처님 오신 날']);
+  assert.deepEqual(HOLIDAYS.map((h) => h.date), OFFICIAL_HOLIDAYS, '월력요항 공휴일 표와 날짜가 같다(빠진 날 · 더한 날 없음)');
+  assert.deepEqual(holidaysOf('2027-05').map((h) => `${h.date} ${h.name}`), ['2027-05-01 노동절', '2027-05-03 대체공휴일(노동절)', '2027-05-05 어린이날', '2027-05-13 부처님 오신 날']);
+  assert.equal(holidaysOf('2026-06').find((h) => h.date === '2026-06-03')?.name, '전국동시지방선거');
   assert.deepEqual(holidaysOf('2028-01'), [], '자료가 없는 해는 비운다(지어내지 않음)');
-  for (const d of ['2026-03-02', '2026-05-25', '2026-06-03', '2026-08-17', '2026-10-05', '2027-02-09', '2027-08-16', '2027-10-04', '2027-10-11', '2027-12-27']) {
-    assert.ok(!HOLIDAYS.some((h) => h.date === d), `${d}: 대체공휴일 · 선거일은 공식 공고 확인 전에는 넣지 않는다`);
+});
+
+test('공휴일 자료: 대체공휴일은 규정 제3조로 따로 셈한 날과 같다(국경일 · 부처님 오신 날 · 노동절 · 어린이날 · 기독탄신일은 토 · 일, 설 · 추석은 일요일)', async () => {
+  const { HOLIDAYS } = await import('../holidays.ts');
+  const nl = await import('../post-newsletter.ts');
+  const dowOf = (ymd: string) => nl.dowOf(+ymd.slice(0, 4), +ymd.slice(5, 7), +ymd.slice(8, 10));
+  const base = HOLIDAYS.filter((h) => !h.name.startsWith('대체공휴일'));
+  const off = new Set(base.map((h) => h.date));
+  const next = (ymd: string) => new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(5, 7) - 1, +ymd.slice(8, 10) + 1)).toISOString().slice(0, 10);
+  const weekendRule = /^(3·1절|제헌절|광복절|개천절|한글날|부처님 오신 날|노동절|어린이날|기독탄신일)$/;
+  const sundayRule = /^(설날|설날 전날|설날 다음 날|추석|추석 전날|추석 다음 날)$/;
+  const want: string[] = [];
+  for (const h of base) {
+    const dow = dowOf(h.date);
+    if (!((weekendRule.test(h.name) && (dow === 0 || dow === 6)) || (sundayRule.test(h.name) && dow === 0))) continue;
+    let d = next(h.date);
+    // 첫 번째 비공휴일: 일요일 · 다른 공휴일 · 이미 정한 대체공휴일이 아니고, 토요일이면 그 다음(제3조 ②③)
+    while (dowOf(d) === 0 || dowOf(d) === 6 || off.has(d) || want.includes(d)) d = next(d);
+    want.push(d);
   }
+  assert.deepEqual(HOLIDAYS.filter((h) => h.name.startsWith('대체공휴일')).map((h) => h.date), want.sort());
 });
 
 test('소식지 그리기: 한눈에 건수는 자료에서 센다 · 달력 줄 수(4~6) · 1일 요일 · 주차 표시 · 주차 밖 묶음 · 소식 카드 표는 본문 표 모양', async () => {
@@ -512,6 +567,33 @@ test('소식지 그리기: 한눈에 건수는 자료에서 센다 · 달력 줄
   // 일정 0건 · 주차 없음: 달 전체 "주차 밖" 한 묶음
   const none = postToHtml({ template: 'newsletter', template_data: { month: '2026-02' }, body: '' }, { reserveHref: '/r/' }).body;
   assert.ok(none.includes('<span class="post-nl-grp__range">2월 1일(일) – 28일(토)</span></h3><p class="post-nl-grp__none">따로 있는 일정이 없습니다. 정상 수업합니다.</p>'));
+});
+
+test('소식지 그리기: 납부 종류 일정도 달력 막대 · 한눈에 납부 칸에 든다 · 납부 칸과 같은 납부는 두 번 넣지 못함', async () => {
+  const { postToHtml, validateTemplate, problemLine } = await import('../post-template.ts');
+  const draw = (data: unknown) => postToHtml({ template: 'newsletter', template_data: data, body: '' }, { reserveHref: '/r/' }).body;
+  const book = { start: '2027-05-10', end: '', kind: 'pay', title: '[가짜] 교재비 납부', target: '', note: '' };
+  // 납부 칸 없이 납부 종류 일정 하나: 날짜로(시안 모양), 그 날 막대
+  const only = draw({ ...NL, pay: null, events: [book] });
+  assert.ok(only.includes('<dd><strong>10일</strong> <span>[가짜] 교재비 납부</span></dd>'), only);
+  assert.ok(only.includes('<td class="post-nl-day post-nl-day--pay"><span class="post-nl-day__n">10</span></td>'));
+  // 납부 칸 + 납부 종류 일정: 2건(목록 항목 수와 같음), 막대는 두 곳 모두
+  const both = draw({ ...NL, events: [book] });
+  assert.ok(both.includes('<dd><strong>2건</strong> <span>5월 10일(월) [가짜] 교재비 납부 · 5월 24일(월) – 29일(토) [가짜] 납부 문구</span></dd>'), both);
+  assert.ok(both.includes('<td class="post-nl-day post-nl-day--pay"><span class="post-nl-day__n">10</span></td>'));
+  assert.ok(both.includes('<td class="post-nl-day post-nl-day--pay"><span class="post-nl-day__n">25</span></td>'));
+  // 납부 칸 기간 안의 다른 납부(겹치는 날): 막대는 날마다 하나
+  const overlap = draw({ ...NL, events: [{ ...book, start: '2027-05-25', title: '[가짜] 교재비' }] });
+  assert.equal((overlap.match(/<span class="post-nl-day__n">25<\/span>/g) ?? []).length, 1);
+  assert.ok(overlap.includes('<td class="post-nl-day post-nl-day--pay"><span class="post-nl-day__n">25</span></td>'));
+  // 같은 납부를 두 곳에: 막는다
+  const dup = validateTemplate({ template: 'newsletter', template_data: { ...NL, events: [{ ...book, start: NL.pay.start, end: NL.pay.end, title: NL.pay.text }] } });
+  assert.ok(dup.kind === 'newsletter' && !dup.ok);
+  assert.match((dup.kind === 'newsletter' ? dup.problems : []).map(problemLine).join('\n'), /1번째 일정 · 내용: 수강료 납부 칸과 같은 납부입니다/);
+  // 하루짜리 납부 칸과 끝 날을 비운 같은 일정도 같은 납부
+  const one = { ...NL, pay: { start: '2027-05-25', end: '2027-05-25', text: '[가짜] 납부' } };
+  const oneDup = validateTemplate({ template: 'newsletter', template_data: { ...one, events: [{ ...book, start: '2027-05-25', end: '', title: '[가짜] 납부' }] } });
+  assert.ok(oneDup.kind === 'newsletter' && !oneDup.ok);
 });
 
 test('소식지 그리기: 기기 시간대가 달라도 같은 날짜 · 요일(한국 날짜 글자만으로 센다)', async () => {
@@ -568,6 +650,19 @@ test('소식지 자동 검사 칸 · 글꼴: 일정 내용 · 공휴일 이름 �
     assert.ok(g.text.includes(w), w);
     assert.ok(g.title.includes(w), w);
   }
+  // 센터 이름(소식 카드 제목 위)도 조각에 든다 — 빠지면 그 글자만 Pretendard 조각을 더 받는다(재작업 Q4)
+  assert.ok(!g.text.includes('[가짜]센터이름'));
+  const withCenter = postGlyphs({ title: '제목', body: '', images: [], attachments: [], template: 'newsletter', template_data: NL }, [], '[가짜]센터이름');
+  assert.ok(withCenter.text.includes('[가짜]센터이름') && withCenter.title.includes('[가짜]센터이름'));
+});
+
+test('소식지 CSS: 글자 칸은 글 글꼴 조각을 먼저 쓴다(var(--f-body) · var(--f-display) 만 쓰면 조각 밖 글꼴 141KB 를 더 받음, 재작업 Q4)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../../components/posts/PostArticle.astro', import.meta.url), 'utf8');
+  const rules = [...css.matchAll(/([^{}]*\.post-nl[^{}]*)\{([^{}]*)\}/g)];
+  assert.ok(rules.length > 30, `소식지 규칙 ${rules.length}개`);
+  const bare = rules.filter(([, , body]) => /font-family:\s*var\(--f-/.test(body)).map(([, sel]) => sel.trim());
+  assert.deepEqual(bare, [], '소식지 규칙의 font-family 는 \'WEIZ Post Title\' 또는 \'WEIZ Post Text\' 로 시작한다');
 });
 
 // ── 2026-12-07 채점(docs/quality/2026-12-07-stage3bc.md) 재작업 ─────────────

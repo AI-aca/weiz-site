@@ -101,11 +101,12 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
       // 달 → 그 달 공휴일 자동(정상수업 · 휴원은 고르기 전 비어 있음)
       await month(page).selectOption('2027-05');
       await page.locator('[data-nl-holiday]').first().waitFor();
-      assert.deepEqual(await page.locator('[data-nl-holiday]').evaluateAll((els) => els.map((e) => e.getAttribute('data-nl-holiday'))), ['2027-05-01', '2027-05-05', '2027-05-13']);
+      assert.deepEqual(await page.locator('[data-nl-holiday]').evaluateAll((els) => els.map((e) => e.getAttribute('data-nl-holiday'))), ['2027-05-01', '2027-05-03', '2027-05-05', '2027-05-13']);
       assert.equal(await page.locator('[data-nl-holiday] input:checked').count(), 0, '정상수업 · 휴원이 미리 골라져 있습니다');
-      assert.match(await page.locator('[data-nl-extra-holiday]').textContent(), /대체공휴일 · 임시공휴일 · 선거일 · 센터 자체 휴원/);
-      assert.equal(await page.locator('[data-nl-summary="holidays"]').textContent(), '3일 · 자동으로 들어옴');
+      assert.match(await page.locator('[data-nl-extra-holiday]').textContent(), /자료에 없는 휴일\(임시공휴일 · 센터 자체 휴원\)/);
+      assert.equal(await page.locator('[data-nl-summary="holidays"]').textContent(), '4일 · 자동으로 들어옴');
       await pickHoliday(page, '2027-05-01', true);
+      await pickHoliday(page, '2027-05-03', false);
       await pickHoliday(page, '2027-05-05', false);
       await pickHoliday(page, '2027-05-13', false);
       if (width === 1440) {
@@ -247,7 +248,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
       assert.equal(post.summary, '송도센터 5월 소식지 — 주요 일정 3건');
       const d = post.template_data;
       assert.equal(d.month, '2027-05');
-      assert.deepEqual(d.holidays.map((x) => [x.date, x.open]), [['2027-05-01', true], ['2027-05-05', false], ['2027-05-13', false]]);
+      assert.deepEqual(d.holidays.map((x) => [x.date, x.open]), [['2027-05-01', true], ['2027-05-03', false], ['2027-05-05', false], ['2027-05-13', false]]);
       assert.deepEqual(d.weeks, [{ start: '2027-05-03', end: '2027-05-08' }, { start: '2027-05-10', end: '2027-05-15' }]);
       assert.deepEqual(d.events.map((e) => [e.start, e.end, e.kind, e.title]).sort(), [
         ['2027-05-11', '', 'exam', '[가짜] 단원 평가(수학)'],
@@ -427,6 +428,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
     await center.selectOption('cheongna');
     await box.waitFor({ state: 'detached' });
     await pickHoliday(page, '2027-05-01', true);
+    await pickHoliday(page, '2027-05-03', false);
     await pickHoliday(page, '2027-05-05', false);
     await pickHoliday(page, '2027-05-13', false);
     await page.getByRole('button', { name: '다음', exact: true }).click();

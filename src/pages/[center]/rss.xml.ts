@@ -6,7 +6,7 @@ import type { Center } from '../../lib/centers';
 import { BRAND, centerPath } from '../../lib/site';
 import { POST_TYPE_LABEL, postDescription, postPath } from '../../lib/posts';
 import { getBuiltPosts } from '../../lib/posts-build';
-import { templateSummary } from '../../lib/post-template';
+import { categoryLabel, templateSummary } from '../../lib/post-template';
 
 export const getStaticPaths = (() => centerStaticPaths()) satisfies GetStaticPaths;
 
@@ -26,7 +26,8 @@ export const GET: APIRoute<{ center: Center }> = async ({ props, site }) => {
         // 소식지는 자료에서 만든 요약(post-template.ts templateSummary)
         description: postDescription({ ...p, summary: templateSummary(p, center.name) }, 200),
         published_at: p.published_at ?? '',
-        category: p.category ?? POST_TYPE_LABEL[p.type],
+        // 글 화면의 분류 칩과 같은 이름(소식지 · 학급 안내 등 틀 이름 포함, post-template.ts categoryLabel)
+        category: categoryLabel(p) ?? POST_TYPE_LABEL[p.type],
       })),
     },
     site,
