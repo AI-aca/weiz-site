@@ -633,3 +633,15 @@ test('개강일 연도: 글의 공개 연도와 다르거나 공개 전(미리�
   assert.ok(html('2027-05-01T01:00:00.000Z').includes('<td role="cell" data-label="개강일">2020년 1월 1일(수)</td>'));
   assert.ok(html('2020-01-01T01:00:00.000Z').includes('<td role="cell" data-label="개강일">1월 1일(수)</td>'));
 });
+
+test('준비 중 틀 판정(templateReady · templateBlockText): 설명회·간담회 · 실적 소식만 준비 중, 틀 없는 글 · 소식지는 쓸 수 있음, 모르는 값은 막음', async () => {
+  const { TEMPLATE_CODES, templateReady, templateBlockText, templatesFor } = await import('../post-template.ts');
+  assert.deepEqual(TEMPLATE_CODES.filter((c) => !templateReady(c)), ['event_notice', 'result_news']);
+  assert.equal(templateReady(null), true);
+  assert.equal(templateReady(undefined), true);
+  assert.equal(templateReady('newsletter'), true);
+  assert.equal(templateReady('nope'), false);
+  assert.equal(templateBlockText('general_notice'), null);
+  assert.equal(templateBlockText('event_notice'), '설명회·간담회 틀은 준비 중이라 저장 · 확인 요청 · 공개할 수 없습니다.');
+  for (const t of [...templatesFor('notice'), ...templatesFor('story')]) assert.ok(templateReady(t.code), t.code);
+});

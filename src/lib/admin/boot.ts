@@ -6,6 +6,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabase } from '../supabase';
 import { clear, h } from './dom';
+import { accountDraftCount, forgetAccount, purgeExpired } from './editor/draft';
+import { FLUSH_EVENT } from './editor/post-form';
+import { removeMedia } from './media';
 import { refreshNavCount } from './review-queue';
 
 export type Role = 'owner' | 'manager';
@@ -87,19 +90,25 @@ function loginLink(): HTMLElement {
   return h('a', { class: 'adm-btn adm-btn--primary', href: loginHref() }, '로그인 화면으로');
 }
 
-function logoutButton(supabase: SupabaseClient): HTMLElement {
-  return h(
-    'button',
-    {
-      type: 'button',
-      class: 'adm-btn',
-      onclick: async () => {
-        await supabase.auth.signOut();
-        location.assign('/admin/login/');
-      },
-    },
-    '로그아웃',
-  );
+/**
+ * 로그아웃(머리글 · "권한이 없습니다" 화면 같은 길): 이 계정이 이 기기에 남긴 글 보관본(editor/draft.ts)을 지운 뒤 로그아웃한다.
+ * 공용 PC 에서 다음 사람이 브라우저 저장소로 쓰던 글을 읽지 못하게. 남은 글이 있으면 건수를 알리고 묻는다.
+ */
+export async function logout(supabase: SupabaseClient, adminId: string | null): Promise<void> {
+  if (adminId) {
+    // 화면이 쓰던 내용(자동 보관 0.6초 전)도 먼저 보관해 건수에 넣는다
+    window.dispatchEvent(new Event(FLUSH_EVENT));
+    const n = accountDraftCount(adminId);
+    if (n && !window.confirm(`서버에 저장하지 않은 글 ${n}건이 이 기기에 남아 있습니다. 로그아웃하면 이 기기에서 지워집니다. 로그아웃할까요?`)) return;
+    // 보관본에만 있던 새 사진 · 파일은 보관함에서도 지운다(로그인한 채로 — 실패해도 로그아웃은 한다)
+    for (const url of forgetAccount(adminId)) await removeMedia(supabase, url).catch(() => false);
+  }
+  await supabase.auth.signOut();
+  location.assign('/admin/login/');
+}
+
+function logoutButton(supabase: SupabaseClient, adminId: string): HTMLElement {
+  return h('button', { type: 'button', class: 'adm-btn', onclick: () => void logout(supabase, adminId) }, '로그아웃');
 }
 
 function isAuthError(error: { message?: string; code?: string; status?: number } | null): boolean {
@@ -108,6 +117,8 @@ function isAuthError(error: { message?: string; code?: string; status?: number }
 }
 
 export async function boot(mount: Mount, options: BootOptions = {}): Promise<void> {
+  // 로그아웃 없이 남은 기기 보관본 가운데 기한(editor/draft.ts KEEP_DAYS)이 지난 것을 지운다(공용 PC).
+  purgeExpired();
   const supabase = getSupabase();
   if (!supabase) {
     showState(
@@ -142,7 +153,7 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
   }
   if (!adminRow) {
     showState('권한이 없습니다', '이 계정은 관리자로 등록되어 있지 않습니다. 통합 관리자에게 문의하세요.', [
-      logoutButton(supabase),
+      logoutButton(supabase, session.user.id),
     ]);
     return;
   }
@@ -233,13 +244,10 @@ function setupChrome(ctx: AdminContext): void {
     user.hidden = false;
   }
 
-  const logout = q<HTMLButtonElement>('[data-admin-logout]');
-  if (logout) {
-    logout.hidden = false;
-    logout.addEventListener('click', async () => {
-      await ctx.supabase.auth.signOut();
-      location.assign('/admin/login/');
-    });
+  const logoutBtn = q<HTMLButtonElement>('[data-admin-logout]');
+  if (logoutBtn) {
+    logoutBtn.hidden = false;
+    logoutBtn.addEventListener('click', () => void logout(ctx.supabase, ctx.admin.id));
   }
 
   const nav = q<HTMLElement>('[data-admin-nav]');

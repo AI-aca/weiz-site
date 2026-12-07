@@ -19,8 +19,23 @@ export async function updatePostIfSame<T extends AnyRow>(
   if (base) q = q.eq('updated_at', base);
   const res = await q.select('*').maybeSingle();
   if (res.error) return { data: null, error: res.error };
-  if (!res.data) return { data: null, error: { message: CONFLICT_TEXT } };
+  if (!res.data) return { data: null, error: { message: await zeroRowReason(supabase, row.id, base) } };
   return { data: res.data as T, error: null };
+}
+
+/** 고칠 권한이 없는 글(RLS) · 없는 글 — 0줄이 바뀐 까닭이 "다른 곳에서 먼저 바뀜"이 아닐 때 */
+export const NO_ROW_TEXT = '글을 찾을 수 없거나 이 글을 고칠 권한이 없습니다. 덮어쓰지 않았습니다.';
+
+/**
+ * 0줄이 바뀐 까닭(W6): 다시 읽어 updated_at 이 바뀌었으면 동시에 고치기(CONFLICT_TEXT), 읽히지 않거나 그대로면 권한 · 없는 글(NO_ROW_TEXT).
+ * 다시 읽기가 실패하면 예전처럼 CONFLICT_TEXT.
+ */
+async function zeroRowReason(supabase: SupabaseClient, id: string | number, base: string): Promise<string> {
+  const again = await supabase.from('posts').select('id,updated_at').eq('id', id).maybeSingle();
+  if (again.error) return CONFLICT_TEXT;
+  const now = again.data as { updated_at?: unknown } | null;
+  if (!now) return NO_ROW_TEXT;
+  return base && now.updated_at !== base ? CONFLICT_TEXT : NO_ROW_TEXT;
 }
 
 /**

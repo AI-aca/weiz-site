@@ -10,6 +10,9 @@
  *   - 다시 열면 보관본이 서버 글과 다를 때만 [이어 쓰기]/[버리기]를 묻는다. 서버에 저장·삭제하면 보관본을 지운다.
  *   - 열쇠는 관리자 · 글 종류 · 글 번호(새 글은 new)마다 따로. 같은 기기를 다른 관리자가 써도 섞이지 않는다.
  *   - 사생활 보호 모드 등 저장소를 못 쓰면 조용히 건너뛴다(글쓰기는 그대로 된다).
+ *   - 공용 PC(2026-12-07): 보관본은 평문이라 [로그아웃]하면 그 관리자의 보관본을 모두 지운다(forgetAccount, 지우기 전에 건수를 묻는다).
+ *     로그아웃 없이 창을 닫거나 로그인이 끊기면 남는다(같은 계정으로 다시 로그인하면 이어 쓴다. 다른 계정에는 열쇠가 달라 보이지 않는다).
+ *     그렇게 남은 보관본은 마지막 자동 보관에서 KEEP_DAYS 일이 지나면 이 브라우저에서 관리자 화면(로그인 화면 포함)을 열 때 지운다(purgeExpired).
  */
 import type { PostFile, PostImage, PostType } from '../../posts';
 import type { TemplateCode } from '../../post-template';
@@ -45,6 +48,18 @@ export interface Draft {
 
 const PREFIX = 'weiz.admin.draft';
 
+/** 로그아웃 없이 남은 보관본을 두는 날 수(마지막 자동 보관부터). 지나면 관리자 화면 · 로그인 화면을 열 때 지운다. */
+export const KEEP_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** 로그아웃을 시작하면 더 보관하지 않는다(로그아웃 중 창이 닫히며 pagehide 가 다시 보관하지 않게). */
+let stopped = false;
+
+/** 로그아웃을 시작했나(창 닫기 경고를 띄우지 않는다) */
+export function draftsStopped(): boolean {
+  return stopped;
+}
+
 export function draftKey(adminId: string, type: PostType, id: number | null): string {
   return `${PREFIX}:${adminId}:${type}:${id ?? 'new'}`;
 }
@@ -58,6 +73,7 @@ export function writeKey(adminId: string): string {
 }
 
 export function saveDraft(key: string, draft: Draft): boolean {
+  if (stopped) return false;
   try {
     window.localStorage.setItem(key, JSON.stringify(draft));
     return true;
@@ -100,6 +116,51 @@ export function draftIds(adminId: string, type: PostType): (number | null)[] {
     return [];
   }
   return out.filter((n) => n === null || Number.isInteger(n));
+}
+
+/** 저장소의 보관본 열쇠 전부(관리자를 주면 그 관리자 것만) */
+function keysOf(adminId?: string): string[] {
+  const head = adminId ? `${PREFIX}:${adminId}:` : `${PREFIX}:`;
+  const out: string[] = [];
+  try {
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (key?.startsWith(head)) out.push(key);
+    }
+  } catch {
+    return [];
+  }
+  return out;
+}
+
+/** 이 관리자가 이 기기에 남긴 보관본 수(로그아웃 확인 문구) */
+export function accountDraftCount(adminId: string): number {
+  return keysOf(adminId).filter((k) => loadDraft(k) !== null).length;
+}
+
+/**
+ * 로그아웃: 이 관리자의 보관본을 모두 지우고 더 보관하지 않는다. 보관본에만 있던 새 파일 주소를 돌려준다(보관함에서 지울 것).
+ */
+export function forgetAccount(adminId: string): string[] {
+  stopped = true;
+  const fresh: string[] = [];
+  for (const key of keysOf(adminId)) {
+    fresh.push(...(loadDraft(key)?.fresh ?? []));
+    clearDraft(key);
+  }
+  return fresh;
+}
+
+/** 마지막 자동 보관에서 KEEP_DAYS 일이 지난 보관본(모든 관리자) · 읽을 수 없는 보관본을 지운다. 지운 수를 돌려준다. */
+export function purgeExpired(now = Date.now()): number {
+  let n = 0;
+  for (const key of keysOf()) {
+    const d = loadDraft(key);
+    if (d && typeof d.savedAt === 'number' && now - d.savedAt < KEEP_DAYS * DAY_MS) continue;
+    clearDraft(key);
+    n += 1;
+  }
+  return n;
 }
 
 type ServerRow = Record<string, unknown>;

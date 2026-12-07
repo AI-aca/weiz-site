@@ -108,7 +108,26 @@ export const TEMPLATES: Readonly<Record<TemplateCode, TemplateDef>> = {
 
 /** 이 영역(공지사항 · 센터 이야기)에서 지금 고를 수 있는 틀: 자료 모양이 정해진 틀만(등록만 한 틀은 입력 칸이 없어 뺀다). */
 export function templatesFor(type: Post['type']): TemplateDef[] {
-  return TEMPLATE_CODES.map((c) => TEMPLATES[c]).filter((t) => t.type === type && t.data !== 'pending');
+  return TEMPLATE_CODES.map((c) => TEMPLATES[c]).filter((t) => t.type === type && templateReady(t.code));
+}
+
+/** 준비 중 틀 표시(틀 고르기 버튼) */
+export const SOON_TEXT = '준비 중입니다';
+
+/**
+ * 이 틀로 지금 글을 쓸 수 있나 — 자료 모양이 정해진 틀만(data 가 'pending' 이면 "준비 중"). 틀 없는 글(null)은 쓸 수 있다.
+ * 글 만들기 화면 진입 · 기기 보관본 이어 하기 · 저장 · 확인 요청 · 공개(글쓰기 화면 · 확인 대기 화면 포함)가 모두 이 함수 하나로 판정한다.
+ */
+export function templateReady(template: unknown): boolean {
+  if (template === null || template === undefined) return true;
+  return isTemplateCode(template) && TEMPLATES[template].data !== 'pending';
+}
+
+/** 준비 중 틀 글을 저장 · 확인 요청 · 공개하려 할 때의 안내(쓸 수 있으면 null) */
+export function templateBlockText(template: unknown): string | null {
+  if (templateReady(template)) return null;
+  const label = isTemplateCode(template) ? TEMPLATES[template].label : String(template);
+  return `${label} 틀은 준비 중이라 저장 · 확인 요청 · 공개할 수 없습니다.`;
 }
 
 /** 글 페이지 분류 자리: 글의 분류, 없으면 틀의 분류 이름 */

@@ -9,6 +9,8 @@
  * - 자동 검사에 막힘(개인정보 모양) · 대괄호 글자는 한 번 더 누르면 요청
  * - 원장님 새 글: 마지막 걸음 [공개]
  * - 360px 고정 줄: 버튼 글자 꺾임 · 넘침 없음 · 높이 상한 · 초점 칸이 줄에 겹치지 않음, 화면 검사(axe · 가로 스크롤 · 44px · 16px)
+ * - 6단계 채점 W1 ~ W6 · W11: 준비 중 틀 막기(모든 길) · 로그아웃 때 기기 보관본 지움 · 확인 대기 글 보관본 · 서버본이 더 새것일 때 묻기 ·
+ *   걸음 이동 초점 · 0줄 까닭 문구 · 3걸음 [사진] 뒤 돌아오기
  * 캡처: reports/write/*.png
  */
 import assert from 'node:assert/strict';
@@ -56,6 +58,21 @@ async function checkButtons(page, selector, label, width) {
 
 /** 지금 걸음(data-step-nav 의 aria-current) */
 export const stepNow = (page) => page.locator('[data-step-nav] [aria-current="step"]').getAttribute('data-step');
+
+/**
+ * 미리보기 iframe 이 몇 번째 그리기 요청까지 다 그렸나(../editor/preview.ts 의 data-preview-drawn, 없으면 0).
+ * 고치기 전에 읽어 두고 waitDrawn(page, 그 값)으로 "다음 요청을 다 그림"을 기다린다 — 정한 시간이 아니라 그리기 끝 신호를 기다린다.
+ */
+export const drawnNow = (page) => page.locator('[data-preview-frame]').evaluate((f) => Number(f.dataset.previewDrawn ?? 0));
+export async function waitDrawn(page, after) {
+  await page.waitForFunction(
+    (a) => {
+      const f = document.querySelector('[data-preview-frame]');
+      return Boolean(f) && f.dataset.previewState === 'ready' && f.dataset.previewWant === f.dataset.previewDrawn && Number(f.dataset.previewDrawn) > a;
+    },
+    after,
+  );
+}
 
 /** 전체 길이 캡처(고정 줄은 캡처에서만 맨 아래 제자리) */
 export async function shot(page, name) {
@@ -184,11 +201,14 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
         await page.locator('[data-write-step="preview"]').waitFor();
         assert.equal(await stepNow(page), 'preview');
         const frame = page.frameLocator('[data-preview-frame]');
-        await frame.locator('h1', { hasText: `[가짜] ${t.label} 시험 글` }).waitFor();
-        if (t.code === 'class_open') await frame.locator('.post-table--classes').first().waitFor();
+        await waitDrawn(page, 0);
+        assert.equal(await frame.locator('h1').textContent(), `[가짜] ${t.label} 시험 글`);
+        if (t.code === 'class_open') assert.ok(await frame.locator('.post-table--classes').count(), '반 표가 없습니다');
         assert.equal(await page.getByRole('button', { name: '다시 만들기' }).count(), 0, 'AI 다시 만들기 버튼이 있습니다');
+        const before = await drawnNow(page);
         await page.locator('[data-write-step="preview"] [data-field="title"]').fill(`[가짜] ${t.label} 고친 제목`);
-        await frame.locator('h1', { hasText: `[가짜] ${t.label} 고친 제목` }).waitFor({ timeout: 10_000 });
+        await waitDrawn(page, before);
+        assert.equal(await frame.locator('h1').textContent(), `[가짜] ${t.label} 고친 제목`);
         if (width === 1440) {
           await page.locator('[data-preview-width="100%"]').click();
           await page.locator('[data-preview-pane] .adm-preview-wrap[data-scaled]').waitFor();
@@ -449,12 +469,15 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await area3.inputValue(), '## 수업 소개\n\n| 요일 | 시간 |\n| --- | --- |\n| 월 | 16:00 |\n');
       assert.equal(await page.locator('[data-write-step="preview"] .adm-fmtbar [data-format]').count(), 7);
       const frame = page.frameLocator('[data-preview-frame]');
-      await frame.locator('.post-body h2', { hasText: '수업 소개' }).waitFor();
-      await frame.locator('.post-body .post-table').first().waitFor();
+      await waitDrawn(page, 0);
+      assert.equal(await frame.locator('.post-body h2').first().textContent(), '수업 소개');
+      assert.ok(await frame.locator('.post-body .post-table').count(), '본문 표가 없습니다');
+      const before = await drawnNow(page);
       await area3.evaluate((el) => el.setSelectionRange(el.value.length, el.value.length));
       await page.locator('[data-write-step="preview"] [data-format="bold"]').click();
       assert.match(await area3.inputValue(), /\*\*굵게 할 글자\*\*$/);
-      await frame.locator('.post-body strong', { hasText: '굵게 할 글자' }).waitFor({ timeout: 10_000 });
+      await waitDrawn(page, before);
+      assert.equal(await frame.locator('.post-body strong').first().textContent(), '굵게 할 글자');
       await page.locator('[data-write-step="preview"] [data-format="link"]').click();
       await page.locator('[data-write-step="preview"] [data-link-url]').fill('example.com');
       await page.locator('[data-write-step="preview"] [data-link-insert]').click();
@@ -530,5 +553,226 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     await page.getByText('임시저장했습니다.', { exact: false }).waitFor();
     const post = log.find((l) => l.method === 'POST' && l.table === 'posts').body;
     assert.equal(post.template ?? null, null);
+  });
+  // ── 6단계 채점(docs/quality/2026-12-07-stage6.md) W1 ~ W6 · W11 ──────────────────────────────
+  const DRAFT = 'weiz.admin.draft';
+  const postRow = (o) => ({
+    type: 'notice', center_id: 'songdo', category: null, summary: null, body: '가짜 시험 본문입니다.', images: [], attachments: [], cover_url: null, pinned: false,
+    consent_confirmed: false, status: 'draft', published_at: null, requested_at: null, reviewed_at: null, return_reason: null, template_data: null,
+    created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-05T00:00:00Z', ...o,
+  });
+  const draftOf = (o) => ({
+    v: 1, savedAt: Date.now(), baseUpdatedAt: null, template: 'general_notice', templateData: null, cover: null, images: [], files: [], fresh: [], step: 'info',
+    fields: { center_id: 'songdo', title: '[가짜] 기기 제목', category: '', summary: '', body: '가짜 시험 기기 본문', pinned: false, consent: false },
+    ...o,
+  });
+  const putDraft = (page, key, d) => page.evaluate(([k, v]) => localStorage.setItem(k, JSON.stringify(v)), [key, d]);
+  const draftKeys = (page) => page.evaluate((p) => Object.keys(localStorage).filter((k) => k.startsWith(p)).sort(), DRAFT);
+  const writes = (log) => log.filter((l) => l.table === 'posts' && l.method !== 'GET' && l.method !== 'HEAD');
+
+  await scenario('W1 준비 중 틀: 서버 글 · 기기 보관값 어느 길로도 저장 · 확인 요청 · 공개되지 않음(글 만들기 · 글쓰기 · 확인 대기 화면)', async () => {
+    // 운영실: 설명회·간담회 임시저장 글을 ?id= 로 열면 글쓰기 화면으로 넘어가고, 저장 · 확인 요청 버튼이 없다
+    const page = await newPage(390);
+    const posts = [postRow({ id: 61, title: '[가짜] 설명회 글', template: 'event_notice' })];
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts } });
+    await page.goto(`${base}/admin/write/?id=61`);
+    await page.waitForURL(/\/admin\/notices\/#edit-61$/);
+    await page.locator('[data-template-soon]').waitFor();
+    assert.equal(await page.locator('[data-template-soon]').textContent(), '설명회·간담회 틀은 준비 중이라 저장 · 확인 요청 · 공개할 수 없습니다.');
+    assert.deepEqual(await page.locator('[data-post-actions] button').allTextContents(), ['미리보기']);
+
+    // 기기 보관값을 준비 중 틀로 고쳐 넣고 4걸음(확인 요청)으로: 틀을 버리고 1걸음부터, 서버에 쓰지 않음
+    for (const code of ['event_notice', 'result_news']) {
+      await putDraft(page, `${DRAFT}:${MANAGER.id}:write:new`, draftOf({ template: code, step: 'request', fields: { ...draftOf({}).fields, body: '' } }));
+      await page.goto(`${base}/admin/write/?from=notice`);
+      await page.locator('[data-write-step="pick"]').waitFor();
+      assert.equal(await stepNow(page), 'pick', `${code}: 1걸음이 아닙니다`);
+      assert.equal(await page.locator('[data-template][aria-pressed="true"]').count(), 0, `${code}: 준비 중 틀이 골라져 있습니다`);
+      await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
+      assert.equal(await stepNow(page), 'pick');
+    }
+    assert.deepEqual(writes(log), [], '준비 중 틀로 서버에 썼습니다');
+
+    // 원장님: 실적 소식 확인 대기 글 — 글 만들기 → 글쓰기 화면([돌려보내기]만), 확인 대기 화면 [공개] → 막힘
+    const owner = await newPage(390);
+    const pending = postRow({ id: 62, type: 'story', title: '[가짜] 실적 소식 글', template: 'result_news', status: 'pending', requested_at: '2026-12-05T01:00:00Z' });
+    const olog = await mock(owner, ref, {
+      admin: OWNER,
+      tables: { posts: [pending], events: [], results: [] },
+      counts: { posts: (q) => (q.includes('status=eq.pending') ? 1 : 0), events: 0, results: 0, inquiries: 0 },
+    });
+    await owner.goto(`${base}/admin/write/?id=62`);
+    await owner.waitForURL(/\/admin\/stories\/#edit-62$/);
+    await owner.locator('[data-template-soon]').waitFor();
+    assert.deepEqual(await owner.locator('[data-post-actions] button').allTextContents(), ['미리보기', '돌려보내기']);
+    await owner.goto(`${base}/admin/review/#post-62`);
+    await owner.getByRole('button', { name: '공개', exact: true }).click();
+    await owner.getByText('실적 소식 틀은 준비 중이라 저장 · 확인 요청 · 공개할 수 없습니다.').waitFor();
+    assert.deepEqual(writes(olog), [], '준비 중 틀 글을 공개했습니다');
+  });
+
+  await scenario('W2 공용 PC: 로그아웃하면 이 계정의 기기 보관본을 지움(건수를 묻고, 취소하면 그대로) · 다른 계정 것은 남음 · 7일 지난 보관본은 지움', async () => {
+    const page = await newPage(390);
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+    await page.goto(`${base}/admin/write/?from=notice`);
+    await page.locator('[data-template="general_notice"]').click();
+    await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
+    await page.getByLabel('제목').fill('[가짜] 김가짜 학생(중2) 성적');
+    await page.locator('[data-write-step] [data-field="body"]').fill('가짜 시험 본문');
+    // 자동 보관(0.6초)을 기다리지 않고 바로 로그아웃해도 건수에 든다
+    const other = `${DRAFT}:00000000-0000-0000-0000-00000000000c:notice:new`;
+    const old = `${DRAFT}:00000000-0000-0000-0000-00000000000d:story:new`;
+    await putDraft(page, other, draftOf({}));
+    await putDraft(page, old, draftOf({ savedAt: Date.now() - 8 * 24 * 60 * 60 * 1000 }));
+    // 확인창: 첫 번째는 취소, 두 번째는 확인(시험 도구의 자동 수락 대신 window.confirm 을 바꿔 묻는 말을 받는다)
+    await page.evaluate(() => {
+      window.__asked = [];
+      window.confirm = (m) => (window.__asked.push(m), window.__asked.length > 1);
+    });
+    await page.locator('[data-admin-logout]').click();
+    await page.waitForTimeout(300);
+    const asked = await page.evaluate(() => window.__asked);
+    assert.match(asked[0] ?? '', /서버에 저장하지 않은 글 1건이 이 기기에 남아 있습니다\. 로그아웃하면 이 기기에서 지워집니다/);
+    assert.ok((await draftKeys(page)).includes(`${DRAFT}:${MANAGER.id}:write:new`), '취소했는데 보관본이 지워졌습니다');
+    assert.match(page.url(), /\/admin\/write\//);
+    await page.locator('[data-admin-logout]').click();
+    await page.waitForURL(/\/admin\/login\/$/);
+    await page.locator('[data-login-form]').waitFor();
+    const left = await draftKeys(page);
+    assert.deepEqual(left, [other], `로그아웃 뒤 남은 보관본: ${left.join(', ')}`);
+    const raw = await page.evaluate(() => JSON.stringify(localStorage));
+    assert.doesNotMatch(raw, /김가짜 학생/, '로그아웃 뒤 쓰던 글이 평문으로 남았습니다');
+
+    // 다른 계정(원장님)으로 같은 브라우저: 운영실의 남은 보관본은 보이지 않는다
+    await putDraft(page, `${DRAFT}:${MANAGER.id}:write:new`, draftOf({ fields: { ...draftOf({}).fields, title: '[가짜] 운영실이 쓰던 글' } }));
+    const owner = await page.context().newPage();
+    await mock(owner, ref, { admin: OWNER, tables: { posts: [] } });
+    await owner.goto(`${base}/admin/notices/`);
+    await owner.locator('[data-post-list], .adm-list, [data-admin-body]').first().waitFor();
+    await owner.waitForTimeout(300);
+    assert.equal(await owner.locator('[data-local-write]').count(), 0, '다른 계정의 보관본이 보입니다');
+    assert.doesNotMatch(await owner.locator('[data-admin-body]').textContent(), /운영실이 쓰던 글/);
+    await owner.goto(`${base}/admin/write/?from=notice`);
+    await owner.locator('[data-write-step="pick"]').waitFor();
+    assert.equal(await owner.locator('[data-resume]').count(), 0);
+  });
+
+  await scenario('W3 확인 대기 글 + 남은 기기 보관본: 요청한 글 카드에 서버 제목, 보관본은 지움', async () => {
+    const page = await newPage(390);
+    const row = postRow({ id: 71, title: '[가짜] 서버 제목', template: 'general_notice', status: 'pending', requested_at: '2026-12-05T01:00:00Z' });
+    const key = `${DRAFT}:${MANAGER.id}:notice:71`;
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [row] } });
+    await page.goto(`${base}/admin/notices/`);
+    await putDraft(page, key, draftOf({ baseUpdatedAt: row.updated_at, step: 'preview' }));
+    await page.goto(`${base}/admin/write/?id=71`);
+    await page.locator('[data-write-card]').waitFor();
+    assert.equal(await stepNow(page), 'request');
+    assert.equal(await page.locator('[data-write-card] .adm-card__title').textContent(), '[가짜] 서버 제목');
+    assert.equal(await page.locator('[data-resume]').count(), 0);
+    assert.deepEqual(await draftKeys(page), [], '확인 대기 글의 보관본이 남았습니다');
+  });
+
+  await scenario('W4 서버본이 더 새것: 어느 것으로 이어 할지 묻는다(묻기 전에는 칸 없음) — 이 기기 글 / 서버 글', async () => {
+    const key = `${DRAFT}:${MANAGER.id}:notice:72`;
+    const row = postRow({ id: 72, title: '[가짜] 서버에서 고친 제목', template: 'general_notice', updated_at: '2026-12-06T00:00:00Z' });
+    const local = draftOf({ baseUpdatedAt: '2026-12-05T00:00:00Z' });
+    for (const pick of ['local', 'server']) {
+      const page = await newPage(360);
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [{ ...row }] } });
+      await page.goto(`${base}/admin/notices/`);
+      await putDraft(page, key, local);
+      await page.goto(`${base}/admin/write/?id=72`);
+      await page.locator('[data-conflict]').waitFor();
+      assert.equal(await page.locator('[data-write-step]').count(), 0, '고르기 전에 칸이 보입니다');
+      assert.match(await page.locator('[data-conflict]').textContent(), /자동 보관한 뒤 서버의 글이 바뀌었습니다/);
+      if (pick === 'local') {
+        await checkScreen(page, 'W4 고르기 360', 360);
+        await shot(page, 'conflict-360.png');
+      }
+      await page.locator(pick === 'local' ? '[data-conflict-local]' : '[data-conflict-server]').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      assert.equal(await page.getByLabel('제목').inputValue(), pick === 'local' ? '[가짜] 기기 제목' : '[가짜] 서버에서 고친 제목');
+      if (pick === 'server') assert.deepEqual(await draftKeys(page), [], '서버 글을 골랐는데 보관본이 남았습니다');
+      await page.getByRole('button', { name: '임시저장' }).click();
+      await page.getByText('임시저장했습니다.', { exact: false }).waitFor();
+      const patch = log.find((l) => l.method === 'PATCH' && l.table === 'posts');
+      assert.equal(patch.body.title, pick === 'local' ? '[가짜] 기기 제목' : '[가짜] 서버에서 고친 제목');
+      assert.ok(patch.search.includes('updated_at=eq.2026-12-06'), '방금 읽은 서버 글 조건이 아닙니다');
+    }
+  });
+
+  await scenario('W5 걸음을 넘기면 새 걸음 제목에 초점 · 화면 읽기 도구에 "4단계 중 N단계" 알림', async () => {
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+    await page.goto(`${base}/admin/write/?from=notice`);
+    await page.locator('[data-template="general_notice"]').click();
+    const now = () => page.evaluate(() => ({ title: document.activeElement?.hasAttribute('data-step-title') ? document.activeElement.textContent : document.activeElement?.tagName, say: document.querySelector('[data-step-announce]')?.textContent }));
+    await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
+    assert.deepEqual(await now(), { title: '4단계 중 2단계 주요 정보', say: '4단계 중 2단계 주요 정보' });
+    await page.getByLabel('제목').fill('[가짜] 초점 시험');
+    await page.locator('[data-write-step] [data-field="body"]').fill('가짜 시험 본문');
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    assert.deepEqual(await now(), { title: '4단계 중 3단계 미리보기', say: '4단계 중 3단계 미리보기' });
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-step="request"]').waitFor();
+    assert.deepEqual(await now(), { title: '4단계 중 4단계 확인 요청', say: '4단계 중 4단계 확인 요청' });
+    await page.getByRole('button', { name: '이전' }).click();
+    assert.equal((await now()).title, '4단계 중 3단계 미리보기');
+    // 검사에 걸려 앞 걸음으로 가면 걸린 칸에 초점
+    await page.getByRole('button', { name: '이전' }).click();
+    await page.getByLabel('제목').fill('');
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'title');
+    await checkScreen(page, 'W5 2걸음 360', 360);
+  });
+
+  await scenario('W6 고치기가 0줄 — 서버 글이 그대로면 "다른 곳에서 먼저 바뀜"이 아니라 권한 · 없는 글 문구', async () => {
+    const page = await newPage(390);
+    const row = postRow({ id: 73, title: '[가짜] 권한 없는 글', template: 'general_notice' });
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [row] } });
+    // RLS 로 고치기가 0줄(읽기는 됨): PATCH 만 빈 결과로
+    await page.route((u) => u.pathname.endsWith('/rest/v1/posts'), (route) => {
+      const req = route.request();
+      if (req.method() !== 'PATCH') return route.fallback();
+      return (req.headers().accept ?? '').includes('vnd.pgrst.object')
+        ? route.fulfill({ status: 406, json: { code: 'PGRST116', message: 'no rows' } })
+        : route.fulfill({ json: [] });
+    });
+    await page.goto(`${base}/admin/write/?id=73`);
+    await page.locator('[data-write-step="info"]').waitFor();
+    await page.getByRole('button', { name: '임시저장' }).click();
+    await page.getByText('글을 찾을 수 없거나 이 글을 고칠 권한이 없습니다. 덮어쓰지 않았습니다.', { exact: false }).waitFor();
+    assert.equal(await page.getByText('다른 곳에서 먼저 바뀌었습니다', { exact: false }).count(), 0);
+  });
+
+  await scenario('W11 3걸음 [사진]: 2걸음에서 사진을 다 올리면 본문에 넣고 3걸음으로 돌아온다', async () => {
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+    await page.goto(`${base}/admin/write/?from=notice`);
+    await page.locator('[data-template="general_notice"]').click();
+    await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
+    await page.getByLabel('제목').fill('[가짜] 사진 시험');
+    await page.locator('[data-write-step] [data-field="body"]').fill('가짜 시험 본문');
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    const jpeg = Buffer.from(
+      await page.evaluate(() => {
+        const c = document.createElement('canvas');
+        c.width = 40;
+        c.height = 30;
+        const g = c.getContext('2d');
+        g.fillStyle = '#3a6';
+        g.fillRect(0, 0, 40, 30);
+        return c.toDataURL('image/jpeg').split(',')[1];
+      }),
+      'base64',
+    );
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('[data-write-step="preview"] [data-format="photo"]').click();
+    await (await chooser).setFiles({ name: 'p1.jpg', mimeType: 'image/jpeg', buffer: jpeg });
+    await page.locator('[data-write-step="preview"]').waitFor({ timeout: 30_000 });
+    assert.equal(await stepNow(page), 'preview');
+    assert.match(await page.locator('[data-write-step="preview"] [data-field="body"]').inputValue(), /\[이미지 1\]/);
   });
 }

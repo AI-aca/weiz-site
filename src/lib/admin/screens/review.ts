@@ -32,7 +32,7 @@ import { checkFields } from '../resource';
 import { DONE_TEXT, reasonInput as makeReasonInput } from '../review-ui';
 import { updatePostIfSame, updateRowIfSame, type SaveError } from '../save';
 import { CONSENT_LABEL, needsConsent, toPost, type PostType } from '../../posts';
-import { TEMPLATES, problemLine, validateTemplate } from '../../post-template';
+import { TEMPLATES, problemLine, templateBlockText, validateTemplate } from '../../post-template';
 import { eventsConfig, resultsConfig } from './content';
 
 type Row = Record<string, unknown> & { id: string | number };
@@ -313,6 +313,9 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
       }
       values = statusPayload('return', why);
     } else {
+      // 준비 중 틀(post-template.ts templateReady)의 글은 공개하지 않는다(글 만들기 · 글쓰기 화면과 같은 함수)
+      const soon = part === 'post' ? templateBlockText(row.template) : null;
+      if (soon) return fail(soon);
       // 공개: 저장 전 자동 검사를 한 번 더. 금지 문구·개인정보는 막고, 대괄호 글자만 걸렸으면 한 번 더 눌러야 공개.
       const hits = runCheck();
       checkBox.replaceChildren(checkBox.firstChild as Node, checkList(hits));
