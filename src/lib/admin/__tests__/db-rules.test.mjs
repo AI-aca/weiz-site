@@ -4,7 +4,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dbWrite, jsonbBytes, newsletterClash, sameContent } from './db-rules.mjs';
+import { dbWrite, GUARDED, jsonbBytes, newsletterClash, sameContent } from './db-rules.mjs';
+import { entryWrite, maskName } from '../../../../verify/fake-results.mjs';
 
 const OWNER = { role: 'owner', center_id: null };
 const MANAGER = { role: 'manager', center_id: 'songdo' };
@@ -348,4 +349,30 @@ test('5G 근거: SQL 문구 · 키 · 빈 글자 처리, schema.sql 에 같은 �
   const body = (s) => s.slice(s.indexOf('-- ---- 묶음 5G 본문 시작 ----'), s.indexOf('-- ---- 묶음 5G 본문 끝 ----')).replace(/\r/g, '');
   assert.ok(body(UPD_SQL).length > 1000);
   assert.equal(body(SCHEMA_SQL), body(UPD_SQL), 'schema.sql 의 5G 본문이 supabase/event-notice-update.sql 과 다릅니다');
+});
+
+// ── 9단계 합격 실적 줄(result_entries): 규칙은 verify/fake-results.mjs 한 곳 — 시험 SQL 대조는 src/lib/__tests__/results-db.test.mjs ──
+const R_OWNER = { id: '00000000-0000-4000-8000-0000000000a9', role: 'owner', center_id: null };
+const R_SONGDO = { id: '00000000-0000-4000-8000-0000000000b9', role: 'manager', center_id: 'songdo' };
+const R_CHEONGNA = { id: '00000000-0000-4000-8000-0000000000c9', role: 'manager', center_id: 'cheongna' };
+const R_T0 = '2026-12-08T00:00:00Z';
+const rSeed = () => [
+  { id: 'e1', center_id: 'songdo', center_ids: ['songdo', 'cheongna'], category: 'gifted_school', institution: '[가짜] 가람영재학교', detail: null, school_year: 2027, year_before: false, student_name: '가나다', masked_name: maskName('가나다'), origin_school: null, origin_grade: null, is_priority: false, is_early: false, memo: null, sort_key: null, import_batch: null, is_visible: true, created_at: R_T0, updated_at: R_T0, reviewed_at: R_T0, reviewed_by: null },
+  { id: 'e3', center_id: 'songdo', center_ids: ['songdo'], category: 'gifted_school', institution: '[가짜] 가람영재학교', detail: null, school_year: 2027, year_before: false, student_name: '가나', masked_name: maskName('가나'), origin_school: null, origin_grade: null, is_priority: false, is_early: false, memo: null, sort_key: null, import_batch: null, is_visible: false, created_at: R_T0, updated_at: R_T0, reviewed_at: null, reviewed_by: null },
+];
+
+test('관리자 가짜 응답(db-rules.mjs)도 같은 규칙: GUARDED · dbWrite · rpcCall', () => {
+  assert.ok(GUARDED.has('result_entries'));
+  const old = rSeed()[1]; // e3 송도 숨김
+  assert.equal(dbWrite({ table: 'result_entries', op: 'UPDATE', admin: R_SONGDO, old, values: { is_visible: true }, now: R_T0 }).error.code, '42501');
+  assert.equal(dbWrite({ table: 'result_entries', op: 'UPDATE', admin: R_CHEONGNA, old, values: { memo: 'x' }, now: R_T0 }).skip, true);
+  assert.equal(rpcCall({ fn: 'result_entries_private', args: { p_ids: null }, admin: R_SONGDO, tables: { result_entries: rSeed() }, now: R_T0 }).data.length, 2);
+  const ok = dbWrite({ table: 'result_entries', op: 'UPDATE', admin: R_OWNER, old, values: { is_visible: true, student_name: ' 가나다라 ' }, now: '2026-12-09T00:00:00Z' });
+  assert.equal(ok.row.masked_name, '가OO라');
+  assert.equal(ok.row.reviewed_at, '2026-12-09T00:00:00Z');
+  assert.equal(ok.row.updated_at, '2026-12-09T00:00:00Z');
+  assert.deepEqual(entryWrite({ op: 'DELETE', admin: R_OWNER, old, now: R_T0 }), { row: null });
+  const t = { result_entries: rSeed() };
+  assert.equal(rpcCall({ fn: 'result_entries_private', args: { p_ids: null }, admin: R_CHEONGNA, tables: t, now: R_T0 }).data.length, 0);
+  assert.equal(rpcCall({ fn: 'result_entries_private', args: {}, admin: null, tables: t, now: R_T0 }).error.code, '42501');
 });

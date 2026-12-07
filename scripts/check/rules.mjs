@@ -311,7 +311,60 @@ export const rules = [
       return findings;
     },
   },
+  {
+    // 원장님 결정(2026-12-08): 합격 실적 실명은 DB 에 저장하되 방문자 쪽에는 읽는 길이 없어야 한다(supabase/result-entries.sql 9B).
+    // 방문자 코드(관리자 폴더 · 시험 밖)에서 privateNamePaths 가 찾는 길(실명 함수 이름 · 실적 칸 목록 속 실명 칸 · 실적 표를 다루는 파일의 실명 칸)을
+    // 막는다. 주석도 본다. 관리자 읽기 · 쓰기는 src/lib/admin/result-entries.ts. 빌드 결과는 scripts/check/private-names.mjs 가 같은 함수로 본다.
+    id: 'result-private-visitor',
+    scope: 'src',
+    applies: (f) =>
+      f.startsWith('src/') &&
+      CODE_EXT.test(f) &&
+      !/^src\/(lib|components|pages)\/admin\//.test(f) &&
+      !/(^|\/)(tests|__tests__)\//.test(f),
+    check(_file, text) {
+      const findings = privateNamePaths(text).map((f) => ({ line: lineOf(text, f.index), message: `방문자 코드에 ${f.why}. ${PRIVATE_NAME_REASON}` }));
+      const star = /\.from\(\s*(['"`])(result_entries|result_settings)\1\s*\)\s*\.select\(\s*(?:(['"`])\s*\*[^'"`]*\3\s*)?\)/g;
+      for (const m of text.matchAll(star)) {
+        findings.push({
+          line: lineOf(text, m.index),
+          message: `방문자 코드에서 ${m[2]} 를 칸 지정 없이(select("*") 또는 select()) 읽습니다. 방문자는 공개 칸만 읽을 수 있어(supabase/result-entries.sql 9B · 9C) 권한 오류(42501)로 실적이 안 보입니다. src/lib/results.ts 의 ENTRY_PUBLIC_COLUMNS · SETTINGS_PUBLIC_COLUMNS 로 읽으세요.`,
+        });
+      }
+      return findings;
+    },
+  },
 ];
+
+/**
+ * 합격 실적 실명을 읽는 길(방문자 코드 · 빌드 결과에 나오면 안 된다). 돌려줌: [{ index, why }](앞에서부터).
+ * student_name 은 예약 신청(inquiries) 칸 이름이기도 해서(src/lib/booking.ts) 이름만으로는 막지 않는다. 막는 것:
+ *   ① 실명 읽기 함수 이름 result_entries_private — 어디서든.
+ *   ② 실적 줄에만 있는 칸(masked_name · center_ids · institution · year_before · is_priority · is_early · origin_school)과 student_name 이
+ *      한 글자열(따옴표 · 백틱 한 쌍) 안에 함께 있음 — 실적 칸 목록에 실명 칸을 넣은 것.
+ *   ③ 파일(조각)이 실적 표 이름(result_entries · result_settings · result_entry_totals)을 쓰면서 student_name 을 씀.
+ *      단 예약 신청 표 이름(inquiries)도 함께 쓰는 파일(여러 페이지 스크립트를 묶은 조각 등)은 ③을 보지 않고 ① · ②만 본다.
+ */
+export function privateNamePaths(text) {
+  const out = [];
+  for (const m of text.matchAll(/\bresult_entries_private\b/g)) out.push({ index: m.index, why: '실명 읽기 함수 이름 "result_entries_private" 이 있습니다' });
+  const entryCol = /\b(masked_name|center_ids|institution|year_before|is_priority|is_early|origin_school)\b/;
+  // 따옴표 글자열은 한 줄, 백틱은 여러 줄까지(600자 안)
+  const literal = /(["'])((?:(?!\1)[^\\\n]|\\.){0,600}?)\1|(`)((?:[^`\\]|\\.){0,600}?)`/g;
+  for (const raw of text.matchAll(literal)) {
+    const m = { index: raw.index, 0: raw[0], 2: raw[2] ?? raw[4] ?? '' };
+    if (/\bstudent_name\b/.test(m[2]) && entryCol.test(m[2])) out.push({ index: m.index, why: '실적 칸 목록에 실명 칸 "student_name" 이 있습니다', end: m.index + m[0].length });
+  }
+  if (/\bresult_(entries|settings|entry_totals)\b/.test(text) && !/\binquiries\b/.test(text)) {
+    for (const m of text.matchAll(/\bstudent_name\b/g)) {
+      if (!out.some((o) => o.end && o.index <= m.index && m.index < o.end)) out.push({ index: m.index, why: '실적 표를 다루는 코드에 실명 칸 "student_name" 이 있습니다' });
+    }
+  }
+  return out.sort((a, b) => a.index - b.index).map(({ index, why }) => ({ index, why }));
+}
+export const PRIVATE_NAME_REASON =
+  '합격 실적 실명은 방문자에게 읽는 길이 없어야 합니다(원장님 결정 2026-12-08, supabase/result-entries.sql 9B: 실명 칸은 누구도 표에서 못 읽고 관리자는 함수로만). ' +
+  '방문자 코드는 src/lib/results.ts 의 공개 칸(ENTRY_PUBLIC_COLUMNS · masked_name)만 쓰고, 실명 읽기 · 쓰기는 관리자 전용 src/lib/admin/result-entries.ts 에 두세요. 설명 주석이라도 이름을 빼 주세요(검사가 구분하지 못합니다).';
 
 // ── 금지 문구 ─────────────────────────────────────────────
 // 목록(BANNED_PHRASES)은 src/lib/content-rules.ts 한 곳에 있다. 관리자 화면의 공개 버튼 자동 검사도 같은 목록을 쓴다(설계안 T9).

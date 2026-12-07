@@ -17,11 +17,15 @@
  *   - supabase/event-notice-update.sql(5G) event_notice_update(rpcCall — 보낸 키만 · 빈 글자 → null · 두 줄 updated_at 충돌 P0001 ·
  *                               안 보이는 글 P0002 · 고칠 수 없는 줄 42501 · 트리거 · 제약 · 짝 검사, 실패면 두 줄 모두 그대로)
  *   - supabase/posts.sql        title 1~200자(posts_title_check)
- * 흉내 내지 않는 것: auth.uid() 로 적는 *_by · author_id 칸(가짜 사용자 id 를 그대로 적음), 그 밖의 표(posts · events · results 만).
+ *   - supabase/result-entries.sql(9단계) result_entries 쓰기(result_entries_check · result_entries_guard · 생성 칸 · RLS · 제약)와
+ *                               실명 함수 result_entries_private — 규칙은 verify/fake-results.mjs 한 곳(방문자 가짜 서버와 같이 씀).
+ *                               dbWrite('result_entries', …) · rpcCall('result_entries_private') 가 그쪽으로 넘긴다.
+ * 흉내 내지 않는 것: auth.uid() 로 적는 *_by · author_id 칸(가짜 사용자 id 를 그대로 적음), 그 밖의 표(posts · events · results · result_entries 만).
  */
+import { entryWrite, resultRpc } from '../../../../verify/fake-results.mjs';
 
 /** 이 규칙을 적용하는 표 */
-export const GUARDED = new Set(['posts', 'events', 'results']);
+export const GUARDED = new Set(['posts', 'events', 'results', 'result_entries']);
 
 /** same_content 에서 빼는 칸(review-flow.sql) */
 const NOT_CONTENT = ['status', 'is_visible', 'updated_at', 'published_at', 'requested_at', 'requested_by', 'reviewed_at', 'reviewed_by', 'return_reason', 'is_closed', 'closed_at', 'closed_by'];
@@ -158,6 +162,8 @@ function resultsGuard(op, isOwner, old, row) {
  * - 돌려줌: { skip: true }(RLS 로 고칠 · 지울 줄이 안 보임 → 0줄), { error: { code, message } }(거절), { row }(트리거가 적은 뒤의 줄, DELETE 는 null)
  */
 export function dbWrite({ table, op, admin, old, values, now }) {
+  // 9단계 실적 줄: verify/fake-results.mjs(트리거 · 생성 칸 · 칸 권한 · RLS · 제약 · 외래키)
+  if (table === 'result_entries') return entryWrite({ op, admin, old, values, now });
   const isOwner = admin?.role === 'owner';
   // RLS(using): 고치기 · 지우기는 다룰 수 있는 줄만 보인다
   if (old && !canManage(admin, old.center_id)) return { skip: true };
@@ -333,6 +339,9 @@ const CONFLICT = '다른 곳에서 먼저 바뀌었습니다. 덮어쓰지 않�
  * 돌려줌: { data } 또는 { error: { code, message } }(이때 표는 그대로 — 한 거래가 통째로 취소된 것과 같다).
  */
 export function rpcCall({ fn, args, admin, tables, now }) {
+  // 9단계 실명 함수(security definer, 읽기만): verify/fake-results.mjs
+  const fixed = resultRpc({ fn, args, admin, tables });
+  if (fixed) return fixed;
   const posts = clone(tables.posts ?? []);
   const events = clone(tables.events ?? []);
   const removed = [];

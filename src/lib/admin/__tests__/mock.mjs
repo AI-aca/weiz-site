@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AxeBuilder } from '@axe-core/playwright';
 import { GUARDED, dbWrite, eventFk, inquiryInsertCheck, newsletterClash, pairCheck, rpcCall } from './db-rules.mjs';
+import { resultRest } from '../../../../verify/fake-results.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 
@@ -100,6 +101,9 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-header
  *        DB 함수(/rest/v1/rpc/event_notice_* — create · update(5G) · set_status · delete)는 db-rules.mjs rpcCall 이 표에 바로 반영한다
  *        (keepInserts 와 무관 — 함수가 만든 줄은 남는다). 실패하면 표는 그대로(한 거래). missingRpc: 이름을 주면 그 함수가 없는 DB 처럼 404 PGRST202.
  *        읽기: id=in.(…) · event_id=eq./in. 조건으로 거른다.
+ * 9단계 합격 실적(result_entries · result_entry_totals · result_settings, rpc result_entries_private): verify/fake-results.mjs 가
+ *        로그인한 관리자 기준으로 답한다 — 칸 권한(16칸 밖 · select=* 42501) · RLS · 고른 칸만 · 여러 줄 넣기/공개(id=in.) 한 거래 ·
+ *        고친 시각 조건 · 트리거 · 제약. 쓰기는 tables 에 바로 반영된다(keepInserts 와 무관). tables 에 열쇠가 없으면 표 없음(404 PGRST205).
  */
 export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false, missingRpc = [] } = {}) {
   const log = [];
@@ -126,12 +130,18 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     const body = req.postData() ? JSON.parse(req.postData()) : null;
     log.push({ method, table, search: decodeURIComponent(url.search), body });
 
+    // 9단계 합격 실적 표 · 보기 · 설정(verify/fake-results.mjs)
+    if (!url.pathname.includes('/rpc/')) {
+      const fixed = resultRest({ method, url, body, accept: req.headers()['accept'] ?? '', prefer: req.headers()['prefer'] ?? '', admin: admin ?? null, tables, now: `2026-12-06T0${Math.min(9, ++tick)}:15:00Z` });
+      if (fixed) return route.fulfill({ status: fixed.status, headers: { ...CORS, ...fixed.headers }, ...(fixed.json === undefined ? { body: '' } : { json: fixed.json }) });
+    }
+
     // DB 함수(5단계 event_notice_*): 한 거래처럼 — 모두 되거나 하나도 안 됨
     if (method === 'POST' && url.pathname.includes('/rpc/')) {
       // missingRpc: 배포 전 DB 처럼 함수가 없을 때(PostgREST 404 PGRST202 — 화면은 함수 없음 문구)
       if (missingRpc.includes(table)) return route.fulfill({ status: 404, json: { code: 'PGRST202', message: `Could not find the function public.${table} in the schema cache`, details: null, hint: null } });
       const r = rpcCall({ fn: table, args: body ?? {}, admin, tables, now: `2026-12-06T0${Math.min(9, ++tick)}:30:00Z` });
-      if (r.error) return route.fulfill({ status: r.error.code === '42501' ? 403 : r.error.code === 'PGRST202' ? 404 : 400, json: { code: r.error.code, message: r.error.message, details: null, hint: null } });
+      if (r.error) return route.fulfill({ status: r.error.code === '42501' ? (admin ? 403 : 401) : r.error.code === 'PGRST202' ? 404 : 400, json: { code: r.error.code, message: r.error.message, details: null, hint: null } });
       return route.fulfill({ json: r.data ?? null });
     }
 
