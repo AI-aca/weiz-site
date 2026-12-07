@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dbWrite, newsletterClash, sameContent } from './db-rules.mjs';
+import { dbWrite, jsonbBytes, newsletterClash, sameContent } from './db-rules.mjs';
 
 const OWNER = { role: 'owner', center_id: null };
 const MANAGER = { role: 'manager', center_id: 'songdo' };
@@ -89,6 +89,12 @@ test('글 틀(review-flow.sql 묶음 B): 만든 뒤 바꿀 수 없음(원장님 
     assert.equal(code(run('posts', 'UPDATE', admin, tp(), { template: 'class_open', title: '고침' })), 'ok', '같은 틀 값');
     assert.equal(code(run('posts', 'UPDATE', admin, tp(), { template_data: { classes: [{ name: '반' }] } })), 'ok', '틀 자료는 고칠 수 있다');
   }
+  // posts_template_data_check 의 octet_length(template_data::text) <= 200000(review-flow.sql 묶음 B, 2026-12-07 채점 R11)
+  assert.equal(jsonbBytes({ a: [1, 2], b: '가' }), '{"a": [1, 2], "b": "가"}'.length + 2, 'jsonb 글자 모양 · UTF-8 바이트');
+  const big = (n) => ({ classes: [{ name: 'x'.repeat(n) }] });
+  const room = 200000 - jsonbBytes(big(0));
+  assert.equal(code(run('posts', 'INSERT', MANAGER, null, tp({ template_data: big(room) }))), 'ok', '딱 200,000바이트는 된다');
+  assert.equal(code(run('posts', 'INSERT', MANAGER, null, tp({ template_data: big(room + 1) }))), '23514', '200,000바이트를 넘으면 거절');
 });
 
 test('소식지: posts_newsletter_check(달 ⇔ 틀, 그 달 1일 · 센터) · 유일 색인 posts_newsletter_month_uq(센터 · 달마다 한 건)', () => {

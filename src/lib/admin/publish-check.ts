@@ -6,6 +6,8 @@
  *   1) 금지 문구 — 배포 검사와 같은 목록(src/lib/content-rules.ts)
  *   2) 개인정보 모양 — 전화번호(센터 대표 전화는 허용) · 이메일 주소 · 주민번호
  *      (품질 채점 scripts/quality/post-score.mjs P2 · facts.mjs 의 전화번호 모양과 같은 정규식)
+ *   3) 보이지 않는 글자 — 글자 방향 제어 문자, 보이지 않는 글자만 든 줄(src/lib/text-guard.ts, 틀 자료 검증과 같은 함수).
+ *      걸릴 때만 목록에 줄이 생긴다(평소 목록은 1·2·대괄호 세 줄 그대로).
  * 확인 받는 것(막지 않음):
  *   3) 대괄호 글자 — 빌드 결과 자리표시 목록(scripts/placeholders.mjs)과 같은 대괄호 모양.
  *      [안내] · [모집] 같은 제목 머리말도 같은 모양이라, 걸리면 문장을 보여 주고 같은 버튼을 한 번 더 누르면 그대로 공개한다.
@@ -17,9 +19,10 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { findBanned } from '../content-rules.ts';
 import { isTemplateCode, templateTexts } from '../post-template.ts';
 import { emailPattern, phoneKey, phonePattern, rrnPattern } from '../privacy-patterns.ts';
+import { hiddenTextHits } from '../text-guard.ts';
 import { h } from './dom.ts';
 
-export type CheckKind = 'banned' | 'privacy' | 'placeholder';
+export type CheckKind = 'banned' | 'privacy' | 'hidden' | 'placeholder';
 
 export interface CheckField {
   /** 칸 이름(예: 제목 · 본문) */
@@ -40,6 +43,7 @@ export interface CheckHit {
 export const CHECK_LABEL: Record<CheckKind, { ok: string; bad: (n: number) => string }> = {
   banned: { ok: '금지 문구 없음', bad: (n) => `금지 문구 ${n}건` },
   privacy: { ok: '전화번호 · 이메일 · 주민번호 없음', bad: (n) => `개인정보 모양 ${n}건` },
+  hidden: { ok: '보이지 않는 글자 없음', bad: (n) => `보이지 않는 글자 ${n}건` },
   placeholder: { ok: '[자리표시] 없음', bad: (n) => `대괄호 글자 ${n}건 · 자리표시인지 확인` },
 };
 
@@ -152,6 +156,8 @@ export function publishCheck(fields: CheckField[], options: CheckOptions = {}): 
       add('privacy', m.index, m[0], m[0], '전화번호 모양입니다. 센터 대표 전화 밖의 번호는 공개하지 않습니다.');
     }
 
+    for (const x of hiddenTextHits(text)) add('hidden', x.index, ' ', x.match, x.why);
+
     for (const m of text.matchAll(PLACEHOLDER_RE)) {
       if (IMAGE_REF_RE.test(m[0])) continue;
       add('placeholder', m.index, m[0], m[0], '대괄호 글자입니다. 채우지 않은 자리표시이면 확인된 내용으로 바꾸세요.');
@@ -201,6 +207,7 @@ export function checkList(hits: CheckHit[]): HTMLElement {
     { class: 'adm-progress', 'data-publish-check': verdict(hits) },
     (Object.keys(CHECK_LABEL) as CheckKind[]).map((kind) => {
       const mine = hits.filter((x) => x.kind === kind);
+      if (kind === 'hidden' && !mine.length) return null; // 걸릴 때만 보인다
       const state = !mine.length ? 'done' : kind === 'placeholder' ? 'warn' : 'bad';
       return h(
         'li',
