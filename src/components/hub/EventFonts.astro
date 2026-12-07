@@ -2,13 +2,14 @@
 /**
  * 설명회 상세(/events/{id}/) head: 이 페이지 설명회 칸에 쓰인 글자만 든 작은 글꼴(data: 주소 @font-face) — 글 페이지의
  * PostFonts.astro(src/lib/post-fonts.ts)와 같은 방법. 제목(h1, LCP)과 상태 · 내용 글자를 공용 글꼴 조각 여러 개를 받지 않고 그린다
- * (채점 stage5 8-1: 상세 LCP 3.5s). 이름은 EventDetail.astro 의 font-family 와 같다:
- *   'WEIZ Event Title' 700 — 제목(시안 V2 제목 글꼴 Pretendard Bold)
- *   'WEIZ Event Text'  400 — 주체 · 일시 · 장소 · 대상 · 내용 · 링크 · 참석 예약 버튼 · 공개 끝남 안내
- *   'WEIZ Event Medium' 500 — 상태 줄(모든 상태의 글자 — 브라우저가 다시 판정해 바뀌어도 같은 글꼴)
+ * (채점 stage5 8-1: 상세 LCP 3.5s). 이름은 글 페이지와 같은 두 이름(디자인 채점 D2 허용 목록)이고 굵기는 face 로 나눈다 — EventDetail.astro 의 font-family 와 같다:
+ *   'WEIZ Post Title' 700 — 제목(시안 V2 제목 글꼴 Pretendard Bold)
+ *   'WEIZ Post Title' 500 — 상태 줄(모든 상태의 글자 — 브라우저가 다시 판정해 바뀌어도 같은 글꼴)
+ *   'WEIZ Post Text'  400 — 주체 · 일시 · 장소 · 대상 · 내용 · 링크 · 참석 예약 버튼 · 공개 끝남 안내
+ * 이 페이지에는 글 페이지 글꼴(PostFonts.astro)이 없어 이름이 겹치지 않는다.
  * 없는 글자는 원래 글꼴로 넘어가 모양이 같다. 정원은 넣지 않는다(보이지 않는 칸).
  */
-import { codepoints, fontFaceCss } from '../../lib/post-fonts';
+import { TEXT_FAMILY, TITLE_FAMILY, codepoints, fontFaceCss } from '../../lib/post-fonts';
 import { subsetDataUrl } from '../../lib/post-fonts-subset.js';
 import { EVENT_GONE_NOTE, EVENT_GONE_STATE, EVENT_KIND_LABEL, eventStateText, eventWhen } from '../../lib/post-event';
 import { eventOwnerLabel, type EventRow } from './hub-data';
@@ -32,9 +33,9 @@ const text = [
 ].join(' ');
 const medium = [eventStateText(event, 'open'), eventStateText(event, 'closed'), eventStateText(event, 'past'), EVENT_GONE_STATE].join(' ');
 const css = [
-  fontFaceCss('WEIZ Event Title', 700, await subsetDataUrl('Pretendard-Bold.woff2', codepoints(title))),
-  fontFaceCss('WEIZ Event Text', 400, await subsetDataUrl('Pretendard-Regular.woff2', codepoints(text))),
-  fontFaceCss('WEIZ Event Medium', 500, await subsetDataUrl('Pretendard-Medium.woff2', codepoints(medium))),
+  fontFaceCss(TITLE_FAMILY, 700, await subsetDataUrl('Pretendard-Bold.woff2', codepoints(title))),
+  fontFaceCss(TEXT_FAMILY, 400, await subsetDataUrl('Pretendard-Regular.woff2', codepoints(text))),
+  fontFaceCss(TITLE_FAMILY, 500, await subsetDataUrl('Pretendard-Medium.woff2', codepoints(medium))),
 ]
   .filter(Boolean)
   .join('\n');

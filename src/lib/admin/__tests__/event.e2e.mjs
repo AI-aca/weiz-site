@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
+import { rpcCall } from './db-rules.mjs';
 import { checkBar, request, shot } from './write.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'event');
@@ -558,5 +559,77 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     assert.equal(msg, '설명회 함수를 서버에서 찾지 못했습니다. 저장하지 않았습니다. 원장님께 알리세요. 쓰던 내용은 이 기기에 남아 있습니다.');
     assert.equal(JSON.stringify(t), before);
     assert.equal(patches(log).length, 0);
+  });
+
+  // 채점 stage5-rework 다음 재작업 F: 고치기 실패 — 권한(42501) · 제약(23514) · 형변환(22P02) · 응답 잃음 뒤 다시 누름
+  /** 저장된 짝(임시)을 열어 장소를 바꾸고 [임시 저장]을 누른다. prepare(t, page) 는 누르기 전에 표 · 경로를 바꾼다. */
+  async function failedUpdate(prepare) {
+    const page = await newPage(390);
+    const t = pair('draft');
+    const log = await mock(page, ref, { admin: MANAGER, tables: t });
+    await page.goto(`${base}/admin/write/?id=801`);
+    await page.locator('[data-write-step="info"]').waitFor();
+    await page.locator('[data-field="ev_location"]').fill('가짜 시험 바뀐 장소 5층');
+    await prepare?.(t, page);
+    const before = JSON.stringify(t);
+    await page.locator('[data-post-actions] [data-action="draft"]').click();
+    const msg = await page.locator('[data-post-error]:not([hidden])').textContent({ timeout: 10_000 });
+    const kept = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('weiz.admin.draft') && k.endsWith(':notice:801')));
+    return { page, t, log, before, msg, kept };
+  }
+
+  await scenario('설명회 저장된 짝 고치기: 권한 거절(42501) — "둘 다 저장하지 않았습니다" + DB 문구 · 두 줄 그대로 · 기기 보관', async () => {
+    // 연 뒤 일정이 이 운영실이 다룰 수 없는 줄이 됨(다른 센터 · 비공개) → 함수의 update … where can_manage 가 0줄 → 42501
+    const r = await failedUpdate((t) => {
+      t.events[0].center_id = 'cheongna';
+    });
+    assert.equal(r.msg, '일정과 안내 글 둘 다 저장하지 않았습니다. 일정을 찾을 수 없거나 이 일정을 고칠 권한이 없습니다. 덮어쓰지 않았습니다. 쓰던 내용은 이 기기에 남아 있습니다.');
+    assert.equal(JSON.stringify(r.t), r.before, '거절된 고치기가 줄을 바꿨습니다');
+    assert.equal(r.t.events[0].location, '가짜 시험 3층 강의실');
+    assert.equal(rpcs(r.log, 'event_notice_update').length, 1);
+    assert.equal(patches(r.log).length, 0);
+    assert.equal(r.kept.length, 1, '쓰던 내용을 기기에 보관하지 않았습니다');
+  });
+
+  for (const [code, message] of [
+    ['23514', 'new row for relation "events" violates check constraint "events_capacity_chk"'],
+    ['22P02', 'invalid input syntax for type integer: "12.0"'],
+  ]) {
+    await scenario(`설명회 저장된 짝 고치기: 정원 ${code === '23514' ? '제약(23514)' : '형변환(22P02)'} 거절 — 한국어 정원 문구 · 영어 원문 없음 · 두 줄 그대로`, async () => {
+      // 화면이 먼저 정수 1~10000 만 보내므로 이 DB 거절은 화면 검사와 DB 가 어긋날 때만 난다 — 그 응답을 그대로 흉내 낸다(함수는 거래 전체 취소)
+      const r = await failedUpdate((_t, page) =>
+        page.route('**/rest/v1/rpc/event_notice_update', (route) => route.fulfill({ status: 400, json: { code, message, details: null, hint: null } })),
+      );
+      assert.equal(r.msg, '일정과 안내 글 둘 다 저장하지 않았습니다. 정원은 1~10000 사이 정수로 씁니다. 쓰던 내용은 이 기기에 남아 있습니다.');
+      assert.doesNotMatch(r.msg, /invalid|violates|저장하지 못했습니다:/);
+      assert.equal(JSON.stringify(r.t), r.before);
+      assert.equal(r.kept.length, 1);
+    });
+  }
+
+  await scenario('설명회 저장된 짝 고치기: 응답을 잃은 요청(서버는 저장) 뒤 다시 누르면 "다른 곳"이라 하지 않고 앞 요청이 저장됐을 수 있다고 알림', async () => {
+    let calls = 0;
+    const r = await failedUpdate((t, page) =>
+      page.route('**/rest/v1/rpc/event_notice_update', async (route) => {
+        calls += 1;
+        if (calls > 1) return route.fallback(); // 두 번째부터는 가짜 DB(mock.mjs) 그대로 — 두 줄 updated_at 이 바뀌어 P0001
+        // 첫 요청: 서버(가짜 DB 규칙)는 저장하고 응답만 끊긴다
+        const done = rpcCall({ fn: 'event_notice_update', args: JSON.parse(route.request().postData() ?? '{}'), admin: MANAGER, tables: t, now: '2026-12-06T08:30:00Z' });
+        assert.equal(done.error ?? null, null, '첫 요청이 가짜 DB 에서 저장되지 않았습니다');
+        return route.abort('failed');
+      }),
+    );
+    assert.equal(r.msg, '서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요. 쓰던 내용은 이 기기에 남아 있습니다.');
+    assert.equal(r.t.events[0].location, '가짜 시험 바뀐 장소 5층', '첫 요청이 서버에 저장된 상태여야 합니다');
+    const saved = JSON.stringify(r.t);
+    await r.page.locator('[data-post-actions] [data-action="draft"]').click();
+    await r.page.waitForFunction(() => /앞 저장 요청/.test(document.querySelector('[data-post-error]:not([hidden])')?.textContent ?? ''), null, { timeout: 10_000 });
+    const msg = await r.page.locator('[data-post-error]:not([hidden])').textContent();
+    assert.equal(msg, '이번 요청은 저장하지 않았습니다(일정 · 안내 글 둘 다 그대로). 연결이 끊겼던 앞 저장 요청이 이미 저장됐을 수 있습니다. 다시 열어 확인하세요. 쓰던 내용은 이 기기에 남아 있습니다.');
+    assert.doesNotMatch(msg ?? '', /다른 곳/);
+    assert.equal(calls, 2);
+    assert.equal(JSON.stringify(r.t), saved, '두 번째 요청이 줄을 바꿨습니다');
+    await checkScreen(r.page, '설명회 고치기 응답 잃음 뒤 충돌', 390);
+    await r.page.screenshot({ path: path.join(OUT, 'update-lost-then-conflict-390.png'), fullPage: true });
   });
 }

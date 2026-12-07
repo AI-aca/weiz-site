@@ -14,6 +14,8 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium, type Browser, type Page, type Route } from 'playwright';
+// 신청 넣기 DB 판정(트리거 inquiries_event_guard · 제약 inquiries_event_kind_check)을 흉내 내는 공용 시험 도우미 — 관리자 가짜 DB(mock.mjs)와 같은 것
+import { inquiryInsertCheck, inquiryRefuseStatus } from '../../../lib/__tests__/inquiry-guard.mjs';
 
 const BASE = process.env.WEIZ_BASE ?? 'http://localhost:4374';
 const LIVE = process.env.WEIZ_LIVE_INSERT === '1';
@@ -33,11 +35,12 @@ interface Captured {
 }
 
 /**
- * Supabase REST 요청 가로채기. inquiries POST 는 status 로 응답, events GET 은 events 로 응답.
+ * Supabase REST 요청 가로채기. inquiries POST 는 status 로 응답, events GET 은 events 로 응답(방문자에게 보이는 줄).
+ * dbEvents: DB 쪽 일정 표(status · is_closed …). 주면 inquiries POST 를 DB 판정(inquiryInsertCheck, 지금 시계)에 거쳐 거절 코드 · 문구를 그대로 돌려준다.
  */
 async function mockSupabase(
   page: Page,
-  opts: { status?: number; events?: unknown[]; passthroughInsert?: boolean; errorMessage?: string } = {},
+  opts: { status?: number; events?: unknown[]; passthroughInsert?: boolean; dbEvents?: Record<string, unknown>[] } = {},
 ): Promise<Captured> {
   const captured: Captured = { posts: [], eventGets: 0 };
   await page.route('**/rest/v1/**', async (route: Route) => {
@@ -47,9 +50,9 @@ async function mockSupabase(
     if (req.method() === 'POST' && table === 'inquiries') {
       captured.posts.push({ table, body: req.postDataJSON() as Record<string, unknown> });
       if (opts.passthroughInsert) return route.continue();
-      if (opts.errorMessage) {
-        // DB 트리거 거절(supabase/event-notice.sql 5E)과 같은 모양: 42501 + 한국어 문구
-        return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: '42501', message: opts.errorMessage }) });
+      if (opts.dbEvents) {
+        const bad = inquiryInsertCheck(opts.dbEvents, req.postDataJSON() as Record<string, unknown>, new Date().toISOString());
+        if (bad) return route.fulfill({ status: inquiryRefuseStatus(bad), contentType: 'application/json', body: JSON.stringify({ ...bad, details: null, hint: null }) });
       }
       return route.fulfill({ status: opts.status ?? 201, body: '' });
     }
@@ -228,6 +231,8 @@ test('설명회 참석: 다가오는 설명회 선택, 희망 일시 칸 숨김'
   const eventId = '00000000-0000-4000-8000-000000000001';
   const captured = await mockSupabase(page, {
     events: [{ id: eventId, title: '가짜 설명회', event_at: '2026-12-12T05:00:00Z', center_id: null }],
+    // DB 쪽: 공개 · 마감 안 함 · 신청 마감 먼 미래 → DB 판정을 통과한다
+    dbEvents: [{ id: eventId, status: 'published', is_closed: false, center_id: null, event_at: '2099-12-12T05:00:00Z', apply_until: null }],
   });
   await page.goto(`${BASE}/reserve/?center=gimpo&type=event`);
   await page.clock.fastForward(4_000);
@@ -266,7 +271,8 @@ test('설명회 참석: 마감 · 신청 기간 지난 일정은 목록에서 �
   const page = await open();
   const ok = '00000000-0000-4000-8000-000000000011';
   const captured = await mockSupabase(page, {
-    errorMessage: '신청이 마감된 설명회입니다.',
+    // 목록을 받은 뒤 운영실이 [마감]을 눌렀다: DB 쪽 일정은 마감 → DB 판정(inquiryInsertCheck)이 42501 '신청이 마감된 설명회입니다.'
+    dbEvents: [{ id: ok, status: 'published', is_closed: true, center_id: null, event_at: '2099-12-12T05:00:00Z', apply_until: null }],
     events: [
       { id: ok, title: '가짜 간담회', event_at: '2099-12-12T05:00:00Z', center_id: null, apply_until: null, is_visible: true, is_closed: false },
       { id: '00000000-0000-4000-8000-000000000012', title: '가짜 마감', event_at: '2099-12-13T05:00:00Z', center_id: null, apply_until: null, is_visible: true, is_closed: true },
@@ -320,6 +326,28 @@ test('설명회 참석: 주소(event=)의 일정이 마감 · 끝남 · 없음�
   await page.waitForFunction(() => document.querySelectorAll('[name="event_id"] option').length > 1);
   assert.equal(await page.locator('[data-booking-form] [name="event_id"]').inputValue(), ok);
   assert.ok(!((await page.locator('[data-event-status]').textContent()) ?? '').includes('주소에 담긴'));
+  await page.context().close();
+});
+
+test('설명회 참석: DB 에서 내려간(공개 끝남) 일정에 신청하면 DB 판정 문구 그대로 거절되고 목록을 다시 불러온다', async () => {
+  const page = await open();
+  const id = '00000000-0000-4000-8000-000000000031';
+  const captured = await mockSupabase(page, {
+    events: [{ id, title: '가짜 설명회', event_at: '2099-12-12T05:00:00Z', center_id: null, apply_until: null, is_visible: true, is_closed: false }],
+    dbEvents: [{ id, status: 'draft', is_closed: false, center_id: null, event_at: '2099-12-12T05:00:00Z', apply_until: null }],
+  });
+  await page.goto(`${BASE}/reserve/?center=songdo&type=event&event=${id}`);
+  await page.clock.fastForward(4_000);
+  await page.waitForFunction(() => document.querySelectorAll('[name="event_id"] option').length > 1);
+  await fillValid(page);
+  await page.locator('[data-booking-form] [data-submit]').click();
+  await page.locator('[data-submit-error]').waitFor({ state: 'visible' });
+  assert.equal(captured.posts.length, 1);
+  assert.equal(captured.posts[0].body.event_id, id);
+  assert.match((await page.locator('[data-submit-reason]').textContent()) ?? '', /지금 신청할 수 없습니다/);
+  assert.equal(await page.locator('[data-booking-result]').isHidden(), true, '접수 완료 화면이 나오지 않는다');
+  await page.waitForFunction(() => /설명회·간담회/.test(document.querySelector('[data-event-status]')?.textContent ?? ''));
+  assert.ok(captured.eventGets >= 2, '거절 뒤 목록을 다시 불러온다');
   await page.context().close();
 });
 

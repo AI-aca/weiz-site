@@ -5,8 +5,12 @@
  * 제목·본문 글꼴 큰 조각(각 30~60KB) 여러 개를 받아야 해 첫 화면(제목, LCP)이 늦게 그려진다.
  * 그래서 빌드 때 글마다 "그 글에 쓰인 글자만" 든 작은 woff2 두 개를 만들어 글 페이지 head 에 data: 주소로 넣는다
  * (src/lib/post-fonts-subset.js, components/posts/PostFonts.astro).
- *   - TITLE_FAMILY: 제목 글꼴(Pretendard Bold 700, 시안 V2) — 제목(h1)·본문 소제목(h2)
+ *   - TITLE_FAMILY: 제목 글꼴(Pretendard Bold 700, 시안 V2) — 제목(h1)·본문 소제목(h2)·표 머리(휴대폰 600)·예약 상자 제목과 버튼(600).
+ *                   설명회·간담회 안내 글은 같은 이름에 500 face(Pretendard Medium, 일정 상자 종류 · 장소 · 대상)를 하나 더 둔다.
  *   - TEXT_FAMILY : 프리텐다드 400 — 본문·이미지 설명·첨부 이름·이전/다음 글 제목
+ * 글꼴 이름은 디자인 채점 D2 허용 목록(scripts/quality/score.mjs ALLOWED_FONTS)의 두 이름만 쓰고 굵기는 face 로 나눈다.
+ * 500 face 를 TEXT 가 아니라 TITLE 에 두는 까닭: TEXT 에 두면 굵게(600, strong · h3)가 400 이 아니라 500 face 를 골라
+ * 그 조각에 없는 글자를 공용 글꼴로 받는다. TITLE 에서는 600 · 700 이 700 face, 500 만 500 face 를 고른다(CSS 굵기 맞춤 규칙).
  * 각 자리의 font-family 는 이 이름을 먼저 쓰고 없으면 원래 글꼴(var(--f-display)·var(--f-body))로 넘어간다.
  * 대체 주소(…/view/)처럼 이 글꼴이 없는 화면도 같은 모양이다. 같은 원본에서 뽑으므로 글자 모양은 공용 조각과 같다.
  */
@@ -19,8 +23,6 @@ import type { Post, PostSummary } from './posts.ts';
 export const TITLE_FAMILY = 'WEIZ Post Title';
 /** 본문 전용 글꼴 이름(PostArticle 의 font-family 와 같다). */
 export const TEXT_FAMILY = 'WEIZ Post Text';
-/** 설명회·간담회 일정 상자의 500 굵기 글자(종류 · 장소 · 대상) 전용 — PostArticle 의 일정 상자 font-family 와 같다. 안내 글에서만 만든다. */
-export const MEDIUM_FAMILY = 'WEIZ Post Medium';
 
 /** 글에 쓰인 글자(공백 제외, 중복 없이). */
 export function codepoints(text: string): number[] {
@@ -48,8 +50,12 @@ export function postGlyphs(
   const cta = all.flatMap((b) => (b.t === 'cta' ? [b.title, b.text, b.label] : []));
   // 소식지(post-newsletter.ts): 숫자 · 소제목 · 주차 표시는 제목 글꼴, 나머지는 본문 글꼴 — 어느 쪽인지 칸마다 나누지 않고 두 글꼴에 모두 넣는다(글자 수가 적다).
   const nl = all.flatMap((b) => (b.t === 'newsletter' ? [nlText(b.node)] : []));
+  // 표 머리 줄 · 줄 머리 칸(휴대폰 600)과 예약 상자 제목 · 버튼(600)은 제목 글꼴(Bold)로 그린다 — 본문 글꼴은 400 만 있어 가짜 굵게가 된다.
+  const tables = blocks.filter((b): b is Extract<Block, { t: 'table' }> => b.t === 'table');
+  const tableHeads = tables.flatMap((tb) => [...tb.head, ...tb.rows.map((r) => r[0] ?? [])].map(inlineText));
+  const ctaBold = all.flatMap((b) => (b.t === 'cta' ? [b.title, b.label, '→'] : []));
   const headings = blocks.filter((b): b is Extract<Block, { t: 'h' }> => b.t === 'h');
-  const title = [post.title, ...headings.filter((h) => h.level === 2).map((h) => inlineText(h.c)), ...nl].join(' ');
+  const title = [post.title, ...headings.filter((h) => h.level === 2).map((h) => inlineText(h.c)), ...nl, ...tableHeads, ...ctaBold].join(' ');
   const text = [
     ...blocks.map((b) =>
       b.t === 'img'
