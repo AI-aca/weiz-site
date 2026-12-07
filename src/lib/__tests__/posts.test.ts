@@ -455,10 +455,14 @@ test('소식지 검증: 보이지 않는 글자(제어 · 폭 없는 · 방향 �
     return c.kind === 'plain' || c.ok ? [] : c.problems.map(problemLine);
   };
   const ch = (code: number) => String.fromCharCode(code);
+  // 방향 제어 문자는 공용 검사(text-guard)의 알림, 나머지(제어 · 폭 없는 · BOM)는 소식지 검사의 알림 — 한 칸에 알림은 하나
   for (const code of [0x0000, 0x0007, 0x001b, 0x007f, 0x200b, 0x200d, 0x202e, 0x2066, 0xfeff]) {
     const bad = `[가짜] 평${ch(code)}가`;
-    assert.match(lines({ ...NL, events: [{ ...NL.events[0], title: bad }] }).join('\n'), /1번째 일정 · 내용: 보이지 않는 글자/, `U+${code.toString(16)}`);
-    assert.match(lines({ ...NL, cards: [{ ...NL.cards[0], table: { head: ['반', bad], rows: [['a', 'b']] } }] }).join('\n'), /소식 카드 · 표: 보이지 않는 글자/);
+    const want = code === 0x202e || code === 0x2066 ? '글자 방향을 바꾸는 보이지 않는 문자' : '보이지 않는 글자\\(제어 문자 · 폭 없는 글자\\)';
+    const ev = lines({ ...NL, events: [{ ...NL.events[0], title: bad }] });
+    assert.match(ev.join('\n'), new RegExp(`1번째 일정 · 내용: ${want}`), `U+${code.toString(16)}`);
+    assert.equal(ev.length, 1, `U+${code.toString(16)} 알림 하나`);
+    assert.match(lines({ ...NL, cards: [{ ...NL.cards[0], table: { head: ['반', bad], rows: [['a', 'b']] } }] }).join('\n'), new RegExp(`소식 카드 · 표: ${want}`));
   }
   assert.match(lines({ ...NL, holidays: [{ ...NL.holidays[0], name: `[가짜]${ch(0x200b)}쉬는 날` }] }).join('\n'), /공휴일 · 이름: 보이지 않는 글자/);
   assert.deepEqual(lines({ ...NL, cards: [{ ...NL.cards[0], desc: '첫 줄\n\t둘째 줄' }] }), [], '여러 줄 칸의 줄바꿈 · 탭은 된다');
