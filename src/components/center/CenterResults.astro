@@ -1,188 +1,656 @@
 ---
 /**
- * 센터 실적(어두운 섹션, docs/05 2절 · docs/11 4절).
- * results where center_id = 현재, year = 최신, category 별 합계. 각주 필수.
- * 디자인 A: 숫자가 있는 카테고리만 보이고, 하나도 없으면 칸 전체를 감춘다(빈 '—' 칸을 드러내지 않는다).
- * 빌드 시 값(initial)을 정적으로 넣고(docs/12 검색 노출), 화면에 가까워지면 최신 값으로 다시 그린다.
+ * 센터 합격 실적(#results, 글 자동화 9단계 ③ — 계획서 Rs9Kd4Wm7Qx2Lp6 1-H, 원장님 결정 2026-12-08).
+ * 모양은 PR #30 res-r1 시안(인쇄물형): 큰 합계 → 표시 설명 → 네이비 구분 띠(○명/건) → 회색 학교 띠(○명) → 학년도 칸 + 굵은 가린 이름 · 작은 출신 학교. 모두 펼침.
+ *
+ * - 자료: 공용 src/lib/results.ts 만 쓴다(방문자 칸 · 공개 줄 · 그 센터가 center_ids 에 든 줄). 실명은 방문자 칸에 없다.
+ * - 숫자판: 그 센터 역대 누적(centerBoardCells). 0 인 구분은 칸을 그리지 않는다. 기간 버튼은 그 센터 설정이 켜졌을 때만.
+ * - 표가 없거나(운영 DB 적용 전) 읽지 못했거나 공개 줄이 0이면 칸 · 제목은 두고 '준비 중입니다'.
+ * - 길이: 센터 페이지 안에서 다 펼치되(구분별로 접지 않음), 통합 /results/ 와 겹치는 장치(범위 고르기 · 구분 바로가기)는 두지 않는다.
+ *   휴대폰은 이름을 두 단, 768px 이상은 여러 단, 1024px 이상은 학교 묶음을 두 단으로 놓아 세로 길이를 줄인다.
+ * - 빌드 때 값을 정적으로 그리고(검색 노출), 화면에 가까워지면 최신 값으로 다시 그린다. 관리자 입력 값은 textContent 로만 넣는다.
+ * - 숫자 기준 각주는 문구가 확정되지 않아 넣지 않았다(PR 보고 "미확인").
  */
 import type { Center } from '../../lib/centers';
-import { displayCount, type ResultSummary } from './lib/format';
+import { RESULTS_PREPARING, entryMarks, type ResultsLoad } from '../../lib/results';
+import { centerResultsView, rowNote, type CenterResultsData } from './lib/results-view';
 
 interface Props {
   center: Pick<Center, 'id' | 'name'>;
-  initial: ResultSummary;
+  initial: ResultsLoad<CenterResultsData>;
 }
 
 const { center, initial } = Astro.props;
-const yearText = (year: number | null) => (year === null ? '' : `${year} `);
-const noteYear = (year: number | null) => (year === null ? '[연도]' : String(year));
-const shown = initial.items.filter((item) => item.total !== null);
+const view = centerResultsView(initial, center.id);
 ---
 
-<section
-  id="results"
-  class="results"
-  aria-labelledby="results-title"
-  data-center-results={center.id}
-  data-center-name={center.name}
-  hidden={shown.length === 0}
->
-  <div class="container results__inner">
-    <h2 id="results-title" class="results__title" data-motion="fade-up">
-      {center.name} <span data-results-year>{yearText(initial.year)}</span>합격 실적
-    </h2>
-    <dl class="results__grid" data-results-grid data-motion="stat-count">
-      {
-        shown.map((item) => (
-          <div class="results__cell">
-            <dt class="results__label">{item.category}</dt>
-            <dd class="results__num">{displayCount(item.total)}</dd>
-          </div>
-        ))
-      }
-    </dl>
-    <p class="results__note">
-      * 집계 기준: [<span data-results-note-year>{noteYear(initial.year)}</span>학년도 최종 합격 · {center.name} 재원생]
-    </p>
-    <template data-tpl="cell">
-      <div class="results__cell">
-        <dt class="results__label" data-slot="label"></dt>
-        <dd class="results__num" data-slot="num"></dd>
+<section id="results" class="cres" aria-labelledby="results-title" data-center-results={center.id}>
+  <div class="container">
+    <header class="cres__head" data-motion="fade-up">
+      <p class="kicker">{center.name}</p>
+      <h2 id="results-title" class="h-section">합격 실적</h2>
+    </header>
+    <p class="cres__empty" data-empty hidden={!view.preparing}>{RESULTS_PREPARING}</p>
+    <div class="cres__body" data-body hidden={view.preparing}>
+      <div class="cres__periods" role="group" aria-label="기간" data-periods hidden={view.periods.length === 0}>
+        {
+          view.periods.map((p) => (
+            <button type="button" class="cres__period" data-period={p.key} aria-pressed={p.key === view.period ? 'true' : 'false'}>
+              {p.label}
+            </button>
+          ))
+        }
       </div>
-    </template>
+      <p class="cres__k" data-period-label hidden={view.periods.length > 0}>{view.periodLabel}</p>
+      <dl class="cres__tot" data-board>
+        {
+          view.cells.map((c) => (
+            <div class="cres__cell">
+              <dt class="cres__label">{c.label}</dt>
+              <dd class="cres__num">
+                <span class="cres__v">{c.n}</span>
+                <span class="cres__u">{c.unit}</span>
+              </dd>
+            </div>
+          ))
+        }
+      </dl>
+      <ul class="cres__legend" aria-label="표시 설명" data-legend hidden={!view.hasMarks}>
+        <li><span class="cres__mark cres__mark--u" aria-hidden="true">우</span>우선선발 합격</li>
+        <li><span class="cres__mark cres__mark--j" aria-hidden="true">조</span>중1~2학년 조기합격</li>
+      </ul>
+      <div class="cres__cats" data-list data-defer>
+        {
+          view.groups.map((g) => (
+            <section class="cres__cat" aria-labelledby={`results-cat-${g.code}`}>
+              <h3 class="cres__band" id={`results-cat-${g.code}`}>
+                <span>{g.label}</span>
+                <span class="cres__band-n">
+                  <b>{g.count}</b>
+                  {g.unit}
+                </span>
+              </h3>
+              <div class="cres__cat-body">
+                {g.schools.map((s) => (
+                  <div class="cres__sch">
+                    <h4 class="cres__sch-t">
+                      <span class="cres__sch-name">{s.institution}</span>
+                      <span class="cres__sch-n">
+                        <b>{s.count}</b>
+                        {g.unit}
+                      </span>
+                    </h4>
+                    {s.years.map((y) => (
+                      <div class="cres__yr">
+                        <p class="cres__yr-t">{y.short}</p>
+                        <ul class="cres__rows" aria-label={`${s.institution} ${y.label}`}>
+                          {y.entries.map((e) => (
+                            <li class:list={['cres__row', { 'cres__row--wide': !!e.detail }]}>
+                              <span class="cres__name">{e.masked_name}</span>
+                              {entryMarks(e).map((m) => (
+                                <span class:list={['cres__mark', m.key === 'priority' ? 'cres__mark--u' : 'cres__mark--j']} title={m.long}>
+                                  <span aria-hidden="true">{m.short}</span>
+                                  <span class="sr-only">{m.long}</span>
+                                </span>
+                              ))}
+                              {rowNote(e) && <span class="cres__note">{rowNote(e)}</span>}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </section>
+          ))
+        }
+      </div>
+    </div>
   </div>
+  <template data-tpl="cell">
+    <div class="cres__cell">
+      <dt class="cres__label" data-slot="label"></dt>
+      <dd class="cres__num"><span class="cres__v" data-slot="n"></span><span class="cres__u" data-slot="unit"></span></dd>
+    </div>
+  </template>
+  <template data-tpl="period">
+    <button type="button" class="cres__period" data-period aria-pressed="false"></button>
+  </template>
+  <template data-tpl="cat">
+    <section class="cres__cat">
+      <h3 class="cres__band"><span data-slot="label"></span><span class="cres__band-n"><b data-slot="n"></b><span data-slot="unit"></span></span></h3>
+      <div class="cres__cat-body" data-slot="body"></div>
+    </section>
+  </template>
+  <template data-tpl="sch">
+    <div class="cres__sch">
+      <h4 class="cres__sch-t"><span class="cres__sch-name" data-slot="name"></span><span class="cres__sch-n"><b data-slot="n"></b><span data-slot="unit"></span></span></h4>
+    </div>
+  </template>
+  <template data-tpl="yr">
+    <div class="cres__yr">
+      <p class="cres__yr-t" data-slot="year"></p>
+      <ul class="cres__rows" data-slot="rows"></ul>
+    </div>
+  </template>
+  <template data-tpl="row">
+    <li class="cres__row"><span class="cres__name" data-slot="name"></span><span class="cres__note" data-slot="note"></span></li>
+  </template>
+  <template data-tpl="mark">
+    <span class="cres__mark"><span aria-hidden="true" data-slot="short"></span><span class="sr-only" data-slot="long"></span></span>
+  </template>
 </section>
 
 <script>
-  import { loadResults } from './lib/api';
-  import { displayCount, summarizeResults } from './lib/format';
+  import { entryMarks, readResultEntries, readResultSettings, readResultTotals, type ResultPeriod } from '../../lib/results';
+  import { lazySupabase } from '../../lib/lazy-data';
+  import { centerResultsView, combineLoads, rowNote, toPeriod, type CenterResultsData, type CenterResultsView } from './lib/results-view';
   import { cloneTpl, fill, whenNear } from './lib/dom';
-  import { afterFirstScreen } from '../../lib/lazy-data';
+  import type { ResultsLoad } from '../../lib/results';
+
+  async function loadAll(centerId: string): Promise<ResultsLoad<CenterResultsData>> {
+    let sb;
+    try {
+      sb = await lazySupabase();
+    } catch {
+      return { ok: false, reason: 'error' };
+    }
+    const [totals, entries, settings] = await Promise.all([
+      readResultTotals(sb, centerId),
+      readResultEntries(sb, { scope: centerId }),
+      readResultSettings(sb, centerId),
+    ]);
+    return combineLoads(centerId, totals, entries, settings);
+  }
+
+  const slot = (root: ParentNode, name: string) => root.querySelector<HTMLElement>(`[data-slot="${name}"]`)!;
+
+  function draw(root: HTMLElement, view: CenterResultsView) {
+    root.querySelector<HTMLElement>('[data-empty]')!.hidden = !view.preparing;
+    root.querySelector<HTMLElement>('[data-body]')!.hidden = view.preparing;
+
+    const periods = root.querySelector<HTMLElement>('[data-periods]')!;
+    periods.hidden = view.periods.length === 0;
+    periods.replaceChildren(
+      ...view.periods.map((p) => {
+        const b = cloneTpl<HTMLButtonElement>(root, 'period');
+        b.dataset.period = p.key;
+        b.textContent = p.label;
+        b.setAttribute('aria-pressed', String(p.key === view.period));
+        return b;
+      }),
+    );
+    const label = root.querySelector<HTMLElement>('[data-period-label]')!;
+    label.hidden = view.periods.length > 0;
+    label.textContent = view.periodLabel;
+
+    root.querySelector<HTMLElement>('[data-board]')!.replaceChildren(
+      ...view.cells.map((c) => {
+        const cell = cloneTpl(root, 'cell');
+        fill(cell, 'label', c.label);
+        fill(cell, 'n', String(c.n));
+        fill(cell, 'unit', c.unit);
+        return cell;
+      }),
+    );
+    root.querySelector<HTMLElement>('[data-legend]')!.hidden = !view.hasMarks;
+
+    root.querySelector<HTMLElement>('[data-list]')!.replaceChildren(
+      ...view.groups.map((g) => {
+        const cat = cloneTpl(root, 'cat');
+        const band = cat.querySelector('h3')!;
+        band.id = `results-cat-${g.code}`;
+        cat.setAttribute('aria-labelledby', band.id);
+        fill(cat, 'label', g.label);
+        fill(cat, 'n', String(g.count));
+        fill(cat, 'unit', g.unit);
+        slot(cat, 'body').replaceChildren(
+          ...g.schools.map((s) => {
+            const sch = cloneTpl(root, 'sch');
+            fill(sch, 'name', s.institution);
+            fill(sch, 'n', String(s.count));
+            fill(sch, 'unit', g.unit);
+            sch.append(
+              ...s.years.map((y) => {
+                const yr = cloneTpl(root, 'yr');
+                fill(yr, 'year', y.short);
+                const rows = slot(yr, 'rows');
+                rows.setAttribute('aria-label', `${s.institution} ${y.label}`);
+                rows.replaceChildren(
+                  ...y.entries.map((e) => {
+                    const li = cloneTpl(root, 'row');
+                    li.classList.toggle('cres__row--wide', !!e.detail);
+                    fill(li, 'name', e.masked_name);
+                    const name = slot(li, 'name');
+                    name.after(
+                      ...entryMarks(e).map((m) => {
+                        const mark = cloneTpl(root, 'mark');
+                        mark.classList.add(m.key === 'priority' ? 'cres__mark--u' : 'cres__mark--j');
+                        mark.title = m.long;
+                        fill(mark, 'short', m.short);
+                        fill(mark, 'long', m.long);
+                        return mark;
+                      }),
+                    );
+                    const note = rowNote(e);
+                    if (note) fill(li, 'note', note);
+                    else slot(li, 'note').remove();
+                    return li;
+                  }),
+                );
+                return yr;
+              }),
+            );
+            return sch;
+          }),
+        );
+        return cat;
+      }),
+    );
+  }
 
   for (const root of document.querySelectorAll<HTMLElement>('[data-center-results]')) {
     const centerId = root.dataset.centerResults ?? '';
-    const load = async () => {
-      const loaded = await loadResults(centerId);
-      if (!loaded.ok) return; // 빌드 때 그린 대로 둔다
-      const summary = summarizeResults(loaded.data);
-      const items = summary.items.filter((item) => item.total !== null);
-      root.hidden = items.length === 0;
-      const grid = root.querySelector<HTMLElement>('[data-results-grid]');
-      if (!grid) return;
-      grid.replaceChildren(
-        ...items.map((item) => {
-          const cell = cloneTpl(root, 'cell');
-          fill(cell, 'label', item.category);
-          fill(cell, 'num', displayCount(item.total));
-          return cell;
-        }),
-      );
-      const year = root.querySelector('[data-results-year]');
-      if (year) year.textContent = summary.year === null ? '' : `${summary.year} `;
-      const noteYear = root.querySelector('[data-results-note-year]');
-      if (noteYear) noteYear.textContent = summary.year === null ? '[연도]' : String(summary.year);
+    let loaded: Promise<ResultsLoad<CenterResultsData>> | null = null;
+    let period: ResultPeriod = 'all';
+    const load = () => (loaded ??= loadAll(centerId));
+
+    const refresh = async () => {
+      const result = await load();
+      root.dataset.loaded = result.ok ? 'ok' : result.reason; // 시험이 다시 조회 끝을 기다리는 표시
+      // 설정 없음 · 일시 오류는 빌드 때 그린 대로 둔다. 표 없음(운영 DB 적용 전)은 '준비 중입니다'.
+      if (!result.ok && result.reason !== 'missing') return;
+      draw(root, centerResultsView(result, centerId, period));
     };
-    // 감춘 칸은 화면 위치를 잴 수 없으므로 첫 화면 뒤 바로 조회한다.
-    if (root.hidden) void afterFirstScreen().then(load);
-    else whenNear(root, () => void load());
+
+    root.querySelector('[data-periods]')?.addEventListener('click', (ev) => {
+      const button = (ev.target as Element).closest<HTMLButtonElement>('button[data-period]');
+      if (!button) return;
+      period = toPeriod(button.dataset.period);
+      for (const b of root.querySelectorAll('[data-periods] button')) b.setAttribute('aria-pressed', String(b === button));
+      void refresh();
+    });
+
+    whenNear(root, () => {
+      root.querySelector('[data-list]')?.removeAttribute('data-defer');
+      void refresh();
+    });
   }
 </script>
 
 <style>
-  .results {
+  .cres {
+    padding: 56px 0;
+  }
+
+  .cres__head {
+    margin-bottom: 20px;
+  }
+
+  /* 준비 중: 센터 이야기 빈 상태와 같은 한 줄 */
+  .cres__empty {
+    padding: 24px 0;
+    border-top: 1px solid var(--c-ink);
+    border-bottom: 1px solid var(--c-line);
+    font-size: 15px;
+    color: var(--c-body);
+  }
+
+  /* 기간 버튼(설정이 켜졌을 때만): 네모 칸 묶음(res-r1). 휴대폰은 두 단(네 버튼이 한 줄에 들어가지 않음), 칸 사이 선은 1px 틈 */
+  .cres__periods {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1px;
+    border: 1px solid var(--c-ink);
     background: var(--c-ink);
+  }
+
+  .cres__period {
+    min-width: 0;
+    min-height: var(--tap);
+    padding: 0 8px;
+    border: 0;
+    background: var(--c-bg);
+    font-family: var(--f-body);
+    font-size: 15px;
+    line-height: 1.3;
+    color: var(--c-ink);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  /* 홀수 개면 마지막 버튼이 한 줄을 다 쓴다 */
+  .cres__period:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .cres__period[aria-pressed='true'] {
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+    font-family: var(--f-display);
+    font-weight: 700;
+  }
+
+  .cres__period:focus-visible {
+    outline: 2px solid var(--c-accent);
+    outline-offset: 2px;
+  }
+
+  .cres__k {
+    font-size: 14px;
+    font-family: var(--f-display);
+    font-weight: 700;
+    color: var(--c-ink);
+  }
+
+  /* 큰 합계: 위 굵은 선, 칸마다 아래 가는 선. 휴대폰 두 칸 */
+  .cres__tot {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 12px;
+    border-top: 3px solid var(--c-ink);
+  }
+
+  .cres__cell {
+    display: grid;
+    align-content: start;
+    gap: 6px;
+    min-width: 0;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  .cres__cell:nth-child(2n) {
+    padding-left: 12px;
+    border-left: 1px solid var(--c-line);
+  }
+
+  .cres__label {
+    font-size: 14px;
+    font-family: var(--f-display);
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--c-ink);
+  }
+
+  .cres__num {
+    font-family: var(--f-display);
+    line-height: 1;
+    color: var(--c-ink);
+    white-space: nowrap;
+  }
+
+  .cres__v {
+    font-size: 36px;
+    letter-spacing: -0.02em;
+    color: var(--c-accent);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cres__u {
+    margin-left: 2px;
+    font-size: 16px;
+  }
+
+  /* 굵은 글자는 모두 --f-display(Pretendard Bold 실제 굵기). 본문 'Pretendard' 에는 400 · 500 만 있어 600 · 700 을 주면
+     Medium 으로 그려지고 Medium 조각을 더 받는다(2026-12-08 측정). */
+
+  /* 표시 설명 · 표시 네모(우 = 네이비, 조 = 금색) */
+  .cres__legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    margin-top: 16px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--c-body);
+    list-style: none;
+  }
+
+  .cres__legend li {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .cres__mark {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    font-family: var(--f-display);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
     color: var(--c-on-dark);
   }
 
-  .results__inner {
-    padding-top: 40px;
-    padding-bottom: 40px;
+  .cres__mark--u {
+    background: var(--c-ink);
   }
 
-  .results__title {
-    margin-bottom: 16px;
-    font-size: 14px;
-    font-weight: 400;
-    line-height: 1.6;
-    color: var(--c-on-dark-muted);
+  .cres__mark--j {
+    background: var(--c-accent);
   }
 
-  .results__grid {
+  /* 줄 목록은 첫 화면이 끝난 뒤(whenNear) 그린다. 이름 · 학교 글자는 흔하지 않은 글자가 많아 첫 화면 때 그리면
+     글꼴 조각을 여럿 더 받아 LCP 가 늦어진다(2026-12-08 측정: 송도 LCP 1.8 → 3.4s). 글은 DOM 에 그대로 있다(검색 · 화면 읽기). */
+  .cres__cats[data-defer] {
+    content-visibility: hidden;
+    contain-intrinsic-size: auto 960px;
+  }
+
+  /* 구분 띠(네이비). 줄이 많은 센터(수백 줄)는 구분마다 화면에 가까워질 때 그린다 */
+  .cres__cat {
+    margin-top: 32px;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 480px;
+  }
+
+  .cres__band {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    background: var(--c-ink);
+    font-family: var(--f-display);
+    font-size: 19px;
+    line-height: 1.3;
+    color: var(--c-on-dark);
+  }
+
+  .cres__band-n {
+    flex: none;
+    font-size: 17px;
+  }
+
+  .cres__band-n b {
+    margin-right: 1px;
+    font-size: 22px;
+    color: var(--c-accent-soft);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 학교 띠(회색) */
+  /* 여백은 padding 으로: 1024px 이상 두 단(columns)에서 둘째 단 첫 학교의 margin 이 사라져 높이가 어긋나지 않게 */
+  .cres__sch {
+    padding-top: 12px;
+    break-inside: avoid;
+  }
+
+  .cres__sch-t {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 12px;
+    background: var(--c-bg-alt);
+    font-size: 16px;
+    font-family: var(--f-display);
+    font-weight: 700;
+    line-height: 1.4;
+    color: var(--c-ink);
+  }
+
+  .cres__sch-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .cres__sch-n {
+    flex: none;
+    font-family: var(--f-display);
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  .cres__sch-n b {
+    margin-right: 1px;
+    font-size: 18px;
+    color: var(--c-accent);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 학년도 칸 + 이름 여러 단 */
+  .cres__yr {
+    display: grid;
+    padding: 6px 0 4px;
+    border-bottom: 1px solid var(--c-line-soft);
+  }
+
+  .cres__yr-t {
+    padding-top: 4px;
+    font-size: 13px;
+    font-family: var(--f-display);
+    font-weight: 700;
+    line-height: 1.4;
+    color: var(--c-accent);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cres__rows {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 12px;
+    list-style: none;
   }
 
-  /* 숫자가 위, 라벨이 아래(시안). dt 를 먼저 두어 스크린리더는 "영재학교 12" 로 읽는다. */
-  .results__cell {
+  .cres__row {
     display: flex;
-    flex-direction: column-reverse;
-    justify-content: flex-end;
-    padding: 12px 12px 16px 0;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    padding: 5px 0;
+    font-size: 15px;
+    line-height: 1.4;
+    white-space: nowrap;
   }
 
-  .results__cell:nth-child(2n) {
-    padding-left: 16px;
-    border-left: 1px solid var(--c-on-dark-line);
+  /* 세부(과정 · 상)가 붙은 줄은 한 줄 전체를 쓴다 */
+  .cres__row--wide {
+    grid-column: 1 / -1;
   }
 
-  .results__cell:nth-child(n + 3) {
-    border-top: 1px solid var(--c-on-dark-line);
-    padding-top: 16px;
-  }
-
-  .results__num {
+  .cres__name {
+    flex: none;
     font-family: var(--f-display);
-    font-weight: 600;
-    font-size: 34px;
-    line-height: 1.1;
+    font-weight: 700;
+    color: var(--c-ink);
   }
 
-  .results__label {
-    margin-top: 4px;
-    font-size: 13px;
-    color: var(--c-on-dark-muted);
-  }
-
-  .results__note {
-    margin-top: 12px;
+  .cres__note {
+    min-width: 0;
+    margin-left: 2px;
+    overflow: hidden;
     font-size: 12px;
-    line-height: 1.6;
-    color: var(--c-on-dark-note);
+    color: var(--c-muted);
+    text-overflow: ellipsis;
   }
 
-  @media (min-width: 1024px) {
-    .results__inner {
-      padding-top: 64px;
-      padding-bottom: 64px;
+  @media (min-width: 768px) {
+    .cres__periods {
+      display: inline-grid;
+      grid-auto-columns: auto;
+      grid-auto-flow: column;
+      grid-template-columns: none;
     }
 
-    .results__grid {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+    .cres__period:last-child:nth-child(odd) {
+      grid-column: auto;
     }
 
-    .results__cell,
-    .results__cell:nth-child(2n),
-    .results__cell:nth-child(n + 3) {
-      padding: 12px 16px 16px;
-      border-top: 0;
-      border-left: 1px solid var(--c-on-dark-line);
+    .cres__period {
+      padding: 0 20px;
     }
 
-    .results__cell:nth-child(4n + 1) {
+    .cres__tot {
+      grid-auto-columns: minmax(0, 1fr);
+      grid-auto-flow: column;
+      grid-template-columns: none;
+    }
+
+    .cres__cell,
+    .cres__cell:nth-child(2n) {
+      padding: 18px 16px;
+      border-left: 1px solid var(--c-line);
+    }
+
+    .cres__cell:first-child {
       padding-left: 0;
       border-left: 0;
     }
 
-    .results__cell:nth-child(n + 5) {
-      border-top: 1px solid var(--c-on-dark-line);
+    .cres__v {
+      font-size: 48px;
     }
 
-    .results__num {
-      font-size: var(--fs-stat);
+    .cres__u {
+      font-size: 18px;
     }
 
-    .results__note {
-      font-size: 13px;
+    .cres__rows {
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 0 16px;
+    }
+
+    .cres__yr {
+      grid-template-columns: 64px minmax(0, 1fr);
+      gap: 12px;
+      padding: 4px 0;
+    }
+
+    .cres__yr-t {
+      padding-top: 5px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .cres {
+      padding: var(--section-y) 0;
+    }
+
+    .cres__label {
+      font-size: 16px;
+    }
+
+    .cres__v {
+      font-size: 60px;
+    }
+
+    .cres__u {
+      font-size: 22px;
+    }
+
+    .cres__cat {
+      margin-top: 48px;
+    }
+
+    .cres__cat-body {
+      column-gap: 40px;
+      columns: 2;
     }
   }
 </style>

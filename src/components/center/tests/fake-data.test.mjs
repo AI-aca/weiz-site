@@ -13,23 +13,66 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { respond } from '../../../../verify/fake-postgrest.mjs';
-import { FAKE_FILES, FAKE_TABLES, LATE_POSTS } from '../../../../verify/fake-data.mjs';
+import { answer } from '../../../../verify/fake-postgrest.mjs';
+import { FAKE_FILES, FAKE_RESULT_ENTRIES, FAKE_TABLES, LATE_POSTS, withoutResultTables } from '../../../../verify/fake-data.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const PORT = Number(process.env.FAKE_PORT ?? 4391);
 const BASE = `http://127.0.0.1:${PORT}`;
 const SHOTS = path.join(ROOT, 'reports', 'center-fake');
 
+// 합격 실적은 9단계 학생별 줄(result_entries, FAKE_TABLES 에 든 [가짜] 19줄 — 빌드 때도 같은 자료). 산본 줄은 없다.
 const DATA = {
   ...FAKE_TABLES,
   posts: [...FAKE_TABLES.posts, ...LATE_POSTS],
-  results: [
-    { center_id: 'songdo', year: 2025, category: '영재학교', count: 7, is_visible: true },
-    { center_id: 'songdo', year: 2026, category: '영재학교', count: 3, is_visible: true },
-    { center_id: 'songdo', year: 2026, category: '과학고', count: 5, is_visible: true },
+};
+
+/** 센터별 숫자판(가짜 자료에서 센 값): [구분 이름, 숫자+단위]. 0 인 구분은 칸이 없다 */
+const BOARD = {
+  songdo: [
+    ['영재학교', '5명'],
+    ['과학고', '3명'],
+    ['영재교육원', '3명'],
+    ['경시대회', '2건'],
+  ],
+  cheongna: [
+    ['영재학교', '1명'],
+    ['과학고', '1명'],
+    ['자사고·외고·국제고', '2명'],
+  ],
+  baegot: [['과학고', '1명']],
+  gimpo: [
+    ['영재학교', '2명'],
+    ['과학고', '1명'],
   ],
 };
+
+/** 실명 · 숨긴 줄이 화면 · HTML 에 없어야 한다(가짜 자료의 student_name · 숨긴 줄의 가린 이름) */
+// 한두 글자 실명('가' · '가짜')은 '[가짜]' 표시와 겹쳐 글자 검사로 가릴 수 없으므로 세 글자 이상만 본다.
+const SECRET_TEXT = [...new Set(FAKE_RESULT_ENTRIES.map((r) => r.student_name))].filter((n) => n.length >= 3);
+const HIDDEN_MASKED = FAKE_RESULT_ENTRIES.filter((r) => !r.is_visible).map((r) => r.masked_name);
+
+async function board(page) {
+  return page.locator('#results .cres__cell').evaluateAll((cells) =>
+    cells.map((c) => [c.querySelector('dt')?.textContent?.trim(), c.querySelector('dd')?.textContent?.replace(/\s+/g, '')]),
+  );
+}
+
+async function assertNoPrivate(page) {
+  const html = await page.content();
+  for (const name of SECRET_TEXT) assert.ok(!html.includes(name), `실명이 페이지에 있음: ${name}`);
+  const text = await page.locator('#results').innerText();
+  for (const m of HIDDEN_MASKED) assert.ok(!text.includes(m), `숨긴 줄이 보임: ${m}`);
+}
+
+/** 실적 칸이 '준비 중입니다'만 보이는지(칸 · 제목은 그대로) */
+async function assertResultsPreparing(page, preparing) {
+  assert.equal(await page.locator('#results').isVisible(), true, '#results 칸은 늘 보인다');
+  assert.equal(await page.locator('#results h2').textContent(), '합격 실적');
+  assert.equal(await page.locator('#results [data-empty]').isVisible(), preparing, `실적 '준비 중입니다' ${preparing ? '보임' : '감춤'}`);
+  assert.equal(await page.locator('#results [data-empty]').textContent(), '준비 중입니다');
+  assert.equal(await page.locator('#results [data-body]').isVisible(), !preparing);
+}
 
 let server;
 let browser;
@@ -65,7 +108,9 @@ async function open(pathname, width = 390, { data = DATA, fail = false } = {}) {
     requests.push(route.request().method());
     restUrls.push(route.request().url());
     if (fail) return route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"fake failure"}' });
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(respond(route.request().url(), data)) });
+    const r = route.request();
+    const res = answer(r.url(), data, { method: r.method(), accept: r.headers().accept ?? '', prefer: r.headers().prefer ?? '' });
+    return route.fulfill({ status: res.status, contentType: 'application/json', headers: res.headers, body: res.json === undefined ? '' : JSON.stringify(res.json) });
   });
   await context.route('**/fake/**', (route) => {
     const file = FAKE_FILES[new URL(route.request().url()).pathname];
@@ -95,23 +140,48 @@ async function scrollThrough(page, ready) {
 
 test('송도 메인: 실적·로드맵 탭·센터 이야기(최신 조회)·공지사항(통합 포함), 관리자 입력은 글자로만', async () => {
   for (const width of [360, 1440]) {
-    const { page, errors, context } = await open('/songdo/', width);
+    const { page, errors, context, restUrls } = await open('/songdo/', width);
+    // 빌드 때 그린 실적(res-r1): 숫자판(0 인 구분 없음) · 구분 띠 · 학교 띠 · 학년도 칸 · 가린 이름 · 작은 출신
+    await assertResultsPreparing(page, false);
+    assert.deepEqual(await board(page), BOARD.songdo);
+    assert.equal(await page.locator('#results [data-period-label]').textContent(), '역대 누적');
+    assert.equal(await page.locator('#results [data-periods]').isVisible(), false, '설정 끔 → 기간 버튼 없음');
+    assert.equal(await page.locator('#results [data-legend]').isVisible(), true);
+    assert.deepEqual(await page.locator('#results .cres__band > span:first-child').allTextContents(), ['영재학교', '과학고', '영재교육원', '경시대회']);
+    assert.equal(await page.locator('#results .cres__row').count(), 13);
+    assert.deepEqual(
+      await page.locator('#results .cres__cat').first().locator('.cres__sch-name').allTextContents(),
+      ['[가짜] 가람영재학교', '[가짜] 나루과학영재학교'],
+      '학교는 줄 수가 많은 순서',
+    );
+    assert.deepEqual(await page.locator('#results .cres__cat').first().locator('.cres__sch').first().locator('.cres__yr-t').allTextContents(), ['2027', '2026', '2019 이전']);
+    assert.equal(await page.locator('#results .cres__row', { hasText: '[가짜] 금상' }).count(), 1, '경시대회 세부(상) 표시');
+    assert.ok((await page.locator('#results .cres__mark .sr-only').allTextContents()).includes('조기합격'));
+    await assertNoPrivate(page);
     // 빌드 때 그린 센터 이야기·공지사항이 처음부터 보인다(칩도).
     assert.equal(await page.locator('#stories').isVisible(), true);
     assert.equal(await page.locator('[data-chip="stories"]').isVisible(), true);
     assert.equal(await page.locator('[data-chip="notice"]').isVisible(), true);
     assert.deepEqual(await page.locator('[data-center-chips] a').allTextContents(), ['센터 소개', '과정', '로드맵', '센터 이야기', '공지사항', '오시는 길']);
 
+    const isEntries = (u) => new URL(u).pathname.endsWith('/rest/v1/result_entries');
     await scrollThrough(page, [
-      ['results', () => document.querySelector('#results .results__num')?.textContent?.trim() === '3'],
+      ['results', () => !!document.querySelector('#results')?.dataset.loaded],
       // 빌드 뒤 발행된 글(108)이 브라우저 조회로 더해진다(상단 고정 글 101 다음).
       ['stories', () => [...document.querySelectorAll('#stories [data-slot="title"]')].some((el) => el.textContent === '[가짜] 빌드 뒤 발행된 글')],
     ]);
-
-    const nums = await page.locator('#results .results__num').allTextContents();
-    // 디자인 A: 숫자가 있는 카테고리만 보인다('—' 칸 없음). 빌드 때 실적이 없어 감춰 둔 칸이 조회 뒤 나타난다.
-    assert.deepEqual(nums, ['3', '5']);
-    assert.equal(await page.locator('#results').isVisible(), true);
+    for (let i = 0; i < 100 && !restUrls.some(isEntries); i += 1) await page.waitForTimeout(100);
+    await page.waitForLoadState('networkidle');
+    // 브라우저 다시 조회: 이 센터 · 공개 줄만, 방문자 칸 목록으로(select=* 아님)
+    const q = new URL(restUrls.find(isEntries));
+    assert.equal(q.searchParams.get('center_ids'), 'cs.{songdo}');
+    assert.equal(q.searchParams.get('is_visible'), 'eq.true');
+    assert.ok(!q.searchParams.get('select').includes('*'));
+    // 다시 그린 뒤에도 같은 값
+    assert.deepEqual(await board(page), BOARD.songdo);
+    assert.equal(await page.locator('#results .cres__row').count(), 13);
+    await assertNoPrivate(page);
+    await shot(page, 'results', `songdo-results-${width}.png`);
 
     const titles = await page.locator('#stories [data-slot="title"]').allTextContents();
     assert.ok(!titles.includes('[가짜] 임시저장 글'), '임시저장 글이 보입니다');
@@ -179,6 +249,15 @@ async function nearAndWait(page, id, fn) {
 test('산본 메인: 센터 이야기 0건 → 칸·칩은 보이고 "준비 중입니다", 공지사항은 통합 공지만', async () => {
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/sanbon/', width);
+    // 합격 실적: 산본 줄 없음 → 칸 · 제목은 두고 '준비 중입니다'(빌드 때 · 다시 조회 뒤 모두)
+    await assertResultsPreparing(page, true);
+    await nearAndWait(page, 'results');
+    await page.waitForLoadState('networkidle');
+    await assertResultsPreparing(page, true);
+    assert.equal(await page.locator('#results .cres__cell').count(), 0);
+    const rh = await sectionHeight(page, 'results');
+    assert.ok(rh > 0 && rh < (width < 1024 ? 320 : 480), `빈 실적 칸 높이 ${rh}px`);
+    await shot(page, 'results', `sanbon-results-empty-${width}.png`);
     // 빌드 때 그린 상태: 센터 이야기 0건, 공지사항 2건(통합 공지 + 통합 안내 글 — 설명회·간담회 틀)
     await assertSection(page, 'stories', '센터 이야기', true);
     await assertSection(page, 'notice', '공지사항', false);
@@ -265,19 +344,17 @@ test('글 목록 0건: 센터 이야기·공지사항·통합 공지 목록이 "
 
 /**
  * 청라·시흥배곧·김포한강 메인: 같은 틀이지만 센터마다 다른 값(이름·예약 양식의 센터·하단 바·센터 이야기·실적)이 맞게 들어가는지.
- * 가짜 글: 청라는 센터 이야기 1건(107), 시흥배곧·김포한강은 0건. 실적은 청라만 1건(조회 응답).
+ * 가짜 글: 청라는 센터 이야기 1건(107), 시흥배곧·김포한강은 0건. 실적은 가짜 학생별 줄에서 그 센터가 center_ids 에 든 공개 줄(BOARD).
  */
 const OTHER_CENTERS = [
-  { id: 'cheongna', name: '청라센터', label: '청라', stories: ['[가짜] 청라 행사'], result: '4' },
-  { id: 'baegot', name: '시흥배곧센터', label: '시흥배곧', stories: [], result: null },
-  { id: 'gimpo', name: '김포한강센터', label: '김포한강', stories: [], result: null },
+  { id: 'cheongna', name: '청라센터', label: '청라', stories: ['[가짜] 청라 행사'] },
+  { id: 'baegot', name: '시흥배곧센터', label: '시흥배곧', stories: [] },
+  { id: 'gimpo', name: '김포한강센터', label: '김포한강', stories: [] },
 ];
 
 for (const c of OTHER_CENTERS) {
   test(`${c.label} 메인: 센터 이름·예약 양식 센터·하단 예약 바·센터 이야기(${c.stories.length ? '1건' : '준비 중입니다'})·통합 공지·실적`, async () => {
-    // 실적 없는 센터에도 숨긴 실적(is_visible=false) 1건을 둔다: 조회에 이 센터·공개 조건이 빠지면 칸이 나타나 실패한다.
-    const hiddenRows = c.result ? [] : [{ center_id: c.id, year: 2026, category: '영재학교', count: 9, is_visible: false }];
-    const data = { ...DATA, results: [...DATA.results, { center_id: 'cheongna', year: 2026, category: '과학고', count: 4, is_visible: true }, ...hiddenRows] };
+    const data = DATA;
     for (const width of [360, 1440]) {
       const { page, errors, context, restUrls } = await open(`/${c.id}/`, width, { data });
       assert.equal(await page.title(), `${c.name} 수학·과학 학원 | WEIZ`);
@@ -303,26 +380,20 @@ for (const c of OTHER_CENTERS) {
       assert.deepEqual(await page.locator('#notice [data-slot="title"]').allTextContents(), ['[가짜] 통합 공지', '[가짜] 5개 센터 통합 설명회 안내']);
       assert.equal(await page.locator('#notice a', { hasText: '[가짜] 5개 센터 통합 설명회 안내' }).getAttribute('href'), '/notices/234/');
       assert.equal(await page.locator('#notice a', { hasText: '[가짜] 통합 공지' }).getAttribute('href'), '/notices/203/');
-      // 실적: 이 센터 실적만(송도 실적 3·5 가 보이면 안 됨). 없으면 칸을 감춘 채 둔다.
-      if (c.result) {
-        await page.waitForFunction(() => document.querySelector('#results .results__num')?.textContent?.trim() === '4', undefined, { timeout: 10_000 });
-        assert.deepEqual(await page.locator('#results .results__num').allTextContents(), [c.result]);
-        assert.equal(await page.locator('#results').isVisible(), true);
-      } else {
-        // 조회가 실제로 이 센터·공개 조건으로 나가고, 그 응답(0건)을 처리한 뒤에도 칸이 감춰져 있어야 한다.
-        // (조회가 안 나가거나 다른 조건이면 아래 단언에서 실패한다. 1초 기다리고 감춰진 것만 보면 조회가 없어도 통과했다.)
-        const isOwnQuery = (u) => {
-          const q = new URL(u);
-          return q.pathname.endsWith('/rest/v1/results') && q.searchParams.get('center_id') === `eq.${c.id}` && q.searchParams.get('is_visible') === 'eq.true';
-        };
-        for (let i = 0; i < 100 && !restUrls.some(isOwnQuery); i += 1) await page.waitForTimeout(100);
-        const resultQueries = restUrls.filter((u) => new URL(u).pathname.endsWith('/rest/v1/results'));
-        assert.equal(resultQueries.length, 1, `실적 조회는 한 번: ${resultQueries.join(' , ')}`);
-        assert.ok(isOwnQuery(resultQueries[0]), `실적 조회 조건이 center_id=eq.${c.id}·is_visible=eq.true 여야 함: ${resultQueries[0]}`);
-        await page.waitForLoadState('networkidle');
-        assert.equal(await page.locator('#results').isVisible(), false, '실적이 없으면 칸을 감춘다');
-        assert.equal(await page.locator('#results .results__num').count(), 0, '숨긴 실적(9)이 그려지면 안 됨');
-      }
+      // 실적: 이 센터가 center_ids 에 든 공개 줄만(다른 센터 줄 · 숨긴 줄 없음). 빌드 때 · 다시 조회 뒤 같은 값.
+      await assertResultsPreparing(page, false);
+      assert.deepEqual(await board(page), BOARD[c.id]);
+      await nearAndWait(page, 'results');
+      for (let i = 0; i < 100 && !restUrls.some((u) => new URL(u).pathname.endsWith('/rest/v1/result_entries')); i += 1) await page.waitForTimeout(100);
+      await page.waitForLoadState('networkidle');
+      const own = restUrls.filter((u) => new URL(u).pathname.endsWith('/rest/v1/result_entries'));
+      assert.equal(own.length, 1, `실적 줄 조회는 한 번: ${own.join(' , ')}`);
+      assert.equal(new URL(own[0]).searchParams.get('center_ids'), `cs.{${c.id}}`);
+      assert.deepEqual(await board(page), BOARD[c.id]);
+      const total = BOARD[c.id].reduce((n, [, v]) => n + Number.parseInt(v, 10), 0);
+      assert.equal(await page.locator('#results .cres__row').count(), total, '줄 수 = 숫자판 합계');
+      await assertNoPrivate(page);
+      await shot(page, 'results', `${c.id}-results-${width}.png`);
       assert.equal(await page.evaluate(() => localStorage.getItem('weiz.center')), c.id);
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({ path: path.join(SHOTS, `${c.id}-${width}.png`), fullPage: true });
@@ -368,6 +439,76 @@ test('산본 센터 이야기 목록: 0건 "준비 중입니다" → 조회로 �
   await b.page.locator('[data-status]', { hasText: "'내신분석' 분류의 글이 없습니다." }).waitFor({ timeout: 10_000 });
   assert.equal(await b.page.locator('[data-list] > li').count(), 0);
   await b.context.close();
+});
+
+test('실적 표 없음(운영 DB 적용 전): 빌드 때 줄이 있어도 다시 조회가 표 없음이면 "준비 중입니다"', async () => {
+  const data = withoutResultTables(DATA);
+  for (const width of [360, 1440]) {
+    const { page, errors, context } = await open('/songdo/', width, { data });
+    await assertResultsPreparing(page, false);
+    await nearAndWait(page, 'results', () => document.querySelector('#results [data-empty]')?.hidden === false);
+    await assertResultsPreparing(page, true);
+    await shot(page, 'results', `songdo-results-missing-${width}.png`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('실적 조회 실패(500): 빌드 때 그린 대로 둔다', async () => {
+  const { page, errors, context } = await open('/songdo/', 360, { fail: true });
+  await nearAndWait(page, 'results');
+  await page.waitForLoadState('networkidle');
+  await assertResultsPreparing(page, false);
+  assert.deepEqual(await board(page), BOARD.songdo);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('산본: 빌드 때 0줄 → 다시 조회로 공개 줄이 생기면 숫자판 · 줄이 보인다(숨긴 줄은 안 보임)', async () => {
+  const base = FAKE_RESULT_ENTRIES[0];
+  const extra = [
+    { ...base, id: 'aaaaaaaa-0000-4000-8000-000000000990', center_id: 'sanbon', center_ids: ['sanbon'], category: 'science_hs', institution: '[가짜] 산본과학고', masked_name: '가O하', school_year: 2027 },
+    { ...base, id: 'aaaaaaaa-0000-4000-8000-000000000991', center_id: 'sanbon', center_ids: ['sanbon'], category: 'science_hs', institution: '[가짜] 산본과학고', masked_name: '가O두', is_visible: false },
+  ];
+  const entries = [...DATA.result_entries, ...extra];
+  const data = { ...DATA, result_entries: entries };
+  const { page, errors, context } = await open('/sanbon/', 360, { data });
+  await assertResultsPreparing(page, true);
+  await nearAndWait(page, 'results', () => document.querySelector('#results [data-empty]')?.hidden === true);
+  await assertResultsPreparing(page, false);
+  assert.deepEqual(await board(page), [['과학고', '1명']]);
+  assert.deepEqual(await page.locator('#results .cres__name').allTextContents(), ['가O하']);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('송도 설정 켬: 기간 버튼(역대 누적 · 2027학년도 · 2026학년도 · 2025~2027), 고르면 숫자 · 줄을 다시 센다', async () => {
+  const settings = [{ scope: 'songdo', year_view: true, periods: ['this_year', 'last_year', 'range'], current_year: 2027, range_from: 2025, updated_at: '2026-12-08T00:00:00Z', updated_by: null }];
+  const data = { ...DATA, result_settings: settings };
+  for (const width of [360, 1440]) {
+    const { page, errors, context } = await open('/songdo/', width, { data });
+    await nearAndWait(page, 'results', () => document.querySelector('#results [data-periods]')?.hidden === false);
+    const buttons = page.locator('#results [data-periods] button');
+    assert.deepEqual(await buttons.allTextContents(), ['역대 누적', '2027학년도', '2026학년도', '2025~2027']);
+    assert.equal(await buttons.first().getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('#results [data-period-label]').isVisible(), false);
+    await buttons.nth(1).click();
+    await page.waitForFunction(() => document.querySelector('#results [data-period="this_year"]')?.getAttribute('aria-pressed') === 'true');
+    await page.waitForFunction(() => document.querySelectorAll('#results .cres__row').length === 5);
+    assert.deepEqual(await board(page), [
+      ['영재학교', '3명'],
+      ['과학고', '1명'],
+      ['영재교육원', '1명'],
+    ]);
+    assert.deepEqual([...new Set(await page.locator('#results .cres__yr-t').allTextContents())], ['2027']);
+    for (const b of (await buttons.all())) assert.ok(((await b.boundingBox())?.height ?? 0) >= 44, '기간 버튼 높이 44px 이상');
+    await shot(page, 'results', `songdo-results-year-${width}.png`);
+    await buttons.first().click();
+    await page.waitForFunction(() => document.querySelectorAll('#results .cres__row').length === 13);
+    assert.deepEqual(await board(page), BOARD.songdo);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
 });
 
 test('조회는 모두 GET(읽기)만', () => {

@@ -3,7 +3,7 @@
  * 센터 메인(docs/05). 5개 센터를 한 템플릿으로 생성한다(getStaticPaths).
  * 섹션 순서·수치는 시안 design/reference/Center.dc.html 기준. 섹션 id 는 칩 띠(CENTER_CHIPS)·verify/routes.json 과 같다.
  * 센터명·주소·전화·법인 정보·실적·글(빌드 시점 값)은 정적으로 그리고, 실적·센터 이야기·공지사항은 브라우저에서 최신을 다시 조회한다.
- * 칸 순서(원장님 결정 2026-11-30, 디자인 A 적용): 센터 소개(첫 화면 정물) · 실적(숫자가 있을 때만) · 배우는 과정 ·
+ * 칸 순서(원장님 결정 2026-11-30, 디자인 A 적용): 센터 소개(첫 화면 정물) · 합격 실적(줄이 없으면 '준비 중입니다') · 배우는 과정 ·
  *   로드맵(어두운 칸) · 학습 관리(2026-12-01) · 이미지 띠 · 센터 이야기 · 공지사항 · 오시는 길 · 예약.
  * 첫 화면 정물이 LCP 라 head 에 preload 를 넣는다(CenterHero 와 같은 name·sizes).
  */
@@ -25,8 +25,10 @@ import CenterReserve from '../../components/center/CenterReserve.astro';
 import CenterNavState from '../../components/center/CenterNavState.astro';
 import CenterJsonLd from '../../components/seo/CenterJsonLd.astro';
 import { centerStaticPaths } from '../../components/center/lib/paths';
-import { loadResults } from '../../components/center/lib/api';
-import { summarizeResults, type Subject } from '../../components/center/lib/format';
+import { combineLoads } from '../../components/center/lib/results-view';
+import type { Subject } from '../../components/center/lib/format';
+import { readResultEntries, readResultSettings, readResultTotals } from '../../lib/results';
+import { getSupabase } from '../../lib/supabase';
 import type { Center } from '../../lib/centers';
 import { BRAND } from '../../lib/site';
 
@@ -40,8 +42,14 @@ const { center } = Astro.props;
 const ALL_SUBJECTS: Subject[] = ['math', 'science'];
 const offered = ALL_SUBJECTS.filter((s) => center.subjects.includes(s));
 const subjects = offered.length ? offered : ALL_SUBJECTS;
-const results = await loadResults(center.id);
-const initialResults = summarizeResults(results.ok ? results.data : []);
+// 합격 실적(9단계 학생별 줄): 그 센터 공개 줄 · 합계 · 설정. 표가 없거나(운영 DB 적용 전) 줄이 0이면 '준비 중입니다'.
+const sb = getSupabase();
+const [resultTotals, resultEntries, resultSettings] = await Promise.all([
+  readResultTotals(sb, center.id),
+  readResultEntries(sb, { scope: center.id }),
+  readResultSettings(sb, center.id),
+]);
+const initialResults = combineLoads(center.id, resultTotals, resultEntries, resultSettings);
 ---
 
 <CenterLayout
