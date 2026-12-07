@@ -1,5 +1,5 @@
 {
-  "$comment": "npm run verify 대상. 경로를 만들거나 주요 섹션 id 를 추가하면 각 작업(T1~T7)이 이 목록을 늘린다. path 는 끝 슬래시 정책(docs/02)을 따른다. sections 는 페이지에 반드시 있어야 하는 id(글이 0건이면 감춰져 있어도 id 는 있다). status 는 기대 응답 코드(기본 200). build: fake 는 가짜 글 빌드(node scripts/build-fake.mjs, verify/fake-data.mjs)에만 생기는 정적 페이지(설명회 안내 글 231 신청 중 · 234 통합, 설명회 상세 EV_OPEN) — npm run verify 는 건너뛰고 npm run verify -- --fake 가 가짜 글 빌드에서 잰다(품질 채점 score:collect 가 둘 다 돌림). 그 밖의 정적 글 페이지(/{center}/stories/{번호}/ 등)는 가짜 글 빌드 시험(src/components/posts/tests/posts.e2e.mjs)이 본다.",
+  "$comment": "npm run verify 대상. 경로를 만들거나 주요 섹션 id 를 추가하면 각 작업(T1~T7)이 이 목록을 늘린다. path 는 끝 슬래시 정책(docs/02)을 따른다. sections 는 페이지에 반드시 있어야 하는 id(글이 0건이면 감춰져 있어도 id 는 있다). status 는 기대 응답 코드(기본 200). build: fake 는 가짜 글 빌드(node scripts/build-fake.mjs, verify/fake-data.mjs)에만 생기는 정적 페이지(설명회 안내 글 231 신청 중 · 234 통합, 설명회 상세 EV_OPEN, 합격 실적 학생별 줄이 있는 통합 메인 숫자판 · /results/ · /results/?center=songdo — verify/fake-data.mjs FAKE_RESULT_ENTRIES) — npm run verify 는 건너뛰고 npm run verify -- --fake 가 가짜 글 빌드에서 잰다(품질 채점 score:collect 가 둘 다 돌림). 그 밖의 정적 글 페이지(/{center}/stories/{번호}/ 등)는 가짜 글 빌드 시험(src/components/posts/tests/posts.e2e.mjs)이 본다.",
   "widths": [360, 390, 430, 768, 1024, 1440],
   "routes": [
     { "name": "hub", "path": "/", "sections": ["notices", "brand", "results", "centers", "program", "curriculum", "method", "care", "tracks", "process", "events", "admission", "reserve"] },
@@ -25,6 +25,9 @@
     { "name": "center-songdo-event-notice", "path": "/songdo/notices/231/", "build": "fake", "sections": ["main"] },
     { "name": "notices-event", "path": "/notices/234/", "build": "fake", "sections": ["main"] },
     { "name": "events-detail", "path": "/events/aaaaaaaa-0000-4000-8000-000000000231/", "build": "fake", "sections": ["event"] },
+    { "name": "hub-results", "path": "/", "build": "fake", "sections": ["results"] },
+    { "name": "results-entries", "path": "/results/", "build": "fake", "sections": ["results"] },
+    { "name": "results-entries-songdo", "path": "/results/?center=songdo", "build": "fake", "sections": ["results"] },
     { "name": "privacy", "path": "/privacy/", "sections": ["common", "songdo", "cheongna", "baegot", "gimpo", "sanbon"] },
     { "name": "reserve", "path": "/reserve/", "sections": ["reserve"] },
     { "name": "reserve-consult", "path": "/reserve/?center=songdo&type=consult", "sections": ["reserve"] },

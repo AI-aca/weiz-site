@@ -1,5 +1,5 @@
 /**
- * 통합 영역(통합 메인 · /results · /events) 브라우저 조회와 표시용 계산. 글(입시정보·공지)은 src/lib/posts-data.ts.
+ * 통합 영역(통합 메인 · /events) 브라우저 조회와 표시용 계산(합격 실적은 src/lib/results.ts · results-view.ts). 글(입시정보·공지)은 src/lib/posts-data.ts.
  *
  * - Supabase 클라이언트는 src/lib/supabase.ts 의 getSupabase() 만 쓴다(AGENTS.md 2절).
  *   supabase-js 는 첫 화면 JS 를 키우지 않도록 섹션이 화면에 가까워질 때 동적 import 한다(docs/09, src/lib/lazy-data.ts).
@@ -16,53 +16,6 @@ export { eventReserveHref } from '../../lib/post-event';
 
 async function client(): Promise<SupabaseClient | null> {
   return lazySupabase();
-}
-
-export interface ResultRow {
-  center_id: string | null;
-  year: number;
-  category: string;
-  school: string | null;
-  count: number;
-}
-
-/** 통합 합계(뷰 results_total). center_id·school 은 null. */
-export async function fetchResultTotals(): Promise<ResultRow[]> {
-  const sb = await client();
-  if (!sb) return [];
-  const { data, error } = await sb
-    .from('results_total')
-    .select('year, category, total')
-    .order('year', { ascending: false });
-  if (error || !data) return [];
-  return data.map((r) => ({
-    center_id: null,
-    year: Number(r.year),
-    category: String(r.category),
-    school: null,
-    count: Number(r.total),
-  }));
-}
-
-/** 센터별 실적 행(테이블 results, 공개 행만 RLS 가 돌려준다). centerId 를 주면 그 센터만. */
-export async function fetchResultRows(centerId?: string): Promise<ResultRow[]> {
-  const sb = await client();
-  if (!sb) return [];
-  let query = sb
-    .from('results')
-    .select('center_id, year, category, school, count')
-    .eq('is_visible', true)
-    .order('year', { ascending: false });
-  if (centerId) query = query.eq('center_id', centerId);
-  const { data, error } = await query;
-  if (error || !data) return [];
-  return data.map((r) => ({
-    center_id: String(r.center_id),
-    year: Number(r.year),
-    category: String(r.category),
-    school: typeof r.school === 'string' && r.school.trim() !== '' ? r.school : null,
-    count: Number(r.count),
-  }));
 }
 
 /**
@@ -133,12 +86,6 @@ export async function fetchEvent(id: string): Promise<EventLoaded> {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * 임시 카테고리(docs/04 2절). 원장님 확정 전까지 이 4칸을 먼저 보여 주고,
- * DB 에 다른 이름의 카테고리가 있으면 그 이름 그대로 뒤에 덧붙인다.
- */
-export const DEFAULT_CATEGORIES: readonly string[] = ['영재학교', '과학고', '영재교육원', '올림피아드 입상'];
-
-/**
  * 센터 선택 줄의 동 이름(docs/04 3절). DB centers 에 동 칸이 없어 여기 둔다.
  * 값: 본사 센터 목록·센터 상세 글에 적힌 우리 센터 주소의 동(docs/16 8절, 원장님 결정 2026-12-01).
  * 주소·전화·운영 요일·지도는 DB centers 값만 쓴다(여기 적지 않는다).
@@ -150,35 +97,6 @@ export const CENTER_AREA: Readonly<Record<string, string>> = {
   gimpo: '장기동',
   sanbon: '광정동',
 };
-
-/** DB 에 있는 연도 중 최근 3개(내림차순). */
-export function recentYears(rows: readonly ResultRow[], max = 3): number[] {
-  return [...new Set(rows.map((r) => r.year))].sort((a, b) => b - a).slice(0, max);
-}
-
-/** 해당 연도의 카테고리별 합계. 기본 4칸 + DB 에만 있는 카테고리. 값이 없으면 null('—'). */
-export function totalsByCategory(
-  rows: readonly ResultRow[],
-  year: number | null,
-): { category: string; total: number | null }[] {
-  const sums = new Map<string, number>();
-  if (year !== null) {
-    for (const r of rows) {
-      if (r.year !== year) continue;
-      sums.set(r.category, (sums.get(r.category) ?? 0) + r.count);
-    }
-  }
-  const extra = [...sums.keys()].filter((c) => !DEFAULT_CATEGORIES.includes(c)).sort();
-  return [...DEFAULT_CATEGORIES, ...extra].map((category) => ({
-    category,
-    total: sums.get(category) ?? null,
-  }));
-}
-
-/** 0 이나 빈 값은 숫자 대신 '—'(docs/04 2절: 0으로 표시하지 말 것). */
-export function statText(total: number | null): string {
-  return total && total > 0 ? total.toLocaleString('ko-KR') : '—';
-}
 
 const DATE_FORMAT = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',

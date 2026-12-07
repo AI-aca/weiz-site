@@ -1,9 +1,9 @@
 /**
- * 통합 영역 합격 실적(/results/)·설명회(/events/) 가짜 응답 시험 — 실제 DB 에 닿지 않는다.
- * 브라우저의 Supabase 조회(rest/v1)를 Playwright 가 가로채 아래 가짜 표로 답한다(verify/fake-postgrest.mjs 의 필터 흉내).
- * 실적은 우리 5개 센터의 [가짜] 숫자이고 사실 정보가 아니다. 학교 이름도 [가짜] 표시.
+ * 통합 영역 합격 실적(통합 메인 숫자판 · /results/)·설명회(/events/) 가짜 응답 시험 — 실제 DB 에 닿지 않는다.
+ * 브라우저의 Supabase 조회(rest/v1)를 Playwright 가 가로채 가짜 표로 답한다(verify/fake-postgrest.mjs answer — 실적 표는
+ * 방문자(anon) 칸 권한 · RLS 규칙 그대로, verify/fake-results.mjs). 실적 줄은 verify/fake-data.mjs 의 지어낸 [가짜] 값이다.
  *
- * 준비: node scripts/build-fake.mjs  (조회 코드가 돌도록 가짜 Supabase 주소가 빌드에 들어간다)
+ * 준비: node scripts/build-fake.mjs  (가짜 Supabase 주소와 가짜 실적 줄이 빌드에 들어간다)
  * 실행: node --test src/components/hub/tests/hub.e2e.mjs
  * 캡처: reports/hub-fake/*.png
  */
@@ -15,22 +15,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
-import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
-import { FAKE_TABLES } from '../../../../verify/fake-data.mjs';
+import { answer } from '../../../../verify/fake-postgrest.mjs';
+import { FAKE_RESULT_ENTRIES, FAKE_RESULT_SETTINGS_ON, FAKE_TABLES, withoutResultTables } from '../../../../verify/fake-data.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const PORT = Number(process.env.HUB_PORT ?? 4393);
 const BASE = `http://127.0.0.1:${PORT}`;
 const SHOTS = path.join(ROOT, 'reports', 'hub-fake');
-
-const RESULTS = [
-  { center_id: 'songdo', year: 2026, category: '영재학교', school: '[가짜] 가영재학교', count: 3, is_visible: true },
-  { center_id: 'songdo', year: 2026, category: '과학고', school: '[가짜] 나과학고', count: 5, is_visible: true },
-  { center_id: 'songdo', year: 2025, category: '영재학교', school: '[가짜] 가영재학교', count: 7, is_visible: true },
-  { center_id: 'cheongna', year: 2026, category: '과학고', school: null, count: 2, is_visible: true },
-  // 숨긴 행: 화면 어디에도 더해지면 안 된다(조회가 is_visible=eq.true 로 거른다).
-  { center_id: 'songdo', year: 2026, category: '과학고', school: '[가짜] 숨긴 학교', count: 90, is_visible: false },
-];
 
 const DAY = 86_400_000;
 const at = (days) => new Date(Date.now() + days * DAY).toISOString();
@@ -45,12 +36,15 @@ const EVENTS = [
   { id: EVENT_HIDDEN, center_id: 'gimpo', kind: 'briefing', title: '[가짜] 숨긴 설명회', event_at: at(5), location: null, body: null, capacity: null, is_visible: false },
 ];
 
-const DATA = { ...FAKE_TABLES, results: RESULTS, events: EVENTS };
+const DATA = { ...FAKE_TABLES, events: EVENTS };
+/** 실명(student_name)은 방문자 화면 · 조회 어디에도 나오면 안 된다(한두 글자 이름 '가' · '가짜'는 다른 글자 안에 늘 있어 뺀다) */
+const REAL_NAMES = FAKE_RESULT_ENTRIES.map((e) => e.student_name).filter((n) => [...n].length >= 4);
+const HIDDEN_MASKED = FAKE_RESULT_ENTRIES.filter((e) => !e.is_visible).map((e) => e.masked_name);
 
 let server;
 let browser;
 const requests = [];
-/** 브라우저가 보낸 조회 주소(정원 칸을 읽지 않는지 본다 — 5F-2 앞 조건) */
+/** 브라우저가 보낸 조회 주소(정원 칸 · 실명 칸을 읽지 않는지 본다) */
 const urls = [];
 
 before(async () => {
@@ -87,15 +81,20 @@ async function open(pathname, width = 390, { data = DATA, fail = null } = {}) {
     if (fail && req.url().includes('/rest/v1/events?')) {
       return fail === 'abort' ? route.abort('internetdisconnected') : route.fulfill({ status: 500, json: { code: 'XX000', message: '[가짜] 서버 오류' } });
     }
-    const rows = respond(req.url(), data);
-    if (wantsObject(req.headers().accept)) {
-      return rows.length ? route.fulfill({ json: rows[0] }) : route.fulfill({ status: 406, json: { code: 'PGRST116' } });
-    }
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) });
+    const r = answer(req.url(), data, { method: req.method(), accept: req.headers().accept ?? '', prefer: req.headers().prefer ?? '' });
+    return route.fulfill({ status: r.status, headers: { 'content-type': 'application/json', ...r.headers }, body: r.json === undefined ? '' : JSON.stringify(r.json) });
   });
   const page = await context.newPage();
+  // 실적 재조회 응답을 이동 전부터 기다린다(칸이 첫 화면 가까이라 응답이 이동 중에 끝날 수 있음)
+  const seen = Object.fromEntries(
+    ['result_entries', 'result_settings', 'result_entry_totals'].map((t) => [t, page.waitForResponse((res) => res.url().includes(`/rest/v1/${t}?`), { timeout: 15_000 }).catch(() => null)]),
+  );
+  page.__seen = seen;
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text());
+  });
   await page.goto(BASE + pathname);
   return { page, errors, context, log };
 }
@@ -105,91 +104,203 @@ async function axe(page, label) {
   assert.deepEqual(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`), [], `${label}: axe 위반`);
 }
 
-/** 실적판을 화면 가까이 옮기고(조회는 섹션이 가까워질 때) 숫자가 그려질 때까지 기다린다. */
-async function loadBoard(page) {
+/** 실적 칸을 화면 가까이 옮기고 브라우저 재조회(공개 줄 → 설정)가 끝나기를 기다린다. */
+async function refreshed(page, table = 'result_settings') {
   await page.waitForLoadState('load');
   await page.locator('#results').scrollIntoViewIfNeeded();
-  await page.waitForFunction(() => !document.querySelector('[data-stats]')?.hasAttribute('aria-busy'), undefined, { timeout: 10_000 });
+  assert.ok(await page.__seen[table], `${table} 재조회 응답이 없음`);
+  await page.waitForTimeout(100);
 }
 
-const stats = (page) =>
-  page.locator('[data-stats] .board__stat').evaluateAll((els) => els.map((el) => `${el.querySelector('.board__cat')?.textContent}=${el.querySelector('.board__num')?.textContent}`));
+/** 큰 합계: ['영재학교=6명', …] (긴 이름 · 짧은 이름이 함께 있는 구분은 짧은 이름) */
+const totals = (page) =>
+  page.locator('[data-res-totals] > div').evaluateAll((els) =>
+    els.map((el) => `${(el.querySelector('.res-tot__ks') ?? el.querySelector('dt'))?.textContent}=${el.querySelector('dd')?.textContent}`),
+  );
+/** 구분 띠: ['영재학교 6명', …] */
+const bands = (page) => page.locator('.res-band').evaluateAll((els) => els.map((el) => [...el.children].map((c) => c.textContent).join(' ')));
+/** 한 구분의 학교 띠 · 학년도 칸 · 줄 */
+const schools = (page, code) =>
+  page.locator(`#res-${code} .res-sch`).evaluateAll((els) =>
+    els.map((s) => ({
+      t: [...s.querySelector('h3').children].map((c) => c.textContent).join(' '),
+      years: [...s.querySelectorAll('.res-yr')].map((y) => `${y.querySelector('.res-yr__t').textContent}: ${[...y.querySelectorAll('.res-row')].map((r) => r.textContent).join(', ')}`),
+    })),
+  );
 
-test('합격 실적 전체: 최신 연도 합산 · 센터별 표 · 연도 바꾸기 · 숨긴 행 제외 · 집계 기준 각주', async () => {
+const m = (e) => FAKE_RESULT_ENTRIES[e - 1].masked_name;
+
+test('합격 실적 전체: 빌드 때 그린 res-r1 목록(구분 → 학교 → 학년도 → 가린 이름) · 한 줄 한 번 · 숨긴 줄 제외 · 실명 없음 · 바로가기', async () => {
+  // 빌드 결과 HTML 자체에 목록이 있다(스크립트 없이도 보임). 실명 · 비고 · 실명 칸 이름은 없다.
+  const html = await (await fetch(`${BASE}/results/`)).text();
+  assert.ok(html.includes('class="res-band"'), '빌드 때 구분 띠를 그려야 함');
+  for (const name of REAL_NAMES) assert.ok(!html.includes(name), `실명 "${name}" 이 HTML 에 있음`);
+  assert.ok(!/student_name|result_entries_private|\[가짜\] 비고/.test(html), '실명 칸 · 실명 함수 · 비고가 HTML 에 있음');
+
   for (const width of [360, 1440]) {
     const { page, errors, context, log } = await open('/results/', width);
     assert.equal(await page.title(), '합격 실적 | WEIZ');
-    assert.equal(await page.locator('[data-scope-link=""]').getAttribute('aria-current'), 'page', '처음엔 "전체"');
-    await loadBoard(page);
-    assert.equal(await page.locator('[data-title]').textContent(), '2026 합격 실적');
-    assert.equal(await page.locator('[data-scope]').textContent(), '5개 센터 합산');
-    // 0 이나 빈 값은 '—'. 숨긴 행(90)은 더하지 않는다: 과학고 = 송도 5 + 청라 2.
-    assert.deepEqual(await stats(page), ['영재학교=3', '과학고=7', '영재교육원=—', '올림피아드 입상=—']);
-    assert.match(await page.locator('[data-note]').textContent(), /^\* 집계 기준: 2026학년도 최종 합격 · 송도·청라·시흥배곧·김포한강·산본 5개 센터 재원생$/);
-    // 센터 × 카테고리 표: 5개 센터 모두 행이 있다.
-    const rows = await page.locator('.board__table tbody tr').evaluateAll((trs) => trs.map((tr) => [...tr.children].map((c) => c.textContent).join('|')));
-    assert.deepEqual(rows, ['송도센터|3|5|—|—', '청라센터|—|2|—|—', '시흥배곧센터|—|—|—|—', '김포한강센터|—|—|—|—', '산본센터|—|—|—|—']);
-    assert.ok(log.some((u) => u.includes('/results?') && u.includes('is_visible=eq.true')), '공개 행만 조회해야 함');
-    assert.ok(!log.some((u) => u.includes('center_id=eq.')), '전체 범위에서 센터를 거르면 안 됨');
-    // 연도 칩: 최신이 눌린 상태, 2025 를 누르면 그 해 숫자
-    assert.deepEqual(await page.locator('[data-years] button').allTextContents(), ['2026', '2025']);
-    assert.equal(await page.locator('[data-years] button', { hasText: '2026' }).getAttribute('aria-pressed'), 'true');
-    await page.locator('[data-years] button', { hasText: '2025' }).click();
-    assert.equal(await page.locator('[data-years] button', { hasText: '2025' }).getAttribute('aria-pressed'), 'true');
-    assert.equal(await page.locator('[data-title]').textContent(), '2025 합격 실적');
-    assert.deepEqual(await stats(page), ['영재학교=7', '과학고=—', '영재교육원=—', '올림피아드 입상=—']);
-    assert.match(await page.locator('[data-note]').textContent(), /2025학년도/);
+    assert.equal(await page.locator('[data-scope-link="all"]').getAttribute('aria-current'), 'page', '처음엔 "전체"');
+    await refreshed(page);
+    assert.equal(await page.locator('.res-top__k').textContent(), '5개 센터 · 역대 누적');
+    assert.equal(await page.locator('.res-seg').count(), 0, '설정이 꺼져 있으면 기간 버튼 없음');
+    // 여러 센터에 보이는 줄(1 · 4 · 10)도 통합에서는 한 번. 숨긴 줄 2개는 세지 않는다.
+    assert.deepEqual(await totals(page), ['영재학교=6명', '과학고=4명', '자사·외·국제고=2명', '영재교육원=3명', '경시대회=2건']);
+    assert.deepEqual(await bands(page), ['영재학교 6명', '과학고 4명', '자사고·외고·국제고 2명', '영재교육원 3명', '경시대회 2건']);
+    // 학교는 줄 수 많은 순, 학년도는 최근 → "이전" → 미기재, 이름 옆 표시 · 출신 학교
+    assert.deepEqual(await schools(page, 'gifted_school'), [
+      { t: '[가짜] 가람영재학교 4명', years: [`2027: ${m(1)}우우선선발[가짜]가람중3, ${m(2)}조조기합격[가짜]가람중2`, `2026: ${m(3)}[가짜]가람중3`, `2019 이전: ${m(6)}[가짜]가람중3`] },
+      { t: '[가짜] 나루과학영재학교 2명', years: [`2027: ${m(4)}[가짜]나루중3`, `2026: ${m(5)}[가짜]가람중3`] },
+    ]);
+    assert.deepEqual(await schools(page, 'contest'), [
+      { t: '[가짜] 누리수학경시대회 2건', years: [`2026: ${m(16)}[가짜]가람중3`, `미기재: ${m(17)}`] },
+    ]);
+    // 세부(상 이름 · 과정)는 학년도 칸 안 작은 머리로 한 번
+    assert.deepEqual(await page.locator('#res-contest .res-yr__d').allTextContents(), ['[가짜] 금상', '[가짜] 은상']);
+    assert.deepEqual(await page.locator('#res-gifted_center .res-yr__d').allTextContents(), ['[가짜] 중등 수학']);
+    const text = await page.locator('#results').innerText();
+    for (const name of [...REAL_NAMES, ...HIDDEN_MASKED.filter((x) => !FAKE_RESULT_ENTRIES.some((e) => e.is_visible && e.masked_name === x))]) {
+      assert.ok(!text.includes(name), `"${name}" 이 화면에 있음`);
+    }
+    assert.deepEqual(await page.locator('.res-legend li').allTextContents(), ['우우선선발 합격', '조중1~2학년 조기합격']);
+    // 구분 바로가기: 다섯 구분, 누르면 그 구분 띠로 간다
+    assert.deepEqual(await page.locator('.res-jump a').allTextContents(), ['영재학교', '과학고', '자사·외·국제고', '영재교육원', '경시대회']);
+    await page.locator('.res-jump a', { hasText: '경시대회' }).click();
+    await page.waitForFunction(() => location.hash === '#res-contest');
+    const top = await page.locator('#res-contest').evaluate((el) => el.getBoundingClientRect().top);
+    assert.ok(top >= 0 && top < 200, `바로가기 뒤 경시대회 띠 위치 ${top}`);
+    // 가로 스크롤 없음
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, '가로 스크롤');
+    // 조회: 공개 줄만 · 칸 목록(실명 칸 · * 없음) · 통합은 센터로 거르지 않음
+    const entryUrls = log.filter((u) => u.includes('/result_entries?'));
+    assert.ok(entryUrls.length > 0 && entryUrls.every((u) => u.includes('is_visible=eq.true') && !/select=\*|student_name|memo/.test(u)));
+    assert.ok(!entryUrls.some((u) => u.includes('center_ids=cs.')), '전체 범위에서 센터를 거르면 안 됨');
+    await page.evaluate(() => window.scrollTo(0, 0));
     await axe(page, `합격 실적 전체 ${width}`);
     await page.screenshot({ path: path.join(SHOTS, `results-${width}.png`), fullPage: true });
     assert.deepEqual(errors, []);
     await context.close();
   }
-
-  // 실적이 하나도 없으면 숫자는 모두 '—', 연도 칩은 숨김, 각주는 [연도] 자리표시
-  const { page, errors, context } = await open('/results/', 390, { data: { ...DATA, results: [] } });
-  await loadBoard(page);
-  assert.deepEqual(await stats(page), ['영재학교=—', '과학고=—', '영재교육원=—', '올림피아드 입상=—']);
-  assert.equal(await page.locator('[data-years]').isHidden(), true);
-  assert.match(await page.locator('[data-note]').textContent(), /\[연도\]학년도/);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
-test('합격 실적 센터(?center=songdo): 그 센터 숫자만 · 학교별 내역 · 범위 메뉴 · 모르는 센터는 전체', async () => {
+test('합격 실적 전체: 브라우저 재조회 — 새로 공개한 줄은 다시 그림 · 표가 없거나 끊기면 빌드 때 목록 유지 · 학년도 보기 설정 켬', async () => {
+  // 빌드 뒤 한 줄이 숨겨졌다(→ 영재학교 5명)
+  const fewer = { ...DATA, result_entries: FAKE_RESULT_ENTRIES.map((e) => (e.id === FAKE_RESULT_ENTRIES[1].id ? { ...e, is_visible: false } : e)) };
+  const a = await open('/results/', 390, { data: fewer });
+  await refreshed(a.page);
+  await a.page.waitForFunction(() => document.querySelector('.res-band')?.textContent?.includes('5'));
+  assert.deepEqual((await bands(a.page))[0], '영재학교 5명');
+  assert.ok(!(await a.page.locator('#results').innerText()).includes(m(2)));
+  assert.deepEqual(a.errors, []);
+  await a.context.close();
+
+  // 표가 없음(운영 DB 적용 전으로 돌아감) → 빌드 때 목록을 그대로 둔다
+  const b = await open('/results/', 390, { data: withoutResultTables(DATA) });
+  await refreshed(b.page, 'result_entries');
+  assert.deepEqual((await bands(b.page))[0], '영재학교 6명');
+  await b.context.close();
+
+  // 설정 켬: 역대 누적 · 2027학년도 · 2026학년도 · 2025~2027 버튼, 누르면 그 기간 줄만 다시 센다
+  const on = { ...DATA, result_settings: FAKE_RESULT_SETTINGS_ON };
   for (const width of [360, 1440]) {
-    const { page, errors, context, log } = await open('/results/?center=songdo', width);
+    const c = await open('/results/', width, { data: on });
+    await refreshed(c.page);
+    await c.page.locator('.res-seg').waitFor();
+    assert.deepEqual(await c.page.locator('.res-seg button').allTextContents(), ['역대 누적', '2027학년도', '2026학년도', '2025~2027']);
+    assert.equal(await c.page.locator('.res-seg button[aria-pressed="true"]').textContent(), '역대 누적');
+    await c.page.locator('.res-seg button', { hasText: '2027학년도' }).click();
+    assert.equal(await c.page.locator('.res-seg button[aria-pressed="true"]').textContent(), '2027학년도');
+    assert.equal(await c.page.evaluate(() => document.activeElement?.textContent), '2027학년도', '다시 그린 뒤 초점이 누른 버튼에');
+    // 2027: 영재 1 · 2 · 4, 과학 7 · 9, 자사 11, 영재교육원 15. 경시대회는 2027 줄이 없어 빠진다. "이전" · 미기재 줄은 들지 않는다.
+    assert.deepEqual(await totals(c.page), ['영재학교=3명', '과학고=2명', '자사·외·국제고=1명', '영재교육원=1명']);
+    assert.ok(!(await c.page.locator('#results').innerText()).includes('2019 이전'));
+    await c.page.keyboard.press('Shift+Tab');
+    await c.page.keyboard.press('Enter');
+    assert.equal(await c.page.locator('.res-seg button[aria-pressed="true"]').textContent(), '역대 누적', '키보드로 바꾸기');
+    assert.deepEqual(await bands(c.page), ['영재학교 6명', '과학고 4명', '자사고·외고·국제고 2명', '영재교육원 3명', '경시대회 2건']);
+    await c.page.locator('.res-seg button', { hasText: '2025~2027' }).click();
+    assert.deepEqual(await totals(c.page), ['영재학교=5명', '과학고=3명', '자사·외·국제고=2명', '영재교육원=1명', '경시대회=1건']);
+    await axe(c.page, `학년도 보기 ${width}`);
+    await c.page.screenshot({ path: path.join(SHOTS, `results-year-${width}.png`), fullPage: true });
+    assert.deepEqual(c.errors, []);
+    await c.context.close();
+  }
+});
+
+test('합격 실적 센터(?center=songdo): 그 센터가 보일 센터에 든 줄만 · 범위 메뉴 · 줄 없는 센터는 준비 중 · 모르는 센터는 전체', async () => {
+  for (const width of [360, 1440]) {
+    const { page, errors, context } = await open('/results/?center=songdo', width);
     assert.equal(await page.locator('[data-scope-link="songdo"]').getAttribute('aria-current'), 'page');
-    assert.equal(await page.locator('[data-scope-link=""]').getAttribute('aria-current'), null);
-    await loadBoard(page);
-    assert.equal(await page.locator('[data-scope]').textContent(), '송도센터');
-    assert.deepEqual(await stats(page), ['영재학교=3', '과학고=5', '영재교육원=—', '올림피아드 입상=—'], '청라 실적·숨긴 행이 섞이면 안 됨');
-    assert.match(await page.locator('[data-note]').textContent(), /· 송도센터 재원생$/);
-    assert.ok(log.some((u) => u.includes('/results?') && u.includes('center_id=eq.songdo')), '송도만 조회해야 함');
-    const groups = await page.locator('.board__group').evaluateAll((gs) =>
-      gs.map((g) => `${g.querySelector('h4')?.textContent}: ${[...g.querySelectorAll('li')].map((li) => li.textContent).join(', ')}`),
-    );
-    assert.deepEqual(groups, ['영재학교: [가짜] 가영재학교3명', '과학고: [가짜] 나과학고5명']);
-    assert.equal(await page.locator('.board__table').count(), 0, '센터 범위에는 센터별 표가 없다');
+    assert.equal(await page.locator('[data-scope-link="all"]').getAttribute('aria-current'), null);
+    // 조회를 기다리지 않고 페이지 안 자료로 바로 그린다
+    assert.equal(await page.locator('.res-top__k').textContent(), '송도센터 · 역대 누적');
+    // 송도: 영재 1 · 2 · 3 · 4(김포+송도) · 6, 과학 7 · 8 · 10(배곧+송도+김포), 자사고 없음(구분 빠짐)
+    assert.deepEqual(await totals(page), ['영재학교=5명', '과학고=3명', '영재교육원=3명', '경시대회=2건']);
+    assert.deepEqual(await page.locator('.res-jump a').allTextContents(), ['영재학교', '과학고', '영재교육원', '경시대회']);
+    assert.deepEqual((await schools(page, 'gifted_school')).map((x) => x.t), ['[가짜] 가람영재학교 4명', '[가짜] 나루과학영재학교 1명'], '김포만의 줄(5)이 송도에 보이면 안 됨');
+    assert.equal(await page.locator('#res-title').textContent(), '송도센터 합격 실적');
+    await refreshed(page);
+    assert.deepEqual(await totals(page), ['영재학교=5명', '과학고=3명', '영재교육원=3명', '경시대회=2건']);
+    assert.equal(await page.evaluate(() => document.documentElement.hasAttribute('data-res-wait')), false);
+    await page.evaluate(() => window.scrollTo(0, 0));
     await axe(page, `합격 실적 송도 ${width}`);
     await page.screenshot({ path: path.join(SHOTS, `results-songdo-${width}.png`), fullPage: true });
     assert.deepEqual(errors, []);
     await context.close();
   }
 
-  // 실적이 없는 센터: 학교별 내역 대신 안내
-  const a = await open('/results/?center=gimpo');
-  await loadBoard(a.page);
-  assert.equal(await a.page.locator('[data-scope]').textContent(), '김포한강센터');
-  assert.equal(await a.page.locator('.board__empty').textContent(), '등록된 실적이 없습니다.');
+  // 줄이 없는 센터(산본): "준비 중입니다"
+  const a = await open('/results/?center=sanbon');
+  assert.equal(await a.page.locator('[data-res-empty]').textContent(), '준비 중입니다');
+  assert.equal(await a.page.locator('.res-band').count(), 0);
+  await a.page.screenshot({ path: path.join(SHOTS, 'results-sanbon-390.png'), fullPage: true });
   await a.context.close();
 
-  // 모르는 센터 값은 전체로 본다(주입 문자열이 화면·조회에 그대로 들어가지 않음)
+  // 모르는 센터 값은 전체로 본다(주입 문자열이 화면 · 조회에 그대로 들어가지 않음)
   const b = await open(`/results/?center=${encodeURIComponent('<b>x</b>')}`);
-  await loadBoard(b.page);
-  assert.equal(await b.page.locator('[data-scope]').textContent(), '5개 센터 합산');
-  assert.equal(await b.page.locator('[data-scope-link=""]').getAttribute('aria-current'), 'page');
-  assert.ok(!b.log.some((u) => u.includes('center_id=eq.')));
+  await refreshed(b.page);
+  assert.equal(await b.page.locator('.res-top__k').textContent(), '5개 센터 · 역대 누적');
+  assert.equal(await b.page.locator('[data-scope-link="all"]').getAttribute('aria-current'), 'page');
+  assert.ok(!b.log.some((u) => u.includes('<b>')));
   await b.context.close();
+});
+
+test('통합 메인 합격 실적: 영재학교 · 과학고 두 칸(통합 역대 누적, 한 줄 한 번) · 전체 보기 링크 · 다시 읽어 바뀐 숫자만 고침', async () => {
+  const html = await (await fetch(`${BASE}/`)).text();
+  for (const name of REAL_NAMES) assert.ok(!html.includes(name), `실명 "${name}" 이 통합 메인 HTML 에 있음`);
+  const cells = (page) => page.locator('#results .board__stat').evaluateAll((els) => els.map((el) => `${el.querySelector('dt')?.textContent}=${el.querySelector('dd')?.textContent?.replace(/\s+/g, '')}`));
+  for (const width of [360, 1440]) {
+    const { page, errors, context, log } = await open('/', width);
+    await refreshed(page, 'result_entry_totals');
+    assert.deepEqual(await cells(page), ['영재학교=6명', '과학고=4명']);
+    assert.equal(await page.locator('#results [data-empty]').isHidden(), true);
+    assert.equal(await page.locator('#results .board__scope').textContent(), '5개 센터 · 역대 누적');
+    assert.equal(await page.locator('#results a.board__more').getAttribute('href'), '/results/');
+    assert.ok(log.some((u) => u.includes('/result_entry_totals?') && u.includes('scope=eq.all')), '통합 범위 합계만 읽어야 함');
+    await page.locator('#results').screenshot({ path: path.join(SHOTS, `hub-results-${width}.png`) });
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  // 빌드 뒤 줄이 바뀌면 숫자를 고친다
+  const changed = { ...DATA, result_entries: FAKE_RESULT_ENTRIES.filter((e) => e.category !== 'science_hs') };
+  const a = await open('/', 390, { data: changed });
+  await refreshed(a.page, 'result_entry_totals');
+  await a.page.waitForFunction(() => document.querySelector('#results [data-cat="science_hs"] [data-num]')?.textContent?.trim() === '0');
+  assert.deepEqual(await cells(a.page), ['영재학교=6명', '과학고=0명']);
+  await a.context.close();
+  // 다시 읽은 결과 두 칸 모두 0 이면 "준비 중입니다"
+  const none = { ...DATA, result_entries: [] };
+  const b = await open('/', 390, { data: none });
+  await refreshed(b.page, 'result_entry_totals');
+  await b.page.locator('#results [data-empty]:not([hidden])').waitFor();
+  assert.equal(await b.page.locator('#results [data-empty]').textContent(), '준비 중입니다');
+  assert.equal(await b.page.locator('#results [data-stats]').isHidden(), true);
+  await b.context.close();
+  // 표가 없으면(읽기 실패) 빌드 때 숫자 유지
+  const c = await open('/', 390, { data: withoutResultTables(DATA) });
+  await refreshed(c.page, 'result_entry_totals');
+  assert.deepEqual(await cells(c.page), ['영재학교=6명', '과학고=4명']);
+  await c.context.close();
 });
 
 test('설명회 목록: 빌드 때 목록을 먼저 그림(스켈레톤 → 짧은 안내로 아래 줄이 밀리지 않게, 채점 N11)', async () => {
