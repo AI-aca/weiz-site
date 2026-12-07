@@ -1,11 +1,12 @@
 /**
  * 설명회·간담회 짝(일정 events 1건 + 안내 글 posts 1건, 틀 event_notice) — 5단계 화면 ② · ④ · ⑤가 함께 쓰는 서버 호출.
  * 규칙은 DB 가 정한다(supabase/event-notice.sql): 짝은 상태 · 센터가 늘 같고(지연 검사 event_pair_check), 한 요청(= 한 거래)으로
- * 한쪽만 바꾸면 거절된다. 그래서 만들기 · 상태 바꾸기 · 지우기는 DB 함수 3개(security invoker — 부른 사람 권한으로 RLS · 트리거가 판정)로 한다.
+ * 한쪽만 바꾸면 거절된다. 그래서 만들기 · 고치기 · 상태 바꾸기 · 지우기는 DB 함수 4개(security invoker — 부른 사람 권한으로 RLS · 트리거가 판정)로 한다.
  *   만들기       event_notice_create(p_event, p_post, p_status)              → 글 번호
+ *   고치기       event_notice_update(p_post, p_event, p_post_values, p_status, 두 줄 updated_at)   일정 칸 + 글 칸(+ 상태)을 한 거래로(5G, 2026-12-07 운영 DB 적용)
  *   상태 바꾸기  event_notice_set_status(p_post, p_action, p_reason, 두 줄 updated_at)   request · cancel · unpublish · publish · return
  *   지우기       event_notice_delete(p_post)                                  신청이 있으면 거절(내리기를 쓴다)
- * 내용 고치기(상태 그대로)는 두 줄을 각각 updated_at 조건으로 고친다(상태가 그대로라 짝 규칙과 무관).
+ * 고치기가 실패하면(거절 · 충돌 · 제약) 거래 전체가 취소되어 두 줄 모두 그대로다 — 일정만 바뀌는 길이 없다.
  * [마감] / [마감 풀기]는 is_closed 만 보낸다(updated_at 조건). 운영실도 공개 · 확인 대기 일정에서 할 수 있다(5B). 자동 마감은 없다.
  * 신청 수는 count head 조회만 한다(신청자 정보는 읽지 않는다). 취소(canceled)는 세지 않는다.
  */
@@ -27,6 +28,7 @@ export const PAIR_TEXT = {
   commonOwner: '통합 설명회는 원장님만 마감 · 내리기를 할 수 있습니다.',
   centerLocked: '센터는 저장한 뒤 바꿀 수 없습니다(안내 글과 일정이 같은 센터여야 합니다).',
   noFunction: '설명회 함수를 서버에서 찾지 못했습니다. 저장하지 않았습니다. 원장님께 알리세요.',
+  bothKept: '일정과 안내 글 둘 다 저장하지 않았습니다.',
   standalone: '안내 글 없는 일정(옛 방식)',
 } as const;
 
@@ -104,6 +106,43 @@ export async function setPairStatus(
     p_event_updated_at: typeof event.updated_at === 'string' ? event.updated_at : null,
   });
   return error ?? null;
+}
+
+/** 고치기 함수에 보내는 키(supabase/event-notice-update.sql 이 받는 키 — 그 밖의 키는 함수가 무시한다) */
+const UPDATE_EVENT_KEYS = ['kind', 'title', 'event_at', 'ends_at', 'apply_until', 'location', 'target', 'capacity', 'body'] as const;
+const UPDATE_POST_KEYS = ['category', 'title', 'summary', 'body', 'cover_url', 'images', 'attachments', 'pinned', 'consent_confirmed', 'template_data'] as const;
+const pick = (src: AnyRow, keys: readonly string[]): AnyRow => Object.fromEntries(keys.filter((k) => Object.hasOwn(src, k)).map((k) => [k, src[k]]));
+
+/**
+ * 저장된 짝 고치기(5G event_notice_update): 일정 칸 + 안내 글 칸 + 상태(null = 그대로)를 한 번에(한 거래).
+ * 센터 · 상태 칸 · 틀 · 연결은 내용으로 보내지 않는다(센터는 바꾸지 않고, 상태는 p_status 로만). 두 줄의 updated_at 이 읽은 값과 다르면 둘 다 바꾸지 않는다.
+ */
+export async function updatePair(
+  supabase: SupabaseClient,
+  post: AnyRow,
+  event: AnyRow,
+  eventValues: AnyRow,
+  postValues: AnyRow,
+  status: ReviewStatus | null,
+): Promise<SaveError | null> {
+  const { error } = await supabase.rpc('event_notice_update', {
+    p_post: Number(post.id),
+    p_event: pick(eventValues, UPDATE_EVENT_KEYS),
+    p_post_values: pick(postValues, UPDATE_POST_KEYS),
+    p_status: status,
+    p_post_updated_at: typeof post.updated_at === 'string' ? post.updated_at : null,
+    p_event_updated_at: typeof event.updated_at === 'string' ? event.updated_at : null,
+  });
+  return error ?? null;
+}
+
+/**
+ * 고치기 실패 문구. DB 가 답한 거절(코드 있음 — 충돌 P0001 · 권한 42501 · 없음 P0002 · 제약 23514 등)은 거래 전체가 취소된 것이라
+ * 두 줄 모두 그대로임을 앞에 적는다. 서버에 닿지 못한 오류(코드 없음)는 저장 여부를 알 수 없으므로 그 문구만.
+ */
+export function pairUpdateErrorText(error: SaveError | null | undefined, opts: { common?: boolean; isOwner?: boolean } = {}): string {
+  const why = pairErrorText(error, opts);
+  return error?.code && why !== PAIR_TEXT.noFunction ? `${PAIR_TEXT.bothKept} ${why}` : why;
 }
 
 /** 짝 지우기(글 → 일정, 한 거래) */

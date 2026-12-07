@@ -1,14 +1,17 @@
 -- =====================================================================
 -- 글 자동화 5단계 — 묶음 5G. 설명회·간담회 짝(일정 + 안내 글) 고치기를 한 거래로: event_notice_update
 --
--- ** 아직 운영 DB 에 적용하지 않았다(2026-12-07 기준). 적용은 소유자 승인 뒤. **
---   2026-12-07 운영 DB 에서 시험만 했다: supabase/tests/event-notice-update-test.sql(이 묶음 본문 + 시험 48건을 한 거래로, 끝은 되돌림) → 48건 일치.
---   시험 뒤 함수가 남지 않았고 posts · events · inquiries 줄 수가 시험 전과 같음을 읽기 전용 조회로 확인했다.
+-- ** 2026-12-07 운영 DB 적용(소유자 승인). **
+--   적용 뒤 읽기 전용 조회: 함수 1개, security invoker, 실행 권한 authenticated(anon · PUBLIC 없음), posts · events · inquiries 줄 수 그대로.
+--   적용 전 2026-12-07 운영 DB 에서 시험: supabase/tests/event-notice-update-test.sql(이 묶음 본문 + 시험 48건을 한 거래로, 끝은 되돌림) → 48건 일치.
+--   schema.sql 14절 끝에 같은 본문이 있다(src/lib/admin/__tests__/db-rules.test.mjs 가 두 본문이 같은지 본다).
+--   관리자 화면(src/lib/admin/screens/write.ts saveEvent → src/lib/admin/event-pair.ts updatePair)의 저장된 짝 고치기 · 고쳐서 확인 요청 ·
+--   고쳐서 공개가 이 함수 한 번을 부른다. 가짜 응답 시험의 같은 판정: src/lib/admin/__tests__/db-rules.mjs rpcCall.
 --
 -- 왜(독립 채점 docs/quality/2026-12-07-stage5.md 2절 · "다음 재작업" 4):
---   저장된 짝을 고칠 때 화면(src/lib/admin/screens/write.ts saveEvent)이 PATCH events → PATCH posts 를 따로 보낸다(요청 둘 = 거래 둘).
---   글 PATCH 가 실패하면 일정만 새 값으로 남고, event_pair_check 는 상태 · 센터만 보므로 막지 않는다
---   (공개 짝이면 방문자가 새 일정 값과 옛 글 제목 · 본문을 함께 본다).
+--   이 함수 전에는 저장된 짝을 고칠 때 화면이 PATCH events → PATCH posts 를 따로 보냈다(요청 둘 = 거래 둘).
+--   글 PATCH 가 실패하면 일정만 새 값으로 남았고, event_pair_check 는 상태 · 센터만 보므로 막지 않았다
+--   (공개 짝이면 방문자가 새 일정 값과 옛 글 제목 · 본문을 함께 보게 된다).
 --
 -- 전제: supabase/event-notice.sql 5A~5F-2 가 적용된 DB(운영 DB 2026-12-07 적용됨).
 -- 사용법: SQL Editor 에 붙여넣고 Run(begin … commit 한 거래). create or replace 라 다시 실행해도 같은 함수가 된다.
@@ -23,6 +26,7 @@
 --       일정 키: kind, title, event_at, ends_at, apply_until, location, target, capacity, body
 --       글 키:   category, title, summary, body, cover_url, images, attachments, pinned, consent_confirmed, template_data
 --       그 밖의 키(center_id · status · type · template · event_id · updated_at 등)는 무시한다 — 센터 · 틀 · 연결은 바꾸지 않는다.
+--       (지금 화면은 위 키만 골라 보낸다 — event-pair.ts UPDATE_EVENT_KEYS · UPDATE_POST_KEYS)
 --       빈 글자는 event_notice_create 와 같게 null 로 받는다(title 은 그대로 — 빈 제목은 제약이 거절).
 --   * 상태: p_status(draft · pending · published, null = 그대로)를 같은 UPDATE 에서 두 줄에 함께 적는다
 --       → "고치기"(null) · "고쳐서 확인 요청"(pending) · "고쳐서 공개"(published) 가 한 거래. 한쪽만 바뀌는 길이 없다.

@@ -233,3 +233,98 @@ test('inquiries_event_guard(5E) · inquiries_event_kind_check: 비공개 · 다�
   assert.equal(ask('open', 'songdo', 'test')?.code, '23514', '다른 종류에 일정');
   assert.equal(ask(null, 'songdo', 'test'), null);
 });
+
+// ── 5G event_notice_update(2026-12-07 운영 DB 적용): supabase/tests/event-notice-update-test.sql 의 시험을 가짜 규칙으로 다시 ─────────────
+const UPD_SQL = readFileSync(new URL('../../../../supabase/event-notice-update.sql', import.meta.url), 'utf8');
+const SCHEMA_SQL = readFileSync(new URL('../../../../supabase/schema.sql', import.meta.url), 'utf8');
+const CHEONGNA = { id: 'c1', role: 'manager', center_id: 'cheongna' };
+const CONFLICT_TEXT = '다른 곳에서 먼저 바뀌었습니다. 덮어쓰지 않았습니다. 다시 열어 확인하세요.';
+/** SQL 시험의 짝 7개: 1 송도 임시 · 2 송도 확인 대기 · 3 송도 공개 · 4 통합 공개 · 5 통합 임시 · 6 청라 임시 · 7 송도 임시 */
+const seven = () => {
+  const spec = [[1, 'songdo', 'draft'], [2, 'songdo', 'pending'], [3, 'songdo', 'published'], [4, null, 'published'], [5, null, 'draft'], [6, 'cheongna', 'draft'], [7, 'songdo', 'draft']];
+  return {
+    events: spec.map(([n, c, s]) => ev(s, { id: `e${n}`, center_id: c, title: `t6 e${n}`, location: n === 7 ? '2층' : '3층', target: n === 1 ? '중1 학부모' : null, body: n === 1 ? '일정 본문' : null, kind: n === 7 ? 'other' : 'briefing', published_at: s === 'published' ? '2026-12-01T00:00:00Z' : null, updated_at: `ue${n}` })),
+    posts: spec.map(([n, c, s]) => np(s, { id: 906000 + n, center_id: c, title: `t6 글${n}`, summary: n === 1 ? '요약1' : null, body: `본문${n}`, event_id: `e${n}`, template_data: n === 1 ? { topics: ['가'] } : {}, published_at: s === 'published' ? '2026-12-01T00:00:00Z' : null, updated_at: `up${n}` })),
+  };
+};
+const upd = (t, admin, post, e, p, status = null, pAt = null, eAt = null) =>
+  call('event_notice_update', { p_post: post, p_event: e, p_post_values: p, p_status: status, p_post_updated_at: pAt, p_event_updated_at: eAt }, admin, t);
+const pairOf = (t, n) => ({ e: t.events.find((x) => x.id === `e${n}`), p: t.posts.find((x) => x.id === 906000 + n) });
+
+test('5G 고치기: 보낸 키만 · 빈 글자 → null · 센터 키 무시 · 상태는 두 줄 함께(101 · 102 · 119 · 304)', () => {
+  const t = seven();
+  assert.equal(upd(t, MGR, 906001, { title: 't6 e1 고침', location: '4층', capacity: 25, center_id: 'cheongna' }, { title: 't6 글1 고침', summary: '', template_data: { topics: ['나'] } }).error, undefined);
+  let { e, p } = pairOf(t, 1);
+  assert.deepEqual([e.title, e.location, e.capacity, e.target, e.body, e.center_id, p.center_id, e.status, p.status], ['t6 e1 고침', '4층', 25, '중1 학부모', '일정 본문', 'songdo', 'songdo', 'draft', 'draft']);
+  assert.deepEqual([p.title, p.summary, p.body, p.template_data], ['t6 글1 고침', null, '본문1', { topics: ['나'] }]);
+  assert.equal(upd(t, MGR, 906001, { target: '중2 학부모' }, { body: '본문1 고침' }, 'pending', p.updated_at, e.updated_at).error, undefined, '102');
+  ({ e, p } = pairOf(t, 1));
+  assert.deepEqual([e.status, p.status, e.target, p.body], ['pending', 'pending', '중2 학부모', '본문1 고침']);
+  assert.ok(e.requested_at && p.requested_at, '트리거가 요청 시각을 적음');
+  assert.equal(call('event_notice_set_status', { p_post: 906001, p_action: 'cancel' }, MGR, t).error, undefined, '118');
+  assert.equal(upd(t, MGR, 906001, { title: 't6 e1 둘째' }, { title: 't6 글1 둘째' }, 'pending').error, undefined, '119');
+  assert.equal(upd(t, CHEONGNA, 906006, { title: 't6 e6 청라' }, { title: 't6 글6 청라' }, 'pending').error, undefined, '304');
+  assert.deepEqual([pairOf(t, 6).e.status, pairOf(t, 6).p.status], ['pending', 'pending']);
+});
+
+test('5G 고치기 거절: 코드가 SQL 시험과 같고, 거절 뒤 두 줄 모두 그대로(103~117 · 301~303 · 405~409)', () => {
+  const t = seven();
+  const x = { title: 't6 x' };
+  const cases = [
+    [103, MGR, 906002, x, x, null, null, null, '42501'],
+    [104, MGR, 906003, x, x, null, null, null, '42501'],
+    [105, MGR, 906003, x, x, 'published', null, null, '42501'],
+    [106, MGR, 906003, {}, x, null, null, null, '42501'],
+    [107, MGR, 906007, x, x, 'published', null, null, '42501'],
+    [108, MGR, 906005, x, x, null, null, null, 'P0002'],
+    [109, MGR, 906004, x, x, null, null, null, '42501'],
+    [110, MGR, 906007, x, x, null, 'up7', 'stale', 'P0001'],
+    [111, MGR, 906007, x, x, 'pending', 'stale', 'ue7', 'P0001'],
+    [112, MGR, 906007, { title: 't6 x', event_at: '2099-05-15T01:00:00Z', ends_at: '2099-05-15T00:00:00Z' }, x, 'pending', null, null, '23514'],
+    [113, MGR, 906007, { title: 't6 x', location: '5층' }, { title: '' }, 'pending', null, null, '23514'],
+    [114, MGR, 906007, x, { template_data: [1] }, null, null, null, '23514'],
+    [115, MGR, 906007, { kind: 'party' }, x, null, null, null, '23514'],
+    [116, MGR, 906007, {}, {}, 'open', null, null, '22023'],
+    [117, MGR, 999999999, {}, {}, null, null, null, 'P0002'],
+    [301, CHEONGNA, 906007, x, x, null, null, null, 'P0002'],
+    [302, CHEONGNA, 906003, x, x, null, null, null, '42501'],
+    [303, CHEONGNA, 906003, x, x, null, 'up3', 'ue3', '42501'],
+    [405, OWN, 906002, x, x, 'draft', null, null, '23514'],
+    [406, OWN, 906003, x, x, null, 'up3', 'stale', 'P0001'],
+    [407, OWN, 906003, x, x, null, 'stale', 'ue3', 'P0001'],
+    [408, OWN, 906003, { title: 't6 x', event_at: '2099-05-15T01:00:00Z', apply_until: '2099-05-16T01:00:00Z' }, x, null, null, null, '23514'],
+    [409, OWN, 906003, x, { title: '' }, null, null, null, '23514'],
+  ];
+  const before = JSON.stringify(t);
+  for (const [seq, admin, post, e, p, st, pAt, eAt, want] of cases) {
+    assert.equal(upd(t, admin, post, e, p, st, pAt, eAt).error?.code, want, `${seq}`);
+    assert.equal(JSON.stringify(t), before, `${seq}: 거절된 고치기가 줄을 바꿨습니다(한 거래 — 둘 다 그대로여야 함)`);
+  }
+  assert.equal(upd(t, MGR, 906007, { title: 't6 x' }, { title: 't6 x' }, null, 'up7', 'stale').error.message, CONFLICT_TEXT, '충돌 문구는 set_status 와 같다');
+  assert.equal(upd(t, MGR, 906004, x, x).error.message, '일정을 찾을 수 없거나 이 일정을 고칠 권한이 없습니다. 덮어쓰지 않았습니다.');
+  assert.equal(upd(t, MGR, 906003, {}, x).error.message, '공개된 글은 원장님만 고칠 수 있습니다. 운영실은 내리기만 할 수 있습니다.', '글 쪽 트리거 거절 — 일정 쪽은 바뀌지 않음');
+});
+
+test('5G 원장님: 공개 짝 고치기는 처음 공개 시각 그대로 · 확인 대기/통합 짝 고쳐서 공개(401~404)', () => {
+  const t = seven();
+  assert.equal(upd(t, OWN, 906003, { title: 't6 e3 고침', location: '강당' }, { title: 't6 글3 고침', body: '본문3 고침' }, 'published', 'up3', 'ue3').error, undefined, '401');
+  const { e, p } = pairOf(t, 3);
+  assert.deepEqual([e.status, p.status, e.is_visible, e.title, e.location, p.title, p.body, e.published_at, p.published_at], ['published', 'published', true, 't6 e3 고침', '강당', 't6 글3 고침', '본문3 고침', '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z']);
+  assert.equal(upd(t, OWN, 906002, { title: 't6 e2 고침' }, { title: 't6 글2 고침' }, 'published').error, undefined, '402');
+  assert.equal(upd(t, OWN, 906004, { title: 't6 e4 고침' }, { title: 't6 글4 고침' }).error, undefined, '403');
+  assert.equal(upd(t, OWN, 906005, { title: 't6 e5 고침' }, { title: 't6 글5 고침' }, 'published').error, undefined, '404');
+  for (const n of [2, 5]) assert.deepEqual([pairOf(t, n).e.status, pairOf(t, n).p.status], ['published', 'published']);
+  assert.equal(pairCheck(t.posts, t.events), null, '모든 짝: 상태 · 센터 같음(505)');
+});
+
+test('5G 근거: SQL 문구 · 키 · 빈 글자 처리, schema.sql 에 같은 함수 본문(2026-12-07 운영 DB 적용)', () => {
+  for (const m of ['알 수 없는 상태입니다.', '안내 글을 찾을 수 없습니다.', CONFLICT_TEXT, '일정을 찾을 수 없거나 이 일정을 고칠 권한이 없습니다. 덮어쓰지 않았습니다.', '글을 찾을 수 없거나 이 글을 고칠 권한이 없습니다. 덮어쓰지 않았습니다.']) {
+    assert.ok(UPD_SQL.includes(`'${m}'`), `SQL 에 같은 문구가 없습니다: ${m}`);
+  }
+  assert.match(UPD_SQL, /location\s+= case when e \? 'location'\s+then nullif\(e->>'location', ''\)/);
+  assert.match(UPD_SQL, /summary\s+= case when p \? 'summary'\s+then nullif\(p->>'summary', ''\)/);
+  assert.match(UPD_SQL, /body\s+= case when p \? 'body'\s+then coalesce\(p->>'body', ''\)/);
+  const body = (s) => s.slice(s.indexOf('-- ---- 묶음 5G 본문 시작 ----'), s.indexOf('-- ---- 묶음 5G 본문 끝 ----')).replace(/\r/g, '');
+  assert.ok(body(UPD_SQL).length > 1000);
+  assert.equal(body(SCHEMA_SQL), body(UPD_SQL), 'schema.sql 의 5G 본문이 supabase/event-notice-update.sql 과 다릅니다');
+});

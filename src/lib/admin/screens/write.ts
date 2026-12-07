@@ -16,9 +16,10 @@
  * - 돌려보낸 글을 열면 사유가 보이고 "주요 정보"부터 다시 한다. 확인 대기 · 공개 글과 틀 없는 글은 글쓰기 화면이 연다.
  * - 설명회·간담회(5단계, 계획서 Ev5nT8qLw2Rk7Xc 1-J ② · ④): 일정(events) 1건과 안내 글 1건이 짝이다. 2걸음에 일정 칸(종류 · 센터 · 일시 · 끝 시각 ·
  *   신청 마감 · 장소 · 대상 · 정원 · 다루는 내용)을 넣는다. 입력 검사는 DB 제약과 같은 함수(../post-event-input.ts validateEventForm).
- *   저장은 ../event-pair.ts: 새 짝은 event_notice_create, 내용 고치기는 두 줄을 각각 updated_at 조건으로, 상태(확인 요청 · 요청 취소 · 공개 ·
- *   내리기)는 event_notice_set_status, 지우기는 event_notice_delete(원장님만). 이 틀의 글은 역할 · 상태와 관계없이 이 화면이 연다(template-gate.ts writeOpens).
- *   센터는 저장한 뒤 바꾸지 않는다(두 줄을 한 거래로 바꿀 수 없어 짝 규칙이 거절). 기기 보관본에는 일정 입력 값을 틀 자료 옆(event)에 함께 둔다.
+ *   저장은 ../event-pair.ts: 새 짝은 event_notice_create, 저장된 짝의 고치기 · 고쳐서 확인 요청 · 고쳐서 공개는 event_notice_update 한 번(두 줄 + 상태를
+ *   한 거래로 — 실패하면 둘 다 그대로), 상태만 바꾸기(요청 취소 · 내리기)는 event_notice_set_status, 지우기는 event_notice_delete(원장님만).
+ *   이 틀의 글은 역할 · 상태와 관계없이 이 화면이 연다(template-gate.ts writeOpens).
+ *   센터는 저장한 뒤 바꾸지 않는다(고치기 함수도 센터를 바꾸지 않는다). 기기 보관본에는 일정 입력 값을 틀 자료 옆(event)에 함께 둔다.
  * data-write-step · data-template · data-step-nav · data-write-check · data-write-done 로 시험한다(__tests__/write.e2e.mjs, 설명회 event.e2e.mjs).
  */
 import { hideScope, onUnmount, type AdminContext, type Mount } from '../boot';
@@ -54,7 +55,7 @@ import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, ve
 import { DONE_TEXT, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, returnReason, statusOf, statusPayload } from '../review';
 import { updatePostIfSame } from '../save';
-import { PAIR_TEXT, createPair, deletePair, eventPayload, loadEvent, pairErrorText, previewEvent, setPairStatus, updateEventIfSame, type PairAction } from '../event-pair';
+import { PAIR_TEXT, createPair, deletePair, eventPayload, loadEvent, pairErrorText, pairUpdateErrorText, previewEvent, setPairStatus, updatePair } from '../event-pair';
 import {
   EMPTY_EVENT_FORM,
   EVENT_KINDS,
@@ -1595,8 +1596,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   }
 
   /**
-   * 설명회·간담회 저장(../event-pair.ts). 새 짝: event_notice_create(상태까지 한 번에). 저장된 짝: 일정 → 글 순서로 내용을 각각 updated_at 조건으로
-   * 고친 뒤(상태 그대로), 상태가 바뀌면 event_notice_set_status(두 줄의 새 updated_at). 중간에 실패해도 두 줄의 상태는 같게 남는다(방문자에게 한쪽만 보이지 않음).
+   * 설명회·간담회 저장(../event-pair.ts). 새 짝: event_notice_create(상태까지 한 번에). 저장된 짝: event_notice_update(두 줄의 내용 + 상태를
+   * 한 거래로, 두 줄의 읽은 updated_at 조건). 실패하면 두 줄 모두 그대로다(일정만 · 글만 바뀌는 길이 없다). 성공하면 두 줄을 다시 읽는다.
    */
   async function saveEvent(action: 'draft' | 'request' | 'publish' | 'fix-publish'): Promise<Row | null> {
     const next = nextStatus(action) ?? 'draft';
@@ -1643,37 +1644,16 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       eventRow = again.event;
       return afterSave(again.post);
     }
-    // 저장된 짝: 내용(상태 그대로). 센터는 바꾸지 않는다(짝 규칙 — 두 요청 사이에 센터가 어긋남).
-    const eventValues = eventPayload(checked.values, null);
-    delete eventValues.center_id;
-    const e = await updateEventIfSame(ctx.supabase, eventRow ?? {}, eventValues);
-    if (e.error || !e.data) {
-      storeNow();
-      fail(`${pairErrorText(e.error, common)} 쓰던 내용은 이 기기에 남아 있습니다.`);
-      return null;
-    }
-    eventRow = e.data;
-    const p = await updatePostIfSame(ctx.supabase, row, post);
-    if (p.error || !p.data) {
-      storeNow();
-      fail(`일정 칸은 저장했지만 안내 글은 저장하지 못했습니다. ${pairErrorText(p.error, common)} 쓰던 내용은 이 기기에 남아 있습니다.`);
-      return null;
-    }
-    row = p.data as Row;
+    // 저장된 짝: 일정 칸 + 안내 글 칸 + 상태를 event_notice_update 한 번(한 거래). 실패하면 두 줄 모두 그대로다.
+    // 상태: 확인 요청(pending) · 공개(published)로 바뀔 때만 보낸다. 임시저장은 상태 그대로(null — 지금 상태를 바꾸지 않던 동작과 같다).
+    // 센터는 보내지 않는다(함수도 센터를 바꾸지 않는다).
     const from = statusOf(row);
-    const pairAction: PairAction | null = next === from ? null : next === 'pending' ? 'request' : next === 'published' ? 'publish' : null;
-    if (pairAction) {
-      const err = await setPairStatus(ctx.supabase, row, eventRow, pairAction);
-      if (err) {
-        const again = await reloadPair(row.id);
-        if (again) {
-          row = again.post;
-          eventRow = again.event;
-        }
-        storeNow();
-        fail(`내용은 저장했지만 ${ACTION_LABEL[pairAction]}하지 못했습니다. ${pairErrorText(err, common)}`);
-        return null;
-      }
+    const to = next !== from && next !== 'draft' ? next : null;
+    const err = await updatePair(ctx.supabase, row, eventRow ?? {}, eventPayload(checked.values, null), post, to);
+    if (err) {
+      storeNow();
+      fail(`${pairUpdateErrorText(err, common)} 쓰던 내용은 이 기기에 남아 있습니다.`);
+      return null;
     }
     const again = await reloadPair(row.id);
     if (!again) {
