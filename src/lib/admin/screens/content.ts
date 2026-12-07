@@ -7,6 +7,7 @@
 import type { AdminContext, Mount } from '../boot';
 import { formatDateTime } from '../dom';
 import { RESULT_CATEGORY_HINTS } from '../labels';
+import { EVENT_KIND_LABEL, isEventKind } from '../post-event-input';
 import { mountResource, type ResourceConfig, type Row } from '../resource';
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -22,16 +23,25 @@ export const eventsConfig: ResourceConfig = {
     { name: 'title', label: '제목', type: 'text', required: true },
     { name: 'event_at', label: '일시', type: 'datetime', required: true },
     { name: 'location', label: '장소', type: 'text' },
-    { name: 'capacity', label: '정원(명)', type: 'number', min: 0 },
+    { name: 'capacity', label: '정원', type: 'number', min: 1, help: '방문자에게 보이지 않습니다.' },
     { name: 'body', label: '내용', type: 'textarea', rows: 8 },
   ],
   card: (row) => {
     const at = str(row.event_at);
-    const past = at !== '' && new Date(at).getTime() < Date.now();
+    // 지난 판정: 끝 시각(없으면 시작 시각) — 계획서 1-J
+    const last = str(row.ends_at) || at;
+    const past = last !== '' && new Date(last).getTime() < Date.now();
+    const end = str(row.ends_at) ? formatDateTime(str(row.ends_at)).slice(-5) : '';
     return {
       title: str(row.title),
-      badges: [row.center_id === null ? '통합 설명회' : '', past ? '지난 설명회' : ''].filter(Boolean),
-      meta: [formatDateTime(at), str(row.location), num(row.capacity) !== null ? `정원 ${num(row.capacity)}명` : ''],
+      badges: [
+        row.center_id === null ? '통합 설명회' : '',
+        isEventKind(row.kind) && row.kind !== 'briefing' ? EVENT_KIND_LABEL[row.kind] : '',
+        past ? '지난 설명회' : '',
+        row.is_closed === true ? '마감' : '',
+      ].filter(Boolean),
+      // 정원은 신청 수와 함께 "신청 n / 정원 m"으로(screens/events.ts)
+      meta: [`${formatDateTime(at)}${end ? ` – ${end}` : ''}`, str(row.location), str(row.target) ? `대상 ${str(row.target)}` : ''],
     };
   },
   emptyText: '등록된 설명회가 없습니다.',

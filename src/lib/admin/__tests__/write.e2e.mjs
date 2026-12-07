@@ -28,7 +28,7 @@ export const READY = [
   { code: 'class_look', type: 'story', label: '수업 살펴보기', category: '수업 모습' },
   { code: 'study_note', type: 'story', label: '우수 학습노트', category: '행사' },
 ];
-export const SOON = ['event_notice', 'result_news'];
+export const SOON = ['result_news'];
 
 /** 버튼 묶음: 글자 한 줄 · 넘치지 않음 · 화면 안 · 겹치지 않음(admin-mock.e2e.mjs checkButtonRow 와 같은 기준) */
 async function checkButtons(page, selector, label, width) {
@@ -571,18 +571,18 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
   const writes = (log) => log.filter((l) => l.table === 'posts' && l.method !== 'GET' && l.method !== 'HEAD');
 
   await scenario('W1 준비 중 틀: 서버 글 · 기기 보관값 어느 길로도 저장 · 확인 요청 · 공개되지 않음(글 만들기 · 글쓰기 · 확인 대기 화면)', async () => {
-    // 운영실: 설명회·간담회 임시저장 글을 ?id= 로 열면 글쓰기 화면으로 넘어가고, 저장 · 확인 요청 버튼이 없다
+    // 운영실: 실적 소식 임시저장 글을 ?id= 로 열면 글쓰기 화면으로 넘어가고, 저장 · 확인 요청 버튼이 없다(설명회·간담회는 5단계에서 열림 — event.e2e.mjs)
     const page = await newPage(390);
-    const posts = [postRow({ id: 61, title: '[가짜] 설명회 글', template: 'event_notice' })];
+    const posts = [postRow({ id: 61, type: 'story', title: '[가짜] 실적 소식 글', template: 'result_news' })];
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts } });
     await page.goto(`${base}/admin/write/?id=61`);
-    await page.waitForURL(/\/admin\/notices\/#edit-61$/);
+    await page.waitForURL(/\/admin\/stories\/#edit-61$/);
     await page.locator('[data-template-soon]').waitFor();
-    assert.equal(await page.locator('[data-template-soon]').textContent(), '설명회·간담회 틀은 준비 중이라 저장 · 확인 요청 · 공개할 수 없습니다.');
+    assert.equal(await page.locator('[data-template-soon]').textContent(), '실적 소식 틀은 준비 중이라 저장 · 확인 요청 · 공개할 수 없습니다.');
     assert.deepEqual(await page.locator('[data-post-actions] button').allTextContents(), ['미리보기']);
 
     // 기기 보관값을 준비 중 틀로 고쳐 넣고 4걸음(확인 요청)으로: 틀을 버리고 1걸음부터, 서버에 쓰지 않음
-    for (const code of ['event_notice', 'result_news']) {
+    for (const code of SOON) {
       await putDraft(page, `${DRAFT}:${MANAGER.id}:write:new`, draftOf({ template: code, step: 'request', fields: { ...draftOf({}).fields, body: '' } }));
       await page.goto(`${base}/admin/write/?from=notice`);
       await page.locator('[data-write-step="pick"]').waitFor();

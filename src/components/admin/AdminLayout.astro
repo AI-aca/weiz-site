@@ -407,6 +407,31 @@ const { title, active, bare = false } = Astro.props;
     font-weight: 500;
   }
 
+  /*
+   * 본문 바로가기(global.css .skip-link): 위로 밀어 숨기는 방식은 고정 위치라 스크롤한 긴 화면을 한 장으로 찍으면
+   * 화면 중간(스크롤 위치 바로 위)에 띠가 그려진다(확인 화면 캡처에서 일정 표 위에 겹침). 관리자 화면은 문서 맨 위에 붙여(absolute)
+   * 숨김 위치가 늘 문서 위쪽 밖이 되게 한다. 초점을 받으면 같은 transform 해제로 맨 위에 보인다(첫 Tab 은 맨 위에서 누른다).
+   */
+  .skip-link {
+    position: absolute;
+  }
+
+  /* 설명회·간담회 다루는 내용(글 만들기 2걸음): 줄마다 입력 칸 + [빼기] */
+  .adm-topics {
+    margin: 0 0 12px;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 8px;
+  }
+
+  .adm-topic {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+  }
+
   .adm-form__error {
     margin-bottom: 12px;
     padding: 10px 12px;

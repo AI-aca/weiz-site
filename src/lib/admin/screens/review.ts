@@ -12,6 +12,9 @@
  *   실적은 확인 대기 상태·사유 칸이 없어(9단계) [고쳐서 공개] [공개]만 있다.
  * - 처리 뒤 목록으로 돌아가고 메뉴 건수를 다시 센다. 고칠 때는 읽은 뒤 바뀌지 않았을 때만 저장한다(../save.ts).
  * - 점수 · 감점 사유 · AI 문장 표시는 AI 단계(7단계 이후)에서 채운다. 지금은 자리를 만들지 않는다.
+ * - 설명회·간담회 안내 글(5단계): 짝 일정을 함께 읽어 글 미리보기 아래에 일정 값을 보이고, 자동 검사에 일정 글자 칸(제목 · 장소 · 대상)을 더한다.
+ *   [공개] · [돌려보내기]는 event_notice_set_status(두 줄 updated_at 조건 — ../event-pair.ts), [고쳐서 공개]는 글 만들기 화면(?from=review).
+ *   짝 일정 주소(#event-id)로 오면 안내 글(#post-번호)로 넘긴다.
  */
 import type { AdminContext, Mount } from '../boot';
 import { errorText, formatDateTime, h, notice, toast, uid } from '../dom';
@@ -31,10 +34,12 @@ import {
 import { checkFields } from '../resource';
 import { DONE_TEXT, reasonInput as makeReasonInput } from '../review-ui';
 import { updatePostIfSame, updateRowIfSame, type SaveError } from '../save';
-import { CONSENT_LABEL, needsConsent, toPost, type PostType } from '../../posts';
+import { CONSENT_LABEL, needsConsent, toPost, type Post, type PostType } from '../../posts';
 import { TEMPLATES, problemLine, templateBlockText } from '../../post-template';
 import { templateGate } from '../template-gate';
 import { eventsConfig, resultsConfig } from './content';
+import { PAIR_TEXT, loadEvent, pairErrorText, pairPosts, previewEvent, setPairStatus } from '../event-pair';
+import { EVENT_KIND_LABEL, eventCheckTexts, isEventKind, topicsOf, validateEventRow } from '../post-event-input';
 
 type Row = Record<string, unknown> & { id: string | number };
 
@@ -172,6 +177,25 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     return;
   }
   const row = res.data as Row;
+  // 짝 일정이면 안내 글 확인으로(한 줄로 다룬다)
+  if (part === 'event') {
+    const pair = await pairPosts(ctx.supabase, [String(row.id)]);
+    const post = pair.map.get(String(row.id));
+    if (post) {
+      location.replace(`#post-${String(post.id)}`);
+      return;
+    }
+  }
+  // 설명회·간담회 안내 글: 짝 일정
+  let event: Row | null = null;
+  if (part === 'post' && row.template === 'event_notice') {
+    const ev = await loadEvent(ctx.supabase, row.event_id);
+    if (ev.error || !ev.data) {
+      body.append(notice(`일정을 불러오지 못했습니다. ${pairErrorText(ev.error)}`, 'error'), h('p', { class: 'adm-card__actions' }, back));
+      return;
+    }
+    event = ev.data as Row;
+  }
   const waiting = part === 'result' ? row.is_visible !== true : statusOf(row) === 'pending';
 
   // 머리 줄: 상태 · 센터 · 종류(분류) · "운영실 · … 요청"
@@ -187,6 +211,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
       h('span', { class: 'adm-badge' }, KIND_LABEL[kind]),
       part === 'post' && str(row.category) ? h('span', { class: 'adm-badge' }, str(row.category)) : null,
       at ? h('span', {}, part === 'result' ? `${formatDateTime(at)} 입력` : `운영실 · ${formatDateTime(at)} 요청`) : null,
+      event ? h('span', { 'data-pair': '' }, PAIR_TEXT.queue) : null,
     ),
   );
   if (!waiting) {
@@ -197,6 +222,8 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   // 자동 검사(공개 버튼을 누르면 한 번 더 돈다)
   // 검사 칸: 글은 postCheckFields, 일정 · 실적은 그 화면 설정(screens/content.ts)의 글자 칸 — 목록 화면과 같은 목록
   const fields: CheckField[] = part === 'post' ? postCheckFields(toPost(row)) : checkFields(part === 'event' ? eventsConfig : resultsConfig, row);
+  // 짝 일정의 글자 칸(일정 제목은 글 제목과 다를 때만 — 같은 문장을 두 번 세지 않게)
+  if (event) fields.push(...eventCheckTexts(event).filter((f) => f.label !== '일정 제목' || f.text !== str(row.title)));
   const runCheck = (): CheckHit[] => publishCheck(fields, { allowPhones: phones });
   const gate = confirmGate();
   const checkBox = h('section', { class: 'adm-section', tabindex: -1, 'aria-labelledby': 'adm-check-h', 'data-review-check': '' }, h('h2', { id: 'adm-check-h', class: 'adm-h2' }, '자동 검사'), checkList(runCheck()));
@@ -204,8 +231,10 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   // 내용: 글은 미리보기, 일정·실적은 칸 목록
   const main = h('div', { class: 'adm-review__main' });
   if (part === 'post') {
-    const pane = previewPane(toPost(row));
+    // 설명회·간담회: 짝 일정을 함께 넘겨 방문자와 같은 일시 · 장소 · 대상 상자를 그린다(post-event.ts, 정원은 넘기지 않음)
+    const pane = previewPane(event ? ({ ...toPost(row), event: previewEvent(event) } as Post) : toPost(row));
     main.append(pane ?? notice('센터가 정해지지 않은 글이라 미리보기를 열 수 없습니다.', 'error'));
+    if (event) main.append(eventBox(event, row));
   } else {
     const dl = h('dl', { class: 'adm-dl', 'data-review-fields': '' });
     const pairs: [string, string][] =
@@ -302,6 +331,11 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   async function act(action: PostAction): Promise<void> {
     errorBox.hidden = true;
     if (action === 'fix-publish') {
+      // 설명회·간담회 안내 글은 글 만들기 화면(일정 칸이 거기에만 있다)
+      if (event) {
+        location.assign(`/admin/write/?id=${String(row.id)}&from=review`);
+        return;
+      }
       const path = part === 'post' ? ADMIN_LIST[kind as PostType] : part === 'event' ? '/admin/events/' : '/admin/results/';
       location.assign(`${path}?from=review#edit-${row.id}`);
       return;
@@ -327,10 +361,23 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
       if (part === 'post' && needsConsent(str(row.category)) && row.consent_confirmed !== true) {
         return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${CONSENT_LABEL}`);
       }
+      if (event) {
+        const bad = validateEventRow(event)[0];
+        if (bad) return fail(`일정을 고친 뒤 공개하세요: ${bad.message}`);
+      }
       values = part === 'result' ? { is_visible: true } : statusPayload('publish');
     }
     setBusy(true);
     let error: SaveError | null;
+    if (event) {
+      // 짝: 두 줄을 한 거래로(event_notice_set_status). 한쪽만 바꾸면 DB 가 거절한다.
+      const err = await setPairStatus(ctx.supabase, row, event, action === 'return' ? 'return' : 'publish', str(values.return_reason));
+      if (err) return fail(pairErrorText(err, { common: (row.center_id ?? null) === null, isOwner: true }));
+      toast(DONE_TEXT[action]);
+      void refreshNavCount(ctx.supabase);
+      location.hash = '';
+      return;
+    }
     if (part === 'post') error = (await updatePostIfSame(ctx.supabase, row, values)).error;
     else error = await updateRowIfSame(ctx.supabase, TABLE[part], row, values);
     if (error) return fail(errorText(error));
@@ -338,4 +385,30 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     void refreshNavCount(ctx.supabase);
     location.hash = '';
   }
+}
+
+/** 짝 일정 값(설명회·간담회 안내 글 확인). 정원은 관리자에게만 보이는 값이다. */
+function eventBox(event: Row, post: Row): HTMLElement {
+  const dl = h('dl', { class: 'adm-dl', 'data-review-event': '' });
+  const end = str(event.ends_at) ? formatDateTime(str(event.ends_at)).slice(-5) : '';
+  const pairs: [string, string][] = [
+    ['종류', isEventKind(event.kind) ? EVENT_KIND_LABEL[event.kind] : ''],
+    ['일정 제목', str(event.title)],
+    ['일시', `${formatDateTime(str(event.event_at))}${end ? ` – ${end}` : ''}`],
+    ['신청 마감', formatDateTime(str(event.apply_until) || str(event.event_at))],
+    ['장소', str(event.location)],
+    ['대상', str(event.target)],
+    ['정원(관리자만)', typeof event.capacity === 'number' ? String(event.capacity) : ''],
+    ['마감', event.is_closed === true ? '마감함' : '받는 중'],
+  ];
+  for (const [k, v] of pairs) dl.append(h('dt', {}, k), h('dd', {}, v || '—'));
+  const topics = topicsOf(post.template_data);
+  return h(
+    'section',
+    { class: 'adm-section', 'aria-labelledby': 'adm-ev-h' },
+    h('h2', { id: 'adm-ev-h', class: 'adm-h2' }, '함께 공개할 일정'),
+    h('p', { class: 'adm-help' }, PAIR_TEXT.together),
+    dl,
+    topics.length ? h('div', {}, h('p', { class: 'adm-help' }, '다루는 내용'), h('ul', { class: 'adm-check-hits' }, topics.map((t) => h('li', {}, t)))) : null,
+  );
 }

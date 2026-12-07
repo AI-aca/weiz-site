@@ -1,0 +1,185 @@
+/**
+ * 설명회·간담회 짝(일정 events 1건 + 안내 글 posts 1건, 틀 event_notice) — 5단계 화면 ② · ④ · ⑤가 함께 쓰는 서버 호출.
+ * 규칙은 DB 가 정한다(supabase/event-notice.sql): 짝은 상태 · 센터가 늘 같고(지연 검사 event_pair_check), 한 요청(= 한 거래)으로
+ * 한쪽만 바꾸면 거절된다. 그래서 만들기 · 상태 바꾸기 · 지우기는 DB 함수 3개(security invoker — 부른 사람 권한으로 RLS · 트리거가 판정)로 한다.
+ *   만들기       event_notice_create(p_event, p_post, p_status)              → 글 번호
+ *   상태 바꾸기  event_notice_set_status(p_post, p_action, p_reason, 두 줄 updated_at)   request · cancel · unpublish · publish · return
+ *   지우기       event_notice_delete(p_post)                                  신청이 있으면 거절(내리기를 쓴다)
+ * 내용 고치기(상태 그대로)는 두 줄을 각각 updated_at 조건으로 고친다(상태가 그대로라 짝 규칙과 무관).
+ * [마감] / [마감 풀기]는 is_closed 만 보낸다(updated_at 조건). 운영실도 공개 · 확인 대기 일정에서 할 수 있다(5B). 자동 마감은 없다.
+ * 신청 수는 count head 조회만 한다(신청자 정보는 읽지 않는다). 취소(canceled)는 세지 않는다.
+ */
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { errorText } from './dom';
+import { CONFLICT_TEXT, type ReviewStatus } from './review';
+import type { SaveError } from './save';
+import type { EventValues } from './post-event-input';
+import { EVENT_PUBLIC_COLUMNS } from '../post-event';
+
+type AnyRow = Record<string, unknown>;
+
+/** 확인 대기 · 글 화면에 보일 짝 안내 */
+export const PAIR_TEXT = {
+  queue: '일정 1건 함께 공개',
+  together: '안내 글과 일정은 함께 확인 요청 · 공개 · 내리기 합니다.',
+  full: '정원 다 참',
+  fullHelp: '정원이 차도 저절로 닫히지 않습니다. 더 받지 않으려면 [마감]을 누르세요.',
+  commonOwner: '통합 설명회는 원장님만 마감 · 내리기를 할 수 있습니다.',
+  centerLocked: '센터는 저장한 뒤 바꿀 수 없습니다(안내 글과 일정이 같은 센터여야 합니다).',
+  noFunction: '설명회 함수를 서버에서 찾지 못했습니다. 저장하지 않았습니다. 원장님께 알리세요.',
+  standalone: '안내 글 없는 일정(옛 방식)',
+} as const;
+
+export type PairAction = 'request' | 'cancel' | 'unpublish' | 'publish' | 'return';
+
+/**
+ * DB 거절을 화면 문구로. 트리거 · 함수의 한국어 문구(짝 규칙 · 마감 · 권한 · 동시에 고치기 · 신청 있음)는 그대로,
+ * 함수가 없거나(배포 전 DB) 통합 일정 권한(RLS)처럼 영어로 오는 것만 바꾼다.
+ */
+export function pairErrorText(error: SaveError | null | undefined, opts: { common?: boolean; isOwner?: boolean } = {}): string {
+  const msg = error?.message ?? '';
+  if (error?.code === 'PGRST202' || error?.code === '42883' || /could not find the function/i.test(msg)) return PAIR_TEXT.noFunction;
+  if (/[가-힣]/.test(msg)) return msg;
+  if (opts.common && !opts.isOwner && (error?.code === '42501' || /row-level security|permission denied/i.test(msg))) return PAIR_TEXT.commonOwner;
+  if (/posts_event_id_fkey/.test(msg)) return '안내 글이 연결된 일정은 따로 지울 수 없습니다. 안내 글 화면에서 함께 지우세요.';
+  if (/inquiries_event_id_fkey/.test(msg)) return '신청이 있는 설명회·간담회는 지울 수 없습니다. 내리기를 쓰세요.';
+  const check = /check constraint "(events_\w+|posts_event_required)"/.exec(msg)?.[1];
+  if (check) return CHECK_TEXT[check] ?? errorText(error);
+  return errorText(error);
+}
+
+/** DB 제약 이름 → 문구(화면이 먼저 같은 검사를 하므로 보통은 보이지 않는다) */
+const CHECK_TEXT: Record<string, string> = {
+  events_kind_check: '종류를 고르세요.',
+  events_title_len: '제목은 1~200자로 씁니다.',
+  events_location_len: '장소는 100자까지입니다.',
+  events_target_len: '대상은 60자까지입니다.',
+  events_capacity_chk: '정원은 1~10000 사이 정수로 씁니다.',
+  events_ends_chk: '끝 시각은 시작 시각보다 늦어야 합니다.',
+  events_apply_chk: '신청 마감은 시작 시각보다 늦을 수 없습니다.',
+  posts_event_required: '설명회·간담회 안내 글은 일정과 함께 만듭니다.',
+};
+
+/** 일정 표에 보낼 값(event_notice_create 의 p_event · 내용 고치기) */
+export function eventPayload(v: EventValues, centerId: string | null): AnyRow {
+  return {
+    center_id: centerId,
+    kind: v.kind,
+    title: v.title,
+    event_at: v.event_at,
+    ends_at: v.ends_at,
+    apply_until: v.apply_until,
+    location: v.location,
+    target: v.target,
+    capacity: v.capacity,
+  };
+}
+
+/** 짝 만들기: 돌려주는 값 = 글 번호 */
+export async function createPair(
+  supabase: SupabaseClient,
+  event: AnyRow,
+  post: AnyRow,
+  status: ReviewStatus,
+): Promise<{ id: number | null; error: SaveError | null }> {
+  const { data, error } = await supabase.rpc('event_notice_create', { p_event: event, p_post: post, p_status: status });
+  if (error) return { id: null, error };
+  const id = typeof data === 'number' ? data : Number(data);
+  return Number.isInteger(id) && id > 0 ? { id, error: null } : { id: null, error: { message: '만든 글 번호를 받지 못했습니다. 목록에서 확인하세요.' } };
+}
+
+/** 짝 상태 바꾸기: 두 줄의 updated_at 이 읽은 값과 같을 때만(함수가 비교 — 다르면 아무것도 바꾸지 않음) */
+export async function setPairStatus(
+  supabase: SupabaseClient,
+  post: AnyRow,
+  event: AnyRow,
+  action: PairAction,
+  reason = '',
+): Promise<SaveError | null> {
+  const { error } = await supabase.rpc('event_notice_set_status', {
+    p_post: Number(post.id),
+    p_action: action,
+    p_reason: action === 'return' ? reason.trim() : null,
+    p_post_updated_at: typeof post.updated_at === 'string' ? post.updated_at : null,
+    p_event_updated_at: typeof event.updated_at === 'string' ? event.updated_at : null,
+  });
+  return error ?? null;
+}
+
+/** 짝 지우기(글 → 일정, 한 거래) */
+export async function deletePair(supabase: SupabaseClient, postId: number): Promise<SaveError | null> {
+  const { error } = await supabase.rpc('event_notice_delete', { p_post: postId });
+  return error ?? null;
+}
+
+/** 일정 한 줄 고치기: updated_at 이 읽은 값과 같을 때만. 0줄이면 CONFLICT_TEXT. */
+export async function updateEventIfSame(supabase: SupabaseClient, row: AnyRow, values: AnyRow): Promise<{ data: AnyRow | null; error: SaveError | null }> {
+  const base = typeof row.updated_at === 'string' ? row.updated_at : '';
+  let q = supabase.from('events').update(values).eq('id', row.id as string);
+  if (base) q = q.eq('updated_at', base);
+  const res = await q.select('*').maybeSingle();
+  if (res.error) return { data: null, error: res.error };
+  if (!res.data) return { data: null, error: { message: CONFLICT_TEXT } };
+  return { data: res.data as AnyRow, error: null };
+}
+
+/** [마감] / [마감 풀기]: is_closed 만 보낸다(트리거가 마감 시각 · 사람을 적는다) */
+export function setClosed(supabase: SupabaseClient, row: AnyRow, closed: boolean): Promise<{ data: AnyRow | null; error: SaveError | null }> {
+  return updateEventIfSame(supabase, row, { is_closed: closed });
+}
+
+/** 일정 한 줄 읽기 */
+export async function loadEvent(supabase: SupabaseClient, id: unknown): Promise<{ data: AnyRow | null; error: SaveError | null }> {
+  if (typeof id !== 'string' || !id) return { data: null, error: { message: '안내 글에 연결된 일정이 없습니다.' } };
+  const { data, error } = await supabase.from('events').select('*').eq('id', id).maybeSingle();
+  if (error) return { data: null, error };
+  if (!data) return { data: null, error: { message: '연결된 일정을 찾을 수 없습니다. 삭제되었거나 권한이 없습니다.' } };
+  return { data: data as AnyRow, error: null };
+}
+
+/** 일정 번호들 → 연결된 안내 글(id · 상태 · updated_at · 제목). 못 읽으면 빈 표 + 오류. */
+export async function pairPosts(supabase: SupabaseClient, eventIds: string[]): Promise<{ map: Map<string, AnyRow>; error: SaveError | null }> {
+  const map = new Map<string, AnyRow>();
+  if (!eventIds.length) return { map, error: null };
+  const { data, error } = await supabase.from('posts').select('id,event_id,status,updated_at,title,center_id').in('event_id', eventIds);
+  if (error) return { map, error };
+  for (const r of (data ?? []) as AnyRow[]) if (typeof r.event_id === 'string') map.set(r.event_id, r);
+  return { map, error: null };
+}
+
+/** 신청 수(취소 제외) — count head 조회만(신청자 칸은 읽지 않는다). 못 세면 null. */
+export async function applyCount(supabase: SupabaseClient, eventId: string): Promise<number | null> {
+  const { count, error } = await supabase.from('inquiries').select('id', { count: 'exact', head: true }).eq('event_id', eventId).neq('status', 'canceled');
+  return error || count === null ? null : count;
+}
+
+/** "신청 n / 정원 m"(정원이 없으면 "신청 n"). 단위 없이 숫자만(원장님 결정 2026-12-07). */
+export function applyLine(n: number | null, capacity: unknown): string {
+  const cap = typeof capacity === 'number' ? capacity : null;
+  const got = n === null ? '신청 —' : `신청 ${n}`;
+  return cap === null ? got : `${got} / 정원 ${cap}`;
+}
+
+/** 정원 다 참(표시만 — 자동으로 닫지 않는다) */
+export function isFull(n: number | null, capacity: unknown): boolean {
+  return n !== null && typeof capacity === 'number' && n >= capacity;
+}
+
+/** 저장 전 짝 일정의 미리보기 id(아직 events 줄이 없을 때). 미리보기 안 예약 링크에만 쓰인다. */
+export const PREVIEW_EVENT_ID = 'preview';
+
+/**
+ * 관리자 미리보기(editor/preview.ts → 방문자 글 페이지 ?preview=1)에 글과 함께 넘길 짝 일정.
+ * 방문자 칸(post-event.ts EVENT_PUBLIC_COLUMNS)만 골라 넘긴다 — 정원(capacity) · 마감 기록 · 상태는 넘기지 않는다(방문자에게 보이지 않음).
+ * 공개된 모양을 보여 주려고 is_visible 은 true. 마감(is_closed)은 실제 값 그대로(마감한 일정은 방문자에게도 마감으로 보인다).
+ */
+export function previewEvent(src: Readonly<Record<string, unknown>> | null | undefined, extra: { id?: unknown; center_id?: unknown } = {}): Record<string, unknown> | null {
+  if (!src) return null;
+  const all: Record<string, unknown> = { ...src, ...extra };
+  const out: Record<string, unknown> = {};
+  for (const k of EVENT_PUBLIC_COLUMNS.split(',')) out[k] = all[k] ?? null;
+  out.id = out.id ? String(out.id) : PREVIEW_EVENT_ID;
+  out.is_visible = true;
+  out.is_closed = all.is_closed === true;
+  return out;
+}

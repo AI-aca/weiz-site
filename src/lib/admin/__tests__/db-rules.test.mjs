@@ -111,3 +111,62 @@ test('소식지: posts_newsletter_check(달 ⇔ 틀, 그 달 1일 · 센터) · 
   assert.equal(newsletterClash(rows, nl(), 9), null, '자기 자신은 고치기');
   assert.equal(newsletterClash(rows, post('draft', { template: 'general_notice' }), null), null);
 });
+
+// ── 5단계(supabase/event-notice.sql): 5B 마감 · 5C 짝 · 5D 함수 ─────────────────────
+import { pairCheck, rpcCall } from './db-rules.mjs';
+
+const MGR = { id: 'm1', role: 'manager', center_id: 'songdo' };
+const OWN = { id: 'o1', role: 'owner', center_id: null };
+const ev = (status, extra = {}) => ({ id: 'ev-a', center_id: 'songdo', kind: 'briefing', title: '가짜 설명회', event_at: '2099-01-16T01:30:00Z', ends_at: null, apply_until: null, location: null, target: null, capacity: 20, status, is_visible: status === 'published', is_closed: false, closed_at: null, closed_by: null, published_at: status === 'published' ? NOW : null, updated_at: 'u0', ...extra });
+const np = (status, extra = {}) => ({ id: 801, type: 'notice', center_id: 'songdo', title: '가짜 설명회', body: '본문', template: 'event_notice', template_data: { topics: [] }, event_id: 'ev-a', status, published_at: null, updated_at: 'p0', ...extra });
+const tbl = (status) => ({ posts: [np(status)], events: [ev(status)] });
+const call = (fn, args, admin, tables) => rpcCall({ fn, args, admin, tables, now: NOW });
+
+test('5B 마감: 운영실은 공개 · 확인 대기 일정의 is_closed 만 바꿀 수 있고(마감 기록은 트리거), 내용 고치기는 거절 · 자동 마감 없음', () => {
+  for (const st of ['published', 'pending']) {
+    const r = dbWrite({ table: 'events', op: 'UPDATE', admin: MGR, old: ev(st), values: { is_closed: true, closed_by: 'someone' }, now: NOW });
+    assert.equal(code(r), 'ok', st);
+    assert.equal(r.row.status, st);
+    assert.equal(r.row.closed_at, NOW);
+    assert.equal(r.row.closed_by, 'm1', '화면이 보낸 closed_by 는 버린다');
+    assert.equal(code(dbWrite({ table: 'events', op: 'UPDATE', admin: MGR, old: ev(st), values: { title: '고침' }, now: NOW })), '42501', `${st} 고치기`);
+    assert.equal(code(dbWrite({ table: 'events', op: 'UPDATE', admin: MGR, old: ev(st), values: { is_closed: true, title: '고침' }, now: NOW })), '42501', `${st} 마감하며 고치기`);
+  }
+  const open = dbWrite({ table: 'events', op: 'UPDATE', admin: MGR, old: ev('published', { is_closed: true, closed_at: NOW, closed_by: 'm1' }), values: { is_closed: false }, now: NOW });
+  assert.equal(open.row.closed_at, null);
+  // 정원(20)을 넘는 신청 수는 일정 줄을 바꾸지 않는다 — 마감은 누를 때만
+  assert.equal(ev('published').is_closed, false);
+  // 제약(5A)
+  assert.equal(code(dbWrite({ table: 'events', op: 'UPDATE', admin: OWN, old: ev('draft'), values: { apply_until: '2099-01-17T00:00:00Z' }, now: NOW })), '23514');
+  assert.equal(code(dbWrite({ table: 'events', op: 'UPDATE', admin: OWN, old: ev('draft'), values: { ends_at: '2099-01-16T01:00:00Z' }, now: NOW })), '23514');
+  assert.equal(code(dbWrite({ table: 'events', op: 'UPDATE', admin: OWN, old: ev('draft'), values: { capacity: 0 }, now: NOW })), '23514');
+});
+
+test('5C 짝: 한쪽만 상태가 다르면 거절 · 센터가 다르면 거절 · 안내 글만 지우기 거절', () => {
+  assert.equal(pairCheck([np('published')], [ev('draft')])?.code, '23514');
+  assert.equal(pairCheck([np('draft', { center_id: 'cheongna' })], [ev('draft')])?.message, '안내 글과 일정의 센터가 다릅니다.');
+  assert.equal(pairCheck([], [ev('draft')], [np('draft')])?.code, '23503');
+  assert.equal(pairCheck([np('pending')], [ev('pending')]), null);
+});
+
+test('5D 함수: 운영실은 만들기에서 공개 불가 · 확인 요청은 두 줄 함께 · 공개는 원장님만 · 사유 없는 돌려보내기 거절 · 읽은 뒤 바뀌면 아무것도 안 바꿈', () => {
+  const t0 = { posts: [], events: [] };
+  const pub = call('event_notice_create', { p_event: { center_id: 'songdo', title: '가', event_at: '2099-01-16T01:30:00Z' }, p_post: { title: '가', body: '본문' }, p_status: 'published' }, MGR, t0);
+  assert.equal(pub.error?.code, '42501');
+  assert.equal(t0.posts.length + t0.events.length, 0, '거절된 만들기가 줄을 남겼습니다');
+  const ok = call('event_notice_create', { p_event: { center_id: 'songdo', title: '가', event_at: '2099-01-16T01:30:00Z' }, p_post: { title: '가', body: '본문' }, p_status: 'pending' }, MGR, t0);
+  assert.equal(typeof ok.data, 'number');
+  assert.deepEqual([t0.posts[0].status, t0.events[0].status], ['pending', 'pending']);
+
+  const t1 = tbl('pending');
+  assert.equal(call('event_notice_set_status', { p_post: 801, p_action: 'publish' }, MGR, t1).error?.code, '42501', '운영실 공개');
+  assert.equal(call('event_notice_set_status', { p_post: 801, p_action: 'return', p_reason: '' }, OWN, t1).error?.code, '23514', '사유 없는 돌려보내기');
+  assert.equal(call('event_notice_set_status', { p_post: 801, p_action: 'publish', p_post_updated_at: 'p0', p_event_updated_at: 'stale' }, OWN, t1).error?.code, 'P0001');
+  assert.deepEqual([t1.posts[0].status, t1.events[0].status], ['pending', 'pending'], '실패한 함수가 한쪽을 바꿨습니다');
+  assert.equal(call('event_notice_set_status', { p_post: 801, p_action: 'publish', p_post_updated_at: 'p0', p_event_updated_at: 'u0' }, OWN, t1).error, undefined);
+  assert.deepEqual([t1.posts[0].status, t1.events[0].status], ['published', 'published']);
+
+  const t2 = { ...tbl('published'), inquiries: [{ event_id: 'ev-a', center_id: 'songdo' }] };
+  assert.equal(call('event_notice_delete', { p_post: 801 }, OWN, t2).error?.code, '23503');
+  assert.equal(call('event_notice_delete', { p_post: 801 }, OWN, tbl('published')).error, undefined);
+});

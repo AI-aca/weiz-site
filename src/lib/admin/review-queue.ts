@@ -7,11 +7,13 @@
  *     숨긴 줄 = 공개를 기다리는 줄로 본다. 요청 시각 칸이 없어 넣은 시각(created_at)을 쓴다.
  *     누가 넣었는지 적는 칸이 없어 원장님이 숨긴 줄·내린 줄도 함께 나온다.
  * 원장님(통합 관리자)은 RLS 로 5개 센터 전부를 읽는다. 대시보드 건수 · 메뉴 건수 · 확인 대기 목록이 같은 함수를 쓴다.
+ * 5단계: 설명회·간담회 안내 글(틀 event_notice)과 짝인 일정은 한 줄로 센다(글 한 줄 + "일정 1건 함께 공개"). 짝 일정은 일정 줄로 따로 나오지 않는다.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AdminContext } from './boot';
 import { formatDateTime, h } from './dom';
 import { POST_TYPE_LABEL, type PostType } from '../posts';
+import { PAIR_TEXT } from './event-pair';
 
 export type QueueKind = PostType | 'event' | 'result';
 
@@ -36,6 +38,8 @@ export interface QueueItem {
   /** 요청 시각(실적은 넣은 시각) */
   at: string | null;
   href: string;
+  /** 짝 일정이 함께 공개되는 안내 글(설명회·간담회) */
+  pair?: boolean;
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -66,16 +70,20 @@ export interface QueueResult {
 /** 확인 대기 전부(5개 센터). 정렬은 오래된 순. */
 export async function loadQueue(supabase: SupabaseClient): Promise<QueueResult> {
   const [posts, events, results] = await Promise.all([
-    supabase.from('posts').select('id,type,center_id,category,title,requested_at').eq('status', 'pending').order('requested_at', { ascending: true }),
+    supabase.from('posts').select('id,type,center_id,category,title,requested_at,template,event_id').eq('status', 'pending').order('requested_at', { ascending: true }),
     supabase.from('events').select('id,title,center_id,event_at,requested_at').eq('status', 'pending').order('requested_at', { ascending: true }),
     supabase.from('results').select('id,center_id,year,category,school,count,created_at').eq('is_visible', false).order('created_at', { ascending: true }),
   ]);
   const items: QueueItem[] = [];
+  const paired = new Set<string>();
   for (const r of (posts.data ?? []) as Record<string, unknown>[]) {
     const kind = POST_KINDS.includes(r.type as PostType) ? (r.type as PostType) : 'notice';
-    items.push({ kind, id: String(r.id), centerId: str(r.center_id) || null, title: str(r.title) || '(제목 없음)', sub: str(r.category) || null, at: str(r.requested_at) || null, href: reviewHref(kind, String(r.id)) });
+    const pair = r.template === 'event_notice' && typeof r.event_id === 'string';
+    if (pair) paired.add(r.event_id as string);
+    items.push({ kind, id: String(r.id), centerId: str(r.center_id) || null, title: str(r.title) || '(제목 없음)', sub: str(r.category) || (pair ? '설명회·행사' : null), at: str(r.requested_at) || null, href: reviewHref(kind, String(r.id)), pair });
   }
   for (const r of (events.data ?? []) as Record<string, unknown>[]) {
+    if (paired.has(String(r.id))) continue;
     items.push({ kind: 'event', id: String(r.id), centerId: str(r.center_id) || null, title: str(r.title) || '(제목 없음)', sub: str(r.event_at) ? formatDateTime(str(r.event_at)) : null, at: str(r.requested_at) || null, href: reviewHref('event', String(r.id)) });
   }
   for (const r of (results.data ?? []) as Record<string, unknown>[]) {
@@ -94,13 +102,16 @@ const n = (r: { count: number | null; error: unknown }): number | null => (r.err
 
 /** 확인 대기 건수(메뉴 건수). 못 읽으면 null. */
 export async function queueCount(supabase: SupabaseClient): Promise<number | null> {
-  const [p, e, r] = await Promise.all([
+  const [p, e, r, pair] = await Promise.all([
     head(supabase, 'posts').eq('status', 'pending'),
     head(supabase, 'events').eq('status', 'pending'),
     head(supabase, 'results').eq('is_visible', false),
+    head(supabase, 'posts').eq('status', 'pending').eq('template', 'event_notice'),
   ]);
-  const all = [n(p), n(e), n(r)];
-  return all.some((x) => x === null) ? null : all.reduce<number>((s, x) => s + (x ?? 0), 0);
+  const all = [n(p), n(e), n(r), n(pair)];
+  if (all.some((x) => x === null)) return null;
+  // 짝 일정은 안내 글과 한 줄로 센다(짝은 상태가 늘 같다 — DB event_pair_check)
+  return (n(p) ?? 0) + Math.max(0, (n(e) ?? 0) - (n(pair) ?? 0)) + (n(r) ?? 0);
 }
 
 /**
@@ -108,15 +119,19 @@ export async function queueCount(supabase: SupabaseClient): Promise<number | nul
  * 확인 대기 = 글·일정 pending + 숨긴 실적 줄, 돌려보냄 = 글·일정 중 돌려보낸 사유가 남은 임시저장(다시 요청하면 DB 가 사유를 지운다).
  */
 export async function centerReviewCounts(supabase: SupabaseClient, centerId: string): Promise<{ pending: number | null; returned: number | null }> {
-  const [pp, ep, rp, pr, er] = await Promise.all([
+  const [pp, ep, rp, pr, er, ppair, rpair] = await Promise.all([
     head(supabase, 'posts').eq('center_id', centerId).eq('status', 'pending'),
     head(supabase, 'events').eq('center_id', centerId).eq('status', 'pending'),
     head(supabase, 'results').eq('center_id', centerId).eq('is_visible', false),
     head(supabase, 'posts').eq('center_id', centerId).eq('status', 'draft').not('return_reason', 'is', null),
     head(supabase, 'events').eq('center_id', centerId).eq('status', 'draft').not('return_reason', 'is', null),
+    head(supabase, 'posts').eq('center_id', centerId).eq('status', 'pending').eq('template', 'event_notice'),
+    head(supabase, 'posts').eq('center_id', centerId).eq('status', 'draft').eq('template', 'event_notice').not('return_reason', 'is', null),
   ]);
   const sum = (...xs: (number | null)[]) => (xs.some((x) => x === null) ? null : xs.reduce<number>((s, x) => s + (x ?? 0), 0));
-  return { pending: sum(n(pp), n(ep), n(rp)), returned: sum(n(pr), n(er)) };
+  // 짝(안내 글 + 일정)은 한 건으로 센다
+  const less = (a: number | null, b: number | null) => (a === null || b === null ? null : Math.max(0, a - b));
+  return { pending: sum(n(pp), less(n(ep), n(ppair)), n(rp)), returned: sum(n(pr), less(n(er), n(rpair))) };
 }
 
 /** 메뉴의 "확인 대기" 옆 건수를 채운다(원장님만). 처리 뒤 다시 부른다. */
@@ -148,6 +163,7 @@ export function queueCard(item: QueueItem, ctx: AdminContext): HTMLElement {
     ),
     h('p', { class: 'adm-card__title' }, item.title),
     item.kind === 'event' && item.sub ? h('p', { class: 'adm-card__meta' }, item.sub) : null,
+    item.pair ? h('p', { class: 'adm-card__meta', 'data-pair': '' }, PAIR_TEXT.queue) : null,
     meta ? h('p', { class: 'adm-card__meta' }, meta) : null,
     h('div', { class: 'adm-card__actions' }, h('a', { class: 'adm-btn adm-btn--small', href: item.href }, '열어 보기')),
   );

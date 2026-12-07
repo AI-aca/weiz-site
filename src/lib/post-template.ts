@@ -16,7 +16,7 @@
  * 설명회·간담회(event_notice): 일시 · 장소 · 대상 · 종류는 연결된 일정(posts.event_id → events)에서 읽고(값을 두 곳에 두지 않음),
  *   글의 자료는 "다루는 내용" 목록 { topics: 글자 60자 × 0~10 } 뿐이다. 일정 판정 · 표시는 post-event.ts(5단계 화면 ③).
  *   세 그리기 길은 RenderInput.event 로 일정을 넘긴다(빌드: posts-build.ts builtPostEvent, 임시 주소: posts-data.ts fetchPostEvent,
- *   미리보기: 부모 창이 넘긴 글의 event). 입력 화면 연결(data)은 관리자 화면 작업이 바꾼다.
+ *   미리보기: 부모 창이 넘긴 글의 event). 입력은 data 'event_notice' — 일정 칸 검증 src/lib/admin/post-event-input.ts, 입력 화면 src/lib/admin/screens/write.ts.
  * 등록만 한 틀(자료 모양은 뒤 단계): result_news — 이 틀의 글은 지금 글 모양으로 본문만 그린다.
  * 소식지는 운영실 입력 화면(4단계-다, src/lib/admin/editor/newsletter.ts)이 붙어 data 가 'newsletter' 다(글 만들기에서 고를 수 있다).
  * 검증 · 그리기는 data 와 무관하게 틀 코드로 고른다.
@@ -56,9 +56,10 @@ export { TEMPLATE_CODES, isTemplateCode, type TemplateCode };
 
 /**
  * 입력 모양: none = 본문만 쓰는 틀, pending = 입력 화면 준비 중(글 만들기에서 고를 수 없음), class_open = 반 목록,
- * newsletter = 소식지(달 · 주차 · 공휴일 · 일정 · 납부 · 소식 카드, 입력 화면 src/lib/admin/editor/newsletter.ts)
+ * newsletter = 소식지(달 · 주차 · 공휴일 · 일정 · 납부 · 소식 카드, 입력 화면 src/lib/admin/editor/newsletter.ts),
+ * event_notice = 설명회·간담회 안내 글(일정 1건과 짝, 틀 자료 { topics }, 검증 src/lib/admin/post-event-input.ts)
  */
-export type TemplateDataKind = 'none' | 'pending' | 'class_open' | 'newsletter';
+export type TemplateDataKind = 'none' | 'pending' | 'class_open' | 'newsletter' | 'event_notice';
 
 export interface TemplateField {
   key: string;
@@ -104,7 +105,7 @@ export const TEMPLATES: Readonly<Record<TemplateCode, TemplateDef>> = {
   newsletter: { code: 'newsletter', label: '소식지', type: 'notice', categoryLabel: '소식지', data: 'newsletter', fields: [] },
   class_open: { code: 'class_open', label: '학급개설안내', type: 'notice', categoryLabel: '학급 안내', data: 'class_open', fields: CLASS_FIELDS },
   // 설명회·간담회: 분류 자리 "설명회·행사"(시안 event-open). 자료 모양 · 그리기는 아래 validateEventNotice · postBlocks(일정은 post-event.ts)
-  event_notice: { code: 'event_notice', label: '설명회·간담회', type: 'notice', categoryLabel: '설명회·행사', data: 'pending', fields: [] },
+  event_notice: { code: 'event_notice', label: '설명회·간담회', type: 'notice', categoryLabel: '설명회·행사', data: 'event_notice', fields: [] },
   general_notice: { code: 'general_notice', label: '일반 공지', type: 'notice', categoryLabel: null, data: 'none', fields: [] },
   result_news: { code: 'result_news', label: '실적 소식', type: 'story', categoryLabel: null, data: 'pending', fields: [] },
   admission_story: { code: 'admission_story', label: '입시정보', type: 'story', categoryLabel: null, data: 'none', fields: [] },

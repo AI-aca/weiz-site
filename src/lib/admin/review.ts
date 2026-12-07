@@ -40,7 +40,8 @@ export const RULE_TEXT = {
   ownerPublishOnly: '공개는 원장님만 할 수 있습니다. 확인 요청으로 저장하세요.',
   reasonRequired: '돌려보낼 때는 사유를 한 줄 적어 주세요.',
   eventPendingLocked: '확인 대기 중인 일정은 고칠 수 없습니다. 요청을 취소한 뒤 고치세요.',
-  eventPublishedLocked: '공개된 일정은 원장님만 고칠 수 있습니다. 운영실은 내리기만 할 수 있습니다.',
+  // 5단계(event-notice.sql 5B): 운영실은 공개 일정의 마감(is_closed)도 바꿀 수 있다
+  eventPublishedLocked: '공개된 일정은 원장님만 고칠 수 있습니다. 운영실은 내리기와 마감만 할 수 있습니다.',
   eventDeleteLocked: '확인 대기 중이거나 공개된 적이 있는 일정은 원장님만 지울 수 있습니다.',
   resultPublishedLocked: '공개 중인 실적은 원장님만 고칠 수 있습니다. 숨기기만 할 수 있습니다.',
   resultDeleteLocked: '공개 중인 실적은 원장님만 지울 수 있습니다.',
