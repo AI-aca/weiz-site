@@ -239,7 +239,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     ].filter(Boolean);
     const href = published ? postPath({ id: row.id, type, center_id: (row.center_id as string | null) ?? null }) : null;
     // 틀로 만든 임시저장 글(돌려보낸 글 포함)은 글 만들기 화면에서 "주요 정보"부터 다시 한다. 확인 대기 · 공개 글은 지금 글쓰기 화면.
-    const editHref = st === 'draft' && isTemplateCode(row.template) ? `/admin/write/?id=${row.id}` : `#edit-${row.id}`;
+    // 설명회·간담회 안내 글은 상태와 관계없이 글 만들기 화면(일정 칸 · 짝 함수 — template-gate.ts writeOpens)
+    const editHref = (st === 'draft' && isTemplateCode(row.template)) || row.template === 'event_notice' ? `/admin/write/?id=${row.id}` : `#edit-${row.id}`;
     return h(
       'li',
       { class: `adm-card adm-post-card${CARD_CLASS[st]}`, 'data-post-id': String(row.id), 'data-status': st },
@@ -288,7 +289,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
   /** restore 를 주면 기기 보관본으로 칸을 채운다(이어 쓰기). */
   function openEditor(row: Row | null, restore: Draft | null = null): void {
     // 소식지 자료는 글 만들기 화면에만 입력 칸이 있다. 그 화면이 여는 소식지(임시저장 · 원장님은 모든 상태)는 그리로 보낸다(template-gate.ts writeOpens).
-    if (row && row.template === 'newsletter' && writeOpens(row, ctx.isOwner)) {
+    // 설명회·간담회 안내 글도 그 화면으로(글만 따로 바꾸면 DB 짝 규칙이 거절한다)
+    if (row && (row.template === 'newsletter' || row.template === 'event_notice') && writeOpens(row, ctx.isOwner)) {
       const review = new URLSearchParams(location.search).get('from') === 'review';
       location.replace(`/admin/write/?id=${row.id}${review ? '&from=review' : ''}`);
       return;

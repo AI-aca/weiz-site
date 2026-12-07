@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AxeBuilder } from '@axe-core/playwright';
-import { GUARDED, dbWrite, newsletterClash } from './db-rules.mjs';
+import { GUARDED, dbWrite, eventFk, newsletterClash, pairCheck, rpcCall } from './db-rules.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 
@@ -96,6 +96,9 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-header
  * filterState: 읽기(GET)에 걸린 status · is_visible 조건(eq.)으로 줄을 거른다(확인 대기 목록이 처리 뒤 줄어드는지 시험).
  * keepInserts: 새 줄(POST)을 표에 남긴다(다시 읽기 · 유일 색인 시험). 기본은 남기지 않는다(지금 시험들과 같게).
  * 소식지 유일 색인(posts_newsletter_month_uq)은 표의 다른 줄과 비교해 23505 로 거절한다(db-rules.mjs newsletterClash).
+ * 5단계: 짝 규칙(event_pair_check — 한 요청 = 한 거래이므로 쓰기마다 거래 끝 검사)과 외래키(posts.event_id)를 본다.
+ *        DB 함수(/rest/v1/rpc/event_notice_*)는 db-rules.mjs rpcCall 이 표에 바로 반영한다(keepInserts 와 무관 — 함수가 만든 줄은 남는다).
+ *        읽기: id=in.(…) · event_id=eq./in. 조건으로 거른다.
  */
 export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false } = {}) {
   const log = [];
@@ -121,6 +124,13 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     const method = req.method();
     const body = req.postData() ? JSON.parse(req.postData()) : null;
     log.push({ method, table, search: decodeURIComponent(url.search), body });
+
+    // DB 함수(5단계 event_notice_*): 한 거래처럼 — 모두 되거나 하나도 안 됨
+    if (method === 'POST' && url.pathname.includes('/rpc/')) {
+      const r = rpcCall({ fn: table, args: body ?? {}, admin, tables, now: `2026-12-06T0${Math.min(9, ++tick)}:30:00Z` });
+      if (r.error) return route.fulfill({ status: r.error.code === '42501' ? 403 : r.error.code === 'PGRST202' ? 404 : 400, json: { code: r.error.code, message: r.error.message, details: null, hint: null } });
+      return route.fulfill({ json: r.data ?? null });
+    }
 
     if (method === 'HEAD') {
       // counts[표]: 숫자, 또는 조건(주소의 검색 부분)을 받아 건수를 돌려주는 함수(같은 표를 조건별로 셀 때)
@@ -164,6 +174,14 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
         // 유일 색인(소식지: 센터 · 달마다 한 건)
         const clash = table === 'posts' && method !== 'DELETE' ? newsletterClash(list, judged.row, base ? base.id : null) : null;
         if (clash) return route.fulfill({ status: 409, json: { code: clash.code, message: clash.message, details: null, hint: null } });
+        // 짝 규칙(5C, 거래 끝) · 외래키: 이 요청 하나가 끝난 뒤의 표로 본다
+        if (table === 'posts' || table === 'events') {
+          const after = (rows, t) => (t !== table ? rows : method === 'DELETE' ? rows.filter((r) => r !== base) : base ? rows.map((r) => (r === base ? { ...base, ...judged.row } : r)) : [...rows, { id: 'new', ...judged.row }]);
+          const posts = after(tables.posts ?? [], 'posts');
+          const events = after(tables.events ?? [], 'events');
+          const bad = table === 'events' && method === 'DELETE' ? eventFk(posts, base.id) : pairCheck(posts, events, table === 'posts' && method === 'DELETE' ? [base] : []);
+          if (bad) return refuse(bad);
+        }
       }
       // ③ 시험마다 더하는 거절
       const fail = reject ? reject({ table, method, body, row: base }) : null;
@@ -193,7 +211,11 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     else rows = tables[table] ?? [];
 
     const idEq = url.searchParams.get('id')?.replace(/^eq\./, '');
-    if (idEq && table !== 'admins') rows = rows.filter((r) => String(r.id) === idEq);
+    const inList = (v) => (/^in\.\((.*)\)$/.exec(v ?? '')?.[1] ?? null)?.split(',').map((x) => x.replace(/^"|"$/g, ''));
+    if (idEq && table !== 'admins') rows = idEq.startsWith('in.') ? rows.filter((r) => inList(idEq).includes(String(r.id))) : rows.filter((r) => String(r.id) === idEq);
+    const evq = url.searchParams.get('event_id');
+    if (evq?.startsWith('eq.')) rows = rows.filter((r) => String(r.event_id) === evq.slice(3));
+    else if (evq?.startsWith('in.')) rows = rows.filter((r) => inList(evq).includes(String(r.event_id)));
     // 소식지 같은 달 찾기(template=eq.…): 걸린 조건(eq.)으로 거른다. 다른 조회는 지금처럼 거르지 않는다.
     if (url.searchParams.has('template')) {
       for (const col of ['template', 'center_id', 'newsletter_month']) {

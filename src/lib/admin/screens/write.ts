@@ -14,7 +14,12 @@
  * - 확인 요청 · 공개 전 자동 검사는 [공개] 버튼과 같은 검사(../publish-check.ts: 금지 문구 · 개인정보 모양 · 대괄호 글자) + 틀 자료 검증.
  * - 중간에 나가도 이 기기에 자동 보관(../editor/draft.ts)되고 다시 들어오면 그 걸음부터 이어 한다. 서버에는 버튼을 누를 때만 쓴다.
  * - 돌려보낸 글을 열면 사유가 보이고 "주요 정보"부터 다시 한다. 확인 대기 · 공개 글과 틀 없는 글은 글쓰기 화면이 연다.
- * data-write-step · data-template · data-step-nav · data-write-check · data-write-done 로 시험한다(__tests__/write.e2e.mjs).
+ * - 설명회·간담회(5단계, 계획서 Ev5nT8qLw2Rk7Xc 1-J ② · ④): 일정(events) 1건과 안내 글 1건이 짝이다. 2걸음에 일정 칸(종류 · 센터 · 일시 · 끝 시각 ·
+ *   신청 마감 · 장소 · 대상 · 정원 · 다루는 내용)을 넣는다. 입력 검사는 DB 제약과 같은 함수(../../post-event-input.ts validateEventForm).
+ *   저장은 ../event-pair.ts: 새 짝은 event_notice_create, 내용 고치기는 두 줄을 각각 updated_at 조건으로, 상태(확인 요청 · 요청 취소 · 공개 ·
+ *   내리기)는 event_notice_set_status, 지우기는 event_notice_delete(원장님만). 이 틀의 글은 역할 · 상태와 관계없이 이 화면이 연다(template-gate.ts writeOpens).
+ *   센터는 저장한 뒤 바꾸지 않는다(두 줄을 한 거래로 바꿀 수 없어 짝 규칙이 거절). 기기 보관본에는 일정 입력 값을 틀 자료 옆(event)에 함께 둔다.
+ * data-write-step · data-template · data-step-nav · data-write-check · data-write-done 로 시험한다(__tests__/write.e2e.mjs, 설명회 event.e2e.mjs).
  */
 import type { AdminContext, Mount } from '../boot';
 import { errorText, formatDateTime, h, notice, toast, uid } from '../dom';
@@ -49,6 +54,21 @@ import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, ve
 import { DONE_TEXT, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, returnReason, statusOf, statusPayload } from '../review';
 import { updatePostIfSame } from '../save';
+import { PAIR_TEXT, createPair, deletePair, eventPayload, loadEvent, pairErrorText, setPairStatus, updateEventIfSame, type PairAction } from '../event-pair';
+import {
+  EMPTY_EVENT_FORM,
+  EVENT_KINDS,
+  EVENT_KIND_LABEL,
+  EVENT_LIMITS,
+  TOPICS_MAX,
+  TOPIC_MAX,
+  eventCheckTexts,
+  eventFormOf,
+  toEventForm,
+  topicsOf,
+  validateEventForm,
+  type EventForm,
+} from '../../post-event-input';
 
 type Row = Record<string, unknown> & { id: number };
 
@@ -104,6 +124,8 @@ interface WState {
   consent: boolean;
   pinned: boolean;
   templateData: unknown;
+  /** 설명회·간담회 일정 입력 값(그 밖의 틀은 쓰지 않음) */
+  event: EventForm;
   cover: string | null;
   images: PostImage[];
   files: PostFile[];
@@ -153,6 +175,28 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       return;
     }
   }
+  // 설명회·간담회: 짝인 일정 한 줄(../event-pair.ts). 못 읽으면 고칠 수 없으므로 멈춘다.
+  let eventRow: Record<string, unknown> | null = null;
+  if (row && row.template === 'event_notice') {
+    root.append(h('p', { class: 'adm-count', role: 'status' }, '일정을 불러오는 중…'));
+    const ev = await loadEvent(ctx.supabase, row.event_id);
+    root.replaceChildren();
+    if (ev.error || !ev.data) {
+      root.append(notice(`일정을 불러오지 못했습니다. ${pairErrorText(ev.error)}`, 'error'), h('a', { class: 'adm-btn', href: LIST_HREF.notice }, '목록으로'));
+      return;
+    }
+    eventRow = ev.data;
+  }
+  const isEventRow = row !== null && row.template === 'event_notice';
+  /** 기기 보관본과 비교할 서버 기준: 설명회는 글 · 일정 두 줄의 고친 시각 */
+  const stamp = (): string => (row ? (isEventRow ? `${str(row.updated_at)}|${str(eventRow?.updated_at)}` : str(row.updated_at)) : '');
+  /** 보관본을 다시 쓸지(설명회는 일정 입력 값까지 비교 — 보관본의 틀 자료 옆 event) */
+  const offer = (d: Draft): boolean => {
+    if (!row) return Boolean(d.template);
+    if (!isEventRow) return shouldOffer(d, row);
+    const td = row.template_data && typeof row.template_data === 'object' ? (row.template_data as Record<string, unknown>) : {};
+    return shouldOffer(d, { ...row, template_data: { ...td, topics: topicsOf(td), event: eventFormOf(eventRow) } });
+  };
 
   const fromRow = (r: Row): WState => ({
     template: isTemplateCode(r.template) ? r.template : null,
@@ -163,11 +207,17 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     body: str(r.body),
     consent: r.consent_confirmed === true,
     pinned: r.pinned === true,
-    templateData: r.template_data ?? null,
+    templateData: r.template === 'event_notice' ? { topics: topicsOf(r.template_data) } : (r.template_data ?? null),
+    event: r.template === 'event_notice' ? eventFormOf(eventRow) : { ...EMPTY_EVENT_FORM },
     cover: str(r.cover_url) || null,
     images: toImages(r.images),
     files: toFiles(r.attachments),
   });
+  const draftEvent = (d: Draft): { templateData: unknown; event: EventForm } => {
+    if (d.template !== 'event_notice') return { templateData: d.templateData ?? null, event: { ...EMPTY_EVENT_FORM } };
+    const td = d.templateData && typeof d.templateData === 'object' ? (d.templateData as Record<string, unknown>) : {};
+    return { templateData: { topics: topicsOf(td) }, event: toEventForm(td.event) };
+  };
   const fromDraft = (d: Draft): WState => ({
     template: d.template ?? null,
     // 운영실은 기기 보관본에 적힌 센터가 아니라 자기 센터(보관본을 고쳐도 화면이 다른 센터로 보이지 않게)
@@ -178,7 +228,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     body: d.fields.body,
     consent: d.fields.consent,
     pinned: d.fields.pinned,
-    templateData: d.templateData ?? null,
+    ...draftEvent(d),
     cover: d.cover,
     images: d.images,
     files: d.files,
@@ -187,7 +237,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   // ── 처음 상태: 서버 글 → 기기 보관본이 있으면 그것으로 이어 하기
   let state: WState = row
     ? fromRow(row)
-    : { template: null, center_id: isOwner ? ctx.scope : ctx.admin.center_id, title: '', category: '', summary: '', body: '', consent: false, pinned: false, templateData: null, cover: null, images: [], files: [] };
+    : { template: null, center_id: isOwner ? ctx.scope : ctx.admin.center_id, title: '', category: '', summary: '', body: '', consent: false, pinned: false, templateData: null, event: { ...EMPTY_EVENT_FORM }, cover: null, images: [], files: [] };
   let original = { cover: state.cover, images: state.images, files: state.files };
   const fresh = new Set<string>();
   let step: StepKey = row ? 'info' : 'pick';
@@ -215,13 +265,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       state.template = null;
       state.templateData = null;
       step = 'pick';
-    } else if (d && (row ? shouldOffer(d, row) : Boolean(d.template))) {
-      if (row && d.baseUpdatedAt && str(row.updated_at) && str(row.updated_at) !== d.baseUpdatedAt) conflict = d;
+    } else if (d && offer(d)) {
+      if (row && d.baseUpdatedAt && str(row.updated_at) && stamp() !== d.baseUpdatedAt) conflict = d;
       else resume(d);
     }
   }
   // 운영실의 확인 대기 글은 상태 안내(요청 취소)부터. 원장님이 여는 확인 대기 · 공개 소식지는 주요 정보부터 고친다.
+  // 운영실이 여는 공개 설명회·간담회 안내 글도 상태 안내([내리기])부터(고칠 수 없음 — 마감은 설명회 화면).
   if (row && statusOf(row) === 'pending' && !isOwner) step = 'request';
+  if (isEventRow && statusOf(row) === 'published' && !isOwner) step = 'request';
   markNav();
 
   let dirty = resumed !== null;
@@ -244,7 +296,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     return {
       v: 1,
       savedAt: Date.now(),
-      baseUpdatedAt: row ? str(row.updated_at) || null : null,
+      baseUpdatedAt: row ? stamp() || null : null,
       fields: {
         center_id: state.center_id,
         title: state.title,
@@ -255,7 +307,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         consent: state.consent,
       },
       template: state.template,
-      templateData: state.templateData,
+      // 설명회·간담회: 틀 자료(다루는 내용) 옆에 일정 입력 값을 함께 보관한다(서버에는 일정 표로 따로 간다)
+      templateData: isEv() ? { ...(tdata() ?? {}), event: { ...state.event } } : state.templateData,
       cover: state.cover,
       images: state.images,
       files: state.files,
@@ -269,7 +322,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     if (!dirty || !state.template || conflict) return;
     if (row && statusOf(row) !== 'draft' && !fixing()) return;
     const d = collect();
-    const keep = row ? shouldOffer(d, row) : true;
+    const keep = row ? offer(d) : true;
     const ok = keep ? saveDraft(keyNow(), d) : (clearDraft(keyNow()), false);
     storeFailed = keep && !ok;
     autosaveText = ok ? `이 기기에 자동 보관 ${formatDateTime(new Date(d.savedAt).toISOString()).slice(-5)} · 서버에는 저장 전` : '';
@@ -332,6 +385,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     if (!state.template) return null;
     const kind = TEMPLATES[state.template].data;
     if (kind === 'newsletter' && nl) return nl.data();
+    // 설명회·간담회: 다루는 내용만(일정 칸은 events 표 — post-event-input.ts)
+    if (kind === 'event_notice') return { topics: topicsOf(state.templateData).map((x) => x.trim()) };
     if (kind !== 'class_open' && kind !== 'newsletter') return null;
     const v = state.templateData;
     return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -339,6 +394,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
 
   // ── 소식지: 달 · 자동 제목/요약 · 같은 센터 · 같은 달 소식지
   const isNl = () => state.template !== null && TEMPLATES[state.template].data === 'newsletter';
+  /** 설명회·간담회 틀인가 */
+  const isEv = () => state.template === 'event_notice';
   let nl: NewsletterPanel | null = null;
   /** 같은 센터 · 같은 달에 이미 있는 다른 소식지(없으면 null) */
   let existing: Row | null = null;
@@ -424,6 +481,16 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       const data = tdata();
       const gated = templateGate({ template: state.template, template_data: forPreview ? nlPreviewData(data) : data, newsletter_month: `${month}-01` }, lineOf);
       if (!gated.ok) return { message: gated.message, field: 'newsletter', step: 'info' };
+      return null;
+    }
+    if (isEv()) {
+      // 설명회·간담회: DB 제약과 같은 일정 검사(../../post-event-input.ts) — 임시저장도 일정 표에 들어가므로 같은 검사를 거친다
+      const first = validateEventForm(state.event, state.title).problems[0];
+      if (first) return { message: first.message, field: first.field, step: 'info' };
+      if (draftOnly) return null;
+      if (!state.body.trim()) return { message: '본문(안내 문장)을 입력하세요.', field: 'body', step: 'info' };
+      const gated = templateGate({ template: state.template, template_data: tdata() });
+      if (!gated.ok) return { message: gated.message, field: 'topics', step: 'info' };
       return null;
     }
     if (!state.title.trim()) return { message: '제목을 입력하세요.', field: 'title', step: 'info' };
@@ -606,6 +673,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     if (field === 'classes') return classes?.reveal() ?? root.querySelector('[data-class-panel]');
     if (field === 'newsletter') return nl?.reveal() ?? root.querySelector('[data-nl-panel]');
     if (field === 'month') return nl?.monthSelect ?? null;
+    if (field === 'topics') return root.querySelector<HTMLElement>('[data-topic] input') ?? root.querySelector<HTMLElement>('[data-topics-add]');
     return root.querySelector<HTMLElement>(`[data-field="${field}"]`);
   }
 
@@ -706,8 +774,19 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       return drawNewsletterInfo(form, focusField);
     }
 
-    // 센터(원장님만 고른다. 운영실은 자기 센터)
-    if (isOwner) {
+    if (isEv()) form.append(eventKindField());
+    // 센터(원장님만 고른다. 운영실은 자기 센터). 설명회·간담회 짝은 저장한 뒤 센터를 바꾸지 않는다(글 · 일정 두 줄이 같은 센터여야 한다).
+    if (isOwner && isEv() && row) {
+      form.append(
+        h(
+          'div',
+          { class: 'adm-field' },
+          h('span', { class: 'adm-field__label' }, '센터'),
+          h('p', { class: 'adm-input adm-input--static', 'data-ev-center': '' }, state.center_id ? ctx.centerName(state.center_id) : '통합 (5개 센터 공통)'),
+          h('p', { class: 'adm-help' }, PAIR_TEXT.centerLocked),
+        ),
+      );
+    } else if (isOwner) {
       const id = uid('center');
       const sel = h(
         'select',
@@ -720,7 +799,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         state.center_id = sel.value || null;
         changed();
       });
-      form.append(field('센터', id, sel, type === 'notice' ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다.' : null, type === 'story'));
+      const help = isEv()
+        ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다. 통합 설명회의 마감 · 내리기는 원장님만 합니다. 저장한 뒤에는 센터를 바꿀 수 없습니다.'
+        : type === 'notice'
+          ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다.'
+          : null;
+      form.append(field('센터', id, sel, help, type === 'story'));
     }
 
     const titleId = uid('title');
@@ -729,7 +813,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       state.title = title.value;
       changed();
     });
-    form.append(field('제목', titleId, title, null, true));
+    form.append(field('제목', titleId, title, isEv() ? '안내 글과 일정에 같은 제목이 쓰입니다.' : null, true));
+    if (isEv()) form.append(...eventFields(), topicsPanel());
 
     // 분류(센터 이야기) + 동의 확인(내신 우수자)
     const cats = categoriesOf(type);
@@ -764,9 +849,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     // 본문(틀 요소 위에 보이는 글) + 서식 버튼 — 글쓰기 화면과 같은 조각(../editor/body-field.ts)
     const bodyBox = bodyField({
       value: state.body,
-      required: def.data === 'none',
+      required: def.data === 'none' || def.data === 'event_notice',
       rows: 10,
-      help: def.data === 'class_open' ? `반 표 위에 보입니다. ${BODY_HELP}` : undefined,
+      help: def.data === 'class_open' ? `반 표 위에 보입니다. ${BODY_HELP}` : def.data === 'event_notice' ? `안내 문장을 씁니다. 일시 · 장소 · 대상은 위 일정 칸에 넣습니다. ${BODY_HELP}` : undefined,
       onEdit: () => {
         state.body = bodyArea.value;
         changed();
@@ -832,6 +917,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       }
       go(to);
     };
+    // 원장님: 저장된 짝의 내리기 · 지우기(설명회·간담회)
+    const manage = isEv() ? pairManage() : null;
+    if (manage) form.append(manage);
     const buttons = [
       row ? null : btn('이전', 'prev', () => leave('pick')),
       fixing() ? null : btn('임시저장', 'draft', () => void saveDraftToServer()),
@@ -841,6 +929,121 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     mountFooter(form, footer(buttons));
     const target = fieldEl(focusField);
     if (target) target.focus({ preventScroll: true });
+  }
+
+  // ── 2. 주요 정보 — 설명회·간담회 일정 칸(계획서 1-J ②). 검사는 ../../post-event-input.ts(DB 제약과 같은 검사).
+  function eventKindField(): HTMLElement {
+    const id = uid('evkind');
+    const sel = h('select', { id, class: 'adm-input', 'data-field': 'ev_kind' }, EVENT_KINDS.map((k) => h('option', { value: k }, EVENT_KIND_LABEL[k])));
+    sel.value = state.event.kind;
+    sel.addEventListener('change', () => {
+      state.event.kind = sel.value;
+      changed();
+    });
+    return field('종류', id, sel, null, true);
+  }
+
+  function eventFields(): HTMLElement[] {
+    const input = (key: keyof EventForm, fieldKey: string, attrs: Record<string, unknown>) => {
+      const id = uid(fieldKey);
+      const el = h('input', { id, class: 'adm-input', 'data-field': fieldKey, value: state.event[key], ...attrs });
+      el.addEventListener('input', () => {
+        state.event[key] = el.value;
+        changed();
+      });
+      return { id, el };
+    };
+    const at = input('at', 'ev_at', { type: 'datetime-local' });
+    const end = input('end', 'ev_end', { type: 'time' });
+    const apply = input('apply', 'ev_apply', { type: 'date' });
+    const loc = input('location', 'ev_location', { type: 'text', maxlength: EVENT_LIMITS.location });
+    const target = input('target', 'ev_target', { type: 'text', maxlength: EVENT_LIMITS.target, placeholder: '예: 중1~중2 학부모' });
+    const cap = input('capacity', 'ev_capacity', { type: 'number', inputmode: 'numeric', min: EVENT_LIMITS.capacityMin, max: EVENT_LIMITS.capacityMax, step: 1 });
+    return [
+      field('일시', at.id, at.el, '한국 시간 기준', true),
+      field('끝 시각', end.id, end.el, '같은 날 끝나는 시각. 비우면 시작 시각만 보입니다.'),
+      field('신청 마감', apply.id, apply.el, '날짜만 고르면 그날 23:59(한국 시간)까지 받습니다. 행사 당일을 고르면 시작 시각까지 받습니다. 비우면 시작 시각까지 받습니다.'),
+      field('장소', loc.id, loc.el, `${EVENT_LIMITS.location}자까지`),
+      field('대상', target.id, target.el, `${EVENT_LIMITS.target}자까지`),
+      field('정원', cap.id, cap.el, '방문자에게 보이지 않습니다. 설명회 화면에 "신청 n / 정원 m"으로 보입니다. 정원이 차도 저절로 닫히지 않습니다.'),
+    ];
+  }
+
+  /** 다루는 내용(0~10줄, 줄마다 60자) — 틀 자료 template_data.topics */
+  function topicsPanel(): HTMLElement {
+    const list = h('ol', { class: 'adm-topics', 'data-topics': '' });
+    const add = h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-topics-add': '' }, '줄 더하기');
+    const read = (): string[] => [...list.querySelectorAll<HTMLInputElement>('[data-topic] input')].map((x) => x.value);
+    const sync = () => {
+      state.templateData = { topics: read() };
+      add.disabled = read().length >= TOPICS_MAX;
+      changed();
+    };
+    const row = (value: string) => {
+      const id = uid('topic');
+      const inp = h('input', { id, type: 'text', class: 'adm-input', maxlength: TOPIC_MAX, value });
+      inp.addEventListener('input', sync);
+      const li = h(
+        'li',
+        { class: 'adm-topic', 'data-topic': '' },
+        h('label', { class: 'sr-only', for: id }, '다루는 내용 한 줄'),
+        inp,
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'adm-btn adm-btn--small',
+            'data-topic-remove': '',
+            'aria-label': '이 줄 빼기',
+            onclick: () => {
+              li.remove();
+              sync();
+              (list.querySelector<HTMLElement>('[data-topic] input') ?? add).focus();
+            },
+          },
+          '빼기',
+        ),
+      );
+      return li;
+    };
+    for (const t of topicsOf(state.templateData)) list.append(row(t));
+    add.disabled = list.children.length >= TOPICS_MAX;
+    add.addEventListener('click', () => {
+      if (list.children.length >= TOPICS_MAX) return;
+      const li = row('');
+      list.append(li);
+      sync();
+      li.querySelector('input')?.focus();
+    });
+    return h(
+      'fieldset',
+      { class: 'adm-field adm-fieldset', 'data-field': 'topics' },
+      h('legend', {}, '다루는 내용'),
+      h('p', { class: 'adm-help' }, `안내 글 본문 아래 목록으로 보입니다. 한 줄 ${TOPIC_MAX}자, ${TOPICS_MAX}줄까지. 없으면 비워 둡니다.`),
+      list,
+      add,
+    );
+  }
+
+  /** 저장된 짝의 내리기(공개) · 지우기(원장님) — 짝 함수(../event-pair.ts)를 부른다 */
+  function pairManage(): HTMLElement | null {
+    if (!row || !eventRow) return null;
+    const published = statusOf(row) === 'published';
+    const common = (row.center_id ?? null) === null;
+    const canUnpublish = published && (isOwner || !common);
+    if (!canUnpublish && !isOwner) return null;
+    return h(
+      'section',
+      { class: 'adm-section adm-pair-manage', 'aria-labelledby': 'write-pair', 'data-pair-manage': '' },
+      h('h2', { class: 'adm-h2', id: 'write-pair' }, '일정 · 안내 글 함께'),
+      h('p', { class: 'adm-help' }, PAIR_TEXT.together),
+      h(
+        'div',
+        { class: 'adm-card__actions' },
+        canUnpublish ? h('button', { type: 'button', class: 'adm-btn', 'data-action': 'unpublish', onclick: () => void pairStatus('unpublish') }, ACTION_LABEL.unpublish) : null,
+        isOwner ? h('button', { type: 'button', class: 'adm-btn adm-btn--danger', 'data-action': 'delete', onclick: () => void removePair() }, ACTION_LABEL.delete) : null,
+      ),
+    );
   }
 
   // ── 2. 주요 정보 — 소식지(시안 op-newsletter). 제목 · 본문 · 사진 칸 없음(제목 · 요약은 자료에서 만든다).
@@ -990,6 +1193,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         h('p', { class: 'adm-help' }, def.data === 'class_open' ? '반 정보(표) · 사진은 2단계 주요 정보에서 고칩니다.' : '사진은 2단계 주요 정보에서 고칩니다.'),
         h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-goto': 'info', onclick: () => go('info') }, '주요 정보 고치기'),
       ),
+      isEv() ? eventSummary() : null,
     );
     scope.append(h('div', { class: 'adm-write-main' }, pane ?? notice('미리보기를 보려면 센터를 먼저 고르세요.', 'error')), side);
     const wrap = h('div', { 'data-write-step': 'preview' }, scope);
@@ -1012,6 +1216,38 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       window.clearTimeout(refresh);
       delete window.__weizPostPreview;
     };
+  }
+
+  /**
+   * 설명회·간담회 일정 값(미리보기 옆). 방문자 글 페이지의 일시 · 장소 · 대상 상자는 방문자 쪽 공용 그리기(post-event.ts)가 맡는다 —
+   * 연결 지점: 그 그리기가 병합되면 previewPost() 가 넘기는 글에 이 값(eventPreview)을 실어 미리보기 iframe 에서 같은 상자를 그린다.
+   * 그 전에는 이 목록으로 값을 확인한다(정원은 방문자에게 보이지 않는다).
+   */
+  function eventPreview(): { label: string; value: string }[] {
+    const ev = state.event;
+    const v = validateEventForm(ev, state.title).values;
+    const when = (iso: string | null | undefined) => (iso ? formatDateTime(iso) : '');
+    return [
+      { label: '종류', value: EVENT_KIND_LABEL[ev.kind as keyof typeof EVENT_KIND_LABEL] ?? '' },
+      { label: '일시', value: v ? `${when(v.event_at)}${ev.end ? ` – ${ev.end}` : ''}` : '' },
+      { label: '신청 마감', value: v ? when(v.apply_until ?? v.event_at) : '' },
+      { label: '장소', value: ev.location.trim() },
+      { label: '대상', value: ev.target.trim() },
+      { label: '정원(관리자만)', value: ev.capacity.trim() },
+    ];
+  }
+  function eventSummary(): HTMLElement {
+    const dl = h('dl', { class: 'adm-dl', 'data-ev-summary': '' });
+    for (const x of eventPreview()) dl.append(h('dt', {}, x.label), h('dd', {}, x.value || '—'));
+    const topics = topicsOf(state.templateData).filter((t) => t.trim());
+    return h(
+      'section',
+      { class: 'adm-section', 'aria-labelledby': 'write-ev' },
+      h('h2', { class: 'adm-h2', id: 'write-ev' }, '일정'),
+      dl,
+      topics.length ? h('div', {}, h('p', { class: 'adm-help' }, '다루는 내용'), h('ul', { class: 'adm-check-hits' }, topics.map((t) => h('li', {}, t)))) : null,
+      h('p', { class: 'adm-help' }, '일정 값은 2단계 주요 정보에서 고칩니다.'),
+    );
   }
 
   // ── 4. 확인 요청(시안 op-5). 자동 검사 결과 → [확인 요청](원장님은 [공개]).
@@ -1038,7 +1274,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   }
 
   async function runCheck(): Promise<{ hits: CheckHit[]; p: Problem | null }> {
-    const hits = publishCheck(postCheckFields({ ...current(), template_data: tdata() }), { allowPhones: await centerPhones(ctx.supabase) });
+    // 설명회·간담회: 일정의 글자 칸(장소 · 대상)도 같은 자동 검사(일정 제목은 글 제목과 같은 값이라 한 번만 본다)
+    const evFields = isEv() ? eventCheckTexts({ location: state.event.location, target: state.event.target }).filter((f) => f.label !== '일정 제목') : [];
+    const hits = publishCheck([...postCheckFields({ ...current(), template_data: tdata() }), ...evFields], { allowPhones: await centerPhones(ctx.supabase) });
     return { hits, p: problems(true) };
   }
 
@@ -1066,7 +1304,27 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         ),
       );
     }
-    if (p && p.field !== 'classes' && p.field !== 'newsletter') items.push(h('p', { class: 'adm-form__error', 'data-write-problem': '' }, p.message));
+    if (isEv()) {
+      const g = templateGate({ template: state.template, template_data: tdata() });
+      items.push(
+        h(
+          'ul',
+          { class: 'adm-progress adm-progress--more' },
+          h(
+            'li',
+            { 'data-state': g.ok ? 'done' : 'bad', 'data-check-kind': 'template' },
+            h('span', { class: 'adm-progress__ic', 'aria-hidden': 'true' }, g.ok ? '✓' : '!'),
+            h(
+              'div',
+              {},
+              h('p', { class: 'adm-progress__t' }, g.ok ? '다루는 내용 맞음' : `다루는 내용에서 맞지 않는 곳 ${g.problems.length}건`),
+              g.ok ? null : h('ul', { class: 'adm-check-hits' }, g.problems.map((x) => h('li', { 'data-check-hit': '' }, problemLine(x)))),
+            ),
+          ),
+        ),
+      );
+    }
+    if (p && p.field !== 'classes' && p.field !== 'newsletter' && p.field !== 'topics') items.push(h('p', { class: 'adm-form__error', 'data-write-problem': '' }, p.message));
     const blocked = hits.some((x) => x.kind !== 'placeholder') || p !== null;
     report.dataset.writeCheck = blocked ? 'blocked' : hits.length ? 'confirm' : 'ok';
     report.replaceChildren(...items);
@@ -1118,7 +1376,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
             {},
             published
               ? '사이트에 바로 보입니다.'
-              : `원장님이 공개하면 홈페이지 ${POST_TYPE_LABEL[type]}에 올라갑니다. 돌려보내면 사유와 함께 이 글이 임시저장으로 돌아옵니다.`,
+              : isEv()
+                ? `원장님이 공개하면 안내 글은 홈페이지 ${POST_TYPE_LABEL[type]}에, 일정은 설명회 목록에 함께 올라갑니다. 돌려보내면 사유와 함께 둘 다 임시저장으로 돌아옵니다.`
+                : `원장님이 공개하면 홈페이지 ${POST_TYPE_LABEL[type]}에 올라갑니다. 돌려보내면 사유와 함께 이 글이 임시저장으로 돌아옵니다.`,
           ),
         ),
       );
@@ -1143,6 +1403,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     scope.append(
       h('section', { class: 'adm-section', 'aria-labelledby': 'write-sum' }, h('h2', { class: 'adm-h2', id: 'write-sum' }, published ? '공개한 글' : '요청한 글'), summaryCard(!published)),
     );
+    // 설명회·간담회: 공개 짝의 [내리기] · 원장님 [지우기](짝 함수). 마감은 설명회 화면에서.
+    if (isEv()) {
+      const manage = pairManage();
+      if (manage) scope.append(manage);
+      if (published && !isOwner) scope.append(h('p', { class: 'adm-lock-note', role: 'note', 'data-lock-note': '' }, RULE_TEXT.eventPublishedLocked));
+    }
     mountFooter(
       scope,
       footer([
@@ -1199,6 +1465,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       fail(soon);
       return null;
     }
+    if (isEv()) return saveEvent(action);
     const type = typeOf();
     const needs = needsConsent(state.category);
     autoFields();
@@ -1237,7 +1504,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       fail(`${errorText(result.error)} 쓰던 내용은 이 기기에 남아 있습니다.`);
       return null;
     }
-    const saved = result.data as Row;
+    return afterSave(result.data as Row);
+  }
+
+  /** 서버 저장 뒤 공통: 빠진 파일 정리 · 기기 보관본 지움 · 서버 값으로 다시 채움 */
+  async function afterSave(saved: Row): Promise<Row> {
     await cleanupMedia(ctx.supabase, original, state, fresh);
     fresh.clear();
     window.clearTimeout(timer);
@@ -1254,8 +1525,148 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     return saved;
   }
 
+  /** 글 · 일정 두 줄을 다시 읽는다(짝 함수 뒤 — 두 줄의 updated_at 이 바뀐다) */
+  async function reloadPair(id: number): Promise<{ post: Row; event: Record<string, unknown> } | null> {
+    const p = await ctx.supabase.from('posts').select('*').eq('id', id).maybeSingle();
+    if (p.error || !p.data) return null;
+    const e = await loadEvent(ctx.supabase, (p.data as Row).event_id);
+    if (e.error || !e.data) return null;
+    return { post: p.data as Row, event: e.data };
+  }
+
+  /**
+   * 설명회·간담회 저장(../event-pair.ts). 새 짝: event_notice_create(상태까지 한 번에). 저장된 짝: 일정 → 글 순서로 내용을 각각 updated_at 조건으로
+   * 고친 뒤(상태 그대로), 상태가 바뀌면 event_notice_set_status(두 줄의 새 updated_at). 중간에 실패해도 두 줄의 상태는 같게 남는다(방문자에게 한쪽만 보이지 않음).
+   */
+  async function saveEvent(action: 'draft' | 'request' | 'publish' | 'fix-publish'): Promise<Row | null> {
+    const next = nextStatus(action) ?? 'draft';
+    const checked = validateEventForm(state.event, state.title);
+    if (!checked.values) {
+      fail(checked.problems[0]?.message ?? '일정 칸을 확인하세요.', fieldEl(checked.problems[0]?.field));
+      return null;
+    }
+    const common = { common: (row ? (row.center_id ?? null) : state.center_id) === null, isOwner };
+    const post = {
+      ...postPayload({
+        type: 'notice',
+        center_id: row ? ((row.center_id as string | null) ?? null) : state.center_id,
+        category: state.category,
+        title: state.title,
+        summary: state.summary,
+        body: state.body,
+        cover: state.cover,
+        images: state.images,
+        files: state.files,
+        pinned: state.pinned,
+        consent: false,
+        needsConsent: false,
+        status: row ? statusOf(row) : next,
+        template_data: tdata(),
+      }),
+    };
+    if (!row) {
+      const ev = eventPayload(checked.values, state.center_id);
+      const created = await createPair(ctx.supabase, ev, post, next);
+      if (created.error || created.id === null) {
+        storeNow();
+        fail(`${pairErrorText(created.error, common)} 쓰던 내용은 이 기기에 남아 있습니다.`);
+        return null;
+      }
+      const again = await reloadPair(created.id);
+      if (!again) {
+        // 만들기는 끝났다: 같은 글을 두 번 만들지 않게 보관본을 지우고 그 글 주소로 연다
+        clearDraft(writeKey(ctx.admin.id));
+        dirty = false;
+        location.assign(`/admin/write/?id=${created.id}`);
+        return null;
+      }
+      eventRow = again.event;
+      return afterSave(again.post);
+    }
+    // 저장된 짝: 내용(상태 그대로). 센터는 바꾸지 않는다(짝 규칙 — 두 요청 사이에 센터가 어긋남).
+    const eventValues = eventPayload(checked.values, null);
+    delete eventValues.center_id;
+    const e = await updateEventIfSame(ctx.supabase, eventRow ?? {}, eventValues);
+    if (e.error || !e.data) {
+      storeNow();
+      fail(`${pairErrorText(e.error, common)} 쓰던 내용은 이 기기에 남아 있습니다.`);
+      return null;
+    }
+    eventRow = e.data;
+    const p = await updatePostIfSame(ctx.supabase, row, post);
+    if (p.error || !p.data) {
+      storeNow();
+      fail(`일정 칸은 저장했지만 안내 글은 저장하지 못했습니다. ${pairErrorText(p.error, common)} 쓰던 내용은 이 기기에 남아 있습니다.`);
+      return null;
+    }
+    row = p.data as Row;
+    const from = statusOf(row);
+    const pairAction: PairAction | null = next === from ? null : next === 'pending' ? 'request' : next === 'published' ? 'publish' : null;
+    if (pairAction) {
+      const err = await setPairStatus(ctx.supabase, row, eventRow, pairAction);
+      if (err) {
+        const again = await reloadPair(row.id);
+        if (again) {
+          row = again.post;
+          eventRow = again.event;
+        }
+        storeNow();
+        fail(`내용은 저장했지만 ${ACTION_LABEL[pairAction]}하지 못했습니다. ${pairErrorText(err, common)}`);
+        return null;
+      }
+    }
+    const again = await reloadPair(row.id);
+    if (!again) {
+      fail('저장했지만 다시 읽지 못했습니다. 목록에서 다시 여세요.');
+      return null;
+    }
+    eventRow = again.event;
+    return afterSave(again.post);
+  }
+
+  /** 짝 상태만 바꾸기(요청 취소 · 내리기) — event_notice_set_status */
+  async function pairStatus(action: 'cancel' | 'unpublish'): Promise<void> {
+    if (!row || !eventRow) return;
+    if (action === 'unpublish' && !window.confirm('내릴까요? 안내 글과 일정이 함께 방문자 화면에서 빠집니다.')) return;
+    setBusy(true);
+    const err = await setPairStatus(ctx.supabase, row, eventRow, action);
+    const again = await reloadPair(row.id);
+    if (err) {
+      if (again) {
+        row = again.post;
+        eventRow = again.event;
+      }
+      return fail(pairErrorText(err, { common: (row.center_id ?? null) === null, isOwner }));
+    }
+    if (!again) return fail('바꿨지만 다시 읽지 못했습니다. 목록에서 다시 여세요.');
+    row = again.post;
+    eventRow = again.event;
+    state = fromRow(row);
+    afterRequest = false;
+    clearDraft(keyNow());
+    toast(DONE_TEXT[action]);
+    go('info');
+  }
+
+  /** 짝 지우기(원장님) — event_notice_delete. 신청이 있으면 DB 가 거절한다(내리기를 쓴다). */
+  async function removePair(): Promise<void> {
+    if (!row || !isOwner) return;
+    if (!window.confirm('이 안내 글과 일정을 함께 지울까요? 되돌릴 수 없습니다.')) return;
+    setBusy(true);
+    const err = await deletePair(ctx.supabase, row.id);
+    if (err) return fail(pairErrorText(err, { common: (row.center_id ?? null) === null, isOwner }));
+    window.clearTimeout(timer);
+    dirty = false;
+    clearDraft(keyNow());
+    const all = new Set([original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url), ...fresh]);
+    for (const url of all) if (url) await removeMedia(ctx.supabase, url);
+    toast(DONE_TEXT.delete);
+    location.assign(LIST_HREF.notice);
+  }
+
   async function cancel(): Promise<void> {
     if (!row) return;
+    if (isEv()) return pairStatus('cancel');
     setBusy(true);
     const result = await updatePostIfSame(ctx.supabase, row, statusPayload('cancel'));
     if (result.error) return fail(errorText(result.error));

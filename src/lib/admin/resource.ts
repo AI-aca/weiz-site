@@ -77,6 +77,12 @@ export interface ResourceConfig {
   intro?: string;
   /** 확인 흐름: 설명회(status 칸) / 실적(is_visible 잠금). 없으면 예전처럼 저장만. */
   review?: 'events' | 'results';
+  /** 목록 머리의 [새 …] 대신 보낼 곳(설명회: 글 만들기 — 일정과 안내 글을 함께 만든다) */
+  newLink?: { href: string; label: string; note?: string };
+  /** 한 쪽을 읽은 뒤 카드에 쓸 덧붙임 자료를 읽는다(설명회: 짝 안내 글 · 신청 수) */
+  enrich?: (rows: Row[], ctx: AdminContext) => Promise<void>;
+  /** 카드 덧붙임: 줄 · 버튼, editHref 를 주면 [수정] 대신 그 주소로 간다(짝 일정 → 안내 글). reload: 목록 다시 읽기 */
+  cardExtra?: (row: Row, ctx: AdminContext, reload: () => Promise<void>) => { lines?: (HTMLElement | null)[]; actions?: (HTMLElement | null)[]; editHref?: string | null; editLabel?: string };
 }
 
 const DEFAULT_PAGE = 20;
@@ -107,7 +113,9 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
   const toolbar = h(
     'div',
     { class: 'adm-toolbar' },
-    h('button', { type: 'button', class: 'adm-btn adm-btn--primary', onclick: () => openEditor(null) }, `새 ${config.noun}`),
+    config.newLink
+      ? h('a', { class: 'adm-btn adm-btn--primary', href: config.newLink.href, 'data-new-link': '' }, config.newLink.label)
+      : h('button', { type: 'button', class: 'adm-btn adm-btn--primary', onclick: () => openEditor(null) }, `새 ${config.noun}`),
     (config.filters ?? []).map((f) => {
       const id = uid('filter');
       const select = h(
@@ -128,6 +136,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
   );
 
   if (config.intro) body.append(h('p', { class: 'adm-intro' }, config.intro));
+  if (config.newLink?.note) body.append(h('p', { class: 'adm-help', 'data-new-note': '' }, config.newLink.note));
   body.append(toolbar, status, list, more);
   more.addEventListener('click', () => void load(false));
 
@@ -159,6 +168,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       return;
     }
     const page = (data ?? []) as Row[];
+    if (config.enrich) await config.enrich(page, ctx);
     rows = rows.concat(page);
     more.hidden = page.length < pageSize;
     renderList();
@@ -181,11 +191,15 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     if (!ctx.scope) badges.unshift(ctx.centerName(row.center_id as string | null));
     const state = stateOf(row);
     const reason = config.review === 'events' ? returnReason(row) : null;
+    const extra = config.cardExtra?.(row, ctx, () => load(true)) ?? {};
 
     const actions = h(
       'div',
       { class: 'adm-card__actions' },
-      h('button', { type: 'button', class: 'adm-btn', 'data-row-edit': '', onclick: () => openEditor(row) }, state.locked ? '열어 보기' : '수정'),
+      extra.editHref
+        ? h('a', { class: 'adm-btn', 'data-row-edit': '', href: extra.editHref }, extra.editLabel ?? '열기')
+        : h('button', { type: 'button', class: 'adm-btn', 'data-row-edit': '', onclick: () => openEditor(row) }, state.locked ? '열어 보기' : '수정'),
+      ...(extra.actions ?? []),
       state.toggle
         ? h(
             'button',
@@ -209,6 +223,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       (view.meta ?? []).filter(Boolean).map((m) => h('p', { class: 'adm-card__meta' }, m)),
       state.times.length ? h('p', { class: 'adm-card__meta', 'data-row-times': '' }, state.times.join(' · ')) : null,
       reason ? h('p', { class: 'adm-return', 'data-return-reason': '' }, `돌려보낸 사유: ${reason}`) : null,
+      ...(extra.lines ?? []),
       actions,
     );
   }
@@ -634,7 +649,14 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       toast(error ? errorText(error) : '찾을 수 없습니다. 이미 지워졌을 수 있습니다.', 'error');
       return;
     }
-    openEditor(data as Row);
+    const row = data as Row;
+    if (config.enrich) await config.enrich([row], ctx);
+    const href = config.cardExtra?.(row, ctx, () => load(true)).editHref;
+    if (href) {
+      location.replace(href);
+      return;
+    }
+    openEditor(row);
   }
 
   void load(true).then(openFromHash);

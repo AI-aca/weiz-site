@@ -1,0 +1,379 @@
+/**
+ * 설명회·간담회 5단계 화면 ② · ④ · ⑤ 가짜 응답 시험 — 실제 DB 에 쓰지 않는다(도구 mock.mjs, DB 규칙 db-rules.mjs: 5B 마감 · 5C 짝 · 5D 함수).
+ * admin-mock.e2e.mjs 가 같은 미리보기 서버 · 브라우저로 이어서 부른다(CI 의 admin-mock 단계).
+ *
+ *   ② 운영실 입력: 틀 열림 · DB 제약과 같은 화면 검사(신청 마감 ≤ 행사 날짜, 끝 > 시작, 정원 1~10000) · 신청 마감 날짜 → 23:59 / 당일이면 시작 시각 ·
+ *      event_notice_create(상태 pending) · 운영실 공개 버튼 없음 · 설명회 화면 [새 설명회] 없음 · 기기 보관 이어 하기
+ *   ④ 원장님 확인: 확인 대기 한 줄("일정 1건 함께 공개") · 건수 한 번 · 일정 값 · 일정 글자 칸 자동 검사 · [공개]는 함수(PATCH 0건) ·
+ *      사유 없는 돌려보내기 거절 · 동시에 고치기(두 줄 updated_at) · 지우기는 함수
+ *   ⑤ 마감 · 신청 수: "신청 n / 정원 m" · 정원이 차도 자동으로 닫지 않음 · 운영실 공개 일정 [마감](is_closed 만, updated_at 조건) · 고치기 불가 ·
+ *      공개 짝 [내리기]는 함수 · 통합 일정은 원장님에게만 버튼
+ * 캡처: reports/event/*.png
+ */
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
+import { checkBar, request, shot } from './write.e2e.mjs';
+
+const OUT = path.join(ROOT, 'reports', 'event');
+
+export const EV = (o = {}) => ({
+  id: 'ev-a', center_id: 'songdo', kind: 'briefing', title: '가짜 시험 겨울 설명회', event_at: '2099-01-16T01:30:00Z', ends_at: '2099-01-16T03:00:00Z',
+  apply_until: '2099-01-13T14:59:00Z', location: '가짜 시험 3층 강의실', target: '중1~중2 학부모', capacity: 20, body: null, is_visible: false,
+  is_closed: false, closed_at: null, closed_by: null, status: 'draft', published_at: null, requested_at: null, reviewed_at: null, return_reason: null,
+  updated_at: '2026-12-05T00:00:00Z', ...o,
+});
+export const NP = (o = {}) => ({
+  id: 801, type: 'notice', center_id: 'songdo', category: null, title: '가짜 시험 겨울 설명회', summary: null, body: '가짜 시험 안내 문장입니다.',
+  cover_url: null, images: [], attachments: [], pinned: false, consent_confirmed: false, template: 'event_notice',
+  template_data: { topics: ['가짜 시험 영재원 준비'] }, event_id: 'ev-a', status: 'draft', published_at: null, requested_at: null, reviewed_at: null,
+  return_reason: null, created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-05T00:00:00Z', ...o,
+});
+const pair = (status, ev = {}, post = {}) => {
+  const vis = status === 'published';
+  const at = vis ? { published_at: '2026-12-04T00:00:00Z' } : status === 'pending' ? { requested_at: '2026-12-04T00:00:00Z' } : {};
+  return { posts: [NP({ status, ...at, ...post })], events: [EV({ status, is_visible: vis, ...at, ...ev })] };
+};
+const rpcs = (log, fn) => log.filter((l) => l.method === 'POST' && l.table === fn);
+const patches = (log) => log.filter((l) => l.method === 'PATCH');
+const CONFLICT = '다른 곳에서 먼저 바뀌었습니다. 덮어쓰지 않았습니다. 다시 열어 확인하세요.';
+
+async function fillEvent(page, v) {
+  if (v.kind) await page.locator('[data-field="ev_kind"]').selectOption(v.kind);
+  if (v.title !== undefined) await page.locator('[data-field="title"]').fill(v.title);
+  if (v.at !== undefined) await page.locator('[data-field="ev_at"]').fill(v.at);
+  if (v.end !== undefined) await page.locator('[data-field="ev_end"]').fill(v.end);
+  if (v.apply !== undefined) await page.locator('[data-field="ev_apply"]').fill(v.apply);
+  if (v.location !== undefined) await page.locator('[data-field="ev_location"]').fill(v.location);
+  if (v.target !== undefined) await page.locator('[data-field="ev_target"]').fill(v.target);
+  if (v.capacity !== undefined) await page.locator('[data-field="ev_capacity"]').fill(v.capacity);
+}
+const next = (page) => page.locator('[data-post-actions] [data-action="next"]').click();
+const errorText = (page) => page.locator('[data-post-error]:not([hidden])').textContent();
+
+export async function eventScenarios({ scenario, newPage, ref, base }) {
+  await mkdir(OUT, { recursive: true });
+
+  for (const width of [360, 1440]) {
+    await scenario(`설명회 ② 운영실 입력 ${width}px: 틀 열림 · DB 제약과 같은 검사 · 신청 마감 23:59 · event_notice_create(확인 대기) · 공개 버튼 없음`, async () => {
+      const page = await newPage(width);
+      const tables = { posts: [], events: [] };
+      const log = await mock(page, ref, { admin: MANAGER, tables });
+      await page.goto(`${base}/admin/write/?from=notice`);
+      const tpl = page.locator('[data-template="event_notice"]');
+      assert.equal(await tpl.getAttribute('data-ready'), 'true', '설명회·간담회 틀이 아직 준비 중입니다');
+      assert.equal(await tpl.isDisabled(), false);
+      await tpl.click();
+      await next(page);
+      await page.locator('[data-write-step="info"]').waitFor();
+      // 종류 이름(원장님 결정: 그 밖의 행사 → "행사")
+      assert.deepEqual(await page.locator('[data-field="ev_kind"] option').allTextContents(), ['설명회', '간담회', '행사']);
+      assert.equal(await page.locator('[data-field="center_id"]').count(), 0, '운영실에게 센터 고르기가 보입니다');
+
+      // DB 제약과 같은 검사: 서버 요청 없이 화면에서 먼저 막는다
+      await fillEvent(page, { title: '가짜 시험 봄 설명회', at: '2099-03-02T14:30', end: '14:00' });
+      await next(page);
+      assert.equal(await errorText(page), '끝 시각은 시작 시각보다 늦어야 합니다.');
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'ev_end');
+      await fillEvent(page, { end: '16:00', apply: '2099-03-03' });
+      await next(page);
+      assert.equal(await errorText(page), '신청 마감은 행사 날짜보다 늦을 수 없습니다.');
+      await fillEvent(page, { apply: '2099-02-27', capacity: '0' });
+      await page.locator('[data-post-actions] [data-action="draft"]').click();
+      assert.match(await errorText(page), /정원은 1~10000 사이 정수로/);
+      assert.equal(rpcs(log, 'event_notice_create').length, 0, '검사에 걸렸는데 저장 요청이 갔습니다');
+
+      await fillEvent(page, { capacity: '20', location: '가짜 시험 3층 강의실', target: '중1~중2 학부모' });
+      await page.locator('[data-topics-add]').click();
+      await page.locator('[data-topic] input').first().fill('가짜 시험 영재원 선발 과정');
+      await page.locator('[data-topics-add]').click();
+      await page.locator('[data-topic] input').nth(1).fill('가짜 시험 학습 계획');
+      // 본문 없이 다음 → 본문 필수(본문 칸이 있는 정보 걸음에서 막는다)
+      await next(page);
+      assert.equal(await page.locator('[data-write-step="info"]').count(), 1);
+      assert.match(await errorText(page), /본문\(안내 문장\)을 입력하세요/);
+      await page.locator('[data-write-step="info"] textarea[data-field="body"]').fill('가짜 시험 안내 문장입니다.');
+      await checkScreen(page, `설명회 입력 ${width}`, width);
+      await checkBar(page, `설명회 입력 ${width}`, width, 844);
+      await shot(page, `write-info-${width}.png`);
+      await next(page);
+      await page.locator('[data-write-step="preview"]').waitFor();
+      assert.match(await page.locator('[data-ev-summary]').textContent(), /2099\. 03\. 02\. 14:30 – 16:00/);
+      await checkScreen(page, `설명회 미리보기 ${width}`, width);
+      await shot(page, `write-preview-${width}.png`);
+      await next(page);
+      await page.locator('[data-write-step="request"]').waitFor();
+      // 운영실: 마지막 버튼은 [확인 요청] — [공개] 없음
+      assert.deepEqual(await page.locator('[data-post-actions] button').allTextContents(), ['이전', '임시저장', '확인 요청']);
+      await shot(page, `write-request-${width}.png`);
+      await request(page);
+      const created = rpcs(log, 'event_notice_create');
+      assert.equal(created.length, 1);
+      assert.equal(created[0].body.p_status, 'pending');
+      assert.deepEqual(created[0].body.p_event, {
+        center_id: 'songdo', kind: 'briefing', title: '가짜 시험 봄 설명회', event_at: '2099-03-02T05:30:00.000Z', ends_at: '2099-03-02T07:00:00.000Z',
+        apply_until: '2099-02-27T14:59:00.000Z', location: '가짜 시험 3층 강의실', target: '중1~중2 학부모', capacity: 20,
+      });
+      assert.deepEqual(created[0].body.p_post.template_data, { topics: ['가짜 시험 영재원 선발 과정', '가짜 시험 학습 계획'] });
+      assert.equal(patches(log).length, 0, '만들기에 고치기 요청이 섞였습니다');
+      assert.equal(tables.events[0].status, 'pending');
+      assert.equal(tables.posts[0].status, 'pending');
+      assert.equal(tables.posts[0].event_id, tables.events[0].id);
+      await page.locator('[data-write-done="pending"]').waitFor();
+      await shot(page, `write-done-${width}.png`);
+    });
+  }
+
+  await scenario('설명회 ② 신청 마감: 행사 당일을 고르면 시작 시각, 비우면 null · 임시저장(draft) · 기기 보관 뒤 이어 하기', async () => {
+    const page = await newPage(390);
+    const tables = { posts: [], events: [] };
+    const log = await mock(page, ref, { admin: MANAGER, tables });
+    await page.goto(`${base}/admin/write/?from=notice`);
+    await page.locator('[data-template="event_notice"]').click();
+    await next(page);
+    await fillEvent(page, { kind: 'other', title: '가짜 시험 행사', at: '2099-05-15T10:30', apply: '2099-05-15', location: '가짜 시험 강당' });
+    // 자동 보관(0.6초) 뒤 다시 열면 일정 칸까지 이어 한다
+    await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.includes(':write:new')));
+    await page.reload();
+    await page.locator('[data-resume]').waitFor();
+    assert.equal(await page.locator('[data-field="ev_location"]').inputValue(), '가짜 시험 강당');
+    assert.equal(await page.locator('[data-field="ev_kind"]').inputValue(), 'other');
+    await page.locator('[data-post-actions] [data-action="draft"]').click();
+    await page.getByText('임시저장했습니다', { exact: false }).waitFor();
+    const body = rpcs(log, 'event_notice_create')[0].body;
+    assert.equal(body.p_status, 'draft');
+    assert.equal(body.p_event.apply_until, '2099-05-15T01:30:00.000Z', '당일 신청 마감은 시작 시각');
+    assert.equal(body.p_event.kind, 'other');
+    assert.equal(body.p_event.ends_at, null);
+    // 저장된 짝 고치기: 두 줄 각각 updated_at 조건(동시에 고치기 보호)
+    await page.locator('[data-field="ev_apply"]').fill('');
+    await page.locator('[data-post-actions] [data-action="draft"]').click();
+    await page.waitForFunction(() => document.querySelector('[data-admin-toast]')?.textContent?.includes('임시저장'));
+    await page.waitForFunction(() => !document.querySelector('[data-post-actions] [data-action="draft"]')?.disabled);
+    const ps = patches(log);
+    const evPatch = ps.find((l) => l.table === 'events');
+    const postPatch = ps.find((l) => l.table === 'posts');
+    assert.ok(evPatch && evPatch.search.includes('updated_at=eq.'), `일정 고치기에 updated_at 조건이 없습니다: ${evPatch?.search}`);
+    assert.ok(postPatch && postPatch.search.includes('updated_at=eq.'), '글 고치기에 updated_at 조건이 없습니다');
+    assert.equal(evPatch.body.apply_until, null);
+    assert.equal('center_id' in evPatch.body, false, '저장된 짝의 센터를 보냈습니다');
+    assert.equal('status' in evPatch.body, false, '일정 고치기에 상태를 보냈습니다');
+  });
+
+  await scenario('설명회 ② 설명회 화면: [새 설명회] 대화상자 없음 → 글 만들기 · 짝 일정은 [안내 글 열기]', async () => {
+    const page = await newPage(360);
+    const t = pair('draft');
+    await mock(page, ref, { admin: MANAGER, tables: t });
+    await page.goto(`${base}/admin/events/`);
+    await page.locator('[data-apply]').first().waitFor();
+    assert.equal(await page.getByRole('button', { name: '새 설명회' }).count(), 0);
+    assert.equal(await page.locator('[data-new-link]').getAttribute('href'), '/admin/write/?from=notice');
+    assert.equal(await page.locator('.adm-card [data-row-edit]').getAttribute('href'), '/admin/write/?id=801');
+    assert.equal(await page.locator('[data-standalone]').count(), 0);
+  });
+
+  for (const width of [360, 1440]) {
+    await scenario(`설명회 ⑤ 신청 수 ${width}px: "신청 n / 정원 m" · 정원이 차도 자동으로 닫지 않음 · 운영실 공개 일정 [마감](is_closed 만 · updated_at 조건)`, async () => {
+      const page = await newPage(width);
+      const t = pair('published');
+      // 신청 20건(취소 제외 조건으로 센다) — 정원 20
+      const log = await mock(page, ref, { admin: MANAGER, tables: t, counts: { inquiries: (s) => (s.includes('event_id=eq.ev-a') && s.includes('status=neq.canceled') ? 20 : 99) } });
+      await page.goto(`${base}/admin/events/`);
+      const card = page.locator('.adm-card').first();
+      await card.locator('[data-apply-count="20"]').waitFor();
+      assert.equal(await card.locator('[data-apply-count]').textContent(), '신청 20 / 정원 20');
+      assert.equal(await card.locator('[data-full]').textContent(), '정원 다 참');
+      await card.locator('[data-full-help]').waitFor();
+      // 신청 수는 count head 조회만(신청자 칸을 읽지 않는다)
+      assert.equal(log.filter((l) => l.table === 'inquiries' && l.method !== 'HEAD').length, 0, '신청자 줄을 읽었습니다');
+      // 자동으로 닫지 않음: 화면을 연 것만으로 쓰기 없음
+      assert.equal(patches(log).length, 0, '정원이 찼다고 저절로 닫았습니다');
+      assert.equal(t.events[0].is_closed, false);
+      await checkScreen(page, `설명회 목록(신청 수) ${width}`, width);
+      await page.screenshot({ path: path.join(OUT, `events-list-${width}.png`), fullPage: true });
+      // [마감]
+      await card.locator('[data-row-action="close"]').click();
+      await page.getByText('마감했습니다', { exact: false }).waitFor();
+      const p = patches(log)[0];
+      assert.deepEqual(p.body, { is_closed: true });
+      assert.ok(p.search.includes('updated_at=eq.2026-12-05T00:00:00Z'), p.search);
+      assert.equal(t.events[0].is_closed, true);
+      assert.equal(t.events[0].status, 'published', '마감이 공개 상태를 바꿨습니다');
+      assert.equal(t.events[0].closed_by, MANAGER.id, '마감한 사람은 트리거가 적는다');
+      await page.locator('.adm-card').first().locator('[data-row-action="reopen"]').waitFor();
+      await page.screenshot({ path: path.join(OUT, `events-closed-${width}.png`), fullPage: true });
+      // [마감 풀기]
+      await page.locator('.adm-card').first().locator('[data-row-action="reopen"]').click();
+      await page.getByText('마감을 풀었습니다', { exact: false }).waitFor();
+      assert.equal(t.events[0].is_closed, false);
+    });
+  }
+
+  await scenario('설명회 ⑤ 운영실: 공개 짝은 고칠 수 없음(글 만들기 화면은 상태 안내 · [내리기]) · [내리기]는 함수 · 직접 고치기는 DB 거절', async () => {
+    const page = await newPage(360);
+    const t = pair('published');
+    const log = await mock(page, ref, { admin: MANAGER, tables: t });
+    await page.goto(`${base}/admin/write/?id=801`);
+    await page.locator('[data-write-done], [data-write-step="request"]').first().waitFor();
+    assert.equal(await page.locator('[data-write-step="info"]').count(), 0, '운영실에게 공개 짝의 입력 칸이 열렸습니다');
+    assert.equal(await page.locator('[data-lock-note]').textContent(), '공개된 일정은 원장님만 고칠 수 있습니다. 운영실은 내리기와 마감만 할 수 있습니다.');
+    await checkScreen(page, '설명회 공개 짝(운영실)', 360);
+    await page.screenshot({ path: path.join(OUT, 'manager-published-360.png'), fullPage: true });
+    // 공개 일정 고치기를 직접 보내면 DB 가 거절한다 — db-rules.test.mjs(5B) 가 본다. 화면에는 그 길이 없다.
+    await page.locator('[data-action="unpublish"]').click();
+    await page.getByText('내렸습니다', { exact: false }).waitFor();
+    const call = rpcs(log, 'event_notice_set_status')[0];
+    assert.equal(call.body.p_action, 'unpublish');
+    assert.equal(call.body.p_post_updated_at, '2026-12-05T00:00:00Z');
+    assert.equal(call.body.p_event_updated_at, '2026-12-05T00:00:00Z');
+    assert.equal(patches(log).length, 0, '내리기가 한쪽씩 고치기로 갔습니다');
+    assert.equal(t.posts[0].status, 'draft');
+    assert.equal(t.events[0].status, 'draft');
+  });
+
+  await scenario('설명회 ⑤ 통합 일정: 원장님에게만 [마감] · 운영실 목록에는 나오지 않음(자기 센터만)', async () => {
+    const owner = await newPage(390);
+    const t = pair('published', { center_id: null }, { center_id: null });
+    await mock(owner, ref, { admin: OWNER, tables: t });
+    await owner.goto(`${base}/admin/events/`);
+    await owner.locator('.adm-card [data-row-action="close"]').waitFor();
+    assert.equal(await owner.locator('.adm-card [data-row-action="unpublish-pair"]').count(), 1);
+    const mgr = await newPage(390);
+    const log = await mock(mgr, ref, { admin: MANAGER, tables: pair('published', { center_id: null }, { center_id: null }) });
+    await mgr.goto(`${base}/admin/events/`);
+    await mgr.locator('.adm-count, .adm-notice').first().waitFor();
+    assert.ok(log.find((l) => l.method === 'GET' && l.table === 'events').search.includes('center_id=eq.songdo'));
+  });
+
+  await scenario('설명회 ⑤ 동시에 고치기: 연 뒤 다른 곳에서 일정이 바뀌면 [마감]은 덮어쓰지 않음', async () => {
+    const page = await newPage(390);
+    const t = pair('published');
+    const log = await mock(page, ref, { admin: MANAGER, tables: t });
+    await page.goto(`${base}/admin/events/`);
+    await page.locator('.adm-card [data-row-action="close"]').waitFor();
+    t.events[0].updated_at = '2026-12-06T08:00:00Z';
+    await page.locator('.adm-card [data-row-action="close"]').click();
+    await page.getByText(CONFLICT).waitFor();
+    assert.equal(t.events[0].is_closed, false);
+    assert.equal(patches(log).length, 1);
+  });
+
+  await scenario('설명회 ④ 확인 대기: 짝은 한 줄("일정 1건 함께 공개") · 건수 한 번 · 일정 값 · 장소 전화번호 막힘 · 사유 없는 돌려보내기 거절 · 사유 있으면 함수', async () => {
+    for (const width of [360, 1440]) {
+      const page = await newPage(width);
+      const t = pair('pending', { location: '가짜 시험 강당 010-2345-6789' });
+      const counts = {
+        posts: (s) => (s.includes('status=eq.pending') ? t.posts.filter((r) => r.status === 'pending' && (!s.includes('template=eq.') || s.includes(`template=eq.${r.template}`))).length : 0),
+        events: (s) => (s.includes('status=eq.pending') ? t.events.filter((r) => r.status === 'pending').length : 0),
+        results: 0,
+        inquiries: 0,
+      };
+      const log = await mock(page, ref, { admin: OWNER, tables: t, counts, filterState: true });
+      await page.goto(`${base}/admin/review/`);
+      await page.locator('[data-queue-item]').first().waitFor();
+      assert.deepEqual(await page.locator('[data-queue-item]').evaluateAll((els) => els.map((e) => e.getAttribute('data-queue-item'))), ['notice-801'], '짝 일정이 따로 한 줄로 나왔습니다');
+      assert.equal(await page.locator('[data-queue-item] [data-pair]').textContent(), '일정 1건 함께 공개');
+      await page.waitForFunction(() => document.querySelector('[data-review-count]')?.textContent?.startsWith('1'));
+      await checkScreen(page, `확인 대기 짝 ${width}`, width);
+      await page.screenshot({ path: path.join(OUT, `review-queue-${width}.png`), fullPage: true });
+      // 짝 일정 주소로 와도 안내 글 확인으로
+      await page.goto(`${base}/admin/review/#event-ev-a`);
+      await page.waitForFunction(() => location.hash === '#post-801');
+      await page.locator('[data-review-event]').waitFor();
+      assert.match(await page.locator('[data-review-event]').textContent(), /중1~중2 학부모/);
+      assert.match(await page.locator('[data-review-head]').textContent(), /일정 1건 함께 공개/);
+      // 자동 검사에 일정 글자 칸(장소)
+      assert.match(await page.locator('[data-review-check]').textContent(), /장소/);
+      await page.getByRole('button', { name: '공개', exact: true }).click();
+      await page.locator('[data-post-error]:not([hidden])').waitFor();
+      assert.equal(rpcs(log, 'event_notice_set_status').length, 0, '전화번호가 든 일정을 공개했습니다');
+      // 사유 없는 돌려보내기
+      await page.getByRole('button', { name: '돌려보내기' }).click();
+      assert.equal(await page.locator('[data-post-error]').textContent(), '돌려보낼 때는 사유를 한 줄 적어 주세요.');
+      assert.equal(rpcs(log, 'event_notice_set_status').length, 0);
+      await checkScreen(page, `일정 확인 ${width}`, width);
+      await page.screenshot({ path: path.join(OUT, `review-item-${width}.png`), fullPage: true });
+      await page.locator('[data-return-input]').fill('가짜 시험 장소에서 전화번호를 빼 주세요');
+      await page.getByRole('button', { name: '돌려보내기' }).click();
+      await page.waitForFunction(() => location.hash === '');
+      const call = rpcs(log, 'event_notice_set_status')[0];
+      assert.equal(call.body.p_action, 'return');
+      assert.equal(call.body.p_reason, '가짜 시험 장소에서 전화번호를 빼 주세요');
+      assert.equal(patches(log).length, 0, '돌려보내기가 한쪽씩 고치기로 갔습니다');
+      assert.equal(t.posts[0].status, 'draft');
+      assert.equal(t.events[0].status, 'draft');
+      assert.equal(t.events[0].return_reason, '가짜 시험 장소에서 전화번호를 빼 주세요');
+      await page.close();
+    }
+  });
+
+  await scenario('설명회 ④ 원장님 [공개]: 함수 하나로 두 줄 공개(PATCH 0건) · 연 뒤 일정이 바뀌면 덮어쓰지 않음 · 글쓰기 화면 #edit 는 글 만들기로', async () => {
+    const page = await newPage(390);
+    const t = pair('pending');
+    const log = await mock(page, ref, { admin: OWNER, tables: t });
+    await page.goto(`${base}/admin/review/#post-801`);
+    await page.locator('[data-review-event]').waitFor();
+    // 동시에 고치기: 연 뒤 다른 곳에서 일정이 바뀜 → 함수가 아무것도 바꾸지 않음
+    t.events[0].updated_at = '2026-12-06T08:00:00Z';
+    await page.getByRole('button', { name: '공개', exact: true }).click();
+    await page.locator('[data-post-error]:not([hidden])').getByText(CONFLICT).waitFor();
+    assert.equal(t.posts[0].status, 'pending');
+    assert.equal(t.events[0].status, 'pending');
+    // 다시 열면 공개
+    await page.reload();
+    await page.locator('[data-review-event]').waitFor();
+    await page.getByRole('button', { name: '공개', exact: true }).click();
+    await page.waitForFunction(() => location.hash === '');
+    assert.equal(t.posts[0].status, 'published');
+    assert.equal(t.events[0].status, 'published');
+    assert.equal(patches(log).length, 0, '공개가 한쪽씩 고치기로 갔습니다');
+    assert.equal(rpcs(log, 'event_notice_set_status').filter((l) => l.body.p_action === 'publish').length, 2);
+    // 글쓰기 화면 #edit-801 은 글 만들기 화면으로 넘긴다(글만 따로 바꾸지 않게)
+    await page.goto(`${base}/admin/notices/#edit-801`);
+    await page.waitForURL(/\/admin\/write\/\?id=801/);
+    await page.locator('[data-pair-manage]').waitFor();
+  });
+
+  await scenario('설명회 ④ 원장님 [고쳐서 공개] · [지우기]: 글 만들기 화면에서 내용 두 줄 저장 → 함수 공개 · 지우기는 event_notice_delete', async () => {
+    const page = await newPage(390);
+    const t = pair('pending');
+    const log = await mock(page, ref, { admin: OWNER, tables: t });
+    await page.goto(`${base}/admin/write/?id=801&from=review`);
+    await page.locator('[data-write-step="info"]').waitFor();
+    assert.equal(await page.locator('[data-ev-center]').textContent(), '송도센터', '저장된 짝의 센터를 고를 수 있습니다');
+    await page.locator('[data-field="ev_target"]').fill('초5~중2 학부모');
+    await next(page);
+    await page.locator('[data-write-step="preview"]').waitFor();
+    await next(page);
+    await page.locator('[data-write-step="request"]').waitFor();
+    await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor();
+    await page.locator('[data-post-actions] [data-action="fix-publish"]').click();
+    await page.waitForURL(/\/admin\/review\/$/);
+    assert.equal(t.events[0].target, '초5~중2 학부모');
+    assert.equal(t.events[0].status, 'published');
+    assert.equal(t.posts[0].status, 'published');
+    assert.deepEqual(log.filter((l) => l.method === 'PATCH' || l.method === 'POST').map((l) => `${l.method} ${l.table}${l.body?.p_action ? ` ${l.body.p_action}` : ''}`), [
+      'PATCH events',
+      'PATCH posts',
+      'POST event_notice_set_status publish',
+    ]);
+    // 지우기
+    await page.goto(`${base}/admin/write/?id=801`);
+    await page.locator('[data-pair-manage] [data-action="delete"]').click();
+    await page.waitForURL(/\/admin\/notices\//);
+    assert.equal(rpcs(log, 'event_notice_delete').length, 1);
+    assert.equal(t.posts.length, 0);
+    assert.equal(t.events.length, 0);
+  });
+
+  await scenario('설명회 ④ 지우기: 신청이 있으면 DB 거절 문구 그대로(내리기를 쓰세요)', async () => {
+    const page = await newPage(390);
+    const t = { ...pair('published'), inquiries: [{ id: 'q1', center_id: 'songdo', event_id: 'ev-a', status: 'new' }] };
+    await mock(page, ref, { admin: OWNER, tables: t });
+    await page.goto(`${base}/admin/write/?id=801`);
+    await page.locator('[data-pair-manage] [data-action="delete"]').click();
+    await page.getByText('신청이 있는 설명회·간담회는 지울 수 없습니다. 내리기를 쓰세요.').waitFor();
+    assert.equal(t.posts.length, 1);
+  });
+}

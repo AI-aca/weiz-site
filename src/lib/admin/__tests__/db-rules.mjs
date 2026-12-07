@@ -10,6 +10,9 @@
  *   - review-flow.sql 묶음 B    posts_template_lock(틀은 만든 뒤 바꿀 수 없음) · posts_template_type_check(틀 ↔ 영역) · posts_template_data_check(객체 · jsonb 글자 200,000바이트 이하)
  *                               · posts_newsletter_check(소식지 ⇔ newsletter_month). 유일 색인 posts_newsletter_month_uq 는 다른 줄을 봐야 해서
  *                               mock.mjs 가 newsletterClash 로 본다.
+ *   - supabase/event-notice.sql(5단계) 5A events 제약 · events_touch · same_content 마감 칸 제외, 5B events_guard 마감(is_closed),
+ *                               5C posts_event_required · posts_event_lock · event_pair_check(짝 — mock.mjs 가 쓰기 뒤 pairCheck 로 본다),
+ *                               5D event_notice_create · event_notice_set_status · event_notice_delete(rpcCall — 한 거래처럼 모두 되거나 하나도 안 됨)
  * 흉내 내지 않는 것: auth.uid() 로 적는 *_by · author_id 칸(가짜 사용자 id 를 그대로 적음), 그 밖의 표(posts · events · results 만).
  */
 
@@ -17,7 +20,7 @@
 export const GUARDED = new Set(['posts', 'events', 'results']);
 
 /** same_content 에서 빼는 칸(review-flow.sql) */
-const NOT_CONTENT = ['status', 'is_visible', 'updated_at', 'published_at', 'requested_at', 'requested_by', 'reviewed_at', 'reviewed_by', 'return_reason'];
+const NOT_CONTENT = ['status', 'is_visible', 'updated_at', 'published_at', 'requested_at', 'requested_by', 'reviewed_at', 'reviewed_by', 'return_reason', 'is_closed', 'closed_at', 'closed_by'];
 
 const norm = (v) => JSON.stringify(v === undefined ? null : v);
 
@@ -67,7 +70,7 @@ const check = (message) => {
 const NOUN = { posts: '글', events: '일정' };
 
 /** posts_guard · events_guard 의 지우기 · 새 줄 · 고치기(글과 일정은 문구만 다르다) */
-function reviewGuard(table, op, isOwner, old, row, now) {
+function reviewGuard(table, op, isOwner, old, row, now, uid = null) {
   const noun = NOUN[table];
   const publishDenied = table === 'posts' ? '공개는 원장님만 할 수 있습니다. 확인 요청으로 저장하세요.' : '일정 공개는 원장님만 할 수 있습니다. 확인 요청으로 저장하세요.';
   if (op === 'DELETE') {
@@ -77,6 +80,7 @@ function reviewGuard(table, op, isOwner, old, row, now) {
   const status = (r) => r.status ?? 'draft';
   if (op === 'INSERT') {
     if (table === 'events' && status(row) === 'draft' && row.is_visible === true) row.status = 'published';
+    if (table === 'events') Object.assign(row, row.is_closed === true ? { closed_at: now, closed_by: uid } : { is_closed: false, closed_at: null, closed_by: null });
     Object.assign(row, { requested_at: null, requested_by: null, reviewed_at: null, reviewed_by: null, return_reason: null });
     if (table === 'events' || !isOwner) row.published_at = null;
     if (!isOwner && status(row) === 'published') deny(publishDenied);
@@ -95,8 +99,19 @@ function reviewGuard(table, op, isOwner, old, row, now) {
   for (const k of ['requested_at', 'requested_by', 'reviewed_at', 'reviewed_by', 'return_reason']) row[k] = old[k] ?? null;
   if (table === 'posts') row.author_id = old.author_id ?? null;
   if (table === 'events' || !isOwner) row.published_at = old.published_at ?? null;
+  if (table === 'events') {
+    // 5B ①: 마감 기록은 트리거만 적는다(화면이 보낸 closed_at · closed_by 는 버림)
+    row.closed_at = old.closed_at ?? null;
+    row.closed_by = old.closed_by ?? null;
+    if (norm(row.is_closed ?? false) !== norm(old.is_closed ?? false)) Object.assign(row, row.is_closed === true ? { closed_at: now, closed_by: uid } : { closed_at: null, closed_by: null });
+  }
 
-  if (!isOwner) {
+  if (!isOwner && table === 'events' && (status(old) === 'published' || status(old) === 'pending')) {
+    // 5B ②: 운영실 · 공개/확인 대기 일정 — 내용 그대로 + 상태 그대로(마감만) 또는 임시저장(내리기 · 요청 취소)
+    if (!(status(row) === 'draft' || status(row) === status(old)) || !sameContent(old, row)) {
+      deny(status(old) === 'published' ? '공개된 일정은 원장님만 고칠 수 있습니다. 운영실은 내리기와 마감만 할 수 있습니다.' : '확인 대기 중인 일정은 고칠 수 없습니다. 요청을 취소한 뒤 고치세요.');
+    }
+  } else if (!isOwner) {
     if (status(old) === 'published') {
       if (status(row) !== 'draft' || !sameContent(old, row)) deny(`공개된 ${noun}은 원장님만 고칠 수 있습니다. 운영실은 내리기만 할 수 있습니다.`);
     } else if (status(old) === 'pending') {
@@ -146,9 +161,13 @@ export function dbWrite({ table, op, admin, old, values, now }) {
   try {
     let saved;
     if (table === 'results') saved = resultsGuard(op, isOwner, old, row);
-    else saved = reviewGuard(table, op, isOwner, old, row, now);
+    else saved = reviewGuard(table, op, isOwner, old, row, now, admin?.id ?? null);
     if (saved) {
       if (table === 'posts') {
+        // posts_event_lock(5C): 안내 글의 일정 연결은 바꿀 수 없다
+        if (op === 'UPDATE' && Object.hasOwn(values, 'event_id') && norm(values.event_id) !== norm(old.event_id)) deny('안내 글의 일정 연결은 바꿀 수 없습니다.');
+        // posts_event_required(5C): 설명회·간담회 틀 글은 일정 연결 필수
+        if ((saved.template ?? null) === 'event_notice' && !saved.event_id) check('new row for relation "posts" violates check constraint "posts_event_required"');
         // posts_template_lock: before update of template — 보낸 값에 template 이 있고 옛 값과 다르면 거절(원장님 포함)
         if (op === 'UPDATE' && Object.hasOwn(values, 'template') && norm(values.template) !== norm(old.template)) deny('글 틀은 만든 뒤 바꿀 수 없습니다.');
         const tpl = saved.template ?? null;
@@ -170,7 +189,13 @@ export function dbWrite({ table, op, admin, old, values, now }) {
           check('new row for relation "posts" violates check constraint "posts_consent_check"');
         }
       }
-      if (table === 'events') saved.is_visible = saved.status === 'published';
+      if (table === 'events') {
+        saved.is_visible = saved.status === 'published';
+        saved.kind ??= 'briefing';
+        saved.is_closed ??= false;
+        saved.updated_at = now; // events_touch(고칠 때) · 기본값 now()(넣을 때)
+        eventChecks(saved);
+      }
       if ((table === 'posts' || table === 'events') && saved.return_reason != null && (saved.return_reason.length < 1 || saved.return_reason.length > 300)) {
         check(`new row for relation "${table}" violates check constraint "${table}_return_reason_len"`);
       }
@@ -192,4 +217,128 @@ export function newsletterClash(rows, saved, selfId) {
   if (!saved || saved.template !== 'newsletter') return null;
   const other = rows.find((r) => r.template === 'newsletter' && String(r.id) !== String(selfId) && r.center_id === saved.center_id && r.newsletter_month === saved.newsletter_month);
   return other ? { code: '23505', message: 'duplicate key value violates unique constraint "posts_newsletter_month_uq"' } : null;
+}
+
+/** events 제약(event-notice.sql 5A): 종류 · 제목 길이 · 장소 · 대상 · 정원 · 끝 시각 · 신청 마감 */
+function eventChecks(e) {
+  const bad = (name) => check(`new row for relation "events" violates check constraint "${name}"`);
+  const len = (v) => [...String(v ?? '')].length;
+  if (!['briefing', 'meeting', 'other'].includes(e.kind)) bad('events_kind_check');
+  if (len(e.title) < 1 || len(e.title) > 200) bad('events_title_len');
+  if (e.location != null && len(e.location) > 100) bad('events_location_len');
+  if (e.target != null && len(e.target) > 60) bad('events_target_len');
+  if (e.capacity != null && !(e.capacity >= 1 && e.capacity <= 10000)) bad('events_capacity_chk');
+  if (e.ends_at != null && !(Date.parse(e.ends_at) > Date.parse(e.event_at))) bad('events_ends_chk');
+  if (e.apply_until != null && !(Date.parse(e.apply_until) <= Date.parse(e.event_at))) bad('events_apply_chk');
+}
+
+/**
+ * event_pair_check(5C, 지연 검사 — 거래 끝): 연결된 안내 글과 일정은 상태 · 센터가 같다. 일정이 남아 있는데 안내 글만 지우면 거절.
+ * posts · events: 거래가 끝난 뒤의 표, removedPosts: 이번 거래에서 지운 글. 맞으면 null, 아니면 { code, message }.
+ */
+export function pairCheck(posts, events, removedPosts = []) {
+  for (const p of removedPosts) {
+    if (p.event_id && events.some((e) => String(e.id) === String(p.event_id))) {
+      return { code: '23503', message: '설명회·간담회 안내 글만 따로 지울 수 없습니다. 일정과 함께 지우세요.' };
+    }
+  }
+  for (const p of posts) {
+    if (!p.event_id) continue;
+    const e = events.find((x) => String(x.id) === String(p.event_id));
+    if (!e) continue;
+    if ((e.center_id ?? null) !== (p.center_id ?? null)) return { code: '23514', message: '안내 글과 일정의 센터가 다릅니다.' };
+    if ((e.status ?? 'draft') !== (p.status ?? 'draft')) return { code: '23514', message: '안내 글과 일정은 함께 확인 요청 · 공개 · 내리기 합니다.' };
+  }
+  return null;
+}
+
+/** 외래키 posts.event_id → events(id): 연결된 글이 있는 일정은 지울 수 없다(지울 때 동작 없음) */
+export function eventFk(posts, eventId) {
+  return posts.some((p) => String(p.event_id) === String(eventId))
+    ? { code: '23503', message: 'update or delete on table "events" violates foreign key constraint "posts_event_id_fkey" on table "posts"' }
+    : null;
+}
+
+const clone = (rows) => rows.map((r) => ({ ...r }));
+const CONFLICT = '다른 곳에서 먼저 바뀌었습니다. 덮어쓰지 않았습니다. 다시 열어 확인하세요.';
+
+/**
+ * 5D 함수 흉내(security invoker — RLS · 트리거를 부른 사람 기준으로): 표의 복사본에서 돌리고, 모두 통과하면(짝 검사 포함) 표에 반영한다.
+ * 돌려줌: { data } 또는 { error: { code, message } }(이때 표는 그대로 — 한 거래가 통째로 취소된 것과 같다).
+ */
+export function rpcCall({ fn, args, admin, tables, now }) {
+  const posts = clone(tables.posts ?? []);
+  const events = clone(tables.events ?? []);
+  const removed = [];
+  let data = null;
+  const fail = (code, message) => ({ error: { code, message } });
+  const write = (table, op, old, values) => {
+    const r = dbWrite({ table, op, admin, old, values, now });
+    if (r.error) throw r.error;
+    return r;
+  };
+  try {
+    if (fn === 'event_notice_create') {
+      const ev = args.p_event ?? {};
+      const po = args.p_post ?? {};
+      if (!['draft', 'pending', 'published'].includes(args.p_status ?? 'draft')) return fail('22023', '알 수 없는 상태입니다.');
+      const center = ev.center_id || null;
+      const evId = `ev-new-${events.length + 1}`;
+      const e = write('events', 'INSERT', null, {
+        center_id: center, kind: ev.kind || 'briefing', title: ev.title, event_at: ev.event_at, ends_at: ev.ends_at || null, apply_until: ev.apply_until || null,
+        location: ev.location || null, target: ev.target || null, capacity: ev.capacity === '' || ev.capacity == null ? null : Number(ev.capacity), body: ev.body || null, status: args.p_status ?? 'draft',
+      });
+      if (e.skip) return fail('42501', 'new row violates row-level security policy for table "events"');
+      events.push({ id: evId, created_at: now, ...e.row });
+      const postId = Math.max(700, ...posts.map((p) => Number(p.id) || 0)) + 1;
+      const p = write('posts', 'INSERT', null, {
+        type: 'notice', center_id: center, category: po.category || null, title: po.title, summary: po.summary || null, body: po.body ?? '', cover_url: po.cover_url || null,
+        images: po.images ?? [], attachments: po.attachments ?? [], pinned: po.pinned === true, template: 'event_notice', template_data: po.template_data ?? null, event_id: evId, status: args.p_status ?? 'draft',
+      });
+      posts.push({ id: postId, created_at: now, ...p.row });
+      data = postId;
+    } else if (fn === 'event_notice_set_status' || fn === 'event_notice_delete') {
+      const post = posts.find((p) => String(p.id) === String(args.p_post) && p.template === 'event_notice');
+      // 부른 사람이 읽을 수 있는 줄만(RLS select) — 남의 센터 글은 없는 것과 같다
+      if (!post?.event_id || !(admin?.role === 'owner' || post.center_id === admin?.center_id || post.status === 'published')) return fail('P0002', '안내 글을 찾을 수 없습니다.');
+      const ev = events.find((x) => String(x.id) === String(post.event_id));
+      if (fn === 'event_notice_delete') {
+        if ((tables.inquiries ?? []).some((q) => String(q.event_id) === String(post.event_id) && (admin?.role === 'owner' || q.center_id === admin?.center_id))) {
+          return fail('23503', '신청이 있는 설명회·간담회는 지울 수 없습니다. 내리기를 쓰세요.');
+        }
+        const d = write('posts', 'DELETE', post, null);
+        if (d.skip) return fail('P0001', '안내 글을 지우지 못했습니다.');
+        posts.splice(posts.indexOf(post), 1);
+        removed.push(post);
+        if (ev) {
+          const de = write('events', 'DELETE', ev, null);
+          if (!de.skip) events.splice(events.indexOf(ev), 1);
+        }
+      } else {
+        const to = { request: 'pending', publish: 'published', cancel: 'draft', unpublish: 'draft', return: 'draft' }[args.p_action];
+        if (!to) return fail('22023', '알 수 없는 동작입니다.');
+        const reason = args.p_action === 'return' ? { return_reason: args.p_reason ?? null } : {};
+        if (!ev || (args.p_event_updated_at && ev.updated_at !== args.p_event_updated_at)) return fail('P0001', CONFLICT);
+        const e = write('events', 'UPDATE', ev, { status: to, ...reason });
+        if (e.skip) return fail('P0001', CONFLICT);
+        Object.assign(ev, e.row);
+        if (args.p_post_updated_at && post.updated_at !== args.p_post_updated_at) return fail('P0001', CONFLICT);
+        const p = write('posts', 'UPDATE', post, { status: to, ...reason });
+        if (p.skip) return fail('P0001', CONFLICT);
+        Object.assign(post, p.row);
+      }
+    } else {
+      return fail('PGRST202', `Could not find the function public.${fn}`);
+    }
+  } catch (e) {
+    if (e && e.code) return { error: { code: e.code, message: e.message } };
+    throw e;
+  }
+  const pair = pairCheck(posts, events, removed);
+  if (pair) return { error: pair };
+  tables.posts ??= [];
+  tables.events ??= [];
+  tables.posts.splice(0, tables.posts.length, ...posts);
+  tables.events.splice(0, tables.events.length, ...events);
+  return { data };
 }

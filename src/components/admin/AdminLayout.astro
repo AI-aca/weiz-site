@@ -407,6 +407,22 @@ const { title, active, bare = false } = Astro.props;
     font-weight: 500;
   }
 
+  /* 설명회·간담회 다루는 내용(글 만들기 2걸음): 줄마다 입력 칸 + [빼기] */
+  .adm-topics {
+    margin: 0 0 12px;
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 8px;
+  }
+
+  .adm-topic {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+  }
+
   .adm-form__error {
     margin-bottom: 12px;
     padding: 10px 12px;

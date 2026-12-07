@@ -12,6 +12,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import { CENTERS, MANAGER, OWNER, ROOT, api, checkScreen, fakeSession, mock, startPreview, supabaseRef } from './mock.mjs';
+import { eventScenarios } from './event.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
 const PORT = Number(process.env.ADMIN_MOCK_PORT ?? 4405);
@@ -102,6 +103,7 @@ async function checkButtonRow(page, selector, label, width) {
 
 const results = [];
 async function scenario(name, fn) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
   try {
     await fn();
     results.push({ name, ok: true });
@@ -834,46 +836,25 @@ async function main() {
         assert.ok(list.search.includes('order=event_at.desc'), '설명회 목록이 최신 일시순이 아닙니다');
         assert.equal(await page.locator('.adm-count').textContent(), '2건');
         const first = page.locator('.adm-card').first();
-        assert.match(await first.textContent(), /정원 30명/);
+        // 5단계 ⑤: 정원은 "신청 n / 정원 m"(단위 없음, 신청 수는 count head)
+        assert.match(await first.textContent(), /신청 0 \/ 정원 30/);
         assert.match(await first.textContent(), /\[가짜\] 3층 강의실/);
         const second = page.locator('.adm-card').nth(1);
-        assert.deepEqual(await first.locator('.adm-badge').allTextContents(), ['공개']);
-        assert.deepEqual(await second.locator('.adm-badge').allTextContents(), ['임시저장', '지난 설명회']);
+        assert.deepEqual(await first.locator('.adm-badges').first().locator('.adm-badge').allTextContents(), ['공개']);
+        assert.deepEqual(await second.locator('.adm-badges').first().locator('.adm-badge').allTextContents(), ['임시저장', '지난 설명회']);
         assert.equal(await page.getByRole('button', { name: '보이기' }).count(), 0, '예전 보이기 버튼이 남아 있습니다');
         assert.equal(await first.getByRole('button', { name: '열어 보기' }).count(), 1, '공개 일정은 운영실이 고칠 수 없다');
         await page.screenshot({ path: path.join(OUT, `events-list-${width}.png`), fullPage: true });
         await checkScreen(page, `설명회 목록 ${width}`, width);
 
-        await page.getByRole('button', { name: '새 설명회' }).click();
-        const dialog = page.locator('dialog[open]');
-        await dialog.getByLabel('제목').waitFor();
-        assert.equal(await dialog.getByLabel('센터', { exact: true }).count(), 0, '센터 관리자에게 센터 선택이 보입니다');
-        assert.deepEqual(await dialog.locator('.adm-dialog__footer button').allTextContents(), ['임시저장', '확인 요청', '취소']);
-        await dialog.getByRole('button', { name: '임시저장' }).click();
-        await dialog.getByText('필수 칸을 채우세요: 제목, 일시').waitFor();
-        assert.equal(log.filter((l) => l.method === 'POST').length, 0, '필수 칸 없이 저장 요청이 갔습니다');
-        await dialog.getByLabel('제목').fill('[가짜] 새 설명회');
-        await dialog.getByLabel('일시').fill('2099-03-02T14:30');
-        await dialog.getByLabel('정원(명)').fill('25');
-        assert.equal(await dialog.getByLabel('방문자 화면에 보이기').count(), 0, '예전 보이기 체크가 남아 있습니다');
-        await checkScreen(page, `설명회 편집 ${width}`, width);
-        await dialog.getByRole('button', { name: '확인 요청' }).click();
-        await page.getByText('원장님께 확인을 요청했습니다').waitFor();
-        const post = log.find((l) => l.method === 'POST' && l.table === 'events');
-        assert.deepEqual(post.body, {
-          center_id: 'songdo',
-          title: '[가짜] 새 설명회',
-          event_at: '2099-03-02T05:30:00.000Z',
-          location: null,
-          capacity: 25,
-          body: null,
-          status: 'pending',
-        });
+        // 5단계 ②: [새 설명회] 대화상자 없음 → 글 만들기(설명회·간담회 틀)로
+        assert.equal(await page.getByRole('button', { name: '새 설명회' }).count(), 0, '[새 설명회] 대화상자가 남아 있습니다');
+        assert.equal(await page.locator('[data-new-link]').getAttribute('href'), '/admin/write/?from=notice');
 
         await page.locator('.adm-card').first().getByRole('button', { name: '열어 보기' }).click();
         const opened = page.locator('dialog[open]');
         await opened.locator('[data-lock-note]').waitFor();
-        assert.equal(await opened.locator('[data-lock-note]').textContent(), '공개된 일정은 원장님만 고칠 수 있습니다. 운영실은 내리기만 할 수 있습니다.');
+        assert.equal(await opened.locator('[data-lock-note]').textContent(), '공개된 일정은 원장님만 고칠 수 있습니다. 운영실은 내리기와 마감만 할 수 있습니다.');
         assert.equal(await opened.getByLabel('제목').isDisabled(), true);
         assert.deepEqual(await opened.locator('.adm-dialog__footer button').allTextContents(), ['내리기', '취소']);
         await opened.getByRole('button', { name: '내리기' }).click();
@@ -893,20 +874,10 @@ async function main() {
       await page.getByText('[가짜] 통합 설명회').waitFor();
       const list = log.find((l) => l.method === 'GET' && l.table === 'events');
       assert.ok(!list.search.includes('center_id='), '통합 범위에서 센터를 거르면 안 됩니다');
-      assert.deepEqual(await page.locator('.adm-card').first().locator('.adm-badge').allTextContents(), ['공개', '통합', '통합 설명회']);
-      await page.getByRole('button', { name: '새 설명회' }).click();
-      const dialog = page.locator('dialog[open]');
-      assert.equal(await dialog.getByLabel('센터', { exact: true }).inputValue(), '', '기본은 통합');
-      await dialog.getByLabel('제목').fill('가짜 시험: 5개 센터 공통 설명회');
-      await dialog.getByLabel('일시').fill('2099-04-01T10:00');
-      assert.deepEqual(await dialog.locator('.adm-dialog__footer button').allTextContents(), ['임시저장', '공개', '취소']);
-      await dialog.getByRole('button', { name: '공개', exact: true }).click();
-      await page.getByText('공개했습니다.', { exact: false }).waitFor();
-      const post = log.find((l) => l.method === 'POST' && l.table === 'events');
-      assert.equal(post.body.center_id, null);
-      assert.equal(post.body.status, 'published');
-      assert.equal('is_visible' in post.body, false, 'is_visible 은 트리거가 상태로 맞춘다');
-      assert.equal(post.body.event_at, '2099-04-01T01:00:00.000Z');
+      assert.deepEqual(await page.locator('.adm-card').first().locator('.adm-badges').first().locator('.adm-badge').allTextContents(), ['공개', '통합', '통합 설명회']);
+      // 통합 일정의 [마감] · 신청 수는 원장님에게 보인다(운영실은 통합 일정을 바꿀 수 없다 — RLS)
+      assert.equal(await page.locator('.adm-card').first().locator('[data-row-action="close"]').count(), 1);
+      assert.equal(await page.getByRole('button', { name: '새 설명회' }).count(), 0);
     });
 
     for (const width of [390, 1440]) {
@@ -999,7 +970,7 @@ async function main() {
     });
     /** 표 상태로 센다: 처리하면 메뉴 건수가 줄어든다 */
     const queueCounts = (t) => ({
-      posts: (s) => (s.includes('status=eq.pending') ? t.posts.filter((r) => r.status === 'pending').length : 0),
+      posts: (s) => (s.includes('status=eq.pending') ? t.posts.filter((r) => r.status === 'pending' && (!s.includes('template=eq.') || s.includes(`template=eq.${r.template}`))).length : 0),
       events: (s) => (s.includes('status=eq.pending') ? t.events.filter((r) => r.status === 'pending').length : 0),
       results: (s) => (s.includes('is_visible=eq.false') ? t.results.filter((r) => r.is_visible === false).length : 0),
       inquiries: 2,
@@ -1294,7 +1265,7 @@ async function main() {
 
     // insert(POST) 길도 막힘 시험: PATCH 만 세면 새 줄을 넣는 길은 잡지 못한다(2단계 채점 2026-12-07 약점 1). POST · PATCH 를 모두 센다.
     const writesOf = (log) => log.filter((l) => (l.method === 'POST' || l.method === 'PATCH') && l.table !== 'storage');
-    await scenario('저장 길 insert(원장님): 새 글 [공개] · 새 설명회 [공개] · 임시저장 글 편집 [공개] — 금지 문구 · 전화번호면 막힘(POST · PATCH 0건)', async () => {
+    await scenario('저장 길 insert(원장님): 새 글 [공개] · 임시저장 글 편집 [공개] — 금지 문구 · 전화번호면 막힘(POST · PATCH 0건)', async () => {
       const page = await newPage(360);
       const draft = reviewRow(31, 'draft', { type: 'admission', center_id: null, category: '과학고', title: '가짜 시험 임시저장 입시정보', body: '가짜 시험 본문.' });
       const log = await mock(page, ref, { admin: OWNER, tables: { posts: [draft], events: [] } });
@@ -1321,26 +1292,7 @@ async function main() {
       await page.locator('[data-check-report] [data-publish-check="blocked"]').waitFor();
       assert.deepEqual(writesOf(log), [], '임시저장 글 [공개]가 전화번호를 공개했습니다');
 
-      // 새 설명회 바로 [공개](insert)
-      await page.goto(`${BASE}/admin/events/`);
-      await page.getByRole('button', { name: '새 설명회' }).click();
-      const dialog = page.locator('dialog[open]');
-      await dialog.getByLabel('제목').fill(`가짜 시험 ${BEST} 설명회`);
-      await dialog.getByLabel('일시').fill('2099-04-01T10:00');
-      await dialog.getByLabel('장소').fill(`가짜 시험 장소 ${PHONE}`);
-      for (let i = 0; i < 2; i += 1) {
-        await dialog.getByRole('button', { name: '공개', exact: true }).click();
-        await dialog.locator('.adm-form__error').getByText(BLOCKED, { exact: false }).waitFor();
-        const text = await dialog.locator('.adm-form__error').textContent();
-        assert.ok(text.includes('비교·최상급 표현') && text.includes('전화번호 모양입니다.'), text);
-        assert.deepEqual(writesOf(log), [], `새 설명회 [공개]가 검사 없이 요청을 보냈습니다(${i + 1}번째 누름)`);
-      }
-      // 고치면 공개(POST 하나)
-      await dialog.getByLabel('제목').fill('가짜 시험 설명회');
-      await dialog.getByLabel('장소').fill('가짜 시험 장소');
-      await dialog.getByRole('button', { name: '공개', exact: true }).click();
-      await page.getByText('공개했습니다.', { exact: false }).waitFor();
-      assert.deepEqual(writesOf(log).map((l) => `${l.method} ${l.table} ${l.body.status}`), ['POST events published']);
+      // 새 설명회 바로 [공개]: 5단계부터 설명회는 글 만들기(설명회·간담회 틀)로만 만든다 — 장소 · 대상 금지 문구 · 전화번호 막힘은 event.e2e.mjs
     });
 
     await scenario('저장 길 설명회(원장님): 확인 대기 [공개](상태만, 지금 내용 검사) · [고쳐서 공개] · 공개 일정 [고쳐서 공개] 금지 문구 · 전화번호 막힘 · 대괄호만이면 확인', async () => {
@@ -1550,7 +1502,8 @@ async function main() {
           admin: MANAGER,
           counts: {
             inquiries: 3,
-            posts: (s) => (s.includes('status=eq.pending') ? 2 : s.includes('return_reason=not.is.null') ? 1 : 0),
+            // 설명회·간담회 짝(template=eq.event_notice)은 0건 — 짝 빼기는 event.e2e.mjs 가 본다
+            posts: (s) => (s.includes('template=eq.event_notice') ? 0 : s.includes('status=eq.pending') ? 2 : s.includes('return_reason=not.is.null') ? 1 : 0),
             events: (s) => (s.includes('status=eq.pending') ? 1 : 0),
             results: (s) => (s.includes('is_visible=eq.false') ? 1 : 0),
           },
@@ -1562,7 +1515,7 @@ async function main() {
           ['새 예약 3건', '확인 대기 4건', '돌려보냄 1건'],
         );
         const heads = log.filter((l) => l.method === 'HEAD' && l.table !== 'inquiries');
-        assert.equal(heads.length, 5);
+        assert.equal(heads.length, 7);
         assert.ok(heads.every((l) => l.search.includes('center_id=eq.songdo')), '자기 센터 조건이 없는 건수 조회');
         assert.equal(await page.locator('[data-review-count]').count(), 0, '운영실 메뉴에 확인 대기');
         assert.equal(await page.locator('[data-dashboard-queue]').count(), 0);
@@ -1705,6 +1658,9 @@ async function main() {
       await page.locator('[data-newpw-invalid]:not([hidden])').waitFor();
       assert.equal(await page.locator('[data-newpw-form]').isHidden(), true);
     });
+
+    // 설명회·간담회 5단계 화면 ② · ④ · ⑤(event.e2e.mjs, 캡처 reports/event/)
+    await eventScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();
