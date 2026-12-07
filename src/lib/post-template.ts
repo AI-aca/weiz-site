@@ -288,10 +288,10 @@ export function problemLine(p: TemplateProblem): string {
   return where ? `${where}: ${p.message}` : p.message;
 }
 
-export { newsletterSummary, newsletterTitle } from './post-newsletter.ts';
+export { newsletterEventCount, newsletterSummary, newsletterTitle } from './post-newsletter.ts';
 
 /**
- * 목록 · RSS · 검색 설명에 쓸 요약. 소식지는 자료에서 만든 문장("송도센터 5월 소식지 — 주요 일정 7건", AI 없음)이 글의 요약 칸보다 앞선다.
+ * 목록 · RSS · 검색 설명에 쓸 요약. 소식지는 자료에서 만든 문장("송도센터 2027년 5월 소식지 — 주요 일정 7건", AI 없음 — post-newsletter.ts newsletterSummary 한 함수)이 글의 요약 칸보다 앞선다.
  * 그 밖의 글 · 자료가 모양에 맞지 않는 소식지는 글의 요약 칸 그대로(없으면 null → 지금 규칙대로 본문 앞부분).
  */
 export function templateSummary(post: Pick<Post, 'template' | 'template_data' | 'summary'>, centerName: string | null): string | null {

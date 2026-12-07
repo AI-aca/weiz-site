@@ -34,7 +34,7 @@ import {
 import { clearDraft, draftIds, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { bodyField } from '../editor/body-field';
 import { classPanel, type ClassPanel } from '../editor/classes';
-import { TEMPLATES, isTemplateCode, problemLine, templateBlockText, templatesFor, validateTemplate, type TemplateCode } from '../../post-template';
+import { TEMPLATES, isTemplateCode, templateBlockText, templatesFor, type TemplateCode } from '../../post-template';
 import { autoStore, cleanupMedia, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
 import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager } from '../editor/photos';
@@ -42,6 +42,7 @@ import { openPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
 import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, verdictText } from '../publish-check';
 import { updatePostIfSame } from '../save';
+import { templateGate, writeOpens } from '../template-gate';
 import { eulReul } from '../../josa';
 import { DONE_TEXT, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
 import {
@@ -286,6 +287,12 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
 
   /** restore 를 주면 기기 보관본으로 칸을 채운다(이어 쓰기). */
   function openEditor(row: Row | null, restore: Draft | null = null): void {
+    // 소식지 자료는 글 만들기 화면에만 입력 칸이 있다. 그 화면이 여는 소식지(임시저장 · 원장님은 모든 상태)는 그리로 보낸다(template-gate.ts writeOpens).
+    if (row && row.template === 'newsletter' && writeOpens(row, ctx.isOwner)) {
+      const review = new URLSearchParams(location.search).get('from') === 'review';
+      location.replace(`/admin/write/?id=${row.id}${review ? '&from=review' : ''}`);
+      return;
+    }
     const key = keyOf(row?.id ?? null);
     const original = {
       cover: row ? str(row.cover_url) || null : null,
@@ -856,11 +863,12 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (photos.busy()) return fail('사진을 올리는 중입니다. 다 올라간 뒤 다시 누르세요.');
       const needs = needsConsent(category?.value);
       if (next !== 'draft' && needs && !consent.checked) return fail(`${ACTION_LABEL[action]}하려면 확인이 필요합니다: ${CONSENT_LABEL}`, consent);
-      // 틀 자료(반 목록)가 모양에 맞지 않으면 임시저장만 된다. 방문자 화면은 본문만 그리게 되므로 확인 요청 · 공개 전에 고친다.
-      const tcheck = classes?.check();
-      if (next !== 'draft' && tcheck && tcheck.kind === 'class_open' && !tcheck.ok) {
-        const focus = classes?.reveal() ?? null;
-        return fail(`반 목록을 고치세요: ${problemLine(tcheck.problems[0])}${tcheck.problems.length > 1 ? ` 외 ${tcheck.problems.length - 1}건` : ''}`, focus);
+      // 틀 자료(반 목록 · 소식지 자료)가 모양에 맞지 않으면 임시저장만 된다. 방문자 화면은 본문만 그리게 되므로 확인 요청 · 공개 전에 고친다.
+      // 모든 저장 길이 같은 관문(../template-gate.ts)을 거친다. 소식지는 이 화면에 입력 칸이 없으므로 글 만들기 화면에서 고친다.
+      const gated = next === 'draft' ? null : templateGate({ template, template_data: templateData(), newsletter_month: row?.newsletter_month });
+      if (gated && !gated.ok) {
+        const focus = gated.kind === 'class_open' ? (classes?.reveal() ?? null) : null;
+        return fail(gated.kind === 'newsletter' && row ? `${gated.message} — 소식지 자료는 글 만들기 화면에서 고칩니다.` : gated.message, focus);
       }
 
       setBusy(true);
@@ -910,12 +918,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       }
       if (action === 'publish' && soon) return fail(soon);
       if (action === 'publish') {
-        const saved = validateTemplate({
-          template: isTemplateCode(row.template) ? row.template : null,
-          template_data: row.template_data ?? null,
-          newsletter_month: typeof row.newsletter_month === 'string' ? row.newsletter_month : null,
-        });
-        if (saved.kind !== 'plain' && !saved.ok) return fail(`${saved.kind === 'class_open' ? '반 목록' : '틀 자료'}을 고치세요: ${problemLine(saved.problems[0])}`);
+        const saved = templateGate(row);
+        if (!saved.ok) return fail(saved.message);
       }
       setBusy(true);
       if (action === 'publish' && (await blocked({ ...row, images: toImages(row.images), attachments: toFiles(row.attachments) }))) return;

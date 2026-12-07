@@ -931,6 +931,32 @@ const { title, active, bare = false } = Astro.props;
     background: var(--c-surface);
   }
 
+  /* 접힌 일정 한 장: 종류 · 날짜 한 줄 + 내용 한 줄, [고치기]는 오른쪽(일정이 많아도 목록이 덜 길게) */
+  .adm-nl-evcard {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 2px 12px;
+    padding: 8px 12px;
+  }
+
+  .adm-nl-evcard > p {
+    grid-column: 1;
+    min-width: 0;
+  }
+
+  .adm-nl-evcard > .adm-card__actions {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    margin-top: 0;
+  }
+
+  .adm-nl-evcard__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+  }
+
   .adm-nl-tools {
     display: flex;
     flex-wrap: wrap;
@@ -971,6 +997,11 @@ const { title, active, bare = false } = Astro.props;
     width: 11px;
     background: var(--c-ink);
     clip-path: polygon(50% 0, 100% 100%, 0 100%);
+  }
+
+  /* 정상수업 · 휴원을 고르기 전인 공휴일(관리자 달력만): 어느 쪽 표시도 아닌 점선 */
+  .adm-nl-m--unset {
+    border: 2px dashed var(--c-muted);
   }
 
   .adm-nl-m--pay {

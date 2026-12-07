@@ -32,7 +32,8 @@ import { checkFields } from '../resource';
 import { DONE_TEXT, reasonInput as makeReasonInput } from '../review-ui';
 import { updatePostIfSame, updateRowIfSame, type SaveError } from '../save';
 import { CONSENT_LABEL, needsConsent, toPost, type PostType } from '../../posts';
-import { TEMPLATES, problemLine, templateBlockText, validateTemplate } from '../../post-template';
+import { TEMPLATES, problemLine, templateBlockText } from '../../post-template';
+import { templateGate } from '../template-gate';
 import { eventsConfig, resultsConfig } from './content';
 
 type Row = Record<string, unknown> & { id: string | number };
@@ -230,8 +231,9 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   const side = h('div', { class: 'adm-review__side' }, checkBox);
   // 틀 자료(학급개설안내 반 목록 · 소식지 자료)가 모양에 맞지 않으면 방문자 화면은 본문만 그린다 → 무엇이 맞지 않는지 보이고 공개를 막는다.
   const post = part === 'post' ? toPost(row) : null;
-  const tcheck = post ? validateTemplate({ ...post, newsletter_month: str(row.newsletter_month) || null }) : null;
-  const tbad = tcheck && tcheck.kind !== 'plain' && !tcheck.ok ? tcheck.problems : [];
+  // 공개 · 고쳐서 공개 · 글 만들기와 같은 관문(../template-gate.ts)
+  const tcheck = post ? templateGate({ ...post, newsletter_month: str(row.newsletter_month) || null }) : null;
+  const tbad = tcheck && !tcheck.ok ? tcheck.problems : [];
   if (post?.template) {
     side.append(
       h(

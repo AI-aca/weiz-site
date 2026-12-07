@@ -210,7 +210,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
       await frame.locator('.post-nl-cal').first().waitFor();
       assert.match(await frame.locator('body').textContent(), /여름 특강 개강/);
       assert.equal(await page.locator('[data-nl-auto-title]').textContent(), '2027년 5월 소식지');
-      assert.equal(await page.locator('[data-nl-auto-summary]').textContent(), '송도센터 5월 소식지 — 주요 일정 3건');
+      assert.equal(await page.locator('[data-nl-auto-summary]').textContent(), '송도센터 2027년 5월 소식지 — 주요 일정 3건');
       assert.equal(await page.locator('[data-write-step="preview"] [data-field="title"]').count(), 0);
       assert.equal(await page.getByRole('button', { name: '다시 만들기' }).count(), 0);
       if (width === 1440) {
@@ -245,7 +245,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
       assert.equal(post.center_id, 'songdo');
       assert.equal(post.newsletter_month, '2027-05-01');
       assert.equal(post.title, '2027년 5월 소식지');
-      assert.equal(post.summary, '송도센터 5월 소식지 — 주요 일정 3건');
+      assert.equal(post.summary, '송도센터 2027년 5월 소식지 — 주요 일정 3건');
       const d = post.template_data;
       assert.equal(d.month, '2027-05');
       assert.deepEqual(d.holidays.map((x) => [x.date, x.open]), [['2027-05-01', true], ['2027-05-03', false], ['2027-05-05', false], ['2027-05-13', false]]);
@@ -287,7 +287,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
     const post = postsOf(log, 'POST')[0].body;
     assert.equal(post.newsletter_month, '2027-04-01');
     assert.deepEqual([post.template_data.events, post.template_data.holidays, post.template_data.pay], [[], [], null]);
-    assert.equal(post.summary, '송도센터 4월 소식지 — 주요 일정 0건');
+    assert.equal(post.summary, '송도센터 2027년 4월 소식지 — 주요 일정 0건');
   });
 
   await scenario('소식지: 일정이 있는데 달을 바꾸면 묻고(취소하면 그대로), 바꿔도 지우지 않고 "달 밖" 알림 → 모두 빼기', async () => {
@@ -355,10 +355,10 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
       assert.match(await box.textContent(), e.text);
       assert.equal(await box.locator('[data-nl-exists-open]').getAttribute('href'), '/admin/write/?id=61');
       await page.getByRole('button', { name: '다음', exact: true }).click();
-      await page.getByText('2027년 5월 소식지가 이미 있습니다. 새로 만들지 않고 그 글을 엽니다.', { exact: false }).first().waitFor();
+      await page.getByText('2027년 5월 소식지가 이미 있습니다. 새로 만들 수 없습니다. 위의 [그 소식지 열기]로 그 글을 여세요.', { exact: false }).first().waitFor();
       assert.equal(await stepNow(page), 'info');
       await page.getByRole('button', { name: '임시저장' }).click();
-      await page.getByText('2027년 5월 소식지가 이미 있습니다. 새로 만들지 않고 그 글을 엽니다.', { exact: false }).first().waitFor();
+      await page.getByText('2027년 5월 소식지가 이미 있습니다. 새로 만들 수 없습니다. 위의 [그 소식지 열기]로 그 글을 여세요.', { exact: false }).first().waitFor();
       assert.equal(postsOf(log, 'POST').length + postsOf(log, 'PATCH').length, 0, '같은 달인데 저장 요청이 갔습니다');
       if (e.kind === 'pending' || e.kind === 'returned') {
         await checkScreen(page, `같은 달 ${e.label} ${width}`, width);
@@ -412,7 +412,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
     assert.ok(await page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('weiz.admin.draft'))), '이 기기 보관본이 없습니다');
   });
 
-  await scenario('소식지 원장님: 센터 고르기(통합 없음) · 다른 센터 같은 달은 됨 · 공개된 같은 달은 "열어 고칩니다" · 마지막 [공개]', async () => {
+  await scenario('소식지 원장님: 센터 고르기(통합 없음) · 다른 센터 같은 달은 됨 · 공개된 같은 달은 "[그 소식지 열기]로 … 고친 뒤 [저장]" · 마지막 [공개]', async () => {
     const page = await newPage(1440);
     const log = await mock(page, ref, { admin: OWNER, tables: { posts: [nlRow({ status: 'published', published_at: '2026-12-01T00:00:00Z' })] } });
     await openNl(page, base);
@@ -424,7 +424,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
     await month(page).selectOption('2027-05');
     const box = page.locator('[data-nl-exists="published"]');
     await box.waitFor();
-    assert.match(await box.textContent(), /열어 고칩니다/);
+    assert.match(await box.textContent(), /\[그 소식지 열기\]로 그 글을 열어 고친 뒤 \[저장\]합니다/);
     await center.selectOption('cheongna');
     await box.waitFor({ state: 'detached' });
     await pickHoliday(page, '2027-05-01', true);
@@ -440,7 +440,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
     const post = postsOf(log, 'POST')[0].body;
     assert.equal(post.status, 'published');
     assert.equal(post.center_id, 'cheongna');
-    assert.equal(post.summary, '청라센터 5월 소식지 — 주요 일정 0건');
+    assert.equal(post.summary, '청라센터 2027년 5월 소식지 — 주요 일정 0건');
     await page.getByText('공개했습니다', { exact: true }).waitFor();
   });
 
@@ -470,7 +470,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
       const patch = postsOf(log, 'PATCH').at(-1).body;
       assert.equal(patch.status, 'pending');
       assert.equal(patch.template_data.events.length, 30);
-      assert.equal(patch.summary, '송도센터 4월 소식지 — 주요 일정 30건');
+      assert.equal(patch.summary, '송도센터 2027년 4월 소식지 — 주요 일정 30건');
     });
   }
 
@@ -558,6 +558,251 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
       assert.equal(patch.body.template_data.events[0].start, '2027-05-21');
       assert.ok(patch.search.includes('updated_at=eq.'));
       await page.locator('[data-write-done="pending"]').waitFor();
+    });
+  }
+
+  // ── 4단계-다 채점(docs/quality/2026-12-07-stage4c.md) R2 · R3 · R4 · R5 · R6 · R7 · R8 · R11 ──────────────
+
+  // R6: 채점 탐침(2026-12-07-stage4c-probe-r6.mjs) — 글쓰기 화면 주소로 자료가 맞지 않는 임시저장 소식지를 열어 원장님 [공개]
+  await scenario('소식지 R6: 글쓰기 화면 주소(#edit-61)로 맞지 않는 소식지를 열어도 [공개]로 공개되지 않는다(글 만들기 화면 · 같은 관문)', async () => {
+    const page = await newPage(390);
+    const bad = nlRow({
+      summary: '',
+      template_data: { month: '2027-05', weeks: [], pay: null, holidays: [{ date: '2027-05-05', name: '어린이날', open: null }], events: [{ start: '2027-06-20', end: '', kind: 'exam', title: '달 밖 일정', target: '', note: '' }], cards: [] },
+    });
+    const log = await mock(page, ref, { admin: OWNER, tables: { posts: [bad] } });
+    await page.clock.setFixedTime(TODAY);
+    await page.goto(`${base}/admin/notices/#edit-61`);
+    await page.waitForURL(/\/admin\/write\/\?id=61$/);
+    await page.locator('[data-write-step="info"] [data-nl-panel]').waitFor();
+    // 탐침처럼 [공개] · [고쳐서 공개]를 두 번 눌러 본다(이 걸음에는 없음)
+    for (let k = 0; k < 2; k += 1) await page.getByRole('button', { name: /^공개$|고쳐서 공개/ }).first().click({ timeout: 1000 }).catch(() => {});
+    // 끝 걸음까지 가려 해도 막힘
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.getByText('소식지 자료를 고치세요', { exact: false }).first().waitFor();
+    assert.equal(await stepNow(page), 'info');
+    assert.equal(postsOf(log, 'PATCH').filter((l) => l.body.status === 'published').length, 0, '맞지 않는 소식지가 공개되었습니다');
+  });
+
+  await scenario('소식지 R6: 확인 대기 화면 [공개]도 같은 관문 — 맞지 않는 소식지는 공개하지 않음', async () => {
+    const page = await newPage(1440);
+    const bad = nlRow({ status: 'pending', requested_at: '2026-12-05T01:00:00Z', template_data: { ...nlRow().template_data, events: [{ start: '2027-06-20', end: '', kind: 'exam', title: '[가짜] 달 밖 일정', target: '', note: '' }] } });
+    const tables = { posts: [bad], events: [], results: [] };
+    const log = await mock(page, ref, { admin: OWNER, tables, counts: { posts: (q) => (q.includes('status=eq.pending') ? 1 : 0), events: 0, results: 0, inquiries: 0 }, filterState: true });
+    await page.goto(`${base}/admin/review/#post-61`);
+    await page.locator('[data-review-template="bad"]').waitFor();
+    // 대괄호 글자("[가짜]")는 한 번 더 누르면 지나가고, 그 다음 틀 자료 관문에서 막힌다
+    await page.locator('[data-post-actions] [data-action="publish"]').click();
+    await page.locator('[data-post-actions] [data-action="publish"]').click();
+    await page.getByText('틀 자료를 고친 뒤 공개하세요', { exact: false }).waitFor();
+    assert.equal(postsOf(log, 'PATCH').length, 0, '맞지 않는 소식지가 공개되었습니다');
+  });
+
+  // R2: 원장님이 공개된 소식지를 내리지 않고 소식지 입력 조각으로 고쳐 [저장]
+  for (const width of [360, 1440]) {
+    await scenario(`소식지 R2 ${width}px 원장님: 공개 소식지 목록 [수정] → 소식지 입력 → 일정 날짜 고치기 → 미리보기 → [저장](검사 · 자료 검증) — 공개 그대로`, async () => {
+      const height = 844;
+      const page = await newPage(width, { height });
+      const pub = nlRow({ status: 'published', published_at: '2026-12-01T00:00:00Z', reviewed_at: '2026-12-01T00:00:00Z' });
+      const log = await mock(page, ref, { admin: OWNER, tables: { posts: [pub] } });
+      await page.clock.setFixedTime(TODAY);
+      await page.goto(`${base}/admin/notices/`);
+      await page.locator('[data-post-id="61"] a', { hasText: '수정' }).click();
+      await page.waitForURL(/\/admin\/write\/\?id=61$/);
+      await page.locator('[data-write-step="info"] [data-nl-panel]').waitFor();
+      assert.equal(await stepNow(page), 'info');
+      assert.equal(await page.getByRole('button', { name: '임시저장' }).count(), 0, '공개 소식지에 임시저장(=내리기) 버튼');
+      assert.equal(await page.locator('[data-write-step] [data-field="center_id"]').inputValue(), 'songdo');
+      await page.getByRole('button', { name: '[가짜] 단원 평가 고치기' }).click();
+      await page.locator('[data-nl-events] [data-nl-editing] input[data-nl-field$="-start"]').fill('2027-05-21');
+      await page.locator('[data-nl-events] [data-nl-editing] [data-nl-event-close]').click();
+      await checkScreen(page, `원장님 공개 소식지 고치기 ${width}`, width);
+      await checkBar(page, `원장님 공개 소식지 고치기 ${width}`, width, height);
+      await shot(page, `nl-owner-fix-info-${width}.png`);
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      await page.frameLocator('[data-preview-frame]').locator('.post-nl-cal').first().waitFor();
+      assert.equal(await page.getByRole('button', { name: '임시저장' }).count(), 0);
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor();
+      assert.equal(await page.locator('[data-check-kind="template"]').getAttribute('data-state'), 'done');
+      assert.equal(await page.getByRole('button', { name: '공개', exact: true }).count(), 0);
+      await checkScreen(page, `원장님 공개 소식지 저장 ${width}`, width);
+      await checkBar(page, `원장님 공개 소식지 저장 ${width}`, width, height);
+      await shot(page, `nl-owner-fix-save-${width}.png`);
+      await request(page, '저장');
+      const patch = postsOf(log, 'PATCH').at(-1);
+      assert.equal(patch.body.status, 'published');
+      assert.equal(patch.body.template, undefined);
+      assert.equal(patch.body.title, '2027년 5월 소식지');
+      assert.equal(patch.body.template_data.events[0].start, '2027-05-21');
+      assert.equal(patch.body.newsletter_month, '2027-05-01');
+      await page.getByText('저장했습니다', { exact: true }).waitFor();
+      assert.equal(postsOf(log, 'PATCH').filter((l) => l.body.status === 'draft').length, 0, '내린 적이 있습니다');
+      await shot(page, `nl-owner-fix-done-${width}.png`);
+    });
+  }
+
+  await scenario('소식지 R2: 공개 소식지를 원장님이 망가뜨리면(공휴일 고르지 않음) [저장]이 막힘 · 운영실은 지금처럼 글쓰기 화면(내리기만)', async () => {
+    const page = await newPage(390);
+    const pub = nlRow({ status: 'published', published_at: '2026-12-01T00:00:00Z' });
+    const log = await mock(page, ref, { admin: OWNER, tables: { posts: [pub] } });
+    await page.clock.setFixedTime(TODAY);
+    await page.goto(`${base}/admin/write/?id=61`);
+    await page.locator('[data-write-step="info"] [data-nl-panel]').waitFor();
+    // 이벤트 내용을 비우면 [다음]에서 막힘
+    await page.getByRole('button', { name: '[가짜] 단원 평가 고치기' }).click();
+    await page.locator('[data-nl-events] [data-nl-editing] input[data-nl-field$="-title"]').fill('');
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.getByText('소식지 자료를 고치세요', { exact: false }).first().waitFor();
+    assert.equal(postsOf(log, 'PATCH').length, 0);
+    const mgr = await newPage(390);
+    await mock(mgr, ref, { admin: MANAGER, tables: { posts: [nlRow({ status: 'published', published_at: '2026-12-01T00:00:00Z' })] } });
+    await mgr.goto(`${base}/admin/write/?id=61`);
+    await mgr.waitForURL(/\/admin\/notices\/#edit-61$/);
+    await mgr.getByRole('button', { name: '내리기' }).waitFor();
+    assert.equal(await mgr.locator('[data-nl-panel]').count(), 0);
+  });
+
+  await scenario('소식지 R2: 확인 대기 화면 [고쳐서 공개] → 소식지 입력 → [고쳐서 공개] → 확인 대기 화면으로', async () => {
+    const page = await newPage(1440);
+    const row = nlRow({ status: 'pending', requested_at: '2026-12-05T01:00:00Z' });
+    const tables = { posts: [row], events: [], results: [] };
+    const log = await mock(page, ref, { admin: OWNER, tables, counts: { posts: (q) => (q.includes('status=eq.pending') ? 1 : 0), events: 0, results: 0, inquiries: 0 }, filterState: true });
+    await page.clock.setFixedTime(TODAY);
+    await page.goto(`${base}/admin/review/#post-61`);
+    await page.locator('[data-post-actions] [data-action="fix-publish"]').click();
+    await page.waitForURL(/\/admin\/write\/\?id=61&from=review$/);
+    await page.locator('[data-write-step="info"] [data-nl-panel]').waitFor();
+    await pickHoliday(page, '2027-05-01', false);
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await request(page, '고쳐서 공개').catch(() => {});
+    await page.waitForURL(/\/admin\/review\/$/);
+    const patch = postsOf(log, 'PATCH').at(-1);
+    assert.equal(patch.body.status, 'published');
+    assert.equal(patch.body.template_data.holidays[0].open, false);
+  });
+
+  // R4: 일정 문제는 날짜 · 내용으로 부른다(화면은 날짜순)
+  await scenario('소식지 R4: 맞지 않는 일정은 "N번째"가 아니라 날짜 · 내용으로 불린다', async () => {
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+    await openNl(page, base);
+    await month(page).selectOption('2027-04');
+    await addEvent(page, { kind: 'exam', start: '2027-04-28', title: '[가짜] 늦은 일정' });
+    await addEvent(page, { kind: 'event', start: '2027-04-02', title: '[가짜] 이른 일정' });
+    await addEvent(page, { kind: 'event', start: '2027-04-01', title: '' });
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    const items = await page.locator('[data-nl-problems] [data-nl-problem]').allTextContents();
+    assert.deepEqual(items, ['4월 1일(목) 일정 · 내용: 비어 있습니다.']);
+    assert.equal(await page.locator('[data-nl-events] > [data-nl-event]').first().locator('.adm-card__title, input[data-nl-field$="-title"]').count() > 0, true);
+    assert.doesNotMatch(await page.locator('[data-post-error]').textContent(), /번째 일정/);
+  });
+
+  // R5: 운영실은 기기 보관본의 센터가 아니라 자기 센터
+  await scenario('소식지 R5: 기기 보관본의 센터를 바꿔도 운영실 화면 · 저장은 자기 센터', async () => {
+    const page = await newPage(390);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+    await openNl(page, base);
+    await month(page).selectOption('2027-04');
+    await page.getByText('이 기기에 자동 보관', { exact: false }).waitFor();
+    // 나갈 때 화면이 보관본을 다시 쓰므로, 다시 열 때 앱보다 먼저 보관본의 센터를 바꾼다
+    await page.addInitScript(() => {
+      for (const k of Object.keys(localStorage).filter((x) => x.startsWith('weiz.admin.draft'))) {
+        const d = JSON.parse(localStorage.getItem(k));
+        if (d?.fields) d.fields.center_id = 'cheongna';
+        localStorage.setItem(k, JSON.stringify(d));
+      }
+    });
+    await page.reload();
+    assert.equal(await page.evaluate(() => Object.keys(localStorage).filter((x) => x.startsWith('weiz.admin.draft')).map((k) => JSON.parse(localStorage.getItem(k)).fields?.center_id).join()), 'cheongna', '보관본을 바꾸지 못했습니다');
+    await page.locator('[data-nl-center]').waitFor();
+    assert.equal(await page.locator('[data-nl-center]').textContent(), '송도센터');
+    await page.getByRole('button', { name: '임시저장' }).click();
+    await page.getByText('임시저장했습니다.', { exact: false }).waitFor();
+    assert.equal(postsOf(log, 'POST')[0].body.center_id, 'songdo');
+  });
+
+  // R7: 공휴일을 고르지 않아도 미리보기는 보인다(그 날은 빼고), 확인 요청에서 막힘 · 관리자 달력은 어느 쪽 표시도 아님
+  await scenario('소식지 R7 1440px: 공휴일 고르기 전에도 미리보기 · 달력은 점선 "고르기 전" · 확인 요청 걸음에서 막힘', async () => {
+    const page = await newPage(1440);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+    await openNl(page, base);
+    await month(page).selectOption('2027-05');
+    const day5 = page.locator('[data-nl-day="5"]');
+    assert.equal(await day5.locator('.adm-nl-m--unset').count(), 1);
+    assert.equal(await day5.locator('.adm-nl-m--open').count(), 0);
+    assert.match(await day5.textContent(), /어린이날 · 고르기 전/);
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    // 2027년 5월 공휴일 4일(노동절 · 대체공휴일(노동절) · 어린이날 · 부처님 오신 날, src/data/holidays.json)을 아무것도 고르지 않음
+    assert.equal(await page.locator('[data-nl-preview-unset]').getAttribute('data-nl-preview-unset'), '4');
+    await page.frameLocator('[data-preview-frame]').locator('.post-nl-cal').first().waitFor();
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.getByText('소식지 자료를 고치세요', { exact: false }).first().waitFor();
+    assert.equal(await stepNow(page), 'info');
+    assert.equal(postsOf(log, 'POST').length, 0);
+  });
+
+  // R8: 일정 30건 목록 높이
+  await scenario('소식지 R8 360px: 일정 30건 목록이 짧아짐(접힌 일정 한 장 높이 · 화면 높이)', async () => {
+    const page = await newPage(360);
+    const kinds = ['closed', 'exam', 'event', 'term', 'pay'];
+    const events = Array.from({ length: 30 }, (_, i) => ({ start: `2027-04-${String(30 - i).padStart(2, '0')}`, end: '', kind: kinds[i % 5], title: `[가짜] 일정 ${30 - i}`, target: '[가짜] 전 학년', note: '' }));
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [nlRow({ id: 82, newsletter_month: '2027-04-01', template_data: { month: '2027-04', weeks: [], pay: null, holidays: [], events, cards: [] } })] } });
+    await page.clock.setFixedTime(TODAY);
+    await page.goto(`${base}/admin/write/?id=82`);
+    await page.locator('[data-nl-events]').waitFor();
+    const hs = await page.locator('[data-nl-events] > [data-nl-event]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+    // 고치기 전(종류 · 제목 · 날짜 · 버튼 줄이 따로) 한 장 약 164px → 종류 · 날짜 한 줄 + 내용, 버튼은 오른쪽(대상까지 있으면 3줄)
+    assert.ok(Math.max(...hs) <= 110, `일정 한 장 높이 ${Math.max(...hs)}px`);
+    const list = await page.locator('[data-nl-events]').evaluate((e) => e.getBoundingClientRect().height);
+    const total = await page.evaluate(() => document.documentElement.scrollHeight);
+    console.log(`  [R8] 일정 30건 목록 ${Math.round(list)}px · 화면 ${total}px`);
+    assert.ok(list <= 3600, `목록 높이 ${list}px`);
+    await checkScreen(page, '일정 30건 짧은 목록 360', 360);
+  });
+
+  // R11: 저장 값으로 방문자 화면(대체 주소)을 열어 미리보기와 대조 · 시간대
+  for (const [width, tz] of [[360, 'America/Los_Angeles'], [1440, 'Pacific/Kiritimati']]) {
+    await scenario(`소식지 R11 ${width}px ${tz}: 저장 값 → 방문자 화면 글자가 미리보기와 같음 · 날짜 밀림 없음`, async () => {
+      const page = await newPage(width, { tz });
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+      await openNl(page, base);
+      await month(page).selectOption('2027-10');
+      await pickHoliday(page, '2027-10-03', false);
+      await pickHoliday(page, '2027-10-04', false);
+      await pickHoliday(page, '2027-10-09', true);
+      await pickHoliday(page, '2027-10-11', true);
+      await addEvent(page, { kind: 'exam', start: '2027-10-28', end: '2027-10-30', title: '[가짜] 기말 평가', target: '[가짜] 중1' });
+      await addEvent(page, { kind: 'event', start: '2027-10-01', title: '[가짜] <b>&amp;</b> "주간"' });
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      const frame = page.frameLocator('[data-preview-frame]');
+      await frame.locator('.post-nl-cal').first().waitFor();
+      const previewText = await frame.locator('[data-f="body"]').innerText();
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await request(page);
+      const saved = postsOf(log, 'POST')[0].body;
+      assert.deepEqual(saved.template_data.events.map((e) => [e.start, e.end]), [['2027-10-28', '2027-10-30'], ['2027-10-01', '']]);
+      // 방문자 화면: 저장된 줄을 공개 글로 돌려준다(가짜 응답)
+      const v = await newPage(width, { tz });
+      const pub = { ...saved, id: 990, created_at: '2026-12-07T00:00:00Z', updated_at: '2026-12-07T00:00:00Z', status: 'published', published_at: '2026-12-07T00:30:00Z' };
+      await v.route((u) => u.href.includes('/rest/v1/posts'), (route) => route.fulfill({ json: route.request().url().includes('id=eq.990') ? [pub] : [] }));
+      await v.goto(`${base}/songdo/notices/view/?no=990`);
+      await v.locator('[data-f="body"] [class*="post-nl"]').first().waitFor({ timeout: 15000 });
+      const visitorText = await v.locator('[data-f="body"]').innerText();
+      const norm = (t) => t.replace(/\s+/g, ' ').trim();
+      assert.equal(norm(visitorText), norm(previewText), '미리보기와 방문자 화면 글자가 다릅니다');
+      assert.match(visitorText, /10월 1일\(금\)|10\. ?1/);
+      assert.match(visitorText, /<b>&amp;<\/b> "주간"/);
+      assert.equal(await v.locator('h1').first().innerText(), '2027년 10월 소식지');
+      // Q3: 저장할 때 만든 요약(목록 카드) = 방문자 화면 검색 설명(templateSummary) — 공휴일 4일은 세지 않고 운영실이 넣은 일정 2건만
+      assert.equal(saved.summary, '송도센터 2027년 10월 소식지 — 주요 일정 2건');
+      await v.locator('meta[name="description"][content*="소식지"]').waitFor({ state: 'attached', timeout: 10000 });
+      assert.equal(await v.locator('meta[name="description"]').getAttribute('content'), saved.summary, '저장한 요약과 방문자 화면 검색 설명이 다릅니다');
+      await v.context().close();
     });
   }
 }

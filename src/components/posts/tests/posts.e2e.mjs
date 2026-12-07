@@ -725,7 +725,7 @@ test('소식지 틀: 세 그리기 길이 같은 마크업 — 정적 글(빌드
     assert.equal(await q.page.locator('[data-f="category"]').textContent(), '소식지');
     assert.equal(
       await q.page.locator('meta[name="description"]').getAttribute('content'),
-      '송도센터 5월 소식지 — 주요 일정 10건',
+      '송도센터 2027년 5월 소식지 — 주요 일정 10건',
       '대체 주소의 설명도 자료에서 만든 요약',
     );
     const m = await nlMetrics(q.page);
@@ -757,7 +757,7 @@ test('소식지 틀: 일부러 틀리게 하면 시험이 잡는다(일정 하�
   const s = await open('/songdo/notices/221/', 360);
   const staticHtml = (await s.page.locator('[data-f="body"]').innerHTML()).replace(BETWEEN_BLOCKS, '><');
   const description = await s.page.locator('meta[name="description"]').getAttribute('content');
-  assert.equal(description, '송도센터 5월 소식지 — 주요 일정 10건', '정적 글의 검색 설명도 자료에서 만든 요약');
+  assert.equal(description, '송도센터 2027년 5월 소식지 — 주요 일정 10건', '정적 글의 검색 설명도 자료에서 만든 요약');
   await s.context.close();
   const changed = structuredClone(src.template_data);
   changed.events[1].start = '2027-05-11';

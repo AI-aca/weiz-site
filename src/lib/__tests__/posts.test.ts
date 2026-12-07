@@ -632,9 +632,9 @@ test('소식지 그리기: 자료가 틀리면 본문만 · 태그는 글자로(
   assert.ok(evil.includes('&lt;img src=x onerror=1&gt;'));
   assert.ok(evil.includes('&quot;a&quot;&amp;&lt;b&gt;'));
   assert.equal(newsletterTitle('2027-05'), '2027년 5월 소식지');
-  assert.equal(newsletterSummary(NL as never, '송도센터'), '송도센터 5월 소식지 — 주요 일정 3건');
+  assert.equal(newsletterSummary(NL as never, '송도센터'), '송도센터 2027년 5월 소식지 — 주요 일정 3건');
   assert.equal(newsletterSummary(NL as never, null), '2027년 5월 소식지 — 주요 일정 3건');
-  assert.equal(templateSummary({ template: 'newsletter', template_data: NL, summary: '[가짜] 손으로 쓴 요약' }, '송도센터'), '송도센터 5월 소식지 — 주요 일정 3건');
+  assert.equal(templateSummary({ template: 'newsletter', template_data: NL, summary: '[가짜] 손으로 쓴 요약' }, '송도센터'), '송도센터 2027년 5월 소식지 — 주요 일정 3건');
   assert.equal(templateSummary({ template: 'newsletter', template_data: { month: 'x' }, summary: '[가짜] 요약' }, '송도센터'), '[가짜] 요약', '자료가 틀리면 요약 칸');
   assert.equal(templateSummary({ template: 'general_notice', template_data: null, summary: null }, '송도센터'), null);
 });
@@ -743,4 +743,27 @@ test('준비 중 틀 판정(templateReady · templateBlockText): 설명회·간�
   assert.equal(templateBlockText('general_notice'), null);
   assert.equal(templateBlockText('event_notice'), '설명회·간담회 틀은 준비 중이라 저장 · 확인 요청 · 공개할 수 없습니다.');
   for (const t of [...templatesFor('notice'), ...templatesFor('story')]) assert.ok(templateReady(t.code), t.code);
+});
+
+test('소식지 요약 한 함수(4단계-가·나 채점 Q3): 운영실이 넣은 주요 일정만 센다 · 연도는 제목과 같은 형식 · 목록(저장) · RSS · 검색 설명이 같은 문장', async () => {
+  const { templateSummary, newsletterTitle, newsletterSummary, newsletterEventCount } = await import('../post-template.ts');
+  // 휴원 공휴일 1일 · 납부 기간 칸만 있고 일정 0건(채점 가짜 222와 같은 모양) → 공휴일 · 납부 칸은 세지 않는다
+  const onlyAuto = { ...NL, month: '2027-02', weeks: [], events: [], cards: [], pay: { start: '2027-02-22', end: '2027-02-26', text: '[가짜] 납부 문구' }, holidays: [{ date: '2027-02-08', name: '[가짜] 쉬는 날', open: false }] };
+  assert.equal(newsletterEventCount(onlyAuto as never), 0);
+  assert.equal(newsletterSummary(onlyAuto as never, '송도센터'), '송도센터 2027년 2월 소식지 — 주요 일정 0건');
+  // 종류가 납부인 일정은 운영실이 넣은 일정이므로 센다. 공휴일 2일 · 납부 칸은 그대로 빠진다
+  const withPay = { ...NL, events: [...NL.events, { start: '2027-05-10', end: '', kind: 'pay', title: '[가짜] 교재비 납부', target: '', note: '' }] };
+  assert.equal(newsletterEventCount(withPay as never), 4);
+  assert.equal(newsletterSummary(withPay as never, '송도센터'), '송도센터 2027년 5월 소식지 — 주요 일정 4건');
+  // 연도 · 달은 제목과 같은 글자. 다른 해 같은 달은 다른 문장
+  for (const month of ['2027-05', '2028-05', '2027-12']) {
+    const s = newsletterSummary({ ...NL, month } as never, '송도센터');
+    assert.ok(s.startsWith(`송도센터 ${newsletterTitle(month)} — `), s);
+  }
+  assert.notEqual(newsletterSummary({ ...NL, month: '2027-05' } as never, '송도센터'), newsletterSummary({ ...NL, month: '2028-05' } as never, '송도센터'));
+  // 저장할 때 summary 칸(글 만들기 화면 autoFields → newsletterSummary)과 RSS · 검색 설명(templateSummary)이 같은 문장
+  for (const data of [NL, onlyAuto, withPay]) {
+    assert.equal(templateSummary({ template: 'newsletter', template_data: data, summary: null }, '송도센터'), newsletterSummary(data as never, '송도센터'));
+    assert.equal(templateSummary({ template: 'newsletter', template_data: data, summary: null }, null), newsletterSummary(data as never, null));
+  }
 });
