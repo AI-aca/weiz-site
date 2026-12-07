@@ -1,20 +1,24 @@
 ---
 /**
- * 합격 실적(docs/02): 통합 합산 + 센터별 표. ?center=songdo 로 한 센터만(브라우저에서 주소를 읽는다).
- * 실적은 DB results(우리 5개 센터)만 쓴다. 본사 실적 금지(docs/11 4절). 숫자 아래 집계 기준 각주 필수.
+ * 합격 실적(docs/02 · 9단계 ②): 우리 5개 센터 합격 실적 학생별 줄을 res-r1 인쇄물형으로(구분 → 학교 → 학년도 → 가린 이름).
+ * ?center=songdo 로 한 센터만(브라우저에서 주소를 읽는다). 실적은 DB result_entries 공개 줄만 쓴다. 본사 실적 금지(docs/11 4절).
+ * 방문자 화면에는 가린 이름만 나온다(공개 14칸, src/lib/results.ts).
  */
 import HubLayout from '../../layouts/HubLayout.astro';
 import PageHead from '../../components/common/PageHead.astro';
-import ResultsBoard from '../../components/hub/ResultsBoard.astro';
+import ResultsPage from '../../components/hub/ResultsPage.astro';
+import { getBuiltResults } from '../../components/hub/results-build';
 import { getCenters } from '../../lib/centers';
+import { SCOPE_ALL } from '../../lib/results';
 import { BRAND } from '../../lib/site';
 
 const centers = await getCenters();
+const built = await getBuiltResults([SCOPE_ALL, ...centers.map((c) => c.id)]);
 ---
 
 <HubLayout title={`합격 실적 | ${BRAND}`} description="[합격 실적 페이지 설명 문구 — 확정 필요]">
   <PageHead title="합격 실적">
     <p>{centers.length}개 센터 재원생의 합격 실적입니다. 센터를 고르면 센터별 실적을 볼 수 있습니다.</p>
   </PageHead>
-  <ResultsBoard variant="page" centers={centers} />
+  <ResultsPage centers={centers} built={built} />
 </HubLayout>

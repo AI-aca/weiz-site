@@ -98,6 +98,18 @@
         { "run": "hub-e2e", "test": "합격 실적 센터(?center=songdo):" }
       ]
     },
+    "hub-results": {
+      "source": ["src/pages/index.astro"],
+      "flows": [{ "run": "hub-e2e", "test": "통합 메인 합격 실적:" }]
+    },
+    "results-entries": {
+      "source": ["src/pages/results/index.astro"],
+      "flows": [{ "run": "hub-e2e", "test": "합격 실적 전체:" }]
+    },
+    "results-entries-songdo": {
+      "source": ["src/pages/results/index.astro"],
+      "flows": [{ "run": "hub-e2e", "test": "합격 실적 센터(?center=songdo):" }]
+    },
     "events": {
       "source": ["src/pages/events/index.astro"],
       "flows": [
