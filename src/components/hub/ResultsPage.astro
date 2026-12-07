@@ -583,6 +583,12 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
       margin-top: 48px;
     }
 
+    /* 넓은 화면은 본문 폭 안에서 끝나게(밑줄이 본문 밖으로 나가지 않게) */
+    .res :global(.res-jump) {
+      margin: 20px 0 0;
+      padding: 0;
+    }
+
     .res :global(.res-cat__body) {
       columns: 2;
       column-gap: 40px;
