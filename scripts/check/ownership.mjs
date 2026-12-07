@@ -81,6 +81,8 @@ export const SHARED = [
   /^src\/lib\/content-rules\.ts$/,
   // 개인정보 모양(전화번호 · 이메일 · 주민번호) — 관리자 공개 버튼 검사와 품질 채점(facts · post-score)이 함께 쓴다
   /^src\/lib\/privacy-patterns\.ts$/,
+  // 보이지 않는 글자 검사(방향 제어 문자 · 보이지 않는 글자만 든 값) — 틀 자료 검증과 공개 버튼 검사가 함께 쓴다(2026-12-07 R3)
+  /^src\/lib\/text-guard\.ts$/,
   /^package(-lock)?\.json$/,
 ];
 

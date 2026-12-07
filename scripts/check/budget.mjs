@@ -10,6 +10,11 @@
  * 5) 렌더를 막는 CSS(gzip): <head> 의 stylesheet 링크 파일과 인라인 <style> 의 합.
  * 6) 첫 화면 제목·라벨(data-motion="hero-title"·"hero-label") 글자가 모두 preload 조각(k0)의 unicode-range 안에 있는지.
  * 7) 첫 화면 정물(data-motion="hero-media")이 있는 긴 페이지(통합 메인·센터 메인)의 CSS 에 content-visibility: auto(첫 화면 뒤 칸 그리기 미룸)가 있는지.
+ * 8) 같은 조각을 두 번 받지 않는다: 페이지 스크립트에서 닿는 모든 JS(정적 import · 동적 import · Vite 미리받기 목록 "_astro/…")를 모아
+ *    해시를 뺀 이름(supabase.L3GtAgzk.js → supabase)이 겹치는 파일이 둘 이상이면, 묶은 페이지(_astro/p)가 묶음 밖 원래 조각을 받으면,
+ *    그리고 가리키는 파일이 dist 에 없으면 실패.
+ *    2026-12-07 채점 R1: 다시 묶은 조각(_astro/p)의 미리받기 목록이 원래 조각(_astro/supabase.*.js)을 가리켜
+ *    통합 메인 · 센터 메인 · 목록이 supabase 56KB 를 두 번, 글 상세가 쓰지 않는 조각 65KB 를 더 받았다(scripts/build/page-scripts.mjs).
  *
  * 5)~7)은 2026-12-03 성능 회귀(PR #22 뒤 통합 메인 94 → 76~83, 송도센터 96 → 80~82)를 다시 잡으려고 넣었다.
  *   원인: 첫 페인트 전에 긴 페이지 전체를 배치하면서 아래 칸 글(글 목록 제목 등)이 쓰는 글꼴 조각(c1~c5, 각 30~40KB)까지 받았고,
@@ -66,6 +71,11 @@ const FIX = {
     '첫 화면 정물(data-motion="hero-media")이 있는 긴 페이지인데 첫 화면 뒤 칸 그리기 미룸(content-visibility: auto)이 없습니다. ' +
     '없으면 첫 페인트 전에 페이지 전체를 배치하고 아래 칸 글(글 목록 제목 등)이 쓰는 글꼴 조각까지 받아 LCP 가 늦어집니다(2026-12-03 측정: 통합 메인 95 → 83). ' +
     '페이지 파일의 <style> 에 첫 화면 칸을 뺀 #main > section 과 .site-footer 에 content-visibility: auto; contain-intrinsic-size: auto 720px 를 두세요(src/pages/index.astro 참고, docs/09).',
+  dupChunk:
+    '같은 조각을 두 번 받습니다. 페이지 스크립트를 다시 묶은 조각(_astro/p)의 Vite 미리받기 목록이 원래 조각(_astro/…)을 가리키면 ' +
+    '브라우저가 쓰지 않는 원래 조각까지 받습니다(2026-12-07 측정: 글 상세 +65KB · LCP +0.45s). ' +
+    'scripts/build/page-scripts.mjs 의 rewritePreload 가 미리받기 목록을 새 조각 이름으로 바꾸는지 확인하세요.',
+  chunkMissing: '스크립트가 가리키는 조각 파일이 dist 에 없습니다. 브라우저에서 조각을 못 받아 기능이 멈춥니다. scripts/build/page-scripts.mjs 의 rewritePreload 를 확인하세요.',
   fontUnused:
     'CSS 에서 쓰지 않는 글꼴 파일이 배포됩니다(통글꼴 원본이 public 에 들어갔을 수 있음). ' +
     '원본은 fonts/source 에 두고, 배포용 조각은 npm run fonts 로 public/fonts/subset 에 만드세요.',
@@ -191,6 +201,62 @@ export async function firstScreenJs(html, pageUrl, readJs) {
     }
   }
   return { total: files.reduce((n, f) => n + f.gzip, 0), files };
+}
+
+/** 동적 import('…') 경로(따옴표 · 백틱) */
+export function dynamicImports(code) {
+  return [...code.matchAll(/(?:^|[^.\w$])import\(\s*(["'`])([^"'`$]+)\1\s*\)/g)].map((m) => m[2]);
+}
+
+/** Vite 미리받기 목록의 조각 글자 "_astro/…js"(사이트 base 기준) → dist 기준 경로 */
+export function preloadDeps(code) {
+  return [...code.matchAll(/(["'`])(_astro\/[\w./-]+\.js)\1/g)].map((m) => `/${m[2]}`);
+}
+
+/** 해시를 뺀 조각 이름: /_astro/p/supabase.L3GtAgzk.js → supabase */
+export function chunkName(url) {
+  return path.posix.basename(url).replace(/\.[\w-]+\.js$/, '').replace(/\.js$/, '');
+}
+
+/**
+ * 페이지에서 닿는 모든 JS(정적 · 동적 import · 미리받기 목록). 반환: { files: url[], missing: url[], dups: [이름, url[]][] }
+ */
+export async function pageChunks(html, pageUrl, readJs) {
+  const { srcs, inline } = moduleScripts(html);
+  const seen = new Set();
+  const missing = [];
+  const queue = [];
+  const push = (from, specs) => {
+    for (const s of specs) {
+      const u = resolveUrl(from, s);
+      if (u) queue.push(u);
+    }
+  };
+  push(pageUrl, srcs);
+  for (const code of inline) {
+    push(pageUrl, [...staticImports(code), ...dynamicImports(code)]);
+    queue.push(...preloadDeps(code));
+  }
+  while (queue.length) {
+    const u = queue.shift();
+    if (seen.has(u)) continue;
+    seen.add(u);
+    const buf = await readJs(u);
+    if (!buf) {
+      missing.push(u);
+      continue;
+    }
+    const code = buf.toString('utf8');
+    push(u, [...staticImports(code), ...dynamicImports(code)]);
+    queue.push(...preloadDeps(code));
+  }
+  const files = [...seen].filter((u) => !missing.includes(u));
+  const byName = new Map();
+  for (const u of files) byName.set(chunkName(u), [...(byName.get(chunkName(u)) ?? []), u]);
+  // 묶은 페이지(스크립트가 /_astro/p/ 하나)는 묶음 폴더 밖 원래 조각을 받을 일이 없다 — 받으면 남은 미리받기 글자다.
+  const bundled = srcs.length > 0 && srcs.every((s) => (resolveUrl(pageUrl, s) ?? '').startsWith('/_astro/p/'));
+  const stray = bundled ? files.filter((u) => !u.startsWith('/_astro/p/')) : [];
+  return { files, missing, stray, dups: [...byName].filter(([, list]) => list.length > 1) };
 }
 
 /**
@@ -332,6 +398,12 @@ export async function checkBudget(distDir, budget = BUDGET) {
     }
     if (/\bdata-motion\s*=\s*["']?hero-media/.test(html) && !/content-visibility\s*:\s*auto/i.test(pageCss)) {
       findings.push({ file: url, message: FIX.defer });
+    }
+    const chunks = await pageChunks(html, url, readDist);
+    for (const [name, list] of chunks.dups) findings.push({ file: url, message: `같은 조각 "${name}" 을 ${list.length}번 받음(${list.join(', ')}). ${FIX.dupChunk}` });
+    for (const u of chunks.missing) findings.push({ file: url, message: `조각 ${u} 없음. ${FIX.chunkMissing}` });
+    if (chunks.stray.length && !chunks.dups.length) {
+      findings.push({ file: url, message: `같은 조각을 두 번 받을 수 있음: 묶은 페이지가 묶음 밖 원래 조각을 받음(${chunks.stray.join(', ')}). ${FIX.dupChunk}` });
     }
     pages.push({ url, js: js.total, fontBytes, fontCount: fonts.length, imageMax, css: css.total });
     if (js.total > budget.firstScreenJsGzip) {
