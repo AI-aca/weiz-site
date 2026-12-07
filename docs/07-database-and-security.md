@@ -204,13 +204,13 @@ supabase.from('posts').update({ status: 'pending' }).eq('id', 123);
 
 ## 설명회·간담회 일정(events) — 일정 보강 + 안내 글 연결 (글 자동화 5단계, 원장님 결정 2026-12-07)
 
-`supabase/event-notice.sql`(schema.sql 14절에 같은 내용). 운영 DB 적용: **5A→5B→5C→5D→5E→5F-1 적용됨(2026-12-07)**, 묶음마다 한 거래(lock_timeout 5s). **5F-2(방문자 정원 칸 회수)는 미적용 — 방문자 화면 코드가 `capacity` 를 읽지 않게 바뀌어 배포된 뒤 적용.** 적용 전에 같은 SQL 을 운영 DB 한 거래 안에서 적용·시험·되돌림으로 확인했다(`supabase/tests/event-notice-test.sql` 85건, 1단계 회귀 `review-flow-test.sql` 84건 통과). 적용 직후 posts 가 0줄인 것을 같은 문장에서 확인하고 글 번호 시퀀스를 1부터로 되돌렸다.
+`supabase/event-notice.sql`(schema.sql 14절에 같은 내용). 운영 DB 적용: **5A→5B→5C→5D→5E→5F-1 적용됨(2026-12-07)**, 묶음마다 한 거래(lock_timeout 5s). **5F-2(방문자 정원 칸 회수)도 적용됨(2026-12-07)** — 방문자 화면 코드가 `capacity` 를 읽지 않게 바뀐 PR #64 병합 뒤. 적용 전에 같은 SQL 을 운영 DB 한 거래 안에서 적용·시험·되돌림으로 확인했다(`supabase/tests/event-notice-test.sql` 85건, 1단계 회귀 `review-flow-test.sql` 84건 통과). 적용 직후 posts 가 0줄인 것을 같은 문장에서 확인하고 글 번호 시퀀스를 1부터로 되돌렸다.
 
 ### events 칸
 
 | 칸 | 뜻 | 누가 적나 |
 |---|---|---|
-| `id`, `center_id`, `title`, `event_at`, `location`, `body`, `capacity` | (기존) 일정 번호 · 센터(null = 통합) · 제목(1~200자) · 시작 시각 · 장소(100자) · 안내 · 정원(1~10000, 비면 정원 없음) | 화면 |
+| `id`, `center_id`, `title`, `event_at`, `location`, `body`, `capacity` | (기존) 일정 번호 · 센터(null = 통합) · 제목(1~200자) · 시작 시각 · 장소(100자) · 안내 · 정원(1~10000, 비면 정원 없음 — 방문자는 읽을 수 없음, 5F-2) | 화면 |
 | `kind` | `briefing` 설명회 / `meeting` 간담회 / `other` 행사(화면 표시 "행사"). 기본 `briefing` | 화면 |
 | `ends_at` | 끝나는 시각(비면 시작 시각을 끝으로 봄). 시작보다 뒤 | 화면 |
 | `apply_until` | 신청 마감(비면 시작 시각까지). 시작 시각 이하 | 화면 |
@@ -256,8 +256,8 @@ supabase.from('posts').update({ status: 'pending' }).eq('id', 123);
 
 ### 방문자(anon) 칸(5F)
 
-- 5F-1(적용됨): 표 전체 읽기를 회수하고 16칸만 칸 단위로 준다 — `id, center_id, kind, title, event_at, ends_at, apply_until, location, target, body, capacity, is_visible, is_closed, status, published_at, updated_at`. 확인 기록(`requested_*`·`reviewed_*`·`return_reason`)과 `closed_by` 는 읽을 수 없다.
-- 5F-2(**미적용**): `capacity` 회수 → 15칸. 선행 조건 — 방문자 코드가 `capacity` 를 읽지 않게 바꿔 배포: `src/components/hub/hub-data.ts` `EVENT_COLUMNS`·타입·`toEvent`, `src/components/hub/EventDetail.astro` 정원 표시, 시험 `src/components/hub/tests/hub.e2e.mjs`. 먼저 회수하면 통합 메인·설명회 목록·상세 조회가 권한 오류가 된다.
+- 5F-1(적용됨 2026-12-07): 표 전체 읽기를 회수하고 16칸만 칸 단위로 준다 — `id, center_id, kind, title, event_at, ends_at, apply_until, location, target, body, capacity, is_visible, is_closed, status, published_at, updated_at`. 확인 기록(`requested_*`·`reviewed_*`·`return_reason`)과 `closed_by` 는 읽을 수 없다.
+- 5F-2(**적용됨 2026-12-07**): `revoke select (capacity) on public.events from anon;` → 방문자 15칸 `id, center_id, kind, title, event_at, ends_at, apply_until, location, target, body, is_visible, is_closed, status, published_at, updated_at`. 선행 조건이던 방문자 코드 변경(정원 읽기 · 표시 없앰, PR #64) 병합 뒤 적용했다. 적용 뒤 확인(Data API): anon 의 `capacity` 조회 401(권한 없음), 나머지 15칸 조회 200, authenticated(관리자)의 `capacity` 읽기는 그대로. 방문자 코드에 `capacity` 가 다시 들어오면 `npm run check` 규칙 `events-capacity-visitor` 가 실패한다(관리자 · 시험 파일 · 주석 제외).
 - 방문자 코드에서 `from('events').select('*')`·칸 없는 `select()` 금지 — `npm run check` 규칙 `events-select-star`(관리자 코드 `src/{lib,components,pages}/admin/` 제외).
 - 운영 DB 확인(2026-12-07, anon key Data API): 공개 칸 조회 200, `reviewed_by` 조회 401(42501), `select=*` 401(42501), 없는 일정 번호로 설명회 신청 401(42501 "신청할 수 없는 설명회입니다."), 방문자 함수 호출 401. 지금 방문자 코드의 조회 모양(hub `EVENT_COLUMNS`, 예약 화면 `id,title,event_at,center_id`) 200.
 

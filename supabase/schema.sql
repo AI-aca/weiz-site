@@ -904,7 +904,7 @@ commit;
 -- =====================================================================
 -- 14. 설명회·간담회: 일정 보강 + 안내 글 연결 (글 자동화 5단계, 원장님 결정 2026-12-07, docs/07 "설명회·간담회 일정(events)")
 -- supabase/event-notice.sql 과 같은 내용이다. 이미 운영 중인 DB 에는 event-notice.sql 만 따로 실행한다
--- (운영 DB 적용됨 2026-12-07: 5A~5F-1. **5F-2 는 미적용, 화면 코드 변경 뒤 적용** — 아래에서도 주석이다).
+-- (운영 DB 적용됨 2026-12-07: 5A~5F-1, 그리고 5F-2(방문자 정원 칸 회수)도 적용됨 2026-12-07 — 방문자 화면 코드 변경 PR #64 병합 뒤).
 -- 13절(확인 흐름) 다음에 둔다. 묶음 5B 가 13절의 events_guard 를 바꾸고, 묶음 5F-1 이 방문자 events 조회 권한을 칸 단위로 바꾼다.
 -- 규칙 요약·되돌림·시험은 event-notice.sql 머리말과 supabase/tests/event-notice-test.sql 참고.
 -- =====================================================================
@@ -1381,17 +1381,20 @@ commit;
 
 
 -- =====================================================================
--- 묶음 5F-2. [미적용, 화면 코드 변경 뒤 적용] 방문자에게 정원(capacity) 숨기기 — 원장님 결정(2026-12-07): 정원은 운영실만 본다.
---   **선행 조건**: 방문자 코드가 capacity 를 읽지 않게 바뀌어 배포되어 있어야 한다
---     src/components/hub/hub-data.ts:75 EVENT_COLUMNS · :72 · :86 (toEvent), src/components/hub/EventDetail.astro:46·48·95,
---     src/components/hub/tests/hub.e2e.mjs:234·250(시험 기대값). 읽는 함수: fetchUpcomingEvents(통합 메인 · /events/ 목록, EventList.astro),
---     fetchEvent(/events/?id=), events-build.ts getBuiltEvents(빌드 — anon key 로 읽음: 통합 메인 · /events/ · /events/{id}/).
---   적용 뒤 방문자 공개 칸 15개.
+-- 묶음 5F-2. 방문자에게 정원(capacity) 숨기기 — 원장님 결정(2026-12-07): 정원은 운영실만 본다.
+--   운영 DB 적용됨(2026-12-07, 소유자 승인). 선행 조건이던 방문자 코드 변경(정원 읽기 · 표시 없앰)은 PR #64 로 병합된 뒤 적용했다
+--     (방문자 조회 칸: src/lib/post-event.ts EVENT_PUBLIC_COLUMNS, src/components/hub/hub-data.ts EVENT_COLUMNS, src/lib/booking.ts —
+--     모두 capacity 없음. 다시 들어오지 않게 npm run check 규칙 events-capacity-visitor 가 검사한다).
+--   적용 뒤 방문자 공개 칸 15개: id, center_id, kind, title, event_at, ends_at, apply_until, location, target, body,
+--     is_visible, is_closed, status, published_at, updated_at.
+--   적용 뒤 확인(2026-12-07, Data API): anon 의 capacity 조회 401(권한 없음), 나머지 15칸 조회 200,
+--     authenticated(관리자)의 capacity 읽기는 그대로(운영실 화면 "신청 n / 정원 m").
 -- =====================================================================
--- ※ 미적용(2026-12-07 운영 DB 에 실행하지 않음). 아래 세 줄은 선행 조건을 갖춘 뒤 주석을 풀어 실행한다.
--- begin;
--- revoke select (capacity) on public.events from anon;
--- commit;
+begin;
+
+revoke select (capacity) on public.events from anon;
+
+commit;
 
 -- 되돌림(5F-2):  begin; grant select (capacity) on public.events to anon; commit;
 
