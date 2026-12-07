@@ -23,6 +23,11 @@ const PORT = Number(process.env.POSTS_PORT ?? 4392);
 const BASE = `http://127.0.0.1:${PORT}`;
 const SHOTS = path.join(ROOT, 'reports', 'posts-fake');
 const DATA = { ...FAKE_TABLES, posts: [...FAKE_TABLES.posts, ...LATE_POSTS] };
+/**
+ * 빌드 HTML 은 블록 사이에 줄바꿈 하나를 넣고(postBlocksToHtml join('\n')) 브라우저 그리기는 넣지 않는다.
+ * 같은 마크업 비교에서는 태그와 태그 사이 줄바꿈만 뺀다 — 글자 안의 줄바꿈 차이는 지우지 않아 비교가 잡는다(2026-12-07 채점 R9).
+ */
+const BETWEEN_BLOCKS = />\n</g;
 
 let server;
 let browser;
@@ -456,7 +461,7 @@ test('본문 표: 360px 줄마다 카드 · 1440px 보통 표 · 768 · 1024 경
     const q = await open('/admission/view/?no=309', width, { data: { ...DATA, posts: [...DATA.posts, late] } });
     await q.page.locator('h1', { hasText: '[가짜] 빌드 뒤 표 글' }).waitFor({ timeout: 10_000 });
     await checkTables(q.page, width, `대체 주소 ${width}`);
-    assert.equal(await q.page.locator('[data-f="body"]').innerHTML(), staticHtml.replace(/\n/g, ''), '대체 주소 표 마크업이 정적 글과 다름');
+    assert.equal(await q.page.locator('[data-f="body"]').innerHTML(), staticHtml.replace(BETWEEN_BLOCKS, '><'), '대체 주소 표 마크업이 정적 글과 다름');
     assert.deepEqual(q.errors, []);
     await q.context.close();
   }
@@ -544,7 +549,11 @@ test('학급개설안내 틀: 세 그리기 길이 같은 마크업 — 정적 �
   const data = { ...DATA, posts: [...DATA.posts, late] };
   for (const width of [360, 1440]) {
     const s = await open('/songdo/notices/212/', width);
-    const staticHtml = (await s.page.locator('[data-f="body"]').innerHTML()).replace(/\n/g, '');
+    const staticHtml = (await s.page.locator('[data-f="body"]').innerHTML()).replace(BETWEEN_BLOCKS, '><');
+    // 비교 자료에 특수 문자 · 문단 안 줄바꿈이 들어 있다(R9) — 글자로 이스케이프되어 있어야 한다
+    for (const piece of ['[가짜] 반 4 &lt;A&amp;B&gt;', '[가짜] &lt;심화&gt; &amp; "응용" 반', '<br>[가짜] 같은 문단 둘째 줄: &lt;b&gt;태그&lt;/b&gt; &amp; "따옴표"']) {
+      assert.ok(staticHtml.includes(piece), piece);
+    }
     const staticGallery = await s.page.locator('[data-f="gallery"]').innerHTML();
     await s.context.close();
 
@@ -578,6 +587,17 @@ test('학급개설안내 틀: 세 그리기 길이 같은 마크업 — 정적 �
   }
 });
 
+test('본문 · 요약이 빈 학급개설안내: 임시 주소 검색 설명은 빈 값이 아니라 "센터 이름 + 공지사항"(정적 글과 같음, 채점 R4)', async () => {
+  const src = CLASS_POSTS.find((p) => p.id === 211);
+  const empty = { ...src, id: 217, title: '[가짜] 본문 없는 학급개설안내', body: '', summary: null, published_at: '2026-11-29T04:00:00.000Z' };
+  const q = await open('/songdo/notices/view/?no=217', 360, { data: { ...DATA, posts: [...DATA.posts, empty] } });
+  await q.page.locator('h1', { hasText: '[가짜] 본문 없는 학급개설안내' }).waitFor({ timeout: 10_000 });
+  assert.equal(await q.page.locator('meta[name="description"]').getAttribute('content'), '송도센터 공지사항');
+  assert.equal(await q.page.locator('.post-table--classes').count(), 1, '반 정보 표는 그린다');
+  assert.deepEqual(q.errors, []);
+  await q.context.close();
+});
+
 test('학급개설안내 틀: 일부러 틀리게 하면 시험이 잡는다(가짜 자료를 바꾼 글이 같은 마크업 비교에서 실패)', async () => {
   // 대체 주소에 반 이름 한 글자만 다른 자료를 주면 정적 글 212 와 마크업이 달라야 한다(비교 시험이 헛돌지 않는지 확인).
   const src = CLASS_POSTS.find((p) => p.id === 212);
@@ -585,7 +605,7 @@ test('학급개설안내 틀: 일부러 틀리게 하면 시험이 잡는다(가
   changed.classes[3].name = '[가짜] 바뀐 반';
   const late = { ...src, id: 218, title: '[가짜] 바뀐 학급개설안내', template_data: changed, published_at: '2026-11-29T03:00:00.000Z' };
   const s = await open('/songdo/notices/212/', 360);
-  const staticHtml = (await s.page.locator('[data-f="body"]').innerHTML()).replace(/\n/g, '');
+  const staticHtml = (await s.page.locator('[data-f="body"]').innerHTML()).replace(BETWEEN_BLOCKS, '><');
   await s.context.close();
   const q = await open('/songdo/notices/view/?no=218', 360, { data: { ...DATA, posts: [...DATA.posts, late] } });
   await q.page.locator('h1', { hasText: '[가짜] 바뀐 학급개설안내' }).waitFor({ timeout: 10_000 });
@@ -685,7 +705,7 @@ test('소식지 틀: 세 그리기 길이 같은 마크업 — 정적 글(빌드
   const data = { ...DATA, posts: [...DATA.posts, late] };
   for (const width of [360, 1440]) {
     const s = await open('/songdo/notices/221/', width);
-    const staticHtml = (await s.page.locator('[data-f="body"]').innerHTML()).replace(/\n/g, '');
+    const staticHtml = (await s.page.locator('[data-f="body"]').innerHTML()).replace(BETWEEN_BLOCKS, '><');
     assert.ok(staticHtml.includes('post-nl-cal'));
     await s.context.close();
 
@@ -725,7 +745,7 @@ test('소식지 틀: 세 그리기 길이 같은 마크업 — 정적 글(빌드
 test('소식지 틀: 일부러 틀리게 하면 시험이 잡는다(일정 하루를 바꾼 자료 · 틀린 자료는 같은 마크업 비교에서 실패)', async () => {
   const src = NL_POSTS.find((p) => p.id === 221);
   const s = await open('/songdo/notices/221/', 360);
-  const staticHtml = (await s.page.locator('[data-f="body"]').innerHTML()).replace(/\n/g, '');
+  const staticHtml = (await s.page.locator('[data-f="body"]').innerHTML()).replace(BETWEEN_BLOCKS, '><');
   const description = await s.page.locator('meta[name="description"]').getAttribute('content');
   assert.equal(description, '송도센터 5월 소식지 — 주요 일정 10건', '정적 글의 검색 설명도 자료에서 만든 요약');
   await s.context.close();

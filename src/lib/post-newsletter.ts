@@ -16,6 +16,7 @@
  * 일정 종류는 색만으로 나누지 않는다: 모양 표시(네모 · 원 · 마름모 · 세모 · 막대) + 종류 글자를 함께 쓴다.
  */
 import { escapeHtml, tableDom, tableHtml, type Block, type Inline } from './post-body.ts';
+import { BIDI_MESSAGE, isBlankText, textProblem } from './text-guard.ts';
 
 // ── 종류(고정 목록 한 곳) ──────────────────────────────────
 
@@ -210,7 +211,9 @@ export function validateNewsletter(value: unknown, newsletterMonth?: string | nu
       return '';
     }
     const s = str(raw);
-    if (!s && opts.required) add('비어 있습니다.');
+    // 보이지 않는 글자만 든 값 · 글자 방향 제어 문자: 학급개설안내 · 공개 버튼 검사와 같은 함수(text-guard.ts)
+    const hidden = textProblem(s, { required: opts.required });
+    if (hidden) add(hidden);
     if (s.length > max) add(`${max}자를 넘습니다(${s.length}자).`);
     if (!opts.multiline && /\n/.test(s)) add('줄바꿈 없이 한 줄로 씁니다.');
     return s;
@@ -324,7 +327,8 @@ export function validateNewsletter(value: unknown, newsletterMonth?: string | nu
         if (all.some((c) => c === null)) tf('칸이 글자가 아닙니다.');
         if (all.some((c) => c !== null && c.length > NL_LIMITS.tableCell)) tf(`칸 글자는 ${NL_LIMITS.tableCell}자까지입니다.`);
         if (all.some((c) => c !== null && /\n/.test(c))) tf('칸 안에서는 줄바꿈 없이 씁니다.');
-        if (head.length && head[0] === '') tf('머리 줄 첫 칸이 비어 있습니다.');
+        if (head.length && head[0] !== null && isBlankText(head[0])) tf('머리 줄 첫 칸이 비어 있습니다.');
+        if (all.some((c) => c !== null && textProblem(c))) tf(BIDI_MESSAGE);
         table = { head: head.map((c) => c ?? ''), rows: rows.map((r) => (r ?? []).map((c) => c ?? '')) };
       }
     }

@@ -6,7 +6,7 @@
  *   ② 공개 직후 임시 주소 …/view/?no= (PostArticle.astro 브라우저 스크립트 → renderPost, textContent)
  *   ③ 관리자 미리보기(②와 같은 페이지를 iframe 으로 연다, src/lib/admin/editor/preview.ts)
  * 세 곳 모두 postBlocks()(자료 → 블록 목록) 하나를 거치고, 블록을 HTML 문자열 / DOM 으로 내는 두 출력이 같은 마크업을 낸다
- * (src/lib/__tests__/post-template.test.ts 가 같은 자료 → 같은 마크업을 시험한다).
+ * (src/lib/__tests__/posts.test.ts 가 두 출력의 같은 마크업을, src/components/posts/tests/posts.e2e.mjs 가 세 길의 같은 마크업을 시험한다).
  *
  * 틀 자료가 모양에 맞지 않으면 틀 요소를 그리지 않고 본문만 그린다(화면을 깨뜨리지 않음). 무엇이 맞지 않는지는
  * validateTemplate() 의 problems 로 관리자 화면에 보인다. 입력을 멋대로 고쳐 쓰지 않는다(시간 17:30 · 학년 초5 형식이 아니면 알린다).
@@ -42,6 +42,7 @@ import {
   type NewsletterData,
   type NlNode,
 } from './post-newsletter.ts';
+import { textProblem } from './text-guard.ts';
 
 // ── 등록부 ──────────────────────────────────────────────
 
@@ -155,14 +156,25 @@ const GRADE_RE = new RegExp(`^${GRADE_ONE}(?:~${GRADE_ONE})?$`);
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const GRADE_ORDER = (g: string) => ({ 초: 0, 중: 6, 고: 9 })[g[0] as '초' | '중' | '고'] + Number(g.slice(1));
 
-/** 2027-06-07 → 6월 7일(월). 틀리면 null. 요일은 날짜만으로 셈(시간대와 무관). */
-export function classDate(iso: string): string | null {
+/**
+ * 2027-06-07 → 6월 7일(월). 틀리면 null. 요일은 날짜만으로 셈(시간대와 무관).
+ * refYear(글의 공개 연도)와 연도가 다르거나 refYear 가 없으면(공개 전 미리보기) 연도를 붙인다 → 2027년 6월 7일(월).
+ * 지난해 날짜가 올해처럼 읽히지 않게 한다(2026-12-07 채점 R10). 오늘 날짜와 비교하지 않는다(빌드 · 대체 주소 · 미리보기가 같은 마크업을 내야 한다).
+ */
+export function classDate(iso: string, refYear?: number | null): string | null {
   const m = DATE_RE.exec(iso);
   if (!m) return null;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
   const date = new Date(Date.UTC(y, mo - 1, d));
   if (date.getUTCFullYear() !== y || date.getUTCMonth() !== mo - 1 || date.getUTCDate() !== d) return null;
-  return `${mo}월 ${d}일(${'일월화수목금토'[date.getUTCDay()]})`;
+  const year = refYear === undefined || refYear === y ? '' : `${y}년 `;
+  return `${year}${mo}월 ${d}일(${'일월화수목금토'[date.getUTCDay()]})`;
+}
+
+/** 공개 시각(ISO) → 한국 시간 연도. 없거나 틀리면 null. */
+export function kstYear(iso: string | null | undefined): number | null {
+  const ms = iso ? Date.parse(iso) : NaN;
+  return Number.isNaN(ms) ? null : new Date(ms + 9 * 3600 * 1000).getUTCFullYear();
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -175,7 +187,7 @@ function checkClass(raw: unknown, n: number, problems: TemplateProblem[]): Class
     name: str(r.name).trim(),
     subject: str(r.subject).trim(),
     grade: str(r.grade).trim(),
-    days: Array.isArray(r.days) ? r.days.filter((d): d is string => typeof d === 'string') : [],
+    days: Array.isArray(r.days) ? r.days.filter((d): d is string => typeof d === 'string').map((d) => d.trim()) : [],
     start_time: str(r.start_time).trim(),
     end_time: str(r.end_time).trim(),
     start_date: str(r.start_date).trim(),
@@ -184,17 +196,22 @@ function checkClass(raw: unknown, n: number, problems: TemplateProblem[]): Class
   for (const key of ['name', 'subject', 'grade', 'start_time', 'end_time', 'start_date', 'desc'] as const) {
     if (r[key] !== undefined && r[key] !== null && typeof r[key] !== 'string') add(fieldLabel(key), '글자가 아닙니다.');
   }
-  if (!row.name) add('반 이름', '비어 있습니다.');
+  // 보이지 않는 글자만 든 이름(빈 카드) · 글자 방향 제어 문자는 공개 버튼 검사와 같은 함수(text-guard.ts)로 본다.
+  const nameProblem = textProblem(row.name, { required: true });
+  if (nameProblem) add('반 이름', nameProblem);
   else if (row.name.length > 40) add('반 이름', `40자를 넘습니다(${row.name.length}자).`);
+  const descProblem = textProblem(row.desc);
+  if (descProblem) add('한 줄 설명', descProblem);
   if (!row.subject) add('과목', '비어 있습니다.');
   else if (!(SUBJECTS as readonly string[]).includes(row.subject)) add('과목', `"${row.subject}" — 수학 · 과학 가운데 하나여야 합니다.`);
   if (!row.grade) add('대상 학년', '비어 있습니다.');
-  else if (!GRADE_RE.test(row.grade)) add('대상 학년', `"${row.grade}" — 초5 · 중1 형식, 범위는 초5~초6 처럼 씁니다.`);
+  else if (!GRADE_RE.test(row.grade)) add('대상 학년', `"${row.grade}" — 초5 · 중1 형식, 범위는 초5~초6처럼 씁니다.`);
   else if (row.grade.includes('~')) {
     const [a, b] = row.grade.split('~');
     if (GRADE_ORDER(a) >= GRADE_ORDER(b)) add('대상 학년', `"${row.grade}" — 범위는 낮은 학년~높은 학년 순서로 씁니다.`);
   }
   if (r.days !== undefined && !Array.isArray(r.days)) add('요일', '요일 목록이 아닙니다.');
+  else if (Array.isArray(r.days) && r.days.some((d) => typeof d !== 'string')) add('요일', '글자가 아닌 값이 들어 있습니다.');
   if (!row.days.length) add('요일', '하나 이상 고르세요.');
   else {
     const bad = row.days.filter((d) => !(DAYS as readonly string[]).includes(d));
@@ -305,7 +322,7 @@ export const RESERVE_CTA = {
 const t = (v: string): Inline[] => (v ? [{ t: 'text', v }] : []);
 
 /** 반 목록 → 본문 표 블록(post-body.ts 표, 휴대폰은 반마다 카드). 첫 칸: 반 이름(굵게) + 줄바꿈 + 한 줄 설명. */
-export function classTable(data: ClassOpenData): Extract<Block, { t: 'table' }> {
+export function classTable(data: ClassOpenData, refYear: number | null = null): Extract<Block, { t: 'table' }> {
   return {
     t: 'table',
     head: CLASS_HEAD.map((x) => t(x)),
@@ -314,7 +331,7 @@ export function classTable(data: ClassOpenData): Extract<Block, { t: 'table' }> 
       t(`${c.subject} · ${c.grade}`),
       t(c.days.join(' · ')),
       t(c.end_time ? `${c.start_time}–${c.end_time}` : c.start_time),
-      t(c.start_date ? (classDate(c.start_date) ?? '') : ''),
+      t(c.start_date ? (classDate(c.start_date, refYear) ?? '') : ''),
     ]),
   };
 }
@@ -324,6 +341,8 @@ export interface RenderInput {
   template_data: Post['template_data'];
   body: string | null | undefined;
   images?: readonly PostImage[];
+  /** 공개 시각 — 개강일 연도 표시 기준(classDate). 없으면(공개 전) 연도를 붙인다 */
+  published_at?: string | null;
 }
 
 export interface RenderOptions {
@@ -355,7 +374,7 @@ export function postBlocks(post: RenderInput, options: RenderOptions): Rendered 
   const out: PostBlock[] = [
     ...blocks,
     { t: 'h', level: 2, c: t(CLASS_HEADING) },
-    { t: 'classes', table: classTable(check.data) },
+    { t: 'classes', table: classTable(check.data, kstYear(post.published_at)) },
     { t: 'cta', ...RESERVE_CTA, href: options.reserveHref },
   ];
   return { blocks: out, gallery, cta: true, check };

@@ -203,7 +203,9 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     if (post.published_at) date.setAttribute('datetime', post.published_at);
     f('title').textContent = post.title;
     document.title = postDocTitle(post.title, root.dataset.centerName || null);
-    document.querySelector('meta[name="description"]')?.setAttribute('content', postDescription({ ...post, summary: templateSummary(post, centerName) }));
+    // 본문 · 요약이 모두 비면 빌드 때 넣은 대체 설명("센터 이름 + 공지사항", 통합은 "공지사항")을 그대로 둔다(정적 글과 같음, docs/07)
+    const description = postDescription({ ...post, summary: templateSummary(post, centerName) });
+    if (description) document.querySelector('meta[name="description"]')?.setAttribute('content', description);
 
     const cover = f('cover');
     const img = cover.querySelector('img');
