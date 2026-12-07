@@ -101,6 +101,8 @@ export interface Post {
   template: TemplateCode | null;
   /** 틀 자료(jsonb). 모양 검사는 post-template.ts validateTemplate — 맞지 않으면 본문만 그린다 */
   template_data: unknown;
+  /** 설명회·간담회 안내 글(template = 'event_notice')의 짝 일정 id(events.id, supabase/event-notice.sql). 그 밖의 글은 null */
+  event_id?: string | null;
 }
 
 /** 목록·카드에 필요한 칸만(본문은 받지 않는다). */
@@ -111,7 +113,7 @@ export type PostSummary = Pick<
 
 export const POST_LIST_COLUMNS = 'id,type,center_id,category,title,summary,cover_url,pinned,published_at';
 export const POST_COLUMNS =
-  'id,type,center_id,category,title,summary,body,cover_url,images,attachments,pinned,status,published_at,updated_at,created_at,template,template_data';
+  'id,type,center_id,category,title,summary,body,cover_url,images,attachments,pinned,status,published_at,updated_at,created_at,template,template_data,event_id';
 
 // ── 값 정리(외부 도구가 넣은 값도 안전하게) ──────────────────────
 
@@ -187,6 +189,7 @@ export function toPost(r: Record<string, unknown>): Post {
     created_at: text(r.created_at),
     template: isTemplateCode(r.template) ? r.template : null,
     template_data: r.template_data && typeof r.template_data === 'object' && !Array.isArray(r.template_data) ? r.template_data : null,
+    event_id: text(r.event_id),
   };
 }
 

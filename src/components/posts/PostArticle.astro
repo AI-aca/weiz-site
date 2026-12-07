@@ -8,10 +8,15 @@
  *   그 글의 정적 페이지가 이미 있으면 정적 주소로 옮긴다(정적 주소가 canonical).
  * - 본문과 틀 요소(학급개설안내의 반 정보 표 · 예약 상자 등)는 src/lib/post-template.ts 한 길로 그린다: 빌드는 postToHtml,
  *   대체 주소·관리자 미리보기는 renderPost. 둘은 같은 블록 목록에서 같은 마크업을 낸다. 틀이 예약 상자를 그리면 아래 예약 한 줄은 숨긴다.
+ * - 설명회·간담회 안내 글(template event_notice): 짝 일정(posts.event_id)을 세 길 모두 RenderInput.event 로 넘긴다
+ *   (빌드 builtPostEvent · 대체 주소 fetchPostEvent · 미리보기는 부모 창이 넘긴 글의 event). 상태(신청 중 · 마감 · 끝남)는 빌드 시각으로
+ *   그린 뒤, 정적 글도 브라우저에서 일정을 다시 읽어 지금 시각으로 다시 판정한다(post-event.ts redrawEvent). 정원은 보이지 않는다.
  */
 import { formatPostDate, postHref, type Post, type PostSummary } from '../../lib/posts';
 import type { Scope } from '../../lib/posts-data';
 import { categoryLabel, postToHtml } from '../../lib/post-template';
+import { builtPostEvent } from '../../lib/posts-build';
+import { ENDED_TAG, eventState } from '../../lib/post-event';
 import { imageSet, postDefaultImage } from '../../lib/images';
 
 interface Props {
@@ -30,7 +35,11 @@ interface Props {
 
 const { post, scope, centerName, backHref, reserveHref, built, builtHere, prev = null, next = null } = Astro.props;
 const builtSet = new Set(built);
-const html = post ? postToHtml(post, { reserveHref, centerName }) : { body: '', gallery: '', cta: false };
+const isEventNotice = post?.template === 'event_notice' && Boolean(post.event_id);
+const event = isEventNotice && post ? await builtPostEvent(post) : null;
+const now = Date.now();
+const html = post ? postToHtml({ ...post, event }, { reserveHref, centerName, now }) : { body: '', gallery: '', cta: false };
+const ended = event ? eventState(event, now) === 'past' : false;
 const category = post ? categoryLabel(post) : null;
 const files = post?.attachments ?? [];
 const fallback = imageSet(postDefaultImage(post ?? { type: scope.type, category: null }));
@@ -46,12 +55,14 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
   data-built-here={JSON.stringify(builtHere)}
   data-center-name={centerName ?? ''}
   data-reserve-href={reserveHref}
+  data-event-id={isEventNotice ? post?.event_id : undefined}
   aria-busy={post ? undefined : 'true'}
 >
   <header class="post__head">
     <p class="post__meta">
       <span class="post__category" data-f="category" hidden={!category}>{category}</span>
       <time datetime={post?.published_at ?? undefined} data-f="date">{formatPostDate(post?.published_at)}</time>
+      <span class="post__ended" data-f="ended" hidden={!ended}>{ENDED_TAG}</span>
     </p>
     <h1 class="post__title" data-f="title">{post?.title ?? '글'}</h1>
   </header>
@@ -117,7 +128,7 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
 </article>
 
 <script>
-  import { fetchNeighbors, fetchPost, type Scope } from '../../lib/posts-data';
+  import { fetchNeighbors, fetchPost, fetchPostEvent, type Scope } from '../../lib/posts-data';
   import {
     formatPostDate,
     parsePostNo,
@@ -142,14 +153,32 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
    * 관리자 글쓰기의 미리보기(src/lib/admin/editor/preview.ts): 같은 사이트의 관리자 화면이 이 페이지를 iframe 으로 열고
    * ?preview=1 을 붙이면, 부모 창이 넘긴 저장 전 글을 그린다. 다른 사이트가 감싸면 부모에 접근할 수 없어 null(평소대로).
    */
-  function previewPost(): Post | null {
+  function previewPost(): { post: Post; event: unknown } | null {
     if (window.parent === window || !new URLSearchParams(location.search).has('preview')) return null;
     try {
       const raw: unknown = (window.parent as unknown as { __weizPostPreview?: unknown }).__weizPostPreview;
-      return raw && typeof raw === 'object' ? toPost(raw as Record<string, unknown>) : null;
+      if (!raw || typeof raw !== 'object') return null;
+      // 설명회·간담회 안내 글: 부모 창이 글과 함께 짝 일정(event, events 칸 모양)을 넘긴다. 공개된 모양을 보려면 is_visible: true.
+      return { post: toPost(raw as Record<string, unknown>), event: (raw as Record<string, unknown>).event ?? null };
     } catch {
       return null;
     }
+  }
+
+  /**
+   * 정적 글(설명회·간담회 안내 글): 빌드 때 그린 일정 상자 · 아래 칸을 브라우저에서 다시 읽은 일정과 지금 시각으로 다시 그린다
+   * (빌드 뒤 신청 마감 · 행사가 지나도 다음 빌드까지 예약 버튼이 남지 않게). 읽지 못하면 빌드 때 그린 그대로 둔다.
+   */
+  async function recheckEvent(root: HTMLElement, eventId: string) {
+    const f = (name: string) => root.querySelector<HTMLElement>(`[data-f="${name}"]`)!;
+    const [loaded, ev] = await Promise.all([fetchPostEvent(eventId), import('../../lib/post-event')]);
+    if (loaded.ok && loaded.data) {
+      const state = ev.eventState(loaded.data, Date.now());
+      ev.redrawEvent(f('body'), loaded.data, state);
+      f('ended').hidden = state !== 'past';
+      f('cta').hidden = true;
+    }
+    root.dataset.evReady = '1';
   }
 
   async function main(root: HTMLElement) {
@@ -170,7 +199,7 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     const drawing = import('../../lib/post-template');
     drawing.catch(() => undefined); // 일찍 끝나는 길(없는 글 등)에서 받기 실패가 처리되지 않은 오류로 남지 않게
     const preview = previewPost();
-    let post: Post | null = preview;
+    let post: Post | null = preview?.post ?? null;
     if (!preview) {
       const no = parsePostNo(new URLSearchParams(location.search).get('no'));
       if (no === null) return done(MSG.notFound);
@@ -223,7 +252,20 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
       fimg.loading = 'eager';
     }
 
-    const drawn = renderPost(f('body'), f('gallery'), post, { reserveHref: root.dataset.reserveHref ?? '/reserve/', centerName });
+    // 설명회·간담회 안내 글: 짝 일정(미리보기는 부모 창이 넘긴 값, 대체 주소는 조회). 못 읽으면 일정 상자 없이 그린다.
+    let event: import('../../lib/post-event').PostEvent | null = null;
+    const isEventNotice = post.template === 'event_notice';
+    if (isEventNotice) {
+      const ev = await import('../../lib/post-event');
+      if (preview) event = ev.toPostEvent(preview.event);
+      else if (post.event_id) {
+        const loaded = await fetchPostEvent(post.event_id);
+        event = loaded.ok ? loaded.data : null;
+      }
+      f('ended').hidden = !(event && ev.eventState(event, Date.now()) === 'past');
+    }
+    const drawn = renderPost(f('body'), f('gallery'), { ...post, event }, { reserveHref: root.dataset.reserveHref ?? '/reserve/', centerName, now: Date.now() });
+    if (isEventNotice) root.dataset.evReady = '1';
 
     const list = f('file-list');
     list.replaceChildren(
@@ -258,6 +300,8 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
 
   const root = document.querySelector<HTMLElement>('[data-post-article][data-mode="query"]');
   if (root) void main(root);
+  const staticEvent = document.querySelector<HTMLElement>('[data-post-article][data-mode="static"][data-event-id]');
+  if (staticEvent?.dataset.eventId) void recheckEvent(staticEvent, staticEvent.dataset.eventId);
 </script>
 
 <style>
@@ -291,6 +335,13 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     gap: 4px 12px;
     font-size: 14px;
     color: var(--c-muted);
+  }
+
+  .post__ended {
+    padding: 0 8px;
+    border: 1px solid var(--c-ink);
+    font-weight: 500;
+    color: var(--c-ink);
   }
 
   .post__category {
@@ -1147,6 +1198,142 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
       grid-template-columns: minmax(0, 1fr) auto;
       align-items: center;
       padding: 24px 28px;
+    }
+  }
+
+  /*
+   * 틀 요소: 설명회·간담회 일정 상자(post-event.ts, 시안 post-tools event-open · event-past). 정원은 보이지 않는다(원장님 결정 2026-12-07).
+   * 신청 받는 중 = 진한 네이비 상자 + 참석 예약 버튼, 신청 마감 · 끝난 행사 = 옅은 상자 + 안내 한 줄(버튼 없음).
+   */
+  .post-body :global(.post-ev) {
+    margin-bottom: 32px;
+    padding: 20px;
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+  }
+
+  .post-body :global(.post-ev--closed),
+  .post-body :global(.post-ev--past) {
+    border-top: 3px solid var(--c-muted);
+    background: var(--c-bg-alt);
+    color: var(--c-ink);
+  }
+
+  .post-body :global(.post-ev__head) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .post-body :global(.post-ev__kind) {
+    padding: 2px 10px;
+    border: 1px solid var(--c-accent-soft);
+    font-weight: 500;
+    color: var(--c-accent-soft);
+  }
+
+  .post-body :global(.post-ev__state) {
+    color: var(--c-on-dark-muted);
+  }
+
+  .post-body :global(.post-ev--closed .post-ev__kind),
+  .post-body :global(.post-ev--past .post-ev__kind) {
+    border-color: var(--c-ink);
+    color: var(--c-ink);
+  }
+
+  .post-body :global(.post-ev--closed .post-ev__state),
+  .post-body :global(.post-ev--past .post-ev__state) {
+    font-weight: 600;
+    color: var(--c-ink);
+  }
+
+  .post-body :global(.post-ev__facts) {
+    display: grid;
+    gap: 12px;
+    margin-top: 20px;
+  }
+
+  .post-body :global(.post-ev__facts > div) {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 12px;
+    align-items: baseline;
+  }
+
+  .post-body :global(.post-ev__facts dt) {
+    font-size: 14px;
+    color: var(--c-on-dark-muted);
+  }
+
+  .post-body :global(.post-ev--closed .post-ev__facts dt),
+  .post-body :global(.post-ev--past .post-ev__facts dt) {
+    color: var(--c-muted);
+  }
+
+  .post-body :global(.post-ev__facts dd) {
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+
+  .post-body :global(.post-ev__when) {
+    font-family: var(--f-display);
+    font-size: 19px;
+    font-weight: 600;
+    line-height: 1.45;
+  }
+
+  .post-body :global(.post-ev__actions) {
+    margin-top: 24px;
+  }
+
+  .post-body :global(.post-ev__btn) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: var(--btn-h);
+    padding: 0 20px;
+    background: var(--c-accent);
+    color: var(--c-on-dark);
+    font-size: 16px;
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .post-body :global(.post-ev__note) {
+    margin-top: 20px;
+    padding: 14px 16px;
+    border-left: 4px solid var(--c-muted);
+    background: var(--c-bg);
+    font-size: 15px;
+    line-height: 1.7;
+    color: var(--c-body);
+  }
+
+  .post-body :global(.post-ev-link) {
+    margin-top: 32px;
+  }
+
+  .post-body :global(.post-ev-link a) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--tap);
+  }
+
+  @media (min-width: 768px) {
+    .post-body :global(.post-ev) {
+      padding: 28px 32px;
+    }
+
+    .post-body :global(.post-ev__actions) {
+      max-width: 320px;
     }
   }
 

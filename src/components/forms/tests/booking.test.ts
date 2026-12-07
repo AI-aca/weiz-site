@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   fetchUpcomingEvents,
+  eventRejectText,
   isSunday,
   isValidPhone,
   normalizePhone,
@@ -204,24 +205,35 @@ test('제출: 네트워크 예외도 실패로 돌려준다', async () => {
   assert.deepEqual(await submitInquiry(throwing as never, toInquiryRow(base)), { ok: false, error: 'Failed to fetch' });
 });
 
-test('설명회 조회: 센터 + 통합, 실패하면 빈 목록', async () => {
+test('설명회 조회: 센터 + 통합, 공개 · 마감 아님 · 신청 마감 전만, 정원은 읽지 않음, 실패하면 빈 목록', async () => {
   const seen: string[] = [];
-  const rows = [{ id: 'e1', title: '설명회', event_at: '2026-12-06T05:00:00Z', center_id: null }];
+  const now = new Date('2026-12-01T00:00:00Z');
+  const rows = [
+    { id: 'e1', title: '설명회', event_at: '2026-12-06T05:00:00Z', center_id: null, apply_until: null, is_visible: true, is_closed: false },
+    // 신청 마감이 지남 → 뺀다
+    { id: 'e2', title: '지난 신청', event_at: '2026-12-08T05:00:00Z', center_id: 'songdo', apply_until: '2026-11-30T14:59:00Z', is_visible: true, is_closed: false },
+    // 마감 누름(DB 조건이 빠진 응답이어도 화면에서 한 번 더 거른다)
+    { id: 'e3', title: '마감', event_at: '2026-12-09T05:00:00Z', center_id: 'songdo', apply_until: null, is_visible: true, is_closed: true },
+  ];
   const chain = {
     select: (cols: string) => (seen.push(`select:${cols}`), chain),
+    eq: (col: string, v: unknown) => (seen.push(`eq:${col}=${String(v)}`), chain),
     gte: (col: string) => (seen.push(`gte:${col}`), chain),
     or: (expr: string) => (seen.push(`or:${expr}`), chain),
     order: (col: string) => (seen.push(`order:${col}`), chain),
     limit: () => Promise.resolve({ data: rows, error: null }),
   };
   const client = { from: (t: string) => (seen.push(`from:${t}`), chain) };
-  assert.deepEqual(await fetchUpcomingEvents(client as never, 'songdo'), rows);
+  assert.deepEqual(await fetchUpcomingEvents(client as never, 'songdo', now), [{ id: 'e1', title: '설명회', event_at: '2026-12-06T05:00:00Z', center_id: null }]);
   assert.ok(seen.includes('from:events'));
+  assert.ok(seen.includes('eq:is_visible=true') && seen.includes('eq:is_closed=false'));
+  assert.ok(!seen.some((s) => /capacity|select:\*/.test(s)), '정원 · 전체 칸을 고르지 않는다');
   assert.ok(seen.includes('or:center_id.eq.songdo,center_id.is.null'));
 
   const failing = {
     from: () => ({
       select: () => failing.from(),
+      eq: () => failing.from(),
       gte: () => failing.from(),
       or: () => failing.from(),
       order: () => failing.from(),
@@ -231,4 +243,13 @@ test('설명회 조회: 센터 + 통합, 실패하면 빈 목록', async () => {
   assert.deepEqual(await fetchUpcomingEvents(failing as never, 'songdo'), []);
   assert.deepEqual(await fetchUpcomingEvents(null, 'songdo'), []);
   assert.deepEqual(await fetchUpcomingEvents(client as never, 'bad,id'), []);
+});
+
+test('설명회 신청 거절 문구: DB 거절(5E)은 까닭을 알리고, 그 밖의 실패는 null(지금의 다시 시도 안내)', () => {
+  assert.match(eventRejectText('신청이 마감된 설명회입니다.') ?? '', /신청이 마감되었습니다/);
+  assert.match(eventRejectText('신청 기간이 끝난 설명회입니다.') ?? '', /신청 기간이 끝났습니다/);
+  assert.match(eventRejectText('고른 센터의 설명회가 아닙니다.') ?? '', /센터를 확인/);
+  assert.match(eventRejectText('신청할 수 없는 설명회입니다.') ?? '', /지금 신청할 수 없습니다/);
+  assert.equal(eventRejectText('Failed to fetch'), null);
+  assert.equal(eventRejectText(undefined), null);
 });
