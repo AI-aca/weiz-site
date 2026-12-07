@@ -508,7 +508,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
     // 다음 → 막힘 · 첫 문제 칸(공휴일)에 초점
     await page.getByRole('button', { name: '다음', exact: true }).click();
     await page.locator('[data-nl-problems][data-state="bad"]').waitFor();
-    assert.match(await page.locator('[data-nl-problems]').textContent(), /맞지 않는 곳 4건/);
+    assert.match(await page.locator('[data-nl-problems]').textContent(), /맞지 않는 곳 5건/); // 공휴일 4일(5/1 · 5/3 대체공휴일 · 5/5 · 5/13) 안 고름 + 일정 내용 빈 칸
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-nl-holiday-open')), 'open');
     // 임시저장은 됨
     await page.getByRole('button', { name: '임시저장' }).click();
