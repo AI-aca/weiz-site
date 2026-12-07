@@ -6,7 +6,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabase } from '../supabase';
 import { clear, h } from './dom';
-import { accountDraftCount, forgetAccount, purgeExpired } from './editor/draft';
+import { accountDraftCount, forgetAccount, notePurged, purgeExpired, purgedText, takePurged, watchOtherTabLogout } from './editor/draft';
 import { FLUSH_EVENT } from './editor/post-form';
 import { removeMedia } from './media';
 import { refreshNavCount } from './review-queue';
@@ -39,6 +39,21 @@ export interface AdminContext {
 }
 
 export type Mount = (body: HTMLElement, ctx: AdminContext) => void | Promise<void>;
+
+/** 화면을 다시 그리기 전(머리글 센터 선택을 바꿀 때) · 다른 탭 로그아웃 때 부를 정리 함수 — 화면이 기기 보관 · 창 닫기 감시를 끈다(N3 · N4) */
+const unmounts: (() => void)[] = [];
+export function onUnmount(fn: () => void): void {
+  unmounts.push(fn);
+}
+const runUnmounts = () => {
+  for (const fn of unmounts.splice(0)) fn();
+};
+
+/** 글 하나를 고치는 화면: 머리글 센터 선택을 숨긴다(그 글의 센터가 화면에 따로 보인다 — 확인 대기 화면처럼, N3 · N9) */
+export function hideScope(): void {
+  const box = document.querySelector<HTMLElement>('[data-admin-scope]');
+  if (box) box.hidden = true;
+}
 
 export interface BootOptions {
   /** 통합 관리자만 쓰는 화면(관리자 계정) */
@@ -118,7 +133,8 @@ function isAuthError(error: { message?: string; code?: string; status?: number }
 
 export async function boot(mount: Mount, options: BootOptions = {}): Promise<void> {
   // 로그아웃 없이 남은 기기 보관본 가운데 기한(editor/draft.ts KEEP_DAYS)이 지난 것을 지운다(공용 PC).
-  purgeExpired();
+  // 지운 건수는 화면을 그린 뒤 알린다(로그인 화면에서 지운 것 포함, N5). 화면까지 못 가면 다음 화면이 알리게 남는다.
+  notePurged(purgeExpired());
   const supabase = getSupabase();
   if (!supabase) {
     showState(
@@ -207,6 +223,7 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
   if (!body || !state) return;
 
   const render = async () => {
+    runUnmounts();
     clear(body);
     state.hidden = true;
     body.hidden = false;
@@ -220,13 +237,24 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
     void render();
   });
 
+  // 다른 탭에서 로그아웃: 이 탭도 기기 보관을 멈추고(창을 닫을 때 다시 남기지 않게) 그렇게 알린다(N4)
+  let otherTabLogout = false;
+  const signedOut = () =>
+    otherTabLogout
+      ? showState('다른 탭에서 로그아웃했습니다', '이 탭에서 쓰던 글도 이 기기에 남기지 않습니다. 다시 로그인하세요.', [loginLink()])
+      : showState('로그인이 만료되었습니다', '다시 로그인하세요.', [loginLink()]);
+  watchOtherTabLogout(() => {
+    otherTabLogout = true;
+    runUnmounts();
+    signedOut();
+  });
   supabase.auth.onAuthStateChange((event) => {
-    if (event === 'SIGNED_OUT') {
-      showState('로그인이 만료되었습니다', '다시 로그인하세요.', [loginLink()]);
-    }
+    if (event === 'SIGNED_OUT') signedOut();
   });
 
   await render();
+  const purged = takePurged();
+  if (purged) body.before(h('p', { class: 'adm-notice adm-notice--empty', role: 'status', 'data-draft-purged': String(purged) }, purgedText(purged)));
 }
 
 /** 머리글(이름·로그아웃·센터 선택)과 메뉴를 로그인 상태에 맞게 켠다. */

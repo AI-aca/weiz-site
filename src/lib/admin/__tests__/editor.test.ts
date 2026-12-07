@@ -366,3 +366,98 @@ test('소식지 문제 줄(R4): 일정은 날짜 · 내용으로, 미리보기 �
   assert.equal(data.holidays.length, 2, '원래 자료를 바꾸지 않음');
   assert.equal(nlPreviewData(null), null);
 });
+
+/** 브라우저 저장소 흉내(localStorage · sessionStorage) + storage 이벤트 받기 */
+function fakeWindow(): { store: Map<string, string>; fire(key: string, newValue: string | null): void } {
+  const mk = () => {
+    const m = new Map<string, string>();
+    return {
+      m,
+      api: {
+        get length() {
+          return m.size;
+        },
+        key: (i: number) => [...m.keys()][i] ?? null,
+        getItem: (k: string) => m.get(k) ?? null,
+        setItem: (k: string, v: string) => void m.set(k, String(v)),
+        removeItem: (k: string) => void m.delete(k),
+      },
+    };
+  };
+  const local = mk();
+  const session = mk();
+  const listeners: ((e: { key: string; newValue: string | null }) => void)[] = [];
+  (globalThis as unknown as { window: unknown }).window = {
+    localStorage: local.api,
+    sessionStorage: session.api,
+    addEventListener: (type: string, fn: (e: { key: string; newValue: string | null }) => void) => {
+      if (type === 'storage') listeners.push(fn);
+    },
+    removeEventListener: () => {},
+  };
+  return { store: local.m, fire: (key, newValue) => listeners.forEach((fn) => fn({ key, newValue })) };
+}
+
+const draftOf = (over: Partial<Draft> = {}): Draft => ({
+  v: 1,
+  savedAt: 1000,
+  baseUpdatedAt: null,
+  fields: { center_id: 'songdo', title: '[가짜] 제목', category: '', summary: '', body: '[가짜] 본문', pinned: false, consent: false },
+  template: 'general_notice',
+  templateData: null,
+  cover: null,
+  images: [],
+  files: [],
+  fresh: [],
+  step: 'info',
+  ...over,
+});
+
+test('기기 보관 기한(N5): 내용이 같으면 보관 시각을 그대로 둔다(열기 · 걸음 옮기기만으로 기한이 늘지 않음) · 고치면 새 시각', async () => {
+  fakeWindow();
+  const { saveDraft, loadDraft } = await import('../editor/draft.ts');
+  const key = draftKey('a1', 'notice', 5);
+  assert.equal(saveDraft(key, draftOf({ savedAt: 1000 })), true);
+  const reopened = draftOf({ savedAt: 9_000_000, step: 'preview' });
+  saveDraft(key, reopened);
+  assert.equal(loadDraft(key)?.savedAt, 1000, '열기만 함: 시각 그대로');
+  assert.equal(reopened.savedAt, 1000, '부른 쪽 값도 맞춘다(자동 보관 줄 시각)');
+  assert.equal(loadDraft(key)?.step, 'preview', '걸음은 새로 적는다');
+  saveDraft(key, draftOf({ savedAt: 9_000_000, fields: { ...draftOf().fields, title: '[가짜] 고친 제목' } }));
+  assert.equal(loadDraft(key)?.savedAt, 9_000_000, '내용을 고침: 새 시각');
+});
+
+test('기기 보관 기한(N5): 기한이 지나 지운 건수 · 알림 문구 · 로그인 화면에서 지운 건수를 다음 화면으로 넘김', async () => {
+  const { store } = fakeWindow();
+  const { KEEP_DAYS, KEEP_NOTE, notePurged, purgeExpired, purgedText, saveDraft, takePurged } = await import('../editor/draft.ts');
+  const DAY = 24 * 60 * 60 * 1000;
+  const now = 100 * DAY;
+  saveDraft(draftKey('a1', 'notice', 1), draftOf({ savedAt: now - KEEP_DAYS * DAY - 1 }));
+  saveDraft(draftKey('a2', 'story', 2), draftOf({ savedAt: now - KEEP_DAYS * DAY + 60_000 }));
+  store.set(draftKey('a1', 'notice', 3), '{망가진 값');
+  assert.equal(purgeExpired(now), 2);
+  assert.deepEqual([...store.keys()], [draftKey('a2', 'story', 2)]);
+  assert.match(purgedText(2), /보관본 2건을 지웠습니다/);
+  assert.match(purgedText(2), /7일/);
+  assert.match(KEEP_NOTE, /7일/);
+  notePurged(2);
+  notePurged(1);
+  assert.equal(takePurged(), 3, '로그인 화면에서 지운 것을 더한다');
+  assert.equal(takePurged(), 0, '한 번만 알린다');
+});
+
+test('다른 탭 로그아웃(N4): 신호를 받으면 이 탭도 보관을 멈추고 그 관리자의 보관본을 지운다', async () => {
+  const { store, fire } = fakeWindow();
+  const { draftsStopped, saveDraft, watchOtherTabLogout } = await import('../editor/draft.ts');
+  saveDraft(draftKey('a1', 'notice', 1), draftOf());
+  saveDraft(draftKey('a9', 'notice', 1), draftOf());
+  let told = 0;
+  watchOtherTabLogout(() => (told += 1));
+  fire('weiz.admin.draft:a1:notice:1', null); // 다른 신호는 무시
+  assert.equal(told, 0);
+  fire('weiz.admin.logout', 'a1:1700000000000');
+  assert.equal(told, 1);
+  assert.equal(draftsStopped(), true);
+  assert.equal(saveDraft(draftKey('a1', 'notice', 1), draftOf({ fields: { ...draftOf().fields, body: '[가짜] 닫을 때 다시 보관' } })), false, '창을 닫을 때(pagehide) 다시 남기지 않는다');
+  assert.deepEqual([...store.keys()], [draftKey('a9', 'notice', 1)], '그 관리자 것만 지운다');
+});

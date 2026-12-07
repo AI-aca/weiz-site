@@ -203,3 +203,36 @@ test('소식지 틀 자료: 배포 검사(빌드 결과 HTML 의 금지 문구)�
   const found = rules.find((r) => r.id === 'banned-phrases').check('dist/songdo/notices/221/index.html', body);
   assert.ok(found.length >= 1, JSON.stringify(found));
 });
+
+test('폭 없는 글자를 지우고 검사한다: 일반 글의 전화번호 · 이메일 · 금지 문구가 폭 0 글자로 끊겨도 막는다(2026-12-07 재채점 N6)', () => {
+  const ZW = String.fromCharCode(0x200b);
+  const WJ = String.fromCharCode(0x2060);
+  const SHY = String.fromCharCode(0x00ad);
+  const got = (p) => publishCheck(postCheckFields(p)).filter((x) => x.kind !== 'placeholder');
+  const phone = got({ title: '제목', body: `문의는 010${ZW}-1234-5678 로 주세요.` });
+  assert.deepEqual(kinds(phone), ['privacy'], '전화번호(폭 0 공백)');
+  assert.equal(phone[0].match, '010-1234-5678', '걸린 글자는 지운 뒤 모양으로 보인다');
+  assert.deepEqual(kinds(got({ title: '제목', body: `메일 a${ZW}@b.com` })), ['privacy'], '이메일(폭 0 공백)');
+  assert.deepEqual(kinds(got({ title: `문의 010-12${WJ}34-5678`, body: '본문' })), ['privacy'], '제목 · 단어 결합자');
+  assert.deepEqual(kinds(got({ title: '제목', summary: `연락 010${SHY}1234${SHY}5678` })), ['privacy'], '요약 · soft hyphen');
+  assert.deepEqual(kinds(got({ title: '제목', body: `지역 최${ZW}강 학원` })), ['banned'], '금지 문구(폭 0 공백)');
+  assert.equal(verdict(publishCheck(postCheckFields({ title: '제목', body: `010${ZW}-1234-5678` }))), 'blocked');
+  // 센터 대표 전화는 폭 0 글자가 섞여도 허용(같은 비교 값)
+  assert.deepEqual(got({ title: '제목', body: `032${ZW}-123-4567` }).length, 1);
+  assert.deepEqual(publishCheck(postCheckFields({ title: '제목', body: `032${ZW}-123-4567` }), { allowPhones: phoneKeys('032-123-4567') }).filter((x) => x.kind !== 'placeholder'), []);
+  // 폭 0 글자만 든 줄은 지금처럼 "보이지 않는 글자"로 걸린다(원래 글자로 본다)
+  assert.deepEqual(kinds(got({ title: '제목', body: `첫 줄\n${ZW}\n끝` })), ['hidden']);
+  // 저장하는 글은 바꾸지 않는다(검사만)
+  const p = { title: '제목', body: `a${ZW}b` };
+  publishCheck(postCheckFields(p));
+  assert.equal(p.body, `a${ZW}b`);
+});
+
+test('보이지 않는 글자 정규식은 text-guard.ts 한곳(N6): 소식지 검증도 같은 정규식', async () => {
+  const guard = await import('../../src/lib/text-guard.ts');
+  const nl = await import('../../src/lib/post-newsletter.ts');
+  const ZW = String.fromCharCode(0x200b);
+  assert.equal(guard.HIDDEN_CHAR_RE.test(`a${ZW}b`), true);
+  assert.equal(guard.stripHidden(`010${ZW}-1234${String.fromCharCode(0xfeff)}-5678\n둘째`), '010-1234-5678\n둘째', '줄바꿈은 남긴다');
+  assert.equal('HIDDEN_CHAR_RE' in nl, false, 'post-newsletter.ts 에 따로 두지 않는다');
+});

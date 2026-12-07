@@ -15,6 +15,7 @@ import { MANAGER, OWNER, ROOT, api, checkScreen, mock, startPreview, supabaseRef
 import { inspect, photo } from './fixtures.mjs';
 import { writeScenarios } from './write.e2e.mjs';
 import { newsletterScenarios } from './newsletter.e2e.mjs';
+import { ownerFixScenarios } from './owner-fix.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'editor', 'after');
 const PORT = Number(process.env.EDITOR_MOCK_PORT ?? 4406);
@@ -672,6 +673,8 @@ async function main() {
     // 글 만들기 화면(/admin/write/): 같은 서버 · 브라우저로 이어서(write.e2e.mjs, 캡처 reports/write/)
     await writeScenarios({ scenario, newPage, ref, base: BASE });
     await newsletterScenarios({ scenario, newPage, ref, base: BASE });
+    // 재채점 N1 ~ N6 · N9(owner-fix.e2e.mjs, 캡처 reports/write/fix-*.png)
+    await ownerFixScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();
