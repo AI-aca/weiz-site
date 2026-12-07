@@ -243,4 +243,11 @@ const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
       display: none;
     }
   }
+
+  /* 인쇄(소식지 등 글을 종이로): 전화 · 카카오톡 · 예약 줄은 누를 수 없으니 찍지 않는다 */
+  @media print {
+    .bottom-bar {
+      display: none;
+    }
+  }
 </style>

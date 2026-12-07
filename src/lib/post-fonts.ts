@@ -38,8 +38,10 @@ function inlineText(nodes: readonly Inline[]): string {
 export function postGlyphs(
   post: Pick<Post, 'title' | 'body' | 'images' | 'attachments'> & Partial<Pick<Post, 'template' | 'template_data'>>,
   neighbors: readonly (Pick<PostSummary, 'title'> | null)[] = [],
+  /** 센터 글이면 센터 이름(소식지 소식 카드 제목 위에 보인다). 다른 틀은 쓰지 않는다 */
+  centerName: string | null = null,
 ): { title: string; text: string } {
-  const all = postBlocks({ template: post.template ?? null, template_data: post.template_data ?? null, body: post.body, images: post.images }, { reserveHref: '' }).blocks;
+  const all = postBlocks({ template: post.template ?? null, template_data: post.template_data ?? null, body: post.body, images: post.images }, { reserveHref: '', centerName }).blocks;
   const blocks = all.flatMap((b): Block[] => (b.t === 'cta' || b.t === 'newsletter' ? [] : b.t === 'classes' ? [b.table] : [b]));
   const cta = all.flatMap((b) => (b.t === 'cta' ? [b.title, b.text, b.label] : []));
   // 소식지(post-newsletter.ts): 숫자 · 소제목 · 주차 표시는 제목 글꼴, 나머지는 본문 글꼴 — 어느 쪽인지 칸마다 나누지 않고 두 글꼴에 모두 넣는다(글자 수가 적다).

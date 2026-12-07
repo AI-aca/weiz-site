@@ -11,10 +11,12 @@ interface Props {
   post: Post;
   prev: PostSummary | null;
   next: PostSummary | null;
+  /** 센터 글이면 센터 이름(소식지가 그리는 글자) */
+  centerName?: string | null;
 }
 
-const { post, prev, next } = Astro.props;
-const glyphs = postGlyphs(post, [prev, next]);
+const { post, prev, next, centerName = null } = Astro.props;
+const glyphs = postGlyphs(post, [prev, next], centerName);
 const css = [
   fontFaceCss(TITLE_FAMILY, 700, await subsetDataUrl('Pretendard-Bold.woff2', codepoints(glyphs.title))),
   fontFaceCss(TEXT_FAMILY, 400, await subsetDataUrl('Pretendard-Regular.woff2', codepoints(glyphs.text))),

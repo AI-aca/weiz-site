@@ -217,6 +217,21 @@
         { "run": "admin-mock", "test": "운영실 대시보드" }
       ]
     },
+    "admin-write": {
+      "source": ["src/pages/admin/write.astro"],
+      "flows": [
+        { "run": "editor-e2e", "test": "글 만들기 360px 운영실 · 학급개설안내:" },
+        { "run": "editor-e2e", "test": "글 만들기 1440px 운영실 · 일반 공지:" },
+        { "run": "editor-e2e", "test": "글 만들기: 준비 중 틀" },
+        { "run": "editor-e2e", "test": "글 만들기: 중간에 나간 뒤" },
+        { "run": "editor-e2e", "test": "글 만들기 360px: 돌려보낸 글" },
+        { "run": "editor-e2e", "test": "글 만들기 1440px: 자동 검사에 막힘" },
+        { "run": "editor-e2e", "test": "글 만들기 1440px 원장님:" },
+        { "run": "editor-e2e", "test": "360px 미리보기 폭:" },
+        { "run": "editor-e2e", "test": "소식지 360px 운영실:" },
+        { "run": "editor-e2e", "test": "소식지 1440px 운영실:" }
+      ]
+    },
     "admin-center": {
       "source": ["src/pages/admin/center.astro"],
       "flows": [{ "run": "admin-mock", "test": "센터 정보:" }]

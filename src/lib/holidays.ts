@@ -9,12 +9,18 @@ export interface Holiday {
   /** YYYY-MM-DD */
   date: string;
   name: string;
+  /** 근거 조문(공휴일 규정 제2조 각 호 · 제3조 대체공휴일 · 공직선거법 제34조 등) */
+  basis: string;
+  /** 근거를 확인한 주소(국가법령정보센터 조문 · 월력요항 공고) */
+  urls: readonly string[];
+  /** 이 날을 근거와 맞춰 본 날(YYYY-MM-DD) */
+  checked: string;
 }
 
 export const HOLIDAYS: readonly Holiday[] = data.holidays;
 /** 공휴일 자료를 공식 자료와 맞춰 본 날 */
 export const HOLIDAYS_CHECKED: string = data.checked;
-export const HOLIDAY_SOURCES: readonly { what: string; title: string; url: string }[] = data.sources;
+export const HOLIDAY_SOURCES: readonly { id: string; what: string; title: string; url: string }[] = data.sources;
 
 /** 자료가 있는 해(이 밖의 해는 공휴일을 자동으로 채우지 않는다) */
 export function holidayYears(): number[] {

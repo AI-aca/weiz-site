@@ -254,6 +254,10 @@ test('RSS: 통합(입시정보+통합 공지) · 센터별(센터 이야기+센�
   assert.ok(!songdo.includes('/stories/106/'), '임시저장 글 제외');
   assert.ok(!songdo.includes('/notices/203/'), '통합 공지는 통합 RSS 에만');
   assert.ok(songdo.includes('&lt;img src=x'), '제목은 XML 이스케이프');
+  // 분류는 글 화면의 분류 칩과 같은 이름(소식지 틀 = "소식지", 틀 없는 공지 = "공지사항")
+  const item = (link) => songdo.split('<item>').find((x) => x.includes(`<link>${link}</link>`)) ?? '';
+  assert.match(item('/songdo/notices/221/'), /<category>소식지<\/category>/);
+  assert.match(item('/songdo/notices/201/'), /<category>공지사항<\/category>/);
 });
 
 /**
@@ -635,6 +639,7 @@ async function nlMetrics(page) {
       glance: [...body.querySelectorAll('.post-nl-glance__i')].map((i) => i.innerText.replace(/\s+/g, ' ').trim()),
       groups: [...body.querySelectorAll('.post-nl-grp__t')].map((t) => t.textContent.replace(/\s+/g, ' ').trim()),
       agenda: body.querySelectorAll('.post-nl-ag').length,
+      payDays: [...body.querySelectorAll('.post-nl-day--pay .post-nl-day__n')].map((n) => Number(n.textContent)).sort((x, y) => x - y),
       cards: body.querySelectorAll('.post-nl-card').length,
       cardTables: [...body.querySelectorAll('.post-nl-card .post-table')].map((t) => getComputedStyle(t).display),
       dayTextChars: Math.max(0, ...[...body.querySelectorAll('.post-nl-day')].map((d) => d.textContent.trim().length)),
@@ -681,7 +686,12 @@ test('소식지 틀: 6주 · 4주 · 일정 40건 · 360/768/1440 넘침 없음 
         assert.equal(m.cards, 0);
         assert.deepEqual(m.groups, ['주차 밖 2월 1일(일) – 28일(토)'], '주차가 없으면 달 전체가 주차 밖 한 묶음');
       }
-      if (no === 223) assert.equal(m.agenda, 41);
+      if (no === 223) {
+        assert.equal(m.agenda, 41);
+        // 납부 종류 일정 8건(4 · 5 · 9 · 10 · 15 · 20 · 25 · 30일) + 납부 칸(25일): 막대는 날마다 하나 → 8칸, 한눈에 납부 9건
+        assert.deepEqual(m.payDays, [4, 5, 9, 10, 15, 20, 25, 30]);
+        assert.equal(m.glance.at(-1).split(' ').slice(0, 2).join(' '), '납부 9건');
+      }
       await axe(page, `소식지 ${no} ${width}`);
       await page.screenshot({ path: path.join(SHOTS, `newsletter-${no}-${width}.png`), fullPage: true });
       assert.deepEqual(errors, []);

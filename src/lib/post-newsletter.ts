@@ -166,6 +166,17 @@ export function newsletterSummary(data: Pick<NewsletterData, 'month' | 'events'>
 
 // ── 검증 ──────────────────────────────────────────────────
 
+/**
+ * 보이지 않는 글자(글 안에 섞인 것): 제어 문자(줄바꿈 · 탭 · CR 은 빼고 — 줄바꿈은 칸마다 따로 봄) · 폭 없는 글자 · BOM.
+ * 화면에는 안 보이는데 낱말을 끊어 검사(금지 문구 · 개인정보 모양)를 피할 수 있어 받지 않는다.
+ * 글자 방향 제어 문자와 "보이지 않는 글자만 든 값"은 공용 검사(text-guard.ts textProblem)가 먼저 보고, 거기서 걸리지 않을 때만 이 검사를 한다(같은 칸에 알림 둘 막기).
+ */
+// eslint-disable-next-line no-control-regex -- 제어 문자를 찾는 것이 목적
+export const HIDDEN_CHAR_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b-\u200d\u2060-\u2064\ufeff]/;
+const HIDDEN_CHAR_MESSAGE = '보이지 않는 글자(제어 문자 · 폭 없는 글자)가 들어 있습니다. 지우고 다시 쓰세요.';
+/** 금액 모양: 숫자 + 원 · 만 원, 또는 ₩ (docs/07: 납부 문구에 금액은 넣지 않는다) */
+const MONEY_RE = /\d[\d,.]*\s*(만\s*)?원|₩/;
+
 const isObj = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
@@ -214,6 +225,7 @@ export function validateNewsletter(value: unknown, newsletterMonth?: string | nu
     // 보이지 않는 글자만 든 값 · 글자 방향 제어 문자: 학급개설안내 · 공개 버튼 검사와 같은 함수(text-guard.ts)
     const hidden = textProblem(s, { required: opts.required });
     if (hidden) add(hidden);
+    else if (HIDDEN_CHAR_RE.test(s)) add(HIDDEN_CHAR_MESSAGE);
     if (s.length > max) add(`${max}자를 넘습니다(${s.length}자).`);
     if (!opts.multiline && /\n/.test(s)) add('줄바꿈 없이 한 줄로 씁니다.');
     return s;
@@ -261,6 +273,7 @@ export function validateNewsletter(value: unknown, newsletterMonth?: string | nu
       const e = day(value.pay.end, f('종료일'));
       if (s !== null && e !== null && s > e) f('종료일')('시작일보다 앞설 수 없습니다.');
       const t = text(value.pay.text, NL_LIMITS.payText, f('문구'), { required: true });
+      if (MONEY_RE.test(t)) f('문구')('금액은 넣지 않습니다(납부 기간 · 방법만).');
       pay = { start: str(value.pay.start), end: str(value.pay.end), text: t };
     }
   }
@@ -296,6 +309,9 @@ export function validateNewsletter(value: unknown, newsletterMonth?: string | nu
     const title = text(raw.title, NL_LIMITS.eventTitle, f('내용'), { required: true });
     const target = text(raw.target, NL_LIMITS.eventTarget, f('대상'));
     const note = text(raw.note, NL_LIMITS.eventNote, f('덧붙임'));
+    // 같은 납부를 두 곳(수강료 납부 칸 · 납부 종류 일정)에 넣으면 달력 · 한눈에 · 목록에 두 번 셈해진다 → 한 곳에만
+    if (kind === 'pay' && pay && str(raw.start) === pay.start && (str(raw.end) || str(raw.start)) === pay.end && title === pay.text)
+      f('내용')('수강료 납부 칸과 같은 납부입니다. 한 곳에만 넣으세요.');
     events.push({ start: str(raw.start), end: str(raw.end), kind: kind as NlKind, title, target, note });
   });
 
@@ -329,6 +345,7 @@ export function validateNewsletter(value: unknown, newsletterMonth?: string | nu
         if (all.some((c) => c !== null && /\n/.test(c))) tf('칸 안에서는 줄바꿈 없이 씁니다.');
         if (head.length && head[0] !== null && isBlankText(head[0])) tf('머리 줄 첫 칸이 비어 있습니다.');
         if (all.some((c) => c !== null && textProblem(c))) tf(BIDI_MESSAGE);
+        else if (all.some((c) => c !== null && HIDDEN_CHAR_RE.test(c))) tf(HIDDEN_CHAR_MESSAGE);
         table = { head: head.map((c) => c ?? ''), rows: rows.map((r) => (r ?? []).map((c) => c ?? '')) };
       }
     }
@@ -482,6 +499,7 @@ function glance(v: NewsletterView): NlNode[] {
   for (const x of closed) for (let d = x.s; d <= x.e; d += 1) closedDays.add(d);
   const exams = v.items.filter((x) => x.kind === 'exam');
   const events = v.items.filter((x) => x.kind === 'event');
+  const pays = v.items.filter((x) => x.kind === 'pay');
   const cell = (kind: NlKind, value: string, summary: string, extra = '') =>
     h('div', { class: `post-nl-glance__i${extra}` }, h('dt', {}, tag(kind)), h('dd', {}, h('strong', {}, value), summary ? [' ', h('span', {}, summary)] : null));
   return [
@@ -492,7 +510,12 @@ function glance(v: NewsletterView): NlNode[] {
       cell('closed', `${closedDays.size}일`, brief(closed.map((x) => `${L.range(x.s, x.e)} ${x.title}`)), ' post-nl-glance__i--closed'),
       cell('exam', `${exams.length}건`, brief(exams.map((x) => x.title))),
       cell('event', `${events.length}건`, brief(events.map((x) => x.title))),
-      v.pay ? cell('pay', v.pay.s === v.pay.e ? `${v.pay.s}일` : `${v.pay.s}–${v.pay.e}일`, v.pay.text) : null,
+      // 납부 = 수강료 납부 칸 1건 + 납부 종류 일정 n건(목록 항목과 같은 수). 하나면 시안처럼 날짜, 여럿이면 건수
+      pays.length === 1
+        ? cell('pay', pays[0].s === pays[0].e ? `${pays[0].s}일` : `${pays[0].s}–${pays[0].e}일`, pays[0].title)
+        : pays.length > 1
+          ? cell('pay', `${pays.length}건`, brief(pays.map((x) => `${L.range(x.s, x.e)} ${x.title}`)))
+          : null,
     ),
   ];
 }
@@ -522,7 +545,8 @@ function calendar(v: NewsletterView): NlNode {
       const cls = ['post-nl-day'];
       if (i === 0) cls.push('post-nl-day--sun');
       if (on.some((x) => x.kind === 'closed')) cls.push('post-nl-day--closed');
-      if (v.pay && d >= v.pay.s && d <= v.pay.e) cls.push('post-nl-day--pay');
+      // 납부 막대: 수강료 납부 칸 기간 + 납부 종류 일정 날. 날마다 한 칸이라 둘이 겹쳐도 막대는 하나
+      if (on.some((x) => x.kind === 'pay')) cls.push('post-nl-day--pay');
       // 표시는 종류마다 하나(납부는 칸 아래 막대로 보인다)
       const kinds = NL_KIND_ORDER.filter((k) => k !== 'pay' && on.some((x) => x.kind === k));
       return h(

@@ -18,6 +18,7 @@
  *   npm run lighthouse -- --runs 3 --pages hub,songdo --dist <다른 dist> --out <폴더> --label <이름>
  *   npm run lighthouse -- --no-wait  # CPU 한가함 기다리지 않음(CI 처럼 전용 러너)
  *   npm run lighthouse -- --pages routes --out reports/quality/lighthouse  # verify/routes.json 모든 경로(품질 채점, docs/18)
+ *   npm run lighthouse -- --pages newsletter,newsletter-40,notice  # 소식지 글 · 비교용 일반 공지(EXTRA_PAGES)
  *
  * 주의: 빌드·verify 와 동시에 돌리지 않는다. 결과는 이 PC 의 실험실 값이고 실제 배포 주소 값과 다를 수 있다.
  */
@@ -41,6 +42,13 @@ export const PAGES = {
   hub: { name: '통합 메인', path: '/' },
   songdo: { name: '송도센터', path: '/songdo/' },
   post: { name: '글 페이지', path: '/admission/301/' },
+};
+
+/** 기본 측정 밖, --pages 로 고르는 쪽(가짜 글 빌드에만 있음): 소식지 글 · 비교용 일반 센터 공지 */
+export const EXTRA_PAGES = {
+  newsletter: { name: '소식지 글(가짜 221)', path: '/songdo/notices/221/' },
+  'newsletter-40': { name: '소식지 글 일정 40건(가짜 223)', path: '/songdo/notices/223/' },
+  notice: { name: '센터 공지 글(가짜 201)', path: '/songdo/notices/201/' },
 };
 
 function args(argv) {
@@ -309,8 +317,8 @@ async function main() {
     const ROUTES = Object.fromEntries(routeList.map((r) => [r.name, { name: r.name, path: r.path, status: r.status ?? 200 }]));
     const keys = opt.pages.flatMap((k) => (k === 'routes' ? routeList.map((r) => r.name) : [k]));
     for (const key of keys) {
-      const page = PAGES[key] ?? ROUTES[key];
-      if (!page) throw new Error(`모르는 페이지 ${key}. 가능한 값: ${Object.keys(PAGES).join(', ')}, routes, verify/routes.json 의 name`);
+      const page = PAGES[key] ?? EXTRA_PAGES[key] ?? ROUTES[key];
+      if (!page) throw new Error(`모르는 페이지 ${key}. 가능한 값: ${[...Object.keys(PAGES), ...Object.keys(EXTRA_PAGES)].join(', ')}, routes, verify/routes.json 의 name`);
       const probe = await fetch(base + page.path);
       if (probe.status !== (page.status ?? 200)) {
         console.log(`${page.name} ${page.path}: ${probe.status} — 이 빌드에 없어 건너뜀`);

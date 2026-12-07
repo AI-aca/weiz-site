@@ -238,7 +238,7 @@ import { existingKind, existingText } from '../editor/newsletter.ts';
 test('소식지 입력: 공휴일 자동 채우기(있는 달 · 없는 달 · 자료 없는 해) · 고른 정상수업/휴원은 같은 날이면 이어 씀', () => {
   const may = fillHolidays('2027-05');
   assert.equal(may.known, true);
-  assert.deepEqual(may.list.map((x) => [x.date, x.open]), [['2027-05-01', null], ['2027-05-05', null], ['2027-05-13', null]], '처음에는 고르지 않은 상태');
+  assert.deepEqual(may.list.map((x) => [x.date, x.open]), [['2027-05-01', null], ['2027-05-03', null], ['2027-05-05', null], ['2027-05-13', null]], '처음에는 고르지 않은 상태');
   const again = fillHolidays('2027-05', [{ date: '2027-05-05', name: '어린이날', open: false }]);
   assert.equal(again.list.find((x) => x.date === '2027-05-05')?.open, false);
   const april = fillHolidays('2027-04');
