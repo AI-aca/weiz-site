@@ -13,6 +13,10 @@
  * - 같은 스크립트 묶음을 쓰는 페이지(센터 5곳 등)는 같은 파일을 쓴다(브라우저 캐시 공유).
  * - 관리자(/admin/)는 묶지 않는다(검색·첫 화면 속도 대상이 아니고, 화면마다 스크립트가 달라 이득이 작다).
  * - 원래 파일은 지우지 않는다(묶지 않은 페이지가 쓴다).
+ * - Vite 동적 import 미리받기 목록(`__VITE_PRELOAD__` 자리에 들어간 "_astro/supabase.<원래 해시>.js" 같은 글자)은 rolldown 이
+ *   모르는 글자라 원래 조각 이름 그대로 남는다. 그대로 두면 브라우저가 쓰지 않는 원래 조각까지 받는다(2026-12-07 채점 R1:
+ *   글 상세 +65KB · LCP +0.45s, 통합 메인 · 센터 메인 · 목록 supabase 56KB 두 번). 그래서 묶은 뒤 그 글자를
+ *   원래 조각을 품은 새 조각 이름(_astro/p/…)으로 바꾼다(rewritePreload). 빌드 결과물 검사가 지킨다(scripts/check/budget.mjs dupChunks).
  *
  * 끄기: astro.config.mjs 에서 pageScripts() 를 빼면 Astro 기본 출력으로 돌아간다.
  */
@@ -53,6 +57,38 @@ export function replaceScripts(html, scripts, bundleSrc) {
   return out;
 }
 
+/** 미리받기 목록의 원래 조각 글자: `_astro/<이름>.js`(따옴표 · 백틱 안, 하위 폴더 없음) */
+const PRELOAD_DEP_RE = /(["'`])_astro\/([\w.-]+\.js)\1/g;
+
+/**
+ * 묶은 조각 안의 미리받기 목록 글자를 새 조각 이름으로 바꾼다.
+ * @param {string} code
+ * @param {Map<string, string>} owner 원래 조각 파일 이름(_astro 바로 아래) → 그 모듈을 품은 새 조각 파일 이름
+ * @param {string} sub _astro 아래 새 조각 폴더(p)
+ */
+export function rewritePreload(code, owner, sub = 'p') {
+  return code.replace(PRELOAD_DEP_RE, (m, q, name) => (owner.has(name) ? `${q}_astro/${sub}/${owner.get(name)}${q}` : m));
+}
+
+/**
+ * rolldown 출력에서 원래 조각(dist/_astro/<이름>.js) → 그 모듈을 품은 새 조각 이름.
+ * @param {{ type: string, fileName: string, moduleIds?: string[] }[]} output
+ * @param {string} astroDir dist/_astro 절대 경로
+ */
+export function chunkOwners(output, astroDir) {
+  /** @type {Map<string, string>} */
+  const owner = new Map();
+  for (const o of output) {
+    if (o.type !== 'chunk') continue;
+    for (const id of o.moduleIds ?? []) {
+      const rel = path.relative(astroDir, id);
+      if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || rel.includes(path.sep) || rel.includes('/')) continue;
+      owner.set(rel, o.fileName);
+    }
+  }
+  return owner;
+}
+
 /** @param {string} dir */
 async function htmlFiles(dir) {
   const out = [];
@@ -87,6 +123,14 @@ async function bundle(distDir, rels, outDir) {
       minify: true,
     });
     await build.close();
+    // 미리받기 목록을 새 조각 이름으로(위 머리 주석). 파일 이름의 해시는 바꾸기 전 내용 기준이지만 같은 입력이면 같은 결과다.
+    const owner = chunkOwners(output, path.join(distDir, '_astro'));
+    const sub = path.relative(path.join(distDir, '_astro'), path.join(distDir, outDir)).split(path.sep).join('/');
+    for (const o of output) {
+      if (o.type !== 'chunk') continue;
+      const fixed = rewritePreload(o.code, owner, sub);
+      if (fixed !== o.code) await writeFile(path.join(distDir, outDir, o.fileName), fixed, 'utf8');
+    }
     const main = output.find((o) => o.type === 'chunk' && o.isEntry);
     if (!main) throw new Error('묶음 파일을 만들지 못했습니다.');
     return main.fileName;

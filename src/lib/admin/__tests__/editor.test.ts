@@ -208,7 +208,8 @@ test('반 목록: 저장 값은 앞뒤 빈칸만 빼고 고쳐 쓰지 않음 · 
   const rows = [{ ...emptyClass(), name: ' [가짜] 반 ', grade: '5학년', start_time: '5시', days: ['수', '월요일', '월'] }];
   const d = classData(rows);
   assert.deepEqual(d.classes[0], { name: '[가짜] 반', subject: '', grade: '5학년', days: ['월', '수', '월요일'], start_time: '5시', end_time: '', start_date: '', desc: '' });
-  assert.deepEqual(classesFrom({ classes: [{ name: 1, days: ['토', 3] }] })[0], { ...emptyClass(), days: ['토'] });
+  // 글자가 아닌 요일 값은 버리지 않고 글자로 보여 목록에 없는 요일로 알린다(채점 R5)
+  assert.deepEqual(classesFrom({ classes: [{ name: 1, days: ['토', 3, null] }] })[0], { ...emptyClass(), days: ['토', '3', 'null'] });
   assert.deepEqual(classesFrom(null), []);
   assert.deepEqual(moveClass(['a', 'b', 'c'], 0, 1), ['b', 'a', 'c']);
   assert.deepEqual(moveClass(['a', 'b', 'c'], 2, -1), ['a', 'c', 'b']);

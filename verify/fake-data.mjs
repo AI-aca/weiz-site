@@ -108,13 +108,16 @@ export const CLASS_POSTS = [
     center_id: 'songdo',
     category: null,
     title: '[가짜] 학급개설안내 반 8개',
-    body: '[가짜] 반 8개 · 긴 반 이름 · 빈 선택 칸(끝 시간 · 개강일 · 한 줄 설명) 시험 글입니다.',
+    // 특수 문자(< > & ")와 문단 안 줄바꿈: 세 그리기 길 같은 마크업 시험이 이스케이프 · 줄바꿈 차이를 잡는지(2026-12-07 채점 R9)
+    body: '[가짜] 반 8개 · 긴 반 이름 · 빈 선택 칸(끝 시간 · 개강일 · 한 줄 설명) 시험 글입니다.\n[가짜] 같은 문단 둘째 줄: <b>태그</b> & "따옴표"는 글자로 보입니다.',
     template: 'class_open',
     template_data: {
       classes: [
         fakeClass(1, { name: LONG_CLASS_NAME }),
         fakeClass(2, { end_time: '', start_date: '', desc: '' }),
-        ...[3, 4, 5, 6, 7, 8].map((n) => fakeClass(n)),
+        fakeClass(3, { desc: '[가짜] <심화> & "응용" 반' }),
+        fakeClass(4, { name: '[가짜] 반 4 <A&B>' }),
+        ...[5, 6, 7, 8].map((n) => fakeClass(n)),
       ],
     },
     published_at: at(3),

@@ -315,7 +315,7 @@ test('학급개설안내 검증: 맞는 자료 · 시간 17:30 형식 · 학년 
 
 test('틀 그리기: 학급개설안내 → 본문 + 개설 반 표(첫 칸 반 이름 · 설명) + 예약 상자, 기본 예약 한 줄은 숨김', async () => {
   const { postToHtml, postBlocks } = await import('../post-template.ts');
-  const post = { template: 'class_open' as const, template_data: { classes: [CLASS, { ...CLASS, name: '[가짜] 반 B', end_time: '', start_date: '', desc: '' }] }, body: '[가짜] 안내 문장', images: [] };
+  const post = { template: 'class_open' as const, template_data: { classes: [CLASS, { ...CLASS, name: '[가짜] 반 B', end_time: '', start_date: '', desc: '' }] }, body: '[가짜] 안내 문장', images: [], published_at: '2027-05-01T01:00:00.000Z' };
   const r = postBlocks(post, { reserveHref: '/reserve/?center=songdo&type=test' });
   assert.deepEqual(r.blocks.map((b) => b.t), ['p', 'h', 'classes', 'cta']);
   assert.ok(postToHtml(post, { reserveHref: '/r/' }).body.includes('<table class="post-table post-table--classes" role="table">'));
@@ -568,4 +568,68 @@ test('소식지 자동 검사 칸 · 글꼴: 일정 내용 · 공휴일 이름 �
     assert.ok(g.text.includes(w), w);
     assert.ok(g.title.includes(w), w);
   }
+});
+
+// ── 2026-12-07 채점(docs/quality/2026-12-07-stage3bc.md) 재작업 ─────────────
+
+const ZW = '​​'; // 폭 0 공백만
+const RLO = '‮'; // 글자 방향 뒤집기
+
+test('보이지 않는 글자 검사(text-guard): 폭 0 글자만 든 값은 빈 값 · 방향 제어 문자는 문제 · 빈 줄과 띄어쓰기는 걸지 않음(R3)', async () => {
+  const { isBlankText, textProblem, hiddenTextHits, BIDI_MESSAGE } = await import('../text-guard.ts');
+  assert.equal(isBlankText(ZW), true);
+  assert.equal(isBlankText(' ㅤ ﻿'), true, '한글 채움 문자 · BOM 도 보이지 않는 글자');
+  assert.equal(isBlankText('반 A'), false);
+  assert.equal(isBlankText('👨‍👩'), false, '이모지 결합자(ZWJ)가 있어도 보이는 글자가 있으면 빈 값이 아님');
+  assert.equal(textProblem(ZW, { required: true }), '보이지 않는 글자만 있습니다.');
+  assert.equal(textProblem('  ', { required: true }), '비어 있습니다.');
+  assert.equal(textProblem(ZW), null, '선택 칸이면 빈 값 허용');
+  assert.equal(textProblem(`${RLO}반 이름 뒤집기`), BIDI_MESSAGE);
+  for (const c of ['‪', '‫', '‬', '‭', '⁦', '⁧', '⁨', '⁩', '‎', '‏', '؜']) {
+    assert.equal(textProblem(`가${c}나`), BIDI_MESSAGE, c.codePointAt(0)!.toString(16));
+  }
+  assert.deepEqual(hiddenTextHits('첫 문단\n\n   \n둘째 문단'), [], '빈 줄 · 띄어쓰기만 든 줄은 본문 문단 사이');
+  const hits = hiddenTextHits(`제목\n${ZW}\n| 가 | 나${RLO} |`);
+  assert.deepEqual(hits.map((x) => x.match), ['U+200B U+200B', 'U+202E']);
+});
+
+test('소식지 자료 검증도 보이지 않는 글자 검사(text-guard)를 쓴다(R3, 공개 버튼 검사 쪽 시험은 scripts/check/publish-check.test.mjs)', async () => {
+  // 소식지 자료 검증도 같은 함수: 필수 칸이 보이지 않는 글자만이면 빈 값, 방향 제어 문자는 문제(자료가 틀리면 본문만 그림)
+  const { validateNewsletter } = await import('../post-newsletter.ts');
+  const nl = (data: unknown) => {
+    const r = validateNewsletter(data);
+    return r.ok ? [] : r.problems.map((p) => `${p.field}: ${p.message}`);
+  };
+  assert.deepEqual(nl({ ...NL, events: [{ ...NL.events[0], title: ZW }] }), ['내용: 보이지 않는 글자만 있습니다.']);
+  assert.deepEqual(nl({ ...NL, cards: [{ ...NL.cards[0], desc: `설명${RLO}` }] }), ['설명: 글자 방향을 바꾸는 보이지 않는 문자가 들어 있습니다. 지우고 다시 쓰세요.']);
+  assert.deepEqual(nl({ ...NL, cards: [{ ...NL.cards[0], table: { head: ['반', '요일'], rows: [[`A${RLO}`, '월']] } }] }), ['표: 글자 방향을 바꾸는 보이지 않는 문자가 들어 있습니다. 지우고 다시 쓰세요.']);
+});
+
+test('학급개설안내 검증: 보이지 않는 이름(빈 카드) · 방향 제어 문자 · days 안 글자 아닌 값을 문제로 알리고 그리지 않는다(R3 · R5) · 문구 띄어쓰기(R2)', async () => {
+  const { validateClassOpen, problemLine, postToHtml } = await import('../post-template.ts');
+  const lines = (data: unknown) => {
+    const c = validateClassOpen(data);
+    return c.kind === 'class_open' && !c.ok ? c.problems.map(problemLine) : [];
+  };
+  assert.deepEqual(lines({ classes: [{ ...CLASS, name: ZW }] }), ['1번째 반 · 반 이름: 보이지 않는 글자만 있습니다.']);
+  assert.deepEqual(lines({ classes: [{ ...CLASS, name: `${RLO}반 이름 뒤집기` }] }), ['1번째 반 · 반 이름: 글자 방향을 바꾸는 보이지 않는 문자가 들어 있습니다. 지우고 다시 쓰세요.']);
+  assert.deepEqual(lines({ classes: [{ ...CLASS, desc: `설명${RLO}` }] }), ['1번째 반 · 한 줄 설명: 글자 방향을 바꾸는 보이지 않는 문자가 들어 있습니다. 지우고 다시 쓰세요.']);
+  assert.deepEqual(lines({ classes: [{ ...CLASS, days: ['월', 3, null] }] }), ['1번째 반 · 요일: 글자가 아닌 값이 들어 있습니다.']);
+  assert.deepEqual(lines({ classes: [{ ...CLASS, grade: '5학년' }] }), ['1번째 반 · 대상 학년: "5학년" — 초5 · 중1 형식, 범위는 초5~초6처럼 씁니다.']);
+  const bad = postToHtml({ template: 'class_open', template_data: { classes: [{ ...CLASS, name: ZW }] }, body: '[가짜] 본문', images: [] }, { reserveHref: '/r/' });
+  assert.equal(bad.cta, false);
+  assert.ok(!bad.body.includes('post-table--classes'), '빈 카드를 그리지 않는다');
+});
+
+test('개강일 연도: 글의 공개 연도와 다르거나 공개 전(미리보기)이면 연도를 붙인다 — 지난해 날짜가 올해처럼 읽히지 않게(R10)', async () => {
+  const { classDate, kstYear, postToHtml } = await import('../post-template.ts');
+  assert.equal(classDate('2027-06-07', 2027), '6월 7일(월)');
+  assert.equal(classDate('2020-01-01', 2027), '2020년 1월 1일(수)');
+  assert.equal(classDate('2027-06-07', null), '2027년 6월 7일(월)');
+  assert.equal(kstYear('2026-12-31T15:30:00.000Z'), 2027, '한국 시간 기준 연도');
+  assert.equal(kstYear(null), null);
+  const html = (published_at: string | null) =>
+    postToHtml({ template: 'class_open', template_data: { classes: [{ ...CLASS, start_date: '2020-01-01' }] }, body: '', images: [], published_at }, { reserveHref: '/r/' }).body;
+  assert.ok(html('2027-05-01T01:00:00.000Z').includes('<td role="cell" data-label="개강일">2020년 1월 1일(수)</td>'));
+  assert.ok(html('2020-01-01T01:00:00.000Z').includes('<td role="cell" data-label="개강일">1월 1일(수)</td>'));
 });

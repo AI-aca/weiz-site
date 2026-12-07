@@ -174,6 +174,7 @@ const ownershipCases = [
   { branch: 'AI-aca/t2-center', file: 'src/components/posts/PostCard.astro', expect: 'shared' },
   { branch: 'AI-aca/t4-admin', file: 'src/lib/posts.ts', expect: 'shared' },
   { branch: 'AI-aca/t1-hub', file: 'src/lib/post-template.ts', expect: 'shared' },
+  { branch: 'AI-aca/t1-hub', file: 'src/lib/text-guard.ts', expect: 'shared' },
   { branch: 'AI-aca/t4-admin', file: 'src/lib/post-newsletter.ts', expect: 'shared' },
   { branch: 'AI-aca/t2-center', file: 'src/data/holidays.json', expect: 'shared' },
   { branch: 'AI-aca/t4-admin', file: 'src/lib/content-rules.ts', expect: 'shared' },
@@ -238,6 +239,24 @@ const expectBudget = (name, ok, detail) => {
 {
   const got = staticImports('import{a as b}from"./x.js";import"./y.js";const c=()=>import("./big.js");export{d}from"./z.js";o.import("./w.js")');
   expectBudget('정적 import 만 첫 화면으로 센다', JSON.stringify(got) === JSON.stringify(['./x.js', './y.js', './z.js']), JSON.stringify(got));
+}
+{
+  const { rewritePreload, chunkOwners } = await import('../build/page-scripts.mjs');
+  const astro = path.join(tmpdir(), 'd', '_astro');
+  const owner = chunkOwners(
+    [
+      { type: 'chunk', fileName: 'page.N1.js', moduleIds: [path.join(astro, '__page-entry-x.js'), path.join(astro, 'posts.O2.js')] },
+      { type: 'chunk', fileName: 'supabase.N3.js', moduleIds: [path.join(astro, 'supabase.O3.js'), path.join(tmpdir(), 'node_modules', 'x.js')] },
+      { type: 'asset', fileName: 'a.css' },
+    ],
+    astro,
+  );
+  const got = rewritePreload('n=[`_astro/supabase.O3.js`,"_astro/posts.O2.js",\'_astro/other.O9.js\'];import(`./supabase.N3.js`)', owner);
+  expectBudget(
+    '다시 묶기: 미리받기 목록의 원래 조각 이름을 새 조각 이름으로 바꾼다(모르는 이름은 그대로)',
+    got === 'n=[`_astro/p/supabase.N3.js`,"_astro/p/page.N1.js",\'_astro/other.O9.js\'];import(`./supabase.N3.js`)',
+    got,
+  );
 }
 const BIG = randomBytes(40 * 1024).toString('base64'); // 압축이 거의 안 되는 큰 파일(gzip 약 41KB)
 const budgetCases = [
@@ -358,6 +377,39 @@ const budgetCases = [
     name: '첫 화면 정물이 있는 페이지에 첫 화면 뒤 칸 그리기 미룸이 없으면 실패',
     files: { 'index.html': '<head><style>main{display:block}</style></head><section><div data-motion="hero-media"></div></section>' },
     expect: ['첫 화면 뒤 칸 그리기 미룸'],
+  },
+  {
+    name: '다시 묶은 조각의 미리받기 목록이 원래 조각을 가리키면(같은 조각 두 번) 실패',
+    files: {
+      'index.html': '<script type="module" src="/_astro/p/page.A1.js"></script>',
+      '_astro/p/page.A1.js': 'const n=[`_astro/supabase.OLD1.js`];const g=()=>import(`./supabase.NEW1.js`);',
+      '_astro/p/supabase.NEW1.js': 'export const s=1;',
+      '_astro/supabase.OLD1.js': 'export const s=1;',
+    },
+    expect: ['같은 조각 "supabase" 을 2번'],
+  },
+  {
+    name: '묶은 페이지가 이름이 겹치지 않는 원래 조각(묶음에 합쳐진 posts)을 미리받으면 실패',
+    files: {
+      'index.html': '<script type="module" src="/_astro/p/page.A1.js"></script>',
+      '_astro/p/page.A1.js': 'const n=["_astro/posts.OLD1.js"];',
+      '_astro/posts.OLD1.js': 'export const p=1;',
+    },
+    expect: ['묶음 밖 원래 조각'],
+  },
+  {
+    name: '미리받기 목록이 없는 조각을 가리키면 실패',
+    files: { 'index.html': '<script type="module" src="/_astro/p/page.A1.js"></script>', '_astro/p/page.A1.js': 'const n=["_astro/p/gone.X1.js"];' },
+    expect: ['조각 /_astro/p/gone.X1.js 없음'],
+  },
+  {
+    name: '미리받기 목록이 새 조각 이름이면 통과(rewritePreload 결과)',
+    files: {
+      'index.html': '<script type="module" src="/_astro/p/page.A1.js"></script>',
+      '_astro/p/page.A1.js': 'const n=[`_astro/p/supabase.NEW1.js`];const g=()=>import(`./supabase.NEW1.js`);',
+      '_astro/p/supabase.NEW1.js': 'export const s=1;',
+    },
+    expect: [],
   },
   {
     name: 'CSS 에서 안 쓰는 글꼴 파일(통글꼴 원본)이 배포되면 실패',

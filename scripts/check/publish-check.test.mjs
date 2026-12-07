@@ -13,6 +13,25 @@ import { postToHtml } from '../../src/lib/post-template.ts';
 
 const kinds = (hits) => hits.map((x) => x.kind);
 
+test('같은 검증 길: 제목 · 본문 · 표 칸 · 반 이름 · 소식지 글자의 보이지 않는 글자를 공개 버튼 검사가 한 함수(text-guard)로 막는다(2026-12-07 채점 R3)', () => {
+  const ZW = '​​';
+  const RLO = '‮';
+  const CLASS = { name: '반 A', subject: '수학', grade: '초5', days: ['월'], start_time: '16:00', end_time: '', start_date: '', desc: '' };
+  const NL = { month: '2027-05', events: [{ start: '2027-05-06', end: '', kind: 'exam', title: '평가', target: '', note: '' }] };
+  // 대괄호 글자(확인만)는 빼고 본다
+  const got = (p) => publishCheck(postCheckFields(p)).filter((x) => x.kind !== 'placeholder').map((x) => `${x.field}:${x.kind}`);
+  assert.deepEqual(got({ title: ZW, body: '본문' }), ['제목:hidden']);
+  assert.deepEqual(got({ title: '제목', body: `| 반 | 요일 |\n| --- | --- |\n| A${RLO} | 월 |` }), ['본문:hidden'], '표 칸');
+  assert.deepEqual(got({ title: '제목', template: 'class_open', template_data: { classes: [{ ...CLASS, name: ZW }] } }), ['반 이름:hidden']);
+  assert.deepEqual(got({ title: '제목', template: 'class_open', template_data: { classes: [{ ...CLASS, desc: `설명${RLO}` }] } }), ['반 한 줄 설명:hidden']);
+  const nl = got({ title: '제목', template: 'newsletter', template_data: { ...NL, events: [{ ...NL.events[0], title: `평가${RLO}` }] } });
+  assert.equal(nl.length, 1);
+  assert.match(nl[0], /:hidden$/);
+  assert.equal(verdict(publishCheck(postCheckFields({ title: `${RLO}제목` }))), 'blocked', '막는다(확인만 받지 않음)');
+  assert.deepEqual(got({ title: '제목', body: '첫 문단\n\n   \n둘째 문단' }), [], '빈 줄 · 띄어쓰기만 든 줄은 걸지 않음');
+  assert.match(hitLine(publishCheck(postCheckFields({ title: `반${RLO}` }))[0]), /U\+202E/, '걸린 글자를 U+ 번호로 보인다');
+});
+
 test('배포 검사와 공개 버튼 검사가 같은 목록을 쓴다', () => {
   const sample = '[가짜] 지역 최강 · 합격자 수 1위 · 상담은 원장이 직접 합니다';
   const deploy = rules.find((r) => r.id === 'banned-phrases').check('src/x.astro', sample).map((f) => f.message.split(' — ')[0]);

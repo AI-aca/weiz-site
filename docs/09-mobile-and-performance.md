@@ -89,6 +89,10 @@ PR #22 직후 94~96 이던 통합 메인·센터가 80대로 보고된 건. 위 
 - 고친 것: 빌드 뒤 페이지마다 module 스크립트를 rolldown(Vite 가 쓰는 번들러)으로 한 파일(`/_astro/p/page.<해시>.js`)로 묶는다 — `scripts/build/page-scripts.mjs`(astro.config.mjs 의 integrations). 실행 순서 같음, 동적 import(gsap·supabase)는 따로, 관리자 제외. 디자인·내용·동작 그대로(verify 36경로×6폭, 글·관리자·글쓰기 가짜 응답 시험 통과).
 - 결과(5회 가운데, 흔들림): 통합 메인 98 · LCP **2.18s**(2.11~2.20), 송도센터 99 · 1.81s(1.81), 글 페이지 99 · 1.96s(1.96). 통합 메인 요청 36 → 20개. 첫 화면 JS 최대 14.1KB gzip.
 - 끄기: astro.config.mjs 에서 `pageScripts()` 를 빼면 Astro 기본 출력.
+- **미리받기 목록 고침(2026-12-07, 채점 R1)**: Vite 는 동적 import 옆에 함께 받을 조각 목록("_astro/supabase.<원래 해시>.js")을 글자로 넣는다. rolldown 은 이 글자를 모르므로 다시 묶은 뒤에도 원래 조각 이름이 남아, 브라우저가 쓰지 않는 원래 조각까지 받았다
+  (통합 메인 · 센터 메인 · 목록: supabase 56KB 를 `/_astro/` 와 `/_astro/p/` 에서 두 번, 글 상세: 원래 조각 4개 약 68KB 더 — 글 상세 89점 · LCP 3.36s).
+  `page-scripts.mjs` 의 `rewritePreload` 가 그 글자를 원래 모듈을 품은 새 조각 이름(`_astro/p/…`)으로 바꾼다. 빌드 결과물 검사(`budget.mjs` 8항)가 페이지에서 닿는 모든 JS(정적 · 동적 import · 미리받기 목록)를 모아
+  같은 이름 조각 두 개 · 묶은 페이지의 묶음 밖 조각 · 없는 조각을 실패로 잡는다(자가 시험 4건). 전후 측정은 PR 설명.
 
 ## 접근성
 

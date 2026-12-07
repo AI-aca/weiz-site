@@ -27,7 +27,7 @@ export function emptyClass(): ClassRow {
 
 const s = (v: unknown) => (typeof v === 'string' ? v : '');
 
-/** 저장된 자료(모양이 틀려도) → 입력 칸 값. 글자가 아닌 값은 빈 칸, 요일은 글자만 남긴다. */
+/** 저장된 자료(모양이 틀려도) → 입력 칸 값. 글자가 아닌 값은 빈 칸, 글자가 아닌 요일 값은 글자로 바꿔 목록에 없는 요일로 보인다. */
 export function classesFrom(data: unknown): ClassRow[] {
   const list = data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>).classes : null;
   if (!Array.isArray(list)) return [];
@@ -37,7 +37,8 @@ export function classesFrom(data: unknown): ClassRow[] {
       name: s(r.name),
       subject: s(r.subject),
       grade: s(r.grade),
-      days: Array.isArray(r.days) ? r.days.filter((d): d is string => typeof d === 'string') : [],
+      // 글자가 아닌 요일 값(숫자 · null 등)도 버리지 않고 글자로 보여 '목록에 없는 요일'로 알린다(2026-12-07 채점 R5)
+      days: Array.isArray(r.days) ? r.days.map((d) => (typeof d === 'string' ? d : (JSON.stringify(d) ?? String(d)))) : [],
       start_time: s(r.start_time),
       end_time: s(r.end_time),
       start_date: s(r.start_date),
@@ -77,7 +78,6 @@ export interface ClassPanel {
   check(): TemplateCheck;
   /** 맞지 않는 곳 목록을 지금 보인다(저장 버튼을 눌렀을 때). 첫 문제 칸에 초점을 줄 요소를 돌려준다. */
   reveal(): HTMLElement | null;
-  setDisabled(disabled: boolean): void;
 }
 
 const LABEL = Object.fromEntries(CLASS_FIELDS.map((f) => [f.key, f.label])) as Record<keyof ClassRow, string>;
@@ -91,7 +91,6 @@ export function classPanel(opts: { initial: unknown; onChange: () => void; pickT
   if (!rows.length) rows = [emptyClass()];
   /** 처음 연 새 글에서 "비어 있습니다"를 바로 늘어놓지 않는다. 고치거나 저장을 누른 뒤부터 보인다. */
   let shown = opts.initial !== null && opts.initial !== undefined;
-  let disabled = false;
 
   const list = h('ol', { class: 'adm-classes', 'data-class-list': '' });
   const problems = h('div', { class: 'adm-class-problems', 'aria-live': 'polite', 'data-class-problems': '' });
@@ -211,7 +210,7 @@ export function classPanel(opts: { initial: unknown; onChange: () => void; pickT
     list.replaceChildren(
       ...rows.map((row, i) => {
         const tool = (label: string, name: string, onClick: () => void, off: boolean) =>
-          h('button', { type: 'button', class: 'adm-btn adm-btn--small', [`data-class-${name}`]: '', disabled: off || disabled, onclick: onClick }, label);
+          h('button', { type: 'button', class: 'adm-btn adm-btn--small', [`data-class-${name}`]: '', disabled: off, onclick: onClick }, label);
         return h(
           'li',
           { class: 'adm-class', 'data-class-row': String(i + 1) },
@@ -268,7 +267,7 @@ export function classPanel(opts: { initial: unknown; onChange: () => void; pickT
       const li = b.closest('[data-class-row]') as HTMLElement;
       b.dataset.focusKey = `${Number(li.dataset.classRow) - 1}-${b.hasAttribute('data-class-up') ? 'up' : 'down'}`;
     }
-    addBtn.disabled = disabled || rows.length >= MAX_CLASSES;
+    addBtn.disabled = rows.length >= MAX_CLASSES;
     if (focusKey === 'add') addBtn.focus();
     else if (focusKey) {
       const target = list.querySelector<HTMLElement>(`[data-focus-key="${focusKey}"]`);
@@ -306,10 +305,6 @@ export function classPanel(opts: { initial: unknown; onChange: () => void; pickT
       if (!first.row) return rows.length ? null : addBtn;
       const key = CLASS_FIELDS.find((f) => f.label === first.field)?.key ?? 'name';
       return list.querySelector<HTMLElement>(`[data-focus-key="${first.row - 1}-${key}"]`) ?? problems;
-    },
-    setDisabled(v: boolean) {
-      disabled = v;
-      for (const x of el.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLButtonElement>('input, select, button')) x.disabled = v;
     },
   };
 }

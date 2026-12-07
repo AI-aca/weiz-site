@@ -524,13 +524,13 @@ async function main() {
           if (v.date) await r.locator('[data-class-field="start_date"]').fill(v.date);
           await r.locator('[data-class-field="desc"]').fill(v.desc);
         };
-        await fillRow(1, { name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월', '수'], start: '16:00', end: '17:30', date: '2027-06-07', desc: '[가짜] 반 A 설명' });
+        await fillRow(1, { name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월', '수'], start: '16:00', end: '17:30', date: '2027-06-07', desc: '[가짜] <심화> & "반 A" 설명' });
         await panel.locator('[data-class-add]').click();
         assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-focus-key')), '1-name', '더한 반의 이름 칸으로');
         await fillRow(2, { name: '[가짜] 반 B', subject: '과학', grade: '5학년', days: ['토'], start: '5:30', end: '', date: '', desc: '' });
         // 틀린 형식은 고쳐 쓰지 않고 알린다
         const problems = await panel.locator('[data-class-problem]').allTextContents();
-        assert.deepEqual(problems, ['2번째 반 · 대상 학년: "5학년" — 초5 · 중1 형식, 범위는 초5~초6 처럼 씁니다.', '2번째 반 · 시작 시간: "5:30" — 17:30 형식(24시간)으로 씁니다.']);
+        assert.deepEqual(problems, ['2번째 반 · 대상 학년: "5학년" — 초5 · 중1 형식, 범위는 초5~초6처럼 씁니다.', '2번째 반 · 시작 시간: "5:30" — 17:30 형식(24시간)으로 씁니다.']);
         assert.equal(await row(2).locator('[data-class-field="grade"]').inputValue(), '5학년');
         await fullShot(page, `class-open-problems-${width}.png`);
         await page.getByRole('button', { name: '확인 요청', exact: true }).click();
@@ -544,11 +544,24 @@ async function main() {
         await row(2).locator('[data-class-up]').click();
         assert.equal(await row(1).locator('[data-class-field="name"]').inputValue(), '[가짜] 반 B');
         assert.equal(await row(1).locator('[data-class-up]').isDisabled(), true);
-        // 반 더하기 → 빼기
+        // 반 더하기 → 값을 넣고 가운데로 옮김 → 가운데(값 있는 반) 빼기: 앞뒤 반의 이름 · 시간 · 요일 · 설명이 그대로(채점 R9)
         await panel.locator('[data-class-add]').click();
         assert.equal(await panel.locator('[data-class-row]').count(), 3);
-        await row(3).locator('[data-class-drop]').click();
+        await fillRow(3, { name: '[가짜] 반 C', subject: '수학', grade: '중1', days: ['화'], start: '18:00', end: '19:00', date: '', desc: '[가짜] 반 C 설명' });
+        await row(3).locator('[data-class-up]').click();
+        assert.equal(await row(2).locator('[data-class-field="name"]').inputValue(), '[가짜] 반 C');
+        await row(2).locator('[data-class-drop]').click();
         assert.equal(await panel.locator('[data-class-row]').count(), 2);
+        assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-focus-key')), '1-name', '뺀 자리 다음 반의 이름 칸으로');
+        const rowValues = (n) =>
+          row(n).evaluate((li) => ({
+            name: li.querySelector('[data-class-field="name"]').value,
+            start: li.querySelector('[data-class-field="start_time"]').value,
+            days: [...li.querySelectorAll('[data-class-day]:checked')].map((x) => x.getAttribute('data-class-day')),
+            desc: li.querySelector('[data-class-field="desc"]').value,
+          }));
+        assert.deepEqual(await rowValues(1), { name: '[가짜] 반 B', start: '10:00', days: ['토'], desc: '' });
+        assert.deepEqual(await rowValues(2), { name: '[가짜] 반 A', start: '16:00', days: ['월', '수'], desc: '[가짜] <심화> & "반 A" 설명' });
         await fullShot(page, `class-open-panel-${width}.png`);
         await checkScreen(page, `학급개설안내 반 목록 ${width}`, width);
 
@@ -561,6 +574,32 @@ async function main() {
         assert.equal(await frame.locator('.post-table--classes tbody th').first().textContent(), '[가짜] 반 B');
         assert.equal(await frame.locator('.post-cta-box a').getAttribute('href'), '/reserve/?center=songdo&type=test');
         assert.equal(await frame.locator('[data-f="category"]').textContent(), '학급 안내');
+        // 실제 [미리보기] 화면의 본문 마크업 = 같은 자료를 빌드 쪽 함수(postToHtml)로 만든 마크업(채점 R9).
+        // 블록 사이 줄바꿈(>\n<)만 빼고 브라우저가 다시 쓴 모양으로 맞춰 비교한다(특수 문자 < > & " 포함).
+        const { postToHtml } = await import('../../post-template.ts');
+        const expected = postToHtml(
+          {
+            template: 'class_open',
+            template_data: {
+              classes: [
+                { name: '[가짜] 반 B', subject: '과학', grade: '초6', days: ['토'], start_time: '10:00', end_time: '', start_date: '', desc: '' },
+                { name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월', '수'], start_time: '16:00', end_time: '17:30', start_date: '2027-06-07', desc: '[가짜] <심화> & "반 A" 설명' },
+              ],
+            },
+            body: '[가짜] 안내 문장입니다.',
+            images: [],
+            published_at: null,
+          },
+          { reserveHref: '/reserve/?center=songdo&type=test' },
+        ).body.replace(/>\n</g, '><');
+        const same = await frame.locator('[data-f="body"]').evaluate((el, html) => {
+          const d = document.createElement('div');
+          d.innerHTML = html;
+          return { same: d.innerHTML === el.innerHTML, got: el.innerHTML };
+        }, expected);
+        assert.equal(same.same, true, `미리보기 마크업이 빌드 쪽 마크업과 다름: ${same.got.slice(0, 300)}`);
+        assert.match(same.got, /2027년 6월 7일\(월\)/, '공개 전 미리보기는 개강일에 연도(R10)');
+        assert.match(same.got, /&lt;심화&gt; &amp; "반 A"/);
         if (width >= 768) {
           await page.locator('[data-preview-width="390px"]').click();
           await page.waitForTimeout(500);
@@ -590,7 +629,7 @@ async function main() {
         assert.deepEqual(sent.template_data, {
           classes: [
             { name: '[가짜] 반 B', subject: '과학', grade: '초6', days: ['토'], start_time: '10:00', end_time: '', start_date: '', desc: '' },
-            { name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월', '수'], start_time: '16:00', end_time: '17:30', start_date: '2027-06-07', desc: '[가짜] 반 A 설명' },
+            { name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월', '수'], start_time: '16:00', end_time: '17:30', start_date: '2027-06-07', desc: '[가짜] <심화> & "반 A" 설명' },
           ],
         });
 

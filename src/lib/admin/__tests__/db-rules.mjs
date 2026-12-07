@@ -7,7 +7,7 @@
  *   - supabase/posts.sql        posts_touch(updated_at · published_at), posts_consent_check, posts_write(can_manage)
  *   - supabase/schema.sql       can_manage(통합 관리자 전부, 센터 관리자는 자기 센터), events_write · results_write
  *   - review-flow.sql           posts/events_return_reason_len(1~300자)
- *   - review-flow.sql 묶음 B    posts_template_lock(틀은 만든 뒤 바꿀 수 없음) · posts_template_type_check(틀 ↔ 영역) · posts_template_data_check(객체)
+ *   - review-flow.sql 묶음 B    posts_template_lock(틀은 만든 뒤 바꿀 수 없음) · posts_template_type_check(틀 ↔ 영역) · posts_template_data_check(객체 · jsonb 글자 200,000바이트 이하)
  *                               · posts_newsletter_check(소식지 ⇔ newsletter_month). 유일 색인 posts_newsletter_month_uq 는 다른 줄을 봐야 해서
  *                               mock.mjs 가 newsletterClash 로 본다.
  * 흉내 내지 않는 것: auth.uid() 로 적는 *_by · author_id 칸(가짜 사용자 id 를 그대로 적음), 그 밖의 표(posts · events · results 만).
@@ -20,6 +20,23 @@ export const GUARDED = new Set(['posts', 'events', 'results']);
 const NOT_CONTENT = ['status', 'is_visible', 'updated_at', 'published_at', 'requested_at', 'requested_by', 'reviewed_at', 'reviewed_by', 'return_reason'];
 
 const norm = (v) => JSON.stringify(v === undefined ? null : v);
+
+/**
+ * octet_length(jsonb::text) — jsonb 글자는 쉼표 · 쌍점 뒤에 빈칸 하나를 넣는다({"a": [1, 2]}). 칸 순서는 크기와 무관.
+ * @param {unknown} v
+ */
+export function jsonbBytes(v) {
+  const text = (x) =>
+    Array.isArray(x)
+      ? `[${x.map(text).join(', ')}]`
+      : x && typeof x === 'object'
+        ? `{${Object.entries(x)
+            .filter(([, y]) => y !== undefined)
+            .map(([k, y]) => `${JSON.stringify(k)}: ${text(y)}`)
+            .join(', ')}}`
+        : JSON.stringify(x ?? null);
+  return Buffer.byteLength(text(v), 'utf8');
+}
 
 /** public.same_content(to_jsonb(old), to_jsonb(new)) */
 export function sameContent(a, b) {
@@ -146,7 +163,7 @@ export function dbWrite({ table, op, admin, old, values, now }) {
           check('new row for relation "posts" violates check constraint "posts_newsletter_check"');
         }
         const td = saved.template_data ?? null;
-        if (td !== null && (typeof td !== 'object' || Array.isArray(td))) check('new row for relation "posts" violates check constraint "posts_template_data_check"');
+        if (td !== null && (typeof td !== 'object' || Array.isArray(td) || jsonbBytes(td) > 200000)) check('new row for relation "posts" violates check constraint "posts_template_data_check"');
         saved.updated_at = now; // posts_touch
         if (saved.status === 'published' && !saved.published_at) saved.published_at = now;
         if (saved.status === 'published' && saved.category === '내신 우수자' && saved.consent_confirmed !== true) {
