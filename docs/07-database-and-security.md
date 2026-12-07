@@ -138,7 +138,7 @@
 - 화면 읽기 도구: 달력 · 범례는 `aria-hidden`(보는 사람용). 같은 내용이 주차별 일정에 날짜("5월 6일(목) – 8일(토)") · 종류 글자와 함께 모두 있어 두 번 읽히지 않는다.
 - 날짜 · 요일은 `YYYY-MM-DD` 글자만으로 센다(`Date.UTC`) — 기기 시각 · 시간대와 무관(단위 시험이 TZ 를 바꿔 같은 마크업인지 본다).
 - 세 그리기 길이 같은 코드: 자료 → 마크업 나무 하나(`newsletterNode`) → HTML 문자열(`nlHtml`, 빌드) / DOM(`nlDom`, 임시 주소 · 미리보기). 시험: `posts.e2e.mjs` 가 정적 글 = 대체 주소 = 미리보기 마크업을 비교하고, 일부러 바꾼 자료가 실패하는지도 본다.
-- 제목 · 요약: `newsletterTitle(month)` → "2027년 5월 소식지", `newsletterSummary(data, 센터 이름)` → "송도센터 5월 소식지 — 주요 일정 7건"(주요 일정 = `events` 건수). RSS · 글 페이지 검색 설명은 `templateSummary` 로 자료에서 만든다. 목록 카드는 DB `summary` 칸을 그대로 쓰므로(목록 조회는 `template_data` 를 받지 않는다) 입력 화면(4단계-다)이 저장할 때 `title` · `summary` 에 위 두 값을 넣는다.
+- 제목 · 요약: `newsletterTitle(month)` → "2027년 5월 소식지", `newsletterSummary(data, 센터 이름)` → "송도센터 2027년 5월 소식지 — 주요 일정 7건"(연도 · 달은 제목과 같은 형식). 주요 일정 건수(`newsletterEventCount`)는 운영실이 주요 일정에 넣은 `events` 만 센다 — 공휴일 자동 항목(`holidays`)과 수강료 납부 기간 칸(`pay`)은 세지 않고, 종류가 납부인 일정은 센다. 목록 카드 · RSS · 검색 설명이 모두 이 한 함수의 문장이다. RSS · 글 페이지 검색 설명은 `templateSummary` 로 자료에서 만든다. 목록 카드는 DB `summary` 칸을 그대로 쓰므로(목록 조회는 `template_data` 를 받지 않는다) 입력 화면(4단계-다)이 저장할 때 `title` · `summary` 에 위 두 값을 넣는다.
 - 자동 검사: 일정 내용 · 대상 · 덧붙임, 공휴일 이름, 납부 문구, 소식 카드(제목 · 기간 · 대상 · 설명 · 표 칸)도 공개 버튼 검사(`templateTexts` → `newsletterTexts`)와 배포 검사(빌드 결과 HTML)가 본다.
 
 **공휴일 자료**(`src/data/holidays.json`, 읽기 `src/lib/holidays.ts`): DB 가 아니라 저장소 파일 한 곳. 2026 · 2027년 46일(2026-12-07 확인) — 공휴일 · 대체공휴일 · 임기만료 선거일.

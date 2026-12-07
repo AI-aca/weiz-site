@@ -157,11 +157,21 @@ export function newsletterTitle(month: string): string {
   return p ? `${p.y}년 ${p.m}월 소식지` : '소식지';
 }
 
-/** 목록 · RSS 요약: "송도센터 5월 소식지 — 주요 일정 7건"(설계안 5-1). 센터가 없으면 "2027년 5월 소식지 — …" */
+/**
+ * 요약의 "주요 일정" 건수: 운영실이 주요 일정(events)에 넣은 것만 센다.
+ * 공휴일 자동 항목(holidays)과 수강료 납부 기간 칸(pay)은 세지 않는다. 종류가 납부(pay)인 일정은 운영실이 넣은 일정이므로 센다.
+ */
+export function newsletterEventCount(data: Pick<NewsletterData, 'events'>): number {
+  return Array.isArray(data.events) ? data.events.length : 0;
+}
+
+/**
+ * 요약 한 함수: 목록 카드(저장할 때 summary 칸에 넣음) · RSS · 글 페이지 검색 설명이 모두 이 문장을 쓴다.
+ * "송도센터 2027년 5월 소식지 — 주요 일정 7건". 연도 · 달은 제목(newsletterTitle)과 같은 형식. 센터가 없으면 "2027년 5월 소식지 — …"
+ */
 export function newsletterSummary(data: Pick<NewsletterData, 'month' | 'events'>, centerName: string | null): string {
-  const p = parseMonth(data.month);
-  if (!p) return '';
-  return `${centerName ? `${centerName} ` : `${p.y}년 `}${p.m}월 소식지 — 주요 일정 ${data.events.length}건`;
+  if (!parseMonth(data.month)) return '';
+  return `${centerName ? `${centerName} ` : ''}${newsletterTitle(data.month)} — 주요 일정 ${newsletterEventCount(data)}건`;
 }
 
 // ── 검증 ──────────────────────────────────────────────────
