@@ -16,7 +16,7 @@
  * 일정 종류는 색만으로 나누지 않는다: 모양 표시(네모 · 원 · 마름모 · 세모 · 막대) + 종류 글자를 함께 쓴다.
  */
 import { escapeHtml, tableDom, tableHtml, type Block, type Inline } from './post-body.ts';
-import { BIDI_MESSAGE, isBlankText, textProblem } from './text-guard.ts';
+import { BIDI_MESSAGE, HIDDEN_CHAR_RE, isBlankText, textProblem } from './text-guard.ts';
 
 // ── 종류(고정 목록 한 곳) ──────────────────────────────────
 
@@ -180,9 +180,8 @@ export function newsletterSummary(data: Pick<NewsletterData, 'month' | 'events'>
  * 보이지 않는 글자(글 안에 섞인 것): 제어 문자(줄바꿈 · 탭 · CR 은 빼고 — 줄바꿈은 칸마다 따로 봄) · 폭 없는 글자 · BOM.
  * 화면에는 안 보이는데 낱말을 끊어 검사(금지 문구 · 개인정보 모양)를 피할 수 있어 받지 않는다.
  * 글자 방향 제어 문자와 "보이지 않는 글자만 든 값"은 공용 검사(text-guard.ts textProblem)가 먼저 보고, 거기서 걸리지 않을 때만 이 검사를 한다(같은 칸에 알림 둘 막기).
+ * 정규식(HIDDEN_CHAR_RE)은 text-guard.ts 한곳에 있다(2026-12-07 재채점 N6).
  */
-// eslint-disable-next-line no-control-regex -- 제어 문자를 찾는 것이 목적
-export const HIDDEN_CHAR_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b-\u200d\u2060-\u2064\ufeff]/;
 const HIDDEN_CHAR_MESSAGE = '보이지 않는 글자(제어 문자 · 폭 없는 글자)가 들어 있습니다. 지우고 다시 쓰세요.';
 /** 금액 모양: 숫자 + 원 · 만 원, 또는 ₩ (docs/07: 납부 문구에 금액은 넣지 않는다) */
 const MONEY_RE = /\d[\d,.]*\s*(만\s*)?원|₩/;
