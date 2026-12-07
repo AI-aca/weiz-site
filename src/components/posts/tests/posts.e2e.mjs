@@ -801,7 +801,8 @@ test('소식지 틀: 일부러 틀리게 하면 시험이 잡는다(일정 하�
  * 캡처: reports/posts-fake/event-{open|closed|past|hub}-{360|1440}.png
  */
 const EV_SHOTS = { 231: 'open', 232: 'closed', 233: 'past', 234: 'hub' };
-const evReady = (page) => page.locator('[data-post-article][data-ev-ready="1"]').waitFor({ timeout: 10_000 });
+// timeout: 읽기 실패 시험은 supabase-js 가 네트워크 오류 GET 을 몇 번 다시 보낸 뒤(대기 포함 약 20초) 끝나므로 길게 준다
+const evReady = (page, timeout = 10_000) => page.locator('[data-post-article][data-ev-ready="1"]').waitFor({ timeout });
 
 async function evMetrics(page) {
   return page.evaluate(() => {
@@ -977,11 +978,103 @@ test('설명회·간담회 안내 글: 정적 글도 브라우저에서 다시 �
   assert.equal(m.state, 'open');
   assert.equal(m.btnHref, `/reserve/?type=event&event=${EV_CLOSED}&center=songdo`);
   await c.context.close();
-  // 일정 조회 실패 → 빌드 때 그린 그대로
+  // 빈 응답(일정이 내려감 · 지워짐) → 참석 예약 단추를 없애고 공개가 끝났음을 알린다(채점 stage5 재작업 5)
   const d = await open('/songdo/notices/231/', 360, { data: { ...DATA, events: [] } });
   await evReady(d.page);
-  assert.equal((await evMetrics(d.page)).state, 'open');
+  m = await evMetrics(d.page);
+  assert.equal(m.state, 'closed');
+  assert.equal(m.stateText, '공개 끝남');
+  assert.equal(m.note, '공개가 끝난 일정입니다. 다른 설명회·간담회 일정은 설명회 목록에서 확인해 주세요.');
+  assert.equal(m.btnHref, null, '공개가 끝난 일정에 참석 예약 단추가 남음');
+  assert.equal(m.endHref, '/events/');
+  assert.equal(m.ctaHidden, true);
+  assert.ok(m.facts.some((f) => f.startsWith('일시=')), '일시 줄은 그대로');
+  await d.page.screenshot({ path: path.join(SHOTS, 'event-gone-360.png'), fullPage: true });
   await d.context.close();
+});
+
+/** 시계 · 조회 실패를 고른 열기(채점 stage5 재작업 5 · 9). events: 'ok' | 'abort'(네트워크 끊김) | '500' | 'empty' */
+async function openEv(pathname, { time = null, events = 'ok', width = 360 } = {}) {
+  const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR' });
+  await context.route('**/rest/v1/**', async (route) => {
+    const req = route.request();
+    methods.push(req.method());
+    urls.push(decodeURIComponent(req.url()));
+    const isEvents = req.url().includes('/rest/v1/events?');
+    if (isEvents && events === 'abort') return route.abort('internetdisconnected');
+    if (isEvents && events === '500') return route.fulfill({ status: 500, json: { code: 'XX000', message: '[가짜] 서버 오류' } });
+    const rows = respond(req.url(), isEvents && events === 'empty' ? { ...DATA, events: [] } : DATA);
+    if (wantsObject(req.headers().accept)) {
+      return rows.length ? route.fulfill({ json: rows[0] }) : route.fulfill({ status: 406, json: { code: 'PGRST116' } });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) });
+  });
+  await context.route('**/fake/**', (route) => {
+    const file = FAKE_FILES[new URL(route.request().url()).pathname];
+    return file ? route.fulfill({ status: 200, contentType: file.type, body: file.body }) : route.fulfill({ status: 404, body: '' });
+  });
+  const page = await context.newPage();
+  if (time) await page.clock.install({ time: new Date(time) });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(BASE + pathname);
+  return { page, errors, context };
+}
+
+// 가짜 일정 231: 신청 마감 2099-05-13 23:59(한국) · 시작 05-15 10:30 · 끝 12:00
+const BEFORE_APPLY_END = '2099-05-10T00:00:00Z';
+const AFTER_APPLY_END = '2099-05-14T00:00:00Z';
+const AFTER_EVENT_END = '2099-05-16T00:00:00Z';
+
+test('설명회·간담회 안내 글: 다시 읽기 실패(네트워크 · 500)면 빌드 때 일정으로 지금 시각에 다시 판정 · 시계를 바꿔 신청 받는 중 → 마감 → 끝남', async () => {
+  for (const events of ['abort', '500']) {
+    for (const [time, state] of [
+      [BEFORE_APPLY_END, 'open'],
+      [AFTER_APPLY_END, 'closed'],
+      [AFTER_EVENT_END, 'past'],
+    ]) {
+      const { page, errors, context } = await openEv('/songdo/notices/231/', { time, events });
+      await evReady(page, 45_000);
+      const m = await evMetrics(page);
+      const label = `${events} ${time}`;
+      assert.equal(m.state, state, label);
+      assert.equal(m.btnHref !== null, state === 'open', `${label}: 참석 예약 단추`);
+      assert.equal(m.endHref === '/events/', state !== 'open', `${label}: 아래 칸`);
+      assert.equal(m.ended, state === 'past', `${label}: 끝남 표시`);
+      assert.deepEqual(errors, [], label);
+      if (events === 'abort' && state === 'closed') await page.screenshot({ path: path.join(SHOTS, 'event-fail-closed-360.png'), fullPage: true });
+      await context.close();
+    }
+  }
+  // 조회가 되는 평소: 같은 시계 세 시점에서 같은 판정
+  for (const [time, state] of [
+    [BEFORE_APPLY_END, 'open'],
+    [AFTER_APPLY_END, 'closed'],
+    [AFTER_EVENT_END, 'past'],
+  ]) {
+    const { page, context } = await openEv('/songdo/notices/231/', { time });
+    await evReady(page);
+    assert.equal((await evMetrics(page)).state, state, `ok ${time}`);
+    await context.close();
+  }
+});
+
+test('설명회·간담회 안내 글: 일정 다시 읽기는 첫 그리기 뒤(supabase 조각 · events 조회가 FCP 전에 시작하지 않음, 채점 stage5 재작업 0)', async () => {
+  for (const p of ['/songdo/notices/231/', '/notices/234/', `/events/${EV_OPEN}/`]) {
+    const { page, context } = await openEv(p);
+    await page.locator('[data-ev-ready="1"]').waitFor({ timeout: 10_000 });
+    const t = await page.evaluate(() => {
+      const fcp = performance.getEntriesByType('paint').find((e) => e.name === 'first-contentful-paint')?.startTime ?? null;
+      const res = performance.getEntriesByType('resource');
+      const first = (re) => Math.min(...res.filter((r) => re.test(r.name)).map((r) => r.startTime));
+      return { fcp, events: first(/\/rest\/v1\/events\?/), supabase: first(/\/_astro\/.*supabase.*\.js/) };
+    });
+    assert.ok(t.fcp !== null, `${p}: 첫 그리기 기록 없음`);
+    assert.ok(Number.isFinite(t.events), `${p}: 일정 다시 읽기를 하지 않음`);
+    assert.ok(t.events >= t.fcp, `${p}: 일정 조회(${t.events}ms)가 첫 그리기(${t.fcp}ms) 전에 시작함`);
+    if (Number.isFinite(t.supabase)) assert.ok(t.supabase >= t.fcp, `${p}: supabase 조각(${t.supabase}ms)이 첫 그리기(${t.fcp}ms) 전에 시작함`);
+    await context.close();
+  }
 });
 
 test('통합 안내 글(통합 설명회): 5개 센터 공지사항 목록에 함께 보이고 글은 통합 주소', async () => {
@@ -1022,6 +1115,36 @@ test('설명회 상세(/events/{id}/): 정원 없음 · 안내 글 링크 · 브
   assert.equal(await c.page.locator('[data-f="state"]').textContent(), '끝난 행사입니다');
   assert.equal(await c.page.locator('[data-reserve]').isHidden(), true);
   await c.context.close();
+});
+
+test('설명회 상세(/events/{id}/) 다시 읽기: 빈 응답은 공개 끝남 · 실패는 빌드 때 일정으로 지금 시각에 다시 판정 · 시계 바꾸기', async () => {
+  const detail = async (page) => {
+    await page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: 45_000 });
+    return {
+      state: await page.locator('[data-f="state"]').textContent(),
+      reserveHidden: await page.locator('[data-reserve]').isHidden(),
+      gone: (await page.locator('[data-gone]').isHidden()) ? null : await page.locator('[data-gone]').textContent(),
+    };
+  };
+  const gone = await openEv(`/events/${EV_OPEN}/`, { events: 'empty' });
+  assert.deepEqual(await detail(gone.page), { state: '공개 끝남', reserveHidden: true, gone: '공개가 끝난 일정입니다. 다른 설명회·간담회 일정은 설명회 목록에서 확인해 주세요.' });
+  await gone.page.screenshot({ path: path.join(SHOTS, 'event-detail-gone-360.png'), fullPage: true });
+  await gone.context.close();
+  for (const events of ['abort', '500', 'ok']) {
+    for (const [time, state, hidden] of [
+      [BEFORE_APPLY_END, /^신청 받는 중/, false],
+      [AFTER_APPLY_END, /^신청 마감$/, true],
+      [AFTER_EVENT_END, /^끝난 행사입니다$/, true],
+    ]) {
+      const { page, errors, context } = await openEv(`/events/${EV_OPEN}/`, { time, events });
+      const m = await detail(page);
+      assert.match(m.state, state, `${events} ${time}`);
+      assert.equal(m.reserveHidden, hidden, `${events} ${time}: 참석 예약`);
+      assert.equal(m.gone, null);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+  }
 });
 
 test('방문자 events 조회는 정원(capacity) · 전체(*) 칸을 고르지 않는다', () => {

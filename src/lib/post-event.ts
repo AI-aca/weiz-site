@@ -18,7 +18,9 @@
 
 // ── 자료 ────────────────────────────────────────────────
 
-export type EventKind = 'briefing' | 'meeting' | 'other';
+/** 종류(DB events_kind_check 와 같은 값 · 관리자 입력의 종류 고르기 순서) */
+export const EVENT_KINDS = ['briefing', 'meeting', 'other'] as const;
+export type EventKind = (typeof EVENT_KINDS)[number];
 
 /** 종류 표시 이름(원장님 결정 2026-12-07: 그 밖의 행사 = "행사") */
 export const EVENT_KIND_LABEL: Readonly<Record<EventKind, string>> = {
@@ -52,7 +54,7 @@ const time = (v: unknown): string | null => {
 };
 
 export function isEventKind(v: unknown): v is EventKind {
-  return v === 'briefing' || v === 'meeting' || v === 'other';
+  return typeof v === 'string' && (EVENT_KINDS as readonly string[]).includes(v);
 }
 
 /** DB 줄 → 일정. id · 시작 시각이 없거나 틀리면 null(그리지 않음). 모르는 종류는 "행사". */
@@ -184,6 +186,9 @@ export const RESERVE_TITLE = '참석 예약';
 export const RESERVE_TEXT = '미리 신청해 주세요. 회원가입 없이 신청할 수 있습니다.';
 /** 글 머리의 끝남 표시 */
 export const ENDED_TAG = '끝남';
+/** 브라우저가 다시 읽었더니 일정이 없을 때(내려감 · 지워짐) 상태 글자 · 안내 한 줄 */
+export const EVENT_GONE_STATE = '공개 끝남';
+export const EVENT_GONE_NOTE = '공개가 끝난 일정입니다. 다른 설명회·간담회 일정은 설명회 목록에서 확인해 주세요.';
 
 // ── 그리기: 마크업 나무 → HTML 문자열 / DOM ─────────────
 
@@ -219,6 +224,11 @@ export function eventBoxNode(e: PostEvent, state: EventState): EvNode {
   return n('section', { class: `post-ev post-ev--${state}`, 'data-ev': 'box', 'aria-label': `${kind} 안내` }, ...kids);
 }
 
+/** 글 맨 아래 일정 목록 링크(마감 · 끝남 · 공개 끝남). data-ev="end" */
+function eventListLinkNode(): EvNode {
+  return n('p', { class: 'post-ev-link', 'data-ev': 'end' }, n('a', { href: EVENTS_LIST_HREF }, `${EVENTS_LIST_LABEL} `, arrow()));
+}
+
 /** 글 맨 아래: 신청 중이면 예약 상자(학급개설안내 예약 상자와 같은 모양), 아니면 일정 목록 링크. data-ev="end" */
 export function eventEndNode(e: PostEvent, state: EventState): EvNode {
   if (state === 'open') {
@@ -229,7 +239,7 @@ export function eventEndNode(e: PostEvent, state: EventState): EvNode {
       n('a', { class: 'post-cta-box__btn', href: eventReserveHref(e) }, `${RESERVE_LABEL} `, arrow()),
     );
   }
-  return n('p', { class: 'post-ev-link', 'data-ev': 'end' }, n('a', { href: EVENTS_LIST_HREF }, `${EVENTS_LIST_LABEL} `, arrow()));
+  return eventListLinkNode();
 }
 
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -268,6 +278,31 @@ export function redrawEvent(body: HTMLElement, e: PostEvent, state: EventState):
   const oldEnd = body.querySelector('[data-ev="end"]');
   if (oldBox) oldBox.replaceWith(box);
   else body.prepend(box);
+  if (oldEnd) oldEnd.replaceWith(end);
+  else body.append(end);
+}
+
+/**
+ * 다시 읽은 결과가 빈 응답(일정이 내려감 · 지워짐)일 때: 빌드 때 그린 일정 상자의 참석 예약 단추를 없애고
+ * 상태를 "공개 끝남"으로, 아래 칸은 일정 목록 링크로 바꾼다. 일시 · 장소 줄은 그대로 둔다. 상자가 없으면(빌드 때 못 읽음) 그대로.
+ */
+export function markEventGone(body: HTMLElement): void {
+  const doc = body.ownerDocument;
+  const box = body.querySelector<HTMLElement>('[data-ev="box"]');
+  if (!box) return;
+  box.setAttribute('class', 'post-ev post-ev--closed');
+  const st = box.querySelector('.post-ev__state');
+  if (st) st.textContent = EVENT_GONE_STATE;
+  box.querySelector('.post-ev__actions')?.remove();
+  let note = box.querySelector('.post-ev__note');
+  if (!note) {
+    note = doc.createElement('p');
+    note.setAttribute('class', 'post-ev__note');
+    box.append(note);
+  }
+  note.textContent = EVENT_GONE_NOTE;
+  const end = evDom(doc, eventListLinkNode());
+  const oldEnd = body.querySelector('[data-ev="end"]');
   if (oldEnd) oldEnd.replaceWith(end);
   else body.append(end);
 }
