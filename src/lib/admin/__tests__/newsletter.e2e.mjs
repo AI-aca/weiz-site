@@ -210,7 +210,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
       await frame.locator('.post-nl-cal').first().waitFor();
       assert.match(await frame.locator('body').textContent(), /여름 특강 개강/);
       assert.equal(await page.locator('[data-nl-auto-title]').textContent(), '2027년 5월 소식지');
-      assert.equal(await page.locator('[data-nl-auto-summary]').textContent(), '송도센터 5월 소식지 — 주요 일정 3건');
+      assert.equal(await page.locator('[data-nl-auto-summary]').textContent(), '송도센터 2027년 5월 소식지 — 주요 일정 3건');
       assert.equal(await page.locator('[data-write-step="preview"] [data-field="title"]').count(), 0);
       assert.equal(await page.getByRole('button', { name: '다시 만들기' }).count(), 0);
       if (width === 1440) {
@@ -245,7 +245,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
       assert.equal(post.center_id, 'songdo');
       assert.equal(post.newsletter_month, '2027-05-01');
       assert.equal(post.title, '2027년 5월 소식지');
-      assert.equal(post.summary, '송도센터 5월 소식지 — 주요 일정 3건');
+      assert.equal(post.summary, '송도센터 2027년 5월 소식지 — 주요 일정 3건');
       const d = post.template_data;
       assert.equal(d.month, '2027-05');
       assert.deepEqual(d.holidays.map((x) => [x.date, x.open]), [['2027-05-01', true], ['2027-05-03', false], ['2027-05-05', false], ['2027-05-13', false]]);
@@ -287,7 +287,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
     const post = postsOf(log, 'POST')[0].body;
     assert.equal(post.newsletter_month, '2027-04-01');
     assert.deepEqual([post.template_data.events, post.template_data.holidays, post.template_data.pay], [[], [], null]);
-    assert.equal(post.summary, '송도센터 4월 소식지 — 주요 일정 0건');
+    assert.equal(post.summary, '송도센터 2027년 4월 소식지 — 주요 일정 0건');
   });
 
   await scenario('소식지: 일정이 있는데 달을 바꾸면 묻고(취소하면 그대로), 바꿔도 지우지 않고 "달 밖" 알림 → 모두 빼기', async () => {
@@ -440,7 +440,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
     const post = postsOf(log, 'POST')[0].body;
     assert.equal(post.status, 'published');
     assert.equal(post.center_id, 'cheongna');
-    assert.equal(post.summary, '청라센터 5월 소식지 — 주요 일정 0건');
+    assert.equal(post.summary, '청라센터 2027년 5월 소식지 — 주요 일정 0건');
     await page.getByText('공개했습니다', { exact: true }).waitFor();
   });
 
@@ -470,7 +470,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
       const patch = postsOf(log, 'PATCH').at(-1).body;
       assert.equal(patch.status, 'pending');
       assert.equal(patch.template_data.events.length, 30);
-      assert.equal(patch.summary, '송도센터 4월 소식지 — 주요 일정 30건');
+      assert.equal(patch.summary, '송도센터 2027년 4월 소식지 — 주요 일정 30건');
     });
   }
 
@@ -737,7 +737,8 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
     assert.match(await day5.textContent(), /어린이날 · 고르기 전/);
     await page.getByRole('button', { name: '다음', exact: true }).click();
     await page.locator('[data-write-step="preview"]').waitFor();
-    assert.equal(await page.locator('[data-nl-preview-unset]').getAttribute('data-nl-preview-unset'), '3');
+    // 2027년 5월 공휴일 4일(노동절 · 대체공휴일(노동절) · 어린이날 · 부처님 오신 날, src/data/holidays.json)을 아무것도 고르지 않음
+    assert.equal(await page.locator('[data-nl-preview-unset]').getAttribute('data-nl-preview-unset'), '4');
     await page.frameLocator('[data-preview-frame]').locator('.post-nl-cal').first().waitFor();
     await page.getByRole('button', { name: '다음', exact: true }).click();
     await page.getByText('소식지 자료를 고치세요', { exact: false }).first().waitFor();
@@ -772,7 +773,9 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
       await openNl(page, base);
       await month(page).selectOption('2027-10');
       await pickHoliday(page, '2027-10-03', false);
+      await pickHoliday(page, '2027-10-04', false);
       await pickHoliday(page, '2027-10-09', true);
+      await pickHoliday(page, '2027-10-11', true);
       await addEvent(page, { kind: 'exam', start: '2027-10-28', end: '2027-10-30', title: '[가짜] 기말 평가', target: '[가짜] 중1' });
       await addEvent(page, { kind: 'event', start: '2027-10-01', title: '[가짜] <b>&amp;</b> "주간"' });
       await page.getByRole('button', { name: '다음', exact: true }).click();
@@ -795,6 +798,10 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
       assert.match(visitorText, /10월 1일\(금\)|10\. ?1/);
       assert.match(visitorText, /<b>&amp;<\/b> "주간"/);
       assert.equal(await v.locator('h1').first().innerText(), '2027년 10월 소식지');
+      // Q3: 저장할 때 만든 요약(목록 카드) = 방문자 화면 검색 설명(templateSummary) — 공휴일 4일은 세지 않고 운영실이 넣은 일정 2건만
+      assert.equal(saved.summary, '송도센터 2027년 10월 소식지 — 주요 일정 2건');
+      await v.locator('meta[name="description"][content*="소식지"]').waitFor({ state: 'attached', timeout: 10000 });
+      assert.equal(await v.locator('meta[name="description"]').getAttribute('content'), saved.summary, '저장한 요약과 방문자 화면 검색 설명이 다릅니다');
       await v.context().close();
     });
   }
