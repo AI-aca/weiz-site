@@ -6,6 +6,7 @@
 import { getSupabase } from './supabase';
 import { POST_COLUMNS, comparePosts, toPost, type Post, type PostType } from './posts';
 import { inScope, type Scope } from './posts-data';
+import { EVENT_PUBLIC_COLUMNS, toPostEvent, type PostEvent } from './post-event';
 
 let built: Promise<Post[]> | undefined;
 
@@ -28,6 +29,37 @@ async function loadBuilt(): Promise<Post[]> {
     console.warn(`[posts] 빌드 시 글 조회 실패 → 글 페이지 없이 빌드 (${err instanceof Error ? err.message : String(err)})`);
     return [];
   }
+}
+
+let builtEvents: Promise<Map<string, PostEvent>> | undefined;
+
+/** 안내 글의 짝 일정(공개 일정, 방문자 칸만 — capacity 없음). 실패하면 빈 목록 → 일정 상자 없이 그리고 브라우저가 다시 읽는다. */
+async function loadEvents(): Promise<Map<string, PostEvent>> {
+  const map = new Map<string, PostEvent>();
+  const ids = new Set((await getBuiltPosts()).map((p) => p.event_id).filter((id): id is string => Boolean(id)));
+  const sb = getSupabase();
+  if (!sb || ids.size === 0) return map;
+  try {
+    const { data, error } = await sb.from('events').select(EVENT_PUBLIC_COLUMNS).eq('is_visible', true).limit(5000);
+    if (error || !data) {
+      console.warn(`[posts] 빌드 시 안내 글 일정 조회 실패 → 일정 상자 없이 빌드 (${error?.message ?? '응답 없음'})`);
+      return map;
+    }
+    for (const row of data as unknown[]) {
+      const e = toPostEvent(row);
+      if (e && ids.has(e.id)) map.set(e.id, e);
+    }
+  } catch (err) {
+    console.warn(`[posts] 빌드 시 안내 글 일정 조회 실패 → 일정 상자 없이 빌드 (${err instanceof Error ? err.message : String(err)})`);
+  }
+  return map;
+}
+
+/** 설명회·간담회 안내 글의 짝 일정(빌드 한 번에 한 번 조회). 없으면 null. */
+export async function builtPostEvent(post: Pick<Post, 'event_id'>): Promise<PostEvent | null> {
+  if (!post.event_id) return null;
+  builtEvents ??= loadEvents();
+  return (await builtEvents).get(post.event_id) ?? null;
 }
 
 /** 빌드 한 번에 한 번만 조회한다. 발행된 글, 최신순. */

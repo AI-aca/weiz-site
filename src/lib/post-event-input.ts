@@ -15,6 +15,7 @@
  * 안내 글의 틀 자료(posts.template_data): { topics: [글자 60자 × 0~10] } = "다루는 내용". 일시 · 장소 · 대상 · 정원 · 종류는 일정 표(events)에만 둔다.
  */
 import { textProblem } from './text-guard.ts';
+import { MAX_TOPICS, TOPIC_MAX } from './post-template.ts';
 
 export const EVENT_KINDS = ['briefing', 'meeting', 'other'] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
@@ -24,9 +25,9 @@ export const EVENT_KIND_LABEL: Record<EventKind, string> = { briefing: '설명�
 
 /** DB 제약(event-notice.sql 5A)과 같은 한도 */
 export const EVENT_LIMITS = { title: 200, location: 100, target: 60, capacityMin: 1, capacityMax: 10000 } as const;
-/** 다루는 내용: 한 줄 60자, 0~10줄 */
-export const TOPIC_MAX = 60;
-export const TOPICS_MAX = 10;
+/** 다루는 내용: 한 줄 60자, 0~10줄 — 한도는 방문자 쪽 검증(post-template.ts validateEventNotice)과 한 곳에서 */
+export { TOPIC_MAX };
+export const TOPICS_MAX = MAX_TOPICS;
 
 /** 신청 마감 날짜만 골랐을 때의 시각 */
 export const APPLY_END_TIME = '23:59';

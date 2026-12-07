@@ -13,11 +13,15 @@ import { getCenters } from '../../lib/centers';
 import { BRAND } from '../../lib/site';
 
 const centers = await getCenters();
-const builtIds = (await getBuiltEvents()).map((e) => e.id);
+const builtEvents = await getBuiltEvents();
+const builtIds = builtEvents.map((e) => e.id);
+// 빌드 때 다가오는 설명회(브라우저 목록과 같은 조건: event_at >= 지금, 가까운 순) — 목록을 먼저 그려 아래 줄 밀림을 없앤다
+const now = Date.now();
+const initial = builtEvents.filter((e) => Date.parse(e.event_at) >= now);
 ---
 
 <HubLayout title={`설명회 | ${BRAND}`} description="[설명회 페이지 설명 문구 — 확정 필요]">
   <PageHead title="설명회" />
-  <EventList variant="page" centers={centers} builtIds={builtIds} />
+  <EventList variant="page" centers={centers} builtIds={builtIds} initial={initial} />
   <EventDetail centers={centers} />
 </HubLayout>

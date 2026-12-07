@@ -771,3 +771,95 @@ test('소식지 요약 한 함수(4단계-가·나 채점 Q3): 운영실이 넣�
     assert.equal(templateSummary({ template: 'newsletter', template_data: data, summary: null }, null), newsletterSummary(data as never, null));
   }
 });
+
+// ── 설명회·간담회 안내 글(post-event.ts · post-template.ts event_notice) ──────
+
+const EV = {
+  id: 'aaaaaaaa-0000-4000-8000-000000000001',
+  center_id: 'songdo',
+  kind: 'meeting',
+  title: '[가짜] 간담회',
+  event_at: '2027-05-15T01:30:00.000Z', // 한국 시간 10:30
+  ends_at: '2027-05-15T03:00:00.000Z', // 12:00
+  apply_until: '2027-05-13T14:59:00.000Z', // 5월 13일 23:59
+  location: '[가짜] 세미나실',
+  target: '[가짜] 중1~중2 학부모',
+  capacity: 20,
+  is_visible: true,
+  is_closed: false,
+};
+
+test('일정 판정: 지난 행사 = 지금 >= 끝(없으면 시작) · 신청 가능 = 공개 · 미마감 · 지금 < 신청 마감(없으면 시작)', async () => {
+  const { toPostEvent, eventState, canApply, isEventPast } = await import('../post-event.ts');
+  const e = toPostEvent(EV)!;
+  assert.ok(!('capacity' in e), '정원은 일정 값에 들지 않는다');
+  const ms = (iso: string) => Date.parse(iso);
+  assert.equal(eventState(e, ms('2027-05-13T14:58:59Z')), 'open');
+  assert.equal(eventState(e, ms('2027-05-13T14:59:00Z')), 'closed', '신청 마감 시각부터 마감');
+  assert.equal(eventState(e, ms('2027-05-15T02:00:00Z')), 'closed', '진행 중(끝 전)은 마감');
+  assert.equal(eventState(e, ms('2027-05-15T03:00:00Z')), 'past', '끝 시각부터 지난 행사');
+  assert.equal(eventState({ ...e, is_closed: true }, ms('2027-05-01T00:00:00Z')), 'closed');
+  assert.equal(eventState({ ...e, is_visible: false }, ms('2027-05-01T00:00:00Z')), 'closed');
+  // 끝 · 신청 마감 칸이 없으면 시작 시각
+  const bare = { ...e, ends_at: null, apply_until: null };
+  assert.equal(canApply(bare, ms('2027-05-15T01:29:59Z')), true);
+  assert.equal(canApply(bare, ms('2027-05-15T01:30:00Z')), false);
+  assert.equal(isEventPast(bare, ms('2027-05-15T01:30:00Z')), true);
+  // 틀린 값
+  assert.equal(toPostEvent({ ...EV, event_at: 'x' }), null);
+  assert.equal(toPostEvent(null), null);
+  assert.equal(toPostEvent({ ...EV, kind: 'party' })!.kind, 'other');
+});
+
+test('일정 표시: 한국 시간 · 같은 날 끝 · 다른 날 끝 · 신청 마감 23:59 는 날짜만 · 종류 이름', async () => {
+  const { toPostEvent, eventWhen, applyUntilText, eventStateText, eventNoteText, EVENT_KIND_LABEL, eventReserveHref } = await import('../post-event.ts');
+  const e = toPostEvent(EV)!;
+  assert.equal(eventWhen(e), '2027년 5월 15일(토) 10:30–12:00');
+  assert.equal(eventWhen({ ...e, ends_at: null }), '2027년 5월 15일(토) 10:30');
+  assert.equal(eventWhen({ ...e, ends_at: '2027-05-16T03:00:00Z' }), '2027년 5월 15일(토) 10:30 – 5월 16일(일) 12:00');
+  assert.equal(eventWhen({ event_at: '2027-12-31T14:00:00Z', ends_at: '2028-01-01T01:00:00Z' }), '2027년 12월 31일(금) 23:00 – 2028년 1월 1일(토) 10:00');
+  assert.equal(applyUntilText(e), '5월 13일(목) 마감');
+  assert.equal(applyUntilText({ apply_until: '2027-05-15T01:30:00Z' }), '5월 15일(토) 10:30 마감');
+  assert.equal(applyUntilText({ apply_until: null }), null);
+  assert.equal(eventStateText(e, 'open'), '신청 받는 중 · 5월 13일(목) 마감');
+  assert.equal(eventStateText({ apply_until: null }, 'open'), '신청 받는 중');
+  assert.equal(eventStateText(e, 'closed'), '신청 마감');
+  assert.equal(eventStateText(e, 'past'), '끝난 행사입니다');
+  assert.equal(eventNoteText({ kind: 'briefing' }, 'past'), '이 설명회는 끝났습니다. 다음 설명회·간담회 일정은 설명회 목록에서 확인해 주세요.');
+  assert.equal(eventNoteText(e, 'open'), null);
+  assert.deepEqual(EVENT_KIND_LABEL, { briefing: '설명회', meeting: '간담회', other: '행사' });
+  assert.equal(eventReserveHref(e), `/reserve/?type=event&event=${EV.id}&center=songdo`);
+  assert.equal(eventReserveHref({ ...e, center_id: null }), `/reserve/?type=event&event=${EV.id}`);
+});
+
+test('안내 글 그리기: 일정 상자 맨 위 · 다루는 내용 · 아래 예약 상자/일정 링크 · 정원 없음 · 틀린 다루는 내용은 그 목록만 뺀다', async () => {
+  const { postBlocks, postToHtml, validateEventNotice, templateTexts, categoryLabel } = await import('../post-template.ts');
+  const { toPostEvent } = await import('../post-event.ts');
+  const event = toPostEvent(EV);
+  const post = { template: 'event_notice' as const, template_data: { topics: ['[가짜] 하나', '[가짜] <둘>'] }, body: '[가짜] 안내 문장', event };
+  const open = postToHtml(post, { reserveHref: '/reserve/', now: Date.parse('2027-05-01T00:00:00Z') });
+  assert.equal(open.cta, true);
+  assert.match(open.body, /^<section class="post-ev post-ev--open" data-ev="box" aria-label="간담회 안내">/);
+  assert.ok(open.body.includes('<h2>다루는 내용</h2>'));
+  assert.ok(open.body.includes('&lt;둘&gt;'));
+  assert.match(open.body, /<div class="post-cta-box" data-ev="end">[\s\S]*참석 예약[\s\S]*<\/div>$/);
+  assert.ok(!/정원|20/.test(open.body.replace(/2027|aaaaaaaa-0000-4000-8000-000000000001/g, '')), '정원 숫자 없음');
+  const past = postToHtml(post, { reserveHref: '/reserve/', now: Date.parse('2027-06-01T00:00:00Z') });
+  assert.ok(past.body.includes('post-ev--past') && past.body.includes('<p class="post-ev-link" data-ev="end"><a href="/events/">'));
+  assert.ok(!past.body.includes('/reserve/'), '끝난 행사는 예약 링크 없음');
+  // 일정을 못 읽으면 상자 없이 본문 · 다루는 내용만, 기본 예약 한 줄을 보인다
+  const none = postBlocks({ ...post, event: null }, { reserveHref: '/reserve/' });
+  assert.equal(none.cta, false);
+  assert.deepEqual(none.blocks.map((b) => b.t), ['p', 'h', 'list']);
+  // 다루는 내용 검증
+  assert.equal(validateEventNotice(null).ok, true);
+  assert.equal(validateEventNotice({ topics: [] }).ok, true);
+  assert.equal(validateEventNotice({ topics: Array(11).fill('가') }).ok, false);
+  assert.equal(validateEventNotice({ topics: ['가'.repeat(61)] }).ok, false);
+  assert.equal(validateEventNotice({ topics: ['  '] }).ok, false);
+  assert.equal(validateEventNotice({ topics: [3] }).ok, false);
+  const bad = postBlocks({ ...post, template_data: { topics: 'x' } }, { reserveHref: '/reserve/', now: 0 });
+  assert.deepEqual(bad.blocks.map((b) => b.t), ['event', 'p', 'event'], '틀린 다루는 내용은 목록만 뺀다');
+  assert.deepEqual(templateTexts(post), [{ label: '다루는 내용', text: '[가짜] 하나\n[가짜] <둘>' }]);
+  assert.equal(categoryLabel({ category: null, template: 'event_notice' }), '설명회·행사');
+});

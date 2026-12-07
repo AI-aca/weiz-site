@@ -20,7 +20,7 @@ async function load(): Promise<EventRow[]> {
     console.warn(`[events] 빌드 시 설명회 조회 실패 → 상세 페이지 없이 빌드 (${error?.message ?? '응답 없음'})`);
     return [];
   }
-  return data.map(toEvent);
+  return (data as Record<string, unknown>[]).map(toEvent).filter((e): e is EventRow => e !== null);
 }
 
 /** 빌드 한 번에 한 번만 조회한다. */

@@ -16,6 +16,7 @@ import {
   type PostSummary,
   type PostType,
 } from './posts';
+import { EVENT_PUBLIC_COLUMNS, toPostEvent, type PostEvent } from './post-event';
 
 export interface Scope {
   type: PostType;
@@ -96,6 +97,27 @@ export async function fetchPost(scope: Scope, no: number): Promise<Loaded<Post |
   if (!loaded.ok) return loaded;
   const row = loaded.data[0] as Record<string, unknown> | undefined;
   return { ok: true, data: row ? toPost(row) : null };
+}
+
+/**
+ * 설명회·간담회 안내 글의 짝 일정(공개 일정, 방문자 칸만 — capacity 없음). 임시 주소 그리기 · 정적 글 · 설명회 상세의 다시 판정이 쓴다.
+ * 없으면(비공개 · 없는 번호) null, 설정 없음 · 실패는 ok: false(정적 글은 빌드 때 그린 상자를 그대로 둔다).
+ */
+export async function fetchPostEvent(eventId: string): Promise<Loaded<PostEvent | null>> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(eventId)) return { ok: true, data: null };
+  const loaded = await run<unknown[]>((sb) => sb.from('events').select(EVENT_PUBLIC_COLUMNS).eq('id', eventId).eq('is_visible', true).limit(1));
+  if (!loaded.ok) return loaded;
+  return { ok: true, data: toPostEvent(loaded.data[0]) };
+}
+
+/** 일정의 공개 안내 글(설명회 상세 → 안내 글 링크). 없으면 null. */
+export async function fetchEventPost(eventId: string): Promise<Loaded<PostSummary | null>> {
+  const loaded = await run<unknown[]>((sb) =>
+    sb.from('posts').select(LIST).eq('event_id', eventId).eq('template', 'event_notice').eq('status', 'published').limit(1),
+  );
+  if (!loaded.ok) return loaded;
+  const row = loaded.data[0] as Record<string, unknown> | undefined;
+  return { ok: true, data: row ? toSummary(row) : null };
 }
 
 /** 이전·다음 글(같은 목록, 발행 시각 순). */

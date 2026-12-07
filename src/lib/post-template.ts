@@ -13,9 +13,11 @@
  *
  * 자료 모양을 정한 틀: class_open(학급개설안내), newsletter(소식지 — 자료 모양 · 검증 · 화면은 post-newsletter.ts).
  * 자료 없는 틀(본문만): general_notice · admission_story · class_look · study_note.
+ * 설명회·간담회(event_notice): 일시 · 장소 · 대상 · 종류는 연결된 일정(posts.event_id → events)에서 읽고(값을 두 곳에 두지 않음),
+ *   글의 자료는 "다루는 내용" 목록 { topics: 글자 60자 × 0~10 } 뿐이다. 일정 판정 · 표시는 post-event.ts(5단계 화면 ③).
+ *   세 그리기 길은 RenderInput.event 로 일정을 넘긴다(빌드: posts-build.ts builtPostEvent, 임시 주소: posts-data.ts fetchPostEvent,
+ *   미리보기: 부모 창이 넘긴 글의 event). 입력은 data 'event_notice' — 일정 칸 검증 post-event-input.ts, 입력 화면 src/lib/admin/screens/write.ts.
  * 등록만 한 틀(자료 모양은 뒤 단계): result_news — 이 틀의 글은 지금 글 모양으로 본문만 그린다.
- * 설명회·간담회(event_notice, 5단계): data 'event_notice' — 일정 1건(events)과 짝인 안내 글. 틀 자료는 { topics: 다루는 내용 }, 일정 입력 검증은
- *   post-event-input.ts, 운영실 입력 화면은 src/lib/admin/screens/write.ts. 방문자 일정 상자 그리기는 방문자 쪽 작업(post-event.ts)이 붙인다.
  * 소식지는 운영실 입력 화면(4단계-다, src/lib/admin/editor/newsletter.ts)이 붙어 data 가 'newsletter' 다(글 만들기에서 고를 수 있다).
  * 검증 · 그리기는 data 와 무관하게 틀 코드로 고른다.
  * 틀 코드 · 영역 짝은 DB 제약 posts_template_type_check 와 같아야 한다. 틀은 만든 뒤 바꿀 수 없다(트리거 posts_template_lock).
@@ -45,7 +47,7 @@ import {
   type NlNode,
 } from './post-newsletter.ts';
 import { textProblem } from './text-guard.ts';
-import { topicsOf } from './post-event-input.ts';
+import { eventBoxNode, eventEndNode, eventState, evDom, evHtml, type EvNode, type PostEvent } from './post-event.ts';
 
 // ── 등록부 ──────────────────────────────────────────────
 
@@ -102,7 +104,7 @@ export const TEMPLATES: Readonly<Record<TemplateCode, TemplateDef>> = {
   // 소식지: 자료 모양 · 화면은 post-newsletter.ts, 입력 화면은 src/lib/admin/editor/newsletter.ts(4단계-다). 분류 자리 "소식지"(시안 nl-b)
   newsletter: { code: 'newsletter', label: '소식지', type: 'notice', categoryLabel: '소식지', data: 'newsletter', fields: [] },
   class_open: { code: 'class_open', label: '학급개설안내', type: 'notice', categoryLabel: '학급 안내', data: 'class_open', fields: CLASS_FIELDS },
-  // 설명회·간담회(5단계): 분류 자리 "설명회·행사"(계획서 1-J ②). 일시 · 장소 · 대상 · 정원은 events 표에(post-event-input.ts)
+  // 설명회·간담회: 분류 자리 "설명회·행사"(시안 event-open). 자료 모양 · 그리기는 아래 validateEventNotice · postBlocks(일정은 post-event.ts)
   event_notice: { code: 'event_notice', label: '설명회·간담회', type: 'notice', categoryLabel: '설명회·행사', data: 'event_notice', fields: [] },
   general_notice: { code: 'general_notice', label: '일반 공지', type: 'notice', categoryLabel: null, data: 'none', fields: [] },
   result_news: { code: 'result_news', label: '실적 소식', type: 'story', categoryLabel: null, data: 'pending', fields: [] },
@@ -273,6 +275,50 @@ export function validateClassOpen(value: unknown): TemplateCheck {
   return { kind: 'class_open', ok: true, data: { classes }, problems: [] };
 }
 
+/** 설명회·간담회 안내 글 "다루는 내용" 한도 */
+export const MAX_TOPICS = 10;
+export const TOPIC_MAX = 60;
+export const TOPICS_HEADING = '다루는 내용';
+
+export interface EventNoticeData {
+  topics: string[];
+}
+
+/**
+ * 설명회·간담회 안내 글의 틀 자료 { topics: 글자 60자 × 0~10 }. 자료가 없으면(null) 다루는 내용 없음.
+ * 일시 · 장소 · 대상 · 종류는 일정 표에만 있어 여기서 보지 않는다.
+ */
+export function validateEventNotice(value: unknown): { ok: true; data: EventNoticeData; problems: [] } | { ok: false; data: null; problems: TemplateProblem[] } {
+  const problems: TemplateProblem[] = [];
+  if (value === null || value === undefined) return { ok: true, data: { topics: [] }, problems: [] };
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    problems.push({ row: null, field: null, message: '틀 자료가 객체가 아닙니다.' });
+    return { ok: false, data: null, problems };
+  }
+  const raw = (value as Record<string, unknown>).topics;
+  if (raw === undefined || raw === null) return { ok: true, data: { topics: [] }, problems: [] };
+  if (!Array.isArray(raw)) {
+    problems.push({ row: null, item: TOPICS_HEADING, field: null, message: '목록이 아닙니다.' });
+    return { ok: false, data: null, problems };
+  }
+  if (raw.length > MAX_TOPICS) problems.push({ row: null, item: TOPICS_HEADING, field: null, message: `${MAX_TOPICS}개까지 넣을 수 있습니다(지금 ${raw.length}개).` });
+  const topics = raw.map((v, i) => {
+    const add = (message: string) => problems.push({ row: i + 1, item: '내용', field: null, message });
+    if (typeof v !== 'string') {
+      add('글자가 아닙니다.');
+      return '';
+    }
+    const s = v.trim();
+    const bad = textProblem(s, { required: true });
+    if (bad) add(bad);
+    else if (s.length > TOPIC_MAX) add(`${TOPIC_MAX}자를 넘습니다(${s.length}자).`);
+    else if (/\n/.test(s)) add('줄바꿈 없이 한 줄로 씁니다.');
+    return s;
+  });
+  if (problems.length) return { ok: false, data: null, problems };
+  return { ok: true, data: { topics }, problems: [] };
+}
+
 /**
  * 글의 틀 자료 검사. 틀이 없거나 자료 없는 틀 · 등록만 한 틀이면 plain(본문만).
  * newsletter_month(posts 칸, 소식지 달의 1일)를 주면 소식지 자료의 달과 같은지도 본다(방문자 조회는 이 칸을 받지 않아 보지 않는다).
@@ -310,7 +356,12 @@ export function templateSummary(post: Pick<Post, 'template' | 'template_data' | 
 /** 틀 자료 안의 글자(공개 버튼 자동 검사 · 배포 검사가 함께 본다). 칸 이름 → 글자. 모양이 틀려도 글자 칸은 모두 낸다. */
 export function templateTexts(post: Pick<Post, 'template' | 'template_data'>): { label: string; text: string }[] {
   if (post.template === 'newsletter') return newsletterTexts(post.template_data);
-  if (post.template === 'event_notice') return [{ label: '다루는 내용', text: topicsOf(post.template_data).join('\n') }];
+  if (post.template === 'event_notice') {
+    const list = post.template_data && Array.isArray((post.template_data as Record<string, unknown>).topics)
+      ? ((post.template_data as Record<string, unknown>).topics as unknown[])
+      : [];
+    return [{ label: TOPICS_HEADING, text: list.map(str).filter((s) => s.trim() !== '').join('\n') }];
+  }
   if (!post.template || TEMPLATES[post.template].data !== 'class_open') return [];
   const list = post.template_data && Array.isArray((post.template_data as Record<string, unknown>).classes)
     ? ((post.template_data as Record<string, unknown>).classes as unknown[])
@@ -332,7 +383,9 @@ export type CtaBlock = { t: 'cta'; title: string; text: string; label: string; h
 export type ClassesBlock = { t: 'classes'; table: Extract<Block, { t: 'table' }> };
 /** 틀 요소: 소식지(한눈에 · 달력 · 주차별 일정 · 소식 카드) — 마크업 나무 하나(post-newsletter.ts)를 두 출력이 같은 마크업으로 낸다. */
 export type NewsletterBlock = { t: 'newsletter'; node: NlNode };
-export type PostBlock = Block | CtaBlock | ClassesBlock | NewsletterBlock;
+/** 틀 요소: 설명회·간담회 일정 상자 · 맨 아래 예약 상자/일정 링크(post-event.ts 마크업 나무) */
+export type EventBlock = { t: 'event'; node: EvNode };
+export type PostBlock = Block | CtaBlock | ClassesBlock | NewsletterBlock | EventBlock;
 
 export const CLASS_TABLE_CLASS = 'post-table--classes';
 
@@ -368,6 +421,8 @@ export interface RenderInput {
   images?: readonly PostImage[];
   /** 공개 시각 — 개강일 연도 표시 기준(classDate). 없으면(공개 전) 연도를 붙인다 */
   published_at?: string | null;
+  /** 설명회·간담회 안내 글의 짝 일정(post-event.ts). 없으면(못 읽음) 일정 상자 없이 본문 · 다루는 내용만 */
+  event?: PostEvent | null;
 }
 
 export interface RenderOptions {
@@ -375,6 +430,8 @@ export interface RenderOptions {
   reserveHref: string;
   /** 센터 이름(소식지 "○월 소식" 위 작은 글자). 통합 글이면 null */
   centerName?: string | null;
+  /** 일정 상태 판정 시각(ms). 기본 지금. 빌드는 빌드 시각으로 그리고, 정적 페이지가 브라우저에서 다시 판정한다 */
+  now?: number;
 }
 
 export interface Rendered {
@@ -395,6 +452,7 @@ export function postBlocks(post: RenderInput, options: RenderOptions): Rendered 
   if (check.kind === 'newsletter' && check.ok) {
     return { blocks: [...blocks, { t: 'newsletter', node: newsletterNode(check.data, options.centerName ?? null) }], gallery, cta: false, check };
   }
+  if (post.template === 'event_notice') return { ...eventBlocks(blocks, post, options), gallery, check };
   if (check.kind !== 'class_open' || !check.ok) return { blocks, gallery, cta: false, check };
   const out: PostBlock[] = [
     ...blocks,
@@ -403,6 +461,24 @@ export function postBlocks(post: RenderInput, options: RenderOptions): Rendered 
     { t: 'cta', ...RESERVE_CTA, href: options.reserveHref },
   ];
   return { blocks: out, gallery, cta: true, check };
+}
+
+/**
+ * 설명회·간담회 안내 글: [일정 상자] + 본문 + [다루는 내용] + [예약 상자 또는 일정 목록 링크](시안 event-open · event-past).
+ * 일정이 없으면(못 읽음) 일정 상자 · 아래 칸 없이 본문과 다루는 내용만(아래 기본 예약 한 줄이 보인다). 다루는 내용 자료가 틀리면 그 목록만 뺀다.
+ */
+function eventBlocks(body: Block[], post: RenderInput, options: RenderOptions): { blocks: PostBlock[]; cta: boolean } {
+  const topics = validateEventNotice(post.template_data);
+  const list: PostBlock[] = topics.ok && topics.data.topics.length
+    ? [{ t: 'h', level: 2, c: t(TOPICS_HEADING) }, { t: 'list', ordered: false, items: topics.data.topics.map((x) => t(x)) }]
+    : [];
+  const e = post.event;
+  if (!e) return { blocks: [...body, ...list], cta: false };
+  const state = eventState(e, options.now ?? Date.now());
+  return {
+    blocks: [{ t: 'event', node: eventBoxNode(e, state) }, ...body, ...list, { t: 'event', node: eventEndNode(e, state) }],
+    cta: true,
+  };
 }
 
 // ── 출력 1: HTML 문자열(빌드) ─────────────────────────────
@@ -420,6 +496,8 @@ export function postBlocksToHtml(blocks: readonly PostBlock[]): string {
     .map((b) =>
       b.t === 'cta'
         ? ctaHtml(b)
+        : b.t === 'event'
+          ? evHtml(b.node)
         : b.t === 'newsletter'
           ? nlHtml(b.node)
           : b.t === 'classes'
@@ -465,6 +543,7 @@ function ctaDom(doc: Document, b: CtaBlock): HTMLElement {
 export function postBlocksDom(doc: Document, blocks: readonly PostBlock[]): HTMLElement[] {
   return blocks.map((b) => {
     if (b.t === 'cta') return ctaDom(doc, b);
+    if (b.t === 'event') return evDom(doc, b.node) as HTMLElement;
     if (b.t === 'newsletter') return nlDom(doc, b.node);
     if (b.t === 'classes') {
       const table = tableDom(doc, b.table);

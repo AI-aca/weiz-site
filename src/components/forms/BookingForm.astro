@@ -1,6 +1,6 @@
 ---
 /**
- * 예약 양식: 진단 테스트 · 상담 · 설명회 참석 → inquiries (docs/06 A).
+ * 예약 양식: 진단 테스트 · 상담 · 설명회·간담회 참석 → inquiries (docs/06 A).
  * 회원가입·로그인 없이 제출만 한다(.insert() 만, 조회 없음).
  *
  * 사용:
@@ -102,17 +102,17 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
     </div>
 
     <div class="bf-field bf-full" data-when="event" hidden={initialKind !== 'event'}>
-      <label class="bf-label" for={f('event_id')}>설명회 선택</label>
+      <label class="bf-label" for={f('event_id')}>설명회·간담회 선택</label>
       <select
         class="bf-input"
         id={f('event_id')}
         name="event_id"
         aria-describedby={`${f('event-status')} ${err('event_id')}`}
       >
-        <option value="">설명회를 선택해 주세요</option>
+        <option value="">설명회·간담회를 선택해 주세요</option>
       </select>
       <p class="bf-hint" id={f('event-status')} data-event-status aria-live="polite">
-        센터를 고르면 다가오는 설명회를 불러옵니다.
+        센터를 고르면 신청할 수 있는 설명회·간담회를 불러옵니다.
       </p>
       <FieldError name="event_id" id={err('event_id')} />
     </div>
@@ -267,7 +267,8 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
     <p class="bf-notice bf-full" data-form-notice role="status" hidden></p>
 
     <div class="bf-notice bf-full" data-submit-error role="alert" hidden>
-      <p>
+      <p data-submit-reason hidden></p>
+      <p data-submit-generic>
         잠시 후 다시 시도해 주세요. 급하시면 <span data-center-phone-text>{preset ? phoneOf(preset) : '센터 전화'}</span><span data-center-phone-josa>{euroRo(preset ? phoneOf(preset) : '센터 전화')}</span> 연락 주세요.
       </p>
       <div class="bf-actions">
