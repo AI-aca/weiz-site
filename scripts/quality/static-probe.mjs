@@ -5,7 +5,9 @@
  * 경로마다: 내부 링크 깨짐, 금지 문구(scripts/check/rules.mjs 의 banned-phrases), 본사 실적 수치 의심 문구
  * 사이트 전체: 비밀 키·비밀번호 노출(저장소 추적 파일 + dist), 동의 확인 DB 제약(posts_consent_check)
  *
- *   node scripts/quality/static-probe.mjs [--dist <폴더>] [--out <파일>]
+ *   node scripts/quality/static-probe.mjs [--dist <폴더>] [--out <파일>] [--fake]
+ *   --fake: 가짜 글 빌드 뒤 "build": "fake" 경로(verify/routes.json)만 본다 → reports/quality/static-fake.json.
+ *           --fake 없이(배포용 빌드)는 그 경로를 건너뛴다(가짜 글이 있어야 생기는 페이지).
  */
 import { execFileSync } from 'node:child_process';
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
@@ -127,7 +129,8 @@ async function walk(dir) {
 
 async function main() {
   const dist = arg('--dist', path.join(ROOT, 'dist'));
-  const outFile = arg('--out', path.join(ROOT, 'reports', 'quality', 'static.json'));
+  const fake = process.argv.includes('--fake');
+  const outFile = arg('--out', path.join(ROOT, 'reports', 'quality', fake ? 'static-fake.json' : 'static.json'));
   if (!(await exists(path.join(dist, 'index.html')))) {
     console.error(`${dist} 에 빌드 결과가 없습니다. npm run build 를 먼저 실행하세요.`);
     process.exit(1);
@@ -135,7 +138,7 @@ async function main() {
   const config = JSON.parse(await readFile(path.join(ROOT, 'verify', 'routes.json'), 'utf8'));
   const banned = rules.find((r) => r.id === 'banned-phrases');
   const routes = {};
-  for (const route of config.routes) {
+  for (const route of config.routes.filter((r) => (r.build === 'fake') === fake)) {
     const file = htmlFileFor(dist, route.path, route.status);
     if (!(await exists(file))) {
       routes[route.name] = { path: route.path, missing: true };
@@ -190,7 +193,7 @@ async function main() {
   await writeFile(outFile, JSON.stringify(result, null, 2));
   const brokenTotal = Object.values(routes).reduce((n, r) => n + (r.brokenLinks?.length ?? 0), 0);
   console.log(
-    `정적 점검: 경로 ${config.routes.length}개, 깨진 내부 링크 ${brokenTotal}개, 비밀 키 의심 ${secrets.length}건, 동의 제약 ${consentConstraint ? '있음' : '없음'} → ${path.relative(ROOT, outFile)}`,
+    `정적 점검: 경로 ${Object.keys(routes).length}개, 깨진 내부 링크 ${brokenTotal}개, 비밀 키 의심 ${secrets.length}건, 동의 제약 ${consentConstraint ? '있음' : '없음'} → ${path.relative(ROOT, outFile)}`,
   );
 }
 

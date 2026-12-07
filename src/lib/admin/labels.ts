@@ -16,7 +16,8 @@ export const INQUIRY_STATUS: readonly Option[] = [
 export const INQUIRY_KIND: readonly Option[] = [
   { value: 'test', label: '진단 테스트' },
   { value: 'consult', label: '상담' },
-  { value: 'event', label: '설명회' },
+  // 원장님 결정 이름(2026-12-07, docs/06) — 방문자 예약 양식과 같은 글자
+  { value: 'event', label: '설명회·간담회 참석' },
 ];
 
 export const SUBJECT: readonly Option[] = [

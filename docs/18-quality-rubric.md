@@ -254,7 +254,7 @@ AI 판단 칸(R5~R8, S6, S7)은 `{ "ok": true|false, "evidence": "결과 글에�
 
 | 명령 | 하는 일 |
 |---|---|
-| `npm run score:collect` | 측정을 정해진 순서로 모두 돌린다: build → check 5종 → 정적 점검 → verify → 자리표시 → 디자인 점검(캡처) → 가짜 글 빌드 → 단위·글·센터·관리자·글쓰기·예약 시험 → build. 결과 `reports/quality/runs/*.json`. 단계가 실패해도 다음으로 간다 |
+| `npm run score:collect` | 측정을 정해진 순서로 모두 돌린다: build → check 5종 → 정적 점검 → verify → 자리표시 → 디자인 점검(캡처) → 가짜 글 빌드 → (`verify/routes.json` 의 `"build": "fake"` 경로 — 가짜 글이 있어야 생기는 정적 설명회 안내 글 · 상세) verify · 정적 점검 · 자리표시 · 디자인 점검 → 단위·글·센터·관리자·글쓰기·예약 시험 → build. 결과 `reports/quality/runs/*.json`. 단계가 실패해도 다음으로 간다 |
 | `npm run score:collect -- --lighthouse` | 위 + Lighthouse 모든 경로 5회(한 시간 넘게 걸림. 다른 무거운 작업과 함께 돌리지 않는다) |
 | `npm run score:collect -- --only verify,design-probe` | 일부만 다시 |
 | `npm run score -- --review docs/quality/review/<파일>.json` | 채점. 표 `reports/quality/score.md`·`score.json`. 검수 파일이 없으면 판단 칸은 미채점 |

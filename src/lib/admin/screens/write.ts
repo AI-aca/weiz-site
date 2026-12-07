@@ -1462,7 +1462,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     if (isEv()) {
       const manage = pairManage();
       if (manage) scope.append(manage);
-      if (published && !isOwner) scope.append(h('p', { class: 'adm-lock-note', role: 'note', 'data-lock-note': '' }, RULE_TEXT.eventPublishedLocked));
+      if (published && !isOwner) {
+        // 통합(5개 센터) 짝은 운영실이 내리기 · 마감도 못 한다(RLS can_manage(null)) — 사실대로 다른 안내
+        const note = (row?.center_id ?? null) === null ? RULE_TEXT.eventCommonLocked : RULE_TEXT.eventPublishedLocked;
+        scope.append(h('p', { class: 'adm-lock-note', role: 'note', 'data-lock-note': '' }, note));
+      }
     }
     mountFooter(
       scope,

@@ -10,8 +10,8 @@
  */
 import Button from '../common/Button.astro';
 import type { Center } from '../../lib/centers';
-import { eventOwnerLabel, eventReserveHref, type EventRow } from './hub-data';
-import { EVENT_KIND_LABEL, eventState, eventStateText, eventWhen } from '../../lib/post-event';
+import { DETAIL_MSG, eventOwnerLabel, eventReserveHref, type EventRow } from './hub-data';
+import { EVENT_GONE_NOTE, EVENT_KIND_LABEL, eventState, eventStateText, eventWhen } from '../../lib/post-event';
 
 interface Props {
   centers: readonly Pick<Center, 'id' | 'name'>[];
@@ -35,12 +35,14 @@ const state = event ? eventState(event, Date.now()) : 'open';
   data-mode={event ? 'static' : 'query'}
   data-names={JSON.stringify(names)}
   data-event-id={event?.id}
+  data-event={event ? JSON.stringify(event) : undefined}
   hidden={!event}
 >
   <div data-found hidden={!event}>
     <p class="detail__owner" data-f="owner">{event ? `${eventOwnerLabel(event.center_id, names)} · ${EVENT_KIND_LABEL[event.kind]}` : ''}</p>
     <Heading id="event-title" class="detail__title" data-f="title">{event?.title ?? '설명회'}</Heading>
     <p class="detail__state" data-f="state" data-state={state}>{event ? eventStateText(event, state) : ''}</p>
+    <p class="detail__gone" data-gone hidden>{EVENT_GONE_NOTE}</p>
     <dl class="detail__facts">
       <div>
         <dt>일시</dt>
@@ -65,7 +67,7 @@ const state = event ? eventState(event, Date.now()) : 'open';
   </div>
 
   <div class="detail__missing" data-missing hidden>
-    <p>설명회를 찾을 수 없습니다. 일정이 바뀌었거나 공개가 끝났을 수 있습니다.</p>
+    <p data-missing-text>{DETAIL_MSG.notFound}</p>
   </div>
 
   <p class="detail__loading" role="status" data-loading hidden>설명회 정보를 불러오는 중입니다.</p>
@@ -76,8 +78,9 @@ const state = event ? eventState(event, Date.now()) : 'open';
 </article>
 
 <script>
-  import { eventOwnerLabel, eventReserveHref, fetchEvent, type EventRow } from './hub-data';
-  import { EVENT_KIND_LABEL, eventState, eventStateText, eventWhen } from '../../lib/post-event';
+  import { DETAIL_MSG, eventOwnerLabel, eventReserveHref, fetchEvent, toEvent, type EventRow } from './hub-data';
+  import { EVENT_GONE_STATE, EVENT_KIND_LABEL, eventState, eventStateText, eventWhen } from '../../lib/post-event';
+  import { afterFirstScreen } from '../../lib/lazy-data';
   import { fetchEventPost } from '../../lib/posts-data';
   import { postHref } from '../../lib/posts';
 
@@ -106,9 +109,12 @@ const state = event ? eventState(event, Date.now()) : 'open';
       root.hidden = false;
       q('[data-loading]').hidden = false;
 
-      void fetchEvent(id).then((event) => {
+      void fetchEvent(id).then((loaded) => {
         q('[data-loading]').hidden = true;
+        const event = loaded.ok ? loaded.data : null;
         if (!event) {
+          // 네트워크 · 서버 오류와 "없음"을 구분해 알린다(채점 stage5 다음 재작업 6)
+          q('[data-missing-text]').textContent = loaded.ok ? DETAIL_MSG.notFound : DETAIL_MSG[loaded.reason];
           q('[data-missing]').hidden = false;
           return;
         }
@@ -131,11 +137,32 @@ const state = event ? eventState(event, Date.now()) : 'open';
         });
       });
     } else if (root.dataset.mode === 'static' && root.dataset.eventId) {
-      // 정적 상세: 빌드 때 판정한 상태를 일정을 다시 읽어 지금 시각으로 다시 판정한다. 못 읽으면 그대로 둔다.
-      void fetchEvent(root.dataset.eventId).then((event) => {
-        if (event) judge(event);
-        else root.dataset.evReady = '1';
-      });
+      // 정적 상세: 첫 화면 뒤(supabase 조각이 LCP 를 늦추지 않게) 일정을 다시 읽어 지금 시각으로 다시 판정한다.
+      // 빈 응답(내려감 · 지워짐)이면 참석 예약을 숨기고 공개가 끝났음을 알린다. 읽기 실패면 빌드 때 일정으로 지금 시각에 다시 판정한다.
+      const eventId = root.dataset.eventId;
+      void afterFirstScreen()
+        .then(() => fetchEvent(eventId))
+        .then((loaded) => {
+          if (loaded.ok && loaded.data) return judge(loaded.data);
+          if (loaded.ok) {
+            const line = q('[data-f="state"]');
+            line.textContent = EVENT_GONE_STATE;
+            line.dataset.state = 'closed';
+            q('[data-gone]').hidden = false;
+            q('[data-reserve]').hidden = true;
+            root.dataset.evReady = '1';
+            return;
+          }
+          let built: EventRow | null = null;
+          try {
+            const raw: unknown = JSON.parse(root.dataset.event ?? 'null');
+            built = raw && typeof raw === 'object' ? toEvent(raw as Record<string, unknown>) : null;
+          } catch {
+            built = null;
+          }
+          if (built) judge(built);
+          else root.dataset.evReady = '1';
+        });
     }
   }
 </script>
@@ -169,6 +196,12 @@ const state = event ? eventState(event, Date.now()) : 'open';
   .detail__state[data-state='closed'],
   .detail__state[data-state='past'] {
     color: var(--c-muted);
+  }
+
+  .detail__gone {
+    margin-top: 8px;
+    font-size: var(--fs-body);
+    color: var(--c-body);
   }
 
   .detail__notice a {

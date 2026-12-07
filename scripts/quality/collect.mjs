@@ -5,7 +5,8 @@
  *
  * 순서(배포용 빌드로 재는 것 → 가짜 글 빌드로 재는 것 → 배포용 빌드로 되돌림):
  *   build → check 5종 → static-probe → verify(6개 폭) → placeholders → design-probe(360·1440)
- *   → build-fake → 단위 시험 → 글 화면 → 센터 가짜 데이터 → 실적·설명회 → 관리자 가짜 응답 → 글쓰기 → 예약 폼
+ *   → build-fake → ("build": "fake" 경로) verify · 정적 점검 · 자리표시 · 디자인 점검
+ *   → 단위 시험 → 글 화면 → 센터 가짜 데이터 → 실적·설명회 → 관리자 가짜 응답 → 글쓰기 → 예약 폼
  *   → (--lighthouse) Lighthouse 모든 경로 5회 → build
  *
  *   npm run score:collect                  # Lighthouse 빼고(약 15분)
@@ -45,6 +46,11 @@ export const STEPS = [
   { id: 'placeholders', cmd: ['npm', 'run', 'placeholders'] },
   { id: 'design-probe', cmd: ['node', 'scripts/quality/design-probe.mjs'] },
   { id: 'build-fake', cmd: ['node', 'scripts/build-fake.mjs'] },
+  // 가짜 글이 있어야 생기는 경로(verify/routes.json "build": "fake" — 정적 설명회 안내 글 · 상세)
+  { id: 'verify-fake', cmd: ['npm', 'run', 'verify', '--', '--fake'] },
+  { id: 'static-probe-fake', cmd: ['node', 'scripts/quality/static-probe.mjs', '--fake'] },
+  { id: 'placeholders-fake', cmd: ['node', 'scripts/placeholders.mjs', '--fake'] },
+  { id: 'design-probe-fake', cmd: ['node', 'scripts/quality/design-probe.mjs', '--fake'] },
   { id: 'unit', cmd: ['node', '--test', ...UNIT_TESTS] },
   { id: 'posts-e2e', cmd: ['node', '--test', 'src/components/posts/tests/posts.e2e.mjs'] },
   { id: 'center-fake', cmd: ['node', '--test', 'src/components/center/tests/fake-data.test.mjs'] },

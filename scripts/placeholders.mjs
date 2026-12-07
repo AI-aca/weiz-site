@@ -4,6 +4,9 @@
  *
  * 화면 글자와 사람이 읽는 속성(alt, aria-label, title, placeholder, meta description)·<title> 을 본다.
  * <script>·<style> 안은 코드라서 제외한다. 브라우저에서 불러오는 동적 데이터의 자리표시는 여기 잡히지 않는다.
+ *
+ * --fake: 가짜 글 빌드(node scripts/build-fake.mjs) 뒤에 돌려 reports/placeholders-fake.json 만 만든다(품질 채점이 "build": "fake"
+ *         경로의 자리표시를 셀 때 씀). 시험 자료 표시([가짜] · [시험] · [샘플])는 자리표시가 아니므로 뺀다(docs/18 1절 5).
  */
 import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -12,6 +15,9 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DIST = path.join(ROOT, 'dist');
 const OUT = path.join(ROOT, 'reports');
+const FAKE = process.argv.includes('--fake');
+/** 시험 자료 표시 — 가짜 글 빌드의 글 제목 · 본문에 붙는 것(자리표시 아님) */
+const TEST_MARKS = new Set(['[가짜]', '[시험]', '[샘플]']);
 
 async function walk(dir) {
   const out = [];
@@ -53,7 +59,7 @@ function extract(html) {
   const found = [];
   for (const t of texts) {
     const text = t.replace(/\s+/g, ' ');
-    for (const p of text.matchAll(/\[[^[\]]{1,200}\]/g)) found.push(p[0]);
+    for (const p of text.matchAll(/\[[^[\]]{1,200}\]/g)) if (!FAKE || !TEST_MARKS.has(p[0])) found.push(p[0]);
   }
   return found;
 }
@@ -103,6 +109,11 @@ for (const p of pages) {
 }
 
 await mkdir(OUT, { recursive: true });
+if (FAKE) {
+  await writeFile(path.join(OUT, 'placeholders-fake.json'), JSON.stringify(pages, null, 2));
+  console.log(`자리표시(가짜 글 빌드) 페이지 ${pages.length}개 → reports/placeholders-fake.json`);
+  process.exit(0);
+}
 await writeFile(path.join(OUT, 'placeholders.md'), lines.join('\n'));
 await writeFile(path.join(OUT, 'placeholders.json'), JSON.stringify(pages, null, 2));
 console.log(`자리표시 ${pagesOf.size}개(페이지 ${pages.length}개) → reports/placeholders.md`);

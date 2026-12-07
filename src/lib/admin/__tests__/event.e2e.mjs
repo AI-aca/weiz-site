@@ -481,4 +481,51 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     await page.getByText('자동 검사에 걸려 확인 요청하지 않았습니다', { exact: false }).waitFor();
     assert.equal(rpcs(log, 'event_notice_create').length, 0, '걸린 설명회를 요청했습니다');
   });
+
+  await scenario('설명회 운영실 · 통합 공개 짝: 아무것도 할 수 없음을 사실대로 안내(내리기 · 마감도 원장님만) · 버튼 · 쓰기 0건', async () => {
+    const page = await newPage(390);
+    const log = await mock(page, ref, { admin: MANAGER, tables: pair('published', { center_id: null }, { center_id: null }) });
+    await page.goto(`${base}/admin/write/?id=801`);
+    await page.locator('[data-lock-note]').waitFor();
+    assert.equal(await page.locator('[data-lock-note]').textContent(), '5개 센터 통합 설명회·간담회는 원장님만 고치거나 내리거나 마감할 수 있습니다.');
+    assert.equal(await page.locator('[data-action="unpublish"]').count(), 0, '운영실에게 통합 짝 [내리기]가 보입니다');
+    assert.equal(await page.locator('[data-write-step="info"]').count(), 0);
+    assert.equal(log.filter((l) => l.method === 'PATCH' || (l.method === 'POST' && !/^(token|user)$/.test(l.table))).length, 0);
+    await checkScreen(page, '설명회 통합 공개 짝(운영실)', 390);
+    await page.screenshot({ path: path.join(OUT, 'manager-common-published-390.png'), fullPage: true });
+  });
+
+  // 채점 stage5 재작업 9: 저장된 짝 고치기는 PATCH 두 번(일정 → 글). 글 PATCH 가 0줄(그 사이 글이 바뀜)이면 지금 동작을 고정한다
+  // (동작을 바꾸는 것 — 두 PATCH 를 DB 함수 하나로 묶기 — 은 운영 DB 변경이라 소유자 승인 뒤 따로: 재작업 4).
+  for (const [status, admin, action] of [
+    ['published', OWNER, 'fix-publish'],
+    ['draft', MANAGER, 'request'],
+  ]) {
+    await scenario(`설명회 두 PATCH 중간 실패(${status}): 일정만 저장 · 글은 그대로 · "일정 칸은 저장했지만 안내 글은 저장하지 못했습니다" · 기기 보관 · 함수 부르지 않음`, async () => {
+      const page = await newPage(390);
+      page.on('dialog', (d) => d.accept());
+      const t = pair(status);
+      const log = await mock(page, ref, { admin, tables: t });
+      await page.goto(`${base}/admin/write/?id=801`);
+      await page.locator('[data-write-step="info"]').waitFor();
+      await page.locator('[data-field="ev_location"]').fill('가짜 시험 바뀐 장소 5층');
+      await page.locator('[data-field="title"]').fill('가짜 시험 겨울 설명회(장소 변경)');
+      await next(page);
+      await page.locator('[data-write-step="preview"]').waitFor();
+      await next(page);
+      await page.locator('[data-write-step="request"]').waitFor();
+      await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor().catch(() => undefined);
+      t.posts[0].updated_at = '2026-12-06T09:59:00Z'; // 그 사이 다른 곳에서 안내 글만 바뀜
+      await page.locator(`[data-post-actions] [data-action="${action}"]`).click();
+      const msg = await page.locator('[data-post-error]:not([hidden])').textContent({ timeout: 10_000 });
+      assert.match(msg, /^일정 칸은 저장했지만 안내 글은 저장하지 못했습니다\. .+ 쓰던 내용은 이 기기에 남아 있습니다\.$/);
+      assert.equal(t.events[0].location, '가짜 시험 바뀐 장소 5층', '일정 PATCH 는 커밋됨(지금 동작)');
+      assert.equal(t.events[0].title, '가짜 시험 겨울 설명회(장소 변경)');
+      assert.equal(t.posts[0].title, '가짜 시험 겨울 설명회', '글은 옛 값 그대로(지금 동작)');
+      assert.deepEqual([t.events[0].status, t.posts[0].status], [status, status], '상태는 짝이 맞음');
+      assert.deepEqual(patches(log).map((l) => l.table), ['events', 'posts']);
+      assert.equal(rpcs(log, 'event_notice_set_status').length, 0, '글 저장 실패 뒤 상태 함수를 불렀습니다');
+      await page.screenshot({ path: path.join(OUT, `partial-${status}-390.png`), fullPage: true });
+    });
+  }
 }

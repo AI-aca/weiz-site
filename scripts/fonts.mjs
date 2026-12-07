@@ -233,7 +233,7 @@ async function collectUsage() {
     throw new Error('dist 가 없습니다. 먼저 npm run build 를 실행하세요(순서: build → fonts → build).');
   }
   const { chromium } = await import('playwright');
-  const allRoutes = JSON.parse(await readFile(path.join(ROOT, 'verify/routes.json'), 'utf8')).routes.filter((r) => (r.status ?? 200) === 200);
+  const allRoutes = JSON.parse(await readFile(path.join(ROOT, 'verify/routes.json'), 'utf8')).routes.filter((r) => (r.status ?? 200) === 200 && r.build !== 'fake'); // 가짜 글 빌드에만 있는 경로는 뺀다(배포용 빌드로 셈)
   const routes = allRoutes.filter((r) => !r.name.startsWith('admin'));
   const adminRoutes = allRoutes.filter((r) => r.name.startsWith('admin'));
   const server = await startPreview();

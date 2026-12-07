@@ -16,12 +16,10 @@
  */
 import { textProblem } from '../text-guard.ts';
 import { MAX_TOPICS, TOPIC_MAX } from '../post-template.ts';
+import { isEventKind, type EventKind } from '../post-event.ts';
 
-export const EVENT_KINDS = ['briefing', 'meeting', 'other'] as const;
-export type EventKind = (typeof EVENT_KINDS)[number];
-
-/** 종류 이름(원장님 결정 2026-12-07: 그 밖의 행사는 "행사") */
-export const EVENT_KIND_LABEL: Record<EventKind, string> = { briefing: '설명회', meeting: '간담회', other: '행사' };
+/** 종류 목록 · 이름 · 검사는 방문자 쪽 공용 파일(post-event.ts) 한 곳에 둔다 — 관리자 화면과 방문자 글의 종류 이름이 갈라지지 않게 */
+export { EVENT_KINDS, EVENT_KIND_LABEL, isEventKind, type EventKind } from '../post-event.ts';
 
 /** DB 제약(event-notice.sql 5A)과 같은 한도 */
 export const EVENT_LIMITS = { title: 200, location: 100, target: 60, capacityMin: 1, capacityMax: 10000 } as const;
@@ -32,7 +30,6 @@ export const TOPICS_MAX = MAX_TOPICS;
 /** 신청 마감 날짜만 골랐을 때의 시각 */
 export const APPLY_END_TIME = '23:59';
 
-export const isEventKind = (v: unknown): v is EventKind => typeof v === 'string' && (EVENT_KINDS as readonly string[]).includes(v);
 
 /** 화면 입력 칸 값(글자 그대로). 기기 보관본에도 이 모양으로 남긴다. */
 export interface EventForm {

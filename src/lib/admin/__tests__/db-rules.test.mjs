@@ -170,3 +170,66 @@ test('5D 함수: 운영실은 만들기에서 공개 불가 · 확인 요청은 
   assert.equal(call('event_notice_delete', { p_post: 801 }, OWN, t2).error?.code, '23503');
   assert.equal(call('event_notice_delete', { p_post: 801 }, OWN, tbl('published')).error, undefined);
 });
+
+// ── 채점 stage5 다음 재작업 8: 정원 정수 · 글 제목 길이 · inquiries_event_guard 를 실제 SQL 과 맞춤 ─────────────────
+import { readFileSync } from 'node:fs';
+import { inquiryInsertCheck } from './db-rules.mjs';
+
+const SQL = readFileSync(new URL('../../../../supabase/event-notice.sql', import.meta.url), 'utf8');
+const POSTS_SQL = readFileSync(new URL('../../../../supabase/posts.sql', import.meta.url), 'utf8');
+
+test('정원 int: 소수는 형변환 거절(22P02) · 범위 밖은 events_capacity_chk(23514) · 정수 글자는 통과', () => {
+  assert.match(SQL, /nullif\(p_event->>'capacity', ''\)::int/, 'event_notice_create 가 정원을 ::int 로 바꾸는지(근거) — SQL 이 바뀌면 가짜 규칙도 다시 본다');
+  const upd = (capacity) => dbWrite({ table: 'events', op: 'UPDATE', admin: OWN, old: ev('draft'), values: { capacity }, now: NOW });
+  assert.equal(code(upd(12.5)), '22P02');
+  assert.match(upd(12.5).error.message, /invalid input syntax for type integer/);
+  assert.equal(code(upd(10001)), '23514');
+  assert.equal(code(upd(30)), 'ok');
+  assert.equal(code(upd(null)), 'ok');
+  const t = { posts: [], events: [] };
+  const made = call('event_notice_create', { p_event: { center_id: 'songdo', title: '가', event_at: '2099-01-16T01:30:00Z', capacity: '7.5' }, p_post: { title: '가', body: '본문' }, p_status: 'draft' }, MGR, t);
+  assert.equal(made.error?.code, '22P02');
+  assert.equal(t.events.length + t.posts.length, 0, '거절된 만들기가 줄을 남겼습니다');
+});
+
+test('글 제목 1~200자(posts.sql 열 제약 posts_title_check) — 글자 수는 코드 포인트(char_length)', () => {
+  assert.match(POSTS_SQL, /title\s+text not null check \(char_length\(title\) between 1 and 200\)/);
+  assert.equal(code(run('posts', 'INSERT', MANAGER, null, post('draft', { title: '' }))), '23514');
+  assert.equal(code(run('posts', 'INSERT', MANAGER, null, post('draft', { title: '가'.repeat(201) }))), '23514');
+  assert.equal(code(run('posts', 'INSERT', MANAGER, null, post('draft', { title: '😀'.repeat(200) }))), 'ok', '이모지 200개는 char_length 200');
+  assert.equal(code(run('posts', 'INSERT', MANAGER, null, post('draft', { title: null }))), '23502');
+  assert.equal(code(run('posts', 'UPDATE', MANAGER, post('draft'), { title: '가'.repeat(201) })), '23514');
+  // 설명회 짝 만들기도 같은 제약
+  const t = { posts: [], events: [] };
+  assert.equal(call('event_notice_create', { p_event: { center_id: 'songdo', title: '가', event_at: '2099-01-16T01:30:00Z' }, p_post: { title: '가'.repeat(201), body: '본문' }, p_status: 'draft' }, MGR, t).error?.code, '23514');
+  assert.equal(t.events.length, 0, '글 제목 거절 때 일정도 남지 않는다(한 거래)');
+});
+
+test('inquiries_event_guard(5E) · inquiries_event_kind_check: 비공개 · 다른 센터 · 마감 · 신청 기간 지남 거절, 문구는 SQL 과 글자 그대로', () => {
+  const evs = [
+    ev('published', { id: 'open', apply_until: '2099-01-15T14:59:00Z' }),
+    ev('published', { id: 'hub', center_id: null }),
+    ev('draft', { id: 'draft' }),
+    ev('published', { id: 'closed', is_closed: true }),
+    ev('published', { id: 'late', event_at: '2026-12-06T10:00:00Z', apply_until: '2026-12-06T08:59:59Z' }),
+    ev('published', { id: 'nountil', event_at: '2026-12-06T09:00:00Z' }),
+  ];
+  const ask = (event_id, center_id = 'songdo', kind = 'event') => inquiryInsertCheck(evs, { kind, event_id, center_id }, NOW);
+  assert.equal(ask('open'), null);
+  assert.equal(ask('hub', 'cheongna'), null, '통합 일정은 어느 센터든');
+  const cases = [
+    [ask('draft'), '신청할 수 없는 설명회입니다.'],
+    [ask('nope'), '신청할 수 없는 설명회입니다.'],
+    [ask('open', 'cheongna'), '고른 센터의 설명회가 아닙니다.'],
+    [ask('closed'), '신청이 마감된 설명회입니다.'],
+    [ask('late'), '신청 기간이 끝난 설명회입니다.'],
+    [ask('nountil'), '신청 기간이 끝난 설명회입니다.'],
+  ];
+  for (const [r, message] of cases) {
+    assert.deepEqual(r, { code: '42501', message });
+    assert.ok(SQL.includes(`raise exception '${message}' using errcode = '42501'`), `SQL 에 같은 문구가 없습니다: ${message}`);
+  }
+  assert.equal(ask(null, 'songdo', 'event')?.code, '23514', '설명회 신청인데 일정 없음');
+  assert.equal(ask('open', 'songdo', 'test')?.code, '23514', '다른 종류에 일정');
+  assert.equal(ask(null, 'songdo', 'test'), null);
+});
