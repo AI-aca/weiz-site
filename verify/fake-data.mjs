@@ -267,6 +267,92 @@ export const NL_POSTS = [
   }),
 ];
 
+/**
+ * 설명회·간담회 안내 글(template event_notice, 글 자동화 5단계 화면 ③) 시험 자료 — 모두 [가짜].
+ * 일시 · 장소 · 대상 · 종류는 일정(events)에만 두고 글은 event_id 로 잇는다. 정원(capacity)은 일정에 있어도 화면에 나오면 안 된다.
+ * 상태는 지금 시각과 견줘 정하므로 먼 미래(2099년)와 지난 해(2020년)를 쓴다.
+ *   231 송도 간담회 — 신청 받는 중(신청 마감 5월 13일 23:59, 끝 시각 있음), 다루는 내용 3개
+ *   232 송도 설명회 — 신청 마감([마감] 누름), 대상 없음(줄 빼기), 다루는 내용 0개
+ *   233 송도 행사 — 끝난 행사(2020년), 다루는 내용 1개
+ *   234 통합 설명회(center_id null) — 신청 받는 중, 신청 마감 칸 없음(시작 시각까지) → 5개 센터 공지사항에 함께 보인다
+ */
+export const EV_OPEN = 'aaaaaaaa-0000-4000-8000-000000000231';
+export const EV_CLOSED = 'aaaaaaaa-0000-4000-8000-000000000232';
+export const EV_PAST = 'aaaaaaaa-0000-4000-8000-000000000233';
+export const EV_HUB = 'aaaaaaaa-0000-4000-8000-000000000234';
+const ev = (fields) => ({
+  center_id: 'songdo',
+  kind: 'briefing',
+  ends_at: null,
+  apply_until: null,
+  location: null,
+  target: null,
+  body: null,
+  capacity: 20,
+  is_visible: true,
+  is_closed: false,
+  status: 'published',
+  published_at: at(1, 3),
+  updated_at: at(1, 3),
+  ...fields,
+});
+export const FAKE_EVENTS = [
+  ev({
+    id: EV_OPEN,
+    kind: 'meeting',
+    title: '[가짜] 중등 학부모 간담회',
+    event_at: '2099-05-15T01:30:00.000Z',
+    ends_at: '2099-05-15T03:00:00.000Z',
+    apply_until: '2099-05-13T14:59:00.000Z',
+    location: '[가짜] 송도센터 세미나실',
+    target: '[가짜] 중1~중2 학부모',
+  }),
+  ev({
+    id: EV_CLOSED,
+    title: '[가짜] 마감된 설명회',
+    event_at: '2099-06-05T05:00:00.000Z',
+    location: '[가짜] 송도센터 강의실',
+    is_closed: true,
+  }),
+  ev({
+    id: EV_PAST,
+    kind: 'other',
+    title: '[가짜] 지난 행사',
+    event_at: '2020-05-16T01:00:00.000Z',
+    ends_at: '2020-05-16T03:00:00.000Z',
+    location: '[가짜] 송도센터 강당',
+    target: '[가짜] 초5~초6 학부모',
+  }),
+  ev({
+    id: EV_HUB,
+    center_id: null,
+    title: '[가짜] 5개 센터 통합 설명회',
+    event_at: '2099-07-10T05:00:00.000Z',
+    ends_at: '2099-07-10T07:00:00.000Z',
+    location: '[가짜] 통합 강당',
+    target: '[가짜] 초등 학부모',
+  }),
+];
+const evPost = (id, center_id, event_id, title, topics, published_at) =>
+  post({
+    id,
+    type: 'notice',
+    center_id,
+    category: null,
+    title,
+    body: `[가짜] ${title} 안내 문장입니다.\n\n[가짜] 둘째 문단: <b>태그</b> & "따옴표"는 글자로 보입니다.`,
+    template: 'event_notice',
+    template_data: topics === null ? null : { topics },
+    event_id,
+    published_at,
+  });
+export const EVENT_POSTS = [
+  evPost(231, 'songdo', EV_OPEN, '[가짜] 중등 학부모 간담회 안내', ['[가짜] 중등 평가 방식과 준비 순서', '[가짜] 학년별 수업 흐름', '[가짜] <가정>에서 함께 볼 학습 기록'], at(1, 5)),
+  evPost(232, 'songdo', EV_CLOSED, '[가짜] 마감된 설명회 안내', [], at(1, 4)),
+  evPost(233, 'songdo', EV_PAST, '[가짜] 지난 행사 안내', ['[가짜] 지난 행사에서 다룬 내용'], at(1, 3)),
+  evPost(234, null, EV_HUB, '[가짜] 5개 센터 통합 설명회 안내', null, at(1, 2)),
+];
+
 export const FAKE_POSTS = [
   post({
     id: 101,
@@ -337,6 +423,7 @@ export const FAKE_POSTS = [
   post({ id: 302, type: 'admission', center_id: null, category: '과학고', title: '[가짜] 과학고 입시정보', body: TABLE_BODY, published_at: at(15) }),
   ...CLASS_POSTS,
   ...NL_POSTS,
+  ...EVENT_POSTS,
 ];
 
 /** 빌드 뒤에 발행된 글(정적 페이지 없음) — 브라우저 가로채기 시험에서만 더한다. */
@@ -369,5 +456,5 @@ export const FAKE_TABLES = {
   posts: FAKE_POSTS,
   results: [],
   results_total: [],
-  events: [],
+  events: FAKE_EVENTS,
 };

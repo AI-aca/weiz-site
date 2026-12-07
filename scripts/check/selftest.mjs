@@ -115,6 +115,12 @@ const cases = [
   { tool: 'rules', rule: 'events-select-star', expect: 'fail', file: 'src/pages/events/K.astro', code: "---\nconst r = await sb.from('events').select('*, centers(name)');\n---" },
   { tool: 'rules', rule: 'events-select-star', expect: 'pass', file: 'src/components/hub/hub-data.ts', code: "sb.from('events').select(EVENT_COLUMNS).eq('is_visible', true); sb.from('events').select('id,title,event_at,center_id'); sb.from('posts').select('*');" },
   { tool: 'rules', rule: 'events-select-star', expect: 'pass', file: 'src/lib/admin/screens/dashboard.ts', code: "ctx.supabase.from('events').select('*').eq('id', id);" },
+  // ── 방문자 코드의 정원(events.capacity) 읽기 금지(event-notice 묶음 5F-2, 원장님 결정 2026-12-07) ──
+  { tool: 'rules', rule: 'events-capacity-visitor', expect: 'fail', file: 'src/components/hub/hub-data.ts', code: "export const EVENT_COLUMNS = 'id, center_id, title, event_at, capacity';" },
+  { tool: 'rules', rule: 'events-capacity-visitor', expect: 'fail', file: 'src/components/hub/EventDetail.astro', code: "---\nconst n = event.capacity;\n---\n<dd>{event?.capacity}명</dd>" },
+  { tool: 'rules', rule: 'events-capacity-visitor', expect: 'pass', file: 'src/lib/post-event.ts', code: "/** 정원(capacity)은 보이지 않는다 */\n// capacity 없음\nconst url = 'https://example.com'; const cols = 'id,kind';" },
+  { tool: 'rules', rule: 'events-capacity-visitor', expect: 'pass', file: 'src/lib/admin/screens/content.ts', code: "ctx.supabase.from('events').select('id, capacity');" },
+  { tool: 'rules', rule: 'events-capacity-visitor', expect: 'pass', file: 'src/components/hub/tests/hub.e2e.mjs', code: "const EVENTS = [{ id: 'a', capacity: 30 }];" },
 ];
 
 const eslint = new ESLint({ cwd: ROOT });
