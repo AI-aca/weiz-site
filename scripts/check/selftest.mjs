@@ -121,6 +121,18 @@ const cases = [
   { tool: 'rules', rule: 'events-capacity-visitor', expect: 'pass', file: 'src/lib/post-event.ts', code: "/** 정원(capacity)은 보이지 않는다 */\n// capacity 없음\nconst url = 'https://example.com'; const cols = 'id,kind';" },
   { tool: 'rules', rule: 'events-capacity-visitor', expect: 'pass', file: 'src/lib/admin/screens/content.ts', code: "ctx.supabase.from('events').select('id, capacity');" },
   { tool: 'rules', rule: 'events-capacity-visitor', expect: 'pass', file: 'src/components/hub/tests/hub.e2e.mjs', code: "const EVENTS = [{ id: 'a', capacity: 30 }];" },
+
+  // ── 방문자 코드의 합격 실적 실명 길 금지(result-entries 9B, 원장님 결정 2026-12-08) ──
+  { tool: 'rules', rule: 'result-private-visitor', expect: 'fail', file: 'src/lib/results.ts', code: "export const COLS = 'id, masked_name, student_name';" },
+  { tool: 'rules', rule: 'result-private-visitor', expect: 'fail', file: 'src/components/hub/results-data.ts', code: "await sb.rpc('result_entries_private', { p_ids: null });" },
+  { tool: 'rules', rule: 'result-private-visitor', expect: 'fail', file: 'src/components/center/CenterResults.astro', code: "---\n// result_entries 를 읽는다. 실명(student_name)은 안 읽는다\n---\n<p>x</p>" },
+  { tool: 'rules', rule: 'result-private-visitor', expect: 'fail', file: 'src/components/hub/r.ts', code: 'const COLS = `id,\n  institution,\n  student_name`;' },
+  { tool: 'rules', rule: 'result-private-visitor', expect: 'pass', file: 'src/lib/booking.ts', code: "await sb.from('inquiries').insert({ center_id, student_name: name, grade });\nconst cols = 'center_id, student_name, grade';" },
+  { tool: 'rules', rule: 'result-private-visitor', expect: 'fail', file: 'src/pages/results/index.astro', code: "---\nconst { data } = await sb.from('result_entries').select('*');\n---" },
+  { tool: 'rules', rule: 'result-private-visitor', expect: 'fail', file: 'src/components/hub/x.ts', code: "sb.from('result_settings')\n  .select()" },
+  { tool: 'rules', rule: 'result-private-visitor', expect: 'pass', file: 'src/lib/results.ts', code: "export const COLS = 'id, center_ids, masked_name, origin_school';\nsb.from('result_entries').select(COLS);\nconst studentName = 1; const my_student_name_x = 2;" },
+  { tool: 'rules', rule: 'result-private-visitor', expect: 'pass', file: 'src/lib/admin/result-entries.ts', code: "c.rpc('result_entries_private', { p_ids: null }); const x = r.student_name;" },
+  { tool: 'rules', rule: 'result-private-visitor', expect: 'pass', file: 'src/components/hub/tests/results.e2e.mjs', code: "const ROW = { student_name: '가짜하나' };" },
 ];
 
 const eslint = new ESLint({ cwd: ROOT });
@@ -445,7 +457,67 @@ for (const c of budgetCases) {
   }
 }
 
-const total = cases.length + ownershipTotal + budgetTotal;
+// ── 방문자 빌드 결과의 실명 길(private-names.mjs): 임시 폴더의 가짜 dist ──
+const { checkPrivateNames } = await import('./private-names.mjs');
+const privCases = [
+  {
+    name: '관리자 페이지만 받는 조각의 실명 이름은 통과',
+    files: {
+      'index.html': '<script type="module" src="/_astro/hub.js"></script>',
+      '_astro/hub.js': 'import"./results.js";',
+      '_astro/results.js': 'export const C="id, masked_name";',
+      'admin/results/index.html': '<script type="module" src="/_astro/admin.js"></script>',
+      '_astro/admin.js': 'x.rpc("result_entries_private");const n=r.student_name;',
+    },
+    expect: [],
+  },
+  {
+    name: '방문자 페이지가 정적 import 로 받는 조각의 실적 칸 목록에 실명 칸이 있으면 실패',
+    files: { 'index.html': '<script type="module" src="/_astro/hub.js"></script>', '_astro/hub.js': 'import"./c.js";', '_astro/c.js': 'const s="id,masked_name,student_name";' },
+    expect: ['실적 칸 목록에 실명 칸'],
+  },
+  {
+    name: '방문자 페이지가 동적 import 로 받는 조각에 실명 함수 이름이 있으면 실패',
+    files: { 'results/index.html': '<script type="module">import("/_astro/lazy.js")</script>', '_astro/lazy.js': 'sb.rpc("result_entries_private")' },
+    expect: ['실명 읽기 함수 이름'],
+  },
+  {
+    name: '방문자 HTML 본문 · 페이지 밖 JSON 이 실적 표와 실명 칸을 함께 쓰면 실패',
+    files: { 'songdo/index.html': '<pre>result_entries {"student_name":"x"}</pre>', 'data/x.json': '{"result_settings":1,"student_name":1}' },
+    expect: ['방문자 페이지에 실적 표를 다루는 코드에', '빌드 결과 파일에 실적 표를 다루는 코드에'],
+  },
+  {
+    name: '예약 신청(inquiries)의 student_name 은 통과(실적 코드와 한 조각으로 묶여도 실적 칸 목록에 없으면)',
+    files: {
+      'reserve/index.html': '<script type="module" src="/_astro/p/page.js"></script>',
+      '_astro/p/page.js': 'sb.from("inquiries").insert({student_name:n});const C="id, masked_name, center_ids";sb.from("result_entries").select(C);',
+    },
+    expect: [],
+  },
+];
+let privTotal = 0;
+for (const c of privCases) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'weiz-private-'));
+  try {
+    for (const [rel, body] of Object.entries(c.files)) {
+      const full = path.join(dir, ...rel.split('/'));
+      await mkdir(path.dirname(full), { recursive: true });
+      await writeFile(full, body);
+    }
+    const { findings } = await checkPrivateNames(dir);
+    const ok = findings.length === c.expect.length && c.expect.every((e, i) => findings[i].message.includes(e));
+    privTotal += 1;
+    if (ok) console.log(`✓ [result-private-dist] ${c.name}`);
+    else {
+      failed += 1;
+      console.error(`✗ [result-private-dist] ${c.name}: 기대 ${JSON.stringify(c.expect)}, 결과 ${JSON.stringify(findings.map((f) => f.message.slice(0, 50)))}`);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+const total = cases.length + ownershipTotal + budgetTotal + privTotal;
 if (failed) {
   console.error(`\n자가 시험 실패 ${failed}/${total}`);
   process.exit(1);

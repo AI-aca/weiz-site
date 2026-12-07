@@ -5,9 +5,14 @@
  *   흉내 내는 것: eq · neq · is · lt · lte · gt · gte · in · or=(…) 필터, order, offset·limit, 한 행(object) 응답.
  * - startFakeSupabase({ port, data }): 위 응답을 돌려주는 HTTP 서버. 빌드 때 PUBLIC_SUPABASE_URL 을 이 주소로 두면
  *   빌드가 가짜 글로 정적 글 페이지를 만든다(npm run build:fake, 글 페이지 Lighthouse·화면 시험용).
- *   서버는 쓰기(POST·PATCH·DELETE)를 받지 않는다.
+ *   서버는 쓰기(POST·PATCH·DELETE)를 받지 않는다. 단 합격 실적 표(9단계)는 방문자(anon) 규칙대로 거절한다(아래).
+ * - 합격 실적 표(result_entries · result_entry_totals · result_settings)와 실명 함수는 verify/fake-results.mjs 의 DB 규칙으로 답한다:
+ *   방문자 칸만 읽기(밖 칸 · select=* 는 42501), 숨긴 줄 안 보임, 고른 칸만 돌려줌, 센터 거르기(cs.{…}), 쓰기 · 실명 함수 42501,
+ *   data 에 표 열쇠가 없으면 표 없음(404 PGRST205 — 운영 DB 적용 전).
+ * - answer(url, data, opts): 위 둘을 합친 응답 { status, json, headers } — 화면 시험의 Playwright route 에서 그대로 fulfill 한다.
  */
 import http from 'node:http';
+import { resultRest, resultRpc } from './fake-results.mjs';
 
 function parseValue(raw) {
   if (raw === 'null') return null;
@@ -68,6 +73,14 @@ const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'or', 'columns']
 export function respond(url, data) {
   const u = new URL(url);
   const table = u.pathname.split('/').pop();
+  // 합격 실적 표: 방문자 규칙(칸 권한 · RLS · 고른 칸). 거절이면 던진다(시험이 조용히 지나가지 않게) — 상태 코드가 필요하면 answer().
+  const fixed = resultRest({ method: 'GET', url: u, admin: null, tables: data });
+  if (fixed) {
+    if (fixed.status >= 400) {
+      throw Object.assign(new Error(`가짜 DB 거절 ${fixed.status} ${fixed.json?.code}: ${fixed.json?.message}`), { status: fixed.status, body: fixed.json });
+    }
+    return Array.isArray(fixed.json) ? fixed.json : [fixed.json];
+  }
   let rows = [...(data[table] ?? [])];
   for (const [key, value] of u.searchParams) {
     if (key === 'or') rows = rows.filter(orCondition(value));
@@ -97,15 +110,40 @@ export function respond(url, data) {
   return rows.slice(offset, offset + limit);
 }
 
+/**
+ * 요청 하나의 응답(방문자 anon). opts: { method='GET', body=null, accept='', prefer='' }.
+ * 돌려줌: { status, json, headers }(json 이 undefined 면 본문 없음). 실적 표 · 실명 함수는 DB 규칙, 그 밖의 표는 respond 와 같다(읽기만).
+ */
+export function answer(url, data, { method = 'GET', body = null, accept = '', prefer = '' } = {}) {
+  const u = new URL(url);
+  if (u.pathname.includes('/rpc/')) {
+    const fn = u.pathname.split('/').pop();
+    const r = resultRpc({ fn, args: body ?? {}, admin: null, tables: data });
+    if (!r) return { status: 404, json: { code: 'PGRST202', message: `Could not find the function public.${fn} in the schema cache`, details: null, hint: null }, headers: {} };
+    if (r.error) return { status: r.error.code === '42501' ? 401 : 404, json: { ...r.error, details: null, hint: null }, headers: {} };
+    return { status: 200, json: r.data, headers: {} };
+  }
+  const fixed = resultRest({ method, url: u, body, accept, prefer, admin: null, tables: data });
+  if (fixed) return fixed;
+  if (method !== 'GET' && method !== 'HEAD') return { status: 405, json: { message: '가짜 서버는 읽기만 합니다.' }, headers: {} };
+  const rows = respond(u.href, data);
+  if (wantsObject(accept)) {
+    return rows.length ? { status: 200, json: rows[0], headers: {} } : { status: 406, json: { code: 'PGRST116', message: 'no rows' }, headers: {} };
+  }
+  return { status: 200, json: method === 'HEAD' ? undefined : rows, headers: { 'content-range': `0-${Math.max(rows.length - 1, 0)}/${rows.length}` } };
+}
+
 /** 한 행 응답(Accept: application/vnd.pgrst.object+json)이면 true */
 export function wantsObject(accept) {
   return /vnd\.pgrst\.object/.test(accept ?? '');
 }
 
+const RESULT_PATHS = new Set(['result_entries', 'result_entry_totals', 'result_settings']);
+
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': '*',
-  'access-control-allow-methods': 'GET, HEAD, OPTIONS',
+  'access-control-allow-methods': 'GET, HEAD, POST, PATCH, DELETE, OPTIONS',
   'access-control-expose-headers': 'content-range',
 };
 
@@ -124,6 +162,25 @@ export function startFakeSupabase({ port, data, files = {} }) {
     if (file) {
       res.writeHead(200, { ...CORS, 'content-type': file.type });
       return res.end(file.body);
+    }
+    const table = url.pathname.split('/').pop() ?? '';
+    if (url.pathname.startsWith('/rest/v1/') && (url.pathname.includes('/rpc/') || RESULT_PATHS.has(table))) {
+      // 합격 실적 표 · 함수: 방문자 규칙으로 답한다(쓰기 · 실명 함수는 거절)
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let body = null;
+        try {
+          body = text ? JSON.parse(text) : null;
+        } catch {
+          body = null;
+        }
+        const r = answer(url.href, data, { method: req.method ?? 'GET', body, accept: String(req.headers.accept ?? ''), prefer: String(req.headers.prefer ?? '') });
+        res.writeHead(r.status, { ...CORS, 'content-type': 'application/json', ...r.headers });
+        res.end(r.json === undefined || req.method === 'HEAD' ? '' : JSON.stringify(r.json));
+      });
+      return;
     }
     if (!url.pathname.startsWith('/rest/v1/') || (req.method !== 'GET' && req.method !== 'HEAD')) {
       res.writeHead(405, { ...CORS, 'content-type': 'application/json' });

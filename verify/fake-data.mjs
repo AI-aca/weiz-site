@@ -4,6 +4,7 @@
  * 본문·제목은 화면 확인용 문구일 뿐 사실 정보가 아니다.
  */
 import { readFileSync } from 'node:fs';
+import { entryTotals, maskName } from './fake-results.mjs';
 
 const fallback = JSON.parse(readFileSync(new URL('../src/data/centers.fallback.json', import.meta.url), 'utf8'));
 
@@ -450,6 +451,76 @@ export const FAKE_CENTERS = fallback.map((c) => ({
   is_visible: true,
 }));
 
+/**
+ * 합격 실적 학생별 줄(result_entries, 글 자동화 9단계) 가짜 자료. 학교 · 기관 · 대회 · 이름 · 출신 학교는 모두 지어낸 [가짜] 값이다
+ * (실제 학생 자료를 옮기지 않는다). 실명 칸(student_name)도 지어낸 값이며, 가린 이름은 DB 와 같은 규칙(verify/fake-results.mjs maskName)으로 만든다.
+ * 줄 모양: 다섯 구분 · 여러 센터에 보이는 줄 · "2019 이전" · 연도 없음 · 우선선발/조기합격 · 긴 학교 이름 · 숨긴 줄(방문자에게 안 보임).
+ * 산본은 줄이 없다(실적 칸 감춤 확인용). 규칙 · 응답은 verify/fake-results.mjs.
+ */
+export const LONG_INSTITUTION = '[가짜]띄어쓰기없이아주길게이어지는영재교육원과정이름으로칸폭을넘기려는시험글자';
+const rid = (n) => `aaaaaaaa-0000-4000-8000-${String(900 + n).padStart(12, '0')}`;
+const entry = (n, fields) => {
+  const row = {
+    id: rid(n),
+    center_id: 'songdo',
+    center_ids: [fields.center_id ?? 'songdo'],
+    category: 'gifted_school',
+    institution: '[가짜] 가람영재학교',
+    detail: null,
+    school_year: 2027,
+    year_before: false,
+    student_name: '가짜하나',
+    origin_school: '[가짜]가람중',
+    origin_grade: 3,
+    is_priority: false,
+    is_early: false,
+    memo: null,
+    sort_key: null,
+    import_batch: 'fake',
+    is_visible: true,
+    created_at: at(1),
+    updated_at: at(1),
+    reviewed_at: at(1),
+    reviewed_by: null,
+    ...fields,
+  };
+  row.masked_name = maskName(row.student_name);
+  if (!row.is_visible) row.reviewed_at = null;
+  return row;
+};
+export const FAKE_RESULT_ENTRIES = [
+  // 영재학교: 송도 · 송도+청라 · 김포, 2027 · 2026 · "2019 이전"
+  entry(1, { center_ids: ['songdo', 'cheongna'], student_name: '가짜하나', is_priority: true }),
+  entry(2, { student_name: '가짜둘', origin_grade: 2, is_early: true }),
+  entry(3, { student_name: '가짜셋', school_year: 2026, sort_key: 1 }),
+  entry(4, { center_id: 'gimpo', center_ids: ['gimpo', 'songdo'], institution: '[가짜] 나루과학영재학교', student_name: '가짜넷', origin_school: '[가짜]나루중' }),
+  entry(5, { center_id: 'gimpo', center_ids: ['gimpo'], institution: '[가짜] 나루과학영재학교', student_name: '가짜다섯', school_year: 2026 }),
+  entry(6, { institution: '[가짜] 가람영재학교', student_name: '가짜여섯', school_year: 2019, year_before: true }),
+  // 과학고: 송도 · 청라 · 배곧, 우선선발 · 조기합격 함께
+  entry(7, { category: 'science_hs', institution: '[가짜] 다온과학고', student_name: '가짜일곱', is_priority: true, is_early: true, origin_grade: 2 }),
+  entry(8, { category: 'science_hs', institution: '[가짜] 다온과학고', student_name: '가짜여덟', school_year: 2025 }),
+  entry(9, { category: 'science_hs', center_id: 'cheongna', center_ids: ['cheongna'], institution: '[가짜] 라온과학고', student_name: '가짜아홉', origin_school: '[가짜]라온중' }),
+  entry(10, { category: 'science_hs', center_id: 'baegot', center_ids: ['baegot', 'songdo', 'gimpo'], institution: '[가짜] 라온과학고', student_name: '가짜열', school_year: 2019, year_before: true }),
+  // 자사고·외고·국제고: 청라
+  entry(11, { category: 'elite_hs', center_id: 'cheongna', center_ids: ['cheongna'], institution: '[가짜] 마루국제고', student_name: '가', origin_school: '[가짜]마루중' }),
+  entry(12, { category: 'elite_hs', center_id: 'cheongna', center_ids: ['cheongna'], institution: '[가짜] 바다외고', student_name: '가짜', school_year: 2026 }),
+  // 영재교육원: 연도 없음 · 초등 출신 · 긴 기관 이름 · 세부
+  entry(13, { category: 'gifted_center', institution: '[가짜] 사랑대 과학영재교육원', detail: '[가짜] 중등 수학', school_year: null, student_name: '가짜열셋', origin_school: '[가짜]사랑초', origin_grade: 6 }),
+  entry(14, { category: 'gifted_center', institution: '[가짜] 사랑대 과학영재교육원', detail: '[가짜] 중등 수학', school_year: null, student_name: '가짜열넷', origin_school: '[가짜]사랑초', origin_grade: 5 }),
+  entry(15, { category: 'gifted_center', institution: LONG_INSTITUTION, school_year: 2027, student_name: '가짜열다섯', origin_school: '[가짜]아라초', origin_grade: 6 }),
+  // 경시대회(단위 건): 연도 있음 · 없음
+  entry(16, { category: 'contest', institution: '[가짜] 누리수학경시대회', detail: '[가짜] 금상', school_year: 2026, student_name: '가짜열여섯' }),
+  entry(17, { category: 'contest', institution: '[가짜] 누리수학경시대회', detail: '[가짜] 은상', school_year: null, student_name: '가짜열일곱', origin_school: null, origin_grade: null }),
+  // 숨긴 줄(방문자 숫자 · 목록에 안 나와야 한다)
+  entry(18, { student_name: '가짜숨김', is_visible: false, memo: '[가짜] 비고' }),
+  entry(19, { category: 'science_hs', center_id: 'cheongna', center_ids: ['cheongna'], institution: '[가짜] 라온과학고', student_name: '가짜숨김둘', is_visible: false }),
+];
+
+/** 학년도 보기를 켠 설정 예(통합). 기본 FAKE_TABLES 는 설정 줄이 없다(끔 = 역대 누적만). */
+export const FAKE_RESULT_SETTINGS_ON = [
+  { scope: 'all', year_view: true, periods: ['this_year', 'last_year', 'range'], current_year: 2027, range_from: 2025, updated_at: at(2), updated_by: null },
+];
+
 /** 빌드용 가짜 서버가 돌려줄 표 */
 export const FAKE_TABLES = {
   centers: FAKE_CENTERS,
@@ -457,4 +528,17 @@ export const FAKE_TABLES = {
   results: [],
   results_total: [],
   events: FAKE_EVENTS,
+  // 9단계 표. 응답은 열쇠가 있을 때만(없으면 표 없음 404 — 운영 DB 적용 전). 보기 줄은 result_entries 에서 계산한다(아래 값은 참고용 같은 값).
+  result_entries: FAKE_RESULT_ENTRIES,
+  result_entry_totals: entryTotals(FAKE_RESULT_ENTRIES),
+  result_settings: [],
 };
+
+/** 운영 DB 적용 전처럼 실적 새 표 · 보기가 없는 자료(화면이 "준비 중입니다"로 가는지 시험) */
+export function withoutResultTables(data = FAKE_TABLES) {
+  const { result_entries: _e, result_entry_totals: _t, result_settings: _s, ...rest } = data;
+  void _e;
+  void _t;
+  void _s;
+  return rest;
+}

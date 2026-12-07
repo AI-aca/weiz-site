@@ -1,7 +1,7 @@
 /**
  * npm run check:rules — scripts/check/rules.mjs 의 규칙을 src·public 과 빌드 결과(dist)에 적용한다.
  * dist 가 없으면 빌드 결과 검사는 건너뛰고 그 사실을 출력한다(CI 는 build 뒤에 실행).
- * dist 가 있으면 성능 예산(scripts/check/budget.mjs: 첫 화면 JS·preload 글꼴·첫 화면 이미지·렌더를 막는 CSS·첫 화면 제목 글자의 preload 조각 포함·첫 화면 뒤 칸 그리기 미룸)도 검사한다.
+ * dist 가 있으면 방문자 페이지가 받는 HTML · JS 에 합격 실적 실명 칸 · 실명 함수 이름이 없는지(scripts/check/private-names.mjs)와 성능 예산(scripts/check/budget.mjs: 첫 화면 JS·preload 글꼴·첫 화면 이미지·렌더를 막는 CSS·첫 화면 제목 글자의 preload 조각 포함·첫 화면 뒤 칸 그리기 미룸)도 검사한다.
  *   --require-dist : dist 가 없으면 실패로 처리
  */
 import { readdir, readFile, stat } from 'node:fs/promises';
@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rules } from './rules.mjs';
 import { BUDGET, checkBudget } from './budget.mjs';
+import { checkPrivateNames } from './private-names.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const requireDist = process.argv.includes('--require-dist');
@@ -66,7 +67,13 @@ if (hasDist) {
   const maxFont = Math.max(...pages.map((p) => p.fontBytes));
   const maxImage = Math.max(...pages.map((p) => p.imageMax ?? 0));
   const maxCss = Math.max(...pages.map((p) => p.css ?? 0));
-  budgetNote = `, 성능 예산: 첫 화면 JS 최대 ${(maxJs / 1024).toFixed(1)}/${BUDGET.firstScreenJsGzip / 1024}KB gzip · preload 글꼴 최대 ${(maxFont / 1024).toFixed(1)}/${BUDGET.preloadFontBytes / 1024}KB · 첫 화면 이미지 최대 ${(maxImage / 1024).toFixed(1)}/${BUDGET.firstScreenImageBytes / 1024}KB · 렌더를 막는 CSS 최대 ${(maxCss / 1024).toFixed(1)}/${BUDGET.renderBlockingCssGzip / 1024}KB gzip`;
+  const priv = await checkPrivateNames(path.join(ROOT, 'dist'));
+  for (const f of priv.findings) {
+    count += 1;
+    console.error(`dist${f.file}  [result-private-dist] ${f.message}`);
+  }
+  budgetNote = `, 실명 길 검사: 방문자 페이지 ${priv.pages}개 · 스크립트 ${priv.scripts}개, 성능 예산:`;
+  budgetNote += ` 첫 화면 JS 최대 ${(maxJs / 1024).toFixed(1)}/${BUDGET.firstScreenJsGzip / 1024}KB gzip · preload 글꼴 최대 ${(maxFont / 1024).toFixed(1)}/${BUDGET.preloadFontBytes / 1024}KB · 첫 화면 이미지 최대 ${(maxImage / 1024).toFixed(1)}/${BUDGET.firstScreenImageBytes / 1024}KB · 렌더를 막는 CSS 최대 ${(maxCss / 1024).toFixed(1)}/${BUDGET.renderBlockingCssGzip / 1024}KB gzip`;
 }
 
 if (!hasDist) {
