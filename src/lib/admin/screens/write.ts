@@ -21,7 +21,7 @@
  *   센터는 저장한 뒤 바꾸지 않는다(두 줄을 한 거래로 바꿀 수 없어 짝 규칙이 거절). 기기 보관본에는 일정 입력 값을 틀 자료 옆(event)에 함께 둔다.
  * data-write-step · data-template · data-step-nav · data-write-check · data-write-done 로 시험한다(__tests__/write.e2e.mjs, 설명회 event.e2e.mjs).
  */
-import type { AdminContext, Mount } from '../boot';
+import { hideScope, onUnmount, type AdminContext, type Mount } from '../boot';
 import { errorText, formatDateTime, h, notice, toast, uid } from '../dom';
 import { removeMedia } from '../media';
 import { CONSENT_LABEL, POST_TYPE_LABEL, categoriesOf, needsConsent, scopeAllowed, toFiles, toImages, type Post, type PostFile, type PostImage, type PostType } from '../../posts';
@@ -43,7 +43,7 @@ import { eulReul } from '../../josa';
 import { classPanel, type ClassPanel } from '../editor/classes';
 import { EXISTING_LABEL, NL_TEXT, existingKind, existingText, monthLabel, newsletterPanel, nlFrom, nlPreviewData, nlProblemLine, type NewsletterPanel } from '../editor/newsletter';
 import { templateGate, writeOpens } from '../template-gate';
-import { clearDraft, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
+import { KEEP_NOTE, clearDraft, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { BODY_HELP, bodyField } from '../editor/body-field';
 import { autoStore, cleanupMedia, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
 import { imageRef, remapImageRefs } from '../editor/format';
@@ -108,6 +108,13 @@ const GROUPS: { type: 'notice' | 'story'; title: string }[] = [
 ];
 
 const LIST_HREF: Record<PostType, string> = { notice: '/admin/notices/', story: '/admin/stories/', admission: '/admin/admission/' };
+
+/** 공개 글의 센터 칸(잠김) 도움말 */
+const LOCKED_CENTER_HELP = '공개 중인 글의 센터는 바꿀 수 없습니다.';
+
+/** 원장님이 공개 글을 고쳐 [저장]한 뒤 안내(N2): 공개된 글의 페이지는 빌드 때 만든 정적 페이지라 사이트를 다시 빌드한 뒤 바뀐다
+ *  (docs/12 "발행 후 자동 빌드" · docs/17 3절 — 자동 다시 빌드는 AUTO_DEPLOY 를 켜야 돈다). 언제 빌드되는지는 이 화면이 알 수 없어 적지 않는다. */
+export const SAVED_FIX_TEXT = '방문자 글 페이지는 사이트를 다시 빌드한 뒤 바뀝니다.';
 
 /** 자동 보관 간격(입력이 멈춘 뒤) — 글쓰기 화면과 같다 */
 const AUTOSAVE_MS = 600;
@@ -250,14 +257,17 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     resumed = d;
     state = fromDraft(d);
     if (row) state.template = isTemplateCode(row.template) ? row.template : state.template;
+    // 공개 글의 센터는 바꾸지 않는다(센터 칸이 잠겨 있다 — 보관본에 다른 센터가 적혀 있어도 서버 글의 센터, N3)
+    if (centerLocked()) state.center_id = (row?.center_id as string | null) ?? null;
     for (const url of d.fresh) fresh.add(url);
     const saved = STEPS.find((s) => s.key === d.step)?.key;
     step = saved && saved !== 'pick' ? saved : 'info';
   };
   {
     const d = loadDraft(keyNow());
-    if (d && row && statusOf(row) !== 'draft') {
-      // 확인 대기가 된 글: 보관본은 고칠 수 없는 내용이라 쓰지 않고 지운다(요청한 글 카드에 서버 제목이 보이게, W3)
+    if (d && row && statusOf(row) !== 'draft' && !isOwner) {
+      // 운영실에게 확인 대기 · 공개가 된 글: 보관본은 고칠 수 없는 내용이라 쓰지 않고 지운다(요청한 글 카드에 서버 제목이 보이게, W3).
+      // 원장님이 확인 대기 · 공개 글을 고치던 보관본(fixing)은 지우지 않고 아래에서 이어 쓰기를 묻는다(N1 — 새로 고침 · 충돌 뒤 다시 열기).
       clearDraft(keyNow());
     } else if (d && !row && !templateReady(d.template ?? null)) {
       // 준비 중 틀로 고쳐진 보관본(W1): 틀을 버리고 1걸음부터. 쓴 글자는 남긴다.
@@ -290,6 +300,21 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   const fixing = (): boolean => isOwner && row !== null && statusOf(row) !== 'draft';
   /** 마지막 버튼: 공개 글은 [저장](공개 그대로), 확인 대기는 [고쳐서 공개] */
   const fixLabel = (): string => (row && statusOf(row) === 'published' ? '저장' : ACTION_LABEL['fix-publish']);
+  /** 공개 글은 센터 칸을 잠근다(공개 글의 센터를 바꿔 저장하는 길을 두지 않는다 — DB 는 원장님의 센터 변경을 막지 않는다, N3) */
+  function centerLocked(): boolean {
+    return row !== null && statusOf(row) === 'published';
+  }
+  /** 화면 제목: 원장님이 확인 대기 · 공개 글을 고칠 때는 "글 만들기"가 아니라 고치기(N9) */
+  function screenTitle(): string {
+    if (!fixing()) return '글 만들기';
+    return row && statusOf(row) === 'published' ? '공개 글 고치기' : '확인 대기 글 고치기';
+  }
+  function setScreenTitle(): void {
+    const text = screenTitle();
+    const h1 = document.querySelector<HTMLElement>('.adm-h1');
+    if (h1 && h1.textContent !== text) h1.textContent = text;
+    document.title = document.title.replace(/^(글 만들기|공개 글 고치기|확인 대기 글 고치기)/, text);
+  }
 
   // ── 기기 보관
   function collect(): Draft {
@@ -325,7 +350,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     const keep = row ? offer(d) : true;
     const ok = keep ? saveDraft(keyNow(), d) : (clearDraft(keyNow()), false);
     storeFailed = keep && !ok;
-    autosaveText = ok ? `이 기기에 자동 보관 ${formatDateTime(new Date(d.savedAt).toISOString()).slice(-5)} · 서버에는 저장 전` : '';
+    autosaveText = ok ? `이 기기에 자동 보관 ${formatDateTime(new Date(d.savedAt).toISOString()).slice(-5)} · ${KEEP_NOTE} · 서버에는 저장 전` : '';
     const el = root.querySelector('[data-autosave]');
     if (el) el.textContent = autosaveText;
   }
@@ -337,7 +362,19 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     timer = window.setTimeout(storeNow, AUTOSAVE_MS);
   }
   // 화면이 가려질 때 · 창을 닫을 때 · 로그아웃 직전 보관, 보관하지 못한 고친 내용이 있으면 창 닫기 경고(글쓰기 화면과 같은 조각)
-  autoStore(storeNow, () => dirty && storeFailed);
+  const stopStore = autoStore(storeNow, () => dirty && storeFailed);
+  // 화면을 다시 그리기 전(머리글 센터 선택) · 다른 탭 로그아웃: 쓰던 내용을 보관하고(로그아웃이면 보관하지 않음 — draft.ts) 감시를 끈다(N3).
+  // 다시 그린 화면은 그 보관본으로 이어 쓰기를 묻는다.
+  onUnmount(() => {
+    storeNow();
+    window.clearTimeout(timer);
+    stopStore();
+    stopStep?.();
+    stopStep = null;
+  });
+  // 글 하나를 고치는 동안에는 머리글 센터 선택을 숨긴다(이 글의 센터는 화면의 센터 칸 · 요청할 글 카드에 보인다, N3 · N9)
+  if (row) hideScope();
+  setScreenTitle();
 
   function markNav(): void {
     const href = LIST_HREF[typeOf()];
@@ -561,7 +598,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     const finished = afterRequest || (row !== null && statusOf(row) !== 'draft');
     return h(
       'ol',
-      { class: 'adm-steps', 'aria-label': '글 만들기 단계', 'data-step-nav': '' },
+      { class: 'adm-steps', 'aria-label': `${screenTitle()} 단계`, 'data-step-nav': '' },
       STEPS.map((s, i) => {
         const done = i < at || (finished && i === at);
         return h(
@@ -801,15 +838,18 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         ctx.centers.map((c) => h('option', { value: c.id }, c.name)),
       );
       sel.value = state.center_id ?? '';
+      sel.disabled = centerLocked();
       sel.addEventListener('change', () => {
         state.center_id = sel.value || null;
         changed();
       });
-      const help = isEv()
-        ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다. 통합 설명회의 마감 · 내리기는 원장님만 합니다. 저장한 뒤에는 센터를 바꿀 수 없습니다.'
-        : type === 'notice'
-          ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다.'
-          : null;
+      const help = centerLocked()
+        ? LOCKED_CENTER_HELP
+        : isEv()
+          ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다. 통합 설명회의 마감 · 내리기는 원장님만 합니다. 저장한 뒤에는 센터를 바꿀 수 없습니다.'
+          : type === 'notice'
+            ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다.'
+            : null;
       form.append(field('센터', id, sel, help, type === 'story'));
     }
 
@@ -1065,12 +1105,20 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         ctx.centers.map((c) => h('option', { value: c.id }, c.name)),
       );
       sel.value = state.center_id ?? '';
+      sel.disabled = centerLocked();
       sel.addEventListener('change', () => {
         state.center_id = sel.value || null;
         changed();
         void checkExisting();
       });
-      centerField = h('div', { class: 'adm-field' }, h('label', { for: id }, '센터', h('span', { class: 'adm-req' }, ' (필수)')), sel);
+      // 잠긴 센터 칸: 옆 달 칸과 높이가 어긋나지 않게 도움말 줄 대신 이름 옆에 짧게(전체 문구는 title)
+      if (centerLocked()) sel.title = LOCKED_CENTER_HELP;
+      centerField = h(
+        'div',
+        { class: 'adm-field' },
+        h('label', { for: id }, '센터', centerLocked() ? h('span', { class: 'adm-req', 'data-center-locked': '' }, ' (잠김)') : h('span', { class: 'adm-req' }, ' (필수)')),
+        sel,
+      );
     } else {
       centerField = h(
         'div',
@@ -1355,7 +1403,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     const saved = await save(action);
     if (!saved) return;
     afterRequest = true;
-    toast(label === '저장' ? '저장했습니다. 사이트에 바로 보입니다.' : DONE_TEXT[action]);
+    toast(label === '저장' ? `저장했습니다. ${SAVED_FIX_TEXT}` : DONE_TEXT[action]);
     // 확인 대기 화면의 [고쳐서 공개]로 왔으면 그 목록으로 돌아간다(글쓰기 화면과 같게)
     if (action === 'fix-publish' && params.get('from') === 'review') {
       location.assign('/admin/review/');
@@ -1380,7 +1428,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
             'p',
             {},
             published
-              ? '사이트에 바로 보입니다.'
+              ? savedFix
+                ? SAVED_FIX_TEXT
+                : '사이트에 바로 보입니다.'
               : isEv()
                 ? `원장님이 공개하면 안내 글은 홈페이지 ${POST_TYPE_LABEL[type]}에, 일정은 설명회 목록에 함께 올라갑니다. 돌려보내면 사유와 함께 둘 다 임시저장으로 돌아옵니다.`
                 : `원장님이 공개하면 홈페이지 ${POST_TYPE_LABEL[type]}에 올라갑니다. 돌려보내면 사유와 함께 이 글이 임시저장으로 돌아옵니다.`,
@@ -1521,6 +1571,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     if (!row) clearDraft(writeKey(ctx.admin.id));
     row = saved;
     clearDraft(keyNow());
+    hideScope();
     dirty = false;
     resumed = null;
     autosaveText = '';

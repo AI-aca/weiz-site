@@ -30,8 +30,10 @@ export function keepFocusAboveBar(form: HTMLElement, bar: HTMLElement): () => vo
   const GAP = 8;
   const fit = () => {
     const el = document.activeElement;
-    if (!(el instanceof HTMLElement) || !form.contains(el) || bar.contains(el) || el.matches('button, [type="checkbox"], [type="radio"]')) return;
-    const r = el.getBoundingClientRect();
+    if (!(el instanceof HTMLElement) || !form.contains(el) || bar.contains(el) || el.matches('button, [type="checkbox"]')) return;
+    // 고르기 단추(소식지 공휴일 정상수업 · 휴원)는 보이는 글자 칸(감싼 label)을 줄 위로 — 단추 자체는 화면에 1px 이라 그것만 보면 글자가 줄에 가린다
+    // (2026-12-07 재채점 N3: 머리 줄 센터 선택을 숨겨 칸이 위로 올라오며 드러남)
+    const r = (el.matches('[type="radio"]') ? (el.closest('label') ?? el) : el).getBoundingClientRect();
     if (r.height === 0) return;
     const vvTop = window.visualViewport?.offsetTop ?? 0;
     const limit = bar.getBoundingClientRect().top - GAP;

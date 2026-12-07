@@ -14,6 +14,22 @@
  * 입력을 멋대로 지우거나 고치지 않는다(알리기만 한다).
  */
 
+/**
+ * 글 안에 섞인 보이지 않는 글자: 제어 문자(줄바꿈 · 탭 · CR 빼고) · 폭 없는 글자(U+200B~200D · U+2060~2064) · BOM.
+ * 소식지 자료 검증(post-newsletter.ts)은 이 글자가 하나라도 있으면 막고, 공개 버튼 자동 검사(admin/publish-check.ts)는
+ * 이 글자와 서식 문자(Cf)를 지운 글자로 금지 문구 · 개인정보 모양을 찾는다(010(U+200B)-1234-5678 · a(U+200B)@b.com 이 빠져나가지 않게, 2026-12-07 재채점 N6).
+ */
+export const HIDDEN_CHAR_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u200b-\u200d\u2060-\u2064\ufeff]/;
+const STRIP_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\p{Cf}]/gu;
+
+/**
+ * 검사용 글자: 보이지 않는 글자(제어 문자 · 서식 문자 Cf — 폭 없는 글자 · BOM · soft hyphen · 방향 제어)를 지운 글자.
+ * 저장하는 글은 바꾸지 않는다(검사에만 쓴다). 줄바꿈 · 탭은 그대로 둔다.
+ */
+export function stripHidden(text: string): string {
+  return text.replace(STRIP_RE, '');
+}
+
 /** 글자 방향 제어 문자 */
 const BIDI_SRC = '[\\u061C\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]';
 /** 보이지 않는 글자: 공백류 + 서식 문자(Cf: 폭 0 공백 · 결합자 · BOM · soft hyphen · 방향 제어 등) + 채움 문자(한글 · 점자 빈칸) */

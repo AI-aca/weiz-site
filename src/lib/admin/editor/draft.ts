@@ -13,6 +13,8 @@
  *   - 공용 PC(2026-12-07): 보관본은 평문이라 [로그아웃]하면 그 관리자의 보관본을 모두 지운다(forgetAccount, 지우기 전에 건수를 묻는다).
  *     로그아웃 없이 창을 닫거나 로그인이 끊기면 남는다(같은 계정으로 다시 로그인하면 이어 쓴다. 다른 계정에는 열쇠가 달라 보이지 않는다).
  *     그렇게 남은 보관본은 마지막 자동 보관에서 KEEP_DAYS 일이 지나면 이 브라우저에서 관리자 화면(로그인 화면 포함)을 열 때 지운다(purgeExpired).
+ *   - 재채점(2026-12-07) N4 · N5: 다른 탭에서 로그아웃하면 이 탭도 보관을 멈춘다(watchOtherTabLogout). 기한이 지나 지우면 건수를 알리고(purgedText),
+ *     자동 보관 줄에 기한 규칙(KEEP_NOTE)을 적는다. 열기만 하거나 걸음만 옮기면 보관 시각을 바꾸지 않는다(saveDraft — 기한이 늘지 않게).
  */
 import type { PostFile, PostImage, PostType } from '../../posts';
 import type { TemplateCode } from '../../post-template';
@@ -48,11 +50,25 @@ export interface Draft {
 
 const PREFIX = 'weiz.admin.draft';
 
-/** 로그아웃 없이 남은 보관본을 두는 날 수(마지막 자동 보관부터). 지나면 관리자 화면 · 로그인 화면을 열 때 지운다. */
+/** 로그아웃 없이 남은 보관본을 두는 날 수(마지막으로 내용을 고쳐 보관한 때부터). 지나면 관리자 화면 · 로그인 화면을 열 때 지운다. */
 export const KEEP_DAYS = 7;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** 로그아웃을 시작하면 더 보관하지 않는다(로그아웃 중 창이 닫히며 pagehide 가 다시 보관하지 않게). */
+/** 자동 보관 줄에 붙이는 기한 규칙(N5, 2026-12-07 재채점) */
+export const KEEP_NOTE = `${KEEP_DAYS}일 동안 고치지 않으면 지움`;
+
+/** 기한이 지나 지운 건수 알림(N5). 지운 내용은 되살릴 수 없다. */
+export function purgedText(n: number): string {
+  return `이 기기에 남아 있던 글 보관본 ${n}건을 지웠습니다. 마지막으로 고친 뒤 ${KEEP_DAYS}일이 지난 보관본입니다.`;
+}
+
+/** 로그인 화면에서 지운 건수를 로그인 뒤 첫 관리자 화면이 알리도록 넘기는 곳(이 탭에만) */
+const PURGED_KEY = 'weiz.admin.purged';
+
+/** 다른 탭에서 로그아웃했다는 신호(내용은 관리자 id 뿐 — 글 내용을 싣지 않는다) */
+const LOGOUT_KEY = 'weiz.admin.logout';
+
+/** 로그아웃을 시작하면 더 보관하지 않는다(로그아웃 중 창이 닫히며 pagehide 가 다시 보관하지 않게). 다른 탭의 로그아웃도 같다(N4). */
 let stopped = false;
 
 /** 로그아웃을 시작했나(창 닫기 경고를 띄우지 않는다) */
@@ -72,8 +88,19 @@ export function writeKey(adminId: string): string {
   return `${PREFIX}:${adminId}:write:new`;
 }
 
+/** 보관 시각 · 걸음을 뺀 내용이 같은가(열기 · 걸음 옮기기만으로 기한이 늘지 않게) */
+function sameContent(a: Draft, b: Draft): boolean {
+  const body = (d: Draft) => stableJson({ ...d, savedAt: 0, step: null });
+  return body(a) === body(b);
+}
+
+/**
+ * 보관한다. 이미 있는 보관본과 내용이 같으면(열기만 했거나 걸음만 옮김) 보관 시각을 그대로 둔다 — draft.savedAt 도 그 값으로 바꾼다(N5).
+ */
 export function saveDraft(key: string, draft: Draft): boolean {
   if (stopped) return false;
+  const prev = loadDraft(key);
+  if (prev && typeof prev.savedAt === 'number' && sameContent(prev, draft)) draft.savedAt = prev.savedAt;
   try {
     window.localStorage.setItem(key, JSON.stringify(draft));
     return true;
@@ -148,7 +175,30 @@ export function forgetAccount(adminId: string): string[] {
     fresh.push(...(loadDraft(key)?.fresh ?? []));
     clearDraft(key);
   }
+  // 같은 브라우저의 다른 탭에 알린다(그 탭도 보관을 멈추고 창을 닫을 때 다시 남기지 않게 — N4). 넣었다 바로 지워 저장소에 남기지 않는다.
+  try {
+    window.localStorage.setItem(LOGOUT_KEY, `${adminId}:${Date.now()}`);
+    window.localStorage.removeItem(LOGOUT_KEY);
+  } catch {
+    // 저장소를 못 쓰면 다른 탭도 보관하지 못한다.
+  }
   return fresh;
+}
+
+/**
+ * 다른 탭에서 로그아웃하면(forgetAccount 의 신호) 이 탭도 보관을 멈추고 그 관리자의 보관본을 다시 지운다(그 사이 이 탭이 남긴 것까지).
+ * onStop 은 이 탭 화면을 바꾸는 데 쓴다. 해제 함수를 돌려준다.
+ */
+export function watchOtherTabLogout(onStop: () => void): () => void {
+  const onStorage = (e: StorageEvent) => {
+    if (e.key !== LOGOUT_KEY || !e.newValue) return;
+    const adminId = e.newValue.slice(0, e.newValue.lastIndexOf(':'));
+    stopped = true;
+    if (adminId) for (const key of keysOf(adminId)) clearDraft(key);
+    onStop();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => window.removeEventListener('storage', onStorage);
 }
 
 /** 마지막 자동 보관에서 KEEP_DAYS 일이 지난 보관본(모든 관리자) · 읽을 수 없는 보관본을 지운다. 지운 수를 돌려준다. */
@@ -161,6 +211,27 @@ export function purgeExpired(now = Date.now()): number {
     n += 1;
   }
   return n;
+}
+
+/** 로그인 화면에서 지운 건수를 이 탭에 적어 둔다(로그인 뒤 첫 관리자 화면이 알린다) */
+export function notePurged(n: number): void {
+  if (!n) return;
+  try {
+    window.sessionStorage.setItem(PURGED_KEY, String(n + takePurged()));
+  } catch {
+    // 알리지 못할 뿐이다.
+  }
+}
+
+/** 적어 둔 지운 건수를 꺼낸다(꺼내면 지운다) */
+export function takePurged(): number {
+  try {
+    const n = Number(window.sessionStorage.getItem(PURGED_KEY) ?? 0);
+    window.sessionStorage.removeItem(PURGED_KEY);
+    return Number.isInteger(n) && n > 0 ? n : 0;
+  } catch {
+    return 0;
+  }
 }
 
 type ServerRow = Record<string, unknown>;

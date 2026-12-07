@@ -6,6 +6,7 @@
  *   1) 금지 문구 — 배포 검사와 같은 목록(src/lib/content-rules.ts)
  *   2) 개인정보 모양 — 전화번호(센터 대표 전화는 허용) · 이메일 주소 · 주민번호
  *      (품질 채점 scripts/quality/post-score.mjs P2 · facts.mjs 의 전화번호 모양과 같은 정규식)
+ *      1·2와 대괄호는 폭 없는 글자 등 보이지 않는 글자를 지운 글자로 찾는다(src/lib/text-guard.ts stripHidden, 2026-12-07 재채점 N6).
  *   3) 보이지 않는 글자 — 글자 방향 제어 문자, 보이지 않는 글자만 든 줄(src/lib/text-guard.ts, 틀 자료 검증과 같은 함수).
  *      걸릴 때만 목록에 줄이 생긴다(평소 목록은 1·2·대괄호 세 줄 그대로).
  * 확인 받는 것(막지 않음):
@@ -19,7 +20,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { findBanned } from '../content-rules.ts';
 import { isTemplateCode, templateTexts } from '../post-template.ts';
 import { emailPattern, phoneKey, phonePattern, rrnPattern } from '../privacy-patterns.ts';
-import { hiddenTextHits } from '../text-guard.ts';
+import { hiddenTextHits, stripHidden } from '../text-guard.ts';
 import { h } from './dom.ts';
 
 export type CheckKind = 'banned' | 'privacy' | 'hidden' | 'placeholder';
@@ -134,10 +135,13 @@ export interface CheckOptions {
 export function publishCheck(fields: CheckField[], options: CheckOptions = {}): CheckHit[] {
   const allow = new Set(options.allowPhones ?? []);
   const hits: CheckHit[] = [];
-  for (const { label, text } of fields) {
-    if (!text) continue;
-    const add = (kind: CheckKind, index: number, raw: string, match: string, why: string) =>
-      hits.push({ kind, field: label, sentence: sentenceAt(text, index, raw.length), match, why });
+  for (const { label, text: raw } of fields) {
+    if (!raw) continue;
+    // 금지 문구 · 개인정보 모양 · 대괄호는 보이지 않는 글자(폭 없는 글자 등)를 지운 글자로 찾는다 — 010(U+200B)-1234-5678 이
+    // 빠져나가지 않게(2026-12-07 재채점 N6, 지우는 규칙은 text-guard.ts stripHidden). 보이지 않는 글자 자체는 원래 글자로 본다.
+    const text = stripHidden(raw);
+    const add = (kind: CheckKind, index: number, len: string, match: string, why: string, from = text) =>
+      hits.push({ kind, field: label, sentence: sentenceAt(from, index, len.length), match, why });
 
     for (const b of findBanned(text)) add('banned', b.index, b.match, b.match, shortWhy(b.why));
 
@@ -156,7 +160,7 @@ export function publishCheck(fields: CheckField[], options: CheckOptions = {}): 
       add('privacy', m.index, m[0], m[0], '전화번호 모양입니다. 센터 대표 전화 밖의 번호는 공개하지 않습니다.');
     }
 
-    for (const x of hiddenTextHits(text)) add('hidden', x.index, ' ', x.match, x.why);
+    for (const x of hiddenTextHits(raw)) add('hidden', x.index, ' ', x.match, x.why, raw);
 
     for (const m of text.matchAll(PLACEHOLDER_RE)) {
       if (IMAGE_REF_RE.test(m[0])) continue;

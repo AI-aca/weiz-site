@@ -399,4 +399,86 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     await page.getByText('신청이 있는 설명회·간담회는 지울 수 없습니다. 내리기를 쓰세요.').waitFor();
     assert.equal(t.posts.length, 1);
   });
+
+  // ── 재채점 재작업 #67(owner-fix.e2e.mjs N1 · N4 · N6)이 설명회·간담회 틀에서도 그대로 되는지 ─────────────
+  const DRAFT = 'weiz.admin.draft';
+  const draftKeys = (page) => page.evaluate((p) => Object.keys(localStorage).filter((k) => k.startsWith(p)).sort(), DRAFT);
+  const waitStored = (page) => page.locator('[data-autosave]', { hasText: '이 기기에 자동 보관' }).first().waitFor();
+
+  await scenario('설명회 #67 N1: 원장님이 확인 대기 짝을 고치다 새로 고침 → 보관본을 지우지 않고 이어 쓰기(일정 칸까지) → [고쳐서 공개]에 이어 쓴 값', async () => {
+    const page = await newPage(390);
+    const t = pair('pending');
+    const log = await mock(page, ref, { admin: OWNER, tables: t });
+    await page.goto(`${base}/admin/write/?id=801&from=review`);
+    await page.locator('[data-write-step="info"]').waitFor();
+    await page.locator('[data-field="ev_target"]').fill('초5~중2 학부모');
+    await page.locator('[data-topic] input').first().fill('가짜 시험 새로 고침 전 내용');
+    await waitStored(page);
+    assert.deepEqual(await draftKeys(page), [`${DRAFT}:${OWNER.id}:notice:801`]);
+    await page.reload();
+    await page.locator('[data-write-step="info"]').waitFor();
+    await page.locator('[data-resume]').waitFor();
+    assert.equal(await page.locator('[data-field="ev_target"]').inputValue(), '초5~중2 학부모', '새로 고침 뒤 일정 칸을 잃었습니다');
+    assert.equal(await page.locator('[data-topic] input').first().inputValue(), '가짜 시험 새로 고침 전 내용');
+    assert.deepEqual(await draftKeys(page), [`${DRAFT}:${OWNER.id}:notice:801`], '새로 고침 뒤 보관본이 지워졌습니다');
+    await next(page);
+    await page.locator('[data-write-step="preview"]').waitFor();
+    await next(page);
+    await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor();
+    await page.locator('[data-post-actions] [data-action="fix-publish"]').click();
+    await page.waitForURL(/\/admin\/review\/$/);
+    assert.equal(t.events[0].target, '초5~중2 학부모');
+    assert.deepEqual(t.posts[0].template_data.topics, ['가짜 시험 새로 고침 전 내용']);
+    assert.equal(rpcs(log, 'event_notice_set_status').at(-1).body.p_action, 'publish');
+    assert.deepEqual(await draftKeys(page), [], '공개 뒤 보관본이 남았습니다');
+  });
+
+  await scenario('설명회 #67 N4: 새 설명회를 쓰다 다른 탭에서 로그아웃 → 이 탭도 보관을 멈추고 평문(일정 칸 포함)이 남지 않음', async () => {
+    const a = await newPage(1440);
+    await mock(a, ref, { admin: MANAGER, tables: { posts: [], events: [] } });
+    await a.goto(`${base}/admin/write/?from=notice`);
+    await a.locator('[data-template="event_notice"]').click();
+    await next(a);
+    await fillEvent(a, { title: '가짜 시험 탭A 설명회', at: '2099-05-15T10:30', location: '가짜 시험 탭A 강당', target: '김가짜 학생 학부모' });
+    await waitStored(a);
+    const b = await a.context().newPage();
+    b.on('dialog', (d) => d.accept());
+    await mock(b, ref, { admin: MANAGER, tables: { posts: [], events: [] } });
+    await b.goto(`${base}/admin/notices/`);
+    await b.locator('[data-admin-logout]').click();
+    await b.waitForURL(/\/admin\/login\/$/);
+    await a.getByText('다른 탭에서 로그아웃했습니다').waitFor();
+    // 숨은 일정 칸에 더 써도 보관하지 않는다
+    await a.locator('[data-field="ev_location"]').evaluate((el) => {
+      el.value = '가짜 시험 로그아웃 뒤 탭A 장소';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await a.waitForTimeout(900);
+    assert.deepEqual(await draftKeys(b), [], '로그아웃 뒤 이 탭이 다시 보관했습니다');
+    await a.close({ runBeforeUnload: true });
+    await b.waitForTimeout(300);
+    assert.deepEqual(await draftKeys(b), [], '탭을 닫을 때 다시 보관했습니다');
+    assert.doesNotMatch(await b.evaluate(() => JSON.stringify(localStorage)), /탭A|김가짜/, '평문이 남았습니다');
+  });
+
+  await scenario('설명회 #67 N6: 일정 장소 · 대상의 폭 없는 글자(010(U+200B)-2345-6789 · a(U+200B)@b.com)도 확인 요청 자동 검사에 걸림', async () => {
+    const ZW = String.fromCharCode(0x200b);
+    const page = await newPage(390);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], events: [] } });
+    await page.goto(`${base}/admin/write/?from=notice`);
+    await page.locator('[data-template="event_notice"]').click();
+    await next(page);
+    await fillEvent(page, { title: '가짜 시험 폭 없는 글자', at: '2099-05-15T10:30', location: `가짜 시험 강당 010${ZW}-2345-6789`, target: `문의 a${ZW}@b.com` });
+    await page.locator('[data-write-step="info"] textarea[data-field="body"]').fill('가짜 시험 안내 문장입니다.');
+    await next(page);
+    await page.locator('[data-write-step="preview"]').waitFor();
+    await next(page);
+    await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor();
+    assert.equal(await page.locator('[data-check-kind="privacy"]').getAttribute('data-state'), 'bad');
+    assert.equal(await page.locator('[data-check-kind="privacy"] [data-check-hit]').count(), 2);
+    assert.match(await page.locator('[data-check-kind="privacy"]').innerText(), /장소/);
+    await page.locator('[data-post-actions] button', { hasText: '확인 요청' }).click();
+    await page.getByText('자동 검사에 걸려 확인 요청하지 않았습니다', { exact: false }).waitFor();
+    assert.equal(rpcs(log, 'event_notice_create').length, 0, '걸린 설명회를 요청했습니다');
+  });
 }
