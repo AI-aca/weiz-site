@@ -9,7 +9,7 @@
 --
 -- 실행 대상: **review-flow.sql 까지 적용되고 event-notice.sql 은 아직 적용하지 않은 DB**(이 파일이 묶음 본문을 거래 안에서 적용한다).
 --   event-notice.sql 이 이미 적용된 DB(2026-12-07 이후 운영 DB)에서는 첫 제약 추가 문장이 "이미 있음" 오류로 멈춘다 — 아무것도 바뀌지 않는다.
---   시험은 5F-2(정원 회수)까지 넣은 최종 상태로 한다(617·618번이 정원 비공개를 확인). 운영 DB 에는 5F-2 가 아직 미적용이다.
+--   시험은 5F-2(정원 회수)까지 넣은 최종 상태로 한다(617·618번이 정원 비공개를 확인). 운영 DB 에도 5F-2 가 적용됐다(2026-12-07).
 -- 실행: SQL Editor 에 붙여넣고 Run, 또는
 --   npx --no-install supabase db query --remote=<project-ref> --yes -f supabase/tests/event-notice-test.sql
 --   (이 CLI 는 여러 문장을 한 거래로 보내고 마지막 문장 결과만 돌려준다 — 그래서 결과를 예외 문구로 받는다)
