@@ -109,6 +109,12 @@ const cases = [
   { tool: 'rules', rule: 'posts-select-star', expect: 'fail', file: 'src/components/posts/K.ts', code: "sb.from('posts').select(' *, centers(name)')" },
   { tool: 'rules', rule: 'posts-select-star', expect: 'pass', file: 'src/lib/posts-data.ts', code: "sb.from('posts').select(POST_COLUMNS).eq('status', 'published'); sb.from('posts').select('id,title'); sb.from('events').select('*');" },
   { tool: 'rules', rule: 'posts-select-star', expect: 'pass', file: 'src/lib/admin/screens/posts.ts', code: "ctx.supabase.from('posts').select('*').eq('id', id);" },
+  // ── 방문자 코드의 events 전체 칸 읽기 금지(event-notice 묶음 5F) ──
+  { tool: 'rules', rule: 'events-select-star', expect: 'fail', file: 'src/components/hub/hub-data.ts', code: "const r = await sb.from('events').select('*').eq('is_visible', true);" },
+  { tool: 'rules', rule: 'events-select-star', expect: 'fail', file: 'src/lib/booking.ts', code: "const r = await client\n  .from(\"events\")\n  .select()\n  .limit(20);" },
+  { tool: 'rules', rule: 'events-select-star', expect: 'fail', file: 'src/pages/events/K.astro', code: "---\nconst r = await sb.from('events').select('*, centers(name)');\n---" },
+  { tool: 'rules', rule: 'events-select-star', expect: 'pass', file: 'src/components/hub/hub-data.ts', code: "sb.from('events').select(EVENT_COLUMNS).eq('is_visible', true); sb.from('events').select('id,title,event_at,center_id'); sb.from('posts').select('*');" },
+  { tool: 'rules', rule: 'events-select-star', expect: 'pass', file: 'src/lib/admin/screens/dashboard.ts', code: "ctx.supabase.from('events').select('*').eq('id', id);" },
 ];
 
 const eslint = new ESLint({ cwd: ROOT });
