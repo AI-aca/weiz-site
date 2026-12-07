@@ -116,7 +116,7 @@ export function renderResults(v: ResultsView): string {
 
   const totals = groups
     .map((c) => {
-      const name = c.short === c.label ? esc(c.label) : `<span class="res-tot__kl">${esc(c.label)}</span><span class="res-tot__ks" aria-hidden="true">${esc(c.short)}</span>`;
+      const name = c.short === c.label ? esc(c.label) : `<span class="res-tot__kl">${esc(c.label)}</span><span class="res-tot__ks">${esc(c.short)}</span>`;
       return `<div><dt>${name}</dt><dd><span class="res-tot__v">${c.count}</span><span class="res-tot__u">${c.unit}</span></dd></div>`;
     })
     .join('');

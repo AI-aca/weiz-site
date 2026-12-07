@@ -268,13 +268,9 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     white-space: nowrap;
   }
 
+  /* 휴대폰은 짧은 이름, 넓은 화면은 긴 이름(보이는 쪽만 화면 읽기도 읽는다) */
   .res :global(.res-tot__kl) {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
+    display: none;
   }
 
   .res :global(.res-tot dd) {
@@ -535,11 +531,7 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     }
 
     .res :global(.res-tot__kl) {
-      position: static;
-      width: auto;
-      height: auto;
-      overflow: visible;
-      clip: auto;
+      display: inline;
     }
 
     .res :global(.res-tot__v) {
