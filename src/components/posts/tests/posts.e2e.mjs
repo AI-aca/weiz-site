@@ -1059,6 +1059,31 @@ test('설명회·간담회 안내 글: 다시 읽기 실패(네트워크 · 500)
   }
 });
 
+// 가짜 통합 일정 234: 신청 마감 칸 없음(시작 시각까지) · 시작 2099-07-10 14:00(한국) · 끝 16:00
+test('통합 안내 글 /notices/234/: 다시 읽기 실패(네트워크 · 500)면 빌드 때 일정으로 지금 시각에 다시 판정(채점 stage5-rework F)', async () => {
+  for (const events of ['abort', '500']) {
+    for (const [time, state] of [
+      ['2099-07-01T00:00:00Z', 'open'],
+      ['2099-07-10T06:00:00Z', 'closed'],
+      ['2099-07-11T00:00:00Z', 'past'],
+    ]) {
+      const { page, errors, context } = await openEv('/notices/234/', { time, events });
+      await evReady(page, 45_000);
+      const m = await evMetrics(page);
+      const label = `234 ${events} ${time}`;
+      assert.equal(m.state, state, label);
+      assert.equal(m.btnHref !== null, state === 'open', `${label}: 참석 예약 단추`);
+      assert.equal(m.endHref === '/events/', state !== 'open', `${label}: 아래 칸`);
+      assert.equal(m.ended, state === 'past', `${label}: 끝남 표시`);
+      assert.ok(!/공개 끝남/.test(m.stateText ?? ''), `${label}: 실패를 공개 끝남으로 보지 않는다`);
+      assert.equal(m.scroll, 0, `${label}: 가로 넘침`);
+      assert.deepEqual(errors, [], label);
+      if (events === 'abort' && state === 'open') await page.screenshot({ path: path.join(SHOTS, 'event-234-fail-open-360.png'), fullPage: true });
+      await context.close();
+    }
+  }
+});
+
 test('설명회·간담회 안내 글: 일정 다시 읽기는 첫 그리기 뒤(supabase 조각 · events 조회가 FCP 전에 시작하지 않음, 채점 stage5 재작업 0)', async () => {
   for (const p of ['/songdo/notices/231/', '/notices/234/', `/events/${EV_OPEN}/`]) {
     const { page, context } = await openEv(p);

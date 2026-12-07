@@ -672,6 +672,45 @@ test('소식지 CSS: 글자 칸은 글 글꼴 조각을 먼저 쓴다(var(--f-bo
   assert.deepEqual(bare, [], '소식지 규칙의 font-family 는 \'WEIZ Post Title\' 또는 \'WEIZ Post Text\' 로 시작한다');
 });
 
+test('글 · 설명회 상세 글꼴 이름은 디자인 채점 D2 허용 목록 안 — 굵기는 face 로 나눈다(채점 stage5-rework A)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+  // 허용 목록은 채점 도구에서 읽는다(여기에 따로 적지 않는다)
+  const list = /const ALLOWED_FONTS = new Set\(\[([^\]]*)\]\)/.exec(read('../../../scripts/quality/score.mjs'))?.[1] ?? '';
+  const allowed = new Set([...list.matchAll(/'([^']+)'/g)].map((m) => m[1]));
+  assert.ok(allowed.has('WEIZ Post Title') && allowed.has('WEIZ Post Text'), [...allowed].join(', '));
+  const { TITLE_FAMILY, TEXT_FAMILY } = await import('../post-fonts.ts');
+  assert.ok(allowed.has(TITLE_FAMILY) && allowed.has(TEXT_FAMILY));
+  for (const rel of ['../../components/posts/PostArticle.astro', '../../components/hub/EventDetail.astro', '../../components/posts/PostFonts.astro', '../../components/hub/EventFonts.astro']) {
+    const src = read(rel);
+    const names = [...src.matchAll(/'(WEIZ [^']+)'/g)].map((m) => m[1]);
+    const bad = names.filter((n) => !allowed.has(n));
+    assert.deepEqual(bad, [], `${rel}: 허용 목록 밖 글꼴 이름`);
+  }
+});
+
+test('글 글꼴 굵기: 표 머리 · 줄 머리(휴대폰 600) · 예약 상자 제목 · 버튼(600)은 제목 글꼴 글자에 든다 · 일시는 19px · 600(채점 stage5-rework B · H)', async () => {
+  const { postGlyphs } = await import('../post-fonts.ts');
+  const g = postGlyphs({ title: '제목', body: '| 칸머리 | 둘째머리 |\n| --- | --- |\n| 줄머리 | 칸값 |', images: [], attachments: [] });
+  for (const word of ['칸머리', '둘째머리', '줄머리']) assert.ok(g.title.includes(word), `제목 글꼴: ${word}`);
+  assert.ok(!g.title.includes('칸값'), '보통 칸은 본문 글꼴만');
+  const c = postGlyphs({ title: '제목', body: '', images: [], attachments: [], template: 'class_open', template_data: { classes: [{ ...CLASS, name: '반이름글자' }] } });
+  assert.ok(c.title.includes('반이름글자'), '반 이름(굵게)은 제목 글꼴');
+  for (const word of ['진단', '예약']) assert.ok(c.title.includes(word), `예약 상자 제목 · 버튼: ${word}`);
+  const { readFileSync } = await import('node:fs');
+  const css = readFileSync(new URL('../../components/posts/PostArticle.astro', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const rule = (sel: string) => {
+    const at = css.indexOf(`.post-body :global(${sel}) {`);
+    assert.ok(at >= 0, sel);
+    return css.slice(at, css.indexOf('}', at));
+  };
+  for (const sel of ['.post-table thead th', '.post-table tbody th', '.post-table--classes tbody th strong', '.post-cta-box__t', '.post-cta-box__btn']) {
+    assert.match(rule(sel), /font-family: 'WEIZ Post Title'/, `${sel}: 600 은 Bold face`);
+  }
+  const when = rule('.post-ev__facts dd.post-ev__when');
+  for (const want of [/font-family: 'WEIZ Post Title'/, /font-size: 19px/, /font-weight: 600/]) assert.match(when, want);
+});
+
 // ── 2026-12-07 채점(docs/quality/2026-12-07-stage3bc.md) 재작업 ─────────────
 
 const ZW = '​​'; // 폭 0 공백만

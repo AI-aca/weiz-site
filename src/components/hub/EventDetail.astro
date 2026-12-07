@@ -169,8 +169,8 @@ const state = event ? eventState(event, Date.now()) : 'open';
 
 <style>
   /*
-   * 글꼴: 정적 상세(/events/{id}/)는 이 설명회 글자만 든 작은 글꼴(EventFonts.astro)을 먼저 쓴다 — 'WEIZ Event Title' 700 · 'WEIZ Event Text' 400 ·
-   * 'WEIZ Event Medium' 500. 조회 모드(/events/?id=)에는 그 글꼴이 없어 원래 글꼴로 그린다(모양 같음). 굵기마다 자리를 나눠 준다(한 이름에 한 굵기).
+   * 글꼴: 정적 상세(/events/{id}/)는 이 설명회 글자만 든 작은 글꼴(EventFonts.astro)을 먼저 쓴다 — 'WEIZ Post Title' 700 · 500,
+   * 'WEIZ Post Text' 400(이름은 디자인 채점 D2 허용 목록, 굵기는 face 로 나눔). 조회 모드(/events/?id=)에는 그 글꼴이 없어 원래 글꼴로 그린다(모양 같음).
    */
   .detail {
     padding-bottom: var(--section-y);
@@ -183,7 +183,7 @@ const state = event ? eventState(event, Date.now()) : 'open';
   .detail__notice a,
   .detail__actions :global(a),
   .detail__back {
-    font-family: 'WEIZ Event Text', var(--f-body);
+    font-family: 'WEIZ Post Text', var(--f-body);
   }
 
   .detail__owner {
@@ -193,7 +193,7 @@ const state = event ? eventState(event, Date.now()) : 'open';
 
   .detail__title {
     margin-top: 6px;
-    font-family: 'WEIZ Event Title', var(--f-display);
+    font-family: 'WEIZ Post Title', var(--f-display);
     font-weight: 600;
     font-size: var(--fs-h2);
     line-height: 1.35;
@@ -201,7 +201,7 @@ const state = event ? eventState(event, Date.now()) : 'open';
   }
 
   .detail__state {
-    font-family: 'WEIZ Event Medium', var(--f-body);
+    font-family: 'WEIZ Post Title', var(--f-body);
     margin-top: 8px;
     font-size: 14px;
     font-weight: 500;
