@@ -308,5 +308,61 @@ test('같은 센터 · 같은 달 소식지가 이미 있을 때: 다섯 상태 
   assert.match(existingText('pending', false), new RegExp(RULE_TEXT.pendingLocked));
   assert.match(existingText('published', false), new RegExp(RULE_TEXT.publishedLocked));
   assert.match(existingText('returned', false), /다시 확인 요청/);
-  assert.match(existingText('published', true), /그 글을 열어 고칩니다/);
+  // 4단계-다 채점 R3: 저절로 열지 않는다 — [그 소식지 열기]로 연다. 원장님 공개 소식지는 고친 뒤 [저장]
+  assert.match(existingText('published', true), /\[그 소식지 열기\]로 그 글을 열어 고친 뒤 \[저장\]합니다/);
+  assert.match(existingText('pending', true), /\[고쳐서 공개\]/);
+  for (const k of ['draft', 'returned', 'unpublished', 'pending', 'published'] as const) for (const o of [true, false]) assert.doesNotMatch(existingText(k, o), /새로 만들지 않고/);
+});
+
+import { nlPreviewData, nlProblemLine } from '../editor/newsletter.ts';
+import { templateGate, writeOpens } from '../template-gate.ts';
+
+test('틀 자료 관문(4단계-다 채점 R6): 소식지 · 반 목록 · 틀 없음, 달 대조', () => {
+  const good = { month: '2027-05', weeks: [], pay: null, holidays: [{ date: '2027-05-05', name: '어린이날', open: false }], events: [], cards: [] };
+  assert.deepEqual(templateGate({ template: 'newsletter', template_data: good, newsletter_month: '2027-05-01' }), { ok: true });
+  // 고르지 않은 공휴일 · 달 밖 일정(탐침 r6 의 자료)
+  const bad = { ...good, holidays: [{ date: '2027-05-05', name: '어린이날', open: null }], events: [{ start: '2027-06-20', end: '', kind: 'exam', title: '달 밖', target: '', note: '' }] };
+  const r = templateGate({ template: 'newsletter', template_data: bad, newsletter_month: '2027-05-01' });
+  assert.equal(r.ok, false);
+  if (!r.ok) {
+    assert.equal(r.kind, 'newsletter');
+    assert.match(r.message, /^소식지 자료를 고치세요: .* 외 1건$/);
+  }
+  // 글의 달과 자료의 달이 다르면 막음
+  assert.equal(templateGate({ template: 'newsletter', template_data: good, newsletter_month: '2027-06-01' }).ok, false);
+  // 자료가 없는 소식지도 막음
+  assert.equal(templateGate({ template: 'newsletter', template_data: null, newsletter_month: '2027-05-01' }).ok, false);
+  assert.equal(templateGate({ template: 'class_open', template_data: { classes: [] } }).ok, false);
+  assert.deepEqual(templateGate({ template: 'general_notice', template_data: null }), { ok: true });
+  assert.deepEqual(templateGate({ template: null, template_data: null }), { ok: true });
+});
+
+test('어느 화면이 여는가(writeOpens): 원장님은 모든 상태의 소식지를 글 만들기 화면에서, 운영실 공개 글은 글쓰기 화면(내리기만)', () => {
+  const nl = (status: string) => ({ template: 'newsletter', status });
+  assert.equal(writeOpens(nl('published'), true), true);
+  assert.equal(writeOpens(nl('pending'), true), true);
+  assert.equal(writeOpens(nl('draft'), true), true);
+  assert.equal(writeOpens(nl('published'), false), false);
+  assert.equal(writeOpens(nl('pending'), false), true);
+  assert.equal(writeOpens(nl('draft'), false), true);
+  assert.equal(writeOpens({ template: 'class_open', status: 'published' }, true), false);
+  assert.equal(writeOpens({ template: 'class_open', status: 'pending' }, true), false);
+  assert.equal(writeOpens({ template: null, status: 'draft' }, true), false);
+});
+
+test('소식지 문제 줄(R4): 일정은 날짜 · 내용으로, 미리보기 자료(R7)는 고르지 않은 공휴일을 뺀다', () => {
+  const n = emptyNl('2027-05');
+  n.events = [
+    { start: '2027-05-28', end: '', kind: 'exam', title: '늦은', target: '', note: '' },
+    { start: '2027-05-03', end: '', kind: 'event', title: '', target: '', note: '' },
+    { start: '', end: '', kind: 'event', title: '날짜 없음', target: '', note: '' },
+  ];
+  assert.equal(nlProblemLine({ row: 2, item: '일정', field: '내용', message: '비어 있습니다.' }, n), '5월 3일(월) 일정 · 내용: 비어 있습니다.');
+  assert.equal(nlProblemLine({ row: 1, item: '일정', field: '종류', message: 'x' }, n), '5월 28일(금) 일정 "늦은" · 종류: x');
+  assert.equal(nlProblemLine({ row: 3, item: '일정', field: '시작일', message: '비어 있습니다.' }, n), '날짜 없는 일정 "날짜 없음" · 시작일: 비어 있습니다.');
+  assert.equal(nlProblemLine({ row: 1, item: '주차', field: '시작일', message: 'x' }, n), '1번째 주차 · 시작일: x');
+  const data = { month: '2027-05', holidays: [{ date: '2027-05-01', name: '노동절', open: null }, { date: '2027-05-05', name: '어린이날', open: false }] };
+  assert.deepEqual(nlPreviewData(data)?.holidays, [{ date: '2027-05-05', name: '어린이날', open: false }]);
+  assert.equal(data.holidays.length, 2, '원래 자료를 바꾸지 않음');
+  assert.equal(nlPreviewData(null), null);
 });

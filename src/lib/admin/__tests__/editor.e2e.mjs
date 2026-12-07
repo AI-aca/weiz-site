@@ -56,9 +56,9 @@ async function main() {
   const big = await photo();
   const server = await startPreview(PORT);
   const browser = await chromium.launch();
-  const newPage = async (width, { height = 844, init, onDialog } = {}) => {
+  const newPage = async (width, { height = 844, init, onDialog, tz } = {}) => {
     const mobile = width < 1024;
-    const context = await browser.newContext({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile, locale: 'ko-KR' });
+    const context = await browser.newContext({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile, locale: 'ko-KR', ...(tz ? { timezoneId: tz } : {}) });
     const page = await context.newPage();
     if (init) await page.addInitScript(init);
     page.on('pageerror', (e) => console.error(`  [pageerror] ${e.message}`));

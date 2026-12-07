@@ -9,7 +9,8 @@
  * - 넓은 화면(1024px 이상)은 시안처럼 달력 칸을 눌러 그 날의 일정을 넣는 칸이 함께 보인다. 휴대폰은 "날짜 고르기 + 내용" 목록.
  * - 달을 바꾸면 이미 넣은 날짜 가운데 새 달 밖이 되는 것을 알리고 확인받는다. 지우지 않고 남겨 두며(맞지 않는 곳에 보임),
  *   [달 밖 항목 모두 빼기]로 한 번에 뺄 수 있다.
- * - 넣은 글자를 고쳐 쓰지 않는다(앞뒤 빈칸만 뺀다). 맞지 않는 곳은 아래 목록에 "3번째 일정 · 내용: …" 처럼 보인다.
+ * - 넣은 글자를 고쳐 쓰지 않는다(앞뒤 빈칸만 뺀다). 맞지 않는 곳은 아래 목록에 보인다. 일정은 화면이 날짜순이므로 번호가 아니라
+ *   "5월 20일(목) 일정 "단원 평가" · 내용: …" 처럼 날짜 · 내용으로 부른다(nlProblemLine).
  * 순수 함수(nlFrom · nlData · fillHolidays · outsideMonth · dropOutside · monthOptions · eventOrder)는 editor.test.ts 가 시험한다.
  * data-nl-* 속성으로 시험한다(__tests__/write.e2e.mjs).
  */
@@ -29,7 +30,7 @@ import {
   type NlProblem,
   type NlTable,
 } from '../../post-newsletter.ts';
-import { problemLine } from '../../post-template.ts';
+import { problemLine, type TemplateProblem } from '../../post-template.ts';
 import { h, uid } from '../dom.ts';
 import { RULE_TEXT, STATUS_LABEL, everPublished, returnReason, statusOf } from '../review.ts';
 import { emptyTable, tableGrid, type TableLimits } from './table.ts';
@@ -223,6 +224,28 @@ export function eventOrder(events: readonly NlEventIn[]): number[] {
     .map((x) => x.i);
 }
 
+/**
+ * 문제 한 줄(화면에 보이는 대로): 일정은 넣은 순서 번호 대신 날짜 · 내용으로 부른다(목록이 날짜순이라 "3번째"가 화면의 첫 카드일 수 있다).
+ * 그 밖(주차 · 공휴일 · 소식 카드 — 화면 순서와 번호가 같다)은 problemLine 그대로.
+ */
+export function nlProblemLine(p: TemplateProblem, n: NlInput): string {
+  if (p.item !== '일정' || !p.row) return problemLine(p);
+  const e = n.events[p.row - 1];
+  if (!e) return problemLine(p);
+  const title = e.title.trim();
+  const name = `${e.start.trim() && dayLabel(e.start) ? dayLabel(e.start) : '날짜 없는'} 일정${title ? ` "${title}"` : ''}`;
+  return [name, p.field].filter(Boolean).join(' · ') + `: ${p.message}`;
+}
+
+/**
+ * 미리보기에 그릴 자료: 정상수업 · 휴원을 고르지 않은 공휴일을 뺀다. 고르지 않은 날을 방문자 화면처럼 휴원(또는 정상수업)으로
+ * 지어 보이지 않으려는 것. 저장 · 확인 요청은 이 자료를 쓰지 않는다(고르기 전에는 확인 요청 · 공개가 막힌다).
+ */
+export function nlPreviewData(data: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (!data || !Array.isArray(data.holidays)) return data;
+  return { ...data, holidays: data.holidays.filter((x) => x && typeof x === 'object' && typeof (x as { open?: unknown }).open === 'boolean') };
+}
+
 /** 같은 센터 · 같은 달 소식지가 이미 있을 때 그 글의 상태(임시저장을 돌려보냄 · 내린 글로 더 나눈다) */
 export type ExistingKind = 'draft' | 'returned' | 'unpublished' | 'pending' | 'published';
 
@@ -241,12 +264,16 @@ export function existingKind(r: Record<string, unknown>): ExistingKind {
   return everPublished(r) ? 'unpublished' : 'draft';
 }
 
-/** 이미 있는 소식지 안내 — 지금 규칙(supabase/review-flow.sql) 그대로: 운영실은 확인 대기면 요청 취소 뒤, 공개면 내리기만 */
+/**
+ * 이미 있는 소식지 안내 — 지금 규칙(supabase/review-flow.sql) 그대로: 운영실은 확인 대기면 요청 취소 뒤, 공개면 내리기만.
+ * 이 화면은 그 글을 저절로 열지 않는다. 안내 상자의 [그 소식지 열기]를 눌러 연다(글 만들기 화면 — 원장님은 확인 대기 · 공개 소식지도 자료를 고친다).
+ */
 export function existingText(kind: ExistingKind, isOwner: boolean): string {
-  if (kind === 'pending') return isOwner ? '새로 만들지 않고 그 글을 열어 확인합니다.' : `새로 만들 수 없습니다. ${RULE_TEXT.pendingLocked}`;
-  if (kind === 'published') return isOwner ? '새로 만들지 않고 그 글을 열어 고칩니다.' : `새로 만들 수 없습니다. ${RULE_TEXT.publishedLocked}`;
-  if (kind === 'returned') return '새로 만들지 않고 그 글을 열어 고친 뒤 다시 확인 요청합니다.';
-  return '새로 만들지 않고 그 글을 열어 이어서 고칩니다.';
+  const open = '새로 만들 수 없습니다. [그 소식지 열기]로 그 글을 열어';
+  if (kind === 'pending') return isOwner ? `${open} 고친 뒤 [고쳐서 공개]합니다.` : `새로 만들 수 없습니다. ${RULE_TEXT.pendingLocked}`;
+  if (kind === 'published') return isOwner ? `${open} 고친 뒤 [저장]합니다.` : `새로 만들 수 없습니다. ${RULE_TEXT.publishedLocked}`;
+  if (kind === 'returned') return `${open} 고친 뒤 다시 확인 요청합니다.`;
+  return `${open} 이어서 고칩니다.`;
 }
 
 /** 소식 카드 표 한도(post-newsletter.ts NL_LIMITS 와 같게, 칸은 1개부터) */
@@ -580,9 +607,9 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
     return h(
       'li',
       { class: 'adm-card adm-nl-evcard', 'data-nl-event': String(i + 1) },
-      h('p', { class: 'adm-badges' }, tag(e.kind)),
+      // 일정이 많아도 목록이 길어지지 않게 한 장을 낮게: 종류 · 날짜 한 줄, 내용 한 줄, [고치기]는 오른쪽
+      h('p', { class: 'adm-nl-evcard__meta' }, tag(e.kind), h('span', { class: 'adm-card__meta' }, meta)),
       h('p', { class: 'adm-card__title' }, e.title.trim() || '(내용 없음)'),
-      h('p', { class: 'adm-card__meta' }, meta),
       h(
         'div',
         { class: 'adm-card__actions' },
@@ -807,7 +834,8 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
   };
   function itemsOn(d: number): [string, string][] {
     const out: [string, string][] = [];
-    for (const x of n.holidays) if (dnum(x.date) === d) out.push([x.open === true ? 'open' : x.open === false ? 'closed' : 'open', `${x.name}${x.open === true ? ' 정상수업' : x.open === false ? ' 휴원' : ''}`]);
+    // 정상수업 · 휴원을 고르지 않은 공휴일은 어느 쪽 표시도 하지 않는다(점선 표시 + "고르기 전")
+    for (const x of n.holidays) if (dnum(x.date) === d) out.push([x.open === true ? 'open' : x.open === false ? 'closed' : 'unset', `${x.name}${x.open === true ? ' 정상수업' : x.open === false ? ' 휴원' : ' · 고르기 전'}`]);
     for (const i of eventOrder(n.events)) {
       const e = n.events[i];
       const a = dnum(e.start);
@@ -986,7 +1014,7 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
     if (wk) {
       // 주차 겹침 · 달 밖 · 순서는 넣는 즉시 알린다(빈 칸은 저장 · 다음을 누를 때)
       const list = all.filter((p) => p.item === '주차' && !p.message.startsWith('비어'));
-      wk.replaceChildren(...(list.length ? [h('ul', { class: 'adm-nl-alert' }, list.map((p) => h('li', { 'data-nl-week-problem': '' }, problemLine(p))))] : []));
+      wk.replaceChildren(...(list.length ? [h('ul', { class: 'adm-nl-alert' }, list.map((p) => h('li', { 'data-nl-week-problem': '' }, nlProblemLine(p, n))))] : []));
     }
     // 달 밖 상자
     const out = n.month ? outsideMonth(n, n.month) : null;
@@ -1024,7 +1052,7 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
     problemsBox.dataset.state = 'bad';
     problemsBox.replaceChildren(
       h('p', { class: 'adm-class-problems__t' }, `소식지 자료에서 맞지 않는 곳 ${all.length}건 — 고치기 전에는 확인 요청 · 공개할 수 없습니다(임시저장은 됩니다).`),
-      h('ul', {}, all.map((p) => h('li', { 'data-nl-problem': '' }, problemLine(p)))),
+      h('ul', {}, all.map((p) => h('li', { 'data-nl-problem': '' }, nlProblemLine(p, n)))),
     );
   }
 

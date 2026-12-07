@@ -32,10 +32,12 @@ import {
   templateReady,
   validateTemplate,
   type TemplateCode,
+  type TemplateProblem,
 } from '../../post-template';
 import { eulReul } from '../../josa';
 import { classPanel, type ClassPanel } from '../editor/classes';
-import { EXISTING_LABEL, NL_TEXT, existingKind, existingText, monthLabel, newsletterPanel, nlFrom, type NewsletterPanel } from '../editor/newsletter';
+import { EXISTING_LABEL, NL_TEXT, existingKind, existingText, monthLabel, newsletterPanel, nlFrom, nlPreviewData, nlProblemLine, type NewsletterPanel } from '../editor/newsletter';
+import { templateGate, writeOpens } from '../template-gate';
 import { clearDraft, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { BODY_HELP, bodyField } from '../editor/body-field';
 import { autoStore, cleanupMedia, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
@@ -143,10 +145,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       return;
     }
     row = data as Row;
-    const st = statusOf(row);
     // 틀 없는 글 · 공개 글 · 원장님이 여는 확인 대기 글은 글쓰기 화면(고쳐서 공개 · 돌려보내기 · 내리기)이 맡는다.
     // 준비 중 틀(post-template.ts templateReady)의 글도 글쓰기 화면으로 — 거기서는 저장 · 확인 요청 · 공개 버튼이 없다.
-    if (!isTemplateCode(row.template) || !templateReady(row.template) || st === 'published' || (st === 'pending' && isOwner)) {
+    // 다만 소식지는 원장님이면 상태와 관계없이 여기서 연다(자료 입력 칸이 여기에만 있다 — template-gate.ts writeOpens).
+    if (!writeOpens(row, isOwner) || !templateReady(row.template)) {
       location.replace(`${LIST_HREF[row.type as PostType] ?? LIST_HREF.notice}#edit-${row.id}`);
       return;
     }
@@ -168,7 +170,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   });
   const fromDraft = (d: Draft): WState => ({
     template: d.template ?? null,
-    center_id: d.fields.center_id,
+    // 운영실은 기기 보관본에 적힌 센터가 아니라 자기 센터(보관본을 고쳐도 화면이 다른 센터로 보이지 않게)
+    center_id: isOwner ? d.fields.center_id : ctx.admin.center_id,
     title: d.fields.title,
     category: d.fields.category,
     summary: d.fields.summary,
@@ -217,7 +220,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       else resume(d);
     }
   }
-  if (row && statusOf(row) === 'pending') step = 'request';
+  // 운영실의 확인 대기 글은 상태 안내(요청 취소)부터. 원장님이 여는 확인 대기 · 공개 소식지는 주요 정보부터 고친다.
+  if (row && statusOf(row) === 'pending' && !isOwner) step = 'request';
   markNav();
 
   let dirty = resumed !== null;
@@ -227,7 +231,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   let storeFailed = false;
   let stopStep: (() => void) | null = null;
   let afterRequest = false;
+  /** 이 화면을 열 때 이미 공개된 글이었는가(원장님 [저장] 뒤 안내 글자) */
+  const wasPublished = row !== null && statusOf(row) === 'published';
   const gate = confirmGate();
+  /** 원장님이 확인 대기 · 공개 소식지를 고치는 중(임시저장 없음 — 임시저장은 방문자 화면에서 내리는 것) */
+  const fixing = (): boolean => isOwner && row !== null && statusOf(row) !== 'draft';
+  /** 마지막 버튼: 공개 글은 [저장](공개 그대로), 확인 대기는 [고쳐서 공개] */
+  const fixLabel = (): string => (row && statusOf(row) === 'published' ? '저장' : ACTION_LABEL['fix-publish']);
 
   // ── 기기 보관
   function collect(): Draft {
@@ -257,7 +267,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     window.clearTimeout(timer);
     timer = undefined;
     if (!dirty || !state.template || conflict) return;
-    if (row && statusOf(row) !== 'draft') return;
+    if (row && statusOf(row) !== 'draft' && !fixing()) return;
     const d = collect();
     const keep = row ? shouldOffer(d, row) : true;
     const ok = keep ? saveDraft(keyNow(), d) : (clearDraft(keyNow()), false);
@@ -307,6 +317,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       template: state.template,
       template_data: tdata(),
     };
+  }
+  /** 미리보기에 그릴 글: 소식지는 정상수업 · 휴원을 고르지 않은 공휴일을 뺀다(방문자 화면이 어느 쪽으로도 지어내지 않게) */
+  function previewPost(): Post {
+    const p = current();
+    return isNl() ? { ...p, template_data: nlPreviewData((p.template_data ?? null) as Record<string, unknown> | null) } : p;
+  }
+  /** 정상수업 · 휴원을 고르지 않은 공휴일 수 */
+  function unsetHolidays(): number {
+    return isNl() && nl ? nl.value().holidays.filter((x) => x.open === null).length : 0;
   }
   /** 저장할 틀 자료: 반 목록 · 소식지 틀이면 그 자료, 자료 없는 틀이면 null */
   function tdata(): Record<string, unknown> | null {
@@ -386,7 +405,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   }
 
   /** 걸음을 넘기거나 저장하기 전 검사. final: 확인 요청 · 공개(동의 확인까지) */
-  function problems(final: boolean, draftOnly = false): Problem | null {
+  /** 같은 달 소식지가 있어 막을 때(위 안내 상자의 [그 소식지 열기]로 연다 — 이 화면은 저절로 열지 않는다) */
+  const EXISTS_TEXT = (month: string) => `${monthLabel(month)} 소식지가 이미 있습니다. 새로 만들 수 없습니다. 위의 [그 소식지 열기]로 그 글을 여세요.`;
+  /** 문제 한 줄: 소식지는 화면에 보이는 대로(일정은 날짜 · 내용으로) 부른다 */
+  const lineOf = (p: TemplateProblem): string => (isNl() && nl ? nlProblemLine(p, nl.value()) : problemLine(p));
+  function problems(final: boolean, draftOnly = false, forPreview = false): Problem | null {
     const type = typeOf();
     if (!state.template) return { message: '틀을 고르세요.', step: 'pick' };
     const soon = templateBlockText(state.template);
@@ -395,13 +418,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       const month = nlMonth();
       if (!state.center_id) return { message: '센터를 고르세요.', field: 'center_id', step: 'info' };
       if (!month) return { message: '달을 고르세요.', field: 'month', step: 'info' };
-      if (existing) return { message: `${monthLabel(month)} 소식지가 이미 있습니다. 새로 만들지 않고 그 글을 엽니다.`, field: 'month', step: 'info' };
+      if (existing) return { message: EXISTS_TEXT(month), field: 'month', step: 'info' };
       if (draftOnly) return null;
-      const check = validateTemplate({ template: state.template, template_data: tdata(), newsletter_month: `${month}-01` });
-      if (check.kind === 'newsletter' && !check.ok) {
-        const more = check.problems.length > 1 ? ` 외 ${check.problems.length - 1}건` : '';
-        return { message: `소식지 자료를 고치세요: ${problemLine(check.problems[0])}${more}`, field: 'newsletter', step: 'info' };
-      }
+      // 확인 요청 · 공개와 같은 관문(../template-gate.ts). 미리보기는 정상수업 · 휴원을 고르지 않은 공휴일만 남았으면 보인다(그 날은 미리보기에서 뺀다).
+      const data = tdata();
+      const gated = templateGate({ template: state.template, template_data: forPreview ? nlPreviewData(data) : data, newsletter_month: `${month}-01` }, lineOf);
+      if (!gated.ok) return { message: gated.message, field: 'newsletter', step: 'info' };
       return null;
     }
     if (!state.title.trim()) return { message: '제목을 입력하세요.', field: 'title', step: 'info' };
@@ -410,11 +432,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     if (draftOnly) return null;
     const def = TEMPLATES[state.template];
     if (def.data === 'none' && !state.body.trim()) return { message: '본문을 입력하세요.', field: 'body', step: 'info' };
-    const check = validateTemplate({ template: state.template, template_data: tdata() });
-    if (check.kind === 'class_open' && !check.ok) {
-      const more = check.problems.length > 1 ? ` 외 ${check.problems.length - 1}건` : '';
-      return { message: `반 목록을 고치세요: ${problemLine(check.problems[0])}${more}`, field: 'classes', step: 'info' };
-    }
+    const gated = templateGate({ template: state.template, template_data: tdata() });
+    if (!gated.ok) return { message: gated.message, field: 'classes', step: 'info' };
     if (final && needsConsent(state.category) && !state.consent) {
       return { message: `${ACTION_LABEL[isOwner ? 'publish' : 'request']}하려면 확인이 필요합니다: ${CONSENT_LABEL}`, field: 'consent_confirmed', step: 'info' };
     }
@@ -807,14 +826,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       if (classes) state.templateData = { ...classes.data() };
       if (photos?.busy()) return fail('사진을 올리는 중입니다. 다 올라간 뒤 다시 누르세요.');
       if (to === 'preview') {
-        const p = problems(false);
+        const p = problems(false, false, true);
         if (p) return showProblem(p);
       }
       go(to);
     };
     const buttons = [
       row ? null : btn('이전', 'prev', () => leave('pick')),
-      btn('임시저장', 'draft', () => void saveDraftToServer()),
+      fixing() ? null : btn('임시저장', 'draft', () => void saveDraftToServer()),
       btn('다음', 'next', () => leave('preview'), true),
     ].filter((b): b is HTMLButtonElement => b !== null);
     root.append(form);
@@ -867,14 +886,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     const leave = (to: StepKey) => {
       if (nl) state.templateData = nl.data();
       if (to === 'preview') {
-        const p = problems(false);
+        const p = problems(false, false, true);
         if (p) return showProblem(p);
       }
       go(to);
     };
     const buttons = [
       row ? null : btn('이전', 'prev', () => leave('pick')),
-      btn('임시저장', 'draft', () => void saveDraftToServer()),
+      fixing() ? null : btn('임시저장', 'draft', () => void saveDraftToServer()),
       btn('다음', 'next', () => leave('preview'), true),
     ].filter((b): b is HTMLButtonElement => b !== null);
     root.append(form);
@@ -888,12 +907,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   // ── 3. 미리보기와 고치기(시안 op-4). 실제 글과 같은 그리기 코드(방문자 글 페이지 iframe). "다시 만들기"(AI)는 넣지 않는다.
   function drawPreview(): void {
     const scope = h('div', { class: 'adm-review' });
-    const pane = previewPane(current());
+    const pane = previewPane(previewPost());
     let refresh: number | undefined;
     // 고친 뒤 0.4초 쉬면 다시 그린다. 다 그렸는지는 iframe 의 data-preview-drawn 신호(../editor/preview.ts)
     const redraw = () => {
       window.clearTimeout(refresh);
-      refresh = window.setTimeout(() => redrawPreview(pane, current()), 400);
+      refresh = window.setTimeout(() => redrawPreview(pane, previewPost()), 400);
     };
     const edit = (label: string, key: 'title' | 'summary', help: string | null, rows: number) => {
       const id = uid(key);
@@ -950,6 +969,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
             h('dd', { 'data-nl-auto-summary': '' }, state.summary),
           ),
           h('p', { class: 'adm-help' }, '제목 · 요약은 넣은 값에서 만듭니다.'),
+          unsetHolidays()
+            ? h('p', { class: 'adm-lock-note', 'data-nl-preview-unset': String(unsetHolidays()) }, `정상수업 · 휴원을 고르지 않은 공휴일 ${unsetHolidays()}일은 미리보기에 넣지 않았습니다. ${fixing() ? fixLabel() : ACTION_LABEL[isOwner ? 'publish' : 'request']} 전에 고르세요.`)
+            : null,
           h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-goto': 'info', onclick: () => go('info') }, '주요 정보 고치기'),
         ),
       );
@@ -975,7 +997,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       wrap,
       footer([
         btn('이전', 'prev', () => go('info')),
-        btn('임시저장', 'draft', () => void saveDraftToServer()),
+        ...(fixing() ? [] : [btn('임시저장', 'draft', () => void saveDraftToServer())]),
         btn('다음', 'next', () => {
           const p = problems(false);
           if (p) return showProblem(p);
@@ -995,20 +1017,20 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   function drawRequest(): void {
     const scope = h('div', { 'data-write-step': 'request' });
     root.append(scope);
-    if (row && statusOf(row) !== 'draft') return drawDone(scope);
+    if (row && statusOf(row) !== 'draft' && (!fixing() || afterRequest)) return drawDone(scope);
 
     const report = h('div', { class: 'adm-section', 'data-write-check': 'loading' }, h('p', { class: 'adm-count', role: 'status' }, '검사하는 중…'));
     scope.append(
       h('section', { class: 'adm-section', 'aria-labelledby': 'write-check' }, h('h2', { class: 'adm-h2', id: 'write-check' }, '자동 검사'), report),
-      h('section', { class: 'adm-section', 'aria-labelledby': 'write-sum' }, h('h2', { class: 'adm-h2', id: 'write-sum' }, isOwner ? '공개할 글' : '요청할 글'), summaryCard(false)),
+      h('section', { class: 'adm-section', 'aria-labelledby': 'write-sum' }, h('h2', { class: 'adm-h2', id: 'write-sum' }, fixing() ? '고칠 글' : isOwner ? '공개할 글' : '요청할 글'), summaryCard(false)),
     );
-    const final = isOwner ? 'publish' : 'request';
+    const final = fixing() ? 'fix-publish' : isOwner ? 'publish' : 'request';
     mountFooter(
       scope,
       footer([
         btn('이전', 'prev', () => go('preview')),
-        btn('임시저장', 'draft', () => void saveDraftToServer()),
-        btn(ACTION_LABEL[final], final, () => void submit(), true),
+        ...(fixing() ? [] : [btn('임시저장', 'draft', () => void saveDraftToServer())]),
+        btn(final === 'fix-publish' ? fixLabel() : ACTION_LABEL[final], final, () => void submit(), true),
       ]),
     );
     void runCheck().then(({ hits, p }) => drawReport(report, hits, p));
@@ -1037,7 +1059,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
               'div',
               {},
               h('p', { class: 'adm-progress__t' }, tcheck.ok ? `${what} 맞음` : `${what}에서 맞지 않는 곳 ${tcheck.problems.length}건`),
-              tcheck.ok ? null : h('ul', { class: 'adm-check-hits' }, tcheck.problems.map((x) => h('li', { 'data-check-hit': '' }, problemLine(x)))),
+              tcheck.ok ? null : h('ul', { class: 'adm-check-hits' }, tcheck.problems.map((x) => h('li', { 'data-check-hit': '' }, lineOf(x)))),
             ),
           ),
         ),
@@ -1064,10 +1086,17 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       report?.scrollIntoView({ block: 'start' });
       return;
     }
-    const saved = await save(isOwner ? 'publish' : 'request');
+    const action = fixing() ? 'fix-publish' : isOwner ? 'publish' : 'request';
+    const label = fixing() ? fixLabel() : '';
+    const saved = await save(action);
     if (!saved) return;
     afterRequest = true;
-    toast(DONE_TEXT[isOwner ? 'publish' : 'request']);
+    toast(label === '저장' ? '저장했습니다. 사이트에 바로 보입니다.' : DONE_TEXT[action]);
+    // 확인 대기 화면의 [고쳐서 공개]로 왔으면 그 목록으로 돌아간다(글쓰기 화면과 같게)
+    if (action === 'fix-publish' && params.get('from') === 'review') {
+      location.assign('/admin/review/');
+      return;
+    }
     draw();
   }
 
@@ -1076,12 +1105,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     const st = statusOf(row);
     const published = st === 'published';
     const type = typeOf();
+    const savedFix = afterRequest && wasPublished;
     if (afterRequest) {
       scope.append(
         h(
           'div',
           { class: 'adm-done-box', role: 'status', 'data-write-done': st },
-          h('p', { class: 'adm-done-box__t' }, published ? '공개했습니다' : '원장님께 확인을 요청했습니다'),
+          h('p', { class: 'adm-done-box__t' }, published ? (savedFix ? '저장했습니다' : '공개했습니다') : '원장님께 확인을 요청했습니다'),
           h(
             'p',
             {},
@@ -1161,7 +1191,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     draw();
   }
 
-  async function save(action: 'draft' | 'request' | 'publish'): Promise<Row | null> {
+  async function save(action: 'draft' | 'request' | 'publish' | 'fix-publish'): Promise<Row | null> {
     // 준비 중 틀은 어느 길로 와도 저장하지 않는다(W1 — problems 와 같은 함수)
     const soon = templateBlockText(state.template);
     if (soon) {
@@ -1200,7 +1230,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       if (result.error.code === '23505' && isNl()) {
         if (step !== 'info') go('info');
         await checkExisting();
-        fail(`${monthLabel(month)} 소식지가 이미 있습니다. 새로 만들지 않고 그 글을 엽니다. 쓰던 내용은 이 기기에 남아 있습니다.`, nl?.monthSelect);
+        fail(`${EXISTS_TEXT(month)} 쓰던 내용은 이 기기에 남아 있습니다.`, nl?.monthSelect);
         return null;
       }
       fail(`${errorText(result.error)} 쓰던 내용은 이 기기에 남아 있습니다.`);
