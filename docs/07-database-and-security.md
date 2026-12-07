@@ -3,6 +3,7 @@
 전체 SQL: `supabase/schema.sql` (Supabase SQL Editor에서 한 번에 실행)
 글 표만: `supabase/posts.sql` (schema.sql 12절과 같은 내용. **확인 흐름 적용 뒤에는 다시 실행하지 않는다** — 방문자 칸 제한이 풀린다)
 확인 흐름 1단계: `supabase/review-flow.sql` (schema.sql 13절과 같은 내용, 운영 DB 적용됨 2026-12-06) · 시험 `supabase/tests/review-flow-test.sql`
+합격 실적 학생별 줄(9단계, **운영 DB 미적용**): `supabase/result-entries.sql` · 시험 `supabase/tests/result-entries-test.sql` (아래 "합격 실적 학생별 줄" 절)
 개발용 샘플: `supabase/seed-sample.sql` (**운영 DB에 넣지 말 것**)
 
 ## 테이블
@@ -23,6 +24,9 @@
 | `reviews` | (2026-11-30 이후 사용하지 않음) 후기 | 읽기 | 자기 센터 CRUD | 전체 |
 | `results` | 합격 실적 (센터·연도·카테고리·인원) | 읽기(공개분) | 자기 센터: 숨긴 줄만 넣기·고치기, 공개 줄은 숨기기만 | 전체 + **공개** |
 | `results_total` (뷰) | 연도·카테고리별 5개 센터 합계 | 읽기 | 읽기 | 읽기 |
+| `result_entries` (**운영 DB 미적용**) | 합격 실적 학생별 줄(한 합격 = 한 줄, 보일 센터 여러 개). 아래 "합격 실적 학생별 줄" 절 | 공개 줄의 공개용 14칸만(실명 ✕) | 자기 센터(`center_id`): 숨긴 줄만 넣기·고치기, 공개 줄은 숨기기만, 실명은 함수로 | 전체 + **공개** + 보일 센터 + 지우기 |
+| `result_entry_totals` (뷰, **미적용**) | 공개 줄 수(통합 `all` · 센터별) | 읽기 | 읽기 | 읽기 |
+| `result_settings` (**미적용**) | 실적 학년도 보기 설정(통합 · 센터별) | 읽기 | 읽기 | 전체 |
 
 - "읽기"는 `is_visible = true`인 행만. 관리자는 숨김 행도 본다.
 - 권한 함수: `can_manage(center_id)` — owner면 항상 true, manager는 자기 센터일 때만. `center_id`가 null(통합)이면 owner만.
@@ -262,6 +266,74 @@ supabase.from('posts').update({ status: 'pending' }).eq('id', 123);
 - 5F-2(**적용됨 2026-12-07**): `revoke select (capacity) on public.events from anon;` → 방문자 15칸 `id, center_id, kind, title, event_at, ends_at, apply_until, location, target, body, is_visible, is_closed, status, published_at, updated_at`. 선행 조건이던 방문자 코드 변경(정원 읽기 · 표시 없앰, PR #64) 병합 뒤 적용했다. 적용 뒤 확인(Data API): anon 의 `capacity` 조회 401(권한 없음), 나머지 15칸 조회 200, authenticated(관리자)의 `capacity` 읽기는 그대로. 방문자 코드에 `capacity` 가 다시 들어오면 `npm run check` 규칙 `events-capacity-visitor` 가 실패한다(관리자 · 시험 파일 · 주석 제외).
 - 방문자 코드에서 `from('events').select('*')`·칸 없는 `select()` 금지 — `npm run check` 규칙 `events-select-star`(관리자 코드 `src/{lib,components,pages}/admin/` 제외).
 - 운영 DB 확인(2026-12-07, anon key Data API): 공개 칸 조회 200, `reviewed_by` 조회 401(42501), `select=*` 401(42501), 없는 일정 번호로 설명회 신청 401(42501 "신청할 수 없는 설명회입니다."), 방문자 함수 호출 401. 지금 방문자 코드의 조회 모양(hub `EVENT_COLUMNS`, 예약 화면 `id,title,event_at,center_id`) 200.
+
+## 합격 실적 학생별 줄(result_entries) — 글 자동화 9단계 (원장님 결정 2026-12-08) · **운영 DB 미적용**
+
+`supabase/result-entries.sql`(묶음 9A 표 · 9B 권한 · 9C 합계 보기와 설정). **운영 DB 에 적용하지 않았다.** 2026-12-08 운영 DB 한 거래 안에서 적용 · 시험 · 되돌림만 했다(`supabase/tests/result-entries-test.sql` 143건 일치, rollback). 되돌린 뒤 읽기 조회로 public 표 · 함수 · 정책 · 트리거 · 제약 수, 표 권한 목록, 새 표 · 보기 · 함수 · 정책 · 시험 계정 0 을 확인했다. 옛 `results` · `results_total` 은 그대로 있고(9D 지우기는 화면이 새 표로 옮겨 배포된 뒤 따로), 지금 화면은 아직 옛 표를 읽는다. 실제 적용: 소유자 승인 뒤 9A → 9B → 9C 를 묶음마다 한 거래로. 되돌리기는 각 묶음 끝 주석 SQL 을 역순(9C → 9B → 9A).
+
+### result_entries 칸
+
+| 칸 | 뜻 | 누가 적나 | 방문자 |
+|---|---|---|---|
+| `id` | 줄 번호(uuid) | 화면 · 기본값 | 읽기 |
+| `center_id` | 넣은 센터(권한 기준) | 화면 | ✕ |
+| `center_ids` | 함께 보일 센터 1~5개(`center_id` 포함 · 중복 없음 · centers 에 있음). 운영실은 `{자기 센터}` 만 | 화면(다른 센터 추가는 원장님) | 읽기 |
+| `category` | `gifted_school` 영재학교 · `science_hs` 과학고 · `elite_hs` 자사고·외고·국제고 · `gifted_center` 영재교육원 · `contest` 경시대회 | 화면 | 읽기 |
+| `institution`, `detail` | 합격 학교 · 기관 · 대회(1~60자) · 과정 · 대회 이름(40자) | 화면 | 읽기 |
+| `school_year`, `year_before` | 합격 학년도(2000~2100, null = 연도 없음) · "그 학년도 이전" 묶음(학년도 필수) | 화면 | 읽기 |
+| `student_name` | **실명**(필수, 앞뒤 공백 지워 저장, 1~20자, 제어 문자 없음) | 화면 | ✕ |
+| `masked_name` | 가린 이름 — 실명에서 **자동 생성**(생성 칸, 직접 쓰기 불가 428C9). 3글자 이상: 첫 글자 + 가운데 모두 `O` + 끝 글자 / 2글자: 첫 글자 + `O` / 1글자: `O`. 한글이 아닌 이름도 같다(예: [가짜] 가나다 → 가O다, 가나다라 → 가OO라, 가나 → 가O) | DB(`result_mask_name`) | 읽기 |
+| `origin_school`, `origin_grade` | 출신 학교 줄임 이름(20자) · 학년(1~6) | 화면 | 읽기 |
+| `is_priority`, `is_early` | 우선선발 · 조기합격 | 화면 | 읽기 |
+| `memo`, `import_batch` | 비고(300자) · 가져온 묶음 표시(40자) | 화면 | ✕ |
+| `sort_key`, `is_visible` | 같은 학교 · 학년도 안 순서 · 공개 | 화면 | 읽기 |
+| `created_at`, `updated_at` | 만든 · 고친 시각(`updated_at` 은 동시에 고치기 조건) | DB | ✕ |
+| `reviewed_at`, `reviewed_by` | 마지막 공개 · 숨기기 시각 · 사람 | 트리거만(화면 값 버림) | ✕ |
+
+- 한 합격 = 한 줄. 여러 센터 자료에 나오는 합격은 줄을 늘리지 않고 `center_ids` 에 센터를 더한다. 자료 넣기(소유자 엑셀 기준)는 이 묶음 범위가 아니다.
+
+### 권한
+
+| 누가 | 읽기 | 쓰기 |
+|---|---|---|
+| 방문자(anon) | 공개 줄의 14칸: `id, center_ids, category, institution, detail, school_year, year_before, masked_name, origin_school, origin_grade, is_priority, is_early, sort_key, is_visible`. 합계 보기 · 설정(쓴 사람 칸 제외) | 없음 |
+| 운영실(manager) | 공개 줄 + `center_id` 가 자기 센터인 줄의 14칸 + `center_id` · `updated_at`. 실명 · 비고 · 묶음 · 기록은 함수 `result_entries_private` 로 **`center_id` 가 자기 센터인 줄만** | 넣기: 숨김 · `center_id` 자기 · `center_ids = {자기}`. 숨긴 자기 줄 고치기(보일 센터 · 넣은 센터는 못 바꿈). 공개 줄은 숨기기만(내용 그대로). 공개 · 지우기 불가 |
+| 원장님(owner) | 위 칸 전부 + 함수로 모든 줄의 실명 · 비고 | 전부(공개 · 보일 센터 · 지우기). 설정 쓰기 |
+
+- 실명 칸은 **표에서 누구도 직접 읽지 못한다**(anon · authenticated 모두 칸 권한 없음 — 원장님도 함수로 읽는다). 그래서 `select('*')` · 칸 없는 `select()` · 실명으로 거르기 · 정렬도 42501 로 거절된다. 관리자 화면은 표에서 14칸 + `center_id, updated_at` 을 칸 이름으로 읽고, 실명 · 비고는 `rpc('result_entries_private', { p_ids })` 로 읽는다(넘긴 줄 중 관리할 수 있는 줄만 돌아온다 — 오류 아님). 쓰기(insert · update)는 실명 · 비고 칸을 그대로 보낸다(칸 단위 쓰기 권한 있음). 고친 뒤 되돌려 받기(`return=representation`)는 읽을 수 있는 칸만.
+- **다른 센터 운영실**(`center_ids` 에만 자기 센터가 든 줄): 방문자와 같은 14칸(+ `center_id` · `updated_at`)만 보고, 숨긴 줄은 보지 못하고, 실명 함수에서는 그 줄이 빠진다. 고치기 · 숨기기 · 지우기는 0줄(RLS).
+- 정책: `result_entries_read` = `is_visible or can_manage(center_id)`, `result_entries_write`(authenticated) = `can_manage(center_id)`. 트리거 `result_entries_check`(값 검사 · 실명 공백 지움 · 고친 시각, 모든 접속) → `result_entries_guard`(운영실 규칙 · 공개 기록, API 접속만).
+- 운영실 거절 문구(42501): "실적 공개는 원장님만 할 수 있습니다. 숨긴 상태로 저장하세요." · "운영실은 자기 센터만 보일 센터로 넣을 수 있습니다. 다른 센터 추가는 원장님께 요청하세요." · "보일 센터는 원장님만 바꿀 수 있습니다." · "공개 중인 실적은 원장님만 고칠 수 있습니다. 숨기기만 할 수 있습니다." · "실적 줄은 원장님만 지울 수 있습니다. 숨기기를 쓰세요." 값 오류: 보일 센터 중복 23514, 없는 센터 23503, 그 밖의 제약 23514. 오류 문구 · DETAIL 에 실명이 나오지 않는다(RLS 켜진 표라 제약 오류의 "Failing row" DETAIL 이 빠짐 — 시험 812).
+- 표 권한: anon 은 칸 단위 select 만, authenticated 는 칸 단위 select · insert · update + delete. TRUNCATE · REFERENCES · TRIGGER 없음. 새 함수 중 anon 이 실행할 수 있는 것은 없다(`result_mask_name` 은 authenticated 만, 트리거 함수는 아무도).
+
+### 합계 보기 `result_entry_totals`(security_invoker)
+
+칸 `scope, category, school_year, year_before, n`. 공개 줄만 센다. `scope = 'all'` 은 통합(한 줄 한 번 — 여러 센터에 보이는 줄도 1), 센터 id 는 그 센터가 `center_ids` 에 든 공개 줄 수(송도 페이지에 3개 센터 합산을 보일지는 자료를 넣을 때 `center_ids` 로 정한다). 다섯 구분을 모두 내고, 통합 메인 숫자판이 영재학교 · 과학고 두 칸만 고르는 것은 화면 몫이다. 0 인 묶음은 줄이 없다. 묶음 보기라 쓰기는 55000 으로 막힌다.
+
+```ts
+// 통합 역대 누적(구분별)
+supabase.from('result_entry_totals').select('category,school_year,year_before,n').eq('scope', 'all');
+// 센터
+supabase.from('result_entry_totals').select('category,school_year,year_before,n').eq('scope', 'songdo');
+// 학생 줄(방문자 칸만)
+supabase.from('result_entries').select('id,center_ids,category,institution,detail,school_year,year_before,masked_name,origin_school,origin_grade,is_priority,is_early,sort_key').eq('is_visible', true).contains('center_ids', ['songdo']);
+```
+
+### 설정 `result_settings`
+
+| 칸 | 뜻 |
+|---|---|
+| `scope` (기본키) | `all`(통합 /results/) 또는 센터 id(트리거가 확인, 없으면 23503) |
+| `year_view` | 학년도별 보기(기본 끔 = 역대 누적만). 켜면 `current_year` 필수 |
+| `periods` | 켰을 때 버튼: `this_year` · `last_year` · `range` 중에서 |
+| `current_year`, `range_from` | "올해로 볼 학년도"(2000~2100) · 기간 묶음 시작(`range` 면 필수, `current_year` 이하) |
+| `updated_at`, `updated_by` | 트리거만(방문자는 `updated_by` 못 읽음) |
+
+정책: 읽기 누구나, 쓰기 원장님만(`is_owner()`). 줄이 없으면 화면은 기본값(끔)으로 그린다.
+
+### 시험(`supabase/tests/result-entries-test.sql`, 143건)
+
+역할별(방문자 · 송도 운영실 · 다른 센터(청라) 운영실 · 원장님) 읽기 · 넣기 · 고치기 · 공개 · 숨기기 · 지우기, 실명이 방문자에게 안 읽히는 길(칸 · `select *` · 거르기 · 정렬 · 글자 수 · 행 전체 `to_jsonb` · 실명 함수 · 가림 함수 · 오류 문구 · DETAIL · HINT · 합계 보기 칸 · 통계 `pg_stats`(ANALYZE 뒤)), 가린 이름 자동 생성(1 · 2 · 3 · 4 · 5 · 6글자, 영문 · 앞뒤 공백, 실명 고치면 다시 생성), 합계(겹침 줄 한 번 · 숨긴 줄 제외 · 센터별 · "이전" · 연도 없음), 설정 표, 제약 위반, 권한 목록. 시험 자료는 모두 지어낸 `[가짜]` 값.
 
 ## 로컬 검증 결과 (PostgreSQL 16, Supabase auth 흉내)
 
