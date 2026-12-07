@@ -1,58 +1,499 @@
 {
-  "about": "관공서의 공휴일(소식지 공휴일 자동 채우기용, src/lib/holidays.ts). 공식 자료로 확인한 날만 넣는다. 정상수업·휴원은 여기 두지 않고 소식지마다(센터마다) 정한다. 소식지를 만들 때 그 달 것을 소식지 자료 안에 복사해 두므로, 이 파일을 고쳐도 이미 만든 소식지는 바뀌지 않는다.",
+  "about": "관공서의 공휴일(소식지 공휴일 자동 채우기용, src/lib/holidays.ts). 근거(조문)와 공식 공고(월력요항)를 직접 열어 확인한 날만 넣고, 날마다 근거 · 주소 · 확인일을 적는다. 정상수업·휴원은 여기 두지 않고 소식지마다(센터마다) 정한다. 소식지를 만들 때 그 달 것을 소식지 자료 안에 복사해 두므로, 이 파일을 고쳐도 이미 만든 소식지는 바뀌지 않는다.",
   "checked": "2026-12-07",
   "sources": [
     {
-      "what": "공휴일의 종류와 날짜 규칙(제2조), 대체공휴일 규칙(제3조). 노동절(5월 1일)은 2026-05-01부터, 국경일 전체(제헌절 포함)는 2026-05-11부터 공휴일",
+      "id": "law",
+      "what": "공휴일의 종류와 날짜 규칙(제2조), 대체공휴일 규칙(제3조). 노동절은 2026-05-01부터, 국경일 전체(제헌절 포함)는 2026-05-11부터 공휴일",
       "title": "관공서의 공휴일에 관한 규정 [시행 2026. 5. 11.] [대통령령 제36290호, 2026. 4. 30., 일부개정] — 국가법령정보센터",
       "url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779"
     },
     {
+      "id": "nat",
       "what": "국경일의 날짜(3·1절 3월 1일, 제헌절 7월 17일, 광복절 8월 15일, 개천절 10월 3일, 한글날 10월 9일)",
-      "title": "국경일에 관한 법률 [시행 2014. 12. 30.] [법률 제12915호] — 국가법령정보센터",
+      "title": "국경일에 관한 법률 [법률 제12915호] — 국가법령정보센터",
       "url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=165523"
     },
     {
-      "what": "음력 날짜의 양력 환산(설날 음력 1월 1일과 전날 음력 12월 말일, 부처님 오신 날 음력 4월 8일, 추석 음력 8월 14~16일)",
-      "title": "한국천문연구원 천문우주지식정보 음양력 변환",
-      "url": "https://astro.kasi.re.kr/life/pageView/8"
+      "id": "elect",
+      "what": "임기만료 선거의 선거일(제34조: 지방선거는 임기만료일 전 30일 이후 첫 번째 수요일)",
+      "title": "공직선거법 — 국가법령정보센터",
+      "url": "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285629"
+    },
+    {
+      "id": "y2026",
+      "what": "2026년 공휴일 · 대체공휴일 · 선거일 날짜 목록(노동절 · 제헌절 지정 전 발표라 이 두 날은 규정 본문으로 확인)",
+      "title": "「2026년 월력요항」 발표 — 우주항공청 보도자료(2025-06-30), 대한민국 정책브리핑",
+      "url": "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+    },
+    {
+      "id": "y2027",
+      "what": "2027년 공휴일 · 대체공휴일 날짜 목록(음력 날짜 환산 포함)",
+      "title": "「2027년 월력요항」 발표 — 우주항공청 보도자료(2026-06-29), 대한민국 정책브리핑",
+      "url": "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
     }
   ],
-  "not_included": "대체공휴일(제3조), 임기만료 선거의 선거일(제2조 10의2), 임시공휴일(제2조 11호)은 날짜를 공식 공고로 확인하지 못해 넣지 않았다. 확인되면 같은 모양으로 더한다.",
+  "not_included": "임시공휴일(제2조 제11호)은 2026-12-07 현재 지정 공고를 찾지 못해 넣지 않았다. 지정 공고가 나오면 같은 모양(근거 · 주소 · 확인일)으로 더한다.",
   "holidays": [
-    { "date": "2026-01-01", "name": "1월 1일" },
-    { "date": "2026-02-16", "name": "설날 전날" },
-    { "date": "2026-02-17", "name": "설날" },
-    { "date": "2026-02-18", "name": "설날 다음 날" },
-    { "date": "2026-03-01", "name": "3·1절" },
-    { "date": "2026-05-01", "name": "노동절" },
-    { "date": "2026-05-05", "name": "어린이날" },
-    { "date": "2026-05-24", "name": "부처님 오신 날" },
-    { "date": "2026-06-06", "name": "현충일" },
-    { "date": "2026-07-17", "name": "제헌절" },
-    { "date": "2026-08-15", "name": "광복절" },
-    { "date": "2026-09-24", "name": "추석 전날" },
-    { "date": "2026-09-25", "name": "추석" },
-    { "date": "2026-09-26", "name": "추석 다음 날" },
-    { "date": "2026-10-03", "name": "개천절" },
-    { "date": "2026-10-09", "name": "한글날" },
-    { "date": "2026-12-25", "name": "기독탄신일" },
-    { "date": "2027-01-01", "name": "1월 1일" },
-    { "date": "2027-02-06", "name": "설날 전날" },
-    { "date": "2027-02-07", "name": "설날" },
-    { "date": "2027-02-08", "name": "설날 다음 날" },
-    { "date": "2027-03-01", "name": "3·1절" },
-    { "date": "2027-05-01", "name": "노동절" },
-    { "date": "2027-05-05", "name": "어린이날" },
-    { "date": "2027-05-13", "name": "부처님 오신 날" },
-    { "date": "2027-06-06", "name": "현충일" },
-    { "date": "2027-07-17", "name": "제헌절" },
-    { "date": "2027-08-15", "name": "광복절" },
-    { "date": "2027-09-14", "name": "추석 전날" },
-    { "date": "2027-09-15", "name": "추석" },
-    { "date": "2027-09-16", "name": "추석 다음 날" },
-    { "date": "2027-10-03", "name": "개천절" },
-    { "date": "2027-10-09", "name": "한글날" },
-    { "date": "2027-12-25", "name": "기독탄신일" }
+    {
+      "date": "2026-01-01",
+      "name": "1월 1일",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제3호",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-02-16",
+      "name": "설날 전날",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제4호(음력 12월 말일)",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-02-17",
+      "name": "설날",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제4호(음력 1월 1일)",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-02-18",
+      "name": "설날 다음 날",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제4호(음력 1월 2일)",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-03-01",
+      "name": "3·1절",
+      "basis": "국경일에 관한 법률 제2조, 관공서의 공휴일에 관한 규정 제2조 제2호",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=165523",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-03-02",
+      "name": "대체공휴일(3·1절)",
+      "basis": "관공서의 공휴일에 관한 규정 제3조 제1항 제1호(대체공휴일) — 3·1절이 일요일",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-05-01",
+      "name": "노동절",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제6호, 부칙(대통령령 제36290호) 2026-05-01 시행",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-05-05",
+      "name": "어린이날",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제7호",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-05-24",
+      "name": "부처님 오신 날",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제5호(음력 4월 8일)",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-05-25",
+      "name": "대체공휴일(부처님 오신 날)",
+      "basis": "관공서의 공휴일에 관한 규정 제3조 제1항 제1호(대체공휴일) — 부처님 오신 날이 일요일",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-06-03",
+      "name": "전국동시지방선거",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제10호의2, 공직선거법 제34조 제1항 제3호",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285629",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-06-06",
+      "name": "현충일",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제8호",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-07-17",
+      "name": "제헌절",
+      "basis": "국경일에 관한 법률 제2조, 관공서의 공휴일에 관한 규정 제2조 제2호(2026-05-11 시행)",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=165523",
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-08-15",
+      "name": "광복절",
+      "basis": "국경일에 관한 법률 제2조, 관공서의 공휴일에 관한 규정 제2조 제2호",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=165523",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-08-17",
+      "name": "대체공휴일(광복절)",
+      "basis": "관공서의 공휴일에 관한 규정 제3조 제1항 제1호(대체공휴일) — 광복절이 토요일, 다음 날이 일요일",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-09-24",
+      "name": "추석 전날",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제9호(음력 8월 14일)",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-09-25",
+      "name": "추석",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제9호(음력 8월 15일)",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-09-26",
+      "name": "추석 다음 날",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제9호(음력 8월 16일)",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-10-03",
+      "name": "개천절",
+      "basis": "국경일에 관한 법률 제2조, 관공서의 공휴일에 관한 규정 제2조 제2호",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=165523",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-10-05",
+      "name": "대체공휴일(개천절)",
+      "basis": "관공서의 공휴일에 관한 규정 제3조 제1항 제1호(대체공휴일) — 개천절이 토요일, 다음 날이 일요일",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-10-09",
+      "name": "한글날",
+      "basis": "국경일에 관한 법률 제2조, 관공서의 공휴일에 관한 규정 제2조 제2호",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=165523",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2026-12-25",
+      "name": "기독탄신일",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제10호",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156738544"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-01-01",
+      "name": "1월 1일",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제3호",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-02-06",
+      "name": "설날 전날",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제4호(음력 12월 말일)",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-02-07",
+      "name": "설날",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제4호(음력 1월 1일)",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-02-08",
+      "name": "설날 다음 날",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제4호(음력 1월 2일)",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-02-09",
+      "name": "대체공휴일(설날)",
+      "basis": "관공서의 공휴일에 관한 규정 제3조 제1항 제2호(대체공휴일) — 설날이 일요일",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-03-01",
+      "name": "3·1절",
+      "basis": "국경일에 관한 법률 제2조, 관공서의 공휴일에 관한 규정 제2조 제2호",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=165523",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-05-01",
+      "name": "노동절",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제6호",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-05-03",
+      "name": "대체공휴일(노동절)",
+      "basis": "관공서의 공휴일에 관한 규정 제3조 제1항 제1호(대체공휴일) — 노동절이 토요일, 다음 날이 일요일",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-05-05",
+      "name": "어린이날",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제7호",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-05-13",
+      "name": "부처님 오신 날",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제5호(음력 4월 8일)",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-06-06",
+      "name": "현충일",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제8호",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-07-17",
+      "name": "제헌절",
+      "basis": "국경일에 관한 법률 제2조, 관공서의 공휴일에 관한 규정 제2조 제2호",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=165523",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-07-19",
+      "name": "대체공휴일(제헌절)",
+      "basis": "관공서의 공휴일에 관한 규정 제3조 제1항 제1호(대체공휴일) — 제헌절이 토요일, 다음 날이 일요일",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-08-15",
+      "name": "광복절",
+      "basis": "국경일에 관한 법률 제2조, 관공서의 공휴일에 관한 규정 제2조 제2호",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=165523",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-08-16",
+      "name": "대체공휴일(광복절)",
+      "basis": "관공서의 공휴일에 관한 규정 제3조 제1항 제1호(대체공휴일) — 광복절이 일요일",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-09-14",
+      "name": "추석 전날",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제9호(음력 8월 14일)",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-09-15",
+      "name": "추석",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제9호(음력 8월 15일)",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-09-16",
+      "name": "추석 다음 날",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제9호(음력 8월 16일)",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-10-03",
+      "name": "개천절",
+      "basis": "국경일에 관한 법률 제2조, 관공서의 공휴일에 관한 규정 제2조 제2호",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=165523",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-10-04",
+      "name": "대체공휴일(개천절)",
+      "basis": "관공서의 공휴일에 관한 규정 제3조 제1항 제1호(대체공휴일) — 개천절이 일요일",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-10-09",
+      "name": "한글날",
+      "basis": "국경일에 관한 법률 제2조, 관공서의 공휴일에 관한 규정 제2조 제2호",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=165523",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-10-11",
+      "name": "대체공휴일(한글날)",
+      "basis": "관공서의 공휴일에 관한 규정 제3조 제1항 제1호(대체공휴일) — 한글날이 토요일, 다음 날이 일요일",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-12-25",
+      "name": "기독탄신일",
+      "basis": "관공서의 공휴일에 관한 규정 제2조 제10호",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    },
+    {
+      "date": "2027-12-27",
+      "name": "대체공휴일(기독탄신일)",
+      "basis": "관공서의 공휴일에 관한 규정 제3조 제1항 제1호(대체공휴일) — 기독탄신일이 토요일, 다음 날이 일요일",
+      "urls": [
+        "https://www.law.go.kr/LSW/lsInfoP.do?lsiSeq=285779",
+        "https://www.korea.kr/briefing/pressReleaseView.do?newsId=156768474"
+      ],
+      "checked": "2026-12-07"
+    }
   ]
 }
