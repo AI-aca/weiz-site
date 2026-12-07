@@ -1,0 +1,2066 @@
+{
+  "reviewer": "Orca worker task_1489fbc32069(PR #56 · #59 · #60 · #61 을 만들지 않은 채점 담당)",
+  "date": "2026-12-07",
+  "commit": "ef367d4",
+  "basis": "모든 38경로 판단 칸을 이번에 다시 판정(인용 없음). 증거: 이번 score:collect 가 다시 찍은 reports/quality/screens/*-360 · -1440.png(채점 담당이 경로마다 360 · 1440 한 장으로 붙여 직접 봄), 관리자 로그인 뒤 화면은 이번 collect 의 editor-e2e · admin-mock 캡처(reports/write · reports/editor/after · reports/admin-mock), 탐침 docs/quality/2026-12-07-rework-all-probe.mjs · -probe-4c.mjs · stage4c-probe-r6.mjs(→ reports/quality/rework-all/). 배포용 빌드는 .env 없이(운영 DB 접속 0) 만들어 관리자 경로 캡처는 \"관리자 화면을 쓸 수 없습니다\" 안내 상태.",
+  "routes": {
+    "hub": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png · reports/quality/screens/hub-1440.png — design-probe spacing 360: 섹션 위아래 0px / 48px, 64px / 56px, 48px / 0px, 56px / 64px, 글 왼쪽 시작 0px / 1440: 섹션 위아래 0px / 0px, 120px / 120px, 96px / 0px, 글 왼쪽 시작 100px. 통합 메인 360 의 글 왼쪽 0px 은 상자 시작점이고 글자는 padding var(--gutter) 20px 안(src/components/hub/Hero.astro:102-107, 캡처 확인)"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png · reports/quality/screens/hub-1440.png 이미지 hero-tall(장식 빈 alt), band-hub(장식 빈 alt), program-math(alt \"네이비 바탕 위 흰 종이 다면체 네 개와 황동 구슬\"), program-science(alt \"네이비 바탕 위 유리 플라스크 두 개와 프리즘\"), hero-wide(장식 빈 alt), reserve(장식 빈 alt) — 모두 네이비 바탕 정물(캡처 확인), 사람 · 교실 · 스톡 없음, alt 는 사물 설명"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png · reports/quality/screens/hub-1440.png — docs/04 디자인 A 순서: 첫 화면 → 센터 선택 → 띠 사진 → 두 과목 → 학년별 과정표 → 교육 방식 → 학습 관리 → 목표별 트랙 → 입학 절차 → 예약 → 바닥글(캡처 직접 봄). h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png · reports/quality/screens/hub-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png · reports/quality/screens/hub-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/hub-360.png 실적 숫자 칸은 측정 빌드에서 '—'(값 없음), 아래 집계 각주 '* 집계 기준: [연도]학년도 최종 합격 · … 재원생'(연도 · 기준 · 대상). 전화 · 주소는 src/data/centers.fallback.json(docs/16 원장님 확인 값)"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/hub-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "center-songdo": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png · reports/quality/screens/center-songdo-1440.png — design-probe spacing 360: 섹션 위아래 0px / 48px, 56px / 56px, 48px / 0px, 0px / 0px, 56px / 64px, 글 왼쪽 시작 20px / 1440: 섹션 위아래 0px / 0px, 120px / 120px, 96px / 0px, 글 왼쪽 시작 100px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png · reports/quality/screens/center-songdo-1440.png 이미지 center-c1(장식 빈 alt), band-center(장식 빈 alt) — 모두 네이비 바탕 정물(캡처 확인), 사람 · 교실 · 스톡 없음, alt 는 사물 설명"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png · reports/quality/screens/center-songdo-1440.png — docs/05 순서: 첫 화면 → 수학 · 과학 → 학년별 로드맵 → 학습 관리 → 띠 사진 → 센터 이야기 → 공지사항 → 오시는 길 → 예약 → 센터 바닥글(사업자 정보). h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png · reports/quality/screens/center-songdo-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png · reports/quality/screens/center-songdo-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-360.png 실적 숫자 칸은 측정 빌드에서 '—'(값 없음), 아래 집계 각주 '* 집계 기준: [연도]학년도 최종 합격 · … 재원생'(연도 · 기준 · 대상). 전화 · 주소는 src/data/centers.fallback.json(docs/16 원장님 확인 값)"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/center-songdo-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "center-cheongna": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png · reports/quality/screens/center-cheongna-1440.png — design-probe spacing 360: 섹션 위아래 0px / 48px, 56px / 56px, 48px / 0px, 0px / 0px, 56px / 64px, 글 왼쪽 시작 20px / 1440: 섹션 위아래 0px / 0px, 120px / 120px, 96px / 0px, 글 왼쪽 시작 100px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png · reports/quality/screens/center-cheongna-1440.png 이미지 center-c2(장식 빈 alt), band-center(장식 빈 alt) — 모두 네이비 바탕 정물(캡처 확인), 사람 · 교실 · 스톡 없음, alt 는 사물 설명"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png · reports/quality/screens/center-cheongna-1440.png — docs/05 순서: 첫 화면 → 수학 · 과학 → 학년별 로드맵 → 학습 관리 → 띠 사진 → 센터 이야기 → 공지사항 → 오시는 길 → 예약 → 센터 바닥글(사업자 정보). h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png · reports/quality/screens/center-cheongna-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png · reports/quality/screens/center-cheongna-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-cheongna-360.png 실적 숫자 칸은 측정 빌드에서 '—'(값 없음), 아래 집계 각주 '* 집계 기준: [연도]학년도 최종 합격 · … 재원생'(연도 · 기준 · 대상). 전화 · 주소는 src/data/centers.fallback.json(docs/16 원장님 확인 값)"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/center-cheongna-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "center-baegot": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png · reports/quality/screens/center-baegot-1440.png — design-probe spacing 360: 섹션 위아래 0px / 48px, 56px / 56px, 48px / 0px, 0px / 0px, 56px / 64px, 글 왼쪽 시작 20px / 1440: 섹션 위아래 0px / 0px, 120px / 120px, 96px / 0px, 글 왼쪽 시작 100px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png · reports/quality/screens/center-baegot-1440.png 이미지 center-c3(장식 빈 alt), band-center(장식 빈 alt) — 모두 네이비 바탕 정물(캡처 확인), 사람 · 교실 · 스톡 없음, alt 는 사물 설명"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png · reports/quality/screens/center-baegot-1440.png — docs/05 순서: 첫 화면 → 수학 · 과학 → 학년별 로드맵 → 학습 관리 → 띠 사진 → 센터 이야기 → 공지사항 → 오시는 길 → 예약 → 센터 바닥글(사업자 정보). h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png · reports/quality/screens/center-baegot-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png · reports/quality/screens/center-baegot-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-baegot-360.png 실적 숫자 칸은 측정 빌드에서 '—'(값 없음), 아래 집계 각주 '* 집계 기준: [연도]학년도 최종 합격 · … 재원생'(연도 · 기준 · 대상). 전화 · 주소는 src/data/centers.fallback.json(docs/16 원장님 확인 값)"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/center-baegot-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "center-gimpo": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png · reports/quality/screens/center-gimpo-1440.png — design-probe spacing 360: 섹션 위아래 0px / 48px, 56px / 56px, 48px / 0px, 0px / 0px, 56px / 64px, 글 왼쪽 시작 20px / 1440: 섹션 위아래 0px / 0px, 120px / 120px, 96px / 0px, 글 왼쪽 시작 100px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png · reports/quality/screens/center-gimpo-1440.png 이미지 center-c4(장식 빈 alt), band-center(장식 빈 alt) — 모두 네이비 바탕 정물(캡처 확인), 사람 · 교실 · 스톡 없음, alt 는 사물 설명"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png · reports/quality/screens/center-gimpo-1440.png — docs/05 순서: 첫 화면 → 수학 · 과학 → 학년별 로드맵 → 학습 관리 → 띠 사진 → 센터 이야기 → 공지사항 → 오시는 길 → 예약 → 센터 바닥글(사업자 정보). h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png · reports/quality/screens/center-gimpo-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png · reports/quality/screens/center-gimpo-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-gimpo-360.png 실적 숫자 칸은 측정 빌드에서 '—'(값 없음), 아래 집계 각주 '* 집계 기준: [연도]학년도 최종 합격 · … 재원생'(연도 · 기준 · 대상). 전화 · 주소는 src/data/centers.fallback.json(docs/16 원장님 확인 값)"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/center-gimpo-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "center-sanbon": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png · reports/quality/screens/center-sanbon-1440.png — design-probe spacing 360: 섹션 위아래 0px / 48px, 56px / 56px, 48px / 0px, 0px / 0px, 56px / 64px, 글 왼쪽 시작 20px / 1440: 섹션 위아래 0px / 0px, 120px / 120px, 96px / 0px, 글 왼쪽 시작 100px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png · reports/quality/screens/center-sanbon-1440.png 이미지 center-c5(장식 빈 alt), band-center(장식 빈 alt) — 모두 네이비 바탕 정물(캡처 확인), 사람 · 교실 · 스톡 없음, alt 는 사물 설명"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png · reports/quality/screens/center-sanbon-1440.png — docs/05 순서: 첫 화면 → 수학 · 과학 → 학년별 로드맵 → 학습 관리 → 띠 사진 → 센터 이야기 → 공지사항 → 오시는 길 → 예약 → 센터 바닥글(사업자 정보). h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png · reports/quality/screens/center-sanbon-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png · reports/quality/screens/center-sanbon-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-360.png 실적 숫자 칸은 측정 빌드에서 '—'(값 없음), 아래 집계 각주 '* 집계 기준: [연도]학년도 최종 합격 · … 재원생'(연도 · 기준 · 대상). 전화 · 주소는 src/data/centers.fallback.json(docs/16 원장님 확인 값)"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/center-sanbon-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "center-songdo-stories": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-360.png · reports/quality/screens/center-songdo-stories-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 100px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-360.png · reports/quality/screens/center-songdo-stories-1440.png — 하위 페이지: PageHead 머리말 + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-360.png · reports/quality/screens/center-songdo-stories-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-360.png · reports/quality/screens/center-songdo-stories-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/center-songdo-stories-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "center-songdo-stories-category": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-category-360.png · reports/quality/screens/center-songdo-stories-category-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 100px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-category-360.png · reports/quality/screens/center-songdo-stories-category-1440.png — 하위 페이지: PageHead 머리말 + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-category-360.png · reports/quality/screens/center-songdo-stories-category-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-category-360.png · reports/quality/screens/center-songdo-stories-category-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-category-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-stories-category-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/center-songdo-stories-category-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "center-songdo-story-view": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-story-view-360.png · reports/quality/screens/center-songdo-story-view-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 360px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-story-view-360.png · reports/quality/screens/center-songdo-story-view-1440.png — 하위 페이지: PageHead 머리말 + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-story-view-360.png · reports/quality/screens/center-songdo-story-view-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-story-view-360.png · reports/quality/screens/center-songdo-story-view-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문). 소식지 글(대체 주소) reports/quality/rework-all/stage4c/visitor-*.png 3개 시간대 가로 넘침 0"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-story-view-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-story-view-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음. 소식지 공휴일 46일은 src/data/holidays.json — 채점 담당이 「2026 · 2027년 월력요항」 표 · 관공서의 공휴일에 관한 규정 제2조 · 제3조와 직접 대조해 일치(기록 3절)"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "소식지 입력 → 저장 → 미리보기 → 방문자 화면 대조(탐침 rework-all/stage4c flow 3개 시간대, previewEqualsVisitor 글자 같음): 화면이 덧붙인 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "center-songdo-notices": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notices-360.png · reports/quality/screens/center-songdo-notices-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 100px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notices-360.png · reports/quality/screens/center-songdo-notices-1440.png — 하위 페이지: PageHead 머리말 + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notices-360.png · reports/quality/screens/center-songdo-notices-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notices-360.png · reports/quality/screens/center-songdo-notices-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notices-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notices-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/center-songdo-notices-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "center-songdo-notice-view": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notice-view-360.png · reports/quality/screens/center-songdo-notice-view-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 360px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notice-view-360.png · reports/quality/screens/center-songdo-notice-view-1440.png — 하위 페이지: PageHead 머리말 + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notice-view-360.png · reports/quality/screens/center-songdo-notice-view-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notice-view-360.png · reports/quality/screens/center-songdo-notice-view-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문). 소식지 글(대체 주소) reports/quality/rework-all/stage4c/visitor-*.png 3개 시간대 가로 넘침 0"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notice-view-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-songdo-notice-view-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음. 소식지 공휴일 46일은 src/data/holidays.json — 채점 담당이 「2026 · 2027년 월력요항」 표 · 관공서의 공휴일에 관한 규정 제2조 · 제3조와 직접 대조해 일치(기록 3절)"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "소식지 입력 → 저장 → 미리보기 → 방문자 화면 대조(탐침 rework-all/stage4c flow 3개 시간대, previewEqualsVisitor 글자 같음): 화면이 덧붙인 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "center-sanbon-stories": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-stories-360.png · reports/quality/screens/center-sanbon-stories-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 100px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-stories-360.png · reports/quality/screens/center-sanbon-stories-1440.png — 하위 페이지: PageHead 머리말 + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-stories-360.png · reports/quality/screens/center-sanbon-stories-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-stories-360.png · reports/quality/screens/center-sanbon-stories-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-stories-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/center-sanbon-stories-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/center-sanbon-stories-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "admission": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-360.png · reports/quality/screens/admission-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 100px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-360.png · reports/quality/screens/admission-1440.png — 하위 페이지: PageHead 머리말 + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-360.png · reports/quality/screens/admission-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-360.png · reports/quality/screens/admission-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admission-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "admission-view": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-view-360.png · reports/quality/screens/admission-view-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 360px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-view-360.png · reports/quality/screens/admission-view-1440.png — 하위 페이지: PageHead 머리말 + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-view-360.png · reports/quality/screens/admission-view-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-view-360.png · reports/quality/screens/admission-view-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문). 소식지 글(대체 주소) reports/quality/rework-all/stage4c/visitor-*.png 3개 시간대 가로 넘침 0"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-view-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admission-view-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음. 소식지 공휴일 46일은 src/data/holidays.json — 채점 담당이 「2026 · 2027년 월력요항」 표 · 관공서의 공휴일에 관한 규정 제2조 · 제3조와 직접 대조해 일치(기록 3절)"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "소식지 입력 → 저장 → 미리보기 → 방문자 화면 대조(탐침 rework-all/stage4c flow 3개 시간대, previewEqualsVisitor 글자 같음): 화면이 덧붙인 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "notices": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-360.png · reports/quality/screens/notices-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 100px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-360.png · reports/quality/screens/notices-1440.png — 하위 페이지: PageHead 머리말 + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-360.png · reports/quality/screens/notices-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-360.png · reports/quality/screens/notices-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/notices-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "notices-view": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-view-360.png · reports/quality/screens/notices-view-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 360px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-view-360.png · reports/quality/screens/notices-view-1440.png — 하위 페이지: PageHead 머리말 + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-view-360.png · reports/quality/screens/notices-view-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-view-360.png · reports/quality/screens/notices-view-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문). 소식지 글(대체 주소) reports/quality/rework-all/stage4c/visitor-*.png 3개 시간대 가로 넘침 0"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-view-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/notices-view-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음. 소식지 공휴일 46일은 src/data/holidays.json — 채점 담당이 「2026 · 2027년 월력요항」 표 · 관공서의 공휴일에 관한 규정 제2조 · 제3조와 직접 대조해 일치(기록 3절)"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "소식지 입력 → 저장 → 미리보기 → 방문자 화면 대조(탐침 rework-all/stage4c flow 3개 시간대, previewEqualsVisitor 글자 같음): 화면이 덧붙인 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "results": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-360.png · reports/quality/screens/results-1440.png — design-probe spacing 360: 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / 1440: 섹션 위아래 120px / 120px, 글 왼쪽 시작 100px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-360.png · reports/quality/screens/results-1440.png — 하위 페이지: PageHead 머리말 + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-360.png · reports/quality/screens/results-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-360.png · reports/quality/screens/results-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-360.png 실적 숫자 칸은 측정 빌드에서 '—'(값 없음), 아래 집계 각주 '* 집계 기준: [연도]학년도 최종 합격 · … 재원생'(연도 · 기준 · 대상). 전화 · 주소는 src/data/centers.fallback.json(docs/16 원장님 확인 값)"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/results-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "results-songdo": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-songdo-360.png · reports/quality/screens/results-songdo-1440.png — design-probe spacing 360: 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / 1440: 섹션 위아래 120px / 120px, 글 왼쪽 시작 100px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-songdo-360.png · reports/quality/screens/results-songdo-1440.png — 하위 페이지: PageHead 머리말 + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-songdo-360.png · reports/quality/screens/results-songdo-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-songdo-360.png · reports/quality/screens/results-songdo-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-songdo-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/results-songdo-360.png 실적 숫자 칸은 측정 빌드에서 '—'(값 없음), 아래 집계 각주 '* 집계 기준: [연도]학년도 최종 합격 · … 재원생'(연도 · 기준 · 대상). 전화 · 주소는 src/data/centers.fallback.json(docs/16 원장님 확인 값)"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/results-songdo-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "events": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-360.png · reports/quality/screens/events-1440.png — design-probe spacing 360: 섹션 위아래 0px / 56px, 글 왼쪽 시작 20px / 1440: 섹션 위아래 0px / 120px, 글 왼쪽 시작 100px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-360.png · reports/quality/screens/events-1440.png — 하위 페이지: PageHead 머리말 + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-360.png · reports/quality/screens/events-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-360.png · reports/quality/screens/events-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/events-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "events-detail-query": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-detail-query-360.png · reports/quality/screens/events-detail-query-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 100px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-detail-query-360.png · reports/quality/screens/events-detail-query-1440.png — 하위 페이지: PageHead 머리말 + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-detail-query-360.png · reports/quality/screens/events-detail-query-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-detail-query-360.png · reports/quality/screens/events-detail-query-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-detail-query-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/events-detail-query-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/events-detail-query-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "privacy": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/privacy-360.png · reports/quality/screens/privacy-1440.png — design-probe spacing 360: 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / 1440: 섹션 위아래 120px / 120px, 글 왼쪽 시작 100px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/privacy-360.png · reports/quality/screens/privacy-1440.png — 하위 페이지: PageHead 머리말 + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/privacy-360.png · reports/quality/screens/privacy-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/privacy-360.png · reports/quality/screens/privacy-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/privacy-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/privacy-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/privacy-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "reserve": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-360.png · reports/quality/screens/reserve-1440.png — design-probe spacing 360: 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / 1440: 섹션 위아래 120px / 120px, 글 왼쪽 시작 100px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-360.png · reports/quality/screens/reserve-1440.png — 하위 페이지: PageHead 머리말 + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-360.png · reports/quality/screens/reserve-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-360.png · reports/quality/screens/reserve-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/reserve-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "reserve-consult": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-consult-360.png · reports/quality/screens/reserve-consult-1440.png — design-probe spacing 360: 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / 1440: 섹션 위아래 120px / 120px, 글 왼쪽 시작 100px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-consult-360.png · reports/quality/screens/reserve-consult-1440.png — 하위 페이지: PageHead 머리말 + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-consult-360.png · reports/quality/screens/reserve-consult-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-consult-360.png · reports/quality/screens/reserve-consult-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-consult-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-consult-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/reserve-consult-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "reserve-event": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-event-360.png · reports/quality/screens/reserve-event-1440.png — design-probe spacing 360: 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / 1440: 섹션 위아래 120px / 120px, 글 왼쪽 시작 100px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-event-360.png · reports/quality/screens/reserve-event-1440.png — 하위 페이지: PageHead 머리말 + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-event-360.png · reports/quality/screens/reserve-event-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-event-360.png · reports/quality/screens/reserve-event-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-event-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/reserve-event-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/reserve-event-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "admin-login": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-login-360.png · reports/quality/screens/admin-login-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 480px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-login-360.png · reports/quality/screens/admin-login-1440.png + 로그인 뒤 reports/editor/after/login-360.png · login-1440.png — 관리자 헤더 + 화면 제목(h1) + 본문 한 칸(로그인 전 캡처는 Supabase 주소 없는 배포용 빌드의 안내 화면, 로그인 뒤 화면은 e2e 캡처). h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-login-360.png · reports/quality/screens/admin-login-1440.png + 로그인 뒤 reports/editor/after/login-360.png · login-1440.png: 관리자 헤더 60px · 아래 선, 주요 버튼 네이비 바탕 52px 이상, 입력칸 52px · 1px 테두리, 고정 버튼 줄(editor-e2e 360 버튼 꺾임 · 넘침 · 줄 높이 20% 이하 단언 통과), 모서리 0(design-probe D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-login-360.png · reports/quality/screens/admin-login-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-login-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-login-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "글 화면 공용 조각 src/lib/admin/editor/post-form.ts(field · showError · setBusy · postPayload · cleanupMedia · autoStore)를 screens/posts.ts:38 · write.ts:43 가 함께 씀, 틀 자료 관문 template-gate.ts 하나를 posts.ts:868 · :921 · review.ts:235 · write.ts:425 · :435 가 부름. 이 경로 페이지 파일에 같은 일을 하는 복사 코드 없음(참고 · 감점 아님: post-newsletter.ts:185 HIDDEN_CHAR_RE 가 text-guard.ts 와 겹치는 일 — 공용 파일, 재작업 목록 N6)"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-login-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "admin-dashboard": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-dashboard-360.png · reports/quality/screens/admin-dashboard-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 40px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-dashboard-360.png · reports/quality/screens/admin-dashboard-1440.png + 로그인 뒤 reports/admin-mock/review-owner-dashboard-360.png · -1440.png — 관리자 헤더 + 화면 제목(h1) + 본문 한 칸(로그인 전 캡처는 Supabase 주소 없는 배포용 빌드의 안내 화면, 로그인 뒤 화면은 e2e 캡처). h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-dashboard-360.png · reports/quality/screens/admin-dashboard-1440.png + 로그인 뒤 reports/admin-mock/review-owner-dashboard-360.png · -1440.png: 관리자 헤더 60px · 아래 선, 주요 버튼 네이비 바탕 52px 이상, 입력칸 52px · 1px 테두리, 고정 버튼 줄(editor-e2e 360 버튼 꺾임 · 넘침 · 줄 높이 20% 이하 단언 통과), 모서리 0(design-probe D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-dashboard-360.png · reports/quality/screens/admin-dashboard-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-dashboard-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-dashboard-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "글 화면 공용 조각 src/lib/admin/editor/post-form.ts(field · showError · setBusy · postPayload · cleanupMedia · autoStore)를 screens/posts.ts:38 · write.ts:43 가 함께 씀, 틀 자료 관문 template-gate.ts 하나를 posts.ts:868 · :921 · review.ts:235 · write.ts:425 · :435 가 부름. 이 경로 페이지 파일에 같은 일을 하는 복사 코드 없음(참고 · 감점 아님: post-newsletter.ts:185 HIDDEN_CHAR_RE 가 text-guard.ts 와 겹치는 일 — 공용 파일, 재작업 목록 N6)"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-dashboard-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "admin-review": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-review-360.png · reports/quality/screens/admin-review-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 40px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-review-360.png · reports/quality/screens/admin-review-1440.png + 로그인 뒤 reports/admin-mock/review-queue-360.png · -1440.png · review-post-360.png — 관리자 헤더 + 화면 제목(h1) + 본문 한 칸(로그인 전 캡처는 Supabase 주소 없는 배포용 빌드의 안내 화면, 로그인 뒤 화면은 e2e 캡처). h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-review-360.png · reports/quality/screens/admin-review-1440.png + 로그인 뒤 reports/admin-mock/review-queue-360.png · -1440.png · review-post-360.png: 관리자 헤더 60px · 아래 선, 주요 버튼 네이비 바탕 52px 이상, 입력칸 52px · 1px 테두리, 고정 버튼 줄(editor-e2e 360 버튼 꺾임 · 넘침 · 줄 높이 20% 이하 단언 통과), 모서리 0(design-probe D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-review-360.png · reports/quality/screens/admin-review-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-review-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건. 앞선 지적 \"초5~초6 처럼\" 은 \"초5~초6처럼\"(src/lib/post-template.ts:227)으로 고쳐짐"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-review-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "글 화면 공용 조각 src/lib/admin/editor/post-form.ts(field · showError · setBusy · postPayload · cleanupMedia · autoStore)를 screens/posts.ts:38 · write.ts:43 가 함께 씀, 틀 자료 관문 template-gate.ts 하나를 posts.ts:868 · :921 · review.ts:235 · write.ts:425 · :435 가 부름. 이 경로 페이지 파일에 같은 일을 하는 복사 코드 없음(참고 · 감점 아님: post-newsletter.ts:185 HIDDEN_CHAR_RE 가 text-guard.ts 와 겹치는 일 — 공용 파일, 재작업 목록 N6)"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-review-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "admin-write": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-write-360.png · reports/quality/screens/admin-write-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 40px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-write-360.png · reports/quality/screens/admin-write-1440.png + 로그인 뒤 reports/write/pick-360.png · nl-owner-fix-info-1440.png · nl-owner-fix-save-360.png · reports/quality/rework-all/owner-fix-*.png — 관리자 헤더 + 화면 제목(h1) + 본문 한 칸(로그인 전 캡처는 Supabase 주소 없는 배포용 빌드의 안내 화면, 로그인 뒤 화면은 e2e 캡처). h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-write-360.png · reports/quality/screens/admin-write-1440.png + 로그인 뒤 reports/write/pick-360.png · nl-owner-fix-info-1440.png · nl-owner-fix-save-360.png · reports/quality/rework-all/owner-fix-*.png: 관리자 헤더 60px · 아래 선, 주요 버튼 네이비 바탕 52px 이상, 입력칸 52px · 1px 테두리, 고정 버튼 줄(editor-e2e 360 버튼 꺾임 · 넘침 · 줄 높이 20% 이하 단언 통과), 모서리 0(design-probe D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-write-360.png · reports/quality/screens/admin-write-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문). 탐침 reports/quality/rework-all/owner-fix-*-360.png · -1440.png 겹침 · 잘림 없음"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-write-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건. 앞선 지적 \"초5~초6 처럼\" 은 \"초5~초6처럼\"(src/lib/post-template.ts:227)으로 고쳐짐"
+        },
+        "J7": {
+          "ok": false,
+          "evidence": "화면 동작 · 문서와 다른 문구 2건. ① 원장님이 공개 소식지를 고쳐 [저장]하면 \"저장했습니다 · 사이트에 바로 보입니다.\"(src/lib/admin/screens/write.ts:1095 · :1120) — 이미 공개된 글은 정적 페이지가 빌드 때 만들어지고(docs/12:52, docs/02:47-49) 정적 글 페이지는 다시 조회하지 않으므로(src/components/posts/PostArticle.astro:259 data-mode=\"query\" 만 조회) 다음 빌드 전까지 방문자는 고치기 전 날짜를 본다(자동 빌드는 아직 연결 전 — deploy.yml:44-45 AUTO_DEPLOY). 탐침 rework-all/probe.json ownerFixDone.doneText. ② 같은 길에서 동시에 고치기로 막히면 \"…다시 열어 확인하세요. 쓰던 내용은 이 기기에 남아 있습니다.\"(probe ownerFix360.conflict.error) — 그러나 공개 · 확인 대기 글을 다시 열면 보관본을 지운다(write.ts:209-211, W3 규칙). 새로 고침 탐침 reloadOwnerFix: 화면 \"이 기기에 자동 보관 09:00\" · 보관본 열쇠 있음 → 새로 고침 뒤 열쇠 0 · 이어 하기 묻지 않음 · 고친 일정 사라짐"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-write-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음. 소식지 공휴일 46일은 src/data/holidays.json — 채점 담당이 「2026 · 2027년 월력요항」 표 · 관공서의 공휴일에 관한 규정 제2조 · 제3조와 직접 대조해 일치(기록 3절)"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "post-form.ts 공용 조각 · template-gate.ts 관문 · save.ts updatePostIfSame 공용, write.ts 에 posts.ts 와 같은 일을 하는 복사 코드 없음(W8 고쳐짐). 참고(감점 아님 — 중복이 아니라 결함): write.ts:287 autoStore 가 돌려주는 해제 함수를 버려 머리글 센터 선택으로 화면을 다시 그리면 앞 화면의 보관 이벤트가 남음(재작업 N3)"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "소식지 입력 → 저장 → 미리보기 → 방문자 화면 대조(탐침 rework-all/stage4c flow 3개 시간대, previewEqualsVisitor 글자 같음): 화면이 덧붙인 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "admin-inquiries": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-inquiries-360.png · reports/quality/screens/admin-inquiries-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 40px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-inquiries-360.png · reports/quality/screens/admin-inquiries-1440.png + 로그인 뒤 reports/admin-mock/inquiries-list-360.png · inquiries-detail-360.png — 관리자 헤더 + 화면 제목(h1) + 본문 한 칸(로그인 전 캡처는 Supabase 주소 없는 배포용 빌드의 안내 화면, 로그인 뒤 화면은 e2e 캡처). h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-inquiries-360.png · reports/quality/screens/admin-inquiries-1440.png + 로그인 뒤 reports/admin-mock/inquiries-list-360.png · inquiries-detail-360.png: 관리자 헤더 60px · 아래 선, 주요 버튼 네이비 바탕 52px 이상, 입력칸 52px · 1px 테두리, 고정 버튼 줄(editor-e2e 360 버튼 꺾임 · 넘침 · 줄 높이 20% 이하 단언 통과), 모서리 0(design-probe D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-inquiries-360.png · reports/quality/screens/admin-inquiries-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-inquiries-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-inquiries-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "글 화면 공용 조각 src/lib/admin/editor/post-form.ts(field · showError · setBusy · postPayload · cleanupMedia · autoStore)를 screens/posts.ts:38 · write.ts:43 가 함께 씀, 틀 자료 관문 template-gate.ts 하나를 posts.ts:868 · :921 · review.ts:235 · write.ts:425 · :435 가 부름. 이 경로 페이지 파일에 같은 일을 하는 복사 코드 없음(참고 · 감점 아님: post-newsletter.ts:185 HIDDEN_CHAR_RE 가 text-guard.ts 와 겹치는 일 — 공용 파일, 재작업 목록 N6)"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-inquiries-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "admin-notices": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-notices-360.png · reports/quality/screens/admin-notices-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 40px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-notices-360.png · reports/quality/screens/admin-notices-1440.png + 로그인 뒤 reports/admin-mock/post-editor-manager-390.png · -1440.png — 관리자 헤더 + 화면 제목(h1) + 본문 한 칸(로그인 전 캡처는 Supabase 주소 없는 배포용 빌드의 안내 화면, 로그인 뒤 화면은 e2e 캡처). h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-notices-360.png · reports/quality/screens/admin-notices-1440.png + 로그인 뒤 reports/admin-mock/post-editor-manager-390.png · -1440.png: 관리자 헤더 60px · 아래 선, 주요 버튼 네이비 바탕 52px 이상, 입력칸 52px · 1px 테두리, 고정 버튼 줄(editor-e2e 360 버튼 꺾임 · 넘침 · 줄 높이 20% 이하 단언 통과), 모서리 0(design-probe D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-notices-360.png · reports/quality/screens/admin-notices-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-notices-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건. 앞선 지적 \"초5~초6 처럼\" 은 \"초5~초6처럼\"(src/lib/post-template.ts:227)으로 고쳐짐"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-notices-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "글 화면 공용 조각 src/lib/admin/editor/post-form.ts(field · showError · setBusy · postPayload · cleanupMedia · autoStore)를 screens/posts.ts:38 · write.ts:43 가 함께 씀, 틀 자료 관문 template-gate.ts 하나를 posts.ts:868 · :921 · review.ts:235 · write.ts:425 · :435 가 부름. 이 경로 페이지 파일에 같은 일을 하는 복사 코드 없음(참고 · 감점 아님: post-newsletter.ts:185 HIDDEN_CHAR_RE 가 text-guard.ts 와 겹치는 일 — 공용 파일, 재작업 목록 N6)"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-notices-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "admin-stories": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-stories-360.png · reports/quality/screens/admin-stories-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 40px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-stories-360.png · reports/quality/screens/admin-stories-1440.png + 로그인 뒤 reports/editor/after/new-360.png · new-1440.png — 관리자 헤더 + 화면 제목(h1) + 본문 한 칸(로그인 전 캡처는 Supabase 주소 없는 배포용 빌드의 안내 화면, 로그인 뒤 화면은 e2e 캡처). h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-stories-360.png · reports/quality/screens/admin-stories-1440.png + 로그인 뒤 reports/editor/after/new-360.png · new-1440.png: 관리자 헤더 60px · 아래 선, 주요 버튼 네이비 바탕 52px 이상, 입력칸 52px · 1px 테두리, 고정 버튼 줄(editor-e2e 360 버튼 꺾임 · 넘침 · 줄 높이 20% 이하 단언 통과), 모서리 0(design-probe D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-stories-360.png · reports/quality/screens/admin-stories-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-stories-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건. 앞선 지적 \"초5~초6 처럼\" 은 \"초5~초6처럼\"(src/lib/post-template.ts:227)으로 고쳐짐"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-stories-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "글 화면 공용 조각 src/lib/admin/editor/post-form.ts(field · showError · setBusy · postPayload · cleanupMedia · autoStore)를 screens/posts.ts:38 · write.ts:43 가 함께 씀, 틀 자료 관문 template-gate.ts 하나를 posts.ts:868 · :921 · review.ts:235 · write.ts:425 · :435 가 부름. 이 경로 페이지 파일에 같은 일을 하는 복사 코드 없음(참고 · 감점 아님: post-newsletter.ts:185 HIDDEN_CHAR_RE 가 text-guard.ts 와 겹치는 일 — 공용 파일, 재작업 목록 N6)"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-stories-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "admin-admission": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-admission-360.png · reports/quality/screens/admin-admission-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 40px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-admission-360.png · reports/quality/screens/admin-admission-1440.png + 로그인 뒤 reports/editor/after/list-390.png · list-1440.png — 관리자 헤더 + 화면 제목(h1) + 본문 한 칸(로그인 전 캡처는 Supabase 주소 없는 배포용 빌드의 안내 화면, 로그인 뒤 화면은 e2e 캡처). h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-admission-360.png · reports/quality/screens/admin-admission-1440.png + 로그인 뒤 reports/editor/after/list-390.png · list-1440.png: 관리자 헤더 60px · 아래 선, 주요 버튼 네이비 바탕 52px 이상, 입력칸 52px · 1px 테두리, 고정 버튼 줄(editor-e2e 360 버튼 꺾임 · 넘침 · 줄 높이 20% 이하 단언 통과), 모서리 0(design-probe D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-admission-360.png · reports/quality/screens/admin-admission-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-admission-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건. 앞선 지적 \"초5~초6 처럼\" 은 \"초5~초6처럼\"(src/lib/post-template.ts:227)으로 고쳐짐"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-admission-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "글 화면 공용 조각 src/lib/admin/editor/post-form.ts(field · showError · setBusy · postPayload · cleanupMedia · autoStore)를 screens/posts.ts:38 · write.ts:43 가 함께 씀, 틀 자료 관문 template-gate.ts 하나를 posts.ts:868 · :921 · review.ts:235 · write.ts:425 · :435 가 부름. 이 경로 페이지 파일에 같은 일을 하는 복사 코드 없음(참고 · 감점 아님: post-newsletter.ts:185 HIDDEN_CHAR_RE 가 text-guard.ts 와 겹치는 일 — 공용 파일, 재작업 목록 N6)"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-admission-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "admin-events": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-events-360.png · reports/quality/screens/admin-events-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 40px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-events-360.png · reports/quality/screens/admin-events-1440.png + 로그인 뒤 reports/admin-mock/events-list-390.png · -1440.png — 관리자 헤더 + 화면 제목(h1) + 본문 한 칸(로그인 전 캡처는 Supabase 주소 없는 배포용 빌드의 안내 화면, 로그인 뒤 화면은 e2e 캡처). h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-events-360.png · reports/quality/screens/admin-events-1440.png + 로그인 뒤 reports/admin-mock/events-list-390.png · -1440.png: 관리자 헤더 60px · 아래 선, 주요 버튼 네이비 바탕 52px 이상, 입력칸 52px · 1px 테두리, 고정 버튼 줄(editor-e2e 360 버튼 꺾임 · 넘침 · 줄 높이 20% 이하 단언 통과), 모서리 0(design-probe D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-events-360.png · reports/quality/screens/admin-events-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-events-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-events-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "글 화면 공용 조각 src/lib/admin/editor/post-form.ts(field · showError · setBusy · postPayload · cleanupMedia · autoStore)를 screens/posts.ts:38 · write.ts:43 가 함께 씀, 틀 자료 관문 template-gate.ts 하나를 posts.ts:868 · :921 · review.ts:235 · write.ts:425 · :435 가 부름. 이 경로 페이지 파일에 같은 일을 하는 복사 코드 없음(참고 · 감점 아님: post-newsletter.ts:185 HIDDEN_CHAR_RE 가 text-guard.ts 와 겹치는 일 — 공용 파일, 재작업 목록 N6)"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-events-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "admin-results": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-results-360.png · reports/quality/screens/admin-results-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 40px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-results-360.png · reports/quality/screens/admin-results-1440.png + 로그인 뒤 reports/admin-mock/results-list-390.png · -1440.png — 관리자 헤더 + 화면 제목(h1) + 본문 한 칸(로그인 전 캡처는 Supabase 주소 없는 배포용 빌드의 안내 화면, 로그인 뒤 화면은 e2e 캡처). h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-results-360.png · reports/quality/screens/admin-results-1440.png + 로그인 뒤 reports/admin-mock/results-list-390.png · -1440.png: 관리자 헤더 60px · 아래 선, 주요 버튼 네이비 바탕 52px 이상, 입력칸 52px · 1px 테두리, 고정 버튼 줄(editor-e2e 360 버튼 꺾임 · 넘침 · 줄 높이 20% 이하 단언 통과), 모서리 0(design-probe D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-results-360.png · reports/quality/screens/admin-results-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-results-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-results-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "글 화면 공용 조각 src/lib/admin/editor/post-form.ts(field · showError · setBusy · postPayload · cleanupMedia · autoStore)를 screens/posts.ts:38 · write.ts:43 가 함께 씀, 틀 자료 관문 template-gate.ts 하나를 posts.ts:868 · :921 · review.ts:235 · write.ts:425 · :435 가 부름. 이 경로 페이지 파일에 같은 일을 하는 복사 코드 없음(참고 · 감점 아님: post-newsletter.ts:185 HIDDEN_CHAR_RE 가 text-guard.ts 와 겹치는 일 — 공용 파일, 재작업 목록 N6)"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-results-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "admin-center": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-center-360.png · reports/quality/screens/admin-center-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 40px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-center-360.png · reports/quality/screens/admin-center-1440.png + 로그인 뒤 reports/admin-mock/header-owner-6-360.png · -1440.png — 관리자 헤더 + 화면 제목(h1) + 본문 한 칸(로그인 전 캡처는 Supabase 주소 없는 배포용 빌드의 안내 화면, 로그인 뒤 화면은 e2e 캡처). h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-center-360.png · reports/quality/screens/admin-center-1440.png + 로그인 뒤 reports/admin-mock/header-owner-6-360.png · -1440.png: 관리자 헤더 60px · 아래 선, 주요 버튼 네이비 바탕 52px 이상, 입력칸 52px · 1px 테두리, 고정 버튼 줄(editor-e2e 360 버튼 꺾임 · 넘침 · 줄 높이 20% 이하 단언 통과), 모서리 0(design-probe D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-center-360.png · reports/quality/screens/admin-center-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-center-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-center-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "글 화면 공용 조각 src/lib/admin/editor/post-form.ts(field · showError · setBusy · postPayload · cleanupMedia · autoStore)를 screens/posts.ts:38 · write.ts:43 가 함께 씀, 틀 자료 관문 template-gate.ts 하나를 posts.ts:868 · :921 · review.ts:235 · write.ts:425 · :435 가 부름. 이 경로 페이지 파일에 같은 일을 하는 복사 코드 없음(참고 · 감점 아님: post-newsletter.ts:185 HIDDEN_CHAR_RE 가 text-guard.ts 와 겹치는 일 — 공용 파일, 재작업 목록 N6)"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-center-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "admin-accounts": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-accounts-360.png · reports/quality/screens/admin-accounts-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 40px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-accounts-360.png · reports/quality/screens/admin-accounts-1440.png + 로그인 뒤 reports/admin-mock/accounts-owner-390.png — 관리자 헤더 + 화면 제목(h1) + 본문 한 칸(로그인 전 캡처는 Supabase 주소 없는 배포용 빌드의 안내 화면, 로그인 뒤 화면은 e2e 캡처). h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-accounts-360.png · reports/quality/screens/admin-accounts-1440.png + 로그인 뒤 reports/admin-mock/accounts-owner-390.png: 관리자 헤더 60px · 아래 선, 주요 버튼 네이비 바탕 52px 이상, 입력칸 52px · 1px 테두리, 고정 버튼 줄(editor-e2e 360 버튼 꺾임 · 넘침 · 줄 높이 20% 이하 단언 통과), 모서리 0(design-probe D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-accounts-360.png · reports/quality/screens/admin-accounts-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-accounts-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-accounts-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "글 화면 공용 조각 src/lib/admin/editor/post-form.ts(field · showError · setBusy · postPayload · cleanupMedia · autoStore)를 screens/posts.ts:38 · write.ts:43 가 함께 씀, 틀 자료 관문 template-gate.ts 하나를 posts.ts:868 · :921 · review.ts:235 · write.ts:425 · :435 가 부름. 이 경로 페이지 파일에 같은 일을 하는 복사 코드 없음(참고 · 감점 아님: post-newsletter.ts:185 HIDDEN_CHAR_RE 가 text-guard.ts 와 겹치는 일 — 공용 파일, 재작업 목록 N6)"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-accounts-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "admin-reset": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-reset-360.png · reports/quality/screens/admin-reset-1440.png — design-probe spacing 360: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 20px / 1440: 섹션 여백 규칙 없는 목록 · 글 · 관리자 화면(sectionPadding 빈 목록), 글 왼쪽 시작 480px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-reset-360.png · reports/quality/screens/admin-reset-1440.png + 로그인 뒤 reports/admin-mock/reset-form-360.png · -1440.png — 관리자 헤더 + 화면 제목(h1) + 본문 한 칸(로그인 전 캡처는 Supabase 주소 없는 배포용 빌드의 안내 화면, 로그인 뒤 화면은 e2e 캡처). h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-reset-360.png · reports/quality/screens/admin-reset-1440.png + 로그인 뒤 reports/admin-mock/reset-form-360.png · -1440.png: 관리자 헤더 60px · 아래 선, 주요 버튼 네이비 바탕 52px 이상, 입력칸 52px · 1px 테두리, 고정 버튼 줄(editor-e2e 360 버튼 꺾임 · 넘침 · 줄 높이 20% 이하 단언 통과), 모서리 0(design-probe D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-reset-360.png · reports/quality/screens/admin-reset-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-reset-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/admin-reset-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "글 화면 공용 조각 src/lib/admin/editor/post-form.ts(field · showError · setBusy · postPayload · cleanupMedia · autoStore)를 screens/posts.ts:38 · write.ts:43 가 함께 씀, 틀 자료 관문 template-gate.ts 하나를 posts.ts:868 · :921 · review.ts:235 · write.ts:425 · :435 가 부름. 이 경로 페이지 파일에 같은 일을 하는 복사 코드 없음(참고 · 감점 아님: post-newsletter.ts:185 HIDDEN_CHAR_RE 가 text-guard.ts 와 겹치는 일 — 공용 파일, 재작업 목록 N6)"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/admin-reset-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    },
+    "not-found": {
+      "design": {
+        "J1": {
+          "ok": true,
+          "evidence": "reports/quality/screens/not-found-360.png · reports/quality/screens/not-found-1440.png — design-probe spacing 360: 섹션 위아래 56px / 56px, 글 왼쪽 시작 20px / 1440: 섹션 위아래 120px / 120px, 글 왼쪽 시작 100px"
+        },
+        "J2": {
+          "ok": true,
+          "evidence": "해당 없음 — 이미지 0장(design-probe images 빈 목록, 360 · 1440)"
+        },
+        "J3": {
+          "ok": true,
+          "evidence": "reports/quality/screens/not-found-360.png · reports/quality/screens/not-found-1440.png — 하위 페이지: PageHead 머리말 + 본문 한 칸. h1 1개, 건너뜀 0(design-probe headings)"
+        },
+        "J4": {
+          "ok": true,
+          "evidence": "reports/quality/screens/not-found-360.png · reports/quality/screens/not-found-1440.png: 헤더 60px + 아래 1px 선, 360 하단 고정 바 3칸(전화 · 카카오톡 · 예약하기 네이비), 주요 버튼 네이비 바탕, 입력칸 52px · 1px 테두리(/reserve/ 캡처), 모서리 0(D4 만점)"
+        },
+        "J5": {
+          "ok": true,
+          "evidence": "reports/quality/screens/not-found-360.png · reports/quality/screens/not-found-1440.png 직접 봄: 겹침 · 잘림 · 빈 상자 · 깨진 이미지 · 읽을 수 없는 글자 없음(360 전체 길이 캡처 가운데 보이는 하단 고정 바는 캡처 방식 때문)"
+        }
+      },
+      "content": {
+        "J6": {
+          "ok": true,
+          "evidence": "reports/quality/screens/not-found-360.png 화면 글자를 읽음: 오탈자 · 조사 · 띄어쓰기 오류 0건"
+        },
+        "J7": {
+          "ok": true,
+          "evidence": "화면 문구를 docs/04 · 05 · 06 · 08 · 11 과 대조: 다른 문구 · 근거 없는 문구 0건. 정해지지 않은 값은 [자리표시](M2 에서 감점)"
+        },
+        "J8": {
+          "ok": true,
+          "evidence": "reports/quality/screens/not-found-360.png 실적 숫자 없음. 날짜 · 이름 · 전화는 데이터 파일 · DB 칸 값이고 화면이 지어낸 값 없음"
+        }
+      },
+      "code": {
+        "J9": {
+          "ok": true,
+          "evidence": "그리기 길 하나(post-template.ts postBlocks → 빌드 postToHtml · 대체 주소 renderPost), 요약 한 함수(post-newsletter.ts:172 newsletterSummary → templateSummary, rss.xml.ts:22 · [center]/rss.xml.ts:27 · CenterPostPage.astro:31 · PostArticle.astro:207). 이 경로 페이지 · 영역 컴포넌트에 복사 코드 없음"
+        },
+        "J10": {
+          "ok": true,
+          "evidence": "grep \"eslint-disable|stylelint-disable|@ts-ignore|@ts-expect-error|!important\" src(ef367d4): src/styles/global.css:60 [hidden] · tokens.css:123 동작 줄이기(문서에 이유) · src/lib/post-newsletter.ts:184 eslint-disable-next-line(이유 주석 있음, 공용 lib 이라 이 경로 파일 밖 — 다만 지금은 쓰이지 않는 주석이라 eslint 경고, 재작업 N7)"
+        }
+      },
+      "instant": {
+        "F1": {
+          "violation": false,
+          "evidence": "reports/quality/screens/not-found-360.png 근거 없는 날짜 · 숫자 · 이름 0건"
+        }
+      }
+    }
+  },
+  "site": {
+    "F3": {
+      "violation": false,
+      "evidence": "권한 시험 다시 잼: admin-mock 60/60(센터 관리자 자기 센터만 · 계정 화면 막힘 · 입시정보 통합만 · 센터 정보 자기 센터만 포함), editor-e2e 75/75. 03fa16d → ef367d4 사이 supabase/** 변경 0줄. supabase/posts.sql:75-82 posts_read(status=published 또는 can_manage) · posts_write(can_manage(center_id)) 를 읽음 — 이번 재작업(원장님 공개 소식지 [저장], 로그아웃 보관본 지우기, templateGate)은 새 쓰기 길을 열지 않고 같은 updatePostIfSame(src/lib/admin/save.ts:12-24, updated_at 조건)으로 씀. 운영 DB 접속하지 않음"
+    }
+  }
+}
