@@ -164,19 +164,26 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     assert.equal(body.p_event.apply_until, '2099-05-15T01:30:00.000Z', '당일 신청 마감은 시작 시각');
     assert.equal(body.p_event.kind, 'other');
     assert.equal(body.p_event.ends_at, null);
-    // 저장된 짝 고치기: 두 줄 각각 updated_at 조건(동시에 고치기 보호)
+    // 저장된 짝 고치기: event_notice_update 한 번(두 줄 + 두 줄의 읽은 updated_at — 동시에 고치기 보호). PATCH 없음.
+    const made = { post: { ...tables.posts[0] }, event: { ...tables.events[0] } };
     await page.locator('[data-field="ev_apply"]').fill('');
     await page.locator('[data-post-actions] [data-action="draft"]').click();
     await page.waitForFunction(() => document.querySelector('[data-admin-toast]')?.textContent?.includes('임시저장'));
     await page.waitForFunction(() => !document.querySelector('[data-post-actions] [data-action="draft"]')?.disabled);
-    const ps = patches(log);
-    const evPatch = ps.find((l) => l.table === 'events');
-    const postPatch = ps.find((l) => l.table === 'posts');
-    assert.ok(evPatch && evPatch.search.includes('updated_at=eq.'), `일정 고치기에 updated_at 조건이 없습니다: ${evPatch?.search}`);
-    assert.ok(postPatch && postPatch.search.includes('updated_at=eq.'), '글 고치기에 updated_at 조건이 없습니다');
-    assert.equal(evPatch.body.apply_until, null);
-    assert.equal('center_id' in evPatch.body, false, '저장된 짝의 센터를 보냈습니다');
-    assert.equal('status' in evPatch.body, false, '일정 고치기에 상태를 보냈습니다');
+    assert.equal(patches(log).length, 0, '저장된 짝 고치기가 PATCH 로 갔습니다(한쪽씩)');
+    const calls = rpcs(log, 'event_notice_update');
+    assert.equal(calls.length, 1);
+    const u = calls[0].body;
+    assert.equal(u.p_post, made.post.id);
+    assert.equal(u.p_status, null, '임시저장은 상태 그대로(null)');
+    assert.equal(u.p_post_updated_at, made.post.updated_at, '글의 읽은 updated_at 을 보내지 않았습니다');
+    assert.equal(u.p_event_updated_at, made.event.updated_at, '일정의 읽은 updated_at 을 보내지 않았습니다');
+    assert.equal(u.p_event.apply_until, null);
+    assert.equal('center_id' in u.p_event, false, '저장된 짝의 센터를 보냈습니다');
+    assert.equal('status' in u.p_post_values, false, '글 칸에 상태를 보냈습니다');
+    assert.equal('center_id' in u.p_post_values, false);
+    assert.equal(tables.events[0].apply_until, null, '일정에 반영되지 않았습니다');
+    assert.deepEqual([tables.events[0].status, tables.posts[0].status], ['draft', 'draft']);
   });
 
   await scenario('설명회 ② 설명회 화면: [새 설명회] 대화상자 없음 → 글 만들기 · 짝 일정은 [안내 글 열기]', async () => {
@@ -358,7 +365,7 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-pair-manage]').waitFor();
   });
 
-  await scenario('설명회 ④ 원장님 [고쳐서 공개] · [지우기]: 글 만들기 화면에서 내용 두 줄 저장 → 함수 공개 · 지우기는 event_notice_delete', async () => {
+  await scenario('설명회 ④ 원장님 [고쳐서 공개] · [지우기]: 글 만들기 화면에서 내용 두 줄 + 공개를 event_notice_update 한 번 · 지우기는 event_notice_delete', async () => {
     const page = await newPage(390);
     const t = pair('pending');
     const log = await mock(page, ref, { admin: OWNER, tables: t });
@@ -376,11 +383,12 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     assert.equal(t.events[0].target, '초5~중2 학부모');
     assert.equal(t.events[0].status, 'published');
     assert.equal(t.posts[0].status, 'published');
-    assert.deepEqual(log.filter((l) => l.method === 'PATCH' || l.method === 'POST').map((l) => `${l.method} ${l.table}${l.body?.p_action ? ` ${l.body.p_action}` : ''}`), [
-      'PATCH events',
-      'PATCH posts',
-      'POST event_notice_set_status publish',
+    assert.deepEqual(log.filter((l) => l.method === 'PATCH' || l.method === 'POST').map((l) => `${l.method} ${l.table}${l.body?.p_status ? ` ${l.body.p_status}` : ''}`), [
+      'POST event_notice_update published',
     ]);
+    const u = rpcs(log, 'event_notice_update')[0].body;
+    assert.equal(u.p_event.target, '초5~중2 학부모');
+    assert.deepEqual([u.p_post_updated_at, u.p_event_updated_at], ['2026-12-05T00:00:00Z', '2026-12-05T00:00:00Z']);
     // 지우기
     await page.goto(`${base}/admin/write/?id=801`);
     await page.locator('[data-pair-manage] [data-action="delete"]').click();
@@ -429,7 +437,8 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     await page.waitForURL(/\/admin\/review\/$/);
     assert.equal(t.events[0].target, '초5~중2 학부모');
     assert.deepEqual(t.posts[0].template_data.topics, ['가짜 시험 새로 고침 전 내용']);
-    assert.equal(rpcs(log, 'event_notice_set_status').at(-1).body.p_action, 'publish');
+    assert.equal(rpcs(log, 'event_notice_update').at(-1).body.p_status, 'published');
+    assert.equal(rpcs(log, 'event_notice_set_status').length, 0, '고쳐서 공개가 상태 함수를 따로 불렀습니다');
     assert.deepEqual(await draftKeys(page), [], '공개 뒤 보관본이 남았습니다');
   });
 
@@ -495,16 +504,17 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     await page.screenshot({ path: path.join(OUT, 'manager-common-published-390.png'), fullPage: true });
   });
 
-  // 채점 stage5 재작업 9: 저장된 짝 고치기는 PATCH 두 번(일정 → 글). 글 PATCH 가 0줄(그 사이 글이 바뀜)이면 지금 동작을 고정한다
-  // (동작을 바꾸는 것 — 두 PATCH 를 DB 함수 하나로 묶기 — 은 운영 DB 변경이라 소유자 승인 뒤 따로: 재작업 4).
-  for (const [status, admin, action] of [
-    ['published', OWNER, 'fix-publish'],
-    ['draft', MANAGER, 'request'],
+  // 채점 stage5 다음 재작업 4: 저장된 짝 고치기는 event_notice_update 한 번(한 거래). 그 사이 한쪽이 바뀌었으면(두 줄 중 하나의 updated_at 이 다름)
+  // 함수가 거절하고 두 줄 모두 그대로다 — 예전의 "일정만 저장된" 중간 상태가 없다. 문구는 그 사실 + DB 의 충돌 문구 그대로.
+  for (const [status, admin, action, side, width] of [
+    ['published', OWNER, 'fix-publish', 'posts', 360],
+    ['draft', MANAGER, 'request', 'events', 1440],
   ]) {
-    await scenario(`설명회 두 PATCH 중간 실패(${status}): 일정만 저장 · 글은 그대로 · "일정 칸은 저장했지만 안내 글은 저장하지 못했습니다" · 기기 보관 · 함수 부르지 않음`, async () => {
-      const page = await newPage(390);
+    await scenario(`설명회 저장된 짝 고치기 실패(${status} · ${side === 'posts' ? '글' : '일정'} 쪽이 그 사이 바뀜) ${width}px: 함수 한 번 · 두 줄 모두 그대로 · "일정과 안내 글 둘 다 저장하지 않았습니다" · 기기 보관`, async () => {
+      const page = await newPage(width);
       page.on('dialog', (d) => d.accept());
       const t = pair(status);
+      const before = JSON.stringify(t);
       const log = await mock(page, ref, { admin, tables: t });
       await page.goto(`${base}/admin/write/?id=801`);
       await page.locator('[data-write-step="info"]').waitFor();
@@ -515,17 +525,38 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
       await next(page);
       await page.locator('[data-write-step="request"]').waitFor();
       await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor().catch(() => undefined);
-      t.posts[0].updated_at = '2026-12-06T09:59:00Z'; // 그 사이 다른 곳에서 안내 글만 바뀜
+      t[side][0].updated_at = '2026-12-06T09:59:00Z'; // 그 사이 다른 곳에서 한쪽만 바뀜
+      const changed = JSON.stringify(t);
       await page.locator(`[data-post-actions] [data-action="${action}"]`).click();
       const msg = await page.locator('[data-post-error]:not([hidden])').textContent({ timeout: 10_000 });
-      assert.match(msg, /^일정 칸은 저장했지만 안내 글은 저장하지 못했습니다\. .+ 쓰던 내용은 이 기기에 남아 있습니다\.$/);
-      assert.equal(t.events[0].location, '가짜 시험 바뀐 장소 5층', '일정 PATCH 는 커밋됨(지금 동작)');
-      assert.equal(t.events[0].title, '가짜 시험 겨울 설명회(장소 변경)');
-      assert.equal(t.posts[0].title, '가짜 시험 겨울 설명회', '글은 옛 값 그대로(지금 동작)');
-      assert.deepEqual([t.events[0].status, t.posts[0].status], [status, status], '상태는 짝이 맞음');
-      assert.deepEqual(patches(log).map((l) => l.table), ['events', 'posts']);
-      assert.equal(rpcs(log, 'event_notice_set_status').length, 0, '글 저장 실패 뒤 상태 함수를 불렀습니다');
-      await page.screenshot({ path: path.join(OUT, `partial-${status}-390.png`), fullPage: true });
+      assert.equal(msg, `일정과 안내 글 둘 다 저장하지 않았습니다. ${CONFLICT} 쓰던 내용은 이 기기에 남아 있습니다.`);
+      assert.notEqual(changed, before);
+      assert.equal(JSON.stringify(t), changed, '거절된 고치기가 줄을 바꿨습니다(두 줄 모두 그대로여야 함)');
+      assert.equal(t.events[0].location, '가짜 시험 3층 강의실', '일정이 바뀌었습니다');
+      assert.equal(t.posts[0].title, '가짜 시험 겨울 설명회', '글이 바뀌었습니다');
+      assert.deepEqual([t.events[0].status, t.posts[0].status], [status, status]);
+      assert.equal(patches(log).length, 0, '한쪽씩 고치기(PATCH)가 남아 있습니다');
+      assert.equal(rpcs(log, 'event_notice_update').length, 1);
+      assert.equal(rpcs(log, 'event_notice_set_status').length, 0, '고치기 실패 뒤 상태 함수를 불렀습니다');
+      const kept = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('weiz.admin.draft') && k.endsWith(':notice:801')));
+      assert.equal(kept.length, 1, '쓰던 내용을 기기에 보관하지 않았습니다');
+      await checkScreen(page, `설명회 고치기 실패(${status})`, width);
+      await page.screenshot({ path: path.join(OUT, `update-fail-${status}-${width}.png`), fullPage: true });
     });
   }
+
+  await scenario('설명회 저장된 짝 고치기: 함수가 없으면(PGRST202) 함수 없음 문구 · 두 줄 그대로', async () => {
+    const page = await newPage(390);
+    const t = pair('draft');
+    const before = JSON.stringify(t);
+    const log = await mock(page, ref, { admin: MANAGER, tables: t, missingRpc: ['event_notice_update'] });
+    await page.goto(`${base}/admin/write/?id=801`);
+    await page.locator('[data-write-step="info"]').waitFor();
+    await page.locator('[data-field="ev_location"]').fill('가짜 시험 바뀐 장소 5층');
+    await page.locator('[data-post-actions] [data-action="draft"]').click();
+    const msg = await page.locator('[data-post-error]:not([hidden])').textContent({ timeout: 10_000 });
+    assert.equal(msg, '설명회 함수를 서버에서 찾지 못했습니다. 저장하지 않았습니다. 원장님께 알리세요. 쓰던 내용은 이 기기에 남아 있습니다.');
+    assert.equal(JSON.stringify(t), before);
+    assert.equal(patches(log).length, 0);
+  });
 }

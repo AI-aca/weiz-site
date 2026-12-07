@@ -11,7 +11,8 @@
 -- 되돌리기: 각 묶음 끝 주석의 "되돌림" SQL 을 역순(5F-2 → 5F-1 → 5E → 5D → 5C → 5B → 5A)으로.
 -- 시험: supabase/tests/event-notice-test.sql (묶음 본문 7개 + 시험 85건을 한 거래로, 끝은 되돌림).
 --       2026-12-07 운영 DB 에서 적용 전에 돌려 85건 일치, 1단계 회귀(review-flow-test.sql) 84건 일치.
--- 덧붙임: 묶음 5G(짝 고치기 함수 event_notice_update)는 따로 supabase/event-notice-update.sql — **아직 적용 안 됨**(시험만 함).
+-- 덧붙임: 묶음 5G(짝 고치기 함수 event_notice_update)는 따로 supabase/event-notice-update.sql — 2026-12-07 운영 DB 적용(소유자 승인).
+--         schema.sql 14절 끝에도 같은 본문이 있다. 관리자 화면의 저장된 짝 고치기는 이 함수 한 번을 부른다.
 --
 -- 규칙 요약
 --   * events 새 칸: kind(briefing 설명회 / meeting 간담회 / other 행사), ends_at, apply_until, target, is_closed·closed_at·closed_by, updated_at.

@@ -14,6 +14,8 @@
  *                               5C posts_event_required · posts_event_lock · event_pair_check(짝 — mock.mjs 가 쓰기 뒤 pairCheck 로 본다),
  *                               5D event_notice_create · event_notice_set_status · event_notice_delete(rpcCall — 한 거래처럼 모두 되거나 하나도 안 됨),
  *                               5E inquiries_event_guard · inquiries_event_kind_check(inquiryInsertCheck), capacity int 형변환(22P02)
+ *   - supabase/event-notice-update.sql(5G) event_notice_update(rpcCall — 보낸 키만 · 빈 글자 → null · 두 줄 updated_at 충돌 P0001 ·
+ *                               안 보이는 글 P0002 · 고칠 수 없는 줄 42501 · 트리거 · 제약 · 짝 검사, 실패면 두 줄 모두 그대로)
  *   - supabase/posts.sql        title 1~200자(posts_title_check)
  * 흉내 내지 않는 것: auth.uid() 로 적는 *_by · author_id 칸(가짜 사용자 id 를 그대로 적음), 그 밖의 표(posts · events · results 만).
  */
@@ -285,6 +287,50 @@ export function eventFk(posts, eventId) {
 }
 
 const clone = (rows) => rows.map((r) => ({ ...r }));
+
+/** ->> 를 nullif(…, '') 로 받는 칸: 빈 글자 → null */
+const blank = (v) => (v === '' || v === undefined || v === null ? null : v);
+const toBool = (v) => (v === true || v === 'true' ? true : v === false || v === 'false' ? false : false);
+/**
+ * 5G event_notice_update 가 받는 키와 바꾸는 방식(supabase/event-notice-update.sql 의 case when e ? '키' then …). 없는 키는 그대로, 그 밖의 키는 무시.
+ * kind · title · event_at 은 그대로 넣는다(null 이면 not null 칸 — 23502). capacity 는 ::int(정수가 아니면 eventChecks 가 22P02).
+ */
+const EVENT_UPDATE = {
+  kind: (v) => notNull('events', 'kind', v),
+  title: (v) => notNull('events', 'title', v),
+  event_at: (v) => notNull('events', 'event_at', v),
+  ends_at: blank,
+  apply_until: blank,
+  location: blank,
+  target: blank,
+  capacity: (v) => {
+    const x = blank(v);
+    return x === null ? null : Number.isInteger(Number(x)) ? Number(x) : x;
+  },
+  body: blank,
+};
+const POST_UPDATE = {
+  category: blank,
+  title: (v) => v ?? null,
+  summary: blank,
+  body: (v) => (v === undefined || v === null ? '' : v), // coalesce(p->>'body', '')
+  cover_url: blank,
+  images: (v) => v ?? [], // coalesce(nullif(p->'images', 'null'), '[]')
+  attachments: (v) => v ?? [],
+  pinned: toBool, // coalesce((p->>'pinned')::boolean, false)
+  consent_confirmed: toBool,
+  template_data: (v) => v ?? null, // nullif(p->'template_data', 'null')
+};
+function notNull(table, col, v) {
+  if (v === undefined || v === null) throw { code: '23502', message: `null value in column "${col}" of relation "${table}" violates not-null constraint` };
+  return v;
+}
+/** 보낸 키만 골라 SQL 과 같은 값으로 */
+function updateValues(src, spec) {
+  const out = {};
+  for (const [k, cast] of Object.entries(spec)) if (src && Object.hasOwn(src, k)) out[k] = cast(src[k]);
+  return out;
+}
 const CONFLICT = '다른 곳에서 먼저 바뀌었습니다. 덮어쓰지 않았습니다. 다시 열어 확인하세요.';
 
 /**
@@ -322,6 +368,30 @@ export function rpcCall({ fn, args, admin, tables, now }) {
       });
       posts.push({ id: postId, created_at: now, ...p.row });
       data = postId;
+    } else if (fn === 'event_notice_update') {
+      // 5G(supabase/event-notice-update.sql): 일정 줄 → 글 줄 UPDATE 한 번씩, 어느 쪽이든 실패면 예외 → 둘 다 그대로(아래 반영 전에 돌아감)
+      const st = args.p_status ?? null;
+      if (st !== null && !['draft', 'pending', 'published'].includes(st)) return fail('22023', '알 수 없는 상태입니다.');
+      const post = posts.find((p) => String(p.id) === String(args.p_post) && p.template === 'event_notice');
+      // select … from posts(RLS posts_read: 공개 또는 can_manage) — 안 보이면 없는 것과 같다
+      if (!post?.event_id || !((post.status ?? 'draft') === 'published' || canManage(admin, post.center_id))) return fail('P0002', '안내 글을 찾을 수 없습니다.');
+      const ev = events.find((x) => String(x.id) === String(post.event_id));
+      const evSeen = (r) => r && (r.is_visible === true || canManage(admin, r.center_id)); // events_read
+      const postSeen = (r) => r && ((r.status ?? 'draft') === 'published' || canManage(admin, r.center_id)); // posts_read
+      // update … where id and (updated_at 조건) — RLS(using can_manage)로 안 보이는 줄은 0줄
+      const target = (row, at, seen, noun) => {
+        if (row && canManage(admin, row.center_id) && (!at || row.updated_at === at)) return null;
+        if (at && seen(row) && row.updated_at !== at) return fail('P0001', CONFLICT);
+        return fail('42501', `${noun}을 찾을 수 없거나 이 ${noun}을 고칠 권한이 없습니다. 덮어쓰지 않았습니다.`);
+      };
+      const e0 = target(ev, args.p_event_updated_at, evSeen, '일정');
+      if (e0) return e0;
+      const er = write('events', 'UPDATE', ev, { ...updateValues(args.p_event, EVENT_UPDATE), ...(st ? { status: st } : {}) });
+      Object.assign(ev, er.row);
+      const p0 = target(post, args.p_post_updated_at, postSeen, '글');
+      if (p0) return p0;
+      const pr = write('posts', 'UPDATE', post, { ...updateValues(args.p_post_values, POST_UPDATE), ...(st ? { status: st } : {}) });
+      Object.assign(post, pr.row);
     } else if (fn === 'event_notice_set_status' || fn === 'event_notice_delete') {
       const post = posts.find((p) => String(p.id) === String(args.p_post) && p.template === 'event_notice');
       // 부른 사람이 읽을 수 있는 줄만(RLS select) — 남의 센터 글은 없는 것과 같다

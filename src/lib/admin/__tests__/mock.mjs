@@ -97,10 +97,11 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-header
  * keepInserts: 새 줄(POST)을 표에 남긴다(다시 읽기 · 유일 색인 시험). 기본은 남기지 않는다(지금 시험들과 같게).
  * 소식지 유일 색인(posts_newsletter_month_uq)은 표의 다른 줄과 비교해 23505 로 거절한다(db-rules.mjs newsletterClash).
  * 5단계: 짝 규칙(event_pair_check — 한 요청 = 한 거래이므로 쓰기마다 거래 끝 검사)과 외래키(posts.event_id)를 본다.
- *        DB 함수(/rest/v1/rpc/event_notice_*)는 db-rules.mjs rpcCall 이 표에 바로 반영한다(keepInserts 와 무관 — 함수가 만든 줄은 남는다).
+ *        DB 함수(/rest/v1/rpc/event_notice_* — create · update(5G) · set_status · delete)는 db-rules.mjs rpcCall 이 표에 바로 반영한다
+ *        (keepInserts 와 무관 — 함수가 만든 줄은 남는다). 실패하면 표는 그대로(한 거래). missingRpc: 이름을 주면 그 함수가 없는 DB 처럼 404 PGRST202.
  *        읽기: id=in.(…) · event_id=eq./in. 조건으로 거른다.
  */
-export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false } = {}) {
+export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false, missingRpc = [] } = {}) {
   const log = [];
   let tick = 0;
   const files = new Map();
@@ -127,6 +128,8 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
 
     // DB 함수(5단계 event_notice_*): 한 거래처럼 — 모두 되거나 하나도 안 됨
     if (method === 'POST' && url.pathname.includes('/rpc/')) {
+      // missingRpc: 배포 전 DB 처럼 함수가 없을 때(PostgREST 404 PGRST202 — 화면은 함수 없음 문구)
+      if (missingRpc.includes(table)) return route.fulfill({ status: 404, json: { code: 'PGRST202', message: `Could not find the function public.${table} in the schema cache`, details: null, hint: null } });
       const r = rpcCall({ fn: table, args: body ?? {}, admin, tables, now: `2026-12-06T0${Math.min(9, ++tick)}:30:00Z` });
       if (r.error) return route.fulfill({ status: r.error.code === '42501' ? 403 : r.error.code === 'PGRST202' ? 404 : 400, json: { code: r.error.code, message: r.error.message, details: null, hint: null } });
       return route.fulfill({ json: r.data ?? null });
