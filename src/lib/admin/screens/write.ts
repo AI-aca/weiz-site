@@ -683,7 +683,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
 
   function statusLine(): HTMLElement {
     const t = state.template ? TEMPLATES[state.template] : null;
-    const saved = row ? `임시저장 ${formatDateTime(str(row.updated_at))}` : '저장 안 됨';
+    // 지금 상태 그대로(원장님이 여는 확인 대기 · 공개 소식지를 "임시저장"으로 보이지 않게)
+    const saved = row ? `${STATUS_LABEL[statusOf(row)]} ${formatDateTime(str(row.updated_at))}` : '저장 안 됨';
     return h(
       'p',
       { class: 'adm-status-line', 'data-status-line': '' },
