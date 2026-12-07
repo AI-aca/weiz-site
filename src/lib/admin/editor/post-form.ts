@@ -1,0 +1,126 @@
+/**
+ * 글쓰기 화면(screens/posts.ts)과 글 만들기 화면(screens/write.ts)이 함께 쓰는 조각 — 같은 일을 두 곳에 복사하지 않게(2026-12-07, 채점 J9 · W8).
+ *   - field(): 이름 + 입력 칸 + 도움말
+ *   - showError() · setBusy(): 버튼 줄 위 오류 문구 · 걸린 칸 표시(aria-invalid) · 초점, 버튼 잠금
+ *   - postPayload(): 서버에 보내는 글 값(새 글 insert · 고치기 update 같은 칸)
+ *   - cleanupMedia(): 저장 뒤 글에서 빠진 옛 파일 · 저장하지 않은 새 파일 정리
+ *   - autoStore(): 기기 보관 때(화면이 가려질 때 · 창을 닫을 때 · 로그아웃 직전) + 보관하지 못했을 때 창 닫기 경고, 해제
+ */
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { h } from '../dom';
+import { removeMedia } from '../media';
+import { draftsStopped } from './draft';
+import type { PostFile, PostImage, PostType } from '../../posts';
+
+export function field(label: string, id: string, control: HTMLElement, help: string | null, required = false): HTMLElement {
+  return h(
+    'div',
+    { class: 'adm-field' },
+    h('label', { for: id }, label, required ? h('span', { class: 'adm-req' }, ' (필수)') : null),
+    control,
+    help ? h('p', { class: 'adm-help' }, help) : null,
+  );
+}
+
+/** 버튼(data-action) 잠금 · 풀기 */
+export function setBusy(scope: ParentNode, busy: boolean): void {
+  for (const b of scope.querySelectorAll<HTMLButtonElement>('[data-action]')) b.disabled = busy;
+}
+
+/**
+ * 오류 문구를 보이고, 걸린 칸이 있으면 표시(aria-invalid — 고치면 풀림) 후 초점. 아래 고정 버튼 줄에 가리지 않게 칸(없으면 문구)을 화면 가운데로.
+ */
+export function showError(box: HTMLElement | null, message: string, focus?: HTMLElement | null): void {
+  if (box) {
+    box.textContent = message;
+    box.hidden = false;
+  }
+  if (focus) {
+    focus.setAttribute('aria-invalid', 'true');
+    focus.addEventListener('input', () => focus.removeAttribute('aria-invalid'), { once: true });
+    focus.addEventListener('change', () => focus.removeAttribute('aria-invalid'), { once: true });
+    focus.focus({ preventScroll: true });
+    focus.scrollIntoView({ block: 'center' });
+  } else {
+    box?.scrollIntoView({ block: 'center' });
+  }
+}
+
+export interface PostValues {
+  type: PostType;
+  center_id: string | null;
+  category: string | null;
+  title: string;
+  summary: string;
+  body: string;
+  cover: string | null;
+  images: PostImage[];
+  files: PostFile[];
+  pinned: boolean;
+  /** 동의 확인 칸 값(needsConsent 가 거짓이면 false 로 보낸다) */
+  consent: boolean;
+  needsConsent: boolean;
+  status: string;
+  template_data: Record<string, unknown> | null;
+}
+
+/** 서버에 보내는 글 값. 틀(template)은 새 글에서만 따로 붙인다(트리거 posts_template_lock). */
+export function postPayload(v: PostValues): Record<string, unknown> {
+  return {
+    type: v.type,
+    center_id: v.center_id,
+    category: v.category || null,
+    title: v.title.trim(),
+    summary: v.summary.trim() || null,
+    body: v.body.replace(/\s+$/, ''),
+    cover_url: v.cover,
+    images: v.images,
+    attachments: v.files,
+    pinned: v.pinned,
+    consent_confirmed: v.needsConsent ? v.consent : false,
+    status: v.status,
+    template_data: v.template_data,
+  };
+}
+
+export interface MediaSet {
+  cover: string | null;
+  images: PostImage[];
+  files: PostFile[];
+}
+
+/** 저장 뒤: 글에서 빠진 옛 파일 · 이번에 올렸지만 글에 넣지 않은 파일을 보관함에서 지운다(실패해도 저장은 끝났다). */
+export async function cleanupMedia(supabase: SupabaseClient, original: MediaSet, kept: MediaSet, fresh: Iterable<string>): Promise<void> {
+  const keep = new Set([kept.cover, ...kept.images.map((i) => i.url), ...kept.files.map((f) => f.url)].filter(Boolean));
+  const old = [original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url), ...fresh];
+  for (const url of new Set(old)) if (url && !keep.has(url)) await removeMedia(supabase, url);
+}
+
+/** 로그아웃 직전에 화면이 쓰던 내용을 보관하게 하는 신호(boot.ts logout 이 보낸다 — 건수를 세기 전에) */
+export const FLUSH_EVENT = 'weiz:draft-flush';
+
+/**
+ * 기기 보관 때: 화면이 가려질 때(전화 · 앱 전환) · 창을 닫을 때 · 로그아웃 직전 store() 를 부른다.
+ * 창을 닫을 때 unsaved() 가 참이면(고친 내용이 있는데 기기에 보관하지 못함 — 사생활 보호 모드 등) 브라우저 경고를 띄운다(docs/08 임시저장).
+ * 로그아웃 중(보관본을 지운 뒤)에는 경고하지 않는다. 돌려주는 함수로 모두 해제한다.
+ */
+export function autoStore(store: () => void, unsaved: () => boolean): () => void {
+  const onHide = () => {
+    if (document.visibilityState === 'hidden') store();
+  };
+  const onPageHide = () => store();
+  const onBeforeUnload = (e: BeforeUnloadEvent) => {
+    store();
+    if (unsaved() && !draftsStopped()) e.preventDefault();
+  };
+  document.addEventListener('visibilitychange', onHide);
+  window.addEventListener('pagehide', onPageHide);
+  window.addEventListener('beforeunload', onBeforeUnload);
+  window.addEventListener(FLUSH_EVENT, onPageHide);
+  return () => {
+    document.removeEventListener('visibilitychange', onHide);
+    window.removeEventListener('pagehide', onPageHide);
+    window.removeEventListener('beforeunload', onBeforeUnload);
+    window.removeEventListener(FLUSH_EVENT, onPageHide);
+  };
+}

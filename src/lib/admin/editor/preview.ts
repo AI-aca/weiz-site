@@ -6,6 +6,10 @@
  * 서버에 저장하지 않으므로 다른 사람에게는 보이지 않는다.
  * - openPreview: 글쓰기 화면의 [미리보기] 대화상자
  * - previewPane: 확인 대기 화면(screens/review.ts)의 글 확인 칸 — 같은 iframe · 같은 폭 바꾸기
+ * - redrawPreview: 저장 전 글을 고쳤을 때 다시 그리기(글 만들기 3걸음). iframe 을 다시 읽는다.
+ * 다 그렸는지 신호(2026-12-07): iframe 의 data-preview-want="n"(n번째 그리기 요청) · data-preview-drawn="n"(n번째를 다 그림) ·
+ * data-preview-state="drawing" | "ready". "다 그림"은 그 요청의 문서가 load 된 뒤 방문자 글 칸([data-post-article])의 aria-busy 가
+ * 풀렸을 때(PostArticle 이 글을 다 그리고 푼다). 앞선 요청의 문서가 늦게 끝나도 마지막 요청만 ready 로 친다.
  */
 import type { Post } from '../../posts';
 import { listPath } from '../../posts';
@@ -15,6 +19,55 @@ declare global {
   interface Window {
     __weizPostPreview?: Post;
   }
+}
+
+/** iframe 마다 다시 그리기 함수(redrawPreview) */
+const redraws = new WeakMap<HTMLIFrameElement, (post: Post) => void>();
+
+/** 그리기 요청 번호 · 다 그림 신호를 iframe 에 붙인다(위 설명). 돌려주는 함수로 다시 그린다. */
+function watchDrawn(frame: HTMLIFrameElement): (post: Post) => void {
+  let want = 1;
+  /** 처음 문서를 한 번이라도 읽었나. 그 전에 reload 하면 아직 빈 문서(about:blank)를 다시 읽어 원래 주소로 가는 길이 끊길 수 있다. */
+  let loaded = false;
+  const mark = (state: 'drawing' | 'ready') => {
+    frame.dataset.previewWant = String(want);
+    frame.dataset.previewState = state;
+    if (state === 'ready') frame.dataset.previewDrawn = String(want);
+  };
+  mark('drawing');
+  frame.addEventListener('load', () => {
+    loaded = true;
+    const n = want;
+    const finish = () => {
+      if (n === want) mark('ready');
+    };
+    let root: HTMLElement | null = null;
+    try {
+      root = frame.contentDocument?.querySelector<HTMLElement>('[data-post-article]') ?? null;
+    } catch {
+      root = null;
+    }
+    if (!root || root.getAttribute('aria-busy') !== 'true') return finish();
+    const watch = new MutationObserver(() => {
+      if (root?.getAttribute('aria-busy') === 'true') return;
+      watch.disconnect();
+      finish();
+    });
+    watch.observe(root, { attributes: true, attributeFilter: ['aria-busy'] });
+  });
+  return (post) => {
+    window.__weizPostPreview = post;
+    want += 1;
+    mark('drawing');
+    if (loaded && frame.contentWindow) frame.contentWindow.location.reload();
+    else frame.src = frame.src; // 처음 읽기 전: 주소로 다시 간다
+  };
+}
+
+/** 미리보기 칸(previewPane)의 글을 다시 그린다. 칸이 없으면 아무것도 하지 않는다. */
+export function redrawPreview(pane: HTMLElement | null, post: Post): void {
+  const frame = pane?.querySelector<HTMLIFrameElement>('iframe[data-preview-frame]');
+  if (frame) redraws.get(frame)?.(post);
 }
 
 /** 확인 화면 미리보기의 PC 폭(방문자 화면 넓은 화면 기준) */
@@ -31,6 +84,7 @@ function previewParts(post: Post, title: string, start: number = WIDTHS.length -
   window.__weizPostPreview = post;
   const src = `${listPath(post.type, post.center_id)}view/?preview=1`;
   const frame = h('iframe', { class: 'adm-preview-frame', src, title, 'data-preview-frame': '' });
+  redraws.set(frame, watchDrawn(frame));
   const wrap = h('div', { class: 'adm-preview-wrap' }, frame);
   wrap.style.setProperty('--preview-w', WIDTHS[start].value);
   const widthButtons = WIDTHS.map((w, i) =>

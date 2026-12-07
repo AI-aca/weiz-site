@@ -3,6 +3,7 @@
  * 방문자 가입 화면은 만들지 않는다. 계정은 통합 관리자가 초대한다(docs/08).
  */
 import { afterFirstScreen, lazySupabase } from '../lazy-data';
+import { purgeExpired } from './editor/draft';
 
 /**
  * supabase-js(약 56KB gzip)는 정적 import 하지 않는다(src/lib/lazy-data.ts). 로그인 화면의 첫 화면은 정적 HTML 이라
@@ -33,6 +34,8 @@ function say(box: HTMLElement, text: string): void {
 }
 
 export async function initLogin(): Promise<void> {
+  // 로그아웃 없이 남은 기기 보관본 가운데 기한(editor/draft.ts KEEP_DAYS)이 지난 것을 지운다(공용 PC).
+  purgeExpired();
   const form = el<HTMLFormElement>('[data-login-form]');
   const message = el<HTMLElement>('[data-login-message]');
   const submit = el<HTMLButtonElement>('[data-login-submit]');

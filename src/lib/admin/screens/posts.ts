@@ -34,7 +34,8 @@ import {
 import { clearDraft, draftIds, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { bodyField } from '../editor/body-field';
 import { classPanel, type ClassPanel } from '../editor/classes';
-import { TEMPLATES, isTemplateCode, problemLine, templatesFor, validateTemplate, type TemplateCode } from '../../post-template';
+import { TEMPLATES, isTemplateCode, problemLine, templateBlockText, templatesFor, validateTemplate, type TemplateCode } from '../../post-template';
+import { autoStore, cleanupMedia, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
 import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
@@ -326,6 +327,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     const fresh = new Set<string>(restore?.fresh ?? []);
     let dirty = restore !== null;
     let savedLocally = false;
+    /** 고친 내용을 기기에 보관하지 못했다(저장소를 못 씀) — 창 닫기 경고 */
+    let storeFailed = false;
     const status: ReviewStatus = statusOf(row);
     const plan = postPlan(ctx.isOwner ? 'owner' : 'manager', row);
     const reason = returnReason(row);
@@ -429,7 +432,9 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
 
     // ── 글 틀(설계안 3절): 틀 글의 새 글은 글 만들기 화면(screens/write.ts) 하나로 만든다(2026-12-07). 이 화면의 새 글은 틀 없이 쓴다.
     //    이미 틀이 있는 글(원장님 고쳐서 공개 등)은 틀 이름과 틀 자료 입력을 그대로 보인다. 틀은 바꿀 수 없다(DB 트리거 posts_template_lock — 원장님 포함).
-    const template: TemplateCode | null = row ? start.template : null;
+    const template: TemplateCode | null = row && isTemplateCode(row.template) ? row.template : null;
+    // 준비 중 틀(post-template.ts templateReady)의 글: 저장 · 확인 요청 · 공개 버튼을 두지 않는다(요청 취소 · 내리기 · 돌려보내기 · 지우기만).
+    const soon = templateBlockText(template);
     if (template) {
       form.append(
         h(
@@ -437,6 +442,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
           { class: 'adm-field', 'data-template-fixed': template },
           h('p', {}, h('strong', {}, '글 틀'), ` ${TEMPLATES[template].label}`),
           h('p', { class: 'adm-help' }, '틀은 만든 뒤 바꿀 수 없습니다.'),
+          soon ? h('p', { class: 'adm-lock-note', role: 'note', 'data-template-soon': '' }, soon) : null,
         ),
       );
     } else if (!row && templatesFor(type).length) {
@@ -682,11 +688,12 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     // ── 아래 고정 버튼 줄: 미리보기 + 역할 × 상태별 버튼(../review.ts postPlan) + 자동 보관 표시 + 오류
     const errorBox = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-post-error': '' });
     const autosave = h('p', { class: 'adm-autosave', 'aria-live': 'polite', 'data-autosave': '' });
-    const actions = h('div', { class: 'adm-form__actions', 'data-count': String(plan.actions.length + 1) });
+    const shown = soon ? plan.actions.filter((a) => a === 'cancel' || a === 'unpublish' || a === 'return') : plan.actions;
+    const actions = h('div', { class: 'adm-form__actions', 'data-count': String(shown.length + 1) });
     const previewBtn = h('button', { type: 'button', class: 'adm-btn', 'data-action': 'preview', onclick: () => preview() }, '미리보기');
     const buttons = [
       previewBtn,
-      ...plan.actions.map((a) =>
+      ...shown.map((a) =>
         h('button', { type: 'button', class: `adm-btn${a === plan.primary ? ' adm-btn--primary' : ''}`, 'data-action': a, onclick: () => void act(a) }, ACTION_LABEL[a]),
       ),
     ];
@@ -745,7 +752,9 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       timer = undefined;
       if (!dirty) return;
       const draft = collect();
-      savedLocally = shouldOffer(draft, row) ? saveDraft(key, draft) : (clearDraft(key), false);
+      const keep = shouldOffer(draft, row);
+      savedLocally = keep ? saveDraft(key, draft) : (clearDraft(key), false);
+      storeFailed = keep && !savedLocally;
       autosave.textContent = savedLocally
         ? `이 기기에 자동 보관 ${formatDateTime(new Date(draft.savedAt).toISOString()).slice(-5)} · 서버에는 저장 전`
         : '';
@@ -764,44 +773,21 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if ((e.target as HTMLElement).matches('input[type=file]') || (e.target as HTMLElement).closest('[data-return-field]')) return;
       changed();
     });
-    const onHide = () => {
-      if (document.visibilityState === 'hidden') storeNow();
-    };
-    const onPageHide = () => storeNow();
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      storeNow();
-      if (dirty) e.preventDefault();
-    };
-    document.addEventListener('visibilitychange', onHide);
-    window.addEventListener('pagehide', onPageHide);
-    window.addEventListener('beforeunload', onBeforeUnload);
+    // 화면이 가려질 때 · 창을 닫을 때 · 로그아웃 직전 보관. 기기에 보관하지 못한 고친 내용이 있으면 창 닫기 경고(../editor/post-form.ts).
+    const stopStore = autoStore(storeNow, () => dirty && storeFailed);
     function teardown(): void {
       window.clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onHide);
-      window.removeEventListener('pagehide', onPageHide);
-      window.removeEventListener('beforeunload', onBeforeUnload);
+      stopStore();
       stopKeyboard();
       stopFocusFit();
     }
     if (restore) storeNow();
 
-    const setBusy = (busy: boolean) => {
-      for (const b of form.querySelectorAll<HTMLButtonElement>('[data-action]')) b.disabled = busy;
-    };
+    const setBusy = (busy: boolean) => busyIn(form, busy);
+    // 아래 고정 버튼 줄에 가리지 않게 칸을 화면 가운데로 옮긴 뒤 초점을 준다(예: 맨 아래의 돌려보낼 때 사유 칸).
     const fail = (message: string, focus?: HTMLElement | null) => {
-      errorBox.textContent = message;
-      errorBox.hidden = false;
       setBusy(false);
-      if (focus) {
-        focus.setAttribute('aria-invalid', 'true');
-        focus.addEventListener('input', () => focus.removeAttribute('aria-invalid'), { once: true });
-        focus.addEventListener('change', () => focus.removeAttribute('aria-invalid'), { once: true });
-        // 아래 고정 버튼 줄에 가리지 않게 칸을 화면 가운데로 옮긴 뒤 초점을 준다(예: 맨 아래의 돌려보낼 때 사유 칸).
-        focus.focus({ preventScroll: true });
-        focus.scrollIntoView({ block: 'center' });
-      } else {
-        errorBox.scrollIntoView({ block: 'center' });
-      }
+      showError(errorBox, message, focus);
     };
 
     function current(): Post {
@@ -860,6 +846,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     async function act(action: PostAction): Promise<void> {
       errorBox.hidden = true;
       if (!sendsContent(action, status)) return changeStatus(action);
+      if (soon) return fail(soon);
       const next = nextStatus(action) ?? 'draft';
       const center = centerId();
       const t = title.value.trim();
@@ -881,29 +868,27 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       const tdata = templateData();
       if (next === 'published' && (await blocked({ title: t, summary: summary.value, body: bodyArea.value, images: photos.images(), attachments: files, template, template_data: tdata }))) return;
       const images = photos.images();
-      const payload = {
+      const payload = postPayload({
         type,
         center_id: center,
         category: category?.value || null,
         title: t,
-        summary: summary.value.trim() || null,
-        body: bodyArea.value.replace(/\s+$/, ''),
-        cover_url: cover,
+        summary: summary.value,
+        body: bodyArea.value,
+        cover,
         images,
-        attachments: files,
+        files,
         pinned: pinned.checked,
-        consent_confirmed: needs ? consent.checked : false,
+        consent: consent.checked,
+        needsConsent: needs,
         status: next,
         template_data: tdata,
-      };
+      });
       // 틀은 새 글에서만 보낸다(고칠 때 template 칸을 보내지 않아 트리거 posts_template_lock 과 어긋나지 않는다).
       const result = row ? await updateRow(payload) : await ctx.supabase.from('posts').insert({ ...payload, template }).select('*').single();
       if (result.error) return fail(`${errorText(result.error)} 쓰던 내용은 이 기기에 남아 있습니다.`);
 
-      // 글에서 빠진 옛 파일 · 저장하지 않은 새 파일 정리(실패해도 저장은 끝났다)
-      const kept = new Set([cover, ...images.map((i) => i.url), ...files.map((f) => f.url)].filter(Boolean));
-      const old = [original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url), ...fresh];
-      for (const url of new Set(old)) if (url && !kept.has(url)) await removeMedia(ctx.supabase, url);
+      await cleanupMedia(ctx.supabase, original, { cover, images, files }, fresh);
       fresh.clear();
       dirty = false;
       clearDraft(key);
@@ -923,6 +908,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (action === 'publish' && needsConsent(str(row.category)) && row.consent_confirmed !== true) {
         return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${CONSENT_LABEL}`, consent);
       }
+      if (action === 'publish' && soon) return fail(soon);
       if (action === 'publish') {
         const saved = validateTemplate({
           template: isTemplateCode(row.template) ? row.template : null,
@@ -1001,13 +987,3 @@ function stateBadges(row: Row | null): HTMLElement[] {
   return returned ? [main, returned] : [main];
 }
 
-
-function field(label: string, id: string, control: HTMLElement, help: string | null, required = false): HTMLElement {
-  return h(
-    'div',
-    { class: 'adm-field' },
-    h('label', { for: id }, label, required ? h('span', { class: 'adm-req' }, ' (필수)') : null),
-    control,
-    help ? h('p', { class: 'adm-help' }, help) : null,
-  );
-}

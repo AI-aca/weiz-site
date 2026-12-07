@@ -21,24 +21,27 @@ import { errorText, formatDateTime, h, notice, toast, uid } from '../dom';
 import { removeMedia } from '../media';
 import { CONSENT_LABEL, POST_TYPE_LABEL, categoriesOf, needsConsent, scopeAllowed, toFiles, toImages, type Post, type PostFile, type PostImage, type PostType } from '../../posts';
 import {
+  SOON_TEXT,
   TEMPLATES,
   TEMPLATE_CODES,
   isTemplateCode,
   newsletterSummary,
   newsletterTitle,
   problemLine,
+  templateBlockText,
+  templateReady,
   validateTemplate,
   type TemplateCode,
-  type TemplateDef,
 } from '../../post-template';
 import { eulReul } from '../../josa';
 import { classPanel, type ClassPanel } from '../editor/classes';
 import { EXISTING_LABEL, NL_TEXT, existingKind, existingText, monthLabel, newsletterPanel, nlFrom, type NewsletterPanel } from '../editor/newsletter';
 import { clearDraft, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { BODY_HELP, bodyField } from '../editor/body-field';
+import { autoStore, cleanupMedia, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
 import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager, type Photos } from '../editor/photos';
-import { previewPane } from '../editor/preview';
+import { previewPane, redrawPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
 import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, returnedBadge, statusBadge } from '../review-ui';
@@ -65,11 +68,6 @@ export function stepsFor(isOwner: boolean): StepDef[] {
   ];
 }
 
-/** 지금 고를 수 있는 틀: 자료 모양이 정해진 틀(등록만 한 틀은 "준비 중") */
-export function templateReady(t: TemplateDef): boolean {
-  return t.data !== 'pending';
-}
-
 /** 틀 버튼 설명(시안 op-1 의 말. AI 가 문장을 쓴다는 말은 이번 단계에 없으므로 뺐다) */
 export const TEMPLATE_DESC: Record<TemplateCode, string> = {
   newsletter: '달력 · 주요 일정 · 소식 카드.',
@@ -81,8 +79,6 @@ export const TEMPLATE_DESC: Record<TemplateCode, string> = {
   class_look: '제목 · 본문 · 사진을 넣습니다.',
   study_note: '제목 · 본문 · 사진을 넣습니다.',
 };
-
-export const SOON_TEXT = '준비 중입니다';
 
 const GROUPS: { type: 'notice' | 'story'; title: string }[] = [
   { type: 'notice', title: '공지사항에 올라가는 글' },
@@ -149,7 +145,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     row = data as Row;
     const st = statusOf(row);
     // 틀 없는 글 · 공개 글 · 원장님이 여는 확인 대기 글은 글쓰기 화면(고쳐서 공개 · 돌려보내기 · 내리기)이 맡는다.
-    if (!isTemplateCode(row.template) || st === 'published' || (st === 'pending' && isOwner)) {
+    // 준비 중 틀(post-template.ts templateReady)의 글도 글쓰기 화면으로 — 거기서는 저장 · 확인 요청 · 공개 버튼이 없다.
+    if (!isTemplateCode(row.template) || !templateReady(row.template) || st === 'published' || (st === 'pending' && isOwner)) {
       location.replace(`${LIST_HREF[row.type as PostType] ?? LIST_HREF.notice}#edit-${row.id}`);
       return;
     }
@@ -192,17 +189,32 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   const fresh = new Set<string>();
   let step: StepKey = row ? 'info' : 'pick';
   let resumed: Draft | null = null;
+  /** 보관 뒤 서버 글이 바뀌었다: 어느 것으로 이어 할지 고를 때까지 칸을 그리지 않는다(W4) */
+  let conflict: Draft | null = null;
   const typeOf = (): PostType => (row ? (row.type as PostType) : state.template ? TEMPLATES[state.template].type : fromType);
   const keyNow = () => (row ? draftKey(ctx.admin.id, row.type as PostType, row.id) : writeKey(ctx.admin.id));
+  const resume = (d: Draft) => {
+    resumed = d;
+    state = fromDraft(d);
+    if (row) state.template = isTemplateCode(row.template) ? row.template : state.template;
+    for (const url of d.fresh) fresh.add(url);
+    const saved = STEPS.find((s) => s.key === d.step)?.key;
+    step = saved && saved !== 'pick' ? saved : 'info';
+  };
   {
     const d = loadDraft(keyNow());
-    if (d && (row ? shouldOffer(d, row) : Boolean(d.template))) {
-      resumed = d;
-      state = fromDraft(d);
-      if (row) state.template = isTemplateCode(row.template) ? row.template : state.template;
-      for (const url of d.fresh) fresh.add(url);
-      const saved = STEPS.find((s) => s.key === d.step)?.key;
-      step = saved && saved !== 'pick' ? saved : 'info';
+    if (d && row && statusOf(row) !== 'draft') {
+      // 확인 대기가 된 글: 보관본은 고칠 수 없는 내용이라 쓰지 않고 지운다(요청한 글 카드에 서버 제목이 보이게, W3)
+      clearDraft(keyNow());
+    } else if (d && !row && !templateReady(d.template ?? null)) {
+      // 준비 중 틀로 고쳐진 보관본(W1): 틀을 버리고 1걸음부터. 쓴 글자는 남긴다.
+      resume(d);
+      state.template = null;
+      state.templateData = null;
+      step = 'pick';
+    } else if (d && (row ? shouldOffer(d, row) : Boolean(d.template))) {
+      if (row && d.baseUpdatedAt && str(row.updated_at) && str(row.updated_at) !== d.baseUpdatedAt) conflict = d;
+      else resume(d);
     }
   }
   if (row && statusOf(row) === 'pending') step = 'request';
@@ -211,6 +223,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   let dirty = resumed !== null;
   let timer: number | undefined;
   let autosaveText = '';
+  /** 고친 내용을 기기에 보관하지 못했다(저장소를 못 씀) — 창 닫기 경고 */
+  let storeFailed = false;
   let stopStep: (() => void) | null = null;
   let afterRequest = false;
   const gate = confirmGate();
@@ -242,11 +256,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   function storeNow(): void {
     window.clearTimeout(timer);
     timer = undefined;
-    if (!dirty || !state.template) return;
+    if (!dirty || !state.template || conflict) return;
     if (row && statusOf(row) !== 'draft') return;
     const d = collect();
     const keep = row ? shouldOffer(d, row) : true;
     const ok = keep ? saveDraft(keyNow(), d) : (clearDraft(keyNow()), false);
+    storeFailed = keep && !ok;
     autosaveText = ok ? `이 기기에 자동 보관 ${formatDateTime(new Date(d.savedAt).toISOString()).slice(-5)} · 서버에는 저장 전` : '';
     const el = root.querySelector('[data-autosave]');
     if (el) el.textContent = autosaveText;
@@ -258,12 +273,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     window.clearTimeout(timer);
     timer = window.setTimeout(storeNow, AUTOSAVE_MS);
   }
-  const onHide = () => {
-    if (document.visibilityState === 'hidden') storeNow();
-  };
-  document.addEventListener('visibilitychange', onHide);
-  window.addEventListener('pagehide', () => storeNow());
-  window.addEventListener('beforeunload', () => storeNow());
+  // 화면이 가려질 때 · 창을 닫을 때 · 로그아웃 직전 보관, 보관하지 못한 고친 내용이 있으면 창 닫기 경고(글쓰기 화면과 같은 조각)
+  autoStore(storeNow, () => dirty && storeFailed);
 
   function markNav(): void {
     const href = LIST_HREF[typeOf()];
@@ -378,6 +389,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   function problems(final: boolean, draftOnly = false): Problem | null {
     const type = typeOf();
     if (!state.template) return { message: '틀을 고르세요.', step: 'pick' };
+    const soon = templateBlockText(state.template);
+    if (soon) return { message: soon, step: 'pick' };
     if (isNl()) {
       const month = nlMonth();
       if (!state.center_id) return { message: '센터를 고르세요.', field: 'center_id', step: 'info' };
@@ -409,13 +422,27 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   }
 
   // ── 화면 그리기
+  /** 걸음을 넘길 때 화면 읽기 도구에 알리는 곳(한 번만 만들어 둔다 — 새로 넣은 알림 영역은 읽지 않는 도구가 있다) */
+  const announcer = h('p', { class: 'sr-only', role: 'status', 'aria-live': 'polite', 'data-step-announce': '' });
+  document.querySelector('[data-step-announce]')?.remove();
+  root.after(announcer);
+  /** 3걸음 [사진]으로 2걸음에 왔다: 사진을 다 올려 본문에 넣으면 그 걸음으로 돌아간다(W11) */
+  let returnTo: StepKey | null = null;
+  function stepTitle(): string {
+    const at = STEPS.findIndex((s) => s.key === step);
+    return `${STEPS.length}단계 중 ${at + 1}단계 ${STEPS[at].label}`;
+  }
   function go(next: StepKey, focusField?: string): void {
+    returnTo = null;
     storeNow();
     step = next;
     dirty = dirty || Boolean(state.template);
     draw(focusField);
     storeNow();
     window.scrollTo({ top: 0, behavior: 'instant' });
+    // 새 걸음 제목으로 초점(걸린 칸이 있으면 그 칸 — fail 이 준다) + 알림(W5)
+    announcer.textContent = stepTitle();
+    if (!focusField) root.querySelector<HTMLElement>('[data-step-title]')?.focus({ preventScroll: true });
   }
 
   function draw(focusField?: string): void {
@@ -424,7 +451,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     document.querySelector('.adm-main')?.classList.toggle('adm-main--wide', step === 'preview' || (step === 'info' && isNl()));
     root.replaceChildren();
     const head = h('div', { class: 'adm-post-head' }, h('a', { class: 'adm-btn', href: LIST_HREF[typeOf()] }, '← 목록으로'));
-    root.append(head, stepNav());
+    root.append(head, stepNav(), h('h2', { class: 'sr-only', tabindex: -1, 'data-step-title': '' }, stepTitle()));
+    if (conflict) return drawConflict(conflict);
     const reason = returnReason(row);
     if (reason && step !== 'request') {
       root.append(h('div', { class: 'adm-return-box', role: 'note', 'data-return-reason': '' }, h('p', { class: 'adm-return-box__t' }, '돌려보낸 사유'), h('p', {}, reason)));
@@ -451,6 +479,41 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
           done ? h('span', { class: 'sr-only' }, ' (끝남)') : null,
         );
       }),
+    );
+  }
+
+  /** 보관 뒤 서버 글이 바뀌었다(다른 기기 · 다른 사람이 저장): 어느 것으로 이어 할지 먼저 묻는다(W4, 글쓰기 화면과 같게 묻고 시작) */
+  function drawConflict(d: Draft): void {
+    const choose = async (useLocal: boolean) => {
+      conflict = null;
+      if (useLocal) {
+        resume(d);
+        dirty = true;
+      } else {
+        clearDraft(keyNow());
+        const inRow = new Set([original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url)]);
+        for (const url of d.fresh) if (!inRow.has(url)) await removeMedia(ctx.supabase, url);
+      }
+      go(step);
+    };
+    root.append(
+      h(
+        'div',
+        { class: 'adm-local', role: 'region', 'aria-label': '이 기기에 남은 글', 'data-conflict': '' },
+        h(
+          'p',
+          {},
+          h('span', { class: 'adm-badge adm-badge--local' }, '이 기기에 남은 글'),
+          ` ${formatDateTime(new Date(d.savedAt).toISOString())}에 이 기기에 자동 보관한 뒤 서버의 글이 바뀌었습니다(서버 ${formatDateTime(str(row?.updated_at))}).`,
+        ),
+        h('p', { class: 'adm-help' }, '어느 것으로 이어 할지 고르세요. 서버 글로 열면 이 기기에 남은 내용은 지웁니다.'),
+        h(
+          'div',
+          { class: 'adm-form__actions' },
+          h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-conflict-server': '', onclick: () => void choose(false) }, '서버 글로 열기'),
+          h('button', { type: 'button', class: 'adm-btn', 'data-conflict-local': '', onclick: () => void choose(true) }, '이 기기 글로 이어 하기'),
+        ),
+      ),
     );
   }
 
@@ -504,24 +567,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     h('button', { type: 'button', class: `adm-btn${primary ? ' adm-btn--primary' : ''}`, 'data-action': action, onclick }, label);
 
   function fail(message: string, focus?: HTMLElement | null): void {
-    const err = root.querySelector<HTMLElement>('[data-post-error]');
-    if (err) {
-      err.textContent = message;
-      err.hidden = false;
-    }
     setBusy(false);
-    if (focus) {
-      focus.setAttribute('aria-invalid', 'true');
-      focus.addEventListener('input', () => focus.removeAttribute('aria-invalid'), { once: true });
-      focus.addEventListener('change', () => focus.removeAttribute('aria-invalid'), { once: true });
-      focus.focus({ preventScroll: true });
-      focus.scrollIntoView({ block: 'center' });
-    } else {
-      err?.scrollIntoView({ block: 'center' });
-    }
+    showError(root.querySelector<HTMLElement>('[data-post-error]'), message, focus);
   }
   function setBusy(busy: boolean): void {
-    for (const b of root.querySelectorAll<HTMLButtonElement>('[data-action]')) b.disabled = busy;
+    busyIn(root, busy);
   }
   /** 검사에 걸리면 그 걸음으로 가서 칸에 초점 */
   function showProblem(p: Problem): void {
@@ -558,7 +608,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
           TEMPLATE_CODES.map((c) => TEMPLATES[c])
             .filter((t) => t.type === g.type)
             .map((t) => {
-              const ready = templateReady(t);
+              const ready = templateReady(t.code);
               const b = h(
                 'button',
                 {
@@ -730,6 +780,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       onInsert: (n) => {
         bodyBox.insertLine(imageRef(n), document.activeElement === bodyArea);
         toast(`본문에 [이미지 ${n}] 을 넣었습니다.`);
+        if (returnTo && !photos?.busy()) go(returnTo);
       },
     });
     form.append(photos.el);
@@ -838,14 +889,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   function drawPreview(): void {
     const scope = h('div', { class: 'adm-review' });
     const pane = previewPane(current());
-    const frame = pane?.querySelector<HTMLIFrameElement>('iframe') ?? null;
     let refresh: number | undefined;
+    // 고친 뒤 0.4초 쉬면 다시 그린다. 다 그렸는지는 iframe 의 data-preview-drawn 신호(../editor/preview.ts)
     const redraw = () => {
       window.clearTimeout(refresh);
-      refresh = window.setTimeout(() => {
-        window.__weizPostPreview = current();
-        frame?.contentWindow?.location.reload();
-      }, 400);
+      refresh = window.setTimeout(() => redrawPreview(pane, current()), 400);
     };
     const edit = (label: string, key: 'title' | 'summary', help: string | null, rows: number) => {
       const id = uid(key);
@@ -862,7 +910,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       return field(label, id, el, help, key === 'title');
     };
     const def = TEMPLATES[state.template as TemplateCode];
-    // 본문: 주요 정보 걸음과 같은 서식 버튼 조각. [사진]은 사진 칸이 있는 주요 정보 걸음으로 가서 고르기 창을 연다(다 올리면 본문 끝에 들어간다).
+    // 본문: 주요 정보 걸음과 같은 서식 버튼 조각. [사진]은 사진 칸이 있는 주요 정보 걸음으로 가서 고르기 창을 연다(다 올리면 본문 끝에 넣고 이 걸음으로 돌아온다).
     const bodyBox = bodyField({
       value: state.body,
       required: def.data === 'none',
@@ -874,6 +922,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       },
       onPhoto: () => {
         go('info');
+        returnTo = 'preview';
         photos?.pick(true);
       },
     });
@@ -1113,24 +1162,33 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   }
 
   async function save(action: 'draft' | 'request' | 'publish'): Promise<Row | null> {
+    // 준비 중 틀은 어느 길로 와도 저장하지 않는다(W1 — problems 와 같은 함수)
+    const soon = templateBlockText(state.template);
+    if (soon) {
+      fail(soon);
+      return null;
+    }
     const type = typeOf();
     const needs = needsConsent(state.category);
     autoFields();
     const month = isNl() ? nlMonth() : '';
     const payload = {
-      type,
-      center_id: state.center_id,
-      category: state.category || null,
-      title: state.title.trim(),
-      summary: state.summary.trim() || null,
-      body: state.body.replace(/\s+$/, ''),
-      cover_url: state.cover,
-      images: state.images,
-      attachments: state.files,
-      pinned: state.pinned,
-      consent_confirmed: needs ? state.consent : false,
-      status: nextStatus(action) ?? 'draft',
-      template_data: tdata(),
+      ...postPayload({
+        type,
+        center_id: state.center_id,
+        category: state.category,
+        title: state.title,
+        summary: state.summary,
+        body: state.body,
+        cover: state.cover,
+        images: state.images,
+        files: state.files,
+        pinned: state.pinned,
+        consent: state.consent,
+        needsConsent: needs,
+        status: nextStatus(action) ?? 'draft',
+        template_data: tdata(),
+      }),
       // 소식지의 달(그 달 1일, DB 제약 posts_newsletter_check · 유일 색인 posts_newsletter_month_uq). 소식지가 아닌 글에는 보내지 않는다.
       ...(month ? { newsletter_month: `${month}-01` } : {}),
     };
@@ -1149,10 +1207,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       return null;
     }
     const saved = result.data as Row;
-    // 글에서 빠진 옛 파일 · 저장하지 않은 새 파일 정리(실패해도 저장은 끝났다)
-    const kept = new Set([state.cover, ...state.images.map((i) => i.url), ...state.files.map((f) => f.url)].filter(Boolean));
-    const old = [original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url), ...fresh];
-    for (const url of new Set(old)) if (url && !kept.has(url)) await removeMedia(ctx.supabase, url);
+    await cleanupMedia(ctx.supabase, original, state, fresh);
     fresh.clear();
     window.clearTimeout(timer);
     clearDraft(keyNow());
@@ -1185,14 +1240,4 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     // 운영실이 확인 대기 글을 열었다: 상태 안내만(고칠 수 없음 — 요청 취소하고 고치기)
     root.querySelector('[data-write-step]')?.prepend(h('p', { class: 'adm-lock-note', role: 'note' }, RULE_TEXT.pendingLocked));
   }
-}
-
-function field(label: string, id: string, control: HTMLElement, help: string | null, required = false): HTMLElement {
-  return h(
-    'div',
-    { class: 'adm-field' },
-    h('label', { for: id }, label, required ? h('span', { class: 'adm-req' }, ' (필수)') : null),
-    control,
-    help ? h('p', { class: 'adm-help' }, help) : null,
-  );
 }
