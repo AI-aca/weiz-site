@@ -10,6 +10,8 @@ import EventJsonLd from '../../components/seo/EventJsonLd.astro';
 import { getBuiltEvents } from '../../components/hub/events-build';
 import { eventOwnerLabel, formatEventDate, type EventRow } from '../../components/hub/hub-data';
 import { getCenters } from '../../lib/centers';
+import { getBuiltPosts } from '../../lib/posts-build';
+import { postPath } from '../../lib/posts';
 import { BRAND } from '../../lib/site';
 
 export const getStaticPaths = (async () => {
@@ -24,13 +26,15 @@ interface Props {
 const { event } = Astro.props;
 const centers = await getCenters();
 const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
+// 설명회·간담회 안내 글(같은 일정과 짝인 공개 글)이 빌드에 있으면 상세에서 링크한다
+const notice = (await getBuiltPosts()).find((p) => p.template === 'event_notice' && p.event_id === event.id);
 const description = `${eventOwnerLabel(event.center_id, names)} 설명회 · ${formatEventDate(event.event_at, true)}`;
 ---
 
 <HubLayout title={`${event.title} | 설명회 | ${BRAND}`} description={description}>
   <EventJsonLd slot="head" events={[event]} centers={centers} pagePath={`/events/${event.id}/`} />
   <div class="event-page">
-    <EventDetail centers={centers} event={event} />
+    <EventDetail centers={centers} event={event} noticeHref={notice ? postPath(notice) : null} />
   </div>
 </HubLayout>
 

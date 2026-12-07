@@ -3,22 +3,28 @@
  * 설명회 상세(docs/04 6절).
  * - event 를 주면(빌드 때 만든 /events/{id}/) 내용을 HTML 로 그린다. 제목은 h1.
  * - event 가 없으면(/events/?id=…) 숨겨 두었다가 주소의 id 로 브라우저 조회해 채운다. 제목은 h2.
- * 비어 있는 칸(장소·정원·내용)은 지어내지 않고 줄을 뺀다. 지난 설명회는 예약 버튼을 숨긴다.
+ * 비어 있는 칸(장소·대상·내용)은 지어내지 않고 줄을 뺀다. 정원은 보이지 않는다(원장님 결정 2026-12-07).
+ * 상태(신청 받는 중 · 신청 마감 · 끝난 행사)는 src/lib/post-event.ts 로 판정하고, 정적 페이지도 브라우저에서 일정을 다시 읽어
+ * 지금 시각으로 다시 판정한다(빌드 뒤 마감 · 지남이 다음 빌드까지 남지 않게). 신청 받는 중일 때만 참석 예약 버튼을 보인다.
+ * 안내 글(설명회·간담회 틀 글)이 있으면 "안내 글 보기" 링크(정적은 빌드 때, 조회 모드는 브라우저가 찾는다).
  */
 import Button from '../common/Button.astro';
 import type { Center } from '../../lib/centers';
-import { eventOwnerLabel, eventReserveHref, formatEventDate, type EventRow } from './hub-data';
+import { eventOwnerLabel, eventReserveHref, type EventRow } from './hub-data';
+import { EVENT_KIND_LABEL, eventState, eventStateText, eventWhen } from '../../lib/post-event';
 
 interface Props {
   centers: readonly Pick<Center, 'id' | 'name'>[];
   event?: EventRow;
+  /** 안내 글 주소(빌드 때 찾은 것). 없으면 링크를 숨긴다 */
+  noticeHref?: string | null;
 }
 
-const { centers, event } = Astro.props;
+const { centers, event, noticeHref = null } = Astro.props;
 const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
 const Heading = event ? 'h1' : 'h2';
 
-const isPast = event ? new Date(event.event_at).getTime() < Date.now() : false;
+const state = event ? eventState(event, Date.now()) : 'open';
 ---
 
 <article
@@ -28,29 +34,33 @@ const isPast = event ? new Date(event.event_at).getTime() < Date.now() : false;
   data-event-detail
   data-mode={event ? 'static' : 'query'}
   data-names={JSON.stringify(names)}
+  data-event-id={event?.id}
   hidden={!event}
 >
   <div data-found hidden={!event}>
-    <p class="detail__owner" data-f="owner">{event ? eventOwnerLabel(event.center_id, names) : ''}</p>
+    <p class="detail__owner" data-f="owner">{event ? `${eventOwnerLabel(event.center_id, names)} · ${EVENT_KIND_LABEL[event.kind]}` : ''}</p>
     <Heading id="event-title" class="detail__title" data-f="title">{event?.title ?? '설명회'}</Heading>
-    <p class="detail__past" data-past hidden={!isPast}>지난 설명회입니다.</p>
+    <p class="detail__state" data-f="state" data-state={state}>{event ? eventStateText(event, state) : ''}</p>
     <dl class="detail__facts">
       <div>
         <dt>일시</dt>
-        <dd data-f="date">{event ? formatEventDate(event.event_at, true) : ''}</dd>
+        <dd data-f="date">{event ? eventWhen(event) : ''}</dd>
       </div>
       <div data-row="location" hidden={!event?.location}>
         <dt>장소</dt>
         <dd data-f="location">{event?.location ?? ''}</dd>
       </div>
-      <div data-row="capacity" hidden={!event?.capacity}>
-        <dt>정원</dt>
-        <dd data-f="capacity">{event?.capacity ? `${event.capacity}명` : ''}</dd>
+      <div data-row="target" hidden={!event?.target}>
+        <dt>대상</dt>
+        <dd data-f="target">{event?.target ?? ''}</dd>
       </div>
     </dl>
     <p class="detail__body" data-f="body" hidden={!event?.body}>{event?.body ?? ''}</p>
-    <div class="detail__actions" data-reserve hidden={isPast}>
-      <Button href={event ? eventReserveHref(event) : '/reserve/?type=event'} data-reserve-link>설명회 참석 예약</Button>
+    <p class="detail__notice" data-notice hidden={!noticeHref}>
+      <a href={noticeHref ?? '/events/'} data-notice-link>안내 글 보기 <span aria-hidden="true">→</span></a>
+    </p>
+    <div class="detail__actions" data-reserve hidden={state !== 'open'}>
+      <Button href={event ? eventReserveHref(event) : '/reserve/?type=event'} data-reserve-link>참석 예약</Button>
     </div>
   </div>
 
@@ -66,44 +76,67 @@ const isPast = event ? new Date(event.event_at).getTime() < Date.now() : false;
 </article>
 
 <script>
-  import { eventOwnerLabel, eventReserveHref, fetchEvent, formatEventDate } from './hub-data';
+  import { eventOwnerLabel, eventReserveHref, fetchEvent, type EventRow } from './hub-data';
+  import { EVENT_KIND_LABEL, eventState, eventStateText, eventWhen } from '../../lib/post-event';
+  import { fetchEventPost } from '../../lib/posts-data';
+  import { postHref } from '../../lib/posts';
 
   const root = document.querySelector<HTMLElement>('[data-event-detail]');
   const id = new URLSearchParams(location.search).get('id');
 
-  if (root && root.dataset.mode === 'query' && id) {
+  if (root) {
     const names = JSON.parse(root.dataset.names ?? '{}') as Record<string, string>;
     const q = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
     const set = (field: string, value: string | null, row?: string) => {
       q(`[data-f="${field}"]`).textContent = value ?? '';
       if (row) q(`[data-row="${row}"]`).hidden = !value;
     };
-
-    root.hidden = false;
-    q('[data-loading]').hidden = false;
-
-    fetchEvent(id).then((event) => {
-      q('[data-loading]').hidden = true;
-      if (!event) {
-        q('[data-missing]').hidden = false;
-        return;
-      }
-      set('owner', eventOwnerLabel(event.center_id, names));
-      set('title', event.title);
-      set('date', formatEventDate(event.event_at, true));
-      set('location', event.location, 'location');
-      set('capacity', event.capacity ? `${event.capacity}명` : null, 'capacity');
-      set('body', event.body);
-      q('[data-f="body"]').hidden = !event.body;
-
-      const past = new Date(event.event_at).getTime() < Date.now();
-      q('[data-past]').hidden = !past;
-      q('[data-reserve]').hidden = past;
+    /** 상태(신청 받는 중 · 마감 · 끝남)를 지금 시각으로 다시 판정 — 정적 · 조회 모드 모두 */
+    const judge = (event: EventRow) => {
+      const state = eventState(event, Date.now());
+      const line = q('[data-f="state"]');
+      line.textContent = eventStateText(event, state);
+      line.dataset.state = state;
+      q('[data-reserve]').hidden = state !== 'open';
       q<HTMLAnchorElement>('[data-reserve-link]').href = eventReserveHref(event);
+      root.dataset.evReady = '1';
+    };
 
-      document.title = `${event.title} | ${document.title}`;
-      q('[data-found]').hidden = false;
-    });
+    if (root.dataset.mode === 'query' && id) {
+      root.hidden = false;
+      q('[data-loading]').hidden = false;
+
+      void fetchEvent(id).then((event) => {
+        q('[data-loading]').hidden = true;
+        if (!event) {
+          q('[data-missing]').hidden = false;
+          return;
+        }
+        set('owner', `${eventOwnerLabel(event.center_id, names)} · ${EVENT_KIND_LABEL[event.kind]}`);
+        set('title', event.title);
+        set('date', eventWhen(event));
+        set('location', event.location, 'location');
+        set('target', event.target, 'target');
+        set('body', event.body);
+        q('[data-f="body"]').hidden = !event.body;
+        judge(event);
+
+        document.title = `${event.title} | ${document.title}`;
+        q('[data-found]').hidden = false;
+        // 안내 글 링크: 대체 주소(…/view/?no=)로 보낸다. 정적 글이 있으면 그 페이지가 정적 주소로 옮긴다.
+        void fetchEventPost(event.id).then((loaded) => {
+          if (!loaded.ok || !loaded.data) return;
+          q<HTMLAnchorElement>('[data-notice-link]').href = postHref(loaded.data, new Set());
+          q('[data-notice]').hidden = false;
+        });
+      });
+    } else if (root.dataset.mode === 'static' && root.dataset.eventId) {
+      // 정적 상세: 빌드 때 판정한 상태를 일정을 다시 읽어 지금 시각으로 다시 판정한다. 못 읽으면 그대로 둔다.
+      void fetchEvent(root.dataset.eventId).then((event) => {
+        if (event) judge(event);
+        else root.dataset.evReady = '1';
+      });
+    }
   }
 </script>
 
@@ -126,10 +159,25 @@ const isPast = event ? new Date(event.event_at).getTime() < Date.now() : false;
     letter-spacing: -0.02em;
   }
 
-  .detail__past {
+  .detail__state {
     margin-top: 8px;
     font-size: 14px;
+    font-weight: 500;
+    color: var(--c-accent);
+  }
+
+  .detail__state[data-state='closed'],
+  .detail__state[data-state='past'] {
     color: var(--c-muted);
+  }
+
+  .detail__notice a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--tap);
+    margin-top: 16px;
+    font-size: 15px;
   }
 
   .detail__facts {

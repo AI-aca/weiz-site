@@ -8,6 +8,9 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterFirstScreen, lazySupabase } from '../../lib/lazy-data';
+import { toPostEvent, type PostEvent } from '../../lib/post-event';
+
+export { eventReserveHref } from '../../lib/post-event';
 
 // ── 조회 ────────────────────────────────────────────────
 
@@ -62,30 +65,26 @@ export async function fetchResultRows(centerId?: string): Promise<ResultRow[]> {
   }));
 }
 
-export interface EventRow {
-  id: string;
-  center_id: string | null;
-  title: string;
-  event_at: string;
-  location: string | null;
+/**
+ * 방문자 일정 한 줄. 정원(capacity)은 읽지 않는다(원장님 결정 2026-12-07: 정원은 운영실만 — 방문자 권한 회수 5F-2 는 이 코드 배포 뒤).
+ * 판정(지남 · 신청 가능) · 표시는 src/lib/post-event.ts.
+ */
+export interface EventRow extends PostEvent {
+  /** 옛 일정의 설명 문장(새 안내 글 틀은 쓰지 않고 글 본문에 쓴다) */
   body: string | null;
-  capacity: number | null;
 }
 
-export const EVENT_COLUMNS = 'id, center_id, title, event_at, location, body, capacity';
+/** 방문자 칸(supabase/event-notice.sql 5F-1 공개 칸 안, capacity 없음) */
+export const EVENT_COLUMNS = 'id, center_id, kind, title, event_at, ends_at, apply_until, location, target, body, is_visible, is_closed';
 
-export function toEvent(r: Record<string, unknown>): EventRow {
-  const text = (v: unknown) => (typeof v === 'string' && v.trim() !== '' ? v : null);
-  return {
-    id: String(r.id),
-    center_id: text(r.center_id),
-    title: String(r.title),
-    event_at: String(r.event_at),
-    location: text(r.location),
-    body: text(r.body),
-    capacity: typeof r.capacity === 'number' ? r.capacity : null,
-  };
+/** DB 줄 → 일정. id · 시작 시각이 틀리면 null(목록에서 뺀다) */
+export function toEvent(r: Record<string, unknown>): EventRow | null {
+  const e = toPostEvent(r);
+  if (!e) return null;
+  return { ...e, body: typeof r.body === 'string' && r.body.trim() !== '' ? r.body : null };
 }
+
+const rows = (data: unknown[]): EventRow[] => data.map((r) => toEvent(r as Record<string, unknown>)).filter((e): e is EventRow => e !== null);
 
 /** 다가오는 설명회(event_at >= 지금), 가까운 순. */
 export async function fetchUpcomingEvents(limit?: number): Promise<EventRow[]> {
@@ -100,7 +99,7 @@ export async function fetchUpcomingEvents(limit?: number): Promise<EventRow[]> {
   if (limit) query = query.limit(limit);
   const { data, error } = await query;
   if (error || !data) return [];
-  return data.map(toEvent);
+  return rows(data);
 }
 
 export async function fetchEvent(id: string): Promise<EventRow | null> {
@@ -114,7 +113,7 @@ export async function fetchEvent(id: string): Promise<EventRow | null> {
     .eq('is_visible', true)
     .maybeSingle();
   if (error || !data) return null;
-  return toEvent(data);
+  return toEvent(data as Record<string, unknown>);
 }
 
 // ── 계산 · 표시 ────────────────────────────────────────
@@ -265,9 +264,3 @@ export function fillTemplate(
   return frag;
 }
 
-/** 설명회 참석 예약 주소(T3 예약 양식). docs/02 의 ?center=&type= 형식에 설명회 id 를 더한다. */
-export function eventReserveHref(e: Pick<EventRow, 'id' | 'center_id'>): string {
-  const params = new URLSearchParams({ type: 'event', event: e.id });
-  if (e.center_id) params.set('center', e.center_id);
-  return `/reserve/?${params.toString()}`;
-}
