@@ -272,7 +272,7 @@ test('틀 등록부: 8종 · 영역 짝이 DB 제약(posts_template_type_check)�
   assert.deepEqual(templatesFor('story').map((t) => t.code), ['admission_story', 'class_look', 'study_note']);
   assert.deepEqual(templatesFor('admission'), []);
   assert.equal(TEMPLATES.result_news.data, 'pending');
-  // 5단계: 설명회·간담회 틀이 열렸다(입력 화면 src/lib/admin/screens/write.ts, 일정 검증 post-event-input.ts)
+  // 5단계: 설명회·간담회 틀이 열렸다(입력 화면 src/lib/admin/screens/write.ts, 일정 검증 src/lib/admin/post-event-input.ts)
   assert.equal(TEMPLATES.event_notice.data, 'event_notice');
   assert.equal(TEMPLATES.event_notice.categoryLabel, '설명회·행사');
   assert.equal(TEMPLATES.newsletter.data, 'newsletter');

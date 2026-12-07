@@ -6,7 +6,7 @@
  * 그리고 어떤 글을 어느 화면이 여는지(글 만들기 ↔ 글쓰기)도 여기 한 곳에서 정한다(두 화면이 서로 넘기다 돌지 않게).
  */
 import { TEMPLATES, isTemplateCode, problemLine, validateTemplate, type TemplateCode, type TemplateProblem } from '../post-template.ts';
-import { validateTopics } from '../post-event-input.ts';
+import { validateTopics } from './post-event-input.ts';
 
 /** 글 한 줄(posts 줄 · 화면의 글)에서 template · template_data · newsletter_month 만 본다 */
 export type GateInput = Record<string, unknown>;
@@ -21,7 +21,7 @@ export function templateGate(post: GateInput, line: (p: TemplateProblem) => stri
   const month = typeof post.newsletter_month === 'string' && post.newsletter_month ? post.newsletter_month : null;
   const data = post.template_data && typeof post.template_data === 'object' && !Array.isArray(post.template_data) ? (post.template_data as Record<string, unknown>) : null;
   if (template === 'event_notice') {
-    // 설명회·간담회: 다루는 내용(0~10줄, 줄마다 60자 — ../post-event-input.ts). 일정 칸 검사는 일정 입력 검사(validateEventForm)가 따로 한다.
+    // 설명회·간담회: 다루는 내용(0~10줄, 줄마다 60자 — ./post-event-input.ts). 일정 칸 검사는 일정 입력 검사(validateEventForm)가 따로 한다.
     const problems: TemplateProblem[] = validateTopics(post.template_data ?? null).map((p) => ({ row: p.row, item: '다루는 내용', field: null, message: p.message }));
     if (!problems.length) return { ok: true };
     const more = problems.length > 1 ? ` 외 ${problems.length - 1}건` : '';

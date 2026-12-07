@@ -13,7 +13,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { errorText } from './dom';
 import { CONFLICT_TEXT, type ReviewStatus } from './review';
 import type { SaveError } from './save';
-import type { EventValues } from '../post-event-input';
+import type { EventValues } from './post-event-input';
+import { EVENT_PUBLIC_COLUMNS } from '../post-event';
 
 type AnyRow = Record<string, unknown>;
 
@@ -162,4 +163,23 @@ export function applyLine(n: number | null, capacity: unknown): string {
 /** 정원 다 참(표시만 — 자동으로 닫지 않는다) */
 export function isFull(n: number | null, capacity: unknown): boolean {
   return n !== null && typeof capacity === 'number' && n >= capacity;
+}
+
+/** 저장 전 짝 일정의 미리보기 id(아직 events 줄이 없을 때). 미리보기 안 예약 링크에만 쓰인다. */
+export const PREVIEW_EVENT_ID = 'preview';
+
+/**
+ * 관리자 미리보기(editor/preview.ts → 방문자 글 페이지 ?preview=1)에 글과 함께 넘길 짝 일정.
+ * 방문자 칸(post-event.ts EVENT_PUBLIC_COLUMNS)만 골라 넘긴다 — 정원(capacity) · 마감 기록 · 상태는 넘기지 않는다(방문자에게 보이지 않음).
+ * 공개된 모양을 보여 주려고 is_visible 은 true. 마감(is_closed)은 실제 값 그대로(마감한 일정은 방문자에게도 마감으로 보인다).
+ */
+export function previewEvent(src: Readonly<Record<string, unknown>> | null | undefined, extra: { id?: unknown; center_id?: unknown } = {}): Record<string, unknown> | null {
+  if (!src) return null;
+  const all: Record<string, unknown> = { ...src, ...extra };
+  const out: Record<string, unknown> = {};
+  for (const k of EVENT_PUBLIC_COLUMNS.split(',')) out[k] = all[k] ?? null;
+  out.id = out.id ? String(out.id) : PREVIEW_EVENT_ID;
+  out.is_visible = true;
+  out.is_closed = all.is_closed === true;
+  return out;
 }

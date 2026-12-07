@@ -34,12 +34,12 @@ import {
 import { checkFields } from '../resource';
 import { DONE_TEXT, reasonInput as makeReasonInput } from '../review-ui';
 import { updatePostIfSame, updateRowIfSame, type SaveError } from '../save';
-import { CONSENT_LABEL, needsConsent, toPost, type PostType } from '../../posts';
+import { CONSENT_LABEL, needsConsent, toPost, type Post, type PostType } from '../../posts';
 import { TEMPLATES, problemLine, templateBlockText } from '../../post-template';
 import { templateGate } from '../template-gate';
 import { eventsConfig, resultsConfig } from './content';
-import { PAIR_TEXT, loadEvent, pairErrorText, pairPosts, setPairStatus } from '../event-pair';
-import { EVENT_KIND_LABEL, eventCheckTexts, isEventKind, topicsOf, validateEventRow } from '../../post-event-input';
+import { PAIR_TEXT, loadEvent, pairErrorText, pairPosts, previewEvent, setPairStatus } from '../event-pair';
+import { EVENT_KIND_LABEL, eventCheckTexts, isEventKind, topicsOf, validateEventRow } from '../post-event-input';
 
 type Row = Record<string, unknown> & { id: string | number };
 
@@ -231,7 +231,8 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   // 내용: 글은 미리보기, 일정·실적은 칸 목록
   const main = h('div', { class: 'adm-review__main' });
   if (part === 'post') {
-    const pane = previewPane(toPost(row));
+    // 설명회·간담회: 짝 일정을 함께 넘겨 방문자와 같은 일시 · 장소 · 대상 상자를 그린다(post-event.ts, 정원은 넘기지 않음)
+    const pane = previewPane(event ? ({ ...toPost(row), event: previewEvent(event) } as Post) : toPost(row));
     main.append(pane ?? notice('센터가 정해지지 않은 글이라 미리보기를 열 수 없습니다.', 'error'));
     if (event) main.append(eventBox(event, row));
   } else {
@@ -405,7 +406,8 @@ function eventBox(event: Row, post: Row): HTMLElement {
   return h(
     'section',
     { class: 'adm-section', 'aria-labelledby': 'adm-ev-h' },
-    h('h2', { id: 'adm-ev-h', class: 'adm-h2' }, `일정 · ${PAIR_TEXT.queue}`),
+    h('h2', { id: 'adm-ev-h', class: 'adm-h2' }, '함께 공개할 일정'),
+    h('p', { class: 'adm-help' }, PAIR_TEXT.together),
     dl,
     topics.length ? h('div', {}, h('p', { class: 'adm-help' }, '다루는 내용'), h('ul', { class: 'adm-check-hits' }, topics.map((t) => h('li', {}, t)))) : null,
   );

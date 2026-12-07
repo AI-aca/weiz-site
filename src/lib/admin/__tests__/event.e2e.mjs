@@ -52,6 +52,22 @@ async function fillEvent(page, v) {
 const next = (page) => page.locator('[data-post-actions] [data-action="next"]').click();
 const errorText = (page) => page.locator('[data-post-error]:not([hidden])').textContent();
 
+/** 관리자 미리보기 iframe 안 방문자 일정 상자: 일시 · 넘긴 글자들이 있고 정원은 없다 */
+async function visitorBox(page, texts, file) {
+  const box = page.frameLocator('iframe[data-preview-frame]').locator('[data-ev="box"]');
+  await box.waitFor({ timeout: 15_000 });
+  const t = await box.textContent();
+  assert.match(t, /일시/);
+  for (const x of texts) assert.ok(t.includes(x), `미리보기 일정 상자에 ${x} 없음: ${t}`);
+  assert.doesNotMatch(t, /정원/, '미리보기 일정 상자에 정원이 보입니다');
+  // 캡처: iframe 안을 일정 상자까지 내려 미리보기 칸만 찍는다
+  await box.scrollIntoViewIfNeeded();
+  const hideBar = (v) => page.evaluate((x) => document.querySelectorAll('[data-post-actions]').forEach((el) => (el.style.visibility = x)), v);
+  await hideBar('hidden'); // 고정 버튼 줄이 미리보기 칸 위를 덮지 않게 캡처하는 동안만
+  await page.locator('iframe[data-preview-frame]').screenshot({ path: path.join(OUT, file) });
+  await hideBar('');
+}
+
 export async function eventScenarios({ scenario, newPage, ref, base }) {
   await mkdir(OUT, { recursive: true });
 
@@ -100,6 +116,8 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
       await next(page);
       await page.locator('[data-write-step="preview"]').waitFor();
       assert.match(await page.locator('[data-ev-summary]').textContent(), /2099\. 03\. 02\. 14:30 – 16:00/);
+      // 미리보기 iframe 안: 방문자와 같은 일시 · 장소 · 대상 상자(post-event.ts) — 정원은 보이지 않는다
+      await visitorBox(page, ['가짜 시험 3층 강의실', '중1~중2 학부모'], `write-preview-box-${width}.png`);
       await checkScreen(page, `설명회 미리보기 ${width}`, width);
       await shot(page, `write-preview-${width}.png`);
       await next(page);
@@ -283,6 +301,9 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-review-event]').waitFor();
       assert.match(await page.locator('[data-review-event]').textContent(), /중1~중2 학부모/);
       assert.match(await page.locator('[data-review-head]').textContent(), /일정 1건 함께 공개/);
+      // 구역 제목은 머리 줄("일정 1건 함께 공개")과 말이 겹치지 않게
+      assert.equal(await page.locator('#adm-ev-h').textContent(), '함께 공개할 일정');
+      await visitorBox(page, ['가짜 시험 강당', '중1~중2 학부모'], `review-preview-box-${width}.png`);
       // 자동 검사에 일정 글자 칸(장소)
       assert.match(await page.locator('[data-review-check]').textContent(), /장소/);
       await page.getByRole('button', { name: '공개', exact: true }).click();
@@ -293,6 +314,8 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await page.locator('[data-post-error]').textContent(), '돌려보낼 때는 사유를 한 줄 적어 주세요.');
       assert.equal(rpcs(log, 'event_notice_set_status').length, 0);
       await checkScreen(page, `일정 확인 ${width}`, width);
+      // 본문 바로가기 띠가 긴 화면 캡처 중간에 그려지지 않는다(문서 맨 위 밖에 숨김)
+      assert.ok(await page.locator('.skip-link').evaluate((el) => el.getBoundingClientRect().bottom + window.scrollY <= 0), '본문 바로가기 띠가 문서 안에 그려집니다');
       await page.screenshot({ path: path.join(OUT, `review-item-${width}.png`), fullPage: true });
       await page.locator('[data-return-input]').fill('가짜 시험 장소에서 전화번호를 빼 주세요');
       await page.getByRole('button', { name: '돌려보내기' }).click();

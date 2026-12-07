@@ -7,7 +7,7 @@
 import type { AdminContext, Mount } from '../boot';
 import { formatDateTime } from '../dom';
 import { RESULT_CATEGORY_HINTS } from '../labels';
-import { EVENT_KIND_LABEL, isEventKind } from '../../post-event-input';
+import { EVENT_KIND_LABEL, isEventKind } from '../post-event-input';
 import { mountResource, type ResourceConfig, type Row } from '../resource';
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');

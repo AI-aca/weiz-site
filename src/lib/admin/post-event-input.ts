@@ -14,8 +14,8 @@
  * 신청 마감 입력: 날짜만 고르면 그날 23:59(한국 시간)까지 받는다. 행사 당일을 고르면 시작 시각까지(제약 apply_until <= event_at).
  * 안내 글의 틀 자료(posts.template_data): { topics: [글자 60자 × 0~10] } = "다루는 내용". 일시 · 장소 · 대상 · 정원 · 종류는 일정 표(events)에만 둔다.
  */
-import { textProblem } from './text-guard.ts';
-import { MAX_TOPICS, TOPIC_MAX } from './post-template.ts';
+import { textProblem } from '../text-guard.ts';
+import { MAX_TOPICS, TOPIC_MAX } from '../post-template.ts';
 
 export const EVENT_KINDS = ['briefing', 'meeting', 'other'] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];

@@ -15,7 +15,7 @@
  * - 중간에 나가도 이 기기에 자동 보관(../editor/draft.ts)되고 다시 들어오면 그 걸음부터 이어 한다. 서버에는 버튼을 누를 때만 쓴다.
  * - 돌려보낸 글을 열면 사유가 보이고 "주요 정보"부터 다시 한다. 확인 대기 · 공개 글과 틀 없는 글은 글쓰기 화면이 연다.
  * - 설명회·간담회(5단계, 계획서 Ev5nT8qLw2Rk7Xc 1-J ② · ④): 일정(events) 1건과 안내 글 1건이 짝이다. 2걸음에 일정 칸(종류 · 센터 · 일시 · 끝 시각 ·
- *   신청 마감 · 장소 · 대상 · 정원 · 다루는 내용)을 넣는다. 입력 검사는 DB 제약과 같은 함수(../../post-event-input.ts validateEventForm).
+ *   신청 마감 · 장소 · 대상 · 정원 · 다루는 내용)을 넣는다. 입력 검사는 DB 제약과 같은 함수(../post-event-input.ts validateEventForm).
  *   저장은 ../event-pair.ts: 새 짝은 event_notice_create, 내용 고치기는 두 줄을 각각 updated_at 조건으로, 상태(확인 요청 · 요청 취소 · 공개 ·
  *   내리기)는 event_notice_set_status, 지우기는 event_notice_delete(원장님만). 이 틀의 글은 역할 · 상태와 관계없이 이 화면이 연다(template-gate.ts writeOpens).
  *   센터는 저장한 뒤 바꾸지 않는다(두 줄을 한 거래로 바꿀 수 없어 짝 규칙이 거절). 기기 보관본에는 일정 입력 값을 틀 자료 옆(event)에 함께 둔다.
@@ -54,7 +54,7 @@ import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, ve
 import { DONE_TEXT, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, returnReason, statusOf, statusPayload } from '../review';
 import { updatePostIfSame } from '../save';
-import { PAIR_TEXT, createPair, deletePair, eventPayload, loadEvent, pairErrorText, setPairStatus, updateEventIfSame, type PairAction } from '../event-pair';
+import { PAIR_TEXT, createPair, deletePair, eventPayload, loadEvent, pairErrorText, previewEvent, setPairStatus, updateEventIfSame, type PairAction } from '../event-pair';
 import {
   EMPTY_EVENT_FORM,
   EVENT_KINDS,
@@ -68,7 +68,7 @@ import {
   topicsOf,
   validateEventForm,
   type EventForm,
-} from '../../post-event-input';
+} from '../post-event-input';
 
 type Row = Record<string, unknown> & { id: number };
 
@@ -374,6 +374,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   /** 미리보기에 그릴 글: 소식지는 정상수업 · 휴원을 고르지 않은 공휴일을 뺀다(방문자 화면이 어느 쪽으로도 지어내지 않게) */
   function previewPost(): Post {
     const p = current();
+    if (isEv()) {
+      // 설명회·간담회: 짝 일정을 함께 넘겨 방문자와 같은 일시 · 장소 · 대상 상자를 그린다(post-event.ts, 정원은 넘기지 않음)
+      const v = validateEventForm(state.event, state.title).values;
+      const event = v ? previewEvent({ ...v, is_closed: eventRow?.is_closed === true }, { id: eventRow?.id, center_id: p.center_id }) : null;
+      return { ...p, event } as Post;
+    }
     return isNl() ? { ...p, template_data: nlPreviewData((p.template_data ?? null) as Record<string, unknown> | null) } : p;
   }
   /** 정상수업 · 휴원을 고르지 않은 공휴일 수 */
@@ -484,7 +490,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       return null;
     }
     if (isEv()) {
-      // 설명회·간담회: DB 제약과 같은 일정 검사(../../post-event-input.ts) — 임시저장도 일정 표에 들어가므로 같은 검사를 거친다
+      // 설명회·간담회: DB 제약과 같은 일정 검사(../post-event-input.ts) — 임시저장도 일정 표에 들어가므로 같은 검사를 거친다
       const first = validateEventForm(state.event, state.title).problems[0];
       if (first) return { message: first.message, field: first.field, step: 'info' };
       if (draftOnly) return null;
@@ -931,7 +937,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     if (target) target.focus({ preventScroll: true });
   }
 
-  // ── 2. 주요 정보 — 설명회·간담회 일정 칸(계획서 1-J ②). 검사는 ../../post-event-input.ts(DB 제약과 같은 검사).
+  // ── 2. 주요 정보 — 설명회·간담회 일정 칸(계획서 1-J ②). 검사는 ../post-event-input.ts(DB 제약과 같은 검사).
   function eventKindField(): HTMLElement {
     const id = uid('evkind');
     const sel = h('select', { id, class: 'adm-input', 'data-field': 'ev_kind' }, EVENT_KINDS.map((k) => h('option', { value: k }, EVENT_KIND_LABEL[k])));
@@ -1219,9 +1225,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   }
 
   /**
-   * 설명회·간담회 일정 값(미리보기 옆). 방문자 글 페이지의 일시 · 장소 · 대상 상자는 방문자 쪽 공용 그리기(post-event.ts)가 맡는다 —
-   * 연결 지점: 그 그리기가 병합되면 previewPost() 가 넘기는 글에 이 값(eventPreview)을 실어 미리보기 iframe 에서 같은 상자를 그린다.
-   * 그 전에는 이 목록으로 값을 확인한다(정원은 방문자에게 보이지 않는다).
+   * 설명회·간담회 일정 값(미리보기 옆). 방문자와 같은 일시 · 장소 · 대상 상자는 미리보기 iframe 안에 그려진다(previewPost → post-event.ts).
+   * 이 목록은 관리자만 보는 값(신청 마감 시각 · 정원)까지 함께 확인하는 곳이다.
    */
   function eventPreview(): { label: string; value: string }[] {
     const ev = state.event;
