@@ -901,12 +901,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         changed();
         void checkExisting();
       });
+      // 잠긴 센터 칸: 옆 달 칸과 높이가 어긋나지 않게 도움말 줄 대신 이름 옆에 짧게(전체 문구는 title)
+      if (centerLocked()) sel.title = LOCKED_CENTER_HELP;
       centerField = h(
         'div',
         { class: 'adm-field' },
-        h('label', { for: id }, '센터', h('span', { class: 'adm-req' }, ' (필수)')),
+        h('label', { for: id }, '센터', centerLocked() ? h('span', { class: 'adm-req', 'data-center-locked': '' }, ' (잠김)') : h('span', { class: 'adm-req' }, ' (필수)')),
         sel,
-        centerLocked() ? h('p', { class: 'adm-help', 'data-center-locked': '' }, LOCKED_CENTER_HELP) : null,
       );
     } else {
       centerField = h(
