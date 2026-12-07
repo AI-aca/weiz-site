@@ -2,9 +2,13 @@
 /**
  * 글 페이지 head: 이 글에 쓰인 글자만 든 작은 글꼴 두 개(data: 주소 @font-face, src/lib/post-fonts.ts).
  * 정적 글 페이지에서만 쓴다(대체 주소는 빌드 때 글을 모른다).
+ * 설명회·간담회 안내 글은 일정 상자 글자(post-event.ts eventGlyphs)도 넣는다: 400 → 본문 글꼴, 600 이상 → 제목 글꼴,
+ * 500(종류 · 장소 · 대상) → 작은 글꼴 하나 더(MEDIUM_FAMILY). 공용 글꼴 조각을 첫 그리기 전에 여러 개 받지 않게 한다.
  */
-import { TEXT_FAMILY, TITLE_FAMILY, codepoints, fontFaceCss, postGlyphs } from '../../lib/post-fonts';
+import { MEDIUM_FAMILY, TEXT_FAMILY, TITLE_FAMILY, codepoints, fontFaceCss, postGlyphs } from '../../lib/post-fonts';
 import { subsetDataUrl } from '../../lib/post-fonts-subset.js';
+import { builtPostEvent } from '../../lib/posts-build';
+import { eventGlyphs } from '../../lib/post-event';
 import type { Post, PostSummary } from '../../lib/posts';
 
 interface Props {
@@ -17,9 +21,12 @@ interface Props {
 
 const { post, prev, next, centerName = null } = Astro.props;
 const glyphs = postGlyphs(post, [prev, next], centerName);
+const event = post.template === 'event_notice' && post.event_id ? await builtPostEvent(post) : null;
+const ev = event ? eventGlyphs(event) : null;
 const css = [
-  fontFaceCss(TITLE_FAMILY, 700, await subsetDataUrl('Pretendard-Bold.woff2', codepoints(glyphs.title))),
-  fontFaceCss(TEXT_FAMILY, 400, await subsetDataUrl('Pretendard-Regular.woff2', codepoints(glyphs.text))),
+  fontFaceCss(TITLE_FAMILY, 700, await subsetDataUrl('Pretendard-Bold.woff2', codepoints(`${glyphs.title} ${ev?.bold ?? ''}`))),
+  fontFaceCss(TEXT_FAMILY, 400, await subsetDataUrl('Pretendard-Regular.woff2', codepoints(`${glyphs.text} ${ev?.text ?? ''}`))),
+  ev ? fontFaceCss(MEDIUM_FAMILY, 500, await subsetDataUrl('Pretendard-Medium.woff2', codepoints(ev.medium))) : '',
 ]
   .filter(Boolean)
   .join('\n');

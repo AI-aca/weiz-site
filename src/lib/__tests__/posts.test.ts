@@ -863,3 +863,19 @@ test('안내 글 그리기: 일정 상자 맨 위 · 다루는 내용 · 아래 
   assert.deepEqual(templateTexts(post), [{ label: '다루는 내용', text: '[가짜] 하나\n[가짜] <둘>' }]);
   assert.equal(categoryLabel({ category: null, template: 'event_notice' }), '설명회·행사');
 });
+
+test('일정 상자 글자(글 전용 작은 글꼴, 채점 stage5 재작업 0): 굵기별로 모든 상태의 글자 · 정원 없음', async () => {
+  const { toPostEvent, eventGlyphs, eventBoxNode, eventEndNode, evHtml, EVENT_GONE_STATE, EVENT_GONE_NOTE } = await import('../post-event.ts');
+  const e = toPostEvent({ ...EV, location: '[가짜] 세미나실', target: '[가짜] 중1 학부모', capacity: 20 })!;
+  const g = eventGlyphs(e);
+  const all = `${g.text} ${g.medium} ${g.bold}`;
+  // 세 상태로 그린 상자 · 아래 칸의 글자는 모두 어느 한 굵기에 든다
+  for (const state of ['open', 'closed', 'past'] as const) {
+    const visible = `${evHtml(eventBoxNode(e, state))}${evHtml(eventEndNode(e, state))}`.replace(/<[^>]+>/g, ' ').replace(/&[a-z]+;/g, ' ');
+    for (const ch of visible.replace(/\s/g, '')) assert.ok(all.includes(ch), `${state}: ${ch} 가 글꼴 글자에 없음`);
+  }
+  for (const ch of `${EVENT_GONE_STATE}${EVENT_GONE_NOTE}`.replace(/\s/g, '')) assert.ok(all.includes(ch), `공개 끝남: ${ch}`);
+  assert.ok(g.medium.includes('[가짜] 세미나실') && g.medium.includes('간담회'));
+  assert.ok(g.bold.includes('2027년 5월 15일(토) 10:30–12:00'));
+  assert.ok(!/20명|정원/.test(all));
+});

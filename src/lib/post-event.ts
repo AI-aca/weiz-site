@@ -190,6 +190,21 @@ export const ENDED_TAG = '끝남';
 export const EVENT_GONE_STATE = '공개 끝남';
 export const EVENT_GONE_NOTE = '공개가 끝난 일정입니다. 다른 설명회·간담회 일정은 설명회 목록에서 확인해 주세요.';
 
+/**
+ * 일정 상자 · 아래 칸이 그릴 수 있는 글자를 굵기별로(정적 글 페이지의 글 전용 작은 글꼴, src/lib/post-fonts.ts · PostFonts.astro).
+ * 브라우저가 다시 판정해 상태가 바뀌어도(신청 중 · 마감 · 끝남 · 공개 끝남) 같은 글꼴로 그리도록 모든 상태의 글자를 넣는다.
+ * 굵기는 PostArticle.astro 의 일정 상자 CSS 와 맞춘다: text 400 · medium 500(종류 · 장소 · 대상) · bold 600 이상(일시 · 마감 상태 · 버튼 · 예약 상자 제목).
+ * 공용 글꼴 조각(src/styles/fonts.css)을 첫 그리기 전에 여러 개 받지 않게 한다(채점 stage5 8-1: 231 · 234 LCP 3.8~4.6s 의 원인).
+ */
+export function eventGlyphs(e: PostEvent): { text: string; medium: string; bold: string } {
+  const states: EventState[] = ['open', 'closed', 'past'];
+  return {
+    text: ['일시 장소 대상', eventStateText(e, 'open'), ...states.map((s) => eventNoteText(e, s) ?? ''), EVENT_GONE_NOTE, EVENTS_LIST_LABEL, RESERVE_TEXT, '→'].join(' '),
+    medium: [EVENT_KIND_LABEL[e.kind], e.location ?? '', e.target ?? ''].join(' '),
+    bold: [eventWhen(e), eventStateText(e, 'closed'), eventStateText(e, 'past'), EVENT_GONE_STATE, RESERVE_LABEL, RESERVE_TITLE, '→'].join(' '),
+  };
+}
+
 // ── 그리기: 마크업 나무 → HTML 문자열 / DOM ─────────────
 
 export interface EvNode {
