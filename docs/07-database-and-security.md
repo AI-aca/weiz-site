@@ -247,8 +247,10 @@ supabase.from('posts').update({ status: 'pending' }).eq('id', 123);
 | `event_notice_create(p_event jsonb, p_post jsonb, p_status text default 'draft')` → 글 번호 | 일정 1건 + 안내 글 1건. 센터는 일정 값 하나를 두 줄에 쓴다 |
 | `event_notice_set_status(p_post, p_action, p_reason, p_post_updated_at, p_event_updated_at)` | `request` 확인 요청 · `cancel` 요청 취소 · `unpublish` 내리기 · `publish` 공개 · `return` 돌려보내기(사유). 읽은 `updated_at` 을 주면 그 사이 바뀐 경우 아무것도 바꾸지 않음 |
 | `event_notice_delete(p_post)` | 글 → 일정 순서로 함께 지움 |
+| `event_notice_update(p_post, p_event, p_post_values, p_status, p_post_updated_at, p_event_updated_at)` — **적용 전**(5G, `supabase/event-notice-update.sql`) | 저장된 짝의 일정 칸 + 안내 글 칸(+ 상태 `draft`·`pending`·`published`, null = 그대로)을 한 거래로 고침. 보낸 키만 바꾸고 센터 · 틀 · 연결은 바꾸지 않음. 읽은 `updated_at` 과 다르면 둘 다 바꾸지 않음(같은 충돌 문구). 운영 DB 에서 시험만 함(2026-12-07, 48건 일치, 되돌림 — 함수 없음 · 줄 수 같음 확인) |
 
 - 안내 글 없는 단독 일정(`events` 만)도 지금처럼 쓸 수 있다.
+- 지금(5G 적용 전) 관리자 화면은 저장된 짝의 내용을 PATCH events → PATCH posts 두 요청으로 고친다 — 글 쪽이 실패하면 일정만 새 값으로 남는다(`event_pair_check` 는 상태 · 센터만 본다). 5G 적용 + 화면이 `event_notice_update` 를 부르게 바뀌면 이 길이 없어진다. 시험: `supabase/tests/event-notice-update-test.sql`(5G 본문 + 48건, 끝 rollback).
 
 ### 설명회 신청 막기(5E)
 
