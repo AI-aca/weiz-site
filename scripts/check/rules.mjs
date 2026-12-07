@@ -261,6 +261,29 @@ export const rules = [
       return findings;
     },
   },
+  {
+    // supabase/event-notice.sql 묶음 5F: 방문자(anon)는 events 를 칸 단위로만 읽는다(확인 기록 · 마감한 사람 칸 제외).
+    id: 'events-select-star',
+    scope: 'src',
+    applies: (f) =>
+      f.startsWith('src/') &&
+      CODE_EXT.test(f) &&
+      !/^src\/(lib|components|pages)\/admin\//.test(f),
+    check(_file, text) {
+      const findings = [];
+      // from('events') 뒤 select('*'), select('*, …'), select() — 사이 줄바꿈·공백 허용
+      const re = /\.from\(\s*(['"`])events\1\s*\)\s*\.select\(\s*(?:(['"`])\s*\*[^'"`]*\2\s*)?\)/g;
+      let m;
+      while ((m = re.exec(text))) {
+        findings.push({
+          line: lineOf(text, m.index),
+          message:
+            '방문자 코드에서 events 를 칸 지정 없이(select("*") 또는 select()) 읽습니다. 방문자는 events 의 공개용 칸만 읽을 수 있어(supabase/event-notice.sql 묶음 5F, docs/07) 권한 오류(42501)로 설명회가 안 보입니다. src/components/hub/hub-data.ts 의 EVENT_COLUMNS 처럼 칸을 적어 읽으세요.',
+        });
+      }
+      return findings;
+    },
+  },
 ];
 
 // ── 금지 문구 ─────────────────────────────────────────────

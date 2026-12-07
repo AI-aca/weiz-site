@@ -18,7 +18,7 @@
 | `timetables` | (2026-11-30 이후 사용하지 않음) 학기별 시간표 파일 | 읽기 | 자기 센터 CRUD | 전체 |
 | `exam_analyses` | (2026-11-30 이후 사용하지 않음) 학교별 내신분석 글 → posts 센터 이야기 "내신분석" | 읽기 | 자기 센터 CRUD | 전체 |
 | `notices` | (2026-11-30 이후 사용하지 않음) 공지 → posts notice | 읽기 | 자기 센터 CRUD | 전체 + 통합 |
-| `events` | 설명회 (center_id null = 통합) | 읽기(공개분) | 자기 센터: 임시저장·확인 요청·내리기(공개 불가) | 전체 + 통합 + **공개** |
+| `events` | 설명회·간담회·행사 일정 (center_id null = 통합, 아래 "설명회·간담회 일정" 절) | 공개분의 공개용 칸만 읽기 | 자기 센터: 임시저장·확인 요청·내리기·마감(공개 불가) | 전체 + 통합 + **공개** + 통합 일정 마감 |
 | `inquiries` | 예약(진단 테스트/상담/설명회) | **쓰기만** | 자기 센터 조회·처리 | 전체 |
 | `reviews` | (2026-11-30 이후 사용하지 않음) 후기 | 읽기 | 자기 센터 CRUD | 전체 |
 | `results` | 합격 실적 (센터·연도·카테고리·인원) | 읽기(공개분) | 자기 센터: 숨긴 줄만 넣기·고치기, 공개 줄은 숨기기만 | 전체 + **공개** |
@@ -202,6 +202,65 @@ supabase.from('posts').update({ status: 'pending' }).eq('id', 123);
 - **2단계(화면) 전 주의**: 지금 관리자 화면의 글쓰기는 저장할 때마다 `status` 를 보내고 [발행] 버튼이 있다. 센터 관리자가 [발행]을 누르면 DB 가 "공개는 원장님만…" 으로 거절한다. 확인 요청·확인 대기 화면(2단계)이 나오기 전에는 **센터 관리자 계정을 발급하지 않는다**(2026-12-06 기준 0명). 원장님 계정의 지금 화면 동작(발행·발행 취소·저장·삭제, 설명회·실적 보이기 켜고 끄기)은 같은 요청 모양으로 시험해 통과했다(실제 로그인 화면 시험은 미확인).
 - **2단계-가(관리자 화면, 2026-12-06)**: 글·설명회·실적 화면이 위 전이표를 따르도록 바뀌었다(docs/08 "확인 흐름"). 운영실 화면에는 [공개]가 없고, 상태만 바꾸는 동작은 `status`(+사유)만 보내며, 고칠 때 `updated_at`(설명회·실적은 읽은 칸 값) 조건을 건다. 시험은 가짜 응답만(운영 DB 에 쓰지 않음). 센터 관리자 계정 발급 시점은 원장님이 정한다.
 
+## 설명회·간담회 일정(events) — 일정 보강 + 안내 글 연결 (글 자동화 5단계, 원장님 결정 2026-12-07)
+
+`supabase/event-notice.sql`(schema.sql 14절에 같은 내용). 운영 DB 적용: **5A→5B→5C→5D→5E→5F-1 적용됨(2026-12-07)**, 묶음마다 한 거래(lock_timeout 5s). **5F-2(방문자 정원 칸 회수)는 미적용 — 방문자 화면 코드가 `capacity` 를 읽지 않게 바뀌어 배포된 뒤 적용.** 적용 전에 같은 SQL 을 운영 DB 한 거래 안에서 적용·시험·되돌림으로 확인했다(`supabase/tests/event-notice-test.sql` 85건, 1단계 회귀 `review-flow-test.sql` 84건 통과). 적용 직후 posts 가 0줄인 것을 같은 문장에서 확인하고 글 번호 시퀀스를 1부터로 되돌렸다.
+
+### events 칸
+
+| 칸 | 뜻 | 누가 적나 |
+|---|---|---|
+| `id`, `center_id`, `title`, `event_at`, `location`, `body`, `capacity` | (기존) 일정 번호 · 센터(null = 통합) · 제목(1~200자) · 시작 시각 · 장소(100자) · 안내 · 정원(1~10000, 비면 정원 없음) | 화면 |
+| `kind` | `briefing` 설명회 / `meeting` 간담회 / `other` 행사(화면 표시 "행사"). 기본 `briefing` | 화면 |
+| `ends_at` | 끝나는 시각(비면 시작 시각을 끝으로 봄). 시작보다 뒤 | 화면 |
+| `apply_until` | 신청 마감(비면 시작 시각까지). 시작 시각 이하 | 화면 |
+| `target` | 대상(60자, 예: 중1~중2 학부모) | 화면 |
+| `is_closed` | 마감. 운영실·원장님이 [마감]/[마감 풀기]로 바꾼다. 자동 마감 없음 | 화면 |
+| `closed_at`, `closed_by` | 마감 누른 시각 · 사람(풀면 비움) | 트리거만(화면 값 버림) |
+| `updated_at` | 고친 시각. 고칠 때 "읽은 값과 같을 때만" 조건에 쓴다 | 트리거(`events_touch`) |
+| `status`, `is_visible`, `requested_*`, `reviewed_*`, `return_reason`, `published_at` | (1단계) 확인 흐름 칸 — 위 "확인 흐름" 절 | 트리거 |
+
+- 신청 인원 칸은 두지 않는다(원장님 결정 2026-12-07). 정원은 운영실만 보고 방문자에게 공개하지 않는다(5F-2).
+
+### 상태 전이(마감 포함) — 트리거 `events_guard`(5B)
+
+위 "확인 흐름" 전이표와 같고, 다른 점만:
+
+| 지금 → 다음 | 센터 관리자(자기 센터) | 통합 관리자 |
+|---|---|---|
+| 공개 → 공개, 마감만 바꿈([마감] / [마감 풀기]) | 가능(내용 그대로일 때만) | 가능 |
+| 확인 대기 → 확인 대기, 마감만 바꿈 | 가능(내용 그대로일 때만) | 가능 |
+| 통합 일정(center_id null)의 마감 | **거절**(RLS · `can_manage`) | 가능 |
+
+- "내용 그대로" 비교(`same_content`)에서 마감 칸(`is_closed`·`closed_at`·`closed_by`)을 뺀다. 공개 일정의 정원·제목 등은 지금처럼 원장님만 고친다.
+- 운영실 거절 문구: "공개된 일정은 원장님만 고칠 수 있습니다. 운영실은 내리기와 마감만 할 수 있습니다."
+
+### 안내 글 ↔ 일정 짝 규칙(5C, DB 가 강제)
+
+- 설명회·간담회 틀 글(`posts.template = 'event_notice'`)은 `event_id` 필수(제약 `posts_event_required`), 연결은 만든 뒤 바꿀 수 없다(트리거 `posts_event_lock`).
+- 연결된 글과 일정은 **상태(임시저장·확인 대기·공개)와 센터가 늘 같다.** 거래 끝(commit)에 검사하는 지연 제약 트리거 `event_pair_check`(posts · events 둘 다). 한쪽만 바꾸는 요청(Data API 한 번 = 거래 한 번)은 commit 때 23514 "안내 글과 일정은 함께 확인 요청 · 공개 · 내리기 합니다." 로 거절된다(운영 DB 2026-12-07 실제 commit 거절 확인, 남은 줄 0).
+- 연결된 글만 지우기는 거절, 일정만 지우기는 `posts.event_id` 외래키가 막는다. 신청이 붙은 일정은 `inquiries.event_id` 외래키로 지울 수 없다(내리기를 쓴다).
+- 그래서 짝은 아래 함수로 함께 다룬다(5D, `security invoker` — RLS · `posts_guard` · `events_guard` 가 부른 사람 기준으로 판정. 실행 권한은 authenticated 만, 방문자 불가):
+
+| 함수 | 하는 일 |
+|---|---|
+| `event_notice_create(p_event jsonb, p_post jsonb, p_status text default 'draft')` → 글 번호 | 일정 1건 + 안내 글 1건. 센터는 일정 값 하나를 두 줄에 쓴다 |
+| `event_notice_set_status(p_post, p_action, p_reason, p_post_updated_at, p_event_updated_at)` | `request` 확인 요청 · `cancel` 요청 취소 · `unpublish` 내리기 · `publish` 공개 · `return` 돌려보내기(사유). 읽은 `updated_at` 을 주면 그 사이 바뀐 경우 아무것도 바꾸지 않음 |
+| `event_notice_delete(p_post)` | 글 → 일정 순서로 함께 지움 |
+
+- 안내 글 없는 단독 일정(`events` 만)도 지금처럼 쓸 수 있다.
+
+### 설명회 신청 막기(5E)
+
+`inquiries` 넣기 전 트리거 `inquiries_event_guard`(security definer, 모든 역할) + 제약 `inquiries_event_kind_check`. 조건·문구는 docs/06 "설명회 신청 조건". 공개 아님 · 마감 · 신청 마감 지남(`apply_until`, 비면 `event_at`) · 남의 센터 일정이면 42501 로 거절.
+
+### 방문자(anon) 칸(5F)
+
+- 5F-1(적용됨): 표 전체 읽기를 회수하고 16칸만 칸 단위로 준다 — `id, center_id, kind, title, event_at, ends_at, apply_until, location, target, body, capacity, is_visible, is_closed, status, published_at, updated_at`. 확인 기록(`requested_*`·`reviewed_*`·`return_reason`)과 `closed_by` 는 읽을 수 없다.
+- 5F-2(**미적용**): `capacity` 회수 → 15칸. 선행 조건 — 방문자 코드가 `capacity` 를 읽지 않게 바꿔 배포: `src/components/hub/hub-data.ts` `EVENT_COLUMNS`·타입·`toEvent`, `src/components/hub/EventDetail.astro` 정원 표시, 시험 `src/components/hub/tests/hub.e2e.mjs`. 먼저 회수하면 통합 메인·설명회 목록·상세 조회가 권한 오류가 된다.
+- 방문자 코드에서 `from('events').select('*')`·칸 없는 `select()` 금지 — `npm run check` 규칙 `events-select-star`(관리자 코드 `src/{lib,components,pages}/admin/` 제외).
+- 운영 DB 확인(2026-12-07, anon key Data API): 공개 칸 조회 200, `reviewed_by` 조회 401(42501), `select=*` 401(42501), 없는 일정 번호로 설명회 신청 401(42501 "신청할 수 없는 설명회입니다."), 방문자 함수 호출 401. 지금 방문자 코드의 조회 모양(hub `EVENT_COLUMNS`, 예약 화면 `id,title,event_at,center_id`) 200.
+
 ## 로컬 검증 결과 (PostgreSQL 16, Supabase auth 흉내)
 
 통과한 항목:
@@ -241,8 +300,9 @@ supabase.from('posts').select('id,title,published_at,center_id,pinned')
   .or('center_id.eq.songdo,center_id.is.null').order('pinned', { ascending: false })
   .order('published_at', { ascending: false }).limit(3);
 
-// 다가오는 설명회
-supabase.from('events').select('*').gte('event_at', new Date().toISOString()).order('event_at').limit(3);
+// 다가오는 설명회 — 방문자는 칸을 적어 읽는다(select('*') 는 권한 오류, npm run check 규칙 events-select-star)
+supabase.from('events').select('id,center_id,kind,title,event_at,ends_at,apply_until,location,target,body,is_closed')
+  .eq('is_visible', true).gte('event_at', new Date().toISOString()).order('event_at').limit(3);
 ```
 
 ## Storage
