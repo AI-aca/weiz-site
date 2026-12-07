@@ -189,13 +189,20 @@ test('합격 실적 센터(?center=songdo): 그 센터 숫자만 · 학교별 �
   await b.context.close();
 });
 
+test('설명회 목록: 빌드 때 목록을 먼저 그림(스켈레톤 → 짧은 안내로 아래 줄이 밀리지 않게, 채점 N11)', async () => {
+  const html = await (await fetch(`${BASE}/events/`)).text();
+  assert.ok(!html.includes('설명회 일정을 불러오는 중'), '/events/ 는 스켈레톤 대신 빌드 때 목록 · 안내 문구');
+  assert.ok(/class="events__list"|class="events__empty"/.test(html));
+});
+
 test('설명회 목록: 다가오는 설명회만 가까운 순 · 주체 표시 · 상세 링크 · 제목은 글자로 · 0건 안내', async () => {
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/events/', width);
     assert.equal(await page.title(), '설명회 | WEIZ');
     assert.equal(await page.locator('[data-event-detail]').isHidden(), true, '목록 주소에서는 상세가 숨어 있다');
     await page.locator('#events').scrollIntoViewIfNeeded();
-    await page.locator('.events__list li').first().waitFor({ timeout: 10_000 });
+    // 빌드 때 그린 목록(가짜 빌드 자료)을 브라우저 조회 결과로 바꾼 뒤(data-loaded)
+    await page.locator('[data-event-list][data-loaded="1"] .events__list li').first().waitFor({ timeout: 10_000 });
     const names = await page.locator('.events__name').allTextContents();
     // 지난 설명회·숨긴 설명회는 빠지고, 가까운 순(송도 3일 뒤 → 통합 10일 뒤)
     assert.deepEqual(names, ['<img src=x onerror="window.__xss=1">[가짜] 송도 설명회', '[가짜] 통합 설명회']);

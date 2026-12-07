@@ -4,9 +4,12 @@
  * - variant="hub": 통합 메인 #events, 최대 3개 + "전체 일정 보기 →"
  * - variant="page": /events 목록 전체. 주소에 ?id= 가 있으면 목록 대신 상세(EventDetail)가 보인다.
  * 로딩 중에는 고정 높이 스켈레톤(CLS 방지), 없으면 안내 문구.
+ * - initial 을 주면(/events/ 목록) 빌드 때 읽은 다가오는 설명회로 목록(0건이면 안내 문구)을 먼저 그린다. 브라우저가 다시 조회해
+ *   같은 마크업으로 바꾸므로 자료가 같으면 높이가 그대로다(스켈레톤 336px → 짧은 안내 문구로 아래 줄이 밀리던 CLS 0.165, 채점 N11).
  */
 import SkeletonBlock from '../common/SkeletonBlock.astro';
 import type { Center } from '../../lib/centers';
+import { eventHref, eventOwnerLabel, formatEventDate, type EventRow } from './hub-data';
 
 interface Props {
   variant: 'hub' | 'page';
@@ -15,9 +18,12 @@ interface Props {
   builtIds: readonly string[];
   /** hub: 빌드 때 다가오는 설명회가 있었는지. 없으면 칸을 감춘 채 그린다(디자인 A: 자료 0건 칸은 감춤). */
   upcoming?: boolean;
+  /** 빌드 때 읽은 다가오는 설명회(가까운 순). 주면 스켈레톤 대신 목록 · 안내 문구를 먼저 그린다 */
+  initial?: readonly EventRow[];
 }
 
-const { variant, centers, builtIds, upcoming = true } = Astro.props;
+const { variant, centers, builtIds, upcoming = true, initial } = Astro.props;
+const builtSet = new Set(builtIds);
 const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
 const limit = variant === 'hub' ? 3 : 0;
 ---
@@ -35,7 +41,25 @@ const limit = variant === 'hub' ? 3 : 0;
 >
   <h2 id="events-title" class="h-section events__title" data-motion="fade-up">{variant === 'hub' ? '설명회 일정' : '다가오는 설명회'}</h2>
   <div data-holder data-motion="fade-up">
-    <SkeletonBlock height={variant === 'hub' ? 252 : 336} label="설명회 일정을 불러오는 중" />
+    {
+      !initial ? (
+        <SkeletonBlock height={variant === 'hub' ? 252 : 336} label="설명회 일정을 불러오는 중" />
+      ) : initial.length === 0 ? (
+        <p class="events__empty">예정된 설명회가 없습니다. 일정이 정해지면 이 페이지에 안내합니다.</p>
+      ) : (
+        <ul class="events__list">
+          {initial.map((e) => (
+            <li>
+              <a class="events__item" href={eventHref(e.id, builtSet)}>
+                <span class="events__meta">{`${eventOwnerLabel(e.center_id, names)} · ${formatEventDate(e.event_at)}`}</span>
+                <span class="events__name">{e.title}</span>
+                {variant === 'page' && e.location && <span class="events__place">{e.location}</span>}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )
+    }
   </div>
   {
     variant === 'hub' && (
@@ -94,6 +118,7 @@ const limit = variant === 'hub' ? 3 : 0;
         if (!isPage) root.hidden = events.length === 0;
         if (events.length === 0) {
           holder.replaceChildren(fillTemplate(tpl('empty'), {}));
+          root.dataset.loaded = '1';
           return;
         }
         const list = fillTemplate(tpl('list'), {});
@@ -108,6 +133,7 @@ const limit = variant === 'hub' ? 3 : 0;
           ul.append(item);
         }
         holder.replaceChildren(list);
+        root.dataset.loaded = '1';
       };
       // 감춘 칸은 화면 위치를 잴 수 없으므로 첫 화면 뒤 바로 조회한다(빌드 뒤 설명회가 생긴 경우).
       if (root.hidden) void afterFirstScreen().then(load);
