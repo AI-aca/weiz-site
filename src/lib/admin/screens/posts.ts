@@ -31,7 +31,7 @@ import {
   type PostFile,
   type PostType,
 } from '../../posts';
-import { clearDraft, draftIds, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
+import { KEEP_NOTE, clearDraft, draftIds, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { bodyField } from '../editor/body-field';
 import { classPanel, type ClassPanel } from '../editor/classes';
 import { TEMPLATES, isTemplateCode, templateBlockText, templatesFor, type TemplateCode } from '../../post-template';
@@ -763,7 +763,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       savedLocally = keep ? saveDraft(key, draft) : (clearDraft(key), false);
       storeFailed = keep && !savedLocally;
       autosave.textContent = savedLocally
-        ? `이 기기에 자동 보관 ${formatDateTime(new Date(draft.savedAt).toISOString()).slice(-5)} · 서버에는 저장 전`
+        ? `이 기기에 자동 보관 ${formatDateTime(new Date(draft.savedAt).toISOString()).slice(-5)} · ${KEEP_NOTE} · 서버에는 저장 전`
         : '';
     };
     function changed(): void {
