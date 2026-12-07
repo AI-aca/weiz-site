@@ -12,7 +12,9 @@
  *                               mock.mjs 가 newsletterClash 로 본다.
  *   - supabase/event-notice.sql(5단계) 5A events 제약 · events_touch · same_content 마감 칸 제외, 5B events_guard 마감(is_closed),
  *                               5C posts_event_required · posts_event_lock · event_pair_check(짝 — mock.mjs 가 쓰기 뒤 pairCheck 로 본다),
- *                               5D event_notice_create · event_notice_set_status · event_notice_delete(rpcCall — 한 거래처럼 모두 되거나 하나도 안 됨)
+ *                               5D event_notice_create · event_notice_set_status · event_notice_delete(rpcCall — 한 거래처럼 모두 되거나 하나도 안 됨),
+ *                               5E inquiries_event_guard · inquiries_event_kind_check(inquiryInsertCheck), capacity int 형변환(22P02)
+ *   - supabase/posts.sql        title 1~200자(posts_title_check)
  * 흉내 내지 않는 것: auth.uid() 로 적는 *_by · author_id 칸(가짜 사용자 id 를 그대로 적음), 그 밖의 표(posts · events · results 만).
  */
 
@@ -183,6 +185,9 @@ export function dbWrite({ table, op, admin, old, values, now }) {
         }
         const td = saved.template_data ?? null;
         if (td !== null && (typeof td !== 'object' || Array.isArray(td) || jsonbBytes(td) > 200000)) check('new row for relation "posts" violates check constraint "posts_template_data_check"');
+        // posts.sql: title text not null check (char_length(title) between 1 and 200) — 이름 없는 열 제약은 posts_title_check
+        if (saved.title == null) throw new DbError('23502', 'null value in column "title" of relation "posts" violates not-null constraint');
+        if ([...String(saved.title)].length < 1 || [...String(saved.title)].length > 200) check('new row for relation "posts" violates check constraint "posts_title_check"');
         saved.updated_at = now; // posts_touch
         if (saved.status === 'published' && !saved.published_at) saved.published_at = now;
         if (saved.status === 'published' && saved.category === '내신 우수자' && saved.consent_confirmed !== true) {
@@ -227,7 +232,9 @@ function eventChecks(e) {
   if (len(e.title) < 1 || len(e.title) > 200) bad('events_title_len');
   if (e.location != null && len(e.location) > 100) bad('events_location_len');
   if (e.target != null && len(e.target) > 60) bad('events_target_len');
-  if (e.capacity != null && !(e.capacity >= 1 && e.capacity <= 10000)) bad('events_capacity_chk');
+  // capacity 는 int 칸 — 정수가 아니면 제약보다 먼저 형변환이 거절한다(event_notice_create 의 ::int · PostgREST 의 int 칸 넣기)
+  if (e.capacity != null && !Number.isInteger(Number(e.capacity))) throw new DbError('22P02', `invalid input syntax for type integer: "${e.capacity}"`);
+  if (e.capacity != null && !(Number(e.capacity) >= 1 && Number(e.capacity) <= 10000)) bad('events_capacity_chk');
   if (e.ends_at != null && !(Date.parse(e.ends_at) > Date.parse(e.event_at))) bad('events_ends_chk');
   if (e.apply_until != null && !(Date.parse(e.apply_until) <= Date.parse(e.event_at))) bad('events_apply_chk');
 }
@@ -249,6 +256,24 @@ export function pairCheck(posts, events, removedPosts = []) {
     if ((e.center_id ?? null) !== (p.center_id ?? null)) return { code: '23514', message: '안내 글과 일정의 센터가 다릅니다.' };
     if ((e.status ?? 'draft') !== (p.status ?? 'draft')) return { code: '23514', message: '안내 글과 일정은 함께 확인 요청 · 공개 · 내리기 합니다.' };
   }
+  return null;
+}
+
+/**
+ * 신청 넣기(inquiries INSERT) 판정 — event-notice.sql 5E: 트리거 inquiries_event_guard(before insert, security definer — 숨긴 일정도 본다)
+ * 뒤에 제약 inquiries_event_kind_check((kind = 'event') = (event_id is not null)). 시각은 DB 시계(now) 기준.
+ * events: 일정 표 전체, row: 넣을 신청 줄, now: ISO 시각. 맞으면 null, 아니면 { code, message }(DB 와 같은 코드 · 문구).
+ */
+export function inquiryInsertCheck(events, row, now) {
+  const no = (message) => ({ code: '42501', message });
+  if (row.event_id != null) {
+    const e = events.find((x) => String(x.id) === String(row.event_id));
+    if (!e || (e.status ?? 'draft') !== 'published') return no('신청할 수 없는 설명회입니다.');
+    if (e.center_id != null && e.center_id !== (row.center_id ?? null)) return no('고른 센터의 설명회가 아닙니다.');
+    if (e.is_closed === true) return no('신청이 마감된 설명회입니다.');
+    if (Date.parse(now) >= Date.parse(e.apply_until ?? e.event_at)) return no('신청 기간이 끝난 설명회입니다.');
+  }
+  if ((row.kind === 'event') !== (row.event_id != null)) return { code: '23514', message: 'new row for relation "inquiries" violates check constraint "inquiries_event_kind_check"' };
   return null;
 }
 

@@ -9,6 +9,8 @@
  *   reports/quality/runs/*.json             check 5종·흐름 시험 결과
  *   reports/quality/lighthouse/summary.json Lighthouse 모든 경로(없으면 reports/lighthouse/summary.json 의 3개 페이지)
  *   --review <파일>                         판단 항목 검수 결과(JSON, docs/18 6절 형식). 없으면 판단 항목은 '미채점'
+ *   "build": "fake" 경로(가짜 글이 있어야 생기는 정적 설명회 안내 글 · 상세)는 가짜 글 빌드에서 잰 짝 파일을 합쳐 읽는다:
+ *   reports/verify-fake/report.json · reports/quality/static-fake.json · design-probe-fake.json · reports/placeholders-fake.json
  *
  * 쓰는 것: reports/quality/score.md(사람용 표) · score.json(기계용). --record <경로 앞부분> 이면 거기에도 .md·.json 을 쓴다.
  *
@@ -53,6 +55,21 @@ async function readJson(file) {
   }
 }
 
+/** 배포용 빌드 결과 + 가짜 글 빌드 결과("build": "fake" 경로) 합치기. 한쪽이 없으면 있는 쪽 그대로. */
+export function mergeVerify(a, b) {
+  if (!a || !b) return a ?? b;
+  return { ...a, passed: a.passed && b.passed, routes: [...(a.routes ?? []), ...(b.routes ?? [])], widths: (a.widths ?? []).filter((w) => (b.widths ?? []).includes(w)), failures: [...(a.failures ?? []), ...(b.failures ?? [])] };
+}
+export function mergeRoutes(a, b) {
+  if (!a || !b) return a ?? b;
+  return { ...a, routes: { ...(a.routes ?? {}), ...(b.routes ?? {}) } };
+}
+export function mergePages(a, b) {
+  if (!a || !b) return a ?? b;
+  const seen = new Set(a.map((p) => p.path));
+  return [...a, ...b.filter((p) => !seen.has(p.path))];
+}
+
 export async function loadInputs({ root = ROOT, reviewFile = null, lighthouseFile = null } = {}) {
   const runsDir = path.join(root, 'reports', 'quality', 'runs');
   const runs = {};
@@ -65,10 +82,10 @@ export async function loadInputs({ root = ROOT, reviewFile = null, lighthouseFil
   return {
     routes: (await readJson(path.join(root, 'verify', 'routes.json'))).routes,
     map: await readJson(path.join(root, 'scripts', 'quality', 'route-map.json')),
-    verify: await readJson(path.join(root, 'reports', 'verify', 'report.json')),
-    static: await readJson(path.join(root, 'reports', 'quality', 'static.json')),
-    design: await readJson(path.join(root, 'reports', 'quality', 'design-probe.json')),
-    placeholders: await readJson(path.join(root, 'reports', 'placeholders.json')),
+    verify: mergeVerify(await readJson(path.join(root, 'reports', 'verify', 'report.json')), await readJson(path.join(root, 'reports', 'verify-fake', 'report.json'))),
+    static: mergeRoutes(await readJson(path.join(root, 'reports', 'quality', 'static.json')), await readJson(path.join(root, 'reports', 'quality', 'static-fake.json'))),
+    design: mergeRoutes(await readJson(path.join(root, 'reports', 'quality', 'design-probe.json')), await readJson(path.join(root, 'reports', 'quality', 'design-probe-fake.json'))),
+    placeholders: mergePages(await readJson(path.join(root, 'reports', 'placeholders.json')), await readJson(path.join(root, 'reports', 'placeholders-fake.json'))),
     lighthouse: await readJson(lhFile),
     lighthouseFile: path.relative(root, lhFile).split(path.sep).join('/'),
     review: reviewFile ? await readJson(path.resolve(reviewFile)) : null,

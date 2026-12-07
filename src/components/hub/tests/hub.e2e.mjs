@@ -75,8 +75,8 @@ after(async () => {
   server?.kill();
 });
 
-/** data: 브라우저 조회에 돌려줄 표. */
-async function open(pathname, width = 390, { data = DATA } = {}) {
+/** data: 브라우저 조회에 돌려줄 표. fail: 'abort'(네트워크 끊김) · '500'(서버 오류)이면 events 조회를 그렇게 실패시킨다. */
+async function open(pathname, width = 390, { data = DATA, fail = null } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
   const log = [];
   await context.route('**/rest/v1/**', (route) => {
@@ -84,6 +84,9 @@ async function open(pathname, width = 390, { data = DATA } = {}) {
     requests.push(req.method());
     log.push(decodeURIComponent(req.url()));
     urls.push(decodeURIComponent(req.url()));
+    if (fail && req.url().includes('/rest/v1/events?')) {
+      return fail === 'abort' ? route.abort('internetdisconnected') : route.fulfill({ status: 500, json: { code: 'XX000', message: '[가짜] 서버 오류' } });
+    }
     const rows = respond(req.url(), data);
     if (wantsObject(req.headers().accept)) {
       return rows.length ? route.fulfill({ json: rows[0] }) : route.fulfill({ status: 406, json: { code: 'PGRST116' } });
@@ -282,6 +285,24 @@ test('설명회 상세 보기(?id=): 내용·참석 예약 링크 · 빈 칸은 
     assert.deepEqual(d.errors, [], id);
     await d.context.close();
   }
+});
+
+test('설명회 상세 보기(?id=) 읽기 실패: 네트워크 끊김 · 서버 오류는 "없음"과 다른 안내(채점 stage5 재작업 6)', async () => {
+  for (const fail of ['abort', '500']) {
+    const { page, errors, context } = await open(`/events/?id=${EVENT_A}`, 360, { fail });
+    await page.locator('[data-missing]:not([hidden])').waitFor({ timeout: 10_000 });
+    assert.equal(await page.locator('[data-missing-text]').textContent(), '설명회 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.', fail);
+    assert.equal(await page.locator('[data-found]').isHidden(), true, fail);
+    assert.equal(await page.locator('[data-loading]').isHidden(), true, fail);
+    assert.deepEqual(errors, [], fail);
+    if (fail === 'abort') await page.screenshot({ path: path.join(SHOTS, 'events-detail-error-360.png'), fullPage: true });
+    await context.close();
+  }
+  // 없는 id 는 그대로 "찾을 수 없습니다"
+  const d = await open('/events/?id=00000000-0000-0000-0000-000000000000', 360);
+  await d.page.locator('[data-missing]:not([hidden])').waitFor({ timeout: 10_000 });
+  assert.equal(await d.page.locator('[data-missing-text]').textContent(), '설명회를 찾을 수 없습니다. 일정이 바뀌었거나 공개가 끝났을 수 있습니다.');
+  await d.context.close();
 });
 
 test('실적·설명회 조회는 모두 GET(읽기)만 · events 조회는 정원(capacity) · 전체(*) 칸을 고르지 않는다', () => {

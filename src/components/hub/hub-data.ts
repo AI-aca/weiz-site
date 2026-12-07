@@ -102,18 +102,30 @@ export async function fetchUpcomingEvents(limit?: number): Promise<EventRow[]> {
   return rows(data);
 }
 
-export async function fetchEvent(id: string): Promise<EventRow | null> {
-  if (!UUID.test(id)) return null;
-  const sb = await client();
-  if (!sb) return null;
-  const { data, error } = await sb
-    .from('events')
-    .select(EVENT_COLUMNS)
-    .eq('id', id)
-    .eq('is_visible', true)
-    .maybeSingle();
-  if (error || !data) return null;
-  return toEvent(data as Record<string, unknown>);
+/**
+ * 설명회 하나(공개 일정). 없음(없는 id · 비공개 · 형식 틀림)은 ok: true · data: null,
+ * 읽지 못함(네트워크 · 서버 오류)은 reason 'error', 설정 없음(.env 없는 빌드)은 'unconfigured' — 화면이 "없음"과 구분해 알린다.
+ */
+export type EventLoaded ={ ok: true; data: EventRow | null } | { ok: false; reason: 'unconfigured' | 'error' };
+
+/** 설명회 상세(/events/?id=) 안내 문구: 없음 · 읽기 실패 · 설정 없음을 구분한다 */
+export const DETAIL_MSG = {
+  notFound: '설명회를 찾을 수 없습니다. 일정이 바뀌었거나 공개가 끝났을 수 있습니다.',
+  error: '설명회 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.',
+  unconfigured: '지금은 설명회 정보를 불러올 수 없습니다.',
+} as const;
+
+export async function fetchEvent(id: string): Promise<EventLoaded> {
+  if (!UUID.test(id)) return { ok: true, data: null };
+  try {
+    const sb = await client();
+    if (!sb) return { ok: false, reason: 'unconfigured' };
+    const { data, error } = await sb.from('events').select(EVENT_COLUMNS).eq('id', id).eq('is_visible', true).maybeSingle();
+    if (error) return { ok: false, reason: 'error' };
+    return { ok: true, data: data ? toEvent(data as Record<string, unknown>) : null };
+  } catch {
+    return { ok: false, reason: 'error' };
+  }
 }
 
 // ── 계산 · 표시 ────────────────────────────────────────

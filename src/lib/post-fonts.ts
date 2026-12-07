@@ -19,6 +19,8 @@ import type { Post, PostSummary } from './posts.ts';
 export const TITLE_FAMILY = 'WEIZ Post Title';
 /** 본문 전용 글꼴 이름(PostArticle 의 font-family 와 같다). */
 export const TEXT_FAMILY = 'WEIZ Post Text';
+/** 설명회·간담회 일정 상자의 500 굵기 글자(종류 · 장소 · 대상) 전용 — PostArticle 의 일정 상자 font-family 와 같다. 안내 글에서만 만든다. */
+export const MEDIUM_FAMILY = 'WEIZ Post Medium';
 
 /** 글에 쓰인 글자(공백 제외, 중복 없이). */
 export function codepoints(text: string): number[] {

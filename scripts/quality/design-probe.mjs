@@ -15,6 +15,8 @@
  *
  *   node scripts/quality/design-probe.mjs [--routes hub,privacy] [--widths 360,1440] [--base http://127.0.0.1:4331]
  *   --base 를 주면 서버를 띄우지 않고 그 주소를 잰다(자가 시험용).
+ *   --fake: 가짜 글 빌드 뒤 "build": "fake" 경로만 잰다(가짜 Supabase 를 함께 띄움) → reports/quality/design-probe-fake.json.
+ *           --fake 없이(배포용 빌드)는 그 경로를 건너뛴다.
  */
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -22,6 +24,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { REVIEW_WIDTHS } from './config.mjs';
+import { startFakeSupabase } from '../../verify/fake-postgrest.mjs';
+import { FAKE_FILES, FAKE_PORT, FAKE_TABLES } from '../../verify/fake-data.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const OUT = path.join(ROOT, 'reports', 'quality');
@@ -260,18 +264,22 @@ async function main() {
   const config = JSON.parse(await readFile(path.join(ROOT, 'verify', 'routes.json'), 'utf8'));
   const only = list('--routes');
   const widths = (list('--widths') ?? REVIEW_WIDTHS).map(Number);
-  const routes = config.routes.filter((r) => !only || only.includes(r.name));
+  const fake = process.argv.includes('--fake');
+  const routes = config.routes.filter((r) => (r.build === 'fake') === fake && (!only || only.includes(r.name)));
+  const outName = fake ? 'design-probe-fake.json' : 'design-probe.json';
   const screensDir = path.join(OUT, 'screens');
   await mkdir(screensDir, { recursive: true });
   const given = list('--base')?.[0];
   const server = given ? null : await startPreview();
   const base = given ?? server.base;
+  const fakeDb = fake ? await startFakeSupabase({ port: FAKE_PORT, data: FAKE_TABLES, files: FAKE_FILES }) : null;
   try {
     const routesOut = await probeRoutes({ base, routes, widths, screensDir });
-    await writeFile(path.join(OUT, 'design-probe.json'), JSON.stringify({ date: new Date().toISOString(), widths, routes: routesOut }, null, 2));
-    console.log(`디자인 점검: 경로 ${routes.length}개 × 폭 ${widths.join('·')} → reports/quality/design-probe.json, 캡처 reports/quality/screens/`);
+    await writeFile(path.join(OUT, outName), JSON.stringify({ date: new Date().toISOString(), widths, routes: routesOut }, null, 2));
+    console.log(`디자인 점검: 경로 ${routes.length}개 × 폭 ${widths.join('·')} → reports/quality/${outName}, 캡처 reports/quality/screens/`);
   } finally {
     server?.child.kill();
+    fakeDb?.close();
   }
 }
 

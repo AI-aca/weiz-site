@@ -291,6 +291,38 @@ test('설명회 참석: 마감 · 신청 기간 지난 일정은 목록에서 �
   await page.context().close();
 });
 
+test('설명회 참석: 주소(event=)의 일정이 마감 · 끝남 · 없음이면 조용히 넘기지 않고 한 줄 알린다', async () => {
+  const ok = '00000000-0000-4000-8000-000000000021';
+  const events = [
+    { id: ok, title: '가짜 간담회', event_at: '2099-12-12T05:00:00Z', center_id: null, apply_until: null, is_visible: true, is_closed: false },
+    { id: '00000000-0000-4000-8000-000000000022', title: '가짜 마감', event_at: '2099-12-13T05:00:00Z', center_id: null, apply_until: null, is_visible: true, is_closed: true },
+    { id: '00000000-0000-4000-8000-000000000023', title: '가짜 신청 지남', event_at: '2099-12-14T05:00:00Z', center_id: null, apply_until: '2000-01-01T00:00:00Z', is_visible: true, is_closed: false },
+  ];
+  const line = '주소에 담긴 설명회·간담회는 이 센터에서 지금 신청할 수 없습니다(신청 마감 · 끝남 · 공개 끝남).';
+  for (const id of ['00000000-0000-4000-8000-000000000022', '00000000-0000-4000-8000-000000000023', '00000000-0000-4000-8000-0000000000ff']) {
+    const page = await open();
+    await mockSupabase(page, { events });
+    await page.goto(`${BASE}/reserve/?center=songdo&type=event&event=${id}`);
+    await page.clock.fastForward(4_000);
+    await page.waitForFunction(() => document.querySelectorAll('[name="event_id"] option').length > 1);
+    assert.equal(await page.locator('[data-booking-form] [name="event_id"]').inputValue(), '', `${id}: 골라지지 않음`);
+    const status = (await page.locator('[data-event-status]').textContent()) ?? '';
+    assert.ok(status.startsWith(line), `${id}: 안내 없음 — ${status}`);
+    assert.match(status, /설명회·간담회 1건$/);
+    if (id.endsWith('22')) await page.screenshot({ path: 'reports/forms-event-direct-closed-360.png', fullPage: true });
+    await page.context().close();
+  }
+  // 신청 받는 중인 일정은 안내 없이 골라진다
+  const page = await open();
+  await mockSupabase(page, { events });
+  await page.goto(`${BASE}/reserve/?center=songdo&type=event&event=${ok}`);
+  await page.clock.fastForward(4_000);
+  await page.waitForFunction(() => document.querySelectorAll('[name="event_id"] option').length > 1);
+  assert.equal(await page.locator('[data-booking-form] [name="event_id"]').inputValue(), ok);
+  assert.ok(!((await page.locator('[data-event-status]').textContent()) ?? '').includes('주소에 담긴'));
+  await page.context().close();
+});
+
 test('상담: 상담 방식 칸이 보이고 method 가 저장된다', async () => {
   const page = await open();
   const captured = await mockSupabase(page);

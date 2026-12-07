@@ -303,3 +303,20 @@ test('시험 출력 줄 읽기(record)', () => {
     { name: '라', ok: false },
   ]);
 });
+
+test('가짜 글 빌드 경로("build": "fake")의 측정 결과를 배포용 빌드 결과와 합친다 — verify · 정적 점검 · 디자인 점검 · 자리표시', async () => {
+  const { mergeVerify, mergeRoutes, mergePages } = await import('../score.mjs');
+  const a = { passed: true, routes: ['/'], widths: [360, 390, 430, 768, 1024, 1440], failures: [] };
+  const b = { passed: false, routes: ['/songdo/notices/231/'], widths: [360, 390, 430, 768, 1024, 1440], failures: [{ route: 'center-songdo-event-notice', kind: 'tap' }] };
+  const v = mergeVerify(a, b);
+  assert.deepEqual(v.routes, ['/', '/songdo/notices/231/']);
+  assert.equal(v.passed, false);
+  assert.equal(v.failures.length, 1);
+  assert.deepEqual(mergeVerify(a, { ...b, widths: [360] }).widths, [360], '한쪽이 덜 잰 폭은 빠진다(미채점으로 드러남)');
+  assert.equal(mergeVerify(a, null), a);
+  assert.equal(mergeVerify(null, b), b);
+  const s = mergeRoutes({ routes: { hub: { links: 1 } }, site: { secrets: [] } }, { routes: { 'notices-event': { links: 2 } }, site: { secrets: ['x'] } });
+  assert.deepEqual(Object.keys(s.routes), ['hub', 'notices-event']);
+  assert.deepEqual(s.site.secrets, [], '사이트 점검은 배포용 빌드 것');
+  assert.deepEqual(mergePages([{ path: '/', items: [] }], [{ path: '/', items: [1] }, { path: '/notices/234/', items: [] }]).map((p) => p.path), ['/', '/notices/234/']);
+});

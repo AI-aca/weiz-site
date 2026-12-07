@@ -110,6 +110,28 @@
         { "run": "hub-e2e", "test": "설명회 상세 보기(?id=):" }
       ]
     },
+    "center-songdo-event-notice": {
+      "source": ["src/pages/[center]/notices/[no].astro"],
+      "flows": [
+        { "run": "posts-e2e", "test": "설명회·간담회 안내 글: 신청 중" },
+        { "run": "posts-e2e", "test": "설명회·간담회 안내 글: 정적 글도 브라우저에서 다시 판정" },
+        { "run": "posts-e2e", "test": "설명회·간담회 안내 글: 다시 읽기 실패" }
+      ]
+    },
+    "notices-event": {
+      "source": ["src/pages/notices/[no].astro"],
+      "flows": [
+        { "run": "posts-e2e", "test": "통합 안내 글(통합 설명회):" },
+        { "run": "posts-e2e", "test": "설명회·간담회 안내 글: 신청 중" }
+      ]
+    },
+    "events-detail": {
+      "source": ["src/pages/events/[id].astro"],
+      "flows": [
+        { "run": "posts-e2e", "test": "설명회 상세(/events/{id}/):" },
+        { "run": "posts-e2e", "test": "설명회 상세(/events/{id}/) 다시 읽기:" }
+      ]
+    },
     "privacy": { "source": ["src/pages/privacy/index.astro"], "interactive": false, "flows": [] },
     "reserve": {
       "source": ["src/pages/reserve/index.astro"],

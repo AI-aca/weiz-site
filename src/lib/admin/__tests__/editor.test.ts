@@ -461,3 +461,17 @@ test('다른 탭 로그아웃(N4): 신호를 받으면 이 탭도 보관을 멈�
   assert.equal(saveDraft(draftKey('a1', 'notice', 1), draftOf({ fields: { ...draftOf().fields, body: '[가짜] 닫을 때 다시 보관' } })), false, '창을 닫을 때(pagehide) 다시 남기지 않는다');
   assert.deepEqual([...store.keys()], [draftKey('a9', 'notice', 1)], '그 관리자 것만 지운다');
 });
+
+test('설명회 종류 이름 · 검사 · 목록은 방문자 쪽 공용 파일(post-event.ts) 것을 그대로 쓴다(복사본 없음, 채점 stage5 재작업 1)', async () => {
+  const admin = await import('../post-event-input.ts');
+  const visitor = await import('../../post-event.ts');
+  assert.equal(admin.EVENT_KIND_LABEL, visitor.EVENT_KIND_LABEL);
+  assert.equal(admin.isEventKind, visitor.isEventKind);
+  assert.equal(admin.EVENT_KINDS, visitor.EVENT_KINDS);
+  assert.deepEqual([...admin.EVENT_KINDS], ['briefing', 'meeting', 'other']);
+});
+
+test('운영실이 여는 공개 설명회 짝 안내: 센터 짝은 내리기 · 마감, 통합(5개 센터) 짝은 원장님만(채점 stage5 재작업 2)', () => {
+  assert.equal(RULE_TEXT.eventPublishedLocked, '공개된 일정은 원장님만 고칠 수 있습니다. 운영실은 내리기와 마감만 할 수 있습니다.');
+  assert.equal(RULE_TEXT.eventCommonLocked, '5개 센터 통합 설명회·간담회는 원장님만 고치거나 내리거나 마감할 수 있습니다.');
+});

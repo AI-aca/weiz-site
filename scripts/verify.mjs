@@ -12,6 +12,9 @@
  *
  * 옵션: --routes hub,center-songdo   --widths 360,1440   (일부만 빠르게 볼 때)
  *       --config 다른-경로.json                     (routes.json 대신 쓸 목록)
+ *       --fake  가짜 글 빌드(node scripts/build-fake.mjs) 뒤에 "build": "fake" 경로만 잰다(정적 설명회 안내 글 · 상세처럼
+ *               가짜 글이 있어야 생기는 페이지). 가짜 Supabase(읽기 전용)를 함께 띄우고 결과는 reports/verify-fake/.
+ *               --fake 없이 돌리면(배포용 빌드) "build": "fake" 경로는 건너뛴다.
  */
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -19,9 +22,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
+import { startFakeSupabase } from '../verify/fake-postgrest.mjs';
+import { FAKE_FILES, FAKE_PORT, FAKE_TABLES } from '../verify/fake-data.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = path.join(ROOT, 'reports', 'verify');
+const FAKE = process.argv.includes('--fake');
+const OUT = path.join(ROOT, 'reports', FAKE ? 'verify-fake' : 'verify');
 const PORT = Number(process.env.VERIFY_PORT ?? 4329);
 const BASE = `http://127.0.0.1:${PORT}`;
 const MIN_TAP = 44;
@@ -223,13 +229,15 @@ async function main() {
   const config = JSON.parse(await readFile(configPath, 'utf8'));
   const onlyRoutes = parseList('--routes');
   const onlyWidths = parseList('--widths');
-  const routes = config.routes.filter((r) => !onlyRoutes || onlyRoutes.includes(r.name));
+  // "build": "fake" 경로는 가짜 글 빌드에서만 생긴다 — --fake 일 때만 잰다
+  const routes = config.routes.filter((r) => (r.build === 'fake') === FAKE && (!onlyRoutes || onlyRoutes.includes(r.name)));
   const widths = config.widths.filter((w) => !onlyWidths || onlyWidths.includes(String(w)));
 
   await rm(OUT, { recursive: true, force: true });
   await mkdir(path.join(OUT, 'screens'), { recursive: true });
 
   const server = await startPreview();
+  const fake = FAKE ? await startFakeSupabase({ port: FAKE_PORT, data: FAKE_TABLES, files: FAKE_FILES }) : null;
   let browser;
   /** @type {{ route: string, path: string, width: number, kind: string, items: string[] }[]} */
   const failures = [];
@@ -309,6 +317,7 @@ async function main() {
   } finally {
     await browser?.close();
     server.kill();
+    fake?.close();
   }
 
   const summary = {
@@ -339,10 +348,10 @@ async function main() {
       console.error(`✗ ${f.path} @ ${f.width}px [${f.kind}] ${FIX[f.kind]}`);
       for (const item of f.items) console.error(`    - ${item}`);
     }
-    console.error(`\nverify 실패 ${failures.length}건. 자세한 내용: reports/verify/report.md`);
+    console.error(`\nverify 실패 ${failures.length}건. 자세한 내용: ${path.relative(ROOT, OUT)}/report.md`);
     process.exit(1);
   }
-  console.log(`verify 통과: 경로 ${routes.length}개 × 폭 ${widths.length}개. 캡처와 보고서: reports/verify/`);
+  console.log(`verify 통과: 경로 ${routes.length}개 × 폭 ${widths.length}개. 캡처와 보고서: ${path.relative(ROOT, OUT)}/`);
 }
 
 // 다른 스크립트(품질 채점 자가 시험 scripts/quality/tests)가 검사 함수만 가져다 쓸 때는 실행하지 않는다.

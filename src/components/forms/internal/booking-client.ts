@@ -37,6 +37,7 @@ const LAST_CENTER_KEY = 'weiz.center';
 const NOTICE = {
   tooFast: '입력 내용을 확인한 뒤 잠시 후 다시 눌러 주세요.',
   repeat: '방금 예약이 접수되었습니다. 다시 보내시려면 1분 뒤에 시도해 주세요.',
+  eventUnavailable: '주소에 담긴 설명회·간담회는 이 센터에서 지금 신청할 수 없습니다(신청 마감 · 끝남 · 공개 끝남).',
 };
 
 /** supabase-js 는 설명회 목록·제출이 필요할 때 불러온다(첫 화면 JS 에 넣지 않음, docs/09). */
@@ -124,9 +125,11 @@ function init(root: HTMLElement): void {
       eventSelect.value = pendingEventId;
       pendingEventId = '';
     }
-    eventStatus.textContent = events.length
+    const count = events.length
       ? `${center.name} 및 통합 설명회·간담회 ${events.length}건`
       : '신청할 수 있는 설명회·간담회가 없습니다. 진단 테스트나 상담으로 예약해 주세요.';
+    // 주소(event=)로 고른 일정이 목록에 없으면(신청 마감 · 끝남 · 공개 끝남 · 다른 센터 · 없는 id) 조용히 넘기지 않고 한 줄 알린다
+    eventStatus.textContent = pendingEventId ? `${NOTICE.eventUnavailable} ${count}` : count;
   };
 
   // ── 종류별 칸 ──

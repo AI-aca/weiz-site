@@ -26,7 +26,7 @@ function sfnt(file) {
 }
 
 /**
- * @param {'Pretendard-Bold.woff2' | 'Pretendard-Regular.woff2'} file fonts/source 의 원본
+ * @param {'Pretendard-Bold.woff2' | 'Pretendard-Regular.woff2' | 'Pretendard-Medium.woff2'} file fonts/source 의 원본
  * @param {number[]} codepoints 넣을 글자
  * @returns {Promise<string>} data:font/woff2;base64,… (글자가 없으면 빈 문자열)
  */
