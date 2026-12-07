@@ -268,10 +268,13 @@ test('틀 등록부: 8종 · 영역 짝이 DB 제약(posts_template_type_check)�
   const story = /template in \(([^)]*)\) and type = 'story'/.exec(sql)?.[1].match(/'(\w+)'/g)?.map((s) => s.slice(1, -1));
   assert.deepEqual(TEMPLATE_CODES.filter((c) => TEMPLATES[c].type === 'notice').sort(), [...(notice ?? [])].sort());
   assert.deepEqual(TEMPLATE_CODES.filter((c) => TEMPLATES[c].type === 'story').sort(), [...(story ?? [])].sort());
-  assert.deepEqual(templatesFor('notice').map((t) => t.code), ['newsletter', 'class_open', 'general_notice']);
+  assert.deepEqual(templatesFor('notice').map((t) => t.code), ['newsletter', 'class_open', 'event_notice', 'general_notice']);
   assert.deepEqual(templatesFor('story').map((t) => t.code), ['admission_story', 'class_look', 'study_note']);
   assert.deepEqual(templatesFor('admission'), []);
-  for (const c of ['event_notice', 'result_news'] as const) assert.equal(TEMPLATES[c].data, 'pending');
+  assert.equal(TEMPLATES.result_news.data, 'pending');
+  // 5단계: 설명회·간담회 틀이 열렸다(입력 화면 src/lib/admin/screens/write.ts, 일정 검증 post-event-input.ts)
+  assert.equal(TEMPLATES.event_notice.data, 'event_notice');
+  assert.equal(TEMPLATES.event_notice.categoryLabel, '설명회·행사');
   assert.equal(TEMPLATES.newsletter.data, 'newsletter');
   assert.equal(isTemplateCode('class_open'), true);
   assert.equal(isTemplateCode('toString'), false);
@@ -733,15 +736,16 @@ test('개강일 연도: 글의 공개 연도와 다르거나 공개 전(미리�
   assert.ok(html('2020-01-01T01:00:00.000Z').includes('<td role="cell" data-label="개강일">1월 1일(수)</td>'));
 });
 
-test('준비 중 틀 판정(templateReady · templateBlockText): 설명회·간담회 · 실적 소식만 준비 중, 틀 없는 글 · 소식지는 쓸 수 있음, 모르는 값은 막음', async () => {
+test('준비 중 틀 판정(templateReady · templateBlockText): 실적 소식만 준비 중(설명회·간담회는 5단계에서 열림), 틀 없는 글 · 소식지는 쓸 수 있음, 모르는 값은 막음', async () => {
   const { TEMPLATE_CODES, templateReady, templateBlockText, templatesFor } = await import('../post-template.ts');
-  assert.deepEqual(TEMPLATE_CODES.filter((c) => !templateReady(c)), ['event_notice', 'result_news']);
+  assert.deepEqual(TEMPLATE_CODES.filter((c) => !templateReady(c)), ['result_news']);
   assert.equal(templateReady(null), true);
   assert.equal(templateReady(undefined), true);
   assert.equal(templateReady('newsletter'), true);
   assert.equal(templateReady('nope'), false);
   assert.equal(templateBlockText('general_notice'), null);
-  assert.equal(templateBlockText('event_notice'), '설명회·간담회 틀은 준비 중이라 저장 · 확인 요청 · 공개할 수 없습니다.');
+  assert.equal(templateBlockText('event_notice'), null);
+  assert.equal(templateBlockText('result_news'), '실적 소식 틀은 준비 중이라 저장 · 확인 요청 · 공개할 수 없습니다.');
   for (const t of [...templatesFor('notice'), ...templatesFor('story')]) assert.ok(templateReady(t.code), t.code);
 });
 

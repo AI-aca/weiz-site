@@ -13,7 +13,9 @@
  *
  * 자료 모양을 정한 틀: class_open(학급개설안내), newsletter(소식지 — 자료 모양 · 검증 · 화면은 post-newsletter.ts).
  * 자료 없는 틀(본문만): general_notice · admission_story · class_look · study_note.
- * 등록만 한 틀(자료 모양은 뒤 단계): event_notice · result_news — 이 틀의 글은 지금 글 모양으로 본문만 그린다.
+ * 등록만 한 틀(자료 모양은 뒤 단계): result_news — 이 틀의 글은 지금 글 모양으로 본문만 그린다.
+ * 설명회·간담회(event_notice, 5단계): data 'event_notice' — 일정 1건(events)과 짝인 안내 글. 틀 자료는 { topics: 다루는 내용 }, 일정 입력 검증은
+ *   post-event-input.ts, 운영실 입력 화면은 src/lib/admin/screens/write.ts. 방문자 일정 상자 그리기는 방문자 쪽 작업(post-event.ts)이 붙인다.
  * 소식지는 운영실 입력 화면(4단계-다, src/lib/admin/editor/newsletter.ts)이 붙어 data 가 'newsletter' 다(글 만들기에서 고를 수 있다).
  * 검증 · 그리기는 data 와 무관하게 틀 코드로 고른다.
  * 틀 코드 · 영역 짝은 DB 제약 posts_template_type_check 와 같아야 한다. 틀은 만든 뒤 바꿀 수 없다(트리거 posts_template_lock).
@@ -43,6 +45,7 @@ import {
   type NlNode,
 } from './post-newsletter.ts';
 import { textProblem } from './text-guard.ts';
+import { topicsOf } from './post-event-input.ts';
 
 // ── 등록부 ──────────────────────────────────────────────
 
@@ -51,9 +54,10 @@ export { TEMPLATE_CODES, isTemplateCode, type TemplateCode };
 
 /**
  * 입력 모양: none = 본문만 쓰는 틀, pending = 입력 화면 준비 중(글 만들기에서 고를 수 없음), class_open = 반 목록,
- * newsletter = 소식지(달 · 주차 · 공휴일 · 일정 · 납부 · 소식 카드, 입력 화면 src/lib/admin/editor/newsletter.ts)
+ * newsletter = 소식지(달 · 주차 · 공휴일 · 일정 · 납부 · 소식 카드, 입력 화면 src/lib/admin/editor/newsletter.ts),
+ * event_notice = 설명회·간담회 안내 글(일정 1건과 짝, 틀 자료 { topics }, 검증 post-event-input.ts)
  */
-export type TemplateDataKind = 'none' | 'pending' | 'class_open' | 'newsletter';
+export type TemplateDataKind = 'none' | 'pending' | 'class_open' | 'newsletter' | 'event_notice';
 
 export interface TemplateField {
   key: string;
@@ -98,7 +102,8 @@ export const TEMPLATES: Readonly<Record<TemplateCode, TemplateDef>> = {
   // 소식지: 자료 모양 · 화면은 post-newsletter.ts, 입력 화면은 src/lib/admin/editor/newsletter.ts(4단계-다). 분류 자리 "소식지"(시안 nl-b)
   newsletter: { code: 'newsletter', label: '소식지', type: 'notice', categoryLabel: '소식지', data: 'newsletter', fields: [] },
   class_open: { code: 'class_open', label: '학급개설안내', type: 'notice', categoryLabel: '학급 안내', data: 'class_open', fields: CLASS_FIELDS },
-  event_notice: { code: 'event_notice', label: '설명회·간담회', type: 'notice', categoryLabel: null, data: 'pending', fields: [] },
+  // 설명회·간담회(5단계): 분류 자리 "설명회·행사"(계획서 1-J ②). 일시 · 장소 · 대상 · 정원은 events 표에(post-event-input.ts)
+  event_notice: { code: 'event_notice', label: '설명회·간담회', type: 'notice', categoryLabel: '설명회·행사', data: 'event_notice', fields: [] },
   general_notice: { code: 'general_notice', label: '일반 공지', type: 'notice', categoryLabel: null, data: 'none', fields: [] },
   result_news: { code: 'result_news', label: '실적 소식', type: 'story', categoryLabel: null, data: 'pending', fields: [] },
   admission_story: { code: 'admission_story', label: '입시정보', type: 'story', categoryLabel: null, data: 'none', fields: [] },
@@ -305,6 +310,7 @@ export function templateSummary(post: Pick<Post, 'template' | 'template_data' | 
 /** 틀 자료 안의 글자(공개 버튼 자동 검사 · 배포 검사가 함께 본다). 칸 이름 → 글자. 모양이 틀려도 글자 칸은 모두 낸다. */
 export function templateTexts(post: Pick<Post, 'template' | 'template_data'>): { label: string; text: string }[] {
   if (post.template === 'newsletter') return newsletterTexts(post.template_data);
+  if (post.template === 'event_notice') return [{ label: '다루는 내용', text: topicsOf(post.template_data).join('\n') }];
   if (!post.template || TEMPLATES[post.template].data !== 'class_open') return [];
   const list = post.template_data && Array.isArray((post.template_data as Record<string, unknown>).classes)
     ? ((post.template_data as Record<string, unknown>).classes as unknown[])
