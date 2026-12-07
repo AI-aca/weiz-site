@@ -55,7 +55,7 @@ import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, ve
 import { DONE_TEXT, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, returnReason, statusOf, statusPayload } from '../review';
 import { updatePostIfSame } from '../save';
-import { PAIR_TEXT, createPair, deletePair, eventPayload, loadEvent, pairErrorText, pairUpdateErrorText, previewEvent, setPairStatus, updatePair } from '../event-pair';
+import { PAIR_TEXT, createPair, deletePair, eventPayload, isLostRequest, loadEvent, pairErrorText, pairUpdateErrorText, previewEvent, setPairStatus, updatePair } from '../event-pair';
 import {
   EMPTY_EVENT_FORM,
   EVENT_KINDS,
@@ -1586,6 +1586,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     return saved;
   }
 
+  /** 바로 앞 짝 고치기 요청이 서버에 닿지 못한 채(응답 없음) 끝났는지 */
+  let pairLost = false;
+
   /** 글 · 일정 두 줄을 다시 읽는다(짝 함수 뒤 — 두 줄의 updated_at 이 바뀐다) */
   async function reloadPair(id: number): Promise<{ post: Row; event: Record<string, unknown> } | null> {
     const p = await ctx.supabase.from('posts').select('*').eq('id', id).maybeSingle();
@@ -1652,9 +1655,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     const err = await updatePair(ctx.supabase, row, eventRow ?? {}, eventPayload(checked.values, null), post, to);
     if (err) {
       storeNow();
-      fail(`${pairUpdateErrorText(err, common)} 쓰던 내용은 이 기기에 남아 있습니다.`);
+      // 응답을 잃은 요청 뒤의 충돌은 이 기기의 앞 요청이 저장된 것일 수 있다(pairUpdateErrorText afterLost)
+      const afterLost = pairLost;
+      pairLost = isLostRequest(err);
+      fail(`${pairUpdateErrorText(err, { ...common, afterLost })} 쓰던 내용은 이 기기에 남아 있습니다.`);
       return null;
     }
+    pairLost = false;
     const again = await reloadPair(row.id);
     if (!again) {
       fail('저장했지만 다시 읽지 못했습니다. 목록에서 다시 여세요.');

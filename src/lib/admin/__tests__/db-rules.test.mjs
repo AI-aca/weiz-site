@@ -192,6 +192,27 @@ test('정원 int: 소수는 형변환 거절(22P02) · 범위 밖은 events_capa
   assert.equal(t.events.length + t.posts.length, 0, '거절된 만들기가 줄을 남겼습니다');
 });
 
+test('정원 int 형변환은 실제 SQL 처럼 글자로 본다(채점 stage5-rework E): "12.0" · "1e3" · true 는 22P02, 공백 · 부호 붙은 정수는 통과, int 범위 밖은 22003', () => {
+  const UPD_SQL = readFileSync(new URL('../../../../supabase/event-notice-update.sql', import.meta.url), 'utf8');
+  assert.match(UPD_SQL, /nullif\(e->>'capacity', ''\)::int/, 'event_notice_update 도 정원을 ::int 로 바꾸는지(근거)');
+  const upd = (capacity) => dbWrite({ table: 'events', op: 'UPDATE', admin: OWN, old: ev('draft'), values: { capacity }, now: NOW });
+  for (const bad of ['12.0', '1e3', '12a', '', true]) {
+    // '' 는 함수가 nullif 로 null 로 바꾸지만 표에 바로 넣으면 int 형변환 거절 — dbWrite 는 표 쓰기 그대로
+    assert.equal(code(upd(bad)), '22P02', String(bad));
+  }
+  for (const ok of ['12', ' 12 ', '+12', 12]) assert.equal(code(upd(ok)), 'ok', JSON.stringify(ok));
+  assert.equal(code(upd('3000000000')), '22003');
+  // 5G 고치기 함수: '12.0' → 22P02, 두 줄 그대로(한 거래)
+  const t = tbl('draft');
+  const before = JSON.stringify(t);
+  const r = call('event_notice_update', { p_post: 801, p_event: { capacity: '12.0' }, p_post_values: {}, p_status: null }, MGR, t);
+  assert.equal(r.error?.code, '22P02');
+  assert.equal(r.error?.message, 'invalid input syntax for type integer: "12.0"');
+  assert.equal(JSON.stringify(t), before);
+  // 빈 글자는 함수가 nullif 로 null(정원 없음) — 거절 아님
+  assert.equal(call('event_notice_update', { p_post: 801, p_event: { capacity: '' }, p_post_values: {}, p_status: null }, MGR, tbl('draft')).error, undefined);
+});
+
 test('글 제목 1~200자(posts.sql 열 제약 posts_title_check) — 글자 수는 코드 포인트(char_length)', () => {
   assert.match(POSTS_SQL, /title\s+text not null check \(char_length\(title\) between 1 and 200\)/);
   assert.equal(code(run('posts', 'INSERT', MANAGER, null, post('draft', { title: '' }))), '23514');

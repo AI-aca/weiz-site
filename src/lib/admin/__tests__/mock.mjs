@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AxeBuilder } from '@axe-core/playwright';
-import { GUARDED, dbWrite, eventFk, newsletterClash, pairCheck, rpcCall } from './db-rules.mjs';
+import { GUARDED, dbWrite, eventFk, inquiryInsertCheck, newsletterClash, pairCheck, rpcCall } from './db-rules.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 
@@ -183,6 +183,13 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
           const posts = after(tables.posts ?? [], 'posts');
           const events = after(tables.events ?? [], 'events');
           const bad = table === 'events' && method === 'DELETE' ? eventFk(posts, base.id) : pairCheck(posts, events, table === 'posts' && method === 'DELETE' ? [base] : []);
+          if (bad) return refuse(bad);
+        }
+      }
+      // 신청 넣기(inquiries POST): 트리거 inquiries_event_guard · 제약 inquiries_event_kind_check(db-rules.mjs inquiryInsertCheck). 시각은 지금 시계.
+      if (table === 'inquiries' && method === 'POST') {
+        for (const one of Array.isArray(body) ? body : [body ?? {}]) {
+          const bad = inquiryInsertCheck(tables.events ?? [], one, new Date().toISOString());
           if (bad) return refuse(bad);
         }
       }

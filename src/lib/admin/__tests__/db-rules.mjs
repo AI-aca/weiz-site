@@ -234,8 +234,13 @@ function eventChecks(e) {
   if (len(e.title) < 1 || len(e.title) > 200) bad('events_title_len');
   if (e.location != null && len(e.location) > 100) bad('events_location_len');
   if (e.target != null && len(e.target) > 60) bad('events_target_len');
-  // capacity 는 int 칸 — 정수가 아니면 제약보다 먼저 형변환이 거절한다(event_notice_create 의 ::int · PostgREST 의 int 칸 넣기)
-  if (e.capacity != null && !Number.isInteger(Number(e.capacity))) throw new DbError('22P02', `invalid input syntax for type integer: "${e.capacity}"`);
+  // capacity 는 int 칸 — 정수 글자가 아니면 제약보다 먼저 형변환이 거절한다(event_notice_create · update 의 (->>'capacity')::int · PostgREST 의 int 칸 넣기).
+  // 실제 SQL 처럼 글자로 본다: '12' · ' 12 ' · '+12' 는 통과, '12.0' · '1e3' · 'true' · 12.5 는 22P02, int 범위 밖은 22003.
+  if (e.capacity != null) {
+    const text = String(e.capacity);
+    if (typeof e.capacity === 'boolean' || !/^\s*[+-]?\d+\s*$/.test(text)) throw new DbError('22P02', `invalid input syntax for type integer: "${text}"`);
+    if (Math.abs(Number(text)) > 2147483647) throw new DbError('22003', `value "${text.trim()}" is out of range for type integer`);
+  }
   if (e.capacity != null && !(Number(e.capacity) >= 1 && Number(e.capacity) <= 10000)) bad('events_capacity_chk');
   if (e.ends_at != null && !(Date.parse(e.ends_at) > Date.parse(e.event_at))) bad('events_ends_chk');
   if (e.apply_until != null && !(Date.parse(e.apply_until) <= Date.parse(e.event_at))) bad('events_apply_chk');
@@ -262,22 +267,10 @@ export function pairCheck(posts, events, removedPosts = []) {
 }
 
 /**
- * 신청 넣기(inquiries INSERT) 판정 — event-notice.sql 5E: 트리거 inquiries_event_guard(before insert, security definer — 숨긴 일정도 본다)
- * 뒤에 제약 inquiries_event_kind_check((kind = 'event') = (event_id is not null)). 시각은 DB 시계(now) 기준.
- * events: 일정 표 전체, row: 넣을 신청 줄, now: ISO 시각. 맞으면 null, 아니면 { code, message }(DB 와 같은 코드 · 문구).
+ * 신청 넣기(inquiries INSERT) 판정 — event-notice.sql 5E(inquiries_event_guard · inquiries_event_kind_check).
+ * 예약 양식 시험(forms e2e)도 같은 판정을 쓰도록 공용 시험 도우미(src/lib/__tests__/inquiry-guard.mjs)에 두고 여기서 다시 내보낸다.
  */
-export function inquiryInsertCheck(events, row, now) {
-  const no = (message) => ({ code: '42501', message });
-  if (row.event_id != null) {
-    const e = events.find((x) => String(x.id) === String(row.event_id));
-    if (!e || (e.status ?? 'draft') !== 'published') return no('신청할 수 없는 설명회입니다.');
-    if (e.center_id != null && e.center_id !== (row.center_id ?? null)) return no('고른 센터의 설명회가 아닙니다.');
-    if (e.is_closed === true) return no('신청이 마감된 설명회입니다.');
-    if (Date.parse(now) >= Date.parse(e.apply_until ?? e.event_at)) return no('신청 기간이 끝난 설명회입니다.');
-  }
-  if ((row.kind === 'event') !== (row.event_id != null)) return { code: '23514', message: 'new row for relation "inquiries" violates check constraint "inquiries_event_kind_check"' };
-  return null;
-}
+export { inquiryInsertCheck } from '../../__tests__/inquiry-guard.mjs';
 
 /** 외래키 posts.event_id → events(id): 연결된 글이 있는 일정은 지울 수 없다(지울 때 동작 없음) */
 export function eventFk(posts, eventId) {
@@ -290,6 +283,11 @@ const clone = (rows) => rows.map((r) => ({ ...r }));
 
 /** ->> 를 nullif(…, '') 로 받는 칸: 빈 글자 → null */
 const blank = (v) => (v === '' || v === undefined || v === null ? null : v);
+/**
+ * (->>'capacity')::int 흉내: ->> 는 jsonb 값을 글자로 꺼낸다(12.0 → '12.0', true → 'true'). 정수 글자만 수로 바꾸고, 그 밖은 글자 그대로 넘겨
+ * eventChecks 가 실제 SQL 처럼 22P02 로 거절하게 한다. null 은 null.
+ */
+const intText = (v) => (v === null ? null : /^\s*[+-]?\d+\s*$/.test(String(v)) ? Number(String(v)) : String(v));
 const toBool = (v) => (v === true || v === 'true' ? true : v === false || v === 'false' ? false : false);
 /**
  * 5G event_notice_update 가 받는 키와 바꾸는 방식(supabase/event-notice-update.sql 의 case when e ? '키' then …). 없는 키는 그대로, 그 밖의 키는 무시.
@@ -303,10 +301,7 @@ const EVENT_UPDATE = {
   apply_until: blank,
   location: blank,
   target: blank,
-  capacity: (v) => {
-    const x = blank(v);
-    return x === null ? null : Number.isInteger(Number(x)) ? Number(x) : x;
-  },
+  capacity: (v) => intText(blank(v)),
   body: blank,
 };
 const POST_UPDATE = {
@@ -357,7 +352,7 @@ export function rpcCall({ fn, args, admin, tables, now }) {
       const evId = `ev-new-${events.length + 1}`;
       const e = write('events', 'INSERT', null, {
         center_id: center, kind: ev.kind || 'briefing', title: ev.title, event_at: ev.event_at, ends_at: ev.ends_at || null, apply_until: ev.apply_until || null,
-        location: ev.location || null, target: ev.target || null, capacity: ev.capacity === '' || ev.capacity == null ? null : Number(ev.capacity), body: ev.body || null, status: args.p_status ?? 'draft',
+        location: ev.location || null, target: ev.target || null, capacity: intText(blank(ev.capacity)), body: ev.body || null, status: args.p_status ?? 'draft',
       });
       if (e.skip) return fail('42501', 'new row violates row-level security policy for table "events"');
       events.push({ id: evId, created_at: now, ...e.row });

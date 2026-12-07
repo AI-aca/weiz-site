@@ -29,6 +29,8 @@ export const PAIR_TEXT = {
   centerLocked: '센터는 저장한 뒤 바꿀 수 없습니다(안내 글과 일정이 같은 센터여야 합니다).',
   noFunction: '설명회 함수를 서버에서 찾지 못했습니다. 저장하지 않았습니다. 원장님께 알리세요.',
   bothKept: '일정과 안내 글 둘 다 저장하지 않았습니다.',
+  /** 앞 고치기 요청이 응답 없이 끊긴 뒤 다시 눌러 동시에 고치기 거절(P0001)이 난 경우 — 앞 요청이 서버에 저장됐을 수 있다 */
+  maybeSaved: '이번 요청은 저장하지 않았습니다(일정 · 안내 글 둘 다 그대로). 연결이 끊겼던 앞 저장 요청이 이미 저장됐을 수 있습니다. 다시 열어 확인하세요.',
   standalone: '안내 글 없는 일정(옛 방식)',
 } as const;
 
@@ -42,6 +44,8 @@ export function pairErrorText(error: SaveError | null | undefined, opts: { commo
   const msg = error?.message ?? '';
   if (error?.code === 'PGRST202' || error?.code === '42883' || /could not find the function/i.test(msg)) return PAIR_TEXT.noFunction;
   if (/[가-힣]/.test(msg)) return msg;
+  // 형변환 실패(22P02): 함수가 ::int 로 바꾸는 칸은 정원뿐이다(supabase/event-notice*.sql). 화면이 먼저 정수만 보내므로 보통은 보이지 않는다.
+  if (/invalid input syntax for type integer/i.test(msg)) return CHECK_TEXT.events_capacity_chk;
   if (opts.common && !opts.isOwner && (error?.code === '42501' || /row-level security|permission denied/i.test(msg))) return PAIR_TEXT.commonOwner;
   if (/posts_event_id_fkey/.test(msg)) return '안내 글이 연결된 일정은 따로 지울 수 없습니다. 안내 글 화면에서 함께 지우세요.';
   if (/inquiries_event_id_fkey/.test(msg)) return '신청이 있는 설명회·간담회는 지울 수 없습니다. 내리기를 쓰세요.';
@@ -140,9 +144,24 @@ export async function updatePair(
  * 고치기 실패 문구. DB 가 답한 거절(코드 있음 — 충돌 P0001 · 권한 42501 · 없음 P0002 · 제약 23514 등)은 거래 전체가 취소된 것이라
  * 두 줄 모두 그대로임을 앞에 적는다. 서버에 닿지 못한 오류(코드 없음)는 저장 여부를 알 수 없으므로 그 문구만.
  */
-export function pairUpdateErrorText(error: SaveError | null | undefined, opts: { common?: boolean; isOwner?: boolean } = {}): string {
+export function pairUpdateErrorText(
+  error: SaveError | null | undefined,
+  opts: { common?: boolean; isOwner?: boolean; afterLost?: boolean } = {},
+): string {
+  // 앞 요청이 서버에 닿지 못한 채(응답 없음) 끝났다면 그 요청이 저장됐을 수 있다 — 이번 충돌을 "다른 곳"이라 단정하지 않는다
+  if (opts.afterLost && isConflict(error)) return PAIR_TEXT.maybeSaved;
   const why = pairErrorText(error, opts);
   return error?.code && why !== PAIR_TEXT.noFunction ? `${PAIR_TEXT.bothKept} ${why}` : why;
+}
+
+/** 서버에 닿지 못한 오류(코드 없음 — 연결 끊김 · 응답 잃음): 저장 여부를 알 수 없다 */
+export function isLostRequest(error: SaveError | null | undefined): boolean {
+  return !!error && !error.code && /Failed to fetch|NetworkError|aborted|timeout|Load failed/i.test(error.message ?? '');
+}
+
+/** 동시에 고치기 거절(함수 P0001, 문구 CONFLICT_TEXT) */
+function isConflict(error: SaveError | null | undefined): boolean {
+  return error?.code === 'P0001' && (error.message ?? '').includes('먼저 바뀌었습니다');
 }
 
 /** 짝 지우기(글 → 일정, 한 거래) */
