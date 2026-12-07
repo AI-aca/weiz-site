@@ -1292,6 +1292,152 @@ const { title, active, bare = false } = Astro.props;
     color: var(--c-on-dark);
   }
 
+  /* 합격 실적(학생별 줄, screens/results.ts): 버튼 줄 · 거르기 · 붙여넣기 미리보기 표 · 학년도 보기 설정 */
+  .adm-res-prep {
+    padding: 16px;
+    border: 1px solid var(--c-line);
+    background: var(--c-bg-alt);
+  }
+
+  .adm-res-prep .adm-btn {
+    margin-top: 12px;
+  }
+
+  .adm-res-tools__btns {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .adm-res-tools__btns .adm-btn {
+    justify-content: center;
+    padding-inline: 8px;
+  }
+
+  .adm-res-bulk:not(:empty) {
+    margin-bottom: 12px;
+  }
+
+  .adm-res-inst {
+    overflow-wrap: anywhere;
+  }
+
+  .adm-res-mask {
+    min-height: 21px;
+    color: var(--c-ink);
+    font-weight: 500;
+  }
+
+  .adm-res-pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 96px;
+    gap: 12px;
+  }
+
+  .adm-res-table:not(:empty) {
+    max-width: 100%;
+    margin-bottom: 12px;
+    overflow-x: auto;
+    border: 1px solid var(--c-line);
+  }
+
+  .adm-res-grid {
+    min-width: 760px;
+    border-collapse: collapse;
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .adm-res-grid th,
+  .adm-res-grid td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--c-line-soft);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .adm-res-grid thead th {
+    background: var(--c-bg-alt);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .adm-res-grid [data-state='warn'] td[data-paste-check] {
+    color: var(--c-accent);
+    font-weight: 500;
+  }
+
+  .adm-res-grid .adm-res-grid__bad {
+    background: var(--c-bg-alt);
+  }
+
+  .adm-res-grid .adm-res-grid__bad td[data-paste-check] {
+    color: var(--c-ink);
+    font-weight: 600;
+    box-shadow: inset 3px 0 0 var(--c-accent);
+  }
+
+  .adm-res-set {
+    max-width: 720px;
+    padding-top: 24px;
+    border-top: 1px solid var(--c-line);
+  }
+
+  .adm-res-pvbox {
+    margin-bottom: 20px;
+    padding: 16px;
+    background: var(--c-bg-alt);
+  }
+
+  .adm-res-pvbox__t {
+    margin-bottom: 8px;
+    font-weight: 500;
+  }
+
+  .adm-res-pv {
+    display: flex;
+    flex-wrap: wrap;
+    list-style: none;
+    border: 1px solid var(--c-ink);
+    width: fit-content;
+    max-width: 100%;
+  }
+
+  .adm-res-pv li {
+    padding: 8px 14px;
+    font-size: 15px;
+  }
+
+  .adm-res-pv li:first-child {
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+    font-weight: 500;
+  }
+
+  @media (min-width: 768px) {
+    .adm-res-tools {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 12px;
+    }
+
+    .adm-res-tools__btns {
+      display: flex;
+      flex: none;
+    }
+
+    .adm-res-filters {
+      flex: 1 1 420px;
+    }
+
+    .adm-dialog.adm-res-paste {
+      width: min(960px, calc(100vw - 40px));
+      max-width: none;
+    }
+  }
+
   /* 확인 흐름: 고칠 수 없는 이유 한 줄 · 돌려보낸 사유 */
   .adm-lock-note {
     max-width: 720px;
