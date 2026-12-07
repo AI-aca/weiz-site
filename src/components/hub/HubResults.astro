@@ -1,0 +1,187 @@
+---
+/**
+ * 통합 메인 합격 실적 숫자판(어두운 칸, docs/04 2절 · 9단계 ②). 원장님 결정 2026-12-08:
+ * - 영재학교 · 과학고 두 칸만(hubBoardCells — 통합 역대 누적, 여러 센터에 보이는 줄도 한 번만 센다).
+ * - 표가 없거나(운영 DB 적용 전) 읽지 못했거나 두 칸 모두 0 이면 "준비 중입니다"(RESULTS_PREPARING).
+ * - 학년도 보기 버튼은 통합 메인에 없다(역대 누적만). 전체 목록은 /results/.
+ * 빌드 때 합계를 그리고(results-build.ts), 브라우저는 칸이 화면에 가까워지면 합계 보기를 다시 읽어 바뀐 숫자만 고친다.
+ * 숫자 기준 각주는 문구가 확정되지 않아 넣지 않는다.
+ */
+import { RESULTS_PREPARING, hubBoardCells, type BoardCell, type ResultTotal, type ResultsLoad } from '../../lib/results';
+
+interface Props {
+  centerCount: number;
+  initial: ResultsLoad<ResultTotal[]>;
+}
+
+const { centerCount, initial } = Astro.props;
+const cells: BoardCell[] = initial.ok ? hubBoardCells(initial.data) : [];
+const ready = cells.some((c) => c.n > 0);
+---
+
+<section id="results" class="board" aria-labelledby="results-title" data-hub-results>
+  <div class="container">
+    <div class="board__head" data-motion="fade-up">
+      <h2 id="results-title" class="board__title">합격 실적</h2>
+      <p class="board__scope">{centerCount}개 센터 · 역대 누적</p>
+    </div>
+
+    <dl class="board__stats" data-stats data-motion="stat-count" hidden={!ready}>
+      {
+        (ready ? cells : hubBoardCells([])).map((c) => (
+          <div class="board__stat" data-cat={c.category}>
+            <dt class="board__cat">{c.label}</dt>
+            <dd class="board__val">
+              <span class="board__num" data-num>
+                {c.n}
+              </span>
+              <span class="board__unit">{c.unit}</span>
+            </dd>
+          </div>
+        ))
+      }
+    </dl>
+    <p class="board__empty" data-empty hidden={ready}>{RESULTS_PREPARING}</p>
+
+    <a class="board__more" href="/results/">
+      실적 전체 보기 <span aria-hidden="true">→</span>
+    </a>
+  </div>
+</section>
+
+<script>
+  import { hubBoardCells, readResultTotals, SCOPE_ALL } from '../../lib/results';
+  import { lazySupabase } from '../../lib/lazy-data';
+  import { whenNear } from './hub-data';
+
+  const root = document.querySelector<HTMLElement>('[data-hub-results]');
+  if (root) {
+    whenNear(root, () => {
+      void (async () => {
+        const read = await readResultTotals(await lazySupabase(), SCOPE_ALL);
+        // 읽지 못하면 빌드 때 그린 그대로 둔다(회선 끊김에 숫자가 "준비 중"으로 바뀌지 않게).
+        if (!read.ok) return;
+        const cells = hubBoardCells(read.data);
+        const ready = cells.some((c) => c.n > 0);
+        for (const c of cells) {
+          const num = root.querySelector<HTMLElement>(`[data-cat="${c.category}"] [data-num]`);
+          if (num && num.textContent?.trim() !== String(c.n)) num.textContent = String(c.n);
+        }
+        root.querySelector<HTMLElement>('[data-stats]')!.hidden = !ready;
+        root.querySelector<HTMLElement>('[data-empty]')!.hidden = ready;
+      })();
+    });
+  }
+</script>
+
+<style>
+  .board {
+    padding: var(--section-y) 0;
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+  }
+
+  .board__head {
+    margin-bottom: 24px;
+  }
+
+  .board__title {
+    font-family: var(--f-display);
+    font-weight: 700;
+    font-size: 26px;
+    line-height: 1.4;
+  }
+
+  .board__scope {
+    margin-top: 4px;
+    font-size: 15px;
+    color: var(--c-on-dark-muted);
+  }
+
+  .board__stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    border-top: 1px solid var(--c-on-dark-line);
+  }
+
+  .board__stat {
+    display: flex;
+    flex-direction: column-reverse;
+    justify-content: flex-end;
+    gap: 6px;
+    padding: 24px 12px 24px 0;
+    border-bottom: 1px solid var(--c-on-dark-line);
+  }
+
+  .board__stat + .board__stat {
+    padding-left: 16px;
+    border-left: 1px solid var(--c-on-dark-line);
+  }
+
+  .board__cat {
+    font-size: 15px;
+    color: var(--c-on-dark-muted);
+  }
+
+  .board__val {
+    font-family: var(--f-display);
+    font-weight: 700;
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+
+  .board__num {
+    font-size: 40px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .board__unit {
+    margin-left: 2px;
+    font-size: 18px;
+  }
+
+  .board__empty {
+    padding: 24px 0;
+    border-top: 1px solid var(--c-on-dark-line);
+    border-bottom: 1px solid var(--c-on-dark-line);
+    font-size: 16px;
+    color: var(--c-on-dark-muted);
+  }
+
+  .board__more {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--tap);
+    margin-top: 12px;
+    color: var(--c-on-dark);
+    font-size: 15px;
+  }
+
+  .board__more:hover {
+    color: var(--c-accent-soft);
+  }
+
+  @media (min-width: 1024px) {
+    .board__title {
+      font-size: var(--fs-h2);
+    }
+
+    .board__stat,
+    .board__stat + .board__stat {
+      padding: 32px 24px;
+    }
+
+    .board__stat:first-child {
+      padding-left: 0;
+    }
+
+    .board__num {
+      font-size: var(--fs-stat);
+    }
+
+    .board__unit {
+      font-size: 22px;
+    }
+  }
+</style>

@@ -1,0 +1,593 @@
+---
+/**
+ * /results/ 합격 실적 학생별 줄(9단계 ②, res-r1 인쇄물형). 그리기는 results-view.ts 한 곳(빌드 · 브라우저 같은 HTML).
+ *
+ * - 범위: 전체(통합, 한 줄 한 번) · 5개 센터(?center=songdo — 그 센터가 center_ids 에 든 공개 줄). 주소는 브라우저가 읽는다.
+ * - 기본은 역대 누적만. 그 범위의 설정(result_settings)이 학년도 보기를 켰을 때만 기간 버튼(periodOptions).
+ * - 빌드 때 통합 범위를 그려 둔다(첫 화면 · 검색 · 스크립트 없이도 보임). 공개 14칸 자료를 페이지 안 JSON 으로 함께 넣어
+ *   센터 범위 · 기간 바꾸기는 조회 없이 바로 다시 그린다. 칸이 화면에 가까워지면 공개 줄 · 설정을 다시 읽어 바뀌었을 때만 다시 그린다.
+ * - 표가 없거나(운영 DB 적용 전) 읽지 못했거나 그 범위에 줄이 없으면 "준비 중입니다".
+ * - 줄이 수백 개라 구분 · 학교 칸은 content-visibility 로 화면 가까이에서 그린다. 구분 바로가기로 건너뛴다.
+ */
+import type { Center } from '../../lib/centers';
+import { SCOPE_ALL } from '../../lib/results';
+import type { BuiltResults } from './results-build';
+import { renderResults } from './results-view';
+
+interface Props {
+  centers: readonly Pick<Center, 'id' | 'name'>[];
+  built: BuiltResults;
+}
+
+const { centers, built } = Astro.props;
+const allName = `${centers.length}개 센터`;
+const names: Record<string, string> = { [SCOPE_ALL]: allName, ...Object.fromEntries(centers.map((c) => [c.id, c.name])) };
+const html = renderResults({ entries: built.entries, scope: SCOPE_ALL, scopeName: allName, settings: built.settings[SCOPE_ALL], period: 'all' });
+// 페이지 안 자료: 공개 14칸 · 설정만. </script> 가 글자에 들어 있어도 끊기지 않게 < 를 바꾼다.
+const data = JSON.stringify({ entries: built.entries, settings: built.settings, names }).replace(/</g, '\\u003c');
+---
+
+<nav class="container scope" aria-label="실적 범위">
+  <ul class="scope__list">
+    <li>
+      <a href="/results/" data-scope-link={SCOPE_ALL} aria-current="page">전체</a>
+    </li>
+    {
+      centers.map((c) => (
+        <li>
+          <a href={`/results/?center=${c.id}`} data-scope-link={c.id}>
+            {c.name}
+          </a>
+        </li>
+      ))
+    }
+  </ul>
+</nav>
+<script is:inline>
+  // 센터 범위 주소면 통합 목록을 그리기 전까지 감춘다(통합 숫자가 잠깐 보였다 바뀌지 않게). 아래 모듈이 다시 그린 뒤 푼다.
+  if (/[?&]center=/.test(location.search)) document.documentElement.setAttribute('data-res-wait', '');
+</script>
+
+<section id="results" class="res" aria-labelledby="res-title" data-results-page>
+  <div class="container">
+    <h2 id="res-title" class="sr-only" data-res-title>{allName} 합격 실적</h2>
+    <div class="res-body" data-res-body set:html={html} />
+  </div>
+  <script type="application/json" data-res-data set:html={data} />
+</section>
+
+<script>
+  import { lazySupabase } from '../../lib/lazy-data';
+  import { SCOPE_ALL, readResultEntries, readResultSettings, defaultSettings, type ResultEntry, type ResultPeriod, type ResultSettings } from '../../lib/results';
+  import { whenNear } from './hub-data';
+  import { entriesKey, renderResults, validPeriod } from './results-view';
+
+  interface PageData {
+    entries: ResultEntry[] | null;
+    settings: Record<string, ResultSettings>;
+    names: Record<string, string>;
+  }
+
+  const root = document.querySelector<HTMLElement>('[data-results-page]');
+  const raw = root?.querySelector('[data-res-data]')?.textContent;
+  if (root && raw) setup(root, JSON.parse(raw) as PageData);
+
+  function setup(rootEl: HTMLElement, data: PageData) {
+    const body = rootEl.querySelector<HTMLElement>('[data-res-body]')!;
+    const title = rootEl.querySelector<HTMLElement>('[data-res-title]')!;
+    // 범위(?center=…). 모르는 값이면 전체로 본다(주소 글자가 화면 · 조회에 들어가지 않게).
+    const param = new URLSearchParams(location.search).get('center');
+    const scope = param && param !== SCOPE_ALL && Object.prototype.hasOwnProperty.call(data.names, param) ? param : SCOPE_ALL;
+    const scopeName = data.names[scope];
+    let entries = data.entries;
+    let settings = data.settings[scope] ?? defaultSettings(scope);
+    let period: ResultPeriod = 'all';
+
+    for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-scope-link]')) {
+      if (link.dataset.scopeLink === scope) link.setAttribute('aria-current', 'page');
+      else link.removeAttribute('aria-current');
+    }
+    title.textContent = `${scopeName} 합격 실적`;
+
+    const render = () => {
+      period = validPeriod(period, settings);
+      body.innerHTML = renderResults({ entries, scope, scopeName, settings, period });
+    };
+
+    body.addEventListener('click', (ev) => {
+      const btn = (ev.target as Element).closest<HTMLButtonElement>('button[data-period]');
+      if (!btn || btn.getAttribute('aria-pressed') === 'true') return;
+      period = btn.dataset.period as ResultPeriod;
+      render();
+      // 다시 그리면 버튼이 새로 생기므로 누른 버튼에 초점을 되돌린다(키보드 사용자)
+      body.querySelector<HTMLButtonElement>(`button[data-period="${period}"]`)?.focus();
+    });
+
+    if (scope !== SCOPE_ALL) render();
+    document.documentElement.removeAttribute('data-res-wait');
+
+    // 빌드 뒤 바뀐 자료(새로 공개한 줄 · 설정, 표가 새로 생김)를 화면 가까이에서 다시 읽는다. 읽지 못하면 그대로 둔다.
+    whenNear(rootEl, () => {
+      void (async () => {
+        const sb = await lazySupabase();
+        const read = await readResultEntries(sb);
+        if (!read.ok) return;
+        const set = await readResultSettings(sb, scope);
+        const nextSettings = set.ok ? set.data : settings;
+        if (entriesKey(read.data) === entriesKey(entries) && JSON.stringify(nextSettings) === JSON.stringify(settings)) return;
+        entries = read.data;
+        settings = nextSettings;
+        render();
+      })();
+    });
+  }
+</script>
+
+<style>
+  .scope__list {
+    display: flex;
+    gap: 6px;
+    padding-bottom: 20px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    list-style: none;
+    scrollbar-width: none;
+  }
+
+  .scope__list::-webkit-scrollbar {
+    display: none;
+  }
+
+  .scope__list li {
+    flex-shrink: 0;
+  }
+
+  .scope__list a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    padding: 0 16px;
+    border: 1px solid var(--c-input-border);
+    border-radius: var(--radius-pill);
+    font-size: 14px;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .scope__list a[aria-current='page'] {
+    border-color: var(--c-ink);
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+  }
+
+  :global(html[data-res-wait]) .res-body {
+    visibility: hidden;
+  }
+
+  .res {
+    padding-bottom: var(--section-y);
+    word-break: keep-all;
+  }
+
+  /* 아래 칸은 스크립트가 innerHTML 로 다시 그리므로 :global 로 맞춘다(.res 안으로 범위를 묶음). */
+  .res :global(.res-empty) {
+    padding: 32px 0;
+    border-top: 3px solid var(--c-ink);
+    border-bottom: 1px solid var(--c-line);
+    font-size: 16px;
+    color: var(--c-body);
+  }
+
+  .res :global(.res-top__k) {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--c-ink);
+  }
+
+  .res :global(.res-top__bar) {
+    display: grid;
+    gap: 8px;
+  }
+
+  .res :global(.res-seg) {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    border: 1px solid var(--c-ink);
+  }
+
+  .res :global(.res-seg button) {
+    min-width: 0;
+    min-height: var(--tap);
+    padding: 0 6px;
+    border: 0;
+    background: transparent;
+    color: var(--c-ink);
+    font-size: 15px;
+    line-height: 1.3;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .res :global(.res-seg button + button) {
+    border-left: 1px solid var(--c-ink);
+  }
+
+  .res :global(.res-seg button[aria-pressed='true']) {
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+    font-weight: 600;
+  }
+
+  .res :global(.res-seg button:focus-visible) {
+    outline: 2px solid var(--c-accent);
+    outline-offset: 2px;
+  }
+
+  /* 큰 합계: 휴대폰은 위 세 칸 · 아래 두 칸(구분이 적으면 남은 칸이 넓어진다) */
+  .res :global(.res-tot) {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    margin-top: 14px;
+    border-top: 3px solid var(--c-ink);
+  }
+
+  .res :global(.res-tot > div) {
+    display: grid;
+    grid-column: span 2;
+    align-content: start;
+    gap: 6px;
+    min-width: 0;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--c-line);
+  }
+
+  .res :global(.res-tot > div:nth-child(n + 4)),
+  .res :global(.res-tot > div:nth-child(2):last-child),
+  .res :global(.res-tot > div:first-child:nth-last-child(2)) {
+    grid-column: span 3;
+  }
+
+  .res :global(.res-tot > div:only-child),
+  .res :global(.res-tot > div:nth-child(4):last-child) {
+    grid-column: 1 / -1;
+  }
+
+  .res :global(.res-tot > div:nth-child(2)),
+  .res :global(.res-tot > div:nth-child(3)),
+  .res :global(.res-tot > div:nth-child(5)) {
+    padding-left: 12px;
+    border-left: 1px solid var(--c-line);
+  }
+
+  .res :global(.res-tot dt) {
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--c-ink);
+    white-space: nowrap;
+  }
+
+  /* 휴대폰은 짧은 이름, 넓은 화면은 긴 이름(보이는 쪽만 화면 읽기도 읽는다) */
+  .res :global(.res-tot__kl) {
+    display: none;
+  }
+
+  .res :global(.res-tot dd) {
+    font-family: var(--f-display);
+    font-weight: 700;
+    line-height: 1;
+    color: var(--c-ink);
+    white-space: nowrap;
+  }
+
+  .res :global(.res-tot__v) {
+    font-size: 36px;
+    letter-spacing: -0.02em;
+    color: var(--c-accent);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .res :global(.res-tot__u) {
+    margin-left: 2px;
+    font-size: 16px;
+  }
+
+  /* 표시: 같은 크기 네모 둘, 우 = 네이비 채움, 조 = 금색 채움 */
+  .res :global(.res-mark) {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    color: var(--c-on-dark);
+  }
+
+  .res :global(.res-mark--priority) {
+    background: var(--c-ink);
+  }
+
+  .res :global(.res-mark--early) {
+    background: var(--c-accent);
+  }
+
+  .res :global(.res-legend) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    margin-top: 16px;
+    list-style: none;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--c-body);
+  }
+
+  .res :global(.res-legend li) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* 구분 바로가기: 헤더 아래 붙어 따라온다 */
+  .res :global(.res-jump) {
+    position: sticky;
+    top: var(--header-h);
+    z-index: 5;
+    margin: 20px calc(var(--gutter) * -1) 0;
+    padding: 0 var(--gutter);
+    border-bottom: 1px solid var(--c-line);
+    background: var(--c-bg);
+  }
+
+  .res :global(.res-jump ul) {
+    display: flex;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    list-style: none;
+    scrollbar-width: none;
+  }
+
+  .res :global(.res-jump ul::-webkit-scrollbar) {
+    display: none;
+  }
+
+  .res :global(.res-jump a) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 48px;
+    padding: 0 12px;
+    color: var(--c-body);
+    font-size: 15px;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+
+  .res :global(.res-jump a:hover) {
+    color: var(--c-ink);
+  }
+
+  .res :global(.res-cat) {
+    margin-top: 32px;
+    scroll-margin-top: calc(var(--header-h) + 56px);
+    content-visibility: auto;
+  }
+
+  .res :global(.res-band) {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 14px;
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+    font-family: var(--f-display);
+    font-weight: 700;
+    font-size: 19px;
+    line-height: 1.3;
+  }
+
+  .res :global(.res-band__n) {
+    flex: none;
+    font-size: 17px;
+  }
+
+  .res :global(.res-band__n b) {
+    margin-right: 1px;
+    font-size: 22px;
+    color: var(--c-accent-soft);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .res :global(.res-sch) {
+    margin-top: 12px;
+    break-inside: avoid;
+  }
+
+  .res :global(.res-sch__t) {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 12px;
+    background: var(--c-bg-alt);
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.4;
+    color: var(--c-ink);
+  }
+
+  .res :global(.res-sch__name) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .res :global(.res-sch__n) {
+    flex: none;
+    font-family: var(--f-display);
+    font-size: 15px;
+  }
+
+  .res :global(.res-sch__n b) {
+    margin-right: 1px;
+    font-size: 18px;
+    color: var(--c-accent);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .res :global(.res-yr) {
+    display: grid;
+    padding: 6px 0 4px;
+    border-bottom: 1px solid var(--c-line-soft);
+  }
+
+  .res :global(.res-yr__t) {
+    padding-top: 4px;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.4;
+    color: var(--c-accent);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .res :global(.res-yr__d) {
+    padding-top: 4px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--c-body);
+    overflow-wrap: anywhere;
+  }
+
+  .res :global(.res-list) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 12px;
+    list-style: none;
+  }
+
+  .res :global(.res-row) {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    padding: 5px 0;
+    font-size: 15px;
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+
+  .res :global(.res-row__n) {
+    font-weight: 700;
+    color: var(--c-ink);
+  }
+
+  .res :global(.res-row__f) {
+    min-width: 0;
+    margin-left: 2px;
+    overflow: hidden;
+    font-size: 12px;
+    color: var(--c-muted);
+    text-overflow: ellipsis;
+  }
+
+  @media (min-width: 768px) {
+    .res :global(.res-top__bar) {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .res :global(.res-seg) {
+      display: inline-grid;
+      grid-auto-columns: auto;
+    }
+
+    .res :global(.res-seg button) {
+      padding: 0 20px;
+    }
+
+    .res :global(.res-tot) {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+
+    .res :global(.res-tot > div),
+    .res :global(.res-tot > div:nth-child(n)) {
+      grid-column: auto;
+      padding: 18px 16px;
+      border-left: 1px solid var(--c-line);
+    }
+
+    .res :global(.res-tot > div:first-child) {
+      padding-left: 0;
+      border-left: 0;
+    }
+
+    .res :global(.res-tot__ks) {
+      display: none;
+    }
+
+    .res :global(.res-tot__kl) {
+      display: inline;
+    }
+
+    .res :global(.res-tot__v) {
+      font-size: 48px;
+    }
+
+    .res :global(.res-tot__u) {
+      font-size: 18px;
+    }
+
+    .res :global(.res-list) {
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 0 16px;
+    }
+
+    .res :global(.res-yr) {
+      grid-template-columns: 64px minmax(0, 1fr);
+      gap: 12px;
+      padding: 4px 0;
+    }
+
+    .res :global(.res-yr__t) {
+      padding-top: 5px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .res :global(.res-tot__v) {
+      font-size: 60px;
+    }
+
+    .res :global(.res-tot__u) {
+      font-size: 22px;
+    }
+
+    .res :global(.res-tot dt) {
+      font-size: 16px;
+    }
+
+    .res :global(.res-cat) {
+      margin-top: 48px;
+    }
+
+    /* 넓은 화면은 본문 폭 안에서 끝나게(밑줄이 본문 밖으로 나가지 않게) */
+    .res :global(.res-jump) {
+      margin: 20px 0 0;
+      padding: 0;
+    }
+
+    .res :global(.res-cat__body) {
+      columns: 2;
+      column-gap: 40px;
+    }
+
+    .res :global(.res-cat__body > .res-sch:first-child) {
+      margin-top: 12px;
+    }
+  }
+</style>
