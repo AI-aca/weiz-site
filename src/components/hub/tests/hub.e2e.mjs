@@ -39,10 +39,10 @@ const EVENT_B = '22222222-2222-4222-8222-222222222222';
 const EVENT_PAST = '33333333-3333-4333-8333-333333333333';
 const EVENT_HIDDEN = '44444444-4444-4444-8444-444444444444';
 const EVENTS = [
-  { id: EVENT_A, center_id: null, title: '[가짜] 통합 설명회', event_at: at(10), location: '[가짜] 통합 강당', body: '[가짜] 설명회 안내 본문', capacity: 30, is_visible: true },
-  { id: EVENT_B, center_id: 'songdo', title: '<img src=x onerror="window.__xss=1">[가짜] 송도 설명회', event_at: at(3), location: null, body: null, capacity: null, is_visible: true },
-  { id: EVENT_PAST, center_id: 'cheongna', title: '[가짜] 지난 청라 설명회', event_at: at(-5), location: '[가짜] 청라 교실', body: null, capacity: 20, is_visible: true },
-  { id: EVENT_HIDDEN, center_id: 'gimpo', title: '[가짜] 숨긴 설명회', event_at: at(5), location: null, body: null, capacity: null, is_visible: false },
+  { id: EVENT_A, center_id: null, kind: 'briefing', title: '[가짜] 통합 설명회', event_at: at(10), location: '[가짜] 통합 강당', body: '[가짜] 설명회 안내 본문', capacity: 30, is_visible: true },
+  { id: EVENT_B, center_id: 'songdo', kind: 'meeting', title: '<img src=x onerror="window.__xss=1">[가짜] 송도 설명회', event_at: at(3), location: null, body: null, capacity: null, is_visible: true },
+  { id: EVENT_PAST, center_id: 'cheongna', kind: 'briefing', title: '[가짜] 지난 청라 설명회', event_at: at(-5), location: '[가짜] 청라 교실', body: null, capacity: 20, is_visible: true },
+  { id: EVENT_HIDDEN, center_id: 'gimpo', kind: 'briefing', title: '[가짜] 숨긴 설명회', event_at: at(5), location: null, body: null, capacity: null, is_visible: false },
 ];
 
 const DATA = { ...FAKE_TABLES, results: RESULTS, events: EVENTS };
@@ -50,6 +50,8 @@ const DATA = { ...FAKE_TABLES, results: RESULTS, events: EVENTS };
 let server;
 let browser;
 const requests = [];
+/** 브라우저가 보낸 조회 주소(정원 칸을 읽지 않는지 본다 — 5F-2 앞 조건) */
+const urls = [];
 
 before(async () => {
   await mkdir(SHOTS, { recursive: true });
@@ -81,6 +83,7 @@ async function open(pathname, width = 390, { data = DATA } = {}) {
     const req = route.request();
     requests.push(req.method());
     log.push(decodeURIComponent(req.url()));
+    urls.push(decodeURIComponent(req.url()));
     const rows = respond(req.url(), data);
     if (wantsObject(req.headers().accept)) {
       return rows.length ? route.fulfill({ json: rows[0] }) : route.fulfill({ status: 406, json: { code: 'PGRST116' } });
@@ -186,13 +189,20 @@ test('합격 실적 센터(?center=songdo): 그 센터 숫자만 · 학교별 �
   await b.context.close();
 });
 
+test('설명회 목록: 빌드 때 목록을 먼저 그림(스켈레톤 → 짧은 안내로 아래 줄이 밀리지 않게, 채점 N11)', async () => {
+  const html = await (await fetch(`${BASE}/events/`)).text();
+  assert.ok(!html.includes('설명회 일정을 불러오는 중'), '/events/ 는 스켈레톤 대신 빌드 때 목록 · 안내 문구');
+  assert.ok(/class="events__list"|class="events__empty"/.test(html));
+});
+
 test('설명회 목록: 다가오는 설명회만 가까운 순 · 주체 표시 · 상세 링크 · 제목은 글자로 · 0건 안내', async () => {
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/events/', width);
     assert.equal(await page.title(), '설명회 | WEIZ');
     assert.equal(await page.locator('[data-event-detail]').isHidden(), true, '목록 주소에서는 상세가 숨어 있다');
     await page.locator('#events').scrollIntoViewIfNeeded();
-    await page.locator('.events__list li').first().waitFor({ timeout: 10_000 });
+    // 빌드 때 그린 목록(가짜 빌드 자료)을 브라우저 조회 결과로 바꾼 뒤(data-loaded)
+    await page.locator('[data-event-list][data-loaded="1"] .events__list li').first().waitFor({ timeout: 10_000 });
     const names = await page.locator('.events__name').allTextContents();
     // 지난 설명회·숨긴 설명회는 빠지고, 가까운 순(송도 3일 뒤 → 통합 10일 뒤)
     assert.deepEqual(names, ['<img src=x onerror="window.__xss=1">[가짜] 송도 설명회', '[가짜] 통합 설명회']);
@@ -228,12 +238,15 @@ test('설명회 상세 보기(?id=): 내용·참석 예약 링크 · 빈 칸은 
     await page.locator('[data-found]:not([hidden])').waitFor({ timeout: 10_000 });
     assert.equal(await page.locator('[data-event-list]').isHidden(), true, '상세 주소에서는 목록이 숨는다');
     assert.equal(await page.locator('#event-title').textContent(), '[가짜] 통합 설명회');
-    assert.equal(await page.locator('[data-f="owner"]').textContent(), '통합');
-    assert.match(await page.locator('[data-f="date"]').textContent(), /^\d{4}년 \d{1,2}월 \d{1,2}일 \(/);
+    assert.equal(await page.locator('[data-f="owner"]').textContent(), '통합 · 설명회');
+    assert.match(await page.locator('[data-f="date"]').textContent(), /^\d{4}년 \d{1,2}월 \d{1,2}일\([월화수목금토일]\) \d{2}:\d{2}$/);
     assert.equal(await page.locator('[data-f="location"]').textContent(), '[가짜] 통합 강당');
-    assert.equal(await page.locator('[data-f="capacity"]').textContent(), '30명');
+    // 정원은 방문자에게 보이지 않는다(원장님 결정 2026-12-07) — 가짜 응답에 capacity 30 이 있어도 화면에 없다
+    assert.equal(await page.locator('[data-row="capacity"], [data-f="capacity"]').count(), 0);
+    assert.ok(!(await page.locator('#event').textContent()).includes('30'), '정원 숫자가 화면에 없음');
     assert.equal(await page.locator('[data-f="body"]').textContent(), '[가짜] 설명회 안내 본문');
-    assert.equal(await page.locator('[data-past]').isHidden(), true);
+    assert.equal(await page.locator('[data-f="state"]').textContent(), '신청 받는 중');
+    assert.equal(await page.locator('[data-reserve]').isHidden(), false);
     assert.equal(await page.locator('[data-reserve-link]').getAttribute('href'), `/reserve/?type=event&event=${EVENT_A}`);
     assert.equal(await page.title(), '[가짜] 통합 설명회 | 설명회 | WEIZ');
     await axe(page, `설명회 상세 ${width}`);
@@ -245,9 +258,9 @@ test('설명회 상세 보기(?id=): 내용·참석 예약 링크 · 빈 칸은 
   // 센터 설명회: 장소·정원·내용이 비면 그 줄을 뺀다, 예약 링크에 센터
   const b = await open(`/events/?id=${EVENT_B}`);
   await b.page.locator('[data-found]:not([hidden])').waitFor({ timeout: 10_000 });
-  assert.equal(await b.page.locator('[data-f="owner"]').textContent(), '송도센터');
+  assert.equal(await b.page.locator('[data-f="owner"]').textContent(), '송도센터 · 간담회');
   assert.equal(await b.page.locator('[data-row="location"]').isHidden(), true);
-  assert.equal(await b.page.locator('[data-row="capacity"]').isHidden(), true);
+  assert.equal(await b.page.locator('[data-row="target"]').isHidden(), true);
   assert.equal(await b.page.locator('[data-f="body"]').isHidden(), true);
   assert.equal(await b.page.locator('[data-reserve-link]').getAttribute('href'), `/reserve/?type=event&event=${EVENT_B}&center=songdo`);
   assert.equal(await b.page.locator('#event img[src="x"]').count(), 0);
@@ -256,7 +269,7 @@ test('설명회 상세 보기(?id=): 내용·참석 예약 링크 · 빈 칸은 
   // 지난 설명회: 안내 문구, 예약 버튼 숨김
   const c = await open(`/events/?id=${EVENT_PAST}`);
   await c.page.locator('[data-found]:not([hidden])').waitFor({ timeout: 10_000 });
-  assert.equal(await c.page.locator('[data-past]').isVisible(), true);
+  assert.equal(await c.page.locator('[data-f="state"]').textContent(), '끝난 행사입니다');
   assert.equal(await c.page.locator('[data-reserve]').isHidden(), true);
   await c.context.close();
 
@@ -271,7 +284,10 @@ test('설명회 상세 보기(?id=): 내용·참석 예약 링크 · 빈 칸은 
   }
 });
 
-test('실적·설명회 조회는 모두 GET(읽기)만', () => {
+test('실적·설명회 조회는 모두 GET(읽기)만 · events 조회는 정원(capacity) · 전체(*) 칸을 고르지 않는다', () => {
   assert.ok(requests.length > 0);
+  const events = urls.filter((u) => /\/rest\/v1\/events\?/.test(u));
+  assert.ok(events.length > 0);
+  assert.deepEqual(events.filter((u) => /capacity|select=\*/.test(u)), [], '방문자 events 조회에 capacity 또는 * 가 있음');
   assert.ok(requests.every((m) => m === 'GET'), `GET 외 요청: ${[...new Set(requests)]}`);
 });

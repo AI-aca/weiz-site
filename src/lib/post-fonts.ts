@@ -42,7 +42,7 @@ export function postGlyphs(
   centerName: string | null = null,
 ): { title: string; text: string } {
   const all = postBlocks({ template: post.template ?? null, template_data: post.template_data ?? null, body: post.body, images: post.images }, { reserveHref: '', centerName }).blocks;
-  const blocks = all.flatMap((b): Block[] => (b.t === 'cta' || b.t === 'newsletter' ? [] : b.t === 'classes' ? [b.table] : [b]));
+  const blocks = all.flatMap((b): Block[] => (b.t === 'cta' || b.t === 'newsletter' || b.t === 'event' ? [] : b.t === 'classes' ? [b.table] : [b]));
   const cta = all.flatMap((b) => (b.t === 'cta' ? [b.title, b.text, b.label] : []));
   // 소식지(post-newsletter.ts): 숫자 · 소제목 · 주차 표시는 제목 글꼴, 나머지는 본문 글꼴 — 어느 쪽인지 칸마다 나누지 않고 두 글꼴에 모두 넣는다(글자 수가 적다).
   const nl = all.flatMap((b) => (b.t === 'newsletter' ? [nlText(b.node)] : []));

@@ -2,11 +2,12 @@
  * 예약(inquiries) 제출 규칙(docs/06). 수강신청은 쓰지 않는다(원장님 결정 2026-11-30: 진단 후 운영실이 반 배정).
  * - 입력 정리·검증, DB 행 만들기, 스팸 1단계(허니팟·3초·1분), 제출(.insert() 만)을 담는다.
  * - Supabase 클라이언트는 호출하는 쪽이 getSupabase() 로 받아 넘긴다.
- *   이 파일은 ./phone.ts 말고 다른 모듈을 import 하지 않아 node --test 로 바로 시험할 수 있다
+ *   이 파일은 ./phone.ts · ./post-event.ts(설명회 신청 가능 판정, 다른 모듈을 import 하지 않음) 말고 다른 모듈을 import 하지 않아 node --test 로 바로 시험할 수 있다
  *   (src/components/forms/tests/).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { phoneTelHref } from './phone.ts';
+import { canApply, toPostEvent } from './post-event.ts';
 
 // ── 선택지 ────────────────────────────────────────────────
 
@@ -17,7 +18,7 @@ export type ConsultMethod = 'visit' | 'phone';
 export const KIND_OPTIONS: readonly { value: InquiryKind; label: string }[] = [
   { value: 'test', label: '진단 테스트' },
   { value: 'consult', label: '상담' },
-  { value: 'event', label: '설명회 참석' },
+  { value: 'event', label: '설명회·간담회 참석' }, // 원장님 결정 2026-12-07
 ];
 
 export const SUBJECT_OPTIONS: readonly { value: InquirySubject; label: string }[] = [
@@ -142,7 +143,7 @@ export function validateInquiry(input: InquiryInput, today: string, centerIds: r
   const errors: FieldErrors = {};
   const kind = clean(input.kind);
   if (!isKind(kind)) errors.kind = '예약 종류를 선택해 주세요.';
-  if (kind === 'event' && clean(input.event_id) === '') errors.event_id = '참석할 설명회를 선택해 주세요.';
+  if (kind === 'event' && clean(input.event_id) === '') errors.event_id = '참석할 설명회·간담회를 선택해 주세요.';
   if (!centerIds.includes(clean(input.center_id))) errors.center_id = '센터를 선택해 주세요.';
   if (!SUBJECTS.includes(clean(input.subject) as InquirySubject)) errors.subject = '과목을 선택해 주세요.';
   if (kind === 'consult' && !METHODS.includes(clean(input.method) as ConsultMethod))
@@ -267,6 +268,22 @@ export async function submitInquiry(client: Client | null, row: InquiryRow): Pro
   }
 }
 
+/**
+ * 설명회 신청을 DB 가 거절했을 때(supabase/event-notice.sql 묶음 5E inquiries_event_guard, docs/06 "설명회 신청 조건")
+ * 방문자에게 보일 문구. 거절 문구가 아니면 null(지금의 "잠시 후 다시 시도" 안내).
+ */
+export const EVENT_REJECT_TEXT: readonly { db: string; text: string }[] = [
+  { db: '신청이 마감된 설명회입니다.', text: '고른 설명회·간담회는 신청이 마감되었습니다. 목록을 새로 불러왔으니 다른 일정을 고르시거나 진단 테스트 · 상담으로 예약해 주세요.' },
+  { db: '신청 기간이 끝난 설명회입니다.', text: '고른 설명회·간담회는 신청 기간이 끝났습니다. 목록을 새로 불러왔으니 다른 일정을 골라 주세요.' },
+  { db: '고른 센터의 설명회가 아닙니다.', text: '고른 설명회·간담회는 이 센터의 일정이 아닙니다. 센터를 확인하고 일정을 다시 골라 주세요.' },
+  { db: '신청할 수 없는 설명회입니다.', text: '고른 설명회·간담회는 지금 신청할 수 없습니다. 목록을 새로 불러왔으니 다른 일정을 골라 주세요.' },
+];
+
+export function eventRejectText(error: string | undefined): string | null {
+  if (!error) return null;
+  return EVENT_REJECT_TEXT.find((r) => error.includes(r.db))?.text ?? null;
+}
+
 export interface UpcomingEvent {
   id: string;
   title: string;
@@ -275,8 +292,9 @@ export interface UpcomingEvent {
 }
 
 /**
- * 다가오는 설명회: 선택한 센터 것 + 통합(center_id null). 노출 여부는 RLS 가 거른다.
- * 설정이 없거나 조회에 실패하면 빈 목록(화면은 "예정된 설명회가 없습니다").
+ * 신청할 수 있는 설명회·간담회: 선택한 센터 것 + 통합(center_id null) 가운데 공개 · 마감 아님 · 신청 마감 전(post-event.ts canApply).
+ * 정원(capacity)은 읽지 않는다. 걸러도 목록을 띄운 뒤 마감될 수 있어 DB 가 한 번 더 막는다(eventRejectText).
+ * 설정이 없거나 조회에 실패하면 빈 목록(화면은 "신청할 수 있는 설명회·간담회가 없습니다").
  */
 export async function fetchUpcomingEvents(
   client: Client | null,
@@ -287,13 +305,19 @@ export async function fetchUpcomingEvents(
   try {
     const { data, error } = await client
       .from('events')
-      .select('id,title,event_at,center_id')
+      .select('id,title,event_at,center_id,apply_until,is_visible,is_closed')
+      .eq('is_visible', true)
+      .eq('is_closed', false)
       .gte('event_at', now.toISOString())
       .or(`center_id.eq.${centerId},center_id.is.null`)
       .order('event_at')
-      .limit(20);
+      .limit(50);
     if (error || !Array.isArray(data)) return [];
-    return data as UpcomingEvent[];
+    return (data as unknown[])
+      .map((r) => toPostEvent(r))
+      .filter((e): e is NonNullable<typeof e> => e !== null && canApply(e, now.getTime()))
+      .slice(0, 20)
+      .map((e) => ({ id: e.id, title: e.title, event_at: e.event_at, center_id: e.center_id }));
   } catch {
     return [];
   }

@@ -284,6 +284,33 @@ export const rules = [
       return findings;
     },
   },
+  {
+    // 원장님 결정(2026-12-07): 정원은 운영실만 본다 → 방문자(anon) 권한에서 events.capacity 를 회수한다(event-notice.sql 묶음 5F-2).
+    // 방문자 코드가 이 칸을 읽거나 보이면 5F-2 뒤 권한 오류(42501)로 설명회가 안 보인다. 주석 · 시험 파일은 보지 않는다.
+    id: 'events-capacity-visitor',
+    scope: 'src',
+    applies: (f) =>
+      f.startsWith('src/') &&
+      CODE_EXT.test(f) &&
+      !/^src\/(lib|components|pages)\/admin\//.test(f) &&
+      !/(^|\/)(tests|__tests__)\//.test(f),
+    check(_file, text) {
+      const findings = [];
+      // 줄 번호를 지키며 주석(/* … */ · // …)을 지운다. 문자열 안의 // 는 주소(https://)뿐이라 그 뒤를 지워도 capacity 를 놓치지 않는다.
+      let code = text.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '));
+      code = code.replace(/(^|[^:'"`])\/\/[^\n]*/g, (c, pre) => pre + c.slice(pre.length).replace(/./g, ' '));
+      const re = /\bcapacity\b/g;
+      let m;
+      while ((m = re.exec(code))) {
+        findings.push({
+          line: lineOf(code, m.index),
+          message:
+            '방문자 코드에서 정원(events.capacity)을 읽거나 보입니다. 정원은 운영실만 보고(원장님 결정 2026-12-07) 방문자 권한에서 회수되므로(supabase/event-notice.sql 묶음 5F-2) 권한 오류(42501)로 설명회가 안 보입니다. 정원 칸을 빼고 src/lib/post-event.ts 의 EVENT_PUBLIC_COLUMNS 칸만 읽으세요.',
+        });
+      }
+      return findings;
+    },
+  },
 ];
 
 // ── 금지 문구 ─────────────────────────────────────────────

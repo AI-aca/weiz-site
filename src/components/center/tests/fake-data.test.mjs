@@ -179,13 +179,13 @@ async function nearAndWait(page, id, fn) {
 test('산본 메인: 센터 이야기 0건 → 칸·칩은 보이고 "준비 중입니다", 공지사항은 통합 공지만', async () => {
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/sanbon/', width);
-    // 빌드 때 그린 상태: 센터 이야기 0건, 공지사항 1건(통합 공지)
+    // 빌드 때 그린 상태: 센터 이야기 0건, 공지사항 2건(통합 공지 + 통합 안내 글 — 설명회·간담회 틀)
     await assertSection(page, 'stories', '센터 이야기', true);
     await assertSection(page, 'notice', '공지사항', false);
     await nearAndWait(page, 'stories');
     await nearAndWait(page, 'notice');
     await assertSection(page, 'stories', '센터 이야기', true);
-    assert.deepEqual(await page.locator('#notice [data-slot="title"]').allTextContents(), ['[가짜] 통합 공지']);
+    assert.deepEqual(await page.locator('#notice [data-slot="title"]').allTextContents(), ['[가짜] 통합 공지', '[가짜] 5개 센터 통합 설명회 안내']);
     // 빈 칸이 지나치게 커지지 않는다(제목 + 한 줄).
     const h = await sectionHeight(page, 'stories');
     assert.ok(h > 0 && h < (width < 1024 ? 320 : 480), `빈 센터 이야기 칸 높이 ${h}px`);
@@ -240,7 +240,7 @@ test('조회 실패 → 빌드 때 그린 대로(0건 칸은 "준비 중입니�
   await nearAndWait(page, 'notice');
   await assertSection(page, 'stories', '센터 이야기', true);
   await assertSection(page, 'notice', '공지사항', false);
-  assert.deepEqual(await page.locator('#notice [data-slot="title"]').allTextContents(), ['[가짜] 통합 공지']);
+  assert.deepEqual(await page.locator('#notice [data-slot="title"]').allTextContents(), ['[가짜] 통합 공지', '[가짜] 5개 센터 통합 설명회 안내']);
   // 조회 실패는 콘솔 오류로만 남고 페이지 오류(예외)는 없어야 한다.
   assert.deepEqual(errors, []);
   await context.close();
@@ -299,7 +299,9 @@ for (const c of OTHER_CENTERS) {
         assert.deepEqual(await page.locator('#stories [data-slot="title"]').allTextContents(), c.stories);
         assert.equal(await page.locator('#stories a[data-slot="link"]').first().getAttribute('href'), `/${c.id}/stories/107/`);
       }
-      assert.deepEqual(await page.locator('#notice [data-slot="title"]').allTextContents(), ['[가짜] 통합 공지']);
+      // 통합 공지 + 통합 안내 글(설명회·간담회 틀)이 5개 센터 메인 공지 칸에 함께 보인다
+      assert.deepEqual(await page.locator('#notice [data-slot="title"]').allTextContents(), ['[가짜] 통합 공지', '[가짜] 5개 센터 통합 설명회 안내']);
+      assert.equal(await page.locator('#notice a', { hasText: '[가짜] 5개 센터 통합 설명회 안내' }).getAttribute('href'), '/notices/234/');
       assert.equal(await page.locator('#notice a', { hasText: '[가짜] 통합 공지' }).getAttribute('href'), '/notices/203/');
       // 실적: 이 센터 실적만(송도 실적 3·5 가 보이면 안 됨). 없으면 칸을 감춘 채 둔다.
       if (c.result) {

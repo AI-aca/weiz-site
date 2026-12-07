@@ -28,6 +28,8 @@ after(async () => {
 
 interface Captured {
   posts: { table: string; body: Record<string, unknown> }[];
+  /** events 조회 횟수(거절 뒤 다시 불러오는지) */
+  eventGets: number;
 }
 
 /**
@@ -35,9 +37,9 @@ interface Captured {
  */
 async function mockSupabase(
   page: Page,
-  opts: { status?: number; events?: unknown[]; passthroughInsert?: boolean } = {},
+  opts: { status?: number; events?: unknown[]; passthroughInsert?: boolean; errorMessage?: string } = {},
 ): Promise<Captured> {
-  const captured: Captured = { posts: [] };
+  const captured: Captured = { posts: [], eventGets: 0 };
   await page.route('**/rest/v1/**', async (route: Route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -45,9 +47,14 @@ async function mockSupabase(
     if (req.method() === 'POST' && table === 'inquiries') {
       captured.posts.push({ table, body: req.postDataJSON() as Record<string, unknown> });
       if (opts.passthroughInsert) return route.continue();
+      if (opts.errorMessage) {
+        // DB 트리거 거절(supabase/event-notice.sql 5E)과 같은 모양: 42501 + 한국어 문구
+        return route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ code: '42501', message: opts.errorMessage }) });
+      }
       return route.fulfill({ status: opts.status ?? 201, body: '' });
     }
     if (req.method() === 'GET' && table === 'events') {
+      captured.eventGets += 1;
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(opts.events ?? []) });
     }
     return route.continue();
@@ -245,8 +252,42 @@ test('설명회 참석: 예정된 설명회가 없으면 안내', async () => {
   const page = await open();
   await mockSupabase(page, { events: [] });
   await page.goto(`${BASE}/reserve/?center=songdo&type=event`);
-  await page.waitForFunction(() => /예정된 설명회가 없습니다/.test(document.querySelector('[data-event-status]')?.textContent ?? ''));
+  await page.waitForFunction(() => /신청할 수 있는 설명회·간담회가 없습니다/.test(document.querySelector('[data-event-status]')?.textContent ?? ''));
   assert.equal(await page.locator('[data-booking-form] [name="event_id"]').isDisabled(), true);
+  assert.equal(
+    await page.locator('[data-booking-form] [name="kind"] option[value="event"]').textContent(),
+    '설명회·간담회 참석',
+    '예약 종류 이름(원장님 결정 2026-12-07)',
+  );
+  await page.context().close();
+});
+
+test('설명회 참석: 마감 · 신청 기간 지난 일정은 목록에서 빼고, DB 가 거절하면 까닭을 알리고 목록을 다시 불러온다', async () => {
+  const page = await open();
+  const ok = '00000000-0000-4000-8000-000000000011';
+  const captured = await mockSupabase(page, {
+    errorMessage: '신청이 마감된 설명회입니다.',
+    events: [
+      { id: ok, title: '가짜 간담회', event_at: '2099-12-12T05:00:00Z', center_id: null, apply_until: null, is_visible: true, is_closed: false },
+      { id: '00000000-0000-4000-8000-000000000012', title: '가짜 마감', event_at: '2099-12-13T05:00:00Z', center_id: null, apply_until: null, is_visible: true, is_closed: true },
+      { id: '00000000-0000-4000-8000-000000000013', title: '가짜 신청 지남', event_at: '2099-12-14T05:00:00Z', center_id: null, apply_until: '2000-01-01T00:00:00Z', is_visible: true, is_closed: false },
+    ],
+  });
+  await page.goto(`${BASE}/reserve/?center=songdo&type=event&event=${ok}`);
+  await page.clock.fastForward(4_000);
+  await page.waitForFunction(() => document.querySelectorAll('[name="event_id"] option').length > 1);
+  const options = await page.locator('[data-booking-form] [name="event_id"] option').allTextContents();
+  assert.equal(options.length, 2, '신청할 수 있는 일정 1건만');
+  assert.match(options[1], /가짜 간담회/);
+  assert.equal(await page.locator('[data-booking-form] [name="event_id"]').inputValue(), ok, '안내 글의 예약 버튼이 넘긴 일정이 골라져 있다');
+  await fillValid(page);
+  await page.locator('[data-booking-form] [data-submit]').click();
+  await page.locator('[data-submit-error]').waitFor({ state: 'visible' });
+  assert.match((await page.locator('[data-submit-reason]').textContent()) ?? '', /신청이 마감되었습니다/);
+  assert.equal(await page.locator('[data-submit-generic]').isHidden(), true);
+  await page.waitForFunction(() => /설명회·간담회/.test(document.querySelector('[data-event-status]')?.textContent ?? ''));
+  assert.ok(captured.eventGets >= 2, '거절 뒤 목록을 다시 불러온다');
+  await page.screenshot({ path: 'reports/forms-event-rejected-360.png', fullPage: true });
   await page.context().close();
 });
 

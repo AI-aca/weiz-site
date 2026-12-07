@@ -6,6 +6,7 @@
  */
 import {
   eventLabel,
+  eventRejectText,
   fetchUpcomingEvents,
   isKind,
   isSunday,
@@ -103,19 +104,19 @@ function init(root: HTMLElement): void {
     const center = currentCenter();
     if (!center) {
       eventsFor = null;
-      eventSelect.replaceChildren(new Option('설명회를 선택해 주세요', ''));
-      eventStatus.textContent = '센터를 고르면 다가오는 설명회를 불러옵니다.';
+      eventSelect.replaceChildren(new Option('설명회·간담회를 선택해 주세요', ''));
+      eventStatus.textContent = '센터를 고르면 신청할 수 있는 설명회·간담회를 불러옵니다.';
       return;
     }
     if (eventsFor === center.id) return;
     eventsFor = center.id;
     const request = ++eventsRequest;
     eventSelect.disabled = true;
-    eventStatus.textContent = '설명회 일정을 불러오는 중입니다.';
+    eventStatus.textContent = '설명회·간담회 일정을 불러오는 중입니다.';
     const events = await fetchUpcomingEvents(await loadClient(), center.id);
     if (request !== eventsRequest) return;
     eventSelect.replaceChildren(
-      new Option(events.length ? '설명회를 선택해 주세요' : '예정된 설명회가 없습니다', ''),
+      new Option(events.length ? '설명회·간담회를 선택해 주세요' : '신청할 수 있는 설명회·간담회가 없습니다', ''),
       ...events.map((e) => new Option(eventLabel(e), e.id)),
     );
     eventSelect.disabled = events.length === 0;
@@ -124,8 +125,8 @@ function init(root: HTMLElement): void {
       pendingEventId = '';
     }
     eventStatus.textContent = events.length
-      ? `${center.name} 및 통합 설명회 ${events.length}건`
-      : '예정된 설명회가 없습니다. 진단 테스트나 상담으로 예약해 주세요.';
+      ? `${center.name} 및 통합 설명회·간담회 ${events.length}건`
+      : '신청할 수 있는 설명회·간담회가 없습니다. 진단 테스트나 상담으로 예약해 주세요.';
   };
 
   // ── 종류별 칸 ──
@@ -186,6 +187,8 @@ function init(root: HTMLElement): void {
     if (sending) return;
     setNotice(notice, '');
     if (submitError) submitError.hidden = true;
+    const reason = form.querySelector<HTMLElement>('[data-submit-reason]');
+    const generic = form.querySelector<HTMLElement>('[data-submit-generic]');
 
     const input: InquiryInput = {
       kind: value(form, 'kind'),
@@ -233,6 +236,17 @@ function init(root: HTMLElement): void {
       showResult(form, result);
     } else {
       console.warn('[BookingForm] 예약 전송 실패:', outcome.error);
+      // 설명회 신청을 DB 가 거절함(마감 · 신청 기간 지남 · 비공개 · 다른 센터, docs/06 "설명회 신청 조건"): 까닭을 알리고 목록을 다시 불러온다
+      const rejected = input.kind === 'event' ? eventRejectText(outcome.error) : null;
+      if (reason) {
+        reason.textContent = rejected ?? '';
+        reason.hidden = !rejected;
+      }
+      if (generic) generic.hidden = Boolean(rejected);
+      if (rejected) {
+        eventsFor = null;
+        void loadEvents();
+      }
       if (submitError) {
         submitError.hidden = false;
         submitError.scrollIntoView({ block: 'center' });
