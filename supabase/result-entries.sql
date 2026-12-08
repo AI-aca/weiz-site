@@ -2,8 +2,8 @@
 -- 글 자동화 9단계 — 합격 실적을 학생별 줄로: 새 표 result_entries · 합계 보기 · 실적 설정
 -- (계획서 2026-12-08 + 원장님 결정 2026-12-08, docs/07 "합격 실적 학생별 줄(result_entries)")
 --
--- ** 운영 DB 미적용. ** 2026-12-08 운영 DB 에서 한 거래로 적용 · 시험 · 되돌림만 했다(supabase/tests/result-entries-test.sql).
---   실제 적용은 소유자 승인 뒤 9A → 9B → 9C 순서로, 묶음마다 이 파일의 begin … commit 한 덩어리씩.
+-- ** 운영 DB 2026-12-08 적용. ** 9A → 9B → 9C 순서로, 묶음마다 이 파일의 begin … commit 한 덩어리씩(표 2 · 보기 1 · 함수 5 · 정책 4, 줄 0).
+--   적용 전에 같은 날 운영 DB 에서 한 거래로 적용 · 시험 · 되돌림으로 확인했다(supabase/tests/result-entries-test.sql).
 --   옛 표 results · results_total · results_guard 지우기(9D)는 이 파일에 없다 — 화면이 새 표로 다 옮겨 배포된 뒤 따로.
 --
 -- 전제: schema.sql 1~13절 + review-flow.sql + event-notice.sql 이 적용된 DB(운영 DB 2026-12-07 상태).

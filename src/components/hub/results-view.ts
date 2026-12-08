@@ -4,11 +4,10 @@
  * 모두 펼친다. 빌드(ResultsPage.astro, set:html)와 브라우저(센터 범위 · 기간 바꾸기 · 새 자료)가 이 함수 하나로 같은 HTML 을 만든다.
  *
  * 가린 이름만 쓴다(src/lib/results.ts 공개 14칸). 글자는 모두 esc 를 거친다(DB 값이 HTML 로 해석되지 않게).
- * 숫자 기준 각주는 RESULTS_FOOTNOTE(src/lib/results.ts) 자리에 큰 합계 바로 아래 한 번 그린다. 지금은 원장님 확정 대기라 빈 값 → 그리지 않는다.
+ * 숫자 아래 각주는 넣지 않는다(소유자 결정 2026-12-08, docs/11 4절). "역대 누적" 표시는 그대로.
  */
 import {
   CATEGORY_INFO,
-  RESULTS_FOOTNOTE,
   RESULTS_PREPARING,
   entryMarks,
   groupEntries,
@@ -132,7 +131,7 @@ export function renderResults(v: ResultsView): string {
     groups.length > 1
       ? `<nav class="res-jump" aria-label="구분 바로가기"><ul>${groups.map((c) => `<li><a href="#res-${c.code}">${esc(CATEGORY_INFO[c.code].short)}</a></li>`).join('')}</ul></nav>`
       : '';
-  return `<div class="res-top">${bar}<h2 class="sr-only">${esc(`${current.long} 구분별 합계`)}</h2><dl class="res-tot" data-res-totals>${totals}</dl>${RESULTS_FOOTNOTE ? `<p class="res-note">${esc(RESULTS_FOOTNOTE)}</p>` : ''}</div>${legend}${jump}${groups.map(category).join('')}`;
+  return `<div class="res-top">${bar}<h2 class="sr-only">${esc(`${current.long} 구분별 합계`)}</h2><dl class="res-tot" data-res-totals>${totals}</dl></div>${legend}${jump}${groups.map(category).join('')}`;
 }
 
 /** 자료가 같은지 비교할 열쇠(줄 순서와 무관) */

@@ -416,12 +416,6 @@ export function groupsHaveMarks(groups: readonly CategoryGroup[]): boolean {
 /** 표가 없거나(운영 DB 적용 전) 읽지 못했을 때 화면 글자 */
 export const RESULTS_PREPARING = '준비 중입니다';
 
-/**
- * 실적 숫자 기준 각주(docs/11 4절: 집계 연도 · 기준 · 대상). 문구는 원장님 확정 대기라 빈 값이다.
- * 화면(숫자판 · 큰 합계 바로 아래 한 곳)은 빈 값이면 아무것도 그리지 않는다. 확정되면 이 값만 채운다.
- */
-export const RESULTS_FOOTNOTE = '' as string;
-
 export type ResultsFail = 'unconfigured' | 'missing' | 'error';
 export type ResultsLoad<T> = { ok: true; data: T } | { ok: false; reason: ResultsFail };
 

@@ -3,7 +3,7 @@
 전체 SQL: `supabase/schema.sql` (Supabase SQL Editor에서 한 번에 실행)
 글 표만: `supabase/posts.sql` (schema.sql 12절과 같은 내용. **확인 흐름 적용 뒤에는 다시 실행하지 않는다** — 방문자 칸 제한이 풀린다)
 확인 흐름 1단계: `supabase/review-flow.sql` (schema.sql 13절과 같은 내용, 운영 DB 적용됨 2026-12-06) · 시험 `supabase/tests/review-flow-test.sql`
-합격 실적 학생별 줄(9단계, **운영 DB 미적용**): `supabase/result-entries.sql` · 시험 `supabase/tests/result-entries-test.sql` (아래 "합격 실적 학생별 줄" 절)
+합격 실적 학생별 줄(9단계, **운영 DB 2026-12-08 적용**): `supabase/result-entries.sql` · 시험 `supabase/tests/result-entries-test.sql` (아래 "합격 실적 학생별 줄" 절)
 AI 글쓰기 기록 · 상한(7단계, **운영 DB 2026-12-08 적용**): `supabase/ai-write.sql` · 시험 `supabase/tests/ai-write-test.sql` (아래 "AI 글쓰기 기록 · 상한" 절). 서버 함수 `supabase/functions/ai-write`(**미배포**, 아래 "AI 글쓰기 서버 함수 ai-write" 절)
 개발용 샘플: `supabase/seed-sample.sql` (**운영 DB에 넣지 말 것**)
 
@@ -25,9 +25,9 @@ AI 글쓰기 기록 · 상한(7단계, **운영 DB 2026-12-08 적용**): `supaba
 | `reviews` | (2026-11-30 이후 사용하지 않음) 후기 | 읽기 | 자기 센터 CRUD | 전체 |
 | `results` | 합격 실적 (센터·연도·카테고리·인원) | 읽기(공개분) | 자기 센터: 숨긴 줄만 넣기·고치기, 공개 줄은 숨기기만 | 전체 + **공개** |
 | `results_total` (뷰) | 연도·카테고리별 5개 센터 합계 | 읽기 | 읽기 | 읽기 |
-| `result_entries` (**운영 DB 미적용**) | 합격 실적 학생별 줄(한 합격 = 한 줄, 보일 센터 여러 개). 아래 "합격 실적 학생별 줄" 절 | 공개 줄의 공개용 14칸만(실명 ✕) | 자기 센터(`center_id`): 숨긴 줄만 넣기·고치기, 공개 줄은 숨기기만, 실명은 함수로 | 전체 + **공개** + 보일 센터 + 지우기 |
-| `result_entry_totals` (뷰, **미적용**) | 공개 줄 수(통합 `all` · 센터별) | 읽기 | 읽기 | 읽기 |
-| `result_settings` (**미적용**) | 실적 학년도 보기 설정(통합 · 센터별) | 읽기 | 읽기 | 전체 |
+| `result_entries` (**2026-12-08 적용**) | 합격 실적 학생별 줄(한 합격 = 한 줄, 보일 센터 여러 개). 아래 "합격 실적 학생별 줄" 절 | 공개 줄의 공개용 14칸만(실명 ✕) | 자기 센터(`center_id`): 숨긴 줄만 넣기·고치기, 공개 줄은 숨기기만, 실명은 함수로 | 전체 + **공개** + 보일 센터 + 지우기 |
+| `result_entry_totals` (뷰, **2026-12-08 적용**) | 공개 줄 수(통합 `all` · 센터별) | 읽기 | 읽기 | 읽기 |
+| `result_settings` (**2026-12-08 적용**) | 실적 학년도 보기 설정(통합 · 센터별) | 읽기 | 읽기 | 전체 |
 | `ai_runs` (**2026-12-08 적용**) | AI 글쓰기 기록(부를 때마다 한 줄, **누구도 지우지 못함**). 아래 "AI 글쓰기 기록 · 상한" 절 | ✕ | 자기 센터 줄 읽기만 | 전체 읽기만 |
 | `ai_limits` (**2026-12-08 적용**) | AI 사용 횟수 상한(한 줄) · 켜기 스위치 | ✕ | 읽기 | 읽기 + 숫자 · 켜기 고치기 |
 
@@ -270,9 +270,9 @@ supabase.from('posts').update({ status: 'pending' }).eq('id', 123);
 - 방문자 코드에서 `from('events').select('*')`·칸 없는 `select()` 금지 — `npm run check` 규칙 `events-select-star`(관리자 코드 `src/{lib,components,pages}/admin/` 제외).
 - 운영 DB 확인(2026-12-07, anon key Data API): 공개 칸 조회 200, `reviewed_by` 조회 401(42501), `select=*` 401(42501), 없는 일정 번호로 설명회 신청 401(42501 "신청할 수 없는 설명회입니다."), 방문자 함수 호출 401. 지금 방문자 코드의 조회 모양(hub `EVENT_COLUMNS`, 예약 화면 `id,title,event_at,center_id`) 200.
 
-## 합격 실적 학생별 줄(result_entries) — 글 자동화 9단계 (원장님 결정 2026-12-08) · **운영 DB 미적용**
+## 합격 실적 학생별 줄(result_entries) — 글 자동화 9단계 (원장님 결정 2026-12-08) · **운영 DB 2026-12-08 적용**
 
-`supabase/result-entries.sql`(묶음 9A 표 · 9B 권한 · 9C 합계 보기와 설정). **운영 DB 에 적용하지 않았다.** 2026-12-08 운영 DB 한 거래 안에서 적용 · 시험 · 되돌림만 했다(`supabase/tests/result-entries-test.sql` 143건 일치, rollback). 되돌린 뒤 읽기 조회로 public 표 · 함수 · 정책 · 트리거 · 제약 수, 표 권한 목록, 새 표 · 보기 · 함수 · 정책 · 시험 계정 0 을 확인했다. 옛 `results` · `results_total` 은 그대로 있고(9D 지우기는 화면이 새 표로 옮겨 배포된 뒤 따로), 지금 화면은 아직 옛 표를 읽는다. 실제 적용: 소유자 승인 뒤 9A → 9B → 9C 를 묶음마다 한 거래로. 되돌리기는 각 묶음 끝 주석 SQL 을 역순(9C → 9B → 9A).
+`supabase/result-entries.sql`(묶음 9A 표 · 9B 권한 · 9C 합계 보기와 설정). **2026-12-08 운영 DB 에 9A → 9B → 9C 를 적용했다**(표 2 · 보기 1 · 함수 5 · 정책 4, 줄 0). 적용 전에 같은 날 운영 DB 한 거래 안에서 적용 · 시험 · 되돌림으로 확인했다(`supabase/tests/result-entries-test.sql` 143건 일치, rollback). 옛 `results` · `results_total` 은 그대로 있다(9D 지우기는 화면이 새 표로 옮겨 배포된 뒤 따로). 방문자 화면(통합 메인 · `/results/` · 센터 페이지)은 새 표를 읽는다. 되돌리기는 각 묶음 끝 주석 SQL 을 역순(9C → 9B → 9A).
 
 ### result_entries 칸
 
