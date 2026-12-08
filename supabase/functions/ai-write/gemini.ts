@@ -1,0 +1,167 @@
+/**
+ * 제미나이 generateContent 부르기 · 응답 해석(계획서 1-B). SDK 없이 REST fetch. 순수 모듈(fetch · 시계 · 쉬기를 받아 씀 — 시험은 가짜).
+ *
+ * - 시간: 전체 AI_DEADLINE_MS(110초). 시도마다 남은 시간으로 AbortController 를 건다. 넘으면 reason timeout.
+ * - 다시 시도: 같은 모델로 한 번만. 429(quota_exceeded 가 아닐 때) · 500 · 503 이고 남은 시간이 RETRY_MIN_LEFT_MS 이상일 때.
+ *   400 · 401 · 402 · 403 · 404 · 504 · 차단 · 모양 오류는 다시 하지 않는다. **실패해도 다른(낮은) 모델로 바꾸지 않는다.**
+ * - 키는 x-goog-api-key 머리글에만 싣는다. 키 · 오류 메시지 글을 기록 · 응답에 넣지 않는다.
+ */
+import { AI_DEADLINE_MS, RETRY_MIN_LEFT_MS, RETRY_WAIT_MS } from './config.ts';
+import { BLOCK_FINISH, geminiFailure, type Failure } from './errors.ts';
+
+export type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{
+  status: number;
+  text(): Promise<string>;
+}>;
+
+export interface Usage {
+  prompt: number | null;
+  output: number | null;
+  thought: number | null;
+}
+
+export interface AiDraftParts {
+  title: string;
+  summary: string;
+  paragraphs: string[];
+}
+
+export type GeminiResult =
+  | { ok: true; draft: AiDraftParts; status: number; usage: Usage; attempts: number }
+  | { ok: false; failure: Failure; status: number | null; usage: Usage | null; attempts: number };
+
+const NO_USAGE: Usage = { prompt: null, output: null, thought: null };
+
+function count(v: unknown): number | null {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null;
+}
+
+/** usageMetadata(문서: promptTokenCount · candidatesTokenCount · thoughtsTokenCount) */
+export function readUsage(json: unknown): Usage {
+  const u = (json as { usageMetadata?: Record<string, unknown> } | null)?.usageMetadata;
+  if (!u || typeof u !== 'object') return { ...NO_USAGE };
+  return { prompt: count(u.promptTokenCount), output: count(u.candidatesTokenCount), thought: count(u.thoughtsTokenCount) };
+}
+
+type Parsed = { ok: true; draft: AiDraftParts } | { ok: false; failure: Failure };
+
+const word = (v: unknown) => (typeof v === 'string' && /^[A-Z_]{1,40}$/.test(v) ? v : '');
+
+/**
+ * 200 응답 본문 해석. 차단(promptFeedback.blockReason · finishReason SAFETY 등) → blocked,
+ * 끝 이유가 STOP 이 아님 · 글 없음 · JSON 아님 · 모양 다름 → error. 생각 요약(thought: true) 조각은 읽지 않는다.
+ */
+export function parseGeminiOk(json: unknown): Parsed {
+  const root = (json ?? {}) as {
+    promptFeedback?: { blockReason?: unknown };
+    candidates?: { finishReason?: unknown; content?: { parts?: { text?: unknown; thought?: unknown }[] } }[];
+  };
+  const block = word(root.promptFeedback?.blockReason);
+  if (block) return { ok: false, failure: { reason: 'blocked', code: `prompt_${block.toLowerCase()}` } };
+
+  const cand = Array.isArray(root.candidates) ? root.candidates[0] : undefined;
+  if (!cand) return { ok: false, failure: { reason: 'error', code: 'no_candidate' } };
+  const finish = word(cand.finishReason);
+  if ((BLOCK_FINISH as readonly string[]).includes(finish)) return { ok: false, failure: { reason: 'blocked', code: `finish_${finish.toLowerCase()}` } };
+  if (finish && finish !== 'STOP') return { ok: false, failure: { reason: 'error', code: `finish_${finish.toLowerCase()}` } };
+
+  const parts = Array.isArray(cand.content?.parts) ? cand.content.parts : [];
+  const text = parts
+    .filter((p) => p && p.thought !== true && typeof p.text === 'string')
+    .map((p) => p.text as string)
+    .join('');
+  if (!text.trim()) return { ok: false, failure: { reason: 'error', code: 'empty_output' } };
+
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { ok: false, failure: { reason: 'error', code: 'bad_output_json' } };
+  }
+  const d = data as { title?: unknown; summary?: unknown; paragraphs?: unknown };
+  if (
+    !d ||
+    typeof d !== 'object' ||
+    typeof d.title !== 'string' ||
+    typeof d.summary !== 'string' ||
+    !Array.isArray(d.paragraphs) ||
+    d.paragraphs.length === 0 ||
+    !d.paragraphs.every((p) => typeof p === 'string')
+  ) {
+    return { ok: false, failure: { reason: 'error', code: 'bad_output_shape' } };
+  }
+  return { ok: true, draft: { title: d.title, summary: d.summary, paragraphs: d.paragraphs as string[] } };
+}
+
+export interface CallOptions {
+  fetch: FetchLike;
+  url: string;
+  /** live 에서만. fake 는 빈 글 */
+  apiKey: string;
+  body: Record<string, unknown>;
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+  /** 시험용(기본 AI_DEADLINE_MS) */
+  deadlineMs?: number;
+}
+
+function isAbort(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { name?: string }).name === 'AbortError';
+}
+
+/** 한 번 부르고(필요하면 같은 모델로 한 번 더) 결과를 돌려준다. 던지지 않는다. */
+export async function callGemini(o: CallOptions): Promise<GeminiResult> {
+  const start = o.now();
+  const deadline = start + (o.deadlineMs ?? AI_DEADLINE_MS);
+  const payload = JSON.stringify(o.body);
+  let attempts = 0;
+
+  for (;;) {
+    attempts += 1;
+    const left = deadline - o.now();
+    if (left <= 0) return { ok: false, failure: { reason: 'timeout', code: 'deadline' }, status: null, usage: null, attempts };
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), left);
+    let status: number;
+    let raw: string;
+    try {
+      const res = await o.fetch(o.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': o.apiKey },
+        body: payload,
+        signal: ctrl.signal,
+      });
+      status = res.status;
+      raw = await res.text();
+    } catch (err) {
+      clearTimeout(timer);
+      if (isAbort(err) || ctrl.signal.aborted) return { ok: false, failure: { reason: 'timeout', code: 'abort' }, status: null, usage: null, attempts };
+      return { ok: false, failure: { reason: 'error', code: 'network' }, status: null, usage: null, attempts };
+    }
+    clearTimeout(timer);
+
+    let json: unknown = null;
+    try {
+      json = raw ? JSON.parse(raw) : null;
+    } catch {
+      json = null;
+    }
+
+    if (status === 200) {
+      const usage = readUsage(json);
+      if (json === null) return { ok: false, failure: { reason: 'error', code: 'bad_response_json' }, status, usage, attempts };
+      const parsed = parseGeminiOk(json);
+      if (parsed.ok) return { ok: true, draft: parsed.draft, status, usage, attempts };
+      return { ok: false, failure: parsed.failure, status, usage, attempts };
+    }
+
+    const f = geminiFailure(status, json);
+    const failure: Failure = { reason: f.reason, code: f.code };
+    if (f.retry && attempts === 1 && deadline - o.now() >= RETRY_MIN_LEFT_MS + RETRY_WAIT_MS) {
+      await o.sleep(RETRY_WAIT_MS);
+      continue;
+    }
+    return { ok: false, failure, status, usage: json ? readUsage(json) : null, attempts };
+  }
+}
