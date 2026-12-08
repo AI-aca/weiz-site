@@ -46,13 +46,13 @@
 | T1 통합 메인 | `src/pages/index.astro`, `src/components/hub/**`, `src/pages/results/**`, `src/pages/events/**`, `src/pages/admission/**`, `src/pages/notices/**`, `src/pages/rss.xml.ts` |
 | T2 센터 페이지 | `src/pages/[center]/**`, `src/components/center/**`, `src/data/roadmap.json`(docs/05) |
 | T3 예약 폼 | `src/components/forms/**`, `src/lib/booking.ts`, `src/pages/reserve/**`, `src/pages/privacy/**` |
-| T4 관리자 | `src/pages/admin/**`, `src/components/admin/**`, `src/lib/admin/**`, `supabase/storage-policies.sql`, `supabase/functions/invite-admin/**`, `docs/07`(docs/13 T4) |
+| T4 관리자 | `src/pages/admin/**`, `src/components/admin/**`, `src/lib/admin/**`, `supabase/storage-policies.sql`, `supabase/functions/invite-admin/**`, `supabase/functions/ai-write/**`, `supabase/functions/_shared/**`(src/lib 복사본 — `node scripts/sync-shared.mjs`), `supabase/ai-write.sql`, `docs/07`(docs/13 T4) |
 | T5 SEO | `src/components/seo/**`, `public/robots.txt`, `astro.config.*`의 sitemap 설정 |
 | T6 모션 | `src/lib/motion.ts`, 각 섹션에 `data-motion` 속성 추가만 |
 | T7 QA | `QA-REPORT.md`. 수정은 이슈로 보고, 직접 수정은 담당 작업 폴더 범위 안에서 |
 | 모든 작업 | `verify/routes.json`(검사 대상 경로·섹션 id 추가), `verify/fake-data.mjs`(시험용 [가짜] 글·센터) |
 
-- 공용 파일(`src/layouts/**`, `src/components/common/**`, `src/styles/**`, `src/lib/supabase.ts`, `src/lib/centers.ts`, `src/lib/site.ts`, `package.json`, 그리고 글 공용 코드 `src/lib/posts.ts`·`posts-build.ts`·`posts-data.ts`·`post-body.ts`·`post-template.ts`(글 틀 등록부·틀 공통 그리기)·`post-newsletter.ts`(소식지 틀)·`holidays.ts`·`src/data/holidays.json`(공휴일 자료)·`text-guard.ts`(보이지 않는 글자 검사)·`src/components/posts/**`)은 **T0 이후 수정하지 않는다.** 꼭 필요하면 PR 설명에 `## 공용 파일 변경 이유` 절을 쓰고 별도 커밋으로 분리한다.
+- 공용 파일(`src/layouts/**`, `src/components/common/**`, `src/styles/**`, `src/lib/supabase.ts`, `src/lib/centers.ts`, `src/lib/site.ts`, `package.json`, 그리고 글 공용 코드 `src/lib/posts.ts`·`posts-build.ts`·`posts-data.ts`·`post-body.ts`·`post-template.ts`(글 틀 등록부·틀 공통 그리기)·`post-newsletter.ts`(소식지 틀)·`holidays.ts`·`src/data/holidays.json`(공휴일 자료)·`text-guard.ts`(보이지 않는 글자 검사)·`ai-guard.ts`(AI 문장 검사 · 가리기, 서버 함수가 `supabase/functions/_shared` 복사본으로 씀)·`src/components/posts/**`)은 **T0 이후 수정하지 않는다.** 꼭 필요하면 PR 설명에 `## 공용 파일 변경 이유` 절을 쓰고 별도 커밋으로 분리한다.
 - 영역끼리 import 하지 않는다: `components/hub` · `center` · `forms` · `admin` 은 서로 기대지 않고 공용(`components/common`, `components/posts`, `lib`)만 쓴다. `components/posts`(글 카드·목록·글 페이지 틀)는 영역에 기대지 않는다. 예외로 페이지·hub·center 는 `components/forms/` **바로 아래 파일**(공개 컴포넌트, 예: `BookingForm.astro`)을 import 할 수 있다. forms 의 하위 폴더는 forms 내부용이다. (검사됨)
 - 브랜치 이름의 마지막 부분을 `t1-…` ~ `t7-…`로 시작하면(예: `AI-aca/t2-center`) CI가 위 표 밖 파일 변경을 실패 처리한다. 표는 `scripts/check/ownership.mjs`(자가 시험 포함)와 같이 고친다.
 

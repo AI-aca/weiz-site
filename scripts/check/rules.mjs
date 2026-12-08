@@ -5,6 +5,7 @@
  */
 import path from 'node:path';
 import { BANNED_PHRASES } from '../../src/lib/content-rules.ts';
+import { PROMPT_MARKER } from '../../supabase/functions/_shared/prompt-marker.ts';
 
 /** @typedef {{ line: number, message: string }} Finding */
 /** @typedef {{ id: string, scope: 'src' | 'both', applies: (file: string) => boolean, check: (file: string, text: string) => Finding[] }} Rule */
@@ -329,6 +330,24 @@ export const rules = [
         findings.push({
           line: lineOf(text, m.index),
           message: `방문자 코드에서 ${m[2]} 를 칸 지정 없이(select("*") 또는 select()) 읽습니다. 방문자는 공개 칸만 읽을 수 있어(supabase/result-entries.sql 9B · 9C) 권한 오류(42501)로 실적이 안 보입니다. src/lib/results.ts 의 ENTRY_PUBLIC_COLUMNS · SETTINGS_PUBLIC_COLUMNS 로 읽으세요.`,
+        });
+      }
+      return findings;
+    },
+  },
+  {
+    // 글 자동화 7단계(계획서 1-I): AI 글쓰기 프롬프트는 서버 함수(supabase/functions/ai-write)에만 있어야 한다.
+    // 프롬프트 첫 줄의 표시 글자(supabase/functions/_shared/prompt-marker.ts)가 화면 코드 · 빌드 결과에 나오면 프롬프트가 브라우저에 실린 것이다.
+    id: 'ai-prompt-marker',
+    scope: 'both',
+    applies: (f) => (/^(src|public)\//.test(f) && TEXT_EXT.test(f)) || (f.startsWith('dist/') && /\.(html|js|mjs|css|json|txt|xml|map)$/.test(f)),
+    check(_file, text) {
+      const findings = [];
+      for (let at = text.indexOf(PROMPT_MARKER); at >= 0; at = text.indexOf(PROMPT_MARKER, at + PROMPT_MARKER.length)) {
+        findings.push({
+          line: lineOf(text, at),
+          message:
+            'AI 글쓰기 프롬프트 표시 글자(supabase/functions/_shared/prompt-marker.ts 의 PROMPT_MARKER)가 있습니다. 프롬프트가 화면 코드나 빌드 결과(브라우저가 받는 파일)에 실렸습니다. 프롬프트는 서버 함수 supabase/functions/ai-write 에만 두고, 화면 코드(src)는 그 폴더와 _shared/prompt-marker.ts 를 import 하지 마세요(계획서 1-I). 표시 글자를 지워서 피하지 마세요.',
         });
       }
       return findings;
