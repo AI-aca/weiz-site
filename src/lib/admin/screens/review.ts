@@ -285,8 +285,9 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     side.append(h('section', { class: 'adm-section', 'aria-labelledby': 'adm-src-h', 'data-review-source': '' }, h('h2', { id: 'adm-src-h', class: 'adm-h2' }, '운영실이 넣은 원본'), dl));
   }
 
-  // 버튼: 글·일정은 2단계-가 전이표(원장님 × 확인 대기 = 돌려보내기 · 고쳐서 공개 · 공개). 실적은 고쳐서 공개 · 공개.
-  const actions: PostAction[] = part === 'result' ? ['fix-publish', 'publish'] : postPlan('owner', row, part === 'event' ? EVENT_TEXT : undefined).actions;
+  // 버튼: 글·일정은 2단계-가 전이표(원장님 × 확인 대기 = 돌려보내기 · 고쳐서 공개 · 공개). 옛 실적 표(results)는 공개만 —
+  // /admin/results/ 는 9단계 학생별 줄(result_entries) 화면으로 바뀌어 옛 줄을 고치는 화면이 없다(옛 표는 9D 에서 지운다).
+  const actions: PostAction[] = part === 'result' ? ['publish'] : postPlan('owner', row, part === 'event' ? EVENT_TEXT : undefined).actions;
   let reasonInput: HTMLInputElement | null = null;
   let fold: HTMLDetailsElement | null = null;
   if (actions.includes('return')) {

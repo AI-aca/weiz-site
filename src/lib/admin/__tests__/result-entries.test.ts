@@ -25,6 +25,7 @@ import {
   updateEntry,
   type EntryInput,
 } from '../result-entries.ts';
+import { PASTE_MAX, YEARLESS_TEXT, entryKey, inputKey, parseCategory, parseGrade, parsePaste, parseYear } from '../result-paste.ts';
 import * as fakeRules from '../../../../verify/fake-results.mjs';
 import * as fakeData from '../../../../verify/fake-data.mjs';
 
@@ -144,4 +145,89 @@ test('오류 문구', () => {
   assert.equal(entryErrorText({ code: '428C9', message: 'x' }), '가린 이름은 저장할 때 자동으로 만듭니다. 이름 칸만 고치세요.');
   assert.equal(entryErrorText({ code: '42501', message: 'permission denied for table result_entries' }).startsWith('권한이 없습니다'), true);
   assert.equal(entryErrorText({ code: 'PGRST205', message: 'x' }), '합격 실적 표가 아직 서버에 없습니다(적용 전). 저장하지 않았습니다.');
+});
+
+// ── 여러 줄 붙여넣기 해석(result-paste.ts) ─────────────────
+
+const CENTERS = ['songdo', 'cheongna', 'baegot', 'gimpo', 'sanbon'];
+
+test('붙여넣기 칸 해석: 구분 · 학년도 · 학년', () => {
+  assert.equal(parseCategory('영재학교'), 'gifted_school');
+  assert.equal(parseCategory(' 자사고 · 외고 · 국제고 '), 'elite_hs');
+  assert.equal(parseCategory('자사·외·국제고'), 'elite_hs');
+  assert.equal(parseCategory('science_hs'), 'science_hs');
+  assert.equal(parseCategory('과학고등학교'), null, '정식 이름 아닌 글자는 모른다고 알린다');
+  assert.deepEqual(parseYear('2027'), { ok: true, school_year: 2027, year_before: false });
+  assert.deepEqual(parseYear('2027학년도'), { ok: true, school_year: 2027, year_before: false });
+  assert.deepEqual(parseYear('2019 이전'), { ok: true, school_year: 2019, year_before: true });
+  assert.deepEqual(parseYear(''), { ok: true, school_year: null, year_before: false });
+  assert.deepEqual(parseYear('없음'), { ok: true, school_year: null, year_before: false });
+  assert.deepEqual(parseYear('27'), { ok: false });
+  assert.equal(parseGrade('3'), 3);
+  assert.equal(parseGrade('중2'), 2);
+  assert.equal(parseGrade(''), null);
+  assert.ok(Number.isNaN(parseGrade('7')));
+});
+
+test('붙여넣기: 엑셀 줄(탭) → 입력 값 · 칸 이름 줄 건너뜀 · 출신 학교 끝 학년 나눔 · 표시 우/조', () => {
+  const text = [
+    '학년도\t구분\t합격 학교\t세부\t이름\t출신 학교\t학년\t표시',
+    '2027\t영재학교\t[가짜] 가람영재학교\t\t가짜하나\t[가짜]가람중3\t\t우조',
+    '',
+    '2019 이전\t과학고\t[가짜] 다온과학고\t\t가짜둘\t[가짜]다온중\t2\t',
+    '\t경시대회\t[가짜] 누리수학경시대회\t[가짜] 금상\t가짜셋\t\t\t',
+  ].join('\r\n');
+  const { rows, tooMany } = parsePaste(text, 'songdo', CENTERS);
+  assert.equal(tooMany, null);
+  assert.deepEqual(rows.map((r) => r.line), [2, 4, 5]);
+  assert.deepEqual(rows.map((r) => r.problems), [[], [], []]);
+  const [a, b, c] = rows.map((r) => r.input);
+  assert.deepEqual(
+    { ...a },
+    {
+      center_id: 'songdo', center_ids: ['songdo'], category: 'gifted_school', institution: '[가짜] 가람영재학교', detail: null, school_year: 2027, year_before: false,
+      student_name: '가짜하나', origin_school: '[가짜]가람중', origin_grade: 3, is_priority: true, is_early: true, is_visible: false,
+    },
+  );
+  assert.deepEqual([b.school_year, b.year_before, b.origin_grade, b.is_priority], [2019, true, 2, false]);
+  assert.deepEqual([c.category, c.school_year, c.detail, c.origin_school], ['contest', null, '[가짜] 금상', null]);
+});
+
+test('붙여넣기: 문제 줄 표시(구분 · 학년도 · 이름 · 연도 없음 규칙 · 칸 수) — 실명은 문구에 없음', () => {
+  const text = [
+    '2027\t모르는구분\t[가짜] 학교\t\t가짜넷\t\t\t',
+    '27\t과학고\t[가짜] 학교\t\t가짜다섯\t\t\t',
+    '2027\t과학고\t\t\t\t\t\t',
+    '\t과학고\t[가짜] 학교\t\t가짜여섯\t\t\t',
+    '2027\t과학고\t[가짜] 학교\t\t가짜일곱\t\t9\t',
+    '2027\t과학고\t[가짜] 학교\t\t가짜여덟\t\t\t\t남는칸',
+  ].join('\n');
+  const { rows } = parsePaste(text, 'songdo', CENTERS);
+  assert.equal(rows.length, 6);
+  assert.match(rows[0].problems.join(' '), /구분을 알 수 없습니다/);
+  assert.match(rows[1].problems.join(' '), /학년도는 2027/);
+  assert.deepEqual(rows[2].problems, ['합격 학교 · 기관 · 대회 이름은 1~60자입니다.', '이름은 1~20자이고 줄바꿈 · 탭을 넣을 수 없습니다.']);
+  assert.deepEqual(rows[3].problems, [YEARLESS_TEXT]);
+  assert.match(rows[4].problems.join(' '), /학년은 1~6/);
+  assert.match(rows[5].problems.join(' '), /칸이 9개입니다/);
+  for (const r of rows) for (const p of r.problems) assert.ok(!/가짜[넷다여일]/.test(p), `문제 문구에 실명: ${p}`);
+});
+
+test(`붙여넣기: ${PASTE_MAX}줄 넘으면 나눠 넣으라고 알림 · 쉼표 칸도 읽음`, () => {
+  const line = '2027\t과학고\t[가짜] 학교\t\t가짜\t\t\t';
+  assert.deepEqual(parsePaste(Array(PASTE_MAX + 1).fill(line).join('\n'), 'songdo').rows, []);
+  assert.equal(parsePaste(Array(PASTE_MAX + 1).fill(line).join('\n'), 'songdo').tooMany, PASTE_MAX + 1);
+  assert.equal(parsePaste(Array(PASTE_MAX).fill(line).join('\n'), 'songdo').rows.length, PASTE_MAX);
+  const csv = parsePaste('2026,영재교육원,[가짜] 사랑대 과학영재교육원,[가짜] 중등 수학,가짜열셋,[가짜]사랑초,6,', 'songdo', CENTERS).rows[0];
+  assert.deepEqual([csv.problems, csv.input.category, csv.input.origin_grade], [[], 'gifted_center', 6]);
+});
+
+test('같은 줄 열쇠: 저장된 줄(가린 이름)과 넣을 값(실명 → 미리보기 가림)이 같은 열쇠', () => {
+  const saved = FAKE_RESULT_ENTRIES[0] as Record<string, unknown> & { masked_name: string; category: string; institution: string };
+  const input: EntryInput = {
+    center_id: 'cheongna', center_ids: ['cheongna'], category: 'gifted_school', institution: ' [가짜] 가람영재학교 ', school_year: 2027, year_before: false,
+    student_name: '가짜하나', origin_school: '[가짜]가람중', origin_grade: 3,
+  };
+  assert.equal(inputKey(input), entryKey(saved));
+  assert.notEqual(inputKey({ ...input, origin_grade: 2 }), entryKey(saved));
 });

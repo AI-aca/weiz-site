@@ -13,6 +13,7 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 import { CENTERS, MANAGER, OWNER, ROOT, api, checkScreen, fakeSession, mock, startPreview, supabaseRef } from './mock.mjs';
 import { eventScenarios } from './event.e2e.mjs';
+import { resultScenarios } from './results.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
 const PORT = Number(process.env.ADMIN_MOCK_PORT ?? 4405);
@@ -602,24 +603,6 @@ async function main() {
       assert.deepEqual(log2.filter((l) => l.method === 'PATCH').pop().body, { status: 'draft', return_reason: '[가짜] 장소를 적어 주세요' });
     });
 
-    await scenario('합격 실적 확인 흐름(원장님): 숨긴 줄 [공개] → is_visible=true, 공개 줄 [내리기] → false', async () => {
-      const page = await newPage(360);
-      const rows = [
-        { id: 'res-a', center_id: 'songdo', year: 2026, category: '과학고', school: null, count: 1, is_visible: false, created_at: '2026-11-01T00:00:00Z' },
-        { id: 'res-b', center_id: 'songdo', year: 2026, category: '영재학교', school: null, count: 2, is_visible: true, created_at: '2026-11-01T00:00:00Z' },
-      ];
-      const log = await mock(page, ref, { admin: OWNER, tables: { results: rows } });
-      await page.goto(`${BASE}/admin/results/`);
-      await page.locator('[data-row-id="res-a"]').getByRole('button', { name: '공개' }).click();
-      await page.getByText('공개했습니다.', { exact: false }).waitFor();
-      const on = log.filter((l) => l.method === 'PATCH').pop();
-      assert.deepEqual(on.body, { is_visible: true });
-      assert.ok(on.search.includes('is_visible=eq.false'), on.search);
-      await page.locator('[data-row-id="res-b"]').getByRole('button', { name: '내리기' }).click();
-      await page.getByText('내렸습니다.', { exact: false }).waitFor();
-      assert.deepEqual(log.filter((l) => l.method === 'PATCH').pop().body, { is_visible: false });
-    });
-
     // ── 동시에 고치기(설명회 · 실적): 읽은 뒤 다른 곳에서 값이 바뀌면 덮어쓰지 않고 알림(본문만 바뀐 경우 · 긴 본문 포함) ──
     const CONFLICT = '다른 곳에서 먼저 바뀌었습니다. 덮어쓰지 않았습니다. 다시 열어 확인하세요.';
     const evRow = (extra = {}) => ({ id: 'ev-c', center_id: 'songdo', title: '[가짜] 동시 일정', event_at: '2099-05-01T05:00:00Z', location: '[가짜] 2층', capacity: 10, body: '[가짜] 처음 내용', is_visible: false, status: 'draft', published_at: null, requested_at: null, reviewed_at: null, return_reason: null, ...extra });
@@ -670,22 +653,6 @@ async function main() {
       assert.ok(!patch.search.includes('body='), '긴 본문이 주소에 들어갔습니다');
       assert.ok(patch.search.includes('location=eq.'), patch.search);
       assert.equal(rows[0].title, '[가짜] 내가 고친 제목');
-    });
-
-    await scenario('동시에 고치기 실적: 숨긴 줄을 연 사이 인원이 바뀌면 덮어쓰지 않고 알림', async () => {
-      const page = await newPage(360);
-      const rows = [{ id: 'res-c', center_id: 'songdo', year: 2026, category: '과학고', school: null, count: 2, is_visible: false, created_at: '2026-11-01T00:00:00Z' }];
-      const log = await mock(page, ref, { admin: MANAGER, tables: { results: rows } });
-      await page.goto(`${BASE}/admin/results/`);
-      await page.locator('[data-row-id="res-c"]').getByRole('button', { name: '수정' }).click();
-      const dialog = page.locator('dialog[open]');
-      await dialog.getByLabel('카테고리').fill('영재학교');
-      rows[0].count = 4;
-      await dialog.getByRole('button', { name: '저장' }).click();
-      await dialog.getByText(CONFLICT).waitFor();
-      assert.equal(rows[0].category, '과학고', '덮어썼습니다');
-      assert.equal(rows[0].count, 4);
-      assert.ok(log.filter((l) => l.method === 'PATCH').pop().search.includes('count=eq.2'));
     });
 
     await scenario('원장님 글: 공개 글 [내리기](상태만) · [고쳐서 공개](확인 기록 칸 없음) · [지우기]', async () => {
@@ -878,74 +845,6 @@ async function main() {
       // 통합 일정의 [마감] · 신청 수는 원장님에게 보인다(운영실은 통합 일정을 바꿀 수 없다 — RLS)
       assert.equal(await page.locator('.adm-card').first().locator('[data-row-action="close"]').count(), 1);
       assert.equal(await page.getByRole('button', { name: '새 설명회' }).count(), 0);
-    });
-
-    for (const width of [390, 1440]) {
-      await scenario(`합격 실적 관리 ${width}px: 본사 실적 금지 안내 · 자기 센터 목록 · 1명 이상 검사 · 숨긴 채 저장 · 공개 줄은 내리기만 · 숨긴 줄 지우기(확인창)`, async () => {
-        const page = await newPage(width);
-        const rows = [
-          { id: 'res-1', center_id: 'songdo', year: 2026, category: '과학고', school: '[가짜] 경기과학고', count: 5, is_visible: true, created_at: '2026-11-01T00:00:00Z' },
-          { id: 'res-2', center_id: 'songdo', year: 2025, category: '영재학교', school: null, count: 2, is_visible: false, created_at: '2026-11-01T00:00:00Z' },
-        ];
-        const log = await mock(page, ref, { admin: MANAGER, tables: { results: rows } });
-        await page.goto(`${BASE}/admin/results/`);
-        await page.getByText('2026 · 과학고').waitFor();
-        assert.match(await page.locator('.adm-intro').textContent(), /본사 실적 입력 금지/);
-        const list = log.find((l) => l.method === 'GET' && l.table === 'results');
-        assert.ok(list.search.includes('center_id=eq.songdo'), '실적 목록에 송도 필터가 없습니다');
-        assert.ok(list.search.includes('order=year.desc.nullslast,category.asc.nullslast,created_at.desc.nullslast'), `실적 목록 정렬: ${list.search}`);
-        assert.deepEqual(await page.locator('.adm-card').first().locator('.adm-badge').allTextContents(), ['공개', '5명']);
-        assert.match(await page.locator('.adm-card').first().textContent(), /\[가짜\] 경기과학고/);
-        assert.deepEqual(await page.locator('.adm-card').nth(1).locator('.adm-badge').allTextContents(), ['숨김', '2명']);
-        assert.deepEqual(await page.locator('.adm-card').first().locator('button').allTextContents(), ['열어 보기', '내리기']);
-        assert.deepEqual(await page.locator('.adm-card').nth(1).locator('button').allTextContents(), ['수정'], '운영실에게 실적 공개 버튼이 보입니다');
-        await page.screenshot({ path: path.join(OUT, `results-list-${width}.png`), fullPage: true });
-        await checkScreen(page, `합격 실적 목록 ${width}`, width);
-
-        await page.getByRole('button', { name: '새 합격 실적' }).click();
-        const dialog = page.locator('dialog[open]');
-        await dialog.getByLabel('연도').fill('2026');
-        await dialog.getByLabel('카테고리').fill('과학고');
-        assert.equal(await dialog.locator('[data-lock-note]').textContent(), '실적 공개는 원장님만 할 수 있습니다. 숨긴 상태로 저장하세요.');
-        await dialog.getByLabel('인원(명)').fill('0');
-        await dialog.getByRole('button', { name: '저장' }).click();
-        await dialog.getByText('인원(명): 1 이상이어야 합니다.').waitFor();
-        assert.equal(log.filter((l) => l.method === 'POST').length, 0, '0명으로 저장 요청이 갔습니다');
-        await dialog.getByLabel('인원(명)').fill('3');
-        await dialog.getByRole('button', { name: '저장' }).click();
-        await page.getByText('저장했습니다.').waitFor();
-        const post = log.find((l) => l.method === 'POST' && l.table === 'results');
-        assert.deepEqual(post.body, { center_id: 'songdo', year: 2026, category: '과학고', school: null, count: 3 }, '운영실 실적은 숨긴 채(기본값 false) 저장');
-
-        await page.locator('.adm-card').first().getByRole('button', { name: '열어 보기' }).click();
-        const locked = page.locator('dialog[open]');
-        assert.deepEqual(await locked.locator('.adm-dialog__footer button').allTextContents(), ['내리기', '취소']);
-        assert.equal(await locked.locator('[data-delete-note]').textContent(), '공개 중인 실적은 원장님만 지울 수 있습니다.');
-        await locked.getByRole('button', { name: '취소' }).click();
-        await page.locator('.adm-card').nth(1).getByRole('button', { name: '수정' }).click();
-        await page.locator('dialog[open]').getByRole('button', { name: '지우기' }).click();
-        await page.getByText('지웠습니다.').waitFor();
-        assert.ok(log.find((l) => l.method === 'DELETE' && l.table === 'results' && l.search.includes('id=eq.res-2')), '지우기 요청이 없습니다');
-      });
-    }
-
-    await scenario('합격 실적 관리(통합 관리자): 센터를 고르지 않으면 저장하지 않음', async () => {
-      const page = await newPage();
-      const log = await mock(page, ref, { admin: OWNER, tables: { results: [] } });
-      await page.goto(`${BASE}/admin/results/`);
-      await page.getByText('입력된 합격 실적이 없습니다.').waitFor();
-      await page.getByRole('button', { name: '새 합격 실적' }).click();
-      const dialog = page.locator('dialog[open]');
-      await dialog.getByLabel('연도').fill('2026');
-      await dialog.getByLabel('카테고리').fill('영재학교');
-      await dialog.getByLabel('인원(명)').fill('1');
-      await dialog.getByRole('button', { name: '저장' }).click();
-      await dialog.getByText('센터를 고르세요.').waitFor();
-      assert.equal(log.filter((l) => l.method === 'POST').length, 0, '센터 없이 저장 요청이 갔습니다(실적은 센터 소속만)');
-      await dialog.getByLabel('센터', { exact: true }).selectOption('cheongna');
-      await dialog.getByRole('button', { name: '저장' }).click();
-      await page.getByText('저장했습니다.').waitFor();
-      assert.equal(log.find((l) => l.method === 'POST' && l.table === 'results').body.center_id, 'cheongna');
     });
 
     // ── 확인 대기(2단계-나): 원장님 대시보드 · 확인 대기 목록 · 글 확인 · 공개 버튼 자동 검사 / 운영실 대시보드 ──
@@ -1182,86 +1081,6 @@ async function main() {
     const BLOCKED = '자동 검사에 걸려 공개하지 않았습니다. 걸린 문장을 고친 뒤 다시 누르세요.';
     const PHONE = '010-1234-5678';
     const patchesOf = (log) => log.filter((l) => l.method === 'PATCH');
-    const resRow = (extra = {}) => ({ id: 'res-p', center_id: 'songdo', year: 2026, category: '과학고', school: '가짜 시험 학교', count: 2, is_visible: true, created_at: '2026-11-01T00:00:00Z', ...extra });
-
-    await scenario('저장 길 실적 [저장](원장님, 공개 중인 줄): 금지 문구 · 전화번호면 막힘(요청 없음) → 고치면 저장 · 숨긴 줄 저장은 검사 없음', async () => {
-      const page = await newPage(360);
-      const rows = [resRow(), resRow({ id: 'res-h', is_visible: false })];
-      const log = await mock(page, ref, { admin: OWNER, tables: { results: rows } });
-      await page.goto(`${BASE}/admin/results/`);
-      await page.locator('[data-row-id="res-p"]').getByRole('button', { name: '수정' }).click();
-      const dialog = page.locator('dialog[open]');
-      assert.deepEqual(await dialog.locator('.adm-dialog__footer button').allTextContents(), ['저장', '취소', '지우기']);
-      for (const [label, school, why] of [
-        ['금지 문구', `가짜 시험 ${BEST} 학교`, '비교·최상급 표현'],
-        ['전화번호', `가짜 시험 학교 ${PHONE}`, '전화번호 모양입니다.'],
-      ]) {
-        await dialog.getByLabel('학교').fill(school);
-        for (let i = 0; i < 2; i += 1) {
-          await dialog.getByRole('button', { name: '저장' }).click();
-          await dialog.locator('.adm-form__error').getByText(BLOCKED, { exact: false }).waitFor();
-          assert.ok((await dialog.locator('.adm-form__error').textContent()).includes(why), `${label}: 걸린 이유가 없습니다`);
-          assert.equal(patchesOf(log).length, 0, `${label}: 공개 중인 실적이 검사 없이 저장되었습니다(${i + 1}번째 누름)`);
-        }
-      }
-      // 대괄호만 걸리면 확인 문구 — 실제 동작이 저장이므로 "그대로 저장합니다"(공개합니다 아님), 첫 누름에는 요청 없음
-      await dialog.getByLabel('학교').fill('[가짜 시험] 학교');
-      await dialog.getByRole('button', { name: '저장' }).click();
-      const saveConfirm = dialog.locator('.adm-form__error');
-      await saveConfirm.getByText('같은 버튼을 한 번 더 누르면 그대로 저장합니다.', { exact: false }).waitFor();
-      assert.ok(!(await saveConfirm.textContent()).includes('그대로 공개합니다'), '[저장] 길의 확인 문구가 "공개합니다"입니다');
-      assert.equal(patchesOf(log).length, 0, '대괄호 첫 누름에 저장되었습니다');
-      // 같은 내용으로 한 번 더 누르면 저장
-      await dialog.getByRole('button', { name: '저장' }).click();
-      await page.getByText('저장했습니다.', { exact: false }).waitFor();
-      assert.equal(patchesOf(log).length, 1, '대괄호 확인 뒤 두 번째 누름에 저장되지 않았습니다');
-      assert.equal(patchesOf(log)[0].body.school, '[가짜 시험] 학교');
-      await page.waitForFunction(() => !document.querySelector('dialog[open]'));
-
-      rows[0].school = '[가짜 시험] 학교';
-      await page.locator('[data-row-id="res-p"]').getByRole('button', { name: '수정' }).click();
-      await page.locator('dialog[open]').getByLabel('학교').fill('가짜 시험 학교 2');
-      await page.locator('dialog[open]').getByRole('button', { name: '저장' }).click();
-      await page.getByText('저장했습니다.', { exact: false }).last().waitFor();
-      await page.waitForFunction(() => !document.querySelector('dialog[open]'));
-      assert.equal(patchesOf(log).length, 2);
-      assert.equal(patchesOf(log).pop().body.school, '가짜 시험 학교 2');
-
-      // 숨긴 줄 저장은 방문자에게 보이지 않으므로 검사하지 않는다(공개할 때 검사)
-      await page.locator('[data-row-id="res-h"]').getByRole('button', { name: '수정' }).click();
-      await page.locator('dialog[open]').getByLabel('학교').fill(`가짜 시험 ${BEST} 학교`);
-      await page.locator('dialog[open]').getByRole('button', { name: '저장' }).click();
-      await page.getByText('저장했습니다.', { exact: false }).last().waitFor();
-      await page.waitForFunction(() => !document.querySelector('dialog[open]'));
-      assert.equal(patchesOf(log).length, 3, '숨긴 줄 저장이 막혔습니다');
-
-      // 목록 [공개]: 같은 검사 → 막히면 알림만, 요청 없음
-      rows[1].school = `가짜 시험 학교 ${PHONE}`;
-      await page.reload();
-      await page.locator('[data-row-id="res-h"]').getByRole('button', { name: '공개' }).click();
-      await page.getByText(BLOCKED, { exact: false }).waitFor();
-      assert.equal(patchesOf(log).length, 3, '목록 [공개]가 검사 없이 공개했습니다');
-    });
-
-    await scenario('저장 길 실적 [고쳐서 공개](원장님, 숨긴 줄): 금지 문구면 막힘 · 대괄호만이면 확인 후 한 번 더 누르면 공개', async () => {
-      const page = await newPage(360);
-      const rows = [resRow({ is_visible: false })];
-      const log = await mock(page, ref, { admin: OWNER, tables: { results: rows } });
-      await page.goto(`${BASE}/admin/results/#edit-res-p`);
-      const dialog = page.locator('dialog[open]');
-      await dialog.waitFor();
-      await dialog.getByLabel('학교').fill(`가짜 시험 ${BEST} 학교`);
-      await dialog.getByRole('button', { name: '고쳐서 공개' }).click();
-      await dialog.locator('.adm-form__error').getByText(BLOCKED, { exact: false }).waitFor();
-      assert.equal(patchesOf(log).length, 0);
-      await dialog.getByLabel('학교').fill('[학교 이름 확인] 가짜 시험');
-      await dialog.getByRole('button', { name: '고쳐서 공개' }).click();
-      await dialog.locator('.adm-form__error').getByText(CONFIRM, { exact: false }).waitFor();
-      assert.equal(patchesOf(log).length, 0, '대괄호 첫 누름에 공개되었습니다');
-      await dialog.getByRole('button', { name: '고쳐서 공개' }).click();
-      await page.waitForFunction(() => !document.querySelector('dialog[open]'));
-      assert.deepEqual([patchesOf(log).pop().body.is_visible, patchesOf(log).pop().body.school], [true, '[학교 이름 확인] 가짜 시험']);
-    });
 
     // insert(POST) 길도 막힘 시험: PATCH 만 세면 새 줄을 넣는 길은 잡지 못한다(2단계 채점 2026-12-07 약점 1). POST · PATCH 를 모두 센다.
     const writesOf = (log) => log.filter((l) => (l.method === 'POST' || l.method === 'PATCH') && l.table !== 'storage');
@@ -1453,7 +1272,7 @@ async function main() {
       console.log(`    360px 고정 줄 높이: ${JSON.stringify(heights)}`);
     });
 
-    await scenario('확인 대기 원장님: 돌려보내기(사유) · 일정 공개(상태만) · 실적 공개(is_visible) · 실적 고쳐서 공개(실적 화면 → 돌아옴)', async () => {
+    await scenario('확인 대기 원장님: 돌려보내기(사유) · 일정 공개(상태만) · 옛 실적 공개(is_visible, 공개만)', async () => {
       const page = await newPage(390);
       const t = QUEUE();
       const log = await mock(page, ref, { admin: OWNER, tables: t, counts: queueCounts(t), filterState: true });
@@ -1478,19 +1297,13 @@ async function main() {
 
       await page.goto(`${BASE}/admin/review/#result-res-q1`);
       await page.locator('[data-review-fields]').waitFor();
-      assert.deepEqual(await page.locator('[data-post-actions] .adm-btn').allTextContents(), ['고쳐서 공개', '공개'], '실적은 돌려보내기 없음');
-      await page.getByRole('button', { name: '고쳐서 공개' }).click();
-      await page.waitForURL(/\/admin\/results\/\?from=review#edit-res-q1$/);
-      const dialog = page.locator('dialog[open]');
-      await dialog.waitFor();
-      assert.deepEqual(await dialog.locator('.adm-dialog__footer button').allTextContents(), ['저장', '고쳐서 공개', '취소', '지우기']);
-      await dialog.getByLabel('인원(명)').fill('3');
-      await dialog.getByRole('button', { name: '고쳐서 공개' }).click();
-      await page.waitForURL(/\/admin\/review\/$/);
+      // 옛 실적 표(results)는 공개만: /admin/results/ 가 9단계 학생별 줄 화면으로 바뀌어 옛 줄을 고치는 화면이 없다
+      assert.deepEqual(await page.locator('[data-post-actions] .adm-btn').allTextContents(), ['공개'], '옛 실적은 돌려보내기 · 고쳐서 공개 없음');
+      await page.getByRole('button', { name: '공개', exact: true }).click();
+      await page.waitForURL(/\/admin\/review\/#?$/);
       const res = log.filter((l) => l.method === 'PATCH').pop();
       assert.equal(res.table, 'results');
-      assert.equal(res.body.is_visible, true);
-      assert.equal(res.body.count, 3);
+      assert.deepEqual(res.body, { is_visible: true });
       await page.getByText('확인 대기가 없습니다.').or(page.locator('[data-queue-item]').first()).waitFor();
       assert.deepEqual(await page.locator('[data-chip]').allTextContents(), ['전체 2', '공지사항 2', '센터 이야기 0', '일정 0', '실적 0']);
     });
@@ -1661,6 +1474,9 @@ async function main() {
 
     // 설명회·간담회 5단계 화면 ② · ④ · ⑤(event.e2e.mjs, 캡처 reports/event/)
     await eventScenarios({ scenario, newPage, ref, base: BASE });
+
+    // 합격 실적 학생별 줄 9단계 ④(results.e2e.mjs, 캡처 reports/results-admin/)
+    await resultScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();
