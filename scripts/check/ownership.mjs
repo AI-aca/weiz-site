@@ -41,6 +41,10 @@ export const TASKS = {
       /^supabase\/storage-policies\.sql$/,
       /^supabase\/functions\/invite-admin\//,
       /^docs\/07-database-and-security\.md$/,
+      // 글 자동화 7단계(계획서 1-I): AI 글쓰기 서버 함수 · 서버 함수 공용 폴더(src/lib 복사본 + 프롬프트 표시 글자) · DB 묶음
+      /^supabase\/functions\/ai-write\//,
+      /^supabase\/functions\/_shared\//,
+      /^supabase\/ai-write\.sql$/,
     ],
   },
   t5: {
@@ -83,6 +87,8 @@ export const SHARED = [
   /^src\/lib\/privacy-patterns\.ts$/,
   // 보이지 않는 글자 검사(방향 제어 문자 · 보이지 않는 글자만 든 값) — 틀 자료 검증과 공개 버튼 검사가 함께 쓴다(2026-12-07 R3)
   /^src\/lib\/text-guard\.ts$/,
+  // AI 문장 검사(원칙 1 · 가리기) — 서버 함수 ai-write(_shared 복사본)와 관리자 화면이 함께 쓴다(글 자동화 7단계 W1)
+  /^src\/lib\/ai-guard\.ts$/,
   /^package(-lock)?\.json$/,
 ];
 

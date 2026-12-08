@@ -9,6 +9,8 @@ import stylelint from 'stylelint';
 import { ESLint } from 'eslint';
 import { rules } from './rules.mjs';
 import { classify, hasSharedReason, taskKeyOf } from './ownership.mjs';
+import { checkSharedCopies } from './shared-copy.mjs';
+import { PROMPT_MARKER } from '../../supabase/functions/_shared/prompt-marker.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -133,6 +135,14 @@ const cases = [
   { tool: 'rules', rule: 'result-private-visitor', expect: 'pass', file: 'src/lib/results.ts', code: "export const COLS = 'id, center_ids, masked_name, origin_school';\nsb.from('result_entries').select(COLS);\nconst studentName = 1; const my_student_name_x = 2;" },
   { tool: 'rules', rule: 'result-private-visitor', expect: 'pass', file: 'src/lib/admin/result-entries.ts', code: "c.rpc('result_entries_private', { p_ids: null }); const x = r.student_name;" },
   { tool: 'rules', rule: 'result-private-visitor', expect: 'pass', file: 'src/components/hub/tests/results.e2e.mjs', code: "const ROW = { student_name: '가짜하나' };" },
+
+  // ── AI 글쓰기 프롬프트 표시 글자가 화면 코드 · 빌드 결과에 없음(글 자동화 7단계, 계획서 1-I) ──
+  { tool: 'rules', rule: 'ai-prompt-marker', expect: 'fail', file: 'dist/_astro/write.js', code: `const p="${PROMPT_MARKER}\\n너는 학원 안내 문장을 쓴다";` },
+  { tool: 'rules', rule: 'ai-prompt-marker', expect: 'fail', file: 'dist/admin/write/index.html', code: `<script>var s=\`${PROMPT_MARKER}\`</script>` },
+  { tool: 'rules', rule: 'ai-prompt-marker', expect: 'fail', file: 'src/lib/admin/ai-write.ts', code: `export const SYSTEM = '${PROMPT_MARKER} 역할: 안내 문장';` },
+  { tool: 'rules', rule: 'ai-prompt-marker', expect: 'fail', file: 'public/data/prompt.txt', code: `${PROMPT_MARKER}` },
+  { tool: 'rules', rule: 'ai-prompt-marker', expect: 'pass', file: 'src/lib/admin/ai-write.ts', code: "export const call = (sb, body) => sb.functions.invoke('ai-write', { body });" },
+  { tool: 'rules', rule: 'ai-prompt-marker', expect: 'pass', file: 'dist/_astro/write.js', code: 'const r=await s.functions.invoke("ai-write",{body:b});' },
 ];
 
 const eslint = new ESLint({ cwd: ROOT });
@@ -204,6 +214,14 @@ const ownershipCases = [
   { branch: 'AI-aca/t4-admin', file: 'src/lib/content-rules.ts', expect: 'shared' },
   { branch: 'AI-aca/t4-admin', file: 'src/lib/privacy-patterns.ts', expect: 'shared' },
   { branch: 'AI-aca/t2-center', file: 'verify/fake-data.mjs', expect: 'own' },
+  // 글 자동화 7단계(계획서 1-I): AI 글쓰기 서버 함수 · 서버 함수 공용 폴더 · DB 묶음은 T4, 검사 모듈은 공용
+  { branch: 'AI-aca/t4-admin', file: 'supabase/functions/ai-write/index.ts', expect: 'own' },
+  { branch: 'AI-aca/t4-admin', file: 'supabase/functions/_shared/ai-guard.ts', expect: 'own' },
+  { branch: 'AI-aca/t4-admin', file: 'supabase/ai-write.sql', expect: 'own' },
+  { branch: 'AI-aca/t4-admin', file: 'supabase/ai-write-extra.sql', expect: 'outside' },
+  { branch: 'AI-aca/t4-admin', file: 'src/lib/ai-guard.ts', expect: 'shared' },
+  { branch: 'AI-aca/t1-hub', file: 'supabase/functions/ai-write/index.ts', expect: 'outside' },
+  { branch: 'AI-aca/t1-hub', file: 'src/lib/ai-guard.ts', expect: 'shared' },
 ];
 let ownershipTotal = 0;
 for (const c of ownershipCases) {
@@ -517,7 +535,65 @@ for (const c of privCases) {
   }
 }
 
-const total = cases.length + ownershipTotal + budgetTotal + privTotal;
+// ── 서버 함수용 복사본(shared-copy.mjs): 임시 폴더에 가짜 원본 · 복사본을 만들어 검사한다 ──
+const copyCases = [
+  {
+    name: '원본과 복사본이 같으면 통과(줄바꿈 CRLF/LF 차이는 같게 봄)',
+    files: { 'src/a.ts': "import { b } from './b.ts';\nexport const a = b;\n", 'src/b.ts': 'export const b = 1;\n', 'dest/a.ts': "import { b } from './b.ts';\r\nexport const a = b;\r\n", 'dest/b.ts': 'export const b = 1;\n' },
+    expect: [],
+  },
+  {
+    name: '복사본이 원본과 다르면 실패(몇 행부터인지)',
+    files: { 'src/a.ts': 'export const a = 1;\nexport const z = 2;\n', 'src/b.ts': '', 'dest/a.ts': 'export const a = 1;\nexport const z = 3;\n', 'dest/b.ts': '' },
+    expect: ['원본 src/a.ts 과 다릅니다(2행부터)'],
+  },
+  {
+    name: '복사본이 없으면 실패',
+    files: { 'src/a.ts': 'export const a = 1;\n', 'src/b.ts': '', 'dest/a.ts': 'export const a = 1;\n' },
+    expect: ['복사본이 없습니다'],
+  },
+  {
+    name: '원본이 복사 목록 밖 파일 · 패키지를 import 하면 실패',
+    files: {
+      'src/a.ts': "import { h } from './admin/dom.ts';\nimport { c } from '@supabase/supabase-js';\nexport const a = h;\n",
+      'src/b.ts': '',
+      'dest/a.ts': "import { h } from './admin/dom.ts';\nimport { c } from '@supabase/supabase-js';\nexport const a = h;\n",
+      'dest/b.ts': '',
+    },
+    expect: ['"./admin/dom.ts" 은 복사 목록', '"@supabase/supabase-js" 을 import'],
+  },
+];
+let copyTotal = 0;
+for (const c of copyCases) {
+  const dir = await mkdtemp(path.join(tmpdir(), 'weiz-shared-'));
+  try {
+    for (const [rel, body] of Object.entries(c.files)) {
+      const full = path.join(dir, ...rel.split('/'));
+      await mkdir(path.dirname(full), { recursive: true });
+      await writeFile(full, body);
+    }
+    const findings = await checkSharedCopies(dir, { files: ['a.ts', 'b.ts'], src: 'src', dest: 'dest' });
+    const ok = findings.length === c.expect.length && c.expect.every((e, i) => findings[i].message.includes(e));
+    copyTotal += 1;
+    if (ok) console.log(`✓ [shared-copy] ${c.name}`);
+    else {
+      failed += 1;
+      console.error(`✗ [shared-copy] ${c.name}: 기대 ${JSON.stringify(c.expect)}, 결과 ${JSON.stringify(findings.map((f) => f.message.slice(0, 60)))}`);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+// 실제 저장소의 복사본도 원본과 같아야 한다(npm run check:rules 와 같은 검사)
+copyTotal += 1;
+const realCopy = await checkSharedCopies(ROOT);
+if (realCopy.length === 0) console.log('✓ [shared-copy] 저장소의 supabase/functions/_shared 복사본이 src/lib 원본과 같음');
+else {
+  failed += 1;
+  for (const f of realCopy) console.error(`✗ [shared-copy] ${f.file}: ${f.message}`);
+}
+
+const total = cases.length + ownershipTotal + budgetTotal + privTotal + copyTotal;
 if (failed) {
   console.error(`\n자가 시험 실패 ${failed}/${total}`);
   process.exit(1);
