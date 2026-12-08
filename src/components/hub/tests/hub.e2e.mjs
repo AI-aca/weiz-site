@@ -394,7 +394,9 @@ test('설명회 상세 보기(?id=): 내용·참석 예약 링크 · 빈 칸은 
     assert.equal(await page.locator('[data-f="location"]').textContent(), '[가짜] 통합 강당');
     // 정원은 방문자에게 보이지 않는다(원장님 결정 2026-12-07) — 가짜 응답에 capacity 30 이 있어도 화면에 없다
     assert.equal(await page.locator('[data-row="capacity"], [data-f="capacity"]').count(), 0);
-    assert.ok(!(await page.locator('#event').textContent()).includes('30'), '정원 숫자가 화면에 없음');
+    // 일시 줄은 지금 시각 기준이라 '13:30' 처럼 30 이 들어갈 수 있어 빼고 본다
+    const dateText = await page.locator('[data-f="date"]').textContent();
+    assert.ok(!(await page.locator('#event').textContent()).replace(dateText, '').includes('30'), '정원 숫자가 화면에 없음');
     assert.equal(await page.locator('[data-f="body"]').textContent(), '[가짜] 설명회 안내 본문');
     assert.equal(await page.locator('[data-f="state"]').textContent(), '신청 받는 중');
     assert.equal(await page.locator('[data-reserve]').isHidden(), false);
