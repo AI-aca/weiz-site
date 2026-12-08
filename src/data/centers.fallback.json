@@ -39,6 +39,7 @@
     "id": "sanbon",
     "name": "산본센터",
     "sort_order": 5,
+    "is_visible": false,
     "address": "경기 군포시 산본로 394 대림프라자 401호",
     "phone": "031-399-3912",
     "hours": "화–금 · 토 운영 (일 · 월 정기휴무)",

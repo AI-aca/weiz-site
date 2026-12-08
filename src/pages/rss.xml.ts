@@ -2,6 +2,7 @@
 import type { APIRoute } from 'astro';
 import { rssXml } from '../components/seo/rss';
 import { BRAND } from '../lib/site';
+import { getCenters } from '../lib/centers';
 import { POST_TYPE_LABEL, postDescription, postPath } from '../lib/posts';
 import { getBuiltPosts } from '../lib/posts-build';
 import { categoryLabel, templateSummary } from '../lib/post-template';
@@ -14,7 +15,7 @@ export const GET: APIRoute = async ({ site }) => {
     {
       title: `${BRAND} 입시정보 · 공지사항`,
       path: '/',
-      description: `${BRAND} 5개 센터 통합 입시정보와 공지사항`,
+      description: `${BRAND} ${(await getCenters()).length}개 센터 통합 입시정보와 공지사항`,
       items: posts.map((p) => ({
         title: p.title,
         path: postPath(p),

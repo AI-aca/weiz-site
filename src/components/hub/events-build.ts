@@ -3,8 +3,9 @@
  * 빌드 이후 등록된 설명회는 /events/?id=… 에서 브라우저 조회로 보여 준다(hub-data.ts eventHref).
  * Supabase 설정이 없거나 조회에 실패하면 빈 목록 → 상세 페이지를 만들지 않는다.
  */
+import { getCenters } from '../../lib/centers';
 import { getSupabase } from '../../lib/supabase';
-import { EVENT_COLUMNS, toEvent, type EventRow } from './hub-data';
+import { EVENT_COLUMNS, eventShown, toEvent, type EventRow } from './hub-data';
 
 let cache: Promise<EventRow[]> | undefined;
 
@@ -20,7 +21,11 @@ async function load(): Promise<EventRow[]> {
     console.warn(`[events] 빌드 시 설명회 조회 실패 → 상세 페이지 없이 빌드 (${error?.message ?? '응답 없음'})`);
     return [];
   }
-  return (data as Record<string, unknown>[]).map(toEvent).filter((e): e is EventRow => e !== null);
+  // 감춘 센터의 일정은 뺀다(상세 페이지 · 목록 · 구조화 자료에 나오지 않게)
+  const names = Object.fromEntries((await getCenters()).map((c) => [c.id, c.name]));
+  return (data as Record<string, unknown>[])
+    .map(toEvent)
+    .filter((e): e is EventRow => e !== null && eventShown(e.center_id, names));
 }
 
 /** 빌드 한 번에 한 번만 조회한다. */
