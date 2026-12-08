@@ -57,8 +57,10 @@ export const resultsConfig: ResourceConfig = {
     { column: 'created_at', ascending: false },
   ],
   pageSize: 50,
+  // 옛 results 표 설정(9D 정리 때 함께 지움). 지금은 review.ts 가 칸(fields)만 쓰고 이 intro 는 어느 화면에도 그리지 않는다.
+  // 학생별 줄 실적 화면 안내는 screens/results.ts. 숫자 기준 각주는 넣지 않는다(소유자 결정).
   intro:
-    '우리 센터 실적만 입력합니다(본사 실적 입력 금지). 통합 메인의 합계는 공개한 실적을 자동으로 더합니다. 숨긴 실적은 합계에서 빠집니다. 공개는 원장님만 합니다. 연도별 각주 문구는 저장할 칸이 정해지면 이 화면에 추가됩니다.',
+    '우리 센터 실적만 입력합니다(본사 실적 입력 금지). 통합 메인의 합계는 공개한 실적을 자동으로 더합니다. 숨긴 실적은 합계에서 빠집니다. 공개는 원장님만 합니다.',
   fields: [
     { name: 'year', label: '연도', type: 'number', required: true, min: 2000, placeholder: '예: 2026' },
     {
