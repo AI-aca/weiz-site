@@ -16,6 +16,7 @@ import { inspect, photo } from './fixtures.mjs';
 import { writeScenarios } from './write.e2e.mjs';
 import { newsletterScenarios } from './newsletter.e2e.mjs';
 import { ownerFixScenarios } from './owner-fix.e2e.mjs';
+import { aiWriteScenarios } from './ai-write.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'editor', 'after');
 const PORT = Number(process.env.EDITOR_MOCK_PORT ?? 4406);
@@ -675,6 +676,8 @@ async function main() {
     await newsletterScenarios({ scenario, newPage, ref, base: BASE });
     // 재채점 N1 ~ N6 · N9(owner-fix.e2e.mjs, 캡처 reports/write/fix-*.png)
     await ownerFixScenarios({ scenario, newPage, ref, base: BASE });
+    // 7단계 W4 만들기(AI) 걸음 · 원장님 확인 화면 AI 문장(ai-write.e2e.mjs, 가짜 응답, 캡처 reports/write/ai-*.png)
+    await aiWriteScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();

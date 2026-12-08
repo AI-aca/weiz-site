@@ -1884,6 +1884,35 @@ const { title, active, bare = false } = Astro.props;
     overflow-wrap: anywhere;
   }
 
+  /* 글 만들기 "만들기" 걸음(AI, screens/write.ts drawMake · 확인 대기 화면의 AI 가 쓴 문장) */
+  .adm-ai {
+    display: grid;
+    gap: 16px;
+    max-width: 720px;
+  }
+
+  .adm-ai__make {
+    display: grid;
+    gap: 8px;
+  }
+
+  .adm-ai__make > .adm-btn {
+    justify-self: start;
+  }
+
+  .adm-ai__sentence {
+    display: block;
+    color: var(--c-muted);
+  }
+
+  .adm-ai__compare dt .adm-badge {
+    margin-left: 6px;
+  }
+
+  .adm-dl .adm-ai__now {
+    padding-left: 12px;
+  }
+
   /* 글 만들기(screens/write.ts, 시안 post-tools op-1 ~ op-5): 걸음 표시 · 틀 버튼 · 상태 줄 · 요청 뒤 안내 */
   .adm-steps {
     display: grid;

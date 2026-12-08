@@ -11,7 +11,8 @@
  *     [돌려보내기]: 사유 한 줄 필수(status + return_reason 만).
  *   실적은 확인 대기 상태·사유 칸이 없어(9단계) [고쳐서 공개] [공개]만 있다.
  * - 처리 뒤 목록으로 돌아가고 메뉴 건수를 다시 센다. 고칠 때는 읽은 뒤 바뀌지 않았을 때만 저장한다(../save.ts).
- * - 점수 · 감점 사유 · AI 문장 표시는 AI 단계(7단계 이후)에서 채운다. 지금은 자리를 만들지 않는다.
+ * - AI 문장 표시(7단계 W4): post_sources.ai_output 이 있으면 "AI 가 쓴 문장"(제목 · 요약 · 본문)을 지금 글과 나란히 보이고 칸마다 "지금 글과 같음 / 운영실이 고침".
+ *   점수 · 감점 사유는 8단계에서 채운다. 지금은 자리를 만들지 않는다.
  * - 설명회·간담회 안내 글(5단계): 짝 일정을 함께 읽어 글 미리보기 아래에 일정 값을 보이고, 자동 검사에 일정 글자 칸(제목 · 장소 · 대상)을 더한다.
  *   [공개] · [돌려보내기]는 event_notice_set_status(두 줄 updated_at 조건 — ../event-pair.ts), [고쳐서 공개]는 글 만들기 화면(?from=review).
  *   짝 일정 주소(#event-id)로 오면 안내 글(#post-번호)로 넘긴다.
@@ -32,6 +33,7 @@ import {
   type PostAction,
 } from '../review';
 import { checkFields } from '../resource';
+import { REVIEW_TEXT, inputLines, readAiOutput } from '../ai-write';
 import { DONE_TEXT, reasonInput as makeReasonInput } from '../review-ui';
 import { updatePostIfSame, updateRowIfSame, type SaveError } from '../save';
 import { CONSENT_LABEL, needsConsent, toPost, type Post, type PostType } from '../../posts';
@@ -168,7 +170,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   const [res, phones, source] = await Promise.all([
     ctx.supabase.from(TABLE[part]).select('*').eq('id', id).maybeSingle(),
     centerPhones(ctx.supabase),
-    part === 'post' ? ctx.supabase.from('post_sources').select('input,memo').eq('post_id', id).maybeSingle() : Promise.resolve(null),
+    part === 'post' ? ctx.supabase.from('post_sources').select('input,memo,ai_output').eq('post_id', id).maybeSingle() : Promise.resolve(null),
   ]);
   loading.remove();
   const back = h('a', { class: 'adm-btn', href: '/admin/review/' }, '확인 대기 열기');
@@ -276,8 +278,39 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     );
   }
   // 운영실이 넣은 원본(post_sources, AI 단계부터 채워짐). 없으면 칸을 만들지 않는다.
-  const src = source && !source.error ? (source.data as { input?: unknown; memo?: unknown } | null) : null;
-  const input = src && src.input && typeof src.input === 'object' ? Object.entries(src.input as Record<string, unknown>).filter(([, v]) => v !== null && v !== '') : [];
+  const src = source && !source.error ? (source.data as { input?: unknown; memo?: unknown; ai_output?: unknown } | null) : null;
+  // AI 가 쓴 문장(7단계 W4): 지금 글과 나란히. 칸마다 같은지 · 운영실이 고쳤는지(바뀐 문단 표시는 8단계)
+  const aiOut = readAiOutput(src?.ai_output);
+  if (aiOut) {
+    const dl = h('dl', { class: 'adm-dl adm-ai__compare' });
+    const pairs: [string, string, string][] = [
+      ['제목', aiOut.title, str(row.title)],
+      ['요약', aiOut.summary, str(row.summary)],
+      ['본문', aiOut.body, str(row.body)],
+    ];
+    for (const [label, said, now] of pairs) {
+      const same = said.trim() === now.trim();
+      dl.append(
+        h('dt', {}, label, h('span', { class: `adm-badge${same ? '' : ' adm-badge--wait'}`, 'data-ai-same': same ? 'same' : 'changed' }, same ? REVIEW_TEXT.same : REVIEW_TEXT.changed)),
+        h('dd', { 'data-ai-said': label }, said || '—'),
+      );
+      if (!same) dl.append(h('dt', { class: 'adm-ai__now' }, REVIEW_TEXT.now), h('dd', { 'data-ai-now': label }, now || '—'));
+    }
+    side.append(
+      h(
+        'section',
+        { class: 'adm-section', 'aria-labelledby': 'adm-ai-h', 'data-review-ai': aiOut.passed ? 'passed' : 'fixed' },
+        h('h2', { id: 'adm-ai-h', class: 'adm-h2' }, REVIEW_TEXT.title),
+        h('p', { class: 'adm-help' }, aiOut.passed ? REVIEW_TEXT.passed : REVIEW_TEXT.notPassed),
+        dl,
+        aiOut.run_ids.length ? h('p', { class: 'adm-help', 'data-ai-runs': '' }, `기록 번호 ${aiOut.run_ids.map((x) => (x === null ? '없음' : String(x))).join(' · ')}`) : null,
+      ),
+    );
+  }
+  const shaped = inputLines(src?.input);
+  const input: [string, unknown][] = shaped
+    ? shaped.map((x) => [x.label, x.value])
+    : src && src.input && typeof src.input === 'object' ? Object.entries(src.input as Record<string, unknown>).filter(([, v]) => v !== null && v !== '') : [];
   if (input.length || str(src?.memo)) {
     const dl = h('dl', { class: 'adm-dl' });
     for (const [k, v] of input) dl.append(h('dt', {}, k), h('dd', {}, typeof v === 'string' ? v : JSON.stringify(v)));

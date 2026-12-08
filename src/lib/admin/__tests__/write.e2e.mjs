@@ -3,6 +3,7 @@
  * editor.e2e.mjs 가 같은 미리보기 서버 · 브라우저로 이어서 부른다(CI · npm run score:collect 의 editor-e2e 단계).
  *
  * - 운영실 × 틀 5종(학급개설안내 · 일반 공지 · 입시정보 · 수업 살펴보기 · 우수 학습노트) 틀 고르기 → 주요 정보 → 미리보기 → 확인 요청까지(360 · 1440)
+ *   학급개설안내는 7단계 W4 부터 만들기(AI) 걸음이 더해진다 — 여기서는 AI 를 부르지 않고 직접 쓴 제목 · 본문으로 [다음](직접 쓰는 길). AI 화면은 ai-write.e2e.mjs.
  * - 준비 중 틀(설명회·간담회 · 실적 소식)은 누를 수 없음 · 소식지는 고를 수 있음(입력은 newsletter.e2e.mjs)
  * - 중간에 나간 뒤 다시 들어오면 그 걸음부터 이어 하기 · 목록의 "쓰던 새 글"
  * - 돌려보낸 글: 사유가 보이고 주요 정보부터 → 다시 확인 요청
@@ -112,7 +113,7 @@ export async function checkBar(page, label, width, height) {
   assert.deepEqual(overlaps, [], `${label}: 초점 받은 칸이 고정 줄에 겹치거나 화면 위로 넘어갑니다`);
 }
 
-async function fillClass(page, n, v) {
+export async function fillClass(page, n, v) {
   const r = page.locator(`[data-class-row="${n}"]`);
   await r.locator('[data-class-field="name"]').fill(v.name);
   await r.locator('[data-class-field="subject"]').selectOption(v.subject);
@@ -168,10 +169,15 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
         assert.equal(await stepNow(page), 'info');
         assert.equal(await page.getByLabel('센터', { exact: true }).count(), 0, '운영실에게 센터 칸');
         assert.equal(await page.getByLabel('더 전할 말').count(), 0, 'AI 전용 메모 칸이 있습니다');
-        // 빈 칸으로 다음 → 막힘 · 제목 칸에 초점
+        // 빈 칸으로 다음 → 막힘 · 제목 칸에 초점(학급개설안내는 제목을 만들기 걸음에서 AI 로 만들 수 있어 반 목록부터 본다)
         await page.getByRole('button', { name: '다음', exact: true }).click();
-        await page.getByText('제목을 입력하세요.').waitFor();
-        assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'title');
+        if (t.code === 'class_open') {
+          await page.getByText('반 목록을 고치세요', { exact: false }).waitFor();
+          assert.equal(await page.getByText('제목을 입력하세요.').count(), 0, '학급개설안내 2걸음에서 제목을 요구함');
+        } else {
+          await page.getByText('제목을 입력하세요.').waitFor();
+          assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'title');
+        }
         await page.getByLabel('제목').fill(`[가짜] ${t.label} 시험 글`);
         if (t.category) {
           await page.getByRole('button', { name: '다음', exact: true }).click();
@@ -196,6 +202,14 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
           await shot(page, `info-${t.code}-${width}.png`);
         }
         await page.getByRole('button', { name: '다음', exact: true }).click();
+        if (t.code === 'class_open') {
+          // 만들기 걸음(AI): 부르지 않고 직접 쓴 제목 · 본문으로 다음
+          await page.locator('[data-write-step="make"]').waitFor();
+          assert.equal(await stepNow(page), 'make');
+          assert.deepEqual(await page.locator('[data-step-nav] li').evaluateAll((els) => els.map((e) => e.dataset.step)), ['pick', 'info', 'make', 'preview', 'request']);
+          assert.equal(await page.locator('[data-step-nav] [data-step="make"]').evaluate((e) => e.firstChild.textContent), '만들기');
+          await page.getByRole('button', { name: '다음', exact: true }).click();
+        }
 
         // 3. 미리보기: 방문자 글 페이지(같은 그리기 코드) · 여기서 고치면 미리보기에 바로
         await page.locator('[data-write-step="preview"]').waitFor();
@@ -356,6 +370,9 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
       await checkScreen(page, `돌려보낸 글 ${width}`, width);
       await shot(page, `returned-${width}.png`);
       await page.locator('[data-class-row="1"] [data-class-field="start_date"]').fill('2027-06-14');
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      // 만들기(AI) 걸음은 건너뛴다(직접 쓴 글)
+      await page.locator('[data-write-step="make"]').waitFor();
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
       await page.getByRole('button', { name: '다음', exact: true }).click();
