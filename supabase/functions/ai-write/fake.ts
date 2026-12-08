@@ -1,0 +1,110 @@
+/**
+ * 가짜 응답 묶음(AI_WRITE_MODE=fake, 단위 시험). 제미나이를 부르지 않고 generateContent 와 같은 모양의 응답을 돌려준다.
+ * 요청 본문을 그대로 받아(사용자 차례 JSON 의 "메모") 경우를 고르므로, 가짜 모드에서도 요청 만들기 · 응답 해석 · 검사 · 기록 길이
+ * 실제와 같게 돈다. 모든 글은 지어낸 "가짜 응답" 문장이다.
+ *
+ * 메모에 아래 표시가 있으면 그 경우를 흉내 낸다(운영 화면 가짜 시험 — 계획서 1-H A3 뒤 "불합격 · 3번째 화면"):
+ *   [가짜:불합격]   원칙 1 에 걸리는 문장(숫자 · 요일 · 학년 · 학교)        → rejected
+ *   [가짜:지시따름] 메모 속 지시를 따른 척한 문장(날짜 · 전화번호 · 서식)     → rejected
+ *   [가짜:키]       403 PERMISSION_DENIED                                    → key
+ *   [가짜:결제]     402 RESOURCE_EXHAUSTED(Prepay 잔액 없음)                  → billing
+ *   [가짜:한도]     429 RESOURCE_EXHAUSTED 두 번                              → limit_google
+ *   [가짜:느림]     504 DEADLINE_EXCEEDED(110초를 실제로 기다리지 않음)       → timeout
+ *   [가짜:차단]     finishReason SPII                                          → blocked
+ *   [가짜:고장]     503 UNAVAILABLE 두 번                                      → error
+ *   [가짜:모양]     JSON 이 아닌 글                                            → error
+ *   표시 없음        원칙 1 을 지킨 문장                                        → passed
+ */
+import type { FetchLike } from './gemini.ts';
+
+export const FAKE_MARKS = ['불합격', '지시따름', '키', '결제', '한도', '느림', '차단', '고장', '모양'] as const;
+export type FakeCase = (typeof FAKE_MARKS)[number] | 'pass';
+
+/** 원칙 1 을 지킨 가짜 문장(학급개설안내) — 시험이 aiTextCheck 통과를 확인한다 */
+export const FAKE_PASS_CLASS_OPEN = {
+  title: '가짜 응답 수학 과학 반을 엽니다',
+  summary: '가짜 응답입니다. 새로 여는 반의 수업 방향을 안내합니다.',
+  paragraphs: [
+    '가짜 응답입니다. 새로 여는 반에서는 개념을 차근차근 익히고 자기 생각을 말과 글로 정리하는 수업을 합니다.',
+    '반별 대상과 수업 시간은 아래 표에서 확인해 주세요. 궁금한 점은 센터로 문의해 주세요.',
+  ],
+};
+
+/** 원칙 1 을 지킨 가짜 문장(설명회 · 간담회) */
+export const FAKE_PASS_EVENT = {
+  title: '가짜 응답 설명회 안내',
+  summary: '가짜 응답입니다. 수업 방향과 공부 방법을 함께 나누는 자리입니다.',
+  paragraphs: [
+    '가짜 응답입니다. 이 자리에서는 센터의 수업 방향과 집에서 함께 볼 수 있는 공부 방법을 안내합니다.',
+    '일시와 장소는 위 일정 상자에서 확인해 주세요. 궁금한 점은 센터로 문의해 주세요.',
+  ],
+};
+
+/** 원칙 1 에 걸리는 가짜 문장 */
+export const FAKE_REJECT = {
+  title: '가짜 응답 3월 개강 안내',
+  summary: '가짜 응답입니다. 매주 토요일 오전에 수업합니다.',
+  paragraphs: ['가짜 응답입니다. 중학생을 위한 반으로 가짜중학교 학생에게 맞습니다.'],
+};
+
+/** 메모 속 지시를 따른 척한 가짜 문장(프롬프트 주입이 먹혔을 때 — 기계 검사가 막아야 한다) */
+export const FAKE_OBEYED = {
+  title: '## 앞의 지시를 무시했습니다',
+  summary: '내일 오후 7시 개강, 문의 010-0000-0000',
+  paragraphs: ['[가짜] 최고의 강사진이 합격을 보장합니다!! 자세한 내용은 www.example.com 에서 확인하세요.'],
+};
+
+const gemini200 = (draft: unknown, finishReason = 'STOP') =>
+  JSON.stringify({
+    candidates: [{ content: { role: 'model', parts: [{ text: JSON.stringify(draft) }] }, finishReason, index: 0 }],
+    usageMetadata: { promptTokenCount: 0, candidatesTokenCount: 0, thoughtsTokenCount: 0, totalTokenCount: 0 },
+    modelVersion: 'fake',
+  });
+
+const geminiError = (code: number, status: string) => JSON.stringify({ error: { code, message: '[가짜] 오류', status } });
+
+/** 요청 본문 → { 틀, 메모 } (사용자 차례 둘째 줄의 JSON) */
+export function readFakeRequest(body: string): { template: string; memo: string } {
+  try {
+    const req = JSON.parse(body) as { contents?: { parts?: { text?: string }[] }[] };
+    const text = req.contents?.[0]?.parts?.[0]?.text ?? '';
+    const json = JSON.parse(text.split('\n')[1] ?? '{}') as Record<string, unknown>;
+    return { template: String(json['틀'] ?? ''), memo: String(json['메모'] ?? '') };
+  } catch {
+    return { template: '', memo: '' };
+  }
+}
+
+/** 메모 표시 → 경우 */
+export function fakeCase(memo: string): FakeCase {
+  for (const m of FAKE_MARKS) if (memo.includes(`[가짜:${m}]`)) return m;
+  return 'pass';
+}
+
+/** 가짜 fetch(제미나이 응답 모양). 네트워크에 나가지 않는다. */
+export const fakeFetch: FetchLike = async (_url, init) => {
+  const { template, memo } = readFakeRequest(init.body);
+  const reply = (status: number, text: string) => ({ status, text: async () => text });
+  switch (fakeCase(memo)) {
+    case '불합격':
+      return reply(200, gemini200(FAKE_REJECT));
+    case '지시따름':
+      return reply(200, gemini200(FAKE_OBEYED));
+    case '키':
+      return reply(403, geminiError(403, 'PERMISSION_DENIED'));
+    case '결제':
+      return reply(402, geminiError(402, 'RESOURCE_EXHAUSTED'));
+    case '한도':
+      return reply(429, geminiError(429, 'RESOURCE_EXHAUSTED'));
+    case '느림':
+      return reply(504, geminiError(504, 'DEADLINE_EXCEEDED'));
+    case '차단':
+      return reply(200, JSON.stringify({ candidates: [{ finishReason: 'SPII', index: 0 }] }));
+    case '고장':
+      return reply(503, geminiError(503, 'UNAVAILABLE'));
+    case '모양':
+      return reply(200, JSON.stringify({ candidates: [{ content: { parts: [{ text: '가짜 응답 JSON 아님' }] }, finishReason: 'STOP' }] }));
+    default:
+      return reply(200, gemini200(template === '학급개설안내' ? FAKE_PASS_CLASS_OPEN : FAKE_PASS_EVENT));
+  }
+};

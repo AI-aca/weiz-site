@@ -2,8 +2,9 @@
 -- 글 자동화 7단계 — AI 글쓰기 기록: 지우지 않는 기록 표 ai_runs · 사용 횟수 상한 ai_limits · 기록 함수 ai_run_begin / ai_run_finish
 -- (계획서 2026-12-08 1-D · 1-E, docs/07 "AI 글쓰기 기록(ai_runs) · 상한(ai_limits)")
 --
--- ** 운영 DB 미적용. ** 2026-12-08 운영 DB 에서 한 거래로 적용 · 시험 · 되돌림만 했다(supabase/tests/ai-write-test.sql).
---   실제 적용은 소유자 승인 뒤 7A → 7B → 7C 순서로, 묶음마다 이 파일의 begin … commit 한 덩어리씩.
+-- ** 운영 DB 2026-12-08 적용(7A → 7B → 7C). ** 그 전에 같은 날 운영 DB 에서 한 거래로 적용 · 시험 · 되돌림을 했다(supabase/tests/ai-write-test.sql).
+--   적용은 소유자 승인 뒤 7A → 7B → 7C 순서로, 묶음마다 이 파일의 begin … commit 한 덩어리씩 했다.
+--   이 함수를 쓰는 서버 함수: supabase/functions/ai-write(미배포 — docs/07 "AI 글쓰기 서버 함수 ai-write").
 --
 -- 전제: schema.sql(admins · centers · can_manage · is_owner) + review-flow.sql 이 적용된 DB(운영 DB 2026-12-08 상태).
 --       이 파일은 기존 표 · 함수 · 정책을 바꾸지 않는다(post_sources 도 그대로).

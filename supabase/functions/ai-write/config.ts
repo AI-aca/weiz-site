@@ -1,0 +1,77 @@
+/**
+ * ai-write 설정 한 곳(글 자동화 7단계 W3, 계획서 Ai7Nq4Wd9Kx2Lm6.md 1-B).
+ * 모델 이름 · 생각 정도 · 프롬프트 판 · 시간 한도 · 연 틀을 여기서만 정한다. 순수 모듈(Deno · Node 둘 다).
+ *
+ * 비밀 값(Supabase Edge Function Secrets, 값은 저장소에 없다)
+ *   AI_WRITE_MODE           off(기본 — 값 없음 · 모르는 값 포함) / fake(제미나이를 부르지 않고 가짜 응답) / live(실제 호출)
+ *   GEMINI_API_KEY          제미나이 키(live 에서만 읽음). 없으면 live 도 "쓸 수 없음"(reason off)
+ *   AI_WRITE_TEMPLATES      (선택) AI 를 여는 틀, 쉼표 구분. 기본 class_open 만. 받는 값은 AI_TEMPLATES 안의 것뿐
+ *   AI_WRITE_THINKING_LEVEL (선택) 생각 정도 low · medium · high · xhigh. 기본 high(문서 기본값). A5 시험에서 고른다
+ *   ADMIN_ALLOWED_ORIGINS   (선택) 부를 수 있는 사이트 주소(invite-admin 과 같은 값)
+ * 모델은 비밀 값으로 바꾸지 않는다: 실패해도 낮은 모델로 바꾸지 않는다(계획서 1-B "실패하면 낮은 모델로 바꾸지 않는다").
+ */
+
+/** 글 모델(계획서 3-4: gemini-4-neon, 유료 등급 전용) */
+export const MODEL = 'gemini-4-neon';
+
+/** 생각 정도(gemini-4-neon 이 받는 값 — 문서 thinking.md, minimal 은 오류) */
+export const THINKING_LEVELS = ['low', 'medium', 'high', 'xhigh'] as const;
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+export const DEFAULT_THINKING_LEVEL: ThinkingLevel = 'high';
+
+/** 프롬프트 판: 시스템 지시 · 자료 모양 · 응답 모양을 바꾸면 올린다(ai_runs.prompt_version, 40자까지) */
+export const PROMPT_VERSION = 'ai-write-2026-12-08-a';
+
+/** 제미나이 generateContent 주소(문서 text-generation.md) */
+export const GEMINI_ENDPOINT = (model: string) =>
+  `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+
+/** 제미나이를 기다리는 전체 시간(두 번째 시도 포함). Supabase 요청 대기 한도 150초 안에서 기록 · 응답 여유(계획서 1-B) */
+export const AI_DEADLINE_MS = 110_000;
+/** 다시 시도는 남은 시간이 이만큼 있을 때만 */
+export const RETRY_MIN_LEFT_MS = 30_000;
+/** 다시 시도 전 쉬는 시간 */
+export const RETRY_WAIT_MS = 1_000;
+
+/** AI 문장 만들기를 붙일 수 있는 틀(계획서 1-A). 이 밖의 틀은 요청 자체가 잘못된 것(reason input) */
+export const AI_TEMPLATES = ['class_open', 'event_notice'] as const;
+export type AiTemplate = (typeof AI_TEMPLATES)[number];
+/** 처음에 여는 틀: 학급개설안내만. 설명회 · 간담회는 학급개설안내가 합격한 뒤 연다(계획서 1-A · 1-H A6) */
+export const DEFAULT_OPEN_TEMPLATES: readonly AiTemplate[] = ['class_open'];
+
+export type AiMode = 'off' | 'fake' | 'live';
+
+export interface AiEnv {
+  AI_WRITE_MODE?: string;
+  GEMINI_API_KEY?: string;
+  AI_WRITE_TEMPLATES?: string;
+  AI_WRITE_THINKING_LEVEL?: string;
+}
+
+export interface AiConfig {
+  mode: AiMode;
+  /** live 에서 키가 있나(키 값 자체는 담지 않는다) */
+  hasKey: boolean;
+  openTemplates: readonly AiTemplate[];
+  thinkingLevel: ThinkingLevel;
+}
+
+const isTemplate = (v: string): v is AiTemplate => (AI_TEMPLATES as readonly string[]).includes(v);
+const isThinking = (v: string): v is ThinkingLevel => (THINKING_LEVELS as readonly string[]).includes(v);
+
+/** 비밀 값 → 설정. 모르는 값은 안전한 쪽(off · 기본 틀 · 기본 생각 정도)으로 읽는다. */
+export function readConfig(env: AiEnv): AiConfig {
+  const rawMode = (env.AI_WRITE_MODE ?? '').trim().toLowerCase();
+  const mode: AiMode = rawMode === 'fake' || rawMode === 'live' ? rawMode : 'off';
+
+  const listed = (env.AI_WRITE_TEMPLATES ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const openTemplates = listed.length > 0 ? [...new Set(listed.filter(isTemplate))] : [...DEFAULT_OPEN_TEMPLATES];
+
+  const rawThinking = (env.AI_WRITE_THINKING_LEVEL ?? '').trim().toLowerCase();
+  const thinkingLevel = isThinking(rawThinking) ? rawThinking : DEFAULT_THINKING_LEVEL;
+
+  return { mode, hasKey: Boolean((env.GEMINI_API_KEY ?? '').trim()), openTemplates, thinkingLevel };
+}

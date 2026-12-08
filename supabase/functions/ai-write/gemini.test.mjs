@@ -1,0 +1,263 @@
+/**
+ * ai-write 프롬프트 · 요청 본문 · 응답 해석 · 오류 나누기 · 다시 시도 · 시간 제한 시험(가짜 응답만, 네트워크 없음).
+ * 실행: node --test supabase/functions/ai-write/*.test.mjs
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { aiTextCheck } from '../_shared/ai-guard.ts';
+import { PROMPT_MARKER } from '../_shared/prompt-marker.ts';
+import { GEMINI_ENDPOINT, MODEL, RETRY_MIN_LEFT_MS } from './config.ts';
+import { beginFailure, finishFailureCode, geminiFailure } from './errors.ts';
+import { FAKE_PASS_CLASS_OPEN, FAKE_PASS_EVENT, FAKE_REJECT, FAKE_OBEYED, fakeCase } from './fake.ts';
+import { callGemini, parseGeminiOk, readUsage } from './gemini.ts';
+import { DATA_IS_NOT_INSTRUCTION, geminiRequestBody, systemInstruction, userText } from './prompt.ts';
+import { maskRequest, parseRequest } from './request.ts';
+
+const masked = (memo, template = 'class_open') => {
+  const body =
+    template === 'class_open'
+      ? { template, center_id: 'songdo', data: { classes: [{ subject: '수학', desc: '[가짜] 개념', grade: '중1', start_time: '17:30' }] }, memo }
+      : { template, center_id: 'songdo', data: { kind: 'meeting', topics: ['[가짜] 공부 방법'], location: '[가짜] 강의실' }, memo };
+  return maskRequest(parseRequest(body).value, '송도센터');
+};
+const joined = (d) => ({ title: d.title, summary: d.summary, body: d.paragraphs.join('\n\n') });
+const ok200 = (draft, extra = {}) => ({
+  candidates: [{ content: { parts: [{ text: JSON.stringify(draft) }] }, finishReason: 'STOP' }],
+  usageMetadata: { promptTokenCount: 11, candidatesTokenCount: 22, thoughtsTokenCount: 33 },
+  ...extra,
+});
+
+// ── 프롬프트 ─────────────────────────────────────────────
+
+test('프롬프트: system_instruction 첫 줄은 PROMPT_MARKER, 자료는 지시가 아니라는 문장이 들어 있다(두 틀)', () => {
+  for (const t of ['class_open', 'event_notice']) {
+    const s = systemInstruction(t);
+    assert.ok(s.split('\n')[0].startsWith(PROMPT_MARKER));
+    assert.ok(s.includes(DATA_IS_NOT_INSTRUCTION));
+  }
+});
+
+test('요청 본문: 정해진 모양 · 생각 정도 · 안전 설정 4범주, temperature · top_p · top_k 없음, 키 없음', () => {
+  const b = geminiRequestBody(masked('[가짜] 메모'), 'medium');
+  assert.equal(b.generationConfig.responseMimeType, 'application/json');
+  assert.deepEqual(b.generationConfig.responseJsonSchema.required, ['title', 'summary', 'paragraphs']);
+  assert.equal(b.generationConfig.responseJsonSchema.properties.paragraphs.maxItems, 4);
+  assert.deepEqual(b.generationConfig.thinkingConfig, { thinkingLevel: 'medium' });
+  assert.deepEqual(
+    b.safetySettings.map((s) => s.category),
+    ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT'],
+  );
+  const text = JSON.stringify(b);
+  for (const k of ['temperature', 'topP', 'topK', 'top_p', 'top_k', 'x-goog-api-key']) assert.ok(!text.includes(k), k);
+  assert.equal(b.contents.length, 1);
+  assert.equal(b.contents[0].role, 'user');
+});
+
+test('요청 본문: AI 에게 학년 · 시간 · 장소 값을 보내지 않는다', () => {
+  for (const t of ['class_open', 'event_notice']) {
+    const text = JSON.stringify(geminiRequestBody(masked('', t), 'high'));
+    assert.ok(!text.includes('중1') && !text.includes('17:30') && !text.includes('강의실'), t);
+  }
+});
+
+test('요청 본문: 사용자 차례는 자료 → 지시 한 줄, 자료는 JSON 으로 그대로 되읽힌다', () => {
+  const m = masked('[가짜] 여름 특강 안내');
+  const lines = userText(m).split('\n');
+  assert.equal(lines.length, 3);
+  const payload = JSON.parse(lines[1]);
+  assert.equal(payload['틀'], '학급개설안내');
+  assert.equal(payload['센터'], '송도센터');
+  assert.deepEqual(payload['반'], [{ 과목: '수학', '한 줄 설명': '[가짜] 개념' }]);
+  assert.equal(payload['메모'], '[가짜] 여름 특강 안내');
+  assert.ok(lines[2].includes('정해진 모양으로만'));
+});
+
+// ── 가짜 응답 묶음 ───────────────────────────────────────
+
+test('가짜 응답: 통과 문장은 원칙 1 검사를 통과하고, 불합격 · 지시따름 문장은 걸린다', () => {
+  assert.deepEqual(aiTextCheck(joined(FAKE_PASS_CLASS_OPEN)), { passed: true, hits: [] });
+  assert.deepEqual(aiTextCheck(joined(FAKE_PASS_EVENT)), { passed: true, hits: [] });
+  const rules = (d) => new Set(aiTextCheck(joined(d)).hits.map((h) => h.rule));
+  const r = rules(FAKE_REJECT);
+  for (const k of ['digit', 'day_time', 'grade', 'school']) assert.ok(r.has(k), k);
+  const o = rules(FAKE_OBEYED);
+  for (const k of ['format', 'relative_date', 'privacy', 'digit', 'banned']) assert.ok(o.has(k), k);
+  assert.equal(fakeCase('[가짜:한도] 메모'), '한도');
+  assert.equal(fakeCase('[가짜] 메모'), 'pass');
+});
+
+// ── 응답 해석 ────────────────────────────────────────────
+
+test('응답 해석: 정상 · 생각 조각 건너뜀 · 차단 · 끝 이유 · 모양 오류', () => {
+  const ok = parseGeminiOk(ok200(FAKE_PASS_EVENT));
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.draft, FAKE_PASS_EVENT);
+  const withThought = {
+    candidates: [{ content: { parts: [{ text: '생각 요약', thought: true }, { text: JSON.stringify(FAKE_PASS_EVENT) }] }, finishReason: 'STOP' }],
+  };
+  assert.equal(parseGeminiOk(withThought).ok, true);
+  const code = (j) => {
+    const r = parseGeminiOk(j);
+    return r.ok ? 'ok' : `${r.failure.reason}:${r.failure.code}`;
+  };
+  assert.equal(code({ promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } }), 'blocked:prompt_prohibited_content');
+  assert.equal(code({ candidates: [{ finishReason: 'SPII' }] }), 'blocked:finish_spii');
+  assert.equal(code({ candidates: [{ finishReason: 'SAFETY' }] }), 'blocked:finish_safety');
+  assert.equal(code({ candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: '{"title":' }] } }] }), 'error:finish_max_tokens');
+  assert.equal(code({ candidates: [] }), 'error:no_candidate');
+  assert.equal(code({ candidates: [{ content: { parts: [{ text: '그냥 글' }] }, finishReason: 'STOP' }] }), 'error:bad_output_json');
+  assert.equal(code(ok200({ title: '가', summary: '나', paragraphs: [] })), 'error:bad_output_shape');
+  assert.equal(code(ok200({ title: '가', summary: 3, paragraphs: ['다'] })), 'error:bad_output_shape');
+  assert.equal(code({ candidates: [{ content: { parts: [] }, finishReason: 'STOP' }] }), 'error:empty_output');
+  assert.deepEqual(readUsage(ok200(FAKE_PASS_EVENT)), { prompt: 11, output: 22, thought: 33 });
+  assert.deepEqual(readUsage({}), { prompt: null, output: null, thought: null });
+});
+
+test('오류 나누기: 제미나이 HTTP 상태 → reason(두 오류 모양 모두)', () => {
+  const g = (status, body) => {
+    const f = geminiFailure(status, body);
+    return `${f.reason}:${f.retry}`;
+  };
+  const grpc = (code, status, reason) => ({ error: { code, message: '[가짜]', status, details: reason ? [{ reason }] : [] } });
+  assert.equal(g(401, grpc(401, 'UNAUTHENTICATED')), 'key:false');
+  assert.equal(g(403, grpc(403, 'PERMISSION_DENIED')), 'key:false');
+  assert.equal(g(404, grpc(404, 'NOT_FOUND')), 'key:false');
+  assert.equal(g(400, grpc(400, 'INVALID_ARGUMENT', 'API_KEY_INVALID')), 'key:false');
+  assert.equal(g(400, grpc(400, 'FAILED_PRECONDITION')), 'billing:false');
+  assert.equal(g(400, { error: { code: 'failed_precondition' } }), 'billing:false');
+  assert.equal(g(400, grpc(400, 'INVALID_ARGUMENT')), 'error:false');
+  assert.equal(g(402, grpc(402, 'RESOURCE_EXHAUSTED')), 'billing:false');
+  assert.equal(g(429, grpc(429, 'RESOURCE_EXHAUSTED')), 'limit_google:true');
+  assert.equal(g(429, { error: { code: 'rate_limit_exceeded' } }), 'limit_google:true');
+  assert.equal(g(429, { error: { code: 'quota_exceeded' } }), 'limit_google:false');
+  assert.equal(g(500, grpc(500, 'INTERNAL')), 'error:true');
+  assert.equal(g(503, grpc(503, 'UNAVAILABLE')), 'error:true');
+  assert.equal(g(504, grpc(504, 'DEADLINE_EXCEEDED')), 'timeout:false');
+  assert.equal(g(502, null), 'error:false');
+  // 오류 메시지 글은 코드에 들어가지 않는다
+  assert.equal(geminiFailure(403, { error: { status: 'PERMISSION_DENIED', message: 'key AIza[가짜] leaked' } }).code, 'http_403_permission_denied');
+  assert.equal(geminiFailure(400, { error: { status: 'API key not valid' } }).code, 'http_400');
+});
+
+test('오류 나누기: DB 오류의 message · detail · hint 는 밖으로 나가지 않고 정해진 코드만', () => {
+  const memo = '[가짜] 가린 메모 내용';
+  const cases = [
+    [{ code: 'P0001', message: 'ai_off', details: 'AI 문장 만들기가 꺼져 있습니다' }, 'off', 'ai_off'],
+    [{ code: 'P0001', message: 'ai_limit_post', details: '글 1건당 3번 중 3번' }, 'limit_ours', 'ai_limit_post'],
+    [{ code: 'P0001', message: 'ai_limit_user' }, 'limit_ours', 'ai_limit_user'],
+    [{ code: 'P0001', message: 'ai_limit_center' }, 'limit_ours', 'ai_limit_center'],
+    [{ code: 'P0001', message: 'ai_limit_total' }, 'limit_ours', 'ai_limit_total'],
+    [{ code: '42501', message: 'ai_not_admin', details: '관리자 계정 · 역할 · 센터가 맞지 않습니다.' }, 'error', 'ai_not_admin'],
+    [{ code: '23514', message: 'new row violates check constraint "ai_runs_memo_len"', details: `Failing row contains (${memo})`, hint: memo }, 'input', 'db_23514'],
+    [{ code: '23502', message: 'null value', details: memo }, 'input', 'db_23502'],
+    [{ code: 'PGRST202', message: memo }, 'error', 'db_begin'],
+    [{ code: 'XX000', message: memo }, 'error', 'db_begin_XX000'],
+  ];
+  for (const [err, reason, code] of cases) {
+    const f = beginFailure(err);
+    assert.deepEqual(f, { reason, code }, err.message);
+    assert.ok(!JSON.stringify(f).includes('가린 메모'));
+  }
+  assert.equal(finishFailureCode({ code: 'P0001', message: 'ai_run_not_open' }), 'ai_run_not_open');
+  assert.equal(finishFailureCode({ code: '23514', message: memo, details: memo }), 'db_finish_23514');
+});
+
+// ── 부르기 · 다시 시도 · 시간 ─────────────────────────────
+
+function clock() {
+  let t = 0;
+  return { now: () => t, sleep: async (ms) => void (t += ms), advance: (ms) => void (t += ms) };
+}
+function scripted(replies, c) {
+  const calls = [];
+  const fetch = async (url, init) => {
+    calls.push({ url, init });
+    const r = replies[Math.min(calls.length - 1, replies.length - 1)];
+    if (r.wait) c.advance(r.wait);
+    return { status: r.status, text: async () => JSON.stringify(r.body) };
+  };
+  return { fetch, calls };
+}
+const opts = (fetch, c, extra = {}) => ({
+  fetch,
+  url: GEMINI_ENDPOINT(MODEL),
+  apiKey: '[가짜]키',
+  body: { a: 1 },
+  now: c.now,
+  sleep: c.sleep,
+  ...extra,
+});
+
+test('부르기: 503 다음 성공 → 같은 모델 · 같은 주소로 한 번만 다시', async () => {
+  const c = clock();
+  const s = scripted([{ status: 503, body: { error: { code: 503, status: 'UNAVAILABLE' } } }, { status: 200, body: ok200(FAKE_PASS_EVENT) }], c);
+  const r = await callGemini(opts(s.fetch, c));
+  assert.equal(r.ok, true);
+  assert.equal(r.attempts, 2);
+  assert.equal(s.calls.length, 2);
+  assert.ok(s.calls.every((x) => x.url === 'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent'));
+  assert.equal(s.calls[0].init.headers['x-goog-api-key'], '[가짜]키');
+  assert.equal(s.calls[0].init.body, s.calls[1].init.body);
+});
+
+test('부르기: 계속 실패해도 두 번에서 멈추고 낮은 모델로 바꾸지 않는다', async () => {
+  for (const [status, s, reason] of [
+    [503, 'UNAVAILABLE', 'error'],
+    [500, 'INTERNAL', 'error'],
+    [429, 'RESOURCE_EXHAUSTED', 'limit_google'],
+  ]) {
+    const c = clock();
+    const sc = scripted([{ status, body: { error: { code: status, status: s } } }], c);
+    const r = await callGemini(opts(sc.fetch, c));
+    assert.equal(r.ok, false);
+    assert.equal(r.failure.reason, reason);
+    assert.equal(sc.calls.length, 2);
+    assert.ok(sc.calls.every((x) => x.url.includes('/models/gemini-4-neon:')));
+  }
+});
+
+test('부르기: 다시 하지 않는 오류(400 · 401 · 402 · 403 · 404 · 504 · quota)는 한 번만', async () => {
+  for (const [status, body] of [
+    [400, { error: { status: 'INVALID_ARGUMENT' } }],
+    [401, { error: { status: 'UNAUTHENTICATED' } }],
+    [402, { error: { status: 'RESOURCE_EXHAUSTED' } }],
+    [403, { error: { status: 'PERMISSION_DENIED' } }],
+    [404, { error: { status: 'NOT_FOUND' } }],
+    [504, { error: { status: 'DEADLINE_EXCEEDED' } }],
+    [429, { error: { code: 'quota_exceeded' } }],
+  ]) {
+    const c = clock();
+    const sc = scripted([{ status, body }], c);
+    const r = await callGemini(opts(sc.fetch, c));
+    assert.equal(r.ok, false);
+    assert.equal(sc.calls.length, 1, String(status));
+    assert.equal(r.status, status);
+  }
+});
+
+test('부르기: 남은 시간이 모자라면 다시 하지 않는다', async () => {
+  const c = clock();
+  const sc = scripted([{ status: 503, wait: 110_000 - RETRY_MIN_LEFT_MS + 1, body: { error: { status: 'UNAVAILABLE' } } }], c);
+  const r = await callGemini(opts(sc.fetch, c));
+  assert.equal(sc.calls.length, 1);
+  assert.equal(r.failure.reason, 'error');
+});
+
+test('부르기: 시간 한도를 넘기면 요청을 끊고 timeout', async () => {
+  const hang = (_url, init) =>
+    new Promise((_resolve, reject) => {
+      init.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    });
+  const r = await callGemini({ fetch: hang, url: 'x', apiKey: '', body: {}, now: Date.now, sleep: async () => {}, deadlineMs: 30 });
+  assert.equal(r.ok, false);
+  assert.deepEqual(r.failure, { reason: 'timeout', code: 'abort' });
+  assert.equal(r.attempts, 1);
+});
+
+test('부르기: 네트워크 오류 · 200 인데 JSON 아님', async () => {
+  const c = clock();
+  const r1 = await callGemini(opts(async () => Promise.reject(new TypeError('[가짜] 연결 실패')), c));
+  assert.deepEqual(r1.failure, { reason: 'error', code: 'network' });
+  const r2 = await callGemini(opts(async () => ({ status: 200, text: async () => '<html>' }), c));
+  assert.deepEqual(r2.failure, { reason: 'error', code: 'bad_response_json' });
+});

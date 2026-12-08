@@ -1,0 +1,198 @@
+/**
+ * ai-write 요청 검사 · 가리기(계획서 1-B 요청 모양 · 3 · 4, 1-C "입력 가리기"). 순수 모듈.
+ *
+ * 요청 { template, center_id, post_id, data, memo, again_reason? }
+ *   template      'class_open' | 'event_notice'
+ *   center_id     센터 코드 | null(통합 — 원장님만)
+ *   post_id       저장된 글 번호 | null(저장 전)
+ *   data          학급개설안내 { classes: [{ subject, desc }] } / 설명회 · 간담회 { kind, topics[] }
+ *   memo          메모(1,000자까지, 빈 글 허용)
+ *   again_reason  [다시 만들기] 때 고치고 싶은 점(100자까지, 선택)
+ *
+ * AI 에게 사실 값을 주지 않는다(계획서 1-B 4): 반 이름 · 학년 · 요일 · 시간 · 개강일 · 일시 · 장소 · 대상 · 정원은
+ * 요청에 들어 있어도 읽지 않고 버린다. 과목 · 한 줄 설명(학급개설안내), 종류 · 다루는 내용(설명회 · 간담회)만 남긴다.
+ * 글자 수는 보이지 않는 글자를 지우고 NFC 로 맞춘 뒤 센다. 넘으면 자르지 않고 input 으로 돌려준다.
+ */
+import { AI_INPUT_LIMITS, maskInput } from '../_shared/ai-guard.ts';
+import { AI_TEMPLATES, type AiTemplate } from './config.ts';
+
+/** 학급개설안내 과목(src/lib/post-template.ts SUBJECTS 와 같은 값) */
+export const SUBJECTS = ['수학', '과학'] as const;
+export type Subject = (typeof SUBJECTS)[number];
+/** 반 수 한도(post-template.ts MAX_CLASSES 와 같은 값) */
+export const MAX_CLASSES = 20;
+/** 한 줄 설명 글자 수(post-template.ts CLASS_FIELDS desc 와 같은 값) */
+export const DESC_MAX = 60;
+
+/** 설명회 · 간담회 종류(src/lib/post-event.ts EVENT_KINDS · EVENT_KIND_LABEL 과 같은 값) */
+export const EVENT_KINDS = ['briefing', 'meeting', 'other'] as const;
+export type EventKind = (typeof EVENT_KINDS)[number];
+export const EVENT_KIND_LABEL: Readonly<Record<EventKind, string>> = { briefing: '설명회', meeting: '간담회', other: '행사' };
+/** 다루는 내용 수 · 글자 수(post-template.ts event_notice topics 와 같은 값) */
+export const MAX_TOPICS = 10;
+export const TOPIC_MAX = 60;
+
+export const TEMPLATE_LABEL: Readonly<Record<AiTemplate, string>> = { class_open: '학급개설안내', event_notice: '설명회·간담회' };
+
+export interface ClassItem {
+  subject: Subject;
+  desc: string;
+}
+
+export type AiData = { classes: ClassItem[] } | { kind: EventKind; topics: string[] };
+
+export interface AiRequest {
+  template: AiTemplate;
+  center_id: string | null;
+  post_id: number | null;
+  data: AiData;
+  memo: string;
+  again_reason: string | null;
+}
+
+/** 요청 검사 실패 코드 → 운영실 문구 */
+export const INPUT_MESSAGE: Readonly<Record<string, string>> = {
+  bad_body: '보낸 내용을 읽지 못했습니다.',
+  bad_template: 'AI 문장 만들기를 쓸 수 없는 틀입니다.',
+  bad_center: '센터 값이 올바르지 않습니다.',
+  bad_post: '글 번호가 올바르지 않습니다.',
+  bad_memo: '메모는 글자로 보내야 합니다.',
+  memo_too_long: `메모는 ${AI_INPUT_LIMITS.memo.toLocaleString('en-US')}자까지입니다.`,
+  bad_again: '고치고 싶은 점은 글자로 보내야 합니다.',
+  again_too_long: `고치고 싶은 점은 ${AI_INPUT_LIMITS.againReason}자까지입니다.`,
+  bad_data: '틀 자료가 올바르지 않습니다.',
+  no_classes: '반을 하나 이상 넣어 주세요.',
+  too_many_classes: `반은 ${MAX_CLASSES}개까지입니다.`,
+  bad_subject: '과목은 수학 · 과학 가운데 하나입니다.',
+  desc_too_long: `한 줄 설명은 ${DESC_MAX}자까지입니다.`,
+  bad_kind: '설명회 · 간담회 종류가 올바르지 않습니다.',
+  too_many_topics: `다루는 내용은 ${MAX_TOPICS}개까지입니다.`,
+  topic_too_long: `다루는 내용 하나는 ${TOPIC_MAX}자까지입니다.`,
+  unknown_center: '없는 센터입니다.',
+  unknown_post: '글을 찾지 못했습니다. 저장한 뒤 다시 해 주세요.',
+  post_mismatch: '글의 센터나 틀이 요청과 다릅니다.',
+  db_23514: '보낸 내용이 너무 깁니다.',
+  db_23502: '보낸 내용에 빠진 값이 있습니다.',
+};
+
+export type ParseResult = { ok: true; value: AiRequest } | { ok: false; code: string };
+
+/** 글자 수(코드 포인트). 보이지 않는 글자를 지우고 NFC 로 맞춘 뒤 센다(maskInput 과 같은 정리). */
+const cleanLength = (s: string) => [...maskInput(s).text].length;
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const CENTER_RE = /^[a-z0-9_-]{1,40}$/;
+
+/** 요청 본문 검사. 모르는 칸은 버린다. */
+export function parseRequest(body: unknown): ParseResult {
+  if (!isRecord(body)) return { ok: false, code: 'bad_body' };
+  const fail = (code: string): ParseResult => ({ ok: false, code });
+
+  const template = body.template;
+  if (typeof template !== 'string' || !(AI_TEMPLATES as readonly string[]).includes(template)) return fail('bad_template');
+
+  let center_id: string | null = null;
+  if (body.center_id !== null && body.center_id !== undefined) {
+    if (typeof body.center_id !== 'string' || !CENTER_RE.test(body.center_id)) return fail('bad_center');
+    center_id = body.center_id;
+  }
+
+  let post_id: number | null = null;
+  if (body.post_id !== null && body.post_id !== undefined) {
+    if (typeof body.post_id !== 'number' || !Number.isSafeInteger(body.post_id) || body.post_id <= 0) return fail('bad_post');
+    post_id = body.post_id;
+  }
+
+  const memoRaw = body.memo ?? '';
+  if (typeof memoRaw !== 'string') return fail('bad_memo');
+  if (cleanLength(memoRaw) > AI_INPUT_LIMITS.memo) return fail('memo_too_long');
+
+  let again_reason: string | null = null;
+  if (body.again_reason !== null && body.again_reason !== undefined) {
+    if (typeof body.again_reason !== 'string') return fail('bad_again');
+    if (cleanLength(body.again_reason) > AI_INPUT_LIMITS.againReason) return fail('again_too_long');
+    again_reason = body.again_reason.trim() === '' ? null : body.again_reason;
+  }
+
+  const data = body.data;
+  if (!isRecord(data)) return fail('bad_data');
+
+  if (template === 'class_open') {
+    if (!Array.isArray(data.classes)) return fail('bad_data');
+    if (data.classes.length === 0) return fail('no_classes');
+    if (data.classes.length > MAX_CLASSES) return fail('too_many_classes');
+    const classes: ClassItem[] = [];
+    for (const c of data.classes) {
+      if (!isRecord(c)) return fail('bad_data');
+      if (typeof c.subject !== 'string' || !(SUBJECTS as readonly string[]).includes(c.subject)) return fail('bad_subject');
+      const desc = c.desc ?? '';
+      if (typeof desc !== 'string') return fail('bad_data');
+      if (cleanLength(desc) > DESC_MAX) return fail('desc_too_long');
+      // 반 이름 · 학년 · 요일 · 시간 · 개강일은 읽지 않는다(계획서 1-B 4)
+      classes.push({ subject: c.subject as Subject, desc });
+    }
+    return { ok: true, value: { template, center_id, post_id, data: { classes }, memo: memoRaw, again_reason } };
+  }
+
+  // event_notice: 일시 · 장소 · 대상 · 정원은 읽지 않는다
+  if (typeof data.kind !== 'string' || !(EVENT_KINDS as readonly string[]).includes(data.kind)) return fail('bad_kind');
+  const rawTopics = data.topics ?? [];
+  if (!Array.isArray(rawTopics)) return fail('bad_data');
+  if (rawTopics.length > MAX_TOPICS) return fail('too_many_topics');
+  const topics: string[] = [];
+  for (const t of rawTopics) {
+    if (typeof t !== 'string') return fail('bad_data');
+    if (cleanLength(t) > TOPIC_MAX) return fail('topic_too_long');
+    if (t.trim() !== '') topics.push(t);
+  }
+  return {
+    ok: true,
+    value: { template: 'event_notice', center_id, post_id, data: { kind: data.kind as EventKind, topics }, memo: memoRaw, again_reason },
+  };
+}
+
+// ── 가리기 ──────────────────────────────────────────────
+
+/** AI 에 넘기고 기록(ai_runs.input_masked)에 남기는 자료 — 가린 뒤. 메모 · 고칠 점은 따로(memo_masked · again_reason 칸) */
+export type MaskedData =
+  | { template: 'class_open'; center: string; classes: { subject: Subject; desc: string }[] }
+  | { template: 'event_notice'; center: string; kind: EventKind; topics: string[] };
+
+export interface MaskedRequest {
+  data: MaskedData;
+  memo: string;
+  again: string | null;
+  /** 가린 곳 수(응답 · 기록 masked_count) */
+  masked: number;
+  /** 찾은 사람 이름 후보 — 출력 검사(knownNames)에만 쓰고 기록 · 응답에 넣지 않는다(W1 약속) */
+  names: string[];
+}
+
+/**
+ * 메모 · 한 줄 설명 · 다루는 내용 · 고칠 점을 가린다(전화 · 이메일 · 주민번호 · 학생 이름 후보, ai-guard.ts maskInput).
+ * 메모에서 찾은 학생 이름은 다른 칸에서도 가린다. 완전하지 않다: 호칭 없는 이름은 남는다(계획서 1-J).
+ */
+export function maskRequest(req: AiRequest, centerName: string): MaskedRequest {
+  let masked = 0;
+  const names = new Set<string>();
+  // 먼저 메모에서 이름을 찾고(가장 길고 사람 이야기가 많은 칸), 그 이름을 다른 칸에도 넘긴다.
+  const memo = maskInput(req.memo);
+  masked += memo.masked;
+  for (const n of memo.names) names.add(n);
+  const studentHints = [...names];
+  const mask = (s: string) => {
+    const r = maskInput(s, { names: studentHints });
+    masked += r.masked;
+    for (const n of r.names) names.add(n);
+    return r.text.trim();
+  };
+
+  let data: MaskedData;
+  if ('classes' in req.data) {
+    data = { template: 'class_open', center: centerName, classes: req.data.classes.map((c) => ({ subject: c.subject, desc: mask(c.desc) })) };
+  } else {
+    data = { template: 'event_notice', center: centerName, kind: req.data.kind, topics: req.data.topics.map(mask).filter(Boolean) };
+  }
+  const again = req.again_reason === null ? null : mask(req.again_reason) || null;
+  return { data, memo: memo.text.trim(), again, masked, names: [...names] };
+}
