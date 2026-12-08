@@ -7,6 +7,11 @@ import { getSupabase } from './supabase';
  * src/data/centers.fallback.json 을 쓴다. 폴백에는 id·이름·순서와, DB 와 같은 값으로 맞춘 주소·전화·운영 요일·지도 링크가 있다
  * (원장님이 DB 에 넣은 본사 표기 값, 2026-12-01 — DB 를 고치면 폴백도 같이 고친다).
  * 법인 정보 등 폴백에 없는 칸은 null 이고, 화면은 [자리표시]를 보여 준다.
+ *
+ * 감춘 센터(is_visible = false, 예: 산본 — 원장님 지시 2026-12-08 "우선 비활성"): getCenters() 는 보이는 센터만 돌려준다
+ * (DB 는 조회 조건 · RLS centers_read, 폴백은 아래 filter). 그래서 센터 고유 주소(/{id}/ 아래)를 만들지 않고, 메뉴 · 카드 · 바닥 · 예약 센터 고르기 ·
+ * 개인정보 처리방침 · 구조화 자료 · RSS · sitemap 에 나오지 않는다. 다시 켜려면 DB 의 is_visible 을 true 로(관리자 센터 정보 화면) + 폴백 JSON 의 같은 칸.
+ * 관리자 화면은 이 함수를 쓰지 않고 브라우저에서 centers 를 읽는다(통합 관리자는 감춘 센터도 "(숨김)"으로 본다).
  */
 
 export type Subject = 'math' | 'science';
@@ -88,7 +93,10 @@ function bySortOrder(a: Center, b: Center): number {
 
 async function load(): Promise<{ centers: Center[]; source: CentersSource }> {
   const fallback = () => ({
-    centers: (fallbackRows as Record<string, unknown>[]).map(normalize).sort(bySortOrder),
+    centers: (fallbackRows as Record<string, unknown>[])
+      .map(normalize)
+      .filter((c) => c.is_visible)
+      .sort(bySortOrder),
     source: 'fallback' as const,
   });
 
@@ -128,4 +136,14 @@ export async function getCentersSource(): Promise<CentersSource> {
 
 export async function getCenter(id: string): Promise<Center | undefined> {
   return (await getCenters()).find((c) => c.id === id);
+}
+
+const NATIVE_COUNT = ['', '한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열'];
+
+/**
+ * 센터 수를 문장에 넣는 말: 5 → '다섯 개', 4 → '네 개'(열 넘으면 '11개').
+ * "다섯 개 센터"처럼 글자로 박지 않고 보이는 센터 수(getCenters().length)를 따르게 한다(센터를 감추거나 늘려도 맞는 말).
+ */
+export function centerCountWord(n: number): string {
+  return NATIVE_COUNT[n] ? `${NATIVE_COUNT[n]} 개` : `${n}개`;
 }
