@@ -7,7 +7,9 @@
  * - 빌드 때 통합 범위를 그려 둔다(첫 화면 · 검색 · 스크립트 없이도 보임). 공개 14칸 자료를 페이지 안 JSON 으로 함께 넣어
  *   센터 범위 · 기간 바꾸기는 조회 없이 바로 다시 그린다. 칸이 화면에 가까워지면 공개 줄 · 설정을 다시 읽어 바뀌었을 때만 다시 그린다.
  * - 표가 없거나(운영 DB 적용 전) 읽지 못했거나 그 범위에 줄이 없으면 "준비 중입니다".
- * - 줄이 수백 개라 구분 · 학교 칸은 content-visibility 로 화면 가까이에서 그린다. 구분 바로가기로 건너뛴다.
+ * - 줄이 수백 개라 구분 칸은 content-visibility: auto 로 화면 가까이에서 그린다(hidden 이 아니라 접근성 나무 · 찾기 · 인쇄에 남는다).
+ *   학교 이름 · 학생 줄은 첫 화면이 끝날 때까지 기기 글꼴(data-res-lite) — 흔하지 않은 글자의 웹 글꼴 조각을 첫 화면에 받지 않게.
+ *   굵은 글자는 --f-display(Bold 실제 굵기) — 본문 글꼴(400 · 500)에 600 · 700 을 주면 Medium 조각을 따로 받는다.
  */
 import type { Center } from '../../lib/centers';
 import { SCOPE_ALL } from '../../lib/results';
@@ -51,13 +53,13 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
 <section id="results" class="res" aria-labelledby="res-title" data-results-page>
   <div class="container">
     <h2 id="res-title" class="sr-only" data-res-title>{allName} 합격 실적</h2>
-    <div class="res-body" data-res-body set:html={html} />
+    <div class="res-body" data-res-body data-res-lite set:html={html} />
   </div>
   <script type="application/json" data-res-data set:html={data} />
 </section>
 
 <script>
-  import { lazySupabase } from '../../lib/lazy-data';
+  import { afterFirstScreen, lazySupabase } from '../../lib/lazy-data';
   import { SCOPE_ALL, readResultEntries, readResultSettings, defaultSettings, type ResultEntry, type ResultPeriod, type ResultSettings } from '../../lib/results';
   import { whenNear } from './hub-data';
   import { entriesKey, renderResults, validPeriod } from './results-view';
@@ -105,6 +107,8 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
 
     if (scope !== SCOPE_ALL) render();
     document.documentElement.removeAttribute('data-res-wait');
+    // 첫 화면이 끝나면 학생 줄도 웹 글꼴로(그 전에는 기기 글꼴 — 첫 화면 글꼴 조각을 줄인다, 아래 style data-res-lite)
+    void afterFirstScreen().then(() => body.removeAttribute('data-res-lite'));
 
     // 빌드 뒤 바뀐 자료(새로 공개한 줄 · 설정, 표가 새로 생김)를 화면 가까이에서 다시 읽는다. 읽지 못하면 그대로 둔다.
     whenNear(rootEl, () => {
@@ -180,7 +184,8 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
 
   .res :global(.res-top__k) {
     font-size: 15px;
-    font-weight: 600;
+    font-family: var(--f-display);
+    font-weight: 700;
     color: var(--c-ink);
   }
 
@@ -216,7 +221,8 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
   .res :global(.res-seg button[aria-pressed='true']) {
     background: var(--c-ink);
     color: var(--c-on-dark);
-    font-weight: 600;
+    font-family: var(--f-display);
+    font-weight: 700;
   }
 
   .res :global(.res-seg button:focus-visible) {
@@ -262,7 +268,8 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
 
   .res :global(.res-tot dt) {
     font-size: 14px;
-    font-weight: 600;
+    font-family: var(--f-display);
+    font-weight: 700;
     line-height: 1.3;
     color: var(--c-ink);
     white-space: nowrap;
@@ -301,6 +308,7 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     width: 18px;
     height: 18px;
     font-size: 11px;
+    font-family: var(--f-display);
     font-weight: 700;
     line-height: 1;
     color: var(--c-on-dark);
@@ -312,6 +320,13 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
 
   .res :global(.res-mark--early) {
     background: var(--c-accent);
+  }
+
+  .res :global(.res-note) {
+    margin-top: 10px;
+    font-size: var(--fs-caption);
+    line-height: 1.6;
+    color: var(--c-muted);
   }
 
   .res :global(.res-legend) {
@@ -361,7 +376,7 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     padding: 0 12px;
     color: var(--c-body);
     font-size: 15px;
-    font-weight: 500;
+    font-weight: 400;
     text-decoration: none;
     white-space: nowrap;
   }
@@ -402,9 +417,23 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     font-variant-numeric: tabular-nums;
   }
 
+  /* 위 간격은 padding: 1024px 두 단(columns)에서 둘째 단 첫 칸의 margin 이 사라져 띠 높이가 어긋나지 않게 */
   .res :global(.res-sch) {
-    margin-top: 12px;
+    padding-top: 12px;
     break-inside: avoid;
+  }
+
+  /* 첫 화면 글꼴 조각 줄이기: 학교 이름 · 학생 줄은 흔하지 않은 글자가 많아 웹 글꼴 조각을 여러 개 받게 한다.
+     첫 화면이 끝날 때까지(스크립트가 data-res-lite 를 지움) 기기 글꼴로 그린다. 글자 · 접근성 나무 · 찾기 · 인쇄는 그대로다.
+     스크립트가 꺼져 있으면 기기 글꼴로 남는다. */
+  .res :global(.res-body[data-res-lite] .res-sch),
+  .res :global(.res-body[data-res-lite] .res-sch *) {
+    font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard Fallback Malgun', 'Malgun Gothic', 'Pretendard Fallback Noto', sans-serif;
+  }
+  /* 화면에 보이지 않는 읽기용 제목 · 표시 설명(sr-only)은 기기 글꼴 — 보이지 않는 글자 때문에 웹 글꼴 조각을 받지 않게 */
+  .res :global(.sr-only) {
+    font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+    font-weight: 400;
   }
 
   .res :global(.res-sch__t) {
@@ -415,6 +444,7 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     padding: 8px 12px;
     background: var(--c-bg-alt);
     font-size: 16px;
+    font-family: var(--f-display);
     font-weight: 700;
     line-height: 1.4;
     color: var(--c-ink);
@@ -447,6 +477,7 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
   .res :global(.res-yr__t) {
     padding-top: 4px;
     font-size: 13px;
+    font-family: var(--f-display);
     font-weight: 700;
     line-height: 1.4;
     color: var(--c-accent);
@@ -456,7 +487,8 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
   .res :global(.res-yr__d) {
     padding-top: 4px;
     font-size: 13px;
-    font-weight: 600;
+    font-family: var(--f-display);
+    font-weight: 700;
     line-height: 1.4;
     color: var(--c-body);
     overflow-wrap: anywhere;
@@ -480,7 +512,19 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     white-space: nowrap;
   }
 
+  /* 표시 두 개(우 · 조)가 붙은 줄은 출신 학교를 다음 줄로(두 단에서 말줄임되지 않게) */
+  .res :global(.res-row--wrap) {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .res :global(.res-row--wrap .res-row__f) {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+
   .res :global(.res-row__n) {
+    font-family: var(--f-display);
     font-weight: 700;
     color: var(--c-ink);
   }
@@ -586,8 +630,16 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
       column-gap: 40px;
     }
 
-    .res :global(.res-cat__body > .res-sch:first-child) {
-      margin-top: 12px;
+  }
+
+  /* 인쇄: 화면 밖 칸도 모두 그린다 */
+  @media print {
+    .res :global(.res-cat) {
+      content-visibility: visible;
+    }
+
+    .res :global(.res-jump) {
+      position: static;
     }
   }
 </style>

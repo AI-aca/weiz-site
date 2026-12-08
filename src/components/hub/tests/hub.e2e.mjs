@@ -169,6 +169,24 @@ test('합격 실적 전체: 빌드 때 그린 res-r1 목록(구분 → 학교 �
     await page.waitForFunction(() => location.hash === '#res-contest');
     const top = await page.locator('#res-contest').evaluate((el) => el.getBoundingClientRect().top);
     assert.ok(top >= 0 && top < 200, `바로가기 뒤 경시대회 띠 위치 ${top}`);
+    // 표시 두 개(우 · 조)가 붙은 줄(7)은 출신 학교를 다음 줄로 — 말줄임 없음
+    const wrap = await page.locator('#res-science_hs .res-row--wrap').evaluateAll((els) =>
+      els.map((li) => {
+        const n = li.querySelector('.res-row__n').getBoundingClientRect();
+        const f = li.querySelector('.res-row__f');
+        return { below: f.getBoundingClientRect().top >= n.bottom - 1, cut: f.scrollWidth > f.clientWidth };
+      }),
+    );
+    assert.deepEqual(wrap, [{ below: true, cut: false }], '두 표시 줄의 출신 학교');
+    assert.equal(await page.locator('.res-row--wrap').count(), 1, '표시 하나뿐인 줄은 내리지 않는다');
+    // 첫 화면이 끝나면 학생 줄도 웹 글꼴(data-res-lite 지움)
+    await page.waitForFunction(() => !document.querySelector('[data-res-body]')?.hasAttribute('data-res-lite'), undefined, { timeout: 10_000 });
+    if (width === 1440) {
+      // 두 단에서 같은 줄 첫 학교 띠 높이가 같다(다단 첫 칸 margin 사라짐 → padding)
+      const tops = await page.locator('#res-gifted_school .res-sch__t').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+      assert.equal(tops.length, 2);
+      assert.ok(Math.abs(tops[0] - tops[1]) <= 1, `두 단 첫 학교 띠 높이 ${tops}`);
+    }
     // 가로 스크롤 없음
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, '가로 스크롤');
     // 조회: 공개 줄만 · 칸 목록(실명 칸 · * 없음) · 통합은 센터로 거르지 않음
@@ -179,6 +197,25 @@ test('합격 실적 전체: 빌드 때 그린 res-r1 목록(구분 → 학교 �
     await axe(page, `합격 실적 전체 ${width}`);
     await page.screenshot({ path: path.join(SHOTS, `results-${width}.png`), fullPage: true });
     assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('합격 실적 전체: 스크립트 끔 — 빌드 때 목록이 그대로 보이고(기기 글꼴) 줄 수 · 숫자 같음 · 찾기에 걸림', async () => {
+  for (const width of [360, 1440]) {
+    const context = await browser.newContext({ viewport: { width, height: 800 }, javaScriptEnabled: false, isMobile: width < 1024 });
+    const page = await context.newPage();
+    await page.goto(`${BASE}/results/`);
+    assert.equal(await page.locator('.res-row').count(), FAKE_RESULT_ENTRIES.filter((e) => e.is_visible).length);
+    assert.deepEqual(await bands(page), ['영재학교 6명', '과학고 4명', '자사고·외고·국제고 2명', '영재교육원 3명', '경시대회 2건']);
+    // 화면 끝 칸까지 내려 보이는지(content-visibility: auto — hidden 이 아님)
+    await page.locator('#res-contest .res-row').last().scrollIntoViewIfNeeded();
+    assert.equal(await page.locator('#res-contest .res-row').last().isVisible(), true);
+    assert.equal(await page.locator('[data-res-body]').getAttribute('data-res-lite'), '', '스크립트 끔이면 기기 글꼴 그대로');
+    const font = await page.locator('.res-row__n').first().evaluate((el) => getComputedStyle(el).fontFamily);
+    assert.ok(!/WEIZ Display|"Pretendard"/.test(font), `스크립트 끔 학생 줄 글꼴 ${font}`);
+    await page.goto(`${BASE}/results/`);
+    assert.equal(await page.evaluate(() => window.find('[가짜] 누리수학경시대회')), true, '찾기(첫 화면에서 아래 칸 글자)');
     await context.close();
   }
 });

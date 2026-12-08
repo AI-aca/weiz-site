@@ -5,9 +5,9 @@
  * - 표가 없거나(운영 DB 적용 전) 읽지 못했거나 두 칸 모두 0 이면 "준비 중입니다"(RESULTS_PREPARING).
  * - 학년도 보기 버튼은 통합 메인에 없다(역대 누적만). 전체 목록은 /results/.
  * 빌드 때 합계를 그리고(results-build.ts), 브라우저는 칸이 화면에 가까워지면 합계 보기를 다시 읽어 바뀐 숫자만 고친다.
- * 숫자 기준 각주는 문구가 확정되지 않아 넣지 않는다.
+ * 숫자 기준 각주는 RESULTS_FOOTNOTE(src/lib/results.ts) 자리에 숫자판 바로 아래 그린다. 원장님 확정 대기라 지금은 빈 값 → 그리지 않는다.
  */
-import { RESULTS_PREPARING, hubBoardCells, type BoardCell, type ResultTotal, type ResultsLoad } from '../../lib/results';
+import { RESULTS_FOOTNOTE, RESULTS_PREPARING, hubBoardCells, type BoardCell, type ResultTotal, type ResultsLoad } from '../../lib/results';
 
 interface Props {
   centerCount: number;
@@ -41,6 +41,13 @@ const ready = cells.some((c) => c.n > 0);
         ))
       }
     </dl>
+    {
+      RESULTS_FOOTNOTE && (
+        <p class="board__note" data-note hidden={!ready}>
+          {RESULTS_FOOTNOTE}
+        </p>
+      )
+    }
     <p class="board__empty" data-empty hidden={ready}>{RESULTS_PREPARING}</p>
 
     <a class="board__more" href="/results/">
@@ -69,6 +76,8 @@ const ready = cells.some((c) => c.n > 0);
         }
         root.querySelector<HTMLElement>('[data-stats]')!.hidden = !ready;
         root.querySelector<HTMLElement>('[data-empty]')!.hidden = ready;
+        const note = root.querySelector<HTMLElement>('[data-note]');
+        if (note) note.hidden = !ready;
       })();
     });
   }
@@ -138,6 +147,13 @@ const ready = cells.some((c) => c.n > 0);
   .board__unit {
     margin-left: 2px;
     font-size: 18px;
+  }
+
+  .board__note {
+    margin-top: 14px;
+    font-size: var(--fs-caption);
+    line-height: 1.6;
+    color: var(--c-on-dark-note);
   }
 
   .board__empty {
