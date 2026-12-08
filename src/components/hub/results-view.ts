@@ -4,13 +4,14 @@
  * 모두 펼친다. 빌드(ResultsPage.astro, set:html)와 브라우저(센터 범위 · 기간 바꾸기 · 새 자료)가 이 함수 하나로 같은 HTML 을 만든다.
  *
  * 가린 이름만 쓴다(src/lib/results.ts 공개 14칸). 글자는 모두 esc 를 거친다(DB 값이 HTML 로 해석되지 않게).
- * 숫자 기준 각주는 문구가 확정되지 않아 넣지 않는다(원장님 결정 대기, PR 보고).
+ * 숫자 아래 각주는 넣지 않는다(소유자 결정 2026-12-08, docs/11 4절). "역대 누적" 표시는 그대로.
  */
 import {
   CATEGORY_INFO,
   RESULTS_PREPARING,
   entryMarks,
   groupEntries,
+  groupsHaveMarks,
   originLabel,
   periodOptions,
   type CategoryGroup,
@@ -46,9 +47,12 @@ function marks(e: ResultEntry): string {
     .join('');
 }
 
+/** 표시 두 개(우 · 조)가 붙은 줄: 휴대폰 두 단에서 출신 학교가 말줄임되므로 출신 학교를 다음 줄로 내린다 */
+const twoMarks = (e: ResultEntry): boolean => e.is_priority && e.is_early;
+
 function row(e: ResultEntry): string {
   const origin = originLabel(e);
-  return `<li class="res-row"><span class="res-row__n">${esc(e.masked_name)}</span>${marks(e)}${origin ? `<span class="res-row__f">${esc(origin)}</span>` : ''}</li>`;
+  return `<li class="res-row${twoMarks(e) && origin ? ' res-row--wrap' : ''}"><span class="res-row__n">${esc(e.masked_name)}</span>${marks(e)}${origin ? `<span class="res-row__f">${esc(origin)}</span>` : ''}</li>`;
 }
 
 /**
@@ -72,7 +76,7 @@ export function categoryHeight(c: CategoryGroup): number {
     h += 56;
     for (const y of s.years) {
       h += 34;
-      for (const d of byDetail(y.entries)) h += (d.detail ? 22 : 0) + 29 * Math.ceil(d.entries.length / 2);
+      for (const d of byDetail(y.entries)) h += (d.detail ? 22 : 0) + 29 * Math.ceil(d.entries.length / 2) + 9 * d.entries.filter(twoMarks).length;
     }
   }
   return h;
@@ -120,8 +124,7 @@ export function renderResults(v: ResultsView): string {
       return `<div><dt>${name}</dt><dd><span class="res-tot__v">${c.count}</span><span class="res-tot__u">${c.unit}</span></dd></div>`;
     })
     .join('');
-  const hasMarks = groups.some((c) => c.schools.some((s) => s.years.some((y) => y.entries.some((e) => e.is_priority || e.is_early))));
-  const legend = hasMarks
+  const legend = groupsHaveMarks(groups)
     ? `<ul class="res-legend" aria-label="표시 설명"><li><span class="res-mark res-mark--priority" aria-hidden="true">우</span>우선선발 합격</li><li><span class="res-mark res-mark--early" aria-hidden="true">조</span>중1~2학년 조기합격</li></ul>`
     : '';
   const jump =

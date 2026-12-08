@@ -5,7 +5,7 @@
  * - 표가 없거나(운영 DB 적용 전) 읽지 못했거나 두 칸 모두 0 이면 "준비 중입니다"(RESULTS_PREPARING).
  * - 학년도 보기 버튼은 통합 메인에 없다(역대 누적만). 전체 목록은 /results/.
  * 빌드 때 합계를 그리고(results-build.ts), 브라우저는 칸이 화면에 가까워지면 합계 보기를 다시 읽어 바뀐 숫자만 고친다.
- * 숫자 기준 각주는 문구가 확정되지 않아 넣지 않는다.
+ * 숫자 아래 각주는 넣지 않는다(소유자 결정 2026-12-08, docs/11 4절). "역대 누적" 표시는 그대로.
  */
 import { RESULTS_PREPARING, hubBoardCells, type BoardCell, type ResultTotal, type ResultsLoad } from '../../lib/results';
 

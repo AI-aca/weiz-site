@@ -110,6 +110,14 @@
       "source": ["src/pages/results/index.astro"],
       "flows": [{ "run": "hub-e2e", "test": "합격 실적 센터(?center=songdo):" }]
     },
+    "center-songdo-results": {
+      "source": ["src/pages/[center]/index.astro"],
+      "flows": [
+        { "run": "center-fake", "test": "송도 메인:" },
+        { "run": "center-fake", "test": "실적 표 없음(운영 DB 적용 전):" },
+        { "run": "center-fake", "test": "스크립트 끔: 다섯 센터 모두" }
+      ]
+    },
     "events": {
       "source": ["src/pages/events/index.astro"],
       "flows": [

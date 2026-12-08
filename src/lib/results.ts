@@ -406,6 +406,11 @@ export function groupEntries(
   return out;
 }
 
+/** 묶은 줄 가운데 표시(우선선발 · 조기합격)가 붙은 줄이 하나라도 있는지 — 표시 설명(우 · 조)을 그릴지 정한다 */
+export function groupsHaveMarks(groups: readonly CategoryGroup[]): boolean {
+  return groups.some((c) => c.schools.some((s) => s.years.some((y) => y.entries.some((e) => e.is_priority || e.is_early))));
+}
+
 // ── 조회 ────────────────────────────────────────────────
 
 /** 표가 없거나(운영 DB 적용 전) 읽지 못했을 때 화면 글자 */
