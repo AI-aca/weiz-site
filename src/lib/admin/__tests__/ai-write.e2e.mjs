@@ -10,7 +10,9 @@
  * - 성공 응답이라도 화면 검사(원칙 1)에 걸리면 걸림으로 보임
  * - 만드는 중: 버튼 잠김 · "문장을 만드는 중입니다(최대 2분)" · 두 번 눌러도 한 번만 부름
  * - 원장님에게만 더 보이는 줄(결제 · 기록 번호)
- * - 원장님 확인 화면의 "AI 가 쓴 문장"(지금 글과 같음 / 운영실이 고침)
+ * - 원장님 확인 화면의 "AI 가 쓴 문장"(지금 글과 같음 / 고침)
+ * - 걸린 초안 남음 검사: [직접 고쳐 쓰기] 그대로면 확인 요청(운영실) · 공개(원장님 새 글 · 확인 화면 · 글 목록 편집기) 막음, 띄어쓰기만 바꿔도 막음, 고치면 통과
+ * - HTTP 401 은 본문 모양과 관계없이 로그인 만료(게이트웨이 Invalid JWT)
  * 화면마다 axe · 가로 스크롤 · 44px · 16px(checkScreen), 360px 고정 줄(checkBar). 캡처 reports/write/ai-*.png (360 · 390)
  *
  * editor.e2e.mjs 가 같은 미리보기 서버 · 브라우저로 이어서 부른다. 혼자 돌리기: npm run build(가짜 주소 빌드) 후
@@ -41,6 +43,11 @@ const POST_LIMIT = '이 글의 만들기 횟수를 다 썼습니다. 아래 문�
 const FINAL = '자동 검사를 3번 통과하지 못했습니다. 아래 문장을 직접 고쳐 쓰거나 새로 써 주세요.';
 
 const MEMO = '[가짜] 여름 특강 반을 새로 엽니다. 문의 010-1234-5678';
+/** 걸린 초안 본문 · 이유(아래 REJECTED) */
+const REJ_BODY = '가짜 안내입니다. 토요일 오전에 시작합니다.';
+const REJ_WHY = '원칙 1: AI 문장에는 요일 · 때를 쓰지 않습니다.';
+/** 걸린 문장 남음 막음 문구(../ai-sources.ts LEFT_TEXT.blocked 와 같아야 함) */
+const LEFT_BLOCKED = (act) => `AI 초안에서 자동 검사에 걸린 문장이 고치지 않은 채 남아 있어 ${act}하지 않았습니다. 아래 문장을 고치거나 지운 뒤 다시 누르세요.`;
 const PASSED = (n, left) => ({
   ok: true,
   run_id: 100 + n,
@@ -56,8 +63,8 @@ const REJECTED = (n, left) => ({
   ok: false,
   reason: 'rejected',
   run_id: 200 + n,
-  draft: { title: '가짜 여름 특강 안내', summary: '가짜 요약입니다.', body: '가짜 안내입니다. 토요일 오전에 시작합니다.' },
-  hits: [{ rule: 'day_time', field: 'body', sentence: '가짜 안내입니다. 토요일 오전에 시작합니다.', match: '토요일', why: '원칙 1: AI 문장에는 요일 · 때를 쓰지 않습니다.' }],
+  draft: { title: '가짜 여름 특강 안내', summary: '가짜 요약입니다.', body: REJ_BODY },
+  hits: [{ rule: 'day_time', field: 'body', sentence: REJ_BODY, match: '토요일', why: REJ_WHY }],
   tries_left: left,
   masked: 0,
   mode: 'fake',
@@ -142,7 +149,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       assert.equal(src.post_id, 501);
       assert.deepEqual(src.input, { template: 'class_open', data: { classes: [{ subject: '수학', desc: '' }] } });
       assert.ok(src.memo.includes('[전화번호]') && !src.memo.includes('010-1234-5678'), '원본 기록의 메모를 가리지 않음');
-      assert.deepEqual(src.ai_output, { run_id: 101, run_ids: [101], title: '가짜 학급 개설 안내', summary: '가짜 새 반을 안내합니다.', body: PASSED(1, 2).body, passed: true });
+      assert.deepEqual(src.ai_output, { run_id: 101, run_ids: [101], title: '가짜 학급 개설 안내', summary: '가짜 새 반을 안내합니다.', body: PASSED(1, 2).body, passed: true, hits: [] });
       const patch = log.filter((l) => l.method === 'PATCH' && l.table === 'posts').at(-1).body;
       assert.equal(patch.title, '가짜 학급 개설 안내');
       await page.locator('[data-write-done="pending"]').waitFor();
@@ -178,6 +185,8 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     { name: 'off', reply: { ok: false, reason: 'off', code: 'mode_off', message: '[가짜] 서버 문구', run_id: null, tries_left: null, masked: 0 }, retry: false },
     { name: 'off-closed', reason: 'off', reply: { ok: false, reason: 'off', code: 'template_closed', message: '[가짜] 서버 문구', run_id: null, tries_left: null, masked: 0 }, retry: false },
     { name: 'auth', reply: { http: 401, body: { ok: false, reason: 'auth', code: 'auth', message: '[가짜] 서버 문구', run_id: null, tries_left: null, masked: 0 } }, retry: false },
+    // 게이트웨이가 JWT 를 거절하면 서버 함수 본문이 아닌 { code: 401, message } 로 온다 — 그래도 로그인 만료
+    { name: 'auth-gateway', reason: 'auth', reply: { http: 401, body: { code: 401, message: 'Invalid JWT' } }, retry: false },
     { name: 'limit-post', reason: 'limit_ours', text: POST_LIMIT, reply: { ok: false, reason: 'limit_ours', code: 'ai_limit_post', message: '[가짜] 서버 문구', run_id: null, tries_left: 0, masked: 0 }, retry: false },
     { name: 'off-404', reason: 'off', reply: null, retry: false },
     { name: 'key', reply: { http: 502, body: { ok: false, reason: 'key', message: '[가짜] 401 authentication', run_id: 31 } }, retry: false },
@@ -301,12 +310,183 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     assert.match(await page.locator('[data-ai-owner]').textContent(), /기록 번호 201 · 202 · 203/);
   });
 
-  // 원장님 확인 화면: post_sources.ai_output → "AI 가 쓴 문장"(지금 글과 같음 / 운영실이 고침)
+  // 걸린 초안 남음 검사(총괄 결정 2026-12-08, ../ai-sources.ts leftoverHits): [직접 고쳐 쓰기]로 넣은 걸린 초안의 문장이 그대로면 요청 · 공개를 막는다
+  const writes = (log) => log.filter((l) => (l.table === 'posts' || l.table === 'post_sources') && l.method !== 'GET' && l.method !== 'HEAD');
+  const toRequestStep = async (page) => {
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor();
+  };
+  const backToPreview = async (page) => {
+    await page.locator('[data-post-actions] [data-action="prev"]').click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+  };
+  const previewBody = (page) => page.locator('[data-write-step="preview"] [data-field="body"]');
+  const errorNow = async (page) => {
+    const err = page.locator('[data-post-error]:not([hidden])');
+    await err.waitFor();
+    return (await err.textContent()).trim();
+  };
+
   for (const width of WIDTHS) {
-    await scenario(`확인 대기 ${width}px: AI 가 쓴 문장 표시 · 칸마다 같음 / 운영실이 고침 · AI 에 보낸 자료 · 메모`, async () => {
+    await scenario(`걸린 초안 남음 ${width}px 운영실: [직접 고쳐 쓰기] 그대로 → 확인 요청 막음(남은 문장 목록) · 띄어쓰기만 바꿔도 막음 → 고치면 요청 · 기록에 걸린 곳`, async () => {
+      const page = await newPage(width, { height: HEIGHT });
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => REJECTED(1, 2) } });
+      await toMake(page, base);
+      await makeBtn(page).click();
+      await page.locator('[data-ai-result="rejected"]').waitFor();
+      await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      await toRequestStep(page);
+      const item = page.locator('[data-check-kind="ai-left"]');
+      assert.equal(await item.getAttribute('data-ai-left-count'), '1');
+      assert.equal(await item.getAttribute('data-state'), 'bad');
+      assert.equal((await item.locator('.adm-progress__t').textContent()).trim(), 'AI 초안에서 걸렸던 문장 1곳이 그대로 남음');
+      assert.equal(
+        (await item.locator('[data-ai-left]').first().textContent()).trim(),
+        `본문 · 요일 · 때: "토요일" — ${REJ_WHY} 문장: "${REJ_BODY}"`,
+      );
+      assert.equal(await page.locator('[data-write-check]').getAttribute('data-write-check'), 'blocked');
+      await page.locator('[data-post-actions] [data-action="request"]').click();
+      assert.equal(await errorNow(page), LEFT_BLOCKED('확인 요청'));
+      assert.deepEqual(writes(log), [], '막았는데 저장함');
+      await checkScreen(page, `걸린 초안 남음 막음 ${width}`, width);
+      await checkBar(page, `걸린 초안 남음 막음 ${width}`, width, HEIGHT);
+      await shot(page, `ai-left-blocked-${width}.png`);
+
+      // 띄어쓰기 · 줄바꿈 · 문장부호만 바꿈 → 그래도 막음
+      await backToPreview(page);
+      await previewBody(page).fill('가짜 안내입니다.  토요일\n오전에 시작합니다');
+      await toRequestStep(page);
+      assert.equal(await page.locator('[data-check-kind="ai-left"]').getAttribute('data-ai-left-count'), '1');
+      await page.locator('[data-post-actions] [data-action="request"]').click();
+      assert.equal(await errorNow(page), LEFT_BLOCKED('확인 요청'));
+      assert.deepEqual(writes(log), [], '띄어쓰기만 바꾼 글을 저장함');
+
+      // 사람이 걸린 낱말을 고침 → 통과
+      await backToPreview(page);
+      await previewBody(page).fill('가짜 안내입니다. 주말 오전에 시작합니다.');
+      await toRequestStep(page);
+      assert.equal(await page.locator('[data-check-kind="ai-left"]').getAttribute('data-state'), 'done');
+      assert.equal((await page.locator('[data-check-kind="ai-left"] .adm-progress__t').textContent()).trim(), 'AI 초안에서 걸렸던 문장 모두 고침');
+      await request(page);
+      assert.deepEqual(writes(log).map((l) => `${l.method} ${l.table}${l.body?.status ? ` ${l.body.status}` : ''}`), ['POST posts draft', 'POST post_sources', 'PATCH posts pending']);
+      const out = writes(log).find((l) => l.table === 'post_sources').body.ai_output;
+      assert.equal(out.passed, false);
+      assert.equal(out.body, REJ_BODY, '기록은 AI 초안 그대로');
+      assert.deepEqual(out.hits, [{ rule: 'day_time', field: 'body', sentence: REJ_BODY, match: '토요일', label: `본문 · 요일 · 때: "토요일" — ${REJ_WHY}` }]);
+    });
+  }
+
+  await scenario('걸린 초안 남음 360px 원장님: 새 글 [공개] 막음 → 고치면 공개(공개 뒤 원본 기록)', async () => {
+    const page = await newPage(360, { height: HEIGHT });
+    const log = await mock(page, ref, { admin: OWNER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => REJECTED(1, 2) } });
+    await ownerToMake(page, base);
+    await makeBtn(page).click();
+    await page.locator('[data-ai-result="rejected"]').waitFor();
+    await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    await toRequestStep(page);
+    await page.locator('[data-post-actions] [data-action="publish"]').click();
+    assert.equal(await errorNow(page), LEFT_BLOCKED('공개'));
+    assert.deepEqual(writes(log), [], '막았는데 저장함');
+    await backToPreview(page);
+    await previewBody(page).fill('가짜 안내입니다. 주말 오전에 시작합니다.');
+    await toRequestStep(page);
+    await request(page, '공개');
+    const done = writes(log).map((l) => `${l.method} ${l.table}${l.body?.status ? ` ${l.body.status}` : ''}`);
+    assert.ok(done.includes('POST posts published'), done.join(', '));
+    assert.equal(done.at(-1), 'POST post_sources');
+  });
+
+  // 저장된 확인 대기 글(원장님): 확인 화면 [공개] · 글 목록 편집기([고쳐서 공개]가 오는 곳)
+  const leftPost = (body) => ({
+    id: 42, type: 'notice', center_id: 'songdo', category: null, title: '가짜 여름 특강 안내', summary: '가짜 요약입니다.', body, images: [], attachments: [],
+    cover_url: null, pinned: false, consent_confirmed: false, status: 'pending', published_at: null, updated_at: '2026-12-08T01:00:00Z', created_at: '2026-12-08T00:00:00Z',
+    requested_at: '2026-12-08T01:00:00Z', template: 'class_open',
+    template_data: { classes: [{ name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월'], start_time: '16:00', end_time: '', start_date: '2027-06-07', desc: '' }] },
+  });
+  const leftSources = () => [{
+    post_id: 42,
+    input: { template: 'class_open', data: { classes: [{ subject: '수학', desc: '' }] } },
+    memo: null,
+    ai_output: {
+      run_id: 201, run_ids: [201], title: '가짜 여름 특강 안내', summary: '가짜 요약입니다.', body: REJ_BODY, passed: false,
+      hits: [{ rule: 'day_time', field: 'body', sentence: REJ_BODY, match: '토요일', label: `본문 · 요일 · 때: "토요일" — ${REJ_WHY}` }],
+    },
+  }];
+  const patches = (log) => log.filter((l) => l.method === 'PATCH' && l.table === 'posts');
+  /** 누르고, 대괄호 확인(시험 반 이름 [가짜])이 나오면 한 번 더 누른다 */
+  const pressThrough = async (page, selector, done) => {
+    await page.locator(selector).click();
+    const confirm = page.getByText('같은 버튼을 한 번 더 누르면', { exact: false });
+    await Promise.race([done(), confirm.waitFor()]);
+    if (await confirm.isVisible()) {
+      await page.locator(selector).click();
+      await done();
+    }
+  };
+
+  for (const width of WIDTHS) {
+    await scenario(`확인 대기 ${width}px: 걸린 초안을 넣은 글 — 걸렸던 규칙 · 그대로 남은 문장 수 · [공개] 막음`, async () => {
+      const page = await newPage(width, { height: HEIGHT });
+      const log = await mock(page, ref, { admin: OWNER, tables: { posts: [leftPost(REJ_BODY)], post_sources: leftSources() } });
+      await page.goto(`${base}/admin/review/#post-42`);
+      const ai = page.locator('[data-review-ai="fixed"]');
+      await ai.waitFor();
+      assert.equal((await ai.locator('[data-ai-note]').textContent()).trim(), '자동 검사에 걸린 AI 초안을 넣은 글입니다. 지금 글은 AI 문장과 같습니다.');
+      assert.ok(!(await ai.textContent()).includes('운영실이'), '쓴 사람을 운영실로 단정');
+      assert.equal(await ai.locator('[data-ai-rules]').getAttribute('data-ai-rules'), '1');
+      assert.match(await ai.locator('[data-ai-rules] .adm-progress__t').textContent(), /AI 초안이 걸렸던 규칙/);
+      assert.equal((await ai.locator('[data-ai-rule="day_time"]').textContent()).trim(), `본문 · 요일 · 때: "토요일" — ${REJ_WHY} 문장: "${REJ_BODY}"`);
+      assert.equal((await ai.locator('[data-ai-left-count="1"]').textContent()).trim(), '지금 글에 초안 그대로 남은 걸린 문장: 1곳');
+      assert.deepEqual(await ai.locator('[data-ai-same]').evaluateAll((els) => els.map((e) => e.textContent)), ['지금 글과 같음', '지금 글과 같음', '지금 글과 같음']);
+      await page.locator('[data-post-actions] [data-action="publish"]').click();
+      assert.equal(await errorNow(page), 'AI 초안에서 검사에 걸린 문장이 고치지 않은 채 남아 있어 공개하지 않았습니다. [고쳐서 공개]로 그 문장을 고치거나 지우세요.');
+      assert.deepEqual(patches(log), [], '막았는데 공개함');
+      await checkScreen(page, `확인 대기 걸린 초안 ${width}`, width);
+      // 고정 버튼 줄을 풀고 찍는다(막음 문구가 가리지 않게)
+      await shot(page, `ai-review-left-${width}.png`);
+    });
+  }
+
+  await scenario('확인 대기 360px: 걸린 문장을 사람이 고친 글 — 남은 문장 없음 · 고침 표시 · [공개] 됨', async () => {
+    const page = await newPage(360, { height: HEIGHT });
+    const fixed = '가짜 안내입니다. 주말 오전에 시작합니다.';
+    const log = await mock(page, ref, { admin: OWNER, tables: { posts: [leftPost(fixed)], post_sources: leftSources() } });
+    await page.goto(`${base}/admin/review/#post-42`);
+    const ai = page.locator('[data-review-ai="fixed"]');
+    await ai.waitFor();
+    assert.equal((await ai.locator('[data-ai-note]').textContent()).trim(), '자동 검사에 걸린 AI 초안을 넣은 글입니다. 지금 글은 AI 문장에서 고친 곳이 있습니다.');
+    assert.equal((await ai.locator('[data-ai-left-count="0"]').textContent()).trim(), '지금 글에 초안 그대로 남은 걸린 문장: 없음');
+    assert.equal((await ai.locator('[data-ai-same="changed"]').textContent()).trim(), '고침');
+    await pressThrough(page, '[data-post-actions] [data-action="publish"]', () => page.waitForFunction(() => location.hash === ''));
+    assert.equal(patches(log).at(-1).body.status, 'published');
+  });
+
+  await scenario('글 목록 편집기 360px 원장님: 확인 대기 글 [공개] · [고쳐서 공개] 그대로면 막음 → 고치면 고쳐서 공개', async () => {
+    const page = await newPage(360, { height: HEIGHT });
+    const log = await mock(page, ref, { admin: OWNER, tables: { posts: [leftPost(REJ_BODY)], post_sources: leftSources() } });
+    await page.goto(`${base}/admin/notices/?from=review#edit-42`);
+    const publish = page.locator('[data-post-actions] [data-action="publish"]');
+    await publish.waitFor();
+    await publish.click();
+    assert.equal(await errorNow(page), LEFT_BLOCKED('공개'));
+    assert.equal(await page.locator('[data-ai-left-report]').getAttribute('data-ai-left-report'), '1');
+    assert.match(await page.locator('[data-ai-left-report] [data-ai-left="day_time"]').textContent(), /본문 · 요일 · 때: "토요일"/);
+    await page.locator('[data-post-actions] [data-action="fix-publish"]').click();
+    assert.equal(await errorNow(page), LEFT_BLOCKED('고쳐서 공개'));
+    assert.deepEqual(patches(log), [], '막았는데 공개함');
+    await page.locator('[data-field="body"]').first().fill('가짜 안내입니다. 주말 오전에 시작합니다.');
+    await pressThrough(page, '[data-post-actions] [data-action="fix-publish"]', () => page.waitForURL(/\/admin\/review\/$/));
+    assert.equal(patches(log).at(-1).body.status, 'published');
+  });
+
+  // 원장님 확인 화면: post_sources.ai_output → "AI 가 쓴 문장"(지금 글과 같음 / 고침)
+  for (const width of WIDTHS) {
+    await scenario(`확인 대기 ${width}px: AI 가 쓴 문장 표시 · 칸마다 같음 / 고침 · AI 에 보낸 자료 · 메모`, async () => {
       const page = await newPage(width, { height: HEIGHT });
       const post = {
-        id: 41, type: 'notice', center_id: 'songdo', category: null, title: '가짜 학급 개설 안내', summary: '[가짜] 운영실이 고친 요약', body: '가짜 안내 문장입니다.', images: [], attachments: [],
+        id: 41, type: 'notice', center_id: 'songdo', category: null, title: '가짜 학급 개설 안내', summary: '[가짜] 사람이 고친 요약', body: '가짜 안내 문장입니다.', images: [], attachments: [],
         cover_url: null, pinned: false, consent_confirmed: false, status: 'pending', published_at: null, updated_at: '2026-12-08T01:00:00Z', created_at: '2026-12-08T00:00:00Z',
         requested_at: '2026-12-08T01:00:00Z', template: 'class_open',
         template_data: { classes: [{ name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월'], start_time: '16:00', end_time: '', start_date: '2027-06-07', desc: '' }] },
@@ -315,7 +495,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
         post_id: 41,
         input: { template: 'class_open', data: { classes: [{ subject: '수학', desc: '[가짜] 사고력' }] } },
         memo: '[가짜] 여름 특강 안내 [전화번호]',
-        ai_output: { run_id: 102, run_ids: [101, 102], title: '가짜 학급 개설 안내', summary: '가짜 새 반을 안내합니다.', body: '가짜 안내 문장입니다.', passed: true },
+        ai_output: { run_id: 102, run_ids: [101, 102], title: '가짜 학급 개설 안내', summary: '가짜 새 반을 안내합니다.', body: '가짜 안내 문장입니다.', passed: true, hits: [] },
       }];
       await mock(page, ref, { admin: OWNER, tables: { posts: [post], post_sources: sources } });
       await page.goto(`${base}/admin/review/#post-41`);
@@ -323,8 +503,12 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       await ai.waitFor();
       assert.deepEqual(await ai.locator('[data-ai-same]').evaluateAll((els) => els.map((e) => e.dataset.aiSame)), ['same', 'changed', 'same']);
       assert.equal(await ai.locator('[data-ai-said="요약"]').textContent(), '가짜 새 반을 안내합니다.');
-      assert.equal(await ai.locator('[data-ai-now="요약"]').textContent(), '[가짜] 운영실이 고친 요약');
+      assert.equal(await ai.locator('[data-ai-now="요약"]').textContent(), '[가짜] 사람이 고친 요약');
       assert.match(await ai.locator('[data-ai-runs]').textContent(), /기록 번호 101 · 102/);
+      assert.equal((await ai.locator('[data-ai-note]').textContent()).trim(), '자동 검사를 통과한 AI 문장입니다. 지금 글은 AI 문장에서 고친 곳이 있습니다.');
+      assert.equal((await ai.locator('[data-ai-same="changed"]').textContent()).trim(), '고침');
+      assert.equal(await ai.locator('[data-ai-rules]').count(), 0, '통과한 문장에 걸렸던 규칙 칸');
+      assert.ok(!(await ai.textContent()).includes('운영실이'), '쓴 사람을 운영실로 단정');
       const src = await page.locator('[data-review-source]').textContent();
       assert.match(src, /AI 에 보낸 반 자료/);
       assert.match(src, /수학 · \[가짜\] 사고력/);

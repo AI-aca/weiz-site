@@ -233,6 +233,9 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     const idEq = url.searchParams.get('id')?.replace(/^eq\./, '');
     const inList = (v) => (/^in\.\((.*)\)$/.exec(v ?? '')?.[1] ?? null)?.split(',').map((x) => x.replace(/^"|"$/g, ''));
     if (idEq && table !== 'admins') rows = idEq.startsWith('in.') ? rows.filter((r) => inList(idEq).includes(String(r.id))) : rows.filter((r) => String(r.id) === idEq);
+    // 원본 기록(post_sources)은 글 1건씩 읽는다(post_id=eq.…)
+    const pidq = url.searchParams.get('post_id');
+    if (pidq?.startsWith('eq.')) rows = rows.filter((r) => String(r.post_id) === pidq.slice(3));
     const evq = url.searchParams.get('event_id');
     if (evq?.startsWith('eq.')) rows = rows.filter((r) => String(r.event_id) === evq.slice(3));
     else if (evq?.startsWith('in.')) rows = rows.filter((r) => inList(evq).includes(String(r.event_id)));

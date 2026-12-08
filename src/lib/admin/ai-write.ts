@@ -21,6 +21,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AI_INPUT_LIMITS, FIELD_LABEL, RULE_LABEL, aiTextCheck, maskInput, type AiDraft, type AiField, type AiRule } from '../ai-guard.ts';
 import type { TemplateCode } from '../post-template';
+import { runId, runIdsText, type AiData, type AiRequest, type SavedHit } from './ai-sources.ts';
+
+// 원본 기록 · 걸린 문장 남음 검사는 작은 모듈(./ai-sources.ts — 확인 화면이 검사 모듈을 받지 않게). 글 만들기 화면은 여기서 함께 가져간다.
+export * from './ai-sources.ts';
 
 export const AI_FUNCTION = 'ai-write';
 
@@ -36,17 +40,6 @@ export const AI_WAIT_MS = 150_000;
 
 export type AiFailReason = 'off' | 'key' | 'billing' | 'limit_ours' | 'limit_google' | 'timeout' | 'blocked' | 'input' | 'auth' | 'error';
 const FAIL_REASONS: readonly AiFailReason[] = ['off', 'key', 'billing', 'limit_ours', 'limit_google', 'timeout', 'blocked', 'input', 'auth', 'error'];
-
-export interface AiRequest {
-  template: 'class_open' | 'event_notice';
-  center_id: string | null;
-  post_id: number | null;
-  data: AiData;
-  memo: string;
-  again_reason?: string;
-}
-
-export type AiData = { classes: { subject: string; desc: string }[] } | { kind: string; topics: string[] };
 
 export interface AiHitView {
   rule: AiRule | string;
@@ -135,7 +128,7 @@ export const AI_TEXT = {
   serverSays: (m: string) => `서버 설명: ${m}`,
   code: (c: string) => `코드: ${c}`,
   mode: (m: string) => `동작 방식: ${m}`,
-  runIds: (ids: (number | null)[]) => `기록 번호 ${ids.map((x) => (x === null ? '없음' : String(x))).join(' · ')}`,
+  runIds: runIdsText,
   titleHelp: '비워 두고 다음 걸음에서 AI 로 만들 수 있습니다.',
   replaceAsk: '지금 제목 · 요약 · 본문 칸의 글을 AI 문장으로 바꿀까요?',
   sourcesFailedRequest: (e: string) => `AI 가 쓴 문장 기록을 저장하지 못해 확인 요청하지 않았습니다. 글은 임시저장했습니다. ${e}`,
@@ -149,6 +142,10 @@ export function hitLine(hit: AiHitView): string {
   return `${field} · ${rule}: "${hit.match}" — ${hit.why}`;
 }
 
+/** 걸린 초안을 칸에 넣을 때 기록에 남길 걸린 곳(화면에 보일 줄을 지금 붙여 둔다 — 확인 화면은 규칙 이름표를 갖지 않는다) */
+export const savedHits = (hits: readonly AiHitView[]): SavedHit[] =>
+  hits.map((x) => ({ rule: String(x.rule), field: String(x.field), sentence: x.sentence, match: x.match, label: hitLine(x) }));
+
 // ── 요청 만들기 ─────────────────────────────────────────
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -156,7 +153,7 @@ const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object'
 
 /**
  * AI 에게 보낼 틀 자료(계획서 1-B 4 — 사실 값은 보내지 않는다). 글자는 가린 뒤(maskInput)의 값.
- *   학급개설안내: 반마다 과목 · 한 줄 설명만(빈 반은 뺀다)
+ *   학급개설안내: 반마다 과목 · 한 줄 설명만(과목이 빈 반은 보내지 않는다 — 한 줄 설명만 있는 반도 뺀다)
  *   설명회·간담회: 종류 · 다루는 내용만(빈 줄은 뺀다)
  */
 export function aiData(template: 'class_open' | 'event_notice', templateData: unknown, eventKind = ''): { data: AiData; masked: number; names: string[] } {
@@ -174,8 +171,8 @@ export function aiData(template: 'class_open' | 'event_notice', templateData: un
   }
   const list = Array.isArray(obj(templateData).classes) ? (obj(templateData).classes as unknown[]) : [];
   const classes = list
-    .map((c) => ({ subject: str(obj(c).subject).trim(), desc: clean(obj(c).desc) }))
-    .filter((c) => c.subject || c.desc);
+    .filter((c) => str(obj(c).subject).trim() !== '')
+    .map((c) => ({ subject: str(obj(c).subject).trim(), desc: clean(obj(c).desc) }));
   return { data: { classes }, masked, names };
 }
 
@@ -204,7 +201,6 @@ export function buildRequest(o: {
 
 // ── 응답 읽기 ───────────────────────────────────────────
 
-const runId = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : null);
 const triesLeft = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null);
 const draftOf = (v: unknown): AiDraft | null => {
   const o = obj(v);
@@ -223,6 +219,11 @@ const hitsOf = (v: unknown): AiHitView[] =>
  */
 export function readResponse(body: unknown, status: number | null = 200, names: readonly string[] = []): AiResult {
   const o = obj(body);
+  // HTTP 401 은 본문 모양과 관계없이 로그인 실패(게이트웨이 {code:401, message:'Invalid JWT'} · 빈 본문 · 서버 약속 모양 모두)
+  if (status === 401) {
+    const code = /^[a-z0-9_]{1,60}$/.test(str(o.code)) ? str(o.code) : undefined;
+    return { kind: 'failed', reason: 'auth', message: str(o.message) || 'HTTP 401', run_id: runId(o.run_id), status, code, tries_left: triesLeft(o.tries_left) };
+  }
   if (o.ok === true) {
     const draft = draftOf(o);
     if (!draft) return { kind: 'failed', reason: 'error', message: '응답 모양이 약속과 다릅니다.', run_id: runId(o.run_id), status };
@@ -275,62 +276,3 @@ export async function callAiWrite(supabase: SupabaseClient, request: AiRequest, 
   }
 }
 
-// ── 운영실 원본 기록(post_sources) ───────────────────────
-
-/** 화면이 글을 저장할 때 post_sources 에 함께 쓰는 AI 문장(계획서 1-E 7C 끝 줄) */
-export interface AiUsed {
-  run_id: number | null;
-  run_ids: (number | null)[];
-  title: string;
-  summary: string;
-  body: string;
-  /** 자동 검사를 통과한 문장인가([직접 고쳐 쓰기]로 넣은 불합격 문장은 false) */
-  passed: boolean;
-}
-
-/** post_sources 한 줄: 입력 · 메모는 가린 값(AI 에 보낸 것과 같은 값) */
-export function sourcesRow(postId: number, request: AiRequest, used: AiUsed): Record<string, unknown> {
-  return {
-    post_id: postId,
-    input: { template: request.template, data: request.data },
-    memo: request.memo || null,
-    ai_output: { run_id: used.run_id, run_ids: used.run_ids, title: used.title, summary: used.summary, body: used.body, passed: used.passed },
-  };
-}
-
-/** 원장님 확인 화면의 "AI 가 쓴 문장" 칸 문구 */
-export const REVIEW_TEXT = {
-  title: 'AI 가 쓴 문장',
-  passed: '자동 검사를 통과한 AI 문장입니다. 지금 글과 나란히 봅니다.',
-  notPassed: '자동 검사를 통과하지 못한 AI 문장을 운영실이 고쳐 썼습니다. 지금 글과 나란히 봅니다.',
-  same: '지금 글과 같음',
-  changed: '운영실이 고침',
-  now: '지금 글',
-} as const;
-
-/** post_sources.input 을 확인 화면에 보일 줄로(AI 에 보낸 가린 자료). 모양이 다르면 null — 그때는 칸 이름 그대로 보인다. */
-export function inputLines(input: unknown): { label: string; value: string }[] | null {
-  const o = obj(input);
-  if (o.template !== 'class_open' && o.template !== 'event_notice') return null;
-  const d = obj(o.data);
-  if (o.template === 'class_open') {
-    const list = Array.isArray(d.classes) ? d.classes : [];
-    return [{ label: 'AI 에 보낸 반 자료', value: list.map((c) => [str(obj(c).subject), str(obj(c).desc)].filter(Boolean).join(' · ')).join('\n') || '—' }];
-  }
-  const topics = Array.isArray(d.topics) ? d.topics.map(str) : [];
-  return [{ label: 'AI 에 보낸 자료', value: [str(d.kind), ...topics].filter(Boolean).join('\n') || '—' }];
-}
-
-/** post_sources.ai_output 을 확인 화면에서 읽기(모양이 다르면 null) */
-export function readAiOutput(v: unknown): AiUsed | null {
-  const o = obj(v);
-  if (typeof o.title !== 'string' || typeof o.body !== 'string') return null;
-  return {
-    run_id: runId(o.run_id),
-    run_ids: Array.isArray(o.run_ids) ? o.run_ids.map(runId) : [],
-    title: o.title,
-    summary: str(o.summary),
-    body: o.body,
-    passed: o.passed === true,
-  };
-}

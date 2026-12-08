@@ -17,10 +17,15 @@ import {
   failText,
   hitLine,
   inputLines,
+  leftoverHits,
   ownerHint,
   readAiOutput,
   readResponse,
+  runIdsText,
+  savedHits,
   sourcesRow,
+  squash,
+  type AiUsed,
 } from '../ai-write.ts';
 
 const CLASSES = {
@@ -42,6 +47,12 @@ test('보내는 자료: 학급개설안내는 과목 · 한 줄 설명만(반 �
   assert.deepEqual(data, { classes: [{ subject: '수학', desc: '[가짜] 사고력 문제 풀이' }, { subject: '과학', desc: '' }] });
   const text = JSON.stringify(data);
   for (const fact of ['반 A', '초5', '중1', '16:00', '17:30', '2027-06-07', '월', '토']) assert.ok(!text.includes(fact), `사실 값 ${fact} 를 보냄`);
+});
+
+test('보내는 자료: 과목이 빈 반은 보내지 않는다(한 줄 설명만 있어도)', () => {
+  const { data, masked } = aiData('class_open', { classes: [{ subject: '', desc: '[가짜] 설명만 있는 반 010-1234-5678' }, { subject: '  ', desc: '' }, { subject: '영어', desc: '' }] });
+  assert.deepEqual(data, { classes: [{ subject: '영어', desc: '' }] });
+  assert.equal(masked, 0, '보내지 않는 반의 글자는 가린 곳 수에 넣지 않음');
 });
 
 test('보내는 자료: 설명회·간담회는 종류 · 다루는 내용만(빈 줄 뺌)', () => {
@@ -151,6 +162,16 @@ test('응답: 서버 PR #83 칸(code · tries_left · mode) — 글 1건 횟수 
   assert.equal(auth.kind === 'failed' && auth.reason, 'auth');
 });
 
+test('응답: HTTP 401 은 본문 모양과 관계없이 auth(게이트웨이 Invalid JWT · 빈 본문 · 다른 reason)', () => {
+  for (const body of [{ code: 401, message: 'Invalid JWT' }, null, { ok: false, reason: 'error', message: 'x' }, { ok: true, title: 't', body: 'b' }, 'text']) {
+    const r = readResponse(body, 401);
+    assert.equal(r.kind === 'failed' && r.reason, 'auth', JSON.stringify(body));
+  }
+  const gw = readResponse({ code: 401, message: 'Invalid JWT' }, 401);
+  assert.equal(gw.kind === 'failed' && gw.code, undefined, '숫자 code 는 버림');
+  assert.equal(gw.kind === 'failed' && gw.message, 'Invalid JWT');
+});
+
 test('응답: 약속 모양이 아닌 오류 → 404 는 off, 504 · 546 은 timeout, 그 밖은 error. 빈 성공 모양도 error', () => {
   assert.deepEqual(['off', 'timeout', 'timeout', 'error'], [404, 504, 546, 500].map((s) => { const r = readResponse(null, s); return r.kind === 'failed' ? r.reason : r.kind; }));
   const odd = readResponse({ ok: true, title: 1 });
@@ -174,12 +195,77 @@ test('부르기: 오류 상태 본문의 약속 모양을 읽는다 · 던지지
 
 test('원본 기록(post_sources): 가린 입력 · 메모 · AI 문장 · 기록 번호, 확인 화면이 다시 읽음', () => {
   const { request } = buildRequest({ template: 'class_open', center_id: 'songdo', post_id: null, templateData: CLASSES, memo: '[가짜] 메모' });
-  const row = sourcesRow(501, request, { run_id: 12, run_ids: [11, 12], title: 't', summary: 's', body: 'b', passed: true });
+  const row = sourcesRow(501, request, { run_id: 12, run_ids: [11, 12], title: 't', summary: 's', body: 'b', passed: true, hits: [] });
   assert.equal(row.post_id, 501);
   assert.deepEqual(row.input, { template: 'class_open', data: request.data });
   assert.equal(row.memo, '[가짜] 메모');
-  assert.deepEqual(readAiOutput(row.ai_output), { run_id: 12, run_ids: [11, 12], title: 't', summary: 's', body: 'b', passed: true });
+  assert.deepEqual(readAiOutput(row.ai_output), { run_id: 12, run_ids: [11, 12], title: 't', summary: 's', body: 'b', passed: true, hits: [] });
+  assert.deepEqual(readAiOutput({ title: 't', body: 'b', passed: false }), { run_id: null, run_ids: [], title: 't', summary: '', body: 'b', passed: false, hits: [] }, '걸린 곳 칸이 없는 옛 기록');
+  assert.equal(runIdsText([11, null]), '기록 번호 11 · 없음');
   assert.equal(readAiOutput({ title: 1 }), null);
   assert.deepEqual(inputLines(row.input), [{ label: 'AI 에 보낸 반 자료', value: '수학 · [가짜] 사고력 문제 풀이\n과학' }]);
   assert.equal(inputLines({ 아무: 1 }), null);
+});
+
+// ── 걸린 문장 남음 검사(ai-sources.ts leftoverHits, 총괄 결정 2026-12-08) ──
+const BAD_BODY = '가짜 안내 문장입니다. 토요일 오전에 시작합니다.\n\n가짜 이어지는 문단입니다.';
+const badUsed = (): AiUsed => {
+  const r = readResponse({ ...OK, body: BAD_BODY });
+  assert.equal(r.kind, 'rejected');
+  const hits = r.kind === 'rejected' ? r.hits : [];
+  return { run_id: 11, run_ids: [11], title: OK.title, summary: OK.summary, body: BAD_BODY, passed: false, hits: savedHits(hits) };
+};
+
+test('걸린 곳 기록: 화면에 보일 줄(label)을 저장할 때 붙인다 — 확인 화면은 규칙 이름표 없이 그대로 보인다', () => {
+  const used = badUsed();
+  const day = used.hits.find((x) => x.rule === 'day_time');
+  assert.ok(day, '요일 걸림');
+  assert.equal(day.field, 'body');
+  assert.match(day.label, /^본문 · .+: "토요일" — /);
+  assert.ok(day.sentence.includes('토요일'));
+  const back = readAiOutput(sourcesRow(501, buildRequest({ template: 'class_open', center_id: 'songdo', post_id: null, templateData: CLASSES, memo: '' }).request, used).ai_output);
+  assert.deepEqual(back?.hits, used.hits);
+});
+
+test('남음 검사: 초안 그대로면 남음, 그 문장을 고치거나 지우면 없음', () => {
+  const used = badUsed();
+  const now = { title: used.title, summary: used.summary, body: used.body };
+  assert.ok(leftoverHits(used, now).length >= 1, '그대로');
+  assert.equal(leftoverHits(used, { ...now, body: '가짜 안내 문장입니다. 주말 오전에 시작합니다.\n\n가짜 이어지는 문단입니다.' }).length, 0, '걸린 낱말을 고침');
+  assert.equal(leftoverHits(used, { ...now, body: '가짜 안내 문장입니다.\n\n가짜 이어지는 문단입니다.' }).length, 0, '문장을 지움');
+  assert.equal(leftoverHits(used, { ...now, body: '토요일 오전에 시작합니다' }).length >= 1, true, '다른 문장을 지우고 마침표만 지워도 남음');
+});
+
+test('남음 검사: 띄어쓰기 · 줄바꿈 · 보이지 않는 글자만 바꿔서는 빠져나갈 수 없다', () => {
+  const used = badUsed();
+  const now = { title: used.title, summary: used.summary, body: used.body };
+  const zw = String.fromCharCode(0x200b);
+  const nb = String.fromCharCode(0xa0);
+  for (const body of [
+    BAD_BODY.replace('토요일 오전에', '토요일  오전에'),
+    BAD_BODY.replace('토요일 오전에', '토요일오전에'),
+    BAD_BODY.replace('토요일 오전에 시작합니다.', '토요일, 오전에 시작합니다!'),
+    BAD_BODY.replace('토요일 오전에 시작합니다.', '"토요일 오전에 시작합니다"'),
+    BAD_BODY.replace('토요일 오전에', '토요일\n오전에'),
+    BAD_BODY.replace('토요일', `토${zw}요일`),
+    BAD_BODY.replace('토요일 오전에', `토요일${nb}오전에`),
+    `   ${BAD_BODY}\n\n`,
+  ]) {
+    assert.ok(leftoverHits(used, { ...now, body }).length >= 1, JSON.stringify(body));
+  }
+  assert.equal(squash(` 가 나${zw}다\n라 `), '가나다라');
+  assert.equal(squash('…문장 끝…'), '문장끝', '80자로 자를 때 붙는 줄임표는 뺀다');
+});
+
+test('남음 검사: 통과한 문장 · 직접 쓴 글 · 다른 칸은 보지 않는다, 걸린 문장이 빈 걸림은 칸 전체가 같을 때만', () => {
+  const used = badUsed();
+  const now = { title: used.title, summary: used.summary, body: used.body };
+  assert.deepEqual(leftoverHits({ ...used, passed: true }, now), [], '통과한 문장');
+  assert.deepEqual(leftoverHits(null, now), [], 'AI 문장 없음');
+  const whole: AiUsed = { ...used, hits: [{ rule: 'length', field: 'summary', sentence: '', match: '', label: '요약 · 길이' }] };
+  assert.equal(leftoverHits(whole, now).length, 1, '칸 전체 그대로');
+  assert.equal(leftoverHits(whole, { ...now, summary: `${now.summary} 고침` }).length, 0, '칸을 고침');
+  assert.equal(leftoverHits(whole, { ...now, summary: '' }).length, 0, '칸을 비움');
+  const odd: AiUsed = { ...used, hits: [{ rule: 'digit', field: 'memo', sentence: '3', match: '3', label: '' }] };
+  assert.deepEqual(leftoverHits(odd, now), [], '모르는 칸');
 });

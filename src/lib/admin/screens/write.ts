@@ -69,6 +69,11 @@ import {
   maskMemo,
   ownerHint,
   sourcesRow,
+  savedHits,
+  leftoverHits,
+  leftLine,
+  loadAiSources,
+  LEFT_TEXT,
   AI_TRIES,
   type AiRequest,
   type AiResult,
@@ -338,6 +343,19 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     usedRequest: AiRequest | null;
     sourcesSaved: boolean;
   } = { memo: '', again: '', attempts: 0, left: AI_TRIES, runIds: [], result: null, lastRequest: null, busy: false, used: null, usedRequest: null, sourcesSaved: false };
+  /**
+   * 저장된 글: 이미 쓴 AI 문장 기록(post_sources)을 읽어 둔다 — 걸린 초안을 넣은 글이면 확인 요청 · 공개 전에 남은 문장을 본다(ai-sources.ts leftoverHits).
+   * 읽지 못하면 aiLoadFailed — 요청 · 공개할 때 다시 읽고, 그래도 못 읽으면 막는다.
+   */
+  let aiLoadFailed = false;
+  if (row && row.template !== 'event_notice') {
+    const src = await loadAiSources(ctx.supabase, row.id);
+    if (src.error) aiLoadFailed = true;
+    else if (src.used) {
+      ai.used = src.used;
+      ai.sourcesSaved = true;
+    }
+  }
   /** 원장님이 확인 대기 · 공개 소식지를 고치는 중(임시저장 없음 — 임시저장은 방문자 화면에서 내리는 것) */
   const fixing = (): boolean => isOwner && row !== null && statusOf(row) !== 'draft';
   /** 마지막 버튼: 공개 글은 [저장](공개 그대로), 확인 대기는 [고쳐서 공개] */
@@ -1325,7 +1343,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       ),
       final ? null : h('p', { class: 'adm-help' }, AI_TEXT.rejectedHelp),
       dl,
-      h('div', { class: 'adm-card__actions' }, btn(AI_TEXT.fixDraft, 'ai-fix', () => useAi(r.draft, false)), final ? direct() : null),
+      h('div', { class: 'adm-card__actions' }, btn(AI_TEXT.fixDraft, 'ai-fix', () => useAi(r.draft, false, savedHits(r.hits))), final ? direct() : null),
       ownerBox(final ? [AI_TEXT.runIds(ai.runIds)] : r.run_id !== null ? [AI_TEXT.runIds([r.run_id])] : []),
     );
     return box;
@@ -1369,7 +1387,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   }
 
   /** AI 문장을 제목 · 요약 · 본문 칸에 넣고 미리보기로. 칸에 다른 글이 있으면 먼저 묻는다. */
-  function useAi(draft: { title: string; summary: string; body: string }, passed: boolean): void {
+  function useAi(draft: { title: string; summary: string; body: string }, passed: boolean, hits: AiUsed['hits'] = []): void {
     const has = [state.title, state.summary, state.body].some((x) => x.trim());
     const same = state.title === draft.title && state.summary === draft.summary && state.body === draft.body;
     if (has && !same && !window.confirm(AI_TEXT.replaceAsk)) return;
@@ -1377,7 +1395,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     state.summary = draft.summary;
     state.body = draft.body;
     const runId = ai.result && ai.result.kind !== 'failed' ? ai.result.run_id : null;
-    ai.used = { run_id: runId, run_ids: [...ai.runIds], title: draft.title, summary: draft.summary, body: draft.body, passed };
+    ai.used = { run_id: runId, run_ids: [...ai.runIds], title: draft.title, summary: draft.summary, body: draft.body, passed, hits: passed ? [] : hits };
     ai.usedRequest = ai.lastRequest;
     ai.sourcesSaved = false;
     changed();
@@ -1393,6 +1411,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     return null;
   }
   const needsSources = (): boolean => ai.used !== null && !ai.sourcesSaved && !isEv();
+  /** 걸린 초안에서 지금 글에 그대로 남은 문장(통과한 문장 · 직접 쓴 글은 빈 목록) */
+  const aiLeft = () => leftoverHits(isEv() ? null : ai.used, { title: state.title, summary: state.summary, body: state.body });
+  /** 걸린 초안을 넣은 글인가(확인 칸에 "걸렸던 문장" 줄을 보일지) */
+  const aiWatched = (): boolean => !isEv() && ai.used !== null && !ai.used.passed && ai.used.hits.length > 0;
 
   // ── 3. 미리보기와 고치기(시안 op-4). 실제 글과 같은 그리기 코드(방문자 글 페이지 iframe). "다시 만들기"(AI)는 넣지 않는다.
   function drawPreview(): void {
@@ -1609,8 +1631,29 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         ),
       );
     }
+    // AI 초안에서 걸렸던 문장(걸린 초안을 [직접 고쳐 쓰기]로 넣은 글만): 그대로 남았으면 요청 · 공개를 막는다
+    const left = aiLeft();
+    if (aiWatched()) {
+      items.push(
+        h(
+          'ul',
+          { class: 'adm-progress adm-progress--more' },
+          h(
+            'li',
+            { 'data-state': left.length ? 'bad' : 'done', 'data-check-kind': 'ai-left', 'data-ai-left-count': String(left.length) },
+            h('span', { class: 'adm-progress__ic', 'aria-hidden': 'true' }, left.length ? '!' : '✓'),
+            h(
+              'div',
+              {},
+              h('p', { class: 'adm-progress__t' }, left.length ? LEFT_TEXT.bad(left.length) : LEFT_TEXT.ok),
+              left.length ? h('ul', { class: 'adm-check-hits' }, left.map((x) => h('li', { 'data-ai-left': x.rule }, leftLine(x)))) : null,
+            ),
+          ),
+        ),
+      );
+    }
     if (p && p.field !== 'classes' && p.field !== 'newsletter' && p.field !== 'topics') items.push(h('p', { class: 'adm-form__error', 'data-write-problem': '' }, p.message));
-    const blocked = hits.some((x) => x.kind !== 'placeholder') || p !== null;
+    const blocked = hits.some((x) => x.kind !== 'placeholder') || p !== null || left.length > 0;
     report.dataset.writeCheck = blocked ? 'blocked' : hits.length ? 'confirm' : 'ok';
     report.replaceChildren(...items);
   }
@@ -1625,13 +1668,31 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     const { hits } = await runCheck();
     const report = root.querySelector<HTMLElement>('[data-write-check]');
     if (report) drawReport(report, hits, null);
+    const action = fixing() ? 'fix-publish' : isOwner ? 'publish' : 'request';
+    const label = fixing() ? fixLabel() : '';
+    // 걸린 AI 초안의 문장이 그대로 남았으면 막는다(운영실 확인 요청 · 원장님 공개 · 고쳐서 공개 모두). 기록을 읽지 못했으면 다시 읽는다.
+    // 대괄호 확인(한 번 더 누르면 진행)보다 먼저 본다 — 막는 검사를 넘긴 뒤에 확인을 묻는다.
+    const act = label || ACTION_LABEL[action];
+    if (aiLoadFailed && row) {
+      const src = await loadAiSources(ctx.supabase, row.id);
+      if (src.error) return fail(LEFT_TEXT.loadFailed(act, errorText(src.error)));
+      aiLoadFailed = false;
+      if (src.used && !ai.used) {
+        ai.used = src.used;
+        ai.sourcesSaved = true;
+      }
+      if (report) drawReport(report, hits, null);
+    }
+    if (aiLeft().length) {
+      fail(LEFT_TEXT.blocked(act));
+      report?.scrollIntoView({ block: 'start' });
+      return;
+    }
     if (!gate.pass(hits)) {
       fail(requestVerdictText(hits, isOwner));
       report?.scrollIntoView({ block: 'start' });
       return;
     }
-    const action = fixing() ? 'fix-publish' : isOwner ? 'publish' : 'request';
-    const label = fixing() ? fixLabel() : '';
     // AI 문장을 쓴 글: 운영실은 임시저장 글에만 원본 기록을 쓸 수 있다(post_sources 정책) — 임시저장 → 기록 → 확인 요청
     if (needsSources() && !isOwner && (!row || statusOf(row) === 'draft')) {
       const first = await save('draft');
