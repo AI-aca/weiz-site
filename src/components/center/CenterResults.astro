@@ -1,27 +1,27 @@
 ---
 /**
- * 센터 합격 실적(#results, 글 자동화 9단계 ③ — 계획서 Rs9Kd4Wm7Qx2Lp6 1-H, 원장님 결정 2026-12-08).
- * 모양은 PR #30 res-r1 시안(인쇄물형): 큰 합계 → 표시 설명 → 네이비 구분 띠(○명/건) → 회색 학교 띠(○명) → 학년도 칸 + 굵은 가린 이름 · 작은 출신 학교. 모두 펼침.
+ * 센터 합격 실적(#results, 글 자동화 9단계 ③). 총괄 결정(2026-12-08, 계획서 Rs9Kd4Wm7Qx2Lp6 1-H 원안):
+ * 그 센터 숫자판(역대 누적) + "실적 전체 보기" → /results/?center={센터}. 학생별 줄 · 표시 설명 · 기간 버튼은 /results/ 가 맡는다
+ * (센터 페이지는 실적 칸 아래에도 긴 칸이 많아, 실제 규모 수백~천여 줄을 펼치면 휴대폰에서 5만 px 를 넘는다 — 독립 채점 C5).
  *
- * - 자료: 공용 src/lib/results.ts 만 쓴다(방문자 칸 · 공개 줄 · 그 센터가 center_ids 에 든 줄). 실명은 방문자 칸에 없다.
- * - 숫자판: 그 센터 역대 누적(centerBoardCells). 0 인 구분은 칸을 그리지 않는다. 기간 버튼은 그 센터 설정이 켜졌을 때만.
- * - 표가 없거나(운영 DB 적용 전) 읽지 못했거나 공개 줄이 0이면 칸 · 제목은 두고 '준비 중입니다'.
- * - 길이: 센터 페이지 안에서 다 펼치되(구분별로 접지 않음), 통합 /results/ 와 겹치는 장치(범위 고르기 · 구분 바로가기)는 두지 않는다.
- *   휴대폰은 이름을 두 단, 768px 이상은 여러 단, 1024px 이상은 학교 묶음을 두 단으로 놓아 세로 길이를 줄인다.
- * - 빌드 때 값을 정적으로 그리고(검색 노출), 화면에 가까워지면 최신 값으로 다시 그린다. 관리자 입력 값은 textContent 로만 넣는다.
- * - 숫자 기준 각주는 문구가 확정되지 않아 넣지 않았다(PR 보고 "미확인").
+ * - 숫자판: 공용 src/lib/results.ts 의 centerBoardCells(그 센터가 center_ids 에 든 공개 줄). 줄이 없는 구분은 칸을 그리지 않는다.
+ * - 표가 없거나(운영 DB 적용 전) 읽지 못했거나 공개 줄이 0이면 칸 · 제목은 두고 "준비 중입니다"(링크는 그리지 않음).
+ * - 빌드 때 그리고(스크립트 끔에서도 보임), 화면에 가까워지면 합계 보기를 한 번 다시 읽어 같은 함수(lib/results-view.ts boardHtml)로 다시 그린다.
+ *   다시 읽기가 '표 없음'이면 준비 중, 그 밖의 실패(설정 없음 · 회선)는 빌드 때 그린 대로 둔다.
+ * - 숫자 기준 각주는 문구를 소유자에게 묻는 중이라 넣지 않는다.
  */
 import type { Center } from '../../lib/centers';
-import { RESULTS_PREPARING, entryMarks, type ResultsLoad } from '../../lib/results';
-import { centerResultsView, rowNote, type CenterResultsData } from './lib/results-view';
+import { RESULTS_PREPARING, type ResultTotal, type ResultsLoad } from '../../lib/results';
+import { boardHtml, centerBoard, resultsHref } from './lib/results-view';
 
 interface Props {
   center: Pick<Center, 'id' | 'name'>;
-  initial: ResultsLoad<CenterResultsData>;
+  initial: ResultsLoad<ResultTotal[]>;
 }
 
 const { center, initial } = Astro.props;
-const view = centerResultsView(initial, center.id);
+const cells = centerBoard(initial, center.id);
+const preparing = cells.length === 0;
 ---
 
 <section id="results" class="cres" aria-labelledby="results-title" data-center-results={center.id}>
@@ -30,251 +30,39 @@ const view = centerResultsView(initial, center.id);
       <p class="kicker">{center.name}</p>
       <h2 id="results-title" class="h-section">합격 실적</h2>
     </header>
-    <p class="cres__empty" data-empty hidden={!view.preparing}>{RESULTS_PREPARING}</p>
-    <div class="cres__body" data-body hidden={view.preparing}>
-      <div class="cres__periods" role="group" aria-label="기간" data-periods hidden={view.periods.length === 0}>
-        {
-          view.periods.map((p) => (
-            <button type="button" class="cres__period" data-period={p.key} aria-pressed={p.key === view.period ? 'true' : 'false'}>
-              {p.label}
-            </button>
-          ))
-        }
-      </div>
-      <p class="cres__k" data-period-label hidden={view.periods.length > 0}>{view.periodLabel}</p>
-      <dl class="cres__tot" data-board>
-        {
-          view.cells.map((c) => (
-            <div class="cres__cell">
-              <dt class="cres__label">{c.label}</dt>
-              <dd class="cres__num">
-                <span class="cres__v">{c.n}</span>
-                <span class="cres__u">{c.unit}</span>
-              </dd>
-            </div>
-          ))
-        }
-      </dl>
-      <ul class="cres__legend" aria-label="표시 설명" data-legend hidden={!view.hasMarks}>
-        <li><span class="cres__mark cres__mark--u" aria-hidden="true">우</span>우선선발 합격</li>
-        <li><span class="cres__mark cres__mark--j" aria-hidden="true">조</span>중1~2학년 조기합격</li>
-      </ul>
-      <div class="cres__cats" data-list data-defer>
-        {
-          view.groups.map((g) => (
-            <section class="cres__cat" aria-labelledby={`results-cat-${g.code}`}>
-              <h3 class="cres__band" id={`results-cat-${g.code}`}>
-                <span>{g.label}</span>
-                <span class="cres__band-n">
-                  <b>{g.count}</b>
-                  {g.unit}
-                </span>
-              </h3>
-              <div class="cres__cat-body">
-                {g.schools.map((s) => (
-                  <div class="cres__sch">
-                    <h4 class="cres__sch-t">
-                      <span class="cres__sch-name">{s.institution}</span>
-                      <span class="cres__sch-n">
-                        <b>{s.count}</b>
-                        {g.unit}
-                      </span>
-                    </h4>
-                    {s.years.map((y) => (
-                      <div class="cres__yr">
-                        <p class="cres__yr-t">{y.short}</p>
-                        <ul class="cres__rows" aria-label={`${s.institution} ${y.label}`}>
-                          {y.entries.map((e) => (
-                            <li class:list={['cres__row', { 'cres__row--wide': !!e.detail }]}>
-                              <span class="cres__name">{e.masked_name}</span>
-                              {entryMarks(e).map((m) => (
-                                <span class:list={['cres__mark', m.key === 'priority' ? 'cres__mark--u' : 'cres__mark--j']} title={m.long}>
-                                  <span aria-hidden="true">{m.short}</span>
-                                  <span class="sr-only">{m.long}</span>
-                                </span>
-                              ))}
-                              {rowNote(e) && <span class="cres__note">{rowNote(e)}</span>}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ))}
-                  </div>
-                ))}
-              </div>
-            </section>
-          ))
-        }
-      </div>
+    <p class="cres__empty" data-empty hidden={!preparing}>{RESULTS_PREPARING}</p>
+    <div class="cres__body" data-body hidden={preparing}>
+      <p class="cres__k">역대 누적</p>
+      <dl class="cres__tot" data-board set:html={boardHtml(cells)} />
+      <a class="more-link cres__more" href={resultsHref(center.id)}>실적 전체 보기 <span aria-hidden="true">→</span></a>
     </div>
   </div>
-  <template data-tpl="cell">
-    <div class="cres__cell">
-      <dt class="cres__label" data-slot="label"></dt>
-      <dd class="cres__num"><span class="cres__v" data-slot="n"></span><span class="cres__u" data-slot="unit"></span></dd>
-    </div>
-  </template>
-  <template data-tpl="period">
-    <button type="button" class="cres__period" data-period aria-pressed="false"></button>
-  </template>
-  <template data-tpl="cat">
-    <section class="cres__cat">
-      <h3 class="cres__band"><span data-slot="label"></span><span class="cres__band-n"><b data-slot="n"></b><span data-slot="unit"></span></span></h3>
-      <div class="cres__cat-body" data-slot="body"></div>
-    </section>
-  </template>
-  <template data-tpl="sch">
-    <div class="cres__sch">
-      <h4 class="cres__sch-t"><span class="cres__sch-name" data-slot="name"></span><span class="cres__sch-n"><b data-slot="n"></b><span data-slot="unit"></span></span></h4>
-    </div>
-  </template>
-  <template data-tpl="yr">
-    <div class="cres__yr">
-      <p class="cres__yr-t" data-slot="year"></p>
-      <ul class="cres__rows" data-slot="rows"></ul>
-    </div>
-  </template>
-  <template data-tpl="row">
-    <li class="cres__row"><span class="cres__name" data-slot="name"></span><span class="cres__note" data-slot="note"></span></li>
-  </template>
-  <template data-tpl="mark">
-    <span class="cres__mark"><span aria-hidden="true" data-slot="short"></span><span class="sr-only" data-slot="long"></span></span>
-  </template>
 </section>
 
 <script>
-  import { entryMarks, readResultEntries, readResultSettings, readResultTotals, type ResultPeriod } from '../../lib/results';
+  import { readResultTotals } from '../../lib/results';
   import { lazySupabase } from '../../lib/lazy-data';
-  import { centerResultsView, combineLoads, rowNote, toPeriod, type CenterResultsData, type CenterResultsView } from './lib/results-view';
-  import { cloneTpl, fill, whenNear } from './lib/dom';
-  import type { ResultsLoad } from '../../lib/results';
-
-  async function loadAll(centerId: string): Promise<ResultsLoad<CenterResultsData>> {
-    let sb;
-    try {
-      sb = await lazySupabase();
-    } catch {
-      return { ok: false, reason: 'error' };
-    }
-    const [totals, entries, settings] = await Promise.all([
-      readResultTotals(sb, centerId),
-      readResultEntries(sb, { scope: centerId }),
-      readResultSettings(sb, centerId),
-    ]);
-    return combineLoads(centerId, totals, entries, settings);
-  }
-
-  const slot = (root: ParentNode, name: string) => root.querySelector<HTMLElement>(`[data-slot="${name}"]`)!;
-
-  function draw(root: HTMLElement, view: CenterResultsView) {
-    root.querySelector<HTMLElement>('[data-empty]')!.hidden = !view.preparing;
-    root.querySelector<HTMLElement>('[data-body]')!.hidden = view.preparing;
-
-    const periods = root.querySelector<HTMLElement>('[data-periods]')!;
-    periods.hidden = view.periods.length === 0;
-    periods.replaceChildren(
-      ...view.periods.map((p) => {
-        const b = cloneTpl<HTMLButtonElement>(root, 'period');
-        b.dataset.period = p.key;
-        b.textContent = p.label;
-        b.setAttribute('aria-pressed', String(p.key === view.period));
-        return b;
-      }),
-    );
-    const label = root.querySelector<HTMLElement>('[data-period-label]')!;
-    label.hidden = view.periods.length > 0;
-    label.textContent = view.periodLabel;
-
-    root.querySelector<HTMLElement>('[data-board]')!.replaceChildren(
-      ...view.cells.map((c) => {
-        const cell = cloneTpl(root, 'cell');
-        fill(cell, 'label', c.label);
-        fill(cell, 'n', String(c.n));
-        fill(cell, 'unit', c.unit);
-        return cell;
-      }),
-    );
-    root.querySelector<HTMLElement>('[data-legend]')!.hidden = !view.hasMarks;
-
-    root.querySelector<HTMLElement>('[data-list]')!.replaceChildren(
-      ...view.groups.map((g) => {
-        const cat = cloneTpl(root, 'cat');
-        const band = cat.querySelector('h3')!;
-        band.id = `results-cat-${g.code}`;
-        cat.setAttribute('aria-labelledby', band.id);
-        fill(cat, 'label', g.label);
-        fill(cat, 'n', String(g.count));
-        fill(cat, 'unit', g.unit);
-        slot(cat, 'body').replaceChildren(
-          ...g.schools.map((s) => {
-            const sch = cloneTpl(root, 'sch');
-            fill(sch, 'name', s.institution);
-            fill(sch, 'n', String(s.count));
-            fill(sch, 'unit', g.unit);
-            sch.append(
-              ...s.years.map((y) => {
-                const yr = cloneTpl(root, 'yr');
-                fill(yr, 'year', y.short);
-                const rows = slot(yr, 'rows');
-                rows.setAttribute('aria-label', `${s.institution} ${y.label}`);
-                rows.replaceChildren(
-                  ...y.entries.map((e) => {
-                    const li = cloneTpl(root, 'row');
-                    li.classList.toggle('cres__row--wide', !!e.detail);
-                    fill(li, 'name', e.masked_name);
-                    const name = slot(li, 'name');
-                    name.after(
-                      ...entryMarks(e).map((m) => {
-                        const mark = cloneTpl(root, 'mark');
-                        mark.classList.add(m.key === 'priority' ? 'cres__mark--u' : 'cres__mark--j');
-                        mark.title = m.long;
-                        fill(mark, 'short', m.short);
-                        fill(mark, 'long', m.long);
-                        return mark;
-                      }),
-                    );
-                    const note = rowNote(e);
-                    if (note) fill(li, 'note', note);
-                    else slot(li, 'note').remove();
-                    return li;
-                  }),
-                );
-                return yr;
-              }),
-            );
-            return sch;
-          }),
-        );
-        return cat;
-      }),
-    );
-  }
+  import { boardHtml, centerBoard } from './lib/results-view';
+  import { whenNear } from './lib/dom';
 
   for (const root of document.querySelectorAll<HTMLElement>('[data-center-results]')) {
     const centerId = root.dataset.centerResults ?? '';
-    let loaded: Promise<ResultsLoad<CenterResultsData>> | null = null;
-    let period: ResultPeriod = 'all';
-    const load = () => (loaded ??= loadAll(centerId));
-
-    const refresh = async () => {
-      const result = await load();
-      root.dataset.loaded = result.ok ? 'ok' : result.reason; // 시험이 다시 조회 끝을 기다리는 표시
-      // 설정 없음 · 일시 오류는 빌드 때 그린 대로 둔다. 표 없음(운영 DB 적용 전)은 '준비 중입니다'.
-      if (!result.ok && result.reason !== 'missing') return;
-      draw(root, centerResultsView(result, centerId, period));
-    };
-
-    root.querySelector('[data-periods]')?.addEventListener('click', (ev) => {
-      const button = (ev.target as Element).closest<HTMLButtonElement>('button[data-period]');
-      if (!button) return;
-      period = toPeriod(button.dataset.period);
-      for (const b of root.querySelectorAll('[data-periods] button')) b.setAttribute('aria-pressed', String(b === button));
-      void refresh();
-    });
-
     whenNear(root, () => {
-      root.querySelector('[data-list]')?.removeAttribute('data-defer');
-      void refresh();
+      void (async () => {
+        let read;
+        try {
+          read = await readResultTotals(await lazySupabase(), centerId);
+        } catch {
+          return;
+        }
+        root.dataset.loaded = read.ok ? 'ok' : read.reason; // 시험이 다시 조회 끝을 기다리는 표시
+        // 표 없음(운영 DB 적용 전)은 준비 중, 그 밖의 실패는 빌드 때 그린 대로 둔다.
+        if (!read.ok && read.reason !== 'missing') return;
+        const cells = centerBoard(read, centerId);
+        root.querySelector<HTMLElement>('[data-board]')!.innerHTML = boardHtml(cells);
+        root.querySelector<HTMLElement>('[data-body]')!.hidden = cells.length === 0;
+        root.querySelector<HTMLElement>('[data-empty]')!.hidden = cells.length > 0;
+      })();
     });
   }
 </script>
@@ -297,54 +85,15 @@ const view = centerResultsView(initial, center.id);
     color: var(--c-body);
   }
 
-  /* 기간 버튼(설정이 켜졌을 때만): 네모 칸 묶음(res-r1). 휴대폰은 두 단(네 버튼이 한 줄에 들어가지 않음), 칸 사이 선은 1px 틈 */
-  .cres__periods {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1px;
-    border: 1px solid var(--c-ink);
-    background: var(--c-ink);
-  }
-
-  .cres__period {
-    min-width: 0;
-    min-height: var(--tap);
-    padding: 0 8px;
-    border: 0;
-    background: var(--c-bg);
-    font-family: var(--f-body);
-    font-size: 15px;
-    line-height: 1.3;
-    color: var(--c-ink);
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  /* 홀수 개면 마지막 버튼이 한 줄을 다 쓴다 */
-  .cres__period:last-child:nth-child(odd) {
-    grid-column: 1 / -1;
-  }
-
-  .cres__period[aria-pressed='true'] {
-    background: var(--c-ink);
-    color: var(--c-on-dark);
-    font-family: var(--f-display);
-    font-weight: 700;
-  }
-
-  .cres__period:focus-visible {
-    outline: 2px solid var(--c-accent);
-    outline-offset: 2px;
-  }
-
+  /* 굵은 글자는 --f-display(Pretendard Bold 실제 굵기). 본문 'Pretendard' 는 400 · 500 만 있다. */
   .cres__k {
-    font-size: 14px;
     font-family: var(--f-display);
+    font-size: 14px;
     font-weight: 700;
     color: var(--c-ink);
   }
 
-  /* 큰 합계: 위 굵은 선, 칸마다 아래 가는 선. 휴대폰 두 칸 */
+  /* 큰 합계(res-r1): 위 굵은 선, 칸마다 아래 가는 선. 휴대폰 두 칸 */
   .cres__tot {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -352,7 +101,7 @@ const view = centerResultsView(initial, center.id);
     border-top: 3px solid var(--c-ink);
   }
 
-  .cres__cell {
+  .cres__tot :global(.cres__cell) {
     display: grid;
     align-content: start;
     gap: 6px;
@@ -361,269 +110,67 @@ const view = centerResultsView(initial, center.id);
     border-bottom: 1px solid var(--c-line);
   }
 
-  .cres__cell:nth-child(2n) {
+  .cres__tot :global(.cres__cell:nth-child(2n)) {
     padding-left: 12px;
     border-left: 1px solid var(--c-line);
   }
 
-  .cres__label {
-    font-size: 14px;
+  .cres__tot :global(.cres__label) {
     font-family: var(--f-display);
+    font-size: 14px;
     font-weight: 700;
     line-height: 1.3;
     color: var(--c-ink);
   }
 
-  .cres__num {
+  .cres__tot :global(.cres__num) {
     font-family: var(--f-display);
+    font-weight: 700;
     line-height: 1;
     color: var(--c-ink);
     white-space: nowrap;
   }
 
-  .cres__v {
+  .cres__tot :global(.cres__v) {
     font-size: 36px;
     letter-spacing: -0.02em;
     color: var(--c-accent);
     font-variant-numeric: tabular-nums;
   }
 
-  .cres__u {
+  .cres__tot :global(.cres__u) {
     margin-left: 2px;
     font-size: 16px;
   }
 
-  /* 굵은 글자는 모두 --f-display(Pretendard Bold 실제 굵기). 본문 'Pretendard' 에는 400 · 500 만 있어 600 · 700 을 주면
-     Medium 으로 그려지고 Medium 조각을 더 받는다(2026-12-08 측정). */
-
-  /* 표시 설명 · 표시 네모(우 = 네이비, 조 = 금색) */
-  .cres__legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 16px;
+  .cres__more {
     margin-top: 16px;
-    font-size: 14px;
-    line-height: 1.5;
-    color: var(--c-body);
-    list-style: none;
-  }
-
-  .cres__legend li {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .cres__mark {
-    display: inline-grid;
-    flex: none;
-    place-items: center;
-    width: 18px;
-    height: 18px;
-    font-family: var(--f-display);
-    font-size: 11px;
-    font-weight: 700;
-    line-height: 1;
-    color: var(--c-on-dark);
-  }
-
-  .cres__mark--u {
-    background: var(--c-ink);
-  }
-
-  .cres__mark--j {
-    background: var(--c-accent);
-  }
-
-  /* 줄 목록은 첫 화면이 끝난 뒤(whenNear) 그린다. 이름 · 학교 글자는 흔하지 않은 글자가 많아 첫 화면 때 그리면
-     글꼴 조각을 여럿 더 받아 LCP 가 늦어진다(2026-12-08 측정: 송도 LCP 1.8 → 3.4s). 글은 DOM 에 그대로 있다(검색 · 화면 읽기). */
-  .cres__cats[data-defer] {
-    content-visibility: hidden;
-    contain-intrinsic-size: auto 960px;
-  }
-
-  /* 구분 띠(네이비). 줄이 많은 센터(수백 줄)는 구분마다 화면에 가까워질 때 그린다 */
-  .cres__cat {
-    margin-top: 32px;
-    content-visibility: auto;
-    contain-intrinsic-size: auto 480px;
-  }
-
-  .cres__band {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 10px 14px;
-    background: var(--c-ink);
-    font-family: var(--f-display);
-    font-size: 19px;
-    line-height: 1.3;
-    color: var(--c-on-dark);
-  }
-
-  .cres__band-n {
-    flex: none;
-    font-size: 17px;
-  }
-
-  .cres__band-n b {
-    margin-right: 1px;
-    font-size: 22px;
-    color: var(--c-accent-soft);
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* 학교 띠(회색) */
-  /* 여백은 padding 으로: 1024px 이상 두 단(columns)에서 둘째 단 첫 학교의 margin 이 사라져 높이가 어긋나지 않게 */
-  .cres__sch {
-    padding-top: 12px;
-    break-inside: avoid;
-  }
-
-  .cres__sch-t {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 8px 12px;
-    background: var(--c-bg-alt);
-    font-size: 16px;
-    font-family: var(--f-display);
-    font-weight: 700;
-    line-height: 1.4;
-    color: var(--c-ink);
-  }
-
-  .cres__sch-name {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .cres__sch-n {
-    flex: none;
-    font-family: var(--f-display);
-    font-size: 15px;
-    font-weight: 700;
-  }
-
-  .cres__sch-n b {
-    margin-right: 1px;
-    font-size: 18px;
-    color: var(--c-accent);
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* 학년도 칸 + 이름 여러 단 */
-  .cres__yr {
-    display: grid;
-    padding: 6px 0 4px;
-    border-bottom: 1px solid var(--c-line-soft);
-  }
-
-  .cres__yr-t {
-    padding-top: 4px;
-    font-size: 13px;
-    font-family: var(--f-display);
-    font-weight: 700;
-    line-height: 1.4;
-    color: var(--c-accent);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .cres__rows {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 12px;
-    list-style: none;
-  }
-
-  .cres__row {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    min-width: 0;
-    padding: 5px 0;
-    font-size: 15px;
-    line-height: 1.4;
-    white-space: nowrap;
-  }
-
-  /* 세부(과정 · 상)가 붙은 줄은 한 줄 전체를 쓴다 */
-  .cres__row--wide {
-    grid-column: 1 / -1;
-  }
-
-  .cres__name {
-    flex: none;
-    font-family: var(--f-display);
-    font-weight: 700;
-    color: var(--c-ink);
-  }
-
-  .cres__note {
-    min-width: 0;
-    margin-left: 2px;
-    overflow: hidden;
-    font-size: 12px;
-    color: var(--c-muted);
-    text-overflow: ellipsis;
   }
 
   @media (min-width: 768px) {
-    .cres__periods {
-      display: inline-grid;
-      grid-auto-columns: auto;
-      grid-auto-flow: column;
-      grid-template-columns: none;
-    }
-
-    .cres__period:last-child:nth-child(odd) {
-      grid-column: auto;
-    }
-
-    .cres__period {
-      padding: 0 20px;
-    }
-
     .cres__tot {
       grid-auto-columns: minmax(0, 1fr);
       grid-auto-flow: column;
       grid-template-columns: none;
     }
 
-    .cres__cell,
-    .cres__cell:nth-child(2n) {
+    .cres__tot :global(.cres__cell),
+    .cres__tot :global(.cres__cell:nth-child(2n)) {
       padding: 18px 16px;
       border-left: 1px solid var(--c-line);
     }
 
-    .cres__cell:first-child {
+    .cres__tot :global(.cres__cell:first-child) {
       padding-left: 0;
       border-left: 0;
     }
 
-    .cres__v {
+    .cres__tot :global(.cres__v) {
       font-size: 48px;
     }
 
-    .cres__u {
+    .cres__tot :global(.cres__u) {
       font-size: 18px;
-    }
-
-    .cres__rows {
-      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-      gap: 0 16px;
-    }
-
-    .cres__yr {
-      grid-template-columns: 64px minmax(0, 1fr);
-      gap: 12px;
-      padding: 4px 0;
-    }
-
-    .cres__yr-t {
-      padding-top: 5px;
     }
   }
 
@@ -632,25 +179,16 @@ const view = centerResultsView(initial, center.id);
       padding: var(--section-y) 0;
     }
 
-    .cres__label {
+    .cres__tot :global(.cres__label) {
       font-size: 16px;
     }
 
-    .cres__v {
+    .cres__tot :global(.cres__v) {
       font-size: 60px;
     }
 
-    .cres__u {
+    .cres__tot :global(.cres__u) {
       font-size: 22px;
-    }
-
-    .cres__cat {
-      margin-top: 48px;
-    }
-
-    .cres__cat-body {
-      column-gap: 40px;
-      columns: 2;
     }
   }
 </style>
