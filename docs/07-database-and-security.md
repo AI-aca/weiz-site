@@ -4,6 +4,7 @@
 글 표만: `supabase/posts.sql` (schema.sql 12절과 같은 내용. **확인 흐름 적용 뒤에는 다시 실행하지 않는다** — 방문자 칸 제한이 풀린다)
 확인 흐름 1단계: `supabase/review-flow.sql` (schema.sql 13절과 같은 내용, 운영 DB 적용됨 2026-12-06) · 시험 `supabase/tests/review-flow-test.sql`
 합격 실적 학생별 줄(9단계, **운영 DB 미적용**): `supabase/result-entries.sql` · 시험 `supabase/tests/result-entries-test.sql` (아래 "합격 실적 학생별 줄" 절)
+AI 글쓰기 기록 · 상한(7단계, **운영 DB 미적용**): `supabase/ai-write.sql` · 시험 `supabase/tests/ai-write-test.sql` (아래 "AI 글쓰기 기록 · 상한" 절)
 개발용 샘플: `supabase/seed-sample.sql` (**운영 DB에 넣지 말 것**)
 
 ## 테이블
@@ -27,6 +28,8 @@
 | `result_entries` (**운영 DB 미적용**) | 합격 실적 학생별 줄(한 합격 = 한 줄, 보일 센터 여러 개). 아래 "합격 실적 학생별 줄" 절 | 공개 줄의 공개용 14칸만(실명 ✕) | 자기 센터(`center_id`): 숨긴 줄만 넣기·고치기, 공개 줄은 숨기기만, 실명은 함수로 | 전체 + **공개** + 보일 센터 + 지우기 |
 | `result_entry_totals` (뷰, **미적용**) | 공개 줄 수(통합 `all` · 센터별) | 읽기 | 읽기 | 읽기 |
 | `result_settings` (**미적용**) | 실적 학년도 보기 설정(통합 · 센터별) | 읽기 | 읽기 | 전체 |
+| `ai_runs` (**운영 DB 미적용**) | AI 글쓰기 기록(부를 때마다 한 줄, **누구도 지우지 못함**). 아래 "AI 글쓰기 기록 · 상한" 절 | ✕ | 자기 센터 줄 읽기만 | 전체 읽기만 |
+| `ai_limits` (**미적용**) | AI 사용 횟수 상한(한 줄) · 켜기 스위치 | ✕ | 읽기 | 읽기 + 숫자 · 켜기 고치기 |
 
 - "읽기"는 `is_visible = true`인 행만. 관리자는 숨김 행도 본다.
 - 권한 함수: `can_manage(center_id)` — owner면 항상 true, manager는 자기 센터일 때만. `center_id`가 null(통합)이면 owner만.
@@ -334,6 +337,96 @@ supabase.from('result_entries').select('id,center_ids,category,institution,detai
 ### 시험(`supabase/tests/result-entries-test.sql`, 143건)
 
 역할별(방문자 · 송도 운영실 · 다른 센터(청라) 운영실 · 원장님) 읽기 · 넣기 · 고치기 · 공개 · 숨기기 · 지우기, 실명이 방문자에게 안 읽히는 길(칸 · `select *` · 거르기 · 정렬 · 글자 수 · 행 전체 `to_jsonb` · 실명 함수 · 가림 함수 · 오류 문구 · DETAIL · HINT · 합계 보기 칸 · 통계 `pg_stats`(ANALYZE 뒤)), 가린 이름 자동 생성(1 · 2 · 3 · 4 · 5 · 6글자, 영문 · 앞뒤 공백, 실명 고치면 다시 생성), 합계(겹침 줄 한 번 · 숨긴 줄 제외 · 센터별 · "이전" · 연도 없음), 설정 표, 제약 위반, 권한 목록. 시험 자료는 모두 지어낸 `[가짜]` 값.
+
+## AI 글쓰기 기록 · 상한(ai_runs · ai_limits) — 글 자동화 7단계 (원장님 승인 2026-12-08) · **운영 DB 미적용**
+
+`supabase/ai-write.sql`(묶음 7A 기록 표 · 7B 상한 표 · 7C 기록 함수). **운영 DB 에 적용하지 않았다.** 2026-12-08 운영 DB 한 거래 안에서 적용 · 시험 · 되돌림만 했다(`supabase/tests/ai-write-test.sql` 128건 일치, rollback). 되돌린 뒤 읽기 조회로 public 표 · 보기 · 함수 · 정책 · 트리거 · 제약 수, 표 권한 목록 해시, admins 줄 수가 시험 전과 같고 `ai_` · 시험 표 · 함수 · 정책 · 시험 계정이 0 임을 확인했다. 실제 적용: 소유자 승인 뒤 7A → 7B → 7C 를 묶음마다 한 거래로. 되돌리기는 각 묶음 끝 주석 SQL 을 역순(7C → 7B → 7A). **7A 되돌림은 기록이 한 줄이라도 생긴 뒤에는 쓰지 않는다**(기록이 사라짐) — 고칠 일은 칸 · 제약을 더하는 새 묶음으로.
+
+`post_sources`(글 1건당 1줄, 글을 지우면 함께 지워짐)는 바꾸지 않았다. `post_sources` = 지금 글의 원본, `ai_runs` = 지우지 않는 호출 기록.
+
+### ai_runs 칸
+
+| 칸 | 뜻 | 누가 적나 |
+|---|---|---|
+| `id` | 기록 번호(bigint, 자동) | DB |
+| `created_at`, `finished_at` | 시작 · 마친 시각 | 트리거(넣는 값 무시) |
+| `user_id`, `user_role`, `center_id` | 부른 사람 · 역할(owner · manager) · 글의 센터(null = 통합, 원장님만). **외래 키 없음** | `ai_run_begin` |
+| `post_id` | 글 번호(저장 전이면 null). 외래 키 없음 | `ai_run_begin` |
+| `template`, `model`, `thinking_level`, `prompt_version`, `mode` | 틀(40자) · 모델(80자) · 생각 정도(20자) · 프롬프트 판(40자) · `fake`/`live` | `ai_run_begin` |
+| `input_masked`, `memo_masked`, `again_reason`, `masked_count` | AI 에 넘긴 자료(jsonb, 20,000바이트) · 메모(2,000자) · 다시 만들기 사유(200자) — 모두 가린 뒤 · 가린 곳 수 | `ai_run_begin` |
+| `outcome` | `started` → `passed` · `rejected` · `failed`(한 번만) | `ai_run_begin` / `ai_run_finish` |
+| `output_masked`, `checks` | AI 가 낸 제목 · 요약 · 문단(가린 뒤) · 기계 검사 결과(jsonb, 각 20,000바이트) | `ai_run_finish` |
+| `error_code`, `http_status`, `latency_ms` | 실패 사유(60자) · 응답 상태(100~599) · 걸린 시간 | `ai_run_finish` |
+| `tokens_prompt`, `tokens_output`, `tokens_thought` | 제미나이 `usageMetadata` 의 입력 · 출력 · 생각 토큰 | `ai_run_finish` |
+
+- 칸 이름 `checks`: 계획서는 `check` 였으나 SQL 예약어라 `checks` 로 했다(함수 응답 모양의 `checks` 와 같음).
+
+### 지우지 않음 · 권한
+
+| 누가 | ai_runs | ai_limits | 기록 함수 |
+|---|---|---|---|
+| 방문자(anon) | 권한 없음(42501) | 권한 없음 | 실행 불가 |
+| 운영실(manager) | `center_id` 가 자기 센터인 줄 읽기만(다른 센터 줄 0건) | 읽기 | 실행 불가 |
+| 원장님(owner) | 전부 읽기만 | 읽기 + `per_user_day · per_center_day · total_day · per_post_tries · enabled` 고치기 | 실행 불가 |
+| 서버 함수(service_role, secret 키) | 읽기만(표에 직접 쓰기 · 지우기 권한 없음) | 읽기만 | **실행 가능**(이 역할에만) |
+| 표 소유자(postgres, SQL Editor) | 지우기 · TRUNCATE · 마친 줄 고치기 · 결과로 바로 넣기 모두 트리거가 거절 | 줄 지우기 · TRUNCATE 트리거가 거절 | — |
+
+- 트리거 `ai_runs_keep`(모든 접속): 넣기는 `started` 로만(결과 칸 비움), 고치기는 `started` 줄을 결과로 한 번만이고 결과 칸(`outcome, finished_at, output_masked, checks, error_code, http_status, latency_ms, tokens_*`) 외에는 못 바꿈, 지우기 거절. `ai_runs_no_truncate` 가 TRUNCATE 거절. service_role 에 지우기 권한을 거래 안에서 줘도 트리거가 거절했다(시험 330 · 331).
+- 정책: `ai_runs_read`(authenticated, select) = `can_manage(center_id)`. ai_runs 에는 쓰기 정책이 없다. `ai_limits_read`(authenticated) = admins 에 자기 줄이 있음, `ai_limits_write`(authenticated, update) = `is_owner()`(운영실이 고치면 0줄).
+- 한계(사실): 표 소유자 접속은 트리거를 끌 수 있다(시험에서 거래 안에서 끄고 "어제" 줄을 넣어 봄). 이것은 사람이 하는 일이라 기록으로 막지 못한다.
+- 오류 DETAIL: 제약 위반(23514)의 "Failing row contains" DETAIL 은 RLS 를 건너뛰는 서버 함수 접속에 그 줄 내용(가린 메모 포함)을 보인다(시험 814). 서버 함수는 DB 오류의 DETAIL 을 화면 응답에 넣지 않는다. 방문자 · 관리자가 받은 오류에는 기록 줄 내용이 없었다(815).
+
+### 상한 ai_limits(한 줄)
+
+| 칸 | 뜻 |
+|---|---|
+| `id` | 늘 1(제약). 둘째 줄 넣기 거절 |
+| `per_user_day`, `per_center_day`, `total_day` | 사람별 · 센터별 · 전체 하루 횟수(0 이상). **처음 값 없음(null)** — 승인 지점 A5 에서 원장님이 정한다 |
+| `per_post_tries` | 글 1건당 만들기 횟수(기본 3, 1 이상) |
+| `enabled` | 켜기(기본 false). 숫자 셋이 모두 있어야 켤 수 있다(제약 23514). 비상 스위치 |
+| `updated_at`, `updated_by` | 트리거만 |
+
+- 적용하면 처음 줄은 `1 · null · null · null · 3 · false` 다. 꺼져 있거나 숫자가 없으면 `ai_run_begin` 이 `ai_off` 를 낸다(서버 함수는 화면에 reason `off`).
+- 하루 = 한국 시간 0시부터(`ai_day_start()`). 세는 것 = 그날 `ai_runs` 줄 수(결과와 상관없이 부른 횟수, `started` 로 남은 줄 포함). 글 1건당 횟수는 날짜 없이 그 `post_id` 의 줄 수이고 `post_id` 가 null(저장 전 글)이면 세지 않는다. 상한에 걸리면 줄이 생기지 않는다.
+
+### 기록 함수(security definer, `search_path = public`, 실행은 service_role 만) — W3 가 쓰는 약속
+
+```sql
+ai_run_begin(p_user_id uuid, p_user_role text, p_center_id text, p_post_id bigint,
+             p_template text, p_model text, p_thinking_level text, p_prompt_version text, p_mode text,
+             p_input_masked jsonb, p_memo_masked text, p_again_reason text default null, p_masked_count int default 0)
+  returns (run_id bigint, tries_left int)   -- OUT 인자 2개. tries_left = 이 줄까지 센 뒤 그 글에 남은 횟수(post_id null 이면 null)
+ai_run_finish(p_run_id bigint, p_outcome text, p_output_masked jsonb default null, p_checks jsonb default null,
+              p_error_code text default null, p_http_status int default null, p_latency_ms int default null,
+              p_tokens_prompt int default null, p_tokens_output int default null, p_tokens_thought int default null)
+  returns void
+ai_day_start() returns timestamptz           -- 한국 시간 오늘 0시(authenticated · service_role 실행)
+```
+
+```ts
+// 서버 함수(secret 키 접속)에서. supabase-js 의 rpc 는 OUT 인자 2개 함수를 객체 하나로 돌려준다.
+const { data, error } = await admin.rpc('ai_run_begin', { p_user_id, p_user_role, p_center_id, p_post_id, p_template, p_model,
+  p_thinking_level, p_prompt_version, p_mode, p_input_masked, p_memo_masked, p_again_reason, p_masked_count });
+// data = { run_id, tries_left } / error.code · error.message 로 나눈다(아래 표)
+await admin.rpc('ai_run_finish', { p_run_id, p_outcome: 'passed', p_output_masked, p_checks, p_http_status, p_latency_ms,
+  p_tokens_prompt, p_tokens_output, p_tokens_thought });
+```
+
+| code | message | 뜻 | 화면 reason(계획서 1-B) |
+|---|---|---|---|
+| P0001 | `ai_off` | 꺼짐 또는 숫자 없음 | `off` |
+| P0001 | `ai_limit_post` · `ai_limit_user` · `ai_limit_center` · `ai_limit_total` | 상한(검사 순서도 이 순서). DETAIL 에 "하루 n번 중 m번" | `limit_ours` |
+| 42501 | `ai_not_admin` | admins 에 그 사람 · 역할 · 센터가 맞는 줄이 없음(운영실은 자기 센터만) | `error` |
+| 23514 · 23502 | (제약 문구) | mode 가 `fake`/`live` 아님, 길이 초과 등 | `input` |
+| P0001 | `ai_run_not_open` | 마침: 없는 번호 · 이미 마친 줄 | `error` |
+| 22023 | `ai_bad_outcome` | 마침: 결과가 `passed · rejected · failed` 아님 | `error` |
+
+- `ai_run_begin` 은 `pg_advisory_xact_lock` 안에서 부른 사람 확인 → 상한 세기 → 줄 넣기를 한다(두 요청이 동시에 상한을 넘지 않게. 한 거래 안에서 잠금을 쥐는 것과 본문 순서까지 시험, 두 접속 동시 실행은 시험하지 못함).
+- 서버 함수는 사용자를 JWT 로 확인한 뒤 이 두 함수만 secret 키 접속으로 부른다. 글(posts)은 그 접속으로 쓰지 않는다.
+
+### 시험(`supabase/tests/ai-write-test.sql`, 128건)
+
+꺼짐 · 숫자 없음(`ai_off`), 상한 표 제약(숫자 없이 켜기 · 음수 · 0번 · 둘째 줄 · 지우기 · TRUNCATE), 상한 네 가지(글 · 사람 · 센터 · 전체, 어제 줄은 세지 않음, 걸리면 줄 안 생김, 원장님이 늘린 뒤 다시), 계정 불일치(다른 센터 · 역할 거짓 · 없는 계정 · 운영실 센터 없음), 잠금, 기록 마침(한 번만 · 결과 값 · 없는 번호 · 범위 밖 값), 지우지 않음(소유자 · service_role 지우기 · TRUNCATE · 마친 줄 고치기 · 결과 칸 밖 고치기 · 결과로 바로 넣기), 역할별(방문자 · 송도 운영실 · 청라 운영실 · 원장님) 읽기 · 넣기 · 고치기 · 지우기 · 함수 실행, 권한 목록, 오류 문구에 기록 내용이 새는지. 시험 상한 숫자(사람 3 · 센터 4 · 전체 5 · 글 2)는 시험용 값이고 거래 안에서만 넣었다. 시험 자료는 모두 지어낸 `[가짜]` 값.
 
 ## 로컬 검증 결과 (PostgreSQL 16, Supabase auth 흉내)
 
