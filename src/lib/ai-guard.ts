@@ -262,26 +262,91 @@ const NOT_NAMES = new Set(
     '각반 담임 다른 같은 이번 지난 다음 올해 작년 내년 수학 과학 상담 원장 센터 학원 교육 진단 영재원 학교 반별 개별 소수 정원 대상 학년별 해당반 ' +
     '학생 선생님 친구 여러분 부모님 선생 부모 어머 아버 고객 회원 사모 선배 후배 사장 교수 박사 회장 팀장 센터장 원감 교감 교장 부원장 실장 강사 ' +
     '영어 국어 사회 물리 화학 생물 지구 탐구 코딩 과목 수업 담임선생 좋은 작은 높은 젊은 어린 새로운 어떤 처음 각각 매번 참여 수강생 원생 ' +
-    '상위 하위 중위 성실 꾸준 열심 남자 여자 고양 어린이 할머 할아버 이모 삼촌 고모 동생 언니 누나 오빠 하느 손자 손녀 자녀 아드 귀하'
+    '상위 하위 중위 성실 꾸준 열심 남자 여자 고양 어린이 할머 할아버 이모 삼촌 고모 동생 언니 누나 오빠 하느 손자 손녀 자녀 아드 귀하 이야기 인사말'
   ).split(' '),
 );
-/** 이 말로 끝나면 이름이 아님("수학교수" · "담임선생" · "송도센터") */
-const NOT_NAME_ENDINGS = ['선생', '학부모', '부모', '센터', '학원', '학교', '교수', '강사', '원장', '실장', '고객', '회원', '반', '들'];
-/** 이 글자로 끝나면 꾸밈말("오는 · 배우는 · 원하던")이라 이름이 아님. 은 · 한 · 운 은 이름에도 흔해서(지은 · 하은) 넣지 않는다 */
-const MODIFIER_END = /[는던된할적를을의]$/;
+/** 이 말로 끝나면 이름이 아님("수학교수" · "담임선생" · "송도센터" · "재원학생" · "원장님") */
+const NOT_NAME_ENDINGS = ['선생', '학부모', '부모', '학생', '센터', '학원', '학교', '교수', '강사', '원장', '실장', '고객', '회원', '여러분', '님', '반', '들'];
+/**
+ * 이 글자로 끝나면 꾸밈말 · 조사("오는 · 배우는 · 원하던 · 설명회에 · 학부모와 · 학생과 · 다지고")라 이름이 아님.
+ * 은 · 한 · 나 · 서 · 운 은 이름에도 흔해서(지은 · 이한 · 하나 · 예서 · 지운) 여기 넣지 않고 아래 PREDICATE_END 로 모양을 좁혀 본다.
+ */
+const MODIFIER_END = /[는던된할적를을의에와과게고며면]$/;
+/**
+ * 이름에 거의 없는 풀이말 끝(2026-12-09 실제 AI 시험에서 잘못 잡은 "싶은 · 필요한 · 벗어나 · 이어서" 꼴).
+ *   …어서 · 아서 · 해서 · 와서 · 워서(이어서 · 배워서) / …어나 · 아나 · 여나 · 거나 · 으나(벗어나 · 하거나)
+ *   …싶은 · 같은 · 좋은 처럼 받침(ㄴ · ㅇ 아닌 것) 있는 글자 + 은 — 이름의 "…은" 은 받침 없는 글자(지은 · 하은)나 ㄴ · ㅇ 받침(정은 · 선은)이 거의 전부
+ *   …하다 꾸밈말: 필요한 · 중요한 · 다양한 …(HADA_STEMS) / 새로운 · 어려운 · 즐거운 · 가까운 · 가벼운
+ */
+const PREDICATE_END = /(?:[어아여해와워봐줘]서|(?:[어아여거]|으)나|[로려거까벼]운)$/;
+const HADA_STEMS = (
+  '필요 중요 다양 적합 충분 가능 편안 소중 특별 정확 확실 간단 분명 유익 풍부 적절 원활 꼼꼼 차분 탄탄 튼튼 익숙 궁금 부족 성실 우수 ' +
+  '관련 해당 비슷 유사 동일 완벽 꾸준 활발 신중 친절 자세 넉넉 당연 독특 뚜렷 명확 복잡 다정 진지 조용 건강 행복 안전 ' +
+  '참여 참석 등록 신청 상담 준비 공부 도전 고민 관심 노력 집중 성장 발전 향상 이해 탐구 연습 복습 예습 학습 질문 선택 시작 수강 희망'
+).split(' ');
+/** 받침 번호(0 = 없음 · 4 = ㄴ · 21 = ㅇ). 한글 음절이 아니면 -1 */
+const finalOf = (ch: string): number => {
+  const c = (ch.codePointAt(0) ?? 0) - 0xac00;
+  return c >= 0 && c < 11172 ? c % 28 : -1;
+};
+/** 성(한 글자 · 두 글자). 직함 뒤 이름("원장 김가짜")은 성으로 시작하는 것만 이름으로 본다 */
+const SURNAMES_2 = ['남궁', '황보', '제갈', '선우', '독고', '사공', '서문'];
+const SURNAMES_1 = new Set(
+  (
+    '김 이 박 최 정 강 조 윤 장 임 한 오 서 신 권 황 안 송 전 홍 유 고 문 양 손 배 백 허 남 심 노 하 곽 성 차 주 우 구 민 류 나 진 지 엄 채 원 천 방 공 ' +
+    '현 함 변 염 여 추 도 소 석 선 설 마 길 연 위 표 명 기 반 라 왕 금 옥 육 인 맹 제 모 탁 국 어 은 편 용 예 경 봉 사 부 가 피 감 태 계 빈 견 묵 범 좌 팽 승 간'
+  ).split(' '),
+);
+const startsWithSurname = (s: string) => SURNAMES_2.some((x) => s.startsWith(x)) || SURNAMES_1.has(s[0]);
 
+function isPredicateShaped(name: string): boolean {
+  if (PREDICATE_END.test(name)) return true;
+  if (name.endsWith('은')) {
+    const f = finalOf(name[name.length - 2] ?? '');
+    if (f > 0 && f !== 4 && f !== 21) return true; // 싶은 · 같은 · 좋은 · 많은 · 작은 · 깊은 · 맞은 · 담은
+  }
+  if (name.endsWith('한') && HADA_STEMS.some((s) => name.slice(0, -1).endsWith(s) && name.length - 1 >= Math.max(2, s.length))) return true;
+  return false;
+}
+
+/**
+ * 호칭 앞 한글 2~4자가 이름 후보인가. 잘못 잡지 않으려고 빼는 것: 꾸밈말 · 직함 목록(NOT_NAMES), 호칭 · 직함 · 단체로 끝나는 말,
+ * 어미 · 조사로 끝나는 말(MODIFIER_END), 이름에 거의 없는 풀이말 끝(isPredicateShaped), 호칭 · 꾸밈말 + 조사("학부모도" · "선생님이").
+ * 애매하면 이름으로 본다(지은 · 이한 · 하나 · 예서 · 정은 학생은 잡는다).
+ */
 function isNameCandidate(name: string): boolean {
   if (NOT_NAMES.has(name)) return false;
   if (NOT_NAME_ENDINGS.some((e) => name.endsWith(e))) return false;
   if (MODIFIER_END.test(name)) return false;
+  if (isPredicateShaped(name)) return false;
+  const base = name.replace(/(?:이|가|도|만|로|랑|은|는)$/, '');
+  if (base !== name && base.length >= 2 && (NOT_NAMES.has(base) || NOT_NAME_ENDINGS.some((e) => base.endsWith(e)))) return false;
   return true;
 }
 
-/** 호칭으로 찾은 사람 이름 후보(앞에서부터, 겹침 없음) */
+/**
+ * 직함 + 띄어 쓴 이름("원장 김가짜 발표" · "담당 강사 박가짜가" · "선생님 김가짜의"). 직함 뒤 한 낱말에서 조사를 떼고,
+ * 남은 것이 성으로 시작하는 한글 3~4자일 때만 이름으로 본다 — "원장 직접" · "강사 소개가" 같은 말을 잡지 않게.
+ * "김지은" 처럼 은 으로 끝나는 이름이 많아 은 은 떼지 않는다. 성 + 한 글자 이름("원장 김가")은 못 잡는다(한계).
+ */
+const TITLE_FIRST = '(?:부원장님|부원장|원장님|원장|실장님|실장|강사님|강사|선생님|담임|교사|코치)';
+const TITLE_FIRST_RE = new RegExp(`(?<![가-힣])${TITLE_FIRST} ([가-힣]{3,7})(?![가-힣])`, 'gu');
+const NAME_TAIL = /(?:입니다|에게|께서|한테|으로|이며|이고|이|가|의|는|을|를|와|과|도|만|로|랑|께|씨)$/;
+function titleFirstName(word: string): string | null {
+  const name = word.replace(NAME_TAIL, '');
+  if (name.length < 3 || name.length > 4) return null;
+  return startsWithSurname(name) && isNameCandidate(name) ? name : null;
+}
+
+/** 호칭으로 찾은 사람 이름 후보(앞에서부터, 겹침 없음). "김가짜 학생" 꼴 다음에 "원장 김가짜" 꼴 */
 export function personNames(text: string): string[] {
   const t = stripHidden(String(text ?? '').normalize('NFC'));
   const out: string[] = [];
   for (const m of t.matchAll(PERSON_RE)) if (isNameCandidate(m[1]) && !out.includes(m[1])) out.push(m[1]);
+  for (const m of t.matchAll(TITLE_FIRST_RE)) {
+    const n = titleFirstName(m[1]);
+    if (n && !out.includes(n)) out.push(n);
+  }
   return out;
 }
 
@@ -339,6 +404,7 @@ export function principleOneHits(text: string, ctx: AiGuardContext = {}): Princi
   }
   // ⑦ 사람 이름
   collect(t, PERSON_RE, 'person_name', out, (m) => isNameCandidate(m[1]));
+  collect(t, TITLE_FIRST_RE, 'person_name', out, (m) => titleFirstName(m[1]) !== null);
   for (const name of ctx.knownNames ?? []) {
     const n = String(name ?? '').normalize('NFC').trim();
     if (n.length >= 2) collect(t, new RegExp(`(?<![가-힣])${esc(n)}${AFTER_NAME}`, 'gu'), 'person_name', out);

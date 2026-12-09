@@ -12,6 +12,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AI_LIMITS, aiTextCheck, maskInput, personNames, principleOneHits, RULE_LABEL } from '../ai-guard.ts';
+import { LIVE_DRAFTS_2026_12_09 } from './ai-live-drafts.mjs';
 
 const rulesOf = (text, ctx) => principleOneHits(text, ctx).map((h) => h.rule);
 const matchesOf = (text, rule, ctx) => principleOneHits(text, ctx).filter((h) => h.rule === rule).map((h) => h.match);
@@ -225,6 +226,65 @@ test('⑦ 사람 이름 · 못 잡음(한계): 호칭 없이 나온 이름("가�
   notRule('가짜하나와 함께', 'person_name');
 });
 
+// ── ⑦ 사람 이름: 실제 AI 시험(2026-12-09, 24회) 뒤 고침 ─────────────────
+
+test('⑦ 사람 이름 · 걸림: 성 + 이름 + 호칭, 직함 + 이름(띄어 쓴 꼴 · 조사 붙은 꼴)', () => {
+  for (const s of [
+    '김가짜 학생이 발표합니다', '가짜준 선생님', '원장 가짜민 발표', '박가짜 학부모님', '가짜민 원장', '남궁가짜 학생', '김가짜 원장님께서',
+    '최가짜 실장', '가짜하나군', '가짜둘양이', '담당 강사 최가짜가 안내합니다', '선생님 김가짜의 수업', '원장 김지은 인사', '원장 가짜민이 발표합니다',
+    '실장 박가짜에게 문의', '원장님 김가짜와 함께', '원장 김가짜입니다',
+  ]) {
+    hits(s, 'person_name');
+  }
+});
+
+test('⑦ 사람 이름 · 통과: 어미 · 조사로 끝나는 말 + 호칭, 호칭 낱말 자체(실제 AI 시험에서 잘못 잡았던 꼴)', () => {
+  for (const s of [
+    '싶은 학생', '필요한 학생', '벗어나 학생', '이어서 학부모님', '설명회에 학부모님', '학부모와 학생', '학생과 학부모님', '선생님과 학부모님',
+    '학부모도 학생', '선생님이 학생', '좋은 학생', '같은 선생님', '중요한 학생', '다양한 학생', '배워서 학생', '하거나 학생', '어려운 학생',
+    '다지고 학생', '원장 직접 발표', '강사 소개가', '선생님 지도가', '원장 이야기를', '선생님 여러분', '담임 선생님', '원장님 학생',
+  ]) {
+    notRule(s, 'person_name');
+  }
+});
+
+test('⑦ 사람 이름 · 회귀: 잘못 잡았던 9문장(실제 AI 시험 03 · 09 · 10 · 11 · 14 · 18 · 19 · 21 · 24)', () => {
+  for (const s of [
+    '과학 공부의 기초를 다지거나 탐구력을 기르고 싶은 학생에게 알맞은 과정입니다.',
+    '수학의 기초 개념을 탄탄히 다지고 스스로 생각하는 힘을 키우고 싶은 학생에게 알맞은 수업입니다.',
+    '개념 설명만 듣고 끝나는 방식에서 벗어나 학생이 스스로 풀이를 말로 설명하고 친구의 풀이와 비교하며 생각을 넓혀 갑니다.',
+    '스스로 생각하고 표현하는 힘을 기르고 싶은 학생에게 잘 맞습니다.',
+    '기초를 탄탄하게 다지거나 탐구 역량을 기르고 싶은 학생에게 알맞습니다.',
+    '이어서 학부모님의 질문에 답하는 순서도 준비합니다.',
+    '개념을 깊게 다지거나 풀이와 관찰 내용을 글로 정리하는 연습이 필요한 학생에게 알맞습니다.',
+    '과학의 기초를 체계적으로 다지고 싶은 학생에게 알맞습니다.',
+    '청라센터 설명회에 학부모님과 학생 여러분의 관심과 참여를 바랍니다.',
+    '청라센터에서 수학과 과학 학습을 체계적으로 준비하고자 하는 학부모와 학생을 위해 설명회를 마련합니다.',
+  ]) {
+    clean(s);
+  }
+});
+
+test('⑦ 사람 이름 · 회귀: 실제 AI 시험 24건 전문(제목 · 요약 · 본문)이 모두 aiTextCheck 통과', () => {
+  assert.equal(LIVE_DRAFTS_2026_12_09.length, 24);
+  assert.equal(LIVE_DRAFTS_2026_12_09.filter((d) => d.flaggedBefore).length, 9);
+  for (const d of LIVE_DRAFTS_2026_12_09) {
+    const r = aiTextCheck(d);
+    assert.deepEqual(r.hits, [], `${d.no} ${d.label}: ${JSON.stringify(r.hits)}`);
+  }
+});
+
+test('⑦ 사람 이름 · 잘못 잡음(감수): 이름에도 흔한 끝(은 · 한 · 나 · 서)의 두 글자 + 호칭은 이름으로 본다', () => {
+  // "이한 학생" 은 "이한"(이름) 으로도, 말이 안 되는 꾸밈말로도 읽힐 수 있다. 이름일 수 있으면 잡는다(놓침보다 잘못 잡음).
+  for (const s of ['이한 학생', '지은 학생', '정은 학생', '하나 학생', '예서 학생', '지나 학생', '원한 학생']) hits(s, 'person_name');
+});
+
+test('⑦ 사람 이름 · 못 잡음(한계): 직함 뒤 두 글자 이름("원장 김가") · 성 없는 이름 · 이름 + 조사 + 호칭', () => {
+  notRule('원장 김가 발표', 'person_name'); // 직함 뒤는 성 + 2~3자만 이름으로 본다("원장 직접"을 잡지 않으려고)
+  notRule('원장 가짜 발표', 'person_name');
+  notRule('김가짜와 학생', 'person_name'); // "…와" 로 끝나는 말은 이름 후보에서 뺀다
+});
+
 // ── ⑧ 서식 · 기타 ───────────────────────────────────────
 
 test('⑧ 서식 · 걸림: # * [ ] < > { } · http · www. · 이모지 · !! ?? · 목록 기호', () => {
@@ -336,4 +396,11 @@ test('가리기 → 검사: maskInput 의 names 를 knownNames 로 넘기면 AI 
 
 test('personNames: 호칭으로 찾은 이름 후보(꾸밈말 · 직함은 뺀다)', () => {
   assert.deepEqual(personNames('김가짜 학생과 박가짜 선생님, 모든 학생, 수학 선생님, 김가짜 학생'), ['김가짜', '박가짜']);
+});
+
+test('personNames: 직함 + 이름("원장 가짜민 발표")도 뽑아, AI 문장에 다시 나오면 knownNames 로 잡는다', () => {
+  const { names } = maskInput('[가짜] 원장 가짜민 발표, 싶은 학생 대상');
+  assert.deepEqual(names, ['가짜민']);
+  const r = aiTextCheck({ title: '안내', summary: '요약입니다.', body: '가짜민이 직접 발표합니다.' }, { knownNames: names });
+  assert.deepEqual(r.hits.map((h) => h.rule), ['person_name']);
 });
