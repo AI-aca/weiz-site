@@ -7,7 +7,7 @@
  * 수업 시간·횟수는 쓰지 않는다(본사 두 사이트 표기가 다른 곳이 있음).
  */
 import programs from '../../data/programs.json';
-import type { Center } from '../../lib/centers';
+import { centerCountWord, getCenters, type Center } from '../../lib/centers';
 
 interface Props {
   center: Pick<Center, 'id' | 'name' | 'subjects'>;
@@ -36,6 +36,7 @@ interface Extra {
 }
 
 const { center } = Astro.props;
+const note = programs.note.replace('{count}', centerCountWord((await getCenters()).length));
 const offered = programs.subjects.filter((s) => center.subjects.length === 0 || center.subjects.includes(s.id as 'math' | 'science'));
 const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.centers.includes(center.id));
 ---
@@ -45,7 +46,7 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
     <div class="cprog__head" data-motion="fade-up">
       <p class="kicker">{center.name}에서 배우는 과정</p>
       <h2 id="program-title" class="h-section">수학과 과학,<br />초등부터 중등까지</h2>
-      <p class="cprog__lead">{programs.note}</p>
+      <p class="cprog__lead">{note}</p>
       <a class="more-link cprog__more" href="/#curriculum">학년별 과정표 보기 <span aria-hidden="true">→</span></a>
     </div>
     <div class="cprog__body">

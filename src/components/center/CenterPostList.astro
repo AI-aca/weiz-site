@@ -4,7 +4,7 @@
  */
 import CenterSubPage from './CenterSubPage.astro';
 import PostList from '../posts/PostList.astro';
-import type { Center } from '../../lib/centers';
+import { getCenters, type Center } from '../../lib/centers';
 import { POST_TYPE_LABEL, STORY_CATEGORIES } from '../../lib/posts';
 import { builtIds, builtList } from '../../lib/posts-build';
 import type { Scope } from '../../lib/posts-data';
@@ -19,10 +19,11 @@ const scope: Scope = type === 'story' ? { type, centerId: center.id } : { type, 
 const initial = await builtList(scope);
 const built = await builtIds();
 const label = POST_TYPE_LABEL[type];
+const centerCount = (await getCenters()).length;
 const description =
   type === 'story'
     ? `${center.name}의 내신분석·내신 우수자·수업 모습·행사 소식입니다.`
-    : `${center.name}와 5개 센터 통합 공지사항입니다.`;
+    : `${center.name}와 ${centerCount}개 센터 통합 공지사항입니다.`;
 ---
 
 <CenterSubPage

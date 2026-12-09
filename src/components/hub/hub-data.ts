@@ -127,6 +127,14 @@ export function formatEventDate(iso: string, withYear = false): string {
   return `${year}${get('month')} ${get('day')}일 (${get('weekday')}) ${get('dayPeriod')} ${get('hour')}:${get('minute')}`;
 }
 
+/**
+ * 방문자에게 보일 일정인지: 통합(center_id null) 또는 보이는 센터의 일정. names = 보이는 센터(빌드 때 getCenters()).
+ * 감춘 센터(is_visible = false, src/lib/centers.ts)의 일정은 공개 상태여도 목록 · 상세에 넣지 않는다(센터 id 가 그대로 보이지 않게).
+ */
+export function eventShown(centerId: string | null, names: Record<string, string>): boolean {
+  return !centerId || Object.hasOwn(names, centerId);
+}
+
 /** 설명회 주체 표시: center_id 가 없으면 '통합'. */
 export function eventOwnerLabel(centerId: string | null, names: Record<string, string>): string {
   if (!centerId) return '통합';

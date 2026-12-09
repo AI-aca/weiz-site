@@ -432,6 +432,16 @@ export const LATE_POSTS = [
   post({ id: 108, type: 'story', center_id: 'songdo', category: '행사', title: '[가짜] 빌드 뒤 발행된 글', body: '[가짜] 대체 주소로 그려지는 본문\n\n<script>window.__xss=1</script>', published_at: at(25) }),
 ];
 
+/**
+ * 가짜 DB 에서 감출 센터(is_visible = false). 기본은 없음 = 다섯 센터 모두 켠 상태(산본 화면 시험이 이 상태를 쓴다 —
+ * 폴백 JSON 의 is_visible 과 무관). 감춘 상태 시험: FAKE_HIDDEN_CENTERS=sanbon node scripts/build-fake.mjs
+ * → FAKE_HIDDEN_CENTERS=sanbon npm run verify -- --fake --all (같은 값을 빌드 · verify 둘 다에 준다).
+ */
+export const FAKE_HIDDEN_CENTERS = (process.env.FAKE_HIDDEN_CENTERS ?? '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
 export const FAKE_CENTERS = fallback.map((c) => ({
   ...c,
   address: null,
@@ -448,7 +458,7 @@ export const FAKE_CENTERS = fallback.map((c) => ({
   privacy_officer: null,
   privacy_contact: null,
   subjects: ['math', 'science'],
-  is_visible: true,
+  is_visible: !FAKE_HIDDEN_CENTERS.includes(c.id),
 }));
 
 /**

@@ -10,7 +10,7 @@
 import Picture from '../common/Picture.astro';
 import programs from '../../data/programs.json';
 import './fold.css';
-import type { Center } from '../../lib/centers';
+import { centerCountWord, type Center } from '../../lib/centers';
 
 interface Props {
   centers: readonly Pick<Center, 'id' | 'name'>[];
@@ -60,7 +60,7 @@ const extras = (programs.extras as Extra[]).map((x) => ({
   <div class="container">
     <div class="program__head" data-motion="fade-up">
       <h2 id="program-title" class="h-section">두 과목에 집중합니다</h2>
-      <p class="program__lead">{programs.note}</p>
+      <p class="program__lead">{programs.note.replace('{count}', centerCountWord(centers.length))}</p>
     </div>
     <div class="program__cards">
       {

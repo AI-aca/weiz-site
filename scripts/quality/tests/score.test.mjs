@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AxeBuilder } from '@axe-core/playwright';
 import { chromium } from 'playwright';
-import { inspectLayout } from '../../verify.mjs';
+import { hiddenCentersOf, inspectHiddenCenters, inspectLayout, routeForCenters } from '../../verify.mjs';
 import { REQUIRED_WIDTHS, SPEED_EXCLUDED_ROUTES } from '../config.mjs';
 import { probePage } from '../design-probe.mjs';
 import { scoreAll, scoreRoute, siteInstant, toMarkdown } from '../score.mjs';
@@ -319,4 +319,35 @@ test('가짜 글 빌드 경로("build": "fake")의 측정 결과를 배포용 �
   assert.deepEqual(Object.keys(s.routes), ['hub', 'notices-event']);
   assert.deepEqual(s.site.secrets, [], '사이트 점검은 배포용 빌드 것');
   assert.deepEqual(mergePages([{ path: '/', items: [] }], [{ path: '/', items: [1] }, { path: '/notices/234/', items: [] }]).map((p) => p.path), ['/', '/notices/234/']);
+});
+
+test('감춘 센터(verify): 고유 주소는 404 기대 · 센터 id 섹션은 뺌 · 흔적이 있으면 잡고 없으면 통과', { timeout: 60_000 }, async () => {
+  const hidden = hiddenCentersOf([
+    { id: 'songdo', name: '송도센터' },
+    { id: 'sanbon', name: '산본센터', is_visible: false },
+  ]);
+  assert.deepEqual(hidden, [{ id: 'sanbon', name: '산본센터', short: '산본' }]);
+  const ids = hidden.map((c) => c.id);
+  assert.deepEqual(routeForCenters({ name: 'center-sanbon', center: 'sanbon', path: '/sanbon/', sections: ['about'] }, ids), { name: 'center-sanbon', center: 'sanbon', path: '/sanbon/', status: 404, sections: ['centers'] });
+  assert.deepEqual(routeForCenters({ name: 'center-songdo', center: 'songdo', path: '/songdo/', sections: ['about'] }, ids).sections, ['about']);
+  assert.deepEqual(routeForCenters({ name: 'privacy', path: '/privacy/', sections: ['common', 'songdo', 'sanbon'] }, ids).sections, ['common', 'songdo']);
+  assert.deepEqual(routeForCenters({ name: 'privacy', path: '/privacy/', sections: ['sanbon'] }, []).sections, ['sanbon'], '감춘 센터가 없으면 그대로');
+
+  const browser = await chromium.launch();
+  try {
+    const p = await browser.newPage();
+    await p.setContent(page('<p>[시험] 송도 · 청라 · 시흥배곧 · 김포한강</p><a href="/songdo/">송도센터</a><select><option value="songdo">송도센터</option></select>'));
+    assert.deepEqual(await p.evaluate(inspectHiddenCenters, hidden), []);
+    await p.setContent(
+      page(
+        '<a href="/sanbon/">링크</a><a href="/results/?center=sanbon">실적</a><select><option value="sanbon">고르기</option></select><section id="sanbon"></section><p>송도 · 산본</p><div data-names="{&quot;sanbon&quot;:&quot;x&quot;}"></div><template><p>산본</p></template>',
+      ),
+    );
+    const found = await p.evaluate(inspectHiddenCenters, hidden);
+    for (const want of ['a[href^="/sanbon/"]', 'center=sanbon', 'option[value="sanbon"]', '[id="sanbon"]', '문서 글자에 "산본"', 'div[data-names]']) {
+      assert.ok(found.some((x) => x.includes(want)), `${want} — ${JSON.stringify(found)}`);
+    }
+  } finally {
+    await browser.close();
+  }
 });

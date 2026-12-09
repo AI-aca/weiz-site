@@ -15,6 +15,14 @@
  *       --fake  가짜 글 빌드(node scripts/build-fake.mjs) 뒤에 "build": "fake" 경로만 잰다(정적 설명회 안내 글 · 상세처럼
  *               가짜 글이 있어야 생기는 페이지). 가짜 Supabase(읽기 전용)를 함께 띄우고 결과는 reports/verify-fake/.
  *               --fake 없이 돌리면(배포용 빌드) "build": "fake" 경로는 건너뛴다.
+ *       --all   --fake 와 함께: "build": "fake" 경로뿐 아니라 모든 경로를 가짜 글 빌드에서 잰다(결과 reports/verify-fake-all/).
+ *
+ * 감춘 센터(is_visible = false, src/lib/centers.ts): 이 빌드에서 감춘 센터를 --fake 면 가짜 DB(verify/fake-data.mjs FAKE_CENTERS,
+ * FAKE_HIDDEN_CENTERS), 아니면 폴백 JSON(src/data/centers.fallback.json — CI · .env 없는 빌드가 쓰는 값)에서 읽는다.
+ *   - "center": "<id>" 가 달린 경로는 그 센터를 감췄으면 404(없는 주소 안내)를 기대하고 섹션은 404 페이지의 #centers 만 본다.
+ *   - 섹션 id 가운데 감춘 센터 id(개인정보 처리방침 #sanbon 등)는 기대 목록에서 뺀다.
+ *   - 관리자(/admin/) 밖 모든 페이지에서 감춘 센터의 흔적(링크 · 고르기 · 섹션 id · 화면 글자 · 제목/설명 · 속성 값의 센터 이름)이 없어야 한다.
+ *   .env 로 실제 DB 를 읽어 빌드했다면 DB 와 폴백의 is_visible 이 같아야 맞게 잰다.
  */
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -27,7 +35,8 @@ import { FAKE_FILES, FAKE_PORT, FAKE_TABLES } from '../verify/fake-data.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FAKE = process.argv.includes('--fake');
-const OUT = path.join(ROOT, 'reports', FAKE ? 'verify-fake' : 'verify');
+const ALL = FAKE && process.argv.includes('--all');
+const OUT = path.join(ROOT, 'reports', FAKE ? (ALL ? 'verify-fake-all' : 'verify-fake') : 'verify');
 const PORT = Number(process.env.VERIFY_PORT ?? 4329);
 const BASE = `http://127.0.0.1:${PORT}`;
 const MIN_TAP = 44;
@@ -45,6 +54,8 @@ const FIX = {
   console: '브라우저 콘솔 오류가 있습니다. 스크립트 예외나 404 자원(경로·끝 슬래시)을 고치세요.',
   animation:
     '페이지를 연 뒤 3초가 지나도 끝나지 않는 애니메이션이 있습니다. 첫 화면 모션은 3초 안에 끝나게 하고(docs/10), 계속 도는 효과는 무한 반복(iterations: Infinity)으로 두세요.',
+  hiddenCenter:
+    '감춘 센터(is_visible = false)가 방문자 화면에 남아 있습니다. 센터 목록은 src/lib/centers.ts 의 getCenters()(보이는 센터만)에서 받고, 센터 이름 · 수를 글자로 박지 마세요(centerCountWord).',
   reduced:
     '동작 줄이기(prefers-reduced-motion) 설정에서 숨은 채 남는 요소가 있습니다. 초기 숨김은 JS 가 붙인 클래스로만 하고, 동작 줄이기에서는 최종 상태(opacity: 1, clip-path: none)로 두세요(docs/10).',
 };
@@ -151,6 +162,52 @@ export function inspectLayout({ minTap, minFont, sections, viewportWidth }) {
 }
 
 /**
+ * 경로 하나를 이 빌드의 감춘 센터에 맞춘다: 감춘 센터의 고유 주소는 404(없는 주소 안내), 감춘 센터 id 섹션은 기대에서 뺀다.
+ * @param {{ center?: string, status?: number, sections?: string[] }} route
+ * @param {string[]} hiddenIds
+ */
+export function routeForCenters(route, hiddenIds) {
+  if (route.center && hiddenIds.includes(route.center)) return { ...route, status: 404, sections: ['centers'] };
+  return { ...route, sections: (route.sections ?? []).filter((id) => !hiddenIds.includes(id)) };
+}
+
+/**
+ * 이 빌드에서 감춘 센터 목록. --fake 면 가짜 DB, 아니면 폴백 JSON(CI 빌드가 쓰는 값).
+ * @param {{ id: string, name: string, is_visible?: boolean }[]} rows
+ */
+export function hiddenCentersOf(rows) {
+  return rows.filter((c) => c.is_visible === false).map((c) => ({ id: c.id, name: c.name, short: c.name.replace(/센터$/, '') }));
+}
+
+/** 페이지 안에서 실행: 감춘 센터의 흔적(링크 · 고르기 · 섹션 id · 화면 글자 · 제목/설명 · 속성 값) */
+export function inspectHiddenCenters(hidden) {
+  const found = [];
+  const texts = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.parentElement?.closest('script, style') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  });
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) texts.push(n.nodeValue ?? '');
+  const bodyText = texts.join(' ');
+  const head = `${document.title} ${document.querySelector('meta[name="description"]')?.getAttribute('content') ?? ''} ${document.querySelector('meta[property="og:description"]')?.getAttribute('content') ?? ''}`;
+  // 템플릿(<template>) 안은 TreeWalker 가 보지 않으므로 따로 본다
+  const tplText = [...document.querySelectorAll('template')].map((t) => t.content.textContent ?? '').join(' ');
+  for (const { id, short } of hidden) {
+    for (const sel of [`a[href^="/${id}/"]`, `a[href*="center=${id}"]`, `a[href*="#${id}"]`, `option[value="${id}"]`, `[id="${id}"]`]) {
+      const n = document.querySelectorAll(sel).length;
+      if (n) found.push(`${sel} ${n}개`);
+    }
+    if (bodyText.includes(short) || tplText.includes(short)) found.push(`문서 글자에 "${short}"`);
+    if (head.includes(short)) found.push(`제목 · 설명에 "${short}"`);
+    for (const el of document.querySelectorAll('*')) {
+      for (const a of el.attributes) {
+        if (a.value.includes(short) || a.value.includes(`"${id}"`)) found.push(`${el.tagName.toLowerCase()}[${a.name}] 값에 "${a.value.includes(short) ? short : id}"`);
+      }
+    }
+  }
+  return [...new Set(found)].slice(0, 10);
+}
+
+/**
  * 페이지 안에서 실행: 진행 중(지연 포함)인 유한한 Web Animations 가 끝나길 기다린다.
  * 시간 안에 끝나면 빈 배열, 넘기면 아직 움직이는 요소 목록.
  */
@@ -229,8 +286,15 @@ async function main() {
   const config = JSON.parse(await readFile(configPath, 'utf8'));
   const onlyRoutes = parseList('--routes');
   const onlyWidths = parseList('--widths');
-  // "build": "fake" 경로는 가짜 글 빌드에서만 생긴다 — --fake 일 때만 잰다
-  const routes = config.routes.filter((r) => (r.build === 'fake') === FAKE && (!onlyRoutes || onlyRoutes.includes(r.name)));
+  // "build": "fake" 경로는 가짜 글 빌드에서만 생긴다 — --fake 일 때만 잰다(--fake --all 은 모든 경로)
+  const hidden = hiddenCentersOf(
+    FAKE ? FAKE_TABLES.centers : JSON.parse(await readFile(path.join(ROOT, 'src', 'data', 'centers.fallback.json'), 'utf8')),
+  );
+  const hiddenIds = hidden.map((c) => c.id);
+  if (hidden.length) console.log(`감춘 센터: ${hidden.map((c) => `${c.name}(${c.id})`).join(', ')} — 고유 주소는 404, 다른 페이지에 흔적이 없어야 한다`);
+  const routes = config.routes
+    .filter((r) => (ALL || (r.build === 'fake') === FAKE) && (!onlyRoutes || onlyRoutes.includes(r.name)))
+    .map((r) => routeForCenters(r, hiddenIds));
   const widths = config.widths.filter((w) => !onlyWidths || onlyWidths.includes(String(w)));
 
   await rm(OUT, { recursive: true, force: true });
@@ -292,6 +356,9 @@ async function main() {
             fail(route, width, 'overflow', layout.overflow);
             fail(route, width, 'tap', layout.tap);
             fail(route, width, 'input', layout.input);
+            if (hidden.length && !route.path.startsWith('/admin/')) {
+              fail(route, width, 'hiddenCenter', await page.evaluate(inspectHiddenCenters, hidden));
+            }
 
             // 첫 화면 뒤 칸 그리기 미룸(content-visibility: auto, docs/09)으로 아직 안 그린 칸은 axe 가 배경색을 찾지 못해
             // 흰 바탕으로 보고 대비 위반을 낸다. 방문자는 스크롤해 그 칸이 그려진 뒤에 보므로, 모두 그린 상태로 검사한다.
