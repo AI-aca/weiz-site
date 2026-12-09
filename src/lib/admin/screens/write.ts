@@ -1,9 +1,15 @@
 /**
  * 글 만들기(/admin/write/) — 설계안 s6Vq3Tn8Bh2Kd9M 6절 운영실 화면, 시안 post-tools op-1 ~ op-5.
- * 이번 단계는 AI 없이 네 걸음: 틀 고르기 → 주요 정보 → 미리보기(고치기) → 확인 요청.
+ * 네 걸음: 틀 고르기 → 주요 정보 → 미리보기(고치기) → 확인 요청. AI 를 붙인 틀(../ai-write.ts AI_TEMPLATES — 지금 학급개설안내)은
+ * 주요 정보와 미리보기 사이에 "만들기" 걸음이 더해져 다섯 걸음이다(글 자동화 7단계 W4, 계획서 Ai7Nq4Wd9Kx2Lm6 1-B · 1-F).
  *
- * - 걸음은 STEPS 목록 하나가 정한다(걸음 표시 · 앞뒤 이동 · 기기 보관본의 step). AI "만들기" 걸음은 7단계 이후
- *   info 와 preview 사이에 { key: 'make', label: '만들기' } 를 넣고 그 걸음의 그리기 함수(drawMake)를 더하면 된다.
+ * - 걸음은 stepsFor(역할, 틀) 목록 하나가 정한다(걸음 표시 · 앞뒤 이동 · 기기 보관본의 step).
+ * - 만들기 걸음(drawMake): "더 전할 말" 메모 → [AI 로 문장 만들기] → 서버 함수 ai-write 가 제목 · 요약 · 안내 문장을 돌려준다 →
+ *   [이 문장 쓰기]로 제목 · 요약 · 본문 칸에 넣고 미리보기로. 반 이름 · 학년 · 요일 · 시간 · 개강일은 AI 에게 보내지 않고 반 표가 그린다.
+ *   자동 검사에 걸리면 걸린 문장 · 이유와 [고칠 점 적고 다시 만들기](글 하나에 3번까지) · [직접 고쳐 쓰기]. 실패(꺼짐 · 키 · 결제 · 한도 ·
+ *   느린 응답 · 차단)는 계획서 1-F 문구와 [직접 쓰기로 계속](2걸음 본문 칸) — 지금까지의 직접 쓰는 길이 그대로 남는다.
+ *   메모는 이 기기에 자동 보관하지 않는다(화면을 닫으면 사라진다). AI 문장을 쓴 글은 저장할 때 post_sources 에 가린 입력 · 메모 · AI 문장 ·
+ *   기록 번호를 함께 쓴다(원장님 확인 화면의 "AI 가 쓴 문장"). 운영실은 임시저장 글에만 쓸 수 있어(RLS) 확인 요청 전에 임시저장 → 기록 → 요청 순서다.
  * - 틀(src/lib/post-template.ts 등록부)이 영역(공지사항 · 센터 이야기)을 정한다. 자료 모양이 정해지지 않은 틀(설명회·간담회 ·
  *   실적 소식)은 보이되 누를 수 없고 "준비 중입니다"를 붙인다.
  * - 소식지(4단계-다): 2걸음이 소식지 입력(../editor/newsletter.ts — 달 · 공휴일 자동 · 주차 · 일정 · 납부 · 소식 카드). 제목 · 요약은 자료에서
@@ -51,6 +57,29 @@ import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager, type Photos } from '../editor/photos';
 import { previewPane, redrawPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
+import { AI_INPUT_LIMITS } from '../../ai-guard';
+import {
+  AI_TEXT,
+  aiTemplate,
+  buildRequest,
+  callAiWrite,
+  canRetry,
+  failText,
+  hitLine,
+  maskMemo,
+  ownerHint,
+  sourcesRow,
+  savedHits,
+  leftoverHits,
+  leftLine,
+  loadAiSources,
+  LEFT_TEXT,
+  readAiOutput,
+  AI_TRIES,
+  type AiRequest,
+  type AiResult,
+  type AiUsed,
+} from '../ai-write';
 import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, returnReason, statusOf, statusPayload } from '../review';
@@ -73,19 +102,19 @@ import {
 
 type Row = Record<string, unknown> & { id: number };
 
-export type StepKey = 'pick' | 'info' | 'preview' | 'request';
+export type StepKey = 'pick' | 'info' | 'make' | 'preview' | 'request';
 
 export interface StepDef {
   key: StepKey;
   label: string;
 }
 
-/** 걸음 목록. 마지막 걸음 이름은 역할마다(운영실: 확인 요청, 원장님: 공개 — 원장님은 바로 공개할 수 있다). */
-export function stepsFor(isOwner: boolean): StepDef[] {
+/** 걸음 목록. 마지막 걸음 이름은 역할마다(운영실: 확인 요청, 원장님: 공개 — 원장님은 바로 공개할 수 있다). AI 를 붙인 틀은 "만들기" 걸음이 더해진다. */
+export function stepsFor(isOwner: boolean, template: TemplateCode | null = null): StepDef[] {
   return [
     { key: 'pick', label: '틀 고르기' },
     { key: 'info', label: '주요 정보' },
-    // AI "만들기" 걸음 자리(7단계 이후): { key: 'make', label: '만들기' }
+    ...(aiTemplate(template) ? [{ key: 'make' as const, label: '만들기' }] : []),
     { key: 'preview', label: '미리보기' },
     { key: 'request', label: isOwner ? ACTION_LABEL.publish : ACTION_LABEL.request },
   ];
@@ -160,7 +189,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   const idParam = Number(params.get('id'));
   const fromType: 'notice' | 'story' = params.get('from') === 'story' ? 'story' : 'notice';
   const isOwner = ctx.isOwner;
-  const STEPS = stepsFor(isOwner);
+  /** 지금 틀의 걸음 목록(틀을 고르면 바뀐다 — 학급개설안내는 만들기 걸음이 더해짐). state 가 정해진 뒤에만 부른다. */
+  const steps = (): StepDef[] => stepsFor(isOwner, state.template);
 
   let row: Row | null = null;
   if (Number.isInteger(idParam) && idParam > 0) {
@@ -261,7 +291,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     // 공개 글의 센터는 바꾸지 않는다(센터 칸이 잠겨 있다 — 보관본에 다른 센터가 적혀 있어도 서버 글의 센터, N3)
     if (centerLocked()) state.center_id = (row?.center_id as string | null) ?? null;
     for (const url of d.fresh) fresh.add(url);
-    const saved = STEPS.find((s) => s.key === d.step)?.key;
+    const saved = steps().find((s) => s.key === d.step)?.key;
     step = saved && saved !== 'pick' ? saved : 'info';
   };
   {
@@ -297,6 +327,48 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   /** 이 화면을 열 때 이미 공개된 글이었는가(원장님 [저장] 뒤 안내 글자) */
   const wasPublished = row !== null && statusOf(row) === 'published';
   const gate = confirmGate();
+  /**
+   * AI 만들기 걸음 상태(이 화면에만 — 메모는 기기에 보관하지 않는다, 계획서 1-F 끝 줄).
+   * left: 이 글에서 남은 [다시 만들기] 횟수(서버 tries_left 가 오면 그것). used: [이 문장 쓰기] · [직접 고쳐 쓰기]로 칸에 넣은 AI 문장.
+   */
+  const ai: {
+    memo: string;
+    again: string;
+    attempts: number;
+    left: number;
+    runIds: (number | null)[];
+    result: AiResult | null;
+    lastRequest: AiRequest | null;
+    busy: boolean;
+    used: AiUsed | null;
+    usedRequest: AiRequest | null;
+    sourcesSaved: boolean;
+  } = { memo: '', again: '', attempts: 0, left: AI_TRIES, runIds: [], result: null, lastRequest: null, busy: false, used: null, usedRequest: null, sourcesSaved: false };
+  /**
+   * 저장된 글: 이미 쓴 AI 문장 기록(post_sources)을 읽어 둔다 — 걸린 초안을 넣은 글이면 확인 요청 · 공개 전에 남은 문장을 본다(ai-sources.ts leftoverHits).
+   * 읽지 못하면 aiLoadFailed — 요청 · 공개할 때 다시 읽고, 그래도 못 읽으면 막는다.
+   */
+  let aiLoadFailed = false;
+  /**
+   * 저장 전 새로 고침 · 이 기기 보관본으로 이어 하기: 보관본의 AI 문장(기록 번호 · 초안 · 통과 여부 · 걸린 곳)을 되살린다 —
+   * 걸린 문장 남음 검사와 원본 기록이 새로 고침 뒤에도 그대로 되게. 서버 기록을 이미 읽었으면(sourcesSaved) 서버 것을 쓴다.
+   */
+  function restoreAi(d: Draft | null): void {
+    if (!d || d.ai === undefined || isEventRow || ai.sourcesSaved) return;
+    const kept = readAiOutput(d.ai);
+    if (!kept) return;
+    ai.used = kept;
+    ai.usedRequest = null;
+  }
+  restoreAi(resumed);
+  if (row && row.template !== 'event_notice') {
+    const src = await loadAiSources(ctx.supabase, row.id);
+    if (src.error) aiLoadFailed = true;
+    else if (src.used) {
+      ai.used = src.used;
+      ai.sourcesSaved = true;
+    }
+  }
   /** 원장님이 확인 대기 · 공개 소식지를 고치는 중(임시저장 없음 — 임시저장은 방문자 화면에서 내리는 것) */
   const fixing = (): boolean => isOwner && row !== null && statusOf(row) !== 'draft';
   /** 마지막 버튼: 공개 글은 [저장](공개 그대로), 확인 대기는 [고쳐서 공개] */
@@ -340,6 +412,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       files: state.files,
       fresh: [...fresh],
       step,
+      // AI 문장: 초안 · 걸린 곳까지만(메모 · 보낸 자료는 보관하지 않음)
+      ...(ai.used && !isEv() ? { ai: { run_id: ai.used.run_id, run_ids: ai.used.run_ids, title: ai.used.title, summary: ai.used.summary, body: ai.used.body, passed: ai.used.passed, hits: ai.used.hits } } : {}),
     };
   }
   function storeNow(): void {
@@ -510,7 +584,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   const EXISTS_TEXT = (month: string) => `${monthLabel(month)} 소식지가 이미 있습니다. 새로 만들 수 없습니다. 위의 [그 소식지 열기]로 그 글을 여세요.`;
   /** 문제 한 줄: 소식지는 화면에 보이는 대로(일정은 날짜 · 내용으로) 부른다 */
   const lineOf = (p: TemplateProblem): string => (isNl() && nl ? nlProblemLine(p, nl.value()) : problemLine(p));
-  function problems(final: boolean, draftOnly = false, forPreview = false): Problem | null {
+  function problems(final: boolean, draftOnly = false, forPreview = false, forMake = false): Problem | null {
     const type = typeOf();
     if (!state.template) return { message: '틀을 고르세요.', step: 'pick' };
     const soon = templateBlockText(state.template);
@@ -537,7 +611,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       if (!gated.ok) return { message: gated.message, field: 'topics', step: 'info' };
       return null;
     }
-    if (!state.title.trim()) return { message: '제목을 입력하세요.', field: 'title', step: 'info' };
+    // 만들기 걸음으로 갈 때는 제목을 보지 않는다(AI 가 만들거나 그 걸음에서 직접 쓰는 길로 간다 — 미리보기로 갈 때 본다)
+    if (!forMake && !state.title.trim()) return { message: '제목을 입력하세요.', field: 'title', step: 'info' };
     if (!scopeAllowed(type, state.center_id)) return { message: '센터를 고르세요.', field: 'center_id', step: 'info' };
     if (categoriesOf(type).length && !state.category) return { message: '분류를 고르세요.', field: 'category', step: 'info' };
     if (draftOnly) return null;
@@ -559,8 +634,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   /** 3걸음 [사진]으로 2걸음에 왔다: 사진을 다 올려 본문에 넣으면 그 걸음으로 돌아간다(W11) */
   let returnTo: StepKey | null = null;
   function stepTitle(): string {
-    const at = STEPS.findIndex((s) => s.key === step);
-    return `${STEPS.length}단계 중 ${at + 1}단계 ${STEPS[at].label}`;
+    const list = steps();
+    const at = list.findIndex((s) => s.key === step);
+    return `${list.length}단계 중 ${at + 1}단계 ${list[at].label}`;
   }
   function go(next: StepKey, focusField?: string): void {
     returnTo = null;
@@ -590,17 +666,19 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     if (resumed && step !== 'request') root.append(resumeBox());
     if (step === 'pick') drawPick();
     else if (step === 'info') drawInfo(focusField);
+    else if (step === 'make') drawMake();
     else if (step === 'preview') drawPreview();
     else drawRequest();
   }
 
   function stepNav(): HTMLElement {
-    const at = STEPS.findIndex((s) => s.key === step);
+    const list = steps();
+    const at = list.findIndex((s) => s.key === step);
     const finished = afterRequest || (row !== null && statusOf(row) !== 'draft');
     return h(
       'ol',
       { class: 'adm-steps', 'aria-label': `${screenTitle()} 단계`, 'data-step-nav': '' },
-      STEPS.map((s, i) => {
+      list.map((s, i) => {
         const done = i < at || (finished && i === at);
         return h(
           'li',
@@ -618,6 +696,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       conflict = null;
       if (useLocal) {
         resume(d);
+        restoreAi(d);
         dirty = true;
       } else {
         clearDraft(keyNow());
@@ -757,6 +836,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
                       if (isOwner && t.type === 'story' && state.center_id === null) state.center_id = ctx.scope;
                     }
                     for (const x of buttons) x.setAttribute('aria-pressed', String(x === b));
+                    // 틀마다 걸음 수가 다르다(AI 를 붙인 틀은 만들기 걸음) — 걸음 표시를 다시 그린다
+                    root.querySelector('[data-step-nav]')?.replaceWith(stepNav());
                     sayPicked();
                     markNav();
                     changed();
@@ -860,7 +941,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       state.title = title.value;
       changed();
     });
-    form.append(field('제목', titleId, title, isEv() ? '안내 글과 일정에 같은 제목이 쓰입니다.' : null, true));
+    const aiTitle = aiTemplate(state.template);
+    form.append(field('제목', titleId, title, isEv() ? '안내 글과 일정에 같은 제목이 쓰입니다.' : aiTitle ? AI_TEXT.titleHelp : null, !aiTitle));
     if (isEv()) form.append(...eventFields(), topicsPanel());
 
     // 분류(센터 이야기) + 동의 확인(내신 우수자)
@@ -958,8 +1040,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       state.images = photos?.images() ?? state.images;
       if (classes) state.templateData = { ...classes.data() };
       if (photos?.busy()) return fail('사진을 올리는 중입니다. 다 올라간 뒤 다시 누르세요.');
-      if (to === 'preview') {
-        const p = problems(false, false, true);
+      if (to === 'preview' || to === 'make') {
+        const p = problems(false, false, true, to === 'make');
         if (p) return showProblem(p);
       }
       go(to);
@@ -970,7 +1052,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     const buttons = [
       row ? null : btn('이전', 'prev', () => leave('pick')),
       fixing() ? null : btn('임시저장', 'draft', () => void saveDraftToServer()),
-      btn('다음', 'next', () => leave('preview'), true),
+      btn('다음', 'next', () => leave(aiTemplate(state.template) ? 'make' : 'preview'), true),
     ].filter((b): b is HTMLButtonElement => b !== null);
     root.append(form);
     mountFooter(form, footer(buttons));
@@ -1163,6 +1245,200 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     if (target) target.focus({ preventScroll: true });
   }
 
+  // ── 2½. 만들기(AI, 계획서 1-B · 1-F). 메모 → [AI 로 문장 만들기] → 결과(통과 · 걸림 · 실패) → [이 문장 쓰기]로 미리보기.
+  function drawMake(): void {
+    const scope = h('div', { class: 'adm-ai', 'data-write-step': 'make' });
+    const memoId = uid('memo');
+    const memo = h('textarea', { id: memoId, class: 'adm-input adm-textarea adm-textarea--short', rows: 5, maxlength: AI_INPUT_LIMITS.memo, 'data-field': 'memo' });
+    memo.value = ai.memo;
+    const maskedNote = h('p', { class: 'adm-help', 'aria-live': 'polite', 'data-ai-masked': '' });
+    const showMasked = () => {
+      const n = maskMemo(ai.memo).masked;
+      maskedNote.textContent = n ? AI_TEXT.masked(n) : '';
+    };
+    showMasked();
+    // 메모는 화면 상태에만 둔다(changed() 를 부르지 않는다 — 기기 보관본에 들어가지 않음)
+    memo.addEventListener('input', () => {
+      ai.memo = memo.value;
+      showMasked();
+    });
+    const r = ai.result;
+    const last = r && r.kind !== 'failed';
+    scope.append(
+      statusLine(),
+      h(
+        'section',
+        { class: 'adm-section', 'aria-labelledby': 'write-ai' },
+        h('h2', { class: 'adm-h2', id: 'write-ai' }, AI_TEXT.section),
+        h('p', { class: 'adm-help', 'data-ai-intro': '' }, AI_TEXT.intro),
+        field(AI_TEXT.memoLabel, memoId, memo, AI_TEXT.memoHelp),
+        maskedNote,
+        h('p', { class: 'adm-help', 'data-ai-tries': String(ai.left) }, AI_TEXT.tries(ai.left)),
+      ),
+    );
+    if (r) scope.append(aiResult(r));
+    // 만들기 · 다시 만들기 버튼: 남은 횟수가 있고, 지금 다시 눌러도 되는 상태일 때만
+    const blocked = r?.kind === 'failed' && !canRetry(r.reason);
+    if (ai.left > 0 && !blocked) {
+      const box = h('div', { class: 'adm-ai__make' });
+      if (last) {
+        const againId = uid('again');
+        const again = h('input', { id: againId, type: 'text', class: 'adm-input', maxlength: AI_INPUT_LIMITS.againReason, value: ai.again, 'data-field': 'again_reason', enterkeyhint: 'go' });
+        again.addEventListener('input', () => {
+          ai.again = again.value;
+        });
+        box.append(field(AI_TEXT.againLabel, againId, again, AI_TEXT.againHelp));
+      }
+      box.append(
+        h(
+          'button',
+          { type: 'button', class: `adm-btn${r ? '' : ' adm-btn--primary'}`, 'data-action': 'ai-make', 'data-ai-make': last ? 'again' : 'first', onclick: () => void runAi() },
+          last ? AI_TEXT.again(ai.left) : AI_TEXT.make,
+        ),
+        h('p', { class: 'adm-count', role: 'status', 'data-ai-busy': '', hidden: true }, AI_TEXT.busy),
+      );
+      scope.append(box);
+    }
+    root.append(scope);
+    mountFooter(
+      scope,
+      footer([
+        btn('이전', 'prev', () => go('info')),
+        ...(fixing() ? [] : [btn('임시저장', 'draft', () => void saveDraftToServer())]),
+        btn('다음', 'next', () => {
+          const p = problems(false, false, true);
+          if (p) return showProblem(p);
+          go('preview');
+        }, true),
+      ]),
+    );
+  }
+
+  /** 만들기 결과 칸: 통과 · 걸림(1~2번째 / 3번째) · 실패 */
+  function aiResult(r: AiResult): HTMLElement {
+    const box = h('section', { class: 'adm-section adm-ai__result', 'aria-labelledby': 'write-ai-r', 'data-ai-result': r.kind === 'failed' ? `failed-${r.reason}` : r.kind });
+    const title = h('h2', { class: 'adm-h2', id: 'write-ai-r', tabindex: -1, 'data-ai-result-title': '' }, r.kind === 'failed' ? AI_TEXT.failTitle : AI_TEXT.resultTitle);
+    box.append(title);
+    const add = (...xs: (HTMLElement | null)[]) => box.append(...xs.filter((x): x is HTMLElement => x !== null));
+    const direct = () => btn(AI_TEXT.direct, 'ai-direct', () => go('info', 'body'));
+    const ownerBox = (lines: string[]) =>
+      isOwner && lines.length
+        ? h('div', { class: 'adm-lock-note', 'data-ai-owner': '' }, h('p', { class: 'adm-progress__t' }, AI_TEXT.ownerOnly), ...lines.map((x) => h('p', {}, x)))
+        : null;
+    if (r.kind === 'failed') {
+      add(
+        h('p', { class: 'adm-return-box', role: 'alert', 'data-ai-fail': r.reason }, failText(r)),
+        ownerBox([ownerHint(r), r.code ? AI_TEXT.code(r.code) : '', r.message ? AI_TEXT.serverSays(r.message) : '', r.run_id !== null ? AI_TEXT.runIds([r.run_id]) : ''].filter(Boolean)),
+        h('div', { class: 'adm-card__actions' }, direct()),
+      );
+      return box;
+    }
+    const dl = h('dl', { class: 'adm-dl', 'data-ai-draft': '' }, h('dt', {}, '제목'), h('dd', {}, r.draft.title), h('dt', {}, '요약'), h('dd', {}, r.draft.summary || '—'), h('dt', {}, '본문'), h('dd', {}, r.draft.body));
+    if (r.kind === 'passed') {
+      add(
+        h('p', { class: 'adm-progress__t', role: 'status', 'data-ai-passed': '' }, AI_TEXT.passed),
+        dl,
+        h('p', { class: 'adm-help' }, AI_TEXT.useHelp),
+        h('div', { class: 'adm-card__actions' }, btn(AI_TEXT.use, 'ai-use', () => useAi(r.draft, true), true)),
+        ownerBox([r.run_id !== null ? AI_TEXT.runIds([r.run_id]) : '', r.mode ? AI_TEXT.mode(r.mode) : ''].filter(Boolean)),
+      );
+      return box;
+    }
+    const final = ai.left === 0;
+    add(
+      final ? h('p', { class: 'adm-return-box', role: 'alert', 'data-ai-final': '' }, AI_TEXT.finalFail) : null,
+      h(
+        'div',
+        { 'data-ai-hits': String(r.hits.length) },
+        h('p', { class: 'adm-progress__t', role: final ? undefined : 'status' }, AI_TEXT.rejected(r.hits.length)),
+        h(
+          'ul',
+          { class: 'adm-check-hits' },
+          r.hits.map((x) => h('li', { 'data-ai-hit': String(x.rule) }, hitLine(x), x.sentence ? h('span', { class: 'adm-ai__sentence' }, ` 문장: "${x.sentence}"`) : null)),
+        ),
+      ),
+      final ? null : h('p', { class: 'adm-help' }, AI_TEXT.rejectedHelp),
+      dl,
+      h('div', { class: 'adm-card__actions' }, btn(AI_TEXT.fixDraft, 'ai-fix', () => useAi(r.draft, false, savedHits(r.hits))), final ? direct() : null),
+      ownerBox(final ? [AI_TEXT.runIds(ai.runIds)] : r.run_id !== null ? [AI_TEXT.runIds([r.run_id])] : []),
+    );
+    return box;
+  }
+
+  /** 서버 함수 부르기(계획서 1-B). 부르는 동안 버튼을 잠그고 "만드는 중"을 보인다(두 번 누름 방지). */
+  async function runAi(): Promise<void> {
+    if (ai.busy || !state.template || (state.template !== 'class_open' && state.template !== 'event_notice')) return;
+    if (classes) state.templateData = { ...classes.data() };
+    const lastOk = ai.result !== null && ai.result.kind !== 'failed';
+    const { request, names } = buildRequest({
+      template: state.template,
+      center_id: state.center_id,
+      post_id: row?.id ?? null,
+      templateData: tdata(),
+      eventKind: state.event.kind,
+      memo: ai.memo,
+      again: lastOk ? ai.again : '',
+    });
+    ai.busy = true;
+    setBusy(true);
+    const busyNote = root.querySelector<HTMLElement>('[data-ai-busy]');
+    if (busyNote) busyNote.hidden = false;
+    const result = await callAiWrite(ctx.supabase, request, names);
+    ai.busy = false;
+    if (result.kind !== 'failed') {
+      ai.attempts += 1;
+      ai.runIds.push(result.run_id);
+      ai.left = result.tries_left ?? Math.max(0, AI_TRIES - ai.attempts);
+      ai.lastRequest = request;
+      ai.again = '';
+    } else if (typeof result.tries_left === 'number') {
+      // 실패에도 서버가 그 글의 남은 횟수를 준다(저장 전 글은 null)
+      ai.left = result.tries_left;
+    }
+    ai.result = result;
+    setBusy(false);
+    if (step !== 'make') return;
+    draw();
+    root.querySelector<HTMLElement>('[data-ai-result-title]')?.focus();
+  }
+
+  /** AI 문장을 제목 · 요약 · 본문 칸에 넣고 미리보기로. 칸에 다른 글이 있으면 먼저 묻는다. */
+  function useAi(draft: { title: string; summary: string; body: string }, passed: boolean, hits: AiUsed['hits'] = []): void {
+    const has = [state.title, state.summary, state.body].some((x) => x.trim());
+    const same = state.title === draft.title && state.summary === draft.summary && state.body === draft.body;
+    if (has && !same && !window.confirm(AI_TEXT.replaceAsk)) return;
+    state.title = draft.title;
+    state.summary = draft.summary;
+    state.body = draft.body;
+    const runId = ai.result && ai.result.kind !== 'failed' ? ai.result.run_id : null;
+    ai.used = { run_id: runId, run_ids: [...ai.runIds], title: draft.title, summary: draft.summary, body: draft.body, passed, hits: passed ? [] : hits };
+    ai.usedRequest = ai.lastRequest;
+    ai.sourcesSaved = false;
+    changed();
+    go('preview');
+  }
+
+  /** AI 문장을 쓴 글의 운영실 원본(post_sources) 기록. 실패하면 오류 글자를 돌려준다. */
+  async function writeSources(): Promise<string | null> {
+    if (!ai.used || ai.sourcesSaved || !row) return null;
+    // 새로 고침으로 보낸 요청을 잃었으면(보관본에 넣지 않음) 지금 주요 정보로 다시 만든다 — 메모는 빈 값(기기에 보관하지 않으므로)
+    const request = ai.usedRequest ?? rebuildRequest();
+    if (!request) return AI_TEXT.sourcesNoInput;
+    const { error } = await ctx.supabase.from('post_sources').upsert(sourcesRow(row.id, request, ai.used), { onConflict: 'post_id' });
+    if (error) return errorText(error);
+    ai.sourcesSaved = true;
+    return null;
+  }
+  const needsSources = (): boolean => ai.used !== null && !ai.sourcesSaved && !isEv();
+  const rebuildRequest = (): AiRequest | null =>
+    state.template === 'class_open' || state.template === 'event_notice'
+      ? buildRequest({ template: state.template, center_id: state.center_id, post_id: row?.id ?? null, templateData: tdata(), eventKind: state.event.kind, memo: '' }).request
+      : null;
+  /** 걸린 초안에서 지금 글에 그대로 남은 문장(통과한 문장 · 직접 쓴 글은 빈 목록) */
+  const aiLeft = () => leftoverHits(isEv() ? null : ai.used, { title: state.title, summary: state.summary, body: state.body });
+  /** 걸린 초안을 넣은 글인가(확인 칸에 "걸렸던 문장" 줄을 보일지) */
+  const aiWatched = (): boolean => !isEv() && ai.used !== null && !ai.used.passed && ai.used.hits.length > 0;
+
   // ── 3. 미리보기와 고치기(시안 op-4). 실제 글과 같은 그리기 코드(방문자 글 페이지 iframe). "다시 만들기"(AI)는 넣지 않는다.
   function drawPreview(): void {
     const scope = h('div', { class: 'adm-review' });
@@ -1256,7 +1532,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     mountFooter(
       wrap,
       footer([
-        btn('이전', 'prev', () => go('info')),
+        btn('이전', 'prev', () => go(aiTemplate(state.template) ? 'make' : 'info')),
         ...(fixing() ? [] : [btn('임시저장', 'draft', () => void saveDraftToServer())]),
         btn('다음', 'next', () => {
           const p = problems(false);
@@ -1378,8 +1654,29 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         ),
       );
     }
+    // AI 초안에서 걸렸던 문장(걸린 초안을 [직접 고쳐 쓰기]로 넣은 글만): 그대로 남았으면 요청 · 공개를 막는다
+    const left = aiLeft();
+    if (aiWatched()) {
+      items.push(
+        h(
+          'ul',
+          { class: 'adm-progress adm-progress--more' },
+          h(
+            'li',
+            { 'data-state': left.length ? 'bad' : 'done', 'data-check-kind': 'ai-left', 'data-ai-left-count': String(left.length) },
+            h('span', { class: 'adm-progress__ic', 'aria-hidden': 'true' }, left.length ? '!' : '✓'),
+            h(
+              'div',
+              {},
+              h('p', { class: 'adm-progress__t' }, left.length ? LEFT_TEXT.bad(left.length) : LEFT_TEXT.ok),
+              left.length ? h('ul', { class: 'adm-check-hits' }, left.map((x) => h('li', { 'data-ai-left': x.rule }, leftLine(x)))) : null,
+            ),
+          ),
+        ),
+      );
+    }
     if (p && p.field !== 'classes' && p.field !== 'newsletter' && p.field !== 'topics') items.push(h('p', { class: 'adm-form__error', 'data-write-problem': '' }, p.message));
-    const blocked = hits.some((x) => x.kind !== 'placeholder') || p !== null;
+    const blocked = hits.some((x) => x.kind !== 'placeholder') || p !== null || left.length > 0;
     report.dataset.writeCheck = blocked ? 'blocked' : hits.length ? 'confirm' : 'ok';
     report.replaceChildren(...items);
   }
@@ -1394,15 +1691,47 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     const { hits } = await runCheck();
     const report = root.querySelector<HTMLElement>('[data-write-check]');
     if (report) drawReport(report, hits, null);
+    const action = fixing() ? 'fix-publish' : isOwner ? 'publish' : 'request';
+    const label = fixing() ? fixLabel() : '';
+    // 걸린 AI 초안의 문장이 그대로 남았으면 막는다(운영실 확인 요청 · 원장님 공개 · 고쳐서 공개 모두). 기록을 읽지 못했으면 다시 읽는다.
+    // 대괄호 확인(한 번 더 누르면 진행)보다 먼저 본다 — 막는 검사를 넘긴 뒤에 확인을 묻는다.
+    const act = label || ACTION_LABEL[action];
+    if (aiLoadFailed && row) {
+      const src = await loadAiSources(ctx.supabase, row.id);
+      if (src.error) return fail(LEFT_TEXT.loadFailed(act, errorText(src.error)));
+      aiLoadFailed = false;
+      if (src.used && !ai.used) {
+        ai.used = src.used;
+        ai.sourcesSaved = true;
+      }
+      if (report) drawReport(report, hits, null);
+    }
+    if (aiLeft().length) {
+      fail(LEFT_TEXT.blocked(act));
+      report?.scrollIntoView({ block: 'start' });
+      return;
+    }
     if (!gate.pass(hits)) {
       fail(requestVerdictText(hits, isOwner));
       report?.scrollIntoView({ block: 'start' });
       return;
     }
-    const action = fixing() ? 'fix-publish' : isOwner ? 'publish' : 'request';
-    const label = fixing() ? fixLabel() : '';
+    // AI 문장을 쓴 글: 운영실은 임시저장 글에만 원본 기록을 쓸 수 있다(post_sources 정책) — 임시저장 → 기록 → 확인 요청
+    if (needsSources() && !isOwner && (!row || statusOf(row) === 'draft')) {
+      const first = await save('draft');
+      if (!first) return;
+      const srcErr = await writeSources();
+      if (srcErr) {
+        draw();
+        fail(AI_TEXT.sourcesFailedRequest(srcErr));
+        return;
+      }
+      setBusy(true);
+    }
     const saved = await save(action);
     if (!saved) return;
+    // 원장님은 상태와 관계없이 쓸 수 있다(공개한 뒤 기록)
+    const srcErr = await writeSources();
     afterRequest = true;
     toast(label === '저장' ? `저장했습니다. ${SAVED_FIX_TEXT}` : DONE_TEXT[action]);
     // 확인 대기 화면의 [고쳐서 공개]로 왔으면 그 목록으로 돌아간다(글쓰기 화면과 같게)
@@ -1411,6 +1740,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       return;
     }
     draw();
+    if (srcErr) fail(AI_TEXT.sourcesFailed(srcErr));
   }
 
   // ── 요청 뒤(시안 op-5): 상태 안내 + 목록으로 · 새 글 만들기
@@ -1514,8 +1844,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     setBusy(true);
     const saved = await save('draft');
     if (!saved) return;
+    const srcErr = await writeSources();
     toast(DONE_TEXT.draft);
     draw();
+    if (srcErr) fail(AI_TEXT.sourcesFailed(srcErr));
   }
 
   async function save(action: 'draft' | 'request' | 'publish' | 'fix-publish'): Promise<Row | null> {

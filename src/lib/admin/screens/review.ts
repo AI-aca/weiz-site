@@ -11,7 +11,10 @@
  *     [돌려보내기]: 사유 한 줄 필수(status + return_reason 만).
  *   실적은 확인 대기 상태·사유 칸이 없어(9단계) [고쳐서 공개] [공개]만 있다.
  * - 처리 뒤 목록으로 돌아가고 메뉴 건수를 다시 센다. 고칠 때는 읽은 뒤 바뀌지 않았을 때만 저장한다(../save.ts).
- * - 점수 · 감점 사유 · AI 문장 표시는 AI 단계(7단계 이후)에서 채운다. 지금은 자리를 만들지 않는다.
+ * - AI 문장 표시(7단계 W4): post_sources.ai_output 이 있으면 "AI 가 쓴 문장"(제목 · 요약 · 본문)을 지금 글과 나란히 보이고 칸마다 "지금 글과 같음 / 고침".
+ *   걸린 초안을 넣은 글이면 걸렸던 규칙(저장된 줄)과 지금 글에 초안 그대로 남은 걸린 문장 수를 보이고, 남았으면 [공개]를 막는다(../ai-sources.ts leftoverHits).
+ *   이 화면은 작은 모듈(../ai-sources.ts)만 가져온다 — 검사 모듈(ai-guard)을 받지 않는다(속도).
+ *   점수 · 감점 사유는 8단계에서 채운다. 지금은 자리를 만들지 않는다.
  * - 설명회·간담회 안내 글(5단계): 짝 일정을 함께 읽어 글 미리보기 아래에 일정 값을 보이고, 자동 검사에 일정 글자 칸(제목 · 장소 · 대상)을 더한다.
  *   [공개] · [돌려보내기]는 event_notice_set_status(두 줄 updated_at 조건 — ../event-pair.ts), [고쳐서 공개]는 글 만들기 화면(?from=review).
  *   짝 일정 주소(#event-id)로 오면 안내 글(#post-번호)로 넘긴다.
@@ -32,6 +35,7 @@ import {
   type PostAction,
 } from '../review';
 import { checkFields } from '../resource';
+import { REVIEW_TEXT, inputLines, leftLine, leftoverHits, readAiOutput, runIdsText } from '../ai-sources';
 import { DONE_TEXT, reasonInput as makeReasonInput } from '../review-ui';
 import { updatePostIfSame, updateRowIfSame, type SaveError } from '../save';
 import { CONSENT_LABEL, needsConsent, toPost, type Post, type PostType } from '../../posts';
@@ -168,7 +172,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   const [res, phones, source] = await Promise.all([
     ctx.supabase.from(TABLE[part]).select('*').eq('id', id).maybeSingle(),
     centerPhones(ctx.supabase),
-    part === 'post' ? ctx.supabase.from('post_sources').select('input,memo').eq('post_id', id).maybeSingle() : Promise.resolve(null),
+    part === 'post' ? ctx.supabase.from('post_sources').select('input,memo,ai_output').eq('post_id', id).maybeSingle() : Promise.resolve(null),
   ]);
   loading.remove();
   const back = h('a', { class: 'adm-btn', href: '/admin/review/' }, '확인 대기 열기');
@@ -276,8 +280,57 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     );
   }
   // 운영실이 넣은 원본(post_sources, AI 단계부터 채워짐). 없으면 칸을 만들지 않는다.
-  const src = source && !source.error ? (source.data as { input?: unknown; memo?: unknown } | null) : null;
-  const input = src && src.input && typeof src.input === 'object' ? Object.entries(src.input as Record<string, unknown>).filter(([, v]) => v !== null && v !== '') : [];
+  const src = source && !source.error ? (source.data as { input?: unknown; memo?: unknown; ai_output?: unknown } | null) : null;
+  // AI 가 쓴 문장(7단계 W4): 지금 글과 나란히. 칸마다 같은지 · 운영실이 고쳤는지(바뀐 문단 표시는 8단계)
+  // 원본 기록을 읽지 못하면(오류) 걸린 문장 남음을 알 수 없다 → [공개]를 막는다
+  const sourceFailed = part === 'post' && source !== null && Boolean(source.error);
+  const aiOut = readAiOutput(src?.ai_output);
+  const aiLeft = aiOut ? leftoverHits(aiOut, { title: str(row.title), summary: str(row.summary), body: str(row.body) }) : [];
+  if (aiOut) {
+    const dl = h('dl', { class: 'adm-dl adm-ai__compare' });
+    const pairs: [string, string, string][] = [
+      ['제목', aiOut.title, str(row.title)],
+      ['요약', aiOut.summary, str(row.summary)],
+      ['본문', aiOut.body, str(row.body)],
+    ];
+    let allSame = true;
+    for (const [label, said, now] of pairs) {
+      const same = said.trim() === now.trim();
+      if (!same) allSame = false;
+      dl.append(
+        h('dt', {}, label, h('span', { class: `adm-badge${same ? '' : ' adm-badge--wait'}`, 'data-ai-same': same ? 'same' : 'changed' }, same ? REVIEW_TEXT.same : REVIEW_TEXT.changed)),
+        h('dd', { 'data-ai-said': label }, said || '—'),
+      );
+      if (!same) dl.append(h('dt', { class: 'adm-ai__now' }, REVIEW_TEXT.now), h('dd', { 'data-ai-now': label }, now || '—'));
+    }
+    side.append(
+      h(
+        'section',
+        { class: 'adm-section', 'aria-labelledby': 'adm-ai-h', 'data-review-ai': aiOut.passed ? 'passed' : 'fixed' },
+        h('h2', { id: 'adm-ai-h', class: 'adm-h2' }, REVIEW_TEXT.title),
+        h('p', { class: 'adm-help', 'data-ai-note': allSame ? 'same' : 'changed' }, `${aiOut.passed ? REVIEW_TEXT.passed : REVIEW_TEXT.notPassed} ${allSame ? REVIEW_TEXT.allSame : REVIEW_TEXT.someChanged}`),
+        aiOut.passed || !aiOut.hits.length
+          ? null
+          : h(
+              'div',
+              { 'data-ai-rules': String(aiOut.hits.length) },
+              h('p', { class: 'adm-progress__t' }, REVIEW_TEXT.hitsTitle),
+              h('ul', { class: 'adm-check-hits' }, aiOut.hits.map((x) => h('li', { 'data-ai-rule': x.rule }, leftLine(x)))),
+              h(
+                'p',
+                { class: aiLeft.length ? 'adm-form__error' : 'adm-help', 'data-ai-left-count': String(aiLeft.length) },
+                aiLeft.length ? REVIEW_TEXT.leftSome(aiLeft.length) : REVIEW_TEXT.leftNone,
+              ),
+            ),
+        dl,
+        aiOut.run_ids.length ? h('p', { class: 'adm-help', 'data-ai-runs': '' }, runIdsText(aiOut.run_ids)) : null,
+      ),
+    );
+  }
+  const shaped = inputLines(src?.input);
+  const input: [string, unknown][] = shaped
+    ? shaped.map((x) => [x.label, x.value])
+    : src && src.input && typeof src.input === 'object' ? Object.entries(src.input as Record<string, unknown>).filter(([, v]) => v !== null && v !== '') : [];
   if (input.length || str(src?.memo)) {
     const dl = h('dl', { class: 'adm-dl' });
     for (const [k, v] of input) dl.append(h('dt', {}, k), h('dd', {}, typeof v === 'string' ? v : JSON.stringify(v)));
@@ -356,6 +409,9 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
       // 공개: 저장 전 자동 검사를 한 번 더. 금지 문구·개인정보는 막고, 대괄호 글자만 걸렸으면 한 번 더 눌러야 공개.
       const hits = runCheck();
       checkBox.replaceChildren(checkBox.firstChild as Node, checkList(hits));
+      // 걸린 AI 초안의 문장이 그대로 남았으면 공개하지 않는다(글 만들기 화면 · 글 목록 편집기와 같은 비교). 대괄호 확인보다 먼저.
+      if (aiLeft.length) return fail(REVIEW_TEXT.publishBlocked);
+      if (sourceFailed) return fail(REVIEW_TEXT.sourceFailed);
       // 문구는 버튼 바로 위(고정 줄 밖)에 보이게 스크롤한다. 걸린 문장 목록은 검사 칸에 그대로 있다.
       if (!gate.pass(hits)) return fail(verdictText(hits));
       if (tbad.length) return fail(`틀 자료를 고친 뒤 공개하세요: ${problemLine(tbad[0])}`);

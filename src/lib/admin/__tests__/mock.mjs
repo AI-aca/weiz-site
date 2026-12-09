@@ -233,6 +233,9 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     const idEq = url.searchParams.get('id')?.replace(/^eq\./, '');
     const inList = (v) => (/^in\.\((.*)\)$/.exec(v ?? '')?.[1] ?? null)?.split(',').map((x) => x.replace(/^"|"$/g, ''));
     if (idEq && table !== 'admins') rows = idEq.startsWith('in.') ? rows.filter((r) => inList(idEq).includes(String(r.id))) : rows.filter((r) => String(r.id) === idEq);
+    // 원본 기록(post_sources)은 글 1건씩 읽는다(post_id=eq.…)
+    const pidq = url.searchParams.get('post_id');
+    if (pidq?.startsWith('eq.')) rows = rows.filter((r) => String(r.post_id) === pidq.slice(3));
     const evq = url.searchParams.get('event_id');
     if (evq?.startsWith('eq.')) rows = rows.filter((r) => String(r.event_id) === evq.slice(3));
     else if (evq?.startsWith('in.')) rows = rows.filter((r) => inList(evq).includes(String(r.event_id)));
@@ -279,7 +282,18 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
 
   await page.route(api('functions'), async (route) => {
     const req = route.request();
-    const body = JSON.parse(req.postData() ?? '{}');
+    const name = new URL(req.url()).pathname.split('/').pop();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: { ...CORS, 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' }, body: '' });
+    const body = JSON.parse(req.postData() || '{}');
+    // AI 글쓰기(7단계 W4): functions['ai-write'](body) 가 응답 본문(HTTP 200), 또는 { http: 상태, body: 본문 } 을 돌려준다. 없으면 배포 전처럼 404.
+    if (name === 'ai-write') {
+      log.push({ method: 'FN', table: 'ai-write', search: '', body });
+      const handler = functions['ai-write'];
+      if (!handler) return route.fulfill({ status: 404, headers: CORS, json: { code: 'NOT_FOUND', message: 'Requested function was not found' } });
+      const out = await handler(body);
+      const wrapped = out && typeof out === 'object' && 'http' in out;
+      return route.fulfill({ status: wrapped ? out.http : 200, headers: CORS, json: wrapped ? out.body : out });
+    }
     log.push({ method: 'FN', table: 'invite-admin', search: '', body });
     const handler = functions[body.action];
     if (!handler) return route.fulfill({ status: 400, json: { error: 'unknown action' } });

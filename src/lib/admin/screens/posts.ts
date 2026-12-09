@@ -42,6 +42,7 @@ import { openPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
 import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, verdictText } from '../publish-check';
 import { updatePostIfSame } from '../save';
+import { LEFT_TEXT, leftLine, leftoverHits, loadAiSources } from '../ai-sources';
 import { templateGate, writeOpens } from '../template-gate';
 import { eulReul } from '../../josa';
 import { DONE_TEXT, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
@@ -851,6 +852,32 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       return true;
     }
 
+    /**
+     * 걸린 AI 초안의 문장이 그대로 남았는가(글 자동화 7단계 W4, ../ai-sources.ts leftoverHits). 남았으면 목록을 보이고 true.
+     * 저장된 글만 본다(AI 문장 기록은 저장된 글에만 있다). 기록을 읽지 못하면 막는다.
+     */
+    async function aiLeftBlocked(now: { title: string; summary: string; body: string }, act: string): Promise<boolean> {
+      form.querySelector('[data-ai-left-report]')?.remove();
+      if (!row) return false;
+      const src = await loadAiSources(ctx.supabase, row.id as number | string);
+      if (src.error) {
+        fail(LEFT_TEXT.loadFailed(act, errorText(src.error)));
+        return true;
+      }
+      const left = leftoverHits(src.used, now);
+      if (!left.length) return false;
+      notes.before(
+        h(
+          'div',
+          { class: 'adm-check-report', 'data-ai-left-report': String(left.length) },
+          h('p', { class: 'adm-check-report__t' }, LEFT_TEXT.listTitle),
+          h('ul', { class: 'adm-check-hits' }, left.map((x) => h('li', { 'data-ai-left': x.rule }, leftLine(x)))),
+        ),
+      );
+      fail(LEFT_TEXT.blocked(act));
+      return true;
+    }
+
     /** 버튼 하나의 동작. 내용과 함께 저장하는 동작과 상태만 바꾸는 동작(../review.ts sendsContent)으로 나뉜다. */
     async function act(action: PostAction): Promise<void> {
       errorBox.hidden = true;
@@ -876,6 +903,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       setBusy(true);
       storeNow();
       const tdata = templateData();
+      // 걸린 AI 초안 남음(막음)을 대괄호 확인(한 번 더 누르면 진행)보다 먼저 본다
+      if (next !== 'draft' && (await aiLeftBlocked({ title: t, summary: summary.value, body: bodyArea.value }, ACTION_LABEL[action]))) return;
       if (next === 'published' && (await blocked({ title: t, summary: summary.value, body: bodyArea.value, images: photos.images(), attachments: files, template, template_data: tdata }))) return;
       const images = photos.images();
       const payload = postPayload({
@@ -924,6 +953,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         if (!saved.ok) return fail(saved.message);
       }
       setBusy(true);
+      if (action === 'publish' && (await aiLeftBlocked({ title: str(row.title), summary: str(row.summary), body: str(row.body) }, ACTION_LABEL.publish))) return;
       if (action === 'publish' && (await blocked({ ...row, images: toImages(row.images), attachments: toFiles(row.attachments) }))) return;
       const result = await updateRow(statusPayload(action, why));
       if (result.error) return fail(errorText(result.error));

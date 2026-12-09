@@ -46,6 +46,11 @@ export interface Draft {
   fresh: string[];
   /** 글 만들기 화면(screens/write.ts)의 걸음(info · preview · request). 글쓰기 화면 보관본에는 없다. */
   step?: string;
+  /**
+   * 글 만들기 화면이 칸에 넣은 AI 문장(7단계 W4): 기록 번호 · 초안(제목 · 요약 · 본문) · 통과 여부 · 걸린 곳만(post_sources.ai_output 모양).
+   * 새로 고침 뒤에도 걸린 문장 남음 검사와 원본 기록이 되게 둔다. 운영실 메모 · AI 에 보낸 자료는 넣지 않는다.
+   */
+  ai?: unknown;
 }
 
 const PREFIX = 'weiz.admin.draft';
