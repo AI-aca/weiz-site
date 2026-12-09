@@ -28,6 +28,8 @@ export interface AiRequest {
   data: AiData;
   memo: string;
   again_reason?: string;
+  /** 화면이 보내기 전에 가린 곳 수(서버가 다시 센 수와 더해 ai_runs.masked_count 에 적는다 — 서버 함수 2026-12-09 고침) */
+  screen_masked?: number;
 }
 
 /** 기록에 남기는 걸린 곳 한 건(label = 화면에 보일 한 줄 "본문 · 요일 · 때: "토요일" — 이유") */
@@ -50,6 +52,8 @@ export interface AiUsed {
   passed: boolean;
   /** 걸린 초안이면 그 걸린 곳(통과한 문장은 빈 목록) */
   hits: SavedHit[];
+  /** 새로 고침으로 운영실 메모를 잃었고 AI 기록(ai_runs)에서도 읽지 못했다 — 확인 화면이 까닭을 보인다 */
+  memo_lost?: boolean;
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -65,7 +69,7 @@ export function sourcesRow(postId: number, request: AiRequest, used: AiUsed): Re
     post_id: postId,
     input: { template: request.template, data: request.data },
     memo: request.memo || null,
-    ai_output: { run_id: used.run_id, run_ids: used.run_ids, title: used.title, summary: used.summary, body: used.body, passed: used.passed, hits: used.hits },
+    ai_output: { run_id: used.run_id, run_ids: used.run_ids, title: used.title, summary: used.summary, body: used.body, passed: used.passed, hits: used.hits, ...(used.memo_lost ? { memo_lost: true } : {}) },
   };
 }
 
@@ -85,6 +89,7 @@ export function readAiOutput(v: unknown): AiUsed | null {
     body: o.body,
     passed: o.passed === true,
     hits,
+    ...(o.memo_lost === true ? { memo_lost: true } : {}),
   };
 }
 
@@ -144,6 +149,7 @@ export const LEFT_TEXT = {
 /** 원장님 확인 화면의 "AI 가 쓴 문장" 칸 문구 */
 export const REVIEW_TEXT = {
   title: 'AI 가 쓴 문장',
+  memoLost: '메모 기록 없음 — 운영실이 저장하기 전에 화면을 새로 고쳐 메모가 사라졌습니다(메모는 기기에 보관하지 않습니다).',
   passed: '자동 검사를 통과한 AI 문장입니다.',
   notPassed: '자동 검사에 걸린 AI 초안을 넣은 글입니다.',
   allSame: '지금 글은 AI 문장과 같습니다.',
@@ -159,7 +165,13 @@ export const REVIEW_TEXT = {
 } as const;
 
 /** 남은 곳 한 줄: 저장된 label + 문장 */
-export const leftLine = (hit: SavedHit): string => `${hit.label || hit.match}${hit.sentence ? ` 문장: "${hit.sentence}"` : ''}`;
+export const leftLine = (hit: SavedHit): string => `${plainWhy(hit.label || hit.match)}${hit.sentence ? ` 문장: "${hit.sentence}"` : ''}`;
+
+/**
+ * 화면에 보일 이유 글에서 내부 용어("원칙 1:")를 뺀다(2026-12-09). 검사 모듈 원본은 이미 쉬운 말만 쓰지만,
+ * 다시 올리기 전 서버 함수의 응답 · 이미 저장된 기록(label)에는 남아 있을 수 있어 화면에서 한 번 더 걷어낸다.
+ */
+export const plainWhy = (text: string): string => text.replace(/원칙\s*\d+\s*[:：]\s*/gu, '');
 
 /** post_sources.input 을 확인 화면에 보일 줄로(AI 에 보낸 가린 자료). 모양이 다르면 null — 그때는 칸 이름 그대로 보인다. */
 export function inputLines(input: unknown): { label: string; value: string }[] | null {

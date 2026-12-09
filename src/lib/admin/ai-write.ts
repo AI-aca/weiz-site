@@ -21,7 +21,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AI_INPUT_LIMITS, FIELD_LABEL, RULE_LABEL, aiTextCheck, maskInput, type AiDraft, type AiField, type AiRule } from '../ai-guard.ts';
 import type { TemplateCode } from '../post-template';
-import { runId, runIdsText, type AiData, type AiRequest, type SavedHit } from './ai-sources.ts';
+import { plainWhy, runId, runIdsText, type AiData, type AiRequest, type SavedHit } from './ai-sources.ts';
 
 // 원본 기록 · 걸린 문장 남음 검사는 작은 모듈(./ai-sources.ts — 확인 화면이 검사 모듈을 받지 않게). 글 만들기 화면은 여기서 함께 가져간다.
 export * from './ai-sources.ts';
@@ -140,7 +140,7 @@ export const AI_TEXT = {
 export function hitLine(hit: AiHitView): string {
   const field = FIELD_LABEL[hit.field as AiField] ?? String(hit.field);
   const rule = RULE_LABEL[hit.rule as AiRule] ?? String(hit.rule);
-  return `${field} · ${rule}: "${hit.match}" — ${hit.why}`;
+  return `${field} · ${rule}: "${hit.match}" — ${plainWhy(hit.why)}`;
 }
 
 /** 걸린 초안을 칸에 넣을 때 기록에 남길 걸린 곳(화면에 보일 줄을 지금 붙여 둔다 — 확인 화면은 규칙 이름표를 갖지 않는다) */
@@ -197,7 +197,10 @@ export function buildRequest(o: {
   const again = o.again ? maskMemo(o.again, AI_INPUT_LIMITS.againReason) : null;
   const request: AiRequest = { template: o.template, center_id: o.center_id, post_id: o.post_id, data: d.data, memo: memo.text };
   if (again && again.text) request.again_reason = again.text;
-  return { request, masked: d.masked + memo.masked + (again?.masked ?? 0), names: [...new Set([...d.names, ...memo.names, ...(again?.names ?? [])])] };
+  const masked = d.masked + memo.masked + (again?.masked ?? 0);
+  // 화면이 먼저 가린 곳 수 — 서버는 이미 가린 글을 받아 다시 셀 것이 없으므로 이 수를 더해 기록한다(ai_runs.masked_count)
+  if (masked > 0) request.screen_masked = masked;
+  return { request, masked, names: [...new Set([...d.names, ...memo.names, ...(again?.names ?? [])])] };
 }
 
 // ── 응답 읽기 ───────────────────────────────────────────

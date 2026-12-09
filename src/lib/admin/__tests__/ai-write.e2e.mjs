@@ -47,6 +47,8 @@ const MEMO = '[가짜] 여름 특강 반을 새로 엽니다. 문의 010-1234-56
 /** 걸린 초안 본문 · 이유(아래 REJECTED) */
 const REJ_BODY = '가짜 안내입니다. 토요일 오전에 시작합니다.';
 const REJ_WHY = '원칙 1: AI 문장에는 요일 · 때를 쓰지 않습니다.';
+/** 화면에 보이는 이유 — 옛 서버 응답 · 옛 기록의 "원칙 1:" 같은 내부 용어는 빼고 보인다(2026-12-09) */
+const REJ_SHOWN = 'AI 문장에는 요일 · 때를 쓰지 않습니다.';
 /** 걸린 문장 남음 막음 문구(../ai-sources.ts LEFT_TEXT.blocked 와 같아야 함) */
 const LEFT_BLOCKED = (act) => `AI 초안에서 자동 검사에 걸린 문장이 고치지 않은 채 남아 있어 ${act}하지 않았습니다. 아래 문장을 고치거나 지운 뒤 다시 누르세요.`;
 const PASSED = (n, left) => ({
@@ -127,6 +129,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       for (const fact of ['반 A', '초5', '16:00', '17:30', '2027-06-07']) assert.ok(!JSON.stringify(sent).includes(fact), `사실 값 ${fact} 를 보냄`);
       assert.ok(!sent.memo.includes('010-1234-5678') && sent.memo.includes('[전화번호]'), '메모를 가리지 않고 보냄');
       assert.equal('again_reason' in sent, false);
+      assert.equal(sent.screen_masked, 1, '화면이 먼저 가린 수(전화번호 1곳)를 보내지 않음');
       assert.equal(await page.locator('[data-ai-tries]').getAttribute('data-ai-tries'), '2');
       assert.equal(await page.locator('[data-ai-draft] dd').first().textContent(), '가짜 학급 개설 안내');
       assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-ai-result-title')), true, '결과 제목으로 초점');
@@ -344,8 +347,9 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       assert.equal((await item.locator('.adm-progress__t').textContent()).trim(), 'AI 초안에서 걸렸던 문장 1곳이 그대로 남음');
       assert.equal(
         (await item.locator('[data-ai-left]').first().textContent()).trim(),
-        `본문 · 요일 · 때: "토요일" — ${REJ_WHY} 문장: "${REJ_BODY}"`,
+        `본문 · 요일 · 때: "토요일" — ${REJ_SHOWN} 문장: "${REJ_BODY}"`,
       );
+      assert.ok(!(await page.locator('main').textContent()).includes('원칙'), '화면에 내부 용어("원칙")가 보임');
       assert.equal(await page.locator('[data-write-check]').getAttribute('data-write-check'), 'blocked');
       await page.locator('[data-post-actions] [data-action="request"]').click();
       assert.equal(await errorNow(page), LEFT_BLOCKED('확인 요청'));
@@ -374,7 +378,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       const out = writes(log).find((l) => l.table === 'post_sources').body.ai_output;
       assert.equal(out.passed, false);
       assert.equal(out.body, REJ_BODY, '기록은 AI 초안 그대로');
-      assert.deepEqual(out.hits, [{ rule: 'day_time', field: 'body', sentence: REJ_BODY, match: '토요일', label: `본문 · 요일 · 때: "토요일" — ${REJ_WHY}` }]);
+      assert.deepEqual(out.hits, [{ rule: 'day_time', field: 'body', sentence: REJ_BODY, match: '토요일', label: `본문 · 요일 · 때: "토요일" — ${REJ_SHOWN}` }]);
     });
   }
 
@@ -493,9 +497,40 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       assert.equal(src.ai_output.body, REJ_BODY);
       assert.equal(src.ai_output.hits.length, 1);
       assert.deepEqual(src.input, { template: 'class_open', data: { classes: [{ subject: '수학', desc: '' }] } }, '주요 정보로 다시 만든 보낸 자료');
+      // 서버 기록(ai_runs)도 읽지 못하면 메모는 빈 값 · 빈 까닭(memo_lost)을 남긴다
       assert.equal(src.memo, null, '새로 고침 뒤 메모는 없음(기기에 보관하지 않음)');
+      assert.equal(src.ai_output.memo_lost, true, '메모가 빈 까닭을 남기지 않음');
     });
   }
+
+  await scenario('걸린 초안 남음 360px 운영실: 저장 전 새로 고침 뒤 원본 기록 메모는 서버 기록(ai_runs · 가린 뒤 글)에서 다시 읽는다', async () => {
+    const page = await newPage(360, { height: HEIGHT });
+    const masked = '[가짜] 여름 특강 반을 새로 엽니다. 문의 [전화번호]';
+    const log = await mock(page, ref, {
+      admin: MANAGER, tables: { posts: [], post_sources: [], ai_runs: [{ id: 201, memo_masked: masked }] }, keepInserts: true, functions: { 'ai-write': () => REJECTED(1, 2) },
+    });
+    await toMake(page, base);
+    await page.getByLabel('더 전할 말(선택)').fill(MEMO);
+    await makeBtn(page).click();
+    await page.locator('[data-ai-result="rejected"]').waitFor();
+    await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    await toRequestStep(page);
+    await reloadToRequest(page);
+    const stored = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('weiz.admin.draft')).map((k) => localStorage.getItem(k)).join('\n'));
+    assert.ok(!stored.includes('여름 특강 반을') && !stored.includes('[전화번호]'), '메모가 기기 보관본에 들어감');
+    await backToPreview(page);
+    await previewBody(page).fill('가짜 안내입니다. 주말 오전에 시작합니다.');
+    await toRequestStep(page);
+    await request(page);
+    const read = log.find((l) => l.table === 'ai_runs' && l.method === 'GET');
+    assert.ok(read, 'ai_runs 를 읽지 않음');
+    assert.ok(read.search.includes('id=eq.201'), read.search);
+    assert.ok(read.search.includes('select=memo_masked'), `가린 뒤 메모 말고 다른 칸을 읽음: ${read.search}`);
+    const src = writes(log).find((l) => l.table === 'post_sources').body;
+    assert.equal(src.memo, masked, '서버 기록의 메모를 넣지 않음');
+    assert.equal('memo_lost' in src.ai_output, false);
+  });
 
   await scenario('걸린 초안 남음 360px 원장님: 저장 전 새로 고침 뒤에도 새 글 [공개] 막음 → 고치면 공개 · 원본 기록', async () => {
     const page = await newPage(360, { height: HEIGHT });
@@ -523,13 +558,15 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     requested_at: '2026-12-08T01:00:00Z', template: 'class_open',
     template_data: { classes: [{ name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월'], start_time: '16:00', end_time: '', start_date: '2027-06-07', desc: '' }] },
   });
-  const leftSources = () => [{
+  // 옛 기록: 걸린 곳 설명(label)에 "원칙 1:" 이 들어 있다 — 화면은 빼고 보인다
+  const leftSources = (over = {}) => [{
     post_id: 42,
     input: { template: 'class_open', data: { classes: [{ subject: '수학', desc: '' }] } },
     memo: null,
     ai_output: {
       run_id: 201, run_ids: [201], title: '가짜 여름 특강 안내', summary: '가짜 요약입니다.', body: REJ_BODY, passed: false,
       hits: [{ rule: 'day_time', field: 'body', sentence: REJ_BODY, match: '토요일', label: `본문 · 요일 · 때: "토요일" — ${REJ_WHY}` }],
+      ...over,
     },
   }];
   const patches = (log) => log.filter((l) => l.method === 'PATCH' && l.table === 'posts');
@@ -555,7 +592,9 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       assert.ok(!(await ai.textContent()).includes('운영실이'), '쓴 사람을 운영실로 단정');
       assert.equal(await ai.locator('[data-ai-rules]').getAttribute('data-ai-rules'), '1');
       assert.match(await ai.locator('[data-ai-rules] .adm-progress__t').textContent(), /AI 초안이 걸렸던 규칙/);
-      assert.equal((await ai.locator('[data-ai-rule="day_time"]').textContent()).trim(), `본문 · 요일 · 때: "토요일" — ${REJ_WHY} 문장: "${REJ_BODY}"`);
+      assert.equal((await ai.locator('[data-ai-rule="day_time"]').textContent()).trim(), `본문 · 요일 · 때: "토요일" — ${REJ_SHOWN} 문장: "${REJ_BODY}"`);
+      assert.ok(!(await page.locator('main').textContent()).includes('원칙'), '화면에 내부 용어("원칙")가 보임');
+      assert.equal(await page.locator('[data-memo-lost]').count(), 0, '빈 까닭 기록이 없는데 "메모 기록 없음"을 보임');
       assert.equal((await ai.locator('[data-ai-left-count="1"]').textContent()).trim(), '지금 글에 초안 그대로 남은 걸린 문장: 1곳');
       assert.deepEqual(await ai.locator('[data-ai-same]').evaluateAll((els) => els.map((e) => e.textContent)), ['지금 글과 같음', '지금 글과 같음', '지금 글과 같음']);
       await page.locator('[data-post-actions] [data-action="publish"]').click();
@@ -566,6 +605,18 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       await shot(page, `ai-review-left-${width}.png`);
     });
   }
+
+  await scenario('확인 대기 360px: 메모가 빈 까닭(운영실이 저장 전에 새로 고침) — "메모 기록 없음" 을 보인다', async () => {
+    const page = await newPage(360, { height: HEIGHT });
+    await mock(page, ref, { admin: OWNER, tables: { posts: [leftPost('가짜 안내입니다. 주말 오전에 시작합니다.')], post_sources: leftSources({ memo_lost: true }) } });
+    await page.goto(`${base}/admin/review/#post-42`);
+    const lost = page.locator('[data-review-source] [data-memo-lost]');
+    await lost.waitFor();
+    assert.equal((await lost.textContent()).trim(), '메모 기록 없음 — 운영실이 저장하기 전에 화면을 새로 고쳐 메모가 사라졌습니다(메모는 기기에 보관하지 않습니다).');
+    await checkScreen(page, '확인 대기 메모 기록 없음 360', 360);
+    await lost.scrollIntoViewIfNeeded();
+    await shot(page, 'ai-review-memo-lost-360.png');
+  });
 
   await scenario('확인 대기 360px: 걸린 문장을 사람이 고친 글 — 남은 문장 없음 · 고침 표시 · [공개] 됨', async () => {
     const page = await newPage(360, { height: HEIGHT });

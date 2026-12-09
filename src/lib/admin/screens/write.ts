@@ -1421,13 +1421,29 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   /** AI 문장을 쓴 글의 운영실 원본(post_sources) 기록. 실패하면 오류 글자를 돌려준다. */
   async function writeSources(): Promise<string | null> {
     if (!ai.used || ai.sourcesSaved || !row) return null;
-    // 새로 고침으로 보낸 요청을 잃었으면(보관본에 넣지 않음) 지금 주요 정보로 다시 만든다 — 메모는 빈 값(기기에 보관하지 않으므로)
-    const request = ai.usedRequest ?? rebuildRequest();
-    if (!request) return AI_TEXT.sourcesNoInput;
-    const { error } = await ctx.supabase.from('post_sources').upsert(sourcesRow(row.id, request, ai.used), { onConflict: 'post_id' });
+    // 새로 고침으로 보낸 요청을 잃었으면(보관본에 넣지 않음) 지금 주요 정보로 다시 만든다.
+    // 메모는 기기에 보관하지 않으므로 서버 기록(ai_runs.memo_masked · 가린 뒤 글)에서 다시 읽고, 못 읽으면 "메모 기록 없음"을 남긴다
+    let used: AiUsed = ai.used;
+    let request = ai.usedRequest;
+    if (!request) {
+      request = rebuildRequest();
+      if (!request) return AI_TEXT.sourcesNoInput;
+      const memo = await serverMemo(ai.used.run_id);
+      if (memo === null) used = { ...ai.used, memo_lost: true };
+      else request.memo = memo;
+    }
+    const { error } = await ctx.supabase.from('post_sources').upsert(sourcesRow(row.id, request, used), { onConflict: 'post_id' });
     if (error) return errorText(error);
     ai.sourcesSaved = true;
     return null;
+  }
+  // 서버가 기록한 가린 뒤 메모 — 읽지 못하면 null(기록 없음 · 권한 · 연결 오류)
+  async function serverMemo(id: number | null): Promise<string | null> {
+    if (id === null) return null;
+    const { data, error } = await ctx.supabase.from('ai_runs').select('memo_masked').eq('id', id).maybeSingle();
+    if (error || !data) return null;
+    const memo = (data as { memo_masked?: unknown }).memo_masked;
+    return typeof memo === 'string' ? memo : '';
   }
   const needsSources = (): boolean => ai.used !== null && !ai.sourcesSaved && !isEv();
   const rebuildRequest = (): AiRequest | null =>

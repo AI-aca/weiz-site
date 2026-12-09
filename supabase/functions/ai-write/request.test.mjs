@@ -120,3 +120,20 @@ test('가리기: 전화 · 이메일 · 학생 이름을 가리고 수를 센다
   assert.equal(m.data.center, '송도센터');
   assert.equal(m.data.template, 'class_open');
 });
+
+test('화면이 먼저 가린 수(screen_masked): 0~10,000 정수만 받고 그 밖은 0, 요청은 실패시키지 않는다 · 가린 수에 더한다', () => {
+  assert.equal(parseRequest(classOpen({})).value.screen_masked, 0);
+  assert.equal(parseRequest(classOpen({ screen_masked: 3 })).value.screen_masked, 3);
+  assert.equal(parseRequest({ template: 'event_notice', center_id: 'songdo', data: { kind: 'briefing', topics: [] }, memo: '', screen_masked: 2 }).value.screen_masked, 2);
+  for (const bad of [-1, 1.5, 10001, '3', null, true, Number.NaN]) {
+    const r = parseRequest(classOpen({ screen_masked: bad }));
+    assert.equal(r.ok, true, String(bad));
+    assert.equal(r.value.screen_masked, 0, String(bad));
+  }
+  assert.equal(parseRequest(classOpen({ screen_masked: 10000 })).value.screen_masked, 10000);
+  // 화면이 이미 가린 메모(서버가 다시 셀 것 없음) + 화면이 센 2 = 2
+  const m = maskRequest(parseRequest(classOpen({ memo: '[가짜] [전화번호] 로 문의 · [이메일]', screen_masked: 2 })).value, '송도센터');
+  assert.equal(m.masked, 2);
+  // 서버가 가린 1 + 화면 3 = 4
+  assert.equal(maskRequest(parseRequest(classOpen({ memo: '[가짜] 010-1234-5678', screen_masked: 3 })).value, '송도센터').masked, 4);
+});

@@ -331,10 +331,13 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   const input: [string, unknown][] = shaped
     ? shaped.map((x) => [x.label, x.value])
     : src && src.input && typeof src.input === 'object' ? Object.entries(src.input as Record<string, unknown>).filter(([, v]) => v !== null && v !== '') : [];
-  if (input.length || str(src?.memo)) {
+  // 메모가 빈 까닭(운영실이 새로 고쳐 사라짐)을 보여 준다 — 원장님이 "메모를 안 넣었나" 오해하지 않게
+  const memoLost = !str(src?.memo) && aiOut?.memo_lost === true;
+  if (input.length || str(src?.memo) || memoLost) {
     const dl = h('dl', { class: 'adm-dl' });
     for (const [k, v] of input) dl.append(h('dt', {}, k), h('dd', {}, typeof v === 'string' ? v : JSON.stringify(v)));
     if (str(src?.memo)) dl.append(h('dt', {}, '메모'), h('dd', {}, str(src?.memo)));
+    else if (memoLost) dl.append(h('dt', {}, '메모'), h('dd', { 'data-memo-lost': '' }, REVIEW_TEXT.memoLost));
     side.append(h('section', { class: 'adm-section', 'aria-labelledby': 'adm-src-h', 'data-review-source': '' }, h('h2', { id: 'adm-src-h', class: 'adm-h2' }, '운영실이 넣은 원본'), dl));
   }
 
