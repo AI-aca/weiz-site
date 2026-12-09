@@ -136,7 +136,8 @@ export interface MaskResult {
 
 // ── 이유 문구 ───────────────────────────────────────────
 
-const P1 = '원칙 1: AI 문장에는';
+// 화면에 보이는 이유 글이라 내부 용어("원칙 1")를 넣지 않는다(2026-12-09 운영 시험 뒤 결정)
+const P1 = 'AI 문장에는';
 const FIX = '틀 자료 칸(표 · 일정 상자)이 그리는 값이므로 문장에서 빼세요.';
 const WHY: Readonly<Record<PrincipleRule, string>> = {
   digit: `${P1} 숫자를 쓰지 않습니다(날짜 · 시간 · 인원 · 금액 · 횟수). ${FIX}`,

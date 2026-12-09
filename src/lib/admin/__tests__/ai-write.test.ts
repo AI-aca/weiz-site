@@ -17,8 +17,10 @@ import {
   failText,
   hitLine,
   inputLines,
+  leftLine,
   leftoverHits,
   ownerHint,
+  plainWhy,
   readAiOutput,
   readResponse,
   runIdsText,
@@ -78,6 +80,25 @@ test('요청: 메모 · 한 줄 설명 · 고칠 점은 가린 뒤 보낸다(전
   assert.equal(masked, 2);
   assert.ok(names.includes('가짜민준'));
   assert.equal('again_reason' in request, false, '빈 고칠 점은 보내지 않음');
+  assert.equal(request.screen_masked, 2, '화면이 먼저 가린 수를 서버에 알림(ai_runs.masked_count)');
+});
+
+test('요청: 가린 곳이 없으면 screen_masked 를 보내지 않는다', () => {
+  const { request, masked } = buildRequest({ template: 'class_open', center_id: 'songdo', post_id: null, templateData: CLASSES, memo: '[가짜] 메모' });
+  assert.equal(masked, 0);
+  assert.equal('screen_masked' in request, false);
+});
+
+test('걸린 곳 이유: 화면 글에 "원칙 1:" 같은 내부 용어를 넣지 않는다(새 응답 · 옛 응답 · 옛 기록)', () => {
+  assert.equal(plainWhy('원칙 1: AI 문장에는 요일 · 때를 쓰지 않습니다.'), 'AI 문장에는 요일 · 때를 쓰지 않습니다.');
+  assert.equal(plainWhy('원칙 12 ： 가짜 이유'), '가짜 이유');
+  assert.equal(plainWhy('AI 문장에는 숫자를 쓰지 않습니다.'), 'AI 문장에는 숫자를 쓰지 않습니다.');
+  const old = { rule: 'day_time', field: 'body' as const, sentence: '가짜 문장', match: '토요일', why: '원칙 1: AI 문장에는 요일 · 때를 쓰지 않습니다.' };
+  assert.ok(!hitLine(old).includes('원칙'), hitLine(old));
+  assert.ok(!leftLine({ rule: 'day_time', field: 'body', sentence: '가짜 문장', match: '토요일', label: '본문 · 요일 · 때: "토요일" — 원칙 1: AI 문장에는 요일 · 때를 쓰지 않습니다.' }).includes('원칙'));
+  const r = readResponse({ ...OK, body: '가짜 안내입니다. 토요일 오전에 시작합니다.' });
+  assert.equal(r.kind, 'rejected');
+  for (const x of r.kind === 'rejected' ? r.hits : []) assert.ok(!hitLine(x).includes('원칙'), hitLine(x));
 });
 
 test('요청: 메모 1,000자 · 고칠 점 100자에서 자른다', () => {
@@ -205,6 +226,18 @@ test('원본 기록(post_sources): 가린 입력 · 메모 · AI 문장 · 기�
   assert.equal(readAiOutput({ title: 1 }), null);
   assert.deepEqual(inputLines(row.input), [{ label: 'AI 에 보낸 반 자료', value: '수학 · [가짜] 사고력 문제 풀이\n과학' }]);
   assert.equal(inputLines({ 아무: 1 }), null);
+});
+
+test('원본 기록: 새로 고침으로 메모를 잃으면 memo_lost 를 남기고 확인 화면이 다시 읽는다(없으면 칸 없음)', () => {
+  const { request } = buildRequest({ template: 'class_open', center_id: 'songdo', post_id: null, templateData: CLASSES, memo: '' });
+  const used: AiUsed = { run_id: 12, run_ids: [12], title: 't', summary: 's', body: 'b', passed: true, hits: [] };
+  const lost = sourcesRow(501, request, { ...used, memo_lost: true });
+  assert.equal(lost.memo, null);
+  assert.equal((lost.ai_output as { memo_lost?: boolean }).memo_lost, true);
+  assert.equal(readAiOutput(lost.ai_output)?.memo_lost, true);
+  const kept = sourcesRow(501, request, used);
+  assert.equal('memo_lost' in (kept.ai_output as object), false);
+  assert.equal(readAiOutput(kept.ai_output)?.memo_lost, undefined);
 });
 
 // ── 걸린 문장 남음 검사(ai-sources.ts leftoverHits, 총괄 결정 2026-12-08) ──

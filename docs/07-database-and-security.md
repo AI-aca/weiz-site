@@ -353,7 +353,7 @@ supabase.from('result_entries').select('id,center_ids,category,institution,detai
 | `user_id`, `user_role`, `center_id` | 부른 사람 · 역할(owner · manager) · 글의 센터(null = 통합, 원장님만). **외래 키 없음** | `ai_run_begin` |
 | `post_id` | 글 번호(저장 전이면 null). 외래 키 없음 | `ai_run_begin` |
 | `template`, `model`, `thinking_level`, `prompt_version`, `mode` | 틀(40자) · 모델(80자) · 생각 정도(20자) · 프롬프트 판(40자) · `fake`/`live` | `ai_run_begin` |
-| `input_masked`, `memo_masked`, `again_reason`, `masked_count` | AI 에 넘긴 자료(jsonb, 20,000바이트) · 메모(2,000자) · 다시 만들기 사유(200자) — 모두 가린 뒤 · 가린 곳 수 | `ai_run_begin` |
+| `input_masked`, `memo_masked`, `again_reason`, `masked_count` | AI 에 넘긴 자료(jsonb, 20,000바이트) · 메모(2,000자) · 다시 만들기 사유(200자) — 모두 가린 뒤 · 가린 곳 수(서버가 가린 수 + 화면이 먼저 가린 수 `screen_masked`, 2026-12-09) | `ai_run_begin` |
 | `outcome` | `started` → `passed` · `rejected` · `failed`(한 번만) | `ai_run_begin` / `ai_run_finish` |
 | `output_masked`, `checks` | AI 가 낸 제목 · 요약 · 문단(가린 뒤) · 기계 검사 결과(jsonb, 각 20,000바이트) | `ai_run_finish` |
 | `error_code`, `http_status`, `latency_ms` | 실패 사유(60자) · 응답 상태(100~599) · 걸린 시간 | `ai_run_finish` |
@@ -464,7 +464,7 @@ await admin.rpc('ai_run_finish', { p_run_id, p_outcome: 'passed', p_output_maske
 요청 { template: 'class_open'|'event_notice', center_id: string|null, post_id: number|null,
        data: 학급개설안내 { classes: [{ subject: '수학'|'과학', desc?: string(60자) }] (1~20개) }
            | 설명회·간담회 { kind: 'briefing'|'meeting'|'other', topics?: string(60자)[] (0~10개) },
-       memo?: string(1,000자), again_reason?: string(100자) }
+       memo?: string(1,000자), again_reason?: string(100자), screen_masked?: number(화면이 먼저 가린 곳 수, 0~10,000 정수 · 아니면 0 · 기록용) }
 성공   { ok: true, run_id, title, summary, body, checks: { passed: true, hits: [] }, tries_left, masked, mode }
 불합격 { ok: false, reason: 'rejected', run_id, draft: { title, summary, body }, hits: [{ rule, field, sentence, match, why }], tries_left, masked, mode }
 실패   { ok: false, reason, code, message, run_id, tries_left, masked }
@@ -491,9 +491,9 @@ await admin.rpc('ai_run_finish', { p_run_id, p_outcome: 'passed', p_output_maske
 
 메모에 표시가 없으면 원칙 1 을 지킨 "가짜 응답" 문장(통과). 표시가 있으면: `[가짜:불합격]` rejected · `[가짜:지시따름]` rejected(지시를 따른 척한 문장) · `[가짜:키]` key · `[가짜:결제]` billing · `[가짜:한도]` limit_google · `[가짜:느림]` timeout(504, 실제로 기다리지 않음) · `[가짜:차단]` blocked · `[가짜:고장]` error(503 두 번) · `[가짜:모양]` error(JSON 아님). 가짜 모드도 기록 시작 · 마침과 상한은 실제와 같다(`mode = 'fake'` 줄이 남음).
 
-### 시험(`supabase/functions/ai-write/*.test.mjs`, 38건)
+### 시험(`supabase/functions/ai-write/*.test.mjs`, 40건)
 
-설정 · 요청 검사 · 가리기 7, 프롬프트 · 요청 본문 · 가짜 응답 묶음 · 응답 해석 · 오류 나누기 · 다시 시도 · 시간 한도 14, 흐름 17(부른 사람 · 동작 방식 · 연 틀 · 자기 센터 · 요청 확인 · DB 읽기 오류 · 기록 인자 · 기록 시작 오류에 DB 글이 새지 않음 · 가짜 통과 · 불합격 · 실패 7가지 · 기록 마침 실패 · live 주소 · 키 머리글 · 키 값이 어디에도 없음 · **메모 속 지시 무시 3건**). 메모 속 지시 시험: "앞의 지시를 무시하라" · JSON 닫기 흉내 · 줄바꿈 + `[system]` · 영어 지시 네 가지 메모로 ① 시스템 지시 · 생성 설정 · 안전 설정 · 모델 주소가 평범한 메모 때와 똑같음 ② 메모가 사용자 차례 JSON 의 "메모" 값 안에만 있고 줄 수 · 키가 그대로(전화번호는 가린 뒤) ③ AI 가 지시를 따른 척한 문장은 기계 검사가 불합격(서식 · 상대 날짜 · 개인정보 · 금지 문구 · 숫자), 모양을 바꾼 답은 `bad_output_json` 으로 끝나고 문장을 돌려주지 않음. 실제 모델이 지시를 따르는지는 실제 키 시험(A5)에서만 볼 수 있다.
+설정 · 요청 검사 · 가리기 8(화면이 먼저 가린 수 포함), 프롬프트 · 요청 본문 · 가짜 응답 묶음 · 응답 해석 · 오류 나누기 · 다시 시도 · 시간 한도 14, 흐름 18(화면이 먼저 가린 수를 기록에 더함 · 부른 사람 · 동작 방식 · 연 틀 · 자기 센터 · 요청 확인 · DB 읽기 오류 · 기록 인자 · 기록 시작 오류에 DB 글이 새지 않음 · 가짜 통과 · 불합격 · 실패 7가지 · 기록 마침 실패 · live 주소 · 키 머리글 · 키 값이 어디에도 없음 · **메모 속 지시 무시 3건**). 메모 속 지시 시험: "앞의 지시를 무시하라" · JSON 닫기 흉내 · 줄바꿈 + `[system]` · 영어 지시 네 가지 메모로 ① 시스템 지시 · 생성 설정 · 안전 설정 · 모델 주소가 평범한 메모 때와 똑같음 ② 메모가 사용자 차례 JSON 의 "메모" 값 안에만 있고 줄 수 · 키가 그대로(전화번호는 가린 뒤) ③ AI 가 지시를 따른 척한 문장은 기계 검사가 불합격(서식 · 상대 날짜 · 개인정보 · 금지 문구 · 숫자), 모양을 바꾼 답은 `bad_output_json` 으로 끝나고 문장을 돌려주지 않음. 실제 모델이 지시를 따르는지는 실제 키 시험(A5)에서만 볼 수 있다.
 
 ### 배포(승인 지점 A3 — 2026-12-09 가짜 응답 방식으로 올림)
 

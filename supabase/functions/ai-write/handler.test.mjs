@@ -170,6 +170,16 @@ test('기록 시작: 인자 이름 · 값(docs/07 약속), 가린 메모 · 자�
   assert.ok(!('names' in r.body));
 });
 
+test('기록 시작: 화면이 먼저 가린 수(screen_masked)를 더해 masked_count 에 남긴다(2026-12-09 운영 시험 뒤)', async () => {
+  const w = world();
+  const r = await call(w, body({ memo: '[가짜] 학부모 문의 [전화번호]', screen_masked: 1 }));
+  assert.equal(r.body.ok, true);
+  assert.equal(w.begins[0].p_masked_count, 1);
+  assert.equal(r.body.masked, 1);
+  const bad = await call(world(), body({ memo: '[가짜] 메모', screen_masked: 'x' }));
+  assert.equal(bad.body.ok, true);
+});
+
 test('기록 시작 오류: 정해진 reason 만, DB 글(DETAIL 의 메모)은 응답 · 서버 기록에 없다', async () => {
   const cases = [
     [{ code: 'P0001', message: 'ai_off', details: '꺼짐' }, 'off', 'ai_off', null],

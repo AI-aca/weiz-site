@@ -8,6 +8,9 @@
  *   data          학급개설안내 { classes: [{ subject, desc }] } / 설명회 · 간담회 { kind, topics[] }
  *   memo          메모(1,000자까지, 빈 글 허용)
  *   again_reason  [다시 만들기] 때 고치고 싶은 점(100자까지, 선택)
+ *   screen_masked 화면이 보내기 전에 먼저 가린 곳 수(선택, 0~10,000 정수 · 그 밖의 값은 0 으로 보고 실패시키지 않는다).
+ *                 화면이 가린 글은 서버가 다시 셀 것이 없으므로 이 수를 더해 ai_runs.masked_count 에 남긴다(2026-12-09 운영 시험 뒤).
+ *                 화면이 보낸 수라 기록용일 뿐 검사 · 차단에는 쓰지 않는다.
  *
  * AI 에게 사실 값을 주지 않는다(계획서 1-B 4): 반 이름 · 학년 · 요일 · 시간 · 개강일 · 일시 · 장소 · 대상 · 정원은
  * 요청에 들어 있어도 읽지 않고 버린다. 과목 · 한 줄 설명(학급개설안내), 종류 · 다루는 내용(설명회 · 간담회)만 남긴다.
@@ -48,6 +51,8 @@ export interface AiRequest {
   data: AiData;
   memo: string;
   again_reason: string | null;
+  /** 화면이 먼저 가린 곳 수(기록용) */
+  screen_masked: number;
 }
 
 /** 요청 검사 실패 코드 → 운영실 문구 */
@@ -82,6 +87,10 @@ const cleanLength = (s: string) => [...maskInput(s).text].length;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const CENTER_RE = /^[a-z0-9_-]{1,40}$/;
+/** 화면이 먼저 가린 곳 수 상한 — 넘거나 정수가 아니면 0(기록용 값이라 요청을 실패시키지 않는다) */
+export const SCREEN_MASKED_MAX = 10000;
+const screenMasked = (v: unknown): number =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= SCREEN_MASKED_MAX ? v : 0;
 
 /** 요청 본문 검사. 모르는 칸은 버린다. */
 export function parseRequest(body: unknown): ParseResult {
@@ -114,6 +123,8 @@ export function parseRequest(body: unknown): ParseResult {
     again_reason = body.again_reason.trim() === '' ? null : body.again_reason;
   }
 
+  const screen_masked = screenMasked(body.screen_masked);
+
   const data = body.data;
   if (!isRecord(data)) return fail('bad_data');
 
@@ -131,7 +142,7 @@ export function parseRequest(body: unknown): ParseResult {
       // 반 이름 · 학년 · 요일 · 시간 · 개강일은 읽지 않는다(계획서 1-B 4)
       classes.push({ subject: c.subject as Subject, desc });
     }
-    return { ok: true, value: { template, center_id, post_id, data: { classes }, memo: memoRaw, again_reason } };
+    return { ok: true, value: { template, center_id, post_id, data: { classes }, memo: memoRaw, again_reason, screen_masked } };
   }
 
   // event_notice: 일시 · 장소 · 대상 · 정원은 읽지 않는다
@@ -147,7 +158,7 @@ export function parseRequest(body: unknown): ParseResult {
   }
   return {
     ok: true,
-    value: { template: 'event_notice', center_id, post_id, data: { kind: data.kind as EventKind, topics }, memo: memoRaw, again_reason },
+    value: { template: 'event_notice', center_id, post_id, data: { kind: data.kind as EventKind, topics }, memo: memoRaw, again_reason, screen_masked },
   };
 }
 
@@ -162,7 +173,7 @@ export interface MaskedRequest {
   data: MaskedData;
   memo: string;
   again: string | null;
-  /** 가린 곳 수(응답 · 기록 masked_count) */
+  /** 가린 곳 수(응답 · 기록 masked_count) — 서버가 가린 수 + 화면이 먼저 가린 수(screen_masked) */
   masked: number;
   /** 찾은 사람 이름 후보 — 출력 검사(knownNames)에만 쓰고 기록 · 응답에 넣지 않는다(W1 약속) */
   names: string[];
@@ -194,5 +205,5 @@ export function maskRequest(req: AiRequest, centerName: string): MaskedRequest {
     data = { template: 'event_notice', center: centerName, kind: req.data.kind, topics: req.data.topics.map(mask).filter(Boolean) };
   }
   const again = req.again_reason === null ? null : mask(req.again_reason) || null;
-  return { data, memo: memo.text.trim(), again, masked, names: [...names] };
+  return { data, memo: memo.text.trim(), again, masked: masked + req.screen_masked, names: [...names] };
 }
