@@ -4,7 +4,7 @@
 글 표만: `supabase/posts.sql` (schema.sql 12절과 같은 내용. **확인 흐름 적용 뒤에는 다시 실행하지 않는다** — 방문자 칸 제한이 풀린다)
 확인 흐름 1단계: `supabase/review-flow.sql` (schema.sql 13절과 같은 내용, 운영 DB 적용됨 2026-12-06) · 시험 `supabase/tests/review-flow-test.sql`
 합격 실적 학생별 줄(9단계, **운영 DB 2026-12-08 적용**): `supabase/result-entries.sql` · 시험 `supabase/tests/result-entries-test.sql` (아래 "합격 실적 학생별 줄" 절)
-AI 글쓰기 기록 · 상한(7단계, **운영 DB 2026-12-08 적용**): `supabase/ai-write.sql` · 시험 `supabase/tests/ai-write-test.sql` (아래 "AI 글쓰기 기록 · 상한" 절). 서버 함수 `supabase/functions/ai-write`(**미배포**, 아래 "AI 글쓰기 서버 함수 ai-write" 절)
+AI 글쓰기 기록 · 상한(7단계, **운영 DB 2026-12-08 적용**): `supabase/ai-write.sql` · 시험 `supabase/tests/ai-write-test.sql` (아래 "AI 글쓰기 기록 · 상한" 절). 서버 함수 `supabase/functions/ai-write`(**2026-12-09 가짜 응답 방식으로 올림**, 아래 "AI 글쓰기 서버 함수 ai-write" 절)
 개발용 샘플: `supabase/seed-sample.sql` (**운영 DB에 넣지 말 것**)
 
 ## 테이블
@@ -428,9 +428,9 @@ await admin.rpc('ai_run_finish', { p_run_id, p_outcome: 'passed', p_output_maske
 
 꺼짐 · 숫자 없음(`ai_off`), 상한 표 제약(숫자 없이 켜기 · 음수 · 0번 · 둘째 줄 · 지우기 · TRUNCATE), 상한 네 가지(글 · 사람 · 센터 · 전체, 어제 줄은 세지 않음, 걸리면 줄 안 생김, 원장님이 늘린 뒤 다시), 계정 불일치(다른 센터 · 역할 거짓 · 없는 계정 · 운영실 센터 없음), 잠금, 기록 마침(한 번만 · 결과 값 · 없는 번호 · 범위 밖 값), 지우지 않음(소유자 · service_role 지우기 · TRUNCATE · 마친 줄 고치기 · 결과 칸 밖 고치기 · 결과로 바로 넣기), 역할별(방문자 · 송도 운영실 · 청라 운영실 · 원장님) 읽기 · 넣기 · 고치기 · 지우기 · 함수 실행, 권한 목록, 오류 문구에 기록 내용이 새는지. 시험 상한 숫자(사람 3 · 센터 4 · 전체 5 · 글 2)는 시험용 값이고 거래 안에서만 넣었다. 시험 자료는 모두 지어낸 `[가짜]` 값.
 
-## AI 글쓰기 서버 함수 ai-write — 글 자동화 7단계 W3 · **미배포**
+## AI 글쓰기 서버 함수 ai-write — 글 자동화 7단계 W3 · **2026-12-09 가짜 응답 방식으로 올림**
 
-`supabase/functions/ai-write/`. **배포하지 않았다**(승인 지점 A3). 비밀 값도 넣지 않았다. 관리자 글쓰기 화면이 `supabase.functions.invoke('ai-write', { body })` 로 부르면(로그인한 사용자 토큰), 문장(제목 · 요약 · 본문)만 돌려준다. **함수는 글(posts)을 저장하지 않는다** — 저장 · 확인 요청은 지금처럼 화면이 부른 사람 토큰으로 한다.
+`supabase/functions/ai-write/`. **2026-12-09 운영 프로젝트에 가짜 응답 방식(`AI_WRITE_MODE=fake`)으로 올렸다**(승인 지점 A3, 아래 "배포" 절). `GEMINI_API_KEY` 는 넣지 않았고 실제 AI 는 부르지 않는다. 관리자 글쓰기 화면이 `supabase.functions.invoke('ai-write', { body })` 로 부르면(로그인한 사용자 토큰), 문장(제목 · 요약 · 본문)만 돌려준다. **함수는 글(posts)을 저장하지 않는다** — 저장 · 확인 요청은 지금처럼 화면이 부른 사람 토큰으로 한다.
 
 | 파일 | 하는 일 |
 |---|---|
@@ -495,15 +495,21 @@ await admin.rpc('ai_run_finish', { p_run_id, p_outcome: 'passed', p_output_maske
 
 설정 · 요청 검사 · 가리기 7, 프롬프트 · 요청 본문 · 가짜 응답 묶음 · 응답 해석 · 오류 나누기 · 다시 시도 · 시간 한도 14, 흐름 17(부른 사람 · 동작 방식 · 연 틀 · 자기 센터 · 요청 확인 · DB 읽기 오류 · 기록 인자 · 기록 시작 오류에 DB 글이 새지 않음 · 가짜 통과 · 불합격 · 실패 7가지 · 기록 마침 실패 · live 주소 · 키 머리글 · 키 값이 어디에도 없음 · **메모 속 지시 무시 3건**). 메모 속 지시 시험: "앞의 지시를 무시하라" · JSON 닫기 흉내 · 줄바꿈 + `[system]` · 영어 지시 네 가지 메모로 ① 시스템 지시 · 생성 설정 · 안전 설정 · 모델 주소가 평범한 메모 때와 똑같음 ② 메모가 사용자 차례 JSON 의 "메모" 값 안에만 있고 줄 수 · 키가 그대로(전화번호는 가린 뒤) ③ AI 가 지시를 따른 척한 문장은 기계 검사가 불합격(서식 · 상대 날짜 · 개인정보 · 금지 문구 · 숫자), 모양을 바꾼 답은 `bad_output_json` 으로 끝나고 문장을 돌려주지 않음. 실제 모델이 지시를 따르는지는 실제 키 시험(A5)에서만 볼 수 있다.
 
-### 배포(승인 지점 A3 — 아직 하지 않음)
+### 배포(승인 지점 A3 — 2026-12-09 가짜 응답 방식으로 올림)
 
 ```
-npx --no-install supabase functions deploy ai-write --project-ref <ref> --use-api      # verify_jwt 켠 채로
-npx --no-install supabase secrets set AI_WRITE_MODE=fake --project-ref <ref>           # 키 아님
+npx --no-install supabase secrets set AI_WRITE_MODE=fake --project-ref <ref> --yes                # 키 아님
+npx --no-install supabase functions deploy ai-write --project-ref <ref> --use-api --yes           # verify_jwt 켠 채로
 ```
+
+- 2026-12-09 위 두 명령으로 올렸다(CLI 3.5.0, Docker 없이 API 배포). 에이전트 실행에서는 CLI 가 `--yes` 없이 바꾸지 않는다. 올라간 파일: `ai-write` 9개 중 시험 파일을 뺀 `index · handler · request · config · prompt · gemini · errors · fake` 와 `_shared` 의 `ai-guard · text-guard · privacy-patterns · content-rules · prompt-marker`. 함수 상태 ACTIVE, `verify_jwt` true, 첫 요청에 함수가 떴다(로그 "booted").
+- 그때 비밀 값: Supabase 자동 값 7개(`SUPABASE_URL` · `SUPABASE_ANON_KEY` · `SUPABASE_SERVICE_ROLE_KEY` · `SUPABASE_DB_URL` · `SUPABASE_JWKS` · `SUPABASE_PUBLISHABLE_KEYS` · `SUPABASE_SECRET_KEYS`) + `AI_WRITE_MODE`. `GEMINI_API_KEY` · `AI_WRITE_TEMPLATES` · `AI_WRITE_THINKING_LEVEL` · `ADMIN_ALLOWED_ORIGINS` 는 넣지 않았다 → 학급개설안내만 열림, 생각 정도 high, **모든 출처 허용**(`Access-Control-Allow-Origin: *` — 토큰 · 관리자 확인은 그대로. 도메인이 정해지면 `ADMIN_ALLOWED_ORIGINS` 를 넣는다).
+- 로그인 없이 확인(공개 publishable 키만): Authorization 없음 → 게이트웨이 401 `{"code":"UNAUTHORIZED_NO_AUTH_HEADER","message":"Missing authorization header"}` / apikey 만 → 함수 401 `reason auth · code no_token` / publishable 키를 Bearer 로 → 함수 401 `reason auth · code bad_token` / OPTIONS → 204, `Access-Control-Allow-Origin: *` · `Allow-Methods: POST, OPTIONS` / GET → 405 `reason input · code method`. 화면(`src/lib/admin/ai-write.ts` readResponse)은 401 이면 본문 모양과 상관없이 `auth`(로그인 만료)로 읽는다. 응답 · 함수 로그에 키 값 · 프롬프트 표시 글자 · DB 오류 문구 없음(게이트웨이 요청 기록에는 Supabase 가 남기는 공개 키 앞부분 칸이 있다). 확인 뒤 `ai_runs` 0줄(거절된 요청은 기록을 만들지 않음), `ai_limits` `1 · null · null · null · 3 · false` 그대로.
+- **`ai_limits` 가 꺼져 있는 동안은 로그인한 관리자가 불러도 `ai_off` → reason `off`**("지금은 AI 문장 만들기를 쓸 수 없습니다")이고 기록도 생기지 않는다. 가짜 응답으로 통과 · 걸림 화면을 보려면 원장님이 SQL Editor 에서 숫자 셋을 넣고 켠다(가짜 호출도 `mode = 'fake'` 줄로 `ai_runs` 에 영구히 남는다).
+- 내리기: 바로 끄기 = `npx --no-install supabase secrets set AI_WRITE_MODE=off --project-ref <ref> --yes`(다시 배포 없이 reason `off`) 또는 `ai_limits.enabled = false`. 함수 지우기 = `npx --no-install supabase functions delete ai-write --project-ref <ref> --yes`(화면은 404 를 `off` 로 읽는다). 기록 `ai_runs` 는 어느 쪽이든 남는다.
 
 - 비밀 값 이름: `AI_WRITE_MODE`(필수, 기본 off) · `GEMINI_API_KEY`(live 때, 원장님이 대시보드에서 직접) · `AI_WRITE_TEMPLATES`(선택) · `AI_WRITE_THINKING_LEVEL`(선택) · `ADMIN_ALLOWED_ORIGINS`(선택, invite-admin 과 같은 값). `SUPABASE_URL` · `SUPABASE_ANON_KEY` · `SUPABASE_SERVICE_ROLE_KEY` 는 Supabase 가 넣는다.
-- 미확인: API 배포(`--use-api`)가 `../_shared` 를 함께 올리는지(Supabase 문서는 `_shared` 폴더를 권함 — 배포 출력의 파일 목록으로 확인), `npm:@supabase/supabase-js@2.119.2` 가 Edge 런타임에서 받아지는지(invite-admin 이 같은 지정으로 배포돼 동작 중).
+- 확인됨(2026-12-09): `--use-api` 가 `../_shared` 를 함께 올림(배포 출력 파일 목록), `npm:@supabase/supabase-js@2.119.2` 를 받아 함수가 뜸. 미확인: 로그인한 관리자 요청(가짜 통과 · 걸림 · 자기 센터 거절)은 원장님이 관리자 화면에서 직접 확인한다.
 
 ## 로컬 검증 결과 (PostgreSQL 16, Supabase auth 흉내)
 
