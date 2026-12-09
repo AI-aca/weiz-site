@@ -12,6 +12,7 @@
  * - 원장님에게만 더 보이는 줄(결제 · 기록 번호)
  * - 원장님 확인 화면의 "AI 가 쓴 문장"(지금 글과 같음 / 고침)
  * - 걸린 초안 남음 검사: [직접 고쳐 쓰기] 그대로면 확인 요청(운영실) · 공개(원장님 새 글 · 확인 화면 · 글 목록 편집기) 막음, 띄어쓰기만 바꿔도 막음, 고치면 통과
+ * - 재확인 구멍: 보이지 않는 글자 1자 끼우기 · 다른 칸으로 옮기기 · 저장 전 새로 고침(운영실 · 원장님)도 막음
  * - HTTP 401 은 본문 모양과 관계없이 로그인 만료(게이트웨이 Invalid JWT)
  * 화면마다 axe · 가로 스크롤 · 44px · 16px(checkScreen), 360px 고정 줄(checkBar). 캡처 reports/write/ai-*.png (360 · 390)
  *
@@ -386,6 +387,123 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
     await page.locator('[data-write-step="preview"]').waitFor();
     await toRequestStep(page);
+    await page.locator('[data-post-actions] [data-action="publish"]').click();
+    assert.equal(await errorNow(page), LEFT_BLOCKED('공개'));
+    assert.deepEqual(writes(log), [], '막았는데 저장함');
+    await backToPreview(page);
+    await previewBody(page).fill('가짜 안내입니다. 주말 오전에 시작합니다.');
+    await toRequestStep(page);
+    await request(page, '공개');
+    const done = writes(log).map((l) => `${l.method} ${l.table}${l.body?.status ? ` ${l.body.status}` : ''}`);
+    assert.ok(done.includes('POST posts published'), done.join(', '));
+    assert.equal(done.at(-1), 'POST post_sources');
+  });
+
+  // 재확인 구멍 1 · 2 · 3(2026-12-08): 보이지 않는 글자 끼우기 · 저장 전 새로 고침 · 다른 칸으로 옮기기
+  const toFixed = async (page, owner = false) => {
+    if (owner) await ownerToMake(page, base);
+    else await toMake(page, base);
+    await makeBtn(page).click();
+    await page.locator('[data-ai-result="rejected"]').waitFor();
+    await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+  };
+  const leftCount = (page) => page.locator('[data-check-kind="ai-left"]').getAttribute('data-ai-left-count');
+
+  await scenario('걸린 초안 남음 360px: 걸린 문장에 보이지 않는 글자 1자(U+034F · U+3164 · U+FE0F · U+2800)를 끼워도 확인 요청 막음', async () => {
+    const page = await newPage(360, { height: HEIGHT });
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => REJECTED(1, 2) } });
+    await toFixed(page);
+    for (const code of [0x034f, 0x3164, 0xfe0f, 0x2800]) {
+      const ch = String.fromCharCode(code);
+      await previewBody(page).fill(REJ_BODY.replace('토요일', `토${ch}요일`));
+      await toRequestStep(page);
+      assert.equal(await leftCount(page), '1', `U+${code.toString(16)}`);
+      await page.locator('[data-post-actions] [data-action="request"]').click();
+      assert.equal(await errorNow(page), LEFT_BLOCKED('확인 요청'));
+      await backToPreview(page);
+    }
+    assert.deepEqual(writes(log), [], '막았는데 저장함');
+  });
+
+  await scenario('걸린 초안 남음 360px: 걸린 문장을 다른 칸(본문 → 제목 · 요약)으로 옮겨도 막음 → 옮긴 문장을 고치면 요청', async () => {
+    const page = await newPage(360, { height: HEIGHT });
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => REJECTED(1, 2) } });
+    await toFixed(page);
+    const title = page.locator('[data-write-step="preview"] [data-field="title"]');
+    // 걸린 문장(REJ_BODY) 전체를 제목 끝으로 옮기고 본문은 새로 씀
+    await title.fill(`가짜 여름 특강 안내 ${REJ_BODY}`);
+    await previewBody(page).fill('가짜 새 본문입니다.');
+    await toRequestStep(page);
+    assert.equal(await leftCount(page), '1', '본문 → 제목');
+    await page.locator('[data-post-actions] [data-action="request"]').click();
+    assert.equal(await errorNow(page), LEFT_BLOCKED('확인 요청'));
+    await backToPreview(page);
+    await title.fill('가짜 여름 특강 안내');
+    await page.locator('[data-write-step="preview"] [data-field="summary"]').fill(REJ_BODY);
+    await toRequestStep(page);
+    assert.equal(await leftCount(page), '1', '본문 → 요약');
+    await page.locator('[data-post-actions] [data-action="request"]').click();
+    assert.equal(await errorNow(page), LEFT_BLOCKED('확인 요청'));
+    assert.deepEqual(writes(log), [], '막았는데 저장함');
+    await backToPreview(page);
+    await page.locator('[data-write-step="preview"] [data-field="summary"]').fill('가짜 안내입니다. 주말 오전에 시작합니다.');
+    await toRequestStep(page);
+    assert.equal(await leftCount(page), '0');
+    await request(page);
+  });
+
+  /** 저장 전 새로 고침: 자동 보관(0.6초) 뒤 다시 열고 확인 요청 걸음까지 */
+  const reloadToRequest = async (page) => {
+    await page.waitForTimeout(900);
+    await page.reload();
+    await page.locator('[data-write-step="preview"], [data-write-step="request"]').first().waitFor();
+    if (await page.locator('[data-write-step="preview"]').count()) await toRequestStep(page);
+    else await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor();
+  };
+
+  for (const width of WIDTHS) {
+    await scenario(`걸린 초안 남음 ${width}px 운영실: 저장 전 새로 고침 뒤에도 막음 → 고치면 임시저장 → 원본 기록(걸린 곳 · 메모 없음) → 확인 요청`, async () => {
+      const page = await newPage(width, { height: HEIGHT });
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => REJECTED(1, 2) } });
+      await toMake(page, base);
+      await page.getByLabel('더 전할 말(선택)').fill(MEMO);
+      await makeBtn(page).click();
+      await page.locator('[data-ai-result="rejected"]').waitFor();
+      await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      await toRequestStep(page);
+      await reloadToRequest(page);
+      const stored = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('weiz.admin.draft')).map((k) => localStorage.getItem(k)).join('\n'));
+      assert.ok(stored.includes('"hits"'), '보관본에 걸린 곳이 없음');
+      assert.ok(!stored.includes('여름 특강 반을') && !stored.includes('[전화번호]'), '메모가 기기 보관본에 들어감');
+      assert.equal(await leftCount(page), '1');
+      await page.locator('[data-post-actions] [data-action="request"]').click();
+      assert.equal(await errorNow(page), LEFT_BLOCKED('확인 요청'));
+      assert.deepEqual(writes(log), [], '막았는데 저장함');
+      await checkScreen(page, `새로 고침 뒤 막음 ${width}`, width);
+      await shot(page, `ai-left-reload-blocked-${width}.png`);
+      await backToPreview(page);
+      await previewBody(page).fill('가짜 안내입니다. 주말 오전에 시작합니다.');
+      await toRequestStep(page);
+      await request(page);
+      assert.deepEqual(writes(log).map((l) => `${l.method} ${l.table}${l.body?.status ? ` ${l.body.status}` : ''}`), ['POST posts draft', 'POST post_sources', 'PATCH posts pending']);
+      const src = writes(log).find((l) => l.table === 'post_sources').body;
+      assert.equal(src.ai_output.passed, false);
+      assert.equal(src.ai_output.body, REJ_BODY);
+      assert.equal(src.ai_output.hits.length, 1);
+      assert.deepEqual(src.input, { template: 'class_open', data: { classes: [{ subject: '수학', desc: '' }] } }, '주요 정보로 다시 만든 보낸 자료');
+      assert.equal(src.memo, null, '새로 고침 뒤 메모는 없음(기기에 보관하지 않음)');
+    });
+  }
+
+  await scenario('걸린 초안 남음 360px 원장님: 저장 전 새로 고침 뒤에도 새 글 [공개] 막음 → 고치면 공개 · 원본 기록', async () => {
+    const page = await newPage(360, { height: HEIGHT });
+    const log = await mock(page, ref, { admin: OWNER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => REJECTED(1, 2) } });
+    await toFixed(page, true);
+    await toRequestStep(page);
+    await reloadToRequest(page);
+    assert.equal(await leftCount(page), '1');
     await page.locator('[data-post-actions] [data-action="publish"]').click();
     assert.equal(await errorNow(page), LEFT_BLOCKED('공개'));
     assert.deepEqual(writes(log), [], '막았는데 저장함');

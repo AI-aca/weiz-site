@@ -269,3 +269,33 @@ test('남음 검사: 통과한 문장 · 직접 쓴 글 · 다른 칸은 보지 
   const odd: AiUsed = { ...used, hits: [{ rule: 'digit', field: 'memo', sentence: '3', match: '3', label: '' }] };
   assert.deepEqual(leftoverHits(odd, now), [], '모르는 칸');
 });
+
+test('남음 검사: 보이지 않는 글자 1자(결합 표시 · 한글 채움 · 이모지 표시 · 점자 빈칸) · 기호를 끼워도 빠져나갈 수 없다(허용 글자만 남김)', () => {
+  const used = badUsed();
+  const now = { title: used.title, summary: used.summary, body: used.body };
+  for (const code of [0x034f, 0x3164, 0xfe0f, 0x2800, 0x115f, 0x1160, 0xffa0, 0x200b, 0x2060, 0xfeff, 0x180e, 0x00ad, 0x7e]) {
+    const ch = String.fromCharCode(code);
+    const body = BAD_BODY.replace('토요일', `토${ch}요일`);
+    assert.notEqual(body, BAD_BODY);
+    assert.ok(leftoverHits(used, { ...now, body }).length >= 1, `U+${code.toString(16).toUpperCase().padStart(4, '0')}`);
+  }
+  assert.equal(squash(`가${String.fromCharCode(0x3164)}나${String.fromCharCode(0x034f)}다`), '가나다');
+});
+
+test('남음 검사: 전각 숫자 · 영문(NFKC)도 같은 글자로 본다', () => {
+  const sentence = '가짜 3월 개강 안내 AB';
+  const used: AiUsed = { run_id: 1, run_ids: [1], title: sentence, summary: '', body: '가짜 본문입니다.', passed: false, hits: [{ rule: 'digit', field: 'title', sentence, match: '3', label: '제목 · 숫자: "3"' }] };
+  const wide = `가짜 ${String.fromCharCode(0xff13)}월 개강 안내 ${String.fromCharCode(0xff21)}${String.fromCharCode(0xff22)}`;
+  assert.equal(leftoverHits(used, { title: wide, summary: '', body: '가짜 본문입니다.' }).length, 1);
+  assert.equal(leftoverHits(used, { title: '가짜 새 학기 개강 안내 AB', summary: '', body: '가짜 본문입니다.' }).length, 0, '숫자를 낱말로 고침');
+});
+
+test('남음 검사: 걸린 문장을 다른 칸(제목 · 요약 · 본문 사이)으로 옮겨도 남음, 칸 전체 걸림도 다른 칸에서 찾는다', () => {
+  const used = badUsed();
+  const moved = { title: `${used.title} 토요일 오전에 시작합니다.`, summary: used.summary, body: '가짜 안내 문장입니다.\n\n가짜 이어지는 문단입니다.' };
+  assert.ok(leftoverHits(used, moved).length >= 1, '본문 → 제목');
+  assert.ok(leftoverHits(used, { title: used.title, summary: '가짜 안내 문장입니다. 토요일 오전에 시작합니다.', body: '가짜 이어지는 문단입니다.' }).length >= 1, '본문 → 요약');
+  const whole: AiUsed = { ...used, hits: [{ rule: 'length', field: 'summary', sentence: '', match: '', label: '요약 · 길이' }] };
+  assert.equal(leftoverHits(whole, { title: used.summary, summary: '가짜 새 요약', body: used.body }).length, 1, '요약 칸 글 전체를 제목으로 옮김');
+  assert.equal(leftoverHits(used, { ...moved, title: `${used.title} 주말 오전에 시작합니다.` }).length, 0, '옮긴 뒤 고치면 통과');
+});

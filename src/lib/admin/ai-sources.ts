@@ -7,12 +7,13 @@
  * 걸린 문장 남음 검사(leftoverHits, 총괄 결정 2026-12-08):
  *   AI 는 날짜 · 시간 · 숫자 · 요일 · 학년 · 학교 · 사람 이름을 쓰지 못한다(원칙 1). 사람이 직접 쓴 문장은 대상이 아니다.
  *   그래서 검사에 걸린 AI 초안을 [직접 고쳐 쓰기]로 넣은 글은, 걸렸던 문장이 초안 그대로 지금 글에 남아 있으면 확인 요청 · 공개를 막는다.
- *   비교: 걸린 문장(hit.sentence)과 지금 칸 글에서 띄어쓰기 · 줄바꿈 · 보이지 않는 글자 · 문장부호(유니코드 P 갈래, 80자로 자를 때 붙는 … 포함)를
- *     모두 빼고(NFC) 지금 칸 글이 그 문장을 품는지 본다.
- *     → 띄어쓰기 · 줄바꿈 · 문장부호만 바꾸거나 보이지 않는 글자를 끼워 빠져나갈 수 없다. 글자(한글 · 숫자 · 영문 · 기호)를 하나라도 바꾸거나 지우면 "사람이 고친 문장"으로 본다.
- *   걸린 문장이 비어 있는 경우(제목 · 요약 · 본문 전체 길이 초과 등)는 그 칸 전체가 초안과 같을 때만 남음으로 본다.
+ *   비교: 걸린 문장(hit.sentence)과 지금 글(제목 · 요약 · 본문을 이은 것)을 squash(NFKC 뒤 글자 · 숫자만)로 바꿔, 지금 글이 그 문장을 품는지 본다.
+ *     → 띄어쓰기 · 줄바꿈 · 문장부호 · 기호만 바꾸거나 보이지 않는 글자(결합 표시 · 한글 채움 · 점자 빈칸 등)를 끼우거나, 걸린 문장을 다른 칸으로 옮겨서는 빠져나갈 수 없다.
+ *     글자 · 숫자를 하나라도 바꾸거나 지우면 "사람이 고친 문장"으로 본다.
+ *   걸린 문장이 비어 있는 경우(제목 · 요약 · 본문 전체 길이 초과 등)는 어느 칸이든 그 초안 칸 글과 같은 칸이 있을 때만 남음으로 본다.
  *   한계: 걸린 낱말과 상관없는 글자(조사 하나 등)만 바꿔도 "고침"으로 본다. 사람이 고친 문장의 내용은 보지 않는다(사람 문장은 원칙 1 대상이 아님).
- *     80자보다 긴 문장은 걸린 곳 둘레 80자 조각으로 비교한다. 비슷한 모양의 다른 글자(전각 숫자 등)로 바꾸면 고친 것으로 본다.
+ *     80자보다 긴 문장은 걸린 곳 둘레 80자 조각으로 비교한다. NFKC 가 같게 만들지 않는 닮은 글자(다른 문자 체계의 닮은 글자 등)로 바꾸면 고친 것으로 본다.
+ *     기호(~ 등) · 문장부호는 비교에서 빠지므로, 사람이 기호 · 문장부호만 고친 문장은 "그대로 남음"으로 본다(글자를 고쳐야 통과).
  *   비교 위치: 글 만들기 화면(write.ts submit), 글 목록 편집기(posts.ts — 저장 · 상태만 공개, 확인 화면 [고쳐서 공개]가 여기로 온다),
  *   원장님 확인 화면(review.ts [공개]). 기록을 읽지 못하면 막는다(모르면 통과시키지 않음).
  */
@@ -87,12 +88,16 @@ export function readAiOutput(v: unknown): AiUsed | null {
   };
 }
 
-/** 비교용으로 띄어쓰기 · 줄바꿈 · 보이지 않는 글자 · 줄임표(문장을 80자로 자를 때 붙는 …)를 뺀다 */
+/**
+ * 비교용 글자열: NFKC 로 맞춘 뒤 글자(유니코드 L) · 숫자(N)만 남긴다(허용 글자만 남기는 방식 — 막을 글자 목록을 두지 않는다).
+ * 띄어쓰기 · 줄바꿈 · 문장부호 · 기호 · 결합 표시(U+034F · U+FE0F 등) · 점자 빈칸(U+2800) · 보이지 않는 서식 글자는 모두 빠진다.
+ * 한글 채움 글자(U+115F · U+1160 · U+3164 · U+FFA0)는 L 갈래라 따로 뺀다. NFKC 로 전각 숫자 · 영문(３ → 3)도 같은 글자가 된다.
+ */
 export function squash(text: string): string {
   return text
-    .normalize('NFC')
-    .replace(/[\s\u00AD\u180E\u200B-\u200F\u2028-\u202E\u2060-\u206F\uFEFF]/gu, '')
-    .replace(/\p{P}/gu, '');
+    .normalize('NFKC')
+    .replace(/[^\p{L}\p{N}]/gu, '')
+    .replace(/[\u115F\u1160\u3164\uFFA0]/gu, '');
 }
 
 const FIELDS = ['title', 'summary', 'body'] as const;
@@ -102,12 +107,17 @@ const isField = (f: string): f is Field => (FIELDS as readonly string[]).include
 /** 걸렸던 문장 가운데 지금 글에 초안 그대로 남은 것(위 머리말의 비교) */
 export function leftoverHits(used: AiUsed | null, now: { title: string; summary: string; body: string }): SavedHit[] {
   if (!used || used.passed || !used.hits.length) return [];
+  // 걸린 문장은 세 칸을 이은 글 전체에서 찾는다(다른 칸으로 옮겨도 남음). 칸 사이는 비교 글자열에 없는 줄바꿈으로 이어 경계를 넘는 우연한 일치는 그대로 둔다.
+  const whole = squash(`${now.title}\n${now.summary}\n${now.body}`);
   return used.hits.filter((hit) => {
     if (!isField(hit.field)) return false;
-    const current = squash(now[hit.field] ?? '');
     const key = squash(hit.sentence);
-    if (!key) return current !== '' && current === squash(used[hit.field]);
-    return current.includes(key);
+    if (!key) {
+      // 칸 전체 걸림(길이 등): 그 칸 글이 초안 칸 글과 같으면 — 어느 칸에 있든 — 남음
+      const draft = squash(used[hit.field]);
+      return draft !== '' && FIELDS.some((f) => squash(now[f] ?? '') === draft);
+    }
+    return whole.includes(key);
   });
 }
 

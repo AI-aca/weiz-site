@@ -74,6 +74,7 @@ import {
   leftLine,
   loadAiSources,
   LEFT_TEXT,
+  readAiOutput,
   AI_TRIES,
   type AiRequest,
   type AiResult,
@@ -348,6 +349,18 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
    * 읽지 못하면 aiLoadFailed — 요청 · 공개할 때 다시 읽고, 그래도 못 읽으면 막는다.
    */
   let aiLoadFailed = false;
+  /**
+   * 저장 전 새로 고침 · 이 기기 보관본으로 이어 하기: 보관본의 AI 문장(기록 번호 · 초안 · 통과 여부 · 걸린 곳)을 되살린다 —
+   * 걸린 문장 남음 검사와 원본 기록이 새로 고침 뒤에도 그대로 되게. 서버 기록을 이미 읽었으면(sourcesSaved) 서버 것을 쓴다.
+   */
+  function restoreAi(d: Draft | null): void {
+    if (!d || d.ai === undefined || isEventRow || ai.sourcesSaved) return;
+    const kept = readAiOutput(d.ai);
+    if (!kept) return;
+    ai.used = kept;
+    ai.usedRequest = null;
+  }
+  restoreAi(resumed);
   if (row && row.template !== 'event_notice') {
     const src = await loadAiSources(ctx.supabase, row.id);
     if (src.error) aiLoadFailed = true;
@@ -399,6 +412,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       files: state.files,
       fresh: [...fresh],
       step,
+      // AI 문장: 초안 · 걸린 곳까지만(메모 · 보낸 자료는 보관하지 않음)
+      ...(ai.used && !isEv() ? { ai: { run_id: ai.used.run_id, run_ids: ai.used.run_ids, title: ai.used.title, summary: ai.used.summary, body: ai.used.body, passed: ai.used.passed, hits: ai.used.hits } } : {}),
     };
   }
   function storeNow(): void {
@@ -681,6 +696,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       conflict = null;
       if (useLocal) {
         resume(d);
+        restoreAi(d);
         dirty = true;
       } else {
         clearDraft(keyNow());
@@ -1404,13 +1420,20 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
 
   /** AI 문장을 쓴 글의 운영실 원본(post_sources) 기록. 실패하면 오류 글자를 돌려준다. */
   async function writeSources(): Promise<string | null> {
-    if (!ai.used || ai.sourcesSaved || !ai.usedRequest || !row) return null;
-    const { error } = await ctx.supabase.from('post_sources').upsert(sourcesRow(row.id, ai.usedRequest, ai.used), { onConflict: 'post_id' });
+    if (!ai.used || ai.sourcesSaved || !row) return null;
+    // 새로 고침으로 보낸 요청을 잃었으면(보관본에 넣지 않음) 지금 주요 정보로 다시 만든다 — 메모는 빈 값(기기에 보관하지 않으므로)
+    const request = ai.usedRequest ?? rebuildRequest();
+    if (!request) return AI_TEXT.sourcesNoInput;
+    const { error } = await ctx.supabase.from('post_sources').upsert(sourcesRow(row.id, request, ai.used), { onConflict: 'post_id' });
     if (error) return errorText(error);
     ai.sourcesSaved = true;
     return null;
   }
   const needsSources = (): boolean => ai.used !== null && !ai.sourcesSaved && !isEv();
+  const rebuildRequest = (): AiRequest | null =>
+    state.template === 'class_open' || state.template === 'event_notice'
+      ? buildRequest({ template: state.template, center_id: state.center_id, post_id: row?.id ?? null, templateData: tdata(), eventKind: state.event.kind, memo: '' }).request
+      : null;
   /** 걸린 초안에서 지금 글에 그대로 남은 문장(통과한 문장 · 직접 쓴 글은 빈 목록) */
   const aiLeft = () => leftoverHits(isEv() ? null : ai.used, { title: state.title, summary: state.summary, body: state.body });
   /** 걸린 초안을 넣은 글인가(확인 칸에 "걸렸던 문장" 줄을 보일지) */

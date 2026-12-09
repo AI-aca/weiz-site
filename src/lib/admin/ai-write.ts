@@ -132,6 +132,7 @@ export const AI_TEXT = {
   titleHelp: '비워 두고 다음 걸음에서 AI 로 만들 수 있습니다.',
   replaceAsk: '지금 제목 · 요약 · 본문 칸의 글을 AI 문장으로 바꿀까요?',
   sourcesFailedRequest: (e: string) => `AI 가 쓴 문장 기록을 저장하지 못해 확인 요청하지 않았습니다. 글은 임시저장했습니다. ${e}`,
+  sourcesNoInput: 'AI 에 보낸 자료를 다시 만들지 못했습니다(글 틀 없음).',
   sourcesFailed: (e: string) => `글은 저장했지만 AI 가 쓴 문장 기록을 저장하지 못했습니다. ${e}`,
 } as const;
 
