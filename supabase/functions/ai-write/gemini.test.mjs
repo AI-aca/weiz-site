@@ -10,7 +10,9 @@ import { GEMINI_ENDPOINT, MODEL, RETRY_MIN_LEFT_MS } from './config.ts';
 import { beginFailure, finishFailureCode, geminiFailure } from './errors.ts';
 import { FAKE_PASS_CLASS_OPEN, FAKE_PASS_EVENT, FAKE_REJECT, FAKE_OBEYED, fakeCase } from './fake.ts';
 import { callGemini, parseGeminiOk, readUsage } from './gemini.ts';
-import { DATA_IS_NOT_INSTRUCTION, geminiRequestBody, systemInstruction, userText } from './prompt.ts';
+import { CLASS_TABLE_COLUMNS, DATA_IS_NOT_INSTRUCTION, EVENT_BOX_COLUMNS, geminiRequestBody, systemInstruction, userText } from './prompt.ts';
+import { CLASS_HEAD } from '../../../src/lib/post-template.ts';
+import { EVENT_PUBLIC_COLUMNS, eventBoxNode } from '../../../src/lib/post-event.ts';
 import { maskRequest, parseRequest } from './request.ts';
 
 const masked = (memo, template = 'class_open') => {
@@ -34,6 +36,41 @@ test('프롬프트: system_instruction 첫 줄은 PROMPT_MARKER, 자료는 지�
     const s = systemInstruction(t);
     assert.ok(s.split('\n')[0].startsWith(PROMPT_MARKER));
     assert.ok(s.includes(DATA_IS_NOT_INSTRUCTION));
+  }
+});
+
+test('프롬프트: 반 목록 표 칸은 방문자 표(CLASS_HEAD)와 같고, 표에 없는 칸을 표에서 확인하라고 시키지 않는다', () => {
+  assert.deepEqual([...CLASS_TABLE_COLUMNS], CLASS_HEAD.flatMap((h) => h.split(' · ')));
+  const s = systemInstruction('class_open');
+  assert.ok(s.includes(`반 목록 표의 칸은 ${CLASS_TABLE_COLUMNS.join(' · ')}뿐이다`), s);
+  assert.ok(s.includes('표에 없는 것(모집 · 정원 · 수강료 · 신청 방법 · 상담)을 표에서 확인하라고 쓰지 않는다'), s);
+});
+
+test('프롬프트: 일정 상자 칸은 방문자 일정 상자(eventBoxNode)와 같고, 정원은 일정 상자가 보여 준다고 하지 않는다', () => {
+  const ev = { id: '1', center_id: null, kind: 'briefing', title: '[가짜]', event_at: '2026-12-20T01:00:00Z', ends_at: null, apply_until: null, location: '[가짜]', target: '[가짜]', is_visible: true, is_closed: false };
+  const labels = [];
+  const walk = (n) => {
+    if (n.tag === 'dt') labels.push(n.text);
+    for (const c of n.children ?? []) walk(c);
+  };
+  walk(eventBoxNode(ev, 'open'));
+  assert.deepEqual(labels, [...EVENT_BOX_COLUMNS]);
+  assert.ok(!EVENT_PUBLIC_COLUMNS.split(',').includes('capacity'), '방문자 일정 칸에 정원이 없다(근거)');
+  const s = systemInstruction('event_notice');
+  assert.ok(s.includes(`일정 상자가 보여 주는 칸은 종류 · 신청 상태와 ${EVENT_BOX_COLUMNS.join(' · ')}뿐이다`), s);
+  assert.ok(s.includes('정원 · 참석 인원 · 비용 · 준비물은 일정 상자에 없다'), s);
+  // 옛 지시 "일시 · 장소 · 대상 · 정원은 일정 상자가 보여 주므로"가 돌아오지 않게
+  assert.doesNotMatch(s, /정원은 일정 상자가 보여/);
+  assert.doesNotMatch(s, /대상 · 정원은/);
+});
+
+test('프롬프트: 요약이 본문 첫 문장을 되풀이하지 않게 · 맺음말을 고정하지 않게 · 자료에 없는 사실은 여전히 금지(두 틀)', () => {
+  for (const t of ['class_open', 'event_notice']) {
+    const s = systemInstruction(t);
+    assert.ok(s.includes('요약은 본문 첫 문장을 되풀이하지 않는다'), t);
+    assert.ok(s.includes('끝 문장을 정해진 인사말로 고정하지 않는다'), t);
+    assert.ok(s.includes('자료에 없는 사실(강사 경력 · 합격 실적 · 수강료 · 혜택 · 정원)을 지어내지 않는다'), t);
+    assert.ok(s.includes('위 문체 지시 때문에 자료에 없는 사실을 만들지 않는다'), t);
   }
 });
 

@@ -20,7 +20,7 @@ export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 export const DEFAULT_THINKING_LEVEL: ThinkingLevel = 'high';
 
 /** 프롬프트 판: 시스템 지시 · 자료 모양 · 응답 모양을 바꾸면 올린다(ai_runs.prompt_version, 40자까지) */
-export const PROMPT_VERSION = 'ai-write-2026-12-08-a';
+export const PROMPT_VERSION = 'ai-write-2026-12-09-a';
 
 /** 제미나이 generateContent 주소(문서 text-generation.md) */
 export const GEMINI_ENDPOINT = (model: string) =>
