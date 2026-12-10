@@ -14,10 +14,17 @@ export const FAKE_URL = `http://127.0.0.1:${FAKE_PORT}`;
 /** 회색 상자 그림(사진 아님). 대표 이미지·본문 이미지 자리 확인용. */
 export const GRAY_PATH = '/fake/gray.svg';
 const GRAY = `${FAKE_URL}${GRAY_PATH}`;
+export const TALL_PATH = '/fake/gray-tall.svg';
+const TALL = `${FAKE_URL}${TALL_PATH}`;
 export const FAKE_FILES = {
   [GRAY_PATH]: {
     type: 'image/svg+xml',
     body: '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800"><rect width="1200" height="800" fill="#d9d6cf"/></svg>',
+  },
+  // 세로로 긴 회색 상자(노트 사진 자리 — 사진 아님)
+  [TALL_PATH]: {
+    type: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1200" viewBox="0 0 900 1200"><rect width="900" height="1200" fill="#cfd6d9"/></svg>',
   },
 };
 
@@ -354,6 +361,134 @@ export const EVENT_POSTS = [
   evPost(234, null, EV_HUB, '[가짜] 5개 센터 통합 설명회 안내', null, at(1, 2)),
 ];
 
+/**
+ * 요점 상자 틀(일반 공지 · 수업 살펴보기 · 우수 학습노트, 글 자동화 8단계 src/lib/post-template.ts · post-facts.ts) 시험 글 — 모두 [가짜].
+ * 날짜 · 장소 · 대상 · 주제 · 목록 글자는 시험용으로 지어낸 값이다. 사진은 회색 상자(사진 아님).
+ * 발행일은 송도 다른 글보다 앞(목록 맨 뒤, 센터 메인 최근 글 칸에 끼지 않게). 경계 입력: 최대 · 값 1개 · 긴 낱말 · 특수 문자 · 틀린 자료.
+ *   261 일반 공지 최대 — 알림 종류 · 날짜 범위 · 시간 범위 · 대상 40자 · 장소 · 할 일 3줄(특수 문자 · 긴 낱말)
+ *   262 일반 공지 — 시간 형식이 틀린 자료 → 요점 상자 · 목록 없이 본문만
+ *   263 수업 살펴보기 최대 — "어떤 수업" 60자 띄어쓰기 없는 낱말 · 학년 범위 · 한 일 6줄 · 더 전할 말(그리지 않음) · 가림 기록 photo_checks(모르는 열쇠) · 사진 5장
+ *   264 우수 학습노트 최대 — 좋은 점 60자 문장 · 단원 · 따라 해 보기 4줄 · 더 전할 말 · 세로로 긴 노트 사진 2장
+ *   265 수업 살펴보기 값 1개 — "어떤 수업" 한 줄만(사진 · 목록 없음)
+ *   266 우수 학습노트 값 1개 — 좋은 점 한 줄 + 노트 사진 1장
+ * 사진은 세 틀 모두 지금처럼 본문 아래 사진 칸(사진 묶음은 얼굴 가리기 계획서 M4 몫).
+ *   267 일반 공지 값 1개 — 대상만(알림 종류 없음 → 배지 없음)
+ */
+export const LONG_FACT_LINE = '[가짜]띄어쓰기없이아주길게이어지는목록한줄로칸의폭을넘기려는시험용글자입니다';
+/** 40자(대상 · 단원 한도) 띄어쓰기 없는 낱말 */
+export const LONG_FACT_TOPIC = '[가짜]띄어쓰기없이아주길게이어지는수업주제로칸폭을넘기려는시험용글자입니다끝까지'.slice(0, 40);
+/** 60자(어떤 수업이었나요? · 이 노트의 좋은 점 한도) 띄어쓰기 없는 낱말 */
+export const LONG_FACT_LESSON = '[가짜]띄어쓰기없이아주길게이어지는수업한줄설명으로요점상자의칸폭을넘기려는시험용글자입니다여기서부터는육십자를채우려는뒷부분'.slice(0, 60);
+/** 60자 띄어쓰기 있는 문장(줄바꿈 모양 보기) */
+export const LONG_FACT_SENTENCE = '[가짜] 개념마다 색을 나눠 적고, 틀린 문제 옆에 왜 틀렸는지 한 줄씩 꼭 남겨 두어 다시 볼 때 편합니다';
+const photo = (n, fields = {}) => ({ url: `${GRAY}?p${n}`, alt: `[가짜] 얼굴을 가린 수업 사진 ${n}`, width: 1200, height: 800, ...fields });
+const note = (n) => ({ url: `${TALL}?n${n}`, alt: `[가짜] 이름을 가린 노트 사진 ${n}`, width: 900, height: 1200 });
+export const FACTS_POSTS = [
+  post({
+    id: 261,
+    type: 'notice',
+    center_id: 'songdo',
+    category: null,
+    title: '[가짜] 일반 공지 요점 상자',
+    body: '[가짜] 일반 공지 시험 글의 안내 문장입니다.\n[가짜] 같은 문단 둘째 줄: <b>태그</b> & "따옴표"는 글자로 보입니다.',
+    template: 'general_notice',
+    template_data: {
+      kind: '일정 변경',
+      start_date: '2027-06-07',
+      end_date: '2027-06-09',
+      start_time: '09:00',
+      end_time: '18:00',
+      target: LONG_FACT_TOPIC,
+      place: '[가짜] 송도센터 <본관> & 별관',
+      todos: ['[가짜] 보강 일정은 다음 주 공지를 확인해 주세요.', LONG_FACT_LINE, '[가짜] "따옴표" & <꺾쇠> 글자'],
+    },
+    images: [photo(1, { alt: '[가짜] 안내 그림' })],
+    published_at: at(0, 9),
+  }),
+  post({
+    id: 262,
+    type: 'notice',
+    center_id: 'songdo',
+    category: null,
+    title: '[가짜] 일반 공지 형식이 틀린 시간',
+    body: '[가짜] 시간 형식이 틀린 틀 자료 — 요점 상자 없이 본문만 보여야 합니다.',
+    template: 'general_notice',
+    template_data: { kind: '안내', start_time: '아침 9시', todos: [] },
+    published_at: at(0, 8),
+  }),
+  post({
+    id: 263,
+    type: 'story',
+    center_id: 'songdo',
+    category: '수업 살펴보기',
+    title: '[가짜] 수업 살펴보기 요점 상자',
+    body: '[가짜] 수업 살펴보기 시험 글의 안내 문장입니다.\n\n[가짜] 둘째 문단: <b>태그</b> & "따옴표"는 글자로 보입니다.',
+    template: 'class_look',
+    template_data: {
+      lesson: LONG_FACT_LESSON,
+      subject: '수학',
+      grade: '초5~초6',
+      activities: ['[가짜] 한 일 하나', '[가짜] 한 일 둘', LONG_FACT_LINE, '[가짜] <한 일> & "넷"', '[가짜] 한 일 다섯', '[가짜] 한 일 여섯'],
+      note: '[가짜] 더 전할 말 — 화면에 그리지 않는 칸',
+      photo_checks: [{ url: `${GRAY}?p1`, faces: 2, boxes: [[10, 20, 30, 40]], auto: true, none: false }],
+    },
+    images: [photo(1), photo(2, { alt: '' }), photo(3), photo(4), photo(5)],
+    published_at: at(0, 7),
+  }),
+  post({
+    id: 264,
+    type: 'story',
+    center_id: 'songdo',
+    category: '학습노트',
+    title: '[가짜] 우수 학습노트 요점 상자',
+    body: '[가짜] 우수 학습노트 시험 글의 안내 문장입니다.',
+    template: 'study_note',
+    template_data: {
+      strength: LONG_FACT_SENTENCE,
+      subject: '과학',
+      unit: '[가짜] 물질의 상태 변화',
+      note: '[가짜] 노트 메모 — 화면에 그리지 않는 칸',
+      practice: ['[가짜] 따라 해 보기 하나', '[가짜] 따라 해 보기 둘', '[가짜] 따라 해 보기 셋', '[가짜] 따라 해 보기 넷'],
+    },
+    images: [note(1), note(2)],
+    published_at: at(0, 6),
+  }),
+  post({
+    id: 265,
+    type: 'story',
+    center_id: 'songdo',
+    category: '수업 살펴보기',
+    title: '[가짜] 수업 살펴보기 한 줄만',
+    body: '[가짜] 어떤 수업이었는지 한 줄만 넣은 수업 살펴보기 글입니다.',
+    template: 'class_look',
+    template_data: { lesson: '[가짜] 분수의 덧셈을 그림으로 익힌 수업' },
+    published_at: at(0, 5),
+  }),
+  post({
+    id: 266,
+    type: 'story',
+    center_id: 'songdo',
+    category: '학습노트',
+    title: '[가짜] 우수 학습노트 좋은 점과 사진 한 장',
+    body: '[가짜] 좋은 점 한 줄과 노트 사진 한 장만 넣은 글입니다.',
+    template: 'study_note',
+    template_data: { strength: '[가짜] 풀이 순서를 번호로 적었습니다' },
+    images: [note(1)],
+    published_at: at(0, 4),
+  }),
+  post({
+    id: 267,
+    type: 'notice',
+    center_id: 'songdo',
+    category: null,
+    title: '[가짜] 일반 공지 대상만',
+    body: '[가짜] 대상만 넣은 일반 공지입니다.',
+    template: 'general_notice',
+    template_data: { target: '[가짜] 중등 전체 반' },
+    published_at: at(0, 3),
+  }),
+];
+
 export const FAKE_POSTS = [
   post({
     id: 101,
@@ -394,18 +529,18 @@ export const FAKE_POSTS = [
     consent_confirmed: true,
     published_at: at(18),
   }),
-  post({ id: 103, type: 'story', center_id: 'songdo', category: '수업 모습', title: '[가짜] 수업 모습', body: '[가짜] 본문', published_at: at(16) }),
+  post({ id: 103, type: 'story', center_id: 'songdo', category: '수업 살펴보기', title: '[가짜] 수업 살펴보기 분류 글', body: '[가짜] 본문', published_at: at(16) }),
   post({ id: 104, type: 'story', center_id: 'songdo', category: '행사', title: '[가짜] 행사 소식', body: '[가짜] 본문', published_at: at(14) }),
   post({
     id: 105,
     type: 'story',
     center_id: 'songdo',
-    category: '수업 모습',
+    category: '수업 살펴보기',
     title: '<img src=x onerror="window.__xss=1">[가짜] 태그가 든 제목',
     body: '<script>window.__xss=1</script>\n<b>굵게 아님</b> [눌러](javascript:window.__xss=1)',
     published_at: at(12),
   }),
-  post({ id: 106, type: 'story', center_id: 'songdo', category: '수업 모습', title: '[가짜] 임시저장 글', body: '보이면 안 됨', status: 'draft', published_at: null }),
+  post({ id: 106, type: 'story', center_id: 'songdo', category: '수업 살펴보기', title: '[가짜] 임시저장 글', body: '보이면 안 됨', status: 'draft', published_at: null }),
   post({ id: 107, type: 'story', center_id: 'cheongna', category: '행사', title: '[가짜] 청라 행사', body: '[가짜] 본문', published_at: at(10) }),
   post({ id: 201, type: 'notice', center_id: 'songdo', category: null, title: '[가짜] 송도 고정 공지', body: '[가짜] 공지 본문', pinned: true, published_at: at(5) }),
   post({ id: 202, type: 'notice', center_id: 'songdo', category: null, title: '[가짜] 송도 공지', body: '[가짜] 공지 본문', published_at: at(19) }),
@@ -425,6 +560,7 @@ export const FAKE_POSTS = [
   ...CLASS_POSTS,
   ...NL_POSTS,
   ...EVENT_POSTS,
+  ...FACTS_POSTS,
 ];
 
 /** 빌드 뒤에 발행된 글(정적 페이지 없음) — 브라우저 가로채기 시험에서만 더한다. */

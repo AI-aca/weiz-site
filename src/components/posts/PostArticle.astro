@@ -1380,6 +1380,78 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     }
   }
 
+  /*
+   * 틀 요소: 요점 상자(post-facts.ts — 일반 공지 · 수업 살펴보기 · 우수 학습노트, 글 자동화 8단계 계획서 Nb3Vx8Qm2Tc6Lr9 1-A).
+   * 360px 은 줄마다 이름 위 · 값 아래, 768px 부터 이름 칸 | 값 칸. 배지 · 상자 제목(600)은 제목 글꼴, 이름 · 값은 본문 글꼴
+   * (post-fonts.ts postGlyphs 가 상자 글자를 두 글꼴에 모두 넣는다).
+   */
+  .post-body :global(.post-facts) {
+    margin-bottom: 32px;
+    padding: 20px;
+    border-top: 3px solid var(--c-ink);
+    background: var(--c-bg-alt);
+    color: var(--c-ink);
+  }
+
+  .post-body :global(.post-facts__head) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    font-family: 'WEIZ Post Title', var(--f-display);
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.5;
+  }
+
+  .post-body :global(.post-facts__badge) {
+    padding: 2px 10px;
+    background: var(--c-ink);
+    color: var(--c-on-dark);
+    font-size: 14px;
+  }
+
+  .post-body :global(.post-facts__list) {
+    display: grid;
+    gap: 12px;
+    margin-top: 16px;
+  }
+
+  .post-body :global(.post-facts__list > div) {
+    display: grid;
+    gap: 2px;
+  }
+
+  .post-body :global(.post-facts__list dt) {
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--c-muted);
+  }
+
+  .post-body :global(.post-facts__list dd) {
+    font-size: 16px;
+    line-height: 1.6;
+    color: var(--c-ink);
+    overflow-wrap: anywhere;
+  }
+
+  @media (min-width: 768px) {
+    .post-body :global(.post-facts) {
+      padding: 24px 28px;
+    }
+
+    .post-body :global(.post-facts__list > div) {
+      grid-template-columns: 72px minmax(0, 1fr);
+      gap: 12px;
+      align-items: baseline;
+    }
+  }
+
+  /* 요점 상자 틀의 번호 목록(수업에서 한 일 · 집에서 따라 해 보기)도 소제목과 점 목록처럼 띄운다 */
+  .post-body :global(.post-facts ~ h2 + ol) {
+    margin-top: 12px;
+  }
+
   .post__files {
     margin-top: 32px;
     border-top: 1px solid var(--c-ink);
