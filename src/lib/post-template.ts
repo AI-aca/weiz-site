@@ -368,7 +368,7 @@ function checkClass(raw: unknown, n: number, problems: TemplateProblem[]): Class
   }
   if (row.start_date && !classDate(row.start_date)) add('개강일', `"${row.start_date}" — 날짜가 아닙니다.`);
   if (row.desc.length > 60) add('한 줄 설명', `60자를 넘습니다(${row.desc.length}자).`);
-  if (/\n/.test(row.desc) || /\n/.test(row.name)) add(/\n/.test(row.name) ? '반 이름' : '한 줄 설명', '줄바꿈 없이 한 줄로 씁니다.');
+  if (/[\r\n]/.test(row.desc) || /[\r\n]/.test(row.name)) add(/[\r\n]/.test(row.name) ? '반 이름' : '한 줄 설명', '줄바꿈 없이 한 줄로 씁니다.');
   return row;
 }
 
@@ -428,7 +428,7 @@ export function validateEventNotice(value: unknown): { ok: true; data: EventNoti
     const bad = textProblem(s, { required: true });
     if (bad) add(bad);
     else if (s.length > TOPIC_MAX) add(`${TOPIC_MAX}자를 넘습니다(${s.length}자).`);
-    else if (/\n/.test(s)) add('줄바꿈 없이 한 줄로 씁니다.');
+    else if (/[\r\n]/.test(s)) add('줄바꿈 없이 한 줄로 씁니다.');
     return s;
   });
   if (problems.length) return { ok: false, data: null, problems };
@@ -650,10 +650,13 @@ export function validateFacts(template: unknown, value: unknown): FactsCheck | n
 /**
  * 저장할 틀 자료(관리자 저장 길이 posts.template_data 에 넣을 값): 검사를 통과하면 아는 칸만 남긴 자료, 아니면 null.
  * 더 전할 말(note) 같은 화면 밖 칸은 여기서 빠진다 — template_data 는 방문자가 읽을 수 있는 칸이다(PR #91 채점 문제 1).
+ * 넣은 값이 하나도 없으면(모든 칸이 빈 글자 · 빈 목록) null — 본문만 쓴 글은 빈 열쇠 묶음 대신 template_data 를 비운다(재채점 작음 1).
  */
 export function factsSaveData(template: unknown, value: unknown): GeneralNoticeData | ClassLookData | StudyNoteData | null {
   const check = validateFacts(template, value);
-  return check && check.ok ? check.data : null;
+  if (!check || !check.ok) return null;
+  const filled = Object.values(check.data).some((v) => (Array.isArray(v) ? v.length > 0 : v !== ''));
+  return filled ? check.data : null;
 }
 
 /** 요점 상자 틀 → 자료 칸 목록(입력 화면 · templateTexts) */
