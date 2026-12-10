@@ -137,6 +137,40 @@ export function handleCorner(m: Mark, img: Size): Corner {
   return `${bottom ? 'b' : 't'}${right ? 'r' : 'l'}` as Corner;
 }
 
+/**
+ * 손잡이 모서리 고르기(화면 기준). 손잡이 가운데가 사진 칸 안쪽 margin(손가락 닿는 반지름)만큼 들어와야 잡을 수 있다.
+ * 기본 모서리(handleCorner)부터 오른쪽 아래 · 왼쪽 아래 · 오른쪽 위 · 왼쪽 위 차례로 보고 처음 들어오는 것을 고른다.
+ * 어느 것도 다 들어오지 않으면(가림이 칸 밖으로 크게 나감) 칸 가장자리에서 가장 멀리 들어온 모서리.
+ */
+export function pickHandleCorner(m: Mark, img: Size, view: View, stage: Size, margin = TOUCH_RADIUS): Corner {
+  const first = handleCorner(m, img);
+  const order: Corner[] = [first, ...(['br', 'bl', 'tr', 'tl'] as Corner[]).filter((c) => c !== first)];
+  let best = first;
+  let bestRoom = -Infinity;
+  for (const c of order) {
+    const p = toScreen(handlePoint(m, c, view.scale), view);
+    const room = Math.min(p.x, p.y, stage.width - p.x, stage.height - p.y);
+    if (room >= margin) return c;
+    if (room > bestRoom) {
+      best = c;
+      bestRoom = room;
+    }
+  }
+  return best;
+}
+
+/**
+ * 손잡이 자리(화면 px)와 모서리. 고른 모서리의 손잡이가 칸 안에 다 들어오지 않으면(크게 보기에서 가림이 칸보다 넓음 등)
+ * 칸 안쪽 margin 으로 당겨 놓는다 — 손잡이는 늘 칸 안에서 잡을 수 있다. 끌기는 누른 자리와 꼭짓점의 차이(grab)로 계산하므로
+ * 당겨 놓은 손잡이도 그 모서리 크기를 그대로 바꾼다.
+ */
+export function handleScreen(m: Mark, img: Size, view: View, stage: Size, margin = TOUCH_RADIUS): { corner: Corner; point: Point } {
+  const corner = pickHandleCorner(m, img, view, stage, margin);
+  const p = toScreen(handlePoint(m, corner, view.scale), view);
+  const fit = (v: number, size: number) => (size <= margin * 2 ? size / 2 : clamp(v, margin, size - margin));
+  return { corner, point: { x: fit(p.x, stage.width), y: fit(p.y, stage.height) } };
+}
+
 export function cornerPoint(m: Mark, corner: Corner): Point {
   return {
     x: corner.endsWith('r') ? m.cx + m.w / 2 : m.cx - m.w / 2,

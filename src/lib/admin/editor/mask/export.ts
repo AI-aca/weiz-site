@@ -125,8 +125,8 @@ function toBlob(canvas: HTMLCanvasElement, type: string, quality: number): Promi
   });
 }
 
-/** 캔버스를 WebP 0.82(못 만들면 JPEG 0.82)로. 다 쓰면 캔버스를 비운다. */
-export async function encodeCanvas(canvas: HTMLCanvasElement): Promise<Prepared> {
+/** 캔버스를 WebP 0.82(못 만들면 JPEG 0.82)로. maxBytes(보관함 상한)를 넘으면 오류. 다 쓰면 캔버스를 비운다. */
+export async function encodeCanvas(canvas: HTMLCanvasElement, maxBytes = MAX_BYTES): Promise<Prepared> {
   const { width, height } = canvas;
   try {
     const webp = await toBlob(canvas, 'image/webp', WEBP_QUALITY);
@@ -137,7 +137,7 @@ export async function encodeCanvas(canvas: HTMLCanvasElement): Promise<Prepared>
       if (jpeg) out = { blob: jpeg, ext: 'jpg', type: 'image/jpeg', width, height };
     }
     if (!out) throw new Error(EXPORT_ERRORS.encode);
-    if (out.blob.size > MAX_BYTES) throw new Error(EXPORT_ERRORS.tooBig);
+    if (out.blob.size > maxBytes) throw new Error(EXPORT_ERRORS.tooBig);
     return out;
   } finally {
     releaseCanvas(canvas);

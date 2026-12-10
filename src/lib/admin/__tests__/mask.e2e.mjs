@@ -1058,6 +1058,178 @@ async function main() {
       await page.context().close();
     });
 
+    // ---- 3-3. 2차 채점(#92 95.9) 새 문제 1~4 회귀 시험 ----
+    const openAsk = async (page, width) => {
+      await open(page, askScene, 'detect=found');
+      await page.waitForFunction(() => document.querySelector('[data-mask-note]')?.textContent.includes('자동으로 놓았습니다'));
+      await page.locator('[data-mask-confirm]').check();
+      await page.locator('[data-mask-upload]').click();
+      assert.ok(await askVisible(page), `${width}: 자동 미확인 물음`);
+    };
+
+    await scenario('새 문제 1: "그대로 올리기" 답은 그 올리기 한 번뿐 — 끄는 중 Enter 로 답한 뒤 · 만들기 실패 뒤 되돌리기 뒤에도 다시 묻는다', async () => {
+      // 길 1: 자동 스티커를 마우스로 끄는 채(버튼을 떼지 않고) 키보드 Enter 로 [그대로 올리기]
+      let page = await newPage(browser, 1280);
+      await openAsk(page, 1280);
+      const [a] = await markBoxes(page);
+      await page.mouse.move(a.x, a.y);
+      await page.mouse.down();
+      await page.mouse.move(a.x + 40, a.y, { steps: 5 });
+      await page.locator('[data-mask-ask-yes]').focus();
+      let n = uploads.length;
+      await page.keyboard.press('Enter');
+      await assertNoUpload(page, n, '끄는 중 Enter');
+      assert.equal(await isChecked(page), false, '모양이 바뀌어 확인 표시가 풀림');
+      assert.match(await msgText(page), /다시 확인이 필요합니다/);
+      await page.mouse.up();
+      assert.match(await page.locator('[data-mask-pending]').textContent(), /자동으로 놓은 1곳/);
+      await page.locator('[data-mask-confirm]').check();
+      await page.locator('[data-mask-upload]').click();
+      assert.ok(await askVisible(page), '다시 확인 표시 뒤 올리기: 남은 자동 1곳을 다시 물어야 함');
+      assert.equal(await page.locator('[data-mask-ask] p').textContent(), '자동으로 놓은 1곳을 확인하지 않았습니다. 그대로 올릴까요?');
+      await assertNoUpload(page, n, '다시 물음');
+      await page.locator('[data-mask-ask-yes]').click();
+      let out = await waitOutcome(page);
+      assert.equal(out.status, 'done');
+      assert.equal(out.marks.filter((m) => m.auto).length, 1);
+      await page.context().close();
+
+      // 길 2: [그대로 올리기] → 만들기 실패 → 스티커 하나 놓고 되돌리기(원래 모양) → 다시 확인 표시 → 올리기
+      page = await newPage(browser, 1280);
+      await openAsk(page, 1280);
+      await page.evaluate(() => {
+        const toBlob = HTMLCanvasElement.prototype.toBlob;
+        let fail = 2; // WebP · JPEG 둘 다 한 번씩 실패
+        HTMLCanvasElement.prototype.toBlob = function (cb, ...rest) {
+          if (fail > 0) {
+            fail -= 1;
+            cb(null);
+            return;
+          }
+          return toBlob.call(this, cb, ...rest);
+        };
+      });
+      n = uploads.length;
+      await page.locator('[data-mask-ask-yes]').click();
+      await page.waitForFunction(() => document.querySelector('[data-mask-msg]')?.textContent.includes('가린 사진을 만들지 못했습니다'));
+      await assertNoUpload(page, n, '만들기 실패');
+      const box = await stageBox(page);
+      await tap(page, toScreen(box, SCENE, { x: 800, y: 300 }));
+      await page.locator('[data-mask-undo]').click();
+      assert.equal(await markCount(page), 2, '되돌려 원래 모양');
+      await page.locator('[data-mask-confirm]').check();
+      await page.locator('[data-mask-upload]').click();
+      assert.ok(await askVisible(page), '실패 뒤에는 "그대로 올리기" 답이 남지 않아 다시 물어야 함');
+      assert.equal(await page.locator('[data-mask-ask] p').textContent(), '자동으로 놓은 2곳을 확인하지 않았습니다. 그대로 올릴까요?');
+      await assertNoUpload(page, n, '실패 뒤 다시 물음');
+      await page.locator('[data-mask-ask-yes]').click();
+      out = await waitOutcome(page);
+      assert.equal(out.status, 'done');
+      await page.context().close();
+    });
+
+    for (const width of [360, 1280]) {
+      await scenario(`${width}px 새 문제 2: 사진 네 구석에 놓은 네모의 손잡이가 늘 칸 안(44px 누를 자리)에 있고 끌면 크기가 바뀜 · 크게 보기 포함`, async () => {
+        const page = await newPage(browser, width);
+        await open(page, askScene);
+        await page.locator('[data-mask-tool="rect"]').click();
+        const corners = { br: [1478, 1150], bl: [122, 1150], tr: [1478, 50], tl: [122, 50] };
+        const handleAt = async () => {
+          // 손잡이 자리는 다음 화면 그리기(requestAnimationFrame)에서 정해진다
+          await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+          const st = await stageBox(page);
+          const hv = await page.locator('[data-mask-stage]').getAttribute('data-handle');
+          assert.ok(hv, '고른 것의 손잡이 자리');
+          const [x, y] = hv.split(',').map(Number);
+          return { st, x, y, abs: { x: st.left + x, y: st.top + y } };
+        };
+        const checkInside = (h, label) => {
+          const room = Math.min(h.x, h.y, h.st.width - h.x, h.st.height - h.y);
+          assert.ok(room >= 22, `${label}: 손잡이가 칸 안 22px 안쪽이어야 함(여유 ${room}, ${h.x},${h.y} / ${h.st.width}×${h.st.height})`);
+        };
+        for (const [name, [x, y]] of Object.entries(corners)) {
+          const box = await stageBox(page);
+          const count = await markCount(page);
+          await tap(page, toScreen(box, SCENE, { x, y }));
+          await page.waitForTimeout(80);
+          assert.equal(await markCount(page), count + 1, `${width} ${name}: 구석을 누르면 네모가 놓임`);
+          const h = await handleAt();
+          checkInside(h, `${width} ${name} 1배`);
+          await shot(page, `fix-${width}-7-edge-${name}.png`);
+          // 손잡이를 끌면 크기가 바뀜(잡을 수 있음)
+          const before = (await markBoxes(page)).at(-1);
+          await drag(page, h.abs, { x: h.abs.x - 30, y: h.abs.y - 20 });
+          const after = (await markBoxes(page)).at(-1);
+          assert.ok(Math.abs(after.w - before.w) > 3, `${width} ${name}: 손잡이를 끌면 크기가 바뀌어야 함 ${before.w} → ${after.w}`);
+          // 크게 보기(2배 · 3배): 그 가림이 사진 구석이라 칸 끝에 붙어도 손잡이는 칸 안
+          await page.locator('[data-mask-zoom]').click();
+          checkInside(await handleAt(), `${width} ${name} 2배`);
+          if (name === 'br') await shot(page, `fix-${width}-7-edge-br-zoom2.png`);
+          await page.locator('[data-mask-zoom]').click();
+          checkInside(await handleAt(), `${width} ${name} 3배`);
+          await page.locator('[data-mask-zoom]').click();
+        }
+        assert.equal(await markCount(page), 4);
+        await page.context().close();
+      });
+    }
+
+    for (const width of [360, 1280]) {
+      await scenario(`${width}px 새 문제 3: 물음 중 점선 스티커를 하나만 확인하면 물음이 닫힘(숫자가 어긋난 물음이 남지 않음)`, async () => {
+        const page = await newPage(browser, width);
+        await openAsk(page, width);
+        const first = await page.locator('[data-mark-id]').first().getAttribute('data-mark-id');
+        await forceClick(page, `[data-mark-id="${first}"]`);
+        assert.equal(await askVisible(page), false, '물음이 닫혀야 함');
+        assert.match(await page.locator('[data-mask-pending]').textContent(), /자동으로 놓은 1곳/);
+        await page.locator('[data-mask-pending]').scrollIntoViewIfNeeded();
+        await shot(page, `fix-${width}-8-partial-ask-closed.png`);
+        // 다시 올리기를 누르면 새 숫자로 묻는다
+        const n = uploads.length;
+        await page.locator('[data-mask-upload]').click();
+        assert.equal(await page.locator('[data-mask-ask] p').textContent(), '자동으로 놓은 1곳을 확인하지 않았습니다. 그대로 올릴까요?');
+        await assertNoUpload(page, n, '새 숫자 물음');
+        await page.context().close();
+      });
+    }
+
+    await scenario('새 문제 4: 올리는 중에는 점선 확인을 받지 않음 · 내보낸 그림이 보관함 상한을 넘으면 쉬운 문구(값 바꿔 보기 R11)', async () => {
+      const page = await newPage(browser, 1280);
+      await openAsk(page, 1280);
+      // [그대로 올리기]를 누른 바로 그때(올리는 중) 점선 스티커를 확인하려 함
+      await page.evaluate(() => {
+        document.querySelector('[data-mask-ask-yes]').click();
+        for (const el of document.querySelectorAll('[data-mark-id]')) el.click();
+      });
+      const out = await waitOutcome(page);
+      assert.equal(out.status, 'done');
+      assert.equal(out.marks.filter((m) => m.auto).length, 2, '올리는 중 누른 확인은 받지 않음');
+      // 상한: 작은 그림도 상한을 10바이트로 주면 넘침 → 쉬운 문구, 기본 상한(10MB)이면 만들어짐
+      const res = await page.evaluate(async () => {
+        const make = () => {
+          const c = document.createElement('canvas');
+          c.width = 64;
+          c.height = 64;
+          const g = c.getContext('2d');
+          g.fillStyle = '#3a7';
+          g.fillRect(0, 0, 64, 64);
+          return c;
+        };
+        let small = '';
+        try {
+          await window.__mask.encodeCanvas(make(), 10);
+          small = 'made';
+        } catch (err) {
+          small = err.message;
+        }
+        const ok = await window.__mask.encodeCanvas(make());
+        return { small, okSize: ok.blob.size };
+      });
+      assert.equal(res.small, '가린 사진이 너무 큽니다(최대 10MB).');
+      assert.ok(res.okSize > 0 && res.okSize < 10 * 1024 * 1024);
+      await page.context().close();
+    });
+
     // ---- 4. 막는 장치 · 조작 · 경계 입력 ----
     await scenario('가린 곳 0곳: 확인 문구가 바뀜 · 표시 뒤 가림을 놓으면 표시가 풀림 · 0곳으로 올리면 none 기록', async () => {
       const page = await newPage(browser, 360);

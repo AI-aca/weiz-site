@@ -28,8 +28,8 @@ import {
   ZOOMS,
   facesFromBoxes,
   fitView,
-  handleCorner,
   handlePoint,
+  handleScreen,
   cornerPoint,
   hitMark,
   insideImage,
@@ -68,6 +68,7 @@ import {
   DETECT_WAIT,
   NEED_CONFIRM,
   RECHECK,
+  askState,
   markSignature,
   uploadBlock,
   type UploadBlock,
@@ -170,10 +171,10 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     let ask: 'auto' | 'close' | null = null;
     /** 확인 칸에 표시했을 때의 가린 모양(markSignature). 모양이 바뀌면 표시를 풀고 다시 확인받는다. */
     let checkedFor: string | null = null;
-    /** 자동 미확인 물음에 "그대로 올리기"라고 답했을 때의 가린 모양 */
-    let autoAcceptedFor: string | null = null;
-    /** 물음을 띄웠을 때의 가린 모양. 바뀌면 물음을 닫는다(지난 내용을 묻는 물음이 남지 않게). */
+    /** 물음을 띄웠을 때의 상태(askState: 가린 모양 + 미확인 자동). 바뀌면 물음을 닫는다(지난 내용을 묻는 물음이 남지 않게). */
     let askFor: string | null = null;
+    /** 물음을 띄웠을 때의 가린 모양(그대로 올리기 답을 이번 올리기 한 번에 넘길 때 씀) */
+    let askSig: string | null = null;
     /** 가린 곳이 바뀌어 확인 표시를 풀었음(다시 표시할 때까지 "다시 확인" 문구로 안내) */
     let recheck = false;
     /** 자동 찾기가 도는 중(올리기 막음)과, 끝나거나 시간이 넘을 때 풀리는 약속(닫을 때 그림을 이 뒤에 비운다) */
@@ -336,7 +337,8 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     }
 
     /** 사진 칸 크기를 다시 재고 화면 배율을 맞춘다. */
-    function layout(): void {
+    /** focus: 크게 볼 때 칸 가운데에 둘 자리(사진 화소). 없으면 지금 보는 가운데. */
+    function layout(focusAt?: Point): void {
       if (!photo || closed) return;
       const img = size();
       if (wide()) {
@@ -348,7 +350,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         stage.style.height = `${Math.round(Math.max(STAGE_MIN_H, Math.min(natural, maxH)))}px`;
       }
       const next = { width: Math.max(1, stage.clientWidth), height: Math.max(1, stage.clientHeight) };
-      const focus = stageSize.width > 1 ? viewCenter(view, stageSize, img) : { x: img.width / 2, y: img.height / 2 };
+      const focus = focusAt ?? (stageSize.width > 1 ? viewCenter(view, stageSize, img) : { x: img.width / 2, y: img.height / 2 });
       stageSize = next;
       view = zoom() === 1 ? fitView(img, stageSize) : zoomView(img, stageSize, zoom(), focus);
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -424,8 +426,9 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         ctx.strokeStyle = ink;
         ctx.stroke();
         // 크기 손잡이: 가림 바깥에 띄워 그린다(작은 스티커를 덮지 않게). 테두리에서 손잡이까지 짧은 선.
-        const corner = handleCorner(sel, size());
-        const c = toScreen(handlePoint(sel, corner, view.scale), view);
+        const { corner, point: c } = handleScreen(sel, size(), view, stageSize);
+        // 시험 · 화면 읽기 도구가 손잡이 자리를 알 수 있게(화면 px, 사진 칸 기준)
+        stage.dataset.handle = `${Math.round(c.x)},${Math.round(c.y)}`;
         const rim = toScreen(handlePoint(sel, corner, Infinity), view);
         ctx.beginPath();
         ctx.moveTo(rim.x, rim.y);
@@ -518,7 +521,9 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         setMsg(RECHECK);
       }
       // 떠 있는 물음이 지난 내용을 묻게 되면 닫는다(가린 곳이 바뀜 · 확인 표시가 풀림 · 자동 스티커를 모두 확인함)
-      if (ask && (askFor !== sig || (ask === 'auto' && (!checkbox.checked || pendingAuto(marks) === 0)))) hideAsk();
+      // 한 규칙: 가린 곳 상태(모양 · 미확인 자동)가 물음을 띄울 때와 달라지면 물음을 닫는다. 자동 물음은 확인 표시가 풀려도 닫는다.
+      if (ask && (askFor !== askState(marks) || (ask === 'auto' && !checkbox.checked))) hideAsk();
+      if (!sel || closed) delete stage.dataset.handle;
       checkText.textContent = confirmLabel(marks);
       checkbox.disabled = busy;
       closeBtn.disabled = busy;
@@ -553,6 +558,8 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     }
 
     function confirmAuto(id: number): void {
+      // 올리는 중에는 받지 않는다(이미 만든 그림과 기록이 어긋나지 않게)
+      if (busy) return;
       const m = marks.find((x) => x.id === id);
       if (m?.auto) {
         replace({ ...m, auto: false });
@@ -595,8 +602,10 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       const sel = current();
       const focus = sel ? { x: sel.cx, y: sel.cy } : viewCenter(view, stageSize, img);
       zoomIndex = (zoomIndex + 1) % ZOOMS.length;
-      view = zoom() === 1 ? fitView(img, stageSize) : zoomView(img, stageSize, zoom(), focus);
+      // 둘러보기 화살표 줄이 나타나거나 사라지면 사진 칸 크기가 바뀐다(넓은 화면). 바로 다시 재서 화면 배율 · 손잡이 자리가
+      // 지난 칸 크기에 머물지 않게 한다(누른 자리가 엇나가지 않게).
       sync();
+      layout(focus);
     }
 
     /** 화살표 버튼: 칸의 40%씩 */
@@ -626,8 +635,8 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       const tol = TOUCH_RADIUS / view.scale;
       const sel = current();
       if (sel) {
-        const corner = handleCorner(sel, size());
-        const hp = handlePoint(sel, corner, view.scale);
+        const { corner, point } = handleScreen(sel, size(), view, stageSize);
+        const hp = toImage(point, view);
         if (hitsHandle(sel, hp, ip, tol)) {
           const cp = cornerPoint(sel, corner);
           gesture = { type: 'resize', pointerId: e.pointerId, id: sel.id, start: { ...sel }, corner, grab: { x: ip.x - cp.x, y: ip.y - cp.y }, screen: sp, changed: false };
@@ -691,7 +700,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         // 놓인 것이면 고르고, 사진 안 빈 곳이면 놓는다
         const sp = local(e);
         const ip = toImage(sp, view);
-        const hp = toScreen(handlePoint(g.start, g.corner, view.scale), view);
+        const hp = handleScreen(g.start, size(), view, stageSize).point;
         if (Math.hypot(sp.x - hp.x, sp.y - hp.y) > HANDLE_CORE) {
           const hit = hitMark(marks, ip, TOUCH_RADIUS / view.scale);
           if (hit && hit.id !== g.id) selected = hit.id;
@@ -805,7 +814,8 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     });
 
     /** 올리기 관문 — 올리기로 가는 모든 길이 이것 하나를 거친다 */
-    function blocked(): UploadBlock | null {
+    /** acceptedFor: 이번 올리기 한 번에만 쓰는 "그대로 올리기" 답(그 물음의 가린 모양). 남겨 두지 않는다. */
+    function blocked(acceptedFor: string | null = null): UploadBlock | null {
       return uploadBlock({
         loaded: Boolean(photo),
         busy,
@@ -815,7 +825,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         checkedFor,
         current: markSignature(marks),
         pendingAuto: pendingAuto(marks),
-        autoAcceptedFor,
+        autoAcceptedFor: acceptedFor,
       });
     }
 
@@ -838,7 +848,8 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
 
     function showAsk(kind: 'auto' | 'close'): void {
       ask = kind;
-      askFor = markSignature(marks);
+      askFor = askState(marks);
+      askSig = markSignature(marks);
       if (kind === 'auto') {
         askText.textContent = pendingAsk(pendingAuto(marks));
         askYes.textContent = '그대로 올리기';
@@ -857,6 +868,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     function hideAsk(): void {
       ask = null;
       askFor = null;
+      askSig = null;
       askBox.hidden = true;
     }
 
@@ -864,6 +876,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       const kind = ask;
       // 닫힌(지난) 물음의 답은 아무 일도 하지 않는다
       if (!kind) return;
+      const answeredFor = askSig;
       hideAsk();
       if (!yes) {
         sync();
@@ -871,9 +884,9 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         return;
       }
       if (kind === 'auto') {
-        // 지금 가린 모양 그대로 올리겠다는 답. upload() 가 관문을 처음부터 다시 본다.
-        autoAcceptedFor = markSignature(marks);
-        void upload();
+        // 그 물음이 물은 모양 그대로 올리겠다는 답. 이번 올리기 한 번에만 넘기고 어디에도 남기지 않는다 —
+        // 관문에 막히거나(끄는 중 모양이 바뀜 등) 만들기가 실패하면 답도 사라져, 다음 올리기는 다시 묻는다.
+        void upload(answeredFor);
       } else finish({ status: 'cancel' });
     }
 
@@ -890,9 +903,9 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       void upload();
     }
 
-    async function upload(): Promise<void> {
+    async function upload(acceptedFor: string | null = null): Promise<void> {
       // 관문: 어떤 길로 왔든 조건을 모두 다시 본다
-      const block = blocked();
+      const block = blocked(acceptedFor);
       if (block) {
         explain(block);
         sync();

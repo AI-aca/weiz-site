@@ -108,7 +108,10 @@ export interface UploadState {
   /** 지금 가린 모양 */
   current: string;
   pendingAuto: number;
-  /** "그대로 올리기"라고 답했을 때의 가린 모양 */
+  /**
+   * 이번 올리기 한 번에만 쓰는 답: 자동 미확인 물음에 "그대로 올리기"라고 답한 그 물음의 가린 모양.
+   * 화면 쪽에 남겨 두지 않는다 — 관문을 통과하지 못하거나 올리기가 실패하면 답도 사라져, 다음 올리기는 다시 묻는다.
+   */
   autoAcceptedFor: string | null;
 }
 
@@ -128,6 +131,17 @@ export function uploadBlock(s: UploadState): UploadBlock | null {
 /** 가린 모양(종류 · 자리 · 크기). 이 값이 바뀌면 확인을 다시 받는다. 자동 스티커를 "확인"만 한 것은 모양이 같다. */
 export function markSignature(marks: readonly Mark[]): string {
   return marks.map((m) => `${m.kind}:${Math.round(m.cx)},${Math.round(m.cy)},${Math.round(m.w)},${Math.round(m.h)}`).join('|');
+}
+
+/**
+ * 물음이 묻는 상태: 가린 모양 + 아직 확인하지 않은 자동 스티커. 이 값이 물음을 띄울 때와 달라지면 물음을 닫는다
+ * (가린 곳이 바뀜 · 점선 스티커를 하나라도 확인함 — 물음의 숫자와 화면 안내가 어긋나지 않게).
+ */
+export function askState(marks: readonly Mark[]): string {
+  return `${markSignature(marks)}#${marks
+    .filter((m) => m.auto)
+    .map((m) => m.id)
+    .join(',')}`;
 }
 
 export const RECHECK = '가린 곳이 바뀌어 다시 확인이 필요합니다. 사진을 다시 보고 확인 칸에 표시하세요.';

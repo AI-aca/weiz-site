@@ -9,7 +9,7 @@
 import '../../../../styles/tokens.css';
 import '../../../../styles/global.css';
 import { openMaskTool, type DetectFaces } from '../../editor/mask/tool.ts';
-import { loadPhoto, renderMasked, releaseCanvas } from '../../editor/mask/export.ts';
+import { encodeCanvas, loadPhoto, renderMasked, releaseCanvas } from '../../editor/mask/export.ts';
 import { covers, drawMarks } from '../../editor/mask/stickers.ts';
 import type { Box } from '../../editor/mask/geometry.ts';
 
@@ -27,11 +27,12 @@ declare global {
       drawMarks: typeof drawMarks;
       covers: typeof covers;
       releaseCanvas: typeof releaseCanvas;
+      encodeCanvas: typeof encodeCanvas;
     };
   }
 }
 
-window.__mask = { outcomes: [], fakeBoxes: null, loadPhoto, renderMasked, drawMarks, covers, releaseCanvas };
+window.__mask = { outcomes: [], fakeBoxes: null, loadPhoto, renderMasked, drawMarks, covers, releaseCanvas, encodeCanvas };
 
 /** 자동 찾기 흉내: 사진 크기에 대한 비율로 얼굴 두 곳(시험 장면의 1 · 3번째 얼굴 자리) */
 const fakeDetect: DetectFaces = async (canvas) => {

@@ -19,6 +19,7 @@ import {
   fitView,
   handleCorner,
   handlePoint,
+  pickHandleCorner,
   insideImage,
   resizeBy,
   HANDLE_GAP,
@@ -45,6 +46,7 @@ import {
   DETECT_TIMEOUT_MS,
   isPhotoCheck,
   markName,
+  askState,
   markSignature,
   uploadBlock,
   type UploadState,
@@ -399,4 +401,40 @@ test("사진 방향: createImageBitmap 은 imageOrientation 'from-image'(EXIF �
   const src = readFileSync(new URL('../editor/mask/export.ts', import.meta.url), 'utf8');
   const uses = [...src.matchAll(/imageOrientation:\s*'([^']+)'/g)].map((m) => m[1]);
   assert.deepEqual(uses, ['from-image']);
+});
+
+test('손잡이 모서리: 바깥 손잡이가 사진 칸 밖으로 나가면 반대쪽 모서리 — 네 모서리 · 360(배율 0.2) · 1280(0.53) · 크게 보기', () => {
+  for (const [stage, scaleZoom] of [
+    [{ width: 320, height: 240 }, 1],
+    [{ width: 852, height: 750 }, 1],
+    [{ width: 320, height: 240 }, 2],
+  ] as const) {
+    const base = Math.min(stage.width / IMG.width, stage.height / IMG.height) * scaleZoom;
+    for (const [cx, cy] of [[1478, 1150], [122, 1150], [1478, 50], [122, 50], [800, 600]]) {
+      const m = rect({ cx, cy, w: 240, h: 96 });
+      // 크게 보기면 그 가림이 칸 가운데에 오게
+      const view = scaleZoom === 1 ? fitView(IMG, stage) : zoomView(IMG, stage, scaleZoom, { x: cx, y: cy });
+      const c = pickHandleCorner(m, IMG, view, stage);
+      const p = toScreen(handlePoint(m, c, view.scale), view);
+      const room = Math.min(p.x, p.y, stage.width - p.x, stage.height - p.y);
+      assert.ok(room >= 22, `칸 ${stage.width}×${stage.height} ×${scaleZoom} (${cx},${cy}) → ${c} ${JSON.stringify(p)} 여유 ${room} (배율 ${base})`);
+    }
+  }
+  // 가운데는 기본 오른쪽 아래, 오른쪽 아래 구석은 왼쪽 위로
+  const stage = { width: 320, height: 240 };
+  const view = fitView(IMG, stage);
+  assert.equal(pickHandleCorner(rect({ cx: 800, cy: 600 }), IMG, view, stage), 'br');
+  assert.equal(pickHandleCorner(rect({ cx: 1478, cy: 1150, w: 240, h: 96 }), IMG, view, stage), 'tl');
+  assert.equal(pickHandleCorner(rect({ cx: 1478, cy: 600, w: 240, h: 96 }), IMG, view, stage), 'bl');
+  assert.equal(pickHandleCorner(rect({ cx: 800, cy: 1150, w: 240, h: 96 }), IMG, view, stage), 'tr');
+});
+
+test('물음 상태 값: 점선 스티커를 하나만 확인해도 달라진다(물음을 닫는 한 규칙)', () => {
+  const a = face({ id: 1, auto: true, fromAuto: true });
+  const b = face({ id: 2, cx: 900, auto: true, fromAuto: true });
+  const before = askState([a, b]);
+  assert.notEqual(askState([{ ...a, auto: false }, b]), before);
+  assert.equal(markSignature([{ ...a, auto: false }, b]), markSignature([a, b]));
+  assert.notEqual(askState([a, { ...b, cx: 901 }]), before);
+  assert.equal(askState([a, b]), before);
 });
