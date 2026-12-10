@@ -1333,10 +1333,21 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       );
       return box;
     }
+    // 의심(사람 이름일 수 있음)은 알림으로만 — 걸린 곳 수 · 남음 검사에 넣지 않는다(PR #89 3차 새 문제 1)
+    const warnBox = (warns: typeof r.warns) =>
+      warns.length
+        ? h(
+            'div',
+            { class: 'adm-help', 'data-ai-warns': String(warns.length) },
+            h('p', {}, AI_TEXT.warns(warns.length)),
+            h('ul', { class: 'adm-check-hits' }, warns.map((x) => h('li', { 'data-ai-warn': String(x.rule) }, hitLine(x)))),
+          )
+        : null;
     const dl = h('dl', { class: 'adm-dl', 'data-ai-draft': '' }, h('dt', {}, '제목'), h('dd', {}, r.draft.title), h('dt', {}, '요약'), h('dd', {}, r.draft.summary || '—'), h('dt', {}, '본문'), h('dd', {}, r.draft.body));
     if (r.kind === 'passed') {
       add(
         h('p', { class: 'adm-progress__t', role: 'status', 'data-ai-passed': '' }, AI_TEXT.passed),
+        warnBox(r.warns),
         dl,
         h('p', { class: 'adm-help' }, AI_TEXT.useHelp),
         h('div', { class: 'adm-card__actions' }, btn(AI_TEXT.use, 'ai-use', () => useAi(r.draft, true), true)),
@@ -1358,6 +1369,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         ),
       ),
       final ? null : h('p', { class: 'adm-help' }, AI_TEXT.rejectedHelp),
+      warnBox(r.warns),
       dl,
       h('div', { class: 'adm-card__actions' }, btn(AI_TEXT.fixDraft, 'ai-fix', () => useAi(r.draft, false, savedHits(r.hits))), final ? direct() : null),
       ownerBox(final ? [AI_TEXT.runIds(ai.runIds)] : r.run_id !== null ? [AI_TEXT.runIds([r.run_id])] : []),

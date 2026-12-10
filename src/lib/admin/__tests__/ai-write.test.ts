@@ -29,6 +29,7 @@ import {
   squash,
   type AiUsed,
 } from '../ai-write.ts';
+import { publishCheck, verdict } from '../publish-check.ts';
 
 const CLASSES = {
   classes: [
@@ -331,4 +332,77 @@ test('남음 검사: 걸린 문장을 다른 칸(제목 · 요약 · 본문 사�
   const whole: AiUsed = { ...used, hits: [{ rule: 'length', field: 'summary', sentence: '', match: '', label: '요약 · 길이' }] };
   assert.equal(leftoverHits(whole, { title: used.summary, summary: '가짜 새 요약', body: used.body }).length, 1, '요약 칸 글 전체를 제목으로 옮김');
   assert.equal(leftoverHits(used, { ...moved, title: `${used.title} 주말 오전에 시작합니다.` }).length, 0, '옮긴 뒤 고치면 통과');
+});
+
+// ── 의심(level 'warn')은 막지 않는다 — 막는 걸림과 섞여도(PR #89 3차 새 문제 1) ──
+const MIX_BODY = '토요일에 수업을 엽니다.\n\n오랜 전통의 학생 발표회입니다.';
+const FIXED_BODY = '주말에 수업을 엽니다.\n\n오랜 전통의 학생 발표회입니다.';
+const view = (hits: readonly { rule: string; level: string; match: string }[]) => hits.map((x) => [x.rule, x.level, x.match]);
+
+test('의심 + 막음 · 화면 재검사: 걸린 곳은 막는 것만, 의심은 warns(알림)로 나뉜다', () => {
+  const r = readResponse({ ...OK, body: MIX_BODY });
+  assert.equal(r.kind, 'rejected');
+  if (r.kind !== 'rejected') return;
+  assert.equal(r.by, 'screen');
+  assert.deepEqual(view(r.hits), [['day_time', 'block', '토요일']]);
+  assert.deepEqual(view(r.warns), [['person_name_suspect', 'warn', '전통의']]);
+});
+
+test('의심만 · 화면 재검사: 통과(passed) 그대로, 의심은 warns 로만', () => {
+  const r = readResponse({ ...OK, body: '오랜 전통의 학생 발표회입니다.' });
+  assert.equal(r.kind, 'passed');
+  if (r.kind !== 'passed') return;
+  assert.deepEqual(view(r.warns), [['person_name_suspect', 'warn', '전통의']]);
+});
+
+test('의심 + 막음 · 서버 불합격(hitsOf): 새 응답(hits + warns) · 옛 응답(hits 에 의심이 섞임, level 없음 포함) 모두 막는 것만 hits', () => {
+  const draft = { title: OK.title, summary: OK.summary, body: MIX_BODY };
+  const day = { rule: 'day_time', field: 'body', sentence: '토요일에 수업을 엽니다.', match: '토요일', why: '요일' };
+  const sus = { rule: 'person_name_suspect', field: 'body', sentence: '오랜 전통의 학생 발표회입니다.', match: '전통의', why: '의심' };
+  const bodies = [
+    { ok: false, reason: 'rejected', run_id: 3, draft, hits: [{ ...day, level: 'block' }], warns: [{ ...sus, level: 'warn' }] },
+    { ok: false, reason: 'rejected', run_id: 3, draft, hits: [{ ...day, level: 'block' }, { ...sus, level: 'warn' }] },
+    { ok: false, reason: 'rejected', run_id: 3, draft, hits: [day, sus] },
+    { ok: false, reason: 'rejected', run_id: 3, draft, hits: [{ ...day, level: 'block' }, { ...sus, level: 'warn' }], warns: [{ ...sus, level: 'warn' }] },
+  ];
+  for (const b of bodies) {
+    const r = readResponse(b);
+    assert.equal(r.kind, 'rejected');
+    if (r.kind !== 'rejected') continue;
+    assert.deepEqual(view(r.hits), [['day_time', 'block', '토요일']], JSON.stringify(b));
+    assert.deepEqual(view(r.warns), [['person_name_suspect', 'warn', '전통의']], JSON.stringify(b));
+  }
+  // level 이 없거나 모르는 값이면 막는 걸림으로 읽는다(모르면 막음)
+  const odd = readResponse({ ok: false, reason: 'rejected', run_id: 3, draft, hits: [{ ...day, level: '?' }] });
+  assert.deepEqual(odd.kind === 'rejected' ? view(odd.hits) : null, [['day_time', 'block', '토요일']]);
+});
+
+test('의심 + 막음 · savedHits → leftoverHits: 막는 문장만 고치면 확인 요청 · 공개가 열린다(의심 문장은 남아도 됨)', () => {
+  const r = readResponse({ ...OK, body: MIX_BODY });
+  assert.equal(r.kind, 'rejected');
+  if (r.kind !== 'rejected') return;
+  const saved = savedHits([...r.hits, ...r.warns]);
+  assert.deepEqual(saved.map((x) => x.rule), ['day_time'], '기록에는 막는 걸림만');
+  const used: AiUsed = { run_id: 11, run_ids: [11], title: OK.title, summary: OK.summary, body: MIX_BODY, passed: false, hits: saved };
+  const now = { title: OK.title, summary: OK.summary, body: MIX_BODY };
+  assert.equal(leftoverHits(used, now).length, 1, '그대로면 막음');
+  assert.deepEqual(leftoverHits(used, { ...now, body: FIXED_BODY }), [], '토요일 문장을 고치면 남음 0');
+});
+
+test('의심 + 막음 · 옛 기록(post_sources 에 의심이 저장됨): 남음 검사 · 읽기가 의심을 세지 않는다', () => {
+  const susSaved = { rule: 'person_name_suspect', field: 'body', sentence: '오랜 전통의 학생 발표회입니다.', match: '전통의', label: '본문 · 사람 이름일 수 있음' };
+  const daySaved = { rule: 'day_time', field: 'body', sentence: '토요일에 수업을 엽니다.', match: '토요일', label: '본문 · 요일' };
+  for (const sus of [susSaved, { ...susSaved, level: 'warn' }, { ...susSaved, rule: 'x_future', level: 'warn' }]) {
+    const back = readAiOutput({ title: OK.title, summary: OK.summary, body: MIX_BODY, passed: false, hits: [daySaved, sus] });
+    assert.ok(back);
+    if (!back) continue;
+    assert.deepEqual(leftoverHits(back, { title: OK.title, summary: OK.summary, body: FIXED_BODY }), [], JSON.stringify(sus));
+    assert.deepEqual(leftoverHits(back, { title: OK.title, summary: OK.summary, body: MIX_BODY }).map((x) => x.rule), ['day_time']);
+  }
+});
+
+test('의심 + 막음 · 공개 검사(publish-check): AI 검사 걸림을 받지 않으므로 의심 문장은 공개를 막지 않는다', () => {
+  const hits = publishCheck([{ label: '본문', text: FIXED_BODY }]);
+  assert.deepEqual(hits, []);
+  assert.equal(verdict(hits), 'ok');
 });

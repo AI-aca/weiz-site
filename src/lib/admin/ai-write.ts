@@ -13,7 +13,9 @@
  * 요청 · 응답 모양(서버 함수 supabase/functions/ai-write/handler.ts 머리말 — PR #83. 계획서 1-B 에 code · masked · mode · 실패의 tries_left · reason auth 가 더해짐)
  *   요청 { template, center_id, post_id|null, data, memo, again_reason? }
  *   성공 { ok: true, run_id, title, summary, body, checks: { passed: true, hits: [] }, tries_left, masked, mode }
- *   불합격 { ok: false, reason: 'rejected', run_id, draft: {title, summary, body}, hits: [{rule, field, sentence, match, why}], tries_left, masked, mode }
+ *   불합격 { ok: false, reason: 'rejected', run_id, draft: {title, summary, body}, hits: [{rule, field, sentence, match, why, level}], warns, tries_left, masked, mode }
+ *   level 'warn'(사람 이름 의심 person_name_suspect)은 막지 않는다(PR #89 3차 새 문제 1): 걸린 곳 · 기록(savedHits) · 남음 검사(leftoverHits)는
+ *   level 'block' 만 세고, 의심은 결과의 warns 로 나눠 알림으로만 보인다. 서버 응답에 level 이 없으면 막는 걸림으로 읽는다(모르면 막음).
  *   실패 { ok: false, reason: 'off'|'key'|'billing'|'limit_ours'|'limit_google'|'timeout'|'blocked'|'input'|'auth'|'error', code, message, run_id|null, tries_left, masked }
  *   tries_left 는 저장 전 글(post_id null)이면 null — 그때 화면은 이 화면에서 센 횟수(AI_TRIES 에서 뺌)를 쓴다.
  *   서버는 HTTP 200(로그인 실패만 401)으로 답한다. 오류 상태의 본문도 같은 모양이면 같게 읽는다. 함수가 없으면(404) off, 504 · 546 은 timeout.
@@ -47,11 +49,13 @@ export interface AiHitView {
   sentence: string;
   match: string;
   why: string;
+  /** block = 막는 걸림, warn = 의심(알림만) */
+  level: 'block' | 'warn';
 }
 
 export type AiResult =
-  | { kind: 'passed'; run_id: number | null; draft: AiDraft; tries_left: number | null; mode?: string }
-  | { kind: 'rejected'; run_id: number | null; draft: AiDraft; hits: AiHitView[]; tries_left: number | null; by: 'server' | 'screen'; mode?: string }
+  | { kind: 'passed'; run_id: number | null; draft: AiDraft; tries_left: number | null; mode?: string; warns: AiHitView[] }
+  | { kind: 'rejected'; run_id: number | null; draft: AiDraft; hits: AiHitView[]; warns: AiHitView[]; tries_left: number | null; by: 'server' | 'screen'; mode?: string }
   | { kind: 'failed'; reason: AiFailReason; message: string; run_id: number | null; status: number | null; code?: string; tries_left?: number | null };
 
 // ── 화면 문구 ───────────────────────────────────────────
@@ -119,6 +123,7 @@ export const AI_TEXT = {
   passed: '자동 검사를 통과했습니다.',
   rejected: (n: number) => `자동 검사에 걸린 곳 ${n}건`,
   rejectedHelp: '걸린 문장과 이유를 보고 고칠 점을 적어 다시 만들거나, 직접 고쳐 쓰세요.',
+  warns: (n: number) => `사람 이름일 수 있는 곳 ${n}건(막지 않음 — 이름이면 고쳐 주세요)`,
   finalFail: '자동 검사를 3번 통과하지 못했습니다. 아래 문장을 직접 고쳐 쓰거나 새로 써 주세요.',
   use: '이 문장 쓰기',
   fixDraft: '직접 고쳐 쓰기',
@@ -137,15 +142,21 @@ export const AI_TEXT = {
 } as const;
 
 /** 걸린 곳 한 줄: "본문 · 요일 · 때: "토요일" — 이유" */
-export function hitLine(hit: AiHitView): string {
+export function hitLine(hit: Pick<AiHitView, 'rule' | 'field' | 'match' | 'why'>): string {
   const field = FIELD_LABEL[hit.field as AiField] ?? String(hit.field);
   const rule = RULE_LABEL[hit.rule as AiRule] ?? String(hit.rule);
   return `${field} · ${rule}: "${hit.match}" — ${plainWhy(hit.why)}`;
 }
 
+/** 막는 걸림만(의심 level 'warn' 은 뺀다 — 의심은 막지 않는다) */
+export const blockHits = <T extends { level?: string; rule?: string }>(hits: readonly T[]): T[] =>
+  hits.filter((x) => x.level !== 'warn' && x.rule !== 'person_name_suspect');
+export const warnHits = <T extends { level?: string; rule?: string }>(hits: readonly T[]): T[] =>
+  hits.filter((x) => x.level === 'warn' || x.rule === 'person_name_suspect');
+
 /** 걸린 초안을 칸에 넣을 때 기록에 남길 걸린 곳(화면에 보일 줄을 지금 붙여 둔다 — 확인 화면은 규칙 이름표를 갖지 않는다) */
 export const savedHits = (hits: readonly AiHitView[]): SavedHit[] =>
-  hits.map((x) => ({ rule: String(x.rule), field: String(x.field), sentence: x.sentence, match: x.match, label: hitLine(x) }));
+  blockHits(hits).map((x) => ({ rule: String(x.rule), field: String(x.field), sentence: x.sentence, match: x.match, label: hitLine(x) }));
 
 // ── 요청 만들기 ─────────────────────────────────────────
 
@@ -214,7 +225,8 @@ const draftOf = (v: unknown): AiDraft | null => {
 const hitsOf = (v: unknown): AiHitView[] =>
   (Array.isArray(v) ? v : []).map((x) => {
     const o = obj(x);
-    return { rule: str(o.rule), field: str(o.field), sentence: str(o.sentence), match: str(o.match), why: str(o.why) };
+    const level: AiHitView['level'] = o.level === 'warn' || o.rule === 'person_name_suspect' ? 'warn' : 'block';
+    return { rule: str(o.rule), field: str(o.field), sentence: str(o.sentence), match: str(o.match), why: str(o.why), level };
   });
 
 /**
@@ -232,12 +244,22 @@ export function readResponse(body: unknown, status: number | null = 200, names: 
     const draft = draftOf(o);
     if (!draft) return { kind: 'failed', reason: 'error', message: '응답 모양이 약속과 다릅니다.', run_id: runId(o.run_id), status };
     const check = aiTextCheck(draft, { knownNames: names });
-    if (!check.passed) return { kind: 'rejected', run_id: runId(o.run_id), draft, hits: check.hits, tries_left: triesLeft(o.tries_left), by: 'screen', mode: str(o.mode) || undefined };
-    return { kind: 'passed', run_id: runId(o.run_id), draft, tries_left: triesLeft(o.tries_left), mode: str(o.mode) || undefined };
+    const warns = warnHits(check.hits);
+    if (!check.passed) return { kind: 'rejected', run_id: runId(o.run_id), draft, hits: blockHits(check.hits), warns, tries_left: triesLeft(o.tries_left), by: 'screen', mode: str(o.mode) || undefined };
+    return { kind: 'passed', run_id: runId(o.run_id), draft, tries_left: triesLeft(o.tries_left), mode: str(o.mode) || undefined, warns };
   }
   if (o.ok === false && o.reason === 'rejected') {
     const draft = draftOf(o.draft);
-    if (draft) return { kind: 'rejected', run_id: runId(o.run_id), draft, hits: hitsOf(o.hits), tries_left: triesLeft(o.tries_left), by: 'server', mode: str(o.mode) || undefined };
+    if (draft) {
+      // 서버가 의심을 hits 에 섞어 보내도(옛 응답) 여기서 나눈다. 같은 의심이 hits · warns 에 함께 오면 한 번만.
+      const all = [...hitsOf(o.hits), ...hitsOf(o.warns)];
+      const seen = new Set<string>();
+      const warns = warnHits(all).filter((x) => {
+        const k = `${x.field}\n${x.sentence}\n${x.match}`;
+        return seen.has(k) ? false : (seen.add(k), true);
+      });
+      return { kind: 'rejected', run_id: runId(o.run_id), draft, hits: blockHits(all), warns, tries_left: triesLeft(o.tries_left), by: 'server', mode: str(o.mode) || undefined };
+    }
   }
   if (o.ok === false && FAIL_REASONS.includes(o.reason as AiFailReason)) {
     const code = /^[a-z0-9_]{1,60}$/.test(str(o.code)) ? str(o.code) : undefined;

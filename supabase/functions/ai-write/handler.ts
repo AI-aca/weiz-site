@@ -8,8 +8,9 @@
  *
  * 응답(HTTP 200, W4 약속 — 로그인 실패만 401)
  *   성공   { ok: true, run_id, title, summary, body, checks: { passed: true, hits }, tries_left, masked, mode, suspects }
- *   불합격 { ok: false, reason: 'rejected', run_id, draft: { title, summary, body }, hits, tries_left, masked, mode, suspects }
- *     hits 의 level 'warn'(person_name_suspect) = 사람 이름일 수 있음 — 막지 않는다(성공 응답 checks.hits 에도 담긴다).
+ *   불합격 { ok: false, reason: 'rejected', run_id, draft: { title, summary, body }, hits, warns, tries_left, masked, mode, suspects }
+ *     불합격 hits 는 막는 걸림(level 'block')만, warns 는 의심(level 'warn', person_name_suspect = 사람 이름일 수 있음 — 막지 않음, PR #89 3차 새 문제 1).
+ *     성공 응답 checks.hits 에는 의심만 담긴다(막는 걸림이 있으면 성공이 아니다).
  *     suspects = 입력(메모 · 한 줄 설명 · 다루는 내용 · 고칠 점)에서 본 사람 이름 의심 [{ text, index, why, field, item? }] — 막지 않고 알리기만.
  *     기록(ai_runs)에 의심 칸을 새로 만들지 않는다. 검사 기록(p_checks)의 warn 걸림은 규칙 · 칸만 남긴다(문장 · 글자 없이).
  *   실패   { ok: false, reason, code, message, run_id, tries_left, masked }
@@ -274,6 +275,17 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   }
   return {
     status: 200,
-    body: { ok: false, reason: 'rejected', run_id: runId, draft, hits: checks.hits, tries_left: triesLeft, masked: m.masked, mode: config.mode, suspects: m.suspects },
+    body: {
+      ok: false,
+      reason: 'rejected',
+      run_id: runId,
+      draft,
+      hits: checks.hits.filter((h) => h.level === 'block'),
+      warns: checks.hits.filter((h) => h.level === 'warn'),
+      tries_left: triesLeft,
+      masked: m.masked,
+      mode: config.mode,
+      suspects: m.suspects,
+    },
   };
 }

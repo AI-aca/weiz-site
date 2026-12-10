@@ -414,6 +414,41 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
   };
   const leftCount = (page) => page.locator('[data-check-kind="ai-left"]').getAttribute('data-ai-left-count');
 
+  // PR #89 3차 새 문제 1: 막는 걸림 + 의심(사람 이름일 수 있음)이 섞인 불합격 — 의심은 알림으로만, 막는 문장만 고치면 확인 요청이 열린다
+  const MIX_BODY = `${REJ_BODY}\n\n오랜 전통의 학생 발표회입니다.`;
+  const SUS = { rule: 'person_name_suspect', field: 'body', sentence: '오랜 전통의 학생 발표회입니다.', match: '전통의', why: '사람 이름일 수 있는 꼴입니다(막지 않음). 이름이면 빼세요.' };
+  const MIXED = (style) => ({
+    ...REJECTED(1, 2),
+    draft: { title: '가짜 여름 특강 안내', summary: '가짜 요약입니다.', body: MIX_BODY },
+    ...(style === 'new'
+      ? { hits: [{ rule: 'day_time', field: 'body', sentence: REJ_BODY, match: '토요일', why: REJ_WHY, level: 'block' }], warns: [{ ...SUS, level: 'warn' }] }
+      : { hits: [{ rule: 'day_time', field: 'body', sentence: REJ_BODY, match: '토요일', why: REJ_WHY }, SUS] }),
+  });
+  for (const style of ['new', 'old']) {
+    await scenario(`의심 + 막음 360px(${style === 'new' ? '새 응답 warns' : '옛 응답 hits 에 섞임'}): 걸린 곳 1 · 의심 알림 1, 막는 문장만 고치면 확인 요청 → 기록에 의심 없음`, async () => {
+      const page = await newPage(360, { height: HEIGHT });
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => MIXED(style) } });
+      await toMake(page, base);
+      await makeBtn(page).click();
+      await page.locator('[data-ai-result="rejected"]').waitFor();
+      assert.equal(await page.locator('[data-ai-hits]').getAttribute('data-ai-hits'), '1');
+      assert.equal(await page.locator('[data-ai-warns]').getAttribute('data-ai-warns'), '1');
+      assert.equal(await page.locator('[data-ai-warn="person_name_suspect"]').count(), 1);
+      await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      await toRequestStep(page);
+      assert.equal(await leftCount(page), '1', '토요일 문장 그대로');
+      await backToPreview(page);
+      await previewBody(page).fill('가짜 안내입니다. 주말 오전에 시작합니다.\n\n오랜 전통의 학생 발표회입니다.');
+      await toRequestStep(page);
+      assert.equal(await leftCount(page), '0', '의심 문장은 남아도 막지 않음');
+      await request(page);
+      const src = writes(log).find((l) => l.table === 'post_sources');
+      assert.ok(src, '원본 기록');
+      assert.deepEqual(src.body.ai_output.hits.map((x) => x.rule), ['day_time']);
+    });
+  }
+
   await scenario('걸린 초안 남음 360px: 걸린 문장에 보이지 않는 글자 1자(U+034F · U+3164 · U+FE0F · U+2800)를 끼워도 확인 요청 막음', async () => {
     const page = await newPage(360, { height: HEIGHT });
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => REJECTED(1, 2) } });

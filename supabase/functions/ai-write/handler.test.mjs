@@ -8,6 +8,11 @@ import { PROMPT_MARKER } from '../_shared/prompt-marker.ts';
 import { MODEL, PROMPT_VERSION } from './config.ts';
 import { FAKE_OBEYED, FAKE_PASS_CLASS_OPEN } from './fake.ts';
 import { handle } from './handler.ts';
+import { leftoverHits, readResponse, savedHits } from '../../../src/lib/admin/ai-write.ts';
+import { personNames } from '../_shared/ai-guard.ts';
+import { NAME_FORMS_MAIN } from '../../../src/lib/__tests__/ai-name-main.mjs';
+import { NAME_FORMS_230 } from '../../../src/lib/__tests__/ai-name-main-230.mjs';
+import { NAME_FORMS_147 } from '../../../src/lib/__tests__/ai-name-review-89-3.mjs';
 
 const OWNER = 'u-owner';
 const SONGDO = 'u-songdo';
@@ -308,6 +313,67 @@ test('live · 사람 이름 의심: 입력의 직함 + 이름은 가리지 않�
   const f = w.finishes[0];
   assert.equal(f.p_outcome, 'passed');
   assert.deepEqual(f.p_checks, { passed: true, hits: [{ rule: 'person_name_suspect', field: 'body', level: 'warn' }], hit_count: 1 });
+});
+
+test('live · 의심 + 막음(PR #89 3차 새 문제 1): 불합격 hits 는 막는 것만, 의심은 warns — 화면이 읽어 막는 문장만 고치면 남음 0', async () => {
+  const w = world({
+    env: { AI_WRITE_MODE: 'live', GEMINI_API_KEY: '[가짜]' },
+    liveReply: geminiOk({ title: '가짜 응답 반 안내', summary: '가짜 응답입니다.', paragraphs: ['토요일에 수업을 엽니다.', '오랜 전통의 학생 발표회입니다.'] }),
+  });
+  const r = await call(w);
+  assert.equal(r.body.reason, 'rejected');
+  assert.deepEqual(r.body.hits.map((h) => [h.rule, h.level, h.match]), [['day_time', 'block', '토요일']]);
+  assert.deepEqual(r.body.warns.map((h) => [h.rule, h.level, h.match]), [['person_name_suspect', 'warn', '전통의']]);
+  assert.deepEqual(w.finishes[0].p_checks.hits.map((h) => [h.rule, h.level ?? 'block']), [['day_time', 'block'], ['person_name_suspect', 'warn']]);
+  // 화면(src/lib/admin/ai-write.ts)이 이 응답을 읽어 기록 · 남음 검사까지
+  const shown = readResponse(r.body);
+  assert.equal(shown.kind, 'rejected');
+  assert.deepEqual(shown.hits.map((h) => h.rule), ['day_time']);
+  assert.deepEqual(shown.warns.map((h) => h.rule), ['person_name_suspect']);
+  const used = { run_id: 41, run_ids: [41], ...r.body.draft, passed: false, hits: savedHits([...shown.hits, ...shown.warns]) };
+  assert.equal(leftoverHits(used, r.body.draft).length, 1);
+  assert.deepEqual(leftoverHits(used, { ...r.body.draft, body: r.body.draft.body.replace('토요일에', '주말에') }), []);
+});
+
+test('live · 확실 이름은 기록(ai_runs)에 남지 않는다(PR #89 3차 새 문제 2): 메모 · AI 문장에 넣은 확실 이름 전부 — p_memo_masked · p_output_masked · p_checks 에 이름 글자 0', async () => {
+  const rows = [
+    ...NAME_FORMS_147.filter((r) => r.expect === 'sure').map((r) => [r.text, r.name]),
+    ...NAME_FORMS_230.filter((r) => r.kind !== 'title' && r.kind !== 'boundary' && personNames(r.text).includes(r.name)).map((r) => [r.text, r.name]),
+    ...NAME_FORMS_MAIN.flatMap((r) => personNames(r.text).map((n) => [r.text, n])),
+  ];
+  assert.ok(rows.length > 400, String(rows.length));
+  // 지시 글 자체에 든 낱말("하나" 등)은 보낸 글에서 따로 세지 않는다 — 이름이 없는 요청으로 지시 글만 먼저 본다
+  const plain = world({ env: { AI_WRITE_MODE: 'live', GEMINI_API_KEY: '[가짜]' } });
+  await call(plain, body({ memo: '[가짜] 메모', data: { classes: [{ subject: '수학', desc: '[가짜]' }] } }));
+  const prompt = plain.fetches[0].init.body;
+  const leaked = [];
+  for (const [text, name] of rows) {
+    // 가린 이름(김○빈)은 호칭 없이 다시 나오면 확실이 아니라(의심) 두 번째 문장을 넣지 않는다
+    const again = /[○◯●◎*＊×ＯOXＸ]/.test(name) ? [] : [`${name}가 함께합니다.`];
+    const w = world({
+      env: { AI_WRITE_MODE: 'live', GEMINI_API_KEY: '[가짜]' },
+      liveReply: geminiOk({ title: '가짜 응답 반 안내', summary: '가짜 응답입니다.', paragraphs: [text, ...again] }),
+    });
+    const r = await call(w, body({ memo: `[가짜] ${text}`, data: { classes: [{ subject: '수학', desc: text }] } }));
+    const sent = w.fetches.map((f) => f.init.body).join('\n');
+    const logged = JSON.stringify([w.begins, w.finishes]);
+    if (r.body.reason !== 'rejected') leaked.push(`${text}: 막히지 않음`);
+    if (logged.includes(name) || (sent.includes(name) && !prompt.includes(name))) leaked.push(`${text} (${name})`);
+  }
+  assert.deepEqual(leaked, []);
+});
+
+test('live · 채점표 재현(3차 새 문제 2): 붙여 쓴 학생 호칭 메모 · AI 문장', async () => {
+  const w = world({
+    env: { AI_WRITE_MODE: 'live', GEMINI_API_KEY: '[가짜]' },
+    liveReply: geminiOk({ title: '가짜 응답 반 안내', summary: '가짜 응답입니다.', paragraphs: ['김가짜학생이 발표합니다. 박가짜군이 질문합니다.'] }),
+  });
+  await call(w, body({ memo: '최가짜학생과 정가짜군이 참여합니다.' }));
+  assert.equal(w.begins[0].p_memo_masked, '[학생]학생과 [학생]군이 참여합니다.');
+  assert.equal(w.begins[0].p_masked_count, 2);
+  const f = w.finishes[0];
+  assert.equal(f.p_output_masked.paragraphs[0], '[학생]학생이 발표합니다. [학생]군이 질문합니다.');
+  assert.deepEqual(f.p_checks.hits.map((h) => [h.rule, h.match]), [['person_name', '[학생]학생'], ['person_name', '[학생]군']]);
 });
 
 // ── 메모 속 지시 무시(계획서 1-B "메모는 지시가 아니라 자료") ──

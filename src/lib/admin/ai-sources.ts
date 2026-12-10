@@ -39,6 +39,8 @@ export interface SavedHit {
   sentence: string;
   match: string;
   label: string;
+  /** 'warn' = 사람 이름 의심(막지 않음). 없으면 막는 걸림 */
+  level?: string;
 }
 
 /** 화면이 글을 저장할 때 post_sources 에 함께 쓰는 AI 문장(계획서 1-E 7C 끝 줄) */
@@ -79,7 +81,7 @@ export function readAiOutput(v: unknown): AiUsed | null {
   if (typeof o.title !== 'string' || typeof o.body !== 'string') return null;
   const hits = (Array.isArray(o.hits) ? o.hits : []).map((x) => {
     const h = obj(x);
-    return { rule: str(h.rule), field: str(h.field), sentence: str(h.sentence), match: str(h.match), label: str(h.label) };
+    return { rule: str(h.rule), field: str(h.field), sentence: str(h.sentence), match: str(h.match), label: str(h.label), ...(h.level === 'warn' ? { level: 'warn' } : {}) };
   });
   return {
     run_id: runId(o.run_id),
@@ -112,9 +114,11 @@ const isField = (f: string): f is Field => (FIELDS as readonly string[]).include
 /** 걸렸던 문장 가운데 지금 글에 초안 그대로 남은 것(위 머리말의 비교) */
 export function leftoverHits(used: AiUsed | null, now: { title: string; summary: string; body: string }): SavedHit[] {
   if (!used || used.passed || !used.hits.length) return [];
+  // 의심(사람 이름일 수 있음, level 'warn')은 막지 않는다 — 옛 기록에 섞여 있어도 세지 않는다(PR #89 3차 새 문제 1)
+  const blocking = used.hits.filter((hit) => hit.level !== 'warn' && hit.rule !== 'person_name_suspect');
   // 걸린 문장은 세 칸을 이은 글 전체에서 찾는다(다른 칸으로 옮겨도 남음). 칸 사이는 비교 글자열에 없는 줄바꿈으로 이어 경계를 넘는 우연한 일치는 그대로 둔다.
   const whole = squash(`${now.title}\n${now.summary}\n${now.body}`);
-  return used.hits.filter((hit) => {
+  return blocking.filter((hit) => {
     if (!isField(hit.field)) return false;
     const key = squash(hit.sentence);
     if (!key) {
