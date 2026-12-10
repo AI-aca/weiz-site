@@ -13,6 +13,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AI_LIMITS, aiTextCheck, maskInput, personNames, principleOneHits, RULE_LABEL } from '../ai-guard.ts';
 import { LIVE_DRAFTS_2026_12_09 } from './ai-live-drafts.mjs';
+import { NAME_FORMS_MAIN } from './ai-name-main.mjs';
+import { REVIEW_89_ROWS } from './ai-name-review-89.mjs';
 
 const rulesOf = (text, ctx) => principleOneHits(text, ctx).map((h) => h.rule);
 const matchesOf = (text, rule, ctx) => principleOneHits(text, ctx).filter((h) => h.rule === rule).map((h) => h.match);
@@ -226,23 +228,88 @@ test('⑦ 사람 이름 · 못 잡음(한계): 호칭 없이 나온 이름("가�
   notRule('가짜하나와 함께', 'person_name');
 });
 
-// ── ⑦ 사람 이름: 실제 AI 시험(2026-12-09, 24회) 뒤 고침 ─────────────────
+// ── ⑦ 사람 이름: 실제 AI 시험(2026-12-09) 뒤 고침 · PR #89 재작업(2026-12-10) ─────────────────
+// 원칙: 실명이 밖으로 나가는 것이 잘못 잡음보다 나쁘다. 2026-12-09 전 판이 잡던 이름 꼴은 모두 잡는다(아래 차이 시험).
 
-test('⑦ 사람 이름 · 걸림: 성 + 이름 + 호칭, 직함 + 이름(띄어 쓴 꼴 · 조사 붙은 꼴)', () => {
+const nameHit = (s, ctx) => rulesOf(s, ctx).includes('person_name');
+
+test('⑦ 사람 이름 · 차이 시험: 2026-12-09 전 판(main)이 잡은 이름 꼴은 지금도 모두 잡는다(지어낸 이름 330줄)', () => {
+  assert.ok(NAME_FORMS_MAIN.length >= 300);
+  const missed = NAME_FORMS_MAIN.filter((r) => r.mainHit && !nameHit(r.text)).map((r) => r.text);
+  assert.deepEqual(missed, [], 'main 이 잡았는데 지금 판이 놓친 꼴');
+  // 끝 글자 은 · 운 · 나 · 서 · 의 · 한 · 진 · 신 · 울 · 른 이름(성 20개 × 10) 이 다 들어 있다
+  for (const e of '은 운 나 서 의 한 진 신 울 른'.split(' ')) assert.ok(NAME_FORMS_MAIN.filter((r) => r.kind === 'gen' && r.text.split(' ')[0].endsWith(e)).length >= 20, e);
+});
+
+test('⑦ 사람 이름 · 차이 시험: main 이 [학생] 으로 가린 이름은 지금도 가린다(maskInput, 같은 330줄)', () => {
+  const leaked = [];
+  for (const r of NAME_FORMS_MAIN) {
+    if (!r.mainMasked) continue;
+    const name = r.text.split(' ')[0];
+    const now = maskInput(r.text);
+    if (now.masked < r.mainMasked || now.text.includes(name)) leaked.push(`${r.text} → ${now.text}`);
+  }
+  assert.deepEqual(leaked, []);
+});
+
+test('⑦ 사람 이름 · 채점표 71줄(PR #89 독립 채점): 잡힘은 모두 잡고 통과는 모두 통과, 한계는 이유를 적어 둠', () => {
+  assert.equal(REVIEW_89_ROWS.length, 71);
+  const wrong = [];
+  for (const r of REVIEW_89_ROWS) {
+    const hit = nameHit(r.text);
+    if (r.expect === 'hit' && !hit) wrong.push(`${r.no} 놓침 ${r.text}`);
+    if (r.expect === 'pass' && hit) wrong.push(`${r.no} 잘못 잡음 ${r.text}`);
+    if (r.expect === 'limit') assert.ok(r.why, `${r.no} 한계 이유`);
+  }
+  assert.deepEqual(wrong, []);
+  assert.deepEqual(REVIEW_89_ROWS.filter((r) => r.expect === 'limit').map((r) => r.no), [54, 56, 57]);
+});
+
+test('⑦ 사람 이름 · 걸림: 성 + 이름 + 호칭, 직함 + 이름(겹친 직함 · 붙여 쓴 직함 · 구분자 · 조사 여러 개)', () => {
   for (const s of [
     '김가짜 학생이 발표합니다', '가짜준 선생님', '원장 가짜민 발표', '박가짜 학부모님', '가짜민 원장', '남궁가짜 학생', '김가짜 원장님께서',
     '최가짜 실장', '가짜하나군', '가짜둘양이', '담당 강사 최가짜가 안내합니다', '선생님 김가짜의 수업', '원장 김지은 인사', '원장 가짜민이 발표합니다',
-    '실장 박가짜에게 문의', '원장님 김가짜와 함께', '원장 김가짜입니다',
+    '실장 박가짜에게 문의', '원장님 김가짜와 함께', '원장 김가짜입니다', '담임 선생님 김가짜가 안내합니다.', '원장 선생님 박가짜 발표입니다.',
+    '원장 김가람은 발표를 맡습니다.', '원장 남궁가진은 발표합니다.', '수학강사 박가짜가 진행합니다.', '담임선생님 김가짜의 안내입니다.', '대표원장 이가짜 발표입니다.',
+    '원장: 김가짜 발표입니다.', '강사 · 박가짜 수업입니다.', '원장(김가짜) 안내입니다.', '원장김가짜 발표입니다.', '원장  김가짜 발표입니다.',
+    '원장 김가짜에게도 문의하세요.', '강사 박가짜와의 면담입니다.', '원장 최가짜께서도 참석합니다.', '담임 이가짜이십니다.', '원장 정원은 발표합니다.',
   ]) {
     hits(s, 'person_name');
   }
 });
 
-test('⑦ 사람 이름 · 통과: 어미 · 조사로 끝나는 말 + 호칭, 호칭 낱말 자체(실제 AI 시험에서 잘못 잡았던 꼴)', () => {
+test('⑦ 사람 이름 · 걸림: 이름 뒤 · 호칭 · 앞 직함을 넓힘(입니다 · 부터 · 처럼 · 씨 · 센터장님 · 대표 · 쌤 · 학생 김가짜 · 괄호 · 빈칸 두 칸)', () => {
+  for (const s of [
+    '박가짜 선생님입니다.', '김가짜 원장입니다.', '김가짜 학생부터 차례로 발표합니다.', '박가짜 선생님처럼 차분히 풉니다.', '김가짜 씨가 발표합니다.',
+    '김가짜 센터장님이 안내합니다.', '센터장 김가짜가 안내합니다.', '대표 박가짜가 발표합니다.', '박가짜 대표님', '김가짜 팀장님', '김가짜 교수님', '김가짜 박사님',
+    '학생 김가짜의 풀이 사례입니다.', '학부모 박가짜님', '박가짜 쌤이 지도합니다.', '김가짜(학생)의 풀이입니다.', '김가짜  학생이 발표합니다.',
+  ]) {
+    hits(s, 'person_name');
+  }
+});
+
+test('⑦ 사람 이름 · 걸림: 가운데를 가린 이름(김○가 · 박O짜 · 이○○ · 김*가, 직함 뒤 포함)', () => {
+  for (const s of ['김○가 학생이 발표했습니다.', '박O짜 선생님이 지도합니다.', '이○○ 학생의 풀이입니다.', '원장 김○가 발표입니다.', '김*가 학생이 발표했습니다.', '김○○는 결석했습니다.']) {
+    hits(s, 'person_name');
+  }
+  notRule('OX 퀴즈로 확인합니다.', 'person_name');
+});
+
+test('⑦ 사람 이름 · 걸림: 한글 채움 문자(U+3164)가 낀 이름도 이름으로 본다(hidden 과 함께)', () => {
+  hits('원장 김ㅤ가짜 발표', 'person_name');
+  hits('김ㅤ가짜 학생', 'person_name');
+});
+
+test('⑦ 사람 이름 · 통과: 확인된 낱말 + 호칭, 흔한 명사 · 호칭 + 조사, 직함 뒤 흔한 명사(실제 AI 시험 · 채점에서 잘못 잡았던 꼴)', () => {
   for (const s of [
     '싶은 학생', '필요한 학생', '벗어나 학생', '이어서 학부모님', '설명회에 학부모님', '학부모와 학생', '학생과 학부모님', '선생님과 학부모님',
     '학부모도 학생', '선생님이 학생', '좋은 학생', '같은 선생님', '중요한 학생', '다양한 학생', '배워서 학생', '하거나 학생', '어려운 학생',
-    '다지고 학생', '원장 직접 발표', '강사 소개가', '선생님 지도가', '원장 이야기를', '선생님 여러분', '담임 선생님', '원장님 학생',
+    '다지고 학생', '궁금하신 학부모님께 안내합니다.', '참석하신 학부모님께 자료를 드립니다.', '함께 배울 학생을 기다립니다.', '자신감이 높아진 학생을 봅니다.',
+    '올바른 학생 지도를 합니다.', '기초한 학생 맞춤 수업입니다.', '우리의 학생', '모두의 학생',
+    '원장 직접 발표', '강사 소개가', '선생님 지도가', '원장 이야기를', '선생님 여러분', '담임 선생님', '원장님 학생', '원장 설명회가 열립니다.', '원장 간담회가 열립니다.',
+    '선생님 피드백이 꼼꼼합니다.', '강사 공개수업을 진행합니다.', '강사 전문성을 바탕으로 지도합니다.', '선생님 지도방식을 안내합니다.', '원장 안내문을 읽어 주세요.',
+    '원장 마무리로 질문을 받습니다.', '학생 스스로 풀이를 설명합니다.', '학생 모두가 참여합니다.', '학생 중심의 수업입니다.', '학생들에게 안내합니다.',
+    '대표적으로 이런 방법이 있습니다.', '마음씨 고운 아이', '원장실에서 상담합니다.', '강사진이 함께합니다.', '교사용 자료입니다.', 'OX 퀴즈',
   ]) {
     notRule(s, 'person_name');
   }
@@ -274,15 +341,40 @@ test('⑦ 사람 이름 · 회귀: 실제 AI 시험 24건 전문(제목 · 요�
   }
 });
 
-test('⑦ 사람 이름 · 잘못 잡음(감수): 이름에도 흔한 끝(은 · 한 · 나 · 서)의 두 글자 + 호칭은 이름으로 본다', () => {
-  // "이한 학생" 은 "이한"(이름) 으로도, 말이 안 되는 꾸밈말로도 읽힐 수 있다. 이름일 수 있으면 잡는다(놓침보다 잘못 잡음).
-  for (const s of ['이한 학생', '지은 학생', '정은 학생', '하나 학생', '예서 학생', '지나 학생', '원한 학생']) hits(s, 'person_name');
+test('⑦ 사람 이름 · 잘못 잡음(감수): 이름일 수 있는 꼴은 잡는다', () => {
+  // 두 글자 이름(이한 · 지은 · 하나 · 예서 …)과 성 + 두 글자 + 의 · 와 꼴은 이름일 수 있어 잡는다(놓침보다 잘못 잡음).
+  for (const s of ['이한 학생', '지은 학생', '정은 학생', '하나 학생', '예서 학생', '지나 학생', '원한 학생', '김정의 학생이', '김가짜와 학생', '배우는 김로운 학생']) hits(s, 'person_name');
 });
 
-test('⑦ 사람 이름 · 못 잡음(한계): 직함 뒤 두 글자 이름("원장 김가") · 성 없는 이름 · 이름 + 조사 + 호칭', () => {
+test('⑦ 사람 이름 · 못 잡음(한계): 직함 + 외자 이름 · 성 없는 이름 · 영문 · 다섯 자 이상 · 목록에 없는 드문 성 · 직함 + 성 두 글자 + 의', () => {
   notRule('원장 김가 발표', 'person_name'); // 직함 뒤는 성 + 2~3자만 이름으로 본다("원장 직접"을 잡지 않으려고)
   notRule('원장 가짜 발표', 'person_name');
-  notRule('김가짜와 학생', 'person_name'); // "…와" 로 끝나는 말은 이름 후보에서 뺀다
+  notRule('Kevin 학생이 발표했습니다.', 'person_name');
+  notRule('김알렉산더 학생이 발표했습니다.', 'person_name');
+  notRule('원장 즙가짜 발표', 'person_name'); // 즙 은 성 목록에 없음
+  notRule('원장 김정의 발표', 'person_name'); // "김정(외자) + 의" 와 갈리지 않아 직함 뒤에서는 뺀다(main 도 못 잡음)
+});
+
+test('⑦ 사람 이름 · 정규식이 긴 글(10만 자)에서 0.1초 안', () => {
+  const base = '청라센터에서 학부모님과 학생 여러분을 모시고 설명회를 엽니다. 원장 선생님 김가짜 학생 담임 선생님 학부모 상담 김○가 ';
+  const texts = [base.repeat(Math.ceil(100000 / base.length)).slice(0, 100000), '선생님 '.repeat(25000), '가'.repeat(100000), '원장'.repeat(50000)];
+  for (const t of texts) {
+    let best = Infinity;
+    for (let i = 0; i < 3; i++) {
+      const s = performance.now();
+      principleOneHits(t);
+      maskInput(t);
+      best = Math.min(best, performance.now() - s);
+    }
+    assert.ok(best < 200, `principleOneHits + maskInput ${best.toFixed(1)}ms`);
+    let one = Infinity;
+    for (let i = 0; i < 3; i++) {
+      const s = performance.now();
+      principleOneHits(t);
+      one = Math.min(one, performance.now() - s);
+    }
+    assert.ok(one < 100, `principleOneHits ${one.toFixed(1)}ms`);
+  }
 });
 
 // ── ⑧ 서식 · 기타 ───────────────────────────────────────
@@ -403,4 +495,27 @@ test('personNames: 직함 + 이름("원장 가짜민 발표")도 뽑아, AI 문�
   assert.deepEqual(names, ['가짜민']);
   const r = aiTextCheck({ title: '안내', summary: '요약입니다.', body: '가짜민이 직접 발표합니다.' }, { knownNames: names });
   assert.deepEqual(r.hits.map((h) => h.rule), ['person_name']);
+});
+
+test('personNames · knownNames: 직함 뒤 흔한 명사는 이름으로 뽑지 않아 정상 글을 불합격시키지 않는다(메모 "원장 설명회 진행, 선생님 피드백 …")', () => {
+  const p = maskInput('원장 설명회 진행, 선생님 피드백 중심으로 안내해 주세요.');
+  assert.deepEqual(p.names, []);
+  const r = aiTextCheck({ title: '청라센터 설명회 안내', summary: '학습 방향과 피드백 방식을 소개합니다.', body: '청라센터에서 설명회를 엽니다. 꼼꼼한 피드백으로 학습 습관을 돕습니다.' }, { knownNames: p.names });
+  assert.equal(r.passed, true, JSON.stringify(r.hits));
+  // 사전에 없는 명사도 명사를 만드는 끝 글자(회 · 표 · 법 …)면 knownNames 에 넣지 않는다(글 검사에서는 직함 뒤라 잡는다)
+  assert.deepEqual(personNames('원장 진도표 배포, 강사 학습법 안내'), []);
+});
+
+test('personNames · knownNames: 조사를 뗀 이름을 넣는다("강사 박가짜씨가" → 박가짜, "원장 김가진은" → 김가진, "원장 김지은" → 김지은)', () => {
+  assert.deepEqual(personNames('강사 박가짜씨가 안내합니다. 원장 김가진은 직접 발표합니다. 원장 김지은 인사'), ['박가짜', '김가진', '김지은']);
+  for (const [memo, base] of [['강사 박가짜씨가 안내합니다.', '박가짜'], ['원장 김가진은 직접 발표합니다.', '김가진']]) {
+    const r = aiTextCheck({ title: '안내', summary: '요약입니다.', body: `${base}의 발표로 진행합니다.` }, { knownNames: maskInput(memo).names });
+    assert.equal(r.passed, false, memo);
+  }
+});
+
+test('가리기: 가운데를 가린 이름 → [이름], "학생 김가짜" → [학생], 채움 문자가 낀 이름도 통째로 가린다', () => {
+  const r = maskInput('김○가 학생, 원장 박O짜 발표, 학생 김가짜의 풀이, 김\u3164가짜 학생 결석');
+  assert.equal(r.text, '[이름] 학생, 원장 [이름] 발표, 학생 [학생]의 풀이, [학생] 학생 결석');
+  assert.equal(r.masked, 4);
 });
