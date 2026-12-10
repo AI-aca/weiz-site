@@ -21,15 +21,16 @@ import { MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'write');
 
-/** 틀 5종: 영역 · 분류(센터 이야기) · 채울 값 */
+/** 틀 4종: 영역 · 분류(센터 이야기) · 채울 값 */
 export const READY = [
   { code: 'class_open', type: 'notice', label: '학급개설안내' },
   { code: 'general_notice', type: 'notice', label: '일반 공지' },
-  { code: 'admission_story', type: 'story', label: '입시정보', category: '내신분석' },
-  { code: 'class_look', type: 'story', label: '수업 살펴보기', category: '수업 모습' },
+  { code: 'class_look', type: 'story', label: '수업 살펴보기', category: '수업 살펴보기' },
   { code: 'study_note', type: 'story', label: '우수 학습노트', category: '행사' },
 ];
 export const SOON = ['result_news'];
+/** 닫힌 틀: 센터 입시정보는 원장님이 통합으로 쓴다(글 자동화 8단계 계획서 Nb3Vx8Qm2Tc6Lr9 1-A (2) 안 A — post-template.ts templateReady 거짓). 안내 문구는 W2. */
+export const CLOSED = ['admission_story'];
 
 /** 버튼 묶음: 글자 한 줄 · 넘치지 않음 · 화면 안 · 겹치지 않음(admin-mock.e2e.mjs checkButtonRow 와 같은 기준) */
 async function checkButtons(page, selector, label, width) {
@@ -287,6 +288,12 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
       await b.click({ force: true });
       assert.equal(await b.getAttribute('aria-pressed'), 'false');
     }
+    for (const code of CLOSED) {
+      const b = page.locator(`[data-template="${code}"]`);
+      assert.equal(await b.isDisabled(), true, `${code}(닫힌 틀)를 누를 수 있습니다`);
+      await b.click({ force: true });
+      assert.equal(await b.getAttribute('aria-pressed'), 'false');
+    }
     for (const t of READY) assert.equal(await page.locator(`[data-template="${t.code}"]`).isDisabled(), false, `${t.code} 를 누를 수 없습니다`);
     assert.equal(await page.locator('[data-template="newsletter"]').isDisabled(), false, '소식지를 누를 수 없습니다');
     assert.doesNotMatch(await page.locator('[data-template="newsletter"]').textContent(), /준비 중입니다/);
@@ -399,7 +406,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-template="class_look"]').click();
       await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
       await page.getByLabel('제목').fill('가짜 시험 수업 살펴보기');
-      await page.getByLabel('분류').selectOption('수업 모습');
+      await page.getByLabel('분류').selectOption('수업 살펴보기');
       await page.locator('[data-write-step] [data-field="body"]').fill('문의는 010-1234-5678 로 주세요.');
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
@@ -599,7 +606,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     assert.deepEqual(await page.locator('[data-post-actions] button').allTextContents(), ['미리보기']);
 
     // 기기 보관값을 준비 중 틀로 고쳐 넣고 4걸음(확인 요청)으로: 틀을 버리고 1걸음부터, 서버에 쓰지 않음
-    for (const code of SOON) {
+    for (const code of [...SOON, ...CLOSED]) {
       await putDraft(page, `${DRAFT}:${MANAGER.id}:write:new`, draftOf({ template: code, step: 'request', fields: { ...draftOf({}).fields, body: '' } }));
       await page.goto(`${base}/admin/write/?from=notice`);
       await page.locator('[data-write-step="pick"]').waitFor();
