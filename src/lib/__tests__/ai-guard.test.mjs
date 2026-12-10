@@ -17,6 +17,7 @@ import { NAME_FORMS_MAIN } from './ai-name-main.mjs';
 import { NAME_FORMS_230 } from './ai-name-main-230.mjs';
 import { REVIEW_89_ROWS } from './ai-name-review-89.mjs';
 import { HONORIFIC_9, MEMOS_32, NAME_TIERS, NORMAL_65, PROMPT_10 } from './ai-name-review-89-2.mjs';
+import { MEMOS_35, NAME_FORMS_147, NORMAL_70 } from './ai-name-review-89-3.mjs';
 
 const rulesOf = (text, ctx) => principleOneHits(text, ctx).map((h) => h.rule);
 const matchesOf = (text, rule, ctx) => principleOneHits(text, ctx).filter((h) => h.rule === rule).map((h) => h.match);
@@ -601,12 +602,132 @@ test('aiTextCheck: 글자가 아닌 값은 빈 칸으로 본다(던지지 않음
   assert.deepEqual(r.hits.map((h) => [h.field, h.rule]), [['title', 'length'], ['summary', 'length'], ['body', 'length']]);
 });
 
+// ── PR #89 3차 채점(gemini-review-3.md) — 새 문제 2 · 3 · 4 ──
+// 자료(ai-name-review-89-3.mjs)는 채점자 원본이 아니다: 채점표 본문의 꼴 전부 + 같은 짜임으로 새로 지은 것(지어낸 이름만).
+
+/** 확실로 잡힌 이름 글자가 가린 글에 남았는가(띄어 쓴 성 "김 가 빈" 은 띄운 꼴 · 붙인 꼴 모두 본다) */
+const leftName = (masked, name, text) => {
+  const spaced = text.match(new RegExp([...name].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[ \\t\\u00a0]*')))?.[0] ?? name;
+  return masked.includes(name) || masked.includes(spaced);
+};
+const tier3 = (s, ctx) => {
+  const r = aiTextCheck({ title: '안내', summary: '요약입니다.', body: s }, ctx);
+  if (r.hits.some((h) => h.rule === 'person_name')) return 'sure';
+  if (r.hits.some((h) => h.rule === 'person_name_suspect')) return 'suspect';
+  if (r.hits.some((h) => h.rule === 'format')) return 'format';
+  return 'none';
+};
+
+test('⑦ 3차 새 문제 3: 새 이름 꼴 147건 — 기대한 단(확실 · 의심 · 대괄호 ⑧)으로 모두 잡고, 어느 단에도 안 걸리는 것 0, main 대비 강등 0', () => {
+  assert.equal(NAME_FORMS_147.length, 147);
+  const count = (k) => NAME_FORMS_147.filter((r) => r.expect === k).length;
+  assert.deepEqual([count('sure'), count('suspect'), count('format')], [112, 32, 3]);
+  const wrong = [];
+  for (const r of NAME_FORMS_147) {
+    const t = tier3(r.text);
+    if (t !== r.expect) wrong.push(`${r.no} ${r.kind} ${JSON.stringify(r.text)} 기대 ${r.expect} 실제 ${t}`);
+    else if (t === 'suspect' && !suspectTexts(r.text).includes(r.name)) wrong.push(`${r.no} 의심 이름 ${JSON.stringify(suspectTexts(r.text))}`);
+    if (r.mainHit && t !== 'sure') wrong.push(`${r.no} main 이 잡았는데 ${t}: ${r.text}`);
+    if (r.mainMasked && (maskInput(r.text).masked < r.mainMasked || leftName(maskInput(r.text).text, r.name, r.text))) wrong.push(`${r.no} main 이 가렸는데 덜 가림`);
+  }
+  assert.deepEqual(wrong, []);
+  assert.equal(NAME_FORMS_147.filter((r) => tier3(r.text) === 'none').length, 0, '어느 단에도 안 걸리는 것');
+});
+
+test('⑦ 3차 새 문제 3: 채점표 본문의 35건 — 따옴표 · 괄호 · 빈칸 3칸 · 줄바꿈 · 성 띄어쓰기 · 학생 새 호칭 · 조사는 확실, 넓힌 직함 · 직함 + 이름은 의심', () => {
+  const r35 = NAME_FORMS_147.filter((r) => ['quote', 'quote_title', 'bracket', 'wide_title', 'student_title', 'space', 'space_title', 'particle', 'particle_title'].includes(r.kind));
+  assert.equal(r35.length, 35);
+  for (const s of ['"김가빈" 학생', "'김가빈' 학생", '「김가빈」 학생', '(김가빈) 학생', '김가빈\n학생', '김가빈   학생', '김 가 빈 학생', '김 가빈 학생', '김가빈 학생뿐', '김가빈 학생마다', '김가빈 학생조차']) sure(s);
+  for (const t of ['원생', '수강생', '학우', '제자']) sure(`신가원 ${t}이 왔습니다.`);
+  for (const [s, n] of [['박가온 담임', '박가온'], ['최가율 교사', '최가율'], ['정가현 코치', '정가현'], ['황가서 대표', '황가서'], ['김가빈 선생', '김가빈'], ['유가인 박사', '유가인'], ['고가율 멘토', '고가율'], ['문가빈 튜터', '문가빈'], ['양가온 조교', '양가온']]) suspect(s, n);
+  for (const s of ['원장 "김가빈"', "원장 '김가빈'", '원장 「김가빈」', '원장 김 가빈', '원장 김가빈이에요', '원장 김가빈예요', '원장 김가빈인데요', '원장 김가빈조차', '원장 김가빈마다']) suspect(s, '김가빈');
+  // 감싼 말이 성 + 두 글자가 아니면 이름으로 보지 않는다("(신청) 학생" · "'우리' 학생")
+  for (const s of ['(신청) 학생이 늘었습니다.', "'우리' 학생", '(필수) 학생 준비물']) noName(s);
+  // 성을 띄어 쓴 꼴: 지시 · 수와 같은 글자("이 · 전 · 한")는 성으로 보지 않고, 뒤 두 글자만 main 처럼 본다
+  assert.equal(tierOf('이 가빈 학생이 왔습니다.'), 'sure');
+  assert.equal(maskInput('이 가빈 학생이 왔습니다.').text, '이 [학생] 학생이 왔습니다.');
+  noName('전 과목 학생에게 드립니다.');
+  noName('학생도 부담 없이 시작합니다.');
+});
+
+test('⑦ 3차 새 문제 3: 호칭 목록은 한 곳 — 뒤에 오는 꼴(김가빈 X)과 앞에 오는 꼴(X 김가빈)이 같은 호칭을 쓴다', () => {
+  const sureTitles = '학부모님 어머님 아버님 어머니 아버지 담임선생님 선생님 센터장님 센터장 부원장님 부원장 원장님 원장 실장님 실장 강사님 강사 대표님 팀장님 팀장 교수님 교수 박사님 코치님 멘토님 튜터님 조교님 어린이 학생 원생 수강생 학우 제자'.split(' ');
+  const wideTitles = '학부모 담임 교사 코치 대표 선생 박사 멘토 튜터 조교'.split(' ');
+  const wrong = [];
+  for (const t of sureTitles) {
+    if (tierOf(`김가빈 ${t}이 왔습니다.`) !== 'sure') wrong.push(`뒤 확실 ${t}`);
+    if (!suspectTexts(`${t} 김가빈이 왔습니다.`).includes('김가빈')) wrong.push(`앞 ${t}`);
+  }
+  for (const t of wideTitles) {
+    if (tierOf(`김가빈 ${t}이 왔습니다.`) !== 'suspect') wrong.push(`뒤 의심 ${t}`);
+    if (!suspectTexts(`${t} 김가빈이 왔습니다.`).includes('김가빈')) wrong.push(`앞 ${t}`);
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test('⑦ 3차 새 문제 3: knownNames 뒤 부르는 말(야 · 아) · 뿐 · 마다 · 조차도 확실', () => {
+  const names = maskInput('김가짜 학생 결석').names;
+  assert.deepEqual(names, ['김가짜']);
+  for (const s of ['김가짜야 잘했어.', '김가짜아 잘했어.', '김가짜뿐입니다.', '김가짜마다 다릅니다.', '김가짜조차 몰랐습니다.', '김가짜예요.', '김가짜인데요.']) {
+    assert.equal(tier3(s, { knownNames: names }), 'sure', s);
+  }
+});
+
+test('⑦ 3차 새 문제 2: 확실로 잡힌 이름은 maskInput 이 반드시 가린다 — 330 · 230 · 2차 두 단 표 · 새 147 의 확실 전부(붙여 쓴 학생 호칭 포함)', () => {
+  const leaked = [];
+  const check = (text, extra = []) => {
+    const names = [...personNames(text), ...extra];
+    if (!names.length) return;
+    const m = maskInput(text);
+    for (const n of names) if (leftName(m.text, n, text)) leaked.push(`${JSON.stringify(text)} → ${JSON.stringify(m.text)} (${n})`);
+  };
+  for (const r of NAME_FORMS_MAIN) if (nameHit(r.text)) check(r.text);
+  for (const r of NAME_FORMS_230) if (nameHit(r.text)) check(r.text, r.kind === 'title' ? [] : [r.name].filter((n) => personNames(r.text).includes(n)));
+  for (const r of NAME_TIERS) if (r.tier === 'sure') check(r.text);
+  const sure147 = NAME_FORMS_147.filter((r) => r.expect === 'sure');
+  assert.equal(sure147.length, 112);
+  for (const r of sure147) check(r.text, [r.name]);
+  assert.deepEqual(leaked, []);
+  // 채점표 재현 그대로
+  const m = maskInput('최가짜학생과 정가짜군이 참여합니다.');
+  assert.deepEqual([m.text, m.masked], ['[학생]학생과 [학생]군이 참여합니다.', 2]);
+  for (const s of ['김철학생', '박준군', '최린양', '김가빈학생', '김가빈군', '박가온양', '최가율어린이']) {
+    const r = maskInput(`${s}이 발표합니다.`);
+    assert.ok(r.masked >= 1 && r.text.startsWith('[학생]'), `${s} → ${r.text}`);
+  }
+});
+
+test('⑦ 3차 새 문제 4: 정상 안내문 65 + 70건 확실 0, 메모 32 + 35건 글 바뀜 0 · names 0, 정상 글의 의심 비율 5% 이하', () => {
+  assert.deepEqual([NORMAL_70.length, MEMOS_35.length], [70, 35]);
+  const normals = [...NORMAL_65, ...NORMAL_70];
+  assert.deepEqual(normals.filter((s) => nameHit(s)), [], '정상 안내문 확실');
+  const memos = [...MEMOS_32, ...MEMOS_35];
+  for (const s of memos) {
+    const m = maskInput(s);
+    assert.equal(m.text, s, s);
+    assert.deepEqual([m.masked, m.names], [0, []], s);
+  }
+  const all = [...normals, ...memos];
+  const withSuspect = all.filter((s) => personNameSuspects(s).length);
+  assert.ok(withSuspect.length / all.length <= 0.05, `의심 ${withSuspect.length}/${all.length}: ${JSON.stringify(withSuspect)}`);
+  // 채점표의 10건 · 메모 1건
+  for (const s of NORMAL_70.slice(0, 10)) noName(s);
+  assert.deepEqual(maskInput('예약을 마치신 학부모님께 자료를 나누어 드린다고 안내해 주세요.').names, []);
+});
+
+test('⑦ 3차 새 문제 4: 꾸밈말 꼴은 버리지 않고 의심으로 내린다(…신 · …실 · …해 · …하며), 성 + 두 글자 이름(김가신 · 이가빈)은 확실 그대로', () => {
+  for (const [s, n] of [['바쁘신 학부모님께 드립니다.', '바쁘신'], ['떠나실 학부모님', '떠나실'], ['몰라해 학생', '몰라해']]) suspect(s, n);
+  for (const s of ['김가신 학생이 왔습니다.', '이가실 학생이 왔습니다.', '박가해 학생이 왔습니다.', '김가빈 학생이 왔습니다.', '이가민 학생이 왔습니다.', '최가린 선생님']) sure(s);
+  // 목록에 있는 낱말(동사 · 형용사 관형형)은 이름이 아님
+  for (const w of ['마친', '익힌', '얻은', '키운', '주신', '마치신', '들으실', '기다리신', '소통하며', '연구해', '이끈', '도운']) noName(`${w} 학생이 있습니다.`);
+});
+
 // ── 입력 가리기 ─────────────────────────────────────────
 
-test('가리기: 전화 → [전화번호], 이메일 → [이메일], 주민번호 → [주민번호], 학생 이름 → [학생], 가린 곳 수', () => {
+test('가리기: 전화 → [전화번호], 이메일 → [이메일], 주민번호 → [주민번호], 학생 이름 → [학생], 선생님 이름 → [이름](3차: 확실이면 모두 가림), 가린 곳 수', () => {
   const r = maskInput('가짜하나 학생 어머님 연락처 010-0000-0000, fake@example.com, 000101-3000000. 가짜준이가 결석. 가짜하나는 숙제를 냄. 박가짜 선생님 담당.');
-  assert.equal(r.text, '[학생] 학생 어머님 연락처 [전화번호], [이메일], [주민번호]. [학생]이가 결석. [학생]는 숙제를 냄. 박가짜 선생님 담당.');
-  assert.equal(r.masked, 6);
+  assert.equal(r.text, '[학생] 학생 어머님 연락처 [전화번호], [이메일], [주민번호]. [학생]이가 결석. [학생]는 숙제를 냄. [이름] 선생님 담당.');
+  assert.equal(r.masked, 7);
   assert.deepEqual(r.names.sort(), ['가짜준', '가짜하나', '박가짜'].sort());
 });
 

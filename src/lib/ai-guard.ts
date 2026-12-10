@@ -184,8 +184,9 @@ const WHY_HQ = '본사(와이즈만) · 전국 실적처럼 읽히는 문구입�
 /** 단위 · 낱말 뒤에 올 수 있는 것: 글 끝 · 한글이 아닌 글자 · 조사 · 흔한 뒷말("다음 주제"의 "주" 는 걸지 않게) */
 const AFTER =
   '(?=$|[^가-힣]|이|가|은|는|을|를|의|에|도|만|씩|째|과|와|께|로|으로|부터|까지|동안|간|쯤|정도|마다|나|밖에|안|내|후|뒤|전|반|짜리|가량|여|남짓|당)';
-/** 이름 뒤에 올 수 있는 것 */
-const AFTER_NAME = '(?=$|[^가-힣]|이|가|은|는|을|를|의|도|과|와|께|에게|한테|랑|들|에|만|로|으로|입니다|부터|까지|처럼|보다|하고|씨)';
+/** 이름 뒤에 올 수 있는 것(3차: 뿐 · 마다 · 조차 · 부르는 야 · 아 · 예요 · 인데 더함) */
+const AFTER_NAME =
+  '(?=$|[^가-힣]|이|가|은|는|을|를|의|도|과|와|께|에게|한테|랑|들|에|만|로|으로|입니다|부터|까지|처럼|보다|하고|씨|뿐|마다|조차|야|아|예요|인데)';
 
 /** 정규식에 넣을 글자 */
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -270,20 +271,35 @@ const SCHOOL_RE = new RegExp(
 );
 
 // ── ⑦ 사람 이름 ────────────────────────────────────────
-// 두 단(2026-12-10 PR #89 2차 재작업, 총괄 결정). 학생 · 직원 실명이 밖으로 나가는 것을 막되, 정상 안내문 · 메모를 망가뜨리지 않는다.
-//   확실(person_name — 막음 · 가림): 2026-12-09 전 판(main)이 잡던 "이름 + 호칭" 꼴(src/lib/__tests__/ai-name-main.mjs 가 고정),
+// 두 단(2026-12-10 PR #89 2차 재작업, 총괄 결정 · 3차 재작업에서 넓힘). 학생 · 직원 실명이 밖으로 나가는 것을 막되, 정상 안내문 · 메모를 망가뜨리지 않는다.
+//   확실(person_name — 막음 · 가림): 이름 + 확실 호칭(SURE_TITLES) — 2026-12-09 전 판(main)이 잡던 꼴(src/lib/__tests__/ai-name-main.mjs 가 고정)과
+//     그 모양만 다른 것(빈칸 0~3칸 · 줄바꿈 · 괄호 호칭 "김가짜(학생)" · 따옴표 · 괄호로 싼 이름 "'김가빈' 학생" · 성을 띄어 쓴 "김 가빈 학생" · "김 가 빈 학생"),
 //     가운데를 가린 이름 + 호칭("김○가 학생" · "김○가님" · "남궁○민 학생" · "김○ 학생"), 메모에서 확실로 뽑은 이름(knownNames)의 재등장.
-//     빼는 것은 "이름일 수 없는 근거"가 있을 때만: 확인된 낱말 목록(NOT_NAME_WORDS), 호칭 · 흔한 명사 + 조사. 끝 글자 하나로 넓게 빼지 않는다.
-//   의심(person_name_suspect — 막지 않음 · 가리지 않음 · 알림): 직함 + 이름 꼴 전부("원장 김가짜" · "원장님김가짜" · "원장/김가짜"),
-//     호칭 없는 가린 이름("원장 김○가" · "김○○는"), 성 + 두 글자 + 의 + 호칭("김정의 학생"), 메모에서 의심으로 본 말(suspectNames)의 재등장.
+//     가리기(maskInput)는 확실 단이 찾은 자리(nameForms)를 그대로 바꾼다 — 확실로 잡힌 이름은 반드시 가려진다(3차 새 문제 2).
+//     빼는 것은 "이름일 수 없는 근거"가 있을 때만: 확인된 낱말 목록(NOT_NAME_WORDS · HADA_STEMS 꼴), 호칭 · 흔한 명사 + 조사.
+//     끝 꼴로 고르는 꾸밈말(…신 · …실 · …해 · …하며 — DEMOTE_END)은 확실에서 빼되 버리지 않고 의심으로 내린다(3차 새 문제 4).
+//   의심(person_name_suspect — 막지 않음 · 가리지 않음 · 알림): 직함 + 이름 꼴 전부("원장 김가짜" · "원장님김가짜" · "원장/김가짜" · "원장 '김가빈'" · "원장 김 가빈"),
+//     이름 + 넓힌 직함(WIDE_TITLES: "김가빈 담임" · "최가율 교사"), 호칭 없는 가린 이름("원장 김○가" · "김○○는"),
+//     성 + 두 글자 + 의 + 호칭("김정의 학생"), 꾸밈말 꼴 + 호칭("보내신 학부모님"), 메모에서 의심으로 본 말(suspectNames)의 재등장.
 
-const PERSON_SUFFIX =
-  '(?:학부모님|어머님|아버님|어머니|아버지|선생님|센터장님|센터장|부원장님|부원장|원장님|원장|실장님|실장|강사님|강사|대표님|팀장님|팀장|교수님|교수|박사님|어린이|학생|쌤|군|양|님|씨)';
-/** 이름 + 호칭: "김가짜 학생" · "김가짜  학생"(빈칸 두 칸) · "김가짜학생" · "김가짜(학생)" */
-const PERSON_RE = new RegExp(`(?<![가-힣])([가-힣]{2,4})(?:[ \\t\\u00a0]{0,2}(${PERSON_SUFFIX})|[(（](${PERSON_SUFFIX})[)）])${AFTER_NAME}`, 'gu');
-const suffixOf = (m: RegExpMatchArray) => m[2] ?? m[3];
-/** 학생 이름으로 보고 가리는 호칭 */
-const STUDENT_SUFFIX = new Set(['학생', '군', '양', '어린이']);
+/**
+ * 호칭 · 직함 목록(한 곳 — 이름 뒤에 오는 꼴과 앞에 오는 꼴이 함께 쓴다. 3차 새 문제 3 "호칭 비대칭").
+ *   SURE_TITLES: 이름 뒤에 오면 확실. STUDENT_TITLES: 그 가운데 학생을 가리키는 말(가릴 때 [학생], 나머지는 [이름]).
+ *   WIDE_TITLES: 넓힌 직함 — 이름 뒤에 와도 의심. 높임(님)을 붙인 꼴(코치님 · 멘토님 …)은 강사님 · 팀장님처럼 확실(main 이 "…님"으로 잡던 것을 내리지 않게).
+ *   앞에 오는 꼴(직함 + 이름)은 두 글자 이상인 것 전부 의심(TITLE_FIRST).
+ */
+const SURE_TITLES = [
+  ...'학부모님 어머님 아버님 어머니 아버지 담임선생님 선생님 센터장님 센터장 부원장님 부원장 원장님 원장 실장님 실장 강사님 강사'.split(' '),
+  ...'대표님 팀장님 팀장 교수님 교수 박사님 코치님 멘토님 튜터님 조교님 어린이 학생 원생 수강생 학우 제자 쌤 군 양 님 씨'.split(' '),
+];
+const STUDENT_TITLES = new Set(['학생', '군', '양', '어린이', '원생', '수강생', '학우', '제자']);
+const WIDE_TITLES = '학부모 담임 교사 코치 대표 선생 박사 멘토 튜터 조교'.split(' ');
+const WIDE_SET = new Set(WIDE_TITLES);
+const longestFirst = (xs: readonly string[]) => [...new Set(xs)].sort((a, b) => b.length - a.length);
+const PERSON_SUFFIX = `(?:${longestFirst(SURE_TITLES).join('|')})`;
+const ANY_SUFFIX = `(?:${longestFirst([...SURE_TITLES, ...WIDE_TITLES]).join('|')})`;
+const TITLE_FIRST = `(?:${longestFirst([...SURE_TITLES, ...WIDE_TITLES].filter((x) => x.length >= 2)).join('|')})`;
+
 /** 호칭 없이 "민준이가" 모양(가리기에만 쓴다 — AI 문장 검사에는 쓰지 않음) */
 const NAME_I_RE = /(?<![가-힣])([가-힣]{2,4})이(?:가|는|를|도|랑|와|의|한테|에게|하고)(?![가-힣])/gu;
 
@@ -295,30 +311,46 @@ const NOT_NAMES = new Set(
     '학생 선생님 친구 여러분 부모님 선생 부모 어머 아버 고객 회원 사모 선배 후배 사장 교수 박사 회장 팀장 센터장 원감 교감 교장 부원장 실장 강사 ' +
     '영어 국어 사회 물리 화학 생물 지구 탐구 코딩 과목 수업 담임선생 좋은 작은 높은 젊은 어린 새로운 어떤 처음 각각 매번 참여 수강생 원생 ' +
     '상위 하위 중위 성실 꾸준 열심 남자 여자 고양 어린이 할머 할아버 이모 삼촌 고모 동생 언니 누나 오빠 하느 손자 손녀 자녀 아드 귀하 ' +
-    '이야기 인사말 아가 송도 청라 산본 김포 김포한강 시흥 배곧 시흥배곧'
+    '이야기 인사말 아가 송도 청라 산본 김포 김포한강 시흥 배곧 시흥배곧 이름 교사 코치 멘토 튜터 조교 학우 제자 ' +
+    '초등학 중학 고학년 저학년 신입생 재원생 예비생 졸업생 담임교사'
   ).split(' '),
 );
 /** "씨" 앞에서만 이름이 아닌 말("마음씨" · "아가씨"). "마음 학생"은 main 처럼 이름으로 본다 */
 const SSI_NOT_NAMES = new Set(['마음', '아가', '말솜', '맵시']);
 /** 이 말로 끝나면 이름이 아님("수학교수" · "담임선생" · "송도센터" · "재원학생" · "원장님") — 이름이 이렇게 끝나는 일은 없다 */
-const NOT_NAME_ENDINGS = ['선생', '학부모', '부모', '학생', '센터', '학원', '학교', '교수', '강사', '원장', '실장', '고객', '회원', '여러분', '님', '반', '들'];
+const NOT_NAME_ENDINGS = ['선생', '학부모', '부모', '학생', '센터', '학원', '학교', '교수', '강사', '원장', '실장', '고객', '회원', '여러분', '님', '반', '들', '교사', '원생', '조교'];
 /** 이 글자로 끝나면 꾸밈말 · 조사("오는 · 배우는 · 원하던 · 열심히 할 · 수업을")라 이름이 아님. 2026-12-09 전 판과 같다(넓히지 않는다) */
 const MODIFIER_END = /[는던된할적를을의]$/;
+/**
+ * 끝 꼴로만 고르는 꾸밈말(높임 관형형 "보내신 · 찾으실", 연결형 "준비해 · 소통하며"). 이름일 수도 있어(드물게) 버리지 않고 의심으로 내린다.
+ * 성 + 두 글자(김가신 · 이지해)는 이름 꼴이라 확실 그대로 둔다. 목록(NOT_NAME_WORDS)에 있는 낱말은 이보다 먼저 빠진다.
+ */
+const DEMOTE_END = /(?:[신실해]|하며|하고|하여|해서|하면|에서|^[가-힣]에)$/;
 
-/** 하다 꾸밈말 줄기. "필요한 · 중요한 · 궁금하신 · 참석하실" 처럼 낱말 전체가 같을 때만 뺀다 */
+/** 하다 꾸밈말 줄기. "필요한 · 중요한 · 궁금하신 · 참석하실 · 연구해 · 소통하며" 처럼 낱말 전체가 같을 때만 뺀다 */
 const HADA_STEMS = (
   '필요 중요 다양 적합 충분 가능 편안 소중 특별 정확 확실 간단 분명 유익 풍부 적절 원활 꼼꼼 차분 탄탄 튼튼 익숙 궁금 부족 성실 우수 기초 ' +
   '관련 해당 비슷 유사 동일 완벽 꾸준 활발 신중 친절 자세 넉넉 당연 독특 뚜렷 명확 복잡 다정 진지 조용 건강 행복 안전 ' +
-  '참여 참석 등록 신청 상담 준비 공부 도전 고민 관심 노력 집중 성장 발전 향상 이해 탐구 연습 복습 예습 학습 질문 선택 시작 수강 희망'
+  '참여 참석 등록 신청 상담 준비 공부 도전 고민 관심 노력 집중 성장 발전 향상 이해 탐구 연습 복습 예습 학습 질문 선택 시작 수강 희망 ' +
+  '연구 소통 협력 토론 체험 실험 관찰 분석 정리 기록 발표 탐색 경험 활용 응용 적용 해결 실천 협동 표현 설계 제작 감상 비교 확인 점검 ' +
+  '지도 운영 개선 강화 소개 설명 진행 마무리 완료 수료 졸업 입학 합격 진학 응원 칭찬 격려 기대 걱정 문의 방문 대화 생각 결정 계획 ' +
+  '훌륭 똑똑 대단 든든 씩씩 명랑 총명 유능 소심 활동 감사 축하 거듭 노력 반복'
 ).split(' ');
+const HADA_FORMS = ['한', '하신', '하실', '해', '하며', '하고', '하여', '해서', '하면', '했던', '하셨던', '해온'];
 /**
  * 호칭 앞에 와도 이름이 아닌 것으로 확인된 낱말(낱말 전체가 같을 때만). 2026-12-09 실제 AI 시험에서 잘못 잡은 "싶은 · 필요한 · 벗어나 · 이어서",
- * 채점(PR #89)에서 나온 "궁금하신 · 참석하신 · 배울 · 높아진 · 올바른 · 기초한", 2차 채점의 "있으신 · 만날 · 활기찬" 과 같은 꼴의 흔한 낱말.
+ * 채점(PR #89)에서 나온 "궁금하신 · 참석하신 · 배울 · 높아진 · 올바른 · 기초한", 2차 채점의 "있으신 · 만날 · 활기찬",
+ * 3차 채점의 "마친 · 익힌 · 얻은 · 키운 · 주신 · 마치신 · 들으실 · 기다리신"과 같은 꼴의 흔한 낱말(동사 · 형용사의 관형형).
  */
 const NOT_NAME_WORDS = new Set([
   ...'싶은 벗어나 이어서 배워서 하거나 다지고 어려운 즐거운 가까운 바른 올바른 배울 함께할 높아진 달라진 나아진 좋아진 새로워진 오신 원하신 바라신'.split(' '),
   ...'있으신 없으신 계신 만날 가르칠 도울 이끌 키울 채울 나눌 다닐 머물 기를 다질 넓힐 익힐 높일 알찬 활기찬 가득찬 보람찬 희망찬 벅찬'.split(' '),
-  ...HADA_STEMS.flatMap((s) => [`${s}한`, `${s}하신`, `${s}하실`]),
+  ...'마친 익힌 얻은 키운 받은 쌓은 읽은 찾은 끝낸 배운 들은 겪은 거친 지닌 가진 갖춘 이룬 만든 넘은 남긴 보낸 늘린 올린 바꾼 고른 앞둔 맡은 품은 닦은'.split(' '),
+  ...'해낸 이겨낸 넓힌 높인 채운 나눈 모은 정한 고친 남은 많은 적은 뛰어난 멋진 예쁜 착한 귀여운 반가운 고마운 소중한 빛나는 자란'.split(' '),
+  ...'주신 주실 오실 가신 가실 하신 하실 계실 보신 보실 마치신 마치실 들으신 들으실 기다리신 기다리실 보내신 보내주신 믿어주신 찾아주신 맡겨주신'.split(' '),
+  ...'함께하신 함께하실 읽으신 들어주신 와주신 참여해주신 지켜봐주신 응원해주신 아껴주신 보내주실 남겨주신 알려주신 물어보신 다니는'.split(' '),
+  ...'이끈 도운 맞은 지킨 이은 잇는 되어 되어서 되면 되고 되며 앞에 뒤에 옆에 곁에 안에 밖에 끝에 위에 속에 곁에서 뒤에서 앞에서 옆에서 함께 서로 모두'.split(' '),
+  ...HADA_STEMS.flatMap((s) => HADA_FORMS.map((f) => `${s}${f}`)),
   '관심있으신',
   '관심있는',
 ]);
@@ -346,6 +378,8 @@ const SURNAMES_1 = new Set(
   ).split(' '),
 );
 const startsWithSurname = (s: string) => SURNAMES_2.some((x) => s.startsWith(x)) || SURNAMES_1.has(s[0]);
+/** 성을 띄어 쓴 꼴("김 가빈 학생")에서 성으로 보지 않는 한 글자(지시 · 수 · 흔한 앞말과 같은 글자: "이 시기 학생" · "전 과목 학생" · "한 반 학생") */
+const SPACED_NOT_SURNAME = new Set('이 그 저 전 제 한 현 본 동 당 각 신 구 대 소 고 원 초 중 매 총 여 모 수 반 단 약 온 새 첫 두 세 네 몇 더 또 잘 꼭 늘 곧 다 좀 안 못 위 방 가 사 부 주'.split(' '));
 
 /** 이름 가운데를 가린 글자(김○가 · 박O짜 · 이○○ · 김*가) */
 const MASK_CH = '[○◯●◎*＊×ＯOXＸ]';
@@ -354,15 +388,30 @@ const MASK_SOFT = '[○◯●◎*＊ＯO]';
 const SURNAME_HEAD = `(?:${SURNAMES_2.join('|')}|[가-힣])`;
 /** 가린 이름 몸: 성 + (가림 가림 | 가림 글자 | 글자 가림 | 가림 — 외자) */
 const MASKED_BODY = `${SURNAME_HEAD}(?:${MASK_CH}${MASK_CH}|${MASK_CH}[가-힣]|[가-힣]${MASK_CH}|${MASK_CH})`;
+/** 이름과 호칭 사이: 빈칸 0~3칸, 또는 줄바꿈 하나(앞뒤 빈칸 포함) */
+const NAME_GAP = '(?:[ \\t\\u00a0]{0,3}|[ \\t\\u00a0]*\\r?\\n[ \\t\\u00a0]*)';
 /** 확실: 가린 이름 + 호칭("김○가 학생" · "김○가님께" · "이○○학생이" · "남궁○민 학생" · "김○ 학생" · "김○가(학생)") */
-const MASKED_SURE_RE = new RegExp(
-  `(?<![가-힣A-Za-z])(${MASKED_BODY})(?:[ \\t\\u00a0]{0,2}(${PERSON_SUFFIX})|[(（](${PERSON_SUFFIX})[)）])${AFTER_NAME}`,
-  'gu',
-);
+const MASKED_SURE_RE = new RegExp(`(?<![가-힣A-Za-z])(${MASKED_BODY})(?:${NAME_GAP}(${PERSON_SUFFIX})|[(（](${PERSON_SUFFIX})[)）])${AFTER_NAME}`, 'gu');
 /** 의심: 호칭 없이 가운데를 가린 이름("김○가는" · "이○○" · "남궁○민"). 끝만 가린 것("정답○")은 보지 않는다 */
 const MASKED_SOFT_RE = new RegExp(`(?<![가-힣A-Za-z])(${SURNAME_HEAD}(?:${MASK_SOFT}[가-힣]|${MASK_SOFT}${MASK_SOFT}))${AFTER_NAME}`, 'gu');
 const MASKED_WHOLE_RE = new RegExp(`^${MASKED_BODY}$`, 'u');
 const isMaskedName = (s: string) => MASKED_WHOLE_RE.test(s) && startsWithSurname(s);
+
+/**
+ * 이름을 싸는 따옴표 · 괄호의 닫는 쪽("'김가빈' 학생" · "「김가빈」 학생" · "(김가빈) 학생"). 여는 쪽은 한글이 아니라 앞 경계((?<![가-힣]))를 이미 지나므로 따로 보지 않는다.
+ */
+const NAME_CLOSE = '["\'”’」』》〉)）]';
+const SP1 = '[ \\t\\u00a0]';
+/** 이름 몸: 한글 2~4자, 또는 성을 띄어 쓴 꼴(김 가빈 · 김 가 빈 · 남궁 가빈) */
+const NAME_BODY = `(?:[가-힣]{2,4}|${SURNAME_HEAD}${SP1}(?:[가-힣]{2}|[가-힣]${SP1}[가-힣]))`;
+/**
+ * 이름 + 호칭(확실 · 넓힌 직함 모두). 1 이름 몸 · 2 닫는 따옴표 · 3 호칭(빈칸 · 줄바꿈 뒤) · 4 호칭(괄호 안).
+ * 확실인지 의심인지는 nameForms 가 고른다.
+ */
+const PERSON_RE = new RegExp(
+  `(?<![가-힣])(${NAME_BODY})(${NAME_CLOSE})?(?:${NAME_GAP}(${ANY_SUFFIX})|[(（](${ANY_SUFFIX})[)）])${AFTER_NAME}`,
+  'gu',
+);
 
 function isNounWithParticle(name: string): boolean {
   const base = name.replace(PARTICLE_TAIL, '');
@@ -371,7 +420,7 @@ function isNounWithParticle(name: string): boolean {
 }
 
 /**
- * (확실) 호칭 앞 한글 2~4자가 이름인가. 빼는 것: 꾸밈말 · 직함 목록(NOT_NAMES), 호칭 · 직함 · 단체로 끝나는 말, 꾸밈말 · 조사 끝(MODIFIER_END,
+ * 호칭 앞 한글 2~4자가 이름 꼴인가. 빼는 것: 꾸밈말 · 직함 목록(NOT_NAMES), 호칭 · 직함 · 단체로 끝나는 말, 꾸밈말 · 조사 끝(MODIFIER_END,
  * 2026-12-09 전 판과 같음), 확인된 낱말(NOT_NAME_WORDS), 흔한 명사 · 호칭 + 조사("설명회에" · "학부모와"), "씨" 앞의 마음 · 아가. 애매하면 이름으로 본다.
  */
 function isNameCandidate(name: string, suffix = ''): boolean {
@@ -391,20 +440,84 @@ function isUiSuspect(name: string): boolean {
   return given === 1 && !NOT_NAMES.has(base) && !COMMON_NOUNS.has(base);
 }
 
+type NameTier = 'sure' | 'suspect';
+/** 성 + 두 글자(복성 + 두 글자) — 실제 이름에 가장 흔한 꼴. 끝 꼴(DEMOTE_END)로 내리지 않는다 */
+const isSurnamePlusTwo = (s: string) => startsWithSurname(s) && s.length === (SURNAMES_2.some((x) => s.startsWith(x)) ? 4 : 3);
+
+/** 이름 꼴 + 호칭 → 확실 · 의심 · 아님(null). wide = 넓힌 직함(의심만) */
+function nameTier(name: string, suffix: string, wide: boolean): NameTier | null {
+  if (isNameCandidate(name, suffix)) {
+    if (wide) return 'suspect';
+    if (DEMOTE_END.test(name) && !isSurnamePlusTwo(name)) return 'suspect';
+    return 'sure';
+  }
+  return isUiSuspect(name) ? 'suspect' : null;
+}
+
+interface NameForm {
+  /** 이름(띄어 쓴 성은 붙인 것) */
+  name: string;
+  suffix: string;
+  tier: NameTier;
+  /** 걸린 글자 전체(따옴표 · 호칭 포함)의 자리 */
+  index: number;
+  match: string;
+  /** 글에서 이름이 차지한 자리(가리기가 이 자리를 바꾼다) */
+  nameStart: number;
+  nameEnd: number;
+}
+
+/**
+ * 이름 + 호칭 꼴 하나하나(위치 순, 겹침 없음). 확실 · 의심 판정을 여기 한 곳에서 한다 — 확실 검사(sureNameHits) · 가리기(maskInput) ·
+ * 점수표 나(personNameMatches → scripts/quality/facts.mjs)가 같은 결과를 쓴다.
+ *   이름 바로 뒤에 닫는 따옴표 · 괄호가 붙은 꼴("'김가빈' 학생")은 성 + 두 글자 이상일 때만 이름으로 본다("(신청) 학생"은 아님). 닫는 쪽이 없으면 main 과 같다.
+ *   성을 띄어 쓴 꼴은 성이 SPACED_NOT_SURNAME 이 아니고 뒤 두 글자가 이름 꼴일 때만. 아니면 뒤 두 글자만 이름으로 다시 본다(main 이 "가빈 학생"을 잡던 것을 잃지 않게).
+ */
+function nameForms(t: string): NameForm[] {
+  const out: NameForm[] = [];
+  for (const m of t.matchAll(PERSON_RE)) {
+    const raw = m[1];
+    const close = m[2] ?? '';
+    const suffix = m[3] ?? m[4];
+    const wide = WIDE_SET.has(suffix);
+    const start = m.index;
+    const push = (name: string, tier: NameTier | null, s: number, e: number) => {
+      if (tier) out.push({ name, suffix, tier, index: m.index, match: m[0], nameStart: s, nameEnd: e });
+    };
+    const parts = raw.split(/[ \t ]/);
+    if (parts.length > 1) {
+      const joined = parts.join('');
+      const given = parts.slice(1).join('');
+      const head = parts[0];
+      const okHead = (SURNAMES_2.includes(head) || (SURNAMES_1.has(head) && !SPACED_NOT_SURNAME.has(head))) && isNameCandidate(given, suffix);
+      if (okHead) push(joined, nameTier(joined, suffix, wide), start, start + raw.length);
+      else if (parts.length === 2) {
+        // 뒤 두 글자만 이름으로("이 가빈 학생" → 가빈)
+        const s = start + head.length + 1;
+        push(given, nameTier(given, suffix, wide), s, s + given.length);
+      }
+      continue;
+    }
+    if (close && !(raw.length >= 3 && startsWithSurname(raw))) continue;
+    push(raw, nameTier(raw, suffix, wide), start, start + raw.length);
+  }
+  return out;
+}
+
 /**
  * 직함 + 이름(의심): "원장 김가짜" · "담임 선생님 김가짜가" · "수학강사 박가짜" · "원장: 김가짜" · "원장(김가짜)" · "원장님김가짜" · "원장/김가짜" ·
- * "강사 - 박가짜" · "담임, 최가짜" · "원장(줄바꿈)김가짜" · "원장   김가짜". 직함은 소비하지 않고 뒤만 본다(겹친 직함에서 뒤 직함 + 이름을 놓치지 않게).
+ * "강사 - 박가짜" · "담임, 최가짜" · "원장(줄바꿈)김가짜" · "원장   김가짜" · "원장 '김가빈'" · "원장 「김가빈」". 직함은 소비하지 않고 뒤만 본다.
  * (?!님): "원장님김가짜"에서 "원장" 뒤 "님김가짜"를 먼저 먹어 "원장님" 뒤를 건너뛰지 않게.
  * 한계: 성 + 한 글자 이름("원장 김가"), 목록에 없는 드문 성, 다섯 자 이상 이름, 영문 이름은 못 본다.
  */
-const TITLE_FIRST =
-  '(?:센터장님|센터장|부원장님|부원장|원장님|원장|실장님|실장|강사님|강사|선생님|담임|교사|코치|대표님|대표|팀장님|팀장|교수님|교수|학부모님|학부모|학생)';
 const SP = '[ \\t\\u00a0]*';
-const TITLE_SEP = `(?:${SP}[:：·ㆍ・(（/,\\-–—]${SP}|${SP}\\r?\\n${SP}|${SP})`;
+const TITLE_SEP = `(?:${SP}[:：·ㆍ・(（/,\\-–—"'“‘「『《〈]${SP}|${SP}\\r?\\n${SP}|${SP})`;
 const TITLE_FIRST_RE = new RegExp(`(?<=${TITLE_FIRST})(?!님)(${TITLE_SEP})([가-힣](?:[가-힣]|${MASK_CH}){1,9})(?![가-힣])`, 'gu');
-/** 이름 뒤 조사 · 서술(여러 번 뗀다: "김가짜에게서" · "정가람이시며" · "윤가람이나") */
+/** 직함 + 성을 띄어 쓴 이름("원장 김 가빈" · "원장 김 가빈이") */
+const TITLE_SPACED_RE = new RegExp(`(?<=${TITLE_FIRST})(?!님)(${TITLE_SEP})(${SURNAME_HEAD})${SP1}([가-힣]{2,6})(?![가-힣])`, 'gu');
+/** 이름 뒤 조사 · 서술(여러 번 뗀다: "김가짜에게서" · "정가람이시며" · "윤가람이나" · "김가빈이에요" · "김가빈조차") */
 const NAME_TAIL =
-  /(?:이십니다|입니다|이세요|에게서|한테서|께서|에게|한테|으로|부터|까지|처럼|보다|하고|이시며|이시고|이며|이고|이나|이든|이랑|에|이|가|의|은|는|을|를|와|과|도|만|로|랑|께|씨)$/;
+  /(?:이십니다|입니다|이에요|예요|인데요|인데|이세요|에게서|한테서|께서|에게|한테|으로|부터|까지|처럼|보다|하고|이시며|이시고|이며|이고|이나|이든|이랑|이야|조차|마다|에|이|가|의|은|는|을|를|와|과|도|만|뿐|로|랑|께|씨|야)$/;
 /** 직함에 붙여 쓴 서술 · 연결 어미("선생님이십니다" · "학생이라면" · "학생이에요") — 직함 바로 뒤(빈칸 0)일 때 이름으로 보지 않는다 */
 const COPULA_RE =
   /^이(?:십니다|십니까|세요|에요|예요|라면|라고|라서|라도|라는|란|지만|지요|죠|니까|시며|시고|시죠|시지만|신|신데|셔서|셨습니다|셨던|었습니다|었던|었고|었으며|고|며|나|든|면|자|야|기에|므로|여서)$/;
@@ -449,12 +562,24 @@ function titleFirstName(word: string, sep = ' '): string | null {
   return null;
 }
 
+/** 직함 + 성을 띄어 쓴 이름("원장 김 가빈이") → 이름(붙인 것) 또는 null */
+function titleSpacedName(head: string, word: string): string | null {
+  if (!(SURNAMES_2.includes(head) || (SURNAMES_1.has(head) && !SPACED_NOT_SURNAME.has(head)))) return null;
+  let g = word;
+  for (let i = 0; i < 3 && g.length > 2; i++) {
+    const next = g.replace(NAME_TAIL, '');
+    if (next === g) break;
+    g = next;
+  }
+  if (g.length !== 2 || !isNameCandidate(g)) return null;
+  return `${head}${g}`;
+}
+
 /** "확실" 이름 + 호칭 꼴 하나하나(위치 순). name = 호칭 앞 이름, suffix = 호칭, match = 걸린 글자. 점수표 나(scripts/quality/facts.mjs)가 같은 판정을 쓴다 */
 export function personNameMatches(text: string): { name: string; suffix: string; index: number; match: string }[] {
-  const t = normalizeForCheck(text);
-  const out: { name: string; suffix: string; index: number; match: string }[] = [];
-  for (const m of t.matchAll(PERSON_RE)) if (isNameCandidate(m[1], suffixOf(m))) out.push({ name: m[1], suffix: suffixOf(m), index: m.index, match: m[0] });
-  return out;
+  return nameForms(normalizeForCheck(text))
+    .filter((f) => f.tier === 'sure')
+    .map((f) => ({ name: f.name, suffix: f.suffix, index: f.index, match: f.match }));
 }
 
 /** "확실" 사람 이름(이름 + 호칭, 앞에서부터, 겹침 없음). 조사는 뗀 그대로(호칭 앞 글자). knownNames 로 넘긴다 */
@@ -469,9 +594,9 @@ const WHY_SUSPECT = {
   known: '메모 · 자료에서 사람 이름일 수 있다고 본 말이 다시 나왔습니다(막지 않음). 이름이면 빼세요.',
 };
 
-/** 확실 ⑦ 걸림(principleOneHits 가 쓴다) */
-function sureNameHits(t: string, ctx: AiGuardContext, out: PrincipleHit[]) {
-  collect(t, PERSON_RE, 'person_name', out, (m) => isNameCandidate(m[1], suffixOf(m)));
+/** 확실 ⑦ 걸림(principleOneHits 가 쓴다). forms = 같은 글의 nameForms(없으면 여기서 만든다) */
+function sureNameHits(t: string, ctx: AiGuardContext, out: PrincipleHit[], forms: readonly NameForm[] = nameForms(t)) {
+  for (const f of forms) if (f.tier === 'sure') out.push({ rule: 'person_name', index: f.index, match: f.match, why: WHY.person_name });
   collect(t, MASKED_SURE_RE, 'person_name', out, (m) => isMaskedName(m[1]));
   for (const name of ctx.knownNames ?? []) {
     const n = String(name ?? '').normalize('NFC').trim();
@@ -483,14 +608,24 @@ function sureNameHits(t: string, ctx: AiGuardContext, out: PrincipleHit[]) {
  * 의심 ⑦(t 는 normalizeForCheck 를 거친 글). sure = 같은 글의 확실 걸림 — 확실 걸림 안에 든 의심은 뺀다("원장 김가짜 학생").
  * 위치 순, 같은 자리는 한 번.
  */
-function suspectsIn(t: string, ctx: Pick<AiGuardContext, 'suspectNames'>, sure: readonly { index: number; match: string }[]): NameSuspect[] {
+function suspectsIn(
+  t: string,
+  ctx: Pick<AiGuardContext, 'suspectNames'>,
+  sure: readonly { index: number; match: string }[],
+  forms: readonly NameForm[] = nameForms(t),
+): NameSuspect[] {
   const out: NameSuspect[] = [];
   for (const m of t.matchAll(TITLE_FIRST_RE)) {
     const n = titleFirstName(m[2], m[1]);
     if (n) out.push({ text: n, index: m.index + m[1].length, why: WHY_SUSPECT.title });
   }
+  for (const m of t.matchAll(TITLE_SPACED_RE)) {
+    // 직함 바로 뒤에 붙은 글자는 성으로 보지 않는다("학생도 부담")
+    const n = m[1] === '' ? null : titleSpacedName(m[2], m[3]);
+    if (n) out.push({ text: n, index: m.index + m[1].length, why: WHY_SUSPECT.title });
+  }
   for (const m of t.matchAll(MASKED_SOFT_RE)) if (isMaskedName(m[1])) out.push({ text: m[1], index: m.index, why: WHY_SUSPECT.masked });
-  for (const m of t.matchAll(PERSON_RE)) if (isUiSuspect(m[1]) && !isNameCandidate(m[1], suffixOf(m))) out.push({ text: m[1], index: m.index, why: WHY_SUSPECT.ui });
+  for (const f of forms) if (f.tier === 'suspect') out.push({ text: f.name, index: f.nameStart, why: WIDE_SET.has(f.suffix) ? WHY_SUSPECT.title : WHY_SUSPECT.ui });
   for (const name of ctx.suspectNames ?? []) {
     const n = String(name ?? '').normalize('NFC').trim();
     if (n.length < 2) continue;
@@ -515,9 +650,10 @@ function suspectsIn(t: string, ctx: Pick<AiGuardContext, 'suspectNames'>, sure: 
 /** 사람 이름 "의심"(막지 않음 · 가리지 않음). index 는 normalizeForCheck 를 거친 글자 기준 */
 export function personNameSuspects(text: string, ctx: Pick<AiGuardContext, 'knownNames' | 'suspectNames'> = {}): NameSuspect[] {
   const t = normalizeForCheck(text);
+  const forms = nameForms(t);
   const sure: PrincipleHit[] = [];
-  sureNameHits(t, ctx, sure);
-  return suspectsIn(t, ctx, sure);
+  sureNameHits(t, ctx, sure, forms);
+  return suspectsIn(t, ctx, sure, forms);
 }
 
 // ── ⑧ 서식 · 기타 ──────────────────────────────────────
@@ -716,12 +852,15 @@ export function aiTextCheck(draft: AiDraft, ctx: AiGuardContext = {}): AiCheckRe
 
 /**
  * AI 에 넘기기 · 기록하기 전 가리기(계획서 1-C "입력 가리기"). 순서: 보이지 않는 글자 · 한글 채움 문자 지우기 → 주민번호 → 이메일 → 전화번호
- *   → 가운데를 가린 이름 + 호칭 → 학생 이름.
+ *   → 가운데를 가린 이름 + 호칭 → 확실 이름 + 호칭 → 그 이름 · 받침 이름(민준이가) · ctx.names 의 다른 자리.
  *   전화번호 → [전화번호](센터 대표 전화도), 이메일 → [이메일], 주민번호 모양 → [주민번호], 가운데를 가린 이름 + 호칭(김○가 학생 · 박O짜 선생님) → [이름]
- *   학생 이름(확실) → [학생]: "○○ 학생 · ○○군 · ○○양 · ○○ 어린이"(호칭 앞 한글 2~4자), "○○이가 · ○○이는 …"(받침 있는 이름 + 이 + 조사),
- *   그렇게 찾은 이름이 다른 곳에 조사와 함께 나온 것, ctx.names 로 준 이름.
- * 의심(직함 + 이름 "원장 김가짜" · "학생 김가짜", 호칭 없는 가린 이름 "원장 김○가")은 가리지 않고 names 에도 넣지 않는다 — suspects 로 따로 돌려준다.
- * 완전하지 않다: 호칭 없이 쓴 이름("가짜하나가"), 선생님 · 학부모 이름은 가리지 않는다(names 에는 담아 AI 문장 검사에 쓴다).
+ *   확실 이름 + 호칭: 확실 단이 찾은 자리(nameForms)를 그대로 바꾼다(호칭은 남김) — 확실로 잡힌 이름은 반드시 가려진다(PR #89 3차 새 문제 2).
+ *     학생 호칭(학생 · 군 · 양 · 어린이 · 원생 · 수강생 · 학우 · 제자) 앞 이름 → [학생], 그 밖의 호칭(선생님 · 원장님 · 학부모님 …) 앞 이름 → [이름].
+ *     붙여 쓴 꼴("김가짜학생" · "박가짜군")도 같은 자리라 그대로 가려진다.
+ *   그렇게 찾은 이름 · "○○이가 · ○○이는 …"(받침 있는 이름 + 이 + 조사) · ctx.names 가 다른 곳에 조사와 함께 나온 것도 같은 토큰으로 가린다.
+ * 의심(직함 + 이름 "원장 김가짜" · "학생 김가짜", 이름 + 넓힌 직함 "김가빈 담임", 호칭 없는 가린 이름 "원장 김○가")은 가리지 않고 names 에도 넣지 않는다
+ *   — suspects 로 따로 돌려준다.
+ * 완전하지 않다: 호칭 없이 쓴 이름("가짜하나가")은 가리지 않는다.
  */
 export function maskInput(text: string, ctx: { names?: readonly string[] } = {}): MaskResult {
   let t = normalizeForCheck(text);
@@ -742,20 +881,35 @@ export function maskInput(text: string, ctx: { names?: readonly string[] } = {})
     masked += 1;
     return `[이름]${m0.slice(n.length)}`;
   });
-  const names = personNames(t);
-  const students: string[] = [];
-  for (const m of t.matchAll(PERSON_RE)) if (STUDENT_SUFFIX.has(suffixOf(m)) && isNameCandidate(m[1], suffixOf(m))) students.push(m[1]);
-  for (const m of t.matchAll(NAME_I_RE)) if (isNameCandidate(m[1])) students.push(m[1]);
+  // 확실 이름 + 호칭: 확실 단이 찾은 자리(위치 순, 겹침 없음)를 그대로 바꾼다
+  const token = new Map<string, string>();
+  const sure = nameForms(t).filter((f) => f.tier === 'sure');
+  for (const f of sure) if (!token.has(f.name) || STUDENT_TITLES.has(f.suffix)) token.set(f.name, STUDENT_TITLES.has(f.suffix) ? '[학생]' : '[이름]');
+  if (sure.length) {
+    // 한 번에 이어 붙인다(자리마다 글 전체를 다시 만들지 않게 — 긴 글에서 선형)
+    const parts: string[] = [];
+    let at = 0;
+    for (const f of sure) {
+      parts.push(t.slice(at, f.nameStart), token.get(f.name)!);
+      at = f.nameEnd;
+      masked += 1;
+    }
+    parts.push(t.slice(at));
+    t = parts.join('');
+  }
+  const names = [...token.keys()];
+  for (const m of t.matchAll(NAME_I_RE)) if (isNameCandidate(m[1]) && !token.has(m[1])) token.set(m[1], '[학생]');
   for (const n of ctx.names ?? []) {
     const s = String(n ?? '').normalize('NFC').trim();
-    if (s.length >= 2) students.push(s);
+    if (s.length >= 2 && !token.has(s)) token.set(s, '[학생]');
   }
-  const unique = [...new Set(students)].sort((a, b) => b.length - a.length);
-  for (const n of unique) replace(new RegExp(`(?<![가-힣])${esc(n)}${AFTER_NAME}`, 'gu'), '[학생]');
-  for (const n of unique) if (!names.includes(n)) names.push(n);
-  // 의심은 가린 뒤 글에서 찾는다(index 가 돌려주는 text 기준이 되게). 남은 확실 이름(선생님 이름 등) 안에 든 것은 뺀다
-  const sure: PrincipleHit[] = [];
-  sureNameHits(t, {}, sure);
-  const suspects = suspectsIn(t, {}, sure);
+  // 같은 이름의 다른 자리(긴 이름부터 — "김가짜"를 가린 뒤 "가짜"가 남지 않게)
+  for (const n of [...token.keys()].sort((a, b) => b.length - a.length)) replace(new RegExp(`(?<![가-힣])${esc(n)}${AFTER_NAME}`, 'gu'), token.get(n)!);
+  for (const n of token.keys()) if (!names.includes(n)) names.push(n);
+  // 의심은 가린 뒤 글에서 찾는다(index 가 돌려주는 text 기준이 되게). 남은 확실 이름 안에 든 것은 뺀다
+  const forms = nameForms(t);
+  const left: PrincipleHit[] = [];
+  sureNameHits(t, {}, left, forms);
+  const suspects = suspectsIn(t, {}, left, forms);
   return { text: t, masked, names, suspects };
 }
