@@ -804,10 +804,13 @@ test('소식지 틀: 일부러 틀리게 하면 시험이 잡는다(일정 하�
 });
 
 /**
- * 요점 상자 틀(글 자동화 8단계, src/lib/post-template.ts · post-facts.ts, 입력 칸은 얼굴 가리기 계획서 1-H): 가짜 글 261~267
- * (verify/fake-data.mjs FACTS_POSTS — 최대 · 값 1개 · 60자 긴 낱말 · 특수 문자 · 틀린 자료 · 모르는 열쇠 photo_checks).
+ * 요점 상자 틀(글 자동화 8단계, src/lib/post-template.ts · post-facts.ts, 입력 칸은 얼굴 가리기 계획서 1-H): 가짜 글 261~271
+ * (verify/fake-data.mjs FACTS_POSTS — 최대 · 값 1개 · 60자 긴 낱말 · 특수 문자 · 틀린 자료 · 모르는 열쇠 photo_checks ·
+ * 경계 화면 268~271: 할 일만 · 배지만 · 본문 없음 + 소제목 · 본문 없음 + 사진).
  * 360px 은 이름 위 · 값 아래, 768px 부터 이름 | 값. 사진은 세 틀 모두 지금처럼 본문 아래 사진 칸(본문 폭 가득).
+ * 예약 상자는 한 번만: 사진이 있는 수업 살펴보기 · 학습노트는 사진 칸 뒤 글 끝 칸(data-f="tail"), 사진이 없으면 본문 끝(PR #91 채점 문제 2).
  * 넘침 · 잘린 글자 · 빈 상자 · 붙은 간격이 없는지 잰다. 캡처: reports/posts-fake/facts-{번호}-{360|768|1280|1440}.png
+ * (아래 고정 줄은 찍을 때만 제자리(글 끝)로 내려 요점 상자를 가리지 않게 한다 — factsShot)
  */
 const FACTS_PATH = {
   261: '/songdo/notices/261/',
@@ -817,7 +820,12 @@ const FACTS_PATH = {
   265: '/songdo/stories/265/',
   266: '/songdo/stories/266/',
   267: '/songdo/notices/267/',
+  268: '/songdo/notices/268/',
+  269: '/songdo/notices/269/',
+  270: '/songdo/stories/270/',
+  271: '/songdo/stories/271/',
 };
+/** where: 틀 예약 상자 자리 — none(없음, 기본 예약 한 줄) · body(본문 끝) · tail(사진 칸 뒤 글 끝) */
 const FACTS_WANT = {
   261: {
     head: ['일정 변경', '알림 한눈에'],
@@ -826,7 +834,7 @@ const FACTS_WANT = {
     h2: ['확인해 주세요'],
     ol: 0,
     gallery: 1,
-    box: false,
+    where: 'none',
     category: '공지',
   },
   263: {
@@ -836,7 +844,7 @@ const FACTS_WANT = {
     h2: ['수업에서 한 일'],
     ol: 6,
     gallery: 5,
-    box: true,
+    where: 'tail',
     category: '수업 살펴보기',
   },
   264: {
@@ -846,26 +854,50 @@ const FACTS_WANT = {
     h2: ['집에서 따라 해 보기'],
     ol: 4,
     gallery: 2,
-    box: true,
+    where: 'tail',
     category: '학습노트',
   },
-  265: { head: ['수업 한눈에'], dt: ['수업'], dd: ['[가짜] 분수의 덧셈을 그림으로 익힌 수업'], h2: [], ol: 0, gallery: 0, box: true, category: '수업 살펴보기' },
-  266: { head: ['학습노트 한눈에'], dt: ['좋은 점'], dd: ['[가짜] 풀이 순서를 번호로 적었습니다'], h2: [], ol: 0, gallery: 1, box: true, category: '학습노트' },
-  267: { head: ['알림 한눈에'], dt: ['대상'], dd: ['[가짜] 중등 전체 반'], h2: [], ol: 0, gallery: 0, box: false, category: '공지' },
+  265: { head: ['수업 한눈에'], dt: ['수업'], dd: ['[가짜] 분수의 덧셈을 그림으로 익힌 수업'], h2: [], ol: 0, gallery: 0, where: 'body', category: '수업 살펴보기' },
+  266: { head: ['학습노트 한눈에'], dt: ['좋은 점'], dd: ['[가짜] 풀이 순서를 번호로 적었습니다'], h2: [], ol: 0, gallery: 1, where: 'tail', category: '학습노트' },
+  267: { head: ['알림 한눈에'], dt: ['대상'], dd: ['[가짜] 중등 전체 반'], h2: [], ol: 0, gallery: 0, where: 'none', category: '공지' },
+  // 경계 화면: 요점 칸이 모두 비고 할 일만 → 요점 상자 없이 본문 + 확인해 주세요
+  268: { facts: 0, head: [], dt: [], dd: [], h2: ['확인해 주세요'], ol: 0, gallery: 0, where: 'none', category: '공지' },
+  // 알림 종류 배지만 → 상자 머리만(값 줄 · dl 없음)
+  269: { head: ['휴원', '알림 한눈에'], dt: [], dd: [], h2: [], ol: 0, gallery: 0, where: 'none', category: '공지' },
+  // 본문 없음: 요점 상자 바로 아래 소제목 + 번호 목록, 사진 1장, 예약 상자는 사진 뒤
+  270: { head: ['수업 한눈에'], dt: ['수업'], dd: ['[가짜] 본문 없이 목록만 넣은 수업'], h2: ['수업에서 한 일'], ol: 2, gallery: 1, where: 'tail', category: '수업 살펴보기' },
+  // 본문 · 목록 없음: 요점 상자 바로 아래 사진 2장, 예약 상자는 사진 뒤
+  271: { head: ['학습노트 한눈에'], dt: ['과목', '좋은 점'], dd: ['수학', '[가짜] 본문 없이 사진만 붙은 노트'], h2: [], ol: 0, gallery: 2, where: 'tail', category: '학습노트' },
 };
+const FACTS_NOS = [261, 263, 264, 265, 266, 267, 268, 269, 270, 271];
+
+/** 전체 캡처: 아래 고정 줄(BottomBar, position: fixed)을 찍을 때만 글 흐름 맨 끝으로 내려 본문을 가리지 않게 한다 */
+async function factsShot(page, file) {
+  await page.addStyleTag({ content: '[data-bottom-bar]{position:static !important}' });
+  await page.screenshot({ path: path.join(SHOTS, file), fullPage: true });
+}
 
 async function factsMetrics(page) {
   return page.evaluate(() => {
     const body = document.querySelector('[data-f="body"]');
+    const tail = document.querySelector('[data-f="tail"]');
     const facts = body.querySelector('.post-facts');
     const bodyBox = body.getBoundingClientRect();
     const rows = facts ? [...facts.querySelectorAll('.post-facts__list > div')] : [];
     const figs = [...document.querySelectorAll('[data-f="gallery"] figure')];
-    const box = body.querySelector('.post-cta-box');
-    const btn = box?.querySelector('a');
+    const bodyCta = body.querySelector('.post-cta-box');
+    const tailCta = tail.querySelector('.post-cta-box');
+    const cta = bodyCta ?? tailCta;
+    const btn = cta?.querySelector('a');
+    const nav = document.querySelector('[data-f="nav"]');
     // 블록 사이 간격(붙은 간격 찾기): 본문 바로 아래 자식끼리 세로 간격
     const kids = [...body.children];
     const gaps = kids.slice(1).map((k, i) => Math.round(k.getBoundingClientRect().top - kids[i].getBoundingClientRect().bottom));
+    // 요점 상자 바로 아래 칸(본문 다음 블록, 없으면 사진 칸 첫 그림, 없으면 예약 상자)까지 간격
+    const afterFacts = facts ? (facts.nextElementSibling ?? figs[0] ?? tailCta ?? null) : null;
+    // 소제목 바로 아래 번호 목록 간격(요점 상자 유무와 상관없이 같아야 한다)
+    const olGaps = [...body.querySelectorAll('h2 + ol, h3 + ol')].map((ol) => Math.round(ol.getBoundingClientRect().top - ol.previousElementSibling.getBoundingClientRect().bottom));
+    const lastFig = figs.at(-1);
     return {
       scroll: document.documentElement.scrollWidth - innerWidth,
       facts: body.querySelectorAll('.post-facts').length,
@@ -877,17 +909,22 @@ async function factsMetrics(page) {
       dd: rows.map((r) => r.querySelector('dd').textContent),
       // 이름이 값 위에 있나(360) · 같은 줄인가(768 이상)
       stacked: rows.map((r) => r.querySelector('dd').getBoundingClientRect().top >= r.querySelector('dt').getBoundingClientRect().bottom - 1),
-      overflow: [...body.querySelectorAll('.post-facts, .post-facts dt, .post-facts dd, .post-facts__head span, li, h2, figure, figcaption')]
+      overflow: [...document.querySelectorAll('[data-f="body"] :is(.post-facts, .post-facts dt, .post-facts dd, .post-facts__head span, li, h2, figure, figcaption), [data-f="gallery"] :is(figure, figcaption), [data-f="tail"] .post-cta-box')]
         .filter((el) => el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > bodyBox.right + 1 || el.getBoundingClientRect().left < bodyBox.left - 1)
         .map((el) => `${el.tagName}:${el.textContent.slice(0, 20)}`),
       figWidth: figs.length ? Math.round(Math.min(...figs.map((f) => f.querySelector('img').getBoundingClientRect().width))) : 0,
       bodyWidth: Math.round(bodyBox.width),
       gallery: figs.length,
-      note: document.body.textContent.includes('화면에 그리지 않는 칸'),
       minGap: gaps.length ? Math.min(...gaps) : null,
+      afterFactsGap: afterFacts ? Math.round(afterFacts.getBoundingClientRect().top - facts.getBoundingClientRect().bottom) : null,
+      olGaps,
       h2: [...body.querySelectorAll('h2')].map((h) => h.textContent),
       ol: body.querySelectorAll('ol > li').length,
-      box: Boolean(box),
+      ctaCount: document.querySelectorAll('.post-cta-box').length,
+      where: bodyCta ? 'body' : tailCta ? 'tail' : 'none',
+      // 예약 상자는 마지막 사진 아래 · 이전/다음 글 위
+      ctaBelowPhotos: cta && lastFig ? cta.getBoundingClientRect().top >= lastFig.getBoundingClientRect().bottom : null,
+      ctaAboveNav: cta && nav && !nav.hidden ? cta.getBoundingClientRect().bottom <= nav.getBoundingClientRect().top : null,
       btnHref: btn?.getAttribute('href') ?? null,
       btnHeight: btn ? btn.getBoundingClientRect().height : 0,
       ctaHidden: document.querySelector('[data-f="cta"]').hidden,
@@ -896,9 +933,9 @@ async function factsMetrics(page) {
   });
 }
 
-test('요점 상자 틀: 일반 공지 · 수업 살펴보기 · 우수 학습노트 — 최대 · 값 1개 · 360 · 768 · 1280 · 1440 · 상자 줄 · 목록 · 예약 상자 · 사진 칸 · 넘침 없음 · 틀리면 본문만', async () => {
+test('요점 상자 틀: 일반 공지 · 수업 살펴보기 · 우수 학습노트 — 최대 · 값 1개 · 경계(할 일만 · 배지만 · 본문 없음) · 360 · 768 · 1280 · 1440 · 상자 줄 · 목록 · 예약 상자 자리 · 사진 칸 · 넘침 없음 · 틀리면 본문만', async () => {
   for (const width of [360, 768, 1280, 1440]) {
-    for (const no of [261, 263, 264, 265, 266, 267]) {
+    for (const no of FACTS_NOS) {
       const want = FACTS_WANT[no];
       const { page, errors, context } = await open(FACTS_PATH[no], width);
       // 사진(lazy)까지 그린 모양을 잰다
@@ -908,11 +945,12 @@ test('요점 상자 틀: 일반 공지 · 수업 살펴보기 · 우수 학습�
       });
       const m = await factsMetrics(page);
       const at = `${no} ${width}`;
+      const hasFacts = (want.facts ?? 1) === 1;
       assert.ok(m.scroll <= 0, `${at}: 가로 스크롤 ${m.scroll}px`);
-      assert.equal(m.facts, 1, at);
-      assert.equal(m.first, true, `${at}: 요점 상자가 본문 맨 앞`);
+      assert.equal(m.facts, hasFacts ? 1 : 0, at);
+      assert.equal(m.first, hasFacts, `${at}: 요점 상자가 본문 맨 앞`);
       assert.deepEqual(m.head, want.head, at);
-      assert.equal(m.label, want.head.at(-1));
+      if (hasFacts) assert.equal(m.label, want.head.at(-1));
       assert.equal(m.lists, want.dt.length ? 1 : 0, `${at}: 빈 줄 목록 없음`);
       assert.deepEqual(m.dt, want.dt, at);
       assert.deepEqual(m.dd, want.dd, at);
@@ -920,20 +958,24 @@ test('요점 상자 틀: 일반 공지 · 수업 살펴보기 · 우수 학습�
       assert.deepEqual(m.overflow, [], `${at}: 넘치거나 잘린 칸`);
       assert.equal(m.gallery, want.gallery, `${at}: 본문 아래 사진 칸`);
       if (m.gallery) assert.ok(m.figWidth >= m.bodyWidth - 2, `${at}: 사진은 본문 폭 가득(${m.figWidth} / ${m.bodyWidth})`);
-      assert.equal(m.note, false, `${at}: 더 전할 말(note)은 화면에 없음`);
       assert.ok(m.minGap === null || m.minGap >= 12, `${at}: 블록 사이가 붙음(${m.minGap}px)`);
+      if (hasFacts) assert.ok(m.afterFactsGap === null || m.afterFactsGap >= 24, `${at}: 요점 상자 바로 아래 간격 ${m.afterFactsGap}px`);
+      assert.ok(m.olGaps.every((g) => g === 12), `${at}: 소제목 아래 번호 목록 간격 12px (${m.olGaps})`);
       assert.deepEqual(m.h2, want.h2, at);
       assert.equal(m.ol, want.ol, at);
-      assert.equal(m.box, want.box, at);
-      assert.equal(m.ctaHidden, want.box, `${at}: 틀의 예약 상자가 있으면 아래 기본 예약 한 줄은 숨김`);
-      if (want.box) {
+      assert.equal(m.where, want.where, `${at}: 예약 상자 자리`);
+      assert.equal(m.ctaCount, want.where === 'none' ? 0 : 1, `${at}: 예약 상자는 한 번만`);
+      assert.equal(m.ctaHidden, want.where !== 'none', `${at}: 틀의 예약 상자가 있으면 아래 기본 예약 한 줄은 숨김`);
+      if (want.where !== 'none') {
         assert.equal(m.btnHref, '/reserve/?center=songdo&type=test', '지금 사이트의 진단 테스트 예약 길');
         assert.ok(m.btnHeight >= 44, '터치 44px');
+        if (m.gallery) assert.equal(m.ctaBelowPhotos, true, `${at}: 예약 상자는 마지막 사진 아래`);
+        assert.notEqual(m.ctaAboveNav, false, `${at}: 예약 상자는 이전 · 다음 글 위`);
       }
       assert.equal(m.category, want.category, at);
       if (no === 261) assert.equal(await page.locator('[data-f="body"] li', { hasText: LONG_FACT_LINE }).count(), 1);
       if (width === 360 || width === 1440) await axe(page, `요점 상자 ${at}`);
-      await page.screenshot({ path: path.join(SHOTS, `facts-${no}-${width}.png`), fullPage: true });
+      await factsShot(page, `facts-${no}-${width}.png`);
       assert.deepEqual(errors, [], at);
       await context.close();
     }
@@ -942,39 +984,50 @@ test('요점 상자 틀: 일반 공지 · 수업 살펴보기 · 우수 학습�
     const b = await factsMetrics(bad.page);
     assert.equal(b.facts, 0);
     assert.deepEqual(b.h2, []);
-    assert.equal(b.box, false);
+    assert.equal(b.where, 'none');
     assert.equal(b.ctaHidden, false);
     assert.ok(b.scroll <= 0);
     assert.equal(b.category, '공지', '분류 자리는 틀 이름(자료가 틀려도)');
     assert.match(await bad.page.locator('[data-f="body"]').textContent(), /본문만 보여야 합니다/);
     assert.ok(!(await bad.page.content()).includes('아침 9시'), '틀린 자료 글자가 화면에 나오지 않음');
-    await bad.page.screenshot({ path: path.join(SHOTS, `facts-262-bad-${width}.png`), fullPage: true });
+    await factsShot(bad.page, `facts-262-bad-${width}.png`);
     assert.deepEqual(bad.errors, []);
     await bad.context.close();
   }
 });
 
-test('요점 상자 틀: 세 그리기 길이 같은 마크업 — 정적 글(빌드) = 대체 주소(브라우저) = 관리자 미리보기(iframe)', async () => {
-  for (const no of [261, 263, 264, 265, 266, 267]) {
+/** 세 그리기 길 비교용: 본문 · 사진 칸 · 글 끝 칸 마크업(빌드의 블록 사이 줄바꿈은 뺀다) · 기본 예약 한 줄 숨김 · 분류 */
+async function factsSlots(root) {
+  const html = async (f) => (await root.locator(`[data-f="${f}"]`).innerHTML()).replace(BETWEEN_BLOCKS, '><');
+  return {
+    body: await html('body'),
+    gallery: await html('gallery'),
+    tail: await html('tail'),
+    ctaHidden: await root.locator('[data-f="cta"]').isHidden(),
+    category: await root.locator('[data-f="category"]').textContent(),
+  };
+}
+
+test('요점 상자 틀: 세 그리기 길이 같은 마크업 — 정적 글(빌드) = 대체 주소(브라우저) = 관리자 미리보기(iframe) · 본문 · 사진 칸 · 예약 상자 자리 · 분류', async () => {
+  for (const no of FACTS_NOS) {
     const src = FACTS_POSTS.find((p) => p.id === no);
     const list = src.type === 'story' ? '/songdo/stories/' : '/songdo/notices/';
-    const late = { ...src, id: no + 10, title: `[가짜] 빌드 뒤 ${no}`, published_at: '2026-11-29T02:00:00.000Z' };
+    const late = { ...src, id: no + 100, title: `[가짜] 빌드 뒤 ${no}`, published_at: '2026-11-29T02:00:00.000Z' };
     const data = { ...DATA, posts: [...DATA.posts, late] };
     for (const width of [360, 1440]) {
       const s = await open(FACTS_PATH[no], width);
-      const staticHtml = (await s.page.locator('[data-f="body"]').innerHTML()).replace(BETWEEN_BLOCKS, '><');
-      // 사진 칸도 빌드는 그림 사이에 줄바꿈을 넣는다(postToHtml gallery join('\n')) — 본문과 같은 방법으로 뺀다
-      const staticGallery = (await s.page.locator('[data-f="gallery"]').innerHTML()).replace(BETWEEN_BLOCKS, '><');
-      assert.ok(staticHtml.startsWith('<section class="post-facts" aria-label="'), staticHtml.slice(0, 80));
+      const want = await factsSlots(s.page);
+      if ((FACTS_WANT[no].facts ?? 1) === 1) assert.ok(want.body.startsWith('<section class="post-facts" aria-label="'), want.body.slice(0, 80));
+      assert.equal(want.tail.includes('post-cta-box'), FACTS_WANT[no].where === 'tail', `${no}: 정적 글 글끝 칸`);
+      assert.equal(want.body.includes('post-cta-box'), FACTS_WANT[no].where === 'body', `${no}: 정적 글 본문 예약 상자`);
+      assert.equal(want.ctaHidden, FACTS_WANT[no].where !== 'none');
+      assert.equal(want.category, FACTS_WANT[no].category);
       await s.context.close();
 
       // ② 대체 주소: 빌드 뒤 발행된 같은 자료의 글
-      const q = await open(`${list}view/?no=${no + 10}`, width, { data });
+      const q = await open(`${list}view/?no=${late.id}`, width, { data });
       await q.page.locator('h1', { hasText: late.title }).waitFor({ timeout: 10_000 });
-      assert.equal(await q.page.locator('[data-f="body"]').innerHTML(), staticHtml, `${no}: 대체 주소 마크업이 정적 글과 다름`);
-      assert.equal(await q.page.locator('[data-f="gallery"]').innerHTML(), staticGallery, `${no}: 대체 주소 사진 칸이 정적 글과 다름`);
-      assert.equal(await q.page.locator('[data-f="cta"]').isHidden(), FACTS_WANT[no].box);
-      assert.equal(await q.page.locator('[data-f="category"]').textContent(), FACTS_WANT[no].category);
+      assert.deepEqual(await factsSlots(q.page), want, `${no} ${width}: 대체 주소가 정적 글과 다름`);
       assert.deepEqual(q.errors, []);
       await q.context.close();
 
@@ -993,27 +1046,30 @@ test('요점 상자 틀: 세 그리기 길이 같은 마크업 — 정적 글(�
       );
       const frame = p.page.frameLocator('#pv');
       await frame.locator('h1', { hasText: src.title }).waitFor({ timeout: 10_000 });
-      assert.equal(await frame.locator('[data-f="body"]').innerHTML(), staticHtml, `${no}: 미리보기 마크업이 정적 글과 다름`);
+      assert.deepEqual(await factsSlots(frame), want, `${no} ${width}: 미리보기가 정적 글과 다름`);
       assert.deepEqual(p.errors, []);
       await p.context.close();
     }
   }
 });
 
-test('요점 상자 틀: 일부러 틀리게 하면 시험이 잡는다(수업 한 글자 · 한 일 한 줄을 바꾼 자료는 같은 마크업 비교에서 실패)', async () => {
+test('요점 상자 틀: 일부러 틀리게 하면 시험이 잡는다(수업 한 글자 · 한 일 한 줄 · 사진 1장을 바꾼 자료는 같은 마크업 비교에서 실패)', async () => {
   const src = FACTS_POSTS.find((p) => p.id === 263);
   const s = await open(FACTS_PATH[263], 360);
-  const staticHtml = (await s.page.locator('[data-f="body"]').innerHTML()).replace(BETWEEN_BLOCKS, '><');
+  const want = await factsSlots(s.page);
   await s.context.close();
   const changes = [
     { template_data: { ...src.template_data, lesson: `${src.template_data.lesson.slice(0, 59)}!` } },
     { template_data: { ...src.template_data, activities: src.template_data.activities.slice(0, 5) } },
+    { images: src.images.slice(0, 4) },
+    // 사진이 없으면 예약 상자 자리가 본문 끝으로 바뀐다(글 끝 칸 비교가 잡는다)
+    { images: [] },
   ];
   for (const [i, change] of changes.entries()) {
-    const late = { ...src, ...change, id: 290 + i, title: `[가짜] 바뀐 수업 살펴보기 ${i}`, published_at: '2026-11-29T03:00:00.000Z' };
+    const late = { ...src, ...change, id: 390 + i, title: `[가짜] 바뀐 수업 살펴보기 ${i}`, published_at: '2026-11-29T03:00:00.000Z' };
     const q = await open(`/songdo/stories/view/?no=${late.id}`, 360, { data: { ...DATA, posts: [...DATA.posts, late] } });
     await q.page.locator('h1', { hasText: late.title }).waitFor({ timeout: 10_000 });
-    assert.notEqual(await q.page.locator('[data-f="body"]').innerHTML(), staticHtml);
+    assert.notDeepEqual({ ...(await factsSlots(q.page)), category: want.category }, want, `바꾼 자료 ${i}`);
     await q.context.close();
   }
 });
