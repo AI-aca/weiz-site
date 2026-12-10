@@ -862,8 +862,8 @@ const FACTS_WANT = {
   267: { head: ['알림 한눈에'], dt: ['대상'], dd: ['[가짜] 중등 전체 반'], h2: [], ol: 0, gallery: 0, where: 'none', category: '공지' },
   // 경계 화면: 요점 칸이 모두 비고 할 일만 → 요점 상자 없이 본문 + 확인해 주세요
   268: { facts: 0, head: [], dt: [], dd: [], h2: ['확인해 주세요'], ol: 0, gallery: 0, where: 'none', category: '공지' },
-  // 알림 종류 배지만 → 상자 머리만(값 줄 · dl 없음)
-  269: { head: ['휴원', '알림 한눈에'], dt: [], dd: [], h2: [], ol: 0, gallery: 0, where: 'none', category: '공지' },
+  // 알림 종류 배지만 → 요점 상자 없이 본문 위 배지 한 줄(제목 "알림 한눈에" 없음, W1 다듬기)
+  269: { facts: 0, tag: '휴원', head: [], dt: [], dd: [], h2: [], ol: 0, gallery: 0, where: 'none', category: '공지' },
   // 본문 없음: 요점 상자 바로 아래 소제목 + 번호 목록, 사진 1장, 예약 상자는 사진 뒤
   270: { head: ['수업 한눈에'], dt: ['수업'], dd: ['[가짜] 본문 없이 목록만 넣은 수업'], h2: ['수업에서 한 일'], ol: 2, gallery: 1, where: 'tail', category: '수업 살펴보기' },
   // 본문 · 목록 없음: 요점 상자 바로 아래 사진 2장, 예약 상자는 사진 뒤
@@ -901,6 +901,8 @@ async function factsMetrics(page) {
     return {
       scroll: document.documentElement.scrollWidth - innerWidth,
       facts: body.querySelectorAll('.post-facts').length,
+      tag: body.querySelector('.post-facts-tag')?.textContent ?? null,
+      tagFirst: body.firstElementChild?.classList.contains('post-facts-tag') ?? false,
       first: body.firstElementChild?.classList.contains('post-facts') ?? false,
       head: facts ? [...facts.querySelectorAll('.post-facts__head > span')].map((s) => s.textContent) : [],
       label: facts?.getAttribute('aria-label') ?? null,
@@ -949,6 +951,8 @@ test('요점 상자 틀: 일반 공지 · 수업 살펴보기 · 우수 학습�
       assert.ok(m.scroll <= 0, `${at}: 가로 스크롤 ${m.scroll}px`);
       assert.equal(m.facts, hasFacts ? 1 : 0, at);
       assert.equal(m.first, hasFacts, `${at}: 요점 상자가 본문 맨 앞`);
+      assert.equal(m.tag, want.tag ?? null, `${at}: 배지 한 줄`);
+      if (want.tag) assert.equal(m.tagFirst, true, `${at}: 배지 한 줄은 본문 맨 앞`);
       assert.deepEqual(m.head, want.head, at);
       if (hasFacts) assert.equal(m.label, want.head.at(-1));
       assert.equal(m.lists, want.dt.length ? 1 : 0, `${at}: 빈 줄 목록 없음`);
@@ -993,6 +997,78 @@ test('요점 상자 틀: 일반 공지 · 수업 살펴보기 · 우수 학습�
     await factsShot(bad.page, `facts-262-bad-${width}.png`);
     assert.deepEqual(bad.errors, []);
     await bad.context.close();
+  }
+});
+
+/**
+ * 예약 상자 모양 하나로(W1 다듬기, 총괄 캡처 판단 2026-12-10): 글 아래 기본 예약 상자(.post__cta)와 틀 예약 상자(.post-cta-box)가
+ * 같은 껍데기(테두리 1px + 금색 왼쪽 줄 4px, 회색 바탕 없음)이고, 한 글에 예약 상자는 하나만 보인다.
+ * 안의 글은 그대로 — 기본은 "회원가입 없이 예약할 수 있습니다." 한 줄, 틀 상자는 제목 + 두 문장. 설명회 안내 글은 일정 쪽 예약 상자 하나.
+ * 캡처: reports/posts-fake/cta-{종류}-{360|1280}.png(예약 상자와 그 위아래 조금)
+ */
+const CTA_KINDS = [
+  ['plain-story', '/songdo/stories/101/', 'default'],
+  ['plain-notice', '/songdo/notices/202/', 'default'],
+  ['hub-notice', '/notices/203/', 'default'],
+  ['admission', '/admission/302/', 'default'],
+  ['newsletter', '/songdo/notices/221/', 'default'],
+  ['general-notice', '/songdo/notices/261/', 'default'],
+  ['class-open', '/songdo/notices/212/', 'box'],
+  ['event-open', '/songdo/notices/231/', 'box'],
+  ['class-look-photos', '/songdo/stories/263/', 'box'],
+  ['class-look-no-photo', '/songdo/stories/265/', 'box'],
+  ['study-note', '/songdo/stories/264/', 'box'],
+];
+
+test('예약 상자 모양: 글 종류마다 같은 껍데기(테두리 + 금색 왼쪽 줄) · 한 글에 하나 · 안의 글은 종류대로 · 360 · 1280', async () => {
+  for (const width of [360, 1280]) {
+    for (const [kind, url, want] of CTA_KINDS) {
+      const { page, errors, context } = await open(url, width);
+      if (kind.startsWith('event')) await page.locator('[data-post-article][data-ev-ready="1"]').waitFor({ timeout: 10_000 });
+      const at = `${kind} ${width}`;
+      const m = await page.evaluate(() => {
+        const shown = [...document.querySelectorAll('.post__cta, .post-cta-box')].filter((el) => el.checkVisibility());
+        const el = shown[0];
+        const cs = el ? getComputedStyle(el) : null;
+        const accent = getComputedStyle(document.documentElement).getPropertyValue('--c-accent').trim();
+        const probe = document.createElement('i');
+        probe.style.color = accent;
+        document.body.append(probe);
+        const accentRgb = getComputedStyle(probe).color;
+        probe.remove();
+        return {
+          count: shown.length,
+          cls: el?.className ?? null,
+          text: el?.textContent.replace(/\s+/g, ' ').trim() ?? null,
+          left: cs ? [cs.borderLeftWidth, cs.borderLeftStyle, cs.borderLeftColor] : null,
+          top: cs ? [cs.borderTopWidth, cs.borderTopStyle] : null,
+          bg: cs?.backgroundColor ?? null,
+          accentRgb,
+          scroll: document.documentElement.scrollWidth - innerWidth,
+          btn: el?.querySelector('a')?.getBoundingClientRect().height ?? 0,
+        };
+      });
+      assert.equal(m.count, 1, `${at}: 예약 상자는 하나(${m.count})`);
+      assert.equal(m.cls, want === 'default' ? 'post__cta' : 'post-cta-box', at);
+      assert.deepEqual(m.left, ['4px', 'solid', m.accentRgb], `${at}: 금색 왼쪽 줄`);
+      assert.deepEqual(m.top, ['1px', 'solid'], `${at}: 테두리`);
+      assert.equal(m.bg, 'rgba(0, 0, 0, 0)', `${at}: 회색 바탕 없음`);
+      if (want === 'default') assert.equal(m.text, '회원가입 없이 예약할 수 있습니다.진단 테스트 예약 →', at);
+      else assert.match(m.text, /^(진단 테스트 예약|.+ 예약)/, at);
+      assert.ok(m.btn >= 44, `${at}: 단추 44px`);
+      assert.ok(m.scroll <= 0, `${at}: 가로 스크롤`);
+      const box = page.locator('.post__cta:visible, .post-cta-box:visible').first();
+      await box.scrollIntoViewIfNeeded();
+      const r = await box.boundingBox();
+      const pad = 48;
+      await page.addStyleTag({ content: '[data-bottom-bar]{display:none !important}' });
+      await page.screenshot({
+        path: path.join(SHOTS, `cta-${kind}-${width}.png`),
+        clip: { x: 0, y: Math.max(0, r.y - pad), width, height: r.height + pad * 2 },
+      });
+      assert.deepEqual(errors, [], at);
+      await context.close();
+    }
   }
 });
 

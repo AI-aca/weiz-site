@@ -298,6 +298,11 @@ test('학급개설안내 검증: 맞는 자료 · 시간 17:30 형식 · 학년 
   };
   assert.deepEqual(lines({ classes: [{ ...CLASS, start_time: '5:30' }] }), ['1번째 반 · 시작 시간: "5:30" — 17:30 형식(24시간)으로 씁니다.']);
   assert.match(lines({ classes: [{ ...CLASS, start_time: '5시 반' }] })[0], /시작 시간/);
+  // 한 줄 칸은 단독 CR(\r)도 줄바꿈(요점 상자 틀과 같은 /[\r\n]/, W1 다듬기)
+  assert.deepEqual(lines({ classes: [{ ...CLASS, name: '[가짜] 반\rA' }] }), ['1번째 반 · 반 이름: 줄바꿈 없이 한 줄로 씁니다.']);
+  assert.deepEqual(lines({ classes: [{ ...CLASS, desc: '[가짜] 설명\r둘째' }] }), ['1번째 반 · 한 줄 설명: 줄바꿈 없이 한 줄로 씁니다.']);
+  const { validateEventNotice } = await import('../post-template.ts');
+  assert.equal(validateEventNotice({ topics: ['[가짜] 다룰 내용\r둘째 줄'] }).ok, false, '설명회 다루는 내용도 단독 CR 은 줄바꿈');
   assert.match(lines({ classes: [{ ...CLASS, end_time: '24:00' }] })[0], /끝 시간/);
   assert.match(lines({ classes: [{ ...CLASS, end_time: '15:00' }] })[0], /시작 시간보다 늦어야/);
   assert.match(lines({ classes: [{ ...CLASS, grade: '5학년' }] })[0], /대상 학년: "5학년"/);
@@ -1132,6 +1137,12 @@ test('8단계 더 전할 말(note)은 틀 자료가 아니다: template_data 에
     assert.ok(!templateTexts({ template, template_data: withNote }).some((x) => x.text.includes(memo)), `${template}: 칸 글자 목록에 메모 없음`);
   }
   assert.equal(factsSaveData('class_look', { note: memo }), null, '검사에 걸리면 저장할 자료 없음');
+  // 넣은 값이 하나도 없으면 null(세 틀 모두 — 본문만 쓴 글은 template_data 를 비운다, 재채점 작음 1)
+  for (const template of ['general_notice', 'class_look', 'study_note'] as const) {
+    for (const v of [null, {}, { note: memo }]) assert.equal(factsSaveData(template, v), null, `${template} ${JSON.stringify(v)}`);
+  }
+  assert.equal(factsSaveData('general_notice', { target: '  ', todos: [], place: '' }), null, '띄어쓰기만 · 빈 목록도 빈 값');
+  assert.deepEqual(factsSaveData('general_notice', { kind: '휴원' }), { kind: '휴원', start_date: '', end_date: '', start_time: '', end_time: '', target: '', place: '', todos: [] }, '하나라도 넣으면 모든 칸을 담는다');
   assert.equal(factsSaveData('class_open', LOOK), null, '요점 상자 틀이 아니면 null');
 });
 
@@ -1160,7 +1171,12 @@ test('8단계 그리기: 일반 공지 — 요점 상자 + 본문 + 확인해 �
     '알림 종류가 비면 배지 없음',
   );
   const bare = postToHtml({ template: 'general_notice', template_data: { kind: '그 밖' }, body: '' }, opts).body;
-  assert.equal(bare, '<section class="post-facts" aria-label="알림 한눈에"><p class="post-facts__head"><span class="post-facts__badge">그 밖</span><span class="post-facts__title">알림 한눈에</span></p></section>', '값 줄이 없으면 dl 도 뺀다');
+  assert.equal(bare, '<p class="post-facts-tag"><span class="post-facts__badge">그 밖</span></p>', '알림 종류만 있으면 상자 · 제목 없이 배지 한 줄(W1 다듬기)');
+  assert.deepEqual(
+    postBlocks({ template: 'general_notice', template_data: { kind: '휴원' }, body: '[가짜] 본문' }, opts).blocks.map((b) => b.t),
+    ['facts', 'p'],
+    '배지 줄은 본문 위',
+  );
   const plain = bodyToHtml('[가짜] 본문').body;
   for (const data of [null, {}, { target: '  ', todos: [] }]) {
     assert.equal(postToHtml({ template: 'general_notice', template_data: data, body: '[가짜] 본문' }, opts).body, plain, `빈 자료는 상자 없이 본문만: ${JSON.stringify(data)}`);

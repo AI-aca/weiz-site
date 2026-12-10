@@ -12,6 +12,7 @@
  *     <p class="post-facts__head">[<span class="post-facts__badge">{배지}</span>]<span class="post-facts__title">{제목}</span></p>
  *     [<dl class="post-facts__list"><div><dt>{이름}</dt><dd>{값}</dd></div>…</dl>]   — 값이 빈 줄은 빼고, 줄이 없으면 dl 도 뺀다
  *   </section>
+ *   배지만 있고 값 줄이 없으면: <p class="post-facts-tag"><span class="post-facts__badge">{배지}</span></p>
  *
  * 이 파일은 다른 모듈을 import 하지 않는다(정적 글 페이지 스크립트가 작게 받고, node --test 로 바로 시험한다).
  */
@@ -43,12 +44,19 @@ const n = (tag: string, attrs: Record<string, string>, ...children: (FactsNode |
   return { tag, attrs, children: children.map((c) => (typeof c === 'string' ? { tag: '#text', text: c } : c)) };
 };
 
-/** 요점 상자 → 마크업 나무. 값이 빈 줄은 그리지 않는다. */
+/** 배지만 있을 때(값 줄 없음)의 한 줄: 상자 · 제목 없이 본문 위에 배지만(W1 다듬기, 총괄 캡처 판단 2026-12-10) */
+export const FACTS_TAG_CLASS = 'post-facts-tag';
+
+/**
+ * 요점 상자 → 마크업 나무. 값이 빈 줄은 그리지 않는다.
+ * 값 줄이 하나도 없고 배지만 있으면 상자 대신 <p class="post-facts-tag"><span class="post-facts__badge">{배지}</span></p> 한 줄.
+ */
 export function factsNode(box: FactsBox): FactsNode {
+  const rows = box.rows.filter((r) => r.value.trim() !== '');
+  if (!rows.length && box.badge) return n('p', { class: FACTS_TAG_CLASS }, n('span', { class: 'post-facts__badge' }, box.badge));
   const head: FactsNode[] = [];
   if (box.badge) head.push(n('span', { class: 'post-facts__badge' }, box.badge));
   head.push(n('span', { class: 'post-facts__title' }, box.title));
-  const rows = box.rows.filter((r) => r.value.trim() !== '');
   const kids: FactsNode[] = [n('p', { class: 'post-facts__head' }, ...head)];
   if (rows.length) kids.push(n('dl', { class: 'post-facts__list' }, ...rows.map((r) => n('div', {}, n('dt', {}, r.label), n('dd', {}, r.value)))));
   return n('section', { class: FACTS_CLASS, 'aria-label': box.title }, ...kids);
