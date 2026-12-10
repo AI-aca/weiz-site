@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AxeBuilder } from '@axe-core/playwright';
@@ -37,17 +38,54 @@ export function api(part) {
   return (url) => url.href.startsWith(prefix);
 }
 
-export async function startPreview(port) {
-  const base = `http://127.0.0.1:${port}`;
+/** 운영체제가 고른 빈 포트 하나(127.0.0.1) */
+export function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.once('error', reject);
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(() => resolve(port));
+    });
+  });
+}
+
+/** 포트를 아무도 쓰지 않는가: 127.0.0.1 에 잠깐 열어 보고, 그 주소로 답하는 서버도 없어야 한다 */
+async function portIsFree(port) {
+  const bindable = await new Promise((resolve) => {
+    const s = net.createServer();
+    s.once('error', () => resolve(false));
+    s.listen(port, '127.0.0.1', () => s.close(() => resolve(true)));
+  });
+  if (!bindable) return false;
+  const answered = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(1000) }).then(
+    () => true,
+    () => false,
+  );
+  return !answered;
+}
+
+/**
+ * dist 를 미리보기 서버로 띄운다. port 를 주지 않으면(0) 빈 포트를 고른다. 돌려주는 child 에 base · port 를 붙인다.
+ * 다른 작업공간의 서버가 같은 포트를 쓰고 있으면 그 서버에 붙어 시험하지 않도록, 띄우기 전에 포트가 비었는지 보고(차 있으면 멈춤)
+ * 뜬 뒤에도 우리 child 가 살아 있는지 본다(포트를 못 잡고 죽었는데 남의 서버가 답하는 경우를 막음).
+ */
+export async function startPreview(port = 0) {
+  const p = port || (await freePort());
+  if (!(await portIsFree(p))) throw new Error(`포트 ${p} 를 다른 서버가 쓰고 있습니다. 다른 포트를 주거나(환경변수) 비워 두세요(빈 포트를 고름).`);
+  const base = `http://127.0.0.1:${p}`;
   const child = spawn(
     process.execPath,
-    [path.join(ROOT, 'node_modules/astro/bin/astro.mjs'), 'preview', '--host', '127.0.0.1', '--port', String(port)],
+    [path.join(ROOT, 'node_modules/astro/bin/astro.mjs'), 'preview', '--host', '127.0.0.1', '--port', String(p)],
     { cwd: ROOT, stdio: 'ignore', env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' } },
   );
+  child.base = base;
+  child.port = p;
   const deadline = Date.now() + 30_000;
   while (Date.now() < deadline) {
+    if (child.exitCode !== null) throw new Error(`미리보기 서버가 멈췄습니다(포트 ${p}, 끝남 코드 ${child.exitCode}).`);
     try {
-      if ((await fetch(`${base}/admin/login/`)).ok) return child;
+      if ((await fetch(`${base}/admin/login/`)).ok && child.exitCode === null) return child;
     } catch {
       // 서버가 뜨는 중
     }

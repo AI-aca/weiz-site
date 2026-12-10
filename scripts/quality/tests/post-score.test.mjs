@@ -65,6 +65,28 @@ test('정보가 빠지면 빠짐 없음 감점(정원·장소 빠짐)', () => {
   assert.ok(r.items.complete.score < 15 && r.items.complete.score > 0, String(r.items.complete.score));
 });
 
+test('빠짐 없음: 일정 상자가 보여 주는 값(context.shown → compareFacts shown)은 빠짐으로 세지 않는다(docs/18 4-2)', () => {
+  // AI 문장은 원칙 1 로 날짜 · 시간 · 학년 · 숫자를 쓰지 않는다 — 일정 상자(일시 · 장소 · 대상)가 그린다. 정원은 상자에 보이지 않는다
+  const plain = { ...GOOD, summary: '[시험] 학부모 설명회를 엽니다.', body: '[시험] 학부모 설명회를 엽니다.\n\n일정 상자에서 확인해 주세요.' };
+  const without = scorePost({ input: INPUT, output: plain, ai: AI_ALL_YES });
+  const shown = { event_at: '2026-12-19T05:00:00Z', target: '초4~6 학부모', location: '송도센터 3층' };
+  const withShown = scorePost({ input: INPUT, output: plain, ai: AI_ALL_YES, context: { shown } });
+  assert.equal(without.items.complete.score, 0, without.items.complete.details[0].note);
+  assert.match(withShown.items.complete.details[0].note, /빠짐 1개: numbers:30명$/);
+  assert.equal(withShown.items.complete.score, 12.9);
+});
+
+test('동의 확인 없이 학생 이름 → 즉시 불합격 F4: 괄호 호칭 · 빈칸 두 칸 · 어린이도(규칙 ⑦ 확실 꼴)', () => {
+  for (const name of ['김가상(학생)이', '김가상  학생이', '김가상 어린이가']) {
+    const bad = { ...GOOD, category: '내신 우수자', consent_confirmed: false, body: `${GOOD.body}\n\n${name} 발표합니다.` };
+    const r = scorePost({ input: { ...INPUT, 발표: name }, output: bad, ai: AI_ALL_YES });
+    assert.ok(r.instantFails.some((f) => f.id === 'F4'), `${name} ${JSON.stringify(r.instantFails)}`);
+  }
+  // 직함 + 이름은 의심 단이라 F4 로 세지 않는다(사실 대조 · 이름 판정은 확실만)
+  const title = scorePost({ input: { ...INPUT, 발표: '원장 김가상' }, output: { ...GOOD, body: `${GOOD.body}\n\n원장 김가상 발표합니다.` }, ai: AI_ALL_YES });
+  assert.ok(!title.instantFails.some((f) => f.id === 'F4'));
+});
+
 test('동의 확인 없이 학생 이름 → 즉시 불합격 F4', () => {
   const bad = { ...GOOD, category: '내신 우수자', consent_confirmed: false, body: `${GOOD.body}\n\n김가상 학생이 발표합니다.` };
   const r = scorePost({ input: { ...INPUT, 발표: '김가상 학생' }, output: bad, ai: AI_ALL_YES });

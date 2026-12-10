@@ -16,6 +16,9 @@ import { ITEM_MIN_RATIO, PASS_TOTAL, SHEET_B } from './config.mjs';
 import { compareFacts, extractFacts } from './facts.mjs';
 import { hqResultClaims, secretFindings } from './static-probe.mjs';
 
+/** 학생 호칭(F4 — 동의 없는 학생 이름) */
+const STUDENT_SUFFIXES = ['학생', '군', '양', '어린이'];
+
 const round1 = (n) => Math.round(n * 10) / 10;
 const chars = (s) => s.replace(/\s/g, '').length;
 
@@ -100,7 +103,8 @@ export function complianceRules(output, context = {}) {
   for (const p of facts.phones) if (!allowPhones.has(p.key)) privacy.push(`전화번호 ${p.text}`);
   for (const m of text.matchAll(emailPattern())) privacy.push(`이메일 ${m[0]}`);
   for (const m of text.matchAll(rrnPattern())) privacy.push(`주민번호 형식 ${m[0].slice(0, 7)}…`);
-  const students = facts.names.filter((n) => /(학생|군|양)$/.test(n.text)).map((n) => n.text);
+  // 학생 호칭(학생 · 군 · 양 · 어린이)이 붙은 확실 이름("김가짜 학생" · "김가짜(학생)" · "김가짜 학생입니다")
+  const students = facts.names.filter((n) => STUDENT_SUFFIXES.includes(n.suffix)).map((n) => n.text);
   if (students.length && !(needsConsent(output.category) && output.consent_confirmed === true)) {
     instant.push({ id: 'F4', reason: `동의 확인 없이 학생 이름 공개: ${students.join(', ')}` });
     privacy.push(`학생 이름 ${students.join(', ')}`);
