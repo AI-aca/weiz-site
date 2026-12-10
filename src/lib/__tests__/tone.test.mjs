@@ -6,6 +6,8 @@
  *   fixtures/tone-ai-24.json     — AI 글 만들기 실제 호출 시험 24건(2026-12-09, [가짜] 입력, 청라센터). AI 출력 그대로.
  *   fixtures/tone-samples.json   — 말투 기준 초안 3절 예문(사람이 쓴 [가짜] 예문). B안(채택)은 걸림 0, C안(해요체)은 걸림.
  *   fixtures/tone-review-90.json — PR #90 독립 채점표의 글 30벌 · 과장 14벌 · 날짜 표(기대 값은 총괄 결정 2026-12-10).
+ *   fixtures/tone-review-90-2.json — 2차 채점표의 새 글 26벌(넓어진 규칙 오탐 · 퇴행).
+ *   fixtures/tone-normal-66.json — 정상 안내문 문장 66개. 규칙을 고치기 전에 먼저 만들었다 — 걸리면 문장이 아니라 규칙을 좁힌다.
  *   docs/19-tone-and-voice.md    — 7-1 기준 값 표 · 7-2 규칙 표 · 예문을 tone.ts 와 견준다("문서 = 코드").
  *
  * 값 · 목록 묶기: 목록의 항목마다 그 항목만 잡는 예문을 둔다(ITEM_SAMPLES). 목록에서 항목을 지우면 그 예문이 안 잡혀 실패하고,
@@ -15,6 +17,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import * as tone from '../tone.ts';
 import { aiTextCheck } from '../ai-guard.ts';
 
@@ -30,7 +33,7 @@ const {
   findExaggeration,
   formatCenterCount,
   formatKoDate,
-  HAEYO_NOUNS,
+  HAEYO_FORM,
   HIDDEN_FILLERS,
   LITERARY,
   NOTATION,
@@ -49,9 +52,12 @@ const load = (name) => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, imp
 const AI = load('tone-ai-24.json').posts;
 const SAMPLES = Object.fromEntries(load('tone-samples.json').samples.map((s) => [s.id, s]));
 const REVIEW = load('tone-review-90.json');
+const REVIEW2 = load('tone-review-90-2.json').posts;
+const NORMAL = load('tone-normal-66.json').sentences;
 const DOC = readFileSync(new URL('../../../docs/19-tone-and-voice.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 const AIC = { source: 'ai' };
+const NOW_2026 = '2026-12-09T12:00:00+09:00';
 const rules = (r) => r.hits.map((h) => h.rule);
 const show = (r) => JSON.stringify(r.hits.map((h) => `${h.field}:${h.rule}/${h.level}:${h.match}`));
 const countDocs = (pred, ctx = AIC) => AI.filter((p) => pred(toneCheck(p, ctx).hits)).length;
@@ -83,9 +89,11 @@ test('재현: 요약과 본문 첫 문장 겹침 0.5 이상 5건(01 1.00 · 05 0
   assert.deepEqual(found, ['01:1.00', '05:0.78', '12:0.77', '17:0.67', '21:0.50']);
 });
 
-test('재현: 본문이 표 · 일정 상자를 가리킴 24/24 · 요약 속 부탁 11/24 · 요약 두 문장 이상 15/24', () => {
+test('재현: 본문이 표 · 일정 상자를 가리킴 24/24 · 요약 속 부탁 9/24(부탁 어미만) · 요약 두 문장 이상 15/24', () => {
   assert.equal(countDocs(hasHit('box_pointer', 'body')), 24);
-  assert.equal(countDocs(hasHit('summary_request', 'summary')), 11);
+  assert.equal(countDocs(hasHit('summary_request', 'summary')), 9);
+  // 11 · 15 의 요약 "…에서 확인하실 수 있습니다"는 부탁 어미가 아니라 빠진다(총괄 결정 2026-12-10 2차)
+  for (const no of ['11', '15']) assert.ok(!toneCheck(AI.find((p) => p.no === no)).hits.some((h) => h.rule === 'summary_request'), no);
   assert.equal(countDocs(hasHit('summary_multi', 'summary')), 15);
 });
 
@@ -217,7 +225,14 @@ const ITEM_SAMPLES = {
     특급: '특급 강의',
     프리미엄: '프리미엄 반',
   },
-  haeyoNoun: { 개요: '수업개요', 소요: '준비 시간 소요', 동요: '전래동요', 수요: '교재 수요', 필요: '준비물 필요', 중요: '복습이 중요', 주요: '이번 반 주요' },
+  haeyoBefore: {
+    아: '같이 놀아요.', 어: '함께 먹어요.', 여: '공부하여요.', 해: '함께 해요.', 에: '수학 반이에요.', 예: '첫 수업은 내일 거예요.',
+    네: '잘 맞네요.', 군: '잘 풀었군요.', 까: '왜 떴을까요?', 나: '어떻게 푸나요?', 래: '같이 할래요?', 게: '먼저 풀게요.',
+    대: '내일 온대요.', 데: '조금 어려운데요.', 지: '함께 풀지요.', 세: '실험을 좋아하세요.',
+  },
+  haeyoVowel: { ㅏ: '답이 달라요.', ㅓ: '글씨를 써요.', ㅕ: '불을 켜요.', ㅝ: '함께 배워요.' },
+  haeyoSyllable: { 봐: '접어 봐요.', 와: '친구가 와요.', 놔: '교구를 놔요.', 돼: '모두 돼요.', 봬: '내일 봬요.' },
+  haeyoQuestion: { 가: '어디로 가요?' },
   forbidRequest: {
     '~해 주시기 바랍니다': '확인해 주시기 바랍니다.',
     '~해 주시길 바랍니다': '확인해 주시길 바랍니다.',
@@ -229,15 +244,18 @@ const ITEM_SAMPLES = {
     '~부탁드리겠습니다': '참여 부탁드리겠습니다.',
   },
   forbidHaeyo: {
-    '~아요 · ~어요 · ~해요': '함께 배워요.',
-    '~이에요 · ~예요': '수학 반이에요.',
+    '~아요 · ~어요 · ~여요 · ~해요': '함께 해요.',
+    '~에요 · ~예요': '수학 반이에요.',
     '~네요': '잘 맞네요.',
-    '~죠': '함께 풀죠.',
     '~군요': '잘 풀었군요.',
-    '~나요': '어떻게 푸나요?',
-    '~가요?': '어디로 가요?',
+    '~죠 · ~지요': '함께 풀죠.',
     '~까요': '왜 떴을까요?',
+    '~나요': '어떻게 푸나요?',
+    '~래요': '같이 할래요?',
+    '~게요': '먼저 풀게요.',
+    '~대요 · ~데요': '조금 어려운데요.',
     '~세요(부탁 "~주세요" 빼고)': '실험을 좋아하세요.',
+    '줄어든 꼴(써요 · 켜요 · 배워요 · 봐요 · 돼요 · 가요?)': '함께 배워요.',
   },
 };
 
@@ -251,7 +269,10 @@ test('항목: 목록마다 예문이 정확히 하나씩 있다(항목을 더하
   eq(EMPTY_WORDS.map((e) => e.word), ITEM_SAMPLES.empty, 'EMPTY_WORDS');
   eq(LITERARY.map((l) => l.word), ITEM_SAMPLES.literary, 'LITERARY');
   eq(EXAGGERATION_WORDS.map((e) => e.label), ITEM_SAMPLES.exaggeration, 'EXAGGERATION_WORDS');
-  eq(HAEYO_NOUNS, ITEM_SAMPLES.haeyoNoun, 'HAEYO_NOUNS');
+  eq(HAEYO_FORM.before, ITEM_SAMPLES.haeyoBefore, 'HAEYO_FORM.before');
+  eq(HAEYO_FORM.contractVowels, ITEM_SAMPLES.haeyoVowel, 'HAEYO_FORM.contractVowels');
+  eq(HAEYO_FORM.contractSyllables, ITEM_SAMPLES.haeyoSyllable, 'HAEYO_FORM.contractSyllables');
+  eq(HAEYO_FORM.questionOnly, ITEM_SAMPLES.haeyoQuestion, 'HAEYO_FORM.questionOnly');
   eq(ENDINGS.forbidRequest, ITEM_SAMPLES.forbidRequest, 'ENDINGS.forbidRequest');
   eq(ENDINGS.forbidHaeyo, ITEM_SAMPLES.forbidHaeyo, 'ENDINGS.forbidHaeyo');
 });
@@ -300,10 +321,36 @@ test('항목: 과장 낱말 하나하나 · 100% 는 성과 낱말과 함께일 
   assert.equal(EXAGGERATION_PERCENT.outcome.test('만족'), true);
 });
 
-test('항목: "요"로 끝나는 명사 하나하나는 해요체가 아니다(AI 제목)', () => {
-  for (const [w, s] of Object.entries(ITEM_SAMPLES.haeyoNoun)) assert.deepEqual(toneCheck({ title: s }, AIC).hits.filter((h) => h.rule === 'haeyo'), [], w);
-  // 목록에 없는 "요" 끝 낱말은 해요체로 본다
+test('항목: 해요체 꼴 하나하나(HAEYO_FORM) — 그 꼴 하나로만 잡힌다', () => {
+  const groups = [ITEM_SAMPLES.haeyoBefore, ITEM_SAMPLES.haeyoVowel, ITEM_SAMPLES.haeyoSyllable, ITEM_SAMPLES.haeyoQuestion];
+  for (const g of groups) {
+    for (const [k, s] of Object.entries(g)) {
+      const r = toneCheck({ body: s }, AIC);
+      assert.equal(r.hits.filter((h) => h.rule === 'haeyo' && h.level === 'block').length, 1, `${k}: ${s} ${show(r)}`);
+    }
+  }
   assert.ok(ruleHit({ title: '함께 배워요' }, 'haeyo', AIC));
+});
+
+test('통과: "요"로 끝나는 명사는 명사 목록 없이 빠진다 — 문장 끝 · 쉼표 · 괄호 · 물결표 · 제목 끝 어디서나', () => {
+  const nouns = ['월요', '화요', '수요', '목요', '금요', '토요', '일요', '강요', '요요', '민요', '가요', '동요', '개요', '소요', '필요', '불필요', '중요', '주요', '수업개요', '전래동요'];
+  for (const n of nouns) {
+    for (const d of [{ body: `이번 반은 ${n}.` }, { body: `${n}, 다음 차례입니다.` }, { body: `${n}(설명) 반입니다.` }, { body: `${n}~토요 반입니다.` }, { title: `도형 반 ${n}` }]) {
+      assert.deepEqual(toneCheck(d, AIC).hits.filter((h) => h.rule === 'haeyo'), [], JSON.stringify(d));
+    }
+  }
+  // 꼴이 겹치는 "가요"는 물음표 앞에서만
+  assert.ok(ruleHit({ body: '어디로 가요?' }, 'haeyo', AIC));
+  assert.ok(ruleHit({ body: '정말 "가요?" 하고 물었습니다' }, 'haeyo', AIC));
+});
+
+test('경고: 따옴표 안 인용은 AI 문장이어도 경고 · 문장 전체를 감싼 것 · 닫히지 않은 것은 인용이 아니다', () => {
+  const q = toneCheck({ body: '학생들은 "왜 떴을까요?"라고 물었습니다.' }, AIC);
+  assert.deepEqual(q.hits.map((h) => `${h.rule}/${h.level}`), ['haeyo/warn']);
+  assert.match(q.hits[0].why, /인용/);
+  assert.equal(toneCheck({ body: "학생은 '확인해 주시기 바랍니다'라는 말을 따라 읽었습니다." }, AIC).blocks, 0);
+  // 감싸기만 한 것 · 닫히지 않은 것 · 여는 따옴표 없는 것은 걸림 그대로
+  for (const s of ['"함께 배워요."', '“함께 배워요.”', '"함께 배워요.', '함께 배워요"라고']) assert.equal(toneCheck({ body: s }, AIC).blocks, 1, s);
 });
 
 test('항목: 금지 부탁 어미 하나하나 — AI 문장이면 걸림', () => {
@@ -387,9 +434,11 @@ test('경고: 센터 이름 — 괄호 말머리 · 띄어쓰기 · 센터장 ·
 test('경고: 원장 문구 · 표 가리킴 · 요약 속 부탁 · 느낌표 · ~하였습니다', () => {
   for (const s of ['원장은 직접 설명합니다.', '원장이 매 학기 직접 반을 나눕니다.', '원장님도 직접 봅니다.', '원장님께서 직접 설명합니다.']) assert.ok(ruleHit({ body: s }, 'principal_direct'), s);
   assert.ok(!ruleHit({ body: '원장이 설명합니다. 학생이 직접 접어 봅니다.' }, 'principal_direct'));
-  for (const s of ['아래 표의 시간을 봅니다.', '아래 표로 정리했습니다.', '위 일정 상자를 봅니다.', '아래 반 목록 표를 봅니다.', '하단 표 참고.', '위쪽의 일정 상자를 확인합니다.']) assert.ok(ruleHit({ body: s }, 'box_pointer'), s);
-  for (const s of ['측정한 무게를 표에 정리합니다.', '표에서 규칙을 찾습니다.', '발표를 맡습니다.']) assert.ok(!ruleHit({ body: s }, 'box_pointer'), s);
-  for (const s of ['시간을 참고하실 수 있습니다.', '미리 신청해 주세요.', '표를 확인해 주시기 바랍니다.']) assert.ok(ruleHit({ summary: s }, 'summary_request'), s);
+  for (const s of ['원장 안내 뒤 학생이 직접 실험을 설계합니다.', '원장님 설명을 듣고 직접 문제를 풀어 봅니다.', '원장은 학생이 직접 고른 문제를 봅니다.']) assert.ok(!ruleHit({ body: s }, 'principal_direct'), s);
+  for (const s of ['아래 표의 시간을 봅니다.', '아래 표로 정리했습니다.', '위 일정 상자를 봅니다.', '아래 반 목록 표를 봅니다.', '하단 표 참고.', '위쪽의 일정 상자를 확인합니다.', '위의 표에서는 시간이 보입니다.', '다음 일정 상자를 봅니다.']) assert.ok(ruleHit({ body: s }, 'box_pointer'), s);
+  for (const s of ['측정한 무게를 표에 정리합니다.', '표에서 규칙을 찾습니다.', '발표를 맡습니다.', '다음 시간에는 표에 정리합니다.', '위 실험 결과를 표에 적습니다.', '아래 그림과 표를 비교합니다.', '아래층 표본실에서 봅니다.']) assert.ok(!ruleHit({ body: s }, 'box_pointer'), s);
+  for (const s of ['미리 신청해 주세요.', '표를 확인해 주시기 바랍니다.', '많은 참여 바랍니다.', '관심 부탁드립니다.', '일정을 확인해 주십시오.']) assert.ok(ruleHit({ summary: s }, 'summary_request'), s);
+  for (const s of ['시간을 참고하실 수 있습니다.', '실험 결과를 직접 확인하실 수 있는 과학 반입니다.', '입체 교구를 이용하실 수 있는 수학 반입니다.']) assert.ok(!ruleHit({ summary: s }, 'summary_request'), s);
   assert.ok(ruleHit({ body: '새 반을 엽니다!' }, 'exclamation'));
   assert.ok(ruleHit({ body: '설명회를 마련하였습니다.' }, 'past_hayeo'));
   assert.ok(ruleHit({ body: '준비하였습니까?' }, 'past_hayeo'));
@@ -424,7 +473,7 @@ test('도구: 문장 나누기 · 두 글자 묶음 겹침 · 규칙 이름표',
   assert.equal(bigramSimilarity('가나다', '가나다'), 1);
   assert.equal(bigramSimilarity('가나', '다라'), 0);
   for (const p of AI) for (const h of toneCheck(p, AIC).hits) assert.ok(TONE_RULE_LABEL[h.rule], h.rule);
-  assert.equal(TONE_VERSION, 'tone-v2');
+  assert.equal(TONE_VERSION, 'tone-v3');
 });
 
 // ── 숨은 글자 범위 = ai-guard ────────────────────────────
@@ -441,29 +490,170 @@ test('숨은 글자: stripToneHidden 이 지우는 글자 = ai-guard 가 "보이
   assert.deepEqual(HIDDEN_FILLERS.map((c) => code(c.codePointAt(0))), ['U+115F', 'U+1160', 'U+3164', 'U+FFA0', 'U+2800']);
 });
 
-// ── 성능 ───────────────────────────────────────────────
+// ── 성능(최악 입력) ─────────────────────────────────────
 
-test('성능: 여러 모양의 50,000자 글을 각각 0.1초 안에 본다', () => {
-  const N = 50000;
-  const inputs = {
-    한글만: '가'.repeat(N),
-    띄어쓴한글: '가나 '.repeat(N / 3),
-    시기: '시'.repeat(N),
-    하였: '하였'.repeat(N / 2),
-    아래: '아래 '.repeat(N / 3),
-    원장: '원장 '.repeat(N / 3),
-    부탁: '부탁 '.repeat(N / 3),
-    요: '요'.repeat(N),
-    마침표: '가.'.repeat(N / 2),
-    숫자: '100'.repeat(N / 3),
-  };
-  toneCheck({ body: '워밍업 문장입니다.' }, AIC);
-  for (const [name, s] of Object.entries(inputs)) {
+/** 다섯 번 재어 가장 짧은 값(다른 일로 컴퓨터가 바쁠 때 튄 값을 빼려고) */
+const bestMs = (fn) => {
+  let best = Infinity;
+  for (let i = 0; i < 5; i += 1) {
     const t0 = performance.now();
-    toneCheck({ title: s, summary: s, body: s }, { source: 'ai', centerNames: ['송도센터'] });
-    findExaggeration(s);
-    const ms = (performance.now() - t0) / 3;
-    assert.ok(ms < 100, `${name}: 칸 하나 평균 ${ms.toFixed(1)}ms`);
+    fn();
+    best = Math.min(best, performance.now() - t0);
+  }
+  return best;
+};
+
+test('성능: 최악 입력 50,000자(같은 걸림 수천 번 · 마침표 없음 · 한 글자 반복 · 공백만)에서 toneCheck · findExaggeration · formatKoDate 각 0.1초 안', () => {
+  const N = 50000;
+  const rep = (u) => u.repeat(Math.ceil(N / u.length)).slice(0, N);
+  const inputs = {
+    '100% 만 번': '100% '.repeat(10000),
+    '100% 합격 반복': rep('100% 합격 '),
+    '100.0% 반복': rep('100.0% '),
+    '백 퍼센트 반복': rep('백 퍼센트 '),
+    '마침표 없는 한글': '가'.repeat(N),
+    '띄어 쓴 한글': rep('가나 '),
+    '공백만': ' '.repeat(N),
+    '가운데 긴 공백': `가${' '.repeat(N)}가`,
+    '줄바꿈만': '\n'.repeat(N),
+    '마침표만': '.'.repeat(N),
+    '느낌표 반복(걸림 5만 번)': '!'.repeat(N),
+    '해요 쉼표 반복(걸림 수천 번)': rep('해요, '),
+    '해요체 문장 반복': rep('배워요. '),
+    '따옴표 인용 반복': rep('"왜 떴을까요?"라고 '),
+    '따옴표만': '"'.repeat(N),
+    '호칭 반복': rep('아이에게는 '),
+    '부탁 어미 반복': rep('확인해 주시기 바랍니다 '),
+    '주십시오 반복': rep('확인해 주십시오 '),
+    '시 반복': '시'.repeat(N),
+    '하였 반복': rep('하였'),
+    '원장이 반복': rep('원장이 '),
+    '원장 공백': `원장이${' '.repeat(N)}직접`,
+    '아래 표 반복': rep('아래 표를 '),
+    '아래 공백': `아래${' '.repeat(N)}표`,
+    '요 반복': '요'.repeat(N),
+    '죠 반복': '죠'.repeat(N),
+    '센터 반복': rep('가짜 센터 '),
+    '최상 반복': rep('최상 '),
+    '반드시 공백': `반드시${' '.repeat(N)}합격`,
+    '날짜 꼴 + 공백': `2026-05-15T10:30${' '.repeat(N)}x`,
+    '숫자만': '2'.repeat(N),
+  };
+  const ctx = { source: 'ai', centerNames: ['송도센터', '가짜센터'], recentClosings: ['끝 문장입니다.'] };
+  toneCheck({ body: '워밍업 문장입니다.' }, AIC);
+  const slow = [];
+  for (const [name, s] of Object.entries(inputs)) {
+    const runs = {
+      title: () => toneCheck({ title: s }, ctx),
+      summary: () => toneCheck({ summary: s }, ctx),
+      body: () => toneCheck({ body: s }, ctx),
+      findExaggeration: () => findExaggeration(s),
+      formatKoDate: () => formatKoDate(s, { end: s, now: NOW_2026 }),
+    };
+    for (const [fn, run] of Object.entries(runs)) {
+      const ms = bestMs(run);
+      if (ms >= 100) slow.push(`${name} · ${fn}: ${ms.toFixed(1)}ms`);
+    }
+  }
+  assert.deepEqual(slow, []);
+});
+
+test('성능: 요약 문장 수천 개 × 긴 본문 첫 문장(요약 되풀이 비교)도 0.1초 안', () => {
+  const summary = '입체를 접어 봅니다. '.repeat(2500);
+  const body = `${'입체를 접어 봅니다 그리고 '.repeat(1800)}끝입니다.`;
+  const ms = bestMs(() => toneCheck({ summary, body }, AIC));
+  assert.ok(ms < 100, `${ms.toFixed(1)}ms`);
+});
+
+// ── 2차 채점표 · 정상 문장 ─────────────────────────────────
+
+test('채점표 2차: 새 글 26벌 — 기대(총괄 결정 반영)와 같다 · 과장 낱말(N21 · N22)', () => {
+  assert.equal(REVIEW2.length, 26);
+  for (const p of REVIEW2) {
+    assert.deepEqual(toneCheck(p.draft, AIC).hits.map((h) => `${h.field}:${h.rule}/${h.level}:${h.match}`), p.expect, p.id);
+    if (p.exaggeration) assert.deepEqual(findExaggeration(Object.values(p.draft).join('\n')).map((e) => e.match), p.exaggeration, p.id);
+  }
+  // N06 하나 빼고 모두 걸림 없이 지나간다(N06 은 인용이라 경고)
+  assert.deepEqual(REVIEW2.filter((p) => !toneCheck(p.draft, AIC).passed).map((p) => p.id), []);
+});
+
+test('통과: 정상 안내문 문장 66개 — 본문에 두면 AI 문장으로 보아도 걸림 0 · 경고 0 · 과장 0(한 문장씩 · 이어 붙여서)', () => {
+  assert.ok(NORMAL.length >= 60);
+  for (const s of NORMAL) {
+    assert.deepEqual(toneCheck({ body: s }, AIC).hits, [], s);
+    assert.deepEqual(findExaggeration(s), [], s);
+  }
+  assert.deepEqual(toneCheck({ body: NORMAL.join(' ') }, AIC).hits.filter((h) => h.rule !== 'empty_words'), []);
+});
+
+// ── 호칭 퇴행 ──────────────────────────────────────────
+
+/** 1차 커밋(593d95a)의 호칭 정규식 그대로 — 그때 잡던 꼴은 지금도 잡아야 한다 */
+const ADDRESS_RE_V1 = /(?<![가-힣])(?:우리\s?아이(?:들)?|아이들|아이(?=$|[^가-힣]|가|는|를|의|에게|와|도|한테|랑|에|로|와의)|여러분|부모님|어머님|아버님|당\s?센터|저희\s?센터|본원(?![가-힣]))/gu;
+
+test('항목: 호칭 + 겹친 조사(에서는 · 께서는 · 에게는 · 만의 …) — 1차 커밋이 잡던 꼴은 모두 지금도 잡는다', () => {
+  const tails = ['', '가', '는', '를', '의', '에게', '에게는', '에게도', '에게서는', '에서는', '에서도', '께서는', '께서도', '만의', '만은', '한테는', '한테도', '들은', '들의', '과의', '와의', '으로서', '로서는', '이랑', '처럼', '보다는', '까지도', '입니다', '에는', '도'];
+  const v1Caught = [];
+  for (const w of ADDRESS.forbid) {
+    for (const t of tails) {
+      const phrase = `${w}${t}`;
+      ADDRESS_RE_V1.lastIndex = 0;
+      if (ADDRESS_RE_V1.test(`${phrase} 봅니다.`)) v1Caught.push(phrase);
+    }
+  }
+  assert.ok(v1Caught.length > 150, `1차가 잡던 꼴 ${v1Caught.length}개`);
+  const missed = v1Caught.filter((phrase) => !toneCheck({ body: `${phrase} 봅니다.` }).hits.some((h) => h.rule === 'address' && h.match === phrase));
+  assert.deepEqual(missed, []);
+  // 채점표 S4 다섯 꼴(1차가 놓친 "본원에서는"도)
+  for (const phrase of ['저희 센터에서는', '부모님께서는', '아이에게는', '아이들만의', '본원에서는']) {
+    assert.ok(toneCheck({ body: `가운데 ${phrase} 봅니다.` }).hits.some((h) => h.rule === 'address' && h.match === phrase), phrase);
+  }
+  for (const s of ['아이로봇 교구를 씁니다.', '아이디어를 냅니다.', '아이스크림 막대로 만듭니다.', '본원리를 찾습니다.', '여러분야를 다룹니다.']) assert.ok(!ruleHit({ body: s }, 'address'), s);
+});
+
+// ── 작은 것(S6) ─────────────────────────────────────────
+
+test('경고: "~해 주십시오"는 딱딱한 부탁(AI 문장이어도 경고) · 센터 이름 공백 두 칸(이름 목록 없이도)', () => {
+  const r = toneCheck({ body: '자세한 일정을 확인해 주십시오.' }, AIC);
+  assert.deepEqual(r.hits.map((h) => `${h.rule}/${h.level}:${h.match}`), ['request_formal/warn:확인해 주십시오']);
+  assert.ok(ruleHit({ body: '미리 신청하십시오.' }, 'request_formal'));
+  assert.ok(!ruleHit({ body: '미리 신청해 주세요.' }, 'request_formal'));
+  for (const t of ['가짜  센터 수학 반', '가짜   센터 수학 반', '[가짜  센터] 수학 반']) assert.ok(ruleHit({ title: t }, 'center_start'), t);
+});
+
+test('날짜: 0~99년도의 윤년도 달력대로(0000-02-29 · 0004-02-29 있음, 0100-02-29 없음)', () => {
+  assert.equal(formatKoDate('0000-02-29', { now: NOW_2026 }), '0년 2월 29일(화)');
+  assert.equal(formatKoDate('0004-02-29', { now: NOW_2026 }), '4년 2월 29일(일)');
+  assert.equal(formatKoDate('0100-02-29', { now: NOW_2026 }), '');
+  assert.equal(formatKoDate('0001-02-29', { now: NOW_2026 }), '');
+});
+
+// ── 번들(dist/_astro/*.js) 금지 낱말 ─────────────────────────
+
+test('묶음: tone.ts 를 가져다 쓰는 번들(줄임 끔 · 켬)에 banned-phrases 위반 0', async () => {
+  const { rolldown } = await import('rolldown');
+  const { rules } = await import('../../../scripts/check/rules.mjs');
+  const rule = rules.find((r) => r.id === 'banned-phrases');
+  // 검사가 살아 있는지: 낱말을 그대로 적은 코드는 걸린다
+  assert.ok(rule.check('dist/_astro/probe.js', 'const x = "최고의 반";').length > 0);
+  const tonePath = fileURLToPath(new URL('../tone.ts', import.meta.url));
+  for (const minify of [false, true]) {
+    const bundle = await rolldown({
+      input: 'tone-entry',
+      logLevel: 'silent',
+      plugins: [
+        {
+          name: 'tone-entry',
+          resolveId: (id) => (id === 'tone-entry' ? id : null),
+          load: (id) => (id === 'tone-entry' ? `export * from ${JSON.stringify(tonePath)};` : null),
+        },
+      ],
+    });
+    const { output } = await bundle.generate({ format: 'es', minify });
+    await bundle.close();
+    const code = output[0].code;
+    assert.ok(code.length > 5000 && /fromCharCode/.test(code), `묶음이 tone.ts 를 담았는지(줄임 ${minify})`);
+    assert.deepEqual(rule.check('dist/_astro/admin.js', code), [], `줄임 ${minify}`);
   }
 });
 
@@ -476,8 +666,6 @@ test('센터 수: 숫자로 "4개 센터" · 유한한 수가 아니면 빈 글�
 });
 
 // ── 날짜(한국 시간 고정) ─────────────────────────────────
-
-const NOW_2026 = '2026-12-09T12:00:00+09:00';
 
 test('날짜: 올해면 연도 생략 · 요일 7개 · 연도 경계(지금이 다음 해면 반대)', () => {
   assert.equal(formatKoDate('2026-12-12T05:00:00Z', { now: NOW_2026 }), '12월 12일(토) 14:00');
@@ -548,7 +736,7 @@ test('문서: 7-1 기준 값 표 = tone.ts 값(빠진 값 · 남는 값 없음)'
   const expectNames = [
     'TONE_VERSION',
     ...Object.keys(ENDINGS).map((k) => `ENDINGS.${k}`),
-    'HAEYO_NOUNS',
+    ...Object.keys(HAEYO_FORM).map((k) => `HAEYO_FORM.${k}`),
     ...Object.keys(ADDRESS).map((k) => `ADDRESS.${k}`),
     ...Object.keys(SENTENCE).map((k) => `SENTENCE.${k}`),
     ...Object.keys(TITLE).map((k) => `TITLE.${k}`),
