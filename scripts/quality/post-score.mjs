@@ -7,7 +7,7 @@
  *     output  : 생성 결과 { type, center_id, category, title, summary, body, images:[{alt}], consent_confirmed }
  *               (posts 표 칸과 같은 이름, src/lib/posts.ts)
  *     ai      : AI 채점(판단) { R5, R6, R7, R8, S6, S7 } 각 { ok: boolean, evidence: string } — 없으면 그 칸 '미채점'
- *     context : { allow: [입력 밖이어도 되는 글자], allowPhones: [센터 대표 전화] }
+ *     context : { allow: [입력 밖이어도 되는 글자], allowPhones: [센터 대표 전화], shown: 일정 상자 · 반 목록 표가 보여 주는 값(빠짐으로 세지 않음) }
  */
 import { categoriesOf, needsConsent, scopeAllowed } from '../../src/lib/posts.ts';
 import { emailPattern, rrnPattern } from '../../src/lib/privacy-patterns.ts';
@@ -133,7 +133,7 @@ export function complianceRules(output, context = {}) {
 export function scorePost({ input, output, ai = {}, context = {} }) {
   const body = output.body ?? '';
   const generated = [output.title, output.summary, body, ...(output.images ?? []).map((i) => i.alt)].filter(Boolean).join('\n');
-  const cmp = compareFacts(input, generated, { allow: [...(context.allow ?? []), ...(context.allowPhones ?? [])] });
+  const cmp = compareFacts(input, generated, { allow: [...(context.allow ?? []), ...(context.allowPhones ?? [])], shown: context.shown });
   const instant = [];
   const items = {};
 

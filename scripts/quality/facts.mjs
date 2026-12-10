@@ -9,6 +9,7 @@
  * 판정 원칙: 결과의 사실은 입력에 있어야 한다. 입력은 글자 또는 객체(값을 모두 이어 붙여 본다).
  * 같은 뜻의 다른 표기(2026.12.5 / 12월 5일 / 12/5, 오후 3시 / 15:00, 중학교 2학년 / 중2)는 같은 값으로 바꿔 비교한다.
  */
+import { isPersonNameCandidate } from '../../src/lib/ai-guard.ts';
 import { phoneKey, phonePattern } from '../../src/lib/privacy-patterns.ts';
 
 /** 객체·배열 입력을 대조용 글자로 */
@@ -95,7 +96,8 @@ export function extractFacts(source) {
     facts.names.push({ kind: 'name', key: name, text: name });
   }
   for (const m of text.matchAll(new RegExp(`(?<![가-힣])([가-힣]{2,4}) ?${PERSON_SUFFIX}(?=[\\s,.!?)이가은는을를의도과와께에]|$)`, 'g'))) {
-    if (NOT_NAMES.has(m[1]) || /[○ＯO*]/.test(m[1])) continue;
+    // 이름 후보 판정은 AI 문장 검사(src/lib/ai-guard.ts 규칙 ⑦)와 같은 것을 쓴다 — "싶은 학생 · 학부모와 학생" 을 이름으로 뽑지 않게(PR #89 재작업)
+    if (NOT_NAMES.has(m[1]) || /[○ＯO*]/.test(m[1]) || !isPersonNameCandidate(m[1])) continue;
     facts.names.push({ kind: 'name', key: m[1], text: m[0] });
   }
 
@@ -115,6 +117,8 @@ const KINDS = ['dates', 'times', 'grades', 'phones', 'numbers', 'names'];
  * 입력과 결과 대조.
  *   opts.allow : 입력에 없어도 결과에 있어도 되는 글자 목록(예: 센터 대표 전화, 글 발행 연도). 결과 사실의 text·key 가 여기 있으면 통과.
  *   opts.keyFacts : 빠짐 없음에서 셀 입력 사실 종류(기본: 날짜·시간·학년·전화·숫자·이름 모두)
+ *   opts.shown : 글 틀이 문장 밖에서 보여 주는 값(일정 상자 · 반 목록 표 칸, 글자 또는 객체). 입력 사실이 여기 있으면 빠짐으로 세지 않는다
+ *                (AI 문장은 원칙 1 로 날짜 · 시간 · 숫자를 쓰지 않으므로 — docs/18 4-2, 2026-12-10 총괄 결정)
  * 반환: added(지어냄 의심, 종류별), missing(빠짐, 종류별), counts
  */
 export function compareFacts(input, output, opts = {}) {
@@ -122,6 +126,7 @@ export function compareFacts(input, output, opts = {}) {
   const outText = flatten(output).normalize('NFC');
   const fi = extractFacts(inText);
   const fo = extractFacts(outText);
+  const shownFacts = opts.shown == null ? null : extractFacts(flatten(opts.shown).normalize('NFC'));
   const allow = (opts.allow ?? []).map(String);
   const allowed = (f) => allow.some((a) => a === f.key || a === f.text || f.text.includes(a));
 
@@ -152,6 +157,10 @@ export function compareFacts(input, output, opts = {}) {
       if (seen.has(f.key)) continue;
       seen.add(f.key);
       let ok = [f.key, ...(f.alts ?? [])].some((k) => outKeys.has(k));
+      if (!ok && shownFacts) {
+        const shownKeys = new Set(shownFacts[kind].flatMap((x) => [x.key, ...(x.alts ?? [])]));
+        ok = [f.key, ...(f.alts ?? [])].some((k) => shownKeys.has(k));
+      }
       if (kind === 'names' && !ok) ok = outText.includes(f.key);
       if (kind === 'numbers' && !ok && f.unit === '') ok = fo.numbers.some((n) => n.value === f.value);
       if (!ok) missing[kind].push(f.text === f.key ? f.text : `${f.text}(${f.key})`);

@@ -86,3 +86,17 @@ test('허용 목록(센터 대표 전화 등)은 덧붙임으로 치지 않는�
   const r = compareFacts('[시험] 설명회', '[시험] 설명회 문의 032-000-0000', { allow: ['032-000-0000'] });
   assert.equal(r.counts.added, 0);
 });
+
+test('빠짐: 일정 상자 · 반 목록 표가 보여 주는 값(opts.shown)은 빠짐으로 세지 않는다(원칙 1 이 이김, docs/18 4-2)', () => {
+  const input = '[시험] 1월 10일 오전 10시 설명회, 정원 30명, 문의 032-000-0000';
+  const out = '[시험] 설명회를 엽니다.';
+  assert.equal(compareFacts(input, out).counts.missing, 4);
+  const r = compareFacts(input, out, { shown: { event_at: '1월 10일 오전 10시', capacity: '30명' } });
+  assert.deepEqual(Object.values(r.missing).flat(), ['032-000-0000']);
+});
+
+test('이름 후보: AI 문장 검사(규칙 ⑦)와 같은 판정 — 실제 AI 글 24건에서 이름을 뽑지 않는다', async () => {
+  const { LIVE_DRAFTS_2026_12_09 } = await import('../../../src/lib/__tests__/ai-live-drafts.mjs');
+  for (const d of LIVE_DRAFTS_2026_12_09) assert.deepEqual(extractFacts([d.title, d.summary, d.body].join('\n')).names, [], d.no);
+  assert.deepEqual(keys(extractFacts('[시험] 하는 학생, 싶은 학생, 학부모와 학생, 김로운 학생, 정원은 학생').names), ['김로운', '정원은']);
+});
