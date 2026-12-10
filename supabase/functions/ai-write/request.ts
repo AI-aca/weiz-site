@@ -16,7 +16,7 @@
  * 요청에 들어 있어도 읽지 않고 버린다. 과목 · 한 줄 설명(학급개설안내), 종류 · 다루는 내용(설명회 · 간담회)만 남긴다.
  * 글자 수는 보이지 않는 글자를 지우고 NFC 로 맞춘 뒤 센다. 넘으면 자르지 않고 input 으로 돌려준다.
  */
-import { AI_INPUT_LIMITS, maskInput } from '../_shared/ai-guard.ts';
+import { AI_INPUT_LIMITS, maskInput, type NameSuspect } from '../_shared/ai-guard.ts';
 import { AI_TEMPLATES, type AiTemplate } from './config.ts';
 
 /** 학급개설안내 과목(src/lib/post-template.ts SUBJECTS 와 같은 값) */
@@ -175,35 +175,52 @@ export interface MaskedRequest {
   again: string | null;
   /** 가린 곳 수(응답 · 기록 masked_count) — 서버가 가린 수 + 화면이 먼저 가린 수(screen_masked) */
   masked: number;
-  /** 찾은 사람 이름 후보 — 출력 검사(knownNames)에만 쓰고 기록 · 응답에 넣지 않는다(W1 약속) */
+  /** "확실" 사람 이름 — 출력 검사(knownNames)에만 쓰고 기록 · 응답에 넣지 않는다(W1 약속) */
   names: string[];
+  /** "의심" 사람 이름(가리지 않음 · 막지 않음) — 응답 suspects 로 화면에 알리고, 출력 검사(suspectNames)에 넘긴다. 기록에는 넣지 않는다 */
+  suspects: InputSuspect[];
+}
+
+/** 입력에서 본 사람 이름 의심. field = 어느 칸인지(desc · topic 은 몇 번째 칸인지 item), index = 그 칸의 가린 뒤 글(trim 뒤) 기준 */
+export interface InputSuspect extends NameSuspect {
+  field: 'memo' | 'desc' | 'topic' | 'again';
+  item?: number;
 }
 
 /**
- * 메모 · 한 줄 설명 · 다루는 내용 · 고칠 점을 가린다(전화 · 이메일 · 주민번호 · 학생 이름 후보, ai-guard.ts maskInput).
+ * 메모 · 한 줄 설명 · 다루는 내용 · 고칠 점을 가린다(전화 · 이메일 · 주민번호 · 학생 이름(확실), ai-guard.ts maskInput).
  * 메모에서 찾은 학생 이름은 다른 칸에서도 가린다. 완전하지 않다: 호칭 없는 이름은 남는다(계획서 1-J).
+ * 사람 이름 "의심"(직함 + 이름 등)은 가리지 않고 suspects 로 모은다(2026-12-10 두 단 결정).
  */
 export function maskRequest(req: AiRequest, centerName: string): MaskedRequest {
   let masked = 0;
   const names = new Set<string>();
+  const suspects: InputSuspect[] = [];
+  /** maskInput 결과의 trim 뒤 글과 의심(index 를 trim 뒤 기준으로 옮김) */
+  const take = (r: ReturnType<typeof maskInput>, field: InputSuspect['field'], item?: number) => {
+    const lead = r.text.length - r.text.trimStart().length;
+    for (const s of r.suspects) suspects.push({ ...s, index: s.index - lead, field, ...(item === undefined ? {} : { item }) });
+    return r.text.trim();
+  };
   // 먼저 메모에서 이름을 찾고(가장 길고 사람 이야기가 많은 칸), 그 이름을 다른 칸에도 넘긴다.
   const memo = maskInput(req.memo);
   masked += memo.masked;
   for (const n of memo.names) names.add(n);
+  const memoText = take(memo, 'memo');
   const studentHints = [...names];
-  const mask = (s: string) => {
+  const mask = (s: string, field: InputSuspect['field'], item?: number) => {
     const r = maskInput(s, { names: studentHints });
     masked += r.masked;
     for (const n of r.names) names.add(n);
-    return r.text.trim();
+    return take(r, field, item);
   };
 
   let data: MaskedData;
   if ('classes' in req.data) {
-    data = { template: 'class_open', center: centerName, classes: req.data.classes.map((c) => ({ subject: c.subject, desc: mask(c.desc) })) };
+    data = { template: 'class_open', center: centerName, classes: req.data.classes.map((c, i) => ({ subject: c.subject, desc: mask(c.desc, 'desc', i) })) };
   } else {
-    data = { template: 'event_notice', center: centerName, kind: req.data.kind, topics: req.data.topics.map(mask).filter(Boolean) };
+    data = { template: 'event_notice', center: centerName, kind: req.data.kind, topics: req.data.topics.map((t, i) => mask(t, 'topic', i)).filter(Boolean) };
   }
-  const again = req.again_reason === null ? null : mask(req.again_reason) || null;
-  return { data, memo: memo.text.trim(), again, masked: masked + req.screen_masked, names: [...names] };
+  const again = req.again_reason === null ? null : mask(req.again_reason, 'again') || null;
+  return { data, memo: memoText, again, masked: masked + req.screen_masked, names: [...names], suspects };
 }

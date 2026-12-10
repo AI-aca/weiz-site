@@ -693,10 +693,10 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { chromium } = await import('playwright');
   const { startPreview, supabaseRef } = await import('./mock.mjs');
-  const PORT = Number(process.env.AI_MOCK_PORT ?? 4407);
-  const BASE = `http://127.0.0.1:${PORT}`;
+  // 포트: AI_MOCK_PORT 를 주면 그 포트(차 있으면 멈춤), 없으면 빈 포트를 고른다(고정 포트 4407 이 다른 작업공간의 서버와 겹쳐 남의 서버를 시험하던 일 — PR #89 2차)
   const ref = await supabaseRef();
-  const server = await startPreview(PORT);
+  const server = await startPreview(Number(process.env.AI_MOCK_PORT ?? 0));
+  const BASE = server.base;
   const browser = await chromium.launch();
   const results = [];
   const scenario = async (name, fn) => {

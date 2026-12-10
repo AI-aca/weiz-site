@@ -7,8 +7,11 @@
  * 함수는 글(posts)을 저장하지 않는다. 문장만 돌려준다(계획서 1-B 정함). 저장은 화면이 부른 사람 토큰으로 한다.
  *
  * 응답(HTTP 200, W4 약속 — 로그인 실패만 401)
- *   성공   { ok: true, run_id, title, summary, body, checks: { passed: true, hits: [] }, tries_left, masked, mode }
- *   불합격 { ok: false, reason: 'rejected', run_id, draft: { title, summary, body }, hits, tries_left, masked, mode }
+ *   성공   { ok: true, run_id, title, summary, body, checks: { passed: true, hits }, tries_left, masked, mode, suspects }
+ *   불합격 { ok: false, reason: 'rejected', run_id, draft: { title, summary, body }, hits, tries_left, masked, mode, suspects }
+ *     hits 의 level 'warn'(person_name_suspect) = 사람 이름일 수 있음 — 막지 않는다(성공 응답 checks.hits 에도 담긴다).
+ *     suspects = 입력(메모 · 한 줄 설명 · 다루는 내용 · 고칠 점)에서 본 사람 이름 의심 [{ text, index, why, field, item? }] — 막지 않고 알리기만.
+ *     기록(ai_runs)에 의심 칸을 새로 만들지 않는다. 검사 기록(p_checks)의 warn 걸림은 규칙 · 칸만 남긴다(문장 · 글자 없이).
  *   실패   { ok: false, reason, code, message, run_id, tries_left, masked }
  * tries_left = 그 글에 남은 [다시 만들기] 횟수. 저장 전 글(post_id null)은 DB 가 세지 않아 null.
  */
@@ -115,12 +118,12 @@ function logOutput(d: AiDraftParts, names: string[]) {
 }
 
 function logChecks(c: AiCheckResult, names: string[]) {
-  const hits = c.hits.slice(0, 40).map((h: AiHit) => ({
-    rule: h.rule,
-    field: h.field,
-    sentence: forLog(h.sentence, 120, names),
-    match: forLog(h.match, 40, names),
-  }));
+  // 의심(warn)은 가리지 않은 이름일 수 있어 규칙 · 칸만 남긴다
+  const hits = c.hits.slice(0, 40).map((h: AiHit) =>
+    h.level === 'warn'
+      ? { rule: h.rule, field: h.field, level: h.level }
+      : { rule: h.rule, field: h.field, sentence: forLog(h.sentence, 120, names), match: forLog(h.match, 40, names) },
+  );
   return { passed: c.passed, hits, hit_count: c.hits.length };
 }
 
@@ -253,7 +256,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
 
   // 8) 기계 검사(원칙 1 + 금지 문구 + 개인정보 모양 + 보이지 않는 글자 + 본사 실적 + 길이)
   const draft = { title: result.draft.title, summary: result.draft.summary, body: joinBody(result.draft) };
-  const checks = aiTextCheck(draft, { knownNames: m.names, schoolNames: schools });
+  const checks = aiTextCheck(draft, { knownNames: m.names, suspectNames: m.suspects.map((s) => s.text), schoolNames: schools });
   await finish({
     p_outcome: checks.passed ? 'passed' : 'rejected',
     p_output_masked: logOutput(result.draft, m.names),
@@ -266,11 +269,11 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   if (checks.passed) {
     return {
       status: 200,
-      body: { ok: true, run_id: runId, ...draft, checks, tries_left: triesLeft, masked: m.masked, mode: config.mode },
+      body: { ok: true, run_id: runId, ...draft, checks, tries_left: triesLeft, masked: m.masked, mode: config.mode, suspects: m.suspects },
     };
   }
   return {
     status: 200,
-    body: { ok: false, reason: 'rejected', run_id: runId, draft, hits: checks.hits, tries_left: triesLeft, masked: m.masked, mode: config.mode },
+    body: { ok: false, reason: 'rejected', run_id: runId, draft, hits: checks.hits, tries_left: triesLeft, masked: m.masked, mode: config.mode, suspects: m.suspects },
   };
 }

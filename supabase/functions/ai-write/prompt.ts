@@ -63,8 +63,12 @@ export const EVENT_BOX_COLUMNS = ['일시', '장소', '대상'] as const;
  */
 export const TABLE_POINTER_WORDS = ['반 이름', '과목', '대상', '요일', '시간'] as const;
 export const TABLE_POINTER_EXAMPLE = '반마다 대상과 요일, 시간은 아래 표에서 보실 수 있습니다.';
-export const EVENT_POINTER_WORDS = ['일시', '장소', '대상', '신청'] as const;
-export const EVENT_POINTER_EXAMPLE = '일시와 신청 방법은 위 일정 상자에서 보실 수 있습니다.';
+/**
+ * 일정 상자를 가리킬 때 쓰는 말(PR #89 2차 채점 새 문제 11): AI 는 장소 · 대상이 비었는지 모르므로(request.ts 가 버림) 늘 보이는 칸만 —
+ * 일시와 신청 상태(eventBoxNode 의 "신청 받는 중 · 신청 마감" 줄). 예문은 화면 글자(신청 상태)와 같은 말을 쓴다("신청 방법"은 상자에 없다).
+ */
+export const EVENT_POINTER_WORDS = ['일시', '신청 상태'] as const;
+export const EVENT_POINTER_EXAMPLE = '일시와 신청 상태는 위 일정 상자에서 보실 수 있습니다.';
 
 const TEMPLATE_TASK: Readonly<Record<MaskedRequest['data']['template'], string>> = {
   class_open: [
@@ -79,7 +83,7 @@ const TEMPLATE_TASK: Readonly<Record<MaskedRequest['data']['template'], string>>
     '다루는 내용 목록은 자료의 "다루는 내용"이 있을 때만 보인다. 자료의 다루는 내용이 비어 있으면 아래 목록을 보라고 쓰지 않는다.',
     `일정 상자가 보여 주는 칸은 종류 · 신청 상태와 ${EVENT_BOX_COLUMNS.join(' · ')}뿐이다(장소 · 대상은 운영실이 넣었을 때만 보인다). 이 값은 문장에 쓰지 않는다.`,
     '정원 · 참석 인원 · 비용 · 준비물은 일정 상자에 없다. 이런 것을 일정 상자에서 확인하라고 쓰지 않는다.',
-    `일정 상자를 가리킬 때 쓸 수 있는 말은 ${EVENT_POINTER_WORDS.join(' · ')}뿐이고, 장소 · 대상은 비어 있으면 상자에 보이지 않으므로 일시와 신청만 말하는 것이 안전하다. 예: "${EVENT_POINTER_EXAMPLE}"`,
+    `일정 상자를 가리킬 때 쓸 수 있는 말은 ${EVENT_POINTER_WORDS.join(' · ')}뿐이다. 장소 · 대상은 운영실이 넣지 않으면 상자에 보이지 않고, 넣었는지 자료로 알 수 없으므로 상자에서 확인하라고 쓰지 않는다. 예: "${EVENT_POINTER_EXAMPLE}"`,
     '자료의 종류와 다루는 내용, 메모를 참고해 무엇을 이야기하는 자리인지, 참석하면 무엇을 알 수 있는지를 안내한다.',
   ].join(' '),
 };

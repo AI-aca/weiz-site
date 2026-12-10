@@ -137,3 +137,19 @@ test('화면이 먼저 가린 수(screen_masked): 0~10,000 정수만 받고 그 
   // 서버가 가린 1 + 화면 3 = 4
   assert.equal(maskRequest(parseRequest(classOpen({ memo: '[가짜] 010-1234-5678', screen_masked: 3 })).value, '송도센터').masked, 4);
 });
+
+test('가리기 · 의심: 직함 + 이름은 가리지 않고 suspects 로 모은다(칸 · 몇 번째 칸 · trim 뒤 자리), names 에는 넣지 않는다', () => {
+  const r = parseRequest(
+    classOpen({
+      memo: '  [가짜] 원장 가짜민 발표, 김가짜 학생 결석',
+      data: { classes: [{ subject: '수학', desc: '' }, { subject: '과학', desc: '담임 이가짜 지도' }] },
+      again_reason: '강사 박가짜 말투로',
+    }),
+  );
+  const m = maskRequest(r.value, '송도센터');
+  assert.equal(m.memo, '[가짜] 원장 가짜민 발표, [학생] 학생 결석');
+  assert.deepEqual(m.names, ['김가짜']);
+  assert.deepEqual(m.suspects.map((s) => [s.field, s.item, s.text, s.index]), [['memo', undefined, '가짜민', 8], ['desc', 1, '이가짜', 3], ['again', undefined, '박가짜', 3]]);
+  assert.equal(m.memo.slice(8, 11), '가짜민');
+  assert.equal(m.masked, 1);
+});

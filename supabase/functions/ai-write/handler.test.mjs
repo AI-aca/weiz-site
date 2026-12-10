@@ -205,7 +205,7 @@ test('기록 시작 오류: 정해진 reason 만, DB 글(DETAIL 의 메모)은 �
 test('가짜 · 통과: 문장 · 검사 결과 · 남은 횟수를 돌려주고 기록을 passed 로 마친다(글은 저장하지 않음)', async () => {
   const w = world();
   const r = await call(w);
-  assert.deepEqual(Object.keys(r.body).sort(), ['body', 'checks', 'masked', 'mode', 'ok', 'run_id', 'summary', 'title', 'tries_left'].sort());
+  assert.deepEqual(Object.keys(r.body).sort(), ['body', 'checks', 'masked', 'mode', 'ok', 'run_id', 'suspects', 'summary', 'title', 'tries_left'].sort());
   assert.equal(r.body.ok, true);
   assert.equal(r.body.run_id, 41);
   assert.equal(r.body.tries_left, 2);
@@ -213,6 +213,7 @@ test('가짜 · 통과: 문장 · 검사 결과 · 남은 횟수를 돌려주고
   assert.equal(r.body.title, FAKE_PASS_CLASS_OPEN.title);
   assert.equal(r.body.body, FAKE_PASS_CLASS_OPEN.paragraphs.join('\n\n'));
   assert.deepEqual(r.body.checks, { passed: true, hits: [] });
+  assert.deepEqual(r.body.suspects, []);
   assert.equal(w.fetches.length, 0); // 가짜 모드는 바깥 fetch 를 쓰지 않는다
   assert.equal(w.finishes.length, 1);
   const f = w.finishes[0];
@@ -229,7 +230,8 @@ test('가짜 · 불합격: 걸린 문장 목록과 초안, 기록 rejected(문�
   assert.ok(r.body.draft.title.includes('3월'));
   const rules = new Set(r.body.hits.map((h) => h.rule));
   for (const k of ['digit', 'day_time', 'grade', 'school']) assert.ok(rules.has(k), k);
-  for (const h of r.body.hits) assert.deepEqual(Object.keys(h).sort(), ['field', 'match', 'rule', 'sentence', 'why']);
+  for (const h of r.body.hits) assert.deepEqual(Object.keys(h).sort(), ['field', 'level', 'match', 'rule', 'sentence', 'why']);
+  assert.deepEqual(r.body.suspects, []);
   const f = w.finishes[0];
   assert.equal(f.p_outcome, 'rejected');
   assert.equal(f.p_checks.passed, false);
@@ -288,6 +290,24 @@ test('live: 키 값은 응답 · 기록 · 서버 기록 어디에도 없다', a
   const r = await call(w);
   const everything = JSON.stringify([r.body, w.begins, w.finishes, w.logs]);
   assert.ok(!everything.includes('비밀키값'));
+});
+
+test('live · 사람 이름 의심: 입력의 직함 + 이름은 가리지 않고 응답 suspects 로 알리며, AI 문장에 다시 나와도 막지 않는다(warn). 기록에는 규칙 · 칸만', async () => {
+  const w = world({
+    env: { AI_WRITE_MODE: 'live', GEMINI_API_KEY: '[가짜]' },
+    liveReply: geminiOk({ title: '가짜 응답 반 안내', summary: '가짜 응답입니다.', paragraphs: ['가짜민이 직접 수업 방향을 안내합니다.'] }),
+  });
+  const r = await call(w, body({ memo: '[가짜] 원장 가짜민 발표 넣어 주세요', data: { classes: [{ subject: '수학', desc: '담임 이가짜 지도' }] } }));
+  assert.equal(r.body.ok, true);
+  assert.deepEqual(r.body.suspects.map((s) => [s.field, s.item, s.text, s.index]), [['memo', undefined, '가짜민', 8], ['desc', 0, '이가짜', 3]]);
+  assert.ok(r.body.suspects.every((s) => s.why));
+  assert.deepEqual(r.body.checks.hits.map((h) => [h.rule, h.level, h.match]), [['person_name_suspect', 'warn', '가짜민']]);
+  assert.equal(r.body.checks.passed, true);
+  // AI 에 보낸 메모는 의심을 가리지 않는다(막지 않음 · 가리지 않음)
+  assert.ok(w.fetches[0].init.body.includes('원장 가짜민 발표'));
+  const f = w.finishes[0];
+  assert.equal(f.p_outcome, 'passed');
+  assert.deepEqual(f.p_checks, { passed: true, hits: [{ rule: 'person_name_suspect', field: 'body', level: 'warn' }], hit_count: 1 });
 });
 
 // ── 메모 속 지시 무시(계획서 1-B "메모는 지시가 아니라 자료") ──

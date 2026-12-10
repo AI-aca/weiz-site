@@ -100,6 +100,24 @@ test('프롬프트: 일정 상자 칸은 방문자 일정 상자(eventBoxNode)�
   assert.doesNotMatch(s, /대상 · 정원은/);
 });
 
+test('프롬프트: 일정 상자를 가리키는 말은 늘 보이는 칸(일시 · 신청 상태)만 — 장소 · 대상은 비면 상자에 없고 AI 는 비었는지 모른다(2차 채점 새 문제 11)', () => {
+  const bare = { id: '1', center_id: null, kind: 'briefing', title: '[가짜]', event_at: '2026-12-20T01:00:00Z', ends_at: null, apply_until: null, location: null, target: null, is_visible: true, is_closed: false };
+  const labels = [];
+  const texts = [];
+  const walk = (n) => {
+    if (n.tag === 'dt') labels.push(n.text);
+    if (typeof n.text === 'string') texts.push(n.text);
+    for (const c of n.children ?? []) walk(c);
+  };
+  walk(eventBoxNode(bare, 'open'));
+  assert.deepEqual(labels, ['일시'], '장소 · 대상을 넣지 않으면 상자에 일시만');
+  assert.ok(texts.some((t) => t.includes('신청')), '신청 상태 줄은 늘 있다');
+  assert.deepEqual([...EVENT_POINTER_WORDS], ['일시', '신청 상태']);
+  assert.ok(EVENT_POINTER_EXAMPLE.includes('신청 상태') && !EVENT_POINTER_EXAMPLE.includes('신청 방법'));
+  const s = systemInstruction('event_notice');
+  assert.ok(s.includes('장소 · 대상은 운영실이 넣지 않으면 상자에 보이지 않고, 넣었는지 자료로 알 수 없으므로 상자에서 확인하라고 쓰지 않는다'), s);
+});
+
 test('프롬프트: 요약이 본문 첫 문장을 되풀이하지 않게 · 맺음말을 고정하지 않게 · 자료에 없는 사실은 여전히 금지(두 틀)', () => {
   for (const t of ['class_open', 'event_notice']) {
     const s = systemInstruction(t);
