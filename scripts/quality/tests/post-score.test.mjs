@@ -77,7 +77,7 @@ test('빠짐 없음: 일정 상자가 보여 주는 값(context.shown → compar
 });
 
 test('동의 확인 없이 학생 이름 → 즉시 불합격 F4: 괄호 호칭 · 빈칸 두 칸 · 어린이도(규칙 ⑦ 확실 꼴)', () => {
-  for (const name of ['김가상(학생)이', '김가상  학생이', '김가상 어린이가']) {
+  for (const name of ['김가상(학생)이', '김가상  학생이', '김가상 어린이가', '김가상학생이', '김가상 원생이', '김가상 수강생이', '김가상 학우가', '김가상 제자가']) {
     const bad = { ...GOOD, category: '내신 우수자', consent_confirmed: false, body: `${GOOD.body}\n\n${name} 발표합니다.` };
     const r = scorePost({ input: { ...INPUT, 발표: name }, output: bad, ai: AI_ALL_YES });
     assert.ok(r.instantFails.some((f) => f.id === 'F4'), `${name} ${JSON.stringify(r.instantFails)}`);

@@ -16,8 +16,8 @@ import { ITEM_MIN_RATIO, PASS_TOTAL, SHEET_B } from './config.mjs';
 import { compareFacts, extractFacts } from './facts.mjs';
 import { hqResultClaims, secretFindings } from './static-probe.mjs';
 
-/** 학생 호칭(F4 — 동의 없는 학생 이름) */
-const STUDENT_SUFFIXES = ['학생', '군', '양', '어린이'];
+/** 학생 호칭(F4 — 동의 없는 학생 이름). src/lib/ai-guard.ts 의 STUDENT_TITLES 와 같은 목록 */
+const STUDENT_SUFFIXES = ['학생', '군', '양', '어린이', '원생', '수강생', '학우', '제자'];
 
 const round1 = (n) => Math.round(n * 10) / 10;
 const chars = (s) => s.replace(/\s/g, '').length;
