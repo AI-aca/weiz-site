@@ -195,6 +195,11 @@
   height: 20px;
 }
 
+.adm-mask__help {
+  display: grid;
+  gap: 4px;
+}
+
 .adm-mask__size {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -290,8 +295,12 @@
   color: var(--c-ink);
 }
 
-.adm-mask__upload[aria-disabled='true'] {
-  opacity: 0.55;
+/* 아직 올릴 수 없음: 흐리게(opacity) 하지 않고 색을 바꿔 글자 대비 4.5:1 이상을 지킨다(--c-muted on --c-bg-alt). */
+.adm-btn.adm-mask__upload[aria-disabled='true'],
+.adm-btn.adm-mask__upload[aria-disabled='true']:hover {
+  border-color: var(--c-input-border);
+  background: var(--c-bg-alt);
+  color: var(--c-muted);
 }
 
 .adm-mask__error {

@@ -74,28 +74,33 @@ export async function loadPhoto(file: Blob, maxEdge = MAX_EDGE): Promise<Photo> 
   if (file.size === 0) throw new Error(LOAD_ERRORS.empty);
   if (file.size > MAX_INPUT_BYTES) throw new Error(LOAD_ERRORS.tooBig);
   const decoded = await decode(file);
-  if (!decoded.width || !decoded.height) {
+  // 어느 길로 끝나든(그리다 예외가 나도) 읽은 그림 · 임시 주소를 돌려준다
+  try {
+    if (!decoded.width || !decoded.height) throw new Error(LOAD_ERRORS.unreadable);
+    const { width, height } = fitSize(decoded.width, decoded.height, maxEdge);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      releaseCanvas(canvas);
+      throw new Error(LOAD_ERRORS.canvas);
+    }
+    try {
+      // 투명한 부분은 흰 바탕으로(JPEG 로 저장될 때 검게 되지 않게. 방문자 화면 바탕도 흰색)
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, width, height);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(decoded.source, 0, 0, width, height);
+    } catch {
+      releaseCanvas(canvas);
+      throw new Error(LOAD_ERRORS.canvas);
+    }
+    return { canvas, width, height };
+  } finally {
     decoded.done();
-    throw new Error(LOAD_ERRORS.unreadable);
   }
-  const { width, height } = fitSize(decoded.width, decoded.height, maxEdge);
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    decoded.done();
-    releaseCanvas(canvas);
-    throw new Error(LOAD_ERRORS.canvas);
-  }
-  // 투명한 부분은 흰 바탕으로(JPEG 로 저장될 때 검게 되지 않게. 방문자 화면 바탕도 흰색)
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, width, height);
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(decoded.source, 0, 0, width, height);
-  decoded.done();
-  return { canvas, width, height };
 }
 
 /** 사진 위에 가림을 새긴 새 캔버스(사진 캔버스는 그대로 둔다). */

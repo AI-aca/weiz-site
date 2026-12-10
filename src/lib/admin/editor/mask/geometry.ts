@@ -73,6 +73,8 @@ export const UNDO_LIMIT = 20;
 export const TOUCH_RADIUS = 22;
 /** 이 거리(화면 px)보다 덜 움직이면 누름, 더 움직이면 끌기 */
 export const DRAG_THRESHOLD = 8;
+/** 크기 손잡이를 가림 바깥으로 띄우는 거리(화면 px). 작은 스티커를 손잡이가 덮지 않게 한다. */
+export const HANDLE_GAP = 14;
 /** 크게 보기 배율 */
 export const ZOOMS = [1, 2, 3] as const;
 
@@ -193,6 +195,18 @@ export function scaleMark(m: Mark, factor: number, img: Size): Mark {
   return clampMark({ ...m, w: m.w * factor, h: m.h * factor }, img);
 }
 
+/** Shift + 화살표 키로 크기 바꾸기. 네모는 가로(dw) · 세로(dh) 따로, 얼굴은 지름(dw + dh). 가운데는 그대로. */
+export function resizeBy(m: Mark, dw: number, dh: number, img: Size): Mark {
+  if (m.kind === 'face') {
+    const d = m.w + dw + dh;
+    return clampMark({ ...m, w: d, h: d }, img);
+  }
+  return clampMark({ ...m, w: m.w + dw, h: m.h + dh }, img);
+}
+
+/** 점이 사진 안인가(사진 밖 여백을 누르면 아무것도 놓지 않는다). */
+export const insideImage = (p: Point, img: Size): boolean => p.x >= 0 && p.y >= 0 && p.x <= img.width && p.y <= img.height;
+
 /** 화살표 키로 옮기는 거리(사진 화소): 짧은 변의 1%, Shift 면 5% */
 export function nudgeStep(img: Size, big: boolean): number {
   return Math.max(1, Math.round(minEdge(img) * (big ? 0.05 : 0.01)));
@@ -228,9 +242,22 @@ export function hitMark(marks: readonly Mark[], p: Point, tol = 0): Mark | null 
   return best;
 }
 
-/** 고른 것의 손잡이를 눌렀나. 작은 스티커는 손잡이와 몸통 닿는 자리가 겹치므로 더 가까운 쪽으로 정한다. */
-export function hitsHandle(m: Mark, corner: Corner, p: Point, tol: number): boolean {
-  const c = cornerPoint(m, corner);
+/**
+ * 크기 손잡이 자리(사진 화소). 가림 바깥으로 HANDLE_GAP(화면 px)만큼 띄운다 — 작은 스티커를 손잡이가 덮지 않게.
+ * 얼굴(원)은 외접 네모 꼭짓점이 아니라 원 테두리의 45° 자리에서 바깥으로, 네모는 꼭짓점에서 대각선 바깥으로.
+ */
+export function handlePoint(m: Mark, corner: Corner, scale: number): Point {
+  const sx = corner.endsWith('r') ? 1 : -1;
+  const sy = corner.startsWith('b') ? 1 : -1;
+  const gap = HANDLE_GAP / Math.max(scale, 1e-6) / Math.SQRT2;
+  const ex = m.kind === 'face' ? m.w / 2 / Math.SQRT2 : m.w / 2;
+  const ey = m.kind === 'face' ? m.h / 2 / Math.SQRT2 : m.h / 2;
+  return { x: m.cx + sx * (ex + gap), y: m.cy + sy * (ey + gap) };
+}
+
+/** 고른 것의 손잡이(handle 자리)를 눌렀나. 손잡이와 몸통 닿는 자리가 겹치면 더 가까운 쪽으로 정한다. */
+export function hitsHandle(m: Mark, handle: Point, p: Point, tol: number): boolean {
+  const c = handle;
   const dh = Math.hypot(p.x - c.x, p.y - c.y);
   if (dh > tol) return false;
   const dc = Math.hypot(p.x - m.cx, p.y - m.cy);

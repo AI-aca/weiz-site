@@ -123,10 +123,21 @@ async function newPage(browser, width) {
     locale: 'ko-KR',
   });
   contexts.add(context);
+  // 쪽이 만든 캔버스를 모두 적어 둔다(닫은 뒤 원본 화소가 메모리에 남지 않았는지 — 비운 캔버스는 0×0)
+  await context.addInitScript(() => {
+    const make = Document.prototype.createElement;
+    window.__canvases = [];
+    Document.prototype.createElement = function (tag, ...rest) {
+      const el = make.call(this, tag, ...rest);
+      if (String(tag).toLowerCase() === 'canvas') window.__canvases.push(el);
+      return el;
+    };
+  });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  if (process.env.MASK_LOG) page.on('console', (m) => m.type() === 'warning' && console.log('   [쪽]', m.text()));
   page.errors = errors;
   page.mobile = mobile;
   return page;
@@ -270,6 +281,43 @@ function pixelStats(page, origBytes, origType, upBytes, upType, marks) {
     },
     { orig: origBytes.toString('base64'), origType, up: upBytes.toString('base64'), upType, marks },
   );
+}
+
+/** 여러 손가락 터치(CDP). steps: [type, [{x, y, id}…]] 차례로. */
+async function touches(page, steps) {
+  const cdp = await page.context().newCDPSession(page);
+  for (const [type, pts] of steps) {
+    await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map((p) => ({ x: p.x, y: p.y, id: p.id })) });
+  }
+  await cdp.detach();
+  await page.waitForTimeout(80);
+}
+
+const markBoxes = (page) => page.locator('[data-mark-id]').evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width }; }));
+const visiblePrimary = (page) => page.locator('[data-mask-dialog] .adm-btn--primary').evaluateAll((els) => els.filter((el) => el.checkVisibility()).map((el) => el.textContent.trim()));
+const isChecked = (page) => page.locator('[data-mask-confirm]').isChecked();
+const askVisible = (page) => page.locator('[data-mask-ask]').isVisible();
+const msgText = (page) => page.locator('[data-mask-msg]').textContent();
+/** 보이지 않게 된 버튼이라도 코드로 눌러 본다(관문이 upload() 안에 있는지 — 화면 상태만 믿지 않음) */
+const forceClick = (page, sel) => page.evaluate((q) => document.querySelector(q)?.click(), sel);
+/** 사진을 올리지 않았는지: 쪽의 결과 수 · 시험 서버가 받은 수가 그대로 */
+async function assertNoUpload(page, before, label) {
+  await page.waitForTimeout(250);
+  assert.equal(uploads.length, before, `${label}: 올라가면 안 됨`);
+  assert.equal(await page.evaluate(() => window.__mask.outcomes.length), 0, `${label}: 결과가 생기면 안 됨`);
+  assert.equal(await page.locator('[data-mask-dialog]').count(), 1, `${label}: 가리기 화면이 닫히면 안 됨`);
+}
+/** 대비(WCAG) */
+function contrast(a, b) {
+  const lum = (c) => {
+    const [r, g, bl] = c.match(/[\d.]+/g).slice(0, 3).map(Number).map((v) => {
+      const x = v / 255;
+      return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [l1, l2] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (l1 + 0.05) / (l2 + 0.05);
 }
 
 const markCount = (page) => page.locator('[data-mark-id]').count();
@@ -633,6 +681,383 @@ async function main() {
       await page.context().close();
     });
 
+    // ---- 3-2. 재작업 회귀 시험(독립 채점 #92 문제 1~11의 다시 해 보는 걸음) ----
+    const askScene = haveScene ? faceScene : fx['scene-4032x3024.jpg'];
+
+    for (const width of [360, 1280]) {
+      await scenario(`${width}px 문제 1 관문: 물음이 떠 있는 동안 확인 표시를 풀거나(A1) · 되돌려 0곳(A2) · 자동을 모두 확인(A3) · 크기 막대 잡은 채 답(E) · 닫기 물음 중 올리기(D)`, async () => {
+        // A1
+        let page = await newPage(browser, width);
+        await open(page, askScene, 'detect=found');
+        await page.waitForFunction(() => document.querySelector('[data-mask-note]')?.textContent.includes('자동으로 놓았습니다'));
+        await page.locator('[data-mask-confirm]').check();
+        await page.locator('[data-mask-upload]').click({ force: true });
+        assert.ok(await askVisible(page), '자동 미확인 물음');
+        // 주 버튼 강조는 물음의 [그대로 올리기] 하나만
+        assert.deepEqual(await visiblePrimary(page), ['그대로 올리기']);
+        await page.locator('[data-mask-ask]').scrollIntoViewIfNeeded();
+        await shot(page, `fix-${width}-1-ask.png`);
+        await checkDialog(page, `${width} 물음`, width);
+        // 물음 아래 [이 사진 올리기]는 눌러도 올라가지 않음
+        let n = uploads.length;
+        await page.locator('[data-mask-upload]').click({ force: true });
+        assert.equal(await msgText(page), '위의 물음에 먼저 답하세요.');
+        await assertNoUpload(page, n, 'A 물음 중 아래 올리기');
+        await page.locator('[data-mask-confirm]').uncheck();
+        assert.equal(await askVisible(page), false, 'A1: 확인 표시를 풀면 물음이 닫힘');
+        await forceClick(page, '[data-mask-ask-yes]');
+        await assertNoUpload(page, n, 'A1');
+        await page.context().close();
+
+        // A2
+        page = await newPage(browser, width);
+        await open(page, askScene, 'detect=found');
+        await page.waitForFunction(() => document.querySelector('[data-mask-note]')?.textContent.includes('자동으로 놓았습니다'));
+        await page.locator('[data-mask-confirm]').check();
+        await page.locator('[data-mask-upload]').click({ force: true });
+        assert.ok(await askVisible(page));
+        await page.locator('[data-mask-undo]').click();
+        assert.equal(await markCount(page), 0);
+        assert.equal(await isChecked(page), false, 'A2: 확인 표시가 풀림');
+        assert.equal(await askVisible(page), false, 'A2: 물음이 닫힘');
+        n = uploads.length;
+        await forceClick(page, '[data-mask-ask-yes]');
+        await page.locator('[data-mask-upload]').click({ force: true });
+        await assertNoUpload(page, n, 'A2');
+        await page.context().close();
+
+        // A3: 물음 중 점선 스티커를 모두 확인 → 지난 물음이 남지 않고, 묻지 않고 올라감
+        page = await newPage(browser, width);
+        await open(page, askScene, 'detect=found');
+        await page.waitForFunction(() => document.querySelector('[data-mask-note]')?.textContent.includes('자동으로 놓았습니다'));
+        await page.locator('[data-mask-confirm]').check();
+        await page.locator('[data-mask-upload]').click({ force: true });
+        assert.ok(await askVisible(page));
+        for (const id of await page.locator('[data-mark-id]').evaluateAll((els) => els.map((el) => el.dataset.markId))) {
+          await forceClick(page, `[data-mark-id="${id}"]`);
+        }
+        assert.equal(await askVisible(page), false, 'A3: 자동을 모두 확인하면 물음이 닫힘');
+        assert.equal(await page.locator('[data-mask-pending]').textContent(), '');
+        assert.equal(await isChecked(page), true, '자동 확인은 가린 모양을 바꾸지 않음');
+        await page.locator('[data-mask-upload]').click({ force: true });
+        const out = await waitOutcome(page);
+        assert.deepEqual(out.record, { faces: 2, boxes: 0, auto: 2, none: false });
+        await page.context().close();
+
+        // E: 물음이 떠 있는 동안 크기 막대를 잡고 움직이는 중(손을 떼기 전 = input 만, change 없음)에 [그대로 올리기]
+        //    → 화면 상태는 아직 그대로지만, upload() 맨 앞 관문이 "확인 뒤 바뀜"으로 막는다
+        page = await newPage(browser, width);
+        await open(page, askScene, 'detect=found');
+        await page.waitForFunction(() => document.querySelector('[data-mask-note]')?.textContent.includes('자동으로 놓았습니다'));
+        await tap(page, toScreen(await stageBox(page), SCENE, { x: 408, y: 560 }));
+        await page.locator('[data-mask-confirm]').check();
+        await page.locator('[data-mask-upload]').click();
+        assert.ok(await askVisible(page));
+        await page.evaluate(() => {
+          const r = document.querySelector('[data-mask-size]');
+          r.value = '2';
+          r.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        n = uploads.length;
+        await forceClick(page, '[data-mask-ask-yes]');
+        await assertNoUpload(page, n, 'E 크기 막대를 잡은 채 그대로 올리기');
+        assert.match(await msgText(page), /다시 확인이 필요합니다/);
+        assert.equal(await isChecked(page), false);
+        await page.context().close();
+
+        // D: 닫기 물음이 떠 있을 때 아래 [이 사진 올리기]
+        page = await newPage(browser, width);
+        await open(page, askScene);
+        const box = await stageBox(page);
+        await tap(page, toScreen(box, SCENE, { x: 800, y: 600 }));
+        await page.locator('[data-mask-confirm]').check();
+        await page.locator('[data-mask-close]').click();
+        assert.ok(await askVisible(page), '닫기 물음');
+        assert.deepEqual(await visiblePrimary(page), ['닫기']);
+        n = uploads.length;
+        await page.locator('[data-mask-upload]').click({ force: true });
+        await assertNoUpload(page, n, 'D');
+        await forceClick(page, '[data-mask-ask-no]');
+        await page.context().close();
+      });
+    }
+
+    await scenario('360px 문제 2 두 손가락: 끄는 중 두 번째 손가락이 움직여도 스티커가 튀지 않음 · 빈 곳 두 손가락은 스티커를 놓지 않음', async () => {
+      const page = await newPage(browser, 360);
+      await open(page, askScene);
+      const box = await stageBox(page);
+      const a = toScreen(box, SCENE, { x: 400, y: 560 });
+      await tap(page, a);
+      const [before] = await markBoxes(page);
+      const far = { x: box.left + box.width * 0.85, y: box.top + box.height * 0.3 };
+      await touches(page, [
+        ['touchStart', [{ ...a, id: 10 }]],
+        ['touchMove', [{ x: a.x + 3, y: a.y, id: 10 }]],
+        ['touchMove', [{ x: a.x + 12, y: a.y, id: 10 }]],
+        ['touchStart', [{ x: a.x + 12, y: a.y, id: 10 }, { ...far, id: 20 }]],
+        ['touchMove', [{ x: a.x + 12, y: a.y, id: 10 }, { x: far.x + 10, y: far.y + 5, id: 20 }]],
+        ['touchMove', [{ x: a.x + 12, y: a.y, id: 10 }, { x: far.x + 20, y: far.y + 10, id: 20 }]],
+        ['touchEnd', []],
+      ]);
+      const [after] = await markBoxes(page);
+      assert.ok(Math.abs(after.x - (before.x + 12)) < 3 && Math.abs(after.y - before.y) < 3, `첫 손가락만 따라감 ${JSON.stringify([before, after])}`);
+      // 빈 곳 두 손가락(확대 시도) → 놓지 않음
+      const p1 = toScreen(box, SCENE, { x: 1200, y: 300 });
+      const p2 = toScreen(box, SCENE, { x: 1400, y: 400 });
+      await touches(page, [
+        ['touchStart', [{ ...p1, id: 1 }]],
+        ['touchStart', [{ ...p1, id: 1 }, { ...p2, id: 2 }]],
+        ['touchEnd', []],
+      ]);
+      assert.equal(await markCount(page), 1, '두 손가락으로는 스티커가 찍히지 않음');
+      // 두 번째 손가락이 먼저 떨어져도
+      await touches(page, [
+        ['touchStart', [{ ...p1, id: 3 }]],
+        ['touchStart', [{ ...p1, id: 3 }, { ...p2, id: 4 }]],
+        ['touchEnd', []],
+      ]);
+      assert.equal(await markCount(page), 1);
+      await page.context().close();
+    });
+
+    for (const width of [360, 1280]) {
+      await scenario(`${width}px 문제 3 다시 확인: 확인 표시 뒤 빼기 · 옮기기 · 크기 막대 · 되돌리기 · 화살표 · 놓기 · 자동 추가마다 표시가 풀리고 올라가지 않음`, async () => {
+        const page = await newPage(browser, width);
+        await open(page, askScene);
+        const box = await stageBox(page);
+        const at = (x, y) => toScreen(box, SCENE, { x, y });
+        await tap(page, at(408, 560));
+        await tap(page, at(1215, 555));
+        const recheck = async (label, edit) => {
+          await page.locator('[data-mask-confirm]').check();
+          assert.equal(await isChecked(page), true);
+          await edit();
+          assert.equal(await isChecked(page), false, `${label}: 확인 표시가 풀려야 함`);
+          assert.equal(await msgText(page), '가린 곳이 바뀌어 다시 확인이 필요합니다. 사진을 다시 보고 확인 칸에 표시하세요.', label);
+          const n = uploads.length;
+          await page.locator('[data-mask-upload]').click({ force: true });
+          await assertNoUpload(page, n, label);
+          assert.match(await msgText(page), /다시 확인이 필요합니다/, `${label}: 올리기를 눌러도 "다시 확인" 안내가 남음`);
+        };
+        // 옮기기(끌기)
+        await recheck('옮기기', () => drag(page, at(1215, 555), at(1320, 620)));
+        if (width === 360) {
+          await page.locator('[data-mask-msg]').scrollIntoViewIfNeeded();
+          await shot(page, `fix-${width}-3-recheck.png`);
+        } else await shot(page, `fix-${width}-3-recheck.png`);
+        // 크기 막대
+        await recheck('크기 막대', () => page.locator('[data-mask-size]').fill('5'));
+        // 되돌리기
+        await recheck('되돌리기', () => page.locator('[data-mask-undo]').click());
+        // 화살표 키
+        await recheck('화살표', async () => {
+          await page.locator('[data-mark-id]').first().focus();
+          await page.keyboard.press('ArrowLeft');
+        });
+        // 놓기
+        await recheck('놓기', () => tap(page, at(800, 300)));
+        // 빼기(문제 3의 걸음: 2곳 이상에서 1곳 빼기)
+        await recheck('빼기', () => page.locator('[data-mask-remove]').click());
+        assert.ok((await markCount(page)) >= 1);
+        // 다시 표시하면 올라감
+        await page.locator('[data-mask-confirm]').check();
+        assert.equal(await msgText(page), '');
+        await page.locator('[data-mask-upload]').click({ force: true });
+        assert.equal((await waitOutcome(page)).status, 'done');
+        await page.context().close();
+      });
+    }
+
+    for (const width of [360, 1280]) {
+      await scenario(`${width}px 문제 10 자동 찾기 중: 손으로 가릴 수 있으나 올리지 않음 → 끝나면 자동 추가로 다시 확인 → 올림`, async () => {
+        const page = await newPage(browser, width);
+        await open(page, askScene, 'detect=slow');
+        assert.match(await page.locator('[data-mask-note]').textContent(), /찾는 중/);
+        const box = await stageBox(page);
+        await tap(page, toScreen(box, SCENE, { x: 1215, y: 555 }));
+        assert.equal(await markCount(page), 1, '찾는 중에도 손으로 놓음');
+        await page.locator('[data-mask-confirm]').check();
+        const n = uploads.length;
+        await page.locator('[data-mask-upload]').click({ force: true });
+        assert.equal(await msgText(page), '얼굴을 찾는 중입니다. 끝나면 올릴 수 있습니다.');
+        assert.equal(await page.locator('[data-mask-upload]').textContent(), '얼굴을 찾는 중…');
+        assert.equal(await page.locator('[data-mask-upload]').getAttribute('aria-disabled'), 'true');
+        await page.locator('[data-mask-msg]').scrollIntoViewIfNeeded();
+        await shot(page, `fix-${width}-4-detecting.png`);
+        await checkDialog(page, `${width} 찾는 중`, width);
+        await assertNoUpload(page, n, '찾는 중');
+        // 찾기가 끝나 자동 스티커가 더해지면 가린 모양이 바뀌었으므로 표시가 풀린다
+        await page.waitForFunction(() => document.querySelector('[data-mask-note]')?.textContent.includes('자동으로 놓았습니다'));
+        assert.equal(await isChecked(page), false);
+        assert.equal(await page.locator('[data-mask-upload]').textContent(), '이 사진 올리기');
+        await page.locator('[data-mask-confirm]').check();
+        await page.locator('[data-mask-upload]').click({ force: true });
+        await page.locator('[data-mask-ask-yes]').click();
+        assert.equal((await waitOutcome(page)).status, 'done');
+        await page.context().close();
+      });
+    }
+
+    await scenario('문제 10 자동 찾기 실패 · 시간 초과 → "자동으로 찾지 못했습니다" 뒤 올릴 수 있음 · 찾는 중 닫기는 찾기가 끝난 뒤 그림을 비움', async () => {
+      let page = await newPage(browser, 360);
+      await open(page, askScene, 'detect=hang&timeout=3000');
+      await page.locator('[data-mask-confirm]').check();
+      let n = uploads.length;
+      await page.locator('[data-mask-upload]').click({ force: true });
+      await assertNoUpload(page, n, '찾는 중(멈춤)');
+      await page.waitForFunction(() => document.querySelector('[data-mask-note]')?.textContent === '자동으로 찾지 못했습니다. 직접 가려 주세요.');
+      assert.equal(await msgText(page), '', '찾는 중 안내가 풀림');
+      await page.locator('[data-mask-upload]').click({ force: true });
+      assert.equal((await waitOutcome(page)).status, 'done');
+      await page.context().close();
+
+      // 찾는 중 닫기: 닫자마자 결과(닫음)는 나오고, 원본 그림은 찾기가 끝날(시간 초과) 때까지 두었다가 비운다
+      page = await newPage(browser, 360);
+      await open(page, askScene, 'detect=hang&timeout=1500');
+      await page.locator('[data-mask-close]').click();
+      assert.equal((await waitOutcome(page)).status, 'cancel');
+      const sizes = () => page.evaluate(() => window.__canvases.map((c) => c.width * c.height));
+      assert.ok((await sizes()).some((v) => v > 0), '찾는 중에는 원본 그림을 아직 비우지 않음(찾기가 읽는 중)');
+      await page.waitForTimeout(1800);
+      assert.deepEqual((await sizes()).filter((v) => v > 0), [], '찾기가 끝난 뒤에는 모든 캔버스를 비움');
+      await page.context().close();
+    });
+
+    await scenario('메모리: 올린 뒤 · 닫은 뒤 원본 그림 · 화면 · 새긴 캔버스가 모두 비워짐(값 바꿔 보기 M12)', async () => {
+      for (const how of ['upload', 'close']) {
+        const page = await newPage(browser, 360);
+        await open(page, askScene);
+        const box = await stageBox(page);
+        await tap(page, toScreen(box, SCENE, { x: 408, y: 560 }));
+        if (how === 'upload') {
+          await page.locator('[data-mask-confirm]').check();
+          await page.locator('[data-mask-upload]').click({ force: true });
+        } else {
+          await page.locator('[data-mask-close]').click();
+          await page.locator('[data-mask-ask-yes]').click();
+        }
+        await waitOutcome(page);
+        const left = await page.evaluate(() => window.__canvases.map((c) => `${c.width}x${c.height}`).filter((v) => v !== '0x0'));
+        const total = await page.evaluate(() => window.__canvases.length);
+        assert.ok(total >= 2, '캔버스를 만들었어야 함');
+        assert.deepEqual(left, [], `${how}: 비우지 않은 캔버스`);
+        await page.context().close();
+      }
+    });
+
+    await scenario('큰 파일: 50MB 넘는 파일은 읽지 않고 쉬운 문구(값 바꿔 보기 M14)', async () => {
+      const page = await newPage(browser, 360);
+      await goto(page, BASE);
+      const res = await page.evaluate(async () => {
+        const blob = new Blob([new Uint8Array(50 * 1024 * 1024 + 1)], { type: 'image/jpeg' });
+        try {
+          await window.__mask.loadPhoto(blob);
+          return 'loaded';
+        } catch (err) {
+          return err.message;
+        }
+      });
+      assert.equal(res, '사진 파일이 너무 큽니다(50MB 넘음). 휴대폰에서 크기를 줄여 다시 고르세요.');
+      await page.context().close();
+    });
+
+    for (const width of [360, 1280]) {
+      await scenario(`${width}px 문제 4 아주 긴 사진: 4800×200 사진 칸 높이 · 400×4800 사진 밖 여백 누르면 아무 일도 없음`, async () => {
+        let page = await newPage(browser, width);
+        await open(page, fx['pano-4800x200.jpg']);
+        const pb = await stageBox(page);
+        assert.ok(pb.height >= 200, `사진 칸 높이 ${pb.height}`);
+        const pimg = { width: 1600, height: 67 };
+        await tap(page, toScreen(pb, pimg, { x: 800, y: 33 }));
+        assert.equal(await markCount(page), 1, '사진 위는 놓임');
+        // 사진 위아래 여백
+        await tap(page, { x: pb.left + pb.width / 2, y: pb.top + 8 });
+        assert.equal(await markCount(page), 1, '여백은 놓이지 않음');
+        await shot(page, `fix-${width}-5-panorama.png`);
+        await checkDialog(page, `${width} 긴 가로`, width);
+        await page.context().close();
+
+        page = await newPage(browser, width);
+        await open(page, fx['tall-400x4800.jpg']);
+        const tb = await stageBox(page);
+        await tap(page, { x: tb.left + 10, y: tb.top + tb.height / 2 });
+        await tap(page, { x: tb.left + tb.width - 10, y: tb.top + tb.height / 2 });
+        assert.equal(await markCount(page), 0, '사진 밖 좌우 여백을 누르면 아무 일도 없음');
+        await page.context().close();
+      });
+    }
+
+    for (const width of [360, 1280]) {
+      await scenario(`${width}px 문제 6 작은 스티커: 손잡이가 바깥에 있어 본체를 덮지 않고, 손잡이를 끌면 크기가 튀지 않고 바뀜`, async () => {
+        const page = await newPage(browser, width);
+        await open(page, askScene);
+        const box = await stageBox(page);
+        const c = toScreen(box, SCENE, { x: 1025, y: 512 });
+        await tap(page, c);
+        await page.locator('[data-mask-size]').fill('4');
+        await page.waitForTimeout(150);
+        // 화면 캔버스에서 스티커 가운데 화소가 스티커 노랑이어야 함(손잡이 흰색 · 선이 덮지 않음)
+        const [m] = await markBoxes(page);
+        const px = await page.evaluate(({ x, y }) => {
+          const cv = document.querySelector('.adm-mask__canvas');
+          const r = cv.getBoundingClientRect();
+          const k = cv.width / r.width;
+          const d = cv.getContext('2d').getImageData(Math.round((x - r.left) * k), Math.round((y - r.top) * k), 1, 1).data;
+          return [d[0], d[1], d[2]];
+        }, m);
+        assert.ok(Math.abs(px[0] - 0xff) < 20 && Math.abs(px[1] - 0xd2) < 30 && px[2] < 120, `가운데 화소 ${px}`);
+        await shot(page, `fix-${width}-6-small-handle.png`);
+        // 손잡이를 끌어 키움: 누르는 순간 크기가 튀지 않음
+        const w0 = m.w;
+        const scale = box.width / 1600 < box.height / 1200 ? box.width / 1600 : box.height / 1200;
+        const r = (w0 / 2) / Math.SQRT2 + 14 / Math.SQRT2;
+        const handle = { x: m.x + r, y: m.y + r };
+        await drag(page, handle, { x: handle.x + 3, y: handle.y + 3 }, 2);
+        assert.equal(await markCount(page), 1, '손잡이를 끌지 않고 누르면 새 스티커가 놓이지 않음');
+        const [m1] = await markBoxes(page);
+        assert.ok(Math.abs(m1.w - w0) < 3, `손잡이를 누르고 조금 끌어도 크기가 튀지 않음 ${w0} → ${m1.w}`);
+        await drag(page, handle, { x: handle.x + 40, y: handle.y + 40 });
+        const [m2] = await markBoxes(page);
+        assert.ok(m2.w > w0 + 40, `손잡이로 커짐 ${w0} → ${m2.w} (배율 ${scale})`);
+        await page.context().close();
+      });
+    }
+
+    await scenario('문제 7 · 8 · 9: 확인 칸에서 Ctrl+Z · 키보드로 네모 가로 · 세로 따로 · 아직 못 올릴 때 버튼 글자 대비 4.5:1 이상', async () => {
+      const page = await newPage(browser, 1280);
+      await open(page, askScene);
+      const box = await stageBox(page);
+      await tap(page, toScreen(box, SCENE, { x: 408, y: 560 }));
+      await tap(page, toScreen(box, SCENE, { x: 1215, y: 555 }));
+      // 7
+      await page.locator('[data-mask-confirm]').focus();
+      await page.keyboard.press('Control+z');
+      assert.equal(await markCount(page), 1, '확인 칸에 초점이 있어도 되돌리기');
+      // 8
+      await page.locator('[data-mask-tool="rect"]').click();
+      await tap(page, toScreen(box, SCENE, { x: 310, y: 975 }));
+      const rect = page.locator('[data-mark-id]').last();
+      await rect.focus();
+      const r0 = await rect.boundingBox();
+      await page.keyboard.press('Shift+ArrowRight');
+      await page.keyboard.press('Shift+ArrowRight');
+      const r1 = await rect.boundingBox();
+      assert.ok(r1.width > r0.width + 2 && Math.abs(r1.height - r0.height) < 1, `가로만 ${JSON.stringify([r0, r1])}`);
+      await page.keyboard.press('Shift+ArrowUp');
+      const r2 = await rect.boundingBox();
+      assert.ok(r2.height < r1.height - 2 && Math.abs(r2.width - r1.width) < 1, `세로만 ${JSON.stringify([r1, r2])}`);
+      assert.match(await page.locator('[data-mask-keys]').textContent(), /Shift \+ 화살표/);
+      // 9
+      const up = page.locator('[data-mask-upload]');
+      assert.equal(await up.getAttribute('aria-disabled'), 'true');
+      const [fg, bg] = await up.evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor]);
+      const ratio = contrast(fg, bg);
+      assert.ok(ratio >= 4.5, `아직 못 올릴 때 버튼 글자 대비 ${ratio.toFixed(2)}`);
+      assert.equal(await up.evaluate((el) => getComputedStyle(el).opacity), '1');
+      console.log(`  아직 못 올릴 때 버튼 대비 ${ratio.toFixed(2)}:1`);
+      await page.context().close();
+    });
+
     // ---- 4. 막는 장치 · 조작 · 경계 입력 ----
     await scenario('가린 곳 0곳: 확인 문구가 바뀜 · 표시 뒤 가림을 놓으면 표시가 풀림 · 0곳으로 올리면 none 기록', async () => {
       const page = await newPage(browser, 360);
@@ -712,10 +1137,12 @@ async function main() {
       assert.equal(focused, '얼굴 가림 1');
       const b0 = await page.locator('[data-mark-id]').first().boundingBox();
       await page.keyboard.press('ArrowRight');
+      await page.keyboard.press('ArrowDown');
       await page.keyboard.press('Shift+ArrowDown');
       await page.keyboard.press('+');
       const b1 = await page.locator('[data-mark-id]').first().boundingBox();
-      assert.ok(b1.x > b0.x - 1 && b1.y > b0.y && b1.width > b0.width, `옮기고 키움 ${JSON.stringify([b0, b1])}`);
+      const mid = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+      assert.ok(mid(b1).x > mid(b0).x && mid(b1).y > mid(b0).y && b1.width > b0.width, `옮기고 키움 ${JSON.stringify([b0, b1])}`);
       await page.keyboard.press('Control+z');
       const b2 = await page.locator('[data-mark-id]').first().boundingBox();
       assert.deepEqual(b2, b0, '이어 누른 키는 되돌리기 한 번에 돌아감');
@@ -744,9 +1171,9 @@ async function main() {
 
     await scenario('자동 찾기 실패 · 0곳 · 멈춤(시간 초과) → 안내 후 손으로 가리기 그대로', async () => {
       for (const [query, text] of [
-        ['detect=fail', '자동 찾기를 쓰지 못했습니다'],
+        ['detect=fail', '자동으로 찾지 못했습니다'],
         ['detect=zero', '찾은 얼굴 없음'],
-        ['detect=hang&timeout=400', '자동 찾기를 쓰지 못했습니다'],
+        ['detect=hang&timeout=400', '자동으로 찾지 못했습니다'],
       ]) {
         const page = await newPage(browser, 360);
         await open(page, fx['scene-4032x3024.jpg'], query);

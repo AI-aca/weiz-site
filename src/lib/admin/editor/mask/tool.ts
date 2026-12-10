@@ -9,11 +9,13 @@
  *
  * 조작: 사진을 누르면 고른 도구(얼굴 · 네모)를 그 자리에 놓는다. 놓인 것을 끌면 옮기고, 모서리 동그라미를 끌면 크기.
  * 크기 막대 · [크게 보기](2배 · 3배, 화살표로 둘러보기) · [되돌리기](20번) · [고른 것 빼기].
- * 키보드: 사진 칸에서 Enter = 가운데에 놓기, 놓인 것에서 화살표 = 옮기기(Shift 크게) · + - = 크기 · Delete = 빼기 ·
- * Enter = 자동으로 놓인 것 확인. Ctrl+Z = 되돌리기. Esc = 닫기.
+ * 키보드: 사진 칸에서 Enter = 가운데에 놓기, 놓인 것에서 화살표 = 옮기기 · Shift + 화살표 = 크기(네모는 → ← 가로, ↓ ↑ 세로) ·
+ * + - = 크기 · Delete = 빼기 · Enter = 자동으로 놓인 것 확인. Ctrl+Z = 되돌리기. Esc = 닫기.
+ * 손가락은 한 개만 따라간다(pointerId). 두 번째 손가락이 닿으면 빈 곳 누르기(놓기)는 취소한다. 사진 밖 여백을 누르면 아무 일도 없다.
  *
- * 올리기 막는 장치: 확인 표시 전에는 올라가지 않는다(눌러도 안내). 가린 곳 0곳이면 확인 문구가 "얼굴과 이름이 없습니다"로 바뀐다.
- * 자동으로 놓고 손대지 않은 스티커가 있으면 한 번 더 묻는다.
+ * 올리기 관문은 한 곳(record.ts uploadBlock)이다. upload() 가 맨 앞에서 확인 표시 · 확인 뒤 바뀐 곳 없음 · 물음 답함 ·
+ * 자동 찾기 끝남을 모두 다시 보고, 버튼 상태는 그 결과를 보여 줄 뿐이다. 확인 표시 뒤 가린 곳이 바뀌면 표시를 풀고 다시 확인받는다.
+ * 가린 곳 0곳이면 확인 문구가 "얼굴과 이름이 없습니다"로 바뀐다. 자동으로 놓고 손대지 않은 스티커가 있으면 한 번 더 묻는다.
  */
 import './mask.css';
 import { h, uid } from '../../dom.ts';
@@ -27,8 +29,11 @@ import {
   facesFromBoxes,
   fitView,
   handleCorner,
+  handlePoint,
   cornerPoint,
   hitMark,
+  insideImage,
+  resizeBy,
   hitsHandle,
   moveMark,
   nudgeStep,
@@ -56,9 +61,16 @@ import {
 import { drawMark } from './stickers.ts';
 import { exportMasked, loadPhoto, releaseCanvas, type Photo } from './export.ts';
 import {
+  ANSWER_FIRST,
   CLOSE_ASK,
   DETECT_TEXT,
+  DETECT_TIMEOUT_MS,
+  DETECT_WAIT,
   NEED_CONFIRM,
+  RECHECK,
+  markSignature,
+  uploadBlock,
+  type UploadBlock,
   confirmLabel,
   countLine,
   markName,
@@ -124,9 +136,18 @@ function icon(name: keyof typeof ICONS): SVGSVGElement {
 const wide = () => window.matchMedia('(min-width: 1024px)').matches;
 
 type Gesture =
-  | { type: 'move'; id: number; start: Mark; from: Point; screen: Point; changed: boolean; wasAuto: boolean }
-  | { type: 'resize'; id: number; start: Mark; corner: Corner; changed: boolean }
-  | { type: 'empty'; screen: Point; view: View; moved: boolean };
+  | { type: 'move'; pointerId: number; id: number; start: Mark; from: Point; screen: Point; changed: boolean; wasAuto: boolean }
+  /** grab: 누른 자리와 모양 꼭짓점의 차이(손잡이가 바깥에 떠 있어도 누르는 순간 크기가 튀지 않게) */
+  /** 손잡이는 DRAG_THRESHOLD 넘게 끌어야 크기를 바꾼다. 그냥 누르면 보통 누르기(고르기 · 놓기)로 본다 — 작은 배율에서 바깥 손잡이가
+   *  옆 얼굴 근처에 있어도 그 얼굴에 놓는 누르기를 빼앗지 않게. */
+  | { type: 'resize'; pointerId: number; id: number; start: Mark; corner: Corner; grab: Point; screen: Point; changed: boolean }
+  | { type: 'empty'; pointerId: number; screen: Point; view: View; moved: boolean };
+
+/** 그려진 손잡이 둘레(화면 px). 이 안을 끌지 않고 누르면 아무 일도 없다. */
+const HANDLE_CORE = 12;
+
+/** 사진 칸 가장 낮은 높이(휴대폰). 아주 긴 가로 사진도 손가락으로 누를 칸이 남게. */
+const STAGE_MIN_H = 200;
 
 /** 가리기 화면을 연다. 사람이 [이 사진 올리기]를 마치거나 닫으면 끝난다. */
 export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise<MaskOutcome> {
@@ -147,8 +168,19 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     let busy = false;
     let closed = false;
     let ask: 'auto' | 'close' | null = null;
-    /** 확인 칸에 표시했을 때의 문구 종류(가린 곳 있음 · 없음). 문구가 바뀌면 표시를 푼다. */
-    let checkedNone: boolean | null = null;
+    /** 확인 칸에 표시했을 때의 가린 모양(markSignature). 모양이 바뀌면 표시를 풀고 다시 확인받는다. */
+    let checkedFor: string | null = null;
+    /** 자동 미확인 물음에 "그대로 올리기"라고 답했을 때의 가린 모양 */
+    let autoAcceptedFor: string | null = null;
+    /** 물음을 띄웠을 때의 가린 모양. 바뀌면 물음을 닫는다(지난 내용을 묻는 물음이 남지 않게). */
+    let askFor: string | null = null;
+    /** 가린 곳이 바뀌어 확인 표시를 풀었음(다시 표시할 때까지 "다시 확인" 문구로 안내) */
+    let recheck = false;
+    /** 자동 찾기가 도는 중(올리기 막음)과, 끝나거나 시간이 넘을 때 풀리는 약속(닫을 때 그림을 이 뒤에 비운다) */
+    let detecting = false;
+    let detectSettled: Promise<void> | null = null;
+    /** 사진 칸에 닿아 있는 손가락 · 마우스 */
+    const pointers = new Set<number>();
     let detectNote = '';
     /** 화살표 키로 이어서 옮길 때 되돌리기를 한 번만 쌓는다. */
     let keyRun: { id: number; at: number } | null = null;
@@ -171,7 +203,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         tabindex: '0',
         role: 'group',
         'aria-roledescription': '사진 가리기 칸',
-        'aria-label': '사진. 누른 자리에 가림을 놓습니다. 키보드는 Enter 로 가운데에 놓습니다.',
+        'aria-label': '사진. 누른 자리에 가림을 놓습니다. 키보드는 Enter 로 가운데에 놓고, 놓인 것에서 화살표로 옮기고 Shift + 화살표로 크기를 바꿉니다.',
         'data-mask-stage': '',
       },
       canvas,
@@ -212,7 +244,12 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     const rectBtn = toolButton('rect', '네모');
     const undoBtn = h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-mask-undo': '', onclick: () => doUndo() }, icon('undo'), '되돌리기');
     const tools = h('div', { class: 'adm-mask__tools', role: 'group', 'aria-label': '누르면 놓을 것' }, faceBtn, rectBtn, undoBtn);
-    const toolHelp = h('p', { class: 'adm-help' }, '얼굴은 스티커로, 이름표 · 글자는 네모로 가립니다. 놓인 것을 끌면 옮겨지고, 모서리 동그라미를 끌면 크기가 바뀝니다.');
+    const toolHelp = h(
+      'div',
+      { class: 'adm-mask__help' },
+      h('p', { class: 'adm-help' }, '얼굴은 스티커로, 이름표 · 글자는 네모로 가립니다. 놓인 것을 끌면 옮겨지고, 바깥 동그라미를 끌면 크기가 바뀝니다.'),
+      h('p', { class: 'adm-help', 'data-mask-keys': '' }, '키보드: 화살표로 옮기고, Shift + 화살표로 크기를 바꿉니다(네모는 → ← 가로, ↓ ↑ 세로).'),
+    );
 
     const range = h('input', {
       id: sizeId,
@@ -307,8 +344,8 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       } else {
         const w = stage.clientWidth || viewBox.clientWidth;
         const natural = (w * img.height) / img.width;
-        const maxH = Math.max(200, Math.round(window.innerHeight * 0.56));
-        stage.style.height = `${Math.round(Math.min(natural, maxH))}px`;
+        const maxH = Math.max(STAGE_MIN_H, Math.round(window.innerHeight * 0.56));
+        stage.style.height = `${Math.round(Math.max(STAGE_MIN_H, Math.min(natural, maxH)))}px`;
       }
       const next = { width: Math.max(1, stage.clientWidth), height: Math.max(1, stage.clientHeight) };
       const focus = stageSize.width > 1 ? viewCenter(view, stageSize, img) : { x: img.width / 2, y: img.height / 2 };
@@ -386,9 +423,18 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         ctx.lineWidth = 3;
         ctx.strokeStyle = ink;
         ctx.stroke();
-        const c = toScreen(cornerPoint(sel, handleCorner(sel, size())), view);
+        // 크기 손잡이: 가림 바깥에 띄워 그린다(작은 스티커를 덮지 않게). 테두리에서 손잡이까지 짧은 선.
+        const corner = handleCorner(sel, size());
+        const c = toScreen(handlePoint(sel, corner, view.scale), view);
+        const rim = toScreen(handlePoint(sel, corner, Infinity), view);
         ctx.beginPath();
-        ctx.arc(c.x, c.y, 10, 0, Math.PI * 2);
+        ctx.moveTo(rim.x, rim.y);
+        ctx.lineTo(c.x, c.y);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = ink;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, 9, 0, Math.PI * 2);
         ctx.fillStyle = surface;
         ctx.fill();
         ctx.lineWidth = 3;
@@ -463,17 +509,24 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       zoomBtn.setAttribute('aria-label', zoom() === 1 ? '크게 보기(2배)' : zoom() === 2 ? '더 크게 보기(3배)' : '원래 크기로 보기');
       panRow.hidden = zoom() === 1;
       panLabel.textContent = `${zoom()}배로 보는 중 · 사진을 끌거나 화살표로 둘러보세요`;
-      // 확인 문구가 바뀌면(가린 곳 있음 ↔ 없음) 표시를 푼다 — 다른 내용에 표시한 것이 되지 않게
-      const none = marks.length === 0;
-      if (checkbox.checked && checkedNone !== null && checkedNone !== none) {
+      const sig = markSignature(marks);
+      // 확인 표시 뒤 가린 곳이 바뀌면(놓기 · 빼기 · 옮기기 · 크기 · 되돌리기 · 자동 추가) 표시를 풀고 다시 확인받는다
+      if (checkbox.checked && checkedFor !== sig) {
         checkbox.checked = false;
-        checkedNone = null;
+        checkedFor = null;
+        recheck = true;
+        setMsg(RECHECK);
       }
+      // 떠 있는 물음이 지난 내용을 묻게 되면 닫는다(가린 곳이 바뀜 · 확인 표시가 풀림 · 자동 스티커를 모두 확인함)
+      if (ask && (askFor !== sig || (ask === 'auto' && (!checkbox.checked || pendingAuto(marks) === 0)))) hideAsk();
       checkText.textContent = confirmLabel(marks);
       checkbox.disabled = busy;
       closeBtn.disabled = busy;
-      uploadBtn.setAttribute('aria-disabled', String(busy || !checkbox.checked));
-      uploadBtn.textContent = busy ? '사진을 만드는 중…' : '이 사진 올리기';
+      const block = blocked();
+      // 버튼은 관문 결과를 보여 줄 뿐이다. 물음이 떠 있으면 주 버튼 강조는 물음의 버튼 하나만.
+      uploadBtn.setAttribute('aria-disabled', String(block !== null && block !== 'auto'));
+      uploadBtn.classList.toggle('adm-btn--primary', !ask);
+      uploadBtn.textContent = busy ? '사진을 만드는 중…' : detecting ? '얼굴을 찾는 중…' : '이 사진 올리기';
       askYes.disabled = busy;
       askNo.disabled = busy;
       render();
@@ -559,8 +612,14 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     };
 
     stage.addEventListener('pointerdown', (e) => {
-      if (!photo || busy || gesture || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if (!photo || busy || (e.pointerType === 'mouse' && e.button !== 0)) return;
       e.preventDefault();
+      pointers.add(e.pointerId);
+      if (gesture) {
+        // 두 번째 손가락: 따라가지 않는다. 빈 곳 누르기(스티커 놓기)는 취소한다(두 손가락 확대 시도에 스티커가 찍히지 않게).
+        if (gesture.type === 'empty') gesture.moved = true;
+        return;
+      }
       stage.setPointerCapture(e.pointerId);
       const sp = local(e);
       const ip = toImage(sp, view);
@@ -568,23 +627,25 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       const sel = current();
       if (sel) {
         const corner = handleCorner(sel, size());
-        if (hitsHandle(sel, corner, ip, tol)) {
-          gesture = { type: 'resize', id: sel.id, start: { ...sel }, corner, changed: false };
+        const hp = handlePoint(sel, corner, view.scale);
+        if (hitsHandle(sel, hp, ip, tol)) {
+          const cp = cornerPoint(sel, corner);
+          gesture = { type: 'resize', pointerId: e.pointerId, id: sel.id, start: { ...sel }, corner, grab: { x: ip.x - cp.x, y: ip.y - cp.y }, screen: sp, changed: false };
           return;
         }
       }
       const hit = hitMark(marks, ip, tol);
       if (hit) {
         selected = hit.id;
-        gesture = { type: 'move', id: hit.id, start: { ...hit }, from: ip, screen: sp, changed: false, wasAuto: hit.auto };
+        gesture = { type: 'move', pointerId: e.pointerId, id: hit.id, start: { ...hit }, from: ip, screen: sp, changed: false, wasAuto: hit.auto };
         sync();
         return;
       }
-      gesture = { type: 'empty', screen: sp, view, moved: false };
+      gesture = { type: 'empty', pointerId: e.pointerId, screen: sp, view, moved: pointers.size > 1 };
     });
 
     stage.addEventListener('pointermove', (e) => {
-      if (!gesture || !photo) return;
+      if (!gesture || !photo || e.pointerId !== gesture.pointerId) return;
       const sp = local(e);
       const ip = toImage(sp, view);
       if (gesture.type === 'move') {
@@ -596,11 +657,12 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         replace({ ...moveMark(gesture.start, ip.x - gesture.from.x, ip.y - gesture.from.y, size()), auto: false });
         render();
       } else if (gesture.type === 'resize') {
+        if (!gesture.changed && Math.hypot(sp.x - gesture.screen.x, sp.y - gesture.screen.y) < DRAG_THRESHOLD) return;
         if (!gesture.changed) {
           saveUndo();
           gesture.changed = true;
         }
-        replace({ ...resizeMark(gesture.start, gesture.corner, ip, size()), auto: false });
+        replace({ ...resizeMark(gesture.start, gesture.corner, { x: ip.x - gesture.grab.x, y: ip.y - gesture.grab.y }, size()), auto: false });
         render();
       } else {
         const dx = sp.x - gesture.screen.x;
@@ -615,7 +677,8 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     });
 
     const endGesture = (e: PointerEvent, cancelled: boolean) => {
-      if (!gesture) return;
+      pointers.delete(e.pointerId);
+      if (!gesture || e.pointerId !== gesture.pointerId) return;
       const g = gesture;
       gesture = null;
       if (stage.hasPointerCapture(e.pointerId)) stage.releasePointerCapture(e.pointerId);
@@ -623,8 +686,21 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         sync();
         return;
       }
-      if (g.type === 'empty' && !g.moved) {
-        addMark(tool, toImage(local(e), view));
+      if (g.type === 'resize' && !g.changed) {
+        // 손잡이 닿는 자리를 끌지 않고 누름: 그려진 손잡이 위면 아무 일도 없고, 그 둘레(옆 얼굴일 수 있음)면 보통 누르기 —
+        // 놓인 것이면 고르고, 사진 안 빈 곳이면 놓는다
+        const sp = local(e);
+        const ip = toImage(sp, view);
+        const hp = toScreen(handlePoint(g.start, g.corner, view.scale), view);
+        if (Math.hypot(sp.x - hp.x, sp.y - hp.y) > HANDLE_CORE) {
+          const hit = hitMark(marks, ip, TOUCH_RADIUS / view.scale);
+          if (hit && hit.id !== g.id) selected = hit.id;
+          else if (!hit && insideImage(ip, size())) addMark(tool, ip);
+        }
+      } else if (g.type === 'empty' && !g.moved) {
+        // 사진 밖 여백(가운데 맞춤으로 생긴 빈 곳)을 누르면 아무 일도 없다
+        const ip = toImage(local(e), view);
+        if (insideImage(ip, size())) addMark(tool, ip);
       } else if (g.type === 'move' && !g.changed && g.wasAuto) {
         // 자동으로 놓인 것을 한 번 누름 = 확인
         replace({ ...g.start, auto: false });
@@ -660,8 +736,13 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       const img = size();
       const dirs: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
       let next: Mark | null = null;
-      if (dirs[e.key]) {
-        const step = nudgeStep(img, e.shiftKey);
+      if (dirs[e.key] && e.shiftKey) {
+        // Shift + 화살표 = 크기. 네모는 → ← 가로, ↓ ↑ 세로 따로. 얼굴은 → ↓ 크게, ← ↑ 작게.
+        const step = nudgeStep(img, false) * 2;
+        const [dx, dy] = dirs[e.key];
+        next = m.kind === 'rect' ? resizeBy(m, dx * step, dy * step, img) : resizeBy(m, (dx + dy) * step, 0, img);
+      } else if (dirs[e.key]) {
+        const step = nudgeStep(img, false);
         next = moveMark(m, dirs[e.key][0] * step, dirs[e.key][1] * step, img);
       } else if (e.key === '+' || e.key === '=') {
         next = scaleMark(m, 1.1, img);
@@ -686,7 +767,9 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     }
 
     dialog.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !(e.target instanceof HTMLInputElement && e.target.type !== 'range')) {
+      // 글자 칸이 아니면(확인 칸 · 크기 막대 · 버튼 포함) Ctrl+Z = 되돌리기
+      const typing = e.target instanceof HTMLInputElement && !['range', 'checkbox'].includes(e.target.type);
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing) {
         e.preventDefault();
         doUndo();
       }
@@ -713,13 +796,49 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
 
     // ---- 확인 · 올리기 · 닫기 ----
     checkbox.addEventListener('change', () => {
-      checkedNone = checkbox.checked ? marks.length === 0 : null;
-      if (checkbox.checked) setMsg('');
+      checkedFor = checkbox.checked ? markSignature(marks) : null;
+      if (checkbox.checked) {
+        recheck = false;
+        setMsg('');
+      }
       sync();
     });
 
+    /** 올리기 관문 — 올리기로 가는 모든 길이 이것 하나를 거친다 */
+    function blocked(): UploadBlock | null {
+      return uploadBlock({
+        loaded: Boolean(photo),
+        busy,
+        detecting,
+        askOpen: ask !== null,
+        checked: checkbox.checked,
+        checkedFor,
+        current: markSignature(marks),
+        pendingAuto: pendingAuto(marks),
+        autoAcceptedFor,
+      });
+    }
+
+    /** 막힌 까닭을 쉬운 말로 알리고, 고칠 자리로 초점을 옮긴다. */
+    function explain(block: UploadBlock): void {
+      if (block === 'unchecked' || block === 'changed') {
+        setMsg(block === 'changed' || recheck ? RECHECK : NEED_CONFIRM);
+        checkbox.focus({ preventScroll: true });
+        confirmBox.scrollIntoView({ block: 'nearest' });
+      } else if (block === 'ask') {
+        setMsg(ANSWER_FIRST);
+        askNo.focus({ preventScroll: true });
+        askBox.scrollIntoView({ block: 'nearest' });
+      } else if (block === 'detecting') {
+        setMsg(DETECT_WAIT);
+      } else if (block === 'auto') {
+        setMsg(pendingAsk(pendingAuto(marks)));
+      }
+    }
+
     function showAsk(kind: 'auto' | 'close'): void {
       ask = kind;
+      askFor = markSignature(marks);
       if (kind === 'auto') {
         askText.textContent = pendingAsk(pendingAuto(marks));
         askYes.textContent = '그대로 올리기';
@@ -730,43 +849,56 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         askNo.textContent = '계속 가리기';
       }
       askBox.hidden = false;
+      sync();
       askBox.scrollIntoView({ block: 'nearest' });
       askNo.focus({ preventScroll: true });
     }
 
     function hideAsk(): void {
       ask = null;
+      askFor = null;
       askBox.hidden = true;
     }
 
     function answerAsk(yes: boolean): void {
       const kind = ask;
+      // 닫힌(지난) 물음의 답은 아무 일도 하지 않는다
+      if (!kind) return;
       hideAsk();
       if (!yes) {
+        sync();
         (kind === 'close' ? closeBtn : uploadBtn).focus({ preventScroll: true });
         return;
       }
-      if (kind === 'auto') void upload();
-      else finish({ status: 'cancel' });
+      if (kind === 'auto') {
+        // 지금 가린 모양 그대로 올리겠다는 답. upload() 가 관문을 처음부터 다시 본다.
+        autoAcceptedFor = markSignature(marks);
+        void upload();
+      } else finish({ status: 'cancel' });
     }
 
     function tryUpload(): void {
-      if (busy || !photo) return;
-      if (!checkbox.checked) {
-        setMsg(NEED_CONFIRM);
-        checkbox.focus({ preventScroll: true });
-        confirmBox.scrollIntoView({ block: 'nearest' });
+      const block = blocked();
+      if (block === 'auto') {
+        showAsk('auto');
         return;
       }
-      if (pendingAuto(marks) > 0) {
-        showAsk('auto');
+      if (block) {
+        explain(block);
         return;
       }
       void upload();
     }
 
     async function upload(): Promise<void> {
-      if (!photo || busy) return;
+      // 관문: 어떤 길로 왔든 조건을 모두 다시 본다
+      const block = blocked();
+      if (block) {
+        explain(block);
+        sync();
+        return;
+      }
+      if (!photo) return;
       busy = true;
       setMsg('');
       sync();
@@ -811,9 +943,13 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       closed = true;
       resizeObserver.disconnect();
       if (frame) cancelAnimationFrame(frame);
-      // 원본 화소를 메모리에서 비운다
-      if (photo) releaseCanvas(photo.canvas);
+      // 원본 화소를 메모리에서 비운다. 자동 찾기가 그 그림을 읽는 중이면 찾기가 끝나거나 시간이 넘은 뒤에 비운다.
+      const original = photo?.canvas;
       photo = null;
+      if (original) {
+        if (detecting && detectSettled) void detectSettled.then(() => releaseCanvas(original));
+        else releaseCanvas(original);
+      }
       releaseCanvas(canvas);
       marks = [];
       undoStack = [];
@@ -853,16 +989,23 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     async function runDetect(detect: DetectFaces): Promise<void> {
       if (!photo) return;
       detectNote = DETECT_TEXT.running;
+      detecting = true;
       sync();
-      const timeout = options.detectTimeoutMs ?? 30000;
+      const timeout = options.detectTimeoutMs ?? DETECT_TIMEOUT_MS;
       let timer = 0;
       try {
-        const boxes = await Promise.race([
-          detect(photo.canvas),
+        const source = photo.canvas;
+        const race = Promise.race([
+          Promise.resolve().then(() => detect(source)),
           new Promise<never>((_, reject) => {
             timer = window.setTimeout(() => reject(new Error('timeout')), timeout);
           }),
         ]);
+        detectSettled = race.then(
+          () => {},
+          () => {},
+        );
+        const boxes = await race;
         if (closed || !photo) return;
         const found = facesFromBoxes(Array.isArray(boxes) ? boxes : [], size(), marks, nextId, nextVariant);
         if (found.length) {
@@ -879,7 +1022,11 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         detectNote = DETECT_TEXT.failed;
       } finally {
         window.clearTimeout(timer);
+        detecting = false;
       }
+      if (closed) return;
+      // 찾는 중 안내(올리기 막음)가 풀렸으면 지운다
+      if (msg.textContent === DETECT_WAIT) setMsg('');
       sync();
     }
 

@@ -1,5 +1,6 @@
 /**
  * 가림 모양 그리기 — 노란 웃는 얼굴 스티커 3가지(웃음 · 활짝 · 윙크)와 진회색 네모 가리개.
+ * 네모는 모서리를 둥글리지 않는다(네모 칸 전체를 덮음 — 보기보다 가림이 먼저. 총괄 결정 2026-12-10, 계획서의 "모서리 6px" 대신).
  *
  * 휴대폰 이모지 글꼴을 쓰지 않는다(애플 · 구글 · 삼성 이모지 그림은 각 회사 저작물이고 기기마다 모양이 다르다).
  * 원 · 타원 · 곡선만으로 코드로 그려 어느 기기에서나 같은 모양이다.
@@ -29,25 +30,8 @@ export const STICKER_COLORS = {
 
 /** 정한 모양 밖으로 더 그리는 폭(사진 화소) */
 export const BLEED = 1;
-/** 네모 모서리 둥긂(사진 화소) */
-export const BOX_RADIUS = 6;
 
 export const STICKER_NAMES: Record<StickerVariant, string> = { 0: '웃음', 1: '활짝', 2: '윙크' };
-
-function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
-  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
-  ctx.beginPath();
-  ctx.moveTo(x + rr, y);
-  ctx.lineTo(x + w - rr, y);
-  ctx.arcTo(x + w, y, x + w, y + rr, rr);
-  ctx.lineTo(x + w, y + h - rr);
-  ctx.arcTo(x + w, y + h, x + w - rr, y + h, rr);
-  ctx.lineTo(x + rr, y + h);
-  ctx.arcTo(x, y + h, x, y + h - rr, rr);
-  ctx.lineTo(x, y + rr);
-  ctx.arcTo(x, y, x + rr, y, rr);
-  ctx.closePath();
-}
 
 function disc(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string): void {
   ctx.beginPath();
@@ -124,12 +108,11 @@ export function drawFace(ctx: CanvasRenderingContext2D, cx: number, cy: number, 
   ctx.restore();
 }
 
-/** 네모 가리개(진회색, 글자 없음). (cx, cy) 가운데, w · h 크기. */
+/** 네모 가리개(진회색, 글자 없음, 모서리 각짐). (cx, cy) 가운데, w · h 크기. */
 export function drawBox(ctx: CanvasRenderingContext2D, cx: number, cy: number, w: number, h: number): void {
   ctx.save();
-  roundRectPath(ctx, cx - w / 2 - BLEED, cy - h / 2 - BLEED, w + BLEED * 2, h + BLEED * 2, BOX_RADIUS);
   ctx.fillStyle = STICKER_COLORS.box;
-  ctx.fill();
+  ctx.fillRect(cx - w / 2 - BLEED, cy - h / 2 - BLEED, w + BLEED * 2, h + BLEED * 2);
   ctx.restore();
 }
 
@@ -144,19 +127,10 @@ export function drawMarks(ctx: CanvasRenderingContext2D, marks: readonly Mark[])
 }
 
 /**
- * 가림이 반드시 덮는 모양(사진 화소 점 기준). 얼굴은 지름 w 의 원, 네모는 모서리 BOX_RADIUS 로 둥근 w × h.
+ * 가림이 반드시 덮는 모양(사진 화소 점 기준). 얼굴은 지름 w 의 원, 네모는 w × h 칸 전체.
  * 화소 검사는 화소 가운데가 이 모양 안이면 사진과 섞이지 않았는지 본다.
  */
 export function covers(m: Mark, p: Point): boolean {
   if (m.kind === 'face') return (p.x - m.cx) ** 2 + (p.y - m.cy) ** 2 <= (m.w / 2) ** 2;
-  const hw = m.w / 2;
-  const hh = m.h / 2;
-  const dx = Math.abs(p.x - m.cx);
-  const dy = Math.abs(p.y - m.cy);
-  if (dx > hw || dy > hh) return false;
-  const r = Math.min(BOX_RADIUS, hw, hh);
-  const ix = dx - (hw - r);
-  const iy = dy - (hh - r);
-  if (ix <= 0 || iy <= 0) return true;
-  return ix * ix + iy * iy <= r * r;
+  return Math.abs(p.x - m.cx) <= m.w / 2 && Math.abs(p.y - m.cy) <= m.h / 2;
 }

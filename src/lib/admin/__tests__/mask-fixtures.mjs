@@ -10,6 +10,7 @@
  *   small-800x600.jpg · tiny-300x200.jpg  작은 사진(키우지 않음)
  *   smooth-1600x1200.png     매끈한 무늬(화소 검사용, 압축 손실이 적음)
  *   big-12mb.jpg             12MB 넘는 큰 파일(잡음)
+ *   pano-4800x200.jpg · tall-400x4800.jpg  아주 긴 가로 · 세로 사진
  *   broken.heic              HEIC 이름의 깨진 파일 · empty.jpg 빈 파일
  *
  * 실행: node src/lib/admin/__tests__/mask-fixtures.mjs <폴더>   (시험 mask.e2e.mjs 는 스스로 만든다)
@@ -129,6 +130,9 @@ export async function makeFixtures(dir) {
     'tiny-300x200.jpg': await scene(300, 200, { exif: false }),
     'smooth-1600x1200.png': await smooth(),
     'big-12mb.jpg': await big(),
+    // 아주 긴 가로 · 세로 사진(사진 칸 높이 · 사진 밖 여백 누르기 시험)
+    'pano-4800x200.jpg': await scene(4800, 200, { exif: false }),
+    'tall-400x4800.jpg': await scene(400, 4800, { exif: false }),
     'broken.heic': Buffer.from('ftypheic 이것은 깨진 가짜 파일입니다 '.repeat(64)),
     'empty.jpg': Buffer.alloc(0),
   };

@@ -4,6 +4,7 @@
  * 실행: node --test src/lib/admin/__tests__/mask.test.ts
  */
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import {
   AUTO_GROW,
@@ -17,6 +18,10 @@ import {
   facesFromBoxes,
   fitView,
   handleCorner,
+  handlePoint,
+  insideImage,
+  resizeBy,
+  HANDLE_GAP,
   hitMark,
   hitsHandle,
   moveMark,
@@ -37,8 +42,12 @@ import {
 import {
   confirmLabel,
   countLine,
+  DETECT_TIMEOUT_MS,
   isPhotoCheck,
   markName,
+  markSignature,
+  uploadBlock,
+  type UploadState,
   maskRecord,
   pendingAuto,
   photoCheck,
@@ -46,7 +55,7 @@ import {
   recordText,
   uncheckedUrls,
 } from '../editor/mask/record.ts';
-import { BLEED, BOX_RADIUS, covers, drawFace, drawMarks } from '../editor/mask/stickers.ts';
+import { BLEED, covers, drawBox, drawFace, drawMarks } from '../editor/mask/stickers.ts';
 
 const IMG = { width: 1600, height: 1200 };
 const face = (over: Partial<Mark> = {}): Mark => ({ id: 1, kind: 'face', cx: 400, cy: 300, w: 100, h: 100, variant: 0, auto: false, fromAuto: false, ...over });
@@ -140,14 +149,58 @@ test('누른 자리 찾기: 맨 위 것 · 작은 스티커는 손가락 닿는 
   assert.equal(hitMark([rect()], { x: 901, y: 600 }), null);
 });
 
-test('손잡이 누름: 작은 스티커는 손잡이와 몸통 중 가까운 쪽', () => {
+test('손잡이 자리: 가림 바깥(원은 테두리 45° 자리에서 바깥으로), 배율이 작아도 화면에서 HANDLE_GAP px 떨어짐', () => {
+  assert.equal(HANDLE_GAP, 14);
+  // 얼굴 지름 100(반지름 50) · 배율 1: 테두리 45° 자리 50/√2 ≈ 35.36 + 14/√2 ≈ 9.90
+  const hp = handlePoint(face(), 'br', 1);
+  assert.ok(Math.abs(hp.x - (400 + 35.355 + 9.899)) < 0.01 && Math.abs(hp.y - (300 + 35.355 + 9.899)) < 0.01, JSON.stringify(hp));
+  // 손잡이 가운데는 원 바깥(원을 덮지 않음): 가운데에서 반지름 + HANDLE_GAP
+  assert.ok(Math.abs(Math.hypot(hp.x - 400, hp.y - 300) - (50 + 14)) < 0.01);
+  // 외접 네모 꼭짓점(450, 350)에 떠 있지 않음
+  assert.ok(Math.hypot(hp.x - 450, hp.y - 350) > 5);
+  // 배율 0.2(360px 화면): 화면에서 14px = 사진 70화소 바깥
+  const tiny = face({ cx: 100, cy: 100, w: 14, h: 14 });
+  const tp = handlePoint(tiny, 'tl', 0.2);
+  assert.ok(Math.abs(Math.hypot(tp.x - 100, tp.y - 100) - (7 + 70)) < 0.01);
+  assert.ok(tp.x < 100 && tp.y < 100);
+  // 네모는 꼭짓점에서 대각선 바깥으로
+  const rp = handlePoint(rect(), 'br', 1);
+  assert.ok(Math.abs(rp.x - (900 + 9.899)) < 0.01 && Math.abs(rp.y - (630 + 9.899)) < 0.01);
+  // 배율 무한대 = 가림 테두리 위(손잡이 선 그리기용)
+  assert.deepEqual(handlePoint(rect(), 'tl', Infinity), { x: 700, y: 570 });
+});
+
+test('손잡이 누름: 손잡이 자리 근처면 손잡이, 몸통 가운데는 옮기기', () => {
   const big = face();
-  assert.ok(hitsHandle(big, 'br', { x: 455, y: 352 }, 22));
-  assert.ok(!hitsHandle(big, 'br', { x: 400, y: 300 }, 22));
+  const hp = handlePoint(big, 'br', 1);
+  assert.ok(hitsHandle(big, hp, { x: hp.x + 5, y: hp.y }, 22));
+  assert.ok(!hitsHandle(big, hp, { x: 400, y: 300 }, 22));
   const small = face({ cx: 100, cy: 100, w: 14, h: 14 });
-  // 가운데를 누르면 옮기기(손잡이 아님), 모서리 쪽을 누르면 손잡이
-  assert.ok(!hitsHandle(small, 'br', { x: 100, y: 100 }, 22));
-  assert.ok(hitsHandle(small, 'br', { x: 110, y: 110 }, 22));
+  const sp = handlePoint(small, 'br', 1);
+  // 작은 스티커 가운데를 누르면 옮기기(손잡이 아님), 손잡이 자리를 누르면 손잡이
+  assert.ok(!hitsHandle(small, sp, { x: 100, y: 100 }, 22));
+  assert.ok(hitsHandle(small, sp, sp, 22));
+  // 너무 멀면 아님
+  assert.ok(!hitsHandle(big, hp, { x: hp.x + 30, y: hp.y }, 22));
+});
+
+test('Shift + 화살표 크기: 네모는 가로 · 세로 따로, 얼굴은 지름', () => {
+  const r = resizeBy(rect(), 24, 0, IMG);
+  assert.deepEqual([r.w, r.h, r.cx, r.cy], [224, 60, 800, 600]);
+  const r2 = resizeBy(rect(), 0, -24, IMG);
+  assert.deepEqual([r2.w, r2.h], [200, 36]);
+  // 한계 아래로는 줄지 않음
+  assert.deepEqual([resizeBy(rect(), -5000, -5000, IMG).w, resizeBy(rect(), -5000, -5000, IMG).h], [MIN_MARK, MIN_MARK]);
+  const f = resizeBy(face(), 24, 0, IMG);
+  assert.deepEqual([f.w, f.h], [124, 124]);
+  assert.equal(resizeBy(face(), -24, 0, IMG).w, 76);
+});
+
+test('사진 안 · 밖(여백을 누르면 놓지 않음)', () => {
+  assert.ok(insideImage({ x: 0, y: 0 }, IMG));
+  assert.ok(insideImage({ x: 1600, y: 1200 }, IMG));
+  assert.ok(!insideImage({ x: -0.5, y: 10 }, IMG));
+  assert.ok(!insideImage({ x: 10, y: 1200.5 }, IMG));
 });
 
 test('화면 배율: 맞춤 · 키우기 · 둘러보기 · 사진 화소 ↔ 화면 좌표', () => {
@@ -254,16 +307,21 @@ test('화면 문구: 가린 수 · 확인 문구(가린 곳 0곳이면 바뀜) �
   assert.equal(markName(marks, marks[2]), '얼굴 가림 2, 자동으로 놓음 — 확인 필요');
 });
 
-test('덮는 모양: 얼굴은 원, 네모는 모서리 둥근 네모', () => {
+test('덮는 모양: 얼굴은 원, 네모는 칸 전체(모서리까지 — 둥글리지 않음)', () => {
   const f = face();
   assert.ok(covers(f, { x: 400, y: 250 }));
   assert.ok(!covers(f, { x: 400, y: 249 }));
   assert.ok(!covers(f, { x: 449, y: 349 }));
   const r = rect();
   assert.ok(covers(r, { x: 700, y: 600 }));
-  assert.ok(covers(r, { x: 700 + BOX_RADIUS, y: 570 }));
-  // 모서리 끝 화소는 둥글게 빠짐
-  assert.ok(!covers(r, { x: 700.2, y: 570.2 }));
+  // 네 모서리 끝 화소까지 덮음
+  for (const p of [{ x: 700.2, y: 570.2 }, { x: 899.8, y: 570.2 }, { x: 700.2, y: 629.8 }, { x: 899.8, y: 629.8 }]) assert.ok(covers(r, p), JSON.stringify(p));
+  assert.ok(!covers(r, { x: 699.8, y: 600 }));
+  // 아주 작은 12×12 네모도 144화소 모두
+  const t = rect({ cx: 106, cy: 106, w: 12, h: 12 });
+  let n = 0;
+  for (let y = 100; y < 112; y += 1) for (let x = 100; x < 112; x += 1) if (covers(t, { x: x + 0.5, y: y + 0.5 })) n += 1;
+  assert.equal(n, 144);
 });
 
 test('스티커 그리기: 맨 처음 바깥 원을 BLEED 만큼 크게(가장자리까지 불투명), 그리는 동안 예외 없음', () => {
@@ -273,6 +331,7 @@ test('스티커 그리기: 맨 처음 바깥 원을 BLEED 만큼 크게(가장�
     {
       get(_t, key) {
         if (key === 'arc') return (x: number, y: number, r: number) => calls.push(`arc ${x} ${y} ${r}`);
+        if (key === 'fillRect') return (x: number, y: number, w: number, h: number) => calls.push(`fillRect ${x} ${y} ${w} ${h}`);
         return typeof key === 'string' && /^(save|restore|beginPath|fill|stroke|ellipse|clip|closePath|moveTo|lineTo|arcTo)$/.test(key) ? () => calls.push(key) : undefined;
       },
       set() {
@@ -280,9 +339,64 @@ test('스티커 그리기: 맨 처음 바깥 원을 BLEED 만큼 크게(가장�
       },
     },
   ) as unknown as CanvasRenderingContext2D;
+  // 값으로 적는다(시험이 BLEED 를 그대로 쓰면 BLEED = 0 으로 바꿔도 통과해 버린다)
+  assert.equal(BLEED, 1);
   drawFace(ctx, 100, 100, 50, 0);
-  assert.equal(calls.find((c) => c.startsWith('arc')), `arc 100 100 ${25 + BLEED}`);
+  assert.equal(calls.find((c) => c.startsWith('arc')), 'arc 100 100 26');
   for (const v of [1, 2] as const) drawFace(ctx, 100, 100, 50, v);
+  // 네모: 모서리 각진 채움, 사방 1화소 더
+  calls.length = 0;
+  drawBox(ctx, 800, 600, 200, 60);
+  assert.deepEqual(calls.filter((c) => c.startsWith('fillRect')), ['fillRect 699 569 202 62']);
+  assert.ok(!calls.includes('arcTo'));
   drawMarks(ctx, [face(), rect()]);
-  assert.ok(calls.includes('arcTo'));
+});
+
+test('올리기 관문: 조건을 모두 다시 본다(확인 표시 · 확인 뒤 바뀜 · 물음 · 자동 찾기 · 자동 미확인 답)', () => {
+  const sig = markSignature([face()]);
+  const ok: UploadState = {
+    loaded: true,
+    busy: false,
+    detecting: false,
+    askOpen: false,
+    checked: true,
+    checkedFor: sig,
+    current: sig,
+    pendingAuto: 0,
+    autoAcceptedFor: null,
+  };
+  assert.equal(uploadBlock(ok), null);
+  assert.equal(uploadBlock({ ...ok, loaded: false }), 'loading');
+  assert.equal(uploadBlock({ ...ok, busy: true }), 'busy');
+  // 자동 찾기가 도는 동안은 확인 표시가 있어도 올리지 않는다
+  assert.equal(uploadBlock({ ...ok, detecting: true }), 'detecting');
+  // 물음이 떠 있으면 아래 [이 사진 올리기]로 올라가지 않는다
+  assert.equal(uploadBlock({ ...ok, askOpen: true }), 'ask');
+  // 경로 A1: 물음 뒤 확인 표시를 풀면 막힘
+  assert.equal(uploadBlock({ ...ok, checked: false, checkedFor: null }), 'unchecked');
+  // 확인 표시 뒤 가린 곳이 바뀜(빼기 · 옮기기 · 되돌리기 0곳 …)
+  assert.equal(uploadBlock({ ...ok, current: markSignature([]) }), 'changed');
+  assert.equal(uploadBlock({ ...ok, checkedFor: null }), 'changed');
+  // 자동 미확인: 답하지 않았거나, 답한 뒤 모양이 바뀌면 다시 묻는다
+  assert.equal(uploadBlock({ ...ok, pendingAuto: 2 }), 'auto');
+  assert.equal(uploadBlock({ ...ok, pendingAuto: 2, autoAcceptedFor: sig }), null);
+  assert.equal(uploadBlock({ ...ok, pendingAuto: 2, autoAcceptedFor: markSignature([face(), rect()]) }), 'auto');
+  assert.equal(DETECT_TIMEOUT_MS, 10000);
+});
+
+test('가린 모양 값: 자리 · 크기 · 수가 바뀌면 달라지고, 자동 스티커 "확인"만으로는 같다', () => {
+  const a = face({ auto: true, fromAuto: true });
+  assert.equal(markSignature([a]), markSignature([{ ...a, auto: false }]));
+  assert.notEqual(markSignature([a]), markSignature([{ ...a, cx: a.cx + 1 }]));
+  assert.notEqual(markSignature([a]), markSignature([{ ...a, w: a.w - 1, h: a.h - 1 }]));
+  assert.notEqual(markSignature([a, rect()]), markSignature([a]));
+  assert.equal(markSignature([]), '');
+});
+
+test("사진 방향: createImageBitmap 은 imageOrientation 'from-image'(EXIF 방향 반영)로 읽는다", () => {
+  // 이 컴퓨터의 Chromium 은 'none' 도 같은 결과라 화면 시험이 차이를 못 잡는다. 사파리 · 옛 파이어폭스는 'none' 이면 EXIF 방향을
+  // 무시해 휴대폰 세로 사진이 눕는다. 그래서 값을 코드에서 직접 확인한다.
+  const src = readFileSync(new URL('../editor/mask/export.ts', import.meta.url), 'utf8');
+  const uses = [...src.matchAll(/imageOrientation:\s*'([^']+)'/g)].map((m) => m[1]);
+  assert.deepEqual(uses, ['from-image']);
 });

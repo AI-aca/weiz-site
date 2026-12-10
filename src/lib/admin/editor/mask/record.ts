@@ -86,15 +86,65 @@ export function confirmLabel(marks: readonly Mark[]): string {
   return marks.length === 0 ? '이 사진에는 사람 얼굴과 이름이 없습니다' : '이 사진의 얼굴과 이름을 모두 가렸습니다';
 }
 
+/**
+ * 올리기 관문(한 곳). 올리는 함수(upload)가 맨 앞에서 이것을 다시 검사하고, 화면 버튼 상태는 이 결과를 보여 줄 뿐이다.
+ * 어떤 길(버튼 · 물음 답 · 키보드)로 와도 아래 조건을 모두 다시 본다. null 이면 올려도 된다.
+ *   loading   사진을 아직 열지 않음
+ *   busy      만드는 중
+ *   detecting 자동 찾기가 도는 중(끝나거나 실패 · 시간 초과 뒤에 풀림)
+ *   ask       물음 상자가 떠 있음(답하기 전에는 아래 [이 사진 올리기]로 올라가지 않음)
+ *   unchecked 확인 표시 없음
+ *   changed   확인 표시 뒤 가린 곳이 바뀜(다시 확인)
+ *   auto      자동으로 놓고 확인하지 않은 곳이 있는데, 지금 가린 모양 그대로 "그대로 올리기"라고 답하지 않음
+ */
+export interface UploadState {
+  loaded: boolean;
+  busy: boolean;
+  detecting: boolean;
+  askOpen: boolean;
+  checked: boolean;
+  /** 확인 표시를 했을 때의 가린 모양(markSignature) */
+  checkedFor: string | null;
+  /** 지금 가린 모양 */
+  current: string;
+  pendingAuto: number;
+  /** "그대로 올리기"라고 답했을 때의 가린 모양 */
+  autoAcceptedFor: string | null;
+}
+
+export type UploadBlock = 'loading' | 'busy' | 'detecting' | 'ask' | 'unchecked' | 'changed' | 'auto';
+
+export function uploadBlock(s: UploadState): UploadBlock | null {
+  if (!s.loaded) return 'loading';
+  if (s.busy) return 'busy';
+  if (s.detecting) return 'detecting';
+  if (s.askOpen) return 'ask';
+  if (!s.checked) return 'unchecked';
+  if (s.checkedFor === null || s.checkedFor !== s.current) return 'changed';
+  if (s.pendingAuto > 0 && s.autoAcceptedFor !== s.current) return 'auto';
+  return null;
+}
+
+/** 가린 모양(종류 · 자리 · 크기). 이 값이 바뀌면 확인을 다시 받는다. 자동 스티커를 "확인"만 한 것은 모양이 같다. */
+export function markSignature(marks: readonly Mark[]): string {
+  return marks.map((m) => `${m.kind}:${Math.round(m.cx)},${Math.round(m.cy)},${Math.round(m.w)},${Math.round(m.h)}`).join('|');
+}
+
+export const RECHECK = '가린 곳이 바뀌어 다시 확인이 필요합니다. 사진을 다시 보고 확인 칸에 표시하세요.';
+export const ANSWER_FIRST = '위의 물음에 먼저 답하세요.';
+export const DETECT_WAIT = '얼굴을 찾는 중입니다. 끝나면 올릴 수 있습니다.';
+/** 자동 찾기를 기다리는 시간(ms). 넘으면 손으로 가리기로 안내하고 올리기를 푼다(임시 값). */
+export const DETECT_TIMEOUT_MS = 10000;
+
 export const pendingLine = (n: number): string => `자동으로 놓은 ${n}곳을 확인하세요. 점선 스티커를 누르면 확인됩니다.`;
 export const pendingAsk = (n: number): string => `자동으로 놓은 ${n}곳을 확인하지 않았습니다. 그대로 올릴까요?`;
 export const NEED_CONFIRM = '얼굴과 이름을 모두 가렸는지 확인하고, 위의 확인 칸에 표시하세요.';
 export const CLOSE_ASK = '가린 내용이 사라지고 이 사진은 올라가지 않습니다. 닫을까요?';
 
 export const DETECT_TEXT = {
-  running: '얼굴을 자동으로 찾는 중입니다. 기다리지 않고 바로 가려도 됩니다.',
+  running: '얼굴을 자동으로 찾는 중입니다. 그동안 직접 가려도 됩니다. 찾기가 끝나면 올릴 수 있습니다.',
   zero: '찾은 얼굴 없음 — 작거나 옆을 본 얼굴은 못 찾을 수 있습니다. 사진을 크게 보며 직접 확인하세요.',
-  failed: '자동 찾기를 쓰지 못했습니다. 얼굴을 직접 눌러 가리세요.',
+  failed: '자동으로 찾지 못했습니다. 직접 가려 주세요.',
   found: (n: number) => `얼굴 ${n}곳에 스티커를 자동으로 놓았습니다. 놓치거나 어긋난 곳이 있을 수 있으니 사진을 크게 보며 확인하세요.`,
 } as const;
 
