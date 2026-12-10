@@ -24,7 +24,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 
 const ROWS = [
   { id: 7, type: 'story', center_id: 'songdo', category: '행사', title: '[가짜] 발행된 글', status: 'published', pinned: true, published_at: '2026-11-20T00:00:00Z', updated_at: '2026-11-21T00:00:00Z', body: '본문', images: [], attachments: [], cover_url: null, consent_confirmed: false },
-  { id: 8, type: 'story', center_id: 'songdo', category: '수업 모습', title: '[가짜] 임시저장 글', status: 'draft', pinned: false, published_at: null, updated_at: '2026-11-22T00:00:00Z', body: '쓰는 중', images: [], attachments: [], cover_url: null, consent_confirmed: false },
+  { id: 8, type: 'story', center_id: 'songdo', category: '수업 살펴보기', title: '[가짜] 임시저장 글', status: 'draft', pinned: false, published_at: null, updated_at: '2026-11-22T00:00:00Z', body: '쓰는 중', images: [], attachments: [], cover_url: null, consent_confirmed: false },
 ];
 
 const results = [];
@@ -75,7 +75,7 @@ async function main() {
         const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
         await page.goto(`${BASE}/admin/stories/#new`);
         await page.getByLabel('제목').fill('[가짜] 사진 여러 장 글');
-        await page.getByLabel('분류').selectOption('수업 모습');
+        await page.getByLabel('분류').selectOption('수업 살펴보기');
         await fullShot(page, `new-${width}.png`);
 
         // 서식 버튼: 소제목 → 굵게 → 목록 → 링크(틀린 주소는 거절)
@@ -171,7 +171,7 @@ async function main() {
         const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
         await page.goto(`${BASE}/admin/stories/#new`);
         await page.getByLabel('제목').fill('[가짜] 표 글');
-        await page.getByLabel('분류').selectOption('수업 모습');
+        await page.getByLabel('분류').selectOption('수업 살펴보기');
         await body(page).fill('[가짜] 표 앞 문단\n표 앞 둘째 줄');
         await select(page, 3, 3); // 첫 줄 가운데 → 표는 그 줄 끝 뒤가 아니라 문단 사이에 끼지 않게 들어간다
 
