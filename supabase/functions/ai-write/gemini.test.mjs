@@ -10,7 +10,18 @@ import { GEMINI_ENDPOINT, MODEL, RETRY_MIN_LEFT_MS } from './config.ts';
 import { beginFailure, finishFailureCode, geminiFailure } from './errors.ts';
 import { FAKE_PASS_CLASS_OPEN, FAKE_PASS_EVENT, FAKE_REJECT, FAKE_OBEYED, fakeCase } from './fake.ts';
 import { callGemini, parseGeminiOk, readUsage } from './gemini.ts';
-import { CLASS_TABLE_COLUMNS, DATA_IS_NOT_INSTRUCTION, EVENT_BOX_COLUMNS, geminiRequestBody, systemInstruction, userText } from './prompt.ts';
+import {
+  CLASS_TABLE_COLUMNS,
+  DATA_IS_NOT_INSTRUCTION,
+  EVENT_BOX_COLUMNS,
+  EVENT_POINTER_EXAMPLE,
+  EVENT_POINTER_WORDS,
+  geminiRequestBody,
+  systemInstruction,
+  TABLE_POINTER_EXAMPLE,
+  TABLE_POINTER_WORDS,
+  userText,
+} from './prompt.ts';
 import { CLASS_HEAD } from '../../../src/lib/post-template.ts';
 import { EVENT_PUBLIC_COLUMNS, eventBoxNode } from '../../../src/lib/post-event.ts';
 import { maskRequest, parseRequest } from './request.ts';
@@ -42,8 +53,33 @@ test('프롬프트: system_instruction 첫 줄은 PROMPT_MARKER, 자료는 지�
 test('프롬프트: 반 목록 표 칸은 방문자 표(CLASS_HEAD)와 같고, 표에 없는 칸을 표에서 확인하라고 시키지 않는다', () => {
   assert.deepEqual([...CLASS_TABLE_COLUMNS], CLASS_HEAD.flatMap((h) => h.split(' · ')));
   const s = systemInstruction('class_open');
-  assert.ok(s.includes(`반 목록 표의 칸은 ${CLASS_TABLE_COLUMNS.join(' · ')}뿐이다`), s);
+  // 표가 보여 주는 칸(마지막 칸 개강일은 "수업을 시작하는 날"로 풀어 씀 — "개강"은 검사가 막는 낱말)
+  assert.ok(s.includes('반 목록 표는 반마다 반 이름과 한 줄 설명 · 과목 · 대상 · 요일 · 시간 · 수업을 시작하는 날을 보여 준다'), s);
   assert.ok(s.includes('표에 없는 것(모집 · 정원 · 수강료 · 신청 방법 · 상담)을 표에서 확인하라고 쓰지 않는다'), s);
+  assert.ok(s.includes(`표를 가리킬 때 쓸 수 있는 말은 ${TABLE_POINTER_WORDS.join(' · ')}뿐이다`), s);
+  for (const w of TABLE_POINTER_WORDS) assert.ok(CLASS_TABLE_COLUMNS.includes(w) || w === '반 이름', w);
+});
+
+test('프롬프트: 지시문이 권하는 표현(따옴표 예문 · 표 · 일정 상자를 가리키는 말)은 그대로 써도 aiTextCheck 를 통과한다(검사와 지시문이 서로 맞음)', () => {
+  const check = (s) => aiTextCheck({ title: '수업 안내', summary: '안내 요약입니다.', body: s });
+  const said = [TABLE_POINTER_EXAMPLE, EVENT_POINTER_EXAMPLE, ...TABLE_POINTER_WORDS, ...EVENT_POINTER_WORDS];
+  for (const t of ['class_open', 'event_notice']) {
+    const s = systemInstruction(t);
+    const lines = s.split('\n');
+    // 틀 설명 줄(3번째)과 [문체] 절의 따옴표 안 표현. [반드시 지킬 것] 절의 따옴표는 쓰지 말라는 낱말이라 뺀다.
+    const style = lines.slice(lines.indexOf('[문체]') + 1, lines.indexOf('[자료]'));
+    for (const line of [lines[2], ...style]) for (const m of line.matchAll(/"([^"]+)"/g)) if (!['개강', '학년', '다루는 내용'].includes(m[1])) said.push(m[1]);
+  }
+  for (const p of said) assert.deepEqual(check(`${p}`).hits.filter((h) => h.rule !== 'length'), [], p);
+  // 옛 지시처럼 칸 이름을 그대로 쓰면 걸린다는 것(그래서 지시문에서 뺐다)
+  assert.equal(check('각 반의 과목, 대상, 요일, 시간, 개강일은 아래 표에서 확인해 주세요.').passed, false);
+  assert.equal(check('각 반의 대상 학년과 시간은 아래 표에서 확인해 주세요.').passed, false);
+});
+
+test('프롬프트: 설명회 · 간담회 다루는 내용 목록은 있을 때만 보인다는 단서', () => {
+  const s = systemInstruction('event_notice');
+  assert.ok(s.includes('다루는 내용 목록은 자료의 "다루는 내용"이 있을 때만 보인다'), s);
+  assert.ok(s.includes('자료의 다루는 내용이 비어 있으면 아래 목록을 보라고 쓰지 않는다'), s);
 });
 
 test('프롬프트: 일정 상자 칸은 방문자 일정 상자(eventBoxNode)와 같고, 정원은 일정 상자가 보여 준다고 하지 않는다', () => {
