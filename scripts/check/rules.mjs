@@ -7,6 +7,9 @@ import path from 'node:path';
 import { BANNED_PHRASES } from '../../src/lib/content-rules.ts';
 import { PROMPT_MARKER } from '../../supabase/functions/_shared/prompt-marker.ts';
 
+/** banned-phrases 가 보지 않는 목록 파일(금지 · 과장 낱말을 그대로 적은 곳) */
+const BANNED_LIST_FILES = new Set(['src/lib/content-rules.ts', 'src/lib/tone.ts', 'src/lib/__tests__/tone.test.mjs']);
+
 /** @typedef {{ line: number, message: string }} Finding */
 /** @typedef {{ id: string, scope: 'src' | 'both', applies: (file: string) => boolean, check: (file: string, text: string) => Finding[] }} Rule */
 
@@ -192,8 +195,9 @@ export const rules = [
     id: 'banned-phrases',
     scope: 'both',
     // 목록 파일 자체(src/lib/content-rules.ts)는 금지 문구를 담고 있으므로 뺀다.
+    // 말투 기준의 과장 낱말 목록(src/lib/tone.ts)과 그 시험도 낱말을 그대로 적으므로 뺀다(총괄 결정 2026-12-10, docs/19 8절).
     applies: (f) =>
-      (f.startsWith('src/') && TEXT_EXT.test(f) && f !== 'src/lib/content-rules.ts') ||
+      (f.startsWith('src/') && TEXT_EXT.test(f) && !BANNED_LIST_FILES.has(f)) ||
       (f.startsWith('dist/') && /\.(html|js)$/.test(f)),
     check(_file, text) {
       const findings = [];

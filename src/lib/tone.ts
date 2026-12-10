@@ -2,18 +2,22 @@
  * 글 말투 기준(톤앤매너) — 기계로 잴 수 있는 값은 모두 이 파일 한 곳에 둔다. 순수 모듈(화면 · DOM · 네트워크 · Node/Deno 전용 기능 없음, import 없음).
  *
  * 말투: B안 "또렷한 합니다체"(소유자 결정 2026-12-09). 공지 · 입시정보는 그 안에서 더 담백하게.
- * 사람이 읽는 설명 · 예문은 docs/19-tone-and-voice.md. 그 문서는 값을 다시 적지 않고 이 파일을 가리킨다.
+ * 사람이 읽는 설명 · 예문은 docs/19-tone-and-voice.md. 그 문서의 목록 · 표는 이 파일 값과 같은지 시험이 본다(tone.test.mjs "문서 = 코드").
  *
- * 쓰는 곳(연결은 뒤 작업이 한다 — docs/19 6절)
- *   - AI 지시문(supabase/functions/ai-write/prompt.ts): ENDINGS · ADDRESS · TITLE · SUMMARY · CLOSING 값으로 [문체] 줄을 만든다.
+ * 쓰는 곳(연결은 뒤 작업이 한다 — docs/19 8절)
+ *   - AI 지시문(supabase/functions/ai-write/prompt.ts): ENDINGS · ADDRESS · TITLE · SUMMARY · CLOSING_KINDS 값으로 [문체] 줄을 만든다.
  *   - AI 문장 검사(ai-write 서버 함수 · 관리자 화면): toneCheck(draft, { source: 'ai' }).
  *     서버 함수는 supabase/functions/_shared/ 의 복사본을 쓴다. 이 파일을 고치면 `node scripts/sync-shared.mjs` 로 다시 복사한다.
  *   - 날짜 표기: formatKoDate() 하나(사이트의 날짜 함수 4개가 이 함수를 부르게 바꾼다).
- *   - 과장 낱말 차단 목록: EXAGGERATION_BLOCK(src/lib/content-rules.ts 의 BANNED_PHRASES 에 넣는다).
+ *   - 과장 낱말: findExaggeration() — **방문자가 읽는 글자에만** 쓴다(글 제목 · 요약 · 본문, 자료 파일의 글자 값, 빌드 결과 HTML 의 보이는 글자).
+ *     CSS · 코드 · 주석 · 속성 값은 보지 않는다(총괄 결정 2026-12-10). 그래서 소스 전체를 훑는 banned-phrases 규칙(content-rules.ts)에는 넣지 않는다.
  *
  * 걸림(block)과 경고(warn)
  *   - 기본은 경고다. 경고는 공개를 막지 않고 운영실 화면에 노란 표시로만 보인다.
- *   - AI 가 쓴 문장(source 'ai')의 해요체 · 금지 부탁 어미("~해 주시기 바랍니다" 등)만 걸림이다(총괄 결정 2026-12-09).
+ *   - AI 가 쓴 문장(source 'ai')의 해요체 · 금지 부탁 어미만 걸림이다(총괄 결정 2026-12-09).
+ *
+ * 모든 검사는 먼저 보이지 않는 글자(제어 문자 · 서식 문자 · 한글 채움 문자)를 지우고 NFC 로 맞춘 글자를 본다(stripToneHidden).
+ * 정규식은 모두 낱말 첫머리 · 고정 글자로 시작하거나 길이를 묶어, 긴 글에서도 글 길이에 비례하는 시간만 쓴다(시험: 50,000자 0.1초 안).
  *
  * 시험: node --test src/lib/__tests__/tone.test.mjs (서버 · 키 · DB 없이)
  * 한계(숨기지 않는다): 낱말 · 꼴 사전 방식이라 장면이 있는지, 입력에 없는 약속인지는 재지 못한다. 그것은 원장님 확인 화면 몫이다.
@@ -22,12 +26,25 @@
 // ── 판 ─────────────────────────────────────────────────
 
 /** 기준 판. 값을 바꾸면 올린다(AI 기록 · 채점이 어느 기준으로 쟀는지 남기기 위해) */
-export const TONE_VERSION = 'tone-v1';
+export const TONE_VERSION = 'tone-v2';
 
-// ── 글자 코드 ───────────────────────────────────────────
+// ── 보이지 않는 글자 ────────────────────────────────────
 
-/** 글자 코드 → 낱말. 과장 낱말은 이 파일 · 빌드 결과에 글자 그대로 남지 않게 코드로 적는다(content-rules.ts 와 같은 이유) */
-const w = (...codes: number[]): string => String.fromCharCode(...codes);
+/**
+ * 한글 채움 문자 · 점자 빈칸(보이지 않는데 글자로 셈). ai-guard.ts 의 FILLERS 와 같은 다섯 글자 — 시험이 같은지 본다.
+ * U+115F · U+1160 · U+3164 · U+FFA0 · U+2800
+ */
+export const HIDDEN_FILLERS: readonly string[] = ['ᅟ', 'ᅠ', 'ㅤ', 'ﾠ', '⠀'];
+
+/** 지우는 글자: 제어 문자(줄바꿈 · 탭 · CR 빼고) · 서식 문자(Cf: 폭 0 공백 · 결합자 · BOM · soft hyphen · 방향 제어) · 채움 문자. text-guard.ts stripHidden + 채움 문자 */
+const HIDDEN_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\p{Cf}ᅟᅠㅤﾠ⠀]/gu;
+
+/** 검사용 글자: 보이지 않는 글자를 지우고 NFC 로 맞춘다(지운 뒤 맞춰야 "아(U+200B)이" · 분해된 한글이 붙는다). 글을 고치지 않는다 — 검사에만 쓴다 */
+export function stripToneHidden(text: string): string {
+  return String(text ?? '')
+    .replace(HIDDEN_RE, '')
+    .normalize('NFC');
+}
 
 // ── 값 ─────────────────────────────────────────────────
 
@@ -38,13 +55,27 @@ export const ENDINGS = {
   /** 부탁 · 안내: 이 꼴 하나 */
   request: '~해 주세요',
   /** 쓰지 않는 부탁 어미(AI 문장이면 걸림) */
-  forbidRequest: ['~해 주시기 바랍니다', '~하시기 바랍니다', '~부탁드립니다'],
-  /** 쓰지 않는 서술 어미(AI 문장이면 걸림) */
-  forbidHaeyo: ['~해요', '~예요', '~이에요', '~죠', '~까요'],
+  forbidRequest: [
+    '~해 주시기 바랍니다',
+    '~해 주시길 바랍니다',
+    '~해 주시기를 바랍니다',
+    '~해 주시기 바라며',
+    '~하시기 바랍니다',
+    '~부탁합니다',
+    '~부탁드립니다',
+    '~부탁드리겠습니다',
+  ],
+  /** 쓰지 않는 서술 어미(AI 문장이면 걸림). "~해 주세요 · ~주세요"만 허용 */
+  forbidHaeyo: ['~아요 · ~어요 · ~해요', '~이에요 · ~예요', '~네요', '~죠', '~군요', '~나요', '~가요?', '~까요', '~세요(부탁 "~주세요" 빼고)'],
   /** 과거(센터 이야기): "~했습니다". "~하였습니다"는 쓰지 않는다(경고) */
   past: '~했습니다',
   forbidPast: '~하였습니다',
 } as const;
+
+/**
+ * "요"로 끝나도 어미가 아닌 명사. 이 말로 끝나는 낱말(합성 명사 "수업개요" · "전래동요" 포함)은 해요체로 보지 않는다.
+ */
+export const HAEYO_NOUNS: readonly string[] = ['개요', '소요', '동요', '수요', '필요', '중요', '주요'];
 
 /** 호칭 */
 export const ADDRESS = {
@@ -62,7 +93,7 @@ export const ADDRESS = {
   forbid: ['아이', '아이들', '우리 아이', '여러분', '부모님', '어머님', '아버님', '당 센터', '저희 센터', '본원'],
 } as const;
 
-/** 문장 길이(띄어쓰기 뺀 글자 수). 360px · 16px 글자 한 줄이 약 20자 */
+/** 문장 길이(띄어쓰기 뺀 글자 수). 360px · 16px 글자 한 줄이 약 20자. 본문에만 건다(제목 · 요약은 따로 TITLE · SUMMARY) */
 export const SENTENCE = {
   /** 권장 범위 */
   recommend: [20, 40] as const,
@@ -84,13 +115,15 @@ export const TITLE = {
 
 /** 요약 */
 export const SUMMARY = {
-  /** 권장 글자 수(띄어쓰기 포함). 넘으면 경고. 상한 120자는 AI_LIMITS.summary */
+  /** 문장 수. 넘으면 경고 */
+  sentences: 1,
+  /** 권장 글자 수(띄어쓰기 포함). 넘으면 경고. 상한 120자는 AI_LIMITS.summary. 요약에는 문장 길이(SENTENCE) 경고를 걸지 않는다 */
   recommend: 60,
-  /** 요약 첫 문장과 본문 첫 문장의 두 글자 묶음 겹침(Jaccard)이 이 값 이상이면 경고 */
+  /** 요약의 어느 문장이든 본문 첫 문장과 두 글자 묶음 겹침(Jaccard)이 이 값 이상이면 경고 */
   maxSimilarityToFirst: 0.5,
 } as const;
 
-/** 끝 문장 꼴(docs/19 5절). 같은 센터의 바로 앞 글과 같은 꼴을 연달아 쓰지 않는다 */
+/** 끝 문장 꼴(docs/19 3-3절). 같은 센터의 바로 앞 글과 같은 꼴을 연달아 쓰지 않는다 */
 export const CLOSING_KINDS = {
   next_action: '다음 행동 하나',
   audience: '대상 한 번 더(구체)',
@@ -101,37 +134,38 @@ export const CLOSING_KINDS = {
 /** 상투 문구(끝 문장에 잘 붙는 말). 문장 어디에 있든 경고 */
 export const STOCK_PHRASES: readonly { label: string; re: RegExp }[] = [
   { label: '관심과 참여', re: /관심과\s*참여/gu },
-  { label: '참여를 바랍니다', re: /(?:참여|참석)를\s*바랍니다/gu },
+  { label: '참여(참석)를 바랍니다', re: /(?:참여|참석)(?:를|을)?\s*바랍니다/gu },
   { label: '관심 부탁드립니다', re: /관심\s*부탁/gu },
   { label: '편하게 문의', re: /편하게\s*문의/gu },
-  { label: '친절히 · 자세히 안내해 드리겠습니다', re: /(?:친절히|자세히)\s*안내해\s*드리겠습니다/gu },
-  { label: '도움이 되기를 바랍니다', re: /도움이\s*되기를\s*바랍니다/gu },
+  { label: '친절히 · 자세히 안내해 드립니다', re: /(?:친절히|친절하게|자세히|자세하게)\s*안내해\s*드(?:립니다|리겠습니다)/gu },
+  { label: '도움이 되기를 바랍니다', re: /도움이\s*되(?:기를|길)\s*바랍니다/gu },
 ];
 
-/** 비어 보이는 수식어. 한 글에 서로 다른 낱말이 EMPTY_WORDS_WARN 개 이상이면 경고 */
-export const EMPTY_WORDS: readonly string[] = [
-  '체계적',
-  '차근차근',
-  '탄탄',
-  '깊이 있는',
-  '유익한',
-  '실질적',
-  '다양한',
-  '효과적',
-  '획기적',
-  '놀라운',
-  '탁월한',
-  '친절히',
-  '편하게',
+/** 비어 보이는 수식어(활용형 포함). 한 글에 서로 다른 낱말이 EMPTY_WORDS_WARN 개 이상이면 경고 */
+export const EMPTY_WORDS: readonly { word: string; re: RegExp }[] = [
+  { word: '체계적', re: /체계적/u },
+  { word: '차근차근', re: /차근차근/u },
+  { word: '탄탄', re: /탄탄/u },
+  { word: '깊이 있는', re: /깊이\s*있(?:는|게|고)/u },
+  { word: '유익한', re: /유익(?:한|하게|하고)/u },
+  { word: '실질적', re: /실질적/u },
+  { word: '다양한', re: /다양(?:한|하게|하고)/u },
+  { word: '효과적', re: /효과적/u },
+  { word: '획기적', re: /획기적/u },
+  { word: '놀라운', re: /놀라운|놀랍/u },
+  { word: '탁월한', re: /탁월(?:한|하게|하고)/u },
+  { word: '친절히', re: /친절(?:히|하게)/u },
+  { word: '편하게', re: /편하게/u },
 ];
 export const EMPTY_WORDS_WARN = 2;
 
 /** 문어 연결어 → 쉬운 말(경고) */
 export const LITERARY: readonly { word: string; use: string; re: RegExp }[] = [
   { word: '및', use: '과/와', re: /(?<![가-힣])및(?![가-힣])/gu },
-  { word: '통해', use: '~하며 · ~로', re: /(?<![가-힣])통해(?:서)?(?![가-힣])/gu },
+  { word: '통해', use: '~하며 · ~로', re: /(?<![가-힣])통(?:해서|하여|해|한)(?![가-힣])/gu },
   { word: '아울러', use: '또', re: /(?<![가-힣])아울러(?![가-힣])/gu },
-  { word: '해당', use: '이(이 반)', re: /(?<![가-힣])해당(?![가-힣]*(?:하|되|합|됩|했|된))/gu },
+  // "해당 반"만. 해당하다 · 해당되다의 활용형(해당할 · 해당될 · 해당한 · 해당합니다 …)은 동사라 통과
+  { word: '해당', use: '이(이 반)', re: /(?<![가-힣])해당(?!하|되|합|됩|했|된|할|될|한|됐|함)/gu },
 ];
 
 /**
@@ -164,79 +198,84 @@ export const NOTATION = {
   middleDotInLabel: '송도센터 · 통합',
 } as const;
 
-/** 센터 수 표기: 4 → "4개 센터". n 은 보이는 센터 수(감춘 센터 제외 — centers.ts 의 getCenters().length) */
+/** 센터 수 표기: 4 → "4개 센터". n 은 보이는 센터 수(감춘 센터 제외 — centers.ts 의 getCenters().length). 유한한 수가 아니면 빈 글자 */
 export function formatCenterCount(n: number): string {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return '';
   return `${Math.max(0, Math.trunc(n))}개 센터`;
 }
 
-// ── 과장 낱말 차단 목록(content-rules.ts 에 연결할 것) ─────
+// ── 과장 낱말(방문자가 읽는 글자에만) ─────────────────────
 
 /**
- * 새로 막을 과장 낱말(초안 2-8 표 둘째 줄, 총괄 결정 2026-12-09: 차단 목록에 넣는다).
- * 아직 content-rules.ts 의 BANNED_PHRASES 에 연결되지 않았다. 다음 작업이 `...EXAGGERATION_BLOCK` 으로 넣는다.
- * 모양은 BannedPhrase({ re, why })와 같다. 낱말은 글자 코드로 적는다(연결 뒤 이 파일이 banned-phrases 검사에 걸리지 않게).
- * 낱말 목록(사람이 읽는 글)은 docs/19 4절.
+ * 과장 · 단정 낱말(초안 2-8 표 둘째 줄, 총괄 결정 2026-12-09 · 12-10).
+ * - "최상위"(수준 이름: 최상위 선발반 · 내신 최상위)는 허용. 우열 주장 꼴(최상의 · 최상급 · 최고의 · 최고 수준)만 막는다.
+ * - 다른 낱말 속 글자는 잡지 않는다: 자유일기 · 보유일수 · 안전보장 · 설명문 · 판단연습.
+ * - "100%"는 EXAGGERATION_PERCENT 로 따로(성과 낱말과 같은 문장일 때만).
+ * 연결: 보이는 글자만 뽑아 보는 검사에서 findExaggeration() 을 부른다(docs/19 8절). content-rules.ts 의 BANNED_PHRASES 에는 넣지 않는다.
  */
-const EXAGGERATION_WORDS = [
-  w(0xcd5c, 0xc0c1), // 최상
-  w(0xcd5c, 0xcd08), // 최초
-  w(0xc720, 0xc77c), // 유일
-  w(0xb3c5, 0xc810), // 독점
-  w(0xc644, 0xbcbd), // 완벽
-  w(0xbcf4, 0xc7a5), // 보장
-  w(0xcc45, 0xc784, 0xc9c0, 0xace0), // 책임지고
-  w(0xd2b9, 0xae09), // 특급
-  w(0xd504, 0xb9ac, 0xbbf8, 0xc5c4), // 프리미엄
-];
-/** 앞에 한글이 붙으면 다른 낱말이 되는 것(설명문 · 판단연습) — 낱말 첫머리에서만 본다 */
-const EXAGGERATION_WORD_START = [
-  w(0xba85, 0xbb38), // 명문
-  w(0xb2e8, 0xc5f0), // 단연
-];
-/** 띄어쓰기를 몇 칸이든(0칸 포함) 허용 */
-const spaced = (...parts: string[]) => parts.join('\\s*');
-const EXAGGERATION_PHRASES = [
-  spaced(w(0xbc18, 0xb4dc, 0xc2dc), w(0xd569, 0xaca9)), // 반드시 합격
-  spaced(w(0xbe44, 0xad50), w(0xbd88, 0xac00)), // 비교 불가
-  '(?<![0-9])100\\s*(?:%|％|퍼센트|프로)', // 100%
+export const EXAGGERATION_WORDS: readonly { label: string; re: RegExp }[] = [
+  { label: '최상(최상위 빼고)', re: /(?<![가-힣])최상(?!위)/gu },
+  { label: '최고의 · 최고급 · 최고 수준', re: /(?<![가-힣])최고(?:의|급|\s*수준)/gu },
+  { label: '최초', re: /(?<![가-힣])최초/gu },
+  { label: '유일', re: /(?<![가-힣])유일/gu },
+  { label: '독점', re: /(?<![가-힣])독점/gu },
+  { label: '완벽', re: /(?<![가-힣])완벽/gu },
+  { label: '보장', re: /(?:(?<![가-힣])|(?<=합격|성적|효과|결과|실력|성과))보장/gu },
+  { label: '책임지고', re: /(?<![가-힣])책임지고/gu },
+  { label: '반드시 합격', re: /(?<![가-힣])반드시\s*합격/gu },
+  { label: '단연', re: /(?<![가-힣])단연/gu },
+  { label: '비교 불가', re: /(?<![가-힣])비교\s*불가/gu },
+  { label: '명문', re: /(?<![가-힣])명문/gu },
+  { label: '특급', re: /(?<![가-힣])특급/gu },
+  { label: '프리미엄', re: /(?<![가-힣])프리미엄/gu },
 ];
 
-export const EXAGGERATION_BLOCK: readonly { re: RegExp; why: string }[] = [
-  {
-    re: new RegExp(
-      [...EXAGGERATION_WORDS, ...EXAGGERATION_WORD_START.map((x) => `(?<![가-힣])${x}`), ...EXAGGERATION_PHRASES].join('|'),
-      'gu',
-    ),
-    why: '과장 · 단정 표현은 쓰지 않습니다(docs/19 4절, 학원법 과대광고 위험). 학생이 하는 일 · 수업 순서 같은 사실로 바꾸세요.',
-  },
-];
+/** "100% · 100.0% · 백 퍼센트" — 같은 문장에 성과 낱말(OUTCOME)이 있을 때만 과장으로 본다(농도 100% 같은 수업 내용은 통과) */
+export const EXAGGERATION_PERCENT = {
+  label: '100%(성과 낱말과 함께)',
+  re: /(?<![0-9.])(?:100(?:\.0+)?\s*(?:%|％|퍼센트|프로)|(?<![가-힣])백\s*(?:퍼센트|프로))/gu,
+  outcome: /합격|만족|보장|달성|성공|향상|상승|효과|적중/u,
+} as const;
 
-/** 과장 낱말 찾기(연결 전 시험 · 다음 작업용) */
+const WHY_EXAGGERATION = '과장 · 단정 표현은 쓰지 않습니다(docs/19 4절, 학원법 과대광고 위험). 학생이 하는 일 · 수업 순서 같은 사실로 바꾸세요.';
+
+/** 과장 낱말 찾기. text 는 방문자가 읽는 글자여야 한다(CSS · 코드 · 주석을 넣지 않는다). index 는 stripToneHidden 한 글자 기준. 위치 순 */
 export function findExaggeration(text: string): { match: string; index: number; why: string }[] {
+  const t = stripToneHidden(text);
   const out: { match: string; index: number; why: string }[] = [];
-  const t = String(text ?? '').normalize('NFC');
-  for (const p of EXAGGERATION_BLOCK) {
-    p.re.lastIndex = 0;
-    for (const m of t.matchAll(p.re)) out.push({ match: m[0], index: m.index, why: p.why });
+  for (const w of EXAGGERATION_WORDS) for (const m of t.matchAll(w.re)) out.push({ match: m[0], index: m.index, why: WHY_EXAGGERATION });
+  for (const m of t.matchAll(EXAGGERATION_PERCENT.re)) {
+    const [s, e] = sentenceBounds(t, m.index, m[0].length);
+    if (EXAGGERATION_PERCENT.outcome.test(t.slice(s, e))) out.push({ match: m[0], index: m.index, why: WHY_EXAGGERATION });
   }
-  return out;
+  return out.sort((a, b) => a.index - b.index);
+}
+
+/** index 자리를 품은 문장의 [시작, 끝)(마침표 · 물음표 · 느낌표 · 줄바꿈으로 나눔) */
+function sentenceBounds(t: string, index: number, length: number): [number, number] {
+  let s = index;
+  while (s > 0 && !/[.?!。\n]/u.test(t[s - 1])) s -= 1;
+  let e = index + length;
+  while (e < t.length && !/[.?!。\n]/u.test(t[e])) e += 1;
+  return [s, e];
 }
 
 // ── toneCheck ──────────────────────────────────────────
 
 export type ToneRule =
-  | 'haeyo' // 해요체 어미
-  | 'request_ending' // 금지 부탁 어미(~해 주시기 바랍니다 · ~부탁드립니다)
-  | 'command' // "~하세요" 명령
+  | 'haeyo' // 해요체 어미(문장 끝 · 쉼표 앞 · 괄호 앞 · 붙은 마침표 앞)
+  | 'request_ending' // 금지 부탁 어미(~해 주시기 바랍니다 · ~부탁드립니다 …)
   | 'address' // 쓰지 않는 호칭
   | 'principal_direct' // "원장이 직접 ~" 꼴
-  | 'sentence_long' // 긴 문장
+  | 'sentence_long' // 본문의 긴 문장
   | 'center_start' // 제목 · 요약 · 첫 문장을 센터 이름으로 시작
+  | 'center_spacing' // 센터 이름 띄어쓰기("송도 센터")
   | 'title_end' // 제목이 안내 · 공지 · 소식으로 끝남
   | 'title_long' // 제목 권장 길이 넘음
   | 'summary_long' // 요약 권장 길이 넘음
+  | 'summary_multi' // 요약이 두 문장 이상
   | 'summary_repeat' // 요약 = 본문 첫 문장 되풀이
-  | 'summary_request' // 요약에 확인 · 참고 부탁
+  | 'summary_request' // 요약에 부탁
   | 'box_pointer' // 표 · 일정 상자를 가리키는 문장
   | 'stock_phrase' // 상투 문구
   | 'closing_repeat' // 최근 글과 같은 끝 문장
@@ -254,14 +293,15 @@ export type ToneSource = 'ai' | 'human' | 'site';
 export const TONE_RULE_LABEL: Readonly<Record<ToneRule, string>> = {
   haeyo: '해요체',
   request_ending: '부탁 어미',
-  command: '명령 어미',
   address: '호칭',
   principal_direct: '원장 문구',
   sentence_long: '긴 문장',
   center_start: '센터 이름으로 시작',
+  center_spacing: '센터 이름 띄어쓰기',
   title_end: '제목 끝말',
   title_long: '긴 제목',
   summary_long: '긴 요약',
+  summary_multi: '요약 문장 수',
   summary_repeat: '요약 되풀이',
   summary_request: '요약 속 부탁',
   box_pointer: '표 · 일정 상자 가리킴',
@@ -273,10 +313,13 @@ export const TONE_RULE_LABEL: Readonly<Record<ToneRule, string>> = {
   exclamation: '느낌표',
 };
 
+/** AI 문장(source 'ai')이면 걸림이 되는 규칙. 나머지는 늘 경고 */
+export const BLOCK_RULES_FOR_AI: readonly ToneRule[] = ['haeyo', 'request_ending'];
+
 export interface ToneContext {
   /** 기본 'human'. AI 문장이면 'ai' */
   source?: ToneSource;
-  /** 센터 이름(송도센터 등). 없으면 "○○센터" 모양(한글 + 센터)으로 본다 */
+  /** 센터 이름(송도센터 등). 주면 이 이름만 센터로 본다(띄어 쓴 "송도 센터"도). 없으면 "○○센터" · "○○ 센터" 모양으로 본다 */
   centerNames?: readonly string[];
   /** 같은 센터 · 같은 틀 최근 글의 끝 문장. 본문 끝 문장이 이것과 같으면 경고 */
   recentClosings?: readonly string[];
@@ -308,18 +351,19 @@ export interface ToneDraft {
 }
 
 const WHY: Readonly<Record<ToneRule, string>> = {
-  haeyo: '홈페이지 글은 합니다체로 씁니다(~합니다 · ~습니다). 해요체(~해요 · ~예요 · ~죠)는 쓰지 않습니다.',
-  request_ending: '부탁은 "~해 주세요" 하나로 씁니다. "~해 주시기 바랍니다 · ~하시기 바랍니다 · ~부탁드립니다"는 쓰지 않습니다.',
-  command: '"~하세요"는 명령처럼 읽힙니다. "~해 주세요"로 쓰세요.',
+  haeyo: '홈페이지 글은 합니다체로 씁니다(~합니다 · ~습니다). 해요체(~해요 · ~예요 · ~네요 · ~죠 · ~세요)는 쓰지 않습니다. 부탁은 "~해 주세요"만 씁니다.',
+  request_ending: '부탁은 "~해 주세요" 하나로 씁니다. "~해 주시기(길) 바랍니다 · ~하시기 바랍니다 · ~부탁합니다 · ~부탁드립니다"는 쓰지 않습니다.',
   address: '호칭은 "학생" · "학부모님"(꼭 필요할 때만)을 씁니다. 아이 · 여러분 · 부모님 · 저희 센터 같은 말은 쓰지 않습니다.',
   principal_direct: '"원장이 직접 ~" 꼴은 쓰지 않습니다(삭제된 문구와 같은 꼴). 원장은 입력에 있는 사실만 담백하게 씁니다.',
   sentence_long: `문장이 깁니다. 360px 화면에서 읽기 쉽게 한 문장에 한 가지만 담아 나누세요(띄어쓰기 빼고 ${SENTENCE.warnNoSpace}자 안 권장).`,
   center_start: '센터 이름으로 시작하지 않습니다. 탭 제목 · 글 머리에 센터가 이미 보입니다. 무엇이 새로운지로 시작하세요.',
+  center_spacing: '센터 이름은 붙여 씁니다(송도센터).',
   title_end: `제목을 "${TITLE.forbidEnd.join(' · ')}"으로 끝내지 않습니다. 분류 표시가 글 종류를 이미 보여 줍니다. [무엇] + [가장 또렷한 특징 하나]로 쓰세요.`,
   title_long: `제목은 ${TITLE.recommend}자 안을 권합니다(360px 화면에서 두 줄 안).`,
-  summary_long: `요약은 한 문장, ${SUMMARY.recommend}자 안을 권합니다.`,
+  summary_long: `요약은 ${SUMMARY.recommend}자 안을 권합니다.`,
+  summary_multi: `요약은 ${SUMMARY.sentences}문장으로 씁니다. 목록 카드와 검색 설명에 쓰입니다.`,
   summary_repeat: '요약이 본문 첫 문장을 되풀이합니다. 요약은 "누구에게 무엇이 좋은가", 첫 문장은 "무엇이 일어나는가"로 나누세요.',
-  summary_request: '요약에는 확인 · 참고 부탁을 넣지 않습니다. 목록 카드와 검색 설명에 쓰이는 한 문장입니다.',
+  summary_request: '요약에는 확인 · 참고 · 신청 같은 부탁을 넣지 않습니다. 목록 카드와 검색 설명에 쓰이는 한 문장입니다.',
   box_pointer: '표 · 일정 상자를 가리키는 문장은 본문에 넣지 않습니다. 표 위 안내 한 줄은 글 틀이 그립니다.',
   stock_phrase: '어느 글에나 붙는 상투 문구입니다. 다음 행동 · 대상 · 준비물 · 장면 가운데 하나로 끝맺으세요.',
   closing_repeat: '같은 센터의 최근 글과 끝 문장이 같습니다. 다른 꼴로 끝맺으세요.',
@@ -357,29 +401,52 @@ export function bigramSimilarity(a: string, b: string): number {
 }
 
 /** 끝 문장 비교용: 띄어쓰기 · 문장 부호 뺌 */
-const closingKey = (s: string) => s.normalize('NFC').replace(/[\s.?!。,·"'“”‘’]/gu, '');
+const closingKey = (s: string) => stripToneHidden(s).replace(/[\s.?!。,·"'“”‘’]/gu, '');
 
 const cut80 = (s: string) => (s.length <= 80 ? s : `${s.slice(0, 80)}…`);
 
 /** 문장 끝 부호 · 닫는 따옴표 · 괄호를 뗀다 */
 const stripEnd = (s: string) => s.replace(/[\s.?!。…"'”’)\]」』]+$/u, '');
 
-/** "요"로 끝나도 해요체가 아닌 낱말 */
-const NOT_HAEYO = ['필요', '중요', '주요', '수요', '개요', '동요', '불필요'];
+/** 정규식에 넣을 글자 */
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-const HAEYO_END_RE = /([가-힣]*)(요|죠)$/u;
-const REQUEST_RE = /[가-힣]*시기\s*바랍니다|부탁\s*드립니다|부탁\s*드려요/gu;
-const ADDRESS_RE = /(?<![가-힣])(?:우리\s?아이(?:들)?|아이들|아이(?=$|[^가-힣]|가|는|를|의|에게|와|도|한테|랑|에|로|와의)|여러분|부모님|어머님|아버님|당\s?센터|저희\s?센터|본원(?![가-힣]))/gu;
-const PRINCIPAL_DIRECT_RE = /원장(?:님)?(?:이|께서)?\s*직접/gu;
-const BOX_RE = /(?<![가-힣])(?:표|일정\s*상자|안내\s*상자)(?:에서|를|을|에|가|와|는)(?![가-힣])/gu;
-const SUMMARY_REQUEST_RE = /(?:확인|참고)(?:해|하)\s*(?:주|보|시)|확인하실\s*수/gu;
-const PAST_HAYEO_RE = /[가-힣]*하였습니다/gu;
-const EXCLAIM_RE = /[!！]/gu;
-const CENTER_RE = /^[가-힣]{1,8}센터(?!장|들)/u;
+// 해요체: 한글 덩어리 끝이 "요 · 죠"이고, 그 뒤가 글 끝 · 문장 부호 · 쉼표 · 괄호 · 따옴표 · 줄바꿈(띄어쓰기 건너뜀)일 때
+const WORD_RE = /[가-힣]+/gu;
+const CLAUSE_END = /^[ \t]*(?:$|[.?!,…;:)(\]」』"'”’~\n。，、])/u;
 
-function emptyWordRe(word: string): RegExp {
-  return new RegExp(word.split(' ').join('\\s*'), 'gu');
+function haeyoWord(word: string, next: string): boolean {
+  if (!/[요죠]$/u.test(word) || word === '요' || word === '죠') return false;
+  if (HAEYO_NOUNS.some((n) => word.endsWith(n))) return false;
+  if (word.endsWith('주세요')) return false; // 허용: 부탁 "~해 주세요 · 연락주세요"
+  if (word === '가요' && !next.trimStart().startsWith('?')) return false; // 노래 "가요"(명사). 물음 "가요?"만
+  return true;
 }
+
+// 부탁 어미(금지). 낱말 첫머리에서 길이를 묶어 찾는다
+const REQUEST_RES: readonly RegExp[] = [
+  /(?<![가-힣])[가-힣]{0,12}?시(?:기를?|길)\s*바(?:랍니다|라며|라요|래요|랍니까)/gu,
+  /부탁\s*(?:드립니다|드려요|합니다|해요|드리겠습니다|드리며|드릴게요|드릴께요)/gu,
+];
+
+// 호칭: 낱말 첫머리 + (조사) + 낱말 끝. "아이로봇 · 아이디어"는 뒤가 한글로 이어져 통과
+const PARTICLE = '(?:입니다|이며|이고|이라|가|이|는|은|를|을|의|에게서|에게|께서|께|와의|와|과|도|한테|랑|에서|에|으로|로|만|처럼|하고|보다|까지|부터|마다|들)?';
+const ADDRESS_RE = new RegExp(
+  `(?<![가-힣])(?:${[...ADDRESS.forbid]
+    .sort((a, b) => b.length - a.length)
+    .map((w) => w.split(' ').map(esc).join('\\s*'))
+    .join('|')})${PARTICLE}(?![가-힣])`,
+  'gu',
+);
+// "원장(님)(이 · 은 · 는 · 도 · 께서) (낱말 세 개까지) 직접"
+const PRINCIPAL_DIRECT_RE = /(?<![가-힣])원장(?:님)?(?:께서도|께서|이|은|는|도)?(?:\s+[가-힣]{1,6}){0,3}?\s*직접/gu;
+// 표 가리킴: 가리키는 말(아래 · 위 · 다음 · 하단 · 상단 …) + (낱말 두 개까지) + 표 · 일정 상자 · 안내 상자
+const BOX_RE =
+  /(?<![가-힣])(?:아래쪽|아래|위쪽|위|다음|하단|상단|밑)(?:의|에|에서)?(?:\s+[가-힣]{1,6}){0,2}?\s+(?:표|일정\s*상자|안내\s*상자)(?:에서|으로|에|를|을|의|로|도|와|가|는|만)?(?![가-힣])/gu;
+const SUMMARY_REQUEST_RE = /(?<![가-힣])(?:[가-힣]{0,8}?(?:해|하여|해서|어|아)\s*주(?:세요|시기|시길|십시오)|(?:확인|참고|신청|문의|이용)하(?:실|시면|시기|시길))/gu;
+const PAST_HAYEO_RE = /(?<![가-힣])[가-힣]{0,10}?하였습니(?:다|까)/gu;
+const EXCLAIM_RE = /[!！]/gu;
+const LEADING_BRACKETS = /^[\s[(【「『〈<［（]*/u;
 
 /**
  * 말투 검사. 제목 · 요약 · 본문을 본다. 걸림(block)이 없으면 passed.
@@ -387,47 +454,47 @@ function emptyWordRe(word: string): RegExp {
  */
 export function toneCheck(draft: ToneDraft, ctx: ToneContext = {}): ToneResult {
   const source: ToneSource = ctx.source ?? 'human';
-  const strict: ToneLevel = source === 'ai' ? 'block' : 'warn';
   const hits: ToneHit[] = [];
-  const add = (rule: ToneRule, field: ToneField, sentence: string, match: string, level: ToneLevel = 'warn', why = WHY[rule]) =>
-    hits.push({ rule, level, field, sentence: cut80(sentence), match, why });
+  const add = (rule: ToneRule, field: ToneField, sentence: string, match: string, why = WHY[rule]) =>
+    hits.push({ rule, level: source === 'ai' && BLOCK_RULES_FOR_AI.includes(rule) ? 'block' : 'warn', field, sentence: cut80(sentence), match, why });
 
-  const text = (f: ToneField) => (typeof draft?.[f] === 'string' ? (draft[f] as string).normalize('NFC').trim() : '');
+  const text = (f: ToneField) => (typeof draft?.[f] === 'string' ? stripToneHidden(draft[f] as string).trim() : '');
   const title = text('title');
   const summary = text('summary');
   const body = text('body');
 
+  // 센터 이름: 목록이 있으면 그 이름(띄어 쓴 꼴 포함), 없으면 "○○센터 · ○○ 센터" 모양. 뒤에 "장 · 들"이 붙으면 센터 이름이 아님(센터장)
+  const names = (ctx.centerNames ?? []).map((n) => stripToneHidden(String(n ?? '')).trim()).filter(Boolean);
+  const nameSources = names.map((n) => (n.endsWith('센터') && n.length > 2 ? `${esc(n.slice(0, -2))}\\s*센터` : esc(n)));
+  const startRe = new RegExp(`^(?:${nameSources.length ? nameSources.join('|') : '[가-힣]{1,8}\\s?센터'})(?!장|들)`, 'u');
+  const spacedRes = names
+    .filter((n) => n.endsWith('센터') && n.length > 2)
+    .map((n) => new RegExp(`(?<![가-힣])${esc(n.slice(0, -2))}\\s+센터(?!장|들)`, 'gu'));
   const startsWithCenter = (s: string): string | null => {
-    const names = (ctx.centerNames ?? []).map((n) => String(n ?? '').normalize('NFC').trim()).filter(Boolean);
-    for (const n of names) if (s.startsWith(n)) return n;
-    if (names.length) return null;
-    return CENTER_RE.exec(s)?.[0] ?? null;
+    const lead = LEADING_BRACKETS.exec(s)?.[0] ?? '';
+    const m = startRe.exec(s.slice(lead.length));
+    return m ? m[0] : null;
+  };
+  const spacing = (field: ToneField, s: string) => {
+    for (const re of spacedRes) for (const m of s.matchAll(re)) add('center_spacing', field, s, m[0]);
   };
 
   const sentenceRules = (field: ToneField, s: string) => {
-    const end = stripEnd(s);
-    const em = HAEYO_END_RE.exec(end);
-    if (em) {
-      const word = em[0];
-      if (/주세요$/u.test(word)) {
-        // 허용: 부탁 "~해 주세요"
-      } else if (/세요$/u.test(word)) {
-        add('command', field, s, word);
-      } else if (!NOT_HAEYO.includes(word)) {
-        add('haeyo', field, s, word, strict);
-      }
+    for (const m of s.matchAll(WORD_RE)) {
+      const after = s.slice(m.index + m[0].length);
+      if (/[요죠]$/u.test(m[0]) && CLAUSE_END.test(after) && haeyoWord(m[0], after)) add('haeyo', field, s, m[0]);
     }
-    for (const m of s.matchAll(REQUEST_RE)) add('request_ending', field, s, m[0], strict);
+    for (const re of REQUEST_RES) for (const m of s.matchAll(re)) add('request_ending', field, s, m[0]);
     for (const m of s.matchAll(ADDRESS_RE)) add('address', field, s, m[0]);
     for (const m of s.matchAll(PRINCIPAL_DIRECT_RE)) add('principal_direct', field, s, m[0]);
     for (const p of STOCK_PHRASES) for (const m of s.matchAll(p.re)) add('stock_phrase', field, s, m[0]);
-    for (const l of LITERARY) for (const m of s.matchAll(l.re)) add('literary', field, s, m[0], 'warn', `${WHY.literary} "${l.word}" → ${l.use}`);
+    for (const l of LITERARY) for (const m of s.matchAll(l.re)) add('literary', field, s, m[0], `${WHY.literary} "${l.word}" → ${l.use}`);
     for (const m of s.matchAll(PAST_HAYEO_RE)) add('past_hayeo', field, s, m[0]);
     for (const m of s.matchAll(EXCLAIM_RE)) add('exclamation', field, s, m[0]);
-    if (field !== 'title') {
-      for (const m of s.matchAll(BOX_RE)) add('box_pointer', field, s, m[0]);
+    if (field !== 'title') for (const m of s.matchAll(BOX_RE)) add('box_pointer', field, s, m[0]);
+    if (field === 'body') {
       const n = noSpaceLength(s);
-      if (n > SENTENCE.maxNoSpace) add('sentence_long', field, s, `${n}자`, 'warn', `${WHY.sentence_long} 이 문장은 ${SENTENCE.maxNoSpace}자를 넘습니다.`);
+      if (n > SENTENCE.maxNoSpace) add('sentence_long', field, s, `${n}자`, `${WHY.sentence_long} 이 문장은 ${SENTENCE.maxNoSpace}자를 넘습니다.`);
       else if (n > SENTENCE.warnNoSpace) add('sentence_long', field, s, `${n}자`);
     }
   };
@@ -436,6 +503,7 @@ export function toneCheck(draft: ToneDraft, ctx: ToneContext = {}): ToneResult {
   if (title) {
     const c = startsWithCenter(title);
     if (c) add('center_start', 'title', title, c);
+    spacing('title', title);
     const t = stripEnd(title);
     const endWord = TITLE.forbidEnd.find((e) => t.endsWith(e));
     if (endWord) add('title_end', 'title', title, endWord);
@@ -447,10 +515,12 @@ export function toneCheck(draft: ToneDraft, ctx: ToneContext = {}): ToneResult {
   // 요약
   const summarySentences = splitSentences(summary);
   if (summary) {
-    const c = startsWithCenter(summary);
+    const c = startsWithCenter(summarySentences[0]);
     if (c) add('center_start', 'summary', summarySentences[0], c);
+    spacing('summary', summary);
     const len = [...summary].length;
     if (len > SUMMARY.recommend) add('summary_long', 'summary', summary, `${len}자`);
+    if (summarySentences.length > SUMMARY.sentences) add('summary_multi', 'summary', summary, `${summarySentences.length}문장`);
     for (const m of summary.matchAll(SUMMARY_REQUEST_RE)) add('summary_request', 'summary', summary, m[0]);
     for (const s of summarySentences) sentenceRules('summary', s);
   }
@@ -461,11 +531,14 @@ export function toneCheck(draft: ToneDraft, ctx: ToneContext = {}): ToneResult {
     const first = bodySentences[0];
     const c = startsWithCenter(first);
     if (c) add('center_start', 'body', first, c);
-    if (summarySentences.length) {
-      const sim = bigramSimilarity(summarySentences[0], first);
-      if (sim >= SUMMARY.maxSimilarityToFirst) add('summary_repeat', 'summary', summarySentences[0], `겹침 ${sim.toFixed(2)}`);
+    for (const s of summarySentences) {
+      const sim = bigramSimilarity(s, first);
+      if (sim >= SUMMARY.maxSimilarityToFirst) add('summary_repeat', 'summary', s, `겹침 ${sim.toFixed(2)}`);
     }
-    for (const s of bodySentences) sentenceRules('body', s);
+    for (const s of bodySentences) {
+      spacing('body', s);
+      sentenceRules('body', s);
+    }
     const last = bodySentences[bodySentences.length - 1];
     const key = closingKey(last);
     if (key && (ctx.recentClosings ?? []).some((r) => closingKey(String(r ?? '')) === key)) add('closing_repeat', 'body', last, last);
@@ -473,7 +546,7 @@ export function toneCheck(draft: ToneDraft, ctx: ToneContext = {}): ToneResult {
 
   // 빈 수식어(글 전체)
   const all = [title, summary, body].join('\n');
-  const found = EMPTY_WORDS.filter((word) => emptyWordRe(word).test(all));
+  const found = EMPTY_WORDS.filter((e) => e.re.test(all)).map((e) => e.word);
   if (found.length >= EMPTY_WORDS_WARN) add('empty_words', 'body', '', found.join(' · '));
 
   const blocks = hits.filter((h) => h.level === 'block').length;
@@ -493,15 +566,52 @@ interface KstParts {
   hm: string;
 }
 
-function toTime(v: string | number | Date): number {
-  if (v instanceof Date) return v.getTime();
-  if (typeof v === 'number') return v;
-  const s = String(v ?? '').trim();
-  // 날짜만(2027-05-15)이면 한국 날짜 그대로(UTC 자정으로 읽어 하루 밀리지 않게 한국 자정으로 본다)
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return Date.parse(`${s}T00:00:00+09:00`);
-  // 시간대 표시가 없는 날짜 · 시각(2027-05-15T10:30 · 2027-05-15 10:30)은 한국 시각으로 읽는다(실행하는 컴퓨터의 시간대로 읽지 않게)
-  if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(s)) return Date.parse(`${s.replace(' ', 'T')}+09:00`);
-  return Date.parse(s);
+interface Instant {
+  ms: number;
+  /** 시각 칸이 있었는지(날짜만 받은 값이면 false) */
+  hasTime: boolean;
+}
+
+/**
+ * 받는 꼴(이 밖의 글자는 빈 글자 — Date.parse 로 넘기지 않는다. 실행하는 컴퓨터 시간대 · 엔진마다 달라지기 때문)
+ *   2027-05-15 · 2027-05-15T10:30 · 2027-05-15 10:30:00 · …:00.123 · 끝에 Z · +09:00 · +0900 · +00
+ * 시간대 표시가 없으면 한국 시각으로 읽는다. 달력에 없는 날(2026-02-29 · 04-31)과 범위 밖 시각은 빈 글자.
+ */
+const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?\s*(Z|[+-]\d{2}(?::?\d{2})?)?)?$/u;
+
+function parseInstant(v: unknown): Instant | null {
+  if (v instanceof Date) return Number.isFinite(v.getTime()) ? { ms: v.getTime(), hasTime: true } : null;
+  if (typeof v === 'number') return Number.isFinite(v) ? { ms: v, hasTime: true } : null;
+  if (typeof v !== 'string') return null;
+  const m = DATE_RE.exec(v.trim());
+  if (!m) return null;
+  const [, ys, mos, ds, hs, mis, ss, frac, off] = m;
+  const y = Number(ys);
+  const mo = Number(mos);
+  const d = Number(ds);
+  if (mo < 1 || mo > 12 || d < 1) return null;
+  const daysInMonth = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  if (d > daysInMonth) return null;
+  const hasTime = hs !== undefined;
+  const h = hasTime ? Number(hs) : 0;
+  const mi = hasTime ? Number(mis) : 0;
+  const s = ss ? Number(ss) : 0;
+  if (h > 23 || mi > 59 || s > 59) return null;
+  const msPart = frac ? Number(frac.slice(0, 3).padEnd(3, '0')) : 0;
+  let offsetMs = KST_MS;
+  if (off === 'Z') offsetMs = 0;
+  else if (off) {
+    const sign = off[0] === '-' ? -1 : 1;
+    const digits = off.slice(1).replace(':', '');
+    const oh = Number(digits.slice(0, 2));
+    const om = digits.length > 2 ? Number(digits.slice(2, 4)) : 0;
+    if (oh > 14 || om > 59) return null;
+    offsetMs = sign * (oh * 60 + om) * 60 * 1000;
+  }
+  const utc = new Date(0);
+  utc.setUTCFullYear(y, mo - 1, d); // 0~99년도 그대로(Date.UTC 는 1900년대로 바꾼다)
+  utc.setUTCHours(h, mi, s, msPart);
+  return { ms: utc.getTime() - offsetMs, hasTime };
 }
 
 function kstParts(ms: number): KstParts {
@@ -516,13 +626,10 @@ function kstParts(ms: number): KstParts {
   };
 }
 
-/** 날짜만 받았는지(시간 칸 없음) */
-const isDateOnly = (v: unknown) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v.trim());
-
 export interface KoDateOptions {
-  /** 끝 시각. 같은 날이면 "10:30–12:00", 다른 날이면 "10:30 – 5월 16일(일) 12:00" */
+  /** 끝 시각. 같은 날이면 "10:30–12:00", 다른 날이면 "10:30 – 5월 16일(일) 12:00". 시작과 같거나 앞서면 시작만 보여 준다 */
   end?: string | number | Date | null;
-  /** 시간을 붙일지. 기본: 날짜만 받은 값(2027-05-15)이면 안 붙이고, 아니면 붙인다 */
+  /** 시간을 붙일지. 기본: 날짜만 받은 값(2027-05-15)이면 안 붙이고, 아니면 붙인다. 끝이 날짜만이면 끝에는 시각을 붙이지 않는다 */
   time?: boolean;
   /** 연도: 'auto'(기본) 올해와 다르면 붙임 · 'always' · 'never' */
   year?: 'auto' | 'always' | 'never';
@@ -537,28 +644,29 @@ export interface KoDateOptions {
  *   formatKoDate('2026-05-15T05:30:00Z')                         → "5월 15일(금) 14:30"(올해가 2026이면)
  *   formatKoDate('2027-05-15T01:30:00Z', { end: '…T03:00:00Z' }) → "2027년 5월 15일(토) 10:30–12:00"
  *   formatKoDate('2026-11-30T03:00:00Z', { style: 'dot' })       → "2026.11.30"
- * 읽을 수 없는 값이면 빈 글자.
+ * 읽을 수 없는 값 · 달력에 없는 날 · 정해진 꼴이 아닌 글자("1" · "2026/05/15")는 빈 글자.
  */
 export function formatKoDate(value: string | number | Date, opts: KoDateOptions = {}): string {
-  const ms = toTime(value);
-  if (!Number.isFinite(ms)) return '';
-  const a = kstParts(ms);
-  if (opts.style === 'dot') return `${a.y}.${String(a.mo).padStart(2, '0')}.${String(a.d).padStart(2, '0')}`;
+  const a = parseInstant(value);
+  if (!a) return '';
+  const ak = kstParts(a.ms);
+  if (opts.style === 'dot') return `${ak.y}.${String(ak.mo).padStart(2, '0')}.${String(ak.d).padStart(2, '0')}`;
 
-  const showTime = opts.time ?? !isDateOnly(value);
-  const nowMs = opts.now === undefined ? Date.now() : toTime(opts.now);
-  const nowYear = Number.isFinite(nowMs) ? kstParts(nowMs).y : a.y;
+  const showTime = opts.time ?? a.hasTime;
+  const now = opts.now === undefined ? { ms: Date.now(), hasTime: true } : parseInstant(opts.now);
+  const nowYear = now ? kstParts(now.ms).y : ak.y;
   const yearMode = opts.year ?? 'auto';
   const withYear = (k: KstParts, refYear: number) => yearMode === 'always' || (yearMode === 'auto' && k.y !== refYear);
   const day = (k: KstParts, refYear: number) => `${withYear(k, refYear) ? `${k.y}년 ` : ''}${k.mo}월 ${k.d}일(${k.wd})`;
 
-  const start = `${day(a, nowYear)}${showTime ? ` ${a.hm}` : ''}`;
+  const start = `${day(ak, nowYear)}${showTime ? ` ${ak.hm}` : ''}`;
   if (opts.end === undefined || opts.end === null) return start;
-  const endMs = toTime(opts.end);
-  if (!Number.isFinite(endMs)) return start;
-  const b = kstParts(endMs);
-  const sameDay = a.y === b.y && a.mo === b.mo && a.d === b.d;
-  if (sameDay) return showTime ? `${start}–${b.hm}` : start;
+  const b = parseInstant(opts.end);
+  if (!b || b.ms <= a.ms) return start; // 읽을 수 없음 · 같은 시각 · 거꾸로 된 기간 → 시작만
+  const bk = kstParts(b.ms);
+  const endTime = showTime && b.hasTime;
+  const sameDay = ak.y === bk.y && ak.mo === bk.mo && ak.d === bk.d;
+  if (sameDay) return endTime && bk.hm !== ak.hm ? `${start}–${bk.hm}` : start;
   // 끝 날짜의 연도는 시작과 다를 때 붙인다('always' 면 늘)
-  return `${start} – ${day(b, a.y)}${showTime ? ` ${b.hm}` : ''}`;
+  return `${start} – ${day(bk, ak.y)}${endTime ? ` ${bk.hm}` : ''}`;
 }
