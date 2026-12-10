@@ -854,7 +854,7 @@ async function main() {
     const QUEUE = () => ({
       posts: [
         reviewRow(21, 'pending', { title: '가짜 시험: 송도 12월 공지', body: '가짜 시험 본문입니다.\n\n문의는 센터로 해 주세요.', requested_at: '2026-12-05T01:00:00Z' }),
-        reviewRow(22, 'pending', { type: 'story', center_id: 'cheongna', category: '수업 모습', title: '가짜 시험: 청라 수업 모습', body: '가짜 시험 본문.', requested_at: '2026-12-04T01:00:00Z' }),
+        reviewRow(22, 'pending', { type: 'story', center_id: 'cheongna', category: '수업 살펴보기', title: '가짜 시험: 청라 수업 살펴보기', body: '가짜 시험 본문.', requested_at: '2026-12-04T01:00:00Z' }),
         reviewRow(23, 'pending', {
           center_id: 'gimpo',
           title: '가짜 시험: 김포 공지(검사 걸림)',

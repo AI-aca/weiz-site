@@ -91,8 +91,6 @@ export interface TemplateField {
   max?: number;
   /** 목록 칸(글자 여러 줄)이면 줄 수 한도 */
   list?: { min: number; max: number };
-  /** 줄바꿈을 받는 글자 칸(목록이 아닌 여러 줄 글) */
-  lines?: boolean;
 }
 
 export interface TemplateDef {
@@ -125,10 +123,13 @@ export const CLASS_FIELDS: readonly TemplateField[] = [
   { key: 'desc', label: '한 줄 설명', required: false, format: '글자 60자까지', max: 60 },
 ];
 
-/** 요점 상자 틀의 한도: 한 줄 60자(필수 한 줄 · 목록 줄마다) · 짧은 칸(대상 · 장소 · 단원) 40자 · 더 전할 말 300자(얼굴 가리기 계획서 Fm8Kp3Vx7Qr2Lt5 1-H) */
+/**
+ * 요점 상자 틀의 한도: 한 줄 60자(필수 한 줄 · 목록 줄마다) · 짧은 칸(대상 · 장소 · 단원) 40자.
+ * "더 전할 말"(AI 참고 메모)은 틀 자료(posts.template_data — 방문자가 읽을 수 있는 칸)에 두지 않는다. 학급개설안내와 같이
+ * 만들기 걸음의 메모(기기 보관 안 함, 가린 뒤 관리자 전용 기록 post_sources.memo)로만 다루고, 글자 수는 ai-guard.ts AI_INPUT_LIMITS.memo 를 따른다(PR #91 채점 문제 1).
+ */
 export const FACT_LINE_MAX = 60;
 export const FACT_SHORT_MAX = 40;
-export const FACT_NOTE_MAX = 300;
 
 /** 일반 공지 알림 종류(요점 상자 맨 위 배지) */
 export const NOTICE_KINDS = ['휴원', '일정 변경', '행사', '안내', '그 밖'] as const;
@@ -148,26 +149,24 @@ export const GENERAL_NOTICE_FIELDS: readonly TemplateField[] = [
 /**
  * 수업 살펴보기 틀 자료 칸(ClassLookData 의 열쇠와 같다). 얼굴 가리기 계획서 Fm8Kp3Vx7Qr2Lt5 1-H: 필수는 "어떤 수업이었나요?" 한 줄과
  * 사진 1장 이상(사진은 posts.images — TEMPLATE_PHOTOS.minPhotos, 막는 관문은 관리자 화면 몫). 칸 이름은 물음 꼴, format 은 도움말 한 줄.
- * note(더 전할 말)는 AI 가 본문을 쓸 때 참고하는 칸 — 글 화면에 따로 그리지 않는다.
+ * 세 틀 모두 틀 자료는 화면에 보이는 칸만 — 더 전할 말(AI 메모)은 틀 자료가 아니다(FACT_LINE_MAX 주석).
  */
 export const CLASS_LOOK_FIELDS: readonly TemplateField[] = [
   { key: 'lesson', label: '어떤 수업이었나요?', required: true, format: `한 줄로 씁니다(예: 분수의 덧셈을 그림으로 익힌 수업), ${FACT_LINE_MAX}자까지`, max: FACT_LINE_MAX },
   { key: 'subject', label: '어떤 과목인가요?', required: false, format: '수학 · 과학 가운데 하나를 누릅니다' },
   { key: 'grade', label: '어느 학년 수업인가요?', required: false, format: '예: 초5, 여러 학년이면 초5~초6' },
   { key: 'activities', label: '수업에서 무엇을 했나요?', required: false, format: `한 줄에 하나, 6줄까지(줄마다 ${FACT_LINE_MAX}자)`, max: FACT_LINE_MAX, list: { min: 0, max: 6 } },
-  { key: 'note', label: '더 전할 말이 있나요?', required: false, format: `학생 이름 · 학교는 쓰지 않습니다. ${FACT_NOTE_MAX}자까지`, max: FACT_NOTE_MAX, lines: true },
 ];
 
 /**
  * 우수 학습노트 틀 자료 칸(StudyNoteData 의 열쇠와 같다). 1-H: 필수는 "이 노트의 좋은 점" 한 줄과 사진 1장 이상.
- * 학생 이름 칸은 두지 않는다(동의 칸을 두지 않는 결정, docs/08). note 는 수업 살펴보기와 같다(화면에 그리지 않음).
+ * 학생 이름 칸은 두지 않는다(동의 칸을 두지 않는 결정, docs/08).
  */
 export const STUDY_NOTE_FIELDS: readonly TemplateField[] = [
   { key: 'strength', label: '이 노트의 좋은 점은 무엇인가요?', required: true, format: `한 줄로 씁니다(예: 개념마다 색을 나눠 한눈에 보입니다). 학생 이름 · 학교는 쓰지 않습니다. ${FACT_LINE_MAX}자까지`, max: FACT_LINE_MAX },
   { key: 'subject', label: '어떤 과목인가요?', required: false, format: '수학 · 과학 가운데 하나를 누릅니다' },
   { key: 'unit', label: '어느 단원인가요?', required: false, format: `예: 물질의 상태 변화, ${FACT_SHORT_MAX}자까지`, max: FACT_SHORT_MAX },
   { key: 'practice', label: '집에서 어떻게 따라 해 볼 수 있나요?', required: false, format: `한 줄에 하나, 4줄까지(줄마다 ${FACT_LINE_MAX}자)`, max: FACT_LINE_MAX, list: { min: 0, max: 4 } },
-  { key: 'note', label: '더 전할 말이 있나요?', required: false, format: `학생 이름 · 학교는 쓰지 않습니다. ${FACT_NOTE_MAX}자까지`, max: FACT_NOTE_MAX, lines: true },
 ];
 
 export const TEMPLATES: Readonly<Record<TemplateCode, TemplateDef>> = {
@@ -464,23 +463,22 @@ export interface GeneralNoticeData {
 
 /**
  * 수업 살펴보기 틀 자료. 필수는 lesson(어떤 수업이었나요?)뿐. subject 는 '' 또는 수학 · 과학. grade 는 '' 또는 초5 · 초5~초6 형식(학급개설안내와 같은 검사).
- * 자료에 이 밖의 열쇠(예: 가림 기록 photo_checks)가 더해져도 검사는 그 열쇠를 보지 않고 통과시킨다.
+ * 세 틀 모두: 자료에 이 밖의 열쇠(더 전할 말 note · 가림 기록 photo_checks 등)가 와도 검사는 통과시키되 검사 결과(data)에는
+ * 옮기지 않는다(버림). 저장할 때는 factsSaveData 로 아는 칸만 남긴다.
  */
 export interface ClassLookData {
   lesson: string;
   subject: (typeof SUBJECTS)[number] | '';
   grade: string;
   activities: string[];
-  note: string;
 }
 
-/** 우수 학습노트 틀 자료. 필수는 strength(이 노트의 좋은 점)뿐. subject 는 '' 또는 수학 · 과학. 다른 열쇠는 수업 살펴보기와 같이 보지 않는다. */
+/** 우수 학습노트 틀 자료. 필수는 strength(이 노트의 좋은 점)뿐. subject 는 '' 또는 수학 · 과학. 모르는 열쇠는 수업 살펴보기와 같이 버린다. */
 export interface StudyNoteData {
   strength: string;
   subject: (typeof SUBJECTS)[number] | '';
   unit: string;
   practice: string[];
-  note: string;
 }
 
 type Checked<K extends string, D> = { kind: K; ok: true; data: D; problems: [] } | { kind: K; ok: false; data: null; problems: TemplateProblem[] };
@@ -514,7 +512,7 @@ function lineField(r: Rec, f: TemplateField, problems: TemplateProblem[]): strin
   const bad = textProblem(s, { required: f.required }) ?? (s !== '' && isBlankText(s) ? INVISIBLE_ONLY_MESSAGE : null);
   if (bad) add(bad);
   else if (f.max !== undefined && s.length > f.max) add(`${f.max}자를 넘습니다(${s.length}자).`);
-  else if (!f.lines && /\n/.test(s)) add('줄바꿈 없이 한 줄로 씁니다.');
+  else if (/[\r\n]/.test(s)) add('줄바꿈 없이 한 줄로 씁니다.');
   return s;
 }
 
@@ -543,7 +541,7 @@ function listField(r: Rec, f: TemplateField, problems: TemplateProblem[]): strin
     const bad = textProblem(s, { required: true });
     if (bad) add(bad);
     else if (f.max !== undefined && s.length > f.max) add(`${f.max}자를 넘습니다(${s.length}자).`);
-    else if (/\n/.test(s)) add('줄바꿈 없이 한 줄로 씁니다.');
+    else if (/[\r\n]/.test(s)) add('줄바꿈 없이 한 줄로 씁니다.');
     return s;
   });
 }
@@ -609,7 +607,7 @@ export function validateGeneralNotice(value: unknown): GeneralNoticeCheck {
 }
 
 
-/** 수업 살펴보기 틀 자료 검사(얼굴 가리기 계획서 1-H 칸). 모르는 열쇠는 보지 않는다(photo_checks 등이 더해져도 통과). */
+/** 수업 살펴보기 틀 자료 검사(얼굴 가리기 계획서 1-H 칸). 모르는 열쇠(note · photo_checks 등)는 보지 않고 결과에서 버린다. */
 export function validateClassLook(value: unknown): ClassLookCheck {
   const problems: TemplateProblem[] = [];
   const r = factsRecord(value, problems);
@@ -619,12 +617,11 @@ export function validateClassLook(value: unknown): ClassLookCheck {
   const subject = subjectField(r, F('subject'), problems);
   const grade = gradeField(r, F('grade'), problems);
   const activities = listField(r, F('activities'), problems);
-  const note = lineField(r, F('note'), problems);
   if (problems.length) return { kind: 'class_look', ok: false, data: null, problems };
-  return { kind: 'class_look', ok: true, data: { lesson, subject, grade, activities, note }, problems: [] };
+  return { kind: 'class_look', ok: true, data: { lesson, subject, grade, activities }, problems: [] };
 }
 
-/** 우수 학습노트 틀 자료 검사(1-H 칸). 학생 이름 모양 알림은 입력 화면 몫(이 검사는 막지 않는다). 모르는 열쇠는 보지 않는다. */
+/** 우수 학습노트 틀 자료 검사(1-H 칸). 학생 이름 모양 알림은 입력 화면 몫(이 검사는 막지 않는다). 모르는 열쇠는 결과에서 버린다. */
 export function validateStudyNote(value: unknown): StudyNoteCheck {
   const problems: TemplateProblem[] = [];
   const r = factsRecord(value, problems);
@@ -634,9 +631,8 @@ export function validateStudyNote(value: unknown): StudyNoteCheck {
   const subject = subjectField(r, F('subject'), problems);
   const unit = lineField(r, F('unit'), problems);
   const practice = listField(r, F('practice'), problems);
-  const note = lineField(r, F('note'), problems);
   if (problems.length) return { kind: 'study_note', ok: false, data: null, problems };
-  return { kind: 'study_note', ok: true, data: { strength, subject, unit, practice, note }, problems: [] };
+  return { kind: 'study_note', ok: true, data: { strength, subject, unit, practice }, problems: [] };
 }
 
 /**
@@ -649,6 +645,15 @@ export function validateFacts(template: unknown, value: unknown): FactsCheck | n
   if (template === 'class_look') return validateClassLook(value);
   if (template === 'study_note') return validateStudyNote(value);
   return null;
+}
+
+/**
+ * 저장할 틀 자료(관리자 저장 길이 posts.template_data 에 넣을 값): 검사를 통과하면 아는 칸만 남긴 자료, 아니면 null.
+ * 더 전할 말(note) 같은 화면 밖 칸은 여기서 빠진다 — template_data 는 방문자가 읽을 수 있는 칸이다(PR #91 채점 문제 1).
+ */
+export function factsSaveData(template: unknown, value: unknown): GeneralNoticeData | ClassLookData | StudyNoteData | null {
+  const check = validateFacts(template, value);
+  return check && check.ok ? check.data : null;
 }
 
 /** 요점 상자 틀 → 자료 칸 목록(입력 화면 · templateTexts) */
@@ -797,6 +802,11 @@ export interface Rendered {
   blocks: PostBlock[];
   /** 본문에 놓이지 않은 본문 이미지(본문 아래에 붙음) */
   gallery: PostImage[];
+  /**
+   * 사진 칸 · 첨부 파일 뒤(글 끝, 이전 · 다음 글 위)에 그리는 틀 요소. 지금은 사진이 있는 수업 살펴보기 · 우수 학습노트의
+   * 진단 테스트 예약 상자만(사진을 다 본 뒤 한 번 — PR #91 채점 문제 2). 대부분의 글은 빈 목록.
+   */
+  tail: PostBlock[];
   /** 틀이 예약 상자를 그렸으면 true(글 아래 기본 예약 한 줄은 숨긴다) */
   cta: boolean;
   check: TemplateCheck;
@@ -809,18 +819,18 @@ export function postBlocks(post: RenderInput, options: RenderOptions): Rendered 
   const gallery = remainingImages(images, placed);
   const check = validateTemplate(post);
   if (check.kind === 'newsletter' && check.ok) {
-    return { blocks: [...blocks, { t: 'newsletter', node: newsletterNode(check.data, options.centerName ?? null) }], gallery, cta: false, check };
+    return { blocks: [...blocks, { t: 'newsletter', node: newsletterNode(check.data, options.centerName ?? null) }], gallery, tail: [], cta: false, check };
   }
-  if (post.template === 'event_notice') return { ...eventBlocks(blocks, post, options), gallery, check };
-  if (isFactsTemplate(post.template)) return { ...factsBlocks(blocks, post, options), gallery, check };
-  if (check.kind !== 'class_open' || !check.ok) return { blocks, gallery, cta: false, check };
+  if (post.template === 'event_notice') return { ...eventBlocks(blocks, post, options), gallery, tail: [], check };
+  if (isFactsTemplate(post.template)) return { ...factsBlocks(blocks, post, options, gallery.length > 0), gallery, check };
+  if (check.kind !== 'class_open' || !check.ok) return { blocks, gallery, tail: [], cta: false, check };
   const out: PostBlock[] = [
     ...blocks,
     { t: 'h', level: 2, c: t(CLASS_HEADING) },
     { t: 'classes', table: classTable(check.data, kstYear(post.published_at)) },
     { t: 'cta', ...RESERVE_CTA, href: options.reserveHref },
   ];
-  return { blocks: out, gallery, cta: true, check };
+  return { blocks: out, gallery, tail: [], cta: true, check };
 }
 
 /**
@@ -901,25 +911,28 @@ function listSection(heading: string, items: readonly string[], ordered: boolean
 /**
  * 요점 상자 틀(계획서 1-A 화면 순서 · 얼굴 가리기 계획서 1-H 칸):
  *   일반 공지     [요점 상자(배지 = 알림 종류)] + 본문 + [확인해 주세요] — 예약 상자 없음(글 아래 기본 예약 한 줄)
- *   수업 살펴보기 [요점 상자(과목 · 대상 · 수업)] + 본문 + [수업에서 한 일(번호)] + [진단 테스트 예약 상자]
- *   우수 학습노트 [요점 상자(과목 · 단원 · 좋은 점)] + 본문 + [집에서 따라 해 보기(번호)] + [진단 테스트 예약 상자]
- * 빈 칸은 줄째 · 목록째 그리지 않는다. 사진은 세 틀 모두 지금처럼 본문 아래 사진 칸(사진 묶음은 M4 몫). note(더 전할 말)는 그리지 않는다.
+ *   수업 살펴보기 [요점 상자(과목 · 대상 · 수업)] + 본문 + [수업에서 한 일(번호)] + (사진) + [진단 테스트 예약 상자]
+ *   우수 학습노트 [요점 상자(과목 · 단원 · 좋은 점)] + 본문 + [집에서 따라 해 보기(번호)] + (사진) + [진단 테스트 예약 상자]
+ * 예약 상자는 한 번만: 본문 아래 사진이 있으면 사진 칸 · 첨부 뒤(tail, 글 끝), 없으면 본문 끝.
+ * 빈 칸은 줄째 · 목록째 그리지 않는다. 사진은 세 틀 모두 지금처럼 본문 아래 사진 칸(사진 묶음은 M4 몫).
  * 자료가 없거나 모양이 틀리면 본문만(화면을 깨뜨리지 않음).
  */
-function factsBlocks(body: Block[], post: RenderInput, options: RenderOptions): { blocks: PostBlock[]; cta: boolean } {
+function factsBlocks(body: Block[], post: RenderInput, options: RenderOptions, hasGallery: boolean): { blocks: PostBlock[]; tail: PostBlock[]; cta: boolean } {
   const check = validateFacts(post.template, post.template_data);
-  if (!check || !check.ok) return { blocks: body, cta: false };
+  if (!check || !check.ok) return { blocks: body, tail: [], cta: false };
   // 빈 칸은 줄을 빼고, 줄도 배지도 없으면 상자 자체를 뺀다(빈 상자 없음)
   const box = factsBox(check, kstYear(post.published_at));
   const facts: PostBlock[] = box.badge || box.rows.some((r) => r.value.trim() !== '') ? [{ t: 'facts', node: factsNode(box) }] : [];
   if (check.kind === 'general_notice') {
-    return { blocks: [...facts, ...body, ...listSection(FACTS_TEXT.general_notice.todos, check.data.todos, false)], cta: false };
+    return { blocks: [...facts, ...body, ...listSection(FACTS_TEXT.general_notice.todos, check.data.todos, false)], tail: [], cta: false };
   }
   const cta: PostBlock = { t: 'cta', ...RESERVE_CTA, href: options.reserveHref };
   const list = check.kind === 'class_look'
     ? listSection(FACTS_TEXT.class_look.activities, check.data.activities, true)
     : listSection(FACTS_TEXT.study_note.practice, check.data.practice, true);
-  return { blocks: [...facts, ...body, ...list, cta], cta: true };
+  return hasGallery
+    ? { blocks: [...facts, ...body, ...list], tail: [cta], cta: true }
+    : { blocks: [...facts, ...body, ...list, cta], tail: [], cta: true };
 }
 
 // ── 출력 1: HTML 문자열(빌드) ─────────────────────────────
@@ -950,12 +963,13 @@ export function postBlocksToHtml(blocks: readonly PostBlock[]): string {
     .join('\n');
 }
 
-/** 빌드 시 정적 페이지용: 본문(틀 요소 포함) HTML + 본문 아래 이미지 + 예약 상자를 그렸는지 */
-export function postToHtml(post: RenderInput, options: RenderOptions): { body: string; gallery: string; cta: boolean; check: TemplateCheck } {
+/** 빌드 시 정적 페이지용: 본문(틀 요소 포함) HTML + 본문 아래 이미지 + 글 끝 틀 요소(tail) + 예약 상자를 그렸는지 */
+export function postToHtml(post: RenderInput, options: RenderOptions): { body: string; gallery: string; tail: string; cta: boolean; check: TemplateCheck } {
   const r = postBlocks(post, options);
   return {
     body: postBlocksToHtml(r.blocks),
     gallery: r.gallery.map((img) => figureHtml({ src: img.url, alt: img.alt, width: img.width, height: img.height })).join('\n'),
+    tail: postBlocksToHtml(r.tail),
     cta: r.cta,
     check: r.check,
   };
@@ -998,11 +1012,12 @@ export function postBlocksDom(doc: Document, blocks: readonly PostBlock[]): HTML
   });
 }
 
-/** 임시 주소 · 미리보기: 본문(body)과 본문 아래 이미지(gallery) 칸을 채운다. */
-export function renderPost(body: HTMLElement, gallery: HTMLElement | null, post: RenderInput, options: RenderOptions): Rendered {
+/** 임시 주소 · 미리보기: 본문(body) · 본문 아래 이미지(gallery) · 글 끝 틀 요소(tail) 칸을 채운다. */
+export function renderPost(body: HTMLElement, gallery: HTMLElement | null, post: RenderInput, options: RenderOptions, tail: HTMLElement | null = null): Rendered {
   const doc = body.ownerDocument;
   const r = postBlocks(post, options);
   body.replaceChildren(...postBlocksDom(doc, r.blocks));
   gallery?.replaceChildren(...r.gallery.map((img) => figureDom(doc, { src: img.url, alt: img.alt, width: img.width, height: img.height })));
+  tail?.replaceChildren(...postBlocksDom(doc, r.tail));
   return r;
 }

@@ -367,12 +367,19 @@ export const EVENT_POSTS = [
  * 발행일은 송도 다른 글보다 앞(목록 맨 뒤, 센터 메인 최근 글 칸에 끼지 않게). 경계 입력: 최대 · 값 1개 · 긴 낱말 · 특수 문자 · 틀린 자료.
  *   261 일반 공지 최대 — 알림 종류 · 날짜 범위 · 시간 범위 · 대상 40자 · 장소 · 할 일 3줄(특수 문자 · 긴 낱말)
  *   262 일반 공지 — 시간 형식이 틀린 자료 → 요점 상자 · 목록 없이 본문만
- *   263 수업 살펴보기 최대 — "어떤 수업" 60자 띄어쓰기 없는 낱말 · 학년 범위 · 한 일 6줄 · 더 전할 말(그리지 않음) · 가림 기록 photo_checks(모르는 열쇠) · 사진 5장
- *   264 우수 학습노트 최대 — 좋은 점 60자 문장 · 단원 · 따라 해 보기 4줄 · 더 전할 말 · 세로로 긴 노트 사진 2장
+ *   263 수업 살펴보기 최대 — "어떤 수업" 60자 띄어쓰기 없는 낱말 · 학년 범위 · 한 일 6줄 · 가림 기록 photo_checks(모르는 열쇠) · 사진 5장(가장 많은 경우 — 코드에 사진 장수 상한은 없음)
+ *   264 우수 학습노트 최대 — 좋은 점 60자 문장 · 단원 · 따라 해 보기 4줄 · 세로로 긴 노트 사진 2장
+ * 더 전할 말(AI 메모)은 틀 자료가 아니므로 넣지 않는다(PR #91 채점 문제 1 — 넣어도 버려지는지는 posts.test.ts).
+ * 예약 상자: 사진이 있는 수업 살펴보기 · 학습노트는 사진 칸 뒤(글 끝 칸 data-f="tail"), 사진이 없으면 본문 끝.
  *   265 수업 살펴보기 값 1개 — "어떤 수업" 한 줄만(사진 · 목록 없음)
  *   266 우수 학습노트 값 1개 — 좋은 점 한 줄 + 노트 사진 1장
  * 사진은 세 틀 모두 지금처럼 본문 아래 사진 칸(사진 묶음은 얼굴 가리기 계획서 M4 몫).
  *   267 일반 공지 값 1개 — 대상만(알림 종류 없음 → 배지 없음)
+ * 경계 화면(PR #91 채점 문제 3):
+ *   268 일반 공지 — 요점 칸이 모두 비고 "확인해 주세요"만(요점 상자 없음)
+ *   269 일반 공지 — 알림 종류 배지만(값 줄 없음)
+ *   270 수업 살펴보기 — 본문 없음 · 요점 상자 바로 아래 소제목 + 번호 목록 · 사진 1장
+ *   271 우수 학습노트 — 본문 · 목록 없음 · 요점 상자 바로 아래 사진 2장
  */
 export const LONG_FACT_LINE = '[가짜]띄어쓰기없이아주길게이어지는목록한줄로칸의폭을넘기려는시험용글자입니다';
 /** 40자(대상 · 단원 한도) 띄어쓰기 없는 낱말 */
@@ -429,7 +436,6 @@ export const FACTS_POSTS = [
       subject: '수학',
       grade: '초5~초6',
       activities: ['[가짜] 한 일 하나', '[가짜] 한 일 둘', LONG_FACT_LINE, '[가짜] <한 일> & "넷"', '[가짜] 한 일 다섯', '[가짜] 한 일 여섯'],
-      note: '[가짜] 더 전할 말 — 화면에 그리지 않는 칸',
       photo_checks: [{ url: `${GRAY}?p1`, faces: 2, boxes: [[10, 20, 30, 40]], auto: true, none: false }],
     },
     images: [photo(1), photo(2, { alt: '' }), photo(3), photo(4), photo(5)],
@@ -447,7 +453,6 @@ export const FACTS_POSTS = [
       strength: LONG_FACT_SENTENCE,
       subject: '과학',
       unit: '[가짜] 물질의 상태 변화',
-      note: '[가짜] 노트 메모 — 화면에 그리지 않는 칸',
       practice: ['[가짜] 따라 해 보기 하나', '[가짜] 따라 해 보기 둘', '[가짜] 따라 해 보기 셋', '[가짜] 따라 해 보기 넷'],
     },
     images: [note(1), note(2)],
@@ -486,6 +491,52 @@ export const FACTS_POSTS = [
     template: 'general_notice',
     template_data: { target: '[가짜] 중등 전체 반' },
     published_at: at(0, 3),
+  }),
+  post({
+    id: 268,
+    type: 'notice',
+    center_id: 'songdo',
+    category: null,
+    title: '[가짜] 일반 공지 할 일만',
+    body: '[가짜] 학부모님이 할 일만 넣은 일반 공지입니다.',
+    template: 'general_notice',
+    template_data: { todos: ['[가짜] 할 일 하나', '[가짜] 할 일 둘'] },
+    published_at: at(0, 2),
+  }),
+  post({
+    id: 269,
+    type: 'notice',
+    center_id: 'songdo',
+    category: null,
+    title: '[가짜] 일반 공지 알림 종류만',
+    body: '[가짜] 알림 종류만 고른 일반 공지입니다.',
+    template: 'general_notice',
+    template_data: { kind: '휴원' },
+    published_at: at(0, 1),
+  }),
+  post({
+    id: 270,
+    type: 'story',
+    center_id: 'songdo',
+    category: '수업 살펴보기',
+    title: '[가짜] 수업 살펴보기 본문 없음',
+    body: '',
+    template: 'class_look',
+    template_data: { lesson: '[가짜] 본문 없이 목록만 넣은 수업', activities: ['[가짜] 한 일 하나', '[가짜] 한 일 둘'] },
+    images: [photo(1)],
+    published_at: at(0, 0),
+  }),
+  post({
+    id: 271,
+    type: 'story',
+    center_id: 'songdo',
+    category: '학습노트',
+    title: '[가짜] 우수 학습노트 본문 없음',
+    body: '',
+    template: 'study_note',
+    template_data: { strength: '[가짜] 본문 없이 사진만 붙은 노트', subject: '수학' },
+    images: [note(1), note(2)],
+    published_at: at(-1, 23),
   }),
 ];
 

@@ -38,7 +38,7 @@ const builtSet = new Set(built);
 const isEventNotice = post?.template === 'event_notice' && Boolean(post.event_id);
 const event = isEventNotice && post ? await builtPostEvent(post) : null;
 const now = Date.now();
-const html = post ? postToHtml({ ...post, event }, { reserveHref, centerName, now }) : { body: '', gallery: '', cta: false };
+const html = post ? postToHtml({ ...post, event }, { reserveHref, centerName, now }) : { body: '', gallery: '', tail: '', cta: false };
 const ended = event ? eventState(event, now) === 'past' : false;
 const category = post ? categoryLabel(post) : null;
 const files = post?.attachments ?? [];
@@ -106,6 +106,9 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
       }
     </ul>
   </section>
+
+  {/* 글 끝 틀 요소(post-template.ts Rendered.tail): 사진이 있는 수업 살펴보기 · 우수 학습노트의 예약 상자 — 사진을 다 본 뒤 한 번 */}
+  <div class="post-body post__tail" data-f="tail" set:html={html.tail} />
 
   <aside class="post__cta" aria-label="진단 테스트 예약" data-f="cta" hidden={!post || html.cta}>
     <p>회원가입 없이 예약할 수 있습니다.</p>
@@ -284,7 +287,7 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
       }
       f('ended').hidden = !(event && ev.eventState(event, Date.now()) === 'past');
     }
-    const drawn = renderPost(f('body'), f('gallery'), { ...post, event }, { reserveHref: root.dataset.reserveHref ?? '/reserve/', centerName, now: Date.now() });
+    const drawn = renderPost(f('body'), f('gallery'), { ...post, event }, { reserveHref: root.dataset.reserveHref ?? '/reserve/', centerName, now: Date.now() }, f('tail'));
     if (isEventNotice) root.dataset.evReady = '1';
 
     const list = f('file-list');
@@ -452,7 +455,9 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
   .post-body :global(h2 + p),
   .post-body :global(h3 + p),
   .post-body :global(h2 + ul),
-  .post-body :global(h3 + ul) {
+  .post-body :global(h3 + ul),
+  .post-body :global(h2 + ol),
+  .post-body :global(h3 + ol) {
     margin-top: 12px;
   }
 
@@ -1445,11 +1450,6 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
       gap: 12px;
       align-items: baseline;
     }
-  }
-
-  /* 요점 상자 틀의 번호 목록(수업에서 한 일 · 집에서 따라 해 보기)도 소제목과 점 목록처럼 띄운다 */
-  .post-body :global(.post-facts ~ h2 + ol) {
-    margin-top: 12px;
   }
 
   .post__files {

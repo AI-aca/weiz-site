@@ -24,7 +24,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 
 const ROWS = [
   { id: 7, type: 'story', center_id: 'songdo', category: '행사', title: '[가짜] 발행된 글', status: 'published', pinned: true, published_at: '2026-11-20T00:00:00Z', updated_at: '2026-11-21T00:00:00Z', body: '본문', images: [], attachments: [], cover_url: null, consent_confirmed: false },
-  { id: 8, type: 'story', center_id: 'songdo', category: '수업 모습', title: '[가짜] 임시저장 글', status: 'draft', pinned: false, published_at: null, updated_at: '2026-11-22T00:00:00Z', body: '쓰는 중', images: [], attachments: [], cover_url: null, consent_confirmed: false },
+  { id: 8, type: 'story', center_id: 'songdo', category: '수업 살펴보기', title: '[가짜] 임시저장 글', status: 'draft', pinned: false, published_at: null, updated_at: '2026-11-22T00:00:00Z', body: '쓰는 중', images: [], attachments: [], cover_url: null, consent_confirmed: false },
 ];
 
 const results = [];
