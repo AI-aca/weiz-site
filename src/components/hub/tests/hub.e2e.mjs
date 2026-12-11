@@ -139,7 +139,7 @@ test('합격 실적 전체: 빌드 때 그린 res-r1 목록(구분 → 학교 �
 
   for (const width of [360, 1440]) {
     const { page, errors, context, log } = await open('/results/', width);
-    assert.equal(await page.title(), '합격 실적 | WEIZ');
+    assert.equal(await page.title(), '합격 실적 | WEIZMANN');
     assert.equal(await page.locator('[data-scope-link="all"]').getAttribute('aria-current'), 'page', '처음엔 "전체"');
     await refreshed(page);
     assert.equal(await page.locator('.res-top__k').textContent(), '5개 센터 · 역대 누적');
@@ -352,7 +352,7 @@ test('설명회 목록: 빌드 때 목록을 먼저 그림(스켈레톤 → 짧�
 test('설명회 목록: 다가오는 설명회만 가까운 순 · 주체 표시 · 상세 링크 · 제목은 글자로 · 0건 안내', async () => {
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/events/', width);
-    assert.equal(await page.title(), '설명회 | WEIZ');
+    assert.equal(await page.title(), '설명회 | WEIZMANN');
     assert.equal(await page.locator('[data-event-detail]').isHidden(), true, '목록 주소에서는 상세가 숨어 있다');
     await page.locator('#events').scrollIntoViewIfNeeded();
     // 빌드 때 그린 목록(가짜 빌드 자료)을 브라우저 조회 결과로 바꾼 뒤(data-loaded)
@@ -404,7 +404,7 @@ test('설명회 상세 보기(?id=): 내용·참석 예약 링크 · 빈 칸은 
     assert.equal(await page.locator('[data-f="state"]').textContent(), '신청 받는 중');
     assert.equal(await page.locator('[data-reserve]').isHidden(), false);
     assert.equal(await page.locator('[data-reserve-link]').getAttribute('href'), `/reserve/?type=event&event=${EVENT_A}`);
-    assert.equal(await page.title(), '[가짜] 통합 설명회 | 설명회 | WEIZ');
+    assert.equal(await page.title(), '[가짜] 통합 설명회 | 설명회 | WEIZMANN');
     await axe(page, `설명회 상세 ${width}`);
     await page.screenshot({ path: path.join(SHOTS, `events-detail-${width}.png`), fullPage: true });
     assert.deepEqual(errors, []);
