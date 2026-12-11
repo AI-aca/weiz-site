@@ -7,6 +7,10 @@
  *
  * 높이: 장면을 한 칸(grid-area 1/1)에 겹쳐 두어 넘김 화면 높이 = 가장 긴 장면 높이(넘겨도 아래 칸이 움직이지 않음, CLS 0).
  * 조작 줄은 처음부터 자리를 차지하고, 스크립트가 준비되기 전에는 보이지만 않는다(나타날 때 아래가 밀리지 않게).
+ * 조작 칩(2차, 2026-12-12): 조작 줄은 넘김 영역 맨 아래 제자리를 두고 position: sticky 로 화면 아래쪽에 붙는다 —
+ *   하단 고정 바가 있는 폭(1024px 미만)은 하단 바(높이 + 위 선 1px + 안전 영역) 위 8px, 그 밖은 화면 아래 16px.
+ *   넘김 영역이 화면보다 길면 칩이 하단 바 바로 위에 떠 있고, 넘김 영역 끝까지 내리면 제자리에 놓인다(다음 칸으로 넘어가지 않음).
+ *   사진 위에 겹쳐도 읽히게 남색 칸 바탕 + 흰 16% 테두리 알약(그림자 없음). 칩은 내용 폭만큼만 차지한다.
  */
 interface Props {
   /** 넘김 화면 이름(화면 읽기) */
@@ -96,10 +100,18 @@ const many = count > 1;
   }
 
   .hc__bar {
+    position: sticky;
+    bottom: calc(var(--bottombar-h) + 9px + env(safe-area-inset-bottom));
+    z-index: 5;
     display: flex;
+    justify-self: start;
     align-items: center;
-    gap: 8px;
+    gap: 4px;
     margin-top: 20px;
+    padding: 4px 16px 4px 4px;
+    border: 1px solid var(--c-on-dark-line);
+    border-radius: var(--radius-pill);
+    background: var(--c-navy-cell);
   }
 
   /* 스크립트가 준비되기 전(또는 꺼짐): 자리만 두고 보이지 않는다 */
@@ -154,7 +166,7 @@ const many = count > 1;
   .hc__count {
     display: flex;
     gap: 4px;
-    margin-left: 8px;
+    margin-left: 6px;
     font-size: 14px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
@@ -164,6 +176,13 @@ const many = count > 1;
 
   .hc__count > [aria-hidden='true'] {
     color: var(--c-on-dark-note);
+  }
+
+  /* 하단 고정 바가 없는 폭(BottomBar 1024px 이상 숨김) */
+  @media (min-width: 1024px) {
+    .hc__bar {
+      bottom: 16px;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

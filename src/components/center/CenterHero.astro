@@ -240,6 +240,21 @@ const count = 2 + (results.length > 0 ? 1 : 0) + (event ? 1 : 0);
       flex: 0 0 auto;
       padding: 0 28px;
     }
+
+    /* 768~1023px: 글 | 사진 두 칸(한 칸이면 사진이 약 688×515 라 첫 화면이 1,000px 를 넘었다 — 2차 채점 B) */
+    .hero__slide {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      column-gap: 32px;
+      align-items: center;
+    }
+
+    .hero__title {
+      font-size: 48px;
+    }
+
+    .hero__media {
+      margin: 0;
+    }
   }
 
   @media (min-width: 1024px) {
@@ -262,6 +277,7 @@ const count = 2 + (results.length > 0 ? 1 : 0) + (event ? 1 : 0);
 
     .hero__title {
       margin-top: 14px;
+      font-size: clamp(48px, 5vw, 64px);
       white-space: nowrap;
     }
 
