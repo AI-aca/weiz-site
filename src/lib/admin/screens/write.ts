@@ -1463,9 +1463,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         pickTime: true,
         decorate: (r, i, key, wrap) => slotMark(classMarkKey(i, key), wrap, () => classValue(r, key)),
         openRows: needsOpen,
-        // 반을 옮기거나 빼거나 복사하면 표시도 그 반을 따라간다(옆 반에 붙지 않게, 복사본 · 새 반은 표시 없음)
-        onReorder: (order) => {
-          fill.marks = remapClassMarks(fill.marks, order);
+        // 반을 옮기거나 빼면 표시도 그 반을 따라간다(옆 반에 붙지 않게, 새 반은 표시 없음).
+        // 복사본은 가져간 값의 표시를 같은 상태로 가져간다 — 노란 칸은 복사본에서도 [맞음]을 받아야 한다(개강일은 비우므로 표시 없음)
+        onReorder: (order, copies) => {
+          fill.marks = remapClassMarks(fill.marks, order, copies);
         },
         onChange: () => {
           state.templateData = classes ? { ...classes.data() } : null;

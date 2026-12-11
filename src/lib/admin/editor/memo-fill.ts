@@ -87,12 +87,23 @@ export interface FillMark {
 export type MarkKey = string;
 export const classMarkKey = (index: number, key: ClassMarkKey): MarkKey => `${index}.${key}`;
 
+/** 반 복사(classes.ts copyClass) 때 비우는 칸 — 값이 없으니 표시도 가져가지 않는다 */
+export const COPY_CLEARED_KEYS: readonly ClassMarkKey[] = ['start_date'];
+
 /**
  * 반 순서가 바뀐 뒤(옮기기 · 빼기 · 복사 · 더하기) 반 칸 표시를 그 반을 따라 옮긴다.
- * order[새 번호] = 옛 번호(새로 생긴 반 · 복사본은 null — 표시를 붙이지 않는다). 뺀 반의 표시는 버린다. 설명회 칸(ev.*)은 그대로.
+ * order[새 번호] = 옛 번호(새로 생긴 반 · 복사본은 null). 뺀 반의 표시는 버린다. 설명회 칸(ev.*)은 그대로.
  * 반 번호로만 붙이면 옮긴 뒤 옆 반(같은 값)에 "메모에서 읽음 · 확인함" 표시가 붙을 수 있어서다(채점 103 작음 4).
+ *
+ * copies[새 번호] = 복사해 온 원래 반의 옛 번호(복사본만, 나머지는 null · 없음). 복사본은 값을 그대로 가져가므로 그 칸의 표시도
+ * 같은 상태로 따로(객체를 나눠) 가져간다 — 노란 칸(짐작 값)은 복사본에서도 [맞음]을 받아야 하고, 이미 확인한 칸은 확인한 채로.
+ * 복사 때 비우는 칸(COPY_CLEARED_KEYS, 개강일)은 표시도 없다. 원래 반을 빼도 짐작 값이 확인 없이 남는 길이 없게 한다(재채점 103 작음).
  */
-export function remapClassMarks<T>(marks: ReadonlyMap<MarkKey, T>, order: readonly (number | null)[]): Map<MarkKey, T> {
+export function remapClassMarks<T extends object>(
+  marks: ReadonlyMap<MarkKey, T>,
+  order: readonly (number | null)[],
+  copies: readonly (number | null)[] = [],
+): Map<MarkKey, T> {
   const to = new Map<number, number>();
   order.forEach((old, now) => {
     if (old !== null) to.set(old, now);
@@ -104,8 +115,13 @@ export function remapClassMarks<T>(marks: ReadonlyMap<MarkKey, T>, order: readon
       out.set(key, m);
       continue;
     }
-    const now = to.get(Number(cm[1]));
+    const old = Number(cm[1]);
+    const now = to.get(old);
     if (now !== undefined) out.set(`${now}.${cm[2]}`, m);
+    if ((COPY_CLEARED_KEYS as readonly string[]).includes(cm[2])) continue;
+    copies.forEach((src, at) => {
+      if (src === old && order[at] === null) out.set(`${at}.${cm[2]}`, { ...m });
+    });
   }
   return out;
 }
