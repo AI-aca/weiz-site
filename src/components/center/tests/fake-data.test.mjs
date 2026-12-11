@@ -167,6 +167,7 @@ test('송도 메인: 실적·로드맵 탭·센터 이야기(최신 조회)·공
     assert.deepEqual(await board(page), BOARD.songdo);
     await assertBoardLink(page, 'songdo');
     await assertNoPrivate(page);
+    await assertBottomBar(page, width, 'songdo');
     // 빌드 때 그린 센터 이야기·공지사항이 처음부터 보인다(칩도).
     assert.equal(await page.locator('#stories').isVisible(), true);
     assert.equal(await page.locator('[data-chip="stories"]').isVisible(), true);
@@ -240,6 +241,33 @@ async function shot(page, id, name) {
   await page.locator(`#${id}`).scrollIntoViewIfNeeded();
   await page.waitForTimeout(1500);
   await page.locator(`#${id}`).screenshot({ path: path.join(SHOTS, name) });
+}
+
+/**
+ * 모바일 하단 고정 바: [전화] · [예약하기] 2칸(카카오톡 상담은 쓰지 않음, 원장 결정 2026-12-12).
+ * 두 칸은 같은 폭 · 누르는 높이 44px 이상, 예약하기는 이 센터 예약 양식으로 간다. 1024px 이상에서는 숨긴다.
+ * 구조화 데이터(JSON-LD)에도 카카오 채널(sameAs)이 없다.
+ */
+async function assertBottomBar(page, width, centerId) {
+  const bar = page.locator('[data-bottom-bar]');
+  assert.equal(await page.locator('#bottom-sheet-kakao').count(), 0, '카카오톡 상담 창이 남아 있음');
+  assert.ok(!/카카오/.test(await bar.textContent()), '하단 바에 카카오톡이 남아 있음');
+  for (const json of await page.locator('script[type="application/ld+json"]').allTextContents()) {
+    assert.ok(!/sameAs|kakao/i.test(json), `JSON-LD 에 카카오 채널(sameAs)이 남아 있음: ${json.slice(0, 120)}`);
+  }
+  if (width >= 1024) {
+    assert.equal(await bar.isVisible(), false, '1024px 이상에서는 하단 바를 숨김');
+    return;
+  }
+  const items = bar.locator('.bottom-bar__item');
+  assert.equal(await items.count(), 2, '하단 바는 2칸');
+  assert.equal((await items.nth(0).evaluate((el) => el.firstChild?.textContent ?? '')).trim(), '전화');
+  assert.equal((await items.nth(1).textContent()).trim(), '예약하기');
+  assert.equal(await items.nth(1).getAttribute('href'), `/${centerId}/#reserve`);
+  const boxes = await items.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
+  for (const b of boxes) assert.ok(b.height >= 44, `하단 바 칸 높이 ${b.height}px < 44px`);
+  assert.ok(Math.abs(boxes[0].width - boxes[1].width) <= 1, `두 칸 폭이 다름: ${boxes[0].width} / ${boxes[1].width}`);
+  assert.ok(Math.abs(boxes[0].top - boxes[1].top) <= 1, '두 칸이 한 줄에 있지 않음');
 }
 
 /** 칸 근처로 옮겨 브라우저 조회가 끝나기를 기다린다(조회 결과가 같은 상태면 그대로 둔 채 시간만 준다). */
@@ -364,11 +392,7 @@ for (const c of OTHER_CENTERS) {
       assert.equal(await page.title(), `${c.name} 수학·과학 학원 | WEIZMANN`);
       assert.match(await page.locator('h1').textContent(), new RegExp(`${c.name}$`));
       assert.equal(await page.locator('#reserve input[name="center_id"]').inputValue(), c.id, '예약 양식이 이 센터로 접수되어야 함');
-      if (width < 1024) {
-        const primary = page.locator('.bottom-bar__item--primary');
-        assert.equal(await primary.isVisible(), true, '하단 예약 바');
-        assert.equal(await primary.getAttribute('href'), `/${c.id}/#reserve`);
-      }
+      await assertBottomBar(page, width, c.id);
       // 빌드 때 그린 칸
       await assertSection(page, 'stories', '센터 이야기', c.stories.length === 0);
       await assertSection(page, 'notice', '공지사항', false);

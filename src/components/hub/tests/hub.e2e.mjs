@@ -70,6 +70,35 @@ after(async () => {
 });
 
 /** data: 브라우저 조회에 돌려줄 표. fail: 'abort'(네트워크 끊김) · '500'(서버 오류)이면 events 조회를 그렇게 실패시킨다. */
+test('통합 메인 모바일 하단 바: [센터 전화] · [예약하기] 2칸 · 카카오톡 없음(원장 결정 2026-12-12) · 44px 이상 · 센터 전화 창', async () => {
+  const html = await (await fetch(`${BASE}/`)).text();
+  assert.ok(!/bottom-sheet-kakao|카카오톡|pf\.kakao\.com/.test(html), '통합 메인 HTML 에 카카오톡 상담이 남아 있음');
+  const { page, errors, context } = await open('/', 360);
+  const bar = page.locator('[data-bottom-bar]');
+  assert.equal(await bar.isVisible(), true);
+  const items = bar.locator('.bottom-bar__item');
+  assert.deepEqual((await items.allTextContents()).map((t) => t.trim()), ['센터 전화', '예약하기']);
+  const boxes = await items.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
+  for (const b of boxes) assert.ok(b.height >= 44, `하단 바 칸 높이 ${b.height}px < 44px`);
+  assert.ok(Math.abs(boxes[0].width - boxes[1].width) <= 1, `두 칸 폭이 다름: ${boxes[0].width} / ${boxes[1].width}`);
+  assert.ok(Math.abs(boxes[0].width + boxes[1].width - 360) <= 1, '두 칸이 화면 폭을 채우지 않음');
+  assert.equal(await page.locator('dialog.sheet').count(), 1, '하단 바 창은 센터 전화 하나');
+  await page.locator('[data-bottom-bar]').screenshot({ path: path.join(SHOTS, 'hub-bottom-bar-360.png') });
+  // [센터 전화] → 5개 센터 전화 목록 창
+  await items.nth(0).click();
+  const sheet = page.locator('#bottom-sheet-call');
+  await sheet.waitFor({ state: 'visible' });
+  assert.equal(await sheet.locator('.sheet__list > li').count(), 5);
+  await sheet.locator('[data-sheet-close]').click();
+  await sheet.waitFor({ state: 'hidden' });
+  assert.deepEqual(errors, []);
+  await context.close();
+  // 1024px 이상에서는 하단 바를 숨긴다
+  const wide = await open('/', 1440);
+  assert.equal(await wide.page.locator('[data-bottom-bar]').isVisible(), false);
+  await wide.context.close();
+});
+
 async function open(pathname, width = 390, { data = DATA, fail = null } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
   const log = [];

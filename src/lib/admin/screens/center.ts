@@ -1,5 +1,6 @@
 /**
- * 센터 정보(docs/08): 주소·전화·카카오·운영시간·지도 링크·좌표·법인 정보·개인정보 보호책임자.
+ * 센터 정보(docs/08): 주소·전화·운영시간·지도 링크·좌표·법인 정보·개인정보 보호책임자.
+ * 카카오톡 채널(kakao_url)은 쓰지 않아 입력 칸이 없다(원장 결정 2026-12-12). DB 칸은 남아 있고 저장 때 건드리지 않는다.
  * 센터 관리자는 자기 센터만(RLS centers_update). 노출·순서는 통합 관리자만.
  * 센터 정보는 빌드 시 정적으로 만들어지므로 저장 후 사이트를 다시 빌드해야 방문자 화면에 반영된다(docs/02).
  */
@@ -21,7 +22,6 @@ const GROUPS: { title: string; fields: TextField[] }[] = [
     fields: [
       { name: 'address', label: '주소' },
       { name: 'phone', label: '전화', type: 'tel', placeholder: '예: 032-000-0000' },
-      { name: 'kakao_url', label: '카카오톡 채널 주소', type: 'url', placeholder: 'https://pf.kakao.com/…' },
       { name: 'hours', label: '운영시간', placeholder: '예: 평일 14:00~22:00' },
       { name: 'map_url', label: '지도 링크(네이버·카카오맵)', type: 'url' },
       { name: 'lat', label: '위도', type: 'coord', help: '"내 위치에서 가까운 센터" 계산에 씁니다. 예: 37.3xxxxx' },
