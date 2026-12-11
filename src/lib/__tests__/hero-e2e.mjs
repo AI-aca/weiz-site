@@ -182,6 +182,91 @@ export async function checkReduced(page, section, n) {
   assert.match(dur, /^0s(, 0s)*$/, '움직임 줄이기: 전환 없음');
 }
 
+/** 조작 칩을 재는 화면 크기(1280 은 하단 바 없음) */
+export const CHIP_VIEWPORTS = [
+  [360, 640],
+  [360, 800],
+  [390, 664],
+  [390, 844],
+  [768, 1024],
+  [1280, 720],
+];
+
+/** 조작 칩(이전 · 멈춤 · 다음 단추와 "1 / N")의 위치 · 하단 고정 바 위 · 넘김 화면 · 구역 아래 끝 */
+function chipRects(page, section) {
+  return page.evaluate((section) => {
+    const sec = document.querySelector(section);
+    const root = sec.querySelector('[data-hc]');
+    const parts = [...root.querySelectorAll('.hc__btn'), root.querySelector('.hc__count')].map((el) => el.getBoundingClientRect().toJSON());
+    const bar = document.querySelector('[data-bottom-bar]');
+    const barShown = bar && getComputedStyle(bar).display !== 'none' && bar.getBoundingClientRect().height > 0;
+    return {
+      parts,
+      chip: root.querySelector('[data-hc-bar]').getBoundingClientRect().toJSON(),
+      barTop: barShown ? bar.getBoundingClientRect().top : null,
+      hcBottom: root.getBoundingClientRect().bottom,
+      sectionBottom: sec.getBoundingClientRect().bottom,
+      vw: document.documentElement.clientWidth,
+      vh: window.innerHeight,
+    };
+  }, section);
+}
+
+/**
+ * 조작 칩 합격 조건(CHIP_VIEWPORTS 모두): 맨 위(스크롤 0)에서 단추 3개와 "1 / N"이 화면 안에 있고, 하단 고정 바가 보이면
+ * 그 위쪽 끝과 1px 도 겹치지 않는다. 넘김 화면 끝까지 내렸을 때 칩이 다음 구역으로 넘어가지 않는다.
+ * 돌려주는 값: 크기마다 칩 아래 끝 · 하단 바 위쪽 끝(보고용).
+ */
+export async function checkChip(page, section, viewports = CHIP_VIEWPORTS) {
+  const out = [];
+  for (const [width, height] of viewports) {
+    const tag = `${section} ${width}×${height}`;
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(100);
+    let r = await chipRects(page, section);
+    if (width < 1024) assert.notEqual(r.barTop, null, `${tag}: 하단 고정 바가 보여야 함`);
+    else assert.equal(r.barTop, null, `${tag}: 1024 이상은 하단 바 없음`);
+    for (const [i, p] of r.parts.entries()) {
+      const name = i < 3 ? `단추 ${i + 1}` : '"1 / N"';
+      assert.ok(p.top >= 0 && p.left >= 0 && p.right <= r.vw && p.bottom <= r.vh, `${tag}: ${name} 화면 밖 ${JSON.stringify(p)}`);
+      if (r.barTop !== null) assert.ok(p.bottom <= r.barTop, `${tag}: ${name} 아래 끝 ${p.bottom} > 하단 바 위 ${r.barTop}`);
+    }
+    if (r.barTop !== null) assert.ok(r.chip.bottom <= r.barTop, `${tag}: 칩 ${r.chip.bottom} 이 하단 바 ${r.barTop} 와 겹침`);
+    const atTop = { size: `${width}x${height}`, chipBottom: Math.round(r.chip.bottom), barTop: r.barTop === null ? null : Math.round(r.barTop) };
+    // 넘김 화면 아래 끝을 화면 가운데까지 올린다 → 칩은 넘김 화면 안(구역 아래 끝 위)에 머문다
+    await page.evaluate((section) => {
+      const root = document.querySelector(`${section} [data-hc]`);
+      window.scrollBy(0, root.getBoundingClientRect().bottom - window.innerHeight / 2);
+    }, section);
+    await page.waitForTimeout(100);
+    r = await chipRects(page, section);
+    assert.ok(r.chip.bottom <= r.hcBottom + 0.5, `${tag}: 끝까지 내렸을 때 칩 ${r.chip.bottom} 이 넘김 화면 끝 ${r.hcBottom} 아래로 나감`);
+    assert.ok(r.chip.bottom <= r.sectionBottom + 0.5, `${tag}: 끝까지 내렸을 때 칩이 다음 구역으로 넘어감`);
+    out.push(atTop);
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
+  return out;
+}
+
+/**
+ * 장면마다 빈 띠(px): 넘김 화면(겹쳐 쌓은 칸) 높이에서 그 장면 내용(글 · 단추 · 사진)의 아래 끝까지를 뺀 값.
+ * 숨긴 장면도 자리를 차지하므로(visibility) 넘기지 않고 잰다.
+ */
+export function slideBands(page, section) {
+  return page.locator(`${section} [data-hc]`).evaluate((root) => {
+    const track = root.querySelector('[data-hc-track]').getBoundingClientRect();
+    return {
+      track: Math.round(track.height),
+      bands: [...root.querySelectorAll('[data-hc-slide]')].map((s) => {
+        const kids = [...s.children].filter((c) => c.getBoundingClientRect().height > 0);
+        const bottom = Math.max(...kids.map((c) => c.getBoundingClientRect().bottom));
+        return Math.round(track.bottom - bottom);
+      }),
+    };
+  });
+}
+
 /** 스크립트 꺼짐: 첫 장면만 보이고(나머지는 자리만), 조작 줄은 자리만 차지 */
 export async function checkNoScript(page, section) {
   const s = await page.locator(`${section} [data-hc]`).evaluate((root) => ({

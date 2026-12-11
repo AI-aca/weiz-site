@@ -16,7 +16,7 @@ import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import { answer } from '../../../../verify/fake-postgrest.mjs';
 import { EV_HUB, FAKE_FILES, FAKE_RESULT_ENTRIES, FAKE_TABLES, LATE_POSTS, withoutResultTables } from '../../../../verify/fake-data.mjs';
-import { checkCarousel, checkNoScript, checkReduced, heroState } from '../../../lib/__tests__/hero-e2e.mjs';
+import { CHIP_VIEWPORTS, checkCarousel, checkChip, checkNoScript, checkReduced, heroState, slideBands } from '../../../lib/__tests__/hero-e2e.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const PORT = Number(process.env.FAKE_PORT ?? 4391);
@@ -586,6 +586,35 @@ test('맨 위 넘김 화면(센터 5곳): 센터 소개 → 그 센터 실적(�
     assert.equal(s.visibleCounter, `1 / ${expect.length + 1}`, id);
     assert.deepEqual(errors, [], id);
     await context.close();
+  }
+});
+
+test('맨 위 넘김 화면(센터 4곳): 조작 칩 — 6개 크기에서 단추 3개 · "1 / N" 화면 안 · 하단 바와 겹침 0px · 끝까지 내려도 안 넘어감 · 768 첫 장면이 한 화면 · 장면 2~4 빈 띠 1/5 이하', async () => {
+  for (const id of ['songdo', 'cheongna', 'baegot', 'gimpo']) {
+    for (const [width, sizes] of [
+      [360, CHIP_VIEWPORTS.filter(([w]) => w < 1024)],
+      [1280, CHIP_VIEWPORTS.filter(([w]) => w >= 1024)],
+    ]) {
+      const { page, errors, context } = await open(`/${id}/`, width, { clock: true });
+      await page.waitForLoadState('load');
+      await checkChip(page, '#about', sizes);
+      for (const [w, h] of sizes) {
+        await page.setViewportSize({ width: w, height: h });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        const { track, bands } = await slideBands(page, '#about');
+        for (const [i, b] of bands.slice(1).entries()) assert.ok(b <= track / 5, `${id} ${w}×${h} 장면 ${i + 2}: 빈 띠 ${b}px > ${track}/5`);
+        if (w === 768) {
+          // 첫 장면(글 · 단추 · 사진)과 조작 칩이 하단 바 위, 한 화면 안
+          const r = await page.evaluate(() => ({
+            bottom: Math.max(...[...document.querySelectorAll('#about [data-hc-slide]:first-child > *, #about [data-hc-bar]')].map((e) => e.getBoundingClientRect().bottom)),
+            barTop: document.querySelector('[data-bottom-bar]').getBoundingClientRect().top,
+          }));
+          assert.ok(r.bottom <= r.barTop, `${id} 768×1024 첫 장면 아래 끝 ${r.bottom} > 하단 바 ${r.barTop}`);
+        }
+      }
+      assert.deepEqual(errors, [], id);
+      await context.close();
+    }
   }
 });
 
