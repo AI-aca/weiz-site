@@ -423,7 +423,8 @@ test('live · 채점표 재현(3차 새 문제 2): 붙여 쓴 학생 호칭 메�
     env: { AI_WRITE_MODE: 'live', GEMINI_API_KEY: '[가짜]' },
     liveReply: geminiOk({ title: '가짜 응답 반 안내', summary: '가짜 응답입니다.', paragraphs: ['김가짜학생이 발표합니다. 박가짜군이 질문합니다.'] }),
   });
-  await call(w, body({ memo: '최가짜학생과 정가짜군이 참여합니다.' }));
+  // 기본 자료의 머리표 "[가짜]"는 확실 이름(최가짜)의 성을 뺀 "가짜"와 같아 함께 가려지므로(마지막 고침) 이 시험은 머리표 없는 자료로 본다
+  await call(w, body({ memo: '최가짜학생과 정가짜군이 참여합니다.', data: { classes: [{ subject: '수학', desc: '개념 다지기' }, { subject: '과학', desc: '' }] } }));
   assert.equal(w.begins[0].p_memo_masked, '[학생]학생과 [학생]군이 참여합니다.');
   assert.equal(w.begins[0].p_masked_count, 2);
   const f = w.finishes[0];
