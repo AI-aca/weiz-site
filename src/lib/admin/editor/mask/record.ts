@@ -144,22 +144,37 @@ export function askState(marks: readonly Mark[]): string {
     .join(',')}`;
 }
 
-export const RECHECK = '가린 곳이 바뀌어 다시 확인이 필요합니다. 사진을 다시 보고 확인 칸에 표시하세요.';
-export const ANSWER_FIRST = '위의 물음에 먼저 답하세요.';
+export const RECHECK = '가린 곳이 바뀌어 다시 확인이 필요합니다. 사진을 다시 보고 확인 칸에 표시해 주세요.';
+export const ANSWER_FIRST = '위의 물음에 먼저 답해 주세요.';
 export const DETECT_WAIT = '얼굴을 찾는 중입니다. 끝나면 올릴 수 있습니다.';
-/** 자동 찾기를 기다리는 시간(ms). 넘으면 손으로 가리기로 안내하고 올리기를 푼다(임시 값). */
-export const DETECT_TIMEOUT_MS = 10000;
+/**
+ * 자동 찾기를 기다리는 시간(ms). 넘으면 손으로 가리기로 안내하고 올리기를 푼다(M2 에서 정함, docs/08).
+ * 근거: 처음 한 번 받는 파일이 약 15.5MB(WASM 14.0MB · 모델 1.0MB · JS 0.5MB, 압축 전 16,242,116바이트). 휴대폰 LTE 약 10Mbps 면 받기 약 13초,
+ * 열기 · 찾기(전체 1번 + 4조각)는 데스크톱 헤드리스 Chromium 에서 첫 장 약 2초(휴대폰 값은 미확인)라 합쳐 약 15초에 여유를 더했다.
+ * 시간이 넘어도 받기는 뒤에서 이어지고(detect.ts) 다음 장부터 바로 찾는다. 기다리는 동안에도 손으로 가릴 수 있다.
+ */
+export const DETECT_TIMEOUT_MS = 20000;
 
-export const pendingLine = (n: number): string => `자동으로 놓은 ${n}곳을 확인하세요. 점선 스티커를 누르면 확인됩니다.`;
-export const pendingAsk = (n: number): string => `자동으로 놓은 ${n}곳을 확인하지 않았습니다. 그대로 올릴까요?`;
-export const NEED_CONFIRM = '얼굴과 이름을 모두 가렸는지 확인하고, 위의 확인 칸에 표시하세요.';
-export const CLOSE_ASK = '가린 내용이 사라지고 이 사진은 올라가지 않습니다. 닫을까요?';
+export const pendingLine = (n: number): string => `자동으로 놓은 ${n}곳을 확인해 주세요. 점선 스티커를 누르면 확인됩니다. 키보드는 Enter 로 확인하고 Delete 로 뺍니다.`;
+export const pendingAsk = (n: number): string => `자동으로 놓은 ${n}곳을 확인하지 않았습니다. 그대로 올리겠습니까?`;
+export const NEED_CONFIRM = '얼굴과 이름을 모두 가렸는지 확인하고, 위의 확인 칸에 표시해 주세요.';
+export const CLOSE_ASK = '가린 내용이 사라지고 이 사진은 올라가지 않습니다. 닫겠습니까?';
+
+/** 자동으로 찾은 얼굴이 이만큼 이상이면 뒤쪽 줄 안내를 한 문장 더한다(사람이 많은 사진은 뒤쪽의 작은 얼굴을 놓치기 쉽다 — 채점 20명 장면 12/20) */
+export const CROWD_MIN = 6;
+const CROWD_TEXT = '사람이 많은 사진은 뒤쪽의 작은 얼굴을 놓치기 쉽습니다. [크게 보기]로 뒤쪽 줄까지 확인해 주세요.';
 
 export const DETECT_TEXT = {
   running: '얼굴을 자동으로 찾는 중입니다. 그동안 직접 가려도 됩니다. 찾기가 끝나면 올릴 수 있습니다.',
-  zero: '찾은 얼굴 없음 — 작거나 옆을 본 얼굴은 못 찾을 수 있습니다. 사진을 크게 보며 직접 확인하세요.',
+  zero: '얼굴을 찾지 못했습니다. 작거나 옆을 본 얼굴은 못 찾을 수 있습니다. 사진을 크게 보며 직접 확인해 주세요.',
   failed: '자동으로 찾지 못했습니다. 직접 가려 주세요.',
-  found: (n: number) => `얼굴 ${n}곳에 스티커를 자동으로 놓았습니다. 놓치거나 어긋난 곳이 있을 수 있으니 사진을 크게 보며 확인하세요.`,
+  /** 찾은 곳이 모두 이미 가려져 있을 때(찾는 동안 손으로 가림) — 놓은 스티커 없음 */
+  covered: (n: number): string =>
+    `자동으로 찾은 얼굴 ${n}곳은 모두 이미 가려져 있습니다. 사진을 크게 보며 한 번 더 확인해 주세요.` + (n >= CROWD_MIN ? ` ${CROWD_TEXT}` : ''),
+  crowd: CROWD_TEXT,
+  found: (n: number): string =>
+    `얼굴 ${n}곳에 스티커를 자동으로 놓았습니다. 놓치거나 어긋난 곳이 있을 수 있습니다. 사진을 크게 보며 확인해 주세요.` +
+    (n >= CROWD_MIN ? ` ${CROWD_TEXT}` : ''),
 } as const;
 
 /** 크기 막대 화면 읽기 값 */

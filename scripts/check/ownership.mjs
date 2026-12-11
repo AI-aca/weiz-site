@@ -45,6 +45,8 @@ export const TASKS = {
       /^supabase\/functions\/ai-write\//,
       /^supabase\/functions\/_shared\//,
       /^supabase\/ai-write\.sql$/,
+      // 관리자 화면만 쓰는 정적 파일(사진 가리기 자동 찾기의 같이 둔 MediaPipe 라이브러리 · 모델 — 계획서 1-J M2, 총괄 결정 2026-12-10)
+      /^public\/admin\//,
     ],
   },
   t5: {

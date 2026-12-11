@@ -13,7 +13,8 @@ const insertThenSelect = (path) =>
 
 export default [
   {
-    ignores: ['dist/**', 'node_modules/**', '.astro/**', 'reports/**', 'design/**', 'scripts/check/fixtures/**'],
+    // public/admin/vendor: 같이 둔 남의 파일(받은 그대로 — 고치지 않으므로 검사하지 않음, 그 폴더 README.md)
+    ignores: ['dist/**', 'node_modules/**', '.astro/**', 'reports/**', 'design/**', 'scripts/check/fixtures/**', 'public/admin/vendor/**'],
   },
   ...tseslint.configs.recommended,
   ...astro.configs.recommended,
