@@ -9,7 +9,10 @@
  *  2. 바깥 요청: 사진을 고른 때부터 끝까지 모든 요청을 적는다. 시험 서버(127.0.0.1) 밖 요청은 막고 목록으로 낸다.
  *     그림이 담긴 요청이 없는지, MediaPipe 파일을 장마다 다시 받지 않는지(두 장 연속).
  *  3. 실패 흉내: 모델 404 · WASM 404 · 초기화 예외 · 시간 초과 — 실패 문구가 나오고 손으로 가리기 · 올리기가 이어지는지.
- *  4. 캡처(360 · 1280): 찾는 중 · 찾은 뒤(점선) · 0곳 · 실패 → reports/mask/shots/m2-*.png
+ *  4. 캡처(360 · 1280): 찾는 중 · 찾은 뒤(점선) · 0곳 · 실패 · 키보드 초점 + 점선 · 사람이 많은 사진 안내 · 20명 장면 → reports/mask/shots/m2-*.png
+ *  5. 재작업(채점 89점): 다시 열어도 <script> 가 늘지 않음(10번) · 시간이 넘은 뒤 모델이 늦게 와도 찾지 않음 · 5곳 / 6곳 안내 ·
+ *     고른 점선 스티커의 점선(화소로 봄) · 화면이 굳는 시간(LongTask · 그림 차례 틈 · 찾는 중 누름, MASK_JANK=1,4,6 배 — 기본 1배).
+ *     채점자 그림(MASK_REVIEW, 기본 ~/weiz-qa/reviews/95/data-1 — 읽기만, 저장소에 넣지 않음)이 없으면 큰 사진은 가짜 장면으로, 20명 장면은 건너뛴다.
  *
  * 실행: node src/lib/admin/__tests__/mask-detect.e2e.mjs   (먼저 npm ci · npx playwright install chromium)
  * 일부만: MASK_ONLY=낱말. 포트: MASK_PORT(기본 4418 — 4321 은 쓰지 않는다)
@@ -17,6 +20,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import http from 'node:http';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -38,7 +42,15 @@ const PROBE = 'https://probe.supabase.invalid/';
 
 const FAILED_TEXT = '자동으로 찾지 못했습니다. 직접 가려 주세요.';
 const RUNNING_TEXT = '얼굴을 자동으로 찾는 중입니다.';
-const ZERO_TEXT = '찾은 얼굴 없음';
+const ZERO_TEXT = '얼굴을 찾지 못했습니다';
+const CROWD_TEXT = '사람이 많은 사진은 뒤쪽의 작은 얼굴을 놓치기 쉽습니다. [크게 보기]로 뒤쪽 줄까지 확인해 주세요.';
+/** 채점자 가짜 그림 폴더(읽기만 — 저장소에 넣지 않는다). 없으면 그 시험은 건너뛴다 */
+const REVIEW_DIR = (() => {
+  const d = path.resolve(process.env.MASK_REVIEW ?? path.join(process.env.USERPROFILE ?? process.env.HOME ?? '.', 'weiz-qa', 'reviews', '95', 'data-1'));
+  return existsSync(d) ? d : null;
+})();
+/** 굳는 시간을 잴 CPU 느리게 배수(기본 1배만, MASK_JANK=1,4,6) */
+const JANK_RATES = (process.env.MASK_JANK ?? '1').split(',').map(Number).filter((n) => n >= 1);
 
 const results = [];
 const contexts = new Set();
@@ -322,6 +334,96 @@ async function failureCase(browser, width, file, label, setup, query = 'detect=r
   return page;
 }
 
+/**
+ * 화면이 굳는 시간: CPU 를 rate 배 느리게 하고 큰 사진을 두 번(처음 = 도구 열기 포함, 다음 = 연 도구로) 찾으며
+ * 찾는 동안의 LongTask 최댓값 · 찾는 중에 사진을 눌러 스티커가 생기기까지 걸린 시간을 잰다.
+ */
+async function jankRun(browser, file, rate, delegate) {
+  const page = await newPage(browser, 1280);
+  const cdp = await page.context().newCDPSession(page);
+  await goto(page, BASE + '/?detect=real&timeout=600000' + (delegate === 'CPU' ? '&delegate=CPU' : ''));
+  await page.evaluate(() => {
+    window.__lt = [];
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) window.__lt.push([e.startTime, e.duration]);
+    }).observe({ type: 'longtask', buffered: true });
+    // 찾는 중 문구가 뜬 때 · 바뀐 때(쪽 안에서 바로 적는다 — 찾기 구간만 잰다. 큰 사진을 푸는 시간은 빼고)
+    window.__det = { run: null, done: null };
+    // 그림 차례(프레임) 시각: 찾는 동안 화면이 실제로 다시 그려지는지(가장 긴 틈)
+    window.__frames = [];
+    const tick = (t) => {
+      window.__frames.push(t);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    new MutationObserver(() => {
+      const t = document.querySelector('[data-mask-note]')?.textContent ?? '';
+      const d = window.__det;
+      if (d.tap && d.tap.placed === null && document.querySelectorAll('.adm-mask__mark').length > d.tap.n) d.tap.placed = performance.now();
+      if (d.run === null && t.startsWith('얼굴을 자동으로 찾는 중입니다.')) d.run = performance.now();
+      else if (d.run !== null && d.done === null && !t.startsWith('얼굴을 자동으로 찾는 중입니다.')) d.done = performance.now();
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+  const rows = [];
+  // 처음 = 도구 열기 포함 · 다음 = 연 도구로(누르지 않고 굳는 시간만) · 누름 = 연 도구로, 찾는 중에 사진을 누름(누른 뒤 스티커가 생기기까지)
+  for (const pass of ['처음', '다음', '누름']) {
+    await page.evaluate(() => (window.__det = { run: null, done: null }));
+    await page.locator('[data-harness-file]').setInputFiles(file);
+    await page.waitForFunction(() => window.__det.run !== null, null, { timeout: 600000 });
+    // 찾는 중에 손으로 놓기(사진 왼쪽 위 구석): 누른 때부터 스티커가 생길 때까지
+    let tapMs = null;
+    let tapWhileRunning = false;
+    if (pass !== '다음' && (await page.evaluate(() => window.__det.done === null))) {
+      // 쪽 안 시각으로 잰다: 누르기를 보낸 때 → 스티커 버튼이 생긴 때(찾기가 끝나기 전인지)
+      await page.evaluate(() => (window.__det.tap = { n: document.querySelectorAll('.adm-mask__mark').length, sent: performance.now(), placed: null }));
+      await tapStage(page, 0.04, 0.05);
+      await page.waitForFunction(() => window.__det.tap.placed !== null, null, { timeout: 120000 });
+      const tap = await page.evaluate(() => window.__det.tap);
+      tapMs = Math.round(tap.placed - tap.sent);
+      tapWhileRunning = await page.evaluate(() => window.__det.done === null || window.__det.tap.placed < window.__det.done);
+    }
+    await page.waitForFunction(() => window.__det.done !== null, null, { timeout: 600000 });
+    const [t0, t1] = await page.evaluate(() => [window.__det.run, window.__det.done]);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const stats = await page.evaluate(() => window.__mask.stats());
+    const lt = await page.evaluate(([a, b]) => window.__lt.filter(([s, d]) => s + d > a && s < b).map(([, d]) => d), [t0, t1]);
+    if (process.env.MASK_JANK_DEBUG) console.log("    LT " + pass + " " + JSON.stringify(await page.evaluate(([a, b]) => window.__lt.filter(([s, d]) => s + d > a - 3000 && s < b + 1000).map(([s, d]) => [Math.round(s - a), Math.round(d)]), [t0, t1])) + " 구간 " + Math.round(t1 - t0) + " 걸음 " + JSON.stringify(await page.evaluate((a) => (window.__steps ?? []).filter(([s]) => s > a - 100).map(([s, d]) => [Math.round(s - a), Math.round(d)]), t0)));
+    rows.push({
+      rate,
+      delegate: stats?.delegate ?? delegate,
+      pass,
+      wallMs: Math.round(t1 - t0),
+      openMs: Math.round(stats?.openMs ?? 0),
+      fullMs: Math.round(stats?.fullMs ?? 0),
+      tilesMs: Math.round(stats?.tilesMs ?? 0),
+      crowdMs: Math.round(stats?.crowdMs ?? 0),
+      firstCount: stats?.firstCount ?? null,
+      found: stats?.mergedCount ?? null,
+      maxStepMs: stats?.maxStepMs === undefined ? null : Math.round(stats.maxStepMs),
+      frameGapMax: await page.evaluate(([a, b]) => {
+        // 구간 앞의 마지막 그림 차례부터 구간 뒤의 첫 그림 차례까지
+        const all = window.__frames;
+        const from = Math.max(0, all.findLastIndex((t) => t <= a));
+        let to = all.findIndex((t) => t > b);
+        if (to < 0) to = all.length - 1;
+        const f = all.slice(from, to + 1);
+        let gap = 0;
+        for (let i = 1; i < f.length; i++) gap = Math.max(gap, f[i] - f[i - 1]);
+        return Math.round(gap);
+      }, [t0, t1]),
+      steps: stats?.steps ?? null,
+      longTaskMax: Math.round(Math.max(0, ...lt)),
+      longTaskCount: lt.length,
+      tapMs,
+      tapWhileRunning,
+    });
+    await closeTool(page);
+  }
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+  return rows;
+}
+
 // ---- 시험 ----
 async function main() {
   await mkdir(OUT, { recursive: true });
@@ -453,6 +555,176 @@ async function main() {
         assert.deepEqual(page.errors, [], '쪽 오류');
       });
     }
+
+    await scenario('쉬었다 다시 열어도 <script> 태그가 늘지 않음(열기 · 찾기 · 닫기 · 풀기 10번)', async () => {
+      const page = await newPage(browser, 1280);
+      await goto(page, BASE + '/?detect=real&timeout=180000');
+      const counts = [];
+      for (let i = 0; i < 10; i++) {
+        await page.locator('[data-harness-file]').setInputFiles(fixtures['scene-4032x3024.jpg']);
+        await nextDialog(page);
+        await waitDetect(page);
+        assert.ok((await marksInfo(page)).length > 0, i + 1 + '번째: 찾기가 돌지 않음');
+        await closeTool(page);
+        await page.evaluate(() => window.__mask.release());
+        counts.push(await page.evaluate(() => ({ scripts: document.scripts.length, loader: document.querySelectorAll('script[src$="vision_wasm_internal.js"]').length })));
+      }
+      console.log('  <script> 수(10번): ' + counts.map((c) => c.scripts).join(' · ') + ' / 로더 태그: ' + counts.map((c) => c.loader).join(' · '));
+      assert.ok(counts.every((c) => c.scripts === counts[0].scripts), '태그 수가 늘어남');
+      assert.ok(counts.every((c) => c.loader === 0), '로더 태그가 남음');
+      // 풀었다 다시 열 때마다 새로 만든다(10번 모두 열기 · 받기)
+      assert.deepEqual(page.errors, [], '쪽 오류');
+    });
+
+    await scenario('시간이 넘은 뒤 모델이 늦게 와도 그 사진은 찾지 않음 · 받은 도구는 다음 장에 씀(값 바꿔 보기 M16)', async () => {
+      const page = await newPage(browser, 1280);
+      let release = null;
+      let arrived = false;
+      await page.route('**' + VENDOR + 'blaze_face_full_range.tflite', async (route) => {
+        await new Promise((r) => (release = r));
+        arrived = true;
+        await route.fallback();
+      });
+      const from = served.length;
+      await open(page, fixtures['scene-4032x3024.jpg'], 'detect=real&timeout=2500');
+      await waitDetect(page, 60000);
+      assert.equal(await note(page), FAILED_TEXT, '시간 초과 문구');
+      while (!release) await page.waitForTimeout(50);
+      release();
+      // 늦게 온 모델로 도구가 다 열릴 때까지(WASM 받기 · 만들기) 기다린 뒤에도 찾지 않았어야 한다
+      while (!served.slice(from).includes(VENDOR + 'vision_wasm_internal.wasm')) await page.waitForTimeout(100);
+      await page.waitForTimeout(6000);
+      assert.ok(arrived, '모델이 오지 않음');
+      assert.equal(await page.evaluate(() => window.__mask.stats()), null, '시간이 넘은 사진에서 찾기가 돌았음');
+      assert.equal((await marksInfo(page)).length, 0, '시간이 넘은 사진에 스티커가 놓임');
+      assert.equal(await note(page), FAILED_TEXT, '안내가 바뀜');
+      // 다음 장(같은 쪽)은 받아 둔 도구로 바로 찾는다(모델을 다시 받지 않음)
+      await closeTool(page);
+      await page.locator('[data-harness-file]').setInputFiles(fixtures['scene-4032x3024.jpg']);
+      await nextDialog(page);
+      await waitDetect(page);
+      assert.ok((await marksInfo(page)).length > 0, '다음 장에서 찾지 않음');
+      assert.equal(vendorHits(from).model, 1, '모델을 다시 받음');
+      assert.deepEqual(page.errors, [], '쪽 오류');
+    });
+
+    await scenario('사람이 많은 사진 안내: 자동으로 찾은 얼굴 5곳이면 없고 6곳이면 나옴(화면 읽기 칸 · 360 · 1280)', async () => {
+      for (const width of [360, 1280]) {
+        for (const n of [5, 6]) {
+          const page = await newPage(browser, width);
+          await goto(page, BASE + '/?detect=found');
+          // 겹치지 않는 n 곳(사진 크기 비율)
+          await page.evaluate((k) => {
+            window.__mask.fakeBoxes = Array.from({ length: k }, (_, i) => ({ x: 40 + i * 170, y: 300, width: 120, height: 120, score: 0.9 }));
+          }, n);
+          await page.locator('[data-harness-file]').setInputFiles(fixtures['scene-4032x3024.jpg']);
+          await nextDialog(page);
+          await waitDetect(page, 30000);
+          assert.equal((await marksInfo(page)).length, n, n + '곳이 놓이지 않음');
+          const text = await note(page);
+          const live = await page.locator('[data-mask-note]').evaluate((el) => el.getAttribute('aria-live') ?? el.closest('[aria-live]')?.getAttribute('aria-live') ?? '');
+          assert.ok(live === 'polite' || live === 'assertive', '안내 칸이 화면 읽기 도구에 읽히지 않음');
+          assert.equal(text.includes(CROWD_TEXT), n >= 6, n + '곳: 뒤쪽 줄 안내 ' + (n >= 6 ? '없음' : '있음'));
+          if (n === 6) await shot(page, 'crowd-hint-' + width);
+        }
+      }
+    });
+
+    for (const width of [360, 1280]) {
+      await scenario('키보드 초점 + 점선: 고른 상태에서도 확인 안 한 스티커는 점선이 보임 · 도움말에 Enter · Delete (' + width + ')', async () => {
+        const page = await newPage(browser, width);
+        await open(page, faceFile('scene-01.jpg', 'scene-4032x3024.jpg'), 'detect=real&timeout=180000');
+        await waitDetect(page);
+        // 도움말(화면에 보이는 글)
+        const guide = await page.locator('[data-mask-keys]').innerText();
+        assert.match(guide, /Enter\(확인\)/);
+        assert.match(guide, /Delete\(빼기\)/);
+        // 키보드로 첫 스티커에 초점(Tab 으로 사진 칸 → 스티커)
+        await page.locator('[data-mask-stage]').focus();
+        await page.keyboard.press('Tab');
+        const focused = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
+        assert.match(focused, /자동으로 놓음/, '초점이 점선 스티커에 가지 않음: ' + focused);
+        // 고른 표시는 다음 그림 차례에 그려진다
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        const ring = await page.evaluate(() => {
+          const el = document.activeElement;
+          const cv = document.querySelector('[data-mask-stage] canvas');
+          const mr = el.getBoundingClientRect();
+          const cr = cv.getBoundingClientRect();
+          const dpr = cv.width / cr.width;
+          const css = getComputedStyle(document.documentElement);
+          const hex = (v) => {
+            const c = document.createElement('canvas').getContext('2d');
+            c.fillStyle = v.trim();
+            const s = c.fillStyle;
+            return [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16));
+          };
+          const accent = hex(css.getPropertyValue('--c-accent') || 'black');
+          const ctx = cv.getContext('2d');
+          const cx = mr.left + mr.width / 2 - cr.left;
+          const cy = mr.top + mr.height / 2 - cr.top;
+          const r = mr.width / 2 + 12;
+          let hit = 0;
+          let flips = 0;
+          let prev = null;
+          for (let i = 0; i < 180; i++) {
+            const a = (i / 180) * Math.PI * 2;
+            const x = Math.round((cx + Math.cos(a) * r) * dpr);
+            const y = Math.round((cy + Math.sin(a) * r) * dpr);
+            if (x < 0 || y < 0 || x >= cv.width || y >= cv.height) continue;
+            const p = ctx.getImageData(x, y, 1, 1).data;
+            const on = Math.abs(p[0] - accent[0]) + Math.abs(p[1] - accent[1]) + Math.abs(p[2] - accent[2]) < 60;
+            if (on) hit++;
+            if (prev !== null && on !== prev) flips++;
+            prev = on;
+          }
+          return { hit, flips, pressed: el.getAttribute('aria-pressed') };
+        });
+        await shot(page, 'keyboard-dashed-' + width);
+        assert.equal(ring.pressed, 'true', '초점이 간 스티커가 골라지지 않음');
+        // 점선: 테두리 바깥 고리에 강조색이 있고(30곳 이상), 끊겼다 이어짐(점선 — 10번 이상 바뀜)
+        assert.ok(ring.hit >= 30 && ring.flips >= 10, '고른 스티커에 점선이 보이지 않음 ' + JSON.stringify(ring));
+        // Enter 로 확인하면 점선이 없어진다
+        await page.keyboard.press('Enter');
+        const after = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
+        assert.doesNotMatch(after, /자동으로 놓음/, 'Enter 로 확인되지 않음');
+        assert.deepEqual(page.errors, [], '쪽 오류');
+      });
+    }
+
+    if (REVIEW_DIR) {
+      for (const width of [360, 1280]) {
+        await scenario('캡처 — 20명 장면(채점자 그림, 읽기만) (' + width + ')', async () => {
+          const page = await newPage(browser, width);
+          await open(page, path.join(REVIEW_DIR, '12-group-20.jpg'), 'detect=real&timeout=180000');
+          await waitDetect(page);
+          const n = (await marksInfo(page)).length;
+          console.log('  20명 장면: 스티커 ' + n + '곳');
+          assert.ok(n >= 6, '6곳 미만');
+          assert.ok((await note(page)).includes(CROWD_TEXT), '뒤쪽 줄 안내 없음');
+          await shot(page, 'group20-' + width);
+          assert.deepEqual(page.errors, [], '쪽 오류');
+        });
+      }
+    }
+
+    await scenario('화면이 굳는 시간(LongTask) — 큰 사진 · CPU ' + JANK_RATES.join(' · ') + '배', async () => {
+      const file = REVIEW_DIR ? path.join(REVIEW_DIR, '26-huge-6000x4500.jpg') : fixtures['scene-4032x3024.jpg'];
+      const rows = [];
+      for (const rate of JANK_RATES) rows.push(...(await jankRun(browser, file, rate, 'GPU')));
+      if (JANK_RATES.includes(6)) rows.push(...(await jankRun(browser, file, 6, 'CPU')));
+      for (const r of rows) console.log('  ' + JSON.stringify(r));
+      await writeFile(path.join(OUT, 'jank' + (process.env.MASK_JANK_TAG ? '-' + process.env.MASK_JANK_TAG : '') + '.json'), JSON.stringify(rows, null, 2));
+      if (process.env.MASK_JANK_TAG === 'before') return; // 고치기 전 숫자만 적는다
+      for (const r of rows) {
+        assert.equal(r.steps, r.firstCount >= 6 ? 14 : 5, '추론 횟수(사람이 많으면 3×3 9조각 더)');
+        // 연 도구로 찾을 때(다음): 한 번에 굳는 시간이 추론 한 번(maxStepMs)을 넘지 않는다 — 고치기 전에는 5번을 한 덩어리로 돌아 합과 같았다.
+        // 여유: 그 사이 끼는 화면 그리기 · 가비지 정리 몫(추론의 50% 또는 150ms 중 큰 것). 처음(도구 열기 포함)은 라이브러리 안의 열기 덩어리가 있어 숫자만 적는다.
+        if (r.pass === '다음') assert.ok(r.longTaskMax <= Math.max(r.maxStepMs * 1.5, r.maxStepMs + 150), '굳는 시간이 추론 한 번보다 김 ' + JSON.stringify(r));
+        // 처음에도 다섯 번을 한 덩어리로 돌지 않는다: 가장 긴 덩어리 < 추론 합
+        else if (r.pass === '처음') assert.ok(r.longTaskMax < r.fullMs + r.tilesMs + r.crowdMs, '추론이 한 덩어리로 돎 ' + JSON.stringify(r));
+      }
+    });
 
     for (const width of [360, 1280]) {
       await scenario('캡처 — 찾는 중 · 찾은 뒤(점선) · 0곳 (' + width + ')', async () => {

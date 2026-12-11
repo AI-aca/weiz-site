@@ -455,7 +455,7 @@ async function main() {
         await page.locator('[data-mask-confirm]').check();
         await page.locator('[data-mask-upload]').click();
         await page.waitForSelector('[data-mask-ask]:not([hidden])');
-        assert.equal(await page.locator('[data-mask-ask] p').textContent(), '자동으로 놓은 2곳을 확인하지 않았습니다. 그대로 올릴까요?');
+        assert.equal(await page.locator('[data-mask-ask] p').textContent(), '자동으로 놓은 2곳을 확인하지 않았습니다. 그대로 올리겠습니까?');
         await page.locator('[data-mask-ask]').scrollIntoViewIfNeeded();
         await shot(page, `mask-${width}-5-ask.png`);
         await checkDialog(page, `${width} 물음`, width);
@@ -644,7 +644,7 @@ async function main() {
       await tap(page, toScreen(box, SCENE, { x: SCENE_TAG.x * SCENE.width, y: SCENE_TAG.y * SCENE.height }));
       // 확인 전: 흐린 버튼(aria-disabled)이지만 누르면 안내가 나온다(force = 흐린 버튼도 누름)
       await page.locator('[data-mask-upload]').click({ force: true });
-      assert.match(await page.locator('[data-mask-msg]').textContent(), /확인 칸에 표시하세요/);
+      assert.match(await page.locator('[data-mask-msg]').textContent(), /확인 칸에 표시해 주세요/);
       await page.locator('[data-mask-confirm]').check();
       // 올리기 전: 화면에 새로 쓰인 글자의 글꼴 조각(같은 사이트 /fonts/ GET, 보내는 내용 없음) 말고는 요청이 없어야 한다
       const early = requests.filter((r) => !(r.method === 'GET' && new URL(r.url).origin === BASE && /^\/fonts\/subset\/[\w.-]+\.woff2$/.test(new URL(r.url).pathname) && !r.body));
@@ -701,7 +701,7 @@ async function main() {
         // 물음 아래 [이 사진 올리기]는 눌러도 올라가지 않음
         let n = uploads.length;
         await page.locator('[data-mask-upload]').click({ force: true });
-        assert.equal(await msgText(page), '위의 물음에 먼저 답하세요.');
+        assert.equal(await msgText(page), '위의 물음에 먼저 답해 주세요.');
         await assertNoUpload(page, n, 'A 물음 중 아래 올리기');
         await page.locator('[data-mask-confirm]').uncheck();
         assert.equal(await askVisible(page), false, 'A1: 확인 표시를 풀면 물음이 닫힘');
@@ -833,7 +833,7 @@ async function main() {
           assert.equal(await isChecked(page), true);
           await edit();
           assert.equal(await isChecked(page), false, `${label}: 확인 표시가 풀려야 함`);
-          assert.equal(await msgText(page), '가린 곳이 바뀌어 다시 확인이 필요합니다. 사진을 다시 보고 확인 칸에 표시하세요.', label);
+          assert.equal(await msgText(page), '가린 곳이 바뀌어 다시 확인이 필요합니다. 사진을 다시 보고 확인 칸에 표시해 주세요.', label);
           const n = uploads.length;
           await page.locator('[data-mask-upload]').click({ force: true });
           await assertNoUpload(page, n, label);
@@ -957,7 +957,7 @@ async function main() {
           return err.message;
         }
       });
-      assert.equal(res, '사진 파일이 너무 큽니다(50MB 넘음). 휴대폰에서 크기를 줄여 다시 고르세요.');
+      assert.equal(res, '사진 파일이 너무 큽니다(50MB 넘음). 휴대폰에서 크기를 줄여 다시 골라 주세요.');
       await page.context().close();
     });
 
@@ -1086,7 +1086,7 @@ async function main() {
       await page.locator('[data-mask-confirm]').check();
       await page.locator('[data-mask-upload]').click();
       assert.ok(await askVisible(page), '다시 확인 표시 뒤 올리기: 남은 자동 1곳을 다시 물어야 함');
-      assert.equal(await page.locator('[data-mask-ask] p').textContent(), '자동으로 놓은 1곳을 확인하지 않았습니다. 그대로 올릴까요?');
+      assert.equal(await page.locator('[data-mask-ask] p').textContent(), '자동으로 놓은 1곳을 확인하지 않았습니다. 그대로 올리겠습니까?');
       await assertNoUpload(page, n, '다시 물음');
       await page.locator('[data-mask-ask-yes]').click();
       let out = await waitOutcome(page);
@@ -1120,7 +1120,7 @@ async function main() {
       await page.locator('[data-mask-confirm]').check();
       await page.locator('[data-mask-upload]').click();
       assert.ok(await askVisible(page), '실패 뒤에는 "그대로 올리기" 답이 남지 않아 다시 물어야 함');
-      assert.equal(await page.locator('[data-mask-ask] p').textContent(), '자동으로 놓은 2곳을 확인하지 않았습니다. 그대로 올릴까요?');
+      assert.equal(await page.locator('[data-mask-ask] p').textContent(), '자동으로 놓은 2곳을 확인하지 않았습니다. 그대로 올리겠습니까?');
       await assertNoUpload(page, n, '실패 뒤 다시 물음');
       await page.locator('[data-mask-ask-yes]').click();
       out = await waitOutcome(page);
@@ -1187,7 +1187,7 @@ async function main() {
         // 다시 올리기를 누르면 새 숫자로 묻는다
         const n = uploads.length;
         await page.locator('[data-mask-upload]').click();
-        assert.equal(await page.locator('[data-mask-ask] p').textContent(), '자동으로 놓은 1곳을 확인하지 않았습니다. 그대로 올릴까요?');
+        assert.equal(await page.locator('[data-mask-ask] p').textContent(), '자동으로 놓은 1곳을 확인하지 않았습니다. 그대로 올리겠습니까?');
         await assertNoUpload(page, n, '새 숫자 물음');
         await page.context().close();
       });
@@ -1262,6 +1262,8 @@ async function main() {
       await page.locator('[data-mask-upload]').click();
       await page.locator('[data-mask-ask-no]').click();
       assert.ok(await page.locator('[data-mask-ask]').isHidden());
+      // 안내 글이 길어져(말투 고침 · 키보드 안내) 390px 에서는 [이 사진 올리기]를 누르면 사진 칸이 화면 위로 밀려난다 — 사진 칸을 보이게 한 뒤 누른다
+      await page.locator('[data-mask-stage]').scrollIntoViewIfNeeded();
       const box = await stageBox(page);
       await tap(page, toScreen(box, SCENE, scenePt(SCENE_FACES[0])));
       assert.match(await page.locator('[data-mask-pending]').textContent(), /1곳/);
@@ -1281,7 +1283,7 @@ async function main() {
       const box = await stageBox(page);
       await tap(page, toScreen(box, SCENE, scenePt(SCENE_FACES[0])));
       await page.locator('[data-mask-close]').click();
-      assert.equal(await page.locator('[data-mask-ask] p').textContent(), '가린 내용이 사라지고 이 사진은 올라가지 않습니다. 닫을까요?');
+      assert.equal(await page.locator('[data-mask-ask] p').textContent(), '가린 내용이 사라지고 이 사진은 올라가지 않습니다. 닫겠습니까?');
       await page.locator('[data-mask-ask-no]').click();
       assert.equal(await markCount(page), 1);
       await page.keyboard.press('Escape');
@@ -1344,7 +1346,7 @@ async function main() {
     await scenario('자동 찾기 실패 · 0곳 · 멈춤(시간 초과) → 안내 후 손으로 가리기 그대로', async () => {
       for (const [query, text] of [
         ['detect=fail', '자동으로 찾지 못했습니다'],
-        ['detect=zero', '찾은 얼굴 없음'],
+        ['detect=zero', '얼굴을 찾지 못했습니다'],
         ['detect=hang&timeout=400', '자동으로 찾지 못했습니다'],
       ]) {
         const page = await newPage(browser, 360);

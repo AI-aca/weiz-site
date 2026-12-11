@@ -5,6 +5,8 @@
  * - 라이브러리 · WASM · 모델은 우리 사이트에 같이 둔 파일(public/admin/vendor/mediapipe/1.2.3/)을 처음 쓸 때만 동적으로 받는다.
  *   CDN 을 부르지 않는다. 방문자 화면과 관리자 첫 화면은 이 파일을 받지 않는다(tool.ts 가 동적 import).
  * - 전체 그림 1번 + 2×2 로 겹치게(조각 폭의 20%) 나눈 4조각에서 찾고, 조각 좌표를 전체 좌표로 되돌려 겹치는 네모를 합친다.
+ *   여기까지 CROWD_MIN 곳 이상이면 3×3 9조각으로 한 번 더(사람이 많은 사진의 뒤쪽 줄).
+ * - 추론 한 번마다 화면에 차례를 넘기고(setTimeout 0), 다음 추론 전에 shouldStop(그만두기 신호 · 캔버스 크기 · 도구)을 다시 본다 — 찾는 중에도 닫기 · 손으로 가리기 · 스크롤이 먹는다.
  *   모델(전거리 BlazeFace)은 그림을 192×192 로 줄여 보므로, 조각으로 나누면 작은 얼굴이 덜 작아진다.
  * - 돌려주는 네모는 넓히지 않은 값이다. 25% 넓히기는 geometry.ts facesFromBoxes(AUTO_GROW) 한 곳에서 한다.
  * - GPU 로 열고, 열기나 찾기가 실패하면 CPU 로 한 번 더. 그래도 실패하면 오류를 던지고 tool.ts 가 손으로 가리기 안내를 띄운다.
@@ -31,6 +33,14 @@ export const MIN_CONFIDENCE = 0.3;
 /** 조각 나누기: 2×2, 이웃 조각과 조각 폭(높이)의 20% 만큼 겹친다. */
 export const TILE_GRID = 2;
 export const TILE_OVERLAP = 0.2;
+/**
+ * 사람이 많은 사진: 전체 + 2×2 에서 찾은 얼굴이 CROWD_MIN 곳 이상이면 3×3(같은 20% 겹침) 9조각으로 한 번 더 찾는다(뒤쪽 줄 작은 얼굴).
+ * 채점 그림 34장 실험(2026-12-11): 놓침 38 → 13(뒤쪽 줄 34 → 9), 얼굴 아닌 곳 31 → 37, 6곳 미만 사진은 그대로(9조각을 돌지 않음).
+ * "가장 작은 얼굴이 짧은 변의 5% 미만"일 때도 돌리는 안은 6곳 미만 사진 31장 중 8장에서 시간이 약 3배로 늘어 쓰지 않았다(docs/08).
+ * CROWD_MIN 은 record.ts 의 같은 이름 값(사람이 많은 사진 안내)과 같다 — 단위 시험이 본다.
+ */
+export const CROWD_GRID = 3;
+export const CROWD_MIN = 6;
 /** 겹침 판정: 겹친 넓이 / 합친 넓이(IoU)가 이 값 이상이거나 */
 export const MERGE_IOU = 0.3;
 /** 겹친 넓이 / 작은 네모 넓이가 이 값 이상이면(조각 가장자리에 잘린 얼굴 · 큰 네모 안의 작은 네모) 같은 얼굴로 본다. */
@@ -214,9 +224,17 @@ export interface DetectStats {
   openMs: number;
   /** 전체 그림 1번 */
   fullMs: number;
-  /** 4조각 */
+  /** 4조각(추론 시간만 합침, 사이에 화면에 넘긴 시간은 빼고) */
   tilesMs: number;
-  /** 전체 그림에서 찾은 수 · 4조각까지 합친 뒤의 수 */
+  /** 추론 한 번(조각이면 옮기기 포함)의 가장 긴 시간 — 한 번에 화면이 굳는 시간의 위쪽 값 */
+  maxStepMs: number;
+  /** 추론 횟수(전체 1 + 조각 4, 사람이 많으면 + 9) */
+  steps: number;
+  /** 사람이 많은 사진의 3×3 9조각(돌지 않았으면 0) */
+  crowdMs: number;
+  /** 전체 + 2×2 까지 합친 수(이 값이 CROWD_MIN 이상이면 9조각을 돈다) */
+  firstCount: number;
+  /** 전체 그림에서 찾은 수 · 모든 조각까지 합친 뒤의 수 */
   fullCount: number;
   mergedCount: number;
   /** 합친 결과 네모(측정용) */
@@ -256,18 +274,42 @@ function closeQuietly(detector: FaceDetectorLike): void {
 
 const vendorUrl = (file: string): string => new URL(VENDOR_DIR + file, location.origin).href;
 
-async function fetchModel(): Promise<Uint8Array> {
-  const res = await fetch(vendorUrl(VENDOR_FILES.model));
+/**
+ * 모델 파일을 받는다. 응답이 성공(2xx)이 아니면 오류(404 페이지 · 오류 페이지의 바이트를 모델로 넘기지 않는다).
+ * fetchImpl 은 단위 시험이 모델 응답만 따로 떼어 보려고 넘긴다(기본은 전역 fetch).
+ */
+export async function fetchModel(fetchImpl: (url: string) => Promise<Response> = (url) => fetch(url)): Promise<Uint8Array> {
+  const res = await fetchImpl(vendorUrl(VENDOR_FILES.model));
   if (!res.ok) throw new Error(`모델 파일을 받지 못했습니다(${res.status}).`);
   return new Uint8Array(await res.arrayBuffer());
 }
 
+/**
+ * 라이브러리는 도구를 만들 때마다 WASM 로더를 <script> 로 body 에 붙이고 떼지 않는다(쉬는 동안 풀었다 다시 열면 하나씩 는다).
+ * 로더는 붙는 순간 실행을 마치고(ModuleFactory 를 넘긴 뒤 라이브러리가 지운다) 태그는 다시 쓰이지 않으므로, 만들기가 끝나면(성공 · 실패 모두) 뗀다.
+ */
+export function removeLoaderScripts(doc: Pick<Document, 'querySelectorAll'> = document): number {
+  const src = vendorUrl(VENDOR_FILES.loader);
+  let n = 0;
+  for (const el of doc.querySelectorAll('script')) {
+    if ((el as HTMLScriptElement).src === src) {
+      el.remove();
+      n++;
+    }
+  }
+  return n;
+}
+
 async function create(vision: VisionModule, model: Uint8Array, delegate: Delegate): Promise<FaceDetectorLike> {
-  return vision.FaceDetector.createFromOptions(
-    { wasmLoaderPath: vendorUrl(VENDOR_FILES.loader), wasmBinaryPath: vendorUrl(VENDOR_FILES.wasm) },
-    // 버퍼는 도구 안으로 넘어가므로 매번 복사본을 준다(GPU 가 실패하면 CPU 로 다시 만들 때 같은 바이트를 쓴다)
-    { baseOptions: { modelAssetBuffer: model.slice(), delegate }, runningMode: 'IMAGE', minDetectionConfidence: MIN_CONFIDENCE },
-  );
+  try {
+    return await vision.FaceDetector.createFromOptions(
+      { wasmLoaderPath: vendorUrl(VENDOR_FILES.loader), wasmBinaryPath: vendorUrl(VENDOR_FILES.wasm) },
+      // 버퍼는 도구 안으로 넘어가므로 매번 복사본을 준다(GPU 가 실패하면 CPU 로 다시 만들 때 같은 바이트를 쓴다)
+      { baseOptions: { modelAssetBuffer: model.slice(), delegate }, runningMode: 'IMAGE', minDetectionConfidence: MIN_CONFIDENCE },
+    );
+  } finally {
+    removeLoaderScripts();
+  }
 }
 
 async function open(): Promise<Runner> {
@@ -335,23 +377,95 @@ function detectTile(detector: FaceDetectorLike, source: HTMLCanvasElement, tile:
   }
 }
 
-function runAll(r: Runner, canvas: HTMLCanvasElement, openMs: number): Box[] {
+/**
+ * 화면에 차례를 넘긴다(setTimeout 0 — 그사이 그리기 · 누름 · 스크롤이 먼저 돈다).
+ * scheduler.yield 는 쓰지 않는다: CPU 4배 느리게 · 두 번째 사진에서 이어 도는 차례가 화면 그리기와 한 덩어리(450ms)로 재어 추론 한 번(180ms)보다 길었다.
+ */
+function yieldToUi(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/**
+ * 찾기를 그만둘 때인가: 그만두기 신호(시간 초과 · 화면 닫힘) · 사진 화소를 비움(닫으면 크기 0) · 크기가 바뀜 · 도구를 풂(또는 다른 도구로 바뀜).
+ * 여는 사이 · GPU → CPU 로 바꾼 직후 · 추론 한 번마다 이 한 곳으로 본다. 그만두면 오류가 아니라 빈 결과로 끝낸다(받은 도구는 다음 장에 쓴다).
+ */
+function shouldStop(canvas: HTMLCanvasElement, size: Size | null, r: Runner, signal?: AbortSignal): boolean {
+  if (signal?.aborted) return true;
+  if (!(canvas.width > 0 && canvas.height > 0)) return true;
+  if (size && (canvas.width !== size.width || canvas.height !== size.height)) return true;
+  return runner !== r;
+}
+
+class Stopped extends Error {}
+
+/**
+ * 전체 1번 + 조각 4번(사람이 많으면 + 9조각). 추론 한 번마다 먼저 화면에 차례를 넘기고(느린 기기 · 큰 사진에서도 한 번에 굳는 시간이 추론 한 번을 넘지 않게 —
+ * 찾는 중에도 닫기 · 손으로 가리기 · 스크롤이 먹는다), 다음 추론 전에 shouldStop 을 다시 본다.
+ */
+async function runAll(r: Runner, canvas: HTMLCanvasElement, openMs: number, signal?: AbortSignal): Promise<Box[]> {
   const size = { width: canvas.width, height: canvas.height };
-  let t = performance.now();
-  const full = clipBoxes(toBoxes(r.detector.detect(canvas)), size);
-  const fullMs = performance.now() - t;
-  t = performance.now();
+  let maxStepMs = 0;
+  let steps = 0;
+  const step = async <T>(fn: () => T): Promise<[T, number]> => {
+    await yieldToUi();
+    if (shouldStop(canvas, size, r, signal)) throw new Stopped();
+    const t = performance.now();
+    const value = fn();
+    const ms = performance.now() - t;
+    maxStepMs = Math.max(maxStepMs, ms);
+    steps++;
+    return [value, ms];
+  };
+  const [raw, fullMs] = await step(() => toBoxes(r.detector.detect(canvas)));
+  const full = clipBoxes(raw, size);
+  let tilesMs = 0;
   const parts: Box[] = [];
-  for (const tile of tileRects(size)) parts.push(...detectTile(r.detector, canvas, tile));
-  const tilesMs = performance.now() - t;
-  const merged = mergeBoxes(clipBoxes([...full, ...parts], size));
-  lastStats = { delegate: r.delegate, openMs, fullMs, tilesMs, fullCount: mergeBoxes(full).length, mergedCount: merged.length, mergedBoxes: merged, fullBoxes: full };
+  for (const tile of tileRects(size)) {
+    const [boxes, ms] = await step(() => detectTile(r.detector, canvas, tile));
+    tilesMs += ms;
+    parts.push(...boxes);
+  }
+  let merged = mergeBoxes(clipBoxes([...full, ...parts], size));
+  const firstCount = merged.length;
+  let crowdMs = 0;
+  if (firstCount >= CROWD_MIN) {
+    for (const tile of tileRects(size, CROWD_GRID)) {
+      const [boxes, ms] = await step(() => detectTile(r.detector, canvas, tile));
+      crowdMs += ms;
+      parts.push(...boxes);
+    }
+    merged = mergeBoxes(clipBoxes([...full, ...parts], size));
+  }
+  lastStats = {
+    delegate: r.delegate,
+    openMs,
+    fullMs,
+    tilesMs,
+    crowdMs,
+    firstCount,
+    maxStepMs,
+    steps,
+    fullCount: mergeBoxes(full).length,
+    mergedCount: merged.length,
+    mergedBoxes: merged,
+    fullBoxes: full,
+  };
   return merged;
+}
+
+async function runOrStop(r: Runner, canvas: HTMLCanvasElement, openMs: number, signal?: AbortSignal): Promise<Box[]> {
+  try {
+    return await runAll(r, canvas, openMs, signal);
+  } catch (err) {
+    if (err instanceof Stopped) return [];
+    throw err;
+  }
 }
 
 /**
  * 사진 캔버스(사진 화소)에서 얼굴 네모를 찾는다. 넓히지 않은 네모(사진 화소, 왼쪽 위 기준)를 돌려준다.
- * 캔버스는 읽기만 한다. signal 이 끊기면(시간 초과 · 화면 닫힘) 도구를 다 연 뒤에도 찾지 않는다. 파일을 못 받음 · 열기 실패 · 찾기 실패면 오류를 던진다(tool.ts 가 시간 초과와 함께 받아 손으로 가리기 안내).
+ * 캔버스는 읽기만 한다. signal 이 끊기면(시간 초과 · 화면 닫힘) 도구를 다 연 뒤에도 찾지 않고, 찾는 중이면 다음 추론 전에 멈춘다.
+ * 파일을 못 받음 · 열기 실패 · 찾기 실패면 오류를 던진다(tool.ts 가 시간 초과와 함께 받아 손으로 가리기 안내).
  */
 export async function detectFaces(canvas: HTMLCanvasElement, signal?: AbortSignal): Promise<Box[]> {
   cancelRelease();
@@ -359,19 +473,26 @@ export async function detectFaces(canvas: HTMLCanvasElement, signal?: AbortSigna
   const started = performance.now();
   const wasOpen = runner !== null;
   let r = await ensureRunner();
-  // 여는 사이 시간이 넘었거나 가리기 화면이 닫혔으면(끊김 · 사진 화소를 비워 크기 0) 찾지 않는다 — 받은 도구는 다음 장에 쓴다
-  if (signal?.aborted || !(canvas.width > 0 && canvas.height > 0)) return [];
+  // 여는 사이 시간이 넘었거나 가리기 화면이 닫혔으면 찾지 않는다 — 받은 도구는 다음 장에 쓴다
+  if (shouldStop(canvas, null, r, signal)) return [];
   const openMs = wasOpen ? 0 : performance.now() - started;
   try {
-    return runAll(r, canvas, openMs);
+    return await runOrStop(r, canvas, openMs, signal);
   } catch (err) {
-    if (r.delegate !== 'GPU' || !delegateOrder.includes('CPU')) throw err;
+    if (r.delegate !== 'GPU' || !delegateOrder.includes('CPU') || runner !== r) throw err;
     // GPU 로 연 도구가 찾기에서 실패하면 CPU 로 다시 만들어 한 번 더
     const cpu = await create(r.vision, r.model, 'CPU');
+    if (runner !== r) {
+      // 만드는 사이 도구를 풀었다(화면이 닫힘) — 새로 만든 것도 푼다
+      closeQuietly(cpu);
+      return [];
+    }
     closeQuietly(r.detector);
     r = { ...r, detector: cpu, delegate: 'CPU' };
     runner = r;
-    return runAll(r, canvas, openMs);
+    // 바꾸는 사이(만들기에 시간이 걸린다) 시간이 넘었거나 화면이 닫혔으면 찾지 않는다 — CPU 도구는 다음 장에 쓴다
+    if (shouldStop(canvas, null, r, signal)) return [];
+    return runOrStop(r, canvas, openMs, signal);
   }
 }
 

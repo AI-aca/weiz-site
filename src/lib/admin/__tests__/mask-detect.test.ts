@@ -19,6 +19,10 @@ import {
   blockLibraryTelemetry,
   clipBoxes,
   detectFaces,
+  fetchModel,
+  CROWD_GRID,
+  CROWD_MIN,
+  removeLoaderScripts,
   isTelemetryRequest,
   mergeBoxes,
   sameFace,
@@ -26,6 +30,8 @@ import {
   toFullBox,
 } from '../editor/mask/detect.ts';
 import { AUTO_GROW, facesFromBoxes } from '../editor/mask/geometry.ts';
+import { ANSWER_FIRST, CLOSE_ASK, CROWD_MIN as NOTE_CROWD_MIN, DETECT_TEXT, NEED_CONFIRM, RECHECK, pendingAsk, pendingLine } from '../editor/mask/record.ts';
+import { toneCheck } from '../../tone.ts';
 
 const src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
 /** 주석을 뺀 코드(설명 글의 낱말에 걸리지 않게) */
@@ -243,4 +249,169 @@ test('fetch 감싸기: 한 번만 감싸고, 그 호스트만 원래 fetch 를 �
   const none: { fetch?: unknown } = {};
   blockLibraryTelemetry(none);
   assert.equal(none.fetch, undefined);
+});
+
+// ---- 모델 응답 · 로더 태그(값 바꿔 보기 M09 · 다시 열 때 태그가 느는 문제) ----
+
+test('모델 받기만 따로: 404 · 500 이면 오류(그 바이트를 모델로 넘기지 않음), 200 이면 바이트 그대로', async () => {
+  const g = globalThis as Record<string, unknown>;
+  const saved = g.location;
+  g.location = { origin: 'http://127.0.0.1:9' };
+  try {
+    const asked: string[] = [];
+    const reply = (status: number, body = 'not found page') => async (url: string) => {
+      asked.push(url);
+      return new Response(body, { status });
+    };
+    await assert.rejects(fetchModel(reply(404)), /^Error: 모델 파일을 받지 못했습니다\(404\)\.$/);
+    await assert.rejects(fetchModel(reply(500)), /모델 파일을 받지 못했습니다\(500\)/);
+    assert.deepEqual(asked, [
+      'http://127.0.0.1:9/admin/vendor/mediapipe/1.2.3/blaze_face_full_range.tflite',
+      'http://127.0.0.1:9/admin/vendor/mediapipe/1.2.3/blaze_face_full_range.tflite',
+    ]);
+    const bytes = await fetchModel(async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 }));
+    assert.deepEqual([...bytes], [1, 2, 3]);
+  } finally {
+    g.location = saved;
+  }
+});
+
+test('로더 태그 떼기: 같이 둔 로더 주소의 <script> 만 뗀다(다른 태그는 그대로)', () => {
+  const g = globalThis as Record<string, unknown>;
+  const saved = g.location;
+  g.location = { origin: 'http://127.0.0.1:9' };
+  try {
+    const removed: string[] = [];
+    const el = (src: string) => ({ src, remove: () => removed.push(src) });
+    const loader = 'http://127.0.0.1:9/admin/vendor/mediapipe/1.2.3/vision_wasm_internal.js';
+    const list = [el(loader), el('http://127.0.0.1:9/_astro/admin.js'), el(loader), el('')];
+    const doc = { querySelectorAll: (sel: string) => (sel === 'script' ? list : []) } as unknown as Document;
+    assert.equal(removeLoaderScripts(doc), 2);
+    assert.deepEqual(removed, [loader, loader]);
+  } finally {
+    g.location = saved;
+  }
+});
+
+test('추론 사이 양보 · 그만두기 확인: 추론 한 번마다 화면에 차례를 넘기고, 한 곳(shouldStop)에서 신호 · 캔버스 크기 · 도구를 본다', () => {
+  const detect = code('../editor/mask/detect.ts');
+  // 추론(detector.detect)은 step(...) 안에서만 — step 은 먼저 양보하고 shouldStop 을 본다
+  const step = /const step = async <T>\(fn: \(\) => T\): Promise<\[T, number\]> => \{\s*await yieldToUi\(\);\s*if \(shouldStop\(canvas, size, r, signal\)\) throw new Stopped\(\);/;
+  assert.match(detect, step);
+  assert.equal([...detect.matchAll(/detector\.detect\(/g)].length, 2, '추론 자리는 전체 1 · 조각 1');
+  assert.match(detect, /await step\(\(\) => toBoxes\(r\.detector\.detect\(canvas\)\)\)/);
+  assert.equal([...detect.matchAll(/await step\(\(\) => detectTile\(r\.detector, canvas, tile\)\)/g)].length, 2, '조각 추론(2×2 · 사람이 많을 때 3×3) 모두 step 안');
+  assert.match(detect, /if \(firstCount >= CROWD_MIN\) \{\s*for \(const tile of tileRects\(size, CROWD_GRID\)\)/);
+  // GPU → CPU 로 바꾼 직후에도 본다
+  assert.match(detect, /runner = r;\s*if \(shouldStop\(canvas, null, r, signal\)\) return \[\];\s*return runOrStop/);
+});
+
+// ---- 말투(docs/19 2-1절, tone.ts) ----
+
+/** 소스의 문자열 · 템플릿 글자(주석 빼고). 템플릿의 ${…} 자리는 숫자 3 으로 */
+function literals(text: string): string[] {
+  const out: string[] = [];
+  let i = 0;
+  const n = text.length;
+  const readStr = (q: string): string => {
+    let s = '';
+    i++;
+    while (i < n && text[i] !== q) {
+      if (text[i] === '\\') {
+        s += text[i + 1];
+        i += 2;
+        continue;
+      }
+      s += text[i++];
+    }
+    i++;
+    return s;
+  };
+  const readTpl = (): string => {
+    let s = '';
+    i++;
+    while (i < n && text[i] !== '`') {
+      if (text[i] === '\\') {
+        s += text[i + 1];
+        i += 2;
+        continue;
+      }
+      if (text[i] === '$' && text[i + 1] === '{') {
+        i += 2;
+        let depth = 1;
+        while (i < n && depth > 0) {
+          const c = text[i];
+          if (c === "'" || c === '"') readStr(c);
+          else if (c === '`') readTpl();
+          else {
+            if (c === '{') depth++;
+            else if (c === '}') depth--;
+            i++;
+          }
+        }
+        s += '3';
+        continue;
+      }
+      s += text[i++];
+    }
+    i++;
+    return s;
+  };
+  while (i < n) {
+    const c = text[i];
+    if (c === '/' && text[i + 1] === '/') {
+      while (i < n && text[i] !== '\n') i++;
+    } else if (c === '/' && text[i + 1] === '*') {
+      i = text.indexOf('*/', i + 2) + 2;
+    } else if (c === "'" || c === '"') out.push(readStr(c));
+    else if (c === '`') out.push(readTpl());
+    else i++;
+  }
+  return out.filter((s) => /[가-힣]/.test(s));
+}
+
+const MASK_FILES = ['tool.ts', 'record.ts', 'export.ts', 'stickers.ts', 'geometry.ts', 'detect.ts'];
+
+test('말투: 사진 가리기 도구의 글 전체가 toneCheck 위반 0(부탁은 "~해 주세요", 해요체 · 느낌표 없음, 문장 45자 이하)', () => {
+  const texts = MASK_FILES.flatMap((f) => literals(src(`../editor/mask/${f}`)).map((t) => ({ f, t })));
+  // 함수로 만드는 글은 실제 값으로도(템플릿 조각이 나뉘지 않게)
+  for (const n of [1, 5, 6, 26]) {
+    texts.push({ f: 'record.ts', t: DETECT_TEXT.found(n) }, { f: 'record.ts', t: pendingLine(n) }, { f: 'record.ts', t: pendingAsk(n) });
+  }
+  texts.push({ f: 'record.ts', t: DETECT_TEXT.zero }, { f: 'record.ts', t: DETECT_TEXT.failed }, { f: 'record.ts', t: DETECT_TEXT.running });
+  assert.ok(texts.length > 60, `글을 다 모으지 못함(${texts.length})`);
+  // 모으기가 제대로 되는지: 이 도구의 고정 글 몇 개가 목록에 있다
+  for (const must of [RECHECK, ANSWER_FIRST, NEED_CONFIRM, CLOSE_ASK, DETECT_TEXT.zero]) {
+    assert.ok(texts.some((x) => x.t === must), `목록에 없음: ${must}`);
+  }
+  const bad = texts.flatMap(({ f, t }) => toneCheck({ body: t }, { source: 'ai' }).hits.map((h) => `${f}: ${h.rule} "${h.match}" — ${t}`));
+  assert.deepEqual(bad, []);
+  // 예전 꼴이 다시 들어오지 않게(해요체 부탁)
+  const all = texts.map((x) => x.t).join('\n');
+  assert.doesNotMatch(all, /(?<!주)세요/);
+});
+
+test('사람이 많은 사진 안내: 자동으로 찾은 얼굴이 5곳이면 없고 6곳부터 한 문장 더함(같은 안내 글 — 화면 읽기 도구가 읽는 칸)', () => {
+  assert.equal(NOTE_CROWD_MIN, 6);
+  // 안내를 붙이는 수 = 9조각을 더 도는 수(detect.ts)
+  assert.equal(NOTE_CROWD_MIN, CROWD_MIN);
+  assert.equal(CROWD_GRID, 3);
+  assert.ok(!DETECT_TEXT.found(5).includes(DETECT_TEXT.crowd));
+  assert.ok(DETECT_TEXT.found(6).endsWith(' ' + DETECT_TEXT.crowd));
+  assert.ok(DETECT_TEXT.found(26).endsWith(' ' + DETECT_TEXT.crowd));
+  assert.match(DETECT_TEXT.crowd, /뒤쪽/);
+  assert.match(DETECT_TEXT.crowd, /\[크게 보기\]/);
+  assert.match(DETECT_TEXT.crowd, /확인해 주세요\.$/);
+  assert.match(DETECT_TEXT.zero, /^얼굴을 찾지 못했습니다\. /);
+});
+
+test('사람이 많은 사진의 3×3: 1600×1200 → 9조각(조각 폭의 20% 겹침, 615×462), 그림을 빈틈없이 덮음', () => {
+  const tiles = tileRects({ width: 1600, height: 1200 }, CROWD_GRID);
+  assert.equal(tiles.length, 9);
+  for (const t of tiles) {
+    assert.ok(Math.abs(t.width - 1600 / 2.6) <= 1 && Math.abs(t.height - 1200 / 2.6) <= 1, JSON.stringify(t));
+    assert.ok(t.x >= 0 && t.y >= 0 && t.x + t.width <= 1600 && t.y + t.height <= 1200);
+  }
+  assert.equal(Math.max(...tiles.map((t) => t.x + t.width)), 1600);
+  assert.equal(Math.max(...tiles.map((t) => t.y + t.height)), 1200);
 });

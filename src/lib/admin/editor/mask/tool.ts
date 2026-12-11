@@ -214,7 +214,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         tabindex: '0',
         role: 'group',
         'aria-roledescription': '사진 가리기 칸',
-        'aria-label': '사진. 누른 자리에 가림을 놓습니다. 키보드는 Enter 로 가운데에 놓고, 놓인 것에서 화살표로 옮기고 Shift + 화살표로 크기를 바꿉니다.',
+        'aria-label': '사진. 누른 자리에 가림을 놓습니다. 키보드는 Enter 로 가운데에 놓습니다. 놓인 것에서 화살표로 옮기고 Shift + 화살표로 크기를 바꿉니다.',
         'data-mask-stage': '',
       },
       canvas,
@@ -259,7 +259,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       'div',
       { class: 'adm-mask__help' },
       h('p', { class: 'adm-help' }, '얼굴은 스티커로, 이름표 · 글자는 네모로 가립니다. 놓인 것을 끌면 옮겨지고, 바깥 동그라미를 끌면 크기가 바뀝니다.'),
-      h('p', { class: 'adm-help', 'data-mask-keys': '' }, '키보드: 화살표로 옮기고, Shift + 화살표로 크기를 바꿉니다(네모는 → ← 가로, ↓ ↑ 세로).'),
+      h('p', { class: 'adm-help', 'data-mask-keys': '' }, '키보드: 화살표로 옮기고, Shift + 화살표로 크기를 바꿉니다(네모는 → ← 가로, ↓ ↑ 세로). 점선 스티커는 Enter(확인)로 확인하고 Delete(빼기)로 뺍니다.'),
     );
 
     const range = h('input', {
@@ -283,15 +283,15 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     const guide = h(
       'details',
       { class: 'adm-mask__guide' },
-      h('summary', {}, '무엇을 가리나요?'),
+      h('summary', {}, '가릴 것'),
       h(
         'ul',
         {},
         h('li', {}, '얼굴: 정면 · 옆얼굴 · 고개 숙인 얼굴, 거울이나 화면에 비친 얼굴까지. 조금이라도 보이면 가립니다.'),
         h('li', {}, '선생님 얼굴도 학생과 같이 가립니다.'),
         h('li', {}, '뒷머리만 보이는 사람은 가리지 않아도 됩니다.'),
-        h('li', {}, '이름: 이름표 · 교재 · 노트 · 가방의 이름, 학교 이름, 교복 이름표, 칠판이나 화면의 학생 이름은 네모로 가립니다.'),
-        h('li', {}, '작은 얼굴은 [크게 보기]로 키워서 찾으세요.'),
+        h('li', {}, '이름: 이름표 · 교재 · 노트 · 가방의 이름, 학교 이름, 교복 이름표는 네모로 가립니다. 칠판이나 화면의 학생 이름도 네모로 가립니다.'),
+        h('li', {}, '작은 얼굴은 [크게 보기]로 키워서 찾아 주세요.'),
       ),
     );
 
@@ -403,7 +403,8 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(photo.canvas, 0, 0);
       for (const m of marks) drawMark(ctx, m);
-      // 표시(화면에만, 사진에 새기지 않음): 자동 = 점선, 고른 것 = 굵은 테두리 + 크기 손잡이
+      // 표시(화면에만, 사진에 새기지 않음): 자동(확인 안 함) = 점선, 고른 것 = 굵은 테두리 + 크기 손잡이.
+      // 고른 것이 확인 안 한 자동이면 점선을 고른 테두리 바깥에 한 겹 더 그린다(키보드 초점이 있어도 "아직 확인 안 함"이 모양으로 보이게 — 색만으로 가르지 않음)
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const outline = (m: Mark, pad: number) => {
         const a = toScreen({ x: m.cx - m.w / 2, y: m.cy - m.h / 2 }, view);
@@ -413,9 +414,8 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         if (m.kind === 'face') ctx.arc(a.x + w / 2, a.y + hgt / 2, w / 2 + pad, 0, Math.PI * 2);
         else ctx.rect(a.x - pad, a.y - pad, w + pad * 2, hgt + pad * 2);
       };
-      for (const m of marks) {
-        if (!m.auto || m.id === selected) continue;
-        outline(m, 4);
+      const dashed = (m: Mark, pad: number) => {
+        outline(m, pad);
         ctx.setLineDash([]);
         ctx.lineWidth = 5;
         ctx.strokeStyle = surface;
@@ -424,8 +424,9 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         ctx.lineWidth = 3;
         ctx.strokeStyle = accent;
         ctx.stroke();
-      }
-      ctx.setLineDash([]);
+        ctx.setLineDash([]);
+      };
+      for (const m of marks) if (m.auto && m.id !== selected) dashed(m, 4);
       const sel = current();
       if (sel) {
         outline(sel, 4);
@@ -435,6 +436,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         ctx.lineWidth = 3;
         ctx.strokeStyle = ink;
         ctx.stroke();
+        if (sel.auto) dashed(sel, 12);
         // 크기 손잡이: 가림 바깥에 띄워 그린다(작은 스티커를 덮지 않게). 테두리에서 손잡이까지 짧은 선.
         const { corner, point: c } = handleScreen(sel, size(), view, stageSize);
         // 시험 · 화면 읽기 도구가 손잡이 자리를 알 수 있게(화면 px, 사진 칸 기준)
@@ -521,7 +523,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       zoomBtn.textContent = zoom() === 1 ? '크게 보기' : zoom() === 2 ? '더 크게 보기' : '원래 크기로';
       zoomBtn.setAttribute('aria-label', zoom() === 1 ? '크게 보기(2배)' : zoom() === 2 ? '더 크게 보기(3배)' : '원래 크기로 보기');
       panRow.hidden = zoom() === 1;
-      panLabel.textContent = `${zoom()}배로 보는 중 · 사진을 끌거나 화살표로 둘러보세요`;
+      panLabel.textContent = `${zoom()}배로 보는 중 · 사진을 끌거나 화살표로 둘러봐 주세요`;
       const sig = markSignature(marks);
       // 확인 표시 뒤 가린 곳이 바뀌면(놓기 · 빼기 · 옮기기 · 크기 · 되돌리기 · 자동 추가) 표시를 풀고 다시 확인받는다
       if (checkbox.checked && checkedFor !== sig) {
@@ -930,7 +932,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         finish({ status: 'done', prepared, record: maskRecord(marks), marks: copyMarks(marks) });
       } catch (err) {
         busy = false;
-        setMsg(err instanceof Error ? err.message : '가린 사진을 만들지 못했습니다. 다시 눌러 보세요.');
+        setMsg(err instanceof Error ? err.message : '가린 사진을 만들지 못했습니다. 다시 눌러 주세요.');
         sync();
       }
     }

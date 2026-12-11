@@ -46,3 +46,9 @@
 - 어디서 막나: `src/lib/admin/editor/mask/detect.ts` 의 `blockLibraryTelemetry()` — 찾기 도구를 처음 불러올 때 `window.fetch` 를 한 번 감싸(표시를 붙여 두 번 감싸지 않음) 호스트가 정확히 `odml.pa.googleapis.com` 인 요청만 보내지 않고 거절한다. 그 밖의 요청(우리 사이트 · Supabase 등)은 받은 인자와 this 를 그대로 원래 fetch 에 넘긴다. 라이브러리는 거절을 받으면 기록 보내기를 스스로 멈춘다.
 - 이 폴더의 파일은 고치지 않았다(위 sha256 그대로).
 - 시험: `src/lib/admin/__tests__/mask-detect.e2e.mjs` 가 찾기 도구를 65초 열어 둔 뒤 · 닫은 뒤 바깥 요청 0건을 보고, 어느 바깥 호스트든 요청이 하나라도 나오면 실패한다(판을 올려 새 전송이 생기면 잡힌다).
+
+## 라이브러리가 붙이는 로더 태그를 뗌
+
+- 무엇을: `vision_bundle.mjs` 는 찾기 도구를 만들 때마다 `vision_wasm_internal.js` 를 `<script>` 로 body 에 붙이고 떼지 않는다. 쉬는 동안 도구를 풀었다가(`RELEASE_IDLE_MS`) 다시 열면 태그가 하나씩 는다.
+- 어디서: `detect.ts` 의 `removeLoaderScripts()` — 도구 만들기가 끝나면(성공 · 실패 모두) 이 폴더 로더 주소의 `<script>` 만 뗀다. 로더는 붙는 순간 실행을 마치므로 떼어도 도구는 그대로 돈다.
+- 이 폴더의 파일은 고치지 않았다. 시험: e2e "쉬었다 다시 열어도 `<script>` 태그가 늘지 않음"(열기 · 찾기 · 닫기 · 풀기 10번).
