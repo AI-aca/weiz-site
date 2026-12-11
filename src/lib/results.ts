@@ -43,8 +43,11 @@ export const CATEGORY_INFO: Readonly<Record<ResultCategory, CategoryInfo>> = {
   contest: { code: 'contest', label: '경시대회', short: '경시대회', unit: '건' },
 };
 
-/** 통합 메인 숫자판에 보이는 구분(원장님 결정 2026-12-08: 영재학교 · 과학고 두 칸) */
-export const HUB_BOARD_CATEGORIES: readonly ResultCategory[] = ['gifted_school', 'science_hs'];
+/**
+ * 통합 메인 숫자판에 보이는 구분: /results/ 맨 위와 같은 다섯 구분(수가 0 인 구분은 화면이 칸을 그리지 않는다).
+ * 소유자 요청 2026-12-11("메인 실적에는 영재교육원 등이 왜 없나요"). 그 전 2026-12-08 결정은 영재학교 · 과학고 두 칸이었다.
+ */
+export const HUB_BOARD_CATEGORIES: readonly ResultCategory[] = RESULT_CATEGORIES;
 
 export function isResultCategory(v: unknown): v is ResultCategory {
   return typeof v === 'string' && (RESULT_CATEGORIES as readonly string[]).includes(v);
@@ -328,7 +331,7 @@ export interface BoardCell {
 const cells = (counts: CategoryCounts, list: readonly ResultCategory[]): BoardCell[] =>
   list.map((c) => ({ category: c, label: CATEGORY_INFO[c].label, short: CATEGORY_INFO[c].short, unit: CATEGORY_INFO[c].unit, n: counts[c] }));
 
-/** 통합 메인 숫자판: 영재학교 · 과학고 두 칸, 통합 역대 누적(한 줄 한 번). 0 인 칸을 감출지는 화면이 정한다. */
+/** 통합 메인 숫자판: 다섯 구분(HUB_BOARD_CATEGORIES), 통합 역대 누적(한 줄 한 번). 0 인 칸은 화면이 뺀다(components/hub/hub-board.ts). */
 export function hubBoardCells(totals: readonly ResultTotal[]): BoardCell[] {
   return cells(countTotals(totals, SCOPE_ALL), HUB_BOARD_CATEGORIES);
 }

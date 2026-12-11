@@ -69,12 +69,12 @@ const visible = (FAKE_RESULT_ENTRIES as Record<string, unknown>[]).filter((r) =>
 
 // ── 구분 · 글자 ─────────────────────────────────────────
 
-test('구분 다섯 · 이름은 한 곳 · 통합 숫자판은 영재학교 · 과학고', () => {
+test('구분 다섯 · 이름은 한 곳 · 통합 숫자판도 다섯 구분(소유자 요청 2026-12-11)', () => {
   assert.deepEqual([...RESULT_CATEGORIES], ['gifted_school', 'science_hs', 'elite_hs', 'gifted_center', 'contest']);
   assert.equal(CATEGORY_INFO.elite_hs.label, '자사고·외고·국제고');
   assert.equal(CATEGORY_INFO.contest.unit, '건');
   assert.ok(RESULT_CATEGORIES.filter((c) => c !== 'contest').every((c) => CATEGORY_INFO[c].unit === '명'));
-  assert.deepEqual([...HUB_BOARD_CATEGORIES], ['gifted_school', 'science_hs']);
+  assert.deepEqual([...HUB_BOARD_CATEGORIES], [...RESULT_CATEGORIES]);
 });
 
 test('방문자 칸 목록 = DB anon 14칸, 관리자 칸 = 16칸(가짜 규칙과 같음)', () => {
@@ -148,7 +148,9 @@ test('세기: 합계 보기에서 센 수 = 줄에서 센 수(범위 · 기간�
   assert.ok(centerSum > visible.length, '여러 센터 줄 때문에 센터 합 > 통합');
   assert.equal(sumCounts(countTotals(totals, 'sanbon')), 0);
   const hub = hubBoardCells(totals);
-  assert.deepEqual(hub.map((c) => c.category), ['gifted_school', 'science_hs']);
+  assert.deepEqual(hub.map((c) => c.category), ['gifted_school', 'science_hs', 'elite_hs', 'gifted_center', 'contest']);
+  assert.deepEqual(hub.map((c) => c.short), ['영재학교', '과학고', '자사·외·국제고', '영재교육원', '경시대회']);
+  assert.equal(hub[4].unit, '건');
   assert.equal(hub[0].n, visible.filter((r) => r.category === 'gifted_school').length);
   const songdo = centerBoardCells(totals, 'songdo');
   assert.equal(songdo.length, 5);
