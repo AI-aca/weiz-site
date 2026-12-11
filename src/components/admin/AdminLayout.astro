@@ -797,6 +797,197 @@ const { title, active, bare = false } = Astro.props;
     display: none;
   }
 
+  /* ── 입력 쉽게 W-C: 메모 → 칸 채우기 · 노란 칸 · 접기 · 지난 글 · 본문 도움말 [자세히] (screens/write.ts · editor/memo-fill.ts) */
+  .adm-memo-fill {
+    display: grid;
+    gap: 8px;
+    margin-top: 0;
+    margin-bottom: 20px;
+    padding: 12px 14px 14px;
+    border: 1px solid var(--c-line);
+    background: var(--c-bg-alt);
+  }
+
+  .adm-memo-fill > .adm-h2 {
+    margin: 0;
+  }
+
+  .adm-memo-fill > .adm-field {
+    margin-bottom: 0;
+  }
+
+  .adm-memo-fill__acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .adm-memo-fill__warn {
+    margin: 0;
+  }
+
+  .adm-memo-fill__warn[hidden],
+  .adm-past__say[hidden],
+  .adm-past[hidden] {
+    display: none;
+  }
+
+  .adm-memo-fill__out:empty {
+    display: none;
+  }
+
+  .adm-memo-fill__result {
+    font-weight: 500;
+    color: var(--c-ink);
+  }
+
+  .adm-memo-notes {
+    margin-top: 6px;
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--c-body);
+  }
+
+  .adm-memo-notes__t {
+    font-weight: 500;
+    color: var(--c-ink);
+  }
+
+  .adm-memo-notes ul {
+    display: grid;
+    gap: 4px;
+    margin-top: 4px;
+    padding-left: 18px;
+  }
+
+  /* 칸 묶음 아래 표시: 출처(작게) · 노란 칸(짐작 값) · 다른 값 · 메모에 없음(회색) */
+  .adm-memo-mark {
+    display: grid;
+    gap: 6px;
+    margin-top: 6px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--c-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .adm-memo-mark__t {
+    color: var(--c-ink);
+  }
+
+  .adm-memo-mark__acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .adm-memo-mark--guess,
+  .adm-memo-mark--differs {
+    padding: 8px 10px;
+    border-left: 4px solid var(--c-accent);
+    background: color-mix(in srgb, var(--c-accent-soft) 32%, var(--c-bg));
+  }
+
+  .adm-memo-mark--differs {
+    border-left-style: dashed;
+    background: var(--c-bg);
+  }
+
+  /* 노란 칸: 칸 묶음 전체(라벨 · 입력 · 단추)를 옅은 금색 바탕 + 왼쪽 굵은 선으로 */
+  .adm-post-form [data-memo-state='guess'] {
+    padding: 8px 8px 8px 12px;
+    background: color-mix(in srgb, var(--c-accent-soft) 22%, var(--c-bg));
+    box-shadow: inset 4px 0 0 var(--c-accent);
+  }
+
+  .adm-post-form [data-memo-state='guess'] > .adm-memo-mark--guess {
+    background: var(--c-bg);
+  }
+
+  .adm-memo-mark--missing {
+    color: var(--c-muted);
+  }
+
+  /* [더 넣기] 접기(학급개설안내 본문 · 사진, 설명회 끝 시각 · 신청 마감 · 정원 · 다루는 내용 · 사진) */
+  .adm-more-fold {
+    margin: 8px 0 20px;
+  }
+
+  .adm-more-fold > .adm-fold__body {
+    display: grid;
+    gap: 4px;
+  }
+
+  .adm-tpl-fold {
+    margin-top: 20px;
+  }
+
+  /* 본문 도움말 [자세히] */
+  .adm-help-more > summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--tap);
+    min-width: var(--tap);
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--c-ink);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  /* 지난 글에서 반 가져오기 */
+  .adm-past-box {
+    display: grid;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+
+  .adm-past-box > .adm-btn {
+    justify-self: start;
+  }
+
+  .adm-past {
+    display: grid;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--c-line);
+  }
+
+  .adm-past__posts,
+  .adm-past__classes {
+    display: grid;
+    gap: 8px;
+    list-style: none;
+  }
+
+  .adm-past__t {
+    font-weight: 500;
+    color: var(--c-ink);
+  }
+
+  .adm-past__d {
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--c-muted);
+  }
+
+  .adm-past__class {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
+    padding: 6px 0;
+    border-top: 1px dashed var(--c-line);
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+
+  .adm-past__class > span {
+    min-width: 0;
+    flex: 1 1 180px;
+  }
+
   .adm-class-days {
     min-width: 0;
     margin: 0 0 12px;

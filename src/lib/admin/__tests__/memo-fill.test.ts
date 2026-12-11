@@ -1,0 +1,224 @@
+/**
+ * 입력 쉽게 W-C 단위 시험 — 메모 → 칸 채우기 계획(editor/memo-fill.ts) · 틀 고르기 묶음 · 틀이 정하는 분류(editor/template-pick.ts) ·
+ * 반 복사 알림 문구(editor/classes.ts copiedText). 입력은 모두 직접 지은 [가짜] 메모(계획서 1-11 M1 · M2 · M4 · M5 · M7).
+ *
+ * 실행: node --test src/lib/admin/__tests__/memo-fill.test.ts (editor.test.ts 가 불러 CI 단위 시험에도 든다)
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readClasses, readEvent } from '../memo-parse.ts';
+import {
+  CLASS_FILL_KEYS,
+  FILL_TEXT,
+  classMarkKey,
+  daysText,
+  eventMarkKey,
+  liveState,
+  openGuesses,
+  pendingFrom,
+  pendingOf,
+  planClassFill,
+  planEventFill,
+  setClassValue,
+  type FillMark,
+  type MarkKey,
+} from '../editor/memo-fill.ts';
+import { copiedText, emptyClass } from '../editor/classes.ts';
+import { FREQUENT_TEMPLATES, templateCategory, templateGroups } from '../editor/template-pick.ts';
+import { EMPTY_EVENT_FORM } from '../post-event-input.ts';
+import { MAX_CLASSES, validateClassOpen } from '../../post-template.ts';
+import { TEMPLATE_CODES } from '../../posts.ts';
+
+const BASE = { base: '2026-12-09' };
+const M1 = '3월 2일 개강 중1 심화수학 화목 5시~7시';
+
+test('M1 깔끔한 메모: 빈 반에 7칸을 채우고 연도 · 오후 짐작은 노란 칸', () => {
+  const plan = planClassFill([], readClasses(M1, BASE));
+  assert.equal(plan.next.length, 1);
+  const row = plan.next[0];
+  assert.deepEqual(
+    { name: row.name, subject: row.subject, grade: row.grade, days: row.days, start_time: row.start_time, end_time: row.end_time, start_date: row.start_date, desc: row.desc },
+    { name: '중1 심화수학', subject: '수학', grade: '중1', days: ['화', '목'], start_time: '17:00', end_time: '19:00', start_date: '2027-03-02', desc: '' },
+  );
+  assert.equal(plan.filled, 7);
+  assert.equal(plan.guesses, 3, '개강일(연도) · 시작 · 끝(오후)');
+  assert.equal(plan.differs, 0);
+  assert.equal(plan.marks.get(classMarkKey(0, 'start_date'))?.state, 'guess');
+  assert.deepEqual(plan.marks.get(classMarkKey(0, 'start_date'))?.guess, ['year']);
+  assert.equal(plan.marks.get(classMarkKey(0, 'start_time'))?.state, 'guess');
+  assert.equal(plan.marks.get(classMarkKey(0, 'days'))?.state, 'filled');
+  assert.equal(plan.marks.get(classMarkKey(0, 'days'))?.quote, '화목');
+  // 채운 반은 기존 검증을 그대로 통과한다(형식이 같다)
+  const v = validateClassOpen({ classes: plan.next });
+  assert.ok(v.kind === 'class_open' && v.ok, JSON.stringify(v));
+});
+
+test('지어낸 값 0: 채운 칸마다 원문 조각이 메모에 글자 그대로 있다', () => {
+  for (const memo of [M1, '중1 수학 심화반 화,목 저녁 5~7 / 개강 3/2쯤', '중2 과학반']) {
+    const plan = planClassFill([], readClasses(memo, BASE));
+    for (const [key, m] of plan.marks) {
+      if (m.state === 'missing') continue;
+      for (const q of m.quote.split(' · ')) assert.ok(memo.includes(q), `${memo} / ${key}: "${q}"`);
+    }
+  }
+});
+
+test('M4 값 몇 개만: 나머지는 "메모에 없음"(missing), 한 줄 설명은 건드리지 않는다', () => {
+  const plan = planClassFill([], readClasses('중2 과학반', BASE));
+  const row = plan.next[0];
+  assert.equal(row.subject, '과학');
+  assert.equal(row.grade, '중2');
+  assert.deepEqual(row.days, []);
+  assert.equal(row.start_time, '');
+  for (const k of ['days', 'start_time', 'end_time', 'start_date'] as const) assert.equal(plan.marks.get(classMarkKey(0, k))?.state, 'missing', k);
+  assert.equal(plan.marks.has('0.desc'), false);
+  assert.equal(plan.guesses, 0);
+});
+
+test('손으로 넣은 칸은 덮어쓰지 않는다: 다르면 differs, 같으면 filled(노란 칸 아님)', () => {
+  const hand = { ...emptyClass(), name: '[가짜] 손으로 넣은 반', start_time: '18:00', start_date: '2027-03-02', desc: '[가짜] 설명' };
+  const plan = planClassFill([hand], readClasses(M1, BASE));
+  const row = plan.next[0];
+  assert.equal(row.name, '[가짜] 손으로 넣은 반');
+  assert.equal(row.start_time, '18:00');
+  assert.equal(row.desc, '[가짜] 설명');
+  assert.equal(plan.marks.get(classMarkKey(0, 'name'))?.state, 'differs');
+  assert.equal(plan.marks.get(classMarkKey(0, 'start_time'))?.state, 'differs');
+  assert.equal(plan.marks.get(classMarkKey(0, 'start_time'))?.value, '17:00');
+  // 개강일은 손 값과 메모 값이 같다 → 짐작이어도 노란 칸으로 두지 않는다
+  assert.equal(plan.marks.get(classMarkKey(0, 'start_date'))?.state, 'filled');
+  assert.equal(plan.differs, 2);
+  // 손 값이 든 칸은 원래 객체도 바뀌지 않는다(계획은 복사본에)
+  assert.equal(hand.start_time, '18:00');
+  assert.equal(hand.subject, '');
+});
+
+test('반이 여럿: 메모의 n 번째 반 → n 번째 반 칸, 한도(MAX_CLASSES)를 넘으면 알림만', () => {
+  const memo = '중1 심화수학 화목 5시~7시\n중2 과학반 토 10:00-12:00';
+  const plan = planClassFill([], readClasses(memo, BASE));
+  assert.equal(plan.next.length, 2);
+  assert.equal(plan.next[1].subject, '과학');
+  assert.deepEqual(plan.next[1].days, ['토']);
+  const capped = planClassFill([], readClasses(memo, BASE), 1);
+  assert.equal(capped.next.length, 1);
+  assert.match(capped.notes.join('\n'), /1개까지/);
+  assert.ok(MAX_CLASSES >= 2);
+});
+
+test('M5 빈 메모 · 읽을 값 없음은 읽기 단계에서 막힌다(채우기 계획을 만들지 않음)', () => {
+  assert.equal(readClasses('', BASE).read.status, 'empty');
+  assert.equal(readClasses('   \n ', BASE).read.status, 'empty');
+  assert.equal(readClasses('🙂🙂', BASE).classes.length, 0);
+  assert.equal(readEvent('안녕하세요', BASE).read.status, 'nothing');
+});
+
+test('M7 다른 과목 · 전화번호: 과목은 비우고 읽지 못한 곳에 이유를 남긴다, 전화번호는 칸에 들어가지 않는다', () => {
+  const memo = '중1 영어반 화목 5시~7시 문의 010-1234-5678';
+  const plan = planClassFill([], readClasses(memo, BASE));
+  const row = plan.next[0];
+  assert.equal(row.subject, '');
+  assert.ok(!JSON.stringify(plan.next).includes('010'), '전화번호 숫자가 칸에 들어갔습니다');
+  assert.ok(plan.notes.some((n) => n.includes('수학 · 과학')), plan.notes.join('\n'));
+});
+
+test('liveState: 값을 고치면 표시가 사라지고, 메모 값으로 맞추면 differs → filled', () => {
+  const g: FillMark = { state: 'guess', value: '17:00', quote: '5시', guess: ['pm'] };
+  assert.equal(liveState(g, '17:00'), 'guess');
+  assert.equal(liveState(g, '18:00'), null);
+  const d: FillMark = { state: 'differs', value: '17:00', quote: '5시', guess: ['pm'] };
+  assert.equal(liveState(d, '18:00'), 'differs');
+  assert.equal(liveState(d, '17:00'), 'filled', '손으로 메모 값에 맞춘 칸은 노란 칸이 아니다');
+  assert.equal(liveState(d, ''), null);
+  const m: FillMark = { state: 'missing', value: '', quote: '', guess: [] };
+  assert.equal(liveState(m, ''), 'missing');
+  assert.equal(liveState(m, '중1'), null);
+});
+
+test('남은 노란 칸 · 보관본: 원문 조각 없이 칸 이름 · 값 · 짐작만, 모양이 틀린 줄은 버린다', () => {
+  const plan = planClassFill([], readClasses(M1, BASE));
+  const values: Record<MarkKey, string> = { '0.start_date': '2027-03-02', '0.start_time': '17:00', '0.end_time': '19:00' };
+  const valueOf = (k: MarkKey) => values[k] ?? '';
+  const pend = pendingOf(plan.marks, valueOf);
+  assert.deepEqual(pend.map((p) => p.key).sort(), ['0.end_time', '0.start_date', '0.start_time']);
+  assert.ok(pend.every((p) => !('quote' in p)), '보관본에 메모 원문 조각이 들어갑니다');
+  // 하나를 [맞음] → 남은 노란 칸 2
+  plan.marks.get('0.start_date')!.state = 'filled';
+  assert.equal(openGuesses(plan.marks, valueOf).length, 2);
+  // 값을 고치면 노란 칸이 아니다
+  values['0.start_time'] = '16:00';
+  assert.deepEqual(openGuesses(plan.marks, valueOf), ['0.end_time']);
+  assert.deepEqual(pendingFrom(JSON.parse(JSON.stringify(pend))), pend);
+  assert.deepEqual(pendingFrom([{ key: '<script>', value: 'x', guess: ['year'] }, { key: '0.name', value: '', guess: ['year'] }, { key: 'ev.at', value: '2027-01-16T10:30', guess: ['nope'] }, 'x', null]), []);
+  assert.deepEqual(pendingFrom('nope'), []);
+});
+
+test('설명회 메모: 일시(날짜+시각) · 장소 · 대상 · 정원, 연도 짐작은 노란 칸', () => {
+  const ev = readEvent('1월 16일 토 10시반 3층 강의실 중1~2 학부모 정원 30명', BASE);
+  const plan = planEventFill({ ...EMPTY_EVENT_FORM }, ev, BASE.base);
+  assert.equal(plan.next.at, '2027-01-16T10:30');
+  assert.equal(plan.next.location, '3층 강의실');
+  assert.equal(plan.next.target, '중1~2 학부모');
+  assert.equal(plan.next.capacity, '30');
+  assert.equal(plan.next.apply, '', '신청 마감은 메모에서 채우지 않는다');
+  assert.equal(plan.marks.get(eventMarkKey('at'))?.state, 'guess');
+  assert.deepEqual(plan.marks.get(eventMarkKey('at'))?.guess, ['year']);
+  assert.equal(plan.marks.get(eventMarkKey('at'))?.quote, '1월 16일 · 10시반');
+  assert.equal(plan.marks.get(eventMarkKey('end'))?.state, 'missing');
+  assert.equal(plan.guesses, 1);
+});
+
+test('설명회: 날짜만 있으면 일시를 지어내지 않는다, 손으로 넣은 장소는 그대로', () => {
+  const ev = readEvent('2027년 1월 16일 3층 강의실', BASE);
+  const plan = planEventFill({ ...EMPTY_EVENT_FORM, location: '[가짜] 손 장소' }, ev, BASE.base);
+  assert.equal(plan.next.at, '');
+  assert.equal(plan.next.location, '[가짜] 손 장소');
+  assert.equal(plan.marks.get(eventMarkKey('location'))?.state, 'differs');
+  assert.ok(plan.notes.some((n) => n.startsWith('일시:')), plan.notes.join('\n'));
+});
+
+test('daysText · setClassValue: 요일 순서와 되돌림', () => {
+  assert.equal(daysText(['목', '화']), '화,목');
+  const r = emptyClass();
+  setClassValue(r, 'days', '화,목');
+  assert.deepEqual(r.days, ['화', '목']);
+  setClassValue(r, 'days', '');
+  assert.deepEqual(r.days, []);
+  setClassValue(r, 'grade', '중1');
+  assert.equal(r.grade, '중1');
+  assert.deepEqual([...CLASS_FILL_KEYS], ['name', 'subject', 'grade', 'days', 'start_time', 'end_time', 'start_date']);
+});
+
+test('안내 문구: 메모 칸 도움말 · 결과 줄', () => {
+  assert.equal(FILL_TEXT.help, '핵심 정보를 적거나 붙여 넣으세요. 대충 써도 됩니다. 학생 이름 · 전화번호는 적지 마세요.');
+  assert.equal(FILL_TEXT.result(7, 3, 0), '칸 7개를 채웠습니다. 노란 칸 3곳을 확인하세요. 맞으면 [맞음]을 누르세요.');
+  assert.equal(FILL_TEXT.result(0, 0, 2), '새로 채운 칸이 없습니다. 이미 넣은 값과 메모 값이 다른 칸 2곳은 그대로 두었습니다.');
+});
+
+test('반 복사 알림: 숫자 뒤에 "을/를"을 붙이지 않는다(반 2을 → 반 2의 내용을)', () => {
+  for (let n = 1; n <= 12; n++) {
+    const t = copiedText(n, n + 1);
+    assert.doesNotMatch(t, /반 \d+[을를]/, t);
+  }
+  assert.equal(copiedText(2, 3), '반 2의 내용을 복사해 반 3에 넣었습니다. 반 이름과 개강일을 확인해 주세요.');
+});
+
+test('틀 고르기 묶음: 자주 쓰는 4개가 맨 위, 모든 틀이 한 번씩, 못 쓰는 틀은 접는 묶음', () => {
+  const groups = templateGroups();
+  assert.equal(groups[0].key, 'frequent');
+  assert.deepEqual(groups[0].codes, ['class_open', 'event_notice', 'newsletter', 'general_notice']);
+  assert.deepEqual([...FREQUENT_TEMPLATES], groups[0].codes);
+  const all = groups.flatMap((g) => g.codes);
+  assert.deepEqual([...all].sort(), [...TEMPLATE_CODES].sort());
+  assert.equal(new Set(all).size, all.length);
+  const closed = groups.find((g) => g.key === 'closed');
+  assert.ok(closed?.fold);
+  assert.ok(closed?.codes.includes('result_news') && closed.codes.includes('admission_story'));
+  assert.ok(groups.filter((g) => g.key !== 'closed').every((g) => !g.fold));
+});
+
+test('틀이 정하는 분류(A2): 센터 이야기 두 틀만 자동, 공지 틀 · 틀 없음은 null(예전과 같은 결과)', () => {
+  assert.equal(templateCategory('class_look'), '수업 살펴보기');
+  assert.equal(templateCategory('study_note'), '학습노트');
+  for (const c of ['class_open', 'event_notice', 'newsletter', 'general_notice', 'result_news', 'admission_story'] as const) assert.equal(templateCategory(c), null, c);
+  assert.equal(templateCategory(null), null);
+});
