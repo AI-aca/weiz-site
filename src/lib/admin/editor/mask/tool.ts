@@ -341,6 +341,11 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       msg.textContent = text;
     }
 
+    /** 바뀐 때만 넣는다 — 안내 칸(role=status, aria-live)은 글자 노드를 바꿀 때마다 화면 읽기 도구가 다시 읽는다 */
+    function setText(el: HTMLElement, text: string): void {
+      if (el.textContent !== text) el.textContent = text;
+    }
+
     function setTool(kind: MarkKind): void {
       tool = kind;
       sync();
@@ -503,9 +508,9 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     function sync(): void {
       const sel = current();
       const pend = pendingAuto(marks);
-      countEl.textContent = countLine(marks);
-      pendingEl.textContent = pend > 0 ? pendingLine(pend) : '';
-      noteEl.textContent = detectNote;
+      setText(countEl, countLine(marks));
+      setText(pendingEl, pend > 0 ? pendingLine(pend) : '');
+      setText(noteEl, detectNote);
       faceBtn.setAttribute('aria-pressed', String(tool === 'face'));
       rectBtn.setAttribute('aria-pressed', String(tool === 'rect'));
       undoBtn.disabled = busy || undoStack.length === 0;
@@ -808,7 +813,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       range.setAttribute('aria-valuetext', sizeText(Number(range.value)));
       undoBtn.disabled = false;
       render();
-      pendingEl.textContent = pendingAuto(marks) > 0 ? pendingLine(pendingAuto(marks)) : '';
+      setText(pendingEl, pendingAuto(marks) > 0 ? pendingLine(pendingAuto(marks)) : '');
     });
     range.addEventListener('change', () => {
       sliderRun = false;
@@ -892,7 +897,8 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       hideAsk();
       if (!yes) {
         sync();
-        (kind === 'close' ? closeBtn : uploadBtn).focus({ preventScroll: true });
+        if (kind === 'auto') backToCheck();
+        else (kind === 'close' ? closeBtn : uploadBtn).focus({ preventScroll: true });
         return;
       }
       if (kind === 'auto') {
@@ -900,6 +906,18 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         // 관문에 막히거나(끄는 중 모양이 바뀜 등) 만들기가 실패하면 답도 사라져, 다음 올리기는 다시 묻는다.
         void upload(answeredFor);
       } else finish({ status: 'cancel' });
+    }
+
+    /**
+     * [돌아가서 확인]: 사진 칸이 보이게 올리고(작은 화면에서는 아래 [이 사진 올리기]까지 내려가 있어 사진이 화면 밖에 있다),
+     * 확인 안 한 첫 점선 스티커에 초점을 둔다 — 화면 읽기 도구는 "…자동으로 놓음 — 확인 필요"를 읽고, 키보드는 바로 Enter(확인) · Delete(빼기) · Tab(다음 것).
+     * 점선 스티커가 없으면(그사이 모두 확인됨) 사진 칸에 초점.
+     */
+    function backToCheck(): void {
+      const first = marks.find((m) => m.auto);
+      const el = first ? markLayer.querySelector<HTMLElement>(`[data-mark-id="${first.id}"]`) : null;
+      (el ?? stage).focus({ preventScroll: true });
+      stage.scrollIntoView({ block: 'start', inline: 'nearest' });
     }
 
     function tryUpload(): void {
@@ -1046,7 +1064,9 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
           nextVariant += found.length;
           detectNote = DETECT_TEXT.found(found.length);
         } else {
-          detectNote = DETECT_TEXT.zero;
+          // 찾은 곳이 있는데 모두 이미 가려져 있으면(찾는 동안 손으로 가림) "찾지 못했습니다"가 아니다
+          const seen = facesFromBoxes(Array.isArray(boxes) ? boxes : [], size(), [], nextId, nextVariant).length;
+          detectNote = seen > 0 ? DETECT_TEXT.covered(seen) : DETECT_TEXT.zero;
         }
       } catch {
         if (closed) return;

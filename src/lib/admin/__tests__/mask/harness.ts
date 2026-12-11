@@ -14,7 +14,7 @@ import { openMaskTool, type DetectFaces } from '../../editor/mask/tool.ts';
 import { encodeCanvas, loadPhoto, renderMasked, releaseCanvas } from '../../editor/mask/export.ts';
 import { covers, drawMarks } from '../../editor/mask/stickers.ts';
 import type { Box } from '../../editor/mask/geometry.ts';
-import { detectStats, releaseDetector, setDelegateOrder } from '../../editor/mask/detect.ts';
+import { detectFaces, detectStats, releaseDetector, setDelegateOrder } from '../../editor/mask/detect.ts';
 
 const params = new URLSearchParams(location.search);
 const mode = params.get('detect') ?? 'none';
@@ -34,11 +34,13 @@ declare global {
       encodeCanvas: typeof encodeCanvas;
       stats: typeof detectStats;
       release: typeof releaseDetector;
+      /** 찾기만 따로(정확도 · 시간 재기 — 가리기 화면 없이) */
+      detectFaces: typeof detectFaces;
     };
   }
 }
 
-window.__mask = { outcomes: [], fakeBoxes: null, loadPhoto, renderMasked, drawMarks, covers, releaseCanvas, encodeCanvas, stats: detectStats, release: releaseDetector };
+window.__mask = { outcomes: [], fakeBoxes: null, loadPhoto, renderMasked, drawMarks, covers, releaseCanvas, encodeCanvas, stats: detectStats, release: releaseDetector, detectFaces };
 
 /** 자동 찾기 흉내: 사진 크기에 대한 비율로 얼굴 두 곳(시험 장면의 1 · 3번째 얼굴 자리) */
 const fakeDetect: DetectFaces = async (canvas) => {

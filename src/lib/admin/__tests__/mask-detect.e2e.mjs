@@ -134,10 +134,10 @@ function serve(dir, css) {
 const VIEWPORTS = { 360: { width: 360, height: 740 }, 1280: { width: 1280, height: 800 } };
 
 /** 모든 요청을 적고, 시험 서버 밖 요청은 막는다(막은 것도 적는다). */
-async function newPage(browser, width = 1280) {
+async function newPage(browser, width = 1280, height = null) {
   const mobile = width < 1024;
   const context = await browser.newContext({
-    viewport: VIEWPORTS[width] ?? { width, height: 800 },
+    viewport: height ? { width, height } : (VIEWPORTS[width] ?? { width, height: 800 }),
     isMobile: mobile,
     hasTouch: mobile,
     deviceScaleFactor: mobile ? 2 : 1,
@@ -586,7 +586,8 @@ async function main() {
         await route.fallback();
       });
       const from = served.length;
-      await open(page, fixtures['scene-4032x3024.jpg'], 'detect=real&timeout=2500');
+      // 기다리는 시간은 모델을 붙잡아 넘기되, 다음 장(전체 + 2×2 + 3×3 = 추론 14번)은 넉넉히 끝나게 8초
+      await open(page, fixtures['scene-4032x3024.jpg'], 'detect=real&timeout=8000');
       await waitDetect(page, 60000);
       assert.equal(await note(page), FAILED_TEXT, '시간 초과 문구');
       while (!release) await page.waitForTimeout(50);
@@ -605,6 +606,104 @@ async function main() {
       await waitDetect(page);
       assert.ok((await marksInfo(page)).length > 0, '다음 장에서 찾지 않음');
       assert.equal(vendorHits(from).model, 1, '모델을 다시 받음');
+      assert.deepEqual(page.errors, [], '쪽 오류');
+    });
+
+    for (const [w, h] of [[360, 740], [390, 844]]) {
+      await scenario('[돌아가서 확인] 뒤 사진 칸이 화면에 보임(80% 이상) · 초점은 확인 안 한 첫 점선 스티커 (' + w + '×' + h + ', 6곳)', async () => {
+        const page = await newPage(browser, w, h);
+        await goto(page, BASE + '/?detect=found');
+        await page.evaluate(() => {
+          window.__mask.fakeBoxes = Array.from({ length: 6 }, (_, i) => ({ x: 40 + i * 170, y: 300, width: 120, height: 120, score: 0.9 }));
+        });
+        await page.locator('[data-harness-file]').setInputFiles(fixtures['scene-4032x3024.jpg']);
+        await nextDialog(page);
+        await waitDetect(page, 30000);
+        assert.ok((await note(page)).includes(CROWD_TEXT), '6곳 안내(가장 긴 안내 글)');
+        await page.locator('[data-mask-confirm]').check();
+        await page.locator('[data-mask-upload]').click();
+        await page.locator('[data-mask-ask-no]').click();
+        await page.waitForTimeout(300);
+        const seen = await page.evaluate(() => {
+          const st = document.querySelector('[data-mask-stage]').getBoundingClientRect();
+          const top = Math.max(st.top, 0);
+          const bottom = Math.min(st.bottom, window.innerHeight);
+          const a = document.activeElement;
+          return { ratio: Math.max(0, bottom - top) / st.height, focus: a?.getAttribute('aria-label') ?? '', markId: a?.getAttribute('data-mark-id') ?? null };
+        });
+        console.log('  ' + w + '×' + h + ' 돌아온 뒤 사진 칸 보임 ' + Math.round(seen.ratio * 100) + '% · 초점 "' + seen.focus + '"');
+        assert.ok(seen.ratio >= 0.8, '사진 칸이 80% 미만 보임 ' + JSON.stringify(seen));
+        assert.equal(seen.markId, (await page.locator('[data-mark-id]').first().getAttribute('data-mark-id')), '초점이 첫 점선 스티커가 아님');
+        assert.match(seen.focus, /자동으로 놓음/);
+        // 키보드로 바로 확인(Enter) → 다음 점선 스티커(Tab)
+        await page.keyboard.press('Enter');
+        assert.match(await page.locator('[data-mask-pending]').innerText(), /자동으로 놓은 5곳/);
+        await shot(page, 'back-to-check-' + w);
+        assert.deepEqual(page.errors, [], '쪽 오류');
+      });
+    }
+
+    await scenario('안내 칸은 글이 바뀐 때만 바뀜(찾기 끝 → Enter 확인 → [네모] → 확인 칸 표시)', async () => {
+      const page = await newPage(browser, 1280);
+      await goto(page, BASE + '/?detect=found');
+      await page.locator('[data-harness-file]').setInputFiles(fixtures['scene-4032x3024.jpg']);
+      await nextDialog(page);
+      await waitDetect(page, 30000);
+      await page.evaluate(() => {
+        window.__live = {};
+        for (const key of ['count', 'pending', 'note']) {
+          const el = document.querySelector('[data-mask-' + key + ']');
+          const rec = (window.__live[key] = { mutations: 0, changes: 0, last: el.textContent });
+          new MutationObserver((list) => {
+            rec.mutations += list.length;
+            if (el.textContent !== rec.last) {
+              rec.changes += 1;
+              rec.last = el.textContent;
+            }
+          }).observe(el, { childList: true, characterData: true, subtree: true });
+        }
+      });
+      await page.locator('[data-mark-id]').first().focus();
+      await page.keyboard.press('Enter');
+      await page.locator('[data-mask-tool="rect"]').click();
+      await page.locator('[data-mask-confirm]').check();
+      await page.waitForTimeout(200);
+      const live = await page.evaluate(() => window.__live);
+      console.log('  안내 칸 바뀜: ' + JSON.stringify(live, (k, v) => (k === 'last' ? undefined : v)));
+      for (const [key, r] of Object.entries(live)) assert.equal(r.mutations, r.changes, key + ': 글이 같은데 다시 넣음');
+      assert.equal(live.note.changes, 0, '찾기 안내는 그대로');
+      assert.equal(live.pending.changes, 1, '미확인 안내는 2곳 → 1곳 한 번');
+      assert.deepEqual(page.errors, [], '쪽 오류');
+    });
+
+    await scenario('찾는 동안 손으로 모두 가리면 "찾지 못했습니다"가 아니라 "이미 가려져 있습니다"', async () => {
+      const page = await newPage(browser, 1280);
+      await goto(page, BASE + '/?detect=slow');
+      await page.locator('[data-harness-file]').setInputFiles(fixtures['scene-4032x3024.jpg']);
+      await nextDialog(page);
+      assert.ok((await note(page)).startsWith(RUNNING_TEXT), '찾는 중');
+      // 찾는 동안 두 곳을 손으로 놓고, 찾기 흉내가 바로 그 두 자리를 돌려주게 한다
+      await tapStage(page, 0.3, 0.4);
+      await tapStage(page, 0.7, 0.6);
+      await page.evaluate(() => {
+        const st = document.querySelector('[data-mask-stage]');
+        const W = 1600;
+        const H = 1200;
+        const s = Math.min(st.clientWidth / W, st.clientHeight / H);
+        const ox = (st.clientWidth - W * s) / 2;
+        const oy = (st.clientHeight - H * s) / 2;
+        const sr = st.getBoundingClientRect();
+        window.__mask.fakeBoxes = [...document.querySelectorAll('[data-mark-id]')].map((el) => {
+          const r = el.getBoundingClientRect();
+          const cx = (r.left + r.width / 2 - sr.left - ox) / s;
+          const cy = (r.top + r.height / 2 - sr.top - oy) / s;
+          return { x: cx - 30, y: cy - 30, width: 60, height: 60, score: 0.9 };
+        });
+      });
+      await waitDetect(page, 30000);
+      const text = await note(page);
+      assert.equal(text, '자동으로 찾은 얼굴 2곳은 모두 이미 가려져 있습니다. 사진을 크게 보며 한 번 더 확인해 주세요.');
+      assert.equal((await marksInfo(page)).filter((m) => m.auto).length, 0, '자동 스티커가 놓임');
       assert.deepEqual(page.errors, [], '쪽 오류');
     });
 
@@ -680,10 +779,11 @@ async function main() {
           }
           return { hit, flips, pressed: el.getAttribute('aria-pressed') };
         });
-        await shot(page, 'keyboard-dashed-' + width);
         assert.equal(ring.pressed, 'true', '초점이 간 스티커가 골라지지 않음');
         // 점선: 테두리 바깥 고리에 강조색이 있고(30곳 이상), 끊겼다 이어짐(점선 — 10번 이상 바뀜)
         assert.ok(ring.hit >= 30 && ring.flips >= 10, '고른 스티커에 점선이 보이지 않음 ' + JSON.stringify(ring));
+        // 캡처는 확인 뒤에(실패한 실행이 지난 캡처를 덮지 않게)
+        await shot(page, 'keyboard-dashed-' + width);
         // Enter 로 확인하면 점선이 없어진다
         await page.keyboard.press('Enter');
         const after = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
@@ -717,7 +817,7 @@ async function main() {
       await writeFile(path.join(OUT, 'jank' + (process.env.MASK_JANK_TAG ? '-' + process.env.MASK_JANK_TAG : '') + '.json'), JSON.stringify(rows, null, 2));
       if (process.env.MASK_JANK_TAG === 'before') return; // 고치기 전 숫자만 적는다
       for (const r of rows) {
-        assert.equal(r.steps, r.firstCount >= 6 ? 14 : 5, '추론 횟수(사람이 많으면 3×3 9조각 더)');
+        assert.equal(r.steps, 14, '추론 횟수(전체 1 + 2×2 4 + 3×3 9)');
         // 연 도구로 찾을 때(다음): 한 번에 굳는 시간이 추론 한 번(maxStepMs)을 넘지 않는다 — 고치기 전에는 5번을 한 덩어리로 돌아 합과 같았다.
         // 여유: 그 사이 끼는 화면 그리기 · 가비지 정리 몫(추론의 50% 또는 150ms 중 큰 것). 처음(도구 열기 포함)은 라이브러리 안의 열기 덩어리가 있어 숫자만 적는다.
         if (r.pass === '다음') assert.ok(r.longTaskMax <= Math.max(r.maxStepMs * 1.5, r.maxStepMs + 150), '굳는 시간이 추론 한 번보다 김 ' + JSON.stringify(r));

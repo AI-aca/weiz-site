@@ -21,8 +21,8 @@ import {
   detectFaces,
   fetchModel,
   CROWD_GRID,
-  CROWD_MIN,
   removeLoaderScripts,
+  shouldStop,
   isTelemetryRequest,
   mergeBoxes,
   sameFace,
@@ -30,7 +30,7 @@ import {
   toFullBox,
 } from '../editor/mask/detect.ts';
 import { AUTO_GROW, facesFromBoxes } from '../editor/mask/geometry.ts';
-import { ANSWER_FIRST, CLOSE_ASK, CROWD_MIN as NOTE_CROWD_MIN, DETECT_TEXT, NEED_CONFIRM, RECHECK, pendingAsk, pendingLine } from '../editor/mask/record.ts';
+import { ANSWER_FIRST, CLOSE_ASK, CROWD_MIN, DETECT_TEXT, NEED_CONFIRM, RECHECK, pendingAsk, pendingLine } from '../editor/mask/record.ts';
 import { toneCheck } from '../../tone.ts';
 
 const src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
@@ -301,7 +301,6 @@ test('추론 사이 양보 · 그만두기 확인: 추론 한 번마다 화면�
   assert.equal([...detect.matchAll(/detector\.detect\(/g)].length, 2, '추론 자리는 전체 1 · 조각 1');
   assert.match(detect, /await step\(\(\) => toBoxes\(r\.detector\.detect\(canvas\)\)\)/);
   assert.equal([...detect.matchAll(/await step\(\(\) => detectTile\(r\.detector, canvas, tile\)\)/g)].length, 2, '조각 추론(2×2 · 사람이 많을 때 3×3) 모두 step 안');
-  assert.match(detect, /if \(firstCount >= CROWD_MIN\) \{\s*for \(const tile of tileRects\(size, CROWD_GRID\)\)/);
   // GPU → CPU 로 바꾼 직후에도 본다
   assert.match(detect, /runner = r;\s*if \(shouldStop\(canvas, null, r, signal\)\) return \[\];\s*return runOrStop/);
 });
@@ -376,7 +375,7 @@ test('말투: 사진 가리기 도구의 글 전체가 toneCheck 위반 0(부탁
   const texts = MASK_FILES.flatMap((f) => literals(src(`../editor/mask/${f}`)).map((t) => ({ f, t })));
   // 함수로 만드는 글은 실제 값으로도(템플릿 조각이 나뉘지 않게)
   for (const n of [1, 5, 6, 26]) {
-    texts.push({ f: 'record.ts', t: DETECT_TEXT.found(n) }, { f: 'record.ts', t: pendingLine(n) }, { f: 'record.ts', t: pendingAsk(n) });
+    texts.push({ f: 'record.ts', t: DETECT_TEXT.covered(n) }, { f: 'record.ts', t: DETECT_TEXT.found(n) }, { f: 'record.ts', t: pendingLine(n) }, { f: 'record.ts', t: pendingAsk(n) });
   }
   texts.push({ f: 'record.ts', t: DETECT_TEXT.zero }, { f: 'record.ts', t: DETECT_TEXT.failed }, { f: 'record.ts', t: DETECT_TEXT.running });
   assert.ok(texts.length > 60, `글을 다 모으지 못함(${texts.length})`);
@@ -392,9 +391,7 @@ test('말투: 사진 가리기 도구의 글 전체가 toneCheck 위반 0(부탁
 });
 
 test('사람이 많은 사진 안내: 자동으로 찾은 얼굴이 5곳이면 없고 6곳부터 한 문장 더함(같은 안내 글 — 화면 읽기 도구가 읽는 칸)', () => {
-  assert.equal(NOTE_CROWD_MIN, 6);
-  // 안내를 붙이는 수 = 9조각을 더 도는 수(detect.ts)
-  assert.equal(NOTE_CROWD_MIN, CROWD_MIN);
+  assert.equal(CROWD_MIN, 6);
   assert.equal(CROWD_GRID, 3);
   assert.ok(!DETECT_TEXT.found(5).includes(DETECT_TEXT.crowd));
   assert.ok(DETECT_TEXT.found(6).endsWith(' ' + DETECT_TEXT.crowd));
@@ -403,6 +400,9 @@ test('사람이 많은 사진 안내: 자동으로 찾은 얼굴이 5곳이면 �
   assert.match(DETECT_TEXT.crowd, /\[크게 보기\]/);
   assert.match(DETECT_TEXT.crowd, /확인해 주세요\.$/);
   assert.match(DETECT_TEXT.zero, /^얼굴을 찾지 못했습니다\. /);
+  // 찾은 곳이 모두 이미 가려져 있을 때: 찾지 못했다고 하지 않는다
+  assert.equal(DETECT_TEXT.covered(2), '자동으로 찾은 얼굴 2곳은 모두 이미 가려져 있습니다. 사진을 크게 보며 한 번 더 확인해 주세요.');
+  assert.ok(DETECT_TEXT.covered(6).endsWith(' ' + DETECT_TEXT.crowd));
 });
 
 test('사람이 많은 사진의 3×3: 1600×1200 → 9조각(조각 폭의 20% 겹침, 615×462), 그림을 빈틈없이 덮음', () => {
@@ -414,4 +414,25 @@ test('사람이 많은 사진의 3×3: 1600×1200 → 9조각(조각 폭의 20% 
   }
   assert.equal(Math.max(...tiles.map((t) => t.x + t.width)), 1600);
   assert.equal(Math.max(...tiles.map((t) => t.y + t.height)), 1200);
+});
+
+test('그만두기 판정(shouldStop): 신호 · 캔버스 0 · 크기 바뀜 · 도구가 풀렸거나 바뀜이면 멈추고, 아니면 계속(값 바꿔 보기 R05)', () => {
+  const c = { width: 1600, height: 1200 } as HTMLCanvasElement;
+  const size = { width: 1600, height: 1200 };
+  // 지금 연 도구가 없다(runner = null). 그 도구(null)로 찾는 중이면 계속, 다른 도구(풀린 뒤의 옛 도구)면 멈춤
+  const current = null as never;
+  const stale = { delegate: 'GPU' } as never;
+  assert.equal(shouldStop(c, size, current), false, '그대로면 계속');
+  assert.equal(shouldStop(c, null, current), false, '크기를 보지 않는 자리(연 뒤)도 계속');
+  assert.equal(shouldStop(c, size, stale), true, '도구가 풀렸거나 바뀌었는데 계속 찾음');
+  const stop = new AbortController();
+  stop.abort();
+  assert.equal(shouldStop(c, size, current, stop.signal), true, '그만두기 신호');
+  assert.equal(shouldStop({ width: 0, height: 0 } as HTMLCanvasElement, null, current), true, '캔버스를 비움(화면 닫힘)');
+  assert.equal(shouldStop({ width: 1600, height: 900 } as HTMLCanvasElement, size, current), true, '크기가 바뀜');
+});
+test('항상 3×3: 사람 수와 상관없이 전체 1 + 2×2 4 + 3×3 9 = 추론 14번(모두 step 안)', () => {
+  const detect = code('../editor/mask/detect.ts');
+  assert.doesNotMatch(detect, /firstCount >= CROWD_MIN/, '3×3 을 사람 수에 묶음');
+  assert.match(detect, /for \(const tile of tileRects\(size, CROWD_GRID\)\) \{\s*const \[boxes, ms\] = await step\(/);
 });

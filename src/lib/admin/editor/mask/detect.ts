@@ -5,7 +5,7 @@
  * - 라이브러리 · WASM · 모델은 우리 사이트에 같이 둔 파일(public/admin/vendor/mediapipe/1.2.3/)을 처음 쓸 때만 동적으로 받는다.
  *   CDN 을 부르지 않는다. 방문자 화면과 관리자 첫 화면은 이 파일을 받지 않는다(tool.ts 가 동적 import).
  * - 전체 그림 1번 + 2×2 로 겹치게(조각 폭의 20%) 나눈 4조각에서 찾고, 조각 좌표를 전체 좌표로 되돌려 겹치는 네모를 합친다.
- *   여기까지 CROWD_MIN 곳 이상이면 3×3 9조각으로 한 번 더(사람이 많은 사진의 뒤쪽 줄).
+ *   이어서 3×3 9조각으로 한 번 더(뒤쪽 줄 작은 얼굴) — 사람 수와 상관없이 늘 돈다.
  * - 추론 한 번마다 화면에 차례를 넘기고(setTimeout 0), 다음 추론 전에 shouldStop(그만두기 신호 · 캔버스 크기 · 도구)을 다시 본다 — 찾는 중에도 닫기 · 손으로 가리기 · 스크롤이 먹는다.
  *   모델(전거리 BlazeFace)은 그림을 192×192 로 줄여 보므로, 조각으로 나누면 작은 얼굴이 덜 작아진다.
  * - 돌려주는 네모는 넓히지 않은 값이다. 25% 넓히기는 geometry.ts facesFromBoxes(AUTO_GROW) 한 곳에서 한다.
@@ -34,13 +34,11 @@ export const MIN_CONFIDENCE = 0.3;
 export const TILE_GRID = 2;
 export const TILE_OVERLAP = 0.2;
 /**
- * 사람이 많은 사진: 전체 + 2×2 에서 찾은 얼굴이 CROWD_MIN 곳 이상이면 3×3(같은 20% 겹침) 9조각으로 한 번 더 찾는다(뒤쪽 줄 작은 얼굴).
- * 채점 그림 34장 실험(2026-12-11): 놓침 38 → 13(뒤쪽 줄 34 → 9), 얼굴 아닌 곳 31 → 37, 6곳 미만 사진은 그대로(9조각을 돌지 않음).
- * "가장 작은 얼굴이 짧은 변의 5% 미만"일 때도 돌리는 안은 6곳 미만 사진 31장 중 8장에서 시간이 약 3배로 늘어 쓰지 않았다(docs/08).
- * CROWD_MIN 은 record.ts 의 같은 이름 값(사람이 많은 사진 안내)과 같다 — 단위 시험이 본다.
+ * 전체 + 2×2 다음에 3×3(같은 20% 겹침) 9조각으로 한 번 더 찾는다(뒤쪽 줄 작은 얼굴). 사람 수와 상관없이 늘 돈다 — 이 도구는 놓침이 먼저, 속도가 다음(총괄 결정 2026-12-11).
+ * 1차는 "6곳 이상일 때만"이었는데 앞 5명 + 뒤쪽 작은 4명(5/9) · 뒤쪽 줄만 6명(1/6) 같은 사진을 놓쳤다.
+ * 그림 54장 실험(2026-12-11, docs/08): 찾음 328 → 342 / 353, 얼굴 아닌 곳 40 → 48, 6곳 미만 사진은 약 0.58 → 1.65초(CPU 1배) · 0.91 → 2.57초(6배).
  */
 export const CROWD_GRID = 3;
-export const CROWD_MIN = 6;
 /** 겹침 판정: 겹친 넓이 / 합친 넓이(IoU)가 이 값 이상이거나 */
 export const MERGE_IOU = 0.3;
 /** 겹친 넓이 / 작은 네모 넓이가 이 값 이상이면(조각 가장자리에 잘린 얼굴 · 큰 네모 안의 작은 네모) 같은 얼굴로 본다. */
@@ -228,11 +226,11 @@ export interface DetectStats {
   tilesMs: number;
   /** 추론 한 번(조각이면 옮기기 포함)의 가장 긴 시간 — 한 번에 화면이 굳는 시간의 위쪽 값 */
   maxStepMs: number;
-  /** 추론 횟수(전체 1 + 조각 4, 사람이 많으면 + 9) */
+  /** 추론 횟수(전체 1 + 2×2 4 + 3×3 9 = 14) */
   steps: number;
-  /** 사람이 많은 사진의 3×3 9조각(돌지 않았으면 0) */
+  /** 3×3 9조각 */
   crowdMs: number;
-  /** 전체 + 2×2 까지 합친 수(이 값이 CROWD_MIN 이상이면 9조각을 돈다) */
+  /** 전체 + 2×2 까지 합친 수(측정용 — 3×3 은 이 값과 상관없이 돈다) */
   firstCount: number;
   /** 전체 그림에서 찾은 수 · 모든 조각까지 합친 뒤의 수 */
   fullCount: number;
@@ -388,8 +386,9 @@ function yieldToUi(): Promise<void> {
 /**
  * 찾기를 그만둘 때인가: 그만두기 신호(시간 초과 · 화면 닫힘) · 사진 화소를 비움(닫으면 크기 0) · 크기가 바뀜 · 도구를 풂(또는 다른 도구로 바뀜).
  * 여는 사이 · GPU → CPU 로 바꾼 직후 · 추론 한 번마다 이 한 곳으로 본다. 그만두면 오류가 아니라 빈 결과로 끝낸다(받은 도구는 다음 장에 쓴다).
+ * 내보내는 것은 단위 시험용(그 밖에서 부르지 않는다).
  */
-function shouldStop(canvas: HTMLCanvasElement, size: Size | null, r: Runner, signal?: AbortSignal): boolean {
+export function shouldStop(canvas: HTMLCanvasElement, size: Size | null, r: Runner, signal?: AbortSignal): boolean {
   if (signal?.aborted) return true;
   if (!(canvas.width > 0 && canvas.height > 0)) return true;
   if (size && (canvas.width !== size.width || canvas.height !== size.height)) return true;
@@ -399,7 +398,7 @@ function shouldStop(canvas: HTMLCanvasElement, size: Size | null, r: Runner, sig
 class Stopped extends Error {}
 
 /**
- * 전체 1번 + 조각 4번(사람이 많으면 + 9조각). 추론 한 번마다 먼저 화면에 차례를 넘기고(느린 기기 · 큰 사진에서도 한 번에 굳는 시간이 추론 한 번을 넘지 않게 —
+ * 전체 1번 + 2×2 4번 + 3×3 9번. 추론 한 번마다 먼저 화면에 차례를 넘기고(느린 기기 · 큰 사진에서도 한 번에 굳는 시간이 추론 한 번을 넘지 않게 —
  * 찾는 중에도 닫기 · 손으로 가리기 · 스크롤이 먹는다), 다음 추론 전에 shouldStop 을 다시 본다.
  */
 async function runAll(r: Runner, canvas: HTMLCanvasElement, openMs: number, signal?: AbortSignal): Promise<Box[]> {
@@ -425,17 +424,15 @@ async function runAll(r: Runner, canvas: HTMLCanvasElement, openMs: number, sign
     tilesMs += ms;
     parts.push(...boxes);
   }
-  let merged = mergeBoxes(clipBoxes([...full, ...parts], size));
-  const firstCount = merged.length;
+  const firstCount = mergeBoxes(clipBoxes([...full, ...parts], size)).length;
   let crowdMs = 0;
-  if (firstCount >= CROWD_MIN) {
-    for (const tile of tileRects(size, CROWD_GRID)) {
-      const [boxes, ms] = await step(() => detectTile(r.detector, canvas, tile));
-      crowdMs += ms;
-      parts.push(...boxes);
-    }
-    merged = mergeBoxes(clipBoxes([...full, ...parts], size));
+  // 3×3 은 사람 수와 상관없이 늘 돈다(앞 5명 + 뒤쪽 작은 얼굴 · 뒤쪽 줄만 있는 사진도 — 놓침이 속도보다 먼저)
+  for (const tile of tileRects(size, CROWD_GRID)) {
+    const [boxes, ms] = await step(() => detectTile(r.detector, canvas, tile));
+    crowdMs += ms;
+    parts.push(...boxes);
   }
+  const merged = mergeBoxes(clipBoxes([...full, ...parts], size));
   lastStats = {
     delegate: r.delegate,
     openMs,
