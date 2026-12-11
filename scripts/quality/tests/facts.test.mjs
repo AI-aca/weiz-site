@@ -119,7 +119,8 @@ test('ISO 시각은 한국 시각으로 바꿔 뽑는다(Z · +09:00 · +0900 ·
 test('이름 후보: AI 문장 검사(규칙 ⑦)와 같은 판정 — 실제 AI 글 24건에서 이름을 뽑지 않는다', async () => {
   const { LIVE_DRAFTS_2026_12_09 } = await import('../../../src/lib/__tests__/ai-live-drafts.mjs');
   for (const d of LIVE_DRAFTS_2026_12_09) assert.deepEqual(extractFacts([d.title, d.summary, d.body].join('\n')).names, [], d.no);
-  assert.deepEqual(keys(extractFacts('[시험] 하는 학생, 싶은 학생, 학부모와 학생, 김로운 학생, 정원은 학생').names), ['김로운', '정원은']);
+  // 정원은 = 아는 명사(정원) + 이름 끝에도 흔한 조사 → 의심(묻는다, PR #89 4차 이름 검사 방침). 확실만 이름 사실로 뽑는다
+  assert.deepEqual(keys(extractFacts('[시험] 하는 학생, 싶은 학생, 학부모와 학생, 김로운 학생, 정원은 학생').names), ['김로운']);
 });
 
 test('이름 후보: 규칙 ⑦ 의 확실 꼴을 모두 뽑는다(학생이 · 학생입니다 · 괄호 호칭 · 빈칸 두 칸 · 센터장님 · 어린이), 직함 + 이름은 의심이라 뽑지 않는다', () => {
