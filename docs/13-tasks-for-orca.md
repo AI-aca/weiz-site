@@ -94,7 +94,7 @@ HANDOFF.md, AGENTS.md, docs/03, docs/05, docs/09, docs/11 을 읽고 design/refe
 src/pages/[center]/** 와 src/components/center/** 만 수정해서 센터 메인과 하위 페이지를 구현하라.
 
 - 5개 센터를 한 템플릿으로(getStaticPaths). 센터명·주소·전화·법인 정보·메타는 빌드 시 정적 생성.
-- 헤더의 '센터명 ▾' 전환, 칩 띠 현재 섹션 강조(IntersectionObserver), 하단 바 tel:/카카오 링크.
+- 헤더의 '센터명 ▾' 전환, 칩 띠 현재 섹션 강조(IntersectionObserver), 하단 바 [전화](tel:) · [예약하기] 2칸(카카오톡은 쓰지 않음, 2026-12-12).
 - 실적(센터별, 각주), 학년별 로드맵(src/data/roadmap.json, 과목 탭과 상태 공유), 수강신청 탭(센터 subjects 기준), 
   시간표·내신분석·설명회·공지·후기, 오시는 길(지도 임베드는 탭 시 로드).
 - 하위 페이지: /[center]/courses/[id], /timetable, /exams, /exams/[id], /news, /news/[id], /reviews. 목록은 '더 보기' 20개씩.

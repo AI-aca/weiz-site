@@ -16,7 +16,8 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import { answer } from '../../../../verify/fake-postgrest.mjs';
-import { FAKE_RESULT_ENTRIES, FAKE_RESULT_SETTINGS_ON, FAKE_TABLES, withoutResultTables } from '../../../../verify/fake-data.mjs';
+import { EV_HUB, FAKE_RESULT_ENTRIES, FAKE_RESULT_SETTINGS_ON, FAKE_TABLES, withoutResultTables } from '../../../../verify/fake-data.mjs';
+import { CHIP_VIEWPORTS, checkCarousel, checkChip, checkNoScript, checkReduced, heroState, photoFit, slideBands } from '../../../lib/__tests__/hero-e2e.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const PORT = Number(process.env.HUB_PORT ?? 4393);
@@ -69,7 +70,6 @@ after(async () => {
   server?.kill();
 });
 
-/** data: 브라우저 조회에 돌려줄 표. fail: 'abort'(네트워크 끊김) · '500'(서버 오류)이면 events 조회를 그렇게 실패시킨다. */
 test('통합 메인 모바일 하단 바: [센터 전화] · [예약하기] 2칸 · 카카오톡 없음(원장 결정 2026-12-12) · 44px 이상 · 센터 전화 창', async () => {
   const html = await (await fetch(`${BASE}/`)).text();
   assert.ok(!/bottom-sheet-kakao|카카오톡|pf\.kakao\.com/.test(html), '통합 메인 HTML 에 카카오톡 상담이 남아 있음');
@@ -99,8 +99,13 @@ test('통합 메인 모바일 하단 바: [센터 전화] · [예약하기] 2칸
   await wide.context.close();
 });
 
-async function open(pathname, width = 390, { data = DATA, fail = null } = {}) {
-  const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
+/**
+ * data: 브라우저 조회에 돌려줄 표. fail: 'abort'(네트워크 끊김) · '500'(서버 오류)이면 events 조회를 그렇게 실패시킨다.
+ * ctx: 브라우저 창 설정 덧붙임(reducedMotion · javaScriptEnabled 등). clock: 시계를 흉내 내어(page.clock) 6초 넘김을 기다리지 않고 돌린다.
+ */
+async function open(pathname, width = 390, { data = DATA, fail = null, ctx = {}, clock = false } = {}) {
+  const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR', timezoneId: 'Asia/Seoul', ...ctx });
+  if (clock) await context.clock.install();
   const log = [];
   await context.route('**/rest/v1/**', (route) => {
     const req = route.request();
@@ -485,6 +490,128 @@ test('설명회 상세 보기(?id=) 읽기 실패: 네트워크 끊김 · 서버
   await d.page.locator('[data-missing]:not([hidden])').waitFor({ timeout: 10_000 });
   assert.equal(await d.page.locator('[data-missing-text]').textContent(), '설명회를 찾을 수 없습니다. 일정이 바뀌었거나 공개가 끝났을 수 있습니다.');
   await d.context.close();
+});
+
+/** 한 칸만 axe(첫 화면 뒤 칸은 그리기 미룸이라 배경색을 못 찾는다 — 넘김 화면만 본다) */
+async function axeIn(page, section, label) {
+  const result = await new AxeBuilder({ page }).include(section).analyze();
+  assert.deepEqual(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`), [], `${label}: axe 위반`);
+}
+
+/** 넘김 장면 글: 종류 → 라벨 · 제목 · 설명 · 숫자 · 단추 주소 */
+const heroSlides = (page, section) =>
+  page.locator(`${section} [data-hc-slide]`).evaluateAll((els) =>
+    els.map((el) => ({
+      kind: el.dataset.hcKind,
+      label: el.querySelector('.hs__label')?.textContent?.trim() ?? null,
+      title: [...(el.querySelector('h1, h2')?.childNodes ?? [])].map((c) => (c.nodeName === 'BR' ? ' ' : c.textContent)).join('').replace(/\s+/g, ' ').trim(),
+      desc: el.querySelector('.hs__desc')?.textContent?.trim() ?? null,
+      stats: [...el.querySelectorAll('.hs__stat')].map((c) => `${c.querySelector('dt')?.textContent}=${c.querySelector('.sr-only')?.textContent}`),
+      links: [...el.querySelectorAll('.hs__actions a')].map((a) => `${a.textContent.replace(/\s+/g, ' ').trim()} ${a.getAttribute('href')}`),
+      lazy: [...el.querySelectorAll('img')].map((i) => i.getAttribute('loading')),
+    })),
+  );
+
+test('맨 위 넘김 화면(통합 메인): 소개 → 합격 실적(영재학교 · 과학고) → 진단 예약 → 설명회, 6초 넘김 · 이전/멈춤/다음 · 키보드 · 밀기 · 멈춤 조건 · axe', async () => {
+  const html = await (await fetch(`${BASE}/`)).text();
+  // 첫 장면 사진만 미리 받고, 2번째 장면부터 사진은 늦게 받는다
+  assert.equal((html.match(/rel="preload" as="image"/g) ?? []).length, 2, '이미지 preload 2개(첫 장면 수학 카드 휴대폰판 · PC판)');
+  for (const width of [360, 1280]) {
+    const { page, errors, context } = await open('/', width, { clock: true });
+    await page.waitForLoadState('load');
+    const slides = await heroSlides(page, '#brand');
+    assert.deepEqual(slides.slice(1), [
+      { kind: 'results', label: '5개 센터 · 역대 누적', title: '합격 실적', desc: null, stats: ['영재학교=6명', '과학고=4명'], links: ['실적 전체 보기 → /results/'], lazy: ['lazy'] },
+      {
+        kind: 'reserve',
+        label: '회원가입 없이 예약',
+        title: '진단 테스트 · 상담 예약',
+        desc: '회원가입 없이 예약할 수 있습니다. 센터에서 확인 후 확정 연락을 드립니다.',
+        stats: [],
+        links: ['진단 테스트 예약 #reserve'],
+        lazy: ['lazy'],
+      },
+      {
+        kind: 'event',
+        label: '설명회',
+        title: '[가짜] 5개 센터 통합 설명회',
+        desc: '2099년 7월 10일(금) 14:00–16:00',
+        stats: [],
+        links: [`참석 예약 /reserve/?type=event&event=${EV_HUB}`],
+        lazy: ['lazy'],
+      },
+    ]);
+    // 첫 장면 제목은 첫 화면 움직임이 줄마다 나눠 감싼다(motion.ts) — 빈칸 빼고 비교
+    assert.equal(slides[0].title.replace(/\s/g, ''), '수학과과학,스스로묻고답을찾습니다');
+    // 첫 화면 움직임(motion.ts, 3초 안)이 끝난 뒤 대비를 잰다
+    await page.evaluate(() => Promise.all(document.getAnimations().map((x) => x.finished.catch(() => null))));
+    await axeIn(page, '#brand', `넘김 1번째 장면 ${width}`);
+    await checkCarousel(page, '#brand', ['intro', 'results', 'reserve', 'event'], { touch: width < 1024 });
+    // 장면마다 axe(전환 0.6초가 끝난 뒤 대비를 잰다)
+    for (let i = 2; i <= 4; i += 1) {
+      await page.locator('#brand [data-hc-next]').click();
+      await page.waitForTimeout(800);
+      await axeIn(page, '#brand', `넘김 ${i}번째 장면 ${width}`);
+    }
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('맨 위 넘김 화면(통합 메인): 조작 칩 — 6개 크기에서 단추 3개 · "1 / N" 화면 안 · 하단 바와 겹침 0px · 끝까지 내려도 다음 구역으로 안 넘어감 · 장면 2~4 빈 띠(휴대폰 1/5 이하 · 768 이상 위아래 고르게) · 사진 확대 1배 이하 · 보이는 넓이 60% 이상', async () => {
+  // 휴대폰 · 태블릿(하단 바 있음) 한 창에서 크기만 바꾸고, PC 는 따로 연다
+  for (const [width, sizes] of [
+    [360, CHIP_VIEWPORTS.filter(([w]) => w < 1024)],
+    [1280, CHIP_VIEWPORTS.filter(([w]) => w >= 1024)],
+  ]) {
+    const { page, errors, context } = await open('/', width, { clock: true });
+    await page.waitForLoadState('load');
+    const got = await checkChip(page, '#brand', sizes);
+    assert.equal(got.length, sizes.length);
+    for (const [w, h] of sizes) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.evaluate(() => window.scrollTo(0, 0));
+      // 장면 2~4(실적 · 예약 · 설명회) 휴대폰: 사진이 남은 높이를 채워 빈 띠가 넘김 화면 높이의 1/5 이하
+      if (w < 768) {
+        const { track, bands } = await slideBands(page, '#brand');
+        for (const [i, b] of bands.slice(1).entries()) assert.ok(b <= track / 5, `${w}×${h} 장면 ${i + 2}: 빈 띠 ${b}px > ${track}/5`);
+      }
+      // 사진: 원본 픽셀보다 크게 확대하지 않고(배율 ≤ 1, 기기 배율 1) 원본 넓이의 60% 이상 보임. 768 이상은 글 · 4:3 사진이 세로 가운데라 위아래 빈 곳이 같다
+      for (const [i, f] of (await photoFit(page, '#brand')).entries()) {
+        const tag = `${w}×${h} 장면 ${i + 2} ${JSON.stringify(f)}`;
+        assert.ok(f.scale <= 1, `${tag}: 사진이 원본 픽셀보다 크게 확대됨`);
+        assert.ok(f.visible >= 0.6, `${tag}: 사진이 60% 넘게 잘림`);
+        if (w >= 768) assert.ok(Math.abs(f.top - f.bottom) <= 1, `${tag}: 위아래 빈 곳이 한쪽으로 몰림`);
+      }
+    }
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('맨 위 넘김 화면(통합 메인): 움직임 줄이기 — 저절로 넘기지 않고 단추로만 · 스크립트 꺼짐 — 첫 장면만 · 높이 같음 · 끝난 설명회 장면은 뺌', async () => {
+  for (const width of [360, 768]) {
+    const r = await open('/', width, { clock: true, ctx: { reducedMotion: 'reduce' } });
+    await r.page.waitForLoadState('load');
+    await checkReduced(r.page, '#brand', 4);
+    const withJs = (await heroState(r.page, '#brand')).height;
+    await r.context.close();
+    const n = await open('/', width, { ctx: { javaScriptEnabled: false } });
+    await checkNoScript(n.page, '#brand');
+    assert.equal(Math.round(await n.page.locator('#brand [data-hc]').evaluate((el) => el.getBoundingClientRect().height)), withJs, `${width}: 스크립트 전후 높이 같음(CLS 0)`);
+    await n.context.close();
+  }
+  // 빌드 뒤 설명회가 끝났으면(기기 시계가 끝 시각 뒤) 장면을 빼고 "1 / 3"
+  const late = await browser.newContext({ viewport: { width: 390, height: 800 }, locale: 'ko-KR', timezoneId: 'Asia/Seoul' });
+  await late.clock.install({ time: new Date('2099-07-11T00:00:00Z') });
+  const p2 = await late.newPage();
+  await p2.route('**/rest/v1/**', (route) => route.abort());
+  await p2.goto(`${BASE}/`);
+  await p2.waitForLoadState('load');
+  const s = await heroState(p2, '#brand');
+  assert.deepEqual(s.kinds, ['intro', 'results', 'reserve'], '끝난 설명회 장면은 뺌');
+  assert.equal(s.counter, '1 / 3');
+  await late.close();
 });
 
 test('실적·설명회 조회는 모두 GET(읽기)만 · events 조회는 정원(capacity) · 전체(*) 칸을 고르지 않는다', () => {
