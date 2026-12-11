@@ -120,7 +120,7 @@ test('센터 이야기 목록: 카드 · 분류 거르기 · 임시저장/다른
     assert.ok(!titles.includes('[가짜] 임시저장 글') && !titles.includes('[가짜] 청라 행사'));
     assert.equal(await page.locator('[data-list] a', { hasText: '빌드 뒤 발행된 글' }).getAttribute('href'), '/songdo/stories/view/?no=108');
     assert.equal(await page.locator('[data-list] img[src="x"]').count(), 0);
-    assert.equal(await page.title(), '센터 이야기 | 송도센터 | WEIZ');
+    assert.equal(await page.title(), '센터 이야기 | 송도센터 | WEIZMANN');
     await axe(page, `센터 이야기 목록 ${width}`);
     await page.screenshot({ path: path.join(SHOTS, `songdo-stories-${width}.png`), fullPage: true });
     assert.deepEqual(errors, []);
@@ -165,7 +165,7 @@ test('정적 글 페이지: 메타·구조화 데이터·본문 요소·이미�
     const ld = JSON.parse(await page.locator('script[type="application/ld+json"]').textContent());
     assert.equal(ld['@type'], 'BlogPosting');
     assert.equal(ld.headline, '[가짜] 2학기 기말 수학 내신분석');
-    assert.equal(ld.author.name, 'WEIZ 송도센터');
+    assert.equal(ld.author.name, 'WEIZMANN 송도센터');
     assert.ok(ld.datePublished && ld.dateModified);
 
     assert.equal(await page.locator('h1').textContent(), '[가짜] 2학기 기말 수학 내신분석');
@@ -260,12 +260,12 @@ test('입시정보 목록·글, 통합 공지 글', async () => {
   await a.context.close();
 
   const b = await open('/admission/301/');
-  assert.equal(await b.page.title(), '[가짜] 영재학교 입시정보 | WEIZ');
+  assert.equal(await b.page.title(), '[가짜] 영재학교 입시정보 | WEIZMANN');
   assert.equal(await b.page.locator('[data-f="body"] h3').textContent(), '[가짜] 작은 소제목');
   assert.equal(await b.page.locator('[data-f="body"] ol li').count(), 2);
   assert.equal(await b.page.locator('.post__cta a').getAttribute('href'), '/reserve/?type=test');
   const ld = JSON.parse(await b.page.locator('script[type="application/ld+json"]').textContent());
-  assert.equal(ld.author.name, 'WEIZ');
+  assert.equal(ld.author.name, 'WEIZMANN');
   await b.context.close();
 
   const c = await open('/notices/203/');
@@ -333,7 +333,7 @@ async function expectRedirect(pathname, to) {
 test('통합 공지 목록: 통합 공지만(센터 공지 제외) · 최신순 · 빌드 뒤 글은 대체 주소', async () => {
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/notices/', width, { data: DATA_MORE });
-    assert.equal(await page.title(), '공지사항 | WEIZ');
+    assert.equal(await page.title(), '공지사항 | WEIZMANN');
     // 빌드 때 그린 목록: 통합 공지 203 + 통합 안내 글 234(설명회·간담회 틀)
     assert.deepEqual(await page.locator('[data-list] [data-slot="title"]').allTextContents(), ['[가짜] 통합 공지', '[가짜] 5개 센터 통합 설명회 안내']);
     // 브라우저 조회: 빌드 뒤 통합 공지 204 가 맨 앞(최신), 센터 공지(201·202·205)는 없다
@@ -353,7 +353,7 @@ test('통합 공지 대체 주소: 빌드 뒤 글 그리기 · 정적 글은 정
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/notices/view/?no=204', width, { data: DATA_MORE });
     await page.locator('h1', { hasText: '[가짜] 빌드 뒤 통합 공지' }).waitFor({ timeout: 10_000 });
-    assert.equal(await page.title(), '[가짜] 빌드 뒤 통합 공지 | WEIZ');
+    assert.equal(await page.title(), '[가짜] 빌드 뒤 통합 공지 | WEIZMANN');
     assert.equal(await page.locator('meta[name="robots"]').getAttribute('content'), 'noindex,nofollow');
     assert.match(await page.locator('[data-f="body"]').textContent(), /빌드 뒤 통합 공지 본문/);
     assert.equal(await page.locator('.post__cta a').getAttribute('href'), '/reserve/?type=test');
@@ -373,7 +373,7 @@ test('입시정보 대체 주소: 빌드 뒤 글 그리기(분류·예약 유도
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/admission/view/?no=303', width, { data: DATA_MORE });
     await page.locator('h1', { hasText: '[가짜] 빌드 뒤 입시정보' }).waitFor({ timeout: 10_000 });
-    assert.equal(await page.title(), '[가짜] 빌드 뒤 입시정보 | WEIZ');
+    assert.equal(await page.title(), '[가짜] 빌드 뒤 입시정보 | WEIZMANN');
     assert.equal(await page.locator('[data-f="category"]').textContent(), '과학고');
     assert.equal(await page.locator('.post__cta a').getAttribute('href'), '/reserve/?type=test');
     await page.locator('.post__prev:not([hidden])').waitFor({ timeout: 10_000 });

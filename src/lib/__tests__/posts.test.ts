@@ -97,7 +97,7 @@ test('설명·제목·날짜', () => {
   assert.equal(postDescription({ summary: null, body: '## 소제목\n- **굵게** [링크](https://a.test)\n![사진](https://a.test/p.webp)' }), '소제목 굵게 링크');
   assert.equal(postDescription({ summary: null, body: '가'.repeat(200) }, 10), `${'가'.repeat(9)}…`);
   assert.equal(postDocTitle('글', '송도센터'), '글 | 송도센터');
-  assert.equal(postDocTitle('글', null), '글 | WEIZ');
+  assert.equal(postDocTitle('글', null), '글 | WEIZMANN');
   assert.equal(formatPostDate('2026-11-29T16:00:00Z'), '2026.11.30');
   assert.equal(formatPostDate('잘못'), '');
   assert.equal(plainText('[이미지 1]\n본문'), '본문');
