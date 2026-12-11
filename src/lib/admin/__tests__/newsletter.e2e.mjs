@@ -16,6 +16,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
 import { checkBar, request, shot, stepNow } from './write.e2e.mjs';
+import { newsletterWdScenarios } from './newsletter-wd.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'write');
 const TODAY = new Date('2026-12-07T09:00:00+09:00');
@@ -804,4 +805,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
       await v.context().close();
     });
   }
+
+  // 입력 쉽게 W-D: 지난달 소식지 가져오기 · 일정 한 줄 메모 → 일정 줄(newsletter-wd.e2e.mjs)
+  await newsletterWdScenarios({ scenario, newPage, ref, base });
 }
