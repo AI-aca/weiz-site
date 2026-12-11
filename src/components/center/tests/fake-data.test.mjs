@@ -16,7 +16,7 @@ import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import { answer } from '../../../../verify/fake-postgrest.mjs';
 import { EV_HUB, FAKE_FILES, FAKE_RESULT_ENTRIES, FAKE_TABLES, LATE_POSTS, withoutResultTables } from '../../../../verify/fake-data.mjs';
-import { CHIP_VIEWPORTS, checkCarousel, checkChip, checkNoScript, checkReduced, heroState, slideBands } from '../../../lib/__tests__/hero-e2e.mjs';
+import { CHIP_VIEWPORTS, checkCarousel, checkChip, checkNoScript, checkReduced, heroState, photoFit, slideBands } from '../../../lib/__tests__/hero-e2e.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const PORT = Number(process.env.FAKE_PORT ?? 4391);
@@ -589,7 +589,7 @@ test('맨 위 넘김 화면(센터 5곳): 센터 소개 → 그 센터 실적(�
   }
 });
 
-test('맨 위 넘김 화면(센터 4곳): 조작 칩 — 6개 크기에서 단추 3개 · "1 / N" 화면 안 · 하단 바와 겹침 0px · 끝까지 내려도 안 넘어감 · 768 첫 장면이 한 화면 · 장면 2~4 빈 띠 1/5 이하', async () => {
+test('맨 위 넘김 화면(센터 4곳): 조작 칩 — 6개 크기에서 단추 3개 · "1 / N" 화면 안 · 하단 바와 겹침 0px · 끝까지 내려도 안 넘어감 · 768 첫 장면이 한 화면 · 장면 2~4 빈 띠 1/5 이하 · 사진 확대 1배 이하 · 보이는 넓이 60% 이상', async () => {
   for (const id of ['songdo', 'cheongna', 'baegot', 'gimpo']) {
     for (const [width, sizes] of [
       [360, CHIP_VIEWPORTS.filter(([w]) => w < 1024)],
@@ -610,6 +610,11 @@ test('맨 위 넘김 화면(센터 4곳): 조작 칩 — 6개 크기에서 단�
             barTop: document.querySelector('[data-bottom-bar]').getBoundingClientRect().top,
           }));
           assert.ok(r.bottom <= r.barTop, `${id} 768×1024 첫 장면 아래 끝 ${r.bottom} > 하단 바 ${r.barTop}`);
+        }
+        for (const [i, f] of (await photoFit(page, '#about')).entries()) {
+          const tag = `${id} ${w}×${h} 장면 ${i + 2} ${JSON.stringify(f)}`;
+          assert.ok(f.scale <= 1, `${tag}: 사진이 원본 픽셀보다 크게 확대됨`);
+          assert.ok(f.visible >= 0.6, `${tag}: 사진이 60% 넘게 잘림`);
         }
       }
       assert.deepEqual(errors, [], id);

@@ -17,7 +17,7 @@ import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import { answer } from '../../../../verify/fake-postgrest.mjs';
 import { EV_HUB, FAKE_RESULT_ENTRIES, FAKE_RESULT_SETTINGS_ON, FAKE_TABLES, withoutResultTables } from '../../../../verify/fake-data.mjs';
-import { CHIP_VIEWPORTS, checkCarousel, checkChip, checkNoScript, checkReduced, heroState, slideBands } from '../../../lib/__tests__/hero-e2e.mjs';
+import { CHIP_VIEWPORTS, checkCarousel, checkChip, checkNoScript, checkReduced, heroState, photoFit, slideBands } from '../../../lib/__tests__/hero-e2e.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const PORT = Number(process.env.HUB_PORT ?? 4393);
@@ -558,7 +558,7 @@ test('맨 위 넘김 화면(통합 메인): 소개 → 합격 실적(영재학�
   }
 });
 
-test('맨 위 넘김 화면(통합 메인): 조작 칩 — 6개 크기에서 단추 3개 · "1 / N" 화면 안 · 하단 바와 겹침 0px · 끝까지 내려도 다음 구역으로 안 넘어감 · 장면 2~4 빈 띠 1/5 이하', async () => {
+test('맨 위 넘김 화면(통합 메인): 조작 칩 — 6개 크기에서 단추 3개 · "1 / N" 화면 안 · 하단 바와 겹침 0px · 끝까지 내려도 다음 구역으로 안 넘어감 · 장면 2~4 빈 띠(휴대폰 1/5 이하 · 768 이상 위아래 고르게) · 사진 확대 1배 이하 · 보이는 넓이 60% 이상', async () => {
   // 휴대폰 · 태블릿(하단 바 있음) 한 창에서 크기만 바꾸고, PC 는 따로 연다
   for (const [width, sizes] of [
     [360, CHIP_VIEWPORTS.filter(([w]) => w < 1024)],
@@ -568,11 +568,21 @@ test('맨 위 넘김 화면(통합 메인): 조작 칩 — 6개 크기에서 단
     await page.waitForLoadState('load');
     const got = await checkChip(page, '#brand', sizes);
     assert.equal(got.length, sizes.length);
-    // 장면 2~4(실적 · 예약 · 설명회): 사진이 남은 높이를 채워 빈 띠가 넘김 화면 높이의 1/5 이하
     for (const [w, h] of sizes) {
       await page.setViewportSize({ width: w, height: h });
-      const { track, bands } = await slideBands(page, '#brand');
-      for (const [i, b] of bands.slice(1).entries()) assert.ok(b <= track / 5, `${w}×${h} 장면 ${i + 2}: 빈 띠 ${b}px > ${track}/5`);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      // 장면 2~4(실적 · 예약 · 설명회) 휴대폰: 사진이 남은 높이를 채워 빈 띠가 넘김 화면 높이의 1/5 이하
+      if (w < 768) {
+        const { track, bands } = await slideBands(page, '#brand');
+        for (const [i, b] of bands.slice(1).entries()) assert.ok(b <= track / 5, `${w}×${h} 장면 ${i + 2}: 빈 띠 ${b}px > ${track}/5`);
+      }
+      // 사진: 원본 픽셀보다 크게 확대하지 않고(배율 ≤ 1, 기기 배율 1) 원본 넓이의 60% 이상 보임. 768 이상은 글 · 4:3 사진이 세로 가운데라 위아래 빈 곳이 같다
+      for (const [i, f] of (await photoFit(page, '#brand')).entries()) {
+        const tag = `${w}×${h} 장면 ${i + 2} ${JSON.stringify(f)}`;
+        assert.ok(f.scale <= 1, `${tag}: 사진이 원본 픽셀보다 크게 확대됨`);
+        assert.ok(f.visible >= 0.6, `${tag}: 사진이 60% 넘게 잘림`);
+        if (w >= 768) assert.ok(Math.abs(f.top - f.bottom) <= 1, `${tag}: 위아래 빈 곳이 한쪽으로 몰림`);
+      }
     }
     assert.deepEqual(errors, []);
     await context.close();

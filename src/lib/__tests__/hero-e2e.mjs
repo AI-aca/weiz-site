@@ -267,6 +267,48 @@ export function slideBands(page, section) {
   });
 }
 
+/**
+ * 장면 2~N 사진이 덜 잘리고 덜 확대됐는지: 장면을 하나씩 보이게 넘겨(늦게 받는 사진을 받게) 사진마다
+ *   scale = 그려진 크기(기기 픽셀) / 받은 파일 픽셀(object-fit: cover — 가로 · 세로 중 큰 배율), visible = 칸에 보이는 넓이 / 파일 전체 넓이.
+ * 기준: scale ≤ 1(원본 픽셀보다 크게 확대하지 않음), visible ≥ 0.6(원본 비율에서 60% 이상 보임).
+ * 768 이상 통합은 위아래 빈 곳(top · bottom: 장면 칸 위 끝 ~ 내용 위 끝, 내용 아래 끝 ~ 장면 칸 아래 끝)도 돌려준다.
+ */
+export async function photoFit(page, section) {
+  const n = await page.locator(`${section} [data-hc-slide]`).count();
+  const out = [];
+  for (let i = 1; i < n; i += 1) {
+    await page.locator(`${section} [data-hc-next]`).click();
+    const img = page.locator(`${section} [data-hc-slide]:nth-child(${i + 1}) .hs__media img`);
+    await img.evaluate((el) => (el.complete && el.naturalWidth ? null : new Promise((r) => el.addEventListener('load', r, { once: true }))));
+    out.push(
+      await img.evaluate(async (el) => {
+        // srcset 의 w 값으로 고른 사진은 naturalWidth 가 칸 폭으로 바뀌어 나온다 → 받은 파일을 따로 읽어 진짜 픽셀 크기를 잰다
+        const file = new Image();
+        file.src = el.currentSrc;
+        await file.decode();
+        const nw = file.naturalWidth;
+        const nh = file.naturalHeight;
+        const b = el.getBoundingClientRect();
+        const dpr = devicePixelRatio;
+        const scale = Math.max((b.width * dpr) / nw, (b.height * dpr) / nh);
+        const slide = el.closest('[data-hc-slide]').getBoundingClientRect();
+        const kids = [...el.closest('[data-hc-slide]').children].map((c) => c.getBoundingClientRect());
+        return {
+          box: `${Math.round(b.width)}x${Math.round(b.height)}`,
+          file: `${nw}x${nh}`,
+          scale: Math.round(scale * 1000) / 1000,
+          visible: Math.round(((b.width * dpr * b.height * dpr) / (nw * nh * scale * scale)) * 1000) / 1000,
+          top: Math.round(Math.min(...kids.map((k) => k.top)) - slide.top),
+          bottom: Math.round(slide.bottom - Math.max(...kids.map((k) => k.bottom))),
+        };
+      }),
+    );
+  }
+  // 처음 장면으로 되돌린다
+  await page.locator(`${section} [data-hc-next]`).click();
+  return out;
+}
+
 /** 스크립트 꺼짐: 첫 장면만 보이고(나머지는 자리만), 조작 줄은 자리만 차지 */
 export async function checkNoScript(page, section) {
   const s = await page.locator(`${section} [data-hc]`).evaluate((root) => ({
