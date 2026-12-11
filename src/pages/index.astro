@@ -28,6 +28,7 @@ import { getBuiltEvents } from '../components/hub/events-build';
 import { getBuiltHubTotals } from '../components/hub/results-build';
 import { getCenters } from '../lib/centers';
 import { BRAND } from '../lib/site';
+import { hubHeroResults, pickHeroEvent } from '../lib/hero-slides';
 
 const centers = await getCenters();
 const events = await getBuiltEvents();
@@ -36,6 +37,9 @@ const now = Date.now();
 const upcoming = events.some((e) => new Date(e.event_at).getTime() >= now);
 const resultTotals = await getBuiltHubTotals();
 const regions = centers.map((c) => c.name.replace(/센터$/, '')).join('·');
+// 맨 위 넘김 화면: 합격 실적 장면(영재학교 · 과학고, 둘 다 0 이면 없음) · 설명회 장면(끝나지 않은 공개 설명회가 있을 때만)
+const heroResults = hubHeroResults(resultTotals);
+const heroEvent = pickHeroEvent(events, now, null);
 ---
 
 <HubLayout
@@ -46,7 +50,7 @@ const regions = centers.map((c) => c.name.replace(/센터$/, '')).join('·');
   <ImagePreload slot="head" {...HERO_IMAGE} />
   <HubJsonLd slot="head" />
   <HubNotices />
-  <Hero centers={centers} />
+  <Hero centers={centers} results={heroResults} event={heroEvent} />
   <HubResults centerCount={centers.length} initial={resultTotals} />
   <CenterPicker centers={centers} />
   <ImageBand image="band-hub" lines={['질문하고, 탐구하고,', '설명하는 수업.']} />

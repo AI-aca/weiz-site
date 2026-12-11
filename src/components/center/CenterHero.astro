@@ -4,53 +4,127 @@
  * 센터 페이지로 바로 들어오는 방문자가 많아 첫 화면에 센터명 · 가르치는 과목·과정 · 예약 버튼을 먼저 둔다.
  * 오른쪽(모바일은 아래) 정물은 센터마다 하나 고정(src/data/visuals.json centers). 정물은 장식이며 그 지역·교실을 뜻하지 않는다.
  * 소개 문구는 원장님 자료 수령 전 [자리표시]. 페이지 head 에 같은 name·sizes 로 ImagePreload 를 넣는다(heroImage).
+ *
+ * 맨 위 넘김 화면(계획서 Hc4Wn8Tq2Lx6Vb9 묶음 가, 공용 HeroCarousel · HeroSlide): ① 센터 소개(아래 모양 그대로) →
+ *   ② 그 센터 합격 실적(영재학교 · 과학고, 운영 DB 숫자 그대로 · 둘 다 0 이면 장면 없음) + 실적 전체 보기(/results/?center=) →
+ *   ③ 진단 테스트 · 상담 예약(예약 칸의 확인된 문구) → ④ 그 센터(또는 통합) 설명회(끝나지 않은 공개 설명회가 있을 때만).
+ *   6초마다 넘김 · 이전/멈춤/다음 · 움직임 줄이기에서는 저절로 넘기지 않음(src/lib/hero-carousel.ts). ②~④ 사진은 늦게 받는다.
  */
+import Button from '../common/Button.astro';
 import Picture from '../common/Picture.astro';
+import HeroCarousel from '../common/HeroCarousel.astro';
+import HeroSlide from '../common/HeroSlide.astro';
 import type { Center } from '../../lib/centers';
 import { BRAND } from '../../lib/site';
 import { centerImage } from '../../lib/images';
+import type { BoardCell } from '../../lib/results';
+import { EVENTS_LIST_HREF, EVENTS_LIST_LABEL, EVENT_KIND_LABEL, RESERVE_LABEL, canApply, eventReserveHref, eventWhen, type PostEvent } from '../../lib/post-event';
+import { heroEventUntil } from '../../lib/hero-slides';
 import { centerEnglishName } from './lib/names';
 import { SUBJECT_LABEL } from './lib/format';
 import { heroSizes } from './lib/hero';
+import { resultsHref } from './lib/results-view';
 
 interface Props {
   center: Pick<Center, 'id' | 'name' | 'subjects'>;
+  /** 합격 실적 장면 칸(영재학교 · 과학고, 0 인 구분 없음). 빈 배열이면 장면 없음 */
+  results?: readonly BoardCell[];
+  /** 설명회 장면(없으면 null) */
+  event?: PostEvent | null;
 }
 
-const { center } = Astro.props;
+const { center, results = [], event = null } = Astro.props;
 const en = centerEnglishName(center.id);
 const subjects = (center.subjects.length ? center.subjects : (['math', 'science'] as const)).map((s) => SUBJECT_LABEL[s]).join(' · ');
+const now = Date.now();
+const count = 2 + (results.length > 0 ? 1 : 0) + (event ? 1 : 0);
 ---
 
 <section id="about" class="hero" aria-labelledby="about-title">
-  <div class="hero__text">
-    <p class="hero__label" data-motion="hero-label">{en ? `${en} Center` : `[${center.name} 영문 표기] Center`}</p>
-    <h1 id="about-title" class="hero__title" data-motion="hero-title">{BRAND}<br />{center.name}</h1>
-    <div class="hero__teach" data-motion="hero-desc">
-      <p class="hero__subjects">초등 · 중등 <strong>{subjects}</strong></p>
-      <p class="hero__desc">[센터 소개 한두 줄 — 지역 학교, 개설 학년, 특징]</p>
+  <HeroCarousel label={`${center.name} 첫 화면 소개`} count={count}>
+    <div class="hero__slide" data-hc-slide data-hc-kind="intro">
+      <div class="hero__text">
+        <p class="hero__label" data-motion="hero-label">{en ? `${en} Center` : `[${center.name} 영문 표기] Center`}</p>
+        <h1 id="about-title" class="hero__title" data-motion="hero-title">{BRAND}<br />{center.name}</h1>
+        <div class="hero__teach" data-motion="hero-desc">
+          <p class="hero__subjects">초등 · 중등 <strong>{subjects}</strong></p>
+          <p class="hero__desc">[센터 소개 한두 줄 — 지역 학교, 개설 학년, 특징]</p>
+        </div>
+        <div class="hero__actions" data-motion="hero-actions">
+          <a class="hero__btn" href="#reserve">진단 테스트 예약</a>
+          <a class="hero__btn hero__btn--line" href="#map">오시는 길</a>
+        </div>
+      </div>
+      <div class="hero__media" data-motion="hero-media">
+        <Picture name={centerImage(center.id)} sizes={heroSizes} priority class="fill-img" />
+      </div>
     </div>
-    <div class="hero__actions" data-motion="hero-actions">
-      <a class="hero__btn" href="#reserve">진단 테스트 예약</a>
-      <a class="hero__btn hero__btn--line" href="#map">오시는 길</a>
-    </div>
-  </div>
-  <div class="hero__media" data-motion="hero-media">
-    <Picture name={centerImage(center.id)} sizes={heroSizes} priority class="fill-img" />
-  </div>
+    {
+      results.length > 0 && (
+        <HeroSlide kind="results" label={`${center.name} · 역대 누적`} title={['합격 실적']} image="program-science" stats={results}>
+          <Fragment slot="actions">
+            <Button href={resultsHref(center.id)} size="lg">
+              실적 전체 보기 <span aria-hidden="true">→</span>
+            </Button>
+          </Fragment>
+        </HeroSlide>
+      )
+    }
+    <HeroSlide
+      kind="reserve"
+      label={center.name}
+      title={['진단 테스트 ·', '상담 예약']}
+      desc="회원가입 없이 예약할 수 있습니다. 센터에서 확인 후 확정 연락을 드립니다."
+      image="reserve"
+    >
+      <Fragment slot="actions">
+        <Button href="#reserve" size="lg">진단 테스트 예약</Button>
+      </Fragment>
+    </HeroSlide>
+    {
+      event && (
+        <HeroSlide
+          kind="event"
+          label={event.center_id ? EVENT_KIND_LABEL[event.kind] : `통합 ${EVENT_KIND_LABEL[event.kind]}`}
+          title={[event.title || EVENT_KIND_LABEL[event.kind]]}
+          desc={eventWhen(event)}
+          image="post-event"
+          note={event.location}
+          until={heroEventUntil(event)}
+        >
+          <Fragment slot="actions">
+            {canApply(event, now) ? (
+              <Button href={eventReserveHref(event)} size="lg">
+                {RESERVE_LABEL}
+              </Button>
+            ) : (
+              <Button href={EVENTS_LIST_HREF} size="lg">
+                {EVENTS_LIST_LABEL}
+              </Button>
+            )}
+          </Fragment>
+        </HeroSlide>
+      )
+    }
+  </HeroCarousel>
 </section>
 
 <style>
   /* 확정 톤 시안 G(2026-12-11): 통합 메인 첫 화면과 같은 문법 — 남색 기울기 바탕 전체 폭, 골드 알약 라벨, 흰 제목, 옅은 설명,
-     알약 단추 2개(골드 · 흰 테두리), 센터 사진 1장(둥글기 20px + 흰 16% 테두리, 사진 바탕이 구역 바탕보다 어두워 나뉜다). */
+     알약 단추 2개(골드 · 흰 테두리), 센터 사진 1장(둥글기 20px + 흰 16% 테두리, 사진 바탕이 구역 바탕보다 어두워 나뉜다).
+     넘김 화면: 바깥 여백은 구역(.hero)이, 장면 배치는 장면(.hero__slide)이 맡는다. 아래 여백에 넘김 조작 줄이 들어간다. */
   .hero {
     --c-focus: var(--c-accent-soft);
     --hero-pad: max(var(--gutter), calc((100vw - var(--container)) / 2 + var(--gutter)));
 
-    display: grid;
-    padding: 28px var(--gutter) 32px;
+    padding: 28px var(--gutter) 24px;
     background: var(--g-navy);
     color: var(--c-on-dark);
+  }
+
+  .hero__slide {
+    display: grid;
+    min-width: 0;
   }
 
   .hero__label {
@@ -152,9 +226,10 @@ const subjects = (center.subjects.length ? center.subjects : (['math', 'science'
     background: var(--c-navy-from);
   }
 
+
   @media (min-width: 768px) {
     .hero {
-      padding: 40px var(--gutter);
+      padding: 40px var(--gutter) 32px;
     }
 
     .hero__actions {
@@ -169,10 +244,13 @@ const subjects = (center.subjects.length ? center.subjects : (['math', 'science'
 
   @media (min-width: 1024px) {
     .hero {
+      padding: 48px var(--hero-pad) 36px;
+    }
+
+    .hero__slide {
       grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
       column-gap: 56px;
       align-items: center;
-      padding: 48px var(--hero-pad);
     }
 
     .hero__text {
