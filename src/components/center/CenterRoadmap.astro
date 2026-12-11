@@ -84,27 +84,32 @@ const many = subjects.length > 1;
 </script>
 
 <style>
+  /* 확정 톤 시안 G: 남색 기울기 구역, 단계 점 · 학년은 골드, 가는 선은 흰 16% */
   .roadmap {
-    padding: 56px 0;
-    background: var(--c-ink);
+    --c-focus: var(--c-accent-soft);
+
+    padding: var(--section-y) 0;
+    background: var(--g-navy);
     color: var(--c-on-dark);
   }
 
   .roadmap__head {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
     align-items: center;
-    justify-content: space-between;
     gap: 12px 16px;
     margin-bottom: 12px;
+    text-align: center;
   }
 
   .roadmap__head :global(.subject-tabs) {
-    flex: 0 0 180px;
+    width: 200px;
   }
 
   .roadmap__lead {
-    margin-bottom: 28px;
+    max-width: var(--measure);
+    margin: 0 auto 28px;
+    text-align: center;
     font-size: 15px;
     line-height: 1.7;
     color: var(--c-on-dark-muted);
@@ -133,14 +138,14 @@ const many = subjects.length > 1;
 
   .roadmap__grade {
     font-size: 14px;
-    font-weight: 500;
+    font-weight: 700;
     color: var(--c-accent-soft);
   }
 
   .roadmap__name {
     margin-top: 4px;
     font-family: var(--f-display);
-    font-weight: 600;
+    font-weight: 700;
     font-size: 19px;
     line-height: 1.45;
   }
@@ -175,10 +180,6 @@ const many = subjects.length > 1;
   }
 
   @media (min-width: 1024px) {
-    .roadmap {
-      padding: var(--section-y) 0;
-    }
-
     .roadmap__list {
       display: grid;
       grid-template-columns: repeat(5, minmax(0, 1fr));

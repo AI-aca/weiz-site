@@ -67,27 +67,36 @@ const { elementary, middle } = programs.care;
 </section>
 
 <style>
+  /* 확정 톤 시안 G: 제목 가운데, 관리 묶음은 흰 칸(가는 테두리 · 둥글기 20px), 번호는 옅은 골드 알약 */
   .ccare {
-    padding-top: 56px;
-    padding-bottom: 56px;
+    padding-top: var(--section-y);
+    padding-bottom: var(--section-y);
   }
 
   .ccare__head {
     margin-bottom: 24px;
+    text-align: center;
   }
 
   .ccare__grid {
     display: grid;
-    gap: 32px;
+    gap: 16px;
+  }
+
+  .ccare__grid > :global(*) {
+    padding: 20px 18px 8px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius-img);
+    background: var(--c-surface);
   }
 
   .ccare__title {
     display: grid;
     gap: 2px;
     padding-bottom: 12px;
-    border-bottom: 2px solid var(--c-ink);
+    border-bottom: 1px solid var(--c-line);
     font-family: var(--f-display);
-    font-weight: 600;
+    font-weight: 700;
     font-size: 20px;
     line-height: 1.45;
   }
@@ -95,7 +104,7 @@ const { elementary, middle } = programs.care;
   .ccare__label {
     font-family: var(--f-body);
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 700;
     color: var(--c-accent);
   }
 
@@ -105,10 +114,14 @@ const { elementary, middle } = programs.care;
 
   .ccare__list li {
     display: grid;
-    grid-template-columns: 40px minmax(0, 1fr);
-    column-gap: 8px;
+    grid-template-columns: 44px minmax(0, 1fr);
+    column-gap: 12px;
     padding: 14px 0;
-    border-bottom: 1px solid var(--c-line);
+    border-bottom: 1px solid var(--c-line-soft);
+  }
+
+  .ccare__list li:last-child {
+    border-bottom: 0;
   }
 
   .ccare__list--plain li {
@@ -117,11 +130,20 @@ const { elementary, middle } = programs.care;
 
   .ccare__no {
     grid-row: span 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-pill);
+    background: var(--c-gold-pale);
+    color: var(--c-ink);
+    font-size: 17px;
   }
 
   .ccare__name {
     font-size: 15px;
-    font-weight: 500;
+    font-weight: 700;
   }
 
   .ccare__body {
@@ -136,10 +158,9 @@ const { elementary, middle } = programs.care;
     flex-wrap: wrap;
     gap: 8px 0;
     padding: 14px 0;
-    border-bottom: 1px solid var(--c-line);
     list-style: none;
     font-size: 14px;
-    font-weight: 500;
+    font-weight: 700;
     line-height: 1.7;
   }
 
@@ -153,31 +174,25 @@ const { elementary, middle } = programs.care;
   .ccare__en {
     margin-right: 4px;
     font-family: var(--f-accent);
-    font-style: italic;
-    font-size: 16px;
-    font-weight: 500;
+    font-size: 15px;
+    font-weight: 700;
     color: var(--c-accent);
   }
 
   @media (min-width: 768px) {
     .ccare__grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 40px;
+      gap: 20px;
     }
   }
 
   @media (min-width: 1024px) {
-    .ccare {
-      padding-top: var(--section-y);
-      padding-bottom: var(--section-y);
-    }
-
     .ccare__head {
       margin-bottom: 40px;
     }
 
-    .ccare__grid {
-      gap: 64px;
+    .ccare__grid > :global(*) {
+      padding: 28px 28px 12px;
     }
 
     .ccare__title {
