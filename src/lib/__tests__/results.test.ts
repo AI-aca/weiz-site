@@ -12,12 +12,14 @@ import {
   CATEGORY_INFO,
   centerBoardCells,
   compareYear,
+  countEm,
   countEntries,
   countTotals,
   defaultSettings,
   ENTRY_PUBLIC_COLUMNS,
   entriesForScope,
   entryMarks,
+  formatCount,
   groupEntries,
   HUB_BOARD_CATEGORIES,
   hubBoardCells,
@@ -69,12 +71,12 @@ const visible = (FAKE_RESULT_ENTRIES as Record<string, unknown>[]).filter((r) =>
 
 // ── 구분 · 글자 ─────────────────────────────────────────
 
-test('구분 다섯 · 이름은 한 곳 · 통합 숫자판은 영재학교 · 과학고', () => {
+test('구분 다섯 · 이름은 한 곳 · 통합 숫자판도 다섯 구분(소유자 요청 2026-12-11)', () => {
   assert.deepEqual([...RESULT_CATEGORIES], ['gifted_school', 'science_hs', 'elite_hs', 'gifted_center', 'contest']);
   assert.equal(CATEGORY_INFO.elite_hs.label, '자사고·외고·국제고');
   assert.equal(CATEGORY_INFO.contest.unit, '건');
   assert.ok(RESULT_CATEGORIES.filter((c) => c !== 'contest').every((c) => CATEGORY_INFO[c].unit === '명'));
-  assert.deepEqual([...HUB_BOARD_CATEGORIES], ['gifted_school', 'science_hs']);
+  assert.deepEqual([...HUB_BOARD_CATEGORIES], [...RESULT_CATEGORIES]);
 });
 
 test('방문자 칸 목록 = DB anon 14칸, 관리자 칸 = 16칸(가짜 규칙과 같음)', () => {
@@ -148,7 +150,9 @@ test('세기: 합계 보기에서 센 수 = 줄에서 센 수(범위 · 기간�
   assert.ok(centerSum > visible.length, '여러 센터 줄 때문에 센터 합 > 통합');
   assert.equal(sumCounts(countTotals(totals, 'sanbon')), 0);
   const hub = hubBoardCells(totals);
-  assert.deepEqual(hub.map((c) => c.category), ['gifted_school', 'science_hs']);
+  assert.deepEqual(hub.map((c) => c.category), ['gifted_school', 'science_hs', 'elite_hs', 'gifted_center', 'contest']);
+  assert.deepEqual(hub.map((c) => c.short), ['영재학교', '과학고', '자사·외·국제고', '영재교육원', '경시대회']);
+  assert.equal(hub[4].unit, '건');
   assert.equal(hub[0].n, visible.filter((r) => r.category === 'gifted_school').length);
   const songdo = centerBoardCells(totals, 'songdo');
   assert.equal(songdo.length, 5);
@@ -221,4 +225,12 @@ test('표 없음(운영 DB 적용 전) · 설정 없음 · 실패: 깨지지 않
   assert.deepEqual(await readResultTotals(broken), { ok: false, reason: 'error' });
   assert.equal(RESULTS_PREPARING, '준비 중입니다');
   assert.ok(isMissingRelation({ code: 'PGRST205' }) && isMissingRelation({ code: '42P01' }) && !isMissingRelation({ code: '42501' }));
+});
+
+test('숫자판 숫자 글자: 1,000 이상 천 단위 쉼표 · 글자 폭(--num-em)', () => {
+  assert.deepEqual([0, 7, 999, 1000, 1234, 12345, 123456, 1234567].map(formatCount), ['0', '7', '999', '1,000', '1,234', '12,345', '123,456', '1,234,567']);
+  assert.equal(countEm('999'), 1.902);
+  assert.equal(countEm('1,234'), 2.798);
+  assert.equal(countEm('12,345'), 3.432);
+  assert.equal(countEm('123,456'), 4.066);
 });

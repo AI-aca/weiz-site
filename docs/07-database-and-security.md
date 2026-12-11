@@ -312,7 +312,7 @@ supabase.from('posts').update({ status: 'pending' }).eq('id', 123);
 
 ### 합계 보기 `result_entry_totals`(security_invoker)
 
-칸 `scope, category, school_year, year_before, n`. 공개 줄만 센다. `scope = 'all'` 은 통합(한 줄 한 번 — 여러 센터에 보이는 줄도 1), 센터 id 는 그 센터가 `center_ids` 에 든 공개 줄 수(송도 페이지에 3개 센터 합산을 보일지는 자료를 넣을 때 `center_ids` 로 정한다). 다섯 구분을 모두 내고, 통합 메인 숫자판이 영재학교 · 과학고 두 칸만 고르는 것은 화면 몫이다. 0 인 묶음은 줄이 없다. 묶음 보기라 쓰기는 55000 으로 막힌다.
+칸 `scope, category, school_year, year_before, n`. 공개 줄만 센다. `scope = 'all'` 은 통합(한 줄 한 번 — 여러 센터에 보이는 줄도 1), 센터 id 는 그 센터가 `center_ids` 에 든 공개 줄 수(송도 페이지에 3개 센터 합산을 보일지는 자료를 넣을 때 `center_ids` 로 정한다). 다섯 구분을 모두 내고, 통합 메인 숫자판은 다섯 구분 가운데 0 인 구분을 빼고 보인다(소유자 요청 2026-12-11, 화면 몫). 0 인 묶음은 줄이 없다. 묶음 보기라 쓰기는 55000 으로 막힌다.
 
 ```ts
 // 통합 역대 누적(구분별)
