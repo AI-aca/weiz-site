@@ -9,6 +9,7 @@
  *   --with-live    운영 DB 읽기 전용 조회 시험(anon-live, 행을 만들지 않음 — WEIZ_LIVE_INSERT 는 지운다). 기본에서는 돌리지 않는다
  *   --verbose      각 단계의 전체 출력을 화면에 찍는다(기본은 조용히: 통과 단계 한 줄, 실패 단계만 걸린 줄)
  *   --simulate-fail <단계>   그 단계를 일부러 실패시킨다(되돌림 · 표 · 종료 코드를 확인하는 하네스 자가 점검용)
+ *   --only <단계,단계>       그 단계만 다시 돌린다(실패한 단계만 다시 볼 때). --with-e2e 와 함께 브라우저 단계를 고르면 끝에 일반 build 로 되돌림도 돈다
  *
  * 출력(조용한 방식): 단계마다 한 줄 → 끝에 단계별 표 한 장 → "전체 통과" 또는 "실패 N건" 한 줄. 하나라도 실패하면 종료 코드 1.
  * 단계별 전체 출력: reports/ci-local/<단계>.log (git 이 무시하는 폴더)
@@ -38,6 +39,8 @@ const LIVE = has('--with-live');
 const VERBOSE = has('--verbose');
 const simIdx = argv.indexOf('--simulate-fail');
 const SIMULATE = simIdx >= 0 ? argv[simIdx + 1] : null;
+const onlyIdx = argv.indexOf('--only');
+const ONLY = onlyIdx >= 0 && argv[onlyIdx + 1] ? argv[onlyIdx + 1].split(',').map((x) => x.trim()) : null;
 const FORBIDDEN_PORT = 4321;
 
 if (FAST && E2E) {
@@ -212,7 +215,11 @@ async function runStep(step, ports) {
       log.write(`\n${e.stack ?? e}\n`);
       resolve(1);
     });
-    child.on('exit', (c) => resolve(c ?? 1));
+    child.on('exit', (c, signal) => {
+      // 걸린 줄 없이 끝난 실패도 까닭을 알 수 있게 종료 코드 · 신호를 로그 끝에 남긴다
+      if (c !== 0) log.write(`\n✗ 종료 코드 ${c ?? '없음'}${signal ? ` · 신호 ${signal}` : ''}\n`);
+      resolve(c ?? 1);
+    });
   });
   current = null;
   if (preview) {
@@ -256,7 +263,8 @@ export function excerptOf(text, max = 30) {
   const hit = /(^|\s)(✗|✖|✘|not ok\b)|Error\b|error\b|실패|위반|failed|ERR!|AssertionError|expected|actual:/;
   const keep = new Set();
   lines.forEach((l, i) => {
-    if (hit.test(l) && !/^ℹ (fail|cancelled) 0$/.test(l)) for (let k = Math.max(0, i - 1); k <= Math.min(lines.length - 1, i + 2); k += 1) keep.add(k);
+    // 통과 줄(✓ · ✔ · ok)은 시험 이름에 '실패' 같은 낱말이 있어도 뽑지 않는다
+    if (hit.test(l) && !/^\s*([✓✔]|ok\b)/.test(l) && !/^ℹ (fail|cancelled) 0$/.test(l)) for (let k = Math.max(0, i - 1); k <= Math.min(lines.length - 1, i + 2); k += 1) keep.add(k);
   });
   let picked = [...keep].sort((a, b) => a - b).map((i) => lines[i]).filter((l) => l.trim());
   if (picked.length === 0) picked = lines.filter((l) => l.trim()).slice(-8);
@@ -294,13 +302,22 @@ async function main() {
     console.error(String(e.message ?? e));
     process.exit(1);
   }
-  const steps = await planSteps(ports);
+  const planned = await planSteps(ports);
+  if (ONLY) {
+    const unknown = ONLY.filter((n) => !planned.some((st) => st.name === n));
+    if (unknown.length) {
+      console.error(`--only ${unknown.join(',')}: 이 방식에 없는 단계입니다(${planned.map((st) => st.name).join(', ')}).`);
+      process.exit(2);
+    }
+  }
+  // --only: 고른 단계만(고르지 않은 앞 단계를 기다리지 않음). 가짜 글 빌드를 쓰는 단계가 있으면 되돌림(always)은 남긴다
+  const steps = ONLY ? planned.filter((st) => ONLY.includes(st.name) || (st.always && planned.some((p) => ONLY.includes(p.name) && p.needs === 'build-fake'))) : planned;
   if (SIMULATE && !steps.some((s) => s.name === SIMULATE)) {
     console.error(`--simulate-fail ${SIMULATE}: 이 방식에 없는 단계입니다(${steps.map((s) => s.name).join(', ')}).`);
     process.exit(2);
   }
   console.log(
-    `ci:local ${MODE}${LIVE ? ' + live' : ''} · ${commit.slice(0, 7)}${dirtyFiles.length ? ` (수정 ${dirtyFiles.length}개)` : ''} · 포트 ${ports.VERIFY_PORT}~${ports.FORMS_PORT}, 가짜 DB ${ports.FAKE_SUPABASE_PORT} · 로그 ${path.relative(ROOT, LOG_DIR).split(path.sep).join('/')}/`,
+    `ci:local ${MODE}${LIVE ? ' + live' : ''}${ONLY ? ` (only ${ONLY.join(',')})` : ''} · ${commit.slice(0, 7)}${dirtyFiles.length ? ` (수정 ${dirtyFiles.length}개)` : ''} · 포트 ${ports.VERIFY_PORT}~${ports.FORMS_PORT}, 가짜 DB ${ports.FAKE_SUPABASE_PORT} · 로그 ${path.relative(ROOT, LOG_DIR).split(path.sep).join('/')}/`,
   );
 
   /** @type {{ name: string, label: string, status: 'pass' | 'fail' | 'skip', count: string, seconds: number, log: string | null, note?: string }[]} */
@@ -308,7 +325,7 @@ async function main() {
   const statusOf = (name) => results.find((r) => r.name === name)?.status;
   for (const step of steps) {
     const rel = path.relative(ROOT, path.join(LOG_DIR, `${step.name}.log`)).split(path.sep).join('/');
-    if (!step.always && (interrupted || (step.needs && statusOf(step.needs) !== 'pass'))) {
+    if (!step.always && (interrupted || (step.needs && steps.some((st) => st.name === step.needs) && statusOf(step.needs) !== 'pass'))) {
       const note = interrupted ? '중단됨' : `${step.needs} 실패`;
       results.push({ name: step.name, label: step.label, status: 'skip', count: '', seconds: 0, log: null, note });
       console.log(`- ${step.name}  건너뜀(${note})`);
@@ -347,6 +364,7 @@ async function main() {
     mode: MODE,
     live: LIVE,
     simulateFail: SIMULATE,
+    only: ONLY,
     ok,
     verdict,
     commit,
