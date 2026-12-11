@@ -1,13 +1,16 @@
 ---
 /**
- * 통합 메인 합격 실적 숫자판(어두운 칸, docs/04 2절 · 9단계 ②). 원장님 결정 2026-12-08:
- * - 영재학교 · 과학고 두 칸만(hubBoardCells — 통합 역대 누적, 여러 센터에 보이는 줄도 한 번만 센다).
- * - 표가 없거나(운영 DB 적용 전) 읽지 못했거나 두 칸 모두 0 이면 "준비 중입니다"(RESULTS_PREPARING).
+ * 통합 메인 합격 실적 숫자판(어두운 칸, docs/04 2절 · 9단계 ②).
+ * - /results/ 맨 위와 같은 다섯 구분(영재학교 · 과학고 · 자사고·외고·국제고 · 영재교육원 · 경시대회), 수가 0 인 구분은 칸을 그리지 않는다
+ *   (소유자 요청 2026-12-11. 그 전 2026-12-08 결정은 영재학교 · 과학고 두 칸). 숫자는 통합 역대 누적(hubBoardCells — 여러 센터에 보이는 줄도 한 번만).
+ * - 표가 없거나(운영 DB 적용 전) 읽지 못했거나 모든 구분이 0 이면 "준비 중입니다"(RESULTS_PREPARING).
  * - 학년도 보기 버튼은 통합 메인에 없다(역대 누적만). 전체 목록은 /results/.
- * 빌드 때 합계를 그리고(results-build.ts), 브라우저는 칸이 화면에 가까워지면 합계 보기를 다시 읽어 바뀐 숫자만 고친다.
+ * 빌드 때 칸을 그리고(results-build.ts → hub-board.ts), 브라우저는 칸이 화면에 가까워지면 합계 보기를 다시 읽어 칸 구성이나 숫자가
+ * 바뀌었을 때만 같은 함수(hubBoardHtml)로 칸을 다시 그린다(새로 0 이 아닌 구분이 생기면 칸이 생긴다).
  * 숫자 아래 각주는 넣지 않는다(소유자 결정 2026-12-08, docs/11 4절). "역대 누적" 표시는 그대로.
  */
-import { RESULTS_PREPARING, hubBoardCells, type BoardCell, type ResultTotal, type ResultsLoad } from '../../lib/results';
+import { RESULTS_PREPARING, boardFitStyle, type ResultTotal, type ResultsLoad } from '../../lib/results';
+import { hubBoard, hubBoardHtml } from './hub-board';
 
 interface Props {
   centerCount: number;
@@ -15,8 +18,8 @@ interface Props {
 }
 
 const { centerCount, initial } = Astro.props;
-const cells: BoardCell[] = initial.ok ? hubBoardCells(initial.data) : [];
-const ready = cells.some((c) => c.n > 0);
+const cells = initial.ok ? hubBoard(initial.data) : [];
+const ready = cells.length > 0;
 ---
 
 <section id="results" class="board" aria-labelledby="results-title" data-hub-results>
@@ -26,21 +29,7 @@ const ready = cells.some((c) => c.n > 0);
       <p class="board__scope">{centerCount}개 센터 · 역대 누적</p>
     </div>
 
-    <dl class="board__stats" data-stats data-motion="stat-count" hidden={!ready}>
-      {
-        (ready ? cells : hubBoardCells([])).map((c) => (
-          <div class="board__stat" data-cat={c.category}>
-            <dt class="board__cat">{c.label}</dt>
-            <dd class="board__val">
-              <span class="board__num" data-num>
-                {c.n}
-              </span>
-              <span class="board__unit">{c.unit}</span>
-            </dd>
-          </div>
-        ))
-      }
-    </dl>
+    <dl class="board__stats" data-stats data-motion="stat-count" hidden={!ready} style={boardFitStyle(cells.map((c) => c.n))} set:html={hubBoardHtml(cells)} />
     <p class="board__empty" data-empty hidden={ready}>{RESULTS_PREPARING}</p>
 
     <a class="board__more" href="/results/">
@@ -50,9 +39,10 @@ const ready = cells.some((c) => c.n > 0);
 </section>
 
 <script>
-  import { hubBoardCells, readResultTotals, SCOPE_ALL } from '../../lib/results';
+  import { boardFitStyle, readResultTotals, SCOPE_ALL } from '../../lib/results';
   import { lazySupabase } from '../../lib/lazy-data';
   import { whenNear } from './hub-data';
+  import { hubBoard, hubBoardHtml, hubBoardKey } from './hub-board';
 
   const root = document.querySelector<HTMLElement>('[data-hub-results]');
   if (root) {
@@ -61,14 +51,18 @@ const ready = cells.some((c) => c.n > 0);
         const read = await readResultTotals(await lazySupabase(), SCOPE_ALL);
         // 읽지 못하면 빌드 때 그린 그대로 둔다(회선 끊김에 숫자가 "준비 중"으로 바뀌지 않게).
         if (!read.ok) return;
-        const cells = hubBoardCells(read.data);
-        const ready = cells.some((c) => c.n > 0);
-        for (const c of cells) {
-          const num = root.querySelector<HTMLElement>(`[data-cat="${c.category}"] [data-num]`);
-          if (num && num.textContent?.trim() !== String(c.n)) num.textContent = String(c.n);
+        const cells = hubBoard(read.data);
+        const stats = root.querySelector<HTMLElement>('[data-stats]')!;
+        const shown = [...stats.querySelectorAll<HTMLElement>('[data-cat]')]
+          .map((el) => `${el.dataset.cat}=${el.querySelector('[data-num]')?.textContent?.trim() ?? ''}`)
+          .join(',');
+        // 칸 구성 · 숫자가 같으면 그대로 둔다(숫자 세는 움직임이 끊기지 않게)
+        if (shown !== hubBoardKey(cells)) {
+          stats.innerHTML = hubBoardHtml(cells);
+          stats.setAttribute('style', boardFitStyle(cells.map((c) => c.n)));
         }
-        root.querySelector<HTMLElement>('[data-stats]')!.hidden = !ready;
-        root.querySelector<HTMLElement>('[data-empty]')!.hidden = ready;
+        stats.hidden = cells.length === 0;
+        root.querySelector<HTMLElement>('[data-empty]')!.hidden = cells.length > 0;
       })();
     });
   }
@@ -98,46 +92,120 @@ const ready = cells.some((c) => c.n > 0);
     color: var(--c-on-dark-muted);
   }
 
+  /* 칸 배치(휴대폰): /results/ 큰 합계와 같은 규칙 — 6칸 격자, 5칸 = 위 3 · 아래 2, 4칸 = 2 · 2, 3칸 = 한 줄 3, 2칸 = 한 줄 2, 1칸 = 통째.
+     칸 수 규칙(:nth-last-child)은 변수만 정하고 grid-column · 왼쪽 선 · 숫자 크기를 쓰는 규칙은 .board__stat 하나뿐이다.
+     768px 이상은 같은 선택자가 grid-column: auto 로 덮어(grid-auto-flow: column) 휴대폰 배치가 넓은 화면에 새지 않는다.
+     칸은 dl 안에 set:html 로 들어가므로(브라우저도 다시 그림) :global 로 맞춘다. */
   .board__stats {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    container-type: inline-size;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     border-top: 1px solid var(--c-on-dark-line);
   }
 
-  .board__stat {
+  .board__stats :global(.board__stat) {
     display: flex;
     flex-direction: column-reverse;
     justify-content: flex-end;
+    grid-column: span var(--board-span, 2);
     gap: 6px;
-    padding: 24px 12px 24px 0;
+    --fit-max: var(--board-num, 40px);
+    --fit-u: var(--board-unit, 18px);
+    --fit-pr: 8px;
+    --fit-pl: 12px;
+    --fit-k: var(--fit-km, 3);
+
+    min-width: 0;
+    padding: 24px 8px 24px var(--board-pad, 12px);
     border-bottom: 1px solid var(--c-on-dark-line);
+    border-left: var(--board-line, 1px) solid var(--c-on-dark-line);
   }
 
-  .board__stat + .board__stat {
-    padding-left: 16px;
-    border-left: 1px solid var(--c-on-dark-line);
+  /* 줄 첫 칸: 왼쪽 선 · 여백 없음 */
+  .board__stats :global(.board__stat:first-child),
+  .board__stats :global(.board__stat:first-child:nth-last-child(4) ~ .board__stat:nth-child(3)),
+  .board__stats :global(.board__stat:first-child:nth-last-child(5) ~ .board__stat:nth-child(4)) {
+    --board-pad: 0px;
+    --board-line: 0px;
   }
 
-  .board__cat {
+  .board__stats :global(.board__stat:only-child) {
+    --board-span: 6;
+    --fit-km: 1;
+  }
+
+  /* 한 줄에 두 칸인 판(2칸 · 4칸): 숫자 크기 계산의 한 줄 칸 수 */
+  .board__stats :global(.board__stat:first-child:nth-last-child(2)),
+  .board__stats :global(.board__stat:first-child:nth-last-child(2) ~ .board__stat),
+  .board__stats :global(.board__stat:first-child:nth-last-child(4)),
+  .board__stats :global(.board__stat:first-child:nth-last-child(4) ~ .board__stat) {
+    --fit-km: 2;
+  }
+
+  /* 한 줄 두 칸(2칸 · 4칸 · 5칸의 아랫줄)은 넓다 */
+  .board__stats :global(.board__stat:first-child:nth-last-child(2)),
+  .board__stats :global(.board__stat:first-child:nth-last-child(2) ~ .board__stat),
+  .board__stats :global(.board__stat:first-child:nth-last-child(4)),
+  .board__stats :global(.board__stat:first-child:nth-last-child(4) ~ .board__stat),
+  .board__stats :global(.board__stat:first-child:nth-last-child(5) ~ .board__stat:nth-child(n + 4)) {
+    --board-span: 3;
+  }
+
+  /* 한 줄 세 칸이 있는 판(3칸 · 5칸)은 모든 칸의 숫자를 한 크기로 줄인다(네 자리도 칸 안에) */
+  .board__stats :global(.board__stat:first-child:nth-last-child(3)),
+  .board__stats :global(.board__stat:first-child:nth-last-child(3) ~ .board__stat),
+  .board__stats :global(.board__stat:first-child:nth-last-child(5)),
+  .board__stats :global(.board__stat:first-child:nth-last-child(5) ~ .board__stat) {
+    --board-num: 28px;
+    --board-unit: 15px;
+  }
+
+  .board__stats :global(.board__cat) {
     font-size: 15px;
+    line-height: 1.3;
     color: var(--c-on-dark-muted);
+    white-space: nowrap;
   }
 
-  .board__val {
+  /* 1024px 미만은 짧은 이름(보이는 쪽만 화면 읽기도 읽는다) */
+  .board__stats :global(.board__kl) {
+    display: none;
+  }
+
+  .board__stats :global(.board__val) {
     font-family: var(--f-display);
     font-weight: 700;
     line-height: 1.1;
     white-space: nowrap;
   }
 
-  .board__num {
-    font-size: 40px;
+  /* 숫자는 칸 폭에 맞춰 스스로 줄어든다(/results/ 큰 합계 · 센터 숫자판과 같은 규칙, docs/04 2절):
+     칸 폭 = 판 폭(100cqi, 판이 container) ÷ 한 줄 칸 수(--fit-k: 휴대폰은 칸 수 규칙, 넓은 화면은 칸 수 --fit-n)이고,
+     글자 크기 = (칸 폭 - 왼쪽 여백 · 선 - 단위 폭) ÷ 그 판에서 가장 넓은 숫자 글자 폭(--num-em-max, lib/results.ts boardFitStyle), 20px ~ --fit-max 사이.
+     그래서 한 판의 숫자는 모두 같은 크기로 줄어든다(오른쪽 여백까지 쓰고 칸 밖으로는 나가지 않음).
+     세 자리 이하는 늘 --fit-max(전과 같은 크기). 20px 로도 안 들어가는 값은 단위가 아랫줄로 내려간다.
+     숫자 칸 최소 폭 = 끝값 폭이라 숫자가 올라가는 동안(stat-count) 단위가 움직이지 않는다. */
+  /* 오른쪽 여백(--fit-pr)까지 쓸 수 있게 넓힌다(칸 밖으로는 나가지 않음) — 세 자리 이하는 전처럼 단위가 숫자 옆에 */
+  .board__stats :global(.board__fig) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    margin-right: calc(var(--fit-pr) * -1);
+  }
+
+  .board__stats :global(.board__num) {
+    min-width: calc(var(--num-em, 0) * 1em);
+    /* cqi 를 모르는 브라우저(iOS 15 Safari · 옛 WebView)는 아래 clamp 줄을 통째로 버리므로 원래 크기를 먼저 둔다 */
+    font-size: var(--fit-max);
+    /* 8px = 맞춤 여유 3px + 단위 오른쪽 숨 쉴 틈 5px(긴 숫자일 때 단위가 칸 금 · 판 끝에 붙지 않게, 실제 틈 약 7px) */
+    font-size: clamp(20px, calc((100cqi / var(--fit-k) - var(--fit-pl) - 1px - 0.87 * var(--fit-u) - 8px) / (var(--num-em-max, 2) + 0.05)), var(--fit-max));
+    letter-spacing: -0.02em;
     font-variant-numeric: tabular-nums;
   }
 
-  .board__unit {
+  .board__stats :global(.board__unit) {
     margin-left: 2px;
-    font-size: 18px;
+    font-size: var(--fit-u);
   }
 
   .board__empty {
@@ -162,26 +230,67 @@ const ready = cells.some((c) => c.n > 0);
     color: var(--c-accent-soft);
   }
 
+  /* 넓은 화면: 칸 수(1~5)와 상관없이 한 줄 · 같은 너비(빈 칸 없음) */
+  @media (min-width: 768px) {
+    .board__stats {
+      grid-template-columns: none;
+      grid-auto-columns: minmax(0, 1fr);
+      grid-auto-flow: column;
+    }
+
+    .board__stats :global(.board__stat) {
+      --fit-max: 34px;
+      --fit-u: 16px;
+      --fit-pr: 12px;
+      --fit-pl: 16px;
+      --fit-k: var(--fit-n, 5);
+
+      grid-column: auto;
+      padding: 28px 12px 28px 16px;
+      border-left: 1px solid var(--c-on-dark-line);
+    }
+
+    .board__stats :global(.board__stat:first-child) {
+      padding-left: 0;
+      border-left: 0;
+    }
+  }
+
   @media (min-width: 1024px) {
     .board__title {
       font-size: var(--fs-h2);
     }
 
-    .board__stat,
-    .board__stat + .board__stat {
-      padding: 32px 24px;
+    .board__stats :global(.board__stat) {
+      --fit-max: 44px;
+      --fit-u: 20px;
+      --fit-pr: 16px;
+      --fit-pl: 24px;
+
+      padding: 32px 16px 32px 24px;
     }
 
-    .board__stat:first-child {
+    .board__stats :global(.board__stat:first-child) {
       padding-left: 0;
     }
 
-    .board__num {
-      font-size: var(--fs-stat);
+    .board__stats :global(.board__cat) {
+      font-size: 16px;
     }
 
-    .board__unit {
-      font-size: 22px;
+    .board__stats :global(.board__kl) {
+      display: inline;
+    }
+
+    .board__stats :global(.board__ks) {
+      display: none;
+    }
+  }
+
+  @media (min-width: 1280px) {
+    .board__stats :global(.board__stat) {
+      --fit-max: var(--fs-stat);
+      --fit-u: 22px;
     }
   }
 </style>

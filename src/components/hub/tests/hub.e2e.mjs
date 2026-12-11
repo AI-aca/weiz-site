@@ -115,7 +115,7 @@ async function refreshed(page, table = 'result_settings') {
 /** 큰 합계: ['영재학교=6명', …] (긴 이름 · 짧은 이름이 함께 있는 구분은 짧은 이름) */
 const totals = (page) =>
   page.locator('[data-res-totals] > div').evaluateAll((els) =>
-    els.map((el) => `${(el.querySelector('.res-tot__ks') ?? el.querySelector('dt'))?.textContent}=${el.querySelector('dd')?.textContent}`),
+    els.map((el) => `${(el.querySelector('.res-tot__ks') ?? el.querySelector('dt'))?.textContent}=${el.querySelector('.res-tot__fig')?.textContent}`),
   );
 /** 구분 띠: ['영재학교 6명', …] */
 const bands = (page) => page.locator('.res-band').evaluateAll((els) => els.map((el) => [...el.children].map((c) => c.textContent).join(' ')));
@@ -302,14 +302,16 @@ test('합격 실적 센터(?center=songdo): 그 센터가 보일 센터에 든 �
   await b.context.close();
 });
 
-test('통합 메인 합격 실적: 영재학교 · 과학고 두 칸(통합 역대 누적, 한 줄 한 번) · 전체 보기 링크 · 다시 읽어 바뀐 숫자만 고침', async () => {
+test('통합 메인 합격 실적: 다섯 구분(0 인 구분 빼고, 통합 역대 누적 · 한 줄 한 번) · 전체 보기 링크 · 다시 읽어 바뀐 칸만 다시 그림', async () => {
   const html = await (await fetch(`${BASE}/`)).text();
   for (const name of REAL_NAMES) assert.ok(!html.includes(name), `실명 "${name}" 이 통합 메인 HTML 에 있음`);
-  const cells = (page) => page.locator('#results .board__stat').evaluateAll((els) => els.map((el) => `${el.querySelector('dt')?.textContent}=${el.querySelector('dd')?.textContent?.replace(/\s+/g, '')}`));
+  // 보이는 이름(휴대폰 짧은 이름 · 1024px 이상 긴 이름)=숫자단위
+  const cells = (page) => page.locator('#results .board__stat').evaluateAll((els) => els.map((el) => `${el.querySelector('dt')?.innerText}=${el.querySelector('.board__fig')?.innerText?.replace(/\s+/g, '')}`));
+  const ALL5 = { 360: ['영재학교=6명', '과학고=4명', '자사·외·국제고=2명', '영재교육원=3명', '경시대회=2건'], 1440: ['영재학교=6명', '과학고=4명', '자사고·외고·국제고=2명', '영재교육원=3명', '경시대회=2건'] };
   for (const width of [360, 1440]) {
     const { page, errors, context, log } = await open('/', width);
     await refreshed(page, 'result_entry_totals');
-    assert.deepEqual(await cells(page), ['영재학교=6명', '과학고=4명']);
+    assert.deepEqual(await cells(page), ALL5[width]);
     assert.equal(await page.locator('#results [data-empty]').isHidden(), true);
     assert.equal(await page.locator('#results .board__scope').textContent(), '5개 센터 · 역대 누적');
     assert.equal(await page.locator('#results a.board__more').getAttribute('href'), '/results/');
@@ -322,10 +324,11 @@ test('통합 메인 합격 실적: 영재학교 · 과학고 두 칸(통합 역�
   const changed = { ...DATA, result_entries: FAKE_RESULT_ENTRIES.filter((e) => e.category !== 'science_hs') };
   const a = await open('/', 390, { data: changed });
   await refreshed(a.page, 'result_entry_totals');
-  await a.page.waitForFunction(() => document.querySelector('#results [data-cat="science_hs"] [data-num]')?.textContent?.trim() === '0');
-  assert.deepEqual(await cells(a.page), ['영재학교=6명', '과학고=0명']);
+  // 0 이 된 구분(과학고)은 칸이 빠진다
+  await a.page.waitForFunction(() => document.querySelectorAll('#results .board__stat').length === 4);
+  assert.deepEqual(await cells(a.page), ['영재학교=6명', '자사·외·국제고=2명', '영재교육원=3명', '경시대회=2건']);
   await a.context.close();
-  // 다시 읽은 결과 두 칸 모두 0 이면 "준비 중입니다"
+  // 다시 읽은 결과 모든 구분이 0 이면 "준비 중입니다"
   const none = { ...DATA, result_entries: [] };
   const b = await open('/', 390, { data: none });
   await refreshed(b.page, 'result_entry_totals');
@@ -336,7 +339,7 @@ test('통합 메인 합격 실적: 영재학교 · 과학고 두 칸(통합 역�
   // 표가 없으면(읽기 실패) 빌드 때 숫자 유지
   const c = await open('/', 390, { data: withoutResultTables(DATA) });
   await refreshed(c.page, 'result_entry_totals');
-  assert.deepEqual(await cells(c.page), ['영재학교=6명', '과학고=4명']);
+  assert.deepEqual(await cells(c.page), ALL5[360]);
   await c.context.close();
 });
 

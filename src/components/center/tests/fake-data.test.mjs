@@ -54,7 +54,8 @@ const HIDDEN_MASKED = FAKE_RESULT_ENTRIES.filter((r) => !r.is_visible).map((r) =
 
 async function board(page) {
   return page.locator('#results .cres__cell').evaluateAll((cells) =>
-    cells.map((c) => [c.querySelector('dt')?.textContent?.trim(), c.querySelector('dd')?.textContent?.replace(/\s+/g, '')]),
+    // 구분 이름은 긴 이름으로 본다(1024px 미만 화면은 짧은 이름 .cres__ks 를 보인다)
+    cells.map((c) => [(c.querySelector('.cres__kl') ?? c.querySelector('dt'))?.textContent?.trim(), c.querySelector('.cres__fig')?.textContent?.replace(/\s+/g, '')]),
   );
 }
 
