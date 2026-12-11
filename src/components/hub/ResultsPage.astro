@@ -230,7 +230,9 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     outline-offset: 2px;
   }
 
-  /* 큰 합계: 휴대폰은 위 세 칸 · 아래 두 칸(구분이 적으면 남은 칸이 넓어진다) */
+  /* 큰 합계(휴대폰): 6칸 격자에 칸 수별 배치 — 5칸 = 위 3 · 아래 2, 4칸 = 2 · 2, 3칸 = 한 줄 3, 2칸 = 한 줄 2, 1칸 = 통째.
+     칸 수 규칙(:nth-last-child)은 변수(--tot-span 넓이, 줄 첫 칸은 --tot-pad · --tot-line 0)만 정하고, grid-column · 왼쪽 선을 쓰는 규칙은
+     .res-tot > div 하나뿐이다. 768px 이상은 같은 선택자가 grid-column: auto 로 덮어 휴대폰 배치가 넓은 화면에 새지 않는다. */
   .res :global(.res-tot) {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -240,30 +242,33 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
 
   .res :global(.res-tot > div) {
     display: grid;
-    grid-column: span 2;
+    grid-column: span var(--tot-span, 2);
     align-content: start;
     gap: 6px;
     min-width: 0;
-    padding: 14px 0;
+    padding: 14px 0 14px var(--tot-pad, 12px);
     border-bottom: 1px solid var(--c-line);
+    border-left: var(--tot-line, 1px) solid var(--c-line);
   }
 
-  .res :global(.res-tot > div:nth-child(n + 4)),
-  .res :global(.res-tot > div:nth-child(2):last-child),
-  .res :global(.res-tot > div:first-child:nth-last-child(2)) {
-    grid-column: span 3;
+  /* 줄 첫 칸: 왼쪽 선 · 여백 없음(1칸 · 2칸 · 3칸은 첫 칸, 4칸은 3번째, 5칸은 4번째도) */
+  .res :global(.res-tot > div:first-child),
+  .res :global(.res-tot > div:first-child:nth-last-child(4) ~ div:nth-child(3)),
+  .res :global(.res-tot > div:first-child:nth-last-child(5) ~ div:nth-child(4)) {
+    --tot-pad: 0px;
+    --tot-line: 0px;
   }
 
-  .res :global(.res-tot > div:only-child),
-  .res :global(.res-tot > div:nth-child(4):last-child) {
-    grid-column: 1 / -1;
+  .res :global(.res-tot > div:only-child) {
+    --tot-span: 6;
   }
 
-  .res :global(.res-tot > div:nth-child(2)),
-  .res :global(.res-tot > div:nth-child(3)),
-  .res :global(.res-tot > div:nth-child(5)) {
-    padding-left: 12px;
-    border-left: 1px solid var(--c-line);
+  .res :global(.res-tot > div:first-child:nth-last-child(2)),
+  .res :global(.res-tot > div:first-child:nth-last-child(2) ~ div),
+  .res :global(.res-tot > div:first-child:nth-last-child(4)),
+  .res :global(.res-tot > div:first-child:nth-last-child(4) ~ div),
+  .res :global(.res-tot > div:first-child:nth-last-child(5) ~ div:nth-child(n + 4)) {
+    --tot-span: 3;
   }
 
   .res :global(.res-tot dt) {
@@ -547,12 +552,14 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
       padding: 0 20px;
     }
 
+    /* 넓은 화면: 칸 수(1~5)와 상관없이 한 줄 · 같은 너비(빈 칸 없음) */
     .res :global(.res-tot) {
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: none;
+      grid-auto-columns: minmax(0, 1fr);
+      grid-auto-flow: column;
     }
 
-    .res :global(.res-tot > div),
-    .res :global(.res-tot > div:nth-child(n)) {
+    .res :global(.res-tot > div) {
       grid-column: auto;
       padding: 18px 16px;
       border-left: 1px solid var(--c-line);
