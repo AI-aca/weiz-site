@@ -1,9 +1,11 @@
 ---
 /**
  * 공지사항(#notice, 교차 바탕, 원장님 결정 2026-11-30): 이 센터 + 통합 공지 최근 3개(상단 고정 먼저).
+ * 카드(대표 이미지가 없으면 종류 · 제목 남색 칸, PostCard tile)로 보이고, 누르면 같은 화면 위 바로 보기 창(PostModal, 계획서 Ux8Kd3Rp6Tn2Wq5).
  * 빌드 때 읽은 글을 먼저 그리고, 화면에 가까워지면 최신을 다시 조회한다. 글이 0건이면 칸과 칩은 그대로 두고 '준비 중입니다'를 보인다(원장님 결정 2026-12-05).
  */
-import PostRow from '../posts/PostRow.astro';
+import PostCard from '../posts/PostCard.astro';
+import PostModal from '../posts/PostModal.astro';
 import type { Center } from '../../lib/centers';
 import { listPath, postHref } from '../../lib/posts';
 import { builtIds, builtList } from '../../lib/posts-build';
@@ -33,17 +35,18 @@ const builtSet = new Set(built);
       <h2 id="notice-title" class="h-section">공지사항</h2>
     </header>
     <p class="notice__empty" data-empty hidden={initial.length > 0}>준비 중입니다</p>
-    <ul class="notice__list" aria-label={`${center.name} 공지사항 최근 글`} data-list hidden={initial.length === 0}>
-      {initial.map((post) => <PostRow post={post} href={postHref(post, builtSet)} markHub />)}
+    <ul class="notice__list" aria-label={`${center.name} 공지사항 최근 글`} data-list data-post-modal hidden={initial.length === 0}>
+      {initial.map((post) => <PostCard post={post} href={postHref(post, builtSet)} tile markHub sizes="(min-width: 768px) 33vw, 90vw" />)}
     </ul>
     <a class="notice__more" href={listPath('notice', center.id)}>공지사항 전체 보기</a>
   </div>
-  <template data-tpl="row"><PostRow /></template>
+  <template data-tpl="card"><PostCard tile /></template>
 </section>
+<PostModal />
 
 <script>
   import { fetchPostPage } from '../../lib/posts-data';
-  import { fillRow, readBuilt } from '../posts/client';
+  import { fillCard, readBuilt } from '../posts/client';
   import { showEmpty, whenNear } from './lib/dom';
 
   for (const root of document.querySelectorAll<HTMLElement>('[data-center-notices]')) {
@@ -54,7 +57,7 @@ const builtSet = new Set(built);
     const refresh = async () => {
       const loaded = await fetchPostPage({ type: 'notice', centerId, withHub: true }, 0, limit);
       if (!loaded.ok) return; // 조회를 못 하면 빌드 때 그린 대로 둔다(0건이었으면 '준비 중입니다' 그대로).
-      list.replaceChildren(...loaded.data.rows.map((post) => fillRow(root, post, built, true)));
+      list.replaceChildren(...loaded.data.rows.map((post) => fillCard(root, post, built, false, true)));
       showEmpty(root, loaded.data.rows.length === 0);
     };
     whenNear(root, () => void refresh());
@@ -62,7 +65,7 @@ const builtSet = new Set(built);
 </script>
 
 <style>
-  /* 확정 톤 시안 G: 옅은 남회색 구역, 공지 목록은 흰 둥근 상자 안의 줄, "전체 보기"는 보조 알약 */
+  /* 확정 톤 시안 G: 옅은 남회색 구역, 공지는 흰 카드(PostCard), "전체 보기"는 보조 알약 */
   .notice {
     background: var(--c-bg-alt);
   }
@@ -78,15 +81,13 @@ const builtSet = new Set(built);
   }
 
   .notice__list {
-    padding: 0 18px;
-    border: 1px solid var(--c-line);
-    border-radius: var(--radius);
-    background: var(--c-surface);
+    display: grid;
+    gap: 16px;
     list-style: none;
   }
 
-  .notice__list > :global(li:last-child > *) {
-    border-bottom: 0;
+  .notice__list[hidden] {
+    display: none;
   }
 
   /* 글 0건: 목록 자리에 한 줄(글 목록 페이지의 빈 상태와 같은 모양) */
@@ -114,6 +115,12 @@ const builtSet = new Set(built);
     font-size: 15px;
     font-weight: 700;
     text-decoration: none;
+  }
+
+  @media (min-width: 768px) {
+    .notice__list {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
   }
 
   @media (min-width: 1024px) {

@@ -4,9 +4,10 @@
  * - 빌드 때 읽은 글(최대 20개)을 먼저 그린다(검색 노출). 브라우저에서 최신을 다시 조회해 바꾼다.
  * - 분류로 거르기: ?category=분류 (센터 이야기·입시정보). 최신순(상단 고정 먼저), 20개씩 '더 보기'(무한 스크롤 금지).
  * - 빌드 뒤 발행돼 정적 페이지가 없는 글은 대체 주소(…/view/?no=)로 연결한다.
+ * - 모든 목록이 카드다(공지사항도 카드, 계획서 Ux8Kd3Rp6Tn2Wq5 묶음 1). 카드를 누르면 같은 화면 위 바로 보기 창(PostModal.astro).
  */
 import PostCard from './PostCard.astro';
-import PostRow from './PostRow.astro';
+import PostModal from './PostModal.astro';
 import { listPath, postHref, type PostSummary } from '../../lib/posts';
 import type { Scope } from '../../lib/posts-data';
 import { PAGE_SIZE } from './page-size';
@@ -17,13 +18,14 @@ interface Props {
   initial: readonly PostSummary[];
   /** 정적 페이지가 있는 글 번호 전체 */
   built: readonly number[];
-  layout: 'cards' | 'rows';
+  /** 대표 이미지가 없는 글을 종류 · 제목 남색 칸으로(공지사항). 아니면 기본 정물 */
+  tile?: boolean;
   label: string;
   categories?: readonly string[];
   emptyText: string;
 }
 
-const { scope, initial, built, layout, label, categories = [], emptyText } = Astro.props;
+const { scope, initial, built, tile = false, label, categories = [], emptyText } = Astro.props;
 const builtSet = new Set(built);
 const first = initial.slice(0, PAGE_SIZE);
 const base = listPath(scope.type, scope.centerId);
@@ -35,7 +37,7 @@ const markHub = Boolean(scope.withHub);
   data-post-list
   data-scope={JSON.stringify(scope)}
   data-built={JSON.stringify(built)}
-  data-layout={layout}
+  data-post-modal
   data-categories={JSON.stringify(categories)}
   data-empty={emptyText}
 >
@@ -59,27 +61,19 @@ const markHub = Boolean(scope.withHub);
       </nav>
     )
   }
-  <ul class:list={['plist__list', `plist__list--${layout}`]} aria-label={label} data-list>
-    {
-      first.map((post, i) =>
-        layout === 'cards' ? (
-          <PostCard post={post} href={postHref(post, builtSet)} eager={i === 0} />
-        ) : (
-          <PostRow post={post} href={postHref(post, builtSet)} markHub={markHub} />
-        ),
-      )
-    }
+  <ul class="plist__list" aria-label={label} data-list>
+    {first.map((post, i) => <PostCard post={post} href={postHref(post, builtSet)} eager={i === 0} tile={tile} markHub={markHub} />)}
   </ul>
   <p class="plist__status" role="status" data-status hidden={first.length > 0}>{first.length > 0 ? '' : emptyText}</p>
   <button class="plist__more" type="button" data-more hidden={initial.length <= PAGE_SIZE}>더 보기</button>
-  <template data-tpl="card"><PostCard /></template>
-  <template data-tpl="row"><PostRow /></template>
+  <template data-tpl="card"><PostCard tile={tile} /></template>
 </div>
+<PostModal />
 
 <script>
   import { afterFirstScreen } from '../../lib/lazy-data';
   import { fetchPostPage, type Scope } from '../../lib/posts-data';
-  import { fillCard, fillRow, readBuilt } from './client';
+  import { fillCard, readBuilt } from './client';
   import { PAGE_SIZE } from './page-size';
 
   /** 목록 항목의 보이는 내용: 링크 주소 · 글자 · 보이는 그림 주소 */
@@ -93,7 +87,6 @@ const markHub = Boolean(scope.withHub);
   for (const root of document.querySelectorAll<HTMLElement>('[data-post-list]')) {
     const scope = JSON.parse(root.dataset.scope ?? '{}') as Scope;
     const built = readBuilt(root);
-    const cards = root.dataset.layout === 'cards';
     const categories = JSON.parse(root.dataset.categories ?? '[]') as string[];
     const list = root.querySelector<HTMLElement>('[data-list]')!;
     const status = root.querySelector<HTMLElement>('[data-status]')!;
@@ -122,9 +115,7 @@ const markHub = Boolean(scope.withHub);
     // 분류를 골랐으면 최신 조회를 기다리지 않고 바로 거른다(첫 화면에 다른 분류 글이 보였다 바뀌지 않게).
     keepCategory();
     const render = (rows: Parameters<typeof fillCard>[1][], first: boolean) =>
-      rows.map((post, i) =>
-        cards ? fillCard(root, post, built, first && i === 0) : fillRow(root, post, built, Boolean(scope.withHub)),
-      );
+      rows.map((post, i) => fillCard(root, post, built, first && i === 0, Boolean(scope.withHub)));
 
     let page = 0;
     const load = async (reset: boolean) => {
@@ -205,24 +196,9 @@ const markHub = Boolean(scope.withHub);
   }
 
   .plist__list {
-    list-style: none;
-  }
-
-  /* 줄 목록: 흰 둥근 상자 안의 줄 */
-  .plist__list--rows:not(:empty) {
-    padding: 0 18px;
-    border: 1px solid var(--c-line);
-    border-radius: var(--radius);
-    background: var(--c-surface);
-  }
-
-  .plist__list--rows > :global(li:last-child > *) {
-    border-bottom: 0;
-  }
-
-  .plist__list--cards {
     display: grid;
     gap: 16px;
+    list-style: none;
   }
 
   .plist__status {
@@ -255,7 +231,7 @@ const markHub = Boolean(scope.withHub);
   }
 
   @media (min-width: 768px) {
-    .plist__list--cards {
+    .plist__list {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
@@ -271,7 +247,7 @@ const markHub = Boolean(scope.withHub);
       padding-bottom: var(--section-y);
     }
 
-    .plist__list--cards {
+    .plist__list {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }

@@ -1,12 +1,16 @@
 ---
 /**
- * 글 카드(센터 이야기·입시정보): 대표 이미지 · 분류 · 제목 · 요약 · 날짜. 카드 전체가 글 링크.
+ * 글 카드(센터 이야기 · 입시정보 · 공지사항): 대표 이미지 · 종류 · 제목 · 요약 · 날짜. 카드 전체가 글 링크.
  * post 를 주면 빌드 때 채워 그리고, 없으면 브라우저가 복제해 채우는 빈 틀(<template> 안에서 쓴다, client.ts fillCard).
- * 대표 이미지가 없으면 분류별 기본 정물(src/data/visuals.json postDefaults, 장식)을 보여 준다.
- * 정물은 글 내용(학생·수업)을 나타내지 않으므로 alt 는 빈 값이다.
+ * - 대표 이미지가 없으면: 보통 카드는 분류별 기본 정물(src/data/visuals.json postDefaults, 장식),
+ *   tile 카드(공지사항)는 종류 · 제목을 넣은 남색 칸(계획서 Ux8Kd3Rp6Tn2Wq5 묶음 1 — 빈 칸 없음).
+ *   둘 다 장식이라 alt 는 빈 값 · 남색 칸은 화면 읽기 도구에 숨긴다(같은 글자가 아래 제목에 있다).
+ * - 종류 표시: 분류, 없으면 틀 이름(posts.ts cardLabel). 공지사항은 고정 · 통합 표시(markHub)도 붙인다.
+ * - 카드를 누르면 같은 화면 위 바로 보기 창으로 연다(PostModal.astro). 스크립트가 없으면 링크 그대로 글 화면으로 간다.
  */
-import { formatPostDate, type PostSummary } from '../../lib/posts';
+import { cardLabel, formatPostDate, type PostSummary } from '../../lib/posts';
 import { imageSet, postDefaultImage } from '../../lib/images';
+import { cardFlags } from './meta';
 
 interface Props {
   post?: PostSummary;
@@ -15,17 +19,30 @@ interface Props {
   sizes?: string;
   /** 첫 화면에 걸리는 카드(목록 첫 카드): lazy 대신 바로 받는다(LCP) */
   eager?: boolean;
+  /** 대표 이미지가 없으면 기본 정물 대신 종류 · 제목 남색 칸(공지사항) */
+  tile?: boolean;
+  /** 센터 공지 목록에서 통합 공지에 "통합" 표시 */
+  markHub?: boolean;
 }
 
-const { post, href, sizes = '(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 85vw', eager = false } = Astro.props;
+const {
+  post,
+  href,
+  sizes = '(min-width: 1024px) 33vw, (min-width: 768px) 50vw, 85vw',
+  eager = false,
+  tile = false,
+  markHub = false,
+} = Astro.props;
 const cover = post?.cover_url ?? null;
+const label = post ? cardLabel(post) : null;
+const flags = post ? cardFlags(post, markHub) : '';
 // 감춘 그림은 받지 않도록, 바로 받기는 실제로 보이는 쪽(대표 이미지 또는 기본 정물)에만 준다.
 const coverLoading = eager && cover ? 'eager' : 'lazy';
 const fallbackLoading = eager && !cover ? 'eager' : 'lazy';
-const fallback = imageSet(postDefaultImage(post ?? { type: 'story', category: null }));
+const fallback = tile ? null : imageSet(postDefaultImage(post ?? { type: 'story', category: null }));
 ---
 
-<li class="pcard">
+<li class:list={['pcard', tile && 'pcard--tile']}>
   <a class="pcard__link" href={href ?? '#main'} data-slot="link">
     <span class="pcard__media">
       <img
@@ -38,24 +55,34 @@ const fallback = imageSet(postDefaultImage(post ?? { type: 'story', category: nu
         data-slot="cover"
         hidden={!cover}
       />
-      <picture data-slot="fallback" hidden={Boolean(cover)}>
-        <source type="image/avif" srcset={fallback.avif} sizes={sizes} data-slot="fallback-avif" />
-        <img
-          src={fallback.src}
-          srcset={fallback.webp}
-          sizes={sizes}
-          alt=""
-          width={fallback.width}
-          height={fallback.height}
-          loading={fallbackLoading}
-          decoding="async"
-          data-slot="fallback-img"
-        />
-      </picture>
+      {
+        fallback ? (
+          <picture data-slot="fallback" hidden={Boolean(cover)}>
+            <source type="image/avif" srcset={fallback.avif} sizes={sizes} data-slot="fallback-avif" />
+            <img
+              src={fallback.src}
+              srcset={fallback.webp}
+              sizes={sizes}
+              alt=""
+              width={fallback.width}
+              height={fallback.height}
+              loading={fallbackLoading}
+              decoding="async"
+              data-slot="fallback-img"
+            />
+          </picture>
+        ) : (
+          <span class="pcard__tile" data-slot="tile" aria-hidden="true" hidden={Boolean(cover)}>
+            <span class="pcard__tile-kind" data-slot="tile-kind">{label ?? '공지사항'}</span>
+            <span class="pcard__tile-title" data-slot="tile-title">{post?.title}</span>
+          </span>
+        )
+      }
     </span>
     <span class="pcard__text">
       <span class="pcard__meta">
-        <span class="pcard__category" data-slot="category" hidden={!post?.category}>{post?.category}</span>
+        <span class="pcard__category" data-slot="category" hidden={!label}>{label}</span>
+        <span class="pcard__flags" data-slot="flags" hidden={!flags}>{flags}</span>
         <time datetime={post?.published_at ?? undefined} data-slot="date">{formatPostDate(post?.published_at)}</time>
       </span>
       <span class="pcard__title" data-slot="title">{post?.title}</span>
@@ -107,6 +134,54 @@ const fallback = imageSet(postDefaultImage(post ?? { type: 'story', category: nu
     transform: scale(1.03);
   }
 
+  /* 공지사항 카드: 글이 중심이라 그림 칸을 낮게(2:1) */
+  .pcard--tile .pcard__media {
+    aspect-ratio: 2 / 1;
+  }
+
+  /* 대표 이미지가 없는 공지: 종류 · 제목을 넣은 남색 칸(확정 톤의 남색 칸 + 골드 강조 글자) */
+  .pcard__tile {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 6px;
+    height: 100%;
+    padding: 18px 20px;
+    background: var(--c-navy-cell);
+    color: var(--c-on-dark);
+  }
+
+  .pcard__tile[hidden] {
+    display: none;
+  }
+
+  /* 남색 칸이 보이면 같은 글자(제목 · 종류)를 아래에 다시 보이지 않는다 — 화면 읽기 도구는 아래 글자를 읽는다(칸은 aria-hidden) */
+  .pcard__link:has(.pcard__tile:not([hidden])) :is(.pcard__title, .pcard__category) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .pcard__tile-kind {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--c-accent-soft);
+  }
+
+  .pcard__tile-title {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 18px;
+    font-weight: 500;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
   .pcard__text {
     display: flex;
     flex-direction: column;
@@ -131,6 +206,11 @@ const fallback = imageSet(postDefaultImage(post ?? { type: 'story', category: nu
     color: var(--c-ink);
   }
 
+  .pcard__flags {
+    font-weight: 700;
+    color: var(--c-accent);
+  }
+
   /* 제목은 관리자가 쓰는 글자라 제목 글꼴(Pretendard Bold) 조각을 새로 받지 않도록 본문 글꼴(500)로 쓴다(docs/09 글꼴 용량). */
   .pcard__title {
     font-size: 17px;
@@ -149,7 +229,9 @@ const fallback = imageSet(postDefaultImage(post ?? { type: 'story', category: nu
     -webkit-line-clamp: 2;
   }
 
-  .pcard__summary[hidden] {
+  .pcard__summary[hidden],
+  .pcard__category[hidden],
+  .pcard__flags[hidden] {
     display: none;
   }
 

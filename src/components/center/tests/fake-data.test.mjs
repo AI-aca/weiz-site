@@ -201,7 +201,7 @@ test('송도 메인: 실적·로드맵 탭·센터 이야기(최신 조회)·공
     assert.equal(await page.locator('#stories a[data-slot="link"]').first().getAttribute('href'), '/songdo/stories/101/');
     assert.equal(await page.locator('#stories a[data-slot="link"]').nth(1).getAttribute('href'), '/songdo/stories/view/?no=108');
 
-    const rows = await page.locator('#notice .prow').allTextContents();
+    const rows = await page.locator('#notice [data-list] > li.pcard').allTextContents();
     assert.equal(rows.length, 3);
     assert.ok(rows.some((t) => t.includes('통합') && t.includes('[가짜] 통합 공지')), '통합 공지가 "통합" 표시와 함께 보여야 함');
     assert.match(rows[0], /고정/);
