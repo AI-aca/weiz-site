@@ -6,6 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 // AI 문장 만들기 호출부 시험도 이 단위 시험에서 함께 돈다(CI 단위 시험 목록에 이 파일이 있다)
 import './ai-write.test.ts';
+// 메모 규칙 읽기 시험도 함께 돈다(입력 쉽게 W-A)
+import './memo-parse.test.ts';
 import { insertLine, insertLink, normalizeUrl, placedRefs, remapImageRefs, toggleBold, toggleLines } from '../editor/format.ts';
 import { draftKey, shouldOffer, stableJson, type Draft } from '../editor/draft.ts';
 import { classData, classesFrom, emptyClass, moveClass } from '../editor/classes.ts';
