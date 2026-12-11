@@ -28,6 +28,7 @@ import {
   readAiOutput,
   readResponse,
   runIdsText,
+  savedDraft,
   savedHits,
   setAnswer,
   sourcesRow,
@@ -538,6 +539,36 @@ test('5차: savedHits 는 걸린 자리뿐 아니라 같은 문장의 호칭 없
   const text = JSON.stringify(saved);
   assert.ok(!/노\s*가\s*비/.test(text), text);
   assert.ok(text.includes('[이름]'), text);
+});
+
+// ── PR #89 6차 채점(gemini-review-6.md) 새 문제 5-2 ──
+
+test('6차 새 문제 5-2: 걸린 초안을 [직접 고쳐 쓰기]로 넣을 때 기록(post_sources.ai_output · 보관본 v.ai)의 제목 · 요약 · 본문에 이름 글자가 남지 않는다("이름입니다" 답 · 확실 이름)', () => {
+  // (1) 막음(토요일) + 의심 "가짜빈"에 "이름입니다" 답 → 걸린 초안. 기록에는 가짜빈 0글자
+  const body = '토요일 수업에 담임 가짜빈이 안내를 돕습니다.';
+  const answers = setAnswer(noAnswers(), '가짜빈', 'yes');
+  const r = readResponse({ ok: false, reason: 'rejected', run_id: 7, draft: { title: OK.title, summary: OK.summary, body }, hits: [{ rule: 'day_time', field: 'body', sentence: body, match: '토요일', why: 'x', level: 'block' }], warns: [{ rule: 'person_name_suspect', field: 'body', sentence: body, match: '가짜빈', why: 'x', level: 'warn' }], tries_left: 1 }, 200, [], answers);
+  assert.equal(r.kind, 'rejected');
+  if (r.kind !== 'rejected') return;
+  const rec = savedDraft(r.draft, r.hits, answers.names);
+  const used: AiUsed = { run_id: 7, run_ids: [7], ...rec, passed: false, hits: savedHits(r.hits, answers.names) };
+  const row = JSON.stringify(sourcesRow(5, askReq(answers).request, used));
+  assert.ok(!row.includes('가짜빈'), row);
+  assert.equal(rec.body, '토요일 수업에 담임 [이름]이 안내를 돕습니다.');
+  // 칸에 넣은 글(draft)이 그대로면 남음 검사는 그대로 막는다
+  assert.ok(leftoverHits(used, { title: OK.title, summary: OK.summary, body }).length > 0);
+  // (2) 확실 이름(이름 + 호칭)은 답이 없어도 가린다 — 걸린 글자와 이름 몸 모두, 띄어 쓴 꼴도
+  const body2 = '김가짜 학생이 발표합니다. 김 가짜의 풀이를 봅니다.';
+  const r2 = readResponse({ ...OK, body: body2 });
+  assert.equal(r2.kind, 'rejected');
+  if (r2.kind !== 'rejected') return;
+  const rec2 = savedDraft(r2.draft, r2.hits);
+  assert.ok(!/김\s?가\s?짜/.test(JSON.stringify(rec2)), JSON.stringify(rec2));
+  // 걸린 곳에 없는 "이름입니다" 답 낱말도 기록에서 가린다(다른 칸 · 걸린 곳 밖 자리)
+  assert.deepEqual(savedDraft({ title: '가짜빈 안내', summary: '', body: '가 짜빈이 돕습니다.' }, [], ['가짜빈']), { title: '[이름] 안내', summary: '', body: '[이름]이 돕습니다.' });
+  assert.equal(savedHits([{ rule: 'day_time', field: 'body', sentence: '토요일 가짜빈 수업', match: '토요일', why: 'x', level: 'block' }], ['가짜빈'])[0].sentence, '토요일 [이름] 수업');
+  // (3) 통과한 초안 · 이름 없는 초안은 바꾸지 않는다
+  assert.deepEqual(savedDraft({ title: 't', summary: 's', body: '토요일 수업' }, []), { title: 't', summary: 's', body: '토요일 수업' });
 });
 
 test('5차: 물음 문맥은 가림 표시를 자르지 않고, [학생] 은 [이름] 으로 보인다(호칭 겹침 없음)', () => {

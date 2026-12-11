@@ -195,15 +195,29 @@ export const warnHits = <T extends { level?: string; rule?: string }>(hits: read
   hits.filter((x) => x.level === 'warn' || x.rule === 'person_name_suspect');
 
 /** 걸린 초안을 칸에 넣을 때 기록에 남길 걸린 곳(화면에 보일 줄을 지금 붙여 둔다 — 확인 화면은 규칙 이름표를 갖지 않는다) */
-export const savedHits = (hits: readonly AiHitView[]): SavedHit[] => {
+/**
+ * 기록(기기 보관본 · post_sources)에 남길 글에서 사람 이름을 "[이름]" 으로 바꾸는 함수.
+ * 가리는 것: 확실 걸림 글자("노가비 학생") · 그 이름 몸("노가비") · "이름입니다"라고 답한 낱말(answered). 글자 사이 빈칸 하나도 같은 이름. 긴 것부터.
+ */
+export function nameHider(hits: readonly AiHitView[], answered: readonly string[] = []): (s: string) => string {
+  const found = blockHits(hits).filter((x) => x.rule === 'person_name' && x.match).map((x) => x.match);
+  const names = [...new Set([...found, ...found.map(personNameCore), ...answered].map((n) => String(n).replace(/\s+/g, '')))].filter((n) => n.length >= 2).sort((a, b) => b.length - a.length);
+  const res = names.map((n) => new RegExp([...n].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s?'), 'gu'));
+  return (s: string) => res.reduce((t, re) => t.replace(re, NAME_SLOT), s);
+}
+
+/** 걸린 초안을 [직접 고쳐 쓰기]로 넣을 때 기록에 남길 제목 · 요약 · 본문(이름 자리는 "[이름]" — PR #89 6차: 칸에 넣는 글은 그대로, 기록만 가린다) */
+export function savedDraft(draft: { title: string; summary: string; body: string }, hits: readonly AiHitView[], answered: readonly string[] = []): { title: string; summary: string; body: string } {
+  const hide = nameHider(hits, answered);
+  return { title: hide(draft.title), summary: hide(draft.summary), body: hide(draft.body) };
+}
+
+export const savedHits = (hits: readonly AiHitView[], answered: readonly string[] = []): SavedHit[] => {
   const block = blockHits(hits);
   // 사람 이름 걸림의 이름 글자는 기록(기기 보관본 · post_sources)에 남기지 않는다 — 걸린 문장 · 걸린 말 · 한 줄 모두 "[이름]" 으로(PR #89 4차).
   // 남음 검사(leftoverHits)는 "[이름]" 자리를 아무 글자로 본다.
-  // 걸린 글자("노가비 학생")와 그 이름 몸("노가비")을 함께 가린다 — 같은 문장의 호칭 없는 자리("노가비의 발표")도 남지 않게(PR #89 5차). 글자 사이 빈칸 하나도 같은 이름
-  const found = block.filter((x) => x.rule === 'person_name' && x.match).map((x) => x.match);
-  const names = [...new Set([...found, ...found.map(personNameCore)])].filter((n) => n.length >= 2).sort((a, b) => b.length - a.length);
-  const res = names.map((n) => new RegExp([...n.replace(/\s+/g, '')].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s?'), 'gu'));
-  const hide = (s: string) => res.reduce((t, re) => t.replace(re, NAME_SLOT), s);
+  // 걸린 글자("노가비 학생")와 그 이름 몸("노가비")을 함께 가린다 — 같은 문장의 호칭 없는 자리("노가비의 발표")도 남지 않게(PR #89 5차). "이름입니다" 답 낱말도(6차)
+  const hide = nameHider(hits, answered);
   return block.map((x) => {
     const match = hide(x.match);
     return { rule: String(x.rule), field: String(x.field), sentence: hide(x.sentence), match, label: hitLine({ ...x, match }) };

@@ -242,7 +242,9 @@ test('가짜 · 불합격: 걸린 문장 목록과 초안, 기록 rejected(문�
   const f = w.finishes[0];
   assert.equal(f.p_outcome, 'rejected');
   assert.equal(f.p_checks.passed, false);
-  assert.equal(f.p_checks.hit_count, r.body.hits.length);
+  // 기록의 걸림 수는 막음 + 의심(6차: 직함 앞 "가짜중학교"는 닫힌 목록이 아니어서 의심 — 학교 걸림은 따로 막음)
+  assert.deepEqual(r.body.warns.map((h) => h.match), ['가짜중학교']);
+  assert.equal(f.p_checks.hit_count, r.body.hits.length + r.body.warns.length);
 });
 
 test('가짜 · 실패 경우: reason · 기록 failed · 오류 코드 · 같은 모델 다시 시도', async () => {

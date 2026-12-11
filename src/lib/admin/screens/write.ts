@@ -75,6 +75,7 @@ import {
   ownerHint,
   sourcesRow,
   savedHits,
+  savedDraft,
   leftoverHits,
   leftLine,
   loadAiSources,
@@ -1517,7 +1518,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       final ? null : h('p', { class: 'adm-help' }, AI_TEXT.rejectedHelp),
       warnBox(r.warns),
       dl,
-      h('div', { class: 'adm-card__actions' }, btn(AI_TEXT.fixDraft, 'ai-fix', () => (openAsks(r.asks, ai.answers).length ? (toast(AI_TEXT.outAskFirst), focusAsk(root, 'output', null)) : useAi(r.draft, false, savedHits(r.hits)))), final ? direct() : null),
+      h('div', { class: 'adm-card__actions' }, btn(AI_TEXT.fixDraft, 'ai-fix', () => (openAsks(r.asks, ai.answers).length ? (toast(AI_TEXT.outAskFirst), focusAsk(root, 'output', null)) : useAi(r.draft, false, savedHits(r.hits, ai.answers.names), savedDraft(r.draft, r.hits, ai.answers.names)))), final ? direct() : null),
       ownerBox(final ? [AI_TEXT.runIds(ai.runIds)] : r.run_id !== null ? [AI_TEXT.runIds([r.run_id])] : []),
     );
     return box;
@@ -1578,8 +1579,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     root.querySelector<HTMLElement>('[data-ai-result-title]')?.focus();
   }
 
-  /** AI 문장을 제목 · 요약 · 본문 칸에 넣고 미리보기로. 칸에 다른 글이 있으면 먼저 묻는다. */
-  function useAi(draft: { title: string; summary: string; body: string }, passed: boolean, hits: AiUsed['hits'] = []): void {
+  /**
+   * AI 문장을 제목 · 요약 · 본문 칸에 넣고 미리보기로. 칸에 다른 글이 있으면 먼저 묻는다.
+   * record = 기록(기기 보관본 · post_sources.ai_output)에 남길 꼴 — 걸린 초안은 이름 자리를 "[이름]" 으로 바꾼 것(savedDraft, PR #89 6차). 없으면 draft 그대로
+   */
+  function useAi(draft: { title: string; summary: string; body: string }, passed: boolean, hits: AiUsed['hits'] = [], record: { title: string; summary: string; body: string } = draft): void {
     const has = [state.title, state.summary, state.body].some((x) => x.trim());
     const same = state.title === draft.title && state.summary === draft.summary && state.body === draft.body;
     if (has && !same && !window.confirm(AI_TEXT.replaceAsk)) return;
@@ -1587,7 +1591,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     state.summary = draft.summary;
     state.body = draft.body;
     const runId = ai.result && ai.result.kind !== 'failed' ? ai.result.run_id : null;
-    ai.used = { run_id: runId, run_ids: [...ai.runIds], title: draft.title, summary: draft.summary, body: draft.body, passed, hits: passed ? [] : hits };
+    ai.used = { run_id: runId, run_ids: [...ai.runIds], title: record.title, summary: record.summary, body: record.body, passed, hits: passed ? [] : hits };
     ai.usedRequest = ai.lastRequest;
     ai.sourcesSaved = false;
     changed();
