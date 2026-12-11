@@ -168,9 +168,13 @@ let teardown: (() => void) | null = null;
 
 const NUMBER = /^(\D*?)(\d{1,3}(?:,\d{3})+|\d+)(\D*)$/;
 
+/**
+ * 세는 숫자: 자식 없는 요소 가운데 글자가 숫자 하나뿐인 것. 화면 읽기 도구용 끝값(.sr-only)은 세지 않는다 — 보이는 숫자는
+ * aria-hidden 으로 두고 끝값을 .sr-only 로 따로 두면, 세는 동안의 중간 값이 화면 읽기 도구에 읽히지 않는다(통합 메인 숫자판).
+ */
 function statTargets(root: Element): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>('*')].filter(
-    (el) => el.childElementCount === 0 && NUMBER.test((el.textContent ?? '').trim()),
+    (el) => el.childElementCount === 0 && !el.closest('.sr-only') && NUMBER.test((el.textContent ?? '').trim()),
   );
 }
 
