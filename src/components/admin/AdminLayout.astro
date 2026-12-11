@@ -684,15 +684,122 @@ const { title, active, bare = false } = Astro.props;
     gap: 0 12px;
   }
 
-  .adm-class__times {
+  .adm-class__grid > .adm-field {
+    margin-bottom: 12px;
+  }
+
+  .adm-class-pick {
+    min-width: 0;
+    margin: 0 0 12px;
+    padding: 0;
+    border: 0;
+  }
+
+  .adm-class-pick > legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+    padding: 0;
+    font-weight: 500;
+  }
+
+  .adm-pick__val {
+    padding: 1px 8px;
+    border: 1px solid var(--c-line);
+    background: var(--c-bg-alt);
+    color: var(--c-ink);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .adm-class-pick .adm-chips {
+    gap: 6px;
+    margin-bottom: 0;
+  }
+
+  .adm-pick__chip,
+  .adm-pick__toggle {
+    min-width: var(--tap);
+    min-height: var(--tap);
+    padding: 0 12px;
+  }
+
+  .adm-pick__chip:disabled,
+  .adm-pick__toggle:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .adm-pick__chip[data-grade-between='true'] {
+    border-color: var(--c-ink);
+    background: var(--c-bg-alt);
+    color: var(--c-ink);
+  }
+
+  .adm-pick__toggle[aria-expanded='true'] {
+    border-color: var(--c-ink);
+    background: var(--c-bg-alt);
+    color: var(--c-ink);
+  }
+
+  .adm-pick__extra {
+    margin-top: 8px;
+  }
+
+  .adm-pick__extra[hidden],
+  .adm-pick__custom[hidden],
+  .adm-time-selects[hidden],
+  .adm-time-raw[hidden],
+  .adm-class__more-body[hidden] {
+    display: none;
+  }
+
+  .adm-pick__custom {
+    margin-top: 8px;
+  }
+
+  .adm-time-selects {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    gap: 8px;
+  }
+
+  .adm-time-select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .adm-class__more {
+    margin: 4px 0 8px;
+  }
+
+  .adm-class__more-btn {
+    width: 100%;
+    justify-content: flex-start;
+    text-align: left;
+  }
+
+  .adm-class__more-body {
+    display: grid;
+    gap: 8px 12px;
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--c-line);
+  }
+
+  .adm-class__more-body > .adm-field {
+    margin-bottom: 4px;
+  }
+
+  .adm-class-status:empty {
+    display: none;
   }
 
   .adm-class-days {
     min-width: 0;
-    margin: 0 0 16px;
+    margin: 0 0 12px;
     padding: 0;
     border: 0;
   }
@@ -860,9 +967,20 @@ const { title, active, bare = false } = Astro.props;
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
+    .adm-class-grade,
     .adm-class-days,
+    .adm-class-time--start,
+    .adm-class-time--end,
     .adm-class-field--desc {
       grid-column: 1 / -1;
+    }
+
+    .adm-class__more-btn {
+      width: auto;
+    }
+
+    .adm-class__more-body {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 

@@ -10,6 +10,8 @@ import './ai-write.test.ts';
 import './story-fields.test.ts';
 // 메모 규칙 읽기 시험도 함께 돈다(입력 쉽게 W-A)
 import './memo-parse.test.ts';
+// 학년 · 시간 단추 · 반 복사 시험도 함께 돈다(입력 쉽게 W-B)
+import './grade-time-pick.test.ts';
 import { insertLine, insertLink, normalizeUrl, placedRefs, remapImageRefs, toggleBold, toggleLines } from '../editor/format.ts';
 import { draftKey, shouldOffer, stableJson, type Draft } from '../editor/draft.ts';
 import { classData, classesFrom, emptyClass, moveClass } from '../editor/classes.ts';
