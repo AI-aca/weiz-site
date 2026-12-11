@@ -18,6 +18,7 @@ import {
   pendingFrom,
   pendingOf,
   planClassFill,
+  remapClassMarks,
   planEventFill,
   setClassValue,
   type FillMark,
@@ -190,7 +191,12 @@ test('daysText · setClassValue: 요일 순서와 되돌림', () => {
 
 test('안내 문구: 메모 칸 도움말 · 결과 줄', () => {
   assert.equal(FILL_TEXT.help, '핵심 정보를 적거나 붙여 넣으세요. 대충 써도 됩니다. 학생 이름 · 전화번호는 적지 마세요.');
-  assert.equal(FILL_TEXT.result(7, 3, 0), '칸 7개를 채웠습니다. 노란 칸 3곳을 확인하세요. 맞으면 [맞음]을 누르세요.');
+  assert.equal(FILL_TEXT.result(7, 3, 0), '칸 7개를 채웠습니다. 노란 칸 3곳을 확인해 주세요. 맞으면 [맞음]을 눌러 주세요.');
+  // 남은 노란 칸 수를 따라간다(채점 103 작음 2): 3 → 1 → 0(끝난 상태 문구)
+  assert.equal(FILL_TEXT.result(7, 1, 0, true), '칸 7개를 채웠습니다. 노란 칸 1곳을 확인해 주세요. 맞으면 [맞음]을 눌러 주세요.');
+  assert.equal(FILL_TEXT.result(7, 0, 0, true), '칸 7개를 채웠습니다. 노란 칸을 모두 확인했습니다.');
+  assert.equal(FILL_TEXT.result(7, 0, 0, false), '칸 7개를 채웠습니다.');
+  assert.doesNotMatch(FILL_TEXT.result(7, 0, 1, true), /노란 칸 \d/);
   assert.equal(FILL_TEXT.result(0, 0, 2), '새로 채운 칸이 없습니다. 이미 넣은 값과 메모 값이 다른 칸 2곳은 그대로 두었습니다.');
 });
 
@@ -221,4 +227,40 @@ test('틀이 정하는 분류(A2): 센터 이야기 두 틀만 자동, 공지 �
   assert.equal(templateCategory('study_note'), '학습노트');
   for (const c of ['class_open', 'event_notice', 'newsletter', 'general_notice', 'result_news', 'admission_story'] as const) assert.equal(templateCategory(c), null, c);
   assert.equal(templateCategory(null), null);
+});
+
+test('지난 글 반 가져오기 알림: 이름이 "반"으로 끝나면 "반"을 겹쳐 붙이지 않는다(채점 103 작음 3)', () => {
+  assert.equal(FILL_TEXT.pastAdded('[가짜] 지난 반', 2), '반 2에 "[가짜] 지난 반"을 넣었습니다. 개강일은 비워 두었습니다. 새 개강일을 넣어 주세요.');
+  assert.equal(FILL_TEXT.pastAdded('중1 심화반', 1).startsWith('반 1에 "중1 심화반"을 넣었습니다.'), true);
+  assert.equal(FILL_TEXT.pastAdded('중1 심화수학', 3).startsWith('반 3에 "중1 심화수학" 반을 넣었습니다.'), true);
+  assert.equal(FILL_TEXT.pastAdded('', 1).startsWith('반 1에 이름 없는 반을 넣었습니다.'), true);
+  for (const n of ['A반', '지난 반', '반']) assert.doesNotMatch(FILL_TEXT.pastAdded(n, 1), /반" 반/);
+});
+
+test('반 순서가 바뀌면 표시가 그 반을 따라간다 — 옮기기 · 빼기 · 복사(채점 103 작음 4)', () => {
+  const m = (v: string) => ({ state: 'guess' as const, value: v, quote: '', guess: ['pm' as const] });
+  const marks = new Map([
+    ['0.start_time', m('17:00')],
+    ['1.start_time', m('18:00')],
+    ['1.name', m('B')],
+    ['ev.at', m('2027-01-01T10:00')],
+  ]);
+  // 반 1 ↔ 반 2 옮기기: order[새] = 옛
+  const moved = remapClassMarks(marks, [1, 0]);
+  assert.equal(moved.get('0.start_time')?.value, '18:00');
+  assert.equal(moved.get('1.start_time')?.value, '17:00');
+  assert.equal(moved.get('0.name')?.value, 'B');
+  assert.equal(moved.has('1.name'), false);
+  assert.equal(moved.get('ev.at')?.value, '2027-01-01T10:00');
+  // 반 1 빼기: 반 2 표시가 반 1로, 뺀 반 표시는 버림(옆 반에 붙지 않음)
+  const dropped = remapClassMarks(marks, [1]);
+  assert.deepEqual([...dropped.keys()].sort(), ['0.name', '0.start_time', 'ev.at']);
+  assert.equal(dropped.get('0.start_time')?.value, '18:00');
+  // 반 1 복사(바로 아래에 복사본): 복사본(null)에는 표시 없음, 반 2 표시는 반 3으로
+  const copied = remapClassMarks(marks, [0, null, 1]);
+  assert.equal(copied.get('0.start_time')?.value, '17:00');
+  assert.equal([...copied.keys()].some((k) => k.startsWith('1.')), false);
+  assert.equal(copied.get('2.start_time')?.value, '18:00');
+  // 빈 반 하나를 지난 글 반으로 바꿔 넣기: 반 칸 표시 모두 버림
+  assert.deepEqual([...remapClassMarks(marks, []).keys()], ['ev.at']);
 });
