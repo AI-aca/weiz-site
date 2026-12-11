@@ -13,6 +13,7 @@ import { personNames } from '../_shared/ai-guard.ts';
 import { NAME_FORMS_MAIN } from '../../../src/lib/__tests__/ai-name-main.mjs';
 import { NAME_FORMS_230 } from '../../../src/lib/__tests__/ai-name-main-230.mjs';
 import { NAME_FORMS_147 } from '../../../src/lib/__tests__/ai-name-review-89-3.mjs';
+import { NAMES_150_R, NAMES_4 } from '../../../src/lib/__tests__/ai-name-review-89-4.mjs';
 
 const OWNER = 'u-owner';
 const SONGDO = 'u-songdo';
@@ -297,24 +298,65 @@ test('live: 키 값은 응답 · 기록 · 서버 기록 어디에도 없다', a
   assert.ok(!everything.includes('비밀키값'));
 });
 
-test('live · 사람 이름 의심: 입력의 직함 + 이름은 가리지 않고 응답 suspects 로 알리며, AI 문장에 다시 나와도 막지 않는다(warn). 기록에는 규칙 · 칸만', async () => {
-  const w = world({
-    env: { AI_WRITE_MODE: 'live', GEMINI_API_KEY: '[가짜]' },
-    liveReply: geminiOk({ title: '가짜 응답 반 안내', summary: '가짜 응답입니다.', paragraphs: ['가짜민이 직접 수업 방향을 안내합니다.'] }),
-  });
+test('live · 확인 필요(PR #89 4차): 입력에 답 없는 사람 이름 의심이 있으면 AI 를 부르지 않고 기록 · 횟수도 쓰지 않으며 suspects(낱말 · 칸 · 자리)를 돌려준다 — 화면을 거치지 않은 요청도', async () => {
+  const w = world({ env: { AI_WRITE_MODE: 'live', GEMINI_API_KEY: '[가짜]' } });
   const r = await call(w, body({ memo: '[가짜] 원장 가짜민 발표 넣어 주세요', data: { classes: [{ subject: '수학', desc: '담임 이가짜 지도' }] } }));
-  assert.equal(r.body.ok, true);
-  assert.deepEqual(r.body.suspects.map((s) => [s.field, s.item, s.text, s.index]), [['memo', undefined, '가짜민', 8], ['desc', 0, '이가짜', 3]]);
+  assert.equal(r.status, 200);
+  assert.deepEqual([r.body.ok, r.body.reason, r.body.code, r.body.run_id, r.body.tries_left], [false, 'confirm', 'name_confirm', null, null]);
+  assert.ok(r.body.message);
+  assert.deepEqual(r.body.suspects.map((s) => [s.field, s.item, s.text, s.index, s.end]), [['memo', undefined, '가짜민', 8, 11], ['desc', 0, '이가짜', 3, 6]]);
   assert.ok(r.body.suspects.every((s) => s.why));
-  assert.deepEqual(r.body.checks.hits.map((h) => [h.rule, h.level, h.match]), [['person_name_suspect', 'warn', '가짜민']]);
-  assert.equal(r.body.checks.passed, true);
-  // AI 에 보낸 메모는 의심을 가리지 않는다(막지 않음 · 가리지 않음)
-  assert.ok(w.fetches[0].init.body.includes('원장 가짜민 발표'));
-  const f = w.finishes[0];
-  assert.equal(f.p_outcome, 'passed');
-  assert.deepEqual(f.p_checks, { passed: true, hits: [{ rule: 'person_name_suspect', field: 'body', level: 'warn' }], hit_count: 1 });
+  assert.deepEqual([w.fetches.length, w.begins.length, w.finishes.length, w.logs], [0, 0, 0, ['name_confirm']]);
+  // 한쪽만 답해도 여전히 확인 필요(답 없는 것만 돌려준다)
+  const half = await call(w, body({ memo: '[가짜] 원장 가짜민 발표 넣어 주세요', data: { classes: [{ subject: '수학', desc: '담임 이가짜 지도' }] }, name_answers: { not_names: ['가짜민'] } }));
+  assert.deepEqual([half.body.reason, half.body.suspects.map((s) => s.text)], ['confirm', ['이가짜']]);
+  assert.equal(w.fetches.length, 0);
+  // 가짜(fake) 방식도 같다
+  const f = world();
+  assert.equal((await call(f, body({ memo: '다해 학생 결석' }))).body.reason, 'confirm');
+  assert.equal(f.begins.length, 0);
 });
 
+test('live · 이름 답: "이름입니다"는 확실 이름과 같게 가려 보내고 AI 문장에 다시 나오면 막는다(띄어 쓴 꼴 포함), 기록 5곳에 글자 0 · 답 건수만', async () => {
+  const w = world({
+    env: { AI_WRITE_MODE: 'live', GEMINI_API_KEY: '[가짜]' },
+    liveReply: geminiOk({ title: '가짜 응답 반 안내', summary: '가짜 응답입니다.', paragraphs: ['가짜민이 직접 수업 방향을 안내합니다.', '원장 가 짜민 인사입니다.'] }),
+  });
+  const r = await call(w, body({ memo: '[가짜] 원장 가짜민 발표, 다해 학생 결석', data: { classes: [{ subject: '수학', desc: '담임 이가짜 지도' }] }, name_answers: { names: ['가짜민', '이가짜'], not_names: ['다해'] } }));
+  assert.equal(r.body.reason, 'rejected');
+  assert.deepEqual(r.body.hits.filter((h) => h.rule === 'person_name').map((h) => h.match), ['가짜민', '가 짜민']);
+  assert.deepEqual(r.body.suspects, []);
+  const sent = w.fetches.map((f) => f.init.body).join('\n');
+  assert.ok(sent.includes('원장 [이름] 발표') && sent.includes('담임 [이름] 지도') && sent.includes('다해 학생 결석'));
+  const b = w.begins[0];
+  const f = w.finishes[0];
+  for (const [where, v] of [['바깥 AI', sent], ['memo_masked', b.p_memo_masked], ['input_masked', JSON.stringify(b.p_input_masked)], ['output_masked', JSON.stringify(f.p_output_masked)], ['p_checks', JSON.stringify(f.p_checks)]]) {
+    for (const n of ['가짜민', '이가짜']) assert.ok(!new RegExp([...n].join('\\s*')).test(v), `${where} 에 ${n}`);
+  }
+  // "이름이 아닙니다" 낱말도 기록에 목록으로 남기지 않는다(건수만)
+  assert.deepEqual(b.p_input_masked.name_answers, { names: 2, not_names: 1 });
+  assert.ok(!JSON.stringify(b.p_input_masked).includes('다해'));
+  assert.ok(!JSON.stringify(f.p_checks).includes('다해'));
+});
+
+test('live · 이름 답 "이름이 아닙니다": AI 문장의 같은 낱말은 의심으로도 알리지 않는다, 다른 새 의심은 warn(막지 않음 — 화면이 묻는다)', async () => {
+  const w = world({
+    env: { AI_WRITE_MODE: 'live', GEMINI_API_KEY: '[가짜]' },
+    liveReply: geminiOk({ title: '가짜 응답 반 안내', summary: '가짜 응답입니다.', paragraphs: ['원장 가짜민 발표가 있습니다.', '담임 가짜솔 인사가 있습니다.'] }),
+  });
+  const r = await call(w, body({ memo: '[가짜] 원장 가짜민 발표', name_answers: { not_names: ['가짜민'] } }));
+  assert.equal(r.body.ok, true);
+  assert.deepEqual(r.body.checks.hits.map((h) => [h.rule, h.level, h.match]), [['person_name_suspect', 'warn', '가짜솔']]);
+  assert.deepEqual(w.finishes[0].p_checks, { passed: true, hits: [{ rule: 'person_name_suspect', field: 'body', level: 'warn' }], hit_count: 1 });
+  assert.ok(w.fetches[0].init.body.includes('원장 가짜민 발표'));
+});
+
+test('요청 · 이름 답 모양이 틀리면 input(bad_answers) — AI 를 부르지 않는다', async () => {
+  const w = world();
+  const r = await call(w, body({ name_answers: { names: '가짜민' } }));
+  assert.deepEqual([r.body.reason, r.body.code], ['input', 'bad_answers']);
+  assert.equal(w.begins.length, 0);
+});
 test('live · 의심 + 막음(PR #89 3차 새 문제 1): 불합격 hits 는 막는 것만, 의심은 warns — 화면이 읽어 막는 문장만 고치면 남음 0', async () => {
   const w = world({
     env: { AI_WRITE_MODE: 'live', GEMINI_API_KEY: '[가짜]' },
@@ -335,34 +377,44 @@ test('live · 의심 + 막음(PR #89 3차 새 문제 1): 불합격 hits 는 막�
   assert.deepEqual(leftoverHits(used, { ...r.body.draft, body: r.body.draft.body.replace('토요일에', '주말에') }), []);
 });
 
-test('live · 확실 이름은 기록(ai_runs)에 남지 않는다(PR #89 3차 새 문제 2): 메모 · AI 문장에 넣은 확실 이름 전부 — p_memo_masked · p_output_masked · p_checks 에 이름 글자 0', async () => {
+test('live · 이름은 기록(ai_runs)에 남지 않는다(PR #89 3차 새 문제 2 · 4차): 확실 이름 전부 + 의심을 "이름입니다"로 답한 이름 전부 — 바깥 AI 로 간 글 · p_memo_masked · p_input_masked · p_output_masked · p_checks 에 이름 글자 0, AI 문장에 다시 나오면 막음', async () => {
   const rows = [
-    ...NAME_FORMS_147.filter((r) => r.expect === 'sure').map((r) => [r.text, r.name]),
-    ...NAME_FORMS_230.filter((r) => r.kind !== 'title' && r.kind !== 'boundary' && personNames(r.text).includes(r.name)).map((r) => [r.text, r.name]),
+    ...NAME_FORMS_147.filter((r) => r.expect !== 'format').map((r) => [r.text, r.name]),
+    ...NAME_FORMS_230.filter((r) => r.kind !== 'boundary').map((r) => [r.text, r.name]),
     ...NAME_FORMS_MAIN.flatMap((r) => personNames(r.text).map((n) => [r.text, n])),
+    ...NAMES_150_R.map((r) => [r.text, r.name]),
+    ...NAMES_4.map((r) => [r.text, r.name]),
   ];
-  assert.ok(rows.length > 400, String(rows.length));
+  assert.ok(rows.length > 800, String(rows.length));
   // 지시 글 자체에 든 낱말("하나" 등)은 보낸 글에서 따로 세지 않는다 — 이름이 없는 요청으로 지시 글만 먼저 본다
   const plain = world({ env: { AI_WRITE_MODE: 'live', GEMINI_API_KEY: '[가짜]' } });
   await call(plain, body({ memo: '[가짜] 메모', data: { classes: [{ subject: '수학', desc: '[가짜]' }] } }));
   const prompt = plain.fetches[0].init.body;
   const leaked = [];
+  let asked = 0;
   for (const [text, name] of rows) {
-    // 가린 이름(김○빈)은 호칭 없이 다시 나오면 확실이 아니라(의심) 두 번째 문장을 넣지 않는다
+    // 가린 이름(김○빈)은 호칭 없이 다시 나오면 이름 꼴이 아니라 두 번째 문장을 넣지 않는다
     const again = /[○◯●◎*＊×ＯOXＸ]/.test(name) ? [] : [`${name}가 함께합니다.`];
     const w = world({
       env: { AI_WRITE_MODE: 'live', GEMINI_API_KEY: '[가짜]' },
       liveReply: geminiOk({ title: '가짜 응답 반 안내', summary: '가짜 응답입니다.', paragraphs: [text, ...again] }),
     });
-    const r = await call(w, body({ memo: `[가짜] ${text}`, data: { classes: [{ subject: '수학', desc: text }] } }));
+    const req = body({ memo: `[가짜] ${text}`, data: { classes: [{ subject: '수학', desc: text }] } });
+    let r = await call(w, req);
+    if (r.body.reason === 'confirm') {
+      // 답 없이 온 요청은 AI 를 부르지 않고 기록도 시작하지 않는다 → 사람이 모두 "이름입니다"로 답해 다시 보낸다
+      if (w.fetches.length || w.begins.length) leaked.push(`${text}: 확인 필요인데 보냄`);
+      asked += 1;
+      r = await call(w, { ...req, name_answers: { names: [...new Set(r.body.suspects.map((s) => s.text))] } });
+    }
     const sent = w.fetches.map((f) => f.init.body).join('\n');
     const logged = JSON.stringify([w.begins, w.finishes]);
-    if (r.body.reason !== 'rejected') leaked.push(`${text}: 막히지 않음`);
+    if (r.body.reason !== 'rejected') leaked.push(`${text}: 막히지 않음 ${r.body.reason}`);
     if (logged.includes(name) || (sent.includes(name) && !prompt.includes(name))) leaked.push(`${text} (${name})`);
   }
   assert.deepEqual(leaked, []);
+  assert.ok(asked > 100, `물음 ${asked}`);
 });
-
 test('live · 채점표 재현(3차 새 문제 2): 붙여 쓴 학생 호칭 메모 · AI 문장', async () => {
   const w = world({
     env: { AI_WRITE_MODE: 'live', GEMINI_API_KEY: '[가짜]' },

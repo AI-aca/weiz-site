@@ -153,3 +153,38 @@ test('가리기 · 의심: 직함 + 이름은 가리지 않고 suspects 로 모�
   assert.equal(m.memo.slice(8, 11), '가짜민');
   assert.equal(m.masked, 1);
 });
+
+test('이름 답(name_answers, PR #89 4차): 없으면 빈 목록, 낱말은 빈칸 · 보이지 않는 글자를 지운 꼴, 모양이 틀리면 bad_answers, 두 답이 겹치면 "이름입니다"', () => {
+  assert.deepEqual(parseRequest(classOpen({})).value.name_answers, { names: [], not_names: [] });
+  assert.deepEqual(parseRequest(classOpen({ name_answers: null })).value.name_answers, { names: [], not_names: [] });
+  assert.deepEqual(parseRequest(classOpen({ name_answers: { names: ['이 사아', '가짜\u200b민', '가짜민'], not_names: ['다해', '가짜민'] } })).value.name_answers, { names: ['이사아', '가짜민'], not_names: ['다해'] });
+  for (const bad of ['가짜민', [], { names: '가짜민' }, { names: [1] }, { names: [''] }, { names: ['가'.repeat(21)] }, { not_names: Array.from({ length: 51 }, (_, i) => `가짜${i}`) }]) {
+    assert.deepEqual(parseRequest(classOpen({ name_answers: bad })), { ok: false, code: 'bad_answers' }, JSON.stringify(bad));
+  }
+});
+
+test('가리기 · 이름 답: "이름입니다"는 모든 칸에서 [이름] 으로 가리고(names 에는 넣지 않음) 의심에서 빠진다, "이름이 아닙니다"는 그대로 두고 의심에서 빠진다, 답 없는 의심만 suspects', () => {
+  const req = (name_answers) =>
+    parseRequest(
+      classOpen({
+        memo: '  [가짜] 원장 가짜민 발표, 다해 학생 결석, 김가짜 학생 참여',
+        data: { classes: [{ subject: '수학', desc: '' }, { subject: '과학', desc: '담임 이 가짜 지도, 가짜민 함께' }] },
+        again_reason: '강사 박가짜 말투로',
+        name_answers,
+      }),
+    ).value;
+  const none = maskRequest(req(undefined), '송도센터');
+  assert.deepEqual(none.suspects.map((s) => [s.field, s.item, s.text]), [['memo', undefined, '가짜민'], ['memo', undefined, '다해'], ['desc', 1, '이가짜'], ['again', undefined, '박가짜']]);
+  for (const s of none.suspects) {
+    const text = s.field === 'memo' ? none.memo : s.field === 'desc' ? none.data.classes[s.item].desc : none.again;
+    assert.equal(text.slice(s.index, s.end).replace(/ /g, ''), s.text);
+  }
+  const m = maskRequest(req({ names: ['가짜민', '이가짜'], not_names: ['다해', '박가짜'] }), '송도센터');
+  assert.equal(m.memo, '[가짜] 원장 [이름] 발표, 다해 학생 결석, [학생] 학생 참여');
+  assert.equal(m.data.classes[1].desc, '담임 [이름] 지도, [이름] 함께');
+  assert.equal(m.again, '강사 박가짜 말투로');
+  assert.deepEqual([m.suspects, m.names, m.asked, m.notNames], [[], ['김가짜'], ['가짜민', '이가짜'], ['다해', '박가짜']]);
+  assert.equal(m.masked, 4);
+  // 일부만 답하면 답 없는 것만 남는다
+  assert.deepEqual(maskRequest(req({ names: ['가짜민'] }), '송도센터').suspects.map((s) => s.text), ['다해', '이가짜', '박가짜']);
+});

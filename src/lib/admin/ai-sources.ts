@@ -14,6 +14,8 @@
  *   한계: 걸린 낱말과 상관없는 글자(조사 하나 등)만 바꿔도 "고침"으로 본다. 사람이 고친 문장의 내용은 보지 않는다(사람 문장은 원칙 1 대상이 아님).
  *     80자보다 긴 문장은 걸린 곳 둘레 80자 조각으로 비교한다. NFKC 가 같게 만들지 않는 닮은 글자(다른 문자 체계의 닮은 글자 등)로 바꾸면 고친 것으로 본다.
  *     기호(~ 등) · 문장부호는 비교에서 빠지므로, 사람이 기호 · 문장부호만 고친 문장은 "그대로 남음"으로 본다(글자를 고쳐야 통과).
+ *   사람 이름 자리: 기록(보관본 · post_sources)에는 이름 글자를 남기지 않으려고 걸린 문장의 이름 자리를 "[이름]" 으로 바꿔 둔다(ai-write.ts savedHits, PR #89 4차).
+ *     비교할 때 "[이름]" 은 글자 · 숫자 1~12자 아무것으로 본다(이름을 다른 이름으로 바꿔도 남음 — 이름 자리를 지우거나 앞뒤 글자를 고쳐야 고침).
  *   비교 위치: 글 만들기 화면(write.ts submit), 글 목록 편집기(posts.ts — 저장 · 상태만 공개, 확인 화면 [고쳐서 공개]가 여기로 온다),
  *   원장님 확인 화면(review.ts [공개]). 기록을 읽지 못하면 막는다(모르면 통과시키지 않음).
  */
@@ -30,6 +32,11 @@ export interface AiRequest {
   again_reason?: string;
   /** 화면이 보내기 전에 가린 곳 수(서버가 다시 센 수와 더해 ai_runs.masked_count 에 적는다 — 서버 함수 2026-12-09 고침) */
   screen_masked?: number;
+  /**
+   * 사람 이름 의심에 사람이 한 답(PR #89 4차). names = "이름입니다"(화면이 이미 [이름] 으로 가렸고, 서버는 출력 검사에 쓴다), not_names = "이름이 아닙니다".
+   * 서버로만 간다 — post_sources(sourcesRow) · 기기 보관본에는 넣지 않는다.
+   */
+  name_answers?: { names: string[]; not_names: string[] };
 }
 
 /** 기록에 남기는 걸린 곳 한 건(label = 화면에 보일 한 줄 "본문 · 요일 · 때: "토요일" — 이유") */
@@ -107,6 +114,16 @@ export function squash(text: string): string {
     .replace(/[\u115F\u1160\u3164\uFFA0]/gu, '');
 }
 
+/** 기록에 남긴 걸린 문장 안의 가린 이름 자리 */
+export const NAME_SLOT = '[이름]';
+const reEscape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** 걸린 문장이 지금 글에 그대로 있나 — "[이름]" 자리는 글자 · 숫자 1~12자 아무것 */
+function sentenceLeft(whole: string, sentence: string): boolean {
+  if (!sentence.includes(NAME_SLOT)) return whole.includes(squash(sentence));
+  const pieces = sentence.split(NAME_SLOT).map(squash);
+  return new RegExp(pieces.map(reEscape).join('[\\p{L}\\p{N}]{1,12}'), 'u').test(whole);
+}
+
 const FIELDS = ['title', 'summary', 'body'] as const;
 type Field = (typeof FIELDS)[number];
 const isField = (f: string): f is Field => (FIELDS as readonly string[]).includes(f);
@@ -126,7 +143,7 @@ export function leftoverHits(used: AiUsed | null, now: { title: string; summary:
       const draft = squash(used[hit.field]);
       return draft !== '' && FIELDS.some((f) => squash(now[f] ?? '') === draft);
     }
-    return whole.includes(key);
+    return sentenceLeft(whole, hit.sentence);
   });
 }
 

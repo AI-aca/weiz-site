@@ -11,6 +11,8 @@ import {
   POST_LIMIT_TEXT,
   aiData,
   aiTemplate,
+  answerOf,
+  applyAnswers,
   buildRequest,
   callAiWrite,
   canRetry,
@@ -19,15 +21,19 @@ import {
   inputLines,
   leftLine,
   leftoverHits,
+  noAnswers,
+  openAsks,
   ownerHint,
   plainWhy,
   readAiOutput,
   readResponse,
   runIdsText,
   savedHits,
+  setAnswer,
   sourcesRow,
   squash,
   type AiUsed,
+  type NameAnswers,
 } from '../ai-write.ts';
 import { publishCheck, verdict } from '../publish-check.ts';
 
@@ -69,17 +75,17 @@ test('요청: 메모 · 한 줄 설명 · 고칠 점은 가린 뒤 보낸다(전
     center_id: 'songdo',
     post_id: null,
     templateData: { classes: [{ subject: '수학', desc: '문의 010-1234-5678' }] },
-    memo: '가짜민준 학생 어머님 요청으로 안내합니다.',
+    memo: '김가짜 학생 어머님 요청으로 안내합니다.',
     again: '',
   });
   assert.equal(request.template, 'class_open');
   assert.equal(request.center_id, 'songdo');
   assert.equal(request.post_id, null);
   assert.ok(!JSON.stringify(request).includes('010-1234-5678'), '전화번호를 보냄');
-  assert.ok(!request.memo.includes('가짜민준'), '학생 이름을 보냄');
+  assert.ok(!request.memo.includes('김가짜'), '학생 이름을 보냄');
   assert.ok(request.memo.includes('[학생]'));
   assert.equal(masked, 2);
-  assert.ok(names.includes('가짜민준'));
+  assert.ok(names.includes('김가짜'));
   assert.equal('again_reason' in request, false, '빈 고칠 점은 보내지 않음');
   assert.equal(request.screen_masked, 2, '화면이 먼저 가린 수를 서버에 알림(ai_runs.masked_count)');
 });
@@ -405,4 +411,93 @@ test('의심 + 막음 · 공개 검사(publish-check): AI 검사 걸림을 받�
   const hits = publishCheck([{ label: '본문', text: FIXED_BODY }]);
   assert.deepEqual(hits, []);
   assert.equal(verdict(hits), 'ok');
+});
+
+// ── 사람 이름 물음(PR #89 4차 — docs/07 "이름 검사 방침") ─────────────
+
+const ASK_MEMO = '원장 가짜민 발표, 다해 학생 결석, 김가짜 학생 참여';
+const askReq = (answers?: NameAnswers) =>
+  buildRequest({ template: 'class_open', center_id: 'songdo', post_id: null, templateData: { classes: [{ subject: '수학', desc: '담임 이 가짜 지도' }] }, memo: ASK_MEMO, answers });
+
+test('물음: 보내기 전 화면 검사가 의심을 낱말마다 한 번(문맥 · 칸)으로 돌려주고, 의심은 가리지 않는다 · 확실은 묻지 않고 가린다', () => {
+  const { request, asks, names } = askReq();
+  assert.deepEqual(asks.map((x) => [x.key, x.field, x.item]), [['가짜민', 'memo', undefined], ['다해', 'memo', undefined], ['이가짜', 'desc', 0]]);
+  assert.deepEqual(asks.map((x) => `${x.before}[${x.word}]${x.after}`).slice(0, 2), ['원장 [가짜민] 발표, 다해 학생 결석, […', '원장 가짜민 발표, [다해] 학생 결석, [학생] 학생 …']); // 문맥은 확실 이름을 가린 뒤 글
+  assert.ok(request.memo.includes('원장 가짜민 발표') && request.memo.includes('다해 학생'), '의심은 가리지 않는다');
+  assert.ok(!request.memo.includes('김가짜') && names.includes('김가짜'), '확실은 묻지 않고 가린다');
+  assert.ok(!asks.some((x) => x.key === '김가짜'));
+  assert.equal('name_answers' in request, false);
+  assert.equal(openAsks(asks, noAnswers()).length, 3);
+});
+
+test('물음: "이름입니다" 답은 [이름] 으로 가려 보내고 서버에 낱말을 넘긴다, "이름이 아닙니다"는 그대로 · 답한 것도 물음 목록에 남아 [답 바꾸기]를 보인다', () => {
+  let a = noAnswers();
+  a = setAnswer(a, '가짜민', 'yes');
+  a = setAnswer(a, '이가짜', 'yes');
+  a = setAnswer(a, '다해', 'no');
+  const { request, asks } = askReq(a);
+  assert.equal(request.memo, '원장 [이름] 발표, 다해 학생 결석, [학생] 학생 참여');
+  assert.equal((request.data as { classes: { desc: string }[] }).classes[0].desc, '담임 [이름] 지도');
+  assert.deepEqual(request.name_answers, { names: ['가짜민', '이가짜'], not_names: ['다해'] });
+  assert.deepEqual([asks.length, openAsks(asks, a).length], [3, 0]);
+  // 답 바꾸기(지우기) → 다시 물음
+  const b = setAnswer(a, '다해', null);
+  assert.deepEqual(openAsks(askReq(b).asks, b).map((x) => x.key), ['다해']);
+  assert.equal(answerOf(setAnswer(a, '가짜민', 'no'), '가짜민'), 'no');
+  // 이 요청에 없는 낱말의 답은 보내지 않는다
+  assert.deepEqual(askReq(setAnswer(a, '없는말', 'yes')).request.name_answers?.names, ['가짜민', '이가짜']);
+});
+
+test('물음: 서버 "확인 필요"(reason confirm) → kind confirm, 물음 낱말 · 칸', () => {
+  const r = readResponse({ ok: false, reason: 'confirm', code: 'name_confirm', message: '[가짜] 확인', run_id: null, suspects: [{ text: '가짜민', field: 'memo', index: 3, end: 6, why: '이유' }, { text: '가짜민', field: 'desc', item: 0, index: 0, end: 3, why: '이유' }] });
+  assert.equal(r.kind, 'confirm');
+  if (r.kind !== 'confirm') return;
+  assert.deepEqual(r.asks.map((x) => [x.key, x.field]), [['가짜민', 'memo']]);
+});
+
+test('응답(4차 새 문제 5): 성공 응답의 서버 의심(checks.hits warn)이 화면 검사에 없어도 알림에 합친다(같은 것은 한 번)', () => {
+  const body = '가짜 안내 문장입니다.';
+  const serverWarn = { rule: 'person_name_suspect', field: 'body', sentence: body, match: '가짜솔', why: '서버만 잡은 의심', level: 'warn' };
+  const r = readResponse({ ...OK, body, checks: { passed: true, hits: [serverWarn, serverWarn] } });
+  assert.equal(r.kind, 'passed');
+  if (r.kind !== 'passed') return;
+  assert.deepEqual(r.warns.map((x) => x.match), ['가짜솔']);
+  assert.deepEqual(r.asks.map((x) => x.key), ['가짜솔']);
+});
+
+test('물음 · AI 문장 쪽: "이름입니다" → 그 문장이 막혀 rejected(by screen), "이름이 아닙니다" → 알림 사라짐, 답 바꾸면 되돌아간다', () => {
+  const body = '원장 가짜솔 인사가 있습니다. 가짜솔이 정리합니다.\n\n가짜 이어지는 문단입니다.';
+  const r0 = readResponse({ ...OK, body });
+  assert.equal(r0.kind, 'passed');
+  if (r0.kind !== 'passed') return;
+  assert.deepEqual([r0.warns.map((x) => x.match), r0.asks.map((x) => x.key)], [['가짜솔'], ['가짜솔']]);
+  const yes = applyAnswers(r0, [], setAnswer(noAnswers(), '가짜솔', 'yes'));
+  assert.equal(yes.kind, 'rejected');
+  if (yes.kind !== 'rejected') return;
+  assert.equal(yes.by, 'screen');
+  assert.deepEqual(yes.hits.map((x) => [x.rule, x.match]), [['person_name', '가짜솔'], ['person_name', '가짜솔']]);
+  assert.deepEqual(yes.warns, []);
+  // 기록에는 이름 글자를 남기지 않는다(보관본 · post_sources) — 남음 검사는 그대로 된다
+  const saved = savedHits(yes.hits);
+  assert.ok(!JSON.stringify(saved).includes('가짜솔'), JSON.stringify(saved));
+  const used: AiUsed = { run_id: 11, run_ids: [11], title: OK.title, summary: OK.summary, body, passed: false, hits: saved };
+  assert.ok(leftoverHits(used, { title: OK.title, summary: OK.summary, body }).length > 0, '그대로면 남음');
+  assert.ok(leftoverHits(used, { title: OK.title, summary: OK.summary, body: body.replace('가짜솔', '다른솔') }).length > 0, '이름만 바꿔도 남음');
+  assert.deepEqual(leftoverHits(used, { title: OK.title, summary: OK.summary, body: '원장 인사가 있습니다. 함께 정리합니다.\n\n가짜 이어지는 문단입니다.' }), [], '이름 자리를 지우면 남음 0');
+  const no = applyAnswers(yes, [], setAnswer(noAnswers(), '가짜솔', 'no'));
+  assert.deepEqual([no.kind, no.kind === 'passed' && no.warns], ['passed', []]);
+  const back = applyAnswers(no, [], noAnswers());
+  assert.deepEqual([back.kind, back.kind === 'passed' && back.warns.length], ['passed', 1]);
+  // 서버 불합격에 "이름입니다"를 더해도 서버 걸림은 그대로
+  const srv = readResponse({ ok: false, reason: 'rejected', run_id: 3, draft: { title: OK.title, summary: OK.summary, body }, hits: [], warns: [{ rule: 'person_name_suspect', field: 'body', sentence: '원장 가짜솔 인사가 있습니다.', match: '가짜솔', why: 'x', level: 'warn' }], tries_left: 1 }, 200, [], setAnswer(noAnswers(), '가짜솔', 'yes'));
+  assert.equal(srv.kind === 'rejected' && srv.by, 'server');
+  assert.ok(srv.kind === 'rejected' && srv.hits.some((x) => x.rule === 'person_name'));
+});
+
+test('물음 · 보관: 답은 요청(name_answers)으로만 가고 post_sources 줄 · 기록에는 들어가지 않는다', () => {
+  const a = setAnswer(setAnswer(noAnswers(), '가짜민', 'yes'), '다해', 'no');
+  const { request } = askReq(a);
+  const row = sourcesRow(5, request, { run_id: 1, run_ids: [1], title: 't', summary: '', body: 'b', passed: true, hits: [] });
+  const text = JSON.stringify(row);
+  assert.ok(!text.includes('가짜민') && !text.includes('name_answers'), text);
 });

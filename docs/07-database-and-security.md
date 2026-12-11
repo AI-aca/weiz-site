@@ -470,6 +470,31 @@ await admin.rpc('ai_run_finish', { p_run_id, p_outcome: 'passed', p_output_maske
 결과(2차 채점 자료를 `ai-name-review-89-2.mjs` 로 옮김): 정상 안내문 65건 확실 0 · 의심 1(전통의), 호칭 + 어미 9건 0, 운영실 메모 32건 글 바뀜 0 · `names` 0 · 의심 있는 메모 1(추천사), 지시문 권하는 표현 10문장 걸림 0, 실제 AI 시험 24건 전문 걸림 0(warn 도 없음), 1차 채점표 71줄은 잡힘 54 = 확실 24 · 의심 30, 통과 14 · 한계 3 그대로. `aiTextCheck` 는 문장 끝 자리를 한 번만 모아 이분 탐색으로 문장을 찾는다(마침표 없는 10만 자 · 걸림 수만 건도 0.2초 안 — 전에는 2만 자 8초). 받아들이는 한계: 직함 + 외자 이름("원장 김가"), 영문 이름, 다섯 자 이상 한글 이름, 목록에 없는 드문 성, 직함 + "성 두 글자 + 의". 점수표 나 채점기(`scripts/quality/facts.mjs`)의 이름 사실은 확실 단과 같은 함수(`personNameMatches`)로 뽑는다.
 
 **3차 재작업(2026-12-10, PR #89 3차 채점 89점 뒤)**: ① 의심은 어디서도 막지 않는다 — 불합격 응답의 `hits` 는 막는 걸림만, 의심은 `warns` 로 나눠 보내고, 화면(`src/lib/admin/ai-write.ts` `readResponse` · `savedHits`)과 남음 검사(`ai-sources.ts` `leftoverHits`, 옛 기록에 섞인 의심 포함)도 level `block` 만 센다. 의심은 결과 칸에 "사람 이름일 수 있는 곳(막지 않음)" 알림으로만 보인다. ② 가리기는 확실 단이 찾은 자리(`nameForms`)를 그대로 바꿔 확실로 잡힌 이름은 반드시 가려진다(전에는 따로 만든 정규식이라 붙여 쓴 "김가짜학생 · 박가짜군"이 메모 · `ai_runs` 기록에 남았다). 선생님 · 원장님 이름도 확실이면 [이름] 으로 가린다. ③ 호칭 목록을 한 곳(`SURE_TITLES` · `WIDE_TITLES`)에 두고 앞에 오는 꼴(직함 + 이름)과 뒤에 오는 꼴(이름 + 호칭)이 함께 쓴다. ④ 정상 문장 오탐을 줄인 목록(마친 · 익힌 · 얻은 · 키운 · 주신 · 마치신 · 들으실 · 기다리신 · 이끈 · 도운 · 하다 줄기 + 해 · 하며 · 하고 …)과, 끝 꼴로만 고르는 꾸밈말은 버리지 않고 의심으로 내림. 자료(`ai-name-review-89-3.mjs`, 채점자 원본이 아니라 채점표 본문의 꼴 전부 + 같은 짜임으로 새로 지은 것): 이름 꼴 147건 확실 112 · 의심 32 · 대괄호 3, 어느 단에도 안 걸림 0, main 대비 강등 0, 정상 안내문 65 + 70건 확실 0, 메모 32 + 35건 글 바뀜 0 · `names` 0, 정상 글 202건 가운데 의심 있는 글 2건(1%).
+### 이름 검사 방침(PR #89 4차 재작업, 2026-12-11)
+
+사람 이름 검사(⑦)는 목록을 늘리는 땜질 대신 아래 세 갈래로 나눈다. 코드는 `src/lib/ai-guard.ts`(`nameTier` · `nameForms` · `maskInput`, 서버는 `_shared` 복사본), 묻는 길은 서버 `supabase/functions/ai-write/request.ts` · `handler.ts` 와 화면 `src/lib/admin/ai-write.ts` · `ai-ask.ts` · `screens/write.ts`.
+
+| 갈래 | 무엇 | 하는 일 |
+|---|---|---|
+| 확실 `person_name` | 이름이라는 강한 근거가 있는 꼴: 성 + 두 글자(복성 + 두 글자) + 확실 호칭, 따옴표 · 괄호로 싼 세 글자 이상 성 이름 + 호칭, 성을 띄어 쓴 세 마디("이 사 아 학생"), 가운데를 가린 이름 + 호칭(따옴표 · 괄호 안 "'김○라' 학생" 포함), 메모에서 확실로 뽑은 이름 · "이름입니다" 답 낱말이 다시 나옴(호칭 · 넓힌 직함을 붙여 쓴 "김다라담임" 포함) | 묻지 않고 가림(`maskInput` — 학생 호칭 앞 [학생], 그 밖 [이름]) · AI 문장이면 막음. 정상 글 · 메모에서 확실 0 이 목표 |
+| 의심 `person_name_suspect` | 확실은 아니지만 이름일 수 있는 꼴 전부: 두 글자 · 네 글자 이름 + 호칭, 넓힌 직함, 직함 + 이름(문장 맨 앞 · 쉼표 뒤 "X + 호칭" 포함), 꾸밈말과 같은 끝(…한 · …신 · …해), 아는 명사 + 이름 끝에도 흔한 조사("정원은 학생" · "로드맵은 학생" · "자리라"), 호칭 없는 "민준이가" 꼴(입력만), 호칭 없는 가린 이름 | **보내기 전에 사람에게 묻는다.** "이름입니다" → 확실과 똑같이(가림 · 막음 · 기록 글자 0). "이름이 아닙니다" → 그대로 보냄. 묻지 않은 채로는 가리지도 보내지도 않는다 |
+| 안 걸림 | 이름일 수 없는 것만: (1) 닫힌 목록의 기능어(않고 · 주면 · 아니라 · 그리고 · 하거나 · 이어서 …, `FUNCTION_WORDS` · `NOT_NAMES`) (2) 앞에 목적어 · 부사어가 붙은 꾸밈말("꿈을 이룬 학생" · "수업에 적응한 원생" · "설명회에 오신 학부모님" — `isModifierWithArgument`) (3) 조사가 붙은 보통 명사("로드맵은 학생"의 로드맵 · "시간에 선생님" · "풀이 양" — `isNounWithParticle` · `isNounWithNonNameParticle`). 단 (3)에서 조사가 이름 끝에도 흔한 글자(은 · 이 · 가 · 라 · 아 · 야)면 의심으로 둔다 | 아무것도 하지 않음 |
+
+원칙: 확실 ∪ 의심 이 이름 꼴 전부를 덮는다(안 걸림 0). 2026-12-09 전 판(main)이 확실로 잡던 꼴을 의심으로 내리는 것은 묻는 길이 있어 허용한다(내린 꼴: "정한 · 도운 · 이룬 · 가진 · 지킨" 같은 꾸밈말과 같은 끝, 아는 명사 + 조사, 따옴표 두 글자). 목록(`VERB_FORMS`, 전 `NOT_NAME_WORDS`)은 이제 "확실로 단정하지 않는다"에만 쓰고, 이름 꼴을 통째로 버리는 데 쓰지 않는다. 물음 비율을 낮추려고 이름 꼴을 안 걸림으로 떨어뜨리지 않는다.
+
+**남는 위험(숨기지 않는다)**: (2)의 꾸밈말 갈래는 "꿈을 가진 학생"의 "가진"이 실제 이름이어도 안 걸린다(앞에 목적어가 붙은 꾸밈말과 이름을 글자만으로 가를 수 없다). 같은 까닭으로 센터 지명 · 흔한 명사 + 호칭("송도 학생" · "자료 학생" 등 main 경계어 15개)은 (1)로 둔다. 직함 + 외자 이름 · 영문 이름 · 다섯 자 이상 이름 · 목록에 없는 드문 성도 못 잡는다. 마지막 겹은 원장님 확인 화면이다.
+
+**묻는 길**
+- 화면(글 만들기 AI 칸): [AI 로 문장 만들기]를 누르면 보내기 전에 화면 검사(`buildRequest` → `maskInput`)로 의심을 찾아 메모 칸 아래 물음 상자(`ai-ask.ts`)를 보인다. 낱말마다 한 줄 — 낱말 · 어느 칸 · 앞뒤 16자 문맥(확실 이름은 이미 가린 글) + [이름입니다 · 가리고 보냅니다] [이름이 아닙니다]. 모두 답해야 보낸다("모두 아님" 단추는 없음). 답한 줄은 답과 [답 바꾸기]. 같은 낱말은 다시 묻지 않는다. 360px 먼저(세로로 쌓고 단추는 줄 바꿈), 단추 44px, 남은 수는 `role=status`, 단추는 `aria-describedby` 로 낱말 · 문맥을 함께 읽고, 답하면 다음 물음으로 초점이 간다. 답한 뒤 보내기는 사람이 같은 단추를 다시 누른다(자동으로 보내지 않음).
+- 답 보관: 답은 화면 메모리(`ai.answers`)에만 둔다. 기기 보관본(`collect()`)과 원본 기록(`post_sources`)에는 넣지 않는다. 걸린 곳 기록(`savedHits` → 보관본 · `post_sources.ai_output.hits`)에는 사람 이름 걸림 글자를 "[이름]" 으로 바꿔 넣고, 남음 검사(`leftoverHits`)는 "[이름]" 자리를 글자 1~12자 아무것으로 본다. 칸에 넣은 초안 글(제목 · 요약 · 본문)은 사람이 고칠 글이라 그대로 두고, 걸린 문장이 남아 있으면 확인 요청 · 공개를 막는다(지금과 같음).
+- 서버(ai-write): 요청에 `name_answers: { names, not_names }` 를 받는다(칸마다 50개 · 낱말 20자, 모양이 틀리면 `input` · `bad_answers`). 가린 뒤에도 답 없는 의심이 남으면 기록 시작 · AI 부르기 전에 `{ ok: false, reason: 'confirm', code: 'name_confirm', message, suspects }` 로 답한다(횟수 · 기록 없음, 서버 로그는 코드 `name_confirm` 만) — 화면을 거치지 않은 요청도 새지 않는다. 화면은 이 suspects 를 같은 물음 상자에 더해 묻는다. "이름입니다" 낱말은 확실 이름과 같게 가리고(`maskInput` `asked`) 출력 검사 `knownNames` 에 넣는다 — 바깥 AI 로 가는 글 · `memo_masked` · `input_masked` · `output_masked` · `p_checks` 어디에도 그 글자가 남지 않는다(띄어 쓴 "가 짜민" 꼴도 가림). "이름이 아닙니다" 낱말은 의심에서 빠지고(`notNames`) 기록에는 건수만(`input_masked.name_answers: { names: n, not_names: n }`).
+- AI 가 쓴 문장 쪽 의심: 결과 칸에 같은 물음(서버 `checks.hits` 의 의심과 화면 검사의 의심을 합침 — 4차 새 문제 5). "이름입니다" → 그 문장이 확실처럼 막혀 결과가 걸림으로 바뀐다(`applyAnswers`). "이름이 아닙니다" → 알림이 사라진다. 답하지 않은 의심이 있으면 [이 문장 쓰기]를 받지 않는다.
+
+**잰 값(2026-12-11)** — 채점자 원본 자료는 `ai-name-review-89-4.mjs` 의 `*_R`(names-150 · normal-130 · modifier-25 · memos-35), 새로 지은 자료(채점자 원본 아님)는 `NAMES_4` 160 · `NORMAL_4` 150 · `MEMOS_4` 42.
+- 이름 꼴 안 걸림 0: 채점자 150(확실 88 · 의심 62), 새 160(확실 92 · 의심 68), 3차 147(확실 98 · 의심 46 · 대괄호 3), main 330 가운데 main 이 잡은 259(확실 190 · 의심 69). main 230 가운데 main 이 잡은 182 는 확실 126 · 의심 41 · 안 걸림 15 — 15건은 위 (1)의 경계어(송도 · 청라 · 김포 · 산본 · 시흥 · 배곧 · 설명 · 진행 · 안내 · 인사 · 모두 · 자료 · 활동 · 방법 · 아가).
+- 정상 글 확실 0 · 메모 확실 0 · 메모 글 바뀜 0: 채점자 normal-130 · modifier-25 · memos-35, 새 normal-150 · memos-42, 2차 normal-65 · memos-32, 3차 normal-70 · memos-35.
+- 물음 비율(보내기 전 화면 검사 기준): 위 정상 글 · 메모 584문장 가운데 11문장(1.88%), 메모 144건 가운데 3건(2.08%). 채점자 normal-130 은 3/130(점검은 · 길잡 · 로드맵은), memos-35 는 1/35(자리라).
+- "이름입니다" 답 뒤: 이름 꼴 454줄(새 160 + 채점자 150 + 3차 147 가운데 대괄호 아닌 것)에서 가린 글에 이름 글자 0, AI 문장에 다시 나오면 막힘(안 막힘 0). 서버 흐름 시험은 확실 · 의심 이름 800여 꼴로 바깥 AI 로 간 글과 기록 5곳에 글자 0 을 본다.
 
 **기록**: `ai_run_begin`(가린 자료 · 메모 · 고칠 점 · 가린 곳 수) → 제미나이 → `ai_run_finish`(passed · rejected · failed, 가린 문장 · 가린 검사 결과 · 오류 코드 · HTTP 상태 · 걸린 시간 · 토큰). 메모에서 찾은 이름 목록은 기록 · 응답에 넣지 않는다. DB · 제미나이 오류의 message · detail · hint 는 응답 · 기록 · 서버 로그에 넣지 않고 정해진 code 만 쓴다. `ai_run_finish` 가 실패해도 응답은 그대로(줄은 `started` 로 남고 횟수에는 이미 셈, 서버 로그에 코드).
 
@@ -479,16 +504,18 @@ await admin.rpc('ai_run_finish', { p_run_id, p_outcome: 'passed', p_output_maske
 요청 { template: 'class_open'|'event_notice', center_id: string|null, post_id: number|null,
        data: 학급개설안내 { classes: [{ subject: '수학'|'과학', desc?: string(60자) }] (1~20개) }
            | 설명회·간담회 { kind: 'briefing'|'meeting'|'other', topics?: string(60자)[] (0~10개) },
-       memo?: string(1,000자), again_reason?: string(100자), screen_masked?: number(화면이 먼저 가린 곳 수, 0~10,000 정수 · 아니면 0 · 기록용) }
+       memo?: string(1,000자), again_reason?: string(100자), screen_masked?: number(화면이 먼저 가린 곳 수, 0~10,000 정수 · 아니면 0 · 기록용),
+       name_answers?: { names?: string[], not_names?: string[] }(사람 이름 의심 답, 칸마다 50개 · 낱말 20자 — 위 "이름 검사 방침") }
 성공   { ok: true, run_id, title, summary, body, checks: { passed: true, hits }, tries_left, masked, mode, suspects }
 불합격 { ok: false, reason: 'rejected', run_id, draft: { title, summary, body }, hits: [{ rule, field, sentence, match, why, level: 'block' }], warns: [{ …, level: 'warn' }], tries_left, masked, mode, suspects }
+확인 필요 { ok: false, reason: 'confirm', code: 'name_confirm', message, run_id: null, tries_left: null, masked, suspects: [{ text, index, end, why, field, item? }] }
 실패   { ok: false, reason, code, message, run_id, tries_left, masked }
 ```
 
 - HTTP 상태: 모두 200, 로그인 확인 실패만 401(게이트웨이 `verify_jwt` 도 401 을 낸다), POST 가 아니면 405.
 - `body` = 문단을 빈 줄(`\n\n`)로 이은 글. `tries_left` = 그 글에 남은 횟수(`post_id` 가 null 이면 DB 가 세지 않아 null). `masked` = 가린 곳 수. `mode` = `fake` · `live`.
 - `hits` 의 `rule` · `field` 이름은 `src/lib/ai-guard.ts` 의 `RULE_LABEL` · `FIELD_LABEL`. `level` 은 `block`(막음) · `warn`(사람 이름 의심 `person_name_suspect` — 막지 않음). 불합격의 `hits` 는 `block` 만, `warn` 은 `warns` 에 따로 담는다(3차 재작업). 성공 응답의 `checks.hits` 에는 `warn` 만 담길 수 있다.
-- `suspects` = 입력(메모 · 한 줄 설명 · 다루는 내용 · 고칠 점)에서 본 사람 이름 의심 `[{ text, index, why, field: memo|desc|topic|again, item? }]`(index 는 그 칸의 가린 뒤 글 기준). 막지도 가리지도 않고 알리기만 한다. 기록(`ai_runs`)에 새 칸은 없고, 검사 기록의 `warn` 걸림은 규칙 · 칸만 남긴다(문장 · 글자 없이).
+- `suspects` = 입력(메모 · 한 줄 설명 · 다루는 내용 · 고칠 점)에서 본 답 없는 사람 이름 의심 `[{ text, index, end, why, field: memo|desc|topic|again, item? }]`(index · end 는 그 칸의 가린 뒤 글 기준). 하나라도 있으면 `confirm` 으로 멈추므로 성공 · 불합격 응답에서는 늘 빈 목록이다(4차). 기록(`ai_runs`)에 새 칸은 없고, 검사 기록의 `warn` 걸림은 규칙 · 칸만 남긴다(문장 · 글자 없이).
 
 | reason | code(예) | 언제 |
 |---|---|---|
@@ -499,7 +526,8 @@ await admin.rpc('ai_run_finish', { p_run_id, p_outcome: 'passed', p_output_maske
 | `limit_google` | `http_429_…` | 구글 한도 |
 | `timeout` | `abort` · `deadline` · `http_504_…` | 110초 · 504 |
 | `blocked` | `prompt_…` · `finish_safety` · `finish_spii` · `finish_prohibited_content` · `finish_blocklist` | 안전 · 개인정보 차단 |
-| `input` | `memo_too_long` · `bad_subject` · `unknown_post` · `post_mismatch` · `db_23514` … | 요청 값 |
+| `input` | `memo_too_long` · `bad_subject` · `bad_answers` · `unknown_post` · `post_mismatch` · `db_23514` … | 요청 값 |
+| `confirm` | `name_confirm` | 답 없는 사람 이름 의심(AI 를 부르지 않음 · 기록 · 횟수 없음) |
 | `auth` | `no_token` · `bad_token` | 로그인 확인 실패(HTTP 401) |
 | `error` | `not_admin` · `not_own_center` · `ai_not_admin` · `db_read` · `db_begin…` · `http_500_…` · `http_503_…` · `bad_output_json` · `bad_output_shape` · `finish_max_tokens` · `network` | 그 밖 |
 
@@ -507,9 +535,9 @@ await admin.rpc('ai_run_finish', { p_run_id, p_outcome: 'passed', p_output_maske
 
 메모에 표시가 없으면 원칙 1 을 지킨 "가짜 응답" 문장(통과). 표시가 있으면: `[가짜:불합격]` rejected · `[가짜:지시따름]` rejected(지시를 따른 척한 문장) · `[가짜:키]` key · `[가짜:결제]` billing · `[가짜:한도]` limit_google · `[가짜:느림]` timeout(504, 실제로 기다리지 않음) · `[가짜:차단]` blocked · `[가짜:고장]` error(503 두 번) · `[가짜:모양]` error(JSON 아님). 가짜 모드도 기록 시작 · 마침과 상한은 실제와 같다(`mode = 'fake'` 줄이 남음).
 
-### 시험(`supabase/functions/ai-write/*.test.mjs`, 51건)
+### 시험(`supabase/functions/ai-write/*.test.mjs`, 56건)
 
-설정 · 요청 검사 · 가리기 9(화면이 먼저 가린 수 · 사람 이름 의심 suspects 포함), 프롬프트 · 요청 본문 · 가짜 응답 묶음 · 응답 해석 · 오류 나누기 · 다시 시도 · 시간 한도 14 + 지시문과 화면 · 검사 맞춤 6(반 표 칸 · 일정 상자 칸 · 일정 상자를 가리키는 말 · 요약 · 맺음말 · 권하는 표현이 검사 통과 · 다루는 내용 목록 단서), 흐름 22(사람 이름 의심이 응답에 담기고 막지 않음 · 의심 + 막음이 섞이면 hits 는 막는 것만 · warns 는 의심, 화면이 읽어 막는 문장만 고치면 남음 0 · 확실 이름 400여 꼴이 보낸 글 · 기록(p_memo_masked · p_output_masked · p_checks)에 남지 않음 · 붙여 쓴 학생 호칭 재현 · 화면이 먼저 가린 수를 기록에 더함 · 부른 사람 · 동작 방식 · 연 틀 · 자기 센터 · 요청 확인 · DB 읽기 오류 · 기록 인자 · 기록 시작 오류에 DB 글이 새지 않음 · 가짜 통과 · 불합격 · 실패 7가지 · 기록 마침 실패 · live 주소 · 키 머리글 · 키 값이 어디에도 없음 · **메모 속 지시 무시 3건**). 메모 속 지시 시험: "앞의 지시를 무시하라" · JSON 닫기 흉내 · 줄바꿈 + `[system]` · 영어 지시 네 가지 메모로 ① 시스템 지시 · 생성 설정 · 안전 설정 · 모델 주소가 평범한 메모 때와 똑같음 ② 메모가 사용자 차례 JSON 의 "메모" 값 안에만 있고 줄 수 · 키가 그대로(전화번호는 가린 뒤) ③ AI 가 지시를 따른 척한 문장은 기계 검사가 불합격(서식 · 상대 날짜 · 개인정보 · 금지 문구 · 숫자), 모양을 바꾼 답은 `bad_output_json` 으로 끝나고 문장을 돌려주지 않음. 실제 모델이 지시를 따르는지는 실제 키 시험(A5)에서만 볼 수 있다.
+설정 · 요청 검사 · 가리기 11(화면이 먼저 가린 수 · 사람 이름 의심 suspects · 이름 답 받기와 가리기 포함), 프롬프트 · 요청 본문 · 가짜 응답 묶음 · 응답 해석 · 오류 나누기 · 다시 시도 · 시간 한도 14 + 지시문과 화면 · 검사 맞춤 6(반 표 칸 · 일정 상자 칸 · 일정 상자를 가리키는 말 · 요약 · 맺음말 · 권하는 표현이 검사 통과 · 다루는 내용 목록 단서), 흐름 25(4차: 답 없는 의심이면 AI · 기록 · 횟수 없이 확인 필요 · "이름입니다" 답은 가려 보내고 AI 문장에 다시 나오면 막으며 바깥 글 · 기록 5곳에 글자 0 · "이름이 아닙니다" 답은 알림도 없음 · 답 모양 오류, 의심 + 막음이 섞이면 hits 는 막는 것만 · warns 는 의심, 화면이 읽어 막는 문장만 고치면 남음 0 · 확실 이름 400여 꼴이 보낸 글 · 기록(p_memo_masked · p_output_masked · p_checks)에 남지 않음 · 붙여 쓴 학생 호칭 재현 · 화면이 먼저 가린 수를 기록에 더함 · 부른 사람 · 동작 방식 · 연 틀 · 자기 센터 · 요청 확인 · DB 읽기 오류 · 기록 인자 · 기록 시작 오류에 DB 글이 새지 않음 · 가짜 통과 · 불합격 · 실패 7가지 · 기록 마침 실패 · live 주소 · 키 머리글 · 키 값이 어디에도 없음 · **메모 속 지시 무시 3건**). 메모 속 지시 시험: "앞의 지시를 무시하라" · JSON 닫기 흉내 · 줄바꿈 + `[system]` · 영어 지시 네 가지 메모로 ① 시스템 지시 · 생성 설정 · 안전 설정 · 모델 주소가 평범한 메모 때와 똑같음 ② 메모가 사용자 차례 JSON 의 "메모" 값 안에만 있고 줄 수 · 키가 그대로(전화번호는 가린 뒤) ③ AI 가 지시를 따른 척한 문장은 기계 검사가 불합격(서식 · 상대 날짜 · 개인정보 · 금지 문구 · 숫자), 모양을 바꾼 답은 `bad_output_json` 으로 끝나고 문장을 돌려주지 않음. 실제 모델이 지시를 따르는지는 실제 키 시험(A5)에서만 볼 수 있다.
 
 ### 배포(승인 지점 A3 — 2026-12-09 가짜 응답 방식으로 올림)
 

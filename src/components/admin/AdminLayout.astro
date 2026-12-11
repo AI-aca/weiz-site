@@ -1905,6 +1905,68 @@ const { title, active, bare = false } = Astro.props;
     color: var(--c-muted);
   }
 
+  /* 사람 이름 물음 상자(src/lib/admin/ai-ask.ts, PR #89 4차): 360px 에서 세로로 쌓고 단추는 줄을 바꾼다 */
+  .adm-ask {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-bg-alt);
+  }
+
+  .adm-ask__title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .adm-ask__left {
+    font-weight: 500;
+  }
+
+  .adm-ask__list {
+    display: grid;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .adm-ask__item {
+    display: grid;
+    gap: 8px;
+    padding-top: 12px;
+    border-top: 1px solid var(--c-line);
+    overflow-wrap: anywhere;
+  }
+
+  .adm-ask__word,
+  .adm-ask__ctx,
+  .adm-ask__ans {
+    margin: 0;
+    font-size: 15px;
+    line-height: 1.6;
+  }
+
+  .adm-ask__ctx {
+    color: var(--c-muted);
+  }
+
+  .adm-ask__ctx mark {
+    padding: 0 2px;
+    background: var(--c-accent-soft);
+    color: var(--c-ink);
+  }
+
+  .adm-ask__btns {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
   .adm-ai__compare dt .adm-badge {
     margin-left: 6px;
   }
