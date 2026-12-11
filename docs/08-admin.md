@@ -321,6 +321,31 @@ DB 가 거절하면 트리거의 한국어 문구(예: "공개는 원장님만 �
 
 - 줄이기는 휴대폰 메모리를 아끼려고 한 번에 한 장씩 한다. HEIC 등 브라우저가 못 읽는 형식은 "JPG·PNG·WebP 로 저장해서 다시 올리세요"가 나온다.
 
+### 사진 가리기 — 자동 찾기 (M2, `src/lib/admin/editor/mask/detect.ts`)
+
+가리기 화면(`editor/mask/tool.ts`, M1)이 사진을 열면 얼굴을 찾아 점선 스티커(미확인)를 미리 놓는다. **도우미일 뿐이다** — 올리기 조건(확인 칸 표시 · 점선 스티커 물음)은 자동 찾기가 있든 없든 같고, 관문은 `record.ts uploadBlock` 한 곳이다.
+
+| 항목 | 정한 것 |
+|---|---|
+| 도구 | MediaPipe Tasks Vision 1.2.3 FaceDetector + BlazeFace 전거리(full-range) 모델, 브라우저 안에서만 돈다(그림을 보내지 않음) |
+| 받는 곳 | 우리 사이트에 같이 둔 `public/admin/vendor/mediapipe/1.2.3/`(CDN 을 부르지 않음). 가리기 화면에서 처음 찾을 때 `tool.ts` 가 `detect.ts` 를 동적 import → `detect.ts` 가 라이브러리 · WASM · 모델을 받는다. 방문자 화면 · 관리자 첫 화면은 받지 않는다 |
+| 찾는 방법 | 전체 그림 1번 + 2×2 조각(조각 폭의 20% 겹침) 4번. 조각 좌표를 전체 좌표로 되돌려 같은 얼굴(IoU 0.3 이상 또는 작은 쪽의 절반 이상 겹침)을 감싸는 네모 하나로 합친다. 신뢰 하한 0.3(기본 0.5) |
+| 스티커 | 찾은 네모를 25% 넓혀(`geometry.ts AUTO_GROW`) 점선으로 놓는다. 누르거나 옮기면 실선(확인됨) |
+| 장치 | GPU 로 열고, 열기 · 찾기가 실패하면 CPU |
+| 기다리는 시간 | 20초(`record.ts DETECT_TIMEOUT_MS`). 넘으면 "자동으로 찾지 못했습니다. 직접 가려 주세요." 받기는 뒤에서 이어져 다음 장부터 쓴다. 근거는 코드 주석(처음 받는 파일 약 15.5MB) |
+| 실패 | 파일 못 받음 · 초기화 실패 · 시간 초과 · 찾기 오류 모두 같은 문구로 손으로 가리기가 이어진다 |
+| 사용 기록 전송 막음 | 같이 둔 라이브러리가 사용 기록(작업 이름 · 실행 방식 · 운영체제 종류 · 판 · 걸린 시간, 약 140바이트, 그림 없음)을 `POST https://odml.pa.googleapis.com/v1/log` 로 보내려 한다(닫을 때 · 열려 있는 동안 60초마다). `detect.ts blockLibraryTelemetry()` 가 처음 불러올 때 `window.fetch` 를 한 번 감싸 그 호스트만 거절하고, 다른 요청은 인자 · this 그대로 넘긴다. 같이 둔 파일은 고치지 않는다. 시험은 바깥 요청이 하나라도 나오면 실패 |
+| 다시 받지 않기 | 한 번 연 찾기 도구는 같은 화면에서 장마다 다시 만들지 않는다. 가리기 화면이 닫히고 15초(`RELEASE_IDLE_MS`) 안에 다음 장 찾기가 없으면 푼다(WASM · GPU 자원). 파일은 브라우저 캐시를 따른다 |
+
+**한계(시험 결과는 PR 보고 · `src/lib/admin/__tests__/mask-detect.e2e.mjs`)**: 작은 얼굴(교실 뒤쪽) · 아주 흐린 얼굴은 놓친다. 뒷머리 · 의자를 얼굴로 잘못 잡기도 한다. 이름표 · 글자는 찾지 않는다(사람이 네모로 가린다). 휴대폰에서 걸리는 시간 · 메모리는 미확인. 그래서 마지막은 늘 사람이 사진을 크게 보며 확인한다.
+
+**같이 둔 파일 바꾸는 방법**
+1. npm 등록처에서 새 판의 날짜(2주 넘게 지난 정식판인지)와 `dist.integrity` 를 확인하고, tgz 를 받아 sha512 가 같은지 본 뒤 푼다.
+2. `vision_bundle.mjs` · `wasm/vision_wasm_internal.js` · `wasm/vision_wasm_internal.wasm` 을 새 판 폴더 `public/admin/vendor/mediapipe/<판>/` 에 그대로 두고(고치지 않음), 저장소 태그의 `LICENSE`, 모델(공식 문서 Face detector "Models" 표의 링크) · `NOTICE` 를 함께 둔다.
+3. 그 폴더 `README.md` 에 출처 · 판 · 파일별 sha256 · 받은 날짜를 적는다.
+4. `detect.ts VENDOR_DIR` 와 단위 시험의 판을 바꾸고, `node src/lib/admin/__tests__/mask-detect.e2e.mjs` 로 찾기 측정 · 실패 흉내 · 바깥 요청 0건을 다시 본 뒤 옛 폴더를 지운다. 새 판이 다른 주소로 기록을 보내면 바깥 요청 시험이 실패한다 — 그 주소를 확인해 `TELEMETRY_HOST` 를 고칠지 총괄과 정한다.
+5. 저장소 `.gitattributes` 의 `public/admin/vendor/** -text` 가 줄바꿈을 바꾸지 않게 한다(README 의 sha256 과 같게).
+
 ## 개인정보 화면 원칙
 
 - 예약 목록에서 연락처는 기본 일부 가림(010-****-1234), 상세에서 전체 표시

@@ -224,6 +224,10 @@ const ownershipCases = [
   { branch: 'AI-aca/t4-admin', file: 'src/lib/ai-guard.ts', expect: 'shared' },
   { branch: 'AI-aca/t1-hub', file: 'supabase/functions/ai-write/index.ts', expect: 'outside' },
   { branch: 'AI-aca/t1-hub', file: 'src/lib/ai-guard.ts', expect: 'shared' },
+  // 관리자 전용 정적 파일(public/admin/**)은 T4, 다른 public 파일은 아님
+  { branch: 'AI-aca/t4-admin', file: 'public/admin/vendor/mediapipe/1.2.3/vision_bundle.mjs', expect: 'own' },
+  { branch: 'AI-aca/t4-admin', file: 'public/robots.txt', expect: 'outside' },
+  { branch: 'AI-aca/t1-hub', file: 'public/admin/vendor/mediapipe/1.2.3/README.md', expect: 'outside' },
 ];
 let ownershipTotal = 0;
 for (const c of ownershipCases) {

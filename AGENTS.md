@@ -46,7 +46,7 @@
 | T1 통합 메인 | `src/pages/index.astro`, `src/components/hub/**`, `src/pages/results/**`, `src/pages/events/**`, `src/pages/admission/**`, `src/pages/notices/**`, `src/pages/rss.xml.ts` |
 | T2 센터 페이지 | `src/pages/[center]/**`, `src/components/center/**`, `src/data/roadmap.json`(docs/05) |
 | T3 예약 폼 | `src/components/forms/**`, `src/lib/booking.ts`, `src/pages/reserve/**`, `src/pages/privacy/**` |
-| T4 관리자 | `src/pages/admin/**`, `src/components/admin/**`, `src/lib/admin/**`, `supabase/storage-policies.sql`, `supabase/functions/invite-admin/**`, `supabase/functions/ai-write/**`, `supabase/functions/_shared/**`(src/lib 복사본 — `node scripts/sync-shared.mjs`), `supabase/ai-write.sql`, `docs/07`(docs/13 T4) |
+| T4 관리자 | `src/pages/admin/**`, `src/components/admin/**`, `src/lib/admin/**`, `supabase/storage-policies.sql`, `supabase/functions/invite-admin/**`, `supabase/functions/ai-write/**`, `supabase/functions/_shared/**`(src/lib 복사본 — `node scripts/sync-shared.mjs`), `supabase/ai-write.sql`, `public/admin/**`(관리자 화면만 쓰는 정적 파일 — 사진 가리기 자동 찾기의 같이 둔 라이브러리 · 모델), `docs/07`(docs/13 T4) |
 | T5 SEO | `src/components/seo/**`, `public/robots.txt`, `astro.config.*`의 sitemap 설정 |
 | T6 모션 | `src/lib/motion.ts`, 각 섹션에 `data-motion` 속성 추가만 |
 | T7 QA | `QA-REPORT.md`. 수정은 이슈로 보고, 직접 수정은 담당 작업 폴더 범위 안에서 |
