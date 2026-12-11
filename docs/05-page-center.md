@@ -92,7 +92,8 @@
 - [다른 센터 보기] → `/` · 개인정보처리방침
 
 ### 9. 하단 고정 바 (모바일)
-- [전화] `tel:{centers.phone}` · [카카오톡] `{centers.kakao_url}` · [예약하기] `#reserve`
+- 2칸: [전화] `tel:{centers.phone}` · [예약하기] `#reserve`
+- 카카오톡 상담 칸은 없다(원장 결정 2026-12-12). DB `centers.kakao_url` 칸은 남아 있지만 화면 · 구조화 데이터(JSON-LD `sameAs`)에서 읽지 않는다
 
 ## 하위 페이지 공통
 

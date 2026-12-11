@@ -1,14 +1,15 @@
 ---
 /**
  * 모바일 하단 고정 바(docs/03, docs/04 10절, docs/05 10절). 1024px 이상에서는 숨긴다.
- * - variant="center": [전화] tel: · [카카오톡] 채널 · [예약하기]
- * - variant="hub": [센터 전화]·[카카오톡]은 5개 센터 목록 창을 연다 · [예약하기]
- * 전화·카카오 값이 DB에 없으면 링크 대신 [자리표시]를 보여 준다.
+ * 2칸이다. 카카오톡 상담은 쓰지 않는다(원장 결정 2026-12-12).
+ * - variant="center": [전화] tel: · [예약하기]
+ * - variant="hub": [센터 전화]는 5개 센터 목록 창을 연다 · [예약하기]
+ * 전화 값이 DB에 없으면 링크 대신 [자리표시]를 보여 준다.
  */
 import type { Center } from '../../lib/centers';
 import { phoneTelHref } from '../../lib/phone';
 
-type BarCenter = Pick<Center, 'id' | 'name' | 'phone' | 'kakao_url'>;
+type BarCenter = Pick<Center, 'id' | 'name' | 'phone'>;
 
 type Props =
   | { variant: 'hub'; centers: readonly BarCenter[]; reserveHref?: string }
@@ -25,35 +26,19 @@ const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
   <nav class="bottom-bar__inner" aria-label="빠른 연락">
     {
       props.variant === 'center' ? (
-        <>
-          {props.center.phone ? (
-            <a class="bottom-bar__item" href={telHref(props.center.phone)}>
-              전화
-            </a>
-          ) : (
-            <span class="bottom-bar__item bottom-bar__item--empty">
-              전화<span class="sr-only">[{props.center.name} 전화번호]</span>
-            </span>
-          )}
-          {props.center.kakao_url ? (
-            <a class="bottom-bar__item" href={props.center.kakao_url}>
-              카카오톡
-            </a>
-          ) : (
-            <span class="bottom-bar__item bottom-bar__item--empty">
-              카카오톡<span class="sr-only">[{props.center.name} 카카오 채널]</span>
-            </span>
-          )}
-        </>
+        props.center.phone ? (
+          <a class="bottom-bar__item" href={telHref(props.center.phone)}>
+            전화
+          </a>
+        ) : (
+          <span class="bottom-bar__item bottom-bar__item--empty">
+            전화<span class="sr-only">[{props.center.name} 전화번호]</span>
+          </span>
+        )
       ) : (
-        <>
-          <button class="bottom-bar__item" type="button" data-sheet-open="bottom-sheet-call">
-            센터 전화
-          </button>
-          <button class="bottom-bar__item" type="button" data-sheet-open="bottom-sheet-kakao">
-            카카오톡
-          </button>
-        </>
+        <button class="bottom-bar__item" type="button" data-sheet-open="bottom-sheet-call">
+          센터 전화
+        </button>
       )
     }
     <a class="bottom-bar__item bottom-bar__item--primary" href={reserveHref}>예약하기</a>
@@ -62,59 +47,33 @@ const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
 
 {
   props.variant === 'hub' && (
-    <>
-      <dialog id="bottom-sheet-call" class="sheet" aria-labelledby="bottom-sheet-call-title">
-        <div class="sheet__head">
-          <h2 id="bottom-sheet-call-title">센터 전화</h2>
-          <button class="sheet__close" type="button" data-sheet-close aria-label="닫기">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.6" />
-            </svg>
-          </button>
-        </div>
-        <ul class="sheet__list">
-          {props.centers.map((c) => (
-            <li>
-              {c.phone ? (
-                <a href={telHref(c.phone)}>
-                  {c.name}
-                  <span class="sheet__value">{c.phone}</span>
-                </a>
-              ) : (
-                <span class="sheet__row">
-                  {c.name}
-                  <span class="sheet__value">[{c.name} 전화번호]</span>
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      </dialog>
-      <dialog id="bottom-sheet-kakao" class="sheet" aria-labelledby="bottom-sheet-kakao-title">
-        <div class="sheet__head">
-          <h2 id="bottom-sheet-kakao-title">카카오톡 상담</h2>
-          <button class="sheet__close" type="button" data-sheet-close aria-label="닫기">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.6" />
-            </svg>
-          </button>
-        </div>
-        <ul class="sheet__list">
-          {props.centers.map((c) => (
-            <li>
-              {c.kakao_url ? (
-                <a href={c.kakao_url}>{c.name}</a>
-              ) : (
-                <span class="sheet__row">
-                  {c.name}
-                  <span class="sheet__value">[{c.name} 카카오 채널]</span>
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      </dialog>
-    </>
+    <dialog id="bottom-sheet-call" class="sheet" aria-labelledby="bottom-sheet-call-title">
+      <div class="sheet__head">
+        <h2 id="bottom-sheet-call-title">센터 전화</h2>
+        <button class="sheet__close" type="button" data-sheet-close aria-label="닫기">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="1.6" />
+          </svg>
+        </button>
+      </div>
+      <ul class="sheet__list">
+        {props.centers.map((c) => (
+          <li>
+            {c.phone ? (
+              <a href={telHref(c.phone)}>
+                {c.name}
+                <span class="sheet__value">{c.phone}</span>
+              </a>
+            ) : (
+              <span class="sheet__row">
+                {c.name}
+                <span class="sheet__value">[{c.name} 전화번호]</span>
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </dialog>
   )
 }
 
@@ -146,7 +105,7 @@ const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
 
   .bottom-bar__inner {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .bottom-bar__item {
@@ -247,7 +206,7 @@ const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
     }
   }
 
-  /* 인쇄(소식지 등 글을 종이로): 전화 · 카카오톡 · 예약 줄은 누를 수 없으니 찍지 않는다 */
+  /* 인쇄(소식지 등 글을 종이로): 전화 · 예약 줄은 누를 수 없으니 찍지 않는다 */
   @media print {
     .bottom-bar {
       display: none;

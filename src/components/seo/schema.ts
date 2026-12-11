@@ -95,7 +95,6 @@ function centerNode(center: Center, site: URL | string | undefined): JsonLdNode 
     geo: geoOf(center),
     openingHours: openingHoursOf(center.hours),
     hasMap: center.map_url,
-    sameAs: center.kakao_url ? [center.kakao_url] : null,
   });
 }
 
