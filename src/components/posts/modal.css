@@ -1,0 +1,260 @@
+/*
+ * 글 바로 보기 창(modal.ts). 확정 톤 시안 G 의 값만 쓴다: 흰 판 · 가는 테두리 · 둥글기 20px · 알약 단추 · 남색 받침.
+ * 휴대폰: 아래에서 올라오는 큰 창. 768px 이상: 가운데 창. 1024px 이상: 양옆 이전 · 다음 화살표.
+ * 움직임은 prefers-reduced-motion: no-preference 일 때만.
+ */
+
+html.pmodal-lock {
+  overflow: hidden;
+}
+
+.pmodal {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-body);
+  overscroll-behavior: contain;
+}
+
+.pmodal::backdrop {
+  background: var(--c-photo-shade);
+}
+
+.pmodal__panel {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  height: calc(100% - 28px);
+  overflow: hidden;
+  border-radius: var(--radius-img) var(--radius-img) 0 0;
+  background: var(--c-bg);
+}
+
+.pmodal__bar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--c-line);
+  background: var(--c-surface);
+}
+
+.pmodal__step,
+.pmodal__tools {
+  display: flex;
+  gap: 6px;
+}
+
+.pmodal__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: 0 12px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--c-surface);
+  color: var(--c-ink);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pmodal__btn--close {
+  border-color: var(--c-navy-cell);
+  background: var(--c-navy-cell);
+  color: var(--c-on-dark);
+}
+
+.pmodal__btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.pmodal__note:empty {
+  display: none;
+}
+
+.pmodal__note {
+  flex-shrink: 0;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--c-line);
+  background: var(--c-bg-tint);
+  font-size: 14px;
+  color: var(--c-ink);
+  overflow-wrap: anywhere;
+}
+
+.pmodal__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.pmodal__loading {
+  padding: 32px var(--gutter);
+  font-size: 15px;
+  color: var(--c-body);
+}
+
+/* 창 안 글: 제목에 초점이 가도 테두리를 그리지 않는다(누른 결과로 옮긴 초점이라) */
+.pmodal__body h1:focus {
+  outline: none;
+}
+
+.pmodal__side {
+  display: none;
+}
+
+@media (min-width: 768px) {
+  .pmodal__panel {
+    top: 32px;
+    right: auto;
+    bottom: 32px;
+    left: 50%;
+    width: min(880px, calc(100% - 80px));
+    height: auto;
+    border-radius: var(--radius-img);
+    transform: translateX(-50%);
+  }
+}
+
+@media (min-width: 1024px) {
+  .pmodal__panel {
+    width: min(920px, calc(100% - 200px));
+  }
+
+  .pmodal__step {
+    display: none;
+  }
+
+  .pmodal__bar {
+    justify-content: flex-end;
+  }
+
+  .pmodal__side {
+    position: absolute;
+    top: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    border: 1px solid var(--c-on-dark-edge);
+    border-radius: var(--radius-pill);
+    background: var(--c-navy-cell);
+    color: var(--c-on-dark);
+    font-size: 32px;
+    line-height: 1;
+    transform: translateY(-50%);
+  }
+
+  .pmodal__side--prev {
+    left: max(16px, calc(50% - min(460px, calc(50% - 100px)) - 80px));
+  }
+
+  .pmodal__side--next {
+    right: max(16px, calc(50% - min(460px, calc(50% - 100px)) - 80px));
+  }
+
+  .pmodal__side:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  .pmodal__side:focus-visible {
+    outline: 3px solid var(--c-accent-soft);
+    outline-offset: 3px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pmodal[open] .pmodal__panel {
+    animation: pmodal-up 0.28s var(--ease-out);
+  }
+
+  .pmodal[open]::backdrop {
+    animation: pmodal-fade 0.28s var(--ease-out);
+  }
+
+  @media (min-width: 768px) {
+    .pmodal[open] .pmodal__panel {
+      animation-name: pmodal-in;
+    }
+  }
+}
+
+@keyframes pmodal-up {
+  from {
+    transform: translateY(40px);
+    opacity: 0;
+  }
+}
+
+@keyframes pmodal-in {
+  from {
+    transform: translate(-50%, 16px);
+    opacity: 0;
+  }
+}
+
+@keyframes pmodal-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 인쇄 · PDF 저장: 창 안 글만 */
+@media print {
+  html.pmodal-lock body > :not(.pmodal) {
+    display: none;
+  }
+
+  html.pmodal-lock {
+    overflow: visible;
+  }
+
+  .pmodal {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+  }
+
+  .pmodal::backdrop {
+    display: none;
+  }
+
+  .pmodal__panel {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    border-radius: 0;
+    transform: none;
+  }
+
+  .pmodal__body {
+    overflow: visible;
+  }
+
+  .pmodal__bar,
+  .pmodal__note,
+  .pmodal__side {
+    display: none;
+  }
+}

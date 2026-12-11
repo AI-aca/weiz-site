@@ -1,0 +1,325 @@
+/**
+ * 글 바로 보기 창 그리기(PostModal.astro 가 처음 쓸 때 받는다). 계획서 Ux8Kd3Rp6Tn2Wq5 묶음 2.
+ *
+ * - 글 화면(정적 글 주소)의 HTML 을 받아 본문(article[data-post-article])을 그대로 창에 넣는다 — 글 화면과 같은 마크업 · 모양.
+ *   그 화면의 스타일(<link> · <style>, 글자 조각 글꼴 포함)을 이 문서에 덧붙인다. 받지 못하면 글 화면으로 그냥 이동한다.
+ * - <dialog>.showModal(): 뒤 화면은 inert(누르기 · 화면 읽기 도구 차단), 뒤 화면 스크롤은 html.pmodal-lock 으로 고정.
+ *   Tab 은 창 안에서 돈다(초점 가두기). Esc · 바깥 · [닫기] · [목록으로] → 기록 한 칸 뒤로(= 창 닫기). 닫으면 누른 카드로 초점이 돌아간다.
+ * - 이전 · 다음 글: 휴대폰은 위 막대 단추, 1024px 이상은 양옆 화살표, 키보드 ← → . 주소는 replaceState 로 바꾼다(뒤로 가기 한 번이면 목록).
+ * - 공유: 휴대폰 공유 창(navigator.share)이 있으면 그것, 없으면 주소 복사. 인쇄 · PDF 저장: 창 안 글만 인쇄(modal.css @media print).
+ * - 움직임 줄이기: 여닫는 움직임은 modal.css 가 prefers-reduced-motion: no-preference 에서만 준다.
+ */
+// 창 모양은 처음 열 때 넣는다(?inline: 페이지 머리의 렌더를 막는 CSS 에 더하지 않게, docs/09 CSS 예산).
+import modalCss from './modal.css?inline';
+import { modalPath } from './modal-path';
+
+interface Ui {
+  dialog: HTMLDialogElement;
+  body: HTMLElement;
+  note: HTMLElement;
+  prev: HTMLButtonElement[];
+  next: HTMLButtonElement[];
+}
+
+let ui: Ui | null = null;
+/** 창을 열기 전 문서 제목 · 누른 카드 */
+let listTitle = '';
+let opener: HTMLElement | null = null;
+/** 지금 창에 있는 글 주소 · 이전 · 다음 글 주소 */
+let current = '';
+let prevHref: string | null = null;
+let nextHref: string | null = null;
+/** 늦게 도착한 글이 새 글을 덮지 않게 */
+let ticket = 0;
+let noteTimer = 0;
+
+const cache = new Map<string, Promise<Document>>();
+
+function load(path: string): Promise<Document> {
+  let p = cache.get(path);
+  if (!p) {
+    p = fetch(path, { credentials: 'same-origin' })
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.text();
+      })
+      .then((html) => new DOMParser().parseFromString(html, 'text/html'));
+    p.catch(() => cache.delete(path));
+    cache.set(path, p);
+  }
+  return p;
+}
+
+/** 누르려는 낌새에 미리 받기(실패는 무시 — 누를 때 다시 받는다). */
+export function prefetch(path: string): void {
+  load(path).catch(() => undefined);
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, text = ''): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (text) node.textContent = text;
+  return node;
+}
+
+function button(cls: string, label: string, text: string, act: string): HTMLButtonElement {
+  const b = el('button', { type: 'button', class: cls, 'aria-label': label, 'data-act': act }, text);
+  return b;
+}
+
+function build(): Ui {
+  const style = el('style', { 'data-pmodal-css': '' });
+  style.textContent = modalCss;
+  document.head.append(style);
+  const dialog = el('dialog', { class: 'pmodal', 'aria-labelledby': 'pmodal-title' });
+  const panel = el('div', { class: 'pmodal__panel' });
+  const bar = el('div', { class: 'pmodal__bar' });
+  const step = el('div', { class: 'pmodal__step' });
+  const barPrev = button('pmodal__btn', '이전 글', '이전', 'prev');
+  const barNext = button('pmodal__btn', '다음 글', '다음', 'next');
+  step.append(barPrev, barNext);
+  const tools = el('div', { class: 'pmodal__tools' });
+  tools.append(
+    button('pmodal__btn', '공유(주소 복사)', '공유', 'share'),
+    button('pmodal__btn', '인쇄 · PDF 저장', '인쇄', 'print'),
+    button('pmodal__btn pmodal__btn--close', '닫기', '닫기', 'close'),
+  );
+  bar.append(step, tools);
+  const note = el('p', { class: 'pmodal__note', role: 'status' });
+  const body = el('div', { class: 'pmodal__body', 'data-pmodal-body': '' });
+  panel.append(bar, note, body);
+  const sidePrev = button('pmodal__side pmodal__side--prev', '이전 글', '‹', 'prev');
+  const sideNext = button('pmodal__side pmodal__side--next', '다음 글', '›', 'next');
+  dialog.append(panel, sidePrev, sideNext);
+  document.body.append(dialog);
+
+  dialog.addEventListener('cancel', (e) => {
+    e.preventDefault();
+    requestClose();
+  });
+  dialog.addEventListener('click', (e) => {
+    // 바깥(창 판 밖 어두운 곳) 누르기
+    if (e.target === dialog) {
+      requestClose();
+      return;
+    }
+    const target = e.target instanceof Element ? e.target : null;
+    const act = target?.closest<HTMLElement>('[data-act]')?.dataset.act;
+    if (act) {
+      if (act === 'close') requestClose();
+      else if (act === 'prev') go(prevHref);
+      else if (act === 'next') go(nextHref);
+      else if (act === 'share') void share();
+      else if (act === 'print') window.print();
+      return;
+    }
+    // 글 안의 링크: 이전 · 다음 글은 창 안에서, [목록으로]는 창 닫기, 그 밖은 그대로 이동
+    const a = target?.closest('a[href]');
+    if (!(a instanceof HTMLAnchorElement) || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (a.closest('.post__back')) {
+      e.preventDefault();
+      requestClose();
+    } else if (a.matches('[data-f="prev"], [data-f="next"]')) {
+      const path = modalPath(new URL(a.href));
+      if (path) {
+        e.preventDefault();
+        go(path);
+      }
+    }
+  });
+  dialog.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab') trapTab(e);
+    else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+      const t = e.target instanceof HTMLElement ? e.target : null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      const href = e.key === 'ArrowLeft' ? prevHref : nextHref;
+      if (!href) return;
+      e.preventDefault();
+      go(href);
+    }
+  });
+  return { dialog, body, note, prev: [barPrev, sidePrev], next: [barNext, sideNext] };
+}
+
+/** 창 안에서 보이는 초점 대상만 돌린다(맨 끝 → 처음, 처음 → 맨 끝). */
+function trapTab(e: KeyboardEvent) {
+  if (!ui) return;
+  const items = [
+    ...ui.dialog.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])'),
+  ].filter((n) => !n.closest('[hidden]') && n.getClientRects().length > 0);
+  if (items.length === 0) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  const active = document.activeElement;
+  if (e.shiftKey && (active === first || !ui.dialog.contains(active))) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && (active === last || !ui.dialog.contains(active))) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
+function say(message: string) {
+  if (!ui) return;
+  window.clearTimeout(noteTimer);
+  ui.note.textContent = message;
+  noteTimer = window.setTimeout(() => {
+    if (ui) ui.note.textContent = '';
+  }, 4000);
+}
+
+async function share() {
+  const url = location.href;
+  if (typeof navigator.share === 'function' && matchMedia('(pointer: coarse)').matches) {
+    try {
+      await navigator.share({ title: document.title, url });
+      return;
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    say('글 주소를 복사했습니다.');
+  } catch {
+    say(`주소를 복사하지 못했습니다. 주소: ${url}`);
+  }
+}
+
+/** 받은 글 화면의 스타일을 이 문서에 덧붙인다. 글자 조각 글꼴(PostFonts)은 글마다 바뀌므로 바꿔 끼운다. */
+async function adoptStyles(doc: Document): Promise<void> {
+  const waits: Promise<void>[] = [];
+  const have = new Set([...document.querySelectorAll('style')].map((s) => s.textContent ?? ''));
+  for (const node of doc.head.querySelectorAll<HTMLElement>('link[rel="stylesheet"], style')) {
+    if (node instanceof HTMLLinkElement) {
+      const href = node.getAttribute('href');
+      if (!href || [...document.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].some((l) => l.getAttribute('href') === href)) continue;
+      const link = el('link', { rel: 'stylesheet', href });
+      waits.push(
+        new Promise<void>((resolve) => {
+          link.addEventListener('load', () => resolve(), { once: true });
+          link.addEventListener('error', () => resolve(), { once: true });
+        }),
+      );
+      document.head.append(link);
+      continue;
+    }
+    const css = node.textContent ?? '';
+    if (/@font-face[^}]*WEIZ Post/.test(css)) {
+      document.head.querySelector('style[data-pmodal-font]')?.remove();
+      const style = el('style', { 'data-pmodal-font': '' });
+      style.textContent = css;
+      document.head.append(style);
+    } else if (!have.has(css)) {
+      const style = el('style', { 'data-pmodal-style': '' });
+      style.textContent = css;
+      document.head.append(style);
+      have.add(css);
+    }
+  }
+  // 스타일이 늦으면(느린 회선) 3초 뒤 그대로 보인다.
+  await Promise.race([Promise.all(waits), new Promise((r) => setTimeout(r, 3000))]);
+}
+
+function setStep(prev: string | null, next: string | null) {
+  prevHref = prev;
+  nextHref = next;
+  for (const b of ui?.prev ?? []) b.disabled = !prev;
+  for (const b of ui?.next ?? []) b.disabled = !next;
+}
+
+/** 글 안 이전 · 다음 링크 주소(숨은 링크는 없음으로) */
+function stepHref(article: HTMLElement, name: 'prev' | 'next'): string | null {
+  const a = article.querySelector<HTMLAnchorElement>(`[data-f="${name}"]`);
+  return a && !a.hidden && !a.closest('[hidden]') ? a.href : null;
+}
+
+async function showPost(path: string): Promise<void> {
+  if (!ui) return;
+  const mine = ++ticket;
+  current = path;
+  setStep(null, null);
+  ui.body.setAttribute('aria-busy', 'true');
+  const loading = el('p', { class: 'pmodal__loading', role: 'status' }, '글을 불러오는 중입니다.');
+  ui.body.replaceChildren(loading);
+  let doc: Document;
+  try {
+    doc = await load(path);
+  } catch {
+    if (mine === ticket) location.assign(path);
+    return;
+  }
+  if (mine !== ticket) return;
+  const source = doc.querySelector<HTMLElement>('article[data-post-article][data-mode="static"]');
+  if (!source) {
+    location.assign(path);
+    return;
+  }
+  await adoptStyles(doc);
+  if (mine !== ticket || !ui) return;
+  const article = document.importNode(source, true);
+  const title = article.querySelector<HTMLElement>('h1');
+  if (title) {
+    title.id = 'pmodal-title';
+    title.tabIndex = -1;
+  }
+  ui.body.replaceChildren(article);
+  ui.body.removeAttribute('aria-busy');
+  ui.body.scrollTop = 0;
+  if (doc.title) document.title = doc.title;
+  setStep(stepHref(article, 'prev'), stepHref(article, 'next'));
+  title?.focus({ preventScroll: true });
+  const eventId = article.dataset.eventId;
+  if (eventId) void import('./event-recheck').then((m) => m.recheckEvent(article, eventId));
+}
+
+/** 이전 · 다음 글: 정적 글이면 창 안에서(주소는 바꿔 끼움), 아니면(대체 주소) 그 화면으로 이동 */
+function go(href: string | null) {
+  if (!href) return;
+  const path = modalPath(new URL(href, location.href));
+  if (!path) {
+    location.assign(href);
+    return;
+  }
+  history.replaceState({ ...(history.state as object | null), pmodal: path }, '', path);
+  void showPost(path);
+}
+
+/**
+ * 창 열기. push: 카드를 눌렀을 때(기록에 글 주소 한 칸) · false: 앞으로 가기로 돌아왔을 때.
+ */
+export async function openModal(path: string, { push, opener: from = null }: { push: boolean; opener?: HTMLElement | null }): Promise<void> {
+  ui ??= build();
+  if (!ui.dialog.open) {
+    listTitle = document.title;
+    opener = from ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    document.documentElement.classList.add('pmodal-lock');
+    ui.dialog.showModal();
+    ui.dialog.querySelector<HTMLElement>('[data-act="close"]')?.focus({ preventScroll: true });
+  } else if (from) opener = from;
+  if (push) history.pushState({ ...(history.state as object | null), pmodal: path }, '', path);
+  if (path !== current || !ui.body.querySelector('[data-post-article]')) await showPost(path);
+}
+
+/** 닫기 요청: 창이 연 기록 칸이 있으면 한 칸 뒤로(popstate → closeNow), 없으면 바로 닫는다. */
+export function requestClose(): void {
+  const state = history.state as { pmodal?: unknown } | null;
+  if (typeof state?.pmodal === 'string') history.back();
+  else closeNow();
+}
+
+/** 창을 닫고 초점을 누른 카드(지금 글의 카드가 목록에 있으면 그 카드)로 돌린다. */
+export function closeNow(): void {
+  if (!ui?.dialog.open) return;
+  ticket += 1;
+  ui.dialog.close();
+  document.documentElement.classList.remove('pmodal-lock');
+  ui.body.replaceChildren();
+  ui.note.textContent = '';
+  document.title = listTitle;
+  const here = [...document.querySelectorAll<HTMLAnchorElement>('[data-post-modal] a[href]')].find((a) => new URL(a.href).pathname === current);
+  const back = here ?? (opener?.isConnected ? opener : null);
+  current = '';
+  back?.focus({ preventScroll: true });
+}
