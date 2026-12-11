@@ -352,16 +352,16 @@
       ],
       "bytes": {
         "480": {
-          "avif": 2576,
-          "webp": 3280
+          "avif": 3025,
+          "webp": 4078
         },
         "900": {
-          "avif": 5885,
-          "webp": 7386
+          "avif": 6818,
+          "webp": 8934
         }
       },
       "source": "v2/P4-notice.jpg",
-      "note": "접이 카드와 황동 문진 (공지)"
+      "note": "접이 카드와 황동 집게 (공지)"
     },
     "post-event": {
       "ratio": [

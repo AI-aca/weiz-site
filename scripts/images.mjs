@@ -60,7 +60,7 @@ export const IMAGES = [
   { name: 'post-admission', v2: { file: 'P1-admission.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '세워 둔 빈 공책 (입시정보)' },
   { name: 'post-analysis', v2: { file: 'P2-analysis.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '직각삼각자와 모눈종이 (내신분석·내신 우수자)' },
   { name: 'post-class', v2: { file: 'P3-class.jpg', fit: { ratio: [3, 2], scale: 0.9 } }, widths: [480, 900], note: '수업 모습·그 밖의 센터 이야기' },
-  { name: 'post-notice', v2: { file: 'P4-notice.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '접이 카드와 황동 문진 (공지)' },
+  { name: 'post-notice', v2: { file: 'P4-notice.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '접이 카드와 황동 집게 (공지)' },
   { name: 'post-event', v2: { file: 'P5-event.jpg', fit: { ratio: [3, 2], scale: 0.9 } }, widths: [480, 810], note: '행사' },
 ];
 
