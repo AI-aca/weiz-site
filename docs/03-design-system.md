@@ -123,7 +123,7 @@
 | 상단 헤더 | `position: sticky; top: 0`, 높이 60px, 바탕 `--c-bg`, 아래 1px 선 |
 | 햄버거 메뉴(모바일) | 44×44 버튼, 펼치면 헤더 아래로 목록(항목 높이 52px, 18px 글자) |
 | 센터 메뉴 칩(센터 페이지) | 헤더 아래 48px 띠, 가로 스크롤, 스크롤바 숨김, 항목 높이 44px |
-| 하단 고정 바(모바일 전용) | `position: sticky; bottom: 0`, 높이 56px + `env(safe-area-inset-bottom)`, 3칸: 전화 · 카카오톡 · 예약하기(네이비 `--c-ink` 바탕) |
+| 하단 고정 바(모바일 전용) | `position: sticky; bottom: 0`, 높이 56px + `env(safe-area-inset-bottom)`, 2칸(`repeat(2, minmax(0, 1fr))`): 전화 · 예약하기(골드 `--c-gold` 바탕 + 남색 글자, 확정 톤 시안 G). 카카오톡 상담은 쓰지 않는다(원장 결정 2026-12-12) |
 | 주요 버튼 | 높이 52–56px, 알약, 바탕 `--c-gold`, 글자 `--c-ink` 700, 15–16px(확정 톤 2026-12-11, 이전 남색 바탕) |
 | 보조 버튼 | 높이 52px, 알약, 1px `--c-line-strong` 테두리, 흰 바탕(남색 바탕 위는 투명 + `--c-on-dark-edge` 테두리 · 흰 글자) |
 | 입력칸·선택칸 | 높이 52px, 1px `--c-input-border`, 글자 16px, 라벨은 위에 13px |

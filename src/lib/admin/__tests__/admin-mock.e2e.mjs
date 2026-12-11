@@ -742,8 +742,8 @@ async function main() {
       assert.equal(post.body.type, 'admission');
     });
 
-    await scenario('센터 정보: 센터 관리자는 자기 센터만 수정', async () => {
-      const page = await newPage();
+    await scenario('센터 정보 360px: 센터 관리자는 자기 센터만 수정 · 카카오톡 채널 칸 없음', async () => {
+      const page = await newPage(360);
       const log = await mock(page, ref, {
         admin: MANAGER,
         tables: { centers: [{ ...CENTERS[0], address: null, phone: null, subjects: ['math', 'science'] }] },
@@ -751,12 +751,18 @@ async function main() {
       await page.goto(`${BASE}/admin/center/`);
       await page.getByLabel('전화').fill('032-000-0000');
       assert.equal(await page.getByText('노출 (통합 관리자)').count(), 0);
+      // 카카오톡 채널은 쓰지 않는다(원장 결정 2026-12-12): 입력 칸 없음 · 지도 링크(네이버·카카오맵)는 그대로
+      assert.equal(await page.getByLabel('카카오톡 채널 주소').count(), 0, '카카오톡 채널 주소 칸이 남아 있음');
+      assert.equal(await page.locator('[name="kakao_url"]').count(), 0);
+      assert.equal(await page.getByLabel('지도 링크(네이버·카카오맵)').count(), 1);
+      await page.screenshot({ path: path.join(OUT, 'center-info-manager-360.png'), fullPage: true });
       await page.getByRole('button', { name: '저장' }).click();
       await page.getByText('센터 정보를 저장했습니다.', { exact: false }).waitFor();
       const patch = log.find((l) => l.method === 'PATCH' && l.table === 'centers');
       assert.ok(patch.search.includes('id=eq.songdo'));
       assert.equal(patch.body.phone, '032-000-0000');
       assert.equal('is_visible' in patch.body, false);
+      assert.equal('kakao_url' in patch.body, false, '저장 때 DB 의 kakao_url 칸을 건드리면 안 됨');
     });
 
     await scenario('통합 관리자: 관리자 계정 목록·초대', async () => {
