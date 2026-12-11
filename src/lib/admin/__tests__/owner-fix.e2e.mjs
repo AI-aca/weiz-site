@@ -181,7 +181,6 @@ export async function ownerFixScenarios({ scenario, newPage, ref, base }) {
     assert.equal(await page.locator('[data-admin-scope]').isVisible(), true, '새 글에서는 머리 줄 센터 선택이 보입니다');
     assert.equal(await page.locator('.adm-h1').innerText(), '글 만들기');
     await page.locator('[data-template="general_notice"]').click();
-    await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
     await page.getByLabel('제목').fill('[가짜] 센터 바꾸기 전 제목');
     await page.locator('[data-write-step] [data-field="body"]').fill('[가짜] 센터 바꾸기 전 본문');
     // 자동 보관(0.6초)을 기다리지 않고 바로 바꿔도 잃지 않는다
@@ -211,7 +210,6 @@ export async function ownerFixScenarios({ scenario, newPage, ref, base }) {
     await mock(a, ref, { admin: MANAGER, tables: { posts: [] } });
     await a.goto(`${base}/admin/write/?from=notice`);
     await a.locator('[data-template="general_notice"]').click();
-    await a.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
     await a.getByLabel('제목').fill('[가짜] 탭A 제목');
     await a.locator('[data-write-step] [data-field="body"]').fill('[가짜] 김가짜 학생 탭A 본문');
     await waitStored(a);
@@ -279,7 +277,6 @@ export async function ownerFixScenarios({ scenario, newPage, ref, base }) {
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
     await page.goto(`${base}/admin/write/?from=notice`);
     await page.locator('[data-template="general_notice"]').click();
-    await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
     await page.getByLabel('제목').fill('[가짜] 폭 없는 글자 시험');
     await page.locator('[data-write-step] [data-field="body"]').fill(`가짜 본문입니다. 문의 010${ZW}-1234-5678, 메일 a${ZW}@b.com`);
     await toLast(page);
