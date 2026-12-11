@@ -1,5 +1,7 @@
 /* =====================================================================
-   디자인 토큰 — 색·글꼴 시안 V2 "화이트 & 네이비" (원장님 결정 2026-12-01)
+   디자인 토큰 — 확정 톤 "시안 G, 남색 조금 뺌" (원장님 확정 2026-12-11)
+   남색 · 골드 · 옅은 남회색 셋과 그 농담만. 단추는 알약, 칸은 흰 바탕 + 가는 테두리 + 둥글기 18px(사진 · 큰 칸 20px), 그림자 없음.
+   글꼴은 시안 V2(2026-12-01) 그대로. 관리자 화면(/admin)은 톤을 바꾸지 않는다(src/styles/tokens.css 의 :root:has(.adm)).
    실제 사이트의 값은 src/styles/tokens.css 가 기준이다(이 파일은 원본 사본).
    본사 CI 수령 시 색상 값만 교체. 컴포넌트에는 hex 대신 변수만 사용.
    ===================================================================== */
@@ -13,20 +15,33 @@
 :root {
   /* 색 */
   --c-bg: #FFFFFF;
-  --c-bg-alt: #F0F3F8;
+  --c-bg-alt: #F3F6FA;
+  --c-bg-tint: #EEF2F8;
   --c-surface: #FFFFFF;
   --c-ink: #0E2240;
   --c-body: #2A3344;
   --c-muted: #4A5466;
   --c-accent: #8F6410;
-  --c-accent-soft: #E2BE6E;
-  --c-line: #D3DAE5;
-  --c-line-soft: #E4E9F0;
+  --c-accent-soft: #F5C043;
+  --c-line: #E3E8F0;
+  --c-line-soft: #EEF2F8;
+  --c-line-strong: #B9C4D6;
   --c-input-border: #8794A7;
+  --c-gold: #F2B632;
+  --c-gold-pale: #FBEBC2;
+  --c-navy-from: #152E58;
+  --c-navy-to: #234680;
+  --c-navy-cell: #1A3563;
+  --g-navy: linear-gradient(165deg, var(--c-navy-from) 0%, var(--c-navy-to) 100%);
   --c-on-dark: #FFFFFF;
   --c-on-dark-muted: #C8D2E2;
-  --c-on-dark-line: #2A4166;
-  --c-on-dark-note: #A3B2C9;
+  --c-on-dark-note: #B4C1D6;
+  --c-on-dark-line: color-mix(in srgb, var(--c-on-dark) 16%, transparent);
+  --c-ink-raise: color-mix(in srgb, var(--c-on-dark) 10%, transparent);
+  --c-on-dark-edge: color-mix(in srgb, var(--c-on-dark) 60%, transparent);
+  --c-photo-shade: color-mix(in srgb, var(--c-navy-from) 86%, transparent);
+  --c-photo-clear: color-mix(in srgb, var(--c-navy-from) 0%, transparent);
+  --c-focus: var(--c-accent);
 
   /* 글꼴 */
   --f-display: 'WEIZ Display', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
@@ -48,9 +63,12 @@
   --lh-body: 1.75;
 
   /* 간격 */
-  --container: 1240px;
+  --container: 1320px;
+  --measure: 720px;
+  --hero-max: 760px;
+  --fs-display-pc: 64px;
   --gutter: 20px;
-  --section-y: 56px;
+  --section-y: 48px;
 
   /* 컴포넌트 */
   --header-h: 60px;
@@ -60,7 +78,9 @@
   --btn-h: 52px;
   --btn-h-lg: 56px;
   --input-h: 52px;
-  --radius: 0px;
+  --radius: 18px;
+  --radius-img: 20px;
+  --radius-sm: 12px;
   --radius-pill: 999px;
 
   /* 모션 */
@@ -85,7 +105,7 @@
     --fs-stat: 52px;
     --fs-body-lg: 18px;
     --fs-label: 13px;
-    --section-y: 104px;
+    --section-y: 88px;
   }
 }
 
@@ -103,7 +123,7 @@ body {
 input, select, textarea, button { font: inherit; }
 input, select, textarea { font-size: var(--fs-input); }
 a { color: inherit; }
-:focus-visible { outline: 2px solid var(--c-accent); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--c-focus); outline-offset: 2px; }
 
 .container {
   max-width: var(--container);
