@@ -270,8 +270,13 @@ test('⑦ 사람 이름 · 안 걸림 (1) 닫힌 목록: 기능어 · 이름에 
   ]) {
     noName(s);
   }
-  // 6차(구조 3차): 이름 모양 낱말(이름 글자 둘 — 재원)은 닫힌 목록에 있어도 안 걸림이 될 수 없다(묻는다)
-  suspect('재원 학생', '재원');
+  // 마지막 고침(고정 시험 묶음 · 총괄 결정): 호칭 앞 꾸밈말(TITLE_MODIFIERS 재원 · 전임)은 띄어 쓴 호칭 바로 앞에서 안 걸림.
+  // 사람 이름 뒤에만 붙는 호칭(군 · 양 · 어린이 · 씨) 앞에서는 묻고, 붙여 쓴 꼴 · 직함 뒤는 그대로 묻는다
+  for (const s of ['재원 학생', '재원 원생이 참여합니다.', '중등 재원 학생을 위한 보충', '전임 강사가 설명합니다.', '전임 교사']) noName(s);
+  suspect('재원 군이 참여합니다.', '재원');
+  suspect('재원 양', '재원');
+  suspect('재원 씨라고 합니다.', '재원');
+  suspect('원장 재원 발표', '재원');
 });
 
 test('⑦ 사람 이름 · 안 걸림 (2) 닫힌 목록 ① 활용형(세 글자 이상 · 보조 동사 자리) · ② 보통 명사 + 조사 — 앞 낱말은 보지 않는다(5차 방침)', () => {
@@ -1156,7 +1161,8 @@ test('⑦ 6차 성질 (1) 이름 모양 전부 — 두 글자는 모두, 세 글
         continue;
       }
       lines += 1;
-      if (!caughtIn(p.s, w, p.at) && !NAME_LISTS.nameShapeOk.has(w)) missed.push(p.s);
+      // 예외: 예외 목록(NAME_SHAPE_OK) · 띄어 쓴 학생 호칭 앞 꾸밈말(TITLE_MODIFIERS — 마지막 고침)
+      if (!caughtIn(p.s, w, p.at) && !NAME_LISTS.nameShapeOk.has(w) && !(NAME_LISTS.titleModifiers.has(w) && /@ (학생|원생)/.test(tpl))) missed.push(p.s);
     }
   };
   // 두 글자: (이름 글자 · 성) + 이름 글자 — 전부 × 11 자리
@@ -1210,23 +1216,26 @@ test('⑦ 6차 회귀: 채점표 B-1 놓침 216 · B-2 경계 꼴 63 · 새 문�
   assert.deepEqual([MISSED_B1_216.length, EDGE_B2_63.length, PROBLEMS_6.length], [216, 63, 41]);
   const none = [];
   const leaked = [];
+  const modifier = [];
   for (const r of MISSED_B1_216) {
     const m = maskInput(r.sentence);
-    if (!m.masked && !m.suspects.length) none.push(r.sentence);
+    if (!m.masked && !m.suspects.length) (NAME_LISTS.titleModifiers.has(r.word) ? modifier : none).push(r.sentence);
     if (maskAsked(r.sentence).text.includes(r.word)) leaked.push(r.sentence);
   }
   // B-2 가운데 문법 밖(남는 위험 — docs/07): 영문 · 한자 이름, 호칭 + 조사 뒤 이름, 한 글자 + 붙인 호칭("김원생"). "재원생들이"는 이름이 아닌 정상 낱말
   const outside = ['Kevin 학생이 발표했습니다.', '盧佳彬 학생이 발표했습니다.', '학생이 노카빈 발표했습니다.', '학생의 노카빈 노트입니다.', '원장님께서 노카빈 안내했습니다.', '선생님의 노카빈 피드백입니다.', '재원생들이 참여했습니다.', '김원생이 참여했습니다.'];
   for (const s of outside) noName(s);
+  // 마지막 고침(총괄 결정): "재원 학생"은 호칭 앞 꾸밈말로 묻지 않는다 — 이름 "재원"이 이 꼴로 오면 놓침(남는 위험 — docs/07)
   for (const s of [...EDGE_B2_63.map((r) => r.s).filter((x) => !outside.includes(x)), ...PROBLEMS_6]) {
     const m = maskInput(s);
-    if (!m.masked && !m.suspects.length) none.push(s);
+    if (!m.masked && !m.suspects.length) (/^(재원|전임) (학생|원생)/.test(s) ? modifier : none).push(s);
     if (/노\s?카\s?빈|타\s?빈|노○빈/.test(maskAsked(s).text)) leaked.push(`${s} → ${maskAsked(s).text}`);
   }
+  assert.deepEqual([...new Set(modifier)], ['재원 학생이 발표했습니다.']);
   assert.deepEqual(none, [], '안 걸림');
   assert.deepEqual(leaked, [], '답 뒤 남음');
   // 대표 꼴의 판정(확실 · 의심)
-  for (const s of ['이해준 학생이 발표했습니다.', '이해인 학생이 발표했습니다.', '정다운 학생이 참여했습니다.', '재원 학생이 발표했습니다.', '희지 군이 참여했습니다.']) caught(s);
+  for (const s of ['이해준 학생이 발표했습니다.', '이해인 학생이 발표했습니다.', '정다운 학생이 참여했습니다.', '재원 군이 발표했습니다.', '희지 군이 참여했습니다.']) caught(s);
   for (const [s, n] of [['원장 유지은 안내', '유지은'], ['원장가은이 안내', '가은'], ['이 재원 학생이 발표했습니다.', '이재원'], ['해 지은 학생이 발표했습니다.', '지은'], ['원장 이 담은은이 안내했습니다.', '이담은은'], ['센터장님 전달아이 안내했습니다.', '전달아']]) suspect(s, n);
   for (const s of ['담임선생님노카빈이 안내했습니다.', '1)노카빈 학생이 발표했습니다.', '노카빈 학생마저 놀랐습니다.', '노카빈 씨라고 합니다.', '담임님 노카빈 지도', '<노카빈> 학생', '노카빈🎉학생']) caught(s);
   // "이 재원"을 "이름입니다"로 답하면 띄어 쓴 성 글자까지 가린다
@@ -1243,10 +1252,12 @@ test('⑦ 6차 회귀: 채점표 A 실제 이름 꼴(직접 목록 73 + 규칙�
       if (!m.masked && !m.suspects.length) none.add(w);
     }
   }
-  const shaped = [...none].filter((w) => NAME_LISTS.isNameShape(w) && !NAME_LISTS.nameShapeOk.has(w));
+  // 마지막 고침: 호칭 앞 꾸밈말(재원)은 "재원 학생이" 자리에서만 안 걸림 — 다른 세 자리에서는 잡힌다
+  for (const w of NAME_LISTS.titleModifiers) for (const s of [`원장 ${w} 발표`, `${w} 군이 발표했습니다.`]) assert.ok(maskInput(s).suspects.length, s);
+  const shaped = [...none].filter((w) => NAME_LISTS.isNameShape(w) && !NAME_LISTS.nameShapeOk.has(w) && !NAME_LISTS.titleModifiers.has(w));
   assert.deepEqual(shaped, [], '이름 모양인데 안 걸림');
   // 남는 위험(docs/07): 이름 글자 목록 밖 글자가 든 낱말(완주 · 교정 · 이모란 …)과 총괄이 예외로 정한 "이해"
-  assert.deepEqual([...none].sort(), ['고모란', '고양', '광명', '교정', '대한', '도약', '도와준', '봄', '선행', '성취', '안심', '오래', '와준', '완주', '이른', '이모란', '이뤄진', '이루는', '이어진', '이제', '이해', '주어진', '지켜준', '지키는', '태어난', '한강', '한국', '화합'].sort());
+  assert.deepEqual([...none].sort(), ['고모란', '고양', '광명', '교정', '대한', '도약', '도와준', '봄', '선행', '성취', '안심', '오래', '와준', '완주', '이른', '이모란', '이뤄진', '이루는', '이어진', '이제', '이해', '재원', '주어진', '지켜준', '지키는', '태어난', '한강', '한국', '화합'].sort());
 });
 
 test('⑦ 6차: origin/main 이 확실로 잡던 무작위 2,000 문장 — 지금 안 걸림은 예외 목록 낱말뿐', (t) => {
@@ -1277,6 +1288,63 @@ test('⑦ 6차 변이 #4 · #14: 띄어 쓴 마디가 둘 이상이면 가리킴
     const r = aiTextCheck({ title: '안내', summary: '요약입니다.', body: s }, { knownNames: ['가미'] });
     assert.equal(r.passed, false, s);
   }
+});
+
+test('⑦ 마지막 고침 1: 쉼표 · 가운뎃점 · 와/과 · 및 으로 나열한 이름 + 호칭 — 앞쪽 낱말도 호칭 바로 앞 낱말과 같은 규칙(확실이면 확실, 의심이면 의심)', () => {
+  const sureAll = (s, ns) => {
+    const m = maskInput(s);
+    for (const n of ns) assert.ok(!m.text.includes(n), `${s} → ${m.text}`);
+  };
+  sureAll('김가온, 박나린, 이다솔 학생이 보강에 참석합니다.', ['김가온', '박나린', '이다솔']);
+  sureAll('김가온·박나린 학생이 참석합니다.', ['김가온', '박나린']);
+  sureAll('김가온과 박나린 학생이 참석합니다.', ['김가온', '박나린']);
+  sureAll('김가온 및 박나린 원생이 참석합니다.', ['김가온', '박나린']);
+  sureAll('남궁가온, 황보나린 학생만 남았습니다.', ['남궁가온', '황보나린']);
+  // 성 없는 이름: 모두 묻는다
+  for (const [s, ns] of [['가온, 나린, 다솔 학생이 설명했습니다.', ['가온', '나린', '다솔']], ['한별, 이슬, 나래 양은 후보입니다.', ['한별', '이슬', '나래']]]) {
+    const got = maskInput(s).suspects.map((x) => x.text);
+    for (const n of ns) assert.ok(got.includes(n), `${s} → ${JSON.stringify(got)}`);
+  }
+  // 점수표 나(facts.mjs)와 같은 판정: 쉼표 뒤 성 + 이름은 확실(앞 낱말은 쉼표를 넘지 않는다)
+  assert.deepEqual(personNames('하는 학생, 싶은 학생, 학부모와 학생, 김로운 학생, 정원은 학생'), ['김로운']);
+  // 호칭 바로 앞 낱말이 걸리지 않으면 나열도 보지 않는다 · 호칭이 든 낱말에서 멈춘다
+  for (const s of ['수학, 과학 선생님이 설명합니다.', '국어, 영어, 수학 교사가 모였습니다.', '학부모님, 학생 여러분', '상담, 진로 교사']) noName(s);
+});
+
+test('⑦ 마지막 고침 1: 잡힌 성 + 이름은 성을 뺀 이름도 같은 글 모든 자리에서 가린다(확실 · "이름입니다" 답 · 넘겨받은 이름)', () => {
+  for (const s of ['김가온 학생이 결석해서 내일 가온은 보강을 잡습니다.', '김가온 학생은 집중력이 좋으며 가온까지 과제를 마쳤습니다.', '김가온 학생의 출결을 보고 가온의 보강을 정했습니다.', '김가온 학생이 일찍 와서 가온과 복습했습니다.', '남궁가온 학생이 왔고 가온도 모둠장을 맡았습니다.']) {
+    const m = maskInput(s);
+    assert.ok(!m.text.includes('가온'), `${s} → ${m.text}`);
+    assert.deepEqual(m.names.filter((n) => n === '가온'), [], '성을 뺀 이름은 names 에 넣지 않는다');
+  }
+  // "이름입니다" 답
+  const s = '원장 김가온 발표, 가온은 준비를 마쳤습니다.';
+  assert.ok(!maskInput(s, { asked: ['김가온'] }).text.includes('가온'));
+  // 다른 칸(넘겨받은 이름)
+  assert.ok(!maskInput('가온은 발표를 맡았습니다.', { names: ['김가온'] }).text.includes('가온'));
+  // 낱말 처음에서 시작하고 뒤가 조사 · 끝 · 구두점일 때만
+  assert.equal(maskInput('김가온 학생과 가온누리 행사').text.includes('가온누리'), true);
+});
+
+test('⑦ 마지막 고침 1: 사람 이름 뒤에만 붙는 호칭(군 · 양 · 어린이 · 씨) 바로 앞 낱말은 낱말 목록에 있어도 묻는다(이름 길이만)', () => {
+  for (const [s, n] of [['지도 군은 실험 순서를 정리했습니다.', '지도'], ['새벽 군을 명단에 올렸습니다.', '새벽'], ['맑은 어린이가 발표했습니다.', '맑은'], ['우리 양이 왔습니다.', '우리'], ['세움 학생에게 전달했습니다.', '세움']]) {
+    assert.ok(maskInput(s).suspects.map((x) => x.text).includes(n), s);
+  }
+  assert.deepEqual([...NAME_LISTS.personOnlyTitles].sort(), ['군', '씨', '양', '어린이']);
+  // 이름 길이가 아닌 낱말 · 기능어 · 붙여 쓴 꼴은 그대로
+  for (const s of ['초등 저학년 어린이 눈높이', '참여한 어린이', '날씨가 좋습니다.']) assert.deepEqual(maskInput(s).suspects, [], s);
+  // 값: 두 글자 낱말은 목록에 있어도 묻는다("모든 어린이" · "풀이 양만" — 놓침 0 이 물음 적게보다 먼저)
+  for (const s of ['모든 어린이가 참여합니다.', '문제 풀이 양만 늘리기보다']) assert.equal(maskInput(s).suspects.length, 1, s);
+});
+
+test('⑦ 마지막 고침 2: 정상 글 물음 줄이기 — 조사 표(만을 …) · 직함 합성어(교사진) · 연결 어미(…도록 · …으니) · 한 글자 명사(후) · "…이나" · 호칭 앞 꾸밈말', () => {
+  for (const s of ['우리 센터 학생만을 대상으로 합니다.', '전임 교사진은 커리큘럼을 다듬겠습니다.', '운동화를 착용하도록 학부모님께 안내해 주세요.', '평일로 일정을 옮겼으니 학부모님께 알려 주세요.', '평가 후에는 센터장이 상담합니다.', '재원 학생 여러분', '전임 강사가 정리했습니다.', '원거리 거주 수강생', '원장 직강으로 진행합니다.', '관심 있는 외부 학부모님', '합격 현황은 학부모님께서 확인하실 수 있습니다.']) {
+    assert.deepEqual(maskInput(s).suspects, [], s);
+  }
+  for (const s of ['사교육이나 외부 수상 실적', '폭설이나 태풍 때']) assert.deepEqual(maskInput(s).suspects, [], s);
+  // "…이나"도 이름 모양이면 묻는다
+  assert.ok(maskInput('민준이나 서연이 왔습니다.').suspects.some((x) => x.text === '민준'));
+  assert.deepEqual([...NAME_LISTS.titleModifiers].sort(), ['재원', '전임']);
 });
 
 test('⑦ 6차 남는 위험(문법 밖 — docs/07): 영문 · 한자 이름, 호칭 + 조사 뒤 이름("학생이 노카빈과"), 호칭 없이 "…이" 하나만 붙은 이름, AI 가 지어낸 이름', () => {
