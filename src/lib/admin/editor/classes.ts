@@ -1,12 +1,15 @@
 /**
- * 글쓰기 — 학급개설안내(class_open) 틀의 반 목록 입력(설계안 5-2, 시안 post-tools class-open).
+ * 글쓰기 — 학급개설안내(class_open) 틀의 반 목록 입력(설계안 5-2, 계획서 Rw7Kp3Nx9Bq2Lt5 1-3 A3 · A4 · A5 · A8).
  * 자료 모양 · 검증은 src/lib/post-template.ts 한 곳(CLASS_FIELDS · validateClassOpen)을 따른다. 이 파일은 입력 칸만 만든다.
  *
- * - 반마다 묶음(반 이름 · 과목 · 대상 학년 · 요일 · 시작/끝 시간 · 개강일 · 한 줄 설명) + [위로] [아래로] [빼기], 맨 아래 [반 더하기].
- * - 360px 에서도 쓰도록 칸을 세로로 쌓는다(넓은 화면은 두 칸씩).
+ * - 필수 칸(반 이름 · 과목 · 대상 학년 단추 · 요일 · 시작 시각 단추)만 기본 노출하고,
+ *   선택 칸(끝 시각 단추 · 개강일 · 한 줄 설명)은 [더 넣기]로 접어 둔다.
+ * - 선택 칸에 값이 이미 들어 있는 반(기존 글 수정 · 반 복사 뒤 등)은 값이 숨겨지지 않도록 [더 넣기]를 자동으로 펼친다.
+ * - 반마다 [이 반 복사해 하나 더] [위로] [아래로] [빼기], 맨 아래 [반 더하기].
+ *   복사할 때는 개강일을 비워 지어내기를 막는다(계획서 A6 · A8).
  * - 넣은 글자를 고쳐 쓰지 않는다(앞뒤 빈칸만 뺀다). 형식이 틀리면 묶음 아래 "맞지 않는 곳" 목록에 보인다.
- * - 다른 도구가 넣은 자료에 목록 밖 요일 · 과목이 있으면 지우지 않고 그대로 두고 알린다(빼기 버튼으로 뺀다).
- * data-class-panel · data-class-row · data-class-field="name" … · data-class-add · data-class-up/down/drop · data-class-problems 로 시험한다.
+ * - 다른 도구가 넣은 자료에 목록 밖 요일 · 과목 · 학년 · 시각이 있으면 지우지 않고 그대로 두고 알린다.
+ * data-class-panel · data-class-row · data-class-field · data-class-more · data-class-copy · data-class-add · data-class-up/down/drop · data-class-problems 로 시험한다.
  */
 import {
   CLASS_FIELDS,
@@ -20,6 +23,8 @@ import {
   type TemplateCheck,
 } from '../../post-template.ts';
 import { h, uid } from '../dom.ts';
+import { gradePicker } from './grade-pick.ts';
+import { endTimePicker, startTimePicker } from './time-pick.ts';
 
 export function emptyClass(): ClassRow {
   return { name: '', subject: '', grade: '', days: [], start_time: '', end_time: '', start_date: '', desc: '' };
@@ -72,6 +77,46 @@ export function moveClass<T>(rows: readonly T[], i: number, dir: -1 | 1): T[] {
   return out;
 }
 
+/** 선택 칸(끝 시간 · 개강일 · 한 줄 설명)에 값이 하나라도 들어 있는지. */
+export function hasOptionalClassValues(row: ClassRow): boolean {
+  return Boolean(row.end_time.trim() || row.start_date.trim() || row.desc.trim());
+}
+
+/** 접힌 [더 넣기] 단추에 보일 요약. 값이 없으면 칸 이름 안내. */
+export function optionalClassSummary(row: ClassRow): string {
+  const parts: string[] = [];
+  if (row.end_time.trim()) parts.push(`끝 ${row.end_time.trim()}`);
+  if (row.start_date.trim()) parts.push(`개강 ${row.start_date.trim()}`);
+  if (row.desc.trim()) parts.push('설명 있음');
+  return parts.length ? parts.join(' · ') : '끝 시각 · 개강일 · 한 줄 설명';
+}
+
+/** 반 복사: 과목 · 학년 · 요일 · 시작/끝 시각 · 한 줄 설명 · 반 이름을 복사하되 개강일은 비운다(지어내기 방지, 계획서 A6 · A8). */
+export function copyClass(row: ClassRow): ClassRow {
+  return {
+    name: row.name,
+    subject: row.subject,
+    grade: row.grade,
+    days: [...row.days],
+    start_time: row.start_time,
+    end_time: row.end_time,
+    start_date: '',
+    desc: row.desc,
+  };
+}
+
+/** index 번째 반을 복사해 바로 아래(index + 1)에 넣은 새 목록. 한도(max)에 차 있거나 범위 밖이면 null. */
+export function duplicateClassAt(
+  rows: readonly ClassRow[],
+  index: number,
+  max: number = MAX_CLASSES,
+): { rows: ClassRow[]; insertedAt: number } | null {
+  if (index < 0 || index >= rows.length || rows.length >= max) return null;
+  const out = [...rows];
+  out.splice(index + 1, 0, copyClass(rows[index]));
+  return { rows: out, insertedAt: index + 1 };
+}
+
 export interface ClassPanel {
   el: HTMLElement;
   data(): ClassOpenData;
@@ -81,29 +126,50 @@ export interface ClassPanel {
 }
 
 const LABEL = Object.fromEntries(CLASS_FIELDS.map((f) => [f.key, f.label])) as Record<keyof ClassRow, string>;
+const OPTIONAL_KEYS = new Set<keyof ClassRow>(['end_time', 'start_date', 'desc']);
 
 /**
- * pickTime: 시작 · 끝 시간을 고르는 칸(type=time, 값은 17:30 형식)으로 그린다 — 글 만들기 화면(screens/write.ts).
- * 글쓰기 화면은 지금처럼 글자 칸(다른 도구가 넣은 틀린 값도 그대로 보이고 고칠 수 있게).
+ * pickTime: 이전 호출부 호환용 옵션(모든 화면에서 단추 + 24시간 시·분 고르기를 쓴다).
  */
 export function classPanel(opts: { initial: unknown; onChange: () => void; pickTime?: boolean }): ClassPanel {
   let rows: ClassRow[] = classesFrom(opts.initial);
   if (!rows.length) rows = [emptyClass()];
   /** 처음 연 새 글에서 "비어 있습니다"를 바로 늘어놓지 않는다. 고치거나 저장을 누른 뒤부터 보인다. */
   let shown = opts.initial !== null && opts.initial !== undefined;
+  /** 반별 [더 넣기] 펼침 상태. 처음은 선택 칸에 값이 있으면 자동 펼침, 없으면 접힘. */
+  const moreOpen = new WeakMap<ClassRow, boolean>();
+  const isMoreOpen = (row: ClassRow): boolean => {
+    const cur = moreOpen.get(row);
+    if (cur !== undefined) return cur;
+    const init = hasOptionalClassValues(row);
+    moreOpen.set(row, init);
+    return init;
+  };
+
+  let statusMessage = '';
 
   const list = h('ol', { class: 'adm-classes', 'data-class-list': '' });
   const problems = h('div', { class: 'adm-class-problems', 'aria-live': 'polite', 'data-class-problems': '' });
+  const statusEl = h('p', { class: 'adm-help adm-class-status', role: 'status', 'aria-live': 'polite', 'data-class-status': '' });
   const addBtn = h('button', { type: 'button', class: 'adm-btn', 'data-class-add': '' }, '반 더하기');
   const el = h(
     'fieldset',
     { class: 'adm-fieldset adm-class-panel', 'data-class-panel': '' },
     h('legend', {}, '개설 반'),
-    h('p', { class: 'adm-help' }, `반마다 한 묶음입니다. 방문자 화면에서 휴대폰은 반마다 카드, 넓은 화면은 표로 보입니다. ${MAX_CLASSES}개까지.`),
+    h('p', { class: 'adm-help' }, `반마다 필수 칸만 먼저 넣으면 됩니다. ${MAX_CLASSES}개까지 넣을 수 있습니다.`),
     list,
     addBtn,
+    statusEl,
     problems,
   );
+
+  const syncStatus = () => {
+    if (rows.length >= MAX_CLASSES) {
+      statusEl.textContent = `반은 ${MAX_CLASSES}개까지 넣을 수 있습니다. 더 넣거나 복사할 수 없습니다.`;
+    } else {
+      statusEl.textContent = statusMessage;
+    }
+  };
 
   const changed = () => {
     shown = true;
@@ -112,25 +178,29 @@ export function classPanel(opts: { initial: unknown; onChange: () => void; pickT
   };
 
   addBtn.addEventListener('click', () => {
-    if (rows.length >= MAX_CLASSES) return;
+    if (rows.length >= MAX_CLASSES) {
+      syncStatus();
+      return;
+    }
+    statusMessage = '';
     rows.push(emptyClass());
     draw(`${rows.length - 1}-name`);
     changed();
   });
 
-  function input(row: ClassRow, i: number, key: 'name' | 'grade' | 'start_time' | 'end_time' | 'start_date' | 'desc', extra: Record<string, string | number> = {}) {
+  function input(row: ClassRow, i: number, key: 'name' | 'start_date' | 'desc', extra: Record<string, string | number> = {}) {
     const id = uid(`cls-${key}`);
-    const el = h('input', {
+    const inp = h('input', {
       id,
       class: 'adm-input',
-      type: key === 'start_date' ? 'date' : opts.pickTime && (key === 'start_time' || key === 'end_time') ? 'time' : 'text',
+      type: key === 'start_date' ? 'date' : 'text',
       value: row[key],
       'data-class-field': key,
       'data-focus-key': `${i}-${key}`,
       ...extra,
     });
-    el.addEventListener('input', () => {
-      row[key] = el.value;
+    inp.addEventListener('input', () => {
+      row[key] = inp.value;
       changed();
     });
     const help = CLASS_FIELDS.find((f) => f.key === key);
@@ -138,7 +208,7 @@ export function classPanel(opts: { initial: unknown; onChange: () => void; pickT
       'div',
       { class: `adm-field adm-class-field adm-class-field--${key}` },
       h('label', { for: id }, LABEL[key], help?.required ? h('span', { class: 'adm-req' }, ' (필수)') : null),
-      el,
+      inp,
     );
   }
 
@@ -206,11 +276,89 @@ export function classPanel(opts: { initial: unknown; onChange: () => void; pickT
     );
   }
 
-  function draw(focusKey?: string): void {
+  function draw(focusKey?: string, focusOpts?: { select?: boolean }): void {
     list.replaceChildren(
       ...rows.map((row, i) => {
+        const atLimit = rows.length >= MAX_CLASSES;
+        const open = isMoreOpen(row);
+        const moreBodyId = uid('cls-more');
+
+        const endPick = endTimePicker({
+          value: row.end_time,
+          startTime: () => row.start_time,
+          label: LABEL.end_time,
+          focusKey: `${i}-end_time`,
+          onChange: (next) => {
+            row.end_time = next;
+            syncMoreLabel();
+            changed();
+          },
+        });
+
+        const startPick = startTimePicker({
+          value: row.start_time,
+          label: LABEL.start_time,
+          required: true,
+          focusKey: `${i}-start_time`,
+          onChange: (next) => {
+            row.start_time = next;
+            endPick.syncStart();
+            changed();
+          },
+        });
+
+        const gradePick = gradePicker({
+          value: row.grade,
+          label: LABEL.grade,
+          required: true,
+          focusKey: `${i}-grade`,
+          onChange: (next) => {
+            row.grade = next;
+            changed();
+          },
+        });
+
+        const moreBody = h(
+          'div',
+          { id: moreBodyId, class: 'adm-class__more-body', hidden: !open, 'data-class-more-body': '' },
+          endPick.el,
+          input(row, i, 'start_date'),
+          input(row, i, 'desc', { maxlength: 60, enterkeyhint: 'done' }),
+        );
+        const moreText = h('span', { class: 'adm-class__more-text' });
+        const moreBtn = h(
+          'button',
+          {
+            type: 'button',
+            class: 'adm-btn adm-btn--small adm-class__more-btn',
+            'aria-expanded': String(open),
+            'aria-controls': moreBodyId,
+            'data-class-more': '',
+          },
+          moreText,
+        );
+
+        function syncMoreLabel() {
+          const curOpen = moreOpen.get(row) === true;
+          moreBtn.setAttribute('aria-expanded', String(curOpen));
+          moreBody.hidden = !curOpen;
+          moreText.textContent = curOpen ? '더 넣기 접기' : `더 넣기 (${optionalClassSummary(row)})`;
+        }
+        syncMoreLabel();
+
+        moreBtn.addEventListener('click', () => {
+          moreOpen.set(row, !(moreOpen.get(row) === true));
+          syncMoreLabel();
+        });
+
+        // 개강일 · 한 줄 설명 입력 시 접기 단추 요약도 최신으로 유지
+        for (const optInput of moreBody.querySelectorAll<HTMLInputElement>('[data-class-field="start_date"], [data-class-field="desc"]')) {
+          optInput.addEventListener('input', syncMoreLabel);
+        }
+
         const tool = (label: string, name: string, onClick: () => void, off: boolean) =>
           h('button', { type: 'button', class: 'adm-btn adm-btn--small', [`data-class-${name}`]: '', disabled: off, onclick: onClick }, label);
+
         return h(
           'li',
           { class: 'adm-class', 'data-class-row': String(i + 1) },
@@ -223,40 +371,63 @@ export function classPanel(opts: { initial: unknown; onChange: () => void; pickT
               { class: 'adm-class__grid' },
               input(row, i, 'name', { maxlength: 40, enterkeyhint: 'next' }),
               subjectField(row, i),
-              input(row, i, 'grade', { placeholder: '초5', autocomplete: 'off', enterkeyhint: 'next' }),
+              gradePick.el,
               daysField(row, i),
-              h(
-                'div',
-                { class: 'adm-class__times' },
-                input(row, i, 'start_time', { placeholder: '16:00', autocomplete: 'off', maxlength: 5, enterkeyhint: 'next' }),
-                input(row, i, 'end_time', { placeholder: '17:30', autocomplete: 'off', maxlength: 5, enterkeyhint: 'next' }),
-              ),
-              input(row, i, 'start_date'),
-              input(row, i, 'desc', { maxlength: 60, enterkeyhint: 'done' }),
+              startPick.el,
             ),
-            h(
-              'p',
-              { class: 'adm-help' },
-              opts.pickTime ? '학년은 초5 · 중1 형식(범위는 초5~초6)으로 씁니다.' : '학년은 초5 · 중1 형식(범위는 초5~초6), 시간은 17:30 형식(24시간)으로 씁니다.',
-            ),
+            h('div', { class: 'adm-class__more' }, moreBtn, moreBody),
             h(
               'div',
-              { class: 'adm-class__tools', role: 'group', 'aria-label': `반 ${i + 1} 순서 · 빼기` },
-              tool('위로', 'up', () => {
-                rows = moveClass(rows, i, -1);
-                draw(`${i - 1}-up`);
-                changed();
-              }, i === 0),
-              tool('아래로', 'down', () => {
-                rows = moveClass(rows, i, 1);
-                draw(`${i + 1}-down`);
-                changed();
-              }, i === rows.length - 1),
-              tool('빼기', 'drop', () => {
-                rows = rows.filter((_, k) => k !== i);
-                draw(rows.length ? `${Math.min(i, rows.length - 1)}-name` : 'add');
-                changed();
-              }, false),
+              { class: 'adm-class__tools', role: 'group', 'aria-label': `반 ${i + 1} 복사 · 순서 · 빼기` },
+              tool(
+                '이 반 복사해 하나 더',
+                'copy',
+                () => {
+                  const res = duplicateClassAt(rows, i, MAX_CLASSES);
+                  if (!res) {
+                    syncStatus();
+                    return;
+                  }
+                  rows = res.rows;
+                  statusMessage = `반 ${i + 1}을 복사해 반 ${res.insertedAt + 1}에 넣었습니다. 반 이름과 개강일을 확인해 주세요.`;
+                  draw(`${res.insertedAt}-name`, { select: true });
+                  changed();
+                },
+                atLimit,
+              ),
+              tool(
+                '위로',
+                'up',
+                () => {
+                  statusMessage = '';
+                  rows = moveClass(rows, i, -1);
+                  draw(`${i - 1}-up`);
+                  changed();
+                },
+                i === 0,
+              ),
+              tool(
+                '아래로',
+                'down',
+                () => {
+                  statusMessage = '';
+                  rows = moveClass(rows, i, 1);
+                  draw(`${i + 1}-down`);
+                  changed();
+                },
+                i === rows.length - 1,
+              ),
+              tool(
+                '빼기',
+                'drop',
+                () => {
+                  statusMessage = '';
+                  rows = rows.filter((_, k) => k !== i);
+                  draw(rows.length ? `${Math.min(i, rows.length - 1)}-name` : 'add');
+                  changed();
+                },
+                false,
+              ),
             ),
           ),
         );
@@ -268,10 +439,13 @@ export function classPanel(opts: { initial: unknown; onChange: () => void; pickT
       b.dataset.focusKey = `${Number(li.dataset.classRow) - 1}-${b.hasAttribute('data-class-up') ? 'up' : 'down'}`;
     }
     addBtn.disabled = rows.length >= MAX_CLASSES;
+    syncStatus();
     if (focusKey === 'add') addBtn.focus();
     else if (focusKey) {
       const target = list.querySelector<HTMLElement>(`[data-focus-key="${focusKey}"]`);
-      (target && !(target as HTMLButtonElement).disabled ? target : list.querySelector<HTMLElement>(`[data-focus-key="${focusKey.split('-')[0]}-name"]`))?.focus();
+      const elToFocus = target && !(target as HTMLButtonElement).disabled ? target : list.querySelector<HTMLElement>(`[data-focus-key="${focusKey.split('-')[0]}-name"]`);
+      elToFocus?.focus();
+      if (focusOpts?.select && elToFocus instanceof HTMLInputElement) elToFocus.select();
     }
     drawProblems();
   }
@@ -303,7 +477,14 @@ export function classPanel(opts: { initial: unknown; onChange: () => void; pickT
       if (c.kind !== 'class_open' || c.ok) return null;
       const first = c.problems[0];
       if (!first.row) return rows.length ? null : addBtn;
-      const key = CLASS_FIELDS.find((f) => f.label === first.field)?.key ?? 'name';
+      const key = (CLASS_FIELDS.find((f) => f.label === first.field)?.key ?? 'name') as keyof ClassRow;
+      if (OPTIONAL_KEYS.has(key)) {
+        const targetRow = rows[first.row - 1];
+        if (targetRow && moreOpen.get(targetRow) !== true) {
+          moreOpen.set(targetRow, true);
+          draw();
+        }
+      }
       return list.querySelector<HTMLElement>(`[data-focus-key="${first.row - 1}-${key}"]`) ?? problems;
     },
   };
