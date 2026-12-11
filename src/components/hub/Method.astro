@@ -47,23 +47,30 @@ import programs from '../../data/programs.json';
 </section>
 
 <style>
+  /* 확정 톤 시안 G: 옅은 남회색 구역, 여섯 수업은 흰 칸(가는 테두리 · 둥글기) + 옅은 골드 번호 알약.
+     제목은 휴대폰에서 가운데, PC 는 긴 목록 옆에 붙어 따라오는(sticky) 왼쪽 제목을 그대로 둔다(읽기 편한 쪽). */
   .method {
-    padding: 56px 0 64px;
+    padding: var(--section-y) 0;
+    background: var(--c-bg-alt);
   }
 
   .method__head {
     margin-bottom: 24px;
+    text-align: center;
   }
 
   .method__steps {
     margin-top: 20px;
-    padding-top: 14px;
-    border-top: 1px solid var(--c-line);
+    padding: 14px 18px 16px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-surface);
+    text-align: left;
   }
 
   .method__steps-title {
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 700;
     color: var(--c-accent);
   }
 
@@ -77,7 +84,7 @@ import programs from '../../data/programs.json';
 
   .method__subject {
     font-size: 14px;
-    font-weight: 500;
+    font-weight: 700;
   }
 
   .method__flow ol {
@@ -100,26 +107,36 @@ import programs from '../../data/programs.json';
 
   .method__list {
     display: grid;
-    border-top: 1px solid var(--c-ink);
+    gap: 8px;
     list-style: none;
   }
 
   .method__list li {
     display: grid;
-    grid-template-columns: 40px minmax(0, 1fr);
-    column-gap: 8px;
-    padding: 18px 0;
-    border-bottom: 1px solid var(--c-line);
+    grid-template-columns: 44px minmax(0, 1fr);
+    column-gap: 14px;
+    padding: 16px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-surface);
   }
 
   .method__no {
     grid-row: span 2;
-    padding-top: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius-pill);
+    background: var(--c-gold-pale);
+    color: var(--c-ink);
+    font-size: 18px;
   }
 
   .method__list h3 {
     font-family: var(--f-display);
-    font-weight: 600;
+    font-weight: 700;
     font-size: 19px;
     line-height: 1.45;
   }
@@ -134,15 +151,11 @@ import programs from '../../data/programs.json';
   @media (min-width: 768px) {
     .method__list {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      column-gap: 32px;
+      gap: 12px;
     }
   }
 
   @media (min-width: 1024px) {
-    .method {
-      padding: var(--section-y) 0;
-    }
-
     .method__in {
       display: grid;
       grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
@@ -150,6 +163,7 @@ import programs from '../../data/programs.json';
     }
 
     .method__head {
+      text-align: left;
       position: sticky;
       top: calc(var(--header-h) + 32px);
       align-self: start;
@@ -157,20 +171,17 @@ import programs from '../../data/programs.json';
 
     .method__list {
       grid-template-columns: repeat(3, minmax(0, 1fr));
-      border-top: 0;
     }
 
     .method__list li {
       grid-template-columns: minmax(0, 1fr);
-      padding: 28px 0 32px;
-      border-top: 1px solid var(--c-ink);
-      border-bottom: 0;
+      align-content: start;
+      padding: 22px 22px 26px;
     }
 
     .method__no {
       grid-row: auto;
-      margin-bottom: 18px;
-      font-size: 36px;
+      margin-bottom: 14px;
     }
 
     .method__list h3 {

@@ -23,7 +23,7 @@ const name = (c: BoardCell): string =>
   c.short && c.short !== c.label ? `<span class="cres__kl">${esc(c.label)}</span><span class="cres__ks">${esc(c.short)}</span>` : esc(c.label);
 
 /**
- * 숫자판 칸 HTML(<dl> 안). 구분 이름 · 단위는 공용 CATEGORY_INFO 글자, 숫자는 formatCount(1,000 이상 천 단위 쉼표).
+ * 숫자판 칸 HTML(<dl> 안). data-cat(구분 코드)로 CSS 가 영재학교 · 과학고 칸을 남색으로 강조한다(시안 G). 구분 이름 · 단위는 공용 CATEGORY_INFO 글자, 숫자는 formatCount(1,000 이상 천 단위 쉼표).
  * 보이는 숫자 · 단위는 aria-hidden, 화면 읽기 도구는 sr-only 끝값("1,234명")을 한 번 읽는다. --num-em(countEm)은 칸 폭에 맞춰
  * 숫자를 줄이는 CSS(CenterResults.astro)가 쓴다.
  */
@@ -31,7 +31,7 @@ export function boardHtml(cells: readonly BoardCell[]): string {
   return cells
     .map(
       (c) =>
-        `<div class="cres__cell"><dt class="cres__label">${name(c)}</dt><dd class="cres__num"><span class="cres__fig" aria-hidden="true" style="--num-em: ${countEm(formatCount(c.n))}"><span class="cres__v">${formatCount(c.n)}</span><span class="cres__u">${esc(c.unit)}</span></span><span class="sr-only">${formatCount(c.n)}${esc(c.unit)}</span></dd></div>`,
+        `<div class="cres__cell" data-cat="${c.category}"><dt class="cres__label">${name(c)}</dt><dd class="cres__num"><span class="cres__fig" aria-hidden="true" style="--num-em: ${countEm(formatCount(c.n))}"><span class="cres__v">${formatCount(c.n)}</span><span class="cres__u">${esc(c.unit)}</span></span><span class="sr-only">${formatCount(c.n)}${esc(c.unit)}</span></dd></div>`,
     )
     .join('');
 }

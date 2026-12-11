@@ -34,17 +34,21 @@ import programs from '../../data/programs.json';
 </section>
 
 <style>
+  /* 확정 톤 시안 G: 남색 기울기 구역(첫 화면과 같은 바탕), 트랙은 흰 10% 칸 + 흰 16% 테두리 + 둥글기, 숫자 · 과정은 골드, 단추는 골드 알약 */
   .tracks {
-    padding: 56px 0 64px;
-    background: var(--c-ink);
+    --c-focus: var(--c-accent-soft);
+
+    padding: var(--section-y) 0;
+    background: var(--g-navy);
     color: var(--c-on-dark);
   }
 
   .tracks__head {
     display: grid;
-    justify-items: start;
-    gap: 20px;
+    justify-items: center;
+    gap: 16px;
     margin-bottom: 28px;
+    text-align: center;
   }
 
   .tracks__cta {
@@ -53,15 +57,16 @@ import programs from '../../data/programs.json';
     justify-content: center;
     min-height: var(--btn-h);
     padding: 0 24px;
-    background: var(--c-accent);
-    color: var(--c-on-dark);
+    border-radius: var(--radius-pill);
+    background: var(--c-gold);
+    color: var(--c-ink);
     font-size: 15px;
-    font-weight: 500;
+    font-weight: 700;
     text-decoration: none;
   }
 
   .tracks__cta:hover {
-    background: var(--c-on-dark);
+    background: var(--c-accent-soft);
     color: var(--c-ink);
   }
 
@@ -73,7 +78,8 @@ import programs from '../../data/programs.json';
 
   .tracks__list li {
     padding: 24px 20px 26px;
-    border-top: 2px solid var(--c-accent-soft);
+    border: 1px solid var(--c-on-dark-line);
+    border-radius: var(--radius);
     background: var(--c-ink-raise);
   }
 
@@ -88,7 +94,7 @@ import programs from '../../data/programs.json';
   .tracks__list h3 {
     margin-top: 14px;
     font-family: var(--f-display);
-    font-weight: 600;
+    font-weight: 700;
     font-size: 21px;
   }
 
@@ -109,15 +115,8 @@ import programs from '../../data/programs.json';
   }
 
   @media (min-width: 1024px) {
-    .tracks {
-      padding: var(--section-y) 0;
-    }
-
     .tracks__head {
-      grid-auto-flow: column;
-      align-items: end;
-      justify-content: space-between;
-      margin-bottom: 48px;
+      margin-bottom: 40px;
     }
 
     .tracks__list {

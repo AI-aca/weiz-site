@@ -145,9 +145,14 @@ const limit = variant === 'hub' ? 3 : 0;
 </script>
 
 <style>
+  /* 확정 톤 시안 G: 설명회마다 흰 칸(가는 테두리 · 둥글기 18px), 통합 메인은 제목 가운데 · "전체 일정 보기" 보조 알약 */
   .events {
-    padding-top: 64px;
+    padding-top: var(--section-y);
     padding-bottom: 48px;
+  }
+
+  .events--hub {
+    text-align: center;
   }
 
   .events--page {
@@ -164,8 +169,10 @@ const limit = variant === 'hub' ? 3 : 0;
   }
 
   .events__list {
-    border-top: 1px solid var(--c-ink);
+    display: grid;
+    gap: 8px;
     list-style: none;
+    text-align: left;
   }
 
   .events__item {
@@ -173,19 +180,27 @@ const limit = variant === 'hub' ? 3 : 0;
     flex-direction: column;
     gap: 4px;
     min-height: 84px;
-    padding: 18px 0;
-    border-bottom: 1px solid var(--c-line);
+    padding: 16px 18px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-surface);
     text-decoration: none;
+  }
+
+  .events__item:hover {
+    border-color: var(--c-line-strong);
+    color: var(--c-ink);
   }
 
   .events__meta {
     font-size: 13px;
+    font-weight: 700;
     color: var(--c-accent);
   }
 
   .events__name {
     font-family: var(--f-display);
-    font-weight: 600;
+    font-weight: 700;
     font-size: 18px;
     line-height: 1.45;
   }
@@ -196,11 +211,13 @@ const limit = variant === 'hub' ? 3 : 0;
   }
 
   .events__empty {
-    padding: 18px 0;
-    border-top: 1px solid var(--c-ink);
-    border-bottom: 1px solid var(--c-line);
+    padding: 18px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-bg-alt);
     font-size: var(--fs-body);
     color: var(--c-body);
+    text-align: left;
   }
 
   .events__more {
@@ -208,13 +225,20 @@ const limit = variant === 'hub' ? 3 : 0;
     align-items: center;
     gap: 6px;
     min-height: var(--tap);
-    margin-top: 8px;
+    margin-top: 16px;
+    padding: 0 20px;
+    border: 1px solid var(--c-line-strong);
+    border-radius: var(--radius-pill);
+    background: var(--c-surface);
     font-size: 14px;
+    font-weight: 700;
+    text-decoration: none;
   }
 
-  @media (min-width: 1024px) {
-    .events--hub {
-      padding-top: var(--section-y);
+  @media (min-width: 768px) {
+    .events--hub .events__list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
     }
   }
 </style>

@@ -63,11 +63,12 @@ const rows = [
 </section>
 
 <style>
+  /* 확정 톤 시안 G: 지도 자리는 둥근 상자(20px), 정보 줄은 흰 둥근 상자, 단추는 알약 */
   .map {
     display: grid;
-    gap: 40px;
-    padding-top: 56px;
-    padding-bottom: 56px;
+    gap: 32px;
+    padding-top: var(--section-y);
+    padding-bottom: var(--section-y);
   }
 
   /* 지도 자리: 모눈(괘선) 바탕으로 빈 상자처럼 보이지 않게(지도 임베드는 탭 시 로드 원칙, docs/09) */
@@ -77,6 +78,7 @@ const rows = [
     justify-content: center;
     aspect-ratio: 4 / 3;
     border: 1px solid var(--c-line);
+    border-radius: var(--radius-img);
     background:
       linear-gradient(var(--c-line-soft) 1px, transparent 1px) 0 0 / 32px 32px,
       linear-gradient(90deg, var(--c-line-soft) 1px, transparent 1px) 0 0 / 32px 32px,
@@ -92,15 +94,18 @@ const rows = [
     display: inline-flex;
     align-items: center;
     min-height: var(--tap);
-    padding: 0 20px;
-    background: var(--c-ink);
-    color: var(--c-on-dark);
+    padding: 0 22px;
+    border-radius: var(--radius-pill);
+    background: var(--c-gold);
+    color: var(--c-ink);
     font-size: 15px;
+    font-weight: 700;
     text-decoration: none;
   }
 
   .map__open:hover {
-    color: var(--c-on-dark);
+    background: var(--c-accent-soft);
+    color: var(--c-ink);
   }
 
   .map__title {
@@ -108,6 +113,10 @@ const rows = [
   }
 
   .map__list {
+    padding: 4px 18px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-surface);
     font-size: 15px;
     line-height: 1.7;
   }
@@ -116,11 +125,10 @@ const rows = [
     display: grid;
     grid-template-columns: 72px minmax(0, 1fr);
     padding: 12px 0;
-    border-top: 1px solid var(--c-line);
   }
 
-  .map__row:last-child {
-    border-bottom: 1px solid var(--c-line);
+  .map__row + .map__row {
+    border-top: 1px solid var(--c-line-soft);
   }
 
   .map__row dt {
@@ -139,23 +147,25 @@ const rows = [
     align-items: center;
     justify-content: center;
     min-height: var(--btn-h);
-    border: 1px solid var(--c-ink);
+    border: 1px solid var(--c-line-strong);
+    border-radius: var(--radius-pill);
+    background: var(--c-surface);
     font-size: 15px;
+    font-weight: 700;
     text-decoration: none;
   }
 
   .map__btn--off {
     border-color: var(--c-line);
+    font-weight: 400;
     color: var(--c-muted);
   }
 
   @media (min-width: 1024px) {
     .map {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 64px;
+      gap: 56px;
       align-items: center;
-      padding-top: var(--section-y);
-      padding-bottom: var(--section-y);
     }
   }
 </style>

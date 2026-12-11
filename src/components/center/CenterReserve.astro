@@ -32,14 +32,22 @@ const { center } = Astro.props;
 </section>
 
 <style>
+  /* 확정 톤 시안 G: 옅은 남회색 구역, 순서 번호는 옅은 골드 알약, 양식은 흰 큰 칸(둥글기 20px).
+     긴 양식이라 PC 제목은 왼쪽에 붙어 따라온다(읽기 편한 쪽), 휴대폰은 가운데. */
   .reserve {
-    padding: 56px 0 64px;
+    padding: var(--section-y) 0;
     background: var(--c-bg-alt);
   }
 
+  .reserve__head > :global(.kicker),
+  .reserve__head > :global(.h-section) {
+    text-align: center;
+  }
+
   .reserve__steps {
+    display: grid;
+    gap: 8px;
     margin: 20px 0 24px;
-    border-top: 1px solid var(--c-line);
     list-style: none;
   }
 
@@ -47,19 +55,36 @@ const { center } = Astro.props;
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 10px 0;
-    border-bottom: 1px solid var(--c-line);
+    padding: 10px 14px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius-pill);
+    background: var(--c-surface);
     font-size: 15px;
+  }
+
+  .reserve__steps :global(.numeral) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-pill);
+    background: var(--c-gold-pale);
+    color: var(--c-ink);
+    font-size: 14px;
   }
 
   .reserve__form {
     padding: 24px 20px 4px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius-img);
     background: var(--c-surface);
   }
 
   @media (min-width: 1024px) {
-    .reserve {
-      padding: var(--section-y) 0;
+    .reserve__head > :global(.kicker),
+    .reserve__head > :global(.h-section) {
+      text-align: left;
     }
 
     .reserve__in {

@@ -38,11 +38,13 @@ const WEBP = { quality: 74, effort: 6, smartSubsample: true };
  */
 export const IMAGES = [
   // 통합 메인 첫 화면: PC 는 가로판(5:4), 휴대폰은 세로판(4:5)
-  { name: 'hero-wide', v2: { file: 'V2-hero-wide.jpg', crop: [290, 64, 800, 640] }, widths: [640, 800], note: '네이비 위 황동 컴퍼스·자·연필 (PC 첫 화면)' },
-  { name: 'hero-tall', v2: { file: 'V2-hero-tall.jpg', crop: [70, 120, 770, 962] }, widths: [400, 600, 770], note: '같은 정물 세로판 (휴대폰 첫 화면, 4:5)' },
+  // 2026-12-11 확정 톤(시안 G): 밝던 사진 6장(hero-wide · hero-tall · band-center · post-admission · post-analysis · post-notice)을
+  // 남색 바탕으로 다시 만들었다. 원본이 이미 화면 비율로 잘려 있어 통째로 쓰고, 원본 폭보다 크게 만들지 않는다.
+  { name: 'hero-wide', v2: { file: 'V2-hero-wide.jpg', crop: [0, 0, 1080, 864] }, widths: [640, 800, 1080], note: '세워 둔 황동 컴퍼스·흰 다면체·황동 자·연필 (첫 화면 수학 카드, 768px 이상)' },
+  { name: 'hero-tall', v2: { file: 'V2-hero-tall.jpg', crop: [0, 0, 864, 1080] }, widths: [400, 600, 864], note: '같은 정물 세로판 (첫 화면 수학 카드, 휴대폰 4:5)' },
   // 화면 폭 띠(약 2.75:1)
   { name: 'band-hub', v2: { file: 'N1-band-hub.jpg', crop: [0, 180, 1376, 500] }, widths: [800, 1376], note: '유리 기구 띠 (통합 메인)' },
-  { name: 'band-center', v2: { file: 'N2-band-center.jpg', crop: [0, 134, 1376, 500] }, widths: [800, 1376], note: '각도기·자·전개도 띠 (센터 페이지)' },
+  { name: 'band-center', v2: { file: 'N2-band-center.jpg', crop: [0, 0, 1344, 488] }, widths: [800, 1344], note: '각도기와 다면체 띠 (센터 페이지)' },
   // 프로그램 카드(4:3)
   { name: 'program-math', v2: { file: 'N3-math-card.jpg', fit: { ratio: [4, 3], scale: 0.9 } }, widths: [480, 880], note: '종이 다면체와 황동 구슬 (수학 카드)' },
   { name: 'program-science', v2: { file: 'V2-card.jpg', fit: { ratio: [4, 3], scale: 0.9 } }, widths: [480, 880], note: '플라스크와 프리즘 (과학 카드)' },
@@ -55,10 +57,10 @@ export const IMAGES = [
   { name: 'center-c4', v2: { file: 'C4-center.jpg', fit: { ratio: [4, 3], scale: 0.9 } }, widths: [480, 720], note: '황동 현미경' },
   { name: 'center-c5', v2: { file: 'C5-center.jpg', fit: { ratio: [4, 3], scale: 0.9 } }, widths: [480, 840], note: '종이 입체와 컴퍼스' },
   // 글 기본 대표 이미지(3:2) — 분류별 배정은 src/data/visuals.json
-  { name: 'post-admission', v2: { file: 'P1-admission.jpg', fit: { ratio: [3, 2], scale: 0.9 } }, widths: [480, 900], note: '입시정보' },
-  { name: 'post-analysis', v2: { file: 'P2-analysis.jpg', fit: { ratio: [3, 2], scale: 0.9 } }, widths: [480, 900], note: '내신분석·내신 우수자' },
+  { name: 'post-admission', v2: { file: 'P1-admission.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '세워 둔 빈 공책 (입시정보)' },
+  { name: 'post-analysis', v2: { file: 'P2-analysis.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '직각삼각자와 모눈종이 (내신분석·내신 우수자)' },
   { name: 'post-class', v2: { file: 'P3-class.jpg', fit: { ratio: [3, 2], scale: 0.9 } }, widths: [480, 900], note: '수업 모습·그 밖의 센터 이야기' },
-  { name: 'post-notice', v2: { file: 'P4-notice.jpg', fit: { ratio: [3, 2], scale: 0.9 } }, widths: [480, 810], note: '공지' },
+  { name: 'post-notice', v2: { file: 'P4-notice.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '접이 카드와 황동 집게 (공지)' },
   { name: 'post-event', v2: { file: 'P5-event.jpg', fit: { ratio: [3, 2], scale: 0.9 } }, widths: [480, 810], note: '행사' },
 ];
 

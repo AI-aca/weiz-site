@@ -2,6 +2,7 @@
  * 예약·수강신청 양식 공통 모양(docs/03 입력칸 규격, 시안 Hub/Center.dc.html #reserve).
  * forms 내부용. 클래스는 bf- 로 시작해 다른 영역과 겹치지 않게 한다.
  * 모바일 1열 → 768px 이상 2열(.bf-full 은 한 줄 전체).
+ * 확정 톤 시안 G(2026-12-11): 입력칸 둥글기 12px, 이름표 굵게, 안내 · 약관 상자는 옅은 남회색 둥근 상자.
  */
 
 .bf-form {
@@ -30,12 +31,14 @@
 }
 
 .bf-label {
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 700;
   line-height: 1.4;
-  color: var(--c-body);
+  color: var(--c-ink);
 }
 
 .bf-label__opt {
+  font-weight: 400;
   color: var(--c-muted);
 }
 
@@ -45,7 +48,7 @@
   height: var(--input-h);
   padding: 0 14px;
   border: 1px solid var(--c-input-border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-sm);
   background: var(--c-bg);
   color: var(--c-ink);
   font-size: var(--fs-input);
@@ -159,7 +162,8 @@ textarea.bf-input {
   margin-top: 4px;
   padding: 16px;
   border: 1px solid var(--c-line);
-  background: var(--c-surface);
+  border-radius: var(--radius-sm);
+  background: var(--c-bg-alt);
   font-size: 13px;
   line-height: 1.6;
   color: var(--c-body);
@@ -188,8 +192,8 @@ textarea.bf-input {
 
 .bf-notice {
   padding: 14px 16px;
-  border-left: 3px solid var(--c-ink);
-  background: var(--c-surface);
+  border-radius: var(--radius-sm);
+  background: var(--c-bg-alt);
   font-size: 14px;
   line-height: 1.6;
   color: var(--c-ink);
@@ -210,6 +214,7 @@ textarea.bf-input {
 .bf-result {
   padding: 32px 20px;
   border: 1px solid var(--c-line);
+  border-radius: var(--radius-img);
   background: var(--c-surface);
 }
 
@@ -223,7 +228,7 @@ textarea.bf-input {
 
 .bf-result__title {
   font-family: var(--f-display);
-  font-weight: 600;
+  font-weight: 700;
   font-size: var(--fs-h3);
   line-height: 1.4;
 }
@@ -242,6 +247,7 @@ textarea.bf-input {
   min-height: var(--btn-h);
   padding: 0 20px;
   border: 1px dashed var(--c-input-border);
+  border-radius: var(--radius-pill);
   font-size: 14px;
   color: var(--c-muted);
   text-align: center;

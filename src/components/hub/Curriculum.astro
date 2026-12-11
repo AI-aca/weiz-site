@@ -136,43 +136,52 @@ const stages = roadmap as unknown as Record<SubjectId, Stage[]>;
 </script>
 
 <style>
+  /* 확정 톤 시안 G: 제목 가운데 + 작은 라벨, 과목 고르기는 알약 두 칸(고른 칸 남색), 단계는 흰 칸(가는 테두리 · 둥글기), 과정 이름은 알약 */
   .curri {
-    padding: 56px 0 64px;
-    background: var(--c-bg-alt);
+    padding: var(--section-y) 0;
+    background: var(--c-bg);
   }
 
   .curri__head {
     display: grid;
+    justify-items: center;
     gap: 16px;
+    text-align: center;
   }
 
   .curri__tabs {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    max-width: 280px;
-    border: 1px solid var(--c-ink);
+    width: 240px;
+    padding: 4px;
+    border: 1px solid var(--c-line-strong);
+    border-radius: var(--radius-pill);
+    background: var(--c-surface);
   }
 
   .curri__tabs button {
-    min-height: 48px;
+    min-height: var(--tap);
     padding: 0 12px;
     border: 0;
+    border-radius: var(--radius-pill);
     background: transparent;
     color: var(--c-ink);
     font-size: 15px;
   }
 
   .curri__tabs button[aria-selected='true'] {
-    background: var(--c-ink);
+    background: var(--c-navy-cell);
     color: var(--c-on-dark);
-    font-weight: 500;
+    font-weight: 700;
   }
 
   .curri__lead {
-    margin: 16px 0 24px;
+    max-width: var(--measure);
+    margin: 16px auto 24px;
     font-size: 14px;
     line-height: 1.7;
     color: var(--c-body);
+    text-align: center;
   }
 
   .curri__list {
@@ -183,7 +192,8 @@ const stages = roadmap as unknown as Record<SubjectId, Stage[]>;
 
   .curri__stage {
     padding: 20px 20px 22px;
-    border-top: 2px solid var(--c-accent);
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
     background: var(--c-surface);
   }
 
@@ -193,8 +203,8 @@ const stages = roadmap as unknown as Record<SubjectId, Stage[]>;
 
   .curri__grade {
     display: block;
-    font-size: 14px;
-    font-weight: 500;
+    font-size: 13px;
+    font-weight: 700;
     color: var(--c-accent);
   }
 
@@ -202,7 +212,7 @@ const stages = roadmap as unknown as Record<SubjectId, Stage[]>;
     display: block;
     margin-top: 2px;
     font-family: var(--f-display);
-    font-weight: 600;
+    font-weight: 700;
     font-size: 19px;
     line-height: 1.45;
   }
@@ -234,36 +244,22 @@ const stages = roadmap as unknown as Record<SubjectId, Stage[]>;
   }
 
   .curri__line li {
-    padding: 2px 8px;
-    border: 1px solid var(--c-line);
+    padding: 2px 10px;
+    border-radius: var(--radius-pill);
+    background: var(--c-bg-tint);
     font-size: 14px;
     line-height: 1.6;
   }
 
   @media (min-width: 768px) {
-    .curri__head {
-      grid-auto-flow: column;
-      align-items: end;
-      justify-content: space-between;
-    }
-
-    .curri__tabs {
-      width: 240px;
-    }
-
     .curri__list {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 
   @media (min-width: 1024px) {
-    .curri {
-      padding: var(--section-y) 0;
-    }
-
     .curri__lead {
-      max-width: var(--measure);
-      margin: 20px 0 40px;
+      margin: 20px auto 40px;
       font-size: 15px;
     }
 
