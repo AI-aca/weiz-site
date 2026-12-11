@@ -402,7 +402,7 @@ DB 가 거절하면 트리거의 한국어 문구(예: "공개는 원장님만 �
 
 - 순수성 · 번들 분리: `window` · `fetch` · `localStorage` · `supabase` · Node 전용 모듈에 기대지 않는다. Deflate(method 8) 압축 해제는 기능 감지(`typeof DecompressionStream === 'function'`)로 브라우저 표준 `DecompressionStream('deflate-raw')`를 쓰며, 필요 시 `options.inflateRaw`를 주입할 수 있다. 미지원 브라우저는 `unsupported_browser` 오류 코드와 쉬운 안내를 돌려준다. 방문자 `dist/` 번들에는 유입되지 않는다.
 - ZIP · XML 안전 제한(ZIP Bomb · XXE 방어): 입력 파일 상한 `10MB`(`DOC_LIMITS.maxFileBytes`), 압축 해제 XML 합산 상한 `20MB`(`maxXmlBytes`, 스트리밍 청크 누적으로 즉시 차단), ZIP 엔트리 상한 `2,000개`(`maxEntries`), XML 중첩 깊이 상한 `512`. `DOCTYPE` · `ENTITY` 선언은 해석하지 않는다(외부 엔티티 XXE 차단).
-- 형식 판별 · 오류 안내: 빈 파일(`empty_file`), 10MB 초과(`file_too_large`), OLE2 매직 바이트 `D0 CF 11 E0` — 암호화된 `.docx` · 구형 `.doc` · 구형 `.hwp`(`unsupported_ole2`), PDF(`unsupported_pdf`), HWPX(`unsupported_hwp`), `.docx` 아님(`not_docx`), 손상된 ZIP(`corrupt_zip`), 미지원 압축 방식(`unsupported_method`), 빈 문서(`empty_document`). 모든 오류 · 경고 문구는 말투 기준(`toneCheck`) 위반 0.
+- 형식 판별 · 오류 안내: 빈 파일(`empty_file`), 10MB 초과(`file_too_large`), ZIP 엔트리 2,000개 초과(`too_many_entries`), 압축 해제 XML 합산 20MB 초과(`xml_too_large`), OLE2 매직 바이트 `D0 CF 11 E0` — 암호화된 `.docx` · 구형 `.doc` · 구형 `.hwp`(`unsupported_ole2`), PDF(`unsupported_pdf`), HWPX(`unsupported_hwp`), `.docx` 아님(`not_docx`), 손상된 ZIP · 손상된 XML 태그(`corrupt_zip`), 미지원 압축 방식(`unsupported_method`), 빈 문서(`empty_document`). 모든 오류 · 경고 문구는 말투 기준(`toneCheck`) 위반 0.
 - 본문만 추출: `word/document.xml`(필수), `word/styles.xml`(선택), `word/numbering.xml`(선택)만 읽고 `word/header*.xml` · `word/footer*.xml` · `word/media/*`는 읽지 않는다(머리글 로고 · 기관명 혼입 차단, 존재 시 `warnings`에 제외 안내 추가).
 - 구조 보존:
   - 제목 단계(`level: 1 | 2 | 3`): 문단 직접 `w:outlineLvl`, `styles.xml`의 `outlineLvl` · `name` · `basedOn` 상속, 기본 스타일 ID(`Title` · `Heading1~3`)를 인식해 `#` · `##` · `###`로 직렬화.

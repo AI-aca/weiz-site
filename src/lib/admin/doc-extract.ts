@@ -483,6 +483,7 @@ function parseXml(xml: string, maxDepth: number): XmlNode | null {
     let selfClosing = false;
 
     while (pos < len) {
+      const iterStart = pos;
       while (pos < len && /\s/.test(xml[pos])) pos++;
       if (pos >= len) break;
       if (xml[pos] === '/' && xml[pos + 1] === '>') {
@@ -498,6 +499,8 @@ function parseXml(xml: string, maxDepth: number): XmlNode | null {
       const attrStart = pos;
       while (pos < len && !/[\s=/>]/.test(xml[pos])) pos++;
       const attrName = xml.slice(attrStart, pos);
+      // 속성 이름이 비면(예: `<w:p / a>` 의 홀로 선 '/', `<w:p =x>`) 손상 태그로 보고 즉시 멈춘다(무한 루프 방지).
+      if (!attrName) throw new DocFail('corrupt_zip');
       while (pos < len && /\s/.test(xml[pos])) pos++;
 
       let attrVal = '';
@@ -522,12 +525,15 @@ function parseXml(xml: string, maxDepth: number): XmlNode | null {
         }
       }
 
-      if (attrName) {
-        attrs[attrName] = attrVal;
-        const localAttr = localNameOf(attrName);
-        if (!(localAttr in attrs)) attrs[localAttr] = attrVal;
-      }
+      attrs[attrName] = attrVal;
+      const localAttr = localNameOf(attrName);
+      if (!(localAttr in attrs)) attrs[localAttr] = attrVal;
+
+      // 방어 가드: 한 바퀴 동안 위치가 전혀 나아가지 않으면 손상 XML 로 보고 멈춘다.
+      if (pos <= iterStart) throw new DocFail('corrupt_zip');
     }
+    // 바깥 루프 방어 가드: 여는 태그를 읽은 뒤 위치가 반드시 앞으로 나아가야 한다.
+    if (pos <= lt) throw new DocFail('corrupt_zip');
 
     const node: XmlNode = { name: tagName, local: localNameOf(tagName), attrs, children: [] };
     stack[stack.length - 1].children.push(node);

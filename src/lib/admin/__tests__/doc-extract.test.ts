@@ -448,6 +448,39 @@ test('오류 판별: 빈 파일 · 빈 문서 · 손상 ZIP · 일반 파일 · 
   if (!badMethod.ok) assert.equal(badMethod.code, 'unsupported_method');
 });
 
+// ── 손상 XML 태그: 무한 루프 없이 즉시 corrupt_zip ──────
+
+test('손상 XML 여는 태그(홀로 선 / · 이름 없는 속성)는 무한 루프 없이 즉시 corrupt_zip 을 돌려준다', async () => {
+  const brokenTags = [
+    '<w:p / a></w:p>',
+    '<w:p /a></w:p>',
+    '<w:p a="1" / b="2"></w:p>',
+    '<w:p/ ></w:p>',
+    '<w:p =x></w:p>',
+  ];
+  for (const tag of brokenTags) {
+    const started = Date.now();
+    const result = await extractDocx(
+      buildZip([{ name: 'word/document.xml', content: docXml(`${tag}<w:p><w:r><w:t>본문</w:t></w:r></w:p>`) }]),
+    );
+    assert.ok(Date.now() - started < 1000, `손상 태그 ${tag} 처리가 1초 안에 끝나야 한다`);
+    assert.equal(result.ok, false, `손상 태그 ${tag} 는 실패해야 한다`);
+    if (!result.ok) assert.equal(result.code, 'corrupt_zip', `손상 태그 ${tag} 는 corrupt_zip`);
+  }
+
+  // 정상 자기 닫힘 태그와 속성 사이 공백은 그대로 통과한다
+  const okDoc = await extractDocx(
+    buildZip([
+      {
+        name: 'word/document.xml',
+        content: docXml('<w:p ><w:pPr ><w:jc w:val="left" /></w:pPr><w:r><w:t xml:space = "preserve">정상</w:t></w:r></w:p>'),
+      },
+    ]),
+  );
+  assert.equal(okDoc.ok, true);
+  if (okDoc.ok) assert.match(okDoc.text, /정상/);
+});
+
 // ── 안전 제한: 10MB 초과 · 엔트리 수 초과 · ZIP Bomb ──
 
 test('안전 제한: 10MB 초과 · ZIP 엔트리 수 초과 · ZIP Bomb(헤더 위조 및 실제 팽창) 즉시 차단', async () => {
