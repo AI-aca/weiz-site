@@ -12,3 +12,5 @@
 *.ico binary
 *.pdf binary
 *.mp4 binary
+# 같이 둔 남의 파일은 받은 바이트 그대로(줄바꿈을 바꾸지 않음 — README 의 sha256 과 같게)
+public/admin/vendor/** -text

@@ -383,7 +383,7 @@ test('올리기 관문: 조건을 모두 다시 본다(확인 표시 · 확인 �
   assert.equal(uploadBlock({ ...ok, pendingAuto: 2 }), 'auto');
   assert.equal(uploadBlock({ ...ok, pendingAuto: 2, autoAcceptedFor: sig }), null);
   assert.equal(uploadBlock({ ...ok, pendingAuto: 2, autoAcceptedFor: markSignature([face(), rect()]) }), 'auto');
-  assert.equal(DETECT_TIMEOUT_MS, 10000);
+  assert.equal(DETECT_TIMEOUT_MS, 20000);
 });
 
 test('가린 모양 값: 자리 · 크기 · 수가 바뀌면 달라지고, 자동 스티커 "확인"만으로는 같다', () => {

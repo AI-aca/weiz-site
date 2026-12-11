@@ -5,7 +5,8 @@
  * [이 사진 올리기]를 누르면 가림을 화소에 새긴 한 장(WebP, 안 되면 JPEG)과 가림 기록을 돌려준다.
  *   - 이 화면은 네트워크를 쓰지 않는다. 올리기는 부른 쪽(사진 칸, M3)이 돌려받은 prepared 로 media.ts uploadPrepared 를 부른다.
  *   - 원본 파일 · 가리기 전 캔버스는 기기 메모리에만 있고 닫으면 비운다. 기기 보관(localStorage)에도 넣지 않는다.
- *   - 자동 찾기(M2)는 options.detect(= detectFaces(canvas): Promise<Box[]>)로 받는다. 없거나 실패하면 손으로 가리기만 된다.
+ *   - 자동 찾기(M2)는 options.detect(= detectFaces(canvas): Promise<Box[]>)로 받는다. 비우면(undefined) 실제 찾기(detect.ts)를
+ *     처음 쓸 때만 동적으로 받고, null 이면 찾지 않는다(시험은 가짜 흉내를 넘긴다). 실패하거나 시간이 넘으면 손으로 가리기만 된다.
  *
  * 조작: 사진을 누르면 고른 도구(얼굴 · 네모)를 그 자리에 놓는다. 놓인 것을 끌면 옮기고, 모서리 동그라미를 끌면 크기.
  * 크기 막대 · [크게 보기](2배 · 3배, 화살표로 둘러보기) · [되돌리기](20번) · [고른 것 빼기].
@@ -83,13 +84,17 @@ import {
   type MaskRecord,
 } from './record.ts';
 
-/** 자동 찾기(M2 detect.ts). 사진 캔버스를 읽기만 하고 어디에도 보내지 않는다. 얼굴 네모(사진 화소)를 돌려준다. */
-export type DetectFaces = (canvas: HTMLCanvasElement) => Promise<Box[]>;
+/**
+ * 자동 찾기(M2 detect.ts). 사진 캔버스를 읽기만 하고 어디에도 보내지 않는다. 얼굴 네모(사진 화소)를 돌려준다.
+ * signal: 시간이 넘었거나 화면을 닫아 결과를 더 기다리지 않을 때 끊긴다(아직 찾기 전이면 찾지 않고 끝내라는 뜻).
+ */
+export type DetectFaces = (canvas: HTMLCanvasElement, signal?: AbortSignal) => Promise<Box[]>;
 
 export interface MaskToolOptions {
   /** 여러 장을 차례로 가릴 때 지금 몇째 장인지(1부터)와 모두 몇 장인지. 한 장이면 비운다. */
   index?: number;
   total?: number;
+  /** 자동 찾기. 비우면 실제 찾기(detect.ts, 동적 import), null 이면 찾지 않음, 함수면 그것(시험 흉내) */
   detect?: DetectFaces | null;
   /** 자동 찾기를 기다리는 최대 시간(ms). 넘으면 손으로 가리기로 안내한다. */
   detectTimeoutMs?: number;
@@ -147,6 +152,9 @@ type Gesture =
 /** 그려진 손잡이 둘레(화면 px). 이 안을 끌지 않고 누르면 아무 일도 없다. */
 const HANDLE_CORE = 12;
 
+/** 실제 자동 찾기: detect.ts 와 같이 둔 라이브러리 · 모델을 처음 쓸 때만 받는다(관리자 첫 화면 · 방문자 화면에 들지 않게 동적 import). */
+const realDetect: DetectFaces = async (canvas, signal) => (await import('./detect.ts')).detectFaces(canvas, signal);
+
 /** 사진 칸 가장 낮은 높이(휴대폰). 아주 긴 가로 사진도 손가락으로 누를 칸이 남게. */
 const STAGE_MIN_H = 200;
 
@@ -180,6 +188,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     /** 자동 찾기가 도는 중(올리기 막음)과, 끝나거나 시간이 넘을 때 풀리는 약속(닫을 때 그림을 이 뒤에 비운다) */
     let detecting = false;
     let detectSettled: Promise<void> | null = null;
+    let detectStop: AbortController | null = null;
     /** 사진 칸에 닿아 있는 손가락 · 마우스 */
     const pointers = new Set<number>();
     let detectNote = '';
@@ -192,6 +201,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     const sizeId = uid('mask-size');
     const confirmId = uid('mask-confirm');
     const many = (options.total ?? 1) > 1;
+    const detect = options.detect === undefined ? realDetect : options.detect;
 
     // ---- 화면 만들기 ----
     const canvas = h('canvas', { class: 'adm-mask__canvas', 'aria-hidden': 'true' });
@@ -204,7 +214,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         tabindex: '0',
         role: 'group',
         'aria-roledescription': '사진 가리기 칸',
-        'aria-label': '사진. 누른 자리에 가림을 놓습니다. 키보드는 Enter 로 가운데에 놓고, 놓인 것에서 화살표로 옮기고 Shift + 화살표로 크기를 바꿉니다.',
+        'aria-label': '사진. 누른 자리에 가림을 놓습니다. 키보드는 Enter 로 가운데에 놓습니다. 놓인 것에서 화살표로 옮기고 Shift + 화살표로 크기를 바꿉니다.',
         'data-mask-stage': '',
       },
       canvas,
@@ -249,7 +259,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       'div',
       { class: 'adm-mask__help' },
       h('p', { class: 'adm-help' }, '얼굴은 스티커로, 이름표 · 글자는 네모로 가립니다. 놓인 것을 끌면 옮겨지고, 바깥 동그라미를 끌면 크기가 바뀝니다.'),
-      h('p', { class: 'adm-help', 'data-mask-keys': '' }, '키보드: 화살표로 옮기고, Shift + 화살표로 크기를 바꿉니다(네모는 → ← 가로, ↓ ↑ 세로).'),
+      h('p', { class: 'adm-help', 'data-mask-keys': '' }, '키보드: 화살표로 옮기고, Shift + 화살표로 크기를 바꿉니다(네모는 → ← 가로, ↓ ↑ 세로). 점선 스티커는 Enter(확인)로 확인하고 Delete(빼기)로 뺍니다.'),
     );
 
     const range = h('input', {
@@ -273,15 +283,15 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     const guide = h(
       'details',
       { class: 'adm-mask__guide' },
-      h('summary', {}, '무엇을 가리나요?'),
+      h('summary', {}, '가릴 것'),
       h(
         'ul',
         {},
         h('li', {}, '얼굴: 정면 · 옆얼굴 · 고개 숙인 얼굴, 거울이나 화면에 비친 얼굴까지. 조금이라도 보이면 가립니다.'),
         h('li', {}, '선생님 얼굴도 학생과 같이 가립니다.'),
         h('li', {}, '뒷머리만 보이는 사람은 가리지 않아도 됩니다.'),
-        h('li', {}, '이름: 이름표 · 교재 · 노트 · 가방의 이름, 학교 이름, 교복 이름표, 칠판이나 화면의 학생 이름은 네모로 가립니다.'),
-        h('li', {}, '작은 얼굴은 [크게 보기]로 키워서 찾으세요.'),
+        h('li', {}, '이름: 이름표 · 교재 · 노트 · 가방의 이름, 학교 이름, 교복 이름표는 네모로 가립니다. 칠판이나 화면의 학생 이름도 네모로 가립니다.'),
+        h('li', {}, '작은 얼굴은 [크게 보기]로 키워서 찾아 주세요.'),
       ),
     );
 
@@ -329,6 +339,11 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
 
     function setMsg(text: string): void {
       msg.textContent = text;
+    }
+
+    /** 바뀐 때만 넣는다 — 안내 칸(role=status, aria-live)은 글자 노드를 바꿀 때마다 화면 읽기 도구가 다시 읽는다 */
+    function setText(el: HTMLElement, text: string): void {
+      if (el.textContent !== text) el.textContent = text;
     }
 
     function setTool(kind: MarkKind): void {
@@ -393,7 +408,8 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(photo.canvas, 0, 0);
       for (const m of marks) drawMark(ctx, m);
-      // 표시(화면에만, 사진에 새기지 않음): 자동 = 점선, 고른 것 = 굵은 테두리 + 크기 손잡이
+      // 표시(화면에만, 사진에 새기지 않음): 자동(확인 안 함) = 점선, 고른 것 = 굵은 테두리 + 크기 손잡이.
+      // 고른 것이 확인 안 한 자동이면 점선을 고른 테두리 바깥에 한 겹 더 그린다(키보드 초점이 있어도 "아직 확인 안 함"이 모양으로 보이게 — 색만으로 가르지 않음)
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const outline = (m: Mark, pad: number) => {
         const a = toScreen({ x: m.cx - m.w / 2, y: m.cy - m.h / 2 }, view);
@@ -403,9 +419,8 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         if (m.kind === 'face') ctx.arc(a.x + w / 2, a.y + hgt / 2, w / 2 + pad, 0, Math.PI * 2);
         else ctx.rect(a.x - pad, a.y - pad, w + pad * 2, hgt + pad * 2);
       };
-      for (const m of marks) {
-        if (!m.auto || m.id === selected) continue;
-        outline(m, 4);
+      const dashed = (m: Mark, pad: number) => {
+        outline(m, pad);
         ctx.setLineDash([]);
         ctx.lineWidth = 5;
         ctx.strokeStyle = surface;
@@ -414,8 +429,9 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         ctx.lineWidth = 3;
         ctx.strokeStyle = accent;
         ctx.stroke();
-      }
-      ctx.setLineDash([]);
+        ctx.setLineDash([]);
+      };
+      for (const m of marks) if (m.auto && m.id !== selected) dashed(m, 4);
       const sel = current();
       if (sel) {
         outline(sel, 4);
@@ -425,6 +441,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         ctx.lineWidth = 3;
         ctx.strokeStyle = ink;
         ctx.stroke();
+        if (sel.auto) dashed(sel, 12);
         // 크기 손잡이: 가림 바깥에 띄워 그린다(작은 스티커를 덮지 않게). 테두리에서 손잡이까지 짧은 선.
         const { corner, point: c } = handleScreen(sel, size(), view, stageSize);
         // 시험 · 화면 읽기 도구가 손잡이 자리를 알 수 있게(화면 px, 사진 칸 기준)
@@ -491,9 +508,9 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     function sync(): void {
       const sel = current();
       const pend = pendingAuto(marks);
-      countEl.textContent = countLine(marks);
-      pendingEl.textContent = pend > 0 ? pendingLine(pend) : '';
-      noteEl.textContent = detectNote;
+      setText(countEl, countLine(marks));
+      setText(pendingEl, pend > 0 ? pendingLine(pend) : '');
+      setText(noteEl, detectNote);
       faceBtn.setAttribute('aria-pressed', String(tool === 'face'));
       rectBtn.setAttribute('aria-pressed', String(tool === 'rect'));
       undoBtn.disabled = busy || undoStack.length === 0;
@@ -511,7 +528,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       zoomBtn.textContent = zoom() === 1 ? '크게 보기' : zoom() === 2 ? '더 크게 보기' : '원래 크기로';
       zoomBtn.setAttribute('aria-label', zoom() === 1 ? '크게 보기(2배)' : zoom() === 2 ? '더 크게 보기(3배)' : '원래 크기로 보기');
       panRow.hidden = zoom() === 1;
-      panLabel.textContent = `${zoom()}배로 보는 중 · 사진을 끌거나 화살표로 둘러보세요`;
+      panLabel.textContent = `${zoom()}배로 보는 중 · 사진을 끌거나 화살표로 둘러봐 주세요`;
       const sig = markSignature(marks);
       // 확인 표시 뒤 가린 곳이 바뀌면(놓기 · 빼기 · 옮기기 · 크기 · 되돌리기 · 자동 추가) 표시를 풀고 다시 확인받는다
       if (checkbox.checked && checkedFor !== sig) {
@@ -796,7 +813,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       range.setAttribute('aria-valuetext', sizeText(Number(range.value)));
       undoBtn.disabled = false;
       render();
-      pendingEl.textContent = pendingAuto(marks) > 0 ? pendingLine(pendingAuto(marks)) : '';
+      setText(pendingEl, pendingAuto(marks) > 0 ? pendingLine(pendingAuto(marks)) : '');
     });
     range.addEventListener('change', () => {
       sliderRun = false;
@@ -880,7 +897,8 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       hideAsk();
       if (!yes) {
         sync();
-        (kind === 'close' ? closeBtn : uploadBtn).focus({ preventScroll: true });
+        if (kind === 'auto') backToCheck();
+        else (kind === 'close' ? closeBtn : uploadBtn).focus({ preventScroll: true });
         return;
       }
       if (kind === 'auto') {
@@ -888,6 +906,18 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         // 관문에 막히거나(끄는 중 모양이 바뀜 등) 만들기가 실패하면 답도 사라져, 다음 올리기는 다시 묻는다.
         void upload(answeredFor);
       } else finish({ status: 'cancel' });
+    }
+
+    /**
+     * [돌아가서 확인]: 사진 칸이 보이게 올리고(작은 화면에서는 아래 [이 사진 올리기]까지 내려가 있어 사진이 화면 밖에 있다),
+     * 확인 안 한 첫 점선 스티커에 초점을 둔다 — 화면 읽기 도구는 "…자동으로 놓음 — 확인 필요"를 읽고, 키보드는 바로 Enter(확인) · Delete(빼기) · Tab(다음 것).
+     * 점선 스티커가 없으면(그사이 모두 확인됨) 사진 칸에 초점.
+     */
+    function backToCheck(): void {
+      const first = marks.find((m) => m.auto);
+      const el = first ? markLayer.querySelector<HTMLElement>(`[data-mark-id="${first.id}"]`) : null;
+      (el ?? stage).focus({ preventScroll: true });
+      stage.scrollIntoView({ block: 'start', inline: 'nearest' });
     }
 
     function tryUpload(): void {
@@ -920,7 +950,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         finish({ status: 'done', prepared, record: maskRecord(marks), marks: copyMarks(marks) });
       } catch (err) {
         busy = false;
-        setMsg(err instanceof Error ? err.message : '가린 사진을 만들지 못했습니다. 다시 눌러 보세요.');
+        setMsg(err instanceof Error ? err.message : '가린 사진을 만들지 못했습니다. 다시 눌러 주세요.');
         sync();
       }
     }
@@ -959,11 +989,14 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       // 원본 화소를 메모리에서 비운다. 자동 찾기가 그 그림을 읽는 중이면 찾기가 끝나거나 시간이 넘은 뒤에 비운다.
       const original = photo?.canvas;
       photo = null;
+      detectStop?.abort();
       if (original) {
         if (detecting && detectSettled) void detectSettled.then(() => releaseCanvas(original));
         else releaseCanvas(original);
       }
       releaseCanvas(canvas);
+      // 실제 찾기 도구는 다음 장을 위해 잠시 두었다가, 다음 장의 찾기가 없으면 푼다(detect.ts releaseSoon)
+      if (detect === realDetect) void import('./detect.ts').then((m) => m.releaseSoon());
       marks = [];
       undoStack = [];
       dialog.remove();
@@ -988,7 +1021,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         resizeObserver.observe(stage);
         layout();
         sync();
-        if (options.detect) await runDetect(options.detect);
+        if (detect) await runDetect(detect);
       } catch (err) {
         if (closed) return;
         const message = err instanceof Error && err.message ? err.message : '이 사진은 열 수 없습니다.';
@@ -1006,10 +1039,13 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       sync();
       const timeout = options.detectTimeoutMs ?? DETECT_TIMEOUT_MS;
       let timer = 0;
+      // 시간이 넘거나 화면을 닫으면 끊는다 — 찾기 도구가 아직 내려받는 중이면 받기는 이어 가되(다음 장에서 씀) 이 사진은 찾지 않는다
+      const stop = new AbortController();
+      detectStop = stop;
       try {
         const source = photo.canvas;
         const race = Promise.race([
-          Promise.resolve().then(() => detect(source)),
+          Promise.resolve().then(() => detect(source, stop.signal)),
           new Promise<never>((_, reject) => {
             timer = window.setTimeout(() => reject(new Error('timeout')), timeout);
           }),
@@ -1028,13 +1064,17 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
           nextVariant += found.length;
           detectNote = DETECT_TEXT.found(found.length);
         } else {
-          detectNote = DETECT_TEXT.zero;
+          // 찾은 곳이 있는데 모두 이미 가려져 있으면(찾는 동안 손으로 가림) "찾지 못했습니다"가 아니다
+          const seen = facesFromBoxes(Array.isArray(boxes) ? boxes : [], size(), [], nextId, nextVariant).length;
+          detectNote = seen > 0 ? DETECT_TEXT.covered(seen) : DETECT_TEXT.zero;
         }
       } catch {
         if (closed) return;
         detectNote = DETECT_TEXT.failed;
       } finally {
         window.clearTimeout(timer);
+        stop.abort();
+        detectStop = null;
         detecting = false;
       }
       if (closed) return;
