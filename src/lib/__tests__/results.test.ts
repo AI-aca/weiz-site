@@ -12,12 +12,14 @@ import {
   CATEGORY_INFO,
   centerBoardCells,
   compareYear,
+  countEm,
   countEntries,
   countTotals,
   defaultSettings,
   ENTRY_PUBLIC_COLUMNS,
   entriesForScope,
   entryMarks,
+  formatCount,
   groupEntries,
   HUB_BOARD_CATEGORIES,
   hubBoardCells,
@@ -223,4 +225,12 @@ test('표 없음(운영 DB 적용 전) · 설정 없음 · 실패: 깨지지 않
   assert.deepEqual(await readResultTotals(broken), { ok: false, reason: 'error' });
   assert.equal(RESULTS_PREPARING, '준비 중입니다');
   assert.ok(isMissingRelation({ code: 'PGRST205' }) && isMissingRelation({ code: '42P01' }) && !isMissingRelation({ code: '42501' }));
+});
+
+test('숫자판 숫자 글자: 1,000 이상 천 단위 쉼표 · 글자 폭(--num-em)', () => {
+  assert.deepEqual([0, 7, 999, 1000, 1234, 12345, 123456, 1234567].map(formatCount), ['0', '7', '999', '1,000', '1,234', '12,345', '123,456', '1,234,567']);
+  assert.equal(countEm('999'), 1.902);
+  assert.equal(countEm('1,234'), 2.798);
+  assert.equal(countEm('12,345'), 3.432);
+  assert.equal(countEm('123,456'), 4.066);
 });
