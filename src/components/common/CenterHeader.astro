@@ -142,7 +142,7 @@ const listId = `center-switch-${center.id}`;
   .center-header__switch {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     min-width: 0;
     min-height: var(--tap);
     padding: 0 4px;
@@ -150,17 +150,22 @@ const listId = `center-switch-${center.id}`;
     background: transparent;
   }
 
+  /*
+   * 브랜드명 WEIZMANN(8자)과 가장 긴 센터명(시흥배곧센터 · 김포한강센터)이 360px 에서 한 줄에 다 보이게
+   * 모바일 글자 크기 · 간격을 줄였다(2026-12-11). 768px 부터는 원래 크기.
+   */
   .center-header__brand {
     font-family: var(--f-accent);
-    font-size: 20px;
-    letter-spacing: 0.16em;
+    font-size: 14px;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
   }
 
   .center-header__name {
     overflow: hidden;
     font-family: var(--f-display);
     font-weight: 600;
-    font-size: 17px;
+    font-size: 15px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -170,7 +175,7 @@ const listId = `center-switch-${center.id}`;
     flex-shrink: 0;
     align-items: center;
     min-height: var(--tap);
-    padding: 0 16px;
+    padding: 0 12px;
     background: var(--c-ink);
     color: var(--c-on-dark);
     font-size: 14px;
@@ -243,5 +248,24 @@ const listId = `center-switch-${center.id}`;
   .center-header__chips a[aria-current='true'] {
     font-weight: 500;
     color: var(--c-accent);
+  }
+
+  @media (min-width: 768px) {
+    .center-header__switch {
+      gap: 8px;
+    }
+
+    .center-header__brand {
+      font-size: 20px;
+      letter-spacing: 0.16em;
+    }
+
+    .center-header__name {
+      font-size: 17px;
+    }
+
+    .center-header__cta {
+      padding: 0 16px;
+    }
   }
 </style>
