@@ -1,0 +1,275 @@
+/**
+ * 입력 쉽게 W-C 가짜 응답 시험(write.e2e.mjs 가 이어서 부른다 — editor.e2e.mjs 한 번에 함께 돈다).
+ * 계획서 Rw7Kp3Nx9Bq2Lt5 1-3 A1 · A5 · A6 · A7, 1-4(메모 → 칸 채우기 · 노란 칸), 1-7(안내 문구 · 되돌리기), 1-11 M1 · M4 · M5 · M7.
+ *
+ * - 틀 고르기: 자주 쓰는 4개가 위, 지금 쓰지 않는 틀은 접힘, 틀을 누르면 바로 주요 정보(누름 1번)
+ * - 학급개설안내: 빈 메모 막기 → 메모(M1 + 전화번호) → 개인정보 경고 · 칸 채우기 · 노란 칸 3곳 · 출처 · 다음 막기 → [맞음] → 다음 걸음
+ *   · [채우기 되돌리기] · 손으로 넣은 칸은 덮어쓰지 않음 + [메모 값 쓰기] · 기기 보관본에 메모 글자 없음 · 새로 고침 뒤에도 노란 칸이 막음
+ * - 설명회 · 간담회: [더 넣기] 접힘 → 메모로 일시 · 장소 · 대상 · 정원 채움(정원 칸이 든 접기는 펼쳐짐) · 일시 노란 칸
+ * - 지난 글에서 반 가져오기: 같은 센터 글만 묻고, 개강일은 비운다
+ * - 본문 도움말: 한 줄 + [자세히] 접기
+ * 360 · 1280 두 폭, 화면 검사(axe · 가로 스크롤 · 44px · 16px). 캡처: reports/write/wc/(WC_SHOT_DIR 로 바꿀 수 있음)
+ * 기준 날짜: 브라우저 시계를 2026-12-09(한국 낮)으로 고정한다(연도 없는 "3월 2일" → 2027-03-02 짐작이 흔들리지 않게).
+ */
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { MANAGER, ROOT, checkScreen, mock } from './mock.mjs';
+
+const OUT = process.env.WC_SHOT_DIR ? path.resolve(process.env.WC_SHOT_DIR) : path.join(ROOT, 'reports', 'write', 'wc');
+const NOW = new Date('2026-12-09T03:00:00Z');
+const M1 = '3월 2일 개강 중1 심화수학 화목 5시~7시';
+const PHONE = '010-1234-5678';
+const HELP = '핵심 정보를 적거나 붙여 넣으세요. 대충 써도 됩니다. 학생 이름 · 전화번호는 적지 마세요.';
+
+async function shotWc(page, name) {
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    document.querySelector('[data-post-actions]')?.style.setProperty('position', 'static');
+  });
+  await page.screenshot({ path: path.join(OUT, name), fullPage: true });
+  await page.evaluate(() => document.querySelector('[data-post-actions]')?.style.removeProperty('position'));
+}
+
+const row1 = (page) => page.locator('[data-class-row="1"]');
+const guessCount = (page) => page.locator('[data-memo-mark="guess"]').count();
+const errorNow = (page) => page.locator('[data-post-error]:not([hidden])').textContent();
+/** [더 넣기] 왼쪽 글자가 한 줄인지(줄마다 글자 상자 하나 — 채점 103 작음 1) */
+const moreLabelLines = (page, key) =>
+  page.locator(`[data-more="${key}"] > summary > .adm-more-fold__t`).evaluate((el) => {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size;
+  });
+const resultNow = (page) => page.locator('[data-memo-result="ok"]').textContent();
+const draftText = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('weiz.admin.draft')).map((k) => localStorage.getItem(k)).join('\n'));
+
+export async function writeWcScenarios({ scenario, newPage, ref, base }) {
+  await mkdir(OUT, { recursive: true });
+
+  for (const width of [360, 1280]) {
+    await scenario(`W-C ${width}px 틀 고르기: 자주 쓰는 4개 위 · 안 쓰는 틀 접힘 · 누르면 바로 주요 정보`, async () => {
+      const page = await newPage(width);
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+      await page.goto(`${base}/admin/write/?from=notice`);
+      await page.locator('[data-write-step="pick"]').waitFor();
+      assert.deepEqual(await page.locator('[data-tpl-group="frequent"] [data-template]').evaluateAll((els) => els.map((e) => e.dataset.template)), ['class_open', 'event_notice', 'newsletter', 'general_notice']);
+      assert.equal(await page.locator('[data-tpl-group="closed"]').evaluate((d) => d.tagName === 'DETAILS' && !d.open), true, '안 쓰는 틀이 접혀 있지 않습니다');
+      assert.equal(await page.locator('[data-post-actions] [data-action="next"]').count(), 0, '틀 고르기에 [다음]이 있습니다');
+      await checkScreen(page, `W-C 틀 고르기 ${width}`, width);
+      await shotWc(page, `1-pick-${width}.png`);
+      await page.locator('[data-template="general_notice"]').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      // 본문 도움말(A7): 한 줄 + [자세히]
+      const help = await page.locator('[data-write-step] [data-field="body"]').evaluate((el) => document.getElementById(`${el.id}-help`)?.textContent);
+      assert.equal(help, '소제목 · 굵게 · 목록은 위 단추로 넣습니다.');
+      const more = page.locator('[data-write-step] [data-body-help-more]');
+      assert.equal(await more.evaluate((d) => d.open), false);
+      await more.locator('summary').click();
+      assert.match(await more.textContent(), /## 소제목/);
+      // 메모 칸은 학급개설안내 · 설명회만
+      assert.equal(await page.locator('[data-memo-fill]').count(), 0, '일반 공지에 메모 채우기 칸');
+      await checkScreen(page, `W-C 본문 도움말 ${width}`, width);
+    });
+
+    await scenario(`W-C ${width}px 학급개설안내 메모 → 칸 채우기 · 노란 칸 · [맞음] · 되돌리기 · 손 값 지킴 · 보관본`, async () => {
+      const page = await newPage(width);
+      await page.clock.setFixedTime(NOW);
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+      await page.goto(`${base}/admin/write/?from=notice`);
+      await page.locator('[data-template="class_open"]').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      const box = page.locator('[data-memo-fill]');
+      // 메모 칸이 주요 정보 맨 위(상태 줄 바로 뒤)
+      assert.equal(await page.locator('[data-write-step="info"] > *').nth(1).getAttribute('data-memo-fill'), '');
+      assert.ok((await box.textContent()).includes(HELP), '메모 칸 안내 문구');
+      // 본문 · 사진은 접힘(A5)
+      assert.equal(await page.locator('[data-more="class_open"]').evaluate((d) => d.open), false);
+      assert.equal(await moreLabelLines(page, 'class_open'), 1, '[더 넣기] 글자가 두 줄로 꺾입니다');
+
+      // M5 빈 메모: 막고 쉬운 안내
+      await box.getByRole('button', { name: '칸 채우기' }).click();
+      assert.equal(await page.locator('[data-memo-result="error"]').textContent(), '메모가 비어 있습니다. 반 정보나 일정을 적어 주세요.');
+      assert.equal(await page.locator('[data-memo-undo]').count(), 0);
+      await page.locator('[data-field="fill_memo"]').fill('안녕하세요');
+      await box.getByRole('button', { name: '칸 채우기' }).click();
+      assert.match(await page.locator('[data-memo-result="error"]').textContent(), /찾지 못했습니다/);
+
+      // M1 + 전화번호(M7): 개인정보 경고, 칸에는 넣지 않음
+      await page.locator('[data-field="fill_memo"]').fill(`${M1} 문의 ${PHONE}`);
+      await page.locator('[data-memo-personal]:not([hidden])').waitFor();
+      assert.match(await page.locator('[data-memo-personal]').textContent(), /1곳/);
+      await box.getByRole('button', { name: '칸 채우기' }).click();
+      await page.locator('[data-memo-result="ok"]').waitFor();
+      assert.equal(await resultNow(page), '칸 7개를 채웠습니다. 노란 칸 3곳을 확인해 주세요. 맞으면 [맞음]을 눌러 주세요.');
+      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-memo-result')), true, '결과 줄로 초점');
+      const r = row1(page);
+      assert.equal(await r.locator('[data-class-field="name"]').inputValue(), '중1 심화수학');
+      assert.equal(await r.locator('[data-class-field="subject"]').inputValue(), '수학');
+      assert.equal(await r.locator('[data-grade-btn="중1"]').getAttribute('aria-pressed'), 'true');
+      assert.equal(await r.locator('[data-class-day="화"]').isChecked(), true);
+      assert.equal(await r.locator('[data-class-day="목"]').isChecked(), true);
+      assert.equal(await r.locator('[data-class-field="start_date"]').inputValue(), '2027-03-02');
+      assert.equal(await r.locator('[data-class-more-body]').isVisible(), true, '노란 칸이 든 [더 넣기]가 접혀 있습니다');
+      assert.equal(await guessCount(page), 3);
+      assert.deepEqual(await page.locator('[data-memo-mark="guess"]').evaluateAll((els) => els.map((e) => e.dataset.memoKey).sort()), ['0.end_time', '0.start_date', '0.start_time']);
+      assert.match(await page.locator('[data-memo-key="0.start_date"]').textContent(), /연도 짐작/);
+      assert.match(await page.locator('[data-memo-key="0.start_time"]').textContent(), /오후로 읽음/);
+      assert.equal(await page.locator('[data-memo-key="0.days"]').textContent(), '메모: "화목"');
+      assert.ok(!(await page.locator('[data-class-panel]').textContent()).includes(PHONE), '전화번호가 칸에 들어갔습니다');
+      await checkScreen(page, `W-C 학급 채운 뒤 ${width}`, width);
+      await shotWc(page, `2-class-filled-${width}.png`);
+
+      // 노란 칸이 남으면 다음 걸음으로 가지 않는다 → 첫 노란 칸 [맞음]으로 초점
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      assert.equal(await errorNow(page), '노란 칸 3곳을 아직 확인하지 않았습니다. 맞으면 [맞음]을, 아니면 [고치기]를 누르세요.');
+      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-memo-ok')), true, '[맞음]으로 초점이 가지 않았습니다');
+      assert.equal(await page.locator('[data-write-step="info"]').count(), 1);
+      // 기기 보관본: 남은 노란 칸(칸 이름 · 값 · 짐작)만, 메모 글자 · 원문 조각 · 전화번호 없음
+      await page.locator('[data-autosave]', { hasText: '이 기기에 자동 보관' }).first().waitFor();
+      const kept = await draftText(page);
+      assert.ok(!kept.includes(PHONE) && !kept.includes('5시~7시') && !kept.includes('3월 2일'), '보관본에 메모 글자가 있습니다');
+      assert.match(kept, /"fill":\[/);
+
+      // [고치기]: 그 칸으로 초점 — 값을 바꾸면 노란 칸이 사라진다
+      await page.locator('[data-memo-fix="0.start_date"]').click();
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-class-field')), 'start_date');
+      // [맞음] 두 번 + 날짜 하나는 그대로 [맞음]
+      await page.locator('[data-memo-ok="0.start_time"]').click();
+      assert.equal(await guessCount(page), 2);
+      // 결과 줄도 남은 노란 칸 수를 따라간다(채점 103 작음 2)
+      assert.equal(await resultNow(page), '칸 7개를 채웠습니다. 노란 칸 2곳을 확인해 주세요. 맞으면 [맞음]을 눌러 주세요.');
+      await page.locator('[data-memo-ok="0.end_time"]').click();
+      await page.locator('[data-memo-ok="0.start_date"]').click();
+      assert.equal(await guessCount(page), 0);
+      assert.equal(await page.locator('[data-memo-key="0.start_time"]').textContent(), '메모: "5시~7시"', '확인한 칸에는 출처만');
+      assert.equal(await resultNow(page), '칸 7개를 채웠습니다. 노란 칸을 모두 확인했습니다.');
+      await checkScreen(page, `W-C 학급 [맞음] 뒤 ${width}`, width);
+      await shotWc(page, `3-class-confirmed-${width}.png`);
+
+      // 반 순서가 바뀌면 표시가 그 반을 따라간다(채점 103 작음 4) — 옆 반(같은 값)에 "메모: …"가 붙지 않는다
+      await page.locator('[data-class-add]').click();
+      await row1(page).locator('[data-class-down]').click();
+      assert.equal(await page.locator('[data-class-row="1"] [data-memo-mark]').count(), 0, '새 반에 표시가 남았습니다');
+      assert.equal(await page.locator('[data-class-row="2"] [data-memo-key="1.start_time"]').textContent(), '메모: "5시~7시"', '옮긴 반을 표시가 따라가지 않았습니다');
+      await page.locator('[data-class-row="2"] [data-class-up]').click();
+      await page.locator('[data-class-row="2"] [data-class-drop]').click();
+      assert.equal(await page.locator('[data-class-row="1"] [data-memo-key="0.start_time"]').count(), 1);
+      // 복사본(같은 값)에는 표시 없음 → 원래 반을 빼면 복사본에 "메모: …"가 옮겨 붙지 않는다
+      await row1(page).locator('[data-class-copy]').click();
+      assert.equal(await page.locator('[data-class-row="2"] [data-memo-mark]').count(), 0, '복사본에 메모 표시가 붙었습니다');
+      await row1(page).locator('[data-class-drop]').click();
+      assert.equal(await page.locator('[data-class-row]').count(), 1);
+      assert.equal(await row1(page).locator('[data-class-field="name"]').inputValue(), '중1 심화수학');
+      assert.equal(await page.locator('[data-class-panel] [data-memo-mark]').count(), 0, '뺀 반의 표시가 옆 반에 붙었습니다');
+
+      // [채우기 되돌리기]: 채우기 직전(빈 반)으로 한 번에
+      await page.locator('[data-memo-undo]').click();
+      assert.equal(await page.locator('[data-memo-result="ok"]').textContent(), '채우기 전 값으로 되돌렸습니다.');
+      assert.equal(await row1(page).locator('[data-class-field="name"]').inputValue(), '');
+      assert.equal(await page.locator('[data-memo-mark]').count(), 0);
+      assert.equal(await page.locator('[data-memo-undo]').count(), 0);
+      assert.equal(await page.locator('[data-field="fill_memo"]').inputValue(), `${M1} 문의 ${PHONE}`, '메모 글자는 남는다');
+      await shotWc(page, `3b-class-undone-${width}.png`);
+
+      // 손으로 넣은 칸은 덮어쓰지 않는다 → "메모 값과 다릅니다 [메모 값 쓰기]"
+      await row1(page).locator('[data-class-field="name"]').fill('[가짜] 손으로 넣은 반');
+      await box.getByRole('button', { name: '칸 채우기' }).click();
+      await page.locator('[data-memo-result="ok"]').waitFor();
+      assert.equal(await row1(page).locator('[data-class-field="name"]').inputValue(), '[가짜] 손으로 넣은 반');
+      const differs = page.locator('[data-memo-key="0.name"][data-memo-mark="differs"]');
+      assert.match(await differs.textContent(), /메모 값과 다릅니다/);
+      await differs.getByRole('button', { name: /메모 값 쓰기/ }).click();
+      assert.equal(await row1(page).locator('[data-class-field="name"]').inputValue(), '중1 심화수학');
+      assert.equal(await page.locator('[data-memo-key="0.name"]').getAttribute('data-memo-mark'), 'filled');
+
+      // 새로 고침: 남은 노란 칸은 보관본에서 되살아나 다음을 막는다(원문 조각 없이)
+      await page.locator('[data-autosave]', { hasText: '이 기기에 자동 보관' }).first().waitFor();
+      await page.waitForTimeout(700);
+      await page.reload();
+      await page.locator('[data-write-step="info"]').waitFor();
+      assert.equal(await guessCount(page), 3);
+      assert.equal(await page.locator('[data-field="fill_memo"]').inputValue(), '', '메모는 새로 고침 뒤 남지 않는다');
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      assert.match(await errorNow(page), /노란 칸 3곳/);
+      for (const k of ['0.start_date', '0.start_time', '0.end_time']) await page.locator(`[data-memo-ok="${k}"]`).click();
+      await page.getByLabel('제목').fill('[가짜] 메모 채우기 시험');
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-write-step="make"]').waitFor();
+    });
+
+    await scenario(`W-C ${width}px 설명회 [더 넣기] 접힘 → 메모로 일정 칸 채우기 · 일시 노란 칸`, async () => {
+      const page = await newPage(width);
+      await page.clock.setFixedTime(NOW);
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [], events: [] } });
+      await page.goto(`${base}/admin/write/?from=notice`);
+      await page.locator('[data-template="event_notice"]').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      const fold = page.locator('[data-more="event_notice"]');
+      assert.equal(await fold.evaluate((d) => d.open), false, '설명회 선택 칸이 펼쳐져 있습니다');
+      assert.equal(await moreLabelLines(page, 'event_notice'), 1, '[더 넣기] 글자가 두 줄로 꺾입니다');
+      for (const f of ['ev_end', 'ev_apply', 'ev_capacity']) assert.equal(await page.locator(`[data-field="${f}"]`).isVisible(), false, `${f} 가 보입니다`);
+      assert.equal(await page.locator('[data-field="ev_at"]').isVisible(), true);
+      await checkScreen(page, `W-C 설명회 접힘 ${width}`, width);
+      await shotWc(page, `4-event-folded-${width}.png`);
+      await page.locator('[data-field="fill_memo"]').fill('1월 16일 토 10시반 3층 강의실 중1~2 학부모 정원 30명');
+      await page.locator('[data-memo-fill]').getByRole('button', { name: '칸 채우기' }).click();
+      await page.locator('[data-memo-result="ok"]').waitFor();
+      assert.equal(await page.locator('[data-field="ev_at"]').inputValue(), '2027-01-16T10:30');
+      assert.equal(await page.locator('[data-field="ev_location"]').inputValue(), '3층 강의실');
+      assert.equal(await page.locator('[data-field="ev_target"]').inputValue(), '중1~2 학부모');
+      assert.equal(await page.locator('[data-field="ev_capacity"]').inputValue(), '30');
+      assert.equal(await fold.evaluate((d) => d.open), true, '값이 든 접기가 펼쳐지지 않았습니다');
+      assert.equal(await moreLabelLines(page, 'event_notice'), 1, '[더 넣기] 글자가 두 줄로 꺾입니다');
+      assert.equal(await page.locator('[data-memo-key="ev.end"]').textContent(), '메모에 없음');
+      assert.deepEqual(await page.locator('[data-memo-mark="guess"]').evaluateAll((els) => els.map((e) => e.dataset.memoKey)), ['ev.at']);
+      assert.match(await page.locator('[data-memo-key="ev.at"]').textContent(), /메모: "1월 16일 · 10시반"/);
+      await checkScreen(page, `W-C 설명회 채운 뒤 ${width}`, width);
+      await shotWc(page, `4b-event-filled-${width}.png`);
+      // 노란 칸 → 막힘, [맞음] 뒤에는 본문 검사로 넘어간다
+      await page.getByLabel('제목').fill('[가짜] 설명회 메모 시험');
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      assert.match(await errorNow(page), /노란 칸 1곳/);
+      await page.locator('[data-memo-ok="ev.at"]').click();
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      assert.equal(await errorNow(page), '본문(안내 문장)을 입력하세요.');
+    });
+
+    await scenario(`W-C ${width}px 지난 글에서 반 가져오기: 같은 센터 글 · 개강일 비움`, async () => {
+      const page = await newPage(width);
+      const old = {
+        id: 41,
+        type: 'notice',
+        template: 'class_open',
+        center_id: 'songdo',
+        status: 'published',
+        title: '[가짜] 지난 학급개설안내',
+        updated_at: '2026-09-01T00:00:00Z',
+        template_data: { classes: [{ name: '[가짜] 지난 반', subject: '수학', grade: '중2', days: ['화', '목'], start_time: '17:00', end_time: '19:00', start_date: '2026-09-01', desc: '[가짜] 한 줄 설명' }] },
+      };
+      const other = { ...old, id: 42, center_id: 'cheongna', title: '[가짜] 다른 센터 글', template_data: { classes: [{ ...old.template_data.classes[0], name: '[가짜] 다른 센터 반' }] } };
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [old, other] } });
+      await page.goto(`${base}/admin/write/?from=notice`);
+      await page.locator('[data-template="class_open"]').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      await page.locator('[data-past-open]').click();
+      await page.locator('[data-past-post="41"]').waitFor();
+      assert.equal(await page.locator('[data-past-post="42"]').count(), 0, '다른 센터 글이 보입니다');
+      assert.ok(log.some((l) => l.method === 'GET' && l.table === 'posts' && l.search.includes('template=eq.class_open') && l.search.includes('center_id=eq.songdo')), '같은 센터 · 학급개설안내로 묻지 않았습니다');
+      await checkScreen(page, `W-C 지난 글 ${width}`, width);
+      await page.locator('[data-past-class="41-0"]').click();
+      const r = row1(page);
+      assert.equal(await r.locator('[data-class-field="name"]').inputValue(), '[가짜] 지난 반');
+      assert.equal(await r.locator('[data-class-field="start_date"]').inputValue(), '', '개강일을 가져왔습니다');
+      assert.equal(await r.locator('[data-class-field="desc"]').inputValue(), '[가짜] 한 줄 설명');
+      assert.equal(await page.locator('[data-class-row]').count(), 1, '빈 반 하나는 가져온 반으로 바뀐다');
+      assert.match(await page.locator('[data-past-say]').textContent(), /개강일은 비워 두었습니다/);
+      // 이름이 "반"으로 끝나면 "반"을 겹쳐 붙이지 않는다(채점 103 작음 3)
+      assert.match(await page.locator('[data-past-say]').textContent(), /^반 1에 "\[가짜\] 지난 반"을 넣었습니다\./);
+      assert.doesNotMatch(await page.locator('[data-past-say]').textContent(), /반" 반/);
+      await page.locator('[data-past-class="41-0"]').click();
+      assert.equal(await page.locator('[data-class-row]').count(), 2, '두 번째는 뒤에 더한다');
+      await shotWc(page, `5-past-${width}.png`);
+    });
+  }
+}

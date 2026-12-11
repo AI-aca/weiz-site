@@ -12,6 +12,7 @@ import './story-fields.test.ts';
 import './memo-parse.test.ts';
 // 학년 · 시간 단추 · 반 복사 시험도 함께 돈다(입력 쉽게 W-B)
 import './grade-time-pick.test.ts';
+import './memo-fill.test.ts';
 // 브라우저 .docx 구조 뽑기 시험도 함께 돈다(입력 쉽게 W-G)
 import './doc-extract.test.ts';
 import { insertLine, insertLink, normalizeUrl, placedRefs, remapImageRefs, toggleBold, toggleLines } from '../editor/format.ts';

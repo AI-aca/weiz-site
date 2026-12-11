@@ -51,6 +51,11 @@ export interface Draft {
    * 새로 고침 뒤에도 걸린 문장 남음 검사와 원본 기록이 되게 둔다. 운영실 메모 · AI 에 보낸 자료는 넣지 않는다.
    */
   ai?: unknown;
+  /**
+   * 글 만들기 화면의 메모 채우기(W-C)에서 아직 확인하지 않은 노란 칸(짐작 값): 칸 이름 · 값 · 짐작 종류만(./memo-fill.ts PendingGuess).
+   * 새로 고침 뒤에도 [맞음]을 누르기 전에는 다음 걸음으로 가지 않게 둔다. 메모 글자 · 원문 조각은 넣지 않는다.
+   */
+  fill?: unknown;
 }
 
 const PREFIX = 'weiz.admin.draft';

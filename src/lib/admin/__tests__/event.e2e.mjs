@@ -41,6 +41,8 @@ const patches = (log) => log.filter((l) => l.method === 'PATCH');
 const CONFLICT = '다른 곳에서 먼저 바뀌었습니다. 덮어쓰지 않았습니다. 다시 열어 확인하세요.';
 
 async function fillEvent(page, v) {
+  // W-C A5: 끝 시각 · 신청 마감 · 정원 · 다루는 내용 · 사진은 [더 넣기] 안 — 넣을 값이 있으면 먼저 펼친다
+  if (v.end !== undefined || v.apply !== undefined || v.capacity !== undefined) await openMore(page);
   if (v.kind) await page.locator('[data-field="ev_kind"]').selectOption(v.kind);
   if (v.title !== undefined) await page.locator('[data-field="title"]').fill(v.title);
   if (v.at !== undefined) await page.locator('[data-field="ev_at"]').fill(v.at);
@@ -49,6 +51,11 @@ async function fillEvent(page, v) {
   if (v.location !== undefined) await page.locator('[data-field="ev_location"]').fill(v.location);
   if (v.target !== undefined) await page.locator('[data-field="ev_target"]').fill(v.target);
   if (v.capacity !== undefined) await page.locator('[data-field="ev_capacity"]').fill(v.capacity);
+}
+/** 설명회 [더 넣기] 펼치기(이미 펼쳐져 있으면 그대로) */
+async function openMore(page) {
+  const d = page.locator('[data-more="event_notice"]');
+  if (!(await d.evaluate((x) => x.open))) await d.locator('> summary').click();
 }
 const next = (page) => page.locator('[data-post-actions] [data-action="next"]').click();
 const errorText = (page) => page.locator('[data-post-error]:not([hidden])').textContent();
@@ -82,7 +89,6 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await tpl.getAttribute('data-ready'), 'true', '설명회·간담회 틀이 아직 준비 중입니다');
       assert.equal(await tpl.isDisabled(), false);
       await tpl.click();
-      await next(page);
       await page.locator('[data-write-step="info"]').waitFor();
       // 종류 이름(원장님 결정: 그 밖의 행사 → "행사")
       assert.deepEqual(await page.locator('[data-field="ev_kind"] option').allTextContents(), ['설명회', '간담회', '행사']);
@@ -150,7 +156,6 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     const log = await mock(page, ref, { admin: MANAGER, tables });
     await page.goto(`${base}/admin/write/?from=notice`);
     await page.locator('[data-template="event_notice"]').click();
-    await next(page);
     await fillEvent(page, { kind: 'other', title: '가짜 시험 행사', at: '2099-05-15T10:30', apply: '2099-05-15', location: '가짜 시험 강당' });
     // 자동 보관(0.6초) 뒤 다시 열면 일정 칸까지 이어 한다
     await page.waitForFunction(() => Object.keys(localStorage).some((k) => k.includes(':write:new')));
@@ -448,7 +453,6 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     await mock(a, ref, { admin: MANAGER, tables: { posts: [], events: [] } });
     await a.goto(`${base}/admin/write/?from=notice`);
     await a.locator('[data-template="event_notice"]').click();
-    await next(a);
     await fillEvent(a, { title: '가짜 시험 탭A 설명회', at: '2099-05-15T10:30', location: '가짜 시험 탭A 강당', target: '김가짜 학생 학부모' });
     await waitStored(a);
     const b = await a.context().newPage();
@@ -477,7 +481,6 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], events: [] } });
     await page.goto(`${base}/admin/write/?from=notice`);
     await page.locator('[data-template="event_notice"]').click();
-    await next(page);
     await fillEvent(page, { title: '가짜 시험 폭 없는 글자', at: '2099-05-15T10:30', location: `가짜 시험 강당 010${ZW}-2345-6789`, target: `문의 a${ZW}@b.com` });
     await page.locator('[data-write-step="info"] textarea[data-field="body"]').fill('가짜 시험 안내 문장입니다.');
     await next(page);

@@ -9,6 +9,8 @@
  *   복사할 때는 개강일을 비워 지어내기를 막는다(계획서 A6 · A8).
  * - 넣은 글자를 고쳐 쓰지 않는다(앞뒤 빈칸만 뺀다). 형식이 틀리면 묶음 아래 "맞지 않는 곳" 목록에 보인다.
  * - 다른 도구가 넣은 자료에 목록 밖 요일 · 과목 · 학년 · 시각이 있으면 지우지 않고 그대로 두고 알린다.
+ * - 글 만들기 화면의 메모 채우기(W-C, ./memo-fill.ts)와 잇는 곳은 셋뿐이다: decorate(칸 묶음마다 표시를 붙임) · openRows(처음부터 펼칠 반) · focusField(반 · 칸으로 초점).
+ *   이 파일은 표시 내용을 모른다(노란 칸 · 출처 글자는 memo-fill.ts 가 그린다).
  * data-class-panel · data-class-row · data-class-field · data-class-more · data-class-copy · data-class-add · data-class-up/down/drop · data-class-problems 로 시험한다.
  */
 import {
@@ -105,6 +107,13 @@ export function copyClass(row: ClassRow): ClassRow {
   };
 }
 
+/**
+ * 반 복사 뒤 알림. 숫자 뒤 조사(을/를)는 읽는 법에 따라 달라 어색해지므로("반 2을") 조사가 숫자에 붙지 않는 말로 쓴다.
+ */
+export function copiedText(from: number, to: number): string {
+  return `반 ${from}의 내용을 복사해 반 ${to}에 넣었습니다. 반 이름과 개강일을 확인해 주세요.`;
+}
+
 /** index 번째 반을 복사해 바로 아래(index + 1)에 넣은 새 목록. 한도(max)에 차 있거나 범위 밖이면 null. */
 export function duplicateClassAt(
   rows: readonly ClassRow[],
@@ -123,6 +132,26 @@ export interface ClassPanel {
   check(): TemplateCheck;
   /** 맞지 않는 곳 목록을 지금 보인다(저장 버튼을 눌렀을 때). 첫 문제 칸에 초점을 줄 요소를 돌려준다. */
   reveal(): HTMLElement | null;
+  /** index 번째 반의 칸(key)으로 초점을 준다. 접힌 [더 넣기] 안의 칸이면 먼저 펼친다. 칸이 없으면 null. */
+  focusField(index: number, key: keyof ClassRow): HTMLElement | null;
+}
+
+/** 메모 채우기 표시를 붙일 칸(한 줄 설명은 메모에서 읽지 않아 표시가 없다) */
+export type ClassMarkKey = Exclude<keyof ClassRow, 'desc'>;
+
+export interface ClassPanelOptions {
+  initial: unknown;
+  onChange: () => void;
+  pickTime?: boolean;
+  /** 칸 묶음(라벨 + 입력)을 그릴 때마다 불린다 — 메모 채우기 표시(노란 칸 · 출처)를 붙이는 곳(W-C) */
+  decorate?: (row: ClassRow, index: number, key: ClassMarkKey, wrap: HTMLElement) => void;
+  /** 처음 그릴 때 [더 넣기]를 펼칠 반(값이 없어도 — 노란 칸이 접힌 칸에 있을 때) */
+  openRows?: (index: number) => boolean;
+  /**
+   * 반 순서가 바뀔 때(옮기기 · 빼기 · 복사 · 더하기), 다시 그리기 전에 불린다. order[새 번호] = 옛 번호(새 반 · 복사본은 null).
+   * 반 번호로 붙인 표시(메모 채우기)를 그 반을 따라 옮기는 데 쓴다(W-C).
+   */
+  onReorder?: (order: (number | null)[]) => void;
 }
 
 const LABEL = Object.fromEntries(CLASS_FIELDS.map((f) => [f.key, f.label])) as Record<keyof ClassRow, string>;
@@ -131,17 +160,19 @@ const OPTIONAL_KEYS = new Set<keyof ClassRow>(['end_time', 'start_date', 'desc']
 /**
  * pickTime: 이전 호출부 호환용 옵션(모든 화면에서 단추 + 24시간 시·분 고르기를 쓴다).
  */
-export function classPanel(opts: { initial: unknown; onChange: () => void; pickTime?: boolean }): ClassPanel {
+export function classPanel(opts: ClassPanelOptions): ClassPanel {
   let rows: ClassRow[] = classesFrom(opts.initial);
   if (!rows.length) rows = [emptyClass()];
+  /** 마지막으로 그린 반 목록(순서가 바뀌었는지 보는 데 — onReorder) */
+  let drawn: ClassRow[] = [...rows];
   /** 처음 연 새 글에서 "비어 있습니다"를 바로 늘어놓지 않는다. 고치거나 저장을 누른 뒤부터 보인다. */
   let shown = opts.initial !== null && opts.initial !== undefined;
   /** 반별 [더 넣기] 펼침 상태. 처음은 선택 칸에 값이 있으면 자동 펼침, 없으면 접힘. */
   const moreOpen = new WeakMap<ClassRow, boolean>();
-  const isMoreOpen = (row: ClassRow): boolean => {
+  const isMoreOpen = (row: ClassRow, index: number): boolean => {
     const cur = moreOpen.get(row);
     if (cur !== undefined) return cur;
-    const init = hasOptionalClassValues(row);
+    const init = hasOptionalClassValues(row) || opts.openRows?.(index) === true;
     moreOpen.set(row, init);
     return init;
   };
@@ -204,12 +235,20 @@ export function classPanel(opts: { initial: unknown; onChange: () => void; pickT
       changed();
     });
     const help = CLASS_FIELDS.find((f) => f.key === key);
-    return h(
+    const wrap = h(
       'div',
       { class: `adm-field adm-class-field adm-class-field--${key}` },
       h('label', { for: id }, LABEL[key], help?.required ? h('span', { class: 'adm-req' }, ' (필수)') : null),
       inp,
     );
+    if (key !== 'desc') deco(row, i, key, wrap);
+    return wrap;
+  }
+
+  /** 메모 채우기 표시 붙이기(W-C). 붙일 곳이 없으면 아무것도 하지 않는다. */
+  function deco<T extends HTMLElement>(row: ClassRow, i: number, key: ClassMarkKey, wrap: T): T {
+    opts.decorate?.(row, i, key, wrap);
+    return wrap;
   }
 
   function subjectField(row: ClassRow, i: number) {
@@ -226,7 +265,7 @@ export function classPanel(opts: { initial: unknown; onChange: () => void; pickT
       row.subject = sel.value;
       changed();
     });
-    return h('div', { class: 'adm-field adm-class-field' }, h('label', { for: id }, LABEL.subject, h('span', { class: 'adm-req' }, ' (필수)')), sel);
+    return deco(row, i, 'subject', h('div', { class: 'adm-field adm-class-field' }, h('label', { for: id }, LABEL.subject, h('span', { class: 'adm-req' }, ' (필수)')), sel));
   }
 
   function daysField(row: ClassRow, i: number) {
@@ -248,7 +287,7 @@ export function classPanel(opts: { initial: unknown; onChange: () => void; pickT
       return h('label', { class: 'adm-day', for: id }, box, d);
     });
     const unknown = row.days.filter((d) => !(DAYS as readonly string[]).includes(d));
-    return h(
+    return deco(row, i, 'days', h(
       'fieldset',
       { class: 'adm-class-days' },
       h('legend', {}, LABEL.days, h('span', { class: 'adm-req' }, ' (필수)')),
@@ -273,14 +312,20 @@ export function classPanel(opts: { initial: unknown; onChange: () => void; pickT
             ),
           )
         : null,
-    );
+    ));
   }
 
   function draw(focusKey?: string, focusOpts?: { select?: boolean }): void {
+    const order = rows.map((r) => {
+      const k = drawn.indexOf(r);
+      return k < 0 ? null : k;
+    });
+    if (order.length !== drawn.length || order.some((o, k) => o !== k)) opts.onReorder?.(order);
+    drawn = [...rows];
     list.replaceChildren(
       ...rows.map((row, i) => {
         const atLimit = rows.length >= MAX_CLASSES;
-        const open = isMoreOpen(row);
+        const open = isMoreOpen(row, i);
         const moreBodyId = uid('cls-more');
 
         const endPick = endTimePicker({
@@ -318,6 +363,9 @@ export function classPanel(opts: { initial: unknown; onChange: () => void; pickT
           },
         });
 
+        deco(row, i, 'grade', gradePick.el);
+        deco(row, i, 'start_time', startPick.el);
+        deco(row, i, 'end_time', endPick.el);
         const moreBody = h(
           'div',
           { id: moreBodyId, class: 'adm-class__more-body', hidden: !open, 'data-class-more-body': '' },
@@ -389,7 +437,7 @@ export function classPanel(opts: { initial: unknown; onChange: () => void; pickT
                     return;
                   }
                   rows = res.rows;
-                  statusMessage = `반 ${i + 1}을 복사해 반 ${res.insertedAt + 1}에 넣었습니다. 반 이름과 개강일을 확인해 주세요.`;
+                  statusMessage = copiedText(i + 1, res.insertedAt + 1);
                   draw(`${res.insertedAt}-name`, { select: true });
                   changed();
                 },
@@ -486,6 +534,17 @@ export function classPanel(opts: { initial: unknown; onChange: () => void; pickT
         }
       }
       return list.querySelector<HTMLElement>(`[data-focus-key="${first.row - 1}-${key}"]`) ?? problems;
+    },
+    focusField(index, key) {
+      const row = rows[index];
+      if (!row) return null;
+      if (OPTIONAL_KEYS.has(key) && moreOpen.get(row) !== true) {
+        moreOpen.set(row, true);
+        draw();
+      }
+      const target = list.querySelector<HTMLElement>(`[data-focus-key="${index}-${key}"]`);
+      target?.focus();
+      return target;
     },
   };
 }

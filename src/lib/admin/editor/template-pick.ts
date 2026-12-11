@@ -1,0 +1,44 @@
+/**
+ * 글 만들기 1걸음 틀 고르기의 묶음 · 틀이 정하는 분류(W-C A1 · A2, 계획서 Rw7Kp3Nx9Bq2Lt5 1-3).
+ * 화면(screens/write.ts)과 단위 시험(__tests__/memo-fill.test.ts)이 같은 함수를 쓴다. DOM 에 기대지 않는다.
+ */
+import { TEMPLATES, templateReady } from '../../post-template.ts';
+import { TEMPLATE_CODES, categoriesOf, type TemplateCode } from '../../posts.ts';
+
+/** 자주 쓰는 틀(A1): 맨 위에 이 순서로(학급개설안내 · 설명회 · 소식지 · 일반 공지). 모두 공지사항에 올라간다. */
+export const FREQUENT_TEMPLATES: readonly TemplateCode[] = ['class_open', 'event_notice', 'newsletter', 'general_notice'];
+
+export interface TemplateGroup {
+  key: 'frequent' | 'notice' | 'story' | 'closed';
+  title: string;
+  codes: TemplateCode[];
+  /** 접어 둘 묶음(지금 쓰지 않는 틀) */
+  fold: boolean;
+}
+
+/**
+ * 틀 고르기 묶음: 자주 쓰는 틀 → 그 밖에 쓸 수 있는 틀(올라갈 곳마다) → 지금 쓰지 않는 틀(준비 중 · 닫힘, 접어 둠).
+ * 등록부(TEMPLATE_CODES)의 틀은 빠짐없이 한 묶음에 한 번씩 들어간다. 빈 묶음은 뺀다.
+ */
+export function templateGroups(): TemplateGroup[] {
+  const ready = TEMPLATE_CODES.filter((c) => templateReady(c));
+  const rest = ready.filter((c) => !FREQUENT_TEMPLATES.includes(c));
+  const groups: TemplateGroup[] = [
+    { key: 'frequent', title: '자주 쓰는 글 (공지사항에 올라갑니다)', codes: FREQUENT_TEMPLATES.filter((c) => ready.includes(c)), fold: false },
+    { key: 'notice', title: '공지사항에 올라가는 다른 글', codes: rest.filter((c) => TEMPLATES[c].type === 'notice'), fold: false },
+    { key: 'story', title: '센터 이야기에 올라가는 글', codes: rest.filter((c) => TEMPLATES[c].type === 'story'), fold: false },
+    { key: 'closed', title: '지금 쓰지 않는 틀', codes: TEMPLATE_CODES.filter((c) => !templateReady(c)), fold: true },
+  ];
+  return groups.filter((g) => g.codes.length > 0);
+}
+
+/**
+ * 틀이 정하는 분류(A2 · 계획서 1-C): 분류 목록이 있는 영역(센터 이야기)에서 틀의 분류 이름이 그 목록에 있으면 칸 없이 그 값.
+ * 틀 없는 글 · 분류 목록이 없는 영역(공지사항) · 목록에 없는 분류 이름이면 null(지금처럼 고른다).
+ * 지금 값: 수업 살펴보기 → '수업 살펴보기', 우수 학습노트 → '학습노트'(그 밖의 틀은 null) — 예전 autoCategory 와 같은 결과.
+ */
+export function templateCategory(template: TemplateCode | null): string | null {
+  if (!template) return null;
+  const t = TEMPLATES[template];
+  return t.categoryLabel && categoriesOf(t.type).includes(t.categoryLabel) ? t.categoryLabel : null;
+}

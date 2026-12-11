@@ -8,13 +8,21 @@ import { h, uid } from '../dom';
 import { insertLine, insertLink, normalizeUrl, toggleBold, toggleLines, type Edit } from './format';
 import { tablePanel } from './table';
 
-export const BODY_HELP =
-  '그냥 쓰면 됩니다. 빈 줄로 문단을 나눕니다. 위 버튼으로 소제목·굵게·목록·링크·표·사진을 넣을 수 있습니다' +
-  '(## 소제목, **굵게**, - 목록, [글자](주소), | 표 |, [이미지 1]). 표를 고치려면 표 줄에 커서를 두고 [표]를 누르세요. HTML 태그는 글자 그대로 보입니다.';
-/** [사진] 버튼이 없는 본문 칸(사진 칸을 숨긴 틀)의 도움말 — 없는 버튼 · [이미지 1] 을 안내하지 않는다 */
-export const BODY_HELP_NO_PHOTO =
-  '그냥 쓰면 됩니다. 빈 줄로 문단을 나눕니다. 위 버튼으로 소제목·굵게·목록·링크·표를 넣을 수 있습니다' +
-  '(## 소제목, **굵게**, - 목록, [글자](주소), | 표 |). 표를 고치려면 표 줄에 커서를 두고 [표]를 누릅니다. HTML 태그는 글자 그대로 보입니다.';
+/**
+ * 본문 칸 아래 도움말(W-C A7): 한 줄만 보이고, 기호 설명은 [자세히] 안에 접어 둔다(컴퓨터에 익숙하지 않은 직원이 기호를 몰라도 단추로 쓴다).
+ * 사진 칸이 없는 틀은 [사진] · [이미지 1] 을 말하지 않는다(BODY_HELP_MORE_NO_PHOTO).
+ */
+export const BODY_HELP = '소제목 · 굵게 · 목록은 위 단추로 넣습니다.';
+/** [사진] 버튼이 없는 본문 칸(사진 칸을 숨긴 틀)의 한 줄 도움말 — 지금은 사진 있는 칸과 같은 말 */
+export const BODY_HELP_NO_PHOTO = BODY_HELP;
+/** [자세히] 안의 설명(사진 칸이 있는 본문) */
+export const BODY_HELP_MORE =
+  '그냥 쓰면 됩니다. 빈 줄로 문단을 나눕니다. 위 단추로 소제목 · 굵게 · 목록 · 링크 · 표 · 사진을 넣을 수 있습니다. ' +
+  '단추를 누르면 본문에 기호가 들어갑니다(## 소제목, **굵게**, - 목록, [글자](주소), | 표 |, [이미지 1]). 표를 고치려면 표 줄에 커서를 두고 [표]를 누르세요. HTML 태그는 글자 그대로 보입니다.';
+/** [자세히] 안의 설명(사진 칸이 없는 본문) */
+export const BODY_HELP_MORE_NO_PHOTO =
+  '그냥 쓰면 됩니다. 빈 줄로 문단을 나눕니다. 위 단추로 소제목 · 굵게 · 목록 · 링크 · 표를 넣을 수 있습니다. ' +
+  '단추를 누르면 본문에 기호가 들어갑니다(## 소제목, **굵게**, - 목록, [글자](주소), | 표 |). 표를 고치려면 표 줄에 커서를 두고 [표]를 누릅니다. HTML 태그는 글자 그대로 보입니다.';
 
 export interface BodyFieldOptions {
   value: string;
@@ -137,6 +145,12 @@ export function bodyField(o: BodyFieldOptions): BodyField {
     table.el,
     bodyArea,
     h('p', { class: 'adm-help', id: `${bodyId}-help` }, o.help ?? (o.onPhoto ? BODY_HELP : BODY_HELP_NO_PHOTO)),
+    h(
+      'details',
+      { class: 'adm-help-more', 'data-body-help-more': '' },
+      h('summary', {}, '자세히'),
+      h('p', { class: 'adm-help' }, o.onPhoto ? BODY_HELP_MORE : BODY_HELP_MORE_NO_PHOTO),
+    ),
   );
   return {
     el,

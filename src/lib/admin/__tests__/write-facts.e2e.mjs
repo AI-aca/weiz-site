@@ -152,9 +152,9 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
           const pre = `${f.code}-${way}`;
           await page.goto(`${base}/admin/write/?from=${f.type}`);
           await page.locator('[data-write-step="pick"]').waitFor();
-          await t.click(page.locator(`[data-template="${f.code}"]`));
           if (way === 'min') await shot(page, `${pre}-1-pick-${width}.png`);
-          await t.click(page.getByRole('button', { name: '다음: 주요 정보 넣기' }));
+          // W-C A1: 틀을 누르면 바로 주요 정보([다음] 없음)
+          await t.click(page.locator(`[data-template="${f.code}"]`));
           await page.locator('[data-write-step="info"]').waitFor();
           assert.equal(await page.locator(`[data-story-fields="${f.code}"]`).count(), 1, '요점 칸 조각이 없습니다');
 
@@ -333,7 +333,6 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
     const texts = [];
     for (const f of FACTS) texts.push(await page.locator(`[data-template="${f.code}"] .adm-tpl__d`).textContent());
     await page.locator('[data-template="class_look"]').click();
-    await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
     await page.locator('[data-write-step="info"]').waitFor();
     texts.push(...(await page.locator('[data-facts-note], [data-auto-category], [data-photo-wait] .adm-help').allTextContents()));
     texts.push(await bodyHelp(page)); // 사진 없는 본문 도움말(재작업 #94 1)
@@ -354,7 +353,6 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
     await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
     await page.goto(`${base}/admin/write/?from=story`);
     await page.locator('[data-template="class_look"]').click();
-    await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
     await page.getByLabel('어떤 수업이었나요?').fill('[가짜] 나가기 시험');
     await page.getByRole('link', { name: '← 목록으로' }).click();
     assert.equal(asked.length, 1, '묻지 않았습니다');
@@ -372,7 +370,6 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
     await page.goto(`${base}/admin/write/?from=story`);
     await page.locator('[data-template="class_look"]').click();
-    await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
     await page.getByLabel('제목').fill('[가짜] 임시저장 시험');
     await page.locator('[data-fact="activities"] [data-fact-line="1"]').fill('[가짜] 한 일만 넣음');
     await page.getByRole('button', { name: '임시저장' }).click();
@@ -391,7 +388,6 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
     const log2 = await mock(p2, ref, { admin: MANAGER, tables: { posts: [] } });
     await p2.goto(`${base}/admin/write/?from=notice`);
     await p2.locator('[data-template="general_notice"]').click();
-    await p2.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
     await p2.getByLabel('제목').fill('[가짜] 제목만 넣은 공지');
     await p2.getByRole('button', { name: '임시저장' }).click();
     await p2.getByText('임시저장했습니다', { exact: false }).first().waitFor();
@@ -412,8 +408,6 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
       throw new Error(`자판으로 닿지 않음: ${sel}`);
     };
     await tabTo('[data-template="class_look"]');
-    await page.keyboard.press('Enter');
-    await tabTo('[data-action="next"]');
     await page.keyboard.press('Enter');
     await page.locator('[data-write-step="info"]').waitFor();
     await tabTo('[data-field="title"]');
