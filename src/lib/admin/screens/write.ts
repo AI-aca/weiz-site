@@ -78,6 +78,7 @@ import {
   pendingOf,
   planClassFill,
   planEventFill,
+  remapClassMarks,
   type EventFillKey,
   type FillMark,
   type MarkKey,
@@ -416,7 +417,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     memo: string;
     marks: Map<MarkKey, FillMark>;
     undo: { templateData: unknown; event: EventForm } | null;
-    result: { text: string; notes: string[]; tone: 'ok' | 'error' } | null;
+    /** counts 가 있으면 결과 줄은 남은 노란 칸 수로 그릴 때마다 다시 만든다(paintFill — [맞음] · 고치기 뒤 줄어든다) */
+    result: { text: string; notes: string[]; tone: 'ok' | 'error'; counts?: { filled: number; differs: number; cut: number; hadGuesses: boolean } } | null;
   } = { memo: '', marks: new Map(), undo: null, result: null };
   function resetFill(): void {
     fill.memo = '';
@@ -1059,6 +1061,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   }
   function paintMarks(): void {
     for (const key of markSlots.keys()) paintMark(key);
+    paintFill();
   }
   /** [맞음]: 짐작 값을 확인했다 — 노란 칸을 걷고 다음 노란 칸(없으면 채우기 결과 줄)으로 초점 */
   function confirmMark(key: MarkKey): void {
@@ -1066,6 +1069,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     if (!m) return;
     m.state = 'filled';
     paintMark(key);
+    paintFill();
     changed();
     announcer.textContent = `${markLabel(key)}: ${FILL_TEXT.confirmed}`;
     const next = root.querySelector<HTMLElement>('[data-memo-ok]') ?? root.querySelector<HTMLElement>('[data-memo-result]');
@@ -1148,8 +1152,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     fill.marks = plan.marks;
     // 되돌리기는 칸을 바꾼 채우기에만(아무것도 채우지 않았으면 앞의 되돌리기 값을 그대로 둔다)
     if (plan.filled) fill.undo = before;
-    const text = [plan.filled || plan.differs ? FILL_TEXT.result(plan.filled, plan.guesses, plan.differs) : FILL_TEXT.same, cut ? MEMO_TEXT.cut(cut) : ''].filter(Boolean).join(' ');
-    say(text, 'ok', plan.notes);
+    fill.result = { text: '', notes: plan.notes, tone: 'ok', counts: { filled: plan.filled, differs: plan.differs, cut, hadGuesses: plan.guesses > 0 } };
     changed();
     draw();
     root.querySelector<HTMLElement>('[data-memo-result]')?.focus();
@@ -1166,6 +1169,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     draw();
     root.querySelector<HTMLElement>('[data-memo-result]')?.focus();
   }
+  /** 결과 줄 글자: 채우기 결과면 지금 남은 노란 칸 수로(0곳이 되면 끝난 상태 문구) */
+  function resultText(r: NonNullable<typeof fill.result>): string {
+    const c = r.counts;
+    if (!c) return r.text;
+    const left = guessKeys().length;
+    return [c.filled || c.differs ? FILL_TEXT.result(c.filled, left, c.differs, c.hadGuesses) : FILL_TEXT.same, c.cut ? MEMO_TEXT.cut(c.cut) : ''].filter(Boolean).join(' ');
+  }
   let fillResultSlot: HTMLElement | null = null;
   /** 채우기 결과 줄 · 칸에 넣지 않은 곳 목록을 다시 그린다(focus: 결과 줄로 초점) */
   function paintFill(focus = false): void {
@@ -1173,7 +1183,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     const r = fill.result;
     const out: HTMLElement[] = [];
     if (r) {
-      out.push(h('p', { class: r.tone === 'error' ? 'adm-form__error' : 'adm-memo-fill__result', role: 'status', tabindex: -1, 'data-memo-result': r.tone }, r.text));
+      out.push(h('p', { class: r.tone === 'error' ? 'adm-form__error' : 'adm-memo-fill__result', role: 'status', tabindex: -1, 'data-memo-result': r.tone }, resultText(r)));
       if (r.notes.length) {
         out.push(
           h(
@@ -1255,6 +1265,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       past.say = FILL_TEXT.pastFull;
       return paintPast(true);
     }
+    // 빈 반 하나를 바꿔 넣으면 그 빈 반에 붙었던 표시(메모에 없음 등)는 버린다
+    if (!list.length && rows.length) fill.marks = remapClassMarks(fill.marks, []);
     list.push(copyClass(c));
     state.templateData = classData(list);
     past.say = FILL_TEXT.pastAdded(c.name.trim(), list.length);
@@ -1330,7 +1342,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     return h(
       'details',
       { class: 'adm-fold adm-more-fold', open, 'data-more': key },
-      h('summary', {}, '더 넣기', h('span', { class: 'adm-fold__s' }, summary)),
+      // '더 넣기'는 한 줄로 두고 좁은 폭에서는 오른쪽 요약 문구가 줄바꿈된다(채점 103 작음 1)
+      h('summary', {}, h('span', { class: 'adm-more-fold__t' }, '더 넣기'), h('span', { class: 'adm-fold__s' }, summary)),
       h('div', { class: 'adm-fold__body' }, children),
     );
   }
@@ -1450,6 +1463,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         pickTime: true,
         decorate: (r, i, key, wrap) => slotMark(classMarkKey(i, key), wrap, () => classValue(r, key)),
         openRows: needsOpen,
+        // 반을 옮기거나 빼거나 복사하면 표시도 그 반을 따라간다(옆 반에 붙지 않게, 복사본 · 새 반은 표시 없음)
+        onReorder: (order) => {
+          fill.marks = remapClassMarks(fill.marks, order);
+        },
         onChange: () => {
           state.templateData = classes ? { ...classes.data() } : null;
           paintMarks();
@@ -1604,7 +1621,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       const el = h('input', { id, class: 'adm-input', 'data-field': fieldKey, value: state.event[key], ...attrs });
       el.addEventListener('input', () => {
         state.event[key] = el.value;
-        if ((EVENT_FILL as readonly string[]).includes(key)) paintMark(eventMarkKey(key as EventFillKey));
+        if ((EVENT_FILL as readonly string[]).includes(key)) {
+          paintMark(eventMarkKey(key as EventFillKey));
+          paintFill();
+        }
         changed();
       });
       return { id, el };

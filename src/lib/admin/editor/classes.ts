@@ -147,6 +147,11 @@ export interface ClassPanelOptions {
   decorate?: (row: ClassRow, index: number, key: ClassMarkKey, wrap: HTMLElement) => void;
   /** 처음 그릴 때 [더 넣기]를 펼칠 반(값이 없어도 — 노란 칸이 접힌 칸에 있을 때) */
   openRows?: (index: number) => boolean;
+  /**
+   * 반 순서가 바뀔 때(옮기기 · 빼기 · 복사 · 더하기), 다시 그리기 전에 불린다. order[새 번호] = 옛 번호(새 반 · 복사본은 null).
+   * 반 번호로 붙인 표시(메모 채우기)를 그 반을 따라 옮기는 데 쓴다(W-C).
+   */
+  onReorder?: (order: (number | null)[]) => void;
 }
 
 const LABEL = Object.fromEntries(CLASS_FIELDS.map((f) => [f.key, f.label])) as Record<keyof ClassRow, string>;
@@ -158,6 +163,8 @@ const OPTIONAL_KEYS = new Set<keyof ClassRow>(['end_time', 'start_date', 'desc']
 export function classPanel(opts: ClassPanelOptions): ClassPanel {
   let rows: ClassRow[] = classesFrom(opts.initial);
   if (!rows.length) rows = [emptyClass()];
+  /** 마지막으로 그린 반 목록(순서가 바뀌었는지 보는 데 — onReorder) */
+  let drawn: ClassRow[] = [...rows];
   /** 처음 연 새 글에서 "비어 있습니다"를 바로 늘어놓지 않는다. 고치거나 저장을 누른 뒤부터 보인다. */
   let shown = opts.initial !== null && opts.initial !== undefined;
   /** 반별 [더 넣기] 펼침 상태. 처음은 선택 칸에 값이 있으면 자동 펼침, 없으면 접힘. */
@@ -309,6 +316,12 @@ export function classPanel(opts: ClassPanelOptions): ClassPanel {
   }
 
   function draw(focusKey?: string, focusOpts?: { select?: boolean }): void {
+    const order = rows.map((r) => {
+      const k = drawn.indexOf(r);
+      return k < 0 ? null : k;
+    });
+    if (order.length !== drawn.length || order.some((o, k) => o !== k)) opts.onReorder?.(order);
+    drawn = [...rows];
     list.replaceChildren(
       ...rows.map((row, i) => {
         const atLimit = rows.length >= MAX_CLASSES;

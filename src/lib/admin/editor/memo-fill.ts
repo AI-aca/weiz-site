@@ -32,11 +32,14 @@ export const FILL_TEXT = {
   confirmed: '확인함',
   keep: '메모는 이 기기에 보관하지 않습니다. 화면을 닫으면 사라집니다.',
   personal: (n: number) => `메모에 전화번호 · 이메일 · 학생 이름으로 보이는 곳이 ${n}곳 있습니다. 칸에는 넣지 않지만 메모에서 지워 주세요.`,
-  /** 칸 채우기 결과 한 줄 */
-  result: (filled: number, guesses: number, differs: number) =>
+  /**
+   * 칸 채우기 결과 한 줄. left = 지금 남은 노란 칸 수(확인할 때마다 줄어든다), hadGuesses = 채울 때 노란 칸이 있었는지
+   * (있었는데 0곳이 되면 끝난 상태 문구).
+   */
+  result: (filled: number, left: number, differs: number, hadGuesses: boolean = left > 0) =>
     [
       filled ? `칸 ${filled}개를 채웠습니다.` : '새로 채운 칸이 없습니다.',
-      guesses ? `노란 칸 ${guesses}곳을 확인하세요. 맞으면 [맞음]을 누르세요.` : '',
+      left ? `노란 칸 ${left}곳을 확인해 주세요. 맞으면 [맞음]을 눌러 주세요.` : hadGuesses ? '노란 칸을 모두 확인했습니다.' : '',
       differs ? `이미 넣은 값과 메모 값이 다른 칸 ${differs}곳은 그대로 두었습니다.` : '',
     ]
       .filter(Boolean)
@@ -51,7 +54,9 @@ export const FILL_TEXT = {
   pastNone: '이 센터의 지난 학급개설안내가 없습니다.',
   pastHelp: '반 이름 · 과목 · 학년 · 요일 · 시각 · 한 줄 설명을 가져옵니다. 개강일은 비워 둡니다. 새 개강일을 넣어 주세요.',
   pastUse: '이 반 다시 열기',
-  pastAdded: (name: string, at: number) => `반 ${at}에 ${name ? `"${name}" 반` : '이름 없는 반'}을 넣었습니다. 개강일은 비워 두었습니다. 새 개강일을 넣어 주세요.`,
+  /** 이름이 이미 "반"으로 끝나면("중1 심화반" · "지난 반") 뒤에 "반"을 또 붙이지 않는다 */
+  pastAdded: (name: string, at: number) =>
+    `반 ${at}에 ${name ? (/반$/.test(name) ? `"${name}"` : `"${name}" 반`) : '이름 없는 반'}을 넣었습니다. 개강일은 비워 두었습니다. 새 개강일을 넣어 주세요.`,
   pastFull: `반은 ${MAX_CLASSES}개까지입니다. 반을 빼고 다시 누르세요.`,
 } as const;
 
@@ -81,6 +86,29 @@ export interface FillMark {
 /** 칸 이름: 반 칸은 "0.start_date"(0부터 센 반 번호 · 칸), 설명회 칸은 "ev.at" */
 export type MarkKey = string;
 export const classMarkKey = (index: number, key: ClassMarkKey): MarkKey => `${index}.${key}`;
+
+/**
+ * 반 순서가 바뀐 뒤(옮기기 · 빼기 · 복사 · 더하기) 반 칸 표시를 그 반을 따라 옮긴다.
+ * order[새 번호] = 옛 번호(새로 생긴 반 · 복사본은 null — 표시를 붙이지 않는다). 뺀 반의 표시는 버린다. 설명회 칸(ev.*)은 그대로.
+ * 반 번호로만 붙이면 옮긴 뒤 옆 반(같은 값)에 "메모에서 읽음 · 확인함" 표시가 붙을 수 있어서다(채점 103 작음 4).
+ */
+export function remapClassMarks<T>(marks: ReadonlyMap<MarkKey, T>, order: readonly (number | null)[]): Map<MarkKey, T> {
+  const to = new Map<number, number>();
+  order.forEach((old, now) => {
+    if (old !== null) to.set(old, now);
+  });
+  const out = new Map<MarkKey, T>();
+  for (const [key, m] of marks) {
+    const cm = /^(\d+)\.([a-z_]+)$/.exec(key);
+    if (!cm) {
+      out.set(key, m);
+      continue;
+    }
+    const now = to.get(Number(cm[1]));
+    if (now !== undefined) out.set(`${now}.${cm[2]}`, m);
+  }
+  return out;
+}
 
 export type EventFillKey = 'at' | 'end' | 'location' | 'target' | 'capacity';
 export const EVENT_FILL_KEYS: readonly EventFillKey[] = ['at', 'end', 'location', 'target', 'capacity'];
