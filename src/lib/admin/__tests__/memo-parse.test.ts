@@ -1,5 +1,6 @@
 /**
  * 메모 규칙 읽기(memo-parse.ts) 시험 — 표기 변형 · 함정 · 반 나누기 · 소식지 일정 줄 · 설명회 · AI 값 맞대기.
+ * 실제 메모 꼴(여러 줄 · 빈 메모 · 값 두 번 · 날짜 꼴 여러 가지 · 준비물 · 연락처)도 덮는다.
  * 시험 자료는 모두 이 파일에서 지은 [가짜] 메모다(실재 사람 · 다른 학원 자료 없음).
  * 기준 날짜는 2026-12-09 로 고정한다(오늘 날짜에 흔들리지 않게).
  * 모든 시험의 메모는 마지막 시험에서 다시 읽어 "읽은 값 가운데 메모에 없는 글자 0"(quote = 메모의 그 자리, quote 만으로 다시 읽어 같은 값)을 기계로 확인한다.
@@ -15,6 +16,7 @@ import {
   checkClaim,
   checkClassClaims,
   classRowOf,
+  dateText,
   groundingProblems,
   readClasses,
   readEvent,
@@ -25,6 +27,7 @@ import {
   type MemoRead,
 } from '../memo-parse.ts';
 import { validateClassOpen } from '../../post-template.ts';
+import { formatKoDate } from '../../tone.ts';
 
 const BASE = '2026-12-09';
 const O = { base: BASE };
@@ -208,7 +211,7 @@ test('학년: 표기 변형 · 범위 · 예비', () => {
   for (const [m, want] of GRADE_CASES) assert.deepEqual(gradesOf(m), want, m);
 });
 
-test('학년: 읽지 않는 것(떨어진 학년 · 거꾸로 · 없는 학년 · 초중고 없음 · 집중 · 최고)', () => {
+test('학년: 읽지 않는 것(떨어진 학년 · 거꾸로 · 없는 학년 · 초중고 없음 · 집중 · 재고)', () => {
   const cases: [string, string][] = [
     ['중1, 3', 'gapGrade'],
     ['중2~1', 'badGrade'],
@@ -225,7 +228,7 @@ test('학년: 읽지 않는 것(떨어진 학년 · 거꾸로 · 없는 학년 �
       m,
     );
   }
-  for (const m of ['집중1시간', '최고3', '중간고사', '중학생', '수업 중 3시에']) assert.deepEqual(gradesOf(m), [], m);
+  for (const m of ['집중1시간', '재고3', '중간고사', '중학생', '수업 중 3시에']) assert.deepEqual(gradesOf(m), [], m);
 });
 
 // ── 날짜 ─────────────────────────────────────────────
@@ -406,7 +409,8 @@ test('M1 깔끔한 메모: 칸 6개 모두, 짐작은 연도 · 오후', () => {
   assert.equal(c.days?.quote, '화목');
   assert.equal(c.start_time?.quote, '5시~7시');
   // 반 칸 검증(post-template)도 통과하는 모양
-  assert.equal(validateClassOpen({ classes: [classRowOf(c)] }).ok, true);
+  const v = validateClassOpen({ classes: [classRowOf(c)] });
+  assert.ok(v.kind === 'class_open' && v.ok, JSON.stringify(v));
 });
 
 test('M2 엉성한 메모: "쯤" → 날짜 짐작, "저녁" → 오후(짐작 아님)', () => {
@@ -718,6 +722,151 @@ test('짐작 · 이유 문구가 모두 있다', () => {
   for (const v of Object.values(UNREAD_TEXT)) assert.ok(v.length > 5);
 });
 
+// ── 실제 메모 꼴(입력 쉽게 W-A 마무리) ──────────────────
+
+/** 전화번호 숫자가 어떤 읽은 값에도 들어가지 않았는지 */
+function noPhoneIn(r: MemoRead, digits: string) {
+  const lists = [r.dates, r.times, r.grades, r.days, r.subjects, r.names, r.places, r.targets, r.capacities, r.supplies] as Found<unknown>[][];
+  for (const list of lists) for (const f of list) assert.ok(!f.quote.replace(/\D/g, '').includes(digits), `전화 숫자가 값에 들어감: ${f.quote}`);
+}
+
+test('여러 줄 설명회 메모: 날짜 · 요일 · 시각 · 장소 · 대상 학년 · 정원 · 준비물 · 연락처', () => {
+  const m = [
+    '[가짜] 겨울 설명회 안내',
+    '일시: 2027년 1월 16일(토) 오전 10시 30분~12시',
+    '장소: 본관 3층 세미나실',
+    '대상: 예비 중1 학부모',
+    '정원 30명 (선착순)',
+    '준비물: 필기도구, 실내화',
+    '문의: 031-555-0123 / 담당 [학생]',
+  ].join('\n');
+  ALL.add(m);
+  const e = readEvent(m, O);
+  assert.equal(e.date?.value, '2027-01-16');
+  assert.deepEqual(e.date?.guess, []);
+  assert.equal(e.end_date, undefined);
+  assert.equal(e.start_time?.value, '10:30');
+  assert.equal(e.end_time?.value, '12:00');
+  assert.equal(e.place?.value, '본관 3층 세미나실');
+  assert.equal(e.target?.value, '예비 중1 학부모');
+  assert.equal(e.capacity?.value, '30');
+  assert.equal(e.supplies?.value, '필기도구, 실내화');
+  assert.deepEqual(e.conflicts, []);
+  const r = rd(m);
+  assert.deepEqual(r.unread, []);
+  noPhoneIn(r, '0315550123');
+  // 화면 글자는 formatKoDate 와 같다
+  assert.equal(dateText(e.date!.value, BASE), formatKoDate('2027-01-16', { now: '2026-12-09T12:00:00+09:00' }));
+  assert.equal(dateText(e.date!.value, BASE), '2027년 1월 16일(토)');
+});
+
+test('여러 줄 반 메모: 반 두 개 · 장소 · 준비물 · 연락처(휴대전화)는 칸에 넣지 않는다', () => {
+  const m = ['중1 심화수학 화목 오후 5시~7시 3월 2일 개강', '302호', '준비물: 개념원리 교재', '중2 과학 월수금 18:00-20:00 2027.3.3 개강', '문의 010-1234-5678'].join('\n');
+  const r = classes(m);
+  assert.deepEqual(
+    r.classes.map((c) => ({ ...classRowOf(c), place: c.place?.value ?? '' })),
+    [
+      { name: '중1 심화수학', subject: '수학', grade: '중1', days: ['화', '목'], start_time: '17:00', end_time: '19:00', start_date: '2027-03-02', desc: '', place: '302호' },
+      { name: '', subject: '과학', grade: '중2', days: ['월', '수', '금'], start_time: '18:00', end_time: '20:00', start_date: '2027-03-03', desc: '', place: '' },
+    ],
+  );
+  const read = rd(m);
+  assert.deepEqual(
+    read.supplies.map((f) => f.value),
+    ['개념원리 교재'],
+  );
+  noPhoneIn(read, '01012345678');
+});
+
+test('준비물: 이름표 뒤 글자 그대로 · 없으면 빈칸 · 전화가 섞인 줄은 읽지 않음', () => {
+  assert.deepEqual(
+    rd('준비물 : 3색 볼펜, 계산기 ').supplies.map((f) => f.value),
+    ['3색 볼펜, 계산기'],
+  );
+  assert.deepEqual(rd('필기도구 챙겨 오세요').supplies, []);
+  assert.deepEqual(rd('준비물:').supplies, []);
+  assert.deepEqual(rd('준비물: 010-1234-5678 로 문의').supplies, []);
+  const c = checkClaim('준비물: 실내화', 'supplies', { value: '실내화', quote: '실내화' }, O);
+  assert.equal(c.ok, true);
+  const bad = checkClaim('준비물: 실내화', 'supplies', { value: '실내화, 물병', quote: '실내화' }, O);
+  assert.deepEqual(bad, { ok: false, problem: 'mismatch', start: 5, end: 8 });
+});
+
+test('날짜 꼴 여러 가지: 모두 같은 날로 읽고, 연도 없는 것만 짐작', () => {
+  const forms: [string, boolean][] = [
+    ['3월 2일', true],
+    ['3월2일(화)', true],
+    ['3/2', true],
+    ['03/02', true],
+    ['3.2.', true],
+    ['３월 ２일', true],
+    ['2027.3.2', false],
+    ['2027-03-02', false],
+    ['2027/03/02', false],
+    ['2027년 3월 2일', false],
+    ['2027. 3. 2.', false],
+  ];
+  for (const [f, year] of forms) {
+    const r = rd(`${f} 개강`);
+    assert.deepEqual(
+      r.dates.map((d) => [d.value.start, d.guess]),
+      [['2027-03-02', year ? ['year'] : []]],
+      f,
+    );
+    assert.equal(dateText(r.dates[0].value, BASE), '2027년 3월 2일(화)', f);
+  }
+  // 한 메모에 꼴이 섞여도 날마다 하나씩
+  const mix = rd('1/5 휴원\n2027년 1월 12일 시험\n1.19. 상담\n12월 24일(목) 종강');
+  assert.deepEqual(
+    mix.dates.map((d) => d.value.start),
+    ['2027-01-05', '2027-01-12', '2027-01-19', '2026-12-24'],
+  );
+  assert.deepEqual(
+    mix.dates.map((d) => dateText(d.value, BASE)),
+    ['2027년 1월 5일(화)', '2027년 1월 12일(화)', '2027년 1월 19일(화)', '12월 24일(목)'],
+  );
+  assert.equal(dateText({ start: '2027-03-02', end: '2027-03-05' }, BASE), '2027년 3월 2일(화) – 3월 5일(금)');
+  assert.equal(dateText('없는 날', BASE), '');
+});
+
+test('값이 두 번 나오는 메모: 같으면 하나로, 다르면 비우고 conflicts', () => {
+  const same = '1월 16일 10시 설명회\n다시 안내: 1월 16일(토) 10시, 3층 강의실';
+  ALL.add(same);
+  const a = readEvent(same, O);
+  assert.equal(a.date?.value, '2027-01-16');
+  assert.equal(a.start_time?.value, '10:00');
+  assert.deepEqual(a.conflicts, []);
+  const diff = '1월 16일 설명회 / 1월 23일 설명회 정원 20명 정원 25명\n준비물: 실내화\n준비물: 물병';
+  ALL.add(diff);
+  const b = readEvent(diff, O);
+  assert.equal(b.date, undefined);
+  assert.equal(b.capacity, undefined);
+  assert.equal(b.supplies, undefined);
+  assert.deepEqual(b.conflicts, ['date', 'capacity', 'supplies']);
+  // 반: 같은 반 안에서 요일이 두 번(같음) → 하나, 시각이 둘(다름) → 비움
+  const c = classes('중1 심화수학 화목 5시~7시 화목반 6시').classes;
+  assert.equal(c.length, 1);
+  assert.deepEqual(c[0].days?.value, ['화', '목']);
+  assert.equal(c[0].start_time, undefined);
+  assert.deepEqual(
+    c[0].conflicts.map((x) => x.field),
+    ['start_time'],
+  );
+});
+
+test('빈 메모 · 읽을 것이 없는 메모: 모든 칸 빈칸', () => {
+  for (const m of ['', '   \n\t', '안녕하세요. 잘 부탁드립니다.']) {
+    const r = readMemo(m, O);
+    ALL.add(m);
+    assert.equal(r.status, m.trim() ? 'nothing' : 'empty', JSON.stringify(m));
+    for (const k of ['dates', 'times', 'grades', 'days', 'subjects', 'names', 'places', 'targets', 'capacities', 'supplies'] as const) assert.deepEqual(r[k], [], k);
+    const e = readEvent(m, O);
+    assert.deepEqual([e.date, e.start_time, e.place, e.target, e.capacity, e.supplies], [undefined, undefined, undefined, undefined, undefined, undefined]);
+    assert.deepEqual(readClasses(m, O).classes, []);
+    assert.deepEqual(readSchedule(m, O).items, []);
+  }
+});
+
 // ── 모든 메모: 읽은 값 가운데 메모에 없는 글자 0 ─────────
 
 test('모든 시험 메모: 모든 값 · 반 칸 · 일정 줄의 quote 가 메모 그 자리 글자이고 quote 만으로 다시 읽어 같은 값', () => {
@@ -748,7 +897,7 @@ test('모든 시험 메모: 모든 값 · 반 칸 · 일정 줄의 quote 가 메
       if (i.title) assert.ok(read.text.includes(i.title.value));
     }
     const e = readEvent(memo, O);
-    for (const f of [e.date, e.start_time, e.end_time, e.place, e.target, e.capacity]) at(f, 'event');
+    for (const f of [e.date, e.start_time, e.end_time, e.place, e.target, e.capacity, e.supplies]) at(f, 'event');
   }
   assert.ok(values > 300, `확인한 값 ${values}개`);
 });

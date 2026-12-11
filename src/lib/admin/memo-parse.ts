@@ -1,7 +1,9 @@
 /**
  * 메모 규칙 읽기(AI 없음) — 운영실이 "대충" 쓴 메모 글자에서 칸 값을 읽는다(계획서 1-4 · 1-10 W-A · 1-11 M1~M7).
  *
- * 읽는 것: 날짜 · 시간 · 학년 · 요일 · 과목 · 반 이름 · 장소 · 대상 · 정원.
+ * 읽는 것: 날짜 · 시간 · 학년 · 요일 · 과목 · 반 이름 · 장소 · 대상 · 정원 · 준비물("준비물:" 이름표 뒤 글자 그대로).
+ * 읽지 않는 것: 연락처 · 전화번호 · 이메일 · 학생 이름(칸이 없다. 전화 · 이메일 숫자는 날짜 · 시간으로도 읽지 않게 먼저 막는다).
+ * 날짜 값은 YYYY-MM-DD 로 두고, 화면에 보일 때는 dateText(= src/lib/tone.ts formatKoDate)로 적는다.
  * 지키는 것
  *  1. 값마다 메모 안 위치(start · end, 읽은 글 text 기준 UTF-16 번호)와 원문 조각 quote(= text.slice(start, end))를 붙인다.
  *  2. 메모에 없는 값은 만들지 않는다. 읽을 수 없거나 뜻이 둘 이상이면 비우고 unread(읽지 않은 곳 · 이유)에 남긴다.
@@ -17,6 +19,7 @@
  * 화면 · DOM · 서버에 기대지 않는 순수 함수만 둔다(node --test 로 시험: src/lib/admin/__tests__/memo-parse.test.ts).
  */
 import { AI_INPUT_LIMITS } from '../ai-guard.ts';
+import { formatKoDate } from '../tone.ts';
 import { DAYS, type ClassRow } from '../post-template.ts';
 import type { NlKind } from '../post-newsletter.ts';
 import { emailPattern, phonePattern } from '../privacy-patterns.ts';
@@ -98,6 +101,8 @@ export interface MemoRead {
   places: Found<string>[];
   targets: Found<string>[];
   capacities: Found<string>[];
+  /** "준비물:" 뒤 글자 그대로(줄 끝까지) */
+  supplies: Found<string>[];
   unread: Unread[];
 }
 
@@ -808,6 +813,18 @@ function scanTargets(text: string, t: string, grades: readonly Found<string>[]):
   return out.sort((a, b) => a.start - b.start);
 }
 
+/** "준비물: 필기도구, 계산기" — 이름표 뒤를 줄 끝까지 글자 그대로(쉼표로 끊지 않는다). 전화 · 이메일이 섞인 줄은 읽지 않는다. */
+function scanSupplies(text: string, t: string): Found<string>[] {
+  const out: Found<string>[] = [];
+  for (const r of t.matchAll(/(?<![가-힣])준비물\s*[:：]\s*([^\n]*)/g)) {
+    const s = r.index + r[0].length - r[1].length;
+    const v = r[1].replace(/[\s,;·/]+$/, '');
+    if (!v.trim() || phonePattern().test(v) || emailPattern().test(v)) continue;
+    out.push(found(text, s, s + v.length, text.slice(s, s + v.length)));
+  }
+  return out;
+}
+
 function scanCapacity(text: string, t: string): Found<string>[] {
   const out: Found<string>[] = [];
   for (const r of t.matchAll(/(?<![가-힣])(?:정원|선착순|모집)\s*(\d{1,3})\s*(?:명|팀|가족)/g)) out.push(found(text, r.index, r.index + r[0].length, r[1]));
@@ -925,20 +942,30 @@ function readText(text: string, base: string, loose: boolean): Omit<MemoRead, 't
   const places = scanPlaces(text, t);
   const targets = scanTargets(text, t, grades);
   const capacities = scanCapacity(text, t);
+  const supplies = scanSupplies(text, t);
   const names = scanNames(text, t, claims, grades, unread);
   unread.sort((a, b) => a.start - b.start);
-  return { dates, times, grades, days, subjects, names, places, targets, capacities, unread };
+  return { dates, times, grades, days, subjects, names, places, targets, capacities, supplies, unread };
 }
 
 /** 메모 한 덩어리를 읽는다(AI 없음). 읽은 값은 모두 메모 안 위치 · 원문 조각을 갖는다. */
 export function readMemo(memo: string, opts: ReadOptions): MemoRead {
   const { text, cut } = prepare(memo, opts.limit ?? AI_INPUT_LIMITS.memo);
   if (!text.trim()) {
-    return { text, status: 'empty', cut, dates: [], times: [], grades: [], days: [], subjects: [], names: [], places: [], targets: [], capacities: [], unread: [] };
+    return { text, status: 'empty', cut, dates: [], times: [], grades: [], days: [], subjects: [], names: [], places: [], targets: [], capacities: [], supplies: [], unread: [] };
   }
   const r = readText(text, opts.base, false);
-  const any = r.dates.length + r.times.length + r.grades.length + r.days.length + r.subjects.length + r.names.length + r.places.length + r.targets.length + r.capacities.length;
+  const any = r.dates.length + r.times.length + r.grades.length + r.days.length + r.subjects.length + r.names.length + r.places.length + r.targets.length + r.capacities.length + r.supplies.length;
   return { text, status: any ? 'read' : 'nothing', cut, ...r };
+}
+
+/**
+ * 읽은 날짜 값을 화면 글자로: src/lib/tone.ts formatKoDate 를 그대로 쓴다("3월 2일(화)", 범위 "3월 2일(화) – 3월 5일(금)").
+ * 연도는 기준 날짜(base)의 해와 다를 때만 붙는다. 값이 날짜가 아니면 ''.
+ */
+export function dateText(v: RangeValue | string, base: string): string {
+  const r = typeof v === 'string' ? { start: v, end: '' } : v;
+  return formatKoDate(r.start, { end: r.end || null, now: `${base}T12:00:00+09:00` });
 }
 
 // ── 반 나누기 ────────────────────────────────────────
@@ -1082,11 +1109,12 @@ export interface EventRead {
   place?: Found<string>;
   target?: Found<string>;
   capacity?: Found<string>;
+  supplies?: Found<string>;
   /** 값이 둘 이상이라 비운 칸 */
   conflicts: string[];
 }
 
-/** 설명회 · 간담회 메모: 일시 · 장소 · 대상 · 정원. 값이 둘 이상이면 그 칸은 비우고 conflicts 에 이름을 남긴다. */
+/** 설명회 · 간담회 메모: 일시 · 장소 · 대상 · 정원 · 준비물. 같은 값이 두 번 적히면 하나로 쓰고, 값이 둘 이상이면 그 칸은 비우고 conflicts 에 이름을 남긴다. */
 export function readEvent(memo: string, opts: ReadOptions): EventRead {
   const read = readMemo(memo, opts);
   const ev: EventRead = { read, conflicts: [] };
@@ -1109,6 +1137,7 @@ export function readEvent(memo: string, opts: ReadOptions): EventRead {
   ev.place = one('place', read.places);
   ev.target = one('target', read.targets);
   ev.capacity = one('capacity', read.capacities);
+  ev.supplies = one('supplies', read.supplies);
   return ev;
 }
 
@@ -1195,7 +1224,7 @@ export function readSchedule(memo: string, opts: ReadOptions): ScheduleRead {
 
 // ── AI 값 맞대기 ─────────────────────────────────────
 
-export type ClaimField = ClassField | 'end_date' | 'capacity' | 'title';
+export type ClaimField = ClassField | 'end_date' | 'capacity' | 'title' | 'supplies';
 
 /** AI 가 돌려준 칸 하나 */
 export interface Claim {
@@ -1250,7 +1279,7 @@ export function checkClaim(memo: string, field: ClaimField, claim: Claim, opts: 
   let derived: string | string[] | null | 'many';
   let guess: GuessKind[] = [];
   let given: string | string[] | null;
-  const textField = field === 'name' || field === 'place' || field === 'target' || field === 'title';
+  const textField = field === 'name' || field === 'place' || field === 'target' || field === 'title' || field === 'supplies';
   if (textField) {
     const v = typeof claim.value === 'string' ? claim.value.normalize('NFC').trim() : '';
     if (!v) return { ok: false, problem: 'unreadable', ...pos };
@@ -1360,6 +1389,7 @@ export function groundingProblems(read: MemoRead, base: string): string[] {
     ['name', read.names],
     ['place', read.places],
     ['target', read.targets],
+    ['supplies', read.supplies],
   ] as const) {
     for (const f of list) {
       at(f, field);
