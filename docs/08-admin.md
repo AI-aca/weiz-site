@@ -398,6 +398,21 @@ DB 가 거절하면 트리거의 한국어 문구(예: "공개는 원장님만 �
 - 함수: `readMemo`(값 목록) · `readClasses`(반 나누기 → `classRowOf`) · `readEvent`(설명회: 같은 값 두 번은 하나로, 다른 값이면 그 칸 비우고 `conflicts`) · `readSchedule`(소식지 한 줄 일정) · `checkClaim` · `checkClassClaims`(AI 가 돌려준 `{ value, quote }` 를 메모와 맞대어 quote 가 메모에 그대로 있고 quote 에서 다시 읽은 값과 같을 때만 통과) · `groundingProblems`(자기 점검).
 - 시험: `src/lib/admin/__tests__/memo-parse.test.ts`(editor.test.ts 가 함께 부름 — 표기 변형 · 함정 숫자 · 반 나누기 · 여러 줄 설명회 메모 · 빈 메모 · 값 두 번 · 날짜 꼴 여러 가지 · 준비물 · 연락처, 끝에서 모든 시험 메모의 값이 메모 글자에 근거하는지 기계로 확인).
 
+### 브라우저 .docx 구조 뽑기 — 입력 쉽게 W-G (`src/lib/admin/doc-extract.ts`, 화면 연결 전)
+
+브라우저에서 워드(`.docx`) 파일을 외부 라이브러리 없이 순수 JS/TS로 열어 제목 단계 · 문단 · 목록 · 표를 구조화해 뽑고, AI · 확인 화면에 넘길 Markdown 유사 텍스트와 메타 정보를 돌려주는 순수 함수 모듈. 아직 어느 화면에도 붙지 않았다(화면 연결은 다음 작업).
+
+- 순수성 · 번들 분리: `window` · `fetch` · `localStorage` · `supabase` · Node 전용 모듈에 기대지 않는다. Deflate(method 8) 압축 해제는 기능 감지(`typeof DecompressionStream === 'function'`)로 브라우저 표준 `DecompressionStream('deflate-raw')`를 쓰며, 필요 시 `options.inflateRaw`를 주입할 수 있다. 미지원 브라우저는 `unsupported_browser` 오류 코드와 쉬운 안내를 돌려준다. 방문자 `dist/` 번들에는 유입되지 않는다.
+- ZIP · XML 안전 제한(ZIP Bomb · XXE 방어): 입력 파일 상한 `10MB`(`DOC_LIMITS.maxFileBytes`), 압축 해제 XML 합산 상한 `20MB`(`maxXmlBytes`, 스트리밍 청크 누적으로 즉시 차단), ZIP 엔트리 상한 `2,000개`(`maxEntries`), XML 중첩 깊이 상한 `512`. `DOCTYPE` · `ENTITY` 선언은 해석하지 않는다(외부 엔티티 XXE 차단).
+- 형식 판별 · 오류 안내: 빈 파일(`empty_file`), 10MB 초과(`file_too_large`), ZIP 엔트리 2,000개 초과(`too_many_entries`), 압축 해제 XML 합산 20MB 초과(`xml_too_large`), OLE2 매직 바이트 `D0 CF 11 E0` — 암호화된 `.docx` · 구형 `.doc` · 구형 `.hwp`(`unsupported_ole2`), PDF(`unsupported_pdf`), HWPX(`unsupported_hwp`), `.docx` 아님(`not_docx`), 손상된 ZIP · 손상된 XML 태그(`corrupt_zip`), 미지원 압축 방식(`unsupported_method`), 빈 문서(`empty_document`). 모든 오류 · 경고 문구는 말투 기준(`toneCheck`) 위반 0.
+- 본문만 추출: `word/document.xml`(필수), `word/styles.xml`(선택), `word/numbering.xml`(선택)만 읽고 `word/header*.xml` · `word/footer*.xml` · `word/media/*`는 읽지 않는다(머리글 로고 · 기관명 혼입 차단, 존재 시 `warnings`에 제외 안내 추가).
+- 구조 보존:
+  - 제목 단계(`level: 1 | 2 | 3`): 문단 직접 `w:outlineLvl`, `styles.xml`의 `outlineLvl` · `name` · `basedOn` 상속, 기본 스타일 ID(`Title` · `Heading1~3`)를 인식해 `#` · `##` · `###`로 직렬화.
+  - 표(`w:tbl`): 행(`w:tr`) · 셀(`w:tc`) · 셀 안 여러 문단/줄바꿈(`w:br`), 가로 병합(`w:gridSpan`) · 세로 병합(`w:vMerge`), 빈 행 · 빈 열 정리, 셀 안 `|` 이스케이프 후 파이프 표로 직렬화.
+  - 문단 · 목록: `w:p`, `w:tab`, `w:br`/`w:cr`, `w:numPr`(순서/글머리표 · 중첩), 콘텐츠 컨트롤(`w:sdt`) 추출. 삭제 추적 변경(`w:del`) · 필드 명령어(`w:instrText`) 제외. 기본 XML 엔티티 5종 및 10진/16진 숫자 참조 복원.
+- 반환 모양: 성공 `{ ok: true, blocks, stats: { charCount, paragraphCount, headingCount, tableCount, truncated }, text, warnings }`, 실패 `{ ok: false, code, message }`. 직렬화 텍스트가 기본 상한 `12,000자`(`maxOutputChars`, 조정 가능)를 넘으면 서로게이트 쌍을 깨뜨리지 않고 자르고 `stats.truncated = true`와 잘림 경고를 남긴다. 개인정보 가리기는 호출 측에서 `src/lib/ai-guard.ts` `maskInput(result.text)`로 연결한다.
+- 시험: `src/lib/admin/__tests__/doc-extract.test.ts`(`editor.test.ts`가 함께 부름 — Stored/Deflate/Data Descriptor 미니 `.docx` 동적 생성, 제목 단계 · 표 병합 · 목록 · 엔티티 · XXE 차단 · 머리글 제외 · 오류 코드 전수 · 10MB 초과 · ZIP Bomb · 미지원 브라우저 · 13,000자 이상 긴 문서 · `maskInput` 연동 · 말투 기준 · 순수성 검증).
+
 ## 개인정보 화면 원칙
 
 - 예약 목록에서 연락처는 기본 일부 가림(010-****-1234), 상세에서 전체 표시
