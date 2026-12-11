@@ -149,8 +149,10 @@ const processors = [
     display: inline-flex;
     align-items: center;
     min-height: var(--tap);
-    padding: 0 14px;
-    border: 1px solid var(--c-line);
+    padding: 0 16px;
+    border: 1px solid var(--c-line-strong);
+    border-radius: var(--radius-pill);
+    background: var(--c-surface);
     font-size: 14px;
     text-decoration: none;
   }
@@ -209,7 +211,8 @@ const processors = [
   th {
     font-weight: 500;
     color: var(--c-ink);
-    border-bottom-color: var(--c-ink);
+    background: var(--c-bg-alt);
+    border-bottom-color: var(--c-line-strong);
   }
 
   @media (min-width: 768px) {

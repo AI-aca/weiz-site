@@ -48,8 +48,15 @@ const centers = await getCenters();
 
 <style>
   .links {
+    padding: 0 20px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-surface);
     list-style: none;
-    border-top: 1px solid var(--c-ink);
+  }
+
+  .links li + li a {
+    border-top: 1px solid var(--c-line);
   }
 
   .links a {
@@ -57,7 +64,6 @@ const centers = await getCenters();
     align-items: center;
     justify-content: space-between;
     min-height: 64px;
-    border-bottom: 1px solid var(--c-line);
     font-family: var(--f-display);
     font-weight: 600;
     font-size: 19px;

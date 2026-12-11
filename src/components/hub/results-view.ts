@@ -126,7 +126,7 @@ export function renderResults(v: ResultsView): string {
       const name = c.short === c.label ? esc(c.label) : `<span class="res-tot__kl">${esc(c.label)}</span><span class="res-tot__ks">${esc(c.short)}</span>`;
       // 보이는 숫자 · 단위는 aria-hidden, 화면 읽기 도구는 sr-only 끝값 한 번. --num-em 은 칸 폭에 맞춰 줄이는 CSS(ResultsPage.astro)가 쓴다.
       const text = formatCount(c.count);
-      return `<div><dt>${name}</dt><dd><span class="res-tot__fig" aria-hidden="true" style="--num-em: ${countEm(text)}"><span class="res-tot__v">${text}</span><span class="res-tot__u">${c.unit}</span></span><span class="sr-only">${text}${c.unit}</span></dd></div>`;
+      return `<div data-cat="${c.code}"><dt>${name}</dt><dd><span class="res-tot__fig" aria-hidden="true" style="--num-em: ${countEm(text)}"><span class="res-tot__v">${text}</span><span class="res-tot__u">${c.unit}</span></span><span class="sr-only">${text}${c.unit}</span></dd></div>`;
     })
     .join('');
   const legend = groupsHaveMarks(groups)

@@ -82,13 +82,15 @@ const { elementary, middle } = programs.care;
 </script>
 
 <style>
+  /* 확정 톤 시안 G: 흰 구역 + 제목 가운데, 관리 항목은 옅은 남회색 칸(둥글기), 순환 단계는 알약 동그라미 */
   .care {
-    padding: 56px 0 64px;
-    background: var(--c-bg-alt);
+    padding: var(--section-y) 0;
+    background: var(--c-bg);
   }
 
   .care__head {
     margin-bottom: 28px;
+    text-align: center;
   }
 
   .care__grid {
@@ -97,21 +99,23 @@ const { elementary, middle } = programs.care;
   }
 
   .care__block {
-    padding: 12px 0;
-    border-top: 1px solid var(--c-line);
+    padding: 12px 16px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius-img);
+    background: var(--c-surface);
   }
 
   .care__label {
     display: block;
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 700;
     color: var(--c-accent);
   }
 
   .care__title {
     margin-top: 2px;
     font-family: var(--f-display);
-    font-weight: 600;
+    font-weight: 700;
     font-size: 21px;
     line-height: 1.45;
   }
@@ -126,13 +130,13 @@ const { elementary, middle } = programs.care;
 
   .care__cells li {
     padding: 16px 14px 18px;
-    border-top: 2px solid var(--c-ink);
-    background: var(--c-surface);
+    border-radius: var(--radius-sm);
+    background: var(--c-bg-alt);
   }
 
   .care__name {
     font-size: 15px;
-    font-weight: 500;
+    font-weight: 700;
     line-height: 1.5;
   }
 
@@ -174,27 +178,28 @@ const { elementary, middle } = programs.care;
     place-items: center;
     width: 44px;
     height: 44px;
-    border: 1px solid var(--c-accent);
+    border: 1px solid var(--c-line-strong);
     border-radius: var(--radius-pill);
-    background: var(--c-bg-alt);
+    background: var(--c-surface);
     font-family: var(--f-accent);
     font-size: 13px;
     color: var(--c-accent);
   }
 
   .care__cycle li:first-child .care__en {
-    background: var(--c-accent);
-    color: var(--c-on-dark);
+    border-color: var(--c-gold);
+    background: var(--c-gold);
+    color: var(--c-ink);
   }
 
   .care__step {
     font-size: 15px;
-    font-weight: 500;
+    font-weight: 700;
   }
 
   .care__more {
     margin-top: 20px;
-    border-top: 1px solid var(--c-ink);
+    border-top: 1px solid var(--c-line);
     list-style: none;
   }
 
@@ -233,22 +238,17 @@ const { elementary, middle } = programs.care;
   }
 
   @media (min-width: 1024px) {
-    .care {
-      padding: var(--section-y) 0;
-    }
-
     .care__head {
-      margin-bottom: 48px;
+      margin-bottom: 40px;
     }
 
     .care__grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 64px;
+      gap: 20px;
     }
 
     .care__block {
-      padding: 0;
-      border-top: 0;
+      padding: 28px;
     }
 
     .care__title {

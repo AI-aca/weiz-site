@@ -51,9 +51,13 @@ const builtSet = new Set(built);
 </script>
 
 <style>
+  /* 확정 톤 시안 G: 첫 화면 바로 위 남색 칸 띠, 표시는 골드 알약 */
   .nbar {
-    background: var(--c-ink);
+    --c-focus: var(--c-accent-soft);
+
+    background: var(--c-navy-from);
     color: var(--c-on-dark);
+    border-bottom: 1px solid var(--c-on-dark-line);
   }
 
   .nbar__in {
@@ -80,9 +84,11 @@ const builtSet = new Set(built);
 
   .nbar__tag {
     flex: none;
-    padding: 2px 8px;
-    border: 1px solid var(--c-accent-soft);
-    color: var(--c-accent-soft);
+    padding: 2px 10px;
+    border-radius: var(--radius-pill);
+    background: var(--c-gold);
+    color: var(--c-ink);
+    font-weight: 700;
     font-size: 12px;
     line-height: 1.5;
   }

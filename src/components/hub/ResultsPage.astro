@@ -151,17 +151,19 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     align-items: center;
     min-height: var(--tap);
     padding: 0 16px;
-    border: 1px solid var(--c-input-border);
+    border: 1px solid var(--c-line-strong);
     border-radius: var(--radius-pill);
+    background: var(--c-surface);
     font-size: 14px;
     text-decoration: none;
     white-space: nowrap;
   }
 
   .scope__list a[aria-current='page'] {
-    border-color: var(--c-ink);
-    background: var(--c-ink);
+    border-color: var(--c-navy-cell);
+    background: var(--c-navy-cell);
     color: var(--c-on-dark);
+    font-weight: 700;
   }
 
   :global(html[data-res-wait]) .res-body {
@@ -175,9 +177,10 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
 
   /* 아래 칸은 스크립트가 innerHTML 로 다시 그리므로 :global 로 맞춘다(.res 안으로 범위를 묶음). */
   .res :global(.res-empty) {
-    padding: 32px 0;
-    border-top: 3px solid var(--c-ink);
-    border-bottom: 1px solid var(--c-line);
+    padding: 32px 20px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-bg-alt);
     font-size: 16px;
     color: var(--c-body);
   }
@@ -198,7 +201,11 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     display: grid;
     grid-auto-columns: minmax(0, 1fr);
     grid-auto-flow: column;
-    border: 1px solid var(--c-ink);
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius-pill);
+    background: var(--c-bg-alt);
   }
 
   .res :global(.res-seg button) {
@@ -206,6 +213,7 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     min-height: var(--tap);
     padding: 0 6px;
     border: 0;
+    border-radius: var(--radius-pill);
     background: transparent;
     color: var(--c-ink);
     font-size: 15px;
@@ -214,12 +222,8 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     cursor: pointer;
   }
 
-  .res :global(.res-seg button + button) {
-    border-left: 1px solid var(--c-ink);
-  }
-
   .res :global(.res-seg button[aria-pressed='true']) {
-    background: var(--c-ink);
+    background: var(--c-navy-cell);
     color: var(--c-on-dark);
     font-family: var(--f-display);
     font-weight: 700;
@@ -232,38 +236,67 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
 
   /* 큰 합계(휴대폰): 6칸 격자에 칸 수별 배치 — 5칸 = 위 3 · 아래 2, 4칸 = 2 · 2, 3칸 = 한 줄 3, 2칸 = 한 줄 2, 1칸 = 통째.
      칸 수 규칙(:nth-last-child)은 변수(--tot-span 넓이, 줄 첫 칸은 --tot-pad · --tot-line 0)만 정하고, grid-column · 왼쪽 선을 쓰는 규칙은
-     .res-tot > div 하나뿐이다. 768px 이상은 같은 선택자가 grid-column: auto 로 덮어 휴대폰 배치가 넓은 화면에 새지 않는다. */
+     .res-tot > div 하나뿐이다. 768px 이상은 같은 선택자가 grid-column: auto 로 덮어 휴대폰 배치가 넓은 화면에 새지 않는다.
+     보이는 둥근 칸은 칸 안쪽에 --board-inset 만큼 들여 그린 바탕(::before)이다(통합 메인 숫자판과 같은 방식). 칸 금은 투명하게 남겨 칸 폭 · 숫자 크기 계산은 전과 같다.
+     판은 양옆 · 아래로 --board-inset 만큼 넓혀(음수 여백) 맨 끝 둥근 칸이 글 줄과 맞게 둔다. */
   .res :global(.res-tot) {
+    --board-inset: 4px;
     --fit-max: 36px;
     --fit-u: 16px;
-    --fit-pr: 0px;
-    --fit-pl: 12px;
+    --fit-pr: 8px;
+    --fit-pl: 16px;
 
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
     container-type: inline-size;
-    margin-top: 14px;
-    border-top: 3px solid var(--c-ink);
+    margin: 14px calc(var(--board-inset) * -1) calc(var(--board-inset) * -2);
   }
 
   .res :global(.res-tot > div) {
     --fit-k: var(--fit-km, 3);
 
+    position: relative;
+    isolation: isolate;
     display: grid;
     grid-column: span var(--tot-span, 2);
     align-content: space-between;
     gap: 6px;
     min-width: 0;
-    padding: 14px 0 14px var(--tot-pad, 12px);
-    border-bottom: 1px solid var(--c-line);
-    border-left: var(--tot-line, 1px) solid var(--c-line);
+    padding: 18px calc(var(--board-inset) + 8px) calc(16px + var(--board-inset) * 2) 16px;
+    border-bottom: 1px solid transparent;
+    border-left: var(--tot-line, 1px) solid transparent;
   }
 
-  /* 줄 첫 칸: 왼쪽 선 · 여백 없음(1칸 · 2칸 · 3칸은 첫 칸, 4칸은 3번째, 5칸은 4번째도) */
+  /* 보이는 둥근 칸: 흰 바탕 + 가는 테두리 */
+  .res :global(.res-tot > div)::before {
+    content: '';
+    position: absolute;
+    inset: 0 var(--board-inset) calc(var(--board-inset) * 2) var(--board-inset);
+    z-index: -1;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-surface);
+  }
+
+  /* 강조 칸: 영재학교 · 과학고(구분으로 고른다 — 그 구분이 없는 판에는 강조 칸이 없다) */
+  .res :global(.res-tot > div:is([data-cat='gifted_school'], [data-cat='science_hs']))::before {
+    border-color: var(--c-navy-cell);
+    background: var(--c-navy-cell);
+  }
+
+  .res :global(.res-tot > div:is([data-cat='gifted_school'], [data-cat='science_hs']) dt) {
+    color: var(--c-on-dark);
+  }
+
+  .res :global(.res-tot > div:is([data-cat='gifted_school'], [data-cat='science_hs']) .res-tot__v),
+  .res :global(.res-tot > div:is([data-cat='gifted_school'], [data-cat='science_hs']) dd) {
+    color: var(--c-accent-soft);
+  }
+
+  /* 줄 첫 칸: 왼쪽 선 없음(1칸 · 2칸 · 3칸은 첫 칸, 4칸은 3번째, 5칸은 4번째도) */
   .res :global(.res-tot > div:first-child),
   .res :global(.res-tot > div:first-child:nth-last-child(4) ~ div:nth-child(3)),
   .res :global(.res-tot > div:first-child:nth-last-child(5) ~ div:nth-child(4)) {
-    --tot-pad: 0px;
     --tot-line: 0px;
   }
 
@@ -331,7 +364,7 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     /* 8px = 맞춤 여유 3px + 단위 오른쪽 숨 쉴 틈 5px(긴 숫자일 때 단위가 칸 금 · 판 끝에 붙지 않게, 실제 틈 약 7px) */
     font-size: clamp(20px, calc((100cqi / var(--fit-k) - var(--fit-pl) - 1px - 0.87 * var(--fit-u) - 8px) / (var(--num-em-max, 2) + 0.05)), var(--fit-max));
     letter-spacing: -0.02em;
-    color: var(--c-accent);
+    color: var(--c-ink);
     font-variant-numeric: tabular-nums;
   }
 
@@ -343,6 +376,7 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
   /* 표시: 같은 크기 네모 둘, 우 = 네이비 채움, 조 = 금색 채움 */
   .res :global(.res-mark) {
     display: inline-grid;
+    border-radius: 4px;
     flex: none;
     place-items: center;
     width: 18px;
@@ -355,11 +389,12 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
   }
 
   .res :global(.res-mark--priority) {
-    background: var(--c-ink);
+    background: var(--c-navy-cell);
   }
 
   .res :global(.res-mark--early) {
-    background: var(--c-accent);
+    background: var(--c-gold);
+    color: var(--c-ink);
   }
 
   .res :global(.res-legend) {
@@ -429,8 +464,9 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     align-items: baseline;
     justify-content: space-between;
     gap: 12px;
-    padding: 10px 14px;
-    background: var(--c-ink);
+    padding: 12px 18px;
+    border-radius: var(--radius-sm);
+    background: var(--c-navy-cell);
     color: var(--c-on-dark);
     font-family: var(--f-display);
     font-weight: 700;
@@ -475,6 +511,7 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     justify-content: space-between;
     gap: 12px;
     padding: 8px 12px;
+    border-radius: var(--radius-sm);
     background: var(--c-bg-alt);
     font-size: 16px;
     font-family: var(--f-display);
@@ -589,10 +626,11 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
 
     /* 넓은 화면: 칸 수(1~5)와 상관없이 한 줄 · 같은 너비(빈 칸 없음) */
     .res :global(.res-tot) {
+      --board-inset: 5px;
       --fit-max: 48px;
       --fit-u: 18px;
-      --fit-pr: 16px;
-      --fit-pl: 16px;
+      --fit-pr: 12px;
+      --fit-pl: 20px;
 
       grid-template-columns: none;
       grid-auto-columns: minmax(0, 1fr);
@@ -603,12 +641,11 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
       --fit-k: var(--fit-n, 5);
 
       grid-column: auto;
-      padding: 18px 16px;
-      border-left: 1px solid var(--c-line);
+      padding: 22px calc(var(--board-inset) + 12px) calc(20px + var(--board-inset) * 2) 20px;
+      border-left: 1px solid transparent;
     }
 
     .res :global(.res-tot > div:first-child) {
-      padding-left: 0;
       border-left: 0;
     }
 
@@ -640,6 +677,12 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     .res :global(.res-tot) {
       --fit-max: 60px;
       --fit-u: 22px;
+      --fit-pr: 16px;
+      --fit-pl: 27px;
+    }
+
+    .res :global(.res-tot > div) {
+      padding: 26px calc(var(--board-inset) + 16px) calc(24px + var(--board-inset) * 2) 27px;
     }
 
     .res :global(.res-tot dt) {
