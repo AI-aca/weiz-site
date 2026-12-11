@@ -1,0 +1,193 @@
+---
+/**
+ * 맨 위 넘김 화면 틀(통합 메인 Hero · 센터 CenterHero 공용, 계획서 Hc4Wn8Tq2Lx6Vb9 묶음 가, docs/10 "맨 위 넘김 화면").
+ * 장면은 slot 으로 받는다: 장면마다 data-hc-slide 를 붙인 요소 하나, 2번째 장면부터 inert(스크립트가 없으면 첫 장면만 보임).
+ * 끝나는 시각이 있는 장면(설명회)은 data-hc-until(ms)을 붙이면 그 뒤에 연 페이지에서 빠진다.
+ * 동작은 src/lib/hero-carousel.ts. 모양(확정 톤 시안 G): 남색 바탕 위 흰 16% 테두리 둥근 단추 44px, 흰 글자 "1 / 3".
+ *
+ * 높이: 장면을 한 칸(grid-area 1/1)에 겹쳐 두어 넘김 화면 높이 = 가장 긴 장면 높이(넘겨도 아래 칸이 움직이지 않음, CLS 0).
+ * 조작 줄은 처음부터 자리를 차지하고, 스크립트가 준비되기 전에는 보이지만 않는다(나타날 때 아래가 밀리지 않게).
+ * 조작 칩(2차, 2026-12-12): 조작 줄은 넘김 영역 맨 아래 제자리를 두고 position: sticky 로 화면 아래쪽에 붙는다 —
+ *   하단 고정 바가 있는 폭(1024px 미만)은 하단 바(높이 + 위 선 1px + 안전 영역) 위 8px, 그 밖은 화면 아래 16px.
+ *   넘김 영역이 화면보다 길면 칩이 하단 바 바로 위에 떠 있고, 넘김 영역 끝까지 내리면 제자리에 놓인다(다음 칸으로 넘어가지 않음).
+ *   사진 위에 겹쳐도 읽히게 남색 칸 바탕 + 흰 16% 테두리 알약(그림자 없음). 칩은 내용 폭만큼만 차지한다.
+ */
+interface Props {
+  /** 넘김 화면 이름(화면 읽기) */
+  label: string;
+  /** 장면 수(빌드 때). 2 보다 작으면 조작 줄을 그리지 않는다 */
+  count: number;
+  class?: string;
+}
+
+const { label, count, class: className } = Astro.props;
+const many = count > 1;
+---
+
+<div
+  class:list={['hc', className]}
+  data-hc={many ? '' : undefined}
+  role={many ? 'group' : undefined}
+  aria-roledescription={many ? 'carousel' : undefined}
+  aria-label={many ? label : undefined}
+>
+  <div class="hc__track" data-hc-track>
+    <slot />
+  </div>
+  {
+    many && (
+      <div class="hc__bar" data-hc-bar>
+        <button type="button" class="hc__btn" data-hc-prev aria-label="이전 장면">
+          <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+            <path d="M12.5 4.5 7 10l5.5 5.5" />
+          </svg>
+        </button>
+        <button type="button" class="hc__btn" data-hc-toggle aria-label="자동 넘김 멈춤">
+          <svg class="hc__ico-pause" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+            <path d="M7 5v10M13 5v10" />
+          </svg>
+          <svg class="hc__ico-play" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+            <path class="hc__fill" d="M7 4.5v11l9-5.5z" />
+          </svg>
+        </button>
+        <button type="button" class="hc__btn" data-hc-next aria-label="다음 장면">
+          <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+            <path d="M7.5 4.5 13 10l-5.5 5.5" />
+          </svg>
+        </button>
+        <p class="hc__count">
+          <span class="sr-only">장면 </span>
+          <span data-hc-now>1</span>
+          <span aria-hidden="true">/</span>
+          <span class="sr-only">전체</span>
+          <span data-hc-total>{count}</span>
+        </p>
+      </div>
+    )
+  }
+</div>
+
+<script>
+  import { initHeroCarousels } from '../../lib/hero-carousel';
+
+  initHeroCarousels();
+</script>
+
+<style>
+  .hc {
+    display: grid;
+    min-width: 0;
+  }
+
+  .hc__track {
+    display: grid;
+    min-width: 0;
+    touch-action: pan-y;
+  }
+
+  /* 장면을 한 칸에 겹친다: 높이는 가장 긴 장면. 보이지 않는 장면(inert)은 자리만 차지한다. */
+  .hc__track > :global([data-hc-slide]) {
+    grid-area: 1 / 1;
+    min-width: 0;
+    transition:
+      opacity 0.6s var(--ease-out),
+      visibility 0.6s;
+  }
+
+  .hc__track > :global([data-hc-slide][inert]) {
+    visibility: hidden;
+    opacity: 0;
+  }
+
+  .hc__bar {
+    position: sticky;
+    bottom: calc(var(--bottombar-h) + 9px + env(safe-area-inset-bottom));
+    z-index: 5;
+    display: flex;
+    justify-self: start;
+    align-items: center;
+    gap: 4px;
+    margin-top: 20px;
+    padding: 4px 16px 4px 4px;
+    border: 1px solid var(--c-on-dark-line);
+    border-radius: var(--radius-pill);
+    background: var(--c-navy-cell);
+  }
+
+  /* 스크립트가 준비되기 전(또는 꺼짐): 자리만 두고 보이지 않는다 */
+  .hc:not([data-ready]) .hc__bar {
+    visibility: hidden;
+  }
+
+  .hc__btn {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: var(--tap);
+    height: var(--tap);
+    padding: 0;
+    border: 1px solid var(--c-on-dark-line);
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--c-on-dark);
+    cursor: pointer;
+  }
+
+  .hc__btn:hover {
+    border-color: var(--c-on-dark-edge);
+    background: var(--c-ink-raise);
+  }
+
+  .hc__btn svg {
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .hc__btn .hc__fill {
+    fill: currentcolor;
+    stroke: none;
+  }
+
+  /* 재생 중이면 멈춤 모양, 멈춘 뒤에는 재생 모양 */
+  .hc__ico-play,
+  .hc[data-playing] .hc__ico-pause {
+    display: block;
+  }
+
+  .hc__ico-pause,
+  .hc[data-playing] .hc__ico-play {
+    display: none;
+  }
+
+  .hc__count {
+    display: flex;
+    gap: 4px;
+    margin-left: 6px;
+    font-size: 14px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.5;
+    color: var(--c-on-dark);
+  }
+
+  .hc__count > [aria-hidden='true'] {
+    color: var(--c-on-dark-note);
+  }
+
+  /* 하단 고정 바가 없는 폭(BottomBar 1024px 이상 숨김) */
+  @media (min-width: 1024px) {
+    .hc__bar {
+      bottom: 16px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hc__track > :global([data-hc-slide]) {
+      transition: none;
+    }
+  }
+</style>

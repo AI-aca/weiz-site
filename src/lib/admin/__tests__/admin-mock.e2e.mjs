@@ -753,7 +753,7 @@ async function main() {
       assert.equal(await page.getByText('노출 (통합 관리자)').count(), 0);
       // 카카오톡 채널은 쓰지 않는다(원장 결정 2026-12-12): 입력 칸 없음 · 지도 링크(네이버·카카오맵)는 그대로
       assert.equal(await page.getByLabel('카카오톡 채널 주소').count(), 0, '카카오톡 채널 주소 칸이 남아 있음');
-      assert.equal(await page.locator('[name="kakao_url"]').count(), 0);
+      assert.equal(await page.getByLabel(/카카오톡/).count(), 0, '이름에 카카오톡이 든 입력 칸이 남아 있음');
       assert.equal(await page.getByLabel('지도 링크(네이버·카카오맵)').count(), 1);
       await page.screenshot({ path: path.join(OUT, 'center-info-manager-360.png'), fullPage: true });
       await page.getByRole('button', { name: '저장' }).click();

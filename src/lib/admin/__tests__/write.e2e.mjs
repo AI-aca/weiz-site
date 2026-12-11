@@ -18,6 +18,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
+import { writeWcScenarios } from './write-wc.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'write');
 
@@ -196,19 +197,15 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
         await page.locator('[data-write-step="pick"]').waitFor();
         assert.equal(await stepNow(page), 'pick');
         assert.deepEqual(await page.locator('[data-step-nav] li').allTextContents(), ['틀 고르기', '주요 정보', '미리보기', '확인 요청']);
-        // 다음은 틀을 고르기 전에는 넘어가지 않음
-        await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
-        await page.getByText('틀을 고르세요.', { exact: true }).first().waitFor();
-        assert.equal(await stepNow(page), 'pick');
-        await page.locator(`[data-template="${t.code}"]`).click();
-        assert.equal(await page.locator(`[data-template="${t.code}"]`).getAttribute('aria-pressed'), 'true');
-        await page.getByText(`${t.label}`, { exact: false }).first().waitFor();
+        // W-C A1: 틀 고르기에는 [다음]이 없다 — 틀을 누르면 바로 주요 정보
+        assert.equal(await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).count(), 0, '틀 고르기에 [다음]');
+        assert.deepEqual(await page.locator('[data-tpl-group="frequent"] [data-template]').evaluateAll((els) => els.map((e) => e.dataset.template)), ['class_open', 'event_notice', 'newsletter', 'general_notice']);
         if (t.code === 'class_open') {
           await checkScreen(page, `틀 고르기 ${width}`, width);
           await checkBar(page, `틀 고르기 ${width}`, width, height);
           await shot(page, `pick-${width}.png`);
         }
-        await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
+        await page.locator(`[data-template="${t.code}"]`).click();
 
         // 2. 주요 정보
         await page.locator('[data-write-step="info"]').waitFor();
@@ -246,6 +243,9 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
           await page.getByText('반 목록을 고치세요', { exact: false }).waitFor();
           await fillClass(page, 1, { name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월', '수'], start: '16:00', end: '17:30', date: '2027-06-07' });
           assert.equal(await page.locator('[data-class-field="start_date"]').first().getAttribute('type'), 'date', '날짜는 고르는 칸');
+          // W-C A5: 본문 · 사진은 [더 넣기]로 접혀 있다(값이 없으면)
+          assert.equal(await page.locator('[data-more="class_open"]').evaluate((d) => d.open), false, '학급개설안내 본문 · 사진이 펼쳐져 있습니다');
+          await page.locator('[data-more="class_open"] > summary').click();
           await page.locator('[data-write-step] [data-field="body"]').fill('[가짜] 안내 문장입니다.');
         } else {
           await page.getByRole('button', { name: '다음', exact: true }).click();
@@ -338,6 +338,9 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
     await page.goto(`${base}/admin/write/`);
     await page.locator('[data-write-step="pick"]').waitFor();
+    // W-C A1: 지금 쓰지 않는 틀은 접힌 묶음 안에 있다
+    assert.equal(await page.locator('[data-tpl-group="closed"]').evaluate((d) => d.open), false);
+    await page.locator('[data-tpl-group="closed"] > summary').click();
     for (const code of SOON) {
       const b = page.locator(`[data-template="${code}"]`);
       assert.equal(await b.isDisabled(), true, `${code} 를 누를 수 있습니다`);
@@ -359,7 +362,6 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     assert.equal(await page.locator('[data-template="newsletter"]').isDisabled(), false, '소식지를 누를 수 없습니다');
     assert.doesNotMatch(await page.locator('[data-template="newsletter"]').textContent(), /준비 중입니다/);
     assert.equal(await page.locator('[data-template]').count(), 8);
-    await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
     assert.equal(await stepNow(page), 'pick');
   });
 
@@ -369,7 +371,6 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     const log = await mock(page, ref, { admin: MANAGER, tables });
     await page.goto(`${base}/admin/write/?from=notice`);
     await page.locator('[data-template="general_notice"]').click();
-    await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
     await page.getByLabel('제목').fill('[가짜] 쓰다 만 글');
     await page.locator('[data-write-step] [data-field="body"]').fill('쓰다 만 본문');
     await page.getByText('이 기기에 자동 보관', { exact: false }).waitFor();
@@ -396,7 +397,6 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
 
     // 서버에 임시저장한 글: 주소가 ?id= 로 바뀌고, 고치다 나가도 이어 하기
     await page.locator('[data-template="general_notice"]').click();
-    await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
     await page.getByLabel('제목').fill('[가짜] 임시저장 글');
     await page.getByRole('button', { name: '임시저장' }).click();
     await page.getByText('임시저장했습니다.', { exact: false }).waitFor();
@@ -465,7 +465,6 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
       await page.goto(`${base}/admin/write/?from=story`);
       await page.locator('[data-template="class_look"]').click();
-      await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
       await page.getByLabel('제목').fill('가짜 시험 수업 살펴보기');
       await page.getByLabel('어떤 수업이었나요?').fill('가짜 시험 수업');
       await page.locator('[data-write-step] [data-field="body"]').fill('문의는 010-1234-5678 로 주세요.');
@@ -498,7 +497,6 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-write-step="pick"]').waitFor();
     assert.deepEqual(await page.locator('[data-step-nav] li').allTextContents().then((x) => x.map((s) => s.replace(' (끝남)', ''))), ['틀 고르기', '주요 정보', '미리보기', '공개']);
     await page.locator('[data-template="general_notice"]').click();
-    await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
     const center = page.locator('[data-write-step] [data-field="center_id"]');
     await center.waitFor();
     assert.ok((await center.locator('option').first().textContent()).startsWith('통합'));
@@ -522,7 +520,6 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
       await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
       await page.goto(`${base}/admin/write/?from=notice`);
       await page.locator('[data-template="general_notice"]').click();
-      await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
       await page.getByLabel('제목').fill('가짜 시험 서식 글');
       const area = page.locator('[data-write-step] [data-field="body"]');
       const bar = page.locator('[data-write-step] .adm-fmtbar [data-format]');
@@ -591,7 +588,6 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
     await page.goto(`${base}/admin/write/?from=notice`);
     await page.locator('[data-template="general_notice"]').click();
-    await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
     await page.getByLabel('제목').fill('가짜 시험 폭 확인');
     await page.locator('[data-write-step] [data-field="body"]').fill('가짜 시험 본문입니다.');
     await page.getByRole('button', { name: '다음', exact: true }).click();
@@ -673,7 +669,6 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-write-step="pick"]').waitFor();
       assert.equal(await stepNow(page), 'pick', `${code}: 1걸음이 아닙니다`);
       assert.equal(await page.locator('[data-template][aria-pressed="true"]').count(), 0, `${code}: 준비 중 틀이 골라져 있습니다`);
-      await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
       assert.equal(await stepNow(page), 'pick');
     }
     assert.deepEqual(writes(log), [], '준비 중 틀로 서버에 썼습니다');
@@ -701,7 +696,6 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
     await page.goto(`${base}/admin/write/?from=notice`);
     await page.locator('[data-template="general_notice"]').click();
-    await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
     await page.getByLabel('제목').fill('[가짜] 김가짜 학생(중2) 성적');
     await page.locator('[data-write-step] [data-field="body"]').fill('가짜 시험 본문');
     // 자동 보관(0.6초)을 기다리지 않고 바로 로그아웃해도 건수에 든다
@@ -792,7 +786,6 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     await page.goto(`${base}/admin/write/?from=notice`);
     await page.locator('[data-template="general_notice"]').click();
     const now = () => page.evaluate(() => ({ title: document.activeElement?.hasAttribute('data-step-title') ? document.activeElement.textContent : document.activeElement?.tagName, say: document.querySelector('[data-step-announce]')?.textContent }));
-    await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
     assert.deepEqual(await now(), { title: '4단계 중 2단계 주요 정보', say: '4단계 중 2단계 주요 정보' });
     await page.getByLabel('제목').fill('[가짜] 초점 시험');
     await page.locator('[data-write-step] [data-field="body"]').fill('가짜 시험 본문');
@@ -836,7 +829,6 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
     await page.goto(`${base}/admin/write/?from=notice`);
     await page.locator('[data-template="general_notice"]').click();
-    await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
     await page.getByLabel('제목').fill('[가짜] 사진 시험');
     await page.locator('[data-write-step] [data-field="body"]').fill('가짜 시험 본문');
     await page.getByRole('button', { name: '다음', exact: true }).click();
@@ -860,4 +852,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     assert.equal(await stepNow(page), 'preview');
     assert.match(await page.locator('[data-write-step="preview"] [data-field="body"]').inputValue(), /\[이미지 1\]/);
   });
+
+  // 입력 쉽게 W-C(write-wc.e2e.mjs): 틀 한 번에 · 메모 → 칸 채우기 · 노란 칸 · 되돌리기 · 접기 · 지난 글 · 본문 도움말
+  await writeWcScenarios({ scenario, newPage, ref, base });
 }

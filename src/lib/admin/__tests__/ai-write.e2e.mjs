@@ -77,7 +77,6 @@ const REJECTED = (n, left) => ({
 async function toMake(page, base) {
   await page.goto(`${base}/admin/write/?from=notice`);
   await page.locator('[data-template="class_open"]').click();
-  await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
   await page.locator('[data-write-step="info"]').waitFor();
   await fillClass(page, 1, { name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월', '수'], start: '16:00', end: '17:30', date: '2027-06-07' });
   await page.getByRole('button', { name: '다음', exact: true }).click();
@@ -89,7 +88,6 @@ async function toMake(page, base) {
 async function ownerToMake(page, base) {
   await page.goto(`${base}/admin/write/?from=notice`);
   await page.locator('[data-template="class_open"]').click();
-  await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
   await fillClass(page, 1, { name: '[가짜] 반 A', subject: '과학', grade: '중1', days: ['토'], start: '10:00', end: '', date: '' });
   await page.getByRole('button', { name: '다음', exact: true }).click();
   await page.locator('[data-write-step="make"]').waitFor();

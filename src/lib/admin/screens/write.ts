@@ -26,6 +26,13 @@
  *   한 거래로 — 실패하면 둘 다 그대로), 상태만 바꾸기(요청 취소 · 내리기)는 event_notice_set_status, 지우기는 event_notice_delete(원장님만).
  *   이 틀의 글은 역할 · 상태와 관계없이 이 화면이 연다(template-gate.ts writeOpens).
  *   센터는 저장한 뒤 바꾸지 않는다(고치기 함수도 센터를 바꾸지 않는다). 기기 보관본에는 일정 입력 값을 틀 자료 옆(event)에 함께 둔다.
+ * - 입력 쉽게 W-C(계획서 Rw7Kp3Nx9Bq2Lt5 1-3 A1 · A2 · A5 · A6 · A7, 1-4, 1-7):
+ *   틀 카드를 누르면 바로 주요 정보로 간다(자주 쓰는 틀 4개를 위에, 지금 쓰지 않는 틀은 접어 둠). 분류는 틀이 정하면 칸 없이 넣는다.
+ *   학급개설안내 · 설명회는 주요 정보 맨 위에 메모 칸과 [칸 채우기](../memo-parse.ts 규칙 읽기, AI 없음) — 채우기 계획 · 표시는 ../editor/memo-fill.ts.
+ *   손으로 넣은 칸은 덮어쓰지 않고, 짐작 값은 노란 칸([맞음] 전에는 다음 걸음으로 가지 않음), [채우기 되돌리기]는 채우기 직전 값으로 한 번에.
+ *   메모 글자는 화면 메모리에만 둔다(기기 보관본에는 남은 노란 칸의 칸 이름 · 값 · 짐작 종류만 — Draft.fill).
+ *   학급개설안내 본문 · 사진, 설명회 끝 시각 · 신청 마감 · 정원 · 다루는 내용 · 사진은 [더 넣기]로 접는다(값이 있거나 검사에 걸리면 펼침).
+ *   학급개설안내는 같은 센터의 지난 글에서 반을 가져올 수 있다(개강일은 비움).
  * data-write-step · data-template · data-step-nav · data-write-check · data-write-done 로 시험한다(__tests__/write.e2e.mjs, 설명회 event.e2e.mjs).
  */
 import { hideScope, onUnmount, type AdminContext, type Mount } from '../boot';
@@ -35,7 +42,6 @@ import { CONSENT_LABEL, POST_TYPE_LABEL, categoriesOf, needsConsent, scopeAllowe
 import {
   SOON_TEXT,
   TEMPLATES,
-  TEMPLATE_CODES,
   factsSaveData,
   isFactsTemplate,
   isTemplateCode,
@@ -51,10 +57,36 @@ import {
   type TemplateProblem,
 } from '../../post-template';
 import { eulReul } from '../../josa';
-import { classPanel, type ClassPanel } from '../editor/classes';
+import { classData, classPanel, classesFrom, copyClass, emptyClass, type ClassMarkKey, type ClassPanel } from '../editor/classes';
+import { MAX_CLASSES, type ClassRow } from '../../post-template';
+import { MEMO_TEXT, readClasses, readEvent } from '../memo-parse';
+import {
+  FILL_TEXT,
+  classMarkKey,
+  classValue,
+  eventMarkKey,
+  eventValue,
+  kstDate,
+  liveState,
+  markEl,
+  markLabel,
+  openGuesses,
+  setClassValue,
+  daysText,
+  EVENT_FILL_KEYS as EVENT_FILL,
+  pendingFrom,
+  pendingOf,
+  planClassFill,
+  planEventFill,
+  remapClassMarks,
+  type EventFillKey,
+  type FillMark,
+  type MarkKey,
+} from '../editor/memo-fill';
 import { PHOTO_WAIT, STORY_TEXT, factsFilled, factsFrom, factsValue, firstFactsProblem, storyFields, type StoryFields } from '../editor/story-fields';
 import { EXISTING_LABEL, NL_TEXT, existingKind, existingText, monthLabel, newsletterPanel, nlFrom, nlPreviewData, nlProblemLine, type NewsletterPanel } from '../editor/newsletter';
 import { templateGate, writeOpens } from '../template-gate';
+import { templateCategory, templateGroups } from '../editor/template-pick';
 import { KEEP_NOTE, clearDraft, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { BODY_HELP, bodyField } from '../editor/body-field';
 import { autoStore, cleanupMedia, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
@@ -144,11 +176,6 @@ export const TEMPLATE_DESC: Record<TemplateCode, string> = {
   class_look: '어떤 수업이었는지 한 줄과 본문만 써도 됩니다.',
   study_note: '노트의 좋은 점 한 줄과 본문만 써도 됩니다.',
 };
-
-const GROUPS: { type: 'notice' | 'story'; title: string }[] = [
-  { type: 'notice', title: '공지사항에 올라가는 글' },
-  { type: 'story', title: '센터 이야기에 올라가는 글' },
-];
 
 const LIST_HREF: Record<PostType, string> = { notice: '/admin/notices/', story: '/admin/stories/', admission: '/admin/admission/' };
 
@@ -382,6 +409,39 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     ai.usedRequest = null;
   }
   restoreAi(resumed);
+  /**
+   * 메모 채우기(W-C, ../editor/memo-fill.ts). memo · 표시의 원문 조각 · 되돌리기 값은 화면 메모리에만 둔다.
+   * 기기 보관본에는 남은 노란 칸(칸 이름 · 값 · 짐작 종류)만 넣는다(collect() — 새로 고침 뒤에도 [맞음] 전에는 다음으로 가지 않게).
+   */
+  const fill: {
+    memo: string;
+    marks: Map<MarkKey, FillMark>;
+    undo: { templateData: unknown; event: EventForm } | null;
+    /** counts 가 있으면 결과 줄은 남은 노란 칸 수로 그릴 때마다 다시 만든다(paintFill — [맞음] · 고치기 뒤 줄어든다) */
+    result: { text: string; notes: string[]; tone: 'ok' | 'error'; counts?: { filled: number; differs: number; cut: number; hadGuesses: boolean } } | null;
+  } = { memo: '', marks: new Map(), undo: null, result: null };
+  function resetFill(): void {
+    fill.memo = '';
+    fill.marks = new Map();
+    fill.undo = null;
+    fill.result = null;
+    past.rows = null;
+    past.say = '';
+    past.error = '';
+  }
+  /** 보관본의 남은 노란 칸을 되살린다(원문 조각 없이) */
+  function restoreFill(d: Draft | null): void {
+    for (const p of pendingFrom(d?.fill)) fill.marks.set(p.key, { state: 'guess', value: p.value, quote: '', guess: p.guess });
+  }
+  /** 지난 학급개설안내에서 반 가져오기(W-C A6) — 열림 · 불러온 글 · 알림 */
+  const past: { open: boolean; loading: boolean; error: string; say: string; rows: { id: number; title: string; date: string; classes: ClassRow[] }[] | null } = {
+    open: false,
+    loading: false,
+    error: '',
+    say: '',
+    rows: null,
+  };
+  restoreFill(resumed);
   if (row && row.template !== 'event_notice') {
     const src = await loadAiSources(ctx.supabase, row.id);
     if (src.error) aiLoadFailed = true;
@@ -410,8 +470,20 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     document.title = document.title.replace(/^(글 만들기|공개 글 고치기|확인 대기 글 고치기)/, text);
   }
 
+  /** 메모 채우기 표시가 가리키는 칸의 지금 값(칸이 없으면 null — 그 표시는 쓰지 않는다) */
+  function markValue(key: MarkKey): string | null {
+    if (key.startsWith('ev.')) return isEv() ? eventValue(state.event, key.slice(3) as EventFillKey) : null;
+    const m = /^(\d+)\.([a-z_]+)$/.exec(key);
+    if (!m || state.template !== 'class_open') return null;
+    const r = classesFrom(state.templateData)[Number(m[1])];
+    return r ? classValue(r, m[2] as ClassMarkKey) : null;
+  }
+  /** 아직 [맞음]을 누르지 않은(값도 고치지 않은) 노란 칸 */
+  const guessKeys = (): MarkKey[] => openGuesses(fill.marks, markValue);
+
   // ── 기기 보관
   function collect(): Draft {
+    const pending = pendingOf(fill.marks, markValue);
     return {
       v: 1,
       savedAt: Date.now(),
@@ -435,6 +507,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       step,
       // AI 문장: 초안 · 걸린 곳까지만(메모 · 보낸 자료는 보관하지 않음)
       ...(ai.used && !isEv() ? { ai: { run_id: ai.used.run_id, run_ids: ai.used.run_ids, title: ai.used.title, summary: ai.used.summary, body: ai.used.body, passed: ai.used.passed, hits: ai.used.hits } } : {}),
+      // 메모 채우기의 남은 노란 칸(메모 글자 · 원문 조각은 넣지 않는다)
+      ...(pending.length ? { fill: pending } : {}),
     };
   }
   function storeNow(): void {
@@ -526,8 +600,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
    * 틀 없는 직접 쓰기 글 · 그 밖의 틀은 null(지금처럼 고른다).
    */
   function autoCategory(): string | null {
-    const t = state.template;
-    return t && isFactsTemplate(t) && TEMPLATES[t].type === 'story' ? TEMPLATES[t].categoryLabel : null;
+    return templateCategory(state.template);
   }
   function syncCategory(): void {
     const c = autoCategory();
@@ -626,6 +699,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     if (!state.template) return { message: '틀을 고르세요.', step: 'pick' };
     const soon = templateBlockText(state.template);
     if (soon) return { message: soon, step: 'pick' };
+    // 메모 채우기의 노란 칸(짐작 값)을 확인하기 전에는 다음 걸음 · 확인 요청 · 공개로 가지 않는다(임시저장은 된다)
+    if (!draftOnly) {
+      const open = guessKeys();
+      if (open.length) return { message: FILL_TEXT.pending(open.length), field: `memo:${open[0]}`, step: 'info' };
+    }
     if (isNl()) {
       const month = nlMonth();
       if (!state.center_id) return { message: '센터를 고르세요.', field: 'center_id', step: 'info' };
@@ -752,6 +830,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       if (useLocal) {
         resume(d);
         restoreAi(d);
+        restoreFill(d);
         dirty = true;
       } else {
         clearDraft(keyNow());
@@ -846,7 +925,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     fail(n > 0 ? STORY_TEXT.above(n) : p.message, target);
   }
   function fieldEl(field?: string): HTMLElement | null {
+    const el = findField(field);
+    // 접어 둔 [더 넣기] 안의 칸이면 먼저 펼친다(W-C A5 — 검사에 걸리면 자동 펼침)
+    openFolds(el);
+    return el;
+  }
+  function findField(field?: string): HTMLElement | null {
     if (!field) return null;
+    // 노란 칸: 그 칸의 [맞음] 단추(접힌 반 칸이면 펼친 뒤)
+    if (field.startsWith('memo:')) return markButton(field.slice(5));
     if (field === 'classes') return classes?.reveal() ?? root.querySelector('[data-class-panel]');
     if (field === 'facts') return facts?.reveal()?.el ?? root.querySelector('[data-story-fields]');
     if (field === 'newsletter') return nl?.reveal() ?? root.querySelector('[data-nl-panel]');
@@ -862,16 +949,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       note.textContent = state.template ? `${TEMPLATES[state.template].label}${eulReul(TEMPLATES[state.template].label)} 골랐습니다.` : '틀을 고르세요.';
     };
     const buttons: HTMLButtonElement[] = [];
-    const groups = GROUPS.map((g) =>
-      h(
-        'section',
-        { 'aria-labelledby': `tpl-${g.type}` },
-        h('h2', { class: 'adm-tpl-group', id: `tpl-${g.type}` }, g.title),
-        h(
+    const groups = templateGroups().map((g) => {
+      const list = h(
           'ul',
           { class: 'adm-tpls' },
-          TEMPLATE_CODES.map((c) => TEMPLATES[c])
-            .filter((t) => t.type === g.type)
+          g.codes.map((c) => TEMPLATES[c])
             .map((t) => {
               const ready = templateReady(t.code);
               const b = h(
@@ -888,14 +970,16 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
                       if (state.template && TEMPLATES[state.template].type !== t.type) state.category = '';
                       state.template = t.code;
                       state.templateData = null;
+                      // 다른 틀로 바꾸면 메모 채우기 표시 · 되돌리기도 버린다(칸이 달라진다)
+                      resetFill();
                       if (isOwner && t.type === 'story' && state.center_id === null) state.center_id = ctx.scope;
                     }
                     for (const x of buttons) x.setAttribute('aria-pressed', String(x === b));
-                    // 틀마다 걸음 수가 다르다(AI 를 붙인 틀은 만들기 걸음) — 걸음 표시를 다시 그린다
-                    root.querySelector('[data-step-nav]')?.replaceWith(stepNav());
                     sayPicked();
                     markNav();
                     changed();
+                    // W-C A1: 틀을 누르면 [다음] 없이 바로 주요 정보로(쓰던 제목 · 본문은 그대로)
+                    go('info');
                   },
                 },
                 h('span', { class: 'adm-tpl__t' }, t.label),
@@ -908,20 +992,27 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
               buttons.push(b);
               return h('li', {}, b);
             }),
-        ),
-      ),
-    );
+        );
+      const id = `tpl-${g.key}`;
+      // 지금 쓰지 않는 틀(준비 중 · 닫힘)은 접어 둔다 — 누를 수 없는 카드가 화면을 차지하지 않게
+      if (g.fold) {
+        return h(
+          'details',
+          { class: 'adm-fold adm-tpl-fold', 'data-tpl-group': g.key },
+          h('summary', {}, g.title, h('span', { class: 'adm-fold__s' }, `${g.codes.length}개`)),
+          h('div', { class: 'adm-fold__body' }, list),
+        );
+      }
+      return h('section', { 'aria-labelledby': id, 'data-tpl-group': g.key }, h('h2', { class: 'adm-tpl-group', id }, g.title), list);
+    });
     sayPicked();
     const scope = h('div', { 'data-write-step': 'pick' });
     scope.append(
-      h('p', { class: 'adm-intro' }, '어떤 글을 쓸지 고르세요. 틀을 고르면 올라갈 자리가 정해지고, 저장한 뒤에는 바꿀 수 없습니다.'),
+      h('p', { class: 'adm-intro' }, '어떤 글을 쓸지 고르세요. 틀을 누르면 바로 주요 정보를 넣습니다. 틀은 저장한 뒤에는 바꿀 수 없습니다.'),
       ...groups,
       h('p', { class: 'adm-help adm-tpl-direct' }, '틀 없이 쓰려면 ', h('a', { class: 'adm-btn adm-btn--small', href: `${LIST_HREF[fromType]}#new`, 'data-direct': '' }, '직접 쓰기')),
     );
-    const f = footer([
-      guardLeave(h('a', { class: 'adm-btn', href: LIST_HREF[typeOf()], 'data-action': 'cancel' }, '취소')),
-      btn('다음: 주요 정보 넣기', 'next', () => (state.template ? go('info') : fail('틀을 고르세요.', buttons.find((b) => !b.disabled))), true),
-    ]);
+    const f = footer([guardLeave(h('a', { class: 'adm-btn', href: LIST_HREF[typeOf()], 'data-action': 'cancel' }, '취소'))]);
     f.notes.prepend(note);
     root.append(scope);
     mountFooter(scope, f);
@@ -946,6 +1037,330 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     );
   }
 
+  // ── 2. 주요 정보 — 메모 → 칸 채우기(W-C, 계획서 1-4 · 1-7). 학급개설안내 · 설명회만.
+  const fillsMemo = (): boolean => state.template === 'class_open' || isEv();
+  /** 칸 묶음마다 붙인 표시 자리(주요 정보를 그릴 때마다 새로) */
+  const markSlots = new Map<MarkKey, { wrap: HTMLElement; current: () => string }>();
+  function slotMark(key: MarkKey, wrap: HTMLElement, current: () => string): void {
+    markSlots.set(key, { wrap, current });
+    paintMark(key);
+  }
+  /** 칸 하나의 표시를 지금 값에 맞춰 다시 그린다(노란 칸 · 출처 · 다름 · 메모에 없음) */
+  function paintMark(key: MarkKey): void {
+    const slot = markSlots.get(key);
+    if (!slot) return;
+    for (const old of slot.wrap.querySelectorAll(':scope > [data-memo-mark]')) old.remove();
+    const m = fill.marks.get(key);
+    const st = m ? liveState(m, slot.current()) : null;
+    if (!m || !st) {
+      delete slot.wrap.dataset.memoState;
+      return;
+    }
+    slot.wrap.dataset.memoState = st;
+    slot.wrap.append(markEl(key, m, st, markLabel(key), { ok: () => confirmMark(key), fix: () => void focusMarkField(key), use: () => useMemoValue(key) }));
+  }
+  function paintMarks(): void {
+    for (const key of markSlots.keys()) paintMark(key);
+    paintFill();
+  }
+  /** [맞음]: 짐작 값을 확인했다 — 노란 칸을 걷고 다음 노란 칸(없으면 채우기 결과 줄)으로 초점 */
+  function confirmMark(key: MarkKey): void {
+    const m = fill.marks.get(key);
+    if (!m) return;
+    m.state = 'filled';
+    paintMark(key);
+    paintFill();
+    changed();
+    announcer.textContent = `${markLabel(key)}: ${FILL_TEXT.confirmed}`;
+    const next = root.querySelector<HTMLElement>('[data-memo-ok]') ?? root.querySelector<HTMLElement>('[data-memo-result]');
+    next?.focus();
+  }
+  /** [고치기] · 노란 칸 안내: 그 칸으로 초점(접힌 칸이면 펼친다) */
+  function focusMarkField(key: MarkKey): HTMLElement | null {
+    const m = /^(\d+)\.([a-z_]+)$/.exec(key);
+    if (m) return classes?.focusField(Number(m[1]), m[2] as ClassMarkKey) ?? null;
+    const el = root.querySelector<HTMLElement>(`[data-field="ev_${key.slice(3)}"]`);
+    openFolds(el);
+    el?.focus();
+    return el;
+  }
+  /** 노란 칸의 [맞음] 단추(접힌 칸이면 먼저 펼친다). 없으면 그 칸. */
+  function markButton(key: MarkKey): HTMLElement | null {
+    const field = focusMarkField(key);
+    const ok = root.querySelector<HTMLElement>(`[data-memo-ok="${key}"]`);
+    openFolds(ok);
+    return ok ?? field;
+  }
+  /** [메모 값 쓰기]: 손으로 넣은 값 대신 메모 값을 넣는다. 짐작 값이면 노란 칸으로 남아 [맞음]을 기다린다. */
+  function useMemoValue(key: MarkKey): void {
+    const m = fill.marks.get(key);
+    if (!m || !m.value) return;
+    const cm = /^(\d+)\.([a-z_]+)$/.exec(key);
+    if (cm) {
+      const rows = classesFrom(state.templateData);
+      const r = rows[Number(cm[1])];
+      if (!r) return;
+      setClassValue(r, cm[2] as ClassMarkKey, m.value);
+      state.templateData = classData(rows);
+    } else {
+      state.event[key.slice(3) as EventFillKey] = m.value;
+    }
+    m.state = m.guess.length ? 'guess' : 'filled';
+    changed();
+    draw();
+    const ok = root.querySelector<HTMLElement>(`[data-memo-ok="${key}"]`);
+    if (ok) {
+      openFolds(ok);
+      ok.focus();
+    } else focusMarkField(key);
+  }
+  /** [칸 채우기]: 메모를 규칙으로 읽어(AI 없음) 빈 칸만 채운다. 손으로 넣은 칸은 그대로 두고 다르면 표시만. */
+  function runFill(): void {
+    const base = kstDate();
+    const say = (text: string, tone: 'ok' | 'error', notes: string[] = []) => {
+      fill.result = { text, notes, tone };
+    };
+    if (photos?.busy()) {
+      say('사진을 올리는 중입니다. 다 올라간 뒤 다시 누르세요.', 'error');
+      return paintFill(true);
+    }
+    if (classes) state.templateData = { ...classes.data() };
+    const before = { templateData: state.templateData === null || state.templateData === undefined ? null : structuredClone(state.templateData), event: { ...state.event } };
+    let plan: { filled: number; guesses: number; differs: number; notes: string[]; marks: Map<MarkKey, FillMark> };
+    let cut = 0;
+    if (isEv()) {
+      const ev = readEvent(fill.memo, { base });
+      if (ev.read.status !== 'read') {
+        say(ev.read.status === 'empty' ? MEMO_TEXT.empty : MEMO_TEXT.nothing, 'error');
+        return paintFill(true);
+      }
+      cut = ev.read.cut;
+      const p = planEventFill(state.event, ev, base);
+      state.event = p.next;
+      plan = p;
+    } else {
+      const r = readClasses(fill.memo, { base });
+      if (r.read.status !== 'read' || !r.classes.length) {
+        say(r.read.status === 'empty' ? MEMO_TEXT.empty : MEMO_TEXT.nothing, 'error');
+        return paintFill(true);
+      }
+      cut = r.read.cut;
+      const p = planClassFill(classesFrom(state.templateData), r);
+      state.templateData = classData(p.next);
+      plan = p;
+    }
+    fill.marks = plan.marks;
+    // 되돌리기는 칸을 바꾼 채우기에만(아무것도 채우지 않았으면 앞의 되돌리기 값을 그대로 둔다)
+    if (plan.filled) fill.undo = before;
+    fill.result = { text: '', notes: plan.notes, tone: 'ok', counts: { filled: plan.filled, differs: plan.differs, cut, hadGuesses: plan.guesses > 0 } };
+    changed();
+    draw();
+    root.querySelector<HTMLElement>('[data-memo-result]')?.focus();
+  }
+  /** [채우기 되돌리기]: 채우기 직전 값으로 한 번에 */
+  function undoFill(): void {
+    if (!fill.undo) return;
+    state.templateData = fill.undo.templateData;
+    state.event = { ...fill.undo.event };
+    fill.undo = null;
+    fill.marks = new Map();
+    fill.result = { text: FILL_TEXT.undone, notes: [], tone: 'ok' };
+    changed();
+    draw();
+    root.querySelector<HTMLElement>('[data-memo-result]')?.focus();
+  }
+  /** 결과 줄 글자: 채우기 결과면 지금 남은 노란 칸 수로(0곳이 되면 끝난 상태 문구) */
+  function resultText(r: NonNullable<typeof fill.result>): string {
+    const c = r.counts;
+    if (!c) return r.text;
+    const left = guessKeys().length;
+    return [c.filled || c.differs ? FILL_TEXT.result(c.filled, left, c.differs, c.hadGuesses) : FILL_TEXT.same, c.cut ? MEMO_TEXT.cut(c.cut) : ''].filter(Boolean).join(' ');
+  }
+  let fillResultSlot: HTMLElement | null = null;
+  /** 채우기 결과 줄 · 칸에 넣지 않은 곳 목록을 다시 그린다(focus: 결과 줄로 초점) */
+  function paintFill(focus = false): void {
+    if (!fillResultSlot) return;
+    const r = fill.result;
+    const out: HTMLElement[] = [];
+    if (r) {
+      out.push(h('p', { class: r.tone === 'error' ? 'adm-form__error' : 'adm-memo-fill__result', role: 'status', tabindex: -1, 'data-memo-result': r.tone }, resultText(r)));
+      if (r.notes.length) {
+        out.push(
+          h(
+            'div',
+            { class: 'adm-memo-notes', 'data-memo-notes': String(r.notes.length) },
+            h('p', { class: 'adm-memo-notes__t' }, FILL_TEXT.unreadTitle),
+            h('ul', {}, r.notes.map((n) => h('li', {}, n))),
+          ),
+        );
+      }
+    }
+    fillResultSlot.replaceChildren(...out);
+    if (focus) fillResultSlot.querySelector<HTMLElement>('[data-memo-result]')?.focus();
+  }
+  /** 메모 칸 · [칸 채우기] · [채우기 되돌리기] · 결과 */
+  function memoBox(): HTMLElement {
+    const id = uid('fillmemo');
+    const area = h('textarea', { id, class: 'adm-input adm-textarea adm-textarea--short', rows: 4, 'data-field': 'fill_memo', autocomplete: 'off' });
+    area.value = fill.memo;
+    const personal = h('p', { class: 'adm-return-box adm-memo-fill__warn', role: 'status', 'data-memo-personal': '' });
+    const showPersonal = () => {
+      const n = fill.memo.trim() ? maskMemo(fill.memo).masked : 0;
+      personal.hidden = n === 0;
+      personal.textContent = n ? FILL_TEXT.personal(n) : '';
+    };
+    showPersonal();
+    // 메모는 화면 상태에만 둔다(changed() 를 부르지 않는다 — 기기 보관본에 들어가지 않음)
+    area.addEventListener('input', () => {
+      fill.memo = area.value;
+      showPersonal();
+    });
+    fillResultSlot = h('div', { class: 'adm-memo-fill__out', 'data-memo-result-box': '' });
+    paintFill();
+    return h(
+      'section',
+      { class: 'adm-section adm-memo-fill', 'aria-labelledby': 'write-memo', 'data-memo-fill': '' },
+      h('h2', { class: 'adm-h2', id: 'write-memo' }, '메모로 칸 채우기'),
+      field(FILL_TEXT.label, id, area, FILL_TEXT.help),
+      personal,
+      h(
+        'div',
+        { class: 'adm-memo-fill__acts' },
+        h('button', { type: 'button', class: 'adm-btn', 'data-memo-fill-run': '', onclick: runFill }, FILL_TEXT.fill),
+        fill.undo ? h('button', { type: 'button', class: 'adm-btn', 'data-memo-undo': '', onclick: undoFill }, FILL_TEXT.undo) : null,
+      ),
+      fillResultSlot,
+      h('p', { class: 'adm-help' }, FILL_TEXT.keep),
+    );
+  }
+
+  // ── 2. 주요 정보 — 지난 글에서 반 가져오기(W-C A6, 학급개설안내). 개강일은 비운다(지어내지 않음).
+  let pastSlot: HTMLElement | null = null;
+  async function loadPast(): Promise<void> {
+    past.loading = true;
+    past.error = '';
+    paintPast();
+    const sel = ctx.supabase.from('posts').select('id, title, status, updated_at, template_data').eq('template', 'class_open');
+    const { data, error } = await (state.center_id ? sel.eq('center_id', state.center_id) : sel.is('center_id', null)).order('updated_at', { ascending: false }).limit(10);
+    past.loading = false;
+    if (error) past.error = `지난 글을 불러오지 못했습니다. ${errorText(error)}`;
+    else {
+      past.rows = ((data ?? []) as Row[])
+        .filter((r) => r.id !== row?.id)
+        .map((r) => ({ id: r.id, title: str(r.title) || '(제목 없음)', date: str(r.updated_at), classes: classesFrom(r.template_data).filter((c) => c.name.trim() || c.subject.trim() || c.grade.trim()) }))
+        .filter((r) => r.classes.length > 0);
+    }
+    paintPast();
+  }
+  /** 반 한 줄 요약(지난 글 목록) */
+  const classLine = (c: ClassRow): string =>
+    [c.name.trim() || '이름 없는 반', c.subject, c.grade, daysText(c.days), c.start_time ? `${c.start_time}${c.end_time ? `~${c.end_time}` : ''}` : ''].filter(Boolean).join(' · ');
+  /** [이 반 다시 열기]: 개강일을 비운 반을 맨 뒤에(지금 반이 빈 반 하나뿐이면 그 자리에) */
+  function reopenClass(c: ClassRow): void {
+    if (classes) state.templateData = { ...classes.data() };
+    const rows = classesFrom(state.templateData);
+    const blank = (r: ClassRow) => JSON.stringify(classData([r])) === JSON.stringify(classData([emptyClass()]));
+    const list = rows.length === 1 && blank(rows[0]) ? [] : rows;
+    if (list.length >= MAX_CLASSES) {
+      past.say = FILL_TEXT.pastFull;
+      return paintPast(true);
+    }
+    // 빈 반 하나를 바꿔 넣으면 그 빈 반에 붙었던 표시(메모에 없음 등)는 버린다
+    if (!list.length && rows.length) fill.marks = remapClassMarks(fill.marks, []);
+    list.push(copyClass(c));
+    state.templateData = classData(list);
+    past.say = FILL_TEXT.pastAdded(c.name.trim(), list.length);
+    changed();
+    draw();
+    root.querySelector<HTMLElement>('[data-past-say]')?.focus();
+  }
+  function paintPast(focusSay = false): void {
+    if (!pastSlot) return;
+    const listId = 'write-past-list';
+    const toggle = h(
+      'button',
+      {
+        type: 'button',
+        class: 'adm-btn',
+        'aria-expanded': String(past.open),
+        'aria-controls': listId,
+        'data-past-open': '',
+        onclick: () => {
+          past.open = !past.open;
+          if (past.open && !past.rows && !past.loading) void loadPast();
+          else paintPast();
+          pastSlot?.querySelector<HTMLElement>('[data-past-open]')?.focus();
+        },
+      },
+      past.open ? FILL_TEXT.pastClose : FILL_TEXT.pastOpen,
+    );
+    const body = h('div', { id: listId, class: 'adm-past', hidden: !past.open, 'data-past-list': '' });
+    if (past.open) {
+      body.append(h('p', { class: 'adm-help' }, FILL_TEXT.pastHelp));
+      if (past.loading) body.append(h('p', { class: 'adm-count', role: 'status' }, FILL_TEXT.pastLoading));
+      else if (past.error) body.append(h('p', { class: 'adm-form__error', role: 'alert' }, past.error));
+      else if (past.rows && !past.rows.length) body.append(h('p', { class: 'adm-help', role: 'status', 'data-past-none': '' }, FILL_TEXT.pastNone));
+      else if (past.rows) {
+        body.append(
+          h(
+            'ul',
+            { class: 'adm-past__posts' },
+            past.rows.map((p) =>
+              h(
+                'li',
+                { class: 'adm-past__post', 'data-past-post': String(p.id) },
+                h('p', { class: 'adm-past__t' }, p.title, p.date ? h('span', { class: 'adm-past__d' }, ` ${formatDateTime(p.date)}`) : null),
+                h(
+                  'ul',
+                  { class: 'adm-past__classes' },
+                  p.classes.map((c, k) =>
+                    h(
+                      'li',
+                      { class: 'adm-past__class' },
+                      h('span', {}, classLine(c)),
+                      h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-past-class': `${p.id}-${k}`, 'aria-label': `${c.name.trim() || '이름 없는 반'} ${FILL_TEXT.pastUse}`, onclick: () => reopenClass(c) }, FILL_TEXT.pastUse),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+    }
+    pastSlot.replaceChildren(toggle, body, h('p', { class: 'adm-help adm-past__say', role: 'status', tabindex: -1, 'data-past-say': '', hidden: !past.say }, past.say));
+    if (focusSay) pastSlot.querySelector<HTMLElement>('[data-past-say]')?.focus();
+  }
+  function pastBox(): HTMLElement {
+    pastSlot = h('div', { class: 'adm-past-box', 'data-past': '' });
+    paintPast();
+    return pastSlot;
+  }
+
+  /** [더 넣기] 접기(W-C A5): 값이 있으면 펼쳐 둔다. 검사에 걸린 칸 · 노란 칸이 안에 있으면 fieldEl · markButton 이 펼친다. */
+  function moreFold(key: string, summary: string, open: boolean, children: (HTMLElement | null)[]): HTMLDetailsElement {
+    return h(
+      'details',
+      { class: 'adm-fold adm-more-fold', open, 'data-more': key },
+      // '더 넣기'는 한 줄로 두고 좁은 폭에서는 오른쪽 요약 문구가 줄바꿈된다(채점 103 작음 1)
+      h('summary', {}, h('span', { class: 'adm-more-fold__t' }, '더 넣기'), h('span', { class: 'adm-fold__s' }, summary)),
+      h('div', { class: 'adm-fold__body' }, children),
+    );
+  }
+  function openFolds(el: Element | null): void {
+    let d = el?.closest('details') ?? null;
+    while (d) {
+      d.open = true;
+      d = d.parentElement?.closest('details') ?? null;
+    }
+  }
+  /** 사진 고르기 창을 연다 — 사진 칸이 접혀 있으면 먼저 펼친다(올리는 중 표시가 보이게) */
+  function pickPhoto(): void {
+    if (!photos) return;
+    openFolds(photos.el);
+    photos.pick(true);
+  }
+
   function drawInfo(focusField?: string): void {
     const type = typeOf();
     const def = TEMPLATES[state.template as TemplateCode];
@@ -956,6 +1371,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       form.classList.add('adm-form--nl');
       return drawNewsletterInfo(form, focusField);
     }
+    // 메모 먼저(W-C): 학급개설안내 · 설명회는 맨 위에 메모 칸 + [칸 채우기]
+    markSlots.clear();
+    fillResultSlot = null;
+    pastSlot = null;
+    if (fillsMemo()) form.append(memoBox());
 
     if (isEv()) form.append(eventKindField());
     // 센터(원장님만 고른다. 운영실은 자기 센터). 설명회·간담회 짝은 저장한 뒤 센터를 바꾸지 않는다(글 · 일정 두 줄이 같은 센터여야 한다).
@@ -981,6 +1401,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       sel.disabled = centerLocked();
       sel.addEventListener('change', () => {
         state.center_id = sel.value || null;
+        // 지난 글 목록은 센터마다(다시 열면 새 센터 것으로 읽는다)
+        past.rows = null;
+        past.error = '';
+        if (past.open) void loadPast();
         changed();
       });
       const help = centerLocked()
@@ -1001,7 +1425,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     });
     const aiTitle = aiTemplate(state.template);
     form.append(field('제목', titleId, title, isEv() ? '안내 글과 일정에 같은 제목이 쓰입니다.' : aiTitle ? AI_TEXT.titleHelp : null, !aiTitle));
-    if (isEv()) form.append(...eventFields(), topicsPanel());
+    const evFields = isEv() ? eventFields() : null;
+    if (evFields) form.append(...evFields.main);
 
     // 분류(센터 이야기) + 동의 확인(내신 우수자). 수업 살펴보기 · 우수 학습노트는 틀이 분류를 정한다(칸 없음, 계획서 1-C)
     syncCategory();
@@ -1025,15 +1450,31 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     // 학급개설안내: 반 목록(지금 있는 입력 조각, 시간은 고르는 칸)
     classes = null;
     if (def.data === 'class_open') {
+      // 접힌 [더 넣기] 안(끝 시각 · 개강일)에 노란 칸 · 다른 값이 있는 반은 처음부터 펼친다
+      const needsOpen = (i: number) =>
+        (['end_time', 'start_date'] as const).some((k) => {
+          const m = fill.marks.get(classMarkKey(i, k));
+          const v = markValue(classMarkKey(i, k));
+          const st = m && v !== null ? liveState(m, v) : null;
+          return st === 'guess' || st === 'differs';
+        });
       classes = classPanel({
         initial: state.templateData,
         pickTime: true,
+        decorate: (r, i, key, wrap) => slotMark(classMarkKey(i, key), wrap, () => classValue(r, key)),
+        openRows: needsOpen,
+        // 반을 옮기거나 빼면 표시도 그 반을 따라간다(옆 반에 붙지 않게, 새 반은 표시 없음).
+        // 복사본은 가져간 값의 표시를 같은 상태로 가져간다 — 노란 칸은 복사본에서도 [맞음]을 받아야 한다(개강일은 비우므로 표시 없음)
+        onReorder: (order, copies) => {
+          fill.marks = remapClassMarks(fill.marks, order, copies);
+        },
         onChange: () => {
           state.templateData = classes ? { ...classes.data() } : null;
+          paintMarks();
           changed();
         },
       });
-      form.append(classes.el);
+      form.append(pastBox(), classes.el);
     }
 
     // 요점 상자 틀(일반 공지 · 수업 살펴보기 · 우수 학습노트): 틀별 칸 조각(../editor/story-fields.ts). 입력 값은 바로 state 에 둔다(기기 보관 · 미리보기 · 저장이 같은 값).
@@ -1064,14 +1505,16 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         state.body = bodyArea.value;
         changed();
       },
-      onPhoto: photoWait ? undefined : () => photos?.pick(true),
+      onPhoto: photoWait ? undefined : pickPhoto,
     });
     const bodyArea = bodyBox.area;
     bodyArea.addEventListener('input', () => {
       state.body = bodyArea.value;
       changed();
     });
-    form.append(bodyBox.el);
+    // 학급개설안내는 본문 · 사진을 [더 넣기]로 접는다(W-C A5). 그 밖의 틀은 지금 자리 그대로.
+    const classMore = def.data === 'class_open';
+    if (!classMore) form.append(bodyBox.el);
 
     // 사진(여러 장 · 대표 · 본문에 넣기) — 글쓰기 화면과 같은 조각. 수업 살펴보기 · 우수 학습노트는 얼굴 가리기 도구가 붙기 전까지 칸 대신 한 줄 안내.
     photos = photoWait ? null : photoManager({
@@ -1100,6 +1543,20 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       // 틀별 사진 도움말(post-template.ts TEMPLATE_PHOTOS — 일반 공지 "학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.")
       const help = templatePhotoHelp(state.template);
       if (help) photos.el.querySelector('legend')?.after(h('p', { class: 'adm-help', 'data-photo-help': '' }, help));
+    }
+    const hasPhotos = state.images.length > 0 || Boolean(state.cover);
+    if (classMore) {
+      form.append(moreFold('class_open', '본문 · 사진', Boolean(state.body.trim()) || hasPhotos, [bodyBox.el, photos?.el ?? null]));
+    } else if (evFields) {
+      // 설명회 · 간담회: 끝 시각 · 신청 마감 · 정원 · 다루는 내용 · 사진은 [더 넣기](값이 있거나 노란 칸 · 다른 값이 있으면 펼침)
+      const markOpen = (['end', 'capacity'] as const).some((k) => {
+        const m = fill.marks.get(eventMarkKey(k));
+        const st = m ? liveState(m, eventValue(state.event, k)) : null;
+        return st === 'guess' || st === 'differs';
+      });
+      const evOpen = Boolean(state.event.end.trim() || state.event.apply.trim() || state.event.capacity.trim()) || topicsOf(state.templateData).some((x) => x.trim()) || hasPhotos || markOpen;
+      form.append(moreFold('event_notice', '끝 시각 · 신청 마감 · 정원 · 다루는 내용 · 사진', evOpen, [...evFields.more, topicsPanel(), photos?.el ?? null]));
+    } else if (photos) {
       form.append(photos.el);
     } else {
       form.append(h('div', { class: 'adm-field', 'data-photo-wait': '' }, h('span', { class: 'adm-field__label' }, '사진'), h('p', { class: 'adm-help' }, STORY_TEXT.photoWait)));
@@ -1158,15 +1615,25 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     return field('종류', id, sel, null, true);
   }
 
-  function eventFields(): HTMLElement[] {
+  /** 일정 칸: main 은 늘 보이는 칸(일시 · 장소 · 대상), more 는 [더 넣기] 안(끝 시각 · 신청 마감 · 정원 — W-C A5) */
+  function eventFields(): { main: HTMLElement[]; more: HTMLElement[] } {
     const input = (key: keyof EventForm, fieldKey: string, attrs: Record<string, unknown>) => {
       const id = uid(fieldKey);
       const el = h('input', { id, class: 'adm-input', 'data-field': fieldKey, value: state.event[key], ...attrs });
       el.addEventListener('input', () => {
         state.event[key] = el.value;
+        if ((EVENT_FILL as readonly string[]).includes(key)) {
+          paintMark(eventMarkKey(key as EventFillKey));
+          paintFill();
+        }
         changed();
       });
       return { id, el };
+    };
+    /** 메모 채우기 표시 자리(칸 묶음 아래) */
+    const marked = (key: EventFillKey, wrap: HTMLElement) => {
+      slotMark(eventMarkKey(key), wrap, () => eventValue(state.event, key));
+      return wrap;
     };
     const at = input('at', 'ev_at', { type: 'datetime-local' });
     const end = input('end', 'ev_end', { type: 'time' });
@@ -1174,14 +1641,18 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     const loc = input('location', 'ev_location', { type: 'text', maxlength: EVENT_LIMITS.location });
     const target = input('target', 'ev_target', { type: 'text', maxlength: EVENT_LIMITS.target, placeholder: '예: 중1~중2 학부모' });
     const cap = input('capacity', 'ev_capacity', { type: 'number', inputmode: 'numeric', min: EVENT_LIMITS.capacityMin, max: EVENT_LIMITS.capacityMax, step: 1 });
-    return [
-      field('일시', at.id, at.el, '한국 시간 기준', true),
-      field('끝 시각', end.id, end.el, '같은 날 끝나는 시각. 비우면 시작 시각만 보입니다.'),
-      field('신청 마감', apply.id, apply.el, '날짜만 고르면 그날 23:59(한국 시간)까지 받습니다. 행사 당일을 고르면 시작 시각까지 받습니다. 비우면 시작 시각까지 받습니다.'),
-      field('장소', loc.id, loc.el, `${EVENT_LIMITS.location}자까지`),
-      field('대상', target.id, target.el, `${EVENT_LIMITS.target}자까지`),
-      field('정원', cap.id, cap.el, '방문자에게 보이지 않습니다. 설명회 화면에 "신청 n / 정원 m"으로 보입니다. 정원이 차도 저절로 닫히지 않습니다.'),
-    ];
+    return {
+      main: [
+        marked('at', field('일시', at.id, at.el, '한국 시간 기준', true)),
+        marked('location', field('장소', loc.id, loc.el, `${EVENT_LIMITS.location}자까지`)),
+        marked('target', field('대상', target.id, target.el, `${EVENT_LIMITS.target}자까지`)),
+      ],
+      more: [
+        marked('end', field('끝 시각', end.id, end.el, '같은 날 끝나는 시각. 비우면 시작 시각만 보입니다.')),
+        field('신청 마감', apply.id, apply.el, '날짜만 고르면 그날 23:59(한국 시간)까지 받습니다. 행사 당일을 고르면 시작 시각까지 받습니다. 비우면 시작 시각까지 받습니다.'),
+        marked('capacity', field('정원', cap.id, cap.el, '방문자에게 보이지 않습니다. 설명회 화면에 "신청 n / 정원 m"으로 보입니다. 정원이 차도 저절로 닫히지 않습니다.')),
+      ],
+    };
   }
 
   /** 다루는 내용(0~10줄, 줄마다 60자) — 틀 자료 template_data.topics */
@@ -1675,7 +2146,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         : () => {
             go('info');
             returnTo = 'preview';
-            photos?.pick(true);
+            pickPhoto();
           },
     });
     bodyBox.area.addEventListener('input', () => {

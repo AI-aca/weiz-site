@@ -25,7 +25,6 @@ async function openNl(page, base) {
   await page.clock.setFixedTime(TODAY);
   await page.goto(`${base}/admin/write/?from=notice`);
   await page.locator('[data-template="newsletter"]').click();
-  await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
   await page.locator('[data-write-step="info"] [data-nl-panel]').waitFor();
 }
 

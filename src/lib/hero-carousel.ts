@@ -1,0 +1,176 @@
+/**
+ * 맨 위 넘김 화면 동작(src/components/common/HeroCarousel.astro, 계획서 Hc4Wn8Tq2Lx6Vb9 묶음 가, docs/10 "맨 위 넘김 화면").
+ *
+ * - 6초(HERO_INTERVAL_MS)마다 다음 장면, 끝에서 처음으로. 이전 · 멈춤/재생 · 다음 단추와 "1 / 3" 표시.
+ * - 저절로 넘김을 멈추는 때: 마우스를 올림 · 포커스가 안에 있음 · 손가락을 댐 · 화면 밖으로 나감 · 탭이 숨음 · 멈춤 단추.
+ *   멈춤 단추로 멈춘 것만 계속 유지되고, 나머지는 그 상태가 끝나면 다시 6초를 센다.
+ * - 움직임 줄이기(prefers-reduced-motion: reduce): 저절로 넘기지 않는다(처음부터 멈춤 상태, 단추로만 이동). 넘김도 전환 없이 바로 바뀐다(CSS).
+ * - 손가락 밀기: 가로로 40px 이상, 세로보다 길게 밀면 이전 · 다음. 세로 밀기(화면 내리기)는 막지 않는다(touch-action: pan-y).
+ * - 키보드: 넘김 화면 안에 포커스가 있으면 ← → 로 이전 · 다음.
+ * - 보이지 않는 장면은 inert(포커스 · 화면 읽기 · 누르기 모두 안 됨). 빌드 결과도 2번째 장면부터 inert 라 스크립트가 없으면 첫 장면만 보인다.
+ * - 저절로 넘어가는 동안 장면 글은 aria-live="off", 멈춘 뒤에는 "polite"(단추로 넘기면 새 장면을 읽어 준다).
+ * - 빌드 뒤 끝난 설명회 장면(data-hc-until 이 지난 것)은 처음에 뺀다.
+ *
+ * 첫 화면 JS 예산(docs/09) 안에 들도록 의존 없이 작게 둔다. 이 파일은 다른 모듈을 import 하지 않는다(node --test 로 순수 함수를 시험).
+ */
+
+/** 자동 넘김 간격(계획서 결정 값) */
+export const HERO_INTERVAL_MS = 6000;
+/** 손가락 밀기로 볼 최소 가로 거리 */
+export const SWIPE_MIN_PX = 40;
+
+/** 순환 번호(0 ~ n-1) */
+export function wrapIndex(i: number, n: number): number {
+  return n > 0 ? ((i % n) + n) % n : 0;
+}
+
+/** 손가락 밀기 → 1(다음) · -1(이전) · 0(넘기지 않음) */
+export function swipeStep(dx: number, dy: number, min = SWIPE_MIN_PX): -1 | 0 | 1 {
+  if (Math.abs(dx) < min || Math.abs(dx) <= Math.abs(dy)) return 0;
+  return dx < 0 ? 1 : -1;
+}
+
+/** "1 / 3" */
+export function counterText(i: number, n: number): string {
+  return `${i + 1} / ${n}`;
+}
+
+/** 남길 장면(첫 장면은 늘 남김). until = data-hc-until 값(ms, 없으면 null) */
+export function keepSlides(untils: readonly (number | null)[], now: number): boolean[] {
+  return untils.map((u, i) => i === 0 || u === null || !(u <= now));
+}
+
+type Hold = 'hover' | 'focus' | 'touch' | 'offscreen' | 'tab';
+
+const PAUSE_LABEL = '자동 넘김 멈춤';
+const PLAY_LABEL = '자동 넘김 재생';
+
+export function setupCarousel(root: HTMLElement): void {
+  if (root.dataset.ready !== undefined) return;
+  const track = root.querySelector<HTMLElement>('[data-hc-track]');
+  const toggle = root.querySelector<HTMLButtonElement>('[data-hc-toggle]');
+  const now = root.querySelector<HTMLElement>('[data-hc-now]');
+  const total = root.querySelector<HTMLElement>('[data-hc-total]');
+  if (!track || !toggle || !now || !total) return;
+
+  const all = [...track.children].filter((el): el is HTMLElement => el instanceof HTMLElement && el.hasAttribute('data-hc-slide'));
+  const keep = keepSlides(
+    all.map((el) => (el.dataset.hcUntil ? Number(el.dataset.hcUntil) : null)),
+    Date.now(),
+  );
+  all.forEach((el, i) => {
+    if (!keep[i]) el.remove();
+  });
+  const slides = all.filter((_, i) => keep[i]);
+  const n = slides.length;
+  total.textContent = String(n);
+  if (n < 2) {
+    root.querySelector<HTMLElement>('[data-hc-bar]')?.setAttribute('hidden', '');
+    return;
+  }
+  slides.forEach((el, i) => {
+    el.setAttribute('role', 'group');
+    el.setAttribute('aria-roledescription', 'slide');
+    el.setAttribute('aria-label', counterText(i, n));
+  });
+
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const interval = Number(root.dataset.interval) || HERO_INTERVAL_MS;
+  const holds = new Set<Hold>();
+  let index = 0;
+  let paused = reduce.matches;
+  let timer = 0;
+
+  const show = (i: number) => {
+    index = wrapIndex(i, n);
+    slides.forEach((el, k) => {
+      el.inert = k !== index;
+      el.toggleAttribute('data-active', k === index);
+    });
+    now.textContent = String(index + 1);
+  };
+
+  const sync = () => {
+    window.clearTimeout(timer);
+    const running = !paused && holds.size === 0;
+    root.toggleAttribute('data-playing', !paused);
+    toggle.setAttribute('aria-label', paused ? PLAY_LABEL : PAUSE_LABEL);
+    track.setAttribute('aria-live', running ? 'off' : 'polite');
+    if (running) timer = window.setTimeout(() => {
+      show(index + 1);
+      sync();
+    }, interval);
+  };
+
+  const hold = (h: Hold, on: boolean) => {
+    if (on === holds.has(h)) return;
+    if (on) holds.add(h);
+    else holds.delete(h);
+    sync();
+  };
+
+  const go = (step: number) => {
+    show(index + step);
+    sync();
+  };
+
+  root.querySelector('[data-hc-prev]')?.addEventListener('click', () => go(-1));
+  root.querySelector('[data-hc-next]')?.addEventListener('click', () => go(1));
+  toggle.addEventListener('click', () => {
+    paused = !paused;
+    sync();
+  });
+
+  root.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if (e.target instanceof HTMLElement && e.target.closest('input, textarea, select')) return;
+    e.preventDefault();
+    go(e.key === 'ArrowLeft' ? -1 : 1);
+  });
+
+  root.addEventListener('mouseenter', () => hold('hover', true));
+  root.addEventListener('mouseleave', () => hold('hover', false));
+  root.addEventListener('focusin', () => hold('focus', true));
+  root.addEventListener('focusout', (e) => {
+    if (!(e.relatedTarget instanceof Node && root.contains(e.relatedTarget))) hold('focus', false);
+  });
+
+  let start: { x: number; y: number } | null = null;
+  track.addEventListener(
+    'touchstart',
+    (e) => {
+      const t = e.touches[0];
+      start = e.touches.length === 1 && t ? { x: t.clientX, y: t.clientY } : null;
+      hold('touch', true);
+    },
+    { passive: true },
+  );
+  const end = (e: TouchEvent) => {
+    const t = e.changedTouches[0];
+    if (start && t && e.type === 'touchend') {
+      const step = swipeStep(t.clientX - start.x, t.clientY - start.y);
+      if (step) go(step);
+    }
+    start = null;
+    if (e.touches.length === 0) hold('touch', false);
+  };
+  track.addEventListener('touchend', end, { passive: true });
+  track.addEventListener('touchcancel', end, { passive: true });
+
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(([entry]) => hold('offscreen', !entry?.isIntersecting), { threshold: 0.25 }).observe(root);
+  }
+  document.addEventListener('visibilitychange', () => hold('tab', document.hidden));
+  reduce.addEventListener('change', () => {
+    if (reduce.matches) paused = true;
+    sync();
+  });
+
+  show(0);
+  sync();
+  root.dataset.ready = '';
+}
+
+export function initHeroCarousels(): void {
+  for (const root of document.querySelectorAll<HTMLElement>('[data-hc]')) setupCarousel(root);
+}
