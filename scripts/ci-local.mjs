@@ -8,7 +8,9 @@
  *                                    화면을 건드린 PR 전
  *   --with-live    운영 DB 읽기 전용 조회 시험(anon-live, 행을 만들지 않음 — WEIZ_LIVE_INSERT 는 지운다). 기본에서는 돌리지 않는다
  *   --verbose      각 단계의 전체 출력을 화면에 찍는다(기본은 조용히: 통과 단계 한 줄, 실패 단계만 걸린 줄)
+ *   --no-retry     브라우저 시험이 실패해도 다시 돌리지 않는다(기본은 한 번 더 돌려 보고, 다시 돌려 통과하면 '통과(재시도)' · summary.json flaky 에 남긴다)
  *   --simulate-fail <단계>   그 단계를 일부러 실패시킨다(되돌림 · 표 · 종료 코드를 확인하는 하네스 자가 점검용)
+ *   --simulate-flaky <단계>  그 브라우저 단계의 첫 시도만 일부러 실패시킨다(다시 돌림 · '통과(재시도)' · flaky 기록 점검용)
  *   --only <단계,단계>       그 단계만 다시 돌린다(실패한 단계만 다시 볼 때). --with-e2e 와 함께 브라우저 단계를 고르면 끝에 일반 build 로 되돌림도 돈다
  *
  * 출력(조용한 방식): 단계마다 한 줄 → 끝에 단계별 표 한 장 → "전체 통과" 또는 "실패 N건" 한 줄. 하나라도 실패하면 종료 코드 1.
@@ -23,7 +25,7 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,8 +39,11 @@ const FAST = has('--fast');
 const E2E = has('--with-e2e');
 const LIVE = has('--with-live');
 const VERBOSE = has('--verbose');
+const RETRY = !has('--no-retry');
 const simIdx = argv.indexOf('--simulate-fail');
 const SIMULATE = simIdx >= 0 ? argv[simIdx + 1] : null;
+const flakyIdx = argv.indexOf('--simulate-flaky');
+let SIMULATE_FLAKY = flakyIdx >= 0 ? argv[flakyIdx + 1] : null;
 const onlyIdx = argv.indexOf('--only');
 const ONLY = onlyIdx >= 0 && argv[onlyIdx + 1] ? argv[onlyIdx + 1].split(',').map((x) => x.trim()) : null;
 const FORBIDDEN_PORT = 4321;
@@ -189,6 +194,10 @@ async function runStep(step, ports) {
   if (SIMULATE === step.name) {
     log.write('[--simulate-fail] 하네스 자가 점검을 위해 이 단계를 일부러 실패시킵니다.\n');
     cmd = [process.execPath, '-e', "console.error('✗ 의도한 실패(--simulate-fail)'); process.exit(1)"];
+  } else if (SIMULATE_FLAKY === step.name) {
+    SIMULATE_FLAKY = null; // 첫 시도만
+    log.write('[--simulate-flaky] 하네스 자가 점검을 위해 첫 시도만 일부러 실패시킵니다.\n');
+    cmd = [process.execPath, '-e', "console.error('✗ 의도한 첫 시도 실패(--simulate-flaky)'); process.exit(1)"];
   }
   let preview = null;
   if (step.preview && SIMULATE !== step.name) {
@@ -312,6 +321,10 @@ async function main() {
   }
   // --only: 고른 단계만(고르지 않은 앞 단계를 기다리지 않음). 가짜 글 빌드를 쓰는 단계가 있으면 되돌림(always)은 남긴다
   const steps = ONLY ? planned.filter((st) => ONLY.includes(st.name) || (st.always && planned.some((p) => ONLY.includes(p.name) && p.needs === 'build-fake'))) : planned;
+  if (SIMULATE_FLAKY && !steps.some((s) => s.name === SIMULATE_FLAKY && s.needs === 'build-fake')) {
+    console.error(`--simulate-flaky ${SIMULATE_FLAKY}: 브라우저 시험 단계만 고를 수 있습니다(--with-e2e).`);
+    process.exit(2);
+  }
   if (SIMULATE && !steps.some((s) => s.name === SIMULATE)) {
     console.error(`--simulate-fail ${SIMULATE}: 이 방식에 없는 단계입니다(${steps.map((s) => s.name).join(', ')}).`);
     process.exit(2);
@@ -332,13 +345,34 @@ async function main() {
       continue;
     }
     const t0 = Date.now();
-    const code = await runStep(step, ports);
+    let code = await runStep(step, ports);
+    /** @type {{ log: string, count: string, first: string } | null} */
+    let retried = null;
+    // 브라우저 시험(가짜 글 빌드를 쓰는 단계)은 기계가 바쁠 때 첫 페이지 열기가 30초를 넘는 등 흔들릴 수 있어 한 번 더 돌린다.
+    // 다시 돌려 통과해도 숨기지 않는다: 표에 '통과(재시도)', summary.json 에 flaky · 첫 시도 로그(<단계>.try1.log)를 남긴다.
+    if (code !== 0 && RETRY && step.needs === 'build-fake' && SIMULATE !== step.name && !interrupted) {
+      const first = path.join(LOG_DIR, `${step.name}.try1.log`);
+      await rename(path.join(LOG_DIR, `${step.name}.log`), first);
+      const firstText = await readFile(first, 'utf8').catch(() => '');
+      retried = { log: path.relative(ROOT, first).split(path.sep).join('/'), count: countOf(firstText), first: excerptOf(firstText, 3).join(' / ') };
+      console.log(`↻ ${step.name}  첫 시도 실패(${retried.count}) — 한 번 더 돌립니다  → ${retried.log}`);
+      code = await runStep(step, ports);
+    }
     const seconds = (Date.now() - t0) / 1000;
     const text = await readFile(path.join(LOG_DIR, `${step.name}.log`), 'utf8').catch(() => '');
     const count = countOf(text);
     const status = code === 0 ? 'pass' : 'fail';
-    results.push({ name: step.name, label: step.label, status, count, seconds: Number(seconds.toFixed(1)), log: rel, ...(SIMULATE === step.name ? { note: '--simulate-fail' } : {}) });
-    if (status === 'pass') console.log(`✓ ${step.name}  ${count ? `${count}  ` : ''}${fmtSec(seconds)}`);
+    results.push({
+      name: step.name,
+      label: step.label,
+      status,
+      count,
+      seconds: Number(seconds.toFixed(1)),
+      log: rel,
+      ...(SIMULATE === step.name ? { note: '--simulate-fail' } : {}),
+      ...(retried ? { retried, flaky: status === 'pass', note: status === 'pass' ? '다시 돌려 통과(흔들림)' : '두 번 모두 실패' } : {}),
+    });
+    if (status === 'pass') console.log(`✓ ${step.name}  ${count ? `${count}  ` : ''}${fmtSec(seconds)}${retried ? '  (다시 돌려 통과 — 흔들림)' : ''}`);
     else {
       console.log(`✗ ${step.name}  ${count ? `${count}  ` : ''}${fmtSec(seconds)}  → ${rel}`);
       if (!VERBOSE) for (const l of excerptOf(text)) console.log(`    ${l}`);
@@ -349,14 +383,15 @@ async function main() {
   const skipped = results.filter((r) => r.status === 'skip');
   const total = results.reduce((n, r) => n + r.seconds, 0);
   const head = ['단계', '결과', '건수', '시간'];
-  const rows = results.map((r) => [r.name, r.status === 'pass' ? '통과' : r.status === 'fail' ? '실패' : '건너뜀', r.count, r.status === 'skip' ? '-' : fmtSec(r.seconds)]);
+  const rows = results.map((r) => [r.name, r.status === 'pass' ? (r.flaky ? '통과(재시도)' : '통과') : r.status === 'fail' ? '실패' : '건너뜀', r.count, r.status === 'skip' ? '-' : fmtSec(r.seconds)]);
   const w = head.map((h, i) => Math.max(width(h), ...rows.map((r) => width(r[i]))));
   const line = (cells) => `| ${cells.map((c, i) => pad(c, w[i])).join(' | ')} |`;
   console.log(`\n${line(head)}\n|${w.map((n) => '-'.repeat(n + 2)).join('|')}|`);
   for (const r of rows) console.log(line(r));
   const ok = failed.length === 0 && skipped.length === 0 && !interrupted;
+  const flaky = results.filter((r) => r.flaky).map((r) => r.name);
   const verdict = ok
-    ? `전체 통과 (${results.length}단계, ${fmtSec(total)})`
+    ? `전체 통과 (${results.length}단계${flaky.length ? ` · 다시 돌려 통과 ${flaky.join(', ')}` : ''}, ${fmtSec(total)})`
     : `실패 ${failed.length}건${failed.length ? `: ${failed.map((r) => r.name).join(', ')}` : ''}${skipped.length ? ` · 건너뜀 ${skipped.length}` : ''}${interrupted ? ' · 중단됨' : ''} (${fmtSec(total)})`;
 
   const summary = {
@@ -364,8 +399,11 @@ async function main() {
     mode: MODE,
     live: LIVE,
     simulateFail: SIMULATE,
+    simulateFlaky: flakyIdx >= 0 ? argv[flakyIdx + 1] : null,
     only: ONLY,
+    retry: RETRY,
     ok,
+    flaky,
     verdict,
     commit,
     branch,
