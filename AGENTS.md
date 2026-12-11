@@ -74,16 +74,20 @@
 | `npm run lighthouse` | Lighthouse 모바일 5회 가운데 값(통합 메인·송도센터·글 페이지). 먼저 `node scripts/build-fake.mjs`. 결과 `reports/lighthouse/summary.md`. 빌드·verify 와 동시에 돌리지 않는다(docs/09 "측정 방법") |
 | `npm run placeholders` | 빌드 결과의 `[자리표시]`를 페이지별로 모아 `reports/placeholders.md`로 출력 |
 | `npm run check:ownership` | 현재 브랜치의 폴더 소유권 검사(CI와 같음) |
+| `npm run ci:local` | 이 컴퓨터에서 CI 와 같은 묶음: build → check(`--require-dist`) → 정적 점검 → 채점 자가 시험 → 단위 시험(자동 탐색) → verify → 디자인 점검. `-- --fast` 는 정적 검사 + 단위 시험만, `-- --with-e2e` 는 가짜 글 빌드 → 브라우저 시험 7종(한 번에 하나) → 일반 build 로 되돌림까지. 포트 4321 을 쓰지 않는다(`CI_LOCAL_PORT_BASE`, 기본 4460). 통과 단계는 한 줄만 찍고 전체 출력은 `reports/ci-local/<단계>.log`, 결과 요약(커밋 · 작업 폴더 깨끗함 · 단계별 건수 · 시간)은 `reports/ci-local/summary.json` (scripts/ci-local.mjs) |
+| `npm run check:staged` | 커밋 전 1~2초 검사: 스테이징된 파일의 UTF-8(BOM 없음) · 깨짐 문자(U+FFFD) · CSS rem · 비밀 키 꼴 · `node --check`. `-- --changed` 는 add 하지 않은 수정 파일까지. git 훅은 설치하지 않는다(scripts/pre-commit-check.mjs) |
+| `npm run test:unit` | 단위 시험 자동 탐색 실행(CI 와 같은 목록 — `node scripts/check/unit-tests.mjs` 로 목록 · 뺀 파일 확인) |
 | `node scripts/build-fake.mjs` | 시험 전용 가짜 Supabase([가짜] 글)로 빌드 — 정적 글 페이지가 생긴다. 그 뒤 `node --test src/components/posts/tests/posts.e2e.mjs`, `node --test src/components/center/tests/fake-data.test.mjs`. 실제 DB 에 닿지 않는다. 끝나면 `npm run build` 로 다시 빌드 |
 
 - 처음 한 번: `npm ci` → `npx playwright install chromium`.
 - 순서: `npm run build` → `npm run check` → `npm run verify`.
+- **올리기(push) 전에 `npm run ci:local -- --fast`, PR 전에 `npm run ci:local`(화면을 건드렸으면 `npm run ci:local -- --with-e2e`).** GitHub 자동 검사가 멈춘 동안 이것이 마지막 관문이다. PR 설명에 `reports/ci-local/summary.json` 의 `verdict` · `commit` · `clean` 을 적는다.
 - 새 경로나 주요 섹션을 만들면 `verify/routes.json`에 추가한다.
 - 규칙을 바꾸거나 늘릴 때는 `scripts/check/selftest.mjs`에 통과·실패 예시를 함께 넣는다.
 
 ## 6. 완료 전 셀프 체크
 
-- [ ] `npm run build`, `npm run check`, `npm run verify` 통과
+- [ ] `npm run build`, `npm run check`, `npm run verify` 통과 (한 번에: `npm run ci:local`, 화면을 건드렸으면 `-- --with-e2e`)
 - [ ] 키보드 Tab으로 모든 조작 가능
 - [ ] 지어낸 문구·숫자·본사 실적 없음
 - [ ] 시안(`design/reference`)과 섹션 순서·수치 대조
