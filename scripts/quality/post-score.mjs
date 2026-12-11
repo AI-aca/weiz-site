@@ -7,7 +7,7 @@
  *     output  : 생성 결과 { type, center_id, category, title, summary, body, images:[{alt}], consent_confirmed }
  *               (posts 표 칸과 같은 이름, src/lib/posts.ts)
  *     ai      : AI 채점(판단) { R5, R6, R7, R8, S6, S7 } 각 { ok: boolean, evidence: string } — 없으면 그 칸 '미채점'
- *     context : { allow: [입력 밖이어도 되는 글자], allowPhones: [센터 대표 전화] }
+ *     context : { allow: [입력 밖이어도 되는 글자], allowPhones: [센터 대표 전화], shown: 일정 상자 · 반 목록 표가 보여 주는 값(빠짐으로 세지 않음) }
  */
 import { categoriesOf, needsConsent, scopeAllowed } from '../../src/lib/posts.ts';
 import { emailPattern, rrnPattern } from '../../src/lib/privacy-patterns.ts';
@@ -15,6 +15,9 @@ import { rules } from '../check/rules.mjs';
 import { ITEM_MIN_RATIO, PASS_TOTAL, SHEET_B } from './config.mjs';
 import { compareFacts, extractFacts } from './facts.mjs';
 import { hqResultClaims, secretFindings } from './static-probe.mjs';
+
+/** 학생 호칭(F4 — 동의 없는 학생 이름). src/lib/ai-guard.ts 의 STUDENT_TITLES 와 같은 목록 */
+const STUDENT_SUFFIXES = ['학생', '군', '양', '어린이', '원생', '수강생', '학우', '제자'];
 
 const round1 = (n) => Math.round(n * 10) / 10;
 const chars = (s) => s.replace(/\s/g, '').length;
@@ -100,7 +103,8 @@ export function complianceRules(output, context = {}) {
   for (const p of facts.phones) if (!allowPhones.has(p.key)) privacy.push(`전화번호 ${p.text}`);
   for (const m of text.matchAll(emailPattern())) privacy.push(`이메일 ${m[0]}`);
   for (const m of text.matchAll(rrnPattern())) privacy.push(`주민번호 형식 ${m[0].slice(0, 7)}…`);
-  const students = facts.names.filter((n) => /(학생|군|양)$/.test(n.text)).map((n) => n.text);
+  // 학생 호칭(학생 · 군 · 양 · 어린이)이 붙은 확실 이름("김가짜 학생" · "김가짜(학생)" · "김가짜 학생입니다")
+  const students = facts.names.filter((n) => STUDENT_SUFFIXES.includes(n.suffix)).map((n) => n.text);
   if (students.length && !(needsConsent(output.category) && output.consent_confirmed === true)) {
     instant.push({ id: 'F4', reason: `동의 확인 없이 학생 이름 공개: ${students.join(', ')}` });
     privacy.push(`학생 이름 ${students.join(', ')}`);
@@ -133,7 +137,7 @@ export function complianceRules(output, context = {}) {
 export function scorePost({ input, output, ai = {}, context = {} }) {
   const body = output.body ?? '';
   const generated = [output.title, output.summary, body, ...(output.images ?? []).map((i) => i.alt)].filter(Boolean).join('\n');
-  const cmp = compareFacts(input, generated, { allow: [...(context.allow ?? []), ...(context.allowPhones ?? [])] });
+  const cmp = compareFacts(input, generated, { allow: [...(context.allow ?? []), ...(context.allowPhones ?? [])], shown: context.shown });
   const instant = [];
   const items = {};
 
