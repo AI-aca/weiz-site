@@ -599,7 +599,68 @@ else {
   for (const f of realCopy) console.error(`✗ [shared-copy] ${f.file}: ${f.message}`);
 }
 
-const total = cases.length + ownershipTotal + budgetTotal + privTotal + copyTotal;
+// ── 인코딩(encoding.mjs: utf8-no-bom · no-replacement-char) · 커밋 전 검사(pre-commit-check.mjs) · 단위 시험 탐색(unit-tests.mjs) ──
+// 고정 표본은 바이트로 만든다. 깨짐 문자 · 가짜 비밀 키는 이 파일 자체가 걸리지 않게 실행 중에 조립한다.
+const { checkEncoding, isEncodingTarget } = await import('./encoding.mjs');
+const { checkStagedFile } = await import('../pre-commit-check.mjs');
+const { excludeReason } = await import('./unit-tests.mjs');
+const FFFD = String.fromCharCode(0xfffd);
+const utf8 = (s) => new Uint8Array(Buffer.from(s, 'utf8'));
+const BOM = [0xef, 0xbb, 0xbf];
+const FAKE_SB_SECRET = ['sb', 'secret', 'abcdefghij0123456789'].join('_');
+const FAKE_GOOGLE = 'AI' + 'za' + 'B'.repeat(35);
+const FAKE_SBP = 'sb' + 'p_' + 'a1'.repeat(20);
+/** @type {{ name: string, rule: string, fn: () => { rule: string, line: number }[], expect: [string, number][] }[]} */
+const byteCases = [
+  { name: '한글 UTF-8(BOM 없음)은 통과', rule: 'utf8-no-bom', fn: () => checkEncoding('src/a.ts', utf8('// 한글 주석\nexport const a = "가";\n')), expect: [] },
+  { name: '맨 앞 BOM 은 실패(1행)', rule: 'utf8-no-bom', fn: () => checkEncoding('src/a.ts', new Uint8Array([...BOM, ...utf8('export const a = 1;\n')])), expect: [['utf8-no-bom', 1]] },
+  { name: 'CP949 바이트(한글)는 실패(그 줄 번호)', rule: 'utf8-no-bom', fn: () => checkEncoding('docs/a.md', new Uint8Array([...utf8('# 제목\n\n'), 0xc7, 0xd1, 0xb1, 0xdb, 0x0a])), expect: [['utf8-no-bom', 3]] },
+  { name: '본문 가운데 BOM 꼴 글자(U+FEFF)는 이 규칙 밖(맨 앞만 봄)', rule: 'utf8-no-bom', fn: () => checkEncoding('src/a.ts', utf8('const z = "\uFEFF";\n')), expect: [] },
+  { name: '깨짐 문자 U+FFFD 는 실패(그 줄 번호)', rule: 'no-replacement-char', fn: () => checkEncoding('src/a.astro', utf8(`<p>안내</p>\n<p>학${FFFD}원</p>\n`)), expect: [['no-replacement-char', 2]] },
+  { name: '\\uFFFD 이스케이프 글자는 통과', rule: 'no-replacement-char', fn: () => checkEncoding('src/a.ts', utf8('const r = /\\uFFFD/;\n')), expect: [] },
+  { name: 'BOM 과 깨짐 문자가 함께 있으면 둘 다', rule: 'no-replacement-char', fn: () => checkEncoding('src/a.ts', new Uint8Array([...BOM, ...utf8(`x${FFFD}\n`)])), expect: [['utf8-no-bom', 1], ['no-replacement-char', 1]] },
+  // 대상 범위: 다섯 폴더의 글자 파일만(바이너리 · 범위 밖은 보지 않음)
+  { name: '대상: src · public · supabase · scripts · docs 글자 파일', rule: 'utf8-no-bom', fn: () => ['src/a.astro', 'public/robots.txt', 'supabase/x.sql', 'scripts/a.mjs', 'docs/a.md'].filter((f) => !isEncodingTarget(f)).map((f) => ({ rule: f, line: 0 })), expect: [] },
+  { name: '대상 밖: 그림 · 글꼴 · dist · node_modules 바깥 경로', rule: 'utf8-no-bom', fn: () => ['public/img/a.webp', 'public/fonts/a.woff2', 'dist/index.html', 'design/a.md', 'srcx/a.ts'].filter((f) => isEncodingTarget(f)).map((f) => ({ rule: f, line: 0 })), expect: [] },
+  // 커밋 전 검사(check:staged): 바이트 검사 + rem + 비밀 키 꼴
+  { name: '[staged] 정상 CSS · astro 는 통과', rule: 'check-staged', fn: () => [...checkStagedFile('src/styles/a.css', utf8('.a { margin: 24px; letter-spacing: 0.2em; }\n')), ...checkStagedFile('src/components/hub/A.astro', utf8('<p style="margin: 8px">1rem 이라는 글자</p>\n<style>.a { gap: 12px; }</style>\n'))], expect: [] },
+  { name: '[staged] .css 의 rem 은 실패', rule: 'check-staged', fn: () => checkStagedFile('src/styles/a.css', utf8('.a {\n  margin: 1.5rem;\n}\n')), expect: [['no-rem', 2]] },
+  { name: '[staged] .astro <style> · style 속성의 rem 은 실패, 주석 안은 통과', rule: 'check-staged', fn: () => checkStagedFile('src/components/hub/A.astro', utf8('<p style="padding: .5rem">x</p>\n<style>\n/* 2rem 은 옛 값 */\n.a { gap: 2rem; }\n</style>\n')), expect: [['no-rem', 1], ['no-rem', 4]] },
+  { name: '[staged] 비밀 키 꼴(Supabase 비밀 키 · Google API 키 · Supabase 개인 토큰)은 실패', rule: 'check-staged', fn: () => checkStagedFile('src/lib/a.ts', utf8(`const a = "${FAKE_SB_SECRET}";\nconst b = "${FAKE_GOOGLE}";\nconst c = "${FAKE_SBP}";\n`)), expect: [['no-secret', 1], ['no-secret', 2], ['no-secret', 3]] },
+  { name: '[staged] 공개 키 이름 · 짧은 비슷한 글자는 통과', rule: 'check-staged', fn: () => checkStagedFile('src/lib/a.ts', utf8('const k = import.meta.env.PUBLIC_SUPABASE_ANON_KEY;\nconst n = "AIza-short";\n')), expect: [] },
+  { name: '[staged] BOM 이 있는 파일은 실패', rule: 'check-staged', fn: () => checkStagedFile('scripts/a.mjs', new Uint8Array([...BOM, ...utf8('export {};\n')])), expect: [['utf8-no-bom', 1]] },
+  { name: '[staged] 같이 둔 남의 파일(public/admin/vendor) · 바이너리는 보지 않음', rule: 'check-staged', fn: () => [...checkStagedFile('public/admin/vendor/x/a.js', new Uint8Array([...BOM, 0x31])), ...checkStagedFile('public/img/a.webp', new Uint8Array([0xff, 0xfe]))], expect: [] },
+];
+let byteTotal = 0;
+for (const c of byteCases) {
+  byteTotal += 1;
+  const got = c.fn().map((f) => [f.rule, f.line]);
+  if (JSON.stringify(got) === JSON.stringify(c.expect)) console.log(`✓ [${c.rule}] ${c.name}`);
+  else {
+    failed += 1;
+    console.error(`✗ [${c.rule}] ${c.name}: 기대 ${JSON.stringify(c.expect)}, 결과 ${JSON.stringify(got)}`);
+  }
+}
+const unitCases = [
+  { file: 'src/lib/__tests__/josa.test.ts', text: "import { test } from 'node:test';", expect: null },
+  { file: 'supabase/functions/ai-write/handler.test.mjs', text: '', expect: null },
+  { file: 'src/components/center/tests/fake-data.test.mjs', text: "import { chromium } from 'playwright';", expect: '브라우저 시험' },
+  { file: 'src/components/hub/tests/hub.e2e.mjs', text: '', expect: '브라우저 시험' },
+  { file: 'src/components/forms/tests/anon-live.test.ts', text: '', expect: '운영 DB' },
+  { file: 'scripts/quality/tests/score.test.mjs', text: '', expect: '품질 채점' },
+];
+for (const c of unitCases) {
+  byteTotal += 1;
+  const got = excludeReason(c.file, c.text);
+  const ok = c.expect === null ? got === null : typeof got === 'string' && got.includes(c.expect);
+  if (ok) console.log(`✓ [unit-tests] ${c.file} → ${got ?? '단위 시험에 넣음'}`);
+  else {
+    failed += 1;
+    console.error(`✗ [unit-tests] ${c.file}: 기대 ${c.expect ?? '넣음'}, 결과 ${got ?? '넣음'}`);
+  }
+}
+
+const total = cases.length + ownershipTotal + budgetTotal + privTotal + copyTotal + byteTotal;
 if (failed) {
   console.error(`\n자가 시험 실패 ${failed}/${total}`);
   process.exit(1);
