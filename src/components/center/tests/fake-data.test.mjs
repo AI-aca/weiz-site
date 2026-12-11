@@ -54,7 +54,8 @@ const HIDDEN_MASKED = FAKE_RESULT_ENTRIES.filter((r) => !r.is_visible).map((r) =
 
 async function board(page) {
   return page.locator('#results .cres__cell').evaluateAll((cells) =>
-    cells.map((c) => [c.querySelector('dt')?.textContent?.trim(), c.querySelector('dd')?.textContent?.replace(/\s+/g, '')]),
+    // 구분 이름은 긴 이름으로 본다(1024px 미만 화면은 짧은 이름 .cres__ks 를 보인다)
+    cells.map((c) => [(c.querySelector('.cres__kl') ?? c.querySelector('dt'))?.textContent?.trim(), c.querySelector('.cres__fig')?.textContent?.replace(/\s+/g, '')]),
   );
 }
 
@@ -360,7 +361,7 @@ for (const c of OTHER_CENTERS) {
     const data = DATA;
     for (const width of [360, 1440]) {
       const { page, errors, context, restUrls } = await open(`/${c.id}/`, width, { data });
-      assert.equal(await page.title(), `${c.name} 수학·과학 학원 | WEIZ`);
+      assert.equal(await page.title(), `${c.name} 수학·과학 학원 | WEIZMANN`);
       assert.match(await page.locator('h1').textContent(), new RegExp(`${c.name}$`));
       assert.equal(await page.locator('#reserve input[name="center_id"]').inputValue(), c.id, '예약 양식이 이 센터로 접수되어야 함');
       if (width < 1024) {
@@ -406,7 +407,7 @@ for (const c of OTHER_CENTERS) {
 test('산본 센터 이야기 목록: 0건 "준비 중입니다" → 조회로 글이 생기면 대체 주소 카드, 분류 거르기', async () => {
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/sanbon/stories/', width);
-    assert.equal(await page.title(), '센터 이야기 | 산본센터 | WEIZ');
+    assert.equal(await page.title(), '센터 이야기 | 산본센터 | WEIZMANN');
     assert.equal(await page.locator('[data-category=""]').getAttribute('aria-current'), 'true', '처음엔 "전체"');
     assert.equal(await page.locator('[data-status]').textContent(), EMPTY);
     assert.equal(await page.locator('[data-status]').isVisible(), true);

@@ -8,6 +8,9 @@
  */
 import {
   CATEGORY_INFO,
+  boardFitStyle,
+  countEm,
+  formatCount,
   RESULTS_PREPARING,
   entryMarks,
   groupEntries,
@@ -121,7 +124,9 @@ export function renderResults(v: ResultsView): string {
   const totals = groups
     .map((c) => {
       const name = c.short === c.label ? esc(c.label) : `<span class="res-tot__kl">${esc(c.label)}</span><span class="res-tot__ks">${esc(c.short)}</span>`;
-      return `<div><dt>${name}</dt><dd><span class="res-tot__v">${c.count}</span><span class="res-tot__u">${c.unit}</span></dd></div>`;
+      // 보이는 숫자 · 단위는 aria-hidden, 화면 읽기 도구는 sr-only 끝값 한 번. --num-em 은 칸 폭에 맞춰 줄이는 CSS(ResultsPage.astro)가 쓴다.
+      const text = formatCount(c.count);
+      return `<div><dt>${name}</dt><dd><span class="res-tot__fig" aria-hidden="true" style="--num-em: ${countEm(text)}"><span class="res-tot__v">${text}</span><span class="res-tot__u">${c.unit}</span></span><span class="sr-only">${text}${c.unit}</span></dd></div>`;
     })
     .join('');
   const legend = groupsHaveMarks(groups)
@@ -131,7 +136,7 @@ export function renderResults(v: ResultsView): string {
     groups.length > 1
       ? `<nav class="res-jump" aria-label="구분 바로가기"><ul>${groups.map((c) => `<li><a href="#res-${c.code}">${esc(CATEGORY_INFO[c.code].short)}</a></li>`).join('')}</ul></nav>`
       : '';
-  return `<div class="res-top">${bar}<h2 class="sr-only">${esc(`${current.long} 구분별 합계`)}</h2><dl class="res-tot" data-res-totals>${totals}</dl></div>${legend}${jump}${groups.map(category).join('')}`;
+  return `<div class="res-top">${bar}<h2 class="sr-only">${esc(`${current.long} 구분별 합계`)}</h2><dl class="res-tot" data-res-totals style="${boardFitStyle(groups.map((c) => c.count))}">${totals}</dl></div>${legend}${jump}${groups.map(category).join('')}`;
 }
 
 /** 자료가 같은지 비교할 열쇠(줄 순서와 무관) */

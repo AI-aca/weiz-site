@@ -1,0 +1,17 @@
+This directory redistributes unmodified third-party files.
+
+MediaPipe Tasks Vision (npm @mediapipe/tasks-vision 1.2.3)
+  Files: vision_bundle.mjs, vision_wasm_internal.js, vision_wasm_internal.wasm
+  Copyright The MediaPipe Authors.
+  Licensed under the Apache License, Version 2.0 (see LICENSE in this directory).
+  Source: https://github.com/google-ai-edge/mediapipe (tag v1.2.3)
+
+BlazeFace (full-range) face detection model
+  File: blaze_face_full_range.tflite
+  Provided by Google AI Edge (MediaPipe).
+  Licensed under the Apache License, Version 2.0 (see LICENSE in this directory).
+  Source: https://ai.google.dev/edge/mediapipe/solutions/vision/face_detector
+  Model card: https://huggingface.co/litert-community/MediaPipe-FaceDetector-BlazeFace-Full-Range
+
+The upstream repository has no NOTICE file at tag v1.2.3; this file was written
+by this site to record attribution. No file listed above has been modified.

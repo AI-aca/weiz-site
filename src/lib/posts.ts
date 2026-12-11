@@ -21,8 +21,11 @@ export const POST_TYPE_LABEL: Record<PostType, string> = {
   admission: '입시정보',
 };
 
-/** 센터 이야기 분류(관리자가 고름). */
-export const STORY_CATEGORIES: readonly string[] = ['내신분석', '내신 우수자', '수업 모습', '행사'];
+/**
+ * 센터 이야기 분류(관리자가 고름). 틀 글(수업 살펴보기 · 우수 학습노트)은 틀의 분류 이름(post-template.ts categoryLabel)이 자동으로 들어간다.
+ * '수업 모습'은 '수업 살펴보기'로 합쳤다(글 자동화 8단계 계획서 Nb3Vx8Qm2Tc6Lr9 1-C, 2026-12-09 — 그때 운영 DB 글 0건이라 옮길 값 없음).
+ */
+export const STORY_CATEGORIES: readonly string[] = ['내신분석', '내신 우수자', '수업 살펴보기', '학습노트', '행사'];
 
 /** 입시정보 분류 — 기본값. 원장님 확정 전(docs/14). */
 export const ADMISSION_CATEGORIES: readonly string[] = ['영재학교', '과학고', '영재교육원', '일반'];

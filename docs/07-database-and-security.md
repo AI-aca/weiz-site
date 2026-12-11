@@ -47,7 +47,7 @@ AI 글쓰기 기록 · 상한(7단계, **운영 DB 2026-12-08 적용**): `supaba
 | `id` | 주소용 짧은 번호(자동 증가, 직접 넣을 수 없음) → `/songdo/stories/{id}/` |
 | `type` | `notice`(공지사항) / `story`(센터 이야기) / `admission`(입시정보) |
 | `center_id` | 센터 id 또는 null(통합). **admission 은 통합만, story 는 센터만, notice 는 둘 다**(DB 제약 `posts_scope_check`) |
-| `category` | 분류. 목록은 코드 한 곳(`src/lib/posts.ts`)에서 관리(DB 는 값을 묶지 않음). 센터 이야기: 내신분석 · 내신 우수자 · 수업 모습 · 행사. 입시정보 기본값: 영재학교 · 과학고 · 영재교육원 · 일반(원장님 확정 전) |
+| `category` | 분류. 목록은 코드 한 곳(`src/lib/posts.ts`)에서 관리(DB 는 값을 묶지 않음). 센터 이야기: 내신분석 · 내신 우수자 · 수업 살펴보기 · 학습노트 · 행사(옛 "수업 모습"은 "수업 살펴보기"로 합침, 2026-12-09). 입시정보 기본값: 영재학교 · 과학고 · 영재교육원 · 일반(원장님 확정 전) |
 | `title` | 제목(1~200자) |
 | `summary` | 요약(목록·검색 설명). 비면 본문 앞부분 |
 | `body` | 본문 — 제한된 마크다운(docs/05 "하위 페이지 공통", 아래 "본문 표"). HTML 은 글자로 보인다 |
@@ -90,7 +90,8 @@ AI 글쓰기 기록 · 상한(7단계, **운영 DB 2026-12-08 적용**): `supaba
 | 틀 | 영역 | 자료 모양 | 화면 |
 |---|---|---|---|
 | `class_open` 학급개설안내 | 공지사항 | `{ classes: [반, …] }` (아래) | 본문 → "개설 반" 반 정보 표 → 진단 테스트 예약 상자. 분류 자리에 "학급 안내" |
-| `general_notice` 일반 공지 · `admission_story` 입시정보 · `class_look` 수업 살펴보기 · `study_note` 우수 학습노트 | 공지 / 센터 이야기 | 없음(`template_data` 는 null) | 지금 글 모양(본문만) |
+| `general_notice` 일반 공지 · `class_look` 수업 살펴보기 · `study_note` 우수 학습노트(글 자동화 8단계 W1) | 공지 / 센터 이야기 | 요점 상자 자료(`GeneralNoticeData` · `ClassLookData` · `StudyNoteData`, `post-template.ts`). 일반 공지는 **모든 칸이 선택**(알림 종류 포함 — "핵심만 넣어도"), 수업 살펴보기는 "어떤 수업" 한 줄, 학습노트는 "좋은 점" 한 줄만 필수. 저장 값은 `factsSaveData`(아는 칸만, 넣은 값이 없으면 null). 더 전할 말(AI 메모)은 `template_data` 에 두지 않는다(방문자가 읽는 칸) | 요점 상자(값이 빈 줄은 뺌, 알림 종류만 있으면 상자 없이 배지 한 줄) → 본문 → 목록 → 예약 상자(수업 · 학습노트, 사진이 있으면 사진 뒤). 자료가 틀리면 본문만 |
+| `admission_story` 입시정보 | 센터 이야기 | 없음 — **닫힌 틀**(원장님이 통합 입시정보로 씀, 계획서 안 A) | 고를 수 없음 |
 | `newsletter` 소식지 | 공지사항 | 아래 "소식지 자료 모양"(4단계-가·나, 2026-12-07). 입력은 글 만들기 화면(4단계-다, 등록부 `data: 'newsletter'`, docs/08) | 본문 → 한눈에 → 달력 · 범례 \| 주차별 일정 → 소식 카드(시안 nl-b). 분류 자리에 "소식지" |
 | `event_notice` 설명회·간담회 · `result_news` 실적 소식 | 공지 / 센터 이야기 | **아직 정하지 않음**(뒤 단계, 원장님 답 대기). 관리자 화면에서 고를 수 없다 | 지금 글 모양(본문만) |
 
@@ -176,7 +177,7 @@ supabase.from('posts').select('id,category,title,cover_url,published_at')
   .order('pinned', { ascending: false }).order('published_at', { ascending: false }).limit(6);
 
 // 외부 도구가 센터 관리자 권한으로 임시저장 글 하나 넣기(공개는 원장님만 — status: 'published' 로 넣으면 거절)
-supabase.from('posts').insert({ type: 'story', center_id: 'songdo', category: '수업 모습', title: '…', body: '…' });
+supabase.from('posts').insert({ type: 'story', center_id: 'songdo', category: '수업 살펴보기', title: '…', body: '…' });
 // 확인 요청
 supabase.from('posts').update({ status: 'pending' }).eq('id', 123);
 ```
@@ -311,7 +312,7 @@ supabase.from('posts').update({ status: 'pending' }).eq('id', 123);
 
 ### 합계 보기 `result_entry_totals`(security_invoker)
 
-칸 `scope, category, school_year, year_before, n`. 공개 줄만 센다. `scope = 'all'` 은 통합(한 줄 한 번 — 여러 센터에 보이는 줄도 1), 센터 id 는 그 센터가 `center_ids` 에 든 공개 줄 수(송도 페이지에 3개 센터 합산을 보일지는 자료를 넣을 때 `center_ids` 로 정한다). 다섯 구분을 모두 내고, 통합 메인 숫자판이 영재학교 · 과학고 두 칸만 고르는 것은 화면 몫이다. 0 인 묶음은 줄이 없다. 묶음 보기라 쓰기는 55000 으로 막힌다.
+칸 `scope, category, school_year, year_before, n`. 공개 줄만 센다. `scope = 'all'` 은 통합(한 줄 한 번 — 여러 센터에 보이는 줄도 1), 센터 id 는 그 센터가 `center_ids` 에 든 공개 줄 수(송도 페이지에 3개 센터 합산을 보일지는 자료를 넣을 때 `center_ids` 로 정한다). 다섯 구분을 모두 내고, 통합 메인 숫자판은 다섯 구분 가운데 0 인 구분을 빼고 보인다(소유자 요청 2026-12-11, 화면 몫). 0 인 묶음은 줄이 없다. 묶음 보기라 쓰기는 55000 으로 막힌다.
 
 ```ts
 // 통합 역대 누적(구분별)

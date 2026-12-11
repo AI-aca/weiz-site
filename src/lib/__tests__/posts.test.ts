@@ -59,7 +59,8 @@ test('번호·범위·동의 규칙', () => {
   assert.ok(!scopeAllowed('story', null));
   assert.ok(scopeAllowed('notice', null) && scopeAllowed('notice', 'songdo'));
   assert.ok(needsConsent('내신 우수자'));
-  assert.ok(!needsConsent('수업 모습'));
+  assert.ok(!needsConsent('수업 살펴보기'));
+  assert.ok(!needsConsent('학습노트'));
   assert.ok(!needsConsent(null));
 });
 
@@ -96,7 +97,7 @@ test('설명·제목·날짜', () => {
   assert.equal(postDescription({ summary: null, body: '## 소제목\n- **굵게** [링크](https://a.test)\n![사진](https://a.test/p.webp)' }), '소제목 굵게 링크');
   assert.equal(postDescription({ summary: null, body: '가'.repeat(200) }, 10), `${'가'.repeat(9)}…`);
   assert.equal(postDocTitle('글', '송도센터'), '글 | 송도센터');
-  assert.equal(postDocTitle('글', null), '글 | WEIZ');
+  assert.equal(postDocTitle('글', null), '글 | WEIZMANN');
   assert.equal(formatPostDate('2026-11-29T16:00:00Z'), '2026.11.30');
   assert.equal(formatPostDate('잘못'), '');
   assert.equal(plainText('[이미지 1]\n본문'), '본문');
@@ -269,7 +270,9 @@ test('틀 등록부: 8종 · 영역 짝이 DB 제약(posts_template_type_check)�
   assert.deepEqual(TEMPLATE_CODES.filter((c) => TEMPLATES[c].type === 'notice').sort(), [...(notice ?? [])].sort());
   assert.deepEqual(TEMPLATE_CODES.filter((c) => TEMPLATES[c].type === 'story').sort(), [...(story ?? [])].sort());
   assert.deepEqual(templatesFor('notice').map((t) => t.code), ['newsletter', 'class_open', 'event_notice', 'general_notice']);
-  assert.deepEqual(templatesFor('story').map((t) => t.code), ['admission_story', 'class_look', 'study_note']);
+  // 8단계: 입시정보 틀은 안 A 로 닫음(TEMPLATE_SWITCHES.admissionStoryOpen) — 센터 이야기에서 고를 수 있는 틀은 수업 살펴보기 · 우수 학습노트
+  assert.deepEqual(templatesFor('story').map((t) => t.code), ['class_look', 'study_note']);
+  assert.equal(TEMPLATES.admission_story.data, 'closed');
   assert.deepEqual(templatesFor('admission'), []);
   assert.equal(TEMPLATES.result_news.data, 'pending');
   // 5단계: 설명회·간담회 틀이 열렸다(입력 화면 src/lib/admin/screens/write.ts, 일정 검증 src/lib/admin/post-event-input.ts)
@@ -295,6 +298,11 @@ test('학급개설안내 검증: 맞는 자료 · 시간 17:30 형식 · 학년 
   };
   assert.deepEqual(lines({ classes: [{ ...CLASS, start_time: '5:30' }] }), ['1번째 반 · 시작 시간: "5:30" — 17:30 형식(24시간)으로 씁니다.']);
   assert.match(lines({ classes: [{ ...CLASS, start_time: '5시 반' }] })[0], /시작 시간/);
+  // 한 줄 칸은 단독 CR(\r)도 줄바꿈(요점 상자 틀과 같은 /[\r\n]/, W1 다듬기)
+  assert.deepEqual(lines({ classes: [{ ...CLASS, name: '[가짜] 반\rA' }] }), ['1번째 반 · 반 이름: 줄바꿈 없이 한 줄로 씁니다.']);
+  assert.deepEqual(lines({ classes: [{ ...CLASS, desc: '[가짜] 설명\r둘째' }] }), ['1번째 반 · 한 줄 설명: 줄바꿈 없이 한 줄로 씁니다.']);
+  const { validateEventNotice } = await import('../post-template.ts');
+  assert.equal(validateEventNotice({ topics: ['[가짜] 다룰 내용\r둘째 줄'] }).ok, false, '설명회 다루는 내용도 단독 CR 은 줄바꿈');
   assert.match(lines({ classes: [{ ...CLASS, end_time: '24:00' }] })[0], /끝 시간/);
   assert.match(lines({ classes: [{ ...CLASS, end_time: '15:00' }] })[0], /시작 시간보다 늦어야/);
   assert.match(lines({ classes: [{ ...CLASS, grade: '5학년' }] })[0], /대상 학년: "5학년"/);
@@ -777,7 +785,7 @@ test('개강일 연도: 글의 공개 연도와 다르거나 공개 전(미리�
 
 test('준비 중 틀 판정(templateReady · templateBlockText): 실적 소식만 준비 중(설명회·간담회는 5단계에서 열림), 틀 없는 글 · 소식지는 쓸 수 있음, 모르는 값은 막음', async () => {
   const { TEMPLATE_CODES, templateReady, templateBlockText, templatesFor } = await import('../post-template.ts');
-  assert.deepEqual(TEMPLATE_CODES.filter((c) => !templateReady(c)), ['result_news']);
+  assert.deepEqual(TEMPLATE_CODES.filter((c) => !templateReady(c)), ['result_news', 'admission_story']);
   assert.equal(templateReady(null), true);
   assert.equal(templateReady(undefined), true);
   assert.equal(templateReady('newsletter'), true);
@@ -917,4 +925,368 @@ test('일정 상자 글자(글 전용 작은 글꼴, 채점 stage5 재작업 0):
   assert.ok(g.medium.includes('[가짜] 세미나실') && g.medium.includes('간담회'));
   assert.ok(g.bold.includes('2027년 5월 15일(토) 10:30–12:00'));
   assert.ok(!/20명|정원/.test(all));
+});
+
+// ── 글 자동화 8단계: 요점 상자 틀(일반 공지 · 수업 살펴보기 · 우수 학습노트) · 입시정보 닫기 · 분류 ──────────
+
+const NOTICE = {
+  kind: '휴원',
+  start_date: '2027-06-07',
+  end_date: '2027-06-09',
+  start_time: '09:00',
+  end_time: '18:00',
+  target: '[가짜] 전체 반',
+  place: '[가짜] 송도센터 <본관> & 별관',
+  todos: ['[가짜] 할 일 하나', '[가짜] "할 일" 둘'],
+};
+const LOOK = { lesson: '[가짜] 도형의 넓이를 직접 재 본 수업', subject: '수학', grade: '초5~초6', activities: ['[가짜] 한 일 하나', '[가짜] 한 일 둘'] };
+const NOTE = { strength: '[가짜] 개념마다 색을 나눠 한눈에 보입니다', subject: '과학', unit: '[가짜] 물질의 상태 변화', practice: ['[가짜] 따라 하기'] };
+const IMG = { url: 'https://example.com/fake-1.png', alt: '[가짜] 가린 사진', width: 800, height: 600 };
+const IMGS = [IMG, { ...IMG, url: 'https://example.com/fake-2.png', alt: '' }, { ...IMG, url: 'https://example.com/fake-3.png', alt: '[가짜] <셋> & "넷"' }];
+
+/**
+ * 시험용 작은 DOM(document.createElement · createTextNode · setAttribute · className · textContent · append 만) — 직렬화는 브라우저 innerHTML 과 같은 규칙
+ * (글자 & < > 이스케이프, 속성 & < > " ' 이스케이프, img 처럼 빈 요소는 닫는 태그 없음). 실제 브라우저 비교는 posts.e2e.mjs 세 그리기 길 시험.
+ */
+type FakeNode = { tag: string; attrs: [string, string][]; kids: FakeNode[]; text?: string };
+const VOID = new Set(['img', 'br']);
+function fakeDoc() {
+  const mk = (tag: string): FakeNode & Record<string, unknown> => {
+    const node: FakeNode & Record<string, unknown> = { tag, attrs: [], kids: [] };
+    node.setAttribute = (k: string, v: string) => {
+      const i = node.attrs.findIndex(([x]) => x === k);
+      if (i >= 0) node.attrs[i] = [k, v];
+      else node.attrs.push([k, v]);
+    };
+    node.append = (...c: FakeNode[]) => node.kids.push(...c);
+    node.appendChild = (c: FakeNode) => (node.kids.push(c), c);
+    Object.defineProperty(node, 'textContent', { set: (v: string) => (node.kids = [{ tag: '#text', attrs: [], kids: [], text: v }]) });
+    Object.defineProperty(node, 'className', { set: (v: string) => (node.setAttribute as (k: string, v: string) => void)('class', v) });
+    for (const k of ['src', 'alt', 'loading', 'decoding']) {
+      Object.defineProperty(node, k, { set: (v: string) => (node.setAttribute as (k: string, v: string) => void)(k, v) });
+    }
+    for (const k of ['width', 'height']) {
+      Object.defineProperty(node, k, { set: (v: number) => (node.setAttribute as (k: string, v: string) => void)(k, String(v)) });
+    }
+    return node;
+  };
+  return { createElement: mk, createTextNode: (text: string) => ({ tag: '#text', attrs: [], kids: [], text }) } as unknown as Document;
+}
+const esc = (s: string, attr = false) => s.replace(attr ? /[&<>"']/g : /[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+function serialize(n: FakeNode): string {
+  if (n.tag === '#text') return esc(n.text ?? '');
+  const open = `<${n.tag}${n.attrs.map(([k, v]) => ` ${k}="${esc(v, true)}"`).join('')}>`;
+  return VOID.has(n.tag) ? open : `${open}${n.kids.map(serialize).join('')}</${n.tag}>`;
+}
+/** 본문 블록(post-body.ts)은 글자 속 따옴표도 &quot; 로 쓰고 브라우저는 그대로 두므로 따옴표 표기만 맞춰 비교한다 */
+const quotes = (s: string) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+
+test('8단계 등록부: 분류 이름 · 입시정보 닫기(안 A) · 사진 규칙 · 자료 칸 목록(필수는 한 줄씩, 얼굴 가리기 계획서 1-H)', async () => {
+  const m = await import('../post-template.ts');
+  const { TEMPLATES, TEMPLATE_SWITCHES, templateReady, templateBlockText, templateClosedText, templatePhotos, templatePhotoHelp, templateMinPhotos, categoryLabel, FACTS_FIELDS, FACTS_TEMPLATES } = m;
+  assert.equal(TEMPLATES.general_notice.categoryLabel, '공지');
+  assert.equal(TEMPLATES.class_look.categoryLabel, '수업 살펴보기');
+  assert.equal(TEMPLATES.study_note.categoryLabel, '학습노트');
+  assert.equal(TEMPLATES.admission_story.categoryLabel, '입시정보');
+  assert.equal(categoryLabel({ category: null, template: 'class_look' }), '수업 살펴보기');
+  // 분류 칩 · 기본 정물에 틀 분류 이름이 있다
+  const { STORY_CATEGORIES } = await import('../posts.ts');
+  assert.deepEqual(STORY_CATEGORIES, ['내신분석', '내신 우수자', '수업 살펴보기', '학습노트', '행사']);
+  for (const c of [TEMPLATES.class_look.categoryLabel, TEMPLATES.study_note.categoryLabel]) assert.ok(STORY_CATEGORIES.includes(c!), String(c));
+  // images.ts postDefaultImage 가 읽는 표(images.ts 는 JSON import 라 node --test 로 직접 부르지 않는다)
+  const { readFileSync } = await import('node:fs');
+  const visuals = JSON.parse(readFileSync(new URL('../../data/visuals.json', import.meta.url), 'utf8'));
+  assert.equal(visuals.postDefaults.categories['수업 살펴보기'], 'post-class');
+  assert.equal(visuals.postDefaults.categories['학습노트'], 'post-analysis');
+  assert.equal(visuals.postDefaults.categories['수업 모습'], undefined, '수업 모습은 수업 살펴보기로 합침');
+  // 입시정보 닫기: 한 스위치로 판정(저장 · 확인 요청 · 공개 길이 모두 templateReady 하나)
+  assert.equal(TEMPLATE_SWITCHES.admissionStoryOpen, false);
+  assert.equal(templateReady('admission_story'), false);
+  assert.equal(templateClosedText('admission_story'), '입시정보는 원장님이 통합으로 씁니다. 센터 이야기 화면에 자동으로 이어집니다.');
+  assert.equal(templateClosedText('result_news'), null, '준비 중 틀은 닫은 틀이 아님');
+  assert.match(templateBlockText('admission_story')!, /^입시정보 틀은 닫혀 있어 저장 · 확인 요청 · 공개할 수 없습니다\. 입시정보는 원장님이/);
+  // 사진(원장님 결정 2026-12-09 저녁 · 1-H): 세 틀 모두 사진 칸. 수업 살펴보기 · 우수 학습노트는 1장 이상(막는 관문은 관리자 화면 몫)
+  assert.deepEqual(TEMPLATE_SWITCHES.noPhotos, []);
+  for (const c of ['class_look', 'study_note', 'general_notice', 'class_open'] as const) assert.equal(templatePhotos(c), true, c);
+  assert.equal(templatePhotos(null), true);
+  assert.match(templatePhotoHelp('class_look')!, /^학생 얼굴이 보이지 않게 가린 수업 사진만 올립니다/);
+  assert.equal(templatePhotoHelp('study_note'), '학생 이름 · 학교가 보이지 않게 가린 노트 사진만 올립니다. 원장님이 공개 전에 확인합니다.');
+  assert.equal(templatePhotoHelp('general_notice'), '학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.');
+  assert.equal(templatePhotoHelp('class_open'), null);
+  assert.deepEqual((['class_look', 'study_note', 'general_notice', 'newsletter', null] as const).map(templateMinPhotos), [1, 1, 0, 0, 0]);
+  // 자료 칸 목록의 열쇠 = 자료 모양의 열쇠(입력 화면 · AI 요청이 이 목록을 기준으로 한다)
+  assert.deepEqual([...FACTS_TEMPLATES], ['general_notice', 'class_look', 'study_note']);
+  assert.deepEqual(FACTS_FIELDS.general_notice.map((f) => f.key), ['kind', 'start_date', 'end_date', 'start_time', 'end_time', 'target', 'place', 'todos']);
+  assert.deepEqual(FACTS_FIELDS.class_look.map((f) => f.key), ['lesson', 'subject', 'grade', 'activities']);
+  assert.deepEqual(FACTS_FIELDS.study_note.map((f) => f.key), ['strength', 'subject', 'unit', 'practice']);
+  // 핵심만 넣어도 되게(1-H): 필수는 "어떤 수업이었나요?" · "이 노트의 좋은 점" 한 줄씩. 칸 이름은 물음 꼴
+  assert.deepEqual(FACTS_TEMPLATES.flatMap((c) => FACTS_FIELDS[c].filter((f) => f.required).map((f) => `${c}.${f.key}`)), ['class_look.lesson', 'study_note.strength']);
+  for (const c of ['class_look', 'study_note'] as const) for (const f of FACTS_FIELDS[c]) assert.match(f.label, /\?$/, `${c}.${f.key} 칸 이름은 물음 꼴`);
+  assert.equal(FACTS_FIELDS.class_look[0].label, '어떤 수업이었나요?');
+  assert.equal(FACTS_FIELDS.class_look[0].max, 60);
+  assert.equal(FACTS_FIELDS.study_note[0].max, 60);
+  for (const c of FACTS_TEMPLATES) {
+    assert.equal(TEMPLATES[c].fields, FACTS_FIELDS[c]);
+    assert.equal(TEMPLATES[c].data, 'none', '입력 칸이 붙기 전까지 본문 필수 판정(관리자 write.ts)을 지키려고 none');
+    assert.equal(templateReady(c), true, c);
+    for (const f of FACTS_FIELDS[c]) assert.ok(f.format.length > 0, `${c}.${f.key} 도움말 한 줄`);
+  }
+  assert.deepEqual(FACTS_FIELDS.general_notice.find((f) => f.key === 'todos')!.list, { min: 0, max: 3 });
+  assert.deepEqual(FACTS_FIELDS.class_look.find((f) => f.key === 'activities')!.list, { min: 0, max: 6 });
+  assert.deepEqual(FACTS_FIELDS.study_note.find((f) => f.key === 'practice')!.list, { min: 0, max: 4 });
+  assert.equal(m.validateFacts('class_open', {}), null);
+});
+
+test('8단계 검증: 일반 공지 — 모든 칸 선택 · 날짜 · 시간 순서 · 글자 한도 · 할 일 3줄', async () => {
+  const { validateGeneralNotice, validateFacts, problemLine } = await import('../post-template.ts');
+  const ok = validateGeneralNotice(NOTICE);
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.data, NOTICE);
+  assert.deepEqual(validateFacts('general_notice', NOTICE), ok);
+  const empty = { kind: '', start_date: '', end_date: '', start_time: '', end_time: '', target: '', place: '', todos: [] };
+  assert.deepEqual(validateGeneralNotice(null).data, empty, '자료가 없어도 된다(본문만 쓴 공지)');
+  assert.deepEqual(validateGeneralNotice({}).data, empty);
+  const lines = (v: unknown) => {
+    const r = validateGeneralNotice(v);
+    return r.ok ? [] : r.problems.map(problemLine);
+  };
+  assert.deepEqual(lines([]), ['틀 자료가 객체가 아닙니다.']);
+  assert.deepEqual(lines({ kind: '급한 공지' }), ['알림 종류: "급한 공지" — 휴원 · 일정 변경 · 행사 · 안내 · 그 밖 가운데 하나여야 합니다.']);
+  assert.deepEqual(lines({ start_date: '2027-02-30' }), ['날짜: "2027-02-30" — 날짜가 아닙니다.']);
+  assert.deepEqual(lines({ end_date: '2027-06-09' }), ['끝나는 날: 날짜를 먼저 넣으세요.']);
+  assert.deepEqual(lines({ start_date: '2027-06-09', end_date: '2027-06-07' }), ['끝나는 날: 날짜와 같거나 뒤여야 합니다.']);
+  assert.deepEqual(lines({ start_time: '9시' }), ['시간: "9시" — 17:30 형식(24시간)으로 씁니다.']);
+  assert.deepEqual(lines({ end_time: '18:00' }), ['끝나는 시간: 시간을 먼저 넣으세요.']);
+  assert.deepEqual(lines({ start_time: '18:00', end_time: '18:00' }), ['끝나는 시간: 시간보다 늦어야 합니다.']);
+  assert.deepEqual(lines({ target: 'ㄱ'.repeat(41) }), ['대상: 40자를 넘습니다(41자).']);
+  assert.deepEqual(lines({ place: 3 }), ['장소: 글자가 아닙니다.']);
+  assert.deepEqual(lines({ place: '​' }), ['장소: 보이지 않는 글자만 있습니다.']);
+  assert.deepEqual(lines({ place: '‮뒤집기' }), ['장소: 글자 방향을 바꾸는 보이지 않는 문자가 들어 있습니다. 지우고 다시 쓰세요.']);
+  assert.deepEqual(lines({ todos: ['a', 'b', 'c', 'd'] }), ['학부모님이 할 일: 3줄까지 넣을 수 있습니다(지금 4줄).']);
+  assert.deepEqual(lines({ todos: ['  ', 'ㄱ'.repeat(61), 'a\nb'] }), [
+    '1번째 학부모님이 할 일: 비어 있습니다.',
+    '2번째 학부모님이 할 일: 60자를 넘습니다(61자).',
+    '3번째 학부모님이 할 일: 줄바꿈 없이 한 줄로 씁니다.',
+  ]);
+  assert.deepEqual(lines({ todos: [4] }), ['1번째 학부모님이 할 일: 글자가 아닙니다.']);
+  assert.deepEqual(lines({ target: 'a\rb', todos: ['c\rd'] }), ['대상: 줄바꿈 없이 한 줄로 씁니다.', '1번째 학부모님이 할 일: 줄바꿈 없이 한 줄로 씁니다.'], '단독 CR 도 줄바꿈');
+  assert.deepEqual(lines({ todos: 'x' }), ['학부모님이 할 일: 목록이 아닙니다.']);
+  assert.deepEqual(lines({ kind: ' 안내 ', target: ' [가짜] 대상 ' }), [], '앞뒤 띄어쓰기는 빼고 본다');
+});
+
+test('8단계 검증: 수업 살펴보기 · 우수 학습노트 — 필수 한 줄(60자) · 과목 · 학년 형식 · 목록 줄 수 · 모르는 열쇠(photo_checks)는 통과하되 결과에서 버림', async () => {
+  const { validateClassLook, validateStudyNote, validateFacts, problemLine } = await import('../post-template.ts');
+  assert.deepEqual(validateClassLook(LOOK).data, LOOK);
+  assert.deepEqual(validateStudyNote(NOTE).data, NOTE);
+  assert.deepEqual(validateClassLook({ lesson: '[가짜] 수업' }).data, { lesson: '[가짜] 수업', subject: '', grade: '', activities: [] }, '필수 한 줄만 넣어도 된다');
+  assert.deepEqual(validateStudyNote({ strength: '[가짜] 좋은 점' }).data, { strength: '[가짜] 좋은 점', subject: '', unit: '', practice: [] });
+  // 나중에 더해질 열쇠(얼굴 가리기 계획서 M4 photo_checks 등)가 있어도 검사는 깨지지 않고, 그 값을 자료에 옮기지도 않는다
+  const extra = { photo_checks: [{ url: 'https://example.com/fake-1.png', faces: 2, boxes: [[1, 2, 3, 4]], auto: true, none: false }], future: 3 };
+  assert.deepEqual(validateClassLook({ ...LOOK, ...extra }).data, LOOK);
+  assert.deepEqual(validateStudyNote({ ...NOTE, ...extra }).data, NOTE);
+  assert.equal(validateFacts('general_notice', { ...NOTICE, ...extra })!.ok, true);
+  const look = (v: unknown) => {
+    const r = validateClassLook(v);
+    return r.ok ? [] : r.problems.map(problemLine);
+  };
+  const note = (v: unknown) => {
+    const r = validateStudyNote(v);
+    return r.ok ? [] : r.problems.map(problemLine);
+  };
+  assert.deepEqual(look(null), ['어떤 수업이었나요?: 비어 있습니다.']);
+  assert.deepEqual(note({}), ['이 노트의 좋은 점은 무엇인가요?: 비어 있습니다.']);
+  assert.deepEqual(note({ strength: '   ' }), ['이 노트의 좋은 점은 무엇인가요?: 비어 있습니다.']);
+  assert.deepEqual(look('x'), ['틀 자료가 객체가 아닙니다.']);
+  assert.deepEqual(look({ ...LOOK, lesson: 'ㄱ'.repeat(60) }), [], '60자는 된다');
+  assert.deepEqual(look({ ...LOOK, lesson: 'ㄱ'.repeat(61) }), ['어떤 수업이었나요?: 60자를 넘습니다(61자).']);
+  assert.deepEqual(look({ ...LOOK, lesson: 'a\nb' }), ['어떤 수업이었나요?: 줄바꿈 없이 한 줄로 씁니다.']);
+  assert.deepEqual(note({ ...NOTE, strength: 'ㄱ'.repeat(61) }), ['이 노트의 좋은 점은 무엇인가요?: 60자를 넘습니다(61자).']);
+  assert.deepEqual(look({ ...LOOK, subject: '영어' }), ['어떤 과목인가요?: "영어" — 수학 · 과학 가운데 하나여야 합니다.']);
+  assert.deepEqual(look({ ...LOOK, grade: '5학년' }), ['어느 학년 수업인가요?: "5학년" — 초5 · 중1 형식, 범위는 초5~초6처럼 씁니다.']);
+  assert.deepEqual(look({ ...LOOK, grade: '중1~초6' }), ['어느 학년 수업인가요?: "중1~초6" — 범위는 낮은 학년~높은 학년 순서로 씁니다.']);
+  assert.deepEqual(look({ ...LOOK, activities: Array(7).fill('a') }), ['수업에서 무엇을 했나요?: 6줄까지 넣을 수 있습니다(지금 7줄).']);
+  assert.deepEqual(look({ ...LOOK, activities: [1] }), ['1번째 수업에서 무엇을 했나요?: 글자가 아닙니다.']);
+  assert.deepEqual(note({ ...NOTE, unit: 'ㄱ'.repeat(41) }), ['어느 단원인가요?: 40자를 넘습니다(41자).']);
+  assert.deepEqual(note({ ...NOTE, practice: Array(5).fill('a') }), ['집에서 어떻게 따라 해 볼 수 있나요?: 4줄까지 넣을 수 있습니다(지금 5줄).']);
+  // 한 줄 칸은 단독 CR(\r)도 줄바꿈으로 본다(PR #91 채점 문제 4)
+  assert.deepEqual(look({ ...LOOK, lesson: 'a\rb' }), ['어떤 수업이었나요?: 줄바꿈 없이 한 줄로 씁니다.']);
+  assert.deepEqual(look({ ...LOOK, activities: ['a\rb'] }), ['1번째 수업에서 무엇을 했나요?: 줄바꿈 없이 한 줄로 씁니다.']);
+});
+
+test('8단계 더 전할 말(note)은 틀 자료가 아니다: template_data 에 넣어도 저장 · 그리기 · 공개 검사 칸에 남지 않는다(PR #91 채점 문제 1)', async () => {
+  const { CLASS_LOOK_FIELDS, STUDY_NOTE_FIELDS, GENERAL_NOTICE_FIELDS, FACTS_FIELDS, validateFacts, factsSaveData, postToHtml, templateTexts } = await import('../post-template.ts');
+  const memo = '[가짜] 운영실 메모 — 밖에 보이면 안 되는 글';
+  // 세 틀 모두 같은 구조: 칸 목록에 note 없음
+  for (const fields of [CLASS_LOOK_FIELDS, STUDY_NOTE_FIELDS, GENERAL_NOTICE_FIELDS, ...Object.values(FACTS_FIELDS)]) {
+    assert.ok(!fields.some((f) => f.key === 'note' || f.label.includes('더 전할')), fields.map((f) => f.key).join(','));
+  }
+  for (const [template, data] of [
+    ['general_notice', NOTICE],
+    ['class_look', LOOK],
+    ['study_note', NOTE],
+  ] as const) {
+    const withNote = { ...data, note: memo };
+    const check = validateFacts(template, withNote)!;
+    assert.equal(check.ok, true, `${template}: note 가 와도 검사는 통과`);
+    assert.ok(!('note' in (check.data as object)), `${template}: 검사 결과에 note 없음`);
+    const saved = factsSaveData(template, withNote);
+    assert.deepEqual(saved, data, `${template}: 저장할 자료는 아는 칸만`);
+    assert.ok(!JSON.stringify(saved).includes(memo), `${template}: 저장할 자료에 메모 글자 없음`);
+    const html = postToHtml({ template, template_data: withNote, body: '[가짜] 본문', images: [IMG] }, { reserveHref: '/r/' });
+    assert.ok(![html.body, html.gallery, html.tail].join('').includes(memo), `${template}: 그린 화면에 메모 없음`);
+    assert.ok(!templateTexts({ template, template_data: withNote }).some((x) => x.text.includes(memo)), `${template}: 칸 글자 목록에 메모 없음`);
+  }
+  assert.equal(factsSaveData('class_look', { note: memo }), null, '검사에 걸리면 저장할 자료 없음');
+  // 넣은 값이 하나도 없으면 null(세 틀 모두 — 본문만 쓴 글은 template_data 를 비운다, 재채점 작음 1)
+  for (const template of ['general_notice', 'class_look', 'study_note'] as const) {
+    for (const v of [null, {}, { note: memo }]) assert.equal(factsSaveData(template, v), null, `${template} ${JSON.stringify(v)}`);
+  }
+  assert.equal(factsSaveData('general_notice', { target: '  ', todos: [], place: '' }), null, '띄어쓰기만 · 빈 목록도 빈 값');
+  assert.deepEqual(factsSaveData('general_notice', { kind: '휴원' }), { kind: '휴원', start_date: '', end_date: '', start_time: '', end_time: '', target: '', place: '', todos: [] }, '하나라도 넣으면 모든 칸을 담는다');
+  assert.equal(factsSaveData('class_open', LOOK), null, '요점 상자 틀이 아니면 null');
+});
+
+test('8단계 그리기: 일반 공지 — 요점 상자 + 본문 + 확인해 주세요 · 빈 칸은 줄 · 상자를 뺀다 · 틀리면 본문만', async () => {
+  const { postBlocks, postToHtml } = await import('../post-template.ts');
+  const { bodyToHtml } = await import('../post-body.ts');
+  const opts = { reserveHref: '/reserve/?center=songdo&type=test' };
+  const at = '2027-05-01T01:00:00.000Z';
+  const gn = postBlocks({ template: 'general_notice', template_data: NOTICE, body: '[가짜] 안내', images: [IMG], published_at: at }, opts);
+  assert.deepEqual(gn.blocks.map((b) => b.t), ['facts', 'p', 'h', 'list']);
+  assert.equal(gn.cta, false, '일반 공지는 예약 상자 없음(기본 예약 한 줄)');
+  assert.equal(gn.gallery.length, 1, '일반 공지 사진은 지금처럼 본문 아래');
+  assert.equal(
+    postToHtml({ template: 'general_notice', template_data: NOTICE, body: '', published_at: at }, opts).body,
+    '<section class="post-facts" aria-label="알림 한눈에"><p class="post-facts__head"><span class="post-facts__badge">휴원</span><span class="post-facts__title">알림 한눈에</span></p>' +
+      '<dl class="post-facts__list"><div><dt>날짜</dt><dd>6월 7일(월) ~ 6월 9일(수)</dd></div><div><dt>시간</dt><dd>09:00–18:00</dd></div>' +
+      '<div><dt>대상</dt><dd>[가짜] 전체 반</dd></div><div><dt>장소</dt><dd>[가짜] 송도센터 &lt;본관&gt; &amp; 별관</dd></div></dl></section>\n' +
+      '<h2>확인해 주세요</h2>\n<ul><li>[가짜] 할 일 하나</li><li>[가짜] &quot;할 일&quot; 둘</li></ul>',
+  );
+  // 연도: 공개 연도와 다르거나 공개 전이면 붙인다(학급개설안내 개강일과 같은 규칙) · 같은 날이면 하나 · 끝 시간 없으면 시작만
+  const one = postToHtml({ template: 'general_notice', template_data: { start_date: '2027-06-07', end_date: '2027-06-07', start_time: '09:00' }, body: '' }, opts).body;
+  assert.equal(
+    one,
+    '<section class="post-facts" aria-label="알림 한눈에"><p class="post-facts__head"><span class="post-facts__title">알림 한눈에</span></p>' +
+      '<dl class="post-facts__list"><div><dt>날짜</dt><dd>2027년 6월 7일(월)</dd></div><div><dt>시간</dt><dd>09:00</dd></div></dl></section>',
+    '알림 종류가 비면 배지 없음',
+  );
+  const bare = postToHtml({ template: 'general_notice', template_data: { kind: '그 밖' }, body: '' }, opts).body;
+  assert.equal(bare, '<p class="post-facts-tag"><span class="post-facts__badge">그 밖</span></p>', '알림 종류만 있으면 상자 · 제목 없이 배지 한 줄(W1 다듬기)');
+  assert.deepEqual(
+    postBlocks({ template: 'general_notice', template_data: { kind: '휴원' }, body: '[가짜] 본문' }, opts).blocks.map((b) => b.t),
+    ['facts', 'p'],
+    '배지 줄은 본문 위',
+  );
+  const plain = bodyToHtml('[가짜] 본문').body;
+  for (const data of [null, {}, { target: '  ', todos: [] }]) {
+    assert.equal(postToHtml({ template: 'general_notice', template_data: data, body: '[가짜] 본문' }, opts).body, plain, `빈 자료는 상자 없이 본문만: ${JSON.stringify(data)}`);
+  }
+  for (const [template, data] of [
+    ['general_notice', { kind: '안내', start_time: '아침' }],
+    ['class_look', { ...LOOK, lesson: '' }],
+    ['study_note', 'x'],
+    ['study_note', null],
+  ] as const) {
+    const r = postToHtml({ template, template_data: data, body: '[가짜] 본문' }, opts);
+    assert.equal(r.body, plain, `틀린 자료는 본문만: ${template} ${JSON.stringify(data)}`);
+    assert.equal(r.cta, false);
+  }
+});
+
+test('8단계 그리기: 수업 살펴보기 · 우수 학습노트 — 요점 상자 + 본문 + 번호 목록 + (사진) + 예약 상자 한 번 · 사진이 있으면 예약 상자는 글 끝(tail) · 빈 칸은 줄째', async () => {
+  const { postBlocks, postToHtml } = await import('../post-template.ts');
+  const opts = { reserveHref: '/reserve/?center=songdo&type=test' };
+  const at = '2027-05-01T01:00:00.000Z';
+  const cl = postBlocks({ template: 'class_look', template_data: LOOK, body: '[가짜] 안내', images: IMGS, published_at: at }, opts);
+  assert.deepEqual(cl.blocks.map((b) => b.t), ['facts', 'p', 'h', 'list'], '사진이 있으면 본문에 예약 상자 없음');
+  assert.deepEqual(cl.tail.map((b) => b.t), ['cta'], '예약 상자는 사진 칸 뒤(글 끝) 한 번');
+  assert.equal(cl.cta, true);
+  assert.deepEqual(cl.gallery, IMGS, '사진은 지금처럼 본문 아래(사진 묶음은 얼굴 가리기 계획서 M4 몫)');
+  assert.deepEqual(cl.blocks.flatMap((b) => (b.t === 'list' ? [b.ordered] : [])), [true], '한 일은 번호 목록');
+  const sn = postBlocks({ template: 'study_note', template_data: { ...NOTE, practice: [] }, body: '', images: [IMG], published_at: at }, opts);
+  assert.deepEqual(sn.blocks.map((b) => b.t), ['facts'], '빈 목록은 소제목도 빼고, 빈 본문도 괜찮다');
+  assert.deepEqual(sn.tail.map((b) => b.t), ['cta']);
+  // 핵심만 · 사진 없음: 필수 한 줄만 → 요점 상자(한 줄) + 본문 + 예약 상자(본문 끝, tail 없음)
+  const bare = postBlocks({ template: 'class_look', template_data: { lesson: '[가짜] 수업' }, body: '[가짜] 안내', published_at: at }, opts);
+  assert.deepEqual(bare.blocks.map((b) => b.t), ['facts', 'p', 'cta']);
+  assert.deepEqual(bare.tail, []);
+  // 사진을 모두 본문 안에 놓으면(본문 아래 사진 없음) 예약 상자는 본문 끝
+  const inBody = postBlocks({ template: 'study_note', template_data: NOTE, body: '[이미지 1]', images: [IMG], published_at: at }, opts);
+  assert.deepEqual([inBody.blocks.at(-1)!.t, inBody.tail.length, inBody.gallery.length], ['cta', 0, 0]);
+  // 다른 틀은 tail 을 쓰지 않는다
+  for (const template of ['general_notice', 'class_open', 'newsletter', 'event_notice', null] as const) {
+    assert.deepEqual(postBlocks({ template, template_data: null, body: '[가짜] 본문', images: [IMG] }, opts).tail, [], String(template));
+  }
+  // 본문에 넣은 사진([이미지 1])은 그 자리, 나머지는 본문 아래(지금 규칙 그대로)
+  const placed = postBlocks({ template: 'class_look', template_data: LOOK, body: '[가짜] 위\n\n[이미지 1]', images: IMGS, published_at: at }, opts);
+  assert.equal(placed.blocks.filter((b) => b.t === 'img').length, 1);
+  assert.deepEqual(placed.gallery.map((i) => i.url), [IMGS[1].url, IMGS[2].url]);
+  assert.deepEqual(placed.tail.map((b) => b.t), ['cta']);
+
+  const look = postToHtml({ template: 'class_look', template_data: { ...LOOK, grade: '' }, body: '', images: [IMG], published_at: at }, opts);
+  assert.equal(
+    look.body,
+    '<section class="post-facts" aria-label="수업 한눈에"><p class="post-facts__head"><span class="post-facts__title">수업 한눈에</span></p>' +
+      '<dl class="post-facts__list"><div><dt>과목</dt><dd>수학</dd></div><div><dt>수업</dt><dd>[가짜] 도형의 넓이를 직접 재 본 수업</dd></div></dl></section>\n' +
+      '<h2>수업에서 한 일</h2>\n<ol><li>[가짜] 한 일 하나</li><li>[가짜] 한 일 둘</li></ol>',
+    '빈 학년 줄은 뺀다 · 사진이 있어 예약 상자는 본문에 없다',
+  );
+  assert.equal(
+    look.tail,
+    '<div class="post-cta-box"><div class="post-cta-box__text"><p class="post-cta-box__t">진단 테스트 예약</p><p class="post-cta-box__d">반을 정하기 전에 지금 수준을 확인합니다. 회원가입 없이 예약할 수 있습니다.</p></div>' +
+      '<a class="post-cta-box__btn" href="/reserve/?center=songdo&amp;type=test">진단 테스트 예약 <span aria-hidden="true">→</span></a></div>',
+    '예약 상자는 글 끝 칸(tail)',
+  );
+  assert.ok(look.gallery.includes('<figure class="post-figure"><img src="https://example.com/fake-1.png"'), '사진은 본문 아래 사진 칸');
+  const note = postToHtml({ template: 'study_note', template_data: NOTE, body: '', published_at: at }, opts).body;
+  assert.ok(note.includes('<dt>과목</dt><dd>과학</dd></div><div><dt>단원</dt><dd>[가짜] 물질의 상태 변화</dd></div><div><dt>좋은 점</dt><dd>[가짜] 개념마다 색을 나눠 한눈에 보입니다</dd>'), note);
+  assert.ok(note.includes('<h2>집에서 따라 해 보기</h2>\n<ol><li>[가짜] 따라 하기</li></ol>'));
+});
+
+test('8단계 두 출력(HTML 문자열 · DOM) 같은 마크업 — 세 틀 · 값 1개 · 이스케이프', async () => {
+  const { postBlocks, postBlocksToHtml, postBlocksDom } = await import('../post-template.ts');
+  const opts = { reserveHref: '/reserve/?center=songdo&type=test' };
+  const doc = fakeDoc();
+  for (const [template, data] of [
+    ['general_notice', NOTICE],
+    ['general_notice', { ...NOTICE, kind: '', target: '[가짜] <꺾쇠> & "따옴표"', todos: [] }],
+    ['class_look', { ...LOOK, lesson: '[가짜] <꺾쇠> & "따옴표"' }],
+    ['class_look', { lesson: '[가짜] 한 줄' }],
+    ['study_note', NOTE],
+    ['study_note', { strength: "[가짜] 'a' & b" }],
+  ] as const) {
+    const r = postBlocks({ template, template_data: data, body: '[가짜] 안내 & <b>', images: IMGS, published_at: '2027-05-01T01:00:00.000Z' }, opts);
+    const fromDom = postBlocksDom(doc, r.blocks).map((n) => serialize(n as unknown as FakeNode)).join('\n');
+    assert.equal(quotes(fromDom), quotes(postBlocksToHtml(r.blocks)), template);
+    const tailDom = postBlocksDom(doc, r.tail).map((n) => serialize(n as unknown as FakeNode)).join('\n');
+    assert.equal(quotes(tailDom), quotes(postBlocksToHtml(r.tail)), `${template} 글 끝 칸`);
+  }
+});
+
+test('8단계 공개 버튼 검사 · 글꼴: 요점 상자 틀 자료의 글자도 검사 · 글 전용 글꼴에 든다(글 끝 예약 상자 글자 포함)', async () => {
+  const { templateTexts } = await import('../post-template.ts');
+  assert.deepEqual(templateTexts({ template: 'general_notice', template_data: { ...NOTICE, todos: ['[가짜] 할 일', '  '] } }), [
+    { label: '알림 종류', text: '휴원' },
+    { label: '날짜', text: '2027-06-07' },
+    { label: '끝나는 날', text: '2027-06-09' },
+    { label: '시간', text: '09:00' },
+    { label: '끝나는 시간', text: '18:00' },
+    { label: '대상', text: '[가짜] 전체 반' },
+    { label: '장소', text: '[가짜] 송도센터 <본관> & 별관' },
+    { label: '학부모님이 할 일', text: '[가짜] 할 일' },
+  ]);
+  assert.deepEqual(templateTexts({ template: 'class_look', template_data: { ...LOOK, activities: ['[가짜] 한 일', '  '], photo_checks: [] } }), [
+    { label: '어떤 수업이었나요?', text: '[가짜] 도형의 넓이를 직접 재 본 수업' },
+    { label: '어떤 과목인가요?', text: '수학' },
+    { label: '어느 학년 수업인가요?', text: '초5~초6' },
+    { label: '수업에서 무엇을 했나요?', text: '[가짜] 한 일' },
+  ]);
+  const g = templateTexts({ template: 'general_notice', template_data: { kind: 3, todos: 'x', place: '[가짜] 곳' } });
+  assert.equal(g.length, 8, '모양이 틀려도 칸은 모두 낸다');
+  assert.equal(g.find((x) => x.label === '장소')!.text, '[가짜] 곳');
+  assert.deepEqual(templateTexts({ template: 'study_note', template_data: null }), [], '자료 없음(본문만 쓴 글)');
+  const { postGlyphs } = await import('../post-fonts.ts');
+  const f = postGlyphs({ title: '제목', body: '', images: [IMG], attachments: [], template: 'study_note', template_data: { ...NOTE, unit: '단원글자' } });
+  for (const word of ['학습노트', '한눈에', '단원글자', '좋은 점', '따라', '진단', '가린 사진']) assert.ok(f.text.includes(word), word);
+  for (const word of ['학습노트 한눈에', '집에서 따라 해 보기']) assert.ok(f.title.includes(word), `제목 글꼴: ${word}`);
 });

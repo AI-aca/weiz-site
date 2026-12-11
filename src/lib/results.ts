@@ -43,8 +43,11 @@ export const CATEGORY_INFO: Readonly<Record<ResultCategory, CategoryInfo>> = {
   contest: { code: 'contest', label: '경시대회', short: '경시대회', unit: '건' },
 };
 
-/** 통합 메인 숫자판에 보이는 구분(원장님 결정 2026-12-08: 영재학교 · 과학고 두 칸) */
-export const HUB_BOARD_CATEGORIES: readonly ResultCategory[] = ['gifted_school', 'science_hs'];
+/**
+ * 통합 메인 숫자판에 보이는 구분: /results/ 맨 위와 같은 다섯 구분(수가 0 인 구분은 화면이 칸을 그리지 않는다).
+ * 소유자 요청 2026-12-11("메인 실적에는 영재교육원 등이 왜 없나요"). 그 전 2026-12-08 결정은 영재학교 · 과학고 두 칸이었다.
+ */
+export const HUB_BOARD_CATEGORIES: readonly ResultCategory[] = RESULT_CATEGORIES;
 
 export function isResultCategory(v: unknown): v is ResultCategory {
   return typeof v === 'string' && (RESULT_CATEGORIES as readonly string[]).includes(v);
@@ -328,7 +331,7 @@ export interface BoardCell {
 const cells = (counts: CategoryCounts, list: readonly ResultCategory[]): BoardCell[] =>
   list.map((c) => ({ category: c, label: CATEGORY_INFO[c].label, short: CATEGORY_INFO[c].short, unit: CATEGORY_INFO[c].unit, n: counts[c] }));
 
-/** 통합 메인 숫자판: 영재학교 · 과학고 두 칸, 통합 역대 누적(한 줄 한 번). 0 인 칸을 감출지는 화면이 정한다. */
+/** 통합 메인 숫자판: 다섯 구분(HUB_BOARD_CATEGORIES), 통합 역대 누적(한 줄 한 번). 0 인 칸은 화면이 뺀다(components/hub/hub-board.ts). */
 export function hubBoardCells(totals: readonly ResultTotal[]): BoardCell[] {
   return cells(countTotals(totals, SCOPE_ALL), HUB_BOARD_CATEGORIES);
 }
@@ -336,6 +339,36 @@ export function hubBoardCells(totals: readonly ResultTotal[]): BoardCell[] {
 /** 센터 숫자판: 그 센터가 center_ids 에 든 공개 줄, 역대 누적, 다섯 구분 */
 export function centerBoardCells(totals: readonly ResultTotal[], centerId: string): BoardCell[] {
   return cells(countTotals(totals, centerId), RESULT_CATEGORIES);
+}
+
+// ── 숫자판 숫자 글자 ─────────────────────────────────────
+
+/** 숫자판 숫자 글자: 1,000 이상은 천 단위 쉼표('999' · '1,000' · '12,345'). 통합 메인 · /results/ · 센터 숫자판이 모두 이 함수로 그린다(소유자 결정 2026-12-11) */
+export function formatCount(n: number): string {
+  return String(Math.trunc(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+/** 숫자 한 자 · 쉼표 한 자의 폭(글자 크기 배수). Pretendard Bold 숫자 폭 고정(tabular-nums) 실측 0.654 · 0.282 에 글자 사이 -0.02em 을 더한 값 */
+export const COUNT_DIGIT_EM = 0.634;
+export const COUNT_COMMA_EM = 0.262;
+
+/**
+ * 숫자 글자(formatCount 결과)의 폭을 글자 크기 배수로. 숫자판 CSS 가 --num-em 으로 받아 칸 폭에 맞춰 글자 크기를 줄이고(docs/04 2절),
+ * 숫자 칸 최소 폭으로도 써서 숫자가 올라가는 동안 단위가 출렁이지 않게 한다.
+ */
+export function countEm(text: string): number {
+  const digits = (text.match(/\d/g) ?? []).length;
+  const commas = (text.match(/,/g) ?? []).length;
+  return Math.round((digits * COUNT_DIGIT_EM + commas * COUNT_COMMA_EM) * 1000) / 1000;
+}
+
+/**
+ * 숫자판(<dl>)에 줄 style: 칸 수(--fit-n)와 그 판에서 가장 넓은 숫자 글자 폭(--num-em-max). 숫자판 CSS 가 판 폭 ÷ 한 줄 칸 수로
+ * 칸 폭을 내고 가장 넓은 숫자에 맞춰 글자 크기를 정해, 한 판의 숫자는 모두 같은 크기로 줄어든다(docs/04 2절).
+ */
+export function boardFitStyle(values: readonly number[]): string {
+  const em = Math.max(0, ...values.map((n) => countEm(formatCount(n))));
+  return `--fit-n: ${Math.max(1, values.length)}; --num-em-max: ${em}`;
 }
 
 export function sumCounts(counts: CategoryCounts): number {

@@ -14,6 +14,7 @@ import { chromium } from 'playwright';
 import { MANAGER, OWNER, ROOT, api, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
 import { inspect, photo } from './fixtures.mjs';
 import { writeScenarios } from './write.e2e.mjs';
+import { writeFactsScenarios } from './write-facts.e2e.mjs';
 import { newsletterScenarios } from './newsletter.e2e.mjs';
 import { ownerFixScenarios } from './owner-fix.e2e.mjs';
 import { aiWriteScenarios } from './ai-write.e2e.mjs';
@@ -24,7 +25,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 
 const ROWS = [
   { id: 7, type: 'story', center_id: 'songdo', category: '행사', title: '[가짜] 발행된 글', status: 'published', pinned: true, published_at: '2026-11-20T00:00:00Z', updated_at: '2026-11-21T00:00:00Z', body: '본문', images: [], attachments: [], cover_url: null, consent_confirmed: false },
-  { id: 8, type: 'story', center_id: 'songdo', category: '수업 모습', title: '[가짜] 임시저장 글', status: 'draft', pinned: false, published_at: null, updated_at: '2026-11-22T00:00:00Z', body: '쓰는 중', images: [], attachments: [], cover_url: null, consent_confirmed: false },
+  { id: 8, type: 'story', center_id: 'songdo', category: '수업 살펴보기', title: '[가짜] 임시저장 글', status: 'draft', pinned: false, published_at: null, updated_at: '2026-11-22T00:00:00Z', body: '쓰는 중', images: [], attachments: [], cover_url: null, consent_confirmed: false },
 ];
 
 const results = [];
@@ -57,7 +58,8 @@ async function main() {
   await mkdir(OUT, { recursive: true });
   const big = await photo();
   const server = await startPreview(PORT);
-  const browser = await chromium.launch();
+  // 직원 PC 꼴(한국어 날짜·시간 칸)로 찍는다
+  const browser = await chromium.launch({ args: ['--lang=ko-KR'] });
   const newPage = async (width, { height = 844, init, onDialog, tz } = {}) => {
     const mobile = width < 1024;
     const context = await browser.newContext({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile, locale: 'ko-KR', ...(tz ? { timezoneId: tz } : {}) });
@@ -75,7 +77,7 @@ async function main() {
         const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
         await page.goto(`${BASE}/admin/stories/#new`);
         await page.getByLabel('제목').fill('[가짜] 사진 여러 장 글');
-        await page.getByLabel('분류').selectOption('수업 모습');
+        await page.getByLabel('분류').selectOption('수업 살펴보기');
         await fullShot(page, `new-${width}.png`);
 
         // 서식 버튼: 소제목 → 굵게 → 목록 → 링크(틀린 주소는 거절)
@@ -171,7 +173,7 @@ async function main() {
         const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
         await page.goto(`${BASE}/admin/stories/#new`);
         await page.getByLabel('제목').fill('[가짜] 표 글');
-        await page.getByLabel('분류').selectOption('수업 모습');
+        await page.getByLabel('분류').selectOption('수업 살펴보기');
         await body(page).fill('[가짜] 표 앞 문단\n표 앞 둘째 줄');
         await select(page, 3, 3); // 첫 줄 가운데 → 표는 그 줄 끝 뒤가 아니라 문단 사이에 끼지 않게 들어간다
 
@@ -673,6 +675,7 @@ async function main() {
 
     // 글 만들기 화면(/admin/write/): 같은 서버 · 브라우저로 이어서(write.e2e.mjs, 캡처 reports/write/)
     await writeScenarios({ scenario, newPage, ref, base: BASE });
+    await writeFactsScenarios({ scenario, newPage, ref, base: BASE });
     await newsletterScenarios({ scenario, newPage, ref, base: BASE });
     // 재채점 N1 ~ N6 · N9(owner-fix.e2e.mjs, 캡처 reports/write/fix-*.png)
     await ownerFixScenarios({ scenario, newPage, ref, base: BASE });

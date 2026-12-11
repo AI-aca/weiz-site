@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="robots" content="noindex" />
+    <title>사진 가리기 시험 쪽</title>
+    <!-- 시험 전용 쪽(mask.e2e.mjs 가 vite 로 묶어 띄운다). 운영 빌드(astro build)에는 들지 않는다. 관리자 공용 클래스(adm-*)는 시험 서버가 AdminLayout.astro 에서 읽어 넣는다. -->
+  </head>
+  <body>
+    <main class="adm-main" id="main">
+      <h1 class="adm-h1">사진 가리기 시험 쪽</h1>
+      <p class="adm-help">가짜 그림만 씁니다. 사진을 고르면 가리기 화면이 열리고, [이 사진 올리기]를 누르면 이 쪽의 시험 주소(/__upload)로만 보냅니다.</p>
+      <label class="adm-btn adm-file-btn" for="mask-file">사진 고르기</label>
+      <input id="mask-file" class="adm-file-input" type="file" accept="image/*" multiple data-harness-file />
+      <ol id="mask-results" data-harness-results></ol>
+    </main>
+    <script type="module" src="./harness.ts"></script>
+  </body>
+</html>

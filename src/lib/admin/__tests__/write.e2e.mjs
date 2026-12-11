@@ -21,15 +21,19 @@ import { MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'write');
 
-/** 틀 5종: 영역 · 분류(센터 이야기) · 채울 값 */
+/**
+ * 틀 4종: 영역 · 틀이 정하는 분류(센터 이야기 요점 상자 틀 — 분류 칸 없음, 글 자동화 8단계 W2) · 필수 한 줄(need: 칸 열쇠 · 칸 이름 · 넣을 값).
+ * 요점 상자 틀의 칸 입력 · 두 길(가장 적게 / 모두 넣기)은 write-facts.e2e.mjs.
+ */
 export const READY = [
   { code: 'class_open', type: 'notice', label: '학급개설안내' },
   { code: 'general_notice', type: 'notice', label: '일반 공지' },
-  { code: 'admission_story', type: 'story', label: '입시정보', category: '내신분석' },
-  { code: 'class_look', type: 'story', label: '수업 살펴보기', category: '수업 모습' },
-  { code: 'study_note', type: 'story', label: '우수 학습노트', category: '행사' },
+  { code: 'class_look', type: 'story', label: '수업 살펴보기', auto: '수업 살펴보기', need: { key: 'lesson', label: '어떤 수업이었나요?', value: '[가짜] 분수의 덧셈을 그림으로 익힌 수업' } },
+  { code: 'study_note', type: 'story', label: '우수 학습노트', auto: '학습노트', need: { key: 'strength', label: '이 노트의 좋은 점은 무엇인가요?', value: '[가짜] 개념마다 색을 나눠 한눈에 보입니다' } },
 ];
 export const SOON = ['result_news'];
+/** 닫힌 틀: 센터 입시정보는 원장님이 통합으로 쓴다(글 자동화 8단계 계획서 Nb3Vx8Qm2Tc6Lr9 1-A (2) 안 A — post-template.ts templateReady 거짓). 안내 문구는 W2. */
+export const CLOSED = ['admission_story'];
 
 /** 버튼 묶음: 글자 한 줄 · 넘치지 않음 · 화면 안 · 겹치지 않음(admin-mock.e2e.mjs checkButtonRow 와 같은 기준) */
 async function checkButtons(page, selector, label, width) {
@@ -179,10 +183,19 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
           assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'title');
         }
         await page.getByLabel('제목').fill(`[가짜] ${t.label} 시험 글`);
-        if (t.category) {
+        if (t.auto) {
+          // 분류는 틀이 정한다: 분류 칸 없음 · 안내 한 줄
+          assert.equal(await page.getByLabel('분류').count(), 0, '분류 칸이 있습니다');
+          assert.equal(await page.locator('[data-auto-category]').getAttribute('data-auto-category'), t.auto);
+        }
+        if (t.need) {
+          // 필수 한 줄이 비면: 그 칸에 커서 · 칸 바로 아래 고치는 법
           await page.getByRole('button', { name: '다음', exact: true }).click();
-          await page.getByText('분류를 고르세요.').waitFor();
-          await page.getByLabel('분류').selectOption(t.category);
+          await page.locator(`[data-fact-error="${t.need.key}"]:not([hidden])`).waitFor();
+          assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-fact-input')), t.need.key);
+          // 고치는 법은 칸 아래 한 번만, 아래 줄에는 짧은 줄(재작업 #94 3)
+          assert.equal(await page.locator('[data-post-error]').textContent(), '위에 고칠 칸이 1곳 있습니다. 칸 아래 안내대로 고쳐 주세요.');
+          await page.getByLabel(t.need.label).fill(t.need.value);
         }
         if (t.code === 'class_open') {
           assert.equal(await page.locator('[data-class-field="start_time"]').first().getAttribute('type'), 'time', '시간은 고르는 칸');
@@ -256,9 +269,11 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
         assert.equal(post.status, 'pending');
         assert.equal(post.center_id, 'songdo');
         assert.equal(post.title, `[가짜] ${t.label} 고친 제목`);
-        if (t.category) assert.equal(post.category, t.category);
+        if (t.auto) assert.equal(post.category, t.auto);
         if (t.code === 'class_open') assert.deepEqual(post.template_data.classes.map((c) => [c.name, c.start_time, c.end_time, c.start_date]), [['[가짜] 반 A', '16:00', '17:30', '2027-06-07']]);
-        else assert.equal(post.template_data, null);
+        else if (t.code === 'class_look') assert.deepEqual(post.template_data, { lesson: t.need.value, subject: '', grade: '', activities: [] });
+        else if (t.code === 'study_note') assert.deepEqual(post.template_data, { strength: t.need.value, subject: '', unit: '', practice: [] });
+        else assert.equal(post.template_data, null, '넣은 칸이 없으면 틀 자료 없음');
         await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
         assert.equal(await page.locator('[data-write-status]').getAttribute('data-write-status'), 'pending');
         assert.match(page.url(), /\/admin\/write\/\?id=501$/);
@@ -284,6 +299,16 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
       const b = page.locator(`[data-template="${code}"]`);
       assert.equal(await b.isDisabled(), true, `${code} 를 누를 수 있습니다`);
       assert.match(await b.textContent(), /준비 중입니다/);
+      await b.click({ force: true });
+      assert.equal(await b.getAttribute('aria-pressed'), 'false');
+    }
+    for (const code of CLOSED) {
+      const b = page.locator(`[data-template="${code}"]`);
+      assert.equal(await b.isDisabled(), true, `${code}(닫힌 틀)를 누를 수 있습니다`);
+      // 닫힌 틀은 "준비 중"이 아니라 어디서 쓰는지 한 줄(post-template.ts ADMISSION_CLOSED_TEXT)
+      assert.equal(await b.locator('[data-soon]').count(), 0, `${code}: 준비 중 표시`);
+      assert.equal(await b.locator('[data-closed]').textContent(), '입시정보는 원장님이 통합으로 씁니다. 센터 이야기 화면에 자동으로 이어집니다.');
+      assert.equal(await b.locator('.adm-tpl__d').count(), 0, '닫힌 틀에 예전 설명(재작업 #94 2)');
       await b.click({ force: true });
       assert.equal(await b.getAttribute('aria-pressed'), 'false');
     }
@@ -399,7 +424,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-template="class_look"]').click();
       await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
       await page.getByLabel('제목').fill('가짜 시험 수업 살펴보기');
-      await page.getByLabel('분류').selectOption('수업 모습');
+      await page.getByLabel('어떤 수업이었나요?').fill('가짜 시험 수업');
       await page.locator('[data-write-step] [data-field="body"]').fill('문의는 010-1234-5678 로 주세요.');
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
@@ -599,7 +624,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     assert.deepEqual(await page.locator('[data-post-actions] button').allTextContents(), ['미리보기']);
 
     // 기기 보관값을 준비 중 틀로 고쳐 넣고 4걸음(확인 요청)으로: 틀을 버리고 1걸음부터, 서버에 쓰지 않음
-    for (const code of SOON) {
+    for (const code of [...SOON, ...CLOSED]) {
       await putDraft(page, `${DRAFT}:${MANAGER.id}:write:new`, draftOf({ template: code, step: 'request', fields: { ...draftOf({}).fields, body: '' } }));
       await page.goto(`${base}/admin/write/?from=notice`);
       await page.locator('[data-write-step="pick"]').waitFor();

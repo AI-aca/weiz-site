@@ -16,7 +16,8 @@
     "categories": {
       "내신분석": "post-analysis",
       "내신 우수자": "post-analysis",
-      "수업 모습": "post-class",
+      "수업 살펴보기": "post-class",
+      "학습노트": "post-analysis",
       "행사": "post-event"
     }
   },

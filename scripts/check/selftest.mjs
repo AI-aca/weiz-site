@@ -96,6 +96,8 @@ const cases = [
   { tool: 'rules', rule: 'banned-phrases', expect: 'pass', file: 'src/components/hub/I.astro', code: '<p>내신 최상위 · 11위 → 3위</p><p>[센터 소개 한두 줄]</p>' },
   // 목록 파일(src/lib/content-rules.ts)은 금지 문구를 담고 있어 검사에서 뺀다. 다른 파일·빌드 결과는 그대로 검사한다.
   { tool: 'rules', rule: 'banned-phrases', expect: 'pass', file: 'src/lib/content-rules.ts', code: "// 예: 최고 · 최다\nexport const x = /최강/g;" },
+  { tool: 'rules', rule: 'banned-phrases', expect: 'pass', file: 'src/lib/tone.ts', code: "export const W = [{ label: '최고의 · 최고급 · 최고 수준' }];" },
+  { tool: 'rules', rule: 'banned-phrases', expect: 'fail', file: 'src/lib/tone-copy.ts', code: "export const W = '최고의 수업';" },
   { tool: 'rules', rule: 'banned-phrases', expect: 'fail', file: 'src/lib/admin/publish-check.ts', code: "// 최고 수준" },
   { tool: 'rules', rule: 'banned-phrases', expect: 'fail', file: 'dist/_astro/review.js', code: 'const t="독보적";' },
 
@@ -222,6 +224,10 @@ const ownershipCases = [
   { branch: 'AI-aca/t4-admin', file: 'src/lib/ai-guard.ts', expect: 'shared' },
   { branch: 'AI-aca/t1-hub', file: 'supabase/functions/ai-write/index.ts', expect: 'outside' },
   { branch: 'AI-aca/t1-hub', file: 'src/lib/ai-guard.ts', expect: 'shared' },
+  // 관리자 전용 정적 파일(public/admin/**)은 T4, 다른 public 파일은 아님
+  { branch: 'AI-aca/t4-admin', file: 'public/admin/vendor/mediapipe/1.2.3/vision_bundle.mjs', expect: 'own' },
+  { branch: 'AI-aca/t4-admin', file: 'public/robots.txt', expect: 'outside' },
+  { branch: 'AI-aca/t1-hub', file: 'public/admin/vendor/mediapipe/1.2.3/README.md', expect: 'outside' },
 ];
 let ownershipTotal = 0;
 for (const c of ownershipCases) {

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BANNED_PHRASES, findBanned } from '../../src/lib/content-rules.ts';
 import { rules } from './rules.mjs';
-import { BLOCKED_TEXT, CONFIRM_SAVE_TEXT, CONFIRM_TEXT, confirmGate, hitLine, phoneKeys, postCheckFields, publishCheck, sentenceAt, verdict, verdictText } from '../../src/lib/admin/publish-check.ts';
+import { BLOCKED_TEXT, CONFIRM_SAVE_TEXT, CONFIRM_TEXT, PLACEHOLDER_WHY, confirmGate, hitLine, phoneKeys, placeholderLine, postCheckFields, publishCheck, sentenceAt, verdict, verdictText } from '../../src/lib/admin/publish-check.ts';
 import { bodyToHtml, tableMarkdown } from '../../src/lib/post-body.ts';
 import { postToHtml } from '../../src/lib/post-template.ts';
 
@@ -235,4 +235,12 @@ test('보이지 않는 글자 정규식은 text-guard.ts 한곳(N6): 소식지 �
   assert.equal(guard.HIDDEN_CHAR_RE.test(`a${ZW}b`), true);
   assert.equal(guard.stripHidden(`010${ZW}-1234${String.fromCharCode(0xfeff)}-5678\n둘째`), '010-1234-5678\n둘째', '줄바꿈은 남긴다');
   assert.equal('HIDDEN_CHAR_RE' in nl, false, 'post-newsletter.ts 에 따로 두지 않는다');
+});
+
+test('대괄호 줄은 칸 · 걸린 글자만(이유는 목록 제목 아래 한 번, 재작업 #94 7)', () => {
+  const hits = publishCheck(postCheckFields({ title: '[안내] 제목', body: '개강일은 [개강일 확인 필요]입니다.' }));
+  assert.deepEqual(hits.map(placeholderLine), ['제목: [안내]', '본문: [개강일 확인 필요]']);
+  assert.equal(placeholderLine({ ...hits[0], field: '어떤 수업이었나요?' }), '어떤 수업이었나요? [안내]');
+  // 문장으로 보이는 길(resource · results 의 한 줄 안내 · 같은 내용 확인 열쇠)은 이유까지 그대로
+  assert.ok(hitLine(hits[0]).endsWith(PLACEHOLDER_WHY), hitLine(hits[0]));
 });

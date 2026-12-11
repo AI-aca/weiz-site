@@ -50,7 +50,7 @@ export function centerImage(centerId: string): ImageName {
   return (visuals.centers as Record<string, string>)[centerId] ?? visuals.centerFallback;
 }
 
-/** 대표 이미지가 없는 글의 기본 이미지: 입시정보 P1 · 공지 P4 · 센터 이야기는 분류별(내신분석·내신 우수자 P2, 수업 모습 P3, 행사 P5). */
+/** 대표 이미지가 없는 글의 기본 이미지: 입시정보 P1 · 공지 P4 · 센터 이야기는 분류별(내신분석·내신 우수자·학습노트 P2, 수업 살펴보기 P3, 행사 P5). */
 export function postDefaultImage(post: { type: string; category: string | null }): ImageName {
   const d = visuals.postDefaults;
   if (post.type === 'admission') return d.admission;

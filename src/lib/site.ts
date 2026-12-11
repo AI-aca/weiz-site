@@ -2,7 +2,7 @@
  * 사이트 공통 상수.
  * BRAND 는 본사 CI 수령 전 임시 이름이다(HANDOFF 3절). CI를 받으면 이 값과 tokens.css 만 바꾼다.
  */
-export const BRAND = 'WEIZ';
+export const BRAND = 'WEIZMANN';
 
 export interface NavItem {
   label: string;
