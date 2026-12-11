@@ -1,0 +1,246 @@
+/**
+ * 얼굴 자동 찾기(editor/mask/detect.ts, M2) 단위 시험: 조각 나누기 · 조각 좌표 → 전체 좌표 · 겹친 네모 합치기 · 그림 밖 자르기 ·
+ * 25% 넓히기(geometry facesFromBoxes 한 곳) · 실패 갈래(모델 못 받음 · 라이브러리 못 받음 · 끊김) · 불러오기 구조(동적 import · CDN 없음).
+ * 실행: node --test src/lib/admin/__tests__/mask-detect.test.ts
+ * 실제 모델로 찾는 시험은 mask-detect.e2e.mjs(헤드리스 Chromium).
+ */
+import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import {
+  MERGE_COVER,
+  MERGE_IOU,
+  MIN_CONFIDENCE,
+  TILE_GRID,
+  TILE_OVERLAP,
+  VENDOR_DIR,
+  VENDOR_FILES,
+  TELEMETRY_HOST,
+  blockLibraryTelemetry,
+  clipBoxes,
+  detectFaces,
+  isTelemetryRequest,
+  mergeBoxes,
+  sameFace,
+  tileRects,
+  toFullBox,
+} from '../editor/mask/detect.ts';
+import { AUTO_GROW, facesFromBoxes } from '../editor/mask/geometry.ts';
+
+const src = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8');
+/** 주석을 뺀 코드(설명 글의 낱말에 걸리지 않게) */
+const code = (p: string) => src(p).replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+test('정한 값: 신뢰 0.3 · 2×2 · 20% 겹침 · 25% 넓히기', () => {
+  assert.equal(MIN_CONFIDENCE, 0.3);
+  assert.equal(TILE_GRID, 2);
+  assert.equal(TILE_OVERLAP, 0.2);
+  assert.equal(AUTO_GROW, 1.25);
+  assert.equal(VENDOR_DIR, '/admin/vendor/mediapipe/1.2.3/');
+  assert.equal(VENDOR_FILES.model, 'blaze_face_full_range.tflite');
+});
+
+test('조각 나누기: 1600×1200 → 4조각, 조각 폭의 20% 겹침, 그림을 빈틈없이 덮음', () => {
+  const tiles = tileRects({ width: 1600, height: 1200 });
+  assert.equal(tiles.length, 4);
+  // 조각 폭 = 1600 / 1.8 = 888.9 → 889, 높이 = 1200 / 1.8 = 666.7 → 667
+  assert.deepEqual(tiles, [
+    { x: 0, y: 0, width: 889, height: 667 },
+    { x: 711, y: 0, width: 889, height: 667 },
+    { x: 0, y: 533, width: 889, height: 667 },
+    { x: 711, y: 533, width: 889, height: 667 },
+  ]);
+  // 겹친 폭 = 889 − 711 = 178 ≈ 889 × 0.2
+  assert.ok(Math.abs(889 - 711 - 889 * TILE_OVERLAP) <= 1);
+  assert.ok(Math.abs(667 - 533 - 667 * TILE_OVERLAP) <= 1);
+  for (const t of tiles) {
+    assert.ok(t.x >= 0 && t.y >= 0 && t.x + t.width <= 1600 && t.y + t.height <= 1200, '그림 밖으로 나감');
+    assert.ok(Number.isInteger(t.x) && Number.isInteger(t.width));
+  }
+  // 모든 화소가 어느 조각엔가 든다(경계 화소 몇 개를 찍어 본다)
+  for (const [x, y] of [[0, 0], [1599, 1199], [800, 600], [888, 666], [711, 533], [1599, 0], [0, 1199]]) {
+    assert.ok(tiles.some((t) => x >= t.x && x < t.x + t.width && y >= t.y && y < t.y + t.height), `${x},${y} 빠짐`);
+  }
+});
+
+test('조각 나누기: 세로 · 작은 · 빈 그림 · 1칸', () => {
+  const tall = tileRects({ width: 1200, height: 1600 });
+  assert.equal(tall.length, 4);
+  assert.equal(tall[3].x + tall[3].width, 1200);
+  assert.equal(tall[3].y + tall[3].height, 1600);
+  const tiny = tileRects({ width: 3, height: 2 });
+  assert.equal(tiny.length, 4);
+  for (const t of tiny) assert.ok(t.width >= 1 && t.height >= 1);
+  assert.deepEqual(tileRects({ width: 0, height: 100 }), []);
+  assert.deepEqual(tileRects({ width: NaN, height: 100 }), []);
+  assert.deepEqual(tileRects({ width: 100, height: 50 }, 1), [{ x: 0, y: 0, width: 100, height: 50 }]);
+});
+
+test('좌표 되돌리기: 조각 안 좌표 → 전체 좌표(줄여 그린 조각이면 배율로 나눔), 점수 유지', () => {
+  const tile = { x: 711, y: 533, width: 889, height: 667 };
+  assert.deepEqual(toFullBox({ x: 10, y: 20, width: 30, height: 40, score: 0.7 }, tile), { x: 721, y: 553, width: 30, height: 40, score: 0.7 });
+  assert.deepEqual(toFullBox({ x: 10, y: 20, width: 30, height: 40 }, tile, 0.5), { x: 731, y: 573, width: 60, height: 80 });
+  // 배율이 0 · 음수면 1 로
+  assert.deepEqual(toFullBox({ x: 1, y: 1, width: 1, height: 1 }, { x: 5, y: 5, width: 9, height: 9 }, 0), { x: 6, y: 6, width: 1, height: 1 });
+});
+
+test('같은 얼굴 판정: IoU 0.3 이상 또는 작은 쪽의 절반 이상이 겹침', () => {
+  const a = { x: 0, y: 0, width: 100, height: 100 };
+  assert.equal(MERGE_IOU, 0.3);
+  assert.equal(MERGE_COVER, 0.5);
+  assert.equal(sameFace(a, { x: 40, y: 0, width: 100, height: 100 }), true); // IoU 60/140 = 0.43
+  assert.equal(sameFace(a, { x: 60, y: 0, width: 100, height: 100 }), false); // IoU 40/160 = 0.25, 덮음 0.4
+  assert.equal(sameFace(a, { x: 80, y: 80, width: 20, height: 20 }), true); // 작은 것이 큰 것 안
+  assert.equal(sameFace(a, { x: 90, y: 0, width: 20, height: 100 }), true); // 작은 쪽의 50% 겹침(조각 가장자리에 잘린 얼굴)
+  assert.equal(sameFace(a, { x: 91, y: 0, width: 20, height: 100 }), false); // 45%
+  assert.equal(sameFace(a, { x: 100, y: 0, width: 50, height: 50 }), false); // 맞닿기만
+});
+
+test('네모 합치기: 겹치는 것은 감싸는 네모 하나로(점수는 가장 높은 값), 떨어진 것은 따로, 사슬로 이어지면 한 무리', () => {
+  const full = { x: 100, y: 100, width: 50, height: 50, score: 0.6 };
+  const fromTile = { x: 104, y: 98, width: 50, height: 54, score: 0.9 };
+  const edgeHalf = { x: 100, y: 100, width: 26, height: 50, score: 0.4 }; // 조각 가장자리에 반만 잡힌 얼굴
+  const other = { x: 400, y: 100, width: 40, height: 40, score: 0.5 };
+  const out = mergeBoxes([full, other, fromTile, edgeHalf]);
+  assert.equal(out.length, 2);
+  assert.deepEqual(out[0], { x: 100, y: 98, width: 54, height: 54, score: 0.9 });
+  assert.deepEqual(out[1], other);
+  // 사슬: a~b, b~c 겹침(a~c 는 안 겹침) → 하나
+  const chain = mergeBoxes([
+    { x: 0, y: 0, width: 10, height: 10 },
+    { x: 5, y: 0, width: 10, height: 10 },
+    { x: 10, y: 0, width: 10, height: 10 },
+  ]);
+  assert.deepEqual(chain, [{ x: 0, y: 0, width: 20, height: 10 }]);
+  // 이상한 값은 버림
+  assert.deepEqual(mergeBoxes([{ x: NaN, y: 0, width: 1, height: 1 }, { x: 0, y: 0, width: 0, height: 5 }, null as never]), []);
+  assert.deepEqual(mergeBoxes(undefined as never), []);
+});
+
+test('그림 밖 자르기: 가장자리 얼굴의 밖 좌표를 잘라 내고, 다 밖이면 뺌', () => {
+  const size = { width: 100, height: 80 };
+  assert.deepEqual(clipBoxes([{ x: -10, y: 70, width: 30, height: 20, score: 0.5 }], size), [{ x: 0, y: 70, width: 20, height: 10, score: 0.5 }]);
+  assert.deepEqual(clipBoxes([{ x: 120, y: 0, width: 10, height: 10 }], size), []);
+});
+
+test('25% 넓히기는 geometry facesFromBoxes 한 곳에서: 찾은 네모 100 → 스티커 125, 점선(auto) 상태로', () => {
+  const [m] = facesFromBoxes([{ x: 100, y: 100, width: 100, height: 80 }], { width: 1600, height: 1200 }, [], 1);
+  assert.equal(m.w, 125);
+  assert.equal(m.h, 125);
+  assert.equal(m.cx, 150);
+  assert.equal(m.cy, 140);
+  assert.equal(m.auto, true);
+  assert.equal(m.fromAuto, true);
+  // detect.ts 는 넓히지 않는다(두 번 넓히지 않게)
+  assert.doesNotMatch(code('../editor/mask/detect.ts'), /AUTO_GROW|1\.25/);
+});
+
+// ---- 실패 갈래(브라우저 전역을 흉내) ----
+
+function fakeBrowser(fetchImpl: (url: string) => Promise<Response>) {
+  const calls: string[] = [];
+  const g = globalThis as Record<string, unknown>;
+  const saved = { location: g.location, fetch: g.fetch };
+  g.location = { origin: 'http://127.0.0.1:9' };
+  g.fetch = (url: string) => {
+    calls.push(String(url));
+    return fetchImpl(String(url));
+  };
+  return {
+    calls,
+    restore() {
+      g.location = saved.location;
+      g.fetch = saved.fetch;
+    },
+  };
+}
+
+const canvas = { width: 100, height: 100 } as HTMLCanvasElement;
+
+test('실패 갈래: 모델 파일 404 → 오류(손으로 가리기 안내는 tool.ts), 다음 부름은 처음부터 다시 받음', async () => {
+  const env = fakeBrowser(async () => new Response('', { status: 404 }));
+  try {
+    await assert.rejects(detectFaces(canvas), /모델 파일을 받지 못했습니다\(404\)|Only URLs with a scheme|ERR_UNSUPPORTED|http/);
+    const first = env.calls.length;
+    assert.ok(env.calls.some((u) => u === 'http://127.0.0.1:9/admin/vendor/mediapipe/1.2.3/blaze_face_full_range.tflite'), '같이 둔 모델 주소');
+    await assert.rejects(detectFaces(canvas));
+    assert.ok(env.calls.length > first, '실패한 뒤 다시 받지 않음(열기 약속이 실패로 굳음)');
+  } finally {
+    env.restore();
+  }
+});
+
+test('실패 갈래: 연결 끊김(fetch 예외) → 오류', async () => {
+  const env = fakeBrowser(async () => {
+    throw new TypeError('Failed to fetch');
+  });
+  try {
+    await assert.rejects(detectFaces(canvas));
+  } finally {
+    env.restore();
+  }
+});
+
+test('불러오기 구조: tool.ts 는 detect.ts 를 동적 import 로만, detect.ts 는 같이 둔 파일만(CDN 없음)', () => {
+  const tool = code('../editor/mask/tool.ts');
+  const detect = code('../editor/mask/detect.ts');
+  assert.doesNotMatch(tool, /^import[^;]*['"]\.\/detect\.ts['"]/m, 'tool.ts 가 detect.ts 를 정적으로 불러옴(관리자 첫 화면에 들어감)');
+  assert.match(tool, /import\('\.\/detect\.ts'\)/);
+  assert.doesNotMatch(detect, /^import (?!type )/m, 'detect.ts 의 정적 import 는 타입만');
+  assert.doesNotMatch(detect, /jsdelivr|unpkg|https?:\/\//, 'detect.ts 에 바깥 주소');
+  // 바깥 호스트 이름은 막을 대상(TELEMETRY_HOST) 하나뿐
+  assert.deepEqual([...detect.matchAll(/googleapis\.com/g)].length, 1);
+  // 시험 흉내가 아닌 실제 화면(detect 를 비움)은 실제 찾기, null 은 찾지 않음
+  assert.match(tool, /options\.detect === undefined \? realDetect : options\.detect/);
+});
+
+// ---- 라이브러리 사용 기록 전송 막기 ----
+
+test('막을 요청 판정: 호스트가 정확히 odml.pa.googleapis.com 일 때만(문자열 · URL · Request)', () => {
+  assert.equal(TELEMETRY_HOST, 'odml.pa.googleapis.com');
+  assert.equal(isTelemetryRequest('https://odml.pa.googleapis.com/v1/log'), true);
+  assert.equal(isTelemetryRequest(new URL('https://odml.pa.googleapis.com/v1/log?x=1')), true);
+  assert.equal(isTelemetryRequest(new Request('https://ODML.pa.googleapis.com/v1/log', { method: 'POST' })), true);
+  for (const url of [
+    'https://abc.supabase.co/rest/v1/posts',
+    'https://storage.googleapis.com/x',
+    'https://x.odml.pa.googleapis.com/v1/log',
+    'https://odml.pa.googleapis.com.evil.test/v1/log',
+    'https://evil.test/?u=https://odml.pa.googleapis.com/v1/log',
+    '/admin/vendor/mediapipe/1.2.3/blaze_face_full_range.tflite',
+    'not a url ::',
+  ]) {
+    assert.equal(isTelemetryRequest(url), false, url);
+  }
+  assert.equal(isTelemetryRequest(undefined), false);
+  assert.equal(isTelemetryRequest(42), false);
+});
+
+test('fetch 감싸기: 한 번만 감싸고, 그 호스트만 원래 fetch 를 부르지 않고 거절, 다른 요청은 인자 · this 그대로', async () => {
+  const seen: { self: unknown; args: unknown[] }[] = [];
+  const original = function (this: unknown, ...args: unknown[]) {
+    seen.push({ self: this, args });
+    return Promise.resolve(new Response('ok'));
+  };
+  const target: { fetch?: unknown } = { fetch: original };
+  blockLibraryTelemetry(target);
+  const guarded = target.fetch as (...a: unknown[]) => Promise<Response>;
+  assert.notEqual(guarded, original);
+  blockLibraryTelemetry(target);
+  assert.equal(target.fetch, guarded, '두 번 감쌈');
+  await assert.rejects(guarded('https://odml.pa.googleapis.com/v1/log', { method: 'POST', body: 'x' }), TypeError);
+  assert.equal(seen.length, 0, '막을 요청이 원래 fetch 로 감');
+  const init = { method: 'POST', headers: { apikey: 'anon' }, body: '{}' };
+  const self = { name: 'window' };
+  const res = await guarded.call(self, 'https://abc.supabase.co/rest/v1/posts', init);
+  assert.equal(await res.text(), 'ok');
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].self, self, 'this 가 바뀜');
+  assert.equal(seen[0].args[0], 'https://abc.supabase.co/rest/v1/posts');
+  assert.equal(seen[0].args[1], init, '인자가 바뀜');
+  assert.equal(seen[0].args.length, 2);
+  // fetch 가 없는 곳에서는 아무것도 하지 않는다
+  const none: { fetch?: unknown } = {};
+  blockLibraryTelemetry(none);
+  assert.equal(none.fetch, undefined);
+});

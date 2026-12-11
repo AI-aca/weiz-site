@@ -147,8 +147,13 @@ export function askState(marks: readonly Mark[]): string {
 export const RECHECK = '가린 곳이 바뀌어 다시 확인이 필요합니다. 사진을 다시 보고 확인 칸에 표시하세요.';
 export const ANSWER_FIRST = '위의 물음에 먼저 답하세요.';
 export const DETECT_WAIT = '얼굴을 찾는 중입니다. 끝나면 올릴 수 있습니다.';
-/** 자동 찾기를 기다리는 시간(ms). 넘으면 손으로 가리기로 안내하고 올리기를 푼다(임시 값). */
-export const DETECT_TIMEOUT_MS = 10000;
+/**
+ * 자동 찾기를 기다리는 시간(ms). 넘으면 손으로 가리기로 안내하고 올리기를 푼다(M2 에서 정함, docs/08).
+ * 근거: 처음 한 번 받는 파일이 약 15.5MB(WASM 14.0MB · 모델 1.0MB · JS 0.5MB, 압축 전 16,242,116바이트). 휴대폰 LTE 약 10Mbps 면 받기 약 13초,
+ * 열기 · 찾기(전체 1번 + 4조각)는 데스크톱 헤드리스 Chromium 에서 첫 장 약 2초(휴대폰 값은 미확인)라 합쳐 약 15초에 여유를 더했다.
+ * 시간이 넘어도 받기는 뒤에서 이어지고(detect.ts) 다음 장부터 바로 찾는다. 기다리는 동안에도 손으로 가릴 수 있다.
+ */
+export const DETECT_TIMEOUT_MS = 20000;
 
 export const pendingLine = (n: number): string => `자동으로 놓은 ${n}곳을 확인하세요. 점선 스티커를 누르면 확인됩니다.`;
 export const pendingAsk = (n: number): string => `자동으로 놓은 ${n}곳을 확인하지 않았습니다. 그대로 올릴까요?`;
