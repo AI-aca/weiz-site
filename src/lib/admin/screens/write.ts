@@ -84,7 +84,22 @@ import {
   type MarkKey,
 } from '../editor/memo-fill';
 import { PHOTO_WAIT, STORY_TEXT, factsFilled, factsFrom, factsValue, firstFactsProblem, storyFields, type StoryFields } from '../editor/story-fields';
-import { EXISTING_LABEL, NL_TEXT, existingKind, existingText, monthLabel, newsletterPanel, nlFrom, nlPreviewData, nlProblemLine, type NewsletterPanel } from '../editor/newsletter';
+import {
+  EXISTING_LABEL,
+  NL_FILL_TEXT,
+  NL_TEXT,
+  existingKind,
+  existingText,
+  monthLabel,
+  newsletterPanel,
+  nlFillState,
+  nlFrom,
+  nlMarksFrom,
+  nlPreviewData,
+  nlProblemLine,
+  type NewsletterPanel,
+  type PrevLoad,
+} from '../editor/newsletter';
 import { templateGate, writeOpens } from '../template-gate';
 import { templateCategory, templateGroups } from '../editor/template-pick';
 import { KEEP_NOTE, clearDraft, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
@@ -420,11 +435,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     /** counts 가 있으면 결과 줄은 남은 노란 칸 수로 그릴 때마다 다시 만든다(paintFill — [맞음] · 고치기 뒤 줄어든다) */
     result: { text: string; notes: string[]; tone: 'ok' | 'error'; counts?: { filled: number; differs: number; cut: number; hadGuesses: boolean } } | null;
   } = { memo: '', marks: new Map(), undo: null, result: null };
+  /** 소식지 W-D(../editor/newsletter.ts): 일정 메모 · 노란 칸 · 되돌리기 · 지난달 가져오기 상태 — 걸음을 오가도(패널을 다시 만들어도) 남는다 */
+  let nlFill = nlFillState();
   function resetFill(): void {
     fill.memo = '';
     fill.marks = new Map();
     fill.undo = null;
     fill.result = null;
+    nlFill = nlFillState();
     past.rows = null;
     past.say = '';
     past.error = '';
@@ -432,6 +450,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   /** 보관본의 남은 노란 칸을 되살린다(원문 조각 없이) */
   function restoreFill(d: Draft | null): void {
     for (const p of pendingFrom(d?.fill)) fill.marks.set(p.key, { state: 'guess', value: p.value, quote: '', guess: p.guess });
+    // 소식지 일정의 노란 칸(nl.<자리>.<칸>)
+    const nlMarks = nlMarksFrom(d?.fill);
+    if (nlMarks.size) nlFill.marks = nlMarks;
   }
   /** 지난 학급개설안내에서 반 가져오기(W-C A6) — 열림 · 불러온 글 · 알림 */
   const past: { open: boolean; loading: boolean; error: string; say: string; rows: { id: number; title: string; date: string; classes: ClassRow[] }[] | null } = {
@@ -483,7 +504,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
 
   // ── 기기 보관
   function collect(): Draft {
-    const pending = pendingOf(fill.marks, markValue);
+    const pending = [...pendingOf(fill.marks, markValue), ...(isNl() && nl ? nl.pending() : [])];
     return {
       v: 1,
       savedAt: Date.now(),
@@ -703,6 +724,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     if (!draftOnly) {
       const open = guessKeys();
       if (open.length) return { message: FILL_TEXT.pending(open.length), field: `memo:${open[0]}`, step: 'info' };
+      // 소식지 일정 메모의 노란 칸(W-D)
+      const nlOpen = isNl() && nl ? nl.guesses() : 0;
+      if (nlOpen) return { message: FILL_TEXT.pending(nlOpen), field: 'nl-guess', step: 'info' };
     }
     if (isNl()) {
       const month = nlMonth();
@@ -937,6 +961,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     if (field === 'classes') return classes?.reveal() ?? root.querySelector('[data-class-panel]');
     if (field === 'facts') return facts?.reveal()?.el ?? root.querySelector('[data-story-fields]');
     if (field === 'newsletter') return nl?.reveal() ?? root.querySelector('[data-nl-panel]');
+    if (field === 'nl-guess') return nl?.revealGuess() ?? root.querySelector('[data-nl-panel]');
     if (field === 'month') return nl?.monthSelect ?? null;
     if (field === 'topics') return root.querySelector<HTMLElement>('[data-topic] input') ?? root.querySelector<HTMLElement>('[data-topics-add]');
     return root.querySelector<HTMLElement>(`[data-field="${field}"]`);
@@ -1732,6 +1757,29 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     );
   }
 
+  /**
+   * 소식지 W-D [지난달 소식지 가져오기]: 같은 센터의 소식지 가운데 고른 달보다 앞선 가장 늦은 달 한 건(이 글은 뺀다).
+   * 읽기만 한다(저장 · 상태는 건드리지 않음). 걸러 고르는 일은 받은 줄로도 다시 한다(조건이 빠져도 앞선 달만 쓰게).
+   */
+  async function loadPrevNewsletter(month: string): Promise<PrevLoad> {
+    const center = state.center_id;
+    if (!month || !center) return { error: NL_FILL_TEXT.prevNeed };
+    const first = `${month}-01`;
+    const { data, error } = await ctx.supabase
+      .from('posts')
+      .select('id, newsletter_month, template_data')
+      .eq('template', 'newsletter')
+      .eq('center_id', center)
+      .lt('newsletter_month', first)
+      .order('newsletter_month', { ascending: false })
+      .limit(3);
+    if (error) return { error: NL_FILL_TEXT.prevError(errorText(error)) };
+    const best = ((data ?? []) as Row[])
+      .filter((r) => r.id !== row?.id && typeof r.newsletter_month === 'string' && r.newsletter_month < first)
+      .sort((a, b) => String(b.newsletter_month).localeCompare(String(a.newsletter_month)))[0];
+    return best ? { month: String(best.newsletter_month).slice(0, 7), data: best.template_data } : null;
+  }
+
   // ── 2. 주요 정보 — 소식지(시안 op-newsletter). 제목 · 본문 · 사진 칸 없음(제목 · 요약은 자료에서 만든다).
   function drawNewsletterInfo(form: HTMLFormElement, focusField?: string): void {
     // 센터: 운영실은 자기 센터(고정 글자), 원장님은 고른다(소식지는 센터마다 — 통합 없음)
@@ -1780,6 +1828,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         changed();
       },
       onMonth: () => void checkExisting(),
+      fill: nlFill,
+      loadPrev: loadPrevNewsletter,
     });
     form.append(nl.el);
     const leave = (to: StepKey) => {

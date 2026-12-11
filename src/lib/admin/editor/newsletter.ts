@@ -11,6 +11,9 @@
  *   [달 밖 항목 모두 빼기]로 한 번에 뺄 수 있다.
  * - 넣은 글자를 고쳐 쓰지 않는다(앞뒤 빈칸만 뺀다). 맞지 않는 곳은 아래 목록에 보인다. 일정은 화면이 날짜순이므로 번호가 아니라
  *   "5월 20일(목) 일정 "단원 평가" · 내용: …" 처럼 날짜 · 내용으로 부른다(nlProblemLine).
+ * - 입력 쉽게 W-D: [지난달 소식지 가져오기](주차 수 · 납부 문구 · "매월 사용" 카드, 날짜는 비움)와 주요 일정의 "한 줄에 하나" 메모 →
+ *   [일정 줄 채우기](memo-parse.ts readSchedule, AI 없음). 짐작 값은 W-C 와 같은 노란 칸 — [맞음] 전에는 다음으로 가지 않는다(write.ts).
+ *   둘 다 되돌리기 단추가 있다. 순수 함수(prevCopy · planScheduleFill · nlOpenGuesses · nlMarksFrom · remapNlMarks)는 newsletter-fill.test.ts.
  * 순수 함수(nlFrom · nlData · fillHolidays · outsideMonth · dropOutside · monthOptions · eventOrder)는 editor.test.ts 가 시험한다.
  * data-nl-* 속성으로 시험한다(__tests__/write.e2e.mjs).
  */
@@ -31,8 +34,12 @@ import {
   type NlTable,
 } from '../../post-newsletter.ts';
 import { problemLine, type TemplateProblem } from '../../post-template.ts';
+import { emailPattern, phonePattern } from '../../privacy-patterns.ts';
+import { maskMemo } from '../ai-write.ts';
 import { h, uid } from '../dom.ts';
+import { MEMO_TEXT, UNREAD_TEXT, readSchedule, type GuessKind, type ScheduleRead } from '../memo-parse.ts';
 import { RULE_TEXT, STATUS_LABEL, everPublished, returnReason, statusOf } from '../review.ts';
+import { FILL_TEXT, GUESS_SHORT, liveState, markEl, type FillMark, type MarkState, type PendingGuess } from './memo-fill.ts';
 import { emptyTable, tableGrid, type TableLimits } from './table.ts';
 
 // ── 입력 자료(저장 전 모양: 고르지 않은 값 · 빈 칸을 그대로 담는다) ──────────────
@@ -246,6 +253,294 @@ export function nlPreviewData(data: Record<string, unknown> | null): Record<stri
   return { ...data, holidays: data.holidays.filter((x) => x && typeof x === 'object' && typeof (x as { open?: unknown }).open === 'boolean') };
 }
 
+// ── 입력 쉽게 W-D(계획서 Rw7Kp3Nx9Bq2Lt5 1-3 A6 · 1-4 · 1-7): 지난달 소식지 가져오기 · 일정 한 줄 메모 → 일정 줄 ─────
+//
+// - 지난달 가져오기: 학사 주차 수(날짜는 비움) · 납부 문구(날짜는 비움) · "매월 사용" 소식 카드만. 일정 · 공휴일은 달마다 달라 가져오지 않는다.
+//   이미 넣은 값은 덮어쓰지 않는다. [가져오기 되돌리기]로 가져오기 전 주차 · 납부 · 카드로 돌린다.
+// - 일정 메모: memo-parse.ts readSchedule(규칙 읽기, AI 없음)로 한 줄(또는 날짜)마다 일정 한 건을 새로 넣는다. 날짜 · 내용 · 종류는 메모 글자
+//   그대로에서만. 연도는 고른 달에서 온다(고른 달 밖의 날짜는 넣지 않는다). 짐작(요일 다름 · 어림)은 노란 칸 — [맞음] 전에는 다음으로 가지 않는다.
+//   이미 같은 날짜 · 내용의 일정이 있으면 넣지 않는다. [채우기 되돌리기]로 채우기 직전 일정으로 돌린다.
+// - 노란 칸 · 출처 표시 모양과 문구는 W-C(memo-fill.ts markEl · FILL_TEXT · GUESS_SHORT · GUESS_TEXT)를 그대로 쓴다.
+
+/** 화면 문구(W-C FILL_TEXT 에 없는 소식지 말만) */
+export const NL_FILL_TEXT = {
+  memoTitle: '메모로 일정 넣기',
+  memoLabel: '주요 일정 — 한 줄에 하나',
+  memoHelp: '"3/2 새 학기 개강"처럼 한 줄에 날짜와 내용을 적거나 붙여 넣으세요. 대충 써도 됩니다. 학생 이름 · 전화번호는 적지 마세요.',
+  fill: '일정 줄 채우기',
+  nothing: '메모에서 날짜를 찾지 못했습니다. "3/2 개강"처럼 한 줄에 날짜와 내용을 적어 주세요.',
+  needMonth: '달을 먼저 고르세요. 메모의 날짜는 고른 달의 해로 읽습니다.',
+  /** 채우기 결과 한 줄(left = 지금 남은 노란 칸) */
+  result: (added: number, left: number, dup: number, hadGuesses: boolean) =>
+    [
+      added ? `일정 ${added}건을 넣었습니다.` : '새로 넣은 일정이 없습니다.',
+      left ? `노란 칸 ${left}곳을 확인해 주세요. 맞으면 [맞음]을 눌러 주세요.` : hadGuesses ? '노란 칸을 모두 확인했습니다.' : '',
+      dup ? `이미 넣은 일정과 같은 ${dup}건은 넣지 않았습니다.` : '',
+    ]
+      .filter(Boolean)
+      .join(' '),
+  outside: (quote: string, month: string) => `"${quote}" — ${monthLabel(month)} 밖의 날짜라 넣지 않았습니다.`,
+  personal: (quote: string) => `"${quote}" — 전화번호 · 이메일로 보이는 글이 있어 내용 칸에 넣지 않았습니다.`,
+  full: (max: number) => `일정은 ${max}건까지라 나머지는 넣지 않았습니다.`,
+  noKind: '종류',
+  noTitle: '내용',
+  prevOpen: '지난달 소식지 가져오기',
+  prevHelp: '학사 주차 수 · 수강료 납부 문구 · "매월 사용" 소식 카드만 가져옵니다. 날짜는 새 달에 맞지 않아 비워 둡니다.',
+  prevLoading: '지난 소식지를 불러오는 중…',
+  prevNeed: '달과 센터를 먼저 고르세요.',
+  prevNone: '이 센터의 지난 소식지가 없습니다.',
+  prevError: (why: string) => `지난 소식지를 불러오지 못했습니다. ${why}`,
+  prevUndo: '가져오기 되돌리기',
+  prevUndone: '가져오기 전 값으로 되돌렸습니다.',
+} as const;
+
+/** 지난 소식지에서 가져온 결과 */
+export interface PrevCopy {
+  next: NlInput;
+  /** 넣은 주차 수(날짜는 빈 칸) */
+  weeks: number;
+  /** 납부 문구를 넣었나 */
+  pay: boolean;
+  /** 넣은 "매월 사용" 카드 수 */
+  cards: number;
+  /** "매월 사용"이 아니라 가져오지 않은 카드 수 */
+  skipped: number;
+  /** 같은 제목 카드가 이미 있어 넣지 않은 수 */
+  same: number;
+  /** 카드 상한으로 넣지 않은 수 */
+  full: number;
+}
+
+const cloneCard = (c: NlCardIn): NlCardIn => ({ ...c, table: c.table ? { head: [...c.table.head], rows: c.table.rows.map((r) => [...r]) } : null });
+
+/**
+ * 지난 소식지 → 지금 소식지에 가져올 값(계획서 1-3 A6). 지어내지 않는다: 날짜는 옮기지 않고 비운다.
+ * - 주차: 지금 주차가 비어 있을 때만, 지난 소식지와 같은 수의 빈 주차(시작일 · 끝 날은 운영실이 넣는다)
+ * - 납부: 지금 문구가 비어 있을 때만 문구(날짜 칸은 그대로)
+ * - 소식 카드: "매월 사용" 카드만, 같은 제목이 없을 때 뒤에 붙인다(상한까지)
+ */
+export function prevCopy(cur: NlInput, prev: NlInput): PrevCopy {
+  const next: NlInput = { ...cur, weeks: cur.weeks.map((w) => ({ ...w })), pay: { ...cur.pay }, cards: cur.cards.map(cloneCard) };
+  let weeks = 0;
+  if (!next.weeks.length && prev.weeks.length) {
+    weeks = Math.min(prev.weeks.length, NL_LIMITS.weeks);
+    next.weeks = Array.from({ length: weeks }, () => ({ start: '', end: '' }));
+  }
+  let pay = false;
+  if (!next.pay.text.trim() && prev.pay.text.trim()) {
+    next.pay.text = prev.pay.text.trim();
+    pay = true;
+  }
+  let cards = 0;
+  let same = 0;
+  let full = 0;
+  const monthly = prev.cards.filter((c) => c.monthly);
+  for (const c of monthly) {
+    const title = c.title.trim();
+    if (title && next.cards.some((x) => x.title.trim() === title)) {
+      same++;
+      continue;
+    }
+    if (next.cards.length >= NL_LIMITS.cards) {
+      full++;
+      continue;
+    }
+    next.cards.push(cloneCard(c));
+    cards++;
+  }
+  return { next, weeks, pay, cards, skipped: prev.cards.length - monthly.length, same, full };
+}
+
+/** 가져오기 결과 한 줄 */
+export function prevText(r: PrevCopy, fromMonth: string): string {
+  const parts = [r.weeks ? `학사 주차 ${r.weeks}개(날짜는 비움)` : '', r.pay ? '수강료 납부 문구(날짜는 비움)' : '', r.cards ? `소식 카드 ${r.cards}개` : ''].filter(Boolean);
+  const head = parts.length ? `${monthLabel(fromMonth)} 소식지에서 가져왔습니다: ${parts.join(' · ')}.` : `${monthLabel(fromMonth)} 소식지에서 새로 가져올 값이 없습니다.`;
+  return [
+    head,
+    r.weeks || r.pay ? '날짜는 새 달에 맞게 넣어 주세요.' : '',
+    r.skipped ? `"매월 사용"이 아닌 카드 ${r.skipped}개는 가져오지 않았습니다.` : '',
+    r.same ? `같은 제목 카드 ${r.same}개는 이미 있어 넣지 않았습니다.` : '',
+    r.full ? `카드는 ${NL_LIMITS.cards}개까지라 ${r.full}개는 넣지 않았습니다.` : '',
+    '일정 · 공휴일은 달마다 달라 가져오지 않습니다.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** 일정 한 건의 채우기 표시: 날짜(시작~끝) · 종류 · 내용 */
+export type NlMarkField = 'date' | 'kind' | 'title';
+export type NlEventMarks = Partial<Record<NlMarkField, FillMark>>;
+/** 일정 번호(n.events 의 자리, 0부터) → 표시 */
+export type NlMarks = Map<number, NlEventMarks>;
+export const NL_MARK_FIELDS: readonly NlMarkField[] = ['date', 'kind', 'title'];
+
+/** 표시를 맞대어 볼 일정 칸의 지금 값(날짜는 "시작~끝") */
+export function eventFieldValue(e: NlEventIn, f: NlMarkField): string {
+  if (f === 'date') return `${e.start.trim()}~${e.end.trim()}`;
+  return f === 'kind' ? e.kind.trim() : e.title.trim();
+}
+
+/** 보관본 · 시험용 칸 이름: nl.2.date(일정 자리 · 칸) — memo-fill.ts 의 반 · 설명회 칸 이름과 겹치지 않는다 */
+export const nlMarkKey = (i: number, f: NlMarkField) => `nl.${i}.${f}`;
+
+export interface ScheduleFill {
+  /** 채운 뒤 일정 목록(앞은 그대로, 새 일정은 뒤에) */
+  events: NlEventIn[];
+  /** 새 일정의 표시(자리 → 표시) */
+  marks: NlMarks;
+  added: number;
+  guesses: number;
+  dup: number;
+  /** 넣지 못한 곳 — 화면에 그대로 보인다 */
+  notes: string[];
+}
+
+const hasPersonal = (s: string) => phonePattern().test(s) || emailPattern().test(s);
+
+/**
+ * 일정 한 줄 메모 → 새 일정 줄(계획서 1-4 · 1-7). 메모는 readSchedule(sr)로 읽은 것. month = 고른 달(YYYY-MM).
+ * - 날짜는 메모 글자에서 읽은 값만. 연도는 고른 달의 해(읽을 때 기준 날짜를 그 달 1일로 둔다)라 고른 달 안의 날짜는 연도 짐작으로 보지 않는다.
+ *   고른 달 밖이면 넣지 않고 notes 에 남긴다.
+ * - 내용은 날짜 옆 글자 그대로(앞뒤 기호만 뺌). 전화번호 · 이메일이 든 내용은 넣지 않는다(일정은 넣고 내용 칸은 비움).
+ * - 종류는 메모의 낱말(휴원 · 시험 · 개강 · 납부 · 설명회 …)에서만. 없으면 비우고 "메모에 없음".
+ * - 같은 날짜 · 같은 내용의 일정이 이미 있으면 넣지 않는다(dup).
+ */
+export function planScheduleFill(events: readonly NlEventIn[], sr: ScheduleRead, month: string): ScheduleFill {
+  const next = events.map((e) => ({ ...e }));
+  const marks: NlMarks = new Map();
+  const notes = sr.read.unread.map((u) => `"${u.quote.trim()}" — ${UNREAD_TEXT[u.reason]}`);
+  let added = 0;
+  let guesses = 0;
+  let dup = 0;
+  let fullSaid = false;
+  for (const it of sr.items) {
+    const { start, end } = it.date.value;
+    const line = [it.date.quote.trim(), it.title?.quote.trim()].filter(Boolean).join(' ');
+    if (!inMonth(start, month) || !inMonth(end, month)) {
+      notes.push(NL_FILL_TEXT.outside(line, month));
+      continue;
+    }
+    const rawTitle = it.title?.quote.trim() ?? '';
+    const personal = rawTitle !== '' && hasPersonal(rawTitle);
+    if (personal) notes.push(NL_FILL_TEXT.personal(line));
+    const title = personal ? '' : rawTitle;
+    const endValue = end && end !== start ? end : '';
+    if (next.some((e) => e.start.trim() === start && (e.end.trim() || '') === endValue && e.title.trim() === title)) {
+      dup++;
+      continue;
+    }
+    if (next.length >= NL_LIMITS.events) {
+      if (!fullSaid) notes.push(NL_FILL_TEXT.full(NL_LIMITS.events));
+      fullSaid = true;
+      continue;
+    }
+    const e: NlEventIn = { ...emptyEvent(start), end: endValue, kind: it.kind?.value ?? '', title };
+    const i = next.push(e) - 1;
+    added++;
+    // 연도는 고른 달에서 왔다(메모에 없던 값을 지어낸 것이 아님) — 그 밖의 짐작(요일 다름 · 어림)만 노란 칸
+    const guess = it.date.guess.filter((g) => g !== 'year');
+    if (guess.length) guesses++;
+    const m: NlEventMarks = {
+      date: { state: guess.length ? 'guess' : 'filled', value: eventFieldValue(e, 'date'), quote: line, guess },
+      kind: it.kind ? { state: 'filled', value: e.kind, quote: it.kind.quote.trim(), guess: [] } : { state: 'missing', value: '', quote: '', guess: [] },
+      title: title ? { state: 'filled', value: title, quote: rawTitle, guess: [] } : { state: 'missing', value: '', quote: '', guess: [] },
+    };
+    marks.set(i, m);
+  }
+  return { events: next, marks, added, guesses, dup, notes };
+}
+
+/**
+ * 메모를 읽어 채우기 계획까지. 연도 없는 날짜는 고른 달 1일 이후 가장 가까운 날로 읽는다.
+ * status: month(달을 고르지 않음) · empty(메모가 빔) · nothing(날짜가 든 줄이 없음 — notes 에 읽지 않은 곳) · read
+ */
+export function scheduleFillFromMemo(
+  memo: string,
+  events: readonly NlEventIn[],
+  month: string,
+): { plan: ScheduleFill | null; status: 'month' | 'empty' | 'nothing' | 'read'; cut: number; notes: string[] } {
+  if (!parseMonth(month)) return { plan: null, status: 'month', cut: 0, notes: [] };
+  const sr = readSchedule(memo, { base: `${month}-01` });
+  if (sr.read.status === 'empty') return { plan: null, status: 'empty', cut: 0, notes: [] };
+  if (!sr.items.length) return { plan: null, status: 'nothing', cut: sr.read.cut, notes: sr.read.unread.map((u) => `"${u.quote.trim()}" — ${UNREAD_TEXT[u.reason]}`) };
+  return { plan: planScheduleFill(events, sr, month), status: 'read', cut: sr.read.cut, notes: [] };
+}
+
+/** 지금 값으로 본 표시 상태(값을 고치면 표시가 사라진다) */
+export function nlMarkState(marks: NlMarks, events: readonly NlEventIn[], i: number, f: NlMarkField): MarkState | null {
+  const m = marks.get(i)?.[f];
+  const e = events[i];
+  if (!m || !e) return null;
+  return liveState(m, eventFieldValue(e, f));
+}
+
+/** 아직 [맞음]을 누르지 않은(값도 고치지 않은) 노란 칸 — 화면 순서(날짜순) */
+export function nlOpenGuesses(marks: NlMarks, events: readonly NlEventIn[]): { i: number; f: NlMarkField }[] {
+  return eventOrder(events).flatMap((i) => NL_MARK_FIELDS.filter((f) => nlMarkState(marks, events, i, f) === 'guess').map((f) => ({ i, f })));
+}
+
+/** 기기 보관본에 남길 노란 칸(원문 조각 없이 — 메모 글자를 보관하지 않는다) */
+export function nlPendingOf(marks: NlMarks, events: readonly NlEventIn[]): PendingGuess[] {
+  return nlOpenGuesses(marks, events).map(({ i, f }) => {
+    const m = marks.get(i)![f]!;
+    return { key: nlMarkKey(i, f), value: m.value, guess: [...m.guess] };
+  });
+}
+
+/** 보관본의 노란 칸 → 표시(소식지 칸 이름만, 모양이 틀리면 버림) */
+export function nlMarksFrom(raw: unknown): NlMarks {
+  const out: NlMarks = new Map();
+  if (!Array.isArray(raw)) return out;
+  const kinds = Object.keys(GUESS_SHORT);
+  for (const x of raw) {
+    const r = x && typeof x === 'object' ? (x as Record<string, unknown>) : null;
+    const km = r && typeof r.key === 'string' ? /^nl\.(\d{1,2})\.(date|kind|title)$/.exec(r.key) : null;
+    if (!r || !km || typeof r.value !== 'string' || !r.value) continue;
+    const guess = Array.isArray(r.guess) ? r.guess.filter((g): g is GuessKind => typeof g === 'string' && kinds.includes(g)) : [];
+    if (!guess.length) continue;
+    const i = Number(km[1]);
+    out.set(i, { ...out.get(i), [km[2]]: { state: 'guess', value: r.value, quote: '', guess } });
+  }
+  return out;
+}
+
+/** 일정 자리가 바뀐 뒤(빼기 · 달 밖 빼기) 표시를 그 일정을 따라 옮긴다. kept[새 자리] = 옛 자리. 뺀 일정의 표시는 버린다. */
+export function remapNlMarks(marks: NlMarks, kept: readonly number[]): NlMarks {
+  const out: NlMarks = new Map();
+  kept.forEach((old, now) => {
+    const m = marks.get(old);
+    if (m) out.set(now, m);
+  });
+  return out;
+}
+
+/** 표시 이름(단추 aria-label 용) */
+export function nlMarkLabel(e: NlEventIn, f: NlMarkField): string {
+  const name = `${e.start.trim() && dayLabel(e.start) ? dayLabel(e.start) : '날짜 없는'} 일정${e.title.trim() ? ` "${e.title.trim()}"` : ''}`;
+  return `${name} ${f === 'date' ? '날짜' : f === 'kind' ? '종류' : '내용'}`;
+}
+
+/**
+ * 화면을 다시 그려도(걸음을 오가도) 남는 채우기 상태. 글 만들기 화면이 한 번 만들어 패널에 넘긴다.
+ * memo · 원문 조각 · 되돌리기 값은 화면 메모리에만 둔다(기기 보관본에는 남은 노란 칸만 — nlPendingOf).
+ */
+export interface NlFillState {
+  memo: string;
+  marks: NlMarks;
+  /** [채우기 되돌리기]: 채우기 직전 일정 · 표시 */
+  undo: { events: NlEventIn[]; marks: NlMarks } | null;
+  /** counts 가 있으면 결과 줄은 그릴 때마다 남은 노란 칸 수로 다시 만든다 */
+  result: { text: string; notes: string[]; tone: 'ok' | 'error'; counts?: { added: number; dup: number; cut: number; hadGuesses: boolean } } | null;
+  prev: { loading: boolean; say: string; tone: 'ok' | 'error'; undo: Pick<NlInput, 'weeks' | 'pay' | 'cards'> | null };
+}
+
+export function nlFillState(marks: NlMarks = new Map()): NlFillState {
+  return { memo: '', marks, undo: null, result: null, prev: { loading: false, say: '', tone: 'ok', undo: null } };
+}
+
+/** 지난 소식지 읽기 결과(글 만들기 화면이 DB 에서 읽는다) */
+export type PrevLoad = { month: string; data: unknown } | null | { error: string };
+
 /** 같은 센터 · 같은 달 소식지가 이미 있을 때 그 글의 상태(임시저장을 돌려보냄 · 내린 글로 더 나눈다) */
 export type ExistingKind = 'draft' | 'returned' | 'unpublished' | 'pending' | 'published';
 
@@ -304,6 +599,12 @@ export interface NewsletterPanel {
   monthSelect: HTMLSelectElement;
   /** 같은 달 소식지 안내 · 저장 오류를 넣을 자리(달 칸 바로 아래) */
   notice: HTMLElement;
+  /** 아직 [맞음]을 누르지 않은 노란 칸 수(W-D) */
+  guesses(): number;
+  /** 첫 노란 칸의 [맞음] 단추(일정 접기를 펼친 뒤). 없으면 null */
+  revealGuess(): HTMLElement | null;
+  /** 기기 보관본에 남길 노란 칸(원문 조각 없음) */
+  pending(): PendingGuess[];
 }
 
 export interface NewsletterPanelOptions {
@@ -317,6 +618,10 @@ export interface NewsletterPanelOptions {
   /** 달이 바뀐 뒤(같은 달 소식지 확인용) */
   onMonth: (month: string) => void;
   today?: string;
+  /** W-D 채우기 상태(걸음을 오가도 남게 화면이 한 번 만들어 넘긴다). 없으면 패널이 만든다. */
+  fill?: NlFillState;
+  /** 지난 소식지 읽기(같은 센터, 고른 달보다 앞 가운데 가장 늦은 달). 없으면 [지난달 소식지 가져오기]를 보이지 않는다. */
+  loadPrev?: (month: string) => Promise<PrevLoad>;
 }
 
 const KIND_LABEL = (k: string) => (k in NL_KINDS ? NL_KINDS[k as NlKind] : k);
@@ -333,6 +638,7 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
   /** 처음 연 새 글에서 "비어 있습니다"를 바로 늘어놓지 않는다. 고치거나 저장을 누른 뒤부터 보인다. */
   let shown = opts.initial !== null && opts.initial !== undefined;
   const open = new Set<string>(['holidays', 'events']);
+  const fs = opts.fill ?? nlFillState();
 
   const today = opts.today ?? kstToday();
   const monthSelect = h('select', { id: uid('nl-month'), class: 'adm-input', 'data-field': 'month', 'data-nl-month': '' });
@@ -579,17 +885,25 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
         h('p', {}, tag(e.kind), ' 고치는 중'),
         btn('지우기', { 'aria-label': `${e.title.trim() || `${i + 1}번째 일정`} 지우기`, 'data-nl-event-drop': String(i + 1) }, () => dropEvent(i)),
       ),
-      kindSelect(e, `e${i}-kind`, () => {
-        const t = el.querySelector(`[data-nl-event="${i + 1}"][data-nl-editing] .adm-nl-tag`);
-        t?.replaceWith(tag(e.kind));
-      }),
-      h(
-        'div',
-        { class: 'adm-nl-2col' },
-        input('시작일', `e${i}-start`, { get: () => e.start, set: (v) => (e.start = v) }, { type: 'date' }, undefined, 'req'),
-        input('끝 날(하루면 비움)', `e${i}-end`, { get: () => e.end, set: (v) => (e.end = v) }, { type: 'date' }),
+      markSlot(
+        i,
+        'kind',
+        kindSelect(e, `e${i}-kind`, () => {
+          const t = el.querySelector(`[data-nl-event="${i + 1}"][data-nl-editing] .adm-nl-tag`);
+          t?.replaceWith(tag(e.kind));
+        }),
       ),
-      input('내용', `e${i}-title`, { get: () => e.title, set: (v) => (e.title = v) }, { maxlength: NL_LIMITS.eventTitle, enterkeyhint: 'next' }, undefined, 'req'),
+      markSlot(
+        i,
+        'date',
+        h(
+          'div',
+          { class: 'adm-nl-2col' },
+          input('시작일', `e${i}-start`, { get: () => e.start, set: (v) => (e.start = v) }, { type: 'date' }, undefined, 'req'),
+          input('끝 날(하루면 비움)', `e${i}-end`, { get: () => e.end, set: (v) => (e.end = v) }, { type: 'date' }),
+        ),
+      ),
+      markSlot(i, 'title', input('내용', `e${i}-title`, { get: () => e.title, set: (v) => (e.title = v) }, { maxlength: NL_LIMITS.eventTitle, enterkeyhint: 'next' }, undefined, 'req')),
       input('대상', `e${i}-target`, { get: () => e.target, set: (v) => (e.target = v) }, { maxlength: NL_LIMITS.eventTarget, enterkeyhint: 'next' }, undefined, 'optional'),
       input('덧붙임', `e${i}-note`, { get: () => e.note, set: (v) => (e.note = v) }, { maxlength: NL_LIMITS.eventNote, enterkeyhint: 'done' }, undefined, 'optional'),
       h(
@@ -610,6 +924,8 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
       // 일정이 많아도 목록이 길어지지 않게 한 장을 낮게: 종류 · 날짜 한 줄, 내용 한 줄, [고치기]는 오른쪽
       h('p', { class: 'adm-nl-evcard__meta' }, tag(e.kind), h('span', { class: 'adm-card__meta' }, meta)),
       h('p', { class: 'adm-card__title' }, e.title.trim() || '(내용 없음)'),
+      // 메모에서 넣은 일정: 출처(메모: "3/2 새 학기 개강") 또는 노란 칸(날짜 짐작)
+      fs.marks.has(i) ? markSlot(i, 'date') : null,
       h(
         'div',
         { class: 'adm-card__actions' },
@@ -621,6 +937,10 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
     );
   }
   function dropEvent(i: number): void {
+    fs.marks = remapNlMarks(
+      fs.marks,
+      n.events.map((_, k) => k).filter((k) => k !== i),
+    );
     n.events.splice(i, 1);
     editing = null;
     draw('event-add');
@@ -638,6 +958,7 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
       'events',
       '주요 일정',
       summaries.events(),
+      memoBox(),
       n.events.length ? list : h('p', { class: 'adm-help', 'data-nl-no-event': '' }, '넣은 일정이 없습니다.'),
       h(
         'button',
@@ -960,6 +1281,7 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
     const calId = uid('nl-cal');
     const listId = uid('nl-list');
     body.replaceChildren(
+      ...(opts.loadPrev ? [prevBox()] : []),
       h(
         'div',
         { class: 'adm-nl-grid' },
@@ -996,8 +1318,215 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
     }
   }
 
-  /** 다시 그리지 않고 바꾸는 것: 요약 글자 · 달력 · 주차 알림 · 맞지 않는 곳 · 달 밖 상자 */
+  // ── W-D 노란 칸 · 출처 표시(모양 · 문구는 W-C markEl) ─────────────
+  /** 칸 묶음(field) 둘레에 표시 자리를 둔다. field 가 없으면 표시만(접힌 일정 카드). */
+  function markSlot(i: number, f: NlMarkField, field?: HTMLElement): HTMLElement {
+    const wrap = h('div', { class: 'adm-nl-markslot', 'data-nl-mark-slot': nlMarkKey(i, f) }, field ?? null);
+    paintSlot(wrap, i, f);
+    return wrap;
+  }
+  function paintSlot(wrap: HTMLElement, i: number, f: NlMarkField): void {
+    for (const old of wrap.querySelectorAll(':scope > [data-memo-mark]')) old.remove();
+    const m = fs.marks.get(i)?.[f];
+    const st = nlMarkState(fs.marks, n.events, i, f);
+    if (!m || !st) {
+      delete wrap.dataset.memoState;
+      return;
+    }
+    wrap.dataset.memoState = st;
+    wrap.append(markEl(nlMarkKey(i, f), m, st, nlMarkLabel(n.events[i], f), { ok: () => confirmMark(i, f), fix: () => fixMark(i, f), use: () => undefined }));
+  }
+  function paintSlots(): void {
+    for (const wrap of el.querySelectorAll<HTMLElement>('[data-nl-mark-slot]')) {
+      const km = /^nl\.(\d+)\.(date|kind|title)$/.exec(wrap.dataset.nlMarkSlot ?? '');
+      if (km) paintSlot(wrap, Number(km[1]), km[2] as NlMarkField);
+    }
+  }
+  /** [맞음]: 짐작 값을 확인했다 — 노란 칸을 걷고 다음 노란 칸(없으면 채우기 결과 줄)으로 초점 */
+  function confirmMark(i: number, f: NlMarkField): void {
+    const m = fs.marks.get(i)?.[f];
+    if (!m) return;
+    m.state = 'filled';
+    changed();
+    const next = el.querySelector<HTMLElement>('[data-memo-ok]') ?? el.querySelector<HTMLElement>('[data-memo-result]');
+    next?.focus();
+  }
+  /** [고치기]: 그 일정을 펼쳐 그 칸으로 */
+  function fixMark(i: number, f: NlMarkField): void {
+    editing = i;
+    open.add('events');
+    draw(`e${i}-${f === 'date' ? 'start' : f}`);
+  }
+
+  // ── W-D 일정 한 줄 메모 → 일정 줄 ─────────────────────
+  let fillOut: HTMLElement | null = null;
+  function memoBox(): HTMLElement {
+    const id = uid('nl-memo');
+    const hid = uid('nl-memo-t');
+    const area = h('textarea', { id, class: 'adm-input adm-textarea adm-textarea--short', rows: 4, autocomplete: 'off', 'data-nl-memo': '' });
+    area.value = fs.memo;
+    const personal = h('p', { class: 'adm-return-box adm-memo-fill__warn', role: 'status', 'data-memo-personal': '' });
+    const showPersonal = () => {
+      const k = fs.memo.trim() ? maskMemo(fs.memo).masked : 0;
+      personal.hidden = k === 0;
+      personal.textContent = k ? FILL_TEXT.personal(k) : '';
+    };
+    showPersonal();
+    // 메모는 화면 상태에만 둔다(changed() 를 부르지 않는다 — 기기 보관본 · 저장 자료에 들어가지 않음)
+    area.addEventListener('input', () => {
+      fs.memo = area.value;
+      showPersonal();
+    });
+    fillOut = h('div', { class: 'adm-memo-fill__out', 'data-memo-result-box': '' });
+    paintFill();
+    return h(
+      'section',
+      { class: 'adm-memo-fill adm-nl-memo', 'aria-labelledby': hid, 'data-nl-memo-box': '' },
+      h('h3', { class: 'adm-h2', id: hid }, NL_FILL_TEXT.memoTitle),
+      h('div', { class: 'adm-field' }, h('label', { for: id }, NL_FILL_TEXT.memoLabel), area, h('p', { class: 'adm-help' }, NL_FILL_TEXT.memoHelp)),
+      personal,
+      h(
+        'div',
+        { class: 'adm-memo-fill__acts' },
+        h('button', { type: 'button', class: 'adm-btn', 'data-nl-memo-run': '', 'data-focus-key': 'nl-memo-run', disabled: n.events.length >= NL_LIMITS.events, onclick: runFill }, NL_FILL_TEXT.fill),
+        fs.undo ? h('button', { type: 'button', class: 'adm-btn', 'data-nl-memo-undo': '', onclick: undoFill }, FILL_TEXT.undo) : null,
+      ),
+      fillOut,
+      h('p', { class: 'adm-help' }, FILL_TEXT.keep),
+    );
+  }
+  function runFill(): void {
+    const r = scheduleFillFromMemo(fs.memo, n.events, n.month);
+    if (!r.plan) {
+      fs.result = { text: r.status === 'month' ? NL_FILL_TEXT.needMonth : r.status === 'empty' ? MEMO_TEXT.empty : NL_FILL_TEXT.nothing, notes: r.notes, tone: 'error' };
+      return paintFill(true);
+    }
+    const plan = r.plan;
+    const before = { events: n.events.map((e) => ({ ...e })), marks: new Map(fs.marks) };
+    n.events = plan.events;
+    for (const [i, m] of plan.marks) fs.marks.set(i, m);
+    // 되돌리기는 일정을 넣은 채우기에만(넣은 것이 없으면 앞의 되돌리기 값을 그대로 둔다)
+    if (plan.added) fs.undo = before;
+    fs.result = { text: '', notes: plan.notes, tone: 'ok', counts: { added: plan.added, dup: plan.dup, cut: r.cut, hadGuesses: plan.guesses > 0 } };
+    editing = null;
+    open.add('events');
+    draw();
+    changed();
+    el.querySelector<HTMLElement>('[data-memo-result]')?.focus();
+  }
+  /** [채우기 되돌리기]: 채우기 직전 일정으로 한 번에 */
+  function undoFill(): void {
+    if (!fs.undo) return;
+    n.events = fs.undo.events;
+    fs.marks = fs.undo.marks;
+    fs.undo = null;
+    fs.result = { text: FILL_TEXT.undone, notes: [], tone: 'ok' };
+    editing = null;
+    draw();
+    changed();
+    el.querySelector<HTMLElement>('[data-memo-result]')?.focus();
+  }
+  function resultText(r: NonNullable<NlFillState['result']>): string {
+    const c = r.counts;
+    if (!c) return r.text;
+    const left = nlOpenGuesses(fs.marks, n.events).length;
+    return [NL_FILL_TEXT.result(c.added, left, c.dup, c.hadGuesses), c.cut ? MEMO_TEXT.cut(c.cut) : ''].filter(Boolean).join(' ');
+  }
+  /** 채우기 결과 줄 · 넣지 않은 곳 목록을 다시 그린다(focus: 결과 줄로 초점) */
+  function paintFill(focus = false): void {
+    if (!fillOut) return;
+    const r = fs.result;
+    const out: HTMLElement[] = [];
+    if (r) {
+      out.push(h('p', { class: r.tone === 'error' ? 'adm-form__error' : 'adm-memo-fill__result', role: 'status', tabindex: -1, 'data-memo-result': r.tone }, resultText(r)));
+      if (r.notes.length) {
+        out.push(
+          h(
+            'div',
+            { class: 'adm-memo-notes', 'data-memo-notes': String(r.notes.length) },
+            h('p', { class: 'adm-memo-notes__t' }, FILL_TEXT.unreadTitle),
+            h('ul', {}, r.notes.map((x) => h('li', {}, x))),
+          ),
+        );
+      }
+    }
+    fillOut.replaceChildren(...out);
+    if (focus) fillOut.querySelector<HTMLElement>('[data-memo-result]')?.focus();
+  }
+
+  // ── W-D 지난달 소식지 가져오기 ──────────────────────────
+  function prevBox(): HTMLElement {
+    const p = fs.prev;
+    return h(
+      'div',
+      { class: 'adm-past-box adm-nl-prev', 'data-nl-prev': '' },
+      h('button', { type: 'button', class: 'adm-btn', 'data-nl-prev-run': '', 'data-focus-key': 'nl-prev-run', disabled: p.loading, onclick: () => void runPrev() }, NL_FILL_TEXT.prevOpen),
+      h('p', { class: 'adm-help' }, NL_FILL_TEXT.prevHelp),
+      p.loading ? h('p', { class: 'adm-count', role: 'status' }, NL_FILL_TEXT.prevLoading) : null,
+      h('p', { class: p.tone === 'error' ? 'adm-form__error adm-past__say' : 'adm-help adm-past__say', role: 'status', tabindex: -1, hidden: !p.say, 'data-nl-prev-say': p.tone }, p.say),
+      p.undo ? h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-nl-prev-undo': '', onclick: undoPrev }, NL_FILL_TEXT.prevUndo) : null,
+    );
+  }
+  const focusPrevSay = () => el.querySelector<HTMLElement>('[data-nl-prev-say]')?.focus();
+  async function runPrev(): Promise<void> {
+    if (!opts.loadPrev || fs.prev.loading) return;
+    const month = n.month;
+    fs.prev.loading = true;
+    fs.prev.say = '';
+    draw('nl-prev-run');
+    let r: PrevLoad;
+    try {
+      r = await opts.loadPrev(month);
+    } catch (err) {
+      r = { error: NL_FILL_TEXT.prevError(err instanceof Error ? err.message : String(err)) };
+    }
+    fs.prev.loading = false;
+    if (month !== n.month) {
+      // 불러오는 사이 달을 바꿨다: 옛 달 기준 결과는 쓰지 않는다
+      draw();
+      return;
+    }
+    if (r && 'error' in r) {
+      fs.prev.say = r.error;
+      fs.prev.tone = 'error';
+    } else if (!r) {
+      fs.prev.say = NL_FILL_TEXT.prevNone;
+      fs.prev.tone = 'ok';
+    } else {
+      const before = { weeks: n.weeks.map((w) => ({ ...w })), pay: { ...n.pay }, cards: n.cards.map(cloneCard) };
+      const c = prevCopy(n, nlFrom(r.data, r.month));
+      if (c.weeks || c.pay || c.cards) {
+        n = { ...n, weeks: c.next.weeks, pay: c.next.pay, cards: c.next.cards };
+        fs.prev.undo = before;
+        if (c.weeks) open.add('weeks');
+        if (c.pay) open.add('pay');
+        if (c.cards) open.add('cards');
+        changed();
+      }
+      fs.prev.say = prevText(c, r.month);
+      fs.prev.tone = 'ok';
+    }
+    draw();
+    focusPrevSay();
+  }
+  /** [가져오기 되돌리기]: 가져오기 전 주차 · 납부 · 카드로(일정은 그대로) */
+  function undoPrev(): void {
+    const u = fs.prev.undo;
+    if (!u) return;
+    n = { ...n, weeks: u.weeks, pay: u.pay, cards: u.cards };
+    fs.prev.undo = null;
+    fs.prev.say = NL_FILL_TEXT.prevUndone;
+    fs.prev.tone = 'ok';
+    editingCard = null;
+    draw();
+    changed();
+    focusPrevSay();
+  }
+
+  /** 다시 그리지 않고 바꾸는 것: 요약 글자 · 달력 · 주차 알림 · 맞지 않는 곳 · 달 밖 상자 · 노란 칸 */
   function light(): void {
+    paintSlots();
+    paintFill();
     for (const [k, f] of Object.entries(summaries)) {
       const x = el.querySelector(`[data-nl-summary="${k}"]`);
       if (x) x.textContent = f();
@@ -1032,6 +1561,10 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
               'data-nl-drop-outside': '',
               onclick: () => {
                 if (!window.confirm(`달 밖 항목(${outsideText(out)})을 뺍니다. 되돌릴 수 없습니다. 뺄까요?`)) return;
+                fs.marks = remapNlMarks(
+                  fs.marks,
+                  n.events.map((_, k) => k).filter((k) => !out.events.includes(k)),
+                );
                 n = dropOutside(n, n.month);
                 editing = null;
                 draw();
@@ -1093,6 +1626,15 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
     value: () => n,
     data: () => nlData(n),
     problems,
+    guesses: () => nlOpenGuesses(fs.marks, n.events).length,
+    pending: () => nlPendingOf(fs.marks, n.events),
+    revealGuess() {
+      const first = nlOpenGuesses(fs.marks, n.events)[0];
+      if (!first) return null;
+      open.add('events');
+      draw();
+      return el.querySelector<HTMLElement>(`[data-memo-ok="${nlMarkKey(first.i, first.f)}"]`) ?? el.querySelector<HTMLElement>(`[data-nl-mark-slot="${nlMarkKey(first.i, first.f)}"]`);
+    },
     reveal() {
       shown = true;
       const all = problems();
