@@ -115,7 +115,7 @@ async function refreshed(page, table = 'result_settings') {
 /** 큰 합계: ['영재학교=6명', …] (긴 이름 · 짧은 이름이 함께 있는 구분은 짧은 이름) */
 const totals = (page) =>
   page.locator('[data-res-totals] > div').evaluateAll((els) =>
-    els.map((el) => `${(el.querySelector('.res-tot__ks') ?? el.querySelector('dt'))?.textContent}=${el.querySelector('dd')?.textContent}`),
+    els.map((el) => `${(el.querySelector('.res-tot__ks') ?? el.querySelector('dt'))?.textContent}=${el.querySelector('.res-tot__fig')?.textContent}`),
   );
 /** 구분 띠: ['영재학교 6명', …] */
 const bands = (page) => page.locator('.res-band').evaluateAll((els) => els.map((el) => [...el.children].map((c) => c.textContent).join(' ')));
@@ -306,7 +306,7 @@ test('통합 메인 합격 실적: 다섯 구분(0 인 구분 빼고, 통합 역
   const html = await (await fetch(`${BASE}/`)).text();
   for (const name of REAL_NAMES) assert.ok(!html.includes(name), `실명 "${name}" 이 통합 메인 HTML 에 있음`);
   // 보이는 이름(휴대폰 짧은 이름 · 1024px 이상 긴 이름)=숫자단위
-  const cells = (page) => page.locator('#results .board__stat').evaluateAll((els) => els.map((el) => `${el.querySelector('dt')?.innerText}=${el.querySelector('dd')?.innerText?.replace(/\s+/g, '')}`));
+  const cells = (page) => page.locator('#results .board__stat').evaluateAll((els) => els.map((el) => `${el.querySelector('dt')?.innerText}=${el.querySelector('.board__fig')?.innerText?.replace(/\s+/g, '')}`));
   const ALL5 = { 360: ['영재학교=6명', '과학고=4명', '자사·외·국제고=2명', '영재교육원=3명', '경시대회=2건'], 1440: ['영재학교=6명', '과학고=4명', '자사고·외고·국제고=2명', '영재교육원=3명', '경시대회=2건'] };
   for (const width of [360, 1440]) {
     const { page, errors, context, log } = await open('/', width);

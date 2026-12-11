@@ -9,6 +9,9 @@
  *   줄마다 칸 너비가 같고 합치면 판 너비, 줄 첫 칸만 왼쪽 선이 없고 모든 칸에 아래 선(선이 끊기거나 겹치지 않게).
  * - 가로 넘침 0, 칸 밖으로 나간 글자 0(세 자리 · 네 자리 숫자 포함).
  * - 센터 페이지 숫자판(휴대폰 두 칸 격자)은 넓은 화면 한 줄 · 넘침 없음만 확인한다.
+ * - 긴 숫자(2026-12-11 채점 [고침]): 칸 1~5 × 999 · 1,234 · 12,345 · 123,456 × 폭 360~1440(8가지), 세 숫자판 모두 숫자 · 단위 넘침 · 겹침 ·
+ *   가로 넘침 0, 휴대폰 숫자 20px 이상, 세 자리 이하는 고치기 전 크기 그대로. 천 단위 쉼표 · 숫자 세기(쉼표 꼴 · 단위 고정) · 화면 읽기(끝값 한 번).
+ *   결과 표: reports/results-board/long-report.json
  *
  * 준비: node scripts/build-fake.mjs
  * 실행: node --test src/components/hub/tests/results-board.e2e.mjs
@@ -17,13 +20,14 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { answer } from '../../../../verify/fake-postgrest.mjs';
 import { FAKE_TABLES } from '../../../../verify/fake-data.mjs';
 import { maskName } from '../../../../verify/fake-results.mjs';
+import { countEm, formatCount } from '../../../lib/results.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const PORT = Number(process.env.BOARD_PORT ?? 4395);
@@ -112,7 +116,7 @@ after(async () => {
 });
 
 /** gate: 주면 실적 조회 응답을 그 약속이 풀릴 때까지 붙든다 */
-async function open(pathname, width, data, { reducedMotion = 'no-preference', gate = null } = {}) {
+async function open(pathname, width, data, { reducedMotion = 'no-preference', gate = null, totals = null, javaScriptEnabled = true } = {}) {
   const context = await browser.newContext({
     viewport: { width, height: 800 },
     isMobile: width < 1024,
@@ -120,10 +124,13 @@ async function open(pathname, width, data, { reducedMotion = 'no-preference', ga
     locale: 'ko-KR',
     timezoneId: 'Asia/Seoul',
     reducedMotion,
+    javaScriptEnabled,
   });
   await context.route('**/rest/v1/**', async (route) => {
     const req = route.request();
     if (req.url().includes('/rest/v1/result_')) await (gate ?? Promise.resolve());
+    // totals: 합계 보기 응답을 직접 준다(네 · 다섯 · 여섯 자리 수를 줄 수만큼 만들지 않고 — 보기와 같은 칸)
+    if (totals && req.url().includes('/rest/v1/result_entry_totals?')) return route.fulfill({ status: 200, headers: { 'content-type': 'application/json' }, body: JSON.stringify(totals) });
     const r = answer(req.url(), data, { method: req.method(), accept: req.headers().accept ?? '', prefer: req.headers().prefer ?? '' });
     return route.fulfill({ status: r.status, headers: { 'content-type': 'application/json', ...r.headers }, body: r.json === undefined ? '' : JSON.stringify(r.json) });
   });
@@ -149,8 +156,8 @@ function measure(page, cellSel) {
       cells: cells.map((el) => {
         const r = el.getBoundingClientRect();
         const cs = getComputedStyle(el);
-        // 보이는 글자 조각(자식 없는 요소)이 칸 경계를 넘는지, 칸 자체가 넘치는지
-        const texts = [...el.querySelectorAll('*')].filter((t) => t.childElementCount === 0 && t.textContent.trim() && t.getClientRects().length > 0);
+        // 보이는 글자 조각(자식 없는 요소, 화면 읽기용 .sr-only 빼고)이 칸 경계를 넘는지, 칸 자체가 넘치는지
+        const texts = [...el.querySelectorAll('*')].filter((t) => t.childElementCount === 0 && t.textContent.trim() && t.getClientRects().length > 0 && !t.closest('.sr-only'));
         const out = texts.filter((t) => {
           const tr = t.getBoundingClientRect();
           return tr.right > r.right + 0.5 || tr.left < r.left - 0.5;
@@ -204,7 +211,7 @@ function assertLayout(m, n, width, label, { mobileRows = MOBILE_ROWS[n], edges =
   }
 }
 
-const hubCells = (page) => page.locator('#results .board__stat').evaluateAll((els) => els.map((el) => `${el.querySelector('dt').innerText}=${el.querySelector('dd').innerText.replace(/\s+/g, '')}`));
+const hubCells = (page) => page.locator('#results .board__stat').evaluateAll((els) => els.map((el) => `${el.querySelector('dt').innerText}=${el.querySelector('.board__fig').innerText.replace(/\s+/g, '')}`));
 
 test('통합 메인 숫자판: 칸 1~5개 · 폭 여섯 가지 — 넓은 화면 한 줄 같은 너비, 휴대폰 3·2 / 2·2 / 3 / 2 / 1, 넘침 없음', async () => {
   for (const n of [1, 2, 3, 4, 5]) {
@@ -214,7 +221,7 @@ test('통합 메인 숫자판: 칸 1~5개 · 폭 여섯 가지 — 넓은 화면
       await page.locator('#results').scrollIntoViewIfNeeded();
       await page.waitForFunction((k) => document.querySelectorAll('#results .board__stat').length === k && !document.querySelector('#results [data-stats]').hidden, n);
       // 숫자 세는 움직임이 끝나기를 기다린다(넘침은 끝 숫자로 잰다)
-      await page.waitForFunction((want) => [...document.querySelectorAll('#results [data-num]')].map((e) => e.textContent.trim()).join(',') === want, CATS.filter((c) => counts[c]).map((c) => String(counts[c])).join(','));
+      await page.waitForFunction((want) => [...document.querySelectorAll('#results [data-num]')].map((e) => e.textContent.trim()).join(',') === want, CATS.filter((c) => counts[c]).map((c) => formatCount(counts[c])).join(','));
       assertLayout(await measure(page, '#results .board__stat'), n, width, '통합 메인');
       if ([360, 768, 1280, 1440].includes(width)) await page.locator('#results').screenshot({ path: path.join(SHOTS, `hub-${n}cells-${width}.png`) });
       assert.deepEqual(errors, []);
@@ -227,9 +234,9 @@ test('통합 메인 숫자판: 이름 · 단위 · 순서는 공용 구분 그�
   const counts = HUB_SETS[5];
   const a = await open('/', 390, tables(rows(counts)));
   await a.page.locator('#results').scrollIntoViewIfNeeded();
-  await a.page.waitForFunction(() => document.querySelector('#results [data-cat="gifted_school"] [data-num]')?.textContent.trim() === '1234');
+  await a.page.waitForFunction(() => document.querySelector('#results [data-cat="gifted_school"] [data-num]')?.textContent.trim() === '1,234');
   await a.page.waitForFunction(() => document.querySelector('#results [data-cat="contest"] [data-num]')?.textContent.trim() === '133');
-  assert.deepEqual(await hubCells(a.page), ['영재학교=1234명', '과학고=610명', '자사·외·국제고=153명', '영재교육원=2048명', '경시대회=133건']);
+  assert.deepEqual(await hubCells(a.page), ['영재학교=1,234명', '과학고=610명', '자사·외·국제고=153명', '영재교육원=2,048명', '경시대회=133건']);
   await a.context.close();
   const b = await open('/', 1280, tables(rows(counts)));
   await b.page.locator('#results').scrollIntoViewIfNeeded();
@@ -344,6 +351,236 @@ test('센터 페이지 숫자판(바꾸지 않음): 칸 2 · 3 · 4 · 5개 넓�
       const twoCol = Array.from({ length: Math.ceil(n / 2) }, (_, i) => Math.min(2, n - i * 2));
       assertLayout(await measure(page, '[data-center-results] .cres__cell'), n, width, '센터 페이지', { mobileRows: twoCol, edges: false, fillMobile: false });
       assert.deepEqual(errors, []);
+      await context.close();
+    }
+  }
+});
+
+// ── 긴 숫자(네 · 다섯 · 여섯 자리) — 칸 폭에 맞춰 줄어드는 숫자 · 천 단위 쉼표 · 화면 읽기 ──────────────
+
+const LONG_WIDTHS = [360, 390, 430, 767, 768, 1024, 1280, 1440];
+const LONG_VALUES = [999, 1234, 12345, 123456];
+/** 칸 수별 구분(긴 이름 자사고·외고·국제고가 든 3칸 · 5칸 포함) */
+const LONG_CATS = {
+  1: ['gifted_center'],
+  2: ['gifted_school', 'science_hs'],
+  3: ['gifted_school', 'elite_hs', 'contest'],
+  4: ['gifted_school', 'science_hs', 'gifted_center', 'contest'],
+  5: CATS,
+};
+/** 고치기 전 숫자 크기(px) — 세 자리 이하는 이 크기 그대로여야 한다 */
+const BEFORE_PX = {
+  results: (w) => (w < 768 ? 36 : w < 1024 ? 48 : 60),
+  center: (w) => (w < 768 ? 36 : w < 1024 ? 48 : 60),
+  hub: (w, n) => (w < 768 ? (n === 3 || n === 5 ? 28 : 40) : w < 1024 ? 34 : w < 1280 ? 44 : 52),
+};
+const BOARDS = {
+  hub: { path: '/', cell: '#results .board__stat', num: '.board__num', fig: '.board__fig', scope: 'all' },
+  center: { path: '/songdo/', cell: '[data-center-results] .cres__cell', num: '.cres__v', fig: '.cres__fig', scope: 'songdo' },
+  results: { path: '/results/', cell: '[data-res-totals] > div', num: '.res-tot__v', fig: '.res-tot__fig', scope: 'all' },
+};
+/** 긴 숫자 결과(보고용): 판 · 폭 · 값 → 가장 큰 넘침 px */
+const longReport = [];
+
+/** 합계 보기 줄(통합 · 송도 모두): 고른 구분마다 v */
+const totalsOf = (cats, v) => ['all', 'songdo'].flatMap((scope) => cats.map((category) => ({ scope, category, school_year: 2027, year_before: false, n: v })));
+
+/** 숫자 · 단위 넘침 재기: 칸 오른쪽 · 왼쪽 경계를 넘은 px(겹침 포함) · 칸 안 넘침 · 페이지 가로 넘침 · 숫자 크기 */
+function measureLong(page, board) {
+  return page.evaluate(({ cell, num, fig }) => {
+    const cells = [...document.querySelectorAll(cell)];
+    return {
+      overflowX: document.documentElement.scrollWidth - window.innerWidth,
+      cells: cells.map((el) => {
+        const r = el.getBoundingClientRect();
+        const leaves = [...el.querySelectorAll('*')].filter((t) => t.childElementCount === 0 && t.textContent.trim() && t.getClientRects().length > 0 && !t.closest('.sr-only'));
+        const over = Math.max(0, ...leaves.map((t) => Math.max(t.getBoundingClientRect().right - r.right, r.left - t.getBoundingClientRect().left)), el.scrollWidth - el.clientWidth);
+        const n = el.querySelector(num);
+        return { top: Math.round(r.top), width: r.width, over, px: parseFloat(getComputedStyle(n).fontSize), text: el.querySelector(fig).innerText.replace(/\s+/g, '') };
+      }),
+    };
+  }, board);
+}
+
+function assertLong(m, kind, n, width, v) {
+  const at = `${kind} · 칸 ${n} · ${width}px · ${formatCount(v)}`;
+  const over = Math.max(m.overflowX, ...m.cells.map((c) => c.over));
+  longReport.push({ kind, n, width, value: formatCount(v), over: Math.round(over * 10) / 10, px: m.cells.map((c) => c.px) });
+  assert.equal(m.cells.length, n, `${at}: 칸 수`);
+  assert.ok(m.overflowX <= 0, `${at}: 페이지 가로 넘침 ${m.overflowX}px`);
+  for (const c of m.cells) {
+    assert.ok(c.over <= 0.5, `${at}: 숫자 · 단위가 칸 밖으로 ${c.over.toFixed(1)}px (${c.text})`);
+    assert.equal(c.text, `${formatCount(v)}${c.text.endsWith('건') ? '건' : '명'}`, `${at}: 숫자 글자`);
+    if (width < 768) assert.ok(c.px >= 20, `${at}: 휴대폰 숫자 ${c.px}px < 20px`);
+  }
+  if (width >= 768) {
+    assert.equal(new Set(m.cells.map((c) => c.top)).size, 1, `${at}: 한 줄`);
+    assert.ok(m.cells.every((c) => Math.abs(c.width - m.cells[0].width) <= 1), `${at}: 칸 폭`);
+  }
+  // 세 자리 이하는 고치기 전과 같은 크기
+  if (v < 1000) assert.deepEqual(m.cells.map((c) => c.px), m.cells.map(() => BEFORE_PX[kind](width, n)), `${at}: 세 자리 숫자 크기가 바뀜`);
+}
+
+for (const kind of ['hub', 'center']) {
+  test(`긴 숫자 ${kind === 'hub' ? '통합 메인' : '센터 페이지'} 숫자판: 칸 1~5 × 999 · 1,234 · 12,345 · 123,456 × 폭 8 — 넘침 · 겹침 · 가로 넘침 0, 넓은 화면 한 줄, 세 자리 크기 그대로`, async () => {
+    const board = BOARDS[kind];
+    for (const n of [1, 2, 3, 4, 5]) {
+      for (const v of LONG_VALUES) {
+        for (const width of LONG_WIDTHS) {
+          const { page, context, errors } = await open(board.path, width, tables([]), { reducedMotion: 'reduce', totals: totalsOf(LONG_CATS[n], v) });
+          await page.locator('#results').scrollIntoViewIfNeeded();
+          const want = formatCount(v);
+          await page.waitForFunction(
+            ({ cell, num, k, want }) => {
+              const els = [...document.querySelectorAll(cell)];
+              return els.length === k && els.every((e) => e.querySelector(num)?.textContent === want);
+            },
+            { cell: board.cell, num: board.num, k: n, want },
+          );
+          assertLong(await measureLong(page, board), kind, n, width, v);
+          if (n === 5 && (v === 1234 || v === 12345) && [360, 768, 1024, 1280].includes(width)) {
+            await mkdir(path.join(SHOTS, 'long'), { recursive: true });
+            await page.locator('#results').screenshot({ path: path.join(SHOTS, 'long', `${kind}-${want.replace(',', '')}-${width}.png`) });
+          }
+          assert.deepEqual(errors, []);
+          await context.close();
+        }
+      }
+    }
+  });
+}
+
+test('긴 숫자 /results/ 큰 합계: 칸 1~5 × 999 · 1,234 · 12,345 · 123,456 × 폭 8 — 넘침 · 겹침 · 가로 넘침 0, 넓은 화면 한 줄, 세 자리 크기 그대로', async () => {
+  // /results/ 숫자는 공개 줄을 직접 센다(줄을 모두 그림). 여섯 자리 수만큼 줄을 만들 수 없어, 실제로 그린 칸의 숫자 글자와 --num-em 을
+  // 그리기 함수와 같은 함수(formatCount · countEm, 판의 --num-em-max 도)로 바꿔 CSS 규칙을 잰다. 실제 그리기의 쉼표는 아래 1,234줄 시험이 본다.
+  const board = BOARDS.results;
+  for (const n of [1, 2, 3, 4, 5]) {
+    const counts = Object.fromEntries(LONG_CATS[n].map((c) => [c, 3]));
+    for (const width of LONG_WIDTHS) {
+      const { page, context, errors } = await open('/results/', width, tables(rows(counts)));
+      await resTotals(page, LONG_CATS[n].map(() => 3));
+      for (const v of LONG_VALUES) {
+        const text = formatCount(v);
+        await page.evaluate(
+          ({ text, em }) => {
+            document.querySelector('[data-res-totals]').style.setProperty('--num-em-max', String(em));
+            for (const fig of document.querySelectorAll('[data-res-totals] .res-tot__fig')) {
+              fig.style.setProperty('--num-em', String(em));
+              fig.querySelector('.res-tot__v').textContent = text;
+            }
+          },
+          { text, em: countEm(text) },
+        );
+        assertLong(await measureLong(page, board), 'results', n, width, v);
+        if (n === 5 && (v === 1234 || v === 12345) && [360, 768, 1024, 1280].includes(width)) {
+          await mkdir(path.join(SHOTS, 'long'), { recursive: true });
+          await page.locator('[data-res-totals]').screenshot({ path: path.join(SHOTS, 'long', `results-${text.replace(',', '')}-${width}.png`) });
+        }
+      }
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+  }
+  await mkdir(SHOTS, { recursive: true });
+  await writeFile(path.join(SHOTS, 'long-report.json'), JSON.stringify(longReport, null, 1));
+});
+
+test('/results/ 실제 그리기: 1,234줄이면 "1,234명"(천 단위 쉼표) · 화면 읽기 끝값도 같은 꼴', async () => {
+  const { page, context, errors } = await open('/results/', 768, tables(rows({ gifted_school: 1234, contest: 7 })));
+  await resTotals(page, ['1,234', '7']);
+  assert.deepEqual(await page.locator('[data-res-totals] .sr-only').allTextContents(), ['1,234명', '7건']);
+  const m = await measureLong(page, BOARDS.results);
+  assert.deepEqual(m.cells.map((c) => c.text), ['1,234명', '7건']);
+  assert.ok(m.overflowX <= 0 && m.cells.every((c) => c.over <= 0.5), JSON.stringify(m));
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('숫자 세기: 쉼표 꼴로 세고(0 … 999 … 1,234) 끝값 정확 · 세는 동안 단위가 움직이지 않음 · 화면 읽기 도구에는 끝값만 한 번', async () => {
+  let release;
+  const gate = new Promise((r) => (release = r));
+  // 빌드 때 칸(가짜 빌드 자료 6 · 4 · 2 · 3 · 2)의 영재학교를 1,234 로 바꾸고, 다시 읽기도 같은 값을 돌려줘 다시 그리지 않게 한다
+  // → 움직임이 1,234 를 0 부터 센다
+  const totals = [
+    ['gifted_school', 1234],
+    ['science_hs', 4],
+    ['elite_hs', 2],
+    ['gifted_center', 3],
+    ['contest', 2],
+  ].map(([category, n]) => ({ scope: 'all', category, school_year: 2027, year_before: false, n }));
+  const { page, context, errors } = await open('/', 1280, FAKE_TABLES, { gate, totals });
+  await page.evaluate(
+    ({ em }) => {
+      const cell = document.querySelector('#results [data-cat="gifted_school"]');
+      cell.querySelector('.board__fig').style.setProperty('--num-em', String(em));
+      cell.querySelector('[data-num]').textContent = '1,234';
+      cell.querySelector('.sr-only').textContent = '1,234명';
+    },
+    { em: countEm('1,234') },
+  );
+  release();
+  const samples = [];
+  const aria = [];
+  let stop = false;
+  const sampling = (async () => {
+    while (!stop) {
+      const s = await page
+        .evaluate(() => {
+          const c = document.querySelector('#results [data-cat="gifted_school"]');
+          return { t: c.querySelector('[data-num]').textContent, unitLeft: c.querySelector('.board__unit').getBoundingClientRect().left };
+        })
+        .catch(() => null);
+      if (s) samples.push(s);
+      const snap = await page.locator('#results dl').ariaSnapshot().catch(() => null);
+      if (snap) aria.push(snap);
+      await page.waitForTimeout(20);
+    }
+  })();
+  for (let i = 0; i < 40; i += 1) {
+    await page.mouse.wheel(0, 120);
+    await page.waitForTimeout(40);
+    if (await page.evaluate(() => document.querySelector('#results').getBoundingClientRect().top < window.innerHeight * 0.6)) break;
+  }
+  await page.waitForTimeout(2500);
+  stop = true;
+  await sampling;
+  const texts = samples.map((s) => s.t);
+  assert.equal(texts.at(-1), '1,234', '끝값');
+  const middle = texts.filter((t) => t !== '1,234');
+  assert.ok(middle.length > 0, `세는 중간 숫자가 보여야 함: ${[...new Set(texts)]}`);
+  assert.ok(texts.every((t) => /^\d{1,3}(,\d{3})*$/.test(t)), `쉼표 꼴이 아닌 중간 숫자: ${texts.filter((t) => !/^\d{1,3}(,\d{3})*$/.test(t))}`);
+  assert.ok(middle.some((t) => t.includes(',')), `1,000 넘는 중간 숫자도 쉼표 꼴: ${[...new Set(middle)]}`);
+  // 단위 위치는 세는 내내 같다(숫자 칸 최소 폭 = 끝값 폭)
+  const lefts = [...new Set(samples.map((s) => Math.round(s.unitLeft * 10) / 10))];
+  assert.ok(Math.max(...lefts) - Math.min(...lefts) <= 0.5, `단위가 움직임: ${lefts}`);
+  // 접근성 트리: 늘 끝값만, 한 번씩(중간 값 없음)
+  for (const snap of aria) {
+    const tokens = snap.match(/\d[\d,]*\s*[명건]/g) ?? [];
+    assert.deepEqual(tokens.map((t) => t.replace(/\s/g, '')), ['1,234명', '4명', '2명', '3명', '2건'], `접근성 트리:\n${snap}`);
+  }
+  assert.ok(aria.length > 3);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('화면 읽기: 움직임 줄이기 · 자바스크립트 끔에서도 숫자판마다 끝값이 한 번씩만', async () => {
+  for (const [label, opts] of [
+    ['움직임 줄이기', { reducedMotion: 'reduce' }],
+    ['자바스크립트 끔', { javaScriptEnabled: false }],
+  ]) {
+    for (const [kind, path_, sel] of [
+      ['통합 메인', '/', '#results dl'],
+      ['/results/', '/results/', '[data-res-totals]'],
+      ['센터', '/songdo/', '[data-center-results] dl'],
+    ]) {
+      const { page, context } = await open(path_, 1280, FAKE_TABLES, opts);
+      await page.locator(sel).scrollIntoViewIfNeeded();
+      await page.waitForTimeout(600);
+      const snap = await page.locator(sel).ariaSnapshot();
+      const tokens = (snap.match(/\d[\d,]*\s*[명건]/g) ?? []).map((t) => t.replace(/\s/g, ''));
+      const visible = await page.locator(`${sel} [aria-hidden="true"]`).evaluateAll((els) => els.map((e) => e.textContent));
+      assert.equal(tokens.length, visible.length, `${label} · ${kind}: 끝값 수 ${tokens} / 칸 ${visible}`);
+      assert.deepEqual(tokens, visible, `${label} · ${kind}: 접근성 트리 = 보이는 끝값, 한 번씩`);
       await context.close();
     }
   }

@@ -54,7 +54,7 @@ const HIDDEN_MASKED = FAKE_RESULT_ENTRIES.filter((r) => !r.is_visible).map((r) =
 
 async function board(page) {
   return page.locator('#results .cres__cell').evaluateAll((cells) =>
-    cells.map((c) => [c.querySelector('dt')?.textContent?.trim(), c.querySelector('dd')?.textContent?.replace(/\s+/g, '')]),
+    cells.map((c) => [c.querySelector('dt')?.textContent?.trim(), c.querySelector('.cres__fig')?.textContent?.replace(/\s+/g, '')]),
   );
 }
 
