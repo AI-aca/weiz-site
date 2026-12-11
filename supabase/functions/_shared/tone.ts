@@ -1,0 +1,828 @@
+/**
+ * 글 말투 기준(톤앤매너) — 기계로 잴 수 있는 값은 모두 이 파일 한 곳에 둔다. 순수 모듈(화면 · DOM · 네트워크 · Node/Deno 전용 기능 없음, import 없음).
+ *
+ * 말투: B안 "또렷한 합니다체"(소유자 결정 2026-12-09). 공지 · 입시정보는 그 안에서 더 담백하게.
+ * 사람이 읽는 설명 · 예문은 docs/19-tone-and-voice.md. 그 문서의 목록 · 표는 이 파일 값과 같은지 시험이 본다(tone.test.mjs "문서 = 코드").
+ *
+ * 쓰는 곳(연결은 뒤 작업이 한다 — docs/19 8절)
+ *   - AI 지시문(supabase/functions/ai-write/prompt.ts): ENDINGS · ADDRESS · TITLE · SUMMARY · CLOSING_KINDS 값으로 [문체] 줄을 만든다.
+ *   - AI 문장 검사(ai-write 서버 함수 · 관리자 화면): toneCheck(draft, { source: 'ai' }).
+ *     서버 함수는 supabase/functions/_shared/ 의 복사본을 쓴다. 이 파일을 고치면 `node scripts/sync-shared.mjs` 로 다시 복사한다.
+ *   - 날짜 표기: formatKoDate() 하나(사이트의 날짜 함수 4개가 이 함수를 부르게 바꾼다).
+ *   - 과장 낱말: findExaggeration() — **방문자가 읽는 글자에만** 쓴다(글 제목 · 요약 · 본문, 자료 파일의 글자 값, 빌드 결과 HTML 의 보이는 글자).
+ *     CSS · 코드 · 주석 · 속성 값은 보지 않는다(총괄 결정 2026-12-10). 그래서 소스 전체를 훑는 banned-phrases 규칙(content-rules.ts)에는 넣지 않는다.
+ *
+ * 걸림(block)과 경고(warn)
+ *   - 기본은 경고다. 경고는 공개를 막지 않고 운영실 화면에 노란 표시로만 보인다.
+ *   - AI 가 쓴 문장(source 'ai')의 해요체 · 금지 부탁 어미만 걸림이다(총괄 결정 2026-12-09).
+ *
+ * 모든 검사는 먼저 보이지 않는 글자(제어 문자 · 서식 문자 · 한글 채움 문자)를 지우고 NFC 로 맞춘 글자를 본다(stripToneHidden).
+ * 정규식은 모두 낱말 첫머리 · 고정 글자로 시작하거나 길이를 묶어, 긴 글에서도 글 길이에 비례하는 시간만 쓴다.
+ * 문장 경계 · 따옴표 자리 · 두 글자 묶음은 한 번만 구해 둔다(시험: 같은 걸림 수천 번 · 마침표 없음 · 한 글자 반복 · 공백만인 50,000자 0.1초 안).
+ *
+ * 금지 낱말 적는 법: content-rules.ts 의 BANNED_PHRASES 낱말은 주석에도 적지 않고, 실행 때 쓰는 문자열 · 정규식 안에서는 글자 코드로 만든다
+ * (그대로 적으면 줄임 없는 묶음에는 주석까지 남아, 이 파일을 가져다 쓰는 관리자 번들 dist/_astro/*.js 에 그 낱말이 나와 banned-phrases 가 막는다 — 시험이 실제로 묶어 본다).
+ *
+ * 시험: node --test src/lib/__tests__/tone.test.mjs (서버 · 키 · DB 없이)
+ * 한계(숨기지 않는다): 낱말 · 꼴 사전 방식이라 장면이 있는지, 입력에 없는 약속인지는 재지 못한다. 그것은 원장님 확인 화면 몫이다.
+ */
+
+// ── 판 ─────────────────────────────────────────────────
+
+/** 기준 판. 값을 바꾸면 올린다(AI 기록 · 채점이 어느 기준으로 쟀는지 남기기 위해) */
+export const TONE_VERSION = 'tone-v3';
+
+// ── 보이지 않는 글자 ────────────────────────────────────
+
+/**
+ * 한글 채움 문자 · 점자 빈칸(보이지 않는데 글자로 셈). ai-guard.ts 의 FILLERS 와 같은 다섯 글자 — 시험이 같은지 본다.
+ * U+115F · U+1160 · U+3164 · U+FFA0 · U+2800
+ */
+export const HIDDEN_FILLERS: readonly string[] = ['ᅟ', 'ᅠ', 'ㅤ', 'ﾠ', '⠀'];
+
+/** 지우는 글자: 제어 문자(줄바꿈 · 탭 · CR 빼고) · 서식 문자(Cf: 폭 0 공백 · 결합자 · BOM · soft hyphen · 방향 제어) · 채움 문자. text-guard.ts stripHidden + 채움 문자 */
+const HIDDEN_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\p{Cf}ᅟᅠㅤﾠ⠀]/gu;
+
+/** 검사용 글자: 보이지 않는 글자를 지우고 NFC 로 맞춘다(지운 뒤 맞춰야 "아(U+200B)이" · 분해된 한글이 붙는다). 글을 고치지 않는다 — 검사에만 쓴다 */
+export function stripToneHidden(text: string): string {
+  return String(text ?? '')
+    .replace(HIDDEN_RE, '')
+    .normalize('NFC');
+}
+
+// ── 값 ─────────────────────────────────────────────────
+
+/** 어미 */
+export const ENDINGS = {
+  /** 서술: 합니다체만 */
+  statement: '합니다체(~합니다 · ~습니다 · ~입니다)',
+  /** 부탁 · 안내: 이 꼴 하나 */
+  request: '~해 주세요',
+  /** 쓰지 않는 부탁 어미(AI 문장이면 걸림) */
+  forbidRequest: [
+    '~해 주시기 바랍니다',
+    '~해 주시길 바랍니다',
+    '~해 주시기를 바랍니다',
+    '~해 주시기 바라며',
+    '~하시기 바랍니다',
+    '~부탁합니다',
+    '~부탁드립니다',
+    '~부탁드리겠습니다',
+  ],
+  /** 문어체 부탁(경고 — AI 문장이어도 막지 않는다). "~해 주세요"로 */
+  formalRequest: '~해 주십시오',
+  /** 쓰지 않는 서술 어미(AI 문장이면 걸림, 따옴표 안 인용이면 경고). "~해 주세요 · ~주세요"만 허용. 꼴은 HAEYO_FORM */
+  forbidHaeyo: [
+    '~아요 · ~어요 · ~여요 · ~해요',
+    '~에요 · ~예요',
+    '~네요',
+    '~군요',
+    '~죠 · ~지요',
+    '~까요',
+    '~나요',
+    '~래요',
+    '~게요',
+    '~대요 · ~데요',
+    '~세요(부탁 "~주세요" 빼고)',
+    '줄어든 꼴(써요 · 켜요 · 배워요 · 봐요 · 돼요 · 가요?)',
+  ],
+  /** 과거(센터 이야기): "~했습니다". "~하였습니다"는 쓰지 않는다(경고) */
+  past: '~했습니다',
+  forbidPast: '~하였습니다',
+} as const;
+
+/**
+ * 해요체는 "요로 끝난다"가 아니라 어미 꼴로 판단한다(총괄 결정 2026-12-10 2차). 명사 목록을 쓰지 않는다 —
+ * "요"로 끝나는 명사(월요 · 화요 · 토요 · 강요 · 요요 · 민요 · 개요 · 소요 · 수요 · 필요 · 중요 · 주요 · 불필요 …)는 "요" 앞 글자가 아래 꼴이 아니라서 빠진다.
+ * 자리: 문장 끝 · 쉼표 · 괄호 · 따옴표 앞에서만 본다("좋아요 버튼"처럼 뒤에 낱말이 이어지면 어미가 아니다).
+ */
+export const HAEYO_FORM = {
+  /** "요" 바로 앞 글자가 이것이면 해요체: ~아요 · ~어요 · ~여요 · ~해요 · ~에요 · ~예요 · ~네요 · ~군요 · ~까요 · ~나요 · ~래요 · ~게요 · ~대요 · ~데요 · ~지요 · ~세요 */
+  before: ['아', '어', '여', '해', '에', '예', '네', '군', '까', '나', '래', '게', '대', '데', '지', '세'],
+  /** 줄어든 꼴: "요" 앞 글자가 받침 없이 이 모음이면(써요 · 켜요 · 배워요 · 몰라요) */
+  contractVowels: ['ㅏ', 'ㅓ', 'ㅕ', 'ㅝ'],
+  /** 줄어든 꼴 글자(봐요 · 와요 · 놔요 · 돼요 · 봬요). "화요"(요일)는 꼴이 아니다 */
+  contractSyllables: ['봐', '와', '놔', '돼', '봬'],
+  /** 명사와 겹치는 줄어든 꼴은 물음표 앞에서만("가요?" — 노래 "가요"는 통과) */
+  questionOnly: ['가'],
+} as const;
+
+/** 호칭 */
+export const ADDRESS = {
+  /** 읽는 사람: 문장에서는 꼭 필요할 때만. 부르지 않고 쓰는 편이 낫다 */
+  reader: '학부모님',
+  /** 라벨 · 표 */
+  readerLabel: '학부모',
+  /** 배우는 사람 */
+  learner: '학생',
+  /** 센터: 첫 언급만 "송도센터"(붙여 씀), 다음은 "센터" */
+  center: '센터',
+  /** 원장: 입력에 있을 때만. "원장이 직접 ~" 꼴은 쓰지 않는다 */
+  principal: '원장',
+  /** 쓰지 않는 호칭(경고). 가정 이야기의 "자녀"는 허용 */
+  forbid: ['아이', '아이들', '우리 아이', '여러분', '부모님', '어머님', '아버님', '당 센터', '저희 센터', '본원'],
+} as const;
+
+/** 문장 길이(띄어쓰기 뺀 글자 수). 360px · 16px 글자 한 줄이 약 20자. 본문에만 건다(제목 · 요약은 따로 TITLE · SUMMARY) */
+export const SENTENCE = {
+  /** 권장 범위 */
+  recommend: [20, 40] as const,
+  /** 넘으면 경고 */
+  warnNoSpace: 45,
+  /** 넘으면 "너무 긴 문장" 경고(채점표 R1 상한과 같음) */
+  maxNoSpace: 60,
+} as const;
+
+/** 제목 */
+export const TITLE = {
+  /** 권장 글자 수(띄어쓰기 포함). 넘으면 경고. 상한 40자는 ai-guard.ts AI_LIMITS.title */
+  recommend: 22,
+  /** 센터 이름으로 시작하지 않는다(탭 제목 · 글 머리에 센터가 이미 붙는다) */
+  forbidStartCenter: true,
+  /** 이 말로 끝내지 않는다(분류 표시가 이미 글 종류를 보여 준다) */
+  forbidEnd: ['안내', '공지', '소식'],
+} as const;
+
+/** 요약 */
+export const SUMMARY = {
+  /** 문장 수. 넘으면 경고 */
+  sentences: 1,
+  /** 권장 글자 수(띄어쓰기 포함). 넘으면 경고. 상한 120자는 AI_LIMITS.summary. 요약에는 문장 길이(SENTENCE) 경고를 걸지 않는다 */
+  recommend: 60,
+  /** 요약의 어느 문장이든 본문 첫 문장과 두 글자 묶음 겹침(Jaccard)이 이 값 이상이면 경고 */
+  maxSimilarityToFirst: 0.5,
+} as const;
+
+/** 끝 문장 꼴(docs/19 3-3절). 같은 센터의 바로 앞 글과 같은 꼴을 연달아 쓰지 않는다 */
+export const CLOSING_KINDS = {
+  next_action: '다음 행동 하나',
+  audience: '대상 한 번 더(구체)',
+  prepare: '준비물 · 할 일',
+  scene: '장면으로 닫기',
+} as const;
+
+/** 상투 문구(끝 문장에 잘 붙는 말). 문장 어디에 있든 경고 */
+export const STOCK_PHRASES: readonly { label: string; re: RegExp }[] = [
+  { label: '관심과 참여', re: /관심과\s*참여/gu },
+  { label: '참여(참석)를 바랍니다', re: /(?:참여|참석)(?:를|을)?\s*바랍니다/gu },
+  { label: '관심 부탁드립니다', re: /관심\s*부탁/gu },
+  { label: '편하게 문의', re: /편하게\s*문의/gu },
+  { label: '친절히 · 자세히 안내해 드립니다', re: /(?:친절히|친절하게|자세히|자세하게)\s*안내해\s*드(?:립니다|리겠습니다)/gu },
+  { label: '도움이 되기를 바랍니다', re: /도움이\s*되(?:기를|길)\s*바랍니다/gu },
+];
+
+/** 비어 보이는 수식어(활용형 포함). 한 글에 서로 다른 낱말이 EMPTY_WORDS_WARN 개 이상이면 경고 */
+export const EMPTY_WORDS: readonly { word: string; re: RegExp }[] = [
+  { word: '체계적', re: /체계적/u },
+  { word: '차근차근', re: /차근차근/u },
+  { word: '탄탄', re: /탄탄/u },
+  { word: '깊이 있는', re: /깊이\s*있(?:는|게|고)/u },
+  { word: '유익한', re: /유익(?:한|하게|하고)/u },
+  { word: '실질적', re: /실질적/u },
+  { word: '다양한', re: /다양(?:한|하게|하고)/u },
+  { word: '효과적', re: /효과적/u },
+  { word: '획기적', re: /획기적/u },
+  { word: '놀라운', re: /놀라운|놀랍/u },
+  { word: '탁월한', re: /탁월(?:한|하게|하고)/u },
+  { word: '친절히', re: /친절(?:히|하게)/u },
+  { word: '편하게', re: /편하게/u },
+];
+export const EMPTY_WORDS_WARN = 2;
+
+/** 문어 연결어 → 쉬운 말(경고) */
+export const LITERARY: readonly { word: string; use: string; re: RegExp }[] = [
+  { word: '및', use: '과/와', re: /(?<![가-힣])및(?![가-힣])/gu },
+  { word: '통해', use: '~하며 · ~로', re: /(?<![가-힣])통(?:해서|하여|해|한)(?![가-힣])/gu },
+  { word: '아울러', use: '또', re: /(?<![가-힣])아울러(?![가-힣])/gu },
+  // "해당 반"만. 해당하다 · 해당되다의 활용형(해당할 · 해당될 · 해당한 · 해당합니다 …)은 동사라 통과
+  { word: '해당', use: '이(이 반)', re: /(?<![가-힣])해당(?!하|되|합|됩|했|된|할|될|한|됐|함)/gu },
+];
+
+/**
+ * 표기(사람이 쓴 글 · 사이트 고정 문구). AI 문장은 날짜 · 숫자를 쓰지 않는다(ai-guard.ts 원칙 1).
+ * 날짜 · 시간 모양은 formatKoDate() 가 만든다.
+ */
+export const NOTATION = {
+  /** 날짜: 괄호 붙임, 요일 한 글자 */
+  date: '5월 15일(토)',
+  /** 연도: 올해면 생략, 다른 해면 붙임 */
+  dateOtherYear: '2027년 5월 15일(토)',
+  /** 시간: 24시간제 */
+  time: '14:00',
+  /** 같은 날 시간 범위: 줄표(–), 앞뒤 붙임 */
+  timeRange: '10:30–12:00',
+  /** 날짜가 걸친 범위: 줄표 앞뒤 띄움 */
+  dateRange: '5월 15일(토) 10:30 – 5월 16일(일) 12:00',
+  /** 게시일(글 머리 · 목록 메타만) */
+  postDate: '2026.11.30',
+  /** 학년: 표 · 라벨 */
+  grade: '초5',
+  /** 학년 범위: 물결표 앞뒤 띄움 */
+  gradeRange: '초1 ~ 초5',
+  /** 수: 아라비아 숫자 + 단위 붙여 씀 */
+  count: '12명',
+  /** 센터 수: 숫자(감춘 센터를 뺀 보이는 센터 수) */
+  centerCount: '4개 센터',
+  /** 가운뎃점: 문장 안 나열은 붙임, 라벨 · 메타 줄의 구분은 띄움 */
+  middleDotInSentence: '수학·과학',
+  middleDotInLabel: '송도센터 · 통합',
+} as const;
+
+/** 센터 수 표기: 4 → "4개 센터". n 은 보이는 센터 수(감춘 센터 제외 — centers.ts 의 getCenters().length). 유한한 수가 아니면 빈 글자 */
+export function formatCenterCount(n: number): string {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return '';
+  return `${Math.max(0, Math.trunc(n))}개 센터`;
+}
+
+// ── 과장 낱말(방문자가 읽는 글자에만) ─────────────────────
+
+/**
+ * 과장 · 단정 낱말(초안 2-8 표 둘째 줄, 총괄 결정 2026-12-09 · 12-10).
+ * - "최상위"(수준 이름: 최상위 선발반 · 내신 최상위)는 허용. 우열 주장 꼴(최상의 · 최상급, 그리고 SUPER 로 만든 둘째 줄)만 막는다.
+ * - 다른 낱말 속 글자는 잡지 않는다: 자유일기 · 보유일수 · 안전보장 · 설명문 · 판단연습.
+ * - "100%"는 EXAGGERATION_PERCENT 로 따로(성과 낱말과 같은 문장일 때만).
+ * 연결: 보이는 글자만 뽑아 보는 검사에서 findExaggeration() 을 부른다(docs/19 8절). content-rules.ts 의 BANNED_PHRASES 에는 넣지 않는다.
+ */
+/** 글자 코드 → 낱말. content-rules.ts 의 w() 와 같은 꼴 — String.fromCharCode(…) 를 바로 부르면 줄임 도구(rolldown/oxc)가 글자로 접어 버린다(시험 "묶음"이 본다) */
+const w = (...codes: number[]): string => String.fromCharCode(...codes);
+/** content-rules.ts 금지 낱말(우열 표현 첫 글자 둘) — 글자 코드로 만든다(파일 머리 "금지 낱말 적는 법") */
+const SUPER = w(0xcd5c, 0xace0);
+
+export const EXAGGERATION_WORDS: readonly { label: string; re: RegExp }[] = [
+  { label: '최상(최상위 빼고)', re: /(?<![가-힣])최상(?!위)/gu },
+  { label: `${SUPER}의 · ${SUPER}급 · ${SUPER} 수준`, re: new RegExp(`(?<![가-힣])${SUPER}(?:의|급|\\s{0,3}수준)`, 'gu') },
+  { label: '최초', re: /(?<![가-힣])최초/gu },
+  { label: '유일', re: /(?<![가-힣])유일/gu },
+  { label: '독점', re: /(?<![가-힣])독점/gu },
+  { label: '완벽', re: /(?<![가-힣])완벽/gu },
+  { label: '보장', re: /(?:(?<![가-힣])|(?<=합격|성적|효과|결과|실력|성과))보장/gu },
+  { label: '책임지고', re: /(?<![가-힣])책임지고/gu },
+  { label: '반드시 합격', re: /(?<![가-힣])반드시\s{0,3}합격/gu },
+  { label: '단연', re: /(?<![가-힣])단연/gu },
+  { label: '비교 불가', re: /(?<![가-힣])비교\s{0,3}불가/gu },
+  { label: '명문', re: /(?<![가-힣])명문/gu },
+  { label: '특급', re: /(?<![가-힣])특급/gu },
+  { label: '프리미엄', re: /(?<![가-힣])프리미엄/gu },
+];
+
+/** "100% · 100.0% · 백 퍼센트" — 같은 문장에 성과 낱말(outcome)이 있을 때만 과장으로 본다(농도 100% 같은 수업 내용은 통과) */
+export const EXAGGERATION_PERCENT = {
+  label: '100%(성과 낱말과 함께)',
+  re: /(?<![0-9.])(?:100(?:\.0{1,6})?\s{0,3}(?:%|％|퍼센트|프로)|(?<![가-힣])백\s{0,3}(?:퍼센트|프로))/gu,
+  outcome: /합격|만족|보장|달성|성공|향상|상승|효과|적중/u,
+} as const;
+
+const WHY_EXAGGERATION = '과장 · 단정 표현은 쓰지 않습니다(docs/19 4절, 학원법 과대광고 위험). 학생이 하는 일 · 수업 순서 같은 사실로 바꾸세요.';
+
+/** 과장 낱말 찾기. text 는 방문자가 읽는 글자여야 한다(CSS · 코드 · 주석을 넣지 않는다). index 는 stripToneHidden 한 글자 기준. 위치 순 */
+export function findExaggeration(text: string): { match: string; index: number; why: string }[] {
+  const t = stripToneHidden(text);
+  const out: { match: string; index: number; why: string }[] = [];
+  for (const x of EXAGGERATION_WORDS) for (const m of t.matchAll(x.re)) out.push({ match: m[0], index: m.index, why: WHY_EXAGGERATION });
+  // 문장 경계는 한 번만 구하고, 문장마다 성과 낱말이 있는지도 한 번만 잰다(같은 문장의 100% 가 수천 개여도 글 길이에 비례)
+  // "100.0%" 처럼 찾은 글자 안의 마침표는 문장 끝이 아니므로, 찾은 글자가 걸친 토막(k1..k2)을 모두 본다
+  let ends: number[] | null = null;
+  const outcomeOf = new Map<number, boolean>();
+  const segmentHas = (k: number): boolean => {
+    let has = outcomeOf.get(k);
+    if (has === undefined) {
+      has = EXAGGERATION_PERCENT.outcome.test(t.slice(k === 0 ? 0 : ends![k - 1] + 1, ends![k]));
+      outcomeOf.set(k, has);
+    }
+    return has;
+  };
+  for (const m of t.matchAll(EXAGGERATION_PERCENT.re)) {
+    ends ??= sentenceEnds(t);
+    const k1 = firstEndAfter(ends, m.index);
+    const k2 = firstEndAfter(ends, m.index + m[0].length - 1);
+    let has = false;
+    for (let k = k1; k <= k2 && !has; k += 1) has = segmentHas(k);
+    if (has) out.push({ match: m[0], index: m.index, why: WHY_EXAGGERATION });
+  }
+  return out.sort((a, b) => a.index - b.index);
+}
+
+/** 문장 끝 글자(마침표 · 물음표 · 느낌표 · 줄바꿈) 자리 목록. 마지막에 글 길이를 붙인다 */
+function sentenceEnds(t: string): number[] {
+  const ends: number[] = [];
+  for (let i = 0; i < t.length; i += 1) if ('.?!。\n'.includes(t[i])) ends.push(i);
+  ends.push(t.length);
+  return ends;
+}
+
+/** ends 에서 index 이상인 첫 자리의 번호(이분 탐색) */
+function firstEndAfter(ends: readonly number[], index: number): number {
+  let lo = 0;
+  let hi = ends.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (ends[mid] >= index) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+
+// ── toneCheck ──────────────────────────────────────────
+
+export type ToneRule =
+  | 'haeyo' // 해요체 어미 꼴(문장 끝 · 쉼표 앞 · 괄호 앞 · 붙은 마침표 앞). 따옴표 안 인용은 경고
+  | 'request_ending' // 금지 부탁 어미(~해 주시기 바랍니다 · ~부탁드립니다 …)
+  | 'request_formal' // 문어체 부탁(~해 주십시오)
+  | 'address' // 쓰지 않는 호칭
+  | 'principal_direct' // "원장이 직접 ~" 꼴
+  | 'sentence_long' // 본문의 긴 문장
+  | 'center_start' // 제목 · 요약 · 첫 문장을 센터 이름으로 시작
+  | 'center_spacing' // 센터 이름 띄어쓰기("송도 센터")
+  | 'title_end' // 제목이 안내 · 공지 · 소식으로 끝남
+  | 'title_long' // 제목 권장 길이 넘음
+  | 'summary_long' // 요약 권장 길이 넘음
+  | 'summary_multi' // 요약이 두 문장 이상
+  | 'summary_repeat' // 요약 = 본문 첫 문장 되풀이
+  | 'summary_request' // 요약에 부탁
+  | 'box_pointer' // 표 · 일정 상자를 가리키는 문장
+  | 'stock_phrase' // 상투 문구
+  | 'closing_repeat' // 최근 글과 같은 끝 문장
+  | 'empty_words' // 비어 보이는 수식어 여럿
+  | 'literary' // 문어 연결어
+  | 'past_hayeo' // ~하였습니다
+  | 'exclamation'; // 느낌표
+
+export type ToneLevel = 'block' | 'warn';
+export type ToneField = 'title' | 'summary' | 'body';
+/** 누가 쓴 글인가. 'ai' 만 해요체 · 금지 부탁 어미를 걸림으로 본다 */
+export type ToneSource = 'ai' | 'human' | 'site';
+
+/** 화면에 보일 규칙 이름 */
+export const TONE_RULE_LABEL: Readonly<Record<ToneRule, string>> = {
+  haeyo: '해요체',
+  request_ending: '부탁 어미',
+  request_formal: '딱딱한 부탁',
+  address: '호칭',
+  principal_direct: '원장 문구',
+  sentence_long: '긴 문장',
+  center_start: '센터 이름으로 시작',
+  center_spacing: '센터 이름 띄어쓰기',
+  title_end: '제목 끝말',
+  title_long: '긴 제목',
+  summary_long: '긴 요약',
+  summary_multi: '요약 문장 수',
+  summary_repeat: '요약 되풀이',
+  summary_request: '요약 속 부탁',
+  box_pointer: '표 · 일정 상자 가리킴',
+  stock_phrase: '상투 문구',
+  closing_repeat: '끝 문장 되풀이',
+  empty_words: '빈 수식어',
+  literary: '딱딱한 연결어',
+  past_hayeo: '~하였습니다',
+  exclamation: '느낌표',
+};
+
+/** AI 문장(source 'ai')이면 걸림이 되는 규칙. 나머지는 늘 경고 */
+export const BLOCK_RULES_FOR_AI: readonly ToneRule[] = ['haeyo', 'request_ending'];
+
+export interface ToneContext {
+  /** 기본 'human'. AI 문장이면 'ai' */
+  source?: ToneSource;
+  /** 센터 이름(송도센터 등). 주면 이 이름만 센터로 본다(띄어 쓴 "송도 센터"도). 없으면 "○○센터" · "○○ 센터" 모양으로 본다 */
+  centerNames?: readonly string[];
+  /** 같은 센터 · 같은 틀 최근 글의 끝 문장. 본문 끝 문장이 이것과 같으면 경고 */
+  recentClosings?: readonly string[];
+}
+
+export interface ToneHit {
+  rule: ToneRule;
+  level: ToneLevel;
+  field: ToneField;
+  /** 걸린 글자가 든 문장(80자까지) */
+  sentence: string;
+  match: string;
+  why: string;
+}
+
+export interface ToneResult {
+  /** 걸림(block)이 없으면 true. 경고만 있으면 true */
+  passed: boolean;
+  blocks: number;
+  warns: number;
+  hits: ToneHit[];
+}
+
+export interface ToneDraft {
+  title?: string;
+  summary?: string;
+  /** 문단은 빈 줄로 잇는다 */
+  body?: string;
+}
+
+const WHY: Readonly<Record<ToneRule, string>> = {
+  haeyo: '홈페이지 글은 합니다체로 씁니다(~합니다 · ~습니다). 해요체(~해요 · ~예요 · ~네요 · ~죠 · ~세요)는 쓰지 않습니다. 부탁은 "~해 주세요"만 씁니다.',
+  request_ending: '부탁은 "~해 주세요" 하나로 씁니다. "~해 주시기(길) 바랍니다 · ~하시기 바랍니다 · ~부탁합니다 · ~부탁드립니다"는 쓰지 않습니다.',
+  request_formal: '"~해 주십시오"는 딱딱한 문어체입니다. 부탁은 "~해 주세요"로 씁니다.',
+  address: '호칭은 "학생" · "학부모님"(꼭 필요할 때만)을 씁니다. 아이 · 여러분 · 부모님 · 저희 센터 같은 말은 쓰지 않습니다.',
+  principal_direct: '"원장이 직접 ~" 꼴은 쓰지 않습니다(삭제된 문구와 같은 꼴). 원장은 입력에 있는 사실만 담백하게 씁니다.',
+  sentence_long: `문장이 깁니다. 360px 화면에서 읽기 쉽게 한 문장에 한 가지만 담아 나누세요(띄어쓰기 빼고 ${SENTENCE.warnNoSpace}자 안 권장).`,
+  center_start: '센터 이름으로 시작하지 않습니다. 탭 제목 · 글 머리에 센터가 이미 보입니다. 무엇이 새로운지로 시작하세요.',
+  center_spacing: '센터 이름은 붙여 씁니다(송도센터).',
+  title_end: `제목을 "${TITLE.forbidEnd.join(' · ')}"으로 끝내지 않습니다. 분류 표시가 글 종류를 이미 보여 줍니다. [무엇] + [가장 또렷한 특징 하나]로 쓰세요.`,
+  title_long: `제목은 ${TITLE.recommend}자 안을 권합니다(360px 화면에서 두 줄 안).`,
+  summary_long: `요약은 ${SUMMARY.recommend}자 안을 권합니다.`,
+  summary_multi: `요약은 ${SUMMARY.sentences}문장으로 씁니다. 목록 카드와 검색 설명에 쓰입니다.`,
+  summary_repeat: '요약이 본문 첫 문장을 되풀이합니다. 요약은 "누구에게 무엇이 좋은가", 첫 문장은 "무엇이 일어나는가"로 나누세요.',
+  summary_request: '요약에는 확인 · 참고 · 신청 같은 부탁을 넣지 않습니다. 목록 카드와 검색 설명에 쓰이는 한 문장입니다.',
+  box_pointer: '표 · 일정 상자를 가리키는 문장은 본문에 넣지 않습니다. 표 위 안내 한 줄은 글 틀이 그립니다.',
+  stock_phrase: '어느 글에나 붙는 상투 문구입니다. 다음 행동 · 대상 · 준비물 · 장면 가운데 하나로 끝맺으세요.',
+  closing_repeat: '같은 센터의 최근 글과 끝 문장이 같습니다. 다른 꼴로 끝맺으세요.',
+  empty_words: '꾸미는 말이 여럿입니다. 형용사 대신 학생이 하는 동작 · 수업 순서 · 결과물로 쓰세요.',
+  literary: '딱딱한 연결어입니다. 쉬운 말로 바꾸세요.',
+  past_hayeo: '"~하였습니다"는 "~했습니다"로 씁니다.',
+  exclamation: '느낌표는 쓰지 않습니다.',
+};
+
+/** 문장 나누기: 마침표 · 물음표 · 느낌표 뒤 띄어쓰기, 또는 줄바꿈 */
+export function splitSentences(text: string): string[] {
+  return String(text ?? '')
+    .split(/(?<=[.?!。])\s+|\n+/u)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/** 띄어쓰기 뺀 글자 수 */
+const noSpaceLength = (s: string) => [...s.replace(/\s/g, '')].length;
+
+/** 두 글자 묶음(띄어쓰기 뺌) */
+function bigrams(s: string): Set<string> {
+  const t = [...s.replace(/\s/g, '')];
+  const g = new Set<string>();
+  for (let i = 0; i < t.length - 1; i += 1) g.add(t[i] + t[i + 1]);
+  return g;
+}
+
+function jaccard(A: Set<string>, B: Set<string>): number {
+  if (A.size === 0 && B.size === 0) return 0;
+  const [small, big] = A.size <= B.size ? [A, B] : [B, A];
+  let inter = 0;
+  for (const x of small) if (big.has(x)) inter += 1;
+  return inter / (A.size + B.size - inter);
+}
+
+/** 두 글자 묶음(띄어쓰기 뺌) 겹침 Jaccard. 0~1 */
+export function bigramSimilarity(a: string, b: string): number {
+  return jaccard(bigrams(a), bigrams(b));
+}
+
+/** 끝 문장 비교용: 띄어쓰기 · 문장 부호 뺌 */
+const closingKey = (s: string) => stripToneHidden(s).replace(/[\s.?!。,·"'“”‘’]/gu, '');
+
+const cut80 = (s: string) => (s.length <= 80 ? s : `${s.slice(0, 80)}…`);
+
+/** 문장 끝 부호 · 닫는 따옴표 · 괄호를 뗀다(뒤에서 한 글자씩 — 정규식 "[…]+$" 는 가운데 긴 공백에서 느려진다) */
+const stripEnd = (s: string) => {
+  let e = s.length;
+  while (e > 0 && /[\s.?!。…"'”’)\]」』]/u.test(s[e - 1])) e -= 1;
+  return s.slice(0, e);
+};
+
+/** 정규식에 넣을 글자 */
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// ── 해요체(어미 꼴) ──
+const WORD_RE = /[가-힣]+/gu;
+/** 낱말 뒤가 글 끝 · 문장 부호 · 쉼표 · 괄호 · 따옴표 · 줄바꿈(띄어쓰기 건너뜀)인가. 물결표(화요~토요)는 넣지 않는다 */
+const CLAUSE_END_AT = /[ \t]{0,8}(?:$|[.?!,…;:)(\]」』"'”’\n。，、？！])/uy;
+/** 낱말 뒤가 물음표인가(닫는 따옴표 · 괄호 하나 건너뜀) */
+const QUESTION_AT = /[ \t]{0,8}["'”’)\]」』]?[ \t]{0,8}[?？]/uy;
+const HANGUL_BASE = 0xac00;
+const VOWEL_BASE = 0x314f; // ㅏ(한글 호환 자모) — 중성 번호와 같은 순서
+
+const atSticky = (re: RegExp, s: string, i: number) => {
+  re.lastIndex = i;
+  return re.test(s);
+};
+
+/** 낱말이 해요체 어미로 끝나는가. after = 낱말 바로 뒤 자리 */
+function haeyoAt(word: string, s: string, after: number): boolean {
+  if (word.length < 2) return false;
+  const last = word[word.length - 1];
+  if (last === '죠') return atSticky(CLAUSE_END_AT, s, after);
+  if (last !== '요') return false;
+  if (word.endsWith('주세요')) return false; // 허용: 부탁 "~해 주세요 · 연락주세요"
+  const p = word[word.length - 2];
+  let form = (HAEYO_FORM.before as readonly string[]).includes(p) || (HAEYO_FORM.contractSyllables as readonly string[]).includes(p);
+  const code = p.charCodeAt(0) - HANGUL_BASE;
+  if (!form && code >= 0 && code < 11172 && code % 28 === 0) {
+    const vowel = String.fromCharCode(VOWEL_BASE + Math.floor(code / 28) % 21);
+    form = (HAEYO_FORM.contractVowels as readonly string[]).includes(vowel);
+  }
+  if (!form) return false;
+  if ((HAEYO_FORM.questionOnly as readonly string[]).includes(p)) return atSticky(QUESTION_AT, s, after);
+  return atSticky(CLAUSE_END_AT, s, after);
+}
+
+// ── 따옴표 안(학생이 한 말을 옮긴 것) ──
+const QUOTE_PAIRS: Readonly<Record<string, string>> = { '"': '"', "'": "'", '“': '”', '‘': '’', '「': '」', '『': '』', '«': '»' };
+
+/**
+ * 인용으로 볼 따옴표 구간 [여는 자리, 닫는 자리]. 닫힌 뒤 같은 문장에서 한글이 이어져야(…"라고 · …'는) 인용으로 본다 —
+ * 문장 전체를 따옴표로 감싸 걸림을 피하는 것은 인용이 아니다. 닫히지 않은 따옴표도 인용이 아니다.
+ */
+function quoteRanges(s: string): [number, number][] {
+  const out: [number, number][] = [];
+  let open = -1;
+  let closer = '';
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s[i];
+    if (open < 0) {
+      if (QUOTE_PAIRS[c]) {
+        open = i;
+        closer = QUOTE_PAIRS[c];
+      }
+    } else if (c === closer) {
+      let j = i + 1;
+      while (j < s.length && (s[j] === ' ' || s[j] === '\t')) j += 1;
+      if (j < s.length && /[가-힣]/u.test(s[j])) out.push([open, i]);
+      open = -1;
+    }
+  }
+  return out;
+}
+
+const inRanges = (ranges: readonly [number, number][], i: number) => {
+  let lo = 0;
+  let hi = ranges.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (i < ranges[mid][0]) hi = mid - 1;
+    else if (i > ranges[mid][1]) lo = mid + 1;
+    else return true;
+  }
+  return false;
+};
+
+// ── 부탁 어미 ──
+// 금지(AI 문장이면 걸림). 낱말 첫머리에서 길이를 묶어 찾는다
+const REQUEST_RES: readonly RegExp[] = [
+  /(?<![가-힣])[가-힣]{0,12}?시(?:기를?|길)\s{0,3}바(?:랍니다|라며|라요|래요|랍니까)/gu,
+  /부탁\s{0,3}(?:드립니다|드려요|합니다|해요|드리겠습니다|드리며|드릴게요|드릴께요)/gu,
+];
+// 문어체 "~해 주십시오 · ~하십시오"(경고)
+const REQUEST_FORMAL_RE = /(?<![가-힣])(?:[가-힣]{0,11}[해어아여]\s)?[가-힣]{0,12}?십시오/gu;
+
+// ── 호칭: 낱말 첫머리 + 조사 셋까지(에서는 · 께서는 · 에게는 · 만의 …) + 낱말 끝. "아이로봇 · 아이디어"는 뒤가 한글로 이어져 통과 ──
+const PARTICLE_UNIT = '에게서|에게|께서|한테|에서|으로|처럼|하고|보다|까지|부터|마다|이랑|이|가|은|는|을|를|의|에|께|와|과|도|만|로|랑|들|서';
+const COPULA = '입니다|이며|이고|이라|이다|인';
+const ADDRESS_RE = new RegExp(
+  `(?<![가-힣])(?:${[...ADDRESS.forbid]
+    .sort((a, b) => b.length - a.length)
+    .map((word) => word.split(' ').map(esc).join('\\s{0,3}'))
+    .join('|')})(?:${PARTICLE_UNIT}){0,3}(?:${COPULA})?(?![가-힣])`,
+  'gu',
+);
+// "원장(님)이 · 은 · 는 · 도 · 께서 (낱말 셋까지) 직접" — 원장이 주어일 때만. 사이 낱말이 다른 주어(…이 · …가 · …께서)면 아니다
+const PRINCIPAL_DIRECT_RE =
+  /(?<![가-힣])원장(?:님)?(?:께서도|께서는|께서|이|은|는|도)(?:\s{1,2}(?![가-힣]{0,5}(?:이|가|께서)(?![가-힣]))[가-힣]{1,6}){0,3}?\s{0,2}직접/gu;
+// 표 가리킴: 가리키는 말(아래 · 위 · 다음 · 하단 · 상단 …)이 표 · 일정 상자 바로 앞(사이에 다른 낱말 없음).
+// 사이트 상자 이름 "반 목록 표"만 이름째 허용("아래 반 목록 표"). "다음 시간에는 표에 · 아래 그림과 표를"은 통과
+const BOX_RE = new RegExp(
+  `(?<![가-힣])(?:아래쪽|아래|위쪽|위|다음|하단|상단|밑)(?:의|에|에서)?\\s{0,2}(?:(?:반\\s?목록\\s?)?표|일정\\s?상자|안내\\s?상자)(?:${PARTICLE_UNIT}){0,2}(?![가-힣])`,
+  'gu',
+);
+// 요약 속 부탁: 부탁 어미만(주세요 · 주십시오 · 주시기 · 바랍니다 · 부탁). "확인하실 수 있는"은 설명이라 통과
+const SUMMARY_REQUEST_RE = /(?<![가-힣])(?:[가-힣]{1,12}\s?)?(?:주(?:세요|십시오|시기를?|시길)|바랍니다|바라며|부탁)/gu;
+const PAST_HAYEO_RE = /(?<![가-힣])[가-힣]{0,10}?하였습니(?:다|까)/gu;
+const EXCLAIM_RE = /[!！]/gu;
+const LEADING_BRACKETS = /^[\s[(【「『〈<［（]{0,8}/u;
+
+/**
+ * 말투 검사. 제목 · 요약 · 본문을 본다. 걸림(block)이 없으면 passed.
+ * hits 순서: 제목 → 요약 → 본문(문장 순), 글 전체에 대한 것(빈 수식어)은 끝에.
+ */
+export function toneCheck(draft: ToneDraft, ctx: ToneContext = {}): ToneResult {
+  const source: ToneSource = ctx.source ?? 'human';
+  const hits: ToneHit[] = [];
+  /** quoted: 따옴표 안 인용이면 걸림 규칙도 경고 */
+  const add = (rule: ToneRule, field: ToneField, sentence: string, match: string, why = WHY[rule], quoted = false) =>
+    hits.push({
+      rule,
+      level: source === 'ai' && BLOCK_RULES_FOR_AI.includes(rule) && !quoted ? 'block' : 'warn',
+      field,
+      sentence: cut80(sentence),
+      match,
+      why: quoted ? `${why} (따옴표 안 인용이라 경고로 둡니다. 옮긴 말이 맞는지 사람이 봅니다.)` : why,
+    });
+
+  const text = (f: ToneField) => (typeof draft?.[f] === 'string' ? stripToneHidden(draft[f] as string).trim() : '');
+  const title = text('title');
+  const summary = text('summary');
+  const body = text('body');
+
+  // 센터 이름: 목록이 있으면 그 이름(띄어 쓴 꼴 포함), 없으면 "○○센터 · ○○ 센터"(띄어쓰기 세 칸까지) 모양. 뒤에 "장 · 들"이 붙으면 센터 이름이 아님(센터장)
+  const names = (ctx.centerNames ?? []).map((n) => stripToneHidden(String(n ?? '')).trim()).filter(Boolean);
+  const nameSources = names.map((n) => (n.endsWith('센터') && n.length > 2 ? `${esc(n.slice(0, -2))}\\s{0,3}센터` : esc(n)));
+  const startRe = new RegExp(`^(?:${nameSources.length ? nameSources.join('|') : '[가-힣]{1,8}\\s{0,3}센터'})(?!장|들)`, 'u');
+  const spacedRes = names
+    .filter((n) => n.endsWith('센터') && n.length > 2)
+    .map((n) => new RegExp(`(?<![가-힣])${esc(n.slice(0, -2))}\\s{1,3}센터(?!장|들)`, 'gu'));
+  const startsWithCenter = (s: string): string | null => {
+    const lead = LEADING_BRACKETS.exec(s)?.[0] ?? '';
+    const m = startRe.exec(s.slice(lead.length));
+    return m ? m[0] : null;
+  };
+  const spacing = (field: ToneField, s: string) => {
+    for (const re of spacedRes) for (const m of s.matchAll(re)) add('center_spacing', field, s, m[0]);
+  };
+
+  const sentenceRules = (field: ToneField, s: string) => {
+    let quotes: [number, number][] | null = null;
+    const quoted = (i: number) => inRanges((quotes ??= quoteRanges(s)), i);
+    for (const m of s.matchAll(WORD_RE)) {
+      if (haeyoAt(m[0], s, m.index + m[0].length)) add('haeyo', field, s, m[0], WHY.haeyo, quoted(m.index));
+    }
+    for (const re of REQUEST_RES) for (const m of s.matchAll(re)) add('request_ending', field, s, m[0], WHY.request_ending, quoted(m.index));
+    for (const m of s.matchAll(REQUEST_FORMAL_RE)) add('request_formal', field, s, m[0]);
+    for (const m of s.matchAll(ADDRESS_RE)) add('address', field, s, m[0]);
+    for (const m of s.matchAll(PRINCIPAL_DIRECT_RE)) add('principal_direct', field, s, m[0]);
+    for (const p of STOCK_PHRASES) for (const m of s.matchAll(p.re)) add('stock_phrase', field, s, m[0]);
+    for (const l of LITERARY) for (const m of s.matchAll(l.re)) add('literary', field, s, m[0], `${WHY.literary} "${l.word}" → ${l.use}`);
+    for (const m of s.matchAll(PAST_HAYEO_RE)) add('past_hayeo', field, s, m[0]);
+    for (const m of s.matchAll(EXCLAIM_RE)) add('exclamation', field, s, m[0]);
+    if (field !== 'title') for (const m of s.matchAll(BOX_RE)) add('box_pointer', field, s, m[0]);
+    if (field === 'body') {
+      const n = noSpaceLength(s);
+      if (n > SENTENCE.maxNoSpace) add('sentence_long', field, s, `${n}자`, `${WHY.sentence_long} 이 문장은 ${SENTENCE.maxNoSpace}자를 넘습니다.`);
+      else if (n > SENTENCE.warnNoSpace) add('sentence_long', field, s, `${n}자`);
+    }
+  };
+
+  // 제목
+  if (title) {
+    const c = startsWithCenter(title);
+    if (c) add('center_start', 'title', title, c);
+    spacing('title', title);
+    const t = stripEnd(title);
+    const endWord = TITLE.forbidEnd.find((e) => t.endsWith(e));
+    if (endWord) add('title_end', 'title', title, endWord);
+    const len = [...title].length;
+    if (len > TITLE.recommend) add('title_long', 'title', title, `${len}자`);
+    sentenceRules('title', title);
+  }
+
+  // 요약
+  const summarySentences = splitSentences(summary);
+  if (summary) {
+    const c = startsWithCenter(summarySentences[0]);
+    if (c) add('center_start', 'summary', summarySentences[0], c);
+    spacing('summary', summary);
+    const len = [...summary].length;
+    if (len > SUMMARY.recommend) add('summary_long', 'summary', summary, `${len}자`);
+    if (summarySentences.length > SUMMARY.sentences) add('summary_multi', 'summary', summary, `${summarySentences.length}문장`);
+    for (const m of summary.matchAll(SUMMARY_REQUEST_RE)) add('summary_request', 'summary', summary, m[0]);
+    for (const s of summarySentences) sentenceRules('summary', s);
+  }
+
+  // 본문
+  const bodySentences = splitSentences(body);
+  if (bodySentences.length) {
+    const first = bodySentences[0];
+    const c = startsWithCenter(first);
+    if (c) add('center_start', 'body', first, c);
+    const firstGrams = bigrams(first); // 한 번만 구한다(요약 문장이 수천 개여도 글 길이에 비례)
+    for (const s of summarySentences) {
+      const sim = jaccard(bigrams(s), firstGrams);
+      if (sim >= SUMMARY.maxSimilarityToFirst) add('summary_repeat', 'summary', s, `겹침 ${sim.toFixed(2)}`);
+    }
+    for (const s of bodySentences) {
+      spacing('body', s);
+      sentenceRules('body', s);
+    }
+    const last = bodySentences[bodySentences.length - 1];
+    const key = closingKey(last);
+    if (key && (ctx.recentClosings ?? []).some((r) => closingKey(String(r ?? '')) === key)) add('closing_repeat', 'body', last, last);
+  }
+
+  // 빈 수식어(글 전체)
+  const all = [title, summary, body].join('\n');
+  const found = EMPTY_WORDS.filter((e) => e.re.test(all)).map((e) => e.word);
+  if (found.length >= EMPTY_WORDS_WARN) add('empty_words', 'body', '', found.join(' · '));
+
+  const blocks = hits.filter((h) => h.level === 'block').length;
+  return { passed: blocks === 0, blocks, warns: hits.length - blocks, hits };
+}
+
+// ── 날짜 ───────────────────────────────────────────────
+
+const KST_MS = 9 * 60 * 60 * 1000;
+const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
+
+interface KstParts {
+  y: number;
+  mo: number;
+  d: number;
+  wd: string;
+  hm: string;
+}
+
+interface Instant {
+  ms: number;
+  /** 시각 칸이 있었는지(날짜만 받은 값이면 false) */
+  hasTime: boolean;
+}
+
+/**
+ * 받는 꼴(이 밖의 글자는 빈 글자 — Date.parse 로 넘기지 않는다. 실행하는 컴퓨터 시간대 · 엔진마다 달라지기 때문)
+ *   2027-05-15 · 2027-05-15T10:30 · 2027-05-15 10:30:00 · …:00.123 · 끝에 Z · +09:00 · +0900 · +00
+ * 시간대 표시가 없으면 한국 시각으로 읽는다. 달력에 없는 날(2026-02-29 · 04-31)과 범위 밖 시각은 빈 글자.
+ */
+const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?\s{0,3}(Z|[+-]\d{2}(?::?\d{2})?)?)?$/u;
+
+function parseInstant(v: unknown): Instant | null {
+  if (v instanceof Date) return Number.isFinite(v.getTime()) ? { ms: v.getTime(), hasTime: true } : null;
+  if (typeof v === 'number') return Number.isFinite(v) ? { ms: v, hasTime: true } : null;
+  if (typeof v !== 'string') return null;
+  const m = DATE_RE.exec(v.trim());
+  if (!m) return null;
+  const [, ys, mos, ds, hs, mis, ss, frac, off] = m;
+  const y = Number(ys);
+  const mo = Number(mos);
+  const d = Number(ds);
+  if (mo < 1 || mo > 12 || d < 1) return null;
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; // 0~99년도도 그대로 계산(Date.UTC 는 1900년대로 바꾼다)
+  const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
+  if (d > daysInMonth) return null;
+  const hasTime = hs !== undefined;
+  const h = hasTime ? Number(hs) : 0;
+  const mi = hasTime ? Number(mis) : 0;
+  const s = ss ? Number(ss) : 0;
+  if (h > 23 || mi > 59 || s > 59) return null;
+  const msPart = frac ? Number(frac.slice(0, 3).padEnd(3, '0')) : 0;
+  let offsetMs = KST_MS;
+  if (off === 'Z') offsetMs = 0;
+  else if (off) {
+    const sign = off[0] === '-' ? -1 : 1;
+    const digits = off.slice(1).replace(':', '');
+    const oh = Number(digits.slice(0, 2));
+    const om = digits.length > 2 ? Number(digits.slice(2, 4)) : 0;
+    if (oh > 14 || om > 59) return null;
+    offsetMs = sign * (oh * 60 + om) * 60 * 1000;
+  }
+  const utc = new Date(0);
+  utc.setUTCFullYear(y, mo - 1, d); // 0~99년도 그대로(Date.UTC 는 1900년대로 바꾼다)
+  utc.setUTCHours(h, mi, s, msPart);
+  return { ms: utc.getTime() - offsetMs, hasTime };
+}
+
+function kstParts(ms: number): KstParts {
+  const t = new Date(ms + KST_MS);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return {
+    y: t.getUTCFullYear(),
+    mo: t.getUTCMonth() + 1,
+    d: t.getUTCDate(),
+    wd: WEEKDAY[t.getUTCDay()],
+    hm: `${two(t.getUTCHours())}:${two(t.getUTCMinutes())}`,
+  };
+}
+
+export interface KoDateOptions {
+  /** 끝 시각. 같은 날이면 "10:30–12:00", 다른 날이면 "10:30 – 5월 16일(일) 12:00". 시작과 같거나 앞서면 시작만 보여 준다 */
+  end?: string | number | Date | null;
+  /** 시간을 붙일지. 기본: 날짜만 받은 값(2027-05-15)이면 안 붙이고, 아니면 붙인다. 끝이 날짜만이면 끝에는 시각을 붙이지 않는다 */
+  time?: boolean;
+  /** 연도: 'auto'(기본) 올해와 다르면 붙임 · 'always' · 'never' */
+  year?: 'auto' | 'always' | 'never';
+  /** 'auto' 의 "올해"를 정하는 지금 시각(시험용). 기본 지금 */
+  now?: string | number | Date;
+  /** 'dot' 이면 게시일 모양 "2026.11.30"(end · time · year 무시) */
+  style?: 'ko' | 'dot';
+}
+
+/**
+ * 사이트 날짜 표기 하나(NOTATION). 시간대는 한국 시간(UTC+9, 서머타임 없음)으로 고정 — 브라우저 · 빌드 컴퓨터의 시간대와 상관없다.
+ *   formatKoDate('2026-05-15T05:30:00Z')                         → "5월 15일(금) 14:30"(올해가 2026이면)
+ *   formatKoDate('2027-05-15T01:30:00Z', { end: '…T03:00:00Z' }) → "2027년 5월 15일(토) 10:30–12:00"
+ *   formatKoDate('2026-11-30T03:00:00Z', { style: 'dot' })       → "2026.11.30"
+ * 읽을 수 없는 값 · 달력에 없는 날 · 정해진 꼴이 아닌 글자("1" · "2026/05/15")는 빈 글자.
+ */
+export function formatKoDate(value: string | number | Date, opts: KoDateOptions = {}): string {
+  const a = parseInstant(value);
+  if (!a) return '';
+  const ak = kstParts(a.ms);
+  if (opts.style === 'dot') return `${ak.y}.${String(ak.mo).padStart(2, '0')}.${String(ak.d).padStart(2, '0')}`;
+
+  const showTime = opts.time ?? a.hasTime;
+  const now = opts.now === undefined ? { ms: Date.now(), hasTime: true } : parseInstant(opts.now);
+  const nowYear = now ? kstParts(now.ms).y : ak.y;
+  const yearMode = opts.year ?? 'auto';
+  const withYear = (k: KstParts, refYear: number) => yearMode === 'always' || (yearMode === 'auto' && k.y !== refYear);
+  const day = (k: KstParts, refYear: number) => `${withYear(k, refYear) ? `${k.y}년 ` : ''}${k.mo}월 ${k.d}일(${k.wd})`;
+
+  const start = `${day(ak, nowYear)}${showTime ? ` ${ak.hm}` : ''}`;
+  if (opts.end === undefined || opts.end === null) return start;
+  const b = parseInstant(opts.end);
+  if (!b || b.ms <= a.ms) return start; // 읽을 수 없음 · 같은 시각 · 거꾸로 된 기간 → 시작만
+  const bk = kstParts(b.ms);
+  const endTime = showTime && b.hasTime;
+  const sameDay = ak.y === bk.y && ak.mo === bk.mo && ak.d === bk.d;
+  if (sameDay) return endTime && bk.hm !== ak.hm ? `${start}–${bk.hm}` : start;
+  // 끝 날짜의 연도는 시작과 다를 때 붙인다('always' 면 늘)
+  return `${start} – ${day(bk, ak.y)}${endTime ? ` ${bk.hm}` : ''}`;
+}

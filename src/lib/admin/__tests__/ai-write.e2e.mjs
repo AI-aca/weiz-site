@@ -836,7 +836,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const ref = await supabaseRef();
   const server = await startPreview(Number(process.env.AI_MOCK_PORT ?? 0));
   const BASE = server.base;
-  const browser = await chromium.launch();
+  // 직원 PC 꼴(한국어 날짜·시간 칸)로 찍는다
+  const browser = await chromium.launch({ args: ['--lang=ko-KR'] });
   const results = [];
   const scenario = async (name, fn) => {
     try {

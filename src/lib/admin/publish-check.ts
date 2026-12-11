@@ -53,6 +53,11 @@ export const CONFIRM_TEXT = '대괄호 글자가 있습니다. 채우지 않은 
 /** 실제 동작이 저장인 길(공개 중인 줄을 고쳐 [저장]): 마지막 낱말만 "저장" */
 export const CONFIRM_SAVE_TEXT = CONFIRM_TEXT.replace(/공개합니다.$/, '저장합니다.');
 
+/** 대괄호 글자 이유(줄마다 같다). 결과 목록에서는 제목 아래 한 번만 보인다(checkList). */
+export const PLACEHOLDER_WHY = '대괄호 글자입니다. 채우지 않은 자리표시이면 확인된 내용으로 바꾸세요.';
+/** 결과 목록에서 대괄호 줄 아래 한 번 붙이는 안내 */
+export const PLACEHOLDER_NOTE = '채우지 않은 자리표시이면 확인된 내용으로 바꿔 주세요. 일부러 쓴 대괄호이면 그대로 둡니다.';
+
 /** 공개를 막는 종류(금지 문구 · 개인정보). 대괄호 글자는 확인만 받는다. */
 export function blocks(hit: CheckHit): boolean {
   return hit.kind !== 'placeholder';
@@ -164,7 +169,7 @@ export function publishCheck(fields: CheckField[], options: CheckOptions = {}): 
 
     for (const m of text.matchAll(PLACEHOLDER_RE)) {
       if (IMAGE_REF_RE.test(m[0])) continue;
-      add('placeholder', m.index, m[0], m[0], '대괄호 글자입니다. 채우지 않은 자리표시이면 확인된 내용으로 바꾸세요.');
+      add('placeholder', m.index, m[0], m[0], PLACEHOLDER_WHY);
     }
   }
   return hits;
@@ -201,6 +206,12 @@ export function hitLine(hit: CheckHit): string {
   return `${hit.field}: "${hit.sentence}" — ${hit.match} · ${hit.why}`;
 }
 
+/** 결과 목록의 대괄호 줄: 칸 · 걸린 글자만(이유는 제목 아래 한 번, PLACEHOLDER_NOTE) */
+export function placeholderLine(hit: CheckHit): string {
+  // 물음 꼴 칸 이름("어떤 수업이었나요?")에는 쌍점을 붙이지 않는다
+  return `${hit.field}${hit.field.endsWith('?') ? '' : ':'} ${hit.match}`;
+}
+
 /**
  * 검사 결과 목록(종류마다 통과 ✓ / 막힘 ! / 확인 ? + 걸린 문장). data-publish-check(ok · blocked · confirm) ·
  * data-check-kind · data-state(done · bad · warn) 로 시험한다.
@@ -221,7 +232,10 @@ export function checkList(hits: CheckHit[]): HTMLElement {
           'div',
           {},
           h('p', { class: 'adm-progress__t' }, mine.length ? CHECK_LABEL[kind].bad(mine.length) : CHECK_LABEL[kind].ok),
-          mine.length ? h('ul', { class: 'adm-check-hits' }, mine.map((x) => h('li', { 'data-check-hit': '' }, hitLine(x)))) : null,
+          mine.length && kind === 'placeholder' ? h('p', { class: 'adm-help', 'data-check-note': '' }, PLACEHOLDER_NOTE) : null,
+          mine.length
+            ? h('ul', { class: 'adm-check-hits' }, mine.map((x) => h('li', { 'data-check-hit': '' }, kind === 'placeholder' ? placeholderLine(x) : hitLine(x))))
+            : null,
         ),
       );
     }),

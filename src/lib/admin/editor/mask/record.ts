@@ -1,0 +1,174 @@
+/**
+ * 가림 기록과 가리기 화면의 안내 문구(화면 없이 시험할 수 있는 순수 함수).
+ *
+ * 가림 기록은 사진마다 숫자만 남긴다: 얼굴 스티커 수 · 네모 수 · 자동으로 놓인 수 · 가린 곳 없음 표시.
+ * 글에는 template_data.photo_checks: [{ url, faces, boxes, auto, none }] 로 저장한다(계획서 1-F, 연결은 M3).
+ * 숫자뿐이라 공개 열에 실려도 개인정보가 아니다. 사진 · 좌표 · 원본 정보는 남기지 않는다.
+ */
+import type { Mark } from './geometry.ts';
+
+export interface MaskRecord {
+  /** 얼굴 스티커 수 */
+  faces: number;
+  /** 네모 가리개 수 */
+  boxes: number;
+  /** 그중 자동 찾기로 놓인 스티커 수(사람이 확인한 것 포함) */
+  auto: number;
+  /** 가린 곳 없음("이 사진에는 사람 얼굴과 이름이 없습니다"에 표시하고 올림) */
+  none: boolean;
+}
+
+export interface PhotoCheck extends MaskRecord {
+  /** 올라간(가린) 사진의 공개 주소 */
+  url: string;
+}
+
+export function maskRecord(marks: readonly Mark[]): MaskRecord {
+  const faces = marks.filter((m) => m.kind === 'face').length;
+  const boxes = marks.filter((m) => m.kind === 'rect').length;
+  const auto = marks.filter((m) => m.kind === 'face' && m.fromAuto).length;
+  return { faces, boxes, auto, none: faces + boxes === 0 };
+}
+
+export function photoCheck(url: string, record: MaskRecord): PhotoCheck {
+  return { url, faces: record.faces, boxes: record.boxes, auto: record.auto, none: record.none };
+}
+
+const count = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 10000;
+
+/** 저장된 값이 가림 기록 모양인가(숫자 범위 · 가린 곳 없음 표시와 수가 맞는지까지) */
+export function isPhotoCheck(v: unknown): v is PhotoCheck {
+  if (!v || typeof v !== 'object') return false;
+  const o = v as Record<string, unknown>;
+  if (typeof o.url !== 'string' || !o.url) return false;
+  if (!count(o.faces) || !count(o.boxes) || !count(o.auto) || typeof o.none !== 'boolean') return false;
+  if (o.auto > o.faces) return false;
+  return o.none === (o.faces + o.boxes === 0);
+}
+
+/** 저장된 photo_checks 를 읽는다. 모양이 틀린 줄은 버린다(없으면 빈 배열). */
+export function readPhotoChecks(v: unknown): PhotoCheck[] {
+  if (!Array.isArray(v)) return [];
+  return v.filter(isPhotoCheck).map((c) => photoCheck(c.url, c));
+}
+
+/** 사진 주소 가운데 가림 기록이 없는 것(공개 관문이 막을 것, M3) */
+export function uncheckedUrls(urls: readonly string[], checks: readonly PhotoCheck[]): string[] {
+  const done = new Set(checks.map((c) => c.url));
+  return urls.filter((u) => !done.has(u));
+}
+
+/** 확인 화면에 쓰는 기록 한 줄: "얼굴 4 · 네모 1 · 자동 1" / "가린 곳 없음" */
+export function recordText(r: MaskRecord): string {
+  if (r.none) return '가린 곳 없음';
+  const parts = [`얼굴 ${r.faces}`, `네모 ${r.boxes}`];
+  if (r.auto > 0) parts.push(`자동 ${r.auto}`);
+  return parts.join(' · ');
+}
+
+// ---- 가리기 화면 문구 ----
+
+/** 자동으로 놓고 아직 사람이 손대지 않은 수 */
+export const pendingAuto = (marks: readonly Mark[]): number => marks.filter((m) => m.auto).length;
+
+/** 가린 수 한 줄 */
+export function countLine(marks: readonly Mark[]): string {
+  const r = maskRecord(marks);
+  if (r.none) return '아직 가린 곳이 없습니다.';
+  const parts: string[] = [];
+  if (r.faces) parts.push(`얼굴 ${r.faces}곳`);
+  if (r.boxes) parts.push(`네모 ${r.boxes}곳`);
+  return `${parts.join(' · ')} 가림`;
+}
+
+/** 확인 표시 문구. 가린 곳이 없으면 "얼굴과 이름이 없다"고 확인한다. */
+export function confirmLabel(marks: readonly Mark[]): string {
+  return marks.length === 0 ? '이 사진에는 사람 얼굴과 이름이 없습니다' : '이 사진의 얼굴과 이름을 모두 가렸습니다';
+}
+
+/**
+ * 올리기 관문(한 곳). 올리는 함수(upload)가 맨 앞에서 이것을 다시 검사하고, 화면 버튼 상태는 이 결과를 보여 줄 뿐이다.
+ * 어떤 길(버튼 · 물음 답 · 키보드)로 와도 아래 조건을 모두 다시 본다. null 이면 올려도 된다.
+ *   loading   사진을 아직 열지 않음
+ *   busy      만드는 중
+ *   detecting 자동 찾기가 도는 중(끝나거나 실패 · 시간 초과 뒤에 풀림)
+ *   ask       물음 상자가 떠 있음(답하기 전에는 아래 [이 사진 올리기]로 올라가지 않음)
+ *   unchecked 확인 표시 없음
+ *   changed   확인 표시 뒤 가린 곳이 바뀜(다시 확인)
+ *   auto      자동으로 놓고 확인하지 않은 곳이 있는데, 지금 가린 모양 그대로 "그대로 올리기"라고 답하지 않음
+ */
+export interface UploadState {
+  loaded: boolean;
+  busy: boolean;
+  detecting: boolean;
+  askOpen: boolean;
+  checked: boolean;
+  /** 확인 표시를 했을 때의 가린 모양(markSignature) */
+  checkedFor: string | null;
+  /** 지금 가린 모양 */
+  current: string;
+  pendingAuto: number;
+  /**
+   * 이번 올리기 한 번에만 쓰는 답: 자동 미확인 물음에 "그대로 올리기"라고 답한 그 물음의 가린 모양.
+   * 화면 쪽에 남겨 두지 않는다 — 관문을 통과하지 못하거나 올리기가 실패하면 답도 사라져, 다음 올리기는 다시 묻는다.
+   */
+  autoAcceptedFor: string | null;
+}
+
+export type UploadBlock = 'loading' | 'busy' | 'detecting' | 'ask' | 'unchecked' | 'changed' | 'auto';
+
+export function uploadBlock(s: UploadState): UploadBlock | null {
+  if (!s.loaded) return 'loading';
+  if (s.busy) return 'busy';
+  if (s.detecting) return 'detecting';
+  if (s.askOpen) return 'ask';
+  if (!s.checked) return 'unchecked';
+  if (s.checkedFor === null || s.checkedFor !== s.current) return 'changed';
+  if (s.pendingAuto > 0 && s.autoAcceptedFor !== s.current) return 'auto';
+  return null;
+}
+
+/** 가린 모양(종류 · 자리 · 크기). 이 값이 바뀌면 확인을 다시 받는다. 자동 스티커를 "확인"만 한 것은 모양이 같다. */
+export function markSignature(marks: readonly Mark[]): string {
+  return marks.map((m) => `${m.kind}:${Math.round(m.cx)},${Math.round(m.cy)},${Math.round(m.w)},${Math.round(m.h)}`).join('|');
+}
+
+/**
+ * 물음이 묻는 상태: 가린 모양 + 아직 확인하지 않은 자동 스티커. 이 값이 물음을 띄울 때와 달라지면 물음을 닫는다
+ * (가린 곳이 바뀜 · 점선 스티커를 하나라도 확인함 — 물음의 숫자와 화면 안내가 어긋나지 않게).
+ */
+export function askState(marks: readonly Mark[]): string {
+  return `${markSignature(marks)}#${marks
+    .filter((m) => m.auto)
+    .map((m) => m.id)
+    .join(',')}`;
+}
+
+export const RECHECK = '가린 곳이 바뀌어 다시 확인이 필요합니다. 사진을 다시 보고 확인 칸에 표시하세요.';
+export const ANSWER_FIRST = '위의 물음에 먼저 답하세요.';
+export const DETECT_WAIT = '얼굴을 찾는 중입니다. 끝나면 올릴 수 있습니다.';
+/** 자동 찾기를 기다리는 시간(ms). 넘으면 손으로 가리기로 안내하고 올리기를 푼다(임시 값). */
+export const DETECT_TIMEOUT_MS = 10000;
+
+export const pendingLine = (n: number): string => `자동으로 놓은 ${n}곳을 확인하세요. 점선 스티커를 누르면 확인됩니다.`;
+export const pendingAsk = (n: number): string => `자동으로 놓은 ${n}곳을 확인하지 않았습니다. 그대로 올릴까요?`;
+export const NEED_CONFIRM = '얼굴과 이름을 모두 가렸는지 확인하고, 위의 확인 칸에 표시하세요.';
+export const CLOSE_ASK = '가린 내용이 사라지고 이 사진은 올라가지 않습니다. 닫을까요?';
+
+export const DETECT_TEXT = {
+  running: '얼굴을 자동으로 찾는 중입니다. 그동안 직접 가려도 됩니다. 찾기가 끝나면 올릴 수 있습니다.',
+  zero: '찾은 얼굴 없음 — 작거나 옆을 본 얼굴은 못 찾을 수 있습니다. 사진을 크게 보며 직접 확인하세요.',
+  failed: '자동으로 찾지 못했습니다. 직접 가려 주세요.',
+  found: (n: number) => `얼굴 ${n}곳에 스티커를 자동으로 놓았습니다. 놓치거나 어긋난 곳이 있을 수 있으니 사진을 크게 보며 확인하세요.`,
+} as const;
+
+/** 크기 막대 화면 읽기 값 */
+export const sizeText = (percent: number): string => `사진 짧은 변의 ${percent}%`;
+
+/** 놓인 것의 화면 읽기 이름: "얼굴 가림 2, 자동으로 놓음" */
+export function markName(marks: readonly Mark[], m: Mark): string {
+  const same = marks.filter((x) => x.kind === m.kind);
+  const n = same.indexOf(m) + 1;
+  const base = m.kind === 'face' ? `얼굴 가림 ${n}` : `네모 가림 ${n}`;
+  return m.auto ? `${base}, 자동으로 놓음 — 확인 필요` : base;
+}

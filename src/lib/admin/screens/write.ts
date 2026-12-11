@@ -36,11 +36,15 @@ import {
   SOON_TEXT,
   TEMPLATES,
   TEMPLATE_CODES,
+  factsSaveData,
+  isFactsTemplate,
   isTemplateCode,
   newsletterSummary,
   newsletterTitle,
   problemLine,
   templateBlockText,
+  templateClosedText,
+  templatePhotoHelp,
   templateReady,
   validateTemplate,
   type TemplateCode,
@@ -48,6 +52,7 @@ import {
 } from '../../post-template';
 import { eulReul } from '../../josa';
 import { classPanel, type ClassPanel } from '../editor/classes';
+import { PHOTO_WAIT, STORY_TEXT, factsFilled, factsFrom, factsValue, firstFactsProblem, storyFields, type StoryFields } from '../editor/story-fields';
 import { EXISTING_LABEL, NL_TEXT, existingKind, existingText, monthLabel, newsletterPanel, nlFrom, nlPreviewData, nlProblemLine, type NewsletterPanel } from '../editor/newsletter';
 import { templateGate, writeOpens } from '../template-gate';
 import { KEEP_NOTE, clearDraft, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
@@ -132,11 +137,11 @@ export const TEMPLATE_DESC: Record<TemplateCode, string> = {
   newsletter: '달력 · 주요 일정 · 소식 카드.',
   class_open: '반 정보를 넣으면 반 표가 만들어집니다.',
   event_notice: '일정 · 예약과 안내 글이 함께 만들어집니다.',
-  general_notice: '제목 · 본문 · 사진을 넣습니다.',
+  general_notice: '제목과 본문만 써도 됩니다. 날짜 · 시간 · 장소를 넣으면 글 맨 위 상자에 보입니다.',
   result_news: '합격 실적 화면에 넣은 줄에서 그해 것을 골라 보여 줍니다.',
   admission_story: '제목 · 본문 · 사진을 넣습니다.',
-  class_look: '제목 · 본문 · 사진을 넣습니다.',
-  study_note: '제목 · 본문 · 사진을 넣습니다.',
+  class_look: '어떤 수업이었는지 한 줄과 본문만 써도 됩니다.',
+  study_note: '노트의 좋은 점 한 줄과 본문만 써도 됩니다.',
 };
 
 const GROUPS: { type: 'notice' | 'story'; title: string }[] = [
@@ -325,6 +330,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   markNav();
 
   let dirty = resumed !== null;
+  /** 서버에 저장하지 않은 고침이 있다(나가기 전에 묻기 — guardLeave). 걸음 이동은 고침이 아니다. */
+  let unsaved = resumed !== null;
   let timer: number | undefined;
   let autosaveText = '';
   /** 고친 내용을 기기에 보관하지 못했다(저장소를 못 씀) — 창 닫기 경고 */
@@ -442,6 +449,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   }
   function changed(): void {
     dirty = true;
+    unsaved = true;
     const err = root.querySelector<HTMLElement>('[data-post-error]');
     if (err) err.hidden = true;
     window.clearTimeout(timer);
@@ -474,6 +482,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   function current(): Post {
     const type = typeOf();
     autoFields();
+    syncCategory();
     return {
       id: row?.id ?? 0,
       type,
@@ -509,9 +518,23 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   function unsetHolidays(): number {
     return isNl() && nl ? nl.value().holidays.filter((x) => x.open === null).length : 0;
   }
-  /** 저장할 틀 자료: 반 목록 · 소식지 틀이면 그 자료, 자료 없는 틀이면 null */
+  /**
+   * 틀이 정하는 분류(센터 이야기의 요점 상자 틀 — 수업 살펴보기 · 우수 학습노트, 계획서 1-C). 분류 칸을 숨기고 이 값을 넣는다.
+   * 틀 없는 직접 쓰기 글 · 그 밖의 틀은 null(지금처럼 고른다).
+   */
+  function autoCategory(): string | null {
+    const t = state.template;
+    return t && isFactsTemplate(t) && TEMPLATES[t].type === 'story' ? TEMPLATES[t].categoryLabel : null;
+  }
+  function syncCategory(): void {
+    const c = autoCategory();
+    if (c !== null) state.category = c;
+  }
+  /** 저장할 틀 자료: 반 목록 · 소식지 틀이면 그 자료, 요점 상자 틀이면 factsSaveData(아는 칸만, 넣은 값이 없거나 걸리면 null), 자료 없는 틀이면 null */
   function tdata(): Record<string, unknown> | null {
     if (!state.template) return null;
+    // 입력 조각과 같은 손질(앞뒤 빈칸 · 빈 줄 뺌)을 거친 값으로 — 검사(problems)와 저장이 같은 값을 본다
+    if (isFactsTemplate(state.template)) return factsSaveData(state.template, factsValue(state.template, factsFrom(state.template, state.templateData))) as Record<string, unknown> | null;
     const kind = TEMPLATES[state.template].data;
     if (kind === 'newsletter' && nl) return nl.data();
     // 설명회·간담회: 다루는 내용만(일정 칸은 events 표 — post-event-input.ts)
@@ -625,7 +648,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     // 만들기 걸음으로 갈 때는 제목을 보지 않는다(AI 가 만들거나 그 걸음에서 직접 쓰는 길로 간다 — 미리보기로 갈 때 본다)
     if (!forMake && !state.title.trim()) return { message: '제목을 입력하세요.', field: 'title', step: 'info' };
     if (!scopeAllowed(type, state.center_id)) return { message: '센터를 고르세요.', field: 'center_id', step: 'info' };
+    syncCategory();
     if (categoriesOf(type).length && !state.category) return { message: '분류를 고르세요.', field: 'category', step: 'info' };
+    // 요점 상자 틀: W1 검사 그대로(post-template.ts validateFacts). 임시저장은 넣은 값이 있는데 걸릴 때만 막는다(걸린 자료는 저장되지 않아 넣은 값이 사라지므로).
+    if (isFactsTemplate(state.template)) {
+      const bad = firstFactsProblem(state.template, state.templateData);
+      if (bad && (!draftOnly || factsFilled(state.template, factsFrom(state.template, state.templateData)))) return { message: bad, field: 'facts', step: 'info' };
+    }
     if (draftOnly) return null;
     const def = TEMPLATES[state.template];
     if (def.data === 'none' && !state.body.trim()) return { message: '본문을 입력하세요.', field: 'body', step: 'info' };
@@ -662,12 +691,24 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     if (!focusField) root.querySelector<HTMLElement>('[data-step-title]')?.focus({ preventScroll: true });
   }
 
+  /**
+   * 화면 밖으로 나가는 링크(← 목록으로 · 취소): 요점 상자 틀에서 서버에 저장하지 않은 내용이 있으면 먼저 묻는다(되돌리기 요구).
+   * 쓰던 내용은 이 기기 보관본에 남으므로(../editor/draft.ts) 묻는 글도 그 사실을 말한다. 브라우저 뒤로 가기 · 창 닫기는 묻지 않는다(보관본이 남는다).
+   */
+  function guardLeave<T extends HTMLElement>(a: T): T {
+    a.addEventListener('click', (e) => {
+      if (!state.template || !isFactsTemplate(state.template) || !unsaved) return;
+      if (!window.confirm(STORY_TEXT.leave)) e.preventDefault();
+    });
+    return a;
+  }
+
   function draw(focusField?: string): void {
     stopStep?.();
     stopStep = null;
     document.querySelector('.adm-main')?.classList.toggle('adm-main--wide', step === 'preview' || (step === 'info' && isNl()));
     root.replaceChildren();
-    const head = h('div', { class: 'adm-post-head' }, h('a', { class: 'adm-btn', href: LIST_HREF[typeOf()] }, '← 목록으로'));
+    const head = h('div', { class: 'adm-post-head' }, guardLeave(h('a', { class: 'adm-btn', href: LIST_HREF[typeOf()] }, '← 목록으로')));
     root.append(head, stepNav(), h('h2', { class: 'sr-only', tabindex: -1, 'data-step-title': '' }, stepTitle()));
     if (conflict) return drawConflict(conflict);
     const reason = returnReason(row);
@@ -795,16 +836,16 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   }
   /** 검사에 걸리면 그 걸음으로 가서 칸에 초점 */
   function showProblem(p: Problem): void {
-    if (p.step !== step) {
-      go(p.step, p.field);
-      fail(p.message, fieldEl(p.field));
-      return;
-    }
-    fail(p.message, fieldEl(p.field));
+    if (p.step !== step) go(p.step, p.field);
+    const target = fieldEl(p.field);
+    // 요점 상자 칸: 고치는 법은 칸 바로 아래에 있고 초점도 그 칸으로 간다 — 아래 오류 자리에는 같은 문장 대신 짧은 한 줄(story-fields.ts STORY_TEXT.above)
+    const n = p.field === 'facts' && facts ? facts.badCount() : 0;
+    fail(n > 0 ? STORY_TEXT.above(n) : p.message, target);
   }
   function fieldEl(field?: string): HTMLElement | null {
     if (!field) return null;
     if (field === 'classes') return classes?.reveal() ?? root.querySelector('[data-class-panel]');
+    if (field === 'facts') return facts?.reveal()?.el ?? root.querySelector('[data-story-fields]');
     if (field === 'newsletter') return nl?.reveal() ?? root.querySelector('[data-nl-panel]');
     if (field === 'month') return nl?.monthSelect ?? null;
     if (field === 'topics') return root.querySelector<HTMLElement>('[data-topic] input') ?? root.querySelector<HTMLElement>('[data-topics-add]');
@@ -856,8 +897,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
                 },
                 h('span', { class: 'adm-tpl__t' }, t.label),
                 t.categoryLabel ? h('span', { class: 'adm-tpl__where' }, t.categoryLabel) : null,
-                h('span', { class: 'adm-tpl__d' }, TEMPLATE_DESC[t.code]),
-                ready ? null : h('span', { class: 'adm-tpl__soon', 'data-soon': '' }, SOON_TEXT),
+                // 닫힌 틀은 쓰는 법 설명 대신 닫힘 안내 한 줄만(아래)
+                templateClosedText(t.code) ? null : h('span', { class: 'adm-tpl__d' }, TEMPLATE_DESC[t.code]),
+                // 닫힌 틀(센터 입시정보)은 "준비 중"이 아니라 어디서 쓰는지를 한 줄로(계획서 1-A (2))
+                ready ? null : templateClosedText(t.code) ? h('span', { class: 'adm-tpl__soon', 'data-closed': '' }, templateClosedText(t.code)) : h('span', { class: 'adm-tpl__soon', 'data-soon': '' }, SOON_TEXT),
               );
               buttons.push(b);
               return h('li', {}, b);
@@ -873,7 +916,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       h('p', { class: 'adm-help adm-tpl-direct' }, '틀 없이 쓰려면 ', h('a', { class: 'adm-btn adm-btn--small', href: `${LIST_HREF[fromType]}#new`, 'data-direct': '' }, '직접 쓰기')),
     );
     const f = footer([
-      h('a', { class: 'adm-btn', href: LIST_HREF[typeOf()], 'data-action': 'cancel' }, '취소'),
+      guardLeave(h('a', { class: 'adm-btn', href: LIST_HREF[typeOf()], 'data-action': 'cancel' }, '취소')),
       btn('다음: 주요 정보 넣기', 'next', () => (state.template ? go('info') : fail('틀을 고르세요.', buttons.find((b) => !b.disabled))), true),
     ]);
     f.notes.prepend(note);
@@ -883,6 +926,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
 
   // ── 2. 주요 정보(시안 op-2). 틀마다 필요한 칸만. "더 전할 말"(AI 참고 메모)은 AI 걸음과 함께 넣는다.
   let classes: ClassPanel | null = null;
+  let facts: StoryFields | null = null;
   let photos: Photos | null = null;
 
   function statusLine(): HTMLElement {
@@ -956,9 +1000,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     form.append(field('제목', titleId, title, isEv() ? '안내 글과 일정에 같은 제목이 쓰입니다.' : aiTitle ? AI_TEXT.titleHelp : null, !aiTitle));
     if (isEv()) form.append(...eventFields(), topicsPanel());
 
-    // 분류(센터 이야기) + 동의 확인(내신 우수자)
-    const cats = categoriesOf(type);
+    // 분류(센터 이야기) + 동의 확인(내신 우수자). 수업 살펴보기 · 우수 학습노트는 틀이 분류를 정한다(칸 없음, 계획서 1-C)
+    syncCategory();
+    const auto = autoCategory();
+    const cats = auto ? [] : categoriesOf(type);
     let consentBox: HTMLElement | null = null;
+    if (auto) form.append(h('p', { class: 'adm-help', 'data-auto-category': auto }, STORY_TEXT.category(auto)));
     if (cats.length) {
       const id = uid('category');
       const sel = h('select', { id, class: 'adm-input', 'data-field': 'category' }, h('option', { value: '' }, '분류를 고르세요'), cats.map((c) => h('option', { value: c }, c)));
@@ -986,6 +1033,24 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       form.append(classes.el);
     }
 
+    // 요점 상자 틀(일반 공지 · 수업 살펴보기 · 우수 학습노트): 틀별 칸 조각(../editor/story-fields.ts). 입력 값은 바로 state 에 둔다(기기 보관 · 미리보기 · 저장이 같은 값).
+    facts = null;
+    const factsTpl = state.template && isFactsTemplate(state.template) ? state.template : null;
+    if (factsTpl) {
+      const panel: StoryFields = storyFields({
+        template: factsTpl,
+        initial: state.templateData,
+        onChange: () => {
+          state.templateData = panel.value();
+          changed();
+        },
+      });
+      facts = panel;
+      form.append(panel.el);
+    }
+    /** 사진 칸을 잠시 숨기는 틀(얼굴 가리기 도구가 붙기 전 — story-fields.ts PHOTO_WAIT) */
+    const photoWait = factsTpl !== null && PHOTO_WAIT.includes(factsTpl);
+
     // 본문(틀 요소 위에 보이는 글) + 서식 버튼 — 글쓰기 화면과 같은 조각(../editor/body-field.ts)
     const bodyBox = bodyField({
       value: state.body,
@@ -996,7 +1061,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         state.body = bodyArea.value;
         changed();
       },
-      onPhoto: () => photos?.pick(true),
+      onPhoto: photoWait ? undefined : () => photos?.pick(true),
     });
     const bodyArea = bodyBox.area;
     bodyArea.addEventListener('input', () => {
@@ -1005,8 +1070,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     });
     form.append(bodyBox.el);
 
-    // 사진(여러 장 · 대표 · 본문에 넣기) — 글쓰기 화면과 같은 조각
-    photos = photoManager({
+    // 사진(여러 장 · 대표 · 본문에 넣기) — 글쓰기 화면과 같은 조각. 수업 살펴보기 · 우수 학습노트는 얼굴 가리기 도구가 붙기 전까지 칸 대신 한 줄 안내.
+    photos = photoWait ? null : photoManager({
       supabase: ctx.supabase,
       centerId: () => state.center_id,
       initial: state.images,
@@ -1028,7 +1093,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         if (returnTo && !photos?.busy()) go(returnTo);
       },
     });
-    form.append(photos.el);
+    if (photos) {
+      // 틀별 사진 도움말(post-template.ts TEMPLATE_PHOTOS — 일반 공지 "학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.")
+      const help = templatePhotoHelp(state.template);
+      if (help) photos.el.querySelector('legend')?.after(h('p', { class: 'adm-help', 'data-photo-help': '' }, help));
+      form.append(photos.el);
+    } else {
+      form.append(h('div', { class: 'adm-field', 'data-photo-wait': '' }, h('span', { class: 'adm-field__label' }, '사진'), h('p', { class: 'adm-help' }, STORY_TEXT.photoWait)));
+    }
 
     if (cats.length) {
       const consentId = uid('consent');
@@ -1222,6 +1294,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       );
     }
     classes = null;
+    facts = null;
     photos = null;
     nl = newsletterPanel({
       initial: state.templateData,
@@ -1553,11 +1626,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         changed();
         redraw();
       },
-      onPhoto: () => {
-        go('info');
-        returnTo = 'preview';
-        photos?.pick(true);
-      },
+      onPhoto: state.template && isFactsTemplate(state.template) && PHOTO_WAIT.includes(state.template)
+        ? undefined
+        : () => {
+            go('info');
+            returnTo = 'preview';
+            photos?.pick(true);
+          },
     });
     bodyBox.area.addEventListener('input', () => {
       state.body = bodyBox.area.value;
@@ -1600,7 +1675,17 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         edit('제목', 'title', null, 1),
         edit('요약(선택)', 'summary', '목록과 검색 결과 설명에 쓰입니다. 비우면 본문 앞부분을 씁니다.', 2),
         bodyBox.el,
-        h('p', { class: 'adm-help' }, def.data === 'class_open' ? '반 정보(표) · 사진은 2단계 주요 정보에서 고칩니다.' : '사진은 2단계 주요 정보에서 고칩니다.'),
+        h(
+          'p',
+          { class: 'adm-help' },
+          def.data === 'class_open'
+            ? '반 정보(표) · 사진은 2단계 주요 정보에서 고칩니다.'
+            : state.template && isFactsTemplate(state.template)
+              ? PHOTO_WAIT.includes(state.template)
+                ? '글 맨 위 상자 · 목록은 2단계 주요 정보에서 고칩니다.'
+                : '글 맨 위 상자 · 목록 · 사진은 2단계 주요 정보에서 고칩니다.'
+              : '사진은 2단계 주요 정보에서 고칩니다.',
+        ),
         h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-goto': 'info', onclick: () => go('info') }, '주요 정보 고치기'),
       ),
       isEv() ? eventSummary() : null,
@@ -1812,13 +1897,17 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     // 원장님은 상태와 관계없이 쓸 수 있다(공개한 뒤 기록)
     const srcErr = await writeSources();
     afterRequest = true;
-    toast(label === '저장' ? `저장했습니다. ${SAVED_FIX_TEXT}` : DONE_TEXT[action]);
+    const doneText = label === '저장' ? `저장했습니다. ${SAVED_FIX_TEXT}` : DONE_TEXT[action];
     // 확인 대기 화면의 [고쳐서 공개]로 왔으면 그 목록으로 돌아간다(글쓰기 화면과 같게)
     if (action === 'fix-publish' && params.get('from') === 'review') {
+      toast(doneText);
       location.assign('/admin/review/');
       return;
     }
     draw();
+    // 완료 화면 맨 위 상자가 같은 말을 하므로 떠 있는 알림(toast)은 띄우지 않는다 — 360 에서 상태 줄 · 요청한 글 제목을 가렸다(재작업 #94 8).
+    // 화면 읽기 도구에는 걸음 알림 자리(한 번 만든 알림 영역)로 알린다.
+    announcer.textContent = doneText;
     if (srcErr) fail(AI_TEXT.sourcesFailed(srcErr));
   }
 
@@ -1938,6 +2027,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     }
     if (isEv()) return saveEvent(action);
     const type = typeOf();
+    syncCategory();
     const needs = needsConsent(state.category);
     autoFields();
     const month = isNl() ? nlMonth() : '';
@@ -1989,6 +2079,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     clearDraft(keyNow());
     hideScope();
     dirty = false;
+    unsaved = false;
     resumed = null;
     autosaveText = '';
     state = fromRow(saved);

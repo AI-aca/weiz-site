@@ -162,7 +162,7 @@
 | 프로그램 수학 카드(`program-math`) · 과학 카드(`program-science`) | `N3-math-card.jpg` · `V2-card.jpg`(플라스크와 프리즘) |
 | 통합 메인 예약 칸(`reserve`) | `N4-reserve.jpg` |
 | 센터 첫 화면(`center-c1`~`c5`) — 송도 C1 · 청라 C2 · 시흥배곧 C3 · 김포한강 C4 · 산본 C5 | `C1-center.jpg` ~ `C5-center.jpg` |
-| 글 기본 이미지 입시정보(`post-admission`) · 내신분석·내신 우수자(`post-analysis`) · 수업 모습·그 밖의 센터 이야기(`post-class`) · 공지(`post-notice`) · 행사(`post-event`) | `P1-admission.jpg` · `P2-analysis.jpg` · `P3-class.jpg` · `P4-notice.jpg` · `P5-event.jpg` |
+| 글 기본 이미지 입시정보(`post-admission`) · 내신분석·내신 우수자·학습노트(`post-analysis`) · 수업 살펴보기·그 밖의 센터 이야기(`post-class`) · 공지(`post-notice`) · 행사(`post-event`) | `P1-admission.jpg` · `P2-analysis.jpg` · `P3-class.jpg` · `P4-notice.jpg` · `P5-event.jpg` |
 | 공유 미리보기 바탕 | `O1-share.jpg` |
 
 - 배정표: `src/data/visuals.json` — 센터별 첫 화면 정물(C1~C5), 글 분류별 기본 이미지(위 표), alt.

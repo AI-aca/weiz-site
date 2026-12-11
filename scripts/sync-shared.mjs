@@ -1,5 +1,5 @@
 /**
- * 서버 함수용 복사본 만들기: src/lib 의 AI 문장 검사 모듈과 의존 파일을 supabase/functions/_shared/ 로 그대로 복사한다.
+ * 서버 함수용 복사본 만들기: src/lib 의 AI 문장 검사 모듈과 의존 파일, 말투 기준(tone.ts)을 supabase/functions/_shared/ 로 그대로 복사한다.
  * 실행: node scripts/sync-shared.mjs
  * 목록은 scripts/check/shared-copy.mjs(SHARED_COPY_FILES) 한 곳. npm run check 가 원본과 복사본이 같은지 본다.
  * 복사본은 직접 고치지 않는다(원본을 고치고 이 명령을 다시 실행).

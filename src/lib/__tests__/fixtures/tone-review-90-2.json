@@ -1,0 +1,106 @@
+{
+  "about": "PR #90 2차 채점표(C:/Users/slrud/weiz-qa/reviews/90/gemini-review-2.md 3-다)의 새 글 26벌. 모두 source 'ai'. 채점표가 문장 대신 설명만 적은 N16~N20 · N25 · N26 은 그 설명대로 워커가 쓴 [가짜] 문장(written_by_worker). 기대(expect)는 총괄 결정(2026-12-10 2차)을 따른다 — 채점표 기대와 다른 곳은 note 에 적었다.",
+  "posts": [
+    { "id": "N01", "expect": [], "draft": { "body": "수업은 화요, 목요 반으로 나뉩니다." } },
+    { "id": "N02", "expect": [], "draft": { "body": "초등 화요~토요 반을 운영합니다." } },
+    { "id": "N03", "expect": [], "draft": { "body": "암기를 강요(반복)하지 않고 원리를 찾게 합니다." } },
+    { "id": "N04", "expect": [], "draft": { "body": "요요(회전 교구)로 관성 원리를 실험합니다." } },
+    { "id": "N05", "expect": [], "draft": { "body": "전통 민요, 어린이가요의 박자를 분수로 나눕니다." } },
+    {
+      "id": "N06",
+      "expect": ["body:haeyo/warn:떴을까요"],
+      "note": "인용 안 해요체는 AI 문장이어도 경고(총괄 결정, docs/19 7-2)",
+      "draft": { "body": "학생들은 \"왜 떴을까요?\"라고 물으며 실험을 시작했습니다." }
+    },
+    { "id": "N07", "expect": [], "draft": { "body": "다음 시간에는 표에 결과를 정리합니다." } },
+    { "id": "N08", "expect": [], "draft": { "body": "다음 주 수업에서 표와 그래프를 배웁니다." } },
+    { "id": "N09", "expect": [], "draft": { "body": "위 실험 결과를 표에 적고 모둠별로 비교합니다." } },
+    { "id": "N10", "expect": [], "draft": { "body": "교재의 아래 그림과 표를 비교하며 도형의 성질을 찾습니다." } },
+    { "id": "N11", "expect": [], "draft": { "body": "원장 안내 뒤 학생이 직접 실험을 설계합니다." } },
+    { "id": "N12", "expect": [], "draft": { "body": "원장 인사 후 학부모님이 직접 교구를 체험합니다." } },
+    { "id": "N13", "expect": [], "draft": { "body": "원장님 설명을 듣고 직접 문제를 풀어 봅니다." } },
+    { "id": "N14", "expect": [], "draft": { "summary": "실험 결과를 직접 확인하실 수 있는 과학 반입니다." } },
+    { "id": "N15", "expect": [], "draft": { "summary": "다양한 입체 교구를 이용하실 수 있는 수학 반입니다." } },
+    {
+      "id": "N16",
+      "written_by_worker": true,
+      "expect": [],
+      "draft": {
+        "title": "진단 평가로 정하는 중등 수학 반",
+        "summary": "진단 평가 결과에 맞춰 반을 정하는 중등 수학 과정입니다.",
+        "body": "진단 평가는 40분 동안 봅니다. 결과를 보고 반을 정합니다.\n\n평가 날짜는 상담 예약에서 고를 수 있습니다."
+      }
+    },
+    {
+      "id": "N17",
+      "written_by_worker": true,
+      "expect": [],
+      "draft": { "title": "실험 수업 준비물", "body": "실험 수업에는 필기구와 자를 가져옵니다. 보안경과 앞치마는 센터에서 빌려 드립니다." }
+    },
+    {
+      "id": "N18",
+      "written_by_worker": true,
+      "expect": [],
+      "draft": { "body": "빗면의 기울기를 세 번 바꾸며 수레가 내려오는 시간을 쟀습니다. 학생들은 기울기가 클수록 시간이 짧아진다는 것을 표에 정리했습니다." }
+    },
+    {
+      "id": "N19",
+      "written_by_worker": true,
+      "expect": [],
+      "draft": { "body": "주사위 두 개를 던져 나온 수로 곱셈 식을 만들었습니다. 먼저 100에 닿은 모둠이 풀이를 설명했습니다." }
+    },
+    {
+      "id": "N20",
+      "written_by_worker": true,
+      "expect": [],
+      "draft": { "body": "교육청 공고(2026-11-20)에 따르면 내년 영재교육원 선발은 관찰 추천으로 합니다. 자세한 기준은 공고 원문에 있습니다." }
+    },
+    {
+      "id": "N21",
+      "expect": [],
+      "exaggeration": ["최초", "보장"],
+      "note": "채점표 의견 참고(감점 아님). 과장 낱말 결정은 바뀌지 않아 findExaggeration 은 그대로 잡는다 — 연결 때 다룰 한계",
+      "draft": { "body": "최초 등록 학생은 진단 평가를 먼저 봅니다. 질문 시간을 보장합니다." }
+    },
+    {
+      "id": "N22",
+      "expect": [],
+      "exaggeration": ["100%", "100%"],
+      "note": "채점표 의견 참고. 채점표가 줄인(…) 문장을 워커가 이어 씀",
+      "draft": { "body": "실험이 성공하려면 용액 농도를 100%로 맞춥니다. 온도가 상승해 습도가 100%에 가까워집니다." }
+    },
+    {
+      "id": "N23",
+      "expect": [
+        "body:center_start/warn:저희 센터",
+        "body:address/warn:저희 센터에서는",
+        "body:address/warn:부모님께서는",
+        "body:address/warn:아이에게는",
+        "body:address/warn:아이들만의",
+        "body:address/warn:본원에서는"
+      ],
+      "draft": { "body": "저희 센터에서는 수학 반을 엽니다. 부모님께서는 참석해 주세요. 아이에게는 어렵습니다. 아이들만의 풀이입니다. 본원에서는 매주 평가합니다." }
+    },
+    {
+      "id": "N24",
+      "expect": ["title:center_start/warn:가짜  센터", "body:request_formal/warn:확인해 주십시오"],
+      "note": "채점표 기대는 request_ending. 총괄 결정으로 \"~해 주십시오\"는 경고(request_formal)",
+      "draft": { "title": "가짜  센터 수학 반", "body": "자세한 일정을 확인해 주십시오." }
+    },
+    {
+      "id": "N25",
+      "written_by_worker": true,
+      "expect": [],
+      "draft": {
+        "title": "오답 공책 쓰는 법, 학부모 간담회",
+        "body": "간담회에서는 오답 공책을 쓰는 방법을 다룹니다. 공책 한 권을 예로 들어 틀린 까닭을 적는 칸을 보여 드립니다."
+      }
+    },
+    {
+      "id": "N26",
+      "written_by_worker": true,
+      "expect": [],
+      "draft": { "title": "도형 반 수업개요", "body": "사전예습 자료와 수업 개요를 함께 나누어 드립니다. 준비에 10분이 소요되며 필요한 도구는 센터에 있습니다." }
+    }
+  ]
+}
