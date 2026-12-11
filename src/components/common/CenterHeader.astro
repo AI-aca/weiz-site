@@ -176,15 +176,18 @@ const listId = `center-switch-${center.id}`;
     align-items: center;
     min-height: var(--tap);
     padding: 0 12px;
-    background: var(--c-ink);
-    color: var(--c-on-dark);
+    border-radius: var(--radius-pill);
+    background: var(--c-gold);
+    color: var(--c-ink);
     font-size: 14px;
+    font-weight: 700;
     text-decoration: none;
     white-space: nowrap;
   }
 
   .center-header__cta:hover {
-    color: var(--c-on-dark);
+    color: var(--c-ink);
+    background: var(--c-accent-soft);
   }
 
   .center-header__switch-list {
@@ -246,7 +249,7 @@ const listId = `center-switch-${center.id}`;
   }
 
   .center-header__chips a[aria-current='true'] {
-    font-weight: 500;
+    font-weight: 700;
     color: var(--c-accent);
   }
 

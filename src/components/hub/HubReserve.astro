@@ -23,9 +23,14 @@ import Picture from '../common/Picture.astro';
 </section>
 
 <style>
+  /* 확정 톤 시안 G: 흰 구역, 양식은 흰 큰 칸(가는 테두리 · 둥글기 20px). 긴 양식이라 PC 제목은 왼쪽에 붙어 따라온다(읽기 편한 쪽). */
   .reserve {
-    padding: 56px 0 64px;
-    background: var(--c-bg-alt);
+    padding: var(--section-y) 0;
+    background: var(--c-bg);
+  }
+
+  .reserve__head {
+    text-align: center;
   }
 
   .reserve__desc {
@@ -41,14 +46,12 @@ import Picture from '../common/Picture.astro';
 
   .reserve__form {
     padding: 24px 20px 4px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius-img);
     background: var(--c-surface);
   }
 
   @media (min-width: 1024px) {
-    .reserve {
-      padding: var(--section-y) 0;
-    }
-
     .reserve__in {
       display: grid;
       grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
@@ -57,6 +60,7 @@ import Picture from '../common/Picture.astro';
     }
 
     .reserve__head {
+      text-align: left;
       position: sticky;
       top: calc(var(--header-h) + 32px);
     }
@@ -66,6 +70,7 @@ import Picture from '../common/Picture.astro';
       aspect-ratio: 4 / 3;
       margin-top: 16px;
       overflow: hidden;
+      border-radius: var(--radius-img);
     }
 
     .reserve__form {

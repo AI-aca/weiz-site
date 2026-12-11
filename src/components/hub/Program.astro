@@ -65,14 +65,14 @@ const extras = (programs.extras as Extra[]).map((x) => ({
     <div class="program__cards">
       {
         subjects.map((s) => (
-          <article class="card" aria-labelledby={`program-${s.id}`} data-motion="fade-up">
+          <article id={`subject-${s.id}`} class="card" aria-labelledby={`program-${s.id}`} data-motion="fade-up">
             <div class="card__media">
               <Picture name={s.image} sizes="(min-width: 768px) 50vw, 100vw" class="fill-img" />
+            </div>
+            <div class="card__body">
               <span class="card__en" lang="en" aria-hidden="true">
                 {s.en}
               </span>
-            </div>
-            <div class="card__body">
               <h3 id={`program-${s.id}`} class="card__name">
                 {s.ko}
               </h3>
@@ -138,12 +138,15 @@ const extras = (programs.extras as Extra[]).map((x) => ({
 </script>
 
 <style>
+  /* 확정 톤 시안 G: 옅은 남회색 구역 + 제목 가운데, 과목 카드는 흰 바탕 + 가는 테두리 + 둥글기 20px(사진 칸), 작은 표시는 알약 */
   .program {
-    padding: 56px 0 64px;
+    padding: var(--section-y) 0;
+    background: var(--c-bg-alt);
   }
 
   .program__head {
     margin-bottom: 24px;
+    text-align: center;
   }
 
   .program__lead {
@@ -158,8 +161,10 @@ const extras = (programs.extras as Extra[]).map((x) => ({
   }
 
   .card {
+    overflow: hidden;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius-img);
     background: var(--c-surface);
-    border: 1px solid var(--c-line-soft);
   }
 
   .card__media {
@@ -170,14 +175,10 @@ const extras = (programs.extras as Extra[]).map((x) => ({
   }
 
   .card__en {
-    position: absolute;
-    bottom: 14px;
-    left: 20px;
-    font-family: var(--f-accent);
-    font-style: italic;
-    font-size: 26px;
-    /* 시안 V2: 네이비 정물 위라 어두운 칸 포인트 색(네이비 위 8.9:1) */
-    color: var(--c-accent-soft);
+    display: block;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--c-accent);
   }
 
   .card__body {
@@ -185,9 +186,11 @@ const extras = (programs.extras as Extra[]).map((x) => ({
   }
 
   .card__name {
+    margin-top: 2px;
     font-family: var(--f-display);
-    font-weight: 600;
-    font-size: 28px;
+    font-weight: 700;
+    font-size: 24px;
+    line-height: 1.3;
   }
 
   .card__text {
@@ -231,7 +234,7 @@ const extras = (programs.extras as Extra[]).map((x) => ({
   }
 
   .card__list {
-    border-top: 1px solid var(--c-ink);
+    border-top: 1px solid var(--c-line);
     list-style: none;
   }
 
@@ -270,15 +273,17 @@ const extras = (programs.extras as Extra[]).map((x) => ({
 
   .card__grade,
   .card__line {
-    padding: 1px 8px;
+    padding: 1px 10px;
+    border-radius: var(--radius-pill);
     font-size: 12px;
     line-height: 1.6;
     white-space: nowrap;
   }
 
   .card__grade {
-    border: 1px solid var(--c-ink);
+    background: var(--c-bg-tint);
     color: var(--c-ink);
+    font-weight: 700;
   }
 
   .card__line {
@@ -294,14 +299,16 @@ const extras = (programs.extras as Extra[]).map((x) => ({
 
   .extras {
     display: grid;
-    margin-top: 32px;
-    border-top: 2px solid var(--c-ink);
+    gap: 12px;
+    margin-top: 24px;
     list-style: none;
   }
 
   .extras__item {
-    padding: 18px 0 20px;
-    border-bottom: 1px solid var(--c-line);
+    padding: 18px 20px 20px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-surface);
   }
 
   .extras__kind {
@@ -327,18 +334,20 @@ const extras = (programs.extras as Extra[]).map((x) => ({
 
   .extras__grade,
   .extras__some {
-    padding: 1px 8px;
+    padding: 1px 10px;
+    border-radius: var(--radius-pill);
     font-size: 12px;
+    font-weight: 700;
     line-height: 1.6;
   }
 
   .extras__grade {
-    border: 1px solid var(--c-ink);
+    background: var(--c-bg-tint);
   }
 
   .extras__some {
-    background: var(--c-ink);
-    color: var(--c-on-dark);
+    background: var(--c-gold-pale);
+    color: var(--c-ink);
   }
 
   .extras__body {
@@ -361,25 +370,17 @@ const extras = (programs.extras as Extra[]).map((x) => ({
 
     .extras {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      column-gap: 40px;
+      gap: 20px;
     }
   }
 
   @media (min-width: 1024px) {
-    .program {
-      padding: var(--section-y) 0;
-    }
-
     .program__head {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 24px;
-      margin-bottom: 40px;
+      margin-bottom: 32px;
     }
 
     .program__cards {
-      gap: 40px;
+      gap: 20px;
     }
 
     .card__body {
@@ -387,13 +388,7 @@ const extras = (programs.extras as Extra[]).map((x) => ({
     }
 
     .card__name {
-      font-size: 34px;
-    }
-
-    .card__en {
-      bottom: 24px;
-      left: 40px;
-      font-size: 32px;
+      font-size: 28px;
     }
 
     /* PC 는 지금처럼 펼친 채: 구분선 없이 단계 이름만 */
@@ -429,11 +424,11 @@ const extras = (programs.extras as Extra[]).map((x) => ({
     }
 
     .extras {
-      margin-top: 48px;
+      margin-top: 32px;
     }
 
     .extras__item {
-      padding: 28px 0 32px;
+      padding: 24px 28px 28px;
     }
   }
 </style>

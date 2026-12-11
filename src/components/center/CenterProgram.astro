@@ -102,13 +102,16 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
 </section>
 
 <style>
+  /* 확정 톤 시안 G: 옅은 남회색 구역, 과목은 흰 칸(가는 테두리 · 둥글기 20px), 학년 · 과정 표시는 알약.
+     과정 목록이 길어 PC 제목은 왼쪽에 붙어 따라온다(읽기 편한 쪽), 휴대폰은 가운데. */
   .cprog {
-    padding: 56px 0;
+    padding: var(--section-y) 0;
     background: var(--c-bg-alt);
   }
 
   .cprog__head {
     margin-bottom: 24px;
+    text-align: center;
   }
 
   .cprog__lead {
@@ -128,20 +131,20 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
 
   .cprog__subject {
     padding: 24px 20px;
-    border-top: 2px solid var(--c-ink);
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius-img);
     background: var(--c-surface);
   }
 
   .cprog__en {
-    font-family: var(--f-accent);
-    font-style: italic;
-    font-size: 20px;
+    font-size: 12px;
+    font-weight: 700;
     color: var(--c-accent);
   }
 
   .cprog__name {
     font-family: var(--f-display);
-    font-weight: 600;
+    font-weight: 700;
     font-size: 24px;
   }
 
@@ -153,7 +156,7 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
 
   .cprog__label {
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 700;
     color: var(--c-accent);
   }
 
@@ -191,14 +194,16 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
 
   .cprog__grade,
   .cprog__line {
-    padding: 0 7px;
+    padding: 0 10px;
+    border-radius: var(--radius-pill);
     font-size: 12px;
     line-height: 1.7;
     white-space: nowrap;
   }
 
   .cprog__grade {
-    border: 1px solid var(--c-ink);
+    background: var(--c-bg-tint);
+    font-weight: 700;
   }
 
   .cprog__line {
@@ -215,19 +220,21 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
 
   .cprog__extras {
     display: grid;
+    gap: 8px;
     margin-top: 16px;
-    border-top: 1px solid var(--c-ink);
     list-style: none;
   }
 
   .cprog__extras li {
-    padding: 14px 0;
-    border-bottom: 1px solid var(--c-line);
+    padding: 14px 18px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-surface);
   }
 
   .cprog__kind {
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 700;
     color: var(--c-accent);
   }
 
@@ -238,15 +245,11 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
 
     .cprog__extras {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      column-gap: 24px;
+      gap: 12px;
     }
   }
 
   @media (min-width: 1024px) {
-    .cprog {
-      padding: var(--section-y) 0;
-    }
-
     .cprog__in {
       display: grid;
       grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
@@ -255,6 +258,7 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
     }
 
     .cprog__head {
+      text-align: left;
       position: sticky;
       top: calc(var(--header-h) + var(--chips-h) + 32px);
     }

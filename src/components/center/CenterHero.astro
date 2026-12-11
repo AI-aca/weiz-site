@@ -1,6 +1,6 @@
 ---
 /**
- * 센터 첫 화면(#about, docs/05 1절, 디자인 A 문법).
+ * 센터 첫 화면(#about, docs/05 1절). 확정 톤 시안 G(2026-12-11): 통합 메인 첫 화면과 같은 남색 바탕 · 알약 단추 · 사진 카드 1장.
  * 센터 페이지로 바로 들어오는 방문자가 많아 첫 화면에 센터명 · 가르치는 과목·과정 · 예약 버튼을 먼저 둔다.
  * 오른쪽(모바일은 아래) 정물은 센터마다 하나 고정(src/data/visuals.json centers). 정물은 장식이며 그 지역·교실을 뜻하지 않는다.
  * 소개 문구는 원장님 자료 수령 전 [자리표시]. 페이지 head 에 같은 name·sizes 로 ImagePreload 를 넣는다(heroImage).
@@ -41,29 +41,36 @@ const subjects = (center.subjects.length ? center.subjects : (['math', 'science'
 </section>
 
 <style>
+  /* 확정 톤 시안 G(2026-12-11): 통합 메인 첫 화면과 같은 문법 — 남색 기울기 바탕 전체 폭, 골드 알약 라벨, 흰 제목, 옅은 설명,
+     알약 단추 2개(골드 · 흰 테두리), 센터 사진 1장(둥글기 20px + 흰 16% 테두리, 사진 바탕이 구역 바탕보다 어두워 나뉜다). */
   .hero {
-    display: grid;
-    padding-bottom: 48px;
-  }
+    --c-focus: var(--c-accent-soft);
+    --hero-pad: max(var(--gutter), calc((100vw - var(--container)) / 2 + var(--gutter)));
 
-  .hero__text {
-    padding: 24px var(--gutter) 0;
+    display: grid;
+    padding: 28px var(--gutter) 32px;
+    background: var(--g-navy);
+    color: var(--c-on-dark);
   }
 
   .hero__label {
-    font-family: var(--f-accent);
-    font-style: italic;
-    font-size: 19px;
-    color: var(--c-accent);
+    display: inline-block;
+    padding: 4px 14px;
+    border-radius: var(--radius-pill);
+    background: var(--c-gold);
+    color: var(--c-ink);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.5;
   }
 
   .hero__title {
-    margin-top: 6px;
+    margin-top: 12px;
     font-family: var(--f-display);
-    font-weight: 600;
-    font-size: clamp(34px, 9vw, 72px);
-    line-height: 1.22;
-    letter-spacing: -0.03em;
+    font-weight: 700;
+    font-size: clamp(34px, 9vw, 64px);
+    line-height: 1.25;
+    letter-spacing: -0.02em;
   }
 
   .hero__teach {
@@ -74,89 +81,109 @@ const subjects = (center.subjects.length ? center.subjects : (['math', 'science'
     display: inline-flex;
     flex-wrap: wrap;
     gap: 0 8px;
-    padding: 6px 12px;
-    border: 1px solid var(--c-accent);
+    padding: 4px 14px;
+    border: 1px solid var(--c-on-dark-line);
+    border-radius: var(--radius-pill);
+    background: var(--c-ink-raise);
     font-size: 14px;
-    color: var(--c-accent);
+    color: var(--c-on-dark-muted);
   }
 
   .hero__subjects strong {
-    font-weight: 500;
-    color: var(--c-ink);
+    font-weight: 700;
+    color: var(--c-on-dark);
   }
 
   .hero__desc {
     margin-top: 12px;
     font-size: var(--fs-body-lg);
-    line-height: 1.75;
-    color: var(--c-body);
+    line-height: 1.7;
+    color: var(--c-on-dark-muted);
   }
 
   .hero__actions {
     display: flex;
-    flex-wrap: wrap;
     gap: 8px;
     margin-top: 20px;
   }
 
   .hero__btn {
     display: inline-flex;
-    flex: 1 1 140px;
+    flex: 1 1 0;
     align-items: center;
     justify-content: center;
+    min-width: 0;
     min-height: var(--btn-h);
-    padding: 0 20px;
-    border: 1px solid var(--c-ink);
-    background: var(--c-ink);
-    color: var(--c-on-dark);
+    padding: 0 12px;
+    border: 1px solid var(--c-gold);
+    border-radius: var(--radius-pill);
+    background: var(--c-gold);
+    color: var(--c-ink);
     font-size: 15px;
-    font-weight: 500;
+    font-weight: 700;
     text-decoration: none;
+    white-space: nowrap;
   }
 
   .hero__btn:hover {
-    border-color: var(--c-accent);
-    background: var(--c-accent);
-    color: var(--c-on-dark);
-  }
-
-  .hero__btn--line {
-    background: transparent;
+    border-color: var(--c-accent-soft);
+    background: var(--c-accent-soft);
     color: var(--c-ink);
   }
 
+  .hero__btn--line {
+    border-color: var(--c-on-dark-edge);
+    background: transparent;
+    color: var(--c-on-dark);
+  }
+
+  .hero__btn--line:hover {
+    border-color: var(--c-on-dark);
+    background: transparent;
+    color: var(--c-on-dark);
+  }
+
   .hero__media {
-    margin-top: 28px;
+    margin-top: 24px;
     aspect-ratio: 4 / 3;
     overflow: hidden;
-    background: var(--c-bg-alt);
+    border: 1px solid var(--c-on-dark-line);
+    border-radius: var(--radius-img);
+    background: var(--c-navy-from);
   }
 
   @media (min-width: 768px) {
-    .hero__media {
-      margin-right: var(--gutter);
-      margin-left: var(--gutter);
+    .hero {
+      padding: 40px var(--gutter);
+    }
+
+    .hero__actions {
+      justify-content: flex-start;
+    }
+
+    .hero__btn {
+      flex: 0 0 auto;
+      padding: 0 28px;
     }
   }
 
   @media (min-width: 1024px) {
     .hero {
-      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-      align-items: stretch;
-      max-width: 1600px;
-      margin: 0 auto;
-      padding-bottom: 0;
+      grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+      column-gap: 56px;
+      align-items: center;
+      padding: 48px var(--hero-pad);
     }
 
     .hero__text {
       display: flex;
       flex-direction: column;
       justify-content: center;
-      padding: 56px 56px 56px max(var(--gutter), calc((100vw - var(--container)) / 2 + var(--gutter)));
+      align-items: flex-start;
     }
 
     .hero__title {
-      margin-top: 12px;
+      margin-top: 14px;
       white-space: nowrap;
     }
 
@@ -165,20 +192,16 @@ const subjects = (center.subjects.length ? center.subjects : (['math', 'science'
     }
 
     .hero__actions {
-      margin-top: 32px;
+      margin-top: 28px;
     }
 
     .hero__btn {
-      flex: 0 0 auto;
       min-height: var(--btn-h-lg);
-      padding: 0 32px;
+      padding: 0 30px;
     }
 
     .hero__media {
-      height: min(calc(100svh - var(--header-h) - var(--chips-h) - var(--tap)), 640px);
-      min-height: 480px;
       margin: 0;
-      aspect-ratio: auto;
     }
   }
 </style>
