@@ -375,9 +375,9 @@ const BEFORE_PX = {
   hub: (w, n) => (w < 768 ? (n === 3 || n === 5 ? 28 : 40) : w < 1024 ? 34 : w < 1280 ? 44 : 52),
 };
 const BOARDS = {
-  hub: { path: '/', cell: '#results .board__stat', num: '.board__num', fig: '.board__fig', scope: 'all' },
-  center: { path: '/songdo/', cell: '[data-center-results] .cres__cell', num: '.cres__v', fig: '.cres__fig', scope: 'songdo' },
-  results: { path: '/results/', cell: '[data-res-totals] > div', num: '.res-tot__v', fig: '.res-tot__fig', scope: 'all' },
+  hub: { path: '/', cell: '#results .board__stat', num: '.board__num', fig: '.board__fig', unit: '.board__unit', scope: 'all' },
+  center: { path: '/songdo/', cell: '[data-center-results] .cres__cell', num: '.cres__v', fig: '.cres__fig', unit: '.cres__u', scope: 'songdo' },
+  results: { path: '/results/', cell: '[data-res-totals] > div', num: '.res-tot__v', fig: '.res-tot__fig', unit: '.res-tot__u', scope: 'all' },
 };
 /** 긴 숫자 결과(보고용): 판 · 폭 · 값 → 가장 큰 넘침 px */
 const longReport = [];
@@ -387,7 +387,7 @@ const totalsOf = (cats, v) => ['all', 'songdo'].flatMap((scope) => cats.map((cat
 
 /** 숫자 · 단위 넘침 재기: 칸 오른쪽 · 왼쪽 경계를 넘은 px(겹침 포함) · 칸 안 넘침 · 페이지 가로 넘침 · 숫자 크기 */
 function measureLong(page, board) {
-  return page.evaluate(({ cell, num, fig }) => {
+  return page.evaluate(({ cell, num, fig, unit }) => {
     const cells = [...document.querySelectorAll(cell)];
     return {
       overflowX: document.documentElement.scrollWidth - window.innerWidth,
@@ -396,7 +396,10 @@ function measureLong(page, board) {
         const leaves = [...el.querySelectorAll('*')].filter((t) => t.childElementCount === 0 && t.textContent.trim() && t.getClientRects().length > 0 && !t.closest('.sr-only'));
         const over = Math.max(0, ...leaves.map((t) => Math.max(t.getBoundingClientRect().right - r.right, r.left - t.getBoundingClientRect().left)), el.scrollWidth - el.clientWidth);
         const n = el.querySelector(num);
-        return { top: Math.round(r.top), width: r.width, over, px: parseFloat(getComputedStyle(n).fontSize), text: el.querySelector(fig).innerText.replace(/\s+/g, '') };
+        const u = el.querySelector(unit).getBoundingClientRect();
+        // 단위 오른쪽 숨 쉴 틈: 단위가 숫자 옆에 있으면 칸 오른쪽 끝까지, 아랫줄로 내려갔으면 null
+        const gap = u.top >= n.getBoundingClientRect().bottom - 1 ? null : r.right - u.right;
+        return { top: Math.round(r.top), width: r.width, over, gap, px: parseFloat(getComputedStyle(n).fontSize), text: el.querySelector(fig).innerText.replace(/\s+/g, '') };
       }),
     };
   }, board);
@@ -405,13 +408,15 @@ function measureLong(page, board) {
 function assertLong(m, kind, n, width, v) {
   const at = `${kind} · 칸 ${n} · ${width}px · ${formatCount(v)}`;
   const over = Math.max(m.overflowX, ...m.cells.map((c) => c.over));
-  longReport.push({ kind, n, width, value: formatCount(v), over: Math.round(over * 10) / 10, px: m.cells.map((c) => c.px) });
+  longReport.push({ kind, n, width, value: formatCount(v), over: Math.round(over * 10) / 10, px: m.cells.map((c) => c.px), gap: m.cells.map((c) => (c.gap === null ? null : Math.round(c.gap * 10) / 10)) });
   assert.equal(m.cells.length, n, `${at}: 칸 수`);
   assert.ok(m.overflowX <= 0, `${at}: 페이지 가로 넘침 ${m.overflowX}px`);
   for (const c of m.cells) {
     assert.ok(c.over <= 0.5, `${at}: 숫자 · 단위가 칸 밖으로 ${c.over.toFixed(1)}px (${c.text})`);
     assert.equal(c.text, `${formatCount(v)}${c.text.endsWith('건') ? '건' : '명'}`, `${at}: 숫자 글자`);
     if (width < 768) assert.ok(c.px >= 20, `${at}: 휴대폰 숫자 ${c.px}px < 20px`);
+    // 줄어든 숫자(20px 바닥 위)는 단위 오른쪽에 4px 이상 틈(칸 금 · 판 끝에 붙지 않게)
+    if (c.px > 20.5 && c.px < BEFORE_PX[kind](width, n) - 0.5 && c.gap !== null) assert.ok(c.gap >= 4, `${at}: 단위 오른쪽 틈 ${c.gap.toFixed(1)}px < 4px (${c.text})`);
   }
   if (width >= 768) {
     assert.equal(new Set(m.cells.map((c) => c.top)).size, 1, `${at}: 한 줄`);
@@ -584,4 +589,92 @@ test('화면 읽기: 움직임 줄이기 · 자바스크립트 끔에서도 숫�
       await context.close();
     }
   }
+});
+
+// ── 마지막 다듬기(2차 채점 2026-12-11): cqi 모르는 브라우저 · 한 판 숫자 높이 ──────────────
+
+test('cqi 를 모르는 브라우저: clamp(… cqi …) 줄을 지운 스타일에서도 큰 숫자는 원래 크기(--fit-max)', async () => {
+  for (const [kind, path_, n] of [
+    ['hub', '/', 5],
+    ['results', '/results/', 5],
+    ['center', '/songdo/', 4],
+  ]) {
+    const board = BOARDS[kind];
+    for (const width of [360, 1280]) {
+      const { page, context, errors } = await open(path_, width, FAKE_TABLES, { reducedMotion: 'reduce' });
+      await page.locator('#results').scrollIntoViewIfNeeded();
+      await page.waitForFunction(({ cell, k }) => document.querySelectorAll(cell).length === k, { cell: board.cell, k: n });
+      await page.waitForTimeout(300);
+      // 페이지의 CSS 원문에서 cqi 가 든 font-size 선언만 지워 다시 넣는다(cqi 를 모르는 엔진이 그 줄을 버리는 것과 같다)
+      const removed = await page.evaluate(async () => {
+        let count = 0;
+        const strip = (t) =>
+          t.replace(/font-size:\s*clamp\([^;{}]*cqi[^;{}]*;?/g, () => {
+            count += 1;
+            return '';
+          });
+        for (const s of document.querySelectorAll('style')) s.textContent = strip(s.textContent);
+        for (const l of [...document.querySelectorAll('link[rel="stylesheet"]')]) {
+          const st = document.createElement('style');
+          st.textContent = strip(await (await fetch(l.href)).text());
+          l.after(st);
+          l.remove();
+        }
+        return count;
+      });
+      assert.ok(removed >= 1, `${kind} ${width}: 지운 cqi 선언이 없음`);
+      const px = await page.locator(`${board.cell} ${board.num}`).evaluateAll((els) => els.map((e) => parseFloat(getComputedStyle(e).fontSize)));
+      assert.deepEqual(px, px.map(() => BEFORE_PX[kind](width, n)), `${kind} ${width}: cqi 없이 숫자 크기`);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+  }
+});
+
+/** 한 판의 숫자 윗선: 줄(칸 위치)마다 숫자 윗선이 같은지 */
+const ALIGN_CATS = { 5: CATS, 4: ['gifted_school', 'elite_hs', 'gifted_center', 'contest'], 2: ['elite_hs', 'contest'] };
+const alignReport = [];
+
+test('한 판의 숫자는 같은 높이: 다섯 · 네 · 두 칸(긴 이름 자사고·외고·국제고 포함) × 360 · 768 · 1024 · 1280 — 세 숫자판', async () => {
+  for (const kind of ['center', 'hub', 'results']) {
+    const board = BOARDS[kind];
+    for (const n of [5, 4, 2]) {
+      for (const width of [360, 768, 1024, 1280]) {
+        const cats = ALIGN_CATS[n];
+        const opened =
+          kind === 'results'
+            ? await open('/results/', width, tables(rows(Object.fromEntries(cats.map((c) => [c, 3])))))
+            : await open(board.path, width, tables([]), { reducedMotion: 'reduce', totals: totalsOf(cats, 153) });
+        const { page, context, errors } = opened;
+        await page.locator('#results').scrollIntoViewIfNeeded();
+        const want = kind === 'results' ? '3' : '153';
+        await page.waitForFunction(
+          ({ cell, num, k, want }) => {
+            const els = [...document.querySelectorAll(cell)];
+            return els.length === k && els.every((e) => e.querySelector(num)?.textContent === want);
+          },
+          { cell: board.cell, num: board.num, k: n, want },
+        );
+        const cells = await page.locator(board.cell).evaluateAll(
+          (els, num) =>
+            els.map((el) => ({
+              row: Math.round(el.getBoundingClientRect().top),
+              numTop: el.querySelector(num).getBoundingClientRect().top,
+              labelLines: Math.round(el.querySelector('dt').getBoundingClientRect().height / parseFloat(getComputedStyle(el.querySelector('dt')).lineHeight)),
+            })),
+          board.num,
+        );
+        const rowsMap = new Map();
+        for (const c of cells) rowsMap.set(c.row, [...(rowsMap.get(c.row) ?? []), c]);
+        let spread = 0;
+        for (const r of rowsMap.values()) spread = Math.max(spread, Math.max(...r.map((c) => c.numTop)) - Math.min(...r.map((c) => c.numTop)));
+        alignReport.push({ kind, n, width, spread: Math.round(spread * 10) / 10, labelLines: cells.map((c) => c.labelLines) });
+        assert.ok(spread <= 1, `${kind} · 칸 ${n} · ${width}px: 한 줄 숫자 윗선 차이 ${spread.toFixed(1)}px`);
+        assert.deepEqual(errors, []);
+        await context.close();
+      }
+    }
+  }
+  await mkdir(SHOTS, { recursive: true });
+  await writeFile(path.join(SHOTS, 'align-report.json'), JSON.stringify(alignReport, null, 1));
 });

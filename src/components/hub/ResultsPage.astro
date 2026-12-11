@@ -251,7 +251,7 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
 
     display: grid;
     grid-column: span var(--tot-span, 2);
-    align-content: start;
+    align-content: space-between;
     gap: 6px;
     min-width: 0;
     padding: 14px 0 14px var(--tot-pad, 12px);
@@ -326,7 +326,10 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
 
   .res :global(.res-tot__v) {
     min-width: calc(var(--num-em, 0) * 1em);
-    font-size: clamp(20px, calc((100cqi / var(--fit-k) - var(--fit-pl) - 1px - 0.87 * var(--fit-u) - 3px) / (var(--num-em-max, 2) + 0.05)), var(--fit-max));
+    /* cqi 를 모르는 브라우저(iOS 15 Safari · 옛 WebView)는 아래 clamp 줄을 통째로 버리므로 원래 크기를 먼저 둔다 */
+    font-size: var(--fit-max);
+    /* 8px = 맞춤 여유 3px + 단위 오른쪽 숨 쉴 틈 5px(긴 숫자일 때 단위가 칸 금 · 판 끝에 붙지 않게, 실제 틈 약 7px) */
+    font-size: clamp(20px, calc((100cqi / var(--fit-k) - var(--fit-pl) - 1px - 0.87 * var(--fit-u) - 8px) / (var(--num-em-max, 2) + 0.05)), var(--fit-max));
     letter-spacing: -0.02em;
     color: var(--c-accent);
     font-variant-numeric: tabular-nums;
