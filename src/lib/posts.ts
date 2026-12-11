@@ -108,13 +108,33 @@ export interface Post {
   event_id?: string | null;
 }
 
-/** 목록·카드에 필요한 칸만(본문은 받지 않는다). */
+/** 목록·카드에 필요한 칸만(본문은 받지 않는다). template 은 카드 종류 표시(cardLabel)에 쓴다 — 없으면 직접 쓴 글로 본다. */
 export type PostSummary = Pick<
   Post,
   'id' | 'type' | 'center_id' | 'category' | 'title' | 'summary' | 'cover_url' | 'pinned' | 'published_at'
->;
+> & { template?: TemplateCode | null };
 
-export const POST_LIST_COLUMNS = 'id,type,center_id,category,title,summary,cover_url,pinned,published_at';
+export const POST_LIST_COLUMNS = 'id,type,center_id,category,title,summary,cover_url,pinned,published_at,template';
+
+/**
+ * 카드 종류 표시용 틀 분류 이름 — post-template.ts TEMPLATES[code].categoryLabel 과 같은 값(시험 posts.test.ts 가 맞춰 본다).
+ * 목록 화면이 틀 등록부(그리기 코드 포함)를 끌어오지 않도록 이름만 여기 둔다.
+ */
+export const TEMPLATE_CARD_LABEL: Readonly<Record<TemplateCode, string | null>> = {
+  newsletter: '소식지',
+  class_open: '학급 안내',
+  event_notice: '설명회·행사',
+  general_notice: '공지',
+  result_news: null,
+  admission_story: '입시정보',
+  class_look: '수업 살펴보기',
+  study_note: '학습노트',
+};
+
+/** 카드 종류 표시: 분류, 없으면 틀의 분류 이름(글 화면 post-template.ts categoryLabel 과 같은 규칙). */
+export function cardLabel(post: Pick<PostSummary, 'category' | 'template'>): string | null {
+  return post.category ?? (post.template ? TEMPLATE_CARD_LABEL[post.template] : null);
+}
 export const POST_COLUMNS =
   'id,type,center_id,category,title,summary,body,cover_url,images,attachments,pinned,status,published_at,updated_at,created_at,template,template_data,event_id';
 
@@ -178,6 +198,7 @@ export function toSummary(r: Record<string, unknown>): PostSummary {
     cover_url: safeUrl(r.cover_url),
     pinned: r.pinned === true,
     published_at: text(r.published_at),
+    template: isTemplateCode(r.template) ? r.template : null,
   };
 }
 

@@ -421,6 +421,19 @@ test('소식지 등록부: 입력 화면(4단계-다)이 붙어 글 만들기에
   assert.equal(categoryLabel({ category: null, template: 'newsletter' }), '소식지');
 });
 
+test('카드 종류 표시: 목록용 틀 이름(posts.ts TEMPLATE_CARD_LABEL)이 글 화면 분류(post-template.ts categoryLabel)와 같다', async () => {
+  const { TEMPLATES, categoryLabel } = await import('../post-template.ts');
+  const { TEMPLATE_CARD_LABEL, TEMPLATE_CODES, cardLabel, toSummary } = await import('../posts.ts');
+  for (const code of TEMPLATE_CODES) {
+    assert.equal(TEMPLATE_CARD_LABEL[code], TEMPLATES[code].categoryLabel, code);
+    assert.equal(cardLabel({ category: null, template: code }), categoryLabel({ category: null, template: code }), code);
+  }
+  assert.equal(cardLabel({ category: '행사', template: 'class_look' }), '행사');
+  assert.equal(cardLabel({ category: null }), null);
+  assert.equal(toSummary({ id: 1, title: 't', template: 'event_notice' }).template, 'event_notice');
+  assert.equal(toSummary({ id: 1, title: 't', template: 'nope' }).template, null);
+});
+
 test('소식지 검증: 맞는 자료 · 달 밖 날짜 · 시작일 > 종료일 · 주차 겹침 · 주차 순서 · 없는 종류 · 빈 칸 · 한도 · 글의 소식지 달과 다름', async () => {
   const { validateTemplate, problemLine } = await import('../post-template.ts');
   const lines = (data: unknown, newsletter_month?: string) => {
