@@ -732,6 +732,110 @@ const { title, active, bare = false } = Astro.props;
     margin-top: 8px;
   }
 
+  /* 요점 상자 틀 입력 칸(글 만들기 2걸음 — 일반 공지 · 수업 살펴보기 · 우수 학습노트, src/lib/admin/editor/story-fields.ts) */
+  .adm-fact-choice,
+  .adm-fact-list {
+    min-width: 0;
+    margin: 0 0 16px;
+    padding: 0;
+    border: 0;
+  }
+
+  .adm-fact-choice > legend,
+  .adm-fact-list > legend {
+    margin-bottom: 6px;
+    padding: 0;
+    font-weight: 500;
+  }
+
+  .adm-fact-choice .adm-chips {
+    margin-bottom: 0;
+  }
+
+  /* 날짜 · 끝나는 날, 시간 · 끝나는 시간: 360px 에서도 한 줄에 둘 */
+  .adm-fact-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    align-items: start;
+    margin-bottom: 16px;
+  }
+
+  .adm-fact-pair > .adm-field {
+    margin-bottom: 0;
+  }
+
+  .adm-fact-pair > .adm-field__error {
+    grid-column: 1 / -1;
+  }
+
+  /* 달력 · 시간 칸은 브라우저가 정한 최소 폭이 있어 좁은 칸에서 넘친다 — 칸 폭에 맞춘다 */
+  .adm-fact-pair .adm-input {
+    width: 100%;
+    min-width: 0;
+  }
+
+  /* 요점 칸 묶음: 제목 칸의 도움말처럼 붙어 보이지 않게 위에 줄 하나 */
+  .adm-facts {
+    margin-bottom: 8px;
+    padding-top: 16px;
+    border-top: 1px solid var(--c-line);
+  }
+
+  .adm-facts > [data-facts-note] {
+    margin-bottom: 16px;
+  }
+
+  .adm-fact-rows {
+    display: grid;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .adm-fact-row {
+    display: grid;
+    gap: 6px;
+  }
+
+  .adm-fact-row__tools,
+  .adm-fact-list__foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .adm-fact-list__foot {
+    margin-top: 12px;
+  }
+
+  .adm-fact-undo:empty {
+    display: none;
+  }
+
+  /* 칸 바로 아래 고치는 법(걸린 칸만) */
+  .adm-field__error {
+    padding: 6px 10px;
+    border-left: 3px solid var(--c-accent);
+    background: var(--c-bg);
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--c-ink);
+  }
+
+  @media (min-width: 768px) {
+    .adm-fact-row {
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+    }
+
+    .adm-fact-row > .adm-field__error {
+      grid-column: 1 / -1;
+    }
+  }
+
   .adm-class-problems[data-state='bad'] {
     margin-top: 12px;
     padding: 10px 12px;
