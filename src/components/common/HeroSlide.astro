@@ -1,0 +1,231 @@
+---
+/**
+ * 맨 위 넘김 화면의 2번째 장면부터(합격 실적 · 진단 예약 · 설명회) 공용 모양 — 통합 메인 Hero · 센터 CenterHero 가 같은 틀을 쓴다.
+ * 확정 톤 시안 G(2026-12-11): 골드 알약 라벨 · 흰 제목 · 옅은 설명 · 알약 단추 | 흰 16% 테두리 사진 카드(둥글기 20px).
+ * 휴대폰: 글 → 사진 카드(16:10). 768px 이상: 왼쪽 글, 오른쪽 사진 카드(4:3).
+ * - 사진은 교구 · 실험 정물(사람 없음, 장식 alt 빈 값). 첫 장면이 아니므로 늦게 받는다(loading="lazy", 미리 받지 않음 — docs/09 예산).
+ * - 빌드 결과에서 inert(보이지 않음). 넘김 스크립트가 보일 장면만 inert 를 푼다.
+ * - 합격 실적 숫자(stats): 넘겨받은 칸 그대로(운영 DB 합계, 0 인 칸은 부르는 쪽이 뺀다). 숫자는 골드, 화면 읽기는 "6명" 한 번.
+ * - slot "actions" = 단추 줄.
+ */
+import Picture from './Picture.astro';
+import { formatCount, type BoardCell } from '../../lib/results';
+
+interface Props {
+  /** 골드 알약 라벨 */
+  label: string;
+  /** 제목 줄(줄마다 <br>) */
+  title: readonly string[];
+  /** 제목 아래 설명 한 줄(없으면 그리지 않음) */
+  desc?: string | null;
+  /** 정물 이름(src/data/image-manifest.json) */
+  image: string;
+  /** 이 시각(ms) 뒤에 연 페이지에서는 장면을 뺀다(설명회) */
+  until?: number;
+  /** 설명 아래 작은 글 한 줄(설명회 장소 등, 없으면 그리지 않음) */
+  note?: string | null;
+  /** 합격 실적 숫자 칸(없으면 그리지 않음) */
+  stats?: readonly BoardCell[];
+  /** 장면 종류(시험용 표시: results · reserve · event) */
+  kind: string;
+}
+
+const { label, title, desc, note, stats = [], image, until, kind } = Astro.props;
+---
+
+<div class="hs" data-hc-slide data-hc-kind={kind} data-hc-until={until === undefined ? undefined : String(until)} inert>
+  <div class="hs__text">
+    <p class="hs__label">{label}</p>
+    <h2 class="hs__title">
+      {
+        title.map((line, i) => (
+          <>
+            {i > 0 && <br />}
+            {line}
+          </>
+        ))
+      }
+    </h2>
+    {desc && <p class="hs__desc">{desc}</p>}
+    {note && <p class="hs__note">{note}</p>}
+    {
+      stats.length > 0 && (
+        <dl class="hs__stats">
+          {stats.map((c) => (
+            <div class="hs__stat" data-cat={c.category}>
+              <dt>{c.label}</dt>
+              <dd>
+                <span class="hs__fig" aria-hidden="true">
+                  <b class="hs__num">{formatCount(c.n)}</b>
+                  {c.unit}
+                </span>
+                <span class="sr-only">{`${formatCount(c.n)}${c.unit}`}</span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )
+    }
+    <div class="hs__actions">
+      <slot name="actions" />
+    </div>
+  </div>
+  <div class="hs__media">
+    <Picture name={image} sizes="(min-width: 1024px) 600px, (min-width: 768px) 50vw, 100vw" class="fill-img" />
+  </div>
+</div>
+
+<style>
+  .hs {
+    display: grid;
+    align-content: start;
+    min-width: 0;
+  }
+
+  .hs__text {
+    min-width: 0;
+  }
+
+  .hs__label {
+    display: inline-block;
+    padding: 4px 14px;
+    border-radius: var(--radius-pill);
+    background: var(--c-gold);
+    color: var(--c-ink);
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.5;
+  }
+
+  .hs__title {
+    display: -webkit-box;
+    margin-top: 12px;
+    overflow: hidden;
+    font-family: var(--f-display);
+    font-weight: 700;
+    font-size: clamp(30px, 7.6vw, 52px);
+    line-height: 1.3;
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
+  .hs__desc {
+    margin-top: 12px;
+    font-size: var(--fs-body-lg);
+    line-height: 1.7;
+    color: var(--c-on-dark-muted);
+  }
+
+  .hs__note {
+    margin-top: 4px;
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--c-on-dark-note);
+  }
+
+  .hs__stats {
+    display: flex;
+    gap: 10px;
+    margin-top: 20px;
+  }
+
+  .hs__stat {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 200px;
+    padding: 12px 16px;
+    border: 1px solid var(--c-on-dark-line);
+    border-radius: var(--radius);
+    background: var(--c-ink-raise);
+  }
+
+  .hs__stat dt {
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.5;
+    color: var(--c-on-dark-muted);
+  }
+
+  .hs__fig {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--c-on-dark);
+  }
+
+  .hs__num {
+    margin-right: 2px;
+    font-family: var(--f-display);
+    font-size: 40px;
+    line-height: 1.2;
+    color: var(--c-accent-soft);
+  }
+
+  .hs__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 20px;
+  }
+
+  .hs__actions:empty {
+    display: none;
+  }
+
+  .hs__actions > :global(*) {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 0 12px;
+    font-size: 15px;
+    white-space: nowrap;
+  }
+
+  .hs__media {
+    margin-top: 24px;
+    aspect-ratio: 16 / 10;
+    overflow: hidden;
+    border: 1px solid var(--c-on-dark-line);
+    border-radius: var(--radius-img);
+    background: var(--c-navy-from);
+  }
+
+  @media (min-width: 768px) {
+    .hs {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      column-gap: 32px;
+      align-content: center;
+      align-items: center;
+    }
+
+    .hs__actions > :global(*) {
+      flex: 0 0 auto;
+      padding: 0 28px;
+    }
+
+    .hs__media {
+      margin-top: 0;
+      aspect-ratio: 4 / 3;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .hs {
+      column-gap: 56px;
+    }
+
+    .hs__title {
+      margin-top: 14px;
+      line-height: 1.22;
+      letter-spacing: -0.03em;
+    }
+
+    .hs__actions {
+      margin-top: 28px;
+    }
+
+    .hs__num {
+      font-size: 52px;
+    }
+  }
+</style>
