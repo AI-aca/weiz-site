@@ -2,9 +2,11 @@
 /**
  * 맨 위 넘김 화면의 2번째 장면부터(합격 실적 · 진단 예약 · 설명회) 공용 모양 — 통합 메인 Hero · 센터 CenterHero 가 같은 틀을 쓴다.
  * 확정 톤 시안 G(2026-12-11): 골드 알약 라벨 · 흰 제목 · 옅은 설명 · 알약 단추 | 흰 16% 테두리 사진 카드(둥글기 20px).
- * 휴대폰: 글 → 사진 카드(넘김 영역에서 남는 높이를 채움, 최소 180px — 장면 1 이 더 길어도 아래에 빈 띠가 생기지 않게).
- * 768~1023px: 왼쪽 글(세로 가운데), 오른쪽 사진 카드(장면 높이를 채움). 1024px 이상: 오른쪽 사진 카드 4:3(세로 가운데).
- * 사진은 object-fit: cover 로 잘라 채운다(늘이거나 찌그러뜨리지 않음). 사진 칸은 넘김 영역 높이를 키우지 않는다(최소 높이만 셈).
+ * 휴대폰: 글 → 사진 카드(넘김 영역에서 남는 높이를 채움, 최소 180px · 최대 320px — 장면 1 이 더 길어도 아래에 빈 띠가 거의 생기지 않게,
+ *   원본 픽셀보다 크게 확대하지 않게).
+ * 768px 이상: 왼쪽 글, 오른쪽 사진 카드 4:3 — 둘 다 세로 가운데(장면 1 이 더 길면 위아래 빈 곳이 고르게 나뉨).
+ *   (768 에서 사진이 장면 높이를 채우면 좁고 긴 칸이 되어 크게 잘리고 확대돼 흐려서 4:3 으로 둔다.)
+ * 사진은 object-fit: cover 로 잘라 채운다(늘이거나 찌그러뜨리지 않음). 휴대폰 사진 칸은 넘김 영역 높이를 키우지 않는다(최소 높이만 셈).
  * - 사진은 교구 · 실험 정물(사람 없음, 장식 alt 빈 값). 첫 장면이 아니므로 늦게 받는다(loading="lazy", 미리 받지 않음 — docs/09 예산).
  * - 빌드 결과에서 inert(보이지 않음). 넘김 스크립트가 보일 장면만 inert 를 푼다.
  * - 합격 실적 숫자(stats): 넘겨받은 칸 그대로(운영 DB 합계, 0 인 칸은 부르는 쪽이 뺀다). 숫자는 골드, 화면 읽기는 "6명" 한 번.
@@ -187,6 +189,8 @@ const { label, title, desc, note, stats = [], image, until, kind } = Astro.props
     position: relative;
     flex: 1 0 auto;
     min-height: 180px;
+    /* 휴대폰 사진 파일은 480px 폭(설명회 사진 480×320) — 칸이 이보다 높으면 원본보다 크게 확대돼 흐려지므로 높이 상한 */
+    max-height: 320px;
     margin-top: 24px;
     overflow: hidden;
     border: 1px solid var(--c-on-dark-line);
@@ -213,21 +217,16 @@ const { label, title, desc, note, stats = [], image, until, kind } = Astro.props
     }
 
     .hs__media {
-      align-self: stretch;
-      min-height: 250px;
+      min-height: 0;
+      max-height: none;
       margin-top: 0;
+      aspect-ratio: 4 / 3;
     }
   }
 
   @media (min-width: 1024px) {
     .hs {
       column-gap: 56px;
-    }
-
-    .hs__media {
-      align-self: center;
-      min-height: 0;
-      aspect-ratio: 4 / 3;
     }
 
     .hs__title {
