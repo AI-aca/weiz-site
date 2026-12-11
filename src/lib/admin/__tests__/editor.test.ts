@@ -6,6 +6,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 // AI 문장 만들기 호출부 시험도 이 단위 시험에서 함께 돈다(CI 단위 시험 목록에 이 파일이 있다)
 import './ai-write.test.ts';
+// 요점 상자 틀 입력 조각(글 자동화 8단계 W2)도 같은 까닭으로 여기서 함께 돈다
+import './story-fields.test.ts';
 import { insertLine, insertLink, normalizeUrl, placedRefs, remapImageRefs, toggleBold, toggleLines } from '../editor/format.ts';
 import { draftKey, shouldOffer, stableJson, type Draft } from '../editor/draft.ts';
 import { classData, classesFrom, emptyClass, moveClass } from '../editor/classes.ts';

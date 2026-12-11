@@ -119,7 +119,8 @@ async function main() {
   const ref = await supabaseRef();
   await mkdir(OUT, { recursive: true });
   const server = await startPreview(PORT);
-  const browser = await chromium.launch();
+  // 직원 PC 꼴(한국어 날짜·시간 칸)로 찍는다
+  const browser = await chromium.launch({ args: ['--lang=ko-KR'] });
   const newPage = async (width = 390) => {
     const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR' });
     const page = await context.newPage();
@@ -970,7 +971,9 @@ async function main() {
         const lines = await page.locator('[data-review-check] [data-check-hit]').allTextContents();
         assert.ok(lines.includes(`본문: "지역 ${BEST} 학원입니다." — ${BEST} · 비교·최상급 표현은 객관적 근거 없이 쓸 수 없습니다.`), lines.join('\n'));
         assert.ok(lines.some((l) => l.startsWith('본문: "문의 010-1234-5678" — 010-1234-5678 · 전화번호 모양입니다.')), lines.join('\n'));
-        assert.ok(lines.some((l) => l.startsWith('본문: "개강일은 [개강일 확인 필요]입니다." — [개강일 확인 필요] · 대괄호 글자입니다.')), lines.join('\n'));
+        assert.ok(lines.includes('본문: [개강일 확인 필요]'), lines.join('\n'));
+        // 대괄호 이유는 줄마다 되풀이하지 않고 제목 아래 한 번(재작업 #94 7)
+        assert.equal(await page.locator('[data-review-check] [data-check-kind="placeholder"] [data-check-note]').count(), 1);
         await page.getByRole('button', { name: '공개', exact: true }).click();
         assert.equal(await page.locator('[data-post-error]').textContent(), '자동 검사에 걸려 공개하지 않았습니다. 걸린 문장을 고친 뒤 다시 누르세요.');
         assert.equal(log.filter((l) => l.method === 'PATCH').length, 0, '검사에 걸렸는데 공개 요청이 갔습니다');
@@ -1027,7 +1030,7 @@ async function main() {
         await page.goto(`${BASE}/admin/review/#post-24`);
         await page.locator('[data-review-check] [data-publish-check="confirm"]').waitFor();
         assert.deepEqual(await page.locator('[data-review-check] [data-check-kind]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check-kind')}:${e.getAttribute('data-state')}`)), ['banned:done', 'privacy:done', 'placeholder:warn']);
-        assert.deepEqual(await page.locator('[data-review-check] [data-check-hit]').allTextContents(), ['제목: "[안내] 가짜 시험: 송도 겨울 방학 수업" — [안내] · 대괄호 글자입니다. 채우지 않은 자리표시이면 확인된 내용으로 바꾸세요.']);
+        assert.deepEqual(await page.locator('[data-review-check] [data-check-hit]').allTextContents(), ['제목: [안내]']);
         await page.getByRole('button', { name: '공개', exact: true }).click();
         assert.equal(await page.locator('[data-post-error]').textContent(), CONFIRM);
         assert.equal(patches().length, 0, '첫 누름에 공개되었습니다');

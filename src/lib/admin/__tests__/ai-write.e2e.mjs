@@ -697,7 +697,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const BASE = `http://127.0.0.1:${PORT}`;
   const ref = await supabaseRef();
   const server = await startPreview(PORT);
-  const browser = await chromium.launch();
+  // 직원 PC 꼴(한국어 날짜·시간 칸)로 찍는다
+  const browser = await chromium.launch({ args: ['--lang=ko-KR'] });
   const results = [];
   const scenario = async (name, fn) => {
     try {

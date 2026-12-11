@@ -11,6 +11,10 @@ import { tablePanel } from './table';
 export const BODY_HELP =
   '그냥 쓰면 됩니다. 빈 줄로 문단을 나눕니다. 위 버튼으로 소제목·굵게·목록·링크·표·사진을 넣을 수 있습니다' +
   '(## 소제목, **굵게**, - 목록, [글자](주소), | 표 |, [이미지 1]). 표를 고치려면 표 줄에 커서를 두고 [표]를 누르세요. HTML 태그는 글자 그대로 보입니다.';
+/** [사진] 버튼이 없는 본문 칸(사진 칸을 숨긴 틀)의 도움말 — 없는 버튼 · [이미지 1] 을 안내하지 않는다 */
+export const BODY_HELP_NO_PHOTO =
+  '그냥 쓰면 됩니다. 빈 줄로 문단을 나눕니다. 위 버튼으로 소제목·굵게·목록·링크·표를 넣을 수 있습니다' +
+  '(## 소제목, **굵게**, - 목록, [글자](주소), | 표 |). 표를 고치려면 표 줄에 커서를 두고 [표]를 누릅니다. HTML 태그는 글자 그대로 보입니다.';
 
 export interface BodyFieldOptions {
   value: string;
@@ -132,7 +136,7 @@ export function bodyField(o: BodyFieldOptions): BodyField {
     linkPanel,
     table.el,
     bodyArea,
-    h('p', { class: 'adm-help', id: `${bodyId}-help` }, o.help ?? BODY_HELP),
+    h('p', { class: 'adm-help', id: `${bodyId}-help` }, o.help ?? (o.onPhoto ? BODY_HELP : BODY_HELP_NO_PHOTO)),
   );
   return {
     el,

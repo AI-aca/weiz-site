@@ -14,6 +14,7 @@ import { chromium } from 'playwright';
 import { MANAGER, OWNER, ROOT, api, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
 import { inspect, photo } from './fixtures.mjs';
 import { writeScenarios } from './write.e2e.mjs';
+import { writeFactsScenarios } from './write-facts.e2e.mjs';
 import { newsletterScenarios } from './newsletter.e2e.mjs';
 import { ownerFixScenarios } from './owner-fix.e2e.mjs';
 import { aiWriteScenarios } from './ai-write.e2e.mjs';
@@ -57,7 +58,8 @@ async function main() {
   await mkdir(OUT, { recursive: true });
   const big = await photo();
   const server = await startPreview(PORT);
-  const browser = await chromium.launch();
+  // 직원 PC 꼴(한국어 날짜·시간 칸)로 찍는다
+  const browser = await chromium.launch({ args: ['--lang=ko-KR'] });
   const newPage = async (width, { height = 844, init, onDialog, tz } = {}) => {
     const mobile = width < 1024;
     const context = await browser.newContext({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile, locale: 'ko-KR', ...(tz ? { timezoneId: tz } : {}) });
@@ -673,6 +675,7 @@ async function main() {
 
     // 글 만들기 화면(/admin/write/): 같은 서버 · 브라우저로 이어서(write.e2e.mjs, 캡처 reports/write/)
     await writeScenarios({ scenario, newPage, ref, base: BASE });
+    await writeFactsScenarios({ scenario, newPage, ref, base: BASE });
     await newsletterScenarios({ scenario, newPage, ref, base: BASE });
     // 재채점 N1 ~ N6 · N9(owner-fix.e2e.mjs, 캡처 reports/write/fix-*.png)
     await ownerFixScenarios({ scenario, newPage, ref, base: BASE });
