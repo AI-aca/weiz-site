@@ -2394,10 +2394,11 @@ const { title, active, bare = false } = Astro.props;
     padding-top: 8px;
   }
 
+  /* 본문과 같은 폭(좌우 여백 = 본문 여백 --gutter). 16px 이면 360 에서 본문보다 양쪽 4px 넓어 보였다(PR #89 5차) */
   .adm-toast {
     position: fixed;
-    left: 16px;
-    right: 16px;
+    left: var(--gutter);
+    right: var(--gutter);
     bottom: calc(16px + env(safe-area-inset-bottom));
     z-index: 200;
     padding: 12px 16px;

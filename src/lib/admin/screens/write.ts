@@ -360,8 +360,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     /** 사람 이름 물음(PR #89 4차): 답 · 보내기 전 물음 · 보낸 글에서 찾은 확실 이름 — 화면 메모리에만(collect() 에 넣지 않음) */
     answers: NameAnswers;
     asks: AskItem[];
+    /** 다 답하기 전에 [AI 로 문장 만들기]를 눌렀다(물음 상자 위 안내 줄을 보인다) */
+    askFirst: boolean;
     names: string[];
-  } = { memo: '', again: '', attempts: 0, left: AI_TRIES, runIds: [], result: null, lastRequest: null, busy: false, used: null, usedRequest: null, sourcesSaved: false, answers: noAnswers(), asks: [], names: [] };
+  } = { memo: '', again: '', attempts: 0, left: AI_TRIES, runIds: [], result: null, lastRequest: null, busy: false, used: null, usedRequest: null, sourcesSaved: false, answers: noAnswers(), asks: [], askFirst: false, names: [] };
   /**
    * 저장된 글: 이미 쓴 AI 문장 기록(post_sources)을 읽어 둔다 — 걸린 초안을 넣은 글이면 확인 요청 · 공개 전에 남은 문장을 본다(ai-sources.ts leftoverHits).
    * 읽지 못하면 aiLoadFailed — 요청 · 공개할 때 다시 읽고, 그래도 못 읽으면 막는다.
@@ -1345,9 +1347,37 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     memo.addEventListener('input', () => {
       ai.memo = memo.value;
       showMasked();
+      refreshAsks();
     });
     const r = ai.result;
     const last = r && r.kind !== 'failed';
+    // 보내기 전 물음 자리: 다 답하기 전에 [AI 로 문장 만들기]를 누르면 상자 위에 보이는 한 줄 + 첫 물음으로 초점(단추는 잠그지 않음 — PR #89 5차)
+    const askSlot = h('div', { 'data-ai-ask-slot': '' });
+    const fillAsks = () => {
+      const first = ai.askFirst && openAsks(ai.asks, ai.answers).length > 0;
+      if (!first) ai.askFirst = false;
+      askSlot.replaceChildren(
+        ...[first ? h('p', { class: 'adm-return-box', role: 'alert', 'data-ai-ask-first': '' }, AI_TEXT.askFirst) : null, ai.asks.length ? nameAsk('input', ai.asks) : null].filter(
+          (x): x is HTMLElement => x !== null,
+        ),
+      );
+    };
+    // 메모 · 고칠 점을 고치면 물음을 바로 다시 본다: 지운 낱말의 물음은 사라지고, 답은 낱말이 그대로 남아 있을 때만 남긴다
+    const refreshAsks = () => {
+      if (!ai.asks.length || !state.template || (state.template !== 'class_open' && state.template !== 'event_notice')) return;
+      const lastOk = ai.result !== null && ai.result.kind !== 'failed';
+      const { asks, names } = buildRequest({ template: state.template, center_id: state.center_id, post_id: row?.id ?? null, templateData: tdata(), eventKind: state.event.kind, memo: ai.memo, again: lastOk ? ai.again : '', answers: ai.answers });
+      const raw = [ai.memo, lastOk ? ai.again : '', JSON.stringify(tdata() ?? '')].join('\n').replace(/\s+/g, '');
+      // 서버만 찾은 물음(확인 필요 — 문맥 없음)은 낱말이 글에 남아 있을 때만 둔다
+      const server = ai.asks.filter((x) => !x.before && !x.after && !asks.some((y) => y.key === x.key) && raw.includes(x.key));
+      ai.asks = [...asks, ...server];
+      ai.names = names;
+      const outKeys = new Set(ai.result && ai.result.kind !== 'failed' ? ai.result.asks.map((x) => x.key) : []);
+      const keep = (k: string) => raw.includes(k) || outKeys.has(k);
+      ai.answers = { names: ai.answers.names.filter(keep), notNames: ai.answers.notNames.filter(keep) };
+      fillAsks();
+    };
+    fillAsks();
     scope.append(
       statusLine(),
       h(
@@ -1358,7 +1388,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         field(AI_TEXT.memoLabel, memoId, memo, AI_TEXT.memoHelp),
         maskedNote,
         h('p', { class: 'adm-help', 'data-ai-tries': String(ai.left) }, AI_TEXT.tries(ai.left)),
-        ai.asks.length ? nameAsk('input', ai.asks) : null,
+        askSlot,
       ),
     );
     if (r) scope.append(aiResult(r));
@@ -1371,6 +1401,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         const again = h('input', { id: againId, type: 'text', class: 'adm-input', maxlength: AI_INPUT_LIMITS.againReason, value: ai.again, 'data-field': 'again_reason', enterkeyhint: 'go' });
         again.addEventListener('input', () => {
           ai.again = again.value;
+          refreshAsks();
         });
         box.append(field(AI_TEXT.againLabel, againId, again, AI_TEXT.againHelp));
       }
@@ -1413,7 +1444,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       answers: () => ai.answers,
       onAnswer: (key, v) => {
         ai.answers = setAnswer(ai.answers, key, v);
-        if (kind === 'input' || !ai.result || ai.result.kind === 'failed') return 'self';
+        if (kind === 'input') {
+          // 다 답하면 "먼저 답해 주세요" 줄을 걷는다
+          if (!openAsks(ai.asks, ai.answers).length) {
+            ai.askFirst = false;
+            root.querySelector('[data-ai-ask-first]')?.remove();
+          }
+          return 'self';
+        }
+        if (!ai.result || ai.result.kind === 'failed') return 'self';
         ai.result = applyAnswers(ai.result, ai.names, ai.answers);
         draw();
         focusAsk(root, 'output', key);
@@ -1478,7 +1517,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       final ? null : h('p', { class: 'adm-help' }, AI_TEXT.rejectedHelp),
       warnBox(r.warns),
       dl,
-      h('div', { class: 'adm-card__actions' }, btn(AI_TEXT.fixDraft, 'ai-fix', () => useAi(r.draft, false, savedHits(r.hits))), final ? direct() : null),
+      h('div', { class: 'adm-card__actions' }, btn(AI_TEXT.fixDraft, 'ai-fix', () => (openAsks(r.asks, ai.answers).length ? (toast(AI_TEXT.outAskFirst), focusAsk(root, 'output', null)) : useAi(r.draft, false, savedHits(r.hits)))), final ? direct() : null),
       ownerBox(final ? [AI_TEXT.runIds(ai.runIds)] : r.run_id !== null ? [AI_TEXT.runIds([r.run_id])] : []),
     );
     return box;
@@ -1503,6 +1542,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     ai.asks = asks;
     ai.names = names;
     if (openAsks(asks, ai.answers).length) {
+      ai.askFirst = true;
       draw();
       return focusAsk(root, 'input', null);
     }

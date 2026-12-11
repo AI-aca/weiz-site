@@ -23,7 +23,7 @@
  *   서버는 HTTP 200(로그인 실패만 401)으로 답한다. 오류 상태의 본문도 같은 모양이면 같게 읽는다. 함수가 없으면(404) off, 504 · 546 은 timeout.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { AI_INPUT_LIMITS, FIELD_LABEL, RULE_LABEL, aiTextCheck, maskInput, type AiDraft, type AiField, type AiRule } from '../ai-guard.ts';
+import { AI_INPUT_LIMITS, FIELD_LABEL, RULE_LABEL, aiTextCheck, maskInput, personNameCore, type AiDraft, type AiField, type AiRule } from '../ai-guard.ts';
 import type { TemplateCode } from '../post-template';
 import { NAME_SLOT, plainWhy, runId, runIdsText, type AiData, type AiRequest, type SavedHit } from './ai-sources.ts';
 
@@ -162,6 +162,8 @@ export const AI_TEXT = {
   outAskedYes: '답: 이름 — 이 문장은 걸림입니다',
   outAskedNo: '답: 이름 아님',
   outAskFirst: '사람 이름인지 먼저 답해 주세요.',
+  /** 보내기 전 물음에 다 답하기 전에 [AI 로 문장 만들기]를 눌렀을 때 상자 위에 보이는 줄 */
+  askFirst: '사람 이름인지 먼저 답해 주세요.',
   finalFail: '자동 검사를 3번 통과하지 못했습니다. 아래 문장을 직접 고쳐 쓰거나 새로 써 주세요.',
   use: '이 문장 쓰기',
   fixDraft: '직접 고쳐 쓰기',
@@ -197,8 +199,11 @@ export const savedHits = (hits: readonly AiHitView[]): SavedHit[] => {
   const block = blockHits(hits);
   // 사람 이름 걸림의 이름 글자는 기록(기기 보관본 · post_sources)에 남기지 않는다 — 걸린 문장 · 걸린 말 · 한 줄 모두 "[이름]" 으로(PR #89 4차).
   // 남음 검사(leftoverHits)는 "[이름]" 자리를 아무 글자로 본다.
-  const names = [...new Set(block.filter((x) => x.rule === 'person_name' && x.match).map((x) => x.match))].sort((a, b) => b.length - a.length);
-  const hide = (s: string) => names.reduce((t, n) => t.split(n).join(NAME_SLOT), s);
+  // 걸린 글자("노가비 학생")와 그 이름 몸("노가비")을 함께 가린다 — 같은 문장의 호칭 없는 자리("노가비의 발표")도 남지 않게(PR #89 5차). 글자 사이 빈칸 하나도 같은 이름
+  const found = block.filter((x) => x.rule === 'person_name' && x.match).map((x) => x.match);
+  const names = [...new Set([...found, ...found.map(personNameCore)])].filter((n) => n.length >= 2).sort((a, b) => b.length - a.length);
+  const res = names.map((n) => new RegExp([...n.replace(/\s+/g, '')].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s?'), 'gu'));
+  const hide = (s: string) => res.reduce((t, re) => t.replace(re, NAME_SLOT), s);
   return block.map((x) => {
     const match = hide(x.match);
     return { rule: String(x.rule), field: String(x.field), sentence: hide(x.sentence), match, label: hitLine({ ...x, match }) };
@@ -245,16 +250,27 @@ export interface AskItem {
 export const ASK_FIELD_LABEL: Readonly<Record<string, string>> = { memo: '메모', desc: '한 줄 설명', topic: '다루는 내용', again: '고칠 점', title: '제목', summary: '요약', body: '본문' };
 /** 앞뒤 문맥 글자 수 */
 const CONTEXT = 16;
+/** 가린 자리 토큰([학생] · [이름] · [전화번호] …) — 문맥에서 반쯤 잘리지 않게 통째로 두거나 통째로 뺀다 */
+const TOKEN_RE = /\[(?:학생|이름|전화번호|이메일|주민번호)\]/g;
 function askAt(text: string, index: number, end: number, word: string, field: string, why: string, item?: number): AskItem {
-  const before = text.slice(Math.max(0, index - CONTEXT), index);
-  const after = text.slice(end, end + CONTEXT);
+  let from = Math.max(0, index - CONTEXT);
+  let to = Math.min(text.length, end + CONTEXT);
+  // 잘린 자리가 토큰 안이면 토큰을 통째로 뺀다("…결석, [..." 이 남지 않게 — PR #89 5차)
+  for (const m of text.matchAll(TOKEN_RE)) {
+    const a = m.index;
+    const b = a + m[0].length;
+    if (a < from && from < b) from = b;
+    if (a < to && to < b) to = a;
+  }
+  // 가린 이름은 문맥에서 [이름] 하나로 보인다("[학생] 학생이" 처럼 호칭이 겹쳐 보이지 않게)
+  const show = (s: string) => s.replace(/\[학생\]/g, '[이름]');
   return {
     key: askKey(word),
     word,
     field,
     ...(item === undefined ? {} : { item }),
-    before: (index > CONTEXT ? '…' : '') + before,
-    after: after + (end + CONTEXT < text.length ? '…' : ''),
+    before: (from > 0 ? '…' : '') + show(text.slice(from, index)),
+    after: show(text.slice(end, to)) + (to < text.length ? '…' : ''),
     why,
   };
 }
@@ -271,12 +287,22 @@ export const openAsks = (asks: readonly AskItem[], a: NameAnswers): AskItem[] =>
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
-/** 한 칸 가리기: 답대로 가린 글 + 답과 상관없이 본 의심(물음 — 답한 것도 넣어 [답 바꾸기]를 보인다) */
-function maskField(text: string, field: string, answers: NameAnswers, item?: number) {
-  const raw = maskInput(text);
-  const m = answers.names.length || answers.notNames.length ? maskInput(text, { asked: answers.names, notNames: answers.notNames }) : raw;
+/**
+ * 한 칸 가리기: 답대로 가린 글 + 답과 상관없이 본 의심(물음 — 답한 것도 넣어 [답 바꾸기]를 보인다).
+ * known = 다른 칸에서 확실로 잡은 이름(이 칸에서도 가린다 — 물음에서도 빠진다).
+ */
+function maskField(text: string, field: string, answers: NameAnswers, item?: number, known: readonly string[] = []) {
+  const raw = maskInput(text, { names: known });
+  const m = answers.names.length || answers.notNames.length ? maskInput(text, { names: known, asked: answers.names, notNames: answers.notNames }) : raw;
   const asks = raw.suspects.map((s) => askAt(raw.text, s.index, s.end, raw.text.slice(s.index, s.end), field, s.why, item));
   return { text: m.text, masked: m.masked, names: m.names, asks };
+}
+
+/** 보낼 틀 자료의 글 칸(학급개설안내: 과목이 있는 반의 한 줄 설명, 설명회: 다루는 내용) */
+function dataTexts(template: 'class_open' | 'event_notice', templateData: unknown): string[] {
+  if (template === 'event_notice') return (Array.isArray(obj(templateData).topics) ? (obj(templateData).topics as unknown[]) : []).map((t) => str(t).trim());
+  const list = Array.isArray(obj(templateData).classes) ? (obj(templateData).classes as unknown[]) : [];
+  return list.filter((c) => str(obj(c).subject).trim() !== '').map((c) => str(obj(c).desc).trim());
 }
 
 /**
@@ -289,12 +315,13 @@ export function aiData(
   templateData: unknown,
   eventKind = '',
   answers: NameAnswers = noAnswers(),
+  known: readonly string[] = [],
 ): { data: AiData; masked: number; names: string[]; asks: AskItem[] } {
   let masked = 0;
   const names: string[] = [];
   const asks: AskItem[] = [];
   const clean = (v: unknown, field: string, item: number): string => {
-    const m = maskField(str(v).trim(), field, answers, item);
+    const m = maskField(str(v).trim(), field, answers, item, known);
     masked += m.masked;
     names.push(...m.names);
     asks.push(...m.asks);
@@ -317,8 +344,9 @@ export function maskMemo(
   limit: number = AI_INPUT_LIMITS.memo,
   answers: NameAnswers = noAnswers(),
   field = 'memo',
+  known: readonly string[] = [],
 ): { text: string; masked: number; names: string[]; asks: AskItem[] } {
-  return maskField(memo.slice(0, limit).trim(), field, answers);
+  return maskField(memo.slice(0, limit).trim(), field, answers, undefined, known);
 }
 
 export function buildRequest(o: {
@@ -333,9 +361,13 @@ export function buildRequest(o: {
   answers?: NameAnswers;
 }): { request: AiRequest; masked: number; names: string[]; asks: AskItem[] } {
   const answers = o.answers ?? noAnswers();
-  const memo = maskMemo(o.memo, AI_INPUT_LIMITS.memo, answers);
-  const d = aiData(o.template, o.templateData, o.eventKind ?? '', answers);
-  const again = o.again ? maskMemo(o.again, AI_INPUT_LIMITS.againReason, answers, 'again') : null;
+  // 1) 모든 칸(메모 · 한 줄 설명 · 다루는 내용 · 고칠 점)에서 확실 이름을 먼저 모은다. 2) 그 이름을 모든 칸에서 가린다
+  //    — 메모에서 "노가비 학생"으로 잡힌 이름이 한 줄 설명에 "노가비가"로 나와도 밖으로 나가지 않게(PR #89 5차 새 문제 2). "이름입니다" 답은 모든 칸에서 가린다.
+  const texts = [o.memo.slice(0, AI_INPUT_LIMITS.memo), (o.again ?? '').slice(0, AI_INPUT_LIMITS.againReason), ...dataTexts(o.template, o.templateData)];
+  const known = [...new Set(texts.flatMap((t) => maskInput(t, { asked: answers.names, notNames: answers.notNames }).names))];
+  const memo = maskMemo(o.memo, AI_INPUT_LIMITS.memo, answers, 'memo', known);
+  const d = aiData(o.template, o.templateData, o.eventKind ?? '', answers, known);
+  const again = o.again ? maskMemo(o.again, AI_INPUT_LIMITS.againReason, answers, 'again', known) : null;
   const request: AiRequest = { template: o.template, center_id: o.center_id, post_id: o.post_id, data: d.data, memo: memo.text };
   if (again && again.text) request.again_reason = again.text;
   const masked = d.masked + memo.masked + (again?.masked ?? 0);
@@ -367,7 +399,7 @@ const hitsOf = (v: unknown): AiHitView[] =>
     const level: AiHitView['level'] = o.level === 'warn' || o.rule === 'person_name_suspect' ? 'warn' : 'block';
     return { rule: str(o.rule), field: str(o.field), sentence: str(o.sentence), match: str(o.match), why: str(o.why), level };
   });
-const hitKey = (x: AiHitView) => `${x.rule}\n${x.field}\n${x.sentence}\n${x.match}`;
+const hitKey = (x: AiHitView) => `${x.rule}\n${x.field}\n${x.sentence}\n${x.rule === 'person_name' ? askKey(x.match) : x.match}`;
 const uniqueHits = (xs: readonly AiHitView[]): AiHitView[] => {
   const seen = new Set<string>();
   return xs.filter((x) => (seen.has(hitKey(x)) ? false : (seen.add(hitKey(x)), true)));
@@ -388,10 +420,13 @@ const WHY_ANSWERED_NAME = '사람 이름이라고 답한 낱말입니다. AI 문
 export function applyAnswers(r: AiDone, names: readonly string[], answers: NameAnswers): AiDone {
   if (r.kind !== 'passed' && r.kind !== 'rejected') return r;
   const check = aiTextCheck(r.draft, { knownNames: [...names, ...answers.names], notNames: answers.notNames });
+  const named = blockHits(check.hits).filter((h) => h.rule === 'person_name');
+  // 화면 검사가 이미 같은 칸에서 그 낱말을 막았으면 한 번만(띄어 쓴 "이 다빈"과 답 낱말 "이다빈"이 두 줄로 보이지 않게 — PR #89 5차)
+  const covered = (x: AskItem) => named.some((h) => h.field === x.field && askKey(h.match).includes(x.key));
   const forced: AiHitView[] = r.asks
-    .filter((x) => answerOf(answers, x.key) === 'yes')
+    .filter((x) => answerOf(answers, x.key) === 'yes' && !covered(x))
     .map((x) => ({ rule: 'person_name', field: x.field, sentence: r.warnsAll.find((w) => askKey(w.match) === x.key)?.sentence ?? '', match: x.word, why: WHY_ANSWERED_NAME, level: 'block' as const }));
-  const hits = uniqueHits([...r.base, ...forced, ...blockHits(check.hits).filter((h) => h.rule === 'person_name')]);
+  const hits = uniqueHits([...r.base, ...forced, ...named]);
   const warns = r.warnsAll.filter((w) => answerOf(answers, askKey(w.match)) === null);
   const common = { run_id: r.run_id, draft: r.draft, warns, base: r.base, asks: r.asks, warnsAll: r.warnsAll, tries_left: r.tries_left, mode: r.mode };
   if (hits.length) return { kind: 'rejected', ...common, hits, by: r.kind === 'rejected' ? r.by : 'screen' };

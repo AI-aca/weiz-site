@@ -104,19 +104,19 @@ test('요청: 메모 1,000자 · 고칠 점 100자(보이지 않는 글자는 �
 test('가리기: 전화 · 이메일 · 학생 이름을 가리고 수를 센다. 메모에서 찾은 학생 이름은 다른 칸에서도 가린다', () => {
   const r = parseRequest(
     classOpen({
-      memo: '[가짜] 가짜준 학생 어머님이 010-1234-5678 로 문의, 메일 fake@example.com',
-      data: { classes: [{ subject: '수학', desc: '가짜준 학생이 좋아한 반' }] },
-      again_reason: '가짜준이는 빼 주세요',
+      memo: '[가짜] 김가희 학생 어머님이 010-1234-5678 로 문의, 메일 fake@example.com',
+      data: { classes: [{ subject: '수학', desc: '김가희 학생이 좋아한 반' }] },
+      again_reason: '김가희이는 빼 주세요',
     }),
   );
   const m = maskRequest(r.value, '송도센터');
   assert.ok(!m.memo.includes('010-1234-5678'));
   assert.ok(m.memo.includes('[전화번호]') && m.memo.includes('[이메일]') && m.memo.includes('[학생]'));
-  assert.ok(!m.memo.includes('가짜준'));
-  assert.ok(!JSON.stringify(m.data).includes('가짜준'));
-  assert.ok(!m.again.includes('가짜준'));
+  assert.ok(!m.memo.includes('김가희'));
+  assert.ok(!JSON.stringify(m.data).includes('김가희'));
+  assert.ok(!m.again.includes('김가희'));
   assert.ok(m.masked >= 5, `masked=${m.masked}`);
-  assert.ok(m.names.includes('가짜준'));
+  assert.ok(m.names.includes('김가희'));
   assert.equal(m.data.center, '송도센터');
   assert.equal(m.data.template, 'class_open');
 });
@@ -168,23 +168,23 @@ test('가리기 · 이름 답: "이름입니다"는 모든 칸에서 [이름] �
     parseRequest(
       classOpen({
         memo: '  [가짜] 원장 가짜민 발표, 다해 학생 결석, 김가짜 학생 참여',
-        data: { classes: [{ subject: '수학', desc: '' }, { subject: '과학', desc: '담임 이 가짜 지도, 가짜민 함께' }] },
+        data: { classes: [{ subject: '수학', desc: '' }, { subject: '과학', desc: '담임 이 가빈 지도, 가짜민 함께' }] },
         again_reason: '강사 박가짜 말투로',
         name_answers,
       }),
     ).value;
   const none = maskRequest(req(undefined), '송도센터');
-  assert.deepEqual(none.suspects.map((s) => [s.field, s.item, s.text]), [['memo', undefined, '가짜민'], ['memo', undefined, '다해'], ['desc', 1, '이가짜'], ['again', undefined, '박가짜']]);
+  assert.deepEqual(none.suspects.map((s) => [s.field, s.item, s.text]), [['memo', undefined, '가짜민'], ['memo', undefined, '다해'], ['desc', 1, '이가빈'], ['again', undefined, '박가짜']]);
   for (const s of none.suspects) {
     const text = s.field === 'memo' ? none.memo : s.field === 'desc' ? none.data.classes[s.item].desc : none.again;
     assert.equal(text.slice(s.index, s.end).replace(/ /g, ''), s.text);
   }
-  const m = maskRequest(req({ names: ['가짜민', '이가짜'], not_names: ['다해', '박가짜'] }), '송도센터');
+  const m = maskRequest(req({ names: ['가짜민', '이가빈'], not_names: ['다해', '박가짜'] }), '송도센터');
   assert.equal(m.memo, '[가짜] 원장 [이름] 발표, 다해 학생 결석, [학생] 학생 참여');
   assert.equal(m.data.classes[1].desc, '담임 [이름] 지도, [이름] 함께');
   assert.equal(m.again, '강사 박가짜 말투로');
-  assert.deepEqual([m.suspects, m.names, m.asked, m.notNames], [[], ['김가짜'], ['가짜민', '이가짜'], ['다해', '박가짜']]);
+  assert.deepEqual([m.suspects, m.names, m.asked, m.notNames], [[], ['김가짜'], ['가짜민', '이가빈'], ['다해', '박가짜']]);
   assert.equal(m.masked, 4);
   // 일부만 답하면 답 없는 것만 남는다
-  assert.deepEqual(maskRequest(req({ names: ['가짜민'] }), '송도센터').suspects.map((s) => s.text), ['다해', '이가짜', '박가짜']);
+  assert.deepEqual(maskRequest(req({ names: ['가짜민'] }), '송도센터').suspects.map((s) => s.text), ['다해', '이가빈', '박가짜']);
 });

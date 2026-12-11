@@ -242,7 +242,7 @@ export interface InputSuspect extends NameSuspect {
 
 /**
  * 메모 · 한 줄 설명 · 다루는 내용 · 고칠 점을 가린다(전화 · 이메일 · 주민번호 · 학생 이름(확실), ai-guard.ts maskInput).
- * 메모에서 찾은 학생 이름은 다른 칸에서도 가린다. 완전하지 않다: 호칭 없는 이름은 남는다(계획서 1-J).
+ * 어느 칸에서든 확실로 찾은 이름(가린 이름 "노○비" 포함)은 모든 칸에서 가린다(호칭 없는 자리 "노가비가"도). 완전하지 않다: 어느 칸에도 호칭 · 조사 꼴로 나오지 않은 이름은 남는다(계획서 1-J).
  * 사람 이름 "의심"은 사람의 답(name_answers)을 따른다: "이름입니다"는 그 자리를 [이름] 으로 가리고, "이름이 아닙니다"는 그대로 둔다.
  * 답 없는 의심은 가리지 않고 suspects 로 모은다(handler 가 "확인 필요"로 멈춘다 — docs/07 "이름 검사 방침").
  */
@@ -258,19 +258,18 @@ export function maskRequest(req: AiRequest, centerName: string): MaskedRequest {
     for (const s of r.suspects) suspects.push({ ...s, index: s.index - lead, end: s.end - lead, field, ...(item === undefined ? {} : { item }) });
     return r.text.trim();
   };
-  // 먼저 메모에서 이름을 찾고(가장 길고 사람 이야기가 많은 칸), 그 이름을 다른 칸에도 넘긴다.
-  const memo = maskInput(req.memo, { asked, notNames });
-  masked += memo.masked;
-  for (const n of memo.names) names.add(n);
-  const memoText = take(memo, 'memo');
-  const studentHints = [...names];
+  // 모든 칸(메모 · 한 줄 설명 · 다루는 내용 · 고칠 점)에서 확실 이름을 먼저 모은 뒤, 그 이름을 모든 칸에서 가린다(PR #89 5차 새 문제 2 —
+  // 한 칸에서 잡힌 이름이 다른 칸에 호칭 없이 나와도 AI · 기록에 남지 않게. 화면이 이미 가려 보낸 칸이 있어도 서버는 남은 칸에서 다시 찾는다)
+  const texts = [req.memo, req.again_reason ?? '', ...('classes' in req.data ? req.data.classes.map((c) => c.desc) : req.data.topics)];
+  const known = [...new Set(texts.flatMap((t) => maskInput(t, { asked, notNames }).names))];
   const mask = (s: string, field: InputSuspect['field'], item?: number) => {
-    const r = maskInput(s, { names: studentHints, asked, notNames });
+    const r = maskInput(s, { names: known, asked, notNames });
     masked += r.masked;
     for (const n of r.names) names.add(n);
     return take(r, field, item);
   };
 
+  const memoText = mask(req.memo, 'memo');
   let data: MaskedData;
   if ('classes' in req.data) {
     data = { template: 'class_open', center: centerName, classes: req.data.classes.map((c, i) => ({ subject: c.subject, desc: mask(c.desc, 'desc', i) })) };
