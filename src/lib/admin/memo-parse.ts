@@ -1,14 +1,17 @@
 /**
  * 메모 규칙 읽기(AI 없음) — 운영실이 "대충" 쓴 메모 글자에서 칸 값을 읽는다(계획서 1-4 · 1-10 W-A · 1-11 M1~M7).
  *
- * 읽는 것: 날짜 · 시간 · 학년 · 요일 · 과목 · 반 이름 · 장소 · 대상 · 정원 · 준비물("준비물:" 이름표 뒤 글자 그대로).
+ * 읽는 것: 날짜 · 시간 · 학년 · 요일 · 과목 · 반 이름 · 장소 · 대상 · 정원 · 준비물("준비물:" · "준비물 …" · "… 지참" 글자 그대로).
+ * 이름표 값(장소: · 대상: · 반 이름:)과 준비물은 뒤에 이어 적힌 날짜 · 시각 · 연락처 · 짝 없는 닫는 괄호에서 끝낸다.
+ * 층 · 호 · 건물 이름 없는 방 이름("교실 변경") · 꾸밈 없는 "학부모"(인사말) · 학교 이름("과학고") · 다른 과목이 낀 반 이름은 읽지 않는다.
  * 읽지 않는 것: 연락처 · 전화번호 · 이메일 · 학생 이름(칸이 없다. 전화 · 이메일 숫자는 날짜 · 시간으로도 읽지 않게 먼저 막는다).
  * 날짜 값은 YYYY-MM-DD 로 두고, 화면에 보일 때는 dateText(= src/lib/tone.ts formatKoDate)로 적는다.
  * 지키는 것
  *  1. 값마다 메모 안 위치(start · end, 읽은 글 text 기준 UTF-16 번호)와 원문 조각 quote(= text.slice(start, end))를 붙인다.
  *  2. 메모에 없는 값은 만들지 않는다. 읽을 수 없거나 뜻이 둘 이상이면 비우고 unread(읽지 않은 곳 · 이유)에 남긴다.
  *  3. 메모에 없던 것을 채운 값은 "짐작"(guess)을 붙인다 — 연도 없는 날짜(year) · 오전/오후 없는 1~9시(pm) ·
- *     "쯤"(approx) · 여러 반 앞에 한 번 적힌 값(shared) · "예비 중1"(prep) · 적힌 요일과 날짜가 다름(weekday).
+ *     오후로 읽으면 끝이 시작보다 앞서 오전으로 읽음(am) · "쯤"(approx) · 여러 반 앞에 한 번 적힌 값(shared) · "예비 중1"(prep) ·
+ *     적힌 요일과 날짜가 다름(weekday).
  *  4. 기준 날짜(base, YYYY-MM-DD)는 인자로 받는다(시험이 오늘 날짜에 흔들리지 않게). 연도 없는 날짜는 base 와 같거나 뒤인 가장 가까운 날.
  *  5. "다음 주 화요일" 같은 상대 날짜는 날짜로 바꾸지 않는다(unread).
  *  6. 전화번호 · 금액 · 방 번호("3층 302호") · 인원 같은 숫자는 날짜 · 시간으로 읽지 않는다.
@@ -752,48 +755,95 @@ function scanSubjects(text: string, t: string, unread: Unread[]): Found<Subject>
 
 // ── 장소 · 대상 · 정원 ───────────────────────────────
 
-const ROOM = '(?:대강의실|소강의실|강의실|세미나실|교실|상담실|회의실|자습실|강당|홀|라운지|로비)';
+const ROOM = '(?:대강의실|소강의실|강의실|세미나실|교실|상담실|회의실|자습실|시험실|실험실|대강당|강당|홀|라운지|로비)';
+/** 장소 앞에 붙는 건물 이름(송도센터 · 본원 · 별관) — 메모 글자 그대로 장소 값에 들어간다 */
+const BUILDING = '(?:[가-힣]{2,4}센터|본원|본관|별관|신관)';
 const PLACE_RE = new RegExp(
-  `(?<![가-힣\\d])(?:(?:본관|별관|신관)\\s*)?(?:(?:지하\\s*)?\\d{1,2}\\s*층(?:\\s*\\d{2,4}\\s*호)?(?:\\s*${ROOM})?|\\d{2,4}\\s*호(?:\\s*${ROOM})?|(?:제\\s*\\d\\s*)?${ROOM}(?![가-힣]))`,
+  `(?<![가-힣\\d])(?<b>${BUILDING}\\s*)?(?:(?:지하\\s*)?\\d{1,2}\\s*층(?:\\s*\\d{2,4}\\s*호)?(?:\\s*${ROOM})?|\\d{2,4}\\s*호(?:\\s*${ROOM})?|(?:제\\s*\\d\\s*${ROOM}|(?<r>${ROOM}))(?![가-힣]))`,
   'g',
 );
+/**
+ * 층 · 호 · 건물 이름 없이 방 이름만 있는 곳("교실 변경 공지" · "자습실 이용이")은 글 속 낱말이기 쉽다 —
+ * 뒤가 글 끝 · 줄 끝 · 문장 부호일 때만 장소로 본다("강의실, 3시" · "(로비)").
+ */
+const BARE_ROOM_OK = /^\s*(?:$|\n|[,.;:)/·(])/;
 /** "장소: …" · "대상: …" · "반 이름: …" 처럼 이름표가 붙은 값(줄 끝 · 쉼표 · 세미콜론 · " / " 까지) */
 const LABEL_RE = /(?<![가-힣])(반\s*이름|반명|장소|대상)\s*[:：]\s*([^\n,;|]+?)(?=\s+\/\s|\s*[\n,;|]|\s*$)/g;
 const ROLE = '(?:학부모님?|부모님|재원생|신입생|희망자|누구나|가족|학생)';
-const TARGET_PREFIX = '(?:초등학생|중학생|고등학생|초등|중등|고등|초·중등|전\\s*학년)';
+const TARGET_PREFIX = '(?:초등학생|중학생|고등학생|초등|중등|고등|초·중등|전\\s*학년|전체|신규|기존)';
+/**
+ * 값 끝을 자를 곳: 날짜 · 시각 · 상대 날짜 · 전화 · 이메일이 시작하는 자리. 이름표 값("장소: …")이 뒤에 이어 적힌
+ * 일시까지 삼키지 않게 한다.
+ */
+type Stops = readonly number[];
+/** 연락처 머리말(값이 여기서 끝난다 — 연락처는 읽지 않는다) */
+const CONTACT_WORD = /\s*[,;/]?\s*(?:문의|연락처|전화|☎)/;
+function cutAt(t: string, s: number, e: number, stops: Stops): number {
+  let end = e;
+  for (const p of stops) if (p >= s && p < end) end = p;
+  // 짝 없는 닫는 괄호("(대상: 중2, 준비물: 성적표)")에서 끝낸다
+  let depth = 0;
+  for (let i = s; i < end; i++) {
+    if (t[i] === '(' || t[i] === '[') depth++;
+    else if (t[i] === ')' || t[i] === ']') {
+      if (depth === 0) {
+        end = i;
+        break;
+      }
+      depth--;
+    }
+  }
+  while (end > s && /[\s,;·/(\-~]/.test(t[end - 1])) end--;
+  return end;
+}
 
-function scanLabels(text: string, t: string, key: string): Found<string>[] {
+function scanLabels(text: string, t: string, key: string, stops: Stops): Found<string>[] {
   const out: Found<string>[] = [];
   for (const r of t.matchAll(LABEL_RE)) {
     const k = r[1].replace(/\s/g, '');
     const want = key === 'name' ? k === '반이름' || k === '반명' : key === 'place' ? k === '장소' : k === '대상';
     if (!want) continue;
     const s = r.index + r[0].length - r[2].length;
-    const v = r[2].trim();
-    if (!v) continue;
-    out.push(found(text, s, s + v.length, text.slice(s, s + v.length)));
+    const contact = CONTACT_WORD.exec(r[2]);
+    let e = cutAt(t, s, s + (contact ? contact.index : r[2].trimEnd().length), stops);
+    // 장소 값 안 괄호에 다른 장소가 있으면("세미나실 (인원 초과 시 청라센터 4층 대강당)") 괄호 앞에서 끊는다 — 괄호 안 장소는 따로 읽혀 두 장소가 된다
+    if (key === 'place') {
+      const open = t.indexOf('(', s);
+      if (open > s && open < e) {
+        const close = t.indexOf(')', open);
+        const inside = t.slice(open + 1, close > open ? close : e);
+        if (new RegExp(PLACE_RE.source).test(inside)) e = cutAt(t, s, open, stops);
+      }
+    }
+    if (e <= s) continue;
+    out.push(found(text, s, e, text.slice(s, e)));
   }
   return out;
 }
 
-function scanPlaces(text: string, t: string): Found<string>[] {
-  const out = scanLabels(text, t, 'place');
+function scanPlaces(text: string, t: string, stops: Stops): Found<string>[] {
+  const out = scanLabels(text, t, 'place', stops);
   for (const r of t.matchAll(PLACE_RE)) {
     const s = r.index;
     const e = s + r[0].trimEnd().length;
     if (out.some((f) => s < f.end && e > f.start)) continue;
+    if (r.groups?.r && !r.groups.b && !BARE_ROOM_OK.test(t.slice(e))) continue;
     out.push(found(text, s, e, text.slice(s, e)));
   }
   return out.sort((a, b) => a.start - b.start);
 }
 
-function scanTargets(text: string, t: string, grades: readonly Found<string>[]): Found<string>[] {
-  const out = scanLabels(text, t, 'target');
+/**
+ * 대상: 이름표("대상: …"), 학년 + 대상, 그리고 학부모 · 학생 같은 말은 꾸밈(초등 · 전체 · 신규 · 학년)이 앞에 있거나
+ * 뒤에 "대상" 이 있을 때만. 혼자 쓴 "학부모님 안녕하세요" · "학부모 상담 주간" 은 글 속 낱말이라 읽지 않는다.
+ */
+function scanTargets(text: string, t: string, grades: readonly Found<string>[], stops: Stops): Found<string>[] {
+  const out = scanLabels(text, t, 'target', stops);
   const add = (s: number, e: number) => {
     if (out.some((f) => s < f.end && e > f.start)) return;
     out.push(found(text, s, e, text.slice(s, e)));
   };
-  const role = new RegExp(`(?:${TARGET_PREFIX}\\s*(?:[·,]\\s*)?)*${ROLE}(?:\\s*대상)?(?![가-힣])`, 'g');
+  const role = new RegExp(`((?:${TARGET_PREFIX}\\s*(?:[·,]\\s*)?)*)${ROLE}(\\s*대상)?(?![가-힣])`, 'g');
   for (const r of t.matchAll(role)) {
     let s = r.index;
     const e = s + r[0].length;
@@ -801,8 +851,7 @@ function scanTargets(text: string, t: string, grades: readonly Found<string>[]):
     // 앞에 붙은 학년(중1~2 학부모)
     const g = grades.find((x) => x.end <= s && t.slice(x.end, s).trim() === '');
     if (g) s = g.start;
-    const plainStudent = /^학생(?:\s*대상)?$/.test(r[0]) && !g;
-    if (plainStudent && !/대상/.test(r[0])) continue;
+    if (!g && !r[1] && !r[2]) continue;
     add(s, e);
   }
   for (const g of grades) {
@@ -813,16 +862,42 @@ function scanTargets(text: string, t: string, grades: readonly Found<string>[]):
   return out.sort((a, b) => a.start - b.start);
 }
 
-/** "준비물: 필기도구, 계산기" — 이름표 뒤를 줄 끝까지 글자 그대로(쉼표로 끊지 않는다). 전화 · 이메일이 섞인 줄은 읽지 않는다. */
-function scanSupplies(text: string, t: string): Found<string>[] {
+/** 콜론 없이 "준비물 …" 으로 적었을 때 바로 뒤가 이런 말이면 준비물 값이 아니다("준비물 안내: …") */
+const SUPPLY_NOT = /^(?:안내|공지|목록|확인|관련|챙기|챙겨|없|은|는|이|가|을|를|과|와|도|및)/;
+/** 준비물 값을 끝낼 곳: 문장 끝 · 다음 이름표 · 문의 */
+const SUPPLY_END = new RegExp(`[.!?](?=\\s|$)|${CONTACT_WORD.source}|[,;]\\s*(?:장소|대상|정원|일시|시간|개강일?)\\s*[:：]`);
+
+/**
+ * 준비물: "준비물: 필기도구, 계산기"(이름표 뒤 글자 그대로, 쉼표로 끊지 않음) · "준비물 계산기"(콜론 없음, 30자까지) ·
+ * "필기구 지참"(지참 앞 한 마디). 날짜 · 시각 · 전화 · 짝 없는 닫는 괄호 · 문장 끝 · 다음 이름표에서 끝낸다.
+ */
+function scanSupplies(text: string, t: string, stops: Stops): Found<string>[] {
   const out: Found<string>[] = [];
-  for (const r of t.matchAll(/(?<![가-힣])준비물\s*[:：]\s*([^\n]*)/g)) {
-    const s = r.index + r[0].length - r[1].length;
-    const v = r[1].replace(/[\s,;·/]+$/, '');
-    if (!v.trim() || phonePattern().test(v) || emailPattern().test(v)) continue;
-    out.push(found(text, s, s + v.length, text.slice(s, s + v.length)));
+  const add = (s: number, e: number) => {
+    if (e <= s || out.some((f) => s < f.end && e > f.start)) return;
+    out.push(found(text, s, e, text.slice(s, e)));
+  };
+  for (const r of t.matchAll(/(?<![가-힣])준비물(\s*[:：]\s*|\s+)([^\n]*)/g)) {
+    const colon = /[:：]/.test(r[1]);
+    const s = r.index + r[0].length - r[2].length;
+    if (!colon && SUPPLY_NOT.test(r[2])) continue;
+    const endM = SUPPLY_END.exec(r[2]);
+    const e = cutAt(t, s, s + (endM ? endM.index : r[2].length), stops);
+    if (!colon && [...t.slice(s, e)].length > 30) continue;
+    add(s, e);
   }
-  return out;
+  // "필기구 지참": 지참 바로 앞의 한 마디(쉼표 · 괄호 · 문장 부호 뒤부터). 시간 · 때를 꾸미는 말이 섞이면 읽지 않는다.
+  for (const r of t.matchAll(/([^\n,(（[.;:]+?)\s*지참(?![가-힣])/g)) {
+    const lead = r[1].length - r[1].trimStart().length;
+    const s = r.index + lead;
+    const v = r[1].trim();
+    if (!v || [...v].length > 15 || /\d/.test(v)) continue;
+    const words = v.split(/\s+/);
+    if (words.length > 3 || words.slice(0, -1).some((w) => /(?:은|는|에|에서|때|시|날|당일|수업)$/.test(w))) continue;
+    if (stops.some((p) => p >= s && p < s + v.length)) continue;
+    add(s, s + v.length);
+  }
+  return out.sort((a, b) => a.start - b.start);
 }
 
 function scanCapacity(text: string, t: string): Found<string>[] {
@@ -834,14 +909,18 @@ function scanCapacity(text: string, t: string): Found<string>[] {
 // ── 반 이름 ──────────────────────────────────────────
 
 const NAME_MOD = new Set(['심화', '기초', '기본', '경시', '영재', '선행', '정규', '사고력', '내신', '올림피아드', '실험', '탐구', '발전', '응용', '상위', '최상위', '특목', '대비', '준비', '수학', '과학', 'KMO', '과고', '영재고', '과학고', '창의', '서술형', '개념', '유형', '심화반']);
+/** 반 이름 안의 우리 과목 — 과학고 · 과학관 · 과학자 · 과학원 · 수학여행은 과목이 아니다(scanSubjects 와 같은 예외) */
+const SUBJECT_IN_NAME = /수학(?!여행)|과학(?![고관자원])/;
+/** 우리 과목이 아닌 과목 낱말(OTHER_SUBJECT 와 같은 목록) */
+const OTHER_SUBJECT_WORD = /^(?:영어|국어|사회|코딩|논술|한국사|역사|일본어|중국어|독서)/;
 const NAME_ANCHOR_END = ['반', '특강', '클래스', '캠프', '과정'];
 const PARTICLE = /(?:은|는|이|가|을|를|의|도|만)$/;
 /** "반" 으로 끝나도 반 이름이 아닌 말 */
 const NOT_NAME = new Set(['중반', '후반', '초반', '전반', '절반', '반반', '대상반', '오전반', '오후반', '저녁반']);
 
-function scanNames(text: string, t: string, claims: Claims, grades: readonly Found<string>[], unread: Unread[]): Found<string>[] {
-  const out = scanLabels(text, t, 'name');
-  type Tok = { s: number; e: number; kind: 'grade' | 'anchor' | 'mod' | 'other'; nl: boolean };
+function scanNames(text: string, t: string, claims: Claims, grades: readonly Found<string>[], unread: Unread[], stops: Stops): Found<string>[] {
+  const out = scanLabels(text, t, 'name', stops);
+  type Tok = { s: number; e: number; kind: 'grade' | 'anchor' | 'mod' | 'other' | 'block'; nl: boolean };
   const toks: Tok[] = [];
   for (const r of t.matchAll(/[^\s]+/g)) {
     let s = r.index;
@@ -855,10 +934,11 @@ function scanNames(text: string, t: string, claims: Claims, grades: readonly Fou
     let core = t.slice(s, e);
     let kind: Tok['kind'] = 'other';
     const isAnchor = (w: string) =>
-      (w.length > 2 && /수학|과학/.test(w) && !/^(?:수학|과학)(?:은|는|이|가|을|를|과|와|도|만|및|이랑|하고|으로|로)$/.test(w)) ||
+      (w.length > 2 && SUBJECT_IN_NAME.test(w) && !/^(?:수학|과학)(?:은|는|이|가|을|를|과|와|도|만|및|이랑|하고|으로|로)$/.test(w)) ||
       (w.length >= 2 && NAME_ANCHOR_END.some((x) => w.endsWith(x) && w !== x) && !/^[월화수목금토일]+반$/.test(w) && !NOT_NAME.has(w));
     if (grades.some((g) => g.start <= s && g.end >= e)) kind = 'grade';
     else if (!claims.free(s, e) || !core) kind = 'other';
+    else if (OTHER_SUBJECT_WORD.test(core)) kind = 'block';
     else if (PARTICLE.test(core) && isAnchor(core.replace(PARTICLE, ''))) {
       core = core.replace(PARTICLE, '');
       e = s + core.length;
@@ -869,7 +949,7 @@ function scanNames(text: string, t: string, claims: Claims, grades: readonly Fou
     if (kind !== 'grade' && kind !== 'other' && /\d/.test(core) && !/^\d반$/.test(core)) kind = 'other';
     toks.push({ s, e, kind, nl });
   }
-  const subj = (x: Tok) => /수학/.test(t.slice(x.s, x.e)) ? '수학' : /과학|물리|화학|생물/.test(t.slice(x.s, x.e)) ? '과학' : '';
+  const subj = (x: Tok) => (/수학(?!여행)/.test(t.slice(x.s, x.e)) ? '수학' : /과학(?![고관자원])|물리|화학|생물/.test(t.slice(x.s, x.e)) ? '과학' : '');
   const emit = (run: Tok[]) => {
     let last = run.length - 1;
     while (last >= 0 && run[last].kind !== 'anchor') last--;
@@ -882,22 +962,31 @@ function scanNames(text: string, t: string, claims: Claims, grades: readonly Fou
     else out.push(found(text, s, e, text.slice(s, e)));
   };
   let run: Tok[] = [];
+  // 우리 과목이 아닌 과목 낱말("중1 영어 문법반")이 낀 반 이름은 뒤 낱말만 잘라 내지 않고 통째로 읽지 않는다
+  let blocked = false;
+  const flush = () => {
+    if (!blocked) emit(run);
+    run = [];
+    blocked = false;
+  };
   for (const x of toks) {
     if (x.kind === 'other' || x.nl) {
-      emit(run);
-      run = [];
+      flush();
       if (x.kind === 'other') continue;
+    }
+    if (x.kind === 'block') {
+      run = [];
+      blocked = true;
+      continue;
     }
     // anchor 뒤에 학년 · 다른 과목이 오면 다음 반 이름의 시작
     const hadAnchor = run.some((r) => r.kind === 'anchor');
     const runSubj = run.map(subj).find(Boolean) ?? '';
-    if (hadAnchor && (x.kind === 'grade' || (subj(x) && runSubj && subj(x) !== runSubj))) {
-      emit(run);
-      run = [];
-    }
+    if ((hadAnchor || blocked) && x.kind === 'grade') flush();
+    else if (hadAnchor && subj(x) && runSubj && subj(x) !== runSubj) flush();
     run.push(x);
   }
-  emit(run);
+  flush();
   return out.sort((a, b) => a.start - b.start);
 }
 
@@ -926,8 +1015,13 @@ function readText(text: string, base: string, loose: boolean): Omit<MemoRead, 't
   const block = (re: RegExp) => {
     for (const r of t.matchAll(re)) claims.add(r.index, r.index + r[0].length);
   };
-  block(phonePattern());
-  block(emailPattern());
+  const contactStarts: number[] = [];
+  for (const re of [phonePattern(), emailPattern()]) {
+    for (const r of t.matchAll(re)) {
+      claims.add(r.index, r.index + r[0].length);
+      contactStarts.push(r.index);
+    }
+  }
   block(/https?:\/\/\S+/g);
   block(/\[(?:전화번호|이메일|주민번호|학생)\]/g);
   block(/\d[\d,]*(?:\.\d+)?\s*(?:만\s*)?(?:천\s*)?원/g);
@@ -939,11 +1033,13 @@ function readText(text: string, base: string, loose: boolean): Omit<MemoRead, 't
   const grades = scanGrades(text, t, claims, unread);
   const days = scanDays(text, t, claims, times, loose);
   const subjects = scanSubjects(text, t, unread);
-  const places = scanPlaces(text, t);
-  const targets = scanTargets(text, t, grades);
+  // 이름표 값 · 준비물이 뒤에 이어 적힌 일시 · 연락처까지 삼키지 않게 끝낼 자리
+  const stops = [...dates, ...times].map((f) => f.start).concat(unread.filter((u) => u.reason === 'relative').map((u) => u.start), contactStarts);
+  const places = scanPlaces(text, t, stops);
+  const targets = scanTargets(text, t, grades, stops);
   const capacities = scanCapacity(text, t);
-  const supplies = scanSupplies(text, t);
-  const names = scanNames(text, t, claims, grades, unread);
+  const supplies = scanSupplies(text, t, stops);
+  const names = scanNames(text, t, claims, grades, unread, stops);
   unread.sort((a, b) => a.start - b.start);
   return { dates, times, grades, days, subjects, names, places, targets, capacities, supplies, unread };
 }

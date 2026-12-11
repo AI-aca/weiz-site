@@ -867,6 +867,115 @@ test('빈 메모 · 읽을 것이 없는 메모: 모든 칸 빈칸', () => {
   }
 });
 
+// ── 독립 확인(PR #98) 경계 시험: 틀린 값 4건 · 고침 2건 · 작음 2건 ─────────
+
+const valsOf = <V>(list: Found<V>[]) => list.map((f) => f.value);
+function ev(memo: string) {
+  ALL.add(memo);
+  return readEvent(memo, O);
+}
+
+test('장소 이름표: 뒤에 이어 적힌 일시는 장소에 넣지 않고, 괄호 안 다른 장소는 충돌로 비운다', () => {
+  const m = '장소: 송도센터 2층 세미나실 (인원 초과 시 청라센터 4층 대강당) 6월 19일(토) 오후 3시';
+  assert.deepEqual(valsOf(rd(m).places), ['송도센터 2층 세미나실', '청라센터 4층 대강당']);
+  const e = ev(m);
+  assert.equal(e.place, undefined);
+  assert.deepEqual(e.conflicts, ['place']);
+  assert.equal(e.date?.value, '2027-06-19');
+  assert.equal(e.start_time?.value, '15:00');
+  // 일시만 뒤에 붙은 장소 · 연락처가 뒤에 붙은 장소 · 괄호가 장소 이름의 일부인 것
+  assert.deepEqual(valsOf(rd('장소: 본관 세미나실 1월 9일 10시').places), ['본관 세미나실']);
+  assert.deepEqual(valsOf(rd('장소: 3층 강의실 문의 010-1234-5678').places), ['3층 강의실']);
+  assert.deepEqual(valsOf(rd('장소: 줌(Zoom) 온라인').places), ['줌(Zoom) 온라인']);
+  // 대상 이름표도 뒤의 날짜를 삼키지 않는다
+  assert.deepEqual(valsOf(rd('대상: 중1 학부모 1월 9일').targets), ['중1 학부모']);
+});
+
+test('반 이름: 학교 · 기관 이름(과학고 · 과학관)은 반 이름이 아니다, "과학고 대비반" 은 반 이름', () => {
+  const m = '9월 4일(토) 15:00 송도센터 대강의실 과학고 입시 간담회 (대상: 중2~중3, 준비물: 최근 성적표)';
+  assert.deepEqual(rd(m).names, []);
+  for (const c of classes(m).classes) assert.equal(c.name, undefined);
+  assert.deepEqual(rd('과학관 견학 안내').names, []);
+  assert.deepEqual(rd('과학자 초청 강연').names, []);
+  assert.deepEqual(valsOf(rd('과학고 대비반 중3').names), ['과학고 대비반']);
+  assert.deepEqual(valsOf(rd('중1 심화과학').names), ['중1 심화과학']);
+});
+
+test('준비물: 괄호 안이면 닫는 괄호 앞에서 끝, 괄호가 값 안에서 닫히면 그대로', () => {
+  const m = '9월 4일(토) 15:00 송도센터 대강의실 과학고 입시 간담회 (대상: 중2~중3, 준비물: 최근 성적표)';
+  assert.deepEqual(valsOf(rd(m).supplies), ['최근 성적표']);
+  assert.equal(ev(m).supplies?.value, '최근 성적표');
+  assert.deepEqual(valsOf(rd('준비물: 실내화 (여벌 양말)').supplies), ['실내화 (여벌 양말)']);
+  assert.deepEqual(valsOf(rd('[준비물: 계산기]').supplies), ['계산기']);
+});
+
+test('대상: 인사말 · 글 속 "학부모" 는 대상이 아니다, 꾸밈 · 학년 · "대상" 이 붙으면 대상', () => {
+  for (const m of ['학부모님 안녕하세요 😊 좋은 하루 보내세요!', '학부모 상담 주간 안내', '4월 15일(목) 정기 학부모 개별 상담 시작', '학생 이름은 적지 않습니다', '누구나 오세요']) {
+    assert.deepEqual(rd(m).targets, [], m);
+    assert.equal(ev(m).target, undefined, m);
+  }
+  assert.equal(readMemo('학부모님 안녕하세요 😊 좋은 하루 보내세요!', O).status, 'nothing');
+  assert.deepEqual(valsOf(rd('전체 학부모 대상 간담회').targets), ['전체 학부모 대상']);
+  assert.deepEqual(valsOf(rd('신규 학부모 설명회').targets), ['신규 학부모']);
+  assert.deepEqual(valsOf(rd('초등 학부모 설명회').targets), ['초등 학부모']);
+  assert.deepEqual(valsOf(rd('중1 학부모 간담회').targets), ['중1 학부모']);
+  assert.deepEqual(valsOf(rd('학부모 대상 설명회').targets), ['학부모 대상']);
+  assert.deepEqual(valsOf(rd('학생 대상').targets), ['학생 대상']);
+  // 여러 일정 속 "학부모 간담회" 도 그 줄이 어느 행사의 대상인지 메모만으로 갈리지 않아 읽지 않는다
+  assert.deepEqual(rd('3월 2일 새 학기 개강, 3월 27일 학부모 간담회').targets, []);
+});
+
+test('준비물: 콜론 없이 "준비물 …" · "… 지참" 도 읽고, 안내 문장 · 꾸밈말이 섞이면 비운다', () => {
+  assert.deepEqual(valsOf(rd('2/20(토) 오후 1시 고1 과학 설명회 준비물 필기도구, 개인 노트').supplies), ['필기도구, 개인 노트']);
+  assert.deepEqual(valsOf(rd('1월 5일 개강 준비물 계산기').supplies), ['계산기']);
+  assert.deepEqual(valsOf(rd('준비물 계산기\n문의 031-555-0123').supplies), ['계산기']);
+  assert.deepEqual(valsOf(rd('준비물 수험표. 늦지 마세요').supplies), ['수험표']);
+  assert.deepEqual(valsOf(rd('11:00 설명회 (선착순 30명, 필기구 지참)').supplies), ['필기구']);
+  assert.deepEqual(valsOf(rd('신분증 지참 바랍니다').supplies), ['신분증']);
+  // 읽지 않는 것: "준비물 안내" 같은 머리말 · 때를 꾸미는 말이 섞인 지참 · 날짜로 시작 · 30자 넘는 콜론 없는 글
+  assert.deepEqual(rd('준비물 안내: 앞치마와 필기도구 꼭 챙겨 보내 주세요.').supplies, []);
+  assert.deepEqual(rd('준비물은 따로 없습니다').supplies, []);
+  assert.deepEqual(rd('수업 시 필기구 지참').supplies, []);
+  assert.deepEqual(rd('준비물 3월 2일까지 알려 드립니다').supplies, []);
+  assert.deepEqual(rd('준비물 다음 시간에 쓸 것들을 미리 적어 두었으니 꼭 한번 살펴보시고 챙겨 오세요').supplies, []);
+});
+
+test('장소: 층 · 호 · 건물 이름 없는 방 이름은 문장 속 낱말이면 장소가 아니다(교실 변경 · 자습실 개방)', () => {
+  const g03 = '교실 변경 공지: 중2 수학반 이번 달부터 청라센터 405호에서 수업합니다.';
+  assert.deepEqual(valsOf(rd(g03).places), ['청라센터 405호']);
+  assert.equal(ev(g03).place?.value, '청라센터 405호');
+  const g06 = '여름방학 자습실 개방: 월~금 13:00~17:00 김포센터 3층 자습실 대상 중1~중3';
+  assert.deepEqual(valsOf(rd(g06).places), ['김포센터 3층 자습실']);
+  assert.deepEqual(ev(g06).conflicts, []);
+  assert.deepEqual(rd('오전 10시 긴급 시설 점검으로 자습실 이용이 어렵습니다.').places, []);
+  assert.deepEqual(rd('실험실 안전 교육').places, []);
+  // 방 이름만 있어도 글 끝 · 문장 부호 앞이면 장소
+  assert.deepEqual(valsOf(rd('모이는 곳: 로비').places), ['로비']);
+  assert.deepEqual(valsOf(rd('3시 강의실, 4시 상담실').places), ['강의실', '상담실']);
+});
+
+test('장소: 대강당 · 시험실 · 실험실 · 건물 이름(○○센터 · 본원)', () => {
+  assert.deepEqual(valsOf(rd('2027.06.05 오후 7시 반 산본센터 5층 대강당 중3 학부모 고입 간담회').places), ['산본센터 5층 대강당']);
+  assert.deepEqual(valsOf(rd('6/12(토) 오전 9시 30분 2층 시험실 6월 단원평가').places), ['2층 시험실']);
+  assert.deepEqual(valsOf(rd('초5~6 과학 심화반 금 17:00 시작 배곧센터 실험실').places), ['배곧센터 실험실']);
+  assert.deepEqual(valsOf(rd('오전 10시 본원 강당 준비물 수험표').places), ['본원 강당']);
+  // 건물 이름만으로는 장소가 아니다
+  assert.deepEqual(rd('송도센터 소식').places, []);
+});
+
+test('반 이름: 우리 과목이 아닌 과목(영어 · 국어)이 낀 반 이름은 뒤만 잘라 읽지 않고 비운다', () => {
+  for (const m of ['중1 영어 문법반 화목 5시~7시 3월 2일 개강', '중1 국어 논술반 토요일 오전 9시~11시 4월 3일 개강']) {
+    assert.deepEqual(rd(m).names, [], m);
+    const c = classes(m).classes;
+    assert.equal(c.length, 1, m);
+    assert.equal(c[0].name, undefined, m);
+    assert.equal(c[0].subject, undefined, m);
+    assert.equal(c[0].grade?.value, '중1', m);
+  }
+  // 앞 반이 다른 과목이어도 뒤의 우리 반 이름은 그대로
+  assert.deepEqual(valsOf(rd('중1 영어 문법반, 중2 심화수학').names), ['중2 심화수학']);
+});
+
 // ── 모든 메모: 읽은 값 가운데 메모에 없는 글자 0 ─────────
 
 test('모든 시험 메모: 모든 값 · 반 칸 · 일정 줄의 quote 가 메모 그 자리 글자이고 quote 만으로 다시 읽어 같은 값', () => {
