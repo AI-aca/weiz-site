@@ -43,11 +43,11 @@ test('숫자판 HTML: 칸마다 구분 이름 · 숫자 · 단위, 글자는 HTM
   const html = boardHtml(centerBoard(ok('baegot'), 'baegot'));
   assert.equal(
     html,
-    '<div class="cres__cell"><dt class="cres__label">과학고</dt><dd class="cres__num"><span class="cres__fig" aria-hidden="true" style="--num-em: 0.634"><span class="cres__v">1</span><span class="cres__u">명</span></span><span class="sr-only">1명</span></dd></div>',
+    '<div class="cres__cell" data-cat="science_hs"><dt class="cres__label">과학고</dt><dd class="cres__num"><span class="cres__fig" aria-hidden="true" style="--num-em: 0.634"><span class="cres__v">1</span><span class="cres__u">명</span></span><span class="sr-only">1명</span></dd></div>',
   );
   // 1,000 이상은 천 단위 쉼표(공용 formatCount), 화면 읽기 도구용 끝값도 같은 꼴
   const big = boardHtml([{ category: 'gifted_center', label: '영재교육원', short: '영재교육원', unit: '명', n: 12345 }]);
-  assert.ok(big.includes('<span class="cres__v">12,345</span>') && big.includes('<span class="sr-only">12,345명</span>') && big.includes('--num-em: 3.432'), big);
+  assert.ok(big.includes('data-cat="gifted_center"') && big.includes('<span class="cres__v">12,345</span>') && big.includes('<span class="sr-only">12,345명</span>') && big.includes('--num-em: 3.432'), big);
   assert.equal(boardHtml([]), '');
   const odd = boardHtml([{ category: 'contest', label: '<b>x</b>', short: '', unit: '건', n: 1 }]);
   assert.ok(odd.includes('&lt;b&gt;x&lt;/b&gt;') && !odd.includes('<b>'));

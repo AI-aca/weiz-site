@@ -41,8 +41,13 @@ const steps = [
 </section>
 
 <style>
+  /* 확정 톤 시안 G: 제목 가운데, 단계 번호는 알약 동그라미(첫 단계 골드) */
   .process {
-    padding: 64px 0 56px;
+    padding: var(--section-y) 0;
+  }
+
+  .process__title {
+    text-align: center;
   }
 
   .process__list {
@@ -76,7 +81,7 @@ const steps = [
     place-items: center;
     width: 44px;
     height: 44px;
-    border: 1px solid var(--c-accent);
+    border: 1px solid var(--c-line-strong);
     border-radius: var(--radius-pill);
     background: var(--c-bg);
     font-family: var(--f-accent);
@@ -85,14 +90,15 @@ const steps = [
   }
 
   .process__list li:first-child .process__dot {
-    background: var(--c-accent);
-    color: var(--c-on-dark);
+    border-color: var(--c-gold);
+    background: var(--c-gold);
+    color: var(--c-ink);
   }
 
   .process__list h3 {
     padding-top: 8px;
     font-family: var(--f-display);
-    font-weight: 600;
+    font-weight: 700;
     font-size: 19px;
   }
 
@@ -104,14 +110,6 @@ const steps = [
   }
 
   @media (min-width: 1024px) {
-    .process {
-      padding: var(--section-y) 0;
-    }
-
-    .process__title {
-      text-align: center;
-    }
-
     .process__list {
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 32px;

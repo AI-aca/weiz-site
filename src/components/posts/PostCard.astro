@@ -69,13 +69,20 @@ const fallback = imageSet(postDefaultImage(post ?? { type: 'story', category: nu
     min-width: 0;
   }
 
+  /* 확정 톤 시안 G: 흰 칸 + 가는 테두리 + 둥글기 18px, 분류는 옅은 남회색 알약 */
   .pcard__link {
     display: flex;
     flex-direction: column;
     height: 100%;
-    border: 1px solid var(--c-line-soft);
+    overflow: hidden;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
     background: var(--c-surface);
     text-decoration: none;
+  }
+
+  .pcard__link:hover {
+    border-color: var(--c-line-strong);
   }
 
   .pcard__media {
@@ -110,14 +117,18 @@ const fallback = imageSet(postDefaultImage(post ?? { type: 'story', category: nu
   .pcard__meta {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 4px 10px;
     font-size: 13px;
     color: var(--c-muted);
   }
 
   .pcard__category {
-    font-weight: 500;
-    color: var(--c-accent);
+    padding: 1px 10px;
+    border-radius: var(--radius-pill);
+    background: var(--c-bg-tint);
+    font-weight: 700;
+    color: var(--c-ink);
   }
 
   /* 제목은 관리자가 쓰는 글자라 제목 글꼴(Pretendard Bold) 조각을 새로 받지 않도록 본문 글꼴(500)로 쓴다(docs/09 글꼴 용량). */
@@ -143,6 +154,7 @@ const fallback = imageSet(postDefaultImage(post ?? { type: 'story', category: nu
   }
 
   .pcard__link:hover .pcard__title {
-    color: var(--c-accent);
+    color: var(--c-ink);
+    text-decoration: underline;
   }
 </style>

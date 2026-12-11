@@ -65,30 +65,36 @@ const { idPrefix, subjects, controls, label, size = 'md', tone = 'light' } = Ast
 </script>
 
 <style>
+  /* 확정 톤 시안 G: 알약 두 칸, 고른 칸은 남색(남색 바탕 위에서는 골드) */
   .subject-tabs {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     max-width: 420px;
-    border: 1px solid var(--c-ink);
+    padding: 4px;
+    border: 1px solid var(--c-line-strong);
+    border-radius: var(--radius-pill);
+    background: var(--c-surface);
   }
 
   .subject-tabs button {
-    min-height: 48px;
+    min-height: var(--tap);
     padding: 0 12px;
     border: 0;
+    border-radius: var(--radius-pill);
     background: transparent;
     color: var(--c-ink);
     font-size: 15px;
   }
 
   .subject-tabs button[aria-selected='true'] {
-    background: var(--c-ink);
+    background: var(--c-navy-cell);
     color: var(--c-on-dark);
-    font-weight: 500;
+    font-weight: 700;
   }
 
   .subject-tabs--dark {
-    border-color: var(--c-on-dark-muted);
+    border-color: var(--c-on-dark-line);
+    background: var(--c-ink-raise);
   }
 
   .subject-tabs--dark button {
@@ -96,7 +102,7 @@ const { idPrefix, subjects, controls, label, size = 'md', tone = 'light' } = Ast
   }
 
   .subject-tabs--dark button[aria-selected='true'] {
-    background: var(--c-on-dark);
+    background: var(--c-gold);
     color: var(--c-ink);
   }
 

@@ -521,29 +521,84 @@ async function main() {
           const r = row(n);
           await r.locator('[data-class-field="name"]').fill(v.name);
           await r.locator('[data-class-field="subject"]').selectOption(v.subject);
-          await r.locator('[data-class-field="grade"]').fill(v.grade);
+          if (v.grade) {
+            const parts = v.grade.split('~');
+            const allBtns = parts.every((g) => /^(?:초[1-6]|중[1-3]|고[1-3])$/.test(g));
+            if (allBtns) {
+              for (const g of parts) {
+                const btn = r.locator(`[data-grade-btn="${g}"]`);
+                if (await btn.isHidden()) await r.locator('[data-grade-more]').click();
+                await btn.click();
+              }
+            } else {
+              if ((await r.locator('[data-grade-custom-toggle]').getAttribute('aria-expanded')) !== 'true') {
+                await r.locator('[data-grade-custom-toggle]').click();
+              }
+              await r.locator('[data-class-field="grade"]').fill(v.grade);
+            }
+          }
           for (const d of v.days) await r.locator(`[data-class-day="${d}"]`).check();
-          await r.locator('[data-class-field="start_time"]').fill(v.start);
-          await r.locator('[data-class-field="end_time"]').fill(v.end);
-          if (v.date) await r.locator('[data-class-field="start_date"]').fill(v.date);
-          await r.locator('[data-class-field="desc"]').fill(v.desc);
+          if (v.start) {
+            const preset = r.locator(`[data-time-pick="start"] [data-time-preset="${v.start}"]`);
+            if (await preset.count()) await preset.click();
+            else {
+              const [hh, mm] = v.start.split(':');
+              if ((await r.locator('[data-time-custom-toggle="start"]').getAttribute('aria-expanded')) !== 'true') {
+                await r.locator('[data-time-custom-toggle="start"]').click();
+              }
+              await r.locator('[data-time-hour="start"]').selectOption(hh);
+              await r.locator('[data-time-min="start"]').selectOption(mm);
+            }
+          }
+          if (v.end || v.date || v.desc) {
+            const more = r.locator('[data-class-more]');
+            if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+            if (v.end) {
+              const dur = r.locator('[data-time-pick="end"] [data-time-dur]', { hasText: `(${v.end})` });
+              if (await dur.count()) await dur.first().click();
+              else {
+                const [hh, mm] = v.end.split(':');
+                if ((await r.locator('[data-time-custom-toggle="end"]').getAttribute('aria-expanded')) !== 'true') {
+                  await r.locator('[data-time-custom-toggle="end"]').click();
+                }
+                await r.locator('[data-time-hour="end"]').selectOption(hh);
+                await r.locator('[data-time-min="end"]').selectOption(mm);
+              }
+            }
+            if (v.date) await r.locator('[data-class-field="start_date"]').fill(v.date);
+            if (v.desc) await r.locator('[data-class-field="desc"]').fill(v.desc);
+          }
         };
+        assert.equal(await row(1).locator('[data-class-more]').getAttribute('aria-expanded'), 'false', '처음 반은 선택 칸 접힘');
         await fillRow(1, { name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월', '수'], start: '16:00', end: '17:30', date: '2027-06-07', desc: '[가짜] <심화> & "반 A" 설명' });
         await panel.locator('[data-class-add]').click();
         assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-focus-key')), '1-name', '더한 반의 이름 칸으로');
-        await fillRow(2, { name: '[가짜] 반 B', subject: '과학', grade: '5학년', days: ['토'], start: '5:30', end: '', date: '', desc: '' });
+        await fillRow(2, { name: '[가짜] 반 B', subject: '과학', grade: '5학년', days: ['토'], start: '', end: '', date: '', desc: '' });
         // 틀린 형식은 고쳐 쓰지 않고 알린다
         const problems = await panel.locator('[data-class-problem]').allTextContents();
-        assert.deepEqual(problems, ['2번째 반 · 대상 학년: "5학년" — 초5 · 중1 형식, 범위는 초5~초6처럼 씁니다.', '2번째 반 · 시작 시간: "5:30" — 17:30 형식(24시간)으로 씁니다.']);
+        assert.deepEqual(problems, ['2번째 반 · 대상 학년: "5학년" — 초5 · 중1 형식, 범위는 초5~초6처럼 씁니다.', '2번째 반 · 시작 시간: 비어 있습니다.']);
         assert.equal(await row(2).locator('[data-class-field="grade"]').inputValue(), '5학년');
         await fullShot(page, `class-open-problems-${width}.png`);
         await page.getByRole('button', { name: '확인 요청', exact: true }).click();
         await page.getByText('반 목록을 고치세요', { exact: false }).waitFor();
         assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-focus-key')), '1-grade', '첫 문제 칸으로');
         assert.equal(log.filter((l) => l.method === 'POST' && l.table === 'posts').length, 0, '형식이 틀리면 확인 요청을 보내지 않음');
-        await row(2).locator('[data-class-field="grade"]').fill('초6');
-        await row(2).locator('[data-class-field="start_time"]').fill('10:00');
+        await row(2).locator('[data-grade-btn="초6"]').click();
+        await row(2).locator('[data-time-custom-toggle="start"]').click();
+        await row(2).locator('[data-time-hour="start"]').selectOption('10');
+        await row(2).locator('[data-time-min="start"]').selectOption('00');
         assert.equal(await panel.locator('[data-class-problem]').count(), 0);
+        // 반 복사: 반 1을 복사해 바로 아래(반 2)에 추가 — 개강일은 비움 · 끝 시각/설명이 있어 [더 넣기] 자동 펼침 · 이름 칸으로 초점
+        await row(1).locator('[data-class-copy]').click();
+        assert.equal(await panel.locator('[data-class-row]').count(), 3);
+        assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-focus-key')), '1-name', '복사한 반의 이름 칸으로');
+        assert.equal(await row(2).locator('[data-class-field="name"]').inputValue(), '[가짜] 반 A');
+        assert.equal(await row(2).locator('[data-class-more]').getAttribute('aria-expanded'), 'true', '복사한 반에 끝 시각/설명 있어 자동 펼침');
+        assert.equal(await row(2).locator('[data-class-field="start_date"]').inputValue(), '', '복사한 반의 개강일은 비움');
+        assert.equal(await row(2).locator('[data-time-value="end"]').textContent(), '17:30');
+        // 복사한 반을 빼고 원래 흐름(순서 · 가운데 빼기) 검증
+        await row(2).locator('[data-class-drop]').click();
+        assert.equal(await panel.locator('[data-class-row]').count(), 2);
         // 순서: 2번째 반을 위로 → 초점은 옮겨 간 반의 같은 버튼(맨 위라 [위로]가 꺼져 이름 칸)
         await row(2).locator('[data-class-up]').click();
         assert.equal(await row(1).locator('[data-class-field="name"]').inputValue(), '[가짜] 반 B');
@@ -560,7 +615,7 @@ async function main() {
         const rowValues = (n) =>
           row(n).evaluate((li) => ({
             name: li.querySelector('[data-class-field="name"]').value,
-            start: li.querySelector('[data-class-field="start_time"]').value,
+            start: li.querySelector('[data-time-value="start"]').textContent,
             days: [...li.querySelectorAll('[data-class-day]:checked')].map((x) => x.getAttribute('data-class-day')),
             desc: li.querySelector('[data-class-field="desc"]').value,
           }));

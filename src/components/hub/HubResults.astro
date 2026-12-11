@@ -1,6 +1,6 @@
 ---
 /**
- * 통합 메인 합격 실적 숫자판(어두운 칸, docs/04 2절 · 9단계 ②).
+ * 통합 메인 합격 실적 숫자판(밝은 구역 · 영재학교 · 과학고 남색 칸, 확정 톤 시안 G 2026-12-11, docs/04 2절 · 9단계 ②).
  * - /results/ 맨 위와 같은 다섯 구분(영재학교 · 과학고 · 자사고·외고·국제고 · 영재교육원 · 경시대회), 수가 0 인 구분은 칸을 그리지 않는다
  *   (소유자 요청 2026-12-11. 그 전 2026-12-08 결정은 영재학교 · 과학고 두 칸). 숫자는 통합 역대 누적(hubBoardCells — 여러 센터에 보이는 줄도 한 번만).
  * - 표가 없거나(운영 DB 적용 전) 읽지 못했거나 모든 구분이 0 이면 "준비 중입니다"(RESULTS_PREPARING).
@@ -69,63 +69,95 @@ const ready = cells.length > 0;
 </script>
 
 <style>
+  /* 확정 톤 시안 G(2026-12-11): 밝은 바탕 구역, 제목 가운데 + 작은 라벨, 영재학교 · 과학고는 남색 칸 + 골드 숫자, 나머지는 흰 칸 + 남색 숫자,
+     "실적 전체 보기"는 골드 알약. 칸 크기 · 숫자 크기 규칙(PR #96)은 그대로 두고 색 · 모양만 입혔다:
+     칸은 서로 붙어 있고(줄을 합치면 판 너비 · 줄 첫 칸 말고 왼쪽 선 1px · 모든 칸 아래 선 1px — 선은 투명),
+     보이는 둥근 칸은 칸 안쪽에 --board-inset 만큼 들여 그린 바탕(::before)이다. 그래서 칸 사이가 2 × --board-inset 만큼 벌어져 보인다. */
   .board {
     padding: var(--section-y) 0;
-    background: var(--c-ink);
-    color: var(--c-on-dark);
+    background: var(--c-bg-alt);
+    color: var(--c-ink);
+    text-align: center;
   }
 
   .board__head {
-    margin-bottom: 24px;
+    display: flex;
+    flex-direction: column-reverse;
+    margin-bottom: 22px;
   }
 
   .board__title {
     font-family: var(--f-display);
     font-weight: 700;
-    font-size: 26px;
-    line-height: 1.4;
+    font-size: var(--fs-h2);
+    line-height: 1.3;
+    letter-spacing: -0.02em;
   }
 
   .board__scope {
-    margin-top: 4px;
-    font-size: 15px;
-    color: var(--c-on-dark-muted);
+    margin-bottom: 2px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--c-accent);
   }
 
   /* 칸 배치(휴대폰): /results/ 큰 합계와 같은 규칙 — 6칸 격자, 5칸 = 위 3 · 아래 2, 4칸 = 2 · 2, 3칸 = 한 줄 3, 2칸 = 한 줄 2, 1칸 = 통째.
      칸 수 규칙(:nth-last-child)은 변수만 정하고 grid-column · 왼쪽 선 · 숫자 크기를 쓰는 규칙은 .board__stat 하나뿐이다.
      768px 이상은 같은 선택자가 grid-column: auto 로 덮어(grid-auto-flow: column) 휴대폰 배치가 넓은 화면에 새지 않는다.
-     칸은 dl 안에 set:html 로 들어가므로(브라우저도 다시 그림) :global 로 맞춘다. */
+     칸은 dl 안에 set:html 로 들어가므로(브라우저도 다시 그림) :global 로 맞춘다.
+     판은 양옆 · 아래로 --board-inset 만큼 넓혀(음수 여백) 맨 끝 둥근 칸이 글 줄과 맞게 둔다. */
   .board__stats {
+    --board-inset: 4px;
+
     display: grid;
     container-type: inline-size;
     grid-template-columns: repeat(6, minmax(0, 1fr));
-    border-top: 1px solid var(--c-on-dark-line);
+    margin: 0 calc(var(--board-inset) * -1) calc(var(--board-inset) * -2);
+    text-align: left;
   }
 
   .board__stats :global(.board__stat) {
+    position: relative;
+    isolation: isolate;
     display: flex;
     flex-direction: column-reverse;
     justify-content: flex-end;
     grid-column: span var(--board-span, 2);
     gap: 6px;
+    /* --fit-pl = 둥근 칸 들임 + 칸 안 왼쪽 여백, --fit-pr = 칸 안 오른쪽 여백(숫자는 둥근 칸 안쪽 끝까지 쓸 수 있다) */
     --fit-max: var(--board-num, 40px);
     --fit-u: var(--board-unit, 18px);
     --fit-pr: 8px;
-    --fit-pl: 12px;
+    --fit-pl: 16px;
     --fit-k: var(--fit-km, 3);
 
     min-width: 0;
-    padding: 24px 8px 24px var(--board-pad, 12px);
-    border-bottom: 1px solid var(--c-on-dark-line);
-    border-left: var(--board-line, 1px) solid var(--c-on-dark-line);
+    padding: 20px calc(var(--board-inset) + 8px) calc(18px + var(--board-inset) * 2) 16px;
+    border-bottom: 1px solid transparent;
+    border-left: var(--board-line, 1px) solid transparent;
   }
 
-  /* 줄 첫 칸: 왼쪽 선 · 여백 없음 */
+  /* 보이는 둥근 칸: 흰 바탕 + 가는 테두리 */
+  .board__stats :global(.board__stat)::before {
+    content: '';
+    position: absolute;
+    inset: 0 var(--board-inset) calc(var(--board-inset) * 2) var(--board-inset);
+    z-index: -1;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-surface);
+  }
+
+  /* 강조 칸: 영재학교 · 과학고(구분으로 고른다 — 그 구분이 없는 판에는 강조 칸이 없다) */
+  .board__stats :global(.board__stat:is([data-cat='gifted_school'], [data-cat='science_hs']))::before {
+    border-color: var(--c-navy-cell);
+    background: var(--c-navy-cell);
+  }
+
+  /* 줄 첫 칸: 왼쪽 선 없음 */
   .board__stats :global(.board__stat:first-child),
   .board__stats :global(.board__stat:first-child:nth-last-child(4) ~ .board__stat:nth-child(3)),
   .board__stats :global(.board__stat:first-child:nth-last-child(5) ~ .board__stat:nth-child(4)) {
-    --board-pad: 0px;
     --board-line: 0px;
   }
 
@@ -161,10 +193,15 @@ const ready = cells.length > 0;
   }
 
   .board__stats :global(.board__cat) {
-    font-size: 15px;
+    font-size: 14px;
     line-height: 1.3;
-    color: var(--c-on-dark-muted);
+    color: var(--c-muted);
     white-space: nowrap;
+  }
+
+  .board__stats :global(.board__stat:is([data-cat='gifted_school'], [data-cat='science_hs']) .board__cat) {
+    font-weight: 600;
+    color: var(--c-on-dark);
   }
 
   /* 1024px 미만은 짧은 이름(보이는 쪽만 화면 읽기도 읽는다) */
@@ -177,15 +214,20 @@ const ready = cells.length > 0;
     font-weight: 700;
     line-height: 1.1;
     white-space: nowrap;
+    color: var(--c-ink);
+  }
+
+  .board__stats :global(.board__stat:is([data-cat='gifted_school'], [data-cat='science_hs']) .board__val) {
+    color: var(--c-accent-soft);
   }
 
   /* 숫자는 칸 폭에 맞춰 스스로 줄어든다(/results/ 큰 합계 · 센터 숫자판과 같은 규칙, docs/04 2절):
      칸 폭 = 판 폭(100cqi, 판이 container) ÷ 한 줄 칸 수(--fit-k: 휴대폰은 칸 수 규칙, 넓은 화면은 칸 수 --fit-n)이고,
      글자 크기 = (칸 폭 - 왼쪽 여백 · 선 - 단위 폭) ÷ 그 판에서 가장 넓은 숫자 글자 폭(--num-em-max, lib/results.ts boardFitStyle), 20px ~ --fit-max 사이.
-     그래서 한 판의 숫자는 모두 같은 크기로 줄어든다(오른쪽 여백까지 쓰고 칸 밖으로는 나가지 않음).
+     그래서 한 판의 숫자는 모두 같은 크기로 줄어든다(오른쪽 여백까지 쓰고 둥근 칸 밖으로는 나가지 않음).
      세 자리 이하는 늘 --fit-max(전과 같은 크기). 20px 로도 안 들어가는 값은 단위가 아랫줄로 내려간다.
      숫자 칸 최소 폭 = 끝값 폭이라 숫자가 올라가는 동안(stat-count) 단위가 움직이지 않는다. */
-  /* 오른쪽 여백(--fit-pr)까지 쓸 수 있게 넓힌다(칸 밖으로는 나가지 않음) — 세 자리 이하는 전처럼 단위가 숫자 옆에 */
+  /* 오른쪽 여백(--fit-pr)까지 쓸 수 있게 넓힌다(둥근 칸 밖으로는 나가지 않음) — 세 자리 이하는 전처럼 단위가 숫자 옆에 */
   .board__stats :global(.board__fig) {
     display: flex;
     flex-wrap: wrap;
@@ -197,7 +239,7 @@ const ready = cells.length > 0;
     min-width: calc(var(--num-em, 0) * 1em);
     /* cqi 를 모르는 브라우저(iOS 15 Safari · 옛 WebView)는 아래 clamp 줄을 통째로 버리므로 원래 크기를 먼저 둔다 */
     font-size: var(--fit-max);
-    /* 8px = 맞춤 여유 3px + 단위 오른쪽 숨 쉴 틈 5px(긴 숫자일 때 단위가 칸 금 · 판 끝에 붙지 않게, 실제 틈 약 7px) */
+    /* 8px = 맞춤 여유 3px + 단위 오른쪽 숨 쉴 틈 5px(긴 숫자일 때 단위가 둥근 칸 끝에 붙지 않게) */
     font-size: clamp(20px, calc((100cqi / var(--fit-k) - var(--fit-pl) - 1px - 0.87 * var(--fit-u) - 8px) / (var(--num-em-max, 2) + 0.05)), var(--fit-max));
     letter-spacing: -0.02em;
     font-variant-numeric: tabular-nums;
@@ -209,30 +251,40 @@ const ready = cells.length > 0;
   }
 
   .board__empty {
-    padding: 24px 0;
-    border-top: 1px solid var(--c-on-dark-line);
-    border-bottom: 1px solid var(--c-on-dark-line);
+    padding: 24px 16px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-surface);
     font-size: 16px;
-    color: var(--c-on-dark-muted);
+    color: var(--c-muted);
   }
 
+  /* "실적 전체 보기": 골드 알약 단추 */
   .board__more {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     min-height: var(--tap);
-    margin-top: 12px;
-    color: var(--c-on-dark);
+    margin-top: 20px;
+    padding: 0 22px;
+    border-radius: var(--radius-pill);
+    background: var(--c-gold);
+    color: var(--c-ink);
     font-size: 15px;
+    font-weight: 700;
+    text-decoration: none;
   }
 
   .board__more:hover {
-    color: var(--c-accent-soft);
+    color: var(--c-ink);
+    background: var(--c-accent-soft);
   }
 
   /* 넓은 화면: 칸 수(1~5)와 상관없이 한 줄 · 같은 너비(빈 칸 없음) */
   @media (min-width: 768px) {
     .board__stats {
+      --board-inset: 5px;
+
       grid-template-columns: none;
       grid-auto-columns: minmax(0, 1fr);
       grid-auto-flow: column;
@@ -242,36 +294,31 @@ const ready = cells.length > 0;
       --fit-max: 34px;
       --fit-u: 16px;
       --fit-pr: 12px;
-      --fit-pl: 16px;
+      --fit-pl: 23px;
       --fit-k: var(--fit-n, 5);
 
       grid-column: auto;
-      padding: 28px 12px 28px 16px;
-      border-left: 1px solid var(--c-on-dark-line);
+      padding: 24px calc(var(--board-inset) + 12px) calc(22px + var(--board-inset) * 2) 23px;
+      border-left: 1px solid transparent;
     }
 
     .board__stats :global(.board__stat:first-child) {
-      padding-left: 0;
       border-left: 0;
     }
   }
 
   @media (min-width: 1024px) {
-    .board__title {
-      font-size: var(--fs-h2);
+    .board__head {
+      margin-bottom: 34px;
     }
 
     .board__stats :global(.board__stat) {
       --fit-max: 44px;
       --fit-u: 20px;
       --fit-pr: 16px;
-      --fit-pl: 24px;
+      --fit-pl: 27px;
 
-      padding: 32px 16px 32px 24px;
-    }
-
-    .board__stats :global(.board__stat:first-child) {
-      padding-left: 0;
+      padding: 28px calc(var(--board-inset) + 16px) calc(26px + var(--board-inset) * 2) 27px;
     }
 
     .board__stats :global(.board__cat) {
@@ -284,6 +331,10 @@ const ready = cells.length > 0;
 
     .board__stats :global(.board__ks) {
       display: none;
+    }
+
+    .board__more {
+      margin-top: 28px;
     }
   }
 

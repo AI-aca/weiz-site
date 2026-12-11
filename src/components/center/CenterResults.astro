@@ -70,59 +70,83 @@ const preparing = cells.length === 0;
 </script>
 
 <style>
+  /* 확정 톤 시안 G(2026-12-11): 밝은 바탕 구역, 제목 가운데 + 작은 라벨, 영재학교 · 과학고는 남색 칸 + 골드 숫자, 나머지는 흰 칸 + 남색 숫자,
+     "실적 전체 보기"는 골드 알약. 영재학교 · 과학고 줄이 없는 센터는 강조 칸이 없다(구분 data-cat 으로 고른다).
+     칸 크기 · 숫자 크기 규칙(PR #96)은 그대로다: 칸은 서로 붙어 있고(넓은 화면은 합치면 판 너비),
+     보이는 둥근 칸은 칸 안쪽에 --board-inset 만큼 들여 그린 바탕(::before)이다. */
   .cres {
-    padding: 56px 0;
+    padding: var(--section-y) 0;
+    background: var(--c-bg-alt);
   }
 
   .cres__head {
     margin-bottom: 20px;
+    text-align: center;
   }
 
-  /* 준비 중: 센터 이야기 빈 상태와 같은 한 줄 */
+  /* 준비 중: 흰 둥근 상자 한 줄 */
   .cres__empty {
-    padding: 24px 0;
-    border-top: 1px solid var(--c-ink);
-    border-bottom: 1px solid var(--c-line);
+    padding: 24px 16px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-surface);
     font-size: 15px;
     color: var(--c-body);
+    text-align: center;
+  }
+
+  .cres__body {
+    text-align: center;
   }
 
   /* 굵은 글자는 --f-display(Pretendard Bold 실제 굵기). 본문 'Pretendard' 는 400 · 500 만 있다. */
   .cres__k {
     font-family: var(--f-display);
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 700;
-    color: var(--c-ink);
+    color: var(--c-accent);
   }
 
-  /* 큰 합계(res-r1): 위 굵은 선, 칸마다 아래 가는 선. 휴대폰 두 칸 */
+  /* 휴대폰 두 칸 격자(5칸 = 2 · 2 · 1) */
   .cres__tot {
+    --board-inset: 4px;
     --fit-max: 36px;
     --fit-u: 16px;
-    --fit-pr: 0px;
-    --fit-pl: 12px;
+    --fit-pr: 8px;
+    --fit-pl: 16px;
     --fit-k: 2;
 
     display: grid;
     container-type: inline-size;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin-top: 12px;
-    border-top: 3px solid var(--c-ink);
+    margin: 12px calc(var(--board-inset) * -1) calc(var(--board-inset) * -2);
+    text-align: left;
   }
 
   /* 이름 줄 높이가 달라도 한 줄의 숫자는 같은 높이(숫자를 칸 아래쪽에 붙임) */
   .cres__tot :global(.cres__cell) {
+    position: relative;
+    isolation: isolate;
     display: grid;
     align-content: space-between;
     gap: 6px;
     min-width: 0;
-    padding: 14px 0;
-    border-bottom: 1px solid var(--c-line);
+    padding: 16px calc(var(--board-inset) + 8px) calc(16px + var(--board-inset) * 2) 16px;
   }
 
-  .cres__tot :global(.cres__cell:nth-child(2n)) {
-    padding-left: 12px;
-    border-left: 1px solid var(--c-line);
+  .cres__tot :global(.cres__cell)::before {
+    content: '';
+    position: absolute;
+    inset: 0 var(--board-inset) calc(var(--board-inset) * 2) var(--board-inset);
+    z-index: -1;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-surface);
+  }
+
+  .cres__tot :global(.cres__cell:is([data-cat='gifted_school'], [data-cat='science_hs']))::before {
+    border-color: var(--c-navy-cell);
+    background: var(--c-navy-cell);
   }
 
   .cres__tot :global(.cres__label) {
@@ -130,7 +154,11 @@ const preparing = cells.length === 0;
     font-size: 14px;
     font-weight: 700;
     line-height: 1.3;
-    color: var(--c-ink);
+    color: var(--c-muted);
+  }
+
+  .cres__tot :global(.cres__cell:is([data-cat='gifted_school'], [data-cat='science_hs']) .cres__label) {
+    color: var(--c-on-dark);
   }
 
   /* 1024px 미만은 짧은 이름(다섯 칸 768px 에서 "자사고·외고·국제고"가 두 줄로 꺾이지 않게). 보이는 쪽만 화면 읽기도 읽는다 */
@@ -149,9 +177,9 @@ const preparing = cells.length === 0;
   /* 숫자는 칸 폭에 맞춰 스스로 줄어든다(통합 메인 · /results/ 큰 합계와 같은 규칙, docs/05 · docs/04 2절):
      칸 폭 = 판 폭(100cqi, 판이 container) ÷ 한 줄 칸 수(--fit-k: 휴대폰은 두 칸, 넓은 화면은 칸 수 --fit-n)이고,
      글자 크기 = (칸 폭 - 왼쪽 여백 · 선 - 단위 폭) ÷ 그 판에서 가장 넓은 숫자 글자 폭(--num-em-max, lib/results.ts boardFitStyle), 20px ~ --fit-max 사이.
-     그래서 한 판의 숫자는 모두 같은 크기로 줄어든다(오른쪽 여백까지 쓰고 칸 밖으로는 나가지 않음).
+     그래서 한 판의 숫자는 모두 같은 크기로 줄어든다(오른쪽 여백까지 쓰고 둥근 칸 밖으로는 나가지 않음).
      세 자리 이하는 늘 --fit-max(전과 같은 크기). 20px 로도 안 들어가는 값은 단위가 아랫줄로 내려간다. */
-  /* 오른쪽 여백(--fit-pr)까지 쓸 수 있게 넓힌다(칸 밖으로는 나가지 않음) — 세 자리 이하는 전처럼 단위가 숫자 옆에 */
+  /* 오른쪽 여백(--fit-pr)까지 쓸 수 있게 넓힌다(둥근 칸 밖으로는 나가지 않음) — 세 자리 이하는 전처럼 단위가 숫자 옆에 */
   .cres__tot :global(.cres__fig) {
     display: flex;
     flex-wrap: wrap;
@@ -163,11 +191,16 @@ const preparing = cells.length === 0;
     min-width: calc(var(--num-em, 0) * 1em);
     /* cqi 를 모르는 브라우저(iOS 15 Safari · 옛 WebView)는 아래 clamp 줄을 통째로 버리므로 원래 크기를 먼저 둔다 */
     font-size: var(--fit-max);
-    /* 8px = 맞춤 여유 3px + 단위 오른쪽 숨 쉴 틈 5px(긴 숫자일 때 단위가 칸 금 · 판 끝에 붙지 않게, 실제 틈 약 7px) */
+    /* 8px = 맞춤 여유 3px + 단위 오른쪽 숨 쉴 틈 5px(긴 숫자일 때 단위가 둥근 칸 끝에 붙지 않게) */
     font-size: clamp(20px, calc((100cqi / var(--fit-k) - var(--fit-pl) - 1px - 0.87 * var(--fit-u) - 8px) / (var(--num-em-max, 2) + 0.05)), var(--fit-max));
     letter-spacing: -0.02em;
-    color: var(--c-accent);
+    color: var(--c-ink);
     font-variant-numeric: tabular-nums;
+  }
+
+  .cres__tot :global(.cres__cell:is([data-cat='gifted_school'], [data-cat='science_hs']) .cres__v),
+  .cres__tot :global(.cres__cell:is([data-cat='gifted_school'], [data-cat='science_hs']) .cres__u) {
+    color: var(--c-accent-soft);
   }
 
   .cres__tot :global(.cres__u) {
@@ -175,16 +208,25 @@ const preparing = cells.length === 0;
     font-size: var(--fit-u);
   }
 
+  /* "실적 전체 보기": 골드 알약 단추(공용 .more-link 위에 색만) */
   .cres__more {
-    margin-top: 16px;
+    margin-top: 20px;
+    border-color: var(--c-gold);
+    background: var(--c-gold);
+  }
+
+  .cres__more:hover {
+    border-color: var(--c-accent-soft);
+    background: var(--c-accent-soft);
   }
 
   @media (min-width: 768px) {
     .cres__tot {
+      --board-inset: 5px;
       --fit-max: 48px;
       --fit-u: 18px;
-      --fit-pr: 16px;
-      --fit-pl: 16px;
+      --fit-pr: 12px;
+      --fit-pl: 20px;
       --fit-k: var(--fit-n, 5);
 
       grid-auto-columns: minmax(0, 1fr);
@@ -192,23 +234,12 @@ const preparing = cells.length === 0;
       grid-template-columns: none;
     }
 
-    .cres__tot :global(.cres__cell),
-    .cres__tot :global(.cres__cell:nth-child(2n)) {
-      padding: 18px 16px;
-      border-left: 1px solid var(--c-line);
-    }
-
-    .cres__tot :global(.cres__cell:first-child) {
-      padding-left: 0;
-      border-left: 0;
+    .cres__tot :global(.cres__cell) {
+      padding: 20px calc(var(--board-inset) + 12px) calc(20px + var(--board-inset) * 2) 20px;
     }
   }
 
   @media (min-width: 1024px) {
-    .cres {
-      padding: var(--section-y) 0;
-    }
-
     .cres__tot :global(.cres__label) {
       font-size: 16px;
     }
@@ -224,6 +255,12 @@ const preparing = cells.length === 0;
     .cres__tot {
       --fit-max: 60px;
       --fit-u: 22px;
+      --fit-pl: 27px;
+      --fit-pr: 16px;
+    }
+
+    .cres__tot :global(.cres__cell) {
+      padding: 24px calc(var(--board-inset) + 16px) calc(24px + var(--board-inset) * 2) 27px;
     }
   }
 </style>

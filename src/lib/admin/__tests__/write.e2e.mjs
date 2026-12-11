@@ -121,11 +121,53 @@ export async function fillClass(page, n, v) {
   const r = page.locator(`[data-class-row="${n}"]`);
   await r.locator('[data-class-field="name"]').fill(v.name);
   await r.locator('[data-class-field="subject"]').selectOption(v.subject);
-  await r.locator('[data-class-field="grade"]').fill(v.grade);
+  if (v.grade) {
+    const parts = v.grade.split('~');
+    const allBtns = parts.every((g) => /^(?:초[1-6]|중[1-3]|고[1-3])$/.test(g));
+    if (allBtns) {
+      for (const g of parts) {
+        const btn = r.locator(`[data-grade-btn="${g}"]`);
+        if (await btn.isHidden()) await r.locator('[data-grade-more]').click();
+        await btn.click();
+      }
+    } else {
+      if ((await r.locator('[data-grade-custom-toggle]').getAttribute('aria-expanded')) !== 'true') {
+        await r.locator('[data-grade-custom-toggle]').click();
+      }
+      await r.locator('[data-class-field="grade"]').fill(v.grade);
+    }
+  }
   for (const d of v.days) await r.locator(`[data-class-day="${d}"]`).check();
-  await r.locator('[data-class-field="start_time"]').fill(v.start);
-  if (v.end) await r.locator('[data-class-field="end_time"]').fill(v.end);
-  if (v.date) await r.locator('[data-class-field="start_date"]').fill(v.date);
+  if (v.start) {
+    const preset = r.locator(`[data-time-pick="start"] [data-time-preset="${v.start}"]`);
+    if (await preset.count()) await preset.click();
+    else {
+      const [hh, mm] = v.start.split(':');
+      if ((await r.locator('[data-time-custom-toggle="start"]').getAttribute('aria-expanded')) !== 'true') {
+        await r.locator('[data-time-custom-toggle="start"]').click();
+      }
+      await r.locator('[data-time-hour="start"]').selectOption(hh);
+      await r.locator('[data-time-min="start"]').selectOption(mm);
+    }
+  }
+  if (v.end || v.date || v.desc) {
+    const more = r.locator('[data-class-more]');
+    if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
+    if (v.end) {
+      const dur = r.locator('[data-time-pick="end"] [data-time-dur]', { hasText: `(${v.end})` });
+      if (await dur.count()) await dur.first().click();
+      else {
+        const [hh, mm] = v.end.split(':');
+        if ((await r.locator('[data-time-custom-toggle="end"]').getAttribute('aria-expanded')) !== 'true') {
+          await r.locator('[data-time-custom-toggle="end"]').click();
+        }
+        await r.locator('[data-time-hour="end"]').selectOption(hh);
+        await r.locator('[data-time-min="end"]').selectOption(mm);
+      }
+    }
+    if (v.date) await r.locator('[data-class-field="start_date"]').fill(v.date);
+    if (v.desc) await r.locator('[data-class-field="desc"]').fill(v.desc);
+  }
 }
 
 /** 확인 요청(대괄호 글자는 한 번 더 누르면 요청 — 시험 자료의 "[가짜]") */
@@ -198,11 +240,12 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
           await page.getByLabel(t.need.label).fill(t.need.value);
         }
         if (t.code === 'class_open') {
-          assert.equal(await page.locator('[data-class-field="start_time"]').first().getAttribute('type'), 'time', '시간은 고르는 칸');
-          assert.equal(await page.locator('[data-class-field="start_date"]').first().getAttribute('type'), 'date', '날짜는 고르는 칸');
+          assert.equal(await page.locator('[data-class-panel] input[type="time"]').count(), 0, '영문 깨짐 방지: type=time 없음');
+          assert.equal(await page.locator('[data-class-row="1"] [data-class-more]').getAttribute('aria-expanded'), 'false', '새 반은 선택 칸 접힘');
           await page.getByRole('button', { name: '다음', exact: true }).click();
           await page.getByText('반 목록을 고치세요', { exact: false }).waitFor();
           await fillClass(page, 1, { name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월', '수'], start: '16:00', end: '17:30', date: '2027-06-07' });
+          assert.equal(await page.locator('[data-class-field="start_date"]').first().getAttribute('type'), 'date', '날짜는 고르는 칸');
           await page.locator('[data-write-step] [data-field="body"]').fill('[가짜] 안내 문장입니다.');
         } else {
           await page.getByRole('button', { name: '다음', exact: true }).click();

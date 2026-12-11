@@ -231,7 +231,10 @@ const state = event ? eventState(event, Date.now()) : 'open';
 
   .detail__facts {
     margin-top: 24px;
-    border-top: 1px solid var(--c-ink);
+    padding: 4px 20px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-surface);
   }
 
   .detail__facts > div {
@@ -240,6 +243,10 @@ const state = event ? eventState(event, Date.now()) : 'open';
     gap: 12px;
     padding: 14px 0;
     border-bottom: 1px solid var(--c-line);
+  }
+
+  .detail__facts > div:last-child {
+    border-bottom: 0;
   }
 
   .detail__facts dt {
@@ -266,9 +273,10 @@ const state = event ? eventState(event, Date.now()) : 'open';
 
   .detail__missing,
   .detail__loading {
-    padding: 18px 0;
-    border-top: 1px solid var(--c-ink);
-    border-bottom: 1px solid var(--c-line);
+    padding: 20px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-bg-alt);
     font-size: var(--fs-body);
     color: var(--c-body);
   }

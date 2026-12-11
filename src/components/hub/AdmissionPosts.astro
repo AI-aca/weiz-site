@@ -60,18 +60,19 @@ const CARD_SIZES = '(min-width: 1024px) 20vw, (min-width: 768px) 50vw, 100vw';
 </script>
 
 <style>
+  /* 확정 톤 시안 G: 옅은 남회색 구역, 제목 가운데 + "전체 보기" 보조 알약 */
   .admission {
-    padding: 56px 0 64px;
-    border-top: 1px solid var(--c-line);
+    padding: var(--section-y) 0;
+    background: var(--c-bg-alt);
   }
 
   .admission__head {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
     align-items: center;
-    justify-content: space-between;
     gap: 12px;
-    margin-bottom: 20px;
+    margin-bottom: 24px;
+    text-align: center;
   }
 
   .admission__list {
@@ -81,14 +82,9 @@ const CARD_SIZES = '(min-width: 1024px) 20vw, (min-width: 768px) 50vw, 100vw';
   }
 
   /* 큰 카드(첫 글) */
-  .admission__list > :global(li:first-child .pcard__link) {
-    border-color: var(--c-bg-alt);
-    background: var(--c-bg-alt);
-  }
-
   .admission__list > :global(li:first-child .pcard__title) {
     font-family: var(--f-display);
-    font-weight: 600;
+    font-weight: 700;
     font-size: 22px;
     line-height: 1.4;
   }
@@ -119,10 +115,6 @@ const CARD_SIZES = '(min-width: 1024px) 20vw, (min-width: 768px) 50vw, 100vw';
   }
 
   @media (min-width: 1024px) {
-    .admission {
-      padding: var(--section-y) 0;
-    }
-
     .admission__list {
       grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
       gap: 20px;

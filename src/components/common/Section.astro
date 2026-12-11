@@ -50,7 +50,9 @@ const headingId = title ? `${id ?? 'section'}-title` : undefined;
   }
 
   .section--dark {
-    background: var(--c-ink);
+    --c-focus: var(--c-accent-soft);
+
+    background: var(--g-navy);
     color: var(--c-on-dark);
   }
 
@@ -60,7 +62,7 @@ const headingId = title ? `${id ?? 'section'}-title` : undefined;
 
   .section__title {
     font-family: var(--f-display);
-    font-weight: 600;
+    font-weight: 700;
     font-size: var(--fs-h2);
     line-height: 1.35;
     letter-spacing: -0.02em;

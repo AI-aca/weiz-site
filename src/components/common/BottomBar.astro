@@ -166,14 +166,16 @@ const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
     color: var(--c-muted);
   }
 
+  /* 확정 톤 시안 G: 주 행동(예약하기)은 골드 바탕 + 남색 글자 */
   .bottom-bar__item--primary {
     border-right: 0;
-    background: var(--c-ink);
-    color: var(--c-on-dark);
+    background: var(--c-gold);
+    color: var(--c-ink);
+    font-weight: 700;
   }
 
   .bottom-bar__item--primary:hover {
-    color: var(--c-on-dark);
+    color: var(--c-ink);
   }
 
   .sheet {
@@ -183,6 +185,7 @@ const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
     margin: auto auto 0;
     padding: 0 var(--gutter) calc(16px + env(safe-area-inset-bottom));
     border: 0;
+    border-radius: var(--radius-img) var(--radius-img) 0 0;
     background: var(--c-bg);
     color: var(--c-ink);
   }
@@ -201,7 +204,7 @@ const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
 
   .sheet__head h2 {
     font-family: var(--f-display);
-    font-weight: 600;
+    font-weight: 700;
     font-size: var(--fs-h3);
   }
 

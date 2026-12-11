@@ -62,64 +62,71 @@ const builtSet = new Set(built);
 </script>
 
 <style>
+  /* 확정 톤 시안 G: 옅은 남회색 구역, 공지 목록은 흰 둥근 상자 안의 줄, "전체 보기"는 보조 알약 */
   .notice {
     background: var(--c-bg-alt);
   }
 
   .notice__inner {
-    padding-top: 56px;
-    padding-bottom: 56px;
+    padding-top: var(--section-y);
+    padding-bottom: var(--section-y);
   }
 
   .notice__head {
     margin-bottom: 20px;
+    text-align: center;
   }
 
   .notice__list {
+    padding: 0 18px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-surface);
     list-style: none;
-    border-top: 1px solid var(--c-ink);
+  }
+
+  .notice__list > :global(li:last-child > *) {
+    border-bottom: 0;
   }
 
   /* 글 0건: 목록 자리에 한 줄(글 목록 페이지의 빈 상태와 같은 모양) */
   .notice__empty {
-    padding: 24px 0;
-    border-top: 1px solid var(--c-ink);
-    border-bottom: 1px solid var(--c-line);
+    padding: 24px 16px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-surface);
     font-size: 15px;
     color: var(--c-body);
+    text-align: center;
   }
 
   .notice__more {
     display: flex;
     align-items: center;
     justify-content: center;
-    min-height: var(--btn-h);
-    margin-top: 20px;
-    border: 1px solid var(--c-ink);
+    width: fit-content;
+    min-height: var(--tap);
+    margin: 20px auto 0;
+    padding: 0 22px;
+    border: 1px solid var(--c-line-strong);
+    border-radius: var(--radius-pill);
+    background: var(--c-surface);
     font-size: 15px;
+    font-weight: 700;
     text-decoration: none;
   }
 
   @media (min-width: 1024px) {
-    .notice__inner {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-      column-gap: 64px;
-      align-items: start;
-      padding-top: var(--section-y);
-      padding-bottom: var(--section-y);
-    }
-
     .notice__list,
-    .notice__empty {
-      grid-column: 2;
-      grid-row: 1 / span 2;
+    .notice__empty,
+    .notice__head {
+      max-width: 880px;
+      margin-right: auto;
+      margin-left: auto;
     }
 
-    .notice__more {
-      grid-column: 1;
-      grid-row: 2;
-      max-width: 240px;
+    .notice__head {
+      margin-bottom: 28px;
     }
   }
 </style>
