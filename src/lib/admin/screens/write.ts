@@ -75,16 +75,24 @@ import {
   ownerHint,
   sourcesRow,
   savedHits,
+  savedDraft,
   leftoverHits,
   leftLine,
   loadAiSources,
   LEFT_TEXT,
   readAiOutput,
   AI_TRIES,
+  applyAnswers,
+  noAnswers,
+  openAsks,
+  setAnswer,
   type AiRequest,
-  type AiResult,
+  type AiDone,
   type AiUsed,
+  type AskItem,
+  type NameAnswers,
 } from '../ai-write';
+import { askBox, focusAsk } from '../ai-ask';
 import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, returnReason, statusOf, statusPayload } from '../review';
@@ -344,13 +352,19 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     attempts: number;
     left: number;
     runIds: (number | null)[];
-    result: AiResult | null;
+    result: AiDone | null;
     lastRequest: AiRequest | null;
     busy: boolean;
     used: AiUsed | null;
     usedRequest: AiRequest | null;
     sourcesSaved: boolean;
-  } = { memo: '', again: '', attempts: 0, left: AI_TRIES, runIds: [], result: null, lastRequest: null, busy: false, used: null, usedRequest: null, sourcesSaved: false };
+    /** 사람 이름 물음(PR #89 4차): 답 · 보내기 전 물음 · 보낸 글에서 찾은 확실 이름 — 화면 메모리에만(collect() 에 넣지 않음) */
+    answers: NameAnswers;
+    asks: AskItem[];
+    /** 다 답하기 전에 [AI 로 문장 만들기]를 눌렀다(물음 상자 위 안내 줄을 보인다) */
+    askFirst: boolean;
+    names: string[];
+  } = { memo: '', again: '', attempts: 0, left: AI_TRIES, runIds: [], result: null, lastRequest: null, busy: false, used: null, usedRequest: null, sourcesSaved: false, answers: noAnswers(), asks: [], askFirst: false, names: [] };
   /**
    * 저장된 글: 이미 쓴 AI 문장 기록(post_sources)을 읽어 둔다 — 걸린 초안을 넣은 글이면 확인 요청 · 공개 전에 남은 문장을 본다(ai-sources.ts leftoverHits).
    * 읽지 못하면 aiLoadFailed — 요청 · 공개할 때 다시 읽고, 그래도 못 읽으면 막는다.
@@ -1334,9 +1348,37 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     memo.addEventListener('input', () => {
       ai.memo = memo.value;
       showMasked();
+      refreshAsks();
     });
     const r = ai.result;
     const last = r && r.kind !== 'failed';
+    // 보내기 전 물음 자리: 다 답하기 전에 [AI 로 문장 만들기]를 누르면 상자 위에 보이는 한 줄 + 첫 물음으로 초점(단추는 잠그지 않음 — PR #89 5차)
+    const askSlot = h('div', { 'data-ai-ask-slot': '' });
+    const fillAsks = () => {
+      const first = ai.askFirst && openAsks(ai.asks, ai.answers).length > 0;
+      if (!first) ai.askFirst = false;
+      askSlot.replaceChildren(
+        ...[first ? h('p', { class: 'adm-return-box', role: 'alert', 'data-ai-ask-first': '' }, AI_TEXT.askFirst) : null, ai.asks.length ? nameAsk('input', ai.asks) : null].filter(
+          (x): x is HTMLElement => x !== null,
+        ),
+      );
+    };
+    // 메모 · 고칠 점을 고치면 물음을 바로 다시 본다: 지운 낱말의 물음은 사라지고, 답은 낱말이 그대로 남아 있을 때만 남긴다
+    const refreshAsks = () => {
+      if (!ai.asks.length || !state.template || (state.template !== 'class_open' && state.template !== 'event_notice')) return;
+      const lastOk = ai.result !== null && ai.result.kind !== 'failed';
+      const { asks, names } = buildRequest({ template: state.template, center_id: state.center_id, post_id: row?.id ?? null, templateData: tdata(), eventKind: state.event.kind, memo: ai.memo, again: lastOk ? ai.again : '', answers: ai.answers });
+      const raw = [ai.memo, lastOk ? ai.again : '', JSON.stringify(tdata() ?? '')].join('\n').replace(/\s+/g, '');
+      // 서버만 찾은 물음(확인 필요 — 문맥 없음)은 낱말이 글에 남아 있을 때만 둔다
+      const server = ai.asks.filter((x) => !x.before && !x.after && !asks.some((y) => y.key === x.key) && raw.includes(x.key));
+      ai.asks = [...asks, ...server];
+      ai.names = names;
+      const outKeys = new Set(ai.result && ai.result.kind !== 'failed' ? ai.result.asks.map((x) => x.key) : []);
+      const keep = (k: string) => raw.includes(k) || outKeys.has(k);
+      ai.answers = { names: ai.answers.names.filter(keep), notNames: ai.answers.notNames.filter(keep) };
+      fillAsks();
+    };
+    fillAsks();
     scope.append(
       statusLine(),
       h(
@@ -1347,6 +1389,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         field(AI_TEXT.memoLabel, memoId, memo, AI_TEXT.memoHelp),
         maskedNote,
         h('p', { class: 'adm-help', 'data-ai-tries': String(ai.left) }, AI_TEXT.tries(ai.left)),
+        askSlot,
       ),
     );
     if (r) scope.append(aiResult(r));
@@ -1359,6 +1402,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         const again = h('input', { id: againId, type: 'text', class: 'adm-input', maxlength: AI_INPUT_LIMITS.againReason, value: ai.again, 'data-field': 'again_reason', enterkeyhint: 'go' });
         again.addEventListener('input', () => {
           ai.again = again.value;
+          refreshAsks();
         });
         box.append(field(AI_TEXT.againLabel, againId, again, AI_TEXT.againHelp));
       }
@@ -1388,7 +1432,37 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   }
 
   /** 만들기 결과 칸: 통과 · 걸림(1~2번째 / 3번째) · 실패 */
-  function aiResult(r: AiResult): HTMLElement {
+  /** 사람 이름 물음 상자(../ai-ask.ts). input = 보내기 전(메모 칸 아래, 상자만 다시 그림), output = AI 가 쓴 문장(답하면 결과를 다시 계산해 다시 그림) */
+  function nameAsk(kind: 'input' | 'output', items: readonly AskItem[]): HTMLElement {
+    const t = AI_TEXT;
+    const text = kind === 'input'
+      ? { title: t.askTitle, help: t.askHelp, yes: t.askYes, no: t.askNo, askedYes: t.askedYes, askedNo: t.askedNo, change: t.askChange, left: t.askLeft, done: t.askDone, where: t.askWhere }
+      : { title: t.outAskTitle, help: t.outAskHelp, yes: t.outYes, no: t.askNo, askedYes: t.outAskedYes, askedNo: t.outAskedNo, change: t.askChange, left: t.askLeft, done: t.passed, where: t.askWhere };
+    return askBox({
+      kind,
+      items,
+      text,
+      answers: () => ai.answers,
+      onAnswer: (key, v) => {
+        ai.answers = setAnswer(ai.answers, key, v);
+        if (kind === 'input') {
+          // 다 답하면 "먼저 답해 주세요" 줄을 걷는다
+          if (!openAsks(ai.asks, ai.answers).length) {
+            ai.askFirst = false;
+            root.querySelector('[data-ai-ask-first]')?.remove();
+          }
+          return 'self';
+        }
+        if (!ai.result || ai.result.kind === 'failed') return 'self';
+        ai.result = applyAnswers(ai.result, ai.names, ai.answers);
+        draw();
+        focusAsk(root, 'output', key);
+        return 'outside';
+      },
+    });
+  }
+
+  function aiResult(r: AiDone): HTMLElement {
     const box = h('section', { class: 'adm-section adm-ai__result', 'aria-labelledby': 'write-ai-r', 'data-ai-result': r.kind === 'failed' ? `failed-${r.reason}` : r.kind });
     const title = h('h2', { class: 'adm-h2', id: 'write-ai-r', tabindex: -1, 'data-ai-result-title': '' }, r.kind === 'failed' ? AI_TEXT.failTitle : AI_TEXT.resultTitle);
     box.append(title);
@@ -1406,13 +1480,24 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       );
       return box;
     }
+    // 의심(사람 이름일 수 있음)은 낱말마다 묻는다(PR #89 4차): "이름입니다"면 걸림으로, "이름이 아닙니다"면 알림이 사라진다
+    const warnBox = (warns: typeof r.warns) =>
+      r.asks.length
+        ? h(
+            'div',
+            { class: 'adm-help', 'data-ai-warns': String(warns.length) },
+            warns.length ? h('p', {}, AI_TEXT.warns(warns.length)) : null,
+            nameAsk('output', r.asks),
+          )
+        : null;
     const dl = h('dl', { class: 'adm-dl', 'data-ai-draft': '' }, h('dt', {}, '제목'), h('dd', {}, r.draft.title), h('dt', {}, '요약'), h('dd', {}, r.draft.summary || '—'), h('dt', {}, '본문'), h('dd', {}, r.draft.body));
     if (r.kind === 'passed') {
       add(
         h('p', { class: 'adm-progress__t', role: 'status', 'data-ai-passed': '' }, AI_TEXT.passed),
+        warnBox(r.warns),
         dl,
         h('p', { class: 'adm-help' }, AI_TEXT.useHelp),
-        h('div', { class: 'adm-card__actions' }, btn(AI_TEXT.use, 'ai-use', () => useAi(r.draft, true), true)),
+        h('div', { class: 'adm-card__actions' }, btn(AI_TEXT.use, 'ai-use', () => (openAsks(r.asks, ai.answers).length ? (toast(AI_TEXT.outAskFirst), focusAsk(root, 'output', null)) : useAi(r.draft, true)), true)),
         ownerBox([r.run_id !== null ? AI_TEXT.runIds([r.run_id]) : '', r.mode ? AI_TEXT.mode(r.mode) : ''].filter(Boolean)),
       );
       return box;
@@ -1431,8 +1516,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
         ),
       ),
       final ? null : h('p', { class: 'adm-help' }, AI_TEXT.rejectedHelp),
+      warnBox(r.warns),
       dl,
-      h('div', { class: 'adm-card__actions' }, btn(AI_TEXT.fixDraft, 'ai-fix', () => useAi(r.draft, false, savedHits(r.hits))), final ? direct() : null),
+      h('div', { class: 'adm-card__actions' }, btn(AI_TEXT.fixDraft, 'ai-fix', () => (openAsks(r.asks, ai.answers).length ? (toast(AI_TEXT.outAskFirst), focusAsk(root, 'output', null)) : useAi(r.draft, false, savedHits(r.hits, ai.answers.names), savedDraft(r.draft, r.hits, ai.answers.names)))), final ? direct() : null),
       ownerBox(final ? [AI_TEXT.runIds(ai.runIds)] : r.run_id !== null ? [AI_TEXT.runIds([r.run_id])] : []),
     );
     return box;
@@ -1443,7 +1529,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     if (ai.busy || !state.template || (state.template !== 'class_open' && state.template !== 'event_notice')) return;
     if (classes) state.templateData = { ...classes.data() };
     const lastOk = ai.result !== null && ai.result.kind !== 'failed';
-    const { request, names } = buildRequest({
+    const { request, names, asks } = buildRequest({
       template: state.template,
       center_id: state.center_id,
       post_id: row?.id ?? null,
@@ -1451,13 +1537,31 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       eventKind: state.event.kind,
       memo: ai.memo,
       again: lastOk ? ai.again : '',
+      answers: ai.answers,
     });
+    // 사람 이름 의심에 모두 답해야 보낸다(PR #89 4차) — 답하지 않은 낱말이 있으면 묻고 멈춘다(횟수를 쓰지 않음)
+    ai.asks = asks;
+    ai.names = names;
+    if (openAsks(asks, ai.answers).length) {
+      ai.askFirst = true;
+      draw();
+      return focusAsk(root, 'input', null);
+    }
     ai.busy = true;
     setBusy(true);
     const busyNote = root.querySelector<HTMLElement>('[data-ai-busy]');
     if (busyNote) busyNote.hidden = false;
-    const result = await callAiWrite(ctx.supabase, request, names);
+    const result = await callAiWrite(ctx.supabase, request, names, undefined, ai.answers);
     ai.busy = false;
+    if (result.kind === 'confirm') {
+      // 서버가 더 찾은 의심: 물음에 더하고 멈춘다(AI 를 부르지 않았고 횟수도 쓰지 않음)
+      ai.asks = [...ai.asks, ...result.asks.filter((x) => !ai.asks.some((y) => y.key === x.key))];
+      setBusy(false);
+      if (step !== 'make') return;
+      draw();
+      toast(AI_TEXT.askServer);
+      return focusAsk(root, 'input', null);
+    }
     if (result.kind !== 'failed') {
       ai.attempts += 1;
       ai.runIds.push(result.run_id);
@@ -1475,8 +1579,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     root.querySelector<HTMLElement>('[data-ai-result-title]')?.focus();
   }
 
-  /** AI 문장을 제목 · 요약 · 본문 칸에 넣고 미리보기로. 칸에 다른 글이 있으면 먼저 묻는다. */
-  function useAi(draft: { title: string; summary: string; body: string }, passed: boolean, hits: AiUsed['hits'] = []): void {
+  /**
+   * AI 문장을 제목 · 요약 · 본문 칸에 넣고 미리보기로. 칸에 다른 글이 있으면 먼저 묻는다.
+   * record = 기록(기기 보관본 · post_sources.ai_output)에 남길 꼴 — 걸린 초안은 이름 자리를 "[이름]" 으로 바꾼 것(savedDraft, PR #89 6차). 없으면 draft 그대로
+   */
+  function useAi(draft: { title: string; summary: string; body: string }, passed: boolean, hits: AiUsed['hits'] = [], record: { title: string; summary: string; body: string } = draft): void {
     const has = [state.title, state.summary, state.body].some((x) => x.trim());
     const same = state.title === draft.title && state.summary === draft.summary && state.body === draft.body;
     if (has && !same && !window.confirm(AI_TEXT.replaceAsk)) return;
@@ -1484,7 +1591,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     state.summary = draft.summary;
     state.body = draft.body;
     const runId = ai.result && ai.result.kind !== 'failed' ? ai.result.run_id : null;
-    ai.used = { run_id: runId, run_ids: [...ai.runIds], title: draft.title, summary: draft.summary, body: draft.body, passed, hits: passed ? [] : hits };
+    ai.used = { run_id: runId, run_ids: [...ai.runIds], title: record.title, summary: record.summary, body: record.body, passed, hits: passed ? [] : hits };
     ai.usedRequest = ai.lastRequest;
     ai.sourcesSaved = false;
     changed();

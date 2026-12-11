@@ -11,17 +11,21 @@
  *   문구는 계획서 1-F 표 그대로, 표에 없는 경우(input · error)와 원장님 줄은 이 파일이 정했고, auth · 글 1건 횟수(ai_limit_post)는 서버 문구와 같은 글자를 썼다.
  *
  * 요청 · 응답 모양(서버 함수 supabase/functions/ai-write/handler.ts 머리말 — PR #83. 계획서 1-B 에 code · masked · mode · 실패의 tries_left · reason auth 가 더해짐)
- *   요청 { template, center_id, post_id|null, data, memo, again_reason? }
+ *   요청 { template, center_id, post_id|null, data, memo, again_reason?, screen_masked?, name_answers? }
  *   성공 { ok: true, run_id, title, summary, body, checks: { passed: true, hits: [] }, tries_left, masked, mode }
- *   불합격 { ok: false, reason: 'rejected', run_id, draft: {title, summary, body}, hits: [{rule, field, sentence, match, why}], tries_left, masked, mode }
+ *   불합격 { ok: false, reason: 'rejected', run_id, draft: {title, summary, body}, hits: [{rule, field, sentence, match, why, level}], warns, tries_left, masked, mode }
+ *   level 'warn'(사람 이름 의심 person_name_suspect)은 막지 않는다(PR #89 3차 새 문제 1): 걸린 곳 · 기록(savedHits) · 남음 검사(leftoverHits)는
+ *   level 'block' 만 세고, 의심은 결과의 warns 로 나눠 보인다. 서버 응답에 level 이 없으면 막는 걸림으로 읽는다(모르면 막음).
+ *   확인 필요 { ok: false, reason: 'confirm', code: 'name_confirm', message, suspects } — 답 없는 사람 이름 의심(PR #89 4차). 물은 뒤 name_answers 를 붙여 다시 보낸다.
+ * - 사람 이름 의심은 보내기 전에 화면에서 묻는다(아래 "사람 이름 물음" — docs/07 "이름 검사 방침"). AI 가 쓴 문장의 의심도 같은 물음으로 답한다(applyAnswers).
  *   실패 { ok: false, reason: 'off'|'key'|'billing'|'limit_ours'|'limit_google'|'timeout'|'blocked'|'input'|'auth'|'error', code, message, run_id|null, tries_left, masked }
  *   tries_left 는 저장 전 글(post_id null)이면 null — 그때 화면은 이 화면에서 센 횟수(AI_TRIES 에서 뺌)를 쓴다.
  *   서버는 HTTP 200(로그인 실패만 401)으로 답한다. 오류 상태의 본문도 같은 모양이면 같게 읽는다. 함수가 없으면(404) off, 504 · 546 은 timeout.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { AI_INPUT_LIMITS, FIELD_LABEL, RULE_LABEL, aiTextCheck, maskInput, type AiDraft, type AiField, type AiRule } from '../ai-guard.ts';
+import { AI_INPUT_LIMITS, FIELD_LABEL, RULE_LABEL, aiTextCheck, maskInput, personNameCore, type AiDraft, type AiField, type AiRule } from '../ai-guard.ts';
 import type { TemplateCode } from '../post-template';
-import { plainWhy, runId, runIdsText, type AiData, type AiRequest, type SavedHit } from './ai-sources.ts';
+import { NAME_SLOT, plainWhy, runId, runIdsText, type AiData, type AiRequest, type SavedHit } from './ai-sources.ts';
 
 // 원본 기록 · 걸린 문장 남음 검사는 작은 모듈(./ai-sources.ts — 확인 화면이 검사 모듈을 받지 않게). 글 만들기 화면은 여기서 함께 가져간다.
 export * from './ai-sources.ts';
@@ -47,12 +51,33 @@ export interface AiHitView {
   sentence: string;
   match: string;
   why: string;
+  /** block = 막는 걸림, warn = 의심(알림만) */
+  level: 'block' | 'warn';
+}
+
+/**
+ * passed · rejected 공통: warns = 답하지 않은 의심(알림 · 물음), base = 답과 상관없는 막는 걸림, asks = 답과 상관없는 의심 물음(낱말마다 하나),
+ * warnsAll = 답과 상관없는 의심 걸림 전부. 답을 바꾸면 applyAnswers 가 base · asks · warnsAll 로 다시 계산한다.
+ */
+interface AiDrafted {
+  run_id: number | null;
+  draft: AiDraft;
+  tries_left: number | null;
+  mode?: string;
+  warns: AiHitView[];
+  base: AiHitView[];
+  asks: AskItem[];
+  warnsAll: AiHitView[];
 }
 
 export type AiResult =
-  | { kind: 'passed'; run_id: number | null; draft: AiDraft; tries_left: number | null; mode?: string }
-  | { kind: 'rejected'; run_id: number | null; draft: AiDraft; hits: AiHitView[]; tries_left: number | null; by: 'server' | 'screen'; mode?: string }
+  | ({ kind: 'passed' } & AiDrafted)
+  | ({ kind: 'rejected'; hits: AiHitView[]; by: 'server' | 'screen' } & AiDrafted)
+  /** 서버가 답 없는 사람 이름 의심을 찾아 AI 를 부르지 않음(횟수를 쓰지 않음) — asks 를 물은 뒤 다시 보낸다 */
+  | { kind: 'confirm'; asks: AskItem[]; message: string }
   | { kind: 'failed'; reason: AiFailReason; message: string; run_id: number | null; status: number | null; code?: string; tries_left?: number | null };
+/** 서버가 끝까지 처리한 결과(확인 필요가 아닌 것) */
+export type AiDone = Exclude<AiResult, { kind: 'confirm' }>;
 
 // ── 화면 문구 ───────────────────────────────────────────
 
@@ -119,6 +144,26 @@ export const AI_TEXT = {
   passed: '자동 검사를 통과했습니다.',
   rejected: (n: number) => `자동 검사에 걸린 곳 ${n}건`,
   rejectedHelp: '걸린 문장과 이유를 보고 고칠 점을 적어 다시 만들거나, 직접 고쳐 쓰세요.',
+  warns: (n: number) => `사람 이름일 수 있는 곳 ${n}건 — 이름인지 답해 주세요`,
+  askTitle: '사람 이름인지 확인해 주세요',
+  askHelp: '아래 낱말이 사람 이름이면 가린 뒤 보냅니다. 이름이 아니면 그대로 보냅니다. 모두 답해야 보냅니다.',
+  askLeft: (n: number) => `답하지 않은 낱말 ${n}개`,
+  askDone: '모두 답했습니다. [AI 로 문장 만들기]를 누르면 보냅니다.',
+  askYes: '이름입니다 · 가리고 보냅니다',
+  askNo: '이름이 아닙니다',
+  askedYes: '답: 이름 — 가려서 보냅니다',
+  askedNo: '답: 이름 아님 — 그대로 보냅니다',
+  askChange: '답 바꾸기',
+  askWhere: (field: string) => `${field}에서 찾음`,
+  askServer: '서버가 사람 이름일 수 있는 낱말을 더 찾았습니다. 답한 뒤 다시 눌러 주세요.',
+  outAskTitle: '사람 이름인지 확인해 주세요(AI 가 쓴 문장)',
+  outAskHelp: '이름이면 그 문장은 쓸 수 없어 걸림으로 바뀝니다. 이름이 아니면 알림이 사라집니다.',
+  outYes: '이름입니다',
+  outAskedYes: '답: 이름 — 이 문장은 걸림입니다',
+  outAskedNo: '답: 이름 아님',
+  outAskFirst: '사람 이름인지 먼저 답해 주세요.',
+  /** 보내기 전 물음에 다 답하기 전에 [AI 로 문장 만들기]를 눌렀을 때 상자 위에 보이는 줄 */
+  askFirst: '사람 이름인지 먼저 답해 주세요.',
   finalFail: '자동 검사를 3번 통과하지 못했습니다. 아래 문장을 직접 고쳐 쓰거나 새로 써 주세요.',
   use: '이 문장 쓰기',
   fixDraft: '직접 고쳐 쓰기',
@@ -137,15 +182,119 @@ export const AI_TEXT = {
 } as const;
 
 /** 걸린 곳 한 줄: "본문 · 요일 · 때: "토요일" — 이유" */
-export function hitLine(hit: AiHitView): string {
+export function hitLine(hit: Pick<AiHitView, 'rule' | 'field' | 'match' | 'why'>): string {
   const field = FIELD_LABEL[hit.field as AiField] ?? String(hit.field);
   const rule = RULE_LABEL[hit.rule as AiRule] ?? String(hit.rule);
   return `${field} · ${rule}: "${hit.match}" — ${plainWhy(hit.why)}`;
 }
 
+/** 막는 걸림만(의심 level 'warn' 은 뺀다 — 의심은 막지 않는다) */
+export const blockHits = <T extends { level?: string; rule?: string }>(hits: readonly T[]): T[] =>
+  hits.filter((x) => x.level !== 'warn' && x.rule !== 'person_name_suspect');
+export const warnHits = <T extends { level?: string; rule?: string }>(hits: readonly T[]): T[] =>
+  hits.filter((x) => x.level === 'warn' || x.rule === 'person_name_suspect');
+
 /** 걸린 초안을 칸에 넣을 때 기록에 남길 걸린 곳(화면에 보일 줄을 지금 붙여 둔다 — 확인 화면은 규칙 이름표를 갖지 않는다) */
-export const savedHits = (hits: readonly AiHitView[]): SavedHit[] =>
-  hits.map((x) => ({ rule: String(x.rule), field: String(x.field), sentence: x.sentence, match: x.match, label: hitLine(x) }));
+/**
+ * 기록(기기 보관본 · post_sources)에 남길 글에서 사람 이름을 "[이름]" 으로 바꾸는 함수.
+ * 가리는 것: 확실 걸림 글자("노가비 학생") · 그 이름 몸("노가비") · "이름입니다"라고 답한 낱말(answered). 글자 사이 빈칸 하나도 같은 이름. 긴 것부터.
+ */
+export function nameHider(hits: readonly AiHitView[], answered: readonly string[] = []): (s: string) => string {
+  const found = blockHits(hits).filter((x) => x.rule === 'person_name' && x.match).map((x) => x.match);
+  const names = [...new Set([...found, ...found.map(personNameCore), ...answered].map((n) => String(n).replace(/\s+/g, '')))].filter((n) => n.length >= 2).sort((a, b) => b.length - a.length);
+  const res = names.map((n) => new RegExp([...n].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s?'), 'gu'));
+  return (s: string) => res.reduce((t, re) => t.replace(re, NAME_SLOT), s);
+}
+
+/** 걸린 초안을 [직접 고쳐 쓰기]로 넣을 때 기록에 남길 제목 · 요약 · 본문(이름 자리는 "[이름]" — PR #89 6차: 칸에 넣는 글은 그대로, 기록만 가린다) */
+export function savedDraft(draft: { title: string; summary: string; body: string }, hits: readonly AiHitView[], answered: readonly string[] = []): { title: string; summary: string; body: string } {
+  const hide = nameHider(hits, answered);
+  return { title: hide(draft.title), summary: hide(draft.summary), body: hide(draft.body) };
+}
+
+export const savedHits = (hits: readonly AiHitView[], answered: readonly string[] = []): SavedHit[] => {
+  const block = blockHits(hits);
+  // 사람 이름 걸림의 이름 글자는 기록(기기 보관본 · post_sources)에 남기지 않는다 — 걸린 문장 · 걸린 말 · 한 줄 모두 "[이름]" 으로(PR #89 4차).
+  // 남음 검사(leftoverHits)는 "[이름]" 자리를 아무 글자로 본다.
+  // 걸린 글자("노가비 학생")와 그 이름 몸("노가비")을 함께 가린다 — 같은 문장의 호칭 없는 자리("노가비의 발표")도 남지 않게(PR #89 5차). "이름입니다" 답 낱말도(6차)
+  const hide = nameHider(hits, answered);
+  return block.map((x) => {
+    const match = hide(x.match);
+    return { rule: String(x.rule), field: String(x.field), sentence: hide(x.sentence), match, label: hitLine({ ...x, match }) };
+  });
+};
+
+// ── 사람 이름 물음(PR #89 4차 — docs/07 "이름 검사 방침") ─────────────
+//
+// 의심(person_name_suspect)은 보내기 전에 사람에게 묻는다. 답은 이 화면 메모리에만 둔다(기기 보관본 · post_sources 에 넣지 않음).
+//   "이름입니다"  → 보내는 글에서 [이름] 으로 가리고(확실 이름과 같게), 서버에 낱말을 넘겨 AI 문장에 다시 나오면 막는다.
+//   "이름이 아닙니다" → 그대로 보내고 다시 묻지 않는다(AI 문장의 같은 낱말도 알리지 않음).
+// 같은 낱말은 한 번만 묻는다(글 쓰는 동안 기억). 답은 [답 바꾸기]로 지운다.
+
+/** 사람 이름 답(낱말 = 띄어 쓴 성을 붙인 의심 글자) */
+export interface NameAnswers {
+  names: string[];
+  notNames: string[];
+}
+export const noAnswers = (): NameAnswers => ({ names: [], notNames: [] });
+/** 물음 낱말 열쇠: 빈칸을 지운 꼴(의심 글자 · 서버 suspects[].text 와 같은 꼴) */
+export const askKey = (word: string): string => word.replace(/\s+/g, '');
+export type AskAnswer = 'yes' | 'no' | null;
+export const answerOf = (a: NameAnswers, key: string): AskAnswer => (a.names.includes(key) ? 'yes' : a.notNames.includes(key) ? 'no' : null);
+/** 답을 바꾼다(null = 답 지우기). 새 객체를 돌려준다 */
+export function setAnswer(a: NameAnswers, key: string, v: AskAnswer): NameAnswers {
+  const names = a.names.filter((x) => x !== key);
+  const notNames = a.notNames.filter((x) => x !== key);
+  if (v === 'yes') names.push(key);
+  if (v === 'no') notNames.push(key);
+  return { names, notNames };
+}
+
+/** 물음 한 건: 낱말 · 어느 칸 · 앞뒤 글(화면에 보일 문맥) · 이유 */
+export interface AskItem {
+  key: string;
+  word: string;
+  /** memo · desc · topic · again(보내는 글) / title · summary · body(AI 가 쓴 문장) */
+  field: string;
+  item?: number;
+  before: string;
+  after: string;
+  why: string;
+}
+export const ASK_FIELD_LABEL: Readonly<Record<string, string>> = { memo: '메모', desc: '한 줄 설명', topic: '다루는 내용', again: '고칠 점', title: '제목', summary: '요약', body: '본문' };
+/** 앞뒤 문맥 글자 수 */
+const CONTEXT = 16;
+/** 가린 자리 토큰([학생] · [이름] · [전화번호] …) — 문맥에서 반쯤 잘리지 않게 통째로 두거나 통째로 뺀다 */
+const TOKEN_RE = /\[(?:학생|이름|전화번호|이메일|주민번호)\]/g;
+function askAt(text: string, index: number, end: number, word: string, field: string, why: string, item?: number): AskItem {
+  let from = Math.max(0, index - CONTEXT);
+  let to = Math.min(text.length, end + CONTEXT);
+  // 잘린 자리가 토큰 안이면 토큰을 통째로 뺀다("…결석, [..." 이 남지 않게 — PR #89 5차)
+  for (const m of text.matchAll(TOKEN_RE)) {
+    const a = m.index;
+    const b = a + m[0].length;
+    if (a < from && from < b) from = b;
+    if (a < to && to < b) to = a;
+  }
+  // 가린 이름은 문맥에서 [이름] 하나로 보인다("[학생] 학생이" 처럼 호칭이 겹쳐 보이지 않게)
+  const show = (s: string) => s.replace(/\[학생\]/g, '[이름]');
+  return {
+    key: askKey(word),
+    word,
+    field,
+    ...(item === undefined ? {} : { item }),
+    before: (from > 0 ? '…' : '') + show(text.slice(from, index)),
+    after: show(text.slice(end, to)) + (to < text.length ? '…' : ''),
+    why,
+  };
+}
+/** 같은 낱말은 한 번만(먼저 나온 자리) */
+const uniqueAsks = (xs: readonly AskItem[]): AskItem[] => {
+  const seen = new Set<string>();
+  return xs.filter((x) => (seen.has(x.key) ? false : (seen.add(x.key), true)));
+};
+/** 답하지 않은 물음 */
+export const openAsks = (asks: readonly AskItem[], a: NameAnswers): AskItem[] => asks.filter((x) => answerOf(a, x.key) === null);
 
 // ── 요청 만들기 ─────────────────────────────────────────
 
@@ -153,34 +302,65 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 /**
+ * 한 칸 가리기: 답대로 가린 글 + 답과 상관없이 본 의심(물음 — 답한 것도 넣어 [답 바꾸기]를 보인다).
+ * known = 다른 칸에서 확실로 잡은 이름(이 칸에서도 가린다 — 물음에서도 빠진다).
+ */
+function maskField(text: string, field: string, answers: NameAnswers, item?: number, known: readonly string[] = []) {
+  const raw = maskInput(text, { names: known });
+  const m = answers.names.length || answers.notNames.length ? maskInput(text, { names: known, asked: answers.names, notNames: answers.notNames }) : raw;
+  const asks = raw.suspects.map((s) => askAt(raw.text, s.index, s.end, raw.text.slice(s.index, s.end), field, s.why, item));
+  return { text: m.text, masked: m.masked, names: m.names, asks };
+}
+
+/** 보낼 틀 자료의 글 칸(학급개설안내: 과목이 있는 반의 한 줄 설명, 설명회: 다루는 내용) */
+function dataTexts(template: 'class_open' | 'event_notice', templateData: unknown): string[] {
+  if (template === 'event_notice') return (Array.isArray(obj(templateData).topics) ? (obj(templateData).topics as unknown[]) : []).map((t) => str(t).trim());
+  const list = Array.isArray(obj(templateData).classes) ? (obj(templateData).classes as unknown[]) : [];
+  return list.filter((c) => str(obj(c).subject).trim() !== '').map((c) => str(obj(c).desc).trim());
+}
+
+/**
  * AI 에게 보낼 틀 자료(계획서 1-B 4 — 사실 값은 보내지 않는다). 글자는 가린 뒤(maskInput)의 값.
  *   학급개설안내: 반마다 과목 · 한 줄 설명만(과목이 빈 반은 보내지 않는다 — 한 줄 설명만 있는 반도 뺀다)
  *   설명회·간담회: 종류 · 다루는 내용만(빈 줄은 뺀다)
  */
-export function aiData(template: 'class_open' | 'event_notice', templateData: unknown, eventKind = ''): { data: AiData; masked: number; names: string[] } {
+export function aiData(
+  template: 'class_open' | 'event_notice',
+  templateData: unknown,
+  eventKind = '',
+  answers: NameAnswers = noAnswers(),
+  known: readonly string[] = [],
+): { data: AiData; masked: number; names: string[]; asks: AskItem[] } {
   let masked = 0;
   const names: string[] = [];
-  const clean = (v: unknown): string => {
-    const m = maskInput(str(v).trim());
+  const asks: AskItem[] = [];
+  const clean = (v: unknown, field: string, item: number): string => {
+    const m = maskField(str(v).trim(), field, answers, item, known);
     masked += m.masked;
     names.push(...m.names);
+    asks.push(...m.asks);
     return m.text;
   };
   if (template === 'event_notice') {
     const topics = Array.isArray(obj(templateData).topics) ? (obj(templateData).topics as unknown[]) : [];
-    return { data: { kind: eventKind, topics: topics.map(clean).filter(Boolean) }, masked, names };
+    return { data: { kind: eventKind, topics: topics.map((t, i) => clean(t, 'topic', i)).filter(Boolean) }, masked, names, asks };
   }
   const list = Array.isArray(obj(templateData).classes) ? (obj(templateData).classes as unknown[]) : [];
   const classes = list
     .filter((c) => str(obj(c).subject).trim() !== '')
-    .map((c) => ({ subject: str(obj(c).subject).trim(), desc: clean(obj(c).desc) }));
-  return { data: { classes }, masked, names };
+    .map((c, i) => ({ subject: str(obj(c).subject).trim(), desc: clean(obj(c).desc, 'desc', i) }));
+  return { data: { classes }, masked, names, asks };
 }
 
 /** 메모 · 고칠 점 가리기(보내기 전, 기록 표에 쓰기 전). 상한 글자 수로 자른다. */
-export function maskMemo(memo: string, limit: number = AI_INPUT_LIMITS.memo): { text: string; masked: number; names: string[] } {
-  const m = maskInput(memo.slice(0, limit).trim());
-  return { text: m.text, masked: m.masked, names: m.names };
+export function maskMemo(
+  memo: string,
+  limit: number = AI_INPUT_LIMITS.memo,
+  answers: NameAnswers = noAnswers(),
+  field = 'memo',
+  known: readonly string[] = [],
+): { text: string; masked: number; names: string[]; asks: AskItem[] } {
+  return maskField(memo.slice(0, limit).trim(), field, answers, undefined, known);
 }
 
 export function buildRequest(o: {
@@ -191,16 +371,32 @@ export function buildRequest(o: {
   eventKind?: string;
   memo: string;
   again?: string;
-}): { request: AiRequest; masked: number; names: string[] } {
-  const d = aiData(o.template, o.templateData, o.eventKind ?? '');
-  const memo = maskMemo(o.memo);
-  const again = o.again ? maskMemo(o.again, AI_INPUT_LIMITS.againReason) : null;
+  /** 사람 이름 답(없으면 답 없음 — 의심은 asks 로 돌려준다) */
+  answers?: NameAnswers;
+}): { request: AiRequest; masked: number; names: string[]; asks: AskItem[] } {
+  const answers = o.answers ?? noAnswers();
+  // 1) 모든 칸(메모 · 한 줄 설명 · 다루는 내용 · 고칠 점)에서 확실 이름을 먼저 모은다. 2) 그 이름을 모든 칸에서 가린다
+  //    — 메모에서 "노가비 학생"으로 잡힌 이름이 한 줄 설명에 "노가비가"로 나와도 밖으로 나가지 않게(PR #89 5차 새 문제 2). "이름입니다" 답은 모든 칸에서 가린다.
+  const texts = [o.memo.slice(0, AI_INPUT_LIMITS.memo), (o.again ?? '').slice(0, AI_INPUT_LIMITS.againReason), ...dataTexts(o.template, o.templateData)];
+  const known = [...new Set(texts.flatMap((t) => maskInput(t, { asked: answers.names, notNames: answers.notNames }).names))];
+  const memo = maskMemo(o.memo, AI_INPUT_LIMITS.memo, answers, 'memo', known);
+  const d = aiData(o.template, o.templateData, o.eventKind ?? '', answers, known);
+  const again = o.again ? maskMemo(o.again, AI_INPUT_LIMITS.againReason, answers, 'again', known) : null;
   const request: AiRequest = { template: o.template, center_id: o.center_id, post_id: o.post_id, data: d.data, memo: memo.text };
   if (again && again.text) request.again_reason = again.text;
   const masked = d.masked + memo.masked + (again?.masked ?? 0);
   // 화면이 먼저 가린 곳 수 — 서버는 이미 가린 글을 받아 다시 셀 것이 없으므로 이 수를 더해 기록한다(ai_runs.masked_count)
   if (masked > 0) request.screen_masked = masked;
-  return { request, masked, names: [...new Set([...d.names, ...memo.names, ...(again?.names ?? [])])] };
+  const asks = uniqueAsks([...memo.asks, ...d.asks, ...(again?.asks ?? [])]);
+  // 이 요청의 글에 나오는 낱말의 답만 서버로(낱말 50개까지 — 서버 상한). 화면이 못 찾고 서버만 찾아 물은 낱말(확인 필요)도 글에 있으면 보낸다.
+  // "이름입니다" 낱말은 서버가 AI 문장 검사(knownNames)에 쓴다
+  const keys = new Set(asks.map((x) => x.key));
+  const raw = [o.memo, o.again ?? '', JSON.stringify(o.templateData ?? '')].join('\n').replace(/\s+/g, '');
+  const inText = (k: string) => keys.has(k) || raw.includes(k);
+  const yes = answers.names.filter(inText).slice(0, 50);
+  const no = answers.notNames.filter(inText).slice(0, 50);
+  if (yes.length || no.length) request.name_answers = { names: yes, not_names: no };
+  return { request, masked, names: [...new Set([...d.names, ...memo.names, ...(again?.names ?? [])])], asks };
 }
 
 // ── 응답 읽기 ───────────────────────────────────────────
@@ -214,14 +410,50 @@ const draftOf = (v: unknown): AiDraft | null => {
 const hitsOf = (v: unknown): AiHitView[] =>
   (Array.isArray(v) ? v : []).map((x) => {
     const o = obj(x);
-    return { rule: str(o.rule), field: str(o.field), sentence: str(o.sentence), match: str(o.match), why: str(o.why) };
+    const level: AiHitView['level'] = o.level === 'warn' || o.rule === 'person_name_suspect' ? 'warn' : 'block';
+    return { rule: str(o.rule), field: str(o.field), sentence: str(o.sentence), match: str(o.match), why: str(o.why), level };
   });
+const hitKey = (x: AiHitView) => `${x.rule}\n${x.field}\n${x.sentence}\n${x.rule === 'person_name' ? askKey(x.match) : x.match}`;
+const uniqueHits = (xs: readonly AiHitView[]): AiHitView[] => {
+  const seen = new Set<string>();
+  return xs.filter((x) => (seen.has(hitKey(x)) ? false : (seen.add(hitKey(x)), true)));
+};
+/** AI 문장 쪽 의심 걸림 → 물음(문맥 = 걸린 문장) */
+function askOfHit(x: AiHitView): AskItem {
+  const at = x.sentence.indexOf(x.match);
+  return at < 0 ? askAt(x.match, 0, x.match.length, x.match, String(x.field), x.why) : askAt(x.sentence, at, at + x.match.length, x.match, String(x.field), x.why);
+}
+/** "이름입니다"라고 답한 AI 문장 쪽 낱말 → 막는 걸림 */
+const WHY_ANSWERED_NAME = '사람 이름이라고 답한 낱말입니다. AI 문장에는 사람 이름을 쓰지 않습니다.';
+
+/**
+ * 답을 결과에 적용한다(AI 문장 쪽 물음). base = 답과 상관없는 막는 걸림, asks = 답과 상관없는 의심 물음.
+ *   "이름입니다" → 그 낱말이 든 문장이 막힘(확실과 같게, knownNames 로 다른 자리도) — 걸림이 생기면 통과도 걸림으로 바뀐다.
+ *   "이름이 아닙니다" → 알림에서 빠진다. 답하지 않은 것만 warns(알림)로 남는다.
+ */
+export function applyAnswers(r: AiDone, names: readonly string[], answers: NameAnswers): AiDone {
+  if (r.kind !== 'passed' && r.kind !== 'rejected') return r;
+  const check = aiTextCheck(r.draft, { knownNames: [...names, ...answers.names], notNames: answers.notNames });
+  const named = blockHits(check.hits).filter((h) => h.rule === 'person_name');
+  // 화면 검사가 이미 같은 칸에서 그 낱말을 막았으면 한 번만(띄어 쓴 "이 다빈"과 답 낱말 "이다빈"이 두 줄로 보이지 않게 — PR #89 5차)
+  const covered = (x: AskItem) => named.some((h) => h.field === x.field && askKey(h.match).includes(x.key));
+  const forced: AiHitView[] = r.asks
+    .filter((x) => answerOf(answers, x.key) === 'yes' && !covered(x))
+    .map((x) => ({ rule: 'person_name', field: x.field, sentence: r.warnsAll.find((w) => askKey(w.match) === x.key)?.sentence ?? '', match: x.word, why: WHY_ANSWERED_NAME, level: 'block' as const }));
+  const hits = uniqueHits([...r.base, ...forced, ...named]);
+  const warns = r.warnsAll.filter((w) => answerOf(answers, askKey(w.match)) === null);
+  const common = { run_id: r.run_id, draft: r.draft, warns, base: r.base, asks: r.asks, warnsAll: r.warnsAll, tries_left: r.tries_left, mode: r.mode };
+  if (hits.length) return { kind: 'rejected', ...common, hits, by: r.kind === 'rejected' ? r.by : 'screen' };
+  return { kind: 'passed', ...common };
+}
 
 /**
  * 함수 응답 본문 → 화면 결과. 모양이 약속과 다르면 error(문장을 지어 채우지 않는다).
  * names: 메모 · 자료에서 찾은 사람 이름 후보 — 성공 응답을 화면에서 다시 검사할 때 쓴다(서버와 같은 규칙).
+ * answers: 사람 이름 답 — AI 문장 쪽 의심에도 같게 적용한다(applyAnswers).
+ * 성공 응답에 서버가 담은 의심(checks.hits 의 warn)과 화면 검사의 의심을 합친다(PR #89 4차 새 문제 5 — 서버만 잡은 의심이 빠지지 않게).
  */
-export function readResponse(body: unknown, status: number | null = 200, names: readonly string[] = []): AiResult {
+export function readResponse(body: unknown, status: number | null = 200, names: readonly string[] = [], answers: NameAnswers = noAnswers()): AiResult {
   const o = obj(body);
   // HTTP 401 은 본문 모양과 관계없이 로그인 실패(게이트웨이 {code:401, message:'Invalid JWT'} · 빈 본문 · 서버 약속 모양 모두)
   if (status === 401) {
@@ -232,12 +464,37 @@ export function readResponse(body: unknown, status: number | null = 200, names: 
     const draft = draftOf(o);
     if (!draft) return { kind: 'failed', reason: 'error', message: '응답 모양이 약속과 다릅니다.', run_id: runId(o.run_id), status };
     const check = aiTextCheck(draft, { knownNames: names });
-    if (!check.passed) return { kind: 'rejected', run_id: runId(o.run_id), draft, hits: check.hits, tries_left: triesLeft(o.tries_left), by: 'screen', mode: str(o.mode) || undefined };
-    return { kind: 'passed', run_id: runId(o.run_id), draft, tries_left: triesLeft(o.tries_left), mode: str(o.mode) || undefined };
+    const warnsAll = uniqueHits([...warnHits(hitsOf(obj(o.checks).hits)), ...warnHits(check.hits)]);
+    const base = blockHits(check.hits);
+    const asks = uniqueAsks(warnsAll.map(askOfHit));
+    const common = { run_id: runId(o.run_id), draft, warns: warnsAll, base, asks, warnsAll, tries_left: triesLeft(o.tries_left), mode: str(o.mode) || undefined };
+    const r: AiResult = base.length ? { kind: 'rejected', ...common, hits: base, by: 'screen' } : { kind: 'passed', ...common };
+    return applyAnswers(r, names, answers);
   }
   if (o.ok === false && o.reason === 'rejected') {
     const draft = draftOf(o.draft);
-    if (draft) return { kind: 'rejected', run_id: runId(o.run_id), draft, hits: hitsOf(o.hits), tries_left: triesLeft(o.tries_left), by: 'server', mode: str(o.mode) || undefined };
+    if (draft) {
+      // 서버가 의심을 hits 에 섞어 보내도(옛 응답) 여기서 나눈다. 같은 의심이 hits · warns 에 함께 오면 한 번만.
+      const all = [...hitsOf(o.hits), ...hitsOf(o.warns)];
+      const seen = new Set<string>();
+      const warnsAll = warnHits(all).filter((x) => {
+        const k = `${x.field}\n${x.sentence}\n${x.match}`;
+        return seen.has(k) ? false : (seen.add(k), true);
+      });
+      const base = blockHits(all);
+      const r: AiResult = { kind: 'rejected', run_id: runId(o.run_id), draft, hits: base, warns: warnsAll, base, asks: uniqueAsks(warnsAll.map(askOfHit)), warnsAll, tries_left: triesLeft(o.tries_left), by: 'server', mode: str(o.mode) || undefined };
+      return applyAnswers(r, names, answers);
+    }
+  }
+  if (o.ok === false && o.reason === 'confirm') {
+    // 서버가 답 없는 의심을 찾아 AI 를 부르지 않았다 — 낱말을 물음으로(문맥은 서버가 가린 뒤 글이라 화면에 없어 칸 이름만)
+    const asks = uniqueAsks(
+      (Array.isArray(o.suspects) ? o.suspects : [])
+        .map(obj)
+        .filter((s) => typeof s.text === 'string' && s.text !== '')
+        .map((s) => ({ key: askKey(str(s.text)), word: str(s.text), field: str(s.field), ...(typeof s.item === 'number' ? { item: s.item } : {}), before: '', after: '', why: str(s.why) })),
+    );
+    if (asks.length) return { kind: 'confirm', asks, message: str(o.message) };
   }
   if (o.ok === false && FAIL_REASONS.includes(o.reason as AiFailReason)) {
     const code = /^[a-z0-9_]{1,60}$/.test(str(o.code)) ? str(o.code) : undefined;
@@ -250,7 +507,13 @@ export function readResponse(body: unknown, status: number | null = 200, names: 
 }
 
 /** supabase.functions.invoke 를 불러 결과로 나눈다. 던지지 않는다. */
-export async function callAiWrite(supabase: SupabaseClient, request: AiRequest, names: readonly string[] = [], waitMs: number = AI_WAIT_MS): Promise<AiResult> {
+export async function callAiWrite(
+  supabase: SupabaseClient,
+  request: AiRequest,
+  names: readonly string[] = [],
+  waitMs: number = AI_WAIT_MS,
+  answers: NameAnswers = noAnswers(),
+): Promise<AiResult> {
   const ctrl = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -259,7 +522,7 @@ export async function callAiWrite(supabase: SupabaseClient, request: AiRequest, 
   }, waitMs);
   try {
     const { data, error } = await supabase.functions.invoke(AI_FUNCTION, { body: request, signal: ctrl.signal });
-    if (!error) return readResponse(data, 200, names);
+    if (!error) return readResponse(data, 200, names, answers);
     const context = (error as { context?: unknown }).context;
     if (context instanceof Response) {
       let body: unknown = null;
@@ -268,7 +531,7 @@ export async function callAiWrite(supabase: SupabaseClient, request: AiRequest, 
       } catch {
         // JSON 이 아닌 오류 본문: 상태 번호로만 나눈다
       }
-      return readResponse(body, context.status, names);
+      return readResponse(body, context.status, names, answers);
     }
     if (timedOut) return { kind: 'failed', reason: 'timeout', message: `${Math.round(waitMs / 1000)}초 동안 응답이 없었습니다.`, run_id: null, status: null };
     return { kind: 'failed', reason: 'error', message: (error as { message?: string }).message ?? '', run_id: null, status: null };

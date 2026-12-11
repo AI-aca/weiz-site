@@ -1,0 +1,97 @@
+/**
+ * 사람 이름 물음 상자(PR #89 4차 — docs/07 "이름 검사 방침"). 글 만들기 화면의 AI 칸(screens/write.ts)이 쓴다.
+ *
+ * 의심 낱말마다 한 줄: 낱말 · 어느 칸 · 앞뒤 문맥 + [이름입니다 · 가리고 보냅니다] [이름이 아닙니다]. 답하면 그 줄은 답과 [답 바꾸기]로 바뀐다.
+ * "모두 아님" 단추는 두지 않는다(하나씩 보고 답하게). 답은 부르는 쪽이 메모리에만 둔다(ai-write.ts NameAnswers — 기기 보관본에 넣지 않음).
+ *
+ * 화면 모양을 이렇게 정한 근거:
+ *   - 360px 먼저: 낱말 · 문맥 · 단추를 세로로 쌓고, 단추 두 개는 한 줄에 다 들어가지 않으면 줄을 바꾼다(가로 넘침 없음). 단추 높이는 공용 .adm-btn(44px).
+ *   - 물음은 [AI 로 문장 만들기] 바로 위(메모 칸 아래)에 둔다 — 누른 자리에서 바로 보이고, 답한 뒤 같은 단추를 다시 누른다(자동으로 보내지 않음: 사람이 보낼 때를 정함).
+ *   - 화면 읽기: 상자는 role=group + 제목, 남은 수는 role=status(답할 때마다 읽힘), 단추는 aria-describedby 로 "낱말 · 칸 · 문맥" 줄을 함께 읽는다.
+ *   - 키보드: 모두 <button>. 답하면 다음 답하지 않은 줄의 첫 단추로, 다 답했으면 방금 줄의 [답 바꾸기]로 초점을 옮긴다(초점이 사라지지 않게).
+ */
+import { h, uid } from './dom';
+import { ASK_FIELD_LABEL, answerOf, type AskAnswer, type AskItem, type NameAnswers } from './ai-write';
+
+export interface AskBoxText {
+  title: string;
+  help: string;
+  yes: string;
+  no: string;
+  askedYes: string;
+  askedNo: string;
+  change: string;
+  left: (n: number) => string;
+  done: string;
+  where: (field: string) => string;
+}
+
+export interface AskBoxOptions {
+  /** data-ai-ask 값(input = 보내기 전 · output = AI 가 쓴 문장) */
+  kind: 'input' | 'output';
+  items: readonly AskItem[];
+  text: AskBoxText;
+  /** 지금 답(부를 때마다 읽는다) */
+  answers: () => NameAnswers;
+  /** 답 바꾸기. 'self' 를 돌려주면 상자가 스스로 다시 그리고 초점을 옮긴다. 'outside' 면 부르는 쪽이 화면을 다시 그리고 focusAsk 를 부른다 */
+  onAnswer: (key: string, v: AskAnswer) => 'self' | 'outside';
+}
+
+/** 물음 줄의 초점 옮기기: 답하지 않은 줄의 첫 단추 → 없으면 key 줄의 [답 바꾸기] */
+export function focusAsk(root: ParentNode, kind: 'input' | 'output', key: string | null): void {
+  const box = root.querySelector<HTMLElement>(`[data-ai-ask="${kind}"]`);
+  if (!box) return;
+  const open = box.querySelector<HTMLElement>('[data-ai-ask-answer=""] [data-action="ask-yes"]');
+  if (open) return open.focus();
+  const rows = [...box.querySelectorAll<HTMLElement>('[data-ai-ask-item]')];
+  const row = rows.find((r) => r.dataset.aiAskItem === key) ?? rows[0];
+  row?.querySelector<HTMLElement>('[data-action="ask-change"]')?.focus();
+}
+
+export function askBox(o: AskBoxOptions): HTMLElement {
+  const titleId = uid('ask');
+  const box = h('section', { class: 'adm-ask', role: 'group', 'aria-labelledby': titleId, 'data-ai-ask': o.kind });
+  const draw = () => {
+    const a = o.answers();
+    const open = o.items.filter((x) => answerOf(a, x.key) === null).length;
+    box.replaceChildren(
+      h('h3', { class: 'adm-ask__title', id: titleId }, o.text.title),
+      h('p', { class: 'adm-help' }, o.text.help),
+      h('p', { class: 'adm-ask__left', role: 'status', 'data-ai-ask-left': String(open) }, open ? o.text.left(open) : o.text.done),
+      h('ul', { class: 'adm-ask__list' }, o.items.map((x) => row(x, answerOf(a, x.key)))),
+    );
+  };
+  const answer = (key: string, v: AskAnswer) => {
+    if (o.onAnswer(key, v) === 'self') {
+      draw();
+      focusAsk(box.parentElement ?? box, o.kind, key);
+    }
+  };
+  const row = (x: AskItem, ans: AskAnswer) => {
+    const qId = uid('askq');
+    const field = ASK_FIELD_LABEL[x.field] ?? x.field;
+    const q = h(
+      'div',
+      { id: qId, class: 'adm-ask__q' },
+      h('p', { class: 'adm-ask__word' }, h('strong', {}, `"${x.word}"`), ` — ${o.text.where(field)}`),
+      x.before || x.after ? h('p', { class: 'adm-ask__ctx' }, x.before, h('mark', {}, x.word), x.after) : null,
+    );
+    const btn = (label: string, action: string, v: AskAnswer, primary = false) =>
+      h('button', { type: 'button', class: `adm-btn${primary ? ' adm-btn--primary' : ''}`, 'data-action': action, 'aria-describedby': qId, onclick: () => answer(x.key, v) }, label);
+    return h(
+      'li',
+      { class: 'adm-ask__item', 'data-ai-ask-item': x.key, 'data-ai-ask-answer': ans ?? '' },
+      q,
+      ans === null
+        ? h('div', { class: 'adm-ask__btns' }, btn(o.text.yes, 'ask-yes', 'yes', true), btn(o.text.no, 'ask-no', 'no'))
+        : h(
+            'div',
+            { class: 'adm-ask__btns' },
+            h('p', { class: 'adm-ask__ans', 'data-ai-ask-done': ans }, ans === 'yes' ? o.text.askedYes : o.text.askedNo),
+            btn(o.text.change, 'ask-change', null),
+          ),
+    );
+  };
+  draw();
+  return box;
+}

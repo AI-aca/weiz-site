@@ -414,6 +414,218 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
   };
   const leftCount = (page) => page.locator('[data-check-kind="ai-left"]').getAttribute('data-ai-left-count');
 
+  // PR #89 3차 새 문제 1: 막는 걸림 + 의심(사람 이름일 수 있음)이 섞인 불합격 — 의심은 알림으로만, 막는 문장만 고치면 확인 요청이 열린다
+  const MIX_BODY = `${REJ_BODY}\n\n오랜 한결의 학생 발표회입니다.`;
+  const SUS = { rule: 'person_name_suspect', field: 'body', sentence: '오랜 한결의 학생 발표회입니다.', match: '한결의', why: '사람 이름일 수 있는 꼴입니다(막지 않음). 이름이면 빼세요.' };
+  const MIXED = (style) => ({
+    ...REJECTED(1, 2),
+    draft: { title: '가짜 여름 특강 안내', summary: '가짜 요약입니다.', body: MIX_BODY },
+    ...(style === 'new'
+      ? { hits: [{ rule: 'day_time', field: 'body', sentence: REJ_BODY, match: '토요일', why: REJ_WHY, level: 'block' }], warns: [{ ...SUS, level: 'warn' }] }
+      : { hits: [{ rule: 'day_time', field: 'body', sentence: REJ_BODY, match: '토요일', why: REJ_WHY }, SUS] }),
+  });
+  for (const style of ['new', 'old']) {
+    await scenario(`의심 + 막음 360px(${style === 'new' ? '새 응답 warns' : '옛 응답 hits 에 섞임'}): 걸린 곳 1 · 의심 알림 1, 막는 문장만 고치면 확인 요청 → 기록에 의심 없음`, async () => {
+      const page = await newPage(360, { height: HEIGHT });
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => MIXED(style) } });
+      await toMake(page, base);
+      await makeBtn(page).click();
+      await page.locator('[data-ai-result="rejected"]').waitFor();
+      assert.equal(await page.locator('[data-ai-hits]').getAttribute('data-ai-hits'), '1');
+      assert.equal(await page.locator('[data-ai-warns]').getAttribute('data-ai-warns'), '1');
+      assert.equal(await page.locator('[data-ai-ask="output"] [data-ai-ask-item="한결의"]').count(), 1);
+      // 5차 새 문제 5: 답하지 않은 의심이 있으면 [직접 고쳐 쓰기]도 멈춘다 → "이름이 아닙니다"로 답한 뒤 넣는다
+      await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+      assert.equal(await stepNow(page), 'make', '답 전에 초안을 넣음');
+      await page.locator('[data-ai-ask="output"] [data-ai-ask-item="한결의"]').getByRole('button', { name: '이름이 아닙니다' }).click();
+      await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      await toRequestStep(page);
+      assert.equal(await leftCount(page), '1', '토요일 문장 그대로');
+      await backToPreview(page);
+      await previewBody(page).fill('가짜 안내입니다. 주말 오전에 시작합니다.\n\n오랜 한결의 학생 발표회입니다.');
+      await toRequestStep(page);
+      assert.equal(await leftCount(page), '0', '의심 문장은 남아도 막지 않음');
+      await request(page);
+      const src = writes(log).find((l) => l.table === 'post_sources');
+      assert.ok(src, '원본 기록');
+      assert.deepEqual(src.body.ai_output.hits.map((x) => x.rule), ['day_time']);
+    });
+  }
+
+  // PR #89 4차: 사람 이름 의심은 보내기 전에 묻는다(docs/07 "이름 검사 방침"). 모두 답해야 보내고, "이름입니다"는 가려 보내며 서버에 낱말을 넘긴다
+  const ASK_MEMO = '원장 가짜민 발표, 다해 학생 결석, 김가짜 학생 참여';
+  const askItem = (page, kind, key) => page.locator(`[data-ai-ask="${kind}"] [data-ai-ask-item="${key}"]`);
+  const keptDrafts = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('weiz.admin.draft')).map((k) => localStorage.getItem(k)).join('\n'));
+  for (const width of [360, 1280]) {
+    await scenario(`이름 물음 ${width}px: [만들기] → 의심 낱말마다 묻고(문맥 · 칸) 답 없으면 보내지 않음 → 이름 · 이름 아님 · 답 바꾸기(키보드) → 가려 보냄 · 답 낱말은 보관본에 없음`, async () => {
+      const page = await newPage(width, { height: HEIGHT });
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => PASSED(1, 2) } });
+      await toMake(page, base);
+      await page.getByLabel('더 전할 말(선택)').fill(ASK_MEMO);
+      await makeBtn(page).click();
+      await page.locator('[data-ai-ask="input"]').waitFor();
+      assert.equal(aiCalls(log).length, 0, '답 없이 보냄');
+      assert.deepEqual(await page.locator('[data-ai-ask="input"] [data-ai-ask-item]').evaluateAll((els) => els.map((e) => e.dataset.aiAskItem)), ['가짜민', '다해']);
+      assert.equal(await page.locator('[data-ai-ask-left]').getAttribute('data-ai-ask-left'), '2');
+      assert.match(await askItem(page, 'input', '가짜민').innerText(), /원장\s*가짜민\s*발표/);
+      assert.ok(!(await page.locator('[data-ai-ask="input"]').innerText()).includes('김가짜'), '확실 이름은 묻지 않고 문맥에도 가려 보인다');
+      assert.equal(await page.evaluate(() => document.activeElement?.dataset.action), 'ask-yes', '첫 물음으로 초점');
+      await checkScreen(page, `이름 물음 ${width}`, width);
+      await shot(page, `ai-ask-${width}.png`);
+      // 답하지 않고 다시 눌러도 보내지 않는다
+      await makeBtn(page).click();
+      assert.equal(aiCalls(log).length, 0);
+      // 키보드로 첫 낱말 "이름입니다"(초점이 다음 물음으로 옮겨 간다)
+      await page.keyboard.press('Enter');
+      assert.equal(await askItem(page, 'input', '가짜민').getAttribute('data-ai-ask-answer'), 'yes');
+      assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-ai-ask-item]')?.dataset.aiAskItem), '다해');
+      // 다해: 이름입니다 → 답 바꾸기 → 이름이 아닙니다
+      await askItem(page, 'input', '다해').getByRole('button', { name: '이름입니다 · 가리고 보냅니다' }).click();
+      await askItem(page, 'input', '다해').getByRole('button', { name: '답 바꾸기' }).click();
+      assert.equal(await askItem(page, 'input', '다해').getAttribute('data-ai-ask-answer'), '');
+      await askItem(page, 'input', '다해').getByRole('button', { name: '이름이 아닙니다' }).click();
+      assert.equal(await page.locator('[data-ai-ask-left]').getAttribute('data-ai-ask-left'), '0');
+      await page.getByText('모두 답했습니다.', { exact: false }).waitFor();
+      await shot(page, `ai-ask-done-${width}.png`);
+      await makeBtn(page).click();
+      await page.locator('[data-ai-result="passed"]').waitFor();
+      const sent = aiCalls(log)[0].body;
+      assert.equal(sent.memo, '원장 [이름] 발표, 다해 학생 결석, [학생] 학생 참여');
+      assert.deepEqual(sent.name_answers, { names: ['가짜민'], not_names: ['다해'] });
+      // 같은 낱말은 다시 묻지 않는다(다시 만들기 — 답 기억)
+      await makeBtn(page).click();
+      await page.waitForFunction(() => document.querySelectorAll('[data-ai-result="passed"]').length === 1);
+      assert.equal(aiCalls(log).length, 2);
+      assert.equal(await page.locator('[data-ai-ask-left]').getAttribute('data-ai-ask-left'), '0');
+      await page.waitForTimeout(900);
+      const kept = await keptDrafts(page);
+      assert.ok(!kept.includes('가짜민') && !kept.includes('name_answers'), '답 낱말이 기기 보관본에 들어감');
+    });
+  }
+
+  await scenario('이름 물음 · AI 문장 쪽 360px: 의심(서버만 잡은 것 포함)을 묻고 답 전에는 [이 문장 쓰기] 안 됨, "이름입니다" → 걸림 · 답 바꾸기 → 통과, "이름이 아닙니다" → 쓰기', async () => {
+    const page = await newPage(360, { height: HEIGHT });
+    const body = '원장 가짜솔 인사가 있습니다. 반 정보는 아래 표에서 확인해 주세요.\n\n가짜 이어지는 문단입니다.';
+    const serverOnly = { rule: 'person_name_suspect', field: 'summary', sentence: '가짜 새 반을 안내합니다.', match: '가짜별', why: '사람 이름일 수 있는 꼴입니다.', level: 'warn' };
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => ({ ...PASSED(1, 2), body, checks: { passed: true, hits: [serverOnly] } }) } });
+    await toMake(page, base);
+    await makeBtn(page).click();
+    await page.locator('[data-ai-result="passed"]').waitFor();
+    assert.deepEqual(await page.locator('[data-ai-ask="output"] [data-ai-ask-item]').evaluateAll((els) => els.map((e) => e.dataset.aiAskItem)), ['가짜별', '가짜솔']);
+    await page.getByRole('button', { name: '이 문장 쓰기' }).click();
+    assert.equal(await stepNow(page), 'make', '답 전에 문장을 씀');
+    await askItem(page, 'output', '가짜솔').getByRole('button', { name: '이름입니다', exact: true }).click();
+    await page.locator('[data-ai-result="rejected"]').waitFor();
+    assert.ok(Number(await page.locator('[data-ai-hits]').getAttribute('data-ai-hits')) >= 1);
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.action), 'ask-yes', '남은 물음으로 초점');
+    await checkScreen(page, '이름 물음 AI 문장 360', 360);
+    await shot(page, 'ai-ask-out-360.png');
+    await askItem(page, 'output', '가짜솔').getByRole('button', { name: '답 바꾸기' }).click();
+    await page.locator('[data-ai-result="passed"]').waitFor();
+    for (const key of ['가짜솔', '가짜별']) await askItem(page, 'output', key).getByRole('button', { name: '이름이 아닙니다' }).click();
+    assert.equal(await page.locator('[data-ai-ask="output"] [data-ai-ask-left]').getAttribute('data-ai-ask-left'), '0');
+    await page.getByRole('button', { name: '이 문장 쓰기' }).click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+  });
+
+  // PR #89 5차: 답 전에 누르면 보이는 한 줄 + 첫 물음으로 초점(단추는 잠그지 않음), 메모를 고치면 물음을 바로 다시 본다(지운 낱말의 물음은 사라짐)
+  for (const width of [360, 1280]) {
+    await scenario(`이름 물음 · 5차 ${width}px: 답 전 [만들기] → "먼저 답해 주세요" 한 줄 · 초점, 메모에서 낱말을 지우면 물음이 사라지고 바로 보낼 수 있다`, async () => {
+      const page = await newPage(width, { height: HEIGHT });
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => PASSED(1, 2) } });
+      await toMake(page, base);
+      await page.getByLabel('더 전할 말(선택)').fill('담임 엄사온이 수업을 안내합니다.');
+      await makeBtn(page).click();
+      await page.locator('[data-ai-ask="input"]').waitFor();
+      await makeBtn(page).click();
+      const first = page.locator('[data-ai-ask-first]');
+      await first.waitFor();
+      assert.equal(await first.innerText(), '사람 이름인지 먼저 답해 주세요.');
+      assert.equal(await first.getAttribute('role'), 'alert');
+      assert.equal(await makeBtn(page).isDisabled(), false, '단추는 잠그지 않는다');
+      assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-ai-ask-item]')?.dataset.aiAskItem), '엄사온', '첫 물음으로 초점');
+      // 한 줄은 물음 상자 바로 위
+      assert.equal(await page.evaluate(() => document.querySelector('[data-ai-ask-first]')?.nextElementSibling?.matches('[data-ai-ask="input"]')), true);
+      assert.equal(aiCalls(log).length, 0);
+      await checkScreen(page, `답 전 누름 ${width}`, width);
+      await shot(page, `ai-ask-first-${width}.png`);
+      // 메모를 고쳐 의심 낱말을 지우면 물음 · 안내가 바로 사라진다
+      await page.getByLabel('더 전할 말(선택)').fill('사고력 중심 수학 심화 수업입니다.');
+      await page.waitForFunction(() => !document.querySelector('[data-ai-ask="input"]') && !document.querySelector('[data-ai-ask-first]'));
+      await shot(page, `ai-ask-memo-${width}.png`);
+      await makeBtn(page).click();
+      await page.locator('[data-ai-result="passed"]').waitFor();
+      assert.equal(aiCalls(log).length, 1);
+      assert.ok(!('name_answers' in aiCalls(log)[0].body), '지운 낱말의 답을 보냄');
+      // 다른 의심 낱말로 바꾸면 그 낱말만 묻는다(옛 낱말 없음)
+      await page.getByLabel('더 전할 말(선택)').fill('담임 엄사온이 수업을 안내합니다.');
+      await makeBtn(page).click();
+      await page.locator('[data-ai-ask="input"]').waitFor();
+      await page.getByLabel('더 전할 말(선택)').fill('원장 여아미 인사 뒤 담임 엄사온이 안내합니다.');
+      await page.waitForFunction(() => document.querySelectorAll('[data-ai-ask="input"] [data-ai-ask-item]').length === 2);
+      assert.deepEqual(await page.locator('[data-ai-ask="input"] [data-ai-ask-item]').evaluateAll((els) => els.map((e) => e.dataset.aiAskItem)), ['여아미', '엄사온']);
+      await page.getByLabel('더 전할 말(선택)').fill('원장 여아미 인사가 있습니다.');
+      await page.waitForFunction(() => document.querySelectorAll('[data-ai-ask="input"] [data-ai-ask-item]').length === 1);
+      assert.deepEqual(await page.locator('[data-ai-ask="input"] [data-ai-ask-item]').evaluateAll((els) => els.map((e) => e.dataset.aiAskItem)), ['여아미']);
+    });
+
+    await scenario(`이름 물음 · 5차 ${width}px: 불합격 초안에 답하지 않은 AI 문장 의심이 있으면 [직접 고쳐 쓰기]도 멈추고 묻는다(알림 띠는 화면 너비 안)`, async () => {
+      const page = await newPage(width, { height: HEIGHT });
+      const warn = { rule: 'person_name_suspect', field: 'body', sentence: '원장 가짜솔 인사가 있습니다.', match: '가짜솔', why: '사람 이름일 수 있는 꼴입니다.', level: 'warn' };
+      await mock(page, ref, {
+        admin: MANAGER,
+        tables: { posts: [], post_sources: [] },
+        keepInserts: true,
+        functions: { 'ai-write': () => ({ ...REJECTED(1, 0), draft: { title: '가짜 여름 특강 안내', summary: '가짜 요약입니다.', body: `${REJ_BODY}\n\n원장 가짜솔 인사가 있습니다.` }, warns: [warn] }) },
+      });
+      await toMake(page, base);
+      await makeBtn(page).click();
+      await page.locator('[data-ai-result="rejected"]').waitFor();
+      await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+      assert.equal(await stepNow(page), 'make', '답 전에 초안을 넣음');
+      const toast = page.locator('.adm-toast');
+      await toast.waitFor();
+      assert.match(await toast.innerText(), /사람 이름인지 먼저 답해 주세요/);
+      const box = await toast.boundingBox();
+      assert.ok(box && box.x >= 0 && box.x + box.width <= width, `알림 띠가 화면 밖 ${JSON.stringify(box)}`);
+      assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-ai-ask="output"]') !== null), true, 'AI 문장 물음으로 초점');
+      await checkScreen(page, `AI 문장 쪽 ${width}`, width);
+      await shot(page, `ai-ask-out-fix-${width}.png`);
+      await askItem(page, 'output', '가짜솔').getByRole('button', { name: '이름이 아닙니다' }).click();
+      await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+    });
+  }
+
+  await scenario('이름 물음 · 서버 확인 필요 360px: 화면이 못 찾은 의심을 서버가 찾으면(reason confirm) 횟수를 쓰지 않고 묻는다 → 답해 다시 보냄', async () => {
+    const page = await newPage(360, { height: HEIGHT });
+    let n = 0;
+    const log = await mock(page, ref, {
+      admin: MANAGER,
+      tables: { posts: [], post_sources: [] },
+      keepInserts: true,
+      functions: {
+        'ai-write': () =>
+          ++n === 1
+            ? { ok: false, reason: 'confirm', code: 'name_confirm', message: '[가짜] 확인', run_id: null, tries_left: null, masked: 0, suspects: [{ text: '가짜솔', field: 'memo', index: 0, end: 3, why: '서버 판단' }] }
+            : PASSED(1, 2),
+      },
+    });
+    await toMake(page, base);
+    await page.getByLabel('더 전할 말(선택)').fill('가짜솔 메모입니다');
+    await makeBtn(page).click();
+    await askItem(page, 'input', '가짜솔').waitFor();
+    assert.equal(await page.locator('[data-ai-tries]').getAttribute('data-ai-tries'), '3', '확인 필요는 횟수를 쓰지 않음');
+    assert.equal(await page.locator('[data-ai-result]').count(), 0);
+    await askItem(page, 'input', '가짜솔').getByRole('button', { name: '이름입니다 · 가리고 보냅니다' }).click();
+    await makeBtn(page).click();
+    await page.locator('[data-ai-result="passed"]').waitFor();
+    const sent = aiCalls(log)[1].body;
+    assert.ok(!sent.memo.includes('가짜솔'), sent.memo);
+    assert.deepEqual(sent.name_answers, { names: ['가짜솔'], not_names: [] });
+  });
+
   await scenario('걸린 초안 남음 360px: 걸린 문장에 보이지 않는 글자 1자(U+034F · U+3164 · U+FE0F · U+2800)를 끼워도 확인 요청 막음', async () => {
     const page = await newPage(360, { height: HEIGHT });
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => REJECTED(1, 2) } });
@@ -693,10 +905,10 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const { chromium } = await import('playwright');
   const { startPreview, supabaseRef } = await import('./mock.mjs');
-  const PORT = Number(process.env.AI_MOCK_PORT ?? 4407);
-  const BASE = `http://127.0.0.1:${PORT}`;
+  // 포트: AI_MOCK_PORT 를 주면 그 포트(차 있으면 멈춤), 없으면 빈 포트를 고른다(고정 포트 4407 이 다른 작업공간의 서버와 겹쳐 남의 서버를 시험하던 일 — PR #89 2차)
   const ref = await supabaseRef();
-  const server = await startPreview(PORT);
+  const server = await startPreview(Number(process.env.AI_MOCK_PORT ?? 0));
+  const BASE = server.base;
   // 직원 PC 꼴(한국어 날짜·시간 칸)로 찍는다
   const browser = await chromium.launch({ args: ['--lang=ko-KR'] });
   const results = [];

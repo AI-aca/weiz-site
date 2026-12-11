@@ -7,8 +7,17 @@
  * 함수는 글(posts)을 저장하지 않는다. 문장만 돌려준다(계획서 1-B 정함). 저장은 화면이 부른 사람 토큰으로 한다.
  *
  * 응답(HTTP 200, W4 약속 — 로그인 실패만 401)
- *   성공   { ok: true, run_id, title, summary, body, checks: { passed: true, hits: [] }, tries_left, masked, mode }
- *   불합격 { ok: false, reason: 'rejected', run_id, draft: { title, summary, body }, hits, tries_left, masked, mode }
+ *   성공   { ok: true, run_id, title, summary, body, checks: { passed: true, hits }, tries_left, masked, mode, suspects }
+ *   불합격 { ok: false, reason: 'rejected', run_id, draft: { title, summary, body }, hits, warns, tries_left, masked, mode, suspects }
+ *     불합격 hits 는 막는 걸림(level 'block')만, warns 는 의심(level 'warn', person_name_suspect = 사람 이름일 수 있음 — 막지 않음, PR #89 3차 새 문제 1).
+ *     성공 응답 checks.hits 에는 의심만 담긴다(막는 걸림이 있으면 성공이 아니다).
+ *     기록(ai_runs)에 의심 칸을 새로 만들지 않는다. 검사 기록(p_checks)의 warn 걸림은 규칙 · 칸만 남긴다(문장 · 글자 없이).
+ *   확인 필요 { ok: false, reason: 'confirm', code: 'name_confirm', message, run_id: null, tries_left: null, masked, suspects }
+ *     입력(메모 · 한 줄 설명 · 다루는 내용 · 고칠 점)에 답 없는 사람 이름 의심이 남으면 기록 시작 · AI 부르기 전에 멈춘다(PR #89 4차 — docs/07 "이름 검사 방침").
+ *     suspects = [{ text, index, end, why, field, item? }] — 화면이 이 낱말을 사람에게 묻고 name_answers 를 붙여 다시 보낸다. 횟수를 쓰지 않는다.
+ *     "이름입니다" 답(name_answers.names)은 확실 이름과 같게 가리고 출력 검사(knownNames)에 넣는다 — AI 에 보내는 글 · memo_masked ·
+ *     input_masked · output_masked · p_checks 어디에도 그 글자를 남기지 않는다. "이름이 아닙니다" 답도 낱말은 남기지 않는다(input_masked.name_answers 에 건수만).
+ *     성공 · 불합격 응답의 suspects 는 늘 빈 목록이다(답 없는 의심이 있으면 여기까지 오지 않는다 — 옛 화면과 모양을 맞춤).
  *   실패   { ok: false, reason, code, message, run_id, tries_left, masked }
  * tries_left = 그 글에 남은 [다시 만들기] 횟수. 저장 전 글(post_id null)은 DB 가 세지 않아 null.
  */
@@ -100,13 +109,19 @@ const fail = (
 
 const joinBody = (d: AiDraftParts) => d.paragraphs.map((p) => p.trim()).filter(Boolean).join('\n\n');
 
+/** 기록에서 가릴 이름: 확실 이름(names)과 "이름입니다" 답(asked) */
+interface LogNames {
+  names: string[];
+  asked: string[];
+}
+
 /** 기록용: 글을 가리고 길이를 줄인다(ai_runs JSON 칸 20,000바이트 제약 안에서) */
-function forLog(s: string, max: number, names: string[]): string {
-  const t = maskInput(s, { names }).text;
+function forLog(s: string, max: number, n: LogNames): string {
+  const t = maskInput(s, { names: n.names, asked: n.asked }).text;
   return [...t].length > max ? `${[...t].slice(0, max).join('')}…` : t;
 }
 
-function logOutput(d: AiDraftParts, names: string[]) {
+function logOutput(d: AiDraftParts, names: LogNames) {
   return {
     title: forLog(d.title, 200, names),
     summary: forLog(d.summary, 400, names),
@@ -114,13 +129,13 @@ function logOutput(d: AiDraftParts, names: string[]) {
   };
 }
 
-function logChecks(c: AiCheckResult, names: string[]) {
-  const hits = c.hits.slice(0, 40).map((h: AiHit) => ({
-    rule: h.rule,
-    field: h.field,
-    sentence: forLog(h.sentence, 120, names),
-    match: forLog(h.match, 40, names),
-  }));
+function logChecks(c: AiCheckResult, names: LogNames) {
+  // 의심(warn)은 가리지 않은 이름일 수 있어 규칙 · 칸만 남긴다
+  const hits = c.hits.slice(0, 40).map((h: AiHit) =>
+    h.level === 'warn'
+      ? { rule: h.rule, field: h.field, level: h.level }
+      : { rule: h.rule, field: h.field, sentence: forLog(h.sentence, 120, names), match: forLog(h.match, 40, names) },
+  );
   return { passed: c.passed, hits, hit_count: c.hits.length };
 }
 
@@ -182,6 +197,13 @@ export async function handle(method: string, authHeader: string, readBody: () =>
 
   // 5) 가리기 · 학교 이름
   const m = maskRequest(req, centerName);
+  // 5-1) 답 없는 사람 이름 의심이 남으면 AI 를 부르지 않는다(기록 · 횟수 없음). 화면을 거치지 않은 요청도 여기서 멈춘다
+  if (m.suspects.length) {
+    deps.log('name_confirm');
+    const r = fail('confirm', 'name_confirm', { masked: m.masked });
+    return { ...r, body: { ...r.body, suspects: m.suspects } };
+  }
+  const logNames: LogNames = { names: m.names, asked: m.asked };
   let schools: string[] = [];
   try {
     schools = await deps.schoolNames();
@@ -202,7 +224,8 @@ export async function handle(method: string, authHeader: string, readBody: () =>
       p_thinking_level: config.thinkingLevel,
       p_prompt_version: PROMPT_VERSION,
       p_mode: config.mode,
-      p_input_masked: m.data,
+      // 답 낱말은 남기지 않고 건수만(PR #89 4차)
+      p_input_masked: m.asked.length || m.notNames.length ? { ...m.data, name_answers: { names: m.asked.length, not_names: m.notNames.length } } : m.data,
       p_memo_masked: m.memo,
       p_again_reason: m.again,
       p_masked_count: m.masked,
@@ -253,11 +276,11 @@ export async function handle(method: string, authHeader: string, readBody: () =>
 
   // 8) 기계 검사(원칙 1 + 금지 문구 + 개인정보 모양 + 보이지 않는 글자 + 본사 실적 + 길이)
   const draft = { title: result.draft.title, summary: result.draft.summary, body: joinBody(result.draft) };
-  const checks = aiTextCheck(draft, { knownNames: m.names, schoolNames: schools });
+  const checks = aiTextCheck(draft, { knownNames: [...m.names, ...m.asked], notNames: m.notNames, schoolNames: schools });
   await finish({
     p_outcome: checks.passed ? 'passed' : 'rejected',
-    p_output_masked: logOutput(result.draft, m.names),
-    p_checks: logChecks(checks, m.names),
+    p_output_masked: logOutput(result.draft, logNames),
+    p_checks: logChecks(checks, logNames),
     p_error_code: null,
     p_http_status: result.status,
     ...tokens,
@@ -266,11 +289,22 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   if (checks.passed) {
     return {
       status: 200,
-      body: { ok: true, run_id: runId, ...draft, checks, tries_left: triesLeft, masked: m.masked, mode: config.mode },
+      body: { ok: true, run_id: runId, ...draft, checks, tries_left: triesLeft, masked: m.masked, mode: config.mode, suspects: m.suspects },
     };
   }
   return {
     status: 200,
-    body: { ok: false, reason: 'rejected', run_id: runId, draft, hits: checks.hits, tries_left: triesLeft, masked: m.masked, mode: config.mode },
+    body: {
+      ok: false,
+      reason: 'rejected',
+      run_id: runId,
+      draft,
+      hits: checks.hits.filter((h) => h.level === 'block'),
+      warns: checks.hits.filter((h) => h.level === 'warn'),
+      tries_left: triesLeft,
+      masked: m.masked,
+      mode: config.mode,
+      suspects: m.suspects,
+    },
   };
 }
