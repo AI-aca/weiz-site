@@ -188,25 +188,36 @@ const markHub = Boolean(scope.withHub);
     align-items: center;
     min-height: var(--tap);
     padding: 0 16px;
-    border: 1px solid var(--c-line);
+    border: 1px solid var(--c-line-strong);
     border-radius: var(--radius-pill);
+    background: var(--c-surface);
     font-size: 15px;
     white-space: nowrap;
     text-decoration: none;
   }
 
+  /* 확정 톤 시안 G: 고른 종류는 남색 칸 알약 */
   .plist__filter a[aria-current='true'] {
-    border-color: var(--c-ink);
-    background: var(--c-ink);
+    border-color: var(--c-navy-cell);
+    background: var(--c-navy-cell);
     color: var(--c-on-dark);
+    font-weight: 700;
   }
 
   .plist__list {
     list-style: none;
   }
 
+  /* 줄 목록: 흰 둥근 상자 안의 줄 */
   .plist__list--rows:not(:empty) {
-    border-top: 1px solid var(--c-ink);
+    padding: 0 18px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-surface);
+  }
+
+  .plist__list--rows > :global(li:last-child > *) {
+    border-bottom: 0;
   }
 
   .plist__list--cards {
@@ -215,9 +226,10 @@ const markHub = Boolean(scope.withHub);
   }
 
   .plist__status {
-    padding: 24px 0;
-    border-top: 1px solid var(--c-ink);
-    border-bottom: 1px solid var(--c-line);
+    padding: 24px 18px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius);
+    background: var(--c-bg-alt);
     font-size: 15px;
     color: var(--c-body);
   }
@@ -229,9 +241,12 @@ const markHub = Boolean(scope.withHub);
     width: 100%;
     min-height: var(--btn-h);
     margin-top: 24px;
-    border: 1px solid var(--c-ink);
-    background: transparent;
+    border: 1px solid var(--c-line-strong);
+    border-radius: var(--radius-pill);
+    background: var(--c-surface);
+    color: var(--c-ink);
     font-size: 15px;
+    font-weight: 700;
   }
 
   .plist__more:disabled {

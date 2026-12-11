@@ -36,14 +36,15 @@ const { image, lines, label = '수업 소개' } = Astro.props;
 </section>
 
 <style>
+  /* 확정 톤 시안 G: 사진은 둥근 칸(20px)으로 글 줄 폭 안에 둔다(화면 끝까지 닿는 띠 대신) */
   .band {
-    padding-top: 48px;
-    background: var(--c-bg-alt);
+    padding: 48px 0;
+    background: var(--c-bg);
   }
 
   .band__quote p {
     font-family: var(--f-display);
-    font-weight: 600;
+    font-weight: 700;
     font-size: 26px;
     line-height: 1.4;
     letter-spacing: -0.02em;
@@ -56,13 +57,17 @@ const { image, lines, label = '수업 소개' } = Astro.props;
     width: 40px;
     height: 2px;
     margin: 0 auto 20px;
-    background: var(--c-accent);
+    border-radius: var(--radius-pill);
+    background: var(--c-gold);
   }
 
   .band__img {
+    width: calc(100% - var(--gutter) * 2);
+    max-width: calc(var(--container) - var(--gutter) * 2);
     height: 220px;
-    margin-top: 8px;
+    margin: 24px auto 0;
     overflow: hidden;
+    border-radius: var(--radius-img);
     /* 시안 V2: 네이비 정물을 밝은 바탕으로 흐리면 경계가 회색으로 탁해져, 흐림 없이 또렷한 띠로 둔다. */
   }
 
@@ -82,7 +87,7 @@ const { image, lines, label = '수업 소개' } = Astro.props;
 
   @media (min-width: 1024px) {
     .band {
-      padding-top: 96px;
+      padding: var(--section-y) 0;
     }
 
     .band__quote p {
