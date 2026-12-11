@@ -5,6 +5,8 @@
 확인 흐름 1단계: `supabase/review-flow.sql` (schema.sql 13절과 같은 내용, 운영 DB 적용됨 2026-12-06) · 시험 `supabase/tests/review-flow-test.sql`
 합격 실적 학생별 줄(9단계, **운영 DB 2026-12-08 적용**): `supabase/result-entries.sql` · 시험 `supabase/tests/result-entries-test.sql` (아래 "합격 실적 학생별 줄" 절)
 AI 글쓰기 기록 · 상한(7단계, **운영 DB 2026-12-08 적용**): `supabase/ai-write.sql` · 시험 `supabase/tests/ai-write-test.sql` (아래 "AI 글쓰기 기록 · 상한" 절). 서버 함수 `supabase/functions/ai-write`(**2026-12-09 가짜 응답 방식으로 올림**, 아래 "AI 글쓰기 서버 함수 ai-write" 절)
+입시정보 틀 허용(묶음 IA, **운영 DB 적용 완료 — 2026-12-09 적용, 2026-12-12 --read-only 재확인**): `supabase/admission-info.sql` · 시험 `supabase/tests/admission-info-test.sql` (아래 "글 틀 · 틀 자료")
+AI 사용 목적 나누기(묶음 AE, **운영 DB 적용 완료 — 2026-12-09 적용, 2026-12-12 --read-only 재확인**): `supabase/ai-extract.sql` · 시험 `supabase/tests/ai-extract-test.sql` (아래 "AI 사용 목적 나누기" 절)
 개발용 샘플: `supabase/seed-sample.sql` (**운영 DB에 넣지 말 것**)
 
 ## 테이블
@@ -86,6 +88,7 @@ AI 글쓰기 기록 · 상한(7단계, **운영 DB 2026-12-08 적용**): `supaba
 
 - 등록부는 `src/lib/post-template.ts` 한 곳: 틀 코드마다 이름 · 영역(공지사항/센터 이야기) · 글 페이지 분류 자리 이름 · 자료 모양(칸 · 형식 · 필수) · 검증 함수.
   틀 코드 목록(`TEMPLATE_CODES`)만 `src/lib/posts.ts` 에 둔다(방문자 조회 `toPost` 가 등록부·그리기 코드를 끌어오지 않게). 코드 · 영역 짝은 DB 제약 `posts_template_type_check` 와 같고 단위 시험이 SQL 을 읽어 대조한다.
+- 입시정보 틀 `admission_info`(묶음 IA, `supabase/admission-info.sql`, **운영 DB 적용 완료 — 2026-12-09 적용, 2026-12-12 --read-only 재확인**): `posts_template_type_check` 에 `(template in ('admission_info') and type = 'admission')` 한 줄만 더한다(다른 제약 · 트리거 · 정책 · 권한 그대로, 입시정보는 지금처럼 `center_id` null · 원장님만). 적용 전 정의가 review-flow.sql 묶음 B 와 글자 그대로 같을 때만 바꾸고, 되돌림은 `admission_info` 글이 0건일 때만. 시험 `supabase/tests/admission-info-test.sql`(65건: 통합 입시정보 + admission_info 성공 · 센터 이야기 / 공지 + admission_info 거절 · 입시정보 + 다른 틀 거절 · 만든 뒤 틀 바꾸기 / 떼기 / 붙이기 거절 · posts_guard 작성자 · 확인 기록 · 운영실 RLS · 방문자 읽기 · 되돌림 · 다시 적용 — 2026-12-09 적용 전 운영 DB에서 65건 일치 · rollback, 2026-12-12 적용 완료 운영 DB에서 001 적용 전 체크 1건 제외 64건 일치 · rollback, 전후 `--read-only` 20항목 변경 0건). schema.sql 의 같은 제약과 단위 시험(`src/lib/__tests__/posts.test.ts` — 지금은 review-flow.sql 만 읽음) 동기화는 별도 작업으로 맞춘다.
 
 | 틀 | 영역 | 자료 모양 | 화면 |
 |---|---|---|---|
@@ -428,6 +431,16 @@ await admin.rpc('ai_run_finish', { p_run_id, p_outcome: 'passed', p_output_maske
 ### 시험(`supabase/tests/ai-write-test.sql`, 128건)
 
 꺼짐 · 숫자 없음(`ai_off`), 상한 표 제약(숫자 없이 켜기 · 음수 · 0번 · 둘째 줄 · 지우기 · TRUNCATE), 상한 네 가지(글 · 사람 · 센터 · 전체, 어제 줄은 세지 않음, 걸리면 줄 안 생김, 원장님이 늘린 뒤 다시), 계정 불일치(다른 센터 · 역할 거짓 · 없는 계정 · 운영실 센터 없음), 잠금, 기록 마침(한 번만 · 결과 값 · 없는 번호 · 범위 밖 값), 지우지 않음(소유자 · service_role 지우기 · TRUNCATE · 마친 줄 고치기 · 결과 칸 밖 고치기 · 결과로 바로 넣기), 역할별(방문자 · 송도 운영실 · 청라 운영실 · 원장님) 읽기 · 넣기 · 고치기 · 지우기 · 함수 실행, 권한 목록, 오류 문구에 기록 내용이 새는지. 시험 상한 숫자(사람 3 · 센터 4 · 전체 5 · 글 2)는 시험용 값이고 거래 안에서만 넣었다. 시험 자료는 모두 지어낸 `[가짜]` 값.
+
+### AI 사용 목적 나누기(묶음 AE) — **운영 DB 적용 완료(2026-12-09 적용, 2026-12-12 --read-only 재확인)**
+
+`supabase/ai-extract.sql`. 자료 읽기(메모 · 파일 → 칸)와 이미지를 문장 만들기와 따로 센다(계획서 2026-12-09 "운영실 입력을 쉽게" 1-4 · 1-8, 질문 Q2).
+
+- `ai_runs.purpose text not null default 'write'` — `write` 문장 만들기 · `extract` 자료 읽기 · `image` 이미지(제약 `ai_runs_purpose_chk`). 칸을 더할 때 줄을 고치지 않는다(상수 기본값). 지금 있는 줄은 모두 `write` 로 읽힌다. 목적은 마칠 때 · 마친 뒤 바꿀 수 없다(`ai_runs_keep` 그대로 — 결과 칸이 아님).
+- `ai_limits` 에 목적별 하루 숫자 6칸: `extract_user_day` · `extract_center_day` · `extract_total_day` · `image_user_day` · `image_center_day` · `image_total_day`(0 이상, 처음 null = 그 목적은 꺼짐, 고치기는 원장님만 — 칸 권한 + RLS). `write` 는 지금 칸(`per_user_day` · `per_center_day` · `total_day`) 그대로. `enabled` 는 모든 목적의 비상 스위치.
+- `ai_run_begin(…, p_masked_count int default 0, p_purpose text default 'write')` — 옛 13개 인자 함수는 지우고 14개 인자 함수 하나만 둔다(지금 서버 함수 ai-write 는 `p_purpose` 를 보내지 않아 그대로 `write`). 글 1건당 횟수는 `write` 줄만 세고 `tries_left` 도 `write` 만(다른 목적은 null). 사람별 · 센터별 · 전체 하루는 그 목적의 줄만 그 목적의 숫자로 센다. 오류 이름은 같고(`ai_off` · `ai_limit_*`), DETAIL 앞에 목적 이름(`자료 읽기 · ` · `이미지 · `, `write` 는 지금 문구). 목적 값이 틀리면 22023 `ai_bad_purpose`.
+- 되돌림(파일 끝 주석)은 칸 · 제약 · 함수만 돌린다. **줄은 지우지 않는다.** `purpose` 가 `write` 가 아닌 기록이 한 건이라도 있으면 되돌리지 않는다(칸을 지우면 그 기록의 목적이 사라지고 문장 만들기 횟수로 세어지므로). 목적별 숫자 6칸의 값은 칸과 함께 사라진다(줄은 남음).
+- 시험 `supabase/tests/ai-extract-test.sql`(71건): 기존 줄 그대로 · write 로 읽힘, 글 1건당은 write 만, 목적별 사람 · 센터 · 전체 하루(기존 write 줄이 자료 읽기 상한에 안 들어감, 자료 읽기 줄이 write 상한에 안 들어감), 숫자 없음 · 꺼짐, p_purpose 없이 부르기(지금 ai-write 모양), 목적 칸 바꾸기 · 지우기 거절, 원장님 · 운영실 · 방문자 권한, 되돌림(write 아닌 기록이 있으면 거절) · 다시 적용 · 어긋난 상태에서 멈춤. 2026-12-09 ai-write.sql 7A~7C 를 그대로 적용한 흉내 DB(함수 7개 · 제약 md5 가 운영 DB 와 같음) 및 적용 전 운영 DB에서 71건 일치 · rollback 후 적용 완료. 2026-12-12 적용 완료 운영 DB에서 001 적용 전 체크 1건 제외 70건 일치 · rollback, 실행 전후 `--read-only` 20항목(ai_runs 42줄 · 내용 md5 · 번호 생성기 · ai_limits 값 · 함수 md5 포함) 변경 0건. 시험 기록이 쓴 `ai_runs_id_seq` 번호는 rollback 으로 돌아가지 않아 시험 끝에서 시작 값으로 setval 한다.
 
 ## AI 글쓰기 서버 함수 ai-write — 글 자동화 7단계 W3 · **2026-12-09 가짜 응답 방식으로 올림**
 
