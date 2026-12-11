@@ -18,13 +18,14 @@ import {
   pendingFrom,
   pendingOf,
   planClassFill,
+  COPY_CLEARED_KEYS,
   remapClassMarks,
   planEventFill,
   setClassValue,
   type FillMark,
   type MarkKey,
 } from '../editor/memo-fill.ts';
-import { copiedText, emptyClass } from '../editor/classes.ts';
+import { copiedText, copyClass, emptyClass } from '../editor/classes.ts';
 import { FREQUENT_TEMPLATES, templateCategory, templateGroups } from '../editor/template-pick.ts';
 import { EMPTY_EVENT_FORM } from '../post-event-input.ts';
 import { MAX_CLASSES, validateClassOpen } from '../../post-template.ts';
@@ -263,4 +264,36 @@ test('반 순서가 바뀌면 표시가 그 반을 따라간다 — 옮기기 ·
   assert.equal(copied.get('2.start_time')?.value, '18:00');
   // 빈 반 하나를 지난 글 반으로 바꿔 넣기: 반 칸 표시 모두 버림
   assert.deepEqual([...remapClassMarks(marks, []).keys()], ['ev.at']);
+});
+
+test('반 복사: 복사본은 가져간 값의 표시를 같은 상태로 따로 가져간다 — 노란 칸은 노란 칸 그대로, 비운 개강일은 표시 없음(재채점 103 작음)', () => {
+  const guess = (v: string) => ({ state: 'guess' as const, value: v, quote: '', guess: ['pm' as const] });
+  const marks = new Map<string, { state: 'guess' | 'filled'; value: string; quote: string; guess: ('pm' | 'year')[] }>([
+    ['0.start_time', guess('17:00')],
+    ['0.end_time', guess('19:00')],
+    ['0.start_date', { state: 'guess', value: '2027-03-02', quote: '', guess: ['year'] }],
+    ['0.name', { state: 'filled', value: '중1 심화수학', quote: '', guess: [] }],
+  ]);
+  // 반 1 복사(복사본은 반 2): order = [0, null], copies = [null, 0]
+  const copied = remapClassMarks(marks, [0, null], [null, 0]);
+  assert.equal(copied.get('1.start_time')?.state, 'guess', '복사본 짐작 값의 노란 칸이 사라졌습니다');
+  assert.equal(copied.get('1.end_time')?.state, 'guess');
+  assert.equal(copied.get('1.name')?.state, 'filled', '확인한 칸은 확인한 채로');
+  assert.equal(copied.has('1.start_date'), false, '비운 개강일에 표시');
+  assert.equal(copied.get('0.start_date')?.state, 'guess', '원래 반 표시는 그대로');
+  // 따로 가진다: 복사본에서 [맞음]을 눌러도 원래 반은 노란 칸 그대로
+  copied.get('1.start_time')!.state = 'filled';
+  assert.equal(copied.get('0.start_time')?.state, 'guess');
+  // 원래 반 빼기: order = [1] → 복사본 표시가 반 1로, 짐작 값은 여전히 노란 칸(확인 없이 넘어가는 길 없음)
+  const dropped = remapClassMarks(copied, [1]);
+  assert.equal(dropped.get('0.end_time')?.state, 'guess');
+  assert.equal(dropped.has('0.start_date'), false);
+  // 복사본이 아닌 새 반(copies 없음)은 표시 없음 · 옮긴 반(order 가 null 아님)에는 copies 를 쓰지 않는다
+  assert.equal([...remapClassMarks(marks, [0, null]).keys()].some((k) => k.startsWith('1.')), false);
+  assert.equal(remapClassMarks(marks, [1, 0], [0, 1]).size, marks.size);
+  // 복사 때 비우는 칸 목록은 copyClass 와 같다
+  const src = { name: 'A', subject: '수학', grade: '중1', days: ['화'], start_time: '17:00', end_time: '19:00', start_date: '2027-03-02', desc: 'd' };
+  const cp = copyClass(src);
+  const cleared = (Object.keys(src) as (keyof typeof src)[]).filter((k) => k !== 'desc' && JSON.stringify(cp[k]) !== JSON.stringify(src[k]));
+  assert.deepEqual(cleared, [...COPY_CLEARED_KEYS]);
 });

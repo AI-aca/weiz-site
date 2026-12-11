@@ -155,13 +155,16 @@ export async function writeWcScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-class-row="2"] [data-class-up]').click();
       await page.locator('[data-class-row="2"] [data-class-drop]').click();
       assert.equal(await page.locator('[data-class-row="1"] [data-memo-key="0.start_time"]').count(), 1);
-      // 복사본(같은 값)에는 표시 없음 → 원래 반을 빼면 복사본에 "메모: …"가 옮겨 붙지 않는다
+      // 확인한 반을 복사: 복사본은 가져간 값의 표시를 확인한 채로 가져간다(노란 칸 없음), 비운 개강일은 표시 없음
       await row1(page).locator('[data-class-copy]').click();
-      assert.equal(await page.locator('[data-class-row="2"] [data-memo-mark]').count(), 0, '복사본에 메모 표시가 붙었습니다');
+      assert.equal(await page.locator('[data-class-row="2"] [data-memo-mark="guess"]').count(), 0, '확인한 칸이 복사본에서 다시 노란 칸');
+      assert.equal(await page.locator('[data-class-row="2"] [data-memo-key="1.start_time"]').textContent(), '메모: "5시~7시"');
+      assert.equal(await page.locator('[data-class-row="2"] [data-memo-key="1.start_date"]').count(), 0, '비운 개강일에 표시');
       await row1(page).locator('[data-class-drop]').click();
       assert.equal(await page.locator('[data-class-row]').count(), 1);
       assert.equal(await row1(page).locator('[data-class-field="name"]').inputValue(), '중1 심화수학');
-      assert.equal(await page.locator('[data-class-panel] [data-memo-mark]').count(), 0, '뺀 반의 표시가 옆 반에 붙었습니다');
+      assert.equal(await guessCount(page), 0);
+      assert.equal(await row1(page).locator('[data-memo-key="0.start_date"]').count(), 0, '뺀 반의 개강일 표시가 복사본에 붙었습니다');
 
       // [채우기 되돌리기]: 채우기 직전(빈 반)으로 한 번에
       await page.locator('[data-memo-undo]').click();
@@ -192,7 +195,19 @@ export async function writeWcScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await page.locator('[data-field="fill_memo"]').inputValue(), '', '메모는 새로 고침 뒤 남지 않는다');
       await page.getByRole('button', { name: '다음', exact: true }).click();
       assert.match(await errorNow(page), /노란 칸 3곳/);
-      for (const k of ['0.start_date', '0.start_time', '0.end_time']) await page.locator(`[data-memo-ok="${k}"]`).click();
+      // 확인 안 한 노란 칸이 있는 반을 복사 → 원래 반 빼기: 복사본의 짐작 값(시작 · 끝 시간)은 노란 칸 그대로라 [다음]이 막힌다
+      // (재채점 103 작음 — 짐작 값이 확인 없이 넘어가는 길이 없어야 한다). 개강일은 복사 때 비우므로 표시 없음.
+      await row1(page).locator('[data-class-copy]').click();
+      assert.deepEqual(await page.locator('[data-class-row="2"] [data-memo-mark="guess"]').evaluateAll((els) => els.map((e) => e.dataset.memoKey).sort()), ['1.end_time', '1.start_time']);
+      await row1(page).locator('[data-class-drop]').click();
+      assert.equal(await page.locator('[data-class-row]').count(), 1);
+      assert.equal(await guessCount(page), 2, '복사본에 노란 칸이 없습니다');
+      await page.getByLabel('제목').fill('[가짜] 메모 채우기 시험');
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      assert.match(await errorNow(page), /노란 칸 2곳/);
+      assert.equal(await page.locator('[data-write-step="info"]').count(), 1, '노란 칸이 남았는데 다음 걸음으로 갔습니다');
+      // 복사본 노란 칸 [맞음]은 복사본만 확인한다(원래 반과 표시를 나눠 가짐)
+      for (const k of ['0.start_time', '0.end_time']) await page.locator(`[data-memo-ok="${k}"]`).click();
       await page.getByLabel('제목').fill('[가짜] 메모 채우기 시험');
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-step="make"]').waitFor();
