@@ -85,6 +85,9 @@ async function shot(page, name) {
   await page.evaluate(() => document.querySelector('[data-post-actions]')?.style.removeProperty('position'));
 }
 
+/** 본문 칸 아래 도움말(본문 칸 id + "-help") */
+const bodyHelp = (page) => page.locator('[data-write-step] [data-field="body"]').first().evaluate((el) => document.getElementById(`${el.id}-help`)?.textContent ?? '');
+
 /** 누름 세기(계획서 Rw7Kp3Nx9Bq2Lt5 0-3 환산: 버튼 · 단추 1, 날짜 · 시간 3, 글자 칸 1 + 자판) */
 function counter() {
   const c = { buttons: 0, choices: 0, dates: 0, times: 0, texts: 0, chars: 0 };
@@ -165,6 +168,8 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
             assert.equal(await page.locator('[data-photos]').count(), 0, '사진 칸이 있습니다');
             assert.match(await page.locator('[data-photo-wait]').textContent(), /사진은 얼굴 가리기 도구가 준비되면 올릴 수 있습니다\./);
             assert.equal(await page.locator('[data-write-step="info"] [data-format="photo"]').count(), 0, '서식 줄에 [사진]');
+            // [사진] 버튼이 없으면 본문 도움말에도 사진 · [이미지 1] 이야기가 없다(재작업 #94 1)
+            assert.doesNotMatch(await bodyHelp(page), /사진|\[이미지/, '2단계 본문 도움말');
           }
           // 처음 연 화면에는 고치는 법이 보이지 않는다(빈 칸을 빨간 글자로 늘어놓지 않음)
           assert.equal(await page.locator('[data-fact-error]:not([hidden])').count(), 0, '처음부터 걸린 곳 표시');
@@ -182,6 +187,10 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
             await err.waitFor({ state: 'visible' });
             assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-fact-input')), f.need.key, '걸린 칸에 커서');
             assert.match(await err.textContent(), /한 줄 써 주세요/);
+            // 고치는 법은 칸 아래 한 번만 — 아래 줄은 짧은 줄, 칸은 칸 아래 글을 읽게 이어 둔다(재작업 #94 3)
+            assert.equal(await page.locator('[data-post-error]').textContent(), '위에 고칠 칸이 1곳 있습니다. 칸 아래 안내대로 고쳐 주세요.');
+            const errId = await err.getAttribute('id');
+            assert.ok((await page.locator(`[data-fact-input="${f.need.key}"]`).getAttribute('aria-describedby')).split(' ').includes(errId), '칸 ↔ 칸 아래 글');
             assert.equal(await page.locator(`[data-fact-input="${f.need.key}"]`).getAttribute('aria-invalid'), 'true');
             assert.equal(await stepNow(page), 'info');
             if (way === 'min') await shot(page, `${pre}-2b-info-error-${width}.png`);
@@ -197,6 +206,14 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
               const err = page.locator('[data-fact-error="end_time"]');
               await err.waitFor({ state: 'visible' });
               assert.equal(await err.textContent(), '끝나는 시간은 시작 시간보다 늦어야 합니다. 다시 골라 주세요.');
+              // 두 칸 줄의 글은 반쪽 칸이 아니라 줄 전체 폭(재작업 #94 4)
+              const pairW = await page.locator('[data-fact-pair="start_time"]').evaluate((e) => e.getBoundingClientRect().width);
+              const errBox = await err.evaluate((e) => ({ w: e.getBoundingClientRect().width, lines: (() => {
+                const cs = getComputedStyle(e);
+                return Math.round((e.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight));
+              })() }));
+              assert.ok(errBox.w >= pairW - 1, `끝나는 시간 글 폭 ${errBox.w} < 줄 폭 ${pairW}`);
+              assert.ok(errBox.lines <= 2, `끝나는 시간 글 ${errBox.lines}줄`);
               if (width === 360) await shot(page, `${pre}-3a-info-time-error-${width}.png`);
             }
             await fillFact(page, t, key, value);
@@ -258,6 +275,29 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
           if (f.code !== 'general_notice') assert.equal(await frame.locator('.post-cta-box').count(), 1, '예약 상자');
           await page.waitForTimeout(300);
           await shot(page, `${pre}-4-preview-${width}.png`);
+          if (f.code !== 'general_notice') {
+            assert.doesNotMatch(await bodyHelp(page), /사진|\[이미지/, '3단계 본문 도움말');
+            assert.doesNotMatch(await page.locator('.adm-review__side').innerText(), /사진/, '3단계 문장 고치기 안내');
+          }
+          if (width === 360 && way === 'full') {
+            // 360 미리보기 안을 요점 상자까지 내려 찍는다 — 상자가 미리보기 폭 안에 그려졌는지(재작업 #94 6)
+            // 바깥 화면은 미리보기 틀 맨 위로, 틀 안은 요점 상자가 머리 줄 바로 아래 오게
+            await page.locator('[data-preview-frame]').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+            await box.evaluate((e) => {
+              const head = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+              window.scrollBy(0, e.getBoundingClientRect().top - Math.max(0, head) - 8);
+            });
+            const at = await box.evaluate((e) => {
+              const r = e.getBoundingClientRect();
+              return { top: r.top, bottom: r.bottom, w: r.width, h: r.height, vw: document.documentElement.clientWidth, vh: innerHeight };
+            });
+            assert.ok(at.w > 0 && at.h > 0, '요점 상자 크기 0');
+            assert.ok(at.w <= at.vw, `요점 상자 폭 ${at.w} > 미리보기 폭 ${at.vw}`);
+            assert.ok(at.top >= 0 && at.top < at.vh, `요점 상자가 미리보기 화면 밖(top ${at.top})`);
+            await page.evaluate(() => document.querySelector('[data-post-actions]')?.style.setProperty('visibility', 'hidden'));
+            await page.screenshot({ path: path.join(OUT, `${pre}-4b-preview-facts-360.png`) });
+            await page.evaluate(() => document.querySelector('[data-post-actions]')?.style.removeProperty('visibility'));
+          }
 
           // 확인 요청
           await t.click(page.getByRole('button', { name: '다음', exact: true }));
@@ -275,6 +315,9 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
           assert.deepEqual(post.template_data, factsSaveData(f.code, input), '저장 요청의 template_data = factsSaveData(넣은 값)');
           if (way === 'min' && f.code === 'general_notice') assert.equal(post.template_data, null);
           await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+          // 완료 화면에는 떠 있는 알림을 띄우지 않고(상태 줄을 가렸다) 화면 읽기 도구에만 알린다(재작업 #94 8)
+          assert.equal(await page.locator('[data-admin-toast]:visible').count(), 0, '완료 화면에 떠 있는 알림');
+          assert.equal(await page.locator('[data-step-announce]').textContent(), '원장님께 확인을 요청했습니다');
           await shot(page, `${pre}-6-done-${width}.png`);
           if (way === 'min') taps.push({ template: f.code, label: f.label, width, steps: 4, ...t.c, taps: t.taps() });
         });
@@ -293,6 +336,7 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
     await page.getByRole('button', { name: '다음: 주요 정보 넣기' }).click();
     await page.locator('[data-write-step="info"]').waitFor();
     texts.push(...(await page.locator('[data-facts-note], [data-auto-category], [data-photo-wait] .adm-help').allTextContents()));
+    texts.push(await bodyHelp(page)); // 사진 없는 본문 도움말(재작업 #94 1)
     assert.ok(texts.length >= 6);
     const bad = ['haeyo', 'request_ending', 'request_formal', 'exclamation', 'literary', 'address'];
     for (const s of texts) assert.deepEqual(toneCheck({ body: s }).hits.filter((x) => bad.includes(x.rule)), [], `말투: ${s}`);

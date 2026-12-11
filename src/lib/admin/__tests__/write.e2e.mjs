@@ -193,7 +193,8 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
           await page.getByRole('button', { name: '다음', exact: true }).click();
           await page.locator(`[data-fact-error="${t.need.key}"]:not([hidden])`).waitFor();
           assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-fact-input')), t.need.key);
-          assert.match(await page.locator('[data-post-error]').textContent(), new RegExp(`^${t.need.label.replace('?', '\\?')} — `));
+          // 고치는 법은 칸 아래 한 번만, 아래 줄에는 짧은 줄(재작업 #94 3)
+          assert.equal(await page.locator('[data-post-error]').textContent(), '위에 고칠 칸이 1곳 있습니다. 칸 아래 안내대로 고쳐 주세요.');
           await page.getByLabel(t.need.label).fill(t.need.value);
         }
         if (t.code === 'class_open') {
@@ -307,6 +308,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
       // 닫힌 틀은 "준비 중"이 아니라 어디서 쓰는지 한 줄(post-template.ts ADMISSION_CLOSED_TEXT)
       assert.equal(await b.locator('[data-soon]').count(), 0, `${code}: 준비 중 표시`);
       assert.equal(await b.locator('[data-closed]').textContent(), '입시정보는 원장님이 통합으로 씁니다. 센터 이야기 화면에 자동으로 이어집니다.');
+      assert.equal(await b.locator('.adm-tpl__d').count(), 0, '닫힌 틀에 예전 설명(재작업 #94 2)');
       await b.click({ force: true });
       assert.equal(await b.getAttribute('aria-pressed'), 'false');
     }

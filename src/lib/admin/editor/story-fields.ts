@@ -41,6 +41,8 @@ export const STORY_TEXT = {
   boxNote: '넣은 칸만 글 맨 위 상자에 보입니다. 비워 둔 칸은 글에 나오지 않습니다.',
   category: (name: string) => `분류는 "${name}"로 자동으로 정해집니다.`,
   problem: (label: string, fix: string) => `${label} — ${fix}`,
+  /** 칸 아래에 고치는 법이 보일 때 아래 버튼 줄 위 오류 자리에는 이 짧은 한 줄만(같은 문장을 두 번 읽지 않게) */
+  above: (n: number) => `위에 고칠 칸이 ${n}곳 있습니다. 칸 아래 안내대로 고쳐 주세요.`,
 } as const;
 
 /** 필수 칸이 비었을 때 고치는 법 */
@@ -151,6 +153,8 @@ export interface StoryFields {
   filled(): boolean;
   /** 걸린 곳을 모두 칸 아래에 보이고, 첫 걸린 칸(초점 줄 요소)과 문구를 돌려준다. 걸린 곳이 없으면 null */
   reveal(): { el: HTMLElement; message: string } | null;
+  /** 지금 칸 아래에 고치는 법이 보이는 칸 수 */
+  badCount(): number;
 }
 
 export function storyFields(opts: { template: FactsTemplate; initial: unknown; onChange: () => void }): StoryFields {
@@ -219,7 +223,7 @@ export function storyFields(opts: { template: FactsTemplate; initial: unknown; o
   /** 누르는 단추 칸(알림 종류 · 과목): 하나만, 다시 누르면 풀림 */
   function choiceControl(f: TemplateField): HTMLElement {
     const legendId = uid(`fact-${f.key}`);
-    const error = h('p', { class: 'adm-field__error', hidden: true, 'data-fact-error': f.key });
+    const error = h('p', { class: 'adm-field__error', id: `${legendId}-err`, hidden: true, 'data-fact-error': f.key });
     const list = choicesOf(f);
     const unknown = (form[f.key] as string) && !list.includes(form[f.key] as string) ? (form[f.key] as string) : '';
     const buttons = [...list, ...(unknown ? [unknown] : [])].map((v) =>
@@ -230,6 +234,7 @@ export function storyFields(opts: { template: FactsTemplate; initial: unknown; o
           class: 'adm-chip',
           'aria-pressed': String(form[f.key] === v),
           'data-fact-choice': v,
+          'aria-describedby': `${legendId}-err`,
           onclick: () => {
             form[f.key] = form[f.key] === v ? '' : v;
             for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.factChoice === form[f.key]));
@@ -241,7 +246,7 @@ export function storyFields(opts: { template: FactsTemplate; initial: unknown; o
     );
     const wrap = h(
       'fieldset',
-      { class: 'adm-field adm-fact-choice', 'data-fact': f.key, 'aria-describedby': `${legendId}-help` },
+      { class: 'adm-field adm-fact-choice', 'data-fact': f.key, 'aria-describedby': `${legendId}-help ${legendId}-err` },
       h('legend', { id: legendId }, f.label, f.required ? h('span', { class: 'adm-req' }, ' (필수)') : null),
       h('div', { class: 'adm-chips', role: 'group', 'aria-labelledby': legendId }, buttons),
       h('p', { class: 'adm-help', id: `${legendId}-help` }, f.format),
@@ -256,7 +261,7 @@ export function storyFields(opts: { template: FactsTemplate; initial: unknown; o
     const max = f.list?.max ?? 1;
     const legendId = uid(`fact-${f.key}`);
     const rowsEl = h('ol', { class: 'adm-fact-rows', 'data-fact-list': f.key });
-    const error = h('p', { class: 'adm-field__error', hidden: true, 'data-fact-error': f.key });
+    const error = h('p', { class: 'adm-field__error', id: `${legendId}-err`, hidden: true, 'data-fact-error': f.key });
     const add = h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-fact-add': f.key, 'aria-label': `${f.label} — ${STORY_TEXT.add}` }, STORY_TEXT.add);
     const status = h('p', { class: 'adm-help adm-fact-undo', 'aria-live': 'polite', 'data-fact-status': f.key });
     const lines = () => form[f.key] as string[];
@@ -306,6 +311,8 @@ export function storyFields(opts: { template: FactsTemplate; initial: unknown; o
             enterkeyhint: 'next',
             'data-fact-line': String(i + 1),
             'data-focus-key': `${i}-line`,
+            // 줄 아래 고치는 법 · 칸 전체 고치는 법을 이 줄에 초점이 올 때 한 번 읽는다
+            'aria-describedby': `${id}-err ${legendId}-err`,
           });
           input.addEventListener('input', () => {
             const next = [...lines()];
@@ -365,7 +372,7 @@ export function storyFields(opts: { template: FactsTemplate; initial: unknown; o
                 changed(f.key);
               }),
             ),
-            h('p', { class: 'adm-field__error', hidden: true, 'data-fact-row-error': String(i + 1) }),
+            h('p', { class: 'adm-field__error', id: `${id}-err`, hidden: true, 'data-fact-row-error': String(i + 1) }),
           );
         }),
       );
@@ -417,7 +424,8 @@ export function storyFields(opts: { template: FactsTemplate; initial: unknown; o
     }
     const two = lineControl(partner, controlOf(partner) as 'date' | 'time');
     slots.set(partner.key, { wrap: two.wrap, error: two.error, focus: () => two.input });
-    el.append(h('div', { class: 'adm-fact-pair', 'data-fact-pair': f.key }, one.wrap, two.wrap));
+    // 고치는 법은 반쪽 칸 안이 아니라 두 칸 줄 아래 전체 폭으로(360px 반쪽 칸에서 4줄로 꺾이지 않게)
+    el.append(h('div', { class: 'adm-fact-pair', 'data-fact-pair': f.key }, one.wrap, two.wrap, one.error, two.error));
   }
 
   /** 걸린 곳을 칸 아래에(보일 칸만). 줄 문제는 그 줄 아래에. */
@@ -464,6 +472,7 @@ export function storyFields(opts: { template: FactsTemplate; initial: unknown; o
     form: () => Object.fromEntries(Object.entries(form).map(([k, v]) => [k, Array.isArray(v) ? [...v] : v])),
     check,
     filled: () => factsFilled(template, form),
+    badCount: () => el.querySelectorAll('[data-bad="true"]').length,
     reveal() {
       shown = true;
       drawErrors();

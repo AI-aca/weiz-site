@@ -756,8 +756,17 @@ const { title, active, bare = false } = Astro.props;
   .adm-fact-pair {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 12px;
+    gap: 8px 12px;
     align-items: start;
+    margin-bottom: 16px;
+  }
+
+  .adm-fact-pair > .adm-field {
+    margin-bottom: 0;
+  }
+
+  .adm-fact-pair > .adm-field__error {
+    grid-column: 1 / -1;
   }
 
   /* 달력 · 시간 칸은 브라우저가 정한 최소 폭이 있어 좁은 칸에서 넘친다 — 칸 폭에 맞춘다 */

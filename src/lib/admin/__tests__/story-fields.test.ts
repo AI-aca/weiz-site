@@ -19,6 +19,7 @@ import {
 } from '../editor/story-fields.ts';
 import { FACTS_FIELDS, FACTS_TEMPLATES, NOTICE_KINDS, SUBJECTS, factsSaveData, validateFacts, type TemplateField } from '../../post-template.ts';
 import { toneCheck } from '../../tone.ts';
+import { PLACEHOLDER_NOTE } from '../publish-check.ts';
 
 const F = (t: (typeof FACTS_TEMPLATES)[number], key: string): TemplateField => FACTS_FIELDS[t].find((f) => f.key === key)!;
 
@@ -127,6 +128,10 @@ test('고정 글자 말투(docs/19): 합니다체 · 부탁은 "~해 주세요" 
     STORY_TEXT.leave,
     STORY_TEXT.boxNote,
     STORY_TEXT.category('수업 살펴보기'),
+    STORY_TEXT.above(2),
+    PLACEHOLDER_NOTE,
+    F('general_notice', 'start_time').format,
+    F('general_notice', 'end_time').format,
     fixText(F('class_look', 'lesson'), { row: null, field: 'x', message: '비어 있습니다.' }),
     fixText(F('study_note', 'strength'), { row: null, field: 'x', message: '비어 있습니다.' }),
     fixText(F('class_look', 'activities'), { row: 1, field: null, message: '비어 있습니다.' }),

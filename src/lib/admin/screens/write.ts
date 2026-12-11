@@ -825,12 +825,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   }
   /** 검사에 걸리면 그 걸음으로 가서 칸에 초점 */
   function showProblem(p: Problem): void {
-    if (p.step !== step) {
-      go(p.step, p.field);
-      fail(p.message, fieldEl(p.field));
-      return;
-    }
-    fail(p.message, fieldEl(p.field));
+    if (p.step !== step) go(p.step, p.field);
+    const target = fieldEl(p.field);
+    // 요점 상자 칸: 고치는 법은 칸 바로 아래에 있고 초점도 그 칸으로 간다 — 아래 오류 자리에는 같은 문장 대신 짧은 한 줄(story-fields.ts STORY_TEXT.above)
+    const n = p.field === 'facts' && facts ? facts.badCount() : 0;
+    fail(n > 0 ? STORY_TEXT.above(n) : p.message, target);
   }
   function fieldEl(field?: string): HTMLElement | null {
     if (!field) return null;
@@ -887,7 +886,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
                 },
                 h('span', { class: 'adm-tpl__t' }, t.label),
                 t.categoryLabel ? h('span', { class: 'adm-tpl__where' }, t.categoryLabel) : null,
-                h('span', { class: 'adm-tpl__d' }, TEMPLATE_DESC[t.code]),
+                // 닫힌 틀은 쓰는 법 설명 대신 닫힘 안내 한 줄만(아래)
+                templateClosedText(t.code) ? null : h('span', { class: 'adm-tpl__d' }, TEMPLATE_DESC[t.code]),
                 // 닫힌 틀(센터 입시정보)은 "준비 중"이 아니라 어디서 쓰는지를 한 줄로(계획서 1-A (2))
                 ready ? null : templateClosedText(t.code) ? h('span', { class: 'adm-tpl__soon', 'data-closed': '' }, templateClosedText(t.code)) : h('span', { class: 'adm-tpl__soon', 'data-soon': '' }, SOON_TEXT),
               );
@@ -1834,13 +1834,17 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     // 원장님은 상태와 관계없이 쓸 수 있다(공개한 뒤 기록)
     const srcErr = await writeSources();
     afterRequest = true;
-    toast(label === '저장' ? `저장했습니다. ${SAVED_FIX_TEXT}` : DONE_TEXT[action]);
+    const doneText = label === '저장' ? `저장했습니다. ${SAVED_FIX_TEXT}` : DONE_TEXT[action];
     // 확인 대기 화면의 [고쳐서 공개]로 왔으면 그 목록으로 돌아간다(글쓰기 화면과 같게)
     if (action === 'fix-publish' && params.get('from') === 'review') {
+      toast(doneText);
       location.assign('/admin/review/');
       return;
     }
     draw();
+    // 완료 화면 맨 위 상자가 같은 말을 하므로 떠 있는 알림(toast)은 띄우지 않는다 — 360 에서 상태 줄 · 요청한 글 제목을 가렸다(재작업 #94 8).
+    // 화면 읽기 도구에는 걸음 알림 자리(한 번 만든 알림 영역)로 알린다.
+    announcer.textContent = doneText;
     if (srcErr) fail(AI_TEXT.sourcesFailed(srcErr));
   }
 

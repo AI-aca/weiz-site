@@ -58,7 +58,8 @@ async function main() {
   await mkdir(OUT, { recursive: true });
   const big = await photo();
   const server = await startPreview(PORT);
-  const browser = await chromium.launch();
+  // 직원 PC 꼴(한국어 날짜·시간 칸)로 찍는다
+  const browser = await chromium.launch({ args: ['--lang=ko-KR'] });
   const newPage = async (width, { height = 844, init, onDialog, tz } = {}) => {
     const mobile = width < 1024;
     const context = await browser.newContext({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile, locale: 'ko-KR', ...(tz ? { timezoneId: tz } : {}) });
