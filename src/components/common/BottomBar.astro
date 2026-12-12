@@ -81,7 +81,11 @@ const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
   for (const opener of document.querySelectorAll<HTMLButtonElement>('[data-sheet-open]')) {
     const dialog = document.getElementById(opener.dataset.sheetOpen ?? '');
     if (!(dialog instanceof HTMLDialogElement)) continue;
-    opener.addEventListener('click', () => dialog.showModal());
+    // 열면 닫기 단추로 초점을 옮긴다(posts/modal.ts 와 같음) — 마지막 센터 항목에 초점 강조가 쏠리지 않게.
+    opener.addEventListener('click', () => {
+      dialog.showModal();
+      dialog.querySelector<HTMLElement>('[data-sheet-close]')?.focus({ preventScroll: true });
+    });
   }
 
   for (const dialog of document.querySelectorAll<HTMLDialogElement>('dialog.sheet')) {

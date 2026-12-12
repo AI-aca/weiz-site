@@ -88,6 +88,16 @@ test('통합 메인 모바일 하단 바: [센터 전화] · [예약하기] 2칸
   await items.nth(0).click();
   const sheet = page.locator('#bottom-sheet-call');
   await sheet.waitFor({ state: 'visible' });
+  // 열리면 초점은 닫기 단추(감사 개선 권장 4, posts/modal.ts 와 같음) — 센터 항목에 초점 강조가 쏠리지 않게
+  assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-sheet-close')), true, '센터 전화 창 초기 초점이 닫기 단추가 아님');
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('.sheet__list'))), false);
+  await page.screenshot({ path: path.join(SHOTS, 'hub-call-sheet-360.png') });
+  // Esc 로 닫으면 초점은 [센터 전화]로 돌아온다
+  await page.keyboard.press('Escape');
+  await sheet.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-sheet-open')), 'bottom-sheet-call');
+  await items.nth(0).click();
+  await sheet.waitFor({ state: 'visible' });
   assert.equal(await sheet.locator('.sheet__list > li').count(), 5);
   await sheet.locator('[data-sheet-close]').click();
   await sheet.waitFor({ state: 'hidden' });
