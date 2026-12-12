@@ -17,6 +17,9 @@
  *   level 'warn'(사람 이름 의심 person_name_suspect)은 막지 않는다(PR #89 3차 새 문제 1): 걸린 곳 · 기록(savedHits) · 남음 검사(leftoverHits)는
  *   level 'block' 만 세고, 의심은 결과의 warns 로 나눠 보인다. 서버 응답에 level 이 없으면 막는 걸림으로 읽는다(모르면 막음).
  *   확인 필요 { ok: false, reason: 'confirm', code: 'name_confirm', message, suspects } — 답 없는 사람 이름 의심(PR #89 4차). 물은 뒤 name_answers 를 붙여 다시 보낸다.
+ *   말투(docs/19 — ../tone.ts): 서버 · 화면 모두 aiTextCheck 뒤 toneGuard 를 건다. 해요체(haeyo) · 금지 부탁 어미(request_ending) · 과장 낱말(exaggeration)은
+ *   막는 걸림(hits · base)이고, 말투 경고(toneCheck warn)는 결과의 toneWarns 로만 나눠 둔다(서버 응답 tone_warns 와 합침).
+ *   사람 이름 물음(warns · asks · warnsAll)은 rule 'person_name_suspect' 만 다룬다 — 말투 경고가 이름 물음 상자로 가지 않게.
  * - 사람 이름 의심은 보내기 전에 화면에서 묻는다(아래 "사람 이름 물음" — docs/07 "이름 검사 방침"). AI 가 쓴 문장의 의심도 같은 물음으로 답한다(applyAnswers).
  *   실패 { ok: false, reason: 'off'|'key'|'billing'|'limit_ours'|'limit_google'|'timeout'|'blocked'|'input'|'auth'|'error', code, message, run_id|null, tries_left, masked }
  *   tries_left 는 저장 전 글(post_id null)이면 null — 그때 화면은 이 화면에서 센 횟수(AI_TRIES 에서 뺌)를 쓴다.
@@ -24,6 +27,8 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { AI_INPUT_LIMITS, FIELD_LABEL, RULE_LABEL, aiTextCheck, maskInput, personNameCore, type AiDraft, type AiField, type AiRule } from '../ai-guard.ts';
+import { findBanned } from '../content-rules.ts';
+import { TONE_RULE_LABEL, findExaggeration, stripToneHidden, toneCheck, type ToneRule } from '../tone.ts';
 import type { TemplateCode } from '../post-template';
 import { NAME_SLOT, plainWhy, runId, runIdsText, type AiData, type AiRequest, type SavedHit } from './ai-sources.ts';
 
@@ -68,6 +73,8 @@ interface AiDrafted {
   base: AiHitView[];
   asks: AskItem[];
   warnsAll: AiHitView[];
+  /** 말투 경고(toneCheck level 'warn' — 막지 않음). 사람 이름 물음(warns · asks)과 섞지 않는다 */
+  toneWarns: AiHitView[];
 }
 
 export type AiResult =
@@ -184,15 +191,67 @@ export const AI_TEXT = {
 /** 걸린 곳 한 줄: "본문 · 요일 · 때: "토요일" — 이유" */
 export function hitLine(hit: Pick<AiHitView, 'rule' | 'field' | 'match' | 'why'>): string {
   const field = FIELD_LABEL[hit.field as AiField] ?? String(hit.field);
-  const rule = RULE_LABEL[hit.rule as AiRule] ?? String(hit.rule);
+  const rule = RULE_LABEL[hit.rule as AiRule] ?? TONE_LABEL[hit.rule as ToneGuardRule] ?? String(hit.rule);
   return `${field} · ${rule}: "${hit.match}" — ${plainWhy(hit.why)}`;
 }
 
 /** 막는 걸림만(의심 level 'warn' 은 뺀다 — 의심은 막지 않는다) */
 export const blockHits = <T extends { level?: string; rule?: string }>(hits: readonly T[]): T[] =>
   hits.filter((x) => x.level !== 'warn' && x.rule !== 'person_name_suspect');
-export const warnHits = <T extends { level?: string; rule?: string }>(hits: readonly T[]): T[] =>
-  hits.filter((x) => x.level === 'warn' || x.rule === 'person_name_suspect');
+/**
+ * 사람 이름 의심만(rule 'person_name_suspect'). 이름 물음(warns · asks)으로 간다.
+ * level 'warn' 이어도 다른 규칙(말투 경고 등)은 넣지 않는다 — "안내" · "2문장" 같은 말투 경고가 "사람 이름인지" 물음으로 뜨지 않게.
+ */
+export const warnHits = <T extends { level?: string; rule?: string }>(hits: readonly T[]): T[] => hits.filter((x) => x.rule === 'person_name_suspect');
+
+// ── 말투 검사(docs/19 — ../tone.ts, 서버 handler.ts toneGuard 와 같은 규칙) ─────────
+
+/** 말투 걸림 · 경고 규칙: tone.ts 규칙 + 과장 낱말 */
+export type ToneGuardRule = ToneRule | 'exaggeration';
+/** 화면에 보일 말투 규칙 이름 */
+export const TONE_LABEL: Readonly<Record<ToneGuardRule, string>> = { ...TONE_RULE_LABEL, exaggeration: '과장 표현' };
+
+/** index 가 든 문장(줄바꿈 · 띄어쓰기 앞 마침표 · 물음표 · 느낌표가 경계). 빈칸을 하나로 줄이고 80자까지 — 서버 handler.ts sentenceAt 과 같다 */
+function sentenceAt(t: string, index: number): string {
+  const isEnd = (i: number) => t[i] === '\n' || ('.?!。'.includes(t[i]) && /\s/.test(t[i + 1] ?? ' '));
+  let s = index;
+  while (s > 0 && !isEnd(s - 1)) s -= 1;
+  let e = index;
+  while (e < t.length && !isEnd(e)) e += 1;
+  if (e < t.length && t[e] !== '\n') e += 1;
+  const out = t.slice(s, e).replace(/\s+/g, ' ').trim();
+  return out.length <= 80 ? out : `${out.slice(0, 80)}…`;
+}
+
+/**
+ * 말투 검사. blocks = 막는 걸림(해요체 · 금지 부탁 어미 · 과장 낱말), warns = 막지 않는 말투 경고.
+ * 과장 낱말은 칸마다(소제목이 있으면 소제목마다) 보고, 같은 칸에서 금지 문구(banned)와 자리가 겹치면 뺀다(aiTextCheck 가 이미 막음).
+ * 소제목 단락(sections)이 있으면 toneCheck 본문은 "## " 없이 단락 글만 빈 줄로 잇는다.
+ */
+export function toneGuard(draft: AiDraft): { blocks: AiHitView[]; warns: AiHitView[] } {
+  const sections = Array.isArray(draft.sections) ? draft.sections : null;
+  const body = sections ? sections.map((s) => s.text).join('\n\n') : draft.body;
+  const tone = toneCheck({ title: draft.title, summary: draft.summary, body }, { source: 'ai' });
+  const pick = (level: 'block' | 'warn') =>
+    tone.hits.filter((h) => h.level === level).map((h): AiHitView => ({ rule: h.rule, field: h.field, sentence: h.sentence, match: h.match, why: h.why, level }));
+  const fields: { field: AiField; value: string }[] = [
+    { field: 'title', value: draft.title },
+    { field: 'summary', value: draft.summary },
+    ...(sections ?? []).map((s) => ({ field: 'heading' as const, value: s.heading })),
+    { field: 'body', value: body },
+  ];
+  const exaggeration: AiHitView[] = [];
+  for (const { field, value } of fields) {
+    const t = stripToneHidden(typeof value === 'string' ? value : '');
+    const banned = findBanned(t).map((b) => [b.index, b.index + b.match.length] as const);
+    for (const x of findExaggeration(t)) {
+      const end = x.index + x.match.length;
+      if (banned.some(([a, b]) => x.index < b && a < end)) continue;
+      exaggeration.push({ rule: 'exaggeration', field, sentence: sentenceAt(t, x.index), match: x.match, why: x.why, level: 'block' });
+    }
+  }
+  return { blocks: [...pick('block'), ...exaggeration], warns: pick('warn') };
+}
 
 /** 걸린 초안을 칸에 넣을 때 기록에 남길 걸린 곳(화면에 보일 줄을 지금 붙여 둔다 — 확인 화면은 규칙 이름표를 갖지 않는다) */
 /**
@@ -413,10 +472,20 @@ const hitsOf = (v: unknown): AiHitView[] =>
     const level: AiHitView['level'] = o.level === 'warn' || o.rule === 'person_name_suspect' ? 'warn' : 'block';
     return { rule: str(o.rule), field: str(o.field), sentence: str(o.sentence), match: str(o.match), why: str(o.why), level };
   });
+/** 서버 응답 tone_warns → 말투 경고(늘 level 'warn'). 사람 이름 의심이 섞여 와도 여기에는 넣지 않는다(이름 물음은 warns · asks 몫) */
+const toneWarnsOf = (v: unknown): AiHitView[] =>
+  hitsOf(v)
+    .filter((x) => x.rule !== 'person_name_suspect')
+    .map((x) => ({ ...x, level: 'warn' as const }));
 const hitKey = (x: AiHitView) => `${x.rule}\n${x.field}\n${x.sentence}\n${x.rule === 'person_name' ? askKey(x.match) : x.match}`;
 const uniqueHits = (xs: readonly AiHitView[]): AiHitView[] => {
   const seen = new Set<string>();
   return xs.filter((x) => (seen.has(hitKey(x)) ? false : (seen.add(hitKey(x)), true)));
+};
+/** xs 뒤에 extra 가운데 xs 에 없는 것만 붙인다(xs 안의 같은 줄은 그대로 둔다) */
+const withNew = (xs: readonly AiHitView[], extra: readonly AiHitView[]): AiHitView[] => {
+  const seen = new Set(xs.map(hitKey));
+  return [...xs, ...uniqueHits(extra.filter((x) => !seen.has(hitKey(x))))];
 };
 /** AI 문장 쪽 의심 걸림 → 물음(문맥 = 걸린 문장) */
 function askOfHit(x: AiHitView): AskItem {
@@ -440,9 +509,12 @@ export function applyAnswers(r: AiDone, names: readonly string[], answers: NameA
   const forced: AiHitView[] = r.asks
     .filter((x) => answerOf(answers, x.key) === 'yes' && !covered(x))
     .map((x) => ({ rule: 'person_name', field: x.field, sentence: r.warnsAll.find((w) => askKey(w.match) === x.key)?.sentence ?? '', match: x.word, why: WHY_ANSWERED_NAME, level: 'block' as const }));
-  const hits = uniqueHits([...r.base, ...forced, ...named]);
+  // 말투(docs/19): 막는 걸림은 hits 에 더하고(base 에 이미 있으면 한 번만), 경고는 toneWarns 로만 — 이름 물음(warns · asks)과 섞지 않는다
+  const tone = toneGuard(r.draft);
+  const hits = uniqueHits([...r.base, ...tone.blocks, ...forced, ...named]);
   const warns = r.warnsAll.filter((w) => answerOf(answers, askKey(w.match)) === null);
-  const common = { run_id: r.run_id, draft: r.draft, warns, base: r.base, asks: r.asks, warnsAll: r.warnsAll, tries_left: r.tries_left, mode: r.mode };
+  const toneWarns = uniqueHits([...(r.toneWarns ?? []), ...tone.warns]);
+  const common = { run_id: r.run_id, draft: r.draft, warns, base: r.base, asks: r.asks, warnsAll: r.warnsAll, toneWarns, tries_left: r.tries_left, mode: r.mode };
   if (hits.length) return { kind: 'rejected', ...common, hits, by: r.kind === 'rejected' ? r.by : 'screen' };
   return { kind: 'passed', ...common };
 }
@@ -464,10 +536,12 @@ export function readResponse(body: unknown, status: number | null = 200, names: 
     const draft = draftOf(o);
     if (!draft) return { kind: 'failed', reason: 'error', message: '응답 모양이 약속과 다릅니다.', run_id: runId(o.run_id), status };
     const check = aiTextCheck(draft, { knownNames: names });
+    const tone = toneGuard(draft);
     const warnsAll = uniqueHits([...warnHits(hitsOf(obj(o.checks).hits)), ...warnHits(check.hits)]);
-    const base = blockHits(check.hits);
+    const base = withNew(blockHits(check.hits), tone.blocks);
     const asks = uniqueAsks(warnsAll.map(askOfHit));
-    const common = { run_id: runId(o.run_id), draft, warns: warnsAll, base, asks, warnsAll, tries_left: triesLeft(o.tries_left), mode: str(o.mode) || undefined };
+    const toneWarns = uniqueHits([...toneWarnsOf(o.tone_warns), ...tone.warns]);
+    const common = { run_id: runId(o.run_id), draft, warns: warnsAll, base, asks, warnsAll, toneWarns, tries_left: triesLeft(o.tries_left), mode: str(o.mode) || undefined };
     const r: AiResult = base.length ? { kind: 'rejected', ...common, hits: base, by: 'screen' } : { kind: 'passed', ...common };
     return applyAnswers(r, names, answers);
   }
@@ -481,8 +555,11 @@ export function readResponse(body: unknown, status: number | null = 200, names: 
         const k = `${x.field}\n${x.sentence}\n${x.match}`;
         return seen.has(k) ? false : (seen.add(k), true);
       });
-      const base = blockHits(all);
-      const r: AiResult = { kind: 'rejected', run_id: runId(o.run_id), draft, hits: base, warns: warnsAll, base, asks: uniqueAsks(warnsAll.map(askOfHit)), warnsAll, tries_left: triesLeft(o.tries_left), by: 'server', mode: str(o.mode) || undefined };
+      const tone = toneGuard(draft);
+      // 서버가 이미 담은 말투 걸림과 화면 말투 걸림은 같은 줄이라 한 번만
+      const base = withNew(blockHits(all), tone.blocks);
+      const toneWarns = uniqueHits([...toneWarnsOf(o.tone_warns), ...tone.warns]);
+      const r: AiResult = { kind: 'rejected', run_id: runId(o.run_id), draft, hits: base, warns: warnsAll, base, asks: uniqueAsks(warnsAll.map(askOfHit)), warnsAll, toneWarns, tries_left: triesLeft(o.tries_left), by: 'server', mode: str(o.mode) || undefined };
       return applyAnswers(r, names, answers);
     }
   }

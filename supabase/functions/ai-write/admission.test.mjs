@@ -487,3 +487,33 @@ test('회귀: 학급개설안내 · 설명회 응답에는 sections · allowed �
   assert.ok(Array.isArray(w.finishes[0].p_output_masked.paragraphs));
   assert.equal(w.finishes[0].p_checks.allowed, undefined);
 });
+
+test('말투(입시정보): 소제목마다 과장 낱말을 보고, 단락 해요체는 막는다 — toneCheck 본문에 "## " 이 섞이지 않고 checks 키 모양은 그대로', async () => {
+  const bad = world({
+    env: LIVE,
+    liveReply: geminiOk(draft([
+      { heading: '최초 전형 흐름', text: '서류 평가 뒤 면담이 이어집니다.' },
+      { heading: '준비할 점', text: '서류를 미리 챙겨 두세요.' },
+    ])),
+  });
+  const r = await call(bad, adm());
+  assert.equal(r.body.reason, 'rejected', JSON.stringify(r.body));
+  assert.deepEqual(r.body.hits.filter((h) => h.rule === 'exaggeration').map((h) => [h.field, h.match]), [['heading', '최초']]);
+  assert.deepEqual(r.body.hits.filter((h) => h.rule === 'haeyo').map((h) => [h.field, h.match]), [['body', '두세요']]);
+  for (const h of [...r.body.hits, ...(r.body.tone_warns ?? [])]) assert.ok(!h.sentence.includes('#'), h.sentence);
+  assert.equal(bad.finishes[0].p_outcome, 'rejected');
+
+  // 통과 + 말투 경고(요약 두 문장): checks 는 passed · hits(+ allowed)만, 경고는 맨 위 tone_warns
+  const ok = world({ env: LIVE, liveReply: geminiOk(draft([{ heading: '전형 흐름', text: '서류 평가 뒤 면담이 이어집니다.' }])) });
+  const r2 = await call(ok, adm());
+  assert.equal(r2.body.ok, true, JSON.stringify(r2.body));
+  assert.deepEqual(Object.keys(r2.body.checks).filter((k) => k !== 'allowed'), ['passed', 'hits']);
+  assert.ok(r2.body.tone_warns.some((h) => h.rule === 'summary_multi'));
+  for (const h of r2.body.tone_warns) assert.ok(!h.sentence.includes('#'), h.sentence);
+  assert.ok(!JSON.stringify(ok.finishes[0].p_checks).includes('summary_multi'));
+
+  // 가짜 통과 문장(입시정보)은 말투 경고 0
+  const fake = await call(world(), adm());
+  assert.equal(fake.body.ok, true, JSON.stringify(fake.body));
+  assert.equal(fake.body.tone_warns, undefined);
+});

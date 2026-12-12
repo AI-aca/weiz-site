@@ -2,13 +2,13 @@
  * ai-write 흐름(계획서 1-B "부르는 길"). 바깥 세계(로그인 확인 · DB · 기록 함수 · fetch · 시계)는 deps 로 받는다 — 단위 시험은 가짜를 넣는다.
  *
  *   부른 사람 확인(관리자만) → 동작 방식(off/fake/live) → 요청 검사 → 연 틀인지 · 키 → 자기 센터인지 · 글 확인
- *   → 가리기 → 기록 시작(ai_run_begin — 상한 · 잠금) → 제미나이 1회(+같은 모델 1회) → 기계 검사(aiTextCheck) → 기록 마침 → 응답
+ *   → 가리기 → 기록 시작(ai_run_begin — 상한 · 잠금) → 제미나이 1회(+같은 모델 1회) → 기계 검사(aiTextCheck + 말투 toneGuard) → 기록 마침 → 응답
  *
  * 함수는 글(posts)을 저장하지 않는다. 문장만 돌려준다(계획서 1-B 정함). 저장은 화면이 부른 사람 토큰으로 한다.
  *
  * 응답(HTTP 200, W4 약속 — 로그인 실패만 401)
- *   성공   { ok: true, run_id, title, summary, body, checks: { passed: true, hits }, tries_left, masked, mode, suspects }
- *   불합격 { ok: false, reason: 'rejected', run_id, draft: { title, summary, body }, hits, warns, tries_left, masked, mode, suspects }
+ *   성공   { ok: true, run_id, title, summary, body, checks: { passed: true, hits }, tone_warns?, tries_left, masked, mode, suspects }
+ *   불합격 { ok: false, reason: 'rejected', run_id, draft: { title, summary, body }, hits, warns, tone_warns?, tries_left, masked, mode, suspects }
  *     불합격 hits 는 막는 걸림(level 'block')만, warns 는 의심(level 'warn', person_name_suspect = 사람 이름일 수 있음 — 막지 않음, PR #89 3차 새 문제 1).
  *     성공 응답 checks.hits 에는 의심만 담긴다(막는 걸림이 있으면 성공이 아니다).
  *     기록(ai_runs)에 의심 칸을 새로 만들지 않는다. 검사 기록(p_checks)의 warn 걸림은 규칙 · 칸만 남긴다(문장 · 글자 없이).
@@ -28,8 +28,17 @@
  *   성공 · 불합격 응답(draft)에 sections 와 body("## 소제목\n\n단락" 을 빈 줄로 이음)를 함께 담고, allowed(허용 낱말 · 출처 · fromReference)를
  *   응답 맨 위와 checks 안에 담는다 — 화면(W-E)이 sections 로 다시 검사하고 확인 상자를 그린다. 다른 틀의 응답 모양은 그대로다.
  *   기록(input_masked)이 ai_runs 20,000바이트 제약을 넘을 크기면 기록 시작 전에 input · input_too_long.
+ *
+ * 말투 검사(docs/19 B안 "또렷한 합니다체" — ../_shared/tone.ts, aiTextCheck 바로 뒤 toneGuard)
+ *   걸림: toneCheck(source 'ai')의 block(haeyo 해요체 · request_ending 금지 부탁 어미)과 findExaggeration(rule 'exaggeration' — 과장 · 단정 낱말).
+ *     aiTextCheck 의 hits 에 더해 불합격(rejected)이 된다. 같은 칸 · 겹치는 자리에 금지 문구(banned)가 이미 걸렸으면 과장 걸림은 넣지 않는다.
+ *     입시정보는 소제목(heading)마다 과장 낱말을 보고, toneCheck 에는 "## " 없이 단락 글만 빈 줄로 이어 본문으로 넘긴다.
+ *   경고(toneCheck level 'warn'): 막지 않는다. checks.hits · warns(사람 이름 의심) · 기록(p_checks)에 넣지 않고
+ *     응답 맨 위 tone_warns(있을 때만)로 따로 담는다 — 화면이 이름 물음과 섞지 않게.
  */
-import { AI_LIMITS_FOR, aiTextCheck, maskInput, type AiCheckResult, type AiGuardContext, type AiHit, type AllowedHit } from '../_shared/ai-guard.ts';
+import { AI_LIMITS_FOR, aiTextCheck, maskInput, type AiCheckResult, type AiField, type AiGuardContext, type AiHit, type AiRule, type AllowedHit } from '../_shared/ai-guard.ts';
+import { findBanned } from '../_shared/content-rules.ts';
+import { findExaggeration, stripToneHidden, toneCheck, type ToneRule } from '../_shared/tone.ts';
 import { GEMINI_ENDPOINT, MODEL, OWNER_ONLY_TEMPLATES, PROMPT_VERSION, readConfig, type AiEnv } from './config.ts';
 import { beginFailure, FAIL_MESSAGE, finishFailureCode, POST_LIMIT_MESSAGE, type DbError, type FailReason } from './errors.ts';
 import { fakeFetch } from './fake.ts';
@@ -149,9 +158,73 @@ function logOutput(d: AiDraftParts, names: LogNames) {
   return { ...base, paragraphs: d.paragraphs.slice(0, 8).map((p) => forLog(p, 1200, names)) };
 }
 
-function logChecks(c: AiCheckResult, names: LogNames) {
+// ── 말투 검사(toneCheck · findExaggeration) ──────────────
+
+/** 말투 걸림 · 경고의 규칙 코드: tone.ts 규칙 + 과장 낱말(exaggeration) */
+export type ToneGuardRule = ToneRule | 'exaggeration';
+
+/** 말투 걸림 · 경고 한 줄. aiTextCheck 걸림(AiHit)과 같은 여섯 칸 */
+export interface ToneGuardHit {
+  rule: ToneGuardRule;
+  field: AiField;
+  sentence: string;
+  match: string;
+  why: string;
+  level: 'block' | 'warn';
+}
+
+/** aiTextCheck 걸림 + 말투 걸림 */
+type GuardHit = Omit<AiHit, 'rule'> & { rule: AiRule | ToneGuardRule };
+type GuardResult = Omit<AiCheckResult, 'hits'> & { hits: GuardHit[] };
+
+/** index 가 든 문장(줄바꿈 · 띄어쓰기 앞 마침표 · 물음표 · 느낌표가 경계). 빈칸을 하나로 줄이고 80자까지 */
+function sentenceAt(t: string, index: number): string {
+  const isEnd = (i: number) => t[i] === '\n' || ('.?!。'.includes(t[i]) && /\s/.test(t[i + 1] ?? ' '));
+  let s = index;
+  while (s > 0 && !isEnd(s - 1)) s -= 1;
+  let e = index;
+  while (e < t.length && !isEnd(e)) e += 1;
+  if (e < t.length && t[e] !== '\n') e += 1;
+  const out = t.slice(s, e).replace(/\s+/g, ' ').trim();
+  return out.length <= 80 ? out : `${out.slice(0, 80)}…`;
+}
+
+/**
+ * 말투 검사(docs/19). blocks = 불합격 걸림(해요체 · 금지 부탁 어미 · 과장 낱말), warns = 막지 않는 말투 경고.
+ * 과장 낱말은 칸마다 본다(입시정보는 소제목마다). 같은 칸에서 금지 문구(banned)와 자리가 겹치면 뺀다(aiTextCheck 가 이미 막음).
+ */
+export function toneGuard(draft: { title: string; summary: string; body: string; sections?: readonly { heading: string; text: string }[] }): {
+  blocks: ToneGuardHit[];
+  warns: ToneGuardHit[];
+} {
+  const sections = Array.isArray(draft.sections) ? draft.sections : null;
+  // 입시정보: "## 소제목" 을 이은 body 가 아니라 단락 글만(# 이 말투 검사에 섞이지 않게)
+  const body = sections ? sections.map((s) => s.text).join('\n\n') : draft.body;
+  const tone = toneCheck({ title: draft.title, summary: draft.summary, body }, { source: 'ai' });
+  const pick = (level: 'block' | 'warn') =>
+    tone.hits.filter((h) => h.level === level).map((h): ToneGuardHit => ({ rule: h.rule, field: h.field, sentence: h.sentence, match: h.match, why: h.why, level }));
+  const fields: { field: AiField; value: string }[] = [
+    { field: 'title', value: draft.title },
+    { field: 'summary', value: draft.summary },
+    ...(sections ?? []).map((s) => ({ field: 'heading' as const, value: s.heading })),
+    { field: 'body', value: body },
+  ];
+  const exaggeration: ToneGuardHit[] = [];
+  for (const { field, value } of fields) {
+    const t = stripToneHidden(typeof value === 'string' ? value : '');
+    const banned = findBanned(t).map((b) => [b.index, b.index + b.match.length] as const);
+    for (const x of findExaggeration(t)) {
+      const end = x.index + x.match.length;
+      if (banned.some(([a, b]) => x.index < b && a < end)) continue;
+      exaggeration.push({ rule: 'exaggeration', field, sentence: sentenceAt(t, x.index), match: x.match, why: x.why, level: 'block' });
+    }
+  }
+  return { blocks: [...pick('block'), ...exaggeration], warns: pick('warn') };
+}
+
+function logChecks(c: GuardResult, names: LogNames) {
   // 의심(warn)은 가리지 않은 이름일 수 있어 규칙 · 칸만 남긴다
-  const hits = c.hits.slice(0, 40).map((h: AiHit) =>
+  const hits = c.hits.slice(0, 40).map((h: GuardHit) =>
     h.level === 'warn'
       ? { rule: h.rule, field: h.field, level: h.level }
       : { rule: h.rule, field: h.field, sentence: forLog(h.sentence, 120, names), match: forLog(h.match, 40, names) },
@@ -325,7 +398,11 @@ export async function handle(method: string, authHeader: string, readBody: () =>
     ctx.allowGeneric = true;
     ctx.limits = AI_LIMITS_FOR('admission_info');
   }
-  const checks = aiTextCheck(draft, ctx);
+  const guarded = aiTextCheck(draft, ctx);
+  // 8-1) 말투 검사: 걸림은 hits 에 더해 불합격, 경고는 tone_warns 로만(이름 의심 warns · 기록 p_checks 와 섞지 않음)
+  const tone = toneGuard(draft);
+  const checks: GuardResult = tone.blocks.length ? { ...guarded, passed: false, hits: [...guarded.hits, ...tone.blocks] } : guarded;
+  const toneOut = tone.warns.length ? { tone_warns: tone.warns } : {};
   const allowedOut = checks.allowed ? { allowed: checks.allowed } : {};
   await finish({
     p_outcome: checks.passed ? 'passed' : 'rejected',
@@ -339,7 +416,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   if (checks.passed) {
     return {
       status: 200,
-      body: { ok: true, run_id: runId, ...draft, checks, ...allowedOut, tries_left: triesLeft, masked: m.masked, mode: config.mode, suspects: m.suspects },
+      body: { ok: true, run_id: runId, ...draft, checks, ...allowedOut, ...toneOut, tries_left: triesLeft, masked: m.masked, mode: config.mode, suspects: m.suspects },
     };
   }
   return {
@@ -352,6 +429,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
       hits: checks.hits.filter((h) => h.level === 'block'),
       warns: checks.hits.filter((h) => h.level === 'warn'),
       ...allowedOut,
+      ...toneOut,
       tries_left: triesLeft,
       masked: m.masked,
       mode: config.mode,

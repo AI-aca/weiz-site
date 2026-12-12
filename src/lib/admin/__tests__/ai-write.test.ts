@@ -595,3 +595,77 @@ test('5차 새 문제 2: 한 칸에서 확실로 잡힌 이름은 모든 칸(메
     assert.ok(!/노\s*가\s*비|노○비/.test(text), text);
   }
 });
+
+// ── 말투(docs/19 B안 — toneCheck · findExaggeration, T4 연결) ──────────
+/** 금지 낱말(우열 표현 첫 글자 둘)은 글자 코드로 — 이 파일에 그대로 적지 않는다(tone.ts 머리 "금지 낱말 적는 법") */
+const SUPER = String.fromCharCode(0xcd5c, 0xace0);
+const TONE_OK = { ...OK, title: '가짜 학급을 엽니다', summary: '가짜 새 반 요약입니다.' };
+
+test('말투 걸림 · 화면 재검사: 서버가 통과시켜도 해요체 · 금지 부탁 어미 · 과장 낱말은 rejected(by screen), 한 줄은 규칙 이름표', () => {
+  const cases: [string, string, string, string][] = [
+    ['가짜 개념을 함께 익혀요.', 'haeyo', '익혀요', '해요체'],
+    ['가짜 교재를 확인하세요.', 'haeyo', '확인하세요', '해요체'],
+    ['가짜 자료는 미리 챙겨 주시기 바랍니다.', 'request_ending', '', '부탁 어미'],
+    ['가짜 국내 최초 수업입니다.', 'exaggeration', '최초', '과장 표현'],
+    ['가짜 성적 향상을 보장합니다.', 'exaggeration', '보장', '과장 표현'],
+    ['가짜 백 퍼센트 합격 수업입니다.', 'exaggeration', '백 퍼센트', '과장 표현'],
+  ];
+  for (const [body, rule, match, label] of cases) {
+    const r = readResponse({ ...TONE_OK, body });
+    assert.equal(r.kind, 'rejected', body);
+    if (r.kind !== 'rejected') continue;
+    assert.equal(r.by, 'screen', body);
+    const hit = r.hits.find((h) => h.rule === rule);
+    assert.ok(hit, `${body} ${JSON.stringify(r.hits)}`);
+    if (!hit) continue;
+    assert.equal(hit.level, 'block');
+    if (match) assert.equal(hit.match, match, body);
+    assert.ok(hitLine(hit).startsWith(`본문 · ${label}: `), hitLine(hit));
+    assert.deepEqual([r.warns, r.asks], [[], []], `말투 걸림은 이름 물음이 아니다: ${body}`);
+    // 기록 · 남음 검사도 막는 걸림으로 센다
+    assert.ok(savedHits(r.hits).some((x) => x.rule === rule && x.label.includes(label)));
+  }
+  // 따옴표 안 인용 · 합니다체 · "~해 주세요"는 막지 않는다
+  for (const body of ['가짜 교재를 확인해 주세요.', '가짜 개념을 익힙니다.', '가짜 최상위 선발반입니다.']) assert.equal(readResponse({ ...TONE_OK, body }).kind, 'passed', body);
+});
+
+test('말투 걸림 · 금지 문구 겹침: 같은 칸 · 겹치는 자리의 banned 가 있으면 과장 걸림은 넣지 않는다', () => {
+  const r = readResponse({ ...TONE_OK, body: `가짜 ${SUPER}의 수업입니다. 가짜 합격을 보장합니다.` });
+  assert.equal(r.kind, 'rejected');
+  if (r.kind !== 'rejected') return;
+  assert.ok(r.hits.some((h) => h.rule === 'banned' && h.match.includes(SUPER)), JSON.stringify(r.hits));
+  assert.deepEqual(r.hits.filter((h) => h.rule === 'exaggeration').map((h) => h.match), ['보장']);
+  // 서버 불합격에 같은 말투 걸림이 담겨 와도 화면 걸림과 한 번만
+  const server = readResponse({ ok: false, reason: 'rejected', run_id: 3, draft: { title: TONE_OK.title, summary: TONE_OK.summary, body: '가짜 교재를 확인하세요.' }, hits: [{ rule: 'haeyo', field: 'body', sentence: '가짜 교재를 확인하세요.', match: '확인하세요', why: 'x', level: 'block' }], warns: [], tries_left: 1 });
+  assert.equal(server.kind, 'rejected');
+  if (server.kind === 'rejected') assert.deepEqual(server.hits.map((h) => [h.rule, h.match]), [['haeyo', '확인하세요']]);
+});
+
+test('말투 경고 ↔ 이름 물음 격리: 말투 경고(title_end 등)는 toneWarns 로만, warns · asks(사람 이름 물음)는 person_name_suspect 만', () => {
+  // OK 는 제목이 "안내"로 끝나 말투 경고(title_end)가 있다 — 막지 않고 물음 상자에도 가지 않는다
+  const r = readResponse(OK);
+  assert.equal(r.kind, 'passed');
+  if (r.kind !== 'passed') return;
+  assert.deepEqual([r.warns, r.asks, r.warnsAll], [[], [], []]);
+  assert.deepEqual(r.toneWarns.map((h) => [h.rule, h.level]), [['title_end', 'warn']]);
+  assert.ok(hitLine(r.toneWarns[0]).startsWith('제목 · 제목 끝말: '), hitLine(r.toneWarns[0]));
+  // 서버가 level 'warn' 말투 경고를 checks.hits 에 섞어 보내도 이름 물음이 되지 않고, tone_warns 는 화면 경고와 한 번만
+  const tw = { rule: 'title_end', field: 'title', sentence: OK.title, match: '안내', why: 'x', level: 'warn' };
+  const mixed = readResponse({ ...OK, checks: { passed: true, hits: [tw] }, tone_warns: [tw, { ...tw, rule: 'person_name_suspect', match: '가짜솔' }] });
+  assert.equal(mixed.kind, 'passed');
+  if (mixed.kind !== 'passed') return;
+  assert.deepEqual([mixed.warns, mixed.asks], [[], []]);
+  assert.deepEqual(mixed.toneWarns.map((h) => h.rule), ['title_end']);
+  // 이름 의심 + 말투 경고: 이름만 물음, 말투는 toneWarns. 답을 해도 말투 경고는 그대로
+  const both = readResponse({ ...OK, body: '원장 인사가 있습니다. 담임 가짜솔 인사가 있습니다.\n\n가짜 이어지는 문단입니다.' });
+  assert.equal(both.kind, 'passed');
+  if (both.kind !== 'passed') return;
+  assert.deepEqual(both.asks.map((x) => x.key), ['가짜솔']);
+  assert.ok(both.warns.every((h) => h.rule === 'person_name_suspect'));
+  const no = applyAnswers(both, [], setAnswer(noAnswers(), '가짜솔', 'no'));
+  assert.deepEqual([no.kind, no.kind === 'passed' && no.warns, no.kind === 'passed' && no.toneWarns.map((h) => h.rule)], ['passed', [], ['title_end']]);
+  // applyAnswers 는 말투 걸림도 다시 건다(base 가 비어 있던 결과라도)
+  const hy = applyAnswers({ ...both, draft: { ...both.draft, body: '가짜 교재를 확인하세요.' } }, [], noAnswers());
+  assert.equal(hy.kind, 'rejected');
+  if (hy.kind === 'rejected') assert.deepEqual(hy.hits.map((h) => h.rule), ['haeyo']);
+});
