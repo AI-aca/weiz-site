@@ -86,12 +86,23 @@ const SAMPLE = {
   ],
   sections: [{ heading: '[가짜] 수업', paragraphs: ['[가짜] 문단 하나', ''], quotes: ['화목'] }],
   tables: [{ caption: '[가짜] 일정', head: ['날짜', '내용'], rows: [['3월 2일', '개강 | 첫 수업']] }],
-  facts: { classes: [CLASS], event: { date: E(), end_date: E(), start_time: E(), end_time: E(), place: E(), target: E(), capacity: E() }, dates: [{ date: F('2027-03-02', '3월 2일', 'guess', ['year']), label: F('개강', '개강') }] },
+  facts: {
+    classes: [CLASS],
+    event: { date: E(), end_date: E(), start_time: E(), end_time: E(), place: E(), target: E(), capacity: E() },
+    dates: [{ date: F('2027-03-02', '3월 2일', 'guess', ['year']), label: F('개강', '개강') }],
+  },
   omitted: ['[가짜] 결석 처리 규정', ''],
 };
 
 test('응답 읽기: 성공 · 불합격(문장만 걸림) · 확인 필요 · 실패 · HTTP 401/404 · 모양이 다른 본문', () => {
-  const ok = readExtractResponse({ ok: true, run_id: 41, extracted: SAMPLE, warns: [{ rule: 'other_org', where: 'source', match: '[가짜]다른학원', why: '' }], blanked: [{ where: 'facts.classes.0.name', problem: 'privacy' }], checks: { passed: true, hits: [] } });
+  const ok = readExtractResponse({
+    ok: true,
+    run_id: 41,
+    extracted: SAMPLE,
+    warns: [{ rule: 'other_org', where: 'source', match: '[가짜]다른학원', why: '' }],
+    blanked: [{ where: 'facts.classes.0.name', problem: 'privacy' }],
+    checks: { passed: true, hits: [] },
+  });
   assert.equal(ok.kind, 'done');
   if (ok.kind !== 'done') return;
   assert.equal(ok.passed, true);
@@ -103,13 +114,25 @@ test('응답 읽기: 성공 · 불합격(문장만 걸림) · 확인 필요 · �
   assert.deepEqual(ok.warns, [{ where: 'source', match: '[가짜]다른학원' }]);
   assert.deepEqual(ok.blanked, [{ where: 'facts.classes.0.name', problem: 'privacy' }]);
 
-  const rej = readExtractResponse({ ok: false, reason: 'rejected', run_id: 42, extracted: SAMPLE, hits: [{ rule: 'p1_number', field: 'title', sentence: 'x', match: '3', why: '[가짜] 이유', level: 'block' }], warns: [], blanked: [] });
+  const rej = readExtractResponse({
+    ok: false,
+    reason: 'rejected',
+    run_id: 42,
+    extracted: SAMPLE,
+    hits: [{ rule: 'p1_number', field: 'title', sentence: 'x', match: '3', why: '[가짜] 이유', level: 'block' }],
+    warns: [],
+    blanked: [],
+  });
   assert.equal(rej.kind === 'done' && !rej.passed && rej.hits.length === 1 && rej.hits[0].why === '[가짜] 이유', true);
 
   const conf = readExtractResponse({ ok: false, reason: 'confirm', code: 'name_confirm', suspects: [{ text: '가나다', index: 3, end: 6, why: '', field: 'text' }] });
   assert.deepEqual(conf, { kind: 'confirm', words: [{ word: '가나다', index: 3, end: 6 }] });
 
-  assert.deepEqual(readExtractResponse({ ok: false, reason: 'limit_ours', code: 'ai_limit_total', message: 'x' }), { kind: 'failed', reason: 'limit_ours', message: '오늘 자료 읽기 횟수를 다 썼습니다. 내일 다시 하거나 [직접 쓰기]로 넣어 주세요.' });
+  assert.deepEqual(readExtractResponse({ ok: false, reason: 'limit_ours', code: 'ai_limit_total', message: 'x' }), {
+    kind: 'failed',
+    reason: 'limit_ours',
+    message: '오늘 자료 읽기 횟수를 다 썼습니다. 내일 다시 하거나 [직접 쓰기]로 넣어 주세요.',
+  });
   const input = readExtractResponse({ ok: false, reason: 'input', code: 'memo_too_long', message: '메모는 1,000자까지입니다.' });
   assert.equal(input.kind === 'failed' && input.message, '메모는 1,000자까지입니다.', '요청 값 오류는 서버 문구 그대로');
   assert.equal(readExtractResponse({ ok: false, reason: 'off', code: 'files_closed' }).kind, 'failed');
@@ -124,7 +147,11 @@ test('응답 읽기: 성공 · 불합격(문장만 걸림) · 확인 필요 · �
 });
 
 test('칸 읽기: 모르는 상태 · 빈 값은 빈칸, 요일은 목록', () => {
-  const x = readExtracted({ facts: { classes: [{ name: { value: 'A', quote: 'A', status: 'weird' }, days: { value: ['화'], quote: '화', status: 'ok' }, grade: { value: '  ', quote: 'x', status: 'ok' } }] } });
+  const x = readExtracted({
+    facts: {
+      classes: [{ name: { value: 'A', quote: 'A', status: 'weird' }, days: { value: ['화'], quote: '화', status: 'ok' }, grade: { value: '  ', quote: 'x', status: 'ok' } }],
+    },
+  });
   const c = x.facts.classes[0];
   assert.equal(c.name.status, 'empty');
   assert.deepEqual(c.days.value, ['화']);
@@ -201,16 +228,25 @@ test('글 조립: 요약 = 첫 요점, 본문 = 남은 요점 · 소제목 · �
 
 test('반 칸 · 설명회 일정 칸: 빈 반은 빼고, 일시는 날짜와 시작 시각이 둘 다 있을 때만, 정원은 숫자만', () => {
   const x = readExtracted(SAMPLE);
-  assert.deepEqual(classRows(x), [{ name: '중1 심화수학', subject: '수학', grade: '중1', days: ['화', '목'], start_time: '17:00', end_time: '19:00', start_date: '2027-03-02', desc: '' }]);
+  assert.deepEqual(classRows(x), [
+    { name: '중1 심화수학', subject: '수학', grade: '중1', days: ['화', '목'], start_time: '17:00', end_time: '19:00', start_date: '2027-03-02', desc: '' },
+  ]);
   assert.deepEqual(classRows(clearField(clearField(readExtracted({ facts: { classes: [{ name: F('A', 'A') }] } }), 'c.0.name'), 'c.0.name')), []);
-  const ev = (o: Record<string, unknown>) => readExtracted({ facts: { event: { date: E(), end_date: E(), start_time: E(), end_time: E(), place: E(), target: E(), capacity: E(), ...o } } });
-  assert.deepEqual(eventForm(ev({ date: F('2027-01-16', '1월 16일'), start_time: F('10:30', '10시반'), end_time: F('12:00', '12시'), place: F('3층 강의실', '3층 강의실'), capacity: F('20', '20명') }), EMPTY_EVENT_FORM), {
-    ...EMPTY_EVENT_FORM,
-    at: '2027-01-16T10:30',
-    end: '12:00',
-    location: '3층 강의실',
-    capacity: '20',
-  });
+  const ev = (o: Record<string, unknown>) =>
+    readExtracted({ facts: { event: { date: E(), end_date: E(), start_time: E(), end_time: E(), place: E(), target: E(), capacity: E(), ...o } } });
+  assert.deepEqual(
+    eventForm(
+      ev({ date: F('2027-01-16', '1월 16일'), start_time: F('10:30', '10시반'), end_time: F('12:00', '12시'), place: F('3층 강의실', '3층 강의실'), capacity: F('20', '20명') }),
+      EMPTY_EVENT_FORM,
+    ),
+    {
+      ...EMPTY_EVENT_FORM,
+      at: '2027-01-16T10:30',
+      end: '12:00',
+      location: '3층 강의실',
+      capacity: '20',
+    },
+  );
   const noTime = eventForm(ev({ date: F('2027-01-16', '1월 16일'), end_time: F('12:00', '12시'), capacity: F('스무', '스무 명') }), EMPTY_EVENT_FORM);
   assert.deepEqual([noTime.at, noTime.end, noTime.capacity], ['', '', ''], '날짜만 있으면 일시를 지어내지 않는다');
   assert.deepEqual(eventForm(readExtracted({}), EMPTY_EVENT_FORM), EMPTY_EVENT_FORM);
@@ -247,10 +283,24 @@ test('원문 자리 찾기: 빈칸 · 줄바꿈 덩어리는 아무 빈칸, 정�
 });
 
 test('자료 기록 읽기: 모양이 맞을 때만, 잃은 기록은 lost, 자료 글자 없는 조각은 뺀다', () => {
-  const r = readExtractRecord({ template: 'class_open', extract: { v: 1, source: 'docx', text: '본문', run_id: 9, facts: [{ label: 'a', value: 'b', quote: '본' }, { label: 'x', value: 'y', quote: ' ' }], omitted: ['o', 3] } });
+  const r = readExtractRecord({
+    template: 'class_open',
+    extract: {
+      v: 1,
+      source: 'docx',
+      text: '본문',
+      run_id: 9,
+      facts: [
+        { label: 'a', value: 'b', quote: '본' },
+        { label: 'x', value: 'y', quote: ' ' },
+      ],
+      omitted: ['o', 3],
+    },
+  });
   assert.deepEqual(r, { v: 1, source: 'docx', text: '본문', run_id: 9, facts: [{ label: 'a', value: 'b', quote: '본' }], omitted: ['o'] });
   assert.equal(readExtractRecord({ extract: { lost: true } })?.lost, true);
-  for (const bad of [null, {}, { extract: 'x' }, { extract: { v: 2, source: 'memo' } }, { extract: { v: 1, source: 'hwp' } }, { template: 'class_open', data: {} }]) assert.equal(readExtractRecord(bad), null, JSON.stringify(bad));
+  for (const bad of [null, {}, { extract: 'x' }, { extract: { v: 2, source: 'memo' } }, { extract: { v: 1, source: 'hwp' } }, { template: 'class_open', data: {} }])
+    assert.equal(readExtractRecord(bad), null, JSON.stringify(bad));
 });
 
 // ── 서버 함수(가짜 모드)와 맞대기 ────────────────────────────
@@ -296,7 +346,8 @@ test('서버 함수 가짜 응답 → 화면 읽기: 메모(M1) 반 칸 · 노�
 test('서버 함수 가짜 응답: 지어낸 quote 는 빈칸 · 다른 학원 경고 · 영어 과목 빈칸 · 불합격은 문장 없이', async () => {
   const made = readExtractResponse(await send({ center_id: 'songdo', source: 'memo', text: '[가짜:지어냄] 3월 2일 개강 중1 심화수학 화목 5시~7시' }));
   assert.equal(made.kind, 'done');
-  if (made.kind === 'done') for (const f of extractFacts(made.extracted, 'class_open', made.passed)) assert.ok(findQuote('[가짜:지어냄] 3월 2일 개강 중1 심화수학 화목 5시~7시', f.quote), f.quote);
+  if (made.kind === 'done')
+    for (const f of extractFacts(made.extracted, 'class_open', made.passed)) assert.ok(findQuote('[가짜:지어냄] 3월 2일 개강 중1 심화수학 화목 5시~7시', f.quote), f.quote);
   const org = readExtractResponse(await send({ center_id: 'songdo', source: 'memo', text: '[가짜:다른학원] 3월 2일 개강 중1 심화수학 화목 5시~7시' }));
   assert.ok(org.kind === 'done' && org.warns.length > 0, '다른 기관 경고');
   const en = readExtractResponse(await send({ center_id: 'songdo', source: 'memo', text: '[가짜:영어] 3월 2일 개강 중1 심화수학 화목 5시~7시' }));
