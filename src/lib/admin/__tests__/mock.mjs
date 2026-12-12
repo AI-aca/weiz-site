@@ -323,8 +323,8 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     const name = new URL(req.url()).pathname.split('/').pop();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: { ...CORS, 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' }, body: '' });
     const body = JSON.parse(req.postData() || '{}');
-    // AI 글쓰기(7단계 W4) · 자료 읽기(W-H ai-extract): functions[이름](body) 가 응답 본문(HTTP 200), 또는 { http: 상태, body: 본문 } 을 돌려준다. 없으면 배포 전처럼 404.
-    if (name === 'ai-write' || name === 'ai-extract') {
+    // AI 글쓰기(7단계 W4) · 자료 읽기(W-H ai-extract) · AI 대표 이미지(W-J ai-image): functions[이름](body) 가 응답 본문(HTTP 200), 또는 { http: 상태, body: 본문 } 을 돌려준다. 없으면 배포 전처럼 404.
+    if (name === 'ai-write' || name === 'ai-extract' || name === 'ai-image') {
       log.push({ method: 'FN', table: name, search: '', body });
       const handler = functions[name];
       if (!handler) return route.fulfill({ status: 404, headers: CORS, json: { code: 'NOT_FOUND', message: 'Requested function was not found' } });

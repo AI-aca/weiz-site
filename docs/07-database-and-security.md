@@ -621,6 +621,21 @@ npx --no-install supabase functions deploy ai-write --project-ref <ref> --use-ap
 - 비밀 값 이름: `AI_WRITE_MODE`(필수, 기본 off) · `GEMINI_API_KEY`(live 때, 원장님이 대시보드에서 직접) · `AI_WRITE_TEMPLATES`(선택) · `AI_WRITE_THINKING_LEVEL`(선택) · `ADMIN_ALLOWED_ORIGINS`(선택, invite-admin 과 같은 값). `SUPABASE_URL` · `SUPABASE_ANON_KEY` · `SUPABASE_SERVICE_ROLE_KEY` 는 Supabase 가 넣는다.
 - 확인됨(2026-12-09): `--use-api` 가 `../_shared` 를 함께 올림(배포 출력 파일 목록), `npm:@supabase/supabase-js@2.119.2` 를 받아 함수가 뜸. 미확인: 로그인한 관리자 요청(가짜 통과 · 걸림 · 자기 센터 거절)은 원장님이 관리자 화면에서 직접 확인한다.
 
+## AI 대표 이미지 서버 함수 ai-image — 자료로 만들기 W-J · **미배포**
+
+원장님 결정: 2026-12-09 글 대표 이미지는 AI 로 만든다 · 2026-12-12 모델 `gemini-nano-banana-3`, 1K 고정. 코드 `supabase/functions/ai-image/`(index · config · request · prompt · gemini · fake · handler), 화면 `src/lib/admin/ai-image.ts` · `src/lib/admin/editor/ai-cover.ts` · `screens/write.ts`(사진 칸). **DB 변경 없음**(묶음 AE 의 `purpose = 'image'` · `image_*_day` 를 그대로 씀).
+
+- 모델 · 규격: 그림 `gemini-nano-banana-3`(1K, 3:2 가로 — 글 페이지 `.post__cover` 비율), 검사 `gemini-4-neon`(생각 low, JSON `{ has_person, has_text, has_logo, edge_navy, reason }`). 실패해도 다른 모델로 바꾸지 않는다. 그림 지시는 네이비 종이 위 황동 · 유리 · 흰 종이 정물 + 사람 · 손 · 얼굴 · 교실 · 글자 · 숫자 · 로고 · 워터마크 금지로 고정하고, 글 제목 · 분류는 분위기 다섯 가지(math · science · notice · event · study) 가운데 하나를 고르는 데만 쓴다(원문 글자를 그림 지시에 넣지 않음).
+- 권한: **원장님(owner)만.** 운영실은 서버가 `owner_only` 로 거절하고, 화면에는 단추가 없다.
+- 동작 방식 `AI_IMAGE_MODE`: `off`(기본 — 값 없음 · 모르는 값) · `fake`(제미나이를 부르지 않고 48×32 네이비 정물 PNG) · `live`. DB 제약 `ai_runs_mode_chk` 가 `fake` · `live` 만 받으므로 `real` 같은 낱말은 쓰지 않는다(`off` 로 읽힘). `live` 인데 `GEMINI_API_KEY` 가 없으면 `no_key`.
+- 상한: 하루는 `ai_run_begin(p_purpose 'image')` 가 `ai_limits.image_user_day` · `image_center_day` · `image_total_day` 로 센다(셋 다 숫자여야 켜짐, 처음 null = 꺼짐 → `ai_off`). **글 1건당 3번**(처음 1 + 다시 2)은 DB 함수가 image 목적에 세지 않으므로 함수가 기록 시작 전에 `ai_runs`(post_id · purpose image) 건수를 서버 접속으로 세어 3 이상이면 `limit_post` 로 거절한다(기록 · AI 호출 없음). 응답 `tries_left` 는 이번 것까지 뺀 남은 수(저장 전 글은 null — 화면이 센다). 불합격도 한 번으로 센다.
+- 검사 · 기록: 받은 그림 머리 바이트로 형식 · 크기(6MB) · 3:2(±5%)를 보고, 검사 모델 결과에서 사람 · 글자 · 로고 · 네이비 아닌 가장자리 중 하나라도 걸리면 `outcome = 'rejected'` 로 기록하고 그림을 돌려주지 않는다(`reason 'rejected'`, `code 'quality_failed'`, `flags`). `ai_runs` 의 `input_masked` 는 분위기 · 틀 · 규격 · 힌트 글자 수만, `output_masked` 는 `{ mime, width, height, bytes }` 만(그림 base64 는 기록 · 서버 로그 어디에도 넣지 않음, 19,000바이트 안).
+- 보관: 함수는 Storage 에 쓰지 않는다. 통과한 그림은 응답(base64 + mime)으로만 돌려주고, 화면이 가장자리 8% 평균 색을 다시 재(`checkEdgeNavy`, Canvas 만) 미리보기를 보인다. 원장님이 **[이 이미지 대표로 쓰기]를 누를 때만** `media.ts` `resizeImage(blob, 1600)` → `uploadPrepared(…, 'posts')` 로 WebP 를 원장님 토큰으로 올리고(`{center_id|common}/posts/{연도}/{uuid}.webp`, 버킷 정책 그대로) `posts.cover_url` 에 넣는다. [다시 만들기] · [쓰지 않기]는 아무것도 올리지 않는다.
+- 응답: 성공 `{ ok: true, run_id, mode, theme, image: { mime, data, width, height, bytes }, checks, tries_left }` / 불합격 `{ ok: false, reason: 'rejected', code: 'quality_failed', flags, tries_left }` / 실패 `{ ok: false, reason, code, message, run_id, tries_left }`(reason 낱말은 ai-extract 와 같음). 로그인 실패 401, POST 아님 405.
+- 가짜 표시(제목 힌트): `[가짜:글자]` · `[가짜:사람]` · `[가짜:로고]` · `[가짜:색틀림]`(밝은 회색 그림 + edge_navy false) → 불합격, `[가짜:한도]` → limit_google, `[가짜:고장]` → error.
+- 시험: `node --test supabase/functions/ai-image/*.test.mjs`(24건 — 권한 · 동작 방식 · 상한 · 품질 거절 · 기록 보안 · 요청 · 그림 머리 · 가짜 응답), `src/lib/admin/__tests__/ai-image.test.ts`(7건 — checkEdgeNavy · 응답 읽기 · 요청 모양), 화면 `src/lib/admin/__tests__/ai-image.e2e.mjs`(가짜 빌드 뒤, 운영실 미노출 · 원장님 만들기 → 미리보기 → 대표로 쓰기 → 3번 소진 · 취소 · 불합격 업로드 0건).
+- 배포 전 원장님 승인 필요: 함수 배포(`supabase functions deploy ai-image --project-ref <ref> --use-api`, 처음은 `AI_IMAGE_MODE` 를 넣지 않아 off), `ai_limits` 의 `image_*_day` 숫자, 실제 호출 시험(유료), `docs/03-design-system.md` "이미지 사용 규칙"의 AI 대표 이미지 예외 문구.
+
 ## 로컬 검증 결과 (PostgreSQL 16, Supabase auth 흉내)
 
 통과한 항목:
