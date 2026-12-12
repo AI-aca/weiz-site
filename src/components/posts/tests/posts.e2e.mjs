@@ -137,7 +137,7 @@ test('센터 이야기 목록: 카드 · 분류 거르기 · 임시저장/다른
 test('센터 공지 목록: 통합 공지 포함, 고정 먼저', async () => {
   const { page, errors, context } = await open('/songdo/notices/');
   await page.waitForLoadState('networkidle');
-  const rows = await page.locator('[data-list] .prow').allTextContents();
+  const rows = await page.locator('[data-list] > li.pcard').allTextContents();
   // 송도 공지 2(201 · 202) + 통합 공지 1(203) + 학급개설안내 틀 시험 글 3(211~213) + 소식지 틀 시험 글 4(221~224)
   // + 설명회·간담회 안내 글 4(송도 231~233 + 통합 234) + 일반 공지 틀 시험 글 2(261 · 262, 발행일이 가장 앞이라 맨 뒤)
   const noticeFacts = FACTS_POSTS.filter((p) => p.type === 'notice').length;

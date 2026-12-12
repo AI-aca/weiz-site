@@ -73,6 +73,8 @@ jobs:
         run: node scripts/quality/record.mjs unit -- node --test src/lib/__tests__/josa.test.ts src/lib/__tests__/phone.test.ts src/lib/__tests__/posts.test.ts src/lib/admin/__tests__/editor.test.ts scripts/check/site-url.test.mjs supabase/functions/rebuild-site/decide.test.ts src/lib/__tests__/results.test.ts src/lib/__tests__/hero-carousel.test.ts src/lib/__tests__/results-db.test.mjs src/lib/admin/__tests__/result-entries.test.ts src/lib/admin/__tests__/db-rules.test.mjs src/lib/__tests__/ai-guard.test.mjs src/lib/__tests__/tone.test.mjs supabase/functions/ai-write/request.test.mjs supabase/functions/ai-write/gemini.test.mjs supabase/functions/ai-write/handler.test.mjs
       - name: 글 화면 시험(목록 · 글 페이지 · 대체 주소 · RSS)
         run: node scripts/quality/record.mjs posts-e2e -- node --test src/components/posts/tests/posts.e2e.mjs
+      - name: 카드 목록 · 바로 보기 창 시험(가짜 응답)
+        run: node scripts/quality/record.mjs modal-e2e -- node --test src/components/posts/tests/modal.e2e.mjs
       - name: 센터 가짜 데이터 시험
         run: node scripts/quality/record.mjs center-fake -- node --test src/components/center/tests/fake-data.test.mjs
       - name: 합격 실적 · 설명회 시험(가짜 응답)

@@ -1,0 +1,404 @@
+/**
+ * 카드 목록 + 바로 보기 창 시험(계획서 Ux8Kd3Rp6Tn2Wq5 묶음 1 · 2) — 실제 DB 에 닿지 않는다.
+ * 가짜 글 빌드(scripts/build-fake.mjs)의 정적 글 페이지를 쓰고, 브라우저 조회는 verify/fake-data.mjs 가짜 글로 답한다.
+ *
+ * 준비: node scripts/build-fake.mjs
+ * 실행: node --test src/components/posts/tests/modal.e2e.mjs
+ * 캡처: reports/modal-fake/*.png (SHOTS_DIR 로 바꿈)
+ */
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { AxeBuilder } from '@axe-core/playwright';
+import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
+import { FAKE_FILES, FAKE_TABLES, LATE_POSTS } from '../../../../verify/fake-data.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+const PORT = Number(process.env.MODAL_PORT ?? 4396);
+const BASE = `http://127.0.0.1:${PORT}`;
+const SHOTS = process.env.SHOTS_DIR ?? path.join(ROOT, 'reports', 'modal-fake');
+const DATA = { ...FAKE_TABLES, posts: [...FAKE_TABLES.posts, ...LATE_POSTS] };
+const LONG_TITLE = '[가짜] 아주 긴 제목 시험 — 띄어쓰기없이아주길게이어지는공지제목글자로카드와창의폭을넘기려는시험용글자입니다 그리고 뒤에 이어지는 설명 문장까지 붙여 세 줄을 넘깁니다';
+
+let server;
+let browser;
+
+before(async () => {
+  await mkdir(SHOTS, { recursive: true });
+  server = spawn(process.execPath, [path.join(ROOT, 'node_modules/astro/bin/astro.mjs'), 'preview', '--host', '127.0.0.1', '--port', String(PORT)], {
+    cwd: ROOT,
+    stdio: 'ignore',
+  });
+  for (let i = 0; i < 100; i += 1) {
+    try {
+      if ((await fetch(`${BASE}/`)).ok) break;
+    } catch {
+      // 서버가 뜨는 중
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  const html = await (await fetch(`${BASE}/songdo/notices/202/`)).text();
+  assert.ok(html.includes('[가짜]'), '가짜 글 정적 페이지가 없습니다. node scripts/build-fake.mjs 로 먼저 빌드하세요.');
+  browser = await chromium.launch();
+});
+
+after(async () => {
+  await browser?.close();
+  server?.kill();
+});
+
+async function open(pathname, width = 360, { data = DATA, js = true, reduced = false, longTitle = null } = {}) {
+  const context = await browser.newContext({
+    viewport: { width, height: 800 },
+    isMobile: width < 1024,
+    hasTouch: width < 1024,
+    locale: 'ko-KR',
+    javaScriptEnabled: js,
+    reducedMotion: reduced ? 'reduce' : 'no-preference',
+  });
+  await context.route('**/rest/v1/**', async (route) => {
+    const req = route.request();
+    const rows = respond(req.url(), data);
+    if (wantsObject(req.headers().accept)) {
+      return rows.length ? route.fulfill({ json: rows[0] }) : route.fulfill({ status: 406, json: { code: 'PGRST116' } });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) });
+  });
+  await context.route('**/fake/**', (route) => {
+    const file = FAKE_FILES[new URL(route.request().url()).pathname];
+    return file ? route.fulfill({ status: 200, contentType: file.type, body: file.body }) : route.fulfill({ status: 404, body: '' });
+  });
+  if (longTitle) {
+    // 긴 제목 글: 글 화면 HTML 의 제목만 바꿔 돌려준다(창이 받는 HTML)
+    await context.route(`**${longTitle}`, async (route) => {
+      const res = await route.fetch();
+      const html = (await res.text()).replace(/(<h1[^>]*>)[^<]*(<\/h1>)/, `$1${LONG_TITLE}$2`);
+      return route.fulfill({ response: res, body: html });
+    });
+  }
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(BASE + pathname);
+  return { page, errors, context };
+}
+
+async function axe(page, label) {
+  const result = await new AxeBuilder({ page }).analyze();
+  assert.deepEqual(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`), [], `${label}: axe 위반`);
+}
+
+/** 움직임이 끝난 뒤 캡처(여는 움직임 중간이 찍히지 않게) */
+async function shot(page, file, fullPage = false) {
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+  await page.screenshot({ path: path.join(SHOTS, file), fullPage });
+}
+
+const noHScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+const dialogOpen = (page) => page.evaluate(() => Boolean(document.querySelector('dialog.pmodal')?.open));
+const settle = (page) => page.waitForFunction(() => !document.querySelector('[data-list][aria-busy]')).then(() => page.waitForLoadState('networkidle'));
+
+test('공지사항 목록이 카드: 종류 표시(틀 이름) · 고정 · 통합 · 사진 없는 글은 종류 · 제목 남색 칸(빈 칸 없음) · 360 · 768 · 1280', async () => {
+  for (const width of [360, 768, 1280]) {
+    const { page, errors, context } = await open('/songdo/notices/', width);
+    await settle(page);
+    const cards = page.locator('[data-list] > li.pcard');
+    assert.ok((await cards.count()) > 10, '공지 카드가 여러 개');
+    assert.equal(await page.locator('[data-list] .prow').count(), 0, '줄 목록이 남아 있지 않음');
+    // 사진 없는 공지: 남색 칸에 종류 · 제목, 기본 정물 없음
+    const first = cards.first();
+    assert.match(await first.locator('[data-slot="flags"]').textContent(), /고정/);
+    assert.equal(await first.locator('[data-slot="tile"]').isVisible(), true);
+    assert.equal(await first.locator('[data-slot="tile-title"]').textContent(), '[가짜] 송도 고정 공지');
+    assert.equal(await page.locator('[data-list] picture[data-slot="fallback"]').count(), 0);
+    // 틀 글은 틀 이름이 종류로 보인다
+    const kinds = await page.locator('[data-list] [data-slot="category"]:not([hidden])').allTextContents();
+    for (const k of ['소식지', '학급 안내', '설명회·행사', '공지']) assert.ok(kinds.includes(k), `종류 '${k}' 표시`);
+    // 통합 공지는 "통합"
+    const hub = cards.filter({ hasText: '[가짜] 통합 공지' });
+    assert.match(await hub.locator('[data-slot="flags"]').textContent(), /통합/);
+    assert.equal(await noHScroll(page), true, `${width} 가로 넘침`);
+    await axe(page, `센터 공지 카드 목록 ${width}`);
+    await shot(page, `list-notices-many-${width}.png`, true);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('글 0건 · 1건 · 여러 건 · 긴 제목 · 사진 없는 이야기 글(기본 정물) — 360 · 768 · 1280 캡처', async () => {
+  const oneNotice = { ...DATA, posts: DATA.posts.filter((p) => p.id === 203) };
+  const longOne = { ...DATA, posts: [{ ...DATA.posts.find((p) => p.id === 203), title: LONG_TITLE }] };
+  for (const width of [360, 768, 1280]) {
+    // 0건: 산본 센터 이야기(가짜 글 없음)
+    let r = await open('/sanbon/stories/', width);
+    await settle(r.page);
+    assert.equal(await r.page.locator('[data-list] > li').count(), 0);
+    assert.equal(await r.page.locator('[data-status]').isVisible(), true);
+    await shot(r.page, `list-empty-${width}.png`, true);
+    assert.deepEqual(r.errors, []);
+    await r.context.close();
+
+    // 1건: 통합 공지 하나
+    r = await open('/notices/', width, { data: oneNotice });
+    await r.page.waitForFunction(() => document.querySelectorAll('[data-list] > li').length === 1);
+    await shot(r.page, `list-one-${width}.png`, true);
+    assert.deepEqual(r.errors, []);
+    await r.context.close();
+
+    // 긴 제목: 카드 · 남색 칸에서 넘치지 않음(제목 줄 수 제한)
+    r = await open('/notices/', width, { data: longOne });
+    await r.page.waitForFunction((t) => document.querySelector('[data-list] [data-slot="title"]')?.textContent === t, LONG_TITLE);
+    assert.equal(await noHScroll(r.page), true, `${width} 긴 제목 가로 넘침`);
+    const over = await r.page.locator('[data-list] > li').first().evaluate((li) => li.scrollWidth > li.clientWidth + 1);
+    assert.equal(over, false, '긴 제목 카드가 넘침');
+    await shot(r.page, `list-long-title-${width}.png`, true);
+    await r.context.close();
+
+    // 사진 없는 센터 이야기 글: 기본 정물(사람 없음) · 사진 있는 글은 대표 이미지
+    r = await open('/songdo/stories/', width);
+    await settle(r.page);
+    assert.ok((await r.page.locator('[data-list] picture[data-slot="fallback"]:not([hidden])').count()) > 0);
+    await shot(r.page, `list-stories-many-${width}.png`, true);
+    await r.context.close();
+  }
+});
+
+test('바로 보기 창: 카드 → 창 · 주소는 글 주소 · 초점 이동 · Esc 닫기 · 초점 복귀 · 뒤 화면 고정 · axe — 360 · 768 · 1280', async () => {
+  for (const width of [360, 768, 1280]) {
+    const { page, errors, context } = await open('/songdo/notices/', width);
+    await settle(page);
+    const card = page.locator('[data-list] a[data-slot="link"]', { hasText: '[가짜] 송도 공지' }).first();
+    await card.click();
+    await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+    const y = await page.evaluate(() => window.scrollY);
+    assert.equal(await dialogOpen(page), true);
+    assert.equal(new URL(page.url()).pathname, '/songdo/notices/202/', '창이 열리면 주소가 글 주소');
+    assert.equal(await page.locator('dialog.pmodal h1').textContent(), '[가짜] 송도 공지');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'pmodal-title', '초점이 창 제목으로');
+    assert.match(await page.title(), /\[가짜\] 송도 공지/);
+    assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overflow), 'hidden', '뒤 화면 스크롤 고정');
+    assert.equal(await page.evaluate(() => document.querySelector('dialog.pmodal')?.getAttribute('aria-labelledby')), 'pmodal-title');
+    // 창 안 글 화면과 같은 스타일(제목 글꼴 크기가 기본값이 아님)
+    assert.notEqual(await page.locator('dialog.pmodal .post__title').evaluate((h) => getComputedStyle(h).fontSize), '16px');
+    await axe(page, `창 열림 ${width}`);
+    assert.equal(await noHScroll(page), true);
+    await shot(page, `modal-notice-${width}.png`);
+
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+    assert.equal(new URL(page.url()).pathname, '/songdo/notices/', 'Esc 로 닫으면 목록 주소');
+    assert.equal(await page.evaluate(() => window.scrollY), y, '목록 자리 그대로');
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent?.includes('[가짜] 송도 공지')), true, '누른 카드로 초점 복귀');
+    assert.match(await page.title(), /^공지사항 \|/);
+    assert.notEqual(await page.evaluate(() => getComputedStyle(document.documentElement).overflow), 'hidden');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('바로 보기 창: 뒤로 가기는 창만 닫음 · 앞으로 가기는 다시 엶 · 바깥 · [닫기] · [목록으로] · 새로 고침은 온전한 글 화면', async () => {
+  const { page, errors, context } = await open('/songdo/stories/', 1280);
+  await settle(page);
+  const card = page.locator('[data-list] a[href="/songdo/stories/101/"]');
+  await card.click();
+  await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+  await page.goBack();
+  await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+  assert.equal(new URL(page.url()).pathname, '/songdo/stories/', '뒤로 가기 = 창 닫기, 목록에 머묾');
+  await page.goForward();
+  await page.waitForFunction(() => document.querySelector('dialog.pmodal')?.open && document.querySelector('dialog.pmodal h1'));
+  assert.equal(new URL(page.url()).pathname, '/songdo/stories/101/');
+
+  // 바깥(어두운 곳) 누르기
+  await page.mouse.click(10, 400);
+  await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+  assert.equal(new URL(page.url()).pathname, '/songdo/stories/');
+
+  // [닫기]
+  await card.click();
+  await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+  await page.locator('dialog.pmodal [data-act="close"]').click();
+  await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+
+  // [목록으로]
+  await card.click();
+  await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+  await page.locator('dialog.pmodal .post__back a').click();
+  await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+  assert.equal(new URL(page.url()).pathname, '/songdo/stories/');
+
+  // 열린 채 새로 고침 → 온전한 글 화면(창 없음)
+  await card.click();
+  await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+  await page.reload();
+  assert.equal(await page.locator('dialog.pmodal').count(), 0);
+  assert.equal(await page.locator('main [data-post-article] h1').textContent(), '[가짜] 2학기 기말 수학 내신분석');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('바로 보기 창: 이전 · 다음 글(휴대폰 위 단추 · 컴퓨터 양옆 화살표 · 키보드 ← →), 주소는 바꿔 끼워 뒤로 한 번이면 목록', async () => {
+  for (const width of [360, 1280]) {
+    const { page, errors, context } = await open('/songdo/notices/', width);
+    await settle(page);
+    await page.locator('[data-list] a[href="/songdo/notices/202/"]').click();
+    await page.waitForFunction(() => document.querySelector('dialog.pmodal h1'));
+    const prevBtn = page.locator(width < 1024 ? 'dialog.pmodal .pmodal__step [data-act="prev"]' : 'dialog.pmodal .pmodal__side--prev');
+    const nextBtn = page.locator(width < 1024 ? 'dialog.pmodal .pmodal__step [data-act="next"]' : 'dialog.pmodal .pmodal__side--next');
+    assert.equal(await prevBtn.isVisible(), true);
+    // 컴퓨터는 위 막대의 이전 · 다음을 감추고 양옆 화살표만
+    if (width >= 1024) assert.equal(await page.locator('dialog.pmodal .pmodal__step').isVisible(), false);
+    const before = await page.locator('dialog.pmodal h1').textContent();
+    const target = (await nextBtn.isEnabled()) ? nextBtn : prevBtn;
+    await target.click();
+    await page.waitForFunction((t) => document.querySelector('dialog.pmodal h1') && document.querySelector('dialog.pmodal h1').textContent !== t, before);
+    const moved = new URL(page.url()).pathname;
+    assert.notEqual(moved, '/songdo/notices/202/');
+    assert.match(moved, /^\/(songdo\/)?notices\/\d+\/$/);
+    if (width >= 1024) await shot(page, `modal-step-${width}.png`);
+    // 키보드 ← (또는 →)
+    const key = (await page.locator('dialog.pmodal .pmodal__side--prev, dialog.pmodal .pmodal__step [data-act="prev"]').first().isEnabled()) ? 'ArrowLeft' : 'ArrowRight';
+    const t2 = await page.locator('dialog.pmodal h1').textContent();
+    await page.keyboard.press(key);
+    await page.waitForFunction((t) => document.querySelector('dialog.pmodal h1') && document.querySelector('dialog.pmodal h1').textContent !== t, t2);
+    await page.goBack();
+    await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+    assert.equal(new URL(page.url()).pathname, '/songdo/notices/', '이전 · 다음으로 옮겨도 뒤로 한 번이면 목록');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('바로 보기 창: 키보드만 — Enter 로 열기 · Tab 이 창 안에서 돎 · Esc 닫기 · 초점 복귀', async () => {
+  const { page, errors, context } = await open('/songdo/stories/', 1280);
+  await settle(page);
+  await page.locator('[data-list] a[href="/songdo/stories/101/"]').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.activeElement?.id === 'pmodal-title');
+  for (let i = 0; i < 40; i += 1) {
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('dialog.pmodal'))), true, `Tab ${i + 1}번째에 창 밖으로 나감`);
+  }
+  for (let i = 0; i < 5; i += 1) {
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('dialog.pmodal'))), true);
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('href')), '/songdo/stories/101/');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('바로 보기 창: 움직임 줄이기면 여닫는 움직임 없음 · 아니면 휴대폰은 아래에서 올라옴', async () => {
+  for (const reduced of [true, false]) {
+    const { page, context } = await open('/songdo/notices/', 360, { reduced });
+    await settle(page);
+    await page.locator('[data-list] a[href="/songdo/notices/202/"]').click();
+    await page.waitForFunction(() => document.querySelector('dialog.pmodal')?.open);
+    const anim = await page.locator('dialog.pmodal .pmodal__panel').evaluate((p) => getComputedStyle(p).animationName);
+    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+    assert.equal(anim, reduced ? 'none' : 'pmodal-up');
+    // 휴대폰: 판이 화면 아래에 붙은 큰 창
+    const box = await page.locator('dialog.pmodal .pmodal__panel').boundingBox();
+    assert.ok(Math.abs(box.y + box.height - 800) < 2 && box.height > 700, '아래에서 올라오는 큰 창');
+    await context.close();
+  }
+});
+
+test('바로 보기 창: 공유(주소 복사) · 인쇄는 창 안 글만', async () => {
+  const { page, errors, context } = await open('/songdo/notices/', 1280);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
+  await settle(page);
+  await page.locator('[data-list] a[href="/songdo/notices/202/"]').click();
+  await page.waitForFunction(() => document.querySelector('dialog.pmodal h1'));
+  await page.locator('dialog.pmodal [data-act="share"]').click();
+  await page.waitForFunction(() => document.querySelector('.pmodal__note')?.textContent === '글 주소를 복사했습니다.');
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), `${BASE}/songdo/notices/202/`);
+  await page.emulateMedia({ media: 'print' });
+  const hidden = await page.evaluate(() => [...document.body.children].filter((c) => !c.matches('dialog.pmodal') && getComputedStyle(c).display !== 'none').map((c) => c.tagName));
+  assert.deepEqual(hidden.filter((t) => t !== 'SCRIPT' && t !== 'TEMPLATE'), [], '인쇄 때 창 밖 화면이 보임');
+  assert.equal(await page.locator('dialog.pmodal .pmodal__bar').isVisible(), false, '인쇄 때 단추 막대는 감춤');
+  assert.equal(await page.locator('dialog.pmodal h1').isVisible(), true);
+  await shot(page, 'modal-print-1280.png');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('바로 보기 창: 긴 제목 · 사진 없는 글 · 설명회 안내 글(일정 다시 판정) · 360 · 768 · 1280', async () => {
+  for (const width of [360, 768, 1280]) {
+    let r = await open('/songdo/notices/', width, { longTitle: '/songdo/notices/202/' });
+    await settle(r.page);
+    await r.page.locator('[data-list] a[href="/songdo/notices/202/"]').click();
+    await r.page.waitForFunction((t) => document.querySelector('dialog.pmodal h1')?.textContent === t, LONG_TITLE);
+    const over = await r.page.locator('dialog.pmodal .pmodal__body').evaluate((b) => b.scrollWidth > b.clientWidth + 1);
+    assert.equal(over, false, `${width} 긴 제목 창 가로 넘침`);
+    await shot(r.page, `modal-long-title-${width}.png`);
+    await r.context.close();
+
+    // 사진 없는 이야기 글: 글 화면처럼 기본 정물
+    r = await open('/songdo/stories/', width);
+    await settle(r.page);
+    await r.page.locator('[data-list] a[href="/songdo/stories/104/"]').click();
+    await r.page.waitForFunction(() => document.querySelector('dialog.pmodal h1'));
+    assert.equal(await r.page.locator('dialog.pmodal [data-f="fallback"]').isVisible(), true);
+    await shot(r.page, `modal-no-photo-${width}.png`);
+    await r.context.close();
+
+    // 설명회 안내 글: 창 안에서도 일정 상자 · 참석 예약 단추(브라우저 다시 판정 뒤)
+    r = await open('/songdo/notices/', width);
+    await settle(r.page);
+    await r.page.locator('[data-list] a[href="/songdo/notices/231/"]').click();
+    await r.page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]')?.dataset.evReady === '1', undefined, { timeout: 15_000 });
+    assert.ok((await r.page.locator('dialog.pmodal a', { hasText: '참석 예약' }).count()) > 0, '참석 예약 단추');
+    await shot(r.page, `modal-event-${width}.png`);
+    assert.deepEqual(r.errors, []);
+    await r.context.close();
+  }
+});
+
+test('스크립트가 꺼져도 카드 링크로 글 화면에 간다 · 글 주소로 바로 들어오면 온전한 글 화면', async () => {
+  const { page, context } = await open('/songdo/notices/', 360, { js: false });
+  await page.locator('[data-list] a[href="/songdo/notices/202/"]').click();
+  await page.waitForURL('**/songdo/notices/202/');
+  assert.equal(await page.locator('main [data-post-article] h1').textContent(), '[가짜] 송도 공지');
+  assert.equal(await page.locator('dialog').count(), 0);
+  await context.close();
+
+  const direct = await open('/notices/203/', 360);
+  assert.equal(await direct.page.locator('main [data-post-article] h1').textContent(), '[가짜] 통합 공지');
+  assert.equal(await direct.page.locator('dialog.pmodal').count(), 0);
+  assert.match(await direct.page.locator('link[rel="canonical"]').count().then(String), /^[01]$/);
+  assert.deepEqual(direct.errors, []);
+  await direct.context.close();
+});
+
+test('센터 메인 공지 칸 · 센터 이야기 칸 · 통합 메인 입시정보 칸도 카드 → 창', async () => {
+  const { page, errors, context } = await open('/songdo/', 360);
+  await page.locator('#notice').scrollIntoViewIfNeeded();
+  await page.waitForLoadState('networkidle');
+  assert.equal(await page.locator('#notice [data-list] > li.pcard').count(), 3);
+  await shot(page, 'center-main-360.png', true);
+  await page.locator('#notice [data-list] a[data-slot="link"]').first().click();
+  await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+  assert.match(new URL(page.url()).pathname, /^\/(songdo\/)?notices\/\d+\/$/);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+  assert.equal(new URL(page.url()).pathname, '/songdo/');
+  await page.locator('#stories [data-list] a[href="/songdo/stories/101/"]').click();
+  await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+  await page.keyboard.press('Escape');
+  assert.deepEqual(errors, []);
+  await context.close();
+
+  const hub = await open('/', 1280);
+  await hub.page.locator('#admission').scrollIntoViewIfNeeded();
+  await hub.page.locator('#admission [data-list] a[data-slot="link"]').first().click();
+  await hub.page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+  assert.match(new URL(hub.page.url()).pathname, /^\/admission\/\d+\/$/);
+  await hub.context.close();
+});

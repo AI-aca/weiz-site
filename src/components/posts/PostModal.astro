@@ -1,0 +1,51 @@
+---
+/**
+ * 글 바로 보기 창(계획서 Ux8Kd3Rp6Tn2Wq5 묶음 2) — 글 목록 카드(data-post-modal 안의 정적 글 링크)를 누르면
+ * 같은 화면 위 창에 글 화면 본문을 그대로 연다. 한 페이지에 여러 번 넣어도 스크립트는 한 번만 들어간다.
+ * - 주소: 창이 열리면 주소가 그 글 주소로 바뀐다(pushState). 그 주소로 바로 들어오면(공유 · 검색 · RSS · 새로 고침) 온전한 글 화면이다.
+ * - 뒤로 가기 · Esc · 바깥 누르기 · [닫기] · [목록으로]는 창만 닫는다(목록은 보던 자리 그대로).
+ * - 스크립트가 없거나 창을 못 열면 링크 그대로 글 화면으로 간다.
+ * - 첫 화면 JS 를 키우지 않도록 이 스크립트는 누르기 · 뒤로 가기만 듣고, 창 그리기(modal.ts · modal.css)는 처음 쓸 때 받는다.
+ */
+---
+
+<script>
+  import { modalPath } from './modal-path';
+
+  type View = typeof import('./modal');
+  let view: Promise<View> | null = null;
+  const getView = () => (view ??= import('./modal'));
+
+  const cardLink = (target: EventTarget | null): { a: HTMLAnchorElement; path: string } | null => {
+    const a = target instanceof Element ? target.closest('[data-post-modal] a[href]') : null;
+    if (!(a instanceof HTMLAnchorElement) || a.target) return null;
+    const path = modalPath(new URL(a.href));
+    return path ? { a, path } : null;
+  };
+
+  document.addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const hit = cardLink(e.target);
+    if (!hit) return;
+    e.preventDefault();
+    getView()
+      .then((m) => m.openModal(hit.path, { push: true, opener: hit.a }))
+      .catch(() => location.assign(hit.a.href));
+  });
+
+  // 누르려는 낌새(마우스 올림 · 손가락 닿음 · 초점)가 보이면 창 조각과 글을 미리 받는다.
+  const intent = (e: Event) => {
+    const hit = cardLink(e.target);
+    if (hit) void getView().then((m) => m.prefetch(hit.path), () => undefined);
+  };
+  document.addEventListener('pointerover', intent, { passive: true });
+  document.addEventListener('focusin', intent);
+
+  // 뒤로 가기 = 창 닫기, 앞으로 가기 = 창 다시 열기(같은 문서 안의 기록)
+  window.addEventListener('popstate', () => {
+    const state = history.state as { pmodal?: unknown } | null;
+    const path = typeof state?.pmodal === 'string' ? state.pmodal : null;
+    if (path) void getView().then((m) => m.openModal(path, { push: false }), () => location.reload());
+    else if (view) void view.then((m) => m.closeNow());
+  });
+</script>

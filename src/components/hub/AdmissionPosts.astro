@@ -6,6 +6,7 @@
  * 빌드 때 읽은 글을 먼저 그리고, 화면에 가까워지면 최신을 다시 조회한다. 글이 0건이면 칸을 감춘다.
  */
 import PostCard from '../posts/PostCard.astro';
+import PostModal from '../posts/PostModal.astro';
 import { listPath, postHref } from '../../lib/posts';
 import { builtIds, builtList } from '../../lib/posts-build';
 
@@ -31,12 +32,13 @@ const CARD_SIZES = '(min-width: 1024px) 20vw, (min-width: 768px) 50vw, 100vw';
       <h2 id="admission-title" class="h-section">입시정보</h2>
       <a class="more-link" href={listPath('admission', null)}>전체 보기 <span aria-hidden="true">→</span></a>
     </header>
-    <ul class="admission__list" aria-label="입시정보 최근 글" data-list>
+    <ul class="admission__list" aria-label="입시정보 최근 글" data-list data-post-modal>
       {initial.map((post, i) => <PostCard post={post} href={postHref(post, builtSet)} sizes={i === 0 ? FEATURE_SIZES : CARD_SIZES} />)}
     </ul>
   </div>
   <template data-tpl="card"><PostCard /></template>
 </section>
+<PostModal />
 
 <script>
   import { fetchPostPage } from '../../lib/posts-data';
