@@ -194,6 +194,9 @@ const now = Date.now();
           ul.append(item);
         }
         holder.replaceChildren(list);
+        // 늦게 그린 목록이 스켈레톤보다 길면 이미 포커스 받은 "전체 일정 보기"가 하단 바 밑으로 밀린다(WCAG 2.4.11 · verify C4) — scroll-padding 안으로 다시 끌어온다.
+        const a = document.activeElement;
+        if (a instanceof HTMLElement && root.contains(a)) a.scrollIntoView({ block: 'nearest' });
         root.dataset.loaded = '1';
       };
       // 감춘 칸은 화면 위치를 잴 수 없으므로 첫 화면 뒤 바로 조회한다(빌드 뒤 설명회가 생긴 경우).
