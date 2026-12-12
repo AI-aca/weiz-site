@@ -1,0 +1,8 @@
+#!/bin/sh
+# 올리기(git push) 전 자동 검사. 설치: npm run hooks:install (git config --local core.hooksPath .githooks)
+# 검사 내용 · 실패 시 고치는 법: scripts/pre-push-check.mjs
+if [ ! -f scripts/pre-push-check.mjs ]; then
+  echo "pre-push: scripts/pre-push-check.mjs 가 없는 브랜치라 검사를 건너뜁니다."
+  exit 0
+fi
+exec node scripts/pre-push-check.mjs "$@"

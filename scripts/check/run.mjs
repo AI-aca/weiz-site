@@ -4,6 +4,7 @@
  * dist 가 있으면 방문자 페이지가 받는 HTML · JS 에 합격 실적 실명 칸 · 실명 함수 이름이 없는지(scripts/check/private-names.mjs)와 성능 예산(scripts/check/budget.mjs: 첫 화면 JS·preload 글꼴·첫 화면 이미지·렌더를 막는 CSS·첫 화면 제목 글자의 preload 조각 포함·첫 화면 뒤 칸 그리기 미룸)도 검사한다.
  * dist 와 상관없이 서버 함수용 복사본(supabase/functions/_shared)이 원본(src/lib)과 같은지도 본다(scripts/check/shared-copy.mjs).
  * src · public · supabase · scripts · docs 의 글자 파일이 UTF-8(BOM 없음)이고 깨짐 문자(U+FFFD)가 없는지도 본다(scripts/check/encoding.mjs).
+ * 없앤 기능 낱말(removed-features)은 src · dist 와 함께 HANDOFF.md · AGENTS.md · docs/*.md · scripts(검사 폴더 제외)도 본다(scripts/check/removed-features.mjs).
  *   --require-dist : dist 가 없으면 실패로 처리
  */
 import { readdir, readFile, stat } from 'node:fs/promises';
@@ -14,6 +15,7 @@ import { BUDGET, checkBudget } from './budget.mjs';
 import { checkPrivateNames } from './private-names.mjs';
 import { checkSharedCopies, SHARED_COPY_FILES } from './shared-copy.mjs';
 import { checkEncoding, ENCODING_ROOTS, isEncodingTarget } from './encoding.mjs';
+import { isRemovedFeaturesTarget } from './removed-features.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const requireDist = process.argv.includes('--require-dist');
@@ -48,6 +50,11 @@ const files = [];
 for (const r of roots) {
   if (await exists(path.join(ROOT, r))) files.push(...(await walk(path.join(ROOT, r))));
 }
+// 문서 · 스크립트는 없앤 기능 낱말 규칙만 본다(다른 규칙의 applies 는 src · public · dist 만 고른다)
+for (const r of ['docs', 'scripts']) {
+  if (await exists(path.join(ROOT, r))) files.push(...(await walk(path.join(ROOT, r))).filter((f) => isRemovedFeaturesTarget(path.relative(ROOT, f).split(path.sep).join('/'))));
+}
+for (const r of ['HANDOFF.md', 'AGENTS.md']) if (await exists(path.join(ROOT, r))) files.push(path.join(ROOT, r));
 
 let count = 0;
 for (const full of files) {

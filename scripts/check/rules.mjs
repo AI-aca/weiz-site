@@ -6,6 +6,7 @@
 import path from 'node:path';
 import { BANNED_PHRASES } from '../../src/lib/content-rules.ts';
 import { PROMPT_MARKER } from '../../supabase/functions/_shared/prompt-marker.ts';
+import { checkRemovedFeatures, isRemovedFeaturesTarget } from './removed-features.mjs';
 
 /** banned-phrases 가 보지 않는 목록 파일(금지 · 과장 낱말을 그대로 적은 곳) */
 const BANNED_LIST_FILES = new Set(['src/lib/content-rules.ts', 'src/lib/tone.ts', 'src/lib/__tests__/tone.test.mjs']);
@@ -356,6 +357,13 @@ export const rules = [
       }
       return findings;
     },
+  },
+  {
+    // 없앤 기능 낱말(카카오톡 상담 · 수강신청 · 수강후기 · 시간표 · 내신분석 칸): 문서(HANDOFF · AGENTS · docs) · 코드 문자열 · 빌드된 화면. scripts/check/removed-features.mjs
+    id: 'removed-features',
+    scope: 'both',
+    applies: isRemovedFeaturesTarget,
+    check: checkRemovedFeatures,
   },
 ];
 

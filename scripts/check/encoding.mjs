@@ -44,7 +44,8 @@ function firstBadLine(bytes) {
 /**
  * @param {string} _rel 저장소 기준 경로(메시지용)
  * @param {Uint8Array} bytes 파일 바이트
- * @returns {{ rule: 'utf8-no-bom' | 'no-replacement-char', line: number, message: string }[]}
+ * @returns {{ rule: 'utf8-no-bom' | 'no-replacement-char', line: number, message: string, invalidUtf8?: true }[]}
+ *   invalidUtf8: UTF-8 로 읽을 수 없는 바이트가 있다(BOM 과 구분 — 이때는 글자 검사를 더 하지 않는다. check:staged 가 본다)
  */
 export function checkEncoding(_rel, bytes) {
   const findings = [];
@@ -62,6 +63,7 @@ export function checkEncoding(_rel, bytes) {
     findings.push({
       rule: 'utf8-no-bom',
       line: firstBadLine(bytes),
+      invalidUtf8: true,
       message: 'UTF-8 이 아닌 바이트가 있습니다(CP949 등으로 저장된 듯). 한글이 깨집니다. 원본을 UTF-8 로 다시 저장하세요(셸 리다이렉트 > 로 만들지 말 것).',
     });
     return findings;
