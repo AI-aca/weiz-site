@@ -1,7 +1,9 @@
 /**
  * 글 목록 브라우저 도우미: PostCard 빈 틀(<template>)을 복제해 글자로만 채운다(textContent, XSS 방지).
  */
-import { cardLabel, formatPostDate, postHref, type PostSummary } from '../../lib/posts';
+import { cardLabel, formatPostDate, noticeKind, postHref, type PostSummary } from '../../lib/posts';
+import type { PostEvent } from '../../lib/post-event';
+import { applyCardEvent } from './card-event';
 import { cardFlags } from './meta';
 import { imageSet, postDefaultImage } from '../../lib/images';
 
@@ -32,9 +34,18 @@ function setDate(el: HTMLElement | null, iso: string | null): void {
 /**
  * eager: 첫 화면에 걸리는 카드(목록 첫 카드)는 보이는 그림을 바로 받는다(LCP).
  * markHub: 센터 공지 목록에서 통합 공지에 "통합" 표시.
+ * event: 설명회·간담회 안내 글의 짝 일정(posts-data.ts fetchPostEvents) — 신청 상태 · 마감일 · [참석 예약].
  */
-export function fillCard(root: ParentNode, post: PostSummary, built: ReadonlySet<number>, eager = false, markHub = false): HTMLElement {
+export function fillCard(
+  root: ParentNode,
+  post: PostSummary,
+  built: ReadonlySet<number>,
+  eager = false,
+  markHub = false,
+  event: PostEvent | null = null,
+): HTMLElement {
   const li = cloneTpl(root, 'card');
+  li.dataset.kind = noticeKind(post);
   slot<HTMLAnchorElement>(li, 'link')?.setAttribute('href', postHref(post, built));
   const img = slot<HTMLImageElement>(li, 'cover');
   if (img) {
@@ -76,6 +87,8 @@ export function fillCard(root: ParentNode, post: PostSummary, built: ReadonlySet
   setDate(slot(li, 'date'), post.published_at);
   setText(slot(li, 'title'), post.title);
   setText(slot(li, 'summary'), post.summary);
+  slot(li, 'ev-reserve')?.setAttribute('aria-label', `${post.title} 참석 예약`);
+  applyCardEvent(li, event);
   return li;
 }
 

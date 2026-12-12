@@ -5,10 +5,14 @@
  * - 분류로 거르기: ?category=분류 (센터 이야기·입시정보). 최신순(상단 고정 먼저), 20개씩 '더 보기'(무한 스크롤 금지).
  * - 빌드 뒤 발행돼 정적 페이지가 없는 글은 대체 주소(…/view/?no=)로 연결한다.
  * - 모든 목록이 카드다(공지사항도 카드, 계획서 Ux8Kd3Rp6Tn2Wq5 묶음 1). 카드를 누르면 같은 화면 위 바로 보기 창(PostModal.astro).
+ * - 공지사항은 종류로 고른다: ?kind=열쇠(posts.ts NOTICE_KINDS — 설명회·행사 · 소식지 · 학급 안내 · 일반 공지). 칩은 목록에 실제로 있는 종류가
+ *   둘 이상일 때만 보인다. 설명회·간담회 안내 글 카드는 신청 상태 · 마감일 · [참석 예약](card-event.ts).
  */
 import PostCard from './PostCard.astro';
 import PostModal from './PostModal.astro';
-import { listPath, postHref, type PostSummary } from '../../lib/posts';
+import { NOTICE_KINDS, listPath, noticeKind, postHref, type PostSummary } from '../../lib/posts';
+import { builtPostEvent } from '../../lib/posts-build';
+import './card-event.css';
 import type { Scope } from '../../lib/posts-data';
 import { PAGE_SIZE } from './page-size';
 
@@ -30,6 +34,10 @@ const builtSet = new Set(built);
 const first = initial.slice(0, PAGE_SIZE);
 const base = listPath(scope.type, scope.centerId);
 const markHub = Boolean(scope.withHub);
+const events = await Promise.all(first.map((p) => builtPostEvent(p)));
+const present = new Set(initial.map((p) => noticeKind(p)));
+const kinds = scope.type === 'notice' ? NOTICE_KINDS.filter((k) => present.has(k.key)) : [];
+const kindChips = kinds.length > 1 ? kinds : [];
 ---
 
 <div
@@ -39,6 +47,7 @@ const markHub = Boolean(scope.withHub);
   data-built={JSON.stringify(built)}
   data-post-modal
   data-categories={JSON.stringify(categories)}
+  data-kinds={JSON.stringify(kindChips.map((k) => [k.key, k.label]))}
   data-empty={emptyText}
 >
   {
@@ -61,8 +70,32 @@ const markHub = Boolean(scope.withHub);
       </nav>
     )
   }
+  {
+    kindChips.length > 0 && (
+      <nav class="plist__filter" aria-label={`${label} 종류`}>
+        <ul>
+          <li>
+            <a href={base} aria-current="true" data-kind-filter="">
+              전체
+            </a>
+          </li>
+          {kindChips.map((k) => (
+            <li>
+              <a href={`${base}?kind=${k.key}`} data-kind-filter={k.key}>
+                {k.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    )
+  }
   <ul class="plist__list" aria-label={label} data-list>
-    {first.map((post, i) => <PostCard post={post} href={postHref(post, builtSet)} eager={i === 0} tile={tile} markHub={markHub} />)}
+    {
+      first.map((post, i) => (
+        <PostCard post={post} href={postHref(post, builtSet)} eager={i === 0} tile={tile} markHub={markHub} event={events[i]} />
+      ))
+    }
   </ul>
   <p class="plist__status" role="status" data-status hidden={first.length > 0}>{first.length > 0 ? '' : emptyText}</p>
   <button class="plist__more" type="button" data-more hidden={initial.length <= PAGE_SIZE}>더 보기</button>
@@ -72,8 +105,10 @@ const markHub = Boolean(scope.withHub);
 
 <script>
   import { afterFirstScreen } from '../../lib/lazy-data';
-  import { fetchPostPage, type Scope } from '../../lib/posts-data';
+  import { fetchPostEvents, fetchPostPage, type Scope } from '../../lib/posts-data';
+  import type { PostEvent } from '../../lib/post-event';
   import { fillCard, readBuilt } from './client';
+  import { judgeCards } from './card-event';
   import { PAGE_SIZE } from './page-size';
 
   /** 목록 항목의 보이는 내용: 링크 주소 · 글자 · 보이는 그림 주소 */
@@ -92,21 +127,31 @@ const markHub = Boolean(scope.withHub);
     const status = root.querySelector<HTMLElement>('[data-status]')!;
     const more = root.querySelector<HTMLButtonElement>('[data-more]')!;
 
-    const wanted = new URLSearchParams(location.search).get('category');
+    const params = new URLSearchParams(location.search);
+    const wanted = params.get('category');
     const category = wanted && categories.includes(wanted) ? wanted : null;
     for (const a of root.querySelectorAll<HTMLAnchorElement>('[data-category]')) {
       if ((a.dataset.category || null) === category) a.setAttribute('aria-current', 'true');
       else a.removeAttribute('aria-current');
     }
+    // 공지사항 종류(칩에 있는 종류만)
+    const kinds = new Map(JSON.parse(root.dataset.kinds ?? '[]') as [string, string][]);
+    const wantedKind = params.get('kind');
+    const kind = wantedKind && kinds.has(wantedKind) ? wantedKind : null;
+    for (const a of root.querySelectorAll<HTMLAnchorElement>('[data-kind-filter]')) {
+      if ((a.dataset.kindFilter || null) === kind) a.setAttribute('aria-current', 'true');
+      else a.removeAttribute('aria-current');
+    }
 
-    const empty = () => (category ? `'${category}' 분류의 글이 없습니다.` : (root.dataset.empty ?? ''));
+    const empty = () =>
+      category ? `'${category}' 분류의 글이 없습니다.` : kind ? `'${kinds.get(kind)}' 종류의 글이 없습니다.` : (root.dataset.empty ?? '');
 
-    /** 빌드 때 그린 목록에서 고른 분류의 글만 남긴다(최신 조회 전·조회 실패 때). */
+    /** 빌드 때 그린 목록에서 고른 분류 · 종류의 글만 남긴다(최신 조회 전·조회 실패 때). */
     const keepCategory = () => {
-      if (!category) return;
+      if (!category && !kind) return;
       for (const li of [...list.children] as HTMLElement[]) {
         const c = li.querySelector('[data-slot="category"]')?.textContent ?? '';
-        if (c !== category) li.remove();
+        if ((category && c !== category) || (kind && li.dataset.kind !== kind)) li.remove();
       }
       status.textContent = list.children.length ? '' : empty();
       status.hidden = list.children.length > 0;
@@ -114,14 +159,23 @@ const markHub = Boolean(scope.withHub);
     };
     // 분류를 골랐으면 최신 조회를 기다리지 않고 바로 거른다(첫 화면에 다른 분류 글이 보였다 바뀌지 않게).
     keepCategory();
-    const render = (rows: Parameters<typeof fillCard>[1][], first: boolean) =>
-      rows.map((post, i) => fillCard(root, post, built, first && i === 0, Boolean(scope.withHub)));
+    // 설명회 안내 글 카드: 빌드 때 상태를 지금 시각으로 다시 판정(빌드 뒤 마감 · 지남)
+    judgeCards(list);
+    const render = (rows: Parameters<typeof fillCard>[1][], first: boolean, events: Map<string, PostEvent>) =>
+      rows.map((post, i) =>
+        fillCard(root, post, built, first && i === 0, Boolean(scope.withHub), post.event_id ? (events.get(post.event_id) ?? null) : null),
+      );
 
     let page = 0;
     const load = async (reset: boolean) => {
       more.disabled = true;
       list.setAttribute('aria-busy', 'true');
-      const loaded = await fetchPostPage(scope, page, PAGE_SIZE, category);
+      const loaded = await fetchPostPage(scope, page, PAGE_SIZE, category, kind);
+      // 안내 글의 짝 일정(한 번에). 못 읽으면 상태 칸 없이 그린다.
+      const evLoaded = loaded.ok
+        ? await fetchPostEvents(loaded.data.rows.flatMap((r) => (r.event_id ? [r.event_id] : [])))
+        : null;
+      const events = evLoaded?.ok ? evLoaded.data : new Map<string, PostEvent>();
       list.removeAttribute('aria-busy');
       more.disabled = false;
       if (!loaded.ok) {
@@ -133,9 +187,9 @@ const markHub = Boolean(scope.withHub);
       if (reset) {
         // 빌드 때 그린 항목과 보이는 내용이 같으면 그 요소를 그대로 둔다(그림을 다시 받고 그리지 않게, LCP 그림 유지).
         const old = [...list.children] as HTMLElement[];
-        list.replaceChildren(...render(rows, true).map((el, i) => (old[i] && signature(old[i]) === signature(el) ? old[i] : el)));
+        list.replaceChildren(...render(rows, true, events).map((el, i) => (old[i] && signature(old[i]) === signature(el) ? old[i] : el)));
       } else {
-        list.append(...render(rows, false));
+        list.append(...render(rows, false, events));
       }
       page += 1;
       more.hidden = !hasMore;
