@@ -333,11 +333,52 @@ test('360px PDF → 파일째 · 칸은 "확인 필요"(노란 칸) → [직접 
   assert.ok(yellow > 0, 'PDF 칸이 노란 칸이 아님');
   assert.match(await page.locator('[data-mf-yellow]').first().textContent(), /파일에서 읽은 값이라/);
   assert.equal(await page.locator('[data-source-notext]').count(), 1, 'PDF 는 원문 글자 없음 안내');
+  const factsTitle = await page.locator('[data-source-view] .adm-progress__t').first().textContent();
+  assert.equal(factsTitle, '사실 조각', 'PDF 에 "누르면 원문의 그 자리로" 제목');
   await checkScreen(page, '③ PDF 확인 360', 360);
   await shot(page, '7-check-pdf-360.png');
   await page.locator('[data-mf-to-direct]').click();
   await page.locator('[data-write-step="pick"]').waitFor();
   assert.equal(await page.locator('[data-make-from-link]').count(), 1, '틀 고르기에 자료로 만들기 진입 링크');
+});
+
+test('360px 설명회로 만든 자료 글: 저장 전 새로 고침에도 기기 보관본에 자료 표시(from extract)가 남음 · 자료 원문은 없음', async () => {
+  const page = await newPage(360);
+  await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [], events: [] }, keepInserts: true, functions: { 'ai-extract': extractFn() } });
+  await page.goto(`${base}/admin/make-from/`);
+  await stage(page, 'input');
+  await page.getByLabel('메모 붙여넣기').fill(`${M1} 문의 ${PHONE}`);
+  await page.locator('[data-mf-read]').click();
+  await stage(page, 'kind');
+  await page.locator('[data-mf-other] summary').click();
+  await page.locator('[data-mf-kind="event_notice"]').click();
+  await stage(page, 'check');
+  assert.equal(await page.locator('[data-mf-stage]').getAttribute('data-mf-template'), 'event_notice');
+  for (let i = 0; i < 20 && (await page.locator('[data-mf-ok]').count()) > 0; i++) await page.locator('[data-mf-ok]').first().click();
+  assert.equal(await page.locator('[data-mf-yellow]').count(), 0);
+  await page.locator('[data-mf-next]').click();
+  await page.locator('[data-write-step="info"]').waitFor();
+  await page.waitForTimeout(800);
+  const stored = () =>
+    page.evaluate(() =>
+      Object.keys(localStorage)
+        .filter((k) => k.startsWith('weiz.admin.draft'))
+        .map((k) => JSON.parse(localStorage.getItem(k) ?? 'null')),
+    );
+  const before = await stored();
+  assert.equal(before.length, 1);
+  assert.equal(before[0].template, 'event_notice');
+  assert.equal(before[0].ai?.from, 'extract', '설명회 자료 글의 보관본에 자료 표시가 없음');
+  assert.ok(!JSON.stringify(before).includes('[전화번호]'), '자료 원문이 기기 보관본에 남음');
+  // 새로 고침 → 보관본으로 이어 하기 → 다시 보관해도 자료 표시 유지
+  await page.reload();
+  await page.locator('[data-resume]').waitFor();
+  await page.locator('[data-write-step="info"] [data-field="title"]').fill('[가짜] 설명회 새 제목');
+  await page.waitForTimeout(800);
+  const after = await stored();
+  assert.equal(after[0].fields.title, '[가짜] 설명회 새 제목', '새로 고침 뒤 다시 보관되지 않음');
+  assert.equal(after[0].ai?.from, 'extract', '새로 고침 뒤 자료 표시가 사라짐');
+  assert.equal(after[0].ai?.run_id, 501);
 });
 
 test('360px 사진 → 1600px 로 줄여 인라인 · 사람 이름 물음 → name_answers · 배포 전(404) 안내 · [처음부터 다시]', async () => {

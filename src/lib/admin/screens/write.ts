@@ -464,13 +464,16 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
    * 걸린 문장 남음 검사와 원본 기록이 새로 고침 뒤에도 그대로 되게. 서버 기록을 이미 읽었으면(sourcesSaved) 서버 것을 쓴다.
    */
   function restoreAi(d: Draft | null): void {
-    if (!d || d.ai === undefined || isEventRow || ai.sourcesSaved) return;
+    if (!d || d.ai === undefined || ai.sourcesSaved) return;
+    const fromExtract = (d.ai as { from?: unknown } | null)?.from === 'extract';
+    // 설명회 글은 AI 문장을 보관하지 않는다 — 자료로 만든 설명회 글만 예외(저장할 때 자료 원문 기록 없음으로 남기게)
+    if (isEventRow && !fromExtract) return;
     const kept = readAiOutput(d.ai);
     if (!kept) return;
     ai.used = kept;
     ai.usedRequest = null;
     // 자료로 만든 글(W-H): 자료 원문은 보관하지 않았으므로 저장할 때 "자료 원문 기록 없음"으로 남긴다
-    ai.fromExtract = (d.ai as { from?: unknown } | null)?.from === 'extract';
+    ai.fromExtract = fromExtract;
   }
   restoreAi(resumed);
   /**
@@ -578,7 +581,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       fresh: [...fresh],
       step,
       // AI 문장: 초안 · 걸린 곳까지만(메모 · 보낸 자료는 보관하지 않음)
-      ...(ai.used && !isEv() ? { ai: { run_id: ai.used.run_id, run_ids: ai.used.run_ids, title: ai.used.title, summary: ai.used.summary, body: ai.used.body, passed: ai.used.passed, hits: ai.used.hits, ...(ai.fromExtract ? { from: 'extract' } : {}) } } : {}),
+      ...(ai.used && (!isEv() || ai.fromExtract) ? { ai: { run_id: ai.used.run_id, run_ids: ai.used.run_ids, title: ai.used.title, summary: ai.used.summary, body: ai.used.body, passed: ai.used.passed, hits: ai.used.hits, ...(ai.fromExtract ? { from: 'extract' } : {}) } } : {}),
       // 메모 채우기의 남은 노란 칸(메모 글자 · 원문 조각은 넣지 않는다)
       ...(pending.length ? { fill: pending } : {}),
     };
