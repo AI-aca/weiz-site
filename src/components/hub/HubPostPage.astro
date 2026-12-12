@@ -122,11 +122,16 @@ const description = post ? postDescription({ ...post, summary: templateSummary(p
 
   .post .post-body .post-adm-source {
     margin-top: 32px;
-    padding-top: 16px;
+    padding-top: 6px;
     border-top: 1px solid var(--c-line);
   }
 
+  /* 출처 링크: 누르는 영역 44px(작은 글자 줄이라 줄 높이만으로는 모자람) */
   .post .post-body .post-adm-source a {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    min-height: var(--tap);
     color: var(--c-ink);
   }
 
