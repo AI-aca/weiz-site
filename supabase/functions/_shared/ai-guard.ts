@@ -851,8 +851,6 @@ function closedReasonOf(w: string): string | null {
 
 // ── 이름 꼴 ──────────────────────────────────────────
 
-const SURNAME_CLASS = `(?:${SURNAMES_2.join('|')}|[${[...SURNAMES_1].join('')}])`;
-
 /** 이름 가운데를 가린 글자(김○가 · 박O짜 · 이○○ · 김*가) */
 const MASK_CH = '[○◯●◎*＊×ＯOXＸ]';
 /** 호칭 없이 볼 때의 가린 글자. × · X 는 수식 · 채점 표시(가×나 · 오답× · OX)에 흔해서 뺀다 */
@@ -1354,6 +1352,19 @@ function titleSpacedName(ones: readonly string[], word: string): { name: string;
  * 호칭 없는 "…이가 · 이는 · 이를 · 이랑은 · 이라서" · "…에게 · 에게까지 · 한테서" 꼴(입력 물음에만 — AI 문장 쪽은 보지 않는다).
  * 이름 X(2~4자, 복성 5자) + 이 + 조사 표의 한 항목, 또는 X + 에게 · 한테 + (없음 | 조사 표의 한 항목). 앞에 한 글자 성 마디가 띄어 있으면 붙인다("노 카빈이가").
  */
+/**
+ * 한 어절(한글만)에서 "X + 이 + 조사 표의 한 항목" 또는 "X + 에게 · 한테 + (없음 | 조사 표의 한 항목)"의 X(두 글자 이상). 없으면 null.
+ * 조사 표를 긴 것부터 하나씩 대 보던 것과 같은 결과: 가장 긴 조사 = 가장 앞의 "이"(두 번째 글자 뒤)이므로 앞에서부터 "이"를 찾아 뒤 글이 표의 한 항목인지 본다.
+ * "에게 · 한테"는 예전 순서대로 붙은 조사 없음이 먼저, 다음이 가장 긴 조사(가장 앞의 "에게 · 한테").
+ */
+function bareNameOf(w: string): { name: string; withI: boolean } | null {
+  for (let i = w.indexOf('이', 2); i !== -1; i = w.indexOf('이', i + 1)) if (PARTICLE_SET.has(w.slice(i + 1))) return { name: w.slice(0, i), withI: true };
+  for (const e of ['에게', '한테']) {
+    if (w.length - e.length >= 2 && w.endsWith(e)) return { name: w.slice(0, -e.length), withI: false };
+    for (let i = w.indexOf(e, 2); i !== -1; i = w.indexOf(e, i + 1)) if (PARTICLE_SET.has(w.slice(i + e.length))) return { name: w.slice(0, i), withI: false };
+  }
+  return null;
+}
 function bareSites(v: View): { name: string; text: string; word: string; withI: boolean; i: number; j: number }[] {
   const out: { name: string; text: string; word: string; withI: boolean; i: number; j: number }[] = [];
   const ws = wordsOf(v);
@@ -1361,27 +1372,10 @@ function bareSites(v: View): { name: string; text: string; word: string; withI: 
     const w = ws[k].text;
     // 호칭이 든 어절은 호칭 문법(titleSites)이 본다("어린이에게" · "선생님이")
     if (!HANGUL_WORD.test(w) || w.length < 3 || titleOccs(w).length) continue;
-    let name = '';
-    let withI = false;
-    for (const p of PARTICLES) {
-      if (w.length - p.length - 1 >= 2 && w.endsWith(`이${p}`)) {
-        name = w.slice(0, -(p.length + 1));
-        withI = true;
-        break;
-      }
-    }
-    if (!name) {
-      for (const e of ['에게', '한테']) {
-        for (const p of ['', ...PARTICLES]) {
-          if (w.length - e.length - p.length >= 2 && w.endsWith(e + p)) {
-            name = w.slice(0, -(e.length + p.length));
-            break;
-          }
-        }
-        if (name) break;
-      }
-    }
-    if (!name || name.length > (isSurname2(name) ? 5 : 4)) continue;
+    const bare = bareNameOf(w);
+    if (!bare) continue;
+    const { name, withI } = bare;
+    if (name.length > (isSurname2(name) ? 5 : 4)) continue;
     const prev = k > 0 && !ws[k].softBefore ? ws[k - 1].text : '';
     // 수 + 셈 단위("한 사람에게")는 이름이 아니다
     if (NUMBER_1.has(prev) && isCounterWord(name)) continue;
@@ -1427,8 +1421,73 @@ const cleanNames = (xs: readonly string[] | undefined) =>
 /** 이미 잡은 이름(knownNames · 답한 이름 · 가린 이름)의 재등장 — 검사 글 기준. 글자 사이 빈칸 하나("가 짜민"), 앞에 성을 붙인 꼴("가미" → "허가미" · "허 가미") */
 /** 알려진 이름 + 조사를 뗀 꼴("하민이를" → "하민이" · "하민") — 답한 말에 조사가 붙어 있어도 이름의 다른 자리를 막고 가린다(넘치게 막는 쪽) */
 const knownForms = (xs: readonly string[] | undefined) => [...new Set(cleanNames(xs).flatMap((n) => tailVariants(n).filter((x) => x.length >= 2)))];
-const looseName = (n: string) => [...n].map(esc).join(' ?');
-const knownRe = (n: string) => new RegExp(`(?<![가-힣])(?:${SURNAME_CLASS} ?)?${looseName(n)}${AFTER_KNOWN}`, 'gu');
+/** 이름 뒤 경계(AFTER_KNOWN)를 한 자리에서만 본다 — 모듈을 읽을 때 한 번만 만든다(이름마다 큰 정규식을 새로 만들지 않게, 긴 글 · 많은 이름 성능) */
+const AFTER_KNOWN_AT = new RegExp(AFTER_KNOWN, 'uy');
+const isHangulCode = (c: number) => c >= 0xac00 && c <= 0xd7a3;
+/**
+ * 이름 글자(코드 포인트) cps[i] 가 pos 에 그대로 있고, 그 뒤 글자들이 빈칸 0~1칸을 사이에 두고 이어지며, 끝에서 AFTER_KNOWN 이 맞으면 끝 자리. 아니면 -1.
+ * 정규식 ` ?`(욕심 — 빈칸을 먹는 쪽 먼저, 안 되면 되돌아가 안 먹는 쪽)과 같은 순서로 본다.
+ */
+function knownNameAt(s: string, pos: number, cps: readonly number[], i: number): number {
+  const cp = s.codePointAt(pos);
+  if (cp !== cps[i]) return -1;
+  return knownGapAt(s, pos + (cp > 0xffff ? 2 : 1), cps, i + 1);
+}
+/** pos 에서 빈칸 하나(있으면 먼저)를 건너 cps[i] 부터 맞춘다. i 가 끝이면 AFTER_KNOWN 만 본다 */
+function knownGapAt(s: string, pos: number, cps: readonly number[], i: number): number {
+  if (i === cps.length) {
+    AFTER_KNOWN_AT.lastIndex = pos;
+    return AFTER_KNOWN_AT.test(s) ? pos : -1;
+  }
+  if (s.charCodeAt(pos) === 32) {
+    const e = knownNameAt(s, pos + 1, cps, i);
+    if (e >= 0) return e;
+  }
+  return knownNameAt(s, pos, cps, i);
+}
+/** 앞에 성(복성 · 한 글자 성)과 빈칸 하나를 붙인 꼴부터(예전 정규식의 성 묶음 — 복성 일곱 개를 차례로, 그다음 한 글자 성 — 순서 그대로), 안 되면 이름만 */
+function knownMatchAt(s: string, p: number, cps: readonly number[], allowSurname: boolean): number {
+  if (p > 0 && isHangulCode(s.charCodeAt(p - 1))) return -1;
+  if (allowSurname) {
+    for (const x of SURNAMES_2) {
+      if (!s.startsWith(x, p)) continue;
+      const e = knownGapAt(s, p + x.length, cps, 0);
+      if (e >= 0) return e;
+    }
+    if (SURNAMES_1.has(s[p])) {
+      const e = knownGapAt(s, p + 1, cps, 0);
+      if (e >= 0) return e;
+    }
+  }
+  return knownNameAt(s, p, cps, 0);
+}
+/**
+ * 이미 잡은 이름(n)의 재등장 자리(검사 글 s 기준, 앞에서부터 · 겹침 없음). 예전 정규식
+ * `(?<![가-힣])(?:(?:복성|한 글자 성) ?)?` + 이름 글자 사이 ` ?` + AFTER_KNOWN(allowSurname = false 이면 성 붙이기 없음)의 matchAll 과 같은 결과를,
+ * 이름 첫 글자를 indexOf 로 찾고 그 앞 세 자리(성 두 글자 + 빈칸)까지만 맞춰 보는 방식으로 낸다.
+ */
+function findKnownMatches(s: string, n: string, allowSurname: boolean): { start: number; end: number }[] {
+  const out: { start: number; end: number }[] = [];
+  const cps = [...n].map((c) => c.codePointAt(0)!);
+  if (!cps.length) return out;
+  const first = String.fromCodePoint(cps[0]);
+  const back = allowSurname ? 3 : 0;
+  let next = 0;
+  for (let q = s.indexOf(first); q !== -1; q = s.indexOf(first, Math.max(next, q + 1))) {
+    let p = Math.max(q - back, next);
+    for (; p <= q; p++) {
+      // 정규식(u)은 짝을 이룬 대리 글자 가운데에서 시작하지 않는다
+      if (p > 0 && (s.charCodeAt(p) & 0xfc00) === 0xdc00 && (s.charCodeAt(p - 1) & 0xfc00) === 0xd800) continue;
+      const e = knownMatchAt(s, p, cps, allowSurname);
+      if (e >= 0) {
+        out.push({ start: p, end: e });
+        break;
+      }
+    }
+    next = p <= q ? out[out.length - 1].end : q + 1;
+  }
+  return out;
+}
 
 /** 확실 ⑦ 걸림(원래 글 자리). forms = 같은 글의 nameForms */
 function sureNameHits(t: string, v: View, ctx: AiGuardContext, out: PrincipleHit[], forms: readonly NameForm[]) {
@@ -1439,8 +1498,8 @@ function sureNameHits(t: string, v: View, ctx: AiGuardContext, out: PrincipleHit
     out.push({ rule: 'person_name', index: sp.start, match: t.slice(sp.start, sp.end), why: WHY.person_name });
   }
   for (const n of knownForms(ctx.knownNames)) {
-    for (const m of v.s.matchAll(knownRe(n))) {
-      const sp = spanOf(v, m.index, m.index + m[0].length);
+    for (const m of findKnownMatches(v.s, n, true)) {
+      const sp = spanOf(v, m.start, m.end);
       out.push({ rule: 'person_name', index: sp.start, match: t.slice(sp.start, sp.end), why: WHY.person_name });
     }
   }
@@ -1476,7 +1535,7 @@ function suspectsIn(
     if (f.tier === 'suspect') out.push({ text: f.name, index: f.nameStart, end: f.nameEnd, why: WIDE_SET.has(f.suffix) ? WHY_SUSPECT.title : f.name.length !== f.nameEnd - f.nameStart ? WHY_SUSPECT.spaced : WHY_SUSPECT.ui });
   }
   for (const n of cleanNames(ctx.suspectNames)) {
-    for (const m of v.s.matchAll(knownRe(n))) push(n, m.index, m.index + m[0].length, WHY_SUSPECT.known);
+    for (const m of findKnownMatches(v.s, n, true)) push(n, m.start, m.end, WHY_SUSPECT.known);
   }
   const no = new Set(cleanNames(ctx.notNames));
   // 확실 걸림 자리(시작 순)와 겹치는지: 두 포인터로 한 번만 훑는다
@@ -1500,8 +1559,8 @@ function suspectsIn(
  * 확실로 올린다(사람이 "이름입니다"라고 답한 말 — 띄어 쓴 꼴 "이 사아"처럼 글자 그대로 찾을 수 없는 자리도 의심 자리로 막는다).
  * 확실 걸림끼리 같은 자리(앞이 같은 것)는 principleOne 이 하나로 줄인다.
  */
-function nameHits(t: string, ctx: AiGuardContext): { sure: PrincipleHit[]; suspects: NameSuspect[] } {
-  const v = viewOf(t);
+function nameHits(t: string, ctx: AiGuardContext, view?: View): { sure: PrincipleHit[]; suspects: NameSuspect[] } {
+  const v = view ?? viewOf(t);
   const forms = nameForms(t, v);
   const sure: PrincipleHit[] = [];
   sureNameHits(t, v, ctx, sure, forms);
@@ -1556,6 +1615,11 @@ export const NAME_LISTS = {
   titleCompounds: TITLE_COMPOUNDS as readonly string[],
   titleModifiers: TITLE_MODIFIERS as ReadonlySet<string>,
   personOnlyTitles: PERSON_ONLY_TITLES as ReadonlySet<string>,
+  /** 성능 고침의 같은 결과 시험용: 알려진 이름 재등장 자리 찾기 · 호칭 없는 "…이가 · …에게" 꼴의 이름 떼기 · 걸린 문장 찾개 · \s 글자 */
+  knownMatches: findKnownMatches,
+  bareName: bareNameOf,
+  sentenceFinder,
+  isSpaceCode,
 };
 
 // ── ⑧ 서식 · 기타 ──────────────────────────────────────
@@ -1637,6 +1701,23 @@ function principleOne(t: string, ctx: AiGuardContext): { hits: PrincipleHit[]; s
  * 글 하나의 "index 자리를 품은 문장" 찾개(줄바꿈 · 마침표 · 물음표 · 느낌표 뒤 띄어쓰기로 나눔). 80자보다 길면 걸린 곳 둘레만.
  * 문장 끝 자리를 한 번만 모아 두고 이분 탐색으로 찾는다 — 마침표 없는 긴 글에 걸림이 수천 건이어도 선형(PR #89 2차 채점 새 문제 6).
  */
+/** 정규식 \s 와 같은 글자(WhiteSpace · LineTerminator) — 시험이 0~0xFFFF 전부를 /\s/ 와 견준다 */
+function isSpaceCode(c: number): boolean {
+  return (
+    c === 32 || (c >= 9 && c <= 13) || c === 0xa0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a) || c === 0x2028 || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000 ||
+    c === 0xfeff
+  );
+}
+/** text[a, b) 의 공백이 모두 ' ' 이고 둘 이상 이어지지 않는가(그러면 replace(/\s+/g, ' ')가 바꾸는 것이 없다) */
+function singleSpacesOnly(text: string, a: number, b: number): boolean {
+  let prev = -1;
+  for (let i = a; i < b; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 32 ? prev === 32 : isSpaceCode(c)) return false;
+    prev = c;
+  }
+  return true;
+}
 function sentenceFinder(text: string): (index: number, length: number) => string {
   const ends: number[] = [];
   for (let i = 0; i < text.length; i++) {
@@ -1668,7 +1749,13 @@ function sentenceFinder(text: string): (index: number, length: number) => string
     }
     // 아주 긴 문장: 걸린 곳 둘레만 잘라 본다(걸림마다 문장 전체를 자르지 않게)
     const a = Math.max(start, index - 30);
-    const s = text.slice(a, Math.min(end, a + 100)).replace(/\s+/g, ' ');
+    const b = Math.min(end, a + 100);
+    // 빠른 길: 자른 글에 빈칸 ' ' 하나씩 말고 다른 공백(\s)이 없으면 replace(/\s+/g, ' ')가 바꾸는 것이 없다 — 원래 글에서 바로 자른다(결과 같음)
+    if (singleSpacesOnly(text, a, b)) {
+      const from = a === start && text.charCodeAt(a) === 32 ? a + 1 : a;
+      return `${a > start ? '…' : ''}${text.slice(from, Math.min(b, from + 80))}…`;
+    }
+    const s = text.slice(a, b).replace(/\s+/g, ' ');
     return `${a > start ? '…' : ''}${(a === start ? s.trimStart() : s).slice(0, 80)}…`;
   };
 }
@@ -2023,7 +2110,16 @@ export function maskInput(text: string, ctx: MaskContext = {}): MaskResult {
 
   // 가린 이름 + 호칭 · 확실 이름 + 호칭: 이름 부분만 바꾼다(호칭은 남김). 가린 이름도 names 에 넣는다(AI 가 "노○비가"로 다시 쓰면 막게)
   const token = new Map<string, string>();
+  // 검사 글은 글이 바뀌었을 때만 다시 만든다(같은 글이면 viewOf 결과가 같다 — 긴 글에서 10만 칸 배열을 거듭 만들지 않게)
   let v = viewOf(t);
+  let vOf = t;
+  const view = () => {
+    if (vOf !== t) {
+      v = viewOf(t);
+      vOf = t;
+    }
+    return v;
+  };
   const first: { start: number; end: number; token: string }[] = [];
   for (const m of v.s.matchAll(MASKED_SURE_RE)) {
     if (!isMaskedName(m[1])) continue;
@@ -2039,7 +2135,7 @@ export function maskInput(text: string, ctx: MaskContext = {}): MaskResult {
   const asked = new Set(cleanNames(ctx.asked));
   const hinted = new Set(cleanNames(ctx.names));
   if (asked.size || hinted.size) {
-    v = viewOf(t);
+    v = view();
     replaceSpans(
       suspectsIn(t, v, {}, [], nameForms(t, v))
         .filter((s) => asked.has(s.text) || hinted.has(s.text))
@@ -2059,22 +2155,21 @@ export function maskInput(text: string, ctx: MaskContext = {}): MaskResult {
   }
   // 같은 이름의 다른 자리(긴 이름부터 — "김가짜"를 가린 뒤 "가짜"가 남지 않게)
   if (token.size) {
-    v = viewOf(t);
+    v = view();
     const again: { start: number; end: number; token: string }[] = [];
     for (const n of [...token.keys()].sort((a, b) => b.length - a.length)) {
       // 성을 뺀 이름은 앞에 성을 붙인 꼴을 보지 않는다("박가온"은 다른 사람 — 따로 판정)
-      const re = givens.has(n) ? new RegExp(`(?<![가-힣])${looseName(n)}${AFTER_KNOWN}`, 'gu') : knownRe(n);
-      for (const m of v.s.matchAll(re)) again.push({ ...spanOf(v, m.index, m.index + m[0].length), token: token.get(n)! });
+      for (const m of findKnownMatches(v.s, n, !givens.has(n))) again.push({ ...spanOf(v, m.start, m.end), token: token.get(n)! });
     }
     replaceSpans(again);
   }
   // 성을 뺀 이름은 names 에 넣지 않는다(칸마다 names 의 성 + 이름에서 다시 만든다)
   for (const n of token.keys()) if (!names.includes(n) && !askedAll.has(n) && !givens.has(n)) names.push(n);
   // 의심은 가린 뒤 글에서 찾는다(index 가 돌려주는 text 기준이 되게). "이름 아님" 답은 뺀다
-  const suspects = nameHits(t, { notNames: ctx.notNames }).suspects;
+  const suspects = nameHits(t, { notNames: ctx.notNames }, view()).suspects;
   // 호칭 없이 "민준이가" · "다빈에게" 꼴: 가리지 않고 묻는다(정상 글도 같은 꼴이 있어 확실이 아니다). 닫힌 목록 낱말("길잡이" · "학생에게")은 뺀다
   const notNameSet = new Set(cleanNames(ctx.notNames));
-  v = viewOf(t);
+  v = view();
   for (const b of bareSites(v)) {
     const n = b.name;
     if (closedReason(n) || (b.withI && closedReason(`${n}이`)) || closedReason(b.word) || notNameSet.has(n) || token.has(n)) continue;
