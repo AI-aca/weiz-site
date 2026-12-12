@@ -2,10 +2,18 @@
  * ai-write 요청 검사 · 가리기(계획서 1-B 요청 모양 · 3 · 4, 1-C "입력 가리기"). 순수 모듈.
  *
  * 요청 { template, center_id, post_id, data, memo, again_reason? }
- *   template      'class_open' | 'event_notice'
- *   center_id     센터 코드 | null(통합 — 원장님만)
+ *   template      'class_open' | 'event_notice' | 'admission_info'
+ *   center_id     센터 코드 | null(통합 — 원장님만). admission_info 는 null 만(통합 글)
  *   post_id       저장된 글 번호 | null(저장 전)
  *   data          학급개설안내 { classes: [{ subject, desc }] } / 설명회 · 간담회 { kind, topics[] }
+ *                 입시정보 { category, topic, schools?, schedules?, points?, reference? } (입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-C · 1-G)
+ *                   category   분류(ADMISSION_CATEGORIES 가운데 하나, 필수)
+ *                   topic      주제 한 줄(필수, 60자)
+ *                   schools    대상 학교(40자 × 0~10, 빈 칸은 버림)
+ *                   schedules  일정 줄(0~10줄) [{ label, note }] — label(무엇, 40자)이 빈 줄은 버린다. note(덧붙임, 40자).
+ *                              날짜 · 끝 날 · 시간 등 다른 칸은 들어 있어도 읽지 않고 버린다(AI · 기록에 넣지 않음 — 1-C 질문 1 ①)
+ *                   points     꼭 들어갈 요점(60자 × 0~6, 빈 칸은 버림)
+ *                   reference  참고 자료(붙여 넣은 모집 요강 글, 2,500자까지 — 넘으면 거절). 가린 뒤 AI 에 보낸다
  *   memo          메모(1,000자까지, 빈 글 허용)
  *   again_reason  [다시 만들기] 때 고치고 싶은 점(100자까지, 선택)
  *   screen_masked 화면이 보내기 전에 먼저 가린 곳 수(선택, 0~10,000 정수 · 그 밖의 값은 0 으로 보고 실패시키지 않는다).
@@ -21,7 +29,7 @@
  * 요청에 들어 있어도 읽지 않고 버린다. 과목 · 한 줄 설명(학급개설안내), 종류 · 다루는 내용(설명회 · 간담회)만 남긴다.
  * 글자 수는 보이지 않는 글자를 지우고 NFC 로 맞춘 뒤 센다. 넘으면 자르지 않고 input 으로 돌려준다.
  */
-import { AI_INPUT_LIMITS, maskInput, type NameSuspect } from '../_shared/ai-guard.ts';
+import { AI_INPUT_LIMITS, maskInput, type AllowSource, type NameSuspect } from '../_shared/ai-guard.ts';
 import { AI_TEMPLATES, type AiTemplate } from './config.ts';
 
 /** 학급개설안내 과목(src/lib/post-template.ts SUBJECTS 와 같은 값) */
@@ -40,14 +48,58 @@ export const EVENT_KIND_LABEL: Readonly<Record<EventKind, string>> = { briefing:
 export const MAX_TOPICS = 10;
 export const TOPIC_MAX = 60;
 
-export const TEMPLATE_LABEL: Readonly<Record<AiTemplate, string>> = { class_open: '학급개설안내', event_notice: '설명회·간담회' };
+export const TEMPLATE_LABEL: Readonly<Record<AiTemplate, string>> = {
+  class_open: '학급개설안내',
+  event_notice: '설명회·간담회',
+  admission_info: '입시정보',
+};
+
+/** 입시정보 분류(src/lib/posts.ts ADMISSION_CATEGORIES 와 같은 값) */
+export const ADMISSION_CATEGORIES = ['영재학교', '과학고', '영재교육원', '일반'] as const;
+export type AdmissionCategory = (typeof ADMISSION_CATEGORIES)[number];
+/** 입시정보 입력 칸 상한(입시정보 계획서 1-C · 1-G) */
+export const ADMISSION_LIMITS = {
+  /** 주제 한 줄 */
+  topic: 60,
+  /** 대상 학교 하나 */
+  school: 40,
+  /** 대상 학교 수 */
+  schools: 10,
+  /** 일정 줄 "무엇" */
+  scheduleLabel: 40,
+  /** 일정 줄 "덧붙임" */
+  scheduleNote: 40,
+  /** 일정 줄 수 */
+  schedules: 10,
+  /** 요점 하나 */
+  point: 60,
+  /** 요점 수 */
+  points: 6,
+  /** 참고 자료(붙여 넣은 글) */
+  reference: 2500,
+} as const;
 
 export interface ClassItem {
   subject: Subject;
   desc: string;
 }
 
-export type AiData = { classes: ClassItem[] } | { kind: EventKind; topics: string[] };
+/** 입시정보 일정 줄 — AI 에 보내는 것은 무엇(label) · 덧붙임(note)뿐. 날짜 · 시간은 이 모양에 칸이 없다 */
+export interface ScheduleItem {
+  label: string;
+  note: string;
+}
+
+export interface AdmissionData {
+  category: AdmissionCategory;
+  topic: string;
+  schools: string[];
+  schedules: ScheduleItem[];
+  points: string[];
+  reference: string;
+}
+
+export type AiData = { classes: ClassItem[] } | { kind: EventKind; topics: string[] } | AdmissionData;
 
 export interface AiRequest {
   template: AiTemplate;
@@ -91,6 +143,19 @@ export const INPUT_MESSAGE: Readonly<Record<string, string>> = {
   too_many_topics: `다루는 내용은 ${MAX_TOPICS}개까지입니다.`,
   topic_too_long: `다루는 내용 하나는 ${TOPIC_MAX}자까지입니다.`,
   bad_answers: '사람 이름 확인 답이 올바르지 않습니다.',
+  admission_hub_only: '입시정보는 통합 글에서만 AI 문장을 만들 수 있습니다.',
+  bad_category: '입시 분류는 영재학교 · 과학고 · 영재교육원 · 일반 가운데 하나입니다.',
+  no_topic: '어떤 내용인지 한 줄로 적어 주세요.',
+  admission_topic_too_long: `어떤 내용인지는 ${ADMISSION_LIMITS.topic}자까지입니다.`,
+  too_many_schools: `대상 학교는 ${ADMISSION_LIMITS.schools}개까지입니다.`,
+  school_too_long: `학교 이름 하나는 ${ADMISSION_LIMITS.school}자까지입니다.`,
+  too_many_schedules: `일정은 ${ADMISSION_LIMITS.schedules}줄까지입니다.`,
+  schedule_label_too_long: `일정의 "무엇"은 ${ADMISSION_LIMITS.scheduleLabel}자까지입니다.`,
+  schedule_note_too_long: `일정의 덧붙임은 ${ADMISSION_LIMITS.scheduleNote}자까지입니다.`,
+  too_many_points: `요점은 ${ADMISSION_LIMITS.points}개까지입니다.`,
+  point_too_long: `요점 하나는 ${ADMISSION_LIMITS.point}자까지입니다.`,
+  reference_too_long: `참고 자료는 ${ADMISSION_LIMITS.reference.toLocaleString('en-US')}자까지입니다.`,
+  input_too_long: '보낸 내용이 너무 깁니다. 참고 자료나 메모를 줄여 주세요.',
   unknown_center: '없는 센터입니다.',
   unknown_post: '글을 찾지 못했습니다. 저장한 뒤 다시 해 주세요.',
   post_mismatch: '글의 센터나 틀이 요청과 다릅니다.',
@@ -136,6 +201,59 @@ function nameAnswers(v: unknown): NameAnswers | null {
   return { names, not_names: not_names.filter((w) => !names.includes(w)) };
 }
 
+/**
+ * 입시정보 자료 검사(입시정보 계획서 1-C). 글자 칸은 넘으면 자르지 않고 거절, 빈 칸 · "무엇"이 빈 일정 줄은 버린다.
+ * 일정 줄은 label · note 만 읽는다 — date · end · time 같은 칸은 읽지 않으므로 AI · 기록에 들어갈 길이 없다.
+ */
+function parseAdmission(data: Record<string, unknown>): AdmissionData | { code: string } {
+  const L = ADMISSION_LIMITS;
+  if (typeof data.category !== 'string' || !(ADMISSION_CATEGORIES as readonly string[]).includes(data.category)) return { code: 'bad_category' };
+  const topic = data.topic;
+  if (typeof topic !== 'string') return { code: topic === undefined || topic === null ? 'no_topic' : 'bad_data' };
+  if (topic.trim() === '' || cleanLength(topic) === 0) return { code: 'no_topic' };
+  if (cleanLength(topic) > L.topic) return { code: 'admission_topic_too_long' };
+
+  /** 글자 목록 칸(학교 · 요점): 없으면 빈 목록, 빈 칸은 버림 */
+  const list = (v: unknown, max: number, each: number, many: string, long: string): string[] | { code: string } => {
+    if (v === undefined || v === null) return [];
+    if (!Array.isArray(v)) return { code: 'bad_data' };
+    if (v.length > max) return { code: many };
+    const out: string[] = [];
+    for (const x of v) {
+      if (typeof x !== 'string') return { code: 'bad_data' };
+      if (cleanLength(x) > each) return { code: long };
+      if (x.trim() !== '') out.push(x);
+    }
+    return out;
+  };
+  const schools = list(data.schools, L.schools, L.school, 'too_many_schools', 'school_too_long');
+  if (!Array.isArray(schools)) return schools;
+  const points = list(data.points, L.points, L.point, 'too_many_points', 'point_too_long');
+  if (!Array.isArray(points)) return points;
+
+  const rawSchedules = data.schedules ?? [];
+  if (!Array.isArray(rawSchedules)) return { code: 'bad_data' };
+  if (rawSchedules.length > L.schedules) return { code: 'too_many_schedules' };
+  const schedules: ScheduleItem[] = [];
+  for (const row of rawSchedules) {
+    if (!isRecord(row)) return { code: 'bad_data' };
+    const label = row.label ?? '';
+    const note = row.note ?? '';
+    if (typeof label !== 'string' || typeof note !== 'string') return { code: 'bad_data' };
+    if (cleanLength(label) > L.scheduleLabel) return { code: 'schedule_label_too_long' };
+    if (cleanLength(note) > L.scheduleNote) return { code: 'schedule_note_too_long' };
+    // "무엇"이 빈 줄은 빈 줄로 보고 버린다(1-C). 날짜 · 시간 칸은 읽지 않는다(1-C 질문 1 ①)
+    if (label.trim() === '') continue;
+    schedules.push({ label, note });
+  }
+
+  const reference = data.reference ?? '';
+  if (typeof reference !== 'string') return { code: 'bad_data' };
+  if (cleanLength(reference) > L.reference) return { code: 'reference_too_long' };
+
+  return { category: data.category as AdmissionCategory, topic, schools, schedules, points, reference };
+}
+
 /** 요청 본문 검사. 모르는 칸은 버린다. */
 export function parseRequest(body: unknown): ParseResult {
   if (!isRecord(body)) return { ok: false, code: 'bad_body' };
@@ -173,6 +291,14 @@ export function parseRequest(body: unknown): ParseResult {
 
   const data = body.data;
   if (!isRecord(data)) return fail('bad_data');
+
+  if (template === 'admission_info') {
+    // 통합 글만(posts_scope_check: admission 은 center_id null) — 센터 값이 오면 거절
+    if (center_id !== null) return fail('admission_hub_only');
+    const parsed = parseAdmission(data);
+    if ('code' in parsed) return fail(parsed.code);
+    return { ok: true, value: { template, center_id, post_id, data: parsed, memo: memoRaw, again_reason, screen_masked, name_answers } };
+  }
 
   if (template === 'class_open') {
     if (!Array.isArray(data.classes)) return fail('bad_data');
@@ -213,7 +339,23 @@ export function parseRequest(body: unknown): ParseResult {
 /** AI 에 넘기고 기록(ai_runs.input_masked)에 남기는 자료 — 가린 뒤. 메모 · 고칠 점은 따로(memo_masked · again_reason 칸) */
 export type MaskedData =
   | { template: 'class_open'; center: string; classes: { subject: Subject; desc: string }[] }
-  | { template: 'event_notice'; center: string; kind: EventKind; topics: string[] };
+  | { template: 'event_notice'; center: string; kind: EventKind; topics: string[] }
+  | MaskedAdmission;
+
+/**
+ * 입시정보 자료(가린 뒤) — AI 에 보내고 ai_runs.input_masked 에 남긴다(입시정보 계획서 1-G).
+ * 일정은 무엇 · 덧붙임만(날짜 · 시간 칸이 없다). 참고 자료는 가린 글. 메모는 따로(memo_masked).
+ */
+export interface MaskedAdmission {
+  template: 'admission_info';
+  center: string;
+  category: AdmissionCategory;
+  topic: string;
+  schools: string[];
+  schedules: ScheduleItem[];
+  points: string[];
+  reference: string;
+}
 
 export interface MaskedRequest {
   data: MaskedData;
@@ -236,7 +378,11 @@ export interface MaskedRequest {
 
 /** 입력에서 본 사람 이름 의심. field = 어느 칸인지(desc · topic 은 몇 번째 칸인지 item), index · end = 그 칸의 가린 뒤 글(trim 뒤) 기준 */
 export interface InputSuspect extends NameSuspect {
-  field: 'memo' | 'desc' | 'topic' | 'again';
+  /**
+   * 입시정보 칸: admission_topic(주제) · school(대상 학교, item) · schedule_label · schedule_note(일정 줄, item = 버린 빈 줄을 뺀 차례)
+   * · point(요점, item) · reference(참고 자료)
+   */
+  field: 'memo' | 'desc' | 'topic' | 'again' | 'admission_topic' | 'school' | 'schedule_label' | 'schedule_note' | 'point' | 'reference';
   item?: number;
 }
 
@@ -260,7 +406,14 @@ export function maskRequest(req: AiRequest, centerName: string): MaskedRequest {
   };
   // 모든 칸(메모 · 한 줄 설명 · 다루는 내용 · 고칠 점)에서 확실 이름을 먼저 모은 뒤, 그 이름을 모든 칸에서 가린다(PR #89 5차 새 문제 2 —
   // 한 칸에서 잡힌 이름이 다른 칸에 호칭 없이 나와도 AI · 기록에 남지 않게. 화면이 이미 가려 보낸 칸이 있어도 서버는 남은 칸에서 다시 찾는다)
-  const texts = [req.memo, req.again_reason ?? '', ...('classes' in req.data ? req.data.classes.map((c) => c.desc) : req.data.topics)];
+  const d0 = req.data;
+  const dataTexts =
+    'classes' in d0
+      ? d0.classes.map((c) => c.desc)
+      : 'kind' in d0
+        ? d0.topics
+        : [d0.topic, ...d0.schools, ...d0.schedules.flatMap((s) => [s.label, s.note]), ...d0.points, d0.reference];
+  const texts = [req.memo, req.again_reason ?? '', ...dataTexts];
   const known = [...new Set(texts.flatMap((t) => maskInput(t, { asked, notNames }).names))];
   const mask = (s: string, field: InputSuspect['field'], item?: number) => {
     const r = maskInput(s, { names: known, asked, notNames });
@@ -273,9 +426,62 @@ export function maskRequest(req: AiRequest, centerName: string): MaskedRequest {
   let data: MaskedData;
   if ('classes' in req.data) {
     data = { template: 'class_open', center: centerName, classes: req.data.classes.map((c, i) => ({ subject: c.subject, desc: mask(c.desc, 'desc', i) })) };
+  } else if ('category' in req.data) {
+    const a = req.data;
+    data = {
+      template: 'admission_info',
+      center: centerName,
+      category: a.category,
+      topic: mask(a.topic, 'admission_topic'),
+      schools: a.schools.map((s, i) => mask(s, 'school', i)).filter(Boolean),
+      schedules: a.schedules
+        .map((s, i) => ({ label: mask(s.label, 'schedule_label', i), note: mask(s.note, 'schedule_note', i) }))
+        .filter((s) => s.label !== ''),
+      points: a.points.map((p, i) => mask(p, 'point', i)).filter(Boolean),
+      reference: mask(a.reference, 'reference'),
+    };
   } else {
     data = { template: 'event_notice', center: centerName, kind: req.data.kind, topics: req.data.topics.map((t, i) => mask(t, 'topic', i)).filter(Boolean) };
   }
   const again = req.again_reason === null ? null : mask(req.again_reason, 'again') || null;
   return { data, memo: memoText, again, masked: masked + req.screen_masked, names: [...names], asked: [...asked], notNames: [...notNames], suspects };
+}
+
+// ── 입시정보 허용 낱말 묶음 ───────────────────────────────
+
+/** 허용 출처 이름(입시정보 계획서 1-B ⑥ · 1-F — 확인 화면에 그대로 보인다) */
+export const ALLOW_SOURCE = {
+  category: '분류',
+  topic: '주제',
+  school: (i: number) => `대상 학교 ${i + 1}번째`,
+  scheduleLabel: (i: number) => `일정 표 ${i + 1}줄`,
+  scheduleNote: (i: number) => `일정 표 ${i + 1}줄 덧붙임`,
+  point: (i: number) => `전형 요점 ${i + 1}번째`,
+  memo: '메모',
+  reference: '참고 자료',
+} as const;
+
+/**
+ * aiTextCheck 의 allowTerms(입시정보 계획서 1-B ④ ⑥). 가린 뒤 글로 만든다 — 가린 값([전화번호] · [학생])은 허용 낱말이 되지 않는다.
+ * 칸(분류 · 주제 · 대상 학교 · 일정 무엇 · 덧붙임 · 요점)과 메모는 fromReference false, 참고 자료는 true(여기서만 찾은 낱말은 노란 표시).
+ * 고칠 점(again)은 사실 입력이 아니므로 넣지 않는다. 입시정보가 아니면 빈 목록.
+ */
+export function admissionAllowTerms(m: MaskedRequest): AllowSource[] {
+  const d = m.data;
+  if (d.template !== 'admission_info') return [];
+  const out: AllowSource[] = [];
+  const add = (source: string, text: string, fromReference = false) => {
+    if (text.trim() !== '') out.push({ source, text, fromReference });
+  };
+  add(ALLOW_SOURCE.category, d.category);
+  add(ALLOW_SOURCE.topic, d.topic);
+  d.schools.forEach((s, i) => add(ALLOW_SOURCE.school(i), s));
+  d.schedules.forEach((s, i) => {
+    add(ALLOW_SOURCE.scheduleLabel(i), s.label);
+    add(ALLOW_SOURCE.scheduleNote(i), s.note);
+  });
+  d.points.forEach((p, i) => add(ALLOW_SOURCE.point(i), p));
+  add(ALLOW_SOURCE.memo, m.memo);
+  add(ALLOW_SOURCE.reference, d.reference, true);
+  return out;
 }

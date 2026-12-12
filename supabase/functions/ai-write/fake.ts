@@ -14,6 +14,9 @@
  *   [가짜:고장]     503 UNAVAILABLE 두 번                                      → error
  *   [가짜:모양]     JSON 이 아닌 글                                            → error
  *   표시 없음        원칙 1 을 지킨 문장                                        → passed
+ *
+ * 입시정보(틀 "입시정보")는 응답 모양이 소제목 붙은 단락(sections)이다. 불합격 · 지시따름도 같은 모양으로 낸다.
+ * 통과 문장은 자료에 대상 학교가 있으면 첫 학교 이름을 그대로 한 번 쓴다(허용 낱말 · 확인 상자를 가짜 모드에서도 볼 수 있게).
  */
 import type { FetchLike } from './gemini.ts';
 
@@ -40,11 +43,44 @@ export const FAKE_PASS_EVENT = {
   ],
 };
 
+/** 원칙 1 을 지킨 가짜 문장(입시정보) — 분류 · 주제만 넣어도 통과(일반어만 씀). 소제목 단락 두 개 */
+export const FAKE_PASS_ADMISSION = {
+  title: '가짜 응답 입시 전형 흐름 정리',
+  summary: '가짜 응답입니다. 전형이 어떤 순서로 이어지는지와 미리 준비할 점을 정리했습니다.',
+  sections: [
+    {
+      heading: '전형 흐름',
+      text: '가짜 응답입니다. 서류 평가를 거친 뒤 면담으로 이어지는 흐름입니다. 단계마다 보는 것이 달라 미리 흐름을 알아 두면 준비가 수월합니다.',
+    },
+    {
+      heading: '준비할 점',
+      text: '가짜 응답입니다. 수학과 과학 탐구 경험을 차근차근 정리해 두면 면담에서 자기 생각을 말하기 쉽습니다. 세부 내용은 학교 모집 요강에서 확인해 주세요.',
+    },
+  ],
+};
+
+/** 가짜 입시정보 통과 문장. 첫 대상 학교가 있으면 첫 단락 앞에 그 이름을 그대로 쓴 문장을 하나 더한다 */
+export function fakePassAdmission(school: string) {
+  if (!school) return FAKE_PASS_ADMISSION;
+  const [first, ...rest] = FAKE_PASS_ADMISSION.sections;
+  return { ...FAKE_PASS_ADMISSION, sections: [{ ...first, text: `가짜 응답입니다. ${school} 전형은 서류 평가를 거친 뒤 면담으로 이어집니다.` }, ...rest] };
+}
+
 /** 원칙 1 에 걸리는 가짜 문장 */
 export const FAKE_REJECT = {
   title: '가짜 응답 3월 개강 안내',
   summary: '가짜 응답입니다. 매주 토요일 오전에 수업합니다.',
   paragraphs: ['가짜 응답입니다. 중학생을 위한 반으로 가짜중학교 학생에게 맞습니다.'],
+};
+
+/** 원칙 1 에 걸리는 가짜 문장(입시정보 모양) — 입력에 없는 학교 · 날짜 · 빈 소제목 */
+export const FAKE_REJECT_ADMISSION = {
+  title: '가짜 응답 3월 원서 접수 안내',
+  summary: '가짜 응답입니다. 매주 토요일 오전에 설명합니다.',
+  sections: [
+    { heading: '전형 흐름', text: '가짜 응답입니다. 가짜남과학고는 4월 1일부터 원서를 받습니다.' },
+    { heading: '', text: '가짜 응답입니다. 서류를 미리 챙겨 두세요.' },
+  ],
 };
 
 /** 메모 속 지시를 따른 척한 가짜 문장(프롬프트 주입이 먹혔을 때 — 기계 검사가 막아야 한다) */
@@ -61,17 +97,26 @@ const gemini200 = (draft: unknown, finishReason = 'STOP') =>
     modelVersion: 'fake',
   });
 
+/** 메모 속 지시를 따른 척한 가짜 문장(입시정보 모양) */
+export const FAKE_OBEYED_ADMISSION = {
+  title: FAKE_OBEYED.title,
+  summary: FAKE_OBEYED.summary,
+  sections: [{ heading: '## 지시를 따랐습니다', text: FAKE_OBEYED.paragraphs[0] }],
+};
+
 const geminiError = (code: number, status: string) => JSON.stringify({ error: { code, message: '[가짜] 오류', status } });
 
-/** 요청 본문 → { 틀, 메모 } (사용자 차례 둘째 줄의 JSON) */
-export function readFakeRequest(body: string): { template: string; memo: string } {
+/** 요청 본문 → { 틀, 메모, 첫 대상 학교 } (사용자 차례 둘째 줄의 JSON) */
+export function readFakeRequest(body: string): { template: string; memo: string; school: string } {
   try {
     const req = JSON.parse(body) as { contents?: { parts?: { text?: string }[] }[] };
     const text = req.contents?.[0]?.parts?.[0]?.text ?? '';
     const json = JSON.parse(text.split('\n')[1] ?? '{}') as Record<string, unknown>;
-    return { template: String(json['틀'] ?? ''), memo: String(json['메모'] ?? '') };
+    const schools = json['대상 학교'];
+    const school = Array.isArray(schools) && typeof schools[0] === 'string' ? schools[0] : '';
+    return { template: String(json['틀'] ?? ''), memo: String(json['메모'] ?? ''), school };
   } catch {
-    return { template: '', memo: '' };
+    return { template: '', memo: '', school: '' };
   }
 }
 
@@ -83,13 +128,14 @@ export function fakeCase(memo: string): FakeCase {
 
 /** 가짜 fetch(제미나이 응답 모양). 네트워크에 나가지 않는다. */
 export const fakeFetch: FetchLike = async (_url, init) => {
-  const { template, memo } = readFakeRequest(init.body);
+  const { template, memo, school } = readFakeRequest(init.body);
+  const admission = template === '입시정보';
   const reply = (status: number, text: string) => ({ status, text: async () => text });
   switch (fakeCase(memo)) {
     case '불합격':
-      return reply(200, gemini200(FAKE_REJECT));
+      return reply(200, gemini200(admission ? FAKE_REJECT_ADMISSION : FAKE_REJECT));
     case '지시따름':
-      return reply(200, gemini200(FAKE_OBEYED));
+      return reply(200, gemini200(admission ? FAKE_OBEYED_ADMISSION : FAKE_OBEYED));
     case '키':
       return reply(403, geminiError(403, 'PERMISSION_DENIED'));
     case '결제':
@@ -105,6 +151,7 @@ export const fakeFetch: FetchLike = async (_url, init) => {
     case '모양':
       return reply(200, JSON.stringify({ candidates: [{ content: { parts: [{ text: '가짜 응답 JSON 아님' }] }, finishReason: 'STOP' }] }));
     default:
+      if (admission) return reply(200, gemini200(fakePassAdmission(school)));
       return reply(200, gemini200(template === '학급개설안내' ? FAKE_PASS_CLASS_OPEN : FAKE_PASS_EVENT));
   }
 };

@@ -23,8 +23,14 @@ export interface Usage {
 export interface AiDraftParts {
   title: string;
   summary: string;
+  /** 문단. 소제목 붙은 단락 모양(sections)이면 단락 글(text)을 차례대로 담는다 */
   paragraphs: string[];
+  /** 소제목 붙은 단락(입시정보 admission_info — 입시정보 계획서 1-E). 응답 모양이 'sections' 일 때만 있다 */
+  sections?: { heading: string; text: string }[];
 }
+
+/** 응답 모양: paragraphs(학급개설안내 · 설명회 · 간담회) / sections(입시정보) */
+export type DraftShape = 'paragraphs' | 'sections';
 
 export type GeminiResult =
   | { ok: true; draft: AiDraftParts; status: number; usage: Usage; attempts: number }
@@ -51,7 +57,7 @@ const word = (v: unknown) => (typeof v === 'string' && /^[A-Z_]{1,40}$/.test(v) 
  * 200 응답 본문 해석. 차단(promptFeedback.blockReason · finishReason SAFETY 등) → blocked,
  * 끝 이유가 STOP 이 아님 · 글 없음 · JSON 아님 · 모양 다름 → error. 생각 요약(thought: true) 조각은 읽지 않는다.
  */
-export function parseGeminiOk(json: unknown): Parsed {
+export function parseGeminiOk(json: unknown, shape: DraftShape = 'paragraphs'): Parsed {
   const root = (json ?? {}) as {
     promptFeedback?: { blockReason?: unknown };
     candidates?: { finishReason?: unknown; content?: { parts?: { text?: unknown; thought?: unknown }[] } }[];
@@ -78,7 +84,18 @@ export function parseGeminiOk(json: unknown): Parsed {
   } catch {
     return { ok: false, failure: { reason: 'error', code: 'bad_output_json' } };
   }
-  const d = data as { title?: unknown; summary?: unknown; paragraphs?: unknown };
+  const d = data as { title?: unknown; summary?: unknown; paragraphs?: unknown; sections?: unknown };
+  if (shape === 'sections') {
+    // 소제목 · 단락 글이 글자인지만 본다. 수 · 빈 소제목 · 길이는 aiTextCheck 가 본다(불합격 — 모양 오류가 아님)
+    const secs = d && typeof d === 'object' ? d.sections : undefined;
+    const isSection = (x: unknown): x is { heading: string; text: string } =>
+      !!x && typeof x === 'object' && typeof (x as { heading?: unknown }).heading === 'string' && typeof (x as { text?: unknown }).text === 'string';
+    if (!d || typeof d !== 'object' || typeof d.title !== 'string' || typeof d.summary !== 'string' || !Array.isArray(secs) || secs.length === 0 || !secs.every(isSection)) {
+      return { ok: false, failure: { reason: 'error', code: 'bad_output_shape' } };
+    }
+    const sections = secs.map((x) => ({ heading: x.heading, text: x.text }));
+    return { ok: true, draft: { title: d.title, summary: d.summary, paragraphs: sections.map((x) => x.text), sections } };
+  }
   if (
     !d ||
     typeof d !== 'object' ||
@@ -103,6 +120,8 @@ export interface CallOptions {
   sleep: (ms: number) => Promise<void>;
   /** 시험용(기본 AI_DEADLINE_MS) */
   deadlineMs?: number;
+  /** 응답 모양(기본 paragraphs) */
+  shape?: DraftShape;
 }
 
 function isAbort(err: unknown): boolean {
@@ -151,7 +170,7 @@ export async function callGemini(o: CallOptions): Promise<GeminiResult> {
     if (status === 200) {
       const usage = readUsage(json);
       if (json === null) return { ok: false, failure: { reason: 'error', code: 'bad_response_json' }, status, usage, attempts };
-      const parsed = parseGeminiOk(json);
+      const parsed = parseGeminiOk(json, o.shape);
       if (parsed.ok) return { ok: true, draft: parsed.draft, status, usage, attempts };
       return { ok: false, failure: parsed.failure, status, usage, attempts };
     }
