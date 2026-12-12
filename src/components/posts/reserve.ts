@@ -1,0 +1,363 @@
+/**
+ * 창 안 예약(계획서 Ux8Kd3Rp6Tn2Wq5 묶음 3) — 카드 · 바로 보기 창의 [참석 예약] · [진단 테스트 예약]을 누르면 같은 창에 짧은 예약 양식을 연다.
+ *
+ * - 양식 마크업은 예약 화면(/reserve/, forms BookingForm)의 것을 그대로 받아 쓴다(칸 · 이름표 · 오류 자리 · 동의문 · 접수 안내가 같다).
+ *   칸을 새로 만들지 않고, 이 예약 종류에 필요 없는 칸만 숨긴다:
+ *   · 예약 종류(이미 정해짐) · 궁금한 점(선택 칸)은 숨김. 상담 방식은 상담일 때만, 희망 날짜 · 시간은 설명회 참석이 아닐 때만.
+ *   · 설명회 참석: 그 설명회를 미리 채우고(고르기 칸 숨김) 위에 일정 한 줄을 보인다. 지금 신청할 수 없으면 양식 대신 안내.
+ *   · 센터: 센터 일정이면 그 센터, 주소의 center, 센터 화면에서 열었으면 그 센터로 채우고 칸을 숨긴다. 통합 일정을 통합 화면에서 열면 고른다.
+ * - 저장은 예약 화면과 같은 길: src/lib/booking.ts 검증(validateInquiry) · 스팸 1단계(spamCheck) · inquiries.insert()(submitInquiry) ·
+ *   설명회 거절 문구(eventRejectText). 새 DB 칸 없음. 끝나면 같은 창에서 접수 안내를 보인다.
+ * - 이 파일은 바로 보기 창(modal.ts)이 처음 예약을 열 때 받는다(첫 화면 JS 에 넣지 않음).
+ * - forms 의 브라우저 코드(forms/internal)는 forms 안에서만 쓰는 것이라 가져오지 않는다(AGENTS.md 3절 영역 규칙). 같은 일을 lib/booking.ts 로 한다.
+ */
+import {
+  eventLabel,
+  eventRejectText,
+  isSunday,
+  localDateString,
+  readLastSubmit,
+  spamCheck,
+  submitInquiry,
+  telHref,
+  toInquiryRow,
+  validateInquiry,
+  writeLastSubmit,
+  type FieldErrors,
+  type InquiryInput,
+} from '../../lib/booking';
+import { euroRo } from '../../lib/josa';
+import { lazySupabase } from '../../lib/lazy-data';
+import { EVENT_KIND_LABEL, EVENTS_LIST_HREF, EVENTS_LIST_LABEL, applyUntilText, canApply, eventWhen, type PostEvent } from '../../lib/post-event';
+import { fetchPostEvent } from '../../lib/posts-data';
+
+interface CenterInfo {
+  id: string;
+  name: string;
+  corp: string;
+  phone: string | null;
+  phoneText: string;
+}
+
+const HEADING: Record<string, string> = { event: '참석 예약', test: '진단 테스트 예약', consult: '상담 예약' };
+
+const NOTICE = {
+  tooFast: '입력 내용을 확인한 뒤 잠시 후 다시 눌러 주세요.',
+  repeat: '방금 예약이 접수되었습니다. 다시 보내시려면 1분 뒤에 시도해 주세요.',
+  unavailable: '이 설명회·간담회는 지금 신청할 수 없습니다(신청 마감 · 끝남 · 공개 끝남).',
+  loadFail: '설명회·간담회 일정을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.',
+};
+
+type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+
+function isControl(el: unknown): el is Control {
+  return el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement;
+}
+
+function make<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, text = ''): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  if (text) node.textContent = text;
+  return node;
+}
+
+/** 예약 화면 마크업의 id(booking-…)를 창 안 것(pmr-…)으로 바꾼다 — 같은 화면의 다른 예약 양식(센터 메인 #reserve)과 겹치지 않게. */
+function renameIds(root: Element): void {
+  const fix = (v: string) => v.replace(/(^|\s)booking-/g, '$1pmr-');
+  for (const el of [root, ...root.querySelectorAll('*')]) {
+    for (const attr of ['id', 'for', 'aria-describedby', 'aria-labelledby']) {
+      const v = el.getAttribute(attr);
+      if (v) el.setAttribute(attr, fix(v));
+    }
+  }
+}
+
+function readCenters(root: HTMLElement): CenterInfo[] {
+  try {
+    const parsed: unknown = JSON.parse(root.dataset.centers ?? '[]');
+    return Array.isArray(parsed) ? (parsed as CenterInfo[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** 칸 하나를 감싼 .bf-field(짝 칸이면 그 묶음)를 숨긴다. */
+function hideField(form: HTMLFormElement, name: string): void {
+  const c = form.querySelector(`[name="${name}"]`);
+  const field = c?.closest<HTMLElement>('.bf-pair')?.closest<HTMLElement>('.bf-field') ?? c?.closest<HTMLElement>('.bf-field');
+  if (field) {
+    field.hidden = true;
+    field.dataset.pmrHidden = '';
+  }
+}
+
+function control(form: HTMLFormElement, name: string): Control | null {
+  const el = form.querySelector(`[name="${name}"]`);
+  return isControl(el) ? el : null;
+}
+
+const value = (form: HTMLFormElement, name: string) => control(form, name)?.value ?? '';
+
+function showErrors(form: HTMLFormElement, errors: FieldErrors): boolean {
+  for (const box of form.querySelectorAll<HTMLElement>('[data-error-for]')) {
+    box.hidden = true;
+    control(form, box.dataset.errorFor ?? '')?.removeAttribute('aria-invalid');
+  }
+  const names = Object.keys(errors);
+  if (names.length === 0) return false;
+  for (const name of names) {
+    const box = form.querySelector<HTMLElement>(`[data-error-for="${name}"]`);
+    const text = box?.querySelector('[data-error-text]');
+    if (box && text) {
+      text.textContent = errors[name];
+      box.hidden = false;
+    }
+    control(form, name)?.setAttribute('aria-invalid', 'true');
+  }
+  const first = [...form.querySelectorAll('input, select, textarea')].find((el): el is Control => isControl(el) && names.includes(el.name) && !el.closest('[hidden]'));
+  if (first) {
+    first.scrollIntoView({ block: 'center' });
+    first.focus({ preventScroll: true });
+  }
+  return true;
+}
+
+function storage(): Storage | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export interface ReserveOptions {
+  /** 창을 연 화면의 주소(센터 화면이면 그 센터를 채운다) */
+  pagePath: string;
+  /** 늦게 끝난 그리기가 다른 글을 덮지 않게(창이 그새 다른 것을 보이면 false) */
+  stillMine: () => boolean;
+}
+
+/**
+ * 예약 화면 문서(doc)에서 양식을 꺼내 host 에 그린다. 양식을 찾지 못하면 false(부르는 쪽이 예약 화면으로 이동).
+ * 돌려준 제목(h2#pmodal-title)에 초점을 둔다.
+ */
+export async function renderReserve(host: HTMLElement, path: string, doc: Document, opts: ReserveOptions): Promise<boolean> {
+  const source = doc.querySelector<HTMLElement>('[data-booking-root]');
+  if (!source) return false;
+  const params = new URL(path, location.origin).searchParams;
+  const kind = params.get('type') ?? 'test';
+  const eventId = params.get('event');
+
+  const root = document.importNode(source, true);
+  root.removeAttribute('data-booking-root');
+  root.removeAttribute('data-read-query');
+  root.classList.add('pmr__form');
+  renameIds(root);
+  const form = root.querySelector<HTMLFormElement>('[data-booking-form]');
+  const result = root.querySelector<HTMLElement>('[data-booking-result]');
+  const submit = form?.querySelector<HTMLButtonElement>('[data-submit]');
+  if (!form || !result || !submit) return false;
+  form.setAttribute('aria-label', `${HEADING[kind] ?? '예약'} 양식`);
+
+  const centers = readCenters(source);
+  const centerIds = centers.map((c) => c.id);
+  const pageCenter = opts.pagePath.split('/')[1] ?? '';
+
+  const section = make('section', { class: 'pmr', 'aria-labelledby': 'pmodal-title' });
+  const title = make('h2', { class: 'pmr__title', id: 'pmodal-title', tabindex: '-1' }, HEADING[kind] ?? '예약');
+  const lead = make('p', { class: 'pmr__lead' }, '회원가입 없이 예약하고, 센터에서 확정 연락을 드립니다.');
+  section.append(title, lead);
+
+  // ── 설명회: 그 일정을 읽어 신청할 수 있는지 본다 ──
+  let event: PostEvent | null = null;
+  if (kind === 'event' && eventId) {
+    const loaded = await fetchPostEvent(eventId);
+    if (!opts.stillMine()) return true;
+    event = loaded.ok ? loaded.data : null;
+    if (!event || !canApply(event, Date.now())) {
+      const box = make('div', { class: 'pmr__closed', role: 'status' });
+      box.append(make('p', {}, loaded.ok ? NOTICE.unavailable : NOTICE.loadFail));
+      const more = make('a', { href: EVENTS_LIST_HREF, class: 'pmr__more' }, `${EVENTS_LIST_LABEL} →`);
+      box.append(more);
+      section.append(box);
+      host.replaceChildren(section);
+      return true;
+    }
+    const facts = make('dl', { class: 'pmr__event' });
+    const row = (k: string, v: string) => {
+      const d = make('div');
+      d.append(make('dt', {}, k), make('dd', {}, v));
+      facts.append(d);
+    };
+    row(EVENT_KIND_LABEL[event.kind], event.title);
+    row('일시', eventWhen(event));
+    if (event.location) row('장소', event.location);
+    const until = applyUntilText(event);
+    if (until) row('신청', until);
+    section.append(facts);
+  }
+
+  // ── 칸 고르기 ──
+  const kindSelect = control(form, 'kind');
+  if (kindSelect) kindSelect.value = kind;
+  hideField(form, 'kind');
+  hideField(form, 'message');
+  for (const el of form.querySelectorAll<HTMLElement>('[data-when]')) {
+    const when = el.dataset.when;
+    el.hidden = when === 'schedule' ? kind === 'event' : when !== kind || when === 'event';
+    // 설명회 고르기 칸은 미리 채워 숨긴다(고칠 수 없는 칸 — 오류는 양식 위 안내로)
+    if (when === 'event') el.dataset.pmrHidden = '';
+  }
+  const eventSelect = control(form, 'event_id');
+  if (eventSelect instanceof HTMLSelectElement) {
+    eventSelect.replaceChildren(...(event ? [new Option(eventLabel(event), event.id, true, true)] : [new Option('', '')]));
+  }
+
+  // 센터: 센터 일정 → 주소 center → 센터 화면 → 고르기
+  const centerControl = control(form, 'center_id');
+  const fixedCenter = [event?.center_id, params.get('center'), pageCenter].find((c): c is string => typeof c === 'string' && centerIds.includes(c)) ?? null;
+  const currentCenter = () => centers.find((c) => c.id === centerControl?.value);
+  if (centerControl && fixedCenter) {
+    centerControl.value = fixedCenter;
+    hideField(form, 'center_id');
+    const name = centers.find((c) => c.id === fixedCenter)?.name ?? '';
+    const strong = make('strong', {}, name);
+    lead.replaceChildren(strong, `${euroRo(name)} 예약됩니다. 회원가입 없이 예약하고, 센터에서 확정 연락을 드립니다.`);
+  }
+
+  const applyCenter = () => {
+    const center = currentCenter();
+    for (const el of root.querySelectorAll('[data-consent-corp]')) el.textContent = center ? center.corp : '선택한 센터의 법인';
+    for (const el of root.querySelectorAll<HTMLAnchorElement>('[data-consent-link]')) el.href = center ? `/privacy/#${center.id}` : '/privacy/';
+    for (const el of root.querySelectorAll('[data-center-name]')) el.textContent = center?.name ?? '센터';
+    for (const el of root.querySelectorAll('[data-center-phone-text]')) el.textContent = center ? center.phoneText : '센터 전화';
+    for (const el of root.querySelectorAll('[data-center-phone-josa]')) el.textContent = euroRo(center ? center.phoneText : '센터 전화');
+    for (const el of root.querySelectorAll<HTMLAnchorElement>('[data-center-phone-link]')) {
+      el.hidden = !center?.phone;
+      if (center?.phone) el.href = telHref(center.phone);
+    }
+    for (const el of root.querySelectorAll<HTMLElement>('[data-center-phone-empty]')) el.hidden = !center || Boolean(center.phone);
+  };
+  centerControl?.addEventListener('change', applyCenter);
+  applyCenter();
+
+  // 날짜: 오늘 이후 · 일요일 안내
+  const dateInput = control(form, 'preferred_date');
+  const sundayHint = form.querySelector<HTMLElement>('[data-sunday-hint]');
+  if (dateInput instanceof HTMLInputElement) {
+    dateInput.min = localDateString(new Date());
+    dateInput.addEventListener('change', () => {
+      if (sundayHint) sundayHint.hidden = !isSunday(dateInput.value);
+    });
+  }
+
+  // 칸을 고치면 그 칸의 오류를 지운다
+  const clear = (e: Event) => {
+    const t = e.target;
+    if (!isControl(t) || !t.name) return;
+    const box = form.querySelector<HTMLElement>(`[data-error-for="${t.name}"]`);
+    if (box) box.hidden = true;
+    t.removeAttribute('aria-invalid');
+  };
+  form.addEventListener('input', clear);
+  form.addEventListener('change', clear);
+
+  // 접수 안내의 [홈으로] → 창 [닫기](같은 단추 모양: 속성을 옮긴다)
+  for (const a of result.querySelectorAll<HTMLAnchorElement>('a[href="/"], a[href^="/"][href$="/"]:not([data-center-phone-link])')) {
+    const close = make('button', { type: 'button' }, '닫기');
+    for (const attr of a.attributes) if (attr.name !== 'href') close.setAttribute(attr.name, attr.value);
+    close.dataset.act = 'close';
+    a.replaceWith(close);
+  }
+
+  // ── 제출: 예약 화면과 같은 검증 · 스팸 1단계 · 저장 ──
+  const loadedAt = Date.now();
+  const notice = form.querySelector<HTMLElement>('[data-form-notice]');
+  const submitError = form.querySelector<HTMLElement>('[data-submit-error]');
+  const setNotice = (msg: string) => {
+    if (!notice) return;
+    notice.textContent = msg;
+    notice.hidden = msg === '';
+  };
+  let sending = false;
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (sending) return;
+    setNotice('');
+    if (submitError) submitError.hidden = true;
+    const input: InquiryInput = {
+      kind,
+      event_id: value(form, 'event_id'),
+      center_id: value(form, 'center_id'),
+      subject: value(form, 'subject'),
+      method: value(form, 'method'),
+      preferred_date: value(form, 'preferred_date'),
+      preferred_time: value(form, 'preferred_time'),
+      student_name: value(form, 'student_name'),
+      school: value(form, 'school'),
+      grade: value(form, 'grade'),
+      parent_phone: value(form, 'parent_phone'),
+      message: '',
+      privacy_agreed: Boolean(form.querySelector<HTMLInputElement>('[name="privacy_agreed"]')?.checked),
+    };
+    const errors = validateInquiry(input, localDateString(new Date()), centerIds);
+    // 숨긴 칸(종류 · 설명회 · 센터)에 걸리면 고칠 수 없으므로 양식 위 안내로 알린다
+    const hiddenErr = Object.keys(errors).filter((n) => form.querySelector(`[name="${n}"]`)?.closest('[data-pmr-hidden]'));
+    if (showErrors(form, errors)) {
+      if (hiddenErr.length) setNotice(hiddenErr.map((n) => errors[n]).join(' '));
+      return;
+    }
+    const store = storage();
+    const verdict = spamCheck({
+      honeypot: value(form, 'website'),
+      loadedAt,
+      now: Date.now(),
+      lastSubmitAt: readLastSubmit(store),
+    });
+    const done = () => {
+      form.hidden = true;
+      for (const el of section.querySelectorAll<HTMLElement>('.pmr__lead, .pmr__event')) el.hidden = true;
+      result.hidden = false;
+      result.focus();
+    };
+    if (verdict === 'honeypot') return done();
+    if (verdict === 'too-fast' || verdict === 'repeat') {
+      setNotice(verdict === 'too-fast' ? NOTICE.tooFast : NOTICE.repeat);
+      return;
+    }
+    sending = true;
+    submit.dataset.label ??= submit.textContent?.trim() ?? '';
+    submit.disabled = true;
+    submit.setAttribute('aria-busy', 'true');
+    submit.textContent = '예약 중…';
+    const outcome = await submitInquiry(await lazySupabase(), toInquiryRow(input));
+    sending = false;
+    submit.disabled = false;
+    submit.setAttribute('aria-busy', 'false');
+    submit.textContent = submit.dataset.label ?? '예약하기';
+    if (outcome.ok) {
+      writeLastSubmit(store, Date.now());
+      done();
+      return;
+    }
+    console.warn('[창 안 예약] 예약 전송 실패:', outcome.error);
+    const rejected = kind === 'event' ? eventRejectText(outcome.error) : null;
+    const reason = form.querySelector<HTMLElement>('[data-submit-reason]');
+    const generic = form.querySelector<HTMLElement>('[data-submit-generic]');
+    if (reason) {
+      // 창 안에서는 일정을 다시 고를 수 없으므로 "목록을 새로 불러왔으니" 대신 설명회 목록으로 안내한다
+      reason.textContent = rejected ? `${NOTICE.unavailable} 다른 일정은 설명회 목록에서 확인해 주세요.` : '';
+      reason.hidden = !rejected;
+    }
+    if (generic) generic.hidden = Boolean(rejected);
+    if (submitError) {
+      submitError.hidden = false;
+      submitError.scrollIntoView({ block: 'center' });
+    }
+  });
+
+  section.append(root);
+  if (!opts.stillMine()) return true;
+  host.replaceChildren(section);
+  return true;
+}
