@@ -1615,9 +1615,11 @@ export const NAME_LISTS = {
   titleCompounds: TITLE_COMPOUNDS as readonly string[],
   titleModifiers: TITLE_MODIFIERS as ReadonlySet<string>,
   personOnlyTitles: PERSON_ONLY_TITLES as ReadonlySet<string>,
-  /** 성능 고침의 같은 결과 시험용: 알려진 이름 재등장 자리 찾기 · 호칭 없는 "…이가 · …에게" 꼴의 이름 떼기 */
+  /** 성능 고침의 같은 결과 시험용: 알려진 이름 재등장 자리 찾기 · 호칭 없는 "…이가 · …에게" 꼴의 이름 떼기 · 걸린 문장 찾개 · \s 글자 */
   knownMatches: findKnownMatches,
   bareName: bareNameOf,
+  sentenceFinder,
+  isSpaceCode,
 };
 
 // ── ⑧ 서식 · 기타 ──────────────────────────────────────
@@ -1699,6 +1701,23 @@ function principleOne(t: string, ctx: AiGuardContext): { hits: PrincipleHit[]; s
  * 글 하나의 "index 자리를 품은 문장" 찾개(줄바꿈 · 마침표 · 물음표 · 느낌표 뒤 띄어쓰기로 나눔). 80자보다 길면 걸린 곳 둘레만.
  * 문장 끝 자리를 한 번만 모아 두고 이분 탐색으로 찾는다 — 마침표 없는 긴 글에 걸림이 수천 건이어도 선형(PR #89 2차 채점 새 문제 6).
  */
+/** 정규식 \s 와 같은 글자(WhiteSpace · LineTerminator) — 시험이 0~0xFFFF 전부를 /\s/ 와 견준다 */
+function isSpaceCode(c: number): boolean {
+  return (
+    c === 32 || (c >= 9 && c <= 13) || c === 0xa0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a) || c === 0x2028 || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000 ||
+    c === 0xfeff
+  );
+}
+/** text[a, b) 의 공백이 모두 ' ' 이고 둘 이상 이어지지 않는가(그러면 replace(/\s+/g, ' ')가 바꾸는 것이 없다) */
+function singleSpacesOnly(text: string, a: number, b: number): boolean {
+  let prev = -1;
+  for (let i = a; i < b; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 32 ? prev === 32 : isSpaceCode(c)) return false;
+    prev = c;
+  }
+  return true;
+}
 function sentenceFinder(text: string): (index: number, length: number) => string {
   const ends: number[] = [];
   for (let i = 0; i < text.length; i++) {
@@ -1730,7 +1749,13 @@ function sentenceFinder(text: string): (index: number, length: number) => string
     }
     // 아주 긴 문장: 걸린 곳 둘레만 잘라 본다(걸림마다 문장 전체를 자르지 않게)
     const a = Math.max(start, index - 30);
-    const s = text.slice(a, Math.min(end, a + 100)).replace(/\s+/g, ' ');
+    const b = Math.min(end, a + 100);
+    // 빠른 길: 자른 글에 빈칸 ' ' 하나씩 말고 다른 공백(\s)이 없으면 replace(/\s+/g, ' ')가 바꾸는 것이 없다 — 원래 글에서 바로 자른다(결과 같음)
+    if (singleSpacesOnly(text, a, b)) {
+      const from = a === start && text.charCodeAt(a) === 32 ? a + 1 : a;
+      return `${a > start ? '…' : ''}${text.slice(from, Math.min(b, from + 80))}…`;
+    }
+    const s = text.slice(a, b).replace(/\s+/g, ' ');
     return `${a > start ? '…' : ''}${(a === start ? s.trimStart() : s).slice(0, 80)}…`;
   };
 }
