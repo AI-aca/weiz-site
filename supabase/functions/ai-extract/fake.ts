@@ -157,7 +157,8 @@ function docxResponse(text: string) {
     kind_suggest: tables.length ? 'general_notice' : 'free',
     title: '가짜 응답 운영 안내 정리',
     points: headings.slice(0, 3).map((h) => ({ text: '가짜 응답입니다. 이 부분의 핵심을 정리했습니다.', quotes: [h] })),
-    sections: headings.slice(0, 4).map((h) => ({ heading: h.slice(0, 20), paragraphs: ['가짜 응답입니다. 자료의 이 부분을 짧게 정리했습니다.'], quotes: [h] })),
+    // 소제목은 문장 검사를 받는다: 자료 제목에서 [가짜] 표시 · 숫자를 뺀 글
+    sections: headings.slice(0, 4).map((h) => ({ heading: h.replace(/\[[^\]]*\]/gu, '').replace(/\d/gu, '').trim().slice(0, 20) || '가짜 응답', paragraphs:['가짜 응답입니다. 자료의 이 부분을 짧게 정리했습니다.'], quotes: [h] })),
     tables: t0 ? [{ caption: '가짜 응답 일정 표', head: t0[0], rows: t0.slice(1, 13) }] : [],
     omitted: tables.length > 1 ? [`가짜 응답: 표 ${tables.length - 1}개는 글에 넣지 않았습니다`] : [],
   });
@@ -183,7 +184,7 @@ function pdfResponse(today: string) {
 function imageResponse(today: string) {
   return base({
     kind_suggest: 'newsletter',
-    title: '가짜 응답 이달 일정',
+    title: '가짜 응답 센터 일정 안내',
     points: [{ text: '가짜 응답입니다. 사진 속 일정을 정리했습니다.', quotes: ['[가짜] 이달 일정'] }],
     facts: {
       classes: [],

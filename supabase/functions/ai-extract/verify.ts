@@ -619,6 +619,9 @@ export const EXTRACT_TEXT_LIMITS: AiLimits = {
   body: L.body,
 };
 
+/** 표 머리 칸 이름: 자료에 없어도 되는 길이(숫자 없는 짧은 칸 이름) */
+export const HEAD_LABEL_MAX = 12;
+
 const FIELD_NAME: Readonly<Record<AiField, TextHit['field']>> = { title: 'title', summary: 'points', heading: 'heading', body: 'body' };
 
 /** AI 응답(raw) → 정리 · 맞대기 결과 */
@@ -685,7 +688,7 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
     .filter((s) => s.heading !== '' || s.paragraphs.length > 0);
 
   // 표: 칸마다 자료 글자 그대로여야(글자 자료), 개인정보 · 너무 긴 칸은 빈칸
-  const cell = (v: unknown, where: string): string => {
+  const cell = (v: unknown, where: string, head = false): string => {
     const t = squash(str(v));
     if (!t) return '';
     if (hasPrivacy(t)) {
@@ -696,6 +699,8 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
       blanked.push({ where, problem: 'too_long' });
       return '';
     }
+    // 머리 칸(칸 이름 "반 · 요일 · 시간")은 사실 값이 아니라 자료에 없어도 된다 — 숫자 없는 짧은 이름만
+    if (head && !/\p{N}/u.test(t) && chars(t) <= HEAD_LABEL_MAX) return t;
     if (!file && !inSource(ctx.text, t)) {
       blanked.push({ where, problem: 'not_in_source' });
       rejectedQuotes += 1;
@@ -713,7 +718,7 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
       const rawRows = arr(o.rows);
       trimmed.rows += Math.max(0, rawRows.length - L.rows);
       trimmed.cols += Math.max(0, rawHead.length - L.cols);
-      const head = rawHead.slice(0, L.cols).map((h, ci) => cell(h, `tables.${ti}.head.${ci}`));
+      const head = rawHead.slice(0, L.cols).map((h, ci) => cell(h, `tables.${ti}.head.${ci}`, true));
       const rows = rawRows.slice(0, L.rows).map((row, ri) => {
         const cells = arr(row);
         trimmed.cols += Math.max(0, cells.length - L.cols);
