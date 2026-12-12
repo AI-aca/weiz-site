@@ -11,9 +11,9 @@ import { validateTopics } from './post-event-input.ts';
 /** 글 한 줄(posts 줄 · 화면의 글)에서 template · template_data · newsletter_month 만 본다 */
 export type GateInput = Record<string, unknown>;
 
-export type GateResult = { ok: true } | { ok: false; kind: 'class_open' | 'newsletter' | 'event_notice'; problems: TemplateProblem[]; message: string };
+export type GateResult = { ok: true } | { ok: false; kind: 'class_open' | 'newsletter' | 'event_notice' | 'admission_info'; problems: TemplateProblem[]; message: string };
 
-const WHAT = { class_open: '반 목록을', newsletter: '소식지 자료를', event_notice: '다루는 내용을' } as const;
+const WHAT = { class_open: '반 목록을', newsletter: '소식지 자료를', event_notice: '다루는 내용을', admission_info: '입시정보 자료를' } as const;
 
 /** 틀 자료 검사(소식지는 newsletter_month 와 자료의 달이 같은지까지). line: 문제 한 줄 만들기(화면이 보이는 순서로 부를 때 바꿈) */
 export function templateGate(post: GateInput, line: (p: TemplateProblem) => string = problemLine): GateResult {
