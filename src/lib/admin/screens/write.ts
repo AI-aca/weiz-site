@@ -142,6 +142,9 @@ import {
   type NameAnswers,
 } from '../ai-write';
 import { askBox, focusAsk } from '../ai-ask';
+import { ALLOWED_TEXT, aiAllowedBox, needsRefConfirm } from '../ai-allowed';
+import { ADM_TEXT, admissionClean, admissionFields, admissionProblem, admissionRaw, type AdmissionPanel } from '../editor/admission-fields';
+import type { AiRequestTemplate } from '../ai-sources';
 import { MF_TEXT } from '../make-from-read';
 import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, returnedBadge, statusBadge } from '../review-ui';
@@ -268,8 +271,17 @@ export function mountWriteFrom(body: HTMLElement, ctx: AdminContext, handoff: Wr
 async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteHandoff): Promise<void> {
   const params = new URLSearchParams(location.search);
   const idParam = Number(params.get('id'));
-  const fromType: 'notice' | 'story' = params.get('from') === 'story' ? 'story' : 'notice';
+  const fromParam = params.get('from');
+  const fromType: PostType = fromParam === 'story' ? 'story' : fromParam === 'admission' ? 'admission' : 'notice';
   const isOwner = ctx.isOwner;
+  // 통합 입시정보(입시정보 계획서 1-I W-E): 원장님만. 운영실이 ?from=admission 으로 오면 칸을 그리지 않고 막는다(서버도 owner_only 로 거절)
+  if (fromType === 'admission' && !isOwner) {
+    root.append(
+      h('div', { class: 'adm-return-box', role: 'alert', 'data-adm-owner-only': '' }, h('p', { class: 'adm-return-box__t' }, '입시정보는 원장님만 씁니다.'), h('p', {}, '통합 입시정보 글은 원장님 계정으로만 만들 수 있습니다.')),
+      h('a', { class: 'adm-btn', href: LIST_HREF.notice }, '공지사항 목록으로'),
+    );
+    return;
+  }
   /** 지금 틀의 걸음 목록(틀을 고르면 바뀐다 — 학급개설안내는 만들기 걸음이 더해짐). state 가 정해진 뒤에만 부른다. */
   const steps = (): StepDef[] => stepsFor(isOwner, state.template);
 
@@ -405,6 +417,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       else resume(d);
     }
   }
+  // 입시정보 [AI 로 쓰기](/admin/write/?from=admission, 원장님): 이어 할 보관본이 없는 새 글은 틀 고르기를 건너뛰고 입시정보 칸부터(통합 글 — 센터 없음)
+  if (!row && !handoff && !resumed && fromType === 'admission' && isOwner) {
+    state.template = 'admission_info';
+    state.center_id = null;
+    step = 'info';
+  }
   // 운영실의 확인 대기 글은 상태 안내(요청 취소)부터. 원장님이 여는 확인 대기 · 공개 소식지는 주요 정보부터 고친다.
   // 운영실이 여는 공개 설명회·간담회 안내 글도 상태 안내([내리기])부터(고칠 수 없음 — 마감은 설명회 화면).
   if (row && statusOf(row) === 'pending' && !isOwner) step = 'request';
@@ -448,6 +466,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     /** 자료로 만들기에서 온 문장(W-H) — 새로 고침 뒤에도 기기 보관본의 ai.from 으로 안다 */
     fromExtract: boolean;
   } = { memo: '', again: '', attempts: 0, left: AI_TRIES, runIds: [], result: null, lastRequest: null, busy: false, used: null, usedRequest: null, sourcesSaved: false, answers: noAnswers(), asks: [], askFirst: false, names: [], fromExtract: false };
+  /**
+   * 입시정보(admission_info) 화면 메모리: 참고 자료(붙여 넣은 모집 요강 — 기기 보관본 · template_data 에 넣지 않음, 메모와 같은 원칙)와
+   * [공개] 전 노란 표시 확인 칸(저장하지 않는 화면 확인 — 입시정보 계획서 1-F). 메모는 ai.memo 를 같이 쓴다.
+   */
+  const adm = { reference: '', refChecked: false };
+  let admPanel: AdmissionPanel | null = null;
   /**
    * 자료로 만들기 기록(post_sources.input.extract — 가린 원문 · 사실 조각, W-H). 화면 메모리에만 둔다(메모와 같은 원칙 — 기기 보관본에 넣지 않음).
    * 저장된 글은 서버 기록에서 읽어 둔다 — AI 문장 기록을 다시 쓸 때(upsert) 자료 기록이 지워지지 않게 합친다.
@@ -584,7 +608,22 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       fresh: [...fresh],
       step,
       // AI 문장: 초안 · 걸린 곳까지만(메모 · 보낸 자료는 보관하지 않음)
-      ...(ai.used && (!isEv() || ai.fromExtract) ? { ai: { run_id: ai.used.run_id, run_ids: ai.used.run_ids, title: ai.used.title, summary: ai.used.summary, body: ai.used.body, passed: ai.used.passed, hits: ai.used.hits, ...(ai.fromExtract ? { from: 'extract' } : {}) } } : {}),
+      ...(ai.used && (!isEv() || ai.fromExtract)
+        ? {
+            ai: {
+              run_id: ai.used.run_id,
+              run_ids: ai.used.run_ids,
+              title: ai.used.title,
+              summary: ai.used.summary,
+              body: ai.used.body,
+              passed: ai.used.passed,
+              hits: ai.used.hits,
+              ...(ai.fromExtract ? { from: 'extract' } : {}),
+              // 입시정보: 허용 낱말 · 출처(확인 상자 — 새로 고침 뒤에도). 참고 자료 원문 · 메모는 넣지 않는다
+              ...(ai.used.allowed ? { allowed: ai.used.allowed } : {}),
+            },
+          }
+        : {}),
       // 메모 채우기의 남은 노란 칸(메모 글자 · 원문 조각은 넣지 않는다)
       ...(pending.length ? { fill: pending } : {}),
     };
@@ -687,6 +726,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   /** 저장할 틀 자료: 반 목록 · 소식지 틀이면 그 자료, 요점 상자 틀이면 factsSaveData(아는 칸만, 넣은 값이 없거나 걸리면 null), 자료 없는 틀이면 null */
   function tdata(): Record<string, unknown> | null {
     if (!state.template) return null;
+    // 입시정보: 입력 칸 값에서 빈 줄을 버리고 아는 칸만(../editor/admission-fields.ts admissionClean — 참고 자료 · 메모는 들어 있지 않다)
+    if (state.template === 'admission_info') return admissionClean(admissionRaw(state.templateData)).data as unknown as Record<string, unknown>;
     // 입력 조각과 같은 손질(앞뒤 빈칸 · 빈 줄 뺌)을 거친 값으로 — 검사(problems)와 저장이 같은 값을 본다
     if (isFactsTemplate(state.template)) return factsSaveData(state.template, factsValue(state.template, factsFrom(state.template, state.templateData))) as Record<string, unknown> | null;
     const kind = TEMPLATES[state.template].data;
@@ -702,6 +743,30 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   const isNl = () => state.template !== null && TEMPLATES[state.template].data === 'newsletter';
   /** 설명회·간담회 틀인가 */
   const isEv = () => state.template === 'event_notice';
+  /**
+   * 통합 입시정보 틀인가(입시정보 계획서 1-I W-E). 이 분기 안에서만 입시정보 칸 · 확인 상자를 그린다 —
+   * 메모 채우기(W-C fillsMemo · pastBox) · 소식지(W-D isNl) · 설명회(isEv) · 자료로 만들기(W-H) 길은 isAdm() 일 때 지나지 않는다.
+   */
+  const isAdm = () => state.template === 'admission_info';
+  /** AI 를 부르는 틀(요청 모양이 정해진 틀)이면 그 코드 */
+  const aiTpl = (): AiRequestTemplate | null =>
+    state.template === 'class_open' || state.template === 'event_notice' || state.template === 'admission_info' ? state.template : null;
+  /** 지금 칸 값으로 AI 요청 만들기(만들기 · 물음 다시 보기 · 기록 다시 만들기가 같은 값을 쓴다) */
+  const aiRequest = (template: AiRequestTemplate, memo: string, again: string, answers = ai.answers) =>
+    buildRequest({
+      template,
+      center_id: state.center_id,
+      post_id: row?.id ?? null,
+      templateData: tdata(),
+      eventKind: state.event.kind,
+      category: state.category,
+      reference: adm.reference,
+      memo,
+      again,
+      answers,
+    });
+  /** 입시정보 [임시저장]: 제목이 생기기 전(AI 문장을 넣기 전)에는 버튼을 두지 않는다(제목 칸은 미리보기 걸음에 있다 — 쓰던 내용은 이 기기에 자동 보관) */
+  const canDraft = (): boolean => !fixing() && (!isAdm() || state.title.trim() !== '');
   let nl: NewsletterPanel | null = null;
   /** 같은 센터 · 같은 달에 이미 있는 다른 소식지(없으면 null) */
   let existing: Row | null = null;
@@ -806,6 +871,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       const gated = templateGate({ template: state.template, template_data: tdata() });
       if (!gated.ok) return { message: gated.message, field: 'topics', step: 'info' };
       return null;
+    }
+    if (isAdm()) {
+      // 입시정보: 필수는 분류 · 주제 두 칸(1-C). 그 밖의 칸은 넣은 값이 틀릴 때만 막는다(임시저장도 — 틀린 자료는 저장되지 않으므로)
+      if (!state.category) return { message: ADM_TEXT.categoryRequired, field: 'adm:category', step: 'info' };
+      const bad = admissionProblem(admissionRaw(state.templateData), draftOnly);
+      if (bad) return { message: bad.message, field: `adm:${bad.key}`, step: 'info' };
+      // 제목은 AI 가 만들거나 미리보기에서 직접 넣는다(주요 정보 걸음에는 제목 칸이 없다 — 임시저장에도 제목은 있어야 한다)
+      if (!forMake && !state.title.trim()) return { message: '제목을 입력하세요.', field: 'title', step: 'preview' };
+      if (draftOnly) return null;
     }
     // 만들기 걸음으로 갈 때는 제목을 보지 않는다(AI 가 만들거나 그 걸음에서 직접 쓰는 길로 간다 — 미리보기로 갈 때 본다)
     if (!forMake && !state.title.trim()) return { message: '제목을 입력하세요.', field: 'title', step: 'info' };
@@ -1015,6 +1089,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (!field) return null;
     // 노란 칸: 그 칸의 [맞음] 단추(접힌 반 칸이면 펼친 뒤)
     if (field.startsWith('memo:')) return markButton(field.slice(5));
+    // 입시정보 칸(../editor/admission-fields.ts — 접힌 칸이면 펼친다)
+    if (field.startsWith('adm:')) return admPanel?.find(field.slice(4)) ?? root.querySelector('[data-adm-fields]');
     if (field === 'classes') return classes?.reveal() ?? root.querySelector('[data-class-panel]');
     if (field === 'facts') return facts?.reveal()?.el ?? root.querySelector('[data-story-fields]');
     if (field === 'newsletter') return nl?.reveal() ?? root.querySelector('[data-nl-panel]');
@@ -1031,7 +1107,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       note.textContent = state.template ? `${TEMPLATES[state.template].label}${eulReul(TEMPLATES[state.template].label)} 골랐습니다.` : '틀을 고르세요.';
     };
     const buttons: HTMLButtonElement[] = [];
-    const groups = templateGroups().map((g) => {
+    // 통합 입시정보 틀은 원장님 틀 고르기에만(운영실에게는 묶음째 없다 — template-pick.ts templateGroups)
+    const groups = templateGroups(isOwner).map((g) => {
       const list = h(
           'ul',
           { class: 'adm-tpls' },
@@ -1055,6 +1132,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
                       // 다른 틀로 바꾸면 메모 채우기 표시 · 되돌리기도 버린다(칸이 달라진다)
                       resetFill();
                       if (isOwner && t.type === 'story' && state.center_id === null) state.center_id = ctx.scope;
+                      // 통합 입시정보는 통합 글만(센터 없음 — posts_scope_check · 서버 admission_hub_only)
+                      if (t.type === 'admission') state.center_id = null;
                     }
                     for (const x of buttons) x.setAttribute('aria-pressed', String(x === b));
                     sayPicked();
@@ -1471,6 +1550,34 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     pastSlot = null;
     if (fillsMemo()) form.append(memoBox());
 
+    // 통합 입시정보: 분류 · 주제 · 하고 싶은 말 + [학교 · 일정 · 참고 글 더 넣기](../editor/admission-fields.ts). 센터 칸 · 제목 칸 · 분류 고르기 칸은 없다(통합 글, 제목은 AI)
+    admPanel = null;
+    if (isAdm()) {
+      const panel = admissionFields({
+        initial: state.templateData,
+        category: state.category,
+        memo: ai.memo,
+        reference: adm.reference,
+        onData: (raw) => {
+          state.templateData = raw;
+          changed();
+        },
+        onCategory: (c) => {
+          state.category = c;
+          changed();
+        },
+        // 메모 · 참고 자료는 화면 메모리에만(changed() 를 부르지 않는다 — 기기 보관본에 들어가지 않음)
+        onMemo: (m) => {
+          ai.memo = m;
+        },
+        onReference: (r) => {
+          adm.reference = r;
+        },
+      });
+      admPanel = panel;
+      form.append(panel.el);
+    }
+
     if (isEv()) form.append(eventKindField());
     // 센터(원장님만 고른다. 운영실은 자기 센터). 설명회·간담회 짝은 저장한 뒤 센터를 바꾸지 않는다(글 · 일정 두 줄이 같은 센터여야 한다).
     if (isOwner && isEv() && row) {
@@ -1483,7 +1590,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           h('p', { class: 'adm-help' }, PAIR_TEXT.centerLocked),
         ),
       );
-    } else if (isOwner) {
+    } else if (isOwner && !isAdm()) {
       const id = uid('center');
       const sel = h(
         'select',
@@ -1518,14 +1625,16 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       changed();
     });
     const aiTitle = aiTemplate(state.template);
-    form.append(field('제목', titleId, title, isEv() ? '안내 글과 일정에 같은 제목이 쓰입니다.' : aiTitle ? AI_TEXT.titleHelp : null, !aiTitle));
+    // 입시정보는 제목 칸을 두지 않는다(필수 두 칸 + 메모만 — 제목은 AI 가 쓰고 미리보기에서 고친다)
+    if (!isAdm()) form.append(field('제목', titleId, title, isEv() ? '안내 글과 일정에 같은 제목이 쓰입니다.' : aiTitle ? AI_TEXT.titleHelp : null, !aiTitle));
     const evFields = isEv() ? eventFields() : null;
     if (evFields) form.append(...evFields.main);
 
     // 분류(센터 이야기) + 동의 확인(내신 우수자). 수업 살펴보기 · 우수 학습노트는 틀이 분류를 정한다(칸 없음, 계획서 1-C)
+    // 입시정보 분류는 위 입시정보 칸의 버튼 넷(분류 고르기 칸 없음)
     syncCategory();
     const auto = autoCategory();
-    const cats = auto ? [] : categoriesOf(type);
+    const cats = auto || isAdm() ? [] : categoriesOf(type);
     let consentBox: HTMLElement | null = null;
     if (auto) form.append(h('p', { class: 'adm-help', 'data-auto-category': auto }, STORY_TEXT.category(auto)));
     if (cats.length) {
@@ -1607,7 +1716,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       changed();
     });
     // 학급개설안내는 본문 · 사진을 [더 넣기]로 접는다(W-C A5). 그 밖의 틀은 지금 자리 그대로.
-    const classMore = def.data === 'class_open';
+    // 입시정보도 접는다 — 본문은 AI 가 쓰고 미리보기에서 고친다(처음 화면에는 필수 두 칸 + 메모만, 1-C)
+    const classMore = def.data === 'class_open' || isAdm();
     if (!classMore) form.append(bodyBox.el);
 
     // 사진(여러 장 · 대표 · 본문에 넣기) — 글쓰기 화면과 같은 조각. 수업 살펴보기 · 우수 학습노트는 얼굴 가리기 도구가 붙기 전까지 칸 대신 한 줄 안내.
@@ -1658,7 +1768,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     }
     const hasPhotos = state.images.length > 0 || Boolean(state.cover);
     if (classMore) {
-      form.append(moreFold('class_open', '본문 · 사진', Boolean(state.body.trim()) || hasPhotos, [bodyBox.el, photos?.el ?? null]));
+      form.append(moreFold(isAdm() ? 'admission_body' : 'class_open', '본문 · 사진', Boolean(state.body.trim()) || hasPhotos, [bodyBox.el, photos?.el ?? null]));
     } else if (evFields) {
       // 설명회 · 간담회: 끝 시각 · 신청 마감 · 정원 · 다루는 내용 · 사진은 [더 넣기](값이 있거나 노란 칸 · 다른 값이 있으면 펼침)
       const markOpen = (['end', 'capacity'] as const).some((k) => {
@@ -1706,7 +1816,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (manage) form.append(manage);
     const buttons = [
       row ? null : btn('이전', 'prev', () => leave('pick')),
-      fixing() ? null : btn('임시저장', 'draft', () => void saveDraftToServer()),
+      canDraft() ? btn('임시저장', 'draft', () => void saveDraftToServer()) : null,
       btn('다음', 'next', () => leave(aiTemplate(state.template) ? 'make' : 'preview'), true),
     ].filter((b): b is HTMLButtonElement => b !== null);
     root.append(form);
@@ -1949,7 +2059,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     memo.value = ai.memo;
     const maskedNote = h('p', { class: 'adm-help', 'aria-live': 'polite', 'data-ai-masked': '' });
     const showMasked = () => {
-      const n = maskMemo(ai.memo).masked;
+      // 입시정보: 메모 · 참고 자료 · 칸에서 가릴 곳을 모두 센다(메모 · 참고 자료는 주요 정보 걸음에서 넣는다)
+      const tpl = aiTpl();
+      const n = isAdm() && tpl ? aiRequest(tpl, ai.memo, '').masked : maskMemo(ai.memo).masked;
       maskedNote.textContent = n ? AI_TEXT.masked(n) : '';
     };
     showMasked();
@@ -1974,10 +2086,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     };
     // 메모 · 고칠 점을 고치면 물음을 바로 다시 본다: 지운 낱말의 물음은 사라지고, 답은 낱말이 그대로 남아 있을 때만 남긴다
     const refreshAsks = () => {
-      if (!ai.asks.length || !state.template || (state.template !== 'class_open' && state.template !== 'event_notice')) return;
+      const tpl = aiTpl();
+      if (!ai.asks.length || !tpl) return;
       const lastOk = ai.result !== null && ai.result.kind !== 'failed';
-      const { asks, names } = buildRequest({ template: state.template, center_id: state.center_id, post_id: row?.id ?? null, templateData: tdata(), eventKind: state.event.kind, memo: ai.memo, again: lastOk ? ai.again : '', answers: ai.answers });
-      const raw = [ai.memo, lastOk ? ai.again : '', JSON.stringify(tdata() ?? '')].join('\n').replace(/\s+/g, '');
+      const { asks, names } = aiRequest(tpl, ai.memo, lastOk ? ai.again : '');
+      const raw = [ai.memo, lastOk ? ai.again : '', JSON.stringify(tdata() ?? ''), isAdm() ? adm.reference : ''].join('\n').replace(/\s+/g, '');
       // 서버만 찾은 물음(확인 필요 — 문맥 없음)은 낱말이 글에 남아 있을 때만 둔다
       const server = ai.asks.filter((x) => !x.before && !x.after && !asks.some((y) => y.key === x.key) && raw.includes(x.key));
       ai.asks = [...asks, ...server];
@@ -1994,8 +2107,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         'section',
         { class: 'adm-section', 'aria-labelledby': 'write-ai' },
         h('h2', { class: 'adm-h2', id: 'write-ai' }, AI_TEXT.section),
-        h('p', { class: 'adm-help', 'data-ai-intro': '' }, AI_TEXT.intro),
-        field(AI_TEXT.memoLabel, memoId, memo, AI_TEXT.memoHelp),
+        h('p', { class: 'adm-help', 'data-ai-intro': '' }, isAdm() ? ADM_TEXT.aiIntro : AI_TEXT.intro),
+        // 입시정보: 하고 싶은 말 · 참고 자료는 주요 정보 걸음의 입시정보 칸에 있다(같은 화면 메모리 — 두 곳에 칸을 두지 않음)
+        isAdm()
+          ? h('p', { class: 'adm-help', 'data-adm-memo-where': '' }, ADM_TEXT.memoWhere, ' ', h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-goto': 'info', onclick: () => go('info', 'adm:memo') }, '주요 정보 고치기'))
+          : field(AI_TEXT.memoLabel, memoId, memo, AI_TEXT.memoHelp),
         maskedNote,
         h('p', { class: 'adm-help', 'data-ai-tries': String(ai.left) }, AI_TEXT.tries(ai.left)),
         askSlot,
@@ -2030,7 +2146,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       scope,
       footer([
         btn('이전', 'prev', () => go('info')),
-        ...(fixing() ? [] : [btn('임시저장', 'draft', () => void saveDraftToServer())]),
+        ...(canDraft() ? [btn('임시저장', 'draft', () => void saveDraftToServer())] : []),
         btn('다음', 'next', () => {
           const p = problems(false, false, true);
           if (p) return showProblem(p);
@@ -2100,11 +2216,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           )
         : null;
     const dl = h('dl', { class: 'adm-dl', 'data-ai-draft': '' }, h('dt', {}, '제목'), h('dd', {}, r.draft.title), h('dt', {}, '요약'), h('dd', {}, r.draft.summary || '—'), h('dt', {}, '본문'), h('dd', {}, r.draft.body));
+    // 입시정보: AI 가 입력에서 가져다 쓴 이름 · 값(1-F — 결과 아래)
+    const allowedBox = isAdm() ? aiAllowedBox({ allowed: r.allowed, where: 'make', level: 3 }) : null;
     if (r.kind === 'passed') {
       add(
         h('p', { class: 'adm-progress__t', role: 'status', 'data-ai-passed': '' }, AI_TEXT.passed),
         warnBox(r.warns),
         dl,
+        allowedBox,
         h('p', { class: 'adm-help' }, AI_TEXT.useHelp),
         h('div', { class: 'adm-card__actions' }, btn(AI_TEXT.use, 'ai-use', () => (openAsks(r.asks, ai.answers).length ? (toast(AI_TEXT.outAskFirst), focusAsk(root, 'output', null)) : useAi(r.draft, true)), true)),
         ownerBox([r.run_id !== null ? AI_TEXT.runIds([r.run_id]) : '', r.mode ? AI_TEXT.mode(r.mode) : ''].filter(Boolean)),
@@ -2127,6 +2246,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       final ? null : h('p', { class: 'adm-help' }, AI_TEXT.rejectedHelp),
       warnBox(r.warns),
       dl,
+      allowedBox,
       h('div', { class: 'adm-card__actions' }, btn(AI_TEXT.fixDraft, 'ai-fix', () => (openAsks(r.asks, ai.answers).length ? (toast(AI_TEXT.outAskFirst), focusAsk(root, 'output', null)) : useAi(r.draft, false, savedHits(r.hits, ai.answers.names), savedDraft(r.draft, r.hits, ai.answers.names)))), final ? direct() : null),
       ownerBox(final ? [AI_TEXT.runIds(ai.runIds)] : r.run_id !== null ? [AI_TEXT.runIds([r.run_id])] : []),
     );
@@ -2135,19 +2255,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
   /** 서버 함수 부르기(계획서 1-B). 부르는 동안 버튼을 잠그고 "만드는 중"을 보인다(두 번 누름 방지). */
   async function runAi(): Promise<void> {
-    if (ai.busy || !state.template || (state.template !== 'class_open' && state.template !== 'event_notice')) return;
+    const tpl = aiTpl();
+    if (ai.busy || !tpl) return;
     if (classes) state.templateData = { ...classes.data() };
     const lastOk = ai.result !== null && ai.result.kind !== 'failed';
-    const { request, names, asks } = buildRequest({
-      template: state.template,
-      center_id: state.center_id,
-      post_id: row?.id ?? null,
-      templateData: tdata(),
-      eventKind: state.event.kind,
-      memo: ai.memo,
-      again: lastOk ? ai.again : '',
-      answers: ai.answers,
-    });
+    // 입시정보: 분류 · 주제 · 학교 · 일정(무엇 · 덧붙임만) · 요점 · 참고 자료 — 날짜 · 시간 · 출처는 보내지 않는다(../ai-write.ts aiData)
+    const { request, names, asks, allowTerms } = aiRequest(tpl, ai.memo, lastOk ? ai.again : '');
     // 사람 이름 의심에 모두 답해야 보낸다(PR #89 4차) — 답하지 않은 낱말이 있으면 묻고 멈춘다(횟수를 쓰지 않음)
     ai.asks = asks;
     ai.names = names;
@@ -2160,7 +2273,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     setBusy(true);
     const busyNote = root.querySelector<HTMLElement>('[data-ai-busy]');
     if (busyNote) busyNote.hidden = false;
-    const result = await callAiWrite(ctx.supabase, request, names, undefined, ai.answers);
+    // 입시정보는 서버와 같은 문맥(허용 낱말 · 일반어 · 틀 길이)으로 화면에서 다시 검사한다(PR #118 권고 1)
+    const result = await callAiWrite(ctx.supabase, request, names, undefined, ai.answers, tpl === 'admission_info' ? { template: tpl, allowTerms } : undefined);
     ai.busy = false;
     if (result.kind === 'confirm') {
       // 서버가 더 찾은 의심: 물음에 더하고 멈춘다(AI 를 부르지 않았고 횟수도 쓰지 않음)
@@ -2200,9 +2314,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     state.summary = draft.summary;
     state.body = draft.body;
     const runId = ai.result && ai.result.kind !== 'failed' ? ai.result.run_id : null;
-    ai.used = { run_id: runId, run_ids: [...ai.runIds], title: record.title, summary: record.summary, body: record.body, passed, hits: passed ? [] : hits };
+    // 입시정보: 화면 재검사의 허용 낱말 · 출처를 함께 둔다(확인 상자 · post_sources.ai_output.allowed — 1-F)
+    const allowed = isAdm() && ai.result && ai.result.kind !== 'failed' ? ai.result.allowed : null;
+    ai.used = { run_id: runId, run_ids: [...ai.runIds], title: record.title, summary: record.summary, body: record.body, passed, hits: passed ? [] : hits, ...(allowed ? { allowed: [...allowed] } : {}) };
     ai.usedRequest = ai.lastRequest;
     ai.sourcesSaved = false;
+    // 새 문장을 넣으면 노란 표시 확인은 다시 받는다
+    adm.refChecked = false;
     changed();
     go('preview');
   }
@@ -2254,10 +2372,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
   // 설명회는 AI 문장을 쓰지 않지만 자료로 만든 글이면 자료 기록을 남긴다(W-H)
   const needsSources = (): boolean => ai.used !== null && !ai.sourcesSaved && (!isEv() || ai.fromExtract);
-  const rebuildRequest = (): AiRequest | null =>
-    state.template === 'class_open' || state.template === 'event_notice'
-      ? buildRequest({ template: state.template, center_id: state.center_id, post_id: row?.id ?? null, templateData: tdata(), eventKind: state.event.kind, memo: '' }).request
-      : null;
+  const rebuildRequest = (): AiRequest | null => {
+    const tpl = aiTpl();
+    // 입시정보의 참고 자료는 화면 메모리에만 있어 새로 고침 뒤에는 빈 글로 다시 만든다(메모와 같은 원칙)
+    return tpl ? aiRequest(tpl, '', '', noAnswers()).request : null;
+  };
   /** 걸린 초안에서 지금 글에 그대로 남은 문장(통과한 문장 · 직접 쓴 글은 빈 목록) */
   const aiLeft = () => leftoverHits(isEv() ? null : ai.used, { title: state.title, summary: state.summary, body: state.body });
   /** 걸린 초안을 넣은 글인가(확인 칸에 "걸렸던 문장" 줄을 보일지) */
@@ -2352,7 +2471,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           { class: 'adm-help' },
           def.data === 'class_open'
             ? '반 정보(표) · 사진은 2단계 주요 정보에서 고칩니다.'
-            : state.template && isFactsTemplate(state.template)
+            : isAdm()
+              ? ADM_TEXT.previewHelp
+              : state.template && isFactsTemplate(state.template)
               ? PHOTO_WAIT.includes(state.template)
                 ? '글 맨 위 상자 · 목록은 2단계 주요 정보에서 고칩니다.'
                 : '글 맨 위 상자 · 목록 · 사진은 2단계 주요 정보에서 고칩니다.'
@@ -2377,6 +2498,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         }, true),
       ], isNl() ? '' : '고친 문장은 확인 요청 때 같은 자동 검사를 다시 거칩니다.'),
     );
+    // 입시정보: AI 가 쓴 이름 · 값 확인 + [문장에서 찾기](미리보기 iframe 에 밑줄 — 저장하지 않음, 1-F)
+    if (isAdm() && ai.used?.allowed) {
+      side.append(aiAllowedBox({ allowed: ai.used.allowed, where: 'preview', frame: () => pane?.querySelector<HTMLIFrameElement>('iframe[data-preview-frame]') ?? null }));
+    }
     const stop = stopStep;
     stopStep = () => {
       stop?.();
@@ -2427,6 +2552,22 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       h('section', { class: 'adm-section', 'aria-labelledby': 'write-check' }, h('h2', { class: 'adm-h2', id: 'write-check' }, '자동 검사'), report),
       h('section', { class: 'adm-section', 'aria-labelledby': 'write-sum' }, h('h2', { class: 'adm-h2', id: 'write-sum' }, fixing() ? '고칠 글' : isOwner ? '공개할 글' : '요청할 글'), summaryCard(false)),
     );
+    // 입시정보: [공개] 직전에 같은 확인 상자 + 노란 표시가 있으면 확인 칸(누르지 않으면 공개하지 않음 — submit, 1-F)
+    if (isAdm() && ai.used?.allowed) {
+      scope.append(
+        aiAllowedBox({
+          allowed: ai.used.allowed,
+          where: 'request',
+          confirm: {
+            checked: adm.refChecked,
+            onChange: (v) => {
+              adm.refChecked = v;
+              if (v) root.querySelector<HTMLElement>('[data-post-error]')?.setAttribute('hidden', '');
+            },
+          },
+        }),
+      );
+    }
     const final = fixing() ? 'fix-publish' : isOwner ? 'publish' : 'request';
     mountFooter(
       scope,
@@ -2547,6 +2688,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       report?.scrollIntoView({ block: 'start' });
       return;
     }
+    // 입시정보: 참고 자료에서만 찾은 값(노란 표시)이 있으면 확인 칸을 눌러야 공개한다(화면 확인 — 저장하지 않음, 입시정보 계획서 1-F)
+    if (isAdm() && needsRefConfirm(ai.used?.allowed) && !adm.refChecked) {
+      return fail(ALLOWED_TEXT.confirmFirst, root.querySelector<HTMLElement>('[data-allowed-confirm]'));
+    }
     if (!gate.pass(hits)) {
       fail(requestVerdictText(hits, isOwner));
       report?.scrollIntoView({ block: 'start' });
@@ -2643,7 +2788,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       scope,
       footer([
         h('a', { class: 'adm-btn', href: LIST_HREF[type], 'data-action': 'list' }, `${POST_TYPE_LABEL[type]} 목록으로`),
-        h('a', { class: 'adm-btn adm-btn--primary', href: `/admin/write/?from=${type === 'story' ? 'story' : 'notice'}`, 'data-action': 'new' }, '새 글 만들기'),
+        h('a', { class: 'adm-btn adm-btn--primary', href: `/admin/write/?from=${type}`, 'data-action': 'new' }, '새 글 만들기'),
       ]),
     );
   }

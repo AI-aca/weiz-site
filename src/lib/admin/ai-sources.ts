@@ -21,10 +21,38 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-export type AiData = { classes: { subject: string; desc: string }[] } | { kind: string; topics: string[] };
+/**
+ * 입시정보 AI 자료(입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-C · 1-G, 서버 supabase/functions/ai-write/request.ts AdmissionData 와 같은 모양).
+ * 일정은 무엇(label) · 덧붙임(note)만 — 날짜 · 시간은 이 모양에 칸이 없다(AI · 기록에 가지 않음). 글자는 가린 뒤 값.
+ */
+export interface AdmissionAiData {
+  category: string;
+  topic: string;
+  schools: string[];
+  schedules: { label: string; note: string }[];
+  points: string[];
+  reference: string;
+}
+
+export type AiData = { classes: { subject: string; desc: string }[] } | { kind: string; topics: string[] } | AdmissionAiData;
+
+/** AI 를 부르는 틀(서버 config.ts AI_TEMPLATES 와 같은 값) */
+export type AiRequestTemplate = 'class_open' | 'event_notice' | 'admission_info';
+
+/**
+ * 입력과 맞대어 허용한 낱말 한 건(../ai-guard.ts AllowedHit 와 같은 모양 — 이 모듈은 검사 모듈을 import 하지 않아 모양만 같이 둔다).
+ * source = 찾은 입력 이름("대상 학교 1번째" · "참고 자료" · "일반어"), fromReference = 참고 자료에서만 찾음(노란 표시).
+ */
+export interface AllowedItem {
+  field: string;
+  match: string;
+  token: string;
+  source: string;
+  fromReference: boolean;
+}
 
 export interface AiRequest {
-  template: 'class_open' | 'event_notice';
+  template: AiRequestTemplate;
   center_id: string | null;
   post_id: number | null;
   data: AiData;
@@ -63,10 +91,21 @@ export interface AiUsed {
   hits: SavedHit[];
   /** 새로 고침으로 운영실 메모를 잃었고 AI 기록(ai_runs)에서도 읽지 못했다 — 확인 화면이 까닭을 보인다 */
   memo_lost?: boolean;
+  /** 입시정보: AI 가 입력에서 가져다 쓴 이름 · 값(화면 재검사 결과, 입시정보 계획서 1-F). 다른 틀은 없음 */
+  allowed?: AllowedItem[];
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+/** 허용 낱말 목록 읽기(모양이 틀린 줄은 버린다). 목록이 아니면 null */
+export function readAllowed(v: unknown): AllowedItem[] | null {
+  if (!Array.isArray(v)) return null;
+  return v
+    .map(obj)
+    .filter((a) => typeof a.token === 'string' && a.token !== '' && typeof a.source === 'string')
+    .map((a) => ({ field: str(a.field), match: str(a.match) || str(a.token), token: str(a.token), source: str(a.source), fromReference: a.fromReference === true }));
+}
 export const runId = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && /^\d+$/.test(v) ? Number(v) : null);
 
 /** "기록 번호 101 · 102" */
@@ -78,7 +117,18 @@ export function sourcesRow(postId: number, request: AiRequest, used: AiUsed): Re
     post_id: postId,
     input: { template: request.template, data: request.data },
     memo: request.memo || null,
-    ai_output: { run_id: used.run_id, run_ids: used.run_ids, title: used.title, summary: used.summary, body: used.body, passed: used.passed, hits: used.hits, ...(used.memo_lost ? { memo_lost: true } : {}) },
+    ai_output: {
+      run_id: used.run_id,
+      run_ids: used.run_ids,
+      title: used.title,
+      summary: used.summary,
+      body: used.body,
+      passed: used.passed,
+      hits: used.hits,
+      ...(used.memo_lost ? { memo_lost: true } : {}),
+      // 입시정보: 허용 낱말 · 출처(post_sources.ai_output 은 jsonb — DB 변경 없음, 계획서 1-F 끝 줄)
+      ...(used.allowed ? { allowed: used.allowed } : {}),
+    },
   };
 }
 
@@ -90,6 +140,7 @@ export function readAiOutput(v: unknown): AiUsed | null {
     const h = obj(x);
     return { rule: str(h.rule), field: str(h.field), sentence: str(h.sentence), match: str(h.match), label: str(h.label), ...(h.level === 'warn' ? { level: 'warn' } : {}) };
   });
+  const allowed = readAllowed(o.allowed);
   return {
     run_id: runId(o.run_id),
     run_ids: Array.isArray(o.run_ids) ? o.run_ids.map(runId) : [],
@@ -99,6 +150,7 @@ export function readAiOutput(v: unknown): AiUsed | null {
     passed: o.passed === true,
     hits,
     ...(o.memo_lost === true ? { memo_lost: true } : {}),
+    ...(allowed ? { allowed } : {}),
   };
 }
 
@@ -197,8 +249,25 @@ export const plainWhy = (text: string): string => text.replace(/원칙\s*\d+\s*[
 /** post_sources.input 을 확인 화면에 보일 줄로(AI 에 보낸 가린 자료). 모양이 다르면 null — 그때는 칸 이름 그대로 보인다. */
 export function inputLines(input: unknown): { label: string; value: string }[] | null {
   const o = obj(input);
-  if (o.template !== 'class_open' && o.template !== 'event_notice') return null;
+  if (o.template !== 'class_open' && o.template !== 'event_notice' && o.template !== 'admission_info') return null;
   const d = obj(o.data);
+  if (o.template === 'admission_info') {
+    // 입시정보: 분류 · 주제 · 대상 학교 · 일정(무엇 · 덧붙임 — 날짜 · 시간은 보내지 않음) · 요점 · 참고 자료(글자 수만)
+    const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(str).filter((x) => x.trim() !== '') : []);
+    const schedules = (Array.isArray(d.schedules) ? d.schedules : [])
+      .map(obj)
+      .map((s) => [str(s.label), str(s.note)].filter(Boolean).join(' · '))
+      .filter(Boolean);
+    const reference = str(d.reference);
+    return [
+      { label: '분류', value: str(d.category) || '—' },
+      { label: '주제', value: str(d.topic) || '—' },
+      { label: '대상 학교', value: list(d.schools).join('\n') || '—' },
+      { label: '일정(무엇 · 덧붙임)', value: schedules.join('\n') || '—' },
+      { label: '전형 요점', value: list(d.points).join('\n') || '—' },
+      { label: '참고 자료', value: reference ? `${[...reference].length.toLocaleString('en-US')}자(가린 뒤)` : '—' },
+    ];
+  }
   if (o.template === 'class_open') {
     const list = Array.isArray(d.classes) ? d.classes : [];
     return [{ label: 'AI 에 보낸 반 자료', value: list.map((c) => [str(obj(c).subject), str(obj(c).desc)].filter(Boolean).join(' · ')).join('\n') || '—' }];

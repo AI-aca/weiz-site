@@ -1126,6 +1126,65 @@ const { title, active, bare = false } = Astro.props;
     display: none;
   }
 
+  /* 통합 입시정보 틀 칸(글 만들기 2걸음, src/lib/admin/editor/admission-fields.ts) */
+  .adm-adm-fields {
+    margin-bottom: 16px;
+  }
+
+  .adm-adm-scheds {
+    display: grid;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .adm-adm-sched {
+    min-width: 0;
+    padding: 12px;
+    border: 1px solid var(--c-line);
+    border-radius: 8px;
+  }
+
+  .adm-adm-sched__t {
+    margin: 0 0 8px;
+    font-weight: 500;
+  }
+
+  /* AI 가 쓴 이름 · 값 확인(src/lib/admin/ai-allowed.ts): 참고 자료에서만 나온 값은 노란 줄 */
+  .adm-allowed__list {
+    display: grid;
+    gap: 0;
+    margin: 0 0 12px;
+    padding: 0;
+    list-style: none;
+  }
+
+  .adm-allowed__row {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    gap: 8px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--c-line);
+    overflow-wrap: anywhere;
+  }
+
+  .adm-allowed__row--yellow {
+    padding: 8px 8px 8px 12px;
+    background: color-mix(in srgb, var(--c-accent-soft) 22%, var(--c-bg));
+    box-shadow: inset 4px 0 0 var(--c-accent);
+  }
+
+  .adm-allowed__ic {
+    font-weight: 700;
+    text-align: center;
+  }
+
+  .adm-allowed__t {
+    margin: 0;
+    font-weight: 500;
+  }
+
   /* 칸 바로 아래 고치는 법(걸린 칸만) */
   .adm-field__error {
     padding: 6px 10px;

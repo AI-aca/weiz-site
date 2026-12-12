@@ -9,24 +9,34 @@ import { TEMPLATE_CODES, categoriesOf, type TemplateCode } from '../../posts.ts'
 export const FREQUENT_TEMPLATES: readonly TemplateCode[] = ['class_open', 'event_notice', 'newsletter', 'general_notice'];
 
 export interface TemplateGroup {
-  key: 'frequent' | 'notice' | 'story' | 'closed';
+  key: 'frequent' | 'notice' | 'story' | 'admission' | 'closed';
   title: string;
   codes: TemplateCode[];
   /** 접어 둘 묶음(지금 쓰지 않는 틀) */
   fold: boolean;
 }
 
+/** 원장님만 쓰는 틀(통합 입시정보 — 입시정보 계획서 1-I W-E). 운영실 틀 고르기에는 묶음째 없다 */
+export const OWNER_ONLY_TEMPLATES: readonly TemplateCode[] = ['admission_info'];
+
 /**
  * 틀 고르기 묶음: 자주 쓰는 틀 → 그 밖에 쓸 수 있는 틀(올라갈 곳마다) → 지금 쓰지 않는 틀(준비 중 · 닫힘, 접어 둠).
  * 등록부(TEMPLATE_CODES)의 틀은 빠짐없이 한 묶음에 한 번씩 들어간다. 빈 묶음은 뺀다.
+ * 원장님만 쓰는 틀(OWNER_ONLY_TEMPLATES)은 isOwner 일 때만 "통합 입시정보" 묶음으로 넣는다 — 운영실에게는 보이지 않는다.
  */
-export function templateGroups(): TemplateGroup[] {
+export function templateGroups(isOwner = false): TemplateGroup[] {
   const ready = TEMPLATE_CODES.filter((c) => templateReady(c));
   const rest = ready.filter((c) => !FREQUENT_TEMPLATES.includes(c));
   const groups: TemplateGroup[] = [
     { key: 'frequent', title: '자주 쓰는 글 (공지사항에 올라갑니다)', codes: FREQUENT_TEMPLATES.filter((c) => ready.includes(c)), fold: false },
     { key: 'notice', title: '공지사항에 올라가는 다른 글', codes: rest.filter((c) => TEMPLATES[c].type === 'notice'), fold: false },
     { key: 'story', title: '센터 이야기에 올라가는 글', codes: rest.filter((c) => TEMPLATES[c].type === 'story'), fold: false },
+    {
+      key: 'admission',
+      title: '통합 입시정보 (원장님만)',
+      codes: isOwner ? rest.filter((c) => TEMPLATES[c].type === 'admission' && OWNER_ONLY_TEMPLATES.includes(c)) : [],
+      fold: false,
+    },
     { key: 'closed', title: '지금 쓰지 않는 틀', codes: TEMPLATE_CODES.filter((c) => !templateReady(c)), fold: true },
   ];
   return groups.filter((g) => g.codes.length > 0);

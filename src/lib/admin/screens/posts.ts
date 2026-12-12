@@ -136,16 +136,20 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     };
 
     const newDraft = local.has(null) ? loadDraft(keyOf(null)) : null;
-    // 글 만들기 화면(screens/write.ts)에서 쓰다 만 새 글(이 영역의 틀을 골랐을 때)
-    const writeDraft = type === 'admission' ? null : loadDraft(writeKey(ctx.admin.id));
+    // 글 만들기 화면(screens/write.ts)에서 쓰다 만 새 글(이 영역의 틀을 골랐을 때 — 입시정보는 통합 입시정보 틀 admission_info)
+    const writeDraft = loadDraft(writeKey(ctx.admin.id));
     const writeType = writeDraft && isTemplateCode(writeDraft.template) ? TEMPLATES[writeDraft.template].type : null;
     body.append(
       h('p', { class: 'adm-intro' }, introText()),
       h(
         'div',
         { class: 'adm-toolbar' },
-        // 공지사항 · 센터 이야기의 새 글은 글 만들기 화면(틀 고르기부터). 입시정보(통합, 틀 없음)는 지금 글쓰기 화면.
-        h('a', { class: 'adm-btn adm-btn--primary', href: type === 'admission' ? '#new' : `/admin/write/?from=${type}`, 'data-new-post': '' }, `새 ${noun} 쓰기`),
+        // 공지사항 · 센터 이야기의 새 글은 글 만들기 화면(틀 고르기부터).
+        // 입시정보(원장님 화면)는 둘: [AI 로 쓰기] → 글 만들기(입시정보 틀, 입시정보 계획서 1-C) · [직접 쓰기] → 지금 글쓰기 화면(틀 없음)
+        type === 'admission'
+          ? h('a', { class: 'adm-btn adm-btn--primary', href: '/admin/write/?from=admission', 'data-new-post': 'ai' }, 'AI 로 쓰기')
+          : h('a', { class: 'adm-btn adm-btn--primary', href: `/admin/write/?from=${type}`, 'data-new-post': '' }, `새 ${noun} 쓰기`),
+        type === 'admission' ? h('a', { class: 'adm-btn', href: '#new', 'data-new-post': 'direct' }, '직접 쓰기') : null,
         categories.length
           ? select('분류', [{ value: '', label: '전체' }, ...categories.map((c) => ({ value: c, label: c }))], 'category')
           : null,
@@ -241,7 +245,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     const href = published ? postPath({ id: row.id, type, center_id: (row.center_id as string | null) ?? null }) : null;
     // 틀로 만든 임시저장 글(돌려보낸 글 포함)은 글 만들기 화면에서 "주요 정보"부터 다시 한다. 확인 대기 · 공개 글은 지금 글쓰기 화면.
     // 설명회·간담회 안내 글은 상태와 관계없이 글 만들기 화면(일정 칸 · 짝 함수 — template-gate.ts writeOpens)
-    const editHref = (st === 'draft' && isTemplateCode(row.template)) || row.template === 'event_notice' ? `/admin/write/?id=${row.id}` : `#edit-${row.id}`;
+    const editHref = (st === 'draft' && isTemplateCode(row.template)) || row.template === 'event_notice' || (row.template === 'admission_info' && ctx.isOwner) ? `/admin/write/?id=${row.id}` : `#edit-${row.id}`;
     return h(
       'li',
       { class: `adm-card adm-post-card${CARD_CLASS[st]}`, 'data-post-id': String(row.id), 'data-status': st },
@@ -290,8 +294,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
   /** restore 를 주면 기기 보관본으로 칸을 채운다(이어 쓰기). */
   function openEditor(row: Row | null, restore: Draft | null = null): void {
     // 소식지 자료는 글 만들기 화면에만 입력 칸이 있다. 그 화면이 여는 소식지(임시저장 · 원장님은 모든 상태)는 그리로 보낸다(template-gate.ts writeOpens).
-    // 설명회·간담회 안내 글도 그 화면으로(글만 따로 바꾸면 DB 짝 규칙이 거절한다)
-    if (row && (row.template === 'newsletter' || row.template === 'event_notice') && writeOpens(row, ctx.isOwner)) {
+    // 설명회·간담회 안내 글도 그 화면으로(글만 따로 바꾸면 DB 짝 규칙이 거절한다). 통합 입시정보 틀 글도 원장님은 그 화면으로(writeOpens)
+    if (row && (row.template === 'newsletter' || row.template === 'event_notice' || row.template === 'admission_info') && writeOpens(row, ctx.isOwner)) {
       const review = new URLSearchParams(location.search).get('from') === 'review';
       location.replace(`/admin/write/?id=${row.id}${review ? '&from=review' : ''}`);
       return;
@@ -456,7 +460,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         ),
       );
     } else if (!row && type !== 'admission' && templatesFor(type).length) {
-      // 입시정보 틀(admission_info)의 글 만들기 길(/admin/write/?from=admission)은 입시정보 관리자 화면 작업(입시정보 계획서 1-I W-E)이 붙인다
+      // 입시정보 틀(admission_info)의 글 만들기 길은 목록 머리의 [AI 로 쓰기](/admin/write/?from=admission)
       form.append(
         h(
           'p',
