@@ -565,6 +565,102 @@ test('성능: 요약 문장 수천 개 × 긴 본문 첫 문장(요약 되풀이
   assert.ok(ms < 100, `${ms.toFixed(1)}ms`);
 });
 
+// ── 경계: 빠르게 고친 길(필드 사전 거름 · 한 번 훑기)이 결과를 바꾸지 않는다 ──
+// 기대 값은 고치기 전 tone.ts(origin/main ddaa402)로 낸 값과 같다.
+
+test('경계: 두 글자 묶음은 정규식 \\s 와 같은 글자만 뺀다(BMP 전부) — 제어 문자 · 서식 문자는 글자로 센다', () => {
+  const differ = [];
+  for (let c = 0; c < 0x10000; c += 1) {
+    const ch = String.fromCharCode(c);
+    if ((bigramSimilarity(`가${ch}나`, '가나') === 1) !== /\s/.test(ch)) differ.push(c.toString(16));
+  }
+  assert.deepEqual(differ, []);
+  assert.equal(bigramSimilarity('가\u0000나', '가나'), 0);
+  assert.equal(bigramSimilarity('a\u0001b\u001fc', 'a\u0001b'), 0.5);
+  assert.equal(bigramSimilarity('\u0000\u0000', ''), 0);
+  assert.equal(bigramSimilarity('가 　﻿나', '가나'), 1);
+  // 띄어쓰기를 빼면 붙는 서로게이트 짝(높은 · 띄어쓰기 · 낮은)은 한 글자
+  assert.equal(bigramSimilarity('\ud83d \ude00가', '😀가'), 1);
+});
+
+test('경계: 줄바꿈을 걸친 규칙은 잡지 않고, 같은 말이 한 줄에 있으면 잡는다(여러 문장 본문)', () => {
+  assert.deepEqual(
+    rules(toneCheck({ body: '관심과\n참여를 바랍니다. 원장이\n직접 가르칩니다. 아래\n표를 보세요.' }, AIC)),
+    ['stock_phrase', 'haeyo'],
+  );
+  assert.equal(
+    show(toneCheck({ body: '관심과 참여를 바랍니다. 원장이 직접 가르칩니다. 아래 표를 보세요.' }, AIC)),
+    JSON.stringify([
+      'body:stock_phrase/warn:관심과 참여',
+      'body:stock_phrase/warn:참여를 바랍니다',
+      'body:principal_direct/warn:원장이 직접',
+      'body:haeyo/block:보세요',
+      'body:box_pointer/warn:아래 표를',
+    ]),
+  );
+  const center = '송도\n센터에서 만납니다. 송도 센터에서 만납니다. 송도 센터장입니다.';
+  assert.deepEqual(rules(toneCheck({ body: center }, { source: 'ai', centerNames: ['송도센터'] })), ['center_spacing']);
+  assert.deepEqual(rules(toneCheck({ body: center }, AIC)), []);
+  assert.equal(
+    show(toneCheck({ title: '해당\n반', summary: '해당 반입니다. 해당합니다.', body: '및\n통해. 및 통해 아울러 해당 반.' }, AIC)),
+    JSON.stringify([
+      'title:literary/warn:해당',
+      'summary:summary_multi/warn:2문장',
+      'summary:literary/warn:해당',
+      'body:literary/warn:및',
+      'body:literary/warn:통해',
+      'body:literary/warn:및',
+      'body:literary/warn:통해',
+      'body:literary/warn:아울러',
+      'body:literary/warn:해당',
+    ]),
+  );
+});
+
+test('경계: 여러 문장 본문의 걸림 = 문장 하나씩 본 걸림을 이은 것(띄어쓰기 · 줄바꿈으로 이어도)', () => {
+  const sentences = [
+    '배워요.',
+    '"왜요?"라고 물었어요!',
+    '좋아요 버튼입니다.',
+    '확인해 주시기 바랍니다.',
+    '확인해 주십시오.',
+    '아이에게는 쉬운 말로 씁니다.',
+    '원장님께서는 수업을 직접 봅니다.',
+    '편하게 문의 주세요.',
+    '진행하였습니다.',
+    '아래 일정 상자를 보세요.',
+    '부탁드립니다！.',
+    `${'가'.repeat(45)}.`,
+    `${'나'.repeat(44)}.`,
+    '"가요?"라고 물었습니다.',
+    '통해서 및 아울러 해당 반입니다.',
+  ];
+  const one = sentences.flatMap((s) => toneCheck({ body: s }, AIC).hits);
+  assert.ok(one.length >= 15, `${one.length}`);
+  for (const sep of [' ', '\n', '\n\n']) assert.deepEqual(toneCheck({ body: sentences.join(sep) }, AIC).hits, one, JSON.stringify(sep));
+  // 요약도 같다(요약 전체에 거는 규칙 summary_multi · summary_long · summary_request 는 빼고 본다)
+  const perSentence = new Set(['summary_multi', 'summary_long', 'summary_request']);
+  const summaryOne = sentences.flatMap((s) => toneCheck({ summary: s }, AIC).hits.filter((h) => !perSentence.has(h.rule)));
+  assert.deepEqual(toneCheck({ summary: sentences.join(' ') }, AIC).hits.filter((h) => !perSentence.has(h.rule)), summaryOne);
+});
+
+test('경계: 한 문장 · 빈 요약 · 빈 본문 · 문장 길이 45/46자', () => {
+  assert.equal(show(toneCheck({ summary: '배워요', body: '' }, AIC)), JSON.stringify(['summary:haeyo/block:배워요']));
+  assert.equal(show(toneCheck({ summary: '', body: '배워요' }, AIC)), JSON.stringify(['body:haeyo/block:배워요']));
+  assert.equal(
+    show(toneCheck({ summary: '배워요. 좋아요 버튼입니다. "왜요?"라고 물었어요!' }, AIC)),
+    JSON.stringify(['summary:summary_multi/warn:3문장', 'summary:haeyo/block:배워요', 'summary:haeyo/block:물었어요', 'summary:exclamation/warn:!']),
+  );
+  assert.equal(
+    show(toneCheck({ body: `${'가'.repeat(45)}. ${'가 '.repeat(46)}. ${'가'.repeat(46)}.` }, AIC)),
+    JSON.stringify(['body:sentence_long/warn:46자', 'body:sentence_long/warn:47자', 'body:sentence_long/warn:47자']),
+  );
+  // 띄어쓰기 뺀 45자(글자 수 45)는 경고가 없다
+  assert.deepEqual(rules(toneCheck({ body: `${'가'.repeat(44)}.` }, AIC)), []);
+  // 본문 첫 문장의 두 글자 묶음이 없으면(한 글자) 요약 되풀이를 보지 않는다
+  assert.deepEqual(rules(toneCheck({ summary: '가. 가.', body: '가' }, AIC)), ['summary_multi']);
+});
+
 // ── 2차 채점표 · 정상 문장 ─────────────────────────────────
 
 test('채점표 2차: 새 글 26벌 — 기대(총괄 결정 반영)와 같다 · 과장 낱말(N21 · N22)', () => {

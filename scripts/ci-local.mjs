@@ -4,14 +4,15 @@
  *
  *   npm run ci:local -- --fast       정적 검사(타입 · CSS · 코드 · 저장소 규칙 · 자가 시험) + 단위 시험. 작업 중 · 올리기 전
  *   npm run ci:local                 build → 정적 검사(--require-dist) → 정적 점검 → 채점 자가 시험 → verify 자가 시험(가려짐 · 꺾임)
- *                                    → 단위 시험 → verify → 디자인 점검. PR 전
+ *                                    → 단위 시험 → 헛시험 잡기(check:tests — origin/main 뒤 바뀐 시험이 바뀐 소스를 실제로 보는지) → verify → 디자인 점검. PR 전
  *   --with-capture  위(기본 · --with-e2e) 끝에 캡처 자동 찍기 + 기준선과 달라진 장 목록(npm run capture, reports/capture/changed.md).
  *                   PR 검수 직전 한 번. 포트는 VERIFY_PORT 를 이어 쓴다(단계가 순서대로라 겹치지 않음)
  *   npm run ci:local -- --with-e2e   위 전체 + 가짜 글 빌드 → 브라우저 시험 8종을 한 번에 하나씩 → (실패해도) 일반 npm run build 로 되돌림.
  *                                    화면을 건드린 PR 전
  *   npm run ci:local -- --admin-e2e  관리자 브라우저 시험만: 가짜 글 빌드 → 관리자 화면(admin-mock) → 글쓰기(editor-e2e) → 사진 가리기(mask-e2e)
  *                                    → 얼굴 자동 찾기(mask-detect-e2e) → (실패해도) 일반 build 로 되돌림. 관리자 · 글쓰기 · 사진 가리기 PR 전(약 16분)
- *                                    --with-e2e 와 함께 주면 --with-e2e 전체 + 사진 가리기 두 단계
+ *                                    --with-e2e 와 함께 주면 --with-e2e 전체 + 사진 가리기 두 단계.
+ *                                    --admin-e2e 만으로는 --with-capture 를 받지 않는다(관리자 전용 묶음에 캡처 단계가 없음 — PR #117 권고 2)
  *   --with-live    운영 DB 읽기 전용 조회 시험(anon-live, 행을 만들지 않음 — WEIZ_LIVE_INSERT 는 지운다). 기본에서는 돌리지 않는다
  *   --verbose      각 단계의 전체 출력을 화면에 찍는다(기본은 조용히: 통과 단계 한 줄, 실패 단계만 걸린 줄)
  *   --no-retry     브라우저 시험이 실패해도 다시 돌리지 않는다(기본은 한 번 더 돌려 보고, 다시 돌려 통과하면 '통과(재시도)' · summary.json flaky 에 남긴다)
@@ -75,6 +76,11 @@ const FORBIDDEN_PORT = 4321;
 
 if (FAST && (E2E || ADMIN_E2E || CAPTURE)) {
   console.error('--fast 는 --with-e2e · --admin-e2e · --with-capture 와 함께 쓸 수 없습니다.');
+  process.exit(2);
+}
+// 관리자 전용 묶음(--admin-e2e 단독)은 방문자 화면 단계가 없어 캡처를 찍지 않는다. 받아 놓고 건너뛰면 summary 의 mode 와 실제 단계가 어긋난다(PR #117 권고 2)
+if (ADMIN_E2E && !E2E && CAPTURE) {
+  console.error('--admin-e2e 단독에는 캡처 단계가 없습니다. 캡처까지 보려면 --with-e2e --admin-e2e --with-capture 로 돌리세요.');
   process.exit(2);
 }
 const MODE = (FAST ? 'fast' : E2E && ADMIN_E2E ? 'with-e2e+admin' : E2E ? 'with-e2e' : ADMIN_E2E ? 'admin-e2e' : 'default') + (CAPTURE ? '+capture' : '');
@@ -167,6 +173,7 @@ async function planSteps(ports) {
   steps.push({ name: 'unit', label: `단위 시험(자동 탐색 ${unitFiles.length}개)`, cmd: node('--test', ...unitFiles) });
   if (!FAST) {
     steps.push(
+      { name: 'check-tests', label: '헛시험 잡기(check:tests)', cmd: node('scripts/check-mutation.mjs') },
       { name: 'verify', label: '화면 검사(verify)', cmd: node('scripts/verify.mjs'), needs: 'build' },
       { name: 'design-probe', label: '디자인 점검', cmd: node('scripts/quality/design-probe.mjs'), needs: 'build' },
     );
@@ -187,7 +194,7 @@ async function planSteps(ports) {
       restore,
     );
   }
-  if (CAPTURE && !(ADMIN_E2E && !E2E)) {
+  if (CAPTURE) {
     // --with-e2e 면 끝의 restore-build(일반 빌드) 뒤에 찍는다
     steps.push({ name: 'capture', label: '캡처 · 달라진 장 목록', cmd: node('scripts/capture-diff.mjs'), env: { CAPTURE_PORT: String(ports.VERIFY_PORT) }, needs: E2E ? 'restore-build' : 'build' });
   }

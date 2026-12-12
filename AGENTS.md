@@ -76,16 +76,18 @@
 | `npm run lighthouse` | Lighthouse 모바일 5회 가운데 값(통합 메인·송도센터·글 페이지). 먼저 `node scripts/build-fake.mjs`. 결과 `reports/lighthouse/summary.md`. 빌드·verify 와 동시에 돌리지 않는다(docs/09 "측정 방법") |
 | `npm run placeholders` | 빌드 결과의 `[자리표시]`를 페이지별로 모아 `reports/placeholders.md`로 출력 |
 | `npm run check:ownership` | 현재 브랜치의 폴더 소유권 검사(CI와 같음) |
-| `npm run ci:local` | 이 컴퓨터에서 CI 와 같은 묶음: build → check(`--require-dist`) → 정적 점검 → 채점 자가 시험 → verify 자가 시험 → 단위 시험(자동 탐색) → verify → 디자인 점검. `-- --with-capture` 는 끝에 `npm run capture` 단계를 더한다(PR 검수 직전). `-- --fast` 는 정적 검사 + 단위 시험만, `-- --with-e2e` 는 가짜 글 빌드 → 브라우저 시험 8종(CI 와 같은 목록, 한 번에 하나) → 일반 build 로 되돌림까지. 포트 4321 을 쓰지 않는다(`CI_LOCAL_PORT_BASE`, 기본 4460). 통과 단계는 한 줄만 찍고 전체 출력은 `reports/ci-local/<단계>.log`, 결과 요약(커밋 · 작업 폴더 깨끗함 · 단계별 건수 · 시간)은 `reports/ci-local/summary.json`. 브라우저 시험이 실패하면 한 번 더 돌리고, 다시 돌려 통과하면 표에 '통과(재시도)' · summary 의 `flaky` 에 남긴다(첫 시도 로그 `<단계>.try1.log`, 끄려면 `--no-retry`). 실패한 단계만 다시: `-- --only <단계,단계>` (scripts/ci-local.mjs) |
+| `npm run ci:local` | 이 컴퓨터에서 CI 와 같은 묶음: build → check(`--require-dist`) → 정적 점검 → 채점 자가 시험 → verify 자가 시험 → 단위 시험(자동 탐색) → 헛시험 잡기(`check:tests`) → verify → 디자인 점검. `-- --with-capture` 는 끝에 `npm run capture` 단계를 더한다(PR 검수 직전). `-- --fast` 는 정적 검사 + 단위 시험만, `-- --with-e2e` 는 가짜 글 빌드 → 브라우저 시험 8종(CI 와 같은 목록, 한 번에 하나) → 일반 build 로 되돌림까지. 포트 4321 을 쓰지 않는다(`CI_LOCAL_PORT_BASE`, 기본 4460). 통과 단계는 한 줄만 찍고 전체 출력은 `reports/ci-local/<단계>.log`, 결과 요약(커밋 · 작업 폴더 깨끗함 · 단계별 건수 · 시간)은 `reports/ci-local/summary.json`. 브라우저 시험이 실패하면 한 번 더 돌리고, 다시 돌려 통과하면 표에 '통과(재시도)' · summary 의 `flaky` 에 남긴다(첫 시도 로그 `<단계>.try1.log`, 끄려면 `--no-retry`). 실패한 단계만 다시: `-- --only <단계,단계>` (scripts/ci-local.mjs) |
 | `npm run check:staged` | 커밋 전 1~2초 검사: 스테이징된 파일의 UTF-8(BOM 없음) · 깨짐 문자(U+FFFD) · CSS rem · 비밀 키 꼴 · 없앤 기능 낱말 · `node --check`. `-- --changed` 는 add 하지 않은 수정 파일까지, `-- --range origin/main` 은 그 뒤 커밋에서 바뀐 파일(scripts/pre-commit-check.mjs) |
 | `npm run check:conflicts` | 병합 충돌 미리 검사: 최신 origin/main 을 받아 `git merge-tree --write-tree` 로 실제 충돌을 본다(작업 폴더를 건드리지 않음, 충돌이면 실패). 열린 다른 PR 과 같은 파일을 고치면 경고만. 오프라인 · gh 실패면 알리고 넘어간다(scripts/check-conflicts.mjs) |
+| `npm run check:tests` | 헛시험 잡기: origin/main 뒤에 바뀐 시험 파일의 늘 참인 단언 · 단언 없는 시험 · 빈 catch 삼킴(1단계, 1초 안)과, 임시 git worktree 에서 수정된 소스만 기준으로 되돌려 바뀐 단위 시험이 실제로 실패하는지(2단계 — 그대로 통과하면 헛시험 의심으로 실패). 작업 폴더는 건드리지 않는다. 문서 · 새 파일 전용은 건너뛰고, 동작이 같은 정리는 `-- --allow-refactor` 또는 커밋 트레일러 `Refactor-Only: <사유>`(경고로 남김). `ci:local` 기본 · `--with-e2e` 에 들어 있다(scripts/check-mutation.mjs) |
+| `npm run check:summary` | 채점자용: 작성 작업공간의 `reports/ci-local/summary.json` 을 믿어도 되는지 7조건(파일 · tool · commit 40자 일치 · clean · ok · 일부 실행 아님 · 모드 — 화면 PR 은 with-e2e)으로 가린다. 통과면 같은 묶음을 다시 돌리지 않고, 실패면 위반 이름을 찍고 다시 돌린다. `-- --summary <경로> [--ui]`(scripts/check/verify-summary.mjs, 채점표 틀 docs/quality/review-template.md) |
 | `npm run hooks:install` | 작업공간마다 한 번: `git config --local core.hooksPath .githooks`. 이후 `git push` 때마다 올릴 커밋의 바뀐 파일 검사(check:staged `--range`) + 병합 충돌 검사를 돌리고 실패하면 push 를 막는다. 모든 워커 작업공간(git worktree)에 같이 적용된다(scripts/install-hooks.mjs, .githooks/pre-push) |
 | `npm run test:unit` | 단위 시험 자동 탐색 실행(CI 와 같은 목록 — `node scripts/check/unit-tests.mjs` 로 목록 · 뺀 파일 확인) |
 | `node scripts/build-fake.mjs` | 시험 전용 가짜 Supabase([가짜] 글)로 빌드 — 정적 글 페이지가 생긴다. 그 뒤 `node --test src/components/posts/tests/posts.e2e.mjs`, `node --test src/components/center/tests/fake-data.test.mjs`. 실제 DB 에 닿지 않는다. 끝나면 `npm run build` 로 다시 빌드 |
 
 - 처음 한 번: `npm ci` → `npx playwright install chromium`.
 - 순서: `npm run build` → `npm run check` → `npm run verify`.
-- **올리기(push) 전에 `npm run ci:local -- --fast`, PR 전에 `npm run ci:local`(화면을 건드렸으면 `npm run ci:local -- --with-e2e`, 관리자 · 글쓰기 · 사진 가리기를 건드렸으면 `npm run ci:local -- --admin-e2e` — 관리자 브라우저 시험 4종 + 사진 가리기 2종, 약 16분).** push 전 빠른 검사는 `npm run hooks:install` 뒤 자동으로 돈다. GitHub 자동 검사가 멈춘 동안 이것이 마지막 관문이다. PR 설명에 `reports/ci-local/summary.json` 의 `verdict` · `commit` · `clean` 을 적는다(`flaky` 가 비어 있지 않으면 그 단계 이름도).
+- **올리기(push) 전에 `npm run ci:local -- --fast`, PR 전에 `npm run ci:local`(화면을 건드렸으면 `npm run ci:local -- --with-e2e`, 관리자 · 글쓰기 · 사진 가리기를 건드렸으면 `npm run ci:local -- --admin-e2e` — 관리자 브라우저 시험 4종(관리자 · 글쓰기 2종 + 사진 가리기 2종), 약 16분. `--with-capture` 는 `--admin-e2e` 단독과 함께 쓰지 않는다).** push 전 빠른 검사는 `npm run hooks:install` 뒤 자동으로 돈다. GitHub 자동 검사가 멈춘 동안 이것이 마지막 관문이다. PR 설명에 `reports/ci-local/summary.json` 의 `verdict` · `commit` · `clean` 을 적는다(`flaky` 가 비어 있지 않으면 그 단계 이름도).
 - 새 경로나 주요 섹션을 만들면 `verify/routes.json`에 추가한다.
 
 ### 공통 제약 (워커 지시문에 다시 적지 않는다 — "AGENTS.md 5절 공통 제약"이라고만 쓴다)
@@ -93,7 +95,7 @@
 1. **포트 4321 금지.** 시험 · 미리보기 서버는 `npm run ci:local` 이 고른 포트(기본 4460~4471, 차 있으면 20씩 올림)를 쓴다.
 2. **브라우저 시험은 한 번에 하나.** `node --test --test-concurrency=1`(workers=1), 단계도 순서대로. 다른 작업공간과 동시에 `ci:local -- --with-e2e` · `--admin-e2e` 를 돌리지 않는다.
 3. **운영 DB 는 읽기만.** 브라우저 시험은 가짜 Supabase(127.0.0.1)만 보고, `ci:local` 은 어느 단계에도 `WEIZ_LIVE_INSERT` 를 넘기지 않는다. 운영 조회는 `--with-live`(읽기 전용)뿐.
-4. **올리기 전 관문.** `npm run hooks:install`(한 번) → push 때 자동 검사, PR 전 `ci:local` 의 `summary.json`(`verdict` · `commit` · `clean`)을 PR 설명에.
+4. **올리기 전 관문.** `npm run hooks:install`(한 번) → push 때 자동 검사, PR 전 `ci:local` 의 `summary.json`(`verdict` · `commit` · `clean`)을 PR 설명에. 채점자는 `npm run check:summary -- --summary <작성 작업공간 summary.json>` 이 통과하면 같은 묶음을 다시 돌리지 않고, 채점표는 `docs/quality/review-template.md` 틀로 쓴다.
 - 규칙을 바꾸거나 늘릴 때는 `scripts/check/selftest.mjs`에 통과·실패 예시를 함께 넣는다.
 
 ## 6. 완료 전 셀프 체크

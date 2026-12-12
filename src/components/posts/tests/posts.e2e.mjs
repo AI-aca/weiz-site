@@ -1132,6 +1132,101 @@ test('요점 상자 틀: 세 그리기 길이 같은 마크업 — 정적 글(�
   }
 });
 
+/**
+ * 정리 그림(자료로 만들기 W-I, src/lib/post-visuals.ts): 가짜 글 281(수업 살펴보기 최대 — 요점 3줄 · 일정 10건 · 60자/40자 긴 낱말) ·
+ * 282(우수 학습노트 최소 — 요점 1줄 · 일정 1건). 세 그리기 길(정적 글 · 대체 주소 · 관리자 미리보기)이 같은 마크업,
+ * 360 · 768 · 1280 에서 가로 스크롤 · 넘침 · 빈 목록 없음, 일정 띠는 360 날짜 위 · 일정 아래, 768 부터 같은 줄.
+ * 틀린 자료(요점 4줄 · 없는 날짜)는 대체 주소에서도 본문만. 캡처: reports/posts-fake/visuals-{번호}-{폭}.png
+ */
+const VISUAL_WANT = {
+  281: { path: '/songdo/stories/281/', list: '/songdo/stories/', pts: 3, tl: 10 },
+  282: { path: '/songdo/stories/282/', list: '/songdo/stories/', pts: 1, tl: 1 },
+};
+
+test('정리 그림(W-I): 핵심 요점 · 주요 일정 띠 — 세 그리기 길 같은 마크업 · 360 · 768 · 1280 넘침 없음 · 틀리면 본문만', async () => {
+  for (const [no, want] of Object.entries(VISUAL_WANT)) {
+    const src = FACTS_POSTS.find((p) => p.id === Number(no));
+    const late = { ...src, id: Number(no) + 100, title: `[가짜] 빌드 뒤 ${no}`, published_at: src.published_at };
+    const data = { ...DATA, posts: [...DATA.posts, late] };
+    for (const width of [360, 768, 1280]) {
+      const at = `${no} ${width}`;
+      const s = await open(want.path, width);
+      const m = await s.page.evaluate(() => {
+        const body = document.querySelector('[data-f="body"]');
+        const box = body.getBoundingClientRect();
+        const boxes = [...body.querySelectorAll('.post-facts')];
+        const items = [...body.querySelectorAll('.post-tl__i')];
+        return {
+          scroll: document.documentElement.scrollWidth - innerWidth,
+          labels: boxes.map((b) => b.getAttribute('aria-label')),
+          pts: body.querySelectorAll('.post-facts__pts > li').length,
+          tl: items.length,
+          empty: [...body.querySelectorAll('ul, ol, dl')].filter((l) => l.children.length === 0).length,
+          stacked: items.map((i) => i.querySelector('.post-tl__t').getBoundingClientRect().top >= i.querySelector('.post-tl__d').getBoundingClientRect().bottom - 1),
+          overflow: [...body.querySelectorAll('.post-facts, .post-facts li, .post-tl__d, .post-tl__t')]
+            .filter((el) => el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > box.right + 1)
+            .map((el) => `${el.className}:${el.textContent.slice(0, 20)}`),
+          gaps: boxes.slice(1).map((b, i) => Math.round(b.getBoundingClientRect().top - boxes[i].getBoundingClientRect().bottom)),
+        };
+      });
+      assert.ok(m.scroll <= 0, `${at}: 가로 스크롤 ${m.scroll}px`);
+      assert.deepEqual(m.labels, [src.template === 'class_look' ? '수업 한눈에' : '학습노트 한눈에', '핵심 요점', '주요 일정'], at);
+      assert.equal(m.pts, want.pts, at);
+      assert.equal(m.tl, want.tl, at);
+      assert.equal(m.empty, 0, `${at}: 빈 목록`);
+      assert.ok(m.stacked.every((x) => x === width < 768), `${at}: 360 날짜 위 · 일정 아래, 768 부터 같은 줄 (${m.stacked})`);
+      assert.deepEqual(m.overflow, [], `${at}: 넘치거나 잘린 칸`);
+      assert.ok(m.gaps.every((g) => g >= 24), `${at}: 상자 사이 간격 (${m.gaps})`);
+      if (width === 360) await axe(s.page, `정리 그림 ${at}`);
+      await factsShot(s.page, `visuals-${no}-${width}.png`);
+      const wantSlots = await factsSlots(s.page);
+      assert.deepEqual(s.errors, [], at);
+      await s.context.close();
+
+      // ② 대체 주소(빌드 뒤 발행된 같은 자료의 글)
+      const q = await open(`${want.list}view/?no=${late.id}`, width, { data });
+      await q.page.locator('h1', { hasText: late.title }).waitFor({ timeout: 10_000 });
+      assert.deepEqual(await factsSlots(q.page), wantSlots, `${at}: 대체 주소가 정적 글과 다름`);
+      assert.deepEqual(q.errors, []);
+      await q.context.close();
+
+      // ③ 관리자 미리보기(iframe)
+      const p = await open(want.list, width);
+      await p.page.evaluate(
+        ([post, url]) => {
+          window.__weizPostPreview = post;
+          const frame = document.createElement('iframe');
+          frame.src = url;
+          frame.id = 'pv';
+          frame.style.cssText = 'width:100%;height:600px';
+          document.body.append(frame);
+        },
+        [{ ...src, id: 0, status: 'draft' }, `${want.list}view/?preview=1`],
+      );
+      const frame = p.page.frameLocator('#pv');
+      await frame.locator('h1', { hasText: src.title }).waitFor({ timeout: 10_000 });
+      assert.deepEqual(await factsSlots(frame), wantSlots, `${at}: 미리보기가 정적 글과 다름`);
+      assert.deepEqual(p.errors, []);
+      await p.context.close();
+    }
+  }
+  // 틀린 자료: 대체 주소에서도 틀 요소 없이 본문만(빈 상자 · 빈 목록 0)
+  const src = FACTS_POSTS.find((p) => p.id === 282);
+  for (const [k, bad] of [
+    ['pts4', { ...src.template_data, points: ['[가짜] 1', '[가짜] 2', '[가짜] 3', '[가짜] 4'] }],
+    ['date', { ...src.template_data, timeline: [{ date: '2027-02-30', label: '[가짜] 없는 날' }] }],
+  ]) {
+    const late = { ...src, id: 990, title: `[가짜] 틀린 정리 그림 ${k}`, template_data: bad };
+    const q = await open('/songdo/stories/view/?no=990', 360, { data: { ...DATA, posts: [...DATA.posts, late] } });
+    await q.page.locator('h1', { hasText: late.title }).waitFor({ timeout: 10_000 });
+    const body = q.page.locator('[data-f="body"]');
+    assert.equal(await body.locator('.post-facts, ul:empty, ol:empty').count(), 0, k);
+    assert.match(await body.textContent(), /정리 그림 시험 글/, k);
+    assert.deepEqual(q.errors, []);
+    await q.context.close();
+  }
+});
+
 test('요점 상자 틀: 일부러 틀리게 하면 시험이 잡는다(수업 한 글자 · 한 일 한 줄 · 사진 1장을 바꾼 자료는 같은 마크업 비교에서 실패)', async () => {
   const src = FACTS_POSTS.find((p) => p.id === 263);
   const s = await open(FACTS_PATH[263], 360);

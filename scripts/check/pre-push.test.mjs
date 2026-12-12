@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { pushedTips } from '../pre-push-check.mjs';
+import { isDeleteOnlyPush, pushedTips } from '../pre-push-check.mjs';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const REAL_CHECK = path.join(REPO, 'scripts', 'pre-push-check.mjs');
@@ -137,4 +137,18 @@ test('설치: 다른 훅 폴더가 이미 있으면 바꾸지 않음(--force 로
   assert.equal(r.ok(r.git('config', '--get', 'core.hooksPath'), 'get'), '.githooks');
   assert.equal(spawnSync(process.execPath, [INSTALL, '--uninstall'], { cwd: r.work, env: r.env }).status, 0);
   assert.equal(r.git('config', '--local', '--get', 'core.hooksPath').status, 1, '설정이 남아 있음');
+});
+
+test('isDeleteOnlyPush: 원격 브랜치를 지우기만 하는 push 는 검사를 건너뛴다(HEAD 로 대신 보지 않음, PR #115 권고 1)', () => {
+  const a = 'a'.repeat(40);
+  const z = '0'.repeat(40);
+  assert.equal(isDeleteOnlyPush(`(delete) ${z} refs/heads/old ${a}\n`), true);
+  assert.equal(isDeleteOnlyPush(`(delete) ${z} refs/heads/old ${a}\r\n(delete) ${z} refs/heads/older ${a}\n`), true);
+  assert.equal(isDeleteOnlyPush(`refs/heads/x ${a} refs/heads/x ${z}\n(delete) ${z} refs/heads/old ${a}\n`), false, '올릴 커밋이 섞이면 검사');
+  assert.equal(isDeleteOnlyPush(''), false, '손으로 실행(빈 입력)은 HEAD 검사');
+  // 실제 스크립트: 지우기 줄만 주면 HEAD 를 보지 않고 종료 코드 0
+  const r = spawnSync(process.execPath, [REAL_CHECK, '--no-fetch', '--no-prs'], { input: `(delete) ${z} refs/heads/old ${a}\n`, encoding: 'utf8', env: cleanEnv() });
+  assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.match(r.stdout, /검사 건너뜀\(브랜치 삭제/);
+  assert.doesNotMatch(r.stdout, /check:conflicts|check:staged/);
 });
