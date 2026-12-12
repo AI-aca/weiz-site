@@ -36,7 +36,8 @@ import {
 } from '../review';
 import { checkFields } from '../resource';
 import { REVIEW_TEXT, inputLines, leftLine, leftoverHits, readAiOutput, runIdsText } from '../ai-sources';
-import { DONE_TEXT, reasonInput as makeReasonInput } from '../review-ui';
+import { DONE_TEXT, reasonInput as makeReasonInput, sourceCompare } from '../review-ui';
+import { readExtractRecord } from '../editor/source-view';
 import { updatePostIfSame, updateRowIfSame, type SaveError } from '../save';
 import { CONSENT_LABEL, needsConsent, toPost, type Post, type PostType } from '../../posts';
 import { TEMPLATES, problemLine, templateBlockText } from '../../post-template';
@@ -200,6 +201,8 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     }
     event = ev.data as Row;
   }
+  // 자료로 만들기 기록(post_sources.input.extract — editor/source-view.ts). 없으면 null
+  const extract = part === 'post' && source && !source.error ? readExtractRecord((source.data as { input?: unknown } | null)?.input) : null;
   const waiting = part === 'result' ? row.is_visible !== true : statusOf(row) === 'pending';
 
   // 머리 줄: 상태 · 센터 · 종류(분류) · "운영실 · … 요청"
@@ -237,7 +240,9 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   if (part === 'post') {
     // 설명회·간담회: 짝 일정을 함께 넘겨 방문자와 같은 일시 · 장소 · 대상 상자를 그린다(post-event.ts, 정원은 넘기지 않음)
     const pane = previewPane(event ? ({ ...toPost(row), event: previewEvent(event) } as Post) : toPost(row));
-    main.append(pane ?? notice('센터가 정해지지 않은 글이라 미리보기를 열 수 없습니다.', 'error'));
+    const made = pane ?? notice('센터가 정해지지 않은 글이라 미리보기를 열 수 없습니다.', 'error');
+    // 자료로 만든 글(W-H): 왼쪽 자료 원문(가린 뒤) · 오른쪽 만든 글. 자료 기록이 없는 글은 지금처럼 미리보기만
+    main.append(extract ? sourceCompare(extract, made) : made);
     if (event) main.append(eventBox(event, row));
   } else {
     const dl = h('dl', { class: 'adm-dl', 'data-review-fields': '' });
@@ -370,7 +375,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     errorBox,
   );
   const bar = h('div', { class: 'adm-post-actions', 'data-post-actions': '' }, h('div', { class: 'adm-form__actions', 'data-count': String(buttons.length) }, buttons));
-  body.append(h('div', { class: 'adm-review' }, main, side), notes, bar);
+  body.append(h('div', { class: extract ? 'adm-review adm-review--src' : 'adm-review' }, main, side), notes, bar);
 
   const setBusy = (on: boolean) => buttons.forEach((b) => (b.disabled = on));
   const fail = (message: string, focus?: HTMLElement | null) => {

@@ -140,6 +140,7 @@ import {
   type NameAnswers,
 } from '../ai-write';
 import { askBox, focusAsk } from '../ai-ask';
+import { MF_TEXT } from '../make-from-read';
 import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, returnReason, statusOf, statusPayload } from '../review';
@@ -239,7 +240,29 @@ export function requestVerdictText(hits: CheckHit[], isOwner: boolean): string {
 
 export const writeScreen: Mount = (body, ctx) => mountWrite(body, ctx);
 
-async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
+/**
+ * 자료로 만들기(screens/make-from.ts, W-H)에서 넘어온 글. 같은 화면(페이지)에서 이어 그리므로 자료 원문은 기기 저장소를 거치지 않는다.
+ * extract = post_sources.input.extract 에 남길 자료 기록(가린 원문 · 사실 조각), used = 넣은 문장(걸린 문장 남음 검사 · ai_output).
+ */
+export interface WriteHandoff {
+  template: TemplateCode | null;
+  center_id: string | null;
+  title: string;
+  summary: string;
+  body: string;
+  templateData: unknown;
+  event: EventForm | null;
+  step: 'pick' | 'info';
+  extract: Record<string, unknown>;
+  used: AiUsed;
+}
+
+/** 자료로 만들기 → 글 만들기(주요 정보 또는 틀 고르기)로 이어 간다. 주소를 /admin/write/ 로 바꾼 뒤 부른다 */
+export function mountWriteFrom(body: HTMLElement, ctx: AdminContext, handoff: WriteHandoff): Promise<void> {
+  return mountWrite(body, ctx, handoff);
+}
+
+async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteHandoff): Promise<void> {
   const params = new URLSearchParams(location.search);
   const idParam = Number(params.get('id'));
   const fromType: 'notice' | 'story' = params.get('from') === 'story' ? 'story' : 'notice';
@@ -349,7 +372,20 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     const saved = steps().find((s) => s.key === d.step)?.key;
     step = saved && saved !== 'pick' ? saved : 'info';
   };
-  {
+  if (handoff) {
+    // 자료로 만들기에서 넘어온 새 글: 기기 보관본(쓰던 글)은 make-from 화면이 먼저 물은 뒤 덮는다
+    state = {
+      ...state,
+      template: handoff.template,
+      center_id: isOwner ? handoff.center_id : ctx.admin.center_id,
+      title: handoff.title,
+      summary: handoff.summary,
+      body: handoff.body,
+      templateData: handoff.templateData,
+      event: handoff.event ? { ...handoff.event } : { ...EMPTY_EVENT_FORM },
+    };
+    step = handoff.template ? handoff.step : 'pick';
+  } else {
     const d = loadDraft(keyNow());
     if (d && row && statusOf(row) !== 'draft' && !isOwner) {
       // 운영실에게 확인 대기 · 공개가 된 글: 보관본은 고칠 수 없는 내용이라 쓰지 않고 지운다(요청한 글 카드에 서버 제목이 보이게, W3).
@@ -372,9 +408,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
   if (isEventRow && statusOf(row) === 'published' && !isOwner) step = 'request';
   markNav();
 
-  let dirty = resumed !== null;
+  let dirty = resumed !== null || handoff !== undefined;
   /** 서버에 저장하지 않은 고침이 있다(나가기 전에 묻기 — guardLeave). 걸음 이동은 고침이 아니다. */
-  let unsaved = resumed !== null;
+  let unsaved = resumed !== null || handoff !== undefined;
   let timer: number | undefined;
   let autosaveText = '';
   /** 고친 내용을 기기에 보관하지 못했다(저장소를 못 씀) — 창 닫기 경고 */
@@ -406,7 +442,18 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     /** 다 답하기 전에 [AI 로 문장 만들기]를 눌렀다(물음 상자 위 안내 줄을 보인다) */
     askFirst: boolean;
     names: string[];
-  } = { memo: '', again: '', attempts: 0, left: AI_TRIES, runIds: [], result: null, lastRequest: null, busy: false, used: null, usedRequest: null, sourcesSaved: false, answers: noAnswers(), asks: [], askFirst: false, names: [] };
+    /** 자료로 만들기에서 온 문장(W-H) — 새로 고침 뒤에도 기기 보관본의 ai.from 으로 안다 */
+    fromExtract: boolean;
+  } = { memo: '', again: '', attempts: 0, left: AI_TRIES, runIds: [], result: null, lastRequest: null, busy: false, used: null, usedRequest: null, sourcesSaved: false, answers: noAnswers(), asks: [], askFirst: false, names: [], fromExtract: false };
+  /**
+   * 자료로 만들기 기록(post_sources.input.extract — 가린 원문 · 사실 조각, W-H). 화면 메모리에만 둔다(메모와 같은 원칙 — 기기 보관본에 넣지 않음).
+   * 저장된 글은 서버 기록에서 읽어 둔다 — AI 문장 기록을 다시 쓸 때(upsert) 자료 기록이 지워지지 않게 합친다.
+   */
+  let ext: Record<string, unknown> | null = handoff ? handoff.extract : null;
+  if (handoff) {
+    ai.used = handoff.used;
+    ai.fromExtract = true;
+  }
   /**
    * 저장된 글: 이미 쓴 AI 문장 기록(post_sources)을 읽어 둔다 — 걸린 초안을 넣은 글이면 확인 요청 · 공개 전에 남은 문장을 본다(ai-sources.ts leftoverHits).
    * 읽지 못하면 aiLoadFailed — 요청 · 공개할 때 다시 읽고, 그래도 못 읽으면 막는다.
@@ -422,6 +469,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     if (!kept) return;
     ai.used = kept;
     ai.usedRequest = null;
+    // 자료로 만든 글(W-H): 자료 원문은 보관하지 않았으므로 저장할 때 "자료 원문 기록 없음"으로 남긴다
+    ai.fromExtract = (d.ai as { from?: unknown } | null)?.from === 'extract';
   }
   restoreAi(resumed);
   /**
@@ -470,6 +519,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       ai.used = src.used;
       ai.sourcesSaved = true;
     }
+    const saved = src.input && typeof src.input === 'object' ? (src.input as Record<string, unknown>).extract : undefined;
+    if (saved && typeof saved === 'object') ext = saved as Record<string, unknown>;
   }
   /** 원장님이 확인 대기 · 공개 소식지를 고치는 중(임시저장 없음 — 임시저장은 방문자 화면에서 내리는 것) */
   const fixing = (): boolean => isOwner && row !== null && statusOf(row) !== 'draft';
@@ -527,7 +578,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       fresh: [...fresh],
       step,
       // AI 문장: 초안 · 걸린 곳까지만(메모 · 보낸 자료는 보관하지 않음)
-      ...(ai.used && !isEv() ? { ai: { run_id: ai.used.run_id, run_ids: ai.used.run_ids, title: ai.used.title, summary: ai.used.summary, body: ai.used.body, passed: ai.used.passed, hits: ai.used.hits } } : {}),
+      ...(ai.used && !isEv() ? { ai: { run_id: ai.used.run_id, run_ids: ai.used.run_ids, title: ai.used.title, summary: ai.used.summary, body: ai.used.body, passed: ai.used.passed, hits: ai.used.hits, ...(ai.fromExtract ? { from: 'extract' } : {}) } } : {}),
       // 메모 채우기의 남은 노란 칸(메모 글자 · 원문 조각은 넣지 않는다)
       ...(pending.length ? { fill: pending } : {}),
     };
@@ -1034,6 +1085,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     const scope = h('div', { 'data-write-step': 'pick' });
     scope.append(
       h('p', { class: 'adm-intro' }, '어떤 글을 쓸지 고르세요. 틀을 누르면 바로 주요 정보를 넣습니다. 틀은 저장한 뒤에는 바꿀 수 없습니다.'),
+      // 자료로 만들기(W-H): 메모 · 파일 · 사진을 먼저 넣고 틀은 AI 제안으로(새 글만)
+      ...(row
+        ? []
+        : [h(
+            'p',
+            { class: 'adm-help adm-make-from-link', 'data-make-from-entry': '' },
+            h('a', { class: 'adm-btn', href: '/admin/make-from/', 'data-make-from-link': '' }, MF_TEXT.writeLink),
+            h('span', {}, MF_TEXT.writeLinkHelp),
+          )]),
       ...groups,
       h('p', { class: 'adm-help adm-tpl-direct' }, '틀 없이 쓰려면 ', h('a', { class: 'adm-btn adm-btn--small', href: `${LIST_HREF[fromType]}#new`, 'data-direct': '' }, '직접 쓰기')),
     );
@@ -2126,6 +2186,21 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     // 메모는 기기에 보관하지 않으므로 서버 기록(ai_runs.memo_masked · 가린 뒤 글)에서 다시 읽고, 못 읽으면 "메모 기록 없음"을 남긴다
     let used: AiUsed = ai.used;
     let request = ai.usedRequest;
+    if (ai.fromExtract && !request) {
+      // 자료로 만든 글(W-H): 자료 기록(가린 원문 · 사실 조각)과 넣은 문장. 새로 고침으로 자료 원문을 잃었으면 그 사실만 남긴다
+      const { error } = await ctx.supabase.from('post_sources').upsert(
+        {
+          post_id: row.id,
+          input: { template: state.template, extract: ext ?? { lost: true } },
+          memo: null,
+          ai_output: { run_id: used.run_id, run_ids: used.run_ids, title: used.title, summary: used.summary, body: used.body, passed: used.passed, hits: used.hits, from: 'extract' },
+        },
+        { onConflict: 'post_id' },
+      );
+      if (error) return errorText(error);
+      ai.sourcesSaved = true;
+      return null;
+    }
     if (!request) {
       request = rebuildRequest();
       if (!request) return AI_TEXT.sourcesNoInput;
@@ -2133,7 +2208,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
       if (memo === null) used = { ...ai.used, memo_lost: true };
       else request.memo = memo;
     }
-    const { error } = await ctx.supabase.from('post_sources').upsert(sourcesRow(row.id, request, used), { onConflict: 'post_id' });
+    const record = sourcesRow(row.id, request, used);
+    // 자료로 만든 글에 AI 문장을 다시 만들었으면 자료 기록을 지우지 않고 함께 둔다(W-H)
+    if (ext) record.input = { ...(record.input as Record<string, unknown>), extract: ext };
+    const { error } = await ctx.supabase.from('post_sources').upsert(record, { onConflict: 'post_id' });
     if (error) return errorText(error);
     ai.sourcesSaved = true;
     return null;
@@ -2146,7 +2224,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext): Promise<void> {
     const memo = (data as { memo_masked?: unknown }).memo_masked;
     return typeof memo === 'string' ? memo : '';
   }
-  const needsSources = (): boolean => ai.used !== null && !ai.sourcesSaved && !isEv();
+  // 설명회는 AI 문장을 쓰지 않지만 자료로 만든 글이면 자료 기록을 남긴다(W-H)
+  const needsSources = (): boolean => ai.used !== null && !ai.sourcesSaved && (!isEv() || ai.fromExtract);
   const rebuildRequest = (): AiRequest | null =>
     state.template === 'class_open' || state.template === 'event_notice'
       ? buildRequest({ template: state.template, center_id: state.center_id, post_id: row?.id ?? null, templateData: tdata(), eventKind: state.event.kind, memo: '' }).request
