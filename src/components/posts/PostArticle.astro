@@ -1456,6 +1456,52 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     }
   }
 
+  /*
+   * 정리 그림(post-visuals.ts, 자료로 만들기 W-I): 요점 상자 껍데기(.post-facts) 안의 핵심 요점 목록 · 주요 일정 띠.
+   * 일정 띠는 360px 에서 날짜 위 · 일정 아래, 768px 부터 날짜 칸 | 일정 칸. 긴 낱말도 가로 스크롤 없이 꺾는다.
+   */
+  .post-body :global(.post-facts__pts) {
+    margin-top: 12px;
+    padding-left: 20px;
+  }
+
+  .post-body :global(.post-facts__pts li),
+  .post-body :global(.post-tl__t) {
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+    word-break: keep-all;
+  }
+
+  .post-body :global(.post-tl) {
+    display: grid;
+    gap: 12px;
+    margin-top: 16px;
+    padding-left: 0;
+    list-style: none;
+  }
+
+  .post-body :global(.post-tl__i) {
+    display: grid;
+    margin: 0;
+    padding-left: 16px;
+    border-left: 3px solid var(--c-gold);
+  }
+
+  .post-body :global(.post-tl__d) {
+    font-family: 'WEIZ Post Title', var(--f-display);
+    font-size: 15px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (min-width: 768px) {
+    .post-body :global(.post-tl__i) {
+      grid-template-columns: 232px minmax(0, 1fr);
+      gap: 12px;
+      align-items: baseline;
+    }
+  }
+
   .post__files {
     margin-top: 32px;
     border-top: 1px solid var(--c-line-strong);
