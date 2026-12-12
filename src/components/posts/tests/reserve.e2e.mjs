@@ -89,6 +89,8 @@ async function open(pathname, width = 360, { data = DATA, js = true, reject = nu
 }
 
 async function axe(page, label) {
+  // 창이 열리는 움직임(투명도) 중에 재면 글자 대비가 낮게 잡힌다(채점 #113 막음 2) — 움직임이 끝난 뒤 잰다
+  await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
   const result = await new AxeBuilder({ page }).analyze();
   assert.deepEqual(result.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(', ')}`), [], `${label}: axe 위반`);
 }
@@ -467,4 +469,69 @@ test('창 안 설명회 상세의 "안내 글 보기"는 같은 창에서 안내
   assert.equal(new URL(page.url()).pathname, '/events/');
   assert.deepEqual(errors, []);
   await context.close();
+});
+
+test('채점 #113 막음 1: 종류를 골라 거른 목록에서 창의 이전 · 다음은 보이는 카드 사이만 · 처음 · 끝에서 반대쪽 단추 꺼짐 · 글 아래 링크도 같게', async () => {
+  for (const width of [360, 1280]) {
+    const { page, errors, context } = await open('/songdo/notices/?kind=event', width);
+    await settle(page);
+    const order = await page.locator('[data-list] > li a[data-slot="link"]').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
+    assert.ok(order.length >= 3, order.join(','));
+    const prevBtn = page.locator(width < 1024 ? 'dialog.pmodal .pmodal__step [data-act="prev"]' : 'dialog.pmodal .pmodal__side--prev');
+    const nextBtn = page.locator(width < 1024 ? 'dialog.pmodal .pmodal__step [data-act="next"]' : 'dialog.pmodal .pmodal__side--next');
+    const here = () => new URL(page.url()).pathname;
+    const shown = (p) => page.waitForFunction((t) => location.pathname === t && document.querySelector('dialog.pmodal [data-post-article]'), p);
+    const navHrefs = () =>
+      page.locator('dialog.pmodal .post__nav a:not([hidden])').evaluateAll((as) => as.map((a) => new URL(a.href).pathname));
+
+    // 가운데 카드: 이전 = 아래 카드, 다음 = 위 카드(목록은 최신이 위)
+    await page.locator(`[data-list] a[href="${order[1]}"]`).click();
+    await shown(order[1]);
+    assert.equal(await prevBtn.isEnabled(), true);
+    assert.equal(await nextBtn.isEnabled(), true);
+    for (const h of await navHrefs()) assert.ok(order.includes(h), `글 아래 링크 ${h} 가 거른 목록 밖`);
+    await nextBtn.click();
+    await shown(order[0]);
+    assert.equal(await nextBtn.isEnabled(), false, '맨 위 카드: 다음 꺼짐');
+    assert.equal(await prevBtn.isEnabled(), true);
+    await shot(page, `filtered-step-first-${width}.png`);
+
+    // 끝까지 이전으로: 모두 거른 목록 안, 맨 아래에서 이전 꺼짐
+    for (let i = 1; i < order.length; i += 1) {
+      if (width < 1024) await prevBtn.click();
+      else await page.keyboard.press('ArrowLeft');
+      await shown(order[i]);
+      assert.ok(order.includes(here()));
+    }
+    assert.equal(await prevBtn.isEnabled(), false, '맨 아래 카드: 이전 꺼짐');
+    assert.equal(await nextBtn.isEnabled(), true);
+    for (const h of await navHrefs()) assert.ok(order.includes(h), `글 아래 링크 ${h} 가 거른 목록 밖`);
+    await shot(page, `filtered-step-last-${width}.png`);
+    await page.goBack();
+    await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+    assert.equal(new URL(page.url()).search, '?kind=event');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('채점 #113 권고 1: 예약 양식 창의 위 막대는 [닫기]만(이전 · 다음 · 공유 · 인쇄 감춤), 글 창은 그대로 · 360 · 1280', async () => {
+  for (const width of [360, 1280]) {
+    const { page, errors, context } = await open('/songdo/notices/?kind=event', width);
+    await settle(page);
+    await card(page, '[가짜] 중등 학부모 간담회 안내').locator('[data-slot="ev-reserve"]').click();
+    await reserveReady(page);
+    const visible = () =>
+      page.locator('dialog.pmodal .pmodal__bar button, dialog.pmodal .pmodal__side').evaluateAll((bs) => bs.filter((b) => b.getClientRects().length > 0).map((b) => b.textContent.trim()));
+    assert.deepEqual(await visible(), ['닫기']);
+    await axe(page, `예약 창 위 막대 ${width}`);
+    await shot(page, `reserve-bar-${width}.png`);
+    await page.locator('dialog.pmodal .pmodal__btn--close').click();
+    await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+    await page.locator('[data-list] a[data-slot="link"]').first().click();
+    await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+    assert.ok((await visible()).includes('공유'), '글 창은 공유 · 인쇄 그대로');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
 });
