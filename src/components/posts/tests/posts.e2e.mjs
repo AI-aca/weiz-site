@@ -17,6 +17,7 @@ import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import {
+  ADMISSION_POSTS,
   CLASS_POSTS,
   EV_CLOSED,
   EV_HUB,
@@ -47,6 +48,8 @@ const DATA = { ...FAKE_TABLES, posts: [...FAKE_TABLES.posts, ...LATE_POSTS] };
  * 같은 마크업 비교에서는 태그와 태그 사이 줄바꿈만 뺀다 — 글자 안의 줄바꿈 차이는 지우지 않아 비교가 잡는다(2026-12-07 채점 R9).
  */
 const BETWEEN_BLOCKS = />\n</g;
+/** 입시정보 글 제목(발행일 최신 순): 301 · 302 + 입시정보 틀 가짜 글 311~316(통합 메인은 앞 4개) */
+const ADMISSION_TITLES = ['[가짜] 영재학교 입시정보', '[가짜] 과학고 입시정보', ...ADMISSION_POSTS.map((p) => p.title)];
 
 let server;
 let browser;
@@ -244,7 +247,7 @@ test('통합 메인: 수강후기 없음, 디자인 A 순서(프로그램 → �
     // 대표 이미지가 없는 입시정보 글은 기본 정물(입시정보 P1)
     assert.ok((await page.locator('#admission picture[data-slot="fallback"]:not([hidden]) img').first().getAttribute('src'))?.includes('/img/post-admission-'));
     assert.equal(await page.locator('#admission').isVisible(), true);
-    assert.deepEqual(await page.locator('#admission [data-slot="title"]').allTextContents(), ['[가짜] 영재학교 입시정보', '[가짜] 과학고 입시정보']);
+    assert.deepEqual(await page.locator('#admission [data-slot="title"]').allTextContents(), ADMISSION_TITLES.slice(0, 4));
     assert.deepEqual(await page.locator('#notices [data-slot="title"]').allTextContents(), ['[가짜] 통합 공지']);
     assert.ok((await page.locator('a[href="/admission/"]').count()) > 0, '상단 메뉴에 입시정보');
     await page.screenshot({ path: path.join(SHOTS, `hub-${width}.png`), fullPage: true });
@@ -256,7 +259,7 @@ test('통합 메인: 수강후기 없음, 디자인 A 순서(프로그램 → �
 test('입시정보 목록·글, 통합 공지 글', async () => {
   const a = await open('/admission/');
   await a.page.waitForLoadState('networkidle');
-  assert.deepEqual(await a.page.locator('[data-list] [data-slot="title"]').allTextContents(), ['[가짜] 영재학교 입시정보', '[가짜] 과학고 입시정보']);
+  assert.deepEqual(await a.page.locator('[data-list] [data-slot="title"]').allTextContents(), ADMISSION_TITLES);
   await a.context.close();
 
   const b = await open('/admission/301/');
@@ -1522,6 +1525,171 @@ test('설명회 상세(/events/{id}/) 다시 읽기: 빈 응답은 공개 끝남
       assert.match(m.state, state, `${events} ${time}`);
       assert.equal(m.reserveHidden, hidden, `${events} ${time}: 참석 예약`);
       assert.equal(m.gone, null);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+  }
+});
+
+/**
+ * 통합 입시정보 틀(admission_info, 입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-D · 1-J W-B): 가짜 글 311~316(verify/fake-data.mjs ADMISSION_POSTS).
+ * 경계 벌(최소 · 값 1개 · 최대 · 긴 낱말 · 틀린 자료 · 사진)마다 360 · 1280 에서 순서 · 빈 요소 0 · 가로 스크롤 0 · 넘침 0 ·
+ * 블록 사이 간격 · 일정 카드 열 수(360 한 열 · 1280 두 열)를 재고, 세 그리기 길(정적 · 대체 주소 · 미리보기)과 바로 보기 창이 같은 모양인지 본다.
+ * 입시정보 전용 CSS 는 HubPostPage.astro(센터 글 페이지 CSS 예산 0바이트). 캡처: reports/posts-fake/adm-{번호}-{폭}.png · adm-modal-{번호}-{폭}.png
+ */
+const ADM_NOS = [311, 312, 313, 314, 315, 316];
+/** facts: 요점 상자 수 · dates: 일정 카드 수 · points: 전형 한눈에 소제목 수 · source: 출처 줄(none · text · link) · where: 틀 예약 상자 자리 */
+const ADM_WANT = {
+  311: { facts: 0, dates: 0, points: 0, source: 'none', where: 'body', category: '일반' },
+  312: { facts: 1, dates: 1, points: 1, source: 'none', where: 'body', category: '과학고' },
+  313: { facts: 1, dates: 10, points: 1, source: 'link', where: 'body', category: '과학고' },
+  314: { facts: 1, dates: 2, points: 1, source: 'text', where: 'body', category: '영재교육원' },
+  315: { facts: 0, dates: 0, points: 0, source: 'none', where: 'none', category: '영재학교' },
+  316: { facts: 0, dates: 1, points: 0, source: 'none', where: 'tail', category: '일반' },
+};
+
+/** 본문 칸의 모양 재기: 빈 요소 · 넘침 · 블록 사이 간격 · 일정 카드 열 · 학교 칸 줄바꿈 규칙 */
+async function admMeasure(root) {
+  return root.locator('[data-post-article]').evaluate((article) => {
+    const body = article.querySelector('[data-f="body"]');
+    const empty = [...body.querySelectorAll('*')]
+      .filter((el) => !['IMG', 'BR', 'PICTURE', 'SOURCE'].includes(el.tagName) && !el.querySelector('img') && el.textContent.trim() === '')
+      .map((el) => el.outerHTML.slice(0, 80));
+    const over = [...body.querySelectorAll('.post-adm-date, .post-adm-date p, .post-facts dd, .post-adm-note, .post-adm-source, li, h2, p')]
+      .filter((el) => el.scrollWidth > el.clientWidth + 1)
+      .map((el) => el.outerHTML.slice(0, 80));
+    const kids = [...body.children];
+    const gaps = kids.slice(1).map((el, i) => Math.round(el.getBoundingClientRect().top - kids[i].getBoundingClientRect().bottom));
+    const cards = [...body.querySelectorAll('.post-adm-date')].map((el) => Math.round(el.getBoundingClientRect().left));
+    const dd = body.querySelector('.post-adm-facts dd');
+    return {
+      empty,
+      over,
+      gaps,
+      columns: new Set(cards).size,
+      ordered: [...body.querySelectorAll('.post-adm-date__t')].map((el) => el.textContent),
+      keepAll: dd ? getComputedStyle(dd).wordBreak : null,
+      listStyle: body.querySelector('.post-adm-dates') ? getComputedStyle(body.querySelector('.post-adm-dates')).listStyleType : null,
+    };
+  });
+}
+
+test('입시정보 틀: 360 · 1280 화면 — 1-D 순서 · 빈 요소 0 · 가로 스크롤 0 · 넘침 0 · 블록 간격 · 일정 카드 열(한 열 → 두 열) · 출처 링크 · 캡처', async () => {
+  for (const no of ADM_NOS) {
+    const src = ADMISSION_POSTS.find((p) => p.id === no);
+    const want = ADM_WANT[no];
+    for (const width of [360, 1280]) {
+      const at = `${no} ${width}`;
+      const { page, errors, context } = await open(`/admission/${no}/`, width);
+      await page.waitForLoadState('networkidle');
+      const body = page.locator('[data-f="body"]');
+      assert.equal(await body.locator('.post-adm-facts').count(), want.facts, `${at}: 요점 상자`);
+      assert.equal(await body.locator('.post-adm-date').count(), want.dates, `${at}: 일정 카드`);
+      assert.equal(await body.locator('.post-adm-note').count(), want.dates ? 1 : 0, `${at}: 바뀔 수 있음 줄`);
+      assert.equal(await body.locator('h2', { hasText: '주요 일정' }).count(), want.dates ? 1 : 0, `${at}: 주요 일정 소제목`);
+      assert.equal(await body.locator('h2', { hasText: '전형 한눈에' }).count(), want.points, `${at}: 전형 한눈에`);
+      assert.equal(await body.locator('.post-adm-source').count(), want.source === 'none' ? 0 : 1, `${at}: 출처 줄`);
+      assert.equal(await body.locator('.post-adm-source a').count(), want.source === 'link' ? 1 : 0, `${at}: 출처 링크`);
+      if (want.source === 'link') {
+        const a = body.locator('.post-adm-source a');
+        assert.equal(await a.getAttribute('href'), src.template_data.source_url);
+        assert.equal(await a.getAttribute('rel'), 'noopener noreferrer nofollow');
+        assert.equal(await a.getAttribute('target'), '_blank');
+      }
+      assert.equal(await page.locator('[data-post-article] a[href^="javascript:"]').count(), 0, `${at}: javascript 주소 없음`);
+      assert.equal(await page.locator('[data-f="tail"] .post-cta-box').count(), want.where === 'tail' ? 1 : 0, `${at}: 글 끝 예약 상자`);
+      assert.equal(await body.locator('.post-cta-box').count(), want.where === 'body' ? 1 : 0, `${at}: 본문 예약 상자`);
+      assert.equal(await page.locator('[data-f="cta"]').isHidden(), want.where !== 'none', `${at}: 기본 예약 한 줄`);
+      assert.equal(await page.locator('[data-f="category"]').textContent(), want.category);
+      const m = await admMeasure(page);
+      assert.deepEqual(m.empty, [], `${at}: 빈 요소`);
+      assert.deepEqual(m.over, [], `${at}: 넘침`);
+      assert.ok(m.gaps.every((g) => g >= 12), `${at}: 블록 사이 간격 ${JSON.stringify(m.gaps)}`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${at}: 가로 스크롤`);
+      if (want.dates) {
+        assert.deepEqual(m.ordered, src.template_data.schedules.map((s) => s.label), `${at}: 넣은 순서`);
+        assert.equal(m.columns, width >= 1024 && want.dates > 1 ? 2 : 1, `${at}: 일정 카드 열 수`);
+        assert.equal(m.listStyle, 'none', `${at}: 카드 목록 점 없음`);
+      }
+      if (want.facts) assert.equal(m.keepAll, 'keep-all', `${at}: 학교 이름 낱말 중간 줄바꿈 없음`);
+      await axe(page, `입시정보 ${at}`);
+      await page.addStyleTag({ content: '[data-bottom-bar]{display:none !important}' });
+      await page.screenshot({ path: path.join(SHOTS, `adm-${no}-${width}.png`), fullPage: true });
+      assert.deepEqual(errors, [], at);
+      await context.close();
+    }
+  }
+});
+
+test('입시정보 틀: 세 그리기 길이 같은 마크업 — 정적 글(빌드) = 대체 주소(브라우저) = 관리자 미리보기(iframe) · 모양도 같다', async () => {
+  for (const no of ADM_NOS) {
+    const src = ADMISSION_POSTS.find((p) => p.id === no);
+    const late = { ...src, id: no + 100, title: `[가짜] 빌드 뒤 ${no}`, published_at: '2026-11-29T02:00:00.000Z' };
+    const data = { ...DATA, posts: [...DATA.posts, late] };
+    for (const width of [360, 1280]) {
+      const s = await open(`/admission/${no}/`, width);
+      const want = await factsSlots(s.page);
+      const shape = await admMeasure(s.page);
+      await s.context.close();
+
+      const q = await open(`/admission/view/?no=${late.id}`, width, { data });
+      await q.page.locator('h1', { hasText: late.title }).waitFor({ timeout: 10_000 });
+      assert.deepEqual(await factsSlots(q.page), want, `${no} ${width}: 대체 주소가 정적 글과 다름`);
+      const qShape = await admMeasure(q.page);
+      assert.deepEqual([qShape.columns, qShape.keepAll, qShape.listStyle, qShape.empty, qShape.over], [shape.columns, shape.keepAll, shape.listStyle, [], []], `${no} ${width}: 대체 주소 모양`);
+      assert.deepEqual(q.errors, []);
+      await q.context.close();
+
+      const p = await open('/admission/', width);
+      await p.page.evaluate(
+        ([post, url]) => {
+          window.__weizPostPreview = post;
+          const frame = document.createElement('iframe');
+          frame.src = url;
+          frame.id = 'pv';
+          frame.style.cssText = 'width:100%;height:600px';
+          document.body.append(frame);
+        },
+        [{ ...src, id: 0, status: 'draft' }, '/admission/view/?preview=1'],
+      );
+      const frame = p.page.frameLocator('#pv');
+      await frame.locator('h1', { hasText: src.title }).waitFor({ timeout: 10_000 });
+      const pv = await factsSlots(frame);
+      // 미리보기는 공개 전이라(published_at 없음) 일정 날짜에 연도를 붙인다(classDate 규칙) — 연도만 빼고 같은지 본다
+      const noYear = (x) => ({ ...x, body: x.body.replace(/\d{4}년 /g, '') });
+      assert.deepEqual(noYear(pv), noYear(want), `${no} ${width}: 미리보기가 정적 글과 다름`);
+      assert.deepEqual(p.errors, []);
+      await p.context.close();
+    }
+  }
+});
+
+test('입시정보 틀: 바로 보기 창(PostModal)도 글 화면 스타일 그대로 — 카드 열 · 가로 스크롤 0 · 캡처', async () => {
+  for (const no of [311, 313]) {
+    for (const width of [360, 1280]) {
+      const { page, errors, context } = await open('/admission/', width);
+      await page.waitForFunction(() => !document.querySelector('[data-list][aria-busy]'));
+      await page.waitForLoadState('networkidle');
+      await page.locator(`[data-list] a[href="/admission/${no}/"]`).first().click();
+      await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+      await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+      const dialog = page.locator('dialog.pmodal');
+      assert.equal(await dialog.locator('h1').textContent(), ADMISSION_POSTS.find((p) => p.id === no).title);
+      const m = await admMeasure(dialog);
+      assert.deepEqual(m.empty, [], `${no} ${width}: 창 빈 요소`);
+      assert.deepEqual(m.over, [], `${no} ${width}: 창 넘침`);
+      if (no === 313) {
+        assert.equal(m.columns, width >= 1024 ? 2 : 1, `${no} ${width}: 창 안 일정 카드 열`);
+        assert.equal(m.listStyle, 'none');
+        assert.equal(m.keepAll, 'keep-all');
+      }
+      assert.equal(await dialog.locator('.pmodal__body').evaluate((b) => b.scrollWidth <= b.clientWidth + 1), true, `${no} ${width}: 창 가로 넘침`);
+      await page.screenshot({ path: path.join(SHOTS, `adm-modal-${no}-${width}.png`) });
+      if (no === 313) {
+        // 창 안 일정 카드 칸까지 내려 한 장 더(창 안에서도 카드 열 · 안내 줄이 글 화면과 같은지 눈으로 본다)
+        await dialog.locator('.post-adm-dates').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(SHOTS, `adm-modal-${no}-${width}-dates.png`) });
+      }
       assert.deepEqual(errors, []);
       await context.close();
     }

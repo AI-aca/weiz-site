@@ -540,6 +540,88 @@ export const FACTS_POSTS = [
   }),
 ];
 
+/**
+ * 통합 입시정보 틀(admission_info, 입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-D · 1-J (3) 경계 벌): 가짜 글 311~316.
+ * 311 최소(분류 · 주제만, V1) · 312 값 1개씩(V2) · 313 최대(학교 10 · 일정 10줄 · 요점 6 · 출처 링크 · 소제목 단락 5개, V3) ·
+ * 314 긴 낱말 · 특수 표기 · 공개 연도와 다른 일정 연도 · 출처 이름만(V7) · 315 틀린 자료(출처 주소 javascript: — 본문만) ·
+ * 316 본문 아래 사진(예약 상자는 사진 뒤 글 끝 칸). 발행일은 301 · 302 보다 앞이라 목록 · 통합 메인에서 그 뒤에 온다.
+ * 학교 · 날짜 · 전형 이름은 모두 지어낸 시험용 값이다([가짜]).
+ */
+export const ADM_LONG_SCHOOL = '[가짜]띄어쓰기없이아주길게이어지는학교이름으로칸폭을넘기려는시험글자입니다'.slice(0, 40);
+const admSched = (label, start_date, fields = {}) => ({ label, start_date, end_date: '', time: '', note: '', ...fields });
+const admBody = (n) =>
+  Array.from({ length: n }, (_, i) => `## [가짜] 소제목 ${i + 1}\n\n[가짜] 이 단락은 시험용 문장입니다. 전형 흐름과 준비할 점을 차례로 적은 것처럼 보이도록 두 문장으로 씁니다.`).join('\n\n');
+const admPost = (id, category, title, template_data, fields = {}) =>
+  post({ id, type: 'admission', center_id: null, category, title, summary: `${title} 요약`, template: 'admission_info', template_data, ...fields });
+export const ADMISSION_POSTS = [
+  admPost(311, '일반', '[가짜] 입시정보 최소 입력', { topic: '[가짜] 입시 준비 첫걸음' }, { body: admBody(1), published_at: at(9) }),
+  admPost(
+    312,
+    '과학고',
+    '[가짜] 입시정보 값 하나씩',
+    {
+      topic: '[가짜] 과학고 전형 한 줄',
+      schools: ['[가짜] 가나과학고'],
+      schedules: [admSched('[가짜] 원서 접수', '2026-12-01')],
+      points: ['[가짜] 1단계 서류 평가'],
+      source_name: '',
+      source_url: '',
+    },
+    { body: admBody(2), published_at: at(8) },
+  ),
+  admPost(
+    313,
+    '과학고',
+    '[가짜] 입시정보 최대 입력',
+    {
+      topic: '[가짜] 과학고 자기주도학습전형 정리',
+      schools: [ADM_LONG_SCHOOL, ...Array.from({ length: 9 }, (_, i) => `[가짜] 학교 ${i + 1} 과학고등학교`)],
+      schedules: Array.from({ length: 10 }, (_, i) =>
+        admSched(`[가짜] ${i + 1}단계 일정 이름이 조금 긴 경우`, `2026-12-${String(i + 1).padStart(2, '0')}`, {
+          end_date: `2026-12-${String(i + 3).padStart(2, '0')}`,
+          time: '09:00',
+          note: '[가짜] 온라인 접수 · 방문 접수 함께 받음',
+        }),
+      ),
+      points: Array.from({ length: 6 }, (_, i) => `[가짜] 요점 ${i + 1}: 서류 평가와 출석 면담을 거쳐 최종 선발합니다`),
+      source_name: '[가짜] 가나과학고 2027학년도 입학전형 요강',
+      source_url: 'https://example.com/fake/admission?year=2027&type=1',
+    },
+    { body: admBody(5), published_at: at(7) },
+  ),
+  admPost(
+    314,
+    '영재교육원',
+    '[가짜] 입시정보 긴 낱말',
+    {
+      topic: '[가짜] 긴 낱말 시험',
+      schools: [ADM_LONG_SCHOOL, '[가짜] 다라영재교육원'],
+      schedules: [
+        admSched(LONG_FACT_TOPIC, '2027-01-04', { end_date: '2027-01-04', time: '14:30', note: '[가짜] (온라인) · 방문 ~ "현장" & <확인>' }),
+        admSched('[가짜] 합격자 발표', ''),
+      ],
+      points: [LONG_FACT_LINE],
+      source_name: '[가짜] 다라영재교육원 모집 요강',
+      source_url: '',
+    },
+    { body: admBody(1), published_at: at(6) },
+  ),
+  admPost(
+    315,
+    '영재학교',
+    '[가짜] 입시정보 틀린 자료',
+    { topic: '[가짜] 틀린 자료', schools: ['[가짜] 학교'], source_name: '[가짜] 출처', source_url: 'javascript:window.__xss=1' },
+    { body: admBody(1), published_at: at(5) },
+  ),
+  admPost(
+    316,
+    '일반',
+    '[가짜] 입시정보 사진 있음',
+    { topic: '[가짜] 사진 있는 글', schedules: [admSched('[가짜] 설명회', '2026-12-05', { time: '10:00' })] },
+    { body: admBody(1), images: [{ url: `${GRAY}?a1`, alt: '[가짜] 학원과 사람이 보이지 않는 안내 사진', width: 1200, height: 800 }], published_at: at(4) },
+  ),
+];
+
 export const FAKE_POSTS = [
   post({
     id: 101,
@@ -612,6 +694,7 @@ export const FAKE_POSTS = [
   ...NL_POSTS,
   ...EVENT_POSTS,
   ...FACTS_POSTS,
+  ...ADMISSION_POSTS,
 ];
 
 /** 빌드 뒤에 발행된 글(정적 페이지 없음) — 브라우저 가로채기 시험에서만 더한다. */
