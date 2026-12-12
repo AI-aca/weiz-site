@@ -23,12 +23,16 @@
  *   글의 자료는 "다루는 내용" 목록 { topics: 글자 60자 × 0~10 } 뿐이다. 일정 판정 · 표시는 post-event.ts(5단계 화면 ③).
  *   세 그리기 길은 RenderInput.event 로 일정을 넘긴다(빌드: posts-build.ts builtPostEvent, 임시 주소: posts-data.ts fetchPostEvent,
  *   미리보기: 부모 창이 넘긴 글의 event). 입력은 data 'event_notice' — 일정 칸 검증 src/lib/admin/post-event-input.ts, 입력 화면 src/lib/admin/screens/write.ts.
+ * 통합 입시정보(admission_info, 입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-C · 1-D): 영역 admission(통합 글 · 원장님만). 틀 자료는
+ *   { topic, schools, schedules[{ label, start_date, end_date, time, note }], points, source_name, source_url } — 검증 validateAdmissionInfo,
+ *   저장 값 admissionSaveData, 그리기 postBlocks(요점 상자 post-facts.ts · 일정 카드 · 안내 줄 · 출처 줄 post-admission.ts).
+ *   참고 자료(reference) · 메모는 방문자가 읽는 template_data 에 두지 않는다(AI 요청 · post_sources 만 — 관리자 화면 몫).
  * 등록만 한 틀(자료 모양은 뒤 단계): result_news — 이 틀의 글은 지금 글 모양으로 본문만 그린다.
  * 소식지는 운영실 입력 화면(4단계-다, src/lib/admin/editor/newsletter.ts)이 붙어 data 가 'newsletter' 다(글 만들기에서 고를 수 있다).
  * 검증 · 그리기는 data 와 무관하게 틀 코드로 고른다.
  * 틀 코드 · 영역 짝은 DB 제약 posts_template_type_check 와 같아야 한다. 틀은 만든 뒤 바꿀 수 없다(트리거 posts_template_lock).
  */
-import { TEMPLATE_CODES, isTemplateCode, type Post, type PostImage, type TemplateCode } from './posts.ts';
+import { TEMPLATE_CODES, isTemplateCode, type Post, type PostImage, type PostType, type TemplateCode } from './posts.ts';
 import {
   blocksDom,
   blocksToHtml,
@@ -55,6 +59,7 @@ import {
 import { INVISIBLE_ONLY_MESSAGE, isBlankText, textProblem } from './text-guard.ts';
 import { eventBoxNode, eventEndNode, eventState, evDom, evHtml, type EvNode, type PostEvent } from './post-event.ts';
 import { factsDom, factsHtml, factsNode, type FactRow, type FactsNode } from './post-facts.ts';
+import { ADM_TEXT, SCHOOL_JOIN, admChangeNode, admDatesNode, admDom, admHtml, admSourceNode, safeSourceUrl, type AdmNode } from './post-admission.ts';
 
 // ── 등록부 ──────────────────────────────────────────────
 
@@ -77,9 +82,10 @@ export const TEMPLATE_SWITCHES: { readonly admissionStoryOpen: boolean; readonly
  * 입력 모양: none = 본문을 쓰는 틀(본문 필수. 요점 상자 틀 general_notice · class_look · study_note 의 틀 자료는 틀 코드로 고른다 — validateFacts),
  * pending = 입력 화면 준비 중(글 만들기에서 고를 수 없음), closed = 닫은 틀(고를 수 없음, 안내는 templateClosedText),
  * class_open = 반 목록, newsletter = 소식지(달 · 주차 · 공휴일 · 일정 · 납부 · 소식 카드, 입력 화면 src/lib/admin/editor/newsletter.ts),
- * event_notice = 설명회·간담회 안내 글(일정 1건과 짝, 틀 자료 { topics }, 검증 src/lib/admin/post-event-input.ts)
+ * event_notice = 설명회·간담회 안내 글(일정 1건과 짝, 틀 자료 { topics }, 검증 src/lib/admin/post-event-input.ts),
+ * admission_info = 통합 입시정보(분류 · 주제 · 대상 학교 · 일정 · 전형 요점 · 출처, 검증 validateAdmissionInfo)
  */
-export type TemplateDataKind = 'none' | 'pending' | 'closed' | 'class_open' | 'newsletter' | 'event_notice';
+export type TemplateDataKind = 'none' | 'pending' | 'closed' | 'class_open' | 'newsletter' | 'event_notice' | 'admission_info';
 
 export interface TemplateField {
   key: string;
@@ -97,8 +103,8 @@ export interface TemplateDef {
   code: TemplateCode;
   /** 틀 이름(설계안 3절) */
   label: string;
-  /** 올라가는 영역: notice = 공지사항, story = 센터 이야기 */
-  type: 'notice' | 'story';
+  /** 올라가는 영역: notice = 공지사항, story = 센터 이야기, admission = 통합 입시정보 */
+  type: PostType;
   /** 글 페이지 분류 자리에 보일 이름. 글에 분류가 없을 때만 쓴다(공지사항은 분류 칸을 비워 둔다). */
   categoryLabel: string | null;
   data: TemplateDataKind;
@@ -169,6 +175,45 @@ export const STUDY_NOTE_FIELDS: readonly TemplateField[] = [
   { key: 'practice', label: '집에서 어떻게 따라 해 볼 수 있나요?', required: false, format: `한 줄에 하나, 4줄까지(줄마다 ${FACT_LINE_MAX}자)`, max: FACT_LINE_MAX, list: { min: 0, max: 4 } },
 ];
 
+/**
+ * 입시정보 틀 자료 한도(입시정보 계획서 1-C — 서버 함수 supabase/functions/ai-write/request.ts ADMISSION_LIMITS 와 같은 값).
+ * 출처 이름 60자 · 주소 500자(https 만)는 AI 에 보내지 않는 칸이라 여기만 있다.
+ */
+export const ADMISSION_INFO_LIMITS = {
+  topic: 60,
+  school: 40,
+  schools: 10,
+  scheduleLabel: 40,
+  scheduleNote: 40,
+  schedules: 10,
+  point: 60,
+  points: 6,
+  sourceName: 60,
+  sourceUrl: 500,
+} as const;
+
+/**
+ * 입시정보 틀 자료 칸(AdmissionInfoData 의 열쇠와 같다). 1-C: 필수는 "어떤 내용인가요?"(주제) 한 줄 — 분류는 posts.category(글 칸).
+ * 일정 줄은 ADMISSION_SCHEDULE_FIELDS(한 줄의 칸).
+ */
+export const ADMISSION_INFO_FIELDS: readonly TemplateField[] = [
+  { key: 'topic', label: '어떤 내용인가요?', required: true, format: `예: 2027학년도 과학고 자기주도학습전형 정리, ${ADMISSION_INFO_LIMITS.topic}자까지`, max: ADMISSION_INFO_LIMITS.topic },
+  { key: 'schools', label: '어느 학교 이야기인가요?', required: false, format: `예: 경기북과학고, 한 칸에 한 학교(${ADMISSION_INFO_LIMITS.school}자까지), ${ADMISSION_INFO_LIMITS.schools}개까지`, max: ADMISSION_INFO_LIMITS.school, list: { min: 0, max: ADMISSION_INFO_LIMITS.schools } },
+  { key: 'schedules', label: '일정', required: false, format: `예: 원서 접수 / 4월 1일 ~ 4월 3일, ${ADMISSION_INFO_LIMITS.schedules}줄까지` },
+  { key: 'points', label: '꼭 들어갈 요점', required: false, format: `예: 1단계 서류 평가, 2단계 출석 면담, 한 줄에 하나(${ADMISSION_INFO_LIMITS.point}자까지), ${ADMISSION_INFO_LIMITS.points}줄까지`, max: ADMISSION_INFO_LIMITS.point, list: { min: 0, max: ADMISSION_INFO_LIMITS.points } },
+  { key: 'source_name', label: '출처', required: false, format: `예: 경기북과학고 2027학년도 입학전형 요강, ${ADMISSION_INFO_LIMITS.sourceName}자까지`, max: ADMISSION_INFO_LIMITS.sourceName },
+  { key: 'source_url', label: '출처 주소', required: false, format: 'https:// 로 시작하는 주소만 넣을 수 있습니다' },
+];
+
+/** 입시정보 일정 한 줄의 칸. "무엇"이 그 줄의 필수(1-C) */
+export const ADMISSION_SCHEDULE_FIELDS: readonly TemplateField[] = [
+  { key: 'label', label: '무엇', required: true, format: `예: 원서 접수, ${ADMISSION_INFO_LIMITS.scheduleLabel}자까지`, max: ADMISSION_INFO_LIMITS.scheduleLabel },
+  { key: 'start_date', label: '날짜', required: false, format: '달력에서 고릅니다' },
+  { key: 'end_date', label: '끝 날', required: false, format: '여러 날이면 마지막 날을 고릅니다' },
+  { key: 'time', label: '시간', required: false, format: '17:30 형식(24시간)' },
+  { key: 'note', label: '덧붙임', required: false, format: `예: 온라인 접수, ${ADMISSION_INFO_LIMITS.scheduleNote}자까지`, max: ADMISSION_INFO_LIMITS.scheduleNote },
+];
+
 export const TEMPLATES: Readonly<Record<TemplateCode, TemplateDef>> = {
   // 소식지: 자료 모양 · 화면은 post-newsletter.ts, 입력 화면은 src/lib/admin/editor/newsletter.ts(4단계-다). 분류 자리 "소식지"(시안 nl-b)
   newsletter: { code: 'newsletter', label: '소식지', type: 'notice', categoryLabel: '소식지', data: 'newsletter', fields: [] },
@@ -190,6 +235,8 @@ export const TEMPLATES: Readonly<Record<TemplateCode, TemplateDef>> = {
   },
   class_look: { code: 'class_look', label: '수업 살펴보기', type: 'story', categoryLabel: '수업 살펴보기', data: 'none', fields: CLASS_LOOK_FIELDS },
   study_note: { code: 'study_note', label: '우수 학습노트', type: 'story', categoryLabel: '학습노트', data: 'none', fields: STUDY_NOTE_FIELDS },
+  // 통합 입시정보(입시정보 계획서 1-C · 1-D): 통합 글 · 원장님만. 글의 분류(posts.category — 영재학교 · 과학고 …)가 먼저 보이고, 없을 때만 "입시정보"
+  admission_info: { code: 'admission_info', label: '입시정보', type: 'admission', categoryLabel: '입시정보', data: 'admission_info', fields: ADMISSION_INFO_FIELDS },
 };
 
 /** 이 영역(공지사항 · 센터 이야기)에서 지금 고를 수 있는 틀: 자료 모양이 정해진 틀만(등록만 한 틀 · 닫은 틀은 뺀다). */
@@ -241,6 +288,8 @@ export const TEMPLATE_PHOTOS: Readonly<Partial<Record<TemplateCode, { help: stri
   general_notice: { help: '학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.', minPhotos: 0 },
   class_look: { help: '학생 얼굴이 보이지 않게 가린 수업 사진만 올립니다. 여러 장 올릴 수 있습니다. 원장님이 공개 전에 확인합니다.', minPhotos: 1 },
   study_note: { help: '학생 이름 · 학교가 보이지 않게 가린 노트 사진만 올립니다. 원장님이 공개 전에 확인합니다.', minPhotos: 1 },
+  // 입시정보: 지금 입시정보 글과 같이 사진 칸을 두고 도움말만(입시정보 계획서 1-C "사진")
+  admission_info: { help: '학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.', minPhotos: 0 },
 };
 
 /** 이 틀의 사진 칸 도움말. 사진 칸이 없거나 도움말이 없으면 null */
@@ -290,7 +339,9 @@ export type TemplateCheck =
   | { kind: 'class_open'; ok: true; data: ClassOpenData; problems: [] }
   | { kind: 'class_open'; ok: false; data: null; problems: TemplateProblem[] }
   | { kind: 'newsletter'; ok: true; data: NewsletterData; problems: [] }
-  | { kind: 'newsletter'; ok: false; data: null; problems: TemplateProblem[] };
+  | { kind: 'newsletter'; ok: false; data: null; problems: TemplateProblem[] }
+  | { kind: 'admission_info'; ok: true; data: AdmissionInfoData; problems: [] }
+  | { kind: 'admission_info'; ok: false; data: null; problems: TemplateProblem[] };
 
 const TIME_RE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
 const GRADE_ONE = '(?:초[1-6]|중[1-3]|고[1-3])';
@@ -666,6 +717,135 @@ export const FACTS_FIELDS: Readonly<Record<FactsTemplate, readonly TemplateField
   study_note: STUDY_NOTE_FIELDS,
 };
 
+// ── 입시정보 틀(admission_info, 입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-C · 1-D) ─────────
+
+/** 입시정보 일정 한 줄. 빈 칸은 빈 글자(''). 날짜 · 시간은 원장님이 넣는 값이라 AI 에 보내지 않는다(서버 함수가 읽지 않음). */
+export interface AdmissionSchedule {
+  /** 무엇(그 줄의 필수, 40자) */
+  label: string;
+  /** 날짜 YYYY-MM-DD(선택) */
+  start_date: string;
+  /** 끝 날 YYYY-MM-DD(선택, 날짜가 있을 때만 · 날짜와 같거나 뒤). 날짜와 같으면 한 날짜로 그린다 */
+  end_date: string;
+  /** 시간 17:30(선택) */
+  time: string;
+  /** 덧붙임(선택, 40자) */
+  note: string;
+}
+
+/**
+ * 입시정보 틀 자료(posts.template_data — 방문자가 읽는 칸). 필수는 topic(어떤 내용인가요?) 하나. 분류는 posts.category.
+ * topic 은 AI 제목 · 글의 재료라 화면에 따로 그리지 않는다(1-C). 참고 자료 · 메모는 여기에 두지 않는다.
+ */
+export interface AdmissionInfoData {
+  topic: string;
+  schools: string[];
+  schedules: AdmissionSchedule[];
+  points: string[];
+  source_name: string;
+  /** https: 주소만(그 밖은 검사에서 막는다) */
+  source_url: string;
+}
+
+const ADMISSION_SCHEDULE_ITEM = '일정';
+
+function admissionSchedules(r: Rec, problems: TemplateProblem[]): AdmissionSchedule[] {
+  const L = ADMISSION_INFO_LIMITS;
+  const v = r.schedules;
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) {
+    problems.push({ row: null, item: ADMISSION_SCHEDULE_ITEM, field: null, message: '목록이 아닙니다.' });
+    return [];
+  }
+  if (v.length > L.schedules) problems.push({ row: null, item: ADMISSION_SCHEDULE_ITEM, field: null, message: `${L.schedules}줄까지 넣을 수 있습니다(지금 ${v.length}줄).` });
+  const F = (key: string) => fieldOf(ADMISSION_SCHEDULE_FIELDS, key);
+  return v.map((raw, i) => {
+    const row = i + 1;
+    const add = (f: TemplateField | null, message: string) => problems.push({ row, item: ADMISSION_SCHEDULE_ITEM, field: f?.label ?? null, message });
+    const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Rec) : null;
+    if (!o) {
+      add(null, '일정 줄이 객체가 아닙니다.');
+      return { label: '', start_date: '', end_date: '', time: '', note: '' };
+    }
+    /** 한 줄 글자 칸(이 일정 줄의 문제로 적는다) */
+    const line = (f: TemplateField): string => {
+      const x = o[f.key];
+      if (x !== undefined && x !== null && typeof x !== 'string') {
+        add(f, '글자가 아닙니다.');
+        return '';
+      }
+      const s = str(x).trim();
+      const bad = textProblem(s) ?? (s !== '' && isBlankText(s) ? INVISIBLE_ONLY_MESSAGE : null);
+      if (bad) add(f, bad);
+      else if (f.max !== undefined && s.length > f.max) add(f, `${f.max}자를 넘습니다(${s.length}자).`);
+      else if (/[\r\n]/.test(s)) add(f, '줄바꿈 없이 한 줄로 씁니다.');
+      return s;
+    };
+    const label = line(F('label'));
+    const start_date = line(F('start_date'));
+    const end_date = line(F('end_date'));
+    const time = line(F('time'));
+    const note = line(F('note'));
+    // "무엇"이 빈 줄: 날짜 · 시간 · 덧붙임만 있으면 그 칸을 채우라고 알린다(전부 빈 줄은 저장 때 admissionSaveData 가 버린다)
+    if (label === '') add(F('label'), '무엇을 적어 주세요.');
+    const sdOk = Boolean(start_date && classDate(start_date));
+    if (start_date && !sdOk) add(F('start_date'), `"${start_date}" — 날짜가 아닙니다.`);
+    if (end_date) {
+      if (!classDate(end_date)) add(F('end_date'), `"${end_date}" — 날짜가 아닙니다.`);
+      else if (!start_date) add(F('end_date'), '날짜를 먼저 넣으세요.');
+      else if (sdOk && end_date < start_date) add(F('end_date'), '날짜와 같거나 뒤여야 합니다.');
+    }
+    if (time && !TIME_RE.test(time)) add(F('time'), `"${time}" — 17:30 형식(24시간)으로 씁니다.`);
+    return { label, start_date, end_date, time, note };
+  });
+}
+
+/**
+ * 입시정보 틀 자료 검사(입시정보 계획서 1-C · 1-D). 관리자 저장 관문(validateTemplate → template-gate.ts) · 그리기가 함께 쓴다.
+ * 맞지 않으면 방문자 화면은 틀 요소를 모두 빼고 본문만 그린다. 입력을 고쳐 쓰지 않고 알린다(자르지 않음).
+ * 모르는 열쇠(reference · memo 등)는 보지 않고 결과에서 버린다.
+ */
+export function validateAdmissionInfo(value: unknown): Checked<'admission_info', AdmissionInfoData> {
+  const problems: TemplateProblem[] = [];
+  const r = factsRecord(value, problems);
+  if (!r) return { kind: 'admission_info', ok: false, data: null, problems };
+  const F = (key: string) => fieldOf(ADMISSION_INFO_FIELDS, key);
+  const topic = lineField(r, F('topic'), problems);
+  const schools = listField(r, F('schools'), problems);
+  const schedules = admissionSchedules(r, problems);
+  const points = listField(r, F('points'), problems);
+  const source_name = lineField(r, F('source_name'), problems);
+  const source_url = lineField(r, F('source_url'), problems);
+  if (source_url) {
+    const add = (message: string) => problems.push({ row: null, field: F('source_url').label, message });
+    if (source_url.length > ADMISSION_INFO_LIMITS.sourceUrl) add(`${ADMISSION_INFO_LIMITS.sourceUrl}자를 넘습니다(${source_url.length}자).`);
+    else if (!safeSourceUrl(source_url)) add('https:// 로 시작하는 주소만 넣을 수 있습니다.');
+    else if (!source_name) add('출처 이름을 먼저 넣으세요.');
+  }
+  if (problems.length) return { kind: 'admission_info', ok: false, data: null, problems };
+  return { kind: 'admission_info', ok: true, data: { topic, schools, schedules, points, source_name, source_url }, problems: [] };
+}
+
+/**
+ * 저장할 입시정보 틀 자료(관리자 저장 길이 posts.template_data 에 넣을 값). 빈 칸 · 모든 칸이 빈 일정 줄은 먼저 버리고(1-C),
+ * 검사를 통과하면 아는 칸만 남긴 자료, 아니면 null. 참고 자료 · 메모 같은 화면 밖 칸은 여기서 빠진다.
+ */
+export function admissionSaveData(value: unknown): AdmissionInfoData | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return validateAdmissionInfo(value).data;
+  const r = value as Rec;
+  const blank = (x: unknown) => typeof x === 'string' && x.trim() === '';
+  const lists = (key: string) => (Array.isArray(r[key]) ? { [key]: (r[key] as unknown[]).filter((x) => !blank(x)) } : {});
+  const schedules = Array.isArray(r.schedules)
+    ? {
+        schedules: (r.schedules as unknown[]).filter(
+          (row) => !(row && typeof row === 'object' && !Array.isArray(row) && ADMISSION_SCHEDULE_FIELDS.every((f) => { const x = (row as Rec)[f.key]; return x === undefined || x === null || blank(x); })),
+        ),
+      }
+    : {};
+  const check = validateAdmissionInfo({ ...r, ...lists('schools'), ...lists('points'), ...schedules });
+  return check.ok ? check.data : null;
+}
+
 /**
  * 글의 틀 자료 검사. 틀이 없거나 자료 없는 틀 · 등록만 한 틀이면 plain(본문만).
  * newsletter_month(posts 칸, 소식지 달의 1일)를 주면 소식지 자료의 달과 같은지도 본다(방문자 조회는 이 칸을 받지 않아 보지 않는다).
@@ -677,6 +857,7 @@ export function validateTemplate(post: Pick<Post, 'template' | 'template_data'> 
     return r.ok ? { kind: 'newsletter', ok: true, data: r.data, problems: [] } : { kind: 'newsletter', ok: false, data: null, problems: r.problems };
   }
   if (TEMPLATES[post.template].data === 'class_open') return validateClassOpen(post.template_data);
+  if (post.template === 'admission_info') return validateAdmissionInfo(post.template_data);
   return { kind: 'plain' };
 }
 
@@ -708,6 +889,24 @@ export function templateTexts(post: Pick<Post, 'template' | 'template_data'>): {
       ? ((post.template_data as Record<string, unknown>).topics as unknown[])
       : [];
     return [{ label: TOPICS_HEADING, text: list.map(str).filter((s) => s.trim() !== '').join('\n') }];
+  }
+  if (post.template === 'admission_info') {
+    // 입시정보: 화면에 보이는 칸 + 주제(AI 재료 · 공개 전 검사 대상). 출처 주소는 https 검사로 따로 막는다(숫자가 많아 전화번호 검사에 헛걸림).
+    // 자료가 없으면 빈 목록. 모양이 틀려도 글자 칸은 모두 낸다.
+    if (!post.template_data || typeof post.template_data !== 'object' || Array.isArray(post.template_data)) return [];
+    const r = post.template_data as Rec;
+    const lines = (v: unknown) => (Array.isArray(v) ? v : []).map(str).filter((s) => s.trim() !== '').join('\n');
+    const rows = (Array.isArray(r.schedules) ? r.schedules : []).map((x) => (x && typeof x === 'object' && !Array.isArray(x) ? (x as Rec) : {}));
+    const col = (...keys: string[]) => rows.map((x) => keys.map((k) => str(x[k])).filter((s) => s.trim() !== '').join(' ')).filter((s) => s !== '').join('\n');
+    return [
+      { label: '어떤 내용인가요?', text: str(r.topic) },
+      { label: '대상 학교', text: lines(r.schools) },
+      { label: '일정', text: col('label') },
+      { label: '일정 날짜 · 시간', text: col('start_date', 'end_date', 'time') },
+      { label: '일정 덧붙임', text: col('note') },
+      { label: '전형 요점', text: lines(r.points) },
+      { label: '출처', text: str(r.source_name) },
+    ];
   }
   if (isFactsTemplate(post.template)) {
     // 요점 상자 틀: 칸 이름 → 글자(목록 칸은 줄마다 한 줄). 날짜 · 시간 칸도 글자라 함께 본다(대괄호 · 보이지 않는 글자).
@@ -744,7 +943,12 @@ export type NewsletterBlock = { t: 'newsletter'; node: NlNode };
 export type EventBlock = { t: 'event'; node: EvNode };
 /** 틀 요소: 요점 상자(일반 공지 · 수업 살펴보기 · 우수 학습노트, post-facts.ts 마크업 나무) */
 export type FactsBlock = { t: 'facts'; node: FactsNode };
-export type PostBlock = Block | CtaBlock | ClassesBlock | NewsletterBlock | EventBlock | FactsBlock;
+/** 틀 요소: 입시정보 일정 카드 · 바뀔 수 있음 안내 줄 · 출처 줄(post-admission.ts 마크업 나무) */
+export type AdmissionBlock = { t: 'admission'; node: AdmNode };
+export type PostBlock = Block | CtaBlock | ClassesBlock | NewsletterBlock | EventBlock | FactsBlock | AdmissionBlock;
+
+/** 입시정보 요점 상자에 더하는 class(학교 이름을 낱말 중간에서 끊지 않음 — CSS 는 HubPostPage.astro) */
+export const ADMISSION_FACTS_CLASS = 'post-adm-facts';
 
 /** 요점 상자 틀의 상자 제목 · 목록 소제목 · 줄 이름(방문자 화면 글자. 입력 칸 이름은 물음 꼴이라 화면 글자와 따로 둔다) */
 export const FACTS_TEXT = {
@@ -826,6 +1030,7 @@ export function postBlocks(post: RenderInput, options: RenderOptions): Rendered 
   }
   if (post.template === 'event_notice') return { ...eventBlocks(blocks, post, options), gallery, tail: [], check };
   if (isFactsTemplate(post.template)) return { ...factsBlocks(blocks, post, options, gallery.length > 0), gallery, check };
+  if (check.kind === 'admission_info') return { ...admissionBlocks(blocks, check, post, options, gallery.length > 0), gallery, check };
   if (check.kind !== 'class_open' || !check.ok) return { blocks, gallery, tail: [], cta: false, check };
   const out: PostBlock[] = [
     ...blocks,
@@ -938,6 +1143,41 @@ function factsBlocks(body: Block[], post: RenderInput, options: RenderOptions, h
     : { blocks: [...facts, ...body, ...list, cta], tail: [], cta: true };
 }
 
+/** 입시정보 일정 카드의 날짜 · 시간 줄: "4월 1일(수) ~ 4월 3일(금) · 09:00". 끝 날이 날짜와 같으면 한 날짜. 둘 다 없으면 빈 글자 */
+export function admissionWhenText(s: Pick<AdmissionSchedule, 'start_date' | 'end_date' | 'time'>, refYear: number | null = null): string {
+  return [noticeDateText(s, refYear), s.time].filter((x) => x !== '').join(' · ');
+}
+
+/**
+ * 입시정보(입시정보 계획서 1-D 순서):
+ *   [요점 상자: 대상 학교] → [주요 일정 소제목 + 카드 + 바뀔 수 있음 안내 줄] → 본문(AI 소제목 단락) → [전형 한눈에] → [출처 줄] → [예약 상자]
+ * 빈 칸은 그 요소째 빼고(학교 0개 → 상자 없음, 일정 0줄 → 소제목 · 카드 · 안내 줄 없음, 요점 0줄 → 소제목 · 목록 없음, 출처 이름 없음 → 출처 줄 없음),
+ * 자료가 틀리면 본문만(아래 기본 예약 한 줄이 보인다). 예약 상자는 한 번만: 본문 아래 사진이 있으면 사진 뒤(tail).
+ */
+function admissionBlocks(
+  body: Block[],
+  check: Extract<TemplateCheck, { kind: 'admission_info' }>,
+  post: RenderInput,
+  options: RenderOptions,
+  hasGallery: boolean,
+): { blocks: PostBlock[]; tail: PostBlock[]; cta: boolean } {
+  if (!check.ok) return { blocks: body, tail: [], cta: false };
+  const d = check.data;
+  const refYear = kstYear(post.published_at);
+  const out: PostBlock[] = [];
+  if (d.schools.length) {
+    const box = factsNode({ title: ADM_TEXT.box, badge: null, rows: [{ label: ADM_TEXT.schools, value: d.schools.join(SCHOOL_JOIN) }] });
+    out.push({ t: 'facts', node: { ...box, attrs: { ...box.attrs, class: `${box.attrs?.class ?? ''} ${ADMISSION_FACTS_CLASS}`.trim() } } });
+  }
+  const dates = admDatesNode(d.schedules.map((s) => ({ label: s.label, when: admissionWhenText(s, refYear), note: s.note })));
+  if (dates) out.push({ t: 'h', level: 2, c: t(ADM_TEXT.dates) }, { t: 'admission', node: dates }, { t: 'admission', node: admChangeNode() });
+  out.push(...body, ...listSection(ADM_TEXT.points, d.points, false));
+  const source = admSourceNode(d.source_name, d.source_url);
+  if (source) out.push({ t: 'admission', node: source });
+  const cta: PostBlock = { t: 'cta', ...RESERVE_CTA, href: options.reserveHref };
+  return hasGallery ? { blocks: out, tail: [cta], cta: true } : { blocks: [...out, cta], tail: [], cta: true };
+}
+
 // ── 출력 1: HTML 문자열(빌드) ─────────────────────────────
 
 function ctaHtml(b: CtaBlock): string {
@@ -957,6 +1197,8 @@ export function postBlocksToHtml(blocks: readonly PostBlock[]): string {
           ? evHtml(b.node)
         : b.t === 'facts'
           ? factsHtml(b.node)
+        : b.t === 'admission'
+          ? admHtml(b.node)
         : b.t === 'newsletter'
           ? nlHtml(b.node)
           : b.t === 'classes'
@@ -1005,6 +1247,7 @@ export function postBlocksDom(doc: Document, blocks: readonly PostBlock[]): HTML
     if (b.t === 'cta') return ctaDom(doc, b);
     if (b.t === 'event') return evDom(doc, b.node) as HTMLElement;
     if (b.t === 'facts') return factsDom(doc, b.node);
+    if (b.t === 'admission') return admDom(doc, b.node);
     if (b.t === 'newsletter') return nlDom(doc, b.node);
     if (b.t === 'classes') {
       const table = tableDom(doc, b.table);

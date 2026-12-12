@@ -260,20 +260,27 @@ test('본문 표 설명 · 글꼴: 목록 설명에 표 기호가 나오지 않�
 
 // ── 글 틀(post-template.ts) ──────────────────────────────
 
-test('틀 등록부: 8종 · 영역 짝이 DB 제약(posts_template_type_check)과 같고, 고를 수 있는 틀은 자료 모양이 정해진 것만', async () => {
+test('틀 등록부: 9종 · 영역 짝이 DB 제약(posts_template_type_check)과 같고, 고를 수 있는 틀은 자료 모양이 정해진 것만', async () => {
   const { TEMPLATES, TEMPLATE_CODES, templatesFor, isTemplateCode } = await import('../post-template.ts');
   const { readFileSync } = await import('node:fs');
-  assert.equal(TEMPLATE_CODES.length, 8);
-  const sql = readFileSync(new URL('../../../supabase/review-flow.sql', import.meta.url), 'utf8');
-  const notice = /template in \(([^)]*)\) and type = 'notice'/.exec(sql)?.[1].match(/'(\w+)'/g)?.map((s) => s.slice(1, -1));
-  const story = /template in \(([^)]*)\) and type = 'story'/.exec(sql)?.[1].match(/'(\w+)'/g)?.map((s) => s.slice(1, -1));
-  assert.deepEqual(TEMPLATE_CODES.filter((c) => TEMPLATES[c].type === 'notice').sort(), [...(notice ?? [])].sort());
-  assert.deepEqual(TEMPLATE_CODES.filter((c) => TEMPLATES[c].type === 'story').sort(), [...(story ?? [])].sort());
+  assert.equal(TEMPLATE_CODES.length, 9);
+  // 지금 운영 DB 제약은 supabase/admission-info.sql 묶음 IA(review-flow.sql 묶음 B 8종 + admission ↔ admission_info)
+  const sql = readFileSync(new URL('../../../supabase/admission-info.sql', import.meta.url), 'utf8');
+  const codes = (type: string) => new RegExp(`template in \\(([^)]*)\\) and type = '${type}'`).exec(sql)?.[1].match(/'(\w+)'/g)?.map((s) => s.slice(1, -1)) ?? [];
+  for (const type of ['notice', 'story', 'admission'] as const) {
+    assert.deepEqual(TEMPLATE_CODES.filter((c) => TEMPLATES[c].type === type).sort(), codes(type).sort(), type);
+  }
+  assert.deepEqual(codes('admission'), ['admission_info']);
+  // review-flow.sql 묶음 B 의 8종은 그대로(묶음 IA 는 한 줄만 더한다)
+  const before = readFileSync(new URL('../../../supabase/review-flow.sql', import.meta.url), 'utf8');
+  const old = (type: string) => new RegExp(`template in \\(([^)]*)\\) and type = '${type}'`).exec(before)?.[1].match(/'(\w+)'/g)?.map((s) => s.slice(1, -1)) ?? [];
+  assert.deepEqual([...old('notice'), ...old('story')].sort(), TEMPLATE_CODES.filter((c) => c !== 'admission_info').sort());
   assert.deepEqual(templatesFor('notice').map((t) => t.code), ['newsletter', 'class_open', 'event_notice', 'general_notice']);
   // 8단계: 입시정보 틀은 안 A 로 닫음(TEMPLATE_SWITCHES.admissionStoryOpen) — 센터 이야기에서 고를 수 있는 틀은 수업 살펴보기 · 우수 학습노트
   assert.deepEqual(templatesFor('story').map((t) => t.code), ['class_look', 'study_note']);
   assert.equal(TEMPLATES.admission_story.data, 'closed');
-  assert.deepEqual(templatesFor('admission'), []);
+  // 입시정보 AI(입시정보 계획서 1-C): 통합 입시정보 영역의 틀은 admission_info 하나
+  assert.deepEqual(templatesFor('admission').map((t) => t.code), ['admission_info']);
   assert.equal(TEMPLATES.result_news.data, 'pending');
   // 5단계: 설명회·간담회 틀이 열렸다(입력 화면 src/lib/admin/screens/write.ts, 일정 검증 src/lib/admin/post-event-input.ts)
   assert.equal(TEMPLATES.event_notice.data, 'event_notice');
@@ -1359,4 +1366,292 @@ test('바로 보기 창 주소(modal-path.ts): 정적 글 · 설명회 상세 ·
   } finally {
     g.location = saved;
   }
+});
+
+// ── 통합 입시정보 틀(admission_info, 입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-C · 1-D · 1-J W-B) ──────
+
+const ADM_AT = '2027-03-01T01:00:00.000Z';
+const ADM_SCHED = { label: '[가짜] 원서 접수', start_date: '2027-04-01', end_date: '2027-04-03', time: '09:00', note: '[가짜] 온라인 접수' };
+const ADM = {
+  topic: '[가짜] 2027학년도 과학고 전형 정리',
+  schools: ['[가짜] 경기북과학고', '[가짜] 인천과학고'],
+  schedules: [ADM_SCHED, { label: '[가짜] 1단계 발표', start_date: '2027-04-20', end_date: '2027-04-20', time: '', note: '' }],
+  points: ['[가짜] 1단계 서류 평가', '[가짜] 2단계 출석 면담'],
+  source_name: '[가짜] 모집 요강',
+  source_url: 'https://example.com/a?b=1&c=2',
+};
+const ADM_MIN = { topic: '[가짜] 주제 한 줄', schools: [], schedules: [], points: [], source_name: '', source_url: '' };
+const ADM_OPTS = { reserveHref: '/reserve/?type=test' };
+const ADM_CTA =
+  '<div class="post-cta-box"><div class="post-cta-box__text"><p class="post-cta-box__t">진단 테스트 예약</p><p class="post-cta-box__d">반을 정하기 전에 지금 수준을 확인합니다. 회원가입 없이 예약할 수 있습니다.</p></div>' +
+  '<a class="post-cta-box__btn" href="/reserve/?type=test">진단 테스트 예약 <span aria-hidden="true">→</span></a></div>';
+const ADM_NOTE = '<p class="post-adm-note">※ 일정은 학교 발표에 따라 바뀔 수 있습니다. 학교 모집 요강 원문을 꼭 확인해 주세요.</p>';
+/** 빈 상자 · 빈 목록 · 빈 제목 · 빈 줄이 마크업에 남지 않았는가(1-D "빈 상자 · 빈 줄 없음") */
+function assertNoEmpty(html: string, what: string): void {
+  for (const re of [/<dl[^>]*><\/dl>/, /<ul[^>]*><\/ul>/, /<ol[^>]*><\/ol>/, /<h2[^>]*><\/h2>/, /<p[^>]*><\/p>/, /<dd[^>]*><\/dd>/, /<li[^>]*><\/li>/, /<section[^>]*><\/section>/]) {
+    assert.doesNotMatch(html, re, `${what}: ${re}`);
+  }
+}
+
+test('입시정보 등록부: 9번째 틀 · 영역 admission · 분류 이름 · 사진 도움말 · 칸(필수는 주제 하나) · 한도가 서버 함수와 같다', async () => {
+  const m = await import('../post-template.ts');
+  const { TEMPLATES, TEMPLATE_PHOTOS, ADMISSION_INFO_FIELDS, ADMISSION_SCHEDULE_FIELDS, ADMISSION_INFO_LIMITS, templateReady, templatePhotos, templatePhotoHelp, templateMinPhotos, templateBlockText, categoryLabel } = m;
+  const { TEMPLATE_CARD_LABEL, cardLabel, scopeAllowed, ADMISSION_CATEGORIES } = await import('../posts.ts');
+  const def = TEMPLATES.admission_info;
+  assert.deepEqual([def.code, def.label, def.type, def.categoryLabel, def.data], ['admission_info', '입시정보', 'admission', '입시정보', 'admission_info']);
+  assert.equal(TEMPLATE_CARD_LABEL.admission_info, def.categoryLabel, '카드 분류 이름 = 등록부 분류 이름');
+  for (const c of Object.keys(TEMPLATES) as (keyof typeof TEMPLATES)[]) assert.equal(TEMPLATE_CARD_LABEL[c], TEMPLATES[c].categoryLabel, c);
+  assert.equal(cardLabel({ category: '과학고', template: 'admission_info' }), '과학고', '글의 분류가 먼저');
+  assert.equal(cardLabel({ category: null, template: 'admission_info' }), '입시정보');
+  assert.equal(categoryLabel({ category: null, template: 'admission_info' }), '입시정보');
+  assert.equal(scopeAllowed('admission', null), true);
+  assert.equal(scopeAllowed('admission', 'songdo'), false, '통합 글만(posts_scope_check)');
+  assert.deepEqual(ADMISSION_CATEGORIES, ['영재학교', '과학고', '영재교육원', '일반']);
+  assert.equal(templateReady('admission_info'), true);
+  assert.equal(templateBlockText('admission_info'), null);
+  assert.equal(templatePhotos('admission_info'), true, '사진 칸은 지금 입시정보와 같이 둔다');
+  assert.equal(templatePhotoHelp('admission_info'), '학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.');
+  assert.deepEqual(TEMPLATE_PHOTOS.admission_info, { help: '학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.', minPhotos: 0 });
+  assert.equal(templateMinPhotos('admission_info'), 0);
+  assert.equal(def.fields, ADMISSION_INFO_FIELDS);
+  assert.deepEqual(ADMISSION_INFO_FIELDS.map((f) => f.key), ['topic', 'schools', 'schedules', 'points', 'source_name', 'source_url']);
+  assert.deepEqual(ADMISSION_INFO_FIELDS.filter((f) => f.required).map((f) => f.key), ['topic'], '필수는 두 칸(분류 = posts.category, 주제)');
+  assert.equal(ADMISSION_INFO_FIELDS[0].label, '어떤 내용인가요?');
+  assert.deepEqual(ADMISSION_SCHEDULE_FIELDS.map((f) => f.key), ['label', 'start_date', 'end_date', 'time', 'note']);
+  assert.deepEqual(ADMISSION_SCHEDULE_FIELDS.filter((f) => f.required).map((f) => f.key), ['label'], '일정 줄의 필수는 "무엇"');
+  for (const f of [...ADMISSION_INFO_FIELDS, ...ADMISSION_SCHEDULE_FIELDS]) assert.ok(f.format.length > 0, `${f.key} 도움말 한 줄`);
+  // 한도: 서버 함수(ai-write request.ts ADMISSION_LIMITS)와 같은 값 — 파일 글자에서 읽어 맞춘다(서버 모듈은 Deno 용 import 를 쓴다)
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync(new URL('../../../supabase/functions/ai-write/request.ts', import.meta.url), 'utf8');
+  const block = /export const ADMISSION_LIMITS = \{([\s\S]*?)\} as const;/.exec(src)?.[1] ?? '';
+  const server = Object.fromEntries([...block.matchAll(/(\w+): (\d+),/g)].map((x) => [x[1], Number(x[2])]));
+  assert.deepEqual(server, { topic: 60, school: 40, schools: 10, scheduleLabel: 40, scheduleNote: 40, schedules: 10, point: 60, points: 6, reference: 2500 });
+  for (const k of ['topic', 'school', 'schools', 'scheduleLabel', 'scheduleNote', 'schedules', 'point', 'points'] as const) assert.equal(ADMISSION_INFO_LIMITS[k], server[k], k);
+});
+
+test('입시정보 검증: 주제만으로 통과 · 한도 · 일정 날짜 순서 · 시간 형식 · "무엇" 빈 줄 · 출처는 https 만 · 모르는 열쇠는 버림', async () => {
+  const { validateAdmissionInfo, validateTemplate, problemLine } = await import('../post-template.ts');
+  const ok = validateAdmissionInfo(ADM);
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.data, ADM);
+  assert.deepEqual(validateTemplate({ template: 'admission_info', template_data: ADM }), ok, 'validateTemplate 가 같은 검사를 부른다(관리자 저장 관문)');
+  assert.deepEqual(validateAdmissionInfo({ topic: ' [가짜] 주제 한 줄 ' }).data, ADM_MIN, '주제만(최소) — 빈 칸은 빈 글자 · 빈 목록');
+  assert.deepEqual(validateAdmissionInfo({ ...ADM, reference: '[가짜] 참고 자료', memo: '[가짜] 메모' }).data, ADM, '참고 자료 · 메모는 방문자 칸에 남지 않는다');
+  const lines = (v: unknown) => {
+    const c = validateAdmissionInfo(v);
+    return c.ok ? [] : c.problems.map(problemLine);
+  };
+  assert.deepEqual(lines(null), ['어떤 내용인가요?: 비어 있습니다.']);
+  assert.deepEqual(lines('x'), ['틀 자료가 객체가 아닙니다.']);
+  assert.deepEqual(lines({ topic: '가'.repeat(61) }), ['어떤 내용인가요?: 60자를 넘습니다(61자).']);
+  assert.deepEqual(lines({ topic: '가'.repeat(60) }), []);
+  assert.deepEqual(lines({ topic: '[가짜] 줄\n바꿈' }), ['어떤 내용인가요?: 줄바꿈 없이 한 줄로 씁니다.']);
+  assert.deepEqual(lines({ ...ADM, schools: Array(11).fill('[가짜] 학교') }), ['어느 학교 이야기인가요?: 10줄까지 넣을 수 있습니다(지금 11줄).']);
+  assert.deepEqual(lines({ ...ADM, schools: ['가'.repeat(41)] }), ['1번째 어느 학교 이야기인가요?: 40자를 넘습니다(41자).']);
+  assert.deepEqual(lines({ ...ADM, schools: ['가'.repeat(40)] }), [], '띄어쓰기 없는 40자 이름은 통과(화면은 overflow-wrap)');
+  assert.deepEqual(lines({ ...ADM, schools: ['  '] }), ['1번째 어느 학교 이야기인가요?: 비어 있습니다.'], '빈 칸은 저장 전에 버린다(admissionSaveData)');
+  assert.deepEqual(lines({ ...ADM, schools: '[가짜] 학교' }), ['어느 학교 이야기인가요?: 목록이 아닙니다.']);
+  assert.deepEqual(lines({ ...ADM, points: Array(7).fill('[가짜] 요점') }), ['꼭 들어갈 요점: 6줄까지 넣을 수 있습니다(지금 7줄).']);
+  assert.deepEqual(lines({ ...ADM, points: ['가'.repeat(61)] }), ['1번째 꼭 들어갈 요점: 60자를 넘습니다(61자).']);
+  // 일정 줄
+  const sched = (row: Record<string, unknown>) => lines({ ...ADM, schedules: [{ ...ADM_SCHED, ...row }] });
+  assert.deepEqual(sched({ label: '' }), ['1번째 일정 · 무엇: 무엇을 적어 주세요.'], '날짜만 있는 줄은 "무엇"을 채우라고 알린다');
+  assert.deepEqual(sched({ label: '가'.repeat(41) }), ['1번째 일정 · 무엇: 40자를 넘습니다(41자).']);
+  assert.deepEqual(sched({ note: '가'.repeat(41) }), ['1번째 일정 · 덧붙임: 40자를 넘습니다(41자).']);
+  assert.deepEqual(sched({ start_date: '2027-02-30' }), ['1번째 일정 · 날짜: "2027-02-30" — 날짜가 아닙니다.']);
+  assert.deepEqual(sched({ end_date: '2027-03-31' }), ['1번째 일정 · 끝 날: 날짜와 같거나 뒤여야 합니다.']);
+  assert.deepEqual(sched({ start_date: '' }), ['1번째 일정 · 끝 날: 날짜를 먼저 넣으세요.']);
+  assert.deepEqual(sched({ end_date: '2027-04-01' }), [], '끝 날 = 날짜는 통과(한 날짜로 그린다)');
+  assert.deepEqual(sched({ time: '9시' }), ['1번째 일정 · 시간: "9시" — 17:30 형식(24시간)으로 씁니다.']);
+  assert.deepEqual(sched({ label: 3 }), ['1번째 일정 · 무엇: 글자가 아닙니다.', '1번째 일정 · 무엇: 무엇을 적어 주세요.']);
+  assert.deepEqual(sched({ start_date: '', end_date: '', time: '', note: '' }), [], '날짜 · 시간 · 덧붙임은 모두 선택');
+  assert.deepEqual(lines({ ...ADM, schedules: [null] }), ['1번째 일정: 일정 줄이 객체가 아닙니다.']);
+  assert.deepEqual(lines({ ...ADM, schedules: Array(11).fill(ADM_SCHED) }), ['일정: 10줄까지 넣을 수 있습니다(지금 11줄).']);
+  assert.deepEqual(lines({ ...ADM, schedules: Array(10).fill(ADM_SCHED) }), []);
+  // 출처: https 만(http · javascript · data 막음), 주소만 있고 이름이 없으면 알림
+  for (const url of ['http://example.com/a', 'javascript:alert(1)', 'data:text/html,x', 'ftp://example.com', '//example.com', 'https://', 'https://exa mple.com']) {
+    assert.deepEqual(lines({ ...ADM, source_url: url }), ['출처 주소: https:// 로 시작하는 주소만 넣을 수 있습니다.'], url);
+  }
+  assert.deepEqual(lines({ ...ADM, source_name: '', source_url: 'https://example.com' }), ['출처 주소: 출처 이름을 먼저 넣으세요.']);
+  assert.deepEqual(lines({ ...ADM, source_url: `https://example.com/${'a'.repeat(490)}` }), ['출처 주소: 500자를 넘습니다(510자).']);
+  assert.deepEqual(lines({ ...ADM, source_url: '' }), [], '이름만 있는 출처는 통과(글자만 그린다)');
+  assert.deepEqual(lines({ ...ADM, source_name: '가'.repeat(61) }), ['출처: 60자를 넘습니다(61자).']);
+  assert.deepEqual(lines({ ...ADM, topic: '​' }), ['어떤 내용인가요?: 보이지 않는 글자만 있습니다.']);
+});
+
+test('입시정보 저장 값(admissionSaveData): 빈 칸 · 전부 빈 일정 줄은 버리고 아는 칸만 · 검사에 걸리면 null', async () => {
+  const { admissionSaveData } = await import('../post-template.ts');
+  assert.deepEqual(admissionSaveData({ ...ADM, reference: '[가짜] 참고', memo: '[가짜] 메모' }), ADM);
+  assert.deepEqual(
+    admissionSaveData({
+      topic: '[가짜] 주제 한 줄',
+      schools: ['', '  ', '[가짜] 학교'],
+      points: [' '],
+      schedules: [{ label: '', start_date: '', end_date: '', time: '', note: '' }, {}, { label: '[가짜] 접수' }],
+    }),
+    { ...ADM_MIN, schools: ['[가짜] 학교'], schedules: [{ label: '[가짜] 접수', start_date: '', end_date: '', time: '', note: '' }] },
+  );
+  assert.equal(admissionSaveData({ topic: '[가짜] 주제', schedules: [{ label: '', start_date: '2027-04-01' }] }), null, '날짜만 있는 줄은 버리지 않고 알린다');
+  assert.equal(admissionSaveData(null), null);
+  assert.equal(admissionSaveData({ topic: '' }), null);
+  assert.equal(admissionSaveData({ ...ADM, source_url: 'http://example.com' }), null);
+});
+
+test('입시정보 그리기 순서(1-D): 요점 상자 → 주요 일정 · 카드 · 안내 줄 → 본문 → 전형 한눈에 → 출처 → 예약 상자', async () => {
+  const { postBlocks, postToHtml } = await import('../post-template.ts');
+  const body = '## [가짜] 소제목\n\n[가짜] 단락';
+  const r = postBlocks({ template: 'admission_info', template_data: ADM, body, published_at: ADM_AT }, ADM_OPTS);
+  assert.deepEqual(r.blocks.map((b) => b.t), ['facts', 'h', 'admission', 'admission', 'h', 'p', 'h', 'list', 'admission', 'cta']);
+  assert.equal(r.cta, true, '예약 상자를 그렸다(글 아래 기본 예약 한 줄은 숨는다)');
+  assert.deepEqual(r.tail, []);
+  const html = postToHtml({ template: 'admission_info', template_data: ADM, body, published_at: ADM_AT }, ADM_OPTS).body;
+  assert.equal(
+    html,
+    [
+      '<section class="post-facts post-adm-facts" aria-label="입시 한눈에"><p class="post-facts__head"><span class="post-facts__title">입시 한눈에</span></p>' +
+        '<dl class="post-facts__list"><div><dt>대상 학교</dt><dd>[가짜] 경기북과학고 · [가짜] 인천과학고</dd></div></dl></section>',
+      '<h2>주요 일정</h2>',
+      '<ul class="post-adm-dates"><li class="post-adm-date"><p class="post-adm-date__t">[가짜] 원서 접수</p><p class="post-adm-date__when">4월 1일(목) ~ 4월 3일(토) · 09:00</p>' +
+        '<p class="post-adm-date__note">[가짜] 온라인 접수</p></li><li class="post-adm-date"><p class="post-adm-date__t">[가짜] 1단계 발표</p><p class="post-adm-date__when">4월 20일(화)</p></li></ul>',
+      ADM_NOTE,
+      '<h2>[가짜] 소제목</h2>',
+      '<p>[가짜] 단락</p>',
+      '<h2>전형 한눈에</h2>',
+      '<ul><li>[가짜] 1단계 서류 평가</li><li>[가짜] 2단계 출석 면담</li></ul>',
+      '<p class="post-adm-source">출처: <a href="https://example.com/a?b=1&amp;c=2" target="_blank" rel="noopener noreferrer nofollow">[가짜] 모집 요강<span class="sr-only"> (새 창)</span></a></p>',
+      ADM_CTA,
+    ].join('\n'),
+  );
+  assertNoEmpty(html, '표준');
+  // 본문 아래 사진이 있으면 예약 상자는 사진 칸 뒤(글 끝 tail) 한 번
+  const g = postBlocks({ template: 'admission_info', template_data: ADM, body, images: [IMG], published_at: ADM_AT }, ADM_OPTS);
+  assert.deepEqual([g.blocks.at(-1)!.t, g.tail.map((b) => b.t), g.gallery.length], ['admission', ['cta'], 1]);
+});
+
+test('입시정보 빈칸 · 경계 표(1-D) — 줄마다: 빈 상자 · 빈 목록 · 빈 제목 0', async () => {
+  const { postBlocks, postToHtml, admissionWhenText } = await import('../post-template.ts');
+  const { bodyToHtml } = await import('../post-body.ts');
+  const html = (data: unknown, body = '[가짜] 본문', published_at: string | null = ADM_AT) => postToHtml({ template: 'admission_info', template_data: data, body, published_at }, ADM_OPTS).body;
+  const kinds = (data: unknown, body = '[가짜] 본문') => postBlocks({ template: 'admission_info', template_data: data, body, published_at: ADM_AT }, ADM_OPTS).blocks.map((b) => b.t);
+  const plain = bodyToHtml('[가짜] 본문').body;
+
+  // 학교 0개 → 요점 상자 전체를 그리지 않음
+  const noSchool = html({ ...ADM, schools: [] });
+  assert.doesNotMatch(noSchool, /post-facts|대상 학교|입시 한눈에/);
+  // 학교 1개 → 한 줄
+  assert.ok(html({ ...ADM, schools: ['[가짜] 경기북과학고'] }).startsWith('<section class="post-facts post-adm-facts" aria-label="입시 한눈에"><p class="post-facts__head"><span class="post-facts__title">입시 한눈에</span></p><dl class="post-facts__list"><div><dt>대상 학교</dt><dd>[가짜] 경기북과학고</dd></div></dl></section>\n'));
+  // 학교 여러 개 → " · " 로 잇는다(줄바꿈 규칙은 CSS — keep-all 은 post-adm-facts)
+  const many = html({ ...ADM, schools: ['가'.repeat(40), '[가짜] 나', '[가짜] 다'] });
+  assert.ok(many.includes(`<dd>${'가'.repeat(40)} · [가짜] 나 · [가짜] 다</dd>`), many);
+  // 일정 0줄 → "주요 일정" 제목 · 카드 · 안내 줄 모두 없음
+  const noSched = html({ ...ADM, schedules: [] });
+  assert.doesNotMatch(noSched, /주요 일정|post-adm-dates|post-adm-note|바뀔 수 있습니다/);
+  // 일정 1줄 → 제목 + 카드 1장 + 안내 줄
+  const one = html({ ...ADM_MIN, schedules: [{ ...ADM_SCHED, end_date: '', time: '', note: '' }] });
+  assert.equal(
+    one,
+    '<h2>주요 일정</h2>\n<ul class="post-adm-dates"><li class="post-adm-date"><p class="post-adm-date__t">[가짜] 원서 접수</p><p class="post-adm-date__when">4월 1일(목)</p></li></ul>\n' +
+      `${ADM_NOTE}\n<p>[가짜] 본문</p>\n${ADM_CTA}`,
+    '시간 · 덧붙임 없음 → 그 줄만 빠짐(빈 칸 · 빈 구분선 없음)',
+  );
+  // 일정 10줄 → 카드 10장, 넣은 순서
+  const ten = Array.from({ length: 10 }, (_, i) => ({ ...ADM_SCHED, label: `[가짜] 단계 ${10 - i}` }));
+  const tenHtml = html({ ...ADM, schedules: ten });
+  assert.equal(tenHtml.match(/<li class="post-adm-date">/g)?.length, 10);
+  assert.deepEqual([...tenHtml.matchAll(/post-adm-date__t">([^<]*)</g)].map((x) => x[1]), ten.map((s) => s.label));
+  // 날짜 표기: classDate 규칙(공개 연도와 다르면 · 공개 전이면 연도) · 끝 날 = 날짜면 한 날짜 · 요일 계산
+  assert.equal(admissionWhenText(ADM_SCHED, 2027), '4월 1일(목) ~ 4월 3일(토) · 09:00');
+  assert.equal(admissionWhenText({ ...ADM_SCHED, end_date: '2027-04-01' }, 2027), '4월 1일(목) · 09:00');
+  assert.equal(admissionWhenText({ start_date: '2028-01-03', end_date: '', time: '' }, 2027), '2028년 1월 3일(월)');
+  assert.equal(admissionWhenText({ ...ADM_SCHED, time: '' }, null), '2027년 4월 1일(목) ~ 2027년 4월 3일(토)', '공개 전(미리보기)은 연도를 붙인다');
+  assert.equal(admissionWhenText({ start_date: '', end_date: '', time: '14:00' }, 2027), '14:00', '날짜 없이 시간만');
+  assert.equal(admissionWhenText({ start_date: '', end_date: '', time: '' }, 2027), '');
+  const labelOnly = html({ ...ADM_MIN, schedules: [{ label: '[가짜] 합격자 발표' }] });
+  assert.ok(labelOnly.includes('<li class="post-adm-date"><p class="post-adm-date__t">[가짜] 합격자 발표</p></li>'), '날짜 · 시간 · 덧붙임이 모두 없으면 "무엇" 한 줄만');
+  // 요점 0줄 → "전형 한눈에" 제목 · 목록 없음
+  assert.doesNotMatch(html({ ...ADM, points: [] }), /전형 한눈에/);
+  assert.deepEqual(postBlocks({ template: 'admission_info', template_data: ADM, body: '', published_at: ADM_AT }, ADM_OPTS).blocks.flatMap((b) => (b.t === 'list' ? [b.ordered] : [])), [false], '전형 한눈에는 점 목록');
+  // 출처 없음 → 줄 없음 · 이름만 → 글자만(링크 없음)
+  assert.doesNotMatch(html({ ...ADM, source_name: '', source_url: '' }), /post-adm-source|출처/);
+  assert.ok(html({ ...ADM, source_url: '' }).includes('<p class="post-adm-source">출처: [가짜] 모집 요강</p>'));
+  assert.doesNotMatch(html({ ...ADM, source_url: '' }), /post-adm-source">[^\n]*<a /, '이름만 있는 출처 줄에 링크 없음');
+  // 최소(분류 · 주제만) → 본문 → 예약 상자
+  assert.deepEqual(kinds(ADM_MIN), ['p', 'cta']);
+  assert.deepEqual(kinds({ topic: '[가짜] 주제' }, ''), ['cta'], '본문이 비어도 예약 상자만');
+  assert.equal(html(ADM_MIN), `${plain}\n${ADM_CTA}`);
+  // 틀 자료 파손 → 틀 요소 없이 본문만(예약 상자도 그리지 않아 글 아래 기본 예약 한 줄이 보인다)
+  for (const bad of [null, 'x', [], {}, { ...ADM, topic: '' }, { ...ADM, source_url: 'javascript:alert(1)' }, { ...ADM, schedules: [{ label: '' }] }, { ...ADM, schools: 'x' }]) {
+    const r = postToHtml({ template: 'admission_info', template_data: bad, body: '[가짜] 본문', published_at: ADM_AT }, ADM_OPTS);
+    assert.equal(r.body, plain, `본문만: ${JSON.stringify(bad)}`);
+    assert.equal(r.cta, false);
+    assert.equal(r.tail, '');
+  }
+  // 모든 경계 조합에서 빈 요소 0
+  for (const data of [ADM, ADM_MIN, { ...ADM, schools: [] }, { ...ADM, schedules: [] }, { ...ADM, points: [] }, { ...ADM, source_name: '', source_url: '' }, { ...ADM_MIN, schedules: [{ label: '[가짜] 단계' }] }]) {
+    for (const body of ['', '[가짜] 본문', '## [가짜] 소제목\n\n[가짜] 단락']) assertNoEmpty(html(data, body), `${JSON.stringify(data)} / ${body}`);
+  }
+  // 그리기에서도 https 가 아닌 주소는 링크로 두지 않는다(검증을 거치지 않은 마크업 나무 직접 호출)
+  const { admSourceNode, admHtml, safeSourceUrl } = await import('../post-admission.ts');
+  assert.equal(admHtml(admSourceNode('[가짜] 이름', 'javascript:alert(1)')!), '<p class="post-adm-source">출처: [가짜] 이름</p>');
+  assert.equal(admSourceNode('  ', 'https://example.com'), null);
+  assert.equal(safeSourceUrl('HTTPS://Example.com/가'), 'https://example.com/%EA%B0%80');
+  assert.equal(safeSourceUrl('http://example.com'), null);
+});
+
+test('입시정보 두 출력(HTML 문자열 · DOM) 같은 마크업 — 경계 벌 · 이스케이프 · 글 끝 칸', async () => {
+  const { postBlocks, postBlocksToHtml, postBlocksDom } = await import('../post-template.ts');
+  const doc = fakeDoc();
+  const tricky = {
+    ...ADM,
+    schools: ['[가짜] <학교> & "따옴표"', "[가짜] 'a'"],
+    schedules: [{ ...ADM_SCHED, label: '[가짜] <접수> & 확인', note: '[가짜] (온라인) · 방문 ~ "현장"' }],
+    points: ['[가짜] <b>굵게</b> & 요점'],
+    source_name: '[가짜] "요강" <원문>',
+    source_url: 'https://example.com/?q="x"&y=<z>',
+  };
+  for (const [what, data, images] of [
+    ['최소', ADM_MIN, []],
+    ['값 1개', { ...ADM, schools: ['[가짜] 학교'], schedules: [ADM_SCHED], points: ['[가짜] 요점'] }, []],
+    ['최대', { ...ADM, schools: Array(10).fill('가'.repeat(40)), schedules: Array(10).fill(ADM_SCHED), points: Array(6).fill('가'.repeat(60)) }, []],
+    ['이스케이프', tricky, IMGS],
+    ['파손', { topic: '' }, IMGS],
+  ] as const) {
+    const r = postBlocks({ template: 'admission_info', template_data: data, body: '## [가짜] 소제목 & <b>\n\n[가짜] 단락', images, published_at: ADM_AT }, ADM_OPTS);
+    const fromDom = postBlocksDom(doc, r.blocks).map((n) => serialize(n as unknown as FakeNode)).join('\n');
+    assert.equal(quotes(fromDom), quotes(postBlocksToHtml(r.blocks)), what);
+    const tailDom = postBlocksDom(doc, r.tail).map((n) => serialize(n as unknown as FakeNode)).join('\n');
+    assert.equal(quotes(tailDom), quotes(postBlocksToHtml(r.tail)), `${what} 글 끝 칸`);
+  }
+  // 틀 요소 마크업(post-admission.ts)은 따옴표 표기까지 innerHTML 과 글자 그대로 같다
+  const r = postBlocks({ template: 'admission_info', template_data: tricky, body: '', published_at: ADM_AT }, ADM_OPTS);
+  const own = r.blocks.filter((b) => b.t === 'admission' || b.t === 'facts');
+  assert.equal(postBlocksDom(doc, own).map((n) => serialize(n as unknown as FakeNode)).join('\n'), postBlocksToHtml(own));
+  assert.ok(postBlocksToHtml(own).includes('href="https://example.com/?q=%22x%22&amp;y=%3Cz%3E"'), '주소는 URL 로 고친 값(따옴표 · 꺾쇠가 속성을 깨지 않음)');
+});
+
+test('입시정보 공개 버튼 검사(templateTexts) · 글 전용 글꼴(postGlyphs): 틀 자료 글자 · 고정 글자가 모두 든다', async () => {
+  const { templateTexts } = await import('../post-template.ts');
+  assert.deepEqual(templateTexts({ template: 'admission_info', template_data: { ...ADM, schools: [...ADM.schools, '  '], reference: '[가짜] 참고' } }), [
+    { label: '어떤 내용인가요?', text: '[가짜] 2027학년도 과학고 전형 정리' },
+    { label: '대상 학교', text: '[가짜] 경기북과학고\n[가짜] 인천과학고' },
+    { label: '일정', text: '[가짜] 원서 접수\n[가짜] 1단계 발표' },
+    { label: '일정 날짜 · 시간', text: '2027-04-01 2027-04-03 09:00\n2027-04-20 2027-04-20' },
+    { label: '일정 덧붙임', text: '[가짜] 온라인 접수' },
+    { label: '전형 요점', text: '[가짜] 1단계 서류 평가\n[가짜] 2단계 출석 면담' },
+    { label: '출처', text: '[가짜] 모집 요강' },
+  ]);
+  const broken = templateTexts({ template: 'admission_info', template_data: { topic: 3, schools: 'x', schedules: [null, { label: '[가짜] 줄' }], source_name: '[가짜] 곳' } });
+  assert.equal(broken.length, 7, '모양이 틀려도 칸은 모두 낸다');
+  assert.equal(broken.find((x) => x.label === '일정')!.text, '[가짜] 줄');
+  assert.equal(broken.find((x) => x.label === '출처')!.text, '[가짜] 곳');
+  assert.deepEqual(templateTexts({ template: 'admission_info', template_data: null }), []);
+  const { postGlyphs } = await import('../post-fonts.ts');
+  const f = postGlyphs({ title: '제목', body: '## 소제목글자\n\n단락글자', images: [], attachments: [], template: 'admission_info', template_data: { ...ADM, source_name: '출처이름' } });
+  for (const word of ['입시 한눈에', '대상 학교', '경기북과학고', '원서 접수', '4월 1일(목)', '온라인 접수', '바뀔 수 있습니다', '전형 한눈에', '출처:', '출처이름', '(새 창)', '진단 테스트 예약', '단락글자']) {
+    assert.ok(f.text.includes(word), `본문 글꼴: ${word}`);
+  }
+  for (const word of ['주요 일정', '전형 한눈에', '소제목글자', '입시 한눈에', '원서 접수', '진단 테스트 예약']) assert.ok(f.title.includes(word), `제목 글꼴: ${word}`);
+  // 파손 자료는 그리지 않으므로 글꼴에도 넣지 않는다
+  const none = postGlyphs({ title: '제목', body: '본문', images: [], attachments: [], template: 'admission_info', template_data: { ...ADM, topic: '' } });
+  assert.doesNotMatch(none.text, /주요 일정|경기북과학고/);
 });

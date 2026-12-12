@@ -53,7 +53,7 @@ export function scopeAllowed(type: PostType, centerId: string | null): boolean {
 }
 
 /**
- * 글 틀 코드 8종(DB 제약 posts_template_type_check 와 같은 값). 틀 이름 · 영역 · 자료 모양 · 검증 · 그리기는 등록부 post-template.ts 에 있다.
+ * 글 틀 코드 9종(DB 제약 posts_template_type_check 와 같은 값 — supabase/review-flow.sql 묶음 B 8종 + supabase/admission-info.sql 묶음 IA admission_info). 틀 이름 · 영역 · 자료 모양 · 검증 · 그리기는 등록부 post-template.ts 에 있다.
  * 코드 목록만 여기 두는 까닭: toPost 가 틀 코드를 거를 때 등록부(그리기 코드 포함)를 끌어오지 않게 — 정적 글 페이지 스크립트가 커지지 않는다.
  */
 export const TEMPLATE_CODES = [
@@ -65,6 +65,7 @@ export const TEMPLATE_CODES = [
   'admission_story',
   'class_look',
   'study_note',
+  'admission_info',
 ] as const;
 export type TemplateCode = (typeof TEMPLATE_CODES)[number];
 
@@ -130,6 +131,7 @@ export const TEMPLATE_CARD_LABEL: Readonly<Record<TemplateCode, string | null>> 
   admission_story: '입시정보',
   class_look: '수업 살펴보기',
   study_note: '학습노트',
+  admission_info: '입시정보',
 };
 
 /** 카드 종류 표시: 분류, 없으면 틀의 분류 이름(글 화면 post-template.ts categoryLabel 과 같은 규칙). */
