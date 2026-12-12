@@ -8,7 +8,8 @@ import PostCard from '../posts/PostCard.astro';
 import PostModal from '../posts/PostModal.astro';
 import type { Center } from '../../lib/centers';
 import { listPath, postHref } from '../../lib/posts';
-import { builtIds, builtList } from '../../lib/posts-build';
+import { builtIds, builtList, builtPostEvent } from '../../lib/posts-build';
+import '../posts/card-event.css';
 
 interface Props {
   center: Pick<Center, 'id' | 'name'>;
@@ -19,6 +20,8 @@ const LIMIT = 3;
 const initial = (await builtList({ type: 'notice', centerId: center.id, withHub: true })).slice(0, LIMIT);
 const built = await builtIds();
 const builtSet = new Set(built);
+// 설명회·간담회 안내 글 카드의 신청 상태 · 마감일 · [참석 예약](PostCard event, 계획서 Ux8Kd3Rp6Tn2Wq5 묶음 1)
+const events = await Promise.all(initial.map((p) => builtPostEvent(p)));
 ---
 
 <section
@@ -36,7 +39,11 @@ const builtSet = new Set(built);
     </header>
     <p class="notice__empty" data-empty hidden={initial.length > 0}>준비 중입니다</p>
     <ul class="notice__list" aria-label={`${center.name} 공지사항 최근 글`} data-list data-post-modal hidden={initial.length === 0}>
-      {initial.map((post) => <PostCard post={post} href={postHref(post, builtSet)} tile markHub sizes="(min-width: 768px) 33vw, 90vw" />)}
+      {
+        initial.map((post, i) => (
+          <PostCard post={post} href={postHref(post, builtSet)} tile markHub event={events[i]} sizes="(min-width: 768px) 33vw, 90vw" />
+        ))
+      }
     </ul>
     <a class="notice__more" href={listPath('notice', center.id)}>공지사항 전체 보기</a>
   </div>
@@ -45,8 +52,9 @@ const builtSet = new Set(built);
 <PostModal />
 
 <script>
-  import { fetchPostPage } from '../../lib/posts-data';
+  import { fetchPostEvents, fetchPostPage } from '../../lib/posts-data';
   import { fillCard, readBuilt } from '../posts/client';
+  import { judgeCards } from '../posts/card-event';
   import { showEmpty, whenNear } from './lib/dom';
 
   for (const root of document.querySelectorAll<HTMLElement>('[data-center-notices]')) {
@@ -54,10 +62,15 @@ const builtSet = new Set(built);
     const limit = Number(root.dataset.limit ?? 3);
     const built = readBuilt(root);
     const list = root.querySelector<HTMLElement>('[data-list]')!;
+    judgeCards(list);
     const refresh = async () => {
       const loaded = await fetchPostPage({ type: 'notice', centerId, withHub: true }, 0, limit);
       if (!loaded.ok) return; // 조회를 못 하면 빌드 때 그린 대로 둔다(0건이었으면 '준비 중입니다' 그대로).
-      list.replaceChildren(...loaded.data.rows.map((post) => fillCard(root, post, built, false, true)));
+      const ev = await fetchPostEvents(loaded.data.rows.flatMap((r) => (r.event_id ? [r.event_id] : [])));
+      const events = ev.ok ? ev.data : new Map();
+      list.replaceChildren(
+        ...loaded.data.rows.map((post) => fillCard(root, post, built, false, true, post.event_id ? (events.get(post.event_id) ?? null) : null)),
+      );
       showEmpty(root, loaded.data.rows.length === 0);
     };
     whenNear(root, () => void refresh());
