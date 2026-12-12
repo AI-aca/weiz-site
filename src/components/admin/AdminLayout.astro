@@ -1699,6 +1699,42 @@ const { title, active, bare = false } = Astro.props;
     color: var(--c-accent);
   }
 
+  /* AI 대표 이미지(editor/ai-cover.ts, 원장님만) */
+  .adm-aicover {
+    display: grid;
+    gap: 10px;
+    margin-top: 16px;
+    padding: 12px;
+    border: 1px dashed var(--c-line);
+    min-width: 0;
+  }
+
+  .adm-aicover__title {
+    font-weight: 500;
+  }
+
+  .adm-aicover__preview {
+    display: grid;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .adm-aicover__img {
+    display: block;
+    width: 100%;
+    max-width: 480px;
+    height: auto;
+    aspect-ratio: 3 / 2;
+    object-fit: cover;
+    background: var(--c-line-soft);
+    image-rendering: auto;
+  }
+
+  .adm-aicover__status:empty,
+  .adm-aicover [hidden] {
+    display: none;
+  }
+
   .adm-photos__progress {
     margin-top: 8px;
   }

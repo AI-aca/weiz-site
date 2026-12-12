@@ -1,0 +1,251 @@
+/**
+ * ai-image 흐름 시험: 권한(원장님만) · 동작 방식(off/fake/live, 'real' 은 off) · 상한(하루 ai_limits image_* · 글 1건당 3번) ·
+ * 품질 거절(사람 · 글자 · 로고 · 네이비 가장자리 · 비율) · 기록 보안(그림 base64 가 기록 · 서버 기록에 없음, 19,000바이트 안, mode fake/live).
+ * 로그인 · DB · 기록 함수 · 제미나이는 모두 가짜(deps). 네트워크 · 키 없음. 실행: node --test supabase/functions/ai-image/*.test.mjs
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { CHECK_MODEL, MAX_PER_POST, MODEL, PROMPT_VERSION, PURPOSE, RUN_TEMPLATE } from './config.ts';
+import { FAKE_IMAGE_PNG } from './fake.ts';
+import { beginFailure, bodyTooLargeResult, handle, LOG_MAX_BYTES, logBytes, OWNER_ONLY_MESSAGE, POST_LIMIT_MESSAGE } from './handler.ts';
+
+const OWNER = 'u-owner';
+const ADMINS = { [OWNER]: { role: 'owner', center_id: null }, 'u-songdo': { role: 'manager', center_id: 'songdo' }, 'u-viewer': { role: 'viewer', center_id: 'songdo' } };
+const CENTERS = { songdo: '송도센터', cheongna: '청라센터' };
+const POSTS = { 7: { center_id: 'songdo' }, 8: { center_id: 'cheongna' }, 9: { center_id: null } };
+const NOW = Date.UTC(2026, 11, 12, 3, 0);
+
+function world(over = {}) {
+  const w = { begins: [], finishes: [], fetches: [], logs: [], runs: { 7: 0, 8: 0, 9: 0, ...(over.runs ?? {}) }, beginReply: { data: { run_id: 61, tries_left: null }, error: null }, finishReply: { error: null }, ...over };
+  w.deps = {
+    env: over.env ?? { AI_IMAGE_MODE: 'fake' },
+    userId: async (h) => ({ 'Bearer t-owner': OWNER, 'Bearer t-songdo': 'u-songdo', 'Bearer t-viewer': 'u-viewer' })[h] ?? null,
+    admin: async (id) => ADMINS[id] ?? null,
+    centerName: async (c) => CENTERS[c] ?? null,
+    post: async (p) => POSTS[p] ?? null,
+    postImageRuns: async (p) => {
+      if (over.countFails) throw new Error('db');
+      return w.runs[p] ?? 0;
+    },
+    begin: async (args) => {
+      w.begins.push(args);
+      if (!w.beginReply.error && args.p_post_id !== null) w.runs[args.p_post_id] = (w.runs[args.p_post_id] ?? 0) + 1;
+      return w.beginReply;
+    },
+    finish: async (args) => {
+      w.finishes.push(args);
+      return w.finishReply;
+    },
+    fetch: async (url, init) => {
+      w.fetches.push({ url, init });
+      return w.live(url, init);
+    },
+    now: () => NOW,
+    sleep: async () => {},
+    log: (code) => w.logs.push(code),
+  };
+  return w;
+}
+
+const run = (w, body = { center_id: 'songdo', post_id: 7, template: 'class_open', theme_hint: '[가짜] 겨울 수학 반' }, auth = 'Bearer t-owner') => handle('POST', auth, async () => body, w.deps);
+
+test('권한: 비로그인 401 · 운영실 owner_only · 관리자 아님 거절 — 기록 · AI 호출 0', async () => {
+  const w = world();
+  assert.equal((await run(w, undefined, '')).status, 401);
+  assert.equal((await run(w, undefined, 'Bearer nobody')).body.code, 'bad_token');
+  const m = await run(w, undefined, 'Bearer t-songdo');
+  assert.equal(m.body.ok, false);
+  assert.equal(m.body.code, 'owner_only');
+  assert.equal(m.body.message, OWNER_ONLY_MESSAGE);
+  assert.equal((await run(w, undefined, 'Bearer t-viewer')).body.code, 'not_admin');
+  assert.equal((await handle('GET', 'Bearer t-owner', async () => ({}), w.deps)).status, 405);
+  assert.equal(w.begins.length + w.finishes.length + w.fetches.length, 0);
+});
+
+test('동작 방식: 값 없음 · 오타 · real → off(mode_off), live + 키 없음 → no_key, 모두 기록 0', async () => {
+  for (const env of [{}, { AI_IMAGE_MODE: 'fakee' }, { AI_IMAGE_MODE: 'real' }, { AI_IMAGE_MODE: 'REAL' }]) {
+    const w = world({ env });
+    const r = await run(w);
+    assert.equal(r.body.reason, 'off', JSON.stringify(env));
+    assert.equal(r.body.code, 'mode_off');
+    assert.equal(w.begins.length, 0);
+  }
+  const w = world({ env: { AI_IMAGE_MODE: 'live', GEMINI_API_KEY: ' ' } });
+  assert.equal((await run(w)).body.code, 'no_key');
+  assert.equal(w.begins.length, 0);
+});
+
+test('fake 통과: 그림 base64 + mime 반환 · 기록 시작 인자(purpose image · 모델 · mode fake) · 마침 passed · 그림은 기록에 없음', async () => {
+  const w = world();
+  const r = await run(w);
+  assert.equal(r.body.ok, true, JSON.stringify(r.body));
+  assert.equal(r.body.mode, 'fake');
+  assert.equal(r.body.image.mime, 'image/png');
+  assert.equal(r.body.image.data, FAKE_IMAGE_PNG);
+  assert.deepEqual([r.body.image.width, r.body.image.height], [48, 32]);
+  assert.equal(r.body.tries_left, MAX_PER_POST - 1);
+  assert.equal(r.body.theme, 'math');
+  assert.equal(r.body.checks.passed, true);
+  const b = w.begins[0];
+  assert.equal(b.p_purpose, PURPOSE);
+  assert.equal(b.p_purpose, 'image');
+  assert.equal(b.p_model, MODEL);
+  assert.equal(b.p_template, RUN_TEMPLATE);
+  assert.equal(b.p_prompt_version, PROMPT_VERSION);
+  assert.equal(b.p_mode, 'fake');
+  assert.equal(b.p_post_id, 7);
+  assert.equal(b.p_input_masked.theme, 'math');
+  assert.equal(b.p_input_masked.check_model, CHECK_MODEL);
+  assert.ok(!JSON.stringify(b).includes('겨울'), '힌트 글자가 기록에 남음');
+  const f = w.finishes[0];
+  assert.equal(f.p_outcome, 'passed');
+  assert.equal(f.p_run_id, 61);
+  assert.deepEqual(f.p_output_masked, { mime: 'image/png', width: 48, height: 32, bytes: 202 });
+  for (const v of [...w.begins, ...w.finishes, w.logs]) {
+    const s = JSON.stringify(v);
+    assert.ok(!s.includes(FAKE_IMAGE_PNG.slice(0, 40)), '그림 base64 가 기록에 들어감');
+    assert.ok(logBytes(v) <= LOG_MAX_BYTES, `기록 크기 ${logBytes(v)}`);
+  }
+  assert.equal(w.fetches.length, 0, 'fake 는 deps.fetch 를 부르지 않는다');
+});
+
+test('상한: 글 1건당 3번 — 세 번째에 tries_left 0, 네 번째는 limit_post(기록 시작 · AI 호출 없음)', async () => {
+  const w = world();
+  const lefts = [];
+  for (let i = 0; i < 3; i++) lefts.push((await run(w)).body.tries_left);
+  assert.deepEqual(lefts, [2, 1, 0]);
+  const r = await run(w);
+  assert.equal(r.body.reason, 'limit_ours');
+  assert.equal(r.body.code, 'limit_post');
+  assert.equal(r.body.message, POST_LIMIT_MESSAGE);
+  assert.equal(r.body.tries_left, 0);
+  assert.equal(w.begins.length, 3);
+  // 불합격도 한 번으로 센다
+  const w2 = world({ runs: { 7: 2 } });
+  const rj = await run(w2, { center_id: 'songdo', post_id: 7, theme_hint: '[가짜:글자]' });
+  assert.equal(rj.body.reason, 'rejected');
+  assert.equal(rj.body.tries_left, 0);
+  assert.equal((await run(w2)).body.code, 'limit_post');
+});
+
+test('상한: 저장 전 글(post_id null)은 tries_left null · 글 세기 안 함, 세기 실패는 db_read', async () => {
+  const w = world({ countFails: true });
+  const r = await run(w, { center_id: 'songdo', post_id: null });
+  assert.equal(r.body.ok, true);
+  assert.equal(r.body.tries_left, null);
+  const r2 = await run(w);
+  assert.equal(r2.body.code, 'db_read');
+  assert.equal(w.begins.length, 1);
+});
+
+test('상한: 하루 상한(ai_run_begin 오류) → reason 매핑 · DB 글 새지 않음', async () => {
+  const cases = [
+    [{ message: 'ai_off' }, 'off', 'ai_off'],
+    [{ message: 'ai_limit_user' }, 'limit_ours', 'ai_limit_user'],
+    [{ message: 'ai_limit_center' }, 'limit_ours', 'ai_limit_center'],
+    [{ message: 'ai_limit_total' }, 'limit_ours', 'ai_limit_total'],
+    [{ message: 'ai_bad_purpose', code: '22023' }, 'error', 'ai_bad_purpose'],
+    [{ code: '23514', message: 'new row violates check constraint "ai_runs_mode_chk" DETAIL 비밀' }, 'input', 'db_23514'],
+  ];
+  for (const [err, reason, code] of cases) {
+    assert.deepEqual(beginFailure(err), { reason, code });
+    const w = world({ beginReply: { data: null, error: err } });
+    const r = await run(w);
+    assert.equal(r.body.reason, reason);
+    assert.equal(r.body.code, code);
+    assert.ok(!JSON.stringify(r.body).includes('비밀'));
+    assert.equal(w.finishes.length, 0);
+  }
+});
+
+test('품질 거절: [가짜:사람] · [가짜:글자] · [가짜:로고] · [가짜:색틀림] → rejected + outcome rejected + 그림 미반환', async () => {
+  for (const [mark, flag] of [
+    ['사람', 'person'],
+    ['글자', 'text'],
+    ['로고', 'logo'],
+    ['색틀림', 'edge'],
+  ]) {
+    const w = world();
+    const r = await run(w, { center_id: 'songdo', post_id: 7, theme_hint: `[가짜:${mark}] 글` });
+    assert.equal(r.body.ok, false);
+    assert.equal(r.body.reason, 'rejected');
+    assert.equal(r.body.code, 'quality_failed');
+    assert.deepEqual(r.body.flags, [flag]);
+    assert.equal('image' in r.body, false, '불합격인데 그림을 돌려줌');
+    assert.ok(!JSON.stringify(r.body).includes('iVBOR'));
+    assert.equal(w.finishes[0].p_outcome, 'rejected');
+    assert.equal(w.finishes[0].p_checks.passed, false);
+    assert.deepEqual(w.finishes[0].p_checks.flags, [flag]);
+    assert.ok(!JSON.stringify(w.finishes).includes('iVBOR'));
+  }
+});
+
+test('품질 거절: 3:2 가 아닌 그림 · 형식이 다른 그림은 검사 모델을 부르지 않고 shape 로 거절', async () => {
+  const square = Buffer.from(FAKE_IMAGE_PNG, 'base64');
+  square.writeUInt32BE(32, 16); // 32×32
+  const png = (data, mime = 'image/png') => ({ status: 200, text: async () => JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: mime, data } }] }, finishReason: 'STOP' }] }) });
+  for (const [reply, code] of [
+    [png(square.toString('base64')), 'bad_ratio'],
+    [png(FAKE_IMAGE_PNG, 'image/jpeg'), 'mime_mismatch'],
+    [png(FAKE_IMAGE_PNG, 'image/gif'), 'bad_mime'],
+  ]) {
+    const w = world({ env: { AI_IMAGE_MODE: 'live', GEMINI_API_KEY: 'k-test' } });
+    w.live = () => reply;
+    const r = await run(w);
+    assert.equal(r.body.reason, 'rejected', code);
+    assert.deepEqual(r.body.flags, ['shape']);
+    assert.equal(w.finishes[0].p_checks.shape, code);
+    assert.equal(w.fetches.length, 1, '검사 모델을 부름');
+  }
+});
+
+test('실패: [가짜:한도] limit_google · [가짜:고장] error(같은 모델로만 다시 시도) → outcome failed, 그림 없음', async () => {
+  for (const [mark, reason] of [
+    ['한도', 'limit_google'],
+    ['고장', 'error'],
+  ]) {
+    const w = world();
+    const r = await run(w, { center_id: 'songdo', post_id: 7, theme_hint: `[가짜:${mark}]` });
+    assert.equal(r.body.reason, reason);
+    assert.equal(r.body.run_id, 61);
+    assert.equal(r.body.tries_left, 2);
+    assert.equal(w.finishes[0].p_outcome, 'failed');
+    assert.equal(w.finishes[0].p_output_masked, null);
+  }
+});
+
+test('live: 그림 모델 · 검사 모델 주소, 키는 머리글에만, 검사 실패(모양 틀림)면 그림 미반환', async () => {
+  const w = world({ env: { AI_IMAGE_MODE: 'live', GEMINI_API_KEY: 'k-secret-123' } });
+  const ok = (parts) => ({ status: 200, text: async () => JSON.stringify({ candidates: [{ content: { parts }, finishReason: 'STOP' }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } }) });
+  w.live = (url) => (url.includes(MODEL) ? ok([{ inlineData: { mimeType: 'image/png', data: FAKE_IMAGE_PNG } }]) : ok([{ text: '{"has_person":"no"}' }]));
+  const r = await run(w);
+  assert.equal(r.body.ok, false);
+  assert.equal(r.body.code, 'check_bad_shape');
+  assert.equal('image' in r.body, false);
+  assert.match(w.fetches[0].url, /models\/gemini-nano-banana-3:generateContent$/);
+  assert.match(w.fetches[1].url, /models\/gemini-4-neon:generateContent$/);
+  assert.equal(w.fetches[0].init.headers['x-goog-api-key'], 'k-secret-123');
+  const gen = JSON.parse(w.fetches[0].init.body);
+  assert.deepEqual(gen.generationConfig.imageConfig, { aspectRatio: '3:2', imageSize: '1K' });
+  assert.ok(!w.fetches[0].init.body.includes('겨울'), '제목 글자가 그림 지시에 들어감');
+  assert.equal(w.finishes[0].p_tokens_prompt, 20);
+  for (const v of [r.body, ...w.begins, ...w.finishes, w.logs]) assert.ok(!JSON.stringify(v).includes('k-secret-123'));
+});
+
+test('센터 · 글 확인: 없는 센터 · 없는 글 · 센터 다름 · 요청 모양 오류 · 큰 본문', async () => {
+  const w = world();
+  assert.equal((await run(w, { center_id: 'nowhere' })).body.code, 'unknown_center');
+  assert.equal((await run(w, { center_id: 'songdo', post_id: 99 })).body.code, 'unknown_post');
+  assert.equal((await run(w, { center_id: 'songdo', post_id: 8 })).body.code, 'post_mismatch');
+  assert.equal((await run(w, { center_id: null, post_id: 9 })).body.ok, true, '통합 글');
+  assert.equal((await run(w, [])).body.code, 'bad_body');
+  assert.equal((await run(w, { center_id: 'songdo', theme_hint: 'ㄱ'.repeat(201) })).body.code, 'bad_hint');
+  assert.equal(bodyTooLargeResult().body.code, 'body_too_large');
+});
+
+test('기록 마침 실패는 응답을 바꾸지 않고 코드만 남김', async () => {
+  const w = world({ finishReply: { error: { code: '42501', message: 'ai_run_not_open' } } });
+  const r = await run(w);
+  assert.equal(r.body.ok, true);
+  assert.ok(w.logs.includes('finish_ai_run_not_open'));
+});

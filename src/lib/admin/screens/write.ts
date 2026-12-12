@@ -107,6 +107,8 @@ import { BODY_HELP, bodyField } from '../editor/body-field';
 import { autoStore, cleanupMedia, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
 import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager, type Photos } from '../editor/photos';
+import { aiCoverPanel } from '../editor/ai-cover';
+import { buildImageRequest } from '../ai-image';
 import { previewPane, redrawPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
 import { AI_INPUT_LIMITS } from '../../ai-guard';
@@ -1110,6 +1112,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   let classes: ClassPanel | null = null;
   let facts: StoryFields | null = null;
   let photos: Photos | null = null;
+  /** AI 대표 이미지(W-J, 원장님만 — 사진 칸 안) */
+  let aiCover: { busy: () => boolean } | null = null;
+  const photoBusy = () => Boolean(photos?.busy() || aiCover?.busy());
 
   function statusLine(): HTMLElement {
     const t = state.template ? TEMPLATES[state.template] : null;
@@ -1632,6 +1637,24 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       const help = templatePhotoHelp(state.template);
       if (help) photos.el.querySelector('legend')?.after(h('p', { class: 'adm-help', 'data-photo-help': '' }, help));
     }
+    // AI 대표 이미지(W-J): 원장님에게만 사진 칸 안에 붙인다(운영실에게는 단추 자체가 없다). 대표로 쓸 때만 올린다.
+    aiCover = null;
+    if (photos && isOwner) {
+      const panel = aiCoverPanel({
+        supabase: ctx.supabase,
+        request: () => buildImageRequest({ center_id: state.center_id, post_id: row?.id ?? null, template: state.template, category: state.category, title: state.title }),
+        centerId: () => state.center_id,
+        cover: () => state.cover,
+        setCover: (url) => {
+          state.cover = url;
+          photos?.redraw();
+          changed();
+        },
+        onFresh: (url) => fresh.add(url),
+      });
+      aiCover = panel;
+      photos.el.append(panel.el);
+    }
     const hasPhotos = state.images.length > 0 || Boolean(state.cover);
     if (classMore) {
       form.append(moreFold('class_open', '본문 · 사진', Boolean(state.body.trim()) || hasPhotos, [bodyBox.el, photos?.el ?? null]));
@@ -1670,7 +1693,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const leave = (to: StepKey) => {
       state.images = photos?.images() ?? state.images;
       if (classes) state.templateData = { ...classes.data() };
-      if (photos?.busy()) return fail('사진을 올리는 중입니다. 다 올라간 뒤 다시 누르세요.');
+      if (photoBusy()) return fail('사진을 올리는 중입니다. 다 올라간 뒤 다시 누르세요.');
       if (to === 'preview' || to === 'make') {
         const p = problems(false, false, true, to === 'make');
         if (p) return showProblem(p);
@@ -1881,6 +1904,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     classes = null;
     facts = null;
     photos = null;
+    aiCover = null;
     nl = newsletterPanel({
       initial: state.templateData,
       rowMonth: row && typeof row.newsletter_month === 'string' ? row.newsletter_month : null,
@@ -2655,7 +2679,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (isNl()) await checkExisting();
     const p = problems(false, true);
     if (p) return showProblem(p);
-    if (photos?.busy()) return fail('사진을 올리는 중입니다. 다 올라간 뒤 다시 누르세요.');
+    if (photoBusy()) return fail('사진을 올리는 중입니다. 다 올라간 뒤 다시 누르세요.');
     setBusy(true);
     const saved = await save('draft');
     if (!saved) return;
