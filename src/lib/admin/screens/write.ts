@@ -2871,6 +2871,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
 
   draw();
+  // 자료로 만들기에서 넘어온 글: 바로 이 기기에 보관한다(새로 고침해도 칸 · 문장은 남는다. 자료 원문은 넣지 않는다 — collect)
+  if (handoff) storeNow();
   if (row && statusOf(row) === 'pending' && !isOwner) {
     // 운영실이 확인 대기 글을 열었다: 상태 안내만(고칠 수 없음 — 요청 취소하고 고치기)
     root.querySelector('[data-write-step]')?.prepend(h('p', { class: 'adm-lock-note', role: 'note' }, RULE_TEXT.pendingLocked));

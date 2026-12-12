@@ -8,14 +8,9 @@
  *   - 원장님 확인 화면에 남길 자료 기록(post_sources.input.extract — 가린 원문 + 칸마다 "자료의 어디서")
  * 서버 함수 폴더를 import 하지 않는다(영역 밖) — 필요한 문구는 여기에 같은 뜻으로 둔다.
  */
-import {
-  TEMPLATES,
-  templateReady,
-  type ClassRow,
-  type TemplateCode,
-} from "../post-template.ts";
-import type { EventForm } from "./post-event-input.ts";
-import { scopeAllowed } from "../posts.ts";
+import { TEMPLATES, templateReady, type ClassRow, type TemplateCode } from '../post-template.ts';
+import type { EventForm } from './post-event-input.ts';
+import { scopeAllowed } from '../posts.ts';
 
 // ── 파일 ─────────────────────────────────────────────
 
@@ -26,204 +21,166 @@ export const MF_LIMITS = {
   docx: 12_000,
 } as const;
 
-export type SourceKind = "memo" | "docx" | "pdf" | "image";
+export type SourceKind = 'memo' | 'docx' | 'pdf' | 'image';
 
-export type FilePick =
-  | { kind: "docx" | "pdf" | "image"; mime: string }
-  | { kind: "bad"; code: "hwp" | "type" | "size" | "empty" };
+export type FilePick = { kind: 'docx' | 'pdf' | 'image'; mime: string } | { kind: 'bad'; code: 'hwp' | 'type' | 'size' | 'empty' };
 
-const EXT = (name: string) =>
-  /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? "";
+const EXT = (name: string) => /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? '';
 const IMAGE_MIME: Readonly<Record<string, string>> = {
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  png: "image/png",
-  webp: "image/webp",
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
 };
 
 /** 고른 파일을 나눈다(이름의 확장자 · 형식 · 크기). 한글 파일은 따로 안내한다 */
-export function pickFile(f: {
-  name: string;
-  type: string;
-  size: number;
-}): FilePick {
+export function pickFile(f: { name: string; type: string; size: number }): FilePick {
   const ext = EXT(f.name);
-  if (ext === "hwp" || ext === "hwpx" || /hwp/i.test(f.type))
-    return { kind: "bad", code: "hwp" };
+  if (ext === 'hwp' || ext === 'hwpx' || /hwp/i.test(f.type)) return { kind: 'bad', code: 'hwp' };
   let pick: FilePick;
-  if (
-    ext === "docx" ||
-    f.type ===
-      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-  )
-    pick = { kind: "docx", mime: "docx" };
-  else if (ext === "pdf" || f.type === "application/pdf")
-    pick = { kind: "pdf", mime: "application/pdf" };
-  else if (IMAGE_MIME[ext] || /^image\/(jpeg|png|webp)$/.test(f.type))
-    pick = { kind: "image", mime: IMAGE_MIME[ext] ?? f.type };
-  else return { kind: "bad", code: "type" };
-  if (f.size <= 0) return { kind: "bad", code: "empty" };
-  if (f.size > MF_LIMITS.fileBytes) return { kind: "bad", code: "size" };
+  if (ext === 'docx' || f.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') pick = { kind: 'docx', mime: 'docx' };
+  else if (ext === 'pdf' || f.type === 'application/pdf') pick = { kind: 'pdf', mime: 'application/pdf' };
+  else if (IMAGE_MIME[ext] || /^image\/(jpeg|png|webp)$/.test(f.type)) pick = { kind: 'image', mime: IMAGE_MIME[ext] ?? f.type };
+  else return { kind: 'bad', code: 'type' };
+  if (f.size <= 0) return { kind: 'bad', code: 'empty' };
+  if (f.size > MF_LIMITS.fileBytes) return { kind: 'bad', code: 'size' };
   return pick;
 }
 
 // ── 화면 문구(계획서 1-7 "안내 문구") ─────────────────────
 
 export const MF_TEXT = {
-  title: "자료로 만들기",
-  intro:
-    "메모 · 워드 · PDF · 사진을 넣으면 AI 가 글 종류를 고르고 칸을 채웁니다. 자료에 있는 값만 넣고, 짐작한 값은 노란 칸으로 보입니다.",
-  steps: ["자료 넣기", "무엇을 만들까", "확인", "미리보기", "확인 요청"],
-  file: "파일 고르기",
-  fileHelp: "워드(.docx) · PDF · 사진(JPG · PNG · WEBP), 10MB까지.",
-  photo: "사진/캡처",
-  memo: "메모 붙여넣기",
-  memoHelp:
-    "핵심 정보를 적거나 붙여 넣으세요. 대충 써도 됩니다. 학생 이름 · 전화번호는 적지 마세요.",
-  hwp: "한글(.hwp) 파일은 [파일] → [PDF로 저장]한 뒤 올려 주세요.",
-  badType:
-    "워드(.docx) · PDF · 사진(JPG · PNG · WEBP) 파일만 올릴 수 있습니다.",
-  tooBig: "파일은 10MB까지입니다. 파일 크기를 줄여 다시 올려 주세요.",
-  empty: "파일이 비어 있습니다.",
-  privacy: "학생 이름 · 전화번호가 든 자료는 올리지 마세요",
-  docxNote:
-    "워드 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.",
-  fileNote: "PDF · 사진은 읽는 데만 쓰고 보관하지 않습니다.",
-  photoNote: "사진은 긴 변 1600px 로 줄여 보냅니다.",
-  chosen: "고른 자료",
-  drop: "자료 빼기",
-  read: "자료 읽기",
-  reading: "자료를 읽는 중입니다(최대 2분)",
-  noInput: "파일을 고르거나 메모를 붙여 넣어 주세요.",
-  memoAndFile:
-    "파일을 골랐으면 그 파일을 읽습니다. 메모만 보내려면 [자료 빼기]를 누르세요.",
-  askTitle: "사람 이름인지 알려 주세요",
-  askHelp:
-    "자료에 사람 이름일 수 있는 낱말이 있습니다. 이름이면 가리고 보냅니다. 다 답한 뒤 [자료 읽기]를 다시 누르세요.",
-  kindTitle: "무엇을 만들까요?",
+  title: '자료로 만들기',
+  intro: '메모 · 워드 · PDF · 사진을 넣으면 AI 가 글 종류를 고르고 칸을 채웁니다. 자료에 있는 값만 넣고, 짐작한 값은 노란 칸으로 보입니다.',
+  steps: ['자료 넣기', '무엇을 만들까', '확인', '미리보기', '확인 요청'],
+  file: '파일 고르기',
+  fileHelp: '워드(.docx) · PDF · 사진(JPG · PNG · WEBP), 10MB까지.',
+  photo: '사진/캡처',
+  memo: '메모 붙여넣기',
+  memoHelp: '핵심 정보를 적거나 붙여 넣으세요. 대충 써도 됩니다. 학생 이름 · 전화번호는 적지 마세요.',
+  hwp: '한글(.hwp) 파일은 [파일] → [PDF로 저장]한 뒤 올려 주세요.',
+  badType: '워드(.docx) · PDF · 사진(JPG · PNG · WEBP) 파일만 올릴 수 있습니다.',
+  tooBig: '파일은 10MB까지입니다. 파일 크기를 줄여 다시 올려 주세요.',
+  empty: '파일이 비어 있습니다.',
+  privacy: '학생 이름 · 전화번호가 든 자료는 올리지 마세요',
+  docxNote: '워드 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
+  fileNote: 'PDF · 사진은 읽는 데만 쓰고 보관하지 않습니다.',
+  photoNote: '사진은 긴 변 1600px 로 줄여 보냅니다.',
+  chosen: '고른 자료',
+  drop: '자료 빼기',
+  read: '자료 읽기',
+  reading: '자료를 읽는 중입니다(최대 2분)',
+  noInput: '파일을 고르거나 메모를 붙여 넣어 주세요.',
+  memoAndFile: '파일을 골랐으면 그 파일을 읽습니다. 메모만 보내려면 [자료 빼기]를 누르세요.',
+  askTitle: '사람 이름인지 알려 주세요',
+  askHelp: '자료에 사람 이름일 수 있는 낱말이 있습니다. 이름이면 가리고 보냅니다. 다 답한 뒤 [자료 읽기]를 다시 누르세요.',
+  kindTitle: '무엇을 만들까요?',
   kindSuggest: (label: string) => `AI 제안: ${label}`,
-  kindKeep: "이대로",
-  kindOther: "다른 종류",
+  kindKeep: '이대로',
+  kindOther: '다른 종류',
   kindChosen: (label: string) => `${label}(으)로 만듭니다.`,
-  newsletter:
-    "소식지는 [직접 쓰기]의 소식지 틀에서 일정 메모로 채웁니다. 이 자료는 일반 공지로 만듭니다.",
-  checkTitle: "확인",
-  checkHelp:
-    "노란 칸은 짐작했거나 파일에서 읽은 값입니다. 맞으면 [맞음], 아니면 [비우고 직접 넣기]를 누르세요.",
-  ok: "맞음",
-  clear: "비우고 직접 넣기",
-  cleared: "비웠습니다. 다음 걸음에서 직접 넣어 주세요.",
-  confirmed: "확인함",
-  where: "자료의 어디서",
+  newsletter: '소식지는 [직접 쓰기]의 소식지 틀에서 일정 메모로 채웁니다. 이 자료는 일반 공지로 만듭니다.',
+  checkTitle: '확인',
+  checkHelp: '노란 칸은 짐작했거나 파일에서 읽은 값입니다. 맞으면 [맞음], 아니면 [비우고 직접 넣기]를 누르세요.',
+  ok: '맞음',
+  clear: '비우고 직접 넣기',
+  cleared: '비웠습니다. 다음 걸음에서 직접 넣어 주세요.',
+  confirmed: '확인함',
+  where: '자료의 어디서',
   whereShort: (q: string) => `자료: "${q}"`,
-  fileCheck:
-    "파일에서 읽은 값이라 자료와 맞대 보지 못했습니다. 원본과 같은지 확인하세요.",
-  pending: (n: number) =>
-    `노란 칸 ${n}곳을 아직 확인하지 않았습니다. 맞으면 [맞음]을, 아니면 [비우고 직접 넣기]를 누르세요.`,
+  fileCheck: '파일에서 읽은 값이라 자료와 맞대 보지 못했습니다. 원본과 같은지 확인하세요.',
+  pending: (n: number) => `노란 칸 ${n}곳을 아직 확인하지 않았습니다. 맞으면 [맞음]을, 아니면 [비우고 직접 넣기]를 누르세요.`,
   omittedTitle: (n: number) => `글에 넣지 않은 것 ${n}가지`,
-  omittedNone: "글에 넣지 않은 것: 없음",
+  omittedNone: '글에 넣지 않은 것: 없음',
   blankedTitle: (n: number) => `비워 둔 곳 ${n}곳`,
-  warnTitle: "다른 기관 이름",
-  rejected:
-    "만든 문장이 자동 검사에 걸려 제목 · 요점 · 문단은 넣지 않았습니다. 칸 · 표만 넣었습니다. 다음 걸음에서 문장을 직접 써 주세요.",
-  rejectedHits: "걸린 곳",
-  madeTitle: "만든 글",
-  points: "요점",
-  sections: "소제목 · 문단",
-  tables: "표",
-  dates: "일정",
+  warnTitle: '다른 기관 이름',
+  rejected: '만든 문장이 자동 검사에 걸려 제목 · 요점 · 문단은 넣지 않았습니다. 칸 · 표만 넣었습니다. 다음 걸음에서 문장을 직접 써 주세요.',
+  rejectedHits: '걸린 곳',
+  madeTitle: '만든 글',
+  points: '요점',
+  sections: '소제목 · 문단',
+  tables: '표',
+  dates: '일정',
   classN: (n: number) => `반 ${n}`,
-  event: "설명회 · 간담회 일정",
-  noTitle: "(제목 없음 — 다음 걸음에서 넣어 주세요)",
-  next: "이어서 글 만들기",
-  restart: "처음부터 다시",
-  restartAsk: "읽은 결과를 버리고 자료 넣기부터 다시 할까요?",
-  direct: "직접 쓰기로 바꾸기",
-  directHelp:
-    "[직접 쓰기로 바꾸기]는 만든 제목 · 요점 · 문단 · 표를 본문 칸에 넣고 틀 고르기부터 직접 씁니다(칸 값은 넣지 않습니다).",
-  draftAsk:
-    "이 기기에 쓰던 글(서버에 저장 전)이 있습니다. 자료로 만든 글로 바꾸면 그 글은 이 기기에서 사라집니다. 바꿀까요?",
-  sourceTitle: "자료 원문(가린 뒤)",
-  sourceKeep:
-    "자료 원문은 이 기기에 보관하지 않습니다. 저장할 때 원장님 확인용으로 가린 글자만 함께 저장합니다.",
-  writeLink: "자료로 만들기",
-  writeLinkHelp:
-    "메모 · 워드 · PDF · 사진을 넣으면 글 종류와 칸을 먼저 채워 줍니다.",
-  directLink: "직접 쓰기",
+  event: '설명회 · 간담회 일정',
+  noTitle: '(제목 없음 — 다음 걸음에서 넣어 주세요)',
+  next: '이어서 글 만들기',
+  restart: '처음부터 다시',
+  restartAsk: '읽은 결과를 버리고 자료 넣기부터 다시 할까요?',
+  direct: '직접 쓰기로 바꾸기',
+  directHelp: '[직접 쓰기로 바꾸기]는 만든 제목 · 요점 · 문단 · 표를 본문 칸에 넣고 틀 고르기부터 직접 씁니다(칸 값은 넣지 않습니다).',
+  draftAsk: '이 기기에 쓰던 글(서버에 저장 전)이 있습니다. 자료로 만든 글로 바꾸면 그 글은 이 기기에서 사라집니다. 바꿀까요?',
+  sourceTitle: '자료 원문(가린 뒤)',
+  sourceKeep: '자료 원문은 이 기기에 보관하지 않습니다. 저장할 때 원장님 확인용으로 가린 글자만 함께 저장합니다.',
+  writeLink: '자료로 만들기',
+  writeLinkHelp: '메모 · 워드 · PDF · 사진을 넣으면 글 종류와 칸을 먼저 채워 줍니다.',
+  directLink: '직접 쓰기',
 } as const;
 
 /** 서버 실패 이유 → 운영실 문구(ai-extract errors.ts FAIL_MESSAGE 와 같은 뜻) */
 export const MF_FAIL: Readonly<Record<string, string>> = {
-  off: "지금은 자료 읽기를 쓸 수 없습니다. [직접 쓰기]로 칸에 직접 넣어 주세요.",
-  key: "지금은 자료 읽기를 쓸 수 없습니다. [직접 쓰기]로 칸에 직접 넣어 주세요.",
-  billing:
-    "지금은 자료 읽기를 쓸 수 없습니다. [직접 쓰기]로 칸에 직접 넣어 주세요.",
-  limit_ours:
-    "오늘 자료 읽기 횟수를 다 썼습니다. 내일 다시 하거나 [직접 쓰기]로 넣어 주세요.",
-  limit_google:
-    "요청이 몰려 잠시 쓸 수 없습니다. 잠시 뒤 다시 누르거나 [직접 쓰기]로 넣어 주세요.",
-  timeout: "응답이 늦어 멈췄습니다. 다시 누르거나 [직접 쓰기]로 넣어 주세요.",
-  blocked:
-    "자료에 개인정보로 보이는 내용이 있어 읽지 못했습니다. 학생 이름 · 전화번호를 지운 자료로 다시 올려 주세요.",
-  input: "보낸 자료를 확인해 주세요.",
-  auth: "로그인이 만료되었습니다. 다시 로그인해 주세요.",
-  error: "자료를 읽지 못했습니다. 다시 누르거나 [직접 쓰기]로 넣어 주세요.",
+  off: '지금은 자료 읽기를 쓸 수 없습니다. [직접 쓰기]로 칸에 직접 넣어 주세요.',
+  key: '지금은 자료 읽기를 쓸 수 없습니다. [직접 쓰기]로 칸에 직접 넣어 주세요.',
+  billing: '지금은 자료 읽기를 쓸 수 없습니다. [직접 쓰기]로 칸에 직접 넣어 주세요.',
+  limit_ours: '오늘 자료 읽기 횟수를 다 썼습니다. 내일 다시 하거나 [직접 쓰기]로 넣어 주세요.',
+  limit_google: '요청이 몰려 잠시 쓸 수 없습니다. 잠시 뒤 다시 누르거나 [직접 쓰기]로 넣어 주세요.',
+  timeout: '응답이 늦어 멈췄습니다. 다시 누르거나 [직접 쓰기]로 넣어 주세요.',
+  blocked: '자료에 개인정보로 보이는 내용이 있어 읽지 못했습니다. 학생 이름 · 전화번호를 지운 자료로 다시 올려 주세요.',
+  input: '보낸 자료를 확인해 주세요.',
+  auth: '로그인이 만료되었습니다. 다시 로그인해 주세요.',
+  error: '자료를 읽지 못했습니다. 다시 누르거나 [직접 쓰기]로 넣어 주세요.',
 };
 
 /** 빈칸 이유(ai-extract verify.ts PROBLEM_TEXT 와 같은 뜻) */
 export const MF_PROBLEM: Readonly<Record<string, string>> = {
-  no_quote: "자료의 어느 글자에서 읽었는지가 없어 비워 두었습니다.",
-  not_in_source: "자료에 없는 글자라 비워 두었습니다.",
-  unreadable: "자료 글자에서 이 값을 다시 읽지 못해 비워 두었습니다.",
-  ambiguous: "자료 글자에 값이 둘 이상 있어 비워 두었습니다.",
-  mismatch: "자료 글자에서 다시 읽은 값과 달라 비워 두었습니다.",
-  other_subject: "우리 센터 과목(수학 · 과학)이 아니어서 비워 두었습니다.",
-  privacy: "개인정보로 보이는 내용이라 비워 두었습니다.",
-  too_long: "너무 길어 비워 두었습니다.",
-  hidden: "보이지 않는 글자가 들어 있어 비워 두었습니다.",
-  banned: "쓰지 않는 문구가 들어 있어 비워 두었습니다.",
-  hq_result: "본사 · 전국 실적으로 보이는 내용이라 비워 두었습니다.",
-  format: "서식 · 주소 · 이모지 같은 글자가 들어 있어 비워 두었습니다.",
-  principle:
-    "자료에 없는 숫자 · 날짜 · 학년 · 학교 같은 글자가 들어 있어 비워 두었습니다.",
+  no_quote: '자료의 어느 글자에서 읽었는지가 없어 비워 두었습니다.',
+  not_in_source: '자료에 없는 글자라 비워 두었습니다.',
+  unreadable: '자료 글자에서 이 값을 다시 읽지 못해 비워 두었습니다.',
+  ambiguous: '자료 글자에 값이 둘 이상 있어 비워 두었습니다.',
+  mismatch: '자료 글자에서 다시 읽은 값과 달라 비워 두었습니다.',
+  other_subject: '우리 센터 과목(수학 · 과학)이 아니어서 비워 두었습니다.',
+  privacy: '개인정보로 보이는 내용이라 비워 두었습니다.',
+  too_long: '너무 길어 비워 두었습니다.',
+  hidden: '보이지 않는 글자가 들어 있어 비워 두었습니다.',
+  banned: '쓰지 않는 문구가 들어 있어 비워 두었습니다.',
+  hq_result: '본사 · 전국 실적으로 보이는 내용이라 비워 두었습니다.',
+  format: '서식 · 주소 · 이모지 같은 글자가 들어 있어 비워 두었습니다.',
+  principle: '자료에 없는 숫자 · 날짜 · 학년 · 학교 같은 글자가 들어 있어 비워 두었습니다.',
 };
-export const problemText = (p: string): string =>
-  MF_PROBLEM[p] ?? "확인이 필요해 비워 두었습니다.";
+export const problemText = (p: string): string => MF_PROBLEM[p] ?? '확인이 필요해 비워 두었습니다.';
 
 /** 짐작 표시(서버 GuessKind) → 짧은 말 · 긴 설명("메모" 대신 "자료") */
-export const MF_GUESS: Readonly<
-  Record<string, { short: string; long: string }>
-> = {
+export const MF_GUESS: Readonly<Record<string, { short: string; long: string }>> = {
   year: {
-    short: "연도 짐작",
-    long: "자료에 연도가 없어 오늘 뒤 가장 가까운 날로 읽었습니다.",
+    short: '연도 짐작',
+    long: '자료에 연도가 없어 오늘 뒤 가장 가까운 날로 읽었습니다.',
   },
   pm: {
-    short: "오후로 읽음",
-    long: "자료에 오전 · 오후가 없어 오후로 읽었습니다.",
+    short: '오후로 읽음',
+    long: '자료에 오전 · 오후가 없어 오후로 읽었습니다.',
   },
   am: {
-    short: "오전으로 읽음",
-    long: "오후로 읽으면 끝 시간이 시작보다 앞서 오전으로 읽었습니다.",
+    short: '오전으로 읽음',
+    long: '오후로 읽으면 끝 시간이 시작보다 앞서 오전으로 읽었습니다.',
   },
-  approx: { short: "어림한 값", long: '"쯤" 처럼 어림해 적은 값입니다.' },
+  approx: { short: '어림한 값', long: '"쯤" 처럼 어림해 적은 값입니다.' },
   shared: {
-    short: "여러 반 공통",
-    long: "여러 반 앞에 한 번 적힌 값이라 이 반에도 넣었습니다.",
+    short: '여러 반 공통',
+    long: '여러 반 앞에 한 번 적힌 값이라 이 반에도 넣었습니다.',
   },
   prep: {
-    short: "예비 학년",
+    short: '예비 학년',
     long: '"예비" 학년입니다. 수업할 때의 학년이 맞는지 확인하세요.',
   },
   weekday: {
-    short: "요일 다름",
-    long: "자료에 적힌 요일과 날짜의 요일이 다릅니다.",
+    short: '요일 다름',
+    long: '자료에 적힌 요일과 날짜의 요일이 다릅니다.',
   },
 };
 
 // ── 응답 읽기 ───────────────────────────────────────────
 
-export type FieldStatus = "ok" | "guess" | "check" | "empty";
+export type FieldStatus = 'ok' | 'guess' | 'check' | 'empty';
 export interface MfField {
   value: string | string[];
   quote: string;
@@ -231,43 +188,27 @@ export interface MfField {
   guess: string[];
   problem: string | null;
 }
-export const CLASS_KEYS = [
-  "name",
-  "subject",
-  "grade",
-  "days",
-  "start_time",
-  "end_time",
-  "start_date",
-] as const;
-export const EVENT_KEYS = [
-  "date",
-  "end_date",
-  "start_time",
-  "end_time",
-  "place",
-  "target",
-  "capacity",
-] as const;
+export const CLASS_KEYS = ['name', 'subject', 'grade', 'days', 'start_time', 'end_time', 'start_date'] as const;
+export const EVENT_KEYS = ['date', 'end_date', 'start_time', 'end_time', 'place', 'target', 'capacity'] as const;
 export type ClassKey = (typeof CLASS_KEYS)[number];
 export type EventKey = (typeof EVENT_KEYS)[number];
 export const CLASS_LABEL: Readonly<Record<ClassKey, string>> = {
-  name: "반 이름",
-  subject: "과목",
-  grade: "학년",
-  days: "요일",
-  start_time: "시작 시각",
-  end_time: "끝 시각",
-  start_date: "개강일",
+  name: '반 이름',
+  subject: '과목',
+  grade: '학년',
+  days: '요일',
+  start_time: '시작 시각',
+  end_time: '끝 시각',
+  start_date: '개강일',
 };
 export const EVENT_LABEL: Readonly<Record<EventKey, string>> = {
-  date: "날짜",
-  end_date: "끝 날짜",
-  start_time: "시작 시각",
-  end_time: "끝 시각",
-  place: "장소",
-  target: "대상",
-  capacity: "정원",
+  date: '날짜',
+  end_date: '끝 날짜',
+  start_time: '시작 시각',
+  end_time: '끝 시각',
+  place: '장소',
+  target: '대상',
+  capacity: '정원',
 };
 
 export interface MfExtracted {
@@ -294,7 +235,7 @@ export interface MfHit {
 
 export type MfResult =
   | {
-      kind: "done";
+      kind: 'done';
       /** 문장까지 검사를 통과했나(false = rejected — 칸 · 표만 쓴다) */
       passed: boolean;
       run_id: number | null;
@@ -303,56 +244,39 @@ export type MfResult =
       blanked: { where: string; problem: string }[];
       hits: MfHit[];
     }
-  | { kind: "confirm"; words: { word: string; index: number; end: number }[] }
-  | { kind: "failed"; reason: string; message: string };
+  | { kind: 'confirm'; words: { word: string; index: number; end: number }[] }
+  | { kind: 'failed'; reason: string; message: string };
 
-const rec = (v: unknown): Record<string, unknown> =>
-  v && typeof v === "object" && !Array.isArray(v)
-    ? (v as Record<string, unknown>)
-    : {};
+const rec = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-const str = (v: unknown): string => (typeof v === "string" ? v : "");
-const strs = (v: unknown): string[] =>
-  arr(v).filter((x): x is string => typeof x === "string");
-const STATUSES: readonly FieldStatus[] = ["ok", "guess", "check", "empty"];
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+const strs = (v: unknown): string[] => arr(v).filter((x): x is string => typeof x === 'string');
+const STATUSES: readonly FieldStatus[] = ['ok', 'guess', 'check', 'empty'];
 
 function field(v: unknown): MfField {
   const o = rec(v);
-  const status = STATUSES.includes(o.status as FieldStatus)
-    ? (o.status as FieldStatus)
-    : "empty";
+  const status = STATUSES.includes(o.status as FieldStatus) ? (o.status as FieldStatus) : 'empty';
   const value = Array.isArray(o.value) ? strs(o.value) : str(o.value);
-  const empty =
-    status === "empty" ||
-    (Array.isArray(value) ? value.length === 0 : value.trim() === "");
+  const empty = status === 'empty' || (Array.isArray(value) ? value.length === 0 : value.trim() === '');
   return {
-    value: empty ? (Array.isArray(value) ? [] : "") : value,
+    value: empty ? (Array.isArray(value) ? [] : '') : value,
     quote: str(o.quote),
-    status: empty ? "empty" : status,
+    status: empty ? 'empty' : status,
     guess: strs(o.guess),
-    problem: typeof o.problem === "string" ? o.problem : null,
+    problem: typeof o.problem === 'string' ? o.problem : null,
   };
 }
-function fieldsOf<K extends string>(
-  v: unknown,
-  keys: readonly K[],
-): Record<K, MfField> {
+function fieldsOf<K extends string>(v: unknown, keys: readonly K[]): Record<K, MfField> {
   const o = rec(v);
-  return Object.fromEntries(keys.map((k) => [k, field(o[k])])) as Record<
-    K,
-    MfField
-  >;
+  return Object.fromEntries(keys.map((k) => [k, field(o[k])])) as Record<K, MfField>;
 }
 
 export function readExtracted(v: unknown): MfExtracted {
   const o = rec(v);
   const f = rec(o.facts);
-  const ev =
-    f.event && typeof f.event === "object"
-      ? fieldsOf(f.event, EVENT_KEYS)
-      : null;
+  const ev = f.event && typeof f.event === 'object' ? fieldsOf(f.event, EVENT_KEYS) : null;
   return {
-    kind_suggest: str(o.kind_suggest) || "free",
+    kind_suggest: str(o.kind_suggest) || 'free',
     title: str(o.title),
     points: arr(o.points)
       .map((p) => ({ text: str(rec(p).text), quotes: strs(rec(p).quotes) }))
@@ -373,10 +297,7 @@ export function readExtracted(v: unknown): MfExtracted {
       .filter((t) => t.head.length > 0),
     facts: {
       classes: arr(f.classes).map((c) => fieldsOf(c, CLASS_KEYS)),
-      event:
-        ev && Object.values(ev).some((x) => x.status !== "empty" || x.problem)
-          ? ev
-          : null,
+      event: ev && Object.values(ev).some((x) => x.status !== 'empty' || x.problem) ? ev : null,
       dates: arr(f.dates).map((d) => ({
         date: field(rec(d).date),
         label: field(rec(d).label),
@@ -387,20 +308,17 @@ export function readExtracted(v: unknown): MfExtracted {
 }
 
 /** 응답 본문 → 결과. status = HTTP 상태(함수 오류일 때) */
-export function readExtractResponse(
-  body: unknown,
-  status: number | null = 200,
-): MfResult {
+export function readExtractResponse(body: unknown, status: number | null = 200): MfResult {
   const o = rec(body);
   const failed = (reason: string, message?: string): MfResult => ({
-    kind: "failed",
+    kind: 'failed',
     reason,
     message: message || MF_FAIL[reason] || MF_FAIL.error,
   });
-  if (status === 401) return failed("auth");
-  if (status === 404) return failed("off");
-  if (o.ok === true || o.reason === "rejected") {
-    if (!o.extracted || typeof o.extracted !== "object") return failed("error");
+  if (status === 401) return failed('auth');
+  if (status === 404) return failed('off');
+  if (o.ok === true || o.reason === 'rejected') {
+    if (!o.extracted || typeof o.extracted !== 'object') return failed('error');
     const hits = arr(o.hits).map((x) => ({
       rule: str(rec(x).rule),
       field: str(rec(x).field),
@@ -409,9 +327,9 @@ export function readExtractResponse(
       why: str(rec(x).why),
     }));
     return {
-      kind: "done",
+      kind: 'done',
       passed: o.ok === true,
-      run_id: typeof o.run_id === "number" ? o.run_id : null,
+      run_id: typeof o.run_id === 'number' ? o.run_id : null,
       extracted: readExtracted(o.extracted),
       warns: arr(o.warns)
         .map((w) => ({ where: str(rec(w).where), match: str(rec(w).match) }))
@@ -423,65 +341,47 @@ export function readExtractResponse(
       hits: o.ok === true ? [] : hits,
     };
   }
-  if (o.reason === "confirm") {
+  if (o.reason === 'confirm') {
     const words = arr(o.suspects)
       .map((s) => {
         const r = rec(s);
-        const index = typeof r.index === "number" ? r.index : -1;
+        const index = typeof r.index === 'number' ? r.index : -1;
         return {
           word: str(r.text),
           index,
-          end: typeof r.end === "number" ? r.end : index + str(r.text).length,
+          end: typeof r.end === 'number' ? r.end : index + str(r.text).length,
         };
       })
       .filter((s) => s.word);
-    return { kind: "confirm", words };
+    return { kind: 'confirm', words };
   }
-  const reason =
-    typeof o.reason === "string" && o.reason in MF_FAIL ? o.reason : "error";
+  const reason = typeof o.reason === 'string' && o.reason in MF_FAIL ? o.reason : 'error';
   // 요청 값 오류는 서버 문구(정해진 문구만 온다)를 그대로
-  return failed(reason, reason === "input" ? str(o.message) : undefined);
+  return failed(reason, reason === 'input' ? str(o.message) : undefined);
 }
 
 // ── 글 종류 ─────────────────────────────────────────────
 
 /** 자료로 만들 수 있는 틀(소식지 · 실적 소식은 빼고, 닫힌 틀은 빼고) */
-export const MF_KINDS: readonly TemplateCode[] = [
-  "class_open",
-  "event_notice",
-  "general_notice",
-  "class_look",
-  "study_note",
-  "admission_story",
-];
+export const MF_KINDS: readonly TemplateCode[] = ['class_open', 'event_notice', 'general_notice', 'class_look', 'study_note', 'admission_story'];
 
 /** 이 범위에서 고를 수 있는 틀(준비된 틀 · 센터 이야기 틀은 센터가 정해졌을 때만 — posts.ts scopeAllowed) */
 export function kindChoices(centerId: string | null): TemplateCode[] {
-  return MF_KINDS.filter(
-    (c) => templateReady(c) && scopeAllowed(TEMPLATES[c].type, centerId),
-  );
+  return MF_KINDS.filter((c) => templateReady(c) && scopeAllowed(TEMPLATES[c].type, centerId));
 }
 
 /** AI 제안 → 틀(소식지 · 자유 글 · 고를 수 없는 틀은 일반 공지) */
-export function kindToTemplate(
-  kind: string,
-  choices: readonly TemplateCode[],
-): { template: TemplateCode; note: string | null } {
-  if (kind === "newsletter")
-    return { template: "general_notice", note: MF_TEXT.newsletter };
-  const t = (choices as readonly string[]).includes(kind)
-    ? (kind as TemplateCode)
-    : "general_notice";
+export function kindToTemplate(kind: string, choices: readonly TemplateCode[]): { template: TemplateCode; note: string | null } {
+  if (kind === 'newsletter') return { template: 'general_notice', note: MF_TEXT.newsletter };
+  const t = (choices as readonly string[]).includes(kind) ? (kind as TemplateCode) : 'general_notice';
   return { template: t, note: null };
 }
 
 export const templateLabel = (t: TemplateCode): string => TEMPLATES[t].label;
 /** 제안 이름(서버 낱말 → 한글 이름. 자유 글은 따로) */
 export function kindLabel(kind: string): string {
-  if (kind === "free") return "자유 글(일반 공지)";
-  return kind in TEMPLATES
-    ? TEMPLATES[kind as TemplateCode].label
-    : "일반 공지";
+  if (kind === 'free') return '자유 글(일반 공지)';
+  return kind in TEMPLATES ? TEMPLATES[kind as TemplateCode].label : '일반 공지';
 }
 
 // ── 노란 칸 ─────────────────────────────────────────────
@@ -489,15 +389,9 @@ export function kindLabel(kind: string): string {
 /** 확인이 필요한 칸의 열쇠(c.0.start_date · ev.date · d.0.date) */
 export function yellowKeys(x: MfExtracted, template: TemplateCode): string[] {
   const out: string[] = [];
-  const need = (f: MfField) => f.status === "guess" || f.status === "check";
-  if (template === "class_open")
-    x.facts.classes.forEach((c, i) =>
-      CLASS_KEYS.forEach((k) => need(c[k]) && out.push(`c.${i}.${k}`)),
-    );
-  if (template === "event_notice" && x.facts.event)
-    EVENT_KEYS.forEach(
-      (k) => x.facts.event && need(x.facts.event[k]) && out.push(`ev.${k}`),
-    );
+  const need = (f: MfField) => f.status === 'guess' || f.status === 'check';
+  if (template === 'class_open') x.facts.classes.forEach((c, i) => CLASS_KEYS.forEach((k) => need(c[k]) && out.push(`c.${i}.${k}`)));
+  if (template === 'event_notice' && x.facts.event) EVENT_KEYS.forEach((k) => x.facts.event && need(x.facts.event[k]) && out.push(`ev.${k}`));
   x.facts.dates.forEach((d, i) => {
     if (need(d.date)) out.push(`d.${i}.date`);
     if (need(d.label)) out.push(`d.${i}.label`);
@@ -507,23 +401,20 @@ export function yellowKeys(x: MfExtracted, template: TemplateCode): string[] {
 
 /** 열쇠 → 칸(없으면 null) */
 export function fieldAt(x: MfExtracted, key: string): MfField | null {
-  const p = key.split(".");
-  if (p[0] === "c")
-    return x.facts.classes[Number(p[1])]?.[p[2] as ClassKey] ?? null;
-  if (p[0] === "ev") return x.facts.event?.[p[1] as EventKey] ?? null;
-  if (p[0] === "d") {
+  const p = key.split('.');
+  if (p[0] === 'c') return x.facts.classes[Number(p[1])]?.[p[2] as ClassKey] ?? null;
+  if (p[0] === 'ev') return x.facts.event?.[p[1] as EventKey] ?? null;
+  if (p[0] === 'd') {
     const d = x.facts.dates[Number(p[1])];
-    return d ? (p[2] === "label" ? d.label : d.date) : null;
+    return d ? (p[2] === 'label' ? d.label : d.date) : null;
   }
   return null;
 }
 export function fieldLabel(key: string): string {
-  const p = key.split(".");
-  if (p[0] === "c")
-    return `${MF_TEXT.classN(Number(p[1]) + 1)} ${CLASS_LABEL[p[2] as ClassKey] ?? p[2]}`;
-  if (p[0] === "ev") return EVENT_LABEL[p[1] as EventKey] ?? p[1];
-  if (p[0] === "d")
-    return `${MF_TEXT.dates} ${Number(p[1]) + 1} ${p[2] === "label" ? "내용" : "날짜"}`;
+  const p = key.split('.');
+  if (p[0] === 'c') return `${MF_TEXT.classN(Number(p[1]) + 1)} ${CLASS_LABEL[p[2] as ClassKey] ?? p[2]}`;
+  if (p[0] === 'ev') return EVENT_LABEL[p[1] as EventKey] ?? p[1];
+  if (p[0] === 'd') return `${MF_TEXT.dates} ${Number(p[1]) + 1} ${p[2] === 'label' ? '내용' : '날짜'}`;
   return key;
 }
 
@@ -532,8 +423,8 @@ export function clearField(x: MfExtracted, key: string): MfExtracted {
   const next: MfExtracted = structuredClone(x);
   const f = fieldAt(next, key);
   if (f) {
-    f.value = Array.isArray(f.value) ? [] : "";
-    f.status = "empty";
+    f.value = Array.isArray(f.value) ? [] : '';
+    f.status = 'empty';
     f.guess = [];
     f.problem = null;
   }
@@ -543,57 +434,39 @@ export function clearField(x: MfExtracted, key: string): MfExtracted {
 /** 서버 blanked 의 where(facts.classes.0.start_date · title · points.1 …) → 사람이 읽는 말 */
 export function whereLabel(where: string): string {
   const m = /^facts\.classes\.(\d+)\.([a-z_]+)$/.exec(where);
-  if (m)
-    return `${MF_TEXT.classN(Number(m[1]) + 1)} ${CLASS_LABEL[m[2] as ClassKey] ?? m[2]}`;
+  if (m) return `${MF_TEXT.classN(Number(m[1]) + 1)} ${CLASS_LABEL[m[2] as ClassKey] ?? m[2]}`;
   const e = /^facts\.event\.([a-z_]+)$/.exec(where);
   if (e) return `일정 ${EVENT_LABEL[e[1] as EventKey] ?? e[1]}`;
   const d = /^facts\.dates\.(\d+)\.(date|label)$/.exec(where);
-  if (d)
-    return `${MF_TEXT.dates} ${Number(d[1]) + 1} ${d[2] === "label" ? "내용" : "날짜"}`;
+  if (d) return `${MF_TEXT.dates} ${Number(d[1]) + 1} ${d[2] === 'label' ? '내용' : '날짜'}`;
   const t = /^tables\.(\d+)/.exec(where);
   if (t) return `표 ${Number(t[1]) + 1}`;
   const s = /^(points|sections)\.(\d+)/.exec(where);
-  if (s) return `${s[1] === "points" ? "요점" : "소제목"} ${Number(s[2]) + 1}`;
-  if (where.startsWith("title")) return "제목";
-  if (where.startsWith("omitted")) return "글에 넣지 않은 것";
+  if (s) return `${s[1] === 'points' ? '요점' : '소제목'} ${Number(s[2]) + 1}`;
+  if (where.startsWith('title')) return '제목';
+  if (where.startsWith('omitted')) return '글에 넣지 않은 것';
   return where;
 }
 
 // ── 글 조립 ─────────────────────────────────────────────
 
-const val = (f: MfField): string =>
-  (Array.isArray(f.value) ? f.value.join(",") : f.value).trim();
-const cell = (s: string) =>
-  s.replace(/\r?\n/g, " ").replace(/\|/g, "\\|").trim();
+const val = (f: MfField): string => (Array.isArray(f.value) ? f.value.join(',') : f.value).trim();
+const cell = (s: string) => s.replace(/\r?\n/g, ' ').replace(/\|/g, '\\|').trim();
 const SUMMARY_MAX = 120;
 
 /** 표 하나 → 본문 표 문법(| 머리 | … |, 나눔 줄, 자료 줄 — post-body.ts) */
-export function tableText(t: {
-  caption: string;
-  head: string[];
-  rows: string[][];
-}): string {
+export function tableText(t: { caption: string; head: string[]; rows: string[][] }): string {
   const n = t.head.length;
-  const line = (cells: string[]) =>
-    `| ${Array.from({ length: n }, (_, i) => cell(cells[i] ?? "")).join(" | ")} |`;
-  return [
-    t.caption.trim() ? `### ${t.caption.trim()}` : "",
-    line(t.head),
-    `| ${Array.from({ length: n }, () => "---").join(" | ")} |`,
-    ...t.rows.map(line),
-  ]
+  const line = (cells: string[]) => `| ${Array.from({ length: n }, (_, i) => cell(cells[i] ?? '')).join(' | ')} |`;
+  return [t.caption.trim() ? `### ${t.caption.trim()}` : '', line(t.head), `| ${Array.from({ length: n }, () => '---').join(' | ')} |`, ...t.rows.map(line)]
     .filter(Boolean)
-    .join("\n");
+    .join('\n');
 }
 
 /** 일정(facts.dates) → 본문 표. 빈 줄은 뺀다 */
 export function datesTable(x: MfExtracted): string {
-  const rows = x.facts.dates
-    .map((d) => [val(d.date), val(d.label)])
-    .filter(([a, b]) => a || b);
-  return rows.length
-    ? tableText({ caption: MF_TEXT.dates, head: ["날짜", "내용"], rows })
-    : "";
+  const rows = x.facts.dates.map((d) => [val(d.date), val(d.label)]).filter(([a, b]) => a || b);
+  return rows.length ? tableText({ caption: MF_TEXT.dates, head: ['날짜', '내용'], rows }) : '';
 }
 
 export interface Composed {
@@ -603,28 +476,15 @@ export interface Composed {
 }
 
 /** 제목 · 요약 · 본문. passed = 문장 검사 통과(아니면 문장은 넣지 않고 표 · 일정만) */
-export function composeText(
-  x: MfExtracted,
-  passed: boolean,
-  opts: { dates?: boolean } = {},
-): Composed {
+export function composeText(x: MfExtracted, passed: boolean, opts: { dates?: boolean } = {}): Composed {
   const parts: string[] = [];
-  let summary = "";
+  let summary = '';
   if (passed) {
-    const first = x.points[0]?.text.trim() ?? "";
+    const first = x.points[0]?.text.trim() ?? '';
     if ([...first].length <= SUMMARY_MAX) summary = first;
     const rest = summary ? x.points.slice(1) : x.points;
-    if (rest.length)
-      parts.push(rest.map((p) => `- ${p.text.trim()}`).join("\n"));
-    for (const s of x.sections)
-      parts.push(
-        [
-          s.heading.trim() ? `## ${s.heading.trim()}` : "",
-          ...s.paragraphs.map((p) => p.trim()),
-        ]
-          .filter(Boolean)
-          .join("\n\n"),
-      );
+    if (rest.length) parts.push(rest.map((p) => `- ${p.text.trim()}`).join('\n'));
+    for (const s of x.sections) parts.push([s.heading.trim() ? `## ${s.heading.trim()}` : '', ...s.paragraphs.map((p) => p.trim())].filter(Boolean).join('\n\n'));
   }
   for (const t of x.tables) parts.push(tableText(t));
   if (opts.dates !== false) {
@@ -632,9 +492,9 @@ export function composeText(
     if (d) parts.push(d);
   }
   return {
-    title: passed ? x.title.trim() : "",
+    title: passed ? x.title.trim() : '',
     summary,
-    body: parts.filter(Boolean).join("\n\n"),
+    body: parts.filter(Boolean).join('\n\n'),
   };
 }
 
@@ -645,21 +505,13 @@ export function classRows(x: MfExtracted): ClassRow[] {
       name: val(c.name),
       subject: val(c.subject),
       grade: val(c.grade),
-      days: Array.isArray(c.days.value)
-        ? [...c.days.value]
-        : val(c.days)
-          ? val(c.days).split(",")
-          : [],
+      days: Array.isArray(c.days.value) ? [...c.days.value] : val(c.days) ? val(c.days).split(',') : [],
       start_time: val(c.start_time),
       end_time: val(c.end_time),
       start_date: val(c.start_date),
-      desc: "",
+      desc: '',
     }))
-    .filter((r) =>
-      Object.entries(r).some(
-        ([k, v]) => k !== "desc" && (Array.isArray(v) ? v.length : v),
-      ),
-    );
+    .filter((r) => Object.entries(r).some(([k, v]) => k !== 'desc' && (Array.isArray(v) ? v.length : v)));
 }
 
 /** 설명회 일정 칸(일시는 날짜와 시작 시각이 둘 다 있을 때만 — 지어내지 않는다) */
@@ -670,11 +522,11 @@ export function eventForm(x: MfExtracted, empty: EventForm): EventForm {
   const start = val(e.start_time);
   return {
     ...empty,
-    at: date && start ? `${date}T${start}` : "",
-    end: date && start ? val(e.end_time) : "",
+    at: date && start ? `${date}T${start}` : '',
+    end: date && start ? val(e.end_time) : '',
     location: val(e.place),
     target: val(e.target),
-    capacity: /^\d+$/.test(val(e.capacity)) ? val(e.capacity) : "",
+    capacity: /^\d+$/.test(val(e.capacity)) ? val(e.capacity) : '',
   };
 }
 
@@ -698,46 +550,27 @@ export interface ExtractRecord {
 }
 
 /** 원문에 남길 "사실 조각": 채운 칸(값 + 자료 글자)과 요점 · 소제목의 자료 글자 */
-export function extractFacts(
-  x: MfExtracted,
-  template: TemplateCode | null,
-  passed: boolean,
-): ExtractFact[] {
+export function extractFacts(x: MfExtracted, template: TemplateCode | null, passed: boolean): ExtractFact[] {
   const out: ExtractFact[] = [];
   const push = (label: string, f: MfField) => {
     const v = val(f);
-    if (f.status !== "empty" && v && f.quote.trim())
-      out.push({ label, value: v, quote: f.quote.trim() });
+    if (f.status !== 'empty' && v && f.quote.trim()) out.push({ label, value: v, quote: f.quote.trim() });
   };
-  if (template === "class_open")
-    x.facts.classes.forEach((c, i) =>
-      CLASS_KEYS.forEach((k) =>
-        push(`${MF_TEXT.classN(i + 1)} ${CLASS_LABEL[k]}`, c[k]),
-      ),
-    );
-  if (template === "event_notice" && x.facts.event)
-    EVENT_KEYS.forEach(
-      (k) => x.facts.event && push(`일정 ${EVENT_LABEL[k]}`, x.facts.event[k]),
-    );
+  if (template === 'class_open') x.facts.classes.forEach((c, i) => CLASS_KEYS.forEach((k) => push(`${MF_TEXT.classN(i + 1)} ${CLASS_LABEL[k]}`, c[k])));
+  if (template === 'event_notice' && x.facts.event) EVENT_KEYS.forEach((k) => x.facts.event && push(`일정 ${EVENT_LABEL[k]}`, x.facts.event[k]));
   x.facts.dates.forEach((d, i) => {
     push(`${MF_TEXT.dates} ${i + 1} 날짜`, d.date);
     push(`${MF_TEXT.dates} ${i + 1} 내용`, d.label);
   });
   if (passed) {
-    x.points.forEach((p, i) =>
-      p.quotes.forEach(
-        (q) =>
-          q.trim() &&
-          out.push({ label: `요점 ${i + 1}`, value: p.text, quote: q.trim() }),
-      ),
-    );
+    x.points.forEach((p, i) => p.quotes.forEach((q) => q.trim() && out.push({ label: `요점 ${i + 1}`, value: p.text, quote: q.trim() })));
     x.sections.forEach((s, i) =>
       s.quotes.forEach(
         (q) =>
           q.trim() &&
           out.push({
             label: `소제목 ${i + 1}`,
-            value: s.heading || s.paragraphs[0] || "",
+            value: s.heading || s.paragraphs[0] || '',
             quote: q.trim(),
           }),
       ),

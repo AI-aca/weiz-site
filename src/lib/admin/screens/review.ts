@@ -332,7 +332,8 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
       ),
     );
   }
-  const shaped = inputLines(src?.input);
+  // 자료로 만든 글은 자료 원문을 위 나란히 보기가 보여 준다(여기에 칸 이름 그대로 늘어놓지 않는다)
+  const shaped = extract ? [] : inputLines(src?.input);
   const input: [string, unknown][] = shaped
     ? shaped.map((x) => [x.label, x.value])
     : src && src.input && typeof src.input === 'object' ? Object.entries(src.input as Record<string, unknown>).filter(([, v]) => v !== null && v !== '') : [];

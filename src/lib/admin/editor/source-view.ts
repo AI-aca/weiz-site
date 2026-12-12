@@ -7,47 +7,38 @@
  * - 글자는 모두 textContent 로 넣는다(innerHTML 없음).
  * 글 만들기 화면 ③ 확인(screens/make-from.ts)과 원장님 확인 화면(review-ui.ts sourceCompare)이 함께 쓴다.
  */
-import { h, uid } from "../dom.ts";
-import type {
-  ExtractFact,
-  ExtractRecord,
-  SourceKind,
-} from "../make-from-read.ts";
+import { h, uid } from '../dom.ts';
+import type { ExtractFact, ExtractRecord, SourceKind } from '../make-from-read.ts';
 
 export const SOURCE_TEXT = {
-  title: "자료 원문(가린 뒤)",
-  factsTitle: "사실 조각 — 누르면 원문의 그 자리로",
-  noText:
-    "PDF · 사진에서 읽은 자료라 원문 글자가 없습니다. 사실 조각의 자료 글자를 원본 파일과 견주어 보세요.",
-  notFound: "원문에서 찾지 못함",
-  none: "사실 조각 없음",
-  lost: "자료 원문 기록 없음 — 저장하기 전에 화면을 새로 고쳐 자료 원문이 사라졌습니다(자료 원문은 기기에 보관하지 않습니다).",
+  title: '자료 원문(가린 뒤)',
+  box: '자료 원문 글자 — 위아래로 넘겨 보기',
+  factsTitle: '사실 조각 — 누르면 원문의 그 자리로',
+  noText: 'PDF · 사진에서 읽은 자료라 원문 글자가 없습니다. 사실 조각의 자료 글자를 원본 파일과 견주어 보세요.',
+  notFound: '원문에서 찾지 못함',
+  none: '사실 조각 없음',
+  lost: '자료 원문 기록 없음 — 저장하기 전에 화면을 새로 고쳐 자료 원문이 사라졌습니다(자료 원문은 기기에 보관하지 않습니다).',
   kind: {
-    memo: "메모",
-    docx: "워드(.docx)에서 뽑은 글자",
-    pdf: "PDF",
-    image: "사진 · 캡처",
+    memo: '메모',
+    docx: '워드(.docx)에서 뽑은 글자',
+    pdf: 'PDF',
+    image: '사진 · 캡처',
   } as Readonly<Record<SourceKind, string>>,
-  chars: (n: number) => `${n.toLocaleString("en-US")}자`,
+  chars: (n: number) => `${n.toLocaleString('en-US')}자`,
 } as const;
 
-const KINDS: readonly SourceKind[] = ["memo", "docx", "pdf", "image"];
-const rec = (v: unknown): Record<string, unknown> =>
-  v && typeof v === "object" && !Array.isArray(v)
-    ? (v as Record<string, unknown>)
-    : {};
-const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const KINDS: readonly SourceKind[] = ['memo', 'docx', 'pdf', 'image'];
+const rec = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 /** post_sources.input 에서 자료 기록 읽기(없거나 모양이 다르면 null). lost = 새로 고침으로 원문을 잃은 기록 */
-export function readExtractRecord(
-  input: unknown,
-): (ExtractRecord & { lost?: boolean }) | null {
+export function readExtractRecord(input: unknown): (ExtractRecord & { lost?: boolean }) | null {
   const e = rec(rec(input).extract);
   if (e.lost === true)
     return {
       v: 1,
-      source: "memo",
-      text: "",
+      source: 'memo',
+      text: '',
       run_id: null,
       facts: [],
       omitted: [],
@@ -65,27 +56,21 @@ export function readExtractRecord(
     v: 1,
     source: e.source as SourceKind,
     text: str(e.text),
-    run_id: typeof e.run_id === "number" ? e.run_id : null,
+    run_id: typeof e.run_id === 'number' ? e.run_id : null,
     facts,
-    omitted: (Array.isArray(e.omitted) ? e.omitted : []).filter(
-      (x): x is string => typeof x === "string",
-    ),
+    omitted: (Array.isArray(e.omitted) ? e.omitted : []).filter((x): x is string => typeof x === 'string'),
   };
 }
 
-const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** 원문에서 자료 글자 자리(빈칸 덩어리는 아무 빈칸 1개 이상). 없으면 null */
-export function findQuote(
-  text: string,
-  quote: string,
-  from = 0,
-): { start: number; end: number } | null {
-  const words = quote.normalize("NFC").trim().split(/\s+/u).filter(Boolean);
+export function findQuote(text: string, quote: string, from = 0): { start: number; end: number } | null {
+  const words = quote.normalize('NFC').trim().split(/\s+/u).filter(Boolean);
   if (!words.length || !text) return null;
-  const re = new RegExp(words.map(esc).join("\\s+"), "gu");
+  const re = new RegExp(words.map(esc).join('\\s+'), 'gu');
   re.lastIndex = from;
-  const m = re.exec(text.normalize("NFC"));
+  const m = re.exec(text.normalize('NFC'));
   return m ? { start: m.index, end: m.index + m[0].length } : null;
 }
 
@@ -97,16 +82,11 @@ export interface Span {
 }
 
 /** 사실 조각마다 자리를 찾아 겹치지 않는 조각들로(앞에서부터). found[i] = i 번째 조각이 든 span 번호(없으면 -1) */
-export function quoteSpans(
-  text: string,
-  facts: readonly Pick<ExtractFact, "quote">[],
-): { spans: Span[]; found: number[] } {
+export function quoteSpans(text: string, facts: readonly Pick<ExtractFact, 'quote'>[]): { spans: Span[]; found: number[] } {
   const raw = facts.map((f, i) => ({ i, at: findQuote(text, f.quote) }));
   const spans: Span[] = [];
   const found = facts.map(() => -1);
-  for (const r of raw
-    .filter((x) => x.at)
-    .sort((a, b) => a.at!.start - b.at!.start || b.at!.end - a.at!.end)) {
+  for (const r of raw.filter((x) => x.at).sort((a, b) => a.at!.start - b.at!.start || b.at!.end - a.at!.end)) {
     const at = r.at!;
     const last = spans[spans.length - 1];
     if (last && at.start < last.end) {
@@ -126,7 +106,7 @@ export interface SourceViewOptions {
   /** 원문 상자 높이를 줄인다(③ 확인 화면 — 접기 안) */
   compact?: boolean;
   /** 화면 안 제목 단계 */
-  headingLevel?: "h2" | "h3";
+  headingLevel?: 'h2' | 'h3';
 }
 
 export interface SourceView {
@@ -138,36 +118,19 @@ export interface SourceView {
 }
 
 /** 원문 + 사실 조각 목록 */
-export function sourceView(
-  r: ExtractRecord & { lost?: boolean },
-  o: SourceViewOptions = {},
-): SourceView {
-  const titleId = uid("src");
-  const el = h("section", {
-    class: `adm-srcview${o.compact ? " adm-srcview--compact" : ""}`,
-    "aria-labelledby": titleId,
-    "data-source-view": r.source,
+export function sourceView(r: ExtractRecord & { lost?: boolean }, o: SourceViewOptions = {}): SourceView {
+  const titleId = uid('src');
+  const el = h('section', {
+    class: `adm-srcview${o.compact ? ' adm-srcview--compact' : ''}`,
+    'aria-labelledby': titleId,
+    'data-source-view': r.source,
   });
-  el.append(
-    h(
-      o.headingLevel ?? "h2",
-      { class: "adm-h2", id: titleId },
-      SOURCE_TEXT.title,
-    ),
-  );
+  el.append(h(o.headingLevel ?? 'h2', { class: 'adm-h2', id: titleId }, SOURCE_TEXT.title));
   if (r.lost) {
-    el.append(
-      h("p", { class: "adm-help", "data-source-lost": "" }, SOURCE_TEXT.lost),
-    );
+    el.append(h('p', { class: 'adm-help', 'data-source-lost': '' }, SOURCE_TEXT.lost));
     return { el, jump: () => false, jumpQuote: () => false };
   }
-  el.append(
-    h(
-      "p",
-      { class: "adm-help" },
-      `${SOURCE_TEXT.kind[r.source]}${r.text ? ` · ${SOURCE_TEXT.chars([...r.text].length)}` : ""}`,
-    ),
-  );
+  el.append(h('p', { class: 'adm-help' }, `${SOURCE_TEXT.kind[r.source]}${r.text ? ` · ${SOURCE_TEXT.chars([...r.text].length)}` : ''}`));
 
   const { spans, found } = quoteSpans(r.text, r.facts);
   const marks: HTMLElement[] = [];
@@ -178,11 +141,11 @@ export function sourceView(
     spans.forEach((s, n) => {
       if (s.start > at) nodes.push(r.text.slice(at, s.start));
       const m = h(
-        "mark",
+        'mark',
         {
-          class: "adm-srcview__mark",
+          class: 'adm-srcview__mark',
           tabindex: -1,
-          "data-source-mark": String(n),
+          'data-source-mark': String(n),
         },
         r.text.slice(s.start, s.end),
       );
@@ -191,34 +154,27 @@ export function sourceView(
       at = s.end;
     });
     if (at < r.text.length) nodes.push(r.text.slice(at));
-    box = h("div", {
-      class: "adm-srcview__text",
+    box = h('div', {
+      class: 'adm-srcview__text',
       tabindex: 0,
-      role: "region",
-      "aria-label": SOURCE_TEXT.title,
-      "data-source-text": "",
+      role: 'region',
+      'aria-label': SOURCE_TEXT.box,
+      'data-source-text': '',
     });
     box.append(...nodes);
   } else {
-    el.append(
-      h(
-        "p",
-        { class: "adm-help", "data-source-notext": "" },
-        SOURCE_TEXT.noText,
-      ),
-    );
+    el.append(h('p', { class: 'adm-help', 'data-source-notext': '' }, SOURCE_TEXT.noText));
   }
 
   const show = (n: number): boolean => {
     const m = marks[n];
     if (!m || !box) return false;
-    for (const x of marks) x.removeAttribute("data-active");
-    m.setAttribute("data-active", "");
+    for (const x of marks) x.removeAttribute('data-active');
+    m.setAttribute('data-active', '');
     // 원문 상자 안에서 옮긴다(상자는 position: relative — mark.offsetTop 이 상자 기준). 상자가 화면 밖이면 상자를 보이게
     box.scrollTop = Math.max(0, m.offsetTop - box.clientHeight / 3);
     const r = box.getBoundingClientRect();
-    if (r.bottom < 0 || r.top > window.innerHeight)
-      box.scrollIntoView({ block: "nearest" });
+    if (r.bottom < 0 || r.top > window.innerHeight) box.scrollIntoView({ block: 'nearest' });
     m.focus({ preventScroll: true });
     return true;
   };
@@ -232,53 +188,42 @@ export function sourceView(
     return show(n);
   };
 
-  const list = h("ul", {
-    class: "adm-srcview__facts",
-    "data-source-facts": String(r.facts.length),
+  const list = h('ul', {
+    class: 'adm-srcview__facts',
+    'data-source-facts': String(r.facts.length),
   });
   r.facts.forEach((f, i) => {
     const ok = found[i] >= 0;
     list.append(
       h(
-        "li",
+        'li',
         {},
         ok
           ? h(
-              "button",
+              'button',
               {
-                type: "button",
-                class: "adm-srcview__fact",
-                "data-source-fact": String(i),
+                type: 'button',
+                class: 'adm-srcview__fact',
+                'data-source-fact': String(i),
                 onclick: () => void jump(i),
               },
-              h("span", { class: "adm-srcview__label" }, f.label),
+              h('span', { class: 'adm-srcview__label' }, f.label),
               ` ${f.value}`,
             )
           : h(
-              "p",
+              'p',
               {
-                class: "adm-srcview__fact adm-srcview__fact--off",
-                "data-source-fact-missing": String(i),
+                class: 'adm-srcview__fact adm-srcview__fact--off',
+                'data-source-fact-missing': String(i),
               },
-              h("span", { class: "adm-srcview__label" }, f.label),
+              h('span', { class: 'adm-srcview__label' }, f.label),
               ` ${f.value}`,
-              h(
-                "span",
-                { class: "adm-srcview__q" },
-                r.text ? ` — ${SOURCE_TEXT.notFound}` : ` — 자료: "${f.quote}"`,
-              ),
+              h('span', { class: 'adm-srcview__q' }, r.text ? ` — ${SOURCE_TEXT.notFound}` : ` — 자료: "${f.quote}"`),
             ),
       ),
     );
   });
-  el.append(
-    h(
-      "p",
-      { class: "adm-progress__t" },
-      r.facts.length ? SOURCE_TEXT.factsTitle : SOURCE_TEXT.none,
-    ),
-    list,
-  );
+  el.append(h('p', { class: 'adm-progress__t' }, r.facts.length ? SOURCE_TEXT.factsTitle : SOURCE_TEXT.none), list);
   if (box) el.append(box);
   return { el, jump, jumpQuote };
 }
