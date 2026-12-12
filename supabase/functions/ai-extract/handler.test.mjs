@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MODEL, PROMPT_VERSION } from './config.ts';
-import { fitJson, handle, jsonBytes, LOG_MAX_BYTES } from './handler.ts';
+import { bodyTooLargeResult, deepMask, fitJson, handle, jsonBytes, LOG_MAX_BYTES, logChecks, logText, pgJsonText } from './handler.ts';
 import { inSource } from './verify.ts';
 import { emptyClass, emptyEvent, fakeDocx, fakeFile, geminiOk, M1, reply } from './test-fixtures.mjs';
 
@@ -398,4 +398,117 @@ test('live: fetch 가 던지거나 모양이 틀려도 함수는 던지지 않�
   const r = await call(w);
   assert.deepEqual([r.body.reason, r.body.code], ['error', 'network']);
   assert.equal(w.finishes[0].p_outcome, 'failed');
+});
+
+// ── 1차 재작업(PR #112 독립 채점) 고정 시험 ─────────────────────
+
+const NO_NAMES = { names: [], asked: [], notNames: [] };
+
+test('막음 1: live PDF 응답의 이름 의심(담임 김민수 · 학생 노가비 · 민준이가)은 응답 · 기록(output_masked · checks) 어디에도 없다', async () => {
+  const ev = emptyEvent();
+  ev.target = { value: '학생 노가비', quote: '학생 노가비' };
+  const data = reply({
+    points: [{ text: '가짜 응답입니다. 담임 김민수 안내입니다.', quotes: [] }],
+    tables: [{ caption: '', head: ['담임', '학생'], rows: [['담임 김민수', '학생 노가비']] }],
+    facts: { classes: [], event: ev, dates: [] },
+    omitted: ['민준이가 발표한 내용'],
+  });
+  for (const b of [pdf(), image()]) {
+    const w = world({ env: { AI_EXTRACT_MODE: 'live', GEMINI_API_KEY: '[가짜]키', AI_EXTRACT_FILES: 'on' }, liveReply: geminiOk(data) });
+    const r = await call(w, b);
+    assert.equal(r.body.ok, true, JSON.stringify(r.body));
+    const kept = JSON.stringify([r.body, w.finishes, w.logs]);
+    for (const n of ['김민수', '노가비', '민준']) assert.equal(kept.includes(n), false, `${b.source}: ${n}`);
+    assert.ok(r.body.blanked.filter((x) => x.problem === 'privacy').length >= 4);
+  }
+});
+
+test('막음 1: 메모에서 잡은 이름(노가비)이 응답 표 이름 · 머리 · 뺀 것에 호칭 없이 나와도 응답 · 기록에 없다', async () => {
+  const data = reply({ tables: [{ caption: '노가비 반 표', head: ['노가비'], rows: [['중1 심화수학']] }], omitted: ['노가비 내용'] });
+  const w = world({ env: { AI_EXTRACT_MODE: 'live', GEMINI_API_KEY: '[가짜]키' }, liveReply: geminiOk(data) });
+  const r = await call(w, memo('[가짜] 중1 심화수학 노가비 학생 안내'));
+  assert.equal(r.body.ok, true, JSON.stringify(r.body));
+  assert.equal(JSON.stringify([r.body, w.begins, w.finishes, w.fetches.map((f) => f.init.body)]).includes('노가비'), false);
+});
+
+test('막음 1: 기록 가리기(deepMask)는 이름 의심 자리를 [이름] 으로 바꾼다("이름이 아닙니다" 답은 그대로) · 권고 4: 경고 match 도 가린다', () => {
+  assert.equal(logText('담임 김민수 안내입니다.', NO_NAMES), '담임 [이름] 안내입니다.');
+  assert.equal(logText('선생님 이서준 · 원장 박가짜', NO_NAMES).includes('이서준'), false);
+  assert.equal(logText('원장 박가짜', { ...NO_NAMES, notNames: ['박가짜'] }), '원장 박가짜');
+  assert.equal(logText('노가비 반 표', { ...NO_NAMES, names: ['노가비'] }).includes('노가비'), false);
+  for (const s of ['가짜 응답입니다.', '중1 심화수학', '3층 강의실', '[가짜] 담당']) assert.equal(logText(s, NO_NAMES), s);
+  const masked = deepMask({ a: ['민준이가 발표한 내용', { b: '담임 김민수' }], n: 3 }, NO_NAMES);
+  assert.equal(JSON.stringify(masked).includes('민준'), false);
+  assert.equal(JSON.stringify(masked).includes('김민수'), false);
+  assert.equal(masked.n, 3);
+  const checks = logChecks(
+    {
+      passed: true,
+      hits: [],
+      allowed: [],
+      warns: [
+        { rule: 'other_org', where: 'source', match: '01012345678학원', why: '' },
+        { rule: 'other_org', where: 'output', match: '노가비의학원', why: '' },
+      ],
+      blanked: [],
+      rejected_quotes: 0,
+      trimmed: {},
+    },
+    { ...NO_NAMES, names: ['노가비'] },
+  );
+  assert.deepEqual(checks.warns.map((x) => x.match), ['[전화번호]학원', '[학생]의학원']);
+});
+
+test('막음 2: 기록 크기는 PostgreSQL jsonb::text 바이트로 센다(": " · ", " 빈칸 포함)', () => {
+  assert.equal(pgJsonText({ a: [1, 'b', null, true], c: {}, d: [], e: { f: '가"\n' } }), '{"a": [1, "b", null, true], "c": {}, "d": [], "e": {"f": "가\\"\\n"}}');
+  assert.equal(pgJsonText({ u: undefined, v: 1 }), '{"v": 1}');
+  assert.equal(jsonBytes({ a: '가' }), new TextEncoder().encode('{"a": "가"}').length);
+  // JSON.stringify 로는 들어가지만 jsonb::text 로는 넘는 값도 줄인다
+  const v = { list: Array.from({ length: 1500 }, (_, i) => ({ k: i, v: [i, i] })) };
+  const plain = new TextEncoder().encode(JSON.stringify(v)).length;
+  assert.ok(plain < 40_000 && jsonBytes(v) > plain);
+  const fit = fitJson(v, 30_000);
+  assert.ok(jsonBytes(fit) <= 30_000);
+});
+
+test('막음 2: 반 20 · 일정 30 · 표 1(12×6) 응답도 output_masked · checks 는 jsonb::text 20,000바이트 안(경계)', async () => {
+  const lines = [];
+  for (let i = 0; i < 20; i++) lines.push(`[가짜] 중${(i % 3) + 1} 심화수학 ${i + 1}반 화목 오후 5시~7시 3월 ${i + 2}일 개강 장소 본관 ${i + 1}층 강의실 수업 안내 자료 정리 문단입니다`);
+  for (let d = 1; d <= 30; d++) lines.push(`[가짜] 1월 ${d}일 겨울 설명회 ${d}회차 안내 문단입니다`);
+  const text = lines.join('\n');
+  const classes = lines.slice(0, 20).map((l, i) => ({
+    name: { value: `심화수학 ${i + 1}반`, quote: l },
+    subject: { value: '수학', quote: l },
+    grade: { value: `중${(i % 3) + 1}`, quote: l },
+    days: { value: ['화', '목'], quote: l },
+    start_time: { value: '17:00', quote: l },
+    end_time: { value: '19:00', quote: l },
+    start_date: { value: `2027-03-${String(i + 2).padStart(2, '0')}`, quote: l },
+  }));
+  const dates = Array.from({ length: 30 }, (_, k) => ({ date: `2027-01-${String(k + 1).padStart(2, '0')}`, label: `겨울 설명회 ${k + 1}회차 안내 문단입니다`, quote: lines[20 + k] }));
+  const cell = (r, c) => lines[r].slice(0, 30 + c);
+  const data = reply({
+    tables: [{ caption: '가짜 응답 반 표', head: ['반', '요일', '시간', '개강', '장소', '안내'], rows: Array.from({ length: 12 }, (_, r) => Array.from({ length: 6 }, (_, c) => cell(r, c))) }],
+    facts: { classes, event: emptyEvent(), dates },
+  });
+  const w = world({ env: { AI_EXTRACT_MODE: 'live', GEMINI_API_KEY: '[가짜]키' }, liveReply: geminiOk(data) });
+  const r = await call(w, { ...memo(text), source: 'docx' });
+  assert.equal(r.body.ok, true, JSON.stringify(r.body).slice(0, 400));
+  const e = r.body.extracted;
+  assert.deepEqual([e.facts.classes.length, e.facts.dates.length, e.tables[0].rows.length, e.tables[0].rows[0].length], [20, 30, 12, 6]);
+  assert.ok(e.facts.classes.every((c) => Object.values(c).every((f) => f.status !== 'empty')), JSON.stringify(r.body.blanked.slice(0, 5)));
+  const f = w.finishes[0];
+  const out = jsonBytes(f.p_output_masked);
+  assert.ok(new TextEncoder().encode(JSON.stringify(deepMask(e, NO_NAMES))).length > DB_JSON_MAX, '줄이지 않으면 넘는 크기');
+  assert.ok(out <= DB_JSON_MAX, `output jsonb::text ${out}`);
+  assert.ok(out <= LOG_MAX_BYTES);
+  assert.equal(f.p_output_masked.truncated, true);
+  assert.ok(jsonBytes(f.p_checks) <= DB_JSON_MAX, `checks ${jsonBytes(f.p_checks)}`);
+  assert.ok(jsonBytes(w.begins[0].p_input_masked) <= DB_JSON_MAX);
+});
+
+test('권고 3: 큰 본문 거절 응답은 input · body_too_large(기록 없음)', () => {
+  const r = bodyTooLargeResult();
+  assert.deepEqual([r.status, r.body.ok, r.body.reason, r.body.code, r.body.run_id], [200, false, 'input', 'body_too_large', null]);
+  assert.ok(r.body.message);
 });

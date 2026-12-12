@@ -4,8 +4,8 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { checkClaim } from '../../../src/lib/admin/memo-parse.ts';
-import { checkField, daysIn, datesIn, gradesIn, hasPrivacy, inSource, otherOrgs, timesIn, todayKst, verifyExtract } from './verify.ts';
+import { checkClaim, readMemo } from '../../../src/lib/admin/memo-parse.ts';
+import { checkField, guardProblem, hasPrivacy, inSource, otherOrgs, otherSubjectName, todayKst, verifyExtract } from './verify.ts';
 import { emptyClass, emptyEvent, M1, reply } from './test-fixtures.mjs';
 
 const BASE = '2026-12-12';
@@ -77,24 +77,31 @@ test('규칙 2 의 다시 읽기는 화면 규칙 읽기(memo-parse checkClaim)�
       assert.equal(theirs.ok, true, `${memo} ${field}: memo-parse ${JSON.stringify(theirs)}`);
       assert.notEqual(ours.status, 'empty', `${memo} ${field}: ${ours.problem}`);
       assert.deepEqual(ours.value, theirs.value, `${memo} ${field}`);
-      const g = theirs.guess.filter((x) => x !== 'approx');
-      assert.deepEqual([...ours.guess].sort(), [...g].sort(), `${memo} ${field} 짐작`);
+      assert.deepEqual([...ours.guess].sort(), [...theirs.guess].sort(), `${memo} ${field} 짐작`);
     }
   }
 });
 
-test('읽기 조각: 숫자 · 전화 · 다른 글자를 시각 · 날짜 · 요일로 읽지 않는다', () => {
-  assert.deepEqual(timesIn('1-2'), []);
-  assert.deepEqual(daysIn('수학 과학'), []);
-  assert.deepEqual(daysIn('화요일 목요일'), [['화', '목']], '"요일"의 일은 일요일이 아님');
-  assert.deepEqual(datesIn('2월 30일', BASE), [null]);
-  assert.deepEqual(gradesIn('고4'), [null]);
-  assert.deepEqual(gradesIn('중3~중1'), [null]);
+test('읽기 조각: 숫자 · 전화 · 다른 글자를 시각 · 날짜 · 요일로 읽지 않는다(memo-rules 읽기)', () => {
+  const empty = (kind, value, quote) => checkField(kind, F(value, quote), memoCtx(`[가짜] ${quote}`)).status === 'empty';
+  assert.ok(empty('start_time', '13:00', '1-2'));
+  assert.ok(empty('days', ['수'], '수학 과학'));
+  assert.deepEqual(checkField('days', F(['화', '목'], '화요일 목요일'), memoCtx('[가짜] 화요일 목요일')).value, ['화', '목'], '"요일"의 일은 일요일이 아님');
+  assert.ok(empty('date', '2027-02-30', '2월 30일'));
+  assert.ok(empty('grade', '고4', '고4'));
+  assert.ok(empty('grade', '중3~중1', '중3~중1'));
 });
 
-test('개인정보 모양: 전화 · 이메일 · 주민번호 · 가린 표시 · 호칭 붙은 이름', () => {
+test('개인정보 모양: 전화 · 이메일 · 주민번호 · 가린 표시 · 호칭 붙은 이름 · 자료에서 잡은 이름 · 이름 의심', () => {
   for (const s of ['010-1234-5678', '문의 a@b.kr', '900101-1234567', '[학생] 발표', '노가비 학생이 발표']) assert.equal(hasPrivacy(s), true, s);
-  for (const s of ['3층 강의실', '중1~2 학부모', '2027-03-02', '17:00', '[가짜] 심화반']) assert.equal(hasPrivacy(s), false, s);
+  for (const s of ['3층 강의실', '중1~2 학부모', '2027-03-02', '17:00', '[가짜] 심화반', '가짜 응답입니다.', '중1 심화수학', '화목 5시~7시']) assert.equal(hasPrivacy(s), false, s);
+  // 막음 1: 이름 의심(maskInput suspects) — 호칭 없이 · 호칭 앞 · 가운데 가린 꼴
+  for (const s of ['담임 김민수 안내입니다.', '민준이가 발표한 내용', '원장 박가짜', '선생님 이서준', '김○○', '김*수']) assert.equal(hasPrivacy(s), true, s);
+  // 자료에서 잡은 이름(knownNames)은 호칭이 없어도 개인정보
+  assert.equal(hasPrivacy('노가비 반 표'), false, '이름 목록이 없으면 모른다');
+  assert.equal(hasPrivacy('노가비 반 표', { knownNames: ['노가비'] }), true);
+  // "이름이 아닙니다" 답은 의심에서 뺀다
+  assert.equal(hasPrivacy('원장 박가짜', { notNames: ['박가짜'] }), false);
 });
 
 test('다른 기관 이름: 우리 센터 밖의 ~학원 · ~아카데미 · ~교습소 · ~공부방, 일반 말은 뺀다', () => {
@@ -239,4 +246,193 @@ test('응답 모양이 틀려도 던지지 않고 빈 결과(kind free)', () => 
     assert.equal(v.extracted.kind_suggest, 'free');
     assert.deepEqual([v.extracted.points, v.extracted.tables, v.extracted.facts.classes, v.extracted.facts.dates, v.extracted.facts.event], [[], [], [], [], null]);
   }
+});
+
+// ── 1차 재작업(PR #112 독립 채점) 고정 시험 ─────────────────────
+
+/** 막음 4 (가): 지어낸 값이 통과하던 11건(+ 같은 꼴 하나) — 화면 규칙(memo-parse)이 읽지 못하거나 다르게 읽는 것은 빈칸 */
+const FALSE_POSITIVES = [
+  // [칸, memo-parse 칸, 자료(= quote), AI 값, 기대 problem]
+  ['subject', 'subject', '과학고 입시 설명회', '과학', 'unreadable'],
+  ['subject', 'subject', '수학여행 안내', '수학', 'unreadable'],
+  ['subject', 'subject', '수학 과학 통합반', '수학', 'ambiguous'],
+  ['start_time', 'start_time', '3시간 수업', '15:00', 'unreadable'],
+  ['start_time', 'start_time', '8시~10시', '08:00', 'mismatch'],
+  ['grade', 'grade', '수업 중 3시', '중3', 'unreadable'],
+  ['grade', 'grade', '중10명 모집', '중1', 'unreadable'],
+  ['grade', 'grade', '중1~2명 선발', '중1~중2', 'mismatch'],
+  ['days', 'days', '금일 휴원 안내', ['금', '일'], 'unreadable'],
+  ['date', 'start_date', '내신 평균 1.5등급', '2027-01-05', 'unreadable'],
+  ['date', 'start_date', '1/2 할인', '2027-01-02', 'unreadable'],
+  ['class_name', 'name', '중1 역사반', '중1 역사반', 'other_subject'],
+];
+
+test('막음 4 (가): 오탐 11건 — 화면 규칙(memo-parse)과 같이 빈칸(지어낸 값이 칸에 들어가지 않는다)', () => {
+  for (const [kind, field, memo, value, problem] of FALSE_POSITIVES) {
+    const ours = checkField(kind, F(value, memo), memoCtx(memo));
+    assert.deepEqual([ours.status, ours.value, ours.problem], ['empty', kind === 'days' ? [] : '', problem], `${memo} ${kind}`);
+    const theirs = checkClaim(memo, field, { value, quote: memo }, { base: BASE });
+    if (field === 'start_date') {
+      // checkClaim 은 quote 를 느슨하게 읽는다 — 화면이 메모 전체를 읽는 readMemo 는 날짜로 읽지 않는다
+      assert.deepEqual(readMemo(memo, { base: BASE }).dates, [], memo);
+    } else if (field === 'name') {
+      assert.ok(readMemo('중1 역사반', { base: BASE }).names.every((n) => n.value !== '중1 역사반'), '화면은 역사반을 반 이름으로 읽지 않는다');
+      assert.equal(otherSubjectName('중1 역사반', BASE), true);
+    } else {
+      assert.deepEqual([theirs.ok, theirs.problem], [false, problem], `memo-parse ${memo}`);
+    }
+  }
+});
+
+/** 막음 4 (나): 화면 규칙과 다르던 10건 — memo-parse checkClaim 과 같은 값 · 같은 짐작 */
+const MISMATCHES = [
+  // [칸, memo-parse 칸, 자료(= quote), AI 값, 기대 값, 기대 짐작]
+  ['start_time', 'start_time', '09:00', '09:00', '09:00', []],
+  ['start_time', 'start_time', '09:00~11:00', '09:00', '09:00', []],
+  ['end_time', 'end_time', '09:00~11:00', '11:00', '11:00', []],
+  ['start_time', 'start_time', '8시~10시', '20:00', '20:00', ['pm']],
+  ['end_time', 'end_time', '오전 11시~1시', '13:00', '13:00', ['pm']],
+  ['start_time', 'start_time', '5시～7시', '17:00', '17:00', ['pm']],
+  ['date', 'start_date', '3월 2일(화) ~ 3월 5일(금)', '2027-03-02', '2027-03-02', ['year']],
+  ['end_date', 'end_date', '3월 2일(화) ~ 3월 5일(금)', '2027-03-05', '2027-03-05', ['year']],
+  ['subject', 'subject', '물리', '과학', '과학', []],
+  ['subject', 'subject', '화학', '과학', '과학', []],
+  ['subject', 'subject', '생물', '과학', '과학', []],
+  ['class_name', 'name', '외국어고 대비 수학반', '외국어고 대비 수학반', '외국어고 대비 수학반', []],
+  ['subject', 'subject', '외국어고 대비 수학반', '수학', '수학', []],
+  ['grade', 'grade', '중1,2', '중1~중2', '중1~중2', []],
+  ['days', 'days', '주말', ['토', '일'], ['토', '일'], []],
+  ['days', 'days', '평일', ['월', '화', '수', '목', '금'], ['월', '화', '수', '목', '금'], []],
+  ['days', 'days', '화 목', ['화', '목'], ['화', '목'], []],
+  ['days', 'days', '월~금, 토', ['월', '화', '수', '목', '금', '토'], ['월', '화', '수', '목', '금', '토'], []],
+  ['capacity', 'capacity', '선착순 20팀', '20', '20', []],
+  ['capacity', 'capacity', '선착순 20가족', '20', '20', []],
+];
+
+test('막음 4 (나): 불일치 10건 — memo-parse checkClaim 과 같은 값 · 같은 짐작으로 통과', () => {
+  for (const [kind, field, memo, value, want, guess] of MISMATCHES) {
+    const theirs = checkClaim(memo, field, { value, quote: memo }, { base: BASE });
+    assert.equal(theirs.ok, true, `memo-parse ${memo} ${field}: ${JSON.stringify(theirs)}`);
+    const ours = checkField(kind, F(value, memo), memoCtx(memo));
+    assert.notEqual(ours.status, 'empty', `${memo} ${kind}: ${ours.problem}`);
+    assert.deepEqual(ours.value, want, `${memo} ${kind}`);
+    assert.deepEqual(ours.value, theirs.value, `${memo} ${kind} = memo-parse`);
+    assert.deepEqual([...ours.guess].sort(), [...guess].sort(), `${memo} ${kind} 짐작`);
+    assert.deepEqual([...ours.guess].sort(), [...theirs.guess].sort(), `${memo} ${kind} 짐작 = memo-parse`);
+    assert.equal(ours.status, guess.length ? 'guess' : 'ok');
+  }
+  // 파일(PDF · 사진)도 같은 읽기(quote 자체를 자료로) — 값은 같고 status 는 check
+  const f = checkField('start_time', F('17:00', '5시～7시'), { source: 'pdf', text: '', base: BASE, ourNames: [] });
+  assert.deepEqual([f.value, f.status, f.guess], ['17:00', 'check', ['pm']]);
+  // 날짜도 파일에서 엄격 읽기: "1/2 할인" 은 날짜가 아니다
+  assert.equal(checkField('date', F('2027-01-02', '1/2 할인'), { source: 'image', text: '', base: BASE, ourNames: [] }).problem, 'unreadable');
+});
+
+test('막음 3: 표 이름 · 표 머리의 본사 실적 · 금지 문구 · 서식 · 자료에 없는 숫자는 빈칸(blanked 기록)', () => {
+  const v = verifyExtract(
+    reply({ tables: [{ caption: '와이즈만 본사 전국 합격 500명 최고의 시간표!!', head: ['합격보장', '최고강사진'], rows: [['중1 심화수학', '5시~7시']] }] }),
+    memoCtx(M1),
+  );
+  const t = v.extracted.tables[0];
+  assert.equal(t.caption, '');
+  assert.equal(t.head[1], '', '금지 문구(최고)');
+  assert.deepEqual(t.rows, [['중1 심화수학', '5시~7시']]);
+  assert.ok(v.blanked.some((b) => b.where === 'tables.0.caption' && b.problem === 'hq_result'), JSON.stringify(v.blanked));
+  assert.ok(v.blanked.some((b) => b.where === 'tables.0.head.1' && b.problem === 'banned'));
+  assert.equal(JSON.stringify(v.extracted).includes('500'), false);
+  assert.equal(JSON.stringify(v.extracted).includes('최고'), false);
+  // 하나씩: 금지 문구 · 서식 · 자료에 없는 숫자 · 날짜(원칙 1) — 자료 글자 그대로인 학년은 허용
+  const cap = (caption, ctx = memoCtx(M1)) => verifyExtract(reply({ tables: [{ caption, head: ['반'], rows: [['중1 심화수학']] }] }), ctx);
+  assert.equal(cap('최고의 시간표').blanked[0]?.problem, 'banned');
+  assert.equal(cap('시간표!!').blanked[0]?.problem, 'format');
+  assert.equal(cap('정원 30명 시간표').blanked[0]?.problem, 'principle');
+  assert.equal(cap('12월 24일 시간표').blanked[0]?.problem, 'principle');
+  assert.equal(cap('중1 시간표').extracted.tables[0].caption, '중1 시간표', '자료에 있는 학년은 허용');
+  assert.equal(cap('가짜 응답 시간표').extracted.tables[0].caption, '가짜 응답 시간표');
+  // 머리 칸: 숫자 없는 짧은 이름은 자료에 없어도 되지만 서식 · 보이지 않는 글자는 빈칸
+  const head = verifyExtract(reply({ tables: [{ caption: '', head: ['반 ✨', '요\u200B일'], rows: [['중1 심화수학', '화목']] }] }), memoCtx(M1));
+  assert.deepEqual(head.extracted.tables[0].head, ['', '']);
+  assert.deepEqual(head.blanked.map((b) => b.problem), ['format', 'hidden']);
+});
+
+test('막음 3: 파일 표 칸 · 칸 값 · quote 의 보이지 않는 글자 · 방향 바꾸기 · 본사 실적 · 금지 문구는 빈칸', () => {
+  for (const source of ['pdf', 'image']) {
+    const c = emptyClass();
+    c.name = F('중1\u200B반', '중1\u200B반');
+    c.grade = F('중1', '중1\u202E반');
+    const ev = emptyEvent();
+    ev.place = F('본관', '본사 전국 합격 500명 본관');
+    ev.target = F('최고반', '최고반');
+    const v = verifyExtract(
+      reply({
+        tables: [{ caption: '', head: ['반', '실적'], rows: [['중1\u202E수학', '전국 합격 120명'], ['중1 심화수학', '최고 강사진'], ['중2 심화수학', '화목']] }],
+        facts: { classes: [c], event: ev, dates: [] },
+      }),
+      { source, text: '', base: BASE, ourNames: [] },
+    );
+    const e = v.extracted;
+    assert.deepEqual(e.tables[0].rows, [['중1 심화수학', ''], ['중2 심화수학', '화목']], `${source}: 모두 빈 줄은 버린다`);
+    const prob = (w) => v.blanked.find((b) => b.where === w)?.problem;
+    assert.equal(prob('tables.0.rows.0.0'), 'hidden');
+    assert.equal(prob('tables.0.rows.0.1'), 'hq_result');
+    assert.equal(prob('tables.0.rows.1.1'), 'banned');
+    assert.equal(prob('facts.classes.0.name'), 'hidden');
+    assert.equal(prob('facts.classes.0.grade'), 'hidden');
+    assert.equal(prob('facts.event.place'), 'hq_result');
+    assert.equal(prob('facts.event.target'), 'banned');
+    assert.equal(e.facts.classes.length, 0, '모든 칸이 빈 반은 버린다');
+    const json = JSON.stringify(e);
+    for (const ch of ['\u200B', '\u202E', '120', '500']) assert.equal(json.includes(ch), false, `${source} ${JSON.stringify(ch)}`);
+  }
+  // 글자 막이 하나씩
+  assert.equal(guardProblem('중1\u202E수학', 'value'), 'hidden');
+  assert.equal(guardProblem('중1\u3164반', 'value'), 'hidden', '한글 채움 문자');
+  assert.equal(guardProblem('와이즈만 합격 300명', 'value'), 'hq_result');
+  assert.equal(guardProblem('3층 강의실', 'value'), null);
+  assert.equal(guardProblem('5시~7시', 'label'), null, '머리 칸은 원칙 1 을 보지 않는다(자료 글자 맞대기는 따로)');
+  assert.equal(guardProblem('5시~7시', 'caption'), 'principle');
+});
+
+test('막음 1: 파일 응답의 이름 의심(호칭 앞 · 호칭 없이 · 가운데 가린 꼴)은 요점 · 표 · 칸 · 뺀 것에서 빈칸', () => {
+  const ev = emptyEvent();
+  ev.target = F('학생 노가비', '학생 노가비');
+  ev.place = F('원장 박가짜 방', '원장 박가짜 방');
+  const v = verifyExtract(
+    reply({
+      points: [{ text: '가짜 응답입니다. 담임 김민수 안내입니다.', quotes: [] }, { text: '가짜 응답입니다. 수업을 안내합니다.', quotes: ['선생님 이서준 반'] }],
+      tables: [{ caption: '김○○ 반 표', head: ['담임'], rows: [['담임 김민수', '학생 노가비'], ['김*수', '중1 심화수학']] }],
+      facts: { classes: [], event: ev, dates: [] },
+      omitted: ['민준이가 발표한 내용', '[가짜] 결석 규정'],
+    }),
+    { source: 'pdf', text: '', base: BASE, ourNames: [] },
+  );
+  const e = v.extracted;
+  assert.equal(e.points.length, 1);
+  assert.deepEqual(e.points[0].quotes, []);
+  assert.equal(e.tables[0].caption, '');
+  assert.deepEqual(e.tables[0].rows, [['', '중1 심화수학']]);
+  assert.equal(e.facts.event, null, '모든 칸이 빈 일정은 null');
+  const prob = (w) => v.blanked.find((b) => b.where === w)?.problem;
+  assert.deepEqual([prob('facts.event.target'), prob('facts.event.place'), prob('points.0'), prob('points.1.quotes'), prob('tables.0.caption'), prob('omitted.0')], Array(6).fill('privacy'));
+  assert.deepEqual(e.omitted, ['[가짜] 결석 규정']);
+  const json = JSON.stringify(e);
+  for (const s of ['김민수', '노가비', '민준', '박가짜', '이서준', '김○○', '김*수']) assert.equal(json.includes(s), false, s);
+});
+
+test('막음 1: 글자 자료에서 잡은 이름(knownNames)이 응답에 호칭 없이 나오면 표 이름 · 머리 · 뺀 것도 빈칸', () => {
+  const v = verifyExtract(
+    reply({ tables: [{ caption: '노가비 반 표', head: ['노가비'], rows: [['중1 심화수학']] }], omitted: ['노가비 내용'] }),
+    { ...memoCtx('[가짜] 중1 심화수학 [학생] 학생 안내'), knownNames: ['노가비'] },
+  );
+  assert.equal(JSON.stringify(v.extracted).includes('노가비'), false);
+  assert.deepEqual(
+    v.blanked.filter((b) => b.problem === 'privacy').map((b) => b.where).sort(),
+    ['omitted.0', 'tables.0.caption', 'tables.0.head.0'],
+  );
+});
+
+test('권고 2: 표 이름이 상한(40자)을 넘으면 빈칸 + blanked too_long', () => {
+  const v = verifyExtract(reply({ tables: [{ caption: `가짜 응답 ${'가'.repeat(40)}`, head: ['반'], rows: [['중1 심화수학']] }] }), memoCtx(M1));
+  assert.equal(v.extracted.tables[0].caption, '');
+  assert.deepEqual(v.blanked, [{ where: 'tables.0.caption', problem: 'too_long' }]);
 });

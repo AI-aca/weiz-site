@@ -4,8 +4,8 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ALLOWED_MIME, FILE_MAX_BYTES, readConfig, TEXT_MAX } from './config.ts';
-import { magicMatches, maskSource, parseRequest } from './request.ts';
+import { ALLOWED_MIME, BODY_MAX_BYTES, bodyTooLarge, FILE_MAX_BASE64, FILE_MAX_BYTES, readConfig, TEXT_MAX } from './config.ts';
+import { cleanLength, INPUT_MESSAGE, magicMatches, maskSource, parseRequest } from './request.ts';
 import { AI_INPUT_LIMITS } from '../../../src/lib/ai-guard.ts';
 import { DOC_LIMITS } from '../../../src/lib/admin/doc-extract.ts';
 import { fakeFile } from './test-fixtures.mjs';
@@ -131,4 +131,34 @@ test('가리기: 답 없는 이름 의심은 suspects 로, "이름입니다" 답
 test('가리기: 파일은 가릴 글이 없다(text 빈 글, 화면 수만)', () => {
   const m = maskSource(parseRequest(file('application/pdf', { screen_masked: 1 })).value);
   assert.deepEqual([m.text, m.masked, m.suspects.length], ['', 1, 0]);
+});
+
+// ── 1차 재작업(PR #112 독립 채점) 고정 시험 ─────────────────────
+
+test('권고 1: 글자 수는 가리기 전 글(NFC · 보이지 않는 글자 · 채움 문자 지움)로 센다 — 가린 표시로 늘어난 글자를 세지 않는다', () => {
+  assert.equal(cleanLength('가\u200B나\u202E다\u3164라\u2800'), 4);
+  assert.equal(cleanLength('\u1100\u1161'), 1, 'NFC 로 맞춘 뒤 센다(ㄱ+ㅏ → 가)');
+  // "노가비 학생"(6자)은 가리면 "[학생] 학생"(7자) — 1,000자 메모가 가리기 때문에 거절되지 않는다
+  const named = `${'가'.repeat(994)}노가비 학생`;
+  assert.equal([...named].length, 1000);
+  assert.equal(parseRequest(memo(named)).ok, true);
+  // 채움 문자는 세지 않는다(화면 AI_INPUT_LIMITS 세기와 같음)
+  assert.equal(parseRequest(memo(`${'가'.repeat(1000)}\u3164\u3164`)).ok, true);
+});
+
+test('권고 1: 원래 글(UTF-16)이 상한의 2배를 넘으면 정리 전에 바로 거절한다', () => {
+  assert.equal(parseRequest(memo(`가${'\u200B'.repeat(1999)}`)).ok, true, '2,000 = 2배까지는 정리해서 센다');
+  assert.deepEqual(parseRequest(memo(`가${'\u200B'.repeat(2000)}`)), { ok: false, code: 'memo_too_long' });
+  assert.deepEqual(parseRequest({ ...memo(`가${'\u200B'.repeat(24_000)}`), source: 'docx' }), { ok: false, code: 'docx_too_long' });
+});
+
+test('권고 3: Content-Length 가 15MB 를 넘으면 본문을 읽기 전에 거절(bodyTooLarge)', () => {
+  assert.equal(BODY_MAX_BYTES, 15 * 1024 * 1024);
+  assert.ok(BODY_MAX_BYTES > FILE_MAX_BASE64 + 64 * 1024, '10MB 파일(base64) + 다른 칸은 받는다');
+  assert.equal(bodyTooLarge(String(BODY_MAX_BYTES)), false);
+  assert.equal(bodyTooLarge(String(BODY_MAX_BYTES + 1)), true);
+  assert.equal(bodyTooLarge(' 20000000 '), true);
+  assert.equal(bodyTooLarge('9'.repeat(30)), true, '아주 큰 수');
+  for (const h of [null, undefined, '', 'abc', '-1', '1e9', '12.5']) assert.equal(bodyTooLarge(h), false, String(h));
+  assert.ok(INPUT_MESSAGE.body_too_large);
 });
