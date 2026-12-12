@@ -522,6 +522,9 @@ test('⑦ 사람 이름 · 정규식이 긴 글(10만 자)에서 0.1초 안', ()
   const base = '청라센터에서 학부모님과 학생 여러분을 모시고 설명회를 엽니다. 원장 선생님 김가짜 학생 담임 선생님 학부모 상담 김○가 ';
   const texts = [base.repeat(Math.ceil(100000 / base.length)).slice(0, 100000), '선생님 '.repeat(25000), '가'.repeat(100000), '원장'.repeat(50000)];
   for (const t of texts) {
+    // 한 번 먼저 돌려 JIT 컴파일 · 낱말 판정 담아 두기를 잰 시간에서 뺀다(기준 200ms · 100ms 는 그대로)
+    principleOneHits(t);
+    maskInput(t);
     let best = Infinity;
     for (let i = 0; i < 3; i++) {
       const s = performance.now();
@@ -538,6 +541,111 @@ test('⑦ 사람 이름 · 정규식이 긴 글(10만 자)에서 0.1초 안', ()
     }
     assert.ok(one < 100, `principleOneHits ${one.toFixed(1)}ms`);
   }
+});
+
+// ── 성능 고침(정규식 → 찾기)의 같은 결과 시험: 예전 코드를 여기 그대로 두고 새 코드와 견준다 ──
+const OLD_PARTICLES = NAME_LISTS.particles;
+const OLD_TITLE_LIST = [...new Set([...NAME_LISTS.titles, ...NAME_LISTS.wideTitles])].sort((a, b) => b.length - a.length);
+const OLD_AFTER_KNOWN = `(?=(?:${OLD_TITLE_LIST.join('|')})|$|[^가-힣]|${OLD_PARTICLES.join('|')}|야|아)`;
+const OLD_SURNAME_CLASS = `(?:${NAME_LISTS.surnames2.join('|')}|[${[...NAME_LISTS.surnames1].join('')}])`;
+const oldEsc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const oldLoose = (n) => [...n].map(oldEsc).join(' ?');
+const oldReCache = new Map();
+/** 예전 knownRe(성 붙이기 있음) · 성을 뺀 이름의 정규식(성 붙이기 없음)의 matchAll 자리 */
+function oldKnown(s, n, allowSurname) {
+  const key = `${allowSurname}:${n}`;
+  let re = oldReCache.get(key);
+  if (!re) {
+    re = allowSurname
+      ? new RegExp(`(?<![가-힣])(?:${OLD_SURNAME_CLASS} ?)?${oldLoose(n)}${OLD_AFTER_KNOWN}`, 'gu')
+      : new RegExp(`(?<![가-힣])${oldLoose(n)}${OLD_AFTER_KNOWN}`, 'gu');
+    oldReCache.set(key, re);
+  }
+  return [...s.matchAll(re)].map((m) => ({ start: m.index, end: m.index + m[0].length }));
+}
+/** 예전 bareSites 의 조사 대 보기(조사 표를 긴 것부터 선형으로) */
+function oldBareName(w) {
+  for (const p of OLD_PARTICLES) if (w.length - p.length - 1 >= 2 && w.endsWith(`이${p}`)) return { name: w.slice(0, -(p.length + 1)), withI: true };
+  for (const e of ['에게', '한테']) {
+    for (const p of ['', ...OLD_PARTICLES]) if (w.length - e.length - p.length >= 2 && w.endsWith(e + p)) return { name: w.slice(0, -(e.length + p.length)), withI: false };
+  }
+  return null;
+}
+
+test('성능 고침 같은 결과: 알려진 이름 다시 찾기(findKnownMatches) = 예전 정규식 — 복성 · 한 글자 성 · 사이 빈칸 · 붙여 쓴 조사 · 호칭 · 앞 경계', () => {
+  const cases = [
+    ['김가짜 학생이 왔고 가짜는 웃었습니다', '가짜'],
+    ['남궁가은이 왔고 남궁 가은 학생 · 남궁가 은 · 가 은이도', '가은'],
+    ['황보준은 황보 준 · 황보준학생 · 선우진 · 선 우진이', '우진'],
+    ['서문가람 · 서 문가람 · 문가람 · 서문 가람에게', '문가람'],
+    ['김김민 · 김 김민 · 김민김민 · 김민야 · 김민아 · 김민들', '김민'],
+    ['노카빈담임 · 노카빈선생님께서 · 노카빈님 · 노카빈씨 · 노 카 빈', '노카빈'],
+    ['가 짜 · 가  짜 · 가짜가짜 · 가짜.가짜 · (가짜) · "가짜"', '가짜'],
+    ['한가짜 · 큰가짜 · 1가짜 · A가짜 · 가짜1 · 가짜A · 가짜🎉', '가짜'],
+    ['이이이 · 이 이이 · 이이이이 · 이이', '이이'],
+    ['🎉가 · 🎉 가 · 가🎉가', '🎉가'],
+    ['#가짜 · ##가짜 · ○가짜 · 김○가', '가짜'],
+    ['', '가짜'],
+    ['가짜', '가짜'],
+    ['김', '김민'],
+  ];
+  for (const [s, n] of cases) {
+    for (const allow of [true, false]) assert.deepEqual(NAME_LISTS.knownMatches(s, n, allow), oldKnown(s, n, allow), `"${s}" · "${n}" · 성 붙이기 ${allow}`);
+  }
+  // 대표 자리(손으로 적은 기대값): 성 붙인 꼴 · 띄어 쓴 꼴은 성 붙이기가 있을 때만
+  assert.deepEqual(NAME_LISTS.knownMatches('남궁 가은 학생', '가은', true), [{ start: 0, end: 5 }]);
+  assert.deepEqual(NAME_LISTS.knownMatches('남궁 가은 학생', '가은', false), [{ start: 3, end: 5 }]);
+  assert.deepEqual(NAME_LISTS.knownMatches('가 짜담임', '가짜', false), [{ start: 0, end: 3 }]);
+  assert.deepEqual(NAME_LISTS.knownMatches('큰가짜 가짜뭉', '가짜', true), []);
+  // 무작위: 성 · 이름 글자 · 조사 · 호칭 · 빈칸 · 기호를 섞은 글 × 이름(세 글자 · 두 글자 · 복성 · 글 속 낱말)
+  const rand = seeded(20261212);
+  const pick = (xs) => xs[Math.floor(rand() * xs.length)];
+  const SYL = [...NAME_LISTS.syllables].slice(0, 40);
+  const SUR = [...NAME_LISTS.surnames1].slice(0, 20);
+  const bits = [() => pick(SYL), () => pick(SYL), () => pick(SUR), () => pick(NAME_LISTS.surnames2), () => pick(OLD_TITLE_LIST), () => pick(OLD_PARTICLES), () => ' ', () => '  ', () => pick(['.', '(', '○', '#', '🎉', 'A', '야', '아', '이', '\uD83D'])];
+  const names = [];
+  for (let i = 0; i < 60; i++) names.push(pick([() => pick(SUR) + pick(SYL) + pick(SYL), () => pick(SYL) + pick(SYL), () => pick(NAME_LISTS.surnames2) + pick(SYL), () => pick(SUR) + pick(SYL)])());
+  let found = 0;
+  for (let k = 0; k < 8000; k++) {
+    let s = '';
+    const len = 2 + Math.floor(rand() * 14);
+    for (let i = 0; i < len; i++) s += pick(bits)();
+    const inText = s.split(/[^가-힣]+/).filter((x) => x.length >= 2);
+    const n = rand() < 0.4 || !inText.length ? pick(names) : pick(inText).slice(0, 2 + Math.floor(rand() * 2));
+    const allow = rand() < 0.7;
+    const got = NAME_LISTS.knownMatches(s, n, allow);
+    found += got.length;
+    assert.deepEqual(got, oldKnown(s, n, allow), `"${s}" · "${n}" · 성 붙이기 ${allow}`);
+  }
+  assert.ok(found > 500, `찾은 자리가 너무 적음(${found}) — 무작위 글이 이름을 거의 담지 않음`);
+});
+
+test('성능 고침 같은 결과: 호칭 없는 "…이가 · …에게" 꼴 이름 떼기(bareName) = 예전 조사 표 선형 대 보기 — 붙여 쓴 조사 · 겹친 이 · 에게 · 한테', () => {
+  const words = new Set(['민준이가', '다빈에게', '다빈에게는', '다빈한테서', '가나에게에게', '가나한테에게', '가나이이', '가이이가', '가나이에게', '하민이랑은', '하민이라서', '에게', '이가', '가이가', '한테', '가나한테', '가나다라마이에게도', '이이이이']);
+  const bases = ['가', '가나', '하민', '가나다', '남궁가은', '가나다라마', '이이', '에게', '한테', '이에게'];
+  const joins = ['이', '에게', '한테', '이이', '에게에게', '이에게', '한테이', '에게이', ''];
+  for (const b of bases) for (const j of joins) for (const p of ['', ...OLD_PARTICLES]) words.add(b + j + p);
+  const rand = seeded(1212);
+  const ALPHA = ['가', '나', '이', '에', '게', '한', '테', '는', '도', '랑', '서', '까', '지', '들'];
+  for (let k = 0; k < 50000; k++) {
+    let w = '';
+    const len = 1 + Math.floor(rand() * 9);
+    for (let i = 0; i < len; i++) w += ALPHA[Math.floor(rand() * ALPHA.length)];
+    words.add(w);
+  }
+  // 손으로 적은 기대값: 붙은 조사 없는 "에게"가 먼저(예전 순서), "이" 쪽은 가장 긴 조사
+  assert.deepEqual(NAME_LISTS.bareName('가나에게에게'), { name: '가나에게', withI: false });
+  assert.deepEqual(NAME_LISTS.bareName('하민이랑은'), { name: '하민', withI: true });
+  assert.deepEqual(NAME_LISTS.bareName('다빈한테까지'), { name: '다빈', withI: false });
+  assert.equal(NAME_LISTS.bareName('다빈한테서'), null); // 서는 조사 표에 없다
+  assert.equal(NAME_LISTS.bareName('가이가'), null);
+  let named = 0;
+  for (const w of words) {
+    const got = NAME_LISTS.bareName(w);
+    if (got) named += 1;
+    assert.deepEqual(got, oldBareName(w), w);
+  }
+  assert.ok(named > 5000, String(named));
 });
 
 test('aiTextCheck · 성능: 마침표 없는 10만 자 · 걸림 수천~수만 건도 0.2초 안(2차 채점 새 문제 6 — 문장 찾기 선형)', () => {
