@@ -20,14 +20,22 @@
  *     성공 · 불합격 응답의 suspects 는 늘 빈 목록이다(답 없는 의심이 있으면 여기까지 오지 않는다 — 옛 화면과 모양을 맞춤).
  *   실패   { ok: false, reason, code, message, run_id, tries_left, masked }
  * tries_left = 그 글에 남은 [다시 만들기] 횟수. 저장 전 글(post_id null)은 DB 가 세지 않아 null.
+ *
+ * 입시정보(admission_info — 입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-B · 1-C · 1-E · 1-G)
+ *   원장님(owner)만, 통합 글(center_id null)만. 운영실이 부르면 기록 시작 전에 error · owner_only.
+ *   AI 는 sections[{ heading, text }] 로 답하고, 검사는 sections 를 그대로 aiTextCheck 에 넘긴다(소제목은 field 'heading' —
+ *   "## 소제목" 을 이은 본문을 넘기면 # 이 ⑧ 서식에 걸린다). ctx 에 allowTerms(admissionAllowTerms) · allowGeneric · limits(AI_LIMITS_FOR) 를 준다.
+ *   성공 · 불합격 응답(draft)에 sections 와 body("## 소제목\n\n단락" 을 빈 줄로 이음)를 함께 담고, allowed(허용 낱말 · 출처 · fromReference)를
+ *   응답 맨 위와 checks 안에 담는다 — 화면(W-E)이 sections 로 다시 검사하고 확인 상자를 그린다. 다른 틀의 응답 모양은 그대로다.
+ *   기록(input_masked)이 ai_runs 20,000바이트 제약을 넘을 크기면 기록 시작 전에 input · input_too_long.
  */
-import { aiTextCheck, maskInput, type AiCheckResult, type AiHit } from '../_shared/ai-guard.ts';
-import { GEMINI_ENDPOINT, MODEL, PROMPT_VERSION, readConfig, type AiEnv } from './config.ts';
+import { AI_LIMITS_FOR, aiTextCheck, maskInput, type AiCheckResult, type AiGuardContext, type AiHit, type AllowedHit } from '../_shared/ai-guard.ts';
+import { GEMINI_ENDPOINT, MODEL, OWNER_ONLY_TEMPLATES, PROMPT_VERSION, readConfig, type AiEnv } from './config.ts';
 import { beginFailure, FAIL_MESSAGE, finishFailureCode, POST_LIMIT_MESSAGE, type DbError, type FailReason } from './errors.ts';
 import { fakeFetch } from './fake.ts';
 import { callGemini, type AiDraftParts, type FetchLike, type GeminiResult, type Usage } from './gemini.ts';
 import { geminiRequestBody } from './prompt.ts';
-import { INPUT_MESSAGE, maskRequest, parseRequest } from './request.ts';
+import { admissionAllowTerms, INPUT_MESSAGE, maskRequest, parseRequest } from './request.ts';
 
 export interface AdminRow {
   role: string;
@@ -107,7 +115,19 @@ const fail = (
   },
 });
 
-const joinBody = (d: AiDraftParts) => d.paragraphs.map((p) => p.trim()).filter(Boolean).join('\n\n');
+/** 본문 잇기: 문단은 빈 줄로. 소제목 단락(sections)은 "## 소제목" + 빈 줄 + 단락(입시정보 계획서 1-E — 검사를 통과한 뒤 쓰는 꼴) */
+const joinBody = (d: AiDraftParts) =>
+  d.sections
+    ? d.sections
+        .map((x) => ({ heading: x.heading.trim(), text: x.text.trim() }))
+        .filter((x) => x.heading || x.text)
+        .map((x) => (x.heading ? `## ${x.heading}\n\n${x.text}` : x.text))
+        .join('\n\n')
+    : d.paragraphs.map((p) => p.trim()).filter(Boolean).join('\n\n');
+
+/** ai_runs JSON 칸(input_masked 등) 제약 20,000바이트. 키 · 이름 답 건수를 더할 여유를 남겨 이보다 크면 기록 전에 거절한다 */
+export const INPUT_LOG_MAX_BYTES = 19_000;
+const jsonBytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
 
 /** 기록에서 가릴 이름: 확실 이름(names)과 "이름입니다" 답(asked) */
 interface LogNames {
@@ -122,11 +142,11 @@ function forLog(s: string, max: number, n: LogNames): string {
 }
 
 function logOutput(d: AiDraftParts, names: LogNames) {
-  return {
-    title: forLog(d.title, 200, names),
-    summary: forLog(d.summary, 400, names),
-    paragraphs: d.paragraphs.slice(0, 8).map((p) => forLog(p, 1200, names)),
-  };
+  const base = { title: forLog(d.title, 200, names), summary: forLog(d.summary, 400, names) };
+  if (d.sections) {
+    return { ...base, sections: d.sections.slice(0, 8).map((x) => ({ heading: forLog(x.heading, 100, names), text: forLog(x.text, 1200, names) })) };
+  }
+  return { ...base, paragraphs: d.paragraphs.slice(0, 8).map((p) => forLog(p, 1200, names)) };
 }
 
 function logChecks(c: AiCheckResult, names: LogNames) {
@@ -136,7 +156,16 @@ function logChecks(c: AiCheckResult, names: LogNames) {
       ? { rule: h.rule, field: h.field, level: h.level }
       : { rule: h.rule, field: h.field, sentence: forLog(h.sentence, 120, names), match: forLog(h.match, 40, names) },
   );
-  return { passed: c.passed, hits, hit_count: c.hits.length };
+  if (!c.allowed) return { passed: c.passed, hits, hit_count: c.hits.length };
+  // 허용 낱말(입시정보 1-F 기록): 낱말 · 출처 · 참고 자료 여부만
+  const allowed = c.allowed.slice(0, 60).map((a: AllowedHit) => ({
+    field: a.field,
+    match: forLog(a.match, 40, names),
+    token: forLog(a.token, 40, names),
+    source: a.source,
+    fromReference: a.fromReference,
+  }));
+  return { passed: c.passed, hits, hit_count: c.hits.length, allowed, allowed_count: c.allowed.length };
 }
 
 export async function handle(method: string, authHeader: string, readBody: () => Promise<unknown>, deps: Deps): Promise<HandlerResult> {
@@ -165,6 +194,11 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   const parsed = parseRequest(body);
   if (!parsed.ok) return fail('input', parsed.code, { message: INPUT_MESSAGE[parsed.code] ?? FAIL_MESSAGE.input });
   const req = parsed.value;
+
+  // 3-1) 원장님 전용 틀(입시정보): 운영실은 기록 · 횟수 없이 거절
+  if (OWNER_ONLY_TEMPLATES.includes(req.template) && admin.role !== 'owner') {
+    return fail('error', 'owner_only', { message: '입시정보 AI 문장 만들기는 원장님만 쓸 수 있습니다.' });
+  }
 
   if (!config.openTemplates.includes(req.template)) {
     return fail('off', 'template_closed', { message: '이 틀은 아직 AI 문장 만들기를 열지 않았습니다. 아래에서 직접 써 주세요.' });
@@ -213,6 +247,12 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   }
 
   // 6) 기록 시작(상한 · 잠금은 DB 함수가)
+  // 답 낱말은 남기지 않고 건수만(PR #89 4차)
+  const inputMasked = m.asked.length || m.notNames.length ? { ...m.data, name_answers: { names: m.asked.length, not_names: m.notNames.length } } : m.data;
+  if (jsonBytes(inputMasked) > INPUT_LOG_MAX_BYTES) {
+    deps.log('input_too_long');
+    return fail('input', 'input_too_long', { masked: m.masked, message: INPUT_MESSAGE.input_too_long });
+  }
   const { data: begun, error: beginError } = await deps
     .begin({
       p_user_id: userId,
@@ -224,8 +264,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
       p_thinking_level: config.thinkingLevel,
       p_prompt_version: PROMPT_VERSION,
       p_mode: config.mode,
-      // 답 낱말은 남기지 않고 건수만(PR #89 4차)
-      p_input_masked: m.asked.length || m.notNames.length ? { ...m.data, name_answers: { names: m.asked.length, not_names: m.notNames.length } } : m.data,
+      p_input_masked: inputMasked,
       p_memo_masked: m.memo,
       p_again_reason: m.again,
       p_masked_count: m.masked,
@@ -261,6 +300,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
       now: deps.now,
       sleep: deps.sleep,
       deadlineMs: deps.deadlineMs,
+      shape: m.data.template === 'admission_info' ? 'sections' : 'paragraphs',
     });
   } catch {
     result = { ok: false as const, failure: { reason: 'error' as const, code: 'internal' }, status: null, usage: null, attempts: 0 };
@@ -275,8 +315,18 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   }
 
   // 8) 기계 검사(원칙 1 + 금지 문구 + 개인정보 모양 + 보이지 않는 글자 + 본사 실적 + 길이)
-  const draft = { title: result.draft.title, summary: result.draft.summary, body: joinBody(result.draft) };
-  const checks = aiTextCheck(draft, { knownNames: [...m.names, ...m.asked], notNames: m.notNames, schoolNames: schools });
+  const admission = m.data.template === 'admission_info';
+  const sections = result.draft.sections;
+  const draft = { title: result.draft.title, summary: result.draft.summary, body: joinBody(result.draft), ...(sections ? { sections } : {}) };
+  const ctx: AiGuardContext = { knownNames: [...m.names, ...m.asked], notNames: m.notNames, schoolNames: schools };
+  if (admission) {
+    // 입시정보: 입력 값 허용 · 일반어 · 틀 길이(입시정보 계획서 1-B · 1-E). sections 를 그대로 넘긴다(body 의 ## 은 검사하지 않음)
+    ctx.allowTerms = admissionAllowTerms(m);
+    ctx.allowGeneric = true;
+    ctx.limits = AI_LIMITS_FOR('admission_info');
+  }
+  const checks = aiTextCheck(draft, ctx);
+  const allowedOut = checks.allowed ? { allowed: checks.allowed } : {};
   await finish({
     p_outcome: checks.passed ? 'passed' : 'rejected',
     p_output_masked: logOutput(result.draft, logNames),
@@ -289,7 +339,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   if (checks.passed) {
     return {
       status: 200,
-      body: { ok: true, run_id: runId, ...draft, checks, tries_left: triesLeft, masked: m.masked, mode: config.mode, suspects: m.suspects },
+      body: { ok: true, run_id: runId, ...draft, checks, ...allowedOut, tries_left: triesLeft, masked: m.masked, mode: config.mode, suspects: m.suspects },
     };
   }
   return {
@@ -301,6 +351,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
       draft,
       hits: checks.hits.filter((h) => h.level === 'block'),
       warns: checks.hits.filter((h) => h.level === 'warn'),
+      ...allowedOut,
       tries_left: triesLeft,
       masked: m.masked,
       mode: config.mode,
