@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 export const UNIT_ROOTS = ['src', 'scripts', 'supabase'];
-const TEST_FILE = /\.test\.(ts|mjs|js)$/;
+export const TEST_FILE = /\.test\.(ts|mjs|js)$/;
 
 /** 빼는 규칙(순서대로 처음 맞는 까닭을 쓴다). 순수 함수 — 자가 시험(scripts/check/selftest.mjs)이 부른다. */
 export function excludeReason(rel, text = '') {

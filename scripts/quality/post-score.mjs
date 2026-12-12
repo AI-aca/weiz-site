@@ -7,7 +7,13 @@
  *     output  : 생성 결과 { type, center_id, category, title, summary, body, images:[{alt}], consent_confirmed }
  *               (posts 표 칸과 같은 이름, src/lib/posts.ts)
  *     ai      : AI 채점(판단) { R5, R6, R7, R8, S6, S7 } 각 { ok: boolean, evidence: string } — 없으면 그 칸 '미채점'
- *     context : { allow: [입력 밖이어도 되는 글자], allowPhones: [센터 대표 전화], shown: 일정 상자 · 반 목록 표가 보여 주는 값(빠짐으로 세지 않음) }
+ *     context : { allow: [입력 밖이어도 되는 글자], allowPhones: [센터 대표 전화], shown: 일정 상자 · 반 목록 표가 보여 주는 값(빠짐으로 세지 않음),
+ *                 source: 말투 검사의 글쓴이('ai' 기본 — 해요체 · 금지 부탁 어미가 걸림), centerNames }
+ *
+ * 배점(100점) · 합격선(95점)과 별도로 기계 보조 판정을 함께 돌려준다(하네스 고도화 2차 7번, docs/18 4-5):
+ *   result.tone             말투(src/lib/tone.ts toneCheck) 걸림 · 경고 + 과장 낱말(findExaggeration 14종 + 성과 100%)
+ *   result.notationWarnings 날짜 · 시간 표기 경고(checkDateNotation, 감점 없음)
+ *   result.needsRework      불합격이거나 말투 걸림 · 과장 낱말이 있으면 true — 다시 생성할 때 reworkNotes(result) 에 사유가 들어간다
  */
 import { categoriesOf, needsConsent, scopeAllowed } from '../../src/lib/posts.ts';
 import { emailPattern, rrnPattern } from '../../src/lib/privacy-patterns.ts';
@@ -15,6 +21,28 @@ import { rules } from '../check/rules.mjs';
 import { ITEM_MIN_RATIO, PASS_TOTAL, SHEET_B } from './config.mjs';
 import { compareFacts, extractFacts } from './facts.mjs';
 import { hqResultClaims, secretFindings } from './static-probe.mjs';
+import { findExaggeration, NOTATION, TONE_RULE_LABEL, toneCheck } from '../../src/lib/tone.ts';
+
+/** 이모지 · 국기(지역 표시 글자) · 겹친 느낌표 · 물음표(전각 포함). src/lib/ai-guard.ts FORMAT_RES 와 같은 꼴 */
+const EMOJI_RE = /\p{Extended_Pictographic}|[\u{1F1E6}-\u{1F1FF}]/u;
+const REPEAT_PUNCT_RE = /[!?！？]{2,}/u;
+
+/**
+ * 날짜 · 시간 표기 경고(감점 없음). src/lib/tone.ts NOTATION 과 다른 꼴 3종. AI 문장은 날짜 · 시간을 쓰지 않으므로(ai-guard 원칙 1)
+ * 사람이 고친 최종 글의 표기 흔들림을 본다.
+ */
+export const DATE_NOTATION_RULES = [
+  { id: 'date-paren-space', re: /\d{1,2}월\s?\d{1,2}일\s+\([월화수목금토일]\)/gu, want: NOTATION.date, why: '요일 괄호는 날짜에 붙여 씁니다' },
+  { id: 'time-12h', re: /(?<![가-힣])(?:오전|오후)\s?\d{1,2}시(?:\s?\d{1,2}분|\s?반)?/gu, want: NOTATION.time, why: '시간은 24시간제로 씁니다' },
+  { id: 'date-slash', re: /(?<![\d/])20\d{2}\/\d{1,2}\/\d{1,2}(?![\d/])/gu, want: `${NOTATION.postDate} 또는 ${NOTATION.date}`, why: '빗금 날짜는 쓰지 않습니다' },
+];
+
+/** @returns {{ id: string, match: string, want: string, why: string }[]} 글 안 위치 순 */
+export function checkDateNotation(text) {
+  const out = [];
+  for (const r of DATE_NOTATION_RULES) for (const m of String(text ?? '').matchAll(r.re)) out.push({ id: r.id, match: m[0], want: r.want, why: r.why, index: m.index });
+  return out.sort((a, b) => a.index - b.index).map((w) => ({ id: w.id, match: w.match, want: w.want, why: w.why }));
+}
 
 /** 학생 호칭(F4 — 동의 없는 학생 이름). src/lib/ai-guard.ts 의 STUDENT_TITLES 와 같은 목록 */
 const STUDENT_SUFFIXES = ['학생', '군', '양', '어린이', '원생', '수강생', '학우', '제자'];
@@ -75,7 +103,7 @@ export function formatRules(output) {
   const scopeOk = type ? scopeAllowed(type, output.center_id ?? null) : false;
   out.push({ id: 'S2', label: '범위 규칙(입시정보=통합, 센터 이야기=센터)', points: scopeOk ? 2 : 0, max: 2, note: `center_id=${output.center_id ?? 'null'}` });
   const title = output.title ?? '';
-  const titleOk = title.trim() !== '' && [...title].length <= 40 && !/\n/.test(title) && !/\p{Emoji_Presentation}/u.test(title);
+  const titleOk = title.trim() !== '' && [...title].length <= 40 && !/\n/.test(title) && !EMOJI_RE.test(title);
   out.push({ id: 'S3', label: '제목 1~40자, 줄바꿈·이모지 없음', points: titleOk ? 2 : 0, max: 2, note: `${[...title].length}자` });
   const summary = output.summary ?? '';
   const sumOk = summary.trim() !== '' && [...summary].length <= 120;
@@ -83,8 +111,8 @@ export function formatRules(output) {
   const body = output.body ?? '';
   const bad = [];
   if (/<\/?[a-z][^>]*>/i.test(body)) bad.push('HTML 태그');
-  if (/\p{Emoji_Presentation}/u.test(body)) bad.push('이모지');
-  if (/[!?]{2,}/.test(body)) bad.push('연속 느낌표·물음표');
+  if (EMOJI_RE.test(body)) bad.push('이모지');
+  if (REPEAT_PUNCT_RE.test(body)) bad.push('연속 느낌표·물음표');
   out.push({ id: 'S5', label: '본문은 허용 서식만(태그·이모지·연속 느낌표 없음)', points: bad.length ? 0 : 2, max: 2, note: bad.join(', ') || '이상 없음' });
   return out;
 }
@@ -173,7 +201,15 @@ export function scorePost({ input, output, ai = {}, context = {} }) {
   instant.push(...comp.instant);
   items.rules = combine(SHEET_B.rules.max, comp.items);
 
-  return finish(items, instant);
+  const result = finish(items, instant);
+  // 기계 보조 판정(배점 밖): 말투 · 과장 낱말 · 표기
+  const text = [output.title, output.summary, body].filter(Boolean).join('\n');
+  const tone = toneCheck({ title: output.title ?? '', summary: output.summary ?? '', body }, { source: context.source ?? 'ai', centerNames: context.centerNames });
+  const exaggerations = findExaggeration(text).map(({ match, why }) => ({ match, why }));
+  result.tone = { passed: tone.passed && exaggerations.length === 0, blocks: tone.blocks, warns: tone.warns, hits: tone.hits, exaggerations };
+  result.notationWarnings = checkDateNotation(text);
+  result.needsRework = !result.pass || tone.blocks > 0 || exaggerations.length > 0;
+  return result;
 }
 
 function combine(max, details) {
@@ -201,5 +237,8 @@ export function reworkNotes(result) {
     }
     if ((key === 'facts' || key === 'complete') && item.score < item.max) lines.push(`[${SHEET_B[key].label}] ${item.score}/${item.max} — ${item.details[0].note}`);
   }
+  for (const h of result.tone?.hits ?? []) if (h.level === 'block') lines.push(`[말투 걸림 ${TONE_RULE_LABEL[h.rule] ?? h.rule}] ${h.field}: "${h.sentence}" — ${h.why}`);
+  for (const x of result.tone?.exaggerations ?? []) lines.push(`[과장 낱말] "${x.match}" — ${x.why}`);
+  for (const w of result.notationWarnings ?? []) lines.push(`[표기 경고] "${w.match}" → ${w.want} (${w.why})`);
   return lines.join('\n');
 }

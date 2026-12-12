@@ -202,6 +202,8 @@
 
 본사 실적 수치(F5)·비밀 키(F2)도 같은 함수가 결과물에서 찾는다.
 
+배점 밖 기계 보조(하네스 고도화 2차 7번 — 배점 · 합격선은 그대로): `scorePost()` 는 `result.tone`(말투 `toneCheck` — AI 글의 해요체 · 금지 부탁 어미는 걸림, 나머지 경고 — 와 과장 낱말 `findExaggeration` 14종 + 성과 100%), `result.notationWarnings`(날짜 괄호 앞 띄움 · 12시간제 · 빗금 날짜, 감점 없음), `result.needsRework`(불합격이거나 말투 걸림 · 과장 낱말이 있으면 true)를 함께 돌려주고, `reworkNotes()` 에 그 사유를 넣는다. 서식 S3 · S5 의 이모지 · 겹친 느낌표는 `ai-guard.ts` 와 같은 꼴(확장 그림 글자 · 국기 · 전각 `！？`)로 본다. 빌드된 방문자 페이지의 보이는 글자와 `src/data/*.json` 글자 값의 과장 낱말은 `npm run check` 의 `visible-exaggeration` 규칙이 막는다.
+
 ### 4-6. AI 채점 칸 적는 법
 
 AI 판단 칸(R5~R8, S6, S7)은 `{ "ok": true|false, "evidence": "결과 글에서 그대로 옮긴 문장 또는 이미지 파일 이름" }` 로 넘긴다. 증거가 빈 칸은 미채점이다. AI 에게 점수를 묻지 않고 예/아니오와 근거 문장만 묻는다.
@@ -276,7 +278,7 @@ AI 판단 칸(R5~R8, S6, S7)은 `{ "ok": true|false, "evidence": "결과 글에�
 
 ### 8-1. 코드 작업(점수표 가)
 
-1. 만든 담당이 PR 을 올린다(`npm run check`·`build`·`verify` 통과는 기존과 같음). 올리기 전에 `npm run ci:local -- --fast`, PR 전에 `npm run ci:local`(화면을 건드렸으면 `npm run ci:local -- --with-e2e`, 관리자 · 사진 가리기를 건드렸으면 `-- --admin-e2e`)을 돌리고 `reports/ci-local/summary.json` 의 `verdict` · `commit` · `clean` 을 PR 설명에 적는다. 검수 담당은 이 파일의 `commit` 이 PR 머리와 같고 `clean` 이 `true` 이면 같은 묶음을 다시 돌리지 않아도 된다(AGENTS.md 5절). main 과의 병합 충돌은 `npm run check:conflicts`(push 때는 `npm run hooks:install` 로 설치한 훅이 자동)로 올리기 전에 확인한다.
+1. 만든 담당이 PR 을 올린다(`npm run check`·`build`·`verify` 통과는 기존과 같음). 올리기 전에 `npm run ci:local -- --fast`, PR 전에 `npm run ci:local`(화면을 건드렸으면 `npm run ci:local -- --with-e2e`, 관리자 · 사진 가리기를 건드렸으면 `-- --admin-e2e`)을 돌리고 `reports/ci-local/summary.json` 의 `verdict` · `commit` · `clean` 을 PR 설명에 적는다. 검수 담당은 `npm run check:summary -- --summary <작성 작업공간의 reports/ci-local/summary.json 절대 경로>` 로 7조건(파일 · tool · commit 40자 일치 · clean · ok · 일부 실행 아님 · 모드 — 화면 PR 은 `with-e2e`, 비화면 PR 은 기본 이상, `fast` 불인정)을 확인하고, 통과하면 같은 묶음을 다시 돌리지 않는다. 하나라도 어긋나면(위반 이름이 찍힘) 같은 묶음을 직접 다시 돌린다. 통과해도 바뀐 코드 정독 · 경계 시험, 화면 PR 캡처 확인, 판단 칸(J1~J10 · F1~F6)은 직접 한다(AGENTS.md 5절). 바뀐 시험이 바뀐 소스를 실제로 보는지는 `ci:local` 의 `check-tests` 단계(`npm run check:tests`)가 본다. main 과의 병합 충돌은 `npm run check:conflicts`(push 때는 `npm run hooks:install` 로 설치한 훅이 자동)로 올리기 전에 확인한다.
 2. 총괄이 **만든 담당이 아닌 다른 담당**에게 검수를 맡긴다(8-3 지시문 틀).
 3. 검수 담당: `npm run score:collect -- --lighthouse` → 판단 칸 검수 파일 작성 → `npm run score -- --review … --record docs/quality/<날짜>-<PR번호>-<회차>`.
 4. 미달(불합격·판정 보류)이면 총괄이 감점 사유와 증거를 붙여 만든 담당에게 돌려보낸다(8-4 지시문 틀). 자리표시(자료 대기)·[확정 필요]는 돌려보내지 않고 원장님 확인 목록으로 옮긴다.
@@ -302,6 +304,8 @@ AI 판단 칸(R5~R8, S6, S7)은 `{ "ok": true|false, "evidence": "결과 글에�
    엄격하게: 애매하면 "아니오"와 이유를 적는다. 모르는 것은 지어내지 말고 증거에 "미확인"이라 적고 ok 를 비워 미채점으로 둔다.
 4. `npm run score -- --review <검수 파일> --record docs/quality/{날짜}-pr{번호}-{회차}`.
 5. 보고: 경로별 총점·판정, 즉시 불합격, 미달 항목과 감점 사유(증거 포함), 미채점 칸과 이유, 기록 파일 절대 경로.
+   채점표는 docs/quality/review-template.md 틀 그대로(점수표 · 자동 검사 대조 · 막음 · 권고 · 캡처 표, 통과 PR 45~65줄).
+   자동 검사는 다시 돌리기 전에 `npm run check:summary -- --summary {작성 작업공간 summary.json 절대 경로}` — 통과면 재사용, 실패면 다시 돌린다.
 변경 파일: docs/quality/** 만. 페이지·기준·설정 값은 고치지 않는다.
 ```
 

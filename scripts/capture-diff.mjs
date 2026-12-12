@@ -304,17 +304,19 @@ async function main() {
   await mkdir(shotDir, { recursive: true });
 
   const t0 = performance.now();
-  const server = await startPreview(port);
+  // 미리보기 서버 · 가짜 Supabase · playwright 불러오기도 try 안에서: 가짜 DB 포트 충돌 등으로 중간에 던져도 finally 가 서버를 끈다(PR #117 권고 1)
+  let server = null;
   let fake = null;
-  if (FAKE) {
-    const { startFakeSupabase } = await import('../verify/fake-postgrest.mjs');
-    fake = await startFakeSupabase({ port: FAKE_PORT, data: FAKE_TABLES, files: FAKE_FILES });
-  }
-  const { chromium } = await import('playwright');
   let browser;
   /** @type {string[]} */
   const ids = [];
   try {
+    server = await startPreview(port);
+    if (FAKE) {
+      const { startFakeSupabase } = await import('../verify/fake-postgrest.mjs');
+      fake = await startFakeSupabase({ port: FAKE_PORT, data: FAKE_TABLES, files: FAKE_FILES });
+    }
+    const { chromium } = await import('playwright');
     browser = await chromium.launch();
     for (const route of matrix) {
       for (const [width, height] of route.viewports) {
@@ -335,7 +337,7 @@ async function main() {
     }
   } finally {
     await browser?.close();
-    server.kill();
+    server?.kill();
     fake?.close();
   }
 

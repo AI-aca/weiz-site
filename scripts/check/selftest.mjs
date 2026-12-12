@@ -173,6 +173,15 @@ const cases = [
   { tool: 'rules', rule: 'removed-features', expect: 'pass', file: 'docs/15-references-and-competitors.md', code: '- 메뉴: 학원소개 · 수강신청(학기별) · 시간표/내신분석 · 수강후기' },
   { tool: 'rules', rule: 'removed-features', expect: 'pass', file: 'docs/quality/2026-12-07-stage2b.json', code: '{"note": "수강신청 탭"}' },
   { tool: 'rules', rule: 'removed-features', expect: 'pass', file: 'dist/songdo/index.html', code: '<script type="application/ld+json">{"x":"수강신청"}</script><p>센터 이야기 · 공지</p>' },
+  // ── 보이는 과장 낱말(visible-exaggeration: tone.ts EXAGGERATION_WORDS 14종 + 성과 100% — 하네스 고도화 2차 7번) ──
+  // 방문자가 읽는 글자(빌드된 HTML 본문 · src/data 의 글자 값)만 본다. style · 주석 · 속성 · 스크립트 · 관리자 페이지 · 다른 칸의 100% 는 통과
+  { tool: 'rules', rule: 'visible-exaggeration', expect: 'fail', file: 'dist/index.html', code: '<main><p>완벽한 합격 보장</p></main>' },
+  { tool: 'rules', rule: 'visible-exaggeration', expect: 'fail', file: 'dist/songdo/index.html', code: '<section>\n<h2>지역 <b>유일</b>의 수업</h2>\n<p>합격률 <strong>100%</strong></p></section>' },
+  { tool: 'rules', rule: 'visible-exaggeration', expect: 'fail', file: 'src/data/programs.json', code: '[{"id": "a", "summary": "프리미엄 영재 과정"}]' },
+  { tool: 'rules', rule: 'visible-exaggeration', expect: 'pass', file: 'dist/index.html', code: '<style>/* 완벽 */ .a{}</style><div data-note="프리미엄" title="명문"><p>최상위 선발반 수업</p></div><!-- 최초 -->' },
+  { tool: 'rules', rule: 'visible-exaggeration', expect: 'pass', file: 'dist/index.html', code: '<script>const t = "독점 보장";</script><ul><li>합격 설명회</li><li>농도 100% 용액 실험</li></ul>' },
+  { tool: 'rules', rule: 'visible-exaggeration', expect: 'pass', file: 'dist/admin/index.html', code: '<p>프리미엄 낱말 검사 목록</p>' },
+  { tool: 'rules', rule: 'visible-exaggeration', expect: 'pass', file: 'src/data/roadmap.json', code: '{"최초": "자유일기와 안전보장 수업", "n": 100}' },
 ];
 
 const eslint = new ESLint({ cwd: ROOT });
