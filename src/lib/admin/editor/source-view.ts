@@ -14,6 +14,8 @@ export const SOURCE_TEXT = {
   title: '자료 원문(가린 뒤)',
   box: '자료 원문 글자 — 위아래로 넘겨 보기',
   factsTitle: '사실 조각 — 누르면 원문의 그 자리로',
+  /** 원문 글자가 없는 PDF · 사진: 누를 자리가 없다 */
+  factsTitleNoText: '사실 조각',
   noText: 'PDF · 사진에서 읽은 자료라 원문 글자가 없습니다. 사실 조각의 자료 글자를 원본 파일과 견주어 보세요.',
   notFound: '원문에서 찾지 못함',
   none: '사실 조각 없음',
@@ -130,16 +132,18 @@ export function sourceView(r: ExtractRecord & { lost?: boolean }, o: SourceViewO
     el.append(h('p', { class: 'adm-help', 'data-source-lost': '' }, SOURCE_TEXT.lost));
     return { el, jump: () => false, jumpQuote: () => false };
   }
-  el.append(h('p', { class: 'adm-help' }, `${SOURCE_TEXT.kind[r.source]}${r.text ? ` · ${SOURCE_TEXT.chars([...r.text].length)}` : ''}`));
+  // 원문 글자는 NFC 로 맞춘다 — 자리 찾기(findQuote, NFC)와 잘라 보이기가 같은 글자 위치를 쓰게(NFD 입력 대비)
+  const text = r.text.normalize('NFC');
+  el.append(h('p', { class: 'adm-help' }, `${SOURCE_TEXT.kind[r.source]}${text ? ` · ${SOURCE_TEXT.chars([...text].length)}` : ''}`));
 
-  const { spans, found } = quoteSpans(r.text, r.facts);
+  const { spans, found } = quoteSpans(text, r.facts);
   const marks: HTMLElement[] = [];
   let box: HTMLElement | null = null;
-  if (r.text) {
+  if (text) {
     const nodes: (Node | string)[] = [];
     let at = 0;
     spans.forEach((s, n) => {
-      if (s.start > at) nodes.push(r.text.slice(at, s.start));
+      if (s.start > at) nodes.push(text.slice(at, s.start));
       const m = h(
         'mark',
         {
@@ -147,13 +151,13 @@ export function sourceView(r: ExtractRecord & { lost?: boolean }, o: SourceViewO
           tabindex: -1,
           'data-source-mark': String(n),
         },
-        r.text.slice(s.start, s.end),
+        text.slice(s.start, s.end),
       );
       marks.push(m);
       nodes.push(m);
       at = s.end;
     });
-    if (at < r.text.length) nodes.push(r.text.slice(at));
+    if (at < text.length) nodes.push(text.slice(at));
     box = h('div', {
       class: 'adm-srcview__text',
       tabindex: 0,
@@ -182,7 +186,7 @@ export function sourceView(r: ExtractRecord & { lost?: boolean }, o: SourceViewO
   const jumpQuote = (quote: string): boolean => {
     const i = r.facts.findIndex((f) => f.quote === quote);
     if (i >= 0) return jump(i);
-    const at = findQuote(r.text, quote);
+    const at = findQuote(text, quote);
     if (!at) return false;
     const n = spans.findIndex((s) => s.start <= at.start && s.end >= at.end);
     return show(n);
@@ -218,12 +222,12 @@ export function sourceView(r: ExtractRecord & { lost?: boolean }, o: SourceViewO
               },
               h('span', { class: 'adm-srcview__label' }, f.label),
               ` ${f.value}`,
-              h('span', { class: 'adm-srcview__q' }, r.text ? ` — ${SOURCE_TEXT.notFound}` : ` — 자료: "${f.quote}"`),
+              h('span', { class: 'adm-srcview__q' }, text ? ` — ${SOURCE_TEXT.notFound}` : ` — 자료: "${f.quote}"`),
             ),
       ),
     );
   });
-  el.append(h('p', { class: 'adm-progress__t' }, r.facts.length ? SOURCE_TEXT.factsTitle : SOURCE_TEXT.none), list);
+  el.append(h('p', { class: 'adm-progress__t' }, r.facts.length ? (text ? SOURCE_TEXT.factsTitle : SOURCE_TEXT.factsTitleNoText) : SOURCE_TEXT.none), list);
   if (box) el.append(box);
   return { el, jump, jumpQuote };
 }
