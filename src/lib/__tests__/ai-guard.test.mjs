@@ -651,6 +651,8 @@ test('성능 고침 같은 결과: 호칭 없는 "…이가 · …에게" 꼴 �
 test('aiTextCheck · 성능: 마침표 없는 10만 자 · 걸림 수천~수만 건도 0.2초 안(2차 채점 새 문제 6 — 문장 찾기 선형)', () => {
   for (const unit of ['김가짜 학생 ', '김○가 ', '원장님김가짜 ', '학생 사고력을 ']) {
     const body = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
+    // 한 번 먼저 돌려 JIT 컴파일을 잰 시간에서 뺀다(기준 200ms 는 그대로)
+    aiTextCheck({ title: '안내', summary: '요약입니다.', body });
     let best = Infinity;
     let r;
     for (let i = 0; i < 3; i++) {
