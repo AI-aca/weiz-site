@@ -57,6 +57,9 @@ export interface AiLimits {
   readonly heading?: number;
 }
 
+/** 소제목 길이 기본값(limits.heading 이 없을 때) */
+const AI_HEADING_DEFAULT = 20;
+
 /** 입시정보(admission_info) 길이(입시정보 계획서 1-E): 소제목 붙은 단락 5개 · 소제목 20자 · 단락 300자 · 본문 1,200자 */
 const AI_LIMITS_ADMISSION: AiLimits = { title: 40, summary: 120, heading: 20, paragraph: 300, paragraphs: 5, body: 1200 };
 
@@ -97,7 +100,8 @@ export type AiRule =
 /** block = 막음(passed false), warn = 알림만(passed 에 들지 않음) */
 export type AiLevel = 'block' | 'warn';
 
-export type AiField = 'title' | 'summary' | 'body';
+/** heading = 소제목(draft.sections 를 준 때만 — 입시정보 1-E) */
+export type AiField = 'title' | 'summary' | 'heading' | 'body';
 
 /** 화면에 보일 규칙 이름 */
 export const RULE_LABEL: Readonly<Record<AiRule, string>> = {
@@ -117,7 +121,7 @@ export const RULE_LABEL: Readonly<Record<AiRule, string>> = {
   person_name_suspect: '사람 이름일 수 있음',
 };
 
-export const FIELD_LABEL: Readonly<Record<AiField, string>> = { title: '제목', summary: '요약', body: '본문' };
+export const FIELD_LABEL: Readonly<Record<AiField, string>> = { title: '제목', summary: '요약', heading: '소제목', body: '본문' };
 
 export interface AiGuardContext {
   /** 메모 · 자료에서 뽑은 사람 이름(maskInput 의 names). AI 문장에 다시 나오면 ⑦ 로 건다. 기록 표에 남기지 않는다. */
@@ -194,6 +198,11 @@ export interface AiDraft {
   title: string;
   summary: string;
   body: string;
+  /**
+   * 소제목 붙은 단락(입시정보 admission_info — 1-E). 주면 body 대신 이 단락 글을 본문으로 보고 소제목도 검사한다(aiTextCheck).
+   * 주지 않으면 지금과 같다.
+   */
+  sections?: readonly { heading: string; text: string }[];
 }
 
 export interface MaskResult {
@@ -1673,11 +1682,16 @@ const visibleLength = (s: string) => [...s.replace(/\s/g, '')].length;
 
 // ── 입력 값 허용(입시정보 계획서 1-B — 권장안 다) ──────────────
 // 이름 낱말(학교 · 전형 · 단계 · 학년도)만 입력과 맞댄다. 날짜 · 시간 · 수량은 입력에 있어도 막는다(일정 표가 그린다).
+// PR #109 1차 채점 반영: 한 자리 숫자 + 조사 · 숫자 + % · 학년도 부분 일치 · 붙여 쓴 수량 부분 일치 막음, 겹친 걸림 묶음, 앞부분 일치만.
 
 /** 1-B ① 허용 대상 규칙. 나머지(② ③ ④ ⑦ ⑧ · 금지 문구 · 개인정보 · 보이지 않는 글자 · 본사 실적)는 허용 없음 */
 const ALLOWABLE_RULES: ReadonlySet<AiRule> = new Set<AiRule>(['digit', 'grade', 'school']);
-/** 1-B ② 낱말 끝에서 떼는 조사(긴 것 먼저) */
-const ALLOW_PARTICLES = longestFirst(['은', '는', '이', '가', '을', '를', '의', '에', '에서', '으로', '로', '와', '과', '도', '만', '까지', '부터']);
+/** 1-B ② 낱말 끝에서 떼는 조사(긴 것 먼저). 계획서 17개 + 합니다체 서술격 "입니다"(총괄 결정 — PR #109 권고 2) */
+const ALLOW_PARTICLES = longestFirst(['은', '는', '이', '가', '을', '를', '의', '에', '에서', '으로', '로', '와', '과', '도', '만', '까지', '부터', '입니다']);
+/** 숫자 뒤에 붙어도 수를 그대로 두는 꼬리(조사 · 서술격 · 어림 · 범위 말). 떼고 숫자만 남으면 막는다(막음 1 — "3부터" · "10입니다" · "20여" · "5씩") */
+const NUMBER_TAILS = longestFirst([
+  ...ALLOW_PARTICLES, '이다', '이며', '이고', '이나', '이라', '이요', '여', '씩', '정도', '쯤', '가량', '남짓', '이상', '이하', '미만', '초과', '내외', '안팎', '이내', '대', '께', '밖에', '마다', '보다', '처럼', '만큼', '뿐',
+]);
 /** 1-B ⑤ 일반어 목록(allowGeneric — 특정 학교를 가리키지 않는 종류 이름) */
 const GENERIC_TERMS: ReadonlySet<string> = new Set(
   ['학교', '중학교', '고등학교', '초등학교', '중학생', '초등학생', '학교급', '학년', '과학고', '영재학교', '영재교육원', '영재원', '고교'],
@@ -1688,26 +1702,50 @@ const WORD_CHAR = /[\p{L}\p{N}]/u;
 const NUM = '[\\p{N}一二三四五六七八九十百千萬万億]';
 /**
  * 1-B ③ 날짜 · 시간 · 수량 모양 — 낱말 안에 있으면 입력에 있어도 막는다.
- * 계획서 목록(월 · 일 · 시 · 시:분 · 3.2 · 3/2 · 3-2 · 명 · 원 · 배 · 개 · 회 · % · 점 · 등 · 위 · 분 · 초)에 년 · 주 · 번 · 큰 수 단위(5만원) · 범위(~) · 천 단위(,)를 더했다(막는 쪽으로만 넓힘).
+ * 계획서 목록(월 · 일 · 시 · 시:분 · 3.2 · 3/2 · 3-2 · 명 · 원 · 배 · 개 · 회 · 점 · 등 · 위 · 분 · 초)에 년 · 주 · 번 · 큰 수 단위(5만원) · 범위(~) · 천 단위(,)와
+ * 입시요강 단위(자 · 건 · 문항 · 과목 · 석 · 층 · 학급 · 팀 · 쪽 — 권고 2)를 더했다(막는 쪽으로만 넓힘). % · ％ 는 낱말 밖 글자라 applyAllow 가 따로 본다(막음 2).
  */
-const DATE_SHAPE_RE = new RegExp(`${NUM}+[십백천만억]*(?:월|일|시|년|명|원|배|개|회|%|％|점|등|위|분|초|주|번)|${NUM}+[./\\-:~,]${NUM}+`, 'u');
+const DATE_SHAPE_RE = new RegExp(
+  `${NUM}+[십백천만억]*(?:월|일|시|년|명|원|배|개|회|점|등|위|분|초|주|번|자|건|문항|과목|석|층|학급|팀|쪽)|${NUM}+[./\\-:~,]${NUM}+`,
+  'u',
+);
 /** 숫자만으로 된 낱말(계획서는 1~2자리 — 연도 · 인원처럼 읽히는 3자리 이상도 막는다) */
 const PURE_NUMBER_RE = new RegExp(`^${NUM}+$`, 'u');
 const HAS_NUMBER_RE = new RegExp(NUM, 'u');
-/** 1-B ③ 예외: 4자리 학년도(입력에 같은 글자가 있을 때만). 학년도가 든 다른 꼴(27학년도 · 2027학년도과학고)은 맞대지 않는다 */
-const SCHOOL_YEAR_RE = new RegExp(`^${NUM}{4}학년도$`, 'u');
+/** 1-B ③ 예외: 4자리 학년도(ASCII 숫자만 — 권고 5). 입력에 같은 글자가 있을 때만 */
+const SCHOOL_YEAR_RE = /^[0-9]{4}학년도$/u;
+/** 비정상 학년도: 두 자리 이상 숫자 + 학년도(27학년도 · ２０２７학년도 · 2027학년도과학고 안의 2027학년도). "3학년도"(3학년 + 도)는 아님 */
+const ODD_SCHOOL_YEAR_RE = new RegExp(`${NUM}{2,}학년도`, 'u');
+/** 낱말 바로 뒤(띄어쓰기 건너뜀)의 % · ％ — 수량(막음 2: "반영비율30%") */
+const PERCENT_AFTER_RE = /^\s*[%％‰]/u;
 
-/** 낱말의 맞댈 꼴: 그대로 + 끝 조사를 하나 · 둘 뗀 꼴(두 글자 이상 남을 때만). "2027학년도"의 "도" · "강원도"처럼 조사가 아닌 끝도 양쪽에 같은 규칙이라 맞대기는 맞다 */
+/**
+ * 낱말의 맞댈 꼴: 그대로 + 끝 조사를 하나 · 둘 뗀 꼴(두 글자 이상 남을 때만). 입력 낱말도 같은 규칙.
+ * "2027학년도"(4자리 학년도)의 끝 "도"는 조사로 떼지 않는다(막음 3 — 입력 "2027학년도" 가 "2027학년" 꼴을 만들지 않게).
+ */
 function wordForms(word: string): string[] {
   const forms = [word];
   let w = word;
   for (let k = 0; k < 2; k++) {
+    if (SCHOOL_YEAR_RE.test(w)) break;
     const p = ALLOW_PARTICLES.find((x) => w.endsWith(x) && w.length - x.length >= 2);
     if (!p) break;
     w = w.slice(0, -p.length);
     forms.push(w);
   }
   return forms;
+}
+
+/** 수 꼬리를 세 번까지(남는 글자 수 제한 없이) 떼어 숫자만 남는가(막음 1 — "3부터" · "1에서는" · "10입니다" · "20여") */
+function isNumberWithTail(word: string): boolean {
+  let w = word;
+  for (let k = 0; k <= 3; k++) {
+    if (PURE_NUMBER_RE.test(w)) return true;
+    const p = NUMBER_TAILS.find((x) => w.endsWith(x) && w.length > x.length);
+    if (!p) return false;
+    w = w.slice(0, -p.length);
+  }
+  return PURE_NUMBER_RE.test(w);
 }
 
 interface AllowEntry {
@@ -1730,33 +1768,37 @@ function allowIndex(terms: readonly AllowSource[]): AllowEntry[] {
   return out;
 }
 
-/** 입력 낱말 u 안에 AI 낱말 f 가 들어 있는가(숫자가 든 f 는 앞뒤가 숫자가 아닌 자리만 — "2단계" ⊄ "12단계") */
-function containsWord(u: string, f: string): boolean {
-  const numeric = HAS_NUMBER_RE.test(f);
-  for (let i = u.indexOf(f); i >= 0; i = u.indexOf(f, i + 1)) {
-    if (!numeric) return true;
-    const before = u.slice(0, i);
-    const after = u.slice(i + f.length);
-    if (!new RegExp(`${NUM}$`, 'u').test(before) && !new RegExp(`^${NUM}`, 'u').test(after)) return true;
+/** 이 낱말을 날짜 · 시간 · 수량 · 비정상 학년도로 보고 막는가(1-B ③) */
+function isBlockedShape(word: string, forms: readonly string[], schoolYear: string | undefined): boolean {
+  if (/[^\p{L}\p{N}]/u.test(word)) {
+    // 겹친 걸림을 묶은 자리("중2~3" · "3.2")는 문장부호가 든다 — 날짜 · 범위 모양이면 막고, 아니면 맞대지 않는다(입력 낱말에는 문장부호가 없다)
+    return true;
   }
-  return false;
+  if (isNumberWithTail(word)) return true;
+  if (forms.some((f) => DATE_SHAPE_RE.test(f) || PURE_NUMBER_RE.test(f))) return true;
+  if (schoolYear) return false;
+  // 학년도: 두 자리 이상 숫자 + 학년도, 또는 학년도 뒤에 글자가 붙은 꼴만 막는다. "3학년도" · "학년도"(학년 + 보조사 도)는 맞대기로 넘긴다
+  if (forms.some((f) => ODD_SCHOOL_YEAR_RE.test(f))) return true;
+  const last = forms[forms.length - 1];
+  return /학년도./u.test(last);
 }
 
-/** AI 낱말 하나를 입력 · 일반어와 맞댄다. 허용이면 { token, source, fromReference }, 아니면 null(1-B ③ ④ ⑤ ⑥) */
+/**
+ * AI 낱말 하나를 입력 · 일반어와 맞댄다. 허용이면 { token, source, fromReference }, 아니면 null(1-B ③ ④ ⑤ ⑥).
+ * 맞대기: 같은 꼴, 또는 숫자가 없는 3글자 이상 꼴이 입력 낱말의 앞부분(권고 3 — "경기북과학고등학교" ⊃ "경기북과학고", "북과학고"는 아님).
+ * 숫자가 든 꼴은 같은 꼴만(막음 4 — "경기북과학고30명" 에서 "과학고30" · "인원80" 을 꺼내 쓰지 못함).
+ */
 function allowWord(word: string, index: readonly AllowEntry[], generic: boolean): { token: string; source: string; fromReference: boolean } | null {
   const forms = wordForms(word);
   const schoolYear = forms.find((f) => SCHOOL_YEAR_RE.test(f));
-  if (!schoolYear) {
-    if (forms.some((f) => f.includes('학년도'))) return null;
-    if (forms.some((f) => DATE_SHAPE_RE.test(f) || PURE_NUMBER_RE.test(f))) return null;
-  }
-  // 학년도는 같은 글자만(부분 일치 없음). 나머지는 같거나 3글자 이상이면서 입력 낱말 하나의 일부
+  if (isBlockedShape(word, forms, schoolYear)) return null;
   const cands = schoolYear ? [schoolYear] : forms;
   const hit = (e: AllowEntry): string | null => {
     for (const f of cands) {
+      const numeric = HAS_NUMBER_RE.test(f);
       for (const u of e.forms) {
         if (f === u) return f;
-        if (!schoolYear && [...f].length >= 3 && containsWord(u, f)) return f;
+        if (!numeric && [...f].length >= 3 && u.startsWith(f)) return f;
       }
     }
     return null;
@@ -1786,7 +1828,8 @@ function wordSpan(text: string, index: number, length: number): [number, number]
 
 /**
  * 원칙 1 걸림 가운데 입력 값으로 허용할 것을 고른다. 돌려주는 kept 는 남길 걸림, allowed 는 허용한 낱말(자리마다 한 건).
- * 한 낱말 자리에 허용 없는 규칙(② ③ ④ ⑦ ⑧)의 걸림이 함께 있으면 그 자리의 걸림은 하나도 허용하지 않는다.
+ * 걸림마다 낱말 자리로 넓힌 뒤 겹치는 자리를 하나로 묶는다(권고 1 — "#경기북과학고" · "김학교 학생" · "중2~3").
+ * 묶음 안에 허용 없는 규칙(② ③ ④ ⑦ ⑧)의 걸림이 있거나, 바로 뒤가 % · ％ 이면 그 묶음의 걸림은 하나도 허용하지 않는다.
  */
 function applyAllow(
   text: string,
@@ -1795,40 +1838,61 @@ function applyAllow(
   index: readonly AllowEntry[],
   generic: boolean,
 ): { kept: PrincipleHit[]; allowed: AllowedHit[] } {
-  const spans = new Map<string, { s: number; e: number; locked: boolean }>();
-  const keyOf = (h: PrincipleHit) => wordSpan(text, h.index, h.match.length).join(':');
-  for (const h of hits) {
-    const k = keyOf(h);
-    const [s, e] = k.split(':').map(Number);
-    const sp = spans.get(k) ?? { s, e, locked: false };
-    if (!ALLOWABLE_RULES.has(h.rule)) sp.locked = true;
-    spans.set(k, sp);
+  const spans = hits
+    .map((h) => {
+      const [s, e] = wordSpan(text, h.index, h.match.length);
+      return { s, e, h };
+    })
+    .sort((a, b) => a.s - b.s || a.e - b.e);
+  const groups: { s: number; e: number; hits: PrincipleHit[]; locked: boolean }[] = [];
+  for (const x of spans) {
+    const g = groups[groups.length - 1];
+    if (g && x.s < g.e) {
+      g.e = Math.max(g.e, x.e);
+      g.hits.push(x.h);
+      if (!ALLOWABLE_RULES.has(x.h.rule)) g.locked = true;
+    } else {
+      groups.push({ s: x.s, e: x.e, hits: [x.h], locked: !ALLOWABLE_RULES.has(x.h.rule) });
+    }
   }
-  const verdict = new Map<string, boolean>();
+  const allowedHits = new Set<PrincipleHit>();
   const allowed: AllowedHit[] = [];
-  for (const [k, sp] of spans) {
-    const r = sp.locked ? null : allowWord(text.slice(sp.s, sp.e), index, generic);
-    verdict.set(k, Boolean(r));
-    if (r) allowed.push({ field, match: text.slice(sp.s, sp.e), token: r.token, source: r.source, fromReference: r.fromReference });
+  for (const g of groups) {
+    if (g.locked || PERCENT_AFTER_RE.test(text.slice(g.e))) continue;
+    const word = text.slice(g.s, g.e);
+    const r = allowWord(word, index, generic);
+    if (!r) continue;
+    for (const h of g.hits) allowedHits.add(h);
+    allowed.push({ field, match: word, token: r.token, source: r.source, fromReference: r.fromReference });
   }
-  const kept = hits.filter((h) => !(ALLOWABLE_RULES.has(h.rule) && verdict.get(keyOf(h))));
-  return { kept, allowed };
+  return { kept: hits.filter((h) => !allowedHits.has(h)), allowed };
 }
 
 /**
  * AI 가 낸 제목 · 요약 · 본문을 모두 본다(계획서 1-C). 막는 걸림(level 'block')이 하나라도 있으면 passed = false.
  * 사람 이름 "의심"(person_name_suspect)은 level 'warn' 으로 hits 에 담기만 하고 passed 에 들지 않는다.
  * 본문은 문단을 빈 줄로 이은 글이다(정해진 모양의 paragraphs 를 '\n\n' 으로 이음).
- * hits 순서: 제목 → 요약 → 본문, 칸 안에서는 위치 순(길이 검사는 칸 끝에).
+ * draft.sections(소제목 붙은 단락 — 입시정보 1-E)를 주면 draft.body 대신 단락 글을 빈 줄로 이은 글을 본문으로 보고,
+ *   소제목마다 field 'heading' 으로 제목과 같은 검사(원칙 1 · 금지 문구 · 개인정보 · 서식 # · 한 줄 · 길이 limits.heading)를 한다.
+ *   문단 수는 sections 수, 문단 하나는 단락 글 하나다. "## 소제목" 을 이은 본문은 넘기지 않는다(# 가 ⑧ 서식에 걸림).
+ * hits 순서: 제목 → 요약 → 소제목(차례대로) → 본문, 칸 안에서는 위치 순(길이 검사는 칸 끝에).
  */
 export function aiTextCheck(draft: AiDraft, ctx: AiGuardContext = {}): AiCheckResult {
   const hits: AiHit[] = [];
-  const limits = ctx.limits ?? AI_LIMITS;
+  const limits: AiLimits = ctx.limits ?? AI_LIMITS;
   const allowOn = ctx.allowTerms !== undefined || ctx.allowGeneric !== undefined;
   const index = allowOn ? allowIndex(ctx.allowTerms ?? []) : [];
   const allowed: AllowedHit[] = [];
-  for (const field of ['title', 'summary', 'body'] as const) {
-    const raw = typeof draft?.[field] === 'string' ? draft[field].normalize('NFC') : '';
+  const str = (v: unknown) => (typeof v === 'string' ? v : '');
+  const sections = Array.isArray(draft?.sections) ? draft.sections : null;
+  const items: { field: AiField; value: string }[] = [
+    { field: 'title', value: str(draft?.title) },
+    { field: 'summary', value: str(draft?.summary) },
+    ...(sections ?? []).map((s) => ({ field: 'heading' as const, value: str(s?.heading) })),
+    { field: 'body', value: sections ? sections.map((s) => str(s?.text)).join('\n\n') : str(draft?.body) },
+  ];
+  for (const { field, value } of items) {
+    const raw = value.normalize('NFC');
     const text = stripHidden(raw).replace(FILLER_RE, '');
     const found: { rule: AiRule; index: number; match: string; why: string; from: string; level: AiLevel }[] = [];
     const add = (rule: AiRule, index: number, match: string, why: string, from = text, level: AiLevel = 'block') => found.push({ rule, index, match, why, from, level });
@@ -1887,15 +1951,23 @@ export function aiTextCheck(draft: AiDraft, ctx: AiGuardContext = {}): AiCheckRe
       len('비어 있음', `${label}이 비어 있습니다.`);
       continue;
     }
-    if (field === 'title' && [...text.trim()].length > limits.title) len(`${[...text.trim()].length}자`, `제목은 ${limits.title}자까지입니다.`);
-    if (field === 'summary' && [...text.trim()].length > limits.summary) len(`${[...text.trim()].length}자`, `요약은 ${limits.summary}자까지입니다.`);
+    const chars = [...text.trim()].length;
+    if (field === 'title' && chars > limits.title) len(`${chars}자`, `제목은 ${limits.title}자까지입니다.`);
+    if (field === 'summary' && chars > limits.summary) len(`${chars}자`, `요약은 ${limits.summary}자까지입니다.`);
+    if (field === 'heading') {
+      const max = limits.heading ?? AI_HEADING_DEFAULT;
+      if (chars > max) len(`${chars}자`, `소제목은 ${max}자까지입니다.`, text.trim());
+    }
     if (field === 'body') {
-      const paras = text.split(/\n[ \t]*\n/).map((p) => p.trim()).filter(Boolean);
+      const paras = sections
+        ? sections.map((s) => stripHidden(str(s?.text).normalize('NFC')).replace(FILLER_RE, '').trim())
+        : text.split(/\n[ \t]*\n/).map((p) => p.trim()).filter(Boolean);
       if (paras.length > limits.paragraphs) len(`문단 ${paras.length}개`, `문단은 ${limits.paragraphs}개까지입니다.`);
-      for (const p of paras) {
+      paras.forEach((p, i) => {
+        if (sections && p.replace(/[\sᅟᅠㅤﾠ⠀]/g, '') === '') len('비어 있음', `${i + 1}번째 소제목의 단락이 비어 있습니다.`);
         const n = visibleLength(p);
         if (n > limits.paragraph) len(`${n}자`, `문단 하나는 띄어쓰기를 빼고 ${limits.paragraph}자까지입니다.`, sentenceFinder(p)(0, 1));
-      }
+      });
       const total = visibleLength(text);
       if (total > limits.body) len(`${total}자`, `본문은 띄어쓰기를 빼고 ${limits.body}자까지입니다.`);
     }
