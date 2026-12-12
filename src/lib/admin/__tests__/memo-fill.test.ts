@@ -215,7 +215,9 @@ test('틀 고르기 묶음: 자주 쓰는 4개가 맨 위, 모든 틀이 한 번
   assert.deepEqual(groups[0].codes, ['class_open', 'event_notice', 'newsletter', 'general_notice']);
   assert.deepEqual([...FREQUENT_TEMPLATES], groups[0].codes);
   const all = groups.flatMap((g) => g.codes);
-  assert.deepEqual([...all].sort(), [...TEMPLATE_CODES].sort());
+  // 통합 입시정보(admission_info)는 공지 · 센터 이야기 글 만들기의 틀 고르기에 두지 않는다(원장님 전용 입시정보 길 — 입시정보 계획서 1-C · 1-I W-E)
+  assert.deepEqual([...all].sort(), TEMPLATE_CODES.filter((c) => c !== 'admission_info').sort());
+  assert.equal(all.includes('admission_info'), false);
   assert.equal(new Set(all).size, all.length);
   const closed = groups.find((g) => g.key === 'closed');
   assert.ok(closed?.fold);

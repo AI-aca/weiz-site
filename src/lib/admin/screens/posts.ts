@@ -455,7 +455,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
           soon ? h('p', { class: 'adm-lock-note', role: 'note', 'data-template-soon': '' }, soon) : null,
         ),
       );
-    } else if (!row && templatesFor(type).length) {
+    } else if (!row && type !== 'admission' && templatesFor(type).length) {
+      // 입시정보 틀(admission_info)의 글 만들기 길(/admin/write/?from=admission)은 입시정보 관리자 화면 작업(입시정보 계획서 1-I W-E)이 붙인다
       form.append(
         h(
           'p',

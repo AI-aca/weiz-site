@@ -191,6 +191,7 @@ export const TEMPLATE_DESC: Record<TemplateCode, string> = {
   admission_story: '제목 · 본문 · 사진을 넣습니다.',
   class_look: '어떤 수업이었는지 한 줄과 본문만 써도 됩니다.',
   study_note: '노트의 좋은 점 한 줄과 본문만 써도 됩니다.',
+  admission_info: '분류와 어떤 내용인지 한 줄만 넣어도 됩니다. 학교 · 일정 · 요점을 넣으면 글에 상자와 일정 카드로 보입니다.',
 };
 
 const LIST_HREF: Record<PostType, string> = { notice: '/admin/notices/', story: '/admin/stories/', admission: '/admin/admission/' };
