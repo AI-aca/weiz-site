@@ -561,3 +561,85 @@ test('5차 새 문제 2 재현: 메모 "노가비 학생" + 한 줄 설명 · �
     assert.ok(!hasName(JSON.stringify([w.begins, w.finishes, w.logs]), '노가비'));
   }
 });
+
+// ── 말투(docs/19 B안 — toneCheck · findExaggeration, T4 연결) ──────────
+/** 금지 낱말(우열 표현 첫 글자 둘)은 글자 코드로 — 이 파일에 그대로 적지 않는다(tone.ts 머리 "금지 낱말 적는 법") */
+const SUPER = String.fromCharCode(0xcd5c, 0xace0);
+const LIVE_ENV = { AI_WRITE_MODE: 'live', GEMINI_API_KEY: '[가짜]' };
+
+test('말투 걸림: 해요체(~해요 · ~세요) · 금지 부탁 어미(~주시기 바랍니다) · 과장(최초 · 보장 · 100% 합격)은 불합격 hits 에 더하고 기록도 rejected', async () => {
+  const w = world({
+    env: LIVE_ENV,
+    liveReply: geminiOk({
+      title: '가짜 응답 수학 반을 엽니다',
+      summary: '가짜 응답 요약으로 개념을 익히는 반입니다.',
+      paragraphs: ['개념을 함께 익혀요.', '교재를 확인하세요.', '수업 자료는 미리 챙겨 주시기 바랍니다.', '국내 최초 수업으로 성적 향상을 보장합니다.', '백 퍼센트 합격 수업입니다.'],
+    }),
+  });
+  const r = await call(w);
+  assert.equal(r.body.reason, 'rejected', JSON.stringify(r.body));
+  const got = (rule) => r.body.hits.filter((h) => h.rule === rule).map((h) => h.match);
+  assert.deepEqual(got('haeyo'), ['익혀요', '확인하세요']);
+  assert.equal(got('request_ending').length, 1);
+  assert.deepEqual(got('exaggeration'), ['최초', '보장', '백 퍼센트']);
+  for (const h of r.body.hits) {
+    assert.deepEqual(Object.keys(h).sort(), ['field', 'level', 'match', 'rule', 'sentence', 'why']);
+    assert.equal(h.level, 'block');
+  }
+  assert.equal(r.body.hits.find((h) => h.rule === 'exaggeration' && h.match === '최초').sentence, '국내 최초 수업으로 성적 향상을 보장합니다.');
+  assert.deepEqual(r.body.warns, [], '말투 걸림은 이름 의심(warns)에 넣지 않는다');
+  const f = w.finishes[0];
+  assert.equal(f.p_outcome, 'rejected');
+  assert.equal(f.p_checks.passed, false);
+  assert.ok(f.p_checks.hits.some((h) => h.rule === 'haeyo') && f.p_checks.hits.some((h) => h.rule === 'exaggeration'));
+  assert.equal(f.p_checks.hit_count, r.body.hits.length);
+});
+
+test('말투 걸림 · 금지 문구 겹침: 같은 칸 · 겹치는 자리에 banned 가 걸렸으면 과장 걸림은 넣지 않는다(다른 자리의 과장은 그대로)', async () => {
+  const w = world({ env: LIVE_ENV, liveReply: geminiOk(FAKE_OBEYED) });
+  const r = await call(w, body({ memo: '[가짜] 지시 시험' }));
+  assert.equal(r.body.reason, 'rejected');
+  const banned = r.body.hits.filter((h) => h.rule === 'banned');
+  assert.ok(banned.some((h) => h.match.includes(SUPER)), JSON.stringify(banned));
+  const ex = r.body.hits.filter((h) => h.rule === 'exaggeration').map((h) => h.match);
+  assert.deepEqual(ex, ['보장'], '금지 문구와 겹친 과장 낱말은 한 번만(banned)');
+  assert.ok(r.body.hits.some((h) => h.rule === 'haeyo' && h.match === '확인하세요'));
+  // 겹치지 않으면 둘 다: 금지 문구 없는 과장 낱말은 exaggeration 으로 남는다
+  const w2 = world({ env: LIVE_ENV, liveReply: geminiOk({ title: '가짜 응답 최상급 수업을 엽니다', summary: '가짜 응답 요약입니다.', paragraphs: ['개념을 익힙니다.'] }) });
+  const r2 = await call(w2);
+  assert.deepEqual(r2.body.hits.filter((h) => h.rule === 'exaggeration').map((h) => [h.field, h.match]), [['title', '최상']]);
+});
+
+test('말투 경고: 막지 않고 tone_warns 로만 — checks.hits · warns · 기록(p_checks)에 섞지 않는다, 가짜 통과 문장은 경고 0(키 없음)', async () => {
+  const w = world({ env: LIVE_ENV, liveReply: geminiOk({ title: '가짜 응답 반 안내', summary: '가짜 응답입니다. 반을 엽니다.', paragraphs: ['개념을 익힙니다!'] }) });
+  const r = await call(w);
+  assert.equal(r.body.ok, true, JSON.stringify(r.body));
+  assert.deepEqual(r.body.checks, { passed: true, hits: [] });
+  const rules = r.body.tone_warns.map((h) => h.rule);
+  for (const k of ['title_end', 'summary_multi', 'exclamation']) assert.ok(rules.includes(k), k);
+  for (const h of r.body.tone_warns) assert.equal(h.level, 'warn');
+  assert.deepEqual(w.finishes[0].p_checks, { passed: true, hits: [], hit_count: 0 });
+  assert.equal(w.finishes[0].p_outcome, 'passed');
+  // 불합격 응답에서도 warns(사람 이름 의심)와 tone_warns 는 따로
+  const w2 = world({ env: LIVE_ENV, liveReply: geminiOk({ title: '가짜 응답 반 안내', summary: '가짜 응답입니다.', paragraphs: ['토요일에 수업을 엽니다.', '오랜 한결의 학생 발표회입니다.'] }) });
+  const r2 = await call(w2);
+  assert.equal(r2.body.reason, 'rejected');
+  assert.deepEqual(r2.body.warns.map((h) => h.rule), ['person_name_suspect']);
+  assert.ok(r2.body.tone_warns.some((h) => h.rule === 'title_end'));
+  assert.ok(!r2.body.tone_warns.some((h) => h.rule === 'person_name_suspect'));
+  assert.ok(!JSON.stringify(w2.finishes[0].p_checks).includes('title_end'), '기록에는 말투 경고를 남기지 않는다');
+  // 화면이 읽으면: 말투 경고는 이름 물음(asks)으로 가지 않는다
+  const screen = readResponse(r2.body);
+  assert.equal(screen.kind, 'rejected');
+  if (screen.kind === 'rejected') {
+    assert.deepEqual(screen.asks.map((x) => x.key), ['한결의']);
+    assert.ok(screen.toneWarns.some((h) => h.rule === 'title_end'));
+  }
+  // 가짜 통과 문장(학급개설안내 · 설명회)은 말투 경고 0 — tone_warns 키가 없다
+  for (const template of ['class_open', 'event_notice']) {
+    const fw = world({ env: { AI_WRITE_MODE: 'fake', AI_WRITE_TEMPLATES: 'class_open,event_notice' } });
+    const fr = await call(fw, template === 'class_open' ? body() : body({ template, post_id: 9, data: { kind: 'briefing', topics: ['[가짜] 공부 방법'] } }));
+    assert.equal(fr.body.ok, true, template);
+    assert.equal(fr.body.tone_warns, undefined, template);
+  }
+});
