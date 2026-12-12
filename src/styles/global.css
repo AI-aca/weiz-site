@@ -10,6 +10,11 @@ html {
   scroll-padding-top: var(--header-h);
 }
 
+/* Tab 포커스가 하단 바(BottomBar, 57px + safe-area) 밑으로 들어가지 않게(WCAG 2.4.11 · verify C4). */
+html:has([data-bottom-bar]) {
+  scroll-padding-bottom: calc(var(--bottombar-h) + 8px + env(safe-area-inset-bottom));
+}
+
 body {
   min-height: 100svh;
   overflow-wrap: break-word;
