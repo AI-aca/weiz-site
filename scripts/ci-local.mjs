@@ -4,7 +4,7 @@
  *
  *   npm run ci:local -- --fast       정적 검사(타입 · CSS · 코드 · 저장소 규칙 · 자가 시험) + 단위 시험. 작업 중 · 올리기 전
  *   npm run ci:local                 build → 정적 검사(--require-dist) → 정적 점검 → 채점 자가 시험 → 단위 시험 → verify → 디자인 점검. PR 전
- *   npm run ci:local -- --with-e2e   위 전체 + 가짜 글 빌드 → 브라우저 시험 7종을 한 번에 하나씩 → (실패해도) 일반 npm run build 로 되돌림.
+ *   npm run ci:local -- --with-e2e   위 전체 + 가짜 글 빌드 → 브라우저 시험 8종을 한 번에 하나씩 → (실패해도) 일반 npm run build 로 되돌림.
  *                                    화면을 건드린 PR 전
  *   --with-live    운영 DB 읽기 전용 조회 시험(anon-live, 행을 만들지 않음 — WEIZ_LIVE_INSERT 는 지운다). 기본에서는 돌리지 않는다
  *   --verbose      각 단계의 전체 출력을 화면에 찍는다(기본은 조용히: 통과 단계 한 줄, 실패 단계만 걸린 줄)
@@ -18,7 +18,7 @@
  * 결과 요약(기계용): reports/ci-local/summary.json — 커밋 해시 · 작업 폴더가 깨끗했는지 · 단계별 통과 여부 · 건수 · 시간.
  *   총괄 · 채점자는 이 파일의 commit 이 PR 머리와 같고 clean 이 true 이면 같은 검사를 다시 돌리지 않아도 된다.
  *
- * 포트(4321 은 쓰지 않는다): CI_LOCAL_PORT_BASE(기본 4460)부터 9개를 단계마다 나눠 쓴다. 가짜 Supabase 는 CI_LOCAL_FAKE_DB_PORT(기본 50000+기준).
+ * 포트(4321 은 쓰지 않는다): CI_LOCAL_PORT_BASE(기본 4460)부터 10개를 단계마다 나눠 쓴다. 가짜 Supabase 는 CI_LOCAL_FAKE_DB_PORT(기본 50000+기준).
  *   기준을 주지 않았는데 포트가 차 있으면(다른 작업공간의 시험) 20씩 올려 빈 묶음을 찾는다. 단계별 환경 변수(VERIFY_PORT 등)를 직접 주면 그 값을 쓴다.
  * 브라우저 시험은 한 번에 하나(--test-concurrency=1, 단계도 순서대로). 외부 패키지 없이 Node 표준 모듈만 쓴다.
  * 이 명령에 들지 않는 브라우저 시험: mask.e2e · mask-detect.e2e(빌드와 상관없는 사진 가리기 도구 — 따로 node 로 실행).
@@ -70,7 +70,7 @@ function portFree(port) {
   });
 }
 
-const PORT_KEYS = ['VERIFY_PORT', 'QUALITY_PORT', 'POSTS_PORT', 'FAKE_PORT', 'HUB_PORT', 'BOARD_PORT', 'ADMIN_MOCK_PORT', 'EDITOR_MOCK_PORT', 'FORMS_PORT'];
+const PORT_KEYS = ['VERIFY_PORT', 'QUALITY_PORT', 'POSTS_PORT', 'FAKE_PORT', 'HUB_PORT', 'BOARD_PORT', 'ADMIN_MOCK_PORT', 'EDITOR_MOCK_PORT', 'FORMS_PORT', 'MODAL_PORT'];
 
 async function pickPorts() {
   const fixedBase = process.env.CI_LOCAL_PORT_BASE ? Number(process.env.CI_LOCAL_PORT_BASE) : null;
@@ -134,6 +134,7 @@ async function planSteps(ports) {
     steps.push(
       { name: 'build-fake', label: '가짜 글 빌드', cmd: node('scripts/build-fake.mjs') },
       { name: 'posts-e2e', label: '글 화면 시험', cmd: t('src/components/posts/tests/posts.e2e.mjs'), needs: 'build-fake' },
+      { name: 'modal-e2e', label: '카드 목록 · 바로 보기 창 시험', cmd: t('src/components/posts/tests/modal.e2e.mjs'), needs: 'build-fake' },
       { name: 'center-fake', label: '센터 가짜 데이터 시험', cmd: t('src/components/center/tests/fake-data.test.mjs'), needs: 'build-fake' },
       { name: 'hub-e2e', label: '합격 실적 · 설명회 시험', cmd: t('src/components/hub/tests/hub.e2e.mjs'), needs: 'build-fake' },
       { name: 'results-board', label: '실적 숫자판 배치 시험', cmd: t('src/components/hub/tests/results-board.e2e.mjs'), needs: 'build-fake' },
@@ -330,7 +331,7 @@ async function main() {
     process.exit(2);
   }
   console.log(
-    `ci:local ${MODE}${LIVE ? ' + live' : ''}${ONLY ? ` (only ${ONLY.join(',')})` : ''} · ${commit.slice(0, 7)}${dirtyFiles.length ? ` (수정 ${dirtyFiles.length}개)` : ''} · 포트 ${ports.VERIFY_PORT}~${ports.FORMS_PORT}, 가짜 DB ${ports.FAKE_SUPABASE_PORT} · 로그 ${path.relative(ROOT, LOG_DIR).split(path.sep).join('/')}/`,
+    `ci:local ${MODE}${LIVE ? ' + live' : ''}${ONLY ? ` (only ${ONLY.join(',')})` : ''} · ${commit.slice(0, 7)}${dirtyFiles.length ? ` (수정 ${dirtyFiles.length}개)` : ''} · 포트 ${ports.VERIFY_PORT}~${ports.MODAL_PORT}, 가짜 DB ${ports.FAKE_SUPABASE_PORT} · 로그 ${path.relative(ROOT, LOG_DIR).split(path.sep).join('/')}/`,
   );
 
   /** @type {{ name: string, label: string, status: 'pass' | 'fail' | 'skip', count: string, seconds: number, log: string | null, note?: string }[]} */
