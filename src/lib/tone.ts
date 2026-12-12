@@ -274,11 +274,39 @@ export const EXAGGERATION_PERCENT = {
 
 const WHY_EXAGGERATION = '과장 · 단정 표현은 쓰지 않습니다(docs/19 4절, 학원법 과대광고 위험). 학생이 하는 일 · 수업 순서 같은 사실로 바꾸세요.';
 
+/**
+ * 정규식(g)이 찾은 것마다 fn 을 부른다. s.matchAll(re) 와 같은 결과를 같은 순서로 낸다 —
+ * matchAll 은 부를 때마다 정규식을 복제하고 반복자를 만들어, 짧은 문장 수천 개에 규칙 스무 개를 돌리면 그 비용이 대부분이 된다.
+ * 처음부터(lastIndex 0) 찾고, 다 찾으면 exec 가 lastIndex 를 0 으로 되돌린다. 빈 찾음은 한 글자(u 이면 한 코드 포인트) 건너뛴다.
+ * fn 안에서 같은 re 를 다시 쓰지 않는다.
+ */
+function eachMatch(re: RegExp, s: string, fn: (m: RegExpExecArray) => void): void {
+  re.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(s)) !== null) {
+    fn(m);
+    if (m[0].length === 0) {
+      const i = re.lastIndex;
+      const c = s.charCodeAt(i);
+      const pair = re.unicode && c >= 0xd800 && c <= 0xdbff && i + 1 < s.length && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00;
+      re.lastIndex = i + (pair ? 2 : 1);
+    }
+  }
+}
+
+/** 정규식(g)이 글 어디에서든 한 번이라도 찾는가. lastIndex 는 0 으로 둔다 */
+function testWhole(re: RegExp, s: string): boolean {
+  re.lastIndex = 0;
+  const hit = re.test(s);
+  re.lastIndex = 0;
+  return hit;
+}
+
 /** 과장 낱말 찾기. text 는 방문자가 읽는 글자여야 한다(CSS · 코드 · 주석을 넣지 않는다). index 는 stripToneHidden 한 글자 기준. 위치 순 */
 export function findExaggeration(text: string): { match: string; index: number; why: string }[] {
   const t = stripToneHidden(text);
   const out: { match: string; index: number; why: string }[] = [];
-  for (const x of EXAGGERATION_WORDS) for (const m of t.matchAll(x.re)) out.push({ match: m[0], index: m.index, why: WHY_EXAGGERATION });
+  for (const x of EXAGGERATION_WORDS) eachMatch(x.re, t, (m) => out.push({ match: m[0], index: m.index, why: WHY_EXAGGERATION }));
   // 문장 경계는 한 번만 구하고, 문장마다 성과 낱말이 있는지도 한 번만 잰다(같은 문장의 100% 가 수천 개여도 글 길이에 비례)
   // "100.0%" 처럼 찾은 글자 안의 마침표는 문장 끝이 아니므로, 찾은 글자가 걸친 토막(k1..k2)을 모두 본다
   let ends: number[] | null = null;
@@ -291,14 +319,14 @@ export function findExaggeration(text: string): { match: string; index: number; 
     }
     return has;
   };
-  for (const m of t.matchAll(EXAGGERATION_PERCENT.re)) {
+  eachMatch(EXAGGERATION_PERCENT.re, t, (m) => {
     ends ??= sentenceEnds(t);
     const k1 = firstEndAfter(ends, m.index);
     const k2 = firstEndAfter(ends, m.index + m[0].length - 1);
     let has = false;
     for (let k = k1; k <= k2 && !has; k += 1) has = segmentHas(k);
     if (has) out.push({ match: m[0], index: m.index, why: WHY_EXAGGERATION });
-  }
+  });
   return out.sort((a, b) => a.index - b.index);
 }
 
@@ -449,11 +477,38 @@ export function splitSentences(text: string): string[] {
 /** 띄어쓰기 뺀 글자 수 */
 const noSpaceLength = (s: string) => [...s.replace(/\s/g, '')].length;
 
-/** 두 글자 묶음(띄어쓰기 뺌) */
+/**
+ * 정규식 \s 와 같은 글자(UTF-16 한 칸)인가: 탭 · 줄바꿈 · CR 등(U+0009~000D) · 띄어쓰기 · U+00A0 · U+1680 · U+2000~200A ·
+ * U+2028 · U+2029 · U+202F · U+205F · U+3000 · U+FEFF. 다른 제어 문자(U+0000~0008 등)는 \s 가 아니다 — 시험이 BMP 전부를 /\s/ 와 견준다
+ */
+const isSpaceUnit = (c: number): boolean =>
+  c === 0x20 ||
+  (c >= 0x09 && c <= 0x0d) ||
+  (c >= 0xa0 &&
+    (c === 0xa0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200a) || c === 0x2028 || c === 0x2029 || c === 0x202f || c === 0x205f || c === 0x3000 || c === 0xfeff));
+
+/**
+ * 두 글자 묶음(띄어쓰기 뺌). [...s.replace(/\s/g, '')] 로 나눈 글자(코드 포인트)를 이은 것과 같다 — 중간 글자 · 배열을 만들지 않고 한 번 훑는다.
+ * 띄어쓰기를 뺀 뒤 붙는 짝 잃은 서로게이트(높은 · 띄어쓰기 · 낮은)도 지운 뒤처럼 한 글자로 본다
+ */
 function bigrams(s: string): Set<string> {
-  const t = [...s.replace(/\s/g, '')];
   const g = new Set<string>();
-  for (let i = 0; i < t.length - 1; i += 1) g.add(t[i] + t[i + 1]);
+  let prev = '';
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s.charCodeAt(i);
+    if (isSpaceUnit(c)) continue;
+    let ch = s[i];
+    if (c >= 0xd800 && c <= 0xdbff) {
+      let j = i + 1;
+      while (j < s.length && isSpaceUnit(s.charCodeAt(j))) j += 1;
+      if (j < s.length && (s.charCodeAt(j) & 0xfc00) === 0xdc00) {
+        ch += s[j];
+        i = j;
+      }
+    }
+    if (prev) g.add(prev + ch);
+    prev = ch;
+  }
   return g;
 }
 
@@ -499,6 +554,12 @@ const atSticky = (re: RegExp, s: string, i: number) => {
   return re.test(s);
 };
 
+// HAEYO_FORM 에서 한 번 만들어 두는 찾기표(HAEYO_FORM 자체는 그대로 — "문서 = 코드" 시험이 본다)
+const HAEYO_BEFORE_SET: ReadonlySet<string> = new Set<string>([...HAEYO_FORM.before, ...HAEYO_FORM.contractSyllables]);
+const HAEYO_QUESTION_ONLY_SET: ReadonlySet<string> = new Set<string>(HAEYO_FORM.questionOnly);
+/** 줄어든 꼴 모음의 중성 번호(ㅏ=0 …)를 비트로 */
+const HAEYO_CONTRACT_VOWEL_MASK = HAEYO_FORM.contractVowels.reduce((mask, v) => mask | (1 << (v.charCodeAt(0) - VOWEL_BASE)), 0);
+
 /** 낱말이 해요체 어미로 끝나는가. after = 낱말 바로 뒤 자리 */
 function haeyoAt(word: string, s: string, after: number): boolean {
   if (word.length < 2) return false;
@@ -507,14 +568,13 @@ function haeyoAt(word: string, s: string, after: number): boolean {
   if (last !== '요') return false;
   if (word.endsWith('주세요')) return false; // 허용: 부탁 "~해 주세요 · 연락주세요"
   const p = word[word.length - 2];
-  let form = (HAEYO_FORM.before as readonly string[]).includes(p) || (HAEYO_FORM.contractSyllables as readonly string[]).includes(p);
+  let form = HAEYO_BEFORE_SET.has(p);
   const code = p.charCodeAt(0) - HANGUL_BASE;
   if (!form && code >= 0 && code < 11172 && code % 28 === 0) {
-    const vowel = String.fromCharCode(VOWEL_BASE + Math.floor(code / 28) % 21);
-    form = (HAEYO_FORM.contractVowels as readonly string[]).includes(vowel);
+    form = (HAEYO_CONTRACT_VOWEL_MASK & (1 << (Math.floor(code / 28) % 21))) !== 0;
   }
   if (!form) return false;
-  if ((HAEYO_FORM.questionOnly as readonly string[]).includes(p)) return atSticky(QUESTION_AT, s, after);
+  if (HAEYO_QUESTION_ONLY_SET.has(p)) return atSticky(QUESTION_AT, s, after);
   return atSticky(CLAUSE_END_AT, s, after);
 }
 
@@ -591,6 +651,48 @@ const SUMMARY_REQUEST_RE = /(?<![가-힣])(?:[가-힣]{1,12}\s?)?(?:주(?:세요
 const PAST_HAYEO_RE = /(?<![가-힣])[가-힣]{0,10}?하였습니(?:다|까)/gu;
 const EXCLAIM_RE = /[!！]/gu;
 const LEADING_BRACKETS = /^[\s[(【「『〈<［（]{0,8}/u;
+/** QUOTE_PAIRS 의 여는 따옴표. 없으면 quoteRanges 는 빈 목록이다 */
+const HAS_QUOTE_RE = /["'“‘「『«]/u;
+
+/**
+ * 문장 규칙 사전 거름(한 필드에 한 번). 꺼진 규칙은 그 필드의 어느 문장에서도 찾을 수 없어서 건너뛴다 — 결과 · 순서는 그대로다.
+ * 문장은 splitSentences 가 띄어쓰기 · 줄바꿈 자리에서 자른 필드 글자의 한 토막이고 앞뒤 글자는 공백(또는 글 끝)이다.
+ * 거르는 정규식은 ^ · $ 를 쓰지 않고 앞뒤 확인이 모두 한글 · 정해진 낱말(장 · 들 · 하 · 되 …)이라, 문장에서 찾으면 필드 전체에서도 반드시 찾는다.
+ * 필드에서만 찾고 문장에서는 못 찾는 경우(줄바꿈을 걸친 찾음)는 규칙을 켜 둘 뿐이라 결과에 영향이 없다.
+ */
+interface FieldGates {
+  /** 여는 따옴표가 있다(없으면 인용 구간 계산을 하지 않는다) */
+  hasQuote: boolean;
+  /** "요" · "죠"가 있다(없으면 해요체 낱말 훑기를 하지 않는다) */
+  haeyo: boolean;
+  exclaim: boolean;
+  /** 아래는 문장이 둘 이상일 때만 거른다(하나면 필드 전체 훑기가 곧 문장 훑기라 두 번 훑게 된다) */
+  request: readonly boolean[];
+  requestFormal: boolean;
+  address: boolean;
+  principal: boolean;
+  stock: readonly boolean[];
+  literary: readonly boolean[];
+  pastHayeo: boolean;
+  box: boolean;
+}
+
+function fieldGates(text: string, multi: boolean): FieldGates {
+  const has = (re: RegExp) => !multi || testWhole(re, text);
+  return {
+    hasQuote: HAS_QUOTE_RE.test(text),
+    haeyo: text.includes('요') || text.includes('죠'),
+    exclaim: text.includes('!') || text.includes('！'),
+    request: REQUEST_RES.map(has),
+    requestFormal: has(REQUEST_FORMAL_RE),
+    address: has(ADDRESS_RE),
+    principal: has(PRINCIPAL_DIRECT_RE),
+    stock: STOCK_PHRASES.map((p) => has(p.re)),
+    literary: LITERARY.map((l) => has(l.re)),
+    pastHayeo: has(PAST_HAYEO_RE),
+    box: has(BOX_RE),
+  };
+}
 
 /**
  * 말투 검사. 제목 · 요약 · 본문을 본다. 걸림(block)이 없으면 passed.
@@ -627,26 +729,38 @@ export function toneCheck(draft: ToneDraft, ctx: ToneContext = {}): ToneResult {
     const m = startRe.exec(s.slice(lead.length));
     return m ? m[0] : null;
   };
-  const spacing = (field: ToneField, s: string) => {
-    for (const re of spacedRes) for (const m of s.matchAll(re)) add('center_spacing', field, s, m[0]);
+  /** gates: 이 필드에서 켜 둘 띄어쓰기 규칙(spacedRes 와 같은 순서). 없으면 모두 */
+  const spacing = (field: ToneField, s: string, gates?: readonly boolean[]) => {
+    spacedRes.forEach((re, k) => {
+      if (!gates || gates[k]) eachMatch(re, s, (m) => add('center_spacing', field, s, m[0]));
+    });
   };
 
-  const sentenceRules = (field: ToneField, s: string) => {
+  const sentenceRules = (field: ToneField, s: string, g: FieldGates) => {
     let quotes: [number, number][] | null = null;
-    const quoted = (i: number) => inRanges((quotes ??= quoteRanges(s)), i);
-    for (const m of s.matchAll(WORD_RE)) {
-      if (haeyoAt(m[0], s, m.index + m[0].length)) add('haeyo', field, s, m[0], WHY.haeyo, quoted(m.index));
+    const quoted = (i: number) => g.hasQuote && inRanges((quotes ??= quoteRanges(s)), i);
+    if (g.haeyo) {
+      eachMatch(WORD_RE, s, (m) => {
+        if (haeyoAt(m[0], s, m.index + m[0].length)) add('haeyo', field, s, m[0], WHY.haeyo, quoted(m.index));
+      });
     }
-    for (const re of REQUEST_RES) for (const m of s.matchAll(re)) add('request_ending', field, s, m[0], WHY.request_ending, quoted(m.index));
-    for (const m of s.matchAll(REQUEST_FORMAL_RE)) add('request_formal', field, s, m[0]);
-    for (const m of s.matchAll(ADDRESS_RE)) add('address', field, s, m[0]);
-    for (const m of s.matchAll(PRINCIPAL_DIRECT_RE)) add('principal_direct', field, s, m[0]);
-    for (const p of STOCK_PHRASES) for (const m of s.matchAll(p.re)) add('stock_phrase', field, s, m[0]);
-    for (const l of LITERARY) for (const m of s.matchAll(l.re)) add('literary', field, s, m[0], `${WHY.literary} "${l.word}" → ${l.use}`);
-    for (const m of s.matchAll(PAST_HAYEO_RE)) add('past_hayeo', field, s, m[0]);
-    for (const m of s.matchAll(EXCLAIM_RE)) add('exclamation', field, s, m[0]);
-    if (field !== 'title') for (const m of s.matchAll(BOX_RE)) add('box_pointer', field, s, m[0]);
-    if (field === 'body') {
+    REQUEST_RES.forEach((re, k) => {
+      if (g.request[k]) eachMatch(re, s, (m) => add('request_ending', field, s, m[0], WHY.request_ending, quoted(m.index)));
+    });
+    if (g.requestFormal) eachMatch(REQUEST_FORMAL_RE, s, (m) => add('request_formal', field, s, m[0]));
+    if (g.address) eachMatch(ADDRESS_RE, s, (m) => add('address', field, s, m[0]));
+    if (g.principal) eachMatch(PRINCIPAL_DIRECT_RE, s, (m) => add('principal_direct', field, s, m[0]));
+    STOCK_PHRASES.forEach((p, k) => {
+      if (g.stock[k]) eachMatch(p.re, s, (m) => add('stock_phrase', field, s, m[0]));
+    });
+    LITERARY.forEach((l, k) => {
+      if (g.literary[k]) eachMatch(l.re, s, (m) => add('literary', field, s, m[0], `${WHY.literary} "${l.word}" → ${l.use}`));
+    });
+    if (g.pastHayeo) eachMatch(PAST_HAYEO_RE, s, (m) => add('past_hayeo', field, s, m[0]));
+    if (g.exclaim) eachMatch(EXCLAIM_RE, s, (m) => add('exclamation', field, s, m[0]));
+    if (field !== 'title' && g.box) eachMatch(BOX_RE, s, (m) => add('box_pointer', field, s, m[0]));
+    // 띄어쓰기 뺀 글자 수 ≤ 글자(UTF-16) 수이므로, 45자 이하 문장은 세지 않아도 경고가 없다
+    if (field === 'body' && s.length > SENTENCE.warnNoSpace) {
       const n = noSpaceLength(s);
       if (n > SENTENCE.maxNoSpace) add('sentence_long', field, s, `${n}자`, `${WHY.sentence_long} 이 문장은 ${SENTENCE.maxNoSpace}자를 넘습니다.`);
       else if (n > SENTENCE.warnNoSpace) add('sentence_long', field, s, `${n}자`);
@@ -663,7 +777,7 @@ export function toneCheck(draft: ToneDraft, ctx: ToneContext = {}): ToneResult {
     if (endWord) add('title_end', 'title', title, endWord);
     const len = [...title].length;
     if (len > TITLE.recommend) add('title_long', 'title', title, `${len}자`);
-    sentenceRules('title', title);
+    sentenceRules('title', title, fieldGates(title, false));
   }
 
   // 요약
@@ -675,8 +789,9 @@ export function toneCheck(draft: ToneDraft, ctx: ToneContext = {}): ToneResult {
     const len = [...summary].length;
     if (len > SUMMARY.recommend) add('summary_long', 'summary', summary, `${len}자`);
     if (summarySentences.length > SUMMARY.sentences) add('summary_multi', 'summary', summary, `${summarySentences.length}문장`);
-    for (const m of summary.matchAll(SUMMARY_REQUEST_RE)) add('summary_request', 'summary', summary, m[0]);
-    for (const s of summarySentences) sentenceRules('summary', s);
+    eachMatch(SUMMARY_REQUEST_RE, summary, (m) => add('summary_request', 'summary', summary, m[0]));
+    const gates = fieldGates(summary, summarySentences.length > 1);
+    for (const s of summarySentences) sentenceRules('summary', s, gates);
   }
 
   // 본문
@@ -686,13 +801,19 @@ export function toneCheck(draft: ToneDraft, ctx: ToneContext = {}): ToneResult {
     const c = startsWithCenter(first);
     if (c) add('center_start', 'body', first, c);
     const firstGrams = bigrams(first); // 한 번만 구한다(요약 문장이 수천 개여도 글 길이에 비례)
-    for (const s of summarySentences) {
-      const sim = jaccard(bigrams(s), firstGrams);
-      if (sim >= SUMMARY.maxSimilarityToFirst) add('summary_repeat', 'summary', s, `겹침 ${sim.toFixed(2)}`);
+    // 첫 문장의 묶음이 없으면 겹침은 늘 0 이라 견주지 않는다
+    if (firstGrams.size > 0) {
+      for (const s of summarySentences) {
+        const sim = jaccard(bigrams(s), firstGrams);
+        if (sim >= SUMMARY.maxSimilarityToFirst) add('summary_repeat', 'summary', s, `겹침 ${sim.toFixed(2)}`);
+      }
     }
+    const multi = bodySentences.length > 1;
+    const gates = fieldGates(body, multi);
+    const spacingGates = spacedRes.map((re) => !multi || testWhole(re, body));
     for (const s of bodySentences) {
-      spacing('body', s);
-      sentenceRules('body', s);
+      spacing('body', s, spacingGates);
+      sentenceRules('body', s, gates);
     }
     const last = bodySentences[bodySentences.length - 1];
     const key = closingKey(last);
