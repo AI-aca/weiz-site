@@ -6,6 +6,7 @@
  *   2. 병합 충돌 미리 검사: check:conflicts --tip <올릴 커밋> (최신 origin/main 과 실제 충돌이면 실패, 열린 PR 과 파일 겹침은 경고만)
  * 두 검사를 모두 돌린 뒤 결과를 함께 알린다(첫 실패에서 멈추지 않음 — 고칠 것을 한 번에 본다).
  * git 이 표준 입력으로 주는 "<로컬 ref> <로컬 커밋> <원격 ref> <원격 커밋>" 줄에서 올릴 커밋을 읽는다. 손으로 실행하면 HEAD.
+ * 원격 브랜치를 지우기만 하는 push(git push origin --delete <브랜치>)는 올릴 커밋이 없으므로 검사를 건너뛴다(PR #115 권고 1 — HEAD 로 대신 보지 않음).
  * 무거운 검사(타입 · eslint · 단위 시험)는 넣지 않는다: 올리기 전 묶음은 npm run ci:local -- --fast.
  *
  *   node scripts/pre-push-check.mjs [--base origin/main] [--no-fetch] [--no-prs]
@@ -35,6 +36,16 @@ export function pushedTips(stdin) {
   return tips;
 }
 
+/**
+ * 지우기만 하는 push 인가: ref 줄이 하나 이상 있고 모든 줄의 로컬 커밋이 0000…. 순수 함수 — 자가 시험이 부른다.
+ * 빈 입력(손으로 실행)은 false — 그때는 HEAD 를 본다.
+ * @param {string} stdin
+ */
+export function isDeleteOnlyPush(stdin) {
+  const lines = stdin.replace(/\r/g, '').split('\n').map((l) => l.trim().split(/\s+/)).filter((p) => p.length >= 4);
+  return lines.length > 0 && lines.every((p) => ZERO.test(p[1]));
+}
+
 function readStdin() {
   if (process.stdin.isTTY) return '';
   try {
@@ -53,7 +64,12 @@ function main() {
     process.exit(2);
   }
   const started = Date.now();
-  const fromGit = pushedTips(readStdin());
+  const stdin = readStdin();
+  if (isDeleteOnlyPush(stdin)) {
+    console.log('올리기 전 검사 건너뜀(브랜치 삭제만 하는 push — 올릴 커밋 없음)');
+    return;
+  }
+  const fromGit = pushedTips(stdin);
   const tips = fromGit.length ? fromGit : ['HEAD'];
   const pass = argv.filter((a) => a === '--no-fetch' || a === '--no-prs');
   console.log(`올리기 전 검사(pre-push): ${tips.map((t) => t.slice(0, 7)).join(', ')} · 기준 ${base}`);

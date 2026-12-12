@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readabilityRules, reworkNotes, scorePost } from '../post-score.mjs';
+import { checkDateNotation, formatRules, readabilityRules, reworkNotes, scorePost } from '../post-score.mjs';
 
 const yes = (evidence = '[시험] 검수 증거') => ({ ok: true, evidence });
 const AI_ALL_YES = { R5: yes(), R6: yes(), R7: yes(), R8: yes(), S6: yes(), S7: yes() };
@@ -143,4 +143,53 @@ test('서식: 분류·범위·제목 길이·이모지 위반', () => {
   assert.equal(s.S3, 0);
   assert.equal(s.S5, 0);
   assert.equal(r.pass, false);
+});
+
+// ── 하네스 고도화 2차 7번: 말투 · 과장 낱말 · 서식 통일 · 표기 경고(배점 · 합격선은 그대로) ──
+
+test('말투 걸림: 해요체 · 금지 부탁 어미 → result.tone.blocks · needsRework · reworkNotes 에 사유(점수는 그대로)', () => {
+  const base = scorePost({ input: INPUT, output: GOOD, ai: AI_ALL_YES });
+  assert.equal(base.tone.blocks, 0, JSON.stringify(base.tone.hits));
+  assert.equal(base.needsRework, false);
+  const bad = { ...GOOD, body: GOOD.body.replace('학부모 설명회를 엽니다.', '학부모 설명회를 열어요.').replace('미리 신청해 주세요.', '미리 참석해 주시기 바랍니다.') };
+  const r = scorePost({ input: INPUT, output: bad, ai: AI_ALL_YES });
+  assert.equal(r.total, base.total, '말투 걸림은 배점(100점)을 바꾸지 않는다');
+  assert.ok(r.tone.blocks >= 2, JSON.stringify(r.tone.hits));
+  assert.deepEqual([...new Set(r.tone.hits.filter((h) => h.level === 'block').map((h) => h.rule))].sort(), ['haeyo', 'request_ending']);
+  assert.equal(r.needsRework, true);
+  const notes = reworkNotes(r);
+  assert.match(notes, /\[말투 걸림 해요체\] body: .*열어요/);
+  assert.match(notes, /\[말투 걸림 부탁 어미\] body: .*바랍니다/);
+  // 사람이 쓴 글(source human)은 경고만
+  assert.equal(scorePost({ input: INPUT, output: bad, ai: AI_ALL_YES, context: { source: 'human' } }).tone.blocks, 0);
+});
+
+test('과장 낱말: 최초 · 유일 · 합격률 100% 는 잡고, 최상위 반 · 농도 100% 실험은 통과', () => {
+  const hit = scorePost({ input: INPUT, output: { ...GOOD, body: `${GOOD.body}\n\n지역 최초이자 유일한 수업입니다. 합격률 100%를 이어 갑니다.` }, ai: AI_ALL_YES });
+  assert.deepEqual(hit.tone.exaggerations.map((x) => x.match), ['최초', '유일', '100%']);
+  assert.equal(hit.tone.passed, false);
+  assert.equal(hit.needsRework, true);
+  assert.match(reworkNotes(hit), /\[과장 낱말\] "최초"/);
+  const ok = scorePost({ input: INPUT, output: { ...GOOD, body: `${GOOD.body}\n\n최상위 반은 농도 100% 용액으로 실험합니다.` }, ai: AI_ALL_YES });
+  assert.deepEqual(ok.tone.exaggerations, []);
+});
+
+test('S3 · S5: 전각 연속 느낌표(！！)와 국기 · 확장 이모지도 잡는다(ai-guard 와 같은 꼴)', () => {
+  const s = (output) => Object.fromEntries(formatRules({ ...GOOD, ...output }).map((x) => [x.id, x.points]));
+  assert.equal(s({}).S5, 2);
+  assert.equal(s({ body: `${GOOD.body} 안내！！` }).S5, 0);
+  assert.equal(s({ body: `${GOOD.body} 수업 🇰🇷` }).S5, 0);
+  assert.equal(s({ body: `${GOOD.body} 확인？!` }).S5, 0);
+  assert.equal(s({ title: '[시험] 겨울 설명회 ☺' }).S3, 0);
+  assert.equal(s({ title: '[시험] 겨울 설명회 🇰🇷' }).S3, 0);
+});
+
+test('날짜 표기 경고(감점 없음): 괄호 앞 띄움 · 12시간제 · 빗금 날짜, NOTATION 꼴은 0건', () => {
+  assert.deepEqual(checkDateNotation('5월 15일 (토) 오후 2시').map((w) => w.id), ['date-paren-space', 'time-12h']);
+  assert.deepEqual(checkDateNotation('2026/05/15 오전 10시 30분에 엽니다.').map((w) => [w.id, w.match]), [['date-slash', '2026/05/15'], ['time-12h', '오전 10시 30분']]);
+  assert.deepEqual(checkDateNotation('5월 15일(토) 14:00 · 10:30–12:00 · 2026.11.30'), []);
+  const r = scorePost({ input: INPUT, output: GOOD, ai: AI_ALL_YES });
+  assert.equal(r.total, 100, '표기 경고는 점수에 들어가지 않는다');
+  assert.ok(r.notationWarnings.some((w) => w.id === 'time-12h'));
+  assert.match(reworkNotes(r), /\[표기 경고\] "오후 2시" → 14:00/);
 });

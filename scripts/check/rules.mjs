@@ -7,6 +7,7 @@ import path from 'node:path';
 import { BANNED_PHRASES } from '../../src/lib/content-rules.ts';
 import { PROMPT_MARKER } from '../../supabase/functions/_shared/prompt-marker.ts';
 import { checkRemovedFeatures, isRemovedFeaturesTarget } from './removed-features.mjs';
+import { findExaggeration } from '../../src/lib/tone.ts';
 
 /** banned-phrases 가 보지 않는 목록 파일(금지 · 과장 낱말을 그대로 적은 곳) */
 const BANNED_LIST_FILES = new Set(['src/lib/content-rules.ts', 'src/lib/tone.ts', 'src/lib/__tests__/tone.test.mjs']);
@@ -77,6 +78,43 @@ const REM = /(?:\d|\})rem\b/;
 const COLOR_FN = /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\s*\(/i;
 const COLOR_REASON =
   '본사 CI 수령 시 src/styles/tokens.css 의 값만 바꿔 전체 색을 바꾸기 위해서입니다. var(--c-…) 토큰(SVG 는 currentColor)을 쓰세요.';
+
+/** 줄을 유지하며 지운다(줄바꿈은 남김) */
+const spaces = (s) => s.replace(/[^\n]/g, ' ');
+/** 문장이 끊기는 태그(블록 · 목록 · 표 · 단추 · 링크). 이 태그 자리는 문장 끝(。)으로 바꿔 서로 다른 칸의 글이 한 문장으로 붙지 않게 한다 */
+const BREAK_TAG = /^<\/?(?:p|div|li|ul|ol|dl|dt|dd|h[1-6]|section|article|header|footer|nav|main|aside|figure|figcaption|table|thead|tbody|tr|td|th|caption|br|hr|button|a|label|option|summary|details|blockquote|title)\b/i;
+
+/**
+ * 빌드된 HTML 에서 방문자가 읽는 글자만 남긴다(줄 유지). script · style · 주석 · 태그(속성 포함)는 지운다 — CSS · 코드 · 주석 · 속성 값은 보지 않는다(src/lib/tone.ts 머리, 총괄 결정).
+ * 문장이 끊기는 태그 자리는 첫 글자를 。로 둔다(성과 100% 판단이 다른 칸 글과 섞이지 않게).
+ */
+export function visibleHtmlText(html) {
+  return html
+    .replace(/<script\b[\s\S]*?<\/script>/gi, spaces)
+    .replace(/<style\b[\s\S]*?<\/style>/gi, spaces)
+    .replace(/<!--[\s\S]*?-->/g, spaces)
+    .replace(/<[^>]*>/g, (tag) => (BREAK_TAG.test(tag) ? `。${spaces(tag.slice(1))}` : spaces(tag)));
+}
+
+/** JSON 의 글자 값만 남긴다(열쇠 · 숫자 · 기호는 지움, 줄 유지). 값과 값 사이는 。로 끊는다 */
+export function jsonStringValues(text) {
+  let out = '';
+  let i = 0;
+  while (i < text.length) {
+    if (text[i] !== '"') {
+      out += text[i] === '\n' ? '\n' : ' ';
+      i += 1;
+      continue;
+    }
+    let j = i + 1;
+    while (j < text.length && text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+    const isKey = /^\s*:/.test(text.slice(j + 1, j + 40));
+    const body = text.slice(i + 1, j);
+    out += isKey ? ` ${spaces(body)} ` : `。${body} `;
+    i = j + 1;
+  }
+  return out;
+}
 
 /** @type {Rule[]} */
 export const rules = [
@@ -210,6 +248,20 @@ export const rules = [
         }
       }
       return findings;
+    },
+  },
+  {
+    // 과장 · 단정 낱말(src/lib/tone.ts EXAGGERATION_WORDS 14종 + 성과 낱말과 같은 문장의 100%) — 하네스 고도화 2차 7번, docs/19 8절 뒤 작업.
+    // 방문자가 읽는 글자만 본다: 빌드된 방문자 페이지(dist/**/*.html, 관리자 /admin/ 제외)의 보이는 글자와 자료 파일(src/data/*.json)의 글자 값.
+    id: 'visible-exaggeration',
+    scope: 'both',
+    applies: (f) => (f.startsWith('dist/') && f.endsWith('.html') && !f.startsWith('dist/admin/')) || /^src\/data\/[^/]+\.json$/.test(f),
+    check(file, text) {
+      const body = file.endsWith('.json') ? jsonStringValues(text) : visibleHtmlText(text);
+      return findExaggeration(body).map((h) => ({
+        line: lineOf(body, h.index),
+        message: `"${h.match}" — ${h.why} 고칠 곳: ${file.startsWith('dist/') ? '이 페이지를 만드는 src 의 글자 · 자료' : '이 자료 파일의 글자 값'}.`,
+      }));
     },
   },
   {
