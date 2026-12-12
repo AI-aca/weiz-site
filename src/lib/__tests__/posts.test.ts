@@ -1655,3 +1655,171 @@ test('입시정보 공개 버튼 검사(templateTexts) · 글 전용 글꼴(post
   const none = postGlyphs({ title: '제목', body: '본문', images: [], attachments: [], template: 'admission_info', template_data: { ...ADM, topic: '' } });
   assert.doesNotMatch(none.text, /주요 일정|경기북과학고/);
 });
+
+// ── 자료로 만들기 W-I: 정리 그림(핵심 요점 points 0~3 · 주요 일정 띠 timeline 0~10, post-visuals.ts) ──────────
+
+const PTS = ['[가짜] 요점 하나', '[가짜] <요점> & "둘"', '[가짜] 요점 셋'];
+const TL = [
+  { date: '2027-03-02', label: '[가짜] 새 학기 개강' },
+  { date: '2027-03-10', end_date: '2027-03-12', label: '[가짜] <설명회> & "상담"' },
+];
+
+test('W-I 검증: points 0 · 1 · 3줄 통과, 4줄 · 61자 · 빈 줄 · 줄바꿈 · 보이지 않는 글자 · 방향 제어 · 글자 아님 거절', async () => {
+  const { validateFacts } = await import('../post-template.ts');
+  const { validateVisuals } = await import('../post-visuals.ts');
+  const ok = (v: unknown) => validateVisuals({ points: v }, []);
+  const bad = (v: unknown) => {
+    const p: unknown[] = [];
+    validateVisuals({ points: v }, p as never);
+    return p.length;
+  };
+  assert.deepEqual(ok(undefined), {}, '열쇠 없음 = 빈 목록(열쇠째 뺀다)');
+  assert.deepEqual(ok(null), {});
+  assert.deepEqual(ok([]), {});
+  assert.deepEqual(ok(['  [가짜] 하나  ']), { points: ['[가짜] 하나'] });
+  assert.deepEqual(ok(PTS), { points: PTS });
+  assert.deepEqual(ok(['가'.repeat(60)]), { points: ['가'.repeat(60)] }, '60자 통과');
+  for (const v of [[...PTS, '[가짜] 넷'], ['가'.repeat(61)], [''], ['  '], ['a\nb'], ['a\rb'], ['​'], ['a‮b'], [3], 'x', { a: 1 }]) {
+    assert.ok(bad(v) > 0, `거절: ${JSON.stringify(v)}`);
+  }
+  // 요점 상자 틀 검사에 붙어 있다: 걸리면 틀 검사 전체가 실패(→ 본문만 그림)
+  for (const t of ['general_notice', 'class_look', 'study_note'] as const) {
+    const base = t === 'general_notice' ? NOTICE : t === 'class_look' ? LOOK : NOTE;
+    assert.equal(validateFacts(t, { ...base, points: PTS })!.ok, true, t);
+    assert.equal(validateFacts(t, { ...base, points: [...PTS, 'x'] })!.ok, false, `${t} 4줄`);
+    assert.deepEqual(validateFacts(t, base)!.data, base, `${t}: 열쇠가 없으면 결과 모양도 그대로`);
+  }
+});
+
+test('W-I 검증: timeline 0 · 1 · 10건 통과, 11건 · 41자 · 잘못된 날짜 · end_date < date · 빈 제목 · 모양 틀림 거절', async () => {
+  const { validateVisuals } = await import('../post-visuals.ts');
+  const run = (v: unknown) => {
+    const p: { row: number | null; item?: string; field: string | null; message: string }[] = [];
+    const out = validateVisuals({ timeline: v }, p);
+    return { out, p };
+  };
+  assert.deepEqual(run(undefined).out, {});
+  assert.deepEqual(run([]).out, {});
+  assert.deepEqual(run(TL).out, { timeline: TL });
+  assert.deepEqual(run([{ date: '2027-03-02', end_date: '', label: ' [가짜] 한 건 ' }]).out, { timeline: [{ date: '2027-03-02', label: '[가짜] 한 건' }] }, '빈 끝나는 날은 열쇠째 뺀다');
+  const ten = Array.from({ length: 10 }, (_, i) => ({ date: `2027-04-${String(i + 1).padStart(2, '0')}`, label: `[가짜] 일정 ${i + 1}` }));
+  assert.equal(run(ten).p.length, 0, '10건 통과');
+  assert.equal(run([{ date: '2027-01-01', label: '가'.repeat(40) }]).p.length, 0, '40자 통과');
+  for (const v of [
+    [...ten, { date: '2027-05-01', label: '[가짜] 열한째' }],
+    [{ date: '2027-01-01', label: '가'.repeat(41) }],
+    [{ date: '2027-02-30', label: '[가짜] 없는 날' }],
+    [{ date: '2027-3-2', label: '[가짜] 모양' }],
+    [{ date: '', label: '[가짜] 날짜 없음' }],
+    [{ date: '2027-03-12', end_date: '2027-03-10', label: '[가짜] 거꾸로' }],
+    [{ date: '2027-03-12', end_date: '2027-13-01', label: '[가짜] 끝 틀림' }],
+    [{ date: '2027-03-12', label: '' }],
+    [{ date: '2027-03-12', label: 'a\nb' }],
+    [{ date: '2027-03-12', label: 7 }],
+    [null],
+    ['2027-03-12'],
+    'x',
+  ]) {
+    assert.ok(run(v).p.length > 0, `거절: ${JSON.stringify(v).slice(0, 60)}`);
+  }
+  assert.deepEqual(run([{ date: '2027-02-30', label: '[가짜] 없는 날' }]).p[0], { row: 1, item: '주요 일정', field: '날짜', message: '"2027-02-30" — 날짜가 아닙니다.' });
+});
+
+test('W-I 그리기: 요점 상자 → 핵심 요점 → 주요 일정 → 본문 순서 · 빈 목록은 상자째 생략 · 틀리면 본문만(빈 상자 · 빈 ul · 빈 ol 0)', async () => {
+  const { postBlocks, postToHtml } = await import('../post-template.ts');
+  const { bodyToHtml } = await import('../post-body.ts');
+  const opts = { reserveHref: '/reserve/?center=songdo&type=test' };
+  const at = '2027-05-01T01:00:00.000Z';
+  const r = postBlocks({ template: 'general_notice', template_data: { ...NOTICE, points: PTS, timeline: TL }, body: '[가짜] 안내', published_at: at }, opts);
+  assert.deepEqual(r.blocks.map((b) => b.t), ['facts', 'facts', 'facts', 'p', 'h', 'list']);
+  const html = postToHtml({ template: 'general_notice', template_data: { points: PTS.slice(0, 1), timeline: TL }, body: '' }, opts).body;
+  assert.equal(
+    html,
+    '<section class="post-facts" aria-label="핵심 요점"><p class="post-facts__head"><span class="post-facts__title">핵심 요점</span></p>' +
+      '<ul class="post-facts__pts"><li>[가짜] 요점 하나</li></ul></section>\n' +
+      '<section class="post-facts" aria-label="주요 일정"><p class="post-facts__head"><span class="post-facts__title">주요 일정</span></p>' +
+      '<ol class="post-tl"><li class="post-tl__i"><span class="post-tl__d">2027년 3월 2일(화)</span><span class="post-tl__t">[가짜] 새 학기 개강</span></li>' +
+      '<li class="post-tl__i"><span class="post-tl__d">2027년 3월 10일(수) ~ 2027년 3월 12일(금)</span><span class="post-tl__t">[가짜] &lt;설명회&gt; &amp; "상담"</span></li></ol></section>',
+    '기존 사실 상자가 비면 정리 그림만 · 공개 전이면 연도를 붙인다',
+  );
+  const same = postToHtml({ template: 'general_notice', template_data: { timeline: TL }, body: '', published_at: at }, opts).body;
+  assert.match(same, /<span class="post-tl__d">3월 2일\(화\)<\/span>/, '공개 연도와 같으면 연도 없음');
+  // 수업 살펴보기 · 우수 학습노트도 같은 자리(요점 상자 뒤 · 본문 앞), 예약 상자 규칙은 그대로
+  const cl = postBlocks({ template: 'class_look', template_data: { ...LOOK, points: PTS }, body: '[가짜] 안내', published_at: at }, opts);
+  assert.deepEqual(cl.blocks.map((b) => b.t), ['facts', 'facts', 'p', 'h', 'list', 'cta']);
+  const sn = postBlocks({ template: 'study_note', template_data: { ...NOTE, timeline: TL }, body: '', published_at: at }, opts);
+  assert.deepEqual(sn.blocks.map((b) => b.t), ['facts', 'facts', 'h', 'list', 'cta']);
+  // 빈 목록: 상자째 없음
+  for (const data of [{ ...NOTICE, points: [], timeline: [] }, { ...NOTICE, points: null, timeline: null }]) {
+    const h = postToHtml({ template: 'general_notice', template_data: data, body: '[가짜] 본문', published_at: at }, opts).body;
+    assert.doesNotMatch(h, /핵심 요점|주요 일정|post-facts__pts|post-tl/);
+  }
+  // 경계 밖 · 파손: 본문만
+  const plain = bodyToHtml('[가짜] 본문').body;
+  for (const data of [
+    { points: [...PTS, '[가짜] 넷'] },
+    { timeline: Array.from({ length: 11 }, () => TL[0]) },
+    { timeline: [{ date: '2027-02-30', label: '[가짜] 없는 날' }] },
+    { timeline: [{ date: '2027-03-12', end_date: '2027-03-10', label: '[가짜] 거꾸로' }] },
+    { points: 'x' },
+    { timeline: { date: '2027-03-02' } },
+    '{"points":[',
+    ['[가짜] 배열'],
+  ]) {
+    const h = postToHtml({ template: 'general_notice', template_data: data, body: '[가짜] 본문' }, opts);
+    assert.equal(h.body, plain, `본문만: ${JSON.stringify(data).slice(0, 60)}`);
+    assert.doesNotMatch(h.body, /<ul[^>]*><\/ul>|<ol[^>]*><\/ol>|post-facts/);
+  }
+  // 열쇠가 없는 기존 글은 W-I 전과 같은 마크업
+  assert.doesNotMatch(postToHtml({ template: 'general_notice', template_data: NOTICE, body: '[가짜] 본문', published_at: at }, opts).body, /post-facts__pts|post-tl/);
+});
+
+test('W-I 저장 값(factsSaveData): 비면 열쇠 생략(기존 JSON 모양) · 채우면 함께 저장 · 정리 그림만 넣어도 저장', async () => {
+  const { factsSaveData } = await import('../post-template.ts');
+  assert.deepEqual(factsSaveData('general_notice', { ...NOTICE, points: [], timeline: [] }), NOTICE);
+  assert.ok(!('points' in factsSaveData('class_look', { ...LOOK, points: null })!), 'null 도 열쇠 생략');
+  assert.deepEqual(factsSaveData('study_note', { ...NOTE, points: PTS, timeline: TL }), { ...NOTE, points: PTS, timeline: TL });
+  assert.deepEqual(factsSaveData('general_notice', { points: PTS.slice(0, 1) }), {
+    kind: '', start_date: '', end_date: '', start_time: '', end_time: '', target: '', place: '', todos: [], points: PTS.slice(0, 1),
+  });
+  assert.equal(factsSaveData('general_notice', { points: [...PTS, 'x'] }), null, '걸리면 저장할 자료 없음');
+});
+
+test('W-I 두 출력(HTML 문자열 · DOM) 같은 마크업 — 요점 1 · 3줄 · 일정 1 · 10건 · 이스케이프 · 긴 낱말', async () => {
+  const { postBlocks, postBlocksToHtml, postBlocksDom } = await import('../post-template.ts');
+  const opts = { reserveHref: '/reserve/?center=songdo&type=test' };
+  const doc = fakeDoc();
+  const ten = Array.from({ length: 10 }, (_, i) => ({ date: `2027-04-${String(i + 1).padStart(2, '0')}`, label: `[가짜] 일정 ${i + 1}` }));
+  for (const [template, data] of [
+    ['general_notice', { points: PTS.slice(0, 1) }],
+    ['general_notice', { ...NOTICE, points: PTS, timeline: TL }],
+    ['class_look', { ...LOOK, timeline: ten }],
+    ['study_note', { ...NOTE, points: ["[가짜] 'a' & b"], timeline: [{ date: '2027-01-01', label: '가'.repeat(40) }] }],
+  ] as const) {
+    const r = postBlocks({ template, template_data: data, body: '[가짜] 안내 & <b>', images: IMGS, published_at: '2027-05-01T01:00:00.000Z' }, opts);
+    const fromDom = postBlocksDom(doc, r.blocks).map((n) => serialize(n as unknown as FakeNode)).join('\n');
+    assert.equal(quotes(fromDom), quotes(postBlocksToHtml(r.blocks)), template);
+  }
+});
+
+test('W-I 공개 버튼 검사 · 글꼴: templateTexts 가 요점 · 일정 · 날짜를 내고(열쇠 있을 때만) · postGlyphs 가 두 글꼴에 넣는다', async () => {
+  const { templateTexts } = await import('../post-template.ts');
+  const base = templateTexts({ template: 'general_notice', template_data: NOTICE });
+  assert.ok(!base.some((x) => x.label === '핵심 요점' || x.label === '주요 일정'), '열쇠가 없는 기존 글의 칸 목록은 그대로');
+  const t = templateTexts({ template: 'class_look', template_data: { ...LOOK, points: ['[가짜] [자리표시] 요점', '  '], timeline: [...TL, null, { label: 3 }] } });
+  assert.deepEqual(t.slice(-3), [
+    { label: '핵심 요점', text: '[가짜] [자리표시] 요점' },
+    { label: '주요 일정', text: '[가짜] 새 학기 개강\n[가짜] <설명회> & "상담"' },
+    { label: '주요 일정 날짜', text: '2027-03-02\n2027-03-10 2027-03-12' },
+  ]);
+  const broken = templateTexts({ template: 'study_note', template_data: { ...NOTE, points: 'x', timeline: 'y' } });
+  assert.deepEqual(broken.slice(-3).map((x) => x.text), ['', '', ''], '모양이 틀려도 칸은 낸다');
+  const { postGlyphs } = await import('../post-fonts.ts');
+  const g = postGlyphs({ title: '제목', body: '본문', images: [], attachments: [], template: 'general_notice', template_data: { points: ['요점글자'], timeline: [{ date: '2027-03-02', label: '일정글자' }] } });
+  for (const word of ['핵심 요점', '요점글자', '주요 일정', '일정글자', '3월 2일(화)']) {
+    assert.ok(g.text.includes(word), `본문 글꼴: ${word}`);
+    assert.ok(g.title.includes(word), `제목 글꼴: ${word}`);
+  }
+  const none = postGlyphs({ title: '제목', body: '본문', images: [], attachments: [], template: 'general_notice', template_data: { points: ['요점글자', 'a', 'b', 'c'] } });
+  assert.doesNotMatch(none.text, /요점글자|핵심 요점/, '그리지 않는 자료는 글꼴에도 넣지 않는다');
+});

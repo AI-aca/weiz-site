@@ -380,6 +380,10 @@ export const EVENT_POSTS = [
  *   269 일반 공지 — 알림 종류 배지만(값 줄 없음)
  *   270 수업 살펴보기 — 본문 없음 · 요점 상자 바로 아래 소제목 + 번호 목록 · 사진 1장
  *   271 우수 학습노트 — 본문 · 목록 없음 · 요점 상자 바로 아래 사진 2장
+ * 정리 그림(자료로 만들기 W-I, src/lib/post-visuals.ts — template_data 의 선택 열쇠 points 0~3 · timeline 0~10):
+ *   281 수업 살펴보기 최대 — 요점 상자 + 핵심 요점 3줄(60자 긴 낱말 포함) + 주요 일정 10건(기간 · 공개 연도와 다른 해 · 40자 띄어쓰기 없는 일정 제목)
+ *   282 우수 학습노트 최소 — 좋은 점 한 줄 + 핵심 요점 1줄 + 주요 일정 1건
+ *   발행일은 271 보다 앞(목록 맨 뒤, 센터 메인 최근 글 칸에 끼지 않게).
  */
 export const LONG_FACT_LINE = '[가짜]띄어쓰기없이아주길게이어지는목록한줄로칸의폭을넘기려는시험용글자입니다';
 /** 40자(대상 · 단원 한도) 띄어쓰기 없는 낱말 */
@@ -537,6 +541,49 @@ export const FACTS_POSTS = [
     template_data: { strength: '[가짜] 본문 없이 사진만 붙은 노트', subject: '수학' },
     images: [note(1), note(2)],
     published_at: at(-1, 23),
+  }),
+  post({
+    id: 281,
+    type: 'story',
+    center_id: 'songdo',
+    category: '수업 살펴보기',
+    title: '[가짜] 수업 살펴보기 정리 그림 최대',
+    body: '[가짜] 핵심 요점 3줄과 주요 일정 10건을 넣은 정리 그림 시험 글입니다.',
+    template: 'class_look',
+    template_data: {
+      lesson: '[가짜] 분수와 소수를 오가며 푼 수업',
+      subject: '수학',
+      grade: '초5',
+      points: ['[가짜] 분수를 소수로 바꾸는 순서를 익혔습니다', LONG_FACT_LESSON, '[가짜] "따옴표" & <꺾쇠> 글자'],
+      timeline: [
+        { date: '2026-11-02', label: '[가짜] 2학기 2차 수업 시작' },
+        { date: '2026-11-09', end_date: '2026-11-13', label: '[가짜] 단원 점검 주간' },
+        { date: '2026-11-16', label: LONG_FACT_TOPIC },
+        { date: '2026-11-23', label: '[가짜] <학부모> & "상담" 주간' },
+        { date: '2026-11-30', label: '[가짜] 보강 수업' },
+        { date: '2026-12-07', end_date: '2026-12-11', label: '[가짜] 기말 대비 주간' },
+        { date: '2026-12-14', label: '[가짜] 겨울 방학 특강 안내' },
+        { date: '2026-12-21', end_date: '2026-12-21', label: '[가짜] 같은 날 끝나는 일정' },
+        { date: '2026-12-28', end_date: '2027-01-08', label: '[가짜] 해를 넘기는 겨울 특강' },
+        { date: '2027-03-02', label: '[가짜] 새 학기 개강' },
+      ],
+    },
+    published_at: at(-1, 22),
+  }),
+  post({
+    id: 282,
+    type: 'story',
+    center_id: 'songdo',
+    category: '학습노트',
+    title: '[가짜] 우수 학습노트 정리 그림 최소',
+    body: '[가짜] 핵심 요점 1줄과 주요 일정 1건만 넣은 정리 그림 시험 글입니다.',
+    template: 'study_note',
+    template_data: {
+      strength: '[가짜] 풀이마다 확인 칸을 두었습니다',
+      points: ['[가짜] 틀린 문제는 다음 날 다시 풉니다'],
+      timeline: [{ date: '2026-11-20', label: '[가짜] 노트 점검' }],
+    },
+    published_at: at(-1, 21),
   }),
 ];
 

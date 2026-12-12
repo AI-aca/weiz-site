@@ -28,6 +28,7 @@
     { "name": "notices-event", "path": "/notices/234/", "build": "fake", "sections": ["main"] },
     { "name": "admission-info-max", "path": "/admission/313/", "build": "fake", "sections": ["main"] },
     { "name": "admission-info-long", "path": "/admission/314/", "build": "fake", "sections": ["main"] },
+    { "name": "center-songdo-story-visuals", "center": "songdo", "path": "/songdo/stories/281/", "build": "fake", "sections": ["main"] },
     { "name": "events-detail", "path": "/events/aaaaaaaa-0000-4000-8000-000000000231/", "build": "fake", "sections": ["event"] },
     { "name": "hub-results", "path": "/", "build": "fake", "sections": ["results"] },
     { "name": "results-entries", "path": "/results/", "build": "fake", "sections": ["results"] },
