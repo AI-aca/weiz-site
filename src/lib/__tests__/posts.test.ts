@@ -1303,3 +1303,60 @@ test('8단계 공개 버튼 검사 · 글꼴: 요점 상자 틀 자료의 글자
   for (const word of ['학습노트', '한눈에', '단원글자', '좋은 점', '따라', '진단', '가린 사진']) assert.ok(f.text.includes(word), word);
   for (const word of ['학습노트 한눈에', '집에서 따라 해 보기']) assert.ok(f.title.includes(word), `제목 글꼴: ${word}`);
 });
+
+test('공지 종류(계획서 Ux8Kd3Rp6Tn2Wq5 묶음 1): 틀로 나눔 · 틀 없음 · 그 밖의 틀은 일반 공지 · 목록 칸에 event_id', async () => {
+  const { NOTICE_KINDS, NOTICE_KIND_TEMPLATES, POST_LIST_COLUMNS, TEMPLATE_CARD_LABEL, noticeKind, toSummary } = await import('../posts.ts');
+  assert.deepEqual(NOTICE_KINDS.map((k) => k.key), ['event', 'newsletter', 'class', 'general']);
+  assert.deepEqual(NOTICE_KIND_TEMPLATES, ['event_notice', 'newsletter', 'class_open']);
+  // 칩 이름은 카드 종류 표시와 같은 말(일반 공지 빼고)
+  for (const k of NOTICE_KINDS) if (k.template) assert.equal(k.label, TEMPLATE_CARD_LABEL[k.template]);
+  assert.equal(noticeKind({ template: 'event_notice' }), 'event');
+  assert.equal(noticeKind({ template: 'newsletter' }), 'newsletter');
+  assert.equal(noticeKind({ template: 'class_open' }), 'class');
+  assert.equal(noticeKind({ template: 'general_notice' }), 'general');
+  assert.equal(noticeKind({ template: null }), 'general');
+  assert.equal(noticeKind({}), 'general');
+  assert.ok(POST_LIST_COLUMNS.split(',').includes('event_id'));
+  assert.equal(toSummary({ id: 1, title: 't', event_id: 'aaaaaaaa-0000-4000-8000-000000000231' }).event_id, 'aaaaaaaa-0000-4000-8000-000000000231');
+  assert.equal(toSummary({ id: 1, title: 't' }).event_id, null);
+});
+
+test('바로 보기 창 주소(modal-path.ts): 정적 글 · 설명회 상세 · 예약(값 검사) · 다른 출처 · 대체 주소 · 엉뚱한 값은 창으로 열지 않음', async () => {
+  const g = globalThis as { location?: unknown };
+  const saved = g.location;
+  g.location = new URL('https://weiz.test/songdo/notices/');
+  try {
+    const { modalPath, modalKind } = await import('../../components/posts/modal-path.ts');
+    const at = (s: string) => modalPath(new URL(s, 'https://weiz.test/'));
+    const EV = 'aaaaaaaa-0000-4000-8000-000000000231';
+    assert.equal(at('/songdo/notices/12/'), '/songdo/notices/12/');
+    assert.equal(at('/notices/3/'), '/notices/3/');
+    assert.equal(at(`/events/${EV}/`), `/events/${EV}/`);
+    assert.equal(modalKind(`/events/${EV}/`), 'event');
+    assert.equal(at(`/reserve/?center=songdo&type=event&event=${EV}`), `/reserve/?type=event&event=${EV}&center=songdo`);
+    assert.equal(modalKind('/reserve/?type=test'), 'reserve');
+    assert.equal(at('/reserve/?type=test&center=songdo'), '/reserve/?type=test&center=songdo');
+    assert.equal(at('/reserve/?type=consult'), '/reserve/?type=consult');
+    for (const bad of [
+      'https://evil.test/notices/3/',
+      '//evil.test/notices/3/',
+      '/notices/view/?no=3',
+      '/events/?id=x',
+      '/events/not-a-uuid/',
+      '/songdo/notices/abc/',
+      '/reserve/',
+      '/reserve/?type=event',
+      '/reserve/?type=event&event=x',
+      '/reserve/?type=test&event=' + EV,
+      '/reserve/?type=nope',
+      '/reserve/?type=test&center=SONGDO',
+      '/reserve/?type=test&x=1',
+      '/reserve/?type=test#reserve',
+      'javascript:alert(1)',
+    ]) {
+      assert.equal(at(bad), null, bad);
+    }
+  } finally {
+    g.location = saved;
+  }
+});

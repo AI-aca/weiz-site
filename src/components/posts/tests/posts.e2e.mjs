@@ -339,8 +339,8 @@ test('통합 공지 목록: 통합 공지만(센터 공지 제외) · 최신순 
     // 브라우저 조회: 빌드 뒤 통합 공지 204 가 맨 앞(최신), 센터 공지(201·202·205)는 없다
     await page.waitForFunction(() => document.querySelectorAll('[data-list] > li').length === 3, undefined, { timeout: 10_000 });
     assert.deepEqual(await page.locator('[data-list] [data-slot="title"]').allTextContents(), ['[가짜] 빌드 뒤 통합 공지', '[가짜] 통합 공지', '[가짜] 5개 센터 통합 설명회 안내']);
-    assert.equal(await page.locator('[data-list] a').first().getAttribute('href'), '/notices/view/?no=204');
-    assert.equal(await page.locator('[data-list] a').nth(1).getAttribute('href'), '/notices/203/');
+    assert.equal(await page.locator('[data-list] a[data-slot="link"]').first().getAttribute('href'), '/notices/view/?no=204');
+    assert.equal(await page.locator('[data-list] a[data-slot="link"]').nth(1).getAttribute('href'), '/notices/203/');
     assert.equal(await page.locator('[data-status]').isHidden(), true);
     await axe(page, `통합 공지 목록 ${width}`);
     await page.screenshot({ path: path.join(SHOTS, `notices-${width}.png`), fullPage: true });
