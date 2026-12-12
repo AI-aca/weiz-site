@@ -18,7 +18,8 @@
  *   요청 본문 크기 한도(파일 10MB → base64 약 13.4MB)는 Supabase 쪽 한도 미확인(계획서 4절 미확인 3) — 배포 전 확인.
  */
 import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
-import { handle, type Deps } from './handler.ts';
+import { bodyTooLarge } from './config.ts';
+import { bodyTooLargeResult, handle, type Deps } from './handler.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
@@ -46,6 +47,12 @@ Deno.serve(async (req: Request) => {
   const json = (status: number, body: unknown) =>
     new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8' } });
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+
+  // 큰 본문은 읽기(req.json()) 전에 거절한다(파일 10MB 의 base64 + 여유 = 15MB)
+  if (bodyTooLarge(req.headers.get('Content-Length'))) {
+    const r = bodyTooLargeResult();
+    return json(r.status, r.body);
+  }
 
   if (!SUPABASE_URL || !ANON_KEY || !SERVER_KEY) {
     console.error('ai-extract: env_missing');

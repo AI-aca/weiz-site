@@ -65,6 +65,16 @@ export const FILE_MAX_BYTES = 10 * 1024 * 1024;
 /** base64 글자 수 상한(10MB 를 base64 로 쓴 길이) */
 export const FILE_MAX_BASE64 = Math.ceil(FILE_MAX_BYTES / 3) * 4;
 
+/** 요청 본문 상한(base64 10MB ≈ 13.4MB + 다른 칸 여유). Content-Length 가 넘으면 JSON 을 읽기 전에 거절한다 */
+export const BODY_MAX_BYTES = 15 * 1024 * 1024;
+
+/** Content-Length 머리가 상한을 넘나. 없거나 숫자 꼴이 아니면 false(그때는 parseRequest 의 글자 · 파일 크기 검사가 막는다) */
+export function bodyTooLarge(header: string | null | undefined, max = BODY_MAX_BYTES): boolean {
+  const t = (header ?? '').trim();
+  if (!/^\d+$/.test(t)) return false;
+  return t.length > 15 || Number(t) > max;
+}
+
 /** 받는 파일 형식(MIME) → 자료 종류. HEIC · HWP · 엑셀은 1차에 받지 않는다(계획서 1-5) */
 export const FILE_MIME: Readonly<Record<string, FileSource>> = {
   'application/pdf': 'pdf',

@@ -107,6 +107,9 @@ const fail = (
   },
 });
 
+/** 본문이 너무 큰 요청(Content-Length — index.ts 가 req.json() 전에 bodyTooLarge 로 보고 이 응답을 돌려준다) */
+export const bodyTooLargeResult = (): HandlerResult => fail('input', 'body_too_large', { message: INPUT_MESSAGE.body_too_large });
+
 // ── 기록 크기 ───────────────────────────────────────────
 
 /** ai_runs JSON 칸 제약(20,000바이트)보다 여유를 둔 상한 */
@@ -114,7 +117,27 @@ export const LOG_MAX_BYTES = 19_000;
 /** ai_runs.memo_masked 제약(2,000자) */
 export const MEMO_LOG_MAX = 2000;
 
-export const jsonBytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
+/**
+ * PostgreSQL jsonb::text 모양의 글(DB 제약 octet_length(칸::text) 이 세는 글). JSON.stringify 와 달리
+ * 객체는 {"키": 값, "키": 값}, 목록은 [값, 값] 으로 ": " · ", " 마다 빈칸이 하나씩 더 붙는다(키 차례는 크기에 상관없다).
+ * 글자 · 숫자 · 참거짓 · null 은 JSON.stringify 와 같다. undefined 인 객체 칸은 빠지고, 목록 안 undefined 는 null.
+ */
+export function pgJsonText(v: unknown): string {
+  if (v === null || v === undefined || typeof v === 'function' || typeof v === 'symbol') return 'null';
+  if (Array.isArray(v)) return `[${v.map((x) => pgJsonText(x)).join(', ')}]`;
+  if (typeof v === 'object') {
+    const json = (v as { toJSON?: () => unknown }).toJSON;
+    if (typeof json === 'function') return pgJsonText(json.call(v));
+    const parts = Object.entries(v as Record<string, unknown>)
+      .filter(([, x]) => x !== undefined && typeof x !== 'function' && typeof x !== 'symbol')
+      .map(([k, x]) => `${JSON.stringify(k)}: ${pgJsonText(x)}`);
+    return `{${parts.join(', ')}}`;
+  }
+  return JSON.stringify(v) ?? 'null';
+}
+
+/** DB 가 세는 크기: octet_length(jsonb::text) — UTF-8 바이트 */
+export const jsonBytes = (v: unknown) => new TextEncoder().encode(pgJsonText(v)).length;
 
 /** 글자를 max 글자(코드 포인트)까지 — 넘으면 끝에 … */
 const cutChars = (s: string, max: number) => ([...s].length > max ? `${[...s].slice(0, max).join('')}…` : s);
@@ -152,30 +175,50 @@ export function fitJson(v: unknown, max = LOG_MAX_BYTES): unknown {
   return { truncated: true };
 }
 
-/** 기록용: 이름을 한 번 더 가린다(응답 칸은 이미 개인정보 빈칸 — 의심 이름 등 남은 것) */
-function logText(s: string, names: string[], asked: string[]): string {
-  return maskInput(s, { names, asked }).text;
+/** 기록용 이름 목록(가린 자료의 확실 이름 · "이름입니다" 답 · "이름이 아닙니다" 답) */
+export interface LogNames {
+  names: readonly string[];
+  asked: readonly string[];
+  notNames: readonly string[];
 }
 
-function deepMask(v: unknown, names: string[], asked: string[]): unknown {
-  if (typeof v === 'string') return logText(v, names, asked);
-  if (Array.isArray(v)) return v.map((x) => deepMask(x, names, asked));
-  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deepMask(x, names, asked)]));
+/**
+ * 기록용: 이름을 한 번 더 가린다(응답 칸은 이미 개인정보 빈칸 — 남은 것까지). maskInput 이 가리는 것에 더해
+ * 이름 의심(suspects — "이름이 아닙니다" 답은 뺀다) 자리도 [이름] 으로 바꾼다(ai_runs 에 의심 이름 글자가 남지 않게).
+ */
+export function logText(s: string, n: LogNames): string {
+  const r = maskInput(s, { names: n.names, asked: n.asked, notNames: n.notNames });
+  const not = new Set(n.notNames.map((x) => x.normalize('NFC')));
+  let out = r.text;
+  const spans = r.suspects.filter((x) => !not.has(x.text)).sort((a, b) => b.index - a.index);
+  let last = Infinity;
+  for (const x of spans) {
+    if (x.end > last) continue; // 겹친 자리는 한 번만
+    out = `${out.slice(0, x.index)}[이름]${out.slice(x.end)}`;
+    last = x.index;
+  }
+  return out;
+}
+
+export function deepMask(v: unknown, n: LogNames): unknown {
+  if (typeof v === 'string') return logText(v, n);
+  if (Array.isArray(v)) return v.map((x) => deepMask(x, n));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deepMask(x, n)]));
   return v;
 }
 
-function logChecks(v: VerifyResult, names: string[], asked: string[]) {
+export function logChecks(v: VerifyResult, n: LogNames) {
   return {
     passed: v.passed,
     // 의심(warn)은 가리지 않은 이름일 수 있어 규칙 · 칸만
     hits: v.hits.slice(0, 40).map((h) =>
       h.level === 'warn'
         ? { rule: h.rule, field: h.field, level: h.level }
-        : { rule: h.rule, field: h.field, sentence: cutChars(logText(h.sentence, names, asked), 120), match: cutChars(logText(h.match, names, asked), 40) },
+        : { rule: h.rule, field: h.field, sentence: cutChars(logText(h.sentence, n), 120), match: cutChars(logText(h.match, n), 40) },
     ),
     hit_count: v.hits.length,
     allowed_count: v.allowed.length,
-    warns: v.warns.slice(0, 20).map((w) => ({ rule: w.rule, where: w.where, match: cutChars(w.match, 40) })),
+    warns: v.warns.slice(0, 20).map((w) => ({ rule: w.rule, where: w.where, match: cutChars(logText(w.match, n), 40) })),
     blanked: v.blanked.slice(0, 60),
     blanked_count: v.blanked.length,
     rejected_quotes: v.rejected_quotes,
@@ -337,8 +380,8 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   });
   await finish({
     p_outcome: v.passed ? 'passed' : 'rejected',
-    p_output_masked: fitJson(deepMask(v.extracted, m.names, m.asked)),
-    p_checks: fitJson(logChecks(v, m.names, m.asked)),
+    p_output_masked: fitJson(deepMask(v.extracted, m)),
+    p_checks: fitJson(logChecks(v, m)),
     p_error_code: null,
     p_http_status: result.status,
     ...tokens,

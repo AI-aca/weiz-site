@@ -18,6 +18,7 @@
  * 파일(pdf · image)은 글자를 먼저 뽑을 수 없어 가리지 못한다 — AI 응답에서 개인정보 모양이 나온 칸을 비운다(verify.ts).
  */
 import { maskInput, type NameSuspect } from '../_shared/ai-guard.ts';
+import { stripHidden } from '../_shared/text-guard.ts';
 import { FILE_MAX_BASE64, FILE_MAX_BYTES, FILE_MIME, isKind, isTextSource, SOURCE_TYPES, TEXT_MAX, type Kind, type SourceType } from './config.ts';
 
 export interface NameAnswers {
@@ -55,6 +56,7 @@ export const SCREEN_MASKED_MAX = 10000;
 /** 요청 검사 실패 코드 → 운영실 문구 */
 export const INPUT_MESSAGE: Readonly<Record<string, string>> = {
   bad_body: '보낸 내용을 읽지 못했습니다.',
+  body_too_large: '보낸 내용이 너무 큽니다. 파일은 10MB까지입니다.',
   bad_center: '센터 값이 올바르지 않습니다.',
   bad_post: '글 번호가 올바르지 않습니다.',
   bad_source: '자료 종류는 메모 · 워드 · PDF · 사진 가운데 하나입니다.',
@@ -82,8 +84,17 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const CENTER_RE = /^[a-z0-9_-]{1,40}$/;
 const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
 
-/** 글자 수(코드 포인트). 보이지 않는 글자를 지우고 NFC 로 맞춘 뒤 센다(maskInput 과 같은 정리) */
-export const cleanLength = (s: string) => [...maskInput(s).text].length;
+/** 한글 · 점자 채움 문자(ai-guard FILLER_RE 와 같은 글자 — 그 파일은 내보내지 않는다) */
+const FILLER_RE = /[\u115F\u1160\u3164\uFFA0\u2800]/gu;
+
+/**
+ * 글자 수(코드 포인트). NFC 로 맞추고 보이지 않는 글자 · 채움 문자를 지운 뒤 센다(maskInput 과 같은 정리, 가리기는 하지 않는다 —
+ * 가린 표시 "[전화번호]" 로 늘어난 글자를 세지 않게, 그리고 상한을 넘는 큰 글을 가리기 전에 거절하려고).
+ */
+export const cleanLength = (s: string) => [...stripHidden(s.normalize('NFC')).replace(FILLER_RE, '')].length;
+
+/** 원래 글(UTF-16)이 상한의 2배를 넘으면 정리 전에 바로 거절한다(보이지 않는 글자로 부풀린 큰 글을 정리 · 가리기에 넣지 않게) */
+export const RAW_TEXT_FACTOR = 2;
 
 const screenMasked = (v: unknown): number =>
   typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= SCREEN_MASKED_MAX ? v : 0;
@@ -201,6 +212,7 @@ export function parseRequest(body: unknown): ParseResult {
   if (isTextSource(src)) {
     const text = body.text;
     if (typeof text !== 'string') return fail('bad_text');
+    if (text.length > TEXT_MAX[src] * RAW_TEXT_FACTOR) return fail(`${src}_too_long`);
     const n = cleanLength(text);
     if (n === 0 || text.trim() === '') return fail('empty_text');
     if (n > TEXT_MAX[src]) return fail(`${src}_too_long`);
