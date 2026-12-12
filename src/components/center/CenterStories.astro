@@ -5,6 +5,7 @@
  * 글이 0건이면 칸과 칩은 그대로 두고 '준비 중입니다'를 보인다(원장님 결정 2026-12-05).
  */
 import PostCard from '../posts/PostCard.astro';
+import PostModal from '../posts/PostModal.astro';
 import type { Center } from '../../lib/centers';
 import { listPath, postHref } from '../../lib/posts';
 import { builtIds, builtList } from '../../lib/posts-build';
@@ -38,11 +39,12 @@ const builtSet = new Set(built);
     </header>
     <p class="stories__empty" data-empty hidden={initial.length > 0}>준비 중입니다</p>
   </div>
-  <ul class="stories__list" aria-label={`${center.name} 센터 이야기 최근 글`} data-list hidden={initial.length === 0}>
+  <ul class="stories__list" aria-label={`${center.name} 센터 이야기 최근 글`} data-list data-post-modal hidden={initial.length === 0}>
     {initial.map((post, i) => <PostCard post={post} href={postHref(post, builtSet)} sizes={i === 0 ? '(min-width: 1024px) 60vw, 80vw' : undefined} />)}
   </ul>
   <template data-tpl="card"><PostCard /></template>
 </section>
+<PostModal />
 
 <script>
   import { fetchPostPage } from '../../lib/posts-data';

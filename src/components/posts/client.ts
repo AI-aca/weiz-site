@@ -1,8 +1,8 @@
 /**
- * 글 목록 브라우저 도우미: PostCard·PostRow 빈 틀(<template>)을 복제해 글자로만 채운다(textContent, XSS 방지).
+ * 글 목록 브라우저 도우미: PostCard 빈 틀(<template>)을 복제해 글자로만 채운다(textContent, XSS 방지).
  */
-import { formatPostDate, postHref, type PostSummary } from '../../lib/posts';
-import { rowMeta } from './meta';
+import { cardLabel, formatPostDate, postHref, type PostSummary } from '../../lib/posts';
+import { cardFlags } from './meta';
 import { imageSet, postDefaultImage } from '../../lib/images';
 
 /** <template data-tpl="name"> 의 첫 요소를 복제한다. */
@@ -29,8 +29,11 @@ function setDate(el: HTMLElement | null, iso: string | null): void {
   if (iso) el.setAttribute('datetime', iso);
 }
 
-/** eager: 첫 화면에 걸리는 카드(목록 첫 카드)는 보이는 그림을 바로 받는다(LCP). */
-export function fillCard(root: ParentNode, post: PostSummary, built: ReadonlySet<number>, eager = false): HTMLElement {
+/**
+ * eager: 첫 화면에 걸리는 카드(목록 첫 카드)는 보이는 그림을 바로 받는다(LCP).
+ * markHub: 센터 공지 목록에서 통합 공지에 "통합" 표시.
+ */
+export function fillCard(root: ParentNode, post: PostSummary, built: ReadonlySet<number>, eager = false, markHub = false): HTMLElement {
   const li = cloneTpl(root, 'card');
   slot<HTMLAnchorElement>(li, 'link')?.setAttribute('href', postHref(post, built));
   const img = slot<HTMLImageElement>(li, 'cover');
@@ -57,20 +60,22 @@ export function fillCard(root: ParentNode, post: PostSummary, built: ReadonlySet
       }
     }
   }
-  setText(slot(li, 'category'), post.category);
+  // 대표 이미지가 없는 공지 카드: 종류 · 제목 남색 칸(PostCard tile)
+  const tile = slot(li, 'tile');
+  if (tile) {
+    tile.hidden = Boolean(post.cover_url);
+    const kind = slot(li, 'tile-kind');
+    if (kind) kind.textContent = cardLabel(post) ?? '공지사항';
+    const tileTitle = slot(li, 'tile-title');
+    if (tileTitle) tileTitle.textContent = post.title;
+  }
+  setText(slot(li, 'category'), cardLabel(post));
+  // 남색 칸이 보이면 아래 제목 · 종류는 화면 읽기 도구만 읽는다(PostCard 와 같은 규칙)
+  for (const name of ['category', 'title']) slot(li, name)?.classList.toggle('sr-only', Boolean(tile && !post.cover_url));
+  setText(slot(li, 'flags'), cardFlags(post, markHub) || null);
   setDate(slot(li, 'date'), post.published_at);
   setText(slot(li, 'title'), post.title);
   setText(slot(li, 'summary'), post.summary);
-  return li;
-}
-
-export function fillRow(root: ParentNode, post: PostSummary, built: ReadonlySet<number>, markHub: boolean): HTMLElement {
-  const li = cloneTpl(root, 'row');
-  slot<HTMLAnchorElement>(li, 'link')?.setAttribute('href', postHref(post, built));
-  const meta = slot(li, 'meta');
-  if (meta) meta.textContent = rowMeta(post, markHub);
-  setDate(slot(li, 'date'), post.published_at);
-  setText(slot(li, 'title'), post.title);
   return li;
 }
 
