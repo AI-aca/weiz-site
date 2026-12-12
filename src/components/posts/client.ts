@@ -70,6 +70,8 @@ export function fillCard(root: ParentNode, post: PostSummary, built: ReadonlySet
     if (tileTitle) tileTitle.textContent = post.title;
   }
   setText(slot(li, 'category'), cardLabel(post));
+  // 남색 칸이 보이면 아래 제목 · 종류는 화면 읽기 도구만 읽는다(PostCard 와 같은 규칙)
+  for (const name of ['category', 'title']) slot(li, name)?.classList.toggle('sr-only', Boolean(tile && !post.cover_url));
   setText(slot(li, 'flags'), cardFlags(post, markHub) || null);
   setDate(slot(li, 'date'), post.published_at);
   setText(slot(li, 'title'), post.title);
