@@ -37,6 +37,7 @@
     { "name": "admin-dashboard", "path": "/admin/", "sections": ["main"] },
     { "name": "admin-review", "path": "/admin/review/", "sections": ["main"] },
     { "name": "admin-write", "path": "/admin/write/", "sections": ["main"] },
+    { "name": "admin-make-from", "path": "/admin/make-from/", "sections": ["main"] },
     { "name": "admin-inquiries", "path": "/admin/inquiries/", "sections": ["main"] },
     { "name": "admin-notices", "path": "/admin/notices/", "sections": ["main"] },
     { "name": "admin-stories", "path": "/admin/stories/", "sections": ["main"] },

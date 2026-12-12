@@ -432,6 +432,21 @@ DB 가 거절하면 트리거의 한국어 문구(예: "공개는 원장님만 �
 - 반환 모양: 성공 `{ ok: true, blocks, stats: { charCount, paragraphCount, headingCount, tableCount, truncated }, text, warnings }`, 실패 `{ ok: false, code, message }`. 직렬화 텍스트가 기본 상한 `12,000자`(`maxOutputChars`, 조정 가능)를 넘으면 서로게이트 쌍을 깨뜨리지 않고 자르고 `stats.truncated = true`와 잘림 경고를 남긴다. 개인정보 가리기는 호출 측에서 `src/lib/ai-guard.ts` `maskInput(result.text)`로 연결한다.
 - 시험: `src/lib/admin/__tests__/doc-extract.test.ts`(`editor.test.ts`가 함께 부름 — Stored/Deflate/Data Descriptor 미니 `.docx` 동적 생성, 제목 단계 · 표 병합 · 목록 · 엔티티 · XXE 차단 · 머리글 제외 · 오류 코드 전수 · 10MB 초과 · ZIP Bomb · 미지원 브라우저 · 13,000자 이상 긴 문서 · `maskInput` 연동 · 말투 기준 · 순수성 검증).
 
+### 자료로 만들기 — 입력 쉽게 W-H (`src/lib/admin/screens/make-from.ts`, 주소 `/admin/make-from/`)
+
+운영실이 공문 · 운영안 · 메모를 넣으면 AI(`ai-extract`)가 글 종류와 칸을 먼저 채우고, 사람이 확인한 뒤 글 만들기로 넘긴다. 들어가는 곳: 글 만들기 틀 고르기의 [자료로 만들기] 링크(새 글만).
+
+- ① 자료 넣기: 파일(.docx · .pdf · .jpg · .jpeg · .png · .webp, 10MB) · 사진/캡처 · 메모(1,000자).
+  - .hwp · .hwpx 는 보내지 않고 "한글(.hwp) 파일은 [파일] → [PDF로 저장]한 뒤 올려 주세요." 안내.
+  - .docx 는 브라우저에서 글자만 뽑아(W-G `doc-extract.ts`) 보낸다. 사진은 긴 변 1600px 로 줄인다. PDF · 사진에는 "학생 이름 · 전화번호가 든 자료는 올리지 마세요".
+  - 글자 자료는 보내기 전에 전화번호 · 이메일 · 학생 이름을 가리고(`maskMemo`), 이름인지 애매하면 묻는다(`name_answers`).
+- ② 글 종류: AI 제안(한국어 틀 이름) + [이대로] · [다른 종류 ▾]. 소식지 제안은 일반 공지로 바꾸고 안내한다.
+- ③ 확인: 짐작 · 확인 필요 칸은 **노란 칸** — [맞음]이나 [비우고 직접 넣기] 전에는 다음으로 못 간다. 칸마다 `자료: "…"`를 누르면 원문의 그 자리로. 글에 넣지 않은 것 · 경고 · 가린 것을 접어서 보여 준다. [처음부터 다시] · [직접 쓰기로 바꾸기](틀 고르기부터).
+- ④ 넘기기: 같은 페이지에서 글 만들기(`mountWriteFrom`)로. 기기 보관본에는 자료 원문을 넣지 않는다(AI 문장과 `from: 'extract'` 표시만). 확인 요청 때 `post_sources.input.extract`(가린 원문 · 사실 조각 · run_id)를 함께 저장하고, 저장 전 새로 고침으로 원문이 없어졌으면 `{ lost: true }`로 남긴다(설명회 글 포함).
+- 서버 함수는 기본 꺼짐. PDF · 사진은 `AI_EXTRACT_FILES=on`일 때만 받고, 닫혀 있으면 서버 안내(`files_closed`)를 그대로 보여 준다.
+- 원장님 확인 화면: 자료 기록이 있는 글은 **자료 원문 · 만든 글 나란히**(`review-ui.ts` `sourceCompare`, `editor/source-view.ts`). 360px 는 탭([자료 원문] · [만든 글], 처음은 만든 글), 1024px 이상은 두 칸, 가로 스크롤 없음. 사실 조각을 누르면 원문 자리가 강조되고, 원문에서 찾지 못한 조각은 표시한다. PDF · 사진은 원문 글자 없이 사실 조각만. 자료 기록 없는 글은 지금처럼.
+- 시험: 단위 `__tests__/make-from.test.ts`(editor.test.ts 가 부름, ai-extract 가짜 응답 맞대기 포함), 화면 `__tests__/make-from.e2e.mjs`(360 · 1280, 캡처 `MF_SHOT_DIR` 또는 `reports/make-from/`).
+
 ## 개인정보 화면 원칙
 
 - 예약 목록에서 연락처는 기본 일부 가림(010-****-1234), 상세에서 전체 표시

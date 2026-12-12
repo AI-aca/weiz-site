@@ -13,6 +13,8 @@ import './memo-parse.test.ts';
 // 학년 · 시간 단추 · 반 복사 시험도 함께 돈다(입력 쉽게 W-B)
 import './grade-time-pick.test.ts';
 import './memo-fill.test.ts';
+// 자료로 만들기 W-H(응답 읽기 · 글 조립 · 원문 자리 찾기 · 서버 함수 가짜 응답 맞대기)
+import './make-from.test.ts';
 // 입력 쉽게 W-D 소식지 지난달 가져오기 · 일정 메모(editor/newsletter.ts)
 import './newsletter-fill.test.ts';
 // 브라우저 .docx 구조 뽑기 시험도 함께 돈다(입력 쉽게 W-G)

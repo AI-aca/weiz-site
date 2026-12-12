@@ -1,0 +1,13 @@
+---
+/** 자료로 만들기(docs/08 "자료로 만들기"): 자료 넣기 → 무엇을 만들까 → 확인 → (글 만들기 화면) 미리보기 → 확인 요청. 내용은 브라우저에서 로그인 확인 후 그린다. */
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+---
+
+<AdminLayout title="자료로 만들기" />
+
+<script>
+  import { boot } from '../../lib/admin/boot';
+  import { makeFromScreen } from '../../lib/admin/screens/make-from';
+
+  void boot(makeFromScreen);
+</script>

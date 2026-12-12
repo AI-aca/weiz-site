@@ -4,6 +4,8 @@
  */
 import { formatDateTime, h, uid } from './dom';
 import { REASON_MAX, STATUS_LABEL, returnReason, statusOf, type PostAction, type ReviewRow, type ReviewStatus } from './review';
+import { sourceView } from './editor/source-view';
+import type { ExtractRecord } from './make-from-read';
 
 /** 처리 뒤 알림 문구(버튼 동작별) */
 export const DONE_TEXT: Record<PostAction, string> = {
@@ -64,4 +66,47 @@ export function reasonFieldset(): { field: HTMLFieldSetElement; input: HTMLInput
 /** 사유 입력 칸 하나(확인 대기 화면은 접는 상자 안에 둔다) */
 export function reasonInput(id: string): HTMLInputElement {
   return h('input', { id, type: 'text', class: 'adm-input', maxlength: REASON_MAX, 'data-return-input': '', 'aria-describedby': `${id}-help` });
+}
+
+/** 원문 나란히 보기 탭 이름(360px 은 탭으로 바꿔 보고, 1024px 이상은 두 칸을 나란히) */
+export const COMPARE_TEXT = {
+  label: '자료 원문과 만든 글',
+  source: '자료 원문',
+  made: '만든 글',
+  help: '자료로 만든 글입니다. 왼쪽 자료 원문(가린 뒤)과 오른쪽 만든 글을 견주어 보세요. 사실 조각을 누르면 원문의 그 자리로 갑니다.',
+} as const;
+
+/**
+ * 자료로 만든 글(post_sources.input.extract)의 확인 화면: 왼쪽 자료 원문 · 오른쪽 만든 글(미리보기).
+ * 좁은 화면은 [자료 원문] [만든 글] 단추로 한쪽씩(aria-pressed), 넓은 화면(1024px 이상)은 두 칸 모두 보이고 단추 줄을 숨긴다(CSS).
+ */
+export function sourceCompare(record: ExtractRecord & { lost?: boolean }, made: HTMLElement): HTMLElement {
+  const view = sourceView(record);
+  const srcId = uid('cmp');
+  const madeId = uid('cmp');
+  const srcPane = h('div', { class: 'adm-compare__pane', id: srcId, 'data-compare-pane': 'source' }, view.el);
+  const madePane = h('div', { class: 'adm-compare__pane', id: madeId, 'data-compare-pane': 'made' }, h('h2', { class: 'adm-h2 adm-compare__made-h' }, COMPARE_TEXT.made), made);
+  const box = h('section', { class: 'adm-compare', 'aria-label': COMPARE_TEXT.label, 'data-compare': '', 'data-show': 'made' });
+  const tab = (key: 'source' | 'made', label: string, controls: string) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        class: 'adm-btn',
+        'aria-controls': controls,
+        'aria-pressed': key === 'made' ? 'true' : 'false',
+        'data-compare-tab': key,
+        onclick: () => {
+          box.dataset.show = key;
+          for (const b of box.querySelectorAll<HTMLButtonElement>('[data-compare-tab]')) b.setAttribute('aria-pressed', String(b.dataset.compareTab === key));
+        },
+      },
+      label,
+    );
+  box.append(
+    h('p', { class: 'adm-help' }, COMPARE_TEXT.help),
+    h('div', { class: 'adm-compare__tabs', 'data-compare-tabs': '' }, tab('source', COMPARE_TEXT.source, srcId), tab('made', COMPARE_TEXT.made, madeId)),
+    h('div', { class: 'adm-compare__panes' }, srcPane, madePane),
+  );
+  return box;
 }
