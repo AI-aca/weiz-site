@@ -1,0 +1,427 @@
+/**
+ * npm run ci:local — 이 컴퓨터에서 CI(.github/workflows/ci.yml)와 같은 검사를 한 명령으로 돌린다.
+ * GitHub 자동 검사가 멈춘 동안 올리기 전 마지막 관문이다.
+ *
+ *   npm run ci:local -- --fast       정적 검사(타입 · CSS · 코드 · 저장소 규칙 · 자가 시험) + 단위 시험. 작업 중 · 올리기 전
+ *   npm run ci:local                 build → 정적 검사(--require-dist) → 정적 점검 → 채점 자가 시험 → 단위 시험 → verify → 디자인 점검. PR 전
+ *   npm run ci:local -- --with-e2e   위 전체 + 가짜 글 빌드 → 브라우저 시험 8종을 한 번에 하나씩 → (실패해도) 일반 npm run build 로 되돌림.
+ *                                    화면을 건드린 PR 전
+ *   --with-live    운영 DB 읽기 전용 조회 시험(anon-live, 행을 만들지 않음 — WEIZ_LIVE_INSERT 는 지운다). 기본에서는 돌리지 않는다
+ *   --verbose      각 단계의 전체 출력을 화면에 찍는다(기본은 조용히: 통과 단계 한 줄, 실패 단계만 걸린 줄)
+ *   --no-retry     브라우저 시험이 실패해도 다시 돌리지 않는다(기본은 한 번 더 돌려 보고, 다시 돌려 통과하면 '통과(재시도)' · summary.json flaky 에 남긴다)
+ *   --simulate-fail <단계>   그 단계를 일부러 실패시킨다(되돌림 · 표 · 종료 코드를 확인하는 하네스 자가 점검용)
+ *   --simulate-flaky <단계>  그 브라우저 단계의 첫 시도만 일부러 실패시킨다(다시 돌림 · '통과(재시도)' · flaky 기록 점검용)
+ *   --only <단계,단계>       그 단계만 다시 돌린다(실패한 단계만 다시 볼 때). --with-e2e 와 함께 브라우저 단계를 고르면 끝에 일반 build 로 되돌림도 돈다
+ *
+ * 출력(조용한 방식): 단계마다 한 줄 → 끝에 단계별 표 한 장 → "전체 통과" 또는 "실패 N건" 한 줄. 하나라도 실패하면 종료 코드 1.
+ * 단계별 전체 출력: reports/ci-local/<단계>.log (git 이 무시하는 폴더)
+ * 결과 요약(기계용): reports/ci-local/summary.json — 커밋 해시 · 작업 폴더가 깨끗했는지 · 단계별 통과 여부 · 건수 · 시간.
+ *   총괄 · 채점자는 이 파일의 commit 이 PR 머리와 같고 clean 이 true 이면 같은 검사를 다시 돌리지 않아도 된다.
+ *
+ * 포트(4321 은 쓰지 않는다): CI_LOCAL_PORT_BASE(기본 4460)부터 10개를 단계마다 나눠 쓴다. 가짜 Supabase 는 CI_LOCAL_FAKE_DB_PORT(기본 50000+기준).
+ *   기준을 주지 않았는데 포트가 차 있으면(다른 작업공간의 시험) 20씩 올려 빈 묶음을 찾는다. 단계별 환경 변수(VERIFY_PORT 등)를 직접 주면 그 값을 쓴다.
+ * 브라우저 시험은 한 번에 하나(--test-concurrency=1, 단계도 순서대로). 외부 패키지 없이 Node 표준 모듈만 쓴다.
+ * 이 명령에 들지 않는 브라우저 시험: mask.e2e · mask-detect.e2e(빌드와 상관없는 사진 가리기 도구 — 따로 node 로 실행).
+ */
+import { spawn, spawnSync } from 'node:child_process';
+import { createWriteStream } from 'node:fs';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { discoverUnitTests } from './check/unit-tests.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const LOG_DIR = path.join(ROOT, 'reports', 'ci-local');
+const argv = process.argv.slice(2);
+const has = (f) => argv.includes(f);
+const FAST = has('--fast');
+const E2E = has('--with-e2e');
+const LIVE = has('--with-live');
+const VERBOSE = has('--verbose');
+const RETRY = !has('--no-retry');
+const simIdx = argv.indexOf('--simulate-fail');
+const SIMULATE = simIdx >= 0 ? argv[simIdx + 1] : null;
+const flakyIdx = argv.indexOf('--simulate-flaky');
+let SIMULATE_FLAKY = flakyIdx >= 0 ? argv[flakyIdx + 1] : null;
+const onlyIdx = argv.indexOf('--only');
+const ONLY = onlyIdx >= 0 && argv[onlyIdx + 1] ? argv[onlyIdx + 1].split(',').map((x) => x.trim()) : null;
+const FORBIDDEN_PORT = 4321;
+
+if (FAST && E2E) {
+  console.error('--fast 와 --with-e2e 는 함께 쓸 수 없습니다.');
+  process.exit(2);
+}
+const MODE = FAST ? 'fast' : E2E ? 'with-e2e' : 'default';
+
+const bin = {
+  astro: path.join(ROOT, 'node_modules/astro/bin/astro.mjs'),
+  stylelint: path.join(ROOT, 'node_modules/stylelint/bin/stylelint.mjs'),
+  eslint: path.join(ROOT, 'node_modules/eslint/bin/eslint.js'),
+};
+
+// ── 포트 ──
+function portFree(port) {
+  return new Promise((resolve) => {
+    const s = net.createServer();
+    s.once('error', () => resolve(false));
+    s.once('listening', () => s.close(() => resolve(true)));
+    s.listen(port, '127.0.0.1');
+  });
+}
+
+const PORT_KEYS = ['VERIFY_PORT', 'QUALITY_PORT', 'POSTS_PORT', 'FAKE_PORT', 'HUB_PORT', 'BOARD_PORT', 'ADMIN_MOCK_PORT', 'EDITOR_MOCK_PORT', 'FORMS_PORT', 'MODAL_PORT'];
+
+async function pickPorts() {
+  const fixedBase = process.env.CI_LOCAL_PORT_BASE ? Number(process.env.CI_LOCAL_PORT_BASE) : null;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const base = (fixedBase ?? 4460) + (fixedBase ? 0 : attempt * 20);
+    const ports = {};
+    PORT_KEYS.forEach((k, i) => (ports[k] = process.env[k] ? Number(process.env[k]) : base + i));
+    ports.FAKE_SUPABASE_PORT = Number(process.env.FAKE_SUPABASE_PORT ?? process.env.CI_LOCAL_FAKE_DB_PORT ?? 50000 + base);
+    const values = Object.values(ports);
+    if (values.includes(FORBIDDEN_PORT)) {
+      if (fixedBase) throw new Error(`포트 ${FORBIDDEN_PORT} 은 쓰지 않습니다. CI_LOCAL_PORT_BASE · 포트 환경 변수를 바꾸세요.`);
+      continue;
+    }
+    const busy = [];
+    for (const [k, p] of Object.entries(ports)) if (!(await portFree(p))) busy.push(`${k}=${p}`);
+    if (busy.length === 0) return ports;
+    if (fixedBase) throw new Error(`포트가 차 있습니다(${busy.join(', ')}). CI_LOCAL_PORT_BASE 를 바꾸거나 비워 두세요(빈 묶음을 찾음).`);
+  }
+  throw new Error('빈 포트 묶음을 찾지 못했습니다. CI_LOCAL_PORT_BASE 를 주세요.');
+}
+
+// ── 단계 정의 ──
+/**
+ * @typedef {{ name: string, label: string, cmd: string[], env?: Record<string, string>, needs?: string, preview?: boolean, always?: boolean }} Step
+ */
+async function planSteps(ports) {
+  const { files: unitFiles } = await discoverUnitTests(ROOT);
+  const node = (...a) => [process.execPath, ...a];
+  const fakeUrl = `http://127.0.0.1:${ports.FAKE_SUPABASE_PORT}`;
+  /** @type {Step[]} */
+  const steps = [];
+  if (!FAST) steps.push({ name: 'build', label: '빌드', cmd: node(bin.astro, 'build') });
+  steps.push(
+    { name: 'check-types', label: '타입(astro check)', cmd: node(bin.astro, 'check') },
+    { name: 'check-style', label: 'CSS(stylelint)', cmd: node(bin.stylelint, 'src/**/*.{css,astro}') },
+    { name: 'check-lint', label: '코드(eslint)', cmd: node(bin.eslint, '.') },
+    {
+      name: 'check-rules',
+      label: FAST ? '저장소 규칙' : '저장소 규칙(--require-dist)',
+      cmd: node('scripts/check/run.mjs', ...(FAST ? [] : ['--require-dist'])),
+      needs: FAST ? undefined : 'build',
+    },
+    { name: 'check-selftest', label: '규칙 자가 시험', cmd: node('scripts/check/selftest.mjs') },
+  );
+  if (!FAST) {
+    steps.push(
+      { name: 'static-probe', label: '품질 정적 점검', cmd: node('scripts/quality/static-probe.mjs'), needs: 'build' },
+      { name: 'score-selftest', label: '채점 자가 시험', cmd: node('--test', 'scripts/quality/tests/facts.test.mjs', 'scripts/quality/tests/post-score.test.mjs', 'scripts/quality/tests/score.test.mjs') },
+    );
+  }
+  steps.push({ name: 'unit', label: `단위 시험(자동 탐색 ${unitFiles.length}개)`, cmd: node('--test', ...unitFiles) });
+  if (!FAST) {
+    steps.push(
+      { name: 'verify', label: '화면 검사(verify)', cmd: node('scripts/verify.mjs'), needs: 'build' },
+      { name: 'design-probe', label: '디자인 점검', cmd: node('scripts/quality/design-probe.mjs'), needs: 'build' },
+    );
+  }
+  if (E2E) {
+    const t = (...files) => node('--test', '--test-concurrency=1', ...files);
+    const mockEnv = { PUBLIC_SUPABASE_URL: fakeUrl };
+    steps.push(
+      { name: 'build-fake', label: '가짜 글 빌드', cmd: node('scripts/build-fake.mjs') },
+      { name: 'posts-e2e', label: '글 화면 시험', cmd: t('src/components/posts/tests/posts.e2e.mjs'), needs: 'build-fake' },
+      { name: 'modal-e2e', label: '카드 목록 · 바로 보기 창 시험', cmd: t('src/components/posts/tests/modal.e2e.mjs'), needs: 'build-fake' },
+      { name: 'center-fake', label: '센터 가짜 데이터 시험', cmd: t('src/components/center/tests/fake-data.test.mjs'), needs: 'build-fake' },
+      { name: 'hub-e2e', label: '합격 실적 · 설명회 시험', cmd: t('src/components/hub/tests/hub.e2e.mjs'), needs: 'build-fake' },
+      { name: 'results-board', label: '실적 숫자판 배치 시험', cmd: t('src/components/hub/tests/results-board.e2e.mjs'), needs: 'build-fake' },
+      { name: 'admin-mock', label: '관리자 화면 시험', cmd: node('src/lib/admin/__tests__/admin-mock.e2e.mjs'), env: mockEnv, needs: 'build-fake' },
+      { name: 'editor-e2e', label: '글쓰기 시험', cmd: node('src/lib/admin/__tests__/editor.e2e.mjs'), env: mockEnv, needs: 'build-fake' },
+      { name: 'forms-e2e', label: '예약 폼 시험', cmd: t('src/components/forms/tests/forms.e2e.ts'), env: { WEIZ_BASE: `http://127.0.0.1:${ports.FORMS_PORT}` }, needs: 'build-fake', preview: true },
+      { name: 'restore-build', label: '일반 빌드로 되돌림', cmd: node(bin.astro, 'build'), always: true },
+    );
+  }
+  if (LIVE) {
+    steps.push({ name: 'anon-live', label: '운영 DB anon 조회(읽기 전용)', cmd: node('--test', 'src/components/forms/tests/anon-live.test.ts'), env: { WEIZ_LIVE_INSERT: '' } });
+  }
+  return steps;
+}
+
+// ── 실행 ──
+let current = null;
+let interrupted = false;
+process.on('SIGINT', () => {
+  interrupted = true;
+  current?.kill();
+});
+
+function startPreview(port, log) {
+  const child = spawn(process.execPath, [bin.astro, 'preview', '--host', '127.0.0.1', '--port', String(port)], {
+    cwd: ROOT,
+    env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  child.stdout.pipe(log, { end: false });
+  child.stderr.pipe(log, { end: false });
+  return child;
+}
+
+async function waitUrl(url, ms = 30_000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    try {
+      const r = await fetch(url);
+      if (r.ok) return true;
+    } catch {
+      /* 아직 안 뜸 */
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  return false;
+}
+
+/** 단계 하나를 돌린다. 전체 출력은 로그 파일로(--verbose 면 화면에도). */
+async function runStep(step, ports) {
+  const logPath = path.join(LOG_DIR, `${step.name}.log`);
+  const log = createWriteStream(logPath);
+  const env = { ...process.env, ASTRO_TELEMETRY_DISABLED: '1', FORCE_COLOR: '0', NO_COLOR: '1', ...ports, ...step.env };
+  for (const k of Object.keys(ports)) env[k] = String(ports[k]);
+  if (step.env && 'WEIZ_LIVE_INSERT' in step.env) delete env.WEIZ_LIVE_INSERT;
+  log.write(`$ ${step.cmd.map((a) => (a === process.execPath ? 'node' : path.isAbsolute(a) ? path.relative(ROOT, a).split(path.sep).join('/') : a)).join(' ')}\n\n`);
+  let cmd = step.cmd;
+  if (SIMULATE === step.name) {
+    log.write('[--simulate-fail] 하네스 자가 점검을 위해 이 단계를 일부러 실패시킵니다.\n');
+    cmd = [process.execPath, '-e', "console.error('✗ 의도한 실패(--simulate-fail)'); process.exit(1)"];
+  } else if (SIMULATE_FLAKY === step.name) {
+    SIMULATE_FLAKY = null; // 첫 시도만
+    log.write('[--simulate-flaky] 하네스 자가 점검을 위해 첫 시도만 일부러 실패시킵니다.\n');
+    cmd = [process.execPath, '-e', "console.error('✗ 의도한 첫 시도 실패(--simulate-flaky)'); process.exit(1)"];
+  }
+  let preview = null;
+  if (step.preview && SIMULATE !== step.name) {
+    preview = startPreview(ports.FORMS_PORT, log);
+    if (!(await waitUrl(`http://127.0.0.1:${ports.FORMS_PORT}/`))) {
+      preview.kill();
+      log.write(`\n✗ 미리보기 서버가 30초 안에 뜨지 않았습니다(포트 ${ports.FORMS_PORT}).\n`);
+      log.end();
+      return 1;
+    }
+  }
+  const code = await new Promise((resolve) => {
+    const child = spawn(cmd[0], cmd.slice(1), { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    current = child;
+    child.stdout.on('data', (d) => {
+      log.write(d);
+      if (VERBOSE) process.stdout.write(d);
+    });
+    child.stderr.on('data', (d) => {
+      log.write(d);
+      if (VERBOSE) process.stderr.write(d);
+    });
+    child.on('error', (e) => {
+      log.write(`\n${e.stack ?? e}\n`);
+      resolve(1);
+    });
+    child.on('exit', (c, signal) => {
+      // 걸린 줄 없이 끝난 실패도 까닭을 알 수 있게 종료 코드 · 신호를 로그 끝에 남긴다
+      if (c !== 0) log.write(`\n✗ 종료 코드 ${c ?? '없음'}${signal ? ` · 신호 ${signal}` : ''}\n`);
+      resolve(c ?? 1);
+    });
+  });
+  current = null;
+  if (preview) {
+    preview.stdout.unpipe(log);
+    preview.stderr.unpipe(log);
+    preview.kill();
+  }
+  await new Promise((r) => log.end(r));
+  return code;
+}
+
+/** 로그에서 건수를 읽는다(모르면 빈칸) */
+export function countOf(text) {
+  const t = text.replace(/\r/g, '');
+  const tests = /^ℹ tests (\d+)$/m.exec(t);
+  const pass = /^ℹ pass (\d+)$/m.exec(t);
+  if (tests && pass) return `${pass[1]}/${tests[1]}`;
+  let m = /자가 시험 (?:통과|실패) (\d+)\/(\d+)/.exec(t);
+  if (m) return /자가 시험 실패/.test(t) ? `실패 ${m[1]}/${m[2]}` : `${m[1]}/${m[2]}`;
+  m = /(\d+)\/(\d+) 통과/.exec(t);
+  if (m) return `${m[1]}/${m[2]}`;
+  m = /(\d+)개 규칙, 파일 (\d+)개/.exec(t);
+  if (m) return `규칙 ${m[1]} · 파일 ${m[2]}`;
+  m = /경로 (\d+)개 × 폭 ([\d·]+)/.exec(t);
+  if (m) return `경로 ${m[1]} × 폭 ${m[2]}`;
+  m = /verify 실패 (\d+)건/.exec(t) ?? /위반 (\d+)건/.exec(t);
+  if (m) return `실패 ${m[1]}건`;
+  m = /(\d+) problems? \((\d+) errors?/.exec(t);
+  if (m) return `오류 ${m[2]}`;
+  m = /Result \((.*?)\)/.exec(t) ?? /- (\d+) errors?\b/.exec(t);
+  if (m) return m[1];
+  const ok = (t.match(/^\s*[✓✔] /gm) ?? []).length;
+  const bad = (t.match(/^\s*[✗✖✘] /gm) ?? []).length;
+  if (ok + bad) return `${ok}/${ok + bad}`;
+  return '';
+}
+
+/** 실패한 단계의 로그에서 걸린 줄과 앞뒤 몇 줄만 뽑는다 */
+export function excerptOf(text, max = 30) {
+  const lines = text.replace(/\r/g, '').split('\n');
+  const hit = /(^|\s)(✗|✖|✘|not ok\b)|Error\b|error\b|실패|위반|failed|ERR!|AssertionError|expected|actual:/;
+  const keep = new Set();
+  lines.forEach((l, i) => {
+    // 통과 줄(✓ · ✔ · ok)은 시험 이름에 '실패' 같은 낱말이 있어도 뽑지 않는다
+    if (hit.test(l) && !/^\s*([✓✔]|ok\b)/.test(l) && !/^ℹ (fail|cancelled) 0$/.test(l)) for (let k = Math.max(0, i - 1); k <= Math.min(lines.length - 1, i + 2); k += 1) keep.add(k);
+  });
+  let picked = [...keep].sort((a, b) => a - b).map((i) => lines[i]).filter((l) => l.trim());
+  if (picked.length === 0) picked = lines.filter((l) => l.trim()).slice(-8);
+  if (picked.length > max) picked = [...picked.slice(0, max - 1), `… (${picked.length - max + 1}줄 더 — 로그 파일 참고)`];
+  return picked;
+}
+
+function git(...args) {
+  const r = spawnSync('git', ['-c', 'core.quotepath=false', ...args], { cwd: ROOT, encoding: 'utf8' });
+  return r.status === 0 ? r.stdout.trim() : '';
+}
+
+function fmtSec(s) {
+  return s >= 60 ? `${Math.floor(s / 60)}분 ${Math.round(s % 60)}초` : `${s.toFixed(1)}초`;
+}
+
+/** 표 칸 너비(한글은 2칸으로 센다) */
+function width(s) {
+  let w = 0;
+  for (const ch of s) w += /[ᄀ-ᇿ　-鿿가-힣＀-￯]/.test(ch) ? 2 : 1;
+  return w;
+}
+const pad = (s, n) => s + ' '.repeat(Math.max(0, n - width(s)));
+
+async function main() {
+  const started = new Date();
+  await mkdir(LOG_DIR, { recursive: true });
+  const commit = git('rev-parse', 'HEAD');
+  const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
+  const dirtyFiles = git('status', '--porcelain').split('\n').filter(Boolean);
+  let ports;
+  try {
+    ports = await pickPorts();
+  } catch (e) {
+    console.error(String(e.message ?? e));
+    process.exit(1);
+  }
+  const planned = await planSteps(ports);
+  if (ONLY) {
+    const unknown = ONLY.filter((n) => !planned.some((st) => st.name === n));
+    if (unknown.length) {
+      console.error(`--only ${unknown.join(',')}: 이 방식에 없는 단계입니다(${planned.map((st) => st.name).join(', ')}).`);
+      process.exit(2);
+    }
+  }
+  // --only: 고른 단계만(고르지 않은 앞 단계를 기다리지 않음). 가짜 글 빌드를 쓰는 단계가 있으면 되돌림(always)은 남긴다
+  const steps = ONLY ? planned.filter((st) => ONLY.includes(st.name) || (st.always && planned.some((p) => ONLY.includes(p.name) && p.needs === 'build-fake'))) : planned;
+  if (SIMULATE_FLAKY && !steps.some((s) => s.name === SIMULATE_FLAKY && s.needs === 'build-fake')) {
+    console.error(`--simulate-flaky ${SIMULATE_FLAKY}: 브라우저 시험 단계만 고를 수 있습니다(--with-e2e).`);
+    process.exit(2);
+  }
+  if (SIMULATE && !steps.some((s) => s.name === SIMULATE)) {
+    console.error(`--simulate-fail ${SIMULATE}: 이 방식에 없는 단계입니다(${steps.map((s) => s.name).join(', ')}).`);
+    process.exit(2);
+  }
+  console.log(
+    `ci:local ${MODE}${LIVE ? ' + live' : ''}${ONLY ? ` (only ${ONLY.join(',')})` : ''} · ${commit.slice(0, 7)}${dirtyFiles.length ? ` (수정 ${dirtyFiles.length}개)` : ''} · 포트 ${ports.VERIFY_PORT}~${ports.MODAL_PORT}, 가짜 DB ${ports.FAKE_SUPABASE_PORT} · 로그 ${path.relative(ROOT, LOG_DIR).split(path.sep).join('/')}/`,
+  );
+
+  /** @type {{ name: string, label: string, status: 'pass' | 'fail' | 'skip', count: string, seconds: number, log: string | null, note?: string }[]} */
+  const results = [];
+  const statusOf = (name) => results.find((r) => r.name === name)?.status;
+  for (const step of steps) {
+    const rel = path.relative(ROOT, path.join(LOG_DIR, `${step.name}.log`)).split(path.sep).join('/');
+    if (!step.always && (interrupted || (step.needs && steps.some((st) => st.name === step.needs) && statusOf(step.needs) !== 'pass'))) {
+      const note = interrupted ? '중단됨' : `${step.needs} 실패`;
+      results.push({ name: step.name, label: step.label, status: 'skip', count: '', seconds: 0, log: null, note });
+      console.log(`- ${step.name}  건너뜀(${note})`);
+      continue;
+    }
+    const t0 = Date.now();
+    let code = await runStep(step, ports);
+    /** @type {{ log: string, count: string, first: string } | null} */
+    let retried = null;
+    // 브라우저 시험(가짜 글 빌드를 쓰는 단계)은 기계가 바쁠 때 첫 페이지 열기가 30초를 넘는 등 흔들릴 수 있어 한 번 더 돌린다.
+    // 다시 돌려 통과해도 숨기지 않는다: 표에 '통과(재시도)', summary.json 에 flaky · 첫 시도 로그(<단계>.try1.log)를 남긴다.
+    if (code !== 0 && RETRY && step.needs === 'build-fake' && SIMULATE !== step.name && !interrupted) {
+      const first = path.join(LOG_DIR, `${step.name}.try1.log`);
+      await rename(path.join(LOG_DIR, `${step.name}.log`), first);
+      const firstText = await readFile(first, 'utf8').catch(() => '');
+      retried = { log: path.relative(ROOT, first).split(path.sep).join('/'), count: countOf(firstText), first: excerptOf(firstText, 3).join(' / ') };
+      console.log(`↻ ${step.name}  첫 시도 실패(${retried.count}) — 한 번 더 돌립니다  → ${retried.log}`);
+      code = await runStep(step, ports);
+    }
+    const seconds = (Date.now() - t0) / 1000;
+    const text = await readFile(path.join(LOG_DIR, `${step.name}.log`), 'utf8').catch(() => '');
+    const count = countOf(text);
+    const status = code === 0 ? 'pass' : 'fail';
+    results.push({
+      name: step.name,
+      label: step.label,
+      status,
+      count,
+      seconds: Number(seconds.toFixed(1)),
+      log: rel,
+      ...(SIMULATE === step.name ? { note: '--simulate-fail' } : {}),
+      ...(retried ? { retried, flaky: status === 'pass', note: status === 'pass' ? '다시 돌려 통과(흔들림)' : '두 번 모두 실패' } : {}),
+    });
+    if (status === 'pass') console.log(`✓ ${step.name}  ${count ? `${count}  ` : ''}${fmtSec(seconds)}${retried ? '  (다시 돌려 통과 — 흔들림)' : ''}`);
+    else {
+      console.log(`✗ ${step.name}  ${count ? `${count}  ` : ''}${fmtSec(seconds)}  → ${rel}`);
+      if (!VERBOSE) for (const l of excerptOf(text)) console.log(`    ${l}`);
+    }
+  }
+
+  const failed = results.filter((r) => r.status === 'fail');
+  const skipped = results.filter((r) => r.status === 'skip');
+  const total = results.reduce((n, r) => n + r.seconds, 0);
+  const head = ['단계', '결과', '건수', '시간'];
+  const rows = results.map((r) => [r.name, r.status === 'pass' ? (r.flaky ? '통과(재시도)' : '통과') : r.status === 'fail' ? '실패' : '건너뜀', r.count, r.status === 'skip' ? '-' : fmtSec(r.seconds)]);
+  const w = head.map((h, i) => Math.max(width(h), ...rows.map((r) => width(r[i]))));
+  const line = (cells) => `| ${cells.map((c, i) => pad(c, w[i])).join(' | ')} |`;
+  console.log(`\n${line(head)}\n|${w.map((n) => '-'.repeat(n + 2)).join('|')}|`);
+  for (const r of rows) console.log(line(r));
+  const ok = failed.length === 0 && skipped.length === 0 && !interrupted;
+  const flaky = results.filter((r) => r.flaky).map((r) => r.name);
+  const verdict = ok
+    ? `전체 통과 (${results.length}단계${flaky.length ? ` · 다시 돌려 통과 ${flaky.join(', ')}` : ''}, ${fmtSec(total)})`
+    : `실패 ${failed.length}건${failed.length ? `: ${failed.map((r) => r.name).join(', ')}` : ''}${skipped.length ? ` · 건너뜀 ${skipped.length}` : ''}${interrupted ? ' · 중단됨' : ''} (${fmtSec(total)})`;
+
+  const summary = {
+    tool: 'ci:local',
+    mode: MODE,
+    live: LIVE,
+    simulateFail: SIMULATE,
+    simulateFlaky: flakyIdx >= 0 ? argv[flakyIdx + 1] : null,
+    only: ONLY,
+    retry: RETRY,
+    ok,
+    flaky,
+    verdict,
+    commit,
+    branch,
+    clean: dirtyFiles.length === 0,
+    dirtyFiles,
+    startedAt: started.toISOString(),
+    finishedAt: new Date().toISOString(),
+    seconds: Number(total.toFixed(1)),
+    node: process.version,
+    ports,
+    steps: results,
+  };
+  await writeFile(path.join(LOG_DIR, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
+  console.log(`\n${verdict} → ${path.relative(ROOT, LOG_DIR).split(path.sep).join('/')}/summary.json`);
+  process.exit(ok ? 0 : 1);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main();
+}

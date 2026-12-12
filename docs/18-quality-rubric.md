@@ -276,7 +276,7 @@ AI 판단 칸(R5~R8, S6, S7)은 `{ "ok": true|false, "evidence": "결과 글에�
 
 ### 8-1. 코드 작업(점수표 가)
 
-1. 만든 담당이 PR 을 올린다(`npm run check`·`build`·`verify` 통과는 기존과 같음).
+1. 만든 담당이 PR 을 올린다(`npm run check`·`build`·`verify` 통과는 기존과 같음). 올리기 전에 `npm run ci:local -- --fast`, PR 전에 `npm run ci:local`(화면을 건드렸으면 `npm run ci:local -- --with-e2e`)을 돌리고 `reports/ci-local/summary.json` 의 `verdict` · `commit` · `clean` 을 PR 설명에 적는다. 검수 담당은 이 파일의 `commit` 이 PR 머리와 같고 `clean` 이 `true` 이면 같은 묶음을 다시 돌리지 않아도 된다(AGENTS.md 5절).
 2. 총괄이 **만든 담당이 아닌 다른 담당**에게 검수를 맡긴다(8-3 지시문 틀).
 3. 검수 담당: `npm run score:collect -- --lighthouse` → 판단 칸 검수 파일 작성 → `npm run score -- --review … --record docs/quality/<날짜>-<PR번호>-<회차>`.
 4. 미달(불합격·판정 보류)이면 총괄이 감점 사유와 증거를 붙여 만든 담당에게 돌려보낸다(8-4 지시문 틀). 자리표시(자료 대기)·[확정 필요]는 돌려보내지 않고 원장님 확인 목록으로 옮긴다.

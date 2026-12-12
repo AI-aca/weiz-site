@@ -3,6 +3,7 @@
  * dist 가 없으면 빌드 결과 검사는 건너뛰고 그 사실을 출력한다(CI 는 build 뒤에 실행).
  * dist 가 있으면 방문자 페이지가 받는 HTML · JS 에 합격 실적 실명 칸 · 실명 함수 이름이 없는지(scripts/check/private-names.mjs)와 성능 예산(scripts/check/budget.mjs: 첫 화면 JS·preload 글꼴·첫 화면 이미지·렌더를 막는 CSS·첫 화면 제목 글자의 preload 조각 포함·첫 화면 뒤 칸 그리기 미룸)도 검사한다.
  * dist 와 상관없이 서버 함수용 복사본(supabase/functions/_shared)이 원본(src/lib)과 같은지도 본다(scripts/check/shared-copy.mjs).
+ * src · public · supabase · scripts · docs 의 글자 파일이 UTF-8(BOM 없음)이고 깨짐 문자(U+FFFD)가 없는지도 본다(scripts/check/encoding.mjs).
  *   --require-dist : dist 가 없으면 실패로 처리
  */
 import { readdir, readFile, stat } from 'node:fs/promises';
@@ -12,6 +13,7 @@ import { rules } from './rules.mjs';
 import { BUDGET, checkBudget } from './budget.mjs';
 import { checkPrivateNames } from './private-names.mjs';
 import { checkSharedCopies, SHARED_COPY_FILES } from './shared-copy.mjs';
+import { checkEncoding, ENCODING_ROOTS, isEncodingTarget } from './encoding.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const requireDist = process.argv.includes('--require-dist');
@@ -29,7 +31,10 @@ async function walk(dir) {
   const out = [];
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...(await walk(full)));
+    if (entry.isDirectory()) {
+      if (entry.name === 'node_modules') continue;
+      out.push(...(await walk(full)));
+    }
     else out.push(full);
   }
   return out;
@@ -63,7 +68,22 @@ for (const f of await checkSharedCopies(ROOT)) {
   console.error(`${f.file}  [shared-copy] ${f.message}`);
 }
 
-let budgetNote = `, 서버 함수용 복사본 ${SHARED_COPY_FILES.length}개`;
+// 인코딩(UTF-8 BOM 없음 · 깨짐 문자 U+FFFD): dist 는 빌드 결과라 보지 않는다
+let encodingFiles = 0;
+for (const r of ENCODING_ROOTS) {
+  if (!(await exists(path.join(ROOT, r)))) continue;
+  for (const full of await walk(path.join(ROOT, r))) {
+    const rel = path.relative(ROOT, full).split(path.sep).join('/');
+    if (!isEncodingTarget(rel)) continue;
+    encodingFiles += 1;
+    for (const f of checkEncoding(rel, await readFile(full))) {
+      count += 1;
+      console.error(`${rel}:${f.line}  [${f.rule}] ${f.message}`);
+    }
+  }
+}
+
+let budgetNote = `, 서버 함수용 복사본 ${SHARED_COPY_FILES.length}개, 인코딩 검사 글자 파일 ${encodingFiles}개`;
 if (hasDist) {
   const { findings, pages } = await checkBudget(path.join(ROOT, 'dist'));
   for (const f of findings) {
