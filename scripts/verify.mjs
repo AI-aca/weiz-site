@@ -8,9 +8,17 @@
  *   응답 코드 · 섹션 id · 가로 스크롤 · 터치 영역 44px · 입력 글자 16px · axe 위반 · 콘솔 오류
  *   + prefers-reduced-motion 에서 opacity 0 / clip 으로 숨은 채 남는 요소
  *   일반 모드는 진행 중인 유한한 Web Animations(첫 화면 모션·CSS 전환)가 끝난 최종 상태를 잰다(최대 3초).
+ *   + 가려짐(covered, C1~C3)과 단추 · 칩 꺾임(wrap) — 하네스 2차 1번. 가려짐은 폭마다 기본 높이 800 과
+ *     verify/routes.json heightsByWidth 의 휴대폰 높이(360×640 · 390×664 · 390×844 · 768×1024 …)에서 scrollY = 0 과 끝을 잰다.
+ *     높이는 페이지를 다시 열지 않고 setViewportSize 로만 바꾸고, axe · 전체 캡처는 폭마다 한 번(높이 800)만 한다.
+ *     heightsByWidth 에만 있는 폭(1280)은 가려짐 · 꺾임만 따로 잰다(axe · 캡처 없음).
+ *   + Tab 포커스 가림(C4): 폭 360 · 390 의 가장 낮은 높이에서 Tab 40번. 기본은 경고(report.json focusWarnings, 불합격 아님),
+ *     --strict-focus 면 불합격(kind focus). 화면 쪽 보강(scroll-padding-bottom) 뒤 기본을 불합격으로 바꾼다.
+ *   report.json timing 에 전체 · 가려짐 · 포커스 검사 시간(초)을 남긴다.
  *   무한 반복 애니메이션은 기다리지 않는다. 3초가 지나도 움직이는 요소가 있으면 실패로 보고한다.
  *
  * 옵션: --routes hub,center-songdo   --widths 360,1440   (일부만 빠르게 볼 때)
+ *       --strict-focus  Tab 포커스 가림(C4)을 경고가 아니라 불합격으로 센다
  *       --config 다른-경로.json                     (routes.json 대신 쓸 목록)
  *       --fake  가짜 글 빌드(node scripts/build-fake.mjs) 뒤에 "build": "fake" 경로만 잰다(정적 설명회 안내 글 · 상세처럼
  *               가짜 글이 있어야 생기는 페이지). 가짜 Supabase(읽기 전용)를 함께 띄우고 결과는 reports/verify-fake/.
@@ -42,6 +50,10 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const MIN_TAP = 44;
 const MIN_INPUT_FONT = 16;
 const MAX_ANIMATION_WAIT = 3000;
+const STRICT_FOCUS = process.argv.includes('--strict-focus');
+const DEFAULT_HEIGHT = 800;
+/** Tab 포커스 가림(C4)을 재는 폭 — 그 폭의 가장 낮은 높이에서 */
+const FOCUS_WIDTHS = [360, 390];
 
 const FIX = {
   status: '페이지가 기대한 응답 코드로 열리지 않습니다. 라우트 파일 위치·getStaticPaths·끝 슬래시 정책(docs/02)을 확인하세요.',
@@ -58,6 +70,11 @@ const FIX = {
     '감춘 센터(is_visible = false)가 방문자 화면에 남아 있습니다. 센터 목록은 src/lib/centers.ts 의 getCenters()(보이는 센터만)에서 받고, 센터 이름 · 수를 글자로 박지 마세요(centerCountWord).',
   reduced:
     '동작 줄이기(prefers-reduced-motion) 설정에서 숨은 채 남는 요소가 있습니다. 초기 숨김은 JS 가 붙인 클래스로만 하고, 동작 줄이기에서는 최종 상태(opacity: 1, clip-path: none)로 두세요(docs/10).',
+  covered:
+    '누를 수 있는 요소나 글이 고정 바(헤더 · 하단 바)에 가려지거나 화면 밖으로 나갑니다. C1 맨 위 넘김 화면 조작 칩은 position: sticky; bottom: calc(var(--bottombar-h) + 간격) 로 하단 바 위에 붙이고, C2 · C3 는 바 높이만큼 여백(padding · 하단 바를 문서 끝 sticky 로)을 두세요. 높이 640 · 664 처럼 낮은 휴대폰에서도 확인하세요.',
+  wrap: '단추 · 칩 글자가 두 줄로 꺾입니다. 글자를 줄이거나 white-space: nowrap · 폭(min-width · flex: none)을 주고, 여러 줄이 의도된 요소면 data-allow-wrap 을 붙이세요.',
+  focus:
+    'Tab 으로 포커스한 요소가 고정 바에 가려집니다(WCAG 2.4.11). html 에 scroll-padding-bottom: calc(var(--bottombar-h) + 8px) 처럼 하단 바 높이만큼 스크롤 여백을 두세요(위쪽은 scroll-padding-top).',
 };
 
 function parseList(flag) {
@@ -159,6 +176,224 @@ export function inspectLayout({ minTap, minFont, sections, viewportWidth }) {
   const missing = sections.filter((id) => !document.getElementById(id));
 
   return { overflow, tap, input, missing };
+}
+
+/**
+ * 페이지 안에서 실행: 고정 · 붙박이 바(헤더 · 하단 바)에 가려진 요소 — 하네스 2차 1번(PR #104 a62484a 같은 잘못).
+ * 화면에 position fixed/sticky 로 붙은 위쪽 바(top ≤ 4, 화면 40% 안)와 아래쪽 바(bottom ≥ 화면-4, 화면 60% 아래)를 모은다.
+ * 맨 위 넘김 화면의 조작 칩([data-hc-bar])은 가리는 쪽이 아니라 검사 대상이다.
+ *   phase 'top'   (scrollY = 0)   C1 첫 화면 조작 칩이 헤더 아래 ~ 하단 바 위 · 화면 안에 있고 가리는 바가 없어야 한다
+ *                                 C2 더 올릴 수 없으므로 위쪽 바 밑에 깔린 누를 수 있는 요소는 영영 가려진다
+ *   phase 'end'   (scrollY = 끝)  C3 더 내릴 수 없으므로 아래쪽 바 밑에 깔린 누를 수 있는 요소 · 글 블록은 영영 가려진다
+ *   phase 'focus'                 C4 지금 포커스 받은 요소(Tab)의 가운데가 바에 가려졌는지(WCAG 2.4.11)
+ * 스크롤하면 보이는 본문 중간(첫 화면 접힘선에 걸친 카드 등)은 보지 않는다(오탐 방지).
+ * 가려졌는지는 표본점(가운데 · 위 안쪽 · 아래 안쪽)의 elementFromPoint 가 그 바 안을 가리키는지로 판단한다.
+ */
+export function inspectCovered({ viewportWidth, viewportHeight, phase }) {
+  const vw = viewportWidth;
+  const vh = viewportHeight;
+  const round = (n) => Math.round(n);
+  const describe = (el) => {
+    let s = el.tagName.toLowerCase();
+    if (el.id) s += `#${el.id}`;
+    const cls = [...el.classList].filter((c) => !c.startsWith('astro-')).slice(0, 2);
+    if (cls.length) s += `.${cls.join('.')}`;
+    const text = (el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 30);
+    return text ? `${s} "${text}"` : s;
+  };
+  const visible = (el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  const inSrOnly = (el) => Boolean(el.closest('.sr-only'));
+
+  const top = [];
+  const bottom = [];
+  for (const el of document.body.querySelectorAll('*')) {
+    const cs = getComputedStyle(el);
+    if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
+    if (el.closest('[data-hc-bar]') || cs.pointerEvents === 'none' || !visible(el)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0 || r.bottom <= 0 || r.top >= vh) continue;
+    if (r.top <= 4 && r.bottom <= vh * 0.4) top.push(el);
+    else if (r.bottom >= vh - 4 && r.top >= vh * 0.6) bottom.push(el);
+  }
+  const all = [...top, ...bottom];
+  const headerBottom = Math.max(0, ...top.map((el) => el.getBoundingClientRect().bottom));
+  const barTop = Math.min(vh, ...bottom.map((el) => el.getBoundingClientRect().top));
+  const inChrome = (el, list) => list.some((c) => c.contains(el));
+
+  /** 표본점이 list 의 바 안을 가리키면 그 바, 아니면 null */
+  const occluder = (el, list, centerOnly = false) => {
+    if (!list.length) return null;
+    const r = el.getBoundingClientRect();
+    const cx = (Math.max(r.left, 0) + Math.min(r.right, vw)) / 2;
+    const pad = Math.min(8, r.height * 0.25);
+    const ys = centerOnly ? [(r.top + r.bottom) / 2] : [(r.top + r.bottom) / 2, r.top + pad, r.bottom - pad];
+    for (const y of ys) {
+      if (cx < 1 || cx > vw - 1 || y < 1 || y > vh - 1) continue;
+      const hit = document.elementFromPoint(cx, y);
+      if (!hit || el.contains(hit) || hit.contains(el)) continue;
+      const c = list.find((x) => x.contains(hit));
+      if (c) return c;
+    }
+    return null;
+  };
+  const pos = (r) => `위 ${round(r.top)} · 아래 ${round(r.bottom)}`;
+  const out = [];
+
+  if (phase === 'focus') {
+    const el = document.activeElement;
+    if (!el || el === document.body || el === document.documentElement) return out;
+    if (el.matches('.skip-link') || inChrome(el, all) || !visible(el)) return out;
+    const c = occluder(el, all, true);
+    if (c) out.push(`C4 Tab 포커스 ${describe(el)} 가 ${describe(c)} 에 가림 (${pos(el.getBoundingClientRect())}, 하단 바 위 ${round(barTop)} · 헤더 아래 ${round(headerBottom)})`);
+    return out;
+  }
+
+  const INTERACTIVE = 'a[href], button, summary, input, select, textarea, [role="button"]';
+  if (phase === 'top') {
+    // C1: 맨 위 넘김 화면 조작 칩(단추 · 장면 번호)
+    for (const el of new Set(document.querySelectorAll('[data-hc-bar] .hc__btn, [data-hc-bar] .hc__count, [data-hc-bar] button'))) {
+      if (!visible(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      const why = [];
+      if (r.top < headerBottom - 0.5) why.push(`헤더 아래 ${round(headerBottom)} 보다 위`);
+      if (r.bottom > barTop + 0.5) why.push(`하단 바 위 ${round(barTop)} 보다 아래`);
+      if (r.left < -0.5 || r.right > vw + 0.5) why.push(`화면 옆 밖(left ${round(r.left)}, right ${round(r.right)})`);
+      const c = occluder(el, all);
+      if (c) why.push(`${describe(c)} 에 가림`);
+      if (why.length) out.push(`C1 첫 화면 조작 칩 ${describe(el)} (${pos(r)}) — ${why.join(', ')}`);
+    }
+    // C2: 위쪽 바 밑에 깔린 누를 수 있는 요소
+    for (const el of document.querySelectorAll(INTERACTIVE)) {
+      if (!visible(el) || inSrOnly(el) || inChrome(el, all) || el.closest('[data-hc-bar]')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      if (r.bottom > 0 && r.top < headerBottom - 1) {
+        const c = occluder(el, top);
+        if (c) out.push(`C2 맨 위에서 ${describe(el)} (${pos(r)}) 가 ${describe(c)} 에 가림`);
+      }
+    }
+  } else if (phase === 'end') {
+    // C3: 아래쪽 바 밑에 깔린 누를 수 있는 요소 · 글 블록
+    for (const el of document.querySelectorAll(`${INTERACTIVE}, p, li, dd, h1, h2, h3, h4`)) {
+      if (!visible(el) || inSrOnly(el) || inChrome(el, all) || el.closest('[data-hc-bar]')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      if (r.top < vh && r.bottom > barTop + 1) {
+        const c = occluder(el, bottom);
+        if (c) out.push(`C3 맨 끝에서 ${describe(el)} (${pos(r)}) 가 ${describe(c)} 에 가림`);
+      }
+    }
+  }
+  return out.slice(0, 10);
+}
+
+/**
+ * 페이지 안에서 실행: 단추 · 칩 글자가 두 줄 이상으로 꺾였는지(rules-map ②-1).
+ * 줄 수는 보이는 글자 노드(.sr-only · aria-hidden 제외)의 Range 사각형을 세로로 겹치는 것끼리 묶어 센다 —
+ * 같은 줄의 인라인 <span>(화살표 등) · 한글 영문 섞임은 한 줄로 본다. 카드 링크 · [data-allow-wrap] 은 뺀다.
+ */
+export function inspectWrap({ viewportWidth }) {
+  const describe = (el) => {
+    let s = el.tagName.toLowerCase();
+    if (el.id) s += `#${el.id}`;
+    const cls = [...el.classList].filter((c) => !c.startsWith('astro-')).slice(0, 2);
+    if (cls.length) s += `.${cls.join('.')}`;
+    const text = (el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 30);
+    return text ? `${s} "${text}"` : s;
+  };
+  const SEL = 'button, a.btn, .more-link, .site-header__cta, .center-header__cta, .bottom-bar__item, [data-center-chips] a, [role="tab"]';
+  const SKIP = '.ocard, .post-card, .pcard, [data-allow-wrap], .sr-only';
+  const out = [];
+  for (const el of document.querySelectorAll(SEL)) {
+    if (el.closest(SKIP) || !el.checkVisibility({ visibilityProperty: true })) continue;
+    const box = el.getBoundingClientRect();
+    if (box.width <= 0 || box.height <= 0) continue;
+    const rects = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!(n.nodeValue ?? '').trim()) continue;
+      if (n.parentElement?.closest('.sr-only, [aria-hidden="true"]')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      for (const r of range.getClientRects()) if (r.width > 0.5 && r.height > 0.5) rects.push({ top: r.top, bottom: r.bottom });
+    }
+    rects.sort((a, b) => a.top - b.top);
+    const lines = [];
+    for (const r of rects) {
+      const line = lines.find((l) => Math.min(l.bottom, r.bottom) - Math.max(l.top, r.top) > 0.5 * Math.min(l.bottom - l.top, r.bottom - r.top));
+      if (line) {
+        line.top = Math.min(line.top, r.top);
+        line.bottom = Math.max(line.bottom, r.bottom);
+      } else lines.push({ ...r });
+    }
+    if (lines.length > 1) out.push(`${describe(el)} 글자 ${lines.length}줄 (폭 ${Math.round(box.width)}px, 화면 ${viewportWidth})`);
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
+/** 두 프레임 기다린다(스크롤 · 크기 바꾼 뒤 붙박이 위치 반영) */
+async function settle(page) {
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+
+async function scrollToTop(page) {
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await settle(page);
+}
+
+/** 맨 끝까지 내린다. 그리기 미룸(content-visibility) 칸이 그려지며 문서가 길어지면 다시 내린다(최대 4번). */
+async function scrollToEnd(page) {
+  for (let i = 0; i < 4; i += 1) {
+    const done = await page.evaluate(() => {
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      window.scrollTo({ top: max, behavior: 'instant' });
+      return Math.abs(window.scrollY - max) < 1;
+    });
+    await settle(page);
+    const still = await page.evaluate(() => Math.abs(window.scrollY - (document.documentElement.scrollHeight - window.innerHeight)) < 1);
+    if (done && still) return;
+  }
+}
+
+/**
+ * 한 화면 크기(폭 × 높이)에서 C1 · C2(scrollY = 0) 와 C3(scrollY = 끝)을 잰다. 페이지를 다시 열지 않고 setViewportSize 로 높이만 바꾼다.
+ * 끝나면 맨 위로 되돌린다(화면 크기는 부르는 쪽이 되돌림).
+ * @returns {Promise<string[]>}
+ */
+export async function measureCovered(page, { width, height }) {
+  const cur = page.viewportSize();
+  if (!cur || cur.width !== width || cur.height !== height) {
+    await page.setViewportSize({ width, height });
+  }
+  await scrollToTop(page);
+  const top = await page.evaluate(inspectCovered, { viewportWidth: width, viewportHeight: height, phase: 'top' });
+  await scrollToEnd(page);
+  const end = await page.evaluate(inspectCovered, { viewportWidth: width, viewportHeight: height, phase: 'end' });
+  await scrollToTop(page);
+  return [...top, ...end];
+}
+
+/**
+ * C4 Tab 포커스 가림: 폭 × 높이로 맞추고 맨 위에서 Tab 을 최대 maxTabs 번 눌러, 포커스 받은 요소의 가운데가
+ * 위쪽 · 아래쪽 바에 가려지는지 본다(브라우저가 포커스 요소를 화면 안으로 끌어온 뒤의 위치). 같은 줄은 한 번만.
+ * @returns {Promise<string[]>}
+ */
+export async function inspectFocusCovered(page, { width, height, maxTabs = 40 }) {
+  await page.setViewportSize({ width, height });
+  await page.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  });
+  await settle(page);
+  const found = new Set();
+  for (let i = 0; i < maxTabs; i += 1) {
+    await page.keyboard.press('Tab');
+    await settle(page);
+    for (const item of await page.evaluate(inspectCovered, { viewportWidth: width, viewportHeight: height, phase: 'focus' })) found.add(item);
+  }
+  return [...found].slice(0, 10);
 }
 
 /**
@@ -296,6 +531,15 @@ async function main() {
     .filter((r) => (ALL || (r.build === 'fake') === FAKE) && (!onlyRoutes || onlyRoutes.includes(r.name)))
     .map((r) => routeForCenters(r, hiddenIds));
   const widths = config.widths.filter((w) => !onlyWidths || onlyWidths.includes(String(w)));
+  /** @type {Record<number, number[]>} 폭별 휴대폰 높이(가려짐 검사) */
+  const heightsByWidth = Object.fromEntries(Object.entries(config.heightsByWidth ?? {}).map(([w, hs]) => [Number(w), hs.map(Number)]));
+  const coverHeights = (w) => [...new Set([DEFAULT_HEIGHT, ...(heightsByWidth[w] ?? [])])];
+  const coverOnlyWidths = Object.keys(heightsByWidth)
+    .map(Number)
+    .filter((w) => !config.widths.includes(w) && (!onlyWidths || onlyWidths.includes(String(w))));
+  const timing = { coveredSeconds: 0, focusSeconds: 0 };
+  const t0 = performance.now();
+  const since = (t) => (performance.now() - t) / 1000;
 
   await rm(OUT, { recursive: true, force: true });
   await mkdir(path.join(OUT, 'screens'), { recursive: true });
@@ -303,10 +547,23 @@ async function main() {
   const server = await startPreview();
   const fake = FAKE ? await startFakeSupabase({ port: FAKE_PORT, data: FAKE_TABLES, files: FAKE_FILES }) : null;
   let browser;
-  /** @type {{ route: string, path: string, width: number, kind: string, items: string[] }[]} */
+  /** @type {{ route: string, path: string, width: number, height?: number, kind: string, items: string[] }[]} */
   const failures = [];
-  const fail = (route, width, kind, items) => {
-    if (items.length) failures.push({ route: route.name, path: route.path, width, kind, items });
+  const fail = (route, width, kind, items, height) => {
+    if (items.length) failures.push({ route: route.name, path: route.path, width, ...(height ? { height } : {}), kind, items });
+  };
+  /** Tab 포커스 가림(C4) — --strict-focus 가 아니면 경고로만 남긴다 */
+  const focusWarnings = [];
+  /** 가려짐(C1~C3) · 꺾임: 기본 높이에서 꺾임, 높이마다 가려짐. 끝나면 기본 높이 · 맨 위로 되돌린다. */
+  const coverChecks = async (page, route, width) => {
+    const t = performance.now();
+    fail(route, width, 'wrap', await page.evaluate(inspectWrap, { viewportWidth: width }));
+    for (const height of coverHeights(width)) {
+      fail(route, width, 'covered', await measureCovered(page, { width, height }), height);
+    }
+    await page.setViewportSize({ width, height: DEFAULT_HEIGHT });
+    await scrollToTop(page);
+    timing.coveredSeconds += since(t);
   };
 
   try {
@@ -359,6 +616,7 @@ async function main() {
             if (hidden.length && !route.path.startsWith('/admin/')) {
               fail(route, width, 'hiddenCenter', await page.evaluate(inspectHiddenCenters, hidden));
             }
+            await coverChecks(page, route, width);
 
             // 첫 화면 뒤 칸 그리기 미룸(content-visibility: auto, docs/09)으로 아직 안 그린 칸은 axe 가 배경색을 찾지 못해
             // 흰 바탕으로 보고 대비 위반을 낸다. 방문자는 스크롤해 그 칸이 그려진 뒤에 보므로, 모두 그린 상태로 검사한다.
@@ -373,6 +631,14 @@ async function main() {
               ),
             );
             await page.screenshot({ path: path.join(OUT, 'screens', `${route.name}-${width}.png`), fullPage: true });
+            if (FOCUS_WIDTHS.includes(width)) {
+              const t = performance.now();
+              const height = Math.min(...(heightsByWidth[width] ?? [DEFAULT_HEIGHT]));
+              const items = await inspectFocusCovered(page, { width, height });
+              if (STRICT_FOCUS) fail(route, width, 'focus', items, height);
+              else if (items.length) focusWarnings.push({ route: route.name, path: route.path, width, height, items });
+              timing.focusSeconds += since(t);
+            }
             fail(route, width, 'console', consoleErrors);
           }
           if (reduced) fail(route, width, 'console', consoleErrors);
@@ -380,6 +646,27 @@ async function main() {
         }
         await context.close();
       }
+    }
+    // heightsByWidth 에만 있는 폭(1280 등): 가려짐 · 꺾임만(다른 검사는 가까운 폭에서 이미 봄)
+    for (const width of coverOnlyWidths) {
+      const context = await browser.newContext({
+        viewport: { width, height: DEFAULT_HEIGHT },
+        isMobile: width < 1024,
+        hasTouch: width < 1024,
+        deviceScaleFactor: 1,
+        reducedMotion: 'no-preference',
+        locale: 'ko-KR',
+      });
+      for (const route of routes) {
+        const page = await context.newPage();
+        await page.goto(new URL(route.path, BASE).href, { waitUntil: 'load' });
+        await page.evaluate(() => document.fonts.ready);
+        await page.waitForTimeout(300);
+        await page.evaluate(waitAnimations, MAX_ANIMATION_WAIT);
+        await coverChecks(page, route, width);
+        await page.close();
+      }
+      await context.close();
     }
   } finally {
     await browser?.close();
@@ -391,7 +678,16 @@ async function main() {
     passed: failures.length === 0,
     routes: routes.map((r) => r.path),
     widths,
+    heightsByWidth,
+    coverOnlyWidths,
+    strictFocus: STRICT_FOCUS,
     failures,
+    focusWarnings,
+    timing: {
+      totalSeconds: Number(since(t0).toFixed(1)),
+      coveredSeconds: Number(timing.coveredSeconds.toFixed(1)),
+      focusSeconds: Number(timing.focusSeconds.toFixed(1)),
+    },
   };
   await writeFile(path.join(OUT, 'report.json'), JSON.stringify(summary, null, 2));
 
@@ -400,25 +696,40 @@ async function main() {
     '',
     `- 결과: ${summary.passed ? '통과' : `실패 ${failures.length}건`}`,
     `- 경로 ${routes.length}개 × 폭 ${widths.join('·')}`,
+    `- 가려짐 높이: ${[...widths, ...coverOnlyWidths].map((w) => `${w}×${coverHeights(w).join('/')}`).join(' · ')}${coverOnlyWidths.length ? ` (가려짐 · 꺾임만: ${coverOnlyWidths.join('·')})` : ''}`,
+    `- Tab 포커스 가림(C4): ${STRICT_FOCUS ? '불합격으로 셈(--strict-focus)' : `경고 ${focusWarnings.length}건(불합격 아님 — --strict-focus 면 불합격)`}`,
+    `- 시간: 전체 ${summary.timing.totalSeconds}초 · 가려짐 · 꺾임 ${summary.timing.coveredSeconds}초 · 포커스 ${summary.timing.focusSeconds}초`,
     `- 캡처: screens/{경로 이름}-{폭}.png`,
     '',
   ];
+  const at = (f) => (f.height ? `${f.width}×${f.height}px` : `${f.width}px`);
   for (const f of failures) {
-    lines.push(`## ${f.path} @ ${f.width}px — ${f.kind}`, '', `고치는 방향: ${FIX[f.kind]}`, '');
+    lines.push(`## ${f.path} @ ${at(f)} — ${f.kind}`, '', `고치는 방향: ${FIX[f.kind]}`, '');
     for (const item of f.items) lines.push(`- ${item}`);
     lines.push('');
+  }
+  if (focusWarnings.length) {
+    lines.push('## Tab 포커스 가림 경고(C4 — 불합격 아님)', '', `고치는 방향: ${FIX.focus}`, '');
+    for (const f of focusWarnings) {
+      lines.push(`### ${f.path} @ ${at(f)}`, '');
+      for (const item of f.items) lines.push(`- ${item}`);
+      lines.push('');
+    }
   }
   await writeFile(path.join(OUT, 'report.md'), lines.join('\n'));
 
   if (!summary.passed) {
     for (const f of failures) {
-      console.error(`✗ ${f.path} @ ${f.width}px [${f.kind}] ${FIX[f.kind]}`);
+      console.error(`✗ ${f.path} @ ${at(f)} [${f.kind}] ${FIX[f.kind]}`);
       for (const item of f.items) console.error(`    - ${item}`);
     }
     console.error(`\nverify 실패 ${failures.length}건. 자세한 내용: ${path.relative(ROOT, OUT)}/report.md`);
     process.exit(1);
   }
   console.log(`verify 통과: 경로 ${routes.length}개 × 폭 ${widths.length}개. 캡처와 보고서: ${path.relative(ROOT, OUT)}/`);
+  console.log(
+    `가려짐 · 꺾임 ${summary.timing.coveredSeconds}초 · Tab 포커스 가림 경고 ${focusWarnings.length}건${focusWarnings.length ? '(report.md 끝)' : ''} · 전체 ${summary.timing.totalSeconds}초`,
+  );
 }
 
 // 다른 스크립트(품질 채점 자가 시험 scripts/quality/tests)가 검사 함수만 가져다 쓸 때는 실행하지 않는다.

@@ -1,0 +1,170 @@
+/**
+ * verify 가려짐(covered C1~C4) · 꺾임(wrap) 검사 자가 시험 — 하네스 2차 1번 품질 안전장치.
+ * "일부러 넣은 잘못을 잡는다"와 "바른 화면은 통과한다"를 메모리 HTML(page.setContent)로 확인한다(서버 · DB 없음).
+ * 1번은 PR #104 고치기 전(a62484a: 조작 줄이 일반 흐름)을, 2번은 고친 뒤(main: 조작 줄 sticky, 하단 바 위)를 그대로 옮겼다.
+ * 검사 함수는 verify 가 쓰는 것(scripts/verify.mjs measureCovered · inspectFocusCovered · inspectWrap)을 그대로 부른다.
+ *   npm run verify:selftest   (= node --test --test-concurrency=1 scripts/verify-selftest.mjs)
+ */
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { chromium } from 'playwright';
+import { inspectFocusCovered, inspectWrap, measureCovered } from './verify.mjs';
+
+const BASE_CSS = `*{box-sizing:border-box} body{margin:0;font:16px/1.5 sans-serif;color:#0E2240;background:#fff}
+a,button{display:inline-flex;align-items:center;min-height:44px;min-width:44px;color:inherit}
+.hdr{position:sticky;top:0;height:60px;display:flex;align-items:center;background:#fff;z-index:20}
+.bb{position:sticky;bottom:0;height:57px;display:flex;background:#0E2240;z-index:20}
+.bb a{flex:1;justify-content:center;color:#fff}
+.hc{display:grid;background:#0E2240;color:#fff}
+.hc__track{height:680px;padding:20px}
+.hc__bar{display:flex;align-items:center;gap:8px;margin-top:20px}
+.hc__btn{width:44px;height:44px;padding:0;justify-content:center;background:transparent;color:#fff;border:1px solid #fff}
+.hc__count{margin:0 0 0 8px}
+.long{height:1200px;padding:20px}`;
+
+const doc = (body, css = '') => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>[시험]</title><style>${BASE_CSS}${css}</style></head><body>${body}</body></html>`;
+
+const HEADER = '<header class="hdr"><a href="/">[시험] 로고</a></header>';
+const HERO = `<div class="hc" data-hc data-ready><div class="hc__track"><h1>[시험] 첫 화면</h1></div>
+<div class="hc__bar" data-hc-bar><button class="hc__btn" data-hc-prev aria-label="이전 장면">‹</button><button class="hc__btn" data-hc-toggle aria-label="멈춤">Ⅱ</button><button class="hc__btn" data-hc-next aria-label="다음 장면">›</button><p class="hc__count">1 / 4</p></div></div>`;
+const FOOTER = '<footer><p>[시험] 사업자 정보</p><a href="/privacy/">개인정보처리방침</a></footer>';
+const BOTTOM_BAR = '<div class="bb" data-bottom-bar><a href="tel:000">전화</a><a href="#reserve">예약하기</a></div>';
+const pageWithHero = (css) => doc(`${HEADER}<main>${HERO}<section class="long"><p>[시험] 본문</p></section></main>${FOOTER}${BOTTOM_BAR}`, css);
+
+const FIXTURES = {
+  // PR #104 고치기 전(a62484a): 조작 줄이 일반 흐름(position: static) — 하단 바(sticky, z 20)에 걸리거나 아래로 밀림
+  a62484a: pageWithHero(''),
+  // 고친 뒤(main): 조작 줄 sticky, bottom = 하단 바 높이 + 간격
+  main: pageWithHero('.hc__bar{position:sticky;bottom:65px;z-index:5}'),
+  // main + 하단 바 높이만큼 스크롤 여백(Tab 포커스가 바 밑으로 가지 않음 — C4 통과 기준)
+  mainPadded: pageWithHero('.hc__bar{position:sticky;bottom:65px;z-index:5} html{scroll-padding-bottom:65px}'),
+  c2: doc(`${HEADER}<main><a class="up" href="/x/" style="position:relative;margin-top:-50px">[시험] 헤더 밑 링크</a><section class="long"></section></main>${FOOTER}${BOTTOM_BAR}`),
+  c3Fixed: doc(
+    `${HEADER}<main><section class="long"><p>[시험] 본문</p></section></main>${FOOTER}<div class="bb fixed" data-bottom-bar><a href="tel:000">전화</a><a href="#reserve">예약하기</a></div>`,
+    '.bb.fixed{position:fixed;left:0;right:0;bottom:0}',
+  ),
+  c3Sticky: doc(`${HEADER}<main><section class="long"><p>[시험] 본문</p></section></main>${FOOTER}${BOTTOM_BAR}`),
+  fold: doc(
+    `${HEADER}<main><ul class="cards">${Array.from({ length: 12 }, (_, i) => `<li><a href="/c/${i}/">[시험] 카드 ${i + 1}</a><p>[시험] 카드 설명</p></li>`).join('')}</ul></main>${FOOTER}${BOTTOM_BAR}`,
+    '.cards{list-style:none;margin:0;padding:0}.cards li{height:130px;padding:10px;border-bottom:1px solid #ccc}',
+  ),
+  c4: doc(
+    `<main><div style="height:590px">[시험] 위 칸</div><button type="button">[시험] 바 밑 단추</button><section class="long"></section></main><div class="bb fixed" data-bottom-bar><a href="tel:000">전화</a><a href="#reserve">예약하기</a></div>`,
+    '.bb.fixed{position:fixed;left:0;right:0;bottom:0}',
+  ),
+  wrapBtn: doc('<main><a class="btn" href="/x/" style="display:inline-block;width:80px">가까운 센터 찾기 예약</a></main>'),
+  wrapChip: doc('<nav><ul data-center-chips><li><a href="#a" style="display:inline-block;width:60px">센터 이야기 모음</a></li></ul></nav>'),
+  wrapInline: doc('<main><button class="btn" type="button">가까운 센터 찾기 ABC <span style="font-size:12px">→</span> <span class="sr-only">새 창</span></button></main>', '.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}'),
+  wrapAllowed: doc(
+    '<main><a class="btn" data-allow-wrap href="/x/" style="display:inline-block;width:80px">여러 줄 허용 단추 글자</a><button class="ocard" type="button" style="display:block;width:80px">카드 제목이 길어 여러 줄</button></main>',
+  ),
+};
+
+let browser;
+before(async () => {
+  browser = await chromium.launch();
+});
+after(async () => {
+  await browser?.close();
+});
+
+/** verify 와 같은 휴대폰 흉내 화면에 html 을 연다 */
+async function open(html, width, height) {
+  const context = await browser.newContext({ viewport: { width, height }, isMobile: width < 1024, hasTouch: width < 1024, deviceScaleFactor: 1, locale: 'ko-KR' });
+  const page = await context.newPage();
+  await page.setContent(html);
+  return { page, close: () => context.close() };
+}
+
+async function covered(html, width, height) {
+  const { page, close } = await open(html, width, 800);
+  try {
+    return await measureCovered(page, { width, height });
+  } finally {
+    await close();
+  }
+}
+
+const MOBILE = [
+  [360, 640],
+  [360, 800],
+  [390, 664],
+  [390, 844],
+];
+
+test('1. covered C1: PR #104 고치기 전(a62484a) 재현 — 조작 칩이 하단 바에 걸리거나 아래로 밀리면 불합격', async () => {
+  for (const [w, h] of MOBILE) {
+    const items = await covered(FIXTURES.a62484a, w, h);
+    assert.ok(items.some((i) => i.startsWith('C1 ') && i.includes('hc__btn')), `${w}×${h} 에서 C1 이 나와야 함: ${JSON.stringify(items)}`);
+  }
+  // 360×800: 칩이 하단 바와 겹쳐 하단 바가 가림(elementFromPoint)
+  const at800 = await covered(FIXTURES.a62484a, 360, 800);
+  assert.ok(at800.some((i) => i.includes('하단 바 위') && i.includes('div.bb "전화예약하기" 에 가림')), JSON.stringify(at800));
+});
+
+test('2. covered C1: 고친 뒤(main) 재현 — 휴대폰 네 높이 모두 0건', async () => {
+  for (const [w, h] of MOBILE) assert.deepEqual(await covered(FIXTURES.main, w, h), [], `${w}×${h}`);
+});
+
+test('3. covered C2: 맨 위에서 헤더 밑에 깔린 링크는 불합격', async () => {
+  const items = await covered(FIXTURES.c2, 360, 640);
+  assert.ok(items.some((i) => i.startsWith('C2 ') && i.includes('헤더 밑 링크')), JSON.stringify(items));
+});
+
+test('4. covered C3: 맨 끝에서 fixed 하단 바가 푸터 링크를 가리면 불합격', async () => {
+  const items = await covered(FIXTURES.c3Fixed, 360, 640);
+  assert.ok(items.some((i) => i.startsWith('C3 ') && i.includes('개인정보처리방침')), JSON.stringify(items));
+});
+
+test('5. covered C3: 하단 바가 푸터 뒤 sticky(main 구조)면 0건', async () => {
+  for (const [w, h] of MOBILE) assert.deepEqual(await covered(FIXTURES.c3Sticky, w, h), [], `${w}×${h}`);
+});
+
+test('6. covered 오탐 방지: 맨 위에서 접힘선에 걸친 카드(스크롤하면 보임)는 0건', async () => {
+  for (const [w, h] of MOBILE) assert.deepEqual(await covered(FIXTURES.fold, w, h), [], `${w}×${h}`);
+});
+
+test('7. covered C4: 360×640 에서 Tab 포커스가 하단 바 밑 단추에 가면 불합격 · 스크롤 여백을 둔 화면은 0건', async () => {
+  let { page, close } = await open(FIXTURES.c4, 360, 800);
+  try {
+    const items = await inspectFocusCovered(page, { width: 360, height: 640, maxTabs: 6 });
+    assert.ok(items.some((i) => i.startsWith('C4 ') && i.includes('바 밑 단추')), JSON.stringify(items));
+  } finally {
+    await close();
+  }
+  ({ page, close } = await open(FIXTURES.mainPadded, 360, 800));
+  try {
+    assert.deepEqual(await inspectFocusCovered(page, { width: 360, height: 640, maxTabs: 12 }), []);
+  } finally {
+    await close();
+  }
+});
+
+async function wrap(html, width = 360) {
+  const { page, close } = await open(html, width, 800);
+  try {
+    return await page.evaluate(inspectWrap, { viewportWidth: width });
+  } finally {
+    await close();
+  }
+}
+
+test('8. wrap: 좁은 .btn 단추 글자가 두 줄로 꺾이면 불합격', async () => {
+  const items = await wrap(FIXTURES.wrapBtn);
+  assert.equal(items.length, 1, JSON.stringify(items));
+  assert.match(items[0], /a\.btn "가까운 센터 찾기 예약" 글자 [2-9]줄/);
+});
+
+test('9. wrap: 센터 칩([data-center-chips] a) 글자가 꺾이면 불합격', async () => {
+  const items = await wrap(FIXTURES.wrapChip);
+  assert.equal(items.length, 1, JSON.stringify(items));
+  assert.match(items[0], /센터 이야기 모음/);
+});
+
+test('10. wrap 오탐 방지: 한 줄 단추 안 한글 · 영문 · 작은 <span> 화살표 · sr-only 는 한 줄', async () => {
+  assert.deepEqual(await wrap(FIXTURES.wrapInline), []);
+});
+
+test('11. wrap 오탐 방지: [data-allow-wrap] · 카드(.ocard)는 여러 줄이어도 0건', async () => {
+  assert.deepEqual(await wrap(FIXTURES.wrapAllowed), []);
+});

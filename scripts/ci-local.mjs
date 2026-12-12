@@ -3,7 +3,10 @@
  * GitHub 자동 검사가 멈춘 동안 올리기 전 마지막 관문이다.
  *
  *   npm run ci:local -- --fast       정적 검사(타입 · CSS · 코드 · 저장소 규칙 · 자가 시험) + 단위 시험. 작업 중 · 올리기 전
- *   npm run ci:local                 build → 정적 검사(--require-dist) → 정적 점검 → 채점 자가 시험 → 단위 시험 → verify → 디자인 점검. PR 전
+ *   npm run ci:local                 build → 정적 검사(--require-dist) → 정적 점검 → 채점 자가 시험 → verify 자가 시험(가려짐 · 꺾임)
+ *                                    → 단위 시험 → verify → 디자인 점검. PR 전
+ *   --with-capture  위(기본 · --with-e2e) 끝에 캡처 자동 찍기 + 기준선과 달라진 장 목록(npm run capture, reports/capture/changed.md).
+ *                   PR 검수 직전 한 번. 포트는 VERIFY_PORT 를 이어 쓴다(단계가 순서대로라 겹치지 않음)
  *   npm run ci:local -- --with-e2e   위 전체 + 가짜 글 빌드 → 브라우저 시험 8종을 한 번에 하나씩 → (실패해도) 일반 npm run build 로 되돌림.
  *                                    화면을 건드린 PR 전
  *   npm run ci:local -- --admin-e2e  관리자 브라우저 시험만: 가짜 글 빌드 → 관리자 화면(admin-mock) → 글쓰기(editor-e2e) → 사진 가리기(mask-e2e)
@@ -47,6 +50,7 @@ const ADMIN_E2E = has('--admin-e2e');
 const LIVE = has('--with-live');
 const VERBOSE = has('--verbose');
 const RETRY = !has('--no-retry');
+const CAPTURE = has('--with-capture');
 /** 값을 받는 옵션: 값이 없거나 다음 옵션(--…)이 오면 조용히 무시하지 않고 사용법을 찍고 끝낸다(PR #106 권고) */
 function optionValue(flag, example) {
   const i = argv.indexOf(flag);
@@ -69,11 +73,11 @@ if (ONLY && ONLY.length === 0) {
 }
 const FORBIDDEN_PORT = 4321;
 
-if (FAST && (E2E || ADMIN_E2E)) {
-  console.error('--fast 는 --with-e2e · --admin-e2e 와 함께 쓸 수 없습니다.');
+if (FAST && (E2E || ADMIN_E2E || CAPTURE)) {
+  console.error('--fast 는 --with-e2e · --admin-e2e · --with-capture 와 함께 쓸 수 없습니다.');
   process.exit(2);
 }
-const MODE = FAST ? 'fast' : E2E && ADMIN_E2E ? 'with-e2e+admin' : E2E ? 'with-e2e' : ADMIN_E2E ? 'admin-e2e' : 'default';
+const MODE = (FAST ? 'fast' : E2E && ADMIN_E2E ? 'with-e2e+admin' : E2E ? 'with-e2e' : ADMIN_E2E ? 'admin-e2e' : 'default') + (CAPTURE ? '+capture' : '');
 
 const bin = {
   astro: path.join(ROOT, 'node_modules/astro/bin/astro.mjs'),
@@ -157,6 +161,7 @@ async function planSteps(ports) {
     steps.push(
       { name: 'static-probe', label: '품질 정적 점검', cmd: node('scripts/quality/static-probe.mjs'), needs: 'build' },
       { name: 'score-selftest', label: '채점 자가 시험', cmd: node('--test', 'scripts/quality/tests/facts.test.mjs', 'scripts/quality/tests/post-score.test.mjs', 'scripts/quality/tests/score.test.mjs') },
+      { name: 'verify-selftest', label: 'verify 자가 시험(가려짐 · 꺾임)', cmd: t('scripts/verify-selftest.mjs') },
     );
   }
   steps.push({ name: 'unit', label: `단위 시험(자동 탐색 ${unitFiles.length}개)`, cmd: node('--test', ...unitFiles) });
@@ -181,6 +186,10 @@ async function planSteps(ports) {
       ...(ADMIN_E2E ? mask : []),
       restore,
     );
+  }
+  if (CAPTURE && !(ADMIN_E2E && !E2E)) {
+    // --with-e2e 면 끝의 restore-build(일반 빌드) 뒤에 찍는다
+    steps.push({ name: 'capture', label: '캡처 · 달라진 장 목록', cmd: node('scripts/capture-diff.mjs'), env: { CAPTURE_PORT: String(ports.VERIFY_PORT) }, needs: E2E ? 'restore-build' : 'build' });
   }
   if (LIVE) {
     steps.push({ name: 'anon-live', label: '운영 DB anon 조회(읽기 전용)', cmd: node('--test', 'src/components/forms/tests/anon-live.test.ts'), env: { WEIZ_LIVE_INSERT: '' } });
@@ -294,6 +303,8 @@ export function countOf(text) {
   if (m) return `${m[1]}/${m[2]}`;
   m = /(\d+)개 규칙, 파일 (\d+)개/.exec(t);
   if (m) return `규칙 ${m[1]} · 파일 ${m[2]}`;
+  m = /캡처 (\d+)장 · 달라진 장 (\d+)장/.exec(t);
+  if (m) return `달라짐 ${m[2]}/${m[1]}`;
   m = /경로 (\d+)개 × 폭 ([\d·]+)/.exec(t);
   if (m) return `경로 ${m[1]} × 폭 ${m[2]}`;
   m = /verify 실패 (\d+)건/.exec(t) ?? /위반 (\d+)건/.exec(t);

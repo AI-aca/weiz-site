@@ -1,6 +1,8 @@
 {
   "$comment": "npm run verify 대상. 경로를 만들거나 주요 섹션 id 를 추가하면 각 작업(T1~T7)이 이 목록을 늘린다. path 는 끝 슬래시 정책(docs/02)을 따른다. sections 는 페이지에 반드시 있어야 하는 id(글이 0건이면 감춰져 있어도 id 는 있다). status 는 기대 응답 코드(기본 200). build: fake 는 가짜 글 빌드(node scripts/build-fake.mjs, verify/fake-data.mjs)에만 생기는 정적 페이지(설명회 안내 글 231 신청 중 · 234 통합, 설명회 상세 EV_OPEN, 합격 실적 학생별 줄이 있는 통합 메인 숫자판 · /results/ · /results/?center=songdo · 송도 센터 실적 칸 — verify/fake-data.mjs FAKE_RESULT_ENTRIES) — npm run verify 는 건너뛰고 npm run verify -- --fake 가 가짜 글 빌드에서 잰다(품질 채점 score:collect 가 둘 다 돌림). center 는 그 센터 고유 주소라는 표시 — 센터를 감추면(is_visible = false) verify 가 404 를 기대한다(scripts/verify.mjs routeForCenters). 그 밖의 정적 글 페이지(/{center}/stories/{번호}/ 등)는 가짜 글 빌드 시험(src/components/posts/tests/posts.e2e.mjs)이 본다.",
   "widths": [360, 390, 430, 768, 1024, 1440],
+  "$heightsComment": "가려짐 검사(scripts/verify.mjs inspectCovered C1~C3) 높이. widths 마다 기본 높이 800 에 더해 아래 높이에서 scrollY 0 과 끝을 잰다(페이지를 다시 열지 않고 높이만 바꿈). widths 에 없는 폭(1280)은 가려짐 · 꺾임만 잰다. Tab 포커스 가림(C4)은 360 · 390 의 가장 낮은 높이에서.",
+  "heightsByWidth": { "360": [640, 800], "390": [664, 844], "768": [1024], "1280": [720] },
   "routes": [
     { "name": "hub", "path": "/", "sections": ["notices", "brand", "results", "centers", "program", "curriculum", "method", "care", "tracks", "process", "events", "admission", "reserve"] },
     { "name": "center-songdo", "center": "songdo", "path": "/songdo/", "sections": ["about", "results", "program", "roadmap", "care", "stories", "notice", "map", "reserve"] },

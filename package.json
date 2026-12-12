@@ -23,6 +23,8 @@
     "test:unit": "node scripts/check/unit-tests.mjs --run",
     "ci:local": "node scripts/ci-local.mjs",
     "verify": "node scripts/verify.mjs",
+    "verify:selftest": "node --test --test-concurrency=1 scripts/verify-selftest.mjs",
+    "capture": "node scripts/capture-diff.mjs",
     "placeholders": "node scripts/placeholders.mjs",
     "fonts": "node scripts/fonts.mjs",
     "images": "node scripts/images.mjs",
