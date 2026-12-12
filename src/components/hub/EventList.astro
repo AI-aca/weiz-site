@@ -6,10 +6,16 @@
  * 로딩 중에는 고정 높이 스켈레톤(CLS 방지), 없으면 안내 문구.
  * - initial 을 주면(/events/ 목록) 빌드 때 읽은 다가오는 설명회로 목록(0건이면 안내 문구)을 먼저 그린다. 브라우저가 다시 조회해
  *   같은 마크업으로 바꾸므로 자료가 같으면 높이가 그대로다(스켈레톤 336px → 짧은 안내 문구로 아래 줄이 밀리던 CLS 0.165, 채점 N11).
+ * - 카드(계획서 Ux8Kd3Rp6Tn2Wq5 묶음 4): 종류 · 주체 · 일시 · 제목 · 장소 + 아래 칸에 신청 상태 · 마감일(posts/card-event.ts, 공지 카드와 같은 글자).
+ *   신청 받는 중이면 [참석 예약](글 링크 밖의 따로 된 링크). 카드를 누르면 정적 상세(/events/{id}/)를 같은 화면 위 바로 보기 창에,
+ *   [참석 예약]은 같은 창에 짧은 예약 양식(posts PostModal · reserve.ts)을 연다. 스크립트가 없으면 상세 · 예약 화면으로 그냥 이동한다.
  */
 import SkeletonBlock from '../common/SkeletonBlock.astro';
+import PostModal from '../posts/PostModal.astro';
 import type { Center } from '../../lib/centers';
-import { eventHref, eventOwnerLabel, formatEventDate, type EventRow } from './hub-data';
+import { EVENT_KIND_LABEL, eventState } from '../../lib/post-event';
+import { cardEventText } from '../posts/card-event';
+import { eventHref, eventOwnerLabel, eventReserveHref, formatEventDate, type EventRow } from './hub-data';
 
 interface Props {
   variant: 'hub' | 'page';
@@ -26,6 +32,7 @@ const { variant, centers, builtIds, upcoming = true, initial } = Astro.props;
 const builtSet = new Set(builtIds);
 const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
 const limit = variant === 'hub' ? 3 : 0;
+const now = Date.now();
 ---
 
 <section
@@ -37,6 +44,7 @@ const limit = variant === 'hub' ? 3 : 0;
   data-limit={limit}
   data-names={JSON.stringify(names)}
   data-built={JSON.stringify(builtIds)}
+  data-post-modal
   hidden={variant === 'hub' && !upcoming}
 >
   <h2 id="events-title" class="h-section events__title" data-motion="fade-up">{variant === 'hub' ? '설명회 일정' : '다가오는 설명회'}</h2>
@@ -48,15 +56,27 @@ const limit = variant === 'hub' ? 3 : 0;
         <p class="events__empty">예정된 설명회가 없습니다. 일정이 정해지면 이 페이지에 안내합니다.</p>
       ) : (
         <ul class="events__list">
-          {initial.map((e) => (
-            <li>
-              <a class="events__item" href={eventHref(e.id, builtSet)}>
-                <span class="events__meta">{`${eventOwnerLabel(e.center_id, names)} · ${formatEventDate(e.event_at)}`}</span>
-                <span class="events__name">{e.title}</span>
-                {variant === 'page' && e.location && <span class="events__place">{e.location}</span>}
-              </a>
-            </li>
-          ))}
+          {initial.map((e) => {
+            const state = eventState(e, now);
+            return (
+              <li class="events__card">
+                <a class="events__item" href={eventHref(e.id, builtSet)}>
+                  <span class="events__kind">{EVENT_KIND_LABEL[e.kind]}</span>
+                  <span class="events__meta">{`${eventOwnerLabel(e.center_id, names)} · ${formatEventDate(e.event_at)}`}</span>
+                  <span class="events__name">{e.title}</span>
+                  {variant === 'page' && e.location && <span class="events__place">{e.location}</span>}
+                </a>
+                <p class="events__foot">
+                  <span class="events__state" data-card="state" data-state={state}>
+                    {cardEventText(e, state)}
+                  </span>
+                  <a class="events__reserve" data-card="reserve" href={eventReserveHref(e)} hidden={state !== 'open'} aria-label={`${e.title} 참석 예약`}>
+                    참석 예약
+                  </a>
+                </p>
+              </li>
+            );
+          })}
         </ul>
       )
     }
@@ -73,12 +93,17 @@ const limit = variant === 'hub' ? 3 : 0;
     <ul class="events__list"></ul>
   </template>
   <template data-tpl-item>
-    <li>
+    <li class="events__card">
       <a class="events__item">
+        <span class="events__kind" data-f="kind"></span>
         <span class="events__meta" data-f="meta"></span>
         <span class="events__name" data-f="title"></span>
         <span class="events__place" data-f="place"></span>
       </a>
+      <p class="events__foot">
+        <span class="events__state" data-card="state"></span>
+        <a class="events__reserve" data-card="reserve" href="/reserve/?type=event">참석 예약</a>
+      </p>
     </li>
   </template>
   <template data-tpl-empty>
@@ -87,6 +112,7 @@ const limit = variant === 'hub' ? 3 : 0;
     </p>
   </template>
 </section>
+<PostModal />
 
 <script>
   import {
@@ -97,8 +123,37 @@ const limit = variant === 'hub' ? 3 : 0;
     fillTemplate,
     formatEventDate,
     whenNear,
+    type EventRow,
   } from './hub-data';
   import { afterFirstScreen } from '../../lib/lazy-data';
+  import { EVENT_KIND_LABEL, eventReserveHref, eventState } from '../../lib/post-event';
+  import { cardEventText } from '../posts/card-event';
+
+  /** 카드 모양을 한 번만 넣는다(통합 메인 — 렌더를 막는 CSS 에 더하지 않게) */
+  const cardCss = async () => {
+    if (document.querySelector('style[data-events-card]')) return;
+    const css = (await import('./events-card.css?inline')).default;
+    const style = document.createElement('style');
+    style.dataset.eventsCard = '';
+    style.textContent = css;
+    document.head.append(style);
+  };
+
+  /** 카드 아래 칸: 신청 상태 · 마감일 · [참석 예약](지금 시각으로 판정) */
+  const judge = (li: HTMLElement, e: EventRow) => {
+    const state = eventState(e, Date.now());
+    const text = li.querySelector<HTMLElement>('[data-card="state"]');
+    if (text) {
+      text.textContent = cardEventText(e, state);
+      text.dataset.state = state;
+    }
+    const btn = li.querySelector<HTMLAnchorElement>('[data-card="reserve"]');
+    if (btn) {
+      btn.hidden = state !== 'open';
+      btn.href = eventReserveHref(e);
+      btn.setAttribute('aria-label', `${e.title} 참석 예약`);
+    }
+  };
 
   const root = document.querySelector<HTMLElement>('[data-event-list]');
   if (root) {
@@ -114,8 +169,9 @@ const limit = variant === 'hub' ? 3 : 0;
       const tpl = (name: string) => root.querySelector<HTMLTemplateElement>(`[data-tpl-${name}]`)!;
 
       const load = async () => {
-        // 감춘 센터의 일정은 뺀다(hub-data.ts eventShown)
-        const events = (await fetchUpcomingEvents(limit)).filter((e) => eventShown(e.center_id, names));
+        // 감춘 센터의 일정은 뺀다(hub-data.ts eventShown). 통합 메인은 카드 모양(events-card.css)을 이때 넣는다(/events/ 는 페이지가 가져옴)
+        const [rows] = await Promise.all([fetchUpcomingEvents(limit), isPage ? null : cardCss()]);
+        const events = rows.filter((e) => eventShown(e.center_id, names));
         // 통합 메인: 다가오는 설명회가 없으면 칸을 감춘다(디자인 A). /events 는 안내 문구.
         if (!isPage) root.hidden = events.length === 0;
         if (events.length === 0) {
@@ -127,11 +183,14 @@ const limit = variant === 'hub' ? 3 : 0;
         const ul = list.querySelector('ul')!;
         for (const e of events) {
           const item = fillTemplate(tpl('item'), {
+            kind: EVENT_KIND_LABEL[e.kind],
             meta: `${eventOwnerLabel(e.center_id, names)} · ${formatEventDate(e.event_at)}`,
             title: e.title,
             place: isPage ? e.location : null,
           });
           item.querySelector<HTMLAnchorElement>('a')!.href = eventHref(e.id, built);
+          const li = item.querySelector<HTMLElement>('li')!;
+          judge(li, e);
           ul.append(item);
         }
         holder.replaceChildren(list);
@@ -187,9 +246,14 @@ const limit = variant === 'hub' ? 3 : 0;
     text-decoration: none;
   }
 
+  /* 카드 아래 칸(신청 상태 · [참석 예약])과 종류 알약은 events-card.css — 통합 메인은 카드를 스크립트가 그리므로 그때 넣는다(렌더를 막는 CSS 예산, docs/09) */
+
   .events__item:hover {
-    border-color: var(--c-line-strong);
     color: var(--c-ink);
+  }
+
+  .events__item:hover .events__name {
+    text-decoration: underline;
   }
 
   .events__meta {

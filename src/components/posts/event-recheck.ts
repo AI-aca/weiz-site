@@ -37,3 +37,45 @@ export async function recheckEvent(root: HTMLElement, eventId: string): Promise<
   }
   root.dataset.evReady = '1';
 }
+
+/**
+ * 설명회 상세(/events/{id}/ 의 article[data-event-detail])를 바로 보기 창에 넣었을 때(묶음 4): 상태 줄 · [참석 예약]을 지금 시각으로 다시 판정한다.
+ * 상세 화면 스크립트(hub EventDetail.astro)와 같은 규칙 — 빈 응답이면 공개 끝남, 읽기 실패면 빌드 때 일정(data-event)으로.
+ */
+export async function recheckDetail(root: HTMLElement, eventId: string): Promise<void> {
+  const q = (sel: string) => root.querySelector<HTMLElement>(sel);
+  const [loaded, ev] = await Promise.all([fetchPostEvent(eventId), import('../../lib/post-event')]);
+  const judge = (event: import('../../lib/post-event').PostEvent) => {
+    const state = ev.eventState(event, Date.now());
+    const line = q('[data-f="state"]');
+    if (line) {
+      line.textContent = ev.eventStateText(event, state);
+      line.dataset.state = state;
+    }
+    const reserve = q('[data-reserve]');
+    if (reserve) reserve.hidden = state !== 'open';
+    q('[data-reserve-link]')?.setAttribute('href', ev.eventReserveHref(event));
+  };
+  if (loaded.ok && loaded.data) judge(loaded.data);
+  else if (loaded.ok) {
+    const line = q('[data-f="state"]');
+    if (line) {
+      line.textContent = ev.EVENT_GONE_STATE;
+      line.dataset.state = 'closed';
+    }
+    const gone = q('[data-gone]');
+    if (gone) gone.hidden = false;
+    const reserve = q('[data-reserve]');
+    if (reserve) reserve.hidden = true;
+  } else {
+    let built: unknown = null;
+    try {
+      built = JSON.parse(root.dataset.event ?? 'null');
+    } catch {
+      built = null;
+    }
+    const event = ev.toPostEvent(built);
+    if (event) judge(event);
+  }
+  root.dataset.evReady = '1';
+}

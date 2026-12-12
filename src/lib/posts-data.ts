@@ -8,8 +8,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { lazySupabase } from './lazy-data';
 import {
+  NOTICE_KINDS,
+  NOTICE_KIND_TEMPLATES,
   POST_COLUMNS,
   POST_LIST_COLUMNS,
+  TEMPLATE_CODES,
   toPost,
   toSummary,
   type Post,
@@ -73,11 +76,16 @@ export async function fetchPostPage(
   page: number,
   size: number,
   category?: string | null,
+  /** 공지사항 종류(posts.ts NOTICE_KINDS 열쇠). 일반 공지 = 따로 칩이 있는 틀이 아닌 글(틀 없음 포함) */
+  kind?: string | null,
 ): Promise<Loaded<{ rows: PostSummary[]; more: boolean }>> {
   const from = page * size;
+  const kindDef = kind ? NOTICE_KINDS.find((k) => k.key === kind) : undefined;
   const loaded = await run<unknown[]>((sb) => {
     let q = scoped(sb.from('posts').select(LIST), scope);
     if (category) q = q.eq('category', category);
+    if (kindDef?.template) q = q.eq('template', kindDef.template);
+    else if (kindDef) q = q.or(['template.is.null', ...TEMPLATE_CODES.filter((t) => !NOTICE_KIND_TEMPLATES.includes(t)).map((t) => `template.eq.${t}`)].join(','));
     return q
       .order('pinned', { ascending: false })
       .order('published_at', { ascending: false })
@@ -108,6 +116,25 @@ export async function fetchPostEvent(eventId: string): Promise<Loaded<PostEvent 
   const loaded = await run<unknown[]>((sb) => sb.from('events').select(EVENT_PUBLIC_COLUMNS).eq('id', eventId).eq('is_visible', true).limit(1));
   if (!loaded.ok) return loaded;
   return { ok: true, data: toPostEvent(loaded.data[0]) };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * 안내 글 카드 여러 장의 짝 일정을 한 번에(목록 최신 조회 뒤 신청 상태 · 마감일 · [참석 예약]). id → 일정.
+ * 목록에 없는 id(비공개 · 지워짐)는 지도에 없다. 실패는 ok: false(카드는 빌드 때 그린 상태를 지금 시각으로만 다시 판정).
+ */
+export async function fetchPostEvents(ids: readonly string[]): Promise<Loaded<Map<string, PostEvent>>> {
+  const wanted = [...new Set(ids)].filter((id) => UUID.test(id));
+  if (wanted.length === 0) return { ok: true, data: new Map() };
+  const loaded = await run<unknown[]>((sb) => sb.from('events').select(EVENT_PUBLIC_COLUMNS).in('id', wanted).eq('is_visible', true).limit(wanted.length));
+  if (!loaded.ok) return loaded;
+  const map = new Map<string, PostEvent>();
+  for (const row of loaded.data) {
+    const e = toPostEvent(row);
+    if (e) map.set(e.id, e);
+  }
+  return { ok: true, data: map };
 }
 
 /** 일정의 공개 안내 글(설명회 상세 → 안내 글 링크). 없으면 null. */

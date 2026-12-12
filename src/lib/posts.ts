@@ -112,9 +112,10 @@ export interface Post {
 export type PostSummary = Pick<
   Post,
   'id' | 'type' | 'center_id' | 'category' | 'title' | 'summary' | 'cover_url' | 'pinned' | 'published_at'
-> & { template?: TemplateCode | null };
+> & { template?: TemplateCode | null; event_id?: string | null };
 
-export const POST_LIST_COLUMNS = 'id,type,center_id,category,title,summary,cover_url,pinned,published_at,template';
+/** event_id: 설명회·간담회 안내 글 카드의 신청 상태 · 마감일 · [참석 예약](계획서 Ux8Kd3Rp6Tn2Wq5 묶음 1, 칸은 이미 있음 — supabase/event-notice.sql) */
+export const POST_LIST_COLUMNS = 'id,type,center_id,category,title,summary,cover_url,pinned,published_at,template,event_id';
 
 /**
  * 카드 종류 표시용 틀 분류 이름 — post-template.ts TEMPLATES[code].categoryLabel 과 같은 값(시험 posts.test.ts 가 맞춰 본다).
@@ -135,6 +136,26 @@ export const TEMPLATE_CARD_LABEL: Readonly<Record<TemplateCode, string | null>> 
 export function cardLabel(post: Pick<PostSummary, 'category' | 'template'>): string | null {
   return post.category ?? (post.template ? TEMPLATE_CARD_LABEL[post.template] : null);
 }
+
+/**
+ * 공지사항 종류 고르기(계획서 Ux8Kd3Rp6Tn2Wq5 묶음 1): 틀로 나눈다. 주소 ?kind=열쇠. 틀 없는 글 · 그 밖의 틀은 "일반 공지".
+ * 칩은 목록에 실제로 있는 종류만 보인다(PostList.astro).
+ */
+export const NOTICE_KINDS: readonly { key: string; label: string; template: TemplateCode | null }[] = [
+  { key: 'event', label: '설명회·행사', template: 'event_notice' },
+  { key: 'newsletter', label: '소식지', template: 'newsletter' },
+  { key: 'class', label: '학급 안내', template: 'class_open' },
+  { key: 'general', label: '일반 공지', template: null },
+];
+
+/** 따로 칩이 있는 틀(일반 공지 = 이 틀이 아닌 글) */
+export const NOTICE_KIND_TEMPLATES: readonly TemplateCode[] = NOTICE_KINDS.flatMap((k) => (k.template ? [k.template] : []));
+
+/** 공지 글의 종류 열쇠(event · newsletter · class · general) */
+export function noticeKind(post: Pick<PostSummary, 'template'>): string {
+  return NOTICE_KINDS.find((k) => k.template !== null && k.template === post.template)?.key ?? 'general';
+}
+
 export const POST_COLUMNS =
   'id,type,center_id,category,title,summary,body,cover_url,images,attachments,pinned,status,published_at,updated_at,created_at,template,template_data,event_id';
 
@@ -199,6 +220,7 @@ export function toSummary(r: Record<string, unknown>): PostSummary {
     pinned: r.pinned === true,
     published_at: text(r.published_at),
     template: isTemplateCode(r.template) ? r.template : null,
+    event_id: text(r.event_id),
   };
 }
 

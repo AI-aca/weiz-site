@@ -8,10 +8,13 @@
  * - 이전 · 다음 글: 휴대폰은 위 막대 단추, 1024px 이상은 양옆 화살표, 키보드 ← → . 주소는 replaceState 로 바꾼다(뒤로 가기 한 번이면 목록).
  * - 공유: 휴대폰 공유 창(navigator.share)이 있으면 그것, 없으면 주소 복사. 인쇄 · PDF 저장: 창 안 글만 인쇄(modal.css @media print).
  * - 움직임 줄이기: 여닫는 움직임은 modal.css 가 prefers-reduced-motion: no-preference 에서만 준다.
+ * - 묶음 4: 설명회 정적 상세(/events/{id}/)도 같은 창에 연다(article[data-event-detail]). 상태 · [참석 예약]은 지금 시각으로 다시 판정.
+ * - 묶음 3: [참석 예약] · [진단 테스트 예약](/reserve/?type=…)은 같은 창에 짧은 예약 양식(reserve.ts). 글 창 안에서 누르면 기록 한 칸을 더해
+ *   뒤로 가기 · [닫기]가 그 글로 돌아간다. 예약 화면 문서를 받지 못하면 예약 화면으로 그냥 이동한다.
  */
 // 창 모양은 처음 열 때 넣는다(?inline: 페이지 머리의 렌더를 막는 CSS 에 더하지 않게, docs/09 CSS 예산).
 import modalCss from './modal.css?inline';
-import { modalPath } from './modal-path';
+import { modalKind, modalPath } from './modal-path';
 
 interface Ui {
   dialog: HTMLDialogElement;
@@ -25,6 +28,10 @@ let ui: Ui | null = null;
 /** 창을 열기 전 문서 제목 · 누른 카드 */
 let listTitle = '';
 let opener: HTMLElement | null = null;
+/** 창을 연 화면의 주소(예약 양식이 센터 화면이면 그 센터를 채운다) */
+let pagePath = '';
+/** 창을 연 화면의 쿼리(공지 종류 · 분류를 골라 거른 목록인지) */
+let pageSearch = '';
 /** 지금 창에 있는 글 주소 · 이전 · 다음 글 주소 */
 let current = '';
 let prevHref: string | null = null;
@@ -35,7 +42,11 @@ let noteTimer = 0;
 
 const cache = new Map<string, Promise<Document>>();
 
-function load(path: string): Promise<Document> {
+/** 받을 문서 주소: 예약은 쿼리와 상관없이 예약 화면 하나(정적) */
+const docPath = (path: string) => (modalKind(path) === 'reserve' ? '/reserve/' : path);
+
+function load(view: string): Promise<Document> {
+  const path = docPath(view);
   let p = cache.get(path);
   if (!p) {
     p = fetch(path, { credentials: 'same-origin' })
@@ -116,10 +127,17 @@ function build(): Ui {
     // 글 안의 링크: 이전 · 다음 글은 창 안에서, [목록으로]는 창 닫기, 그 밖은 그대로 이동
     const a = target?.closest('a[href]');
     if (!(a instanceof HTMLAnchorElement) || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    if (a.closest('.post__back')) {
+    const reserve = modalPath(new URL(a.href));
+    if (a.closest('.post__back, .detail__back')) {
       e.preventDefault();
       requestClose();
-    } else if (a.matches('[data-f="prev"], [data-f="next"]')) {
+    } else if (reserve && modalKind(reserve) === 'reserve') {
+      // 창 안의 [참석 예약] · [진단 테스트 예약]: 같은 창에 예약 양식(기록 한 칸 — 뒤로 가기면 보던 글로)
+      e.preventDefault();
+      history.pushState({ ...(history.state as object | null), pmodal: reserve }, '', reserve);
+      void showView(reserve);
+    } else if (a.matches('[data-f="prev"], [data-f="next"], [data-notice-link]')) {
+      // 이전 · 다음 글, 설명회 상세의 "안내 글 보기": 정적 글이면 창 안에서(주소는 바꿔 끼움)
       const path = modalPath(new URL(a.href));
       if (path) {
         e.preventDefault();
@@ -229,19 +247,64 @@ function setStep(prev: string | null, next: string | null) {
   for (const b of ui?.next ?? []) b.disabled = !next;
 }
 
+interface ListStep {
+  prev: string | null;
+  next: string | null;
+  /** 종류 · 분류로 거른 목록(끝에서 정적 글의 이전 · 다음으로 넘어가지 않는다) */
+  filtered: boolean;
+  titles: Map<string, string>;
+}
+
+/**
+ * 창을 연 목록 화면에 지금 보이는 글 카드 순서로 이전 · 다음을 정한다(채점 #113 막음 1: 종류를 골라 거른 목록에서 다른 종류 글로 넘어가지 않게).
+ * 목록은 최신 글이 위 — 정적 글의 이전(더 오래된) · 다음(더 새) 글과 같은 뜻으로 이전 = 아래 카드, 다음 = 위 카드.
+ * 지금 글이 보이는 카드에 없으면(바로 들어옴 · 목록 밖 글) null — 정적 글의 이전 · 다음을 쓴다.
+ */
+function listStep(path: string): ListStep | null {
+  const titles = new Map<string, string>();
+  const order: string[] = [];
+  for (const a of document.querySelectorAll<HTMLAnchorElement>('[data-post-modal] a[data-slot="link"]')) {
+    if (a.closest('[hidden], dialog') || a.getClientRects().length === 0) continue;
+    const p = modalPath(new URL(a.href));
+    if (!p || modalKind(p) !== 'post' || titles.has(p)) continue;
+    order.push(p);
+    titles.set(p, a.querySelector('[data-slot="title"]')?.textContent?.trim() ?? '');
+  }
+  const i = order.indexOf(path);
+  if (i < 0) return null;
+  const q = new URLSearchParams(pageSearch);
+  return { prev: order[i + 1] ?? null, next: order[i - 1] ?? null, filtered: q.has('kind') || q.has('category'), titles };
+}
+
+/** 글 아래 이전 · 다음 링크도 창의 이전 · 다음과 같게 바꾼다(정적 글 쪽을 그대로 쓰는 방향은 두지 않음) */
+function syncNav(article: HTMLElement, name: 'prev' | 'next', href: string | null, title: string | undefined) {
+  const a = article.querySelector<HTMLAnchorElement>(`[data-f="${name}"]`);
+  if (!a) return;
+  a.hidden = !href;
+  if (href) a.href = href;
+  const t = article.querySelector<HTMLElement>(`[data-f="${name}-title"]`);
+  if (t && title !== undefined) t.textContent = title;
+  const nav = article.querySelector<HTMLElement>('[data-f="nav"]');
+  if (nav) nav.hidden = [...nav.querySelectorAll<HTMLElement>('[data-f="prev"], [data-f="next"]')].every((x) => x.hidden);
+}
+
 /** 글 안 이전 · 다음 링크 주소(숨은 링크는 없음으로) */
 function stepHref(article: HTMLElement, name: 'prev' | 'next'): string | null {
   const a = article.querySelector<HTMLAnchorElement>(`[data-f="${name}"]`);
   return a && !a.hidden && !a.closest('[hidden]') ? a.href : null;
 }
 
-async function showPost(path: string): Promise<void> {
+async function showView(path: string): Promise<void> {
   if (!ui) return;
   const mine = ++ticket;
   current = path;
   setStep(null, null);
+  const kind = modalKind(path);
+  // 예약 양식에서는 이전 · 다음 · 공유 · 인쇄 단추를 감춘다(modal.css [data-view='reserve'], 채점 #113 권고 1)
+  ui.dialog.dataset.view = kind;
   ui.body.setAttribute('aria-busy', 'true');
-  const loading = el('p', { class: 'pmodal__loading', role: 'status' }, '글을 불러오는 중입니다.');
+  const wait = kind === 'reserve' ? '예약 양식을 불러오는 중입니다.' : kind === 'event' ? '설명회 정보를 불러오는 중입니다.' : '글을 불러오는 중입니다.';
+  const loading = el('p', { class: 'pmodal__loading', role: 'status' }, wait);
   ui.body.replaceChildren(loading);
   let doc: Document;
   try {
@@ -251,7 +314,26 @@ async function showPost(path: string): Promise<void> {
     return;
   }
   if (mine !== ticket) return;
-  const source = doc.querySelector<HTMLElement>('article[data-post-article][data-mode="static"]');
+  if (kind === 'reserve') {
+    await adoptStyles(doc);
+    if (mine !== ticket || !ui) return;
+    const m = await import('./reserve');
+    if (mine !== ticket || !ui) return;
+    const body = ui.body;
+    const ok = await m.renderReserve(body, path, doc, { pagePath, stillMine: () => mine === ticket });
+    if (mine !== ticket) return;
+    if (!ok) {
+      location.assign(path);
+      return;
+    }
+    body.removeAttribute('aria-busy');
+    body.scrollTop = 0;
+    if (doc.title) document.title = doc.title;
+    body.querySelector<HTMLElement>('#pmodal-title')?.focus({ preventScroll: true });
+    return;
+  }
+  const selector = kind === 'event' ? 'article[data-event-detail][data-mode="static"]' : 'article[data-post-article][data-mode="static"]';
+  const source = doc.querySelector<HTMLElement>(selector);
   if (!source) {
     location.assign(path);
     return;
@@ -259,6 +341,11 @@ async function showPost(path: string): Promise<void> {
   await adoptStyles(doc);
   if (mine !== ticket || !ui) return;
   const article = document.importNode(source, true);
+  // 설명회 상세의 id(#event · #event-title)는 /events/ 화면의 조회용 상세와 겹치므로 뗀다(제목은 아래에서 pmodal-title)
+  if (kind === 'event') {
+    article.removeAttribute('id');
+    article.setAttribute('aria-labelledby', 'pmodal-title');
+  }
   const title = article.querySelector<HTMLElement>('h1');
   if (title) {
     title.id = 'pmodal-title';
@@ -268,10 +355,19 @@ async function showPost(path: string): Promise<void> {
   ui.body.removeAttribute('aria-busy');
   ui.body.scrollTop = 0;
   if (doc.title) document.title = doc.title;
-  setStep(stepHref(article, 'prev'), stepHref(article, 'next'));
+  const list = kind === 'post' ? listStep(path) : null;
+  if (list) {
+    // 보이는 카드 순서. 거르지 않은 목록의 끝(더 보기 전)은 정적 글의 이전 · 다음으로 이어 간다
+    const pick = (name: 'prev' | 'next') => {
+      const href = list[name] ?? (list.filtered ? null : stepHref(article, name));
+      if (list[name] || list.filtered) syncNav(article, name, href, href ? list.titles.get(href) : undefined);
+      return href;
+    };
+    setStep(pick('prev'), pick('next'));
+  } else setStep(stepHref(article, 'prev'), stepHref(article, 'next'));
   title?.focus({ preventScroll: true });
   const eventId = article.dataset.eventId;
-  if (eventId) void import('./event-recheck').then((m) => m.recheckEvent(article, eventId));
+  if (eventId) void import('./event-recheck').then((m) => (kind === 'event' ? m.recheckDetail(article, eventId) : m.recheckEvent(article, eventId)));
 }
 
 /** 이전 · 다음 글: 정적 글이면 창 안에서(주소는 바꿔 끼움), 아니면(대체 주소) 그 화면으로 이동 */
@@ -283,7 +379,7 @@ function go(href: string | null) {
     return;
   }
   history.replaceState({ ...(history.state as object | null), pmodal: path }, '', path);
-  void showPost(path);
+  void showView(path);
 }
 
 /**
@@ -293,13 +389,15 @@ export async function openModal(path: string, { push, opener: from = null }: { p
   ui ??= build();
   if (!ui.dialog.open) {
     listTitle = document.title;
+    pagePath = location.pathname;
+    pageSearch = location.search;
     opener = from ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     document.documentElement.classList.add('pmodal-lock');
     ui.dialog.showModal();
     ui.dialog.querySelector<HTMLElement>('[data-act="close"]')?.focus({ preventScroll: true });
   } else if (from) opener = from;
   if (push) history.pushState({ ...(history.state as object | null), pmodal: path }, '', path);
-  if (path !== current || !ui.body.querySelector('[data-post-article]')) await showPost(path);
+  if (path !== current || !ui.body.querySelector('[data-post-article], [data-event-detail], .pmr')) await showView(path);
 }
 
 /** 닫기 요청: 창이 연 기록 칸이 있으면 한 칸 뒤로(popstate → closeNow), 없으면 바로 닫는다. */
