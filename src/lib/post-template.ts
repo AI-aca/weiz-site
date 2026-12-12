@@ -59,6 +59,7 @@ import {
 import { INVISIBLE_ONLY_MESSAGE, isBlankText, textProblem } from './text-guard.ts';
 import { eventBoxNode, eventEndNode, eventState, evDom, evHtml, type EvNode, type PostEvent } from './post-event.ts';
 import { factsDom, factsHtml, factsNode, type FactRow, type FactsNode } from './post-facts.ts';
+import { pointsNode, timelineNode, validateVisuals, visualTexts, type VisualFields } from './post-visuals.ts';
 import { ADM_TEXT, SCHOOL_JOIN, admChangeNode, admDatesNode, admDom, admHtml, admSourceNode, safeSourceUrl, type AdmNode } from './post-admission.ts';
 
 // ── 등록부 ──────────────────────────────────────────────
@@ -510,6 +511,9 @@ export interface GeneralNoticeData {
   target: string;
   place: string;
   todos: string[];
+  /** 정리 그림(post-visuals.ts, W-I): 핵심 요점 0~3줄 · 주요 일정 0~10건. 비면 열쇠째 없음 */
+  points?: VisualFields['points'];
+  timeline?: VisualFields['timeline'];
 }
 
 /**
@@ -522,6 +526,8 @@ export interface ClassLookData {
   subject: (typeof SUBJECTS)[number] | '';
   grade: string;
   activities: string[];
+  points?: VisualFields['points'];
+  timeline?: VisualFields['timeline'];
 }
 
 /** 우수 학습노트 틀 자료. 필수는 strength(이 노트의 좋은 점)뿐. subject 는 '' 또는 수학 · 과학. 모르는 열쇠는 수업 살펴보기와 같이 버린다. */
@@ -530,6 +536,8 @@ export interface StudyNoteData {
   subject: (typeof SUBJECTS)[number] | '';
   unit: string;
   practice: string[];
+  points?: VisualFields['points'];
+  timeline?: VisualFields['timeline'];
 }
 
 type Checked<K extends string, D> = { kind: K; ok: true; data: D; problems: [] } | { kind: K; ok: false; data: null; problems: TemplateProblem[] };
@@ -648,11 +656,12 @@ export function validateGeneralNotice(value: unknown): GeneralNoticeCheck {
   const target = lineField(r, F('target'), problems);
   const place = lineField(r, F('place'), problems);
   const todos = listField(r, F('todos'), problems);
+  const visuals = validateVisuals(r, problems);
   if (problems.length) return { kind: 'general_notice', ok: false, data: null, problems };
   return {
     kind: 'general_notice',
     ok: true,
-    data: { kind: kind as GeneralNoticeData['kind'], start_date, end_date, start_time, end_time, target, place, todos },
+    data: { kind: kind as GeneralNoticeData['kind'], start_date, end_date, start_time, end_time, target, place, todos, ...visuals },
     problems: [],
   };
 }
@@ -668,8 +677,9 @@ export function validateClassLook(value: unknown): ClassLookCheck {
   const subject = subjectField(r, F('subject'), problems);
   const grade = gradeField(r, F('grade'), problems);
   const activities = listField(r, F('activities'), problems);
+  const visuals = validateVisuals(r, problems);
   if (problems.length) return { kind: 'class_look', ok: false, data: null, problems };
-  return { kind: 'class_look', ok: true, data: { lesson, subject, grade, activities }, problems: [] };
+  return { kind: 'class_look', ok: true, data: { lesson, subject, grade, activities, ...visuals }, problems: [] };
 }
 
 /** 우수 학습노트 틀 자료 검사(1-H 칸). 학생 이름 모양 알림은 입력 화면 몫(이 검사는 막지 않는다). 모르는 열쇠는 결과에서 버린다. */
@@ -682,8 +692,9 @@ export function validateStudyNote(value: unknown): StudyNoteCheck {
   const subject = subjectField(r, F('subject'), problems);
   const unit = lineField(r, F('unit'), problems);
   const practice = listField(r, F('practice'), problems);
+  const visuals = validateVisuals(r, problems);
   if (problems.length) return { kind: 'study_note', ok: false, data: null, problems };
-  return { kind: 'study_note', ok: true, data: { strength, subject, unit, practice }, problems: [] };
+  return { kind: 'study_note', ok: true, data: { strength, subject, unit, practice, ...visuals }, problems: [] };
 }
 
 /**
@@ -701,6 +712,7 @@ export function validateFacts(template: unknown, value: unknown): FactsCheck | n
 /**
  * 저장할 틀 자료(관리자 저장 길이 posts.template_data 에 넣을 값): 검사를 통과하면 아는 칸만 남긴 자료, 아니면 null.
  * 더 전할 말(note) 같은 화면 밖 칸은 여기서 빠진다 — template_data 는 방문자가 읽을 수 있는 칸이다(PR #91 채점 문제 1).
+ * 정리 그림 칸(points · timeline, post-visuals.ts)은 비어 있으면 열쇠째 빠진다(기존 글의 저장 모양 그대로).
  * 넣은 값이 하나도 없으면(모든 칸이 빈 글자 · 빈 목록) null — 본문만 쓴 글은 빈 열쇠 묶음 대신 template_data 를 비운다(재채점 작음 1).
  */
 export function factsSaveData(template: unknown, value: unknown): GeneralNoticeData | ClassLookData | StudyNoteData | null {
@@ -913,10 +925,14 @@ export function templateTexts(post: Pick<Post, 'template' | 'template_data'>): {
     // 자료가 없으면(본문만 쓴 글) 빈 목록. 자료가 있으면 모양이 틀려도 칸은 모두 낸다.
     if (!post.template_data || typeof post.template_data !== 'object' || Array.isArray(post.template_data)) return [];
     const r = post.template_data as Rec;
-    return FACTS_FIELDS[post.template].map((f) => ({
-      label: f.label,
-      text: f.list ? (Array.isArray(r[f.key]) ? (r[f.key] as unknown[]) : []).map(str).filter((s) => s.trim() !== '').join('\n') : str(r[f.key]),
-    }));
+    return [
+      ...FACTS_FIELDS[post.template].map((f) => ({
+        label: f.label,
+        text: f.list ? (Array.isArray(r[f.key]) ? (r[f.key] as unknown[]) : []).map(str).filter((s) => s.trim() !== '').join('\n') : str(r[f.key]),
+      })),
+      // 정리 그림(핵심 요점 · 주요 일정): 열쇠가 있을 때만 칸을 더한다
+      ...visualTexts(r),
+    ];
   }
   if (!post.template || TEMPLATES[post.template].data !== 'class_open') return [];
   const list = post.template_data && Array.isArray((post.template_data as Record<string, unknown>).classes)
@@ -1121,6 +1137,7 @@ function listSection(heading: string, items: readonly string[], ordered: boolean
  *   일반 공지     [요점 상자(배지 = 알림 종류)] + 본문 + [확인해 주세요] — 예약 상자 없음(글 아래 기본 예약 한 줄)
  *   수업 살펴보기 [요점 상자(과목 · 대상 · 수업)] + 본문 + [수업에서 한 일(번호)] + (사진) + [진단 테스트 예약 상자]
  *   우수 학습노트 [요점 상자(과목 · 단원 · 좋은 점)] + 본문 + [집에서 따라 해 보기(번호)] + (사진) + [진단 테스트 예약 상자]
+ * 세 틀 모두 요점 상자 바로 뒤 · 본문 앞에 정리 그림(post-visuals.ts W-I): [핵심 요점(points)] → [주요 일정 띠(timeline)]. 비면 상자째 뺀다.
  * 예약 상자는 한 번만: 본문 아래 사진이 있으면 사진 칸 · 첨부 뒤(tail, 글 끝), 없으면 본문 끝.
  * 빈 칸은 줄째 · 목록째 그리지 않는다. 사진은 세 틀 모두 지금처럼 본문 아래 사진 칸(사진 묶음은 M4 몫).
  * 자료가 없거나 모양이 틀리면 본문만(화면을 깨뜨리지 않음).
@@ -1129,8 +1146,10 @@ function factsBlocks(body: Block[], post: RenderInput, options: RenderOptions, h
   const check = validateFacts(post.template, post.template_data);
   if (!check || !check.ok) return { blocks: body, tail: [], cta: false };
   // 빈 칸은 줄을 빼고, 줄도 배지도 없으면 상자 자체를 뺀다(빈 상자 없음)
-  const box = factsBox(check, kstYear(post.published_at));
+  const refYear = kstYear(post.published_at);
+  const box = factsBox(check, refYear);
   const facts: PostBlock[] = box.badge || box.rows.some((r) => r.value.trim() !== '') ? [{ t: 'facts', node: factsNode(box) }] : [];
+  for (const node of [pointsNode(check.data.points), timelineNode(check.data.timeline, (iso) => classDate(iso, refYear))]) if (node) facts.push({ t: 'facts', node });
   if (check.kind === 'general_notice') {
     return { blocks: [...facts, ...body, ...listSection(FACTS_TEXT.general_notice.todos, check.data.todos, false)], tail: [], cta: false };
   }
