@@ -120,6 +120,18 @@ html.pmodal-lock {
   display: none;
 }
 
+/* 예약 양식(reserve.ts): 쓰지 않는 이전 · 다음 · 공유 · 인쇄를 감추고 [닫기]만(채점 #113 권고 1) */
+.pmodal[data-view='reserve'] .pmodal__step,
+.pmodal[data-view='reserve'] .pmodal__side,
+.pmodal[data-view='reserve'] [data-act='share'],
+.pmodal[data-view='reserve'] [data-act='print'] {
+  display: none;
+}
+
+.pmodal[data-view='reserve'] .pmodal__bar {
+  justify-content: flex-end;
+}
+
 /* 창 안 설명회 상세(묶음 4): 상세 화면의 위 여백(.event-page)은 창에 없어 여기서 준다 */
 .pmodal__body [data-event-detail] {
   padding-top: 28px;

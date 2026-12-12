@@ -30,6 +30,8 @@ let listTitle = '';
 let opener: HTMLElement | null = null;
 /** 창을 연 화면의 주소(예약 양식이 센터 화면이면 그 센터를 채운다) */
 let pagePath = '';
+/** 창을 연 화면의 쿼리(공지 종류 · 분류를 골라 거른 목록인지) */
+let pageSearch = '';
 /** 지금 창에 있는 글 주소 · 이전 · 다음 글 주소 */
 let current = '';
 let prevHref: string | null = null;
@@ -245,6 +247,47 @@ function setStep(prev: string | null, next: string | null) {
   for (const b of ui?.next ?? []) b.disabled = !next;
 }
 
+interface ListStep {
+  prev: string | null;
+  next: string | null;
+  /** 종류 · 분류로 거른 목록(끝에서 정적 글의 이전 · 다음으로 넘어가지 않는다) */
+  filtered: boolean;
+  titles: Map<string, string>;
+}
+
+/**
+ * 창을 연 목록 화면에 지금 보이는 글 카드 순서로 이전 · 다음을 정한다(채점 #113 막음 1: 종류를 골라 거른 목록에서 다른 종류 글로 넘어가지 않게).
+ * 목록은 최신 글이 위 — 정적 글의 이전(더 오래된) · 다음(더 새) 글과 같은 뜻으로 이전 = 아래 카드, 다음 = 위 카드.
+ * 지금 글이 보이는 카드에 없으면(바로 들어옴 · 목록 밖 글) null — 정적 글의 이전 · 다음을 쓴다.
+ */
+function listStep(path: string): ListStep | null {
+  const titles = new Map<string, string>();
+  const order: string[] = [];
+  for (const a of document.querySelectorAll<HTMLAnchorElement>('[data-post-modal] a[data-slot="link"]')) {
+    if (a.closest('[hidden], dialog') || a.getClientRects().length === 0) continue;
+    const p = modalPath(new URL(a.href));
+    if (!p || modalKind(p) !== 'post' || titles.has(p)) continue;
+    order.push(p);
+    titles.set(p, a.querySelector('[data-slot="title"]')?.textContent?.trim() ?? '');
+  }
+  const i = order.indexOf(path);
+  if (i < 0) return null;
+  const q = new URLSearchParams(pageSearch);
+  return { prev: order[i + 1] ?? null, next: order[i - 1] ?? null, filtered: q.has('kind') || q.has('category'), titles };
+}
+
+/** 글 아래 이전 · 다음 링크도 창의 이전 · 다음과 같게 바꾼다(정적 글 쪽을 그대로 쓰는 방향은 두지 않음) */
+function syncNav(article: HTMLElement, name: 'prev' | 'next', href: string | null, title: string | undefined) {
+  const a = article.querySelector<HTMLAnchorElement>(`[data-f="${name}"]`);
+  if (!a) return;
+  a.hidden = !href;
+  if (href) a.href = href;
+  const t = article.querySelector<HTMLElement>(`[data-f="${name}-title"]`);
+  if (t && title !== undefined) t.textContent = title;
+  const nav = article.querySelector<HTMLElement>('[data-f="nav"]');
+  if (nav) nav.hidden = [...nav.querySelectorAll<HTMLElement>('[data-f="prev"], [data-f="next"]')].every((x) => x.hidden);
+}
+
 /** 글 안 이전 · 다음 링크 주소(숨은 링크는 없음으로) */
 function stepHref(article: HTMLElement, name: 'prev' | 'next'): string | null {
   const a = article.querySelector<HTMLAnchorElement>(`[data-f="${name}"]`);
@@ -257,6 +300,8 @@ async function showView(path: string): Promise<void> {
   current = path;
   setStep(null, null);
   const kind = modalKind(path);
+  // 예약 양식에서는 이전 · 다음 · 공유 · 인쇄 단추를 감춘다(modal.css [data-view='reserve'], 채점 #113 권고 1)
+  ui.dialog.dataset.view = kind;
   ui.body.setAttribute('aria-busy', 'true');
   const wait = kind === 'reserve' ? '예약 양식을 불러오는 중입니다.' : kind === 'event' ? '설명회 정보를 불러오는 중입니다.' : '글을 불러오는 중입니다.';
   const loading = el('p', { class: 'pmodal__loading', role: 'status' }, wait);
@@ -310,7 +355,16 @@ async function showView(path: string): Promise<void> {
   ui.body.removeAttribute('aria-busy');
   ui.body.scrollTop = 0;
   if (doc.title) document.title = doc.title;
-  setStep(stepHref(article, 'prev'), stepHref(article, 'next'));
+  const list = kind === 'post' ? listStep(path) : null;
+  if (list) {
+    // 보이는 카드 순서. 거르지 않은 목록의 끝(더 보기 전)은 정적 글의 이전 · 다음으로 이어 간다
+    const pick = (name: 'prev' | 'next') => {
+      const href = list[name] ?? (list.filtered ? null : stepHref(article, name));
+      if (list[name] || list.filtered) syncNav(article, name, href, href ? list.titles.get(href) : undefined);
+      return href;
+    };
+    setStep(pick('prev'), pick('next'));
+  } else setStep(stepHref(article, 'prev'), stepHref(article, 'next'));
   title?.focus({ preventScroll: true });
   const eventId = article.dataset.eventId;
   if (eventId) void import('./event-recheck').then((m) => (kind === 'event' ? m.recheckDetail(article, eventId) : m.recheckEvent(article, eventId)));
@@ -336,6 +390,7 @@ export async function openModal(path: string, { push, opener: from = null }: { p
   if (!ui.dialog.open) {
     listTitle = document.title;
     pagePath = location.pathname;
+    pageSearch = location.search;
     opener = from ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     document.documentElement.classList.add('pmodal-lock');
     ui.dialog.showModal();
