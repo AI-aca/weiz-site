@@ -11,7 +11,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AI_LIMITS, aiTextCheck, maskInput, NAME_LISTS, personNames, personNameSuspects, principleOneHits, RULE_LABEL } from '../ai-guard.ts';
+import { AI_LIMITS, AI_LIMITS_FOR, aiTextCheck, maskInput, NAME_LISTS, personNames, personNameSuspects, principleOneHits, RULE_LABEL } from '../ai-guard.ts';
 import { LIVE_DRAFTS_2026_12_09 } from './ai-live-drafts.mjs';
 import { NAME_FORMS_MAIN } from './ai-name-main.mjs';
 import { NAME_FORMS_230 } from './ai-name-main-230.mjs';
@@ -1379,4 +1379,427 @@ test('⑦ 6차 정상 글(채점자 154 · 메모 45 + 앞선 묶음 전부) —
   }
   t.diagnostic(`물음 ${a}/${n} (${((100 * a) / n).toFixed(2)}%) · ${rows.join(' · ')} · 많이 물은 낱말 ${JSON.stringify([...words].sort((x, y) => y[1] - x[1]).slice(0, 20))}`);
   assert.ok(a / n <= 0.1, `${a}/${n}`);
+});
+
+// ── 입력 값 허용(입시정보 계획서 1-B — 권장안 다) · 틀별 길이(1-E) ──────────────────
+// 시험 값은 모두 [가짜]: 가상의 학교 "경기북과학고" · "인천과학고", 가상의 일정.
+
+const ADM = (body, ctx, more = {}) => aiTextCheck({ title: '입시 안내', summary: '전형 흐름을 정리했습니다.', body, ...more }, ctx);
+const blockRules = (r) => r.hits.filter((h) => h.level === 'block').map((h) => `${h.rule}:${h.match}`);
+const allowedOf = (r) => r.allowed.map((a) => [a.token, a.source, a.fromReference]);
+const SCHOOL_FIELD = [{ source: '대상 학교 1번째', text: '경기북과학고' }];
+const STEPS = [{ source: '일정 1줄', text: '1단계 서류 평가' }, { source: '일정 2줄', text: '2단계 면담' }];
+const TOPIC = [{ source: '주제', text: '2027학년도 과학고 전형' }];
+
+test('입력 허용 1-B 표: 학교 칸 "경기북과학고" → "경기북과학고는 …" 통과(허용, 학교 칸)', () => {
+  const r = ADM('경기북과학고는 서류와 면담으로 뽑습니다.', { allowTerms: SCHOOL_FIELD });
+  assert.equal(r.passed, true, JSON.stringify(r.hits));
+  assert.deepEqual(r.allowed, [{ field: 'body', match: '경기북과학고는', token: '경기북과학고', source: '대상 학교 1번째', fromReference: false }]);
+});
+
+test('입력 허용 1-B 표: 학교 칸 "경기북과학고" → "경기남과학고는 …" 걸림(⑥ 입력에 없음)', () => {
+  const r = ADM('경기남과학고는 서류와 면담으로 뽑습니다.', { allowTerms: SCHOOL_FIELD });
+  assert.equal(r.passed, false);
+  assert.deepEqual(blockRules(r), ['school:과학고']);
+  assert.deepEqual(r.allowed, []);
+});
+
+test('입력 허용 1-B 표: 일정 단계 "1단계 서류 평가" · "2단계 면담" → "1단계를 통과하면 2단계 면담" 통과', () => {
+  const r = ADM('1단계를 통과하면 2단계 면담을 봅니다.', { allowTerms: STEPS });
+  assert.equal(r.passed, true, JSON.stringify(r.hits));
+  assert.deepEqual(allowedOf(r), [['1단계', '일정 1줄', false], ['2단계', '일정 2줄', false]]);
+});
+
+test('입력 허용 1-B 표: 같은 입력 → "3단계에서는" 걸림(① 입력에 없음)', () => {
+  const r = ADM('3단계에서는 면담을 봅니다.', { allowTerms: STEPS });
+  assert.deepEqual(blockRules(r), ['digit:3']);
+});
+
+test('입력 허용 1-B 표: 일정 "4월 1일" · "5월 3일" → "접수는 4월 3일까지" 걸림(날짜 모양 — 조합 바꿔치기 막음)', () => {
+  const terms = [{ source: '일정 1줄', text: '4월 1일' }, { source: '일정 2줄', text: '5월 3일' }];
+  const r = ADM('접수는 4월 3일까지입니다.', { allowTerms: terms });
+  assert.deepEqual(blockRules(r), ['digit:4', 'digit:3']);
+  // 입력과 글자가 똑같아도 날짜는 막는다
+  assert.deepEqual(blockRules(ADM('접수는 4월 1일입니다.', { allowTerms: terms })), ['digit:4', 'digit:1']);
+});
+
+test('입력 허용 1-B 표: 주제 "2027학년도 과학고 전형" → "2027학년도 전형은" 통과(학년도 예외) · "2028학년도에는" 걸림', () => {
+  const ok = ADM('2027학년도 전형은 서류로 봅니다.', { allowTerms: TOPIC });
+  assert.equal(ok.passed, true, JSON.stringify(ok.hits));
+  assert.deepEqual(allowedOf(ok), [['2027학년도', '주제', false]]);
+  const ng = ADM('2028학년도에는 전형이 바뀝니다.', { allowTerms: TOPIC });
+  assert.deepEqual(blockRules(ng), ['digit:2028', 'grade:학년']);
+});
+
+test('입력 허용 1-B 표: 입력 없음 + 일반어 → "중학교 내신을 준비합니다" 통과 · "중2 때부터" 걸림(⑤ ①)', () => {
+  const ok = ADM('중학교 내신을 준비합니다.', { allowGeneric: true });
+  assert.equal(ok.passed, true, JSON.stringify(ok.hits));
+  assert.deepEqual(allowedOf(ok), [['중학교', '일반어', false]]);
+  const ng = ADM('중2 때부터 준비합니다.', { allowGeneric: true });
+  assert.deepEqual(blockRules(ng), ['grade:중2', 'digit:2']);
+});
+
+test('입력 허용 1-B 표: 메모 "김가짜 원장" → "김가짜 원장님이" 걸림(⑦ 허용 없음)', () => {
+  const r = ADM('김가짜 원장님이 설명합니다.', { allowTerms: [{ source: '메모', text: '김가짜 원장' }], allowGeneric: true });
+  assert.equal(r.passed, false);
+  assert.ok(blockRules(r).some((x) => x.startsWith('person_name:')), JSON.stringify(r.hits));
+});
+
+test('입력 허용 1-B 표: 참고 자료 "와이즈만 영재교육 합격 120명" → "와이즈만 합격 120명" 걸림(본사 실적 · ①)', () => {
+  const r = ADM('와이즈만 합격 120명입니다.', { allowTerms: [{ source: '참고 자료', text: '와이즈만 영재교육 합격 120명', fromReference: true }], allowGeneric: true });
+  const rules = new Set(r.hits.map((h) => h.rule));
+  assert.ok(rules.has('hq_result') && rules.has('digit'), JSON.stringify(r.hits));
+  assert.deepEqual(r.allowed, []);
+});
+
+test('입력 허용 ①: 허용 없는 규칙(② 한글 수 · ③ 요일 · 때 · ④ 상대 날짜 · ⑧ 서식 · 금지 문구 · 개인정보 · 보이지 않는 글자)은 입력에 있어도 걸림', () => {
+  const memo = '세 명 · 월요일 · 오후 · 다음 주 · 방학 · #과학고 · 010-0000-0000 · fake@example.com';
+  const ctx = { allowTerms: [{ source: '메모', text: memo }], allowGeneric: true };
+  for (const [body, rule] of [
+    ['세 명이 함께 봅니다.', 'korean_number'],
+    ['월요일에 봅니다.', 'day_time'],
+    ['오후에 봅니다.', 'day_time'],
+    ['다음 주에 봅니다.', 'relative_date'],
+    ['방학에 봅니다.', 'relative_date'],
+    ['#과학고 안내입니다.', 'format'],
+    ['문의는 010-0000-0000 으로 합니다.', 'privacy'],
+    ['문의는 fake@example.com 으로 합니다.', 'privacy'],
+    ['경기북\u200B과학고 안내입니다.', 'hidden'],
+  ]) {
+    const r = ADM(body, ctx);
+    assert.equal(r.passed, false, body);
+    assert.ok(r.hits.some((h) => h.rule === rule && h.level === 'block'), `${body} → ${rule}: ${JSON.stringify(r.hits)}`);
+  }
+});
+
+test('입력 허용 ①: 허용 없는 규칙이 같은 낱말에 함께 걸리면 그 낱말은 허용하지 않음("삼학년" — ② 와 ⑤)', () => {
+  const r = ADM('삼학년이 대상입니다.', { allowTerms: [{ source: '메모', text: '삼학년' }] });
+  assert.deepEqual(new Set(blockRules(r)), new Set(['korean_number:삼학년', 'grade:학년']));
+  assert.deepEqual(r.allowed, []);
+});
+
+test('입력 허용 ②: 조사 결합 — 에서 · 에서는 · 으로 · 까지 · 부터 · 와 · 도 를 떼고 맞댐', () => {
+  const ctx = { allowTerms: [...SCHOOL_FIELD, ...STEPS] };
+  for (const body of ['경기북과학고에서 면담을 봅니다.', '경기북과학고에서는 면담을 봅니다.', '경기북과학고와 견주어 봅니다.', '경기북과학고도 같습니다.', '1단계부터 차근차근 봅니다.', '2단계까지 갑니다.', '1단계로 시작합니다.']) {
+    const r = ADM(body, ctx);
+    assert.equal(r.passed, true, `${body}: ${JSON.stringify(r.hits)}`);
+  }
+  assert.deepEqual(ADM('경기북과학고에서는 면담을 봅니다.', ctx).allowed.map((a) => [a.match, a.token]), [['경기북과학고에서는', '경기북과학고']]);
+});
+
+test('입력 허용 ③: 날짜 · 시간 · 수량 모양은 입력에 같은 글자가 있어도 걸림', () => {
+  const words = ['3월', '2일', '14시', '14:00', '3.2', '3/2', '2027-03-02', '20명', '5만원', '3배', '2개', '3회', '10%', '90점', '1등', '3위', '30분', '20초', '2027년', '3개월', '2주', '2번', '3~4', '1,000'];
+  const ctx = { allowTerms: [{ source: '메모', text: words.join(' ') }], allowGeneric: true };
+  for (const w of words) {
+    const r = ADM(`안내 값은 ${w} 입니다.`, ctx);
+    assert.equal(r.passed, false, w);
+    assert.deepEqual(r.allowed, [], w);
+  }
+});
+
+test('입력 허용 ③: 숫자만 있는 낱말(1~2자리 · 3자리 이상)은 입력에 있어도 걸림', () => {
+  const ctx = { allowTerms: [{ source: '메모', text: '모집 20 정원 120 2027' }] };
+  for (const w of ['20', '120', '2027']) assert.equal(ADM(`숫자 ${w} 입니다.`, ctx).passed, false, w);
+});
+
+test('입력 허용 ③: 학년도 예외는 4자리 학년도를 같은 글자로만 — "27학년도" · 입력 "2027학년도과학고" 는 걸림', () => {
+  assert.equal(ADM('27학년도 전형입니다.', { allowTerms: [{ source: '주제', text: '27학년도 전형' }] }).passed, false);
+  assert.equal(ADM('2027학년도 전형입니다.', { allowTerms: [{ source: '주제', text: '2027학년도과학고' }] }).passed, false);
+  assert.equal(ADM('2027학년도 전형입니다.', { allowTerms: [{ source: '주제', text: '2027년도 전형' }] }).passed, false);
+  assert.equal(ADM('2027학년도 전형입니다.', { allowTerms: [{ source: '주제', text: '2027학년도의 전형' }] }).passed, true);
+});
+
+test('입력 허용 ④: 3글자 이상이면 입력 낱말 하나의 일부도 허용(입력 "경기북과학고등학교" ⊃ AI "경기북과학고")', () => {
+  const r = ADM('경기북과학고는 면담을 봅니다.', { allowTerms: [{ source: '대상 학교 1번째', text: '경기북과학고등학교' }] });
+  assert.equal(r.passed, true, JSON.stringify(r.hits));
+  assert.deepEqual(allowedOf(r), [['경기북과학고', '대상 학교 1번째', false]]);
+});
+
+test('입력 허용 ④: 2글자는 같은 낱말만(입력 "경기북과학고등학교" 에서 "학교" 를 꺼내 쓰지 못함)', () => {
+  assert.equal(ADM('학교 안내입니다.', { allowTerms: [{ source: '대상 학교', text: '경기북과학고등학교' }] }).passed, false);
+});
+
+test('입력 허용 ④: 숫자가 든 낱말은 숫자 경계를 지킴(입력 "12단계" 에서 "2단계" 를 꺼내 쓰지 못함)', () => {
+  assert.equal(ADM('2단계 면담입니다.', { allowTerms: [{ source: '일정', text: '12단계 면담' }] }).passed, false);
+});
+
+test('입력 허용 ④: 여러 낱말에 걸친 맞대기 없음(입력 "경기 북과학고" · "경기북 과학고" → AI "경기북과학고" 걸림)', () => {
+  assert.equal(ADM('경기북과학고 안내입니다.', { allowTerms: [{ source: '대상 학교', text: '경기 북과학고' }] }).passed, false);
+  assert.equal(ADM('경기북과학고 안내입니다.', { allowTerms: [{ source: '대상 학교', text: '경기북 과학고' }] }).passed, false);
+});
+
+test('입력 허용 ④: 입력 글도 NFC · 보이지 않는 글자 지우기를 거쳐 맞댐', () => {
+  assert.equal(ADM('경기북과학고 안내입니다.', { allowTerms: [{ source: '대상 학교', text: '경기북\u200B과학고' }] }).passed, true);
+  assert.equal(ADM('경기북과학고 안내입니다.', { allowTerms: [{ source: '대상 학교', text: '경기북과학고'.normalize('NFD') }] }).passed, true);
+});
+
+test('입력 허용 ⑤: 일반어 목록 13개는 allowGeneric 일 때만 입력 없이 허용', () => {
+  const generic = ['학교', '중학교', '고등학교', '초등학교', '중학생', '초등학생', '학교급', '학년', '과학고', '영재학교', '영재교육원', '영재원', '고교'];
+  for (const w of generic) {
+    const r = ADM(`${w}에 대한 안내입니다.`, { allowGeneric: true });
+    assert.equal(r.passed, true, `${w}: ${JSON.stringify(r.hits)}`);
+    assert.deepEqual(allowedOf(r), [[w, '일반어', false]], w);
+    assert.equal(ADM(`${w}에 대한 안내입니다.`, { allowGeneric: false }).passed, false, w);
+    assert.equal(ADM(`${w}에 대한 안내입니다.`, { allowTerms: [] }).passed, false, w);
+  }
+});
+
+test('입력 허용 ⑤: 숫자 붙은 학년 · 목록 밖 학교 종류는 일반어가 아님(중2 · 1학년 · 외고 · 자사고) — 입력에 있으면 허용', () => {
+  for (const w of ['중2', '1학년', '외고', '자사고']) {
+    assert.equal(ADM(`${w} 안내입니다.`, { allowGeneric: true }).passed, false, w);
+    assert.equal(ADM(`${w} 안내입니다.`, { allowGeneric: true, allowTerms: [{ source: '메모', text: `${w} 대상` }] }).passed, true, w);
+  }
+});
+
+test('입력 허용 ⑥: 참고 자료에서만 찾으면 fromReference true · 칸과 참고 자료 둘 다면 false(칸 출처)', () => {
+  const ref = { source: '참고 자료', text: '경기북과학고등학교 출석 면담', fromReference: true };
+  const onlyRef = ADM('경기북과학고에서 면담을 봅니다.', { allowTerms: [ref] });
+  assert.deepEqual(allowedOf(onlyRef), [['경기북과학고', '참고 자료', true]]);
+  // 참고 자료가 앞에 있어도 칸 출처가 이긴다
+  const both = ADM('경기북과학고에서 면담을 봅니다.', { allowTerms: [ref, ...SCHOOL_FIELD] });
+  assert.deepEqual(allowedOf(both), [['경기북과학고', '대상 학교 1번째', false]]);
+  // 일반어는 참고 자료보다 앞(노란 표시 아님)
+  const gen = ADM('과학고 안내입니다.', { allowTerms: [{ source: '참고 자료', text: '과학고 요강', fromReference: true }], allowGeneric: true });
+  assert.deepEqual(allowedOf(gen), [['과학고', '일반어', false]]);
+});
+
+test('입력 허용: 제목 · 요약도 같은 규칙, allowed 에 field 가 남음', () => {
+  const r = aiTextCheck({ title: '경기북과학고 전형 정리', summary: '1단계와 2단계를 정리했습니다.', body: '서류와 면담을 차근차근 준비합니다.' }, { allowTerms: [...SCHOOL_FIELD, ...STEPS] });
+  assert.equal(r.passed, true, JSON.stringify(r.hits));
+  assert.deepEqual(r.allowed.map((a) => [a.field, a.token]), [['title', '경기북과학고'], ['summary', '1단계'], ['summary', '2단계']]);
+});
+
+test('입력 허용: 본사 실적 · 사람 이름 · 개인정보는 일반어 · 참고 자료가 있어도 허용 불가', () => {
+  const ctx = { allowTerms: [{ source: '참고 자료', text: '와이즈만 전국 합격 300명 김가짜 선생님 010-0000-0000', fromReference: true }], allowGeneric: true };
+  assert.ok(ADM('전국 영재학교 합격 300명입니다.', ctx).hits.some((h) => h.rule === 'hq_result'));
+  assert.ok(ADM('김가짜 선생님이 가르칩니다.', ctx).hits.some((h) => h.rule === 'person_name'));
+  assert.ok(ADM('전화 010-0000-0000 입니다.', ctx).hits.some((h) => h.rule === 'privacy'));
+});
+
+test('입력 허용 하위 호환: allowTerms · allowGeneric 을 주지 않으면 결과 모양 · 걸림이 지금과 같다(allowed 칸 없음)', () => {
+  const draft = { title: '경기북과학고 안내', summary: '1단계 요약입니다.', body: '중학교 내신과 2027학년도 전형을 봅니다.' };
+  const before = aiTextCheck(draft);
+  assert.deepEqual(Object.keys(before), ['passed', 'hits']);
+  assert.equal(before.passed, false);
+  assert.deepEqual(aiTextCheck(draft, { knownNames: [], schoolNames: [] }), before);
+  assert.deepEqual(aiTextCheck({ title: '수업 안내', summary: '안내 요약입니다.', body: '탐구 경험을 정리합니다.' }), { passed: true, hits: [] });
+  // 빈 입력을 주면 allowed 는 빈 목록, 걸림은 같다
+  const empty = aiTextCheck(draft, { allowTerms: [] });
+  assert.deepEqual(empty.hits, before.hits);
+  assert.deepEqual(empty.allowed, []);
+});
+
+test('AI_LIMITS_FOR: admission_info 만 1-E 값, 나머지 틀 · 틀 없음은 AI_LIMITS 그대로', () => {
+  assert.deepEqual({ ...AI_LIMITS_FOR('admission_info') }, { title: 40, summary: 120, heading: 20, paragraph: 300, paragraphs: 5, body: 1200 });
+  for (const t of [undefined, null, '', 'class_open', 'event_notice', 'newsletter', 'result_news']) assert.equal(AI_LIMITS_FOR(t), AI_LIMITS, String(t));
+  assert.deepEqual({ ...AI_LIMITS }, { title: 40, summary: 120, paragraph: 300, body: 600, paragraphs: 4 });
+});
+
+test('AI_LIMITS_FOR: ctx.limits 를 주면 길이 검사가 그 값을 씀(문단 5개 · 본문 1,200자)', () => {
+  const para = '탐'.repeat(240);
+  const body5 = Array(5).fill(para).join('\n\n');
+  const base = { title: '안내', summary: '요약입니다.', body: body5 };
+  const def = aiTextCheck(base);
+  assert.ok(def.hits.some((h) => h.rule === 'length' && h.match === '문단 5개'));
+  assert.ok(def.hits.some((h) => h.rule === 'length' && h.match === '1200자'));
+  assert.deepEqual(aiTextCheck(base, { limits: AI_LIMITS_FOR('admission_info') }).hits, []);
+  const six = aiTextCheck({ ...base, body: Array(6).fill('탐'.repeat(10)).join('\n\n') }, { limits: AI_LIMITS_FOR('admission_info') });
+  assert.deepEqual(six.hits.map((h) => h.match), ['문단 6개']);
+  const long = aiTextCheck({ ...base, body: Array(5).fill('탐'.repeat(241)).join('\n\n') }, { limits: AI_LIMITS_FOR('admission_info') });
+  assert.deepEqual(long.hits.map((h) => h.match), ['1205자']);
+});
+
+test('못 잡음(한계) 입력 허용: 입력에 있는 낱말끼리 잘못 이은 문장(관계 오류)은 통과 — 원장님 확인 화면이 본다', () => {
+  const ctx = { allowTerms: [...SCHOOL_FIELD, { source: '대상 학교 2번째', text: '인천과학고' }, ...STEPS] };
+  assert.equal(ADM('인천과학고는 2단계가 없습니다.', ctx).passed, true);
+  assert.equal(ADM('경기북과학고는 1단계 면담만 봅니다.', ctx).passed, true);
+});
+
+test('못 잡음(한계) 입력 허용: 참고 자료의 다른 학교 이름도 허용된다 — fromReference true(노란 표시)로만 알림', () => {
+  const r = ADM('인천과학고도 같은 전형입니다.', { allowTerms: [...SCHOOL_FIELD, { source: '참고 자료', text: '인천과학고 경기북과학고 공동 요강', fromReference: true }] });
+  assert.equal(r.passed, true);
+  assert.deepEqual(allowedOf(r), [['인천과학고', '참고 자료', true]]);
+});
+
+test('못 잡음(한계) 입력 허용: 입력의 학년도 오타는 그대로 통과(입력 "2072학년도")', () => {
+  assert.equal(ADM('2072학년도 전형입니다.', { allowTerms: [{ source: '주제', text: '2072학년도 전형' }] }).passed, true);
+});
+
+test('못 잡음(한계) 입력 허용: 일반어는 주제를 벗어나도 통과(과학고 글에 "영재교육원")', () => {
+  assert.equal(ADM('영재교육원도 함께 준비합니다.', { allowTerms: TOPIC, allowGeneric: true }).passed, true);
+});
+
+// ── PR #109 1차 채점(74.5) 재작업 — 막음 4 · 권고 5 고정 시험(edge-audit.mjs 재현 입력 전부) ──────────────
+
+const REF = (text) => [{ source: '참고 자료', text, fromReference: true }];
+const mustBlock = (body, ctx, label = body) => {
+  const r = ADM(body, ctx);
+  assert.equal(r.passed, false, `${label} 은 막혀야 합니다: allowed ${JSON.stringify(r.allowed)}`);
+  return r;
+};
+const mustPass = (body, ctx, label = body) => {
+  const r = ADM(body, ctx);
+  assert.equal(r.passed, true, `${label} 은 통과해야 합니다: ${JSON.stringify(r.hits)}`);
+  return r;
+};
+
+test('재작업 막음 1: 한 자리 숫자 + 조사("3부터" · "5까지" · "1에서는" · "1과" …)는 입력에 있어도 걸림', () => {
+  const ctx = { allowTerms: REF('접수는 3부터 5까지이며 5에서 7로 바뀝니다. 정원은 3만 뽑고 5는 제외, 1에서는 서류, 1부터는 면접, 1까지는 마감, 1과 2를 비교합니다.'), allowGeneric: true };
+  for (const body of ['접수는 3부터 시작합니다.', '접수는 5까지 진행합니다.', '진행은 5에서 합니다.', '변경은 7로 됩니다.', '선발은 3만 뽑습니다.', '정원은 5는 제외합니다.', '기준은 1에서는 다릅니다.', '일정은 1부터는 바뀝니다.', '제출은 1까지는 완료합니다.', '항목은 1과 다릅니다.']) {
+    assert.deepEqual(mustBlock(body, ctx).allowed, [], body);
+  }
+});
+
+test('재작업 막음 1: 숫자 + 서술격 · 어림 꼬리("10입니다" · "20여" · "5씩" · "30정도")는 입력에 있어도 걸림', () => {
+  const ctx = { allowTerms: REF('정원은 10입니다. 모집은 20여 뽑고 5씩 나누며 30정도 봅니다.'), allowGeneric: true };
+  for (const body of ['정원은 10입니다.', '모집은 20여 선발합니다.', '인원은 5씩 나눕니다.', '정원은 30정도 봅니다.']) mustBlock(body, ctx);
+});
+
+test('재작업 막음 2: 한글 + 숫자 + % · ％("반영비율30%" · "상위10％") · 단독 "30%" 걸림', () => {
+  const ctx = { allowTerms: REF('서류 반영비율30% 면접 반영비율70% 내신 상위10％ 기준'), allowGeneric: true };
+  assert.deepEqual(mustBlock('서류 반영비율30%로 평가합니다.', ctx).allowed, []);
+  assert.deepEqual(mustBlock('내신 상위10％ 이내로 봅니다.', ctx).allowed, []);
+  mustBlock('서류 30% 로 평가합니다.', { allowTerms: REF('서류 30%') });
+  mustBlock('서류 반영비율30 %로 평가합니다.', ctx, '띄어 쓴 %');
+});
+
+test('재작업 막음 3: 입력 "2027학년도" 에서 "2027학년" · "2027학" 을 꺼내 쓰지 못함(학년도 끝 "도" 보호 · 연도 부분 일치 없음)', () => {
+  mustBlock('2027학년 전형입니다.', { allowTerms: [{ source: '주제', text: '2027학년도 과학고' }] });
+  mustBlock('2027학 전형입니다.', { allowTerms: [{ source: '주제', text: '2027학년도 과학고' }] });
+  mustBlock('2027학년 전형입니다.', { allowTerms: [{ source: '주제', text: '2027학년도과학고' }] });
+});
+
+test('재작업 막음 3: "3학년도"(3학년 + 도) · "학년도"(학년 + 도)는 과차단하지 않음 · 비정상 학년도(27학년도 · 2027학년도4월 · 2027학년도과학고)는 걸림', () => {
+  assert.deepEqual(allowedOf(mustPass('3학년도 지원할 수 있습니다.', { allowTerms: [{ source: '일정', text: '3학년' }] })), [['3학년', '일정', false]]);
+  assert.deepEqual(allowedOf(mustPass('지원 시 학년도 중요합니다.', { allowGeneric: true })), [['학년', '일반어', false]]);
+  for (const w of ['1학년도', '2학년도']) mustPass(`${w} 지원합니다.`, { allowTerms: [{ source: '일정', text: '1학년 2학년' }] }, w);
+  const odd = { allowTerms: [{ source: '주제', text: '27학년도 2027학년도4월 2027학년도과학고' }], allowGeneric: true };
+  for (const w of ['27학년도', '2027학년도4월', '2027학년도과학고']) mustBlock(`${w} 안내입니다.`, odd, w);
+});
+
+test('재작업 막음 4: 붙여 쓴 수량 · 날짜 입력에서 숫자 조각을 부분 일치로 꺼내 쓰지 못함', () => {
+  for (const [input, body] of [
+    ['경기북과학고30명', '경기북과학고30 기준입니다.'],
+    ['경기북과학고30명', '과학고30 기준입니다.'],
+    ['모집인원80명', '기준은 인원80 입니다.'],
+    ['원서접수4월1일', '진행은 접수4 입니다.'],
+    ['입시2027년', '기준은 입시2027 입니다.'],
+  ]) assert.deepEqual(mustBlock(body, { allowTerms: REF(input) }, `${input} → ${body}`).allowed, []);
+});
+
+test('재작업 혼합 조각: 허용 낱말에 금지 조각이 붙은 꼴은 입력에 그대로 있어도 통째로 걸림', () => {
+  const ctx = { allowTerms: [{ source: '대상 학교', text: '경기북과학고 경기북과학고3명 2027학년도 2027학년도4월 1단계 1단계3명' }], allowGeneric: true };
+  for (const w of ['경기북과학고3명', '2027학년도4월', '경기북과학고4월', '1단계3명', '1단계4월1일']) assert.deepEqual(mustBlock(`${w} 안내입니다.`, ctx, w).allowed, [], w);
+  mustBlock('경기북과학고3 안내입니다.', { allowTerms: [{ source: '대상 학교', text: '경기북과학고' }] });
+});
+
+test('재작업 권고 1: 허용 없는 규칙과 겹친 낱말은 allowed 에 남지 않음(#경기북과학고 · 경기북과학고!! · 김학교 학생 · 삼 학년 · 중2~3)', () => {
+  const ctx = { allowTerms: [{ source: '대상 학교', text: '경기북과학고 김학교' }, { source: '일정', text: '중2 중2~3' }], allowGeneric: true };
+  for (const body of ['#경기북과학고 안내입니다.', '경기북과학고!! 안내입니다.', '김학교 학생이 지원합니다.', '삼 학년 대상입니다.', '중2~3 학생이 대상입니다.']) {
+    assert.deepEqual(mustBlock(body, ctx).allowed, [], body);
+  }
+  // 의심(warn)은 묶지 않는다 — 학교는 허용, 의심은 알림으로 남음
+  const r = ADM('원장 김가짜 발표로 경기북과학고 안내입니다.', ctx);
+  assert.equal(r.passed, true, JSON.stringify(r.hits));
+  assert.deepEqual(allowedOf(r), [['경기북과학고', '대상 학교', false]]);
+});
+
+test('재작업 권고 2: "~입니다" 가 붙은 이름 낱말 통과(경기북과학고입니다 · 1단계입니다 · 2027학년도입니다 · 중학교입니다)', () => {
+  const ctx = { allowTerms: [{ source: '대상 학교', text: '경기북과학고' }, { source: '일정', text: '1단계 2027학년도' }], allowGeneric: true };
+  assert.deepEqual(allowedOf(mustPass('핵심 과정은 1단계입니다.', ctx)), [['1단계', '일정', false]]);
+  assert.deepEqual(allowedOf(mustPass('기준 연도는 2027학년도입니다.', ctx)), [['2027학년도', '일정', false]]);
+  assert.deepEqual(allowedOf(mustPass('대상은 중학교입니다.', ctx)), [['중학교', '일반어', false]]);
+  assert.ok(allowedOf(mustPass('대상 학교는 경기북과학고입니다.', ctx)).some(([t, s]) => t === '경기북과학고' && s === '대상 학교'));
+});
+
+test('재작업 권고 2: 입시요강 수량 단위(자 · 건 · 문항 · 과목 · 석 · 층 · 학급 · 팀 · 쪽)는 입력에 있어도 걸림', () => {
+  const ctx = { allowTerms: REF('자기소개서 1500자 추천서 2건 면접 3문항 지필 2과목 정원 20석 3층 2학급 4팀 5쪽'), allowGeneric: true };
+  for (const w of ['1500자', '2건', '3문항', '2과목', '20석', '3층', '2학급', '4팀', '5쪽']) mustBlock(`조건은 ${w} 입니다.`, ctx, w);
+});
+
+test('재작업 과차단 점검: 정상 입시 용어(1단계 · 2단계 · 1차 · 2차 · 3학년 · 중2 · 고1 · 1학기 · 1지망 · 1순위 · 1교시)는 입력에 있으면 통과', () => {
+  const ctx = { allowTerms: [{ source: '대상 학교', text: '경기북과학고' }, { source: '일정', text: '1단계 2단계 1차 2차 3학년 중2 고1 1학기 1지망 1순위 1교시 2027학년도' }], allowGeneric: true };
+  for (const body of ['1단계 서류와 2단계 면담으로 나뉩니다.', '1차 서류 뒤 2차 면접을 봅니다.', '3학년 대상이며 중2 때부터 고1 전까지 준비합니다.', '1학기 성적과 1지망 기준, 1순위 추천, 1교시 면담입니다.']) mustPass(body, ctx);
+});
+
+test('잘못 잡음(감수) 재작업: 범위 · 회차 · 주차(1~2단계 · 중2~3 · 초4~6 · 1회차 · 1주차)는 입력에 있어도 걸림(날짜 · 기간 · 횟수 막음 우선)', () => {
+  const ctx = { allowTerms: [{ source: '일정', text: '1~2단계 중2~3 초4~6 1회차 1주차' }], allowGeneric: true };
+  for (const body of ['1~2단계 과정을 안내합니다.', '중2~3 학생이 대상입니다.', '초4~6 과정을 살핍니다.', '1회차 평가가 진행됩니다.', '1주차 안내입니다.']) mustBlock(body, ctx);
+});
+
+test('재작업 권고 3: 숫자 없는 3글자 이상 부분 일치는 앞부분만("경기북과학고" 통과, "북과학고" · "기북과학고" 걸림)', () => {
+  const ctx = { allowTerms: [{ source: '대상 학교', text: '경기북과학고등학교' }] };
+  mustPass('경기북과학고 전형입니다.', ctx);
+  mustBlock('북과학고 전형입니다.', ctx);
+  mustBlock('기북과학고 전형입니다.', ctx);
+});
+
+test('재작업 출처 우선순위: 참고 자료(같은 꼴)가 앞이어도 칸(앞부분 일치)이 이김 · 칸 일반어는 칸 출처 · 참고 자료에만 있는 일반어는 일반어', () => {
+  assert.deepEqual(allowedOf(mustPass('경기북과학고 전형입니다.', { allowTerms: [{ source: '참고 자료', text: '경기북과학고', fromReference: true }, { source: '대상 학교', text: '경기북과학고등학교' }] })), [['경기북과학고', '대상 학교', false]]);
+  assert.deepEqual(allowedOf(mustPass('과학고 전형입니다.', { allowTerms: [{ source: '주제', text: '과학고 전형' }], allowGeneric: true })), [['과학고', '주제', false]]);
+  assert.deepEqual(allowedOf(mustPass('과학고 전형입니다.', { allowTerms: REF('과학고 요강'), allowGeneric: true })), [['과학고', '일반어', false]]);
+});
+
+test('재작업 권고 5: 학년도 예외는 ASCII 4자리만(전각 ２０２７학년도 · 한자 一二三四학년도 는 입력에 있어도 걸림)', () => {
+  mustBlock('２０２７학년도 전형입니다.', { allowTerms: [{ source: '주제', text: '２０２７학년도 전형' }] });
+  mustBlock('一二三四학년도 전형입니다.', { allowTerms: [{ source: '주제', text: '一二三四학년도 전형' }] });
+});
+
+// ── 권고 4: sections(소제목 붙은 단락) 검사 계약 ──
+const LIM = AI_LIMITS_FOR('admission_info');
+const SEC = (sections, ctx = { limits: LIM }) => aiTextCheck({ title: '입시 안내', summary: '전형 흐름을 정리했습니다.', body: '', sections }, ctx);
+const ok2 = [{ heading: '전형 흐름', text: '서류와 면담을 차례로 봅니다.' }, { heading: '준비할 점', text: '탐구 경험을 정리해 두면 좋습니다.' }];
+
+test('재작업 권고 4: sections 를 주면 body 대신 단락 글을 본문으로 봄 — 정상 소제목 단락 통과', () => {
+  const r = aiTextCheck({ title: '입시 안내', summary: '전형 흐름을 정리했습니다.', body: '## 이 글은 보지 않습니다 2027년', sections: ok2 }, { limits: LIM });
+  assert.deepEqual(r, { passed: true, hits: [] });
+});
+
+test('재작업 권고 4: 소제목 검사 — 비어 있음 · 20자 초과 · # 서식 · 줄바꿈 · 원칙 1(숫자 · 학교) · 개인정보는 field heading 으로 걸림', () => {
+  const r1 = SEC([{ heading: ' ', text: '서류를 봅니다.' }]);
+  assert.deepEqual(r1.hits.map((h) => [h.field, h.rule, h.match]), [['heading', 'length', '비어 있음']]);
+  assert.equal(r1.hits[0].why, '소제목이 비어 있습니다.');
+  const long = '가'.repeat(21);
+  assert.deepEqual(SEC([{ heading: long, text: '서류를 봅니다.' }]).hits.map((h) => [h.field, h.rule, h.match]), [['heading', 'length', '21자']]);
+  assert.deepEqual(SEC([{ heading: '가'.repeat(20), text: '서류를 봅니다.' }]).hits, []);
+  assert.deepEqual(SEC([{ heading: '## 전형 흐름', text: '서류를 봅니다.' }]).hits.map((h) => [h.field, h.rule, h.match]), [['heading', 'format', '#'], ['heading', 'format', '#']]);
+  assert.ok(SEC([{ heading: '전형\n흐름', text: '서류를 봅니다.' }]).hits.some((h) => h.field === 'heading' && h.rule === 'format' && h.match === '줄바꿈'));
+  assert.deepEqual(new Set(SEC([{ heading: '3단계 흐름', text: '서류를 봅니다.' }]).hits.map((h) => `${h.field}:${h.rule}`)), new Set(['heading:digit']));
+  assert.deepEqual(new Set(SEC([{ heading: '경기남과학고 흐름', text: '서류를 봅니다.' }]).hits.map((h) => `${h.field}:${h.rule}`)), new Set(['heading:school']));
+  assert.ok(SEC([{ heading: '문의 010-0000-0000', text: '서류를 봅니다.' }]).hits.some((h) => h.field === 'heading' && h.rule === 'privacy'));
+  // limits.heading 이 없으면 20자
+  assert.deepEqual(SEC([{ heading: long, text: '서류를 봅니다.' }], {}).hits.map((h) => [h.field, h.match]), [['heading', '21자']]);
+});
+
+test('재작업 권고 4: 소제목도 입력 값 허용 · allowed 에 field heading', () => {
+  const r = SEC([{ heading: '경기북과학고 전형 흐름', text: '1단계를 통과하면 2단계 면담을 봅니다.' }], { limits: LIM, allowTerms: [...SCHOOL_FIELD, ...STEPS] });
+  assert.equal(r.passed, true, JSON.stringify(r.hits));
+  assert.deepEqual(r.allowed.map((a) => [a.field, a.token]), [['heading', '경기북과학고'], ['body', '1단계'], ['body', '2단계']]);
+});
+
+test('재작업 권고 4: 단락 길이 · 단락 수(sections 수) · 본문 합계 · 빈 단락', () => {
+  const sec = (n, len) => Array.from({ length: n }, (_, i) => ({ heading: `소제목 가${i}`.replace(/\d/g, ''), text: '탐'.repeat(len) }));
+  assert.deepEqual(SEC(sec(5, 240)).hits, []);
+  assert.deepEqual(SEC(sec(6, 10)).hits.map((h) => [h.field, h.match]), [['body', '문단 6개']]);
+  assert.deepEqual(SEC(sec(1, 301)).hits.map((h) => [h.field, h.match]), [['body', '301자']]);
+  assert.deepEqual(SEC(sec(5, 241)).hits.map((h) => [h.field, h.match]), [['body', '1205자']]);
+  // 단락 하나 안의 빈 줄은 문단 수에 들지 않는다(sections 수로 셈)
+  assert.deepEqual(SEC([{ heading: '전형 흐름', text: '서류를 봅니다.\n\n면담을 봅니다.' }]).hits, []);
+  const empty = SEC([{ heading: '전형 흐름', text: '서류를 봅니다.' }, { heading: '준비할 점', text: '  ' }]);
+  assert.deepEqual(empty.hits.map((h) => [h.field, h.match, h.why]), [['body', '비어 있음', '2번째 소제목의 단락이 비어 있습니다.']]);
+});
+
+test('재작업 권고 4: "## 소제목" 을 이은 본문을 다시 검사하면 서식(#)에 걸림 — 화면 재검사는 sections 로 넘긴다(계약)', () => {
+  const joined = ok2.map((s) => `## ${s.heading}\n\n${s.text}`).join('\n\n');
+  const r = aiTextCheck({ title: '입시 안내', summary: '전형 흐름을 정리했습니다.', body: joined }, { limits: LIM });
+  assert.equal(r.passed, false);
+  assert.ok(r.hits.length > 0 && r.hits.every((h) => h.field === 'body' && h.rule === 'format' && h.match === '#'), JSON.stringify(r.hits));
+});
+
+test('재작업 하위 호환: sections 를 주지 않으면 결과가 지금과 같음(FIELD_LABEL · 결과 모양)', () => {
+  const draft = { title: '경기북과학고 안내', summary: '1단계 요약입니다.', body: '중학교 내신과 2027학년도 전형을 봅니다.' };
+  const r = aiTextCheck(draft);
+  assert.deepEqual(Object.keys(r), ['passed', 'hits']);
+  assert.ok(r.hits.every((h) => h.field !== 'heading'));
+  assert.deepEqual(aiTextCheck({ ...draft, sections: undefined }), r);
 });
