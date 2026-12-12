@@ -95,9 +95,9 @@ src/pages/[center]/** 와 src/components/center/** 만 수정해서 센터 메�
 
 - 5개 센터를 한 템플릿으로(getStaticPaths). 센터명·주소·전화·법인 정보·메타는 빌드 시 정적 생성.
 - 헤더의 '센터명 ▾' 전환, 칩 띠 현재 섹션 강조(IntersectionObserver), 하단 바 [전화](tel:) · [예약하기] 2칸(카카오톡은 쓰지 않음, 2026-12-12).
-- 실적(센터별, 각주), 학년별 로드맵(src/data/roadmap.json, 과목 탭과 상태 공유), 수강신청 탭(센터 subjects 기준), 
-  시간표·내신분석·설명회·공지·후기, 오시는 길(지도 임베드는 탭 시 로드).
-- 하위 페이지: /[center]/courses/[id], /timetable, /exams, /exams/[id], /news, /news/[id], /reviews. 목록은 '더 보기' 20개씩.
+- 실적(센터별, 각주), 학년별 로드맵(src/data/roadmap.json, 과목 탭과 상태 공유),
+  센터 이야기(내신분석 등 분류)·설명회·공지, 오시는 길(지도 임베드는 탭 시 로드).
+- 하위 페이지: 센터 이야기 · 설명회 · 공지 목록과 글. 목록은 '더 보기' 20개씩.
 - 관리자 입력 본문은 반드시 이스케이프(또는 허용 태그 제한 마크다운).
 - 예약 영역은 <BookingForm mode="center" centerId=... /> 자리.
 - localStorage['weiz.center'] 저장(try/catch).
@@ -106,13 +106,13 @@ src/pages/[center]/** 와 src/components/center/** 만 수정해서 센터 메�
   시안(design/reference/Center.dc.html)과 섹션 순서·수치(글자 크기·높이·여백) 대조 결과를 PR에 적기.
 ```
 
-## T3 예약 · 수강신청 폼
+## T3 예약 폼
 
 ```
 HANDOFF.md, AGENTS.md, docs/06, docs/07, docs/11 을 읽고 src/components/forms/**, src/lib/booking.ts, src/pages/reserve/**, src/pages/privacy/** 만 수정하라.
 
 - <BookingForm mode="hub|center" centerId?> : docs/06 A의 필드·검증·동의문(센터 법인명 동적 표시, 아코디언).
-- <ApplicationForm courseId> : docs/06 B.
+- ~~<ApplicationForm courseId> : docs/06 B.~~ (수강신청은 원장님 결정 2026-11-30 으로 없앰)
 - supabase .insert() 만 사용(.select() 금지). 성공/실패 화면, 전송 중 비활성.
 - 스팸 1단계: 허니팟 + 3초 미만 제출 차단 + 1분 재제출 차단.
 - /reserve?center=&type= 쿼리로 미리 선택된 독립 예약 페이지.

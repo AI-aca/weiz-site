@@ -145,6 +145,34 @@ const cases = [
   { tool: 'rules', rule: 'ai-prompt-marker', expect: 'fail', file: 'public/data/prompt.txt', code: `${PROMPT_MARKER}` },
   { tool: 'rules', rule: 'ai-prompt-marker', expect: 'pass', file: 'src/lib/admin/ai-write.ts', code: "export const call = (sb, body) => sb.functions.invoke('ai-write', { body });" },
   { tool: 'rules', rule: 'ai-prompt-marker', expect: 'pass', file: 'dist/_astro/write.js', code: 'const r=await s.functions.invoke("ai-write",{body:b});' },
+
+  // ── 없앤 기능 낱말(removed-features: 카카오톡 상담 · 수강신청 · 수강후기 · 시간표 · 내신분석 칸 — 원장님 결정) ──
+  // 일부러 넣은 잘못: 문서에 있는 기능처럼 남음(PR #105 에서 채점자가 찾은 꼴)
+  { tool: 'rules', rule: 'removed-features', expect: 'fail', file: 'docs/13-tasks-for-orca.md', code: '- 실적(센터별, 각주), 학년별 로드맵, 수강신청 탭(센터 subjects 기준)' },
+  { tool: 'rules', rule: 'removed-features', expect: 'fail', file: 'HANDOFF.md', code: '| 모바일 고정 바 | 하단: 전화 · 카카오톡 상담 · 예약하기 3칸 |' },
+  { tool: 'rules', rule: 'removed-features', expect: 'fail', file: 'AGENTS.md', code: '- 센터 정보: 주소 · 전화 · 카카오 채널 링크' },
+  { tool: 'rules', rule: 'removed-features', expect: 'fail', file: 'docs/05-page-center.md', code: '  시간표·설명회·공지·후기, 오시는 길' },
+  { tool: 'rules', rule: 'removed-features', expect: 'fail', file: 'docs/05-page-center.md', code: '- 내신분석 메뉴에서 학교별 글을 본다' },
+  { tool: 'rules', rule: 'removed-features', expect: 'fail', file: 'docs/04-page-hub.md', code: '## 7. 수강 후기' },
+  // 코드 문자열 · 마크업 · 빌드된 화면
+  { tool: 'rules', rule: 'removed-features', expect: 'fail', file: 'src/components/hub/R.astro', code: '---\nconst a = 1;\n---\n<a href="/reviews/">수강후기 보기</a>' },
+  { tool: 'rules', rule: 'removed-features', expect: 'fail', file: 'src/components/common/BottomBar.astro', code: '<a class="bar__kakao" href="#">카카오톡 상담</a>' },
+  { tool: 'rules', rule: 'removed-features', expect: 'fail', file: 'src/lib/admin/screens/center.ts', code: "export const label = '카카오톡 채널 주소';" },
+  { tool: 'rules', rule: 'removed-features', expect: 'fail', file: 'src/lib/x.ts', code: "const a = '수강신청'; // 쓰지 않음 — 주석에 적어도 문자열은 화면에 남는다" },
+  { tool: 'rules', rule: 'removed-features', expect: 'fail', file: 'src/lib/x.ts', code: "const u = 'https://example.com/a'; const t = '수강후기';" },
+  { tool: 'rules', rule: 'removed-features', expect: 'fail', file: 'dist/songdo/index.html', code: '<nav><a href="/songdo/apply/">수강신청</a></nav>' },
+  // 정상: 없앴다는 기록 · 지금 쓰는 낱말 · 주석 · 시험 · 참고 문서
+  { tool: 'rules', rule: 'removed-features', expect: 'pass', file: 'HANDOFF.md', code: '| 없앤 기능 | 수강신청 · 강좌 · 시간표 · 내신분석(→ 센터 이야기 분류) · 수강후기 (원장님 결정 2026-11-30). DB 표는 남김 |' },
+  { tool: 'rules', rule: 'removed-features', expect: 'pass', file: 'docs/03-design-system.md', code: '| 하단 고정 바 | 2칸: 전화 · 예약하기. 카카오톡 상담은 쓰지 않는다(원장 결정 2026-12-12) |' },
+  { tool: 'rules', rule: 'removed-features', expect: 'pass', file: 'docs/06-booking-flow.md', code: '## ~~B. 수강신청 → 테이블 course_applications~~ (삭제, 원장님 결정 2026-11-30)\n수강신청서 화면을 지웠고 표는 남아 있다.' },
+  { tool: 'rules', rule: 'removed-features', expect: 'pass', file: 'docs/08-admin.md', code: '| 센터 정보 | 지도 링크(네이버·카카오맵) · 카카오톡 공유 미리보기 · 카카오톡 인앱 브라우저에서 확인 |' },
+  { tool: 'rules', rule: 'removed-features', expect: 'pass', file: 'docs/07-database-and-security.md', code: '| category | 센터 이야기: 내신분석 · 내신 우수자 · 수업 살펴보기 · 학습노트 · 행사 |\n- 주변 학교 목록(내신분석용)' },
+  { tool: 'rules', rule: 'removed-features', expect: 'pass', file: 'src/lib/booking.ts', code: '/**\n * 예약 제출 규칙. 옛 수강신청 화면 참고\n */\n// 카카오 채널 칸은 DB 에만\nexport const a = 1;\n<!-- 수강후기 -->' },
+  { tool: 'rules', rule: 'removed-features', expect: 'pass', file: 'src/lib/ai-guard.ts', code: "const WORDS = '교재 시간표 진도표';\nexport const CATS = ['내신분석', '학습노트'];" },
+  { tool: 'rules', rule: 'removed-features', expect: 'pass', file: 'src/lib/admin/__tests__/admin-mock.e2e.mjs', code: "assert.equal(await page.getByText('새 수강신청').count(), 0, '수강신청 건수가 남아 있습니다');" },
+  { tool: 'rules', rule: 'removed-features', expect: 'pass', file: 'docs/15-references-and-competitors.md', code: '- 메뉴: 학원소개 · 수강신청(학기별) · 시간표/내신분석 · 수강후기' },
+  { tool: 'rules', rule: 'removed-features', expect: 'pass', file: 'docs/quality/2026-12-07-stage2b.json', code: '{"note": "수강신청 탭"}' },
+  { tool: 'rules', rule: 'removed-features', expect: 'pass', file: 'dist/songdo/index.html', code: '<script type="application/ld+json">{"x":"수강신청"}</script><p>센터 이야기 · 공지</p>' },
 ];
 
 const eslint = new ESLint({ cwd: ROOT });
@@ -629,6 +657,8 @@ const byteCases = [
   { name: '[staged] 비밀 키 꼴(Supabase 비밀 키 · Google API 키 · Supabase 개인 토큰)은 실패', rule: 'check-staged', fn: () => checkStagedFile('src/lib/a.ts', utf8(`const a = "${FAKE_SB_SECRET}";\nconst b = "${FAKE_GOOGLE}";\nconst c = "${FAKE_SBP}";\n`)), expect: [['no-secret', 1], ['no-secret', 2], ['no-secret', 3]] },
   { name: '[staged] 공개 키 이름 · 짧은 비슷한 글자는 통과', rule: 'check-staged', fn: () => checkStagedFile('src/lib/a.ts', utf8('const k = import.meta.env.PUBLIC_SUPABASE_ANON_KEY;\nconst n = "AIza-short";\n')), expect: [] },
   { name: '[staged] BOM 이 있는 파일은 실패', rule: 'check-staged', fn: () => checkStagedFile('scripts/a.mjs', new Uint8Array([...BOM, ...utf8('export {};\n')])), expect: [['utf8-no-bom', 1]] },
+  { name: '[staged] 문서에 남은 없앤 기능 낱말은 실패, 없앤 기록은 통과', rule: 'check-staged', fn: () => checkStagedFile('docs/13-tasks-for-orca.md', utf8('# 작업\n- 수강신청 탭 만들기\n- 수강신청은 쓰지 않는다\n')), expect: [['removed-features', 2]] },
+  { name: '[staged] 1행에 UTF-8 이 아닌 바이트가 있으면 인코딩만 알리고 글자 검사는 하지 않음(PR #106 권고 3)', rule: 'check-staged', fn: () => checkStagedFile('src/styles/a.css', new Uint8Array([0xc7, 0xd1, ...utf8(' .a { margin: 1rem; }\n')])), expect: [['utf8-no-bom', 1]] },
   { name: '[staged] 같이 둔 남의 파일(public/admin/vendor) · 바이너리는 보지 않음', rule: 'check-staged', fn: () => [...checkStagedFile('public/admin/vendor/x/a.js', new Uint8Array([...BOM, 0x31])), ...checkStagedFile('public/img/a.webp', new Uint8Array([0xff, 0xfe]))], expect: [] },
 ];
 let byteTotal = 0;
@@ -657,6 +687,39 @@ for (const c of unitCases) {
   else {
     failed += 1;
     console.error(`✗ [unit-tests] ${c.file}: 기대 ${c.expect ?? '넣음'}, 결과 ${got ?? '넣음'}`);
+  }
+}
+
+// 지금 저장소(main)의 문서 · 코드 · 빌드 화면에는 없앤 기능 낱말이 없어야 한다(규칙이 정상 문구를 막지 않는지 — 오탐 0건)
+{
+  const { readdir, readFile, stat } = await import('node:fs/promises');
+  const { checkRemovedFeatures, isRemovedFeaturesTarget } = await import('./removed-features.mjs');
+  const walkAll = async (dir) => {
+    const out = [];
+    for (const e of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      if (e.name === 'node_modules' || e.name.startsWith('.')) continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) out.push(...(await walkAll(full)));
+      else out.push(full);
+    }
+    return out;
+  };
+  const targets = [];
+  for (const r of ['src', 'scripts', 'docs', 'dist']) targets.push(...(await walkAll(path.join(ROOT, r))));
+  for (const r of ['HANDOFF.md', 'AGENTS.md']) if (await stat(path.join(ROOT, r)).catch(() => null)) targets.push(path.join(ROOT, r));
+  let scanned = 0;
+  const hits = [];
+  for (const full of targets) {
+    const rel = path.relative(ROOT, full).split(path.sep).join('/');
+    if (!isRemovedFeaturesTarget(rel)) continue;
+    scanned += 1;
+    for (const f of checkRemovedFeatures(rel, await readFile(full, 'utf8'))) hits.push(`${rel}:${f.line}`);
+  }
+  byteTotal += 1;
+  if (hits.length === 0 && scanned > 100) console.log(`✓ [removed-features] 지금 저장소 문서 · 코드 ${scanned}개에 없앤 기능 낱말 0건`);
+  else {
+    failed += 1;
+    console.error(`✗ [removed-features] 지금 저장소에서 ${hits.length}건(검사 파일 ${scanned}개): ${hits.slice(0, 10).join(', ')}`);
   }
 }
 

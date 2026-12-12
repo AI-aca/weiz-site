@@ -4,11 +4,14 @@
  *   2. CSS rem 금지: .css 파일, .astro · .html 의 <style> 과 style="…" 속성
  *   3. 비밀 키 꼴 없음: scripts/quality/static-probe.mjs 의 패턴 + Google API 키(AIza…) · Supabase 개인 토큰(sbp_…)
  *   4. .js · .mjs · .cjs 구문 검사(node --check)
+ *   5. 없앤 기능 낱말(카카오톡 상담 · 수강신청 · 수강후기 · 시간표 · 내신분석 칸 — scripts/check/removed-features.mjs, check:rules 와 같은 검사)
  *
  *   npm run check:staged                 스테이징된 파일
  *   npm run check:staged -- --changed    아직 add 하지 않은 수정 파일 · 새 파일까지(작업 폴더 내용)
+ *   npm run check:staged -- --range origin/main   그 기준과 갈라진 뒤 커밋에서 바뀐 파일의 HEAD 내용(올릴 내용 — pre-push 훅이 씁니다)
+ *     --tip <커밋>   --range 와 함께: HEAD 대신 그 커밋까지(git push 가 올리는 커밋)
  *
- * git 훅을 자동으로 설치하지 않는다. 원하면 .git/hooks/pre-commit 에 `npm run check:staged` 한 줄을 직접 넣는다.
+ * 커밋 전 훅은 설치하지 않는다. 올리기 전 훅(pre-push)은 npm run hooks:install 로 설치한다(scripts/install-hooks.mjs).
  * 전체 검사는 npm run check, 올리기 전 묶음은 npm run ci:local -- --fast.
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -18,8 +21,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkEncoding, isTextFile } from './check/encoding.mjs';
 import { secretFindings } from './quality/static-probe.mjs';
+import { checkRemovedFeatures } from './check/removed-features.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// 검사할 저장소: 지금 폴더의 git 작업 폴더(워커 작업공간 · 자가 시험의 임시 저장소). git 밖이면 이 파일이 있는 저장소
+const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' });
+const ROOT = top.status === 0 && top.stdout.trim() ? path.resolve(top.stdout.trim()) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const JS_SYNTAX = /\.(js|mjs|cjs)$/;
 // 같이 둔 남의 파일(받은 바이트 그대로)은 고치지 않으므로 보지 않는다(.gitattributes 의 -text 와 같은 범위)
 const VENDOR = /^public\/admin\/vendor\//;
@@ -60,11 +66,14 @@ export function stagedSecretFindings(rel, text) {
 /** 파일 하나의 바이트 검사(구문 검사 제외). 순수 함수 — 자가 시험이 부른다. */
 export function checkStagedFile(rel, bytes) {
   if (VENDOR.test(rel) || !isTextFile(rel)) return [];
-  const findings = checkEncoding(rel, bytes).map((f) => ({ rule: f.rule, line: f.line, message: f.message }));
-  if (findings.some((f) => f.rule === 'utf8-no-bom' && f.line !== 1)) return findings; // UTF-8 이 아니면 글자 검사는 의미 없음
+  const raw = checkEncoding(rel, bytes);
+  const findings = raw.map((f) => ({ rule: f.rule, line: f.line, message: f.message }));
+  // UTF-8 이 아닌 바이트가 있으면(몇 행이든 — BOM 만 있는 것과 구분) 글자 검사(rem · 비밀 키)는 의미 없어 여기서 끝낸다
+  if (raw.some((f) => f.invalidUtf8)) return findings;
   const text = Buffer.from(bytes).toString('utf8');
   for (const f of remFindings(rel, text)) findings.push({ rule: 'no-rem', ...f });
   for (const f of stagedSecretFindings(rel, text)) findings.push({ rule: 'no-secret', ...f });
+  for (const f of checkRemovedFeatures(rel, text)) findings.push({ rule: 'removed-features', ...f });
   return findings;
 }
 
@@ -76,10 +85,10 @@ function git(args, input) {
 
 const splitZ = (buf) => buf.toString('utf8').split('\0').filter(Boolean);
 
-/** 스테이징 내용(index) 바이트를 git cat-file --batch 한 번으로 읽는다 */
-function readStaged(files) {
+/** git 객체 내용 바이트를 git cat-file --batch 한 번으로 읽는다. prefix ':' = 스테이징 내용(index), '<커밋>:' = 그 커밋 */
+function readStaged(files, prefix = ':') {
   if (files.length === 0) return new Map();
-  const out = git(['cat-file', '--batch'], files.map((f) => `:${f}`).join('\n') + '\n');
+  const out = git(['cat-file', '--batch'], files.map((f) => `${prefix}${f}`).join('\n') + '\n');
   const map = new Map();
   let pos = 0;
   for (const f of files) {
@@ -107,10 +116,21 @@ function nodeCheck(file) {
 async function main() {
   const started = Date.now();
   const changed = process.argv.includes('--changed');
+  const rangeIdx = process.argv.indexOf('--range');
+  const range = rangeIdx >= 0 ? process.argv[rangeIdx + 1] : null;
+  const tipIdx = process.argv.indexOf('--tip');
+  const tip = tipIdx >= 0 ? process.argv[tipIdx + 1] : 'HEAD';
+  if ((rangeIdx >= 0 && (!range || range.startsWith('--'))) || (tipIdx >= 0 && (rangeIdx < 0 || !tip || tip.startsWith('--')))) {
+    console.error('사용법: npm run check:staged -- --range <기준> [--tip <커밋>]  (예: --range origin/main)');
+    process.exit(2);
+  }
   let files;
   /** @type {Map<string, Buffer>} */
   let contents;
-  if (changed) {
+  if (range) {
+    files = splitZ(git(['diff', '--name-only', '--diff-filter=ACMR', '-z', `${range}...${tip}`]));
+    contents = readStaged(files, `${tip}:`);
+  } else if (changed) {
     files = [...new Set([...splitZ(git(['diff', '--name-only', '--diff-filter=ACMR', '-z', 'HEAD'])), ...splitZ(git(['ls-files', '--others', '--exclude-standard', '-z']))])];
     contents = new Map();
     for (const f of files) contents.set(f, await readFile(path.join(ROOT, f)).catch(() => Buffer.alloc(0)));
@@ -118,9 +138,9 @@ async function main() {
     files = splitZ(git(['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z']));
     contents = readStaged(files);
   }
-  const what = changed ? '수정 · 새 파일' : '스테이징된 파일';
+  const what = range ? `${range} 뒤 커밋에서 바뀐 파일` : changed ? '수정 · 새 파일' : '스테이징된 파일';
   if (files.length === 0) {
-    console.log(`검사할 ${what}이 없습니다.${changed ? '' : ' (git add 뒤에 실행하거나 --changed 로 작업 폴더 수정 파일을 보세요)'}`);
+    console.log(`검사할 ${what}이 없습니다.${changed || range ? '' : ' (git add 뒤에 실행하거나 --changed 로 작업 폴더 수정 파일을 보세요)'}`);
     return;
   }
 
@@ -164,7 +184,7 @@ async function main() {
     console.error(`\n커밋 전 검사: ${what} ${files.length}개에서 ${count}건. 고친 뒤 다시 git add 하고 실행하세요. (${sec}초)`);
     process.exit(1);
   }
-  console.log(`커밋 전 검사 통과: ${what} ${files.length}개(구문 검사 ${syntaxTargets.length}개) — UTF-8 · BOM · U+FFFD · rem · 비밀 키 꼴 · node --check (${sec}초)`);
+  console.log(`커밋 전 검사 통과: ${what} ${files.length}개(구문 검사 ${syntaxTargets.length}개) — UTF-8 · BOM · U+FFFD · rem · 비밀 키 꼴 · 없앤 기능 낱말 · node --check (${sec}초)`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

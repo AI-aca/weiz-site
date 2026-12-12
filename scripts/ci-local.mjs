@@ -6,22 +6,28 @@
  *   npm run ci:local                 build → 정적 검사(--require-dist) → 정적 점검 → 채점 자가 시험 → 단위 시험 → verify → 디자인 점검. PR 전
  *   npm run ci:local -- --with-e2e   위 전체 + 가짜 글 빌드 → 브라우저 시험 8종을 한 번에 하나씩 → (실패해도) 일반 npm run build 로 되돌림.
  *                                    화면을 건드린 PR 전
+ *   npm run ci:local -- --admin-e2e  관리자 브라우저 시험만: 가짜 글 빌드 → 관리자 화면(admin-mock) → 글쓰기(editor-e2e) → 사진 가리기(mask-e2e)
+ *                                    → 얼굴 자동 찾기(mask-detect-e2e) → (실패해도) 일반 build 로 되돌림. 관리자 · 글쓰기 · 사진 가리기 PR 전(약 16분)
+ *                                    --with-e2e 와 함께 주면 --with-e2e 전체 + 사진 가리기 두 단계
  *   --with-live    운영 DB 읽기 전용 조회 시험(anon-live, 행을 만들지 않음 — WEIZ_LIVE_INSERT 는 지운다). 기본에서는 돌리지 않는다
  *   --verbose      각 단계의 전체 출력을 화면에 찍는다(기본은 조용히: 통과 단계 한 줄, 실패 단계만 걸린 줄)
  *   --no-retry     브라우저 시험이 실패해도 다시 돌리지 않는다(기본은 한 번 더 돌려 보고, 다시 돌려 통과하면 '통과(재시도)' · summary.json flaky 에 남긴다)
  *   --simulate-fail <단계>   그 단계를 일부러 실패시킨다(되돌림 · 표 · 종료 코드를 확인하는 하네스 자가 점검용)
  *   --simulate-flaky <단계>  그 브라우저 단계의 첫 시도만 일부러 실패시킨다(다시 돌림 · '통과(재시도)' · flaky 기록 점검용)
  *   --only <단계,단계>       그 단계만 다시 돌린다(실패한 단계만 다시 볼 때). --with-e2e 와 함께 브라우저 단계를 고르면 끝에 일반 build 로 되돌림도 돈다
+ *   값을 받는 옵션(--simulate-fail · --simulate-flaky · --only) 뒤에 값이 없으면 사용법을 찍고 종료 코드 2.
  *
  * 출력(조용한 방식): 단계마다 한 줄 → 끝에 단계별 표 한 장 → "전체 통과" 또는 "실패 N건" 한 줄. 하나라도 실패하면 종료 코드 1.
  * 단계별 전체 출력: reports/ci-local/<단계>.log (git 이 무시하는 폴더)
  * 결과 요약(기계용): reports/ci-local/summary.json — 커밋 해시 · 작업 폴더가 깨끗했는지 · 단계별 통과 여부 · 건수 · 시간.
  *   총괄 · 채점자는 이 파일의 commit 이 PR 머리와 같고 clean 이 true 이면 같은 검사를 다시 돌리지 않아도 된다.
  *
- * 포트(4321 은 쓰지 않는다): CI_LOCAL_PORT_BASE(기본 4460)부터 10개를 단계마다 나눠 쓴다. 가짜 Supabase 는 CI_LOCAL_FAKE_DB_PORT(기본 50000+기준).
- *   기준을 주지 않았는데 포트가 차 있으면(다른 작업공간의 시험) 20씩 올려 빈 묶음을 찾는다. 단계별 환경 변수(VERIFY_PORT 등)를 직접 주면 그 값을 쓴다.
- * 브라우저 시험은 한 번에 하나(--test-concurrency=1, 단계도 순서대로). 외부 패키지 없이 Node 표준 모듈만 쓴다.
- * 이 명령에 들지 않는 브라우저 시험: mask.e2e · mask-detect.e2e(빌드와 상관없는 사진 가리기 도구 — 따로 node 로 실행).
+ * 공통 제약(AGENTS.md 5절 "공통 제약" — 워커 지시문에 다시 적지 않아도 이 명령이 지킨다):
+ *   1. 포트 4321 금지: CI_LOCAL_PORT_BASE(기본 4460)부터 12개(PORT_KEYS)를 단계마다 나눠 쓴다. 가짜 Supabase 는 CI_LOCAL_FAKE_DB_PORT(기본 50000+기준).
+ *      기준을 주지 않았는데 포트가 차 있으면(다른 작업공간의 시험) 20씩 올려 빈 묶음을 찾는다. 단계별 환경 변수(VERIFY_PORT 등)를 직접 주면 그 값을 쓴다.
+ *   2. 브라우저 시험은 한 번에 하나: 단계를 순서대로 돌리고, node --test 는 --test-concurrency=1(workers=1).
+ *   3. 운영 DB 는 읽기만: 어느 단계에도 WEIZ_LIVE_INSERT 를 넘기지 않고, 브라우저 시험은 가짜 Supabase(127.0.0.1)만 본다. 운영 조회는 --with-live(읽기 전용)뿐.
+ * 브라우저 시험 단계(browser: true)는 흔들리면 한 번 더 돈다. 외부 패키지 없이 Node 표준 모듈만 쓴다.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
@@ -37,22 +43,37 @@ const argv = process.argv.slice(2);
 const has = (f) => argv.includes(f);
 const FAST = has('--fast');
 const E2E = has('--with-e2e');
+const ADMIN_E2E = has('--admin-e2e');
 const LIVE = has('--with-live');
 const VERBOSE = has('--verbose');
 const RETRY = !has('--no-retry');
-const simIdx = argv.indexOf('--simulate-fail');
-const SIMULATE = simIdx >= 0 ? argv[simIdx + 1] : null;
-const flakyIdx = argv.indexOf('--simulate-flaky');
-let SIMULATE_FLAKY = flakyIdx >= 0 ? argv[flakyIdx + 1] : null;
-const onlyIdx = argv.indexOf('--only');
-const ONLY = onlyIdx >= 0 && argv[onlyIdx + 1] ? argv[onlyIdx + 1].split(',').map((x) => x.trim()) : null;
-const FORBIDDEN_PORT = 4321;
-
-if (FAST && E2E) {
-  console.error('--fast 와 --with-e2e 는 함께 쓸 수 없습니다.');
+/** 값을 받는 옵션: 값이 없거나 다음 옵션(--…)이 오면 조용히 무시하지 않고 사용법을 찍고 끝낸다(PR #106 권고) */
+function optionValue(flag, example) {
+  const i = argv.indexOf(flag);
+  if (i < 0) return null;
+  const v = argv[i + 1];
+  if (!v || v.startsWith('--')) {
+    console.error(`${flag} 뒤에 단계 이름이 필요합니다. 예: npm run ci:local -- ${example}`);
+    process.exit(2);
+  }
+  return v;
+}
+const SIMULATE = optionValue('--simulate-fail', '--with-e2e --only build-fake,forms-e2e --simulate-fail forms-e2e');
+const SIMULATE_FLAKY_ARG = optionValue('--simulate-flaky', '--with-e2e --only build-fake,forms-e2e --simulate-flaky forms-e2e');
+let SIMULATE_FLAKY = SIMULATE_FLAKY_ARG;
+const ONLY_ARG = optionValue('--only', '--fast --only check-rules,unit');
+const ONLY = ONLY_ARG ? ONLY_ARG.split(',').map((x) => x.trim()).filter(Boolean) : null;
+if (ONLY && ONLY.length === 0) {
+  console.error('--only 뒤에 단계 이름이 필요합니다(쉼표로 여럿).');
   process.exit(2);
 }
-const MODE = FAST ? 'fast' : E2E ? 'with-e2e' : 'default';
+const FORBIDDEN_PORT = 4321;
+
+if (FAST && (E2E || ADMIN_E2E)) {
+  console.error('--fast 는 --with-e2e · --admin-e2e 와 함께 쓸 수 없습니다.');
+  process.exit(2);
+}
+const MODE = FAST ? 'fast' : E2E && ADMIN_E2E ? 'with-e2e+admin' : E2E ? 'with-e2e' : ADMIN_E2E ? 'admin-e2e' : 'default';
 
 const bin = {
   astro: path.join(ROOT, 'node_modules/astro/bin/astro.mjs'),
@@ -70,7 +91,8 @@ function portFree(port) {
   });
 }
 
-const PORT_KEYS = ['VERIFY_PORT', 'QUALITY_PORT', 'POSTS_PORT', 'FAKE_PORT', 'HUB_PORT', 'BOARD_PORT', 'ADMIN_MOCK_PORT', 'EDITOR_MOCK_PORT', 'FORMS_PORT', 'MODAL_PORT'];
+// 기준 + 0 ~ 11. 마지막 둘은 사진 가리기 시험(두 시험 파일이 모두 MASK_PORT 를 읽으므로 단계 env 로 MASK_PORT 에 넣어 준다)
+export const PORT_KEYS = ['VERIFY_PORT', 'QUALITY_PORT', 'POSTS_PORT', 'FAKE_PORT', 'HUB_PORT', 'BOARD_PORT', 'ADMIN_MOCK_PORT', 'EDITOR_MOCK_PORT', 'FORMS_PORT', 'MODAL_PORT', 'MASK_PORT', 'MASK_DETECT_PORT'];
 
 async function pickPorts() {
   const fixedBase = process.env.CI_LOCAL_PORT_BASE ? Number(process.env.CI_LOCAL_PORT_BASE) : null;
@@ -94,7 +116,8 @@ async function pickPorts() {
 
 // ── 단계 정의 ──
 /**
- * @typedef {{ name: string, label: string, cmd: string[], env?: Record<string, string>, needs?: string, preview?: boolean, always?: boolean }} Step
+ * browser: 브라우저 시험(흔들림 한 번 재시도 · --simulate-flaky 대상). needs 와 따로 둔다(사진 가리기 시험은 가짜 글 빌드가 필요 없다).
+ * @typedef {{ name: string, label: string, cmd: string[], env?: Record<string, string>, needs?: string, preview?: boolean, always?: boolean, browser?: boolean }} Step
  */
 async function planSteps(ports) {
   const { files: unitFiles } = await discoverUnitTests(ROOT);
@@ -102,6 +125,21 @@ async function planSteps(ports) {
   const fakeUrl = `http://127.0.0.1:${ports.FAKE_SUPABASE_PORT}`;
   /** @type {Step[]} */
   const steps = [];
+  const t = (...files) => node('--test', '--test-concurrency=1', ...files);
+  const mockEnv = { PUBLIC_SUPABASE_URL: fakeUrl };
+  const buildFake = { name: 'build-fake', label: '가짜 글 빌드', cmd: node('scripts/build-fake.mjs') };
+  const adminMock = { name: 'admin-mock', label: '관리자 화면 시험', cmd: node('src/lib/admin/__tests__/admin-mock.e2e.mjs'), env: mockEnv, needs: 'build-fake', browser: true };
+  const editor = { name: 'editor-e2e', label: '글쓰기 시험', cmd: node('src/lib/admin/__tests__/editor.e2e.mjs'), env: mockEnv, needs: 'build-fake', browser: true };
+  const mask = [
+    { name: 'mask-e2e', label: '사진 가리기 시험', cmd: node('src/lib/admin/__tests__/mask.e2e.mjs'), env: { MASK_PORT: String(ports.MASK_PORT) }, browser: true },
+    { name: 'mask-detect-e2e', label: '얼굴 자동 찾기 시험', cmd: node('src/lib/admin/__tests__/mask-detect.e2e.mjs'), env: { MASK_PORT: String(ports.MASK_DETECT_PORT) }, browser: true },
+  ];
+  const restore = { name: 'restore-build', label: '일반 빌드로 되돌림', cmd: node(bin.astro, 'build'), always: true };
+  if (ADMIN_E2E && !E2E) {
+    // 관리자 전용: 정적 검사 · 방문자 브라우저 시험 없이 관리자 시험 4단계만(admin-e2e-audit 설계)
+    steps.push(buildFake, adminMock, editor, ...mask, restore);
+    return steps;
+  }
   if (!FAST) steps.push({ name: 'build', label: '빌드', cmd: node(bin.astro, 'build') });
   steps.push(
     { name: 'check-types', label: '타입(astro check)', cmd: node(bin.astro, 'check') },
@@ -129,19 +167,19 @@ async function planSteps(ports) {
     );
   }
   if (E2E) {
-    const t = (...files) => node('--test', '--test-concurrency=1', ...files);
-    const mockEnv = { PUBLIC_SUPABASE_URL: fakeUrl };
+    const fake = { needs: 'build-fake', browser: true };
     steps.push(
-      { name: 'build-fake', label: '가짜 글 빌드', cmd: node('scripts/build-fake.mjs') },
-      { name: 'posts-e2e', label: '글 화면 시험', cmd: t('src/components/posts/tests/posts.e2e.mjs'), needs: 'build-fake' },
-      { name: 'modal-e2e', label: '카드 목록 · 바로 보기 창 시험', cmd: t('src/components/posts/tests/modal.e2e.mjs'), needs: 'build-fake' },
-      { name: 'center-fake', label: '센터 가짜 데이터 시험', cmd: t('src/components/center/tests/fake-data.test.mjs'), needs: 'build-fake' },
-      { name: 'hub-e2e', label: '합격 실적 · 설명회 시험', cmd: t('src/components/hub/tests/hub.e2e.mjs'), needs: 'build-fake' },
-      { name: 'results-board', label: '실적 숫자판 배치 시험', cmd: t('src/components/hub/tests/results-board.e2e.mjs'), needs: 'build-fake' },
-      { name: 'admin-mock', label: '관리자 화면 시험', cmd: node('src/lib/admin/__tests__/admin-mock.e2e.mjs'), env: mockEnv, needs: 'build-fake' },
-      { name: 'editor-e2e', label: '글쓰기 시험', cmd: node('src/lib/admin/__tests__/editor.e2e.mjs'), env: mockEnv, needs: 'build-fake' },
-      { name: 'forms-e2e', label: '예약 폼 시험', cmd: t('src/components/forms/tests/forms.e2e.ts'), env: { WEIZ_BASE: `http://127.0.0.1:${ports.FORMS_PORT}` }, needs: 'build-fake', preview: true },
-      { name: 'restore-build', label: '일반 빌드로 되돌림', cmd: node(bin.astro, 'build'), always: true },
+      buildFake,
+      { name: 'posts-e2e', label: '글 화면 시험', cmd: t('src/components/posts/tests/posts.e2e.mjs'), ...fake },
+      { name: 'modal-e2e', label: '카드 목록 · 바로 보기 창 시험', cmd: t('src/components/posts/tests/modal.e2e.mjs'), ...fake },
+      { name: 'center-fake', label: '센터 가짜 데이터 시험', cmd: t('src/components/center/tests/fake-data.test.mjs'), ...fake },
+      { name: 'hub-e2e', label: '합격 실적 · 설명회 시험', cmd: t('src/components/hub/tests/hub.e2e.mjs'), ...fake },
+      { name: 'results-board', label: '실적 숫자판 배치 시험', cmd: t('src/components/hub/tests/results-board.e2e.mjs'), ...fake },
+      adminMock,
+      editor,
+      { name: 'forms-e2e', label: '예약 폼 시험', cmd: t('src/components/forms/tests/forms.e2e.ts'), env: { WEIZ_BASE: `http://127.0.0.1:${ports.FORMS_PORT}` }, ...fake, preview: true },
+      ...(ADMIN_E2E ? mask : []),
+      restore,
     );
   }
   if (LIVE) {
@@ -187,11 +225,14 @@ async function waitUrl(url, ms = 30_000) {
 async function runStep(step, ports) {
   const logPath = path.join(LOG_DIR, `${step.name}.log`);
   const log = createWriteStream(logPath);
-  const env = { ...process.env, ASTRO_TELEMETRY_DISABLED: '1', FORCE_COLOR: '0', NO_COLOR: '1', ...ports, ...step.env };
+  const env = { ...process.env, ASTRO_TELEMETRY_DISABLED: '1', FORCE_COLOR: '0', NO_COLOR: '1' };
   for (const k of Object.keys(ports)) env[k] = String(ports[k]);
-  if (step.env && 'WEIZ_LIVE_INSERT' in step.env) delete env.WEIZ_LIVE_INSERT;
+  Object.assign(env, step.env); // 단계 env 가 포트 기본값보다 앞선다(mask-detect-e2e 의 MASK_PORT 등)
+  delete env.WEIZ_LIVE_INSERT; // 공통 제약 3: 어느 단계도 운영 DB 에 쓰지 않는다
   log.write(`$ ${step.cmd.map((a) => (a === process.execPath ? 'node' : path.isAbsolute(a) ? path.relative(ROOT, a).split(path.sep).join('/') : a)).join(' ')}\n\n`);
   let cmd = step.cmd;
+  // 일부러 실패시키는 시도면 미리보기 서버를 띄우지 않는다(PR #106 권고: --simulate-flaky 첫 시도도 포함)
+  const simulated = SIMULATE === step.name || SIMULATE_FLAKY === step.name;
   if (SIMULATE === step.name) {
     log.write('[--simulate-fail] 하네스 자가 점검을 위해 이 단계를 일부러 실패시킵니다.\n');
     cmd = [process.execPath, '-e', "console.error('✗ 의도한 실패(--simulate-fail)'); process.exit(1)"];
@@ -201,7 +242,7 @@ async function runStep(step, ports) {
     cmd = [process.execPath, '-e', "console.error('✗ 의도한 첫 시도 실패(--simulate-flaky)'); process.exit(1)"];
   }
   let preview = null;
-  if (step.preview && SIMULATE !== step.name) {
+  if (step.preview && !simulated) {
     preview = startPreview(ports.FORMS_PORT, log);
     if (!(await waitUrl(`http://127.0.0.1:${ports.FORMS_PORT}/`))) {
       preview.kill();
@@ -322,16 +363,17 @@ async function main() {
   }
   // --only: 고른 단계만(고르지 않은 앞 단계를 기다리지 않음). 가짜 글 빌드를 쓰는 단계가 있으면 되돌림(always)은 남긴다
   const steps = ONLY ? planned.filter((st) => ONLY.includes(st.name) || (st.always && planned.some((p) => ONLY.includes(p.name) && p.needs === 'build-fake'))) : planned;
-  if (SIMULATE_FLAKY && !steps.some((s) => s.name === SIMULATE_FLAKY && s.needs === 'build-fake')) {
-    console.error(`--simulate-flaky ${SIMULATE_FLAKY}: 브라우저 시험 단계만 고를 수 있습니다(--with-e2e).`);
+  if (SIMULATE_FLAKY && !steps.some((s) => s.name === SIMULATE_FLAKY && s.browser)) {
+    console.error(`--simulate-flaky ${SIMULATE_FLAKY}: 브라우저 시험 단계만 고를 수 있습니다(--with-e2e · --admin-e2e).`);
     process.exit(2);
   }
   if (SIMULATE && !steps.some((s) => s.name === SIMULATE)) {
     console.error(`--simulate-fail ${SIMULATE}: 이 방식에 없는 단계입니다(${steps.map((s) => s.name).join(', ')}).`);
     process.exit(2);
   }
+  const stepPorts = PORT_KEYS.map((k) => ports[k]);
   console.log(
-    `ci:local ${MODE}${LIVE ? ' + live' : ''}${ONLY ? ` (only ${ONLY.join(',')})` : ''} · ${commit.slice(0, 7)}${dirtyFiles.length ? ` (수정 ${dirtyFiles.length}개)` : ''} · 포트 ${ports.VERIFY_PORT}~${ports.MODAL_PORT}, 가짜 DB ${ports.FAKE_SUPABASE_PORT} · 로그 ${path.relative(ROOT, LOG_DIR).split(path.sep).join('/')}/`,
+    `ci:local ${MODE}${LIVE ? ' + live' : ''}${ONLY ? ` (only ${ONLY.join(',')})` : ''} · ${commit.slice(0, 7)}${dirtyFiles.length ? ` (수정 ${dirtyFiles.length}개)` : ''} · 포트 ${Math.min(...stepPorts)}~${Math.max(...stepPorts)}, 가짜 DB ${ports.FAKE_SUPABASE_PORT} · 로그 ${path.relative(ROOT, LOG_DIR).split(path.sep).join('/')}/`,
   );
 
   /** @type {{ name: string, label: string, status: 'pass' | 'fail' | 'skip', count: string, seconds: number, log: string | null, note?: string }[]} */
@@ -349,9 +391,9 @@ async function main() {
     let code = await runStep(step, ports);
     /** @type {{ log: string, count: string, first: string } | null} */
     let retried = null;
-    // 브라우저 시험(가짜 글 빌드를 쓰는 단계)은 기계가 바쁠 때 첫 페이지 열기가 30초를 넘는 등 흔들릴 수 있어 한 번 더 돌린다.
+    // 브라우저 시험(browser: true)은 기계가 바쁠 때 첫 페이지 열기가 30초를 넘는 등 흔들릴 수 있어 한 번 더 돌린다.
     // 다시 돌려 통과해도 숨기지 않는다: 표에 '통과(재시도)', summary.json 에 flaky · 첫 시도 로그(<단계>.try1.log)를 남긴다.
-    if (code !== 0 && RETRY && step.needs === 'build-fake' && SIMULATE !== step.name && !interrupted) {
+    if (code !== 0 && RETRY && step.browser && SIMULATE !== step.name && !interrupted) {
       const first = path.join(LOG_DIR, `${step.name}.try1.log`);
       await rename(path.join(LOG_DIR, `${step.name}.log`), first);
       const firstText = await readFile(first, 'utf8').catch(() => '');
@@ -400,7 +442,7 @@ async function main() {
     mode: MODE,
     live: LIVE,
     simulateFail: SIMULATE,
-    simulateFlaky: flakyIdx >= 0 ? argv[flakyIdx + 1] : null,
+    simulateFlaky: SIMULATE_FLAKY_ARG,
     only: ONLY,
     retry: RETRY,
     ok,
