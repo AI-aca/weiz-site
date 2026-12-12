@@ -131,6 +131,9 @@ export const MF_FAIL: Readonly<Record<string, string>> = {
   error: '자료를 읽지 못했습니다. 다시 누르거나 [직접 쓰기]로 넣어 주세요.',
 };
 
+/** 파일 읽기가 닫혀 있을 때(ai-extract handler.ts files_closed 와 같은 문구) */
+export const MF_FILES_CLOSED = 'PDF · 사진 읽기는 아직 열지 않았습니다. 메모로 붙여 넣거나 칸에 직접 넣어 주세요.';
+
 /** 빈칸 이유(ai-extract verify.ts PROBLEM_TEXT 와 같은 뜻) */
 export const MF_PROBLEM: Readonly<Record<string, string>> = {
   no_quote: '자료의 어느 글자에서 읽었는지가 없어 비워 두었습니다.',
@@ -356,6 +359,8 @@ export function readExtractResponse(body: unknown, status: number | null = 200):
     return { kind: 'confirm', words };
   }
   const reason = typeof o.reason === 'string' && o.reason in MF_FAIL ? o.reason : 'error';
+  // 파일 읽기가 닫힘: 일반 off 문구로 덮지 않고 메모 · 직접 넣기 안내
+  if (o.code === 'files_closed') return failed('off', str(o.message) || MF_FILES_CLOSED);
   // 요청 값 오류는 서버 문구(정해진 문구만 온다)를 그대로
   return failed(reason, reason === 'input' ? str(o.message) : undefined);
 }

@@ -8,6 +8,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  MF_FAIL,
+  MF_FILES_CLOSED,
   MF_TEXT,
   classRows,
   clearField,
@@ -136,6 +138,17 @@ test('응답 읽기: 성공 · 불합격(문장만 걸림) · 확인 필요 · �
   const input = readExtractResponse({ ok: false, reason: 'input', code: 'memo_too_long', message: '메모는 1,000자까지입니다.' });
   assert.equal(input.kind === 'failed' && input.message, '메모는 1,000자까지입니다.', '요청 값 오류는 서버 문구 그대로');
   assert.equal(readExtractResponse({ ok: false, reason: 'off', code: 'files_closed' }).kind, 'failed');
+  const closed = readExtractResponse({
+    ok: false,
+    reason: 'off',
+    code: 'files_closed',
+    message: 'PDF · 사진 읽기는 아직 열지 않았습니다. 메모로 붙여 넣거나 칸에 직접 넣어 주세요.',
+  });
+  assert.equal(closed.kind === 'failed' && closed.message, 'PDF · 사진 읽기는 아직 열지 않았습니다. 메모로 붙여 넣거나 칸에 직접 넣어 주세요.', 'files_closed 는 서버 안내 그대로');
+  const closedBare = readExtractResponse({ ok: false, reason: 'off', code: 'files_closed' });
+  assert.equal(closedBare.kind === 'failed' && closedBare.message, MF_FILES_CLOSED, 'files_closed 문구가 없어도 전용 안내');
+  const off = readExtractResponse({ ok: false, reason: 'off', code: 'mode_off', message: 'x' });
+  assert.equal(off.kind === 'failed' && off.message, MF_FAIL.off, '다른 off 는 일반 문구');
   const auth = readExtractResponse(null, 401);
   assert.equal(auth.kind === 'failed' && auth.reason, 'auth');
   const notDeployed = readExtractResponse({ code: 'NOT_FOUND' }, 404);
@@ -280,6 +293,17 @@ test('원문 자리 찾기: 빈칸 · 줄바꿈 덩어리는 아무 빈칸, 정�
   const { spans, found } = quoteSpans(text, [{ quote: '중1  심화수학' }, { quote: '심화수학' }, { quote: '5시~7시' }, { quote: '없음' }]);
   assert.equal(spans.length, 2);
   assert.deepEqual(found, [0, 0, 1, -1]);
+  // NFD(자모 나뉜) 원문: 자리는 NFC 기준이라, 화면은 NFC 로 맞춘 글자를 잘라야 같은 글자가 나온다(source-view.ts sourceView)
+  const nfd = '[가짜] 화목 5시 개강'.normalize('NFD');
+  const at = findQuote(nfd, '개강')!;
+  assert.notEqual(nfd.slice(at.start, at.end), '개강'.normalize('NFD'), 'NFD 그대로 자르면 어긋남');
+  assert.equal(nfd.normalize('NFC').slice(at.start, at.end), '개강');
+  const nfc = nfd.normalize('NFC');
+  const sp = quoteSpans(nfc, [{ quote: '화목' }, { quote: '개강' }]).spans;
+  assert.deepEqual(
+    sp.map((s) => nfc.slice(s.start, s.end)),
+    ['화목', '개강'],
+  );
 });
 
 test('자료 기록 읽기: 모양이 맞을 때만, 잃은 기록은 lost, 자료 글자 없는 조각은 뺀다', () => {
