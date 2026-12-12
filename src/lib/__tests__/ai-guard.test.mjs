@@ -648,6 +648,74 @@ test('성능 고침 같은 결과: 호칭 없는 "…이가 · …에게" 꼴 �
   assert.ok(named > 5000, String(named));
 });
 
+/** 예전 sentenceFinder(빠른 길 넣기 전) 그대로 */
+function oldSentenceFinder(text) {
+  const ends = [];
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '\n' || ((c === '.' || c === '?' || c === '!' || c === '。') && /\s/.test(text[i + 1] ?? ' '))) ends.push(i);
+  }
+  const lower = (x) => {
+    let lo = 0;
+    let hi = ends.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (ends[mid] < x) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  return (index, length) => {
+    const k = lower(index) - 1;
+    const start = k >= 0 ? ends[k] + 1 : 0;
+    const j = lower(index + Math.max(1, length));
+    let end = j < ends.length ? ends[j] : text.length;
+    if (end < text.length && text[end] !== '\n') end += 1;
+    if (end - start <= 400) {
+      const s = text.slice(start, end).replace(/\s+/g, ' ').trim();
+      if (s.length <= 80) return s;
+      const at = Math.max(0, index - start - 30);
+      return `${at > 0 ? '…' : ''}${s.slice(at, at + 80)}…`;
+    }
+    const a = Math.max(start, index - 30);
+    const s = text.slice(a, Math.min(end, a + 100)).replace(/\s+/g, ' ');
+    return `${a > start ? '…' : ''}${(a === start ? s.trimStart() : s).slice(0, 80)}…`;
+  };
+}
+
+test('성능 고침 같은 결과: 걸린 문장 찾개(sentenceFinder) 빠른 길 = 예전 replace(/\\s+/g) — 아주 긴 문장 · 겹친 빈칸 · 여러 공백 글자 · 글 앞 빈칸', () => {
+  // \s 글자 판정은 0~0xFFFF 전부가 정규식과 같다
+  for (let c = 0; c < 0x10000; c++) assert.equal(NAME_LISTS.isSpaceCode(c), /\s/.test(String.fromCharCode(c)), c.toString(16));
+  const rand = seeded(5150);
+  const pick = (xs) => xs[Math.floor(rand() * xs.length)];
+  const bits = ['김가짜', '학생', '가', ' ', ' ', ' ', '  ', '\t', '　', ' ', '\n', '. ', '.', '!', '?', '○', '🎉', '﻿', ' ', 'A', '1'];
+  const texts = [
+    '김가짜 학생 '.repeat(200),
+    ` ${'김○가 '.repeat(200)}`,
+    `  ${'가'.repeat(600)}`,
+    `${'가 '.repeat(300)}　${'나 '.repeat(300)}`,
+  ];
+  for (let k = 0; k < 300; k++) {
+    let t = '';
+    const parts = 50 + Math.floor(rand() * 400);
+    for (let i = 0; i < parts; i++) t += rand() < 0.97 ? pick(bits.slice(0, 6)) : pick(bits);
+    texts.push(t);
+  }
+  let calls = 0;
+  for (const t of texts) {
+    const now = NAME_LISTS.sentenceFinder(t);
+    const old = oldSentenceFinder(t);
+    for (let i = 0; i < 60; i++) {
+      const index = Math.floor(rand() * (t.length + 1));
+      const length = Math.floor(rand() * 6);
+      assert.equal(now(index, length), old(index, length), `${JSON.stringify(t.slice(Math.max(0, index - 40), index + 40))} · ${index} · ${length}`);
+      calls += 1;
+    }
+    for (const index of [0, 1, 2, t.length - 1, t.length]) assert.equal(now(index, 1), old(index, 1), `${index}`);
+  }
+  assert.ok(calls > 18000, String(calls));
+});
+
 test('aiTextCheck · 성능: 마침표 없는 10만 자 · 걸림 수천~수만 건도 0.2초 안(2차 채점 새 문제 6 — 문장 찾기 선형)', () => {
   for (const unit of ['김가짜 학생 ', '김○가 ', '원장님김가짜 ', '학생 사고력을 ']) {
     const body = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
