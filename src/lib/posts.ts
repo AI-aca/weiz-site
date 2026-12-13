@@ -24,8 +24,10 @@ export const POST_TYPE_LABEL: Record<PostType, string> = {
 /**
  * 센터 이야기 분류(관리자가 고름). 틀 글(수업 살펴보기 · 우수 학습노트)은 틀의 분류 이름(post-template.ts categoryLabel)이 자동으로 들어간다.
  * '수업 모습'은 '수업 살펴보기'로 합쳤다(글 자동화 8단계 계획서 Nb3Vx8Qm2Tc6Lr9 1-C, 2026-12-09 — 그때 운영 DB 글 0건이라 옮길 값 없음).
+ * 원장님 결정(2026-12-14): '학습노트' → '학습노트 및 우수일기', '센터 이모저모' 추가, '행사'는 공지사항 종류로 옮겨 센터 이야기 분류에서 뺐다
+ * (그때 운영 DB 의 '행사' · '학습노트' 분류 글 0건이라 옮길 값 없음). '내신분석' · '내신 우수자'는 W-HUB 수신(whub-ingest)이 쓰는 이름이라 그대로 둔다.
  */
-export const STORY_CATEGORIES: readonly string[] = ['내신분석', '내신 우수자', '수업 살펴보기', '학습노트', '행사'];
+export const STORY_CATEGORIES: readonly string[] = ['내신분석', '내신 우수자', '수업 살펴보기', '학습노트 및 우수일기', '센터 이모저모'];
 
 /** 입시정보 분류 — 기본값. 원장님 확정 전(docs/14). */
 export const ADMISSION_CATEGORIES: readonly string[] = ['영재학교', '과학고', '영재교육원', '일반'];
@@ -124,38 +126,59 @@ export const POST_LIST_COLUMNS = 'id,type,center_id,category,title,summary,cover
  */
 export const TEMPLATE_CARD_LABEL: Readonly<Record<TemplateCode, string | null>> = {
   newsletter: '소식지',
-  class_open: '학급 안내',
-  event_notice: '설명회·행사',
-  general_notice: '공지',
+  class_open: '개강반',
+  event_notice: '설명회·간담회·행사',
+  general_notice: '일반 공지',
   result_news: null,
   admission_story: '입시정보',
   class_look: '수업 살펴보기',
-  study_note: '학습노트',
+  study_note: '학습노트 및 우수일기',
   admission_info: '입시정보',
 };
 
-/** 카드 종류 표시: 분류, 없으면 틀의 분류 이름(글 화면 post-template.ts categoryLabel 과 같은 규칙). */
-export function cardLabel(post: Pick<PostSummary, 'category' | 'template'>): string | null {
-  return post.category ?? (post.template ? TEMPLATE_CARD_LABEL[post.template] : null);
-}
-
 /**
- * 공지사항 종류 고르기(계획서 Ux8Kd3Rp6Tn2Wq5 묶음 1): 틀로 나눈다. 주소 ?kind=열쇠. 틀 없는 글 · 그 밖의 틀은 "일반 공지".
- * 칩은 목록에 실제로 있는 종류만 보인다(PostList.astro).
+ * 공지사항 종류(원장님 결정 2026-12-14 — 순서 · 이름 그대로): 소식지 / 설명회 / 간담회 / 개강반 / 행사 / 일반 공지. 주소 ?kind=열쇠.
+ * - 틀로 나누고, 설명회·간담회·행사 안내 틀(event_notice) 글은 짝 일정의 종류(events.kind briefing · meeting · other)로 나눈다.
+ *   짝 일정을 알 수 없는 글(event_id 없음 · 비공개 · 못 읽음)은 "행사".
+ * - 틀 없는 글 · 그 밖의 틀(일반 공지 틀 포함)은 "일반 공지".
+ * - 칩은 목록에 실제로 있는 종류만 보인다(PostList.astro). 예전 열쇠(?kind=event · newsletter · class · general)는 그대로 쓰이고
+ *   (event 는 지금 "행사"), 칩에 없는 열쇠는 전체 목록으로 본다.
  */
-export const NOTICE_KINDS: readonly { key: string; label: string; template: TemplateCode | null }[] = [
-  { key: 'event', label: '설명회·행사', template: 'event_notice' },
+export type NoticeKindKey = 'newsletter' | 'briefing' | 'meeting' | 'class' | 'event' | 'general';
+/** 짝 일정 종류(post-event.ts EventKind 와 같은 값 — 이 파일이 post-event.ts 를 끌어오지 않게 글자로 받는다) */
+type EventKindValue = 'briefing' | 'meeting' | 'other';
+
+export const NOTICE_KINDS: readonly { key: NoticeKindKey; label: string; template: TemplateCode | null; eventKinds?: readonly EventKindValue[] }[] = [
   { key: 'newsletter', label: '소식지', template: 'newsletter' },
-  { key: 'class', label: '학급 안내', template: 'class_open' },
+  { key: 'briefing', label: '설명회', template: 'event_notice', eventKinds: ['briefing'] },
+  { key: 'meeting', label: '간담회', template: 'event_notice', eventKinds: ['meeting'] },
+  { key: 'class', label: '개강반', template: 'class_open' },
+  { key: 'event', label: '행사', template: 'event_notice', eventKinds: ['other'] },
   { key: 'general', label: '일반 공지', template: null },
 ];
 
 /** 따로 칩이 있는 틀(일반 공지 = 이 틀이 아닌 글) */
-export const NOTICE_KIND_TEMPLATES: readonly TemplateCode[] = NOTICE_KINDS.flatMap((k) => (k.template ? [k.template] : []));
+export const NOTICE_KIND_TEMPLATES: readonly TemplateCode[] = [...new Set(NOTICE_KINDS.flatMap((k) => (k.template ? [k.template] : [])))];
 
-/** 공지 글의 종류 열쇠(event · newsletter · class · general) */
-export function noticeKind(post: Pick<PostSummary, 'template'>): string {
+/**
+ * 공지 글의 종류 열쇠. eventKind: 설명회·간담회·행사 안내 글의 짝 일정 종류(모르면 null → "행사").
+ */
+export function noticeKind(post: Pick<PostSummary, 'template'>, eventKind?: string | null): NoticeKindKey {
+  if (post.template === 'event_notice') return eventKind === 'briefing' ? 'briefing' : eventKind === 'meeting' ? 'meeting' : 'event';
   return NOTICE_KINDS.find((k) => k.template !== null && k.template === post.template)?.key ?? 'general';
+}
+
+export function noticeKindLabel(key: NoticeKindKey): string {
+  return NOTICE_KINDS.find((k) => k.key === key)?.label ?? '일반 공지';
+}
+
+/**
+ * 카드 · 글 화면의 종류 표시. 공지사항은 공지 종류(설명회 · 간담회 · 개강반 …, eventKind 는 짝 일정 종류),
+ * 그 밖은 분류, 없으면 틀의 분류 이름(post-template.ts categoryLabel 과 같은 값).
+ */
+export function cardLabel(post: Pick<PostSummary, 'category' | 'template'> & { type?: PostType }, eventKind?: string | null): string | null {
+  if (post.type === 'notice') return noticeKindLabel(noticeKind(post, eventKind));
+  return post.category ?? (post.template ? TEMPLATE_CARD_LABEL[post.template] : null);
 }
 
 export const POST_COLUMNS =

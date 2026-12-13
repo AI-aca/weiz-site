@@ -2,7 +2,7 @@
  * 가짜 Supabase REST(PostgREST 흉내) — 시험 전용. 실제 DB 에 닿지 않는다.
  *
  * - respond(url, data, accept): 조회 요청 하나에 대한 응답 행. 빌드(서버)와 브라우저 가로채기(Playwright route)가 함께 쓴다.
- *   흉내 내는 것: eq · neq · is · lt · lte · gt · gte · in · or=(…) 필터, order, offset·limit, 한 행(object) 응답.
+ *   흉내 내는 것: eq · neq · is · lt · lte · gt · gte · in · not.(연산) · or=(…) 필터(괄호 안 쉼표 포함), order, offset·limit, 한 행(object) 응답.
  * - startFakeSupabase({ port, data }): 위 응답을 돌려주는 HTTP 서버. 빌드 때 PUBLIC_SUPABASE_URL 을 이 주소로 두면
  *   빌드가 가짜 글로 정적 글 페이지를 만든다(npm run build:fake, 글 페이지 Lighthouse·화면 시험용).
  *   서버는 쓰기(POST·PATCH·DELETE)를 받지 않는다. 단 합격 실적 표(9단계)는 방문자(anon) 규칙대로 거절한다(아래).
@@ -21,8 +21,12 @@ function parseValue(raw) {
   return raw;
 }
 
-/** "eq.songdo" → (row, column) => boolean */
+/** "eq.songdo" → (row, column) => boolean. "not.in.(a,b)" 은 뒤 조건의 반대(PostgREST 처럼 값이 null 이면 거짓). */
 function condition(column, expr) {
+  if (expr.startsWith('not.')) {
+    const inner = condition(column, expr.slice(4));
+    return (row) => row[column] !== null && row[column] !== undefined && !inner(row);
+  }
   const dot = expr.indexOf('.');
   const op = expr.slice(0, dot);
   const raw = expr.slice(dot + 1);
@@ -53,9 +57,26 @@ function condition(column, expr) {
   };
 }
 
+/** 괄호 밖 쉼표로만 나눈다(event_id.not.in.(a,b) 안의 쉼표는 그대로) */
+function splitTop(s) {
+  const out = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of s) {
+    if (ch === '(') depth += 1;
+    if (ch === ')') depth -= 1;
+    if (ch === ',' && depth === 0) {
+      out.push(cur);
+      cur = '';
+    } else cur += ch;
+  }
+  out.push(cur);
+  return out;
+}
+
 /** or=(center_id.eq.songdo,center_id.is.null) */
 function orCondition(expr) {
-  const parts = expr.replace(/^\(|\)$/g, '').split(',');
+  const parts = splitTop(expr.replace(/^\(|\)$/g, ''));
   const tests = parts.map((p) => {
     const dot = p.indexOf('.');
     return condition(p.slice(0, dot), p.slice(dot + 1));

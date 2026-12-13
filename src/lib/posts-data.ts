@@ -70,22 +70,50 @@ function scoped(query: Query, scope: Scope): Query {
   return q;
 }
 
+/** 범위 안 공개 일정의 종류(id → kind). 설명회 · 간담회 · 행사 칩 거르기에 쓴다. 센터 목록은 그 센터 + 통합 일정. */
+async function eventKindsInScope(scope: Scope): Promise<Loaded<Map<string, string>>> {
+  const loaded = await run<unknown[]>((sb) => {
+    let q = sb.from('events').select('id,kind').eq('is_visible', true);
+    if (scope.centerId !== null) q = q.or(`center_id.eq.${scope.centerId},center_id.is.null`);
+    return q.limit(1000);
+  });
+  if (!loaded.ok) return loaded;
+  const map = new Map<string, string>();
+  for (const r of loaded.data as Record<string, unknown>[]) if (typeof r.id === 'string' && typeof r.kind === 'string') map.set(r.id, r.kind);
+  return { ok: true, data: map };
+}
+
 /** 목록 한 쪽(page 0 부터). 다음 쪽이 있는지 알기 위해 한 개 더 받는다. */
 export async function fetchPostPage(
   scope: Scope,
   page: number,
   size: number,
   category?: string | null,
-  /** 공지사항 종류(posts.ts NOTICE_KINDS 열쇠). 일반 공지 = 따로 칩이 있는 틀이 아닌 글(틀 없음 포함) */
+  /**
+   * 공지사항 종류(posts.ts NOTICE_KINDS 열쇠). 일반 공지 = 따로 칩이 있는 틀이 아닌 글(틀 없음 포함).
+   * 설명회 · 간담회 = 안내 글 가운데 짝 일정이 그 종류인 글, 행사 = 안내 글 가운데 짝 일정이 설명회 · 간담회가 아닌 글(모르는 일정 포함)
+   * — 공개 일정의 종류를 먼저 읽고 그 id 로 거른다(posts.ts noticeKind 와 같은 규칙).
+   */
   kind?: string | null,
 ): Promise<Loaded<{ rows: PostSummary[]; more: boolean }>> {
   const from = page * size;
   const kindDef = kind ? NOTICE_KINDS.find((k) => k.key === kind) : undefined;
+  let eventIds: { only: string[] } | { except: string[] } | null = null;
+  if (kindDef?.eventKinds) {
+    const kinds = await eventKindsInScope(scope);
+    if (!kinds.ok) return kinds;
+    const all = [...kinds.data];
+    if (kindDef.eventKinds.includes('other')) eventIds = { except: all.filter(([, k]) => k === 'briefing' || k === 'meeting').map(([id]) => id) };
+    else eventIds = { only: all.filter(([, k]) => (kindDef.eventKinds as readonly string[]).includes(k)).map(([id]) => id) };
+    if ('only' in eventIds && eventIds.only.length === 0) return { ok: true, data: { rows: [], more: false } };
+  }
   const loaded = await run<unknown[]>((sb) => {
     let q = scoped(sb.from('posts').select(LIST), scope);
     if (category) q = q.eq('category', category);
     if (kindDef?.template) q = q.eq('template', kindDef.template);
     else if (kindDef) q = q.or(['template.is.null', ...TEMPLATE_CODES.filter((t) => !NOTICE_KIND_TEMPLATES.includes(t)).map((t) => `template.eq.${t}`)].join(','));
+    if (eventIds && 'only' in eventIds) q = q.in('event_id', eventIds.only);
+    else if (eventIds && eventIds.except.length) q = q.or(`event_id.is.null,event_id.not.in.(${eventIds.except.join(',')})`);
     return q
       .order('pinned', { ascending: false })
       .order('published_at', { ascending: false })

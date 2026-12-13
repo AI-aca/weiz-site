@@ -227,7 +227,7 @@ test('틀 고르기 묶음: 자주 쓰는 4개가 맨 위, 모든 틀이 한 번
 
 test('틀이 정하는 분류(A2): 센터 이야기 두 틀만 자동, 공지 틀 · 틀 없음은 null(예전과 같은 결과)', () => {
   assert.equal(templateCategory('class_look'), '수업 살펴보기');
-  assert.equal(templateCategory('study_note'), '학습노트');
+  assert.equal(templateCategory('study_note'), '학습노트 및 우수일기');
   for (const c of ['class_open', 'event_notice', 'newsletter', 'general_notice', 'result_news', 'admission_story'] as const) assert.equal(templateCategory(c), null, c);
   assert.equal(templateCategory(null), null);
 });
