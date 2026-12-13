@@ -1193,7 +1193,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   let facts: StoryFields | null = null;
   let photos: Photos | null = null;
   /** AI 대표 이미지(W-J, 원장님만 — 사진 칸 안) */
-  let aiCover: { busy: () => boolean } | null = null;
+  let aiCover: { busy: () => boolean; redraw: () => void } | null = null;
   const photoBusy = () => Boolean(photos?.busy() || aiCover?.busy());
 
   function statusLine(): HTMLElement {
@@ -1729,11 +1729,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       cover: () => state.cover,
       setCover: (url) => {
         state.cover = url;
+        // 사진을 대표로 바꾸면 AI 대표 표시([지금 대표 이미지(AI)])도 바로 내린다
+        aiCover?.redraw();
         changed();
       },
       onFresh: (url) => fresh.add(url),
       onChange: (before, after) => {
         state.images = photos?.images() ?? state.images;
+        aiCover?.redraw();
         const next = remapImageRefs(bodyArea.value, before, after);
         if (next !== bodyArea.value) bodyArea.value = state.body = next;
         changed();
@@ -1763,6 +1766,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           changed();
         },
         onFresh: (url) => fresh.add(url),
+        // 사진 목록에 없는 대표 = AI 대표: 임시저장 · 걸음 이동 · 다시 열기에도 [지금 대표 이미지(AI)]를 그대로 보여 준다
+        isPhotoCover: (url) => state.images.some((i) => i.url === url),
       });
       aiCover = panel;
       photos.el.append(panel.el);

@@ -1805,6 +1805,13 @@ const { title, active, bare = false } = Astro.props;
     display: none;
   }
 
+  /* 넓은 화면에서 [AI 대표 이미지 만들기]가 칸 전체 폭으로 늘어나지 않게(.adm-ai__make > .adm-btn 과 같은 정렬). 360px 은 전체 폭 그대로 */
+  @media (min-width: 1024px) {
+    .adm-aicover > [data-ai-image='make'] {
+      justify-self: start;
+    }
+  }
+
   .adm-photos__progress {
     margin-top: 8px;
   }

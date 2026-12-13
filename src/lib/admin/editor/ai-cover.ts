@@ -30,6 +30,11 @@ export interface AiCoverOptions {
   setCover: (url: string | null) => void;
   /** 새로 올린 파일 주소(글을 저장하지 않고 버리면 지운다) */
   onFresh: (url: string) => void;
+  /**
+   * 대표 주소가 사진 목록의 사진인가. 주면 "사진 목록에 없는 대표 = AI 대표"로 보고 임시저장 · 걸음 이동 · 다시 열기에도
+   * [지금 대표 이미지(AI)]를 그대로 보여 준다. 없으면 이 조각이 이번에 정한 주소만 AI 대표로 본다.
+   */
+  isPhotoCover?: (url: string) => boolean;
 }
 
 export const AI_COVER_TEXT = {
@@ -50,7 +55,7 @@ export const AI_COVER_TEXT = {
   previewAlt: 'AI 가 만든 대표 이미지 미리보기',
 } as const;
 
-export function aiCoverPanel(o: AiCoverOptions): { el: HTMLElement; busy: () => boolean } {
+export function aiCoverPanel(o: AiCoverOptions): { el: HTMLElement; busy: () => boolean; redraw: () => void } {
   let used = 0;
   let left: number | null = o.request().post_id === null ? MAX_IMAGE_TRIES : null;
   let busy = false;
@@ -92,9 +97,12 @@ export function aiCoverPanel(o: AiCoverOptions): { el: HTMLElement; busy: () => 
     img.removeAttribute('src');
   };
 
+  /** 지금 대표가 AI 대표인가(사진 목록에 없는 대표 — isPhotoCover 가 없으면 이 조각이 정한 주소만) */
+  const aiIsCover = (cover: string | null): cover is string => Boolean(cover && (o.isPhotoCover ? !o.isPhotoCover(cover) : cover === mine));
+
   function draw(): void {
     const cover = o.cover();
-    const showCurrent = Boolean(cover && cover === mine);
+    const showCurrent = aiIsCover(cover);
     current.hidden = !showCurrent;
     if (showCurrent && cover) currentImg.src = cover;
     const none = left !== null && left <= 0;
@@ -191,11 +199,11 @@ export function aiCoverPanel(o: AiCoverOptions): { el: HTMLElement; busy: () => 
     makeBtn.focus({ preventScroll: true });
   });
   unsetBtn.addEventListener('click', () => {
-    if (o.cover() === mine) o.setCover(null);
+    if (aiIsCover(o.cover())) o.setCover(null);
     mine = null;
     draw();
   });
 
   draw();
-  return { el, busy: () => busy };
+  return { el, busy: () => busy, redraw: draw };
 }

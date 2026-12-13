@@ -3,7 +3,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { eulReul, euroRo } from '../josa.ts';
+import { eulReul, euroRo, iGa } from '../josa.ts';
 
 test('을/를: 하위 목록 이름', () => {
   assert.equal(eulReul('설명회·공지'), '를');
@@ -26,7 +26,18 @@ test('으로/로: 전화번호·자리표시', () => {
   assert.equal(euroRo('본점'), '으로');
 });
 
+test('이/가: AI 대표 이미지 불합격 까닭', () => {
+  assert.equal(iGa('글자'), '가');
+  assert.equal(iGa('사람'), '이');
+  assert.equal(iGa('로고'), '가');
+  assert.equal(iGa('네이비가 아닌 바탕'), '이');
+  assert.equal(iGa('맞지 않는 크기 · 비율'), '이');
+  assert.equal(iGa('글자 · 사람'), '이');
+  assert.equal(iGa('사람 · 글자'), '가');
+});
+
 test('판단할 수 없는 글자는 두 조사를 함께', () => {
+  assert.equal(iGa('WEIZ'), '이(가)');
   assert.equal(eulReul('WEIZ'), '을(를)');
   assert.equal(euroRo(''), '(으)로');
 });
