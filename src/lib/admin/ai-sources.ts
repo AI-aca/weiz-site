@@ -179,6 +179,11 @@ function sentenceLeft(whole: string, sentence: string): boolean {
 const FIELDS = ['title', 'summary', 'body'] as const;
 type Field = (typeof FIELDS)[number];
 const isField = (f: string): f is Field => (FIELDS as readonly string[]).includes(f);
+/**
+ * 걸림 칸 → 비교할 초안 칸. 입시정보 소제목(heading — PR #111 sections)은 본문에 "## 소제목" 으로 들어가므로 본문과 맞댄다
+ * (PR #124 채점 막음 1: heading 걸림을 빼면 소제목을 고치지 않아도 공개가 통과했다). 모르는 칸은 null(세지 않음 — 지금과 같음).
+ */
+const draftField = (f: string): Field | null => (isField(f) ? f : f === 'heading' ? 'body' : null);
 
 /** 걸렸던 문장 가운데 지금 글에 초안 그대로 남은 것(위 머리말의 비교) */
 export function leftoverHits(used: AiUsed | null, now: { title: string; summary: string; body: string }): SavedHit[] {
@@ -188,11 +193,12 @@ export function leftoverHits(used: AiUsed | null, now: { title: string; summary:
   // 걸린 문장은 세 칸을 이은 글 전체에서 찾는다(다른 칸으로 옮겨도 남음). 칸 사이는 비교 글자열에 없는 줄바꿈으로 이어 경계를 넘는 우연한 일치는 그대로 둔다.
   const whole = squash(`${now.title}\n${now.summary}\n${now.body}`);
   return blocking.filter((hit) => {
-    if (!isField(hit.field)) return false;
+    const field = draftField(hit.field);
+    if (!field) return false;
     const key = squash(hit.sentence);
     if (!key) {
       // 칸 전체 걸림(길이 등): 그 칸 글이 초안 칸 글과 같으면 — 어느 칸에 있든 — 남음
-      const draft = squash(used[hit.field]);
+      const draft = squash(used[field]);
       return draft !== '' && FIELDS.some((f) => squash(now[f] ?? '') === draft);
     }
     return sentenceLeft(whole, hit.sentence);

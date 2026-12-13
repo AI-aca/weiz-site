@@ -1143,7 +1143,18 @@ const { title, active, bare = false } = Astro.props;
     min-width: 0;
     padding: 12px;
     border: 1px solid var(--c-line);
-    border-radius: 8px;
+    border-radius: var(--radius);
+  }
+
+  /* 일정 줄의 날짜 · 끝 날, 시간 · 덧붙임: 360px 에서는 한 줄에 하나(달력 · 시간 값이 잘리지 않게 — PR #124 채점 막음 2), 768px 부터 둘 */
+  .adm-adm-sched .adm-fact-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  @media (min-width: 768px) {
+    .adm-adm-sched .adm-fact-pair {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
   }
 
   .adm-adm-sched__t {

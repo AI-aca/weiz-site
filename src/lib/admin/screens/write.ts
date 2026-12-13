@@ -1204,7 +1204,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       'p',
       { class: 'adm-status-line', 'data-status-line': '' },
       t ? h('span', { class: 'adm-badge' }, t.label) : null,
-      h('span', {}, [POST_TYPE_LABEL[typeOf()], t?.categoryLabel, isNl() ? 'AI 를 쓰지 않음' : ''].filter(Boolean).join(' · ')),
+      // 영역 이름과 틀 분류 이름이 같으면 한 번만(입시정보 틀: "입시정보 · 입시정보" 가 되지 않게 — PR #124 채점 권고 2)
+      h('span', {}, [...new Set([POST_TYPE_LABEL[typeOf()], t?.categoryLabel, isNl() ? 'AI 를 쓰지 않음' : ''].filter(Boolean))].join(' · ')),
       row ? returnedBadge(row) : null,
       h('span', {}, saved),
     );

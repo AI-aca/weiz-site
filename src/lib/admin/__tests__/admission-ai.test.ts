@@ -20,10 +20,11 @@ import {
   checkContext,
   draftOf,
   noAnswers,
+  ownerHint,
   readResponse,
   setAnswer,
 } from '../ai-write.ts';
-import { inputLines, readAiOutput, sourcesRow, type AiUsed } from '../ai-sources.ts';
+import { inputLines, leftoverHits, readAiOutput, sourcesRow, type AiUsed } from '../ai-sources.ts';
 import { admissionClean, admissionMoreFilled, admissionProblem, admissionRaw, emptySchedule } from '../editor/admission-fields.ts';
 import { allowedGroups, needsRefConfirm } from '../ai-allowed.ts';
 import { OWNER_ONLY_TEMPLATES, templateGroups } from '../editor/template-pick.ts';
@@ -241,11 +242,37 @@ test('응답: 입시정보 길이 한도(AI_LIMITS_FOR) — 소제목 20자를 �
   assert.equal(checkContext([], noAnswers(), undefined).allowTerms, undefined, '다른 틀은 지금 그대로');
 });
 
-test('응답: 원장님만 · 통합만 거절은 실패로 읽는다', () => {
-  for (const code of ['owner_only', 'admission_hub_only']) {
-    const r = readResponse({ ok: false, reason: 'forbidden', code, message: 'x', run_id: null, tries_left: null }, 403);
-    assert.equal(r.kind, 'failed', code);
+test('응답: 원장님만 · 통합만 거절(서버 handler.ts 실제 모양 — HTTP 200)은 실패로 읽고 code · 원장님 안내를 남긴다', () => {
+  // handler.ts 3-1: 운영실 → fail('error', 'owner_only'), request.ts parseRequest: 센터 값 → fail('input', 'admission_hub_only')
+  const cases = [
+    { reason: 'error', code: 'owner_only', hint: '입시정보 AI 문장 만들기는 원장님 계정만 쓸 수 있습니다(서버 owner_only).' },
+    { reason: 'input', code: 'admission_hub_only', hint: '입시정보는 통합 글(센터 없음)로만 보낼 수 있습니다(서버 admission_hub_only).' },
+  ] as const;
+  for (const c of cases) {
+    const r = readResponse({ ok: false, reason: c.reason, code: c.code, message: '[가짜] 서버 문구', run_id: null, tries_left: null, masked: 0 }, 200);
+    assert.equal(r.kind, 'failed', c.code);
+    if (r.kind !== 'failed') continue;
+    assert.equal(r.reason, c.reason);
+    assert.equal(r.code, c.code);
+    assert.equal(r.status, 200);
+    assert.equal(ownerHint(r), c.hint);
   }
+});
+
+test('남음 검사: AI 소제목(heading) 걸림도 본문에 그대로 남아 있으면 공개를 막는다(PR #124 채점 막음 1)', () => {
+  const heading = { rule: 'unknown_school', field: 'heading', sentence: '가짜남부과학고 안내', match: '가짜남부과학고', label: '입력에 없는 학교 이름' };
+  const body = '## 가짜남부과학고 안내\n\n가짜 응답입니다. 서류 평가 뒤 면담이 이어집니다.';
+  const used: AiUsed = { run_id: 5, run_ids: [5], title: '가짜 전형 정리', summary: '가짜 요약입니다.', body, passed: false, hits: [heading] };
+  const now = { title: used.title, summary: used.summary, body };
+  assert.deepEqual(leftoverHits(used, now), [heading], '소제목을 고치지 않았는데 남음 0건');
+  // 소제목을 고치면 통과
+  assert.deepEqual(leftoverHits(used, { ...now, body: body.replace('가짜남부과학고 안내', '전형 흐름') }), []);
+  // 칸 전체 걸림(문장 없음 — 소제목 길이 등): 본문이 초안 그대로면 남음, 고치면 통과
+  const whole = { ...heading, rule: 'too_long', sentence: '', match: '' };
+  assert.equal(leftoverHits({ ...used, hits: [whole] }, now).length, 1);
+  assert.equal(leftoverHits({ ...used, hits: [whole] }, { ...now, body: '## 전형 흐름\n\n고친 문장입니다.' }).length, 0);
+  // 모르는 칸은 지금처럼 세지 않는다
+  assert.deepEqual(leftoverHits({ ...used, hits: [{ ...heading, field: 'memo' }] }, now), []);
 });
 
 // ── 기록 · 확인 상자 ────────────────────────────────────

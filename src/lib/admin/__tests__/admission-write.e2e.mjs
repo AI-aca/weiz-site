@@ -119,6 +119,9 @@ export async function admissionWriteScenarios({ scenario, newPage, ref, base }) 
       // 접힌 칸은 처음에 접혀 있고, 제목 칸 · 센터 칸은 이 걸음에 없다
       assert.equal(await page.locator('details[data-adm="more"]').evaluate((d) => d.open), false);
       assert.equal(await page.getByLabel('제목', { exact: true }).count(), 0, '주요 정보 걸음에 제목 칸');
+      // 머리 상태 줄: 영역 이름과 틀 분류 이름이 같으면 한 번만(PR #124 채점 권고 2)
+      const status = (await page.locator('[data-status-line]').textContent()).replace(/\s+/g, ' ');
+      assert.ok(!status.includes('입시정보 · 입시정보'), status);
       await checkScreen(page, `입시정보 주요 정보 ${width}`, width);
       await shot(page, `admission-info-${width}.png`);
 
@@ -210,6 +213,17 @@ export async function admissionWriteScenarios({ scenario, newPage, ref, base }) 
       await page.locator('[data-adm="reference"]').fill(`[가짜] ${REF_SCHOOL}도 같은 흐름으로 뽑습니다. 문의 031-000-0000`);
       await page.locator('[data-adm="source_name"]').fill('[가짜] 학교 모집 요강');
       await page.locator('[data-adm="source_url"]').fill('https://example.com/guide');
+      // 일정 줄 날짜 · 끝 날 / 시간 · 덧붙임: 360px 은 한 줄에 하나(값이 잘리지 않게 — PR #124 채점 막음 2), 1280px 은 둘
+      const boxOf = (key) => page.locator(`[data-adm="schedules.0.${key}"]`).boundingBox();
+      const [start, end, time] = [await boxOf('start_date'), await boxOf('end_date'), await boxOf('time')];
+      if (width < 768) {
+        assert.ok(end.y > start.y + start.height - 1, `360px 날짜 · 끝 날이 한 줄에 둘: ${JSON.stringify([start, end])}`);
+        assert.ok(start.width >= 200 && time.width >= 200, `날짜 · 시간 칸 폭 ${start.width} · ${time.width}`);
+      } else {
+        assert.ok(Math.abs(end.y - start.y) < 2, `1280px 날짜 · 끝 날이 한 줄에 둘이 아님`);
+      }
+      const radius = await page.locator('[data-adm-sched="0"]').evaluate((e) => getComputedStyle(e).borderTopLeftRadius);
+      assert.equal(radius, '0px', '관리자 모서리(--radius 0px)');
       await checkScreen(page, `입시정보 접힌 칸 ${width}`, width);
       await shot(page, `admission-info-more-${width}.png`);
       await toMake(page);
