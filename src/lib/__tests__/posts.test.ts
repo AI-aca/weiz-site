@@ -1823,3 +1823,69 @@ test('W-I 공개 버튼 검사 · 글꼴: templateTexts 가 요점 · 일정 · 
   const none = postGlyphs({ title: '제목', body: '본문', images: [], attachments: [], template: 'general_notice', template_data: { points: ['요점글자', 'a', 'b', 'c'] } });
   assert.doesNotMatch(none.text, /요점글자|핵심 요점/, '그리지 않는 자료는 글꼴에도 넣지 않는다');
 });
+
+// ── 접는 명단(post-body.ts roster — W-HUB 내신 우수자 명단) ─────────────────
+
+const ROSTER_SRC = [
+  '앞 문단',
+  '',
+  '::: 명단 펼침: 중1 · 2명',
+  '| 이름 | 학교 | 학년 | 점수 |',
+  '| --- | --- | --- | --- |',
+  '| 가O진 | 가짜중학교 | 중1 | 100 |',
+  '| 나OO윤 | <b>가짜</b> \\| 분교 | 중1 | 95.5 |',
+  ':::',
+  '',
+  '::: 명단: 고등 · 1명',
+  '| 이름 | 학교 | 학년 | 점수 |',
+  '| --- | --- | --- | --- |',
+  '| 다O | 가짜고등학교 | 고2 | 90 |',
+  ':::',
+  '뒤 문단',
+].join('\n');
+
+test('접는 명단: 여는 줄 + 표 + 닫는 줄 → <details>(펼침 표시) · 촘촘한 표(th scope=row), 칸 글자는 이스케이프', () => {
+  const { blocks } = parseBody(ROSTER_SRC);
+  assert.deepEqual(blocks.map((b) => b.t), ['p', 'roster', 'roster', 'p']);
+  const [, a, b] = blocks;
+  assert.ok(a.t === 'roster' && b.t === 'roster');
+  if (a.t !== 'roster' || b.t !== 'roster') return;
+  assert.equal(a.open, true);
+  assert.equal(b.open, false);
+  assert.equal(a.table.rows.length, 2);
+  const { body } = bodyToHtml(ROSTER_SRC);
+  const html = body.split('\n');
+  assert.equal(
+    html[1],
+    '<details class="post-roster" open=""><summary class="post-roster__head">중1 · 2명</summary><div class="post-roster__box"><table class="post-roster__table">' +
+      '<thead><tr><th scope="col">이름</th><th scope="col">학교</th><th scope="col">학년</th><th scope="col">점수</th></tr></thead>' +
+      '<tbody><tr><th scope="row">가O진</th><td>가짜중학교</td><td>중1</td><td>100</td></tr>' +
+      '<tr><th scope="row">나OO윤</th><td>&lt;b&gt;가짜&lt;/b&gt; | 분교</td><td>중1</td><td>95.5</td></tr></tbody></table></div></details>',
+  );
+  assert.ok(html[2].startsWith('<details class="post-roster"><summary class="post-roster__head">고등 · 1명</summary>'));
+});
+
+test('접는 명단: 모양이 맞지 않으면 여는 줄 · 닫는 줄은 글자, 표는 보통 표(닫는 줄 없음 · 표 아님 · 칸 5개 · 사이 빈 줄)', () => {
+  const types = (src: string) => parseBody(src).blocks.map((b) => b.t);
+  const table = '| 이름 | 학교 |\n| --- | --- |\n| 가O | 가짜중학교 |';
+  assert.deepEqual(types(`::: 명단: 묶음\n${table}`), ['p', 'table']);
+  assert.deepEqual(types(`::: 명단: 묶음\n${table}\n뒤`), ['p', 'table', 'p']);
+  assert.deepEqual(types('::: 명단: 묶음\n그냥 글\n:::'), ['p']);
+  assert.deepEqual(types(`::: 명단: 묶음\n\n${table}\n:::`), ['p', 'table', 'p']);
+  assert.deepEqual(types('::: 명단: 다섯\n| a | b | c | d | e |\n| --- | --- | --- | --- | --- |\n| 1 | 2 | 3 | 4 | 5 |\n:::'), ['p', 'table', 'p']);
+  assert.deepEqual(types('::: 명단: 하나\n| a |\n| --- |\n| 1 |\n:::'), ['p', 'table', 'p']);
+  assert.deepEqual(types(`::: 명단:\n${table}\n:::`), ['p', 'table', 'p'], '제목 없음');
+  assert.deepEqual(types(`::: 명단: 묶음\n${table}\n:::`), ['roster']);
+});
+
+test('접는 명단: 빌드 HTML 과 브라우저 DOM 이 같은 마크업, 글꼴에 이름 · 학교 · 제목 글자가 든다', async () => {
+  const { blocksDom } = await import('../post-body.ts');
+  const { blocks } = parseBody(ROSTER_SRC);
+  const doc = fakeDoc();
+  const fromDom = blocksDom(doc, blocks).map((n) => serialize(n as unknown as FakeNode)).join('\n');
+  assert.equal(quotes(fromDom), quotes(bodyToHtml(ROSTER_SRC).body));
+  const { postGlyphs } = await import('../post-fonts.ts');
+  const g = postGlyphs({ title: '제목', body: ROSTER_SRC, images: [], attachments: [] });
+  for (const word of ['가O진', '가짜고등학교', '95.5']) assert.ok(g.text.includes(word), word);
+  assert.ok(g.title.includes('중1 · 2명'), '묶음 제목은 제목 글꼴');
+});
