@@ -860,17 +860,18 @@ async function main() {
     const BEST = String.fromCharCode(0xcd5c, 0xace0);
     const QUEUE = () => ({
       posts: [
-        reviewRow(21, 'pending', { title: '가짜 시험: 송도 12월 공지', body: '가짜 시험 본문입니다.\n\n문의는 센터로 해 주세요.', requested_at: '2026-12-05T01:00:00Z' }),
-        reviewRow(22, 'pending', { type: 'story', center_id: 'cheongna', category: '수업 살펴보기', title: '가짜 시험: 청라 수업 살펴보기', body: '가짜 시험 본문.', requested_at: '2026-12-04T01:00:00Z' }),
+        reviewRow(21, 'pending', { title: '가짜 시험: 송도 12월 공지', body: '가짜 시험 본문입니다.\n\n문의는 센터로 해 주세요.', requested_at: '2026-12-05T01:00:00Z', requested_by: MANAGER.id }),
+        reviewRow(22, 'pending', { type: 'story', center_id: 'cheongna', category: '수업 살펴보기', title: '가짜 시험: 청라 수업 살펴보기', body: '가짜 시험 본문.', requested_at: '2026-12-04T01:00:00Z', requested_by: MANAGER.id }),
         reviewRow(23, 'pending', {
           center_id: 'gimpo',
           title: '가짜 시험: 김포 공지(검사 걸림)',
           body: `가짜 시험 첫 문장입니다. 지역 ${BEST} 학원입니다.\n문의 010-1234-5678\n개강일은 [개강일 확인 필요]입니다.`,
           requested_at: '2026-12-06T01:00:00Z',
+          requested_by: MANAGER.id,
         }),
       ],
       events: [
-        { id: 'ev-q1', center_id: 'baegot', title: '가짜 시험: 배곧 설명회', event_at: '2099-01-10T05:00:00Z', location: '가짜 시험 장소', capacity: 20, body: null, is_visible: false, status: 'pending', published_at: null, requested_at: '2026-12-03T01:00:00Z', reviewed_at: null, return_reason: null },
+        { id: 'ev-q1', center_id: 'baegot', title: '가짜 시험: 배곧 설명회', event_at: '2099-01-10T05:00:00Z', location: '가짜 시험 장소', capacity: 20, body: null, is_visible: false, status: 'pending', published_at: null, requested_at: '2026-12-03T01:00:00Z', requested_by: MANAGER.id, reviewed_at: null, return_reason: null },
       ],
       results: [{ id: 'res-q1', center_id: 'sanbon', year: 2026, category: '과학고', school: '가짜 시험 학교', count: 2, is_visible: false, created_at: '2026-12-02T01:00:00Z' }],
     });
@@ -1019,6 +1020,74 @@ async function main() {
         assert.equal(fix.body.body, '가짜 시험 첫 문장입니다. 고친 문장입니다.\n문의는 센터 대표 전화로 해 주세요.');
         await page.locator('[data-queue-list] [data-queue-item]').first().waitFor();
         assert.equal(await page.locator('[data-queue-item="notice-23"]').count(), 0);
+      });
+    }
+
+    // ── W-HUB 검수 재작업: 참고 경고(이름 의심 · 말투) · 요청한 사람 표기 · 요약 · 미리보기 하단 바 ──
+    // W-HUB 수신 글 꼴(requested_by · author_id 비고 분류 내신분석)과 운영실 글, 요청한 사람이 빈 다른 글을 함께 둔다. 단추는 누르지 않는다.
+    const WHUB = () => ({
+      posts: [
+        reviewRow(31, 'pending', {
+          type: 'story', category: '내신분석', author_id: null, requested_by: null, requested_at: '2026-12-07T01:00:00Z',
+          title: '가짜 시험 별빛중 중2 2026학년도 1학기 중간고사 수학 기출 분석 정리',
+          summary: '가짜 시험 요약: 단원별 비중과 학습 전략을 정리했습니다.',
+          body: '## 시험 개요\n\n가짜 시험 개요입니다. 담당 강사 김지 반입니다.\n\n## 단원별 출제 비중\n\n| 단원 | 비중 |\n| --- | --- |\n| 가짜 단원 | 20% |',
+        }),
+        reviewRow(32, 'pending', { title: '가짜 시험: 운영실 공지', body: '가짜 시험 본문입니다.', requested_at: '2026-12-07T02:00:00Z', requested_by: MANAGER.id, author_id: MANAGER.id }),
+        reviewRow(33, 'pending', { type: 'story', category: '수업 살펴보기', title: '가짜 시험: 요청한 사람이 빈 글', body: '가짜 시험 본문입니다.', requested_at: '2026-12-07T03:00:00Z', requested_by: null, author_id: null }),
+      ],
+      events: [],
+      results: [],
+    });
+    for (const width of [360, 1440]) {
+      await scenario(`확인 화면 참고 경고 ${width}px: 목록 카드 경고 줄 · W-HUB 에서 받음 표기 · 자동 검사 아래 이름 의심 · 말투 · 요약 칸 · 미리보기 하단 바 감춤`, async () => {
+        const page = await newPage(width);
+        const t = WHUB();
+        const log = await mock(page, ref, { admin: OWNER, tables: t, counts: queueCounts(t), filterState: true });
+        const when = (iso) => page.evaluate((v) => new Date(v).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }), iso);
+        await page.goto(`${BASE}/admin/review/`);
+        await page.locator('[data-queue-list] [data-queue-item]').first().waitFor();
+        const card = (id) => page.locator(`[data-queue-item="${id}"]`);
+        assert.equal(await card('story-31').locator('[data-queue-from]').textContent(), `W-HUB 에서 받음 · ${await when('2026-12-07T01:00:00Z')}`);
+        assert.equal(await card('notice-32').locator('[data-queue-from]').textContent(), `${await when('2026-12-07T02:00:00Z')} 요청 · 운영실`);
+        assert.equal(await card('story-33').locator('[data-queue-from]').textContent(), `${await when('2026-12-07T03:00:00Z')} 요청`, '요청한 사람이 빈 글을 운영실로 적었습니다');
+        await card('story-31').locator('[data-queue-warn]:not([hidden])').waitFor();
+        assert.match(await card('story-31').locator('[data-queue-warn]').textContent(), /^참고 경고: 이름 의심 \d+건 · 말투 경고 \d+건$/);
+        assert.equal(await card('notice-32').locator('[data-queue-warn]').isHidden(), true, '경고 없는 글에 경고 줄이 보입니다');
+        await checkScreen(page, `참고 경고 목록 ${width}`, width);
+        await page.screenshot({ path: path.join(OUT, `review-warn-list-${width}.png`), fullPage: true });
+
+        await card('story-31').getByRole('link', { name: '열어 보기' }).click();
+        await page.waitForURL(/#post-31$/);
+        await page.locator('[data-review-warn="warn"]').waitFor();
+        assert.match(await page.locator('[data-review-head]').textContent(), /W-HUB 에서 받음 · /);
+        assert.doesNotMatch(await page.locator('[data-review-head]').textContent(), /운영실/);
+        assert.equal(await page.locator('[data-review-summary]').getAttribute('data-review-summary'), 'filled');
+        assert.match(await page.locator('[data-review-summary]').textContent(), /가짜 시험 요약: 단원별 비중과 학습 전략을 정리했습니다\./);
+        const names = page.locator('[data-review-warn] [data-warn-kind="names"]');
+        assert.equal(await names.getAttribute('data-state'), 'warn');
+        const nameHits = await names.locator('[data-warn-hit]').allTextContents();
+        assert.ok(nameHits.some((l) => l.startsWith('본문: "김지" — 문장 "가짜 시험 개요입니다. 담당 강사 김지 반입니다."') || l.startsWith('본문: "김지" — 문장 "담당 강사 김지 반입니다."')), nameHits.join('\n'));
+        const tone = page.locator('[data-review-warn] [data-warn-kind="tone"]');
+        assert.equal(await tone.getAttribute('data-state'), 'warn');
+        assert.ok((await tone.locator('[data-warn-hit]').allTextContents()).some((l) => l.startsWith('제목 · 긴 제목: ')), '긴 제목 경고가 없습니다');
+        // 경고는 공개를 막지 않는다: 공개 막음 표시(data-publish-check)는 검사 결과 그대로
+        assert.equal(await page.locator('[data-publish-check]').getAttribute('data-publish-check'), 'ok');
+        // 미리보기 안 방문자 하단 고정 바(전화 · 예약하기)는 감춘다
+        const frame = page.frameLocator('[data-preview-frame]');
+        await frame.locator('.post-body').first().waitFor();
+        if (await frame.locator('[data-bottom-bar]').count()) assert.equal(await frame.locator('[data-bottom-bar]').isHidden(), true, '미리보기에 방문자 하단 바가 보입니다');
+        await page.waitForTimeout(300);
+        await checkScreen(page, `참고 경고 글 확인 ${width}`, width);
+        await page.screenshot({ path: path.join(OUT, `review-warn-post-${width}.png`), fullPage: true });
+
+        // 운영실 글: 경고 없음 · 운영실 표기 그대로
+        await page.goto(`${BASE}/admin/review/#post-32`);
+        await page.locator('[data-review-warn="ok"]').waitFor();
+        assert.match(await page.locator('[data-review-head]').textContent(), /운영실 · .+ 요청/);
+        assert.deepEqual(await page.locator('[data-review-warn] .adm-progress__t').allTextContents(), ['사람 이름으로 보이는 말 없음', '말투 경고 없음']);
+        assert.equal(await page.locator('[data-review-summary]').getAttribute('data-review-summary'), 'empty');
+        assert.equal(log.filter((l) => l.method !== 'GET' && l.method !== 'HEAD').length, 0, '보기만 했는데 쓰기 요청이 갔습니다');
       });
     }
 
