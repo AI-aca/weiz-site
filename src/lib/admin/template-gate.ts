@@ -38,10 +38,13 @@ export function templateGate(post: GateInput, line: (p: TemplateProblem) => stri
  * - 틀 글의 임시저장 · 운영실의 확인 대기(상태 안내 · 요청 취소)
  * - 소식지는 원장님이면 상태와 관계없이(확인 대기 · 공개 소식지도 자료를 고칠 입력 칸이 여기에만 있다)
  * - 설명회·간담회 안내 글은 역할 · 상태와 관계없이(일정 칸 입력 · 짝 함수 호출이 여기에만 있다 — 글쓰기 화면이 글만 따로 바꾸면 DB 짝 규칙이 거절한다)
+ * - 통합 입시정보(admission_info)는 원장님이면 상태와 관계없이(학교 · 일정 · 요점 · 출처 입력 칸이 여기에만 있다 — 공개 글의 일정 고치기도 깨지지 않게).
+ *   운영실은 열지 않는다(입시정보는 원장님만 — 입시정보 계획서 1-I W-E)
  */
 export function writeOpens(row: Record<string, unknown>, isOwner: boolean): boolean {
   if (!isTemplateCode(row.template)) return false;
   if (row.template === 'event_notice') return true;
+  if (row.template === 'admission_info') return isOwner;
   const st = row.status === 'pending' || row.status === 'published' ? row.status : 'draft';
   if (st === 'draft') return true;
   if (isOwner) return TEMPLATES[row.template].data === 'newsletter';

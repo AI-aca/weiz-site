@@ -18,6 +18,7 @@ import { writeFactsScenarios } from './write-facts.e2e.mjs';
 import { newsletterScenarios } from './newsletter.e2e.mjs';
 import { ownerFixScenarios } from './owner-fix.e2e.mjs';
 import { aiWriteScenarios } from './ai-write.e2e.mjs';
+import { admissionWriteScenarios } from './admission-write.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'editor', 'after');
 const PORT = Number(process.env.EDITOR_MOCK_PORT ?? 4406);
@@ -736,6 +737,8 @@ async function main() {
     await ownerFixScenarios({ scenario, newPage, ref, base: BASE });
     // 7단계 W4 만들기(AI) 걸음 · 원장님 확인 화면 AI 문장(ai-write.e2e.mjs, 가짜 응답, 캡처 reports/write/ai-*.png)
     await aiWriteScenarios({ scenario, newPage, ref, base: BASE });
+    // 통합 입시정보 글 만들기(입시정보 계획서 1-I W-E, admission-write.e2e.mjs, 가짜 응답, 캡처 reports/admission-we/)
+    await admissionWriteScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();

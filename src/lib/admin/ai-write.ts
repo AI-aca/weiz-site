@@ -26,19 +26,47 @@
  *   서버는 HTTP 200(로그인 실패만 401)으로 답한다. 오류 상태의 본문도 같은 모양이면 같게 읽는다. 함수가 없으면(404) off, 504 · 546 은 timeout.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { AI_INPUT_LIMITS, FIELD_LABEL, RULE_LABEL, aiTextCheck, maskInput, personNameCore, type AiDraft, type AiField, type AiRule } from '../ai-guard.ts';
+import {
+  AI_INPUT_LIMITS,
+  AI_LIMITS_FOR,
+  FIELD_LABEL,
+  RULE_LABEL,
+  aiTextCheck,
+  maskInput,
+  personNameCore,
+  type AiDraft,
+  type AiField,
+  type AiGuardContext,
+  type AiRule,
+  type AllowSource,
+} from '../ai-guard.ts';
 import { findBanned } from '../content-rules.ts';
 import { TONE_RULE_LABEL, findExaggeration, stripToneHidden, toneCheck, type ToneRule } from '../tone.ts';
 import type { TemplateCode } from '../post-template';
-import { NAME_SLOT, plainWhy, runId, runIdsText, type AiData, type AiRequest, type SavedHit } from './ai-sources.ts';
+import {
+  NAME_SLOT,
+  plainWhy,
+  readAllowed,
+  runId,
+  runIdsText,
+  type AdmissionAiData,
+  type AiData,
+  type AiRequest,
+  type AiRequestTemplate,
+  type AllowedItem,
+  type SavedHit,
+} from './ai-sources.ts';
 
 // 원본 기록 · 걸린 문장 남음 검사는 작은 모듈(./ai-sources.ts — 확인 화면이 검사 모듈을 받지 않게). 글 만들기 화면은 여기서 함께 가져간다.
 export * from './ai-sources.ts';
 
 export const AI_FUNCTION = 'ai-write';
 
-/** AI 를 붙인 틀(계획서 1-A · 1-H: 학급개설안내 먼저, 설명회·간담회는 학급개설안내 합격 뒤 A6 에서 연다) */
-export const AI_TEMPLATES: readonly TemplateCode[] = ['class_open'];
+/**
+ * AI 를 붙인 틀(계획서 1-A · 1-H: 학급개설안내 먼저, 설명회·간담회는 학급개설안내 합격 뒤 A6 에서 연다).
+ * 입시정보(admission_info, 입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-I W-E)는 원장님 통합 글만 — 운영실 진입은 글 만들기 화면 · 틀 고르기 · 서버(owner_only)가 막는다.
+ */
+export const AI_TEMPLATES: readonly TemplateCode[] = ['class_open', 'admission_info'];
 export const aiTemplate = (t: TemplateCode | null | undefined): boolean => t !== null && t !== undefined && AI_TEMPLATES.includes(t);
 
 /** 글 하나에 사람이 [다시 만들기]까지 누를 수 있는 횟수(계획서 1-0). 서버가 tries_left 를 주면 그것을 따른다. */
@@ -75,6 +103,18 @@ interface AiDrafted {
   warnsAll: AiHitView[];
   /** 말투 경고(toneCheck level 'warn' — 막지 않음). 사람 이름 물음(warns · asks)과 섞지 않는다 */
   toneWarns: AiHitView[];
+  /**
+   * 입시정보: 입력 값으로 허용한 낱말(화면 재검사 결과 — 확인 상자 1-F). 화면 검사가 허용을 쓰지 않는 틀은 서버 응답 allowed(없으면 빈 목록).
+   */
+  allowed: AllowedItem[];
+  /** 화면 재검사 문맥(입시정보: 틀 · 허용 낱말 묶음). applyAnswers 가 같은 문맥으로 다시 검사한다 */
+  check?: AiCheckOptions;
+}
+
+/** 화면 재검사 문맥: 입시정보(admission_info)는 서버와 같은 allowTerms · allowGeneric · 틀 길이로 검사한다(handler.ts 8) */
+export interface AiCheckOptions {
+  template?: AiRequestTemplate | TemplateCode | null;
+  allowTerms?: readonly AllowSource[];
 }
 
 export type AiResult =
@@ -128,6 +168,9 @@ export function failText(r: { reason: AiFailReason; code?: string }): string {
 /** 원장님 줄의 확인할 곳(틀을 서버에서 아직 열지 않음은 꺼짐과 따로) */
 export function ownerHint(r: { reason: AiFailReason; code?: string }): string {
   if (r.reason === 'off' && r.code === 'template_closed') return '이 틀은 서버에서 아직 열지 않았습니다(AI_WRITE_TEMPLATES).';
+  if (r.code === 'owner_only') return '입시정보 AI 문장 만들기는 원장님 계정만 쓸 수 있습니다(서버 owner_only).';
+  if (r.code === 'admission_hub_only') return '입시정보는 통합 글(센터 없음)로만 보낼 수 있습니다(서버 admission_hub_only).';
+  if (r.code === 'reference_too_long' || r.code === 'input_too_long') return '참고 자료 · 메모가 서버 상한을 넘었습니다. 줄여서 다시 보내세요.';
   return OWNER_HINT[r.reason];
 }
 
@@ -320,7 +363,23 @@ export interface AskItem {
   after: string;
   why: string;
 }
-export const ASK_FIELD_LABEL: Readonly<Record<string, string>> = { memo: '메모', desc: '한 줄 설명', topic: '다루는 내용', again: '고칠 점', title: '제목', summary: '요약', body: '본문' };
+export const ASK_FIELD_LABEL: Readonly<Record<string, string>> = {
+  memo: '메모',
+  desc: '한 줄 설명',
+  topic: '다루는 내용',
+  again: '고칠 점',
+  title: '제목',
+  summary: '요약',
+  heading: '소제목',
+  body: '본문',
+  // 입시정보 칸(서버 request.ts InputSuspect.field 6개 — 입시정보 계획서 1-C)
+  admission_topic: '어떤 내용인가요?',
+  school: '대상 학교',
+  schedule_label: '일정',
+  schedule_note: '일정 덧붙임',
+  point: '전형 요점',
+  reference: '참고 자료',
+};
 /** 앞뒤 문맥 글자 수 */
 const CONTEXT = 16;
 /** 가린 자리 토큰([학생] · [이름] · [전화번호] …) — 문맥에서 반쯤 잘리지 않게 통째로 두거나 통째로 뺀다 */
@@ -371,8 +430,63 @@ function maskField(text: string, field: string, answers: NameAnswers, item?: num
   return { text: m.text, masked: m.masked, names: m.names, asks };
 }
 
-/** 보낼 틀 자료의 글 칸(학급개설안내: 과목이 있는 반의 한 줄 설명, 설명회: 다루는 내용) */
-function dataTexts(template: 'class_open' | 'event_notice', templateData: unknown): string[] {
+/** 입시정보 참고 자료 글자 수 상한(서버 request.ts ADMISSION_LIMITS.reference 와 같은 값) */
+export const ADMISSION_REFERENCE_MAX = 2500;
+
+/**
+ * 입시정보 틀 자료(화면 입력 칸 값 — 빈 줄이 섞여 있을 수 있다)에서 AI 에 보낼 글 칸만 고른다(서버 parseAdmission 과 같은 규칙).
+ * 빈 학교 · 빈 요점은 버리고, 일정은 "무엇"이 빈 줄을 버린 뒤 무엇 · 덧붙임만 — 날짜 · 끝 날 · 시간은 읽지 않는다(1-C 질문 1 ①).
+ */
+export function admissionInputs(templateData: unknown): { topic: string; schools: string[]; schedules: { label: string; note: string }[]; points: string[] } {
+  const d = obj(templateData);
+  const list = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => str(x).trim()).filter(Boolean) : []);
+  const schedules = (Array.isArray(d.schedules) ? d.schedules : [])
+    .map(obj)
+    .map((s) => ({ label: str(s.label).trim(), note: str(s.note).trim() }))
+    .filter((s) => s.label !== '');
+  return { topic: str(d.topic).trim(), schools: list(d.schools), schedules, points: list(d.points) };
+}
+
+/**
+ * 입시정보 허용 낱말 묶음(aiTextCheck allowTerms) — 서버 request.ts admissionAllowTerms 와 같은 순서 · 같은 출처 이름(ALLOW_SOURCE).
+ * 가린 뒤 글로 만든다(가린 값은 허용 낱말이 되지 않는다). 고칠 점은 넣지 않는다. 참고 자료만 fromReference true(노란 표시).
+ */
+export const ADMISSION_ALLOW_SOURCE = {
+  category: '분류',
+  topic: '주제',
+  school: (i: number) => `대상 학교 ${i + 1}번째`,
+  scheduleLabel: (i: number) => `일정 표 ${i + 1}줄`,
+  scheduleNote: (i: number) => `일정 표 ${i + 1}줄 덧붙임`,
+  point: (i: number) => `전형 요점 ${i + 1}번째`,
+  memo: '메모',
+  reference: '참고 자료',
+} as const;
+
+export function admissionAllowTerms(d: AdmissionAiData, memo: string): AllowSource[] {
+  const S = ADMISSION_ALLOW_SOURCE;
+  const out: AllowSource[] = [];
+  const add = (source: string, text: string, fromReference = false) => {
+    if (text.trim() !== '') out.push({ source, text, fromReference });
+  };
+  add(S.category, d.category);
+  add(S.topic, d.topic);
+  d.schools.forEach((s, i) => add(S.school(i), s));
+  d.schedules.forEach((s, i) => {
+    add(S.scheduleLabel(i), s.label);
+    add(S.scheduleNote(i), s.note);
+  });
+  d.points.forEach((p, i) => add(S.point(i), p));
+  add(S.memo, memo);
+  add(S.reference, d.reference, true);
+  return out;
+}
+
+/** 보낼 틀 자료의 글 칸(학급개설안내: 과목이 있는 반의 한 줄 설명, 설명회: 다루는 내용, 입시정보: 주제 · 학교 · 일정 무엇 · 덧붙임 · 요점 · 참고 자료) */
+function dataTexts(template: AiRequestTemplate, templateData: unknown, reference = ''): string[] {
+  if (template === 'admission_info') {
+    const a = admissionInputs(templateData);
+    return [a.topic, ...a.schools, ...a.schedules.flatMap((s) => [s.label, s.note]), ...a.points, reference.slice(0, ADMISSION_REFERENCE_MAX).trim()];
+  }
   if (template === 'event_notice') return (Array.isArray(obj(templateData).topics) ? (obj(templateData).topics as unknown[]) : []).map((t) => str(t).trim());
   const list = Array.isArray(obj(templateData).classes) ? (obj(templateData).classes as unknown[]) : [];
   return list.filter((c) => str(obj(c).subject).trim() !== '').map((c) => str(obj(c).desc).trim());
@@ -382,13 +496,15 @@ function dataTexts(template: 'class_open' | 'event_notice', templateData: unknow
  * AI 에게 보낼 틀 자료(계획서 1-B 4 — 사실 값은 보내지 않는다). 글자는 가린 뒤(maskInput)의 값.
  *   학급개설안내: 반마다 과목 · 한 줄 설명만(과목이 빈 반은 보내지 않는다 — 한 줄 설명만 있는 반도 뺀다)
  *   설명회·간담회: 종류 · 다루는 내용만(빈 줄은 뺀다)
+ *   입시정보: 분류 · 주제 · 대상 학교 · 일정(무엇 · 덧붙임만) · 요점 · 참고 자료(2,500자) — 칸마다 가린다. 순번(item)은 빈 줄을 버린 뒤 차례(서버와 같음)
  */
 export function aiData(
-  template: 'class_open' | 'event_notice',
+  template: AiRequestTemplate,
   templateData: unknown,
   eventKind = '',
   answers: NameAnswers = noAnswers(),
   known: readonly string[] = [],
+  adm: { category: string; reference: string } = { category: '', reference: '' },
 ): { data: AiData; masked: number; names: string[]; asks: AskItem[] } {
   let masked = 0;
   const names: string[] = [];
@@ -400,6 +516,20 @@ export function aiData(
     asks.push(...m.asks);
     return m.text;
   };
+  if (template === 'admission_info') {
+    const a = admissionInputs(templateData);
+    const data: AdmissionAiData = {
+      category: adm.category,
+      topic: clean(a.topic, 'admission_topic', 0),
+      schools: a.schools.map((s, i) => clean(s, 'school', i)).filter(Boolean),
+      schedules: a.schedules.map((s, i) => ({ label: clean(s.label, 'schedule_label', i), note: clean(s.note, 'schedule_note', i) })).filter((s) => s.label !== ''),
+      points: a.points.map((p, i) => clean(p, 'point', i)).filter(Boolean),
+      reference: clean(adm.reference.slice(0, ADMISSION_REFERENCE_MAX), 'reference', 0),
+    };
+    // 주제 · 참고 자료는 한 칸이라 순번을 붙이지 않는다(서버 suspects 와 같은 꼴)
+    for (const x of asks) if (x.field === 'admission_topic' || x.field === 'reference') delete x.item;
+    return { data, masked, names, asks };
+  }
   if (template === 'event_notice') {
     const topics = Array.isArray(obj(templateData).topics) ? (obj(templateData).topics as unknown[]) : [];
     return { data: { kind: eventKind, topics: topics.map((t, i) => clean(t, 'topic', i)).filter(Boolean) }, masked, names, asks };
@@ -423,23 +553,27 @@ export function maskMemo(
 }
 
 export function buildRequest(o: {
-  template: 'class_open' | 'event_notice';
+  template: AiRequestTemplate;
   center_id: string | null;
   post_id: number | null;
   templateData: unknown;
   eventKind?: string;
+  /** 입시정보: 분류(posts.category) · 참고 자료(화면 메모리에만 — template_data · 기기 보관본에 넣지 않음) */
+  category?: string;
+  reference?: string;
   memo: string;
   again?: string;
   /** 사람 이름 답(없으면 답 없음 — 의심은 asks 로 돌려준다) */
   answers?: NameAnswers;
-}): { request: AiRequest; masked: number; names: string[]; asks: AskItem[] } {
+}): { request: AiRequest; masked: number; names: string[]; asks: AskItem[]; allowTerms: AllowSource[] } {
   const answers = o.answers ?? noAnswers();
+  const reference = o.reference ?? '';
   // 1) 모든 칸(메모 · 한 줄 설명 · 다루는 내용 · 고칠 점)에서 확실 이름을 먼저 모은다. 2) 그 이름을 모든 칸에서 가린다
   //    — 메모에서 "노가비 학생"으로 잡힌 이름이 한 줄 설명에 "노가비가"로 나와도 밖으로 나가지 않게(PR #89 5차 새 문제 2). "이름입니다" 답은 모든 칸에서 가린다.
-  const texts = [o.memo.slice(0, AI_INPUT_LIMITS.memo), (o.again ?? '').slice(0, AI_INPUT_LIMITS.againReason), ...dataTexts(o.template, o.templateData)];
+  const texts = [o.memo.slice(0, AI_INPUT_LIMITS.memo), (o.again ?? '').slice(0, AI_INPUT_LIMITS.againReason), ...dataTexts(o.template, o.templateData, reference)];
   const known = [...new Set(texts.flatMap((t) => maskInput(t, { asked: answers.names, notNames: answers.notNames }).names))];
   const memo = maskMemo(o.memo, AI_INPUT_LIMITS.memo, answers, 'memo', known);
-  const d = aiData(o.template, o.templateData, o.eventKind ?? '', answers, known);
+  const d = aiData(o.template, o.templateData, o.eventKind ?? '', answers, known, { category: o.category ?? '', reference });
   const again = o.again ? maskMemo(o.again, AI_INPUT_LIMITS.againReason, answers, 'again', known) : null;
   const request: AiRequest = { template: o.template, center_id: o.center_id, post_id: o.post_id, data: d.data, memo: memo.text };
   if (again && again.text) request.again_reason = again.text;
@@ -450,21 +584,47 @@ export function buildRequest(o: {
   // 이 요청의 글에 나오는 낱말의 답만 서버로(낱말 50개까지 — 서버 상한). 화면이 못 찾고 서버만 찾아 물은 낱말(확인 필요)도 글에 있으면 보낸다.
   // "이름입니다" 낱말은 서버가 AI 문장 검사(knownNames)에 쓴다
   const keys = new Set(asks.map((x) => x.key));
-  const raw = [o.memo, o.again ?? '', JSON.stringify(o.templateData ?? '')].join('\n').replace(/\s+/g, '');
+  const raw = [o.memo, o.again ?? '', JSON.stringify(o.templateData ?? ''), reference].join('\n').replace(/\s+/g, '');
   const inText = (k: string) => keys.has(k) || raw.includes(k);
   const yes = answers.names.filter(inText).slice(0, 50);
   const no = answers.notNames.filter(inText).slice(0, 50);
   if (yes.length || no.length) request.name_answers = { names: yes, not_names: no };
-  return { request, masked, names: [...new Set([...d.names, ...memo.names, ...(again?.names ?? [])])], asks };
+  // 입시정보: 화면 재검사에 쓸 허용 낱말 묶음(가린 뒤 글 — 서버 admissionAllowTerms 와 같은 규칙)
+  const allowTerms = o.template === 'admission_info' ? admissionAllowTerms(d.data as AdmissionAiData, memo.text) : [];
+  return { request, masked, names: [...new Set([...d.names, ...memo.names, ...(again?.names ?? [])])], asks, allowTerms };
 }
+
+/**
+ * 화면 재검사 문맥 → aiTextCheck ctx. 입시정보는 서버(handler.ts 8)와 같게 allowTerms · allowGeneric · 틀 길이(AI_LIMITS_FOR)를 준다.
+ * 그 밖의 틀은 지금 그대로(knownNames · notNames 만).
+ */
+export function checkContext(names: readonly string[], answers: NameAnswers, opts: AiCheckOptions | undefined): AiGuardContext {
+  const ctx: AiGuardContext = { knownNames: [...names, ...answers.names], notNames: answers.notNames };
+  if (opts?.template === 'admission_info') {
+    ctx.allowTerms = opts.allowTerms ?? [];
+    ctx.allowGeneric = true;
+    ctx.limits = AI_LIMITS_FOR('admission_info');
+  }
+  return ctx;
+}
+/** aiTextCheck 결과의 allowed → 기록 모양(AllowedItem) */
+const allowedOf = (v: unknown): AllowedItem[] => readAllowed(v) ?? [];
 
 // ── 응답 읽기 ───────────────────────────────────────────
 
 const triesLeft = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : null);
-const draftOf = (v: unknown): AiDraft | null => {
+/**
+ * 응답의 초안. 입시정보 응답의 소제목 단락(sections — PR #111)을 그대로 남긴다: 화면 재검사(aiTextCheck · toneGuard)가 sections 로 보아야
+ * 본문의 "## 소제목" 이 ⑧ 서식에 걸리지 않고 소제목도 따로 검사된다(PR #118 권고 1). 모양이 틀린 sections 는 없는 것으로 본다(본문으로 검사 — 모르면 막음).
+ */
+export const draftOf = (v: unknown): AiDraft | null => {
   const o = obj(v);
   if (typeof o.title !== 'string' || typeof o.body !== 'string') return null;
-  return { title: o.title, summary: str(o.summary), body: o.body };
+  const draft: AiDraft = { title: o.title, summary: str(o.summary), body: o.body };
+  if (Array.isArray(o.sections) && o.sections.length > 0 && o.sections.every((s) => typeof obj(s).heading === 'string' && typeof obj(s).text === 'string')) {
+    draft.sections = o.sections.map((s) => ({ heading: str(obj(s).heading), text: str(obj(s).text) }));
+  }
+  return draft;
 };
 const hitsOf = (v: unknown): AiHitView[] =>
   (Array.isArray(v) ? v : []).map((x) => {
@@ -502,7 +662,9 @@ const WHY_ANSWERED_NAME = '사람 이름이라고 답한 낱말입니다. AI 문
  */
 export function applyAnswers(r: AiDone, names: readonly string[], answers: NameAnswers): AiDone {
   if (r.kind !== 'passed' && r.kind !== 'rejected') return r;
-  const check = aiTextCheck(r.draft, { knownNames: [...names, ...answers.names], notNames: answers.notNames });
+  // 입시정보: 결과에 담아 둔 문맥(허용 낱말 · 일반어 · 틀 길이)으로 다시 검사한다 — 화면이 서버와 다른 판정을 내지 않게
+  const check = aiTextCheck(r.draft, checkContext(names, answers, r.check));
+  const allowed = r.check?.template === 'admission_info' ? allowedOf(check.allowed) : r.allowed;
   const named = blockHits(check.hits).filter((h) => h.rule === 'person_name');
   // 화면 검사가 이미 같은 칸에서 그 낱말을 막았으면 한 번만(띄어 쓴 "이 다빈"과 답 낱말 "이다빈"이 두 줄로 보이지 않게 — PR #89 5차)
   const covered = (x: AskItem) => named.some((h) => h.field === x.field && askKey(h.match).includes(x.key));
@@ -514,7 +676,7 @@ export function applyAnswers(r: AiDone, names: readonly string[], answers: NameA
   const hits = uniqueHits([...r.base, ...tone.blocks, ...forced, ...named]);
   const warns = r.warnsAll.filter((w) => answerOf(answers, askKey(w.match)) === null);
   const toneWarns = uniqueHits([...(r.toneWarns ?? []), ...tone.warns]);
-  const common = { run_id: r.run_id, draft: r.draft, warns, base: r.base, asks: r.asks, warnsAll: r.warnsAll, toneWarns, tries_left: r.tries_left, mode: r.mode };
+  const common = { run_id: r.run_id, draft: r.draft, warns, base: r.base, asks: r.asks, warnsAll: r.warnsAll, toneWarns, tries_left: r.tries_left, mode: r.mode, allowed, ...(r.check ? { check: r.check } : {}) };
   if (hits.length) return { kind: 'rejected', ...common, hits, by: r.kind === 'rejected' ? r.by : 'screen' };
   return { kind: 'passed', ...common };
 }
@@ -525,8 +687,17 @@ export function applyAnswers(r: AiDone, names: readonly string[], answers: NameA
  * answers: 사람 이름 답 — AI 문장 쪽 의심에도 같게 적용한다(applyAnswers).
  * 성공 응답에 서버가 담은 의심(checks.hits 의 warn)과 화면 검사의 의심을 합친다(PR #89 4차 새 문제 5 — 서버만 잡은 의심이 빠지지 않게).
  */
-export function readResponse(body: unknown, status: number | null = 200, names: readonly string[] = [], answers: NameAnswers = noAnswers()): AiResult {
+export function readResponse(
+  body: unknown,
+  status: number | null = 200,
+  names: readonly string[] = [],
+  answers: NameAnswers = noAnswers(),
+  opts?: AiCheckOptions,
+): AiResult {
   const o = obj(body);
+  // 입시정보 문맥: 결과에 담아 applyAnswers 가 같은 문맥으로 다시 검사하게 한다. 서버 allowed 는 화면 검사가 허용을 쓰지 않을 때만 쓴다
+  const ctxOut = opts?.template === 'admission_info' ? { check: { template: 'admission_info' as const, allowTerms: [...(opts.allowTerms ?? [])] } } : {};
+  const serverAllowed = allowedOf(o.allowed ?? obj(o.checks).allowed);
   // HTTP 401 은 본문 모양과 관계없이 로그인 실패(게이트웨이 {code:401, message:'Invalid JWT'} · 빈 본문 · 서버 약속 모양 모두)
   if (status === 401) {
     const code = /^[a-z0-9_]{1,60}$/.test(str(o.code)) ? str(o.code) : undefined;
@@ -535,13 +706,14 @@ export function readResponse(body: unknown, status: number | null = 200, names: 
   if (o.ok === true) {
     const draft = draftOf(o);
     if (!draft) return { kind: 'failed', reason: 'error', message: '응답 모양이 약속과 다릅니다.', run_id: runId(o.run_id), status };
-    const check = aiTextCheck(draft, { knownNames: names });
+    const check = aiTextCheck(draft, checkContext(names, noAnswers(), opts));
     const tone = toneGuard(draft);
     const warnsAll = uniqueHits([...warnHits(hitsOf(obj(o.checks).hits)), ...warnHits(check.hits)]);
     const base = withNew(blockHits(check.hits), tone.blocks);
     const asks = uniqueAsks(warnsAll.map(askOfHit));
     const toneWarns = uniqueHits([...toneWarnsOf(o.tone_warns), ...tone.warns]);
-    const common = { run_id: runId(o.run_id), draft, warns: warnsAll, base, asks, warnsAll, toneWarns, tries_left: triesLeft(o.tries_left), mode: str(o.mode) || undefined };
+    const allowed = check.allowed ? allowedOf(check.allowed) : serverAllowed;
+    const common = { run_id: runId(o.run_id), draft, warns: warnsAll, base, asks, warnsAll, toneWarns, tries_left: triesLeft(o.tries_left), mode: str(o.mode) || undefined, allowed, ...ctxOut };
     const r: AiResult = base.length ? { kind: 'rejected', ...common, hits: base, by: 'screen' } : { kind: 'passed', ...common };
     return applyAnswers(r, names, answers);
   }
@@ -559,7 +731,22 @@ export function readResponse(body: unknown, status: number | null = 200, names: 
       // 서버가 이미 담은 말투 걸림과 화면 말투 걸림은 같은 줄이라 한 번만
       const base = withNew(blockHits(all), tone.blocks);
       const toneWarns = uniqueHits([...toneWarnsOf(o.tone_warns), ...tone.warns]);
-      const r: AiResult = { kind: 'rejected', run_id: runId(o.run_id), draft, hits: base, warns: warnsAll, base, asks: uniqueAsks(warnsAll.map(askOfHit)), warnsAll, toneWarns, tries_left: triesLeft(o.tries_left), by: 'server', mode: str(o.mode) || undefined };
+      const r: AiResult = {
+        kind: 'rejected',
+        run_id: runId(o.run_id),
+        draft,
+        hits: base,
+        warns: warnsAll,
+        base,
+        asks: uniqueAsks(warnsAll.map(askOfHit)),
+        warnsAll,
+        toneWarns,
+        tries_left: triesLeft(o.tries_left),
+        by: 'server',
+        mode: str(o.mode) || undefined,
+        allowed: serverAllowed,
+        ...ctxOut,
+      };
       return applyAnswers(r, names, answers);
     }
   }
@@ -590,6 +777,8 @@ export async function callAiWrite(
   names: readonly string[] = [],
   waitMs: number = AI_WAIT_MS,
   answers: NameAnswers = noAnswers(),
+  /** 입시정보: 화면 재검사 문맥(틀 · 허용 낱말 — buildRequest 의 allowTerms) */
+  opts?: AiCheckOptions,
 ): Promise<AiResult> {
   const ctrl = new AbortController();
   let timedOut = false;
@@ -599,7 +788,7 @@ export async function callAiWrite(
   }, waitMs);
   try {
     const { data, error } = await supabase.functions.invoke(AI_FUNCTION, { body: request, signal: ctrl.signal });
-    if (!error) return readResponse(data, 200, names, answers);
+    if (!error) return readResponse(data, 200, names, answers, opts);
     const context = (error as { context?: unknown }).context;
     if (context instanceof Response) {
       let body: unknown = null;
@@ -608,7 +797,7 @@ export async function callAiWrite(
       } catch {
         // JSON 이 아닌 오류 본문: 상태 번호로만 나눈다
       }
-      return readResponse(body, context.status, names, answers);
+      return readResponse(body, context.status, names, answers, opts);
     }
     if (timedOut) return { kind: 'failed', reason: 'timeout', message: `${Math.round(waitMs / 1000)}초 동안 응답이 없었습니다.`, run_id: null, status: null };
     return { kind: 'failed', reason: 'error', message: (error as { message?: string }).message ?? '', run_id: null, status: null };

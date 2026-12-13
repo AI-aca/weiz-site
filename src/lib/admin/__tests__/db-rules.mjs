@@ -7,7 +7,7 @@
  *   - supabase/posts.sql        posts_touch(updated_at · published_at), posts_consent_check, posts_write(can_manage)
  *   - supabase/schema.sql       can_manage(통합 관리자 전부, 센터 관리자는 자기 센터), events_write · results_write
  *   - review-flow.sql           posts/events_return_reason_len(1~300자)
- *   - review-flow.sql 묶음 B    posts_template_lock(틀은 만든 뒤 바꿀 수 없음) · posts_template_type_check(틀 ↔ 영역) · posts_template_data_check(객체 · jsonb 글자 200,000바이트 이하)
+ *   - review-flow.sql 묶음 B    posts_template_lock(틀은 만든 뒤 바꿀 수 없음) · posts_template_type_check(틀 ↔ 영역, admission-info.sql 묶음 IA 반영) · posts_template_data_check(객체 · jsonb 글자 200,000바이트 이하)
  *                               · posts_newsletter_check(소식지 ⇔ newsletter_month). 유일 색인 posts_newsletter_month_uq 는 다른 줄을 봐야 해서
  *                               mock.mjs 가 newsletterClash 로 본다.
  *   - supabase/event-notice.sql(5단계) 5A events 제약 · events_touch · same_content 마감 칸 제외, 5B events_guard 마감(is_closed),
@@ -183,7 +183,8 @@ export function dbWrite({ table, op, admin, old, values, now }) {
         const tpl = saved.template ?? null;
         const NOTICE_T = ['newsletter', 'class_open', 'event_notice', 'general_notice'];
         const STORY_T = ['result_news', 'admission_story', 'class_look', 'study_note'];
-        if (tpl !== null && !((NOTICE_T.includes(tpl) && saved.type === 'notice') || (STORY_T.includes(tpl) && saved.type === 'story'))) {
+        // supabase/admission-info.sql 묶음 IA(운영 DB 적용 2026-12-09): admission_info ↔ admission 짝을 더함
+        if (tpl !== null && !((NOTICE_T.includes(tpl) && saved.type === 'notice') || (STORY_T.includes(tpl) && saved.type === 'story') || (tpl === 'admission_info' && saved.type === 'admission'))) {
           check('new row for relation "posts" violates check constraint "posts_template_type_check"');
         }
         // posts_newsletter_check: 소식지 ⇔ newsletter_month, 그 달 1일 · 센터 필수
