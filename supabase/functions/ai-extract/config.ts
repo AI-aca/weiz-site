@@ -21,7 +21,7 @@ export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 export const DEFAULT_THINKING_LEVEL: ThinkingLevel = 'low';
 
 /** 프롬프트 판: 시스템 지시 · 자료 모양 · 응답 모양을 바꾸면 올린다(ai_runs.prompt_version, 40자까지) */
-export const PROMPT_VERSION = 'ai-extract-2026-12-12-a';
+export const PROMPT_VERSION = 'ai-extract-2026-12-13-a';
 
 /** 기록의 목적(ai_runs.purpose — 묶음 AE). 하루 상한을 문장 만들기(write)와 따로 센다 */
 export const PURPOSE = 'extract';

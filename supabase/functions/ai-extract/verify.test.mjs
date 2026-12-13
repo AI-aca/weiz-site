@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkClaim, readMemo } from '../../../src/lib/admin/memo-parse.ts';
+import { EXTRACT_LIMITS } from './config.ts';
 import { checkField, guardProblem, hasPrivacy, inSource, otherOrgs, otherSubjectName, todayKst, verifyExtract } from './verify.ts';
 import { emptyClass, emptyEvent, M1, reply } from './test-fixtures.mjs';
 
@@ -199,6 +200,40 @@ test('상한: 요점 3 · 소제목 4 · 표 2 · 표 줄 12 · 칸 6 · 반 20 
     [3, 4, 2, 12, 6, 6, 20, 30, 20],
   );
   assert.deepEqual(v.trimmed, { points: 2, sections: 2, tables: 2, rows: 16, cols: 2 * 2 + 2 * 12 * 2, classes: 5, dates: 5, omitted: 10 });
+});
+
+test('상한(응답 모양에 개수 제한이 없으므로 verify 가 100% 강제): 소제목 단락 2 · quote 5, 넘치는 수와 관계없이 상한 이하', () => {
+  const src = '[가짜] 중1 화목 3월 2일 개강 안내 '.repeat(5);
+  // quote 는 같은 글이면 하나로 합치므로 자료 속 서로 다른 조각을 돌려 쓴다
+  const qs = ['[가짜]', '중1', '화목', '3월 2일', '개강', '안내', '[가짜] 중1'];
+  const q = '[가짜] 중1';
+  const many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+  for (const n of [0, 1, 2, 7, 100]) {
+    const v = verifyExtract(
+      reply({
+        points: many(n, () => ({ text: '가짜 응답입니다.', quotes: many(n, (k) => qs[k % qs.length]) })),
+        sections: many(n, () => ({ heading: '가짜 응답', paragraphs: many(n, () => '가짜 응답입니다.'), quotes: many(n, (k) => qs[k % qs.length]) })),
+        tables: many(n, () => ({ caption: '가짜 응답 표', head: many(n, () => q), rows: many(n, () => many(n, () => q)) })),
+        facts: { classes: many(n, () => ({ ...emptyClass(), grade: F('중1', '중1') })), event: emptyEvent(), dates: many(n, () => ({ date: '2027-03-02', label: '개강', quote: '3월 2일 개강' })) },
+        omitted: many(n, (i) => `가짜 응답 뺀 것 ${i}`),
+      }),
+      memoCtx(src),
+    );
+    const e = v.extracted;
+    assert.ok(e.points.length <= EXTRACT_LIMITS.points && e.sections.length <= EXTRACT_LIMITS.sections && e.tables.length <= EXTRACT_LIMITS.tables, `${n}`);
+    assert.ok(e.points.every((p) => p.quotes.length <= EXTRACT_LIMITS.quotes), `${n} points.quotes`);
+    assert.ok(e.sections.every((s) => s.paragraphs.length <= 2 && s.quotes.length <= EXTRACT_LIMITS.quotes), `${n} sections`);
+    assert.ok(e.tables.every((t) => t.head.length <= EXTRACT_LIMITS.cols && t.rows.length <= EXTRACT_LIMITS.rows && t.rows.every((r) => r.length <= EXTRACT_LIMITS.cols)), `${n} tables`);
+    assert.ok(e.facts.classes.length <= EXTRACT_LIMITS.classes && e.facts.dates.length <= EXTRACT_LIMITS.dates && e.omitted.length <= EXTRACT_LIMITS.omitted, `${n} facts`);
+    if (n === 100) {
+      assert.deepEqual([e.sections[0].paragraphs.length, e.sections[0].quotes.length, e.points[0].quotes.length], [2, EXTRACT_LIMITS.quotes, EXTRACT_LIMITS.quotes]);
+      assert.deepEqual(
+        [v.trimmed.points, v.trimmed.sections, v.trimmed.tables, v.trimmed.classes, v.trimmed.dates, v.trimmed.omitted],
+        [100 - EXTRACT_LIMITS.points, 100 - EXTRACT_LIMITS.sections, 100 - EXTRACT_LIMITS.tables, 100 - EXTRACT_LIMITS.classes, 100 - EXTRACT_LIMITS.dates, 100 - EXTRACT_LIMITS.omitted],
+      );
+      assert.equal(v.trimmed.rows, EXTRACT_LIMITS.tables * (100 - EXTRACT_LIMITS.rows));
+    }
+  }
 });
 
 test('문장 검사: 숫자 · 요일 · 서식 · 금지 문구 · 본사 실적은 막고(rejected), 자료에 있는 학년 낱말은 허용', () => {

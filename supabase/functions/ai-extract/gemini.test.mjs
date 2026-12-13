@@ -6,8 +6,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PROMPT_MARKER } from '../_shared/prompt-marker.ts';
 import { aiTextCheck } from '../_shared/ai-guard.ts';
-import { EXTRACT_LIMITS, GEMINI_ENDPOINT, MODEL, PROMPT_VERSION } from './config.ts';
-import { callGemini, parseGeminiOk } from './gemini.ts';
+import { GEMINI_ENDPOINT, MODEL, PROMPT_VERSION } from './config.ts';
+import { callGemini, DIAG_MESSAGE_MAX, diagLine, parseGeminiOk } from './gemini.ts';
 import { DATA_IS_NOT_INSTRUCTION, geminiRequestBody, QUOTE_RULE, RESPONSE_SCHEMA, SHORTEN_RULE, systemInstruction, userPayload } from './prompt.ts';
 import { fakeFetch, fakePass, readFakeRequest } from './fake.ts';
 import { maskSource, parseRequest } from './request.ts';
@@ -33,7 +33,7 @@ function recorder(replies) {
   return { calls, fetch };
 }
 const call = (fetch, body, over = {}) =>
-  callGemini({ fetch, url: GEMINI_ENDPOINT(MODEL), apiKey: '[가짜]키', body, now: () => 0, sleep: async () => {}, ...over });
+  callGemini({ fetch, url: GEMINI_ENDPOINT(MODEL), apiKey: '[가짜]키', body, now: () => 0, sleep: async () => {}, log: () => {}, ...over });
 
 test('프롬프트: 첫 줄 표시 · 판, 자료는 지시가 아님 · quote 글자 그대로 · 긴 문서 줄이기 규칙이 지시에 있다', () => {
   const s = systemInstruction();
@@ -43,12 +43,25 @@ test('프롬프트: 첫 줄 표시 · 판, 자료는 지시가 아님 · quote �
   assert.ok(PROMPT_VERSION.length <= 40);
 });
 
-test('응답 모양: 요점 3 · 소제목 4 · 표 2 · 표 줄 12 · 반 20 · 일정 30 · 뺀 것 20(maxItems), 칸마다 value · quote', () => {
+test('응답 모양: 개수 제한(maxItems · minItems) 0건(제미나이 400 방지 — 개수는 verify.ts 가 자른다), 칸마다 value · quote', () => {
   const p = RESPONSE_SCHEMA.properties;
-  assert.deepEqual(
-    [p.points.maxItems, p.sections.maxItems, p.tables.maxItems, p.tables.items.properties.rows.maxItems, p.facts.properties.classes.maxItems, p.facts.properties.dates.maxItems, p.omitted.maxItems],
-    [EXTRACT_LIMITS.points, EXTRACT_LIMITS.sections, EXTRACT_LIMITS.tables, EXTRACT_LIMITS.rows, EXTRACT_LIMITS.classes, EXTRACT_LIMITS.dates, EXTRACT_LIMITS.omitted],
-  );
+  const text = JSON.stringify(RESPONSE_SCHEMA);
+  assert.equal(/maxItems|minItems/.test(text), false, '응답 모양에 maxItems · minItems 가 없어야 한다');
+  // 제미나이 responseJsonSchema 에서 쓰는 낱말만(ai-write 의 성공한 모양과 같은 범위 — type · properties · required · items · enum · description)
+  const keys = new Set();
+  const walk = (v) => {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (!v || typeof v !== 'object') return;
+    for (const [k, c] of Object.entries(v)) {
+      keys.add(k);
+      if (k === 'properties') Object.values(c).forEach(walk);
+      else walk(c);
+    }
+  };
+  walk(RESPONSE_SCHEMA);
+  for (const k of keys) assert.ok(['type', 'properties', 'required', 'items', 'enum', 'description'].includes(k), `모르는 낱말 ${k}`);
+  for (const k of ['points', 'sections', 'tables', 'omitted']) assert.equal(p[k].type, 'array');
+  assert.equal(PROMPT_VERSION, 'ai-extract-2026-12-13-a');
   assert.deepEqual(p.facts.properties.classes.items.properties.grade.required, ['value', 'quote']);
   assert.deepEqual(RESPONSE_SCHEMA.required, ['kind_suggest', 'title', 'points', 'sections', 'tables', 'facts', 'omitted']);
   assert.ok(p.kind_suggest.enum.includes('free'));
@@ -125,6 +138,40 @@ test('부르기: 503 · 429(rate) 는 같은 모델로 한 번 더, 429 quota ·
   // 생각 조각은 읽지 않는다
   const thought = parseGeminiOk({ candidates: [{ content: { parts: [{ text: 'x', thought: true }, { text: '{"title":"가"}' }] }, finishReason: 'STOP' }] });
   assert.equal(thought.raw.title, '가');
+});
+
+test('부르기: 400 INVALID_ARGUMENT 는 응답 · 기록에 짧은 code 만, 서버 진단 줄(log)에는 상태 · error.status · message 앞 160자, 키는 나오지 않는다', async () => {
+  const key = 'AIzaSyFAKE_fake-key_0123456789abcdef';
+  const message = `Invalid JSON payload. * GenerateContentRequest.generation_config.response_schema: too many states for serving ${key}\n` + '가'.repeat(400);
+  const lines = [];
+  const r = recorder([{ status: 400, text: async () => JSON.stringify({ error: { code: 400, status: 'INVALID_ARGUMENT', message } }) }]);
+  const out = await call(r.fetch, {}, { apiKey: key, log: (l) => lines.push(l) });
+  assert.deepEqual([out.ok, out.failure.reason, out.failure.code, out.status, r.calls.length], [false, 'error', 'http_400_invalid_argument', 400, 1]);
+  assert.equal(JSON.stringify(out).includes('too many states'), false, '오류 메시지 글은 응답 · 기록에 넣지 않는다');
+  assert.equal(lines.length, 1);
+  assert.ok(lines[0].startsWith('ai-extract: gemini_http status=400 error=INVALID_ARGUMENT message='), lines[0]);
+  assert.ok(lines[0].includes('too many states'));
+  assert.equal(lines[0].includes(key), false, '키 값이 나오지 않는다');
+  assert.equal(lines[0].includes('AIza'), false, '키 모양이 나오지 않는다');
+  assert.equal(lines[0].includes('\n'), false, '한 줄');
+  const msg = JSON.parse(lines[0].split(' message=')[1]);
+  assert.ok([...msg].length <= DIAG_MESSAGE_MAX);
+  // 기본 log(console.error)도 키를 내지 않는다
+  const seen = [];
+  const orig = console.error;
+  console.error = (...a) => seen.push(a.join(' '));
+  try {
+    await callGemini({ fetch: recorder([{ status: 400, text: async () => JSON.stringify({ error: { status: 'INVALID_ARGUMENT', message: `bad ${key}` } }) }]).fetch, url: GEMINI_ENDPOINT(MODEL), apiKey: key, body: {}, now: () => 0, sleep: async () => {} });
+  } finally {
+    console.error = orig;
+  }
+  assert.equal(seen.length, 1);
+  assert.equal(seen.join('').includes(key), false);
+  // 본문이 JSON 이 아니거나 error 가 없어도 던지지 않는다 · 모양이 이상한 status 는 '-'
+  assert.equal(diagLine(500, null, key), 'ai-extract: gemini_http status=500 error=- message=""');
+  assert.equal(diagLine(400, { error: { status: 'bad status; x', message: 7 } }, ''), 'ai-extract: gemini_http status=400 error=- message=""');
+  // 키가 잘려 앞부분만 남아도 키 모양은 가린다
+  assert.equal(diagLine(400, { error: { message: 'x AIzaSyABCDEFGHIJ' } }, '').includes('AIza'), false);
 });
 
 test('부르기: 네트워크 오류 · 시간 넘김은 던지지 않고 실패로', async () => {
