@@ -45,7 +45,8 @@ export function fillCard(
   event: PostEvent | null = null,
 ): HTMLElement {
   const li = cloneTpl(root, 'card');
-  li.dataset.kind = noticeKind(post);
+  const evKind = event?.kind ?? null;
+  li.dataset.kind = noticeKind(post, evKind);
   slot<HTMLAnchorElement>(li, 'link')?.setAttribute('href', postHref(post, built));
   const img = slot<HTMLImageElement>(li, 'cover');
   if (img) {
@@ -54,12 +55,12 @@ export function fillCard(
     img.hidden = !post.cover_url;
     if (eager && post.cover_url) img.loading = 'eager';
   }
-  // 대표 이미지가 없으면 분류별 기본 정물(src/data/visuals.json)
+  // 대표 이미지가 없으면 기본 사진(센터 이야기는 분류별 정물, 공지 · 입시정보는 종류별 사진 — src/lib/images.ts postDefaultImage)
   const fallback = slot(li, 'fallback');
   if (fallback) {
     fallback.hidden = Boolean(post.cover_url);
     if (!post.cover_url) {
-      const set = imageSet(postDefaultImage(post));
+      const set = imageSet(postDefaultImage(post, evKind));
       slot(li, 'fallback-avif')?.setAttribute('srcset', set.avif);
       const fimg = slot<HTMLImageElement>(li, 'fallback-img');
       if (fimg) {
@@ -67,22 +68,12 @@ export function fillCard(
         fimg.src = set.src;
         fimg.width = set.width;
         fimg.height = set.height;
+        fimg.style.setProperty('--card-y', `${set.cardY}%`);
         if (eager) fimg.loading = 'eager';
       }
     }
   }
-  // 대표 이미지가 없는 공지 카드: 종류 · 제목 남색 칸(PostCard tile)
-  const tile = slot(li, 'tile');
-  if (tile) {
-    tile.hidden = Boolean(post.cover_url);
-    const kind = slot(li, 'tile-kind');
-    if (kind) kind.textContent = cardLabel(post) ?? '공지사항';
-    const tileTitle = slot(li, 'tile-title');
-    if (tileTitle) tileTitle.textContent = post.title;
-  }
-  setText(slot(li, 'category'), cardLabel(post));
-  // 남색 칸이 보이면 아래 제목 · 종류는 화면 읽기 도구만 읽는다(PostCard 와 같은 규칙)
-  for (const name of ['category', 'title']) slot(li, name)?.classList.toggle('sr-only', Boolean(tile && !post.cover_url));
+  setText(slot(li, 'category'), cardLabel(post, evKind));
   setText(slot(li, 'flags'), cardFlags(post, markHub) || null);
   setDate(slot(li, 'date'), post.published_at);
   setText(slot(li, 'title'), post.title);

@@ -9,16 +9,44 @@
   },
   "centerFallback": "center-c1",
   "postDefaults": {
-    "$comment": "대표 이미지가 없는 글의 기본 이미지. 입시정보는 종류(admission)로, 센터 이야기는 분류로, 공지는 종류(notice)로 고른다. 목록에 없는 분류는 story 기본값.",
-    "admission": "post-admission",
-    "notice": "post-notice",
+    "$comment": "대표 이미지가 없는 글의 기본 이미지. 공지 · 입시정보는 사진 종류(photos — 고르는 법 src/lib/notice-photo.ts: 공지 종류, 일반 공지는 제목 · 요약 낱말, 입시정보는 admission)마다 [a, b] 두 장을 글 번호로 고른다(원장님 결정 2026-12-14). 센터 이야기는 분류로 고르고, 목록에 없는 분류는 story 기본값.",
+    "photos": {
+      "briefing": [
+        "notice-briefing-a",
+        "notice-briefing-b"
+      ],
+      "meeting": [
+        "notice-meeting-a",
+        "notice-meeting-b"
+      ],
+      "newsletter": [
+        "notice-newsletter-a",
+        "notice-newsletter-b"
+      ],
+      "class": [
+        "notice-class-a",
+        "notice-class-b"
+      ],
+      "event": [
+        "notice-event-a",
+        "notice-event-b"
+      ],
+      "general": [
+        "notice-general-a",
+        "notice-general-b"
+      ],
+      "admission": [
+        "notice-admission-a",
+        "notice-admission-b"
+      ]
+    },
     "story": "post-class",
     "categories": {
       "내신분석": "post-analysis",
       "내신 우수자": "post-analysis",
       "수업 살펴보기": "post-class",
-      "학습노트": "post-analysis",
-      "행사": "post-event"
+      "학습노트 및 우수일기": "post-analysis",
+      "센터 이모저모": "post-event"
     }
   },
   "alt": {
@@ -38,6 +66,20 @@
     "post-analysis": "",
     "post-class": "",
     "post-notice": "",
-    "post-event": ""
+    "post-event": "",
+    "notice-briefing-a": "",
+    "notice-briefing-b": "",
+    "notice-meeting-a": "",
+    "notice-meeting-b": "",
+    "notice-newsletter-a": "",
+    "notice-newsletter-b": "",
+    "notice-class-a": "",
+    "notice-class-b": "",
+    "notice-event-a": "",
+    "notice-event-b": "",
+    "notice-general-a": "",
+    "notice-general-b": "",
+    "notice-admission-a": "",
+    "notice-admission-b": ""
   }
 }

@@ -58,9 +58,3 @@
   font-weight: 700;
   text-decoration: none;
 }
-
-/* 남색 칸: 3열(카드 폭 약 220px)에서도 종류 + 세 줄 제목이 잘리지 않을 높이(18 + 13 + 6 + 78 + 18 ≈ 133px, 채점 #110 경미 2) */
-.pcard.pcard--tile .pcard__media,
-.pcard .pcard__tile {
-  min-height: 148px;
-}

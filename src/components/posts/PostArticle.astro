@@ -12,9 +12,9 @@
  *   (빌드 builtPostEvent · 대체 주소 fetchPostEvent · 미리보기는 부모 창이 넘긴 글의 event). 상태(신청 중 · 마감 · 끝남)는 빌드 시각으로
  *   그린 뒤, 정적 글도 브라우저에서 일정을 다시 읽어 지금 시각으로 다시 판정한다(post-event.ts redrawEvent). 정원은 보이지 않는다.
  */
-import { formatPostDate, postHref, type Post, type PostSummary } from '../../lib/posts';
+import { cardLabel, formatPostDate, postHref, type Post, type PostSummary } from '../../lib/posts';
 import type { Scope } from '../../lib/posts-data';
-import { categoryLabel, postToHtml } from '../../lib/post-template';
+import { postToHtml } from '../../lib/post-template';
 import { builtPostEvent } from '../../lib/posts-build';
 import { ENDED_TAG, eventState } from '../../lib/post-event';
 import { imageSet, postDefaultImage } from '../../lib/images';
@@ -40,9 +40,11 @@ const event = isEventNotice && post ? await builtPostEvent(post) : null;
 const now = Date.now();
 const html = post ? postToHtml({ ...post, event }, { reserveHref, centerName, now }) : { body: '', gallery: '', tail: '', cta: false };
 const ended = event ? eventState(event, now) === 'past' : false;
-const category = post ? categoryLabel(post) : null;
+// 분류 자리: 카드와 같은 종류 표시(공지사항은 공지 종류 — 설명회 · 간담회 · 행사는 짝 일정 종류, posts.ts cardLabel)
+const category = post ? cardLabel(post, event?.kind ?? null) : null;
 const files = post?.attachments ?? [];
-const fallback = imageSet(postDefaultImage(post ?? { type: scope.type, category: null }));
+// 기본 사진: 목록 카드와 같은 사진(같은 글 번호 · 종류 · 제목 · 요약 → 같은 사진, src/lib/images.ts postDefaultImage)
+const fallback = imageSet(postDefaultImage(post ?? { type: scope.type, category: null }, event?.kind ?? null));
 const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
 ---
 
@@ -134,6 +136,7 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
 <script>
   import { fetchNeighbors, fetchPost, fetchPostEvent, type Scope } from '../../lib/posts-data';
   import {
+    cardLabel,
     formatPostDate,
     parsePostNo,
     postDescription,
@@ -209,13 +212,9 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     } catch {
       return done(MSG.error);
     }
-    const { categoryLabel, renderPost, templateSummary } = tpl;
+    const { renderPost, templateSummary } = tpl;
     const centerName = root.dataset.centerName || null;
 
-    const category = f('category');
-    const label = categoryLabel(post);
-    category.textContent = label ?? '';
-    category.hidden = !label;
     const date = f('date');
     date.textContent = formatPostDate(post.published_at);
     if (post.published_at) date.setAttribute('datetime', post.published_at);
@@ -224,22 +223,6 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     // 본문 · 요약이 모두 비면 빌드 때 넣은 대체 설명("센터 이름 + 공지사항", 통합은 "공지사항")을 그대로 둔다(정적 글과 같음, docs/07)
     const description = postDescription({ ...post, summary: templateSummary(post, centerName) });
     if (description) document.querySelector('meta[name="description"]')?.setAttribute('content', description);
-
-    const cover = f('cover');
-    const img = cover.querySelector('img');
-    if (post.cover_url && img) img.src = post.cover_url;
-    cover.hidden = !post.cover_url;
-    // 대표 이미지가 없으면 분류별 기본 정물
-    const fb = f('fallback');
-    fb.hidden = Boolean(post.cover_url);
-    if (!post.cover_url) {
-      const set = imageSet(postDefaultImage(post));
-      f('fallback-avif').setAttribute('srcset', set.avif);
-      const fimg = f<HTMLImageElement>('fallback-img');
-      fimg.srcset = set.webp;
-      fimg.src = set.src;
-      fimg.loading = 'eager';
-    }
 
     // 설명회·간담회 안내 글: 짝 일정(미리보기는 부모 창이 넘긴 값, 대체 주소는 조회). 못 읽으면 일정 상자 없이 그린다.
     let event: import('../../lib/post-event').PostEvent | null = null;
@@ -252,6 +235,26 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
         event = loaded.ok ? loaded.data : null;
       }
       f('ended').hidden = !(event && ev.eventState(event, Date.now()) === 'past');
+    }
+    // 분류 자리 · 기본 사진은 짝 일정 종류를 안 뒤에(설명회 · 간담회 · 행사 — 목록 카드와 같은 값)
+    const category = f('category');
+    const label = cardLabel(post, event?.kind ?? null);
+    category.textContent = label ?? '';
+    category.hidden = !label;
+    const cover = f('cover');
+    const img = cover.querySelector('img');
+    if (post.cover_url && img) img.src = post.cover_url;
+    cover.hidden = !post.cover_url;
+    // 대표 이미지가 없으면 기본 사진(센터 이야기는 분류별 정물, 공지 · 입시정보는 종류별 사진)
+    const fb = f('fallback');
+    fb.hidden = Boolean(post.cover_url);
+    if (!post.cover_url) {
+      const set = imageSet(postDefaultImage(post, event?.kind ?? null));
+      f('fallback-avif').setAttribute('srcset', set.avif);
+      const fimg = f<HTMLImageElement>('fallback-img');
+      fimg.srcset = set.webp;
+      fimg.src = set.src;
+      fimg.loading = 'eager';
     }
     const drawn = renderPost(f('body'), f('gallery'), { ...post, event }, { reserveHref: root.dataset.reserveHref ?? '/reserve/', centerName, now: Date.now() }, f('tail'));
     if (isEventNotice) root.dataset.evReady = '1';

@@ -5,8 +5,8 @@
  * - 분류로 거르기: ?category=분류 (센터 이야기·입시정보). 최신순(상단 고정 먼저), 20개씩 '더 보기'(무한 스크롤 금지).
  * - 빌드 뒤 발행돼 정적 페이지가 없는 글은 대체 주소(…/view/?no=)로 연결한다.
  * - 모든 목록이 카드다(공지사항도 카드, 계획서 Ux8Kd3Rp6Tn2Wq5 묶음 1). 카드를 누르면 같은 화면 위 바로 보기 창(PostModal.astro).
- * - 공지사항은 종류로 고른다: ?kind=열쇠(posts.ts NOTICE_KINDS — 설명회·행사 · 소식지 · 학급 안내 · 일반 공지). 칩은 목록에 실제로 있는 종류가
- *   둘 이상일 때만 보인다. 설명회·간담회 안내 글 카드는 신청 상태 · 마감일 · [참석 예약](card-event.ts).
+ * - 공지사항은 종류로 고른다: ?kind=열쇠(posts.ts NOTICE_KINDS — 소식지 · 설명회 · 간담회 · 개강반 · 행사 · 일반 공지, 원장님 결정 2026-12-14).
+ *   설명회 · 간담회 · 행사는 안내 글의 짝 일정 종류로 나눈다. 칩은 목록에 실제로 있는 종류가 둘 이상일 때만 보인다. 설명회·간담회 안내 글 카드는 신청 상태 · 마감일 · [참석 예약](card-event.ts).
  */
 import PostCard from './PostCard.astro';
 import PostModal from './PostModal.astro';
@@ -22,20 +22,22 @@ interface Props {
   initial: readonly PostSummary[];
   /** 정적 페이지가 있는 글 번호 전체 */
   built: readonly number[];
-  /** 대표 이미지가 없는 글을 종류 · 제목 남색 칸으로(공지사항). 아니면 기본 정물 */
-  tile?: boolean;
+  /** 공지사항 카드(그림 칸 2:1 · 종류별 기본 사진, PostCard notice) */
+  notice?: boolean;
   label: string;
   categories?: readonly string[];
   emptyText: string;
 }
 
-const { scope, initial, built, tile = false, label, categories = [], emptyText } = Astro.props;
+const { scope, initial, built, notice = false, label, categories = [], emptyText } = Astro.props;
 const builtSet = new Set(built);
 const first = initial.slice(0, PAGE_SIZE);
 const base = listPath(scope.type, scope.centerId);
 const markHub = Boolean(scope.withHub);
-const events = await Promise.all(first.map((p) => builtPostEvent(p)));
-const present = new Set(initial.map((p) => noticeKind(p)));
+// 짝 일정(설명회·간담회·행사 안내 글): 카드 상태 칸과 종류(설명회 · 간담회 · 행사) 나누기에 쓴다. 빌드 때 한 번 읽은 표에서 찾는다.
+const allEvents = await Promise.all(initial.map((p) => builtPostEvent(p)));
+const events = allEvents.slice(0, PAGE_SIZE);
+const present = new Set(initial.map((p, i) => noticeKind(p, allEvents[i]?.kind ?? null)));
 const kinds = scope.type === 'notice' ? NOTICE_KINDS.filter((k) => present.has(k.key)) : [];
 const kindChips = kinds.length > 1 ? kinds : [];
 ---
@@ -93,13 +95,13 @@ const kindChips = kinds.length > 1 ? kinds : [];
   <ul class="plist__list" aria-label={label} data-list>
     {
       first.map((post, i) => (
-        <PostCard post={post} href={postHref(post, builtSet)} eager={i === 0} tile={tile} markHub={markHub} event={events[i]} />
+        <PostCard post={post} href={postHref(post, builtSet)} eager={i === 0} notice={notice} markHub={markHub} event={events[i]} />
       ))
     }
   </ul>
   <p class="plist__status" role="status" data-status hidden={first.length > 0}>{first.length > 0 ? '' : emptyText}</p>
   <button class="plist__more" type="button" data-more hidden={initial.length <= PAGE_SIZE}>더 보기</button>
-  <template data-tpl="card"><PostCard tile={tile} /></template>
+  <template data-tpl="card"><PostCard notice={notice} /></template>
 </div>
 <PostModal />
 
