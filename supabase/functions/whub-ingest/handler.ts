@@ -14,6 +14,7 @@
  *        processing          → 409 ingest_in_progress
  *        failed · rejected    → 409 idempotency_key_failed(새 키로 다시 보낸다 — 기록은 고치지 않음)
  *   8. 유형 B: 이미지를 media/{center_id}/exams/{sha256}.{ext} 에 올린다. 실패 → 기록 failed, 502
+ *      (유형 C 명단은 그림이 없어 이 단계를 건너뛴다 — 명단은 본문에 접는 명단으로 들어간다, render.ts)
  *   9. posts 에 pending 글을 넣는다(requested_at 을 직접 적음 — service_role 은 posts_guard 트리거가 건너뜀). 실패 → 기록 failed, 500
  *  10. 기록 succeeded(post_id · storage_path · guard_summary · 201) → 201
  * 400 · 401 · 422 는 기록 표에 남기지 않는다(키를 차지하지 않게 — 고친 요청을 같은 키로 다시 보낼 수 있다). 함수 기록(log)에는 코드만.
@@ -233,7 +234,8 @@ export async function handle(method: string, headers: HeaderGetter, readRawBody:
     attachments: [],
     pinned: false,
     status: 'pending',
-    consent_confirmed: req.kind === 'exam_honors',
+    // 우수자(유형 B 그림 · 유형 C 명단)는 W-HUB 가 동의 확인을 보내야만 받는다(request.ts consent_required)
+    consent_confirmed: req.kind !== 'exam_analysis',
     requested_at: nowIso,
     requested_by: null,
     author_id: null,

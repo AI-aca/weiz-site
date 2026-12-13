@@ -9,9 +9,13 @@
  * 지어낸 대괄호 자리표시는 만들지 않는다(본문 이미지 자리 "[이미지 1]"은 공개 검사가 자리표시로 보지 않는 꼴).
  * 기본 제목 · 요약에서 "센터 전체"(학교) · "전체"(학년)는 겹치는 말이라 뺀다. "중등 전체"처럼 범위가 드러나는 값은 그대로 둔다.
  * 유형 B 는 cover_url 을 비워 둔다(.post__cover 3:2 자르기를 피함) — 이미지는 images 에 원본 비율 그대로(.post-figure img height auto).
+ * 유형 C(명단)는 그림 없이 본문에 묶음마다 접는 명단(post-body.ts "::: 명단: 제목" + 4칸 표 + ":::")을 둔다.
+ *   글 머리: (caption 또는 기본 한 문장) + 목록(기준 · 인원). 묶음 제목은 "중1 · 12명". 전체 줄 수가 HONORS_LIST_OPEN_MAX 까지면
+ *   모두 펼쳐 두고, 넘으면 모두 접는다(제목 줄 4개만 보이고 원하는 학년을 눌러 펼친다 — 240줄이면 펼친 채로는 휴대폰 화면 30장 길이).
+ *   checkBody 는 명단을 뺀 본문(머리 글)이다 — 사람 이름 검사가 가린 이름 수백 개를 의심으로 세지 않게(명단 칸은 guard.ts 가 따로 본다).
  */
-import { HONORS_ALL_SCHOOL } from './config.ts';
-import type { AnalysisRequest, DistRow, HonorsRequest, IngestRequest } from './request.ts';
+import { HONORS_ALL_SCHOOL, HONORS_LIST_OPEN_MAX } from './config.ts';
+import type { AnalysisRequest, DistRow, HonorsListRequest, HonorsRequest, IngestRequest } from './request.ts';
 
 export interface RenderedImage {
   url: string;
@@ -24,6 +28,8 @@ export interface RenderedPost {
   body: string;
   cover_url: null;
   images: RenderedImage[];
+  /** 글자 안전장치가 본문 대신 볼 글자(유형 C — 명단을 뺀 머리 글). 없으면 body 를 본다 */
+  checkBody?: string;
 }
 
 /** 2열 이후 머리 글자 상한(글자 수) */
@@ -155,6 +161,64 @@ export function renderExamHonors(req: HonorsRequest, imageUrl: string): Rendered
   };
 }
 
+// ── 유형 C: 내신 우수자 명단 ───────────────────────────
+
+/** 명단 표 머리(4칸 — 2열 이후 4자 안) */
+export const ROSTER_HEAD = ['이름', '학교', '학년', '점수'] as const;
+
+export const rosterCount = (req: Pick<HonorsListRequest, 'groups'>) => req.groups.reduce((n, g) => n + g.rows.length, 0);
+
+/** 점수 글자: 받은 수 그대로(100 · 95.5) */
+export const scoreText = (n: number) => String(n);
+
+export function defaultHonorsListTitle(req: HonorsListRequest): string {
+  return words(`${req.year}년`, req.semester, scopeWords(req), req.subject, req.exam_name, '우수자');
+}
+
+export function defaultHonorsListSummary(req: HonorsListRequest): string {
+  // "…이상 학생"처럼 기준 바로 뒤에 호칭을 두면 사람 이름 검사가 기준 낱말을 이름으로 의심한다 — "우수자 n명의 명단"으로 쓴다.
+  // 본문 첫 문장(honorsListLead)과 낱말이 많이 겹치면 말투 검사(summary_repeat)에 걸리므로 연도 · 학기는 본문 첫 문장에만 둔다.
+  return `${words(scopeWords(req), req.exam_name, req.subject, oneLine(req.criteria))} 우수자 ${rosterCount(req)}명의 명단입니다.`;
+}
+
+/** 글 머리(명단 위): 한 문장 + 기준 · 인원. 접힌 명단이면 펼치는 법을 한 줄 더한다 */
+export function honorsListLead(req: HonorsListRequest): string {
+  const total = rosterCount(req);
+  const lead = req.caption
+    ? paragraph(req.caption)
+    : `${words(`${req.year}년`, req.semester, scopeWords(req), req.exam_name, req.subject)} 우수자를 학년별로 소개합니다.`;
+  const facts = [`- 기준: ${oneLine(req.criteria)}`, `- 인원: ${total}명`].join('\n');
+  const hint = total > HONORS_LIST_OPEN_MAX ? ['학년 제목을 누르면 명단이 펼쳐집니다.'] : [];
+  return [lead, facts, ...hint].join('\n\n');
+}
+
+/** 묶음 하나: 여는 줄 + 4칸 표 + 닫는 줄(post-body.ts 접는 명단) */
+export function rosterMarkdown(group: HonorsListRequest['groups'][number], open: boolean): string {
+  const table = tableMarkdown(
+    ROSTER_HEAD,
+    group.rows.map((r) => [r.name, r.school, r.grade, scoreText(r.score)]),
+  );
+  return [`::: 명단${open ? ' 펼침' : ''}: ${group.label} · ${group.rows.length}명`, table, ':::'].join('\n');
+}
+
+export function honorsListBody(req: HonorsListRequest): string {
+  const open = rosterCount(req) <= HONORS_LIST_OPEN_MAX;
+  return [honorsListLead(req), ...req.groups.map((g) => rosterMarkdown(g, open))].join('\n\n');
+}
+
+export function renderExamHonorsList(req: HonorsListRequest): RenderedPost {
+  return {
+    title: req.title ?? defaultHonorsListTitle(req),
+    summary: req.summary ?? defaultHonorsListSummary(req),
+    body: honorsListBody(req),
+    cover_url: null,
+    images: [],
+    checkBody: honorsListLead(req),
+  };
+}
+
 export function renderPost(req: IngestRequest, imageUrl = ''): RenderedPost {
-  return req.kind === 'exam_analysis' ? renderExamAnalysis(req) : renderExamHonors(req, imageUrl);
+  if (req.kind === 'exam_analysis') return renderExamAnalysis(req);
+  if (req.kind === 'exam_honors_list') return renderExamHonorsList(req);
+  return renderExamHonors(req, imageUrl);
 }

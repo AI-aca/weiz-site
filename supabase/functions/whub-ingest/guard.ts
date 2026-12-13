@@ -10,6 +10,9 @@
  *   banned      금지 문구(content-rules.ts findBanned — 공개 버튼 검사 · 배포 검사와 같은 목록)
  *   hq_result   본사 실적 꼴(와이즈만 · 본사 · 전국 뒤 40자 안 숫자 — ai-guard.ts HQ_RE 와 같은 식)
  *   exaggeration 과장 · 단정 낱말 · 성과 100%(tone.ts findExaggeration — 배포 검사 visible-exaggeration 과 같음)
+ *   unmasked_name 유형 C 명단의 이름이 W-HUB 가림 꼴이 아님(실명일 수 있음 — isMaskedName). 칸 자리(groups[i].rows[j].name)만 알린다
+ * 유형 C 명단: 본문 검사는 명단을 뺀 머리 글(RenderedPost.checkBody)만 본다 — 가린 이름 수백 개가 사람 이름 의심 수에 들지 않게.
+ *   제목 · 요약 · 학교 · 시험 · 기준 같은 자유 글 칸의 이름 검사는 그대로다. 명단의 학교 칸은 줄마다(같은 글자는 한 번만 재고) 같은 막음 검사를 한다.
  * 경고(guard_summary 에 수만 남기고 pending 으로 넣는다 — 원장님이 /admin/review/ 에서 본다)
  *   name_suspect 사람 이름 의심(ai-guard.ts personNameSuspects)
  *   tone         말투(tone.ts toneCheck, source 'human')
@@ -27,7 +30,7 @@ import type { RenderedPost } from './render.ts';
 export const HQ_SOURCE = '(?:와이즈만|본사|전국)[^\\n]{0,40}?\\p{N}';
 const hqRe = () => new RegExp(HQ_SOURCE, 'gu');
 
-export type BlockRule = 'hidden' | 'privacy' | 'person_name' | 'banned' | 'hq_result' | 'exaggeration';
+export type BlockRule = 'hidden' | 'privacy' | 'person_name' | 'banned' | 'hq_result' | 'exaggeration' | 'unmasked_name';
 
 export interface BlockHit {
   field: string;
@@ -48,7 +51,16 @@ export interface GuardResult {
   summary: GuardSummary;
 }
 
-export const GUARD_VERSION = 'whub-guard-1';
+export const GUARD_VERSION = 'whub-guard-2';
+
+/**
+ * W-HUB 가린 이름 꼴(가림 글자는 영문 대문자 O, W-HUB 와 맞춘 규칙 2026-12-14).
+ *   한글 1~2자 이름: 첫 글자 + O(김O) · 3자: 가운데만(김O현) · 4자 이상: 첫 · 끝만 남김(남OO현)
+ *   한글이 아닌 이름: 첫 글자(글자) 뒤 전부 O(JOOO)
+ * 이 꼴이 아니면(가림 글자 없음 · 소문자 o · 다른 자리를 가림 등) 실명일 수 있다고 보고 막는다.
+ */
+const MASKED_NAME_RE = /^(?:[가-힣](?:O|O[가-힣]|O{2,}[가-힣])|(?!\p{Script=Hangul})\p{L}O+)$/u;
+export const isMaskedName = (name: string): boolean => MASKED_NAME_RE.test(name);
 
 /** 검사용 글자: NFC + 보이지 않는 글자 지움(010(U+200B)-… 가 빠져나가지 않게) */
 const forCheck = (s: string) => stripHidden(s.normalize('NFC'));
@@ -60,8 +72,9 @@ export function guardFields(req: IngestRequest, post: RenderedPost): [string, st
     ['summary', post.summary],
     ['school_name', req.school_name],
     ['exam_name', req.exam_name],
-    ['body', post.body],
+    ['body', post.checkBody ?? post.body],
   ];
+  if (req.kind === 'exam_honors_list') fields.push(['criteria', req.criteria]);
   post.images.forEach((img, i) => fields.push([`images[${i}].alt`, img.alt]));
   return fields;
 }
@@ -78,12 +91,30 @@ export function rawFields(req: IngestRequest): [string, string][] {
     out.push(['caption', req.caption ?? '']);
     return out;
   }
+  if (req.kind === 'exam_honors_list') {
+    out.push(['caption', req.caption ?? ''], ['criteria', req.criteria]);
+    req.groups.forEach((g, i) =>
+      g.rows.forEach((r, j) => out.push([`groups[${i}].rows[${j}].name`, r.name], [`groups[${i}].rows[${j}].school`, r.school])),
+    );
+    return out;
+  }
   const a = req.analysis;
   out.push(['analysis.overview', a.overview], ['analysis.difficulty', a.difficulty ?? ''], ['analysis.trend', a.trend ?? '']);
   a.unit_weights.forEach((u, i) => out.push([`analysis.unit_weights[${i}]`, `${u.unit}\n${u.weight}\n${u.note ?? ''}`]));
   a.study_tips.forEach((t, i) => out.push([`analysis.study_tips[${i}]`, t]));
   a.form_dist.forEach((r, i) => out.push([`analysis.form_dist[${i}]`, `${r.label}\n${r.ratio ?? ''}`]));
   a.difficulty_dist.forEach((r, i) => out.push([`analysis.difficulty_dist[${i}]`, `${r.label}\n${r.ratio ?? ''}`]));
+  return out;
+}
+
+/** 한 칸 글자의 막음 규칙(hidden 은 rawFields 에서 따로 본다) */
+function blockRules(t: string): BlockRule[] {
+  const out: BlockRule[] = [];
+  if (privacyCount(t) > 0) out.push('privacy');
+  if (personNames(t).length > 0) out.push('person_name');
+  if (findBanned(t).length > 0) out.push('banned');
+  if (hasHqResult(t)) out.push('hq_result');
+  if (findExaggeration(t).length > 0) out.push('exaggeration');
   return out;
 }
 
@@ -128,16 +159,26 @@ export function checkIngestText(req: IngestRequest, post: RenderedPost, centerNa
   for (const [field, value] of guardFields(req, post)) {
     const t = forCheck(value);
     if (!t) continue;
-    if (privacyCount(t) > 0) add(field, 'privacy');
-    if (personNames(t).length > 0) add(field, 'person_name');
-    if (findBanned(t).length > 0) add(field, 'banned');
-    if (hasHqResult(t)) add(field, 'hq_result');
-    if (findExaggeration(t).length > 0) add(field, 'exaggeration');
+    for (const rule of blockRules(t)) add(field, rule);
     suspects += personNameSuspects(t).length;
   }
 
+  // 유형 C 명단: 이름은 가림 꼴만 보고(이름 글자를 이름 검사에 넣지 않는다), 학교는 같은 막음 검사(같은 글자는 한 번만 잰다)
+  if (req.kind === 'exam_honors_list') {
+    const schoolRules = new Map<string, BlockRule[]>();
+    req.groups.forEach((g, i) =>
+      g.rows.forEach((r, j) => {
+        if (!isMaskedName(r.name)) add(`groups[${i}].rows[${j}].name`, 'unmasked_name');
+        const t = forCheck(r.school);
+        let rules = schoolRules.get(t);
+        if (!rules) schoolRules.set(t, (rules = t ? blockRules(t) : []));
+        for (const rule of rules) add(`groups[${i}].rows[${j}].school`, rule);
+      }),
+    );
+  }
+
   const tone = toneCheck(
-    { title: forCheck(post.title), summary: forCheck(post.summary), body: forCheck(post.body) },
+    { title: forCheck(post.title), summary: forCheck(post.summary), body: forCheck(post.checkBody ?? post.body) },
     { source: 'human', centerNames },
   );
   const toneWarns = tone.hits.filter((h) => h.level === 'warn');

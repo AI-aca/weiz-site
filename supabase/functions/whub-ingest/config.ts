@@ -50,10 +50,36 @@ export const ALLOWED_IMAGE_MIME = Object.keys(IMAGE_EXT);
 export const STORAGE_BUCKET = 'media';
 export const storagePath = (centerId: string, hash: string, ext: string) => `${centerId}/exams/${hash}.${ext}`;
 
+/**
+ * 유형 C(내신 우수자 명단 — 그림 없이 명단만 받아 홈페이지가 그린다, 원장님 2026-12-14). W-HUB 와 맞춘 값.
+ *   묶음 이름은 닫힌 목록(겹치지 않음), 묶음마다 받는 학년이 정해져 있다(중1 묶음 → 중1 줄만, 고등 → 고1~고3).
+ *   점수는 90~100(원장님: 90점 이상자만), 소수는 둘째 자리까지.
+ */
+export const HONORS_LIST_GROUPS = ['중1', '중2', '중3', '고등'] as const;
+export const HONORS_LIST_GROUP_GRADES: Readonly<Record<(typeof HONORS_LIST_GROUPS)[number], readonly string[]>> = {
+  중1: ['중1'],
+  중2: ['중2'],
+  중3: ['중3'],
+  고등: ['고1', '고2', '고3'],
+};
+export const HONORS_LIST_LIMITS = {
+  groups: 4,
+  groupRows: 200,
+  totalRows: 500,
+  criteria: 40,
+  name: { min: 2, max: 20 },
+  school: 40,
+  scoreMin: 90,
+  scoreMax: 100,
+} as const;
+/** 이 줄 수까지는 명단 묶음을 처음부터 펼쳐 둔다(넘으면 모두 접고 묶음 제목 · 인원만 보인다 — render.ts) */
+export const HONORS_LIST_OPEN_MAX = 40;
+
 /** 유형 → 글 분류(src/lib/posts.ts STORY_CATEGORIES 와 같은 이름) */
 export const KIND_CATEGORY = {
   exam_analysis: '내신분석',
   exam_honors: '내신 우수자',
+  exam_honors_list: '내신 우수자',
 } as const;
 export type IngestKind = keyof typeof KIND_CATEGORY;
 export const KINDS = Object.keys(KIND_CATEGORY) as IngestKind[];
