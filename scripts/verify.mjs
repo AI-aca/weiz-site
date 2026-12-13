@@ -12,13 +12,15 @@
  *     verify/routes.json heightsByWidth 의 휴대폰 높이(360×640 · 390×664 · 390×844 · 768×1024 …)에서 scrollY = 0 과 끝을 잰다.
  *     높이는 페이지를 다시 열지 않고 setViewportSize 로만 바꾸고, axe · 전체 캡처는 폭마다 한 번(높이 800)만 한다.
  *     heightsByWidth 에만 있는 폭(1280)은 가려짐 · 꺾임만 따로 잰다(axe · 캡처 없음).
- *   + Tab 포커스 가림(C4): 폭 360 · 390 의 가장 낮은 높이에서 Tab 40번. 기본은 경고(report.json focusWarnings, 불합격 아님),
- *     --strict-focus 면 불합격(kind focus). 화면 쪽 보강(scroll-padding-bottom) 뒤 기본을 불합격으로 바꾼다.
+ *   + Tab 포커스 가림(C4): 폭 360 · 390 의 가장 낮은 높이에서 Tab 40번. 기본 불합격(WCAG 2.4.11, kind focus).
+ *     화면 쪽 보강은 src/styles/global.css 의 html:has([data-bottom-bar]) scroll-padding-bottom.
+ *     --warn-focus 면 예전처럼 경고(report.json focusWarnings, 불합격 아님)로만 남긴다.
  *   report.json timing 에 전체 · 가려짐 · 포커스 검사 시간(초)을 남긴다.
  *   무한 반복 애니메이션은 기다리지 않는다. 3초가 지나도 움직이는 요소가 있으면 실패로 보고한다.
  *
  * 옵션: --routes hub,center-songdo   --widths 360,1440   (일부만 빠르게 볼 때)
- *       --strict-focus  Tab 포커스 가림(C4)을 경고가 아니라 불합격으로 센다
+ *       --warn-focus    Tab 포커스 가림(C4)을 불합격이 아니라 경고로만 센다(기본은 불합격)
+ *       --strict-focus  기본과 같음(예전 옵션 — 하위 호환으로 받아 둔다)
  *       --config 다른-경로.json                     (routes.json 대신 쓸 목록)
  *       --fake  가짜 글 빌드(node scripts/build-fake.mjs) 뒤에 "build": "fake" 경로만 잰다(정적 설명회 안내 글 · 상세처럼
  *               가짜 글이 있어야 생기는 페이지). 가짜 Supabase(읽기 전용)를 함께 띄우고 결과는 reports/verify-fake/.
@@ -50,7 +52,8 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const MIN_TAP = 44;
 const MIN_INPUT_FONT = 16;
 const MAX_ANIMATION_WAIT = 3000;
-const STRICT_FOCUS = process.argv.includes('--strict-focus');
+/** C4 기본 불합격(WCAG 2.4.11). --warn-focus 면 경고만. --strict-focus 는 하위 호환(기본과 같음). */
+const STRICT_FOCUS = !process.argv.includes('--warn-focus');
 const DEFAULT_HEIGHT = 800;
 /** Tab 포커스 가림(C4)을 재는 폭 — 그 폭의 가장 낮은 높이에서 */
 const FOCUS_WIDTHS = [360, 390];
@@ -552,7 +555,7 @@ async function main() {
   const fail = (route, width, kind, items, height) => {
     if (items.length) failures.push({ route: route.name, path: route.path, width, ...(height ? { height } : {}), kind, items });
   };
-  /** Tab 포커스 가림(C4) — --strict-focus 가 아니면 경고로만 남긴다 */
+  /** Tab 포커스 가림(C4) — 기본 불합격. --warn-focus 면 경고로만 남긴다 */
   const focusWarnings = [];
   /** 가려짐(C1~C3) · 꺾임: 기본 높이에서 꺾임, 높이마다 가려짐. 끝나면 기본 높이 · 맨 위로 되돌린다. */
   const coverChecks = async (page, route, width) => {
@@ -697,7 +700,7 @@ async function main() {
     `- 결과: ${summary.passed ? '통과' : `실패 ${failures.length}건`}`,
     `- 경로 ${routes.length}개 × 폭 ${widths.join('·')}`,
     `- 가려짐 높이: ${[...widths, ...coverOnlyWidths].map((w) => `${w}×${coverHeights(w).join('/')}`).join(' · ')}${coverOnlyWidths.length ? ` (가려짐 · 꺾임만: ${coverOnlyWidths.join('·')})` : ''}`,
-    `- Tab 포커스 가림(C4): ${STRICT_FOCUS ? '불합격으로 셈(--strict-focus)' : `경고 ${focusWarnings.length}건(불합격 아님 — --strict-focus 면 불합격)`}`,
+    `- Tab 포커스 가림(C4): ${STRICT_FOCUS ? '기본 불합격(WCAG 2.4.11)' : `경고 ${focusWarnings.length}건(--warn-focus — 불합격 아님, 기본은 불합격)`}`,
     `- 시간: 전체 ${summary.timing.totalSeconds}초 · 가려짐 · 꺾임 ${summary.timing.coveredSeconds}초 · 포커스 ${summary.timing.focusSeconds}초`,
     `- 캡처: screens/{경로 이름}-{폭}.png`,
     '',
@@ -709,7 +712,7 @@ async function main() {
     lines.push('');
   }
   if (focusWarnings.length) {
-    lines.push('## Tab 포커스 가림 경고(C4 — 불합격 아님)', '', `고치는 방향: ${FIX.focus}`, '');
+    lines.push('## Tab 포커스 가림 경고(C4 — --warn-focus, 불합격 아님)', '', `고치는 방향: ${FIX.focus}`, '');
     for (const f of focusWarnings) {
       lines.push(`### ${f.path} @ ${at(f)}`, '');
       for (const item of f.items) lines.push(`- ${item}`);
@@ -728,7 +731,7 @@ async function main() {
   }
   console.log(`verify 통과: 경로 ${routes.length}개 × 폭 ${widths.length}개. 캡처와 보고서: ${path.relative(ROOT, OUT)}/`);
   console.log(
-    `가려짐 · 꺾임 ${summary.timing.coveredSeconds}초 · Tab 포커스 가림 경고 ${focusWarnings.length}건${focusWarnings.length ? '(report.md 끝)' : ''} · 전체 ${summary.timing.totalSeconds}초`,
+    `가려짐 · 꺾임 ${summary.timing.coveredSeconds}초 · Tab 포커스 가림(C4) ${STRICT_FOCUS ? '기본 불합격 0건' : `경고 ${focusWarnings.length}건${focusWarnings.length ? '(report.md 끝)' : ''}`} · 전체 ${summary.timing.totalSeconds}초`,
   );
 }
 
