@@ -1,0 +1,90 @@
+/**
+ * whub-ingest 설정 한 곳(항목 100 W-HUB 내신 분석 · 우수자 이미지 수신, 설계 design-prep.md 2.1). 순수 모듈(Deno · Node 둘 다).
+ *
+ * 비밀 값(Supabase Edge Function Secrets, 값은 저장소에 없다)
+ *   WHUB_INGEST_MODE    off(기본 — 값 없음 · 모르는 값 포함) / live(받기). live 가 아니면 모든 요청을 503 으로 돌려보낸다(DB · 저장소에 닿지 않음)
+ *   WHUB_INGEST_SECRET  W-HUB 송신 서버와 같은 공유 비밀 값(HMAC-SHA256 키). 32자보다 짧으면 "없음"으로 본다
+ * 크기 · 허용 값 상한은 여기서만 정한다(시험: config.test.mjs).
+ */
+
+/** 서명 시각 허용 폭(초): |지금 - x-whub-timestamp| 가 이보다 크면 401 */
+export const TIMESTAMP_TOLERANCE_SEC = 300;
+
+/** 요청 본문 상한(이미지 base64 10MB ≈ 13.4MB + 다른 칸 여유). Content-Length 가 넘으면 본문을 읽기 전에 413 */
+export const BODY_MAX_BYTES = 15 * 1024 * 1024;
+
+/** 이미지 디코드 상한(버킷 media 의 file_size_limit 10485760 과 같은 값 — supabase/storage-policies.sql) */
+export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+/** 이미지 base64 글자 수 상한(10MB 를 base64 로 쓴 길이) */
+export const IMAGE_MAX_BASE64 = Math.ceil(IMAGE_MAX_BYTES / 3) * 4;
+
+/** 공유 비밀 값 최소 길이(32바이트 이상 난수 — 설계 5.1 승인 2) */
+export const SECRET_MIN_LENGTH = 32;
+
+/** 받는 센터(우리 5개 센터 코드 — HANDOFF 3절 URL 경로와 같음) */
+export const ALLOWED_CENTERS = ['songdo', 'cheongna', 'baegot', 'gimpo', 'sanbon'] as const;
+export type CenterId = (typeof ALLOWED_CENTERS)[number];
+
+/** 과목(수학 · 과학만 — HANDOFF 3절) */
+export const ALLOWED_SUBJECTS = ['수학', '과학'] as const;
+
+/** 학기 */
+export const ALLOWED_SEMESTERS = ['1학기', '2학기'] as const;
+
+/** 학년(공통). 유형 B(우수자)는 HONORS_EXTRA_GRADES 도 받는다 */
+export const ALLOWED_GRADES = ['중1', '중2', '중3', '고1', '고2', '고3'] as const;
+/** 유형 B 에서만 받는 범위 학년(W-HUB 추가 합의 2026-12-13) */
+export const HONORS_EXTRA_GRADES = ['전체', '중등 전체'] as const;
+/** 유형 B 에서만 받는 학교 이름(센터 전체 우수자 — W-HUB 추가 합의 2026-12-13) */
+export const HONORS_ALL_SCHOOL = '센터 전체';
+
+/** 받는 이미지 형식 → 저장 확장자(버킷 media allowed_mime_types 안의 이미지 셋) */
+export const IMAGE_EXT: Readonly<Record<string, string>> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+export const ALLOWED_IMAGE_MIME = Object.keys(IMAGE_EXT);
+
+/** 저장 버킷 · 경로 머리(media/{center_id}/exams/{hash}.{ext} — storage-policies.sql 경로 규칙) */
+export const STORAGE_BUCKET = 'media';
+export const storagePath = (centerId: string, hash: string, ext: string) => `${centerId}/exams/${hash}.${ext}`;
+
+/** 유형 → 글 분류(src/lib/posts.ts STORY_CATEGORIES 와 같은 이름) */
+export const KIND_CATEGORY = {
+  exam_analysis: '내신분석',
+  exam_honors: '내신 우수자',
+} as const;
+export type IngestKind = keyof typeof KIND_CATEGORY;
+export const KINDS = Object.keys(KIND_CATEGORY) as IngestKind[];
+
+export type IngestMode = 'off' | 'live';
+
+export interface IngestEnv {
+  WHUB_INGEST_MODE?: string;
+  WHUB_INGEST_SECRET?: string;
+}
+
+export interface IngestConfig {
+  mode: IngestMode;
+  /** 쓸 수 있는 공유 비밀 값이 있나(값 자체는 담지 않는다) */
+  hasSecret: boolean;
+}
+
+/** 비밀 값 → 설정. live 가 아닌 값(빈 값 · 오타 · on · true 등)은 모두 off. */
+export function readConfig(env: IngestEnv): IngestConfig {
+  const mode: IngestMode = (env.WHUB_INGEST_MODE ?? '').trim().toLowerCase() === 'live' ? 'live' : 'off';
+  return { mode, hasSecret: hasSecret(env.WHUB_INGEST_SECRET) };
+}
+
+/** 공유 비밀 값이 쓸 만한가(앞뒤 빈칸을 뺀 길이 32 이상) */
+export function hasSecret(secret: string | null | undefined): boolean {
+  return typeof secret === 'string' && secret.trim().length >= SECRET_MIN_LENGTH;
+}
+
+/** Content-Length 머리가 상한을 넘나. 없거나 숫자 꼴이 아니면 false(그때는 읽은 바이트 수로 다시 본다) */
+export function bodyTooLarge(header: string | null | undefined, max = BODY_MAX_BYTES): boolean {
+  const t = (header ?? '').trim();
+  if (!/^\d+$/.test(t)) return false;
+  return t.length > 15 || Number(t) > max;
+}
