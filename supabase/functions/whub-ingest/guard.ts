@@ -1,0 +1,150 @@
+/**
+ * whub-ingest 글자 안전장치(설계 design-prep.md 3.1). 순수 모듈 — supabase/functions/_shared 의 개별 검사를 목적에 맞게 묶는다.
+ *
+ * aiTextCheck(AI 문장 전용 원칙 1 — 숫자 · 학년 · 학교 · 서식 기호 전면 차단)는 쓰지 않는다: 내신 분석 글에는 학년 · 학교 · 문항 수가 본래 들어간다.
+ *
+ * 막음(422 — 글을 만들지 않는다)
+ *   hidden      보이지 않는 글자 · 글자 방향 제어 문자(text-guard.ts — 공개 버튼 검사 publish-check.ts 와 같은 기준 + 폭 0 글자)
+ *   privacy     주민번호 → 이메일 → 전화 순(찾은 자리는 지워 같은 숫자를 두 번 세지 않음, privacy-patterns.ts)
+ *   person_name 확실한 사람 이름(이름 + 호칭, ai-guard.ts personNames)
+ *   banned      금지 문구(content-rules.ts findBanned — 공개 버튼 검사 · 배포 검사와 같은 목록)
+ *   hq_result   본사 실적 꼴(와이즈만 · 본사 · 전국 뒤 40자 안 숫자 — ai-guard.ts HQ_RE 와 같은 식)
+ *   exaggeration 과장 · 단정 낱말 · 성과 100%(tone.ts findExaggeration — 배포 검사 visible-exaggeration 과 같음)
+ * 경고(guard_summary 에 수만 남기고 pending 으로 넣는다 — 원장님이 /admin/review/ 에서 본다)
+ *   name_suspect 사람 이름 의심(ai-guard.ts personNameSuspects)
+ *   tone         말투(tone.ts toneCheck, source 'human')
+ * 응답 · 기록에는 칸 이름 · 규칙 이름 · 수만 넣는다(걸린 글자 · 개인정보 원문은 넣지 않는다).
+ */
+import { personNames, personNameSuspects } from '../_shared/ai-guard.ts';
+import { findBanned } from '../_shared/content-rules.ts';
+import { emailPattern, phonePattern, rrnPattern } from '../_shared/privacy-patterns.ts';
+import { HIDDEN_CHAR_RE, hasBidiControl, hiddenTextHits, stripHidden } from '../_shared/text-guard.ts';
+import { findExaggeration, toneCheck } from '../_shared/tone.ts';
+import type { IngestRequest } from './request.ts';
+import type { RenderedPost } from './render.ts';
+
+/** ai-guard.ts 의 HQ_RE 와 같은 식(그 파일은 내보내지 않는다 — 시험 guard 묶음이 aiTextCheck 결과와 맞대 본다) */
+export const HQ_SOURCE = '(?:와이즈만|본사|전국)[^\\n]{0,40}?\\p{N}';
+const hqRe = () => new RegExp(HQ_SOURCE, 'gu');
+
+export type BlockRule = 'hidden' | 'privacy' | 'person_name' | 'banned' | 'hq_result' | 'exaggeration';
+
+export interface BlockHit {
+  field: string;
+  rule: BlockRule;
+}
+
+export interface GuardSummary {
+  /** 검사판(기록을 읽을 때 기준이 바뀐 것을 알게) */
+  version: string;
+  name_suspect_count: number;
+  tone_warn_count: number;
+  /** 걸린 말투 규칙 이름(겹침 없음, 순서대로) */
+  tone_rules: string[];
+}
+
+export interface GuardResult {
+  blocks: BlockHit[];
+  summary: GuardSummary;
+}
+
+export const GUARD_VERSION = 'whub-guard-1';
+
+/** 검사용 글자: NFC + 보이지 않는 글자 지움(010(U+200B)-… 가 빠져나가지 않게) */
+const forCheck = (s: string) => stripHidden(s.normalize('NFC'));
+
+/** 검사할 칸(이름 → 글자). 본문은 분석 칸 · 캡션이 모두 들어간 최종 글이다 */
+export function guardFields(req: IngestRequest, post: RenderedPost): [string, string][] {
+  const fields: [string, string][] = [
+    ['title', post.title],
+    ['summary', post.summary],
+    ['school_name', req.school_name],
+    ['exam_name', req.exam_name],
+    ['body', post.body],
+  ];
+  post.images.forEach((img, i) => fields.push([`images[${i}].alt`, img.alt]));
+  return fields;
+}
+
+/** 원본 글자 칸 모두(보이지 않는 글자 검사용 — 본문 만들기에서 빈칸이 정리되기 전 값) */
+export function rawFields(req: IngestRequest): [string, string][] {
+  const out: [string, string][] = [
+    ['title', req.title ?? ''],
+    ['summary', req.summary ?? ''],
+    ['school_name', req.school_name],
+    ['exam_name', req.exam_name],
+  ];
+  if (req.kind === 'exam_honors') {
+    out.push(['caption', req.caption ?? '']);
+    return out;
+  }
+  const a = req.analysis;
+  out.push(['analysis.overview', a.overview], ['analysis.difficulty', a.difficulty ?? ''], ['analysis.trend', a.trend ?? '']);
+  a.unit_weights.forEach((u, i) => out.push([`analysis.unit_weights[${i}]`, `${u.unit}\n${u.weight}\n${u.note ?? ''}`]));
+  a.study_tips.forEach((t, i) => out.push([`analysis.study_tips[${i}]`, t]));
+  a.form_dist.forEach((r, i) => out.push([`analysis.form_dist[${i}]`, `${r.label}\n${r.ratio ?? ''}`]));
+  a.difficulty_dist.forEach((r, i) => out.push([`analysis.difficulty_dist[${i}]`, `${r.label}\n${r.ratio ?? ''}`]));
+  return out;
+}
+
+/** 개인정보 모양 수(주민번호 → 이메일 → 전화, 찾은 자리는 지움 — publish-check.ts 와 같은 순서) */
+export function privacyCount(text: string): number {
+  let rest = text;
+  let n = 0;
+  const blankOut = (i: number, s: string) => (rest = rest.slice(0, i) + ' '.repeat(s.length) + rest.slice(i + s.length));
+  for (const m of text.matchAll(rrnPattern())) {
+    n += 1;
+    blankOut(m.index ?? 0, m[0]);
+  }
+  for (const m of rest.matchAll(emailPattern())) {
+    n += 1;
+    blankOut(m.index ?? 0, m[0]);
+  }
+  return n + [...rest.matchAll(phonePattern())].length;
+}
+
+export function hasHqResult(text: string): boolean {
+  return hqRe().test(text);
+}
+
+/** 보이지 않는 글자 · 방향 제어 문자가 있나 */
+export function hasHidden(text: string): boolean {
+  return hasBidiControl(text) || HIDDEN_CHAR_RE.test(text) || hiddenTextHits(text).length > 0;
+}
+
+/**
+ * 글자 안전장치. centerNames 는 말투 검사(센터 이름으로 시작 등)에 쓰는 센터 이름(DB centers.name).
+ * blocks 가 하나라도 있으면 handler 가 422 로 돌려보낸다.
+ */
+export function checkIngestText(req: IngestRequest, post: RenderedPost, centerNames: readonly string[] = []): GuardResult {
+  const blocks: BlockHit[] = [];
+  const add = (field: string, rule: BlockRule) => {
+    if (!blocks.some((b) => b.field === field && b.rule === rule)) blocks.push({ field, rule });
+  };
+
+  for (const [field, value] of rawFields(req)) if (value && hasHidden(value)) add(field, 'hidden');
+
+  let suspects = 0;
+  for (const [field, value] of guardFields(req, post)) {
+    const t = forCheck(value);
+    if (!t) continue;
+    if (privacyCount(t) > 0) add(field, 'privacy');
+    if (personNames(t).length > 0) add(field, 'person_name');
+    if (findBanned(t).length > 0) add(field, 'banned');
+    if (hasHqResult(t)) add(field, 'hq_result');
+    if (findExaggeration(t).length > 0) add(field, 'exaggeration');
+    suspects += personNameSuspects(t).length;
+  }
+
+  const tone = toneCheck(
+    { title: forCheck(post.title), summary: forCheck(post.summary), body: forCheck(post.body) },
+    { source: 'human', centerNames },
+  );
+  const toneWarns = tone.hits.filter((h) => h.level === 'warn');
+  const toneRules = [...new Set(toneWarns.map((h) => h.rule))];
+
+  return {
+    blocks,
+    summary: { version: GUARD_VERSION, name_suspect_count: suspects, tone_warn_count: toneWarns.length, tone_rules: toneRules },
+  };
+}
