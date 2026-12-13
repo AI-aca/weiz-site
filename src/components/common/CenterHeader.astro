@@ -216,7 +216,20 @@ const listId = `center-switch-${center.id}`;
   }
 
   .center-header__chips {
+    position: relative;
     border-top: 1px solid var(--c-line-soft);
+  }
+
+  /* 휴대폰: 스크롤바를 숨긴 칩 띠가 오른쪽으로 더 있음을 옅은 흰색 페이드로 알린다(누르기는 막지 않음) */
+  .center-header__chips::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 24px;
+    background: linear-gradient(to right, transparent, var(--c-bg));
+    pointer-events: none;
   }
 
   .center-header__chips ul {
@@ -269,6 +282,11 @@ const listId = `center-switch-${center.id}`;
 
     .center-header__cta {
       padding: 0 16px;
+    }
+
+    /* 768px 이상은 칩이 한 줄에 다 들어가므로 페이드를 두지 않는다 */
+    .center-header__chips::after {
+      display: none;
     }
   }
 </style>

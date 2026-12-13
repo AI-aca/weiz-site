@@ -296,6 +296,51 @@ test('바로 보기 창: 키보드만 — Enter 로 열기 · Tab 이 창 안에
   await context.close();
 });
 
+test('통합 메인 맨 위 공지 띠도 창(감사 개선 권장 1): 주소 = 글 주소 · 초점 · Esc · 뒤로 가기 · Enter · 초점 복귀 · [전체]는 목록으로 이동 — 360 · 1280', async () => {
+  for (const width of [360, 1280]) {
+    const { page, errors, context } = await open('/', width);
+    await page.waitForLoadState('networkidle');
+    const link = page.locator('#notices a[data-nbar-link]');
+    assert.equal(await link.getAttribute('href'), '/notices/203/');
+    assert.equal(await page.locator('#notices [data-post-modal] a[data-nbar-link]').count(), 1, '공지 링크가 data-post-modal 안에 있음');
+    // 누르기 → 창(글 화면으로 이동하지 않음)
+    await link.click();
+    await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+    assert.equal(await dialogOpen(page), true);
+    assert.equal(new URL(page.url()).pathname, '/notices/203/', '창이 열리면 주소가 글 주소');
+    assert.equal(await page.locator('dialog.pmodal h1').textContent(), '[가짜] 통합 공지');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'pmodal-title', '초점이 창 제목으로');
+    await axe(page, `통합 공지 띠 창 ${width}`);
+    assert.equal(await noHScroll(page), true);
+    await shot(page, `modal-hub-notice-${width}.png`);
+    // Esc → 닫힘 · 통합 메인 주소 · 초점은 공지 띠 링크로
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+    assert.equal(new URL(page.url()).pathname, '/');
+    assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-nbar-link')), true, '공지 띠 링크로 초점 복귀');
+    // 뒤로 가기 = 창만 닫기
+    await link.click();
+    await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+    await page.goBack();
+    await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+    assert.equal(new URL(page.url()).pathname, '/', '뒤로 가기 = 창 닫기, 통합 메인에 머묾');
+    // 키보드만: Enter 로 열기 → Esc
+    await link.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.activeElement?.id === 'pmodal-title');
+    assert.equal(new URL(page.url()).pathname, '/notices/203/');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('href')), '/notices/203/');
+    // [전체]는 목록 주소 — 창으로 열지 않고 이동
+    await page.locator('#notices .nbar__all').click();
+    await page.waitForURL(`${BASE}/notices/`);
+    assert.equal(await page.locator('dialog.pmodal[open]').count(), 0);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
 test('바로 보기 창: 움직임 줄이기면 여닫는 움직임 없음 · 아니면 휴대폰은 아래에서 올라옴', async () => {
   for (const reduced of [true, false]) {
     const { page, context } = await open('/songdo/notices/', 360, { reduced });
