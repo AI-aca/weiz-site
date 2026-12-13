@@ -11,12 +11,12 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AdminContext } from './boot';
-import { formatDateTime, h } from './dom';
-import { POST_TYPE_LABEL, type PostType } from '../posts';
-import { PAIR_TEXT } from './event-pair';
-import { requestText, requesterOf, type Requester } from './requester';
+import { formatDateTime, h } from './dom.ts';
+import { POST_TYPE_LABEL, type PostType } from '../posts.ts';
+import { PAIR_TEXT } from './event-pair.ts';
+import { requestText, requesterOf, type Requester } from './requester.ts';
 
-export { requesterOf, requestText, type Requester } from './requester';
+export { requesterOf, requestText, type Requester } from './requester.ts';
 
 export type QueueKind = PostType | 'event' | 'result';
 

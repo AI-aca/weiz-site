@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WARN_TEXT, nameLine, reviewWarnings, toneLine, visibleBody, warnCount, warnTexts } from '../review-warnings.ts';
 import { WHUB_CATEGORIES, headRequest, requestText, requesterOf } from '../requester.ts';
+import { loadQueue } from '../review-queue.ts';
 import { personNameSuspects } from '../../ai-guard.ts';
 import { toneCheck } from '../../tone.ts';
 
@@ -77,4 +78,50 @@ test('요청한 사람: 요청 계정이 있으면 운영실, 둘 다 빈 W-HUB 
   assert.equal(headRequest('staff', 'T'), '운영실 · T 요청');
   assert.equal(headRequest('whub', 'T'), 'W-HUB 에서 받음 · T');
   assert.equal(headRequest('none', 'T'), 'T 요청');
+});
+
+/** 가짜 Supabase: from(표).select(칸).eq().order() → { data, error }. 읽은 칸을 적어 둔다 */
+function fakeClient(tables: Record<string, Record<string, unknown>[]>) {
+  const selects: Record<string, string> = {};
+  const client = {
+    from(table: string) {
+      const q = {
+        select(cols: string) {
+          selects[table] = cols;
+          return q;
+        },
+        eq: () => q,
+        order: () => q,
+        then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: tables[table] ?? [], error: null }).then(ok),
+      };
+      return q;
+    },
+  };
+  return { client: client as unknown as Parameters<typeof loadQueue>[0], selects };
+}
+
+test('확인 대기 읽기: 요청한 사람 칸을 읽어 W-HUB · 운영실 · 빈 요청을 가르고, withText 일 때만 요약 · 본문을 같은 조회로 읽는다', async () => {
+  const tables = {
+    posts: [
+      { id: 9, type: 'story', center_id: 'songdo', category: '내신분석', title: '가짜 W-HUB 글', requested_at: '2026-12-14T02:36:00Z', requested_by: null, author_id: null, template: null, event_id: null, summary: '가짜 요약', body: '가짜 본문' },
+      { id: 10, type: 'notice', center_id: 'songdo', category: null, title: '가짜 운영실 글', requested_at: '2026-12-14T03:00:00Z', requested_by: 'u1', author_id: 'u1', template: null, event_id: null, summary: null, body: '본문' },
+      { id: 11, type: 'story', center_id: 'songdo', category: '수업 살펴보기', title: '가짜 빈 요청 글', requested_at: '2026-12-14T04:00:00Z', requested_by: null, author_id: null, template: null, event_id: null, summary: '', body: '' },
+    ],
+    events: [{ id: 'ev', center_id: 'songdo', title: '가짜 일정', event_at: null, requested_at: '2026-12-14T05:00:00Z', requested_by: 'u1' }],
+  };
+  const withText = fakeClient(tables);
+  const r = await loadQueue(withText.client, { withText: true });
+  assert.equal(r.error, null);
+  assert.match(withText.selects.posts, /(^|,)requested_by(,|$)/);
+  assert.match(withText.selects.posts, /(^|,)author_id(,|$)/);
+  assert.match(withText.selects.posts, /,summary,body$/);
+  assert.match(withText.selects.events, /(^|,)requested_by(,|$)/);
+  assert.deepEqual(r.items.map((x) => `${x.kind}-${x.id}:${x.from}`), ['story-9:whub', 'notice-10:staff', 'story-11:none', 'event-ev:staff']);
+  assert.deepEqual(r.items[0].text, { title: '가짜 W-HUB 글', summary: '가짜 요약', body: '가짜 본문' });
+
+  const plain = fakeClient(tables);
+  const d = await loadQueue(plain.client);
+  assert.doesNotMatch(plain.selects.posts, /summary|body/, '대시보드(withText 없음)가 요약 · 본문을 읽습니다');
+  assert.equal(d.items[0].text, undefined);
+  assert.equal(d.items[0].from, 'whub');
 });
