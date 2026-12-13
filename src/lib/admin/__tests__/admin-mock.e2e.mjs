@@ -340,7 +340,7 @@ async function main() {
           id: 7,
           type: 'story',
           center_id: 'songdo',
-          category: '행사',
+          category: '센터 이모저모',
           title: '발행된 글',
           status: 'published',
           pinned: false,
@@ -352,14 +352,14 @@ async function main() {
           cover_url: null,
           consent_confirmed: false,
         },
-        { id: 8, type: 'story', center_id: 'songdo', category: '행사', title: '임시저장 글', status: 'draft', pinned: false, published_at: null, updated_at: '2026-11-22T00:00:00Z', body: '본문', images: [], attachments: [], cover_url: null, consent_confirmed: false },
+        { id: 8, type: 'story', center_id: 'songdo', category: '센터 이모저모', title: '임시저장 글', status: 'draft', pinned: false, published_at: null, updated_at: '2026-11-22T00:00:00Z', body: '본문', images: [], attachments: [], cover_url: null, consent_confirmed: false },
       ];
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: rows } });
       await page.goto(`${BASE}/admin/stories/`);
       await page.getByText('발행된 글').waitFor();
       const first = log.find((l) => l.method === 'GET' && l.table === 'posts');
       assert.ok(first.search.includes('center_id=eq.songdo') && first.search.includes('type=eq.story'));
-      await page.getByLabel('분류').selectOption('행사');
+      await page.getByLabel('분류').selectOption('센터 이모저모');
       assert.deepEqual(
         await page.getByLabel('상태').locator('option').allTextContents(),
         ['전체', '임시저장', '확인 대기', '공개'],

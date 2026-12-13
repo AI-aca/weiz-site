@@ -449,7 +449,7 @@ export const FACTS_POSTS = [
     id: 264,
     type: 'story',
     center_id: 'songdo',
-    category: '학습노트',
+    category: '학습노트 및 우수일기',
     title: '[가짜] 우수 학습노트 요점 상자',
     body: '[가짜] 우수 학습노트 시험 글의 안내 문장입니다.',
     template: 'study_note',
@@ -477,7 +477,7 @@ export const FACTS_POSTS = [
     id: 266,
     type: 'story',
     center_id: 'songdo',
-    category: '학습노트',
+    category: '학습노트 및 우수일기',
     title: '[가짜] 우수 학습노트 좋은 점과 사진 한 장',
     body: '[가짜] 좋은 점 한 줄과 노트 사진 한 장만 넣은 글입니다.',
     template: 'study_note',
@@ -534,7 +534,7 @@ export const FACTS_POSTS = [
     id: 271,
     type: 'story',
     center_id: 'songdo',
-    category: '학습노트',
+    category: '학습노트 및 우수일기',
     title: '[가짜] 우수 학습노트 본문 없음',
     body: '',
     template: 'study_note',
@@ -574,7 +574,7 @@ export const FACTS_POSTS = [
     id: 282,
     type: 'story',
     center_id: 'songdo',
-    category: '학습노트',
+    category: '학습노트 및 우수일기',
     title: '[가짜] 우수 학습노트 정리 그림 최소',
     body: '[가짜] 핵심 요점 1줄과 주요 일정 1건만 넣은 정리 그림 시험 글입니다.',
     template: 'study_note',
@@ -710,7 +710,7 @@ export const FAKE_POSTS = [
     published_at: at(18),
   }),
   post({ id: 103, type: 'story', center_id: 'songdo', category: '수업 살펴보기', title: '[가짜] 수업 살펴보기 분류 글', body: '[가짜] 본문', published_at: at(16) }),
-  post({ id: 104, type: 'story', center_id: 'songdo', category: '행사', title: '[가짜] 행사 소식', body: '[가짜] 본문', published_at: at(14) }),
+  post({ id: 104, type: 'story', center_id: 'songdo', category: '센터 이모저모', title: '[가짜] 센터 이모저모 소식', body: '[가짜] 본문', published_at: at(14) }),
   post({
     id: 105,
     type: 'story',
@@ -721,10 +721,13 @@ export const FAKE_POSTS = [
     published_at: at(12),
   }),
   post({ id: 106, type: 'story', center_id: 'songdo', category: '수업 살펴보기', title: '[가짜] 임시저장 글', body: '보이면 안 됨', status: 'draft', published_at: null }),
-  post({ id: 107, type: 'story', center_id: 'cheongna', category: '행사', title: '[가짜] 청라 행사', body: '[가짜] 본문', published_at: at(10) }),
+  post({ id: 107, type: 'story', center_id: 'cheongna', category: '센터 이모저모', title: '[가짜] 청라 이모저모', body: '[가짜] 본문', published_at: at(10) }),
   post({ id: 201, type: 'notice', center_id: 'songdo', category: null, title: '[가짜] 송도 고정 공지', body: '[가짜] 공지 본문', pinned: true, published_at: at(5) }),
   post({ id: 202, type: 'notice', center_id: 'songdo', category: null, title: '[가짜] 송도 공지', body: '[가짜] 공지 본문', published_at: at(19) }),
   post({ id: 203, type: 'notice', center_id: null, category: null, title: '[가짜] 통합 공지', body: '[가짜] 5개 센터 공통 공지 본문', published_at: at(17) }),
+  // 일반 공지의 기본 사진은 제목 · 요약 낱말로 고른다(src/lib/notice-photo.ts): 204 요약 "특강" → 행사 사진(제목엔 낱말 없음).
+  // 발행일은 안내 글(231~234)보다 앞(목록 뒤쪽, 센터 메인 최근 글 칸에 끼지 않게). 송도 + 통합 공지가 20건(한 쪽)을 넘지 않게 한 건만.
+  post({ id: 204, type: 'notice', center_id: 'songdo', category: null, title: '[가짜] 겨울방학 일정 알림', summary: '[가짜] 겨울방학 특강 일정을 알려 드립니다.', body: '[가짜] 공지 본문', published_at: at(1, 1) }),
   post({
     id: 301,
     type: 'admission',
@@ -746,7 +749,7 @@ export const FAKE_POSTS = [
 
 /** 빌드 뒤에 발행된 글(정적 페이지 없음) — 브라우저 가로채기 시험에서만 더한다. */
 export const LATE_POSTS = [
-  post({ id: 108, type: 'story', center_id: 'songdo', category: '행사', title: '[가짜] 빌드 뒤 발행된 글', body: '[가짜] 대체 주소로 그려지는 본문\n\n<script>window.__xss=1</script>', published_at: at(25) }),
+  post({ id: 108, type: 'story', center_id: 'songdo', category: '센터 이모저모', title: '[가짜] 빌드 뒤 발행된 글', body: '[가짜] 대체 주소로 그려지는 본문\n\n<script>window.__xss=1</script>', published_at: at(25) }),
 ];
 
 /**

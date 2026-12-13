@@ -196,7 +196,7 @@ test('송도 메인: 실적·로드맵 탭·센터 이야기(최신 조회)·공
 
     const titles = await page.locator('#stories [data-slot="title"]').allTextContents();
     assert.ok(!titles.includes('[가짜] 임시저장 글'), '임시저장 글이 보입니다');
-    assert.ok(!titles.includes('[가짜] 청라 행사'), '다른 센터 글이 보입니다');
+    assert.ok(!titles.includes('[가짜] 청라 이모저모'), '다른 센터 글이 보입니다');
     assert.equal(titles[0], '[가짜] 2학기 기말 수학 내신분석', '상단 고정 글이 먼저');
     assert.equal(await page.locator('#stories a[data-slot="link"]').first().getAttribute('href'), '/songdo/stories/101/');
     assert.equal(await page.locator('#stories a[data-slot="link"]').nth(1).getAttribute('href'), '/songdo/stories/view/?no=108');
@@ -385,7 +385,7 @@ test('글 목록 0건: 센터 이야기·공지사항·통합 공지 목록이 "
  * 가짜 글: 청라는 센터 이야기 1건(107), 시흥배곧·김포한강은 0건. 실적은 가짜 학생별 줄에서 그 센터가 center_ids 에 든 공개 줄(BOARD).
  */
 const OTHER_CENTERS = [
-  { id: 'cheongna', name: '청라센터', label: '청라', stories: ['[가짜] 청라 행사'] },
+  { id: 'cheongna', name: '청라센터', label: '청라', stories: ['[가짜] 청라 이모저모'] },
   { id: 'baegot', name: '시흥배곧센터', label: '시흥배곧', stories: [] },
   { id: 'gimpo', name: '김포한강센터', label: '김포한강', stories: [] },
 ];
@@ -452,13 +452,13 @@ test('산본 센터 이야기 목록: 0건 "준비 중입니다" → 조회로 �
     ...FAKE_TABLES.posts.find((p) => p.id === 104),
     id: 902,
     center_id: 'sanbon',
-    category: '행사',
-    title: '[가짜] 산본 행사 소식',
+    category: '센터 이모저모',
+    title: '[가짜] 산본 이모저모 소식',
   };
   const data = { ...DATA, posts: [...DATA.posts, late] };
   const a = await open('/sanbon/stories/', 360, { data });
   await a.page.locator('[data-list] > li').first().waitFor({ timeout: 10_000 });
-  assert.deepEqual(await a.page.locator('[data-list] [data-slot="title"]').allTextContents(), ['[가짜] 산본 행사 소식']);
+  assert.deepEqual(await a.page.locator('[data-list] [data-slot="title"]').allTextContents(), ['[가짜] 산본 이모저모 소식']);
   assert.equal(await a.page.locator('[data-list] a').first().getAttribute('href'), '/sanbon/stories/view/?no=902', '빌드 뒤 글은 대체 주소');
   assert.equal(await a.page.locator('[data-status]').isHidden(), true);
   await a.context.close();

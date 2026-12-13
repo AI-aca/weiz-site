@@ -120,7 +120,7 @@ test('센터 이야기 목록: 카드 · 분류 거르기 · 임시저장/다른
     const titles = await page.locator('[data-list] [data-slot="title"]').allTextContents();
     // 송도 센터 이야기 5(101~105) + 빌드 뒤 글 108 + 요점 상자 틀 글(수업 살펴보기 · 우수 학습노트)
     assert.equal(titles.length, 6 + FACTS_POSTS.filter((p) => p.type === 'story').length);
-    assert.ok(!titles.includes('[가짜] 임시저장 글') && !titles.includes('[가짜] 청라 행사'));
+    assert.ok(!titles.includes('[가짜] 임시저장 글') && !titles.includes('[가짜] 청라 이모저모'));
     assert.equal(await page.locator('[data-list] a', { hasText: '빌드 뒤 발행된 글' }).getAttribute('href'), '/songdo/stories/view/?no=108');
     assert.equal(await page.locator('[data-list] img[src="x"]').count(), 0);
     assert.equal(await page.title(), '센터 이야기 | 송도센터 | WEIZMANN');
@@ -558,7 +558,7 @@ test('학급개설안내 틀: 반 1개 · 8개(긴 반 이름 · 빈 선택 칸)
       assert.equal(m.btnHref, '/reserve/?center=songdo&type=test', '지금 사이트의 진단 테스트 예약 길');
       assert.ok(m.btnHeight >= 44, '터치 44px');
       assert.equal(m.ctaHidden, true, '틀의 예약 상자가 있으면 아래 기본 예약 한 줄은 숨김');
-      assert.equal(m.category, '학급 안내');
+      assert.equal(m.category, '개강반');
       assert.equal(await page.getByRole('rowheader', { name: no === 212 ? LONG_CLASS_NAME : '[가짜] 반 1' }).count() >= 1, true);
       await axe(page, `학급개설안내 ${no} ${width}`);
       await page.screenshot({ path: path.join(SHOTS, `class-open-${no}-${width}.png`), fullPage: true });
@@ -838,7 +838,7 @@ const FACTS_WANT = {
     ol: 0,
     gallery: 1,
     where: 'none',
-    category: '공지',
+    category: '일반 공지',
   },
   263: {
     head: ['수업 한눈에'],
@@ -858,19 +858,19 @@ const FACTS_WANT = {
     ol: 4,
     gallery: 2,
     where: 'tail',
-    category: '학습노트',
+    category: '학습노트 및 우수일기',
   },
   265: { head: ['수업 한눈에'], dt: ['수업'], dd: ['[가짜] 분수의 덧셈을 그림으로 익힌 수업'], h2: [], ol: 0, gallery: 0, where: 'body', category: '수업 살펴보기' },
-  266: { head: ['학습노트 한눈에'], dt: ['좋은 점'], dd: ['[가짜] 풀이 순서를 번호로 적었습니다'], h2: [], ol: 0, gallery: 1, where: 'tail', category: '학습노트' },
-  267: { head: ['알림 한눈에'], dt: ['대상'], dd: ['[가짜] 중등 전체 반'], h2: [], ol: 0, gallery: 0, where: 'none', category: '공지' },
+  266: { head: ['학습노트 한눈에'], dt: ['좋은 점'], dd: ['[가짜] 풀이 순서를 번호로 적었습니다'], h2: [], ol: 0, gallery: 1, where: 'tail', category: '학습노트 및 우수일기' },
+  267: { head: ['알림 한눈에'], dt: ['대상'], dd: ['[가짜] 중등 전체 반'], h2: [], ol: 0, gallery: 0, where: 'none', category: '일반 공지' },
   // 경계 화면: 요점 칸이 모두 비고 할 일만 → 요점 상자 없이 본문 + 확인해 주세요
-  268: { facts: 0, head: [], dt: [], dd: [], h2: ['확인해 주세요'], ol: 0, gallery: 0, where: 'none', category: '공지' },
+  268: { facts: 0, head: [], dt: [], dd: [], h2: ['확인해 주세요'], ol: 0, gallery: 0, where: 'none', category: '일반 공지' },
   // 알림 종류 배지만 → 요점 상자 없이 본문 위 배지 한 줄(제목 "알림 한눈에" 없음, W1 다듬기)
-  269: { facts: 0, tag: '휴원', head: [], dt: [], dd: [], h2: [], ol: 0, gallery: 0, where: 'none', category: '공지' },
+  269: { facts: 0, tag: '휴원', head: [], dt: [], dd: [], h2: [], ol: 0, gallery: 0, where: 'none', category: '일반 공지' },
   // 본문 없음: 요점 상자 바로 아래 소제목 + 번호 목록, 사진 1장, 예약 상자는 사진 뒤
   270: { head: ['수업 한눈에'], dt: ['수업'], dd: ['[가짜] 본문 없이 목록만 넣은 수업'], h2: ['수업에서 한 일'], ol: 2, gallery: 1, where: 'tail', category: '수업 살펴보기' },
   // 본문 · 목록 없음: 요점 상자 바로 아래 사진 2장, 예약 상자는 사진 뒤
-  271: { head: ['학습노트 한눈에'], dt: ['과목', '좋은 점'], dd: ['수학', '[가짜] 본문 없이 사진만 붙은 노트'], h2: [], ol: 0, gallery: 2, where: 'tail', category: '학습노트' },
+  271: { head: ['학습노트 한눈에'], dt: ['과목', '좋은 점'], dd: ['수학', '[가짜] 본문 없이 사진만 붙은 노트'], h2: [], ol: 0, gallery: 2, where: 'tail', category: '학습노트 및 우수일기' },
 };
 const FACTS_NOS = [261, 263, 264, 265, 266, 267, 268, 269, 270, 271];
 
@@ -994,7 +994,7 @@ test('요점 상자 틀: 일반 공지 · 수업 살펴보기 · 우수 학습�
     assert.equal(b.where, 'none');
     assert.equal(b.ctaHidden, false);
     assert.ok(b.scroll <= 0);
-    assert.equal(b.category, '공지', '분류 자리는 틀 이름(자료가 틀려도)');
+    assert.equal(b.category, '일반 공지', '분류 자리는 공지 종류(자료가 틀려도)');
     assert.match(await bad.page.locator('[data-f="body"]').textContent(), /본문만 보여야 합니다/);
     assert.ok(!(await bad.page.content()).includes('아침 9시'), '틀린 자료 글자가 화면에 나오지 않음');
     await factsShot(bad.page, `facts-262-bad-${width}.png`);
@@ -1295,7 +1295,8 @@ test('설명회·간담회 안내 글: 신청 중 · 신청 마감 · 끝난 행
       await evReady(page);
       const m = await evMetrics(page);
       assert.ok(m.scroll <= 0, `${no} ${width}: 가로 스크롤 ${m.scroll}px`);
-      assert.equal(m.category, '설명회·행사');
+      // 분류 자리는 짝 일정 종류(원장님 결정 2026-12-14): 231 간담회 · 232 · 234 설명회 · 233 행사
+      assert.equal(m.category, { 231: '간담회', 232: '설명회', 233: '행사', 234: '설명회' }[no]);
       assert.equal(m.first, true, '일정 상자는 본문 맨 위');
       assert.equal(m.last, true, '예약 상자 · 일정 링크는 본문 맨 아래');
       assert.equal(m.ctaHidden, true, '아래 기본 진단 테스트 예약 한 줄은 숨김');
@@ -1364,7 +1365,7 @@ test('설명회·간담회 안내 글: 세 그리기 길이 같은 마크업 —
       assert.equal(await q.page.locator('[data-f="body"]').innerHTML(), staticHtml, `${no}: 대체 주소 마크업이 정적 글과 다름`);
       assert.equal(await q.page.locator('[data-f="cta"]').isHidden(), true);
       assert.equal(await q.page.locator('[data-f="ended"]').isHidden(), staticEnded);
-      assert.equal(await q.page.locator('[data-f="category"]').textContent(), '설명회·행사');
+      assert.equal(await q.page.locator('[data-f="category"]').textContent(), { 231: '간담회', 232: '설명회', 233: '행사' }[no], '대체 주소도 짝 일정 종류');
       assert.deepEqual(q.errors, []);
       await q.context.close();
 

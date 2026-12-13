@@ -123,23 +123,48 @@ test('공지 종류 고르기: 실제 있는 종류만 칩 · 고르면 그 종�
     const { page, errors, context, requests } = await open('/songdo/notices/', width);
     await settle(page);
     const chips = page.locator('nav[aria-label="공지사항 종류"] a');
-    assert.deepEqual(await chips.allTextContents().then((t) => t.map((s) => s.trim())), ['전체', '설명회·행사', '소식지', '학급 안내', '일반 공지']);
+    // 원장님 결정 2026-12-14: 소식지 / 설명회 / 간담회 / 개강반 / 행사 / 일반 공지(설명회 · 간담회 · 행사는 안내 글의 짝 일정 종류)
+    assert.deepEqual(await chips.allTextContents().then((t) => t.map((s) => s.trim())), ['전체', '소식지', '설명회', '간담회', '개강반', '행사', '일반 공지']);
     assert.equal(await chips.first().getAttribute('aria-current'), 'true');
     for (const c of await chips.all()) assert.ok((await c.boundingBox()).height >= 44, '칩 터치 44px');
     await shot(page, `notice-kinds-all-${width}.png`);
 
-    await chips.filter({ hasText: '설명회·행사' }).click();
-    await page.waitForURL(/\?kind=event$/);
+    await chips.filter({ hasText: /^설명회$/ }).click();
+    await page.waitForURL(/\?kind=briefing$/);
     await settle(page);
     const titles = await page.locator('[data-list] [data-slot="title"]').allTextContents();
-    assert.deepEqual(titles.sort(), ['[가짜] 5개 센터 통합 설명회 안내', '[가짜] 마감된 설명회 안내', '[가짜] 중등 학부모 간담회 안내', '[가짜] 지난 행사 안내'].sort());
-    assert.equal(await chips.filter({ hasText: '설명회·행사' }).getAttribute('aria-current'), 'true');
-    assert.ok(requests.some((u) => /posts\?.*template=eq\.event_notice/.test(decodeURIComponent(u))), '최신 조회도 종류로 거른다');
+    assert.deepEqual(titles.sort(), ['[가짜] 5개 센터 통합 설명회 안내', '[가짜] 마감된 설명회 안내'].sort());
+    assert.equal(await chips.filter({ hasText: /^설명회$/ }).getAttribute('aria-current'), 'true');
+    assert.ok(
+      requests.some((u) => /posts\?.*template=eq\.event_notice/.test(decodeURIComponent(u)) && /event_id=in\./.test(decodeURIComponent(u))),
+      '최신 조회도 종류(짝 일정 종류)로 거른다',
+    );
     assert.equal(await noHScroll(page), true);
     await axe(page, `종류 고르기 ${width}`);
     await shot(page, `notice-kinds-event-${width}.png`, true);
     assert.deepEqual(errors, []);
     await context.close();
+  }
+  // 간담회 · 행사(짝 일정이 설명회 · 간담회가 아닌 안내 글). 예전 주소 ?kind=event 는 지금 "행사"로 열린다(깨지지 않음)
+  for (const [kind, label, want] of [
+    ['meeting', '간담회', ['[가짜] 중등 학부모 간담회 안내']],
+    ['event', '행사', ['[가짜] 지난 행사 안내']],
+  ]) {
+    const k = await open(`/songdo/notices/?kind=${kind}`, 360);
+    await settle(k.page);
+    assert.deepEqual(await k.page.locator('[data-list] [data-slot="title"]').allTextContents(), want, kind);
+    assert.equal(await k.page.locator(`nav[aria-label="공지사항 종류"] a[data-kind-filter="${kind}"]`).getAttribute('aria-current'), 'true');
+    assert.equal(await k.page.locator('nav[aria-label="공지사항 종류"] a[aria-current="true"]').textContent().then((t) => t.trim()), label);
+    assert.deepEqual(k.errors, []);
+    await k.context.close();
+  }
+  // 칩에 없는 열쇠(예: 옛 열쇠를 잘못 적은 주소)는 전체 목록
+  {
+    const k = await open('/songdo/notices/?kind=nope', 360);
+    await settle(k.page);
+    assert.ok((await k.page.locator('[data-list] > li').count()) > 10);
+    assert.equal(await k.page.locator('nav[aria-label="공지사항 종류"] a').first().getAttribute('aria-current'), 'true');
+    await k.context.close();
   }
   // 일반 공지: 따로 칩이 있는 틀이 아닌 글(틀 없음 · 일반 공지 틀)
   const { page, context } = await open('/songdo/notices/?kind=general', 360);
@@ -152,7 +177,7 @@ test('공지 종류 고르기: 실제 있는 종류만 칩 · 고르면 그 종�
 
 test('설명회 안내 글 카드: 신청 받는 중 · 마감일 + [참석 예약] · 마감 · 끝난 행사는 단추 없음 · 360 · 768 · 1280', async () => {
   for (const width of [360, 768, 1280]) {
-    const { page, errors, context } = await open('/songdo/notices/?kind=event', width);
+    const { page, errors, context } = await open('/songdo/notices/', width);
     await settle(page);
     const open_ = card(page, '[가짜] 중등 학부모 간담회 안내');
     assert.match(await open_.locator('[data-slot="ev-state"]').textContent(), /^신청 받는 중 · 5월 13일\([일월화수목금토]\) 마감$/);
@@ -179,7 +204,7 @@ test('설명회 안내 글 카드: 신청 받는 중 · 마감일 + [참석 예�
 
 test('카드 [참석 예약] → 같은 창에 짧은 예약 양식(설명회 · 센터 미리 채움, 꼭 필요한 칸만) → 제출 → 같은 창 접수 안내 · 360 · 768 · 1280', async () => {
   for (const width of [360, 768, 1280]) {
-    const { page, errors, context, posts } = await open('/songdo/notices/?kind=event', width);
+    const { page, errors, context, posts } = await open('/songdo/notices/?kind=meeting', width);
     await settle(page);
     const y = await page.evaluate(() => window.scrollY);
     await card(page, '[가짜] 중등 학부모 간담회 안내').locator('[data-slot="ev-reserve"]').click();
@@ -236,7 +261,7 @@ test('카드 [참석 예약] → 같은 창에 짧은 예약 양식(설명회 ·
     // [닫기] → 목록 그대로
     await page.locator('dialog.pmodal [data-booking-result] [data-act="close"]').click();
     await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
-    assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, '/songdo/notices/?kind=event');
+    assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, '/songdo/notices/?kind=meeting');
     assert.equal(await page.evaluate(() => window.scrollY), y);
     assert.deepEqual(errors, []);
     await context.close();
@@ -390,22 +415,35 @@ test('설명회 일정(/events/ · 통합 메인): 카드 + 상태 · 마감일 
   await context.close();
 });
 
-test('채점 #110 경미 2 · 3: 768 3열 남색 칸 높이(긴 제목 세 줄) · 1280 창 대표 이미지 높이 상한', async () => {
-  const LONG = '[가짜] 아주 긴 공지 제목 — 세 줄까지 차는 제목으로 768 폭 3열 남색 칸에서 종류 글자가 잘리지 않는지 보는 시험 글자입니다';
+test('채점 #110 경미 3 · 센터 메인 공지 카드: 긴 제목도 아래 글자 칸에 다 보이고 그림 칸은 기본 사진 2:1(남색 칸 없음) · 1280 창 대표 이미지 높이 상한', async () => {
+  const LONG = '[가짜] 아주 긴 공지 제목 — 세 줄까지 차는 제목으로 768 폭 3열 카드에서 종류 글자와 제목이 잘리지 않는지 보는 시험 글자입니다';
   const data = { ...DATA, posts: DATA.posts.map((p) => (p.id === 201 ? { ...p, title: LONG } : p)) };
   for (const width of [360, 768, 1280]) {
     const { page, context } = await open('/songdo/', width, { data });
     await page.locator('#notice').scrollIntoViewIfNeeded();
-    await page.waitForFunction((t) => [...document.querySelectorAll('#notice [data-slot="tile-title"]')].some((e) => e.textContent === t), LONG);
+    await page.waitForFunction((t) => [...document.querySelectorAll('#notice [data-slot="title"]')].some((e) => e.textContent === t), LONG);
     const m = await page.locator('#notice [data-list] > li').first().evaluate((li) => {
-      const tile = li.querySelector('.pcard__tile');
-      const kind = li.querySelector('.pcard__tile-kind');
-      const t = tile.getBoundingClientRect();
-      const k = kind.getBoundingClientRect();
-      return { h: t.height, kindInside: k.top >= t.top - 0.5 };
+      const media = li.querySelector('.pcard__media').getBoundingClientRect();
+      const img = li.querySelector('[data-slot="fallback-img"]');
+      const title = li.querySelector('[data-slot="title"]');
+      const kind = li.querySelector('[data-slot="category"]');
+      return {
+        ratio: media.width / media.height,
+        src: img?.getAttribute('src') ?? '',
+        imgVisible: Boolean(img && img.getBoundingClientRect().height > 0),
+        tile: li.querySelectorAll('.pcard__tile, [data-slot="tile"]').length,
+        titleFull: title.scrollHeight <= title.clientHeight + 1 && !title.classList.contains('sr-only'),
+        kind: kind.textContent,
+        kindShown: !kind.hidden && kind.getBoundingClientRect().height > 0,
+      };
     });
-    assert.ok(m.h >= 148, `${width}: 남색 칸 높이 ${m.h}`);
-    assert.equal(m.kindInside, true, `${width}: 종류 글자가 칸 위로 잘림`);
+    assert.ok(Math.abs(m.ratio - 2) < 0.05, `${width}: 그림 칸 비율 ${m.ratio}`);
+    assert.match(m.src, /^\/img\/notice-general-[ab]-\d+\.webp$/, `${width}: 일반 공지 기본 사진`);
+    assert.equal(m.imgVisible, true);
+    assert.equal(m.tile, 0, `${width}: 남색 칸이 남아 있음`);
+    assert.equal(m.titleFull, true, `${width}: 제목이 잘림`);
+    assert.equal(m.kind, '일반 공지');
+    assert.equal(m.kindShown, true);
     await page.locator('#notice').screenshot({ path: path.join(SHOTS, `center-notices-long-${width}.png`) });
     await context.close();
   }
@@ -473,7 +511,7 @@ test('창 안 설명회 상세의 "안내 글 보기"는 같은 창에서 안내
 
 test('채점 #113 막음 1: 종류를 골라 거른 목록에서 창의 이전 · 다음은 보이는 카드 사이만 · 처음 · 끝에서 반대쪽 단추 꺼짐 · 글 아래 링크도 같게', async () => {
   for (const width of [360, 1280]) {
-    const { page, errors, context } = await open('/songdo/notices/?kind=event', width);
+    const { page, errors, context } = await open('/songdo/notices/?kind=newsletter', width);
     await settle(page);
     const order = await page.locator('[data-list] > li a[data-slot="link"]').evaluateAll((as) => as.map((a) => a.getAttribute('href')));
     assert.ok(order.length >= 3, order.join(','));
@@ -509,7 +547,7 @@ test('채점 #113 막음 1: 종류를 골라 거른 목록에서 창의 이전 �
     await shot(page, `filtered-step-last-${width}.png`);
     await page.goBack();
     await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
-    assert.equal(new URL(page.url()).search, '?kind=event');
+    assert.equal(new URL(page.url()).search, '?kind=newsletter');
     assert.deepEqual(errors, []);
     await context.close();
   }
@@ -517,7 +555,7 @@ test('채점 #113 막음 1: 종류를 골라 거른 목록에서 창의 이전 �
 
 test('채점 #113 권고 1: 예약 양식 창의 위 막대는 [닫기]만(이전 · 다음 · 공유 · 인쇄 감춤), 글 창은 그대로 · 360 · 1280', async () => {
   for (const width of [360, 1280]) {
-    const { page, errors, context } = await open('/songdo/notices/?kind=event', width);
+    const { page, errors, context } = await open('/songdo/notices/?kind=meeting', width);
     await settle(page);
     await card(page, '[가짜] 중등 학부모 간담회 안내').locator('[data-slot="ev-reserve"]').click();
     await reserveReady(page);
