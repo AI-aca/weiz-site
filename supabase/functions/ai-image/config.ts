@@ -32,7 +32,7 @@ export const IMAGE_MAX_BYTES = 6 * 1024 * 1024;
 export const IMAGE_MIME = ['image/png', 'image/jpeg', 'image/webp'] as const;
 
 /** 프롬프트 판: 지시 · 검사 모양을 바꾸면 올린다(ai_runs.prompt_version, 40자까지) */
-export const PROMPT_VERSION = 'ai-image-2026-12-12-a';
+export const PROMPT_VERSION = 'ai-image-2026-12-14-a';
 /** 기록의 목적(ai_runs.purpose — 묶음 AE) */
 export const PURPOSE = 'image';
 /** 기록의 틀 이름(ai_runs.template, 1~40자) */
