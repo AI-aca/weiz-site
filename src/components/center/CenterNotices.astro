@@ -136,13 +136,10 @@ const events = await Promise.all(initial.map((p) => builtPostEvent(p)));
     }
   }
 
+  /* PC: 센터 이야기와 같은 카드 폭(.container 1320px 안 3열 · 간격 20px, 총괄 결정 2026-12-13) */
   @media (min-width: 1024px) {
-    .notice__list,
-    .notice__empty,
-    .notice__head {
-      max-width: 880px;
-      margin-right: auto;
-      margin-left: auto;
+    .notice__list {
+      gap: 20px;
     }
 
     .notice__head {
