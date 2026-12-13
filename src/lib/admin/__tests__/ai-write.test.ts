@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AI_TEMPLATES,
+  AI_TEXT,
   FAIL_TEXT,
   POST_LIMIT_TEXT,
   aiData,
@@ -33,10 +34,12 @@ import {
   setAnswer,
   sourcesRow,
   squash,
+  toneGuard,
   type AiUsed,
   type NameAnswers,
 } from '../ai-write.ts';
 import { publishCheck, verdict } from '../publish-check.ts';
+import { toneGuard as serverToneGuard } from '../../../../supabase/functions/ai-write/handler.ts';
 
 const CLASSES = {
   classes: [
@@ -668,4 +671,40 @@ test('말투 경고 ↔ 이름 물음 격리: 말투 경고(title_end 등)는 to
   const hy = applyAnswers({ ...both, draft: { ...both.draft, body: '가짜 교재를 확인하세요.' } }, [], noAnswers());
   assert.equal(hy.kind, 'rejected');
   if (hy.kind === 'rejected') assert.deepEqual(hy.hits.map((h) => h.rule), ['haeyo']);
+});
+
+test('toneGuard: 서버(handler.ts) ↔ 화면(ai-write.ts) 같은 입력에 같은 걸림 · 경고(PR #118 권고 — 두 벌 코드가 어긋나지 않게)', () => {
+  const cases = [
+    { title: '[가짜] 겨울 수학 반 안내', summary: '사고력 수학 반을 소개합니다.', body: '가짜 문제 풀이 수업입니다. 반마다 시간은 아래 표에서 보실 수 있습니다.' },
+    { title: '[가짜] 설명회 안내', summary: '공부 방법을 나눕니다.', body: '일시와 신청 상태는 위 일정 상자에서 보실 수 있습니다. 많은 관심과 참여를 부탁드립니다!' },
+    { title: '[가짜] 과학 반', summary: '실험 수업입니다.', body: '가짜 교재를 확인하세요. 실험을 진행하였습니다. 따라서 결과를 정리합니다.' },
+    { title: `[가짜] ${SUPER}의 수업`, summary: '가짜 반입니다.', body: `가짜 ${SUPER}의 수업입니다. 가짜 합격을 보장합니다.` },
+    {
+      title: '[가짜] 영재학교 전형 흐름',
+      summary: '전형 단계를 정리했습니다.',
+      body: '## 서류\n\n서류를 냅니다.\n\n## 면담\n\n면담을 해요.',
+      sections: [
+        { heading: '서류', text: '서류를 냅니다.' },
+        { heading: '완벽한 면담', text: '면담을 해요. 아래 표에서 보실 수 있습니다.' },
+      ],
+    },
+    { title: '', summary: '', body: '' },
+  ];
+  let blocks = 0;
+  let warns = 0;
+  for (const d of cases) {
+    const screen = toneGuard(d);
+    const server = serverToneGuard(d);
+    assert.deepEqual(screen, server, d.title || '(빈 초안)');
+    blocks += screen.blocks.length;
+    warns += screen.warns.length;
+  }
+  // 늘 빈 결과끼리 같은 것이 아니게: 걸림 · 경고가 실제로 나온 입력을 견준다
+  assert.ok(blocks > 0 && warns > 0, `blocks ${blocks} · warns ${warns}`);
+  assert.ok(toneGuard(cases[0]).warns.some((h) => h.rule === 'box_pointer'));
+  assert.ok(toneGuard(cases[4]).blocks.some((h) => h.field === 'heading'));
+});
+
+test('말투 참고(toneWarns) 머리줄: 건수와 "막지 않는다"를 함께 말한다(노란 표시 — 쓰기 · 공개 잠금과 무관)', () => {
+  assert.equal(AI_TEXT.toneWarns(2), '말투 참고 2곳 — 고치면 더 자연스럽습니다(쓰기 · 공개는 막지 않습니다)');
 });

@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { aiTextCheck } from '../_shared/ai-guard.ts';
+import { toneCheck } from '../_shared/tone.ts';
 import { PROMPT_MARKER } from '../_shared/prompt-marker.ts';
 import { GEMINI_ENDPOINT, MODEL, RETRY_MIN_LEFT_MS } from './config.ts';
 import { beginFailure, finishFailureCode, geminiFailure } from './errors.ts';
@@ -14,12 +15,9 @@ import {
   CLASS_TABLE_COLUMNS,
   DATA_IS_NOT_INSTRUCTION,
   EVENT_BOX_COLUMNS,
-  EVENT_POINTER_EXAMPLE,
-  EVENT_POINTER_WORDS,
   geminiRequestBody,
+  NO_BOX_POINTER,
   systemInstruction,
-  TABLE_POINTER_EXAMPLE,
-  TABLE_POINTER_WORDS,
   userText,
 } from './prompt.ts';
 import { CLASS_HEAD } from '../../../src/lib/post-template.ts';
@@ -56,13 +54,31 @@ test('프롬프트: 반 목록 표 칸은 방문자 표(CLASS_HEAD)와 같고, �
   // 표가 보여 주는 칸(마지막 칸 개강일은 "수업을 시작하는 날"로 풀어 씀 — "개강"은 검사가 막는 낱말)
   assert.ok(s.includes('반 목록 표는 반마다 반 이름과 한 줄 설명 · 과목 · 대상 · 요일 · 시간 · 수업을 시작하는 날을 보여 준다'), s);
   assert.ok(s.includes('표에 없는 것(모집 · 정원 · 수강료 · 신청 방법 · 상담)을 표에서 확인하라고 쓰지 않는다'), s);
-  assert.ok(s.includes(`표를 가리킬 때 쓸 수 있는 말은 ${TABLE_POINTER_WORDS.join(' · ')}뿐이다`), s);
-  for (const w of TABLE_POINTER_WORDS) assert.ok(CLASS_TABLE_COLUMNS.includes(w) || w === '반 이름', w);
+  assert.ok(s.includes('표를 가리키는 문장을 쓰지 않는다'), s);
 });
 
-test('프롬프트: 지시문이 권하는 표현(따옴표 예문 · 표 · 일정 상자를 가리키는 말)은 그대로 써도 aiTextCheck 를 통과한다(검사와 지시문이 서로 맞음)', () => {
+test('프롬프트: 표 · 일정 상자를 가리키라는 지시 · 예문이 없다(docs/19 8절 — box_pointer 경고를 지시문이 부르지 않게, PR #118 권고)', () => {
+  // 옛 예문은 말투 검사에서 box_pointer 경고가 난다(그래서 지시문에서 뺐다)
+  const OLD = ['반마다 대상과 요일, 시간은 아래 표에서 보실 수 있습니다.', '일시와 신청 상태는 위 일정 상자에서 보실 수 있습니다.'];
+  for (const p of OLD) {
+    const r = toneCheck({ title: '수업 안내', summary: '안내 요약입니다.', body: p }, { source: 'ai' });
+    assert.ok(r.hits.some((h) => h.rule === 'box_pointer'), p);
+  }
+  for (const t of ['class_open', 'event_notice', 'admission_info']) {
+    const s = systemInstruction(t);
+    for (const p of OLD) assert.ok(!s.includes(p), `${t}: ${p}`);
+    assert.doesNotMatch(s, /가리킬 때 쓸 수 있는 말/, t);
+    assert.doesNotMatch(s, /보라고 글 전체에서 한 번만 안내/, t);
+    assert.doesNotMatch(s, /에서 보실 수 있습니다/, t);
+    // 입시정보는 [문체] 절이 따로다(표 · 일정 상자가 없다 — 가리키라는 지시만 없으면 된다)
+    if (t !== 'admission_info') assert.ok(s.includes(NO_BOX_POINTER), t);
+  }
+  assert.ok(systemInstruction('event_notice').includes('일정 상자를 가리키는 문장을 쓰지 않는다'));
+});
+
+test('프롬프트: 지시문이 권하는 표현(따옴표 예문)은 그대로 써도 aiTextCheck 를 통과한다(검사와 지시문이 서로 맞음)', () => {
   const check = (s) => aiTextCheck({ title: '수업 안내', summary: '안내 요약입니다.', body: s });
-  const said = [TABLE_POINTER_EXAMPLE, EVENT_POINTER_EXAMPLE, ...TABLE_POINTER_WORDS, ...EVENT_POINTER_WORDS];
+  const said = [];
   for (const t of ['class_open', 'event_notice']) {
     const s = systemInstruction(t);
     const lines = s.split('\n');
@@ -70,6 +86,7 @@ test('프롬프트: 지시문이 권하는 표현(따옴표 예문 · 표 · 일
     const style = lines.slice(lines.indexOf('[문체]') + 1, lines.indexOf('[자료]'));
     for (const line of [lines[2], ...style]) for (const m of line.matchAll(/"([^"]+)"/g)) if (!['개강', '학년', '다루는 내용'].includes(m[1])) said.push(m[1]);
   }
+  assert.ok(said.length > 0, '따옴표 예문을 하나도 못 찾음');
   for (const p of said) assert.deepEqual(check(`${p}`).hits.filter((h) => h.rule !== 'length'), [], p);
   // 옛 지시처럼 칸 이름을 그대로 쓰면 걸린다는 것(그래서 지시문에서 뺐다)
   assert.equal(check('각 반의 과목, 대상, 요일, 시간, 개강일은 아래 표에서 확인해 주세요.').passed, false);
@@ -100,7 +117,7 @@ test('프롬프트: 일정 상자 칸은 방문자 일정 상자(eventBoxNode)�
   assert.doesNotMatch(s, /대상 · 정원은/);
 });
 
-test('프롬프트: 일정 상자를 가리키는 말은 늘 보이는 칸(일시 · 신청 상태)만 — 장소 · 대상은 비면 상자에 없고 AI 는 비었는지 모른다(2차 채점 새 문제 11)', () => {
+test('프롬프트: 일정 상자 칸을 문장에서 들어 말하지 않는다 — 장소 · 대상은 비면 상자에 없고 AI 는 비었는지 모른다(2차 채점 새 문제 11)', () => {
   const bare = { id: '1', center_id: null, kind: 'briefing', title: '[가짜]', event_at: '2026-12-20T01:00:00Z', ends_at: null, apply_until: null, location: null, target: null, is_visible: true, is_closed: false };
   const labels = [];
   const texts = [];
@@ -112,10 +129,8 @@ test('프롬프트: 일정 상자를 가리키는 말은 늘 보이는 칸(일�
   walk(eventBoxNode(bare, 'open'));
   assert.deepEqual(labels, ['일시'], '장소 · 대상을 넣지 않으면 상자에 일시만');
   assert.ok(texts.some((t) => t.includes('신청')), '신청 상태 줄은 늘 있다');
-  assert.deepEqual([...EVENT_POINTER_WORDS], ['일시', '신청 상태']);
-  assert.ok(EVENT_POINTER_EXAMPLE.includes('신청 상태') && !EVENT_POINTER_EXAMPLE.includes('신청 방법'));
   const s = systemInstruction('event_notice');
-  assert.ok(s.includes('장소 · 대상은 운영실이 넣지 않으면 상자에 보이지 않고, 넣었는지 자료로 알 수 없으므로 상자에서 확인하라고 쓰지 않는다'), s);
+  assert.ok(s.includes('장소 · 대상은 운영실이 넣지 않으면 상자에 보이지 않고, 넣었는지 자료로 알 수 없으므로 문장에서도 상자 칸을 들어 말하지 않는다'), s);
 });
 
 test('프롬프트: 요약이 본문 첫 문장을 되풀이하지 않게 · 맺음말을 고정하지 않게 · 자료에 없는 사실은 여전히 금지(두 틀)', () => {
