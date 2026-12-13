@@ -1,7 +1,7 @@
 ---
 /**
  * 센터 이야기(#stories, 원장님 결정 2026-11-30): 최근 글 카드(대표 이미지 · 분류 · 제목 · 날짜).
- * 모바일은 가로 스크롤 카드, 1024px 이상은 3열(디자인 A: 첫 카드를 2×2 로 크게). 대표 이미지가 없으면 분류별 기본 정물(PostCard). 빌드 때 읽은 글을 먼저 그리고, 화면에 가까워지면 최신을 다시 조회한다.
+ * 모바일은 가로 스크롤 카드, 1024px 이상은 3열 균일 카드. 대표 이미지가 없으면 분류별 기본 정물(PostCard). 빌드 때 읽은 글을 먼저 그리고, 화면에 가까워지면 최신을 다시 조회한다.
  * 글이 0건이면 칸과 칩은 그대로 두고 '준비 중입니다'를 보인다(원장님 결정 2026-12-05).
  */
 import PostCard from '../posts/PostCard.astro';
@@ -40,7 +40,7 @@ const builtSet = new Set(built);
     <p class="stories__empty" data-empty hidden={initial.length > 0}>준비 중입니다</p>
   </div>
   <ul class="stories__list" aria-label={`${center.name} 센터 이야기 최근 글`} data-list data-post-modal hidden={initial.length === 0}>
-    {initial.map((post, i) => <PostCard post={post} href={postHref(post, builtSet)} sizes={i === 0 ? '(min-width: 1024px) 60vw, 80vw' : undefined} />)}
+    {initial.map((post) => <PostCard post={post} href={postHref(post, builtSet)} />)}
   </ul>
   <template data-tpl="card"><PostCard /></template>
 </section>
@@ -124,31 +124,12 @@ const builtSet = new Set(built);
   @media (min-width: 1024px) {
     .stories__list {
       grid-auto-columns: unset;
-      grid-auto-flow: row dense;
+      grid-auto-flow: row;
       grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 20px;
       max-width: var(--container);
       margin: 0 auto;
       overflow: visible;
-    }
-
-    .stories__list > :global(li:first-child) {
-      grid-row: span 2;
-      grid-column: span 2;
-    }
-
-    .stories__list > :global(li:first-child .pcard__media) {
-      flex: 1;
-      aspect-ratio: auto;
-      min-height: 360px;
-    }
-
-    .stories__list > :global(li:first-child .pcard__text) {
-      padding: 24px 28px 28px;
-    }
-
-    .stories__list > :global(li:first-child .pcard__title) {
-      font-size: 21px;
     }
   }
 </style>
