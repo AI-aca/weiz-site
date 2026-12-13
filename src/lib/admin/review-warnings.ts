@@ -134,7 +134,7 @@ export const WARN_TEXT = {
   namesNote: '학생 · 선생님 · 학부모 이름이면 [고쳐서 공개]로 빼세요. 이름이 아니면 그대로 공개해도 됩니다.',
   toneOk: '말투 경고 없음',
   tone: (n: number) => `말투 경고 ${n}건`,
-  toneNote: '홈페이지 글 말투 기준(docs/19)과 다른 곳입니다. 참고만 하세요.',
+  toneNote: '홈페이지 글 말투 기준과 다른 곳입니다. 참고만 하세요.',
   note: '아래 두 가지는 참고 경고입니다. 공개를 막지 않습니다.',
   /** 목록 카드 한 줄 */
   card: (w: ReviewWarnings) =>
