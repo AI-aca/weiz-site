@@ -66,7 +66,7 @@ export const IMAGES = [
   // 공지 · 입시정보 기본 사진(3:2, 원장님 결정 2026-12-14 — 교구가 아닌 설명회 · 간담회 · 공지 · 입시에 어울리는 정물, 제미나이 생성 원본
   // 1248×832 PNG 를 JPG 로 옮김). 종류마다 a · b 두 장, 고르는 법은 src/lib/notice-photo.ts · 배정은 src/data/visuals.json.
   // cardY: 공지 카드(가로 2:1)로 잘릴 때 세로 위치(object-position 의 y %, 0 = 위 · 100 = 아래). 주요 소품이 잘리지 않게 장마다 정했다.
-  { name: 'notice-briefing-a', v2: { file: 'ND-briefing-a.jpg', crop: [0, 0, 1248, 832] }, cardY: 66, widths: [480, 900], note: '연단 · 마이크 · 의자 두 개 (설명회)' },
+  { name: 'notice-briefing-a', v2: { file: 'ND-briefing-a.jpg', crop: [0, 0, 1248, 832] }, cardY: 63, widths: [480, 900], note: '연단 · 마이크 · 의자 두 개 (설명회)' },
   { name: 'notice-briefing-b', v2: { file: 'ND-briefing-b.jpg', crop: [0, 0, 1248, 832] }, cardY: 60, widths: [480, 900], note: '줄지은 빈 의자 · 마이크 (설명회)' },
   { name: 'notice-meeting-a', v2: { file: 'ND-meeting-a.jpg', crop: [0, 0, 1248, 832] }, cardY: 72, widths: [480, 900], note: '찻잔 둘 · 펼친 빈 공책 · 펜 (간담회)' },
   { name: 'notice-meeting-b', v2: { file: 'ND-meeting-b.jpg', crop: [0, 0, 1248, 832] }, cardY: 58, widths: [480, 900], note: '둥근 탁자 위 찻잔 둘 · 빈 공책 둘 (간담회)' },
