@@ -371,7 +371,7 @@ async function main() {
       await page.getByLabel('상태').selectOption('draft');
       await page.waitForFunction(() => document.querySelector('.adm-count')?.textContent !== '불러오는 중…');
       const last = log.filter((l) => l.method === 'GET' && l.table === 'posts').pop();
-      assert.ok(last.search.includes('category=eq.행사') && last.search.includes('status=eq.draft'), last.search);
+      assert.ok(decodeURIComponent(last.search).replace(/\+/g, ' ').includes('category=eq.센터 이모저모') && last.search.includes('status=eq.draft'), last.search);
       await page.screenshot({ path: path.join(OUT, 'posts-list-manager-390.png'), fullPage: true });
 
       await page.goto(`${BASE}/admin/stories/#edit-7`);

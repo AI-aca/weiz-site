@@ -127,7 +127,7 @@ test('공지사항 목록이 카드: 종류 표시(공지 종류) · 고정 · �
     const kinds = await page.locator('[data-list] [data-slot="category"]:not([hidden])').allTextContents();
     for (const k of ['소식지', '설명회', '간담회', '개강반', '행사', '일반 공지']) assert.ok(kinds.includes(k), `종류 '${k}' 표시`);
     for (const old of ['학급 안내', '설명회·행사', '공지']) assert.ok(!kinds.includes(old), `예전 이름 '${old}'`);
-    // 종류마다 그 종류 사진(일반 공지는 낱말로 — 204 요약 "특강" → 행사 사진)
+    // 종류마다 그 종류 사진(일반 공지는 낱말로 — 209 요약 "특강" → 행사 사진)
     const photoOf = (title) => cards.filter({ hasText: title }).locator('[data-slot="fallback-img"]').getAttribute('src');
     assert.match(await photoOf('[가짜] 중등 학부모 간담회 안내'), /notice-meeting-[ab]-/);
     assert.match(await photoOf('[가짜] 마감된 설명회 안내'), /notice-briefing-[ab]-/);

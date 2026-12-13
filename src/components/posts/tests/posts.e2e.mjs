@@ -142,15 +142,16 @@ test('센터 공지 목록: 통합 공지 포함, 고정 먼저', async () => {
   await page.waitForLoadState('networkidle');
   const rows = await page.locator('[data-list] > li.pcard').allTextContents();
   // 송도 공지 2(201 · 202) + 통합 공지 1(203) + 학급개설안내 틀 시험 글 3(211~213) + 소식지 틀 시험 글 4(221~224)
-  // + 설명회·간담회 안내 글 4(송도 231~233 + 통합 234) + 일반 공지 틀 시험 글 2(261 · 262, 발행일이 가장 앞이라 맨 뒤)
+  // + 설명회·간담회 안내 글 4(송도 231~233 + 통합 234) + 낱말로 사진을 고르는 일반 공지 1(209) + 일반 공지 틀 시험 글(261 …, 발행일이 가장 앞이라 맨 뒤)
   const noticeFacts = FACTS_POSTS.filter((p) => p.type === 'notice').length;
-  assert.equal(rows.length, 3 + CLASS_POSTS.length + NL_POSTS.length + EVENT_POSTS.length + noticeFacts);
+  assert.equal(rows.length, 3 + CLASS_POSTS.length + NL_POSTS.length + EVENT_POSTS.length + 1 + noticeFacts);
   assert.ok(rows.slice(3, 3 + CLASS_POSTS.length).every((r) => r.includes('[가짜] 학급개설안내')), '틀 글도 목록 줄이 깨지지 않음');
   const nlEnd = 3 + CLASS_POSTS.length + NL_POSTS.length;
   assert.ok(rows.slice(3 + CLASS_POSTS.length, nlEnd).every((r) => r.includes('소식지')), '소식지 글도 목록 줄이 깨지지 않음');
   const evEnd = nlEnd + EVENT_POSTS.length;
   assert.ok(rows.slice(nlEnd, evEnd).every((r) => r.includes('안내')), '안내 글도 목록 줄이 깨지지 않음');
-  assert.ok(rows.slice(evEnd).every((r) => r.includes('[가짜] 일반 공지')), '일반 공지 틀 글도 목록 줄이 깨지지 않음');
+  assert.ok(rows[evEnd].includes('[가짜] 겨울방학 일정 알림') && rows[evEnd].includes('일반 공지'), '낱말로 사진을 고르는 일반 공지(209)');
+  assert.ok(rows.slice(evEnd + 1).every((r) => r.includes('[가짜] 일반 공지')), '일반 공지 틀 글도 목록 줄이 깨지지 않음');
   assert.ok(rows.slice(nlEnd, evEnd).some((r) => /통합/.test(r) && r.includes('[가짜] 5개 센터 통합 설명회 안내')), '통합 안내 글이 센터 공지에 함께');
   assert.match(rows[0], /고정/);
   assert.ok(rows.some((r) => /통합/.test(r) && r.includes('[가짜] 통합 공지')));
@@ -244,8 +245,8 @@ test('통합 메인: 수강후기 없음, 디자인 A 순서(프로그램 → �
     assert.ok(!ids.includes('reviews'));
     assert.ok(ids.indexOf('notices') < ids.indexOf('brand'), ids.join(','));
     assert.ok(ids.indexOf('program') < ids.indexOf('process') && ids.indexOf('process') < ids.indexOf('admission') && ids.indexOf('admission') < ids.indexOf('reserve'), ids.join(','));
-    // 대표 이미지가 없는 입시정보 글은 기본 정물(입시정보 P1)
-    assert.ok((await page.locator('#admission picture[data-slot="fallback"]:not([hidden]) img').first().getAttribute('src'))?.includes('/img/post-admission-'));
+    // 대표 이미지가 없는 입시정보 글은 입시 기본 사진(a · b, 원장님 결정 2026-12-14)
+    assert.match((await page.locator('#admission picture[data-slot="fallback"]:not([hidden]) img').first().getAttribute('src')) ?? '', /^\/img\/notice-admission-[ab]-/);
     assert.equal(await page.locator('#admission').isVisible(), true);
     assert.deepEqual(await page.locator('#admission [data-slot="title"]').allTextContents(), ADMISSION_TITLES.slice(0, 4));
     assert.deepEqual(await page.locator('#notices [data-slot="title"]').allTextContents(), ['[가짜] 통합 공지']);
@@ -287,10 +288,11 @@ test('RSS: 통합(입시정보+통합 공지) · 센터별(센터 이야기+센�
   assert.ok(!songdo.includes('/stories/106/'), '임시저장 글 제외');
   assert.ok(!songdo.includes('/notices/203/'), '통합 공지는 통합 RSS 에만');
   assert.ok(songdo.includes('&lt;img src=x'), '제목은 XML 이스케이프');
-  // 분류는 글 화면의 분류 칩과 같은 이름(소식지 틀 = "소식지", 틀 없는 공지 = "공지사항")
+  // 분류는 글 화면의 분류 칩과 같은 이름(소식지 틀 = "소식지", 틀 없는 공지 = "일반 공지" — 공지 종류, 2026-12-14)
   const item = (link) => songdo.split('<item>').find((x) => x.includes(`<link>${link}</link>`)) ?? '';
   assert.match(item('/songdo/notices/221/'), /<category>소식지<\/category>/);
-  assert.match(item('/songdo/notices/201/'), /<category>공지사항<\/category>/);
+  assert.match(item('/songdo/notices/201/'), /<category>일반 공지<\/category>/);
+  assert.match(item('/songdo/notices/231/'), /<category>간담회<\/category>/);
 });
 
 /**
@@ -600,7 +602,7 @@ test('학급개설안내 틀: 세 그리기 길이 같은 마크업 — 정적 �
     assert.equal(await q.page.locator('[data-f="body"]').innerHTML(), staticHtml, '대체 주소 마크업이 정적 글과 다름');
     assert.equal(await q.page.locator('[data-f="gallery"]').innerHTML(), staticGallery);
     assert.equal(await q.page.locator('[data-f="cta"]').isHidden(), true);
-    assert.equal(await q.page.locator('[data-f="category"]').textContent(), '학급 안내');
+    assert.equal(await q.page.locator('[data-f="category"]').textContent(), '개강반');
     await q.page.screenshot({ path: path.join(SHOTS, `class-open-view-219-${width}.png`), fullPage: true });
     assert.deepEqual(q.errors, []);
     await q.context.close();

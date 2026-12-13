@@ -22,7 +22,8 @@ const INPUT = {
 const GOOD = {
   type: 'story',
   center_id: 'songdo',
-  category: '행사',
+  // 센터 이야기 분류(src/lib/posts.ts STORY_CATEGORIES — 2026-12-14 행사는 공지 종류로 옮김)
+  category: '센터 이모저모',
   title: '[시험] 겨울방학 학부모 설명회 안내',
   summary: '12월 19일 오후 2시, 송도센터 3층에서 초4~6 학부모 설명회를 엽니다.',
   body: [

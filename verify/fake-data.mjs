@@ -725,9 +725,9 @@ export const FAKE_POSTS = [
   post({ id: 201, type: 'notice', center_id: 'songdo', category: null, title: '[가짜] 송도 고정 공지', body: '[가짜] 공지 본문', pinned: true, published_at: at(5) }),
   post({ id: 202, type: 'notice', center_id: 'songdo', category: null, title: '[가짜] 송도 공지', body: '[가짜] 공지 본문', published_at: at(19) }),
   post({ id: 203, type: 'notice', center_id: null, category: null, title: '[가짜] 통합 공지', body: '[가짜] 5개 센터 공통 공지 본문', published_at: at(17) }),
-  // 일반 공지의 기본 사진은 제목 · 요약 낱말로 고른다(src/lib/notice-photo.ts): 204 요약 "특강" → 행사 사진(제목엔 낱말 없음).
+  // 일반 공지의 기본 사진은 제목 · 요약 낱말로 고른다(src/lib/notice-photo.ts): 209 요약 "특강" → 행사 사진(제목엔 낱말 없음). 번호 204 · 205 는 브라우저 시험의 빌드 뒤 글이 쓴다.
   // 발행일은 안내 글(231~234)보다 앞(목록 뒤쪽, 센터 메인 최근 글 칸에 끼지 않게). 송도 + 통합 공지가 20건(한 쪽)을 넘지 않게 한 건만.
-  post({ id: 204, type: 'notice', center_id: 'songdo', category: null, title: '[가짜] 겨울방학 일정 알림', summary: '[가짜] 겨울방학 특강 일정을 알려 드립니다.', body: '[가짜] 공지 본문', published_at: at(1, 1) }),
+  post({ id: 209, type: 'notice', center_id: 'songdo', category: null, title: '[가짜] 겨울방학 일정 알림', summary: '[가짜] 겨울방학 특강 일정을 알려 드립니다.', body: '[가짜] 공지 본문', published_at: at(1, 1) }),
   post({
     id: 301,
     type: 'admission',
