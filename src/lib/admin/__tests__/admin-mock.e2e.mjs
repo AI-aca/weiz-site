@@ -927,7 +927,7 @@ async function main() {
         assert.equal(await page.locator('.adm-h1').textContent(), '글 확인');
         assert.match(await page.locator('[data-review-head]').textContent(), /확인 대기송도센터공지사항운영실 · .+ 요청/);
         assert.equal(await page.locator('[data-publish-check]').getAttribute('data-publish-check'), 'ok');
-        assert.deepEqual(await page.locator('[data-review-check] .adm-progress__t').allTextContents(), ['금지 문구 없음', '전화번호 · 이메일 · 주민번호 없음', '[자리표시] 없음']);
+        assert.deepEqual(await page.locator('[data-review-check] [data-publish-check] .adm-progress__t').allTextContents(), ['금지 문구 없음', '전화번호 · 이메일 · 주민번호 없음', '[자리표시] 없음']);
         assert.equal(await page.locator('[data-review-source]').count(), 0, '원본이 없는데 칸이 있습니다');
         assert.deepEqual(await page.locator('[data-post-actions] .adm-btn').allTextContents(), ['돌려보내기', '고쳐서 공개', '공개']);
         await checkButtonRow(page, '[data-post-actions] .adm-btn', `글 확인 버튼 ${width}`, width);
@@ -1033,7 +1033,7 @@ async function main() {
           summary: '가짜 시험 요약: 단원별 비중과 학습 전략을 정리했습니다.',
           body: '## 시험 개요\n\n가짜 시험 개요입니다. 담당 강사 김지 반입니다.\n\n## 단원별 출제 비중\n\n| 단원 | 비중 |\n| --- | --- |\n| 가짜 단원 | 20% |',
         }),
-        reviewRow(32, 'pending', { title: '가짜 시험: 운영실 공지', body: '가짜 시험 본문입니다.', requested_at: '2026-12-07T02:00:00Z', requested_by: MANAGER.id, author_id: MANAGER.id }),
+        reviewRow(32, 'pending', { title: '가짜 시험: 운영실이 쓴 겨울 수업 일정', body: '가짜 시험 본문입니다.', requested_at: '2026-12-07T02:00:00Z', requested_by: MANAGER.id, author_id: MANAGER.id }),
         reviewRow(33, 'pending', { type: 'story', category: '수업 살펴보기', title: '가짜 시험: 요청한 사람이 빈 글', body: '가짜 시험 본문입니다.', requested_at: '2026-12-07T03:00:00Z', requested_by: null, author_id: null }),
       ],
       events: [],
