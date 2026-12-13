@@ -162,6 +162,7 @@ for (const width of [360, 1280]) {
     await page.getByText('임시저장했습니다.', { exact: false }).waitFor();
     const patch = log.find((l) => l.method === 'PATCH' && l.table === 'posts');
     assert.ok(patch.body.cover_url.endsWith(up[0].search.split('/object/media/')[1]), `cover_url ${patch.body.cover_url}`);
+    assert.equal(await page.locator('[data-ai-image-current]').isVisible(), true, '임시저장 뒤 "지금 대표 이미지(AI)"가 사라짐');
 
     // 2번째: 다시 만들기 → 쓰지 않기(업로드 그대로)
     await btn(page, 'make').click();
@@ -188,6 +189,7 @@ for (const width of [360, 1280]) {
     // 새로 열면(화면은 남은 수를 모름) 서버가 4번째를 거절
     await page.reload();
     await page.locator('[data-ai-image-panel]').waitFor();
+    assert.equal(await page.locator('[data-ai-image-current]').isVisible(), true, '다시 연 뒤 "지금 대표 이미지(AI)"가 사라짐');
     await btn(page, 'make').click();
     await result(page, 'failed');
     assert.equal(await page.locator('[data-ai-image-status]').textContent(), LIMIT_TEXT);
@@ -221,7 +223,7 @@ test('360px 원장님: 새 글 만들기 → [쓰지 않기] 업로드 0건 · [
   await page.getByLabel('제목').fill('[가짜:글자] 안내');
   await btn(page, 'make').click();
   await result(page, 'rejected');
-  assert.match(await page.locator('[data-ai-image-status]').textContent(), /자동 검사에서 글자이\(가\) 보여/);
+  assert.match(await page.locator('[data-ai-image-status]').textContent(), /자동 검사에서 글자가 보여 이 그림은 쓰지 않았습니다\. \[AI 대표 이미지 만들기\]를 다시 누르세요\./);
   assert.equal(await page.locator('[data-ai-image-preview]').isVisible(), false);
   assert.equal(await triesLeft(page), '1');
   assert.equal(uploads(log).length, 0, '취소 · 불합격인데 올림');

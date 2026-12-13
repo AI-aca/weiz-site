@@ -195,6 +195,8 @@ export const AI_TEXT = {
   rejected: (n: number) => `자동 검사에 걸린 곳 ${n}건`,
   rejectedHelp: '걸린 문장과 이유를 보고 고칠 점을 적어 다시 만들거나, 직접 고쳐 쓰세요.',
   warns: (n: number) => `사람 이름일 수 있는 곳 ${n}건 — 이름인지 답해 주세요`,
+  /** 말투 경고(docs/19 — toneCheck warn) 노란 표시 머리줄. 참고용이라 [이 문장 쓰기] · 공개를 막지 않는다 */
+  toneWarns: (n: number) => `말투 참고 ${n}곳 — 고치면 더 자연스럽습니다(쓰기 · 공개는 막지 않습니다)`,
   askTitle: '사람 이름인지 확인해 주세요',
   askHelp: '아래 낱말이 사람 이름이면 가린 뒤 보냅니다. 이름이 아니면 그대로 보냅니다. 모두 답해야 보냅니다.',
   askLeft: (n: number) => `답하지 않은 낱말 ${n}개`,

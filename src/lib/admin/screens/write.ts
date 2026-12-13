@@ -1193,7 +1193,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   let facts: StoryFields | null = null;
   let photos: Photos | null = null;
   /** AI 대표 이미지(W-J, 원장님만 — 사진 칸 안) */
-  let aiCover: { busy: () => boolean } | null = null;
+  let aiCover: { busy: () => boolean; redraw: () => void } | null = null;
   const photoBusy = () => Boolean(photos?.busy() || aiCover?.busy());
 
   function statusLine(): HTMLElement {
@@ -1729,11 +1729,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       cover: () => state.cover,
       setCover: (url) => {
         state.cover = url;
+        // 사진을 대표로 바꾸면 AI 대표 표시([지금 대표 이미지(AI)])도 바로 내린다
+        aiCover?.redraw();
         changed();
       },
       onFresh: (url) => fresh.add(url),
       onChange: (before, after) => {
         state.images = photos?.images() ?? state.images;
+        aiCover?.redraw();
         const next = remapImageRefs(bodyArea.value, before, after);
         if (next !== bodyArea.value) bodyArea.value = state.body = next;
         changed();
@@ -1763,6 +1766,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           changed();
         },
         onFresh: (url) => fresh.add(url),
+        // 사진 목록에 없는 대표 = AI 대표: 임시저장 · 걸음 이동 · 다시 열기에도 [지금 대표 이미지(AI)]를 그대로 보여 준다
+        isPhotoCover: (url) => state.images.some((i) => i.url === url),
       });
       aiCover = panel;
       photos.el.append(panel.el);
@@ -2216,6 +2221,20 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
             nameAsk('output', r.asks),
           )
         : null;
+    // 말투 경고(docs/19 toneCheck warn): 노란 표시로 참고만 — 이름 물음(asks) · [이 문장 쓰기] · 공개 잠금 조건에 넣지 않는다(PR #118 권고)
+    const toneWarnBox = (list: typeof r.toneWarns) =>
+      list.length
+        ? h(
+            'div',
+            { class: 'adm-ai__tone-warns', 'data-ai-tone-warns': String(list.length) },
+            h('p', { class: 'adm-progress__t' }, AI_TEXT.toneWarns(list.length)),
+            h(
+              'ul',
+              { class: 'adm-check-hits' },
+              list.map((x) => h('li', { 'data-ai-tone-warn': String(x.rule) }, hitLine(x), x.sentence ? h('span', { class: 'adm-ai__sentence' }, ` 문장: "${x.sentence}"`) : null)),
+            ),
+          )
+        : null;
     const dl = h('dl', { class: 'adm-dl', 'data-ai-draft': '' }, h('dt', {}, '제목'), h('dd', {}, r.draft.title), h('dt', {}, '요약'), h('dd', {}, r.draft.summary || '—'), h('dt', {}, '본문'), h('dd', {}, r.draft.body));
     // 입시정보: AI 가 입력에서 가져다 쓴 이름 · 값(1-F — 결과 아래)
     const allowedBox = isAdm() ? aiAllowedBox({ allowed: r.allowed, where: 'make', level: 3 }) : null;
@@ -2223,6 +2242,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       add(
         h('p', { class: 'adm-progress__t', role: 'status', 'data-ai-passed': '' }, AI_TEXT.passed),
         warnBox(r.warns),
+        toneWarnBox(r.toneWarns),
         dl,
         allowedBox,
         h('p', { class: 'adm-help' }, AI_TEXT.useHelp),
@@ -2246,6 +2266,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       ),
       final ? null : h('p', { class: 'adm-help' }, AI_TEXT.rejectedHelp),
       warnBox(r.warns),
+      toneWarnBox(r.toneWarns),
       dl,
       allowedBox,
       h('div', { class: 'adm-card__actions' }, btn(AI_TEXT.fixDraft, 'ai-fix', () => (openAsks(r.asks, ai.answers).length ? (toast(AI_TEXT.outAskFirst), focusAsk(root, 'output', null)) : useAi(r.draft, false, savedHits(r.hits, ai.answers.names), savedDraft(r.draft, r.hits, ai.answers.names)))), final ? direct() : null),

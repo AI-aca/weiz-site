@@ -106,7 +106,7 @@ export const FAIL_MESSAGE: Readonly<Record<FailReason, string>> = {
 };
 export const OWNER_ONLY_MESSAGE = 'AI 대표 이미지 만들기는 원장님만 쓸 수 있습니다.';
 export const POST_LIMIT_MESSAGE = `이 글의 AI 대표 이미지는 ${MAX_PER_POST}번까지 만들 수 있습니다.`;
-export const REJECTED_MESSAGE = '자동 검사를 통과하지 못해 그림을 쓰지 않았습니다. [다시 만들기]를 누르세요.';
+export const REJECTED_MESSAGE = '자동 검사를 통과하지 못해 그림을 쓰지 않았습니다. [AI 대표 이미지 만들기]를 다시 누르세요.';
 
 /** 불합격 표시 낱말(화면 src/lib/admin/ai-image.ts FLAG_TEXT 와 같은 낱말) */
 export type Flag = 'person' | 'text' | 'logo' | 'edge' | 'shape';

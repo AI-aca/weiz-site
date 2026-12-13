@@ -89,6 +89,7 @@ test('checkEdgeNavy: 흰색 · 밝은 회색 · 초록 · 검정에 가까운 �
     [90, 40, 140],
     [160, 30, 40],
     [80, 90, 110],
+    [0, 95, 16],
   ] as RGB[]) {
     assert.equal(checkEdgeNavy(pixels(96, 64, bad, [0x15, 0x2e, 0x58])).ok, false, bad.join(','));
   }
@@ -118,7 +119,12 @@ test('응답 읽기: 통과 · 불합격 · 실패 · HTTP 401 · 404(배포 전
   if (rej.kind === 'rejected') {
     assert.deepEqual(rej.flags, ['text', 'person']);
     assert.equal(rej.message, rejectedText(['text', 'person']));
-    assert.ok(rej.message.includes('글자 · 사람'));
+    assert.ok(rej.message.includes('글자 · 사람이 보여'), rej.message);
+    assert.ok(!rej.message.includes('이(가)'));
+    assert.ok(rej.message.endsWith('[AI 대표 이미지 만들기]를 다시 누르세요.'));
+    assert.ok(!rej.message.includes('[다시 만들기]'));
+    assert.ok(rejectedText(['text']).startsWith('자동 검사에서 글자가 보여'));
+    assert.ok(rejectedText(['person']).startsWith('자동 검사에서 사람이 보여'));
   }
   const lim = readImageResponse({ ok: false, reason: 'limit_ours', code: 'limit_post', tries_left: 0 });
   assert.equal(lim.kind === 'failed' && lim.message, IMAGE_POST_LIMIT_TEXT);

@@ -5,7 +5,7 @@
  * - 숫자: 읽는 소리로 고른다(0 영·3 삼·6 육 = 받침, 1 일·7 칠·8 팔 = ㄹ 받침, 나머지 = 받침 없음).
  *   전화번호처럼 숫자로 끝나는 값에 쓴다.
  * - 끝의 괄호·따옴표·마침표 등은 건너뛰고 그 앞 글자를 본다(예: "[송도센터 전화번호]" → '호').
- * - 그 밖의 글자(영문 등)는 판단하지 않고 '을(를)', '(으)로'를 돌려준다.
+ * - 그 밖의 글자(영문 등)는 판단하지 않고 '을(를)', '(으)로', '이(가)'를 돌려준다.
  */
 
 type Final = 'none' | 'rieul' | 'other';
@@ -38,6 +38,13 @@ function lastFinal(word: string): Final | null {
     return DIGIT_FINAL[ch] ?? null;
   }
   return null;
+}
+
+/** 주격 조사: 받침 있으면 '이', 없으면 '가'. */
+export function iGa(word: string): '이' | '가' | '이(가)' {
+  const f = lastFinal(word);
+  if (f === null) return '이(가)';
+  return f === 'none' ? '가' : '이';
 }
 
 /** 목적격 조사: 받침 있으면 '을', 없으면 '를'. */

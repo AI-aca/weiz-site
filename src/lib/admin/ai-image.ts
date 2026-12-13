@@ -9,6 +9,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { MAX_EDGE, resizeImage, uploadPrepared, type Uploaded } from './media.ts';
+import { iGa } from '../josa.ts';
 
 export const AI_IMAGE_FUNCTION = 'ai-image';
 /** 글 1건당 최대 횟수(서버 config.ts MAX_PER_POST 와 같은 값) */
@@ -67,10 +68,13 @@ export const FLAG_TEXT: Readonly<Record<ImageFlag, string>> = {
 const FLAGS = Object.keys(FLAG_TEXT) as ImageFlag[];
 const REASONS = Object.keys(IMAGE_FAIL_TEXT) as ImageFailReason[];
 
-/** 불합격 안내 한 줄 */
+/** 불합격 뒤 다시 누를 단추(불합격이면 미리보기가 숨어 [다시 만들기]는 없다 — editor/ai-cover.ts AI_COVER_TEXT.make, 서버 REJECTED_MESSAGE 와 같은 안내) */
+export const REJECTED_RETRY_TEXT = '[AI 대표 이미지 만들기]를 다시 누르세요.';
+
+/** 불합격 안내 한 줄(조사는 까닭 낱말 받침에 맞춘다 — ../josa.ts iGa) */
 export function rejectedText(flags: readonly ImageFlag[]): string {
   const what = flags.map((f) => FLAG_TEXT[f]).join(' · ') || '문제';
-  return `자동 검사에서 ${what}이(가) 보여 이 그림은 쓰지 않았습니다. [다시 만들기]를 누르세요.`;
+  return `자동 검사에서 ${what}${iGa(what)} 보여 이 그림은 쓰지 않았습니다. ${REJECTED_RETRY_TEXT}`;
 }
 
 /** 실패 안내 한 줄(코드별 문구가 따로 있으면 그것) */
@@ -163,7 +167,7 @@ export const EDGE_RATIO = 0.08;
 
 /**
  * 네이비 범위(wij-prep.md 2-2 1단계 — 시안 V2 정물 배경 #0E2240~#234680 근처):
- * R ≤ 65, G ≤ 95, B ≤ 150, B > R + 15, 밝기(상대 휘도) ≤ 0.35.
+ * R ≤ 65, G ≤ 95, B ≤ 150, B > R + 15, B > G(짙은 녹색 [0, 95, 16] 거절), 밝기(상대 휘도) ≤ 0.35.
  */
 export const NAVY_RANGE = { maxR: 65, maxG: 95, maxB: 150, minBlueOverRed: 15, maxLuma: 0.35 } as const;
 
@@ -218,7 +222,7 @@ export function checkEdgeNavy(img: PixelData, ratio = EDGE_RATIO): EdgeResult {
   const B = b / n;
   const luma = luminance(R, G, B);
   const N = NAVY_RANGE;
-  const ok = R <= N.maxR && G <= N.maxG && B <= N.maxB && B > R + N.minBlueOverRed && luma <= N.maxLuma;
+  const ok = R <= N.maxR && G <= N.maxG && B <= N.maxB && B > R + N.minBlueOverRed && B > G && luma <= N.maxLuma;
   return { ok, r: Math.round(R), g: Math.round(G), b: Math.round(B), luma: Math.round(luma * 1000) / 1000, pixels: n };
 }
 
