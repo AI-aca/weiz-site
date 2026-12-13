@@ -38,7 +38,6 @@ const FIELD = {
 
 const QUOTES = {
   type: 'array',
-  maxItems: L.quotes,
   items: { type: 'string', description: '근거가 된 자료 속 글자를 그대로 옮긴 조각.' },
 } as const;
 
@@ -55,7 +54,8 @@ const obj = (keys: readonly string[]) => ({
 
 /**
  * AI 에게 받는 모양(계획서 1-5). 길이(maxLength)는 서버가 강제하지 않아(문서 structured-output — 지움) verify.ts 가 본다.
- * minItems · maxItems 는 지킨다.
+ * 개수(minItems · maxItems)도 넣지 않는다(2026-12-13 실제 시험: 중첩 배열 · 객체에 개수 제한이 여럿 걸리면 제미나이가
+ * 400 INVALID_ARGUMENT 로 거절 — 제한된 디코딩 상태 수 상한). 개수 상한은 verify.ts 가 잘라 내고 trimmed 에 수를 남긴다.
  */
 export const RESPONSE_SCHEMA = {
   type: 'object',
@@ -64,7 +64,6 @@ export const RESPONSE_SCHEMA = {
     title: { type: 'string', description: `글 제목. 한 줄, ${L.title}자 이내.` },
     points: {
       type: 'array',
-      maxItems: L.points,
       items: {
         type: 'object',
         properties: { text: { type: 'string', description: `요점 한 줄. ${L.point}자 이내.` }, quotes: QUOTES },
@@ -73,12 +72,11 @@ export const RESPONSE_SCHEMA = {
     },
     sections: {
       type: 'array',
-      maxItems: L.sections,
       items: {
         type: 'object',
         properties: {
           heading: { type: 'string', description: `소제목. ${L.heading}자 이내, 기호 없이 글자만.` },
-          paragraphs: { type: 'array', minItems: 1, maxItems: 2, items: { type: 'string', description: '단락 하나.' } },
+          paragraphs: { type: 'array', items: { type: 'string', description: '단락 하나.' } },
           quotes: QUOTES,
         },
         required: ['heading', 'paragraphs', 'quotes'],
@@ -86,13 +84,12 @@ export const RESPONSE_SCHEMA = {
     },
     tables: {
       type: 'array',
-      maxItems: L.tables,
       items: {
         type: 'object',
         properties: {
           caption: { type: 'string', description: `표 이름. ${L.caption}자 이내.` },
-          head: { type: 'array', maxItems: L.cols, items: { type: 'string' } },
-          rows: { type: 'array', maxItems: L.rows, items: { type: 'array', maxItems: L.cols, items: { type: 'string' } } },
+          head: { type: 'array', items: { type: 'string' } },
+          rows: { type: 'array', items: { type: 'array', items: { type: 'string' } } },
         },
         required: ['caption', 'head', 'rows'],
       },
@@ -100,11 +97,10 @@ export const RESPONSE_SCHEMA = {
     facts: {
       type: 'object',
       properties: {
-        classes: { type: 'array', maxItems: L.classes, items: obj(CLASS_KEYS) },
+        classes: { type: 'array', items: obj(CLASS_KEYS) },
         event: obj(EVENT_KEYS),
         dates: {
           type: 'array',
-          maxItems: L.dates,
           items: {
             type: 'object',
             properties: {
@@ -118,7 +114,7 @@ export const RESPONSE_SCHEMA = {
       },
       required: ['classes', 'event', 'dates'],
     },
-    omitted: { type: 'array', maxItems: L.omitted, items: { type: 'string', description: '글에 넣지 않은 내용 한 줄.' } },
+    omitted: { type: 'array', items: { type: 'string', description: '글에 넣지 않은 내용 한 줄.' } },
   },
   required: ['kind_suggest', 'title', 'points', 'sections', 'tables', 'facts', 'omitted'],
 } as const;
