@@ -2452,6 +2452,41 @@ const { title, active, bare = false } = Astro.props;
     min-width: 0;
   }
 
+  /* 확인 화면 참고 경고(이름 의심 · 말투 — src/lib/admin/review-warnings.ts): 말투 참고와 같은 노란 칸, 공개를 막지 않는다 */
+  .adm-review-warn {
+    margin-top: 12px;
+  }
+
+  .adm-review-warn .adm-progress > li[data-state='warn'] {
+    padding: 12px 10px;
+    background: color-mix(in srgb, var(--c-accent-soft) 32%, var(--c-bg));
+    box-shadow: inset 4px 0 0 var(--c-accent);
+  }
+
+  /* 확인 대기 목록 카드의 참고 경고 한 줄 */
+  .adm-card__meta.adm-q-warn {
+    padding: 4px 8px;
+    border-left: 4px solid var(--c-accent);
+    background: color-mix(in srgb, var(--c-accent-soft) 32%, var(--c-bg));
+    color: var(--c-ink);
+  }
+
+  .adm-card__meta.adm-q-warn[hidden] {
+    display: none;
+  }
+
+  /* 확인 화면 요약(목록 카드 · 공유에 쓰이는 글) */
+  .adm-review-summary {
+    margin-bottom: 16px;
+  }
+
+  .adm-review-summary__text {
+    margin-top: 6px;
+    font-size: 16px;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+
   /* 사람 이름 물음 상자(src/lib/admin/ai-ask.ts, PR #89 4차): 360px 에서 세로로 쌓고 단추는 줄을 바꾼다 */
   .adm-ask {
     display: grid;

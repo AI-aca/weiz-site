@@ -35,6 +35,7 @@ import {
   type PostAction,
 } from '../review';
 import { checkFields } from '../resource';
+import { headRequest, requesterOf } from '../requester';
 import { REVIEW_TEXT, inputLines, leftLine, leftoverHits, readAiOutput, runIdsText } from '../ai-sources';
 import { DONE_TEXT, reasonInput as makeReasonInput, sourceCompare } from '../review-ui';
 import { readExtractRecord } from '../editor/source-view';
@@ -116,7 +117,7 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
     list,
   );
 
-  const { items, error } = await loadQueue(ctx.supabase);
+  const { items, error } = await loadQueue(ctx.supabase, { withText: true });
   if (error) {
     count.textContent = '';
     list.replaceChildren(h('li', {}, notice(`확인 대기를 불러오지 못했습니다. ${errorText(error)}`, 'error')));
@@ -150,7 +151,32 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
     );
     count.textContent = `${shown.length}건`;
     list.replaceChildren(...(shown.length ? shown.map((x) => queueCard(x, ctx)) : [h('li', {}, notice('확인 대기가 없습니다.'))]));
+    markWarns();
   };
+  // 글 카드의 참고 경고(이름 의심 · 말투 — ../review-warnings.ts). 검사 모듈은 늦게 받아 목록 첫 그림을 늦추지 않는다. 못 재면 표시만 없다.
+  let warnByItem: Map<string, string> | null = null;
+  const markWarns = () => {
+    if (!warnByItem) return;
+    for (const card of list.querySelectorAll<HTMLElement>('[data-queue-item]')) {
+      const text = warnByItem.get(card.dataset.queueItem ?? '');
+      const slot = card.querySelector<HTMLElement>('[data-queue-warn]');
+      if (!slot || !text) continue;
+      slot.textContent = `참고 경고: ${text}`;
+      slot.hidden = false;
+    }
+  };
+  void import('../review-warnings')
+    .then((m) => {
+      const centerNames = ctx.centers.map((c) => c.name);
+      warnByItem = new Map();
+      for (const x of items) {
+        if (!x.text) continue;
+        const text = m.WARN_TEXT.card(m.reviewWarnings(x.text, centerNames));
+        if (text) warnByItem.set(`${x.kind}-${x.id}`, text);
+      }
+      markWarns();
+    })
+    .catch(() => undefined);
   centerSelect.addEventListener('change', () => {
     filters.center = centerSelect.value;
     draw();
@@ -205,7 +231,8 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   const extract = part === 'post' && source && !source.error ? readExtractRecord((source.data as { input?: unknown } | null)?.input) : null;
   const waiting = part === 'result' ? row.is_visible !== true : statusOf(row) === 'pending';
 
-  // 머리 줄: 상태 · 센터 · 종류(분류) · "운영실 · … 요청"
+  // 머리 줄: 상태 · 센터 · 종류(분류) · 요청 줄("운영실 · … 요청" / "W-HUB 에서 받음 · …" / 요청한 사람이 없으면 "… 요청")
+  const from = requesterOf(row);
   const kind: QueueKind = part === 'post' ? ((['notice', 'story', 'admission'] as const).find((t) => t === row.type) ?? 'notice') : part;
   const at = part === 'result' ? str(row.created_at) : str(row.requested_at);
   const stateLabel = part === 'result' ? (waiting ? '숨김' : '공개') : STATUS_LABEL[statusOf(row)];
@@ -217,7 +244,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
       h('span', { class: 'adm-badge' }, ctx.centerName(str(row.center_id) || null)),
       h('span', { class: 'adm-badge' }, KIND_LABEL[kind]),
       part === 'post' && str(row.category) ? h('span', { class: 'adm-badge' }, str(row.category)) : null,
-      at ? h('span', {}, part === 'result' ? `${formatDateTime(at)} 입력` : `운영실 · ${formatDateTime(at)} 요청`) : null,
+      at ? h('span', { 'data-review-from': part === 'result' ? '' : from }, part === 'result' ? `${formatDateTime(at)} 입력` : headRequest(from, formatDateTime(at))) : null,
       event ? h('span', { 'data-pair': '' }, PAIR_TEXT.queue) : null,
     ),
   );
@@ -233,7 +260,17 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   if (event) fields.push(...eventCheckTexts(event).filter((f) => f.label !== '일정 제목' || f.text !== str(row.title)));
   const runCheck = (): CheckHit[] => publishCheck(fields, { allowPhones: phones });
   const gate = confirmGate();
-  const checkBox = h('section', { class: 'adm-section', tabindex: -1, 'aria-labelledby': 'adm-check-h', 'data-review-check': '' }, h('h2', { id: 'adm-check-h', class: 'adm-h2' }, '자동 검사'), checkList(runCheck()));
+  let checkListEl = checkList(runCheck());
+  // 참고 경고(글만): 사람 이름 의심 · 말투 — 공개를 막지 않는다. 검사 모듈은 늦게 받는다(../review-warnings.ts)
+  const warnBox = part === 'post' ? h('div', { class: 'adm-review-warn', 'data-review-warn': 'loading' }, h('p', { class: 'adm-help' }, '참고 경고(사람 이름 의심 · 말투)를 재는 중…')) : null;
+  const checkBox = h(
+    'section',
+    { class: 'adm-section', tabindex: -1, 'aria-labelledby': 'adm-check-h', 'data-review-check': '' },
+    h('h2', { id: 'adm-check-h', class: 'adm-h2' }, '자동 검사'),
+    checkListEl,
+    warnBox,
+  );
+  if (warnBox) void fillWarnings(warnBox, row, ctx.centers.map((c) => c.name));
 
   // 내용: 글은 미리보기, 일정·실적은 칸 목록
   const main = h('div', { class: 'adm-review__main' });
@@ -241,6 +278,17 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     // 설명회·간담회: 짝 일정을 함께 넘겨 방문자와 같은 일시 · 장소 · 대상 상자를 그린다(post-event.ts, 정원은 넘기지 않음)
     const pane = previewPane(event ? ({ ...toPost(row), event: previewEvent(event) } as Post) : toPost(row));
     const made = pane ?? notice('센터가 정해지지 않은 글이라 미리보기를 열 수 없습니다.', 'error');
+    // 요약: 목록 카드 · 검색 · 공유 설명에 쓰이는 글. 미리보기 본문에는 보이지 않으므로 따로 보인다(비면 본문 앞부분이 쓰인다 — posts.ts postDescription)
+    const summary = str(row.summary).trim();
+    main.append(
+      h(
+        'section',
+        { class: 'adm-section adm-review-summary', 'aria-labelledby': 'adm-sum-h', 'data-review-summary': summary ? 'filled' : 'empty' },
+        h('h2', { id: 'adm-sum-h', class: 'adm-h2' }, '요약'),
+        h('p', { class: 'adm-help' }, '목록 카드와 공유 · 검색 설명에 보이는 글입니다.'),
+        h('p', { class: 'adm-review-summary__text' }, summary || '요약이 비어 있습니다. 목록 카드에는 본문 앞부분이 보입니다.'),
+      ),
+    );
     // 자료로 만든 글(W-H): 왼쪽 자료 원문(가린 뒤) · 오른쪽 만든 글. 자료 기록이 없는 글은 지금처럼 미리보기만
     main.append(extract ? sourceCompare(extract, made) : made);
     if (event) main.append(eventBox(event, row));
@@ -417,7 +465,9 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
       if (soon) return fail(soon);
       // 공개: 저장 전 자동 검사를 한 번 더. 금지 문구·개인정보는 막고, 대괄호 글자만 걸렸으면 한 번 더 눌러야 공개.
       const hits = runCheck();
-      checkBox.replaceChildren(checkBox.firstChild as Node, checkList(hits));
+      const nextList = checkList(hits);
+      checkListEl.replaceWith(nextList);
+      checkListEl = nextList;
       // 걸린 AI 초안의 문장이 그대로 남았으면 공개하지 않는다(글 만들기 화면 · 글 목록 편집기와 같은 비교). 대괄호 확인보다 먼저.
       if (aiLeft.length) return fail(REVIEW_TEXT.publishBlocked);
       if (sourceFailed) return fail(REVIEW_TEXT.sourceFailed);
@@ -451,6 +501,45 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     void refreshNavCount(ctx.supabase);
     location.hash = '';
   }
+}
+
+/**
+ * 참고 경고(사람 이름 의심 · 말투)를 재서 자동 검사 칸 아래에 그린다. 노란 표시(data-state warn), 공개를 막지 않는다.
+ * 칸 이름(제목 · 요약 · 본문)과 걸린 낱말 · 문장 · 이유를 한 줄씩 보인다.
+ */
+async function fillWarnings(box: HTMLElement, row: Row, centerNames: string[]): Promise<void> {
+  let m: typeof import('../review-warnings');
+  try {
+    m = await import('../review-warnings');
+  } catch {
+    box.dataset.reviewWarn = 'failed';
+    box.replaceChildren(h('p', { class: 'adm-help' }, '참고 경고(사람 이름 의심 · 말투)를 재지 못했습니다. 새로 고침 해 보세요.'));
+    return;
+  }
+  const w = m.reviewWarnings({ title: row.title, summary: row.summary, body: row.body }, centerNames);
+  const item = (key: 'names' | 'tone', lines: string[], okText: string, badText: string, note: string) =>
+    h(
+      'li',
+      { 'data-state': lines.length ? 'warn' : 'done', 'data-warn-kind': key, 'data-warn-count': String(lines.length) },
+      h('span', { class: 'adm-progress__ic', 'aria-hidden': 'true' }, lines.length ? '?' : '✓'),
+      h(
+        'div',
+        {},
+        h('p', { class: 'adm-progress__t' }, lines.length ? badText : okText),
+        lines.length ? h('p', { class: 'adm-help' }, note) : null,
+        lines.length ? h('ul', { class: 'adm-check-hits' }, lines.map((t) => h('li', { 'data-warn-hit': key }, t))) : null,
+      ),
+    );
+  box.dataset.reviewWarn = m.warnCount(w) ? 'warn' : 'ok';
+  box.replaceChildren(
+    h('p', { class: 'adm-help' }, m.WARN_TEXT.note),
+    h(
+      'ul',
+      { class: 'adm-progress' },
+      item('names', w.names.map(m.nameLine), m.WARN_TEXT.namesOk, m.WARN_TEXT.names(w.names.length), m.WARN_TEXT.namesNote),
+      item('tone', w.tone.map(m.toneLine), m.WARN_TEXT.toneOk, m.WARN_TEXT.tone(w.tone.length), m.WARN_TEXT.toneNote),
+    ),
+  );
 }
 
 /** 짝 일정 값(설명회·간담회 안내 글 확인). 정원은 관리자에게만 보이는 값이다. */
