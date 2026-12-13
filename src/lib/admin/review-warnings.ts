@@ -3,7 +3,8 @@
  *
  * W-HUB 수신 함수(supabase/functions/whub-ingest/guard.ts)는 같은 검사를 하지만 수만 whub_ingest_logs(서버 전용 표)에 남긴다.
  * 그 표는 화면에서 읽을 수 없으므로, 확인 화면이 지금 글을 서버와 같은 공용 모듈로 다시 잰다(W-HUB 글만이 아니라 확인 대기 글 전부).
- *   사람 이름 의심: ai-guard.ts personNameSuspects(서버는 _shared 복사본 — 같은 코드)
+ *   사람 이름(확실, 이름 + 호칭): ai-guard.ts personNameMatches — 서버는 이 꼴을 막아(422) W-HUB 글에는 없지만, 운영실 글에는 있을 수 있다
+ *   사람 이름 의심: ai-guard.ts personNameSuspects(서버는 _shared 복사본 — 같은 코드). 확실한 이름과 같은 자리는 확실 쪽에만 적는다
  *   말투:           tone.ts toneCheck, source 'human', 경고(warn)만
  * 공개를 막지 않는다(노란 표시). 공개 막음은 publish-check.ts 가 한다.
  *
@@ -14,8 +15,8 @@
  *
  * 이 모듈은 ai-guard(큰 검사 모듈)를 가져오므로 화면(screens/review.ts)이 import() 로 늦게 받는다 — 목록 · 확인 화면 첫 그림을 늦추지 않게.
  */
-import { personNameSuspects } from '../ai-guard.ts';
-import { TONE_RULE_LABEL, splitSentences, toneCheck, type ToneField, type ToneRule } from '../tone.ts';
+import { personNameMatches, personNameSuspects } from '../ai-guard.ts';
+import { TONE_RULE_LABEL, toneCheck, type ToneField, type ToneRule } from '../tone.ts';
 import { stripHidden } from '../text-guard.ts';
 import { splitTableRow, tableSpans } from '../body-table.ts';
 
@@ -40,6 +41,9 @@ export interface ToneWarn {
 }
 
 export interface ReviewWarnings {
+  /** 사람 이름(확실 — 이름 + 호칭) */
+  sure: NameWarn[];
+  /** 사람 이름일 수 있는 말(의심) */
   names: NameWarn[];
   tone: ToneWarn[];
 }
@@ -52,8 +56,17 @@ export interface WarnText {
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-/** 서버 guard.ts forCheck 와 같게: NFC + 보이지 않는 글자 지움 */
-const forCheck = (s: string) => stripHidden(s.normalize('NFC'));
+/** ai-guard.ts FILLER_RE 와 같은 한글 채움 문자 · 점자 빈칸 */
+const FILLER_RE = /[\u115F\u1160\u3164\uFFA0\u2800]/gu;
+
+/**
+ * 서버 guard.ts forCheck 와 같게: NFC + 보이지 않는 글자 지움. 채움 문자도 지운다 — 이름 검사(normalizeForCheck)가 안에서 지우는 글자라
+ * 미리 지워 두면 이름 검사가 돌려주는 자리(index)가 이 글자와 같아진다(말투 검사도 안에서 지우므로 결과는 같다).
+ */
+const forCheck = (s: string) => stripHidden(s.normalize('NFC')).replace(FILLER_RE, '');
+
+/** 줄 안 기호: 링크는 글자만, **굵게** 는 글자만 */
+const inlinePlain = (s: string) => s.replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, '$1').replace(/\*\*([^*\n]+?)\*\*/g, '$1');
 
 /**
  * 본문(제한된 마크다운)의 보이는 글자. 줄 · 문단은 그대로 둔다(말투 검사가 줄로 문장을 나눈다).
@@ -71,16 +84,11 @@ export function visibleBody(body: string): string {
     const k = kind.get(i);
     if (k === 'sep') return;
     if (k === 'row') {
-      out.push(splitTableRow(line).join(' '));
+      out.push(splitTableRow(line).map(inlinePlain).join(' '));
       return;
     }
     if (/^\s*!\[[^\]]*\]\([^)]*\)\s*$/.test(line) || /^\s*\[이미지\s*\d+\]\s*$/.test(line)) return;
-    out.push(
-      line
-        .replace(/^\s*(#{1,3}\s+|[-*]\s+|\d+[.)]\s+)/, '')
-        .replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, '$1')
-        .replace(/\*\*([^*\n]+?)\*\*/g, '$1'),
-    );
+    out.push(inlinePlain(line.replace(/^\s*(#{1,3}\s+|[-*]\s+|\d+[.)]\s+)/, '')));
   });
   return out.join('\n').trim();
 }
@@ -92,31 +100,56 @@ export function warnTexts(p: WarnText): Record<WarnField, string> {
 
 const cut = (s: string, n = 80) => ([...s].length > n ? `${[...s].slice(0, n - 1).join('')}…` : s);
 
-/** 그 말이 든 문장(없으면 말 둘레 글자) */
-function sentenceOf(text: string, word: string, index: number): string {
-  const hit = splitSentences(text).find((s) => s.includes(word));
-  if (hit) return cut(hit);
-  return cut(text.slice(Math.max(0, index - 20), index + word.length + 20).trim());
+/**
+ * 걸린 자리(index)가 든 문장. 문장 나누기는 tone.ts splitSentences 와 같은 경계(마침표 · 물음표 · 느낌표 뒤 빈칸, 줄바꿈).
+ * 같은 말이 여러 문장에 있어도 걸린 자리의 문장을 고른다. 자리가 글 밖이면 말 둘레 글자.
+ */
+export function sentenceAt(text: string, index: number, length = 1): string {
+  const re = /(?<=[.?!。])\s+|\n+/gu;
+  let start = 0;
+  for (const m of text.matchAll(re)) {
+    const end = m.index ?? 0;
+    if (index < end) return cut(text.slice(start, end).trim());
+    start = end + m[0].length;
+  }
+  if (index < text.length) return cut(text.slice(start).trim());
+  return cut(text.slice(Math.max(0, index - 20), index + length + 20).trim());
 }
 
 /** 지금 글의 참고 경고. centerNames 는 말투 검사의 센터 이름(서버와 같은 DB centers.name) */
 export function reviewWarnings(p: WarnText, centerNames: readonly string[] = []): ReviewWarnings {
   const t = warnTexts(p);
+  const sure: NameWarn[] = [];
   const names: NameWarn[] = [];
   for (const field of ['title', 'summary', 'body'] as const) {
-    if (!t[field]) continue;
-    for (const s of personNameSuspects(t[field])) {
-      names.push({ field, word: s.text, sentence: sentenceOf(t[field], s.text, s.index), why: s.why });
+    const text = t[field];
+    if (!text) continue;
+    const spans: [number, number][] = [];
+    for (const m of personNameMatches(text)) {
+      spans.push([m.index, m.index + m.match.length]);
+      sure.push({ field, word: m.match.trim(), sentence: sentenceAt(text, m.index, m.match.length), why: WARN_TEXT.sureWhy });
+    }
+    for (const s of personNameSuspects(text)) {
+      // 확실한 이름과 겹친 자리는 확실 쪽에만 적는다
+      if (spans.some(([a, b]) => s.index < b && s.end > a)) continue;
+      names.push({ field, word: s.text, sentence: sentenceAt(text, s.index, s.end - s.index), why: s.why });
     }
   }
-  const tone = toneCheck(t, { source: 'human', centerNames })
-    .hits.filter((x) => x.level === 'warn')
-    .map((x) => ({ field: x.field, rule: x.rule, sentence: x.sentence, why: x.why }));
-  return { names, tone };
+  // 같은 칸 · 같은 규칙 · 같은 문장은 한 줄로(한 문장에 느낌표 두 개 등)
+  const seen = new Set<string>();
+  const tone: ToneWarn[] = [];
+  for (const x of toneCheck(t, { source: 'human', centerNames }).hits) {
+    if (x.level !== 'warn') continue;
+    const key = `${x.field}\u0000${x.rule}\u0000${x.sentence}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    tone.push({ field: x.field, rule: x.rule, sentence: x.sentence, why: x.why });
+  }
+  return { sure, names, tone };
 }
 
 export function warnCount(w: ReviewWarnings): number {
-  return w.names.length + w.tone.length;
+  return w.sure.length + w.names.length + w.tone.length;
 }
 
 /** 쉬운 말 한 줄 */
@@ -129,15 +162,21 @@ export function toneLine(x: ToneWarn): string {
 }
 
 export const WARN_TEXT = {
+  sure: (n: number) => `사람 이름 ${n}건`,
+  sureNote: '이름과 호칭이 함께 적혀 있습니다. 학생 · 선생님 · 학부모 이름이면 [고쳐서 공개]로 빼세요.',
+  sureWhy: '이름 뒤에 학생 · 선생님 같은 호칭이 붙은 꼴입니다.',
   namesOk: '사람 이름으로 보이는 말 없음',
+  /** 확실한 이름은 있고 의심은 없을 때 */
+  namesOkOther: '그 밖에 사람 이름일 수 있는 말 없음',
   names: (n: number) => `사람 이름일 수 있는 말 ${n}건`,
   namesNote: '학생 · 선생님 · 학부모 이름이면 [고쳐서 공개]로 빼세요. 이름이 아니면 그대로 공개해도 됩니다.',
   toneOk: '말투 경고 없음',
   tone: (n: number) => `말투 경고 ${n}건`,
   toneNote: '홈페이지 글 말투 기준과 다른 곳입니다. 참고만 하세요.',
-  note: '아래 두 가지는 참고 경고입니다. 공개를 막지 않습니다.',
+  note: '아래는 참고 경고입니다. 공개를 막지 않습니다.',
   /** 목록 카드 한 줄 */
   card: (w: ReviewWarnings) =>
-    [w.names.length ? `이름 의심 ${w.names.length}건` : '', w.tone.length ? `말투 경고 ${w.tone.length}건` : ''].filter(Boolean).join(' · '),
-  failed: '참고 경고(사람 이름 의심 · 말투)를 재지 못했습니다. 새로 고침 해 보세요.',
+    [w.sure.length ? `이름 ${w.sure.length}건` : '', w.names.length ? `이름 의심 ${w.names.length}건` : '', w.tone.length ? `말투 경고 ${w.tone.length}건` : ''].filter(Boolean).join(' · '),
+  /** 머리 줄 고리 */
+  jump: (n: number) => `참고 경고 ${n}건 — 아래 자동 검사에서 확인`,
 } as const;

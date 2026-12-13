@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WARN_TEXT, nameLine, reviewWarnings, toneLine, visibleBody, warnCount, warnTexts } from '../review-warnings.ts';
+import { WARN_TEXT, nameLine, reviewWarnings, sentenceAt, toneLine, visibleBody, warnCount, warnTexts } from '../review-warnings.ts';
 import { WHUB_CATEGORIES, headRequest, requestText, requesterOf } from '../requester.ts';
 import { loadQueue } from '../review-queue.ts';
 import { personNameSuspects } from '../../ai-guard.ts';
@@ -59,9 +59,12 @@ test('이름 의심 한 줄: 칸 · 낱말 · 문장 · 이유', () => {
 
 test('빈 글 · 이상한 값은 경고 없이 지나간다', () => {
   const w = reviewWarnings({ title: null, summary: undefined, body: 3 });
-  assert.deepEqual(w, { names: [], tone: [] });
+  assert.deepEqual(w, { sure: [], names: [], tone: [] });
   assert.equal(WARN_TEXT.card(w), '');
-  assert.equal(WARN_TEXT.card({ names: [{ field: 'body', word: 'x', sentence: 'x', why: '' }], tone: [] }), '이름 의심 1건');
+  assert.equal(WARN_TEXT.card({ sure: [], names: [{ field: 'body', word: 'x', sentence: 'x', why: '' }], tone: [] }), '이름 의심 1건');
+  const one = { field: 'body' as const, word: 'x', sentence: 'x', why: '' };
+  assert.equal(WARN_TEXT.card({ sure: [one, one], names: [one], tone: [{ field: 'title', rule: 'title_long', sentence: 'x', why: '' }] }), '이름 2건 · 이름 의심 1건 · 말투 경고 1건');
+  assert.equal(WARN_TEXT.card({ sure: [one], names: [], tone: [] }), '이름 1건');
 });
 
 test('요청한 사람: 요청 계정이 있으면 운영실, 둘 다 빈 W-HUB 분류 센터 이야기는 W-HUB, 그 밖에 빈 값은 적지 않음', () => {
@@ -124,4 +127,49 @@ test('확인 대기 읽기: 요청한 사람 칸을 읽어 W-HUB · 운영실 ·
   assert.doesNotMatch(plain.selects.posts, /summary|body/, '대시보드(withText 없음)가 요약 · 본문을 읽습니다');
   assert.equal(d.items[0].text, undefined);
   assert.equal(d.items[0].from, 'whub');
+});
+
+test('확실한 이름(이름 + 호칭) 세 꼴: 사람 이름으로 잡고, 같은 자리는 의심에 다시 적지 않는다', () => {
+  const cases: [string, string][] = [
+    ['김민준 학생이 발표했습니다.', '김민준 학생'],
+    ['박서연 학생도 질문했습니다.', '박서연 학생'],
+    ['이지은 선생님이 지도했습니다.', '이지은 선생님'],
+  ];
+  for (const [body, word] of cases) {
+    const w = reviewWarnings({ title: '', summary: '', body });
+    assert.deepEqual(w.sure.map((x) => `${x.field}:${x.word}:${x.sentence}`), [`body:${word}:${body}`], body);
+    assert.equal(w.names.length, 0, `${body}: 확실한 자리가 의심에도 적혔습니다`);
+    assert.equal(warnCount(w), 1);
+    assert.match(nameLine(w.sure[0]), new RegExp(`^본문: "${word}" — 문장 "`));
+  }
+  // 세 문장을 한 글에: 3건, 제목 · 요약 칸도 본다
+  const all = reviewWarnings({ title: '김민준 학생이 발표했습니다.', summary: '박서연 학생도 질문했습니다.', body: '가짜 시험 첫 문장입니다.\n이지은 선생님이 지도했습니다.' });
+  assert.deepEqual(all.sure.map((x) => x.field), ['title', 'summary', 'body']);
+  assert.equal(WARN_TEXT.card(all), '이름 3건');
+});
+
+test('말투: 같은 칸 · 규칙 · 문장은 한 줄로(한 문장에 느낌표 둘)', () => {
+  const w = reviewWarnings({ title: '', summary: '', body: '가짜 시험 문장입니다!! 다른 문장입니다.' });
+  const ex = w.tone.filter((x) => x.rule === 'exclamation');
+  assert.equal(ex.length, 1, JSON.stringify(w.tone));
+  const raw = toneCheck(warnTexts({ body: '가짜 시험 문장입니다!! 다른 문장입니다.' }), { source: 'human' }).hits.filter((x) => x.rule === 'exclamation');
+  assert.ok(raw.length >= 2, '공용 모듈이 느낌표를 두 번 세지 않으면 이 시험이 겹침 줄이기를 보지 못합니다');
+});
+
+test('표 칸 안 굵게 · 링크 기호를 지워 이름 검사가 본다', () => {
+  const body = '| 반 | 메모 |\n| --- | --- |\n| 담당 강사 **김지가** 반 | [가짜 시험](https://example.com) 메모 |';
+  assert.equal(visibleBody(body), '반 메모\n담당 강사 김지가 반 가짜 시험 메모');
+  // 기호가 남으면(**김지가**) 이름 검사가 못 본다 — 지운 뒤에는 잡힌다
+  assert.equal(personNameSuspects('담당 강사 **김지가** 반').length, 0);
+  assert.deepEqual(reviewWarnings({ body }).names.map((x) => x.word), ['김지']);
+});
+
+test('인용 문장: 같은 말이 여러 문장에 있으면 걸린 자리의 문장', () => {
+  const w = reviewWarnings({ body: '첫 문장 김지 입니다. 담당 강사 김지 반입니다.' });
+  assert.deepEqual(w.names.map((x) => x.sentence), ['담당 강사 김지 반입니다.']);
+  const text = '가. 나는 다! 라\n마 바';
+  assert.equal(sentenceAt(text, 0), '가.');
+  assert.equal(sentenceAt(text, 3), '나는 다!');
+  assert.equal(sentenceAt(text, 9), '라');
+  assert.equal(sentenceAt(text, 11), '마 바');
 });
