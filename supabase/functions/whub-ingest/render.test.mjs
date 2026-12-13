@@ -56,7 +56,7 @@ test('유형 A: 소제목 순서 · 표 3개가 parseBody 에서 표로 읽히�
     ['하', '6문항'],
   ]);
   const list = blocks.filter((b) => b.t === 'list');
-  assert.deepEqual(list[0].items.map(inlineText), ['총 문항 수: 22문항', '체감 난이도: 보통']);
+  assert.deepEqual(list[0].items.map(inlineText), ['총 문항 수: 22문항', '난이도: 보통']);
   assert.deepEqual(list[1].items.map(inlineText), ['교과서 예제를 다시 풀어 봅니다.', '서술형은 풀이 과정을 한 줄씩 적어 봅니다.']);
   // 개요 두 줄은 한 문단 안 줄바꿈
   const p = blocks.find((b) => b.t === 'p');

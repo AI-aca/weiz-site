@@ -100,7 +100,7 @@ export function analysisBody(req: AnalysisRequest): string {
   const parts: string[] = ['## 시험 개요', paragraph(a.overview)];
   const meta: string[] = [];
   if (a.total_questions !== null) meta.push(`- 총 문항 수: ${a.total_questions}문항`);
-  if (a.difficulty) meta.push(`- 체감 난이도: ${oneLine(a.difficulty)}`);
+  if (a.difficulty) meta.push(`- 난이도: ${oneLine(a.difficulty)}`);
   if (meta.length) parts.push(meta.join('\n'));
   if (a.trend) parts.push('## 출제 경향', paragraph(a.trend));
   if (a.unit_weights.length) {
