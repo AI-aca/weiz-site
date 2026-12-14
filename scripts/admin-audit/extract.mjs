@@ -170,7 +170,9 @@ export function adminInPage() {
       const btn = [...e.querySelectorAll('.adm-btn')].some((b) => !b.matches('.adm-chip'));
       return filter && btn ? 'mixed' : filter ? 'filter' : btn ? 'new' : 'other';
     });
-    if (seq.includes('list') && seq.some((x) => x === 'new' || x === 'filter' || x === 'mixed')) push('listOrder', 'page', bodyEl, { seq: seq.join(' ') });
+    // 새로 만들기 단추 이름(D4: "새 ○○ 쓰기" · "새 ○○ 만들기")
+    const newTexts = rows.filter((e, i) => seq[i] === 'new' || seq[i] === 'mixed').flatMap((e) => [...e.querySelectorAll('.adm-btn--primary')].map((b) => text(b)));
+    if (seq.includes('list') && seq.some((x) => x === 'new' || x === 'filter' || x === 'mixed')) push('listOrder', 'page', bodyEl, { seq: seq.join(' '), newTexts });
   }
 
   // 대화상자

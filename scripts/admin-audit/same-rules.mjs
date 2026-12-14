@@ -56,6 +56,11 @@ export const DECIDED = {
   marks: ['(필수)', '(선택)', '(잠김)', '(이 줄 필수)'],
   /** D4 목록 화면 차례 */
   listRank: { new: 0, filter: 1, count: 2, list: 3 },
+  /** D4 새로 만들기 단추 이름: "새 ○○ 쓰기" · "새 ○○ 만들기". 그대로 두는 이름(합격 실적 · 입시정보 AI) */
+  newName: /^새 .+ (쓰기|만들기)$/,
+  newKeep: ['한 줄 넣기', 'AI 로 쓰기'],
+  /** D2 상태 꼬리표가 있어야 하는 화면(예약함 목록 · 상세) */
+  statusPages: ['inquiries', 'inquiry-detail', 'inquiry-detail-event'],
 };
 
 /** 받침 있음(조사 이)인가 — 한글 끝 글자만 본다(없으면 null). src/lib/josa.ts 와 같은 규칙(괄호 · 따옴표는 건너뜀) */
@@ -209,6 +214,10 @@ export function checkSame(v) {
       const want = DECIDED.inquiryTone[x.it.v.value];
       if (want && x.it.v.tone !== want) fails.push(`예약 상태 꼬리표(D2): ${x.where} ${x.it.v.value} = ${x.it.v.tone}(정한 모양 ${want})`);
     }
+    for (const p of ps.filter((q) => DECIDED.statusPages.includes(q.key) && q.ok !== false)) {
+      checks += 1;
+      if (!p.items.some((i) => i.kind === 'status')) fails.push(`예약 상태 꼬리표(D2): ${p.key}:${p.role ?? '-'}@${width} 상태 꼬리표(data-status-badge)가 없음`);
+    }
     // D3 필수 · 선택 표시: 이름표 글자 안 "(선택)" 금지, 표시는 정한 글자만, 표시 모양 한 가지
     for (const x of [...of('field'), ...of('heading', (it) => it.variant === 'legend')]) {
       checks += 1;
@@ -222,6 +231,10 @@ export function checkSame(v) {
         checks += 1;
         const seq = it.v.seq.split(' ').filter((t) => t in DECIDED.listRank || t === 'mixed');
         if (seq.includes('mixed')) fails.push(`목록 화면 차례(D4): ${p.key}:${p.role ?? '-'}@${width} 단추와 거르기가 한 줄(${it.v.seq}) — 단추 줄 · 거르기 줄을 나눈다`);
+        for (const t of it.v.newTexts ?? []) {
+          checks += 1;
+          if (!DECIDED.newName.test(t) && !DECIDED.newKeep.includes(t)) fails.push(`새로 만들기 단추 이름(D4): ${p.key}:${p.role ?? '-'}@${width} [${t}] — "새 ○○ 쓰기" · "새 ○○ 만들기"`);
+        }
         const ranks = seq.filter((t) => t !== 'mixed').map((t) => DECIDED.listRank[t]);
         if (ranks.some((r, i) => i > 0 && r < ranks[i - 1])) fails.push(`목록 화면 차례(D4): ${p.key}:${p.role ?? '-'}@${width} ${it.v.seq}(머리말 → 단추 줄 → 거르기 줄 → 건수 → 목록)`);
       }

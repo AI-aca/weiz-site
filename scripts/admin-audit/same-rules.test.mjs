@@ -63,7 +63,7 @@ test('포커스 테두리가 두 가지 · 44px 미만 · 가로 스크롤이면
 test('켜고 끄는 단추(aria-pressed) · [전화 걸기] · 목록 줄 [공개]는 의도된 차이', () => {
   const r = run([
     page('review-post', [item('btn', 'small', '휴대폰 폭', { ...BTN, h: 44, fs: 14, fw: '500', pressed: 'true', bg: 'ink' }, 'main', 'adm-btn adm-btn--small'), item('btn', 'small', '로그아웃', { ...BTN, h: 44, fs: 14 }, 'main', 'adm-btn adm-btn--small')]),
-    page('inquiry-detail', [item('btn', 'primary', '전화 걸기 010', { ...BTN, fs: 17 }), item('btn', 'primary', '저장', BTN)]),
+    page('call-detail', [item('btn', 'primary', '전화 걸기 010', { ...BTN, fs: 17 }), item('btn', 'primary', '저장', BTN)]),
     page('results', [item('btn', 'secondary', '공개', BTN)]),
     page('notice-new', [item('btn', 'primary', '공개', BTN)]),
   ]);
@@ -105,11 +105,11 @@ test('D4 단추와 거르기가 한 줄 · 거르기가 단추 줄 위면 실패
   const r = run([
     page('notices', [item('listOrder', 'page', '', { seq: 'mixed count list' })]),
     page('events', [item('listOrder', 'page', '', { seq: 'filter new count list' })]),
-    page('inquiries', [item('listOrder', 'page', '', { seq: 'new filter filter count list' })]),
+    page('inbox', [item('listOrder', 'page', '', { seq: 'new filter filter count list' })]),
   ]);
   assert.ok(r.fails.some((f) => f.startsWith('목록 화면 차례(D4)') && f.includes('notices')), r.fails.join('\n'));
   assert.ok(r.fails.some((f) => f.startsWith('목록 화면 차례(D4)') && f.includes('events')), r.fails.join('\n'));
-  assert.equal(r.fails.filter((f) => f.includes('inquiries')).length, 0, r.fails.join('\n'));
+  assert.equal(r.fails.filter((f) => f.includes('inbox')).length, 0, r.fails.join('\n'));
 });
 
 test('D7 카드 안 고르는 칸 이름표가 거르기 글자면 실패', () => {
@@ -128,4 +128,16 @@ test('D8 빈 목록 문구: 두 가지 꼴 · 조사 맞춤', () => {
   assert.match(emptyProblem('고른 조건에 맞는 줄이 없습니다.'), /두 가지 꼴/);
   const r = run([page('accounts', [item('notice', 'adm-notice', '등록된 관리자가 없습니다.', { fs: 16 }, 'main', 'adm-notice adm-notice--empty')])]);
   assert.ok(r.fails.some((f) => f.startsWith('빈 목록 문구(D8)')), r.fails.join('\n'));
+});
+
+test('D2 예약 화면에 상태 꼬리표가 없거나 D4 새로 만들기 단추 이름이 다르면 실패', () => {
+  const r = run([
+    page('inquiries', [item('listOrder', 'page', '', { seq: 'filter count list', newTexts: [] })]),
+    page('events', [item('listOrder', 'page', '', { seq: 'new count list', newTexts: ['새 설명회·간담회'] })]),
+    page('notices', [item('listOrder', 'page', '', { seq: 'new filter count list', newTexts: ['새 공지사항 쓰기'] })]),
+    page('results', [item('listOrder', 'page', '', { seq: 'new filter count list', newTexts: ['한 줄 넣기'] })]),
+  ]);
+  assert.ok(r.fails.some((f) => f.startsWith('예약 상태 꼬리표(D2)') && f.includes('inquiries')), r.fails.join('\n'));
+  assert.ok(r.fails.some((f) => f.startsWith('새로 만들기 단추 이름(D4)') && f.includes('새 설명회·간담회]')), r.fails.join('\n'));
+  assert.equal(r.fails.filter((f) => f.includes('notices') || f.includes('results')).length, 0, r.fails.join('\n'));
 });
