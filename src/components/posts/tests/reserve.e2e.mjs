@@ -192,8 +192,8 @@ test('카드 [참석 예약] → 같은 창에 짧은 예약 양식(설명회 ·
     const facts = await page.locator('dialog.pmodal .pmr__event').textContent();
     assert.ok(facts.includes('[가짜] 중등 학부모 간담회') && facts.includes('[가짜] 송도센터 세미나실'), facts);
     assert.match(await page.locator('dialog.pmodal .pmr__lead').textContent(), /송도센터로 예약됩니다/);
-    // 세 예약 화면과 같은 칸 · 순서에서 누른 단추로 정해진 것(종류 · 설명회 · 센터)만 위 글로. 날짜 · 시간 · 상담 방식은 설명회 참석이라 숨김
-    assert.deepEqual(await visibleLabels(page), ['과목', '학생 이름', '학교', '학년', '학부모 연락처', '궁금한 점 (선택, 500자 이내)']);
+    // 세 예약 화면과 같은 칸 · 순서에서 누른 단추로 정해진 것(종류 · 설명회 · 센터)만 위 글로. 날짜 · 시간 · 상담 방식 · 궁금한 점은 설명회 참석이라 숨김
+    assert.deepEqual(await visibleLabels(page), ['과목', '학생 이름', '학교', '학년', '학부모 연락처']);
     assert.equal(await page.locator('dialog.pmodal [name="privacy_agreed"]').isVisible(), true);
     assert.match(await page.locator('dialog.pmodal [data-consent-corp]').first().textContent(), /송도/);
     assert.equal(await noHScroll(page), true);
@@ -296,7 +296,7 @@ test('창 안 예약: 통합 설명회는 통합 화면에서 센터를 고른�
   await settle(r.page);
   await card(r.page, '[가짜] 5개 센터 통합 설명회 안내').locator('[data-slot="ev-reserve"]').click();
   await reserveReady(r.page);
-  assert.deepEqual(await visibleLabels(r.page), ['센터', '과목', '학생 이름', '학교', '학년', '학부모 연락처', '궁금한 점 (선택, 500자 이내)']);
+  assert.deepEqual(await visibleLabels(r.page), ['센터', '과목', '학생 이름', '학교', '학년', '학부모 연락처']);
   await r.page.evaluate(() => new Promise((res) => setTimeout(res, 3100)));
   await fillPerson(r.page);
   await r.page.locator('dialog.pmodal [data-submit]').click();
@@ -615,9 +615,16 @@ test('창 안 예약 3종: 세 예약 화면과 같은 칸 · 순서 · 2열 짝
           `${p.name}: ${name} 오류 글자`,
         );
       }
-      // 궁금한 점도 보이고 저장된다
+      // 궁금한 점: 진단 테스트 · 상담은 보이고 저장, 설명회 참석은 칸 · 동의문 수집 항목 모두 숨김(원장님 결정 2026-12-14)
       await fillPerson(page);
-      await page.locator('dialog.pmodal [name="message"]').fill('[가짜] 궁금한 점');
+      const msgItem = page.locator('dialog.pmodal .bf-terms [data-when="notevent"]');
+      if (p.kind === 'event') {
+        assert.equal(await page.locator('dialog.pmodal [name="message"]').isHidden(), true);
+        assert.equal(await msgItem.evaluate((el) => el.hidden), true);
+      } else {
+        assert.equal(await msgItem.evaluate((el) => el.hidden), false);
+        await page.locator('dialog.pmodal [name="message"]').fill('[가짜] 궁금한 점');
+      }
       if (p.kind === 'test') {
         const day = await page.evaluate(() => {
           const t = new Date(Date.now() + 3 * 86400000);
@@ -630,7 +637,7 @@ test('창 안 예약 3종: 세 예약 화면과 같은 칸 · 순서 · 2열 짝
       assert.equal(posts.length, 1);
       assert.equal(posts[0].body.center_id, 'songdo');
       assert.equal(posts[0].body.kind, p.kind);
-      assert.equal(posts[0].body.message, '[가짜] 궁금한 점');
+      assert.equal(posts[0].body.message, p.kind === 'event' ? null : '[가짜] 궁금한 점');
       // 접수 안내 글자(단추 줄 [닫기] ↔ [홈으로] 은 뺌)
       for (const sel of ['.bf-result__title', '.bf-result__body']) {
         assert.equal(await textOf(page, `dialog.pmodal ${sel}`), await textOf(ref.page, `#reserve ${sel}`), `${p.name}: ${sel}`);
