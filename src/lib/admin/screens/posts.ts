@@ -265,12 +265,13 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         h('p', { class: 'adm-card__title' }, str(row.title) || '(제목 없음)'),
         h('p', { class: 'adm-card__meta', 'data-post-times': '' }, [...reviewTimes(row, { fmt: formatDate, published: true }), `수정 ${formatDateTime(str(row.updated_at))}`].join(' · ')),
         reason ? h('p', { class: 'adm-return', 'data-return-reason': '' }, `돌려보낸 사유: ${reason}`) : null,
-        h(
-          'div',
-          { class: 'adm-card__actions' },
-          h('a', { class: 'adm-btn', href: editHref }, locked ? '열어 보기' : '수정'),
-          href ? h('a', { class: 'adm-btn', href, target: '_blank', rel: 'noopener' }, '사이트에서 보기') : null,
-        ),
+      ),
+      // 단추 줄은 카드 폭 전체(다른 목록 카드와 같은 자리 — 360 에서 대표 이미지 옆 좁은 단에 세로로 쌓이지 않게)
+      h(
+        'div',
+        { class: 'adm-card__actions' },
+        h('a', { class: 'adm-btn', href: editHref }, locked ? '열어 보기' : '수정'),
+        href ? h('a', { class: 'adm-btn', href, target: '_blank', rel: 'noopener' }, '사이트에서 보기') : null,
       ),
     );
   }

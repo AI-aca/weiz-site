@@ -180,6 +180,6 @@ export function queueCard(item: QueueItem, ctx: AdminContext): HTMLElement {
     item.pair ? h('p', { class: 'adm-card__meta', 'data-pair': '' }, PAIR_TEXT.queue) : null,
     meta ? h('p', { class: 'adm-card__meta', 'data-queue-from': item.from ?? '' }, meta) : null,
     item.text ? h('p', { class: 'adm-card__meta adm-q-warn', 'data-queue-warn': '', hidden: true }) : null,
-    h('div', { class: 'adm-card__actions' }, h('a', { class: 'adm-btn adm-btn--small', href: item.href }, '열어 보기')),
+    h('div', { class: 'adm-card__actions' }, h('a', { class: 'adm-btn', href: item.href }, '열어 보기')),
   );
 }

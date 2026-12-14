@@ -136,7 +136,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
   );
 
   if (config.intro) body.append(h('p', { class: 'adm-intro' }, config.intro));
-  if (config.newLink?.note) body.append(h('p', { class: 'adm-help', 'data-new-note': '' }, config.newLink.note));
+  if (config.newLink?.note) body.append(h('p', { class: 'adm-intro', 'data-new-note': '' }, config.newLink.note));
   body.append(toolbar, status, list, more);
   more.addEventListener('click', () => void load(false));
 

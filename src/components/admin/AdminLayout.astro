@@ -527,8 +527,9 @@ const { title, active, bare = false } = Astro.props;
     cursor: pointer;
   }
 
+  /* 포커스 테두리는 다른 누르는 것과 같게(전역 :focus-visible — 골드 2px, 2px 띄움) */
   .adm-file-btn:has(+ .adm-file-input:focus-visible) {
-    outline: 2px solid var(--c-ink);
+    outline: 2px solid var(--c-accent);
     outline-offset: 2px;
   }
 
@@ -2171,6 +2172,11 @@ const { title, active, bare = false } = Astro.props;
     min-width: 0;
   }
 
+  /* 단추 줄은 카드 폭 전체(다른 목록 카드와 같은 자리) */
+  .adm-post-card > .adm-card__actions {
+    grid-column: 1 / -1;
+  }
+
   .adm-card.adm-card--draft {
     border-style: dashed;
     background: var(--c-bg-alt);
@@ -2277,6 +2283,11 @@ const { title, active, bare = false } = Astro.props;
     flex-wrap: wrap;
     gap: 8px;
     margin-top: 8px;
+  }
+
+  /* 이름표 위 고르는 칸 옆 단추(관리자 계정 [센터 변경]): 단추가 이름표 높이만큼 늘지 않게 칸 바닥에 맞춘다(목록 위 거르기 줄 .adm-toolbar 와 같음) */
+  .adm-card__actions:has(> .adm-filter) {
+    align-items: flex-end;
   }
 
   .adm-badges {
@@ -2896,10 +2907,12 @@ const { title, active, bare = false } = Astro.props;
     background: var(--c-surface);
   }
 
+  /* 창 제목 = 구역 제목(.adm-h2)과 같은 글자(관리자 화면끼리 같은 요소 점검, scripts/admin-audit) */
   .adm-dialog__title {
-    font-size: 18px;
-    font-weight: 500;
-    line-height: 1.4;
+    font-family: var(--f-display);
+    font-size: 19px;
+    font-weight: 600;
+    line-height: 1.45;
   }
 
   .adm-dialog .adm-form,
@@ -2941,10 +2954,12 @@ const { title, active, bare = false } = Astro.props;
     border-top: 1px solid var(--c-line);
   }
 
+  /* 접힌 칸 여는 글(.adm-fold > summary)과 같은 굵기 */
   .adm-auth summary {
     display: flex;
     align-items: center;
     min-height: var(--tap);
+    font-weight: 500;
     cursor: pointer;
   }
 
