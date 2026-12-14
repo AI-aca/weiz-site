@@ -214,13 +214,20 @@ export async function admissionWriteScenarios({ scenario, newPage, ref, base }) 
       await page.locator('[data-adm="source_name"]').fill('[가짜] 학교 모집 요강');
       await page.locator('[data-adm="source_url"]').fill('https://example.com/guide');
       // 일정 줄 날짜 · 끝 날 / 시간 · 덧붙임: 360px 은 한 줄에 하나(값이 잘리지 않게 — PR #124 채점 막음 2), 1280px 은 둘
-      const boxOf = (key) => page.locator(`[data-adm="schedules.0.${key}"]`).boundingBox();
-      const [start, end, time] = [await boxOf('start_date'), await boxOf('end_date'), await boxOf('time')];
+      // 세 칸을 한 번에 잰다: boundingBox 를 칸마다 따로 부르면 그 사이에 화면이 굴러(마지막 칸 초점 뒤 editor/viewport.ts 가
+      // 두 프레임 뒤 scrollBy) 두 칸의 y 가 서로 다른 순간 값이 된다 — 실행 49320516902 에서 1280px 이 한 번 떨어짐.
+      const { start, end, time } = await page.locator('[data-adm-sched="0"]').evaluate((li) => {
+        const box = (key) => {
+          const r = li.querySelector(`[data-adm="schedules.0.${key}"]`).getBoundingClientRect();
+          return { x: r.x, y: r.y, width: r.width, height: r.height };
+        };
+        return { start: box('start_date'), end: box('end_date'), time: box('time') };
+      });
       if (width < 768) {
         assert.ok(end.y > start.y + start.height - 1, `360px 날짜 · 끝 날이 한 줄에 둘: ${JSON.stringify([start, end])}`);
         assert.ok(start.width >= 200 && time.width >= 200, `날짜 · 시간 칸 폭 ${start.width} · ${time.width}`);
       } else {
-        assert.ok(Math.abs(end.y - start.y) < 2, `1280px 날짜 · 끝 날이 한 줄에 둘이 아님`);
+        assert.ok(Math.abs(end.y - start.y) < 2, `1280px 날짜 · 끝 날이 한 줄에 둘이 아님: ${JSON.stringify([start, end])}`);
       }
       const radius = await page.locator('[data-adm-sched="0"]').evaluate((e) => getComputedStyle(e).borderTopLeftRadius);
       assert.equal(radius, '0px', '관리자 모서리(--radius 0px)');
