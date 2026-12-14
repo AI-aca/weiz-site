@@ -161,8 +161,6 @@ jobs:
         run: npm run build
       - name: 디자인 점검(360 · 1440, 토큰 밖 색 · 글꼴 · 제목 위계 · 모서리 · 장식)
         run: node scripts/quality/design-probe.mjs
-      - name: 일부러 실패(임시 — 갈래 하나가 실패하면 PR 검사가 빨갛게 되는지 확인, 되돌림)
-        run: exit 1
       - *upload-part
 
   # 가짜 응답 브라우저 시험: 시험 전용 가짜 Supabase(verify/fake-postgrest.mjs, 읽기만)를 띄워 [가짜] 글로 빌드한다.
