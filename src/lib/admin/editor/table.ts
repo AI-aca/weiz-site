@@ -90,8 +90,9 @@ export function tableGrid(opts: { initial: TableText; limits?: TableLimits; onCh
   const colsSel = h('select', { class: 'adm-input', id: uid('tcols'), 'data-table-cols': '' });
   const rowsSel = h('select', { class: 'adm-input', id: uid('trows'), 'data-table-rows': '' });
   const grid = h('div', { class: 'adm-table-grid' });
-  const addRowBtn = h('button', { type: 'button', class: 'adm-btn', 'data-table-add-row': '' }, '줄 더하기');
-  const addColBtn = h('button', { type: 'button', class: 'adm-btn', 'data-table-add-col': '' }, '칸 더하기');
+  // 목록 칸 [줄 더하기](story-fields · write 요점)와 같은 작은 단추
+  const addRowBtn = h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-table-add-row': '' }, '줄 더하기');
+  const addColBtn = h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-table-add-col': '' }, '칸 더하기');
   const changed = () => opts.onChange?.();
 
   const options = (sel: HTMLSelectElement, min: number, max: number, value: number) => {
