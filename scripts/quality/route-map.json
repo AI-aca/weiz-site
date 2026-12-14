@@ -262,7 +262,7 @@
     "admin-write": {
       "source": ["src/pages/admin/write.astro"],
       "flows": [
-        { "run": "editor-e2e", "test": "글 만들기 360px 운영실 · 학급개설안내:" },
+        { "run": "editor-e2e", "test": "글 만들기 360px 운영실 · 개강반:" },
         { "run": "editor-e2e", "test": "글 만들기 1440px 운영실 · 일반 공지:" },
         { "run": "editor-e2e", "test": "글 만들기: 준비 중 틀" },
         { "run": "editor-e2e", "test": "글 만들기: 중간에 나간 뒤" },
@@ -276,7 +276,7 @@
     },
     "admin-center": {
       "source": ["src/pages/admin/center.astro"],
-      "flows": [{ "run": "admin-mock", "test": "센터 정보:" }]
+      "flows": [{ "run": "admin-mock", "test": "센터 정보 360px:" }]
     },
     "admin-accounts": {
       "source": ["src/pages/admin/accounts.astro"],
@@ -304,7 +304,7 @@
       { "run": "admin-mock", "test": "센터 관리자 대시보드:" },
       { "run": "admin-mock", "test": "센터 관리자는 관리자 계정" },
       { "run": "admin-mock", "test": "입시정보는 통합 관리자만" },
-      { "run": "admin-mock", "test": "센터 정보:" }
+      { "run": "admin-mock", "test": "센터 정보 360px:" }
     ],
     "consentTests": [{ "run": "editor-e2e", "test": "내신 우수자:" }]
   }
