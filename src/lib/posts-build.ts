@@ -7,6 +7,7 @@ import { getSupabase } from './supabase';
 import { POST_COLUMNS, comparePosts, toPost, type Post, type PostType } from './posts';
 import { inScope, type Scope } from './posts-data';
 import { EVENT_PUBLIC_COLUMNS, toPostEvent, type PostEvent } from './post-event';
+import { photoKindOf, photoOrder } from './notice-photo';
 
 let built: Promise<Post[]> | undefined;
 
@@ -81,4 +82,27 @@ export async function builtIds(): Promise<number[]> {
 /** 이 종류의 정적 글 페이지(센터 글이면 센터가 있는 것만). */
 export async function builtOfType(type: PostType, center: boolean): Promise<Post[]> {
   return (await getBuiltPosts()).filter((p) => p.type === type && (center ? p.center_id !== null : p.center_id === null));
+}
+
+let builtOrder: Promise<Record<number, number>> | undefined;
+
+/**
+ * 공지 · 입시정보 기본 사진 차례(notice-photo.ts photoOrder): 빌드 때 발행 글 전체로 한 번 센다.
+ * 글 카드(PostCard) · 브라우저가 다시 그리는 카드(client.ts fillCard, 목록 칸의 data-photo-order) · 글 화면(PostArticle)이 같은 표를 쓴다.
+ */
+export function builtPhotoOrder(): Promise<Record<number, number>> {
+  builtOrder ??= (async () => {
+    const posts = await getBuiltPosts();
+    const kinds = await Promise.all(posts.map(async (p) => photoKindOf(p, (await builtPostEvent(p))?.kind ?? null)));
+    return photoOrder(posts.map((p, i) => ({ id: p.id, center_id: p.center_id, published_at: p.published_at, kind: kinds[i] })));
+  })();
+  return builtOrder;
+}
+
+/** 이 범위(목록 칸)에 드는 글만 뽑은 사진 차례 표 — 칸의 data-photo-order(브라우저가 카드를 다시 그릴 때 같은 사진) */
+export async function builtPhotoOrderFor(scope: Scope): Promise<Record<number, number>> {
+  const order = await builtPhotoOrder();
+  const out: Record<number, number> = {};
+  for (const p of await builtList(scope)) if (Object.prototype.hasOwnProperty.call(order, p.id)) out[p.id] = order[p.id];
+  return out;
 }

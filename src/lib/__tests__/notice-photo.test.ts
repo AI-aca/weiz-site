@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PHOTO_KINDS, PHOTO_WORDS, photoIndex, photoKindByWords, photoKindOf } from '../notice-photo.ts';
+import { PHOTO_KINDS, PHOTO_WORDS, photoIndex, photoKindByWords, photoKindOf, photoOrder, photoSeq, type PhotoOrderPost } from '../notice-photo.ts';
 
 const visuals = JSON.parse(readFileSync(new URL('../../data/visuals.json', import.meta.url), 'utf8'));
 const manifest = JSON.parse(readFileSync(new URL('../../data/image-manifest.json', import.meta.url), 'utf8'));
@@ -136,4 +136,70 @@ test('배정표(visuals.json photos)와 이미지 목록(image-manifest.json): �
   // 예전 하나짜리 배정(공지 P4 · 입시정보 P1)은 더 쓰지 않는다
   assert.equal(visuals.postDefaults.notice, undefined);
   assert.equal(visuals.postDefaults.admission, undefined);
+});
+
+test('사진 차례(ui-audit d4): 목록(발행 최신순)에서 이웃한 같은 종류 글은 번호 차가 3 의 배수여도 다른 사진', () => {
+  // 가짜 입시정보 302 · 311: 번호 % 3 이 둘 다 2 라 통합 메인 · /admission/ 에 같은 사진이 나란히 나왔다
+  assert.equal(photoIndex(302, 3), photoIndex(311, 3), '예전 규칙에서는 같은 사진(이 시험의 전제)');
+  const adm = (id: number, day: number): PhotoOrderPost => ({ id, center_id: null, published_at: `2026-11-${String(day).padStart(2, '0')}T00:00:00Z`, kind: 'admission' });
+  const posts = [adm(301, 22), adm(302, 15), adm(311, 9), adm(312, 8), adm(313, 7), adm(314, 6), adm(315, 5), adm(316, 4)];
+  const order = photoOrder(posts);
+  const shown = [...posts].sort((a, b) => Date.parse(b.published_at!) - Date.parse(a.published_at!)).map((p) => photoIndex(photoSeq(p.id, order), 3));
+  for (let i = 0; i + 1 < shown.length; i += 1) assert.notEqual(shown[i], shown[i + 1], `이웃 ${i}`);
+  assert.equal(new Set(shown).size, 3, '셋이 돌아가며');
+  assert.deepEqual(photoOrder(posts), order, '같은 글 목록이면 늘 같은 표');
+  // 같은 날 발행이면 번호 차례
+  assert.deepEqual(photoOrder([adm(9, 1), adm(4, 1)]), { 4: 0, 9: 1 });
+});
+
+test('사진 차례: 센터 목록에 통합 글이 섞여도(가짜 송도 공지 201 · 202 + 통합 203) 이웃은 다른 사진 · 통합 목록도', () => {
+  const g = (id: number, center: string | null, day: number): PhotoOrderPost => ({ id, center_id: center, published_at: `2026-11-${String(day).padStart(2, '0')}T00:00:00Z`, kind: 'general' });
+  const posts = [g(201, 'songdo', 5), g(202, 'songdo', 19), g(203, null, 17), g(204, 'cheongna', 18), g(205, 'cheongna', 16), g(206, null, 1), g(207, 'songdo', 2), g(208, null, 20)];
+  const order = photoOrder(posts);
+  const listOf = (center: string | null) =>
+    posts
+      .filter((p) => (center ? p.center_id === center || p.center_id === null : p.center_id === null))
+      .sort((a, b) => Date.parse(b.published_at!) - Date.parse(a.published_at!))
+      .map((p) => order[p.id]);
+  for (const list of [listOf('songdo'), listOf('cheongna'), listOf(null)]) {
+    for (let i = 0; i + 1 < list.length; i += 1) assert.notEqual(list[i], list[i + 1], JSON.stringify(list));
+  }
+  for (const v of Object.values(order)) assert.ok(v >= 0 && v < 3);
+});
+
+test('사진 차례: 다섯 센터 · 통합 글이 무작위로 섞인 200 묶음에서 어느 목록이든 이웃은 다른 사진', () => {
+  let seed = 7;
+  const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const CENTERS = ['songdo', 'cheongna', 'baegot', 'gimpo', 'sanbon'];
+  for (let round = 0; round < 200; round += 1) {
+    const posts: PhotoOrderPost[] = Array.from({ length: 30 }, (_, i) => ({
+      id: 1000 + i,
+      center_id: rand() < 0.25 ? null : CENTERS[Math.floor(rand() * 5)],
+      published_at: new Date(Date.UTC(2026, 0, 1 + Math.floor(rand() * 60))).toISOString(),
+      kind: 'general',
+    }));
+    const order = photoOrder(posts);
+    const t = (x: PhotoOrderPost) => Date.parse(x.published_at!);
+    for (const center of [null, ...CENTERS]) {
+      const list = posts
+        .filter((x) => (center ? x.center_id === center || x.center_id === null : x.center_id === null))
+        .sort((x, y) => t(y) - t(x) || y.id - x.id)
+        .map((x) => order[x.id]);
+      for (let i = 0; i + 1 < list.length; i += 1) assert.notEqual(list[i], list[i + 1], `round ${round} ${center}`);
+    }
+  }
+});
+
+test('사진 차례: 종류마다 따로 세고, 사진 종류가 없는 글(센터 이야기)은 넣지 않는다 · 표에 없는 글은 글 번호', () => {
+  const at = '2026-11-01T00:00:00Z';
+  const order = photoOrder([
+    { id: 1, center_id: 'songdo', published_at: at, kind: 'general' },
+    { id: 3, center_id: 'songdo', published_at: at, kind: 'briefing' },
+    { id: 5, center_id: 'songdo', published_at: at, kind: null },
+  ]);
+  assert.deepEqual(order, { 1: 0, 3: 0 });
+  assert.equal(photoSeq(1, order), 0);
+  assert.equal(photoSeq(99, order), 99, '빌드 뒤 새 글');
+  assert.equal(photoSeq(7, null), 7);
+  assert.equal(photoSeq(undefined, order), undefined);
 });
