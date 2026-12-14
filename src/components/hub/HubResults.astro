@@ -220,7 +220,8 @@ const ready = cells.length > 0;
   }
 
   .board__stats :global(.board__num) {
-    min-width: calc(var(--num-em, 0) * 1em);
+    /* 스크립트 전 자리: 추정 폭 + 4%(리눅스 힌팅은 숫자마다 폭이 조금 넓음 — 세기 시작 때 motion.ts 가 실제 글꼴로 잰 폭으로 바꿀 때 단위가 뛰지 않게) */
+    min-width: calc(var(--num-em, 0) * 1.04em);
     /* cqi 를 모르는 브라우저(iOS 15 Safari · 옛 WebView)는 아래 clamp 줄을 통째로 버리므로 원래 크기를 먼저 둔다 */
     font-size: var(--fit-max);
     /* 8px = 맞춤 여유 3px + 단위 오른쪽 숨 쉴 틈 5px(긴 숫자일 때 단위가 둥근 칸 끝에 붙지 않게) */
