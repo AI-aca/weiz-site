@@ -290,7 +290,7 @@ test('카드 [참석 예약] → 같은 창에 짧은 예약 양식(설명회 ·
     const facts = await page.locator('dialog.pmodal .pmr__event').textContent();
     assert.ok(facts.includes('[가짜] 중등 학부모 간담회') && facts.includes('[가짜] 송도센터 세미나실'), facts);
     assert.match(await page.locator('dialog.pmodal .pmr__lead').textContent(), /송도센터로 예약됩니다/);
-    // 세 예약 화면과 같은 칸 · 순서에서 누른 단추로 정해진 것(종류 · 설명회 · 센터)만 위 글로. 날짜 · 시간 · 상담 방식 · 궁금한 점은 설명회 참석이라 숨김
+    // 세 예약 화면과 같은 칸 · 순서에서 누른 단추로 정해진 것(종류 · 설명회 · 센터)만 위 글로. 날짜 · 시간 · 상담 방식 · 관심 분야는 설명회 참석이라 숨김
     assert.deepEqual(await visibleLabels(page), ['과목', '학생 이름', '학교', '학년', '학부모 연락처']);
     assert.equal(await page.locator('dialog.pmodal [name="privacy_agreed"]').isVisible(), true);
     assert.match(await page.locator('dialog.pmodal [data-consent-corp]').first().textContent(), /송도/);
