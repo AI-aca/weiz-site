@@ -7,7 +7,7 @@
  * - 화면에 넣는 값은 모두 textContent 로 넣는다(DB 값을 HTML 로 해석하지 않는다).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { afterFirstScreen, lazySupabase } from '../../lib/lazy-data';
+import { lazySupabase } from '../../lib/lazy-data';
 import { toPostEvent, type PostEvent } from '../../lib/post-event';
 
 export { eventReserveHref } from '../../lib/post-event';
@@ -164,28 +164,8 @@ export function distanceText(km: number): string {
   return `약 ${km < 10 ? km.toFixed(1) : Math.round(km)}km`;
 }
 
-/**
- * 섹션이 화면에 가까워지면 한 번 실행(docs/09: Supabase 조회는 섹션이 가까워질 때).
- * 첫 화면(글꼴·히어로)을 다 받은 뒤부터 지켜본다(src/lib/lazy-data.ts).
- */
-export function whenNear(el: Element, run: () => void, margin = '400px'): void {
-  void afterFirstScreen().then(() => {
-    if (!('IntersectionObserver' in window)) {
-      run();
-      return;
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          observer.disconnect();
-          run();
-        }
-      },
-      { rootMargin: `${margin} 0px` },
-    );
-    observer.observe(el);
-  });
-}
+/** 구역이 가까이 오면(또는 지나가면) 첫 화면 뒤 한 번 실행 — 센터 메인과 같은 함수(src/lib/lazy-data.ts) */
+export { whenNear } from '../../lib/lazy-data';
 
 /** <template> 을 복제해 [data-f="이름"] 칸에 글자를 넣는다. 값이 null 이면 그 칸을 지운다. */
 export function fillTemplate(
