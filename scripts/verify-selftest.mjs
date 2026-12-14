@@ -1,5 +1,5 @@
 /**
- * verify 가려짐(covered C1~C4) · 꺾임(wrap) 검사 자가 시험 — 하네스 2차 1번 품질 안전장치.
+ * verify 가려짐(covered C1~C4) · 꺾임(wrap) · 좁은 폭 머리(header) 검사 자가 시험 — 하네스 2차 1번 품질 안전장치.
  * "일부러 넣은 잘못을 잡는다"와 "바른 화면은 통과한다"를 메모리 HTML(page.setContent)로 확인한다(서버 · DB 없음).
  * 1번은 PR #104 고치기 전(a62484a: 조작 줄이 일반 흐름)을, 2번은 고친 뒤(main: 조작 줄 sticky, 하단 바 위)를 그대로 옮겼다.
  * 검사 함수는 verify 가 쓰는 것(scripts/verify.mjs measureCovered · inspectFocusCovered · inspectWrap)을 그대로 부른다.
@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright';
-import { inspectFocusCovered, inspectWrap, measureCovered } from './verify.mjs';
+import { inspectFocusCovered, inspectNarrowHeader, inspectWrap, measureCovered } from './verify.mjs';
 
 const BASE_CSS = `*{box-sizing:border-box} body{margin:0;font:16px/1.5 sans-serif;color:#0E2240;background:#fff}
 a,button{display:inline-flex;align-items:center;min-height:44px;min-width:44px;color:inherit}
@@ -167,4 +167,41 @@ test('10. wrap 오탐 방지: 한 줄 단추 안 한글 · 영문 · 작은 <spa
 
 test('11. wrap 오탐 방지: [data-allow-wrap] · 카드(.ocard)는 여러 줄이어도 0건', async () => {
   assert.deepEqual(await wrap(FIXTURES.wrapAllowed), []);
+});
+
+// 좁은 폭 머리(header) — PR #140 독립 확인 남은 것 1 · 2: 320px 에서 메뉴 단추가 화면 밖 · 센터 이름 말줄임
+const NARROW_CSS = '.bar{display:flex;align-items:center;gap:12px;height:60px;padding:0 20px}.bar>*{flex-shrink:0}.name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.chips{display:flex;overflow-x:auto}.chips a{flex-shrink:0;padding:0 40px}';
+const NARROW = {
+  // 로고 글자가 넓어 메뉴 단추가 화면 밖으로(가로 넘침)
+  hubOver: doc('<header data-site-header><div class="bar"><a href="/" style="width:200px">[시험] WEIZMANN</a><a href="/reserve/">상담 예약</a><button type="button" aria-label="메뉴 열기">≡</button></div><nav hidden><a href="/x/">[시험] 숨은 메뉴</a></nav></header>', NARROW_CSS),
+  hubOk: doc('<header data-site-header><div class="bar"><a href="/" style="width:140px">[시험] WEIZMANN</a><a href="/reserve/">상담 예약</a><button type="button" aria-label="메뉴 열기">≡</button></div></header>', NARROW_CSS),
+  // 센터 이름 칸이 좁아 "시흥…" 말줄임
+  centerCut: doc('<header data-center-header><div class="bar"><a href="/" aria-label="통합 메인으로">‹</a><button type="button" style="display:flex;min-width:0;flex-shrink:1"><span style="flex-shrink:0">WEIZMANN 로고 글자</span><span class="name">시흥배곧센터</span></button><a href="#reserve">상담 예약</a></div></header>', NARROW_CSS),
+  // 이름이 다 보이고, 칩 띠(가로 스크롤 상자) 안 화면 밖 칩은 문제 아님
+  centerOk: doc('<header data-center-header><div class="bar"><a href="/" aria-label="통합 메인으로">‹</a><button type="button" style="display:flex;min-width:0;flex-shrink:1"><span class="name">시흥배곧센터</span></button><a href="#reserve">상담 예약</a></div><nav><ul class="chips"><li><a href="#a">센터 소개</a></li><li><a href="#b">과정</a></li><li><a href="#c">로드맵</a></li><li><a href="#d">센터 이야기</a></li></ul></nav></header>', NARROW_CSS),
+};
+
+async function narrow(html, width = 320) {
+  const { page, close } = await open(html, width, 800);
+  try {
+    return await page.evaluate(inspectNarrowHeader, { viewportWidth: width, minTap: 44 });
+  } finally {
+    await close();
+  }
+}
+
+test('12. header: 320px 에서 메뉴 단추가 화면 밖이면 불합격 · 숨은 메뉴는 보지 않음', async () => {
+  const items = await narrow(NARROW.hubOver);
+  assert.ok(items.some((i) => i.startsWith('"메뉴 열기" 화면 밖')), JSON.stringify(items));
+  assert.ok(!items.some((i) => i.includes('숨은 메뉴')), JSON.stringify(items));
+});
+
+test('13. header: 센터 이름이 말줄임으로 잘리면 불합격(센터 머리는 가로 넘침도 봄)', async () => {
+  const items = await narrow(NARROW.centerCut);
+  assert.ok(items.some((i) => i.startsWith('"시흥배곧센터" 말줄임으로 잘림')), JSON.stringify(items));
+});
+
+test('14. header 오탐 방지: 다 들어간 머리 · 칩 띠(가로 스크롤 상자) 안 화면 밖 칩은 0건', async () => {
+  assert.deepEqual(await narrow(NARROW.hubOk), []);
+  assert.deepEqual(await narrow(NARROW.centerOk), []);
 });
