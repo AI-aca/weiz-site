@@ -1,0 +1,75 @@
+/*
+ * 센터 페이지 글 카드 줄(공지사항 #notice · 센터 이야기 #stories 가 같이 쓴다 — 총괄 결정, 채점 #135 막는 것 1 · 2 · 4).
+ * 두 구역은 머리(작은 글 · 제목 · "전체 보기 →")와 카드 줄이 같은 배치 · 같은 카드 규격(PostCard 그림 칸 3:2)이다.
+ * - 360 ~ 767: 가로로 넘기는 카드(폭 78%, 다음 장이 엿보이게). 768 ~ 1023: 44%.
+ * - 1024 이상: 3칸. 카드가 1 · 2장이면 왼쪽으로 쏠리지 않게 가운데로 놓고, 카드 폭은 3칸일 때와 같다.
+ * - 한 줄(행) 안의 카드는 높이를 맞춘다(글자 칸 구성 — 요약 · 신청 상태 칸 유무 — 때문에 들쭉날쭉하지 않게).
+ *   모바일은 그리드 한 행이라 늘어나고, 넓은 화면은 flex 줄마다 늘어난다(PostCard .pcard__link height 100%).
+ * 줄은 .container 밖에 둔다(모바일에서 화면 끝까지 넘기기). 넓은 화면 폭은 .container 와 같은 max-width · 여백.
+ */
+.crow-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+  text-align: center;
+}
+
+.crow {
+  display: grid;
+  grid-auto-columns: 78%;
+  grid-auto-flow: column;
+  gap: 12px;
+  padding: 0 var(--gutter) 4px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  list-style: none;
+  scroll-padding: 0 var(--gutter);
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.crow[hidden] {
+  display: none;
+}
+
+.crow::-webkit-scrollbar {
+  display: none;
+}
+
+.crow > li {
+  scroll-snap-align: start;
+}
+
+/* 글 0건: 제목 아래 한 줄(글 목록 페이지의 빈 상태와 같은 모양) */
+.crow-empty {
+  padding: 24px 16px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius);
+  font-size: 15px;
+  color: var(--c-body);
+  text-align: center;
+}
+
+@media (min-width: 768px) {
+  .crow {
+    grid-auto-columns: 44%;
+  }
+}
+
+@media (min-width: 1024px) {
+  .crow {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 20px;
+    max-width: var(--container);
+    margin: 0 auto;
+    overflow: visible;
+  }
+
+  .crow > li {
+    flex: 0 0 calc((100% - 40px) / 3);
+  }
+}

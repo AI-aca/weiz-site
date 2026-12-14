@@ -201,7 +201,7 @@ for (const width of [360, 1280]) {
 
     // ② AI 제안
     assert.equal(await page.locator('[data-mf-suggest]').getAttribute('data-mf-suggest'), 'class_open');
-    assert.match(await page.locator('[data-mf-suggest]').textContent(), /AI 제안: 학급개설안내/);
+    assert.match(await page.locator('[data-mf-suggest]').textContent(), /AI 제안: 개강반/);
     await page.locator('[data-mf-other] summary').click();
     const kinds = await page.locator('[data-mf-kind]').evaluateAll((els) => els.map((e) => e.dataset.mfKind));
     assert.ok(kinds.includes('general_notice') && kinds.includes('event_notice') && kinds.includes('class_look'), kinds.join());

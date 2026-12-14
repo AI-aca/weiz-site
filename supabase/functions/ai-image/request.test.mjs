@@ -47,5 +47,12 @@ test('분위기: 틀 → 분류 → 힌트 낱말 차례, 맞는 것이 없으�
   assert.equal(themeOf('class_open', '', '과학 실험 반'), 'science');
   assert.equal(themeOf(null, '행사', ''), 'event');
   assert.equal(themeOf(null, '', '안녕하세요'), 'notice');
+  // 2026-12-14 센터 이야기 분류 이름(src/lib/posts.ts STORY_CATEGORIES)
+  assert.equal(themeOf(null, '학습노트 및 우수일기', ''), 'study');
+  assert.equal(themeOf(null, '', '이달의 우수일기'), 'study');
+  assert.equal(themeOf(null, '센터 이모저모', ''), 'notice');
+  // 특강은 방학 수업 안내 — 행사가 아니다(개강반과 같이 notice, src/lib/notice-photo.ts 와 같은 판단)
+  assert.equal(themeOf(null, '', '겨울 특강 안내'), 'notice');
+  assert.equal(themeOf('class_open', '', '겨울 특강'), 'notice');
   for (const s of ['아무 글', '설명회 수학', '학습노트']) assert.ok(THEMES.includes(themeOf(null, '', s)));
 });

@@ -8,7 +8,7 @@ import { PROMPT_MARKER } from '../_shared/prompt-marker.ts';
 import { GEMINI_ENDPOINT, MODEL, CHECK_MODEL, THEMES } from './config.ts';
 import { FAKE_IMAGE_LIGHT_PNG, FAKE_IMAGE_PNG, fakeCase, fakeFetch } from './fake.ts';
 import { base64Bytes, checkShape, geminiFailure, imageInfo, parseCheckOk, parseImageOk, postGemini } from './gemini.ts';
-import { checkInstruction, checkRequestBody, IMAGE_BACKGROUND, IMAGE_BANS, imagePrompt, imageRequestBody } from './prompt.ts';
+import { checkInstruction, checkRequestBody, IMAGE_BACKGROUND, IMAGE_BANS, imagePrompt, imageRequestBody, THEME_PROPS } from './prompt.ts';
 
 const ok = (parts, finishReason = 'STOP') => ({ candidates: [{ content: { parts }, finishReason }] });
 
@@ -22,6 +22,16 @@ test('그림 지시: 네이비 배경 · 금지 문장 고정, 프롬프트 표�
   const body = imageRequestBody('math');
   assert.deepEqual(body.generationConfig, { responseModalities: ['IMAGE'], imageConfig: { aspectRatio: '3:2', imageSize: '1K' } });
   assert.equal('system_instruction' in body, false);
+});
+
+test('공지 · 행사 소품은 교구가 아니다(원장님 결정 2026-12-14): 수학 · 과학 도구 낱말 없음', () => {
+  const TOOLS = /compass|ruler|protractor|flask|prism|lens|magnif|polyhedron|beaker|microscope|abacus|glass (?:cube|sphere)/i;
+  for (const t of ['notice', 'event']) {
+    assert.ok(!TOOLS.test(THEME_PROPS[t]), `${t}: ${THEME_PROPS[t]}`);
+    assert.ok(imagePrompt(t).includes(THEME_PROPS[t]));
+  }
+  // 다른 분위기는 그대로 교구를 쓴다(이 시험이 늘 참이 아님을 보인다)
+  assert.ok(TOOLS.test(THEME_PROPS.math) && TOOLS.test(THEME_PROPS.science));
 });
 
 test('검사 지시: 첫 줄 프롬프트 표시 글자 · JSON 모양 · 생각 low · 그림 inlineData', () => {
