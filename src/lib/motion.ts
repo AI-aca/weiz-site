@@ -368,6 +368,39 @@ async function startScroll() {
   };
 }
 
+/**
+ * 첫 화면에 있는 숫자판을 바로 센다(stat-count 와 같은 0 → 끝값 · 같은 빠르기 · 끝값 자리 미리 잡기). 스크롤 모션은 화면 아래에서
+ * 들어오는 요소만 다루므로, 맨 위에 숫자판이 있는 /results/ 는 그려질 때 이것을 부른다(통합 메인 · 센터 숫자판과 같은 움직임 — 총괄 13).
+ * 움직임 줄이기 설정이면 아무것도 하지 않는다(끝값 그대로).
+ */
+export function countUp(root: Element): void {
+  if (reduceQuery.matches) return;
+  const k = factor();
+  const duration = 1200 * k;
+  for (const num of statTargets(root)) {
+    const text = (num.textContent ?? '').trim();
+    const m = NUMBER.exec(text);
+    if (!m) continue;
+    const [, before, digits, after] = m;
+    const value = Number(digits.replace(/,/g, ''));
+    const comma = digits.includes(',');
+    reserveCount(num);
+    const t0 = performance.now();
+    let shown = `${before}0${after}`;
+    const step = (now: number) => {
+      // 세는 사이 다른 곳이 글자를 바꿨으면(다시 그림 등) 그 값을 두고 멈춘다
+      if (!num.isConnected || num.textContent !== shown) return;
+      const p = Math.min(1, (now - t0) / duration);
+      const n = Math.round(value * (1 - (1 - p) ** 3)); // power3.out 과 같은 꼴
+      shown = p < 1 ? `${before}${comma ? n.toLocaleString('en-US') : n}${after}` : text;
+      num.textContent = shown;
+      if (p < 1) requestAnimationFrame(step);
+    };
+    num.textContent = shown;
+    requestAnimationFrame(step);
+  }
+}
+
 /** 처음 스크롤·터치·키 입력 때 스크롤 모션을 준비한다(앵커 이동·위치 복원도 scroll 이벤트로 온다). */
 function armScroll() {
   const events = ['scroll', 'wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
