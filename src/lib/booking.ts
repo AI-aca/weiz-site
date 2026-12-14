@@ -138,6 +138,7 @@ function checkPerson(input: PersonInput, errors: FieldErrors): void {
 /**
  * 예약 양식 검증(docs/06 A).
  * 설명회 참석(kind=event)은 설명회 일시가 정해져 있으므로 희망 날짜·시간을 받지 않는다.
+ * 궁금한 점도 설명회 참석에는 받지 않는다(원장님 결정 2026-12-14, 칸이 숨으므로 길이 검사도 하지 않음).
  */
 export function validateInquiry(input: InquiryInput, today: string, centerIds: readonly string[]): FieldErrors {
   const errors: FieldErrors = {};
@@ -158,7 +159,7 @@ export function validateInquiry(input: InquiryInput, today: string, centerIds: r
     if (!TIME_OPTIONS.includes(clean(input.preferred_time))) errors.preferred_time = '희망 시간을 선택해 주세요.';
   }
 
-  if (clean(input.message).length > MESSAGE_MAX) errors.message = `${MESSAGE_MAX}자 이내로 입력해 주세요.`;
+  if (kind !== 'event' && clean(input.message).length > MESSAGE_MAX) errors.message = `${MESSAGE_MAX}자 이내로 입력해 주세요.`;
   if (!input.privacy_agreed) errors.privacy_agreed = '개인정보 수집·이용에 동의해 주세요.';
   return errors;
 }
@@ -197,7 +198,7 @@ export function toInquiryRow(input: InquiryInput): InquiryRow {
     school: clean(input.school),
     grade: clean(input.grade),
     parent_phone: normalizePhone(input.parent_phone),
-    message: orNull(clean(input.message)),
+    message: kind === 'event' ? null : orNull(clean(input.message)),
     privacy_agreed: true,
   };
 }

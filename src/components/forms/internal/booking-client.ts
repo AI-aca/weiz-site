@@ -137,7 +137,8 @@ function init(root: HTMLElement): void {
     const kind = kindSelect?.value ?? 'test';
     for (const el of form.querySelectorAll<HTMLElement>('[data-when]')) {
       const when = el.dataset.when;
-      el.hidden = when === 'schedule' ? kind === 'event' : when !== kind;
+      // schedule(희망 날짜 · 시간) · notevent(궁금한 점, 동의문의 그 수집 항목)는 설명회 참석이 아닐 때만
+      el.hidden = when === 'schedule' || when === 'notevent' ? kind === 'event' : when !== kind;
     }
     // 양식을 둘러싼 예약 구역(ReserveSection)의 순서 단계 중 종류에 매인 것(03 은 진단 테스트만)
     for (const el of root.closest('[data-reserve-section]')?.querySelectorAll<HTMLElement>('[data-step-kind]') ?? []) {

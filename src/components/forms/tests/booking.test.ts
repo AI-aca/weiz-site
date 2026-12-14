@@ -97,6 +97,8 @@ test('예약 검증: 설명회는 설명회 선택 필수, 희망 일시는 받�
   const event = { ...base, kind: 'event', preferred_date: '', preferred_time: '' };
   assert.deepEqual(Object.keys(validateInquiry(event, TODAY, CENTERS)), ['event_id']);
   assert.deepEqual(validateInquiry({ ...event, event_id: 'e1' }, TODAY, CENTERS), {});
+  // 설명회 참석은 궁금한 점을 받지 않으므로(칸 숨김) 길이 검사도 하지 않는다(원장님 결정 2026-12-14)
+  assert.deepEqual(validateInquiry({ ...event, event_id: 'e1', message: 'x'.repeat(501) }, TODAY, CENTERS), {});
 });
 
 test('예약 검증: 상담은 상담 방식 필수', () => {
@@ -129,6 +131,8 @@ test('예약 행: 종류에 맞지 않는 칸은 null, 연락처는 숫자만, s
   assert.equal(event.event_id, 'e1');
   assert.equal(event.preferred_date, null);
   assert.equal(event.preferred_time, null);
+  assert.equal(toInquiryRow({ ...base, kind: 'event', event_id: 'e1', message: '남은 글' }).message, null, '설명회 참석은 궁금한 점을 보내지 않음');
+  assert.equal(toInquiryRow({ ...base, message: ' 궁금 ' }).message, '궁금');
 });
 
 test('스팸 1단계: 허니팟 · 3초 · 1분', () => {

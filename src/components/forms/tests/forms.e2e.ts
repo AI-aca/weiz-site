@@ -374,7 +374,7 @@ test('상담: 상담 방식 칸이 보이고 method 가 저장된다', async () 
  */
 test('세 예약 화면: 종류마다 보이는 칸 이름 목록 · 순서 · 순서 단계가 같다', async () => {
   const pages = ['/', '/songdo/', '/reserve/?center=songdo'];
-  const seen: Record<string, Record<string, { labels: string[]; steps: string[]; center: string }>> = {};
+  const seen: Record<string, Record<string, { labels: string[]; steps: string[]; center: string; terms: string }>> = {};
   for (const path of pages) {
     const page = await open();
     await mockSupabase(page, { events: [] });
@@ -389,6 +389,11 @@ test('세 예약 화면: 종류마다 보이는 칸 이름 목록 · 순서 · �
           labels: [...sec.querySelectorAll('[data-booking-form] .bf-label')].filter(visible).map((el) => (el.firstChild?.textContent ?? '').trim()),
           steps: [...sec.querySelectorAll('ol li')].filter(visible).map((el) => el.querySelector('.numeral')?.textContent ?? ''),
           center: (sec.querySelector('[name="center_id"]') as HTMLSelectElement | null)?.tagName ?? '',
+          // 동의문 "수집 항목"에서 보이는 글(숨은 항목 뺌)
+          terms: [...(sec.querySelector('.bf-terms__list div:nth-child(2) dd')?.childNodes ?? [])]
+            .filter((n) => !(n instanceof HTMLElement && n.hidden))
+            .map((n) => n.textContent ?? '')
+            .join(''),
         };
       });
       (seen[kind] ??= {})[path] = shown;
@@ -405,6 +410,12 @@ test('세 예약 화면: 종류마다 보이는 칸 이름 목록 · 순서 · �
     assert.deepEqual(first.steps, kind === 'test' ? ['01', '02', '03'] : ['01', '02'], `${kind}: 순서 단계`);
   }
   assert.ok(seen.consult['/'].labels.includes('상담 방식'));
+  // 궁금한 점: 진단 테스트 · 상담만(설명회 참석은 칸 · 동의문 수집 항목 모두 숨김, 원장님 결정 2026-12-14)
+  assert.ok(seen.test['/'].labels.includes('궁금한 점') && seen.consult['/'].labels.includes('궁금한 점'));
+  assert.ok(!seen.event['/'].labels.includes('궁금한 점'));
+  for (const kind of ['test', 'consult', 'event']) {
+    for (const p of pages) assert.equal(seen[kind][p].terms.includes('궁금한 점'), kind !== 'event', `${kind} ${p}: 동의문 수집 항목`);
+  }
   assert.ok(seen.event['/'].labels.includes('설명회·간담회 선택') && !seen.event['/'].labels.includes('희망 날짜'));
 });
 
