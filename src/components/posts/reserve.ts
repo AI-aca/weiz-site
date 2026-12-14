@@ -141,6 +141,13 @@ export interface ReserveOptions {
   stillMine: () => boolean;
 }
 
+/** 창 안 예약의 탭 제목: 예약 화면 문서 제목("… | 브랜드")의 앞부분을 이 창 제목(BOOKING_HEADING)으로 바꾼다 */
+export function reserveDocTitle(path: string, docTitle: string): string {
+  const kind = new URL(path, location.origin).searchParams.get('type') ?? 'test';
+  const cut = docTitle.indexOf(' | ');
+  return cut >= 0 && HEADING[kind] ? `${HEADING[kind]}${docTitle.slice(cut)}` : docTitle;
+}
+
 /**
  * 예약 화면 문서(doc)에서 양식을 꺼내 host 에 그린다. 양식을 찾지 못하면 false(부르는 쪽이 예약 화면으로 이동).
  * 돌려준 제목(h2#pmodal-title)에 초점을 둔다.

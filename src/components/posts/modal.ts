@@ -328,7 +328,7 @@ async function showView(path: string): Promise<void> {
     }
     body.removeAttribute('aria-busy');
     body.scrollTop = 0;
-    if (doc.title) document.title = doc.title;
+    if (doc.title) document.title = m.reserveDocTitle(path, doc.title);
     body.querySelector<HTMLElement>('#pmodal-title')?.focus({ preventScroll: true });
     return;
   }

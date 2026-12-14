@@ -864,6 +864,8 @@ test('창 안 예약 3종: 세 예약 화면과 같은 칸 · 순서 · 2열 짝
       } else {
         assert.equal(refTitle, '진단 테스트 · 상담 예약');
       }
+      // 탭 제목도 창 제목을 따른다(예약 화면 문서 제목 앞부분을 바꿈)
+      assert.match(await page.title(), p.kind === 'event' ? /^참석 예약 \| / : /^진단 테스트 예약 \| /, `${p.name}: 탭 제목`);
       // 기타 글 칸 안내(placeholder)도 같은 글
       assert.equal(
         await page.locator('dialog.pmodal [name="interest_other"]').getAttribute('placeholder'),
