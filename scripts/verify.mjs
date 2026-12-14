@@ -15,6 +15,9 @@
  *   + Tab 포커스 가림(C4): 폭 360 · 390 의 가장 낮은 높이에서 Tab 40번. 기본 불합격(WCAG 2.4.11, kind focus).
  *     화면 쪽 보강은 src/styles/global.css 의 html:has([data-bottom-bar]) scroll-padding-bottom.
  *     --warn-focus 면 예전처럼 경고(report.json focusWarnings, 불합격 아님)로만 남긴다.
+ *   + 좁은 폭 머리(header): verify/routes.json narrowHeader 의 폭(320 · 340 · 360)과 경로(통합 메인 · 센터 메인)에서
+ *     머리만 잰다 — 머리 안 링크 · 단추가 화면 안 · 44px 이상, 말줄임(text-overflow: ellipsis) 글자가 잘리지 않음,
+ *     센터 머리 페이지는 가로 넘침 0. 전체 폭 목록(widths)에 320 · 340 을 넣지 않고 머리만 본다(PR #140 독립 확인 남은 것 1 · 2).
  *   report.json timing 에 전체 · 가려짐 · 포커스 검사 시간(초)을 남긴다.
  *   무한 반복 애니메이션은 기다리지 않는다. 3초가 지나도 움직이는 요소가 있으면 실패로 보고한다.
  *
@@ -84,6 +87,9 @@ const FIX = {
   covered:
     '누를 수 있는 요소나 글이 고정 바(헤더 · 하단 바)에 가려지거나 화면 밖으로 나갑니다. C1 맨 위 넘김 화면 조작 칩은 position: sticky; bottom: calc(var(--bottombar-h) + 간격) 로 하단 바 위에 붙이고, C2 · C3 는 바 높이만큼 여백(padding · 하단 바를 문서 끝 sticky 로)을 두세요. 높이 640 · 664 처럼 낮은 휴대폰에서도 확인하세요.',
   wrap: '단추 · 칩 글자가 두 줄로 꺾입니다. 글자를 줄이거나 white-space: nowrap · 폭(min-width · flex: none)을 주고, 여러 줄이 의도된 요소면 data-allow-wrap 을 붙이세요.',
+  header:
+    '좁은 휴대폰(320 · 340px)에서 머리가 화면을 넘거나 센터 이름이 말줄임으로 잘립니다. 360px 미만 값(글자 크기 · 자간 · 간격 · 단추 여백)을 기본 규칙에 두고 ' +
+    '@media (min-width: 360px) 에서 지금 값으로 넓히세요. 센터 머리는 360px 미만에서 글자 WEIZMANN 을 눈에만 숨깁니다(src/components/common/SiteHeader.astro · CenterHeader.astro).',
   focus:
     'Tab 으로 포커스한 요소가 고정 바에 가려집니다(WCAG 2.4.11). html 에 scroll-padding-bottom: calc(var(--bottombar-h) + 8px) 처럼 하단 바 높이만큼 스크롤 여백을 두세요(위쪽은 scroll-padding-top).',
 };
@@ -484,6 +490,48 @@ export async function inspectFocusCovered(page, { width, height, maxTabs = 40 })
 }
 
 /**
+ * 좁은 폭 머리 검사(page.evaluate 로 브라우저 안에서 돈다). 머리([data-site-header] · [data-center-header]) 안의
+ * 보이는 링크 · 단추가 화면 안에 있고 44px 이상인지, 말줄임 글자가 잘리지 않았는지, 센터 머리 페이지에 가로 넘침이 없는지.
+ * 가로 스크롤 상자(칩 띠 등) 안 요소와 숨은 메뉴는 뺀다.
+ * @param {{ viewportWidth: number, minTap: number }} opts
+ */
+export function inspectNarrowHeader({ viewportWidth, minTap }) {
+  const items = [];
+  const header = document.querySelector('[data-site-header], [data-center-header]');
+  if (!header) return ['머리([data-site-header] · [data-center-header])가 없음'];
+  const name = (el) => (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40) || el.tagName.toLowerCase();
+  const inScroller = (el) => {
+    for (let a = el.parentElement; a && a !== header; a = a.parentElement) {
+      const s = getComputedStyle(a).overflowX;
+      if (s === 'auto' || s === 'scroll') return true;
+    }
+    return false;
+  };
+  for (const el of header.querySelectorAll('a[href], button')) {
+    if (el.closest('[hidden]')) continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height || inScroller(el)) continue;
+    if (r.left < -0.5 || r.right > viewportWidth + 0.5) {
+      items.push(`"${name(el)}" 화면 밖: 왼쪽 ${r.left.toFixed(1)} · 오른쪽 ${r.right.toFixed(1)} (폭 ${viewportWidth})`);
+    }
+    if (r.width < minTap - 0.5 || r.height < minTap - 0.5) {
+      items.push(`"${name(el)}" 누르는 자리 ${r.width.toFixed(1)}×${r.height.toFixed(1)}px (${minTap}px 이상)`);
+    }
+  }
+  for (const el of header.querySelectorAll('*')) {
+    if (inScroller(el) || getComputedStyle(el).textOverflow !== 'ellipsis') continue;
+    if (el.getClientRects().length && el.scrollWidth > el.clientWidth + 0.5) {
+      items.push(`"${name(el)}" 말줄임으로 잘림: 글자 폭 ${el.scrollWidth} > 칸 폭 ${el.clientWidth}`);
+    }
+  }
+  if (header.matches('[data-center-header]')) {
+    const sw = document.documentElement.scrollWidth;
+    if (sw > viewportWidth) items.push(`센터 페이지 가로 넘침 ${sw - viewportWidth}px (scrollWidth ${sw})`);
+  }
+  return items;
+}
+
+/**
  * 경로 하나를 이 빌드의 감춘 센터에 맞춘다: 감춘 센터의 고유 주소는 404(없는 주소 안내), 감춘 센터 id 섹션은 기대에서 뺀다.
  * @param {{ center?: string, status?: number, sections?: string[] }} route
  * @param {string[]} hiddenIds
@@ -628,6 +676,8 @@ async function main() {
   const coverOnlyWidths = Object.keys(heightsByWidth)
     .map(Number)
     .filter((w) => !config.widths.includes(w) && (!onlyWidths || onlyWidths.includes(String(w))));
+  const narrowWidths = (config.narrowHeader?.widths ?? []).map(Number).filter((w) => !onlyWidths || onlyWidths.includes(String(w)));
+  const narrowRoutes = routes.filter((r) => config.narrowHeader?.routes?.includes(r.name) && (r.status ?? 200) === 200);
   const timing = { coveredSeconds: 0, focusSeconds: 0 };
   const t0 = performance.now();
   const since = (t) => (performance.now() - t) / 1000;
@@ -759,6 +809,27 @@ async function main() {
       }
       await context.close();
     }
+    // 좁은 폭 머리(routes.json narrowHeader): 머리만 잰다. 감춘 센터(404)는 건너뛴다.
+    for (const width of narrowWidths) {
+      const context = await browser.newContext({
+        viewport: { width, height: DEFAULT_HEIGHT },
+        isMobile: true,
+        hasTouch: true,
+        deviceScaleFactor: 1,
+        reducedMotion: 'no-preference',
+        locale: 'ko-KR',
+      });
+      for (const route of narrowRoutes) {
+        const page = await context.newPage();
+        await page.goto(new URL(route.path, BASE).href, { waitUntil: 'load' });
+        await page.evaluate(() => document.fonts.ready);
+        await page.waitForTimeout(300);
+        await page.evaluate(waitAnimations, MAX_ANIMATION_WAIT);
+        fail(route, width, 'header', await page.evaluate(inspectNarrowHeader, { viewportWidth: width, minTap: MIN_TAP }));
+        await page.close();
+      }
+      await context.close();
+    }
   } finally {
     await browser?.close();
     server.kill();
@@ -771,6 +842,7 @@ async function main() {
     widths,
     heightsByWidth,
     coverOnlyWidths,
+    narrowHeader: { widths: narrowWidths, routes: narrowRoutes.map((r) => r.path) },
     strictFocus: STRICT_FOCUS,
     failures,
     focusWarnings,
@@ -799,6 +871,7 @@ async function writeReport(summary, out) {
     `- 결과: ${summary.passed ? '통과' : `실패 ${failures.length}건`}`,
     `- 경로 ${summary.routes.length}개 × 폭 ${widths.join('·')}`,
     `- 가려짐 높이: ${[...widths, ...coverOnlyWidths].map((w) => `${w}×${coverHeights(w).join('/')}`).join(' · ')}${coverOnlyWidths.length ? ` (가려짐 · 꺾임만: ${coverOnlyWidths.join('·')})` : ''}`,
+    ...(summary.narrowHeader?.routes.length ? [`- 좁은 폭 머리: ${summary.narrowHeader.widths.join('·')}px × ${summary.narrowHeader.routes.join(' ')}`] : []),
     `- Tab 포커스 가림(C4): ${summary.strictFocus ? '기본 불합격(WCAG 2.4.11)' : `경고 ${focusWarnings.length}건(--warn-focus — 불합격 아님, 기본은 불합격)`}`,
     `- 시간: 전체 ${summary.timing.totalSeconds}초 · 가려짐 · 꺾임 ${summary.timing.coveredSeconds}초 · 포커스 ${summary.timing.focusSeconds}초`,
     `- 캡처: screens/{경로 이름}-{폭}.png`,
