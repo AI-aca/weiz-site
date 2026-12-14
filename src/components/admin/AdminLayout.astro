@@ -23,7 +23,7 @@ const { title, active, bare = false } = Astro.props;
 <Base title={`${title} | ${BRAND} 관리자`} description="관리자 전용 화면" noindex>
   <div class="adm">
     <header class="adm-top">
-      {/* 로고 그림은 alt=""(Logo.astro) — 화면 읽기 이름은 "{BRAND} 관리자" 한 번(400px 미만에서 눈에만 숨긴 글자도 읽힌다) */}
+      {/* 로고 그림은 alt=""(Logo.astro) — 화면 읽기 이름은 "{BRAND} 관리자" 한 번(480px 미만에서 눈에만 숨긴 글자도 읽힌다) */}
       <a class="adm-brand" href="/admin/"><Logo tone="light" class="adm-brand__logo" /><span><span class="adm-brand__word sr-only">{BRAND}</span> 관리자</span></a>
       {
         !bare && (
@@ -139,11 +139,12 @@ const { title, active, bare = false } = Astro.props;
   }
 
   /*
-   * 400px 미만은 오른쪽 이름 칸(이름 / 센터 역할)이 말줄임 없이 보이게 글자 WEIZMANN 을 눈에만 숨긴다 — 로고 그림이 사이트 이름을 대신 보이고
+   * 480px 미만은 오른쪽 이름 칸(이름 / 센터 역할)이 말줄임 없이 보이게 글자 WEIZMANN 을 눈에만 숨긴다 — 로고 그림이 사이트 이름을 대신 보이고
    * "관리자" 글자는 남긴다. 화면 읽기 이름은 "WEIZMANN 관리자" 그대로(방문자 센터 머리 .center-header__brand 와 같은 규칙, 총괄 결정 2026-12-15).
+   * 기준 폭은 방문자 센터 머리(400px)보다 넓다 — 관리자 머리는 이름 칸 · [로그아웃]이 더 있어 400~479 에서 긴 이름이 줄어든다(총괄 결정, 재작업 2).
    */
-  /* 400px 미만은 전역 .sr-only(눈에만 숨김) 그대로, 400px 이상에서 푼다 */
-  @media (min-width: 400px) {
+  /* 480px 미만은 전역 .sr-only(눈에만 숨김) 그대로, 480px 이상에서 푼다 */
+  @media (min-width: 480px) {
     .adm-brand__word.sr-only {
       position: static;
       width: auto;
@@ -2305,11 +2306,13 @@ const { title, active, bare = false } = Astro.props;
     background: var(--c-bg);
   }
 
+  /* 띄어쓰기 없는 긴 낱말(영문 제목 · 주소)도 카드 안에서 꺾는다 — 1280 가로 넘침(재작업 2) */
   .adm-card__title {
     display: block;
     font-size: 16px;
     font-weight: 500;
     line-height: 1.5;
+    overflow-wrap: anywhere;
   }
 
   .adm-card__meta {
@@ -2317,6 +2320,7 @@ const { title, active, bare = false } = Astro.props;
     font-size: 14px;
     line-height: 1.6;
     color: var(--c-body);
+    overflow-wrap: anywhere;
   }
 
   .adm-card__actions {
