@@ -111,6 +111,15 @@ export function adminInPage() {
     push('notice', variant, el, { fs: px(s.fontSize), fw: s.fontWeight, color: s.color, bg: color(s.backgroundColor), border: border(s), borderL: s.borderLeftStyle === 'none' ? 'none' : `${px(s.borderLeftWidth)}px ${s.borderLeftColor}`, pad: `${px(s.paddingTop)} ${px(s.paddingLeft)}`, role: el.getAttribute('role') });
   }
 
+  // 카드 안 단추 줄: 카드 안쪽 폭을 쓰는가(왼쪽 끝이 카드 안쪽 왼쪽과 같은가)
+  for (const el of scope.filter((e) => e.matches('.adm-card > .adm-card__actions, .adm-card .adm-card__actions') && vis(e))) {
+    const card = el.closest('.adm-card');
+    const cs = getComputedStyle(card);
+    const cr = card.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    push('actions', String(card.className).split(' ').slice(0, 2).join(' '), el, { left: Math.round(r.left - cr.left - px(cs.borderLeftWidth) - px(cs.paddingLeft)), fill: Math.round((r.width / (cr.width - px(cs.borderLeftWidth) - px(cs.borderRightWidth) - px(cs.paddingLeft) - px(cs.paddingRight))) * 100) / 100 });
+  }
+
   // 화면 머리말: 화면 제목 바로 아래 본문 칸의 맨 위 글(목록 위 안내)
   for (const el of scope.filter((e) => e.matches('[data-admin-body] > p, [data-admin-body] > div > p.adm-intro, [data-admin-body] > div > p.adm-help') && vis(e) && text(e))) {
     if (el.closest('li, dialog, form, .adm-card')) continue;

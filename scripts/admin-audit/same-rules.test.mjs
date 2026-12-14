@@ -1,0 +1,71 @@
+/**
+ * 관리자 화면끼리 같은 요소 단언(same-rules.mjs)의 자가 시험 — 브라우저 없이 지어낸 값으로 통과 · 실패를 본다.
+ * 실행: node --test scripts/admin-audit/same-rules.test.mjs
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { checkSame } from './same-rules.mjs';
+
+const BTN = { h: 52, w: 100, fs: 15, fw: '400', radius: 0, bg: 'rgb(255, 255, 255)', color: 'rgb(14, 34, 64)', border: '1px solid rgb(135, 148, 167)', padX: 16, underline: false, pressed: null, disabled: false };
+const item = (kind, variant, text, v, where = 'main', cls = 'adm-btn') => ({ kind, variant, text, where, cls, rect: { x: 0, y: 0, w: 10, h: 10 }, v });
+const page = (key, items, extra = {}) => ({ key, role: 'manager', width: 360, ok: true, errors: [], items, small: [], scrollW: 360, rings: [{ kind: 'btn', text: 'a', ring: 'outline 2px gold off 2' }], ...extra });
+const run = (pages) => checkSame({ pages: Object.fromEntries(pages.map((p, i) => [`${p.key}-${i}`, p])) });
+
+test('같은 모양이면 통과', () => {
+  const r = run([page('a', [item('btn', 'secondary', '열어 보기', BTN)]), page('b', [item('btn', 'secondary', '열어 보기', BTN)])]);
+  assert.deepEqual(r.fails, []);
+  assert.ok(r.checks > 0);
+});
+
+test('같은 글자 단추가 한 화면만 작은 단추면 실패([열어 보기] 44px)', () => {
+  const r = run([
+    page('notices', [item('btn', 'secondary', '열어 보기', BTN)]),
+    page('review', [item('btn', 'small', '열어 보기', { ...BTN, h: 44, fs: 14, padX: 12 }, 'main', 'adm-btn adm-btn--small')]),
+  ]);
+  assert.ok(r.fails.some((f) => f.startsWith('같은 글자 단추 [열어 보기]')), r.fails.join('\n'));
+});
+
+test('보조 단추 높이가 한 곳만 다르면 실패, 아래 고정 줄 좌우 여백 8px 은 의도된 차이', () => {
+  const tall = run([page('a', [item('btn', 'secondary', '센터 변경', { ...BTN, h: 81 })]), page('b', [item('btn', 'secondary', '저장', BTN)])]);
+  assert.ok(tall.fails.some((f) => f.startsWith('보조 단추 360')), tall.fails.join('\n'));
+  const bar = run([page('a', [item('btn', 'secondary', '미리보기', { ...BTN, padX: 8 }, 'main › 아래 고정 줄')]), page('b', [item('btn', 'secondary', '저장', BTN)])]);
+  assert.deepEqual(bar.fails, []);
+  const narrow = run([page('a', [item('btn', 'secondary', '여러 줄 붙여넣기', { ...BTN, padX: 8 })]), page('b', [item('btn', 'secondary', '저장', BTN)])]);
+  assert.ok(narrow.fails.some((f) => f.startsWith('단추 좌우 여백(secondary)')), narrow.fails.join('\n'));
+});
+
+test('창 제목이 구역 제목과 다르면 실패', () => {
+  const h2 = { fs: 19, fw: '600', lh: 1.45, ff: 'WEIZ Display', color: 'ink' };
+  const r = run([page('a', [item('heading', 'h2(adm-h2)', '이번 주', h2)]), page('b', [item('heading', 'dialog-title', '예약', { ...h2, fs: 18, fw: '500' })])]);
+  assert.ok(r.fails.some((f) => f.startsWith('구역 제목(.adm-h2) · 창 제목')), r.fails.join('\n'));
+});
+
+test('도움말이 칸 위 · 머리말이 작은 도움말 · 카드 단추 줄이 들어가 있으면 실패', () => {
+  const field = { h: 52, fs: 16, border: 'b', radius: 0, padX: 12, bg: 'w', labelAt: 'above', labelFs: 16, labelFw: '500', labelGap: 6, help: [{ cls: 'adm-help', fs: 13, color: 'm', at: 'above', text: '도움말' }], label: '메모' };
+  const r = run([
+    page('make-from', [item('field', 'textarea', '', field), item('intro', 'adm-help', '설명회·간담회는 글 만들기에서', { fs: 13, color: 'm' }), item('actions', 'adm-card adm-post-card', '수정', { left: 76, fill: 0.7 })]),
+  ]);
+  assert.ok(r.fails.some((f) => f.startsWith('도움말 자리')), r.fails.join('\n'));
+  assert.ok(r.fails.some((f) => f.startsWith('머리말 글자')), r.fails.join('\n'));
+  assert.ok(r.fails.some((f) => f.startsWith('카드 단추 줄 자리')), r.fails.join('\n'));
+});
+
+test('포커스 테두리가 두 가지 · 44px 미만 · 가로 스크롤이면 실패', () => {
+  const r = run([
+    page('a', [], { rings: [{ kind: 'btn', text: '파일', ring: 'outline 2px ink off 2' }], small: [{ text: 'x', w: 30, h: 30 }], scrollW: 400 }),
+    page('b', []),
+  ]);
+  assert.ok(r.fails.some((f) => f.startsWith('포커스 테두리')), r.fails.join('\n'));
+  assert.ok(r.fails.some((f) => f.startsWith('44px 미만')), r.fails.join('\n'));
+  assert.ok(r.fails.some((f) => f.startsWith('가로 스크롤')), r.fails.join('\n'));
+});
+
+test('켜고 끄는 단추(aria-pressed) · [전화 걸기] · 목록 줄 [공개]는 의도된 차이', () => {
+  const r = run([
+    page('review-post', [item('btn', 'small', '휴대폰 폭', { ...BTN, h: 44, fs: 14, fw: '500', pressed: 'true', bg: 'ink' }, 'main', 'adm-btn adm-btn--small'), item('btn', 'small', '로그아웃', { ...BTN, h: 44, fs: 14 }, 'main', 'adm-btn adm-btn--small')]),
+    page('inquiry-detail', [item('btn', 'primary', '전화 걸기 010', { ...BTN, fs: 17 }), item('btn', 'primary', '저장', BTN)]),
+    page('results', [item('btn', 'secondary', '공개', BTN)]),
+    page('notice-new', [item('btn', 'primary', '공개', BTN)]),
+  ]);
+  assert.deepEqual(r.fails, []);
+});

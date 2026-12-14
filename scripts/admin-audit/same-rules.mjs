@@ -1,0 +1,168 @@
+/**
+ * 관리자 화면끼리 같은 요소 검사의 단언(순수 함수 — 브라우저 없이 자가 시험: scripts/admin-audit/same-rules.test.mjs).
+ * 값은 same.e2e.mjs 가 관리자 흉내(가짜 세션 · 가짜 자료)로 /admin 화면을 360 · 1280, 센터 · 통합 관리자로 열어 뽑는다(extract.mjs —
+ * 1단계 점검 audit.mjs 와 같은 뽑기). 방문자 화면 검사(scripts/ui-audit · ui-same)와 같은 방식이다.
+ *
+ * 같아야 하는 것(다르면 실패):
+ *   heading  화면 제목(h1) · 구역 제목(.adm-h2)과 창 제목(.adm-dialog__title) · 묶음 이름(legend): 크기 · 굵기 · 행간 · 글꼴
+ *   btn      주 · 보조 · 위험 · 작은 단추 · 칩: 갈래마다 높이 · 글자 · 둥글기 · 바탕 · 테두리. 같은 글자의 단추는 화면이 달라도 같은 갈래 · 높이
+ *   field    입력 · 고르는 · 날짜 칸: 높이 · 글자 · 테두리 · 둥글기, 이름표는 칸 위(센터 선택 줄은 왼쪽), 이름표 글자(거르기 / 입력 두 가지), 도움말은 칸 아래
+ *   check    체크 칸 22×22 · 이름표 줄 44px
+ *   badge    상태 꼬리표: 갈래마다 같은 모양
+ *   card     목록 카드: 안쪽 여백 · 테두리 · 둥글기, 카드 안 단추 줄은 카드 안쪽 왼쪽 끝에서 시작
+ *   intro    화면 머리말(.adm-intro)은 같은 글자 · 색, 머리말 자리에 작은 도움말(.adm-help) 금지(INTENDED 제외)
+ *   ring     포커스 테두리 한 가지
+ *   touch    누르는 것 · 고르는 칸 44px 이상, 360 가로 스크롤 0
+ * 의도된 차이는 INTENDED 에 이유와 함께 적는다(여기 없는 차이는 실패).
+ */
+
+/** 의도된 차이 */
+export const INTENDED = {
+  /** 모양 비교에서 뺄 단추(글자 또는 클래스 포함) — 값: 이유 */
+  btnLook: {
+    'adm-call': '예약 상세 [전화 걸기] — 실장이 휴대폰으로 바로 거는 주 행동이라 17px(docs/08 "휴대폰에서 예약 확인 → 전화")',
+    'adm-btn--icon': '창 닫기 [×] — 아이콘 단추(20px 기호, 좌우 여백 0)',
+    '전화 걸기': '예약 상세 [전화 걸기](.adm-call) — 실장이 휴대폰으로 바로 거는 주 행동이라 17px(docs/08 "휴대폰에서 예약 확인 → 전화")',
+  },
+  /** 아래 고정 버튼 줄은 360 에서 단추 넷이 한 줄 · 두 줄에 꺾이지 않게 좌우 여백만 8px(docs/08 "확인 흐름" — admin-mock 버튼 줄 시험) */
+  barPadX: '아래 고정 줄',
+  /** 같은 글자여도 갈래가 다른 단추 — 키: 글자, 값: 이유 */
+  sameText: {
+    '공개': '목록 카드 줄의 [공개](합격 실적 · 글 목록 줄 켜고 끄기)는 보조 단추 — 카드마다 주 단추가 늘어서지 않게. 글쓰기 · 확인 화면 아래 고정 줄의 [공개]는 주 단추(docs/08 확인 흐름)',
+    '빼기': '목록 칸 줄 빼기(작은 단추) · 반 묶음 빼기(작은 단추)와 표 줄 빼기가 같은 작은 단추 — 위험 단추가 아님(되돌릴 수 있는 칸 편집)',
+  },
+  /** 묶음 이름(legend) 가운데 더 굵게 두는 것 — 키: 놓인 곳(where 끝) */
+  legend: {
+    'adm-class__set': '개설 반 묶음 머리("반 1") — 반 여럿이 이어질 때 반 경계를 보이려 600(docs/08 학급개설안내)',
+  },
+  /** 머리말 자리에 두는 작은 도움말 — 글자 앞부분: 이유 */
+  introHelp: {
+    '틀 없이 쓰려면': '글 만들기 틀 고르기 아래 [직접 쓰기] 안내 — 머리말이 아니라 다른 길 안내 한 줄',
+    '자료로 만들기': '글 만들기 틀 고르기 위 [자료로 만들기] 안내 상자 — 머리말이 아니라 다른 길 안내',
+    '자료 원문은 이 기기에': '자료로 만들기 입력 칸 아래 보관 안내 — 칸 도움말',
+  },
+};
+
+const sig = (o, keys) => JSON.stringify(keys.map((k) => o?.[k] ?? null));
+
+/** 값 → 무리(서명이 같은 것끼리). 무리가 둘 이상이면 무리마다 예시 자리 넷을 적어 실패 글로 */
+export function oneLook(items, keys, label, fails) {
+  const groups = new Map();
+  for (const { where, value } of items) {
+    const k = sig(value, keys);
+    groups.set(k, [...(groups.get(k) ?? []), where]);
+  }
+  if (groups.size > 1) {
+    const lines = [...groups].sort((a, b) => b[1].length - a[1].length).map(([k, ws]) => `    ${keys.map((x, i) => `${x}=${JSON.stringify(JSON.parse(k)[i])}`).join(' ')} ← ${[...new Set(ws)].slice(0, 4).join(', ')}${ws.length > 4 ? ` 외 ${ws.length - 4}` : ''}`);
+    fails.push(`${label}: 화면마다 다름(${groups.size}가지)\n${lines.join('\n')}`);
+  }
+  return groups.size <= 1;
+}
+
+/** 켜고 끄는 단추(aria-pressed — 미리보기 휴대폰 폭 / PC 폭 등)는 고른 것이 진한 바탕이라 단추 갈래 비교에서 뺀다(docs/08 [미리보기]) */
+const skipLook = (it) => it.v.pressed !== null || Object.keys(INTENDED.btnLook).some((k) => it.cls.includes(k) || it.text.includes(k));
+
+/**
+ * @param {{ pages: Record<string, { key: string, role: string|null, width: number, items: any[], small: any[], scrollW: number, rings: any[], errors?: string[], ok?: boolean }> }} v
+ * @returns {{ fails: string[], checks: number }}
+ */
+export function checkSame(v) {
+  const fails = [];
+  let checks = 0;
+  const pages = Object.values(v.pages);
+  const at = (p, it) => `${p.key}:${p.role ?? '-'}@${p.width} "${it.text.slice(0, 16)}"`;
+  for (const p of pages) {
+    checks += 3;
+    if (p.ok === false) fails.push(`화면을 열지 못함: ${p.key}:${p.role ?? '-'}@${p.width} ${(p.errors ?? []).join(' / ')}`);
+    if (p.scrollW > p.width) fails.push(`가로 스크롤: ${p.key}:${p.role ?? '-'}@${p.width} 문서 폭 ${p.scrollW}px`);
+    for (const s of p.small) fails.push(`44px 미만: ${p.key}:${p.role ?? '-'}@${p.width} "${s.text}" ${s.w}x${s.h}`);
+  }
+  for (const width of [...new Set(pages.map((p) => p.width))]) {
+    const ps = pages.filter((p) => p.width === width);
+    const all = ps.flatMap((p) => p.items.map((it) => ({ p, it, where: at(p, it) })));
+    const of = (kind, pick = () => true) => all.filter((x) => x.it.kind === kind && pick(x.it));
+    const look = (list, keys, label) => {
+      checks += 1;
+      oneLook(list.map((x) => ({ where: x.where, value: x.it.v })), keys, `${label} ${width}`, fails);
+    };
+
+    // 제목
+    look(of('heading', (it) => it.variant === 'h1'), ['fs', 'fw', 'lh', 'ff'], '화면 제목(h1)');
+    look(of('heading', (it) => it.variant === 'h2(adm-h2)' || it.variant === 'dialog-title'), ['fs', 'fw', 'lh', 'ff', 'color'], '구역 제목(.adm-h2) · 창 제목');
+    look(of('heading', (it) => it.variant === 'legend' && !Object.keys(INTENDED.legend).some((k) => it.where.endsWith(k))), ['fs', 'fw', 'ff', 'color'], '묶음 이름(legend)');
+
+    // 단추: 갈래마다 한 모양
+    const btn = (variant) => of('btn', (it) => it.variant === variant && !skipLook(it));
+    const BTN_KEYS = ['h', 'fs', 'fw', 'radius', 'bg', 'color', 'border'];
+    look(btn('primary').filter((x) => !x.it.v.disabled), BTN_KEYS, '주 단추');
+    look(btn('secondary').filter((x) => !x.it.v.disabled), BTN_KEYS, '보조 단추');
+    look(btn('danger').filter((x) => !x.it.v.disabled), BTN_KEYS, '위험 단추');
+    look(btn('small').filter((x) => !x.it.v.disabled), BTN_KEYS, '작은 단추');
+    for (const v of ['primary', 'secondary', 'danger']) {
+      look(btn(v).filter((x) => !x.it.where.endsWith(INTENDED.barPadX)), ['padX'], `단추 좌우 여백(${v})`);
+    }
+    const chips = of('btn', (it) => it.variant === 'chip' && it.cls.includes('adm-chip'));
+    look(chips.filter((x) => x.it.v.pressed === 'true'), ['h', 'fs', 'radius', 'bg', 'color', 'border'], '고른 칩');
+    look(chips.filter((x) => x.it.v.pressed !== 'true'), ['h', 'fs', 'radius', 'bg', 'color', 'border'], '칩');
+
+    // 같은 글자의 단추는 같은 갈래 · 높이(예: 목록 카드 [열어 보기] 가 한 화면만 작은 단추)
+    const byText = new Map();
+    for (const x of of('btn', (it) => ['primary', 'secondary', 'danger', 'small'].includes(it.variant) && !skipLook(it) && it.text && !INTENDED.sameText[it.text])) {
+      byText.set(x.it.text, [...(byText.get(x.it.text) ?? []), x]);
+    }
+    for (const [text, list] of byText) {
+      if (new Set(list.map((x) => x.p.key)).size < 2) continue;
+      checks += 1;
+      oneLook(list.map((x) => ({ where: x.where, value: { variant: x.it.variant, h: x.it.v.h } })), ['variant', 'h'], `같은 글자 단추 [${text}] ${width}`, fails);
+    }
+
+    // 입력 칸
+    const fields = of('field');
+    // 높이는 한 줄 칸만(여러 줄 글 칸은 내용 높이)
+    look(fields.filter((x) => x.it.variant !== 'textarea'), ['h', 'fs', 'border', 'radius', 'padX', 'bg'], '한 줄 입력 · 고르는 칸');
+    look(fields.filter((x) => x.it.variant === 'textarea'), ['fs', 'border', 'radius', 'padX', 'bg'], '여러 줄 글 칸');
+    for (const x of fields) {
+      const { labelAt } = x.it.v;
+      const scopeBar = x.it.where.endsWith('adm-scope');
+      checks += 1;
+      if (scopeBar ? labelAt !== 'left' : !['above', 'sr-only', 'aria-label', 'labelledby'].includes(labelAt)) fails.push(`이름표 자리: ${x.where} ${labelAt}(칸 위여야 함${scopeBar ? ' — 센터 선택 줄은 왼쪽' : ''})`);
+      for (const h of x.it.v.help ?? []) {
+        checks += 1;
+        if (h.at !== 'below') fails.push(`도움말 자리: ${x.where} "${h.text.slice(0, 20)}" 칸 위(칸 아래여야 함 — 다른 칸과 같게)`);
+      }
+    }
+    const above = fields.filter((x) => x.it.v.labelAt === 'above');
+    checks += 1;
+    const labelLooks = new Set(above.map((x) => `${x.it.v.labelFs}/${x.it.v.labelFw}`));
+    if (labelLooks.size > 2) fails.push(`이름표 글자 ${width}: ${labelLooks.size}가지(${[...labelLooks].join(' · ')}) — 입력 칸 16/500 · 거르기 14/400 두 가지만`);
+
+    // 체크 칸
+    look(of('check', (it) => it.variant === 'checkbox'), ['box', 'rowH', 'accent'], '체크 칸');
+
+    // 상태 꼬리표: 갈래마다
+    for (const variant of new Set(of('badge').map((x) => x.it.variant))) {
+      look(of('badge', (it) => it.variant === variant), ['h', 'fs', 'fw', 'radius', 'padX', 'bg', 'color', 'border'], `상태 꼬리표(${variant})`);
+    }
+
+    // 목록 카드
+    look(of('card', (it) => it.variant === 'adm-card'), ['pad', 'radius', 'shadow'], '목록 카드');
+    for (const x of of('actions')) {
+      checks += 1;
+      if (Math.abs(x.it.v.left) > 1) fails.push(`카드 단추 줄 자리: ${x.where} 카드 안쪽 왼쪽에서 ${x.it.v.left}px 들어감(다른 목록 카드처럼 카드 폭 전체 — 대표 이미지 옆 단 밖으로)`);
+    }
+
+    // 화면 머리말
+    look(of('intro', (it) => it.variant === 'adm-intro'), ['fs', 'color'], '화면 머리말');
+    for (const x of of('intro', (it) => it.variant === 'adm-help')) {
+      checks += 1;
+      if (!Object.keys(INTENDED.introHelp).some((k) => x.it.text.startsWith(k))) fails.push(`머리말 글자: ${x.where} 작은 도움말(.adm-help 13px) — 화면 머리말은 .adm-intro`);
+    }
+
+    // 포커스 테두리
+    checks += 1;
+    const rings = new Map();
+    for (const p of ps) for (const r of p.rings ?? []) rings.set(r.ring, [...(rings.get(r.ring) ?? []), `${p.key} "${r.text}"`]);
+    if (rings.size > 1) fails.push(`포커스 테두리 ${width}: ${rings.size}가지\n${[...rings].map(([k, w]) => `    ${k} ← ${[...new Set(w)].slice(0, 4).join(', ')}`).join('\n')}`);
+  }
+  return { fails, checks };
+}
