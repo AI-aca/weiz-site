@@ -10,6 +10,7 @@ import EventList from '../../components/hub/EventList.astro';
 import EventDetail from '../../components/hub/EventDetail.astro';
 import { getBuiltEvents } from '../../components/hub/events-build';
 import { getCenters } from '../../lib/centers';
+import { hubScopeLabel } from '../../lib/scope-label';
 import { BRAND } from '../../lib/site';
 // 설명회 카드 모양(빌드 때 카드를 그리므로 페이지 CSS 로, 통합 메인은 EventList 스크립트가 넣는다)
 import '../../components/hub/events-card.css';
@@ -23,7 +24,7 @@ const initial = builtEvents.filter((e) => Date.parse(e.event_at) >= now);
 ---
 
 <HubLayout title={`설명회 | ${BRAND}`} description="[설명회 페이지 설명 문구 — 확정 필요]">
-  <PageHead title="설명회" />
+  <PageHead title="설명회" kicker={hubScopeLabel(centers.length)} />
   <EventList variant="page" centers={centers} builtIds={builtIds} initial={initial} />
   <EventDetail centers={centers} />
 </HubLayout>

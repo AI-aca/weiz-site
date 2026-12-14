@@ -4,9 +4,10 @@
  * kicker 는 센터 수 낱말("네 개 센터" 꼴), 바탕은 흰색(앞뒤 구역과 교차).
  */
 import ReserveSection from '../forms/ReserveSection.astro';
-import { centerCountWord, getCenters } from '../../lib/centers';
+import { getCenters } from '../../lib/centers';
+import { hubCentersLabel } from '../../lib/scope-label';
 
 const centers = await getCenters();
 ---
 
-<ReserveSection kicker={`${centerCountWord(centers.length)} 센터`} tone="base" mode="hub" />
+<ReserveSection kicker={hubCentersLabel(centers.length)} tone="base" mode="hub" />

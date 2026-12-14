@@ -59,7 +59,7 @@ const heroEvent = pickHeroEvent(await readHeroEvents(getSupabase()), Date.now(),
   <CenterHero center={center} results={heroResults} event={heroEvent} />
   <CenterResults center={center} initial={initialResults} />
   <CenterProgram center={center} />
-  <CenterRoadmap subjects={subjects} />
+  <CenterRoadmap center={center} subjects={subjects} />
   <CenterCare center={center} />
   <ImageBand image="band-center" lines={[`${center.name}에서도`, '질문하고, 탐구하고, 설명합니다.']} />
   <CenterStories center={center} />

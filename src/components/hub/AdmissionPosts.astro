@@ -8,11 +8,14 @@
  */
 import PostCard from '../posts/PostCard.astro';
 import PostModal from '../posts/PostModal.astro';
+import { getCenters } from '../../lib/centers';
 import { listPath, postHref } from '../../lib/posts';
 import { builtIds, builtList, builtPhotoOrderFor } from '../../lib/posts-build';
+import { hubScopeLabel } from '../../lib/scope-label';
 import '../posts/card-row.css';
 
 const LIMIT = 4;
+const centers = await getCenters();
 const initial = (await builtList({ type: 'admission', centerId: null })).slice(0, LIMIT);
 const built = await builtIds();
 const builtSet = new Set(built);
@@ -31,6 +34,7 @@ const SIZES = '(min-width: 1024px) 400px, (min-width: 768px) 44vw, 78vw';
 >
   <div class="container">
     <header class="crow-head" data-motion="fade-up">
+      <p class="kicker">{hubScopeLabel(centers.length)}</p>
       <h2 id="admission-title" class="h-section">입시정보</h2>
       <a class="more-link" href={listPath('admission', null)} aria-label="입시정보 전체 보기">전체 보기 <span aria-hidden="true">→</span></a>
     </header>

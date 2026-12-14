@@ -13,6 +13,7 @@
 import SkeletonBlock from '../common/SkeletonBlock.astro';
 import PostModal from '../posts/PostModal.astro';
 import type { Center } from '../../lib/centers';
+import { hubScopeLabel } from '../../lib/scope-label';
 import { EVENT_KIND_LABEL, eventState } from '../../lib/post-event';
 import { cardEventText } from '../posts/card-event';
 import '../posts/card-row.css';
@@ -51,6 +52,7 @@ const now = Date.now();
   {
     variant === 'hub' ? (
       <header class="crow-head" data-motion="fade-up">
+        <p class="kicker">{hubScopeLabel(centers.length)}</p>
         <h2 id="events-title" class="h-section events__title">설명회 일정</h2>
         <a class="more-link" href="/events/" aria-label="설명회 전체 보기">
           전체 보기 <span aria-hidden="true">→</span>

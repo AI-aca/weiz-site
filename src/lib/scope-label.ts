@@ -1,0 +1,15 @@
+/**
+ * 구역 머리 작은 윗글(.kicker)의 범위 글자 — 어느 센터 · 어느 범위의 것인지 알려 주는 자리에만 쓴다(docs/03 "화면끼리 같은 요소").
+ * 짝이 되는 화면(통합 메인 구역 ↔ 하위 페이지 머리)이 같은 함수를 불러 같은 글자가 나오게 한다(ui-same 검사가 짝끼리 같은지 본다).
+ * 센터 한 곳의 구역은 센터 이름(center.name)을 그대로 쓴다.
+ */
+import { centerCountWord } from './centers';
+
+/** 여러 센터 글을 모은 목록 · 일정("다섯 개 센터 통합" 꼴): 공지 · 입시정보 · 설명회 */
+export const hubScopeLabel = (centerCount: number): string => `${centerCountWord(centerCount)} 센터 통합`;
+
+/** 센터 모두("다섯 개 센터" 꼴): 센터 고르기 · 예약 */
+export const hubCentersLabel = (centerCount: number): string => `${centerCountWord(centerCount)} 센터`;
+
+/** 합격 실적 범위 줄("5개 센터 · 역대 누적" 꼴): 통합 메인 숫자판 · /results/ */
+export const resultsScopeLabel = (centerCount: number): string => `${centerCount}개 센터 · 역대 누적`;
