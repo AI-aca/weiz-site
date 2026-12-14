@@ -68,7 +68,6 @@ export function fillCard(
         fimg.src = set.src;
         fimg.width = set.width;
         fimg.height = set.height;
-        fimg.style.setProperty('--card-y', `${set.cardY}%`);
         if (eager) fimg.loading = 'eager';
       }
     }

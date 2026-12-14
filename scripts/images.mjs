@@ -33,9 +33,8 @@ const WEBP = { quality: 74, effort: 6, smartSubsample: true };
 
 /**
  * @typedef {[number, number, number, number]} Crop
- * @type {{ name: string, v2: { file: string, crop?: Crop, fit?: { ratio: [number, number], scale: number } }, cardY?: number, widths: number[], note: string }[]}
+ * @type {{ name: string, v2: { file: string, crop?: Crop, fit?: { ratio: [number, number], scale: number } }, widths: number[], note: string }[]}
  *   v2   : 시안 V2 원본(images/source/v2)과 자르기
- *   cardY: 공지 카드(2:1)로 다시 잘릴 때의 세로 위치 %(manifest 에 넣어 src/lib/images.ts imageSet().cardY 로 쓴다)
  */
 export const IMAGES = [
   // 통합 메인 첫 화면: PC 는 가로판(5:4), 휴대폰은 세로판(4:5)
@@ -64,22 +63,29 @@ export const IMAGES = [
   { name: 'post-notice', v2: { file: 'P4-notice.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '접이 카드와 황동 집게 (공지)' },
   { name: 'post-event', v2: { file: 'P5-event.jpg', fit: { ratio: [3, 2], scale: 0.9 } }, widths: [480, 810], note: '센터 이모저모 · 첫 화면 설명회 칸' },
   // 공지 · 입시정보 기본 사진(3:2, 원장님 결정 2026-12-14 — 교구가 아닌 설명회 · 간담회 · 공지 · 입시에 어울리는 정물, 제미나이 생성 원본
-  // 1248×832 PNG 를 JPG 로 옮김). 종류마다 a · b 두 장, 고르는 법은 src/lib/notice-photo.ts · 배정은 src/data/visuals.json.
-  // cardY: 공지 카드(가로 2:1)로 잘릴 때 세로 위치(object-position 의 y %, 0 = 위 · 100 = 아래). 주요 소품이 잘리지 않게 장마다 정했다.
-  { name: 'notice-briefing-a', v2: { file: 'ND-briefing-a.jpg', crop: [0, 0, 1248, 832] }, cardY: 63, widths: [480, 900], note: '연단 · 마이크 · 의자 두 개 (설명회)' },
-  { name: 'notice-briefing-b', v2: { file: 'ND-briefing-b.jpg', crop: [0, 0, 1248, 832] }, cardY: 60, widths: [480, 900], note: '줄지은 빈 의자 · 마이크 (설명회)' },
-  { name: 'notice-meeting-a', v2: { file: 'ND-meeting-a.jpg', crop: [0, 0, 1248, 832] }, cardY: 72, widths: [480, 900], note: '찻잔 둘 · 펼친 빈 공책 · 펜 (간담회)' },
-  { name: 'notice-meeting-b', v2: { file: 'ND-meeting-b.jpg', crop: [0, 0, 1248, 832] }, cardY: 58, widths: [480, 900], note: '둥근 탁자 위 찻잔 둘 · 빈 공책 둘 (간담회)' },
-  { name: 'notice-newsletter-a', v2: { file: 'ND-newsletter-a.jpg', crop: [0, 0, 1248, 832] }, cardY: 86, widths: [480, 900], note: '끈으로 묶은 봉투 · 세운 봉투 · 황동 문진 (소식지)' },
-  { name: 'notice-newsletter-b', v2: { file: 'ND-newsletter-b.jpg', crop: [0, 0, 1248, 832] }, cardY: 56, widths: [480, 900], note: '접은 빈 카드 · 봉투 · 노끈 · 가위 (소식지)' },
-  { name: 'notice-class-a', v2: { file: 'ND-class-a.jpg', crop: [0, 0, 1248, 832] }, cardY: 78, widths: [480, 900], note: '빈 탁상 달력 · 황동 시계 · 연필 (개강반)' },
-  { name: 'notice-class-b', v2: { file: 'ND-class-b.jpg', crop: [0, 0, 1248, 832] }, cardY: 72, widths: [480, 900], note: '빈 칸 종이 · 황동 시계 · 연필 둘 (개강반)' },
-  { name: 'notice-event-a', v2: { file: 'ND-event-a.jpg', crop: [0, 0, 1248, 832] }, cardY: 70, widths: [480, 900], note: '세운 빈 카드 · 리본 묶은 카드 · 황동 깃발 (행사)' },
-  { name: 'notice-event-b', v2: { file: 'ND-event-b.jpg', crop: [0, 0, 1248, 832] }, cardY: 70, widths: [480, 900], note: '봉투 · 삼각 깃발 줄 · 리본 (행사)' },
-  { name: 'notice-general-a', v2: { file: 'ND-general-a.jpg', crop: [0, 0, 1248, 832] }, cardY: 72, widths: [480, 900], note: '황동 탁상 종 · 클립 꽂은 종이 · 압정 (일반 공지)' },
-  { name: 'notice-general-b', v2: { file: 'ND-general-b.jpg', crop: [0, 0, 1248, 832] }, cardY: 58, widths: [480, 900], note: '자석으로 붙인 빈 종이 둘 · 집게 · 탁상 종 (일반 공지)' },
-  { name: 'notice-admission-a', v2: { file: 'ND-admission-a.jpg', crop: [0, 0, 1248, 832] }, cardY: 76, widths: [480, 900], note: '서류철 · 봉투 · 만년필 · 나침반 (입시정보)' },
-  { name: 'notice-admission-b', v2: { file: 'ND-admission-b.jpg', crop: [0, 0, 1248, 832] }, cardY: 58, widths: [480, 900], note: '남색 서류철 · 봉투 · 만년필 · 나침반 (입시정보)' },
+  // 1248×832 를 JPG 로 옮김). 종류마다 a · b · c 세 장(c 와 class-a · admission-a · admission-b 는 2026-12-14 다시 만든 판), 고르는 법은 src/lib/notice-photo.ts · 배정은 src/data/visuals.json.
+  // 카드 그림 칸도 3:2 라 자르지 않고 통째로 보인다.
+  { name: 'notice-briefing-a', v2: { file: 'ND-briefing-a.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '연단 · 마이크 · 의자 두 개 (설명회)' },
+  { name: 'notice-briefing-b', v2: { file: 'ND-briefing-b.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '줄지은 빈 의자 · 마이크 (설명회)' },
+  { name: 'notice-briefing-c', v2: { file: 'ND-briefing-c.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '긴 탁자 위 빈 서류철 셋 · 황동 물병 · 유리잔 둘 · 탁상 마이크 (설명회)' },
+  { name: 'notice-meeting-a', v2: { file: 'ND-meeting-a.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '찻잔 둘 · 펼친 빈 공책 · 펜 (간담회)' },
+  { name: 'notice-meeting-b', v2: { file: 'ND-meeting-b.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '둥근 탁자 위 찻잔 둘 · 빈 공책 둘 (간담회)' },
+  { name: 'notice-meeting-c', v2: { file: 'ND-meeting-c.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '위에서 본 황동 쟁반 · 찻주전자 · 찻잔 둘 · 빈 탁상 카드 둘 (간담회)' },
+  { name: 'notice-newsletter-a', v2: { file: 'ND-newsletter-a.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '끈으로 묶은 봉투 · 세운 봉투 · 황동 문진 (소식지)' },
+  { name: 'notice-newsletter-b', v2: { file: 'ND-newsletter-b.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '접은 빈 카드 · 봉투 · 노끈 · 가위 (소식지)' },
+  { name: 'notice-newsletter-c', v2: { file: 'ND-newsletter-c.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '황동 서류함 속 빈 접이 인쇄물 · 펼친 봉투 · 황동 편지칼 (소식지)' },
+  { name: 'notice-class-a', v2: { file: 'ND-class-a.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '빈 탁상 달력 · 황동 시계 · 금속 띠 · 지우개 없는 연필 (개강반)' },
+  { name: 'notice-class-b', v2: { file: 'ND-class-b.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '빈 칸 종이 · 황동 시계 · 연필 둘 (개강반)' },
+  { name: 'notice-class-c', v2: { file: 'ND-class-c.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '황동 연필꽂이(금속 띠 · 지우개 없는 연필 셋) · 남색 공책 · 빈 카드 (개강반)' },
+  { name: 'notice-event-a', v2: { file: 'ND-event-a.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '세운 빈 카드 · 리본 묶은 카드 · 황동 깃발 (행사)' },
+  { name: 'notice-event-b', v2: { file: 'ND-event-b.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '봉투 · 삼각 깃발 줄 · 리본 (행사)' },
+  { name: 'notice-event-c', v2: { file: 'ND-event-c.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '주름 종이 장식 · 황동 촛대 · 금색 종이 조각 (행사)' },
+  { name: 'notice-general-a', v2: { file: 'ND-general-a.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '황동 탁상 종 · 클립 꽂은 종이 · 압정 (일반 공지)' },
+  { name: 'notice-general-b', v2: { file: 'ND-general-b.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '자석으로 붙인 빈 종이 둘 · 집게 · 탁상 종 (일반 공지)' },
+  { name: 'notice-general-c', v2: { file: 'ND-general-c.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '황동 작은 이젤 위 빈 카드 · 황동 문진 · 빈 메모지 (일반 공지)' },
+  { name: 'notice-admission-a', v2: { file: 'ND-admission-a.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '빈 서류철(황동 걸쇠) · 봉투 · 무늬 없는 검은 펜 (입시정보)' },
+  { name: 'notice-admission-b', v2: { file: 'ND-admission-b.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '황동 모래시계 · 큰 집게로 묶은 빈 서류 (입시정보)' },
+  { name: 'notice-admission-c', v2: { file: 'ND-admission-c.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '황동 쟁반 위 남색 끈으로 묶은 빈 두루마리 셋 · 남색 가죽 서류첩 (입시정보)' },
 ];
 
 /** 원본 가운데를 ratio 비율로, 들어가는 가장 큰 크기의 scale 배만큼 자른다. */
@@ -127,7 +133,6 @@ async function main() {
       widths,
       bytes: Object.fromEntries(sizes.map((s) => [s.w, { avif: s.avif, webp: s.webp }])),
       source: `v2/${img.v2.file}`,
-      ...(img.cardY === undefined ? {} : { cardY: img.cardY }),
       note: img.note,
     };
   }

@@ -51,9 +51,10 @@ export type Parsed = { ok: true; value: ImageRequest } | { ok: false; code: stri
  * 분위기 고르기 낱말(틀 → 분류 → 힌트 차례로 처음 맞는 것). 맞는 것이 없으면 notice.
  * 분류 이름(src/lib/posts.ts STORY_CATEGORIES, 2026-12-14): 내신분석 · 내신 우수자 · 학습노트 및 우수일기 · 수업 살펴보기 → study,
  * 센터 이모저모 → notice(맞는 낱말 없음). 행사는 공지사항 종류로 옮겼다(event_notice 틀 → event).
+ * 특강은 방학 수업 안내라 행사로 보지 않는다(개강반 class_open 과 같이 notice — 기본 사진 고르기 src/lib/notice-photo.ts 와 같은 판단).
  */
 const THEME_WORDS: readonly [Theme, RegExp][] = [
-  ['event', /설명회|간담회|행사|특강|발표회|캠프|축제|대회/],
+  ['event', /설명회|간담회|행사|발표회|캠프|축제|대회/],
   ['science', /과학|실험|탐구|물리|화학|생명|지구과학|천문/],
   ['math', /수학|연산|도형|사고력|경시|올림피아드/],
   ['study', /학습노트|우수일기|노트|공부|내신|수업 살펴보기|입시|영재|과학고/],

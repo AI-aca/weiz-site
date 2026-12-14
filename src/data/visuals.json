@@ -9,35 +9,42 @@
   },
   "centerFallback": "center-c1",
   "postDefaults": {
-    "$comment": "대표 이미지가 없는 글의 기본 이미지. 공지 · 입시정보는 사진 종류(photos — 고르는 법 src/lib/notice-photo.ts: 공지 종류, 일반 공지는 제목 · 요약 낱말, 입시정보는 admission)마다 [a, b] 두 장을 글 번호로 고른다(원장님 결정 2026-12-14). 센터 이야기는 분류로 고르고, 목록에 없는 분류는 story 기본값.",
+    "$comment": "대표 이미지가 없는 글의 기본 이미지. 공지 · 입시정보는 사진 종류(photos — 고르는 법 src/lib/notice-photo.ts: 공지 종류, 일반 공지는 제목 · 요약 낱말, 입시정보는 admission)마다 [a, b, c] 세 장을 글 번호 % 장수로 고른다(원장님 결정 2026-12-14). 센터 이야기는 분류로 고르고, 목록에 없는 분류는 story 기본값.",
     "photos": {
       "briefing": [
         "notice-briefing-a",
-        "notice-briefing-b"
+        "notice-briefing-b",
+        "notice-briefing-c"
       ],
       "meeting": [
         "notice-meeting-a",
-        "notice-meeting-b"
+        "notice-meeting-b",
+        "notice-meeting-c"
       ],
       "newsletter": [
         "notice-newsletter-a",
-        "notice-newsletter-b"
+        "notice-newsletter-b",
+        "notice-newsletter-c"
       ],
       "class": [
         "notice-class-a",
-        "notice-class-b"
+        "notice-class-b",
+        "notice-class-c"
       ],
       "event": [
         "notice-event-a",
-        "notice-event-b"
+        "notice-event-b",
+        "notice-event-c"
       ],
       "general": [
         "notice-general-a",
-        "notice-general-b"
+        "notice-general-b",
+        "notice-general-c"
       ],
       "admission": [
         "notice-admission-a",
-        "notice-admission-b"
+        "notice-admission-b",
+        "notice-admission-c"
       ]
     },
     "story": "post-class",
@@ -69,17 +76,24 @@
     "post-event": "",
     "notice-briefing-a": "",
     "notice-briefing-b": "",
+    "notice-briefing-c": "",
     "notice-meeting-a": "",
     "notice-meeting-b": "",
+    "notice-meeting-c": "",
     "notice-newsletter-a": "",
     "notice-newsletter-b": "",
+    "notice-newsletter-c": "",
     "notice-class-a": "",
     "notice-class-b": "",
+    "notice-class-c": "",
     "notice-event-a": "",
     "notice-event-b": "",
+    "notice-event-c": "",
     "notice-general-a": "",
     "notice-general-b": "",
+    "notice-general-c": "",
     "notice-admission-a": "",
-    "notice-admission-b": ""
+    "notice-admission-b": "",
+    "notice-admission-c": ""
   }
 }

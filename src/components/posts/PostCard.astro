@@ -4,7 +4,7 @@
  * post 를 주면 빌드 때 채워 그리고, 없으면 브라우저가 복제해 채우는 빈 틀(<template> 안에서 쓴다, client.ts fillCard).
  * - 대표 이미지가 없으면 기본 사진(장식, alt 빈 값 — src/lib/images.ts postDefaultImage): 센터 이야기는 분류별 정물,
  *   공지 · 입시정보는 종류별 사진(src/lib/notice-photo.ts, 원장님 결정 2026-12-14). 예전 공지 카드의 남색 제목 칸은 없앴다.
- * - notice 카드(공지사항): 그림 칸을 가로 2:1 로 낮게, 기본 사진은 장마다 정한 세로 위치(--card-y, scripts/images.mjs cardY)로 자른다.
+ * - 그림 칸은 모든 글 카드가 가로 3:2 하나(공지 · 센터 이야기 · 입시정보 같은 규격 — 총괄 결정, 채점 #135 막는 것 1). 기본 사진 원본도 3:2 라 자르지 않는다.
  * - 종류 표시: 공지사항은 공지 종류(설명회 · 간담회 · 개강반 …, 짝 일정 종류로 나눔), 그 밖은 분류, 없으면 틀 이름(posts.ts cardLabel).
  *   공지사항은 고정 · 통합 표시(markHub)도 붙인다.
  * - 카드를 누르면 같은 화면 위 바로 보기 창으로 연다(PostModal.astro). 스크립트가 없으면 링크 그대로 글 화면으로 간다.
@@ -25,7 +25,7 @@ interface Props {
   sizes?: string;
   /** 첫 화면에 걸리는 카드(목록 첫 카드): lazy 대신 바로 받는다(LCP) */
   eager?: boolean;
-  /** 공지사항 카드: 그림 칸 2:1 · 종류별 기본 사진 */
+  /** 공지사항 카드: 종류별 기본 사진 · 종류 이름(data-kind) */
   notice?: boolean;
   /** 센터 공지 목록에서 통합 공지에 "통합" 표시 */
   markHub?: boolean;
@@ -82,7 +82,6 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
           loading={fallbackLoading}
           decoding="async"
           data-slot="fallback-img"
-          style={`--card-y: ${fallback.cardY}%`}
         />
       </picture>
     </span>
@@ -147,15 +146,6 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
 
   .pcard__link:hover .pcard__media img {
     transform: scale(1.03);
-  }
-
-  /* 공지사항 카드: 글이 중심이라 그림 칸을 낮게(2:1). 3:2 기본 사진은 장마다 정한 세로 위치로 잘린다(주요 소품이 남게) */
-  .pcard--notice .pcard__media {
-    aspect-ratio: 2 / 1;
-  }
-
-  .pcard--notice .pcard__media img {
-    object-position: 50% var(--card-y, 50%);
   }
 
   .pcard__text {

@@ -8,7 +8,8 @@
  *    맞는 낱말이 없으면 general. 본문은 보지 않는다 — 목록 조회는 본문을 받지 않아(posts.ts POST_LIST_COLUMNS)
  *    카드와 글 화면이 같은 사진을 보이려면 둘 다 제목 · 요약만 본다.
  * 3. 입시정보 글: admission.
- * 4. a · b: 글 번호가 짝수면 a, 홀수면 b — 같은 글은 늘 같은 사진, 번호가 이어진 글은 번갈아 나온다.
+ * 4. a · b · c: 글 번호 % 장수(종류마다 세 장) — 같은 글은 늘 같은 사진(카드 = 글 화면), 번호가 이어진 글은 돌아가며 나온다.
+ *    짝 · 홀 두 장일 때는 칩으로 거른 목록에서 같은 짝 · 홀 글끼리 이어져 같은 사진이 나란히 나왔다(채점 #135 D).
  *
  * 순수 함수(DOM · JSON import 없음) — node --test 로 바로 시험한다(src/lib/__tests__/notice-photo.test.ts).
  */
@@ -20,14 +21,16 @@ export type PhotoKind = (typeof PHOTO_KINDS)[number];
 /**
  * 일반 공지의 낱말 → 사진(닫힌 목록 — 낱말을 늘리거나 바꾸면 시험도 같이 고친다). 목록 차례가 우선순위다.
  * 시간표는 개강반 사진의 낱말로만 쓴다(사이트의 시간표 기능은 원장님 결정 2026-11-30 으로 쓰지 않음).
+ * 특강은 방학 수업 안내라 개강반(class), 영재학교 · 과학고 · 합격은 입시(admission) — 채점 #135 B 낱말 표본.
+ * ai-image 의 분위기 낱말(supabase/functions/ai-image/request.ts THEME_WORDS)도 특강을 행사로 보지 않는다.
  */
 export const PHOTO_WORDS: readonly (readonly [PhotoKind, readonly string[]])[] = [
   ['briefing', ['설명회']],
   ['meeting', ['간담회']],
   ['newsletter', ['소식지']],
-  ['class', ['개강', '개설', '시간표']],
-  ['event', ['행사', '특강', '캠프']],
-  ['admission', ['입시', '전형', '원서']],
+  ['class', ['개강', '개설', '시간표', '특강']],
+  ['event', ['행사', '캠프']],
+  ['admission', ['입시', '전형', '원서', '영재학교', '과학고', '합격']],
 ];
 
 /** 글자에서 처음 맞는 낱말의 사진(목록 차례). 없으면 null */
@@ -48,7 +51,8 @@ export function photoKindOf(post: PhotoPost, eventKind?: string | null): PhotoKi
   return photoKindByWords(post.title) ?? photoKindByWords(post.summary) ?? 'general';
 }
 
-/** a · b 고르기: 글 번호 짝수 → 0(a), 홀수 → 1(b). 번호가 없으면(빈 틀) 0 */
-export function photoVariant(id: number | null | undefined): 0 | 1 {
-  return typeof id === 'number' && Number.isInteger(id) && Math.abs(id) % 2 === 1 ? 1 : 0;
+/** 몇째 사진: 글 번호 % 장수(0 = a). 번호가 없거나(빈 틀) 정수가 아니면 0 */
+export function photoIndex(id: number | null | undefined, count: number): number {
+  if (typeof id !== 'number' || !Number.isInteger(id) || !Number.isInteger(count) || count < 1) return 0;
+  return Math.abs(id) % count;
 }

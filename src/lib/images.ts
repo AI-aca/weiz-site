@@ -5,14 +5,12 @@
  */
 import manifest from '../data/image-manifest.json';
 import visuals from '../data/visuals.json';
-import { photoKindOf, photoVariant } from './notice-photo.ts';
+import { photoIndex, photoKindOf } from './notice-photo.ts';
 import type { PostSummary } from './posts.ts';
 
 interface Entry {
   ratio: [number, number];
   widths: number[];
-  /** 공지 카드(2:1)로 잘릴 때의 세로 위치 %(scripts/images.mjs cardY). 없으면 가운데 */
-  cardY?: number;
 }
 
 const IMAGES = manifest.images as unknown as Record<string, Entry>;
@@ -27,8 +25,6 @@ export interface ImageSet {
   /** 가장 큰 파일의 크기(가로·세로 비율을 정해 CLS 를 막는다) */
   width: number;
   height: number;
-  /** 공지 카드(2:1)의 세로 위치(object-position y %) — 카드가 --card-y 로 쓴다 */
-  cardY: number;
 }
 
 const file = (name: string, w: number, ext: 'avif' | 'webp') => `/img/${name}-${w}.${ext}`;
@@ -43,7 +39,7 @@ export function imageSet(name: ImageName): ImageSet {
   const [rw, rh] = entry.ratio;
   const max = Math.max(...entry.widths);
   const set = (ext: 'avif' | 'webp') => entry.widths.map((w) => `${file(name, w, ext)} ${w}w`).join(', ');
-  return { avif: set('avif'), webp: set('webp'), src: file(name, max, 'webp'), width: max, height: Math.round((max * rh) / rw), cardY: entry.cardY ?? 50 };
+  return { avif: set('avif'), webp: set('webp'), src: file(name, max, 'webp'), width: max, height: Math.round((max * rh) / rw) };
 }
 
 /** 이미지의 대체 글(visuals.json). 빈 값이면 장식. */
@@ -58,7 +54,7 @@ export function centerImage(centerId: string): ImageName {
 
 /**
  * 대표 이미지가 없는 글의 기본 이미지.
- * - 공지 · 입시정보: 사진 종류(src/lib/notice-photo.ts — 공지 종류, 일반 공지는 제목 · 요약 낱말)의 a · b 가운데 글 번호로 하나.
+ * - 공지 · 입시정보: 사진 종류(src/lib/notice-photo.ts — 공지 종류, 일반 공지는 제목 · 요약 낱말)의 a · b · c 가운데 글 번호 % 장수로 하나.
  *   eventKind 는 설명회·간담회·행사 안내 글의 짝 일정 종류(모르면 "행사" 사진). 카드와 글 화면이 같은 값을 넘겨 같은 사진을 보인다.
  * - 센터 이야기: 분류별(내신분석 · 내신 우수자 · 학습노트 및 우수일기 P2, 수업 살펴보기 P3, 센터 이모저모 P5), 그 밖은 P3.
  */
@@ -68,7 +64,10 @@ export function postDefaultImage(
 ): ImageName {
   const d = visuals.postDefaults;
   const photo = photoKindOf({ ...post, template: post.template ?? null }, eventKind);
-  if (photo) return (d.photos as Record<string, string[]>)[photo][photoVariant(post.id)];
+  if (photo) {
+    const names = (d.photos as Record<string, string[]>)[photo];
+    return names[photoIndex(post.id, names.length)];
+  }
   const byCategory = d.categories as Record<string, string>;
   return (post.category && byCategory[post.category]) || d.story;
 }
