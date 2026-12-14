@@ -136,8 +136,14 @@ export function sectionsInPage() {
       }
       // 줄(행) 배치 — 위치는 움직임(translate)에 흔들리지 않게 offsetTop 으로 줄을 나눈다
       const lineMap = new Map();
+      // 목록의 바로 아래 칸(li)으로 잰다 — 카드 면(a)의 offsetTop 은 위치를 가진 li 안에서 재면 모두 0 이 된다
+      const itemOf = (c) => {
+        let el = c;
+        while (el.parentElement && el.parentElement !== list) el = el.parentElement;
+        return el;
+      };
       for (const c of cards) {
-        const el = c.classList.contains('pcard__link') ? c.parentElement : c;
+        const el = itemOf(c);
         const key = Math.round(el.offsetTop / 8);
         lineMap.set(key, [...(lineMap.get(key) ?? []), el]);
       }
@@ -171,7 +177,7 @@ export function sectionsInPage() {
         rowUneven: [...rows.values()].some((hs) => Math.max(...hs) - Math.min(...hs) > 2),
         widths: cards.map((c) => Math.round(c.getBoundingClientRect().width)),
         lineCounts: lines.map((l) => l.length),
-        cardHeights: cards.map((c) => (c.classList.contains('pcard__link') ? c.parentElement : c).offsetHeight),
+        cardHeights: cards.map((c) => itemOf(c).offsetHeight),
         lineHeights: lines.map((l) => l.map((e) => e.offsetHeight)),
         cardRatio: Math.round((cards[0].getBoundingClientRect().width / innerW) * 100) / 100,
         lastLineOffset: Math.round((lastL + lastR) / 2 - (innerL + innerW / 2)),
