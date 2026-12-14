@@ -575,6 +575,13 @@ async function openCenter(width, data) {
   const o = await open('/songdo/', width, { data });
   for (const id of ['stories', 'notice']) await o.page.locator(`#${id}`).scrollIntoViewIfNeeded();
   await o.page.waitForLoadState('networkidle');
+  // 카드 줄은 차례로 올라온다(stagger-list) — 움직임이 끝난 뒤 잰다(도중이면 카드 위치 · 높이가 어긋남)
+  await o.page.waitForFunction(() =>
+    [...document.querySelectorAll('#stories [data-list] > li, #notice [data-list] > li')].every((li) => {
+      const s = getComputedStyle(li);
+      return s.opacity === '1' && (s.transform === 'none' || s.transform === 'matrix(1, 0, 0, 1, 0, 0)');
+    }),
+  );
   return o;
 }
 
@@ -646,7 +653,10 @@ test('채점 #135 막는 것 4 · 카드 0 · 1 · 2 · 3장: 넓은 화면에�
           continue;
         }
         assert.equal(m.cards.length, count, `${width} ${id} ${count}장`);
-        for (const c of m.cards) {
+        // 360 에서 1장이면 줄 폭을 채운다(posts/card-row.css — 넘길 것이 없는 78% 카드는 오른쪽이 비어 보임, docs/05)
+        const lone = width < 768 && count === 1;
+        if (lone) assert.ok(Math.abs(m.cards[0].w - (m.list.right - m.list.left)) < 0.5, `${width} ${id} 1장: 줄 폭을 채움 ${m.cards[0].w}`);
+        for (const c of lone ? [] : m.cards) {
           assert.ok(Math.abs(c.w - full.w) < 0.5, `${width} ${id} ${count}장: 카드 폭 ${c.w} ≠ 3칸 ${full.w}`);
           assert.ok(Math.abs(c.mh - full.mh) < 0.5, `${width} ${id} ${count}장: 사진 높이 ${c.mh}`);
         }
