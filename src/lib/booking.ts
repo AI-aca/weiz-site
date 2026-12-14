@@ -44,6 +44,68 @@ export const TIME_OPTIONS: readonly string[] = [
   '토요일 오후',
 ];
 
+/**
+ * 관심 분야(원장님 결정 2026-12-14: "궁금한 점" 글 칸을 고르는 단추로). 여러 개 · 안 골라도 된다.
+ * 저장은 새 DB 칸 없이 inquiries.message 한 줄: "관심 분야: 수학 교과, 과학 사고력 / 기타: (쓴 글)".
+ * 기타를 고르고 글을 쓰면 "기타: …" 로, 글 없이 고르면 목록에 "기타" 로 담는다. 고른 것이 없으면 null.
+ */
+export const INTEREST_OPTIONS: readonly string[] = ['수학 교과', '수학 사고력', '과학 교과', '과학 사고력', '고입 준비', '영재교육원 준비'];
+export const INTEREST_OTHER = '기타';
+export const INTEREST_OTHER_MAX = 100;
+/** 기타 글 칸의 이름(낭독기 이름표 · 보이는 안내 placeholder 가 같은 글) */
+export const INTEREST_OTHER_LABEL = `기타 관심 분야(${INTEREST_OTHER_MAX}자 이내)`;
+
+/**
+ * 예약 제목 — 한 곳에서 꺼내 쓴다.
+ * BOOKING_HEADING: 글 속 예약 창(posts/reserve.ts)의 종류별 제목. 세 예약 화면(ReserveSection)도 설명회 참석이면 이 event 제목을 쓴다.
+ * RESERVE_TITLE: 세 예약 화면의 진단 테스트 · 상담 제목(/reserve/ 의 탭 제목 앞부분도 같음).
+ */
+export const BOOKING_HEADING: Readonly<Record<InquiryKind, string>> = { event: '참석 예약', test: '진단 테스트 예약', consult: '상담 예약' };
+export const RESERVE_TITLE = '진단 테스트 · 상담 예약';
+
+/** 세 예약 화면의 제목: 설명회 참석이면 "참석 예약", 그 밖은 RESERVE_TITLE */
+export function reserveTitle(kind: string): string {
+  return kind === 'event' ? BOOKING_HEADING.event : RESERVE_TITLE;
+}
+const INTEREST_HEAD = '관심 분야: ';
+const OTHER_HEAD = `${INTEREST_OTHER}: `;
+
+/** 고른 단추(기타 포함)와 기타 글 → message 한 줄. 모르는 값은 버리고 선택지 순서로 둔다. */
+export function formatInterest(picks: readonly string[], other: string): string | null {
+  const otherOn = picks.includes(INTEREST_OTHER);
+  const text = otherOn ? clean(other).replace(/\s+/g, ' ') : '';
+  const names = INTEREST_OPTIONS.filter((o) => picks.includes(o));
+  if (otherOn && text === '') names.push(INTEREST_OTHER);
+  const parts = [names.length ? `${INTEREST_HEAD}${names.join(', ')}` : '', text ? `${OTHER_HEAD}${text}` : ''].filter(Boolean);
+  return parts.length ? parts.join(' / ') : null;
+}
+
+/**
+ * message → 고른 분야 · 기타 글. formatInterest 가 만든 꼴이 아니면(예전 "궁금한 점" 글 등) null — 부르는 쪽은 글 그대로 보인다.
+ * picks 에는 기타를 고른 경우 "기타" 가 들어 있다.
+ */
+export function parseInterest(message: string | null | undefined): { picks: string[]; other: string } | null {
+  const s = clean(message);
+  if (s === '') return null;
+  let rest = s;
+  let picks: string[] = [];
+  if (rest.startsWith(INTEREST_HEAD)) {
+    const cut = rest.indexOf(` / ${OTHER_HEAD}`);
+    const list = (cut === -1 ? rest : rest.slice(0, cut)).slice(INTEREST_HEAD.length).split(', ');
+    if (!list.every((n) => INTEREST_OPTIONS.includes(n) || n === INTEREST_OTHER)) return null;
+    picks = list;
+    rest = cut === -1 ? '' : rest.slice(cut + 3);
+  }
+  let other = '';
+  if (rest !== '') {
+    if (!rest.startsWith(OTHER_HEAD)) return null;
+    other = rest.slice(OTHER_HEAD.length);
+    if (other === '' || other.length > INTEREST_OTHER_MAX) return null;
+    if (!picks.includes(INTEREST_OTHER)) picks.push(INTEREST_OTHER);
+  }
+  return picks.length ? { picks, other } : null;
+}
+
 export const NAME_MIN = 2;
 export const NAME_MAX = 20;
 export const SCHOOL_MAX = 40;
@@ -89,10 +151,6 @@ function clean(value: string | undefined | null): string {
   return (value ?? '').trim();
 }
 
-function orNull(value: string): string | null {
-  return value === '' ? null : value;
-}
-
 // ── 검증 ──────────────────────────────────────────────────
 
 /** 칸 이름 → 오류 문구. 비어 있으면 통과. 칸 순서는 화면 순서와 같게 넣는다. */
@@ -115,7 +173,10 @@ export interface InquiryInput extends PersonInput {
   method: string;
   preferred_date: string;
   preferred_time: string;
-  message: string;
+  /** 관심 분야 단추에서 고른 값(기타 포함, INTEREST_OPTIONS · INTEREST_OTHER) */
+  interests: readonly string[];
+  /** 기타를 골랐을 때의 한 줄 글(기타를 안 고르면 무시) */
+  interest_other: string;
 }
 
 function checkPerson(input: PersonInput, errors: FieldErrors): void {
@@ -138,6 +199,8 @@ function checkPerson(input: PersonInput, errors: FieldErrors): void {
 /**
  * 예약 양식 검증(docs/06 A).
  * 설명회 참석(kind=event)은 설명회 일시가 정해져 있으므로 희망 날짜·시간을 받지 않는다.
+ * 관심 분야(예전 궁금한 점)도 설명회 참석에는 받지 않는다(원장님 결정 2026-12-14, 칸이 숨으므로 검사도 하지 않음).
+ * 상담은 과목을 받지 않는다(원장님 결정 2026-12-14). 진단 테스트 · 설명회 참석은 과목 필수.
  */
 export function validateInquiry(input: InquiryInput, today: string, centerIds: readonly string[]): FieldErrors {
   const errors: FieldErrors = {};
@@ -145,7 +208,7 @@ export function validateInquiry(input: InquiryInput, today: string, centerIds: r
   if (!isKind(kind)) errors.kind = '예약 종류를 선택해 주세요.';
   if (kind === 'event' && clean(input.event_id) === '') errors.event_id = '참석할 설명회·간담회를 선택해 주세요.';
   if (!centerIds.includes(clean(input.center_id))) errors.center_id = '센터를 선택해 주세요.';
-  if (!SUBJECTS.includes(clean(input.subject) as InquirySubject)) errors.subject = '과목을 선택해 주세요.';
+  if (kind !== 'consult' && !SUBJECTS.includes(clean(input.subject) as InquirySubject)) errors.subject = '과목을 선택해 주세요.';
   if (kind === 'consult' && !METHODS.includes(clean(input.method) as ConsultMethod))
     errors.method = '상담 방식을 선택해 주세요.';
 
@@ -158,7 +221,12 @@ export function validateInquiry(input: InquiryInput, today: string, centerIds: r
     if (!TIME_OPTIONS.includes(clean(input.preferred_time))) errors.preferred_time = '희망 시간을 선택해 주세요.';
   }
 
-  if (clean(input.message).length > MESSAGE_MAX) errors.message = `${MESSAGE_MAX}자 이내로 입력해 주세요.`;
+  if (kind !== 'event') {
+    if (!input.interests.every((p) => INTEREST_OPTIONS.includes(p) || p === INTEREST_OTHER)) errors.interests = '관심 분야를 다시 골라 주세요.';
+    if (input.interests.includes(INTEREST_OTHER) && clean(input.interest_other).length > INTEREST_OTHER_MAX)
+      errors.interest_other = `${INTEREST_OTHER_MAX}자 이내로 입력해 주세요.`;
+    else if ((formatInterest(input.interests, input.interest_other) ?? '').length > MESSAGE_MAX) errors.interest_other = `${MESSAGE_MAX}자 이내로 입력해 주세요.`;
+  }
   if (!input.privacy_agreed) errors.privacy_agreed = '개인정보 수집·이용에 동의해 주세요.';
   return errors;
 }
@@ -170,7 +238,7 @@ export interface InquiryRow {
   center_id: string;
   kind: InquiryKind;
   event_id: string | null;
-  subject: InquirySubject;
+  subject: InquirySubject | null;
   method: ConsultMethod | null;
   preferred_date: string | null;
   preferred_time: string | null;
@@ -189,7 +257,7 @@ export function toInquiryRow(input: InquiryInput): InquiryRow {
     center_id: clean(input.center_id),
     kind,
     event_id: kind === 'event' ? clean(input.event_id) : null,
-    subject: clean(input.subject) as InquirySubject,
+    subject: kind === 'consult' ? null : (clean(input.subject) as InquirySubject),
     method: kind === 'consult' ? (clean(input.method) as ConsultMethod) : null,
     preferred_date: kind === 'event' ? null : clean(input.preferred_date),
     preferred_time: kind === 'event' ? null : clean(input.preferred_time),
@@ -197,7 +265,7 @@ export function toInquiryRow(input: InquiryInput): InquiryRow {
     school: clean(input.school),
     grade: clean(input.grade),
     parent_phone: normalizePhone(input.parent_phone),
-    message: orNull(clean(input.message)),
+    message: kind === 'event' ? null : formatInterest(input.interests, input.interest_other),
     privacy_agreed: true,
   };
 }

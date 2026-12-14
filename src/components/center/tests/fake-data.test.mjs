@@ -397,7 +397,7 @@ for (const c of OTHER_CENTERS) {
       const { page, errors, context, restUrls } = await open(`/${c.id}/`, width, { data });
       assert.equal(await page.title(), `${c.name} 수학·과학 학원 | WEIZMANN`);
       assert.match(await page.locator('h1').textContent(), new RegExp(`${c.name}$`));
-      assert.equal(await page.locator('#reserve input[name="center_id"]').inputValue(), c.id, '예약 양식이 이 센터로 접수되어야 함');
+      assert.equal(await page.locator('#reserve [name="center_id"]').inputValue(), c.id, '예약 양식이 이 센터로 접수되어야 함');
       await assertBottomBar(page, width, c.id);
       // 빌드 때 그린 칸
       await assertSection(page, 'stories', '센터 이야기', c.stories.length === 0);

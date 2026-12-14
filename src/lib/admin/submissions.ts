@@ -27,8 +27,10 @@ export interface SubmissionConfig {
   statuses: readonly Option[];
   filters: (ctx: AdminContext) => Promise<SubmissionFilter[]>;
   centerOf: (row: Submission) => string | null;
+  /** badges: 상태 꼬리표 뒤에 붙는 내용 꼬리표(예약함: 관심 분야) — 상태와 구분되게 테두리 없는 옅은 바탕(adm-badge--soft) */
   card: (row: Submission) => { subtitle: string; meta: string[]; badges: string[] };
-  details: (row: Submission, ctx: AdminContext) => [string, string][];
+  /** 값이 Node 면 그대로 넣는다(꼬리표 등). 글은 h() 가 글자로 넣으므로 이스케이프된다 */
+  details: (row: Submission, ctx: AdminContext) => [string, string | Node][];
   memoColumn?: string;
   csv: { header: string[]; row: (r: Submission, ctx: AdminContext) => unknown[]; filename: string };
   emptyText: string;
@@ -151,7 +153,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
 
   function renderCard(row: Submission): HTMLElement {
     const view = config.card(row);
-    const badges = [labelOf(config.statuses, row.status), ...view.badges];
+    const badges = [labelOf(config.statuses, row.status)];
     if (!ctx.scope) badges.unshift(ctx.centerName(config.centerOf(row)));
     return h(
       'li',
@@ -165,7 +167,12 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
           onclick: () => openDetail(row),
         },
         h('span', { class: 'adm-card__title' }, `${row.student_name} · ${view.subtitle}`),
-        h('span', { class: 'adm-badges' }, badges.map((b) => h('span', { class: 'adm-badge' }, b))),
+        h(
+          'span',
+          { class: 'adm-badges' },
+          badges.map((b) => h('span', { class: 'adm-badge' }, b)),
+          view.badges.map((b) => h('span', { class: 'adm-badge adm-badge--soft' }, b)),
+        ),
         h('span', { class: 'adm-card__meta' }, maskPhone(row.parent_phone)),
         view.meta.filter(Boolean).map((m) => h('span', { class: 'adm-card__meta' }, m)),
       ),

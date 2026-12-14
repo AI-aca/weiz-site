@@ -6,6 +6,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   fetchUpcomingEvents,
+  formatInterest,
+  parseInterest,
+  INTEREST_OPTIONS,
+  MESSAGE_MAX,
   eventRejectText,
   isSunday,
   isValidPhone,
@@ -35,7 +39,8 @@ const base: InquiryInput = {
   school: '송도중',
   grade: '중1',
   parent_phone: '010-1234-5678',
-  message: '',
+  interests: [],
+  interest_other: '',
   privacy_agreed: true,
 };
 
@@ -70,7 +75,8 @@ test('예약 검증: 필수 칸·형식 오류', () => {
       parent_phone: '02-123-4567',
       preferred_date: '2026-11-28',
       preferred_time: '',
-      message: 'x'.repeat(501),
+      interests: ['기타'],
+      interest_other: 'x'.repeat(101),
       privacy_agreed: false,
     },
     TODAY,
@@ -79,7 +85,7 @@ test('예약 검증: 필수 칸·형식 오류', () => {
   assert.deepEqual(Object.keys(errors).sort(), [
     'center_id',
     'grade',
-    'message',
+    'interest_other',
     'parent_phone',
     'preferred_date',
     'preferred_time',
@@ -97,16 +103,20 @@ test('예약 검증: 설명회는 설명회 선택 필수, 희망 일시는 받�
   const event = { ...base, kind: 'event', preferred_date: '', preferred_time: '' };
   assert.deepEqual(Object.keys(validateInquiry(event, TODAY, CENTERS)), ['event_id']);
   assert.deepEqual(validateInquiry({ ...event, event_id: 'e1' }, TODAY, CENTERS), {});
+  // 설명회 참석은 관심 분야를 받지 않으므로(칸 숨김) 검사도 하지 않는다(원장님 결정 2026-12-14)
+  assert.deepEqual(validateInquiry({ ...event, event_id: 'e1', interests: ['기타'], interest_other: 'x'.repeat(101) }, TODAY, CENTERS), {});
 });
 
-test('예약 검증: 상담은 상담 방식 필수', () => {
+test('예약 검증: 상담은 상담 방식 필수, 과목은 받지 않음(원장님 결정 2026-12-14)', () => {
   assert.deepEqual(Object.keys(validateInquiry({ ...base, kind: 'consult', method: '' }, TODAY, CENTERS)), [
     'method',
   ]);
+  assert.deepEqual(validateInquiry({ ...base, kind: 'consult', subject: '' }, TODAY, CENTERS), {});
+  assert.deepEqual(Object.keys(validateInquiry({ ...base, subject: '' }, TODAY, CENTERS)), ['subject'], '진단 테스트는 과목 필수');
 });
 
 test('예약 행: 종류에 맞지 않는 칸은 null, 연락처는 숫자만, status 없음', () => {
-  const row = toInquiryRow({ ...base, student_name: '  홍길동 ', message: '  ' });
+  const row = toInquiryRow({ ...base, student_name: '  홍길동 ', interests: ['기타'], interest_other: '  ' });
   assert.deepEqual(row, {
     center_id: 'songdo',
     kind: 'test',
@@ -119,16 +129,39 @@ test('예약 행: 종류에 맞지 않는 칸은 null, 연락처는 숫자만, s
     school: '송도중',
     grade: '중1',
     parent_phone: '01012345678',
-    message: null,
+    message: '관심 분야: 기타',
     privacy_agreed: true,
   });
   assert.ok(!('status' in row));
   const consult = toInquiryRow({ ...base, kind: 'consult', method: 'phone' });
   assert.equal(consult.method, 'phone');
+  assert.equal(consult.subject, null, '상담은 과목을 보내지 않음');
   const event = toInquiryRow({ ...base, kind: 'event', event_id: 'e1' });
   assert.equal(event.event_id, 'e1');
   assert.equal(event.preferred_date, null);
   assert.equal(event.preferred_time, null);
+  assert.equal(toInquiryRow({ ...base, kind: 'event', event_id: 'e1', interests: ['수학 교과'] }).message, null, '설명회 참석은 관심 분야를 보내지 않음');
+  assert.equal(toInquiryRow({ ...base, interests: [] }).message, null, '고른 것이 없으면 null');
+  assert.equal(toInquiryRow({ ...base, interests: ['과학 사고력', '수학 교과'] }).message, '관심 분야: 수학 교과, 과학 사고력');
+});
+
+test('관심 분야: 한 줄 꼴 만들기 · 다시 읽기(원장님 결정 2026-12-14)', () => {
+  assert.equal(formatInterest([], ''), null);
+  assert.equal(formatInterest(['수학 교과', '과학 사고력', '기타'], '  코딩   대회 '), '관심 분야: 수학 교과, 과학 사고력 / 기타: 코딩 대회');
+  assert.equal(formatInterest(['기타'], '코딩'), '기타: 코딩');
+  assert.equal(formatInterest(['기타'], ''), '관심 분야: 기타');
+  assert.equal(formatInterest(['수학 교과'], '기타를 풀었으면 보내지 않음'), '관심 분야: 수학 교과');
+  assert.equal(formatInterest(['<b>', '수학 교과'], ''), '관심 분야: 수학 교과', '모르는 값은 버림');
+  const all = formatInterest([...INTEREST_OPTIONS, '기타'], 'x'.repeat(100)) ?? '';
+  assert.ok(all.length <= MESSAGE_MAX, `가장 긴 꼴 ${all.length}자`);
+  for (const [picks, other] of [[['수학 교과', '과학 사고력', '기타'], '코딩 대회'], [['기타'], '코딩'], [['기타'], ''], [[...INTEREST_OPTIONS], '']] as [string[], string][]) {
+    const back = parseInterest(formatInterest(picks, other));
+    assert.deepEqual(back, { picks, other }, picks.join());
+  }
+  // 예전 "궁금한 점" 글 · 꼴이 다른 값은 null(부르는 쪽이 글 그대로 보임)
+  for (const old of [null, '', '수학 진도가 궁금합니다', '관심 분야: 코딩', '관심 분야: 수학 교과 / 메모: x', '기타: ']) {
+    assert.equal(parseInterest(old), null, String(old));
+  }
 });
 
 test('스팸 1단계: 허니팟 · 3초 · 1분', () => {
