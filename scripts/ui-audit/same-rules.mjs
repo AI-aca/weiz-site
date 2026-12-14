@@ -209,7 +209,7 @@ export function checkSame(v) {
   }
   for (const [where, s] of Object.entries(v.single ?? {})) {
     checks += 1;
-    if (Math.abs(s.card - s.list) > 2) fails.push(`카드 1장: ${where} 360 카드 폭 ${s.card} ≠ 줄 폭 ${s.list}(1장이면 폭을 채움 — posts/card-row.css)`);
+    if (Math.abs(s.card - s.list) > 2) fails.push(`카드 1장: ${where} 360 카드 폭 ${s.card} ≠ 줄 폭 ${s.list}(1장이면 폭을 채움 — posts/card-row.css)${s.loaded && s.loaded !== 'ok' ? `, 다시 조회 ${s.loaded}` : ''}`);
   }
   const looks = Object.entries(v.emptyLook ?? {});
   if (looks.length) {

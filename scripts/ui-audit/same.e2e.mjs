@@ -86,11 +86,14 @@ try {
   ]) {
     const { page, context } = await openPage(browser, base + url, { width: 360, data });
     await settle(page);
+    // 구역 다시 조회(whenNear)가 끝났는지는 구역의 data-loaded 로 본다 — settle 의 networkidle 창보다 늦게 끝난 회차가 있었음(10회 중 8회째, 빌드 때 4장이 남음)
+    const loaded = await page.waitForFunction((s) => document.querySelector(s)?.dataset.loaded, sel, { timeout: 15000 }).then((h) => h.jsonValue(), () => '시간 넘김');
     v.single[key] = await page.evaluate((s) => {
       const list = document.querySelector(`${s} [data-list]`);
       const cards = [...(list?.children ?? [])].filter((c) => c.getClientRects().length);
       return { count: cards.length, card: cards.length === 1 ? Math.round(cards[0].getBoundingClientRect().width) : -1, list: Math.round(list?.clientWidth - parseFloat(getComputedStyle(list).paddingLeft) - parseFloat(getComputedStyle(list).paddingRight)) };
     }, sel);
+    v.single[key].loaded = loaded;
     await context.close();
   }
   // 글 0건: 목록 글자("준비 중입니다") · 빈 상자 모양(목록 · 센터 구역 · 설명회 — 어디서나 같은 꼴, 가운데)
