@@ -20,8 +20,9 @@ const { elementary, middle } = programs.care;
       <p class="kicker">학습 관리</p>
       <h2 id="care-title" class="h-section">배운 것을 확인하고<br />다음 단계를 정합니다</h2>
     </div>
-    <div class="care__grid">
-      <details class="fold care__block" open data-fold data-motion="fade-up">
+    {/* 두 칸(초등 · 중등)이 차례로 올라온다 — 센터 학습 관리(ccare__grid)와 같은 움직임(총괄 15) */}
+    <div class="care__grid" data-motion="stagger-list">
+      <details class="fold care__block" open data-fold>
         <summary>
           <span class="fold__head">
             <span class="care__label">{elementary.label}</span>
@@ -41,7 +42,7 @@ const { elementary, middle } = programs.care;
           }
         </ul>
       </details>
-      <details class="fold care__block" open data-fold data-motion="fade-up">
+      <details class="fold care__block" open data-fold>
         <summary>
           <span class="fold__head">
             <span class="care__label">{middle.label}</span>
