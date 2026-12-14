@@ -191,6 +191,8 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     const drawing = import('../../lib/post-template');
     drawing.catch(() => undefined); // 일찍 끝나는 길(없는 글 등)에서 받기 실패가 처리되지 않은 오류로 남지 않게
     const preview = previewPost();
+    // 관리자 미리보기 안에서는 방문자 하단 고정 바(전화 · 예약하기)를 감춘다: 360px 확인 화면에서 관리자 하단 단추 줄과 겹쳐 본문 볼 자리가 좁았다(W-HUB 검수 권고 #4)
+    if (preview) document.querySelector<HTMLElement>('[data-bottom-bar]')?.style.setProperty('display', 'none');
     let post: Post | null = preview?.post ?? null;
     if (!preview) {
       const no = parsePostNo(new URLSearchParams(location.search).get('no'));

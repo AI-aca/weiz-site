@@ -11,11 +11,11 @@
  * 신청 수는 count head 조회만 한다(신청자 정보는 읽지 않는다). 취소(canceled)는 세지 않는다.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { errorText } from './dom';
-import { CONFLICT_TEXT, type ReviewStatus } from './review';
+import { errorText } from './dom.ts';
+import { CONFLICT_TEXT, type ReviewStatus } from './review.ts';
 import type { SaveError } from './save';
 import type { EventValues } from './post-event-input';
-import { EVENT_PUBLIC_COLUMNS } from '../post-event';
+import { EVENT_PUBLIC_COLUMNS } from '../post-event.ts';
 
 type AnyRow = Record<string, unknown>;
 
