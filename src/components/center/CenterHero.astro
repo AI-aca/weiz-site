@@ -16,6 +16,7 @@ import HeroCarousel from '../common/HeroCarousel.astro';
 import HeroSlide from '../common/HeroSlide.astro';
 import type { Center } from '../../lib/centers';
 import { BRAND } from '../../lib/site';
+import { centerResultsLabel } from '../../lib/scope-label';
 import { centerImage } from '../../lib/images';
 import type { BoardCell } from '../../lib/results';
 import { EVENTS_LIST_HREF, EVENTS_LIST_LABEL, EVENT_KIND_LABEL, RESERVE_LABEL, canApply, eventReserveHref, eventWhen, type PostEvent } from '../../lib/post-event';
@@ -61,7 +62,7 @@ const count = 2 + (results.length > 0 ? 1 : 0) + (event ? 1 : 0);
     </div>
     {
       results.length > 0 && (
-        <HeroSlide kind="results" label={`${center.name} · 역대 누적`} title={['합격 실적']} image="program-science" stats={results}>
+        <HeroSlide kind="results" label={centerResultsLabel(center.name)} title={['합격 실적']} image="program-science" stats={results}>
           <Fragment slot="actions">
             <Button href={resultsHref(center.id)} size="lg">
               실적 전체 보기 <span aria-hidden="true">→</span>
