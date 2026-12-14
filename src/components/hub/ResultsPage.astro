@@ -13,7 +13,7 @@
  */
 import type { Center } from '../../lib/centers';
 import { SCOPE_ALL } from '../../lib/results';
-import { hubCentersLabel } from '../../lib/scope-label';
+import { centerResultsLabel, hubCentersLabel, resultsIntro, resultsScopeLabel } from '../../lib/scope-label';
 import type { BuiltResults } from './results-build';
 import { renderResults } from './results-view';
 import '../common/results-board.css';
@@ -29,7 +29,11 @@ const allName = hubCentersLabel(centers.length);
 const names: Record<string, string> = { [SCOPE_ALL]: allName, ...Object.fromEntries(centers.map((c) => [c.id, c.name])) };
 const html = renderResults({ entries: built.entries, scope: SCOPE_ALL, scopeName: allName, settings: built.settings[SCOPE_ALL], period: 'all' });
 // 페이지 안 자료: 공개 14칸 · 설정만. </script> 가 글자에 들어 있어도 끊기지 않게 < 를 바꾼다.
-const data = JSON.stringify({ entries: built.entries, settings: built.settings, names }).replace(/</g, '\\u003c');
+// 쪽 머리(작은 윗글 · 소개 한 줄)를 범위마다 미리 만들어 둔다 — 센터를 고르면 그 센터 글자로 바꾼다(총괄 12). 브라우저에서 scope-label 을 부르지 않게(센터 목록 모듈이 따라옴)
+const heads = Object.fromEntries(
+  Object.entries(names).map(([id, name]) => [id, { kicker: id === SCOPE_ALL ? resultsScopeLabel(centers.length) : centerResultsLabel(name), intro: resultsIntro(name) }]),
+);
+const data = JSON.stringify({ entries: built.entries, settings: built.settings, names, heads }).replace(/</g, '\\u003c');
 ---
 
 <nav class="container scope" aria-label="실적 범위">
@@ -67,11 +71,13 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
   import { whenNear } from './hub-data';
   import { revealChip } from '../../lib/chip-row';
   import { entriesKey, renderResults, validPeriod } from './results-view';
+  import { countUp } from '../../lib/motion';
 
   interface PageData {
     entries: ResultEntry[] | null;
     settings: Record<string, ResultSettings>;
     names: Record<string, string>;
+    heads: Record<string, { kicker: string; intro: string }>;
   }
 
   const root = document.querySelector<HTMLElement>('[data-results-page]');
@@ -97,10 +103,22 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     const current = document.querySelector<HTMLElement>('[data-scope-link][aria-current="page"]');
     if (current) revealChip(current.closest('ul')!, current);
     title.textContent = `${scopeName} 합격 실적`;
+    // 쪽 머리 작은 윗글 · 소개 한 줄도 고른 범위로(빌드 때는 전체 — 센터 주소면 data-res-wait 동안 감춰 둠)
+    const head = data.heads[scope];
+    const kicker = document.querySelector<HTMLElement>('main .page-head .kicker');
+    const intro = document.querySelector<HTMLElement>('[data-res-intro]');
+    if (head && kicker) kicker.textContent = head.kicker;
+    if (head && intro) intro.textContent = head.intro;
 
     const render = () => {
       period = validPeriod(period, settings);
       body.innerHTML = renderResults({ entries, scope, scopeName, settings, period });
+      countTotals();
+    };
+    // 큰 합계 숫자는 통합 메인 · 센터 숫자판처럼 0 → 끝값으로 센다(움직임 줄이기면 그대로, 총괄 13)
+    const countTotals = () => {
+      const totals = body.querySelector('[data-res-totals]');
+      if (totals) countUp(totals);
     };
 
     body.addEventListener('click', (ev) => {
@@ -113,6 +131,7 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     });
 
     if (scope !== SCOPE_ALL) render();
+    else countTotals();
     document.documentElement.removeAttribute('data-res-wait');
     // 첫 화면이 끝나면 학생 줄도 웹 글꼴로(그 전에는 기기 글꼴 — 첫 화면 글꼴 조각을 줄인다, 아래 style data-res-lite)
     void afterFirstScreen().then(() => body.removeAttribute('data-res-lite'));
@@ -171,6 +190,11 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     background: var(--c-navy-cell);
     color: var(--c-on-dark);
     font-weight: 700;
+  }
+
+  :global(html[data-res-wait] .page-head .kicker),
+  :global(html[data-res-wait] [data-res-intro]) {
+    visibility: hidden;
   }
 
   :global(html[data-res-wait]) .res-body {

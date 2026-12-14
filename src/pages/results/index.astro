@@ -8,9 +8,9 @@ import HubLayout from '../../layouts/HubLayout.astro';
 import PageHead from '../../components/common/PageHead.astro';
 import ResultsPage from '../../components/hub/ResultsPage.astro';
 import { getBuiltResults } from '../../components/hub/results-build';
-import { centerCountWord, getCenters } from '../../lib/centers';
+import { getCenters } from '../../lib/centers';
 import { SCOPE_ALL } from '../../lib/results';
-import { resultsScopeLabel } from '../../lib/scope-label';
+import { hubCentersLabel, resultsIntro, resultsScopeLabel } from '../../lib/scope-label';
 import { BRAND } from '../../lib/site';
 
 const centers = await getCenters();
@@ -19,7 +19,7 @@ const built = await getBuiltResults([SCOPE_ALL, ...centers.map((c) => c.id)]);
 
 <HubLayout title={`합격 실적 | ${BRAND}`} description="[합격 실적 페이지 설명 문구 — 확정 필요]">
   <PageHead title="합격 실적" kicker={resultsScopeLabel(centers.length)}>
-    <p>{centerCountWord(centers.length)} 센터 재원생의 합격 실적입니다. 센터를 고르면 센터별 실적을 볼 수 있습니다.</p>
+    <p data-res-intro>{resultsIntro(hubCentersLabel(centers.length))}</p>
   </PageHead>
   <ResultsPage centers={centers} built={built} />
 </HubLayout>

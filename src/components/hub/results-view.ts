@@ -112,12 +112,13 @@ export function renderResults(v: ResultsView): string {
   const groups = groupEntries(v.entries, { scope: v.scope, period, settings: v.settings });
   // 기간 버튼은 설정이 켜졌을 때만(역대 누적 하나뿐이면 그리지 않는다)
   const current = options.find((o) => o.key === period) ?? options[0];
+  // 기간 버튼이 없으면 범위 줄을 따로 두지 않는다 — 쪽 머리 작은 윗글("다섯 개 센터 · 역대 누적")과 같은 글자가 두 번 나왔다(총괄 12)
   const bar =
     options.length > 1
       ? `<div class="res-top__bar"><p class="res-top__k">${esc(v.scopeName)}</p><div class="res-seg" role="group" aria-label="기간">${options
           .map((o) => `<button type="button" aria-pressed="${o.key === period}" data-period="${o.key}">${esc(o.label)}</button>`)
           .join('')}</div></div>`
-      : `<p class="res-top__k">${esc(`${v.scopeName} · ${current.long}`)}</p>`;
+      : '';
   if (!groups.length) return `<div class="res-top">${bar}</div>${preparing}`;
 
   // 큰 합계는 통합 메인 · 센터 숫자판과 같은 부품(common/results-board: 숫자 위 · 이름 아래, 같은 글자 크기 · 칸 수 규칙 — 채점 #138 남은 것 3)
