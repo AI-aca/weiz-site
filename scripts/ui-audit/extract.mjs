@@ -134,6 +134,21 @@ export function sectionsInPage() {
         const key = Math.round(r.top / 4);
         rows.set(key, [...(rows.get(key) ?? []), Math.round(r.height)]);
       }
+      // 줄(행) 배치 — 위치는 움직임(translate)에 흔들리지 않게 offsetTop 으로 줄을 나눈다
+      const lineMap = new Map();
+      for (const c of cards) {
+        const el = c.classList.contains('pcard__link') ? c.parentElement : c;
+        const key = Math.round(el.offsetTop / 8);
+        lineMap.set(key, [...(lineMap.get(key) ?? []), el]);
+      }
+      const lines = [...lineMap.entries()].sort((a, b) => a[0] - b[0]).map((e) => e[1]);
+      const ls0 = getComputedStyle(list);
+      const lr0 = list.getBoundingClientRect();
+      const innerL = lr0.left + px(ls0.paddingLeft);
+      const innerW = list.clientWidth - px(ls0.paddingLeft) - px(ls0.paddingRight);
+      const lastLine = lines[lines.length - 1];
+      const lastL = Math.min(...lastLine.map((e) => e.getBoundingClientRect().left));
+      const lastR = Math.max(...lastLine.map((e) => e.getBoundingClientRect().right));
       const lr = list.getBoundingClientRect();
       const first = cards[0].getBoundingClientRect();
       const last = cards[cards.length - 1].getBoundingClientRect();
@@ -155,6 +170,10 @@ export function sectionsInPage() {
         rowHeights: [...rows.values()],
         rowUneven: [...rows.values()].some((hs) => Math.max(...hs) - Math.min(...hs) > 2),
         widths: cards.map((c) => Math.round(c.getBoundingClientRect().width)),
+        lineCounts: lines.map((l) => l.length),
+        lineHeights: lines.map((l) => l.map((e) => e.offsetHeight)),
+        cardRatio: Math.round((cards[0].getBoundingClientRect().width / innerW) * 100) / 100,
+        lastLineOffset: Math.round((lastL + lastR) / 2 - (innerL + innerW / 2)),
         layout: ls.overflowX === 'auto' || ls.overflowX === 'scroll' ? (list.scrollWidth > list.clientWidth + 2 ? 'scroll' : 'scroll-fits') : 'wrap',
         leftGap: Math.round(first.left - Math.max(lr.left, 0)),
         rightGap: Math.round(Math.min(lr.right, window.innerWidth) - last.right),
