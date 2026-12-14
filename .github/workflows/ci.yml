@@ -71,14 +71,20 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
+      # 갈래마다 apt 를 부르므로 저장소 한 곳이 잠깐 막혀도(예: packages.microsoft.com 403, 실행 49326015230) 갈래가 떨어지지 않게 3번까지 다시 한다.
       - &playwright-install
-        name: Playwright 브라우저 설치(캐시 있으면 시스템 의존성만)
+        name: Playwright 브라우저 설치(캐시 있으면 시스템 의존성만, 실패하면 3번까지)
         run: |
-          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
-            npx playwright install-deps chromium
-          else
-            npx playwright install --with-deps chromium
-          fi
+          for try in 1 2 3; do
+            if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+              npx playwright install-deps chromium && exit 0
+            else
+              npx playwright install --with-deps chromium && exit 0
+            fi
+            echo "::warning::Playwright 설치 실패($try/3) — 20초 뒤 다시"
+            sleep 20
+          done
+          exit 1
       # 비밀값 없이 빌드한다(centers 는 폴백 JSON). PR 에서 실제 DB 를 읽지 않는다.
       - name: 빌드
         id: build
