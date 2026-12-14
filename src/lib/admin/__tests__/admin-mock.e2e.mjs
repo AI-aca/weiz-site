@@ -1261,8 +1261,8 @@ async function main() {
         const t = { posts: [], events: [], results: [] };
         const ok = [['가O진', '가짜중학교', '중1', '100'], ['나OO윤', '가짜제일중', '중1', '95.5'], ['다O', '가짜중학교', '중1', '90']];
         t.posts.push(
-          reviewRow(41, 'pending', { type: 'story', category: '내신 우수자', author_id: null, requested_by: null, requested_at: '2026-12-09T01:00:00Z', title: '가짜 시험 우수자 명단', summary: '가짜 시험 요약입니다.', body: rosterBody(ok) }),
-          reviewRow(42, 'pending', { type: 'story', category: '내신 우수자', author_id: null, requested_by: null, requested_at: '2026-12-09T02:00:00Z', title: '가짜 시험 우수자 명단(고친 이름)', summary: '가짜 시험 요약입니다.', body: rosterBody([...ok, ['가나다', '가짜중학교', '중1', '91']]) }),
+          reviewRow(41, 'pending', { type: 'story', category: '내신 우수자', consent_confirmed: true, author_id: null, requested_by: null, requested_at: '2026-12-09T01:00:00Z', title: '가짜 시험 우수자 명단', summary: '가짜 시험 요약입니다.', body: rosterBody(ok) }),
+          reviewRow(42, 'pending', { type: 'story', category: '내신 우수자', consent_confirmed: true, author_id: null, requested_by: null, requested_at: '2026-12-09T02:00:00Z', title: '가짜 시험 우수자 명단(고친 이름)', summary: '가짜 시험 요약입니다.', body: rosterBody([...ok, ['가나다', '가짜중학교', '중1', '91']]) }),
         );
         const log = await mock(page, ref, { admin: OWNER, tables: t, counts: queueCounts(t), filterState: true });
         const patches = () => log.filter((l) => l.method === 'PATCH');
