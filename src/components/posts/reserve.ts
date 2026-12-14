@@ -3,7 +3,7 @@
  *
  * - 양식 마크업은 예약 화면(/reserve/, forms BookingForm)의 것을 그대로 받아 쓴다(칸 · 이름표 · 오류 자리 · 동의문 · 접수 안내가 같다).
  *   칸을 새로 만들지 않고, 이 예약 종류에 필요 없는 칸만 숨긴다:
- *   · 예약 종류(이미 정해짐)는 숨김. 상담 방식은 상담일 때만, 희망 날짜 · 시간은 설명회 참석이 아닐 때만. 궁금한 점은 세 예약 화면처럼 설명회 참석이 아닐 때만 보인다.
+ *   · 예약 종류(이미 정해짐)는 숨김. 상담 방식은 상담일 때만, 희망 날짜 · 시간은 설명회 참석이 아닐 때만. 관심 분야는 세 예약 화면처럼 설명회 참석이 아닐 때만, 과목은 상담이 아닐 때만 보인다.
  *   · 칸 이름 · 순서 · 2열 짝은 세 예약 화면(통합 메인 · 센터 메인 · /reserve/)과 같다. 센터 칸을 숨기면 그 짝(센터 | 과목)의 과목만 한 줄 전체로 둔다.
  *   · 설명회 참석: 그 설명회를 미리 채우고(고르기 칸 숨김) 위에 일정 한 줄을 보인다. 지금 신청할 수 없으면 양식 대신 안내.
  *   · 센터: 센터 일정이면 그 센터, 주소의 center, 센터 화면에서 열었으면 그 센터로 채우고 칸을 숨긴다. 통합 일정을 통합 화면에서 열면 고른다.
@@ -15,6 +15,7 @@
 import {
   eventLabel,
   eventRejectText,
+  INTEREST_OTHER,
   isSunday,
   localDateString,
   readLastSubmit,
@@ -204,7 +205,8 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
   hideField(form, 'kind');
   for (const el of form.querySelectorAll<HTMLElement>('[data-when]')) {
     const when = el.dataset.when;
-    el.hidden = when === 'schedule' || when === 'notevent' ? kind === 'event' : when !== kind || when === 'event';
+    el.hidden =
+      when === 'schedule' || when === 'notevent' ? kind === 'event' : when === 'notconsult' ? kind === 'consult' : when !== kind || when === 'event';
     // 설명회 고르기 칸은 미리 채워 숨긴다(고칠 수 없는 칸 — 오류는 양식 위 안내로)
     if (when === 'event') el.dataset.pmrHidden = '';
   }
@@ -220,8 +222,10 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
   if (centerControl && fixedCenter) {
     centerControl.value = fixedCenter;
     hideField(form, 'center_id');
-    // 센터 | 과목 짝에서 센터가 빠지면 과목이 다음 짝(학생 이름 | 학교 · 학년)을 밀지 않게 한 줄 전체로
-    control(form, 'subject')?.closest('.bf-field')?.classList.add('bf-full');
+    // 센터 | 짝(과목, 상담이면 상담 방식)에서 센터가 빠지면 그 짝이 다음 짝(학생 이름 | 학교 · 학년)을 밀지 않게 한 줄 전체로
+    let next = control(form, 'center_id')?.closest('.bf-field')?.nextElementSibling;
+    while (next && (next.hasAttribute('hidden') || !next.classList.contains('bf-field'))) next = next.nextElementSibling;
+    next?.classList.add('bf-full');
     const name = centers.find((c) => c.id === fixedCenter)?.name ?? '';
     const strong = make('strong', {}, name);
     lead.replaceChildren(strong, `${euroRo(name)} 예약됩니다. 회원가입 없이 예약하고, 센터에서 확정 연락을 드립니다.`);
@@ -242,6 +246,16 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
   };
   centerControl?.addEventListener('change', applyCenter);
   applyCenter();
+
+  // 관심 분야: 기타를 고르면 한 줄 글 칸(예약 화면 forms/internal/booking-client 와 같은 동작 — 영역 규칙상 가져오지 않고 같게 둔다)
+  const otherBox = form.querySelector<HTMLElement>('[data-interest-other]');
+  const otherToggle = form.querySelector<HTMLInputElement>(`input[name="interest"][value="${INTEREST_OTHER}"]`);
+  if (otherBox && otherToggle) {
+    otherToggle.addEventListener('change', () => {
+      otherBox.hidden = !otherToggle.checked;
+      if (otherToggle.checked) otherBox.querySelector<HTMLInputElement>('input')?.focus();
+    });
+  }
 
   // 날짜: 오늘 이후 · 일요일 안내
   const dateInput = control(form, 'preferred_date');
@@ -299,7 +313,8 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
       school: value(form, 'school'),
       grade: value(form, 'grade'),
       parent_phone: value(form, 'parent_phone'),
-      message: value(form, 'message'),
+      interests: [...form.querySelectorAll<HTMLInputElement>('input[name="interest"]:checked')].map((c) => c.value),
+      interest_other: value(form, 'interest_other'),
       privacy_agreed: Boolean(form.querySelector<HTMLInputElement>('[name="privacy_agreed"]')?.checked),
     };
     const errors = validateInquiry(input, localDateString(new Date()), centerIds);

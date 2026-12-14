@@ -107,7 +107,7 @@ const reserveReady = (page) => page.waitForFunction(() => document.querySelector
 const card = (page, title) => page.locator('[data-list] > li.pcard', { has: page.locator('[data-slot="title"]', { hasText: title }) });
 /** 보이는 칸 이름표(창 안 예약 양식) */
 const visibleLabels = (page) =>
-  page.locator('dialog.pmodal .bf-form label.bf-label').evaluateAll((ls) => ls.filter((l) => l.getClientRects().length > 0).map((l) => l.textContent.replace(/\s+/g, ' ').trim()));
+  page.locator('dialog.pmodal .bf-form .bf-label').evaluateAll((ls) => ls.filter((l) => l.getClientRects().length > 0).map((l) => l.textContent.replace(/\s+/g, ' ').trim()));
 
 async function fillPerson(page) {
   const d = page.locator('dialog.pmodal');
@@ -266,7 +266,7 @@ test('바로 보기 창 안 [참석 예약] · [진단 테스트 예약] → 같
   await page.locator('dialog.pmodal .post__cta a').click();
   await reserveReady(page);
   assert.equal(await page.locator('dialog.pmodal #pmodal-title').textContent(), '진단 테스트 예약');
-  assert.deepEqual(await visibleLabels(page), ['과목', '학생 이름', '학교', '학년', '학부모 연락처', '희망 날짜', '희망 시간', '궁금한 점 (선택, 500자 이내)']);
+  assert.deepEqual(await visibleLabels(page), ['과목', '학생 이름', '학교', '학년', '학부모 연락처', '희망 날짜', '희망 시간', '관심 분야 (선택)']);
   assert.equal(await page.locator('dialog.pmodal .pmr__event').count(), 0);
   await axe(page, '창 안 진단 테스트 예약 390');
   await shot(page, 'reserve-test-390.png');
@@ -547,7 +547,7 @@ const rowsOf = (page, scope) =>
     for (const f of form.querySelectorAll(':scope > .bf-field')) {
       if (f.getClientRects().length === 0) continue;
       const top = Math.round(f.getBoundingClientRect().top);
-      const names = [...f.querySelectorAll('label.bf-label')].map((l) => (l.firstChild?.textContent ?? '').trim());
+      const names = [...f.querySelectorAll('.bf-label')].map((l) => (l.firstChild?.textContent ?? '').trim());
       rows.set(top, [...(rows.get(top) ?? []), ...names]);
     }
     return [...rows.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
@@ -615,18 +615,20 @@ test('창 안 예약 3종: 세 예약 화면과 같은 칸 · 순서 · 2열 짝
           `${p.name}: ${name} 오류 글자`,
         );
       }
-      // 궁금한 점: 진단 테스트 · 상담은 보이고 저장, 설명회 참석은 칸 · 동의문 수집 항목 모두 숨김(원장님 결정 2026-12-14)
+      // 관심 분야: 진단 테스트 · 상담은 보이고 저장, 설명회 참석은 칸 · 동의문 수집 항목 모두 숨김(원장님 결정 2026-12-14)
       await fillPerson(page);
       const msgItem = page.locator('dialog.pmodal .bf-terms [data-when="notevent"]');
       if (p.kind === 'event') {
-        assert.equal(await page.locator('dialog.pmodal [name="message"]').isHidden(), true);
+        assert.equal(await page.locator('dialog.pmodal .bf-interest').isHidden(), true);
         assert.equal(await msgItem.evaluate((el) => el.hidden), true);
         // 동의문 수집 항목도 받는 칸과 같게: 희망 날짜·시간 빠짐
         assert.equal(await page.locator('dialog.pmodal .bf-terms [data-when="schedule"]').evaluate((el) => el.hidden), true);
       } else {
         assert.equal(await msgItem.evaluate((el) => el.hidden), false);
         assert.equal(await page.locator('dialog.pmodal .bf-terms [data-when="schedule"]').evaluate((el) => el.hidden), false);
-        await page.locator('dialog.pmodal [name="message"]').fill('[가짜] 궁금한 점');
+        await page.locator('dialog.pmodal .bf-chip', { hasText: '고입 준비' }).click();
+        await page.locator('dialog.pmodal .bf-chip', { hasText: '기타' }).click();
+        await page.locator('dialog.pmodal [name="interest_other"]').fill('[가짜] 기타 분야');
       }
       if (p.kind === 'test') {
         const day = await page.evaluate(() => {
@@ -640,7 +642,7 @@ test('창 안 예약 3종: 세 예약 화면과 같은 칸 · 순서 · 2열 짝
       assert.equal(posts.length, 1);
       assert.equal(posts[0].body.center_id, 'songdo');
       assert.equal(posts[0].body.kind, p.kind);
-      assert.equal(posts[0].body.message, p.kind === 'event' ? null : '[가짜] 궁금한 점');
+      assert.equal(posts[0].body.message, p.kind === 'event' ? null : '관심 분야: 고입 준비 / 기타: [가짜] 기타 분야');
       // 접수 안내 글자(단추 줄 [닫기] ↔ [홈으로] 은 뺌)
       for (const sel of ['.bf-result__title', '.bf-result__body']) {
         assert.equal(await textOf(page, `dialog.pmodal ${sel}`), await textOf(ref.page, `#reserve ${sel}`), `${p.name}: ${sel}`);
