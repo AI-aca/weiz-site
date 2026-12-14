@@ -1,6 +1,8 @@
 /**
  * 사이트 공통 상수.
- * BRAND 는 본사 CI 수령 전 임시 이름이다(HANDOFF 3절). CI를 받으면 이 값과 tokens.css 만 바꾼다.
+ * BRAND 는 사이트 이름 글자다. 로고 그림은 원장님이 준 로고 파일의 빨간색을 홈페이지 남색으로 바꿔 쓰고
+ * (원장님 지시 2026-12-15, src/components/common/Logo.astro · scripts/logo.mjs), 이름 글자 WEIZMANN 은 그대로 둔다
+ * (로고 안 세로 글자는 머리 · 바닥의 작은 크기에서 읽히지 않는다). HANDOFF 3절.
  */
 export const BRAND = 'WEIZMANN';
 
