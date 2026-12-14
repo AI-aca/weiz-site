@@ -14,6 +14,7 @@ import { getCenters } from '../../lib/centers';
 import { getBuiltPosts } from '../../lib/posts-build';
 import { postPath } from '../../lib/posts';
 import { BRAND } from '../../lib/site';
+import { plainWhen } from '../../lib/post-event';
 
 export const getStaticPaths = (async () => {
   const events = await getBuiltEvents();
@@ -29,7 +30,7 @@ const centers = await getCenters();
 const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
 // 설명회·간담회 안내 글(같은 일정과 짝인 공개 글)이 빌드에 있으면 상세에서 링크한다
 const notice = (await getBuiltPosts()).find((p) => p.template === 'event_notice' && p.event_id === event.id);
-const description = `${eventOwnerLabel(event.center_id, names)} 설명회 · ${formatEventDate(event.event_at, true)}`;
+const description = `${eventOwnerLabel(event.center_id, names)} 설명회 · ${plainWhen(formatEventDate(event.event_at, event.ends_at))}`;
 ---
 
 {/* 같은 설명회의 안내 글이 있으면 그 글 주소가 canonical(점검 M9) — 두 주소가 서로 자기 주소를 내세우지 않게. sitemap 도 같은 기준(sitemap.mjs) */}

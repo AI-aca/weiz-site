@@ -99,13 +99,13 @@ export const CENTER_AREA: Readonly<Record<string, string>> = {
 };
 
 /**
- * 예: "12월 7일(토) 오후 2:00" · 끝 시각을 주면 "12월 7일(토) 오후 2:00–3:30". withYear 면 연도까지. 서울 시간 기준.
- * 방문자 화면의 일정 표기 하나(src/lib/post-event.ts eventWhenText, 점검 M5)를 그대로 쓴다.
+ * 예: "12월 7일(토) 14:00" · 끝 시각을 주면 "12월 7일(토) 14:00–15:30" · 올해가 아니면 "2027년 …". 서울 시간 기준.
+ * 사이트 날짜 표기 하나(src/lib/post-event.ts eventWhenText → tone.ts formatKoDate)를 그대로 쓴다.
  */
-export function formatEventDate(iso: string, withYear = false, endIso: string | null = null): string {
+export function formatEventDate(iso: string, endIso: string | null = null): string {
   if (Number.isNaN(Date.parse(iso))) return '[날짜 시간]';
   const end = endIso && !Number.isNaN(Date.parse(endIso)) ? endIso : null;
-  return eventWhenText({ event_at: iso, ends_at: end }, withYear);
+  return eventWhenText({ event_at: iso, ends_at: end });
 }
 
 /**

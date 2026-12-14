@@ -1307,9 +1307,9 @@ test('설명회·간담회 안내 글: 신청 중 · 신청 마감 · 끝난 행
       if (no === 231) {
         assert.equal(m.state, 'open');
         assert.equal(m.kind, '간담회');
-        assert.match(m.stateText, /^신청 받는 중 · 5월 13일\([월화수목금토일]\) 마감$/);
+        assert.match(m.stateText, /^신청 받는 중 · 2099년\s5월\s13일\([월화수목금토일]\) 마감$/);
         assert.deepEqual(m.facts.map((f) => f.split('=')[0]), ['일시', '장소', '대상']);
-        assert.match(m.facts[0], /^일시=2099년 5월 15일\([월화수목금토일]\) 오전 10:30–오후 12:00$/);
+        assert.match(m.facts[0], /^일시=2099년\s5월\s15일\([월화수목금토일]\) 10:30\u2060–\u206012:00$/);
         assert.equal(m.btnHref, `/reserve/?type=event&event=${EV_OPEN}&center=songdo`);
         assert.ok(m.btnHeight >= 44, '터치 44px');
         assert.equal(m.endHref, `/reserve/?type=event&event=${EV_OPEN}&center=songdo`);
@@ -1339,7 +1339,7 @@ test('설명회·간담회 안내 글: 신청 중 · 신청 마감 · 끝난 행
         assert.equal(m.state, 'open');
         assert.equal(m.stateText, '신청 받는 중', '신청 마감 칸이 없으면 날짜 없이');
         assert.equal(m.btnHref, `/reserve/?type=event&event=${EV_HUB}`, '통합 일정은 센터를 넘기지 않는다');
-        assert.match(m.facts[0], /^일시=2099년 7월 10일\([월화수목금토일]\) 오후 2:00–4:00$/);
+        assert.match(m.facts[0], /^일시=2099년\s7월\s10일\([월화수목금토일]\) 14:00\u2060–\u206016:00$/);
       }
       await axe(page, `안내 글 ${no} ${width}`);
       await page.screenshot({ path: path.join(SHOTS, `event-${EV_SHOTS[no]}-${width}.png`), fullPage: true });
@@ -1407,7 +1407,7 @@ test('설명회·간담회 안내 글: 기기 시간대를 바꿔도 같은 글�
     const list = texts.filter((t) => t[0] === route);
     assert.ok(list.every((t) => t[2] === list[0][2]), `${route}: 시간대마다 글자가 다름 ${JSON.stringify(list)}`);
   }
-  assert.match(texts[0][2], /2099년 5월 15일\([월화수목금토일]\) 오전 10:30–오후 12:00/);
+  assert.match(texts[0][2], /2099년\s5월\s15일\([월화수목금토일]\) 10:30\u2060–\u206012:00/);
 });
 
 test('설명회·간담회 안내 글: 정적 글도 브라우저에서 다시 판정 — 빌드 뒤 [마감] · 행사가 지남 · 마감 풀기', async () => {
@@ -1577,8 +1577,8 @@ test('설명회 상세(/events/{id}/): 정원 없음 · 안내 글 링크 · 브
   const a = await open(`/events/${EV_OPEN}/`, 360);
   await a.page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: 10_000 });
   assert.equal(await a.page.locator('[data-f="owner"]').textContent(), '송도센터 · 간담회');
-  assert.match(await a.page.locator('[data-f="state"]').textContent(), /^신청 받는 중 · 5월 13일\([월화수목금토일]\) 마감$/);
-  assert.match(await a.page.locator('[data-f="date"]').textContent(), /^2099년 5월 15일\([월화수목금토일]\) 오전 10:30–오후 12:00$/);
+  assert.match(await a.page.locator('[data-f="state"]').textContent(), /^신청 받는 중 · 2099년\s5월\s13일\([월화수목금토일]\) 마감$/);
+  assert.match(await a.page.locator('[data-f="date"]').textContent(), /^2099년\s5월\s15일\([월화수목금토일]\) 10:30\u2060–\u206012:00$/);
   assert.equal(await a.page.locator('[data-f="target"]').textContent(), '[가짜] 중1~중2 학부모');
   assert.equal(await a.page.locator('[data-notice-link]').getAttribute('href'), '/songdo/notices/231/');
   // 안내 글이 있는 설명회는 그 글 주소가 canonical(점검 M9). canonical 은 사이트 주소(PUBLIC_SITE_URL)가 있는 빌드에만 나온다

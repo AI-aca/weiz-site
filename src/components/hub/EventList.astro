@@ -80,7 +80,7 @@ const now = Date.now();
               <li class="events__card">
                 <a class="events__item" href={eventHref(e.id, builtSet)}>
                   <span class="events__kind">{EVENT_KIND_LABEL[e.kind]}</span>
-                  <span class="events__meta">{`${eventOwnerLabel(e.center_id, names)} · ${formatEventDate(e.event_at, false, e.ends_at)}`}</span>
+                  <span class="events__meta">{`${eventOwnerLabel(e.center_id, names)} · ${formatEventDate(e.event_at, e.ends_at)}`}</span>
                   <span class="events__name">{e.title}</span>
                   {variant === 'page' && e.location && <span class="events__place">{e.location}</span>}
                 </a>
@@ -195,7 +195,7 @@ const now = Date.now();
         for (const e of events) {
           const item = fillTemplate(tpl('item'), {
             kind: EVENT_KIND_LABEL[e.kind],
-            meta: `${eventOwnerLabel(e.center_id, names)} · ${formatEventDate(e.event_at, false, e.ends_at)}`,
+            meta: `${eventOwnerLabel(e.center_id, names)} · ${formatEventDate(e.event_at, e.ends_at)}`,
             title: e.title,
             place: isPage ? e.location : null,
           });

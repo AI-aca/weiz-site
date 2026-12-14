@@ -47,6 +47,9 @@ export async function recheckDetail(root: HTMLElement, eventId: string): Promise
   const [loaded, ev] = await Promise.all([fetchPostEvent(eventId), import('../../lib/post-event')]);
   const judge = (event: import('../../lib/post-event').PostEvent) => {
     const state = ev.eventState(event, Date.now());
+    // 일시도 보는 때 기준으로(연도는 "올해가 아니면" — 빌드 때 굳은 글자는 해가 바뀌면 틀릴 수 있다)
+    const date = q('[data-f="date"]');
+    if (date) date.textContent = ev.eventWhen(event);
     const line = q('[data-f="state"]');
     if (line) {
       line.textContent = ev.eventStateText(event, state);

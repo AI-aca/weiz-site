@@ -890,25 +890,58 @@ test('일정 판정: 지난 행사 = 지금 >= 끝(없으면 시작) · 신청 �
   assert.equal(toPostEvent({ ...EV, kind: 'party' })!.kind, 'other');
 });
 
-test('일정 표시: 한국 시간 · 같은 날 끝 · 다른 날 끝 · 신청 마감 23:59 는 날짜만 · 종류 이름', async () => {
-  const { toPostEvent, eventWhen, eventWhenText, kstDateText, kstTimeText, applyUntilText, eventStateText, eventNoteText, EVENT_KIND_LABEL, eventReserveHref } = await import('../post-event.ts');
+test('일정 표시: 사이트 날짜 표기 하나(NOTATION · formatKoDate) — 24시간 · 올해가 아니면 연도 · 자정 · 정오 · 해 바뀜 · 끝 없음 · 다른 날 · 마감', async () => {
+  const { toPostEvent, eventWhen, eventWhenText, plainWhen, applyUntilText, eventStateText, eventNoteText, EVENT_KIND_LABEL, eventReserveHref } = await import('../post-event.ts');
+  const { formatKoDate, NOTATION } = await import('../tone.ts');
   const e = toPostEvent(EV)!;
-  // 방문자 표기 하나(점검 M5): 요일 붙임 · 시각 "오후 2:00" · 오전/오후가 갈리면 양쪽 · 해는 상세(eventWhen)에만
-  assert.equal(eventWhen(e), '2027년 5월 15일(토) 오전 10:30–오후 12:00');
-  assert.equal(eventWhen({ ...e, ends_at: null }), '2027년 5월 15일(토) 오전 10:30');
-  assert.equal(eventWhen({ ...e, ends_at: '2027-05-16T03:00:00Z' }), '2027년 5월 15일(토) 오전 10:30 – 5월 16일(일) 오후 12:00');
-  assert.equal(eventWhen({ event_at: '2027-12-31T14:00:00Z', ends_at: '2028-01-01T01:00:00Z' }), '2027년 12월 31일(금) 오후 11:00 – 2028년 1월 1일(토) 오전 10:00');
-  assert.equal(eventWhen({ event_at: '2027-01-16T05:00:00Z', ends_at: '2027-01-16T06:30:00Z' }), '2027년 1월 16일(토) 오후 2:00–3:30');
-  assert.equal(eventWhenText({ event_at: '2027-01-16T05:00:00Z', ends_at: '2027-01-16T06:30:00Z' }), '1월 16일(토) 오후 2:00–3:30');
-  assert.equal(eventWhenText({ event_at: '2027-01-16T05:00:00Z', ends_at: null }), '1월 16일(토) 오후 2:00');
-  assert.equal(eventWhenText({ event_at: '2027-01-15T15:05:00Z', ends_at: null }), '1월 16일(토) 오전 12:05', '자정');
-  assert.equal(kstDateText('2027-01-16T05:00:00Z'), '1월 16일(토)');
-  assert.equal(kstDateText('2027-01-16T05:00:00Z', true), '2027년 1월 16일(토)');
-  assert.equal(kstTimeText('2027-01-16T03:00:00Z'), '오후 12:00', '정오');
-  assert.equal(applyUntilText(e), '5월 13일(목) 마감');
-  assert.equal(applyUntilText({ apply_until: '2027-05-15T01:30:00Z' }), '5월 15일(토) 오전 10:30 마감');
+  const IN_2027 = '2027-03-01T00:00:00Z';
+  const IN_2026 = '2026-12-15T00:00:00Z';
+  const w = (ev: Parameters<typeof eventWhenText>[0], now: string) => plainWhen(eventWhenText(ev, now));
+  // 같은 날 범위 · 끝 없음 · 올해(연도 생략)
+  assert.equal(w(e, IN_2027), '5월 15일(토) 10:30–12:00');
+  assert.equal(w({ ...e, ends_at: null }, IN_2027), '5월 15일(토) 10:30');
+  // 올해가 아니면 연도(어디서나 같은 규칙 — 상세 eventWhen 도 같다)
+  assert.equal(w(e, IN_2026), '2027년 5월 15일(토) 10:30–12:00');
+  assert.equal(plainWhen(eventWhen(e, IN_2026)), w(e, IN_2026));
+  // 다른 날 끝 · 해 바뀜
+  assert.equal(w({ ...e, ends_at: '2027-05-16T03:00:00Z' }, IN_2027), '5월 15일(토) 10:30 – 5월 16일(일) 12:00');
+  assert.equal(w({ event_at: '2027-12-31T14:00:00Z', ends_at: '2028-01-01T01:00:00Z' }, IN_2027), '12월 31일(금) 23:00 – 2028년 1월 1일(토) 10:00');
+  // 자정 · 정오 · 한국 날짜(UTC 15:00 = 다음 날 00:00)
+  assert.equal(w({ event_at: '2027-01-15T15:05:00Z', ends_at: null }, IN_2027), '1월 16일(토) 00:05', '자정');
+  assert.equal(w({ event_at: '2027-01-16T03:00:00Z', ends_at: '2027-01-16T04:30:00Z' }, IN_2027), '1월 16일(토) 12:00–13:30', '정오');
+  assert.equal(w({ event_at: '2027-01-16T05:00:00Z', ends_at: '2027-01-16T06:30:00Z' }, IN_2027), '1월 16일(토) 14:00–15:30');
+  // 사이트 날짜 표기 하나(tone.ts formatKoDate)와 같은 글자 — 시작 · 끝 · 지금을 여러 조합으로 대조(첫 화면 용량 때문에 같은 규칙을 post-event 에 따로 둠)
+  const starts = ['2026-12-31T14:30:00Z', '2026-12-31T15:00:00Z', '2027-01-15T15:00:00Z', '2027-05-15T01:30:00Z', '2027-06-30T23:59:00Z', '2028-02-29T03:00:00Z'];
+  const offsets = [null, -60, 0, 1, 90, 9 * 60 + 29, 24 * 60, 3 * 24 * 60 + 5, 400 * 24 * 60];
+  const nows = [IN_2026, IN_2027, '2028-07-01T00:00:00Z', '2026-12-31T15:00:00Z'];
+  let compared = 0;
+  for (const event_at of starts) {
+    for (const off of offsets) {
+      const ends_at = off === null ? null : new Date(Date.parse(event_at) + off * 60_000).toISOString();
+      for (const now of nows) {
+        assert.equal(w({ event_at, ends_at }, now), formatKoDate(event_at, { end: ends_at, time: true, now }), `${event_at} ~ ${ends_at} (지금 ${now})`);
+        compared += 1;
+      }
+    }
+  }
+  assert.equal(compared, starts.length * offsets.length * nows.length);
+  // 마감 글자도 formatKoDate 와 같은 날짜 · 시각
+  for (const now of nows) {
+    assert.equal(plainWhen(applyUntilText({ apply_until: '2027-05-15T01:30:00Z' }, now)!), `${formatKoDate('2027-05-15T01:30:00Z', { now })} 마감`);
+    assert.equal(plainWhen(applyUntilText({ apply_until: '2027-05-13T14:59:00Z' }, now)!), `${formatKoDate('2027-05-13T14:59:00Z', { time: false, now })} 마감`);
+  }
+  assert.equal(NOTATION.timeRange, '10:30–12:00');
+  // 오전 · 오후 글자는 방문자 일정 표기에 없다
+  assert.doesNotMatch(eventWhenText({ event_at: '2027-01-16T05:00:00Z', ends_at: '2027-01-16T06:30:00Z' }), /오전|오후/);
+  // 줄바꿈 묶음: 날짜 안 · 같은 날 범위 줄표 앞뒤는 끊기지 않고(U+00A0 · U+2060), 날짜와 시각 사이 · 다른 날 범위 " – " 는 끊을 수 있다(보통 빈칸)
+  assert.equal(eventWhenText({ event_at: '2027-01-16T05:00:00Z', ends_at: '2027-01-16T06:30:00Z' }, IN_2026), '2027년\u00a01월\u00a016일(토) 14:00\u2060–\u206015:30');
+  assert.equal(eventWhenText({ ...e, ends_at: '2027-05-16T03:00:00Z' }, IN_2027), '5월\u00a015일(토) 10:30 – 5월\u00a016일(일) 12:00');
+  // 마감: 23:59 는 날짜만, 아니면 시각까지(24시간)
+  assert.equal(plainWhen(applyUntilText(e, IN_2027)!), '5월 13일(목) 마감');
+  assert.equal(plainWhen(applyUntilText(e, IN_2026)!), '2027년 5월 13일(목) 마감');
+  assert.equal(plainWhen(applyUntilText({ apply_until: '2027-05-15T01:30:00Z' }, IN_2027)!), '5월 15일(토) 10:30 마감');
   assert.equal(applyUntilText({ apply_until: null }), null);
-  assert.equal(eventStateText(e, 'open'), '신청 받는 중 · 5월 13일(목) 마감');
+  assert.equal(eventStateText(e, 'open'), `신청 받는 중 · ${applyUntilText(e)}`);
   assert.equal(eventStateText({ apply_until: null }, 'open'), '신청 받는 중');
   assert.equal(eventStateText(e, 'closed'), '신청 마감');
   assert.equal(eventStateText(e, 'past'), '끝난 행사입니다');
@@ -952,7 +985,7 @@ test('안내 글 그리기: 일정 상자 맨 위 · 다루는 내용 · 아래 
 });
 
 test('일정 상자 글자(글 전용 작은 글꼴, 채점 stage5 재작업 0): 굵기별로 모든 상태의 글자 · 정원 없음', async () => {
-  const { toPostEvent, eventGlyphs, eventBoxNode, eventEndNode, evHtml, EVENT_GONE_STATE, EVENT_GONE_NOTE } = await import('../post-event.ts');
+  const { toPostEvent, eventWhen, eventGlyphs, eventBoxNode, eventEndNode, evHtml, EVENT_GONE_STATE, EVENT_GONE_NOTE } = await import('../post-event.ts');
   const e = toPostEvent({ ...EV, location: '[가짜] 세미나실', target: '[가짜] 중1 학부모', capacity: 20 })!;
   const g = eventGlyphs(e);
   const all = `${g.text} ${g.medium} ${g.bold}`;
@@ -963,7 +996,7 @@ test('일정 상자 글자(글 전용 작은 글꼴, 채점 stage5 재작업 0):
   }
   for (const ch of `${EVENT_GONE_STATE}${EVENT_GONE_NOTE}`.replace(/\s/g, '')) assert.ok(all.includes(ch), `공개 끝남: ${ch}`);
   assert.ok(g.medium.includes('[가짜] 세미나실') && g.medium.includes('간담회'));
-  assert.ok(g.bold.includes('2027년 5월 15일(토) 오전 10:30–오후 12:00'));
+  assert.ok(g.bold.includes(eventWhen(e)), '일시 글자(줄바꿈 묶음 포함)가 굵은 글꼴 조각에 있다');
   assert.ok(!/20명|정원/.test(all));
 });
 
