@@ -238,6 +238,11 @@ async function main() {
         await page.getByText('메모를 저장했습니다.').waitFor();
         const memo = log.filter((l) => l.method === 'PATCH' && l.table === 'inquiries').pop();
         assert.deepEqual(memo.body, { admin_memo: '전화함, 다음 주 재연락' });
+        // 상태를 바꾸면 목록이 다시 그려진다 — 창을 닫으면 같은 줄의 새 카드로 초점(재작업 2)
+        await page.keyboard.press('Escape');
+        await page.locator('dialog[open]').waitFor({ state: 'detached' });
+        await page.waitForFunction(() => document.activeElement?.getAttribute('data-row-id') === 'inq-1');
+        assert.equal(await page.evaluate(() => document.activeElement.closest('.adm-list') !== null), true, '닫은 뒤 초점이 목록 카드가 아닙니다');
         assert.equal(await page.locator('button', { hasText: 'CSV 내보내기' }).count(), 0, '센터 관리자에게 CSV 버튼이 보입니다');
       });
     }
