@@ -929,7 +929,7 @@ async function main() {
 
         // 5단계 ②: [새 설명회] 대화상자 없음 → 글 만들기(설명회·간담회 틀)로
         assert.equal(await page.getByRole('button', { name: '새 설명회' }).count(), 0, '[새 설명회] 대화상자가 남아 있습니다');
-        assert.equal(await page.locator('[data-new-link]').getAttribute('href'), '/admin/write/?from=notice');
+        assert.equal(await page.locator('[data-new-link]').getAttribute('href'), '/admin/write/?from=events&template=event_notice');
 
         await page.locator('.adm-card').first().getByRole('button', { name: '열어 보기' }).click();
         const opened = page.locator('dialog[open]');
@@ -1645,7 +1645,7 @@ async function main() {
       const res = log.filter((l) => l.method === 'PATCH').pop();
       assert.equal(res.table, 'results');
       assert.deepEqual(res.body, { is_visible: true });
-      await page.getByText(/확인 대기가 없습니다\./).or(page.locator('[data-queue-item]').first()).waitFor();
+      await page.getByText('확인을 기다리는 글이 없습니다.').or(page.locator('[data-queue-item]').first()).waitFor();
       assert.deepEqual(await page.locator('[data-chip]').allTextContents(), ['전체 2', '공지사항 2', '센터 이야기 0', '일정 0', '실적 0']);
     });
 

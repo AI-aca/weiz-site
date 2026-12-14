@@ -376,6 +376,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   /** 보관 뒤 서버 글이 바뀌었다: 어느 것으로 이어 할지 고를 때까지 칸을 그리지 않는다(W4) */
   let conflict: Draft | null = null;
   const typeOf = (): PostType => (row ? (row.type as PostType) : state.template ? TEMPLATES[state.template].type : fromType);
+  /** 돌아갈 목록: 설명회 화면 [새 설명회·간담회 만들기](?from=events)로 온 새 글은 설명회 목록, 그 밖은 글 갈래 목록 */
+  const listHref = (): string => (!row && fromParam === 'events' && state.template === 'event_notice' ? '/admin/events/' : LIST_HREF[typeOf()]);
   const keyNow = () => (row ? draftKey(ctx.admin.id, row.type as PostType, row.id) : writeKey(ctx.admin.id));
   const resume = (d: Draft) => {
     resumed = d;
@@ -421,6 +423,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   if (!row && !handoff && !resumed && fromType === 'admission' && isOwner) {
     state.template = 'admission_info';
     state.center_id = null;
+    step = 'info';
+  }
+  // 주소로 받은 틀(?template=…, 설명회 화면 [새 설명회·간담회 만들기]): 이어 할 보관본이 없는 새 글은 그 틀이 골라진 채 주요 정보부터.
+  // 이 역할의 틀 고르기에 있는 · 준비된 틀만 받는다(아니면 틀 고르기 그대로)
+  const templateParam = params.get('template');
+  if (!row && !handoff && !resumed && isTemplateCode(templateParam) && templateReady(templateParam) && templateGroups(isOwner).some((g) => g.codes.includes(templateParam))) {
+    state.template = templateParam;
+    if (isOwner && TEMPLATES[templateParam].type === 'story' && state.center_id === null) state.center_id = ctx.scope;
+    if (TEMPLATES[templateParam].type === 'admission') state.center_id = null;
     step = 'info';
   }
   // 운영실의 확인 대기 글은 상태 안내(요청 취소)부터. 원장님이 여는 확인 대기 · 공개 소식지는 주요 정보부터 고친다.
@@ -665,7 +676,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   setScreenTitle();
 
   function markNav(): void {
-    const href = LIST_HREF[typeOf()];
+    const href = listHref();
     for (const a of document.querySelectorAll<HTMLAnchorElement>('.adm-nav__link')) {
       if (a.getAttribute('href') === href) a.setAttribute('aria-current', 'page');
       else if (a.getAttribute('aria-current') === 'page') a.removeAttribute('aria-current');
@@ -944,7 +955,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     stopStep = null;
     document.querySelector('.adm-main')?.classList.toggle('adm-main--wide', step === 'preview' || (step === 'info' && isNl()));
     root.replaceChildren();
-    const head = h('div', { class: 'adm-post-head' }, guardLeave(h('a', { class: 'adm-btn', href: LIST_HREF[typeOf()] }, '← 목록으로')));
+    const head = h('div', { class: 'adm-post-head' }, guardLeave(h('a', { class: 'adm-btn', href: listHref() }, '← 목록으로')));
     root.append(head, stepNav(), h('h2', { class: 'sr-only', tabindex: -1, 'data-step-title': '' }, stepTitle()));
     if (conflict) return drawConflict(conflict);
     const reason = returnReason(row);
@@ -1182,7 +1193,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       ...groups,
       h('p', { class: 'adm-help adm-tpl-direct' }, '틀 없이 쓰려면 ', h('a', { class: 'adm-btn', href: `${LIST_HREF[fromType]}#new`, 'data-direct': '' }, '직접 쓰기')),
     );
-    const f = footer([guardLeave(h('a', { class: 'adm-btn', href: LIST_HREF[typeOf()], 'data-action': 'cancel' }, '취소'))]);
+    const f = footer([guardLeave(h('a', { class: 'adm-btn', href: listHref(), 'data-action': 'cancel' }, '취소'))]);
     f.notes.prepend(note);
     root.append(scope);
     mountFooter(scope, f);
