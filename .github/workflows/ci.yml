@@ -1,6 +1,12 @@
-# PR 마다 실행: 폴더 소유권 → 정적 검사 → 빌드 → 빌드 결과 검사 → 화면 검사(verify) → 품질 채점(기계 칸, docs/18)
-# 결과(verify 캡처·보고서, 자리표시 목록, 품질 채점 reports/quality)는 실행 페이지의 Artifacts 에서 받는다.
+# PR 마다 실행. 검사를 서로 기다리지 않는 작업(job) 여러 개로 나눠 동시에 돌리고, 마지막 '품질 채점' 작업이 모아서 채점한다.
+#   폴더 소유권 · 정적 검사(빌드 · check 5종 · 정적 점검 · 자리표시 · 채점 자가 시험 · 단위 시험)
+#   · 화면 검사 verify 묶음 1/3 · 2/3 · 3/3(scripts/verify.mjs --shard, 경로를 나눠 잼 — 폭 · 검사 종류는 그대로)
+#   · 디자인 점검 · 브라우저 시험 5갈래(가짜 글 빌드마다 따로) · Lighthouse 기록 → 품질 채점(verify 묶음 합치기 --merge → npm run score -- --ci)
 # 각 단계를 scripts/quality/record.mjs 로 감싸 시험별 결과를 reports/quality/runs 에 남긴다(종료 코드는 그대로).
+# 갈래마다 reports/ 를 아티팩트(reports-<갈래>)로 올리고, 품질 채점 작업이 모두 받아 합친 결과를 아티팩트 reports 로 올린다
+# (verify 캡처·보고서, 자리표시 목록, 품질 채점 reports/quality — 실행 페이지의 Artifacts).
+# 같은 작업 안에서는 빌드가 통과했으면 앞 시험이 실패해도 뒤 시험을 끝까지 돌린다(채점 기록이 빠지지 않게). 갈래 하나라도 실패하면 PR 검사는 실패다.
+# npm(node_modules) · Playwright 브라우저는 캐시에서 받는다(갈래마다 설치를 되풀이하지 않음). 아래 &이름 · *이름 은 같은 준비 단계를 되풀이 없이 쓰는 YAML 앵커다.
 name: CI
 
 on:
@@ -32,77 +38,296 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
         run: node scripts/check-ownership.mjs
 
-  quality:
-    name: check · build · verify
+  static:
+    name: 정적 검사 · 단위 시험
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - &checkout
+        uses: actions/checkout@v7
+      - &setup-node
+        uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci
-      - name: Playwright 브라우저 설치
-        run: npx playwright install --with-deps chromium
+      - &node-modules-cache
+        name: node_modules 캐시(package-lock.json 이 같으면 npm ci 를 건너뜀)
+        id: node-modules
+        uses: actions/cache@v6
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
+      - &npm-ci
+        name: npm ci(캐시 없을 때만)
+        if: steps.node-modules.outputs.cache-hit != 'true'
+        run: npm ci
+      - &playwright-version
+        name: Playwright 판 확인
+        id: playwright
+        run: echo "version=$(node -p "require('playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+      - &playwright-cache
+        name: Playwright 브라우저 캐시
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
+      - &playwright-install
+        name: Playwright 브라우저 설치(캐시 있으면 시스템 의존성만)
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
       # 비밀값 없이 빌드한다(centers 는 폴백 JSON). PR 에서 실제 DB 를 읽지 않는다.
       - name: 빌드
+        id: build
         run: node scripts/quality/record.mjs build -- npm run build
-      - name: 정적 검사 + 빌드 결과 검사
-        run: |
-          node scripts/quality/record.mjs check-types -- npm run check:types
-          node scripts/quality/record.mjs check-style -- npm run check:style
-          node scripts/quality/record.mjs check-lint -- npm run check:lint
-          node scripts/quality/record.mjs check-rules -- node scripts/check/run.mjs --require-dist
-          node scripts/quality/record.mjs check-selftest -- npm run check:selftest
+      - name: 정적 검사 — 타입
+        if: ${{ !cancelled() }}
+        run: node scripts/quality/record.mjs check-types -- npm run check:types
+      - name: 정적 검사 — CSS
+        if: ${{ !cancelled() }}
+        run: node scripts/quality/record.mjs check-style -- npm run check:style
+      - name: 정적 검사 — 코드
+        if: ${{ !cancelled() }}
+        run: node scripts/quality/record.mjs check-lint -- npm run check:lint
+      - name: 빌드 결과 검사(저장소 규칙 --require-dist)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node scripts/quality/record.mjs check-rules -- node scripts/check/run.mjs --require-dist
+      - name: 규칙 자가 시험
+        if: ${{ !cancelled() }}
+        run: node scripts/quality/record.mjs check-selftest -- npm run check:selftest
       - name: 품질 정적 점검(내부 링크 · 금지 문구 · 본사 실적 · 비밀 키 · 동의 제약)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: node scripts/quality/static-probe.mjs
-      - name: 화면 검사
-        run: node scripts/quality/record.mjs verify -- npm run verify
       - name: 자리표시 목록
-        if: always()
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: npm run placeholders
+      - name: 품질 채점 자가 시험
+        if: ${{ !cancelled() }}
+        run: npm run score:selftest
+      # 단위 시험 목록은 scripts/check/unit-tests.mjs 가 자동으로 찾는다(npm run ci:local 과 같은 목록 — 새 시험 파일이 빠지지 않게).
+      # 브라우저 시험(.e2e. · playwright) · 운영 DB 시험(-live.) · 채점 자가 시험(scripts/quality/tests)은 빼고 아래 갈래들이 돌린다.
+      - name: 단위 시험(자동 탐색 — node scripts/check/unit-tests.mjs 로 목록 확인)
+        if: ${{ !cancelled() }}
+        run: node scripts/quality/record.mjs unit -- node scripts/check/unit-tests.mjs --run
+      - &upload-part
+        name: 갈래 결과 올리기
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports-${{ github.job }}${{ matrix.shard && format('-{0}', matrix.shard) || '' }}
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  verify:
+    name: 화면 검사 verify ${{ matrix.shard }}/3
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - *checkout
+      - *setup-node
+      - *node-modules-cache
+      - *npm-ci
+      - *playwright-version
+      - *playwright-cache
+      - *playwright-install
+      - name: 빌드
+        run: npm run build
+      # 경로를 3묶음으로 나눠 이 묶음만 잰다(폭 6개 · 검사 종류 모두 그대로). 결과 reports/verify/shard-<i>-of-3/ — 품질 채점 작업이 합친다.
+      - name: 화면 검사(묶음 ${{ matrix.shard }}/3)
+        run: node scripts/quality/record.mjs verify-shard-${{ matrix.shard }} -- npm run verify -- --shard ${{ matrix.shard }}/3
+      - *upload-part
+
+  design:
+    name: 디자인 점검
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - *checkout
+      - *setup-node
+      - *node-modules-cache
+      - *npm-ci
+      - *playwright-version
+      - *playwright-cache
+      - *playwright-install
+      - name: 빌드
+        run: npm run build
       - name: 디자인 점검(360 · 1440, 토큰 밖 색 · 글꼴 · 제목 위계 · 모서리 · 장식)
         run: node scripts/quality/design-probe.mjs
-      - name: 품질 채점 자가 시험
-        run: npm run score:selftest
-      # 가짜 응답 브라우저 시험: 시험 전용 가짜 Supabase(verify/fake-postgrest.mjs, 읽기만)를 띄워 [가짜] 글로 다시 빌드한다.
-      # 실제 DB 에 닿지 않는다. 가짜 글의 정적 글 페이지가 생긴다. 위 검사가 쓴 dist 를 덮으므로 자리표시 목록 뒤에 둔다.
-      - name: 가짜 응답 시험용 빌드
+      - *upload-part
+
+  # 가짜 응답 브라우저 시험: 시험 전용 가짜 Supabase(verify/fake-postgrest.mjs, 읽기만)를 띄워 [가짜] 글로 빌드한다.
+  # 실제 DB 에 닿지 않는다. 갈래마다 따로 가짜 글 빌드를 만든다(위 정적 검사 · verify 의 배포용 빌드와 다른 러너).
+  e2e-posts:
+    name: 글 화면 · 바로 보기 창 시험
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - *checkout
+      - *setup-node
+      - *node-modules-cache
+      - *npm-ci
+      - *playwright-version
+      - *playwright-cache
+      - *playwright-install
+      - &build-fake
+        name: 가짜 응답 시험용 빌드
+        id: build-fake
         run: node scripts/build-fake.mjs
-      # 단위 시험 목록은 scripts/check/unit-tests.mjs 가 자동으로 찾는다(npm run ci:local 과 같은 목록 — 새 시험 파일이 빠지지 않게).
-      # 브라우저 시험(.e2e. · playwright) · 운영 DB 시험(-live.) · 채점 자가 시험(scripts/quality/tests)은 빼고 아래 각 단계가 돌린다.
-      - name: 단위 시험(자동 탐색 — node scripts/check/unit-tests.mjs 로 목록 확인)
-        run: node scripts/quality/record.mjs unit -- node scripts/check/unit-tests.mjs --run
       - name: 글 화면 시험(목록 · 글 페이지 · 대체 주소 · RSS)
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
         run: node scripts/quality/record.mjs posts-e2e -- node --test src/components/posts/tests/posts.e2e.mjs
       - name: 카드 목록 · 바로 보기 창 시험(가짜 응답)
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
         run: node scripts/quality/record.mjs modal-e2e -- node --test src/components/posts/tests/modal.e2e.mjs
-      - name: 센터 가짜 데이터 시험
-        run: node scripts/quality/record.mjs center-fake -- node --test src/components/center/tests/fake-data.test.mjs
-      - name: 합격 실적 · 설명회 시험(가짜 응답)
-        run: node scripts/quality/record.mjs hub-e2e -- node --test src/components/hub/tests/hub.e2e.mjs
+      - *upload-part
+
+  e2e-editor:
+    name: 글쓰기 시험
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - *checkout
+      - *setup-node
+      - *node-modules-cache
+      - *npm-ci
+      - *playwright-version
+      - *playwright-cache
+      - *playwright-install
+      - *build-fake
       # 관리자 화면 · 글쓰기 가짜 응답 시험: 가짜 글 빌드의 Supabase 주소로 가는 요청을 Playwright 가 모두 가로채 답한다(로그인·저장·사진 올리기 흉내).
-      - name: 관리자 · 글쓰기 시험(가짜 응답)
+      - name: 글쓰기 시험(가짜 응답)
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
         env:
           PUBLIC_SUPABASE_URL: http://127.0.0.1:54329
-        run: |
-          node scripts/quality/record.mjs admin-mock -- node src/lib/admin/__tests__/admin-mock.e2e.mjs
-          node scripts/quality/record.mjs editor-e2e -- node src/lib/admin/__tests__/editor.e2e.mjs
-      # Lighthouse 모바일(가짜 글 빌드, 3회 가운데 값). 러너마다 점수가 흔들려 실패 조건으로 쓰지 않고 기록만 남긴다
-      # (reports/lighthouse/summary.md — 아래 '결과 올리기' 아티팩트). 기준 측정은 한가한 PC 에서 npm run lighthouse(5회).
-      - name: Lighthouse 기록(실패로 치지 않음)
-        continue-on-error: true
-        run: npm run lighthouse -- --runs 3 --no-wait --label "CI ${{ github.event.pull_request.head.sha }}"
+        run: node scripts/quality/record.mjs editor-e2e -- node src/lib/admin/__tests__/editor.e2e.mjs
+      - *upload-part
+
+  e2e-admin:
+    name: 관리자 화면 · 센터 가짜 데이터 시험
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - *checkout
+      - *setup-node
+      - *node-modules-cache
+      - *npm-ci
+      - *playwright-version
+      - *playwright-cache
+      - *playwright-install
+      - *build-fake
+      - name: 관리자 화면 시험(가짜 응답)
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        env:
+          PUBLIC_SUPABASE_URL: http://127.0.0.1:54329
+        run: node scripts/quality/record.mjs admin-mock -- node src/lib/admin/__tests__/admin-mock.e2e.mjs
+      - name: 센터 가짜 데이터 시험
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        run: node scripts/quality/record.mjs center-fake -- node --test src/components/center/tests/fake-data.test.mjs
+      - *upload-part
+
+  e2e-hub:
+    name: 합격 실적 · 설명회 · 숫자판 시험
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - *checkout
+      - *setup-node
+      - *node-modules-cache
+      - *npm-ci
+      - *playwright-version
+      - *playwright-cache
+      - *playwright-install
+      - *build-fake
+      - name: 합격 실적 · 설명회 시험(가짜 응답)
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        run: node scripts/quality/record.mjs hub-e2e -- node --test src/components/hub/tests/hub.e2e.mjs
+      # ci:local --with-e2e 의 results-board 와 같은 시험(CI 밖에 있던 것을 넣음)
+      - name: 실적 숫자판 배치 시험(가짜 응답)
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        run: node scripts/quality/record.mjs results-board -- node --test --test-concurrency=1 src/components/hub/tests/results-board.e2e.mjs
+      - *upload-part
+
+  e2e-forms:
+    name: 창 안 예약 · 예약 폼 시험
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - *checkout
+      - *setup-node
+      - *node-modules-cache
+      - *npm-ci
+      - *playwright-version
+      - *playwright-cache
+      - *playwright-install
+      - *build-fake
+      # ci:local --with-e2e 의 reserve-e2e 와 같은 시험(채점 #135 · #136 E — 창 안 예약 시험이 CI 밖에 있었다)
+      - name: 공지 종류 칩 · 센터 카드 규격 · 창 안 예약 시험(가짜 응답)
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        run: node scripts/quality/record.mjs reserve-e2e -- node --test --test-concurrency=1 src/components/posts/tests/reserve.e2e.mjs
       - name: 예약 폼 시험
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
         run: |
           npx astro preview --host 127.0.0.1 --port 4374 &
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:4374/ > /dev/null && break; sleep 0.5; done
           WEIZ_BASE=http://127.0.0.1:4374 node scripts/quality/record.mjs forms-e2e -- node --test src/components/forms/tests/forms.e2e.ts
-      # 품질 채점(docs/18): 기계로 잴 수 있는 칸만 채점한다. 판단 칸(검수 파일)이 없으므로 대부분 '판정 보류'로 나오고,
-      # 실패 조건은 기계로 찾은 즉시 불합격(F2 비밀 키 · F4 동의 제약 · F5 본사 실적 · F6 360px 가로 스크롤/기능 막힘)뿐이다.
-      # 위 Lighthouse(3회)는 5회 가운데 값이 아니라 속도 칸은 미채점 — 러너마다 흔들려 실패 조건으로 쓰지 않는다.
+      - *upload-part
+
+  # Lighthouse 모바일(가짜 글 빌드, 3회 가운데 값). 러너마다 점수가 흔들려 실패 조건으로 쓰지 않고 기록만 남긴다
+  # (reports/lighthouse/summary.md — 품질 채점 작업의 아티팩트 reports). 기준 측정은 한가한 PC 에서 npm run lighthouse(5회).
+  # 다른 갈래와 다른 러너라 빌드 · verify 와 한 기계에서 겹쳐 돌지 않는다.
+  lighthouse:
+    name: Lighthouse 기록(실패로 치지 않음)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - *checkout
+      - *setup-node
+      - *node-modules-cache
+      - *npm-ci
+      - *playwright-version
+      - *playwright-cache
+      - *playwright-install
+      - *build-fake
+      - name: Lighthouse 기록(실패로 치지 않음)
+        continue-on-error: true
+        run: npm run lighthouse -- --runs 3 --no-wait --label "CI ${{ github.event.pull_request.head.sha }}"
+      - *upload-part
+
+  # 품질 채점(docs/18): 기계로 잴 수 있는 칸만 채점한다. 판단 칸(검수 파일)이 없으므로 대부분 '판정 보류'로 나오고,
+  # 실패 조건은 기계로 찾은 즉시 불합격(F2 비밀 키 · F4 동의 제약 · F5 본사 실적 · F6 360px 가로 스크롤/기능 막힘)뿐이다.
+  # 위 Lighthouse(3회)는 5회 가운데 값이 아니라 속도 칸은 미채점 — 러너마다 흔들려 실패 조건으로 쓰지 않는다.
+  # 앞 갈래가 실패해도(취소가 아니면) 돈다 — 지금까지처럼 실패한 갈래의 기록까지 모아 채점 · 결과를 올린다.
+  score:
+    name: 품질 채점(기계 칸)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [static, verify, design, e2e-posts, e2e-editor, e2e-admin, e2e-hub, e2e-forms, lighthouse]
+    if: ${{ !cancelled() }}
+    steps:
+      - *checkout
+      - *setup-node
+      - *node-modules-cache
+      - *npm-ci
+      - name: 갈래 결과 받기(reports-* → reports/)
+        uses: actions/download-artifact@v8
+        with:
+          pattern: reports-*
+          path: reports/
+          merge-multiple: true
+      # verify 묶음 3개(reports/verify/shard-<i>-of-3)를 reports/verify/report.json · report.md · screens/ 로 합친다.
+      # 묶음이 실패하거나 빠지면 여기서도 실패로 찍히지만, 그 판정은 verify 갈래가 이미 낸다 — 채점은 이어서 한다.
+      - name: verify 묶음 합치기
+        continue-on-error: true
+        run: node scripts/verify.mjs --merge
       - name: 품질 채점(기계 칸, 결과 reports/quality/score.md)
-        if: always()
         run: npm run score -- --ci
       - name: 결과 올리기
         if: always()
