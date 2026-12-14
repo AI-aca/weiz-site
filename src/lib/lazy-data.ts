@@ -69,6 +69,43 @@ function firstPaint(): Promise<void> {
   });
 }
 
+/**
+ * 구역이 화면 가까이(위아래 margin 안) 오거나 이미 지나간 뒤, 첫 화면이 끝나면(afterFirstScreen) 한 번 실행한다
+ * (docs/09: 조회는 구역이 가까워질 때). 통합 메인(hub-data) · 센터 메인(center/lib/dom)이 같이 쓴다.
+ * 지켜보기는 처음부터 하고 "가까이 왔음"을 기억한다 — 예전에는 첫 화면이 끝난 뒤에야 지켜보기 시작해서, 그 전에
+ * 구역을 지나쳐 내려간 경우(빠르게 내림 · 앵커로 아래에서 시작) 구역이 화면 밖이라 조회가 끝내 돌지 않았다(채점 #138 남은 것 2).
+ */
+export function whenNear(el: Element, run: () => void, margin = '400px'): void {
+  if (!('IntersectionObserver' in window)) {
+    void afterFirstScreen().then(run);
+    return;
+  }
+  let near = false;
+  let ready = false;
+  let done = false;
+  const fire = () => {
+    if (done || !near || !ready) return;
+    done = true;
+    observer.disconnect();
+    run();
+  };
+  const observer = new IntersectionObserver(
+    (entries) => {
+      // 가까이 들어왔거나, 이미 화면 위로 지나간 구역(처음 볼 때 아래에서 시작한 경우)
+      if (entries.some((e) => e.isIntersecting || e.boundingClientRect.bottom < 0)) {
+        near = true;
+        fire();
+      }
+    },
+    { rootMargin: `${margin} 0px` },
+  );
+  observer.observe(el);
+  void afterFirstScreen().then(() => {
+    ready = true;
+    fire();
+  });
+}
+
 export function afterFirstScreen(): Promise<void> {
   firstScreen ??= new Promise<void>((resolve) => {
     if (document.readyState === 'complete') resolve();
