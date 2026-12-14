@@ -9,7 +9,7 @@ import PostModal from '../posts/PostModal.astro';
 import type { Center } from '../../lib/centers';
 import { listPath, postHref } from '../../lib/posts';
 import { builtIds, builtList } from '../../lib/posts-build';
-import './card-row.css';
+import '../posts/card-row.css';
 
 interface Props {
   center: Pick<Center, 'id' | 'name'>;
@@ -40,7 +40,7 @@ const builtSet = new Set(built);
     </header>
     <p class="crow-empty stories__empty" data-empty hidden={initial.length > 0}>준비 중입니다</p>
   </div>
-  <ul class="crow" aria-label={`${center.name} 센터 이야기 최근 글`} data-list data-post-modal hidden={initial.length === 0}>
+  <ul class="crow" aria-label={`${center.name} 센터 이야기 최근 글`} data-list data-post-modal data-motion="stagger-list" hidden={initial.length === 0}>
     {initial.map((post) => <PostCard post={post} href={postHref(post, builtSet)} />)}
   </ul>
   <template data-tpl="card"><PostCard /></template>

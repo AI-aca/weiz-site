@@ -357,7 +357,7 @@ test('통합 메인 합격 실적: 다섯 구분(0 인 구분 빼고, 통합 역
     await refreshed(page, 'result_entry_totals');
     assert.deepEqual(await cells(page), ALL5[width]);
     assert.equal(await page.locator('#results [data-empty]').isHidden(), true);
-    assert.equal(await page.locator('#results .board__scope').textContent(), '5개 센터 · 역대 누적');
+    assert.equal(await page.locator('#results .board__head .kicker').textContent(), '5개 센터 · 역대 누적');
     assert.equal(await page.locator('#results a.board__more').getAttribute('href'), '/results/');
     assert.ok(log.some((u) => u.includes('/result_entry_totals?') && u.includes('scope=eq.all')), '통합 범위 합계만 읽어야 함');
     await page.locator('#results').screenshot({ path: path.join(SHOTS, `hub-results-${width}.png`) });

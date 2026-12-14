@@ -9,9 +9,9 @@ import PostCard from '../posts/PostCard.astro';
 import PostModal from '../posts/PostModal.astro';
 import type { Center } from '../../lib/centers';
 import { listPath, postHref } from '../../lib/posts';
-import { builtIds, builtList, builtPostEvent } from '../../lib/posts-build';
+import { builtIds, builtList, builtPhotoOrderFor, builtPostEvent } from '../../lib/posts-build';
 import '../posts/card-event.css';
-import './card-row.css';
+import '../posts/card-row.css';
 
 interface Props {
   center: Pick<Center, 'id' | 'name'>;
@@ -32,6 +32,7 @@ const events = await Promise.all(initial.map((p) => builtPostEvent(p)));
   aria-labelledby="notice-title"
   data-center-notices={center.id}
   data-built={JSON.stringify(built)}
+  data-photo-order={JSON.stringify(await builtPhotoOrderFor({ type: 'notice', centerId: center.id, withHub: true }))}
   data-limit={LIMIT}
 >
   <div class="container">
@@ -44,7 +45,7 @@ const events = await Promise.all(initial.map((p) => builtPostEvent(p)));
     </header>
     <p class="crow-empty notice__empty" data-empty hidden={initial.length > 0}>준비 중입니다</p>
   </div>
-  <ul class="crow" aria-label={`${center.name} 공지사항 최근 글`} data-list data-post-modal hidden={initial.length === 0}>
+  <ul class="crow" aria-label={`${center.name} 공지사항 최근 글`} data-list data-post-modal data-motion="stagger-list" hidden={initial.length === 0}>
     {initial.map((post, i) => <PostCard post={post} href={postHref(post, builtSet)} notice markHub event={events[i]} />)}
   </ul>
   <template data-tpl="card"><PostCard notice /></template>

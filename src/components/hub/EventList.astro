@@ -1,7 +1,7 @@
 ---
 /**
  * 설명회 일정(docs/04 6절). 다가오는 설명회(event_at >= 지금)를 가까운 순으로.
- * - variant="hub": 통합 메인 #events, 최대 3개 + "전체 일정 보기 →"
+ * - variant="hub": 통합 메인 #events, 최대 3개. 머리(제목 + "전체 보기 →")는 다른 카드 줄 구역과 같은 꼴(posts/card-row.css .crow-head, ui-audit b1)
  * - variant="page": /events 목록 전체. 주소에 ?id= 가 있으면 목록 대신 상세(EventDetail)가 보인다.
  * 로딩 중에는 고정 높이 스켈레톤(CLS 방지), 없으면 안내 문구.
  * - initial 을 주면(/events/ 목록) 빌드 때 읽은 다가오는 설명회로 목록(0건이면 안내 문구)을 먼저 그린다. 브라우저가 다시 조회해
@@ -15,6 +15,7 @@ import PostModal from '../posts/PostModal.astro';
 import type { Center } from '../../lib/centers';
 import { EVENT_KIND_LABEL, eventState } from '../../lib/post-event';
 import { cardEventText } from '../posts/card-event';
+import '../posts/card-row.css';
 import { eventHref, eventOwnerLabel, eventReserveHref, formatEventDate, type EventRow } from './hub-data';
 
 interface Props {
@@ -47,7 +48,20 @@ const now = Date.now();
   data-post-modal
   hidden={variant === 'hub' && !upcoming}
 >
-  <h2 id="events-title" class="h-section events__title" data-motion="fade-up">{variant === 'hub' ? '설명회 일정' : '다가오는 설명회'}</h2>
+  {
+    variant === 'hub' ? (
+      <header class="crow-head" data-motion="fade-up">
+        <h2 id="events-title" class="h-section events__title">설명회 일정</h2>
+        <a class="more-link" href="/events/" aria-label="설명회 전체 보기">
+          전체 보기 <span aria-hidden="true">→</span>
+        </a>
+      </header>
+    ) : (
+      <h2 id="events-title" class="h-section events__title" data-motion="fade-up">
+        다가오는 설명회
+      </h2>
+    )
+  }
   <div data-holder data-motion="fade-up">
     {
       !initial ? (
@@ -81,13 +95,6 @@ const now = Date.now();
       )
     }
   </div>
-  {
-    variant === 'hub' && (
-      <a class="events__more" href="/events/">
-        전체 일정 보기 <span aria-hidden="true">→</span>
-      </a>
-    )
-  }
 
   <template data-tpl-list>
     <ul class="events__list"></ul>
@@ -194,7 +201,7 @@ const now = Date.now();
           ul.append(item);
         }
         holder.replaceChildren(list);
-        // 늦게 그린 목록이 스켈레톤보다 길면 이미 포커스 받은 "전체 일정 보기"가 하단 바 밑으로 밀린다(WCAG 2.4.11 · verify C4) — scroll-padding 안으로 다시 끌어온다.
+        // 늦게 그린 목록이 스켈레톤보다 길면 이미 포커스 받은 카드 링크가 하단 바 밑으로 밀린다(WCAG 2.4.11 · verify C4) — scroll-padding 안으로 다시 끌어온다.
         const a = document.activeElement;
         if (a instanceof HTMLElement && root.contains(a)) a.scrollIntoView({ block: 'nearest' });
         root.dataset.loaded = '1';
@@ -207,10 +214,9 @@ const now = Date.now();
 </script>
 
 <style>
-  /* 확정 톤 시안 G: 설명회마다 흰 칸(가는 테두리 · 둥글기 18px), 통합 메인은 제목 가운데 · "전체 일정 보기" 보조 알약 */
+  /* 확정 톤 시안 G: 설명회마다 흰 칸(가는 테두리 · 둥글기 18px), 통합 메인은 제목 가운데 · 머리 아래 "전체 보기 →"(.crow-head) */
   .events {
-    padding-top: var(--section-y);
-    padding-bottom: 48px;
+    padding-block: var(--section-y);
   }
 
   .events--hub {
@@ -222,11 +228,8 @@ const now = Date.now();
     padding-bottom: var(--section-y);
   }
 
-  .events__title {
-    margin: 0 0 20px;
-  }
-
   .events--page .events__title {
+    margin: 0 0 20px;
     font-size: var(--fs-h3);
   }
 
@@ -285,21 +288,6 @@ const now = Date.now();
     font-size: var(--fs-body);
     color: var(--c-body);
     text-align: left;
-  }
-
-  .events__more {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-height: var(--tap);
-    margin-top: 16px;
-    padding: 0 20px;
-    border: 1px solid var(--c-line-strong);
-    border-radius: var(--radius-pill);
-    background: var(--c-surface);
-    font-size: 14px;
-    font-weight: 700;
-    text-decoration: none;
   }
 
   @media (min-width: 768px) {
