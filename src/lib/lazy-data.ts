@@ -71,13 +71,27 @@ function firstPaint(): Promise<void> {
 
 /**
  * 구역이 화면 가까이(위아래 margin 안) 오거나 이미 지나간 뒤, 첫 화면이 끝나면(afterFirstScreen) 한 번 실행한다
+ * run 이 약속을 돌려주면 끝난 뒤 구역에 data-loaded 를 단다(구역이 이유를 먼저 적었으면 그대로, 없으면 'ok' · 예외는 'error').
+ * 기다리는 구역은 처음부터 data-lazy — 화면 시험(ui-audit harness settle)이 "아직 조회 중인 구역이 없음"을 이것으로 본다.
  * (docs/09: 조회는 구역이 가까워질 때). 통합 메인(hub-data) · 센터 메인(center/lib/dom)이 같이 쓴다.
  * 지켜보기는 처음부터 하고 "가까이 왔음"을 기억한다 — 예전에는 첫 화면이 끝난 뒤에야 지켜보기 시작해서, 그 전에
  * 구역을 지나쳐 내려간 경우(빠르게 내림 · 앵커로 아래에서 시작) 구역이 화면 밖이라 조회가 끝내 돌지 않았다(채점 #138 남은 것 2).
  */
-export function whenNear(el: Element, run: () => void, margin = '400px'): void {
+export function whenNear(el: HTMLElement, run: () => void | Promise<unknown>, margin = '400px'): void {
+  el.setAttribute('data-lazy', '');
+  const call = () =>
+    void Promise.resolve()
+      .then(run)
+      .then(
+        () => {
+          el.dataset.loaded ??= 'ok';
+        },
+        () => {
+          el.dataset.loaded ??= 'error';
+        },
+      );
   if (!('IntersectionObserver' in window)) {
-    void afterFirstScreen().then(run);
+    void afterFirstScreen().then(call);
     return;
   }
   let near = false;
@@ -87,7 +101,7 @@ export function whenNear(el: Element, run: () => void, margin = '400px'): void {
     if (done || !near || !ready) return;
     done = true;
     observer.disconnect();
-    run();
+    call();
   };
   const observer = new IntersectionObserver(
     (entries) => {
