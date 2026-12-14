@@ -11,9 +11,12 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AdminContext } from './boot';
-import { formatDateTime, h } from './dom';
-import { POST_TYPE_LABEL, type PostType } from '../posts';
-import { PAIR_TEXT } from './event-pair';
+import { formatDateTime, h } from './dom.ts';
+import { POST_TYPE_LABEL, type PostType } from '../posts.ts';
+import { PAIR_TEXT } from './event-pair.ts';
+import { requestText, requesterOf, type Requester } from './requester.ts';
+
+export { requesterOf, requestText, type Requester } from './requester.ts';
 
 export type QueueKind = PostType | 'event' | 'result';
 
@@ -40,6 +43,10 @@ export interface QueueItem {
   href: string;
   /** 짝 일정이 함께 공개되는 안내 글(설명회·간담회) */
   pair?: boolean;
+  /** 누가 요청했나(requesterOf). 실적은 없음 */
+  from?: Requester;
+  /** 글의 제목 · 요약 · 본문(loadQueue withText 일 때만 — 목록 카드의 참고 경고를 잰다) */
+  text?: { title: string; summary: string; body: string };
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -67,24 +74,28 @@ export interface QueueResult {
   error: { message?: string } | null;
 }
 
-/** 확인 대기 전부(5개 센터). 정렬은 오래된 순. */
-export async function loadQueue(supabase: SupabaseClient): Promise<QueueResult> {
+/**
+ * 확인 대기 전부(5개 센터). 정렬은 오래된 순.
+ * withText: 글의 요약 · 본문도 같은 조회로 읽는다(확인 대기 목록의 참고 경고용 — 조회 수는 늘지 않고 받는 글자만 는다. 대시보드는 쓰지 않음).
+ */
+export async function loadQueue(supabase: SupabaseClient, opts: { withText?: boolean } = {}): Promise<QueueResult> {
+  const postCols = `id,type,center_id,category,title,requested_at,requested_by,author_id,template,event_id${opts.withText ? ',summary,body' : ''}`;
   const [posts, events, results] = await Promise.all([
-    supabase.from('posts').select('id,type,center_id,category,title,requested_at,template,event_id').eq('status', 'pending').order('requested_at', { ascending: true }),
-    supabase.from('events').select('id,title,center_id,event_at,requested_at').eq('status', 'pending').order('requested_at', { ascending: true }),
+    supabase.from('posts').select(postCols).eq('status', 'pending').order('requested_at', { ascending: true }),
+    supabase.from('events').select('id,title,center_id,event_at,requested_at,requested_by').eq('status', 'pending').order('requested_at', { ascending: true }),
     supabase.from('results').select('id,center_id,year,category,school,count,created_at').eq('is_visible', false).order('created_at', { ascending: true }),
   ]);
   const items: QueueItem[] = [];
   const paired = new Set<string>();
-  for (const r of (posts.data ?? []) as Record<string, unknown>[]) {
+  for (const r of (posts.data ?? []) as unknown as Record<string, unknown>[]) {
     const kind = POST_KINDS.includes(r.type as PostType) ? (r.type as PostType) : 'notice';
     const pair = r.template === 'event_notice' && typeof r.event_id === 'string';
     if (pair) paired.add(r.event_id as string);
-    items.push({ kind, id: String(r.id), centerId: str(r.center_id) || null, title: str(r.title) || '(제목 없음)', sub: str(r.category) || (pair ? '설명회·행사' : null), at: str(r.requested_at) || null, href: reviewHref(kind, String(r.id)), pair });
+    items.push({ kind, id: String(r.id), centerId: str(r.center_id) || null, title: str(r.title) || '(제목 없음)', sub: str(r.category) || (pair ? '설명회·행사' : null), at: str(r.requested_at) || null, href: reviewHref(kind, String(r.id)), pair, from: requesterOf(r), text: opts.withText ? { title: str(r.title), summary: str(r.summary), body: str(r.body) } : undefined });
   }
   for (const r of (events.data ?? []) as Record<string, unknown>[]) {
     if (paired.has(String(r.id))) continue;
-    items.push({ kind: 'event', id: String(r.id), centerId: str(r.center_id) || null, title: str(r.title) || '(제목 없음)', sub: str(r.event_at) ? formatDateTime(str(r.event_at)) : null, at: str(r.requested_at) || null, href: reviewHref('event', String(r.id)) });
+    items.push({ kind: 'event', id: String(r.id), centerId: str(r.center_id) || null, title: str(r.title) || '(제목 없음)', sub: str(r.event_at) ? formatDateTime(str(r.event_at)) : null, at: str(r.requested_at) || null, href: reviewHref('event', String(r.id)), from: requesterOf(r) });
   }
   for (const r of (results.data ?? []) as Record<string, unknown>[]) {
     items.push({ kind: 'result', id: String(r.id), centerId: str(r.center_id) || null, title: resultTitle(r), sub: null, at: str(r.created_at) || null, href: reviewHref('result', String(r.id)) });
@@ -147,10 +158,13 @@ export async function refreshNavCount(supabase: SupabaseClient): Promise<void> {
   badge.hidden = false;
 }
 
-/** 목록 카드(시안 dir-queue): 센터 · 종류 · 분류 / 제목 / "… 요청 · 운영실" / [열어 보기] */
+/**
+ * 목록 카드(시안 dir-queue): 센터 · 종류 · 분류 / 제목 / 요청 줄(requestText) / [열어 보기].
+ * 글자가 있는 글(item.text)은 참고 경고 줄 자리(data-queue-warn, 처음 숨김)를 둔다 — 확인 대기 화면이 재서 채운다.
+ */
 export function queueCard(item: QueueItem, ctx: AdminContext): HTMLElement {
   const when = item.at ? formatDateTime(item.at) : '';
-  const meta = item.kind === 'result' ? (when ? `${when} 입력` : '') : [when ? `${when} 요청` : '', '운영실'].filter(Boolean).join(' · ');
+  const meta = item.kind === 'result' ? (when ? `${when} 입력` : '') : requestText(item.from ?? 'none', when);
   return h(
     'li',
     { class: 'adm-card adm-q-card', 'data-queue-item': `${item.kind}-${item.id}`, 'data-kind': item.kind },
@@ -164,7 +178,8 @@ export function queueCard(item: QueueItem, ctx: AdminContext): HTMLElement {
     h('p', { class: 'adm-card__title' }, item.title),
     item.kind === 'event' && item.sub ? h('p', { class: 'adm-card__meta' }, item.sub) : null,
     item.pair ? h('p', { class: 'adm-card__meta', 'data-pair': '' }, PAIR_TEXT.queue) : null,
-    meta ? h('p', { class: 'adm-card__meta' }, meta) : null,
+    meta ? h('p', { class: 'adm-card__meta', 'data-queue-from': item.from ?? '' }, meta) : null,
+    item.text ? h('p', { class: 'adm-card__meta adm-q-warn', 'data-queue-warn': '', hidden: true }) : null,
     h('div', { class: 'adm-card__actions' }, h('a', { class: 'adm-btn adm-btn--small', href: item.href }, '열어 보기')),
   );
 }
