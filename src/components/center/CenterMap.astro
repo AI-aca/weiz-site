@@ -112,6 +112,12 @@ const rows = [
     margin-bottom: 20px;
   }
 
+  /* 한 줄로 쌓이는 화면(1024px 미만)은 머리(윗글 · 제목)를 다른 구역처럼 가운데(채점 #138 R3). PC 두 칸(1024 이상)은 왼쪽 그대로 */
+  .map__info > .kicker,
+  .map__title {
+    text-align: center;
+  }
+
   .map__list {
     padding: 4px 18px;
     border: 1px solid var(--c-line);
@@ -166,6 +172,11 @@ const rows = [
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 56px;
       align-items: center;
+    }
+
+    .map__info > .kicker,
+    .map__title {
+      text-align: left;
     }
   }
 </style>

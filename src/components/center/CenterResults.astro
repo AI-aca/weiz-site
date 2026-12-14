@@ -9,10 +9,14 @@
  * - 빌드 때 그리고(스크립트 끔에서도 보임), 화면에 가까워지면 합계 보기를 한 번 다시 읽어 같은 함수(lib/results-view.ts boardHtml)로 다시 그린다.
  *   다시 읽기가 '표 없음'이면 준비 중, 그 밖의 실패(설정 없음 · 회선)는 빌드 때 그린 대로 둔다.
  * - 숫자 기준 각주는 넣지 않는다(소유자 결정: 각주 없음).
+ * - 숫자판 꼴은 통합 메인과 하나(채점 #138 R1 — 통합 꼴이 기준): 칸 HTML common/results-board.ts, 모양 common/results-board.css.
+ *   칸 안은 숫자 위 · 이름 아래, 숫자는 세며 올라옴(stat-count, 움직임 줄이기면 바로), "역대 누적"은 작은 윗글("송도센터 · 역대 누적").
  */
 import type { Center } from '../../lib/centers';
 import { RESULTS_PREPARING, boardFitStyle, type ResultTotal, type ResultsLoad } from '../../lib/results';
 import { boardHtml, centerBoard, resultsHref } from './lib/results-view';
+import { centerResultsLabel } from '../../lib/scope-label';
+import '../common/results-board.css';
 
 interface Props {
   center: Pick<Center, 'id' | 'name'>;
@@ -26,15 +30,14 @@ const preparing = cells.length === 0;
 
 <section id="results" class="cres" aria-labelledby="results-title" data-center-results={center.id}>
   <div class="container">
-    <header class="cres__head" data-motion="fade-up">
-      <p class="kicker">{center.name}</p>
+    <div class="board__head" data-motion="fade-up">
+      <p class="kicker">{centerResultsLabel(center.name)}</p>
       <h2 id="results-title" class="h-section">합격 실적</h2>
-    </header>
-    <p class="cres__empty" data-empty hidden={!preparing}>{RESULTS_PREPARING}</p>
-    <div class="cres__body" data-body hidden={preparing}>
-      <p class="cres__k">역대 누적</p>
-      <dl class="cres__tot" data-board style={boardFitStyle(cells.map((c) => c.n))} set:html={boardHtml(cells)} />
-      <a class="more-link cres__more" href={resultsHref(center.id)}>실적 전체 보기 <span aria-hidden="true">→</span></a>
+    </div>
+    <p class="board__empty" data-empty hidden={!preparing}>{RESULTS_PREPARING}</p>
+    <div data-body hidden={preparing}>
+      <dl class="board__stats" data-board data-motion="stat-count" style={boardFitStyle(cells.map((c) => c.n))} set:html={boardHtml(cells)} />
+      <a class="board__more" href={resultsHref(center.id)}>실적 전체 보기 <span aria-hidden="true">→</span></a>
     </div>
   </div>
 </section>
@@ -42,7 +45,7 @@ const preparing = cells.length === 0;
 <script>
   import { boardFitStyle, readResultTotals } from '../../lib/results';
   import { lazySupabase } from '../../lib/lazy-data';
-  import { boardHtml, centerBoard } from './lib/results-view';
+  import { boardHtml, boardKey, centerBoard, shownBoardKey } from './lib/results-view';
   import { whenNear } from './lib/dom';
 
   for (const root of document.querySelectorAll<HTMLElement>('[data-center-results]')) {
@@ -60,8 +63,11 @@ const preparing = cells.length === 0;
         if (!read.ok && read.reason !== 'missing') return;
         const cells = centerBoard(read, centerId);
         const board = root.querySelector<HTMLElement>('[data-board]')!;
-        board.innerHTML = boardHtml(cells);
-        board.setAttribute('style', boardFitStyle(cells.map((c) => c.n)));
+        // 칸 구성 · 숫자가 같으면 그대로 둔다(숫자 세는 움직임이 끊기지 않게 — 통합 숫자판과 같음)
+        if (shownBoardKey(board) !== boardKey(cells)) {
+          board.innerHTML = boardHtml(cells);
+          board.setAttribute('style', boardFitStyle(cells.map((c) => c.n)));
+        }
         root.querySelector<HTMLElement>('[data-body]')!.hidden = cells.length === 0;
         root.querySelector<HTMLElement>('[data-empty]')!.hidden = cells.length > 0;
       })();
@@ -70,197 +76,11 @@ const preparing = cells.length === 0;
 </script>
 
 <style>
-  /* 확정 톤 시안 G(2026-12-11): 밝은 바탕 구역, 제목 가운데 + 작은 라벨, 영재학교 · 과학고는 남색 칸 + 골드 숫자, 나머지는 흰 칸 + 남색 숫자,
-     "실적 전체 보기"는 골드 알약. 영재학교 · 과학고 줄이 없는 센터는 강조 칸이 없다(구분 data-cat 으로 고른다).
-     칸 크기 · 숫자 크기 규칙(PR #96)은 그대로다: 칸은 서로 붙어 있고(넓은 화면은 합치면 판 너비),
-     보이는 둥근 칸은 칸 안쪽에 --board-inset 만큼 들여 그린 바탕(::before)이다. */
+  /* 확정 톤 시안 G: 밝은 바탕 구역. 머리 · 숫자판 · 준비 중 · "실적 전체 보기"는 통합 메인과 같은 공용 꼴(common/results-board.css) */
   .cres {
     padding: var(--section-y) 0;
     background: var(--c-bg-alt);
-  }
-
-  .cres__head {
-    margin-bottom: 20px;
-    text-align: center;
-  }
-
-  /* 준비 중: 흰 둥근 상자 한 줄 */
-  .cres__empty {
-    padding: 24px 16px;
-    border: 1px solid var(--c-line);
-    border-radius: var(--radius);
-    background: var(--c-surface);
-    font-size: 15px;
-    color: var(--c-body);
-    text-align: center;
-  }
-
-  .cres__body {
-    text-align: center;
-  }
-
-  /* 굵은 글자는 --f-display(Pretendard Bold 실제 굵기). 본문 'Pretendard' 는 400 · 500 만 있다. */
-  .cres__k {
-    font-family: var(--f-display);
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--c-accent);
-  }
-
-  /* 휴대폰 두 칸 격자(5칸 = 2 · 2 · 1) */
-  .cres__tot {
-    --board-inset: 4px;
-    --fit-max: 36px;
-    --fit-u: 16px;
-    --fit-pr: 8px;
-    --fit-pl: 16px;
-    --fit-k: 2;
-
-    display: grid;
-    container-type: inline-size;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    margin: 12px calc(var(--board-inset) * -1) calc(var(--board-inset) * -2);
-    text-align: left;
-  }
-
-  /* 이름 줄 높이가 달라도 한 줄의 숫자는 같은 높이(숫자를 칸 아래쪽에 붙임) */
-  .cres__tot :global(.cres__cell) {
-    position: relative;
-    isolation: isolate;
-    display: grid;
-    align-content: space-between;
-    gap: 6px;
-    min-width: 0;
-    padding: 16px calc(var(--board-inset) + 8px) calc(16px + var(--board-inset) * 2) 16px;
-  }
-
-  .cres__tot :global(.cres__cell)::before {
-    content: '';
-    position: absolute;
-    inset: 0 var(--board-inset) calc(var(--board-inset) * 2) var(--board-inset);
-    z-index: -1;
-    border: 1px solid var(--c-line);
-    border-radius: var(--radius);
-    background: var(--c-surface);
-  }
-
-  .cres__tot :global(.cres__cell:is([data-cat='gifted_school'], [data-cat='science_hs']))::before {
-    border-color: var(--c-navy-cell);
-    background: var(--c-navy-cell);
-  }
-
-  .cres__tot :global(.cres__label) {
-    font-family: var(--f-display);
-    font-size: 14px;
-    font-weight: 700;
-    line-height: 1.3;
-    color: var(--c-muted);
-  }
-
-  .cres__tot :global(.cres__cell:is([data-cat='gifted_school'], [data-cat='science_hs']) .cres__label) {
-    color: var(--c-on-dark);
-  }
-
-  /* 1024px 미만은 짧은 이름(다섯 칸 768px 에서 "자사고·외고·국제고"가 두 줄로 꺾이지 않게). 보이는 쪽만 화면 읽기도 읽는다 */
-  .cres__tot :global(.cres__kl) {
-    display: none;
-  }
-
-  .cres__tot :global(.cres__num) {
-    font-family: var(--f-display);
-    font-weight: 700;
-    line-height: 1;
     color: var(--c-ink);
-    white-space: nowrap;
-  }
-
-  /* 숫자는 칸 폭에 맞춰 스스로 줄어든다(통합 메인 · /results/ 큰 합계와 같은 규칙, docs/05 · docs/04 2절):
-     칸 폭 = 판 폭(100cqi, 판이 container) ÷ 한 줄 칸 수(--fit-k: 휴대폰은 두 칸, 넓은 화면은 칸 수 --fit-n)이고,
-     글자 크기 = (칸 폭 - 왼쪽 여백 · 선 - 단위 폭) ÷ 그 판에서 가장 넓은 숫자 글자 폭(--num-em-max, lib/results.ts boardFitStyle), 20px ~ --fit-max 사이.
-     그래서 한 판의 숫자는 모두 같은 크기로 줄어든다(오른쪽 여백까지 쓰고 둥근 칸 밖으로는 나가지 않음).
-     세 자리 이하는 늘 --fit-max(전과 같은 크기). 20px 로도 안 들어가는 값은 단위가 아랫줄로 내려간다. */
-  /* 오른쪽 여백(--fit-pr)까지 쓸 수 있게 넓힌다(둥근 칸 밖으로는 나가지 않음) — 세 자리 이하는 전처럼 단위가 숫자 옆에 */
-  .cres__tot :global(.cres__fig) {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    margin-right: calc(var(--fit-pr) * -1);
-  }
-
-  .cres__tot :global(.cres__v) {
-    min-width: calc(var(--num-em, 0) * 1em);
-    /* cqi 를 모르는 브라우저(iOS 15 Safari · 옛 WebView)는 아래 clamp 줄을 통째로 버리므로 원래 크기를 먼저 둔다 */
-    font-size: var(--fit-max);
-    /* 8px = 맞춤 여유 3px + 단위 오른쪽 숨 쉴 틈 5px(긴 숫자일 때 단위가 둥근 칸 끝에 붙지 않게) */
-    font-size: clamp(20px, calc((100cqi / var(--fit-k) - var(--fit-pl) - 1px - 0.87 * var(--fit-u) - 8px) / (var(--num-em-max, 2) + 0.05)), var(--fit-max));
-    letter-spacing: -0.02em;
-    color: var(--c-ink);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .cres__tot :global(.cres__cell:is([data-cat='gifted_school'], [data-cat='science_hs']) .cres__v),
-  .cres__tot :global(.cres__cell:is([data-cat='gifted_school'], [data-cat='science_hs']) .cres__u) {
-    color: var(--c-accent-soft);
-  }
-
-  .cres__tot :global(.cres__u) {
-    margin-left: 2px;
-    font-size: var(--fit-u);
-  }
-
-  /* "실적 전체 보기": 골드 알약 단추(공용 .more-link 위에 색만) */
-  .cres__more {
-    margin-top: 20px;
-    border-color: var(--c-gold);
-    background: var(--c-gold);
-  }
-
-  .cres__more:hover {
-    border-color: var(--c-accent-soft);
-    background: var(--c-accent-soft);
-  }
-
-  @media (min-width: 768px) {
-    .cres__tot {
-      --board-inset: 5px;
-      --fit-max: 48px;
-      --fit-u: 18px;
-      --fit-pr: 12px;
-      --fit-pl: 20px;
-      --fit-k: var(--fit-n, 5);
-
-      grid-auto-columns: minmax(0, 1fr);
-      grid-auto-flow: column;
-      grid-template-columns: none;
-    }
-
-    .cres__tot :global(.cres__cell) {
-      padding: 20px calc(var(--board-inset) + 12px) calc(20px + var(--board-inset) * 2) 20px;
-    }
-  }
-
-  @media (min-width: 1024px) {
-    .cres__tot :global(.cres__label) {
-      font-size: 16px;
-    }
-
-    .cres__tot :global(.cres__kl) {
-      display: inline;
-    }
-
-    .cres__tot :global(.cres__ks) {
-      display: none;
-    }
-
-    .cres__tot {
-      --fit-max: 60px;
-      --fit-u: 22px;
-      --fit-pl: 27px;
-      --fit-pr: 16px;
-    }
-
-    .cres__tot :global(.cres__cell) {
-      padding: 24px calc(var(--board-inset) + 16px) calc(24px + var(--board-inset) * 2) 27px;
-    }
+    text-align: center;
   }
 </style>

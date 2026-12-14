@@ -55,9 +55,9 @@ const SECRET_TEXT = [...new Set(FAKE_RESULT_ENTRIES.map((r) => r.student_name))]
 const HIDDEN_MASKED = FAKE_RESULT_ENTRIES.filter((r) => !r.is_visible).map((r) => r.masked_name);
 
 async function board(page) {
-  return page.locator('#results .cres__cell').evaluateAll((cells) =>
-    // 구분 이름은 긴 이름으로 본다(1024px 미만 화면은 짧은 이름 .cres__ks 를 보인다)
-    cells.map((c) => [(c.querySelector('.cres__kl') ?? c.querySelector('dt'))?.textContent?.trim(), c.querySelector('.cres__fig')?.textContent?.replace(/\s+/g, '')]),
+  return page.locator('#results .board__stat').evaluateAll((cells) =>
+    // 구분 이름은 긴 이름으로 본다(1024px 미만 화면은 짧은 이름 .board__ks 를 보인다)
+    cells.map((c) => [(c.querySelector('.board__kl') ?? c.querySelector('dt'))?.textContent?.trim(), c.querySelector('.board__fig')?.textContent?.replace(/\s+/g, '')]),
   );
 }
 
@@ -292,7 +292,7 @@ test('산본 메인: 센터 이야기 0건 → 칸·칩은 보이고 "준비 중
     await nearAndWait(page, 'results');
     await page.waitForLoadState('networkidle');
     await assertResultsPreparing(page, true);
-    assert.equal(await page.locator('#results .cres__cell').count(), 0);
+    assert.equal(await page.locator('#results .board__stat').count(), 0);
     const rh = await sectionHeight(page, 'results');
     assert.ok(rh > 0 && rh < (width < 1024 ? 320 : 480), `빈 실적 칸 높이 ${rh}px`);
     await shot(page, 'results', `sanbon-results-empty-${width}.png`);

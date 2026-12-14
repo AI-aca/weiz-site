@@ -186,7 +186,7 @@ test('합격 실적 전체: 빌드 때 그린 res-r1 목록(구분 → 학교 �
     assert.equal(await page.title(), '합격 실적 | WEIZMANN');
     assert.equal(await page.locator('[data-scope-link="all"]').getAttribute('aria-current'), 'page', '처음엔 "전체"');
     await refreshed(page);
-    assert.equal(await page.locator('.res-top__k').textContent(), '5개 센터 · 역대 누적');
+    assert.equal(await page.locator('.res-top__k').textContent(), '다섯 개 센터 · 역대 누적');
     assert.equal(await page.locator('.res-seg').count(), 0, '설정이 꺼져 있으면 기간 버튼 없음');
     // 여러 센터에 보이는 줄(1 · 4 · 10)도 통합에서는 한 번. 숨긴 줄 2개는 세지 않는다.
     assert.deepEqual(await totals(page), ['영재학교=6명', '과학고=4명', '자사·외·국제고=2명', '영재교육원=3명', '경시대회=2건']);
@@ -340,7 +340,7 @@ test('합격 실적 센터(?center=songdo): 그 센터가 보일 센터에 든 �
   // 모르는 센터 값은 전체로 본다(주입 문자열이 화면 · 조회에 그대로 들어가지 않음)
   const b = await open(`/results/?center=${encodeURIComponent('<b>x</b>')}`);
   await refreshed(b.page);
-  assert.equal(await b.page.locator('.res-top__k').textContent(), '5개 센터 · 역대 누적');
+  assert.equal(await b.page.locator('.res-top__k').textContent(), '다섯 개 센터 · 역대 누적');
   assert.equal(await b.page.locator('[data-scope-link="all"]').getAttribute('aria-current'), 'page');
   assert.ok(!b.log.some((u) => u.includes('<b>')));
   await b.context.close();
@@ -357,7 +357,7 @@ test('통합 메인 합격 실적: 다섯 구분(0 인 구분 빼고, 통합 역
     await refreshed(page, 'result_entry_totals');
     assert.deepEqual(await cells(page), ALL5[width]);
     assert.equal(await page.locator('#results [data-empty]').isHidden(), true);
-    assert.equal(await page.locator('#results .board__scope').textContent(), '5개 센터 · 역대 누적');
+    assert.equal(await page.locator('#results .board__head .kicker').textContent(), '다섯 개 센터 · 역대 누적');
     assert.equal(await page.locator('#results a.board__more').getAttribute('href'), '/results/');
     assert.ok(log.some((u) => u.includes('/result_entry_totals?') && u.includes('scope=eq.all')), '통합 범위 합계만 읽어야 함');
     await page.locator('#results').screenshot({ path: path.join(SHOTS, `hub-results-${width}.png`) });
@@ -531,7 +531,7 @@ test('맨 위 넘김 화면(통합 메인): 소개 → 합격 실적(영재학�
     await page.waitForLoadState('load');
     const slides = await heroSlides(page, '#brand');
     assert.deepEqual(slides.slice(1), [
-      { kind: 'results', label: '5개 센터 · 역대 누적', title: '합격 실적', desc: null, stats: ['영재학교=6명', '과학고=4명'], links: ['실적 전체 보기 → /results/'], lazy: ['lazy'] },
+      { kind: 'results', label: '다섯 개 센터 · 역대 누적', title: '합격 실적', desc: null, stats: ['영재학교=6명', '과학고=4명'], links: ['실적 전체 보기 → /results/'], lazy: ['lazy'] },
       {
         kind: 'reserve',
         label: '회원가입 없이 예약',
