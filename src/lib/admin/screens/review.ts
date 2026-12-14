@@ -22,7 +22,7 @@
 import type { AdminContext, Mount } from '../boot';
 import { errorText, formatDateTime, h, notice, toast, uid } from '../dom';
 import { previewPane } from '../editor/preview';
-import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, verdictText, type CheckField, type CheckHit } from '../publish-check';
+import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, rosterSummary, verdictText, type CheckField, type CheckHit } from '../publish-check';
 import { KIND_LABEL, KIND_ORDER, loadQueue, queueCard, refreshNavCount, resultTitle, sortQueue, type QueueItem, type QueueKind } from '../review-queue';
 import {
   ACTION_LABEL,
@@ -266,7 +266,9 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   if (event) fields.push(...eventCheckTexts(event).filter((f) => f.label !== '일정 제목' || f.text !== str(row.title)));
   const runCheck = (): CheckHit[] => publishCheck(fields, { allowPhones: phones });
   const gate = confirmGate();
-  let checkListEl = checkList(runCheck());
+  // 명단 글(내신 우수자 명단)이면 검사 칸 맨 위에 요약 한 줄(명단 몇 명 · 가린 이름 꼴 · 90점 미만)
+  const roster = part === 'post' ? rosterSummary(fields.find((f) => f.label === '본문')?.text) : null;
+  let checkListEl = checkList(runCheck(), { roster });
   // 참고 경고(글만): 사람 이름 의심 · 말투 — 공개를 막지 않는다. 검사 모듈은 늦게 받는다(../review-warnings.ts)
   const warnBox = part === 'post' ? h('div', { class: 'adm-review-warn', 'data-review-warn': 'loading' }, h('p', { class: 'adm-help' }, '참고 경고(사람 이름 · 말투)를 재는 중…')) : null;
   const checkBox = h(
@@ -489,7 +491,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
       if (soon) return fail(soon);
       // 공개: 저장 전 자동 검사를 한 번 더. 금지 문구·개인정보는 막고, 대괄호 글자만 걸렸으면 한 번 더 눌러야 공개.
       const hits = runCheck();
-      const nextList = checkList(hits);
+      const nextList = checkList(hits, { roster });
       checkListEl.replaceWith(nextList);
       checkListEl = nextList;
       // 걸린 AI 초안의 문장이 그대로 남았으면 공개하지 않는다(글 만들기 화면 · 글 목록 편집기와 같은 비교). 대괄호 확인보다 먼저.

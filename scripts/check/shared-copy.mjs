@@ -16,7 +16,7 @@ import { importSpecifiers } from './rules.mjs';
 export const SHARED_COPY_SRC = 'src/lib';
 export const SHARED_COPY_DEST = 'supabase/functions/_shared';
 /** 복사하는 파일(원본 폴더 기준 이름). ai-guard.ts 가 import 하는 것을 모두 넣는다. tone.ts(말투 기준, docs/19)는 import 없는 단독 모듈 */
-export const SHARED_COPY_FILES = ['ai-guard.ts', 'content-rules.ts', 'privacy-patterns.ts', 'text-guard.ts', 'tone.ts'];
+export const SHARED_COPY_FILES = ['ai-guard.ts', 'content-rules.ts', 'privacy-patterns.ts', 'roster-rules.ts', 'text-guard.ts', 'tone.ts'];
 
 const FIX = '원본(src/lib)을 고친 뒤 node scripts/sync-shared.mjs 로 다시 복사하세요. 복사본은 직접 고치지 않습니다.';
 
