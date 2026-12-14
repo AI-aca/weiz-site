@@ -105,6 +105,10 @@ export function checkSame(v) {
     look(chips.filter((x) => x.it.v.pressed === 'true'), ['h', 'fs', 'radius', 'bg', 'color', 'border'], '고른 칩');
     look(chips.filter((x) => x.it.v.pressed !== 'true'), ['h', 'fs', 'radius', 'bg', 'color', 'border'], '칩');
 
+    // 접힌 칸 여는 글(summary): 크기 · 굵기 한 가지([자세히] 같은 글자 링크 꼴 도움말 열기는 따로 한 가지)
+    look(of('btn', (it) => it.variant === 'summary' && !it.where.endsWith('adm-help-more')), ['fs', 'fw', 'color'], '접힌 칸 여는 글');
+    look(of('btn', (it) => it.variant === 'summary' && it.where.endsWith('adm-help-more')), ['fs', 'fw', 'color', 'underline'], '도움말 [자세히]');
+
     // 같은 글자의 단추는 같은 갈래 · 높이(예: 목록 카드 [열어 보기] 가 한 화면만 작은 단추)
     const byText = new Map();
     for (const x of of('btn', (it) => ['primary', 'secondary', 'danger', 'small'].includes(it.variant) && !skipLook(it) && it.text && !INTENDED.sameText[it.text])) {
@@ -146,9 +150,10 @@ export function checkSame(v) {
 
     // 목록 카드
     look(of('card', (it) => it.variant === 'adm-card'), ['pad', 'radius', 'shadow'], '목록 카드');
-    for (const x of of('actions')) {
+    for (const p of ps) {
+      const off = p.items.filter((it) => it.kind === 'actions' && Math.abs(it.v.left) > 1);
       checks += 1;
-      if (Math.abs(x.it.v.left) > 1) fails.push(`카드 단추 줄 자리: ${x.where} 카드 안쪽 왼쪽에서 ${x.it.v.left}px 들어감(다른 목록 카드처럼 카드 폭 전체 — 대표 이미지 옆 단 밖으로)`);
+      if (off.length) fails.push(`카드 단추 줄 자리: ${p.key}:${p.role ?? '-'}@${width} 카드 ${off.length}장의 단추 줄이 카드 안쪽 왼쪽에서 ${off[0].v.left}px 들어감(다른 목록 카드처럼 카드 폭 전체 — 대표 이미지 옆 단 밖으로)`);
     }
 
     // 화면 머리말

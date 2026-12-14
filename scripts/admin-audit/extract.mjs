@@ -157,9 +157,11 @@ export function focusRings() {
   for (const el of els.slice(0, 80)) {
     el.focus({ preventScroll: true });
     if (document.activeElement !== el) continue;
-    const s = getComputedStyle(el);
+    // 숨긴 파일 칸은 보이는 단추 모양 이름표(.adm-file-btn)가 테두리를 그린다
+    const shown = el.matches('.adm-file-input') && el.previousElementSibling?.matches('.adm-file-btn') ? el.previousElementSibling : el;
+    const s = getComputedStyle(shown);
     const ring = s.outlineStyle !== 'none' && px(s.outlineWidth) > 0 ? `outline ${px(s.outlineWidth)}px ${s.outlineColor} off ${px(s.outlineOffset)}` : s.boxShadow !== 'none' ? `shadow ${s.boxShadow}` : 'none';
-    const kind = el.matches('input, select, textarea') ? 'field' : el.matches('.adm-chip') ? 'chip' : el.matches('.adm-btn') ? 'btn' : el.tagName === 'SUMMARY' ? 'summary' : el.tagName === 'A' ? 'link' : 'other';
+    const kind = shown !== el ? 'file' : el.matches('input, select, textarea') ? 'field' : el.matches('.adm-chip') ? 'chip' : el.matches('.adm-btn') ? 'btn' : el.tagName === 'SUMMARY' ? 'summary' : el.tagName === 'A' ? 'link' : 'other';
     out.push({ kind, text: (el.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 24) || el.getAttribute('aria-label') || el.id, ring });
   }
   document.activeElement?.blur?.();

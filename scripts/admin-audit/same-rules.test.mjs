@@ -69,3 +69,9 @@ test('켜고 끄는 단추(aria-pressed) · [전화 걸기] · 목록 줄 [공�
   ]);
   assert.deepEqual(r.fails, []);
 });
+
+test('접힌 칸 여는 글 굵기가 한 곳만 다르면 실패', () => {
+  const S = { ...BTN, h: 44, fs: 16, fw: '500', bg: 'none', border: 'none', padX: 0 };
+  const r = run([page('login', [item('btn', 'summary', '비밀번호를 잊었습니다', { ...S, fw: '400' }, 'main › details', '')]), page('write', [item('btn', 'summary', '더 넣기', S, 'main › adm-fold', '')])]);
+  assert.ok(r.fails.some((f) => f.startsWith('접힌 칸 여는 글')), r.fails.join('\n'));
+});
