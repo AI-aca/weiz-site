@@ -18,7 +18,9 @@
  * 유형 C: consent_checked === true(필수), criteria(1~40자, 예: 90점 이상), caption?(300자), 그림 칸 없음,
  *         groups 1~4묶음 [{ label: 중1 · 중2 · 중3 · 고등(겹치지 않음), rows 1~200줄 }](전체 500줄까지),
  *         rows 한 줄 { name(가린 이름 2~20자), school(1~40자), grade(묶음에 맞는 학년), score(90~100, 소수 둘째 자리까지) }.
- *         묶음 · 줄 순서는 받은 그대로 둔다. 가린 이름 꼴(가림 글자 O)은 guard.ts 가 본다(실명일 수 있으면 422 — 이름 글자는 응답에 넣지 않음).
+ *         요청 값은 받은 순서 그대로 둔다(멱등 비교) — 글을 그릴 때 묶음 안 줄을 학교 이름 가나다순으로 놓는다(render.ts sortRowsBySchool).
+ *         가린 이름 꼴(가림 글자 O) · 학교 칸 꼴은 guard.ts 가 본다(실명일 수 있으면 422 — 이름 · 학교 글자는 응답에 넣지 않음).
+ * 실패는 { code, status, field } — field 는 걸린 칸 자리(맨 위 칸 이름, 명단은 groups[i].rows[j].칸), 값은 싣지 않는다.
  * 모르는 칸은 버린다. 글자 칸은 NFC 로 맞추고 앞뒤 빈칸을 뗀다(보이지 않는 글자는 지우지 않는다 — guard.ts 가 막는다).
  */
 import {
@@ -118,7 +120,11 @@ export interface HonorsListRequest extends Common {
 
 export type IngestRequest = AnalysisRequest | HonorsRequest | HonorsListRequest;
 
-export type ParseResult = { ok: true; value: IngestRequest } | { ok: false; code: string; status: 400 | 413 };
+/**
+ * field: 걸린 칸 자리 — 본문 맨 위 칸 이름(center_id · image · analysis …), 유형 C 명단은 줄 · 칸까지(예: groups[1].rows[37].score).
+ * 본문 전체가 틀린 bad_body 에는 없다. 값은 싣지 않는다.
+ */
+export type ParseResult = { ok: true; value: IngestRequest } | { ok: false; code: string; status: 400 | 413; field?: string };
 
 /** 칸 길이 상한(코드 포인트) */
 export const LIMITS = {
@@ -155,10 +161,22 @@ const includes = (list: readonly string[], v: unknown): v is string => typeof v 
 class Bad extends Error {
   readonly code: string;
   readonly status: 400 | 413;
-  constructor(code: string, status: 400 | 413 = 400) {
+  field: string | undefined;
+  constructor(code: string, status: 400 | 413 = 400, field?: string) {
     super(code);
     this.code = code;
     this.status = status;
+    this.field = field;
+  }
+}
+
+/** f 안에서 난 검사 실패에 칸 자리를 붙인다(이미 더 안쪽 자리가 붙었으면 그대로) */
+function at<T>(field: string, f: () => T): T {
+  try {
+    return f();
+  } catch (e) {
+    if (e instanceof Bad && e.field === undefined) e.field = field;
+    throw e;
   }
 }
 
@@ -250,25 +268,30 @@ function parseGroups(v: unknown): HonorsListGroup[] {
   const L = HONORS_LIST_LIMITS;
   if (!Array.isArray(v) || v.length < 1 || v.length > L.groups) throw new Bad('bad_groups');
   let total = 0;
-  for (const g of v) {
-    if (!isRecord(g) || !Array.isArray(g.rows) || g.rows.length < 1) throw new Bad('bad_groups');
-    if (g.rows.length > L.groupRows) throw new Bad('too_many_rows');
+  v.forEach((g, i) => {
+    const gf = `groups[${i}]`;
+    if (!isRecord(g)) throw new Bad('bad_groups', 400, gf);
+    if (!Array.isArray(g.rows) || g.rows.length < 1) throw new Bad('bad_groups', 400, `${gf}.rows`);
+    if (g.rows.length > L.groupRows) throw new Bad('too_many_rows', 400, `${gf}.rows`);
     total += g.rows.length;
-  }
-  if (total > L.totalRows) throw new Bad('too_many_rows');
+  });
+  if (total > L.totalRows) throw new Bad('too_many_rows', 400, 'groups');
   const seen = new Set<string>();
-  return (v as Record<string, unknown>[]).map((g) => {
+  return (v as Record<string, unknown>[]).map((g, i) => {
+    const gf = `groups[${i}]`;
     const label = typeof g.label === 'string' ? clean(g.label) : g.label;
-    if (!includes(HONORS_LIST_GROUPS, label) || seen.has(label)) throw new Bad('bad_group_label');
+    if (!includes(HONORS_LIST_GROUPS, label) || seen.has(label)) throw new Bad('bad_group_label', 400, `${gf}.label`);
     seen.add(label);
     const grades = HONORS_LIST_GROUP_GRADES[label as HonorsListGroup['label']];
-    const rows = (g.rows as unknown[]).map((row): HonorsListRow => {
-      if (!isRecord(row)) throw new Bad('bad_row');
+    const rows = (g.rows as unknown[]).map((row, j): HonorsListRow => {
+      const rf = `${gf}.rows[${j}]`;
+      if (!isRecord(row)) throw new Bad('bad_row', 400, rf);
       const name = typeof row.name === 'string' ? clean(row.name) : null;
-      if (name === null || len(name) < L.name.min || len(name) > L.name.max) throw new Bad('bad_row_name');
+      if (name === null || len(name) < L.name.min || len(name) > L.name.max) throw new Bad('bad_row_name', 400, `${rf}.name`);
       const grade = typeof row.grade === 'string' ? clean(row.grade) : row.grade;
-      if (!includes(grades, grade)) throw new Bad('bad_row_grade');
-      return { name, school: text(row.school, L.school, 'bad_row_school'), grade, score: score(row.score) };
+      if (!includes(grades, grade)) throw new Bad('bad_row_grade', 400, `${rf}.grade`);
+      const school = at(`${rf}.school`, () => text(row.school, L.school, 'bad_row_school'));
+      return { name, school, grade, score: at(`${rf}.score`, () => score(row.score)) };
     });
     return { label: label as HonorsListGroup['label'], rows };
   });
@@ -332,7 +355,7 @@ export function parseRequest(body: unknown, headerKey: string | null = null): Pa
   try {
     return { ok: true, value: parse(body, headerKey) };
   } catch (e) {
-    if (e instanceof Bad) return { ok: false, code: e.code, status: e.status };
+    if (e instanceof Bad) return e.field === undefined ? { ok: false, code: e.code, status: e.status } : { ok: false, code: e.code, status: e.status, field: e.field };
     throw e;
   }
 }
@@ -341,30 +364,30 @@ function parse(body: unknown, headerKey: string | null): IngestRequest {
   if (!isRecord(body)) throw new Bad('bad_body');
 
   const key = body.idempotency_key;
-  if (typeof key !== 'string' || !KEY_RE.test(key)) throw new Bad('bad_idempotency_key');
+  if (typeof key !== 'string' || !KEY_RE.test(key)) throw new Bad('bad_idempotency_key', 400, 'idempotency_key');
   const hk = (headerKey ?? '').trim();
-  if (hk !== '' && hk !== key) throw new Bad('idempotency_key_mismatch');
+  if (hk !== '' && hk !== key) throw new Bad('idempotency_key_mismatch', 400, 'idempotency_key');
 
   const kind = body.kind;
-  if (kind !== 'exam_analysis' && kind !== 'exam_honors' && kind !== 'exam_honors_list') throw new Bad('bad_kind');
+  if (kind !== 'exam_analysis' && kind !== 'exam_honors' && kind !== 'exam_honors_list') throw new Bad('bad_kind', 400, 'kind');
   /** 유형 B · C(우수자): 범위 학교 · 학년을 받는다 */
   const honors = (kind as IngestKind) !== 'exam_analysis';
 
-  if (!includes(ALLOWED_CENTERS, body.center_id)) throw new Bad('bad_center');
+  if (!includes(ALLOWED_CENTERS, body.center_id)) throw new Bad('bad_center', 400, 'center_id');
   const center_id = body.center_id as CenterId;
 
-  const school_name = text(body.school_name, LIMITS.school, 'bad_school');
-  if (school_name === HONORS_ALL_SCHOOL && !honors) throw new Bad('bad_school');
+  const school_name = at('school_name', () => text(body.school_name, LIMITS.school, 'bad_school'));
+  if (school_name === HONORS_ALL_SCHOOL && !honors) throw new Bad('bad_school', 400, 'school_name');
 
   const grade = typeof body.grade === 'string' ? clean(body.grade) : body.grade;
   const gradeOk = includes(ALLOWED_GRADES, grade) || (honors && includes(HONORS_EXTRA_GRADES, grade));
-  if (!gradeOk) throw new Bad('bad_grade');
+  if (!gradeOk) throw new Bad('bad_grade', 400, 'grade');
 
   const year = body.year;
-  if (typeof year !== 'number' || !Number.isSafeInteger(year) || year < 2000 || year > 2100) throw new Bad('bad_year');
-  if (!includes(ALLOWED_SEMESTERS, body.semester)) throw new Bad('bad_semester');
-  const exam_name = text(body.exam_name, LIMITS.exam, 'bad_exam_name');
-  if (!includes(ALLOWED_SUBJECTS, body.subject)) throw new Bad('bad_subject');
+  if (typeof year !== 'number' || !Number.isSafeInteger(year) || year < 2000 || year > 2100) throw new Bad('bad_year', 400, 'year');
+  if (!includes(ALLOWED_SEMESTERS, body.semester)) throw new Bad('bad_semester', 400, 'semester');
+  const exam_name = at('exam_name', () => text(body.exam_name, LIMITS.exam, 'bad_exam_name'));
+  if (!includes(ALLOWED_SUBJECTS, body.subject)) throw new Bad('bad_subject', 400, 'subject');
 
   const common: Common = {
     idempotency_key: key,
@@ -375,17 +398,17 @@ function parse(body: unknown, headerKey: string | null): IngestRequest {
     semester: body.semester as string,
     exam_name,
     subject: body.subject as string,
-    title: optText(body.title, LIMITS.title, 'bad_title'),
-    summary: optText(body.summary, LIMITS.summary, 'bad_summary'),
+    title: at('title', () => optText(body.title, LIMITS.title, 'bad_title')),
+    summary: at('summary', () => optText(body.summary, LIMITS.summary, 'bad_summary')),
   };
 
-  if (!honors) return { ...common, kind: 'exam_analysis', analysis: parseAnalysis(body.analysis) };
+  if (!honors) return { ...common, kind: 'exam_analysis', analysis: at('analysis', () => parseAnalysis(body.analysis)) };
 
-  if (body.consent_checked !== true) throw new Bad('consent_required');
-  const caption = optText(body.caption, LIMITS.caption, 'bad_caption');
+  if (body.consent_checked !== true) throw new Bad('consent_required', 400, 'consent_checked');
+  const caption = at('caption', () => optText(body.caption, LIMITS.caption, 'bad_caption'));
   if (kind === 'exam_honors_list') {
-    const criteria = text(body.criteria, HONORS_LIST_LIMITS.criteria, 'bad_criteria');
-    return { ...common, kind: 'exam_honors_list', consent_checked: true, criteria, groups: parseGroups(body.groups), caption };
+    const criteria = at('criteria', () => text(body.criteria, HONORS_LIST_LIMITS.criteria, 'bad_criteria'));
+    return { ...common, kind: 'exam_honors_list', consent_checked: true, criteria, groups: at('groups', () => parseGroups(body.groups)), caption };
   }
-  return { ...common, kind: 'exam_honors', consent_checked: true, image: parseImage(body.image), caption };
+  return { ...common, kind: 'exam_honors', consent_checked: true, image: at('image', () => parseImage(body.image)), caption };
 }

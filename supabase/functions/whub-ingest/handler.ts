@@ -6,8 +6,8 @@
  *   2. WHUB_INGEST_MODE 가 live 가 아니거나 공유 비밀 값이 없으면 503(DB · 저장소에 닿지 않음)
  *   3. Content-Length 또는 읽은 바이트가 15MB 를 넘으면 413
  *   4. 서명(x-whub-timestamp · x-whub-signature) 검증 실패 401
- *   5. UTF-8 · JSON · 요청 모양 검사 실패 400(이미지 10MB 초과는 413)
- *   6. 글을 만들어 글자 안전장치 — 막음이 있으면 422(칸 · 규칙 이름만)
+ *   5. UTF-8 · JSON · 요청 모양 검사 실패 400(이미지 10MB 초과는 413) — { ok: false, error, field? }(field 는 걸린 칸 자리, 값 없음)
+ *   6. 글을 만들어 글자 안전장치 — 막음이 있으면 422 { ok: false, error: 'guard_blocked', field, rule, blocks }(첫 걸림 + 모두, 칸 · 규칙 이름만)
  *   7. 멱등 선점: whub_ingest_logs 에 processing 줄을 넣는다. 같은 키가 이미 있으면
  *        succeeded + 같은 내용 → 200 { idempotent: true, post_id }(새 글 없음)
  *        succeeded + 다른 내용 → 409 idempotency_payload_mismatch
@@ -163,7 +163,8 @@ export async function handle(method: string, headers: HeaderGetter, readRawBody:
   }
   const headerKey = headers.get('idempotency-key') ?? headers.get('x-whub-idempotency-key');
   const parsed = parseRequest(json, headerKey);
-  if (!parsed.ok) return fail(parsed.status, parsed.code);
+  // 걸린 칸 자리(field — 맨 위 칸 이름, 명단은 groups[i].rows[j].칸)를 함께 돌려준다(값은 싣지 않는다)
+  if (!parsed.ok) return fail(parsed.status, parsed.code, parsed.field === undefined ? {} : { field: parsed.field });
   const req: IngestRequest = parsed.value;
 
   // 6. 글자 안전장치(이미지 주소는 아직 없다 — 글자 칸은 주소와 무관)
@@ -176,7 +177,8 @@ export async function handle(method: string, headers: HeaderGetter, readRawBody:
   const guard = checkIngestText(req, renderPost(req, ''), centerNames);
   if (guard.blocks.length > 0) {
     deps.log(`guard_blocked:${guard.blocks.map((b) => b.rule).join(',')}`);
-    return fail(422, 'guard_blocked', { blocks: guard.blocks });
+    // 400 과 같은 꼴로 첫 걸림의 칸 자리 · 규칙을 맨 위에 두고, 걸린 것 모두는 blocks 에(칸 · 규칙 이름만)
+    return fail(422, 'guard_blocked', { field: guard.blocks[0].field, rule: guard.blocks[0].rule, blocks: guard.blocks });
   }
 
   // 7. 멱등 선점

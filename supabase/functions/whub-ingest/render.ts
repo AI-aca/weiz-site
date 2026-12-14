@@ -192,11 +192,22 @@ export function honorsListLead(req: HonorsListRequest): string {
   return [lead, facts, ...hint].join('\n\n');
 }
 
-/** 묶음 하나: 여는 줄 + 4칸 표 + 닫는 줄(post-body.ts 접는 명단) */
+/** 학교 이름 가나다순 비교(한국어 정렬) */
+const SCHOOL_ORDER = new Intl.Collator('ko');
+
+/**
+ * 묶음 안 줄 순서(원장님 결정 2026-12-14): 학교 이름 가나다순, 같은 학교 안에서는 받은 순서 그대로(점수순으로 바꾸지 않는다).
+ * Array.prototype.sort 는 안정 정렬이라 같은 학교의 줄은 받은 순서가 유지된다. 받은 배열은 바꾸지 않는다.
+ */
+export function sortRowsBySchool<T extends { school: string }>(rows: readonly T[]): T[] {
+  return [...rows].sort((a, b) => SCHOOL_ORDER.compare(a.school, b.school));
+}
+
+/** 묶음 하나: 여는 줄 + 4칸 표 + 닫는 줄(post-body.ts 접는 명단). 줄은 학교순(sortRowsBySchool) */
 export function rosterMarkdown(group: HonorsListRequest['groups'][number], open: boolean): string {
   const table = tableMarkdown(
     ROSTER_HEAD,
-    group.rows.map((r) => [r.name, r.school, r.grade, scoreText(r.score)]),
+    sortRowsBySchool(group.rows).map((r) => [r.name, r.school, r.grade, scoreText(r.score)]),
   );
   return [`::: 명단${open ? ' 펼침' : ''}: ${group.label} · ${group.rows.length}명`, table, ':::'].join('\n');
 }

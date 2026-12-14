@@ -72,6 +72,15 @@ export const HONORS_LIST_LIMITS = {
   scoreMin: 90,
   scoreMax: 100,
 } as const;
+/**
+ * 명단 학교 칸의 끝 글자(학교 이름 꼴). 이 가운데 하나로 끝나지 않으면 422 bad_row_school_form(guard.ts).
+ * "학교"가 초등학교 · 중학교 · 고등학교 · 국제학교를 모두 덮고, 초 · 중 · 고는 줄인 이름(가짜초 · 가짜중 · 가짜고)이다.
+ * W-HUB 가 보내는 실제 학교 이름 꼴을 받으면 이 목록만 고친다.
+ * W-HUB 우수자 그림은 고등 묶음에서 학교 이름 뒤에 학년을 붙여 쓴다(예: 가짜고2) — 끝의 숫자 한 자는 떼고 본다(HONORS_LIST_SCHOOL_GRADE_TAIL).
+ */
+export const HONORS_LIST_SCHOOL_ENDINGS: readonly string[] = ['학교', '초', '중', '고'];
+export const HONORS_LIST_SCHOOL_GRADE_TAIL = /[0-9]$/;
+
 /** 이 줄 수까지는 명단 묶음을 처음부터 펼쳐 둔다(넘으면 모두 접고 묶음 제목 · 인원만 보인다 — render.ts) */
 export const HONORS_LIST_OPEN_MAX = 40;
 

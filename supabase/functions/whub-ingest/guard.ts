@@ -10,7 +10,9 @@
  *   banned      금지 문구(content-rules.ts findBanned — 공개 버튼 검사 · 배포 검사와 같은 목록)
  *   hq_result   본사 실적 꼴(와이즈만 · 본사 · 전국 뒤 40자 안 숫자 — ai-guard.ts HQ_RE 와 같은 식)
  *   exaggeration 과장 · 단정 낱말 · 성과 100%(tone.ts findExaggeration — 배포 검사 visible-exaggeration 과 같음)
- *   unmasked_name 유형 C 명단의 이름이 W-HUB 가림 꼴이 아님(실명일 수 있음 — isMaskedName). 칸 자리(groups[i].rows[j].name)만 알린다
+ *   unmasked_name 유형 C 명단의 이름이 가림 꼴이 아님(실명일 수 있음 — src/lib/roster-rules.ts MASKED_NAME_RE). 칸 자리(groups[i].rows[j].name)만 알린다
+ *   bad_row_school_form 유형 C 명단의 학교 칸이 학교 이름 꼴이 아님(끝이 config.ts HONORS_LIST_SCHOOL_ENDINGS 가 아님 — 실명이 학교 칸으로 들어오는 길을 막음)
+ *   name_suspect 유형 C 명단의 학교 칸에 사람 이름 의심(personNameSuspects)이 1건이라도 있음(학교 칸은 이름이 올 자리가 아니므로 막는다)
  * 유형 C 명단: 본문 검사는 명단을 뺀 머리 글(RenderedPost.checkBody)만 본다 — 가린 이름 수백 개가 사람 이름 의심 수에 들지 않게.
  *   제목 · 요약 · 학교 · 시험 · 기준 같은 자유 글 칸의 이름 검사는 그대로다. 명단의 학교 칸은 줄마다(같은 글자는 한 번만 재고) 같은 막음 검사를 한다.
  * 경고(guard_summary 에 수만 남기고 pending 으로 넣는다 — 원장님이 /admin/review/ 에서 본다)
@@ -19,6 +21,8 @@
  * 응답 · 기록에는 칸 이름 · 규칙 이름 · 수만 넣는다(걸린 글자 · 개인정보 원문은 넣지 않는다).
  */
 import { personNames, personNameSuspects } from '../_shared/ai-guard.ts';
+import { isMaskedName } from '../_shared/roster-rules.ts';
+import { HONORS_LIST_SCHOOL_ENDINGS, HONORS_LIST_SCHOOL_GRADE_TAIL } from './config.ts';
 import { findBanned } from '../_shared/content-rules.ts';
 import { emailPattern, phonePattern, rrnPattern } from '../_shared/privacy-patterns.ts';
 import { HIDDEN_CHAR_RE, hasBidiControl, hiddenTextHits, stripHidden } from '../_shared/text-guard.ts';
@@ -30,7 +34,16 @@ import type { RenderedPost } from './render.ts';
 export const HQ_SOURCE = '(?:와이즈만|본사|전국)[^\\n]{0,40}?\\p{N}';
 const hqRe = () => new RegExp(HQ_SOURCE, 'gu');
 
-export type BlockRule = 'hidden' | 'privacy' | 'person_name' | 'banned' | 'hq_result' | 'exaggeration' | 'unmasked_name';
+export type BlockRule =
+  | 'hidden'
+  | 'privacy'
+  | 'person_name'
+  | 'banned'
+  | 'hq_result'
+  | 'exaggeration'
+  | 'unmasked_name'
+  | 'bad_row_school_form'
+  | 'name_suspect';
 
 export interface BlockHit {
   field: string;
@@ -51,16 +64,16 @@ export interface GuardResult {
   summary: GuardSummary;
 }
 
-export const GUARD_VERSION = 'whub-guard-2';
+export const GUARD_VERSION = 'whub-guard-3';
 
-/**
- * W-HUB 가린 이름 꼴(가림 글자는 영문 대문자 O, W-HUB 와 맞춘 규칙 2026-12-14).
- *   한글 1~2자 이름: 첫 글자 + O(김O) · 3자: 가운데만(김O현) · 4자 이상: 첫 · 끝만 남김(남OO현)
- *   한글이 아닌 이름: 첫 글자(글자) 뒤 전부 O(JOOO)
- * 이 꼴이 아니면(가림 글자 없음 · 소문자 o · 다른 자리를 가림 등) 실명일 수 있다고 보고 막는다.
- */
-const MASKED_NAME_RE = /^(?:[가-힣](?:O|O[가-힣]|O{2,}[가-힣])|(?!\p{Script=Hangul})\p{L}O+)$/u;
-export const isMaskedName = (name: string): boolean => MASKED_NAME_RE.test(name);
+/** 가린 이름 판정(한 곳 — src/lib/roster-rules.ts, 서버는 _shared 복사본). 시험이 같은 함수를 부르게 다시 내보낸다 */
+export { isMaskedName };
+
+/** 명단 학교 칸이 학교 이름 꼴인가(끝의 학년 숫자 한 자를 뗀 뒤 끝 글자가 HONORS_LIST_SCHOOL_ENDINGS 가운데 하나) */
+export const isSchoolForm = (school: string): boolean => {
+  const s = school.replace(HONORS_LIST_SCHOOL_GRADE_TAIL, '');
+  return HONORS_LIST_SCHOOL_ENDINGS.some((e) => s.length > e.length && s.endsWith(e));
+};
 
 /** 검사용 글자: NFC + 보이지 않는 글자 지움(010(U+200B)-… 가 빠져나가지 않게) */
 const forCheck = (s: string) => stripHidden(s.normalize('NFC'));
@@ -163,15 +176,25 @@ export function checkIngestText(req: IngestRequest, post: RenderedPost, centerNa
     suspects += personNameSuspects(t).length;
   }
 
-  // 유형 C 명단: 이름은 가림 꼴만 보고(이름 글자를 이름 검사에 넣지 않는다), 학교는 같은 막음 검사(같은 글자는 한 번만 잰다)
+  // 유형 C 명단: 이름은 가림 꼴만 보고(이름 글자를 이름 검사에 넣지 않는다), 학교는 학교 꼴 · 사람 이름 의심 · 같은 막음 검사
+  // (같은 글자는 한 번만 잰다). 칸 자리는 받은 요청의 자리다(글에서는 학교순으로 다시 놓지만 W-HUB 가 찾을 수 있게).
   if (req.kind === 'exam_honors_list') {
     const schoolRules = new Map<string, BlockRule[]>();
+    const schoolCheck = (t: string): BlockRule[] => {
+      if (!t) return [];
+      const out: BlockRule[] = [];
+      if (!isSchoolForm(t)) out.push('bad_row_school_form');
+      const rules = blockRules(t);
+      out.push(...rules);
+      if (!rules.includes('person_name') && personNameSuspects(t).length > 0) out.push('name_suspect');
+      return out;
+    };
     req.groups.forEach((g, i) =>
       g.rows.forEach((r, j) => {
         if (!isMaskedName(r.name)) add(`groups[${i}].rows[${j}].name`, 'unmasked_name');
         const t = forCheck(r.school);
         let rules = schoolRules.get(t);
-        if (!rules) schoolRules.set(t, (rules = t ? blockRules(t) : []));
+        if (!rules) schoolRules.set(t, (rules = schoolCheck(t)));
         for (const rule of rules) add(`groups[${i}].rows[${j}].school`, rule);
       }),
     );
