@@ -5,6 +5,7 @@
  * 디자인: 사이트 토큰을 쓰되 장식 없이 흰 바탕, 정보 밀도 우선. 표 대신 카드 목록(휴대폰 우선).
  */
 import Base from '../../layouts/Base.astro';
+import Logo from '../common/Logo.astro';
 import { BRAND } from '../../lib/site';
 import { ADMIN_NAV } from './nav';
 
@@ -22,7 +23,8 @@ const { title, active, bare = false } = Astro.props;
 <Base title={`${title} | ${BRAND} 관리자`} description="관리자 전용 화면" noindex>
   <div class="adm">
     <header class="adm-top">
-      <a class="adm-brand" href="/admin/">{BRAND} 관리자</a>
+      {/* 로고 그림은 alt=""(Logo.astro) — 화면 읽기 이름은 "{BRAND} 관리자" 한 번(400px 미만에서 눈에만 숨긴 글자도 읽힌다) */}
+      <a class="adm-brand" href="/admin/"><Logo tone="light" class="adm-brand__logo" /><span><span class="adm-brand__word">{BRAND}</span> 관리자</span></a>
       {
         !bare && (
           <div class="adm-top__user">
@@ -112,11 +114,55 @@ const { title, active, bare = false } = Astro.props;
     flex: none;
     display: inline-flex;
     align-items: center;
+    gap: 8px;
     min-height: var(--tap);
     font-family: var(--f-display);
     font-size: 17px;
     font-weight: 600;
     text-decoration: none;
+  }
+
+  /* 로고(밝은 바탕용 남색, common/Logo.astro): 머리 한 줄 60px 안 — 높이만 정하고 폭은 그림 비율 */
+  .adm-brand__logo {
+    position: relative;
+    flex: none;
+    width: auto;
+    height: 28px;
+  }
+
+  /* 그림을 못 받을 때 깨진 그림 상자를 머리 바탕색으로 덮는다(common/Logo.astro, 방문자 머리와 같은 방식) */
+  .adm-brand__logo::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--c-surface);
+  }
+
+  /*
+   * 400px 미만은 오른쪽 이름 칸(이름 / 센터 역할)이 말줄임 없이 보이게 글자 WEIZMANN 을 눈에만 숨긴다 — 로고 그림이 사이트 이름을 대신 보이고
+   * "관리자" 글자는 남긴다. 화면 읽기 이름은 "WEIZMANN 관리자" 그대로(방문자 센터 머리 .center-header__brand 와 같은 규칙, 총괄 결정 2026-12-15).
+   */
+  .adm-brand__word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    border: 0;
+    white-space: nowrap;
+  }
+
+  @media (min-width: 400px) {
+    .adm-brand__word {
+      position: static;
+      width: auto;
+      height: auto;
+      margin: 0;
+      overflow: visible;
+      clip-path: none;
+    }
   }
 
   .adm-top__user {
