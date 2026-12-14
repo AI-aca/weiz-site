@@ -261,13 +261,15 @@ const kindChips = kinds.length > 1 ? kinds : [];
     list-style: none;
   }
 
+  /* 빈 상자는 어디서나 같은 꼴 — 안쪽 24px 16px · 15px 본문 색 · 가운데(posts/card-row.css .crow-empty 기준, 채점 #138 뒤 총괄 6). 바탕은 구역 바탕과 나뉘게 곳마다 */
   .plist__status {
-    padding: 24px 18px;
+    padding: 24px 16px;
     border: 1px solid var(--c-line);
     border-radius: var(--radius);
     background: var(--c-bg-alt);
     font-size: 15px;
     color: var(--c-body);
+    text-align: center;
   }
 
   .plist__more {
