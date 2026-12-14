@@ -18,7 +18,7 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
 
     <form class="adm-form" data-newpw-form novalidate hidden>
       <div class="adm-field">
-        <label for="newpw">새 비밀번호</label>
+        <label for="newpw">새 비밀번호<span class="adm-req"> (필수)</span></label>
         <input
           id="newpw"
           class="adm-input"
@@ -32,7 +32,7 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
         <p class="adm-help" id="newpw-help">10자 이상</p>
       </div>
       <div class="adm-field">
-        <label for="newpw2">새 비밀번호 확인</label>
+        <label for="newpw2">새 비밀번호 확인<span class="adm-req"> (필수)</span></label>
         <input id="newpw2" class="adm-input" name="password2" type="password" autocomplete="new-password" required />
       </div>
       <p class="adm-form__error" role="alert" data-newpw-message hidden></p>

@@ -252,7 +252,8 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       memoBlock = h(
         'div',
         { class: 'adm-field' },
-        h('label', { for: id }, '관리자 메모'),
+        // 비우면 null 로 저장(아래 메모 저장) — (선택)(총괄 결정 D3)
+        h('label', { for: id }, '관리자 메모', h('span', { class: 'adm-req' }, ' (선택)')),
         area,
         h('p', { class: 'adm-help' }, '방문자에게는 보이지 않습니다.'),
         save,

@@ -261,7 +261,7 @@ export const SCREENS = [
   {
     key: 'reset-link-error', name: '비밀번호 재설정(칸 오류)', path: '/admin/reset/', roles: ['manager'], ready: '[data-newpw-form]:not([hidden])',
     open: async (page) => {
-      await page.getByLabel('새 비밀번호', { exact: true }).fill('short');
+      await page.getByLabel('새 비밀번호 (필수)', { exact: true }).fill('short');
       await page.getByLabel('새 비밀번호 확인').fill('short');
       await page.getByRole('button', { name: '비밀번호 저장' }).click();
       await page.getByText('비밀번호는 10자 이상이어야 합니다.').waitFor();

@@ -1718,13 +1718,13 @@ async function main() {
         assert.equal(auth.length, 0, '빈 칸인데 로그인 요청이 갔습니다');
         assert.equal(new URL(page.url()).search.includes('password'), false, '비밀번호가 주소에 실렸습니다(폼 기본 제출)');
         await page.getByLabel('이메일').first().fill('manager@example.test');
-        await page.getByLabel('비밀번호', { exact: true }).fill('wrong-password');
+        await page.getByLabel('비밀번호 (필수)', { exact: true }).fill('wrong-password');
         await page.getByRole('button', { name: '로그인', exact: true }).click();
         await page.getByText('이메일 또는 비밀번호가 맞지 않습니다.').waitFor();
         assert.equal(await page.getByRole('button', { name: '로그인', exact: true }).isEnabled(), true, '실패 뒤 다시 누를 수 있어야 함');
         assert.equal(await page.locator('[data-login-already]').isHidden(), true);
         await checkScreen(page, `로그인 실패 ${width}`, width);
-        await page.getByLabel('비밀번호', { exact: true }).fill('fake-password-123');
+        await page.getByLabel('비밀번호 (필수)', { exact: true }).fill('fake-password-123');
         await page.getByRole('button', { name: '로그인', exact: true }).click();
         await page.waitForURL(`${BASE}/admin/inquiries/`);
         const tokenCalls = auth.filter((a) => a.grant === 'password');
@@ -1737,7 +1737,7 @@ async function main() {
       await setup(evil, { adminRows: [{ id: MANAGER.id }] });
       await evil.goto(`${BASE}/admin/login/?next=${encodeURIComponent('//evil.example/')}`);
       await evil.getByLabel('이메일').first().fill('manager@example.test');
-      await evil.getByLabel('비밀번호', { exact: true }).fill('fake-password-123');
+      await evil.getByLabel('비밀번호 (필수)', { exact: true }).fill('fake-password-123');
       await evil.getByRole('button', { name: '로그인', exact: true }).click();
       await evil.waitForURL(`${BASE}/admin/`);
 
@@ -1746,7 +1746,7 @@ async function main() {
       const s = await setup(stranger, { adminRows: [] });
       await stranger.goto(`${BASE}/admin/login/`);
       await stranger.getByLabel('이메일').first().fill('someone@example.test');
-      await stranger.getByLabel('비밀번호', { exact: true }).fill('fake-password-123');
+      await stranger.getByLabel('비밀번호 (필수)', { exact: true }).fill('fake-password-123');
       await stranger.getByRole('button', { name: '로그인', exact: true }).click();
       await stranger.getByText('권한이 없습니다. 관리자로 등록된 계정이 아닙니다.').waitFor();
       assert.ok(s.auth.some((a) => a.path.endsWith('/logout')), '관리자가 아닌 계정을 로그아웃하지 않았습니다');
@@ -1787,11 +1787,11 @@ async function main() {
         await form.waitFor();
         assert.equal(await page.locator('[data-newpw-invalid]').isHidden(), true);
         await checkScreen(page, `재설정 폼 ${width}`, width);
-        await page.getByLabel('새 비밀번호', { exact: true }).fill('short');
+        await page.getByLabel('새 비밀번호 (필수)', { exact: true }).fill('short');
         await page.getByLabel('새 비밀번호 확인').fill('short');
         await page.getByRole('button', { name: '비밀번호 저장' }).click();
         await page.getByText('비밀번호는 10자 이상이어야 합니다.').waitFor();
-        await page.getByLabel('새 비밀번호', { exact: true }).fill('fake-password-123');
+        await page.getByLabel('새 비밀번호 (필수)', { exact: true }).fill('fake-password-123');
         await page.getByLabel('새 비밀번호 확인').fill('fake-password-124');
         await page.getByRole('button', { name: '비밀번호 저장' }).click();
         await page.getByText('두 비밀번호가 같지 않습니다.').waitFor();
