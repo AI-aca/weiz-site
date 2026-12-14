@@ -13,6 +13,7 @@ import {
   isSunday,
   localDateString,
   readLastSubmit,
+  reserveTitle,
   spamCheck,
   submitInquiry,
   telHref,
@@ -162,10 +163,20 @@ function init(root: HTMLElement): void {
       el.hidden =
         when === 'schedule' || when === 'notevent' ? kind === 'event' : when === 'notconsult' ? kind === 'consult' : when !== kind;
     }
+    // 설명회 참석은 학부모 연락처의 짝(희망 날짜)이 숨으므로 한 줄 전체로
+    for (const el of form.querySelectorAll<HTMLElement>('[data-full-when]')) el.classList.toggle('bf-full', el.dataset.fullWhen === kind);
     // 양식을 둘러싼 예약 구역(ReserveSection)의 순서 단계 중 종류에 매인 것(03 은 진단 테스트만)
-    for (const el of root.closest('[data-reserve-section]')?.querySelectorAll<HTMLElement>('[data-step-kind]') ?? []) {
+    const section = root.closest('[data-reserve-section]');
+    for (const el of section?.querySelectorAll<HTMLElement>('[data-step-kind]') ?? []) {
       el.hidden = el.dataset.stepKind !== kind;
     }
+    // 제목: 설명회 참석이면 "참석 예약"(글 속 예약 창과 같은 글), 그 밖은 "진단 테스트 · 상담 예약"
+    for (const el of section?.querySelectorAll<HTMLElement>('[data-title-kind]') ?? []) {
+      el.hidden = (el.dataset.titleKind === 'event') !== (kind === 'event');
+    }
+    // 독립 예약 화면(/reserve/, 제목이 h1)은 탭 제목 앞부분도 같이 바꾼다("… | 브랜드")
+    const cut = document.title.indexOf(' | ');
+    if (section?.querySelector('h1#reserve-title') && cut >= 0) document.title = `${reserveTitle(kind)}${document.title.slice(cut)}`;
     if (kind === 'event') void loadEvents();
   };
 

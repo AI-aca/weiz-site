@@ -52,6 +52,21 @@ export const TIME_OPTIONS: readonly string[] = [
 export const INTEREST_OPTIONS: readonly string[] = ['수학 교과', '수학 사고력', '과학 교과', '과학 사고력', '고입 준비', '영재교육원 준비'];
 export const INTEREST_OTHER = '기타';
 export const INTEREST_OTHER_MAX = 100;
+/** 기타 글 칸의 이름(낭독기 이름표 · 보이는 안내 placeholder 가 같은 글) */
+export const INTEREST_OTHER_LABEL = `기타 관심 분야(${INTEREST_OTHER_MAX}자 이내)`;
+
+/**
+ * 예약 제목 — 한 곳에서 꺼내 쓴다.
+ * BOOKING_HEADING: 글 속 예약 창(posts/reserve.ts)의 종류별 제목. 세 예약 화면(ReserveSection)도 설명회 참석이면 이 event 제목을 쓴다.
+ * RESERVE_TITLE: 세 예약 화면의 진단 테스트 · 상담 제목(/reserve/ 의 탭 제목 앞부분도 같음).
+ */
+export const BOOKING_HEADING: Readonly<Record<InquiryKind, string>> = { event: '참석 예약', test: '진단 테스트 예약', consult: '상담 예약' };
+export const RESERVE_TITLE = '진단 테스트 · 상담 예약';
+
+/** 세 예약 화면의 제목: 설명회 참석이면 "참석 예약", 그 밖은 RESERVE_TITLE */
+export function reserveTitle(kind: string): string {
+  return kind === 'event' ? BOOKING_HEADING.event : RESERVE_TITLE;
+}
 const INTEREST_HEAD = '관심 분야: ';
 const OTHER_HEAD = `${INTEREST_OTHER}: `;
 

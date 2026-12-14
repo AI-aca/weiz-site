@@ -14,7 +14,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { submitInquiry, toInquiryRow, type InquiryInput } from '../../../lib/booking.ts';
+import { localDateString, submitInquiry, toInquiryRow, type InquiryInput } from '../../../lib/booking.ts';
 
 function readEnv(): { url: string; key: string } | null {
   let text = '';
@@ -92,7 +92,7 @@ const testInput: InquiryInput = {
   center_id: 'songdo',
   subject: 'math',
   method: '',
-  preferred_date: '2026-12-31',
+  preferred_date: localDateString(new Date(Date.now() + 30 * 86_400_000)), // 오늘 + 30일(날짜를 박으면 그날 뒤 떨어짐)
   preferred_time: '평일 16:00–18:00',
   student_name: '[테스트] 제출확인',
   school: '[테스트]',

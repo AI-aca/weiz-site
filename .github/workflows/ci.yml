@@ -77,6 +77,9 @@ jobs:
         run: node scripts/quality/record.mjs posts-e2e -- node --test src/components/posts/tests/posts.e2e.mjs
       - name: 카드 목록 · 바로 보기 창 시험(가짜 응답)
         run: node scripts/quality/record.mjs modal-e2e -- node --test src/components/posts/tests/modal.e2e.mjs
+      # ci:local 의 reserve-e2e 와 같은 목록(채점 #136 E — 창 안 예약 시험이 CI 밖에 있었다)
+      - name: 공지 종류 칩 · 센터 카드 규격 · 창 안 예약 시험(가짜 응답)
+        run: node scripts/quality/record.mjs reserve-e2e -- node --test --test-concurrency=1 src/components/posts/tests/reserve.e2e.mjs
       - name: 센터 가짜 데이터 시험
         run: node scripts/quality/record.mjs center-fake -- node --test src/components/center/tests/fake-data.test.mjs
       - name: 합격 실적 · 설명회 시험(가짜 응답)

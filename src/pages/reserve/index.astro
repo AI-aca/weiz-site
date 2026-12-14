@@ -8,13 +8,14 @@
 import HubLayout from '../../layouts/HubLayout.astro';
 import ReserveSection from '../../components/forms/ReserveSection.astro';
 import { BRAND } from '../../lib/site';
+import { RESERVE_TITLE } from '../../lib/booking';
 import { centerCountWord, getCenters } from '../../lib/centers';
 
 const centers = await getCenters();
 ---
 
 <HubLayout
-  title={`진단 테스트 · 상담 예약 | ${BRAND}`}
+  title={`${RESERVE_TITLE} | ${BRAND}`}
   description="[예약 페이지 설명 문구 — 확정 필요]"
   reserveHref="#reserve"
 >

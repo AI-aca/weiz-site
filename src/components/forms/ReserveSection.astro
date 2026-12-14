@@ -4,7 +4,7 @@
  * 왼쪽 kicker + 제목 + 순서 3단계(PC 에서 따라 내려옴) | 오른쪽 흰 상자 안 예약 양식(BookingForm).
  * 1024px 이상 2단, 그 아래는 제목 → 양식. 양식 칸 · 문구 · 동작은 BookingForm 그대로(docs/06).
  */
-import type { InquiryKind } from '../../lib/booking';
+import { BOOKING_HEADING, RESERVE_TITLE, type InquiryKind } from '../../lib/booking';
 import BookingForm from './BookingForm.astro';
 
 interface Props {
@@ -25,6 +25,8 @@ const { kicker, level = 'h2', tone = 'base', mode, centerId, kind, readQuery = f
 const Heading = level;
 /** BookingForm 의 처음 종류와 같게(기본 진단 테스트) */
 const initialKind: InquiryKind = kind ?? 'test';
+/** 제목 두 줄(휴대폰에서 " · " 뒤를 꺾는다) */
+const [titleA, titleB] = RESERVE_TITLE.split(' · ');
 ---
 
 {/* 바탕(tone) · 센터 칩 줄 높이는 style 로 넘긴다 — 통합 메인 렌더를 막는 CSS 예산(16KB) 때문에 규칙을 늘리지 않음 */}
@@ -38,7 +40,11 @@ const initialKind: InquiryKind = kind ?? 'test';
   <div class="container reserve__in">
     <div class="reserve__head" data-motion="fade-up">
       <p class="kicker">{kicker}</p>
-      <Heading id="reserve-title" class="h-section">진단 테스트 ·<br />상담 예약</Heading>
+      {/* 제목은 종류를 따른다: 설명회 참석이면 글 속 예약 창과 같은 "참석 예약"(lib/booking BOOKING_HEADING). 바꾸면 booking-client 가 고른다(스크립트가 없으면 처음 종류 기준) */}
+      <Heading id="reserve-title" class="h-section">
+        <span data-title-kind="notevent" hidden={initialKind === 'event'}>{titleA} ·<br />{titleB}</span>
+        <span data-title-kind="event" hidden={initialKind !== 'event'}>{BOOKING_HEADING.event}</span>
+      </Heading>
       <ol class="reserve__steps" aria-label="예약 뒤 진행 순서">
         <li><span class="numeral" aria-hidden="true">01</span>회원가입 없이 예약</li>
         <li><span class="numeral" aria-hidden="true">02</span>센터에서 확인 후 확정 연락</li>

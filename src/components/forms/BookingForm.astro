@@ -22,6 +22,7 @@ import {
   GRADE_OPTIONS,
   INTEREST_OPTIONS,
   INTEREST_OTHER,
+  INTEREST_OTHER_LABEL,
   INTEREST_OTHER_MAX,
   KIND_OPTIONS,
   METHOD_OPTIONS,
@@ -192,7 +193,8 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
       <FieldError name="grade" id={err('grade')} />
     </div>
 
-    <div class="bf-field">
+    {/* 설명회 참석은 희망 날짜가 숨어 짝이 없으므로 768px+ 에서도 한 줄 전체(data-full-when — booking-client · 글 속 창이 종류에 따라 바꾼다) */}
+    <div class:list={['bf-field', initialKind === 'event' && 'bf-full']} data-full-when="event">
       <label class="bf-label" for={f('parent_phone')}>학부모 연락처</label>
       <input
         class="bf-input"
@@ -248,13 +250,14 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
         }
       </div>
       <div data-interest-other hidden>
-        <label class="sr-only" for={f('interest_other')}>기타 관심 분야({INTEREST_OTHER_MAX}자 이내)</label>
+        <label class="sr-only" for={f('interest_other')}>{INTEREST_OTHER_LABEL}</label>
         <input
           class="bf-input"
           id={f('interest_other')}
           name="interest_other"
           type="text"
           maxlength={INTEREST_OTHER_MAX}
+          placeholder={INTEREST_OTHER_LABEL}
           autocomplete="off"
           aria-describedby={err('interest_other')}
         />
