@@ -6,7 +6,7 @@
  *   - 운영실(센터 관리자): 자기 센터의 "확인 대기 N건" · "돌려보냄 N건".
  */
 import type { AdminContext } from '../boot';
-import { emptyText, errorText, formatDateTime, h, notice } from '../dom';
+import { errorText, formatDateTime, h, notice } from '../dom';
 import { centerReviewCounts, loadQueue, queueCard } from '../review-queue';
 
 /** 대시보드 확인 대기 목록에 보이는 건수(시안: 오래된 순 3건) */
@@ -75,7 +75,8 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
     if (queue.error) {
       queueBox.append(notice(`확인 대기를 불러오지 못했습니다. ${errorText(queue.error)}`, 'error'));
     } else if (queue.items.length === 0) {
-      queueBox.append(notice(emptyText('확인 대기', false)));
+      // "아직 …" 대신(처리 끝난 대기열 · 주 단위 목록 — 총괄 결정, 재작업 2)
+      queueBox.append(notice('확인을 기다리는 글이 없습니다.'));
     } else {
       queueBox.append(
         h('ul', { class: 'adm-list' }, queue.items.slice(0, QUEUE_PREVIEW).map((item) => queueCard(item, ctx))),
@@ -90,7 +91,7 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
   }
   const rows = (ev.data ?? []) as { id: string; title: string; event_at: string; location: string | null; center_id: string | null }[];
   if (rows.length === 0) {
-    weekBox.append(notice(emptyText('이번 주 설명회', false)));
+    weekBox.append(notice('이번 주 설명회가 없습니다.'));
     return;
   }
   weekBox.append(

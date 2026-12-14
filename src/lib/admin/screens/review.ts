@@ -150,8 +150,10 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
       inCenter.filter((x) => !filters.kind || x.kind === filters.kind),
       filters.order,
     );
-    count.textContent = `${shown.length}건`;
-    list.replaceChildren(...(shown.length ? shown.map((x) => queueCard(x, ctx)) : [h('li', {}, notice(emptyText('확인 대기', Boolean(filters.kind || filters.center))))]));
+    // 빈 목록이면 건수 줄을 비운다(다른 목록과 같게). 거르지 않은 빈 목록은 "아직" 대신 처리 끝난 대기열 말(총괄 결정, 재작업 2)
+    const filtered = Boolean(filters.kind || filters.center);
+    count.textContent = shown.length ? `${shown.length}건` : '';
+    list.replaceChildren(...(shown.length ? shown.map((x) => queueCard(x, ctx)) : [h('li', {}, notice(filtered ? emptyText('확인 대기', true) : '확인을 기다리는 글이 없습니다.'))]));
     markWarns();
   };
   // 글 카드의 참고 경고(이름 · 이름 의심 · 말투 — ../review-warnings.ts). 검사 모듈은 늦게 받아 목록 첫 그림을 늦추지 않는다.
