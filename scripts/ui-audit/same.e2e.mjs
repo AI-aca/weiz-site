@@ -22,7 +22,20 @@ const CHIP_PAGES = ['/notices/', '/songdo/notices/', '/songdo/stories/', '/admis
 
 const { base, stop } = await startPreview(PORT);
 const browser = await launch();
-const v = { pages: {}, chipSelect: {}, single: {}, empty: {} };
+const v = { pages: {}, chipSelect: {}, single: {}, empty: {}, boards: {} };
+/** 합격 실적 숫자판 세 곳(통합 메인 · 센터 메인 · /results/ 큰 합계): 칸마다 숫자 · 이름 차례(위 → 아래) */
+const BOARD_PAGES = { '/': '#results dl', '/songdo/': '#results dl', '/results/': '[data-res-totals]' };
+const boardOrder = (sel) => {
+  const dl = document.querySelector(sel);
+  if (!dl) return null;
+  const cells = [...dl.children].filter((c) => c.getClientRects().length);
+  const order = cells.map((c) => {
+    const name = c.querySelector('dt')?.getBoundingClientRect();
+    const num = c.querySelector('dd')?.getBoundingClientRect();
+    return name && num ? (num.top < name.top ? '숫자 위' : '이름 위') : '?';
+  });
+  return [...new Set(order)].join(',');
+};
 let code = 0;
 try {
   for (const width of WIDTHS) {
@@ -30,6 +43,7 @@ try {
       const { page, context, errors } = await openPage(browser, base + p, { width });
       await settle(page);
       v.pages[`${p}@${width}`] = { path: p, width, sections: await page.evaluate(sectionsInPage), chips: await page.evaluate(chipRowsInPage), errors };
+      if (BOARD_PAGES[p]) v.boards[`${p}@${width}`] = await page.evaluate(boardOrder, BOARD_PAGES[p]);
       await context.close();
     }
   }
@@ -102,6 +116,6 @@ if (all.length) {
   for (const f of all) console.error(`- ${f}`);
   code = 1;
 } else {
-  console.log(`ui-same: ${checks}/${checks} 통과 (화면 ${PAGES.length}개 × 폭 ${WIDTHS.join('·')}, 칩 ${CHIP_PAGES.length} · 카드 1장 3 · 빈 상태 3)`);
+  console.log(`ui-same: ${checks}/${checks} 통과 (화면 ${PAGES.length}개 × 폭 ${WIDTHS.join('·')}, 숫자판 3곳, 칩 ${CHIP_PAGES.length} · 카드 1장 3 · 빈 상태 3)`);
 }
 process.exit(code);

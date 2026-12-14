@@ -13,6 +13,7 @@
  *           같은 목록 안 줄끼리 카드 높이 같음(채점 #138 막는 것 1 · 2 를 놓친 것 — 막는 것 3)
  *   plist   글 목록 페이지(ul.plist__list): 한 목록 안 카드 높이 같음 — 신청 상태 칸이 든 카드도(제목이 두 줄을 넘는 카드는 빼고 —
  *           제목은 자르지 않음, PostCard)
+ *   boards  합격 실적 숫자판 세 곳(통합 메인 · 센터 메인 · /results/ 큰 합계)이 같은 차례 — 숫자 위 · 이름 아래(채점 #138 남은 것 3)
  *   single  360 에서 카드 줄에 1장이면 폭을 채움
  *   empty   글 목록 0건 글자
  * 의도된 차이는 INTENDED 에 이유와 함께 적는다(여기 없는 차이는 실패).
@@ -48,7 +49,7 @@ export const INTENDED = {
   },
   noStagger: {
     'ul.hero__cards': '첫 화면 사진 카드 — 첫 화면 순서 움직임(hero-media)이 맡음(docs/10)',
-    'ul.events__list': '통합 설명회 일정 — 목록 상자를 스크립트가 통째로 다시 그려 묶음 fade-up(docs/10)',
+    '/events/ ul.events__list': '설명회 목록 페이지 — 하위 페이지는 움직임 없음(상자째 fade-up, 통합 메인 설명회 일정은 차례로 — 채점 #138 f2)',
     'ul.cprog__extras': '센터 과정 칸 안 덧붙인 과정 두 줄 — 칸(cprog__grid)이 이미 차례로 올라옴',
     'ol.reserve__steps': '예약 구역 안 순서 단계(1 · 2 · 3 — 따라 내려오는 단계 표시, 카드 목록 아님, 공용 ReserveSection)',
     'ul.plist__list': '하위 페이지 목록 — 하위 페이지는 움직임 없음(같은 하위 페이지끼리 같음)',
@@ -165,7 +166,7 @@ export function checkSame(v) {
             checks += 1;
             if (g.rowUneven) fails.push(`카드 높이: ${key}@${width} 같은 줄 카드 높이가 다름 ${JSON.stringify(g.rowHeights)}`);
           }
-          if (g.count >= 2 && !g.stagger && !INTENDED.noStagger[g.name]) {
+          if (g.count >= 2 && !g.stagger && !INTENDED.noStagger[g.name] && !INTENDED.noStagger[`${p.path} ${g.name}`]) {
             checks += 1;
             fails.push(`움직임: ${key}@${width} ${g.name} 카드 ${g.count}장에 차례로 올라오는 움직임이 없음 — data-motion="stagger-list" 를 붙이거나 INTENDED.noStagger 에 이유를 적으세요`);
           }
@@ -201,6 +202,10 @@ export function checkSame(v) {
       checks += 1;
       if (!r.selected || !r.inView) fails.push(`칩 고른 표시: ${where} 360 에서 마지막 칩 "${r.selected}" 를 고른 뒤 화면 밖(줄을 옮겨 보이게 — src/lib/chip-row.ts)`);
     }
+  }
+  for (const [where, order] of Object.entries(v.boards ?? {})) {
+    checks += 1;
+    if (order !== '숫자 위') fails.push(`숫자판 차례: ${where} "${order ?? '숫자판 없음'}"(세 곳 모두 숫자 위 · 이름 아래 — common/results-board)`);
   }
   for (const [where, s] of Object.entries(v.single ?? {})) {
     checks += 1;
