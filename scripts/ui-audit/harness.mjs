@@ -99,6 +99,11 @@ export async function settle(page) {
     window.scrollTo(0, document.documentElement.scrollHeight);
     await new Promise((r) => setTimeout(r, 300));
   });
+  // 가까이 온 구역의 다시 조회(lib/lazy-data whenNear)가 끝날 때까지 — networkidle 만 보면 조회가 그 창 뒤에 끝난 회차에
+  // 빌드 때 그림(설명회 자리 상자 1칸 · 입시정보 4장)을 재는 일이 있었다(ui-same 10회 중 1회꼴). 보이는 구역만, 넘으면 그대로 잰다.
+  await page
+    .waitForFunction(() => ![...document.querySelectorAll('[data-lazy]:not([data-loaded])')].some((el) => el.getClientRects().length), null, { timeout: 15000 })
+    .catch(() => undefined);
   await page.waitForLoadState('networkidle').catch(() => undefined);
   await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
   await page.waitForTimeout(200);
