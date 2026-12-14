@@ -77,6 +77,7 @@ export const HONORS_LIST_LIMITS = {
  * "학교"가 초등학교 · 중학교 · 고등학교 · 국제학교를 모두 덮고, 초 · 중 · 고는 줄인 이름(가짜초 · 가짜중 · 가짜고)이다.
  * W-HUB 가 보내는 실제 학교 이름 꼴을 받으면 이 목록만 고친다.
  * W-HUB 우수자 그림은 고등 묶음에서 학교 이름 뒤에 학년을 붙여 쓴다(예: 가짜고2) — 끝의 숫자 한 자는 떼고 본다(HONORS_LIST_SCHOOL_GRADE_TAIL).
+ * W-HUB 명단 발신은 학교 칸에 학년을 붙이지 않는다(W-HUB 봇 확인 2026-12-14) — 허용은 해가 없어 그대로 둔다.
  */
 export const HONORS_LIST_SCHOOL_ENDINGS: readonly string[] = ['학교', '초', '중', '고'];
 export const HONORS_LIST_SCHOOL_GRADE_TAIL = /[0-9]$/;
