@@ -4,6 +4,7 @@
  *
  * 같아야 하는 것(다르면 실패 — 1단계 대조표 a · b · d · e · f · g · h):
  *   heads   구역 제목(h2)의 크기 · 굵기 · 자간 · 행간, 하위 페이지 제목(h1), 작은 윗글(.kicker)의 크기 · 굵기 · 색
+ *   kicker  작은 윗글은 어느 센터 · 범위인지 알리는 자리마다 있음(없는 곳은 INTENDED.noKicker), 짝이 되는 화면끼리 같은 글자(KICKER_PAIRS)
  *   more    더 보기 단추: 글자는 허용 목록만, 카드 줄 구역은 머리 아래 가운데 "전체 보기 →" 하나 · 모양 같음
  *   cards   글 카드(PostCard): 둥글기 · 테두리 · 그림자 · 그림 비율 · 안쪽 여백 · 제목 크기, 같은 줄 카드 높이
  *   chips   글 목록 · 실적 범위 칩: 높이 · 둥글기 · 글자 · 고른 표시, 360 에서 마지막 칩을 고르면 화면 안
@@ -28,7 +29,18 @@ export const INTENDED = {
   },
   chips: {
     'center-header': '센터 머리글의 구역 이동 줄(고정 머리글 안 글자 링크 — 칩이 아닌 탐색, docs/05)',
-    'subject-tabs': '센터 학습 로드맵 과목 탭 — 남색 구역 위 세그먼트 탭(글 목록 칩과 다른 요소, docs/03 세그먼트 탭). 고른 색(골드 ↔ 흰 바탕)은 총괄 결정 대기',
+    'subject-tabs': '센터 학습 로드맵 과목 탭 — 남색 구역 위 세그먼트 탭(글 목록 칩과 다른 요소, docs/03 세그먼트 탭: 어두운 칸 위 고른 것 = 흰 바탕)',
+  },
+  /** 작은 윗글을 두지 않는 구역(알릴 센터 · 범위가 없음). 끝이 '/' 이면 그 화면의 모든 구역 */
+  noKicker: {
+    '/#program': '통합 과정 소개 — 모든 센터 공통 과정이라 범위 글자가 없음(총괄 결정 2026-12-15)',
+    '/#tracks': '통합 진로 트랙 — 범위 글자 없음(총괄 결정 2026-12-15)',
+    '/#process': '통합 입학 절차 — 범위 글자 없음(총괄 결정 2026-12-15)',
+    '/privacy/': '개인정보처리방침 — 문서 화면, 조항 머리에 범위 글자 없음(총괄 결정 2026-12-15)',
+  },
+  /** 남색 구역 안 작은 윗글: 색만 옅은 골드(--c-accent-soft, --c-accent 는 남색 바탕에서 대비 부족) — 크기 · 굵기는 같아야 함 */
+  darkKicker: {
+    '/songdo/#roadmap': '센터 학년별 로드맵(남색 구역)',
   },
   noStagger: {
     'ul.hero__cards': '첫 화면 사진 카드 — 첫 화면 순서 움직임(hero-media)이 맡음(docs/10)',
@@ -38,6 +50,18 @@ export const INTENDED = {
     'ul.plist__list': '하위 페이지 목록 — 하위 페이지는 움직임 없음(같은 하위 페이지끼리 같음)',
   },
 };
+
+/**
+ * 짝이 되는 화면끼리 작은 윗글이 같은 글자(같은 함수 src/lib/scope-label.ts · center.name 을 부름) — 무리 안 모든 자리에 윗글이 있어야 함
+ */
+export const KICKER_PAIRS = [
+  ['/#events', '/#admission', '/events/#page-head', '/notices/#page-head', '/admission/#page-head'],
+  ['/#reserve', '/#centers', '/reserve/#reserve'],
+  ['/#results', '/results/#page-head'],
+  ['/songdo/#roadmap', '/songdo/#results', '/songdo/#map', '/songdo/#reserve'],
+];
+
+const noKicker = (key) => Object.keys(INTENDED.noKicker).some((k) => (k.endsWith('/') ? key.startsWith(`${k}#`) : key === k));
 
 /** 카드 줄 구역(머리 아래 가운데 "전체 보기 →" 하나, 카드 차례로 올라옴) */
 export const CARD_ROWS = ['/#admission', '/#events', '/songdo/#stories', '/songdo/#notice'];
@@ -80,7 +104,11 @@ export function checkSame(v) {
           const item = { where: `${key}@${width}`, value: s.head };
           if (s.head.tag === 'h2') heads.push(item);
           else pageHeads.push(item);
-          if (s.head.kicker) kickers.push({ where: item.where, value: s.head.kicker });
+          if (s.head.kicker) kickers.push({ where: item.where, value: s.head.kicker, dark: Boolean(INTENDED.darkKicker[key]) });
+          else if (!noKicker(key)) {
+            checks += 1;
+            fails.push(`작은 윗글 없음: ${key}@${width} — 범위 글자(src/lib/scope-label.ts · center.name)를 넣거나 INTENDED.noKicker 에 이유를 적으세요`);
+          }
         }
         // 더 보기
         for (const m of s.more ?? []) {
@@ -112,7 +140,19 @@ export function checkSame(v) {
     checks += 5;
     oneLook(heads, ['fs', 'fw', 'ls', 'lh'], `구역 제목(h2) ${width}`, fails);
     oneLook(pageHeads, ['fs', 'fw', 'ls', 'lh'], `하위 페이지 제목(h1) ${width}`, fails);
-    oneLook(kickers, ['fs', 'fw', 'color'], `작은 윗글(kicker) ${width}`, fails);
+    oneLook(kickers, ['fs', 'fw'], `작은 윗글(kicker) ${width}`, fails);
+    oneLook(kickers.filter((k) => !k.dark), ['color'], `작은 윗글(kicker) 색 ${width}`, fails);
+    for (const group of KICKER_PAIRS) {
+      checks += 1;
+      const texts = group.map((key) => {
+        const [path, id] = key.split('#');
+        const page = at.find((p) => p.path === path);
+        if (!page) return null; // 이 폭에서 열지 않은 화면
+        const sec = page.sections.find((x) => x.id === id && x.shown);
+        return { key, text: sec ? (sec.head?.kicker?.text ?? '(윗글 없음)') : '(구역 없음)' };
+      }).filter(Boolean);
+      if (new Set(texts.map((t) => t.text)).size > 1) fails.push(`짝 화면 윗글 다름 ${width}: ${texts.map((t) => `${t.key} "${t.text}"`).join(' · ')}`);
+    }
     oneLook(rows, ['h', 'radius', 'fs', 'fw', 'border', 'bg', 'arrow'], `카드 줄 "전체 보기 →" 모양 ${width}`, fails);
     oneLook(cards, ['radius', 'border', 'shadow', 'media', 'pad', 'titleFs'], `글 카드 ${width}`, fails);
     const chips = at.flatMap((p) => p.chips.filter((c) => !Object.keys(INTENDED.chips).some((k) => c.name.includes(k))).map((c) => ({ where: `${p.path} ${c.name}@${width}`, value: c })));

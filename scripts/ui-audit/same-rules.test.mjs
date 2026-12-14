@@ -4,7 +4,8 @@ import test from 'node:test';
 import { checkSame } from './same-rules.mjs';
 
 const head = (tag = 'h2', kicker = null) => ({ tag, fs: 30, fw: '700', ls: '-0.9px', lh: '39px', kicker });
-const kicker = { text: '윗글', fs: 13, fw: '700', color: 'rgb(1, 2, 3)' };
+const kicker = { text: '다섯 개 센터 통합', fs: 13, fw: '700', color: 'rgb(1, 2, 3)' };
+const k = (text) => ({ ...kicker, text });
 const more = { text: '전체 보기 →', where: 'head-below', align: 'center', h: 44, radius: 999, fs: 15, fw: '700', border: '1px x', bg: 'x', arrow: true };
 const card = (name = 'ul.crow') => ({ name, cardCls: 'pcard__link', count: 3, radius: 16, border: '1px x', shadow: 'none', media: 1.5, pad: '16px', titleFs: 17, rowUneven: false, rowHeights: [400, 400, 400], stagger: true });
 const chip = { h: 40, radius: 999, fs: 15, fw: '700', bg: 'x', color: 'y' };
@@ -16,13 +17,18 @@ function sample() {
   for (const w of [360, 1440]) {
     pages[`/@${w}`] = page('/', w, [
       { id: 'admission', shown: true, head: head('h2', kicker), more: [more], cards: [card()] },
-      { id: 'events', shown: true, head: head(), more: [more], cards: [{ name: 'ul.events__list', count: 3, stagger: false }] },
+      { id: 'events', shown: true, head: head('h2', kicker), more: [more], cards: [{ name: 'ul.events__list', count: 3, stagger: false }] },
+      { id: 'reserve', shown: true, head: head('h2', k('다섯 개 센터')), more: [], cards: [] },
+      { id: 'centers', shown: true, head: head('h2', k('다섯 개 센터')), more: [], cards: [] },
+      { id: 'results', shown: true, head: head('h2', k('5개 센터 · 역대 누적')), more: [], cards: [] },
+      { id: 'program', shown: true, head: head(), more: [], cards: [] },
     ]);
     pages[`/songdo/@${w}`] = page('/songdo/', w, [
-      { id: 'stories', shown: true, head: head('h2', kicker), more: [more], cards: [card()] },
-      { id: 'notice', shown: true, head: head(), more: [more], cards: [card()] },
+      { id: 'stories', shown: true, head: head('h2', k('송도센터 소식')), more: [more], cards: [card()] },
+      { id: 'notice', shown: true, head: head('h2', k('송도센터 · 통합')), more: [more], cards: [card()] },
+      ...['roadmap', 'results', 'map', 'reserve'].map((id) => ({ id, shown: true, head: head('h2', id === 'roadmap' ? { ...k('송도센터'), color: 'rgb(9, 9, 9)' } : k('송도센터')), more: [], cards: [] })),
     ]);
-    pages[`/notices/@${w}`] = page('/notices/', w, [{ id: 'plist', shown: true, head: { ...head('h1'), fs: 36 }, more: [], cards: [{ ...card('ul.plist__list'), stagger: false }] }]);
+    pages[`/notices/@${w}`] = page('/notices/', w, [{ id: 'page-head', shown: true, head: { ...head('h1', kicker), fs: 36 }, more: [], cards: [{ ...card('ul.plist__list'), stagger: false }] }]);
   }
   return {
     pages: JSON.parse(JSON.stringify(pages)), // 같은 객체를 나눠 쓰지 않게(한 곳만 고치는 시험)
@@ -41,6 +47,10 @@ test('같은 값이면 통과', () => {
 const cases = {
   '구역 제목 크기 한 곳만 다름': (v) => (v.pages['/songdo/@360'].sections[1].head.fs = 28),
   '작은 윗글 색 한 곳만 다름': (v) => (v.pages['/songdo/@1440'].sections[0].head.kicker.color = 'red'),
+  '작은 윗글 크기 한 곳만 다름(남색 구역 포함)': (v) => (v.pages['/songdo/@360'].sections[2].head.kicker.fs = 14),
+  '작은 윗글 빠짐': (v) => (v.pages['/@360'].sections[1].head.kicker = null),
+  '짝 화면 윗글 글자 다름': (v) => (v.pages['/@1440'].sections[2].head.kicker.text = '네 개 센터'),
+  '짝 화면 구역 없음': (v) => (v.pages['/songdo/@360'].sections = v.pages['/songdo/@360'].sections.filter((s) => s.id !== 'map')),
   '카드 줄 더 보기가 구역 끝': (v) => (v.pages['/@360'].sections[0].more[0].where = 'section-end'),
   '카드 줄 더 보기 글자 다름': (v) => (v.pages['/@360'].sections[1].more[0].text = '설명회 더 보기 →'),
   '카드 줄 더 보기 높이 다름': (v) => (v.pages['/songdo/@1440'].sections[1].more[0].h = 36),
