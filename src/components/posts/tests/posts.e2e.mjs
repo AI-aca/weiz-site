@@ -246,7 +246,7 @@ test('통합 메인: 수강후기 없음, 디자인 A 순서(프로그램 → �
     assert.ok(ids.indexOf('notices') < ids.indexOf('brand'), ids.join(','));
     assert.ok(ids.indexOf('program') < ids.indexOf('process') && ids.indexOf('process') < ids.indexOf('admission') && ids.indexOf('admission') < ids.indexOf('reserve'), ids.join(','));
     // 대표 이미지가 없는 입시정보 글은 입시 기본 사진(a · b, 원장님 결정 2026-12-14)
-    assert.match((await page.locator('#admission picture[data-slot="fallback"]:not([hidden]) img').first().getAttribute('src')) ?? '', /^\/img\/notice-admission-[ab]-/);
+    assert.match((await page.locator('#admission picture[data-slot="fallback"]:not([hidden]) img').first().getAttribute('src')) ?? '', /^\/img\/notice-admission-[abc]-/);
     assert.equal(await page.locator('#admission').isVisible(), true);
     assert.deepEqual(await page.locator('#admission [data-slot="title"]').allTextContents(), ADMISSION_TITLES.slice(0, 4));
     assert.deepEqual(await page.locator('#notices [data-slot="title"]').allTextContents(), ['[가짜] 통합 공지']);

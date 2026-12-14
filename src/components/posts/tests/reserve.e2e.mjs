@@ -1,9 +1,10 @@
 /**
- * 공지 종류 고르기 · 설명회 카드(신청 상태 · 마감일 · [참석 예약]) · 창 안 예약 · 설명회 일정 카드 시험
+ * 공지 종류 고르기(칩 6종 · 거르기 주소 길이) · 센터 메인 카드 규격(공지 = 센터 이야기, 채점 #135) · 설명회 카드(신청 상태 · 마감일 · [참석 예약]) · 창 안 예약 · 설명회 일정 카드 시험
  * (계획서 Ux8Kd3Rp6Tn2Wq5 묶음 1 남은 것 · 3 · 4, PR #110 채점 경미 지적 3건) — 실제 DB 에 닿지 않는다.
  * 브라우저의 모든 Supabase 요청(/rest/v1/**)을 이 시험이 가로채 가짜 자료(verify/fake-data.mjs)로 답하고,
  * 예약 저장(inquiries POST)은 받은 내용만 적어 두고 201 로 답한다(운영 DB 쓰기 없음).
  *
+ * ci:local --with-e2e 의 reserve-e2e 단계(RESERVE_PORT).
  * 준비: node scripts/build-fake.mjs
  * 실행: node --test --test-concurrency=1 src/components/posts/tests/reserve.e2e.mjs
  * 캡처: reports/reserve-fake/*.png (SHOTS_DIR 로 바꿈)
@@ -118,7 +119,12 @@ async function fillPerson(page) {
   await d.locator('[name="privacy_agreed"]').check();
 }
 
-test('공지 종류 고르기: 실제 있는 종류만 칩 · 고르면 그 종류만(빌드 목록 · 최신 조회 모두) · 360 · 768 · 1280', async () => {
+const KIND_KEYS = ['newsletter', 'briefing', 'meeting', 'class', 'event', 'general'];
+const KIND_LABELS = { newsletter: '소식지', briefing: '설명회', meeting: '간담회', class: '개강반', event: '행사', general: '일반 공지' };
+/** 최신 조회 요청(글 목록) 가운데 마지막 것 */
+const lastPostsRequest = (requests) => [...requests].reverse().find((u) => /^GET .*\/rest\/v1\/posts\?/.test(u)) ?? '';
+
+test('공지 종류 고르기: 실제 있는 종류만 칩 · 6종 모두 고르면 그 종류만(빌드 목록 · 최신 조회 모두) · 360 · 768 · 1280', async () => {
   for (const width of [360, 768, 1280]) {
     const { page, errors, context, requests } = await open('/songdo/notices/', width);
     await settle(page);
@@ -135,17 +141,39 @@ test('공지 종류 고르기: 실제 있는 종류만 칩 · 고르면 그 종�
     const titles = await page.locator('[data-list] [data-slot="title"]').allTextContents();
     assert.deepEqual(titles.sort(), ['[가짜] 5개 센터 통합 설명회 안내', '[가짜] 마감된 설명회 안내'].sort());
     assert.equal(await chips.filter({ hasText: /^설명회$/ }).getAttribute('aria-current'), 'true');
-    assert.ok(
-      requests.some((u) => /posts\?.*template=eq\.event_notice/.test(decodeURIComponent(u)) && /event_id=in\./.test(decodeURIComponent(u))),
-      '최신 조회도 종류(짝 일정 종류)로 거른다',
-    );
+    // 최신 조회는 짝 일정을 빈 끼워 넣기로 끌어와 거른다(ek.kind=in.(briefing) + ek=not.is.null — 일정 id 를 늘어놓지 않음)
+    const q = decodeURIComponent(lastPostsRequest(requests));
+    assert.match(q, /template=eq\.event_notice/);
+    assert.match(q, /select=[^&]*ek:events\(\)/);
+    assert.match(q, /ek\.kind=in\.\(briefing\)/);
+    assert.match(q, /ek=not\.is\.null/);
+    assert.doesNotMatch(q, /event_id=(not\.)?in\./, '예전 id 늘어놓기');
     assert.equal(await noHScroll(page), true);
     await axe(page, `종류 고르기 ${width}`);
     await shot(page, `notice-kinds-event-${width}.png`, true);
     assert.deepEqual(errors, []);
     await context.close();
   }
-  // 간담회 · 행사(짝 일정이 설명회 · 간담회가 아닌 안내 글). 예전 주소 ?kind=event 는 지금 "행사"로 열린다(깨지지 않음)
+  // 6종 모두: 전체 목록(한 쪽 20건)의 카드 종류 표와 견줘, 칩을 누르면 그 종류 카드만 · 빠짐 없이 남는다(360 클릭 · 최신 조회 뒤)
+  const all = await open('/songdo/notices/', 360);
+  await settle(all.page);
+  const full = await all.page.locator('[data-list] > li').evaluateAll((lis) => lis.map((li) => [li.dataset.kind, li.querySelector('[data-slot="title"]').textContent]));
+  assert.ok(full.length >= 15 && full.length <= 20, `전체 ${full.length}건(한 쪽)`);
+  for (const key of KIND_KEYS) {
+    const want = full.filter(([k]) => k === key).map(([, t]) => t).sort();
+    assert.ok(want.length > 0, `가짜 자료에 ${key} 글이 있어야 함`);
+    await all.page.locator(`nav[aria-label="공지사항 종류"] a[data-kind-filter="${key}"]`).click();
+    await all.page.waitForURL(new RegExp(`\\?kind=${key}$`));
+    await settle(all.page);
+    const got = await all.page.locator('[data-list] > li').evaluateAll((lis) => lis.map((li) => [li.dataset.kind, li.querySelector('[data-slot="title"]').textContent]));
+    assert.deepEqual(got.map(([k]) => k).filter((k) => k !== key), [], `${key}: 다른 종류가 섞임`);
+    assert.deepEqual(got.map(([, t]) => t).sort(), want, `${key}: 그 종류 글이 빠짐 없이`);
+    assert.equal(await all.page.locator('nav[aria-label="공지사항 종류"] a[aria-current="true"]').textContent().then((t) => t.trim()), KIND_LABELS[key]);
+    await shot(all.page, `notice-kinds-${key}-360.png`, true);
+  }
+  assert.deepEqual(all.errors, []);
+  await all.context.close();
+  // 예전 주소 ?kind=event 는 지금 "행사"로 열린다(깨지지 않음) · 간담회 주소도 바로 열림
   for (const [kind, label, want] of [
     ['meeting', '간담회', ['[가짜] 중등 학부모 간담회 안내']],
     ['event', '행사', ['[가짜] 지난 행사 안내']],
@@ -166,13 +194,38 @@ test('공지 종류 고르기: 실제 있는 종류만 칩 · 고르면 그 종�
     assert.equal(await k.page.locator('nav[aria-label="공지사항 종류"] a').first().getAttribute('aria-current'), 'true');
     await k.context.close();
   }
-  // 일반 공지: 따로 칩이 있는 틀이 아닌 글(틀 없음 · 일반 공지 틀)
-  const { page, context } = await open('/songdo/notices/?kind=general', 360);
-  await settle(page);
-  const kinds = await page.locator('[data-list] > li').evaluateAll((lis) => lis.map((li) => li.dataset.kind));
-  assert.ok(kinds.length > 0 && kinds.every((k) => k === 'general'), kinds.join(','));
-  assert.ok(await page.locator('[data-list] [data-slot="title"]', { hasText: '[가짜] 송도 공지' }).count());
-  await context.close();
+});
+
+test('채점 #135 E · 종류 거르기 주소 길이: 공개 일정이 300개여도 주소가 일정 수와 상관없이 같다(설명회 · 행사)', async () => {
+  const many = Array.from({ length: 300 }, (_, i) => ({
+    ...DATA.events.find((e) => e.id === EV_CLOSED),
+    id: `bbbbbbbb-0000-4000-8000-${String(i).padStart(12, '0')}`,
+    kind: i % 2 ? 'briefing' : 'meeting',
+  }));
+  const lengths = {};
+  const seen = {};
+  for (const [label, data] of [
+    ['기본', DATA],
+    ['일정 300개 더', { ...DATA, events: [...DATA.events, ...many] }],
+  ]) {
+    for (const kind of ['briefing', 'event']) {
+      const { page, context, requests, errors } = await open(`/songdo/notices/?kind=${kind}`, 360, { data });
+      await settle(page);
+      const req = lastPostsRequest(requests);
+      assert.ok(req, `${label} ${kind}: 최신 조회 요청`);
+      const url = req.replace(/^GET /, '');
+      (lengths[kind] ??= []).push(url.length);
+      assert.ok(url.length < 1200, `${label} ${kind}: 주소 ${url.length}자`);
+      // 거른 결과는 일정이 늘어도 같다(짝 글이 없는 일정은 목록을 바꾸지 않음)
+      const titles = await page.locator('[data-list] [data-slot="title"]').allTextContents();
+      assert.ok(titles.length > 0);
+      if (label === '기본') seen[kind] = titles;
+      else assert.deepEqual(titles, seen[kind], kind);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+  }
+  for (const [kind, [a, b]] of Object.entries(lengths)) assert.equal(a, b, `${kind}: 일정 0 → 300개 더해도 주소 길이 같음(${a} · ${b})`);
 });
 
 test('설명회 안내 글 카드: 신청 받는 중 · 마감일 + [참석 예약] · 마감 · 끝난 행사는 단추 없음 · 360 · 768 · 1280', async () => {
@@ -206,8 +259,11 @@ test('카드 [참석 예약] → 같은 창에 짧은 예약 양식(설명회 ·
   for (const width of [360, 768, 1280]) {
     const { page, errors, context, posts } = await open('/songdo/notices/?kind=meeting', width);
     await settle(page);
+    // 단추가 첫 화면 아래면 누를 때 화면이 내려가므로(카드 그림 칸 3:2) 먼저 보이게 한 뒤 그 자리를 잰다
+    const reserveBtn = card(page, '[가짜] 중등 학부모 간담회 안내').locator('[data-slot="ev-reserve"]');
+    await reserveBtn.scrollIntoViewIfNeeded();
     const y = await page.evaluate(() => window.scrollY);
-    await card(page, '[가짜] 중등 학부모 간담회 안내').locator('[data-slot="ev-reserve"]').click();
+    await reserveBtn.click();
     await reserveReady(page);
     assert.equal(await dialogOpen(page), true);
     assert.equal(new URL(page.url()).pathname + new URL(page.url()).search, `/reserve/?type=event&event=${EV_OPEN}&center=songdo`);
@@ -415,7 +471,7 @@ test('설명회 일정(/events/ · 통합 메인): 카드 + 상태 · 마감일 
   await context.close();
 });
 
-test('채점 #110 경미 3 · 센터 메인 공지 카드: 긴 제목도 아래 글자 칸에 다 보이고 그림 칸은 기본 사진 2:1(남색 칸 없음) · 1280 창 대표 이미지 높이 상한', async () => {
+test('채점 #110 경미 3 · 센터 메인 공지 카드: 긴 제목도 아래 글자 칸에 다 보이고 그림 칸은 기본 사진 3:2(남색 칸 없음, 채점 #135 카드 규격 하나) · 1280 창 대표 이미지 높이 상한', async () => {
   const LONG = '[가짜] 아주 긴 공지 제목 — 세 줄까지 차는 제목으로 768 폭 3열 카드에서 종류 글자와 제목이 잘리지 않는지 보는 시험 글자입니다';
   const data = { ...DATA, posts: DATA.posts.map((p) => (p.id === 201 ? { ...p, title: LONG } : p)) };
   for (const width of [360, 768, 1280]) {
@@ -437,8 +493,8 @@ test('채점 #110 경미 3 · 센터 메인 공지 카드: 긴 제목도 아래 
         kindShown: !kind.hidden && kind.getBoundingClientRect().height > 0,
       };
     });
-    assert.ok(Math.abs(m.ratio - 2) < 0.05, `${width}: 그림 칸 비율 ${m.ratio}`);
-    assert.match(m.src, /^\/img\/notice-general-[ab]-\d+\.webp$/, `${width}: 일반 공지 기본 사진`);
+    assert.ok(Math.abs(m.ratio - 1.5) < 0.03, `${width}: 그림 칸 비율 ${m.ratio}`);
+    assert.match(m.src, /^\/img\/notice-general-[abc]-\d+\.webp$/, `${width}: 일반 공지 기본 사진`);
     assert.equal(m.imgVisible, true);
     assert.equal(m.tile, 0, `${width}: 남색 칸이 남아 있음`);
     assert.equal(m.titleFull, true, `${width}: 제목이 잘림`);
@@ -467,6 +523,131 @@ test('채점 #110 경미 3 · 센터 메인 공지 카드: 긴 제목도 아래 
     } else assert.ok(Math.abs(m.h - (m.w * 2) / 3) < 2, `360 은 그대로(3:2) ${m.w}×${m.h}`);
     await shot(page, `modal-cover-${width}.png`);
     await context.close();
+  }
+});
+
+/** 센터 메인 두 구역(#notice · #stories)의 카드 줄 재기 */
+const measureRow = (page, id) =>
+  page.locator(`#${id}`).evaluate((sec) => {
+    const list = sec.querySelector('[data-list]');
+    const lis = [...sec.querySelectorAll('[data-list] > li')];
+    const r = (el) => el.getBoundingClientRect();
+    return {
+      hidden: list.hidden,
+      empty: !sec.querySelector('[data-empty]').hidden,
+      list: { left: r(list).left + parseFloat(getComputedStyle(list).paddingLeft), right: r(list).right - parseFloat(getComputedStyle(list).paddingRight), scroll: list.scrollWidth > list.clientWidth + 1, display: getComputedStyle(list).display },
+      cards: lis.map((li) => ({ x: r(li).left, top: Math.round(r(li).top), w: r(li).width, h: r(li).height, mw: r(li.querySelector('.pcard__media')).width, mh: r(li.querySelector('.pcard__media')).height })),
+      head: (() => {
+        const h = sec.querySelector('header');
+        const a = h.querySelector('a.more-link');
+        return { cls: h.className, kicker: Boolean(h.querySelector('.kicker')), more: a ? a.textContent.replace(/\s+/g, ' ').trim() : null, label: a?.getAttribute('aria-label') ?? null, aRect: a ? r(a).top - r(h).top : null };
+      })(),
+      oldButton: sec.querySelectorAll('.notice__more').length,
+    };
+  });
+/** 센터 메인 공지 n 건 · 센터 이야기 m 건만 남긴 자료(최신 조회가 이 자료로 다시 그린다) */
+const centerData = (n, m) => {
+  const inNotice = (p) => p.type === 'notice' && p.status === 'published' && (p.center_id === 'songdo' || p.center_id === null);
+  const inStory = (p) => p.type === 'story' && p.status === 'published' && p.center_id === 'songdo';
+  const order = (a, b) => Number(b.pinned) - Number(a.pinned) || String(b.published_at).localeCompare(String(a.published_at)) || b.id - a.id;
+  const keepN = new Set(DATA.posts.filter(inNotice).sort(order).slice(0, n).map((p) => p.id));
+  const keepM = new Set(DATA.posts.filter(inStory).sort(order).slice(0, m).map((p) => p.id));
+  return { ...DATA, posts: DATA.posts.filter((p) => (inNotice(p) ? keepN.has(p.id) : inStory(p) ? keepM.has(p.id) : true)) };
+};
+async function openCenter(width, data) {
+  const o = await open('/songdo/', width, { data });
+  for (const id of ['stories', 'notice']) await o.page.locator(`#${id}`).scrollIntoViewIfNeeded();
+  await o.page.waitForLoadState('networkidle');
+  return o;
+}
+
+test('채점 #135 막는 것 1 · 2 · 3 · 센터 메인 공지 = 센터 이야기 카드 규격: 360 가로 넘김(78%) · 넓은 화면 3칸, 카드 폭 · 사진 크기 같음 · 줄 안 높이 같음 · 머리 "전체 보기 →" 같은 자리', async () => {
+  for (const width of [360, 1280, 1440]) {
+    const { page, context, errors } = await openCenter(width, DATA);
+    const n = await measureRow(page, 'notice');
+    const s = await measureRow(page, 'stories');
+    assert.equal(n.cards.length, 3, `${width}: 공지 3장`);
+    assert.ok(s.cards.length >= 3, `${width}: 센터 이야기 3장 이상`);
+    // 카드 폭 · 사진 크기(3:2) 같음
+    for (const c of [...n.cards, ...s.cards]) {
+      assert.ok(Math.abs(c.w - n.cards[0].w) < 0.5, `${width}: 카드 폭 ${c.w} ≠ ${n.cards[0].w}`);
+      assert.ok(Math.abs(c.mw - n.cards[0].mw) < 0.5 && Math.abs(c.mh - n.cards[0].mh) < 0.5, `${width}: 사진 ${c.mw}×${c.mh} ≠ ${n.cards[0].mw}×${n.cards[0].mh}`);
+      assert.ok(Math.abs(c.mw / c.mh - 1.5) < 0.02, `${width}: 사진 비율 ${c.mw / c.mh}`);
+    }
+    // 한 줄(행) 안 높이 같음
+    for (const row of [n, s]) {
+      const byTop = new Map();
+      for (const c of row.cards) byTop.set(c.top, [...(byTop.get(c.top) ?? []), c.h]);
+      for (const [top, hs] of byTop) assert.ok(Math.max(...hs) - Math.min(...hs) < 0.5, `${width}: 줄(${top}) 높이 ${hs.join(',')}`);
+    }
+    if (width === 360) {
+      // 둘 다 가로로 넘기는 카드(폭 = 화면 78% 근처), 한 줄
+      for (const row of [n, s]) {
+        assert.equal(row.list.display, 'grid');
+        assert.equal(row.list.scroll, true, '가로로 넘김');
+        assert.equal(new Set(row.cards.map((c) => c.top)).size, 1, '한 줄');
+        assert.ok(Math.abs(row.cards[0].w - (360 - 40) * 0.78) < 2, `78% 폭 ${row.cards[0].w}`);
+      }
+    } else {
+      // 3칸: 첫 줄 3장이 목록 폭을 채운다
+      for (const row of [n, s]) {
+        const first = row.cards.filter((c) => c.top === row.cards[0].top);
+        assert.equal(first.length, 3, `${width}: 3칸`);
+        assert.ok(Math.abs(first[0].x - row.list.left) < 1 && Math.abs(first[2].x + first[2].w - row.list.right) < 1, `${width}: 3칸이 폭을 채움`);
+      }
+    }
+    // 머리: 같은 꼴(작은 글 · 제목 · "전체 보기 →"), 목록 아래 [공지사항 전체 보기] 단추 없음
+    assert.equal(n.head.cls, s.head.cls);
+    assert.equal(n.head.kicker && s.head.kicker, true);
+    assert.equal(n.head.more, '전체 보기 →');
+    assert.equal(s.head.more, '전체 보기 →');
+    assert.equal(n.head.label, '공지사항 전체 보기');
+    assert.ok(Math.abs(n.head.aRect - s.head.aRect) < 1, `${width}: "전체 보기" 자리 ${n.head.aRect} · ${s.head.aRect}`);
+    assert.equal(n.oldButton, 0);
+    assert.equal(await page.getByRole('link', { name: '공지사항 전체 보기' }).getAttribute('href'), '/songdo/notices/');
+    assert.equal(await noHScroll(page), true);
+    await page.locator('#notice').screenshot({ path: path.join(SHOTS, `center-row-notice-3-${width}.png`) });
+    await page.locator('#stories').screenshot({ path: path.join(SHOTS, `center-row-stories-${width}.png`) });
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('채점 #135 막는 것 4 · 카드 0 · 1 · 2 · 3장: 넓은 화면에서 가운데 · 카드 폭은 3칸일 때와 같음(공지 · 센터 이야기 같게), 0장은 "준비 중입니다"', async () => {
+  for (const width of [1280, 1440, 360]) {
+    const ref = await openCenter(width, DATA);
+    const full = (await measureRow(ref.page, 'stories')).cards[0];
+    await ref.context.close();
+    for (const count of [0, 1, 2, 3]) {
+      const { page, context, errors } = await openCenter(width, centerData(count, count));
+      for (const id of ['notice', 'stories']) {
+        await page.waitForFunction(([sid, c]) => document.querySelectorAll(`#${sid} [data-list] > li`).length === c || (c === 0 && !document.querySelector(`#${sid} [data-empty]`).hidden), [id, count]);
+        const m = await measureRow(page, id);
+        if (count === 0) {
+          assert.equal(m.empty, true, `${width} ${id} 0장: 준비 중입니다`);
+          assert.equal(m.hidden, true);
+          continue;
+        }
+        assert.equal(m.cards.length, count, `${width} ${id} ${count}장`);
+        for (const c of m.cards) {
+          assert.ok(Math.abs(c.w - full.w) < 0.5, `${width} ${id} ${count}장: 카드 폭 ${c.w} ≠ 3칸 ${full.w}`);
+          assert.ok(Math.abs(c.mh - full.mh) < 0.5, `${width} ${id} ${count}장: 사진 높이 ${c.mh}`);
+        }
+        if (width >= 1024) {
+          const left = Math.min(...m.cards.map((c) => c.x));
+          const right = Math.max(...m.cards.map((c) => c.x + c.w));
+          const mid = (m.list.left + m.list.right) / 2;
+          assert.ok(Math.abs((left + right) / 2 - mid) < 1, `${width} ${id} ${count}장: 가운데(${(left + right) / 2} ≠ ${mid})`);
+        } else assert.ok(Math.abs(m.cards[0].x - 20) < 1, `${width} ${id}: 첫 카드는 여백(20)에서 시작`);
+      }
+      assert.equal(await noHScroll(page), true);
+      if (width !== 360 || count < 3) {
+        await page.locator('#notice').screenshot({ path: path.join(SHOTS, `center-row-notice-${count}-${width}.png`) });
+        await page.locator('#stories').screenshot({ path: path.join(SHOTS, `center-row-stories-${count}-${width}.png`) });
+      }
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
   }
 });
 
