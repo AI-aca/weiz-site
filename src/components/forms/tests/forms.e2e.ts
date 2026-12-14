@@ -20,6 +20,15 @@ import { inquiryInsertCheck, inquiryRefuseStatus } from '../../../lib/__tests__/
 const BASE = process.env.WEIZ_BASE ?? 'http://localhost:4374';
 const LIVE = process.env.WEIZ_LIVE_INSERT === '1';
 
+/** 희망 날짜: 오늘(로컬) + 30일. 날짜를 박아 두면 그날이 지나면 시험이 떨어진다(채점 #136). typed 는 en-US 날짜 칸 타자 순서(월 일 연) */
+const SOON = (() => {
+  const t = new Date(Date.now() + 30 * 86_400_000);
+  const y = String(t.getFullYear());
+  const m = String(t.getMonth() + 1).padStart(2, '0');
+  const d = String(t.getDate()).padStart(2, '0');
+  return { iso: `${y}-${m}-${d}`, typed: `${m}${d}${y}` };
+})();
+
 let browser: Browser;
 before(async () => {
   browser = await chromium.launch();
@@ -65,8 +74,8 @@ async function mockSupabase(
   return captured;
 }
 
-async function open(): Promise<Page> {
-  const context = await browser.newContext({ viewport: { width: 360, height: 780 }, locale: 'en-US' });
+async function open(width = 360): Promise<Page> {
+  const context = await browser.newContext({ viewport: { width, height: width >= 1024 ? 900 : 780 }, locale: 'en-US' });
   const page = await context.newPage();
   await page.clock.install();
   page.on('pageerror', (err) => assert.fail(`스크립트 예외: ${err.message}`));
@@ -101,7 +110,7 @@ test('키보드만으로 예약 제출 → 접수 완료 화면', async () => {
   await tabTo(page, `${form} [name="parent_phone"]`);
   await page.keyboard.type(LIVE ? '010-0000-0000' : '010-1234-5678');
   await tabTo(page, `${form} [name="preferred_date"]`);
-  await page.keyboard.type('12312026');
+  await page.keyboard.type(SOON.typed);
   await tabTo(page, `${form} [name="privacy_agreed"]`);
   await page.keyboard.press('Space');
   await tabTo(page, `${form} [data-submit]`);
@@ -119,7 +128,7 @@ test('키보드만으로 예약 제출 → 접수 완료 화면', async () => {
   assert.equal(body.center_id, 'songdo');
   assert.equal(body.kind, 'test');
   assert.equal(body.grade, '중1');
-  assert.equal(body.preferred_date, '2026-12-31');
+  assert.equal(body.preferred_date, SOON.iso);
   assert.equal(body.parent_phone, LIVE ? '01000000000' : '01012345678');
   assert.equal(body.privacy_agreed, true);
   assert.ok(!('status' in body) && !('website' in body));
@@ -154,7 +163,7 @@ async function fillValid(page: Page): Promise<void> {
   await page.selectOption(`${form} [name="grade"]`, '중2');
   await page.fill(`${form} [name="parent_phone"]`, '01012345678');
   if (await page.locator(`${form} [name="preferred_date"]`).isVisible()) {
-    await page.fill(`${form} [name="preferred_date"]`, '2026-12-31');
+    await page.fill(`${form} [name="preferred_date"]`, SOON.iso);
   }
   await page.check(`${form} [name="privacy_agreed"]`);
 }
@@ -229,8 +238,11 @@ test('스팸: 진입 3초 안 제출 차단, 1분 안 재제출 차단', async (
 test('설명회 참석: 다가오는 설명회 선택, 희망 일시 칸 숨김', async () => {
   const page = await open();
   const eventId = '00000000-0000-4000-8000-000000000001';
+  // 표본 일정은 오늘 기준 30일 뒤 05:00Z(= 한국 14:00) — 고정 날짜는 지나면 "다가오는 설명회"에서 빠져 시험이 떨어진다
+  const at = new Date(Date.now() + 30 * 86_400_000);
+  at.setUTCHours(5, 0, 0, 0);
   const captured = await mockSupabase(page, {
-    events: [{ id: eventId, title: '가짜 설명회', event_at: '2026-12-12T05:00:00Z', center_id: null }],
+    events: [{ id: eventId, title: '가짜 설명회', event_at: at.toISOString(), center_id: null }],
     // DB 쪽: 공개 · 마감 안 함 · 신청 마감 먼 미래 → DB 판정을 통과한다
     dbEvents: [{ id: eventId, status: 'published', is_closed: false, center_id: null, event_at: '2099-12-12T05:00:00Z', apply_until: null }],
   });
@@ -238,7 +250,7 @@ test('설명회 참석: 다가오는 설명회 선택, 희망 일시 칸 숨김'
   await page.clock.fastForward(4_000);
   const select = page.locator('[data-booking-form] [name="event_id"]');
   await page.waitForFunction(() => document.querySelectorAll('[name="event_id"] option').length > 1);
-  assert.match((await select.locator('option').nth(1).textContent()) ?? '', /12월 12일.*14:00 · 가짜 설명회/);
+  assert.match((await select.locator('option').nth(1).textContent()) ?? '', new RegExp(`${at.getUTCMonth() + 1}월 ${at.getUTCDate()}일.*14:00 · 가짜 설명회`));
   assert.equal(await page.locator('[data-booking-form] [name="preferred_date"]').isHidden(), true);
   await select.selectOption(eventId);
   await fillValid(page);
@@ -363,4 +375,231 @@ test('상담: 상담 방식 칸이 보이고 method 가 저장된다', async () 
   assert.equal(captured.posts[0].body.method, 'phone');
   assert.equal(captured.posts[0].body.kind, 'consult');
   await page.context().close();
+});
+
+/**
+ * 세 예약 화면(통합 메인 #reserve · 센터 메인 #reserve · /reserve/)이 같은 칸 · 같은 순서다(원장님 지적 2026-12-14 "3개 다 입력 칸이 조금씩 다르다").
+ * 종류(test · consult · event)마다 보이는 칸 이름표 목록과 왼쪽 순서 단계(03 은 진단 테스트만)를 견준다.
+ */
+test('세 예약 화면: 종류마다 보이는 칸 이름 목록 · 순서 · 순서 단계가 같다', async () => {
+  const pages = ['/', '/songdo/', '/reserve/?center=songdo'];
+  const seen: Record<string, Record<string, { labels: string[]; steps: string[]; center: string; terms: string }>> = {};
+  for (const path of pages) {
+    const page = await open();
+    await mockSupabase(page, { events: [] });
+    await page.goto(`${BASE}${path}`);
+    await page.locator('#reserve').scrollIntoViewIfNeeded();
+    for (const kind of ['test', 'consult', 'event']) {
+      await page.selectOption('#reserve [data-booking-form] [name="kind"]', kind);
+      const shown = await page.evaluate(() => {
+        const sec = document.querySelector('#reserve')!;
+        const visible = (el: Element) => !el.closest('[hidden]');
+        return {
+          labels: [...sec.querySelectorAll('[data-booking-form] .bf-label')].filter(visible).map((el) => (el.firstChild?.textContent ?? '').trim()),
+          steps: [...sec.querySelectorAll('ol li')].filter(visible).map((el) => el.querySelector('.numeral')?.textContent ?? ''),
+          center: (sec.querySelector('[name="center_id"]') as HTMLSelectElement | null)?.tagName ?? '',
+          // 동의문 "수집 항목"에서 보이는 글(숨은 항목 뺌)
+          terms: [...(sec.querySelector('.bf-terms__list div:nth-child(2) dd')?.childNodes ?? [])]
+            .filter((n) => !(n instanceof HTMLElement && n.hidden))
+            .map((n) => n.textContent ?? '')
+            .join(''),
+        };
+      });
+      (seen[kind] ??= {})[path] = shown;
+    }
+    await page.context().close();
+  }
+  for (const kind of ['test', 'consult', 'event']) {
+    const [first, ...rest] = pages.map((p) => seen[kind][p]);
+    assert.ok(first.labels.includes('센터') && first.labels.includes('학부모 연락처'), `${kind}: ${first.labels.join(',')}`);
+    for (const [i, s] of rest.entries()) {
+      assert.deepEqual(s, first, `${kind}: ${pages[i + 1]} 이 ${pages[0]} 와 다름`);
+    }
+    assert.equal(first.center, 'SELECT', '센터 칸은 세 곳 모두 고르기 칸');
+    assert.deepEqual(first.steps, kind === 'test' ? ['01', '02', '03'] : ['01', '02'], `${kind}: 순서 단계`);
+  }
+  assert.ok(seen.consult['/'].labels.includes('상담 방식'));
+  // 관심 분야: 진단 테스트 · 상담만(설명회 참석은 칸 · 동의문 수집 항목 모두 숨김), 과목: 상담에는 없음(원장님 결정 2026-12-14)
+  assert.ok(seen.test['/'].labels.includes('관심 분야') && seen.consult['/'].labels.includes('관심 분야'));
+  assert.ok(!seen.event['/'].labels.includes('관심 분야'));
+  assert.ok(seen.test['/'].labels.includes('과목') && seen.event['/'].labels.includes('과목'));
+  assert.ok(!seen.consult['/'].labels.includes('과목'), '상담에는 과목 칸 없음');
+  assert.ok(!seen.test['/'].labels.includes('궁금한 점'), '궁금한 점 글 칸은 없앰');
+  for (const kind of ['test', 'consult', 'event']) {
+    for (const p of pages) {
+      // 보이는 칸 = 동의문 수집 항목(개인정보 칸: 학생 이름 · 학교 · 학년 · 학부모 연락처 · 희망 날짜·시간 · 관심 분야)
+      const s = seen[kind][p];
+      const fromFields = [
+        ...['학생 이름', '학교', '학년', '학부모 연락처'].filter((n) => s.labels.includes(n)),
+        ...(s.labels.includes('희망 날짜') && s.labels.includes('희망 시간') ? ['희망 날짜·시간'] : []),
+        ...(s.labels.includes('관심 분야') ? ['관심 분야(선택한 경우)'] : []),
+      ];
+      assert.equal(s.terms, fromFields.join(', '), `${kind} ${p}: 보이는 칸 = 동의문 수집 항목`);
+    }
+  }
+  assert.ok(seen.event['/'].labels.includes('설명회·간담회 선택') && !seen.event['/'].labels.includes('희망 날짜'));
+});
+
+/**
+ * 채점 #136 고침: 설명회 참석이면 ① 제목이 글 속 예약 창과 같은 "참석 예약" ② 학부모 연락처가 768px+ 에서 한 줄 전체(짝 희망 날짜가 숨음),
+ * 종류를 되돌리면 둘 다 원래대로. ③ 기타 글 칸에 보이는 안내(placeholder = 낭독기 이름). 세 예약 화면이 같아야 한다.
+ */
+test('세 예약 화면: 참석이면 제목 "참석 예약" · 학부모 연락처 한 줄 전체(1440), 되돌리면 원래대로 · 기타 글 칸 안내', async () => {
+  const pages = ['/', '/songdo/', '/reserve/?center=songdo'];
+  const seen: Record<string, unknown[]> = {};
+  for (const path of pages) {
+    const page = await open(1440);
+    await mockSupabase(page, { events: [] });
+    await page.goto(`${BASE}${path}`);
+    const read = () =>
+      page.evaluate(() => {
+        const sec = document.querySelector('#reserve')!;
+        const form = sec.querySelector('[data-booking-form]')!.getBoundingClientRect();
+        const phone = sec.querySelector('[name="parent_phone"]')!.closest('.bf-field')!.getBoundingClientRect();
+        const other = sec.querySelector<HTMLInputElement>('[name="interest_other"]')!;
+        return {
+          // 보이는 제목 글(숨은 span 뺌, <br> 은 띄어쓰기) — 통합 메인은 나타나기 움직임 전이라 innerText 를 쓰지 않는다
+          title: [...sec.querySelectorAll<HTMLElement>('#reserve-title [data-title-kind]')]
+            .filter((el) => !el.hidden)
+            .map((el) => [...el.childNodes].map((n) => (n.nodeName === 'BR' ? ' ' : n.textContent)).join(''))
+            .join('')
+            .replace(/\s+/g, ' ')
+            .trim(),
+          phoneFull: Math.abs(phone.width - form.width) < 1,
+          placeholder: other.placeholder,
+          otherName: other.labels?.[0]?.textContent ?? '',
+        };
+      });
+    const rows = [await read()];
+    for (const kind of ['event', 'consult', 'test']) {
+      await page.selectOption('#reserve [data-booking-form] [name="kind"]', kind);
+      rows.push(await read());
+    }
+    seen[path] = rows;
+    await page.context().close();
+  }
+  const [first, ...rest] = pages.map((p) => seen[p]);
+  for (const [i, s] of rest.entries()) assert.deepEqual(s, first, `${pages[i + 1]} 이 ${pages[0]} 와 다름`);
+  const [start, event, consult, back] = first as { title: string; phoneFull: boolean; placeholder: string; otherName: string }[];
+  assert.equal(start.title, '진단 테스트 · 상담 예약');
+  assert.equal(event.title, '참석 예약', '참석이면 글 속 예약 창과 같은 제목');
+  assert.equal(consult.title, '진단 테스트 · 상담 예약', '되돌리면 원래 제목');
+  assert.equal(back.title, '진단 테스트 · 상담 예약');
+  assert.equal(start.phoneFull, false, '진단 테스트: 학부모 연락처 | 희망 날짜 짝');
+  assert.equal(event.phoneFull, true, '참석: 학부모 연락처 한 줄 전체(오른쪽 반 빈 줄 없음)');
+  assert.equal(consult.phoneFull, false);
+  assert.equal(back.phoneFull, false);
+  assert.equal(start.placeholder, '기타 관심 분야(100자 이내)', '기타 글 칸에 보이는 안내');
+  assert.equal(start.placeholder, start.otherName, '보이는 안내 = 낭독기 이름');
+});
+
+test('/reserve/?type=event 로 바로 열면 처음부터 제목 · 탭 제목이 "참석 예약", 종류를 바꾸면 탭 제목도 돌아온다', async () => {
+  const page = await open(1440);
+  await mockSupabase(page, { events: [] });
+  await page.goto(`${BASE}/reserve/?center=songdo&type=event`);
+  const title = () => page.locator('#reserve-title').innerText().then((t) => t.replace(/\s+/g, ' ').trim());
+  assert.equal(await page.locator('h1#reserve-title').count(), 1);
+  assert.equal(await title(), '참석 예약');
+  assert.match(await page.title(), /^참석 예약 \| /);
+  assert.equal(await page.locator('#reserve [name="parent_phone"]').evaluate((el) => el.closest('.bf-field')!.classList.contains('bf-full')), true);
+  await page.selectOption('#reserve [data-booking-form] [name="kind"]', 'test');
+  assert.equal(await title(), '진단 테스트 · 상담 예약');
+  assert.match(await page.title(), /^진단 테스트 · 상담 예약 \| /);
+  await page.context().close();
+});
+
+/** 채점 #136 고침(총괄 8): 접수 완료 화면은 세 예약 화면에서 바깥 흰 상자 한 겹(안쪽 테두리 상자 없음) — 글 속 예약 창(한 겹)과 같게 */
+test('세 예약 화면: 접수 완료 화면은 테두리 상자 한 겹', async () => {
+  for (const path of ['/', '/songdo/', '/reserve/?center=songdo']) {
+    const page = await open();
+    await mockSupabase(page);
+    await page.goto(`${BASE}${path}`);
+    await page.clock.fastForward(4_000);
+    if (path === '/') await page.selectOption('#reserve [name="center_id"]', 'songdo');
+    await page.locator('#reserve').scrollIntoViewIfNeeded();
+    await fillValid(page);
+    await page.locator('#reserve [data-booking-form] [data-submit]').click();
+    const result = page.locator('#reserve [data-booking-result]');
+    await result.waitFor({ state: 'visible' });
+    const boxes = await result.evaluate((el) => {
+      const out: string[] = [];
+      for (let n: Element | null = el; n && n.id !== 'reserve'; n = n.parentElement) {
+        if (parseFloat(getComputedStyle(n).borderTopWidth) > 0) out.push(n.className);
+      }
+      return out;
+    });
+    assert.deepEqual(boxes, ['reserve__form'], `${path}: 테두리 상자 ${boxes.join(' > ')}`);
+    await page.context().close();
+  }
+});
+
+test('개인정보처리방침 수집 항목에 예약 동의문의 수집 항목이 모두 같은 글로 있다', async () => {
+  const page = await open();
+  await page.goto(`${BASE}/reserve/?center=songdo&type=test`);
+  // 진단 테스트 동의문은 수집 항목이 가장 많다(참석은 그 일부)
+  const consent = (await page.locator('#reserve .bf-terms__list div:nth-child(2) dd').textContent())!.replace(/\s+/g, ' ').trim().split(', ');
+  await page.goto(`${BASE}/privacy/`);
+  const policy = (await page.locator('#common dl.pairs dd').first().textContent())!.replace(/\s+/g, ' ').trim().split(', ');
+  assert.ok(consent.includes('관심 분야(선택한 경우)'), consent.join());
+  assert.deepEqual(consent.filter((c) => !policy.includes(c)), [], `방침에 없는 동의문 항목(방침: ${policy.join(', ')})`);
+  await page.context().close();
+});
+
+test('센터 메인: 센터 칸에 그 센터가 골라져 있고, 그대로 제출하면 그 센터로 접수된다', async () => {
+  const page = await open();
+  const captured = await mockSupabase(page);
+  await page.goto(`${BASE}/songdo/`);
+  await page.clock.fastForward(4_000);
+  assert.equal(await page.locator('#reserve [name="center_id"]').inputValue(), 'songdo');
+  await page.locator('#reserve').scrollIntoViewIfNeeded();
+  await fillValid(page);
+  await page.locator('[data-booking-form] [data-submit]').click();
+  await page.locator('[data-booking-result]').waitFor({ state: 'visible' });
+  assert.match((await page.locator('[data-booking-result]').textContent()) ?? '', /송도센터에서 확인 후/);
+  assert.equal(captured.posts[0].body.center_id, 'songdo');
+  await page.context().close();
+});
+
+test('관심 분야: 여러 개 · 기타 글은 한 줄로 저장, 기타를 풀면 글 칸이 숨고 보내지 않음 · 상담은 과목을 보내지 않음', async () => {
+  const page = await open();
+  const captured = await mockSupabase(page);
+  await page.goto(`${BASE}/reserve/?center=songdo&type=consult`);
+  await page.clock.fastForward(4_000);
+  const form = '[data-booking-form]';
+  assert.equal(await page.locator(`${form} [name="subject"]`).isHidden(), true, '상담에는 과목 칸 없음');
+  const other = page.locator(`${form} [name="interest_other"]`);
+  assert.equal(await other.isHidden(), true);
+  await page.locator(`${form} .bf-chip`, { hasText: '과학 사고력' }).click();
+  await page.locator(`${form} .bf-chip`, { hasText: '수학 교과' }).click();
+  // 키보드로 기타: Tab 으로 가서 Space
+  await page.locator(`${form} input[name="interest"][value="기타"]`).focus();
+  await page.keyboard.press('Space');
+  assert.equal(await other.isVisible(), true, '기타를 고르면 글 칸이 보임');
+  assert.equal(await page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.name), 'interest_other', '글 칸으로 초점');
+  assert.equal(await other.getAttribute('maxlength'), '100');
+  await other.fill('코딩 대회');
+  await fillValid(page);
+  await page.locator(`${form} [data-submit]`).click();
+  await page.locator('[data-booking-result]').waitFor({ state: 'visible' });
+  assert.equal(captured.posts[0].body.message, '관심 분야: 수학 교과, 과학 사고력 / 기타: 코딩 대회');
+  assert.equal(captured.posts[0].body.subject, null, '상담은 과목을 보내지 않음');
+  await page.context().close();
+
+  // 기타를 풀면 글 칸이 숨고 그 글은 보내지 않는다 · 진단 테스트는 과목을 보낸다
+  const p2 = await open();
+  const c2 = await mockSupabase(p2);
+  await p2.goto(`${BASE}/reserve/?center=songdo&type=test`);
+  await p2.clock.fastForward(4_000);
+  const toggle = p2.locator(`${form} .bf-chip`, { hasText: '기타' });
+  await toggle.click();
+  await p2.locator(`${form} [name="interest_other"]`).fill('보내지 않을 글');
+  await toggle.click();
+  assert.equal(await p2.locator(`${form} [name="interest_other"]`).isHidden(), true);
+  await p2.locator(`${form} .bf-chip`, { hasText: '영재교육원 준비' }).click();
+  await fillValid(p2);
+  await p2.locator(`${form} [data-submit]`).click();
+  await p2.locator('[data-booking-result]').waitFor({ state: 'visible' });
+  assert.equal(c2.posts[0].body.message, '관심 분야: 영재교육원 준비');
+  assert.equal(c2.posts[0].body.subject, 'math');
+  await p2.context().close();
 });

@@ -1,6 +1,7 @@
 /** 예약함 화면 설정(docs/08). 수강신청은 쓰지 않는다(원장님 결정 2026-11-30). 칸 이름은 supabase/schema.sql 과 같다. */
 import type { AdminContext } from '../boot';
-import { formatDate, formatDateTime, formatPhone } from '../dom';
+import { parseInterest } from '../../booking';
+import { formatDate, formatDateTime, formatPhone, h } from '../dom';
 import {
   INQUIRY_KIND,
   INQUIRY_STATUS,
@@ -19,6 +20,35 @@ interface EventRef {
 
 const eventOf = (row: Submission): EventRef | null => (row.events as EventRef | null) ?? null;
 
+/**
+ * 관심 분야(원장님 결정 2026-12-14): message 가 "관심 분야: … / 기타: …" 꼴이면 고른 분야를 꼬리표로, 기타 글은 그 옆 글자로.
+ * 꼴이 다른 예전 "궁금한 점" 글은 "문의 내용" 으로 글 그대로. 글은 모두 h() 가 글자로 넣는다(이스케이프).
+ */
+function interestRow(row: Submission): [string, string | Node][] {
+  const parsed = parseInterest(str(row.message));
+  if (parsed) {
+    const tags = parsed.picks.filter((p) => !(p === '기타' && parsed.other));
+    return [
+      [
+        '관심 분야',
+        h(
+          'span',
+          { class: 'adm-badges' },
+          tags.map((t) => h('span', { class: 'adm-badge adm-badge--soft' }, t)),
+          parsed.other ? h('span', {}, `기타: ${parsed.other}`) : null,
+        ),
+      ],
+    ];
+  }
+  if (str(row.message)) return [['문의 내용', str(row.message)]];
+  return row.kind === 'event' ? [] : [['관심 분야', '']];
+}
+
+/** 그 종류에 받는 칸이면 줄을 두고, 받지 않는 칸은 값이 있을 때(예전 글)만 둔다 — 빈 "—" 줄을 만들지 않는다 */
+function fieldRow(asked: boolean, label: string, raw: unknown, shown: string): [string, string][] {
+  return asked || str(raw) ? [[label, shown]] : [];
+}
+
 function preferred(row: Submission): string {
   return [row.preferred_date ? formatDate(str(row.preferred_date)) : '', str(row.preferred_time)].filter(Boolean).join(' ');
 }
@@ -34,7 +64,7 @@ export const inquiriesConfig: SubmissionConfig = {
   centerOf: (row) => str(row.center_id) || null,
   card: (row) => ({
     subtitle: labelOf(INQUIRY_KIND, str(row.kind)),
-    badges: [],
+    badges: parseInterest(str(row.message))?.picks ?? [],
     meta: [
       [str(row.school), str(row.grade)].filter(Boolean).join(' '),
       preferred(row) ? `희망 ${preferred(row)}` : '',
@@ -47,14 +77,16 @@ export const inquiriesConfig: SubmissionConfig = {
       ['센터', ctx.centerName(str(row.center_id))],
       ['종류', labelOf(INQUIRY_KIND, str(row.kind))],
       ...(ev ? ([['설명회', `${ev.title ?? ''} (${formatDateTime(ev.event_at)})`]] as [string, string][]) : []),
-      ['과목', labelOf(INQUIRY_SUBJECT, str(row.subject))],
-      ['방식', labelOf(METHOD, str(row.method))],
-      ['희망 일시', preferred(row)],
+      // 종류마다 받는 칸만 줄로(원장님 결정 2026-12-14): 과목은 상담 아님, 방식은 상담만, 희망 일시는 설명회 참석 아님.
+      // 받지 않는 칸도 값이 있는 예전 글은 그대로 보인다
+      ...fieldRow(row.kind !== 'consult', '과목', row.subject, labelOf(INQUIRY_SUBJECT, str(row.subject))),
+      ...fieldRow(row.kind === 'consult', '방식', row.method, labelOf(METHOD, str(row.method))),
+      ...fieldRow(row.kind !== 'event', '희망 일시', preferred(row), preferred(row)),
       ['학생', str(row.student_name)],
       ['학교', str(row.school)],
       ['학년', str(row.grade)],
       ['학부모 연락처', formatPhone(str(row.parent_phone))],
-      ['문의 내용', str(row.message)],
+      ...interestRow(row),
       ['접수', formatDateTime(str(row.created_at))],
       ['개인정보 동의', row.privacy_agreed === true ? '동의함' : '—'],
     ];

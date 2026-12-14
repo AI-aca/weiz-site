@@ -5,9 +5,11 @@
  *
  * 사용:
  *   통합 메인   <BookingForm mode="hub" />                      센터 선택 칸 있음
- *   센터 메인   <BookingForm mode="center" centerId="songdo" />  센터 칸 없음(숨은 값), "{센터명}로 예약됩니다."
+ *   센터 메인   <BookingForm mode="center" centerId="songdo" />  센터 칸에 그 센터를 미리 골라 둠(바꿀 수 있음)
  *   /reserve    <BookingForm mode="hub" readQuery />            ?center=&type= 로 미리 선택
- * 섹션 틀(제목·설명·#reserve)은 쓰는 페이지가 그린다. 이 컴포넌트는 양식과 접수 결과 화면만 그린다.
+ * 세 곳 모두 같은 칸 · 같은 순서 · 같은 2열 짝이다(원장님 지적 2026-12-14, 센터 칸이 "{센터명}로 예약됩니다" 안내 줄을 대신함).
+ * 차이는 센터 메인의 "홈으로" 가 그 센터 메인으로 가는 것뿐. 섹션 틀(#reserve)은 ReserveSection 이 그린다.
+ * 이 컴포넌트는 양식과 접수 결과 화면만 그린다.
  */
 import Button from '../common/Button.astro';
 import Consent from './internal/Consent.astro';
@@ -18,8 +20,11 @@ import { centerPath } from '../../lib/site';
 import { euroRo } from '../../lib/josa';
 import {
   GRADE_OPTIONS,
+  INTEREST_OPTIONS,
+  INTEREST_OTHER,
+  INTEREST_OTHER_LABEL,
+  INTEREST_OTHER_MAX,
   KIND_OPTIONS,
-  MESSAGE_MAX,
   METHOD_OPTIONS,
   NAME_MAX,
   SCHOOL_MAX,
@@ -67,7 +72,9 @@ const centerData = centers.map((c) => ({
 const f = (name: string) => `${id}-${name}`;
 const err = (name: string) => `${id}-${name}-error`;
 
-const items = ['학생 이름', '학교', '학년', '학부모 연락처', '희망 날짜·시간', '궁금한 점(입력한 경우)'];
+// 동의문 수집 항목 = 그 종류에서 실제로 받는 개인정보 칸(원장님 결정 2026-12-14). 설명회 참석에는 희망 날짜·시간(schedule) ·
+// 관심 분야(notevent) 칸이 숨으므로 수집 항목에서도 뺀다. 종류를 바꾸면 칸과 같이 booking-client 가 숨기고 보인다.
+const items = ['학생 이름', '학교', '학년', '학부모 연락처', { text: '희망 날짜·시간', when: 'schedule', hidden: initialKind === 'event' }, { text: '관심 분야(선택한 경우)', when: 'notevent', hidden: initialKind === 'event' }];
 const homeHref = fixed ? centerPath(fixed.id) : '/';
 ---
 
@@ -78,14 +85,6 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
   data-read-query={readQuery ? 'true' : undefined}
   data-centers={JSON.stringify(centerData)}
 >
-  {
-    fixed && (
-      <p class="bf-lead">
-        <strong>{fixed.name}</strong>로 예약됩니다. 회원가입 없이 예약하고, 센터에서 확정 연락을 드립니다.
-      </p>
-    )
-  }
-
   <form class="bf-form" novalidate data-booking-form aria-label="진단 테스트 · 상담 예약 양식">
     <div class="bf-field bf-full">
       <label class="bf-label" for={f('kind')}>예약 종류</label>
@@ -117,28 +116,25 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
       <FieldError name="event_id" id={err('event_id')} />
     </div>
 
-    {
-      fixed ? (
-        <input type="hidden" name="center_id" value={fixed.id} />
-      ) : (
-        <div class="bf-field">
-          <label class="bf-label" for={f('center_id')}>센터</label>
-          <select class="bf-input" id={f('center_id')} name="center_id" required aria-describedby={err('center_id')}>
-            <option value="" selected={!preset}>
-              센터를 선택해 주세요
-            </option>
-            {centers.map((c) => (
-              <option value={c.id} selected={preset?.id === c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-          <FieldError name="center_id" id={err('center_id')} />
-        </div>
-      )
-    }
-
     <div class="bf-field">
+      <label class="bf-label" for={f('center_id')}>센터</label>
+      <select class="bf-input" id={f('center_id')} name="center_id" required aria-describedby={err('center_id')}>
+        <option value="" selected={!preset}>
+          센터를 선택해 주세요
+        </option>
+        {
+          centers.map((c) => (
+            <option value={c.id} selected={preset?.id === c.id}>
+              {c.name}
+            </option>
+          ))
+        }
+      </select>
+      <FieldError name="center_id" id={err('center_id')} />
+    </div>
+
+    {/* 상담 예약은 과목을 받지 않는다(원장님 결정 2026-12-14) */}
+    <div class="bf-field" data-when="notconsult" hidden={initialKind === 'consult'}>
       <label class="bf-label" for={f('subject')}>과목</label>
       <select class="bf-input" id={f('subject')} name="subject" required aria-describedby={err('subject')}>
         {SUBJECT_OPTIONS.map((o) => <option value={o.value}>{o.label}</option>)}
@@ -197,7 +193,8 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
       <FieldError name="grade" id={err('grade')} />
     </div>
 
-    <div class="bf-field">
+    {/* 설명회 참석은 희망 날짜가 숨어 짝이 없으므로 768px+ 에서도 한 줄 전체(data-full-when — booking-client · 글 속 창이 종류에 따라 바꾼다) */}
+    <div class:list={['bf-field', initialKind === 'event' && 'bf-full']} data-full-when="event">
       <label class="bf-label" for={f('parent_phone')}>학부모 연락처</label>
       <input
         class="bf-input"
@@ -238,17 +235,35 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
       <FieldError name="preferred_time" id={err('preferred_time')} />
     </div>
 
-    <div class="bf-field bf-full">
-      <label class="bf-label" for={f('message')}>궁금한 점 <span class="bf-label__opt">(선택, {MESSAGE_MAX}자 이내)</span></label>
-      <textarea
-        class="bf-input"
-        id={f('message')}
-        name="message"
-        rows="4"
-        maxlength={MESSAGE_MAX}
-        aria-describedby={err('message')}></textarea>
-      <FieldError name="message" id={err('message')} />
-    </div>
+    {/* 관심 분야(원장님 결정 2026-12-14: "궁금한 점" 글 칸 대신 고르는 단추). 여러 개 · 선택. 기타를 고르면 한 줄 글 칸. 설명회 참석에는 없음. */}
+    {/* fieldset 기본 테두리 · 안쪽 여백 지움(style: 렌더를 막는 CSS 예산 16KB 때문에 규칙 대신) */}
+    <fieldset class="bf-field bf-full bf-interest" style="margin: 0; padding: 0; border: 0" data-when="notevent" hidden={initialKind === 'event'} aria-describedby={err('interest_other')}>
+      <legend class="bf-label">관심 분야 <span class="bf-label__opt">(선택)</span></legend>
+      <div class="bf-chips">
+        {
+          [...INTEREST_OPTIONS, INTEREST_OTHER].map((o) => (
+            <label class="bf-check bf-chip">
+              <input type="checkbox" name="interest" value={o} />
+              {o}
+            </label>
+          ))
+        }
+      </div>
+      <div data-interest-other hidden>
+        <label class="sr-only" for={f('interest_other')}>{INTEREST_OTHER_LABEL}</label>
+        <input
+          class="bf-input"
+          id={f('interest_other')}
+          name="interest_other"
+          type="text"
+          maxlength={INTEREST_OTHER_MAX}
+          placeholder={INTEREST_OTHER_LABEL}
+          autocomplete="off"
+          aria-describedby={err('interest_other')}
+        />
+      </div>
+      <FieldError name="interest_other" id={err('interest_other')} />
+    </fieldset>
 
     <div class="bf-hp" aria-hidden="true">
       <label for={f('website')}>웹사이트(비워 두세요)</label>

@@ -13,8 +13,8 @@ interface Props {
   corpName: string;
   /** /privacy/#센터 */
   privacyHref: string;
-  /** 수집 항목 */
-  items: readonly string[];
+  /** 수집 항목. when 을 주면 양식의 data-when 규칙(종류별 칸)에 따라 함께 숨는다 */
+  items: readonly (string | { text: string; when: string; hidden: boolean })[];
   /** 수집·이용 목적 */
   purpose: string;
   /** 거부 시 불이익 문장의 동작 이름: "예약", "수강신청" */
@@ -50,7 +50,19 @@ const errorId = `${idPrefix}-privacy_agreed-error`;
       </div>
       <div>
         <dt>수집 항목</dt>
-        <dd>{items.join(', ')}</dd>
+        <dd>
+          {
+            items.map((it, i) =>
+              typeof it === 'string' ? (
+                `${i ? ', ' : ''}${it}`
+              ) : (
+                <span data-when={it.when} hidden={it.hidden}>
+                  {`${i ? ', ' : ''}${it.text}`}
+                </span>
+              ),
+            )
+          }
+        </dd>
       </div>
       <div>
         <dt>수집·이용 목적</dt>

@@ -14,7 +14,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { submitInquiry, toInquiryRow, type InquiryInput } from '../../../lib/booking.ts';
+import { localDateString, submitInquiry, toInquiryRow, type InquiryInput } from '../../../lib/booking.ts';
 
 function readEnv(): { url: string; key: string } | null {
   let text = '';
@@ -92,13 +92,15 @@ const testInput: InquiryInput = {
   center_id: 'songdo',
   subject: 'math',
   method: '',
-  preferred_date: '2026-12-31',
+  preferred_date: localDateString(new Date(Date.now() + 30 * 86_400_000)), // 오늘 + 30일(날짜를 박으면 그날 뒤 떨어짐)
   preferred_time: '평일 16:00–18:00',
   student_name: '[테스트] 제출확인',
   school: '[테스트]',
   grade: '중1',
   parent_phone: '01000000000',
-  message: '[테스트] T3 anon 제출 시험 행 — 삭제 예정',
+  // 시험 행 표시는 관심 분야 기타 글로 남긴다(message = "기타: [테스트] …")
+  interests: ['기타'],
+  interest_other: '[테스트] T3 anon 제출 시험 행 — 삭제 예정',
   privacy_agreed: true,
 };
 
