@@ -27,7 +27,7 @@
  *   총괄 · 채점자는 이 파일의 commit 이 PR 머리와 같고 clean 이 true 이면 같은 검사를 다시 돌리지 않아도 된다.
  *
  * 공통 제약(AGENTS.md 5절 "공통 제약" — 워커 지시문에 다시 적지 않아도 이 명령이 지킨다):
- *   1. 포트 4321 금지: CI_LOCAL_PORT_BASE(기본 4460)부터 12개(PORT_KEYS)를 단계마다 나눠 쓴다. 가짜 Supabase 는 CI_LOCAL_FAKE_DB_PORT(기본 50000+기준).
+ *   1. 포트 4321 금지: CI_LOCAL_PORT_BASE(기본 4460)부터 13개(PORT_KEYS)를 단계마다 나눠 쓴다. 가짜 Supabase 는 CI_LOCAL_FAKE_DB_PORT(기본 50000+기준).
  *      기준을 주지 않았는데 포트가 차 있으면(다른 작업공간의 시험) 20씩 올려 빈 묶음을 찾는다. 단계별 환경 변수(VERIFY_PORT 등)를 직접 주면 그 값을 쓴다.
  *   2. 브라우저 시험은 한 번에 하나: 단계를 순서대로 돌리고, node --test 는 --test-concurrency=1(workers=1).
  *   3. 운영 DB 는 읽기만: 어느 단계에도 WEIZ_LIVE_INSERT 를 넘기지 않고, 브라우저 시험은 가짜 Supabase(127.0.0.1)만 본다. 운영 조회는 --with-live(읽기 전용)뿐.
@@ -101,8 +101,8 @@ function portFree(port) {
   });
 }
 
-// 기준 + 0 ~ 11. 마지막 둘은 사진 가리기 시험(두 시험 파일이 모두 MASK_PORT 를 읽으므로 단계 env 로 MASK_PORT 에 넣어 준다)
-export const PORT_KEYS = ['VERIFY_PORT', 'QUALITY_PORT', 'POSTS_PORT', 'FAKE_PORT', 'HUB_PORT', 'BOARD_PORT', 'ADMIN_MOCK_PORT', 'EDITOR_MOCK_PORT', 'FORMS_PORT', 'MODAL_PORT', 'MASK_PORT', 'MASK_DETECT_PORT'];
+// 기준 + 0 ~ 12. MASK_PORT · MASK_DETECT_PORT 는 사진 가리기 시험(두 시험 파일이 모두 MASK_PORT 를 읽으므로 단계 env 로 MASK_PORT 에 넣어 준다)
+export const PORT_KEYS = ['VERIFY_PORT', 'QUALITY_PORT', 'POSTS_PORT', 'FAKE_PORT', 'HUB_PORT', 'BOARD_PORT', 'ADMIN_MOCK_PORT', 'EDITOR_MOCK_PORT', 'FORMS_PORT', 'MODAL_PORT', 'MASK_PORT', 'MASK_DETECT_PORT', 'RESERVE_PORT'];
 
 async function pickPorts() {
   const fixedBase = process.env.CI_LOCAL_PORT_BASE ? Number(process.env.CI_LOCAL_PORT_BASE) : null;
@@ -184,6 +184,8 @@ async function planSteps(ports) {
       buildFake,
       { name: 'posts-e2e', label: '글 화면 시험', cmd: t('src/components/posts/tests/posts.e2e.mjs'), ...fake },
       { name: 'modal-e2e', label: '카드 목록 · 바로 보기 창 시험', cmd: t('src/components/posts/tests/modal.e2e.mjs'), ...fake },
+      // 공지 종류 칩 6종 · 센터 메인 카드 규격 · 설명회 카드 · 창 안 예약(채점 #135 E — 칩 시험이 CI 밖에 있었다)
+      { name: 'reserve-e2e', label: '공지 종류 칩 · 센터 카드 규격 · 창 안 예약 시험', cmd: t('src/components/posts/tests/reserve.e2e.mjs'), ...fake },
       { name: 'center-fake', label: '센터 가짜 데이터 시험', cmd: t('src/components/center/tests/fake-data.test.mjs'), ...fake },
       { name: 'hub-e2e', label: '합격 실적 · 설명회 시험', cmd: t('src/components/hub/tests/hub.e2e.mjs'), ...fake },
       { name: 'results-board', label: '실적 숫자판 배치 시험', cmd: t('src/components/hub/tests/results-board.e2e.mjs'), ...fake },

@@ -14,12 +14,16 @@
 import { PROMPT_MARKER } from '../_shared/prompt-marker.ts';
 import { ASPECT_RATIO, CHECK_THINKING_LEVEL, IMAGE_SIZE, PROMPT_VERSION, type Theme } from './config.ts';
 
-/** 분위기별 소품(영어 — 그림 모델 지시는 영어로, 원문 글자 없음) */
+/**
+ * 분위기별 소품(영어 — 그림 모델 지시는 영어로, 원문 글자 없음).
+ * 공지 · 행사는 교구(수학 · 과학 도구)가 아닌 공지 · 행사에 어울리는 소품(원장님 결정 2026-12-14 — 공지 카드 기본 사진과 같은 결:
+ * 빈 종이 카드 · 봉투 · 황동 탁상 종 · 클립 · 리본 · 깃발). 글자를 새길 자리(빈 종이)에는 글자가 없다고 적는다.
+ */
 export const THEME_PROPS: Readonly<Record<Theme, string>> = {
   math: 'a brass drafting compass, a clear glass triangle ruler, and a folded white paper polyhedron',
   science: 'a clear glass Erlenmeyer flask, a small glass prism casting a soft rainbow, and a brass magnifying lens',
-  notice: 'a folded white paper envelope shape without any writing, a brass paperweight sphere, and a clear glass cube',
-  event: 'a small brass bell, three folded white paper stars, and a clear glass sphere',
+  notice: 'a small stack of blank cream note cards without any writing held by a brass paper clip, a small brass desk bell, and a plain cream envelope',
+  event: 'a blank cream folded greeting card standing upright without any writing, a small stack of blank cards tied with a champagne satin ribbon, and a small blank cream pennant flag on a brass stand',
   study: 'a closed blank white notebook with no writing, a brass pencil holder without labels, and a clear glass hourglass',
 };
 

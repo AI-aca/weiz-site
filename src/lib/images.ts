@@ -5,6 +5,8 @@
  */
 import manifest from '../data/image-manifest.json';
 import visuals from '../data/visuals.json';
+import { photoIndex, photoKindOf } from './notice-photo.ts';
+import type { PostSummary } from './posts.ts';
 
 interface Entry {
   ratio: [number, number];
@@ -50,11 +52,22 @@ export function centerImage(centerId: string): ImageName {
   return (visuals.centers as Record<string, string>)[centerId] ?? visuals.centerFallback;
 }
 
-/** 대표 이미지가 없는 글의 기본 이미지: 입시정보 P1 · 공지 P4 · 센터 이야기는 분류별(내신분석·내신 우수자·학습노트 P2, 수업 살펴보기 P3, 행사 P5). */
-export function postDefaultImage(post: { type: string; category: string | null }): ImageName {
+/**
+ * 대표 이미지가 없는 글의 기본 이미지.
+ * - 공지 · 입시정보: 사진 종류(src/lib/notice-photo.ts — 공지 종류, 일반 공지는 제목 · 요약 낱말)의 a · b · c 가운데 글 번호 % 장수로 하나.
+ *   eventKind 는 설명회·간담회·행사 안내 글의 짝 일정 종류(모르면 "행사" 사진). 카드와 글 화면이 같은 값을 넘겨 같은 사진을 보인다.
+ * - 센터 이야기: 분류별(내신분석 · 내신 우수자 · 학습노트 및 우수일기 P2, 수업 살펴보기 P3, 센터 이모저모 P5), 그 밖은 P3.
+ */
+export function postDefaultImage(
+  post: Pick<PostSummary, 'type' | 'category'> & Partial<Pick<PostSummary, 'id' | 'template' | 'title' | 'summary'>>,
+  eventKind?: string | null,
+): ImageName {
   const d = visuals.postDefaults;
-  if (post.type === 'admission') return d.admission;
-  if (post.type === 'notice') return d.notice;
+  const photo = photoKindOf({ ...post, template: post.template ?? null }, eventKind);
+  if (photo) {
+    const names = (d.photos as Record<string, string[]>)[photo];
+    return names[photoIndex(post.id, names.length)];
+  }
   const byCategory = d.categories as Record<string, string>;
   return (post.category && byCategory[post.category]) || d.story;
 }

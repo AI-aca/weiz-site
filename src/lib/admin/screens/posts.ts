@@ -465,7 +465,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         h(
           'p',
           { class: 'adm-help adm-tpl-direct', 'data-template-note': '' },
-          '학급개설안내 같은 틀로 쓰려면 ',
+          '개강반 같은 틀로 쓰려면 ',
           h('a', { class: 'adm-btn adm-btn--small', href: `/admin/write/?from=${type}` }, '글 만들기'),
         ),
       );

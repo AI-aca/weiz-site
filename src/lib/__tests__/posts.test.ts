@@ -284,7 +284,10 @@ test('틀 등록부: 9종 · 영역 짝이 DB 제약(posts_template_type_check)�
   assert.equal(TEMPLATES.result_news.data, 'pending');
   // 5단계: 설명회·간담회 틀이 열렸다(입력 화면 src/lib/admin/screens/write.ts, 일정 검증 src/lib/admin/post-event-input.ts)
   assert.equal(TEMPLATES.event_notice.data, 'event_notice');
-  assert.equal(TEMPLATES.event_notice.categoryLabel, '설명회·행사');
+  assert.equal(TEMPLATES.event_notice.categoryLabel, '설명회·간담회·행사');
+  // 원장님 결정 2026-12-14: 학급 안내 → 개강반(틀 코드 class_open 그대로)
+  assert.equal(TEMPLATES.class_open.label, '개강반');
+  assert.equal(TEMPLATES.class_open.categoryLabel, '개강반');
   assert.equal(TEMPLATES.newsletter.data, 'newsletter');
   assert.equal(isTemplateCode('class_open'), true);
   assert.equal(isTemplateCode('toString'), false);
@@ -435,8 +438,17 @@ test('카드 종류 표시: 목록용 틀 이름(posts.ts TEMPLATE_CARD_LABEL)�
     assert.equal(TEMPLATE_CARD_LABEL[code], TEMPLATES[code].categoryLabel, code);
     assert.equal(cardLabel({ category: null, template: code }), categoryLabel({ category: null, template: code }), code);
   }
-  assert.equal(cardLabel({ category: '행사', template: 'class_look' }), '행사');
+  assert.equal(cardLabel({ category: '센터 이모저모', template: 'class_look' }), '센터 이모저모');
   assert.equal(cardLabel({ category: null }), null);
+  // 공지사항은 공지 종류(분류 · 틀 이름 대신): 안내 글은 짝 일정 종류, 모르면 행사, 틀 없는 글은 일반 공지
+  assert.equal(cardLabel({ type: 'notice', category: null, template: 'event_notice' }, 'briefing'), '설명회');
+  assert.equal(cardLabel({ type: 'notice', category: null, template: 'event_notice' }, 'meeting'), '간담회');
+  assert.equal(cardLabel({ type: 'notice', category: null, template: 'event_notice' }, 'other'), '행사');
+  assert.equal(cardLabel({ type: 'notice', category: null, template: 'event_notice' }), '행사');
+  assert.equal(cardLabel({ type: 'notice', category: null, template: 'class_open' }), '개강반');
+  assert.equal(cardLabel({ type: 'notice', category: null, template: null }), '일반 공지');
+  assert.equal(cardLabel({ type: 'notice', category: null, template: 'general_notice' }), '일반 공지');
+  assert.equal(cardLabel({ type: 'story', category: null, template: 'study_note' }), '학습노트 및 우수일기');
   assert.equal(toSummary({ id: 1, title: 't', template: 'event_notice' }).template, 'event_notice');
   assert.equal(toSummary({ id: 1, title: 't', template: 'nope' }).template, null);
 });
@@ -928,7 +940,7 @@ test('안내 글 그리기: 일정 상자 맨 위 · 다루는 내용 · 아래 
   const bad = postBlocks({ ...post, template_data: { topics: 'x' } }, { reserveHref: '/reserve/', now: 0 });
   assert.deepEqual(bad.blocks.map((b) => b.t), ['event', 'p', 'event'], '틀린 다루는 내용은 목록만 뺀다');
   assert.deepEqual(templateTexts(post), [{ label: '다루는 내용', text: '[가짜] 하나\n[가짜] <둘>' }]);
-  assert.equal(categoryLabel({ category: null, template: 'event_notice' }), '설명회·행사');
+  assert.equal(categoryLabel({ category: null, template: 'event_notice' }), '설명회·간담회·행사');
 });
 
 test('일정 상자 글자(글 전용 작은 글꼴, 채점 stage5 재작업 0): 굵기별로 모든 상태의 글자 · 정원 없음', async () => {
@@ -1004,20 +1016,27 @@ const quotes = (s: string) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 test('8단계 등록부: 분류 이름 · 입시정보 닫기(안 A) · 사진 규칙 · 자료 칸 목록(필수는 한 줄씩, 얼굴 가리기 계획서 1-H)', async () => {
   const m = await import('../post-template.ts');
   const { TEMPLATES, TEMPLATE_SWITCHES, templateReady, templateBlockText, templateClosedText, templatePhotos, templatePhotoHelp, templateMinPhotos, categoryLabel, FACTS_FIELDS, FACTS_TEMPLATES } = m;
-  assert.equal(TEMPLATES.general_notice.categoryLabel, '공지');
+  assert.equal(TEMPLATES.general_notice.categoryLabel, '일반 공지');
   assert.equal(TEMPLATES.class_look.categoryLabel, '수업 살펴보기');
-  assert.equal(TEMPLATES.study_note.categoryLabel, '학습노트');
+  assert.equal(TEMPLATES.study_note.categoryLabel, '학습노트 및 우수일기');
   assert.equal(TEMPLATES.admission_story.categoryLabel, '입시정보');
   assert.equal(categoryLabel({ category: null, template: 'class_look' }), '수업 살펴보기');
   // 분류 칩 · 기본 정물에 틀 분류 이름이 있다
   const { STORY_CATEGORIES } = await import('../posts.ts');
-  assert.deepEqual(STORY_CATEGORIES, ['내신분석', '내신 우수자', '수업 살펴보기', '학습노트', '행사']);
+  // 원장님 결정 2026-12-14: 학습노트 → 학습노트 및 우수일기, 센터 이모저모 추가, 행사는 공지 종류로(센터 이야기 분류에서 뺌)
+  assert.deepEqual(STORY_CATEGORIES, ['내신분석', '내신 우수자', '수업 살펴보기', '학습노트 및 우수일기', '센터 이모저모']);
+  assert.ok(!STORY_CATEGORIES.includes('행사'));
+  // W-HUB 수신(whub-ingest)이 쓰는 이름은 그대로
+  for (const c of ['내신분석', '내신 우수자']) assert.ok(STORY_CATEGORIES.includes(c), c);
   for (const c of [TEMPLATES.class_look.categoryLabel, TEMPLATES.study_note.categoryLabel]) assert.ok(STORY_CATEGORIES.includes(c!), String(c));
   // images.ts postDefaultImage 가 읽는 표(images.ts 는 JSON import 라 node --test 로 직접 부르지 않는다)
   const { readFileSync } = await import('node:fs');
   const visuals = JSON.parse(readFileSync(new URL('../../data/visuals.json', import.meta.url), 'utf8'));
   assert.equal(visuals.postDefaults.categories['수업 살펴보기'], 'post-class');
-  assert.equal(visuals.postDefaults.categories['학습노트'], 'post-analysis');
+  assert.equal(visuals.postDefaults.categories['학습노트 및 우수일기'], 'post-analysis');
+  assert.equal(visuals.postDefaults.categories['센터 이모저모'], 'post-event');
+  assert.equal(visuals.postDefaults.categories['행사'], undefined, '행사는 센터 이야기 분류가 아님');
+  for (const c of STORY_CATEGORIES) assert.ok(visuals.postDefaults.categories[c], `분류 ${c} 의 기본 정물`);
   assert.equal(visuals.postDefaults.categories['수업 모습'], undefined, '수업 모습은 수업 살펴보기로 합침');
   // 입시정보 닫기: 한 스위치로 판정(저장 · 확인 요청 · 공개 길이 모두 templateReady 하나)
   assert.equal(TEMPLATE_SWITCHES.admissionStoryOpen, false);
@@ -1311,13 +1330,21 @@ test('8단계 공개 버튼 검사 · 글꼴: 요점 상자 틀 자료의 글자
   for (const word of ['학습노트 한눈에', '집에서 따라 해 보기']) assert.ok(f.title.includes(word), `제목 글꼴: ${word}`);
 });
 
-test('공지 종류(계획서 Ux8Kd3Rp6Tn2Wq5 묶음 1): 틀로 나눔 · 틀 없음 · 그 밖의 틀은 일반 공지 · 목록 칸에 event_id', async () => {
-  const { NOTICE_KINDS, NOTICE_KIND_TEMPLATES, POST_LIST_COLUMNS, TEMPLATE_CARD_LABEL, noticeKind, toSummary } = await import('../posts.ts');
-  assert.deepEqual(NOTICE_KINDS.map((k) => k.key), ['event', 'newsletter', 'class', 'general']);
-  assert.deepEqual(NOTICE_KIND_TEMPLATES, ['event_notice', 'newsletter', 'class_open']);
-  // 칩 이름은 카드 종류 표시와 같은 말(일반 공지 빼고)
-  for (const k of NOTICE_KINDS) if (k.template) assert.equal(k.label, TEMPLATE_CARD_LABEL[k.template]);
+test('공지 종류(원장님 결정 2026-12-14): 소식지 · 설명회 · 간담회 · 개강반 · 행사 · 일반 공지 — 안내 글은 짝 일정 종류로, 모르면 행사', async () => {
+  const { NOTICE_KINDS, NOTICE_KIND_TEMPLATES, POST_LIST_COLUMNS, noticeKind, noticeKindLabel, toSummary } = await import('../posts.ts');
+  assert.deepEqual(NOTICE_KINDS.map((k) => k.label), ['소식지', '설명회', '간담회', '개강반', '행사', '일반 공지']);
+  assert.deepEqual(NOTICE_KINDS.map((k) => k.key), ['newsletter', 'briefing', 'meeting', 'class', 'event', 'general']);
+  assert.deepEqual(NOTICE_KIND_TEMPLATES, ['newsletter', 'event_notice', 'class_open']);
+  // 예전 주소 열쇠(?kind=event · newsletter · class · general)는 그대로 있는 열쇠다
+  for (const old of ['event', 'newsletter', 'class', 'general']) assert.ok(NOTICE_KINDS.some((k) => k.key === old), old);
+  for (const k of NOTICE_KINDS) assert.equal(noticeKindLabel(k.key), k.label);
+  assert.equal(noticeKind({ template: 'event_notice' }, 'briefing'), 'briefing');
+  assert.equal(noticeKind({ template: 'event_notice' }, 'meeting'), 'meeting');
+  assert.equal(noticeKind({ template: 'event_notice' }, 'other'), 'event');
+  assert.equal(noticeKind({ template: 'event_notice' }, 'nope'), 'event');
+  assert.equal(noticeKind({ template: 'event_notice' }, null), 'event');
   assert.equal(noticeKind({ template: 'event_notice' }), 'event');
+  assert.equal(noticeKind({ template: 'newsletter' }, 'briefing'), 'newsletter', '안내 글이 아니면 일정 종류를 보지 않는다');
   assert.equal(noticeKind({ template: 'newsletter' }), 'newsletter');
   assert.equal(noticeKind({ template: 'class_open' }), 'class');
   assert.equal(noticeKind({ template: 'general_notice' }), 'general');

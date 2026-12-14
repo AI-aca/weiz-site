@@ -185,7 +185,7 @@ test('글 종류: 소식지 · 자유 글은 일반 공지(소식지는 안내),
   assert.deepEqual(kindToTemplate('free', center), { template: 'general_notice', note: null });
   assert.deepEqual(kindToTemplate('class_open', center), { template: 'class_open', note: null });
   assert.deepEqual(kindToTemplate('class_look', common), { template: 'general_notice', note: null }, '고를 수 없는 틀은 일반 공지');
-  assert.equal(kindLabel('class_open'), '학급개설안내');
+  assert.equal(kindLabel('class_open'), '개강반');
   assert.equal(kindLabel('free'), '자유 글(일반 공지)');
   assert.equal(kindLabel('newsletter'), '소식지');
 });

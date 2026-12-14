@@ -70,22 +70,42 @@ function scoped(query: Query, scope: Scope): Query {
   return q;
 }
 
+/**
+ * 짝 일정 끼워 넣기(거르기에만 쓴다). 칸을 하나(id) 적는다: 운영에서 anon 은 events 를 칸별로만 읽어(supabase/schema.sql 5F-1 · 5F-2 —
+ * 정원 숨기기) 빈 끼워 넣기 events() 는 표 전체 권한을 요구해 401 42501 로 거절된다(2026-12-14 운영 /rest/v1 anon 확인, events(id) 는 200).
+ * 결과 줄에 붙는 ek: { id } | null 은 toSummary 가 고르는 칸이 아니라 버려진다(카드 · 목록에 새지 않음).
+ */
+const EVENT_ALIAS = 'ek';
+const EVENT_EMBED = `${EVENT_ALIAS}:events(id)`;
+/** 행사 칩에서 빼는 짝 일정 종류(따로 칩이 있는 설명회 · 간담회) */
+const NAMED_EVENT_KINDS = ['briefing', 'meeting'] as const;
+
 /** 목록 한 쪽(page 0 부터). 다음 쪽이 있는지 알기 위해 한 개 더 받는다. */
 export async function fetchPostPage(
   scope: Scope,
   page: number,
   size: number,
   category?: string | null,
-  /** 공지사항 종류(posts.ts NOTICE_KINDS 열쇠). 일반 공지 = 따로 칩이 있는 틀이 아닌 글(틀 없음 포함) */
+  /**
+   * 공지사항 종류(posts.ts NOTICE_KINDS 열쇠). 일반 공지 = 따로 칩이 있는 틀이 아닌 글(틀 없음 포함).
+   * 설명회 · 간담회 = 안내 글 가운데 짝 일정이 그 종류인 글, 행사 = 안내 글 가운데 짝 일정이 설명회 · 간담회가 아닌 글(모르는 일정 포함)
+   * — posts.ts noticeKind 와 같은 규칙. 짝 일정(posts.event_id → events)을 끼워 넣기(ek:events(id) — 칸을 적는다, 위 EVENT_EMBED)로 끌어와 한 번에 거른다:
+   *   설명회 · 간담회는 ek.kind=in.(…) + ek=not.is.null(짝 일정이 그 종류인 글만), 행사는 ek.kind=in.(briefing,meeting) + ek=is.null
+   *   (그런 짝이 없는 글 — 짝 없음 · 다른 종류 · 방문자에게 안 보이는 일정). PostgREST 문서 "Null filtering on Embedded Resources".
+   *   예전처럼 공개 일정 id 를 미리 읽어 주소에 늘어놓지 않으므로 주소 길이가 일정 수와 상관없다(채점 #135 E).
+   */
   kind?: string | null,
 ): Promise<Loaded<{ rows: PostSummary[]; more: boolean }>> {
   const from = page * size;
   const kindDef = kind ? NOTICE_KINDS.find((k) => k.key === kind) : undefined;
+  const eventKinds = kindDef?.eventKinds;
   const loaded = await run<unknown[]>((sb) => {
-    let q = scoped(sb.from('posts').select(LIST), scope);
+    let q = scoped(sb.from('posts').select(eventKinds ? `${LIST},${EVENT_EMBED}` : LIST), scope);
     if (category) q = q.eq('category', category);
     if (kindDef?.template) q = q.eq('template', kindDef.template);
     else if (kindDef) q = q.or(['template.is.null', ...TEMPLATE_CODES.filter((t) => !NOTICE_KIND_TEMPLATES.includes(t)).map((t) => `template.eq.${t}`)].join(','));
+    if (eventKinds?.includes('other')) q = q.in(`${EVENT_ALIAS}.kind`, [...NAMED_EVENT_KINDS]).is(EVENT_ALIAS, null);
+    else if (eventKinds) q = q.in(`${EVENT_ALIAS}.kind`, [...eventKinds]).not(EVENT_ALIAS, 'is', null);
     return q
       .order('pinned', { ascending: false })
       .order('published_at', { ascending: false })

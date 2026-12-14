@@ -25,7 +25,7 @@ const PORT = Number(process.env.EDITOR_MOCK_PORT ?? 4406);
 const BASE = `http://127.0.0.1:${PORT}`;
 
 const ROWS = [
-  { id: 7, type: 'story', center_id: 'songdo', category: '행사', title: '[가짜] 발행된 글', status: 'published', pinned: true, published_at: '2026-11-20T00:00:00Z', updated_at: '2026-11-21T00:00:00Z', body: '본문', images: [], attachments: [], cover_url: null, consent_confirmed: false },
+  { id: 7, type: 'story', center_id: 'songdo', category: '센터 이모저모', title: '[가짜] 발행된 글', status: 'published', pinned: true, published_at: '2026-11-20T00:00:00Z', updated_at: '2026-11-21T00:00:00Z', body: '본문', images: [], attachments: [], cover_url: null, consent_confirmed: false },
   { id: 8, type: 'story', center_id: 'songdo', category: '수업 살펴보기', title: '[가짜] 임시저장 글', status: 'draft', pinned: false, published_at: null, updated_at: '2026-11-22T00:00:00Z', body: '쓰는 중', images: [], attachments: [], cover_url: null, consent_confirmed: false },
 ];
 
@@ -405,7 +405,7 @@ async function main() {
       // 이어 쓰기 → 임시저장(서버) → 보관본 지움
       await page.locator('[data-local-new] a').click();
       await page.locator('[data-restore-use]').click();
-      await page.getByLabel('분류').selectOption('행사');
+      await page.getByLabel('분류').selectOption('센터 이모저모');
       await page.getByRole('button', { name: '임시저장' }).click();
       await page.getByText('임시저장했습니다.', { exact: false }).waitFor();
       const post = log.find((l) => l.method === 'POST' && l.table === 'posts').body;
@@ -633,7 +633,7 @@ async function main() {
         assert.equal(await frame.locator('.post-table--classes tbody tr').count(), 2);
         assert.equal(await frame.locator('.post-table--classes tbody th').first().textContent(), '[가짜] 반 B');
         assert.equal(await frame.locator('.post-cta-box a').getAttribute('href'), '/reserve/?center=songdo&type=test');
-        assert.equal(await frame.locator('[data-f="category"]').textContent(), '학급 안내');
+        assert.equal(await frame.locator('[data-f="category"]').textContent(), '개강반');
         // 실제 [미리보기] 화면의 본문 마크업 = 같은 자료를 빌드 쪽 함수(postToHtml)로 만든 마크업(채점 R9).
         // 블록 사이 줄바꿈(>\n<)만 빼고 브라우저가 다시 쓴 모양으로 맞춰 비교한다(특수 문자 < > & " 포함).
         const { postToHtml } = await import('../../post-template.ts');

@@ -91,7 +91,7 @@ export async function loadQueue(supabase: SupabaseClient, opts: { withText?: boo
     const kind = POST_KINDS.includes(r.type as PostType) ? (r.type as PostType) : 'notice';
     const pair = r.template === 'event_notice' && typeof r.event_id === 'string';
     if (pair) paired.add(r.event_id as string);
-    items.push({ kind, id: String(r.id), centerId: str(r.center_id) || null, title: str(r.title) || '(제목 없음)', sub: str(r.category) || (pair ? '설명회·행사' : null), at: str(r.requested_at) || null, href: reviewHref(kind, String(r.id)), pair, from: requesterOf(r), text: opts.withText ? { title: str(r.title), summary: str(r.summary), body: str(r.body) } : undefined });
+    items.push({ kind, id: String(r.id), centerId: str(r.center_id) || null, title: str(r.title) || '(제목 없음)', sub: str(r.category) || (pair ? '설명회·간담회·행사' : null), at: str(r.requested_at) || null, href: reviewHref(kind, String(r.id)), pair, from: requesterOf(r), text: opts.withText ? { title: str(r.title), summary: str(r.summary), body: str(r.body) } : undefined });
   }
   for (const r of (events.data ?? []) as Record<string, unknown>[]) {
     if (paired.has(String(r.id))) continue;

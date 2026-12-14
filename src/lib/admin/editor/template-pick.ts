@@ -45,7 +45,7 @@ export function templateGroups(isOwner = false): TemplateGroup[] {
 /**
  * 틀이 정하는 분류(A2 · 계획서 1-C): 분류 목록이 있는 영역(센터 이야기)에서 틀의 분류 이름이 그 목록에 있으면 칸 없이 그 값.
  * 틀 없는 글 · 분류 목록이 없는 영역(공지사항) · 목록에 없는 분류 이름이면 null(지금처럼 고른다).
- * 지금 값: 수업 살펴보기 → '수업 살펴보기', 우수 학습노트 → '학습노트'(그 밖의 틀은 null) — 예전 autoCategory 와 같은 결과.
+ * 지금 값: 수업 살펴보기 → '수업 살펴보기', 학습노트 및 우수일기 → '학습노트 및 우수일기'(그 밖의 틀은 null) — 예전 autoCategory 와 같은 결과.
  */
 export function templateCategory(template: TemplateCode | null): string | null {
   if (!template) return null;

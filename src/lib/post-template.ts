@@ -218,12 +218,13 @@ export const ADMISSION_SCHEDULE_FIELDS: readonly TemplateField[] = [
 export const TEMPLATES: Readonly<Record<TemplateCode, TemplateDef>> = {
   // 소식지: 자료 모양 · 화면은 post-newsletter.ts, 입력 화면은 src/lib/admin/editor/newsletter.ts(4단계-다). 분류 자리 "소식지"(시안 nl-b)
   newsletter: { code: 'newsletter', label: '소식지', type: 'notice', categoryLabel: '소식지', data: 'newsletter', fields: [] },
-  class_open: { code: 'class_open', label: '학급개설안내', type: 'notice', categoryLabel: '학급 안내', data: 'class_open', fields: CLASS_FIELDS },
-  // 설명회·간담회: 분류 자리 "설명회·행사"(시안 event-open). 자료 모양 · 그리기는 아래 validateEventNotice · postBlocks(일정은 post-event.ts)
-  event_notice: { code: 'event_notice', label: '설명회·간담회', type: 'notice', categoryLabel: '설명회·행사', data: 'event_notice', fields: [] },
+  class_open: { code: 'class_open', label: '개강반', type: 'notice', categoryLabel: '개강반', data: 'class_open', fields: CLASS_FIELDS },
+  // 설명회·간담회·행사: 방문자 화면의 종류 표시는 짝 일정 종류(설명회 · 간담회 · 행사 — posts.ts noticeKind, 원장님 결정 2026-12-14).
+  // 분류 자리 이름은 관리자 화면 몫. 자료 모양 · 그리기는 아래 validateEventNotice · postBlocks(일정은 post-event.ts)
+  event_notice: { code: 'event_notice', label: '설명회·간담회·행사', type: 'notice', categoryLabel: '설명회·간담회·행사', data: 'event_notice', fields: [] },
   // 일반 공지 · 수업 살펴보기 · 우수 학습노트: 요점 상자 틀(아래 validateFacts · postBlocks). 분류 자리 이름은 계획서 1-C.
   // 센터 이야기 틀 글은 저장할 때 posts.category 에 이 이름을 넣는다(목록 분류 칩 · 카드 · 기본 이미지가 그 값을 쓴다 — 관리자 입력 화면 몫).
-  general_notice: { code: 'general_notice', label: '일반 공지', type: 'notice', categoryLabel: '공지', data: 'none', fields: GENERAL_NOTICE_FIELDS },
+  general_notice: { code: 'general_notice', label: '일반 공지', type: 'notice', categoryLabel: '일반 공지', data: 'none', fields: GENERAL_NOTICE_FIELDS },
   result_news: { code: 'result_news', label: '실적 소식', type: 'story', categoryLabel: null, data: 'pending', fields: [] },
   // 입시정보: 안 A 면 닫음(TEMPLATE_SWITCHES.admissionStoryOpen). 분류 이름 "입시정보"는 다시 열 때(안 C)만 쓰인다.
   admission_story: {
@@ -235,7 +236,7 @@ export const TEMPLATES: Readonly<Record<TemplateCode, TemplateDef>> = {
     fields: [],
   },
   class_look: { code: 'class_look', label: '수업 살펴보기', type: 'story', categoryLabel: '수업 살펴보기', data: 'none', fields: CLASS_LOOK_FIELDS },
-  study_note: { code: 'study_note', label: '우수 학습노트', type: 'story', categoryLabel: '학습노트', data: 'none', fields: STUDY_NOTE_FIELDS },
+  study_note: { code: 'study_note', label: '학습노트 및 우수일기', type: 'story', categoryLabel: '학습노트 및 우수일기', data: 'none', fields: STUDY_NOTE_FIELDS },
   // 통합 입시정보(입시정보 계획서 1-C · 1-D): 통합 글 · 원장님만. 글의 분류(posts.category — 영재학교 · 과학고 …)가 먼저 보이고, 없을 때만 "입시정보"
   admission_info: { code: 'admission_info', label: '입시정보', type: 'admission', categoryLabel: '입시정보', data: 'admission_info', fields: ADMISSION_INFO_FIELDS },
 };
