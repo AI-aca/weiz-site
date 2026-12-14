@@ -5,6 +5,7 @@
  */
 import { FAKE_RESULT_ENTRIES } from '../../verify/fake-data.mjs';
 import { MANAGER, OWNER } from '../../src/lib/admin/__tests__/mock.mjs';
+import { fillClass } from '../../src/lib/admin/__tests__/write.e2e.mjs';
 
 export { MANAGER, OWNER };
 export const ROLES = { manager: MANAGER, owner: OWNER };
@@ -124,4 +125,181 @@ export const SCREENS = [
   },
   { key: 'center', name: '센터 정보', path: '/admin/center/', roles: ['manager'], ready: 'form', centers: [CENTER_ROW] },
   { key: 'accounts', name: '관리자 계정', path: '/admin/accounts/', roles: ['owner'], ready: '.adm-card' },
+
+  // ── 재작업 1: 보지 못한 화면 ─────────────────────────────
+  { key: 'reset-link', name: '비밀번호 재설정(메일 링크로 들어옴)', path: '/admin/reset/', roles: ['manager'], ready: '[data-newpw-form]:not([hidden])' },
+  {
+    key: 'inquiry-detail-event', name: '예약 상세(설명회 참석)', path: '/admin/inquiries/', roles: ['manager'], ready: '.adm-card',
+    open: async (page) => {
+      await page.locator('.adm-card--button', { hasText: '가짜셋' }).click();
+      await page.locator('dialog[open]').waitFor();
+    },
+  },
+  ...['newsletter', 'class_look', 'study_note'].map((code) => ({
+    key: `write-${code}`, name: `글 만들기 2(${code})`, path: '/admin/write/', roles: ['manager'], ready: '[data-template]',
+    open: async (page) => {
+      await page.locator(`[data-template="${code}"]`).first().click();
+      await page.locator('[data-write-step="info"]').waitFor();
+    },
+  })),
+  {
+    key: 'write-class-make', name: '글 만들기 3(학급개설안내 만들기)', path: '/admin/write/', roles: ['manager'], ready: '[data-template]',
+    open: async (page) => {
+      await page.locator('[data-template="class_open"]').first().click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      await fillClass(page, 1, { name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월', '수'], start: '16:00', end: '17:30', date: '2027-06-07' });
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-write-step="make"]').waitFor();
+    },
+  },
+  { key: 'write-notice-preview', name: '글 만들기 3(일반 공지 미리보기)', path: '/admin/write/', roles: ['manager'], ready: '[data-template]', open: (page) => noticeTo(page, 'preview') },
+  { key: 'write-notice-request', name: '글 만들기 4(일반 공지 확인 요청)', path: '/admin/write/', roles: ['manager'], ready: '[data-template]', open: (page) => noticeTo(page, 'request') },
+  {
+    key: 'write-table', name: '표 넣기(본문 서식)', path: '/admin/write/', roles: ['manager'], ready: '[data-template]',
+    open: async (page) => {
+      await page.locator('[data-template="general_notice"]').first().click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      await page.locator('[data-write-step] [data-format="table"]').first().click();
+      await page.locator('[data-write-step] [data-table-cols]').first().waitFor();
+    },
+  },
+  {
+    key: 'result-paste', name: '합격 실적 여러 줄 붙여넣기(창)', path: '/admin/results/', roles: ['manager', 'owner'], ready: '[data-entry-id]',
+    open: async (page) => {
+      await page.locator('[data-results-paste]').click();
+      await page.locator('dialog[open]').waitFor();
+    },
+  },
+
+  // ── 재작업 1: 상태(빈 목록 · 거른 빈 목록 · 불러오기 실패 · 저장 알림 · 칸 오류) ──
+  { key: 'dashboard-empty', name: '첫 화면(빈 목록)', path: '/admin/', roles: ['manager', 'owner'], ready: '.adm-notice', tables: emptyAll },
+  { key: 'inquiries-empty', name: '예약함(빈 목록)', path: '/admin/inquiries/', roles: ['manager'], ready: '.adm-notice', tables: (t) => (t.inquiries = []) },
+  { key: 'inquiries-empty-filtered', name: '예약함(거른 빈 목록)', path: '/admin/inquiries/', roles: ['manager'], ready: '.adm-notice', tables: (t) => (t.inquiries = []), open: (page) => chip(page, '완료') },
+  { key: 'notices-empty', name: '공지 목록(빈 목록)', path: '/admin/notices/', roles: ['manager'], ready: '.adm-notice', tables: (t) => (t.posts = []) },
+  {
+    key: 'notices-empty-filtered', name: '공지 목록(거른 빈 목록)', path: '/admin/notices/', roles: ['manager'], ready: '.adm-notice', tables: (t) => (t.posts = []),
+    open: async (page) => {
+      await page.getByLabel('상태').selectOption({ index: 2 });
+      await page.getByText('조건에 맞는').waitFor();
+    },
+  },
+  { key: 'events-empty', name: '설명회 목록(빈 목록)', path: '/admin/events/', roles: ['manager'], ready: '.adm-notice', tables: (t) => (t.events = []) },
+  { key: 'results-empty', name: '합격 실적(빈 목록)', path: '/admin/results/', roles: ['manager'], ready: '.adm-notice', tables: (t) => (t.result_entries = []) },
+  {
+    key: 'results-empty-filtered', name: '합격 실적(거른 빈 목록)', path: '/admin/results/', roles: ['owner'], ready: '[data-entry-id]',
+    tables: (t) => (t.result_entries = t.result_entries.filter((e) => e.category === 'gifted_school')),
+    open: async (page) => {
+      await page.locator('[data-filter-category]').selectOption('contest');
+      await page.getByText('조건에 맞는').waitFor();
+    },
+  },
+  { key: 'review-empty', name: '확인 대기(빈 목록)', path: '/admin/review/', roles: ['owner'], ready: '.adm-notice', tables: emptyAll },
+  { key: 'review-empty-filtered', name: '확인 대기(거른 빈 목록)', path: '/admin/review/', roles: ['owner'], ready: '.adm-notice', tables: emptyAll, open: (page) => chipData(page, 'notice') },
+  { key: 'accounts-empty', name: '관리자 계정(빈 목록)', path: '/admin/accounts/', roles: ['owner'], ready: '.adm-notice', functions: { list: () => ({ admins: [] }) } },
+  { key: 'inquiries-error', name: '예약함(불러오기 실패)', path: '/admin/inquiries/', roles: ['manager'], ready: '.adm-notice--error', before: (page) => failRest(page, 'inquiries') },
+  { key: 'notices-error', name: '공지 목록(불러오기 실패)', path: '/admin/notices/', roles: ['manager'], ready: '.adm-notice--error', before: (page) => failRest(page, 'posts') },
+  { key: 'events-error', name: '설명회 목록(불러오기 실패)', path: '/admin/events/', roles: ['manager'], ready: '.adm-notice--error', before: (page) => failRest(page, 'events') },
+  { key: 'review-error', name: '확인 대기(불러오기 실패)', path: '/admin/review/', roles: ['owner'], ready: '.adm-notice--error', before: (page) => failRest(page, 'posts') },
+  { key: 'results-error', name: '합격 실적(불러오기 실패)', path: '/admin/results/', roles: ['manager'], ready: '[data-results-preparing]', before: (page) => failRest(page, 'result_entries') },
+  {
+    key: 'center-saved', name: '센터 정보(저장 알림)', path: '/admin/center/', roles: ['manager'], ready: 'form', centers: [CENTER_ROW],
+    open: async (page) => {
+      await page.getByRole('button', { name: '저장', exact: true }).click();
+      await page.locator('.adm-toast').first().waitFor();
+    },
+  },
+  {
+    key: 'inquiry-status-saved', name: '예약 상세(상태 저장 알림)', path: '/admin/inquiries/', roles: ['manager'], ready: '.adm-card',
+    open: async (page) => {
+      await page.locator('.adm-card--button').first().click();
+      await page.locator('dialog[open]').waitFor();
+      await page.locator('dialog[open] .adm-chip', { hasText: '연락함' }).click();
+      await page.locator('.adm-toast').first().waitFor();
+    },
+  },
+  {
+    key: 'center-error', name: '센터 정보(칸 오류)', path: '/admin/center/', roles: ['manager'], ready: 'form', centers: [CENTER_ROW],
+    open: async (page) => {
+      // 개설 과목을 모두 끈다(체크 칸을 눌러 끄면 다음 칸 자리가 바뀌어 기다림이 길어진다 — 값만 바꾼다)
+      await page.locator('form input[type=checkbox]').evaluateAll((els) => els.forEach((e) => (e.checked = false)));
+      await page.getByRole('button', { name: '저장', exact: true }).click();
+      await page.locator('.adm-form__error:not([hidden])').waitFor();
+    },
+  },
+  {
+    key: 'result-new-error', name: '합격 실적 한 줄 넣기(칸 오류)', path: '/admin/results/', roles: ['manager'], ready: '[data-entry-id]',
+    open: async (page) => {
+      await page.locator('[data-results-new]').click();
+      await page.locator('dialog[open]').waitFor();
+      await page.locator('dialog[open] .adm-btn--primary').first().click();
+      await page.locator('dialog[open] .adm-form__error:not([hidden])').waitFor();
+    },
+  },
+  {
+    key: 'notice-new-error', name: '공지 글쓰기(칸 오류)', path: '/admin/notices/#new', roles: ['manager'], ready: '[data-post-actions]',
+    open: async (page) => {
+      await page.locator('[data-post-actions] .adm-btn--primary').first().click();
+      await page.locator('[data-post-error]:not([hidden]), .adm-form__error:not([hidden])').first().waitFor();
+    },
+  },
+  {
+    key: 'write-info-error', name: '글 만들기 2(칸 오류)', path: '/admin/write/', roles: ['manager'], ready: '[data-template]',
+    open: async (page) => {
+      await page.locator('[data-template="general_notice"]').first().click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.getByText('제목을 입력하세요.').first().waitFor();
+    },
+  },
+  {
+    key: 'accounts-error', name: '관리자 초대(칸 오류)', path: '/admin/accounts/', roles: ['owner'], ready: '.adm-card',
+    open: async (page) => {
+      await page.getByRole('button', { name: '초대 메일 보내기' }).click();
+      await page.locator('.adm-form__error:not([hidden])').waitFor();
+    },
+  },
+  {
+    key: 'reset-link-error', name: '비밀번호 재설정(칸 오류)', path: '/admin/reset/', roles: ['manager'], ready: '[data-newpw-form]:not([hidden])',
+    open: async (page) => {
+      await page.getByLabel('새 비밀번호', { exact: true }).fill('short');
+      await page.getByLabel('새 비밀번호 확인').fill('short');
+      await page.getByRole('button', { name: '비밀번호 저장' }).click();
+      await page.getByText('비밀번호는 10자 이상이어야 합니다.').waitFor();
+    },
+  },
 ];
+
+/** 상태 화면 도우미 */
+function emptyAll(t) {
+  for (const k of ['posts', 'inquiries', 'events', 'result_entries']) t[k] = [];
+}
+async function chip(page, label) {
+  await page.locator('.adm-chip', { hasText: label }).first().click();
+  await page.getByText('조건에 맞는').waitFor();
+}
+async function chipData(page, key) {
+  await page.locator(`[data-chip="${key}"]`).click();
+  await page.getByText('조건에 맞는').waitFor();
+}
+/** 그 표 읽기만 서버 오류(쓰기 · 다른 표는 가짜 응답 그대로) */
+async function failRest(page, table) {
+  await page.route(new RegExp(`/rest/v1/${table}(\\?|$)`), (route) =>
+    route.request().method() === 'GET' || route.request().method() === 'HEAD'
+      ? route.fulfill({ status: 500, json: { code: 'XX000', message: 'Failed to fetch', details: null, hint: null } })
+      : route.fallback(),
+  );
+}
+/** 글 만들기 일반 공지: 주요 정보를 채우고 미리보기(3) · 확인 요청(4)까지 */
+async function noticeTo(page, step) {
+  await page.locator('[data-template="general_notice"]').first().click();
+  await page.locator('[data-write-step="info"]').waitFor();
+  await page.locator('[data-write-step] [data-field="title"]').fill('[가짜] 일반 공지 점검 글');
+  await page.locator('[data-write-step] [data-field="body"]').fill('[가짜] 점검 본문입니다.');
+  await page.getByRole('button', { name: '다음', exact: true }).click();
+  await page.locator('[data-write-step="preview"]').waitFor();
+  if (step === 'request') {
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-step="request"]').waitFor();
+    await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor();
+  }
+}

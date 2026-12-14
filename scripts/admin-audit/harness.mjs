@@ -23,7 +23,10 @@ export async function openScreen({ browser, ref, base }, screen, role, width) {
   page.on('dialog', (d) => d.dismiss());
   const t = tables();
   if (screen.centers) t.centers = screen.centers;
-  await mock(page, ref, { admin: role ? ROLES[role] : undefined, tables: t, functions: ACCOUNTS });
+  // 상태 화면(빈 목록 등): 표를 바꾼다. functions: 함수 답 바꾸기(관리자 계정 빈 목록). before: 가로채기를 더한다(불러오기 실패 — 뒤에 건 것이 먼저)
+  if (screen.tables) screen.tables(t);
+  await mock(page, ref, { admin: role ? ROLES[role] : undefined, tables: t, functions: screen.functions ?? ACCOUNTS });
+  if (screen.before) await screen.before(page);
   let ok = true;
   try {
     // 'load' 를 기다리지 않는다(관리자 화면은 스크립트가 그린 요소 ready 로 본다 — PC 부하에서 load 30초 넘김이 있었다)
@@ -31,6 +34,8 @@ export async function openScreen({ browser, ref, base }, screen, role, width) {
     if (screen.path.includes('#')) await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator(screen.ready).first().waitFor({ timeout: 15_000 });
     if (screen.open) await screen.open(page);
+    // 누른 단추 위에 남은 포인터(hover 바탕)를 치운다
+    await page.mouse.move(0, 0);
   } catch (e) {
     ok = false;
     errors.push(`준비 실패: ${e.message.split('\n')[0]}`);

@@ -13,6 +13,10 @@
  *   intro    화면 머리말(.adm-intro)은 같은 글자 · 색, 머리말 자리에 작은 도움말(.adm-help) 금지(INTENDED 제외)
  *   ring     포커스 테두리 한 가지
  *   touch    누르는 것 · 고르는 칸 44px 이상, 360 가로 스크롤 0
+ * 총괄 결정(재작업 1, DECIDED):
+ *   D1 목록 카드는 꼬리표 줄이 제목 위 · D2 예약 상태 꼬리표 색 · D3 필수 · 선택 표시 한 모양(이름표 글자 안 "(선택)" 금지)
+ *   D4 목록 화면 차례 머리말 → 단추 줄 → 거르기 줄 → 건수 → 목록(단추와 거르기가 한 줄에 섞이지 않음) · D6 틀 묶음 이름 = 구역 제목
+ *   D7 카드 안 고르는 칸 이름표 = 입력 칸 이름표 · D8 빈 목록 문구 두 가지("아직 ○○이(가) 없습니다." / "조건에 맞는 ○○이(가) 없습니다.", 조사 맞춤)
  * 의도된 차이는 INTENDED 에 이유와 함께 적는다(여기 없는 차이는 실패).
  */
 
@@ -34,6 +38,7 @@ export const INTENDED = {
   /** 묶음 이름(legend) 가운데 더 굵게 두는 것 — 키: 놓인 곳(where 끝) */
   legend: {
     'adm-class__set': '개설 반 묶음 머리("반 1") — 반 여럿이 이어질 때 반 경계를 보이려 600(docs/08 학급개설안내)',
+    'adm-table-row': '본문 표 넣기 줄 묶음 머리("머리 줄" · "줄 1") — 반 묶음 머리와 같은 까닭으로 600',
   },
   /** 머리말 자리에 두는 작은 도움말 — 글자 앞부분: 이유 */
   introHelp: {
@@ -42,6 +47,35 @@ export const INTENDED = {
     '자료 원문은 이 기기에': '자료로 만들기 입력 칸 아래 보관 안내 — 칸 도움말',
   },
 };
+
+/** 총괄 결정(재작업 1) — 바뀌면 원장님 결정을 다시 받는다 */
+export const DECIDED = {
+  /** D2 예약 상태 → 꼬리표 덧붙임 클래스(base = 기본) */
+  inquiryTone: { new: 'adm-badge--wait', contacted: 'base', booked: 'adm-badge--on', done: 'base', canceled: 'adm-badge--draft' },
+  /** D3 이름표 뒤 표시 글자(잠김 · 이 줄 필수는 같은 모양의 다른 표시) */
+  marks: ['(필수)', '(선택)', '(잠김)', '(이 줄 필수)'],
+  /** D4 목록 화면 차례 */
+  listRank: { new: 0, filter: 1, count: 2, list: 3 },
+};
+
+/** 받침 있음(조사 이)인가 — 한글 끝 글자만 본다(없으면 null). src/lib/josa.ts 와 같은 규칙(괄호 · 따옴표는 건너뜀) */
+export function hasFinal(word) {
+  for (let i = word.length - 1; i >= 0; i -= 1) {
+    const c = word.charCodeAt(i);
+    if (c >= 0xac00 && c <= 0xd7a3) return (c - 0xac00) % 28 !== 0;
+    if (!/[\s\])}>"'.,·…-]/.test(word[i])) return null;
+  }
+  return null;
+}
+
+/** D8 빈 목록 문구 검사 — 맞으면 null, 아니면 까닭 */
+export function emptyProblem(text) {
+  const m = /^(아직|조건에 맞는) (.+?)(이|가|이\(가\)) 없습니다\.$/.exec(text);
+  if (!m) return '두 가지 꼴("아직 ○○이(가) 없습니다." / "조건에 맞는 ○○이(가) 없습니다.")이 아님';
+  const f = hasFinal(m[2]);
+  const want = f === null ? '이(가)' : f ? '이' : '가';
+  return m[3] === want ? null : `조사 "${m[3]}" — "${m[2]}" 뒤에는 "${want}"`;
+}
 
 const sig = (o, keys) => JSON.stringify(keys.map((k) => o?.[k] ?? null));
 
@@ -88,7 +122,7 @@ export function checkSame(v) {
 
     // 제목
     look(of('heading', (it) => it.variant === 'h1'), ['fs', 'fw', 'lh', 'ff'], '화면 제목(h1)');
-    look(of('heading', (it) => it.variant === 'h2(adm-h2)' || it.variant === 'dialog-title'), ['fs', 'fw', 'lh', 'ff', 'color'], '구역 제목(.adm-h2) · 창 제목');
+    look(of('heading', (it) => it.variant.startsWith('h2(') || it.variant === 'dialog-title'), ['fs', 'fw', 'lh', 'ff', 'color'], '구역 제목(.adm-h2) · 창 제목');
     look(of('heading', (it) => it.variant === 'legend' && !Object.keys(INTENDED.legend).some((k) => it.where.endsWith(k))), ['fs', 'fw', 'ff', 'color'], '묶음 이름(legend)');
 
     // 단추: 갈래마다 한 모양
@@ -121,7 +155,7 @@ export function checkSame(v) {
     }
 
     // 입력 칸
-    const fields = of('field');
+    const fields = of('field', (it) => !it.v.invalid);
     // 높이는 한 줄 칸만(여러 줄 글 칸은 내용 높이)
     look(fields.filter((x) => x.it.variant !== 'textarea'), ['h', 'fs', 'border', 'radius', 'padX', 'bg'], '한 줄 입력 · 고르는 칸');
     look(fields.filter((x) => x.it.variant === 'textarea'), ['fs', 'border', 'radius', 'padX', 'bg'], '여러 줄 글 칸');
@@ -161,6 +195,44 @@ export function checkSame(v) {
     for (const x of of('intro', (it) => it.variant === 'adm-help')) {
       checks += 1;
       if (!Object.keys(INTENDED.introHelp).some((k) => x.it.text.startsWith(k))) fails.push(`머리말 글자: ${x.where} 작은 도움말(.adm-help 13px) — 화면 머리말은 .adm-intro`);
+    }
+
+    // ── 총괄 결정(재작업 1) ──
+    // D1 목록 카드: 꼬리표 줄이 제목 위
+    for (const x of of('cardOrder')) {
+      checks += 1;
+      if (!x.it.v.badgesFirst) fails.push(`카드 차례(D1): ${x.where} 꼬리표 줄이 제목 아래(모든 목록 카드는 꼬리표 줄 → 제목)`);
+    }
+    // D2 예약 상태 꼬리표 색(목록 카드 · 상세 창 같게)
+    for (const x of of('status')) {
+      checks += 1;
+      const want = DECIDED.inquiryTone[x.it.v.value];
+      if (want && x.it.v.tone !== want) fails.push(`예약 상태 꼬리표(D2): ${x.where} ${x.it.v.value} = ${x.it.v.tone}(정한 모양 ${want})`);
+    }
+    // D3 필수 · 선택 표시: 이름표 글자 안 "(선택)" 금지, 표시는 정한 글자만, 표시 모양 한 가지
+    for (const x of [...of('field'), ...of('heading', (it) => it.variant === 'legend')]) {
+      checks += 1;
+      if (x.it.v.inline) fails.push(`필수 · 선택 표시(D3): ${x.where} 이름표 글자 안에 "(선택)" · "(필수)" — 이름표 뒤 작은 회색 표시(.adm-req)로`);
+      if (x.it.v.mark && !DECIDED.marks.includes(x.it.v.mark)) fails.push(`필수 · 선택 표시(D3): ${x.where} "${x.it.v.mark}"(정한 글자 ${DECIDED.marks.join(' · ')})`);
+    }
+    look(of('req'), ['fs', 'fw', 'color'], '필수 · 선택 표시 모양(D3)');
+    // D4 목록 화면 차례
+    for (const p of ps) {
+      for (const it of p.items.filter((i) => i.kind === 'listOrder')) {
+        checks += 1;
+        const seq = it.v.seq.split(' ').filter((t) => t in DECIDED.listRank || t === 'mixed');
+        if (seq.includes('mixed')) fails.push(`목록 화면 차례(D4): ${p.key}:${p.role ?? '-'}@${width} 단추와 거르기가 한 줄(${it.v.seq}) — 단추 줄 · 거르기 줄을 나눈다`);
+        const ranks = seq.filter((t) => t !== 'mixed').map((t) => DECIDED.listRank[t]);
+        if (ranks.some((r, i) => i > 0 && r < ranks[i - 1])) fails.push(`목록 화면 차례(D4): ${p.key}:${p.role ?? '-'}@${width} ${it.v.seq}(머리말 → 단추 줄 → 거르기 줄 → 건수 → 목록)`);
+      }
+    }
+    // D7 카드 안 고르는 칸 이름표는 입력 칸 이름표와 같은 글자
+    look(fields.filter((x) => x.it.v.labelAt === 'above' && (x.it.v.labelIn === 'field' || x.it.v.labelIn === 'card')), ['labelFs', 'labelFw'], '입력 칸 · 카드 안 고르는 칸 이름표(D7)');
+    // D8 빈 목록 문구("…없습니다."로 끝나는 빈 상태 알림 — 센터를 고르라는 안내 등 다른 알림은 보지 않는다)
+    for (const x of of('notice', (it) => it.cls.includes('adm-notice--empty') && it.text.endsWith('없습니다.'))) {
+      checks += 1;
+      const bad = emptyProblem(x.it.text);
+      if (bad) fails.push(`빈 목록 문구(D8): ${x.where} — ${bad}`);
     }
 
     // 포커스 테두리

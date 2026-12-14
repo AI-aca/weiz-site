@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkSame } from './same-rules.mjs';
+import { checkSame, emptyProblem } from './same-rules.mjs';
 
 const BTN = { h: 52, w: 100, fs: 15, fw: '400', radius: 0, bg: 'rgb(255, 255, 255)', color: 'rgb(14, 34, 64)', border: '1px solid rgb(135, 148, 167)', padX: 16, underline: false, pressed: null, disabled: false };
 const item = (kind, variant, text, v, where = 'main', cls = 'adm-btn') => ({ kind, variant, text, where, cls, rect: { x: 0, y: 0, w: 10, h: 10 }, v });
@@ -74,4 +74,58 @@ test('접힌 칸 여는 글 굵기가 한 곳만 다르면 실패', () => {
   const S = { ...BTN, h: 44, fs: 16, fw: '500', bg: 'none', border: 'none', padX: 0 };
   const r = run([page('login', [item('btn', 'summary', '비밀번호를 잊었습니다', { ...S, fw: '400' }, 'main › details', '')]), page('write', [item('btn', 'summary', '더 넣기', S, 'main › adm-fold', '')])]);
   assert.ok(r.fails.some((f) => f.startsWith('접힌 칸 여는 글')), r.fails.join('\n'));
+});
+
+// ── 총괄 결정(재작업 1) ──
+
+test('D1 카드 꼬리표가 제목 아래 · D2 예약 상태 색이 다르면 실패', () => {
+  const r = run([
+    page('inquiries', [item('cardOrder', 'adm-card', '가짜학생', { badgesFirst: false }), item('status', 'card', '새 예약', { value: 'new', tone: 'base' })]),
+    page('detail', [item('status', 'dialog', '예약확정', { value: 'booked', tone: 'adm-badge--on' }), item('cardOrder', 'adm-card', 'x', { badgesFirst: true })]),
+  ]);
+  assert.ok(r.fails.some((f) => f.startsWith('카드 차례(D1)') && f.includes('inquiries')), r.fails.join('\n'));
+  assert.ok(r.fails.some((f) => f.startsWith('예약 상태 꼬리표(D2)') && f.includes('new')), r.fails.join('\n'));
+  assert.equal(r.fails.filter((f) => f.includes('detail')).length, 0, r.fails.join('\n'));
+});
+
+test('D3 이름표 글자 안 (선택) · 정하지 않은 표시 글자면 실패, 표시 없는 칸은 통과', () => {
+  const F = { h: 52, fs: 16, border: 'b', radius: 0, padX: 12, bg: 'w', labelAt: 'above', labelFs: 16, labelFw: '500', help: [], labelIn: 'field' };
+  const r = run([
+    page('write', [
+      item('field', 'text', '', { ...F, label: '요약(선택)', mark: null, inline: true }),
+      item('field', 'text', '', { ...F, label: '설명 선택', mark: '선택', inline: false }),
+      item('field', 'text', '', { ...F, label: '제목 (필수)', mark: '(필수)', inline: false }),
+      item('field', 'text', '', { ...F, label: '분류', mark: null, inline: false }),
+    ]),
+  ]);
+  assert.equal(r.fails.filter((f) => f.startsWith('필수 · 선택 표시(D3)')).length, 2, r.fails.join('\n'));
+});
+
+test('D4 단추와 거르기가 한 줄 · 거르기가 단추 줄 위면 실패', () => {
+  const r = run([
+    page('notices', [item('listOrder', 'page', '', { seq: 'mixed count list' })]),
+    page('events', [item('listOrder', 'page', '', { seq: 'filter new count list' })]),
+    page('inquiries', [item('listOrder', 'page', '', { seq: 'new filter filter count list' })]),
+  ]);
+  assert.ok(r.fails.some((f) => f.startsWith('목록 화면 차례(D4)') && f.includes('notices')), r.fails.join('\n'));
+  assert.ok(r.fails.some((f) => f.startsWith('목록 화면 차례(D4)') && f.includes('events')), r.fails.join('\n'));
+  assert.equal(r.fails.filter((f) => f.includes('inquiries')).length, 0, r.fails.join('\n'));
+});
+
+test('D7 카드 안 고르는 칸 이름표가 거르기 글자면 실패', () => {
+  const F = { h: 52, fs: 16, border: 'b', radius: 0, padX: 12, bg: 'w', labelAt: 'above', help: [], mark: null, inline: false };
+  const r = run([page('accounts', [item('field', 'select', '', { ...F, labelFs: 14, labelFw: '400', labelIn: 'card' }), item('field', 'email', '', { ...F, labelFs: 16, labelFw: '500', labelIn: 'field' })])]);
+  assert.ok(r.fails.some((f) => f.startsWith('입력 칸 · 카드 안 고르는 칸 이름표(D7)')), r.fails.join('\n'));
+});
+
+test('D8 빈 목록 문구: 두 가지 꼴 · 조사 맞춤', () => {
+  assert.equal(emptyProblem('아직 예약이 없습니다.'), null);
+  assert.equal(emptyProblem('조건에 맞는 공지사항 글이 없습니다.'), null);
+  assert.equal(emptyProblem('아직 관리자가 없습니다.'), null);
+  assert.equal(emptyProblem('아직 이번 주 설명회가 없습니다.'), null);
+  assert.match(emptyProblem('등록된 관리자가 없습니다.'), /두 가지 꼴/);
+  assert.match(emptyProblem('아직 관리자이 없습니다.'), /조사/);
+  assert.match(emptyProblem('고른 조건에 맞는 줄이 없습니다.'), /두 가지 꼴/);
+  const r = run([page('accounts', [item('notice', 'adm-notice', '등록된 관리자가 없습니다.', { fs: 16 }, 'main', 'adm-notice adm-notice--empty')])]);
+  assert.ok(r.fails.some((f) => f.startsWith('빈 목록 문구(D8)')), r.fails.join('\n'));
 });

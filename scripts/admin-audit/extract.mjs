@@ -23,6 +23,13 @@ export function adminInPage() {
     return name;
   };
   const font = (s) => ({ fs: px(s.fontSize), fw: s.fontWeight, lh: Math.round((px(s.lineHeight) / px(s.fontSize)) * 100) / 100 || 'normal', ff: /display|Pretendard/.test(s.fontFamily) ? s.fontFamily.split(',')[0].replace(/"/g, '') : s.fontFamily.split(',')[0] });
+  /** 필수 · 선택 표시(총괄 결정 D3): 이름표 안 .adm-req 글자, 이름표 글자 자체에 붙은 "(선택)" · " 선택" · "(필수)" */
+  const markOf = (label) => {
+    if (!label) return { mark: null, inline: false };
+    const req = label.querySelector('.adm-req');
+    const own = [...label.childNodes].filter((n) => n.nodeType === 3 || (n.nodeType === 1 && !n.matches('.adm-req, input, select, textarea, .adm-pick__val'))).map((n) => n.textContent).join('').trim();
+    return { mark: req ? req.textContent.trim() : null, inline: /\((선택|필수)\)/.test(own) };
+  };
   const items = [];
   const push = (kind, variant, el, v) => items.push({ kind, variant, text: text(el) || el.getAttribute('aria-label') || '', where: where(el), cls: String(el.className?.baseVal ?? el.className ?? '').split(' ').filter(Boolean).slice(0, 3).join(' '), rect: box(el), v });
   const scope = [...document.querySelectorAll('body *')].filter((el) => !el.closest('template, [data-preview-frame], iframe'));
@@ -35,7 +42,7 @@ export function adminInPage() {
   }
   for (const el of scope.filter((e) => e.tagName === 'LEGEND' && vis(e))) {
     const s = getComputedStyle(el);
-    push('heading', 'legend', el, { ...font(s), color: s.color });
+    push('heading', 'legend', el, { ...font(s), color: s.color, ...markOf(el) });
   }
 
   // 누르는 것
@@ -79,6 +86,11 @@ export function adminInPage() {
       labelAt, labelFs: ls ? px(ls.fontSize) : null, labelFw: ls ? ls.fontWeight : null, labelGap: lr && labelAt === 'above' ? Math.round(r.top - lr.bottom) : null,
       help: help.map((x) => ({ cls: String(x.className).split(' ')[0], fs: px(getComputedStyle(x).fontSize), color: getComputedStyle(x).color, at: x.getBoundingClientRect().top >= r.bottom - 1 ? 'below' : 'above', text: text(x) })),
       label: label ? text(label) : el.getAttribute('aria-label') ?? '',
+      ...markOf(label),
+      // 이름표가 놓인 곳: 목록 위 거르기(.adm-filter) · 카드 안 고르는 칸 · 입력 칸(그 밖)
+      labelIn: !label ? null : label.closest('.adm-card') ? 'card' : label.closest('.adm-filter') ? 'filter' : label.closest('.adm-scope') ? 'scope' : label.parentElement?.matches('.adm-field') ? 'field' : 'other',
+      // 칸 오류 상태(aria-invalid — 골드 테두리)는 모양 비교에서 뺀다(오류 표시는 의도된 모양)
+      invalid: el.getAttribute('aria-invalid') === 'true',
     });
   }
 
@@ -125,6 +137,40 @@ export function adminInPage() {
     if (el.closest('li, dialog, form, .adm-card')) continue;
     const s = getComputedStyle(el);
     push('intro', [...el.classList].find((c) => c.startsWith('adm-')) ?? 'p', el, { fs: px(s.fontSize), color: s.color, lh: Math.round((px(s.lineHeight) / px(s.fontSize)) * 100) / 100 || 'normal' });
+  }
+
+  // 필수 · 선택 표시 글자 모양(.adm-req)
+  for (const el of scope.filter((e) => e.matches('.adm-req') && vis(e))) {
+    const s = getComputedStyle(el);
+    push('req', el.textContent.trim(), el, { fs: px(s.fontSize), fw: s.fontWeight, color: s.color });
+  }
+
+  // 목록 카드 차례(총괄 결정 D1): 꼬리표 줄(.adm-badges, 첫 줄)이 제목(.adm-card__title)보다 앞인가
+  for (const card of scope.filter((e) => e.matches('.adm-card') && vis(e))) {
+    const own = (sel) => [...card.querySelectorAll(sel)].find((x) => x.closest('.adm-card') === card && !x.closest('dd, dl'));
+    const badges = own('.adm-badges');
+    const title = own('.adm-card__title');
+    if (!badges || !title || !badges.querySelector('.adm-badge')) continue;
+    push('cardOrder', String(card.className).split(' ').slice(0, 2).join(' '), title, { badgesFirst: Boolean(badges.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING) });
+  }
+
+  // 예약 상태 꼬리표(총괄 결정 D2): 상태 값 · 덧붙임 클래스(목록 카드와 상세 창 같은 모양)
+  for (const el of scope.filter((e) => e.matches('[data-status-badge]') && vis(e))) {
+    push('status', el.closest('dialog') ? 'dialog' : 'card', el, { value: el.getAttribute('data-status-badge'), tone: [...el.classList].filter((c) => c.includes('--')).sort().join(' ') || 'base' });
+  }
+
+  // 목록 화면 차례(총괄 결정 D4): 본문 위쪽 줄(단추 줄 · 거르기 줄) · 건수 · 목록의 문서 차례. 창 · 글 칸 · 카드 안은 보지 않는다
+  {
+    const bodyEl = document.querySelector('[data-admin-body]');
+    const rows = bodyEl ? [...bodyEl.querySelectorAll('.adm-toolbar, .adm-res-tools__btns, .adm-chips, .adm-count, .adm-list')].filter((e) => vis(e) && !e.closest('dialog, form, li, .adm-card, details, [data-post-actions]') && !e.parentElement.closest('.adm-list')) : [];
+    const seq = rows.map((e) => {
+      if (e.matches('.adm-count')) return 'count';
+      if (e.matches('.adm-list')) return 'list';
+      const filter = e.querySelector('.adm-filter, .adm-chip') || e.matches('.adm-chips');
+      const btn = [...e.querySelectorAll('.adm-btn')].some((b) => !b.matches('.adm-chip'));
+      return filter && btn ? 'mixed' : filter ? 'filter' : btn ? 'new' : 'other';
+    });
+    if (seq.includes('list') && seq.some((x) => x === 'new' || x === 'filter' || x === 'mixed')) push('listOrder', 'page', bodyEl, { seq: seq.join(' ') });
   }
 
   // 대화상자
