@@ -159,7 +159,7 @@ async function refreshed(page, table = 'result_settings') {
 /** 큰 합계: ['영재학교=6명', …] (긴 이름 · 짧은 이름이 함께 있는 구분은 짧은 이름) */
 const totals = (page) =>
   page.locator('[data-res-totals] > div').evaluateAll((els) =>
-    els.map((el) => `${(el.querySelector('.res-tot__ks') ?? el.querySelector('dt'))?.textContent}=${el.querySelector('.res-tot__fig')?.textContent}`),
+    els.map((el) => `${(el.querySelector('.board__ks') ?? el.querySelector('dt'))?.textContent}=${el.querySelector('.board__fig')?.textContent}`),
   );
 /** 구분 띠: ['영재학교 6명', …] */
 const bands = (page) => page.locator('.res-band').evaluateAll((els) => els.map((el) => [...el.children].map((c) => c.textContent).join(' ')));

@@ -16,6 +16,7 @@ import { SCOPE_ALL } from '../../lib/results';
 import { hubCentersLabel } from '../../lib/scope-label';
 import type { BuiltResults } from './results-build';
 import { renderResults } from './results-view';
+import '../common/results-board.css';
 
 interface Props {
   centers: readonly Pick<Center, 'id' | 'name'>[];
@@ -240,143 +241,10 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     outline-offset: 2px;
   }
 
-  /* 큰 합계(휴대폰): 6칸 격자에 칸 수별 배치 — 5칸 = 위 3 · 아래 2, 4칸 = 2 · 2, 3칸 = 한 줄 3, 2칸 = 한 줄 2, 1칸 = 통째.
-     칸 수 규칙(:nth-last-child)은 변수(--tot-span 넓이, 줄 첫 칸은 --tot-pad · --tot-line 0)만 정하고, grid-column · 왼쪽 선을 쓰는 규칙은
-     .res-tot > div 하나뿐이다. 768px 이상은 같은 선택자가 grid-column: auto 로 덮어 휴대폰 배치가 넓은 화면에 새지 않는다.
-     보이는 둥근 칸은 칸 안쪽에 --board-inset 만큼 들여 그린 바탕(::before)이다(통합 메인 숫자판과 같은 방식). 칸 금은 투명하게 남겨 칸 폭 · 숫자 크기 계산은 전과 같다.
-     판은 양옆 · 아래로 --board-inset 만큼 넓혀(음수 여백) 맨 끝 둥근 칸이 글 줄과 맞게 둔다. */
+  /* 큰 합계: 통합 메인 · 센터 숫자판과 같은 부품(common/results-board.css — 숫자 위 · 이름 아래, 같은 글자 크기 · 칸 수 규칙, 채점 #138 남은 것 3).
+     여기서는 윗글 줄 아래 간격만 */
   .res :global(.res-tot) {
-    --board-inset: 4px;
-    --fit-max: 36px;
-    --fit-u: 16px;
-    --fit-pr: 8px;
-    --fit-pl: 16px;
-
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    container-type: inline-size;
-    margin: 14px calc(var(--board-inset) * -1) calc(var(--board-inset) * -2);
-  }
-
-  .res :global(.res-tot > div) {
-    --fit-k: var(--fit-km, 3);
-
-    position: relative;
-    isolation: isolate;
-    display: grid;
-    grid-column: span var(--tot-span, 2);
-    align-content: space-between;
-    gap: 6px;
-    min-width: 0;
-    padding: 18px calc(var(--board-inset) + 8px) calc(16px + var(--board-inset) * 2) 16px;
-    border-bottom: 1px solid transparent;
-    border-left: var(--tot-line, 1px) solid transparent;
-  }
-
-  /* 보이는 둥근 칸: 흰 바탕 + 가는 테두리 */
-  .res :global(.res-tot > div)::before {
-    content: '';
-    position: absolute;
-    inset: 0 var(--board-inset) calc(var(--board-inset) * 2) var(--board-inset);
-    z-index: -1;
-    border: 1px solid var(--c-line);
-    border-radius: var(--radius);
-    background: var(--c-surface);
-  }
-
-  /* 강조 칸: 영재학교 · 과학고(구분으로 고른다 — 그 구분이 없는 판에는 강조 칸이 없다) */
-  .res :global(.res-tot > div:is([data-cat='gifted_school'], [data-cat='science_hs']))::before {
-    border-color: var(--c-navy-cell);
-    background: var(--c-navy-cell);
-  }
-
-  .res :global(.res-tot > div:is([data-cat='gifted_school'], [data-cat='science_hs']) dt) {
-    color: var(--c-on-dark);
-  }
-
-  .res :global(.res-tot > div:is([data-cat='gifted_school'], [data-cat='science_hs']) .res-tot__v),
-  .res :global(.res-tot > div:is([data-cat='gifted_school'], [data-cat='science_hs']) dd) {
-    color: var(--c-accent-soft);
-  }
-
-  /* 줄 첫 칸: 왼쪽 선 없음(1칸 · 2칸 · 3칸은 첫 칸, 4칸은 3번째, 5칸은 4번째도) */
-  .res :global(.res-tot > div:first-child),
-  .res :global(.res-tot > div:first-child:nth-last-child(4) ~ div:nth-child(3)),
-  .res :global(.res-tot > div:first-child:nth-last-child(5) ~ div:nth-child(4)) {
-    --tot-line: 0px;
-  }
-
-  .res :global(.res-tot > div:only-child) {
-    --tot-span: 6;
-    --fit-km: 1;
-  }
-
-  /* 한 줄에 두 칸인 판(2칸 · 4칸): 숫자 크기 계산의 한 줄 칸 수 */
-  .res :global(.res-tot > div:first-child:nth-last-child(2)),
-  .res :global(.res-tot > div:first-child:nth-last-child(2) ~ div),
-  .res :global(.res-tot > div:first-child:nth-last-child(4)),
-  .res :global(.res-tot > div:first-child:nth-last-child(4) ~ div) {
-    --fit-km: 2;
-  }
-
-  .res :global(.res-tot > div:first-child:nth-last-child(2)),
-  .res :global(.res-tot > div:first-child:nth-last-child(2) ~ div),
-  .res :global(.res-tot > div:first-child:nth-last-child(4)),
-  .res :global(.res-tot > div:first-child:nth-last-child(4) ~ div),
-  .res :global(.res-tot > div:first-child:nth-last-child(5) ~ div:nth-child(n + 4)) {
-    --tot-span: 3;
-  }
-
-  .res :global(.res-tot dt) {
-    font-size: 14px;
-    font-family: var(--f-display);
-    font-weight: 700;
-    line-height: 1.3;
-    color: var(--c-ink);
-    white-space: nowrap;
-  }
-
-  /* 휴대폰은 짧은 이름, 넓은 화면은 긴 이름(보이는 쪽만 화면 읽기도 읽는다) */
-  .res :global(.res-tot__kl) {
-    display: none;
-  }
-
-  .res :global(.res-tot dd) {
-    font-family: var(--f-display);
-    font-weight: 700;
-    line-height: 1;
-    color: var(--c-ink);
-    white-space: nowrap;
-  }
-
-  /* 큰 숫자는 칸 폭에 맞춰 스스로 줄어든다(통합 메인 · 센터 숫자판과 같은 규칙, docs/04 2절):
-     칸 폭 = 판 폭(100cqi, 판이 container) ÷ 한 줄 칸 수(--fit-k: 휴대폰은 칸 수 규칙, 넓은 화면은 칸 수 --fit-n)이고,
-     글자 크기 = (칸 폭 - 왼쪽 여백 · 선 - 단위 폭) ÷ 그 판에서 가장 넓은 숫자 글자 폭(--num-em-max, lib/results.ts boardFitStyle), 20px ~ --fit-max 사이.
-     그래서 한 판의 숫자는 모두 같은 크기로 줄어든다(오른쪽 여백까지 쓰고 칸 밖으로는 나가지 않음).
-     세 자리 이하는 늘 --fit-max(전과 같은 크기). 20px 로도 안 들어가는 값(여섯 자리 이상)은 단위가 아랫줄로 내려간다(flex-wrap).
-     숫자 칸 최소 폭 = 끝값 폭이라 숫자가 바뀌어도 단위가 움직이지 않는다. */
-  /* 오른쪽 여백(--fit-pr)까지 쓸 수 있게 넓힌다(칸 밖으로는 나가지 않음) — 세 자리 이하는 전처럼 단위가 숫자 옆에 */
-  .res :global(.res-tot__fig) {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    margin-right: calc(var(--fit-pr) * -1);
-  }
-
-  .res :global(.res-tot__v) {
-    min-width: calc(var(--num-em, 0) * 1em);
-    /* cqi 를 모르는 브라우저(iOS 15 Safari · 옛 WebView)는 아래 clamp 줄을 통째로 버리므로 원래 크기를 먼저 둔다 */
-    font-size: var(--fit-max);
-    /* 8px = 맞춤 여유 3px + 단위 오른쪽 숨 쉴 틈 5px(긴 숫자일 때 단위가 칸 금 · 판 끝에 붙지 않게, 실제 틈 약 7px) */
-    font-size: clamp(20px, calc((100cqi / var(--fit-k) - var(--fit-pl) - 1px - 0.87 * var(--fit-u) - 8px) / (var(--num-em-max, 2) + 0.05)), var(--fit-max));
-    letter-spacing: -0.02em;
-    color: var(--c-ink);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .res :global(.res-tot__u) {
-    margin-left: 2px;
-    font-size: var(--fit-u);
+    margin-top: 14px;
   }
 
   /* 표시: 같은 크기 네모 둘, 우 = 네이비 채움, 조 = 금색 채움 */
@@ -630,39 +498,6 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
       padding: 0 20px;
     }
 
-    /* 넓은 화면: 칸 수(1~5)와 상관없이 한 줄 · 같은 너비(빈 칸 없음) */
-    .res :global(.res-tot) {
-      --board-inset: 5px;
-      --fit-max: 48px;
-      --fit-u: 18px;
-      --fit-pr: 12px;
-      --fit-pl: 20px;
-
-      grid-template-columns: none;
-      grid-auto-columns: minmax(0, 1fr);
-      grid-auto-flow: column;
-    }
-
-    .res :global(.res-tot > div) {
-      --fit-k: var(--fit-n, 5);
-
-      grid-column: auto;
-      padding: 22px calc(var(--board-inset) + 12px) calc(20px + var(--board-inset) * 2) 20px;
-      border-left: 1px solid transparent;
-    }
-
-    .res :global(.res-tot > div:first-child) {
-      border-left: 0;
-    }
-
-    .res :global(.res-tot__ks) {
-      display: none;
-    }
-
-    .res :global(.res-tot__kl) {
-      display: inline;
-    }
-
     .res :global(.res-list) {
       grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
       gap: 0 16px;
@@ -680,21 +515,6 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
   }
 
   @media (min-width: 1024px) {
-    .res :global(.res-tot) {
-      --fit-max: 60px;
-      --fit-u: 22px;
-      --fit-pr: 16px;
-      --fit-pl: 27px;
-    }
-
-    .res :global(.res-tot > div) {
-      padding: 26px calc(var(--board-inset) + 16px) calc(24px + var(--board-inset) * 2) 27px;
-    }
-
-    .res :global(.res-tot dt) {
-      font-size: 16px;
-    }
-
     .res :global(.res-cat) {
       margin-top: 48px;
     }
