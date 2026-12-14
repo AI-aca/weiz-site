@@ -3,6 +3,9 @@
  *
  * - respond(url, data, accept): 조회 요청 하나에 대한 응답 행. 빌드(서버)와 브라우저 가로채기(Playwright route)가 함께 쓴다.
  *   흉내 내는 것: eq · neq · is · lt · lte · gt · gte · in · not.(연산) · or=(…) 필터(괄호 안 쉼표 포함), order, offset·limit, 한 행(object) 응답.
+ *   그리고 다대일 빈 끼워 넣기 거르기(PostgREST "Empty Embed" · "Null filtering on Embedded Resources"):
+ *   select=…,ek:events() 또는 events!inner() + ek.kind=in.(…) + ek=is.null | ek=not.is.null. 외래 키 칸은 표 이름에서 끝 s 를 뗀 이름 + _id(events → event_id),
+ *   끼워 넣는 표는 방문자 규칙대로 is_visible 이 false 인 행이 보이지 않는다(events_read). 끼워 넣은 칸은 응답에 싣지 않는다(빈 끼워 넣기).
  * - startFakeSupabase({ port, data }): 위 응답을 돌려주는 HTTP 서버. 빌드 때 PUBLIC_SUPABASE_URL 을 이 주소로 두면
  *   빌드가 가짜 글로 정적 글 페이지를 만든다(npm run build:fake, 글 페이지 Lighthouse·화면 시험용).
  *   서버는 쓰기(POST·PATCH·DELETE)를 받지 않는다. 단 합격 실적 표(9단계)는 방문자(anon) 규칙대로 거절한다(아래).
@@ -86,6 +89,26 @@ function orCondition(expr) {
 
 const RESERVED = new Set(['select', 'order', 'limit', 'offset', 'or', 'columns']);
 
+/** select 의 끼워 넣기 "ek:events()" · "events!inner()" → [{ alias, table, inner }] */
+function embedsOf(select) {
+  if (!select) return [];
+  return splitTop(select).flatMap((item) => {
+    const m = item.trim().match(/^(?:(\w+):)?(\w+)(!inner)?\((.*)\)$/);
+    return m ? [{ alias: m[1] ?? m[2], table: m[2], inner: Boolean(m[3]) }] : [];
+  });
+}
+
+/** 끼워 넣기마다 행 → 맞는 끼워 넣은 행(없으면 null) */
+function embedMatcher(embed, params, data) {
+  const fk = `${embed.table.replace(/s$/, '')}_id`;
+  const tests = [];
+  for (const [key, value] of params) {
+    if (key.startsWith(`${embed.alias}.`)) tests.push(condition(key.slice(embed.alias.length + 1), value));
+  }
+  const visible = (data[embed.table] ?? []).filter((r) => r.is_visible !== false && tests.every((t) => t(r)));
+  return (row) => visible.find((r) => row[fk] !== null && row[fk] !== undefined && String(r.id) === String(row[fk])) ?? null;
+}
+
 /**
  * @param {string} url 요청 주소(…/rest/v1/{표}?…)
  * @param {Record<string, object[]>} data 표 이름 → 행 목록
@@ -103,8 +126,20 @@ export function respond(url, data) {
     return Array.isArray(fixed.json) ? fixed.json : [fixed.json];
   }
   let rows = [...(data[table] ?? [])];
+  const embeds = embedsOf(u.searchParams.get('select'));
+  const embedded = new Map(embeds.map((e) => [e.alias, { ...e, match: embedMatcher(e, u.searchParams, data) }]));
+  for (const e of embedded.values()) if (e.inner) rows = rows.filter((r) => e.match(r) !== null);
   for (const [key, value] of u.searchParams) {
-    if (key === 'or') rows = rows.filter(orCondition(value));
+    const head = key.split('.')[0];
+    if (embedded.has(head)) {
+      // ek=is.null(그런 짝이 없음) · ek=not.is.null(있음). ek.kind=… 는 끼워 넣기 쪽 거르기(embedMatcher)라 여기서 건너뛴다
+      if (key === head) {
+        const e = embedded.get(head);
+        if (value === 'is.null') rows = rows.filter((r) => e.match(r) === null);
+        else if (value === 'not.is.null') rows = rows.filter((r) => e.match(r) !== null);
+        else throw new Error(`가짜 DB: 끼워 넣기 ${key}=${value} 는 흉내 내지 않습니다`);
+      }
+    } else if (key === 'or') rows = rows.filter(orCondition(value));
     else if (!RESERVED.has(key)) rows = rows.filter(condition(key, value));
   }
   const order = u.searchParams.get('order');
