@@ -258,6 +258,10 @@ async function startScroll() {
           const comma = digits.includes(',');
           const counter = { v: 0 };
           counting.set(num, num.textContent ?? '');
+          // 끝값이 그려진 지금 폭을 재어 세는 동안 숫자 칸 최소 폭으로 둔다 — CSS 의 추정 폭(--num-em)은 글꼴마다 실제 숫자 폭과 달라
+          // (리눅스 대체 글꼴은 약 3px 넓음) 옆 단위가 움직였다. em 이라 칸 폭에 맞춰 글자 크기가 바뀌어도 같이 바뀐다.
+          const size = parseFloat(getComputedStyle(num).fontSize);
+          if (size > 0) num.style.minWidth = `${num.getBoundingClientRect().width / size}em`;
           num.textContent = `${before}0${after}`;
           gsap.to(counter, {
             v: value,
@@ -269,6 +273,7 @@ async function startScroll() {
             },
             onComplete: () => {
               num.textContent = counting.get(num) ?? text;
+              num.style.minWidth = '';
               counting.delete(num);
             },
           });
@@ -332,6 +337,7 @@ async function startScroll() {
     for (const [num, text] of counting) {
       gsap.killTweensOf(num);
       num.textContent = text;
+      (num as HTMLElement).style.minWidth = '';
     }
     counting.clear();
     teardown = null;
