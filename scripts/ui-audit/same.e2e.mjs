@@ -16,8 +16,8 @@ import { checkSame } from './same-rules.mjs';
 
 const PORT = Number(process.env.UI_SAME_PORT ?? 4492);
 const WIDTHS = [360, 1440];
-/** 같은 요소가 나오는 방문자 화면(예약 화면은 PR #136 범위라 뺌 — 예약 구역은 통합 · 센터 메인에 그대로 있다) */
-const PAGES = ['/', '/songdo/', '/notices/', '/songdo/notices/', '/songdo/stories/', '/admission/', '/events/', '/results/', '/privacy/'];
+/** 같은 요소가 나오는 방문자 화면 */
+const PAGES = ['/', '/songdo/', '/notices/', '/songdo/notices/', '/songdo/stories/', '/admission/', '/events/', '/results/', '/reserve/', '/privacy/'];
 const CHIP_PAGES = ['/notices/', '/songdo/notices/', '/songdo/stories/', '/admission/', '/results/'];
 
 const { base, stop } = await startPreview(PORT);

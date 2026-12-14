@@ -34,7 +34,7 @@ export const INTENDED = {
     'ul.hero__cards': '첫 화면 사진 카드 — 첫 화면 순서 움직임(hero-media)이 맡음(docs/10)',
     'ul.events__list': '통합 설명회 일정 — 목록 상자를 스크립트가 통째로 다시 그려 묶음 fade-up(docs/10)',
     'ul.cprog__extras': '센터 과정 칸 안 덧붙인 과정 두 줄 — 칸(cprog__grid)이 이미 차례로 올라옴',
-    'ol.reserve__steps': '예약 칸 안 단계 표시(PR #136 예약 구역)',
+    'ol.reserve__steps': '예약 구역 안 순서 단계(1 · 2 · 3 — 따라 내려오는 단계 표시, 카드 목록 아님, 공용 ReserveSection)',
     'ul.plist__list': '하위 페이지 목록 — 하위 페이지는 움직임 없음(같은 하위 페이지끼리 같음)',
   },
 };
