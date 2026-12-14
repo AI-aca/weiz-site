@@ -17,18 +17,21 @@
 |---|---|---|---|---|
 | 예약 종류 | kind | select | ● | `test`(진단 테스트, 기본) / `consult`(상담) / `event`(설명회·간담회 참석) |
 | 설명회 선택 | event_id | select | kind=event일 때 ● | 다가오는 `events` 목록 |
-| 센터 | center_id | select (통합 메인) / hidden (센터 페이지) | ● | `songdo` 등 |
-| 과목 | subject | select | ● | `math` / `science` / `both` |
+| 센터 | center_id | select (세 화면 모두 보임 · 센터 페이지와 `/reserve/?center=` 는 그 센터를 미리 고름) / 글 속 창은 위 글 "{센터명}로 예약됩니다." | ● | `songdo` 등 |
+| 과목 | subject | select | test · event 일 때 ● (consult 는 칸 없음, DB 값 null) | `math` / `science` / `both` |
 | 상담 방식 | method | select | (consult일 때) | `visit` / `phone` |
 | 학생 이름 | student_name | text | ● | 2~20자 |
 | 학교 · 학년 | school, grade | text / select | ● | 학교명 자유 입력, 학년 select(초4~중3, 고1) |
 | 학부모 연락처 | parent_phone | tel | ● | `inputmode="tel" autocomplete="tel"`, 숫자만 저장 `01012345678` |
 | 희망 날짜 | preferred_date | date | ● | 오늘 이후, 일요일 선택 시 안내 |
 | 희망 시간 | preferred_time | select | ● | 평일 14–16 / 16–18 / 18–20 / 토 오전 / 토 오후 (센터별 다르면 `centers.hours` 기반으로 확장) |
-| 궁금한 점 | message | textarea | | 500자 이내 |
+| 관심 분야 (선택) | interest · interest_other → message | 체크 단추 7개(fieldset · legend, 여러 개 고름): 수학 교과 · 수학 사고력 · 과학 교과 · 과학 사고력 · 고입 준비 · 영재교육원 준비 · 기타. 기타를 고르면 한 줄 글 칸(100자 이내) | | test · consult 만(event 는 칸 없음, null). 저장 꼴 `관심 분야: A, B / 기타: 글`, 안 고르면 null (`formatInterest` · `parseInterest`, src/lib/booking.ts) |
 | 개인정보 동의 | privacy_agreed | checkbox | ● | 문구: `개인정보 수집·이용 동의 (필수)` + `수집 주체: {센터 법인명} · 내용 보기` |
 
-- 통합 메인 양식은 센터를 바꾸면 동의문의 법인명도 바뀌어야 한다.
+- 세 예약 화면(통합 메인 · 센터 페이지 · `/reserve/`)과 글 속 예약 창은 같은 칸 · 같은 순서 · 같은 짝이다(창은 종류 · 센터 · 설명회를 위 글로 보여 준다). 종류가 바뀌면 칸이 바로 바뀐다: 희망 날짜 · 시간과 관심 분야는 event 에서 숨고, 과목은 consult 에서 숨는다.
+- 왼쪽 순서 단계는 01 회원가입 없이 예약 · 02 센터에서 확인 후 확정 연락 · 03 센터 방문 진단 · 결과 상담이며, 03 은 진단 테스트일 때만 보인다. 제목은 종류를 따른다(event 면 "참석 예약").
+- 동의문의 수집 항목은 보이는 개인정보 칸과 같다: test · consult "학생 이름, 학교, 학년, 학부모 연락처, 희망 날짜·시간, 관심 분야(선택한 경우)", event "학생 이름, 학교, 학년, 학부모 연락처".
+- 센터를 바꾸면 동의문의 법인명도 바뀌어야 한다.
 - "내용 보기"는 같은 화면에서 펼치는 아코디언(수집 항목, 목적, 보유 기간, 거부 권리와 불이익)으로. 새 페이지로 보내지 말 것.
 
 ### 검증 (클라이언트)

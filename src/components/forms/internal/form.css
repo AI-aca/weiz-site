@@ -11,18 +11,6 @@
   padding-bottom: 24px; /* 휴대폰 키보드가 올라와도 제출 버튼이 가려지지 않게(docs/09) */
 }
 
-.bf-lead {
-  margin-bottom: 24px;
-  font-size: var(--fs-body);
-  line-height: 1.7;
-  color: var(--c-body);
-}
-
-.bf-lead strong {
-  font-weight: 500;
-  color: var(--c-ink);
-}
-
 .bf-field {
   display: flex;
   flex-direction: column;
@@ -54,12 +42,23 @@
   font-size: var(--fs-input);
 }
 
-textarea.bf-input {
-  height: auto;
-  min-height: 112px;
-  padding: 12px 14px;
-  line-height: 1.6;
-  resize: vertical;
+/* 관심 분야: 체크박스를 품은 알약 단추(원장님 결정 2026-12-14). 고른 것은 남색 테두리 · 옅은 골드 바탕 · 체크 표시. 터치 44px */
+.bf-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* .bf-check(높이 44px · 체크박스 22px · 14px 글자)에 알약 테두리만 더한다 */
+.bf-chip {
+  padding: 0 14px;
+  border: 1px solid var(--c-input-border);
+  border-radius: var(--radius-pill);
+}
+
+.bf-chip:has(:checked) {
+  border-color: var(--c-ink);
+  background: var(--c-gold-pale);
 }
 
 .bf-input:focus-visible {
@@ -210,12 +209,10 @@ textarea.bf-input {
   flex: 1 1 160px;
 }
 
-/* 접수 완료 화면(양식 자리를 교체) */
+/* 접수 완료 화면(양식 자리를 교체). 세 예약 화면은 바깥 흰 상자(ReserveSection .reserve__form) 안이라 테두리를 또 두지 않는다(한 겹).
+   글 속 예약 창은 바깥 상자가 없어 modal.css 가 테두리 상자를 준다 */
 .bf-result {
-  padding: 32px 20px;
-  border: 1px solid var(--c-line);
-  border-radius: var(--radius-img);
-  background: var(--c-surface);
+  padding: 8px 0 24px;
 }
 
 .bf-result:focus {
@@ -263,7 +260,4 @@ textarea.bf-input {
     grid-column: 1 / -1;
   }
 
-  .bf-result {
-    padding: 40px;
-  }
 }
