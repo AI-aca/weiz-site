@@ -173,6 +173,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
           type: 'button',
           class: `adm-card adm-card--button${row.status === 'new' ? ' adm-card--new' : ''}`,
           'aria-haspopup': 'dialog',
+          'data-row-id': row.id,
           onclick: () => openDetail(row),
         },
         // 꼬리표 줄을 제목 위에(총괄 결정 D1 — 모든 목록 카드 같은 차례)
@@ -285,7 +286,16 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       ),
     );
     renderStatus();
-    dialog.addEventListener('close', () => dialog.remove());
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      // 상태를 바꾸면 목록이 다시 그려져 연 카드가 바뀐다 — 같은 줄의 새 카드로 초점을 돌려준다(없으면 건수 줄)
+      const back = list.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(row.id)}"]`);
+      if (back) back.focus();
+      else if (!document.activeElement || document.activeElement === document.body) {
+        count.tabIndex = -1;
+        count.focus();
+      }
+    });
     document.body.append(dialog);
     dialog.showModal();
   }

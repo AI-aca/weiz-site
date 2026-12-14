@@ -100,6 +100,8 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
   let priv = new Map<string, EntryPrivate>();
   const filter = { center: (isOwner ? ctx.scope : myCenter) ?? '', category: '' as ResultCategory | '', visible: '' as Visible };
   let shown = PAGE;
+  /** 창을 닫고 목록을 다시 그린 뒤 돌려줄 초점(같은 줄 카드의 [수정] · 새 줄이면 [한 줄 넣기] · 붙여넣기면 [여러 줄 붙여넣기]) */
+  let refocus: (() => void) | null = null;
 
   const status = h('p', { class: 'adm-count', role: 'status', 'data-results-count': '' });
   const bulk = h('div', { class: 'adm-res-bulk' });
@@ -122,6 +124,9 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     shown = PAGE;
     renderList();
     if (isOwner) main.append(settingsSection());
+    const back = refocus;
+    refocus = null;
+    back?.();
   }
 
   function preparing(reason: ResultsFail): void {
@@ -421,7 +426,11 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     form.append(errorBox, footer);
     if (!isOwner && row) form.append(h('p', { class: 'adm-help', 'data-delete-note': '' }, T.managerDelete));
     form.addEventListener('submit', (ev) => ev.preventDefault());
-    dialog.addEventListener('close', () => dialog.remove());
+    const back = () => (main.querySelector<HTMLElement>(row ? `[data-entry-id="${CSS.escape(row.id)}"] [data-row-edit]` : '[data-results-new]') ?? main.querySelector<HTMLElement>('[data-results-new]'))?.focus();
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      back();
+    });
     document.body.append(dialog);
     dialog.showModal();
 
@@ -461,9 +470,26 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     }
 
     /** publish: true = 공개로, false = 숨긴 채(새 줄), null = 공개 여부 그대로(고치기) */
+    /** 빈 필수 칸: 오류를 한 번에 모두 보이고 첫 칸으로 초점(재작업 2). 칸에 aria-invalid */
+    function missingRequired(): boolean {
+      const need: [HTMLInputElement | HTMLSelectElement, string][] = [];
+      if (centerSel && !centerSel.value) need.push([centerSel, '넣은 센터를 고르세요.']);
+      if (inst.value.trim() === '') need.push([inst, '합격 학교 · 기관 · 대회를 적으세요.']);
+      if (mode.value !== 'none' && year.value.trim() === '') need.push([year, '학년도를 적거나 표기에서 "연도 없음"을 고르세요.']);
+      // 고칠 때 실명을 읽지 못했으면 비워 둘 수 있다(이름 그대로)
+      if (name.value.trim() === '' && !(row && !p)) need.push([name, '이름(실명)을 적으세요.']);
+      for (const el of [centerSel, inst, year, name]) el?.removeAttribute('aria-invalid');
+      if (!need.length) return false;
+      for (const [el] of need) el.setAttribute('aria-invalid', 'true');
+      fail(need.map(([, msg]) => msg).join(' '));
+      need[0][0].focus();
+      return true;
+    }
+
     async function save(publish: boolean | null): Promise<void> {
       errorBox.hidden = true;
       busy(true);
+      if (missingRequired()) return;
       const v = collect();
       if (typeof v === 'string') return fail(v);
       const problems = checkEntryInput(v, ctx.centers.map((c) => c.id));
@@ -526,6 +552,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     async function done(msg: string): Promise<void> {
       dialog.close();
       toast(msg);
+      refocus = back;
       await load();
     }
   }
@@ -566,7 +593,11 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       ),
       form,
     );
-    dialog.addEventListener('close', () => dialog.remove());
+    const back = () => main.querySelector<HTMLElement>('[data-results-paste]')?.focus();
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      back();
+    });
     document.body.append(dialog);
     dialog.showModal();
 
@@ -629,6 +660,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       }
       dialog.close();
       toast(`${r.data.length}줄을 숨긴 채 저장했습니다.`);
+      refocus = back;
       await load();
     });
   }

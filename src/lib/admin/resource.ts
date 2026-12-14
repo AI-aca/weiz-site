@@ -104,6 +104,8 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
   const filterValues: Record<string, string> = {};
   let rows: Row[] = [];
   let loading = false;
+  /** 창을 닫은 뒤 목록을 다시 그리면 돌려줄 초점(같은 줄 카드의 [수정] · 새 줄이면 새로 만들기 단추) */
+  let refocus: (() => void) | null = null;
 
   const list = h('ul', { class: 'adm-list', 'aria-live': 'polite' });
   const more = h('button', { type: 'button', class: 'adm-btn adm-more', hidden: true }, '더 보기');
@@ -186,6 +188,9 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     }
     status.textContent = `${rows.length}건${more.hidden ? '' : ' (더 있음)'}`;
     rows.forEach((row) => list.append(renderCard(row)));
+    const back = refocus;
+    refocus = null;
+    back?.();
   }
 
   function renderCard(row: Row): HTMLElement {
@@ -516,7 +521,15 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       form,
     );
     form.append(errorBox, footer, ...(deleteNote && !isNew ? [h('p', { class: 'adm-help', 'data-delete-note': '' }, deleteNote)] : []));
-    dialog.addEventListener('close', () => dialog.remove());
+    // 닫은 뒤 초점: 같은 줄 카드의 [수정](저장해 목록을 다시 그리면 새 카드의 것), 새 줄 · 지운 줄이면 새로 만들기 단추
+    const back = () => {
+      const card = row ? list.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(String(row.id))}"] [data-row-edit]`) : null;
+      (card ?? newRow.querySelector<HTMLElement>('.adm-btn--primary'))?.focus();
+    };
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      back();
+    });
     document.body.append(dialog);
     dialog.showModal();
 
@@ -562,6 +575,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
         location.assign('/admin/review/');
         return;
       }
+      refocus = back;
       await load(true);
     }
 
