@@ -8,6 +8,7 @@ import { WARN_TEXT, nameLine, reviewWarnings, sentenceAt, toneLine, visibleBody,
 import { WHUB_CATEGORIES, headRequest, requestText, requesterOf } from '../requester.ts';
 import { loadQueue } from '../review-queue.ts';
 import { personNameSuspects } from '../../ai-guard.ts';
+import { publishCheck, rosterSummary, rosterSummaryLine, verdict, verdictText } from '../publish-check.ts';
 import { toneCheck } from '../../tone.ts';
 
 const BODY = [
@@ -30,6 +31,42 @@ test('본문 보이는 글자: 표 나눔 줄 · 칸 기호 · 소제목 · 목�
   // 표가 아닌 | 줄(나눔 줄 없음)은 글자 그대로
   assert.equal(visibleBody('| 그냥 | 글자'), '| 그냥 | 글자');
   assert.equal(visibleBody('a\r\nb'), 'a\nb');
+});
+
+const ROSTER = (rows: string[][]) =>
+  ['머리 글입니다.', '', '::: 명단: 중1 · ' + rows.length + '명', '| 이름 | 학교 | 학년 | 점수 |', '| --- | --- | --- | --- |', ...rows.map((r) => `| ${r.join(' | ')} |`), ':::', '', '끝 글입니다.'].join('\n');
+const MASKED = [['가O진', '가짜중학교', '중1', '100'], ['나OO윤', '가짜제일중', '중1', '95.5'], ['다O', '가짜중학교', '중1', '90']];
+
+test('본문 보이는 글자: 접는 명단은 여는 · 닫는 줄과 이름 칸을 뺀다(가린 이름은 이름 의심으로 세지 않음)', () => {
+  assert.equal(visibleBody(ROSTER(MASKED)), ['머리 글입니다.', '', '학교 학년 점수', '가짜중학교 중1 100', '가짜제일중 중1 95.5', '가짜중학교 중1 90', '', '끝 글입니다.'].join('\n'));
+  // 모양이 맞지 않는 명단(닫는 줄 없음)은 보통 표 — 이름 칸도 잰다
+  assert.ok(visibleBody(ROSTER(MASKED).replace('\n:::\n', '\n\n')).includes('가O진'));
+});
+
+test('자동 검사 명단 요약: 몇 명 · 가린 이름 꼴 · 90점 미만 — 명단이 없으면 null', () => {
+  assert.equal(rosterSummary('그냥 글'), null);
+  assert.equal(rosterSummary(null), null);
+  const s = rosterSummary(ROSTER(MASKED));
+  assert.deepEqual(s, { people: 3, unmasked: 0, below: 0 });
+  assert.equal(rosterSummaryLine(s!), '명단 3명 · 가린 이름 꼴 모두 맞음 · 90점 미만 0명');
+  const bad = rosterSummary(ROSTER([...MASKED, ['가나다', '가짜중학교', '중1', '89.5'], ['김민O', '가짜중', '중1', '95']]));
+  assert.deepEqual(bad, { people: 5, unmasked: 2, below: 1 });
+  assert.equal(rosterSummaryLine(bad!), '명단 5명 · 가린 이름 꼴 안 맞음 2건 · 90점 미만 1명');
+  // 묶음 여러 개를 합친다
+  assert.equal(rosterSummary(`${ROSTER(MASKED)}\n\n${ROSTER(MASKED.slice(0, 1))}`)!.people, 4);
+});
+
+test('자동 검사 roster_name: 가린 꼴이 아닌 명단 이름은 확인만 받는다(막지 않음, 쉬운 말 안내)', () => {
+  assert.deepEqual(publishCheck([{ label: '본문', text: ROSTER(MASKED) }]), []);
+  const hits = publishCheck([{ label: '본문', text: ROSTER([...MASKED, ['가나다', '가짜중학교', '중1', '91']]) }]);
+  assert.deepEqual(hits.map((x) => [x.kind, x.sentence, x.match]), [['roster_name', '명단 "중1 · 4명" 4째 줄', '가나다']]);
+  assert.equal(verdict(hits), 'confirm');
+  assert.match(verdictText(hits), /^명단에 가리지 않은 이름이 있습니다\./);
+  assert.match(verdictText(hits, 'save'), /저장합니다\.$/);
+  // 명단 밖 표의 이름 칸은 재지 않는다(보통 표)
+  assert.deepEqual(publishCheck([{ label: '본문', text: '| 이름 | 학교 |\n| --- | --- |\n| 가나다 | 가짜중 |' }]), []);
+  // 본문이 아닌 칸은 재지 않는다
+  assert.deepEqual(publishCheck([{ label: '요약', text: ROSTER([['가나다', '가짜중학교', '중1', '91']]) }]), []);
 });
 
 test('잰 값은 공용 모듈(personNameSuspects · toneCheck human 경고)과 같다 — 칸마다', () => {

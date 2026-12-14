@@ -72,19 +72,31 @@ const inlinePlain = (s: string) => s.replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, '$1')
  * 본문(제한된 마크다운)의 보이는 글자. 줄 · 문단은 그대로 둔다(말투 검사가 줄로 문장을 나눈다).
  * 표는 본문 해석과 같은 판정(body-table.ts tableSpans): 나눔 줄은 빼고 칸은 빈칸으로 잇는다. 이미지 줄 · "[이미지 N]" 줄은 뺀다.
  * 줄 머리의 소제목(#) · 목록(- * 1.) 기호를 빼고, 링크는 글자만, **굵게** 는 글자만 남긴다(posts.ts plainText 와 같은 규칙, 줄만 살림).
+ * 접는 명단(post-body.ts roster — 여는 줄 + 표 + 닫는 줄)은 여는 · 닫는 줄을 빼고, 표의 첫 칸(이름)도 뺀다:
+ *   명단 이름은 가린 꼴(김O현)이라 이름 의심으로 세지 않고, 가린 꼴인지는 자동 검사(publish-check.ts roster_name)가 따로 본다.
  */
+const ROSTER_OPEN_LINE = /^:::\s*명단(\s+펼침)?\s*:\s*\S/;
+const ROSTER_CLOSE_LINE = /^:::$/;
+
 export function visibleBody(body: string): string {
   const lines = body.replace(/\r\n?/g, '\n').split('\n');
-  const kind = new Map<number, 'sep' | 'row'>();
+  const kind = new Map<number, 'sep' | 'row' | 'roster-row' | 'fence'>();
   for (const sp of tableSpans(lines)) {
-    for (let i = sp.head; i <= sp.end; i += 1) kind.set(i, i === sp.head + 1 ? 'sep' : 'row');
+    const roster =
+      ROSTER_OPEN_LINE.test((lines[sp.head - 1] ?? '').trim()) && ROSTER_CLOSE_LINE.test((lines[sp.end + 1] ?? '').trim());
+    for (let i = sp.head; i <= sp.end; i += 1) kind.set(i, i === sp.head + 1 ? 'sep' : roster ? 'roster-row' : 'row');
+    if (roster) {
+      kind.set(sp.head - 1, 'fence');
+      kind.set(sp.end + 1, 'fence');
+    }
   }
   const out: string[] = [];
   lines.forEach((line, i) => {
     const k = kind.get(i);
-    if (k === 'sep') return;
-    if (k === 'row') {
-      out.push(splitTableRow(line).map(inlinePlain).join(' '));
+    if (k === 'sep' || k === 'fence') return;
+    if (k === 'row' || k === 'roster-row') {
+      const cells = splitTableRow(line).map(inlinePlain);
+      out.push((k === 'roster-row' ? cells.slice(1) : cells).join(' '));
       return;
     }
     if (/^\s*!\[[^\]]*\]\([^)]*\)\s*$/.test(line) || /^\s*\[이미지\s*\d+\]\s*$/.test(line)) return;

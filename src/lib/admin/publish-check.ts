@@ -15,15 +15,21 @@
  *      글 본문 문법인 사진 자리([이미지 1])와 링크([글자](주소))는 처음부터 세지 않는다(src/lib/post-body.ts).
  *   1·2가 함께 걸렸으면 한 번 더 눌러도 막힌다.
  * 학생 이름 추정(post-score F4)은 이름 후보를 어림으로 뽑는 규칙이라 공개를 막는 데는 쓰지 않는다.
+ * 내신 우수자 명단(본문의 접는 명단 블록, post-body.ts roster):
+ *   요약 한 줄(rosterSummary · checkList 의 roster 칸) — "명단 240명 · 가린 이름 꼴 모두 맞음 · 90점 미만 0명".
+ *   이름 칸이 가린 꼴(src/lib/roster-rules.ts — 서버 수신 함수와 같은 식)이 아니면 roster_name 으로 걸린다. 대괄호처럼 확인만 받는다:
+ *   첫 누름에 걸린 줄을 보여 주고 공개하지 않으며, 같은 내용으로 한 번 더 누르면 공개한다(관리자가 고쳐 쓴 실명을 공개 단추 앞에서 보게).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { findBanned } from '../content-rules.ts';
 import { isTemplateCode, templateTexts } from '../post-template.ts';
+import { inlineText, parseBody } from '../post-body.ts';
+import { isMaskedName } from '../roster-rules.ts';
 import { emailPattern, phoneKey, phonePattern, rrnPattern } from '../privacy-patterns.ts';
 import { hiddenTextHits, stripHidden } from '../text-guard.ts';
 import { h } from './dom.ts';
 
-export type CheckKind = 'banned' | 'privacy' | 'hidden' | 'placeholder';
+export type CheckKind = 'banned' | 'privacy' | 'hidden' | 'placeholder' | 'roster_name';
 
 export interface CheckField {
   /** 칸 이름(예: 제목 · 본문) */
@@ -46,7 +52,49 @@ export const CHECK_LABEL: Record<CheckKind, { ok: string; bad: (n: number) => st
   privacy: { ok: '전화번호 · 이메일 · 주민번호 없음', bad: (n) => `개인정보 모양 ${n}건` },
   hidden: { ok: '보이지 않는 글자 없음', bad: (n) => `보이지 않는 글자 ${n}건` },
   placeholder: { ok: '[자리표시] 없음', bad: (n) => `대괄호 글자 ${n}건 · 자리표시인지 확인` },
+  roster_name: { ok: '명단 이름 모두 가린 꼴', bad: (n) => `명단에 가리지 않은 이름 ${n}건` },
 };
+
+/** 명단 이름 줄 이유 · 확인 문구 */
+export const ROSTER_NAME_WHY = '가린 이름 꼴(예: 김O현)이 아닙니다. 실제 이름이면 가려야 합니다.';
+export const ROSTER_NAME_NOTE = '명단 이름은 가운데를 O 로 가린 꼴(예: 김O현 · 이O)이어야 합니다. 실제 이름이 적혀 있으면 [고쳐서 공개]로 가리세요.';
+export const ROSTER_CONFIRM_TEXT =
+  '명단에 가리지 않은 이름이 있습니다. 실제 이름이면 [고쳐서 공개]로 가리세요. 이름이 아니면 같은 버튼을 한 번 더 누르면 그대로 공개합니다.';
+
+/** 본문의 명단 요약(명단 블록이 없으면 null) */
+export interface RosterSummary {
+  /** 명단 줄 수(사람 수) */
+  people: number;
+  /** 가린 꼴이 아닌 이름 수 */
+  unmasked: number;
+  /** 90점 미만 점수 수(점수 칸 = 마지막 칸이 숫자일 때만 센다) */
+  below: number;
+}
+
+export const ROSTER_SCORE_MIN = 90;
+
+export function rosterSummary(body: string | null | undefined): RosterSummary | null {
+  const rosters = parseBody(body ?? '').blocks.filter((b) => b.t === 'roster');
+  if (!rosters.length) return null;
+  let people = 0;
+  let unmasked = 0;
+  let below = 0;
+  for (const b of rosters) {
+    if (b.t !== 'roster') continue;
+    for (const row of b.table.rows) {
+      people += 1;
+      if (!isMaskedName(inlineText(row[0] ?? []).trim())) unmasked += 1;
+      const score = inlineText(row[row.length - 1] ?? []).trim();
+      if (score !== '' && Number.isFinite(Number(score)) && Number(score) < ROSTER_SCORE_MIN) below += 1;
+    }
+  }
+  return { people, unmasked, below };
+}
+
+/** 요약 한 줄(쉬운 말) */
+export function rosterSummaryLine(s: RosterSummary): string {
+  return `명단 ${s.people}명 · 가린 이름 꼴 ${s.unmasked ? `안 맞음 ${s.unmasked}건` : '모두 맞음'} · ${ROSTER_SCORE_MIN}점 미만 ${s.below}명`;
+}
 
 export const BLOCKED_TEXT = '자동 검사에 걸려 공개하지 않았습니다. 걸린 문장을 고친 뒤 다시 누르세요.';
 export const CONFIRM_TEXT = '대괄호 글자가 있습니다. 채우지 않은 자리표시이면 고치세요. 일부러 쓴 대괄호이면 같은 버튼을 한 번 더 누르면 그대로 공개합니다.';
@@ -58,9 +106,9 @@ export const PLACEHOLDER_WHY = '대괄호 글자입니다. 채우지 않은 자�
 /** 결과 목록에서 대괄호 줄 아래 한 번 붙이는 안내 */
 export const PLACEHOLDER_NOTE = '채우지 않은 자리표시이면 확인된 내용으로 바꿔 주세요. 일부러 쓴 대괄호이면 그대로 둡니다.';
 
-/** 공개를 막는 종류(금지 문구 · 개인정보). 대괄호 글자는 확인만 받는다. */
+/** 공개를 막는 종류(금지 문구 · 개인정보 · 보이지 않는 글자). 대괄호 글자 · 명단의 가리지 않은 이름은 확인만 받는다. */
 export function blocks(hit: CheckHit): boolean {
-  return hit.kind !== 'placeholder';
+  return hit.kind !== 'placeholder' && hit.kind !== 'roster_name';
 }
 
 /** ok: 통과 · blocked: 막음 · confirm: 대괄호 글자만 걸림(한 번 더 누르면 공개) */
@@ -77,6 +125,9 @@ export function verdict(hits: CheckHit[]): CheckVerdict {
  */
 export function verdictText(hits: CheckHit[], action: 'publish' | 'save' = 'publish'): string {
   const v = verdict(hits);
+  if (v === 'confirm' && hits.some((x) => x.kind === 'roster_name')) {
+    return action === 'save' ? ROSTER_CONFIRM_TEXT.replace(/공개합니다.$/, '저장합니다.') : ROSTER_CONFIRM_TEXT;
+  }
   return v === 'blocked' ? BLOCKED_TEXT : v === 'confirm' ? (action === 'save' ? CONFIRM_SAVE_TEXT : CONFIRM_TEXT) : '';
 }
 
@@ -171,6 +222,19 @@ export function publishCheck(fields: CheckField[], options: CheckOptions = {}): 
       if (IMAGE_REF_RE.test(m[0])) continue;
       add('placeholder', m.index, m[0], m[0], PLACEHOLDER_WHY);
     }
+
+    // 명단 블록(본문): 이름 칸이 가린 꼴이 아니면 확인을 받는다(줄 자리 — 묶음 제목 · 몇째 줄)
+    if (label === '본문') {
+      for (const b of parseBody(text).blocks) {
+        if (b.t !== 'roster') continue;
+        const title = inlineText(b.title);
+        b.table.rows.forEach((row, j) => {
+          const name = inlineText(row[0] ?? []).trim();
+          if (isMaskedName(name)) return;
+          hits.push({ kind: 'roster_name', field: label, sentence: `명단 "${title}" ${j + 1}째 줄`, match: name, why: ROSTER_NAME_WHY });
+        });
+      }
+    }
   }
   return hits;
 }
@@ -206,6 +270,11 @@ export function hitLine(hit: CheckHit): string {
   return `${hit.field}: "${hit.sentence}" — ${hit.match} · ${hit.why}`;
 }
 
+/** 결과 목록의 명단 이름 줄: 묶음 · 몇째 줄 · 적힌 이름(이유는 제목 아래 한 번, ROSTER_NAME_NOTE) */
+export function rosterNameLine(hit: CheckHit): string {
+  return `${hit.sentence}: ${hit.match}`;
+}
+
 /** 결과 목록의 대괄호 줄: 칸 · 걸린 글자만(이유는 제목 아래 한 번, PLACEHOLDER_NOTE) */
 export function placeholderLine(hit: CheckHit): string {
   // 물음 꼴 칸 이름("어떤 수업이었나요?")에는 쌍점을 붙이지 않는다
@@ -216,14 +285,25 @@ export function placeholderLine(hit: CheckHit): string {
  * 검사 결과 목록(종류마다 통과 ✓ / 막힘 ! / 확인 ? + 걸린 문장). data-publish-check(ok · blocked · confirm) ·
  * data-check-kind · data-state(done · bad · warn) 로 시험한다.
  */
-export function checkList(hits: CheckHit[]): HTMLElement {
+export function checkList(hits: CheckHit[], options: { roster?: RosterSummary | null } = {}): HTMLElement {
+  const roster = options.roster ?? null;
+  // 명단 요약 한 줄(명단 글일 때만, 맨 위): 가린 꼴이 아닌 이름 · 90점 미만이 있으면 노란 확인 표시
+  const rosterItem = roster
+    ? h(
+        'li',
+        { 'data-state': roster.unmasked || roster.below ? 'warn' : 'done', 'data-check-kind': 'roster-summary' },
+        h('span', { class: 'adm-progress__ic', 'aria-hidden': 'true' }, roster.unmasked || roster.below ? '?' : '✓'),
+        h('div', {}, h('p', { class: 'adm-progress__t', 'data-roster-summary': '' }, rosterSummaryLine(roster))),
+      )
+    : null;
   return h(
     'ul',
     { class: 'adm-progress', 'data-publish-check': verdict(hits) },
+    rosterItem,
     (Object.keys(CHECK_LABEL) as CheckKind[]).map((kind) => {
       const mine = hits.filter((x) => x.kind === kind);
-      if (kind === 'hidden' && !mine.length) return null; // 걸릴 때만 보인다
-      const state = !mine.length ? 'done' : kind === 'placeholder' ? 'warn' : 'bad';
+      if ((kind === 'hidden' || kind === 'roster_name') && !mine.length) return null; // 걸릴 때만 보인다
+      const state = !mine.length ? 'done' : kind === 'placeholder' || kind === 'roster_name' ? 'warn' : 'bad';
       return h(
         'li',
         { 'data-state': state, 'data-check-kind': kind },
@@ -233,8 +313,9 @@ export function checkList(hits: CheckHit[]): HTMLElement {
           {},
           h('p', { class: 'adm-progress__t' }, mine.length ? CHECK_LABEL[kind].bad(mine.length) : CHECK_LABEL[kind].ok),
           mine.length && kind === 'placeholder' ? h('p', { class: 'adm-help', 'data-check-note': '' }, PLACEHOLDER_NOTE) : null,
+          mine.length && kind === 'roster_name' ? h('p', { class: 'adm-help', 'data-check-note': '' }, ROSTER_NAME_NOTE) : null,
           mine.length
-            ? h('ul', { class: 'adm-check-hits' }, mine.map((x) => h('li', { 'data-check-hit': '' }, kind === 'placeholder' ? placeholderLine(x) : hitLine(x))))
+            ? h('ul', { class: 'adm-check-hits' }, mine.map((x) => h('li', { 'data-check-hit': '' }, kind === 'placeholder' ? placeholderLine(x) : kind === 'roster_name' ? rosterNameLine(x) : hitLine(x))))
             : null,
         ),
       );
