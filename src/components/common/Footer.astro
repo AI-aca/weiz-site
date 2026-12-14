@@ -139,8 +139,17 @@ function bizRows(c: FooterCenter) {
   }
 
   .site-footer__logo :global(img) {
+    position: relative;
     width: auto;
     height: 40px;
+  }
+
+  /* 그림을 못 받을 때 깨진 그림 상자를 바닥 바탕색으로 덮는다(Logo.astro) */
+  .site-footer__logo :global(img)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--c-navy-from);
   }
 
   .site-footer__center-name {

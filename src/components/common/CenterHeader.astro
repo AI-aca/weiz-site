@@ -154,8 +154,17 @@ const listId = `center-switch-${center.id}`;
   }
 
   .center-header__back :global(img) {
+    position: relative;
     width: auto;
     height: 24px;
+  }
+
+  /* 그림을 못 받을 때 깨진 그림 상자를 머리 바탕색으로 덮는다(Logo.astro) */
+  .center-header__back :global(img)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: var(--c-bg);
   }
 
   .center-header__switch {
