@@ -60,9 +60,13 @@ const SIZES = '(min-width: 1024px) 400px, (min-width: 768px) 44vw, 78vw';
     const list = root.querySelector<HTMLElement>('[data-list]')!;
     const refresh = async () => {
       const loaded = await fetchPostPage({ type: 'admission', centerId: null }, 0, limit);
-      if (!loaded.ok) return; // 조회를 못 하면 빌드 때 그린 대로 둔다.
+      if (!loaded.ok) {
+        root.dataset.loaded = loaded.reason; // 조회 끝 표시(시험이 기다림 — CenterResults 와 같음)
+        return; // 조회를 못 하면 빌드 때 그린 대로 둔다.
+      }
       list.replaceChildren(...loaded.data.rows.map((post) => fillCard(root, post, built)));
       showEmpty(root, loaded.data.rows.length === 0);
+      root.dataset.loaded = 'ok';
     };
     whenNear(root, () => void refresh());
   }

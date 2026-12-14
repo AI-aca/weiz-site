@@ -59,9 +59,13 @@ const builtSet = new Set(built);
     const list = root.querySelector<HTMLElement>('[data-list]')!;
     const refresh = async () => {
       const loaded = await fetchPostPage({ type: 'story', centerId }, 0, limit);
-      if (!loaded.ok) return; // 조회를 못 하면 빌드 때 그린 대로 둔다(0건이었으면 '준비 중입니다' 그대로).
+      if (!loaded.ok) {
+        root.dataset.loaded = loaded.reason; // 조회 끝 표시(시험이 기다림 — CenterResults 와 같음)
+        return; // 조회를 못 하면 빌드 때 그린 대로 둔다(0건이었으면 '준비 중입니다' 그대로).
+      }
       list.replaceChildren(...loaded.data.rows.map((post) => fillCard(root, post, built)));
       showEmpty(root, loaded.data.rows.length === 0);
+      root.dataset.loaded = 'ok';
     };
     whenNear(root, () => void refresh());
   }
