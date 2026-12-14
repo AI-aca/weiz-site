@@ -1339,7 +1339,7 @@ test('설명회·간담회 안내 글: 신청 중 · 신청 마감 · 끝난 행
         assert.equal(m.state, 'open');
         assert.equal(m.stateText, '신청 받는 중', '신청 마감 칸이 없으면 날짜 없이');
         assert.equal(m.btnHref, `/reserve/?type=event&event=${EV_HUB}`, '통합 일정은 센터를 넘기지 않는다');
-        assert.match(m.facts[0], /^일시=2099년 7월 10일\([월화수목금토일]\) 14:00–16:00$/);
+        assert.match(m.facts[0], /^일시=2099년 7월 10일\([월화수목금토일]\) 오후 2:00–4:00$/);
       }
       await axe(page, `안내 글 ${no} ${width}`);
       await page.screenshot({ path: path.join(SHOTS, `event-${EV_SHOTS[no]}-${width}.png`), fullPage: true });
