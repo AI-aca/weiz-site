@@ -61,7 +61,7 @@ AI 사용 목적 나누기(묶음 AE, **운영 DB 적용 완료 — 2026-12-09 �
 | `requested_at` · `requested_by` | 확인 요청 시각·요청자 — **트리거만 적는다** |
 | `reviewed_at` · `reviewed_by` | 마지막 공개·돌려보내기 시각·확인자 — 트리거만 적는다 |
 | `return_reason` | 돌려보낸 사유(1~300자, 운영실에 보임). 원장님이 확인 대기 글을 임시저장으로 돌릴 때 필수. 다시 요청하거나 공개하면 지워진다 |
-| `template` | 글 틀(null = 직접 쓰기 글). 공지사항: `newsletter`(소식지) · `class_open`(학급개설안내) · `event_notice`(설명회·간담회) · `general_notice`(일반 공지) / 센터 이야기: `result_news`(합격 소식) · `admission_story`(입시정보) · `class_look`(수업 살펴보기) · `study_note`(우수 학습노트). 만든 뒤 바꿀 수 없다(원장님 포함) |
+| `template` | 글 틀(null = 직접 쓰기 글). 공지사항: `newsletter`(소식지) · `class_open`(학급개설안내) · `event_notice`(설명회·간담회) · `general_notice`(일반 공지) / 센터 이야기: `result_news`(합격 소식) · `admission_story`(입시정보) · `class_look`(수업 살펴보기) · `study_note`(학습노트 및 우수일기). 만든 뒤 바꿀 수 없다(원장님 포함) |
 | `template_data` | 틀 자료(표·달력을 그릴 공개 값, JSON 객체, 200KB 이하). 운영실 원본 메모·채점은 `post_sources` 에 |
 | `event_id` | 설명회·간담회 안내 글 ↔ 일정(`event_notice` 틀만, 일정 하나에 글 하나) |
 | `newsletter_month` | 소식지의 달(그 달 1일, 센터 필수). **센터·달마다 소식지 한 건**(유일 색인) |
@@ -93,7 +93,7 @@ AI 사용 목적 나누기(묶음 AE, **운영 DB 적용 완료 — 2026-12-09 �
 | 틀 | 영역 | 자료 모양 | 화면 |
 |---|---|---|---|
 | `class_open` 개강반(옛 이름 학급개설안내) | 공지사항 | `{ classes: [반, …] }` (아래) | 본문 → "개설 반" 반 정보 표 → 진단 테스트 예약 상자. 분류 자리에 "개강반"(2026-12-14 이름 바꿈) |
-| `general_notice` 일반 공지 · `class_look` 수업 살펴보기 · `study_note` 우수 학습노트(글 자동화 8단계 W1) | 공지 / 센터 이야기 | 요점 상자 자료(`GeneralNoticeData` · `ClassLookData` · `StudyNoteData`, `post-template.ts`). 일반 공지는 **모든 칸이 선택**(알림 종류 포함 — "핵심만 넣어도"), 수업 살펴보기는 "어떤 수업" 한 줄, 학습노트는 "좋은 점" 한 줄만 필수. 저장 값은 `factsSaveData`(아는 칸만, 넣은 값이 없으면 null). 더 전할 말(AI 메모)은 `template_data` 에 두지 않는다(방문자가 읽는 칸) | 요점 상자(값이 빈 줄은 뺌, 알림 종류만 있으면 상자 없이 배지 한 줄) → 본문 → 목록 → 예약 상자(수업 · 학습노트, 사진이 있으면 사진 뒤). 자료가 틀리면 본문만 |
+| `general_notice` 일반 공지 · `class_look` 수업 살펴보기 · `study_note` 학습노트 및 우수일기(글 자동화 8단계 W1) | 공지 / 센터 이야기 | 요점 상자 자료(`GeneralNoticeData` · `ClassLookData` · `StudyNoteData`, `post-template.ts`). 일반 공지는 **모든 칸이 선택**(알림 종류 포함 — "핵심만 넣어도"), 수업 살펴보기는 "어떤 수업" 한 줄, 학습노트는 "좋은 점" 한 줄만 필수. 저장 값은 `factsSaveData`(아는 칸만, 넣은 값이 없으면 null). 더 전할 말(AI 메모)은 `template_data` 에 두지 않는다(방문자가 읽는 칸) | 요점 상자(값이 빈 줄은 뺌, 알림 종류만 있으면 상자 없이 배지 한 줄) → 본문 → 목록 → 예약 상자(수업 · 학습노트, 사진이 있으면 사진 뒤). 자료가 틀리면 본문만 |
 | `admission_story` 입시정보 | 센터 이야기 | 없음 — **닫힌 틀**(원장님이 통합 입시정보로 씀, 계획서 안 A) | 고를 수 없음 |
 | `newsletter` 소식지 | 공지사항 | 아래 "소식지 자료 모양"(4단계-가·나, 2026-12-07). 입력은 글 만들기 화면(4단계-다, 등록부 `data: 'newsletter'`, docs/08) | 본문 → 한눈에 → 달력 · 범례 \| 주차별 일정 → 소식 카드(시안 nl-b). 분류 자리에 "소식지" |
 | `event_notice` 설명회·간담회 · `result_news` 실적 소식 | 공지 / 센터 이야기 | **아직 정하지 않음**(뒤 단계, 원장님 답 대기). 관리자 화면에서 고를 수 없다 | 지금 글 모양(본문만) |
@@ -207,7 +207,7 @@ supabase.from('posts').update({ status: 'pending' }).eq('id', 123);
 - 설명회(events): 위와 같은 규칙. `is_visible` 은 트리거가 `status = 'published'` 로 맞춘다(방문자 조회·정책은 지금처럼 `is_visible`). 상태는 그대로이고 `is_visible` 만 바꾸면(지금 관리자 화면의 "보이기") 켬=공개, 끔=임시저장으로 본다. `is_visible` 기본값은 false.
 - 합격 실적(results): 확인 대기 상태는 없다(학생별 줄 구조와 함께 9단계). 센터 관리자는 숨긴 줄(`is_visible = false`)만 넣고 고칠 수 있고, 공개 줄은 숨기기만 한다(내용 그대로). 공개·공개 줄 고치기·공개 줄 지우기는 통합 관리자만. 기본값 false.
 - 글 틀은 만든 뒤 바꿀 수 없다(원장님 포함, 트리거 `posts_template_lock`). 틀과 글 종류(공지/센터 이야기)가 맞아야 한다(제약).
-- 수업 살펴보기·우수 학습노트에는 동의 확인 칸을 두지 않는다(원장님 결정 2026-12-06). '내신 우수자' 동의 검사는 그대로.
+- 수업 살펴보기·학습노트 및 우수일기에는 동의 확인 칸을 두지 않는다(원장님 결정 2026-12-06). '내신 우수자' 동의 검사는 그대로.
 - SQL Editor·마이그레이션(역할이 anon/authenticated 가 아닌 접속)은 트리거 검사를 건너뛴다. 서버 함수는 service 키로 글을 쓰지 않는다(부른 사람 토큰).
 - 표 권한 정리(묶음 H): 방문자(anon)는 centers·courses·timetables·exam_analyses·notices·events·reviews·results·results_total 에 읽기만, inquiries·course_applications 에 넣기만. 로그인 역할(authenticated)의 truncate·references·trigger·maintain 회수. RLS 와 두 겹으로 막는다.
 - **2단계(화면) 전 주의**: 지금 관리자 화면의 글쓰기는 저장할 때마다 `status` 를 보내고 [발행] 버튼이 있다. 센터 관리자가 [발행]을 누르면 DB 가 "공개는 원장님만…" 으로 거절한다. 확인 요청·확인 대기 화면(2단계)이 나오기 전에는 **센터 관리자 계정을 발급하지 않는다**(2026-12-06 기준 0명). 원장님 계정의 지금 화면 동작(발행·발행 취소·저장·삭제, 설명회·실적 보이기 켜고 끄기)은 같은 요청 모양으로 시험해 통과했다(실제 로그인 화면 시험은 미확인).
