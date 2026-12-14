@@ -30,7 +30,7 @@ export const READY = [
   { code: 'class_open', type: 'notice', label: '개강반' },
   { code: 'general_notice', type: 'notice', label: '일반 공지' },
   { code: 'class_look', type: 'story', label: '수업 살펴보기', auto: '수업 살펴보기', need: { key: 'lesson', label: '어떤 수업이었나요?', value: '[가짜] 분수의 덧셈을 그림으로 익힌 수업' } },
-  { code: 'study_note', type: 'story', label: '우수 학습노트', auto: '학습노트 및 우수일기', need: { key: 'strength', label: '이 노트의 좋은 점은 무엇인가요?', value: '[가짜] 개념마다 색을 나눠 한눈에 보입니다' } },
+  { code: 'study_note', type: 'story', label: '학습노트 및 우수일기', auto: '학습노트 및 우수일기', need: { key: 'strength', label: '이 노트의 좋은 점은 무엇인가요?', value: '[가짜] 개념마다 색을 나눠 한눈에 보입니다' } },
 ];
 export const SOON = ['result_news'];
 /** 닫힌 틀: 센터 입시정보는 원장님이 통합으로 쓴다(글 자동화 8단계 계획서 Nb3Vx8Qm2Tc6Lr9 1-A (2) 안 A — post-template.ts templateReady 거짓). 안내 문구는 W2. */

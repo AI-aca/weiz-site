@@ -59,7 +59,7 @@ export const FACTS = [
   {
     code: 'study_note',
     type: 'story',
-    label: '우수 학습노트',
+    label: '학습노트 및 우수일기',
     auto: '학습노트 및 우수일기',
     need: { key: 'strength', label: '이 노트의 좋은 점은 무엇인가요?' },
     min: { strength: '[가짜] 개념마다 색을 나눠 한눈에 보입니다' },

@@ -236,7 +236,7 @@ export const TEMPLATES: Readonly<Record<TemplateCode, TemplateDef>> = {
     fields: [],
   },
   class_look: { code: 'class_look', label: '수업 살펴보기', type: 'story', categoryLabel: '수업 살펴보기', data: 'none', fields: CLASS_LOOK_FIELDS },
-  study_note: { code: 'study_note', label: '우수 학습노트', type: 'story', categoryLabel: '학습노트 및 우수일기', data: 'none', fields: STUDY_NOTE_FIELDS },
+  study_note: { code: 'study_note', label: '학습노트 및 우수일기', type: 'story', categoryLabel: '학습노트 및 우수일기', data: 'none', fields: STUDY_NOTE_FIELDS },
   // 통합 입시정보(입시정보 계획서 1-C · 1-D): 통합 글 · 원장님만. 글의 분류(posts.category — 영재학교 · 과학고 …)가 먼저 보이고, 없을 때만 "입시정보"
   admission_info: { code: 'admission_info', label: '입시정보', type: 'admission', categoryLabel: '입시정보', data: 'admission_info', fields: ADMISSION_INFO_FIELDS },
 };
