@@ -7,7 +7,7 @@ import HubLayout from '../../layouts/HubLayout.astro';
 import PageHead from '../common/PageHead.astro';
 import PostList from '../posts/PostList.astro';
 import { BRAND } from '../../lib/site';
-import { getCenters } from '../../lib/centers';
+import { centerCountWord, getCenters } from '../../lib/centers';
 import { hubScopeLabel } from '../../lib/scope-label';
 import { ADMISSION_CATEGORIES, POST_TYPE_LABEL } from '../../lib/posts';
 import { builtIds, builtList } from '../../lib/posts-build';
@@ -27,7 +27,7 @@ const regions = centers.map((c) => c.name.replace(/센터$/, '')).join('·');
 const description =
   type === 'admission'
     ? '영재학교·과학고·영재교육원 입시정보를 모았습니다.'
-    : `${regions} ${centers.length}개 센터 통합 공지사항입니다.`;
+    : `${regions} ${centerCountWord(centers.length)} 센터 통합 공지사항입니다.`;
 ---
 
 <HubLayout title={`${label} | ${BRAND}`} description={description}>
