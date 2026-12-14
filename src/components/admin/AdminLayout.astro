@@ -2199,6 +2199,12 @@ const { title, active, bare = false } = Astro.props;
     font-size: 14px;
   }
 
+  /* 카드 안 고르는 칸(관리자 계정 소속 센터): 이름표는 입력 칸 이름표와 같은 모양(총괄 결정 D7) */
+  .adm-filter--field > label {
+    font-size: 16px;
+    font-weight: 500;
+  }
+
   .adm-count {
     min-height: 24px;
     margin-bottom: 8px;
@@ -2660,11 +2666,9 @@ const { title, active, bare = false } = Astro.props;
     color: var(--c-on-dark);
   }
 
+  /* 틀 묶음 이름(자주 쓰는 글 등)은 구역 제목(adm-h2)과 같은 모양(총괄 결정 D6). 여기서는 자리만 */
   .adm-tpl-group {
     margin: 20px 0 8px;
-    font-size: 14px;
-    font-weight: 500;
-    color: var(--c-accent);
   }
 
   .adm-tpls {

@@ -1164,7 +1164,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           h('div', { class: 'adm-fold__body' }, list),
         );
       }
-      return h('section', { 'aria-labelledby': id, 'data-tpl-group': g.key }, h('h2', { class: 'adm-tpl-group', id }, g.title), list);
+      return h('section', { 'aria-labelledby': id, 'data-tpl-group': g.key }, h('h2', { class: 'adm-h2 adm-tpl-group', id }, g.title), list);
     });
     sayPicked();
     const scope = h('div', { 'data-write-step': 'pick' });
@@ -1616,7 +1616,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           : type === 'notice'
             ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다.'
             : null;
-      form.append(field('센터', id, sel, help, type === 'story'));
+      // 공지 · 설명회의 센터는 "통합"도 고르는 값이라 비움이 아니다 — 표시 없음(총괄 결정 D3 보고)
+      form.append(field('센터', id, sel, help, type === 'story' || undefined));
     }
 
     const titleId = uid('title');
@@ -1872,13 +1873,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     return {
       main: [
         marked('at', field('일시', at.id, at.el, '한국 시간 기준', true)),
-        marked('location', field('장소', loc.id, loc.el, `${EVENT_LIMITS.location}자까지`)),
-        marked('target', field('대상', target.id, target.el, `${EVENT_LIMITS.target}자까지`)),
+        // 장소 · 대상 · 끝 시각 · 신청 마감 · 정원은 비워도 된다(post-event-input.ts validateEventForm)
+        marked('location', field('장소', loc.id, loc.el, `${EVENT_LIMITS.location}자까지`, false)),
+        marked('target', field('대상', target.id, target.el, `${EVENT_LIMITS.target}자까지`, false)),
       ],
       more: [
-        marked('end', field('끝 시각', end.id, end.el, '같은 날 끝나는 시각. 비우면 시작 시각만 보입니다.')),
-        field('신청 마감', apply.id, apply.el, '날짜만 고르면 그날 23:59(한국 시간)까지 받습니다. 행사 당일을 고르면 시작 시각까지 받습니다. 비우면 시작 시각까지 받습니다.'),
-        marked('capacity', field('정원', cap.id, cap.el, '방문자에게 보이지 않습니다. 설명회 화면에 "신청 n / 정원 m"으로 보입니다. 정원이 차도 저절로 닫히지 않습니다.')),
+        marked('end', field('끝 시각', end.id, end.el, '같은 날 끝나는 시각. 비우면 시작 시각만 보입니다.', false)),
+        field('신청 마감', apply.id, apply.el, '날짜만 고르면 그날 23:59(한국 시간)까지 받습니다. 행사 당일을 고르면 시작 시각까지 받습니다. 비우면 시작 시각까지 받습니다.', false),
+        marked('capacity', field('정원', cap.id, cap.el, '방문자에게 보이지 않습니다. 설명회 화면에 "신청 n / 정원 m"으로 보입니다. 정원이 차도 저절로 닫히지 않습니다.', false)),
       ],
     };
   }
@@ -2117,7 +2119,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         // 입시정보: 하고 싶은 말 · 참고 자료는 주요 정보 걸음의 입시정보 칸에 있다(같은 화면 메모리 — 두 곳에 칸을 두지 않음)
         isAdm()
           ? h('p', { class: 'adm-help', 'data-adm-memo-where': '' }, ADM_TEXT.memoWhere, ' ', h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-goto': 'info', onclick: () => go('info', 'adm:memo') }, '주요 정보 고치기'))
-          : field(AI_TEXT.memoLabel, memoId, memo, AI_TEXT.memoHelp),
+          : field(AI_TEXT.memoLabel, memoId, memo, AI_TEXT.memoHelp, false),
         maskedNote,
         h('p', { class: 'adm-help', 'data-ai-tries': String(ai.left) }, AI_TEXT.tries(ai.left)),
         askSlot,
@@ -2135,7 +2137,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           ai.again = again.value;
           refreshAsks();
         });
-        box.append(field(AI_TEXT.againLabel, againId, again, AI_TEXT.againHelp));
+        box.append(field(AI_TEXT.againLabel, againId, again, AI_TEXT.againHelp, false));
       }
       box.append(
         h(
@@ -2486,7 +2488,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         h('h2', { class: 'adm-h2', id: 'write-edit' }, '문장 고치기'),
         h('p', { class: 'adm-help adm-write-side-help' }, '여기서 고치면 미리보기에 바로 보입니다.'),
         edit('제목', 'title', null, 1),
-        edit('요약(선택)', 'summary', '목록과 검색 결과 설명에 쓰입니다. 비우면 본문 앞부분을 씁니다.', 2),
+        edit('요약', 'summary', '목록과 검색 결과 설명에 쓰입니다. 비우면 본문 앞부분을 씁니다.', 2),
         bodyBox.el,
         h(
           'p',

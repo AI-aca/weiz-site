@@ -6,7 +6,7 @@
  *   - 운영실(센터 관리자): 자기 센터의 "확인 대기 N건" · "돌려보냄 N건".
  */
 import type { AdminContext } from '../boot';
-import { errorText, formatDateTime, h, notice } from '../dom';
+import { emptyText, errorText, formatDateTime, h, notice } from '../dom';
 import { centerReviewCounts, loadQueue, queueCard } from '../review-queue';
 
 /** 대시보드 확인 대기 목록에 보이는 건수(시안: 오래된 순 3건) */
@@ -75,7 +75,7 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
     if (queue.error) {
       queueBox.append(notice(`확인 대기를 불러오지 못했습니다. ${errorText(queue.error)}`, 'error'));
     } else if (queue.items.length === 0) {
-      queueBox.append(notice('확인 대기가 없습니다.'));
+      queueBox.append(notice(emptyText('확인 대기', false)));
     } else {
       queueBox.append(
         h('ul', { class: 'adm-list' }, queue.items.slice(0, QUEUE_PREVIEW).map((item) => queueCard(item, ctx))),
@@ -90,7 +90,7 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
   }
   const rows = (ev.data ?? []) as { id: string; title: string; event_at: string; location: string | null; center_id: string | null }[];
   if (rows.length === 0) {
-    weekBox.append(notice('이번 주 설명회가 없습니다.'));
+    weekBox.append(notice(emptyText('이번 주 설명회', false)));
     return;
   }
   weekBox.append(
@@ -101,8 +101,9 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
         h(
           'li',
           { class: 'adm-card' },
-          h('p', { class: 'adm-card__title' }, r.title),
+          // 꼬리표 줄을 제목 위에(총괄 결정 D1)
           h('p', { class: 'adm-badges' }, h('span', { class: 'adm-badge' }, ctx.centerName(r.center_id))),
+          h('p', { class: 'adm-card__title' }, r.title),
           h('p', { class: 'adm-card__meta' }, formatDateTime(r.event_at)),
           r.location ? h('p', { class: 'adm-card__meta' }, r.location) : null,
         ),

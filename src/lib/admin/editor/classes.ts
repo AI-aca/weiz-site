@@ -241,7 +241,7 @@ export function classPanel(opts: ClassPanelOptions): ClassPanel {
     const wrap = h(
       'div',
       { class: `adm-field adm-class-field adm-class-field--${key}` },
-      h('label', { for: id }, LABEL[key], help?.required ? h('span', { class: 'adm-req' }, ' (필수)') : null),
+      h('label', { for: id }, LABEL[key], help ? h('span', { class: 'adm-req' }, help.required ? ' (필수)' : ' (선택)') : null),
       inp,
     );
     if (key !== 'desc') deco(row, i, key, wrap);

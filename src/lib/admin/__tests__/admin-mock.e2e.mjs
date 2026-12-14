@@ -329,6 +329,9 @@ async function main() {
       const page = await newPage();
       await mock(page, ref, { admin: MANAGER, tables: { inquiries: [] } });
       await page.goto(`${BASE}/admin/inquiries/`);
+      // 빈 목록 두 가지(총괄 결정 D8): 아무것도 없음 / 거르기에 맞는 것 없음
+      await page.getByText('아직 예약이 없습니다.').waitFor();
+      await page.getByRole('button', { name: '완료', exact: true }).click();
       await page.getByText('조건에 맞는 예약이 없습니다.').waitFor();
     });
 
@@ -358,7 +361,7 @@ async function main() {
         (await page.locator('.adm-nav a').allTextContents()).map((t) => t.replace(/\d+건$/, '')),
         ['대시보드', '확인 대기', '예약함', '공지사항', '센터 이야기', '입시정보', '설명회', '합격 실적', '센터 정보', '관리자 계정'],
       );
-      await page.getByText('조건에 맞는 공지사항 글이 없습니다.').waitFor();
+      await page.getByText('아직 공지사항 글이 없습니다.').waitFor();
       const list = log.find((l) => l.method === 'GET' && l.table === 'posts');
       assert.ok(list.search.includes('type=eq.notice'));
       // 새 글은 글 만들기 화면(틀 고르기부터, write.e2e.mjs). 틀 없이 쓰는 글쓰기 화면은 #new 로 그대로 연다.
@@ -1642,7 +1645,7 @@ async function main() {
       const res = log.filter((l) => l.method === 'PATCH').pop();
       assert.equal(res.table, 'results');
       assert.deepEqual(res.body, { is_visible: true });
-      await page.getByText('확인 대기가 없습니다.').or(page.locator('[data-queue-item]').first()).waitFor();
+      await page.getByText(/확인 대기가 없습니다\./).or(page.locator('[data-queue-item]').first()).waitFor();
       assert.deepEqual(await page.locator('[data-chip]').allTextContents(), ['전체 2', '공지사항 2', '센터 이야기 0', '일정 0', '실적 0']);
     });
 

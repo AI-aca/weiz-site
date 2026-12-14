@@ -3,7 +3,10 @@
  * 관리자·방문자가 입력한 글은 모두 textContent 로만 넣는다(innerHTML 금지, docs/07 보안 체크 XSS).
  */
 
-type Child = Node | string | number | null | undefined | false;
+// .ts 확장자: 단위 시험(node 형 지우기)이 dom.ts 를 바로 읽는다(ai-image.ts 와 같음)
+import { iGa } from '../josa.ts';
+
+type Child =Node | string | number | null | undefined | false;
 type Attrs = Record<string, string | number | boolean | null | undefined | EventListener>;
 
 /** 요소를 만든다. on으로 시작하는 함수 속성은 이벤트로, 나머지는 속성으로 붙인다. 자식 문자열은 텍스트 노드가 된다. */
@@ -161,6 +164,14 @@ export function errorText(error: { message?: string; code?: string } | null | un
 /** 빈 목록·오류 안내 문단 */
 export function notice(text: string, tone: 'empty' | 'error' = 'empty'): HTMLElement {
   return h('p', { class: `adm-notice adm-notice--${tone}`, role: tone === 'error' ? 'alert' : null }, text);
+}
+
+/**
+ * 빈 목록 문구는 두 가지뿐(총괄 결정 D8): 아무것도 없으면 "아직 ○○이(가) 없습니다.",
+ * 거르기(칩 · 고르기)에 맞는 것이 없으면 "조건에 맞는 ○○이(가) 없습니다." 조사는 낱말 받침에 맞춘다.
+ */
+export function emptyText(noun: string, filtered: boolean): string {
+  return `${filtered ? '조건에 맞는' : '아직'} ${noun}${iGa(noun)} 없습니다.`;
 }
 
 /** 고유 id(라벨 연결용) */

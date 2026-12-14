@@ -112,7 +112,8 @@ export const inquiriesConfig: SubmissionConfig = {
       str(r.admin_memo),
     ],
   },
-  emptyText: '조건에 맞는 예약이 없습니다.',
+  // 상태 꼬리표 색(총괄 결정 D2): 새 예약 = 골드 테두리 · 예약확정 = 남색 칠 · 취소 = 점선 · 연락함 · 완료 = 기본
+  statusTone: { new: 'adm-badge--wait', booked: 'adm-badge--on', canceled: 'adm-badge--draft' },
 };
 
 export const inquiriesScreen = (body: HTMLElement, ctx: AdminContext) => mountSubmissions(body, ctx, inquiriesConfig);

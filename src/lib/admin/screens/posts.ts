@@ -16,7 +16,7 @@
  *   보관본을 [버리기]하면 지운다.
  */
 import type { AdminContext, Mount } from '../boot';
-import { clear, errorText, formatDate, formatDateTime, h, notice, toast, uid } from '../dom';
+import { clear, emptyText, errorText, formatDate, formatDateTime, h, notice, toast, uid } from '../dom';
 import { removeMedia, uploadMedia } from '../media';
 import {
   CONSENT_LABEL,
@@ -141,15 +141,20 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     const writeType = writeDraft && isTemplateCode(writeDraft.template) ? TEMPLATES[writeDraft.template].type : null;
     body.append(
       h('p', { class: 'adm-intro' }, introText()),
+      // 목록 화면 차례(총괄 결정 D4): 머리말 → 새로 만들기 단추 줄 → 거르기 줄 → 건수 → 목록
       h(
         'div',
-        { class: 'adm-toolbar' },
+        { class: 'adm-toolbar', 'data-list-new': '' },
         // 공지사항 · 센터 이야기의 새 글은 글 만들기 화면(틀 고르기부터).
         // 입시정보(원장님 화면)는 둘: [AI 로 쓰기] → 글 만들기(입시정보 틀, 입시정보 계획서 1-C) · [직접 쓰기] → 지금 글쓰기 화면(틀 없음)
         type === 'admission'
           ? h('a', { class: 'adm-btn adm-btn--primary', href: '/admin/write/?from=admission', 'data-new-post': 'ai' }, 'AI 로 쓰기')
           : h('a', { class: 'adm-btn adm-btn--primary', href: `/admin/write/?from=${type}`, 'data-new-post': '' }, `새 ${noun} 쓰기`),
         type === 'admission' ? h('a', { class: 'adm-btn', href: '#new', 'data-new-post': 'direct' }, '직접 쓰기') : null,
+      ),
+      h(
+        'div',
+        { class: 'adm-toolbar', 'data-list-filter': '' },
         categories.length
           ? select('분류', [{ value: '', label: '전체' }, ...categories.map((c) => ({ value: c, label: c }))], 'category')
           : null,
@@ -209,7 +214,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       clear(list);
       if (rows.length === 0) {
         status.textContent = '';
-        list.append(h('li', {}, notice(`조건에 맞는 ${noun} 글이 없습니다.`)));
+        list.append(h('li', {}, notice(emptyText(`${noun} 글`, Boolean(filters.category || filters.status)))));
         return;
       }
       const drafts = rows.filter((r) => statusOf(r) === 'draft').length;
@@ -600,11 +605,11 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       ),
     );
 
-    // ── 요약(선택)
+    // ── 요약(비워도 됨 — 본문 앞부분을 쓴다)
     const summaryId = uid('summary');
     const summary = h('textarea', { id: summaryId, class: 'adm-input adm-textarea adm-textarea--short', rows: 2, maxlength: 300, 'data-field': 'summary' });
     summary.value = start.summary;
-    form.append(field('요약(선택)', summaryId, summary, '목록과 검색 결과 설명에 쓰입니다. 비우면 본문 앞부분을 씁니다.'));
+    form.append(field('요약', summaryId, summary, '목록과 검색 결과 설명에 쓰입니다. 비우면 본문 앞부분을 씁니다.', false));
 
     // ── 첨부(PDF)
     const fileList = h('ul', { class: 'adm-media-list', 'aria-label': '첨부 파일' });

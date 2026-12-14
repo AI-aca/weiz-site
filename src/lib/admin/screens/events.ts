@@ -102,7 +102,7 @@ export function eventsScreenConfig(): ResourceConfig {
     ...eventsConfig,
     newLink: {
       href: '/admin/write/?from=notice',
-      label: '새 설명회·간담회',
+      label: '새 설명회·간담회 만들기',
       note: '설명회·간담회는 글 만들기에서 "설명회·간담회" 틀을 골라 일정과 안내 글을 함께 만듭니다. 정원이 차도 저절로 닫히지 않습니다. 신청 수를 보고 [마감]을 누르세요.',
     },
     enrich,

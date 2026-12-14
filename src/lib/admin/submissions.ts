@@ -6,7 +6,7 @@
  */
 import type { AdminContext } from './boot';
 import { downloadCsv, toCsv } from './csv';
-import { clear, errorText, formatPhone, h, maskPhone, notice, telHref, toast, uid } from './dom';
+import { clear, emptyText, errorText, formatPhone, h, maskPhone, notice, telHref, toast, uid } from './dom';
 import { euroRo } from '../josa';
 import { labelOf, type Option } from './labels';
 
@@ -33,7 +33,8 @@ export interface SubmissionConfig {
   details: (row: Submission, ctx: AdminContext) => [string, string | Node][];
   memoColumn?: string;
   csv: { header: string[]; row: (r: Submission, ctx: AdminContext) => unknown[]; filename: string };
-  emptyText: string;
+  /** 상태 꼬리표 모양(총괄 결정 D2). 값 → 꼬리표 덧붙임 클래스(adm-badge--wait 등). 없으면 기본 꼬리표 */
+  statusTone?: Readonly<Record<string, string>>;
 }
 
 const PAGE = 20;
@@ -47,11 +48,17 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   let rows: Submission[] = [];
   let loading = false;
 
-  const chips = h('div', { class: 'adm-chips', role: 'group', 'aria-label': '상태로 거르기' });
-  const filterBox = h('div', { class: 'adm-toolbar' });
+  // 목록 화면 차례(총괄 결정 D4): 단추 줄 → 거르기 줄(칩 · 고르기) → 건수 → 목록. 단추 줄은 CSV 내보내기(통합 관리자만)
+  const newRow = h('div', { class: 'adm-toolbar', 'data-list-new': '' });
+  const chips = h('div', { class: 'adm-chips', role: 'group', 'aria-label': '상태로 거르기', 'data-list-filter': '' });
+  const filterBox = h('div', { class: 'adm-toolbar', 'data-list-filter': '' });
   const count = h('p', { class: 'adm-count', role: 'status' });
   const list = h('ul', { class: 'adm-list' });
   const more = h('button', { type: 'button', class: 'adm-btn adm-more', hidden: true }, '더 보기');
+  if (ctx.isOwner) {
+    newRow.append(h('button', { type: 'button', class: 'adm-btn', onclick: () => void exportCsv() }, 'CSV 내보내기'));
+    body.append(newRow);
+  }
   body.append(chips, filterBox, count, list, more);
   more.addEventListener('click', () => void load(false));
 
@@ -102,9 +109,6 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
         ),
       );
     }
-    if (ctx.isOwner) {
-      filterBox.append(h('button', { type: 'button', class: 'adm-btn', onclick: () => void exportCsv() }, 'CSV 내보내기'));
-    }
   }
 
   function query() {
@@ -144,17 +148,22 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     clear(list);
     if (rows.length === 0) {
       count.textContent = '';
-      list.append(h('li', {}, notice(config.emptyText)));
+      const filtered = status !== '' || Object.values(filterValues).some(Boolean);
+      list.append(h('li', {}, notice(emptyText(config.noun, filtered))));
       return;
     }
     count.textContent = `${rows.length}건${more.hidden ? '' : ' (더 있음)'}`;
     for (const row of rows) list.append(renderCard(row));
   }
 
+  /** 상태 꼬리표 — 목록 카드와 상세 창이 같은 모양(총괄 결정 D2) */
+  function statusBadge(value: string): HTMLElement {
+    const tone = config.statusTone?.[value];
+    return h('span', { class: `adm-badge${tone ? ` ${tone}` : ''}`, 'data-status-badge': value }, labelOf(config.statuses, value));
+  }
+
   function renderCard(row: Submission): HTMLElement {
     const view = config.card(row);
-    const badges = [labelOf(config.statuses, row.status)];
-    if (!ctx.scope) badges.unshift(ctx.centerName(config.centerOf(row)));
     return h(
       'li',
       {},
@@ -166,13 +175,15 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
           'aria-haspopup': 'dialog',
           onclick: () => openDetail(row),
         },
-        h('span', { class: 'adm-card__title' }, `${row.student_name} · ${view.subtitle}`),
+        // 꼬리표 줄을 제목 위에(총괄 결정 D1 — 모든 목록 카드 같은 차례)
         h(
           'span',
           { class: 'adm-badges' },
-          badges.map((b) => h('span', { class: 'adm-badge' }, b)),
+          statusBadge(row.status),
+          ctx.scope ? null : h('span', { class: 'adm-badge' }, ctx.centerName(config.centerOf(row))),
           view.badges.map((b) => h('span', { class: 'adm-badge adm-badge--soft' }, b)),
         ),
+        h('span', { class: 'adm-card__title' }, `${row.student_name} · ${view.subtitle}`),
         h('span', { class: 'adm-card__meta' }, maskPhone(row.parent_phone)),
         view.meta.filter(Boolean).map((m) => h('span', { class: 'adm-card__meta' }, m)),
       ),
@@ -185,7 +196,9 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     const tel = telHref(row.parent_phone);
 
     const statusGroup = h('div', { class: 'adm-chips', role: 'group', 'aria-labelledby': `${titleId}-st` });
+    const statusNow = h('p', { class: 'adm-badges', 'data-detail-status': '' });
     const renderStatus = () => {
+      statusNow.replaceChildren(statusBadge(row.status));
       clear(statusGroup);
       for (const option of config.statuses) {
         statusGroup.append(
@@ -256,6 +269,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       h(
         'div',
         { class: 'adm-detail' },
+        statusNow,
         tel
           ? h('a', { class: 'adm-btn adm-btn--primary adm-btn--block adm-call', href: tel }, `전화 걸기 ${formatPhone(row.parent_phone)}`)
           : h('p', { class: 'adm-notice' }, `연락처: ${row.parent_phone || '—'}`),

@@ -36,7 +36,7 @@ export const ADM_TEXT = {
   topicHelp: `예: 2027학년도 과학고 자기주도학습전형 정리, ${ADMISSION_INFO_LIMITS.topic}자까지`,
   topicRequired: '어떤 내용인지 한 줄로 적어 주세요. 예: 2027학년도 과학고 자기주도학습전형 정리',
   categoryRequired: '어떤 입시인지 분류 버튼 하나를 눌러 주세요.',
-  memo: '하고 싶은 말(선택)',
+  memo: '하고 싶은 말',
   memoHelp: `예: 서류보다 면담 준비가 중요하다고 꼭 써 주세요. ${ADM_MEMO_MAX.toLocaleString('en-US')}자까지. 학생 이름 · 전화번호는 적지 마세요. 이 메모는 이 기기에 자동 보관하지 않습니다.`,
   more: '학교 · 일정 · 참고 글 더 넣기',
   moreNote: '선택',
@@ -53,12 +53,12 @@ export const ADM_TEXT = {
   pointAdd: '요점 더하기',
   pointOne: (n: number) => `${n}번째 요점`,
   drop: '빼기',
-  reference: '참고할 글 붙여 넣기(선택)',
+  reference: '참고할 글 붙여 넣기',
   referenceHelp: '모집 요강에서 필요한 부분을 복사해 붙여 넣으세요. 방문자에게는 보이지 않습니다. 전화번호 · 이메일 · 학생 이름 모양은 가린 뒤 AI 에게 보냅니다. 이 글은 이 기기에 자동 보관하지 않습니다.',
   referenceLeft: (n: number) => `남은 글자 ${n.toLocaleString('en-US')}자`,
   sourceName: '출처',
   sourceNameHelp: `예: 경기북과학고 2027학년도 입학전형 요강, ${ADMISSION_INFO_LIMITS.sourceName}자까지. 글 끝 "출처" 줄에 보입니다.`,
-  sourceUrl: '출처 주소(선택)',
+  sourceUrl: '출처 주소',
   sourceUrlHelp: 'https:// 로 시작하는 주소만 넣을 수 있습니다. 넣으면 출처 이름이 링크가 됩니다.',
   full: (max: number) => `${max}개까지 넣을 수 있습니다.`,
   /** 만들기 걸음(글 만들기 screens/write.ts) */
@@ -85,6 +85,8 @@ export interface AdmScheduleRow {
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+/** (선택) 표시 — 필수 두 칸 밖은 모두 비워도 된다(ADM_TEXT.intro, 총괄 결정 D3) */
+const OPT = () => h('span', { class: 'adm-req' }, ' (선택)');
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const SCHEDULE_KEYS = ['label', 'start_date', 'end_date', 'time', 'note'] as const;
 type ScheduleKey = (typeof SCHEDULE_KEYS)[number];
@@ -268,7 +270,8 @@ export function admissionFields(o: {
     return h(
       'div',
       { class: 'adm-field' },
-      h('label', { for: id }, label, required ? h('span', { class: 'adm-req' }, ' (필수)') : null),
+      // 필수는 분류 · 어떤 내용 두 칸뿐(ADM_TEXT.intro) — 나머지는 (선택). 표시 모양은 총괄 결정 D3
+      h('label', { for: id }, label, h('span', { class: 'adm-req' }, required ? ' (필수)' : ' (선택)')),
       input,
       help ? h('p', { class: 'adm-help', id: helpId }, help) : null,
     );
@@ -281,7 +284,7 @@ export function admissionFields(o: {
   memo.value = o.memo;
   // 메모는 화면 상태에만(기기 보관본에 넣지 않음 — 콜백만)
   memo.addEventListener('input', () => o.onMemo(memo.value));
-  const memoBox = h('div', { class: 'adm-field' }, h('label', { for: memoId }, ADM_TEXT.memo), memo, h('p', { class: 'adm-help', id: `${memoId}-help` }, ADM_TEXT.memoHelp));
+  const memoBox = h('div', { class: 'adm-field' }, h('label', { for: memoId }, ADM_TEXT.memo, OPT()), memo, h('p', { class: 'adm-help', id: `${memoId}-help` }, ADM_TEXT.memoHelp));
 
   // ── 펼침 칸 안: 글자 목록(학교 · 요점)
   const listBox = (key: 'schools' | 'points', legend: string, help: string, addLabel: string, one: (n: number) => string, max: number, each: number) => {
@@ -345,7 +348,7 @@ export function admissionFields(o: {
     return h(
       'fieldset',
       { class: 'adm-field adm-fieldset adm-fact-list', 'data-adm-group': key, 'aria-describedby': `${legendId}-help` },
-      h('legend', { id: legendId }, legend),
+      h('legend', { id: legendId }, legend, OPT()),
       h('p', { class: 'adm-help', id: `${legendId}-help` }, help),
       ol,
       add,
@@ -423,7 +426,7 @@ export function admissionFields(o: {
     return h(
       'fieldset',
       { class: 'adm-field adm-fieldset adm-fact-list', 'data-adm-group': 'schedules', 'aria-describedby': `${legendId}-help` },
-      h('legend', { id: legendId }, ADM_TEXT.schedules),
+      h('legend', { id: legendId }, ADM_TEXT.schedules, OPT()),
       h('p', { class: 'adm-help', id: `${legendId}-help` }, ADM_TEXT.schedulesHelp),
       ol,
       add,
@@ -446,7 +449,7 @@ export function admissionFields(o: {
     showLeft();
     o.onReference(ref.value);
   });
-  const refBox = h('div', { class: 'adm-field' }, h('label', { for: refId }, ADM_TEXT.reference), ref, h('p', { class: 'adm-help', id: `${refId}-help` }, ADM_TEXT.referenceHelp), left);
+  const refBox = h('div', { class: 'adm-field' }, h('label', { for: refId }, ADM_TEXT.reference, OPT()), ref, h('p', { class: 'adm-help', id: `${refId}-help` }, ADM_TEXT.referenceHelp), left);
 
   const sourceName = lineInput('source_name', ADM_TEXT.sourceName, raw.source_name, ADM_TEXT.sourceNameHelp, L.sourceName, (v) => (raw.source_name = v));
   const sourceUrl = lineInput('source_url', ADM_TEXT.sourceUrl, raw.source_url, ADM_TEXT.sourceUrlHelp, L.sourceUrl, (v) => (raw.source_url = v), { type: 'url', inputmode: 'url', placeholder: 'https://' });

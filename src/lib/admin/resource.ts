@@ -10,7 +10,7 @@
  *   - DB 가 거절하면 트리거의 한국어 문구를 그대로 보여 준다(dom.ts errorText).
  */
 import type { AdminContext } from './boot';
-import { clear, errorText, fromKstInput, h, notice, toKstInput, toast, uid } from './dom';
+import { clear, emptyText, errorText, fromKstInput, h, notice, toKstInput, toast, uid } from './dom';
 import type { Option } from './labels';
 import { centerPhones, confirmGate, hitLine, publishCheck, verdictText, type CheckField } from './publish-check';
 import { updateRowIfSame } from './save';
@@ -70,7 +70,6 @@ export interface ResourceConfig {
   order: { column: string; ascending: boolean }[];
   fields: Field[];
   card: (row: Row, ctx: AdminContext) => CardView;
-  emptyText: string;
   filters?: Filter[];
   pageSize?: number;
   /** 목록 위 안내 문단 */
@@ -110,34 +109,38 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
   const more = h('button', { type: 'button', class: 'adm-btn adm-more', hidden: true }, '더 보기');
   const status = h('p', { class: 'adm-count', role: 'status' });
 
-  const toolbar = h(
+  // 목록 화면 차례(총괄 결정 D4): 머리말 → 새로 만들기 단추 줄 → 거르기 줄 → 건수 → 목록
+  const newRow = h(
     'div',
-    { class: 'adm-toolbar' },
+    { class: 'adm-toolbar', 'data-list-new': '' },
     config.newLink
       ? h('a', { class: 'adm-btn adm-btn--primary', href: config.newLink.href, 'data-new-link': '' }, config.newLink.label)
       : h('button', { type: 'button', class: 'adm-btn adm-btn--primary', onclick: () => openEditor(null) }, `새 ${config.noun}`),
-    (config.filters ?? []).map((f) => {
-      const id = uid('filter');
-      const select = h(
-        'select',
-        {
-          id,
-          class: 'adm-input',
-          onchange: (e: Event) => {
-            filterValues[f.column] = (e.target as HTMLSelectElement).value;
-            void load(true);
-          },
-        },
-        h('option', { value: '' }, '전체'),
-        f.options.map((o) => h('option', { value: o.value }, o.label)),
-      );
-      return h('div', { class: 'adm-filter' }, h('label', { for: id }, f.label), select);
-    }),
   );
+  const filterEls = (config.filters ?? []).map((f) => {
+    const id = uid('filter');
+    const select = h(
+      'select',
+      {
+        id,
+        class: 'adm-input',
+        onchange: (e: Event) => {
+          filterValues[f.column] = (e.target as HTMLSelectElement).value;
+          void load(true);
+        },
+      },
+      h('option', { value: '' }, '전체'),
+      f.options.map((o) => h('option', { value: o.value }, o.label)),
+    );
+    return h('div', { class: 'adm-filter' }, h('label', { for: id }, f.label), select);
+  });
+  const filterRow = filterEls.length ? h('div', { class: 'adm-toolbar', 'data-list-filter': '' }, filterEls) : null;
 
   if (config.intro) body.append(h('p', { class: 'adm-intro' }, config.intro));
   if (config.newLink?.note) body.append(h('p', { class: 'adm-intro', 'data-new-note': '' }, config.newLink.note));
-  body.append(toolbar, status, list, more);
+  body.append(newRow);
+  if (filterRow) body.append(filterRow);
+  body.append(status, list, more);
   more.addEventListener('click', () => void load(false));
 
   function scopedQuery() {
@@ -178,7 +181,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     clear(list);
     if (rows.length === 0) {
       status.textContent = '';
-      list.append(h('li', {}, notice(config.emptyText)));
+      list.append(h('li', {}, notice(emptyText(config.noun, Object.values(filterValues).some(Boolean)))));
       return;
     }
     status.textContent = `${rows.length}건${more.hidden ? '' : ' (더 있음)'}`;
@@ -212,7 +215,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     return h(
       'li',
       { class: `adm-card${state.muted ? ' adm-card--muted' : ''}${state.status === 'pending' ? ' adm-card--wait' : ''}`, 'data-row-id': row.id, 'data-status': state.status ?? '' },
-      h('p', { class: 'adm-card__title' }, view.title || '(제목 없음)'),
+      // 꼬리표 줄을 제목 위에(총괄 결정 D1)
       h(
         'p',
         { class: 'adm-badges' },
@@ -220,6 +223,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
         reason ? returnedBadge(row) : null,
         badges.map((b) => h('span', { class: 'adm-badge' }, b)),
       ),
+      h('p', { class: 'adm-card__title' }, view.title || '(제목 없음)'),
       (view.meta ?? []).filter(Boolean).map((m) => h('p', { class: 'adm-card__meta' }, m)),
       state.times.length ? h('p', { class: 'adm-card__meta', 'data-row-times': '' }, state.times.join(' · ')) : null,
       reason ? h('p', { class: 'adm-return', 'data-return-reason': '' }, `돌려보낸 사유: ${reason}`) : null,
@@ -345,7 +349,8 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
       const value = row ? row[field.name] : undefined;
       const help = field.help ? h('p', { class: 'adm-help', id: `${id}-help` }, field.help) : null;
       const describedBy = field.help ? `${id}-help` : null;
-      const label = h('label', { for: id }, field.label, field.required ? h('span', { class: 'adm-req' }, ' (필수)') : null);
+      // 필수가 아닌 칸은 비우면 null 로 저장된다(아래 controls) — (선택). 체크 칸은 이 이름표를 쓰지 않는다(총괄 결정 D3)
+      const label = h('label', { for: id }, field.label, h('span', { class: 'adm-req' }, field.required ? ' (필수)' : ' (선택)'));
 
       switch (field.type) {
         case 'text': {

@@ -11,7 +11,7 @@
  */
 import type { AdminContext } from '../boot';
 import { euroRo } from '../../josa';
-import { clear, h, notice, toast, uid } from '../dom';
+import { clear, emptyText, h, notice, toast, uid } from '../dom';
 import { centerPhones, confirmGate, hitLine, publishCheck, verdictText, type CheckField } from '../publish-check';
 import {
   checkEntryInput,
@@ -59,8 +59,9 @@ export const RESULTS_SCREEN_TEXT = {
   unconfigured: '서버 설정이 없어 합격 실적을 읽을 수 없습니다.',
   loadError: '목록을 불러오지 못했습니다',
   loadErrorText: '잠시 후 다시 시도하세요.',
-  empty: '넣은 합격 실적이 없습니다.',
-  emptyFiltered: '고른 조건에 맞는 줄이 없습니다.',
+  // 빈 목록 두 가지(총괄 결정 D8 — dom.ts emptyText)
+  empty: emptyText('합격 실적', false),
+  emptyFiltered: emptyText('합격 실적', true),
   privateFail: '실명을 읽지 못했습니다. 가린 이름만 보입니다.',
   otherCenter: '다른 센터가 넣은 줄이라 가린 이름만 보입니다.',
   managerPublish: '실적 공개는 원장님만 할 수 있습니다. 숨긴 상태로 저장하세요.',
@@ -154,15 +155,16 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     return h(
       'div',
       { class: 'adm-res-tools' },
+      // 목록 화면 차례(총괄 결정 D4): 새로 만들기 단추 줄 → 거르기 줄 → 건수 → 목록
       h(
         'div',
-        { class: 'adm-res-tools__btns' },
+        { class: 'adm-res-tools__btns', 'data-list-new': '' },
         h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-results-new': '', onclick: () => openEditor(null) }, '한 줄 넣기'),
         h('button', { type: 'button', class: 'adm-btn', 'data-results-paste': '', onclick: () => openPaste() }, '여러 줄 붙여넣기'),
       ),
       h(
         'div',
-        { class: 'adm-toolbar adm-res-filters' },
+        { class: 'adm-toolbar adm-res-filters', 'data-list-filter': '' },
         sel('보이는 센터', 'center', [['', '전체'], ...ctx.centers.map((c): [string, string] => [c.id, c.name])], 'data-filter-center'),
         sel('구분', 'category', [['', '전체'], ...RESULT_CATEGORIES.map((c): [string, string] => [c, CATEGORY_INFO[c].label])], 'data-filter-category'),
         sel('공개 여부', 'visible', [['', '전체'], ['shown', '공개'], ['hidden', '숨김']], 'data-filter-visible'),
@@ -216,7 +218,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     return h(
       'li',
       { class: `adm-card${e.is_visible ? '' : ' adm-card--muted'}`, 'data-entry-id': e.id, 'data-visible': String(e.is_visible) },
-      h('p', { class: 'adm-card__title', 'data-entry-name': '' }, real ?? e.masked_name),
+      // 꼬리표 줄을 제목 위에(총괄 결정 D1)
       h(
         'p',
         { class: 'adm-badges' },
@@ -225,6 +227,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
         h('span', { class: 'adm-badge' }, yearShort(e)),
         entryMarks(e).map((m) => h('span', { class: 'adm-badge' }, m.long)),
       ),
+      h('p', { class: 'adm-card__title', 'data-entry-name': '' }, real ?? e.masked_name),
       h('p', { class: 'adm-card__meta adm-res-inst' }, e.detail ? `${e.institution} · ${e.detail}` : e.institution),
       origin ? h('p', { class: 'adm-card__meta' }, `출신 ${origin}`) : null,
       real || !manage ? h('p', { class: 'adm-card__meta', 'data-entry-masked': '' }, real ? `방문자 화면: ${e.masked_name}` : T.otherCenter) : null,
@@ -275,8 +278,14 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
 
   // ── 한 줄 넣기 · 고치기 ─────────────────────────────
 
-  function field(label: string, control: HTMLElement, ...extra: (HTMLElement | null)[]): HTMLElement {
-    return h('div', { class: 'adm-field' }, h('label', { for: control.id }, label), control, ...extra);
+  /** mark: 필수 · 선택 표시(총괄 결정 D3 — 이름표 뒤 작은 회색 adm-req). 검사(checkEntryInput · check)로 정해지지 않는 칸은 표시 없음 */
+  function field(label: string, control: HTMLElement, ...extra: (HTMLElement | null)[]): HTMLElement;
+  function field(label: string, mark: 'req' | 'opt', control: HTMLElement, ...extra: (HTMLElement | null)[]): HTMLElement;
+  function field(label: string, a: HTMLElement | 'req' | 'opt', ...rest: (HTMLElement | null)[]): HTMLElement {
+    const mark = typeof a === 'string' ? a : null;
+    const control = typeof a === 'string' ? (rest.shift() as HTMLElement) : a;
+    const req = mark ? h('span', { class: 'adm-req' }, mark === 'req' ? ' (필수)' : ' (선택)') : null;
+    return h('div', { class: 'adm-field' }, h('label', { for: control.id }, label, req), control, ...rest);
   }
 
   function openEditor(row: AdminEntry | null): void {
@@ -297,7 +306,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     if (isOwner) {
       centerSel = h('select', { id: uid('center'), class: 'adm-input', 'data-field': 'center_id' }, h('option', { value: '' }, '센터를 고르세요'), ctx.centers.map((c) => h('option', { value: c.id }, c.name)));
       centerSel.value = row?.center_id ?? ctx.scope ?? '';
-      form.append(field('넣은 센터', centerSel));
+      form.append(field('넣은 센터', 'req', centerSel));
       const fs = h('fieldset', { class: 'adm-fieldset', 'data-field': 'center_ids' }, h('legend', {}, '보일 센터'));
       for (const c of ctx.centers) {
         const box = h('input', { type: 'checkbox', class: 'adm-check__box', value: c.id, checked: row ? row.center_ids.includes(c.id) : false });
@@ -368,16 +377,16 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     memo.value = p?.memo ?? '';
 
     form.append(
-      field('구분 (필수)', cat),
-      field('합격 학교 · 기관 · 대회 (필수)', inst, datalist),
-      field('세부', detail, h('p', { class: 'adm-help' }, '영재교육원 과정이나 상 이름 등. 없으면 비웁니다.')),
+      field('구분', 'req', cat),
+      field('합격 학교 · 기관 · 대회', 'req', inst, datalist),
+      field('세부', 'opt', detail, h('p', { class: 'adm-help' }, '영재교육원 과정이나 상 이름 등. 없으면 비웁니다.')),
       h('fieldset', { class: 'adm-fieldset' }, h('legend', {}, '합격 학년도'), field('학년도', year), field('표기', mode)),
-      field('이름(실명) (필수)', name, preview, nameHelp),
-      h('div', { class: 'adm-res-pair' }, field('출신 학교', origin), field('학년', grade)),
+      field('이름(실명)', 'req', name, preview, nameHelp),
+      h('div', { class: 'adm-res-pair' }, field('출신 학교', 'opt', origin), field('학년', 'opt', grade)),
       h('p', { class: 'adm-help' }, '학교 줄임 이름을 적습니다. 방문자 화면에는 학교 뒤에 학년 숫자를 붙여 보입니다.'),
       h('div', { class: 'adm-field' }, h('label', { class: 'adm-check', for: prio.id }, prio, '우선선발'), h('label', { class: 'adm-check', for: early.id }, early, '조기합격')),
     );
-    if (!row || p) form.append(field('비고', memo, h('p', { class: 'adm-help' }, T.memoHelp)));
+    if (!row || p) form.append(field('비고', 'opt', memo, h('p', { class: 'adm-help' }, T.memoHelp)));
     syncYear();
     if (locked) for (const el of form.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, select, textarea')) el.disabled = true;
 
@@ -532,12 +541,12 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     if (isOwner) {
       centerSel = h('select', { id: uid('pc'), class: 'adm-input', 'data-field': 'center_id' }, h('option', { value: '' }, '센터를 고르세요'), ctx.centers.map((c) => h('option', { value: c.id }, c.name)));
       centerSel.value = ctx.scope ?? '';
-      form.append(field('넣은 센터', centerSel, h('p', { class: 'adm-help' }, '붙여 넣은 줄은 모두 이 센터 줄로 숨긴 채 저장됩니다. 보일 센터 추가 · 공개는 저장한 뒤 목록에서 합니다.')));
+      form.append(field('넣은 센터', 'req', centerSel, h('p', { class: 'adm-help' }, '붙여 넣은 줄은 모두 이 센터 줄로 숨긴 채 저장됩니다. 보일 센터 추가 · 공개는 저장한 뒤 목록에서 합니다.')));
     } else {
       form.append(h('p', { class: 'adm-card__meta' }, `넣은 센터 ${ctx.centerName(myCenter)}`));
     }
     const area = h('textarea', { id: uid('paste'), class: 'adm-input adm-textarea', rows: 8, autocomplete: 'off', spellcheck: 'false', 'data-paste-input': '' });
-    form.append(field('붙여 넣을 줄', area, h('p', { class: 'adm-help', 'data-paste-help': '' }, T.pasteHelp)));
+    form.append(field('붙여 넣을 줄', 'req', area, h('p', { class: 'adm-help', 'data-paste-help': '' }, T.pasteHelp)));
     const previewBtn = h('button', { type: 'button', class: 'adm-btn', 'data-action': 'preview' }, '미리 보기');
     const summary = h('p', { class: 'adm-count', role: 'status', 'data-paste-summary': '' });
     // 넓은 표는 가로 스크롤 상자 안에(키보드로도 옮길 수 있게 초점을 받는다)
