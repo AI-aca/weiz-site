@@ -62,6 +62,12 @@ const INQUIRIES = [
   },
 ];
 
+/** 관심 분야(원장님 결정 2026-12-14): 꼬리표 · 기타 글 · 과목 없는 상담 · 예전 "궁금한 점" 글(HTML 꼴 포함) */
+const INTEREST_ROWS = [
+  { ...INQUIRIES[0], id: 'inq-i1', student_name: '관심학생', parent_phone: '01011112222', message: '관심 분야: 수학 교과, 과학 사고력 / 기타: <b>코딩</b> 대회', created_at: '2026-12-14T03:00:00Z' },
+  { ...INQUIRIES[1], id: 'inq-i2', student_name: '상담학생', parent_phone: '01033334444', subject: null, message: '관심 분야: 고입 준비', status: 'new', created_at: '2026-12-14T02:00:00Z' },
+  { ...INQUIRIES[0], id: 'inq-i3', student_name: '예전학생', parent_phone: '01055556666', message: '<img src=x onerror=alert(2)> 진도가 궁금합니다', created_at: '2026-12-13T02:00:00Z' },
+];
 
 /** 확인 흐름 시험용 공지 한 줄(센터 송도). 상태별 칸은 extra 로 덮는다. */
 function reviewRow(id, status, extra = {}) {
@@ -219,6 +225,54 @@ async function main() {
         const memo = log.filter((l) => l.method === 'PATCH' && l.table === 'inquiries').pop();
         assert.deepEqual(memo.body, { admin_memo: '전화함, 다음 주 재연락' });
         assert.equal(await page.locator('button', { hasText: 'CSV 내보내기' }).count(), 0, '센터 관리자에게 CSV 버튼이 보입니다');
+      });
+    }
+
+    for (const width of [360, 1280]) {
+      await scenario(`예약함 ${width}px: 관심 분야 꼬리표 · 기타 글 · 과목 없는 상담 · 예전 글 그대로(이스케이프)`, async () => {
+        const page = await newPage(width);
+        await mock(page, ref, { admin: MANAGER, tables: { inquiries: structuredClone(INTEREST_ROWS) } });
+        await page.goto(`${BASE}/admin/inquiries/`);
+        await page.getByText('010-****-2222').waitFor();
+        const card = (name) => page.locator('.adm-card--button', { hasText: name });
+        const badges = await card('관심학생').locator('.adm-badge').allTextContents();
+        assert.ok(['수학 교과', '과학 사고력', '기타'].every((t) => badges.includes(t)), badges.join());
+        assert.equal(await page.locator('.adm-list img, .adm-list b').count(), 0, '입력값이 HTML 로 해석되었습니다(XSS)');
+        await page.screenshot({ path: path.join(OUT, `inquiries-interest-list-${width}.png`), fullPage: true });
+
+        const detail = async (name) => {
+          await card(name).click();
+          const dl = page.locator('dialog .adm-dl');
+          await dl.waitFor();
+          const rows = await dl.evaluate((el) => {
+            const out = {};
+            for (const dt of el.querySelectorAll('dt')) out[dt.textContent] = dt.nextElementSibling?.textContent ?? '';
+            return out;
+          });
+          return rows;
+        };
+        let rows = await detail('관심학생');
+        assert.equal(rows['관심 분야'], '수학 교과과학 사고력기타: <b>코딩</b> 대회');
+        assert.deepEqual(await page.locator('dialog .adm-dl .adm-badge').allTextContents(), ['수학 교과', '과학 사고력']);
+        assert.equal(await page.locator('dialog b, dialog img').count(), 0);
+        assert.equal(rows['과목'], '수학');
+        assert.ok(!('문의 내용' in rows));
+        await page.screenshot({ path: path.join(OUT, `inquiries-interest-detail-${width}.png`) });
+        await page.keyboard.press('Escape');
+
+        rows = await detail('상담학생');
+        assert.ok(!('과목' in rows), '과목 없는 상담은 과목 줄을 뺀다');
+        assert.equal(rows['관심 분야'], '고입 준비');
+        assert.ok(!Object.values(rows).some((v) => /undefined|null/.test(v)), JSON.stringify(rows));
+        await page.screenshot({ path: path.join(OUT, `inquiries-consult-nosubject-${width}.png`) });
+        await page.keyboard.press('Escape');
+
+        rows = await detail('예전학생');
+        assert.equal(rows['문의 내용'], '<img src=x onerror=alert(2)> 진도가 궁금합니다', '예전 글은 글 그대로');
+        assert.ok(!('관심 분야' in rows));
+        assert.equal(await page.locator('dialog img').count(), 0);
+        await page.screenshot({ path: path.join(OUT, `inquiries-legacy-${width}.png`) });
+        await checkScreen(page, `예약 상세(예전 글) ${width}`, width);
       });
     }
 

@@ -28,7 +28,8 @@ export interface SubmissionConfig {
   filters: (ctx: AdminContext) => Promise<SubmissionFilter[]>;
   centerOf: (row: Submission) => string | null;
   card: (row: Submission) => { subtitle: string; meta: string[]; badges: string[] };
-  details: (row: Submission, ctx: AdminContext) => [string, string][];
+  /** 값이 Node 면 그대로 넣는다(꼬리표 등). 글은 h() 가 글자로 넣으므로 이스케이프된다 */
+  details: (row: Submission, ctx: AdminContext) => [string, string | Node][];
   memoColumn?: string;
   csv: { header: string[]; row: (r: Submission, ctx: AdminContext) => unknown[]; filename: string };
   emptyText: string;
