@@ -22,7 +22,7 @@ const CHIP_PAGES = ['/notices/', '/songdo/notices/', '/songdo/stories/', '/admis
 
 const { base, stop } = await startPreview(PORT);
 const browser = await launch();
-const v = { pages: {}, chipSelect: {}, single: {}, empty: {}, boards: {} };
+const v = { pages: {}, chipSelect: {}, single: {}, empty: {}, emptyLook: {}, boards: {} };
 /** 합격 실적 숫자판 세 곳(통합 메인 · 센터 메인 · /results/ 큰 합계): 칸마다 숫자 · 이름 차례(위 → 아래) */
 const BOARD_PAGES = { '/': '#results dl', '/songdo/': '#results dl', '/results/': '[data-res-totals]' };
 const boardOrder = (sel) => {
@@ -93,12 +93,20 @@ try {
     }, sel);
     await context.close();
   }
-  // 글 0건 목록 글자
-  for (const p of ['/notices/', '/songdo/stories/', '/admission/']) {
-    const { page, context } = await openPage(browser, base + p, { width: 360, data: withPosts(() => false) });
-    await settle(page);
-    v.empty[p] = await page.evaluate(() => [...document.querySelectorAll('main [data-status], main .crow-empty')].find((e) => e.getClientRects().length && e.textContent.trim())?.textContent.replace(/\s+/g, ' ').trim() ?? null);
-    await context.close();
+  // 글 0건: 목록 글자("준비 중입니다") · 빈 상자 모양(목록 · 센터 구역 · 설명회 — 어디서나 같은 꼴, 가운데)
+  const EMPTY_BOX = 'main [data-status], main .crow-empty, main .board__empty, main .res-empty, main .events__empty';
+  for (const [p, list] of [['/notices/', true], ['/songdo/stories/', true], ['/admission/', true], ['/songdo/', false], ['/events/', false]]) {
+    for (const width of WIDTHS) {
+      const { page, context } = await openPage(browser, base + p, { width, data: { ...withPosts(() => false), events: [] } });
+      await settle(page);
+      const boxes = await page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length && e.textContent.trim()).map((e) => {
+        const cs = getComputedStyle(e);
+        return { name: `${e.tagName.toLowerCase()}.${String(e.className).split(' ')[0]}`, text: e.textContent.replace(/\s+/g, ' ').trim(), align: cs.textAlign, fs: cs.fontSize, color: cs.color, pad: `${cs.paddingTop} ${cs.paddingLeft}` };
+      }), EMPTY_BOX);
+      if (list && width === 360) v.empty[p] = boxes[0]?.text ?? null;
+      for (const b of boxes) v.emptyLook[`${p} ${b.name}@${width}`] = b;
+      await context.close();
+    }
   }
 } finally {
   await browser.close();
@@ -116,6 +124,6 @@ if (all.length) {
   for (const f of all) console.error(`- ${f}`);
   code = 1;
 } else {
-  console.log(`ui-same: ${checks}/${checks} 통과 (화면 ${PAGES.length}개 × 폭 ${WIDTHS.join('·')}, 숫자판 3곳, 칩 ${CHIP_PAGES.length} · 카드 1장 3 · 빈 상태 3)`);
+  console.log(`ui-same: ${checks}/${checks} 통과 (화면 ${PAGES.length}개 × 폭 ${WIDTHS.join('·')}, 숫자판 3곳, 칩 ${CHIP_PAGES.length} · 카드 1장 3 · 빈 상태 3 · 빈 상자 ${Object.keys(v.emptyLook).length})`);
 }
 process.exit(code);

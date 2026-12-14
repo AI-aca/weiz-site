@@ -15,7 +15,7 @@
  *           제목은 자르지 않음, PostCard)
  *   boards  합격 실적 숫자판 세 곳(통합 메인 · 센터 메인 · /results/ 큰 합계)이 같은 차례 — 숫자 위 · 이름 아래(채점 #138 남은 것 3)
  *   single  360 에서 카드 줄에 1장이면 폭을 채움
- *   empty   글 목록 0건 글자
+ *   empty   글 목록 0건 글자, 빈 상자(목록 · 센터 구역 · 실적 · 설명회) 모양 같음 · 가운데(채점 #138 뒤 총괄 6)
  * 의도된 차이는 INTENDED 에 이유와 함께 적는다(여기 없는 차이는 실패).
  */
 
@@ -210,6 +210,15 @@ export function checkSame(v) {
   for (const [where, s] of Object.entries(v.single ?? {})) {
     checks += 1;
     if (Math.abs(s.card - s.list) > 2) fails.push(`카드 1장: ${where} 360 카드 폭 ${s.card} ≠ 줄 폭 ${s.list}(1장이면 폭을 채움 — posts/card-row.css)`);
+  }
+  const looks = Object.entries(v.emptyLook ?? {});
+  if (looks.length) {
+    checks += 1;
+    const width = (w) => w.split('@')[1];
+    for (const w of [...new Set(looks.map(([k]) => width(k)))]) {
+      oneLook(looks.filter(([k]) => width(k) === w).map(([where, value]) => ({ where, value })), ['align', 'fs', 'color', 'pad'], `빈 상자 ${w}`, fails);
+    }
+    for (const [where, b] of looks) if (b.align !== 'center') fails.push(`빈 상자 정렬: ${where} ${b.align}(가운데여야 함)`);
   }
   for (const [where, text] of Object.entries(v.empty ?? {})) {
     checks += 1;
