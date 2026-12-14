@@ -669,6 +669,23 @@ export const ADMISSION_POSTS = [
   ),
 ];
 
+/**
+ * W-HUB 내신 우수자 명단(whub-ingest 유형 C) 화면 확인용 [가짜] 글 — 1줄(291) · 34줄(292, W-HUB 가운데값) · 240줄(293, W-HUB 최대), 김포한강.
+ * 본문은 whub-ingest 가 실제로 만드는 글 그대로(render.ts — 접는 명단). 이름 · 학교는 지어낸 값(whub-ingest/test-fixtures.mjs).
+ * 기본 가짜 빌드에는 넣지 않는다(센터별 글 수 · "준비 중입니다" 시험을 바꾸지 않게). FAKE_ROSTER=1 node scripts/build-fake.mjs 일 때만 든다.
+ */
+async function rosterPosts() {
+  const { parseRequest } = await import('../supabase/functions/whub-ingest/request.ts');
+  const { renderPost } = await import('../supabase/functions/whub-ingest/render.ts');
+  const { honorsListBody, ROSTER_CASES } = await import('../supabase/functions/whub-ingest/test-fixtures.mjs');
+  return Object.values(ROSTER_CASES).map((counts, i) => {
+    const req = parseRequest(honorsListBody({}, counts)).value;
+    const r = renderPost(req);
+    return post({ id: 291 + i, type: 'story', center_id: 'gimpo', category: '내신 우수자', title: `[가짜] ${r.title}`, summary: r.summary, body: r.body, consent_confirmed: true, published_at: at(3, i + 1) });
+  });
+}
+export const ROSTER_POSTS = process.env.FAKE_ROSTER === '1' ? await rosterPosts() : [];
+
 export const FAKE_POSTS = [
   post({
     id: 101,
@@ -742,6 +759,7 @@ export const FAKE_POSTS = [
   ...EVENT_POSTS,
   ...FACTS_POSTS,
   ...ADMISSION_POSTS,
+  ...ROSTER_POSTS,
 ];
 
 /** 빌드 뒤에 발행된 글(정적 페이지 없음) — 브라우저 가로채기 시험에서만 더한다. */

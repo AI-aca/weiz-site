@@ -12,6 +12,10 @@
  *   | 머리 | 머리 |      표: 첫 줄은 머리 줄, 둘째 줄은 나눔 줄(| --- | --- |), 그 아래 줄마다 자료 줄.
  *   | --- | --- |      칸 병합 없음. 칸 안에서는 굵게·링크만. 칸 글자의 | 는 \| 로 적는다.
  *   | 값 | 값 |        자료 줄의 칸 수는 머리 줄에 맞춘다(모자라면 빈 칸, 넘치면 버림). 나눔 줄이 없으면 표가 아니라 글자다.
+ *   ::: 명단: 제목     접는 명단: 여는 줄 + 바로 아래 표(2~4칸) + 닫는 줄(:::). 제목을 누르면 표가 펼쳐진다(<details>).
+ *   | 이름 | … |        "::: 명단 펼침: 제목" 이면 처음부터 펼쳐 둔다. 표는 휴대폰에서도 카드가 아니라 촘촘한 표로 보인다
+ *   :::                (긴 명단 — W-HUB 내신 우수자 명단, supabase/functions/whub-ingest/render.ts). 모양이 맞지 않으면 여는 줄 · 닫는 줄은 글자, 표는 보통 표.
+ *                      명단의 제목 · 머리 · 칸은 글자 한 덩이로만 그린다(**굵게** · *기울임* · [링크](주소) · 맨 주소 모두 글자 그대로).
  *
  * 평범한 글자만 넣어도 문단·줄바꿈 그대로 읽힌다. 본문에 넣지 않은 본문 이미지는 본문 아래에 순서대로 붙는다.
  * 같은 해석 결과(parseBody)를 빌드(bodyToHtml, 문자열 이스케이프)와 브라우저(renderBody, textContent)가 그린다.
@@ -33,7 +37,14 @@ export type Block =
   | { t: 'list'; ordered: boolean; items: Inline[][] }
   | { t: 'img'; src: string; alt: string; width?: number; height?: number }
   /** 머리 줄 1줄 + 자료 줄. 모든 줄의 칸 수는 head.length 와 같다. */
-  | { t: 'table'; head: Inline[][]; rows: Inline[][][] };
+  | { t: 'table'; head: Inline[][]; rows: Inline[][][] }
+  /** 접는 명단(제목 + 표 하나). open: 처음부터 펼침 */
+  | { t: 'roster'; title: Inline[]; open: boolean; table: { t: 'table'; head: Inline[][]; rows: Inline[][][] } };
+
+/** 접는 명단 여는 줄 · 닫는 줄 · 표 칸 수 */
+const ROSTER_OPEN = /^:::\s*명단(\s+펼침)?\s*:\s*(\S.*)$/;
+const ROSTER_CLOSE = /^:::$/;
+const ROSTER_COLUMNS = { min: 2, max: 4 } as const;
 
 const URL_IN_TEXT = /https?:\/\/[^\s<>"']+/;
 /** 문장 끝 구두점은 주소에서 뺀다. */
@@ -75,6 +86,9 @@ export function parseInline(src: string): Inline[] {
   pushText(src.slice(at));
   return out;
 }
+
+/** 글자 한 덩이(꾸밈 · 링크 해석 없음). 빈 글자는 빈 칸 */
+const plainInline = (s: string): Inline[] => (s ? [{ t: 'text', v: s }] : []);
 
 /** 굵게·링크를 뺀 글자만(표 머리 글자를 카드의 "머리 글자:" 로 쓸 때) */
 export function inlineText(nodes: readonly Inline[]): string {
@@ -178,6 +192,20 @@ export function parseBody(src: string | null | undefined, images: readonly PostI
     if (line === '') {
       flush();
       continue;
+    }
+    // 접는 명단: 여는 줄 바로 아래가 표(2~4칸)이고, 표 바로 아래가 닫는 줄일 때만(아니면 여는 줄은 글자).
+    const roster = ROSTER_OPEN.exec(line);
+    const rosterEnd = roster ? spans.get(i + 1) : undefined;
+    if (roster && rosterEnd !== undefined && ROSTER_CLOSE.test((lines[rosterEnd + 1] ?? '').trim())) {
+      const headCells = splitTableRow(lines[i + 1]);
+      if (headCells.length >= ROSTER_COLUMNS.min && headCells.length <= ROSTER_COLUMNS.max) {
+        flush();
+        // 명단 칸은 글자 한 덩이로만 그린다(굵게 · 링크 · 맨 주소 자동 링크 없음) — 바깥에서 받은 칸 글자가 링크 · 꾸밈이 되지 않게
+        const rows = lines.slice(i + 3, rosterEnd + 1).map((l) => fit(splitTableRow(l), headCells.length, '').map(plainInline));
+        blocks.push({ t: 'roster', title: plainInline(roster[2].trim()), open: Boolean(roster[1]), table: { t: 'table', head: headCells.map(plainInline), rows } });
+        i = rosterEnd + 1;
+        continue;
+      }
     }
     // 표: 머리 줄 + 나눔 줄이 있어야 표다(없으면 아래로 내려가 글자로 보인다).
     const tableEnd = spans.get(i);
@@ -296,6 +324,18 @@ export function tableHtml(b: Extract<Block, { t: 'table' }>): string {
   return `<table class="post-table" role="table"><thead role="rowgroup"><tr role="row">${head}</tr></thead><tbody role="rowgroup">${rows}</tbody></table>`;
 }
 
+/**
+ * 접는 명단: <details> 제목 줄 + 촘촘한 표(휴대폰에서도 표 — 카드로 바꾸지 않는다, PostArticle.astro .post-roster).
+ * 표 밖 상자는 넘침 대비(칸 글자는 줄바꿈되어 보통은 가로로 넘치지 않는다). 첫 칸은 줄 머리(th scope=row).
+ */
+export function rosterHtml(b: Extract<Block, { t: 'roster' }>): string {
+  const head = b.table.head.map((c) => `<th scope="col">${inlineHtml(c)}</th>`).join('');
+  const rows = b.table.rows
+    .map((r) => `<tr>${r.map((c, i) => (i === 0 ? `<th scope="row">${inlineHtml(c)}</th>` : `<td>${inlineHtml(c)}</td>`)).join('')}</tr>`)
+    .join('');
+  return `<details class="post-roster"${b.open ? ' open=""' : ''}><summary class="post-roster__head">${inlineHtml(b.title)}</summary><div class="post-roster__box"><table class="post-roster__table"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div></details>`;
+}
+
 export function blocksToHtml(blocks: readonly Block[]): string {
   return blocks
     .map((b) => {
@@ -312,6 +352,8 @@ export function blocksToHtml(blocks: readonly Block[]): string {
           return figureHtml(b);
         case 'table':
           return tableHtml(b);
+        case 'roster':
+          return rosterHtml(b);
       }
     })
     .join('\n');
@@ -401,10 +443,50 @@ export function tableDom(doc: Document, b: Extract<Block, { t: 'table' }>): HTML
   return table;
 }
 
+/** rosterHtml 과 같은 모양(브라우저, textContent 만) */
+export function rosterDom(doc: Document, b: Extract<Block, { t: 'roster' }>): HTMLElement {
+  const el = (tag: string, cls?: string) => {
+    const e = doc.createElement(tag);
+    if (cls) e.className = cls;
+    return e;
+  };
+  const details = el('details', 'post-roster') as HTMLDetailsElement;
+  if (b.open) details.setAttribute('open', '');
+  const summary = el('summary', 'post-roster__head');
+  inlineDom(doc, summary, b.title);
+  const box = el('div', 'post-roster__box');
+  const table = el('table', 'post-roster__table');
+  const thead = el('thead');
+  const headRow = el('tr');
+  for (const c of b.table.head) {
+    const th = el('th');
+    th.setAttribute('scope', 'col');
+    inlineDom(doc, th, c);
+    headRow.append(th);
+  }
+  thead.append(headRow);
+  const tbody = el('tbody');
+  for (const r of b.table.rows) {
+    const tr = el('tr');
+    r.forEach((c, i) => {
+      const cell = el(i === 0 ? 'th' : 'td');
+      if (i === 0) cell.setAttribute('scope', 'row');
+      inlineDom(doc, cell, c);
+      tr.append(cell);
+    });
+    tbody.append(tr);
+  }
+  table.append(thead, tbody);
+  box.append(table);
+  details.append(summary, box);
+  return details;
+}
+
 export function blocksDom(doc: Document, blocks: readonly Block[]): HTMLElement[] {
   return blocks.map((b) => {
     if (b.t === 'img') return figureDom(doc, b);
     if (b.t === 'table') return tableDom(doc, b);
+    if (b.t === 'roster') return rosterDom(doc, b);
     if (b.t === 'list') {
       const list = doc.createElement(b.ordered ? 'ol' : 'ul');
       for (const item of b.items) {

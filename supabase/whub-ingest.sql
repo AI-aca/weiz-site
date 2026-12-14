@@ -19,7 +19,7 @@
 --
 -- 칸 설명
 --   idempotency_key  W-HUB 가 보낸 멱등 키(1~128자, unique)
---   kind             exam_analysis(내신 분석) | exam_honors(내신 우수자)
+--   kind             exam_analysis(내신 분석) | exam_honors(내신 우수자 그림) | exam_honors_list(내신 우수자 명단 — 2026-12-14 추가)
 --   center_id        센터 코드(centers.id)
 --   payload_sha256   요청 본문(키 순서를 맞춘 JSON)의 SHA-256 16진수 64자 — 같은 키 · 다른 내용(409)을 가린다
 --   status           processing(처리 중) | succeeded(글 만듦) | rejected(예약 — 지금 함수는 쓰지 않음) | failed(저장소 · 글 넣기 실패)
@@ -27,6 +27,14 @@
 --   storage_path     유형 B 이미지 저장 경로(media 버킷 안 {center_id}/exams/{hash}.{ext})
 --   guard_summary    안전장치 경고 요약(수 · 규칙 이름만. 글자 원문 · 개인정보 없음, 8KB 까지)
 --   http_status      돌려준 HTTP 상태 · error_code 실패 코드(60자까지)
+--
+-- 유형 C(exam_honors_list) 추가(2026-12-14): 위 kind 제약에 값 하나만 더했다. 이 파일은 아직 운영 DB 에 적용하지 않은 상태로 고쳤다.
+--   만약 그 전에 옛 제약(exam_analysis · exam_honors 둘)으로 이미 적용했다면, 유형 C 요청은 기록 선점에서 23514 로 막혀 500 log_failed 가 된다.
+--   그때는 원장님 승인 뒤 아래 한 거래만 실행한다(줄을 고치지 않음, 제약만 바꿈):
+--     begin; set local lock_timeout = '5s';
+--     alter table public.whub_ingest_logs drop constraint whub_ingest_logs_kind_chk,
+--       add constraint whub_ingest_logs_kind_chk check (kind in ('exam_analysis', 'exam_honors', 'exam_honors_list'));
+--     commit;
 --
 -- 설계 초안과 다른 점(1곳): 초안의 제약 "status <> 'succeeded' or post_id is not null" 은 넣지 않는다.
 --   post_id 는 on delete set null 이라, 관리자가 W-HUB 글을 지우면 succeeded 줄의 post_id 가 null 이 되며 그 제약에 걸려
@@ -54,7 +62,7 @@ create table public.whub_ingest_logs (
   finished_at     timestamptz,
   constraint whub_ingest_logs_key_uq        unique (idempotency_key),
   constraint whub_ingest_logs_key_len       check (char_length(idempotency_key) between 1 and 128),
-  constraint whub_ingest_logs_kind_chk      check (kind in ('exam_analysis', 'exam_honors')),
+  constraint whub_ingest_logs_kind_chk      check (kind in ('exam_analysis', 'exam_honors', 'exam_honors_list')),
   constraint whub_ingest_logs_sha_chk       check (payload_sha256 ~ '^[0-9a-f]{64}$'),
   constraint whub_ingest_logs_status_chk    check (status in ('processing', 'succeeded', 'rejected', 'failed')),
   constraint whub_ingest_logs_finished_chk  check ((status = 'processing') = (finished_at is null)),
