@@ -540,8 +540,12 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     outline-offset: -2px;
   }
 
+  /*
+   * 표 밖 상자에 넘침 스크롤(overflow)을 두지 않는다 — 두면 그 상자가 스크롤 상자가 되어 표 머리가 화면 위에 붙지 않는다.
+   * 칸 글자는 모두 줄바꿈되므로(학교 · 이름 낱말 단위, 아주 긴 낱말은 글자 단위 — .post-body overflow-wrap) 가로로 넘치지 않는다.
+   */
   .post-body :global(.post-roster__box) {
-    overflow-x: auto;
+    min-width: 0;
   }
 
   .post-body :global(.post-roster__table) {
@@ -561,14 +565,26 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     color: var(--c-body);
   }
 
+  /*
+   * 펼친 긴 묶음(88줄)을 내려 읽어도 칸 이름(이름 · 학교 · 학년 · 점수)이 보이게 표 머리를 화면 위(고정 머리 띠 바로 아래)에 붙인다.
+   * 센터 글은 머리 띠 + 칩 띠(CenterHeader), 통합 글은 머리 띠만(SiteHeader). 바탕을 채워 아래 줄이 비치지 않게 한다.
+   */
   .post-body :global(.post-roster__table thead th) {
+    position: sticky;
+    top: var(--header-h);
+    z-index: 1;
     padding-top: 8px;
     padding-bottom: 8px;
     border-top: 0;
     background: var(--c-bg-alt);
+    box-shadow: inset 0 -1px 0 var(--c-line);
     font-size: 13px;
     color: var(--c-muted);
     white-space: nowrap;
+  }
+
+  :global(html:has([data-center-header])) .post-body :global(.post-roster__table thead th) {
+    top: calc(var(--header-h) + var(--chips-h));
   }
 
   .post-body :global(.post-roster__table th:first-child),

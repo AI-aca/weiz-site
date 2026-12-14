@@ -1878,6 +1878,29 @@ test('접는 명단: 모양이 맞지 않으면 여는 줄 · 닫는 줄은 글�
   assert.deepEqual(types(`::: 명단: 묶음\n${table}\n:::`), ['roster']);
 });
 
+test('접는 명단: 칸 · 제목의 마크다운 · 링크 · 맨 주소는 글자 그대로(굵게 · 기울임 · 링크 없음) — 빌드 HTML 과 브라우저 DOM 같음', async () => {
+  const src = [
+    '::: 명단 펼침: **중1** · [2명](https://fake.invalid)',
+    '| 이름 | 학교 | 학년 | 점수 |',
+    '| --- | --- | --- | --- |',
+    '| 가O | **굵은**중학교 | *중1* | 99 |',
+    '| 나O | [가짜중학교](https://fake.invalid/a) | 중1 | https://fake.invalid/b |',
+    ':::',
+    '',
+    '바깥 **굵게** 는 그대로',
+  ].join('\n');
+  const html = bodyToHtml(src).body;
+  const roster = html.split('\n')[0];
+  for (const tag of ['<strong', '<em', '<a ', 'href=']) assert.equal(roster.includes(tag), false, `${tag} ${roster}`);
+  assert.ok(roster.includes('<summary class="post-roster__head">**중1** · [2명](https://fake.invalid)</summary>'), roster);
+  assert.ok(roster.includes('<td>**굵은**중학교</td><td>*중1*</td>'), roster);
+  assert.ok(roster.includes('<td>[가짜중학교](https://fake.invalid/a)</td><td>중1</td><td>https://fake.invalid/b</td>'), roster);
+  assert.ok(html.includes('<strong>굵게</strong>'), '명단 밖 본문은 보통 규칙');
+  const { blocksDom } = await import('../post-body.ts');
+  const fromDom = blocksDom(fakeDoc(), parseBody(src).blocks).map((n) => serialize(n as unknown as FakeNode)).join('\n');
+  assert.equal(quotes(fromDom), quotes(html));
+});
+
 test('접는 명단: 빌드 HTML 과 브라우저 DOM 이 같은 마크업, 글꼴에 이름 · 학교 · 제목 글자가 든다', async () => {
   const { blocksDom } = await import('../post-body.ts');
   const { blocks } = parseBody(ROSTER_SRC);

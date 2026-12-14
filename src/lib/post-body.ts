@@ -15,6 +15,7 @@
  *   ::: 명단: 제목     접는 명단: 여는 줄 + 바로 아래 표(2~4칸) + 닫는 줄(:::). 제목을 누르면 표가 펼쳐진다(<details>).
  *   | 이름 | … |        "::: 명단 펼침: 제목" 이면 처음부터 펼쳐 둔다. 표는 휴대폰에서도 카드가 아니라 촘촘한 표로 보인다
  *   :::                (긴 명단 — W-HUB 내신 우수자 명단, supabase/functions/whub-ingest/render.ts). 모양이 맞지 않으면 여는 줄 · 닫는 줄은 글자, 표는 보통 표.
+ *                      명단의 제목 · 머리 · 칸은 글자 한 덩이로만 그린다(**굵게** · *기울임* · [링크](주소) · 맨 주소 모두 글자 그대로).
  *
  * 평범한 글자만 넣어도 문단·줄바꿈 그대로 읽힌다. 본문에 넣지 않은 본문 이미지는 본문 아래에 순서대로 붙는다.
  * 같은 해석 결과(parseBody)를 빌드(bodyToHtml, 문자열 이스케이프)와 브라우저(renderBody, textContent)가 그린다.
@@ -85,6 +86,9 @@ export function parseInline(src: string): Inline[] {
   pushText(src.slice(at));
   return out;
 }
+
+/** 글자 한 덩이(꾸밈 · 링크 해석 없음). 빈 글자는 빈 칸 */
+const plainInline = (s: string): Inline[] => (s ? [{ t: 'text', v: s }] : []);
 
 /** 굵게·링크를 뺀 글자만(표 머리 글자를 카드의 "머리 글자:" 로 쓸 때) */
 export function inlineText(nodes: readonly Inline[]): string {
@@ -196,8 +200,9 @@ export function parseBody(src: string | null | undefined, images: readonly PostI
       const headCells = splitTableRow(lines[i + 1]);
       if (headCells.length >= ROSTER_COLUMNS.min && headCells.length <= ROSTER_COLUMNS.max) {
         flush();
-        const rows = lines.slice(i + 3, rosterEnd + 1).map((l) => fit(splitTableRow(l), headCells.length, '').map(parseInline));
-        blocks.push({ t: 'roster', title: parseInline(roster[2].trim()), open: Boolean(roster[1]), table: { t: 'table', head: headCells.map(parseInline), rows } });
+        // 명단 칸은 글자 한 덩이로만 그린다(굵게 · 링크 · 맨 주소 자동 링크 없음) — 바깥에서 받은 칸 글자가 링크 · 꾸밈이 되지 않게
+        const rows = lines.slice(i + 3, rosterEnd + 1).map((l) => fit(splitTableRow(l), headCells.length, '').map(plainInline));
+        blocks.push({ t: 'roster', title: plainInline(roster[2].trim()), open: Boolean(roster[1]), table: { t: 'table', head: headCells.map(plainInline), rows } });
         i = rosterEnd + 1;
         continue;
       }
