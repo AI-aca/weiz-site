@@ -76,8 +76,9 @@ const { idPrefix, subjects, controls, label, size = 'md', tone = 'light' } = Ast
     background: var(--c-surface);
   }
 
+  /* 세그먼트 탭 높이 48px(docs/03, 채점 #138 R4) */
   .subject-tabs button {
-    min-height: var(--tap);
+    min-height: 48px;
     padding: 0 12px;
     border: 0;
     border-radius: var(--radius-pill);
@@ -111,7 +112,6 @@ const { idPrefix, subjects, controls, label, size = 'md', tone = 'light' } = Ast
   }
 
   .subject-tabs--sm button {
-    min-height: var(--tap);
     font-size: 14px;
   }
 </style>
