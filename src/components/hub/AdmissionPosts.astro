@@ -68,7 +68,7 @@ const SIZES = '(min-width: 1024px) 400px, (min-width: 768px) 44vw, 78vw';
       showEmpty(root, loaded.data.rows.length === 0);
       root.dataset.loaded = 'ok';
     };
-    whenNear(root, () => void refresh());
+    whenNear(root, refresh);
   }
 </script>
 

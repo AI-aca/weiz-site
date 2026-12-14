@@ -138,7 +138,7 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
 
     // 빌드 뒤 바뀐 자료(새로 공개한 줄 · 설정, 표가 새로 생김)를 화면 가까이에서 다시 읽는다. 읽지 못하면 그대로 둔다.
     whenNear(rootEl, () => {
-      void (async () => {
+      return (async () => {
         const sb = await lazySupabase();
         const read = await readResultEntries(sb);
         if (!read.ok) return;

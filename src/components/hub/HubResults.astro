@@ -50,7 +50,7 @@ const ready = cells.length > 0;
   const root = document.querySelector<HTMLElement>('[data-hub-results]');
   if (root) {
     whenNear(root, () => {
-      void (async () => {
+      return (async () => {
         const read = await readResultTotals(await lazySupabase(), SCOPE_ALL);
         // 읽지 못하면 빌드 때 그린 그대로 둔다(회선 끊김에 숫자가 "준비 중"으로 바뀌지 않게).
         if (!read.ok) return;

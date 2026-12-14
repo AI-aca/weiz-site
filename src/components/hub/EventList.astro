@@ -236,7 +236,7 @@ const now = Date.now();
       };
       // 감춘 칸은 화면 위치를 잴 수 없으므로 첫 화면 뒤 바로 조회한다(빌드 뒤 설명회가 생긴 경우).
       if (root.hidden) void afterFirstScreen().then(load);
-      else whenNear(root, () => void load());
+      else whenNear(root, load);
     }
   }
 </script>
