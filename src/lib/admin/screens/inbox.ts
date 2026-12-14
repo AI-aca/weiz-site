@@ -34,7 +34,7 @@ function interestRow(row: Submission): [string, string | Node][] {
         h(
           'span',
           { class: 'adm-badges' },
-          tags.map((t) => h('span', { class: 'adm-badge' }, t)),
+          tags.map((t) => h('span', { class: 'adm-badge adm-badge--soft' }, t)),
           parsed.other ? h('span', {}, `기타: ${parsed.other}`) : null,
         ),
       ],
@@ -42,6 +42,11 @@ function interestRow(row: Submission): [string, string | Node][] {
   }
   if (str(row.message)) return [['문의 내용', str(row.message)]];
   return row.kind === 'event' ? [] : [['관심 분야', '']];
+}
+
+/** 그 종류에 받는 칸이면 줄을 두고, 받지 않는 칸은 값이 있을 때(예전 글)만 둔다 — 빈 "—" 줄을 만들지 않는다 */
+function fieldRow(asked: boolean, label: string, raw: unknown, shown: string): [string, string][] {
+  return asked || str(raw) ? [[label, shown]] : [];
 }
 
 function preferred(row: Submission): string {
@@ -72,10 +77,11 @@ export const inquiriesConfig: SubmissionConfig = {
       ['센터', ctx.centerName(str(row.center_id))],
       ['종류', labelOf(INQUIRY_KIND, str(row.kind))],
       ...(ev ? ([['설명회', `${ev.title ?? ''} (${formatDateTime(ev.event_at)})`]] as [string, string][]) : []),
-      // 상담 예약은 과목을 받지 않는다(원장님 결정 2026-12-14) — 값이 없으면 줄을 빼고, 다른 종류는 그대로
-      ...(row.kind === 'consult' && !str(row.subject) ? [] : ([['과목', labelOf(INQUIRY_SUBJECT, str(row.subject))]] as [string, string][])),
-      ['방식', labelOf(METHOD, str(row.method))],
-      ['희망 일시', preferred(row)],
+      // 종류마다 받는 칸만 줄로(원장님 결정 2026-12-14): 과목은 상담 아님, 방식은 상담만, 희망 일시는 설명회 참석 아님.
+      // 받지 않는 칸도 값이 있는 예전 글은 그대로 보인다
+      ...fieldRow(row.kind !== 'consult', '과목', row.subject, labelOf(INQUIRY_SUBJECT, str(row.subject))),
+      ...fieldRow(row.kind === 'consult', '방식', row.method, labelOf(METHOD, str(row.method))),
+      ...fieldRow(row.kind !== 'event', '희망 일시', preferred(row), preferred(row)),
       ['학생', str(row.student_name)],
       ['학교', str(row.school)],
       ['학년', str(row.grade)],
