@@ -5,7 +5,7 @@
  */
 import manifest from '../data/image-manifest.json';
 import visuals from '../data/visuals.json';
-import { photoIndex, photoKindOf } from './notice-photo.ts';
+import { photoIndex, photoKindOf, photoSeq } from './notice-photo.ts';
 import type { PostSummary } from './posts.ts';
 
 interface Entry {
@@ -61,12 +61,14 @@ export function centerImage(centerId: string): ImageName {
 export function postDefaultImage(
   post: Pick<PostSummary, 'type' | 'category'> & Partial<Pick<PostSummary, 'id' | 'template' | 'title' | 'summary'>>,
   eventKind?: string | null,
+  /** 사진 차례 표(notice-photo.ts photoOrder · posts-build.ts builtPhotoOrder — 카드 · 글 화면이 같은 표). 없으면 글 번호 */
+  order?: Readonly<Record<number, number>> | null,
 ): ImageName {
   const d = visuals.postDefaults;
   const photo = photoKindOf({ ...post, template: post.template ?? null }, eventKind);
   if (photo) {
     const names = (d.photos as Record<string, string[]>)[photo];
-    return names[photoIndex(post.id, names.length)];
+    return names[photoIndex(photoSeq(post.id, order), names.length)];
   }
   const byCategory = d.categories as Record<string, string>;
   return (post.category && byCategory[post.category]) || d.story;

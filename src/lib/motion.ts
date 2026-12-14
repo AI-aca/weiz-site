@@ -162,6 +162,8 @@ const SCROLL_KINDS: ScrollKind[] = ['fade-up', 'stat-count', 'image-reveal', 'li
 const CLEAR = 'opacity,transform,clipPath';
 /** 스크롤로 들어오기를 기다리며 숨겨 둔 요소 → 보여 주는 함수 */
 const pending = new Map<Element, () => void>();
+/** 숨겨 둔 차례 목록의 카드 교체 지켜보기(stagger-list) */
+const observers: MutationObserver[] = [];
 /** 숫자 카운트업 중인 요소 → 원래 글자 */
 const counting = new Map<Element, string>();
 let teardown: (() => void) | null = null;
@@ -176,6 +178,25 @@ function statTargets(root: Element): HTMLElement[] {
   return [...root.querySelectorAll<HTMLElement>('*')].filter(
     (el) => el.childElementCount === 0 && !el.closest('.sr-only') && NUMBER.test((el.textContent ?? '').trim()),
   );
+}
+
+/**
+ * 세는 숫자 칸 최소 폭 = 그 글꼴에서 가장 넓은 숫자로 끝값 자리를 모두 채운 폭(em). 같은 tnum 글꼴이라도 리눅스(FreeType 힌팅)는
+ * 숫자마다 폭이 1px 씩 달라 CSS 추정 폭(--num-em)만으로는 세는 동안 옆 단위가 움직였다. 실제 글꼴로 재므로 글꼴이 달라도 같다.
+ * em 이라 칸 폭에 맞춰 글자 크기가 바뀌어도 같이 바뀐다.
+ */
+function reserveCount(num: HTMLElement) {
+  const text = num.textContent ?? '';
+  const size = parseFloat(getComputedStyle(num).fontSize);
+  if (!NUMBER.test(text.trim()) || !(size > 0)) return;
+  num.style.minWidth = '';
+  let w = num.getBoundingClientRect().width;
+  for (const d of '0123456789') {
+    num.textContent = text.replace(/\d/g, d);
+    w = Math.max(w, num.getBoundingClientRect().width);
+  }
+  num.textContent = text;
+  num.style.minWidth = `${w / size}em`;
 }
 
 async function startScroll() {
@@ -213,11 +234,17 @@ async function startScroll() {
       gsap.set(el, { opacity: 0, y: distance });
       show = () => gsap.to(el, { opacity: 1, y: 0, duration, ease: GSAP_EASE_OUT, clearProps: CLEAR });
     } else if (kind === 'stagger-list') {
-      const items = [...el.children].filter(rendered);
-      if (!items.length) continue;
-      gsap.set(items, { opacity: 0, y: distance });
-      show = () =>
-        gsap.to(items, {
+      const items = () => [...el.children].filter(rendered);
+      if (!items().length) continue;
+      gsap.set(items(), { opacity: 0, y: distance });
+      // 화면에 들어오기 전에 조회로 카드가 바뀌면(글 카드 줄의 replaceChildren) 새 카드도 숨겨 두었다가 같이 올린다(ui-audit f1).
+      // 그대로 두면 새 카드는 움직임 없이 보이고 숨긴 옛 카드만 (문서 밖에서) 움직였다.
+      const swap = new MutationObserver(() => gsap.set(items(), { opacity: 0, y: distance }));
+      swap.observe(el, { childList: true });
+      observers.push(swap);
+      show = () => {
+        swap.disconnect();
+        return gsap.to(items(), {
           opacity: 1,
           y: 0,
           duration,
@@ -226,6 +253,7 @@ async function startScroll() {
           stagger: (i: number) => Math.min(i, 5) * 0.08 * k,
           clearProps: CLEAR,
         });
+      };
     } else if (kind === 'image-reveal') {
       gsap.set(el, { clipPath: 'inset(22% 12%)', opacity: 0.4 });
       show = () =>
@@ -238,7 +266,16 @@ async function startScroll() {
       const nums = statTargets(el);
       if (!nums.length) continue;
       gsap.set(nums, { opacity: 0 });
+      // 세기 전에 끝값 자리를 잡아 둔다. 그 전에 글자가 바뀌면(최신 값으로 다시 맞춤) 다시 잰다.
+      for (const num of nums) reserveCount(num);
+      const watch = new MutationObserver(() => {
+        for (const num of nums) reserveCount(num);
+        watch.takeRecords();
+      });
+      watch.observe(el, { subtree: true, childList: true, characterData: true });
+      observers.push(watch);
       show = () => {
+        watch.disconnect();
         for (const num of nums) {
           const text = (num.textContent ?? '').trim();
           const m = NUMBER.exec(text);
@@ -249,6 +286,7 @@ async function startScroll() {
           const comma = digits.includes(',');
           const counter = { v: 0 };
           counting.set(num, num.textContent ?? '');
+          reserveCount(num); // 끝값 자리(세고 난 뒤에도 그대로 둬 끝값에서 단위가 되돌아가지 않게)
           num.textContent = `${before}0${after}`;
           gsap.to(counter, {
             v: value,
@@ -308,6 +346,7 @@ async function startScroll() {
 
   teardown = () => {
     resize.disconnect();
+    for (const o of observers.splice(0)) o.disconnect();
     document.removeEventListener('click', onClick);
     ScrollTrigger.removeEventListener('refresh', sweep);
     ScrollTrigger.removeEventListener('scrollEnd', sweep);
@@ -322,6 +361,7 @@ async function startScroll() {
     for (const [num, text] of counting) {
       gsap.killTweensOf(num);
       num.textContent = text;
+      (num as HTMLElement).style.minWidth = '';
     }
     counting.clear();
     teardown = null;

@@ -65,7 +65,7 @@ const { idPrefix, subjects, controls, label, size = 'md', tone = 'light' } = Ast
 </script>
 
 <style>
-  /* 확정 톤 시안 G: 알약 두 칸, 고른 칸은 남색(남색 바탕 위에서는 골드) */
+  /* 확정 톤 시안 G: 알약 두 칸, 고른 칸은 남색(남색 바탕 위에서는 흰 바탕 + 남색 글자, docs/03 세그먼트 탭 tone="dark") */
   .subject-tabs {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -76,8 +76,9 @@ const { idPrefix, subjects, controls, label, size = 'md', tone = 'light' } = Ast
     background: var(--c-surface);
   }
 
+  /* 세그먼트 탭 높이 48px(docs/03, 채점 #138 R4) */
   .subject-tabs button {
-    min-height: var(--tap);
+    min-height: 48px;
     padding: 0 12px;
     border: 0;
     border-radius: var(--radius-pill);
@@ -102,7 +103,7 @@ const { idPrefix, subjects, controls, label, size = 'md', tone = 'light' } = Ast
   }
 
   .subject-tabs--dark button[aria-selected='true'] {
-    background: var(--c-gold);
+    background: var(--c-surface);
     color: var(--c-ink);
   }
 
@@ -111,7 +112,6 @@ const { idPrefix, subjects, controls, label, size = 'md', tone = 'light' } = Ast
   }
 
   .subject-tabs--sm button {
-    min-height: var(--tap);
     font-size: 14px;
   }
 </style>

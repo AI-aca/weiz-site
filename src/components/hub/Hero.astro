@@ -18,6 +18,7 @@ import HeroSlide from '../common/HeroSlide.astro';
 import programs from '../../data/programs.json';
 import { centerCountWord, type Center } from '../../lib/centers';
 import { centerPath } from '../../lib/site';
+import { resultsScopeLabel } from '../../lib/scope-label';
 import type { BoardCell } from '../../lib/results';
 import { EVENTS_LIST_HREF, EVENTS_LIST_LABEL, EVENT_KIND_LABEL, RESERVE_LABEL, canApply, eventReserveHref, eventWhen, type PostEvent } from '../../lib/post-event';
 import { heroEventUntil } from '../../lib/hero-slides';
@@ -109,7 +110,7 @@ const cards = (programs.subjects as Subject[])
       </div>
       {
         results.length > 0 && (
-          <HeroSlide kind="results" label={`${centers.length}개 센터 · 역대 누적`} title={['합격 실적']} image="program-science" stats={results}>
+          <HeroSlide kind="results" label={resultsScopeLabel(centers.length)} title={['합격 실적']} image="program-science" stats={results}>
             <Fragment slot="actions">
               <Button href="/results/" size="lg">
                 실적 전체 보기 <span aria-hidden="true">→</span>

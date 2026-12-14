@@ -9,7 +9,8 @@ import HubLayout from '../../layouts/HubLayout.astro';
 import ReserveSection from '../../components/forms/ReserveSection.astro';
 import { BRAND } from '../../lib/site';
 import { RESERVE_TITLE } from '../../lib/booking';
-import { centerCountWord, getCenters } from '../../lib/centers';
+import { getCenters } from '../../lib/centers';
+import { hubCentersLabel } from '../../lib/scope-label';
 
 const centers = await getCenters();
 ---
@@ -19,5 +20,5 @@ const centers = await getCenters();
   description="[예약 페이지 설명 문구 — 확정 필요]"
   reserveHref="#reserve"
 >
-  <ReserveSection kicker={`${centerCountWord(centers.length)} 센터`} level="h1" tone="alt" mode="hub" readQuery />
+  <ReserveSection kicker={hubCentersLabel(centers.length)} level="h1" tone="alt" mode="hub" readQuery />
 </HubLayout>

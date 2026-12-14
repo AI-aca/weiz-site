@@ -9,8 +9,10 @@
 import roadmap from '../../data/roadmap.json';
 import { SUBJECT_LABEL, type Subject } from './lib/format';
 import SubjectTabs from './SubjectTabs.astro';
+import type { Center } from '../../lib/centers';
 
 interface Props {
+  center: Pick<Center, 'name'>;
   subjects: readonly Subject[];
 }
 
@@ -21,7 +23,7 @@ interface Stage {
   lines: { label: string; items: string[] }[];
 }
 
-const { subjects } = Astro.props;
+const { center, subjects } = Astro.props;
 const stages = roadmap as unknown as Record<Subject, Stage[]>;
 const lead = roadmap.lead;
 const panelId = (s: Subject) => `roadmap-panel-${s}`;
@@ -31,7 +33,10 @@ const many = subjects.length > 1;
 <section id="roadmap" class="roadmap" aria-labelledby="roadmap-title">
  <div class="container">
   <div class="roadmap__head" data-motion="fade-up">
-    <h2 id="roadmap-title" class="h-section">학년별 로드맵</h2>
+    <div>
+      <p class="kicker">{center.name}</p>
+      <h2 id="roadmap-title" class="h-section">학년별 로드맵</h2>
+    </div>
     {
       many && (
         <SubjectTabs idPrefix="roadmap-tab" subjects={subjects} controls={panelId} label="로드맵 과목" size="sm" tone="dark" />
@@ -100,6 +105,11 @@ const many = subjects.length > 1;
     gap: 12px 16px;
     margin-bottom: 12px;
     text-align: center;
+  }
+
+  /* 어두운 칸 위 작은 윗글: 옅은 골드(--c-accent 는 남색 바탕에서 대비 부족) */
+  .roadmap__head .kicker {
+    color: var(--c-accent-soft);
   }
 
   .roadmap__head :global(.subject-tabs) {

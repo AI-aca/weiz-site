@@ -341,15 +341,14 @@ test('/results/ 큰 합계: 기간 버튼으로 칸 수가 바뀌어도(다시 �
   }
 });
 
-test('센터 페이지 숫자판(바꾸지 않음): 칸 2 · 3 · 4 · 5개 넓은 화면 한 줄 같은 너비 · 휴대폰 두 칸 격자 · 넘침 없음', async () => {
+test('센터 페이지 숫자판 = 통합 꼴(채점 #138 R1): 칸 2 · 3 · 4 · 5개 넓은 화면 한 줄 같은 너비, 휴대폰 3·2 / 2·2 / 3 / 2, 넘침 없음', async () => {
   for (const n of [2, 3, 4, 5]) {
     const counts = RESULTS_SETS[n];
     for (const width of WIDTHS) {
       const { page, context, errors } = await open('/songdo/', width, tables(rows(counts, 'songdo')));
       await page.locator('#results').scrollIntoViewIfNeeded();
-      await page.waitForFunction((k) => document.querySelector('[data-center-results][data-loaded]') && document.querySelectorAll('[data-center-results] .cres__cell').length === k, n);
-      const twoCol = Array.from({ length: Math.ceil(n / 2) }, (_, i) => Math.min(2, n - i * 2));
-      assertLayout(await measure(page, '[data-center-results] .cres__cell'), n, width, '센터 페이지', { mobileRows: twoCol, edges: false, fillMobile: false });
+      await page.waitForFunction((k) => document.querySelector('[data-center-results][data-loaded]') && document.querySelectorAll('[data-center-results] .board__stat').length === k, n);
+      assertLayout(await measure(page, '[data-center-results] .board__stat'), n, width, '센터 페이지');
       assert.deepEqual(errors, []);
       await context.close();
     }
@@ -371,12 +370,12 @@ const LONG_CATS = {
 /** 고치기 전 숫자 크기(px) — 세 자리 이하는 이 크기 그대로여야 한다 */
 const BEFORE_PX = {
   results: (w) => (w < 768 ? 36 : w < 1024 ? 48 : 60),
-  center: (w) => (w < 768 ? 36 : w < 1024 ? 48 : 60),
+  center: (w, n) => BEFORE_PX.hub(w, n), // 센터 숫자판은 통합 꼴(채점 #138 R1)
   hub: (w, n) => (w < 768 ? (n === 3 || n === 5 ? 28 : 40) : w < 1024 ? 34 : w < 1280 ? 44 : 52),
 };
 const BOARDS = {
   hub: { path: '/', cell: '#results .board__stat', num: '.board__num', fig: '.board__fig', unit: '.board__unit', scope: 'all' },
-  center: { path: '/songdo/', cell: '[data-center-results] .cres__cell', num: '.cres__v', fig: '.cres__fig', unit: '.cres__u', scope: 'songdo' },
+  center: { path: '/songdo/', cell: '[data-center-results] .board__stat', num: '.board__num', fig: '.board__fig', unit: '.board__unit', scope: 'songdo' },
   results: { path: '/results/', cell: '[data-res-totals] > div', num: '.res-tot__v', fig: '.res-tot__fig', unit: '.res-tot__u', scope: 'all' },
 };
 /** 긴 숫자 결과(보고용): 판 · 폭 · 값 → 가장 큰 넘침 px */

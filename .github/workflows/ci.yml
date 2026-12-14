@@ -261,8 +261,15 @@ jobs:
       - name: 합격 실적 · 설명회 시험(가짜 응답)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
         run: node scripts/quality/record.mjs hub-e2e -- node --test src/components/hub/tests/hub.e2e.mjs
-      # results-board(실적 숫자판 배치 시험, ci:local --with-e2e 에만 있음)는 넣지 않았다: GitHub 러너(리눅스)에서
-      # "숫자 세기 — 단위가 움직임"(약 3px)으로 떨어진다(PR #137 실행 49317283945). 화면 쪽에서 고친 뒤 여기에 넣는다.
+      # 화면끼리 같은 요소(구역 머리 · 더 보기 · 글 카드 · 칩 · 움직임 유무, 360 · 1440). 의도된 차이는 scripts/ui-audit/same-rules.mjs INTENDED
+      - name: 화면끼리 같은 요소 시험(가짜 응답)
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        run: node scripts/quality/record.mjs ui-same -- node scripts/ui-audit/same.e2e.mjs
+      # 실적 숫자판 배치(ci:local 의 results-board). 리눅스 글꼴에서 세는 동안 단위가 약 3px 움직이던 것(PR #137 실행 49317283945)은
+      # 세기 시작할 때 실제 끝값 폭을 재어 숫자 칸 최소 폭으로 두는 것으로 고쳤다(src/lib/motion.ts stat-count).
+      - name: 실적 숫자판 배치 시험(가짜 응답)
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        run: node scripts/quality/record.mjs results-board -- node --test src/components/hub/tests/results-board.e2e.mjs
       - *upload-part
 
   e2e-forms:

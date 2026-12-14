@@ -36,6 +36,23 @@ function setDate(el: HTMLElement | null, iso: string | null): void {
  * markHub: 센터 공지 목록에서 통합 공지에 "통합" 표시.
  * event: 설명회·간담회 안내 글의 짝 일정(posts-data.ts fetchPostEvents) — 신청 상태 · 마감일 · [참석 예약].
  */
+const orders = new WeakMap<object, Record<number, number> | null>();
+
+/** 목록 칸의 기본 사진 차례 표(data-photo-order, posts-build.ts builtPhotoOrderFor). 없거나 읽지 못하면 null → 글 번호 */
+function photoOrderOf(root: ParentNode): Record<number, number> | null {
+  if (orders.has(root)) return orders.get(root) ?? null;
+  let order: Record<number, number> | null = null;
+  try {
+    const raw = root instanceof HTMLElement ? root.dataset.photoOrder : undefined;
+    const v = raw ? (JSON.parse(raw) as unknown) : null;
+    order = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<number, number>) : null;
+  } catch {
+    order = null;
+  }
+  orders.set(root, order);
+  return order;
+}
+
 export function fillCard(
   root: ParentNode,
   post: PostSummary,
@@ -60,7 +77,7 @@ export function fillCard(
   if (fallback) {
     fallback.hidden = Boolean(post.cover_url);
     if (!post.cover_url) {
-      const set = imageSet(postDefaultImage(post, evKind));
+      const set = imageSet(postDefaultImage(post, evKind, photoOrderOf(root)));
       slot(li, 'fallback-avif')?.setAttribute('srcset', set.avif);
       const fimg = slot<HTMLImageElement>(li, 'fallback-img');
       if (fimg) {
@@ -76,7 +93,9 @@ export function fillCard(
   setText(slot(li, 'flags'), cardFlags(post, markHub) || null);
   setDate(slot(li, 'date'), post.published_at);
   setText(slot(li, 'title'), post.title);
-  setText(slot(li, 'summary'), post.summary);
+  // 요약은 비어도 자리를 지킨다(hidden 을 달지 않음 — PostCard .pcard__summary 주석)
+  const summary = slot(li, 'summary');
+  if (summary) summary.textContent = post.summary ?? '';
   slot(li, 'ev-reserve')?.setAttribute('aria-label', `${post.title} 참석 예약`);
   applyCardEvent(li, event);
   return li;

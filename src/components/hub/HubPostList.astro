@@ -7,7 +7,8 @@ import HubLayout from '../../layouts/HubLayout.astro';
 import PageHead from '../common/PageHead.astro';
 import PostList from '../posts/PostList.astro';
 import { BRAND } from '../../lib/site';
-import { centerCountWord, getCenters } from '../../lib/centers';
+import { getCenters } from '../../lib/centers';
+import { hubScopeLabel } from '../../lib/scope-label';
 import { ADMISSION_CATEGORIES, POST_TYPE_LABEL } from '../../lib/posts';
 import { builtIds, builtList } from '../../lib/posts-build';
 import type { Scope } from '../../lib/posts-data';
@@ -30,7 +31,7 @@ const description =
 ---
 
 <HubLayout title={`${label} | ${BRAND}`} description={description}>
-  <PageHead title={label} kicker={`${centerCountWord(centers.length)} 센터 통합`} />
+  <PageHead title={label} kicker={hubScopeLabel(centers.length)} />
   <PostList
     scope={scope}
     initial={initial}
@@ -38,6 +39,6 @@ const description =
     notice={type === 'notice'}
     label={label}
     categories={type === 'admission' ? ADMISSION_CATEGORIES : []}
-    emptyText={type === 'notice' ? '준비 중입니다' : '등록된 글이 없습니다.'}
+    emptyText="준비 중입니다"
   />
 </HubLayout>

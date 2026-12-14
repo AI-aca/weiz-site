@@ -1,21 +1,25 @@
 ---
 /**
  * 통합 메인 입시정보(#admission, 원장님 결정 2026-11-30): 최근 글 4개 카드. 수강후기 자리를 대신한다.
- * 디자인 A: 큰 카드 1(첫 글, 상단 고정 먼저) + 작은 카드 3. 대표 이미지가 없으면 입시정보 기본 정물(PostCard).
+ * 카드 줄은 센터 메인 공지사항 · 센터 이야기와 같다(posts/card-row.css — 같은 크기 카드, 휴대폰 옆으로 넘기기 · 넓은 화면 3칸,
+ * 차례로 올라오는 움직임. ui-audit d1 · f1 — 예전 큰 카드 1 + 작은 카드 3 은 작은 카드 아래가 비어 없앴다). 대표 이미지가 없으면 입시정보 기본 사진(PostCard).
  * 위치: 입학 절차 · 설명회 다음, 예약 앞(디자인 A 시안 순서).
  * 빌드 때 읽은 글을 먼저 그리고, 화면에 가까워지면 최신을 다시 조회한다. 글이 0건이면 칸을 감춘다.
  */
 import PostCard from '../posts/PostCard.astro';
 import PostModal from '../posts/PostModal.astro';
+import { getCenters } from '../../lib/centers';
 import { listPath, postHref } from '../../lib/posts';
-import { builtIds, builtList } from '../../lib/posts-build';
+import { builtIds, builtList, builtPhotoOrderFor } from '../../lib/posts-build';
+import { hubScopeLabel } from '../../lib/scope-label';
+import '../posts/card-row.css';
 
 const LIMIT = 4;
+const centers = await getCenters();
 const initial = (await builtList({ type: 'admission', centerId: null })).slice(0, LIMIT);
 const built = await builtIds();
 const builtSet = new Set(built);
-const FEATURE_SIZES = '(min-width: 1024px) 40vw, (min-width: 768px) 50vw, 100vw';
-const CARD_SIZES = '(min-width: 1024px) 20vw, (min-width: 768px) 50vw, 100vw';
+const SIZES = '(min-width: 1024px) 400px, (min-width: 768px) 44vw, 78vw';
 ---
 
 <section
@@ -24,19 +28,23 @@ const CARD_SIZES = '(min-width: 1024px) 20vw, (min-width: 768px) 50vw, 100vw';
   aria-labelledby="admission-title"
   data-hub-admission
   data-built={JSON.stringify(built)}
+  data-photo-order={JSON.stringify(await builtPhotoOrderFor({ type: 'admission', centerId: null }))}
   data-limit={LIMIT}
   hidden={initial.length === 0}
 >
   <div class="container">
-    <header class="admission__head" data-motion="fade-up">
-      <h2 id="admission-title" class="h-section">입시정보</h2>
+    <header class="crow-head" data-motion="fade-up">
+      <div>
+        <p class="kicker">{hubScopeLabel(centers.length)}</p>
+        <h2 id="admission-title" class="h-section">입시정보</h2>
+      </div>
       <a class="more-link" href={listPath('admission', null)} aria-label="입시정보 전체 보기">전체 보기 <span aria-hidden="true">→</span></a>
     </header>
-    <ul class="admission__list" aria-label="입시정보 최근 글" data-list data-post-modal>
-      {initial.map((post, i) => <PostCard post={post} href={postHref(post, builtSet)} sizes={i === 0 ? FEATURE_SIZES : CARD_SIZES} />)}
-    </ul>
   </div>
-  <template data-tpl="card"><PostCard /></template>
+  <ul class="crow" aria-label="입시정보 최근 글" data-list data-post-modal data-motion="stagger-list">
+    {initial.map((post) => <PostCard post={post} href={postHref(post, builtSet)} sizes={SIZES} />)}
+  </ul>
+  <template data-tpl="card"><PostCard sizes={SIZES} /></template>
 </section>
 <PostModal />
 
@@ -62,85 +70,9 @@ const CARD_SIZES = '(min-width: 1024px) 20vw, (min-width: 768px) 50vw, 100vw';
 </script>
 
 <style>
-  /* 확정 톤 시안 G: 옅은 남회색 구역, 제목 가운데 + "전체 보기" 보조 알약 */
+  /* 확정 톤 시안 G: 옅은 남회색 구역. 머리 · 카드 줄은 posts/card-row.css(센터 메인 공지사항 · 센터 이야기와 같음) */
   .admission {
     padding: var(--section-y) 0;
     background: var(--c-bg-alt);
-  }
-
-  .admission__head {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 12px;
-    margin-bottom: 24px;
-    text-align: center;
-  }
-
-  .admission__list {
-    display: grid;
-    gap: 12px;
-    list-style: none;
-  }
-
-  /* 큰 카드(첫 글) */
-  .admission__list > :global(li:first-child .pcard__title) {
-    font-family: var(--f-display);
-    font-weight: 700;
-    font-size: 22px;
-    line-height: 1.4;
-  }
-
-  @media (min-width: 768px) {
-    .admission__list {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .admission__list > :global(li:first-child) {
-      grid-column: 1 / -1;
-    }
-
-    .admission__list > :global(li:first-child .pcard__link) {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    }
-
-    .admission__list > :global(li:first-child .pcard__media) {
-      aspect-ratio: auto;
-      min-height: 280px;
-    }
-
-    .admission__list > :global(li:first-child .pcard__text) {
-      justify-content: center;
-      padding: 32px;
-    }
-  }
-
-  @media (min-width: 1024px) {
-    .admission__list {
-      grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
-      gap: 20px;
-    }
-
-    .admission__list > :global(li:first-child) {
-      grid-column: auto;
-    }
-
-    .admission__list > :global(li:first-child .pcard__link) {
-      display: flex;
-    }
-
-    .admission__list > :global(li:first-child .pcard__media) {
-      aspect-ratio: 3 / 2;
-      min-height: 0;
-    }
-
-    .admission__list > :global(li:first-child .pcard__text) {
-      padding: 28px 32px 32px;
-    }
-
-    .admission__list > :global(li:first-child .pcard__title) {
-      font-size: 28px;
-    }
   }
 </style>

@@ -18,6 +18,8 @@ const { centerId, current } = Astro.props;
 <div hidden data-center-nav={centerId} data-center-nav-current={current}></div>
 
 <script>
+  import { revealChip } from '../../lib/chip-row';
+
   const host = document.querySelector<HTMLElement>('[data-center-nav]');
   const strip = document.querySelector<HTMLElement>('[data-center-chips]');
 
@@ -34,7 +36,6 @@ const { centerId, current } = Astro.props;
     chips.set(a.dataset.chip ?? '', a);
   }
 
-  const reduce = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   function highlight(id: string | null) {
     for (const [chipId, a] of chips) {
@@ -43,13 +44,7 @@ const { centerId, current } = Astro.props;
     }
     const chip = id ? chips.get(id) : undefined;
     if (!strip || !chip) return;
-    const s = strip.getBoundingClientRect();
-    const c = chip.getBoundingClientRect();
-    const pad = 20;
-    let left: number | null = null;
-    if (c.left < s.left + pad) left = strip.scrollLeft + (c.left - s.left) - pad;
-    else if (c.right > s.right - pad) left = strip.scrollLeft + (c.right - s.right) + pad;
-    if (left !== null) strip.scrollTo({ left, behavior: reduce() ? 'auto' : 'smooth' });
+    revealChip(strip, chip, { smooth: true });
   }
 
   const fixed = host?.dataset.centerNavCurrent;
