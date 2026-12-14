@@ -289,14 +289,15 @@ const now = Date.now();
     color: var(--c-muted);
   }
 
+  /* 빈 상자는 어디서나 같은 꼴 — 안쪽 24px 16px · 15px 본문 색 · 가운데(posts/card-row.css .crow-empty 기준, 채점 #138 뒤 총괄 6). 바탕은 구역 바탕과 나뉘게 곳마다 */
   .events__empty {
-    padding: 18px;
+    padding: 24px 16px;
     border: 1px solid var(--c-line);
     border-radius: var(--radius);
     background: var(--c-bg-alt);
-    font-size: var(--fs-body);
+    font-size: 15px;
     color: var(--c-body);
-    text-align: left;
+    text-align: center;
   }
 
   @media (min-width: 768px) {

@@ -183,13 +183,15 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
   }
 
   /* 아래 칸은 스크립트가 innerHTML 로 다시 그리므로 :global 로 맞춘다(.res 안으로 범위를 묶음). */
+  /* 빈 상자는 어디서나 같은 꼴 — 안쪽 24px 16px · 15px 본문 색 · 가운데(posts/card-row.css .crow-empty 기준, 채점 #138 뒤 총괄 6). 바탕은 구역 바탕과 나뉘게 곳마다 */
   .res :global(.res-empty) {
-    padding: 32px 20px;
+    padding: 24px 16px;
     border: 1px solid var(--c-line);
     border-radius: var(--radius);
     background: var(--c-bg-alt);
-    font-size: 16px;
+    font-size: 15px;
     color: var(--c-body);
+    text-align: center;
   }
 
   .res :global(.res-top__k) {
