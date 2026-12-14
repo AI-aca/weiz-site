@@ -24,10 +24,11 @@ export async function openScreen({ browser, ref, base }, screen, role, width) {
   const t = tables();
   if (screen.centers) t.centers = screen.centers;
   await mock(page, ref, { admin: role ? ROLES[role] : undefined, tables: t, functions: ACCOUNTS });
-  await page.goto(base + screen.path);
-  if (screen.path.includes('#')) await page.reload();
   let ok = true;
   try {
+    // 'load' 를 기다리지 않는다(관리자 화면은 스크립트가 그린 요소 ready 로 본다 — PC 부하에서 load 30초 넘김이 있었다)
+    await page.goto(base + screen.path, { waitUntil: 'domcontentloaded' });
+    if (screen.path.includes('#')) await page.reload({ waitUntil: 'domcontentloaded' });
     await page.locator(screen.ready).first().waitFor({ timeout: 15_000 });
     if (screen.open) await screen.open(page);
   } catch (e) {
