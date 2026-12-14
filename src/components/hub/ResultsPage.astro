@@ -13,6 +13,7 @@
  */
 import type { Center } from '../../lib/centers';
 import { SCOPE_ALL } from '../../lib/results';
+import { hubCentersLabel } from '../../lib/scope-label';
 import type { BuiltResults } from './results-build';
 import { renderResults } from './results-view';
 
@@ -22,7 +23,8 @@ interface Props {
 }
 
 const { centers, built } = Astro.props;
-const allName = `${centers.length}개 센터`;
+// 범위 줄의 숫자 쓰는 법은 다른 작은 윗글과 같게("다섯 개 센터", src/lib/scope-label.ts)
+const allName = hubCentersLabel(centers.length);
 const names: Record<string, string> = { [SCOPE_ALL]: allName, ...Object.fromEntries(centers.map((c) => [c.id, c.name])) };
 const html = renderResults({ entries: built.entries, scope: SCOPE_ALL, scopeName: allName, settings: built.settings[SCOPE_ALL], period: 'all' });
 // 페이지 안 자료: 공개 14칸 · 설정만. </script> 가 글자에 들어 있어도 끊기지 않게 < 를 바꾼다.
