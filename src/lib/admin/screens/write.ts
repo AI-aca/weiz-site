@@ -1180,7 +1180,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
             h('span', {}, MF_TEXT.writeLinkHelp),
           )]),
       ...groups,
-      h('p', { class: 'adm-help adm-tpl-direct' }, '틀 없이 쓰려면 ', h('a', { class: 'adm-btn adm-btn--small', href: `${LIST_HREF[fromType]}#new`, 'data-direct': '' }, '직접 쓰기')),
+      h('p', { class: 'adm-help adm-tpl-direct' }, '틀 없이 쓰려면 ', h('a', { class: 'adm-btn', href: `${LIST_HREF[fromType]}#new`, 'data-direct': '' }, '직접 쓰기')),
     );
     const f = footer([guardLeave(h('a', { class: 'adm-btn', href: LIST_HREF[typeOf()], 'data-action': 'cancel' }, '취소'))]);
     f.notes.prepend(note);
