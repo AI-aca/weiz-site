@@ -405,7 +405,8 @@ test('설명회 목록: 다가오는 설명회만 가까운 순 · 주체 표시
     // 지난 설명회·숨긴 설명회는 빠지고, 가까운 순(송도 3일 뒤 → 통합 10일 뒤)
     assert.deepEqual(names, ['<img src=x onerror="window.__xss=1">[가짜] 송도 설명회', '[가짜] 통합 설명회']);
     const metas = await page.locator('.events__meta').allTextContents();
-    assert.match(metas[0], /^송도센터 · \d{1,2}월 \d{1,2}일 \([월화수목금토일]\) (오전|오후) \d{1,2}:\d{2}$/);
+    // 방문자 일정 표기 하나(점검 M5): 요일 붙여 씀 · "오후 2:00" · 끝 시각이 있으면 "–3:30"
+    assert.match(metas[0], /^송도센터 · \d{1,2}월 \d{1,2}일\([월화수목금토일]\) (오전|오후) \d{1,2}:\d{2}(–((오전|오후) )?\d{1,2}:\d{2})?$/);
     assert.match(metas[1], /^통합 · /);
     // 장소가 비면 그 줄을 뺀다(지어내지 않음)
     assert.deepEqual(

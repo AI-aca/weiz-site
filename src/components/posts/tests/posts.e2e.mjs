@@ -163,7 +163,7 @@ test('센터 공지 목록: 통합 공지 포함, 고정 먼저', async () => {
 test('정적 글 페이지: 메타·구조화 데이터·본문 요소·이미지·첨부·이전/다음·예약 유도·하단 예약 바', async () => {
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/songdo/stories/101/', width);
-    assert.equal(await page.title(), '[가짜] 2학기 기말 수학 내신분석 | 송도센터');
+    assert.equal(await page.title(), '[가짜] 2학기 기말 수학 내신분석 | 송도센터 | WEIZMANN');
     assert.equal(await page.locator('meta[name="description"]').getAttribute('content'), '[가짜] 목록·검색 설명으로 쓰이는 요약 문장입니다.');
     assert.equal(await page.locator('meta[property="og:type"]').getAttribute('content'), 'article');
     assert.match(await page.locator('meta[property="og:image"]').getAttribute('content'), /\/fake\/gray\.svg$/);
@@ -207,7 +207,7 @@ test('본문·제목에 넣은 HTML·스크립트는 글자로 보인다(정적�
   await b.page.locator('h1', { hasText: '[가짜] 빌드 뒤 발행된 글' }).waitFor();
   assert.match(await b.page.locator('[data-f="body"]').textContent(), /<script>window\.__xss=1<\/script>/);
   assert.equal(await b.page.evaluate(() => window.__xss), undefined);
-  assert.equal(await b.page.title(), '[가짜] 빌드 뒤 발행된 글 | 송도센터');
+  assert.equal(await b.page.title(), '[가짜] 빌드 뒤 발행된 글 | 송도센터 | WEIZMANN');
   assert.equal(await b.page.locator('meta[name="robots"]').getAttribute('content'), 'noindex,nofollow');
   await b.page.locator('.post__prev:not([hidden])').waitFor();
   assert.equal(await b.page.locator('.post__prev').getAttribute('href'), '/songdo/stories/101/');
@@ -398,7 +398,7 @@ test('센터 공지 대체 주소: 빌드 뒤 송도 공지 그리기 · 정적 
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/songdo/notices/view/?no=205', width, { data: DATA_MORE });
     await page.locator('h1', { hasText: '[가짜] 빌드 뒤 송도 공지' }).waitFor({ timeout: 10_000 });
-    assert.equal(await page.title(), '[가짜] 빌드 뒤 송도 공지 | 송도센터');
+    assert.equal(await page.title(), '[가짜] 빌드 뒤 송도 공지 | 송도센터 | WEIZMANN');
     assert.equal(await page.locator('.post__cta a').getAttribute('href'), '/reserve/?center=songdo&type=test');
     await page.locator('.post__prev:not([hidden])').waitFor({ timeout: 10_000 });
     assert.equal(await page.locator('.post__prev').getAttribute('href'), '/songdo/notices/202/');
@@ -1309,7 +1309,7 @@ test('설명회·간담회 안내 글: 신청 중 · 신청 마감 · 끝난 행
         assert.equal(m.kind, '간담회');
         assert.match(m.stateText, /^신청 받는 중 · 5월 13일\([월화수목금토일]\) 마감$/);
         assert.deepEqual(m.facts.map((f) => f.split('=')[0]), ['일시', '장소', '대상']);
-        assert.match(m.facts[0], /^일시=2099년 5월 15일\([월화수목금토일]\) 10:30–12:00$/);
+        assert.match(m.facts[0], /^일시=2099년 5월 15일\([월화수목금토일]\) 오전 10:30–오후 12:00$/);
         assert.equal(m.btnHref, `/reserve/?type=event&event=${EV_OPEN}&center=songdo`);
         assert.ok(m.btnHeight >= 44, '터치 44px');
         assert.equal(m.endHref, `/reserve/?type=event&event=${EV_OPEN}&center=songdo`);
@@ -1407,7 +1407,7 @@ test('설명회·간담회 안내 글: 기기 시간대를 바꿔도 같은 글�
     const list = texts.filter((t) => t[0] === route);
     assert.ok(list.every((t) => t[2] === list[0][2]), `${route}: 시간대마다 글자가 다름 ${JSON.stringify(list)}`);
   }
-  assert.match(texts[0][2], /2099년 5월 15일\([월화수목금토일]\) 10:30–12:00/);
+  assert.match(texts[0][2], /2099년 5월 15일\([월화수목금토일]\) 오전 10:30–오후 12:00/);
 });
 
 test('설명회·간담회 안내 글: 정적 글도 브라우저에서 다시 판정 — 빌드 뒤 [마감] · 행사가 지남 · 마감 풀기', async () => {
@@ -1578,9 +1578,15 @@ test('설명회 상세(/events/{id}/): 정원 없음 · 안내 글 링크 · 브
   await a.page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: 10_000 });
   assert.equal(await a.page.locator('[data-f="owner"]').textContent(), '송도센터 · 간담회');
   assert.match(await a.page.locator('[data-f="state"]').textContent(), /^신청 받는 중 · 5월 13일\([월화수목금토일]\) 마감$/);
-  assert.match(await a.page.locator('[data-f="date"]').textContent(), /^2099년 5월 15일\([월화수목금토일]\) 10:30–12:00$/);
+  assert.match(await a.page.locator('[data-f="date"]').textContent(), /^2099년 5월 15일\([월화수목금토일]\) 오전 10:30–오후 12:00$/);
   assert.equal(await a.page.locator('[data-f="target"]').textContent(), '[가짜] 중1~중2 학부모');
   assert.equal(await a.page.locator('[data-notice-link]').getAttribute('href'), '/songdo/notices/231/');
+  // 안내 글이 있는 설명회는 그 글 주소가 canonical(점검 M9). canonical 은 사이트 주소(PUBLIC_SITE_URL)가 있는 빌드에만 나온다
+  const canonical = a.page.locator('link[rel="canonical"]');
+  if (await canonical.count()) {
+    assert.match((await canonical.getAttribute('href')) ?? '', /\/songdo\/notices\/231\/$/);
+    assert.equal(await a.page.locator('meta[property="og:url"]').getAttribute('content'), await canonical.getAttribute('href'));
+  }
   assert.equal(await a.page.locator('[data-reserve]').isHidden(), false);
   assert.ok(!/정원|20명/.test(await a.page.locator('#event').textContent()));
   await axe(a.page, '설명회 상세 정적');

@@ -5,8 +5,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  eventLabel,
+  eventPickText,
   fetchUpcomingEvents,
   formatInterest,
+  TIME_OPTIONS,
   parseInterest,
   INTEREST_OPTIONS,
   MESSAGE_MAX,
@@ -242,7 +245,7 @@ test('설명회 조회: 센터 + 통합, 공개 · 마감 아님 · 신청 마�
   const seen: string[] = [];
   const now = new Date('2026-12-01T00:00:00Z');
   const rows = [
-    { id: 'e1', title: '설명회', event_at: '2026-12-06T05:00:00Z', center_id: null, apply_until: null, is_visible: true, is_closed: false },
+    { id: 'e1', title: '설명회', event_at: '2026-12-06T05:00:00Z', ends_at: '2026-12-06T06:30:00Z', center_id: null, location: '세미나실', apply_until: null, is_visible: true, is_closed: false },
     // 신청 마감이 지남 → 뺀다
     { id: 'e2', title: '지난 신청', event_at: '2026-12-08T05:00:00Z', center_id: 'songdo', apply_until: '2026-11-30T14:59:00Z', is_visible: true, is_closed: false },
     // 마감 누름(DB 조건이 빠진 응답이어도 화면에서 한 번 더 거른다)
@@ -257,7 +260,9 @@ test('설명회 조회: 센터 + 통합, 공개 · 마감 아님 · 신청 마�
     limit: () => Promise.resolve({ data: rows, error: null }),
   };
   const client = { from: (t: string) => (seen.push(`from:${t}`), chain) };
-  assert.deepEqual(await fetchUpcomingEvents(client as never, 'songdo', now), [{ id: 'e1', title: '설명회', event_at: '2026-12-06T05:00:00Z', center_id: null }]);
+  assert.deepEqual(await fetchUpcomingEvents(client as never, 'songdo', now), [
+    { id: 'e1', title: '설명회', event_at: '2026-12-06T05:00:00Z', center_id: null, ends_at: '2026-12-06T06:30:00Z', location: '세미나실' },
+  ]);
   assert.ok(seen.includes('from:events'));
   assert.ok(seen.includes('eq:is_visible=true') && seen.includes('eq:is_closed=false'));
   assert.ok(!seen.some((s) => /capacity|select:\*/.test(s)), '정원 · 전체 칸을 고르지 않는다');
@@ -276,6 +281,21 @@ test('설명회 조회: 센터 + 통합, 공개 · 마감 아님 · 신청 마�
   assert.deepEqual(await fetchUpcomingEvents(failing as never, 'songdo'), []);
   assert.deepEqual(await fetchUpcomingEvents(null, 'songdo'), []);
   assert.deepEqual(await fetchUpcomingEvents(client as never, 'bad,id'), []);
+});
+
+test('설명회 고르기 칸 글자 · 고른 설명회 줄: 방문자 표기 하나(점검 M5 · M6)', () => {
+  const ev = { id: 'e1', title: '[가짜] 초등 학부모 설명회', event_at: '2027-01-16T05:00:00Z', center_id: 'songdo' };
+  assert.equal(eventLabel(ev), '1월 16일(토) 오후 2:00 · [가짜] 초등 학부모 설명회');
+  assert.deepEqual(eventPickText({ ...ev, ends_at: '2027-01-16T06:30:00Z', location: '[가짜] 세미나실' }), {
+    title: '[가짜] 초등 학부모 설명회',
+    detail: '2027년 1월 16일(토) 오후 2:00–3:30 · [가짜] 세미나실',
+  });
+  assert.deepEqual(eventPickText(ev), { title: '[가짜] 초등 학부모 설명회', detail: '2027년 1월 16일(토) 오후 2:00' });
+});
+
+test('희망 시간: 빈 값("선택")은 막고, 화면 선택지 맨 앞은 빈 값이 아닌 시간이 아니다(점검 F2)', () => {
+  assert.equal(validateInquiry({ ...base, preferred_time: '' }, TODAY, CENTERS).preferred_time, '희망 시간을 선택해 주세요.');
+  assert.ok(!TIME_OPTIONS.includes(''), '빈 값은 시간 선택지가 아니다 — 화면이 "선택"으로 따로 둔다');
 });
 
 test('설명회 신청 거절 문구: DB 거절(5E)은 까닭을 알리고, 그 밖의 실패는 null(지금의 다시 시도 안내)', () => {

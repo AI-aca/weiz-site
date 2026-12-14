@@ -7,7 +7,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { phoneTelHref } from './phone.ts';
-import { canApply, toPostEvent } from './post-event.ts';
+import { canApply, eventWhen, eventWhenText, toPostEvent } from './post-event.ts';
 
 // ── 선택지 ────────────────────────────────────────────────
 
@@ -357,6 +357,9 @@ export interface UpcomingEvent {
   title: string;
   event_at: string;
   center_id: string | null;
+  /** 끝 시각 · 장소(고른 설명회 줄에 보인다, 없을 수 있음) */
+  ends_at?: string | null;
+  location?: string | null;
 }
 
 /**
@@ -373,7 +376,7 @@ export async function fetchUpcomingEvents(
   try {
     const { data, error } = await client
       .from('events')
-      .select('id,title,event_at,center_id,apply_until,is_visible,is_closed')
+      .select('id,title,event_at,ends_at,center_id,location,apply_until,is_visible,is_closed')
       .eq('is_visible', true)
       .eq('is_closed', false)
       .gte('event_at', now.toISOString())
@@ -385,24 +388,24 @@ export async function fetchUpcomingEvents(
       .map((r) => toPostEvent(r))
       .filter((e): e is NonNullable<typeof e> => e !== null && canApply(e, now.getTime()))
       .slice(0, 20)
-      .map((e) => ({ id: e.id, title: e.title, event_at: e.event_at, center_id: e.center_id }));
+      .map((e) => ({ id: e.id, title: e.title, event_at: e.event_at, center_id: e.center_id, ends_at: e.ends_at, location: e.location }));
   } catch {
     return [];
   }
 }
 
-/** 설명회 선택지 글자: "12월 6일(토) 14:00 · 제목" (한국 시간). */
+/** 설명회 선택지 글자: "12월 6일(토) 오후 2:00 · 제목" (한국 시간, 방문자 표기 하나 — post-event.ts eventWhenText). */
 export function eventLabel(event: Pick<UpcomingEvent, 'title' | 'event_at'>): string {
-  const when = new Intl.DateTimeFormat('ko-KR', {
-    timeZone: 'Asia/Seoul',
-    month: 'long',
-    day: 'numeric',
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).format(new Date(event.event_at));
-  return `${when} · ${event.title}`;
+  return `${eventWhenText({ event_at: event.event_at, ends_at: null })} · ${event.title}`;
+}
+
+/**
+ * 고른 설명회 줄(점검 M6): 고르기 칸은 좁은 폭(360)에서 이름이 잘리므로 칸 아래에 이름 · 일시 · 장소를 따로 보인다.
+ * 창 안 예약의 일정 줄(posts/reserve.ts)과 같은 글: 일시는 eventWhen(해 포함), 장소는 있을 때만.
+ */
+export function eventPickText(event: UpcomingEvent): { title: string; detail: string } {
+  const when = eventWhen({ event_at: event.event_at, ends_at: event.ends_at ?? null });
+  return { title: event.title, detail: event.location ? `${when} · ${event.location}` : when };
 }
 
 /** 화면에 보일 전화 링크. 첫 번호의 숫자·+ 만 남긴다("032-831-1552 / 1553" → tel:0328311552, src/lib/phone.ts). */
