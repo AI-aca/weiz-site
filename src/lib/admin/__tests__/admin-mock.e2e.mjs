@@ -1305,6 +1305,49 @@ async function main() {
       });
     }
 
+    // ── 내신 우수자 명단(W-HUB exam_honors_list): 자동 검사 맨 위 요약 한 줄 · 가린 꼴이 아닌 이름은 확인 받고 한 번 더 누르면 공개 ──
+    const rosterBody = (rows) =>
+      ['가짜 시험 우수자를 학년별로 소개합니다.', '', '::: 명단 펼침: 중1 · ' + rows.length + '명', '| 이름 | 학교 | 학년 | 점수 |', '| --- | --- | --- | --- |', ...rows.map((r) => `| ${r.join(' | ')} |`), ':::'].join('\n');
+    const ROSTER_CONFIRM = '명단에 가리지 않은 이름이 있습니다. 실제 이름이면 [고쳐서 공개]로 가리세요. 이름이 아니면 같은 버튼을 한 번 더 누르면 그대로 공개합니다.';
+    for (const width of [360, 1440]) {
+      await scenario(`명단 글 자동 검사 ${width}px: 요약 한 줄(명단 몇 명 · 가린 이름 꼴 · 90점 미만) · 가린 꼴이 아닌 이름은 공개 단추 앞에서 확인`, async () => {
+        const page = await newPage(width);
+        const t = { posts: [], events: [], results: [] };
+        const ok = [['가O진', '가짜중학교', '중1', '100'], ['나OO윤', '가짜제일중', '중1', '95.5'], ['다O', '가짜중학교', '중1', '90']];
+        t.posts.push(
+          reviewRow(41, 'pending', { type: 'story', category: '내신 우수자', consent_confirmed: true, author_id: null, requested_by: null, requested_at: '2026-12-09T01:00:00Z', title: '가짜 시험 우수자 명단', summary: '가짜 시험 요약입니다.', body: rosterBody(ok) }),
+          reviewRow(42, 'pending', { type: 'story', category: '내신 우수자', consent_confirmed: true, author_id: null, requested_by: null, requested_at: '2026-12-09T02:00:00Z', title: '가짜 시험 우수자 명단(고친 이름)', summary: '가짜 시험 요약입니다.', body: rosterBody([...ok, ['가나다', '가짜중학교', '중1', '91']]) }),
+        );
+        const log = await mock(page, ref, { admin: OWNER, tables: t, counts: queueCounts(t), filterState: true });
+        const patches = () => log.filter((l) => l.method === 'PATCH');
+        const kinds = () => page.locator('[data-review-check] [data-check-kind]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check-kind')}:${e.getAttribute('data-state')}`));
+
+        await page.goto(`${BASE}/admin/review/#post-41`);
+        await page.locator('[data-review-check] [data-roster-summary]').waitFor();
+        assert.equal(await page.locator('[data-roster-summary]').textContent(), '명단 3명 · 가린 이름 꼴 모두 맞음 · 90점 미만 0명');
+        assert.deepEqual(await kinds(), ['roster-summary:done', 'banned:done', 'privacy:done', 'placeholder:done']);
+        assert.equal(await page.locator('[data-publish-check]').getAttribute('data-publish-check'), 'ok');
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: path.join(OUT, `review-roster-ok-${width}.png`), fullPage: true });
+        await checkScreen(page, `명단 글 확인 ${width}`, width);
+
+        await page.goto(`${BASE}/admin/review/#post-42`);
+        await page.locator('[data-review-check] [data-publish-check="confirm"]').waitFor();
+        assert.equal(await page.locator('[data-roster-summary]').textContent(), '명단 4명 · 가린 이름 꼴 안 맞음 1건 · 90점 미만 0명');
+        assert.deepEqual(await kinds(), ['roster-summary:warn', 'banned:done', 'privacy:done', 'placeholder:done', 'roster_name:warn']);
+        assert.deepEqual(await page.locator('[data-review-check] [data-check-hit]').allTextContents(), ['명단 "중1 · 4명" 4째 줄: 가나다']);
+        await page.getByRole('button', { name: '공개', exact: true }).click();
+        assert.equal(await page.locator('[data-post-error]').textContent(), ROSTER_CONFIRM);
+        assert.equal(patches().length, 0, '첫 누름에 공개되었습니다');
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: path.join(OUT, `review-roster-warn-${width}.png`), fullPage: true });
+        await checkScreen(page, `명단 이름 확인 ${width}`, width);
+        await page.getByRole('button', { name: '공개', exact: true }).click();
+        await page.getByText('공개했습니다.', { exact: false }).waitFor();
+        assert.deepEqual(patches().pop().body, { status: 'published' });
+      });
+    }
+
     await scenario('공개 버튼 자동 검사: 대괄호를 확인한 뒤 금지 문구를 넣으면 다시 막힘(편집 화면)', async () => {
       const page = await newPage(390);
       const t = QUEUE();

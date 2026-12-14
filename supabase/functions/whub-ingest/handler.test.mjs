@@ -122,11 +122,11 @@ test('모양: JSON 아님 · UTF-8 아님 · 동의 없음 · 머리 키 불일�
   const sig = await hmacHex(SECRET, String(NOW_SEC), badUtf8);
   const r = await handle('POST', headersOf({ 'x-whub-timestamp': String(NOW_SEC), 'x-whub-signature': sig }), async () => badUtf8, w.deps);
   assert.equal(r.body.error, 'bad_json');
-  assert.deepEqual(await send(w, honorsBody({ consent_checked: false })), { status: 400, body: { ok: false, error: 'consent_required' } });
-  assert.deepEqual(await send(w, analysisBody(), { headers: { 'idempotency-key': 'other' } }), { status: 400, body: { ok: false, error: 'idempotency_key_mismatch' } });
+  assert.deepEqual(await send(w, honorsBody({ consent_checked: false })), { status: 400, body: { ok: false, error: 'consent_required', field: 'consent_checked' } });
+  assert.deepEqual(await send(w, analysisBody(), { headers: { 'idempotency-key': 'other' } }), { status: 400, body: { ok: false, error: 'idempotency_key_mismatch', field: 'idempotency_key' } });
   assert.deepEqual(await send(w, honorsBody({ image: { mime: 'image/jpeg', data_base64: fakeImage('image/png') } })), {
     status: 400,
-    body: { ok: false, error: 'image_mismatch' },
+    body: { ok: false, error: 'image_mismatch', field: 'image' },
   });
   untouched(w);
 });

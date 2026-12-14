@@ -5,10 +5,41 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { IMAGE_MAX_BASE64, IMAGE_MAX_BYTES } from './config.ts';
-import { decodeBase64, magicMatches, parseRequest } from './request.ts';
+import { decodeBase64, magicMatches, parseRequest as parseWithField } from './request.ts';
 import { analysisBody, fakeImage, honorsBody } from './test-fixtures.mjs';
 
 const bad = (code, status = 400) => ({ ok: false, code, status });
+/** 코드 · 상태만 비교하는 시험용(칸 자리 field 는 아래 "칸 자리" 시험이 따로 본다) */
+const parseRequest = (...a) => {
+  const r = parseWithField(...a);
+  if (r.ok) return r;
+  const rest = { ...r };
+  delete rest.field;
+  return rest;
+};
+
+test('칸 자리: 400 · 413 실패에 걸린 칸 이름(field)을 싣는다 — 값은 싣지 않는다, 본문 전체가 틀리면 없음', () => {
+  const field = (body, key = null) => parseWithField(body, key).field;
+  assert.equal(field(null), undefined);
+  assert.equal(field({ ...analysisBody(), idempotency_key: '키 값' }), 'idempotency_key');
+  assert.equal(field(analysisBody(), 'other'), 'idempotency_key');
+  assert.equal(field({ ...analysisBody(), kind: 'x' }), 'kind');
+  assert.equal(field({ ...analysisBody(), center_id: 'seoul' }), 'center_id');
+  assert.equal(field({ ...analysisBody(), school_name: '' }), 'school_name');
+  assert.equal(field({ ...analysisBody(), grade: '초6' }), 'grade');
+  assert.equal(field({ ...analysisBody(), year: 1999 }), 'year');
+  assert.equal(field({ ...analysisBody(), semester: '3학기' }), 'semester');
+  assert.equal(field({ ...analysisBody(), exam_name: '' }), 'exam_name');
+  assert.equal(field({ ...analysisBody(), subject: '영어' }), 'subject');
+  assert.equal(field({ ...analysisBody(), title: '가'.repeat(201) }), 'title');
+  assert.equal(field({ ...analysisBody(), summary: '가'.repeat(301) }), 'summary');
+  assert.equal(field({ ...analysisBody(), analysis: { overview: '' } }), 'analysis');
+  assert.equal(field(honorsBody({ consent_checked: 'true' })), 'consent_checked');
+  assert.equal(field(honorsBody({ caption: '가'.repeat(301) })), 'caption');
+  assert.equal(field(honorsBody({ image: { mime: 'image/gif', data_base64: 'AAAA' } })), 'image');
+  const r = parseWithField({ ...analysisBody(), center_id: 'seoul-가짜값' });
+  assert.equal(JSON.stringify(r).includes('가짜값'), false);
+});
 
 test('유형 A: 정상 요청을 정리해 돌려준다(비중 · 비율 숫자는 % 글자, 선택 칸 없음은 null, 모르는 칸은 버림)', () => {
   const r = parseRequest({ ...analysisBody(), extra: 'x', title: '  ', summary: null });

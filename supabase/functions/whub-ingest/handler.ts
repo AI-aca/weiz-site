@@ -6,14 +6,15 @@
  *   2. WHUB_INGEST_MODE 가 live 가 아니거나 공유 비밀 값이 없으면 503(DB · 저장소에 닿지 않음)
  *   3. Content-Length 또는 읽은 바이트가 15MB 를 넘으면 413
  *   4. 서명(x-whub-timestamp · x-whub-signature) 검증 실패 401
- *   5. UTF-8 · JSON · 요청 모양 검사 실패 400(이미지 10MB 초과는 413)
- *   6. 글을 만들어 글자 안전장치 — 막음이 있으면 422(칸 · 규칙 이름만)
+ *   5. UTF-8 · JSON · 요청 모양 검사 실패 400(이미지 10MB 초과는 413) — { ok: false, error, field? }(field 는 걸린 칸 자리, 값 없음)
+ *   6. 글을 만들어 글자 안전장치 — 막음이 있으면 422 { ok: false, error: 'guard_blocked', field, rule, blocks }(첫 걸림 + 모두, 칸 · 규칙 이름만)
  *   7. 멱등 선점: whub_ingest_logs 에 processing 줄을 넣는다. 같은 키가 이미 있으면
  *        succeeded + 같은 내용 → 200 { idempotent: true, post_id }(새 글 없음)
  *        succeeded + 다른 내용 → 409 idempotency_payload_mismatch
  *        processing          → 409 ingest_in_progress
  *        failed · rejected    → 409 idempotency_key_failed(새 키로 다시 보낸다 — 기록은 고치지 않음)
  *   8. 유형 B: 이미지를 media/{center_id}/exams/{sha256}.{ext} 에 올린다. 실패 → 기록 failed, 502
+ *      (유형 C 명단은 그림이 없어 이 단계를 건너뛴다 — 명단은 본문에 접는 명단으로 들어간다, render.ts)
  *   9. posts 에 pending 글을 넣는다(requested_at 을 직접 적음 — service_role 은 posts_guard 트리거가 건너뜀). 실패 → 기록 failed, 500
  *  10. 기록 succeeded(post_id · storage_path · guard_summary · 201) → 201
  * 400 · 401 · 422 는 기록 표에 남기지 않는다(키를 차지하지 않게 — 고친 요청을 같은 키로 다시 보낼 수 있다). 함수 기록(log)에는 코드만.
@@ -162,7 +163,8 @@ export async function handle(method: string, headers: HeaderGetter, readRawBody:
   }
   const headerKey = headers.get('idempotency-key') ?? headers.get('x-whub-idempotency-key');
   const parsed = parseRequest(json, headerKey);
-  if (!parsed.ok) return fail(parsed.status, parsed.code);
+  // 걸린 칸 자리(field — 맨 위 칸 이름, 명단은 groups[i].rows[j].칸)를 함께 돌려준다(값은 싣지 않는다)
+  if (!parsed.ok) return fail(parsed.status, parsed.code, parsed.field === undefined ? {} : { field: parsed.field });
   const req: IngestRequest = parsed.value;
 
   // 6. 글자 안전장치(이미지 주소는 아직 없다 — 글자 칸은 주소와 무관)
@@ -175,7 +177,8 @@ export async function handle(method: string, headers: HeaderGetter, readRawBody:
   const guard = checkIngestText(req, renderPost(req, ''), centerNames);
   if (guard.blocks.length > 0) {
     deps.log(`guard_blocked:${guard.blocks.map((b) => b.rule).join(',')}`);
-    return fail(422, 'guard_blocked', { blocks: guard.blocks });
+    // 400 과 같은 꼴로 첫 걸림의 칸 자리 · 규칙을 맨 위에 두고, 걸린 것 모두는 blocks 에(칸 · 규칙 이름만)
+    return fail(422, 'guard_blocked', { field: guard.blocks[0].field, rule: guard.blocks[0].rule, blocks: guard.blocks });
   }
 
   // 7. 멱등 선점
@@ -233,7 +236,8 @@ export async function handle(method: string, headers: HeaderGetter, readRawBody:
     attachments: [],
     pinned: false,
     status: 'pending',
-    consent_confirmed: req.kind === 'exam_honors',
+    // 우수자(유형 B 그림 · 유형 C 명단)는 W-HUB 가 동의 확인을 보내야만 받는다(request.ts consent_required)
+    consent_confirmed: req.kind !== 'exam_analysis',
     requested_at: nowIso,
     requested_by: null,
     author_id: null,
