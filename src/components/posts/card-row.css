@@ -60,9 +60,9 @@
   grid-auto-columns: 100%;
 }
 
-/* 768 ~ 1023: 44% 가로 넘김. 1 · 2장은 가운데, 3장 이상은 넘기는 줄이라 왼쪽부터(1024 이상에는 걸지 않는다 —
+/* 768 ~ 1023: 44% 가로 넘김. 1 · 2장은 가운데, 3장 이상은 넘기는 줄이라 왼쪽부터(1024 이상은 아래에서 다시 가운데 —
    넓은 화면 줄 끝에 홀로 남은 카드는 가운데, 통합 설명회 일정과 같은 꼴) */
-@media (min-width: 768px) and (max-width: 1023px) {
+@media (min-width: 768px) {
   .crow,
   .crow:has(> li:only-child) {
     grid-auto-columns: 44%;
@@ -83,6 +83,10 @@
     max-width: var(--container);
     margin: 0 auto;
     overflow: visible;
+  }
+
+  .crow:has(> li:nth-child(3)) {
+    justify-content: center;
   }
 
   .crow > li {
