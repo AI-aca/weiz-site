@@ -168,8 +168,12 @@ html.pmodal-lock {
   color: var(--c-ink);
 }
 
+/* 창 안 접수 완료: 바깥 상자가 없으니 테두리 상자 한 겹(세 예약 화면은 바깥 상자 한 겹 — form.css) */
 .pmr .bf-result {
   margin-top: 16px;
+  padding: 32px 20px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-img);
 }
 
 .pmr__lead[hidden],
@@ -236,6 +240,10 @@ html.pmodal-lock {
     height: auto;
     border-radius: var(--radius-img);
     transform: translateX(-50%);
+  }
+
+  .pmr .bf-result {
+    padding: 40px;
   }
 }
 

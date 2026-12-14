@@ -13,6 +13,7 @@
  * - forms 의 브라우저 코드(forms/internal)는 forms 안에서만 쓰는 것이라 가져오지 않는다(AGENTS.md 3절 영역 규칙). 같은 일을 lib/booking.ts 로 한다.
  */
 import {
+  BOOKING_HEADING,
   eventLabel,
   eventRejectText,
   INTEREST_OTHER,
@@ -41,7 +42,8 @@ interface CenterInfo {
   phoneText: string;
 }
 
-const HEADING: Record<string, string> = { event: '참석 예약', test: '진단 테스트 예약', consult: '상담 예약' };
+/** 종류별 제목 — 세 예약 화면(ReserveSection)의 참석 제목과 같은 곳(lib/booking BOOKING_HEADING)에서 꺼낸다 */
+const HEADING: Record<string, string> = BOOKING_HEADING;
 
 const NOTICE = {
   tooFast: '입력 내용을 확인한 뒤 잠시 후 다시 눌러 주세요.',
@@ -210,6 +212,8 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     // 설명회 고르기 칸은 미리 채워 숨긴다(고칠 수 없는 칸 — 오류는 양식 위 안내로)
     if (when === 'event') el.dataset.pmrHidden = '';
   }
+  // 설명회 참석은 학부모 연락처의 짝(희망 날짜)이 숨으므로 한 줄 전체로(세 예약 화면과 같음)
+  for (const el of form.querySelectorAll<HTMLElement>('[data-full-when]')) el.classList.toggle('bf-full', el.dataset.fullWhen === kind);
   const eventSelect = control(form, 'event_id');
   if (eventSelect instanceof HTMLSelectElement) {
     eventSelect.replaceChildren(...(event ? [new Option(eventLabel(event), event.id, true, true)] : [new Option('', '')]));

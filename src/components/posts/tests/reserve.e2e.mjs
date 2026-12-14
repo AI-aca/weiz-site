@@ -789,12 +789,27 @@ const rowsOf = (page, scope) =>
     return [...rows.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
   });
 const textOf = (page, sel) => page.locator(sel).first().evaluate((el) => el.textContent.replace(/\s+/g, ' ').trim());
+/** 학부모 연락처 칸이 양식 한 줄 전체인가(참석은 짝 희망 날짜가 숨어 한 줄 전체 — 채점 #136 고침) */
+const phoneFull = (page, scope) =>
+  page.locator(`${scope} .bf-form`).evaluate((form) => {
+    const f = form.querySelector('[name="parent_phone"]').closest('.bf-field').getBoundingClientRect();
+    return Math.abs(f.width - form.getBoundingClientRect().width) < 1;
+  });
+/** 접수 완료 글에서 바깥(scope 앞)까지 테두리 있는 상자 — 한 겹이어야 한다 */
+const bordersUp = (page, sel, stop) =>
+  page.locator(sel).evaluate((el, stopSel) => {
+    const out = [];
+    for (let n = el; n && !n.matches(stopSel); n = n.parentElement) {
+      if (parseFloat(getComputedStyle(n).borderTopWidth) > 0) out.push(n.className);
+    }
+    return out;
+  }, stop);
 
 const POPUPS = [
   {
     name: 'notice-card',
     kind: 'event',
-    from: '/songdo/notices/?kind=event',
+    from: '/songdo/notices/?kind=meeting', // 간담회는 종류 칩 meeting(#135 공지 종류 6종)
     click: (page) => card(page, '[가짜] 중등 학부모 간담회 안내').locator('[data-slot="ev-reserve"]').click(),
   },
   {
@@ -837,6 +852,24 @@ test('창 안 예약 3종: 세 예약 화면과 같은 칸 · 순서 · 2열 짝
         .filter((r) => r.length > 0);
       assert.deepEqual(popupRows, want, `${p.name} ${width}: 창 안 칸 줄이 /reserve/ 와 다름`);
       if (width >= 768) assert.ok(popupRows.some((r) => r.join() === '학생 이름,학교,학년'), `${p.name} ${width}: 2열 짝(학생 이름 | 학교 · 학년)`);
+      // 학부모 연락처: 참석이면 한 줄 전체(1440 에서 오른쪽 반 빈 줄 없음), 세 예약 화면과 같음
+      const full = await phoneFull(page, 'dialog.pmodal');
+      assert.equal(full, await phoneFull(ref.page, '#reserve'), `${p.name} ${width}: 학부모 연락처 폭이 /reserve/ 와 다름`);
+      if (width >= 768) assert.equal(full, p.kind === 'event', `${p.name} ${width}: 학부모 연락처 한 줄 전체는 참석만`);
+      // 제목: 참석이면 창과 세 예약 화면이 같은 "참석 예약"(lib/booking BOOKING_HEADING)
+      const refTitle = await ref.page.locator('#reserve-title').innerText().then((t) => t.replace(/\s+/g, ' ').trim());
+      if (p.kind === 'event') {
+        assert.equal(await textOf(page, '#pmodal-title'), '참석 예약');
+        assert.equal(refTitle, '참석 예약', `${p.name}: /reserve/?type=event 제목`);
+      } else {
+        assert.equal(refTitle, '진단 테스트 · 상담 예약');
+      }
+      // 기타 글 칸 안내(placeholder)도 같은 글
+      assert.equal(
+        await page.locator('dialog.pmodal [name="interest_other"]').getAttribute('placeholder'),
+        await ref.page.locator('#reserve [name="interest_other"]').getAttribute('placeholder'),
+      );
+      assert.equal(await page.locator('dialog.pmodal [name="interest_other"]').getAttribute('placeholder'), '기타 관심 분야(100자 이내)');
 
       // 동의문 · 빈 칸 오류 글자
       assert.equal(await textOf(page, 'dialog.pmodal .bf-consent'), await textOf(ref.page, '#reserve .bf-consent'), `${p.name}: 동의문`);
@@ -884,6 +917,8 @@ test('창 안 예약 3종: 세 예약 화면과 같은 칸 · 순서 · 2열 짝
         assert.equal(await textOf(page, `dialog.pmodal ${sel}`), await textOf(ref.page, `#reserve ${sel}`), `${p.name}: ${sel}`);
       }
       await shot(page, `popup-${p.name}-done-${width}.png`);
+      // 접수 완료: 창은 테두리 상자 한 겹(세 예약 화면은 바깥 흰 상자 한 겹 — forms.e2e)
+      assert.deepEqual(await bordersUp(page, 'dialog.pmodal [data-booking-result]', 'dialog'), ['bf-result'], `${p.name} ${width}: 접수 완료 상자 한 겹`);
       assert.deepEqual(errors, []);
       assert.deepEqual(ref.errors, []);
       await ref.context.close();
