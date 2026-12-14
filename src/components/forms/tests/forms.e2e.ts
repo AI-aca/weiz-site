@@ -414,7 +414,16 @@ test('세 예약 화면: 종류마다 보이는 칸 이름 목록 · 순서 · �
   assert.ok(seen.test['/'].labels.includes('궁금한 점') && seen.consult['/'].labels.includes('궁금한 점'));
   assert.ok(!seen.event['/'].labels.includes('궁금한 점'));
   for (const kind of ['test', 'consult', 'event']) {
-    for (const p of pages) assert.equal(seen[kind][p].terms.includes('궁금한 점'), kind !== 'event', `${kind} ${p}: 동의문 수집 항목`);
+    for (const p of pages) {
+      // 보이는 칸 = 동의문 수집 항목(개인정보 칸: 학생 이름 · 학교 · 학년 · 학부모 연락처 · 희망 날짜·시간 · 궁금한 점)
+      const s = seen[kind][p];
+      const fromFields = [
+        ...['학생 이름', '학교', '학년', '학부모 연락처'].filter((n) => s.labels.includes(n)),
+        ...(s.labels.includes('희망 날짜') && s.labels.includes('희망 시간') ? ['희망 날짜·시간'] : []),
+        ...(s.labels.includes('궁금한 점') ? ['궁금한 점(입력한 경우)'] : []),
+      ];
+      assert.equal(s.terms, fromFields.join(', '), `${kind} ${p}: 보이는 칸 = 동의문 수집 항목`);
+    }
   }
   assert.ok(seen.event['/'].labels.includes('설명회·간담회 선택') && !seen.event['/'].labels.includes('희망 날짜'));
 });
