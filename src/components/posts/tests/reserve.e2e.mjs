@@ -621,8 +621,11 @@ test('창 안 예약 3종: 세 예약 화면과 같은 칸 · 순서 · 2열 짝
       if (p.kind === 'event') {
         assert.equal(await page.locator('dialog.pmodal [name="message"]').isHidden(), true);
         assert.equal(await msgItem.evaluate((el) => el.hidden), true);
+        // 동의문 수집 항목도 받는 칸과 같게: 희망 날짜·시간 빠짐
+        assert.equal(await page.locator('dialog.pmodal .bf-terms [data-when="schedule"]').evaluate((el) => el.hidden), true);
       } else {
         assert.equal(await msgItem.evaluate((el) => el.hidden), false);
+        assert.equal(await page.locator('dialog.pmodal .bf-terms [data-when="schedule"]').evaluate((el) => el.hidden), false);
         await page.locator('dialog.pmodal [name="message"]').fill('[가짜] 궁금한 점');
       }
       if (p.kind === 'test') {
