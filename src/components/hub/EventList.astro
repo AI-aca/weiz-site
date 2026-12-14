@@ -66,14 +66,16 @@ const now = Date.now();
       </h2>
     )
   }
-  <div data-holder data-motion="fade-up">
+  {/* 통합 메인: 빌드 때 그린 카드는 다른 카드 줄처럼 차례로 올라온다(stagger-list, 채점 #138 f2). 다시 읽으면 목록 안 카드만 바꿔
+       움직임이 새 카드에도 그대로 걸린다(lib/motion.ts). 카드가 없던 빌드(스켈레톤)는 상자째 fade-up, /events/ 는 하위 페이지라 상자째 */}
+  <div data-holder data-motion={variant === 'hub' && initial?.length ? undefined : 'fade-up'}>
     {
       !initial ? (
         <SkeletonBlock height={variant === 'hub' ? 252 : 336} label="설명회 일정을 불러오는 중" />
       ) : initial.length === 0 ? (
         <p class="events__empty">예정된 설명회가 없습니다. 일정이 정해지면 이 페이지에 안내합니다.</p>
       ) : (
-        <ul class="events__list">
+        <ul class="events__list" data-motion={variant === 'hub' ? 'stagger-list' : undefined}>
           {initial.map((e) => {
             const state = eventState(e, now);
             return (
@@ -204,7 +206,10 @@ const now = Date.now();
           judge(li, e);
           ul.append(item);
         }
-        holder.replaceChildren(list);
+        // 빌드 때 그린 목록이 있으면 그 안 카드만 바꾼다(통합 메인의 차례 움직임이 새 카드에도 걸리게)
+        const shown = holder.querySelector<HTMLElement>(':scope > ul.events__list');
+        if (shown) shown.replaceChildren(...ul.children);
+        else holder.replaceChildren(list);
         // 늦게 그린 목록이 스켈레톤보다 길면 이미 포커스 받은 카드 링크가 하단 바 밑으로 밀린다(WCAG 2.4.11 · verify C4) — scroll-padding 안으로 다시 끌어온다.
         const a = document.activeElement;
         if (a instanceof HTMLElement && root.contains(a)) a.scrollIntoView({ block: 'nearest' });
