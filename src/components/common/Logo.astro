@@ -1,0 +1,27 @@
+---
+/**
+ * 로고 그림(원장님이 준 로고의 빨간색을 홈페이지 남색으로 바꾼 것, 원장님 지시 2026-12-15).
+ * 파일은 node scripts/logo.mjs 가 images/source/logo 원본을 줄여 public/logo 에 만든다(높이 40 기준 1 · 2 · 3배).
+ * - tone="light": 밝은 바탕용(원 · 세로 글자 남색) — 머리(SiteHeader · CenterHeader)
+ * - tone="dark": 남색 바탕용(원 밝은 남색, 세로 글자 흰색) — 바닥(Footer)
+ * 사이트 이름 글자(BRAND)를 늘 옆에 같이 두므로 그림은 대체 글자를 비워(alt="") 이름이 두 번 읽히지 않게 한다.
+ * 보이는 크기는 부모가 CSS 로 높이만 정한다(width: auto). width · height 속성이 있어 그림을 받기 전에도 자리가 잡힌다.
+ */
+interface Props {
+  tone: 'light' | 'dark';
+  class?: string;
+}
+
+const { tone, class: className } = Astro.props;
+const src = (h: number) => `/logo/weizmann-${tone}-h${h}.png`;
+---
+
+<img
+  class={className}
+  src={src(40)}
+  srcset={`${src(40)} 1x, ${src(80)} 2x, ${src(120)} 3x`}
+  width="52"
+  height="40"
+  alt=""
+  decoding="async"
+/>

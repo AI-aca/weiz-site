@@ -1,10 +1,11 @@
 ---
 /**
  * 통합 헤더(docs/03 상단 헤더, docs/04 0절).
- * 모바일: 로고 · [상담 예약] · 햄버거 → 펼침 메뉴(항목 52px, 18px).
+ * 모바일: 로고(그림 + 이름 글자) · [상담 예약] · 햄버거 → 펼침 메뉴(항목 52px, 18px).
  * PC(1024+): 가운데 메뉴 노출, 햄버거 숨김. 방문자 로그인 링크는 두지 않는다.
  */
 import { BRAND, HUB_NAV } from '../../lib/site';
+import Logo from './Logo.astro';
 
 interface Props {
   /** [상담 예약] 버튼 목적지. 통합 메인은 같은 페이지의 '#reserve' 를 넘긴다. */
@@ -16,7 +17,7 @@ const { reserveHref = '/reserve/' } = Astro.props;
 
 <header class="site-header" data-site-header data-motion="hero-header">
   <div class="container site-header__bar">
-    <a class="site-header__logo" href="/">{BRAND}</a>
+    <a class="site-header__logo" href="/"><Logo tone="light" />{BRAND}</a>
     <nav class="site-header__desk" aria-label="주 메뉴">
       {HUB_NAV.map((item) => <a href={item.href}>{item.label}</a>)}
     </nav>
@@ -91,14 +92,26 @@ const { reserveHref = '/reserve/' } = Astro.props;
     height: var(--header-h);
   }
 
+  /*
+   * 로고 그림 + 이름 글자(2026-12-15). 360px 에서 [상담 예약] 과 한 줄에 들어가게 휴대폰은 그림 32px · 글자 22px,
+   * 768px 부터 그림 40px · 글자 26px(원래 크기). 그림은 alt=""라 링크 이름은 글자(BRAND) 하나다.
+   */
   .site-header__logo {
     display: inline-flex;
+    flex-shrink: 0;
     align-items: center;
+    gap: 8px;
     min-height: var(--tap);
     font-family: var(--f-accent);
-    font-size: 26px;
-    letter-spacing: 0.18em;
+    font-size: 22px;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
     text-decoration: none;
+  }
+
+  .site-header__logo :global(img) {
+    width: auto;
+    height: 32px;
   }
 
   .site-header__desk {
@@ -163,6 +176,18 @@ const { reserveHref = '/reserve/' } = Astro.props;
     min-height: 52px;
     font-size: 18px;
     text-decoration: none;
+  }
+
+  @media (min-width: 768px) {
+    .site-header__logo {
+      gap: 10px;
+      font-size: 26px;
+      letter-spacing: 0.18em;
+    }
+
+    .site-header__logo :global(img) {
+      height: 40px;
+    }
   }
 
   @media (min-width: 1024px) {

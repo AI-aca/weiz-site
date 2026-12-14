@@ -7,6 +7,7 @@
  */
 import type { Center } from '../../lib/centers';
 import { BRAND } from '../../lib/site';
+import Logo from './Logo.astro';
 
 type FooterCenter = Pick<
   Center,
@@ -37,7 +38,10 @@ function bizRows(c: FooterCenter) {
     {
       props.variant === 'hub' ? (
         <>
-          <p class="site-footer__logo">{BRAND}</p>
+          <p class="site-footer__logo">
+            <Logo tone="dark" />
+            {BRAND}
+          </p>
           <p>사이트 운영: [운영 주체 법인명] · [대표자] · [사업자등록번호]</p>
           <div class="site-footer__centers">
             {props.centers.map((c) => (
@@ -66,6 +70,7 @@ function bizRows(c: FooterCenter) {
       ) : (
         <>
           <p class="site-footer__logo">
+            <Logo tone="dark" />
             {BRAND} <span class="site-footer__center-name">{props.center.name}</span>
           </p>
           <dl class="site-footer__dl">
@@ -119,12 +124,23 @@ function bizRows(c: FooterCenter) {
     color: var(--c-accent-soft);
   }
 
+  /* 로고 그림(남색 바탕용, 높이 40px) + 이름 글자(2026-12-15). 그림은 alt="" — 이름은 글자로 한 번만 읽힌다. */
   .site-footer__logo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 4px;
     margin-bottom: 10px;
     font-family: var(--f-accent);
     font-size: 24px;
     letter-spacing: 0.18em;
     color: var(--c-on-dark);
+  }
+
+  .site-footer__logo :global(img) {
+    width: auto;
+    height: 40px;
   }
 
   .site-footer__center-name {

@@ -39,6 +39,12 @@ const ogImage = seo.image
     <title>{title}</title>
     <meta name="description" content={description} />
     {noindex && <meta name="robots" content="noindex,nofollow" />}
+    {/* 탭 아이콘: 밝은 바탕용 로고를 정사각형에 여백을 두고 넣은 것(node scripts/logo.mjs, 2026-12-15).
+        /favicon.ico 는 링크가 없는 주소(RSS 등)에서 브라우저가 찾는 것 */}
+    <link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32" />
+    <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192" />
+    <link rel="icon" href="/icon-512.png" type="image/png" sizes="512x512" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="180x180" />
     {
       !noindex && (
         <Seo
