@@ -1,7 +1,8 @@
 ---
 /**
  * 센터 페이지 헤더(docs/05 0절, 하위 페이지 공통).
- * ‹(통합 메인으로) · WEIZ + 센터명 ▾(5개 센터 목록 펼침) · [상담 예약]
+ * ‹ + 로고 그림(통합 메인으로) · WEIZMANN + 센터명 ▾(5개 센터 목록 펼침) · [상담 예약]
+ * 로고 그림은 통합 메인으로 가는 링크 안에 둔다(alt="" — 링크 이름은 "통합 메인으로", 사이트 이름은 옆 글자로 한 번만 읽힌다).
  * 아래 48px 칩 띠(가로 스크롤). 칩은 /{센터}/#섹션 링크라 하위 페이지에서도 그대로 동작한다.
  *
  * 칩은 항상 모두 보인다. 글이 0건인 칸(센터 이야기·공지사항)도 칸에 '준비 중입니다'를 보이므로 칩을 감추지 않는다
@@ -12,6 +13,7 @@
  */
 import type { Center } from '../../lib/centers';
 import { BRAND, CENTER_CHIPS, centerPath } from '../../lib/site';
+import Logo from './Logo.astro';
 
 interface Props {
   center: Pick<Center, 'id' | 'name'>;
@@ -30,6 +32,7 @@ const listId = `center-switch-${center.id}`;
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <path d="M15 5l-7 7 7 7" stroke="currentColor" stroke-width="1.6"></path>
         </svg>
+        <Logo tone="light" />
       </a>
       <button
         class="center-header__switch"
@@ -129,23 +132,39 @@ const listId = `center-switch-${center.id}`;
     min-width: 0;
   }
 
+  /*
+   * ‹ 와 로고 그림을 한 링크(누르는 자리 높이 44px)로. ‹ 는 전과 같은 자리(왼쪽 12px 안쪽)에 둔다.
+   * 360px 에서 가장 긴 센터명(시흥배곧센터 · 김포한강센터)까지 한 줄에 들어가게 휴대폰은 그림 24px,
+   * 센터 바꾸기 단추 · 상담 예약의 안쪽 여백을 조금 줄였다(2026-12-15). 768px 부터 그림 36px.
+   */
   .center-header__back {
     display: inline-flex;
     flex-shrink: 0;
     align-items: center;
-    justify-content: center;
-    width: var(--tap);
+    min-width: var(--tap);
     height: var(--tap);
     margin-left: -12px;
+    padding-left: 12px;
+  }
+
+  /* ‹ 그림의 오른쪽 빈자리(약 7px)를 줄여 로고를 붙인다 */
+  .center-header__back svg {
+    flex-shrink: 0;
+    margin-right: -5px;
+  }
+
+  .center-header__back :global(img) {
+    width: auto;
+    height: 24px;
   }
 
   .center-header__switch {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     min-width: 0;
     min-height: var(--tap);
-    padding: 0 4px;
+    padding: 0 4px 0 2px;
     border: 0;
     background: transparent;
   }
@@ -175,7 +194,7 @@ const listId = `center-switch-${center.id}`;
     flex-shrink: 0;
     align-items: center;
     min-height: var(--tap);
-    padding: 0 12px;
+    padding: 0 10px;
     border-radius: var(--radius-pill);
     background: var(--c-gold);
     color: var(--c-ink);
@@ -267,8 +286,13 @@ const listId = `center-switch-${center.id}`;
   }
 
   @media (min-width: 768px) {
+    .center-header__back :global(img) {
+      height: 36px;
+    }
+
     .center-header__switch {
       gap: 8px;
+      padding: 0 4px;
     }
 
     .center-header__brand {
