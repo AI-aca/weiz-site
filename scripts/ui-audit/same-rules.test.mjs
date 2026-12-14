@@ -71,6 +71,7 @@ const cases = {
   '같은 목록 안 줄끼리 카드 높이 다름': (v) => (v.pages['/songdo/@1440'].sections[0].cards[0].lineHeights = [[444, 444, 444], [391]]),
   '설명회 줄 끝 카드가 왼쪽': (v) => (v.pages['/@1440'].sections[1].cards[0].lastLineOffset = -313),
   '작은 윗글 → 제목 간격 한 곳만 다름(360)': (v) => (v.pages['/@360'].sections[1].head.kicker.gap = 16),
+  '글 목록 카드 높이 다름(신청 상태 칸)': (v) => Object.assign(v.pages['/notices/@1440'].sections[0].cards[0], { cardHeights: [446, 519, 446], titleLines: [2, 2, 2] }),
   '카드 1장 폭 덜 참': (v) => (v.single['/songdo/#stories'].card = 250),
   '빈 상태 글자 다름': (v) => (v.empty['/notices/'] = '글이 없습니다'),
 };

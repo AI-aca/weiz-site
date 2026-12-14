@@ -11,6 +11,8 @@
  *   motion  카드가 여럿인 목록은 차례로 올라옴(stagger-list)
  *   rows    카드 줄 구역: 360 카드 폭 비율(78%), 1440 한 줄 칸 수, 넓은 화면 마지막 줄의 덜 찬 카드(홀로 남은 카드)는 가운데,
  *           같은 목록 안 줄끼리 카드 높이 같음(채점 #138 막는 것 1 · 2 를 놓친 것 — 막는 것 3)
+ *   plist   글 목록 페이지(ul.plist__list): 한 목록 안 카드 높이 같음 — 신청 상태 칸이 든 카드도(제목이 두 줄을 넘는 카드는 빼고 —
+ *           제목은 자르지 않음, PostCard)
  *   single  360 에서 카드 줄에 1장이면 폭을 채움
  *   empty   글 목록 0건 글자
  * 의도된 차이는 INTENDED 에 이유와 함께 적는다(여기 없는 차이는 실패).
@@ -148,6 +150,13 @@ export function checkSame(v) {
           if (hs.length >= 2) {
             checks += 1;
             if (Math.max(...hs) - Math.min(...hs) > 2) fails.push(`카드 줄 높이: ${at2} 같은 목록 안 카드 높이가 줄마다 다름 ${JSON.stringify(g.lineHeights)}(요약 · 제목 자리를 늘 잡음 — PostCard)`);
+          }
+        }
+        for (const g of (s.cards ?? []).filter((x) => x.name === 'ul.plist__list' && x.cardHeights)) {
+          const hs = g.cardHeights.filter((_, i) => (g.titleLines?.[i] ?? 0) <= 2);
+          if (hs.length >= 2) {
+            checks += 1;
+            if (Math.max(...hs) - Math.min(...hs) > 2) fails.push(`목록 카드 높이: ${key}@${width} 한 목록 안 카드 높이가 다름 ${[...new Set(hs)].join(' · ')}(신청 상태 칸은 카드 안 요약 자리 — posts/card-event.css)`);
           }
         }
         for (const g of s.cards ?? []) {

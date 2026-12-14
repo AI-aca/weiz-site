@@ -171,6 +171,7 @@ export function sectionsInPage() {
         rowUneven: [...rows.values()].some((hs) => Math.max(...hs) - Math.min(...hs) > 2),
         widths: cards.map((c) => Math.round(c.getBoundingClientRect().width)),
         lineCounts: lines.map((l) => l.length),
+        cardHeights: cards.map((c) => (c.classList.contains('pcard__link') ? c.parentElement : c).offsetHeight),
         lineHeights: lines.map((l) => l.map((e) => e.offsetHeight)),
         cardRatio: Math.round((cards[0].getBoundingClientRect().width / innerW) * 100) / 100,
         lastLineOffset: Math.round((lastL + lastR) / 2 - (innerL + innerW / 2)),
