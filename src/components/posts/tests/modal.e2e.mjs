@@ -62,7 +62,8 @@ async function open(pathname, width = 360, { data = DATA, js = true, reduced = f
   });
   await context.route('**/rest/v1/**', async (route) => {
     const req = route.request();
-    const rows = respond(req.url(), data);
+    let rows;
+    try { rows = respond(req.url(), data); } catch (e) { if (e.status) return route.fulfill({ status: e.status, json: e.body }); throw e; } // 가짜 DB 거절(events 칸별 권한 401 42501)
     if (wantsObject(req.headers().accept)) {
       return rows.length ? route.fulfill({ json: rows[0] }) : route.fulfill({ status: 406, json: { code: 'PGRST116' } });
     }

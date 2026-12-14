@@ -64,6 +64,8 @@ async function open(pathname, width = 360, { data = DATA, js = true, reject = nu
   });
   const posts = [];
   const requests = [];
+  /** 가짜 DB 가 거절한 조회(운영 anon 권한 밖 — 401 42501). 화면은 빌드 목록으로 남아 글만으로는 안 보이므로 따로 센다 */
+  const denied = [];
   await context.route('**/rest/v1/**', async (route) => {
     const req = route.request();
     requests.push(`${req.method()} ${req.url()}`);
@@ -72,7 +74,8 @@ async function open(pathname, width = 360, { data = DATA, js = true, reject = nu
       if (reject) return route.fulfill({ status: 400, json: { code: 'P0001', message: reject } });
       return route.fulfill({ status: 201, body: '' });
     }
-    const rows = respond(req.url(), data);
+    let rows;
+    try { rows = respond(req.url(), data); } catch (e) { if (!e.status) throw e; denied.push(`${e.status} ${req.url()}`); return route.fulfill({ status: e.status, json: e.body }); } // 가짜 DB 거절(events 칸별 권한 401 42501)
     if (wantsObject(req.headers().accept)) {
       return rows.length ? route.fulfill({ json: rows[0] }) : route.fulfill({ status: 406, json: { code: 'PGRST116' } });
     }
@@ -86,7 +89,7 @@ async function open(pathname, width = 360, { data = DATA, js = true, reject = nu
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(BASE + pathname);
-  return { page, errors, context, posts, requests };
+  return { page, errors, context, posts, requests, denied };
 }
 
 async function axe(page, label) {
@@ -121,12 +124,22 @@ async function fillPerson(page) {
 
 const KIND_KEYS = ['newsletter', 'briefing', 'meeting', 'class', 'event', 'general'];
 const KIND_LABELS = { newsletter: '소식지', briefing: '설명회', meeting: '간담회', class: '개강반', event: '행사', general: '일반 공지' };
+test('가짜 DB: anon 은 events 를 칸별로만 — 빈 끼워 넣기 · * · 권한 밖 칸은 401 42501, 칸을 적으면 통과(운영 2026-12-14 확인과 같게)', () => {
+  const base = 'http://fake/rest/v1/';
+  const denied = (e) => e.status === 401 && e.body?.code === '42501';
+  assert.throws(() => respond(`${base}posts?select=id,ek:events()&ek.kind=in.(briefing)&ek=not.is.null`, FAKE_TABLES), denied);
+  assert.throws(() => respond(`${base}events?select=*`, FAKE_TABLES), denied);
+  assert.throws(() => respond(`${base}events?select=id,capacity`, FAKE_TABLES), denied);
+  assert.doesNotThrow(() => respond(`${base}posts?select=id,ek:events(id)&ek.kind=in.(briefing)&ek=not.is.null`, FAKE_TABLES));
+  assert.doesNotThrow(() => respond(`${base}events?select=id,kind&is_visible=eq.true`, FAKE_TABLES));
+});
+
 /** 최신 조회 요청(글 목록) 가운데 마지막 것 */
 const lastPostsRequest = (requests) => [...requests].reverse().find((u) => /^GET .*\/rest\/v1\/posts\?/.test(u)) ?? '';
 
 test('공지 종류 고르기: 실제 있는 종류만 칩 · 6종 모두 고르면 그 종류만(빌드 목록 · 최신 조회 모두) · 360 · 768 · 1280', async () => {
   for (const width of [360, 768, 1280]) {
-    const { page, errors, context, requests } = await open('/songdo/notices/', width);
+    const { page, errors, context, requests, denied } = await open('/songdo/notices/', width);
     await settle(page);
     const chips = page.locator('nav[aria-label="공지사항 종류"] a');
     // 원장님 결정 2026-12-14: 소식지 / 설명회 / 간담회 / 개강반 / 행사 / 일반 공지(설명회 · 간담회 · 행사는 안내 글의 짝 일정 종류)
@@ -141,10 +154,13 @@ test('공지 종류 고르기: 실제 있는 종류만 칩 · 6종 모두 고르
     const titles = await page.locator('[data-list] [data-slot="title"]').allTextContents();
     assert.deepEqual(titles.sort(), ['[가짜] 5개 센터 통합 설명회 안내', '[가짜] 마감된 설명회 안내'].sort());
     assert.equal(await chips.filter({ hasText: /^설명회$/ }).getAttribute('aria-current'), 'true');
-    // 최신 조회는 짝 일정을 빈 끼워 넣기로 끌어와 거른다(ek.kind=in.(briefing) + ek=not.is.null — 일정 id 를 늘어놓지 않음)
+    // 최신 조회는 짝 일정을 끼워 넣기로 끌어와 거른다(ek.kind=in.(briefing) + ek=not.is.null — 일정 id 를 늘어놓지 않음).
+    // 끼워 넣기에는 칸(id)을 적는다: 운영 anon 은 events 를 칸별로만 읽어 빈 events() 는 401 42501(2026-12-14 운영 확인)
+    assert.deepEqual(denied, [], '최신 조회가 운영 anon 권한 안(가짜 DB 거절 0건)');
     const q = decodeURIComponent(lastPostsRequest(requests));
     assert.match(q, /template=eq\.event_notice/);
-    assert.match(q, /select=[^&]*ek:events\(\)/);
+    assert.match(q, /select=[^&]*ek:events\(id\)/, '끼워 넣기에 칸(id)을 적음');
+    assert.doesNotMatch(q, /events\(\)/, '빈 끼워 넣기는 운영 anon 에서 401');
     assert.match(q, /ek\.kind=in\.\(briefing\)/);
     assert.match(q, /ek=not\.is\.null/);
     assert.doesNotMatch(q, /event_id=(not\.)?in\./, '예전 id 늘어놓기');
@@ -171,6 +187,7 @@ test('공지 종류 고르기: 실제 있는 종류만 칩 · 6종 모두 고르
     assert.equal(await all.page.locator('nav[aria-label="공지사항 종류"] a[aria-current="true"]').textContent().then((t) => t.trim()), KIND_LABELS[key]);
     await shot(all.page, `notice-kinds-${key}-360.png`, true);
   }
+  assert.deepEqual(all.denied, [], '6종 최신 조회 모두 가짜 DB 거절 0건');
   assert.deepEqual(all.errors, []);
   await all.context.close();
   // 예전 주소 ?kind=event 는 지금 "행사"로 열린다(깨지지 않음) · 간담회 주소도 바로 열림

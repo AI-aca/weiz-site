@@ -90,7 +90,8 @@ async function open(pathname, width = 390, { data = DATA, init = null, delay = 0
     const req = route.request();
     methods.push(req.method());
     urls.push(decodeURIComponent(req.url()));
-    const rows = respond(req.url(), data);
+    let rows;
+    try { rows = respond(req.url(), data); } catch (e) { if (e.status) return route.fulfill({ status: e.status, json: e.body }); throw e; } // 가짜 DB 거절(events 칸별 권한 401 42501)
     if (wantsObject(req.headers().accept)) {
       return rows.length ? route.fulfill({ json: rows[0] }) : route.fulfill({ status: 406, json: { code: 'PGRST116' } });
     }
@@ -1460,7 +1461,8 @@ async function openEv(pathname, { time = null, events = 'ok', width = 360 } = {}
     const isEvents = req.url().includes('/rest/v1/events?');
     if (isEvents && events === 'abort') return route.abort('internetdisconnected');
     if (isEvents && events === '500') return route.fulfill({ status: 500, json: { code: 'XX000', message: '[가짜] 서버 오류' } });
-    const rows = respond(req.url(), isEvents && events === 'empty' ? { ...DATA, events: [] } : DATA);
+    let rows;
+    try { rows = respond(req.url(), isEvents && events === 'empty' ? { ...DATA, events: [] } : DATA); } catch (e) { if (e.status) return route.fulfill({ status: e.status, json: e.body }); throw e; } // 가짜 DB 거절(events 칸별 권한 401 42501)
     if (wantsObject(req.headers().accept)) {
       return rows.length ? route.fulfill({ json: rows[0] }) : route.fulfill({ status: 406, json: { code: 'PGRST116' } });
     }

@@ -273,6 +273,7 @@ supabase.from('posts').update({ status: 'pending' }).eq('id', 123);
 - 5F-2(**적용됨 2026-12-07**): `revoke select (capacity) on public.events from anon;` → 방문자 15칸 `id, center_id, kind, title, event_at, ends_at, apply_until, location, target, body, is_visible, is_closed, status, published_at, updated_at`. 선행 조건이던 방문자 코드 변경(정원 읽기 · 표시 없앰, PR #64) 병합 뒤 적용했다. 적용 뒤 확인(Data API): anon 의 `capacity` 조회 401(권한 없음), 나머지 15칸 조회 200, authenticated(관리자)의 `capacity` 읽기는 그대로. 방문자 코드에 `capacity` 가 다시 들어오면 `npm run check` 규칙 `events-capacity-visitor` 가 실패한다(관리자 · 시험 파일 · 주석 제외).
 - 방문자 코드에서 `from('events').select('*')`·칸 없는 `select()` 금지 — `npm run check` 규칙 `events-select-star`(관리자 코드 `src/{lib,components,pages}/admin/` 제외).
 - 운영 DB 확인(2026-12-07, anon key Data API): 공개 칸 조회 200, `reviewed_by` 조회 401(42501), `select=*` 401(42501), 없는 일정 번호로 설명회 신청 401(42501 "신청할 수 없는 설명회입니다."), 방문자 함수 호출 401. 지금 방문자 코드의 조회 모양(hub `EVENT_COLUMNS`, 예약 화면 `id,title,event_at,center_id`) 200.
+- anon 은 events 를 칸별로만 읽는다 — 끼워 넣기에는 칸을 적는다(운영 확인 2026-12-14, anon key Data API: `posts?select=id,ek:events()…` 401 42501, `ek:events(id)` 200). 공지 종류 칩 최신 조회는 `ek:events(id)`(`src/lib/posts-data.ts` `EVENT_EMBED`). 가짜 PostgREST(`verify/fake-postgrest.mjs`)도 빈 끼워 넣기 · `*` · 방문자 15칸 밖 칸을 401 42501 로 거절한다.
 
 ## 합격 실적 학생별 줄(result_entries) — 글 자동화 9단계 (원장님 결정 2026-12-08) · **운영 DB 2026-12-08 적용**
 
