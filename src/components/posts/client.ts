@@ -93,7 +93,9 @@ export function fillCard(
   setText(slot(li, 'flags'), cardFlags(post, markHub) || null);
   setDate(slot(li, 'date'), post.published_at);
   setText(slot(li, 'title'), post.title);
-  setText(slot(li, 'summary'), post.summary);
+  // 요약은 비어도 자리를 지킨다(hidden 을 달지 않음 — PostCard .pcard__summary 주석)
+  const summary = slot(li, 'summary');
+  if (summary) summary.textContent = post.summary ?? '';
   slot(li, 'ev-reserve')?.setAttribute('aria-label', `${post.title} 참석 예약`);
   applyCardEvent(li, event);
   return li;

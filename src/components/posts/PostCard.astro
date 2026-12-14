@@ -94,7 +94,7 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
         <time datetime={post?.published_at ?? undefined} data-slot="date">{formatPostDate(post?.published_at)}</time>
       </span>
       <span class="pcard__title" data-slot="title">{post?.title}</span>
-      <span class="pcard__summary" data-slot="summary" hidden={!post?.summary}>{post?.summary}</span>
+      <span class="pcard__summary" data-slot="summary">{post?.summary}</span>
     </span>
   </a>
   <p class="pcard__ev" data-slot="ev" hidden={!event}>
@@ -189,6 +189,8 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
     overflow-wrap: anywhere;
   }
 
+  /* 요약이 없어도 hidden 을 달지 않는다 — 전역 [hidden]{display:none !important} 가 자리(min-height)를 없애 줄끼리 카드 높이가
+     달라졌다(채점 #138 막는 것 2). 빈 칸은 글자가 없어 화면 읽기 도구가 읽지 않는다. */
   .pcard__summary {
     display: -webkit-box;
     min-height: 3.2em;
@@ -198,10 +200,6 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
     color: var(--c-body);
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
-  }
-
-  .pcard__summary[hidden] {
-    visibility: hidden;
   }
 
   .pcard__category[hidden],
