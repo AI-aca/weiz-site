@@ -220,6 +220,11 @@ export function checkSame(v) {
     }
     for (const [where, b] of looks) if (b.align !== 'center') fails.push(`빈 상자 정렬: ${where} ${b.align}(가운데여야 함)`);
   }
+  for (const [where, text] of Object.entries(v.filterEmpty ?? {})) {
+    checks += 1;
+    const want = `'${decodeURIComponent(where.split('category=')[1] ?? '')}' 분류의 글이 없습니다.`;
+    if (text !== want) fails.push(`칩으로 걸러 0건: ${where} "${text}"("${want}" — 글이 아예 없을 때의 "준비 중입니다"와 일부러 다름, docs/03)`);
+  }
   for (const [where, text] of Object.entries(v.empty ?? {})) {
     checks += 1;
     if (text !== '준비 중입니다') fails.push(`빈 상태: ${where} 글 0건 글자 "${text}"(목록은 "준비 중입니다" — docs/05)`);

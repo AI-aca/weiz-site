@@ -184,7 +184,8 @@ export function sectionsInPage() {
         layout: ls.overflowX === 'auto' || ls.overflowX === 'scroll' ? (list.scrollWidth > list.clientWidth + 2 ? 'scroll' : 'scroll-fits') : 'wrap',
         leftGap: Math.round(first.left - Math.max(lr.left, 0)),
         rightGap: Math.round(Math.min(lr.right, window.innerWidth) - last.right),
-        stagger: Boolean(list.closest('[data-motion="stagger-list"]') || list.querySelector(':scope > [data-motion]')),
+        // 차례로 올라옴 = 목록(또는 감싼 상자)의 stagger-list. 칸마다 따로 단 fade-up 은 차례가 아니다(통합 학습 관리, 총괄 15)
+        stagger: Boolean(list.closest('[data-motion="stagger-list"]')),
         rect: box(list),
       });
     }

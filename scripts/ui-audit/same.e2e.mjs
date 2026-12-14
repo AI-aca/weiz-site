@@ -22,7 +22,7 @@ const CHIP_PAGES = ['/notices/', '/songdo/notices/', '/songdo/stories/', '/admis
 
 const { base, stop } = await startPreview(PORT);
 const browser = await launch();
-const v = { pages: {}, chipSelect: {}, single: {}, empty: {}, emptyLook: {}, boards: {} };
+const v = { pages: {}, chipSelect: {}, single: {}, empty: {}, filterEmpty: {}, emptyLook: {}, boards: {} };
 /** 합격 실적 숫자판 세 곳(통합 메인 · 센터 메인 · /results/ 큰 합계): 칸마다 숫자 · 이름 차례(위 → 아래) */
 const BOARD_PAGES = { '/': '#results dl', '/songdo/': '#results dl', '/results/': '[data-res-totals]' };
 const boardOrder = (sel) => {
@@ -107,6 +107,14 @@ try {
       for (const b of boxes) v.emptyLook[`${p} ${b.name}@${width}`] = b;
       await context.close();
     }
+  }
+  // 칩으로 걸러 0건: 글이 아예 없을 때("준비 중입니다")와 일부러 다른 문구("'○○' 분류의 글이 없습니다." — 총괄 17, docs/03)
+  {
+    const only = withPosts((x) => x.type !== 'admission' || x.category === '영재학교');
+    const { page, context } = await openPage(browser, `${base}/admission/?category=${encodeURIComponent('과학고')}`, { width: 360, data: only });
+    await settle(page);
+    v.filterEmpty['/admission/?category=과학고'] = await page.evaluate(() => document.querySelector('main [data-status]:not([hidden])')?.textContent.replace(/\s+/g, ' ').trim() ?? null);
+    await context.close();
   }
 } finally {
   await browser.close();

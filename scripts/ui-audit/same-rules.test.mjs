@@ -43,6 +43,7 @@ function sample() {
       '/notices/ p.plist__status@360': { align: 'center', fs: '15px', color: 'x', pad: '24px 16px' },
       '/songdo/ p.crow-empty@360': { align: 'center', fs: '15px', color: 'x', pad: '24px 16px' },
     },
+    filterEmpty: { '/admission/?category=과학고': "'과학고' 분류의 글이 없습니다." },
     boards: { '/@360': '숫자 위', '/songdo/@360': '숫자 위', '/results/@360': '숫자 위' },
   };
 }
@@ -80,6 +81,7 @@ const cases = {
   '통합 설명회 일정 차례 움직임 빠짐': (v) => (v.pages['/@360'].sections[1].cards[0].stagger = false),
   '숫자판 한 곳만 이름 위(/results/)': (v) => (v.boards['/results/@360'] = '이름 위'),
   '빈 상자 한 곳만 왼쪽': (v) => (v.emptyLook['/notices/ p.plist__status@360'].align = 'start'),
+  '칩으로 걸러 0건인데 준비 중입니다': (v) => (v.filterEmpty['/admission/?category=과학고'] = '준비 중입니다'),
   '카드 1장 폭 덜 참': (v) => (v.single['/songdo/#stories'].card = 250),
   '빈 상태 글자 다름': (v) => (v.empty['/notices/'] = '글이 없습니다'),
 };
