@@ -209,11 +209,6 @@ html.pmodal-lock {
   overflow-wrap: anywhere;
 }
 
-/* 예약 화면 양식은 넓은 화면에서 두 칸 — 창 폭에 맞게 한 칸으로 둔다(칸이 적어 길지 않음) */
-.pmr .bf-form {
-  grid-template-columns: minmax(0, 1fr);
-}
-
 .pmr__closed {
   padding: 20px;
   border: 1px solid var(--c-line);

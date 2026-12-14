@@ -3,7 +3,8 @@
  *
  * - 양식 마크업은 예약 화면(/reserve/, forms BookingForm)의 것을 그대로 받아 쓴다(칸 · 이름표 · 오류 자리 · 동의문 · 접수 안내가 같다).
  *   칸을 새로 만들지 않고, 이 예약 종류에 필요 없는 칸만 숨긴다:
- *   · 예약 종류(이미 정해짐) · 궁금한 점(선택 칸)은 숨김. 상담 방식은 상담일 때만, 희망 날짜 · 시간은 설명회 참석이 아닐 때만.
+ *   · 예약 종류(이미 정해짐)는 숨김. 상담 방식은 상담일 때만, 희망 날짜 · 시간은 설명회 참석이 아닐 때만. 궁금한 점은 세 예약 화면처럼 보인다.
+ *   · 칸 이름 · 순서 · 2열 짝은 세 예약 화면(통합 메인 · 센터 메인 · /reserve/)과 같다. 센터 칸을 숨기면 그 짝(센터 | 과목)의 과목만 한 줄 전체로 둔다.
  *   · 설명회 참석: 그 설명회를 미리 채우고(고르기 칸 숨김) 위에 일정 한 줄을 보인다. 지금 신청할 수 없으면 양식 대신 안내.
  *   · 센터: 센터 일정이면 그 센터, 주소의 center, 센터 화면에서 열었으면 그 센터로 채우고 칸을 숨긴다. 통합 일정을 통합 화면에서 열면 고른다.
  * - 저장은 예약 화면과 같은 길: src/lib/booking.ts 검증(validateInquiry) · 스팸 1단계(spamCheck) · inquiries.insert()(submitInquiry) ·
@@ -201,7 +202,6 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
   const kindSelect = control(form, 'kind');
   if (kindSelect) kindSelect.value = kind;
   hideField(form, 'kind');
-  hideField(form, 'message');
   for (const el of form.querySelectorAll<HTMLElement>('[data-when]')) {
     const when = el.dataset.when;
     el.hidden = when === 'schedule' ? kind === 'event' : when !== kind || when === 'event';
@@ -220,6 +220,8 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
   if (centerControl && fixedCenter) {
     centerControl.value = fixedCenter;
     hideField(form, 'center_id');
+    // 센터 | 과목 짝에서 센터가 빠지면 과목이 다음 짝(학생 이름 | 학교 · 학년)을 밀지 않게 한 줄 전체로
+    control(form, 'subject')?.closest('.bf-field')?.classList.add('bf-full');
     const name = centers.find((c) => c.id === fixedCenter)?.name ?? '';
     const strong = make('strong', {}, name);
     lead.replaceChildren(strong, `${euroRo(name)} 예약됩니다. 회원가입 없이 예약하고, 센터에서 확정 연락을 드립니다.`);
@@ -297,7 +299,7 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
       school: value(form, 'school'),
       grade: value(form, 'grade'),
       parent_phone: value(form, 'parent_phone'),
-      message: '',
+      message: value(form, 'message'),
       privacy_agreed: Boolean(form.querySelector<HTMLInputElement>('[name="privacy_agreed"]')?.checked),
     };
     const errors = validateInquiry(input, localDateString(new Date()), centerIds);

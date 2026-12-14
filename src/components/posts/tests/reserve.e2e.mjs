@@ -192,8 +192,8 @@ test('카드 [참석 예약] → 같은 창에 짧은 예약 양식(설명회 ·
     const facts = await page.locator('dialog.pmodal .pmr__event').textContent();
     assert.ok(facts.includes('[가짜] 중등 학부모 간담회') && facts.includes('[가짜] 송도센터 세미나실'), facts);
     assert.match(await page.locator('dialog.pmodal .pmr__lead').textContent(), /송도센터로 예약됩니다/);
-    // 꼭 필요한 칸만: 과목 · 학생 이름 · 학교 · 학년 · 연락처(+ 동의). 종류 · 설명회 고르기 · 센터 · 날짜 · 시간 · 상담 방식 · 궁금한 점은 숨김
-    assert.deepEqual(await visibleLabels(page), ['과목', '학생 이름', '학교', '학년', '학부모 연락처']);
+    // 세 예약 화면과 같은 칸 · 순서에서 누른 단추로 정해진 것(종류 · 설명회 · 센터)만 위 글로. 날짜 · 시간 · 상담 방식은 설명회 참석이라 숨김
+    assert.deepEqual(await visibleLabels(page), ['과목', '학생 이름', '학교', '학년', '학부모 연락처', '궁금한 점 (선택, 500자 이내)']);
     assert.equal(await page.locator('dialog.pmodal [name="privacy_agreed"]').isVisible(), true);
     assert.match(await page.locator('dialog.pmodal [data-consent-corp]').first().textContent(), /송도/);
     assert.equal(await noHScroll(page), true);
@@ -266,7 +266,7 @@ test('바로 보기 창 안 [참석 예약] · [진단 테스트 예약] → 같
   await page.locator('dialog.pmodal .post__cta a').click();
   await reserveReady(page);
   assert.equal(await page.locator('dialog.pmodal #pmodal-title').textContent(), '진단 테스트 예약');
-  assert.deepEqual(await visibleLabels(page), ['과목', '학생 이름', '학교', '학년', '학부모 연락처', '희망 날짜', '희망 시간']);
+  assert.deepEqual(await visibleLabels(page), ['과목', '학생 이름', '학교', '학년', '학부모 연락처', '희망 날짜', '희망 시간', '궁금한 점 (선택, 500자 이내)']);
   assert.equal(await page.locator('dialog.pmodal .pmr__event').count(), 0);
   await axe(page, '창 안 진단 테스트 예약 390');
   await shot(page, 'reserve-test-390.png');
@@ -296,7 +296,7 @@ test('창 안 예약: 통합 설명회는 통합 화면에서 센터를 고른�
   await settle(r.page);
   await card(r.page, '[가짜] 5개 센터 통합 설명회 안내').locator('[data-slot="ev-reserve"]').click();
   await reserveReady(r.page);
-  assert.deepEqual(await visibleLabels(r.page), ['센터', '과목', '학생 이름', '학교', '학년', '학부모 연락처']);
+  assert.deepEqual(await visibleLabels(r.page), ['센터', '과목', '학생 이름', '학교', '학년', '학부모 연락처', '궁금한 점 (선택, 500자 이내)']);
   await r.page.evaluate(() => new Promise((res) => setTimeout(res, 3100)));
   await fillPerson(r.page);
   await r.page.locator('dialog.pmodal [data-submit]').click();
@@ -531,6 +531,140 @@ test('채점 #113 권고 1: 예약 양식 창의 위 막대는 [닫기]만(이�
     await page.locator('[data-list] a[data-slot="link"]').first().click();
     await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
     assert.ok((await visible()).includes('공유'), '글 창은 공유 · 인쇄 그대로');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+/**
+ * 창 안 예약 = 세 예약 화면과 같은 칸 · 순서 · 2열 짝(원장님 지적 2026-12-14 "팝업 예약까지 제각각").
+ * 단추로 정해진 것(예약 종류 · 설명회 · 센터)만 빠지고, 남은 칸의 줄(짝)은 /reserve/ 와 같다. 접수 안내 · 오류 · 동의문 글자도 같다.
+ */
+/** 보이는 칸을 화면 줄(위치)로 묶은 이름표 목록 — 같은 줄에 둘이면 2열 짝 */
+const rowsOf = (page, scope) =>
+  page.locator(`${scope} .bf-form`).evaluate((form) => {
+    const rows = new Map();
+    for (const f of form.querySelectorAll(':scope > .bf-field')) {
+      if (f.getClientRects().length === 0) continue;
+      const top = Math.round(f.getBoundingClientRect().top);
+      const names = [...f.querySelectorAll('label.bf-label')].map((l) => (l.firstChild?.textContent ?? '').trim());
+      rows.set(top, [...(rows.get(top) ?? []), ...names]);
+    }
+    return [...rows.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+  });
+const textOf = (page, sel) => page.locator(sel).first().evaluate((el) => el.textContent.replace(/\s+/g, ' ').trim());
+
+const POPUPS = [
+  {
+    name: 'notice-card',
+    kind: 'event',
+    from: '/songdo/notices/?kind=event',
+    click: (page) => card(page, '[가짜] 중등 학부모 간담회 안내').locator('[data-slot="ev-reserve"]').click(),
+  },
+  {
+    name: 'events-list',
+    kind: 'event',
+    from: '/events/',
+    click: async (page) => {
+      await page.locator('[data-event-list][data-loaded="1"] .events__card').first().waitFor({ timeout: 10_000 });
+      await page.locator('#events .events__card').first().locator('.events__reserve').click();
+    },
+  },
+  {
+    name: 'post-test',
+    kind: 'test',
+    from: '/songdo/notices/',
+    click: async (page) => {
+      await page.locator('[data-list] a[href="/songdo/notices/202/"]').click();
+      await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+      await page.locator('dialog.pmodal .post__cta a').click();
+    },
+  },
+];
+
+test('창 안 예약 3종: 세 예약 화면과 같은 칸 · 순서 · 2열 짝 · 접수 안내 · 오류 · 동의문 글자 · 360 · 1440', async () => {
+  for (const width of [360, 1440]) {
+    for (const p of POPUPS) {
+      const { page, errors, context, posts } = await open(p.from, width);
+      await settle(page);
+      await p.click(page);
+      await reserveReady(page);
+      const popupRows = await rowsOf(page, 'dialog.pmodal');
+      await shot(page, `popup-${p.name}-${width}.png`);
+
+      // 같은 센터 · 종류의 /reserve/ 화면
+      const ref = await open(`/reserve/?type=${p.kind}&center=songdo`, width);
+      await ref.page.locator('#reserve').scrollIntoViewIfNeeded();
+      const fixed = new Set(['예약 종류', '설명회·간담회 선택', '센터']);
+      const want = (await rowsOf(ref.page, '#reserve'))
+        .map((r) => r.filter((n) => !fixed.has(n)))
+        .filter((r) => r.length > 0);
+      assert.deepEqual(popupRows, want, `${p.name} ${width}: 창 안 칸 줄이 /reserve/ 와 다름`);
+      if (width >= 768) assert.ok(popupRows.some((r) => r.join() === '학생 이름,학교,학년'), `${p.name} ${width}: 2열 짝(학생 이름 | 학교 · 학년)`);
+
+      // 동의문 · 빈 칸 오류 글자
+      assert.equal(await textOf(page, 'dialog.pmodal .bf-consent'), await textOf(ref.page, '#reserve .bf-consent'), `${p.name}: 동의문`);
+      await page.evaluate(() => new Promise((r) => setTimeout(r, 3100)));
+      await ref.page.evaluate(() => new Promise((r) => setTimeout(r, 3100)));
+      await page.locator('dialog.pmodal [data-submit]').click();
+      await ref.page.locator('#reserve [data-submit]').click();
+      for (const name of ['student_name', 'school', 'parent_phone', 'privacy_agreed']) {
+        assert.equal(
+          await textOf(page, `dialog.pmodal [data-error-for="${name}"]`),
+          await textOf(ref.page, `#reserve [data-error-for="${name}"]`),
+          `${p.name}: ${name} 오류 글자`,
+        );
+      }
+      // 궁금한 점도 보이고 저장된다
+      await fillPerson(page);
+      await page.locator('dialog.pmodal [name="message"]').fill('[가짜] 궁금한 점');
+      if (p.kind === 'test') {
+        const day = await page.evaluate(() => {
+          const t = new Date(Date.now() + 3 * 86400000);
+          return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+        });
+        await page.locator('dialog.pmodal [name="preferred_date"]').fill(day);
+      }
+      await page.locator('dialog.pmodal [data-submit]').click();
+      await page.locator('dialog.pmodal [data-booking-result]:not([hidden])').waitFor();
+      assert.equal(posts.length, 1);
+      assert.equal(posts[0].body.center_id, 'songdo');
+      assert.equal(posts[0].body.kind, p.kind);
+      assert.equal(posts[0].body.message, '[가짜] 궁금한 점');
+      // 접수 안내 글자(단추 줄 [닫기] ↔ [홈으로] 은 뺌)
+      for (const sel of ['.bf-result__title', '.bf-result__body']) {
+        assert.equal(await textOf(page, `dialog.pmodal ${sel}`), await textOf(ref.page, `#reserve ${sel}`), `${p.name}: ${sel}`);
+      }
+      await shot(page, `popup-${p.name}-done-${width}.png`);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(ref.errors, []);
+      await ref.context.close();
+      await context.close();
+    }
+  }
+});
+
+test('창 안 예약이 뜬 채 새로 고침 → 독립 예약 화면에 같은 종류 · 센터 · 설명회가 골라져 있다', async () => {
+  for (const p of POPUPS) {
+    const { page, errors, context } = await open(p.from, 390);
+    await settle(page);
+    await p.click(page);
+    await reserveReady(page);
+    const url = new URL(page.url());
+    assert.equal(url.pathname, '/reserve/');
+    await page.reload();
+    await page.waitForLoadState('networkidle');
+    assert.equal(await dialogOpen(page), false, `${p.name}: 새로 고침은 창이 아닌 화면`);
+    assert.equal(await page.locator('h1#reserve-title').count(), 1, `${p.name}: 독립 예약 화면 h1`);
+    const f = page.locator('#reserve [data-booking-form]');
+    assert.equal(await f.locator('[name="kind"]').inputValue(), p.kind, `${p.name}: 종류`);
+    assert.equal(await f.locator('[name="center_id"]').inputValue(), url.searchParams.get('center') ?? 'songdo', `${p.name}: 센터`);
+    if (p.kind === 'event') {
+      await page.waitForFunction(() => document.querySelectorAll('#reserve [name="event_id"] option').length > 1);
+      assert.equal(await f.locator('[name="event_id"]').inputValue(), url.searchParams.get('event'), `${p.name}: 설명회`);
+    }
+    // 순서 단계 03 은 진단 테스트만
+    assert.equal(await page.locator('#reserve [data-step-kind="test"]').isVisible(), p.kind === 'test');
     assert.deepEqual(errors, []);
     await context.close();
   }
