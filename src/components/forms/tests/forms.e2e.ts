@@ -229,8 +229,11 @@ test('스팸: 진입 3초 안 제출 차단, 1분 안 재제출 차단', async (
 test('설명회 참석: 다가오는 설명회 선택, 희망 일시 칸 숨김', async () => {
   const page = await open();
   const eventId = '00000000-0000-4000-8000-000000000001';
+  // 표본 일정은 오늘 기준 30일 뒤 05:00Z(= 한국 14:00) — 고정 날짜는 지나면 "다가오는 설명회"에서 빠져 시험이 떨어진다
+  const at = new Date(Date.now() + 30 * 86_400_000);
+  at.setUTCHours(5, 0, 0, 0);
   const captured = await mockSupabase(page, {
-    events: [{ id: eventId, title: '가짜 설명회', event_at: '2026-12-12T05:00:00Z', center_id: null }],
+    events: [{ id: eventId, title: '가짜 설명회', event_at: at.toISOString(), center_id: null }],
     // DB 쪽: 공개 · 마감 안 함 · 신청 마감 먼 미래 → DB 판정을 통과한다
     dbEvents: [{ id: eventId, status: 'published', is_closed: false, center_id: null, event_at: '2099-12-12T05:00:00Z', apply_until: null }],
   });
@@ -238,7 +241,7 @@ test('설명회 참석: 다가오는 설명회 선택, 희망 일시 칸 숨김'
   await page.clock.fastForward(4_000);
   const select = page.locator('[data-booking-form] [name="event_id"]');
   await page.waitForFunction(() => document.querySelectorAll('[name="event_id"] option').length > 1);
-  assert.match((await select.locator('option').nth(1).textContent()) ?? '', /12월 12일.*14:00 · 가짜 설명회/);
+  assert.match((await select.locator('option').nth(1).textContent()) ?? '', new RegExp(`${at.getUTCMonth() + 1}월 ${at.getUTCDate()}일.*14:00 · 가짜 설명회`));
   assert.equal(await page.locator('[data-booking-form] [name="preferred_date"]').isHidden(), true);
   await select.selectOption(eventId);
   await fillValid(page);
@@ -362,5 +365,60 @@ test('상담: 상담 방식 칸이 보이고 method 가 저장된다', async () 
   await page.locator('[data-booking-result]').waitFor({ state: 'visible' });
   assert.equal(captured.posts[0].body.method, 'phone');
   assert.equal(captured.posts[0].body.kind, 'consult');
+  await page.context().close();
+});
+
+/**
+ * 세 예약 화면(통합 메인 #reserve · 센터 메인 #reserve · /reserve/)이 같은 칸 · 같은 순서다(원장님 지적 2026-12-14 "3개 다 입력 칸이 조금씩 다르다").
+ * 종류(test · consult · event)마다 보이는 칸 이름표 목록과 왼쪽 순서 단계(03 은 진단 테스트만)를 견준다.
+ */
+test('세 예약 화면: 종류마다 보이는 칸 이름 목록 · 순서 · 순서 단계가 같다', async () => {
+  const pages = ['/', '/songdo/', '/reserve/?center=songdo'];
+  const seen: Record<string, Record<string, { labels: string[]; steps: string[]; center: string }>> = {};
+  for (const path of pages) {
+    const page = await open();
+    await mockSupabase(page, { events: [] });
+    await page.goto(`${BASE}${path}`);
+    await page.locator('#reserve').scrollIntoViewIfNeeded();
+    for (const kind of ['test', 'consult', 'event']) {
+      await page.selectOption('#reserve [data-booking-form] [name="kind"]', kind);
+      const shown = await page.evaluate(() => {
+        const sec = document.querySelector('#reserve')!;
+        const visible = (el: Element) => !el.closest('[hidden]');
+        return {
+          labels: [...sec.querySelectorAll('[data-booking-form] .bf-label')].filter(visible).map((el) => (el.firstChild?.textContent ?? '').trim()),
+          steps: [...sec.querySelectorAll('ol li')].filter(visible).map((el) => el.querySelector('.numeral')?.textContent ?? ''),
+          center: (sec.querySelector('[name="center_id"]') as HTMLSelectElement | null)?.tagName ?? '',
+        };
+      });
+      (seen[kind] ??= {})[path] = shown;
+    }
+    await page.context().close();
+  }
+  for (const kind of ['test', 'consult', 'event']) {
+    const [first, ...rest] = pages.map((p) => seen[kind][p]);
+    assert.ok(first.labels.includes('센터') && first.labels.includes('학부모 연락처'), `${kind}: ${first.labels.join(',')}`);
+    for (const [i, s] of rest.entries()) {
+      assert.deepEqual(s, first, `${kind}: ${pages[i + 1]} 이 ${pages[0]} 와 다름`);
+    }
+    assert.equal(first.center, 'SELECT', '센터 칸은 세 곳 모두 고르기 칸');
+    assert.deepEqual(first.steps, kind === 'test' ? ['01', '02', '03'] : ['01', '02'], `${kind}: 순서 단계`);
+  }
+  assert.ok(seen.consult['/'].labels.includes('상담 방식'));
+  assert.ok(seen.event['/'].labels.includes('설명회·간담회 선택') && !seen.event['/'].labels.includes('희망 날짜'));
+});
+
+test('센터 메인: 센터 칸에 그 센터가 골라져 있고, 그대로 제출하면 그 센터로 접수된다', async () => {
+  const page = await open();
+  const captured = await mockSupabase(page);
+  await page.goto(`${BASE}/songdo/`);
+  await page.clock.fastForward(4_000);
+  assert.equal(await page.locator('#reserve [name="center_id"]').inputValue(), 'songdo');
+  await page.locator('#reserve').scrollIntoViewIfNeeded();
+  await fillValid(page);
+  await page.locator('[data-booking-form] [data-submit]').click();
+  await page.locator('[data-booking-result]').waitFor({ state: 'visible' });
+  assert.match((await page.locator('[data-booking-result]').textContent()) ?? '', /송도센터에서 확인 후/);
+  assert.equal(captured.posts[0].body.center_id, 'songdo');
   await page.context().close();
 });

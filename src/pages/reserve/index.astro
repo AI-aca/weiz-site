@@ -1,13 +1,12 @@
 ---
 /**
  * 독립 예약 페이지(docs/06 A, docs/02). 회원가입·로그인 없이 제출만 한다.
+ * 모양은 센터 페이지 · 통합 메인 예약 구역과 같은 ReserveSection(이 화면만 제목이 h1).
  * /reserve/?center=songdo&type=consult 처럼 센터·예약 종류를 미리 골라 둘 수 있다
  * (정적 페이지라 쿼리는 브라우저에서 읽는다. center: 센터 id, type: test | consult | event).
  */
 import HubLayout from '../../layouts/HubLayout.astro';
-import PageHead from '../../components/common/PageHead.astro';
-import Section from '../../components/common/Section.astro';
-import BookingForm from '../../components/forms/BookingForm.astro';
+import ReserveSection from '../../components/forms/ReserveSection.astro';
 import { BRAND } from '../../lib/site';
 import { centerCountWord, getCenters } from '../../lib/centers';
 
@@ -19,29 +18,5 @@ const centers = await getCenters();
   description="[예약 페이지 설명 문구 — 확정 필요]"
   reserveHref="#reserve"
 >
-  <PageHead title="진단 테스트 · 상담 예약" kicker={`${centerCountWord(centers.length)} 센터`}>
-    <p>회원가입 없이 예약할 수 있습니다. 센터에서 확인 후 확정 연락을 드립니다.</p>
-  </PageHead>
-  <Section id="reserve" tone="alt" label="예약 양식">
-    <div class="reserve-form">
-      <BookingForm mode="hub" readQuery />
-    </div>
-  </Section>
+  <ReserveSection kicker={`${centerCountWord(centers.length)} 센터`} level="h1" tone="alt" mode="hub" readQuery />
 </HubLayout>
-
-<style>
-  /* 디자인 A: 흰 상자 안 양식 */
-  .reserve-form {
-    max-width: 880px;
-    padding: 24px 20px 4px;
-    border: 1px solid var(--c-line);
-    border-radius: var(--radius-img);
-    background: var(--c-surface);
-  }
-
-  @media (min-width: 1024px) {
-    .reserve-form {
-      padding: 40px 40px 16px;
-    }
-  }
-</style>

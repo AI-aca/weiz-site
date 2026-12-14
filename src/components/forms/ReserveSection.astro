@@ -1,0 +1,130 @@
+---
+/**
+ * 예약 구역(#reserve) 공용 틀 — 센터 페이지 · 통합 메인 · 독립 예약 화면(/reserve/)이 같은 모양을 쓴다.
+ * 왼쪽 kicker + 제목 + 순서 3단계(PC 에서 따라 내려옴) | 오른쪽 흰 상자 안 예약 양식(BookingForm).
+ * 1024px 이상 2단, 그 아래는 제목 → 양식. 양식 칸 · 문구 · 동작은 BookingForm 그대로(docs/06).
+ */
+import type { InquiryKind } from '../../lib/booking';
+import BookingForm from './BookingForm.astro';
+
+interface Props {
+  /** 제목 위 작은 머리(센터 페이지: 센터명, 통합: "네 개 센터" 꼴) */
+  kicker: string;
+  /** 제목 단계: 독립 예약 화면은 h1, 페이지 안 구역은 h2 */
+  level?: 'h1' | 'h2';
+  /** 구역 바탕: 앞뒤 구역과 번갈아 보이게 페이지마다 정한다 */
+  tone?: 'base' | 'alt';
+  /** BookingForm 에 그대로 넘기는 값 */
+  mode: 'hub' | 'center';
+  centerId?: string;
+  kind?: InquiryKind;
+  readQuery?: boolean;
+}
+
+const { kicker, level = 'h2', tone = 'base', mode, centerId, kind, readQuery = false } = Astro.props;
+const Heading = level;
+/** BookingForm 의 처음 종류와 같게(기본 진단 테스트) */
+const initialKind: InquiryKind = kind ?? 'test';
+---
+
+<section id="reserve" data-reserve-section class:list={['reserve', `reserve--${tone}`, { 'reserve--chips': mode === 'center' }]} aria-labelledby="reserve-title">
+  <div class="container reserve__in">
+    <div class="reserve__head" data-motion="fade-up">
+      <p class="kicker">{kicker}</p>
+      <Heading id="reserve-title" class="h-section">진단 테스트 ·<br />상담 예약</Heading>
+      <ol class="reserve__steps" aria-label="예약 뒤 진행 순서">
+        <li><span class="numeral" aria-hidden="true">01</span>회원가입 없이 예약</li>
+        <li><span class="numeral" aria-hidden="true">02</span>센터에서 확인 후 확정 연락</li>
+        {/* 03 은 진단 테스트 예약에만 맞는 단계: 종류를 바꾸면 booking-client 가 숨긴다(스크립트가 없으면 처음 종류 기준) */}
+        <li data-step-kind="test" hidden={initialKind !== 'test'}><span class="numeral" aria-hidden="true">03</span>센터 방문 진단 · 결과 상담</li>
+      </ol>
+    </div>
+    <div class="reserve__form">
+      {/* 세 곳 모두 같은 칸 · 순서. 센터 페이지는 센터 칸에 그 센터가 미리 골라져 있다. */}
+      <BookingForm mode={mode} centerId={centerId} kind={kind} readQuery={readQuery} />
+    </div>
+  </div>
+</section>
+
+<style>
+  /* 확정 톤 시안 G: 순서 번호는 옅은 골드 알약, 양식은 흰 큰 칸(둥글기 20px).
+     긴 양식이라 PC 제목은 왼쪽에 붙어 따라온다(읽기 편한 쪽), 휴대폰은 가운데. */
+  .reserve {
+    padding: var(--section-y) 0;
+    background: var(--c-bg);
+  }
+
+  .reserve--alt {
+    background: var(--c-bg-alt);
+  }
+
+  .reserve__head > :global(.kicker),
+  .reserve__head > :global(.h-section) {
+    text-align: center;
+  }
+
+  .reserve__steps {
+    display: grid;
+    gap: 8px;
+    margin: 20px 0 24px;
+    list-style: none;
+  }
+
+  .reserve__steps li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius-pill);
+    background: var(--c-surface);
+    font-size: 15px;
+  }
+
+  .reserve__steps :global(.numeral) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--radius-pill);
+    background: var(--c-gold-pale);
+    color: var(--c-ink);
+    font-size: 14px;
+  }
+
+  .reserve__form {
+    padding: 24px 20px 4px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--radius-img);
+    background: var(--c-surface);
+  }
+
+  @media (min-width: 1024px) {
+    .reserve__head > :global(.kicker),
+    .reserve__head > :global(.h-section) {
+      text-align: left;
+    }
+
+    .reserve__in {
+      display: grid;
+      grid-template-columns: minmax(0, 4fr) minmax(0, 7fr);
+      gap: 64px;
+      align-items: start;
+    }
+
+    .reserve__head {
+      position: sticky;
+      top: calc(var(--header-h) + 32px);
+    }
+
+    /* 센터 페이지는 헤더 아래 칩 줄이 붙어 있다 */
+    .reserve--chips .reserve__head {
+      top: calc(var(--header-h) + var(--chips-h) + 32px);
+    }
+
+    .reserve__form {
+      padding: 40px 40px 16px;
+    }
+  }
+</style>

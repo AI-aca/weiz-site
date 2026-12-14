@@ -11,18 +11,6 @@
   padding-bottom: 24px; /* 휴대폰 키보드가 올라와도 제출 버튼이 가려지지 않게(docs/09) */
 }
 
-.bf-lead {
-  margin-bottom: 24px;
-  font-size: var(--fs-body);
-  line-height: 1.7;
-  color: var(--c-body);
-}
-
-.bf-lead strong {
-  font-weight: 500;
-  color: var(--c-ink);
-}
-
 .bf-field {
   display: flex;
   flex-direction: column;
