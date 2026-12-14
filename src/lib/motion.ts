@@ -180,6 +180,25 @@ function statTargets(root: Element): HTMLElement[] {
   );
 }
 
+/**
+ * 세는 숫자 칸 최소 폭 = 그 글꼴에서 가장 넓은 숫자로 끝값 자리를 모두 채운 폭(em). 같은 tnum 글꼴이라도 리눅스(FreeType 힌팅)는
+ * 숫자마다 폭이 1px 씩 달라 CSS 추정 폭(--num-em)만으로는 세는 동안 옆 단위가 움직였다. 실제 글꼴로 재므로 글꼴이 달라도 같다.
+ * em 이라 칸 폭에 맞춰 글자 크기가 바뀌어도 같이 바뀐다.
+ */
+function reserveCount(num: HTMLElement) {
+  const text = num.textContent ?? '';
+  const size = parseFloat(getComputedStyle(num).fontSize);
+  if (!NUMBER.test(text.trim()) || !(size > 0)) return;
+  num.style.minWidth = '';
+  let w = num.getBoundingClientRect().width;
+  for (const d of '0123456789') {
+    num.textContent = text.replace(/\d/g, d);
+    w = Math.max(w, num.getBoundingClientRect().width);
+  }
+  num.textContent = text;
+  num.style.minWidth = `${w / size}em`;
+}
+
 async function startScroll() {
   const targets = SCROLL_KINDS.flatMap((kind) =>
     [...document.querySelectorAll(sel(kind))].map((el) => ({ el, kind })),
@@ -247,7 +266,16 @@ async function startScroll() {
       const nums = statTargets(el);
       if (!nums.length) continue;
       gsap.set(nums, { opacity: 0 });
+      // 세기 전에 끝값 자리를 잡아 둔다. 그 전에 글자가 바뀌면(최신 값으로 다시 맞춤) 다시 잰다.
+      for (const num of nums) reserveCount(num);
+      const watch = new MutationObserver(() => {
+        for (const num of nums) reserveCount(num);
+        watch.takeRecords();
+      });
+      watch.observe(el, { subtree: true, childList: true, characterData: true });
+      observers.push(watch);
       show = () => {
+        watch.disconnect();
         for (const num of nums) {
           const text = (num.textContent ?? '').trim();
           const m = NUMBER.exec(text);
@@ -258,10 +286,7 @@ async function startScroll() {
           const comma = digits.includes(',');
           const counter = { v: 0 };
           counting.set(num, num.textContent ?? '');
-          // 끝값이 그려진 지금 폭을 재어 세는 동안 숫자 칸 최소 폭으로 둔다 — CSS 의 추정 폭(--num-em)은 글꼴마다 실제 숫자 폭과 달라
-          // (리눅스 대체 글꼴은 약 3px 넓음) 옆 단위가 움직였다. em 이라 칸 폭에 맞춰 글자 크기가 바뀌어도 같이 바뀐다.
-          const size = parseFloat(getComputedStyle(num).fontSize);
-          if (size > 0) num.style.minWidth = `${num.getBoundingClientRect().width / size}em`;
+          reserveCount(num); // 끝값 자리(세고 난 뒤에도 그대로 둬 끝값에서 단위가 되돌아가지 않게)
           num.textContent = `${before}0${after}`;
           gsap.to(counter, {
             v: value,
@@ -273,7 +298,6 @@ async function startScroll() {
             },
             onComplete: () => {
               num.textContent = counting.get(num) ?? text;
-              num.style.minWidth = '';
               counting.delete(num);
             },
           });
