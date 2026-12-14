@@ -11,5 +11,8 @@ export const hubScopeLabel = (centerCount: number): string => `${centerCountWord
 /** 센터 모두("다섯 개 센터" 꼴): 센터 고르기 · 예약 */
 export const hubCentersLabel = (centerCount: number): string => `${centerCountWord(centerCount)} 센터`;
 
-/** 합격 실적 범위 줄("5개 센터 · 역대 누적" 꼴): 통합 메인 숫자판 · /results/ */
-export const resultsScopeLabel = (centerCount: number): string => `${centerCount}개 센터 · 역대 누적`;
+/** 합격 실적 범위 줄("다섯 개 센터 · 역대 누적" 꼴 — 다른 윗글과 같은 숫자 쓰는 법): 통합 메인 숫자판 · /results/ */
+export const resultsScopeLabel = (centerCount: number): string => `${centerCountWord(centerCount)} 센터 · 역대 누적`;
+
+/** 센터 한 곳의 합격 실적("송도센터 · 역대 누적" 꼴): 센터 메인 숫자판 — 통합 숫자판과 같은 자리(윗글)에 범위 */
+export const centerResultsLabel = (centerName: string): string => `${centerName} · 역대 누적`;
