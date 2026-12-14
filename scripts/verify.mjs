@@ -26,6 +26,11 @@
  *               가짜 글이 있어야 생기는 페이지). 가짜 Supabase(읽기 전용)를 함께 띄우고 결과는 reports/verify-fake/.
  *               --fake 없이 돌리면(배포용 빌드) "build": "fake" 경로는 건너뛴다.
  *       --all   --fake 와 함께: "build": "fake" 경로뿐 아니라 모든 경로를 가짜 글 빌드에서 잰다(결과 reports/verify-fake-all/).
+ *       --shard i/n  고른 경로를 n 묶음으로 나눠(순서대로 돌려 담기: 0번째 경로는 1묶음, 1번째는 2묶음 …) i 번째만 잰다.
+ *               폭 · 검사 종류는 그대로다. 결과는 reports/verify/shard-i-of-n/(--fake 면 verify-fake 아래). CI 가 묶음마다
+ *               다른 러너에서 동시에 돌린다(.github/workflows/ci.yml). 옵션이 없으면 지금처럼 모든 경로를 한 번에 잰다.
+ *       --merge  묶음 결과 reports/verify/shard-*-of-n/report.json 을 모아 reports/verify/report.json · report.md · screens/ 를 만든다
+ *               (dist · 브라우저 없이). n 묶음이 다 있고 모두 통과해야 종료 코드 0, 빠진 묶음이 있으면 missingShards 에 적고 1.
  *
  * 감춘 센터(is_visible = false, src/lib/centers.ts): 이 빌드에서 감춘 센터를 --fake 면 가짜 DB(verify/fake-data.mjs FAKE_CENTERS,
  * FAKE_HIDDEN_CENTERS), 아니면 폴백 JSON(src/data/centers.fallback.json — CI · .env 없는 빌드가 쓰는 값)에서 읽는다.
@@ -35,7 +40,7 @@
  *   .env 로 실제 DB 를 읽어 빌드했다면 DB 와 폴백의 is_visible 이 같아야 맞게 잰다.
  */
 import { spawn } from 'node:child_process';
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -46,7 +51,10 @@ import { FAKE_FILES, FAKE_PORT, FAKE_TABLES } from '../verify/fake-data.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const FAKE = process.argv.includes('--fake');
 const ALL = FAKE && process.argv.includes('--all');
-const OUT = path.join(ROOT, 'reports', FAKE ? (ALL ? 'verify-fake-all' : 'verify-fake') : 'verify');
+const OUT_BASE = path.join(ROOT, 'reports', FAKE ? (ALL ? 'verify-fake-all' : 'verify-fake') : 'verify');
+const MERGE = process.argv.includes('--merge');
+const SHARD = parseShard(process.argv.includes('--shard') ? (process.argv[process.argv.indexOf('--shard') + 1] ?? '') : null);
+const OUT = SHARD ? path.join(OUT_BASE, shardDirName(SHARD)) : OUT_BASE;
 const PORT = Number(process.env.VERIFY_PORT ?? 4329);
 const BASE = `http://127.0.0.1:${PORT}`;
 const MIN_TAP = 44;
@@ -83,6 +91,82 @@ const FIX = {
 function parseList(flag) {
   const i = process.argv.indexOf(flag);
   return i >= 0 && process.argv[i + 1] ? process.argv[i + 1].split(',').map((s) => s.trim()) : null;
+}
+
+/**
+ * --shard 값 "i/n" → { index: i, total: n }. null(옵션 없음)이면 null. 잘못된 값이면 예외(조용히 전부 · 일부만 재지 않게).
+ * @param {string | null} value
+ */
+export function parseShard(value) {
+  if (value === null || value === undefined) return null;
+  const m = /^(\d+)\/(\d+)$/.exec(String(value).trim());
+  const index = m ? Number(m[1]) : NaN;
+  const total = m ? Number(m[2]) : NaN;
+  if (!m || total < 1 || index < 1 || index > total) {
+    throw new Error(`--shard 값이 잘못됐습니다: "${value}". 1/3 처럼 "묶음 번호/묶음 수"(1 ≤ 번호 ≤ 수)로 주세요.`);
+  }
+  return { index, total };
+}
+
+/** 묶음 결과 폴더 이름 */
+export function shardDirName({ index, total }) {
+  return `shard-${index}-of-${total}`;
+}
+
+/**
+ * 경로를 순서대로 돌려 담아 i 번째 묶음만 남긴다(k 번째 경로 → k % n + 1 묶음). shard 가 null 이면 그대로.
+ * n 묶음을 합치면 원래 목록과 같고 겹치는 경로가 없다(scripts/verify-shard.test.mjs).
+ * @template T
+ * @param {T[]} routes
+ * @param {{ index: number, total: number } | null} shard
+ * @returns {T[]}
+ */
+export function shardRoutes(routes, shard) {
+  if (!shard) return routes;
+  return routes.filter((_, k) => k % shard.total === shard.index - 1);
+}
+
+/**
+ * 묶음 report.json 들을 하나로 합친다(순수 함수). 폭은 모든 묶음이 잰 폭(교집합) — 덜 잰 폭은 채점에서 미채점으로 드러난다.
+ * 묶음 수(n)가 서로 다르거나 1..n 가운데 빠진 묶음이 있으면 missingShards 에 적고 passed = false.
+ * @param {{ shard?: { index: number, total: number }, passed: boolean, routes: string[], widths: number[], heightsByWidth?: object,
+ *   coverOnlyWidths?: number[], strictFocus?: boolean, failures?: object[], focusWarnings?: object[], timing?: object }[]} reports
+ */
+export function mergeShardReports(reports) {
+  const totals = [...new Set(reports.map((r) => r.shard?.total))];
+  const total = totals.length === 1 && Number.isInteger(totals[0]) ? totals[0] : null;
+  const have = new Set(reports.map((r) => r.shard?.index));
+  const missingShards = [];
+  if (reports.length === 0) missingShards.push('묶음 결과가 하나도 없음');
+  else if (total === null) missingShards.push(`묶음 수가 서로 다름: ${totals.join(', ')}`);
+  else for (let i = 1; i <= total; i += 1) if (!have.has(i)) missingShards.push(`${i}/${total}`);
+  if (total !== null && reports.length !== have.size) missingShards.push('같은 번호의 묶음이 둘 이상');
+  const sorted = [...reports].sort((a, b) => (a.shard?.index ?? 0) - (b.shard?.index ?? 0));
+  const inAll = (key) => (sorted[0]?.[key] ?? []).filter((w) => sorted.every((r) => (r[key] ?? []).includes(w)));
+  const failures = sorted.flatMap((r) => r.failures ?? []);
+  return {
+    passed: missingShards.length === 0 && sorted.every((r) => r.passed) && failures.length === 0,
+    routes: sorted.flatMap((r) => r.routes ?? []),
+    widths: inAll('widths'),
+    heightsByWidth: sorted[0]?.heightsByWidth ?? {},
+    coverOnlyWidths: inAll('coverOnlyWidths'),
+    strictFocus: sorted.length > 0 && sorted.every((r) => r.strictFocus !== false),
+    failures,
+    focusWarnings: sorted.flatMap((r) => r.focusWarnings ?? []),
+    timing: {
+      totalSeconds: Number(Math.max(0, ...sorted.map((r) => r.timing?.totalSeconds ?? 0)).toFixed(1)),
+      coveredSeconds: Number(sorted.reduce((n, r) => n + (r.timing?.coveredSeconds ?? 0), 0).toFixed(1)),
+      focusSeconds: Number(sorted.reduce((n, r) => n + (r.timing?.focusSeconds ?? 0), 0).toFixed(1)),
+    },
+    shards: sorted.map((r) => ({
+      shard: r.shard ? `${r.shard.index}/${r.shard.total}` : null,
+      passed: r.passed,
+      routes: (r.routes ?? []).length,
+      failures: (r.failures ?? []).length,
+      totalSeconds: r.timing?.totalSeconds ?? null,
+    })),
+    missingShards,
+  };
 }
 
 async function exists(p) {
@@ -530,9 +614,13 @@ async function main() {
   );
   const hiddenIds = hidden.map((c) => c.id);
   if (hidden.length) console.log(`감춘 센터: ${hidden.map((c) => `${c.name}(${c.id})`).join(', ')} — 고유 주소는 404, 다른 페이지에 흔적이 없어야 한다`);
-  const routes = config.routes
-    .filter((r) => (ALL || (r.build === 'fake') === FAKE) && (!onlyRoutes || onlyRoutes.includes(r.name)))
-    .map((r) => routeForCenters(r, hiddenIds));
+  const routes = shardRoutes(
+    config.routes
+      .filter((r) => (ALL || (r.build === 'fake') === FAKE) && (!onlyRoutes || onlyRoutes.includes(r.name)))
+      .map((r) => routeForCenters(r, hiddenIds)),
+    SHARD,
+  );
+  if (SHARD) console.log(`묶음 ${SHARD.index}/${SHARD.total}: 경로 ${routes.length}개 → ${path.relative(ROOT, OUT)}/`);
   const widths = config.widths.filter((w) => !onlyWidths || onlyWidths.includes(String(w)));
   /** @type {Record<number, number[]>} 폭별 휴대폰 높이(가려짐 검사) */
   const heightsByWidth = Object.fromEntries(Object.entries(config.heightsByWidth ?? {}).map(([w, hs]) => [Number(w), hs.map(Number)]));
@@ -691,18 +779,36 @@ async function main() {
       coveredSeconds: Number(timing.coveredSeconds.toFixed(1)),
       focusSeconds: Number(timing.focusSeconds.toFixed(1)),
     },
+    ...(SHARD ? { shard: SHARD } : {}),
   };
-  await writeFile(path.join(OUT, 'report.json'), JSON.stringify(summary, null, 2));
+  await writeReport(summary, OUT);
+}
+
+/**
+ * report.json · report.md 를 쓰고 결과를 찍는다. 실패(또는 빠진 묶음)면 종료 코드 1.
+ * 묶음 실행(--shard)과 합치기(--merge)도 같은 모양으로 쓴다 — 품질 채점(scripts/quality/score.mjs)이 report.json 을 읽는다.
+ */
+async function writeReport(summary, out) {
+  const { failures, focusWarnings, widths, coverOnlyWidths } = summary;
+  const coverHeights = (w) => [...new Set([DEFAULT_HEIGHT, ...(summary.heightsByWidth?.[w] ?? [])])];
+  await writeFile(path.join(out, 'report.json'), JSON.stringify(summary, null, 2));
 
   const lines = [
     '# verify 결과',
     '',
     `- 결과: ${summary.passed ? '통과' : `실패 ${failures.length}건`}`,
-    `- 경로 ${routes.length}개 × 폭 ${widths.join('·')}`,
+    `- 경로 ${summary.routes.length}개 × 폭 ${widths.join('·')}`,
     `- 가려짐 높이: ${[...widths, ...coverOnlyWidths].map((w) => `${w}×${coverHeights(w).join('/')}`).join(' · ')}${coverOnlyWidths.length ? ` (가려짐 · 꺾임만: ${coverOnlyWidths.join('·')})` : ''}`,
-    `- Tab 포커스 가림(C4): ${STRICT_FOCUS ? '기본 불합격(WCAG 2.4.11)' : `경고 ${focusWarnings.length}건(--warn-focus — 불합격 아님, 기본은 불합격)`}`,
+    `- Tab 포커스 가림(C4): ${summary.strictFocus ? '기본 불합격(WCAG 2.4.11)' : `경고 ${focusWarnings.length}건(--warn-focus — 불합격 아님, 기본은 불합격)`}`,
     `- 시간: 전체 ${summary.timing.totalSeconds}초 · 가려짐 · 꺾임 ${summary.timing.coveredSeconds}초 · 포커스 ${summary.timing.focusSeconds}초`,
     `- 캡처: screens/{경로 이름}-{폭}.png`,
+    ...(summary.shard ? [`- 묶음: ${summary.shard.index}/${summary.shard.total}(--shard — 나머지 묶음은 다른 실행이 잰다)`] : []),
+    ...(summary.shards
+      ? [
+          `- 묶음 합치기(--merge): ${summary.shards.map((s) => `${s.shard} 경로 ${s.routes}개 ${s.passed ? '통과' : `실패 ${s.failures}건`} ${s.totalSeconds}초`).join(' · ')}`,
+          ...(summary.missingShards.length ? [`- 빠진 묶음: ${summary.missingShards.join(' · ')} — 그 묶음의 경로는 재지 않았다`] : []),
+        ]
+      : []),
     '',
   ];
   const at = (f) => (f.height ? `${f.width}×${f.height}px` : `${f.width}px`);
@@ -719,23 +825,48 @@ async function main() {
       lines.push('');
     }
   }
-  await writeFile(path.join(OUT, 'report.md'), lines.join('\n'));
+  await writeFile(path.join(out, 'report.md'), lines.join('\n'));
 
   if (!summary.passed) {
     for (const f of failures) {
       console.error(`✗ ${f.path} @ ${at(f)} [${f.kind}] ${FIX[f.kind]}`);
       for (const item of f.items) console.error(`    - ${item}`);
     }
-    console.error(`\nverify 실패 ${failures.length}건. 자세한 내용: ${path.relative(ROOT, OUT)}/report.md`);
+    if (summary.missingShards?.length) console.error(`✗ 빠진 묶음: ${summary.missingShards.join(' · ')}`);
+    console.error(`\nverify 실패 ${failures.length}건${summary.missingShards?.length ? ` · 빠진 묶음 ${summary.missingShards.length}` : ''}. 자세한 내용: ${path.relative(ROOT, out)}/report.md`);
     process.exit(1);
   }
-  console.log(`verify 통과: 경로 ${routes.length}개 × 폭 ${widths.length}개. 캡처와 보고서: ${path.relative(ROOT, OUT)}/`);
+  console.log(`verify 통과: 경로 ${summary.routes.length}개 × 폭 ${widths.length}개. 캡처와 보고서: ${path.relative(ROOT, out)}/`);
   console.log(
-    `가려짐 · 꺾임 ${summary.timing.coveredSeconds}초 · Tab 포커스 가림(C4) ${STRICT_FOCUS ? '기본 불합격 0건' : `경고 ${focusWarnings.length}건${focusWarnings.length ? '(report.md 끝)' : ''}`} · 전체 ${summary.timing.totalSeconds}초`,
+    `가려짐 · 꺾임 ${summary.timing.coveredSeconds}초 · Tab 포커스 가림(C4) ${summary.strictFocus ? '기본 불합격 0건' : `경고 ${focusWarnings.length}건${focusWarnings.length ? '(report.md 끝)' : ''}`} · 전체 ${summary.timing.totalSeconds}초`,
   );
+}
+
+/** --merge: 묶음 결과(reports/verify/shard-*-of-n)를 합쳐 reports/verify/report.json · report.md · screens/ 를 만든다. */
+async function mergeMain() {
+  const dirs = (await exists(OUT_BASE) ? await readdir(OUT_BASE, { withFileTypes: true }) : [])
+    .filter((e) => e.isDirectory() && /^shard-\d+-of-\d+$/.test(e.name))
+    .map((e) => path.join(OUT_BASE, e.name));
+  const reports = [];
+  for (const dir of dirs) {
+    const file = path.join(dir, 'report.json');
+    if (!(await exists(file))) {
+      console.error(`${path.relative(ROOT, dir)} 에 report.json 이 없습니다(그 묶음 verify 가 끝까지 돌지 못함).`);
+      continue;
+    }
+    reports.push(JSON.parse(await readFile(file, 'utf8')));
+  }
+  const summary = mergeShardReports(reports);
+  await rm(path.join(OUT_BASE, 'screens'), { recursive: true, force: true });
+  await mkdir(path.join(OUT_BASE, 'screens'), { recursive: true });
+  for (const dir of dirs) {
+    if (await exists(path.join(dir, 'screens'))) await cp(path.join(dir, 'screens'), path.join(OUT_BASE, 'screens'), { recursive: true });
+  }
+  console.log(`묶음 ${reports.length}개 합침(${dirs.map((d) => path.basename(d)).join(', ') || '없음'}) → ${path.relative(ROOT, OUT_BASE)}/report.json`);
+  await writeReport(summary, OUT_BASE);
 }
 
 // 다른 스크립트(품질 채점 자가 시험 scripts/quality/tests)가 검사 함수만 가져다 쓸 때는 실행하지 않는다.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  await main();
+  await (MERGE ? mergeMain() : main());
 }
