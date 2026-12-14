@@ -27,7 +27,14 @@ const Heading = level;
 const initialKind: InquiryKind = kind ?? 'test';
 ---
 
-<section id="reserve" data-reserve-section class:list={['reserve', `reserve--${tone}`, { 'reserve--chips': mode === 'center' }]} aria-labelledby="reserve-title">
+{/* 바탕(tone) · 센터 칩 줄 높이는 style 로 넘긴다 — 통합 메인 렌더를 막는 CSS 예산(16KB) 때문에 규칙을 늘리지 않음 */}
+<section
+  id="reserve"
+  data-reserve-section
+  class="reserve"
+  style={[tone === 'alt' ? 'background: var(--c-bg-alt)' : '', mode === 'center' ? '--rs-chips: var(--chips-h)' : ''].filter(Boolean).join('; ') || undefined}
+  aria-labelledby="reserve-title"
+>
   <div class="container reserve__in">
     <div class="reserve__head" data-motion="fade-up">
       <p class="kicker">{kicker}</p>
@@ -56,10 +63,6 @@ const initialKind: InquiryKind = kind ?? 'test';
     background: var(--c-bg);
   }
 
-  .reserve--alt {
-    background: var(--c-bg-alt);
-  }
-
   .reserve__head {
     text-align: center;
   }
@@ -69,7 +72,6 @@ const initialKind: InquiryKind = kind ?? 'test';
     gap: 8px;
     margin: 20px 0 24px;
     list-style: none;
-    text-align: left;
   }
 
   .reserve__steps li {
@@ -88,7 +90,7 @@ const initialKind: InquiryKind = kind ?? 'test';
     place-items: center;
     width: 32px;
     height: 32px;
-    border-radius: var(--radius-pill);
+    border-radius: 50%;
     background: var(--c-gold-pale);
     color: var(--c-ink);
     font-size: 14px;
@@ -109,15 +111,11 @@ const initialKind: InquiryKind = kind ?? 'test';
       align-items: start;
     }
 
-    /* 센터 페이지는 헤더 아래 칩 줄이 붙어 있다(--rs-chips) */
+    /* 센터 페이지는 헤더 아래 칩 줄이 붙어 있다(--rs-chips, section 의 style) */
     .reserve__head {
       position: sticky;
       top: calc(var(--header-h) + var(--rs-chips, 0px) + 32px);
       text-align: left;
-    }
-
-    .reserve--chips {
-      --rs-chips: var(--chips-h);
     }
 
     .reserve__form {

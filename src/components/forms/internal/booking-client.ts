@@ -8,6 +8,7 @@ import {
   eventLabel,
   eventRejectText,
   fetchUpcomingEvents,
+  INTEREST_OTHER,
   isKind,
   isSunday,
   localDateString,
@@ -53,6 +54,26 @@ function readCenters(root: HTMLElement): CenterInfo[] {
   } catch {
     return [];
   }
+}
+
+/** 관심 분야에서 고른 값(기타 포함) */
+function interestPicks(form: HTMLFormElement): string[] {
+  return [...form.querySelectorAll<HTMLInputElement>('input[name="interest"]:checked')].map((c) => c.value);
+}
+
+/** 기타를 고르면 한 줄 글 칸을 보이고, 풀면 숨긴다(숨은 글은 formatInterest 가 보내지 않음). */
+function bindInterestOther(form: HTMLFormElement): void {
+  const box = form.querySelector<HTMLElement>('[data-interest-other]');
+  const toggle = form.querySelector<HTMLInputElement>(`input[name="interest"][value="${INTEREST_OTHER}"]`);
+  if (!box || !toggle) return;
+  const sync = () => {
+    box.hidden = !toggle.checked;
+  };
+  toggle.addEventListener('change', () => {
+    sync();
+    if (toggle.checked) box.querySelector<HTMLInputElement>('input')?.focus();
+  });
+  sync();
 }
 
 function init(root: HTMLElement): void {
@@ -137,8 +158,9 @@ function init(root: HTMLElement): void {
     const kind = kindSelect?.value ?? 'test';
     for (const el of form.querySelectorAll<HTMLElement>('[data-when]')) {
       const when = el.dataset.when;
-      // schedule(희망 날짜 · 시간) · notevent(궁금한 점, 동의문의 그 수집 항목)는 설명회 참석이 아닐 때만
-      el.hidden = when === 'schedule' || when === 'notevent' ? kind === 'event' : when !== kind;
+      // schedule(희망 날짜 · 시간) · notevent(관심 분야, 동의문의 그 수집 항목)는 설명회 참석이 아닐 때만, notconsult(과목)는 상담이 아닐 때만
+      el.hidden =
+        when === 'schedule' || when === 'notevent' ? kind === 'event' : when === 'notconsult' ? kind === 'consult' : when !== kind;
     }
     // 양식을 둘러싼 예약 구역(ReserveSection)의 순서 단계 중 종류에 매인 것(03 은 진단 테스트만)
     for (const el of root.closest('[data-reserve-section]')?.querySelectorAll<HTMLElement>('[data-step-kind]') ?? []) {
@@ -183,6 +205,7 @@ function init(root: HTMLElement): void {
   }
 
   kindSelect?.addEventListener('change', applyKind);
+  bindInterestOther(form);
   centerControl?.addEventListener('change', applyCenter);
   clearOnEdit(form);
   applyKind();
@@ -210,7 +233,8 @@ function init(root: HTMLElement): void {
       school: value(form, 'school'),
       grade: value(form, 'grade'),
       parent_phone: value(form, 'parent_phone'),
-      message: value(form, 'message'),
+      interests: interestPicks(form),
+      interest_other: value(form, 'interest_other'),
       privacy_agreed: checked(form, 'privacy_agreed'),
     };
 

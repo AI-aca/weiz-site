@@ -98,7 +98,9 @@ const testInput: InquiryInput = {
   school: '[테스트]',
   grade: '중1',
   parent_phone: '01000000000',
-  message: '[테스트] T3 anon 제출 시험 행 — 삭제 예정',
+  // 시험 행 표시는 관심 분야 기타 글로 남긴다(message = "기타: [테스트] …")
+  interests: ['기타'],
+  interest_other: '[테스트] T3 anon 제출 시험 행 — 삭제 예정',
   privacy_agreed: true,
 };
 

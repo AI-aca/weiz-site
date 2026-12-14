@@ -410,17 +410,20 @@ test('세 예약 화면: 종류마다 보이는 칸 이름 목록 · 순서 · �
     assert.deepEqual(first.steps, kind === 'test' ? ['01', '02', '03'] : ['01', '02'], `${kind}: 순서 단계`);
   }
   assert.ok(seen.consult['/'].labels.includes('상담 방식'));
-  // 궁금한 점: 진단 테스트 · 상담만(설명회 참석은 칸 · 동의문 수집 항목 모두 숨김, 원장님 결정 2026-12-14)
-  assert.ok(seen.test['/'].labels.includes('궁금한 점') && seen.consult['/'].labels.includes('궁금한 점'));
-  assert.ok(!seen.event['/'].labels.includes('궁금한 점'));
+  // 관심 분야: 진단 테스트 · 상담만(설명회 참석은 칸 · 동의문 수집 항목 모두 숨김), 과목: 상담에는 없음(원장님 결정 2026-12-14)
+  assert.ok(seen.test['/'].labels.includes('관심 분야') && seen.consult['/'].labels.includes('관심 분야'));
+  assert.ok(!seen.event['/'].labels.includes('관심 분야'));
+  assert.ok(seen.test['/'].labels.includes('과목') && seen.event['/'].labels.includes('과목'));
+  assert.ok(!seen.consult['/'].labels.includes('과목'), '상담에는 과목 칸 없음');
+  assert.ok(!seen.test['/'].labels.includes('궁금한 점'), '궁금한 점 글 칸은 없앰');
   for (const kind of ['test', 'consult', 'event']) {
     for (const p of pages) {
-      // 보이는 칸 = 동의문 수집 항목(개인정보 칸: 학생 이름 · 학교 · 학년 · 학부모 연락처 · 희망 날짜·시간 · 궁금한 점)
+      // 보이는 칸 = 동의문 수집 항목(개인정보 칸: 학생 이름 · 학교 · 학년 · 학부모 연락처 · 희망 날짜·시간 · 관심 분야)
       const s = seen[kind][p];
       const fromFields = [
         ...['학생 이름', '학교', '학년', '학부모 연락처'].filter((n) => s.labels.includes(n)),
         ...(s.labels.includes('희망 날짜') && s.labels.includes('희망 시간') ? ['희망 날짜·시간'] : []),
-        ...(s.labels.includes('궁금한 점') ? ['궁금한 점(입력한 경우)'] : []),
+        ...(s.labels.includes('관심 분야') ? ['관심 분야(선택한 경우)'] : []),
       ];
       assert.equal(s.terms, fromFields.join(', '), `${kind} ${p}: 보이는 칸 = 동의문 수집 항목`);
     }
@@ -441,4 +444,48 @@ test('센터 메인: 센터 칸에 그 센터가 골라져 있고, 그대로 제
   assert.match((await page.locator('[data-booking-result]').textContent()) ?? '', /송도센터에서 확인 후/);
   assert.equal(captured.posts[0].body.center_id, 'songdo');
   await page.context().close();
+});
+
+test('관심 분야: 여러 개 · 기타 글은 한 줄로 저장, 기타를 풀면 글 칸이 숨고 보내지 않음 · 상담은 과목을 보내지 않음', async () => {
+  const page = await open();
+  const captured = await mockSupabase(page);
+  await page.goto(`${BASE}/reserve/?center=songdo&type=consult`);
+  await page.clock.fastForward(4_000);
+  const form = '[data-booking-form]';
+  assert.equal(await page.locator(`${form} [name="subject"]`).isHidden(), true, '상담에는 과목 칸 없음');
+  const other = page.locator(`${form} [name="interest_other"]`);
+  assert.equal(await other.isHidden(), true);
+  await page.locator(`${form} .bf-chip`, { hasText: '과학 사고력' }).click();
+  await page.locator(`${form} .bf-chip`, { hasText: '수학 교과' }).click();
+  // 키보드로 기타: Tab 으로 가서 Space
+  await page.locator(`${form} input[name="interest"][value="기타"]`).focus();
+  await page.keyboard.press('Space');
+  assert.equal(await other.isVisible(), true, '기타를 고르면 글 칸이 보임');
+  assert.equal(await page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.name), 'interest_other', '글 칸으로 초점');
+  assert.equal(await other.getAttribute('maxlength'), '100');
+  await other.fill('코딩 대회');
+  await fillValid(page);
+  await page.locator(`${form} [data-submit]`).click();
+  await page.locator('[data-booking-result]').waitFor({ state: 'visible' });
+  assert.equal(captured.posts[0].body.message, '관심 분야: 수학 교과, 과학 사고력 / 기타: 코딩 대회');
+  assert.equal(captured.posts[0].body.subject, null, '상담은 과목을 보내지 않음');
+  await page.context().close();
+
+  // 기타를 풀면 글 칸이 숨고 그 글은 보내지 않는다 · 진단 테스트는 과목을 보낸다
+  const p2 = await open();
+  const c2 = await mockSupabase(p2);
+  await p2.goto(`${BASE}/reserve/?center=songdo&type=test`);
+  await p2.clock.fastForward(4_000);
+  const toggle = p2.locator(`${form} .bf-chip`, { hasText: '기타' });
+  await toggle.click();
+  await p2.locator(`${form} [name="interest_other"]`).fill('보내지 않을 글');
+  await toggle.click();
+  assert.equal(await p2.locator(`${form} [name="interest_other"]`).isHidden(), true);
+  await p2.locator(`${form} .bf-chip`, { hasText: '영재교육원 준비' }).click();
+  await fillValid(p2);
+  await p2.locator(`${form} [data-submit]`).click();
+  await p2.locator('[data-booking-result]').waitFor({ state: 'visible' });
+  assert.equal(c2.posts[0].body.message, '관심 분야: 영재교육원 준비');
+  assert.equal(c2.posts[0].body.subject, 'math');
+  await p2.context().close();
 });
