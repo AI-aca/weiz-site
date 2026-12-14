@@ -6,6 +6,7 @@
  */
 import {
   eventLabel,
+  eventPickText,
   eventRejectText,
   fetchUpcomingEvents,
   INTEREST_OTHER,
@@ -21,6 +22,7 @@ import {
   validateInquiry,
   writeLastSubmit,
   type InquiryInput,
+  type UpcomingEvent,
 } from '../../../lib/booking';
 import { euroRo } from '../../../lib/josa';
 import { checked, clearOnEdit, control, setNotice, setSending, showErrors, showResult, storage, value } from './form-client';
@@ -122,12 +124,28 @@ function init(root: HTMLElement): void {
   // ── 설명회 목록 ──
   let eventsFor: string | null = null;
   let eventsRequest = 0;
+  /** 지금 고르기 칸에 든 설명회(id → 일정) — 고른 설명회 줄(M6)을 그린다 */
+  let listed = new Map<string, UpcomingEvent>();
+  const eventPick = form.querySelector<HTMLElement>('[data-event-pick]');
+  const showPick = () => {
+    if (!eventPick) return;
+    const picked = eventSelect ? listed.get(eventSelect.value) : undefined;
+    eventPick.hidden = !picked;
+    const text = picked ? eventPickText(picked) : { title: '', detail: '' };
+    const title = eventPick.querySelector('[data-event-pick-title]');
+    const detail = eventPick.querySelector('[data-event-pick-detail]');
+    if (title) title.textContent = text.title;
+    if (detail) detail.textContent = text.detail;
+  };
+  eventSelect?.addEventListener('change', showPick);
   const loadEvents = async () => {
     if (!eventSelect || !eventStatus) return;
     const center = currentCenter();
     if (!center) {
       eventsFor = null;
+      listed = new Map();
       eventSelect.replaceChildren(new Option('설명회·간담회를 선택해 주세요', ''));
+      showPick();
       eventStatus.textContent = '센터를 고르면 신청할 수 있는 설명회·간담회를 불러옵니다.';
       return;
     }
@@ -143,10 +161,12 @@ function init(root: HTMLElement): void {
       ...events.map((e) => new Option(eventLabel(e), e.id)),
     );
     eventSelect.disabled = events.length === 0;
+    listed = new Map(events.map((e) => [e.id, e]));
     if (pendingEventId && events.some((e) => e.id === pendingEventId)) {
       eventSelect.value = pendingEventId;
       pendingEventId = '';
     }
+    showPick();
     const count = events.length
       ? `${center.name} 및 통합 설명회·간담회 ${events.length}건`
       : '신청할 수 있는 설명회·간담회가 없습니다. 진단 테스트나 상담으로 예약해 주세요.';

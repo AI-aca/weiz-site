@@ -376,6 +376,12 @@ test('바로 보기 창 안 [참석 예약] · [진단 테스트 예약] → 같
     return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
   });
   await d.locator('[name="preferred_date"]').fill(day);
+  // 희망 시간은 처음에 "선택"(빈 값) — 고르지 않고 누르면 그 칸 오류, 보내지 않음(점검 F2: 예전에는 첫 시간으로 접수됨)
+  assert.equal(await d.locator('[name="preferred_time"]').inputValue(), '');
+  await d.locator('[data-submit]').click();
+  await d.locator('[data-error-for="preferred_time"]:not([hidden])').waitFor();
+  assert.equal(posts.length, 0);
+  await d.locator('[name="preferred_time"]').selectOption('평일 14:00–16:00');
   await d.locator('[data-submit]').click();
   await d.locator('[data-booking-result]:not([hidden])').waitFor();
   assert.equal(posts.length, 1);
@@ -917,6 +923,7 @@ test('창 안 예약 3종: 세 예약 화면과 같은 칸 · 순서 · 2열 짝
           return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
         });
         await page.locator('dialog.pmodal [name="preferred_date"]').fill(day);
+        await page.locator('dialog.pmodal [name="preferred_time"]').selectOption('토요일 오전');
       }
       await page.locator('dialog.pmodal [data-submit]').click();
       await page.locator('dialog.pmodal [data-booking-result]:not([hidden])').waitFor();

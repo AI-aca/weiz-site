@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { checkDist, checkSiteUrl, checkSupabase } from './site-url.mjs';
 import { findPageScripts, replaceScripts } from '../build/page-scripts.mjs';
+import { TEST_HEADERS, TEST_ROBOTS_META, TEST_ROBOTS_TXT, isTestSite } from '../../src/components/seo/test-site.mjs';
 
 const jwt = (payload) => `e30.${Buffer.from(JSON.stringify(payload)).toString('base64url')}.sig`;
 
@@ -71,6 +72,59 @@ test('빌드 결과: 주소가 맞으면 통과, 하나라도 다르면 실패',
     await write('rss.xml', '<rss><channel><link>/</link></channel></rss>');
     const errors = await checkDist(dir, origin);
     assert.equal(errors.length, 2, errors.join('\n'));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('테스트 주소(*.pages.dev) 판정은 한 곳(test-site.mjs)', () => {
+  for (const yes of ['https://weiz.pages.dev', 'https://weiz.pages.dev/', 'https://abc123.weiz.pages.dev', new URL('https://WEIZ.PAGES.DEV')]) {
+    assert.equal(isTestSite(yes), true, String(yes));
+  }
+  for (const no of [undefined, '', 'https://weiz.kr', 'https://pages.dev.weiz.kr', 'https://weizpages.dev', 'not a url']) {
+    assert.equal(isTestSite(no), false, String(no));
+  }
+});
+
+test('빌드 결과: 테스트 주소 빌드는 noindex · Disallow: / · X-Robots-Tag 가 있어야 하고, 공개 주소 빌드는 없어야 한다', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'site-url-test-'));
+  const write = (rel, text) => writeFile(path.join(dir, rel), text, 'utf8');
+  const page = (origin, robots) =>
+    `${robots ? `<meta name="robots" content="${robots}">` : ''}<link rel="canonical" href="${origin}/"><meta property="og:url" content="${origin}/"><meta property="og:image" content="${origin}/og/default.jpg">`;
+  const common = async (origin, robots) => {
+    await write('index.html', page(origin, robots));
+    await mkdir(path.join(dir, 'admin'), { recursive: true });
+    await write('admin/index.html', '<meta name="robots" content="noindex,nofollow">');
+    await mkdir(path.join(dir, 'songdo/stories/view'), { recursive: true });
+    await write('songdo/stories/view/index.html', '<meta name="robots" content="noindex,nofollow">');
+    await write('sitemap.xml', `<urlset><url><loc>${origin}/</loc></url></urlset>`);
+    await write('rss.xml', `<rss><channel><link>${origin}/</link></channel></rss>`);
+  };
+  try {
+    // 테스트 주소: 다 갖추면 통과
+    const test = 'https://weiz.pages.dev';
+    await common(test, TEST_ROBOTS_META);
+    await write('robots.txt', TEST_ROBOTS_TXT);
+    await write('_headers', TEST_HEADERS);
+    assert.deepEqual(await checkDist(dir, test), []);
+    // 테스트 주소인데 공개 주소처럼 빌드(쪽 noindex 없음 · Sitemap 줄 · Disallow 없음 · _headers 없음) → 4건
+    await write('index.html', page(test, null));
+    await write('robots.txt', `User-agent: *\nAllow: /\nDisallow: /admin/\n\nSitemap: ${test}/sitemap.xml\n`);
+    await rm(path.join(dir, '_headers'));
+    const loose = await checkDist(dir, test);
+    assert.equal(loose.length, 4, loose.join('\n'));
+    assert.ok(loose.some((e) => e.includes('index.html')), '어느 쪽에 noindex 가 없는지 적는다');
+
+    // 공개 주소: 관리자 · 대체 주소만 noindex 면 통과, 테스트 장치가 남으면 실패
+    const live = 'https://weiz.kr';
+    await common(live, null);
+    await write('robots.txt', `User-agent: *\nAllow: /\nDisallow: /admin/\n\nSitemap: ${live}/sitemap.xml\n`);
+    assert.deepEqual(await checkDist(dir, live), []);
+    await write('index.html', page(live, TEST_ROBOTS_META));
+    await write('robots.txt', TEST_ROBOTS_TXT);
+    await write('_headers', TEST_HEADERS);
+    const stuck = await checkDist(dir, live);
+    assert.equal(stuck.length, 4, stuck.join('\n'));
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
