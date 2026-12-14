@@ -25,13 +25,5 @@ export function fill(root: ParentNode, slot: string, text: string | null | undef
   return el;
 }
 
-/**
- * 글 칸(센터 이야기·공지사항)의 빈 상태: 글이 0건이면 목록([data-list])을 감추고 '준비 중입니다'([data-empty])를 보인다.
- * 칸과 칩은 감추지 않는다(원장님 결정 2026-12-05: 항상 보이고 '준비 중입니다' 표시).
- */
-export function showEmpty(section: HTMLElement, empty: boolean): void {
-  const list = section.querySelector<HTMLElement>('[data-list]');
-  const note = section.querySelector<HTMLElement>('[data-empty]');
-  if (list) list.hidden = empty;
-  if (note) note.hidden = !empty;
-}
+/** 글 칸의 빈 상태(목록 · "전체 보기" 감춤, '준비 중입니다') — 통합 입시정보와 같은 함수(posts/client.ts) */
+export { showEmpty } from '../../posts/client';

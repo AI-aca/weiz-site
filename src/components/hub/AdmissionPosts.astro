@@ -4,7 +4,8 @@
  * 카드 줄은 센터 메인 공지사항 · 센터 이야기와 같다(posts/card-row.css — 같은 크기 카드, 휴대폰 옆으로 넘기기 · 넓은 화면 3칸,
  * 차례로 올라오는 움직임. ui-audit d1 · f1 — 예전 큰 카드 1 + 작은 카드 3 은 작은 카드 아래가 비어 없앴다). 대표 이미지가 없으면 입시정보 기본 사진(PostCard).
  * 위치: 입학 절차 · 설명회 다음, 예약 앞(디자인 A 시안 순서).
- * 빌드 때 읽은 글을 먼저 그리고, 화면에 가까워지면 최신을 다시 조회한다. 글이 0건이면 칸을 감춘다.
+ * 빌드 때 읽은 글을 먼저 그리고, 화면에 가까워지면 최신을 다시 조회한다. 글이 0건이면 센터 이야기 · 공지사항처럼 구역은 두고
+ * '준비 중입니다'를 보이며 "전체 보기 →"는 감춘다(원장님 결정 2026-12-05 규칙을 통합 입시정보에도 — 총괄 11 · 16, posts/client.ts showEmpty).
  */
 import PostCard from '../posts/PostCard.astro';
 import PostModal from '../posts/PostModal.astro';
@@ -30,7 +31,6 @@ const SIZES = '(min-width: 1024px) 400px, (min-width: 768px) 44vw, 78vw';
   data-built={JSON.stringify(built)}
   data-photo-order={JSON.stringify(await builtPhotoOrderFor({ type: 'admission', centerId: null }))}
   data-limit={LIMIT}
-  hidden={initial.length === 0}
 >
   <div class="container">
     <header class="crow-head" data-motion="fade-up">
@@ -38,10 +38,11 @@ const SIZES = '(min-width: 1024px) 400px, (min-width: 768px) 44vw, 78vw';
         <p class="kicker">{hubScopeLabel(centers.length)}</p>
         <h2 id="admission-title" class="h-section">입시정보</h2>
       </div>
-      <a class="more-link" href={listPath('admission', null)} aria-label="입시정보 전체 보기">전체 보기 <span aria-hidden="true">→</span></a>
+      <a class="more-link" data-more hidden={initial.length === 0} href={listPath('admission', null)} aria-label="입시정보 전체 보기">전체 보기 <span aria-hidden="true">→</span></a>
     </header>
+    <p class="crow-empty admission__empty" data-empty hidden={initial.length > 0}>준비 중입니다</p>
   </div>
-  <ul class="crow" aria-label="입시정보 최근 글" data-list data-post-modal data-motion="stagger-list">
+  <ul class="crow" aria-label="입시정보 최근 글" data-list data-post-modal data-motion="stagger-list" hidden={initial.length === 0}>
     {initial.map((post) => <PostCard post={post} href={postHref(post, builtSet)} sizes={SIZES} />)}
   </ul>
   <template data-tpl="card"><PostCard sizes={SIZES} /></template>
@@ -50,8 +51,7 @@ const SIZES = '(min-width: 1024px) 400px, (min-width: 768px) 44vw, 78vw';
 
 <script>
   import { fetchPostPage } from '../../lib/posts-data';
-  import { fillCard, readBuilt } from '../posts/client';
-  import { afterFirstScreen } from '../../lib/lazy-data';
+  import { fillCard, readBuilt, showEmpty } from '../posts/client';
   import { whenNear } from './hub-data';
 
   for (const root of document.querySelectorAll<HTMLElement>('[data-hub-admission]')) {
@@ -62,10 +62,9 @@ const SIZES = '(min-width: 1024px) 400px, (min-width: 768px) 44vw, 78vw';
       const loaded = await fetchPostPage({ type: 'admission', centerId: null }, 0, limit);
       if (!loaded.ok) return; // 조회를 못 하면 빌드 때 그린 대로 둔다.
       list.replaceChildren(...loaded.data.rows.map((post) => fillCard(root, post, built)));
-      root.hidden = loaded.data.rows.length === 0;
+      showEmpty(root, loaded.data.rows.length === 0);
     };
-    if (root.hidden) void afterFirstScreen().then(refresh);
-    else whenNear(root, () => void refresh());
+    whenNear(root, () => void refresh());
   }
 </script>
 
@@ -74,5 +73,10 @@ const SIZES = '(min-width: 1024px) 400px, (min-width: 768px) 44vw, 78vw';
   .admission {
     padding: var(--section-y) 0;
     background: var(--c-bg-alt);
+  }
+
+  /* 0건 상자: 남회색 구역 위라 흰 바탕(센터 공지사항과 같음) */
+  .admission__empty {
+    background: var(--c-surface);
   }
 </style>

@@ -41,7 +41,7 @@ const events = await Promise.all(initial.map((p) => builtPostEvent(p)));
         <p class="kicker">{center.name} · 통합</p>
         <h2 id="notice-title" class="h-section">공지사항</h2>
       </div>
-      <a class="more-link" href={listPath('notice', center.id)} aria-label="공지사항 전체 보기">전체 보기 <span aria-hidden="true">→</span></a>
+      <a class="more-link" data-more hidden={initial.length === 0} href={listPath('notice', center.id)} aria-label="공지사항 전체 보기">전체 보기 <span aria-hidden="true">→</span></a>
     </header>
     <p class="crow-empty notice__empty" data-empty hidden={initial.length > 0}>준비 중입니다</p>
   </div>

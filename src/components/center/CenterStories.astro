@@ -36,7 +36,7 @@ const builtSet = new Set(built);
         <p class="kicker">{center.name} 소식</p>
         <h2 id="stories-title" class="h-section">센터 이야기</h2>
       </div>
-      <a class="more-link" href={listPath('story', center.id)} aria-label="센터 이야기 전체 보기">전체 보기 <span aria-hidden="true">→</span></a>
+      <a class="more-link" data-more hidden={initial.length === 0} href={listPath('story', center.id)} aria-label="센터 이야기 전체 보기">전체 보기 <span aria-hidden="true">→</span></a>
     </header>
     <p class="crow-empty stories__empty" data-empty hidden={initial.length > 0}>준비 중입니다</p>
   </div>
