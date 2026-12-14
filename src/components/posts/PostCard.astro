@@ -17,6 +17,7 @@ import { imageSet, postDefaultImage } from '../../lib/images';
 import { eventReserveHref, eventState, type PostEvent } from '../../lib/post-event';
 import { cardFlags } from './meta';
 import { cardEventText } from './card-event';
+import { builtPhotoOrder } from '../../lib/posts-build';
 
 interface Props {
   post?: PostSummary;
@@ -50,7 +51,8 @@ const flags = post ? cardFlags(post, markHub) : '';
 // 감춘 그림은 받지 않도록, 바로 받기는 실제로 보이는 쪽(대표 이미지 또는 기본 정물)에만 준다.
 const coverLoading = eager && cover ? 'eager' : 'lazy';
 const fallbackLoading = eager && !cover ? 'eager' : 'lazy';
-const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : 'story', category: null }, evKind));
+// 기본 사진 a · b · c 는 같은 종류 글 안 발행 차례(빌드 때 표, 글 화면과 같은 표 — ui-audit d4)
+const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : 'story', category: null }, evKind, post ? await builtPhotoOrder() : null));
 ---
 
 <li
@@ -178,7 +180,9 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
   }
 
   /* 제목은 관리자가 쓰는 글자라 제목 글꼴(Pretendard Bold) 조각을 새로 받지 않도록 본문 글꼴(500)로 쓴다(docs/09 글꼴 용량). */
+  /* 제목 2줄 · 요약 2줄 자리를 늘 잡아 둔다 — 줄 수 · 요약 유무로 카드 높이가 줄마다 · 구역마다 달랐다(ui-audit d2). 3줄 넘는 제목은 자르지 않는다 */
   .pcard__title {
+    min-height: 3em;
     font-size: 17px;
     font-weight: 500;
     line-height: 1.5;
@@ -187,6 +191,7 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
 
   .pcard__summary {
     display: -webkit-box;
+    min-height: 3.2em;
     overflow: hidden;
     font-size: 14px;
     line-height: 1.6;
@@ -195,7 +200,10 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
     -webkit-line-clamp: 2;
   }
 
-  .pcard__summary[hidden],
+  .pcard__summary[hidden] {
+    visibility: hidden;
+  }
+
   .pcard__category[hidden],
   .pcard__flags[hidden] {
     display: none;

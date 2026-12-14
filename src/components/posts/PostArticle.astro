@@ -15,7 +15,7 @@
 import { cardLabel, formatPostDate, postHref, type Post, type PostSummary } from '../../lib/posts';
 import type { Scope } from '../../lib/posts-data';
 import { postToHtml } from '../../lib/post-template';
-import { builtPostEvent } from '../../lib/posts-build';
+import { builtPhotoOrder, builtPostEvent } from '../../lib/posts-build';
 import { ENDED_TAG, eventState } from '../../lib/post-event';
 import { imageSet, postDefaultImage } from '../../lib/images';
 
@@ -43,8 +43,9 @@ const ended = event ? eventState(event, now) === 'past' : false;
 // 분류 자리: 카드와 같은 종류 표시(공지사항은 공지 종류 — 설명회 · 간담회 · 행사는 짝 일정 종류, posts.ts cardLabel)
 const category = post ? cardLabel(post, event?.kind ?? null) : null;
 const files = post?.attachments ?? [];
-// 기본 사진: 목록 카드와 같은 사진(같은 글 번호 · 종류 · 제목 · 요약 → 같은 사진, src/lib/images.ts postDefaultImage)
-const fallback = imageSet(postDefaultImage(post ?? { type: scope.type, category: null }, event?.kind ?? null));
+// 기본 사진: 목록 카드와 같은 사진(같은 글 번호 · 종류 · 제목 · 요약 · 빌드 때 사진 차례 표 → 같은 사진, src/lib/images.ts postDefaultImage).
+// 빌드 뒤 새 글(대체 주소 view/ 가 그림)은 차례 표가 없어 카드(client.ts)도 글 화면도 글 번호로 고른다.
+const fallback = imageSet(postDefaultImage(post ?? { type: scope.type, category: null }, event?.kind ?? null, post ? await builtPhotoOrder() : null));
 const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
 ---
 
@@ -1414,7 +1415,7 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     color: var(--c-ink);
     font-family: 'WEIZ Post Title', var(--f-body);
     font-size: 16px;
-    font-weight: 600;
+    font-weight: 700;
     text-decoration: none;
   }
 
@@ -1547,7 +1548,7 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     color: var(--c-ink);
     font-family: 'WEIZ Post Title', var(--f-body);
     font-size: 16px;
-    font-weight: 600;
+    font-weight: 700;
     text-decoration: none;
   }
 
@@ -1768,7 +1769,7 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     background: var(--c-gold);
     color: var(--c-ink);
     font-size: 16px;
-    font-weight: 500;
+    font-weight: 700;
     text-decoration: none;
   }
 
@@ -1819,6 +1820,7 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     border-radius: var(--radius-pill);
     background: var(--c-surface);
     font-size: 15px;
+    font-weight: 700;
     text-decoration: none;
   }
 

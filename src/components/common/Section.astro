@@ -30,7 +30,7 @@ const headingId = title ? `${id ?? 'section'}-title` : undefined;
       title && (
         <header class="section__head" data-motion="fade-up">
           {eyebrow && <p class="eyebrow section__eyebrow">{eyebrow}</p>}
-          <h2 id={headingId} class="section__title">
+          <h2 id={headingId} class="h-section section__title">
             {title}
           </h2>
         </header>
@@ -60,23 +60,9 @@ const headingId = title ? `${id ?? 'section'}-title` : undefined;
     margin-bottom: 24px;
   }
 
-  .section__title {
-    font-family: var(--f-display);
-    font-weight: 700;
-    font-size: var(--fs-h2);
-    line-height: 1.35;
-    letter-spacing: -0.02em;
-  }
-
+  /* 제목 모양은 공용 .h-section(다른 구역 제목과 같은 크기 · 자간 · 행간, ui-audit a2) */
   .section__eyebrow + .section__title {
     margin-top: 10px;
-  }
-
-  @media (min-width: 1024px) {
-    .section__title {
-      font-size: 44px;
-      line-height: 1.3;
-    }
   }
 
   .section--dark .section__eyebrow {

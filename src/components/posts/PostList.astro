@@ -11,7 +11,7 @@
 import PostCard from './PostCard.astro';
 import PostModal from './PostModal.astro';
 import { NOTICE_KINDS, listPath, noticeKind, postHref, type PostSummary } from '../../lib/posts';
-import { builtPostEvent } from '../../lib/posts-build';
+import { builtPhotoOrderFor, builtPostEvent } from '../../lib/posts-build';
 import './card-event.css';
 import type { Scope } from '../../lib/posts-data';
 import { PAGE_SIZE } from './page-size';
@@ -47,6 +47,7 @@ const kindChips = kinds.length > 1 ? kinds : [];
   data-post-list
   data-scope={JSON.stringify(scope)}
   data-built={JSON.stringify(built)}
+  data-photo-order={JSON.stringify(await builtPhotoOrderFor(scope))}
   data-post-modal
   data-categories={JSON.stringify(categories)}
   data-kinds={JSON.stringify(kindChips.map((k) => [k.key, k.label]))}
@@ -107,6 +108,7 @@ const kindChips = kinds.length > 1 ? kinds : [];
 
 <script>
   import { afterFirstScreen } from '../../lib/lazy-data';
+  import { revealChip } from '../../lib/chip-row';
   import { fetchPostEvents, fetchPostPage, type Scope } from '../../lib/posts-data';
   import type { PostEvent } from '../../lib/post-event';
   import { fillCard, readBuilt } from './client';
@@ -144,6 +146,8 @@ const kindChips = kinds.length > 1 ? kinds : [];
       if ((a.dataset.kindFilter || null) === kind) a.setAttribute('aria-current', 'true');
       else a.removeAttribute('aria-current');
     }
+    // 휴대폰에서 뒤쪽 칩을 고르고 쪽이 다시 열리면 고른 칩이 줄 밖에 있었다 — 보이게 줄을 옮긴다(src/lib/chip-row.ts)
+    for (const a of root.querySelectorAll<HTMLElement>('.plist__filter [aria-current="true"]')) revealChip(a.closest('ul')!, a);
 
     const empty = () =>
       category ? `'${category}' 분류의 글이 없습니다.` : kind ? `'${kinds.get(kind)}' 종류의 글이 없습니다.` : (root.dataset.empty ?? '');

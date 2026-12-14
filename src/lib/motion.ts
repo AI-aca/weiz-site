@@ -162,6 +162,8 @@ const SCROLL_KINDS: ScrollKind[] = ['fade-up', 'stat-count', 'image-reveal', 'li
 const CLEAR = 'opacity,transform,clipPath';
 /** 스크롤로 들어오기를 기다리며 숨겨 둔 요소 → 보여 주는 함수 */
 const pending = new Map<Element, () => void>();
+/** 숨겨 둔 차례 목록의 카드 교체 지켜보기(stagger-list) */
+const observers: MutationObserver[] = [];
 /** 숫자 카운트업 중인 요소 → 원래 글자 */
 const counting = new Map<Element, string>();
 let teardown: (() => void) | null = null;
@@ -213,11 +215,17 @@ async function startScroll() {
       gsap.set(el, { opacity: 0, y: distance });
       show = () => gsap.to(el, { opacity: 1, y: 0, duration, ease: GSAP_EASE_OUT, clearProps: CLEAR });
     } else if (kind === 'stagger-list') {
-      const items = [...el.children].filter(rendered);
-      if (!items.length) continue;
-      gsap.set(items, { opacity: 0, y: distance });
-      show = () =>
-        gsap.to(items, {
+      const items = () => [...el.children].filter(rendered);
+      if (!items().length) continue;
+      gsap.set(items(), { opacity: 0, y: distance });
+      // 화면에 들어오기 전에 조회로 카드가 바뀌면(글 카드 줄의 replaceChildren) 새 카드도 숨겨 두었다가 같이 올린다(ui-audit f1).
+      // 그대로 두면 새 카드는 움직임 없이 보이고 숨긴 옛 카드만 (문서 밖에서) 움직였다.
+      const swap = new MutationObserver(() => gsap.set(items(), { opacity: 0, y: distance }));
+      swap.observe(el, { childList: true });
+      observers.push(swap);
+      show = () => {
+        swap.disconnect();
+        return gsap.to(items(), {
           opacity: 1,
           y: 0,
           duration,
@@ -226,6 +234,7 @@ async function startScroll() {
           stagger: (i: number) => Math.min(i, 5) * 0.08 * k,
           clearProps: CLEAR,
         });
+      };
     } else if (kind === 'image-reveal') {
       gsap.set(el, { clipPath: 'inset(22% 12%)', opacity: 0.4 });
       show = () =>
@@ -308,6 +317,7 @@ async function startScroll() {
 
   teardown = () => {
     resize.disconnect();
+    for (const o of observers.splice(0)) o.disconnect();
     document.removeEventListener('click', onClick);
     ScrollTrigger.removeEventListener('refresh', sweep);
     ScrollTrigger.removeEventListener('scrollEnd', sweep);
