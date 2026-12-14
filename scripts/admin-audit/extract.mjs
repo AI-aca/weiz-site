@@ -25,10 +25,10 @@ export function adminInPage() {
   const font = (s) => ({ fs: px(s.fontSize), fw: s.fontWeight, lh: Math.round((px(s.lineHeight) / px(s.fontSize)) * 100) / 100 || 'normal', ff: /display|Pretendard/.test(s.fontFamily) ? s.fontFamily.split(',')[0].replace(/"/g, '') : s.fontFamily.split(',')[0] });
   /** 필수 · 선택 표시(총괄 결정 D3): 이름표 안 .adm-req 글자, 이름표 글자 자체에 붙은 "(선택)" · " 선택" · "(필수)" */
   const markOf = (label) => {
-    if (!label) return { mark: null, inline: false };
+    if (!label) return { mark: null, inline: false, own: null };
     const req = label.querySelector('.adm-req');
     const own = [...label.childNodes].filter((n) => n.nodeType === 3 || (n.nodeType === 1 && !n.matches('.adm-req, input, select, textarea, .adm-pick__val'))).map((n) => n.textContent).join('').trim();
-    return { mark: req ? req.textContent.trim() : null, inline: /\((선택|필수)\)/.test(own) };
+    return { mark: req ? req.textContent.trim() : null, inline: /\((선택|필수)\)/.test(own), own: own.replace(/\s+/g, ' ').slice(0, 40) };
   };
   const items = [];
   const push = (kind, variant, el, v) => items.push({ kind, variant, text: text(el) || el.getAttribute('aria-label') || '', where: where(el), cls: String(el.className?.baseVal ?? el.className ?? '').split(' ').filter(Boolean).slice(0, 3).join(' '), rect: box(el), v });

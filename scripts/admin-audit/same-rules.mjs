@@ -17,6 +17,9 @@
  *   D1 목록 카드는 꼬리표 줄이 제목 위 · D2 예약 상태 꼬리표 색 · D3 필수 · 선택 표시 한 모양(이름표 글자 안 "(선택)" 금지)
  *   D4 목록 화면 차례 머리말 → 단추 줄 → 거르기 줄 → 건수 → 목록(단추와 거르기가 한 줄에 섞이지 않음) · D6 틀 묶음 이름 = 구역 제목
  *   D7 카드 안 고르는 칸 이름표 = 입력 칸 이름표 · D8 빈 목록 문구 두 가지("아직 ○○이(가) 없습니다." / "조건에 맞는 ○○이(가) 없습니다.", 조사 맞춤)
+ * 재작업 2(독립 채점 감점 줄):
+ *   목록 화면 머리말(INTENDED.noIntro 빼고) · 빈 목록이면 건수 줄 비움 · D2 다섯 상태가 목록 카드 · 상세 창에 모두 나옴(가짜 자료 확인)
+ *   D3 보이는 입력 칸 이름표에 (필수) · (선택) 표시(INTENDED.unmarked 닫힌 목록 빼고) · 가로 스크롤은 긴 영문 한 낱말 제목 장면 포함
  * 의도된 차이는 INTENDED 에 이유와 함께 적는다(여기 없는 차이는 실패).
  */
 
@@ -45,6 +48,42 @@ export const INTENDED = {
     '틀 없이 쓰려면': '글 만들기 틀 고르기 아래 [직접 쓰기] 안내 — 머리말이 아니라 다른 길 안내 한 줄',
     '자료로 만들기': '글 만들기 틀 고르기 위 [자료로 만들기] 안내 상자 — 머리말이 아니라 다른 길 안내',
     '자료 원문은 이 기기에': '자료로 만들기 입력 칸 아래 보관 안내 — 칸 도움말',
+  },
+  /** 머리말(.adm-intro) 없이 거르기부터 여는 목록 — 키: 화면, 값: 이유(재작업 2 총괄 결정) */
+  noIntro: {
+    inquiries: '예약함 — 휴대폰에서 가장 자주 여는 화면이라 상태 칩이 머리 바로 아래 보여야 한다(머리말 없이 칩부터)',
+    'inquiry-detail': '예약함(상세 창을 연 장면) — 위와 같은 화면',
+    'inquiry-status-saved': '예약함(상태 저장 알림 장면) — 위와 같은 화면',
+  },
+  /** 빈 목록 문구 두 꼴(D8)의 예외 — 글자: 이유(재작업 2 총괄 결정) */
+  emptyText: {
+    '확인을 기다리는 글이 없습니다.': '확인 대기(목록 · 첫 화면) — "아직"은 앞으로 생길 것을 기다리는 말이라 처리가 끝난 대기열에 맞지 않는다',
+    '이번 주 설명회가 없습니다.': '첫 화면 이번 주 설명회 — 주 단위 목록이라 "아직"이 맞지 않는다',
+  },
+  /** 건수 줄 단위가 화면마다 다른 것("3건" · "19줄 · 공개 17 · 숨김 2" · "2명") — 낱말에 맞는 단위라 그대로(재작업 2 총괄 결정). 검사하지 않음 */
+  countUnit: '예약 · 글 · 설명회 · 확인 대기 = 건, 합격 실적 = 줄(학생 한 줄씩 넣는 표), 관리자 계정 = 명',
+  /** 관리자 머리: WEIZMANN 글자를 480px 미만에서 눈에만 숨긴다(방문자 센터 머리는 400px) — 관리자 머리는 이름 칸 · [로그아웃]이 더 있어
+   *  400~479 에서 긴 이름 칸이 줄어든다. 320 에서 15자 이름의 말줄임(…)은 설계대로 둔다(이름 칸 최소 폭). 재작업 2 총괄 결정 */
+  header: { wordHiddenBelow: 480, visitorCenterBelow: 400, ellipsisAt320: '15자 이상 이름' },
+  /**
+   * 필수 · 선택 표시(.adm-req)를 붙이지 않는 보이는 입력 칸(D3) — 닫힌 목록. 키: 이름표 글자(표시 빼고), 값: 이유.
+   * 거르기 칸(.adm-filter) · 센터 선택 줄(.adm-scope) · 체크 칸 · 이름표가 눈에 보이지 않는 칸(표 칸 · 검색 칸 aria-label)은 표시 대상이 아니다.
+   */
+  unmarked: {
+    본문: '글쓰기 본문 — 필수인지가 글 갈래 · 틀마다 다르고 임시저장은 비워도 된다(확인 요청 때만 검사). 한 표시로 말할 수 없다',
+    센터: '공지 글쓰기 센터 고르기 — "통합"도 고를 값이라 빈 값이 없다',
+    '소속 센터': '관리자 계정 카드의 소속 센터 바꾸기 — 지금 센터가 늘 골라져 있다(빈 값 없음)',
+    '메모 붙여넣기': '글 만들기 · 자료로 만들기의 메모 채우기 도구 입력 — 저장되는 글 칸이 아니다',
+    학년도: '합격 실적 학년도 — 표기에 따라 필수("연도 없음"이면 비움). 빈 채 저장하면 오류 글이 알려 준다',
+    표기: '합격 실적 학년도 표기 — 고르는 칸, 늘 값이 있다',
+    범위: '합격 실적 표시 설정 — 고르는 칸, 늘 값이 있다',
+    '올해로 볼 학년도': '합격 실적 표시 설정 — 늘 값이 있다(설정 칸)',
+    '기간 묶음 시작 학년도': '합격 실적 표시 설정 — 늘 값이 있다(설정 칸)',
+    '줄 수': '표 넣기 크기 — 고르는 칸, 늘 값이 있다',
+    '칸 수': '표 넣기 크기 — 고르는 칸, 늘 값이 있다',
+    '칸 1': '표 넣기 칸 글자 — 줄마다 되풀이되는 표 칸(비워도 되는 칸에 표시를 줄마다 붙이면 읽기 어렵다)',
+    '칸 2': '표 넣기 칸 글자 — 위와 같음',
+    '칸 3': '표 넣기 칸 글자 — 위와 같음',
   },
 };
 
@@ -244,8 +283,40 @@ export function checkSame(v) {
     // D8 빈 목록 문구("…없습니다."로 끝나는 빈 상태 알림 — 센터를 고르라는 안내 등 다른 알림은 보지 않는다)
     for (const x of of('notice', (it) => it.cls.includes('adm-notice--empty') && it.text.endsWith('없습니다.'))) {
       checks += 1;
-      const bad = emptyProblem(x.it.text);
+      const bad = INTENDED.emptyText[x.it.text] ? null : emptyProblem(x.it.text);
       if (bad) fails.push(`빈 목록 문구(D8): ${x.where} — ${bad}`);
+    }
+
+    // ── 재작업 2 ──
+    const isKey = (p, k) => p.key === k || p.key.startsWith(`${k}-`);
+    const listPages = ps.filter((q) => q.ok !== false && q.items.some((i) => i.kind === 'listOrder'));
+    // 목록 화면은 머리말(.adm-intro)부터(D4 차례의 첫 줄) — 머리말 없이 여는 목록은 INTENDED.noIntro
+    for (const p of listPages) {
+      checks += 1;
+      if (!p.items.some((i) => i.kind === 'intro' && i.variant === 'adm-intro') && !Object.keys(INTENDED.noIntro).some((k) => isKey(p, k))) {
+        fails.push(`목록 화면 머리말(D4): ${p.key}:${p.role ?? '-'}@${width} 머리말(.adm-intro)이 없음 — 넣거나 INTENDED.noIntro 에 이유와 함께`);
+      }
+    }
+    // 빈 목록이면 건수 줄을 비운다("0건" 같은 건수 글자가 남지 않음)
+    for (const p of listPages.filter((q) => q.items.some((i) => i.kind === 'notice' && i.cls.includes('adm-notice--empty')))) {
+      checks += 1;
+      const cnt = p.items.find((i) => i.kind === 'notice' && i.variant === 'adm-count' && /\d/.test(i.text));
+      if (cnt) fails.push(`빈 목록 건수 줄: ${p.key}:${p.role ?? '-'}@${width} "${cnt.text}" — 빈 목록이면 건수 줄을 비운다(다른 목록과 같게)`);
+    }
+    // D2 다섯 상태가 목록 카드 · 상세 창에 모두 나왔는가(가짜 자료가 모자라면 모양을 단언하지 못한다)
+    for (const [at, key, label] of [['card', 'inquiries', '목록 카드'], ['dialog', 'inquiry-detail', '상세 창']]) {
+      if (!ps.some((p) => isKey(p, key))) continue;
+      checks += 1;
+      const seen = new Set(of('status', (it) => it.variant === at).map((x) => x.it.v.value));
+      const miss = Object.keys(DECIDED.inquiryTone).filter((s) => !seen.has(s));
+      if (miss.length) fails.push(`예약 상태 꼬리표(D2) ${width}: ${label}에서 본 적 없는 상태 ${miss.join(' · ')} — 가짜 자료(screens.mjs INQUIRIES)와 상세 화면에 다섯 상태를 모두 둔다`);
+    }
+    // D3 보이는 입력 칸의 이름표에는 (필수) · (선택) 표시가 있다(거르기 · 센터 선택 줄 · 이름표가 눈에 보이지 않는 칸 빼고, 그 밖은 INTENDED.unmarked)
+    for (const x of of('field')) {
+      const v = x.it.v;
+      if (!['above', 'left', 'wrap', 'other'].includes(v.labelAt) || v.labelIn === 'filter' || v.labelIn === 'scope') continue;
+      checks += 1;
+      if (!v.mark && !Object.hasOwn(INTENDED.unmarked, v.own ?? '')) fails.push(`필수 · 선택 표시(D3): ${x.p.key}:${x.p.role ?? '-'}@${width} [${v.own}] 이름표에 (필수) · (선택) 표시가 없음 — 붙이거나 INTENDED.unmarked 에 이유와 함께`);
     }
 
     // 포커스 테두리

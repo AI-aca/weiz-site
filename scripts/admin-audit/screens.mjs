@@ -25,7 +25,13 @@ const INQUIRIES = [
   { id: 'inq-1', center_id: 'songdo', kind: 'test', event_id: null, subject: 'math', method: null, preferred_date: '2026-12-05', preferred_time: '평일 16:00–18:00', student_name: '가짜학생', school: '가짜중', grade: '중2', parent_phone: '010-1234-5678', message: '관심 분야: 수학 교과', privacy_agreed: true, status: 'new', admin_memo: null, created_at: '2026-11-29T01:00:00Z', events: null },
   { id: 'inq-2', center_id: 'songdo', kind: 'consult', event_id: null, subject: 'science', method: 'phone', preferred_date: null, preferred_time: null, student_name: '가짜둘', school: null, grade: '초6', parent_phone: '01098765432', message: null, privacy_agreed: true, status: 'contacted', admin_memo: '[가짜] 메모', created_at: '2026-11-28T01:00:00Z', events: null },
   { id: 'inq-3', center_id: 'songdo', kind: 'event', event_id: 'ev-1', subject: null, method: null, preferred_date: null, preferred_time: null, student_name: '가짜셋', school: null, grade: '중1', parent_phone: '01077778888', message: null, privacy_agreed: true, status: 'done', admin_memo: null, created_at: '2026-11-27T01:00:00Z', events: { title: '[가짜] 겨울 설명회', event_at: '2099-01-10T05:00:00Z' } },
+  // 재작업 2: 다섯 상태(D2)가 목록 · 상세에 모두 나오게 예약확정 · 취소 줄
+  { id: 'inq-4', center_id: 'songdo', kind: 'test', event_id: null, subject: 'science', method: null, preferred_date: '2026-12-12', preferred_time: '토 10:00–12:00', student_name: '가짜넷', school: '가짜초', grade: '초5', parent_phone: '01055556666', message: null, privacy_agreed: true, status: 'booked', admin_memo: null, created_at: '2026-11-26T01:00:00Z', events: null },
+  { id: 'inq-5', center_id: 'songdo', kind: 'consult', event_id: null, subject: 'math', method: 'visit', preferred_date: null, preferred_time: null, student_name: '가짜다섯', school: null, grade: '중3', parent_phone: '01011112222', message: null, privacy_agreed: true, status: 'canceled', admin_memo: null, created_at: '2026-11-25T01:00:00Z', events: null },
 ];
+
+/** 띄어쓰기 없는 긴 영문 한 낱말(120자) — 카드 제목 가로 넘침 장면(재작업 2) */
+const LONG_WORD = 'Weizmann'.repeat(15);
 
 const EVENTS = [
   { id: 'ev-1', center_id: 'songdo', kind: 'briefing', title: '[가짜] 겨울 설명회', event_at: '2099-01-10T05:00:00Z', ends_at: null, apply_until: null, location: '[가짜] 3층 강의실', target: null, capacity: 30, body: null, is_visible: true, is_closed: false, closed_at: null, closed_by: null, status: 'published', published_at: '2026-12-01T00:00:00Z', requested_at: null, reviewed_at: '2026-12-01T00:00:00Z', return_reason: null, updated_at: '2026-12-01T00:00:00Z' },
@@ -68,6 +74,14 @@ export const SCREENS = [
   { key: 'reset', name: '비밀번호 재설정', path: '/admin/reset/', roles: [null], ready: 'main' },
   { key: 'dashboard', name: '첫 화면', path: '/admin/', roles: ['manager', 'owner'], ready: '.adm-stat' },
   { key: 'inquiries', name: '예약함 목록', path: '/admin/inquiries/', roles: ['manager', 'owner'], ready: '.adm-card' },
+  // 재작업 2: 예약 상세 — 연락함 · 예약확정 · 취소(새 예약은 inquiry-detail, 완료는 inquiry-detail-event)
+  ...[['contacted', '가짜둘', '연락함'], ['booked', '가짜넷', '예약확정'], ['canceled', '가짜다섯', '취소']].map(([value, who, label]) => ({
+    key: `inquiry-detail-${value}`, name: `예약 상세(${label})`, path: '/admin/inquiries/', roles: ['manager'], ready: '.adm-card',
+    open: async (page) => {
+      await page.locator('.adm-card--button', { hasText: who }).click();
+      await page.locator('dialog[open]').waitFor();
+    },
+  })),
   {
     key: 'inquiry-detail', name: '예약 상세(창)', path: '/admin/inquiries/', roles: ['manager'], ready: '.adm-card',
     open: async (page) => {
@@ -257,6 +271,22 @@ export const SCREENS = [
       await page.getByRole('button', { name: '초대 메일 보내기' }).click();
       await page.locator('.adm-form__error:not([hidden])').waitFor();
     },
+  },
+  // 재작업 2: 띄어쓰기 없는 긴 영문 제목(공지 목록 · 첫 화면 확인 대기 · 이번 주 설명회 · 설명회 목록)
+  {
+    key: 'long-word-notices', name: '공지 목록(긴 영문 한 낱말 제목)', path: '/admin/notices/', roles: ['manager', 'owner'], ready: '.adm-card',
+    tables: (t) => t.posts.unshift(post(15, 'notice', 'pending', { title: LONG_WORD, summary: LONG_WORD })),
+  },
+  {
+    key: 'long-word-dashboard', name: '첫 화면(긴 영문 한 낱말 제목)', path: '/admin/', roles: ['manager', 'owner'], ready: '.adm-stat',
+    tables: (t) => {
+      t.posts.unshift(post(15, 'notice', 'pending', { title: LONG_WORD }));
+      t.events.unshift({ ...EVENTS[0], id: 'ev-9', title: LONG_WORD, event_at: new Date(Date.now() + 3600e3).toISOString(), location: LONG_WORD });
+    },
+  },
+  {
+    key: 'long-word-events', name: '설명회 목록(긴 영문 한 낱말 제목)', path: '/admin/events/', roles: ['manager'], ready: '.adm-card',
+    tables: (t) => t.events.unshift({ ...EVENTS[1], id: 'ev-9', title: LONG_WORD, location: LONG_WORD }),
   },
   {
     key: 'reset-link-error', name: '비밀번호 재설정(칸 오류)', path: '/admin/reset/', roles: ['manager'], ready: '[data-newpw-form]:not([hidden])',

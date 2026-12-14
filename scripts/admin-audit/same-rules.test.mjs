@@ -88,17 +88,18 @@ test('D1 카드 꼬리표가 제목 아래 · D2 예약 상태 색이 다르면 
   assert.equal(r.fails.filter((f) => f.includes('detail')).length, 0, r.fails.join('\n'));
 });
 
-test('D3 이름표 글자 안 (선택) · 정하지 않은 표시 글자면 실패, 표시 없는 칸은 통과', () => {
+test('D3 이름표 글자 안 (선택) · 정하지 않은 표시 글자면 실패, 표시 없는 칸도 실패(재작업 2)', () => {
   const F = { h: 52, fs: 16, border: 'b', radius: 0, padX: 12, bg: 'w', labelAt: 'above', labelFs: 16, labelFw: '500', help: [], labelIn: 'field' };
   const r = run([
     page('write', [
       item('field', 'text', '', { ...F, label: '요약(선택)', mark: null, inline: true }),
       item('field', 'text', '', { ...F, label: '설명 선택', mark: '선택', inline: false }),
       item('field', 'text', '', { ...F, label: '제목 (필수)', mark: '(필수)', inline: false }),
-      item('field', 'text', '', { ...F, label: '분류', mark: null, inline: false }),
+      item('field', 'text', '', { ...F, label: '분류', mark: null, inline: false, own: '분류' }),
     ]),
   ]);
-  assert.equal(r.fails.filter((f) => f.startsWith('필수 · 선택 표시(D3)')).length, 2, r.fails.join('\n'));
+  // 요약(선택): 글자 안 표시 + 표시 없음, 설명 선택: 정하지 않은 글자, 분류: 표시 없음
+  assert.equal(r.fails.filter((f) => f.startsWith('필수 · 선택 표시(D3)')).length, 4, r.fails.join('\n'));
 });
 
 test('D4 단추와 거르기가 한 줄 · 거르기가 단추 줄 위면 실패', () => {
@@ -109,7 +110,7 @@ test('D4 단추와 거르기가 한 줄 · 거르기가 단추 줄 위면 실패
   ]);
   assert.ok(r.fails.some((f) => f.startsWith('목록 화면 차례(D4)') && f.includes('notices')), r.fails.join('\n'));
   assert.ok(r.fails.some((f) => f.startsWith('목록 화면 차례(D4)') && f.includes('events')), r.fails.join('\n'));
-  assert.equal(r.fails.filter((f) => f.includes('inbox')).length, 0, r.fails.join('\n'));
+  assert.equal(r.fails.filter((f) => !f.startsWith('목록 화면 머리말') && f.includes('inbox')).length, 0, r.fails.join('\n'));
 });
 
 test('D7 카드 안 고르는 칸 이름표가 거르기 글자면 실패', () => {
@@ -123,6 +124,9 @@ test('D8 빈 목록 문구: 두 가지 꼴 · 조사 맞춤', () => {
   assert.equal(emptyProblem('조건에 맞는 공지사항 글이 없습니다.'), null);
   assert.equal(emptyProblem('아직 관리자가 없습니다.'), null);
   assert.equal(emptyProblem('아직 이번 주 설명회가 없습니다.'), null);
+  // 재작업 2 예외(INTENDED.emptyText)는 검사에서 통과
+  const ok = run([page('review', [item('notice', 'adm-notice', '확인을 기다리는 글이 없습니다.', { fs: 16 }, 'main', 'adm-notice adm-notice--empty')])]);
+  assert.equal(ok.fails.filter((f) => f.startsWith('빈 목록 문구(D8)')).length, 0, ok.fails.join('\n'));
   assert.match(emptyProblem('등록된 관리자가 없습니다.'), /두 가지 꼴/);
   assert.match(emptyProblem('아직 관리자이 없습니다.'), /조사/);
   assert.match(emptyProblem('고른 조건에 맞는 줄이 없습니다.'), /두 가지 꼴/);
@@ -139,5 +143,30 @@ test('D2 예약 화면에 상태 꼬리표가 없거나 D4 새로 만들기 단�
   ]);
   assert.ok(r.fails.some((f) => f.startsWith('예약 상태 꼬리표(D2)') && f.includes('inquiries')), r.fails.join('\n'));
   assert.ok(r.fails.some((f) => f.startsWith('새로 만들기 단추 이름(D4)') && f.includes('새 설명회·간담회]')), r.fails.join('\n'));
-  assert.equal(r.fails.filter((f) => f.includes('notices') || f.includes('results')).length, 0, r.fails.join('\n'));
+  assert.equal(r.fails.filter((f) => !f.startsWith('목록 화면 머리말') && (f.includes('notices') || f.includes('results'))).length, 0, r.fails.join('\n'));
+});
+
+test('재작업 2: 목록 머리말 · 빈 목록 건수 줄 · D2 다섯 상태 · D3 표시 빠짐', () => {
+  const list = item('listOrder', 'page', '', { seq: 'filter count list', newTexts: [] });
+  const intro = item('intro', 'adm-intro', '머리말', { fs: 16, color: 'c' }, 'main', 'adm-intro');
+  const empty = item('notice', 'adm-notice', '아직 공지사항 글이 없습니다.', { fs: 16 }, 'main', 'adm-notice adm-notice--empty');
+  const zero = item('notice', 'adm-count', '0건', { fs: 14 }, 'main', 'adm-count');
+  const st = (value, at) => item('status', at, '', { value, tone: { new: 'adm-badge--wait', booked: 'adm-badge--on', canceled: 'adm-badge--draft' }[value] ?? 'base' });
+  const F = { h: 52, fs: 16, border: 'b', radius: 0, padX: 12, bg: 'w', labelAt: 'above', help: [], inline: false, labelFs: 16, labelFw: '500', labelIn: 'field' };
+  const r = run([
+    page('notices', [list, empty, zero]),
+    page('inquiries', [list, st('new', 'card'), st('done', 'card')]),
+    page('inquiry-detail', [st('new', 'dialog')]),
+    page('center', [item('field', 'text', '', { ...F, mark: null, own: '주소' }), item('field', 'text', '', { ...F, mark: '(선택)', own: '전화' }), item('field', 'select', '', { ...F, mark: null, own: '상태', labelIn: 'filter' })]),
+  ]);
+  const has = (s, w) => r.fails.some((f) => f.startsWith(s) && (!w || f.includes(w)));
+  assert.ok(has('목록 화면 머리말(D4)', 'notices'), r.fails.join('\n'));
+  assert.ok(!has('목록 화면 머리말(D4)', 'inquiries'), '예약함은 INTENDED.noIntro');
+  assert.ok(has('빈 목록 건수 줄', '"0건"'), r.fails.join('\n'));
+  assert.ok(has('예약 상태 꼬리표(D2) 360: 목록 카드', 'contacted · booked · canceled'), r.fails.join('\n'));
+  assert.ok(has('예약 상태 꼬리표(D2) 360: 상세 창'), r.fails.join('\n'));
+  assert.ok(has('필수 · 선택 표시(D3)', '[주소]'), r.fails.join('\n'));
+  assert.ok(!has('필수 · 선택 표시(D3)', '[전화]') && !has('필수 · 선택 표시(D3)', '[상태]'), r.fails.join('\n'));
+  const fine = run([page('notices', [list, intro, item('notice', 'adm-count', '', { fs: 14 }, 'main', 'adm-count')])]);
+  assert.equal(fine.fails.filter((f) => f.startsWith('목록 화면 머리말') || f.startsWith('빈 목록 건수 줄')).length, 0, fine.fails.join('\n'));
 });
