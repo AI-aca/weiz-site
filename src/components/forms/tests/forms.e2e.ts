@@ -533,6 +533,18 @@ test('세 예약 화면: 접수 완료 화면은 테두리 상자 한 겹', asyn
   }
 });
 
+test('개인정보처리방침 수집 항목에 예약 동의문의 수집 항목이 모두 같은 글로 있다', async () => {
+  const page = await open();
+  await page.goto(`${BASE}/reserve/?center=songdo&type=test`);
+  // 진단 테스트 동의문은 수집 항목이 가장 많다(참석은 그 일부)
+  const consent = (await page.locator('#reserve .bf-terms__list div:nth-child(2) dd').textContent())!.replace(/\s+/g, ' ').trim().split(', ');
+  await page.goto(`${BASE}/privacy/`);
+  const policy = (await page.locator('#common dl.pairs dd').first().textContent())!.replace(/\s+/g, ' ').trim().split(', ');
+  assert.ok(consent.includes('관심 분야(선택한 경우)'), consent.join());
+  assert.deepEqual(consent.filter((c) => !policy.includes(c)), [], `방침에 없는 동의문 항목(방침: ${policy.join(', ')})`);
+  await page.context().close();
+});
+
 test('센터 메인: 센터 칸에 그 센터가 골라져 있고, 그대로 제출하면 그 센터로 접수된다', async () => {
   const page = await open();
   const captured = await mockSupabase(page);
