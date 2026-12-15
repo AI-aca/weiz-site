@@ -39,13 +39,27 @@
   display: none;
 }
 
+/* 상태 글은 말줄임 없이 다 보인다(총괄 결정, #147). 단추 왼쪽 폭이 좁은 카드(폭 291px 이하 — 320 한 줄 한 장 · 센터 메인 공지 가로 넘김 줄)에서는
+   가장 긴 "신청 받는 중 · 12월 30일(수) 10:30 마감" 이 3줄(· 뒤 · 날짜와 시각 사이에서 접힘)이라 요약 자리를 3줄 칸만큼 늘린다 — 제목과 2줄일 때처럼 14px 띄움.
+   두 장 이상 한 줄에 놓이는 768 이상은 카드 301px 이상이라 2줄 안(같은 줄 같은 높이 그대로) — weiz-qa/reviews/138/followup2/notice3 */
+.pcard.pcard--ev {
+  container-type: inline-size;
+}
+
+@container (max-width: 291px) {
+  .pcard.pcard--ev .pcard__summary {
+    min-height: calc(3.2em + 17px);
+  }
+
+  /* 센터 메인 공지 가로 넘김 줄 320(카드 218px): 상태 칸 81px < 날짜 덩어리 "12월 30일(수)" 81.7px 이라 덩어리 안에서 접혔다 — 단추와 사이를 줄여 85px */
+  .pcard .pcard__ev {
+    gap: 8px;
+  }
+}
+
 .pcard .pcard__ev-state {
-  display: -webkit-box;
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
   text-wrap: balance;
   font-size: 14px;
   line-height: 1.4;
