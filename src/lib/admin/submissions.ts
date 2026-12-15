@@ -199,6 +199,10 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
 
     const statusGroup = h('div', { class: 'adm-chips', role: 'group', 'aria-labelledby': `${titleId}-st` });
     const statusNow = h('p', { class: 'adm-badges', 'data-detail-status': '' });
+    // 서버가 상태 바꾸기를 거절한 글: 상태 단추 바로 아래(알림 띠는 열린 창 뒤에 깔려 보이지 않는다 — PR #149 후속, 메모 저장과 같은 방식)
+    const statusError = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-status-error': '' });
+    // 바꾼 결과도 창 안에(알림 띠는 창 뒤라 보이지도 읽히지도 않는다)
+    const statusDone = h('p', { class: 'adm-help', role: 'status', hidden: true, 'data-status-done': '' });
     const renderStatus = () => {
       statusNow.replaceChildren(statusBadge(row.status));
       clear(statusGroup);
@@ -220,16 +224,21 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
 
     async function changeStatus(value: string): Promise<void> {
       if (value === row.status) return;
+      statusError.hidden = true;
+      statusDone.hidden = true;
       const { error } = await ctx.supabase.from(config.table).update({ status: value }).eq('id', row.id);
       if (error) {
-        toast(errorText(error), 'error');
+        statusError.textContent = errorText(error);
+        statusError.hidden = false;
+        revealBox(statusError);
         return;
       }
       row.status = value;
       renderStatus();
       renderList();
       const label = labelOf(config.statuses, value);
-      toast(`상태를 "${label}"${euroRo(label)} 바꿨습니다.`);
+      statusDone.textContent = `상태를 "${label}"${euroRo(label)} 바꿨습니다.`;
+      statusDone.hidden = false;
     }
 
     let memoBlock: HTMLElement | null = null;
@@ -241,8 +250,10 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       const save = h('button', { type: 'button', class: 'adm-btn' }, '메모 저장');
       // 서버가 거절한 글: [메모 저장] 바로 아래(단추 가까이 — 총괄 결정 2026-12-15, 4초 뒤 사라지는 알림 띠 대신)
       const memoError = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-memo-error': '' });
+      const memoDone = h('p', { class: 'adm-help', role: 'status', hidden: true, 'data-memo-done': '' });
       save.addEventListener('click', async () => {
         memoError.hidden = true;
+        memoDone.hidden = true;
         save.disabled = true;
         const value = area.value.trim() || null;
         const { error } = await ctx.supabase.from(config.table).update({ [memoColumn]: value }).eq('id', row.id);
@@ -254,7 +265,8 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
           return;
         }
         row[memoColumn] = value;
-        toast('메모를 저장했습니다.');
+        memoDone.textContent = '메모를 저장했습니다.';
+        memoDone.hidden = false;
       });
       memoBlock = h(
         'div',
@@ -265,6 +277,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
         h('p', { class: 'adm-help' }, '방문자에게는 보이지 않습니다.'),
         save,
         memoError,
+        memoDone,
       );
     }
 
@@ -284,6 +297,8 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
           : h('p', { class: 'adm-notice' }, `연락처: ${row.parent_phone || '—'}`),
         h('p', { class: 'adm-detail__label', id: `${titleId}-st` }, '상태 (누르면 바로 저장)'),
         statusGroup,
+        statusError,
+        statusDone,
         h(
           'dl',
           { class: 'adm-dl' },
