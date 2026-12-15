@@ -170,28 +170,34 @@ try {
       const atBottom = await nearPending(page);
       const up = await page.evaluate(async () => {
         let shift = 0;
+        let other = 0;
         const seen = [];
         for (let y = scrollY; y > 0; y -= 250) {
           scrollTo(0, y);
-          // 화면 가운데 요소의 위치를 잠깐 뒤 다시 잰다(화면 위쪽 밖에서 늦게 바뀐 구역 때문에 밀리면 튐).
-          // 그 사이 화면 안의 조회 구역이 바뀐 걸음은 뺀다 — 보고 있는 구역이 자리 상자 → 목록으로 커지는 것은 위쪽 구역 튐이 아님
+          // 화면 가운데 요소의 위치를 잠깐 뒤 다시 잰다. 기준(#145 B-1 다): 화면 밖 위쪽 조회 구역이 늦게 읽혀도 보던 화면이 튀지 않는다 —
+          // 그 걸음 사이에 화면 밖 위쪽 구역의 data-loaded 가 바뀐 경우만 잰다(보고 있는 구역이 커지는 것, content-visibility 자리 높이 720px 가
+          // 실제 높이로 바뀌는 것은 조회와 상관없어 여기서 재지 않고 other 에 기록만)
+          const above = () => [...document.querySelectorAll('[data-lazy]')].filter((e) => e.getBoundingClientRect().bottom <= 0).map((e) => `${e.id}:${e.dataset.loaded ?? ''}`).join(' ');
           const inView = () => [...document.querySelectorAll('[data-lazy]')].filter((e) => {
             const r = e.getBoundingClientRect();
             return r.bottom > 0 && r.top < innerHeight;
           }).map((e) => `${e.id}:${e.dataset.loaded ?? ''}`).join(' ');
+          const wasAbove = above();
           const was = inView();
           const el = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
           const before = el?.getBoundingClientRect().top ?? 0;
           await new Promise((r) => setTimeout(r, 120));
           const after = el?.isConnected ? el.getBoundingClientRect().top : before;
-          if (inView() === was) shift = Math.max(shift, Math.abs(after - before));
+          const d = Math.abs(after - before);
+          if (inView() === was && above() !== wasAbove) shift = Math.max(shift, d);
+          else other = Math.max(other, d);
           // 기록만: 화면 안에 자리 상자(빌드 때 목록 없음 — 통합 설명회)가 잠깐 보였나(끝까지 남는지는 left 가 본다)
           for (const s of document.querySelectorAll('.events__skel')) {
             const b = s.getBoundingClientRect();
             if (s.getClientRects().length && b.bottom > 0 && b.top < innerHeight) seen.push(Math.round(y));
           }
         }
-        return { shift: Math.round(shift), skelInView: seen };
+        return { shift: Math.round(shift), other: Math.round(other), skelInView: seen };
       });
       await waitLoaded(page, DEADLINE);
       const left = await page.evaluate(() => [...document.querySelectorAll('[data-lazy]')].filter((e) => e.getClientRects().length && !e.dataset.loaded).map((e) => e.id));
