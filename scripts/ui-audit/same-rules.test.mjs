@@ -45,6 +45,12 @@ function sample() {
     },
     filterEmpty: { '/admission/?category=과학고': "'과학고' 분류의 글이 없습니다." },
     boards: { '/@360': '숫자 위', '/songdo/@360': '숫자 위', '/results/@360': '숫자 위' },
+    lazy: {
+      '#구역 열기 /#events@360': { pending: [] },
+      '천천히 지나간 구역 /songdo/@360': { passed: { stories: 'ok', notice: 'ok' } },
+      '한 번에 뛰기 /@360': { atBottom: [], shift: 0, skelInView: [], left: [] },
+      '요청 막힘 /songdo/@360': { loaded: { results: 'error', stories: 'error', notice: 'error' }, before: { stories: 6, notice: 3 }, after: { stories: 6, notice: 3 }, deadline: 20000 },
+    },
   };
 }
 
@@ -81,6 +87,12 @@ const cases = {
   '통합 설명회 일정 차례 움직임 빠짐': (v) => (v.pages['/@360'].sections[1].cards[0].stagger = false),
   '숫자판 한 곳만 이름 위(/results/)': (v) => (v.boards['/results/@360'] = '이름 위'),
   '빈 상자 한 곳만 왼쪽': (v) => (v.emptyLook['/notices/ p.plist__status@360'].align = 'start'),
+  '#구역으로 열었는데 안 읽힘': (v) => (v.lazy['#구역 열기 /#events@360'].pending = ['events']),
+  '천천히 지나친 구역 안 읽힘(예전 whenNear)': (v) => (v.lazy['천천히 지나간 구역 /songdo/@360'].passed.notice = null),
+  '한 번에 뛴 뒤 위로 올라와도 안 읽힘': (v) => (v.lazy['한 번에 뛰기 /@360'].left = ['events']),
+  '늦게 바뀐 위 구역 때문에 화면이 튐': (v) => (v.lazy['한 번에 뛰기 /@360'].shift = 40),
+  '요청 막힘인데 시간 안에 표시 없음': (v) => (v.lazy['요청 막힘 /songdo/@360'].loaded.notice = null),
+  '요청 막힘인데 빌드 때 카드가 사라짐': (v) => (v.lazy['요청 막힘 /songdo/@360'].after.stories = 0),
   '칩으로 걸러 0건인데 준비 중입니다': (v) => (v.filterEmpty['/admission/?category=과학고'] = '준비 중입니다'),
   '카드 1장 폭 덜 참': (v) => (v.single['/songdo/#stories'].card = 250),
   '빈 상태 글자 다름': (v) => (v.empty['/notices/'] = '글이 없습니다'),
