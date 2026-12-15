@@ -365,14 +365,16 @@ export interface UpcomingEvent {
 /**
  * 신청할 수 있는 설명회·간담회: 선택한 센터 것 + 통합(center_id null) 가운데 공개 · 마감 아님 · 신청 마감 전(post-event.ts canApply).
  * 정원(capacity)은 읽지 않는다. 걸러도 목록을 띄운 뒤 마감될 수 있어 DB 가 한 번 더 막는다(eventRejectText).
- * 설정이 없거나 조회에 실패하면 빈 목록(화면은 "신청할 수 있는 설명회·간담회가 없습니다").
+ * 설정이 없거나(client null) 조회에 실패하면 null — 화면은 0건("신청할 수 있는 설명회·간담회가 없습니다")과 나눠
+ * "불러오지 못했습니다" + 다시 불러오기를 보인다(최종 점검 2부 D 2-②, 2026-12-16). 센터 id 꼴이 틀리면 빈 목록.
  */
 export async function fetchUpcomingEvents(
   client: Client | null,
   centerId: string,
   now: Date = new Date(),
-): Promise<UpcomingEvent[]> {
-  if (!client || !/^[a-z]+$/.test(centerId)) return [];
+): Promise<UpcomingEvent[] | null> {
+  if (!/^[a-z]+$/.test(centerId)) return [];
+  if (!client) return null;
   try {
     const { data, error } = await client
       .from('events')
@@ -383,14 +385,14 @@ export async function fetchUpcomingEvents(
       .or(`center_id.eq.${centerId},center_id.is.null`)
       .order('event_at')
       .limit(50);
-    if (error || !Array.isArray(data)) return [];
+    if (error || !Array.isArray(data)) return null;
     return (data as unknown[])
       .map((r) => toPostEvent(r))
       .filter((e): e is NonNullable<typeof e> => e !== null && canApply(e, now.getTime()))
       .slice(0, 20)
       .map((e) => ({ id: e.id, title: e.title, event_at: e.event_at, center_id: e.center_id, ends_at: e.ends_at, location: e.location }));
   } catch {
-    return [];
+    return null;
   }
 }
 

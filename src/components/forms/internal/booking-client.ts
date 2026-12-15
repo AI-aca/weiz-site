@@ -46,6 +46,9 @@ const NOTICE = {
   eventUnavailable: '주소에 담긴 설명회·간담회는 이 센터에서 지금 신청할 수 없습니다(신청 마감 · 끝남 · 공개 끝남).',
 };
 
+/** 설명회 목록 조회 실패(0건과 다름) — 창 안 예약(posts/reserve.ts NOTICE.loadFail)과 같은 글 */
+export const EVENTS_LOAD_FAIL = '설명회·간담회 일정을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.';
+
 /** supabase-js 는 설명회 목록·제출이 필요할 때 불러온다(첫 화면 JS 에 넣지 않음, docs/09). */
 async function loadClient() {
   const { getSupabase } = await import('../../../lib/supabase');
@@ -94,6 +97,7 @@ function init(root: HTMLElement): void {
   const centerControl = control(form, 'center_id');
   const eventSelect = control(form, 'event_id') as HTMLSelectElement | null;
   const eventStatus = form.querySelector<HTMLElement>('[data-event-status]');
+  const eventRetry = form.querySelector<HTMLButtonElement>('[data-event-retry]');
   const dateInput = control(form, 'preferred_date') as HTMLInputElement | null;
   const sundayHint = form.querySelector<HTMLElement>('[data-sunday-hint]');
   const notice = form.querySelector<HTMLElement>('[data-form-notice]');
@@ -143,6 +147,7 @@ function init(root: HTMLElement): void {
   const loadEvents = async () => {
     if (!eventSelect || !eventStatus) return;
     const center = currentCenter();
+    if (eventRetry) eventRetry.hidden = true;
     if (!center) {
       eventsFor = null;
       listed = new Map();
@@ -156,8 +161,18 @@ function init(root: HTMLElement): void {
     const request = ++eventsRequest;
     eventSelect.disabled = true;
     eventStatus.textContent = '설명회·간담회 일정을 불러오는 중입니다.';
-    const events = await fetchUpcomingEvents(await loadClient(), center.id);
+    const events = await fetchUpcomingEvents(await loadClient().catch(() => null), center.id);
     if (request !== eventsRequest) return;
+    if (events === null) {
+      // 조회 실패(DB 오류 · 회선 끊김 · 설정 없음): 0건 안내와 나눠 알리고 다시 불러오기를 보인다(창 안 예약 posts/reserve.ts 의 loadFail 과 같은 글)
+      eventsFor = null;
+      listed = new Map();
+      eventSelect.replaceChildren(new Option('설명회·간담회 일정을 불러오지 못했습니다', ''));
+      showPick();
+      eventStatus.textContent = EVENTS_LOAD_FAIL;
+      if (eventRetry) eventRetry.hidden = false;
+      return;
+    }
     eventSelect.replaceChildren(
       new Option(events.length ? '설명회·간담회를 선택해 주세요' : '신청할 수 있는 설명회·간담회가 없습니다', ''),
       ...events.map((e) => new Option(eventLabel(e), e.id)),
@@ -175,6 +190,16 @@ function init(root: HTMLElement): void {
     // 주소(event=)로 고른 일정이 목록에 없으면(신청 마감 · 끝남 · 공개 끝남 · 다른 센터 · 없는 id) 조용히 넘기지 않고 한 줄 알린다
     eventStatus.textContent = pendingEventId ? `${NOTICE.eventUnavailable} ${count}` : count;
   };
+
+  if (eventRetry) {
+    eventRetry.addEventListener('click', () => {
+      eventsFor = null;
+      void loadEvents().then(() => {
+        // 다시 불러오기 단추가 숨으면 초점이 사라지므로 고르기 칸으로(실패가 이어지면 단추에 그대로)
+        if (eventRetry.hidden && eventSelect && !eventSelect.disabled) eventSelect.focus();
+      });
+    });
+  }
 
   // ── 종류별 칸 ──
   const applyKind = () => {

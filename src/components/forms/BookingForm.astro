@@ -100,27 +100,6 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
       <FieldError name="kind" id={err('kind')} />
     </div>
 
-    <div class="bf-field bf-full" data-when="event" hidden={initialKind !== 'event'}>
-      <label class="bf-label" for={f('event_id')}>설명회·간담회 선택</label>
-      <select
-        class="bf-input"
-        id={f('event_id')}
-        name="event_id"
-        aria-describedby={`${f('event-pick')} ${f('event-status')} ${err('event_id')}`}
-      >
-        <option value="">설명회·간담회를 선택해 주세요</option>
-      </select>
-      {/* 고른 설명회의 이름 · 일시 · 장소(점검 M6 — 360 에서 고르기 칸 안 이름이 잘림). booking-client 가 채운다.
-          새 CSS 없이 안내 글 모양(bf-hint) + 줄바꿈 — 렌더를 막는 CSS 예산(docs/09)이 거의 찼다 */}
-      <p class="bf-hint" id={f('event-pick')} data-event-pick hidden>
-        <strong data-event-pick-title></strong><br /><span data-event-pick-detail></span>
-      </p>
-      <p class="bf-hint" id={f('event-status')} data-event-status aria-live="polite">
-        센터를 고르면 신청할 수 있는 설명회·간담회를 불러옵니다.
-      </p>
-      <FieldError name="event_id" id={err('event_id')} />
-    </div>
-
     <div class="bf-field">
       <label class="bf-label" for={f('center_id')}>센터</label>
       <select class="bf-input" id={f('center_id')} name="center_id" required aria-describedby={err('center_id')}>
@@ -145,6 +124,31 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
         {SUBJECT_OPTIONS.map((o) => <option value={o.value}>{o.label}</option>)}
       </select>
       <FieldError name="subject" id={err('subject')} />
+    </div>
+
+    {/* 칸 차례: 종류 → 센터 → 과목 → 설명회(센터를 골라야 그 센터 설명회를 불러온다 — 안내 글과 같은 차례, 최종 점검 2부 A 감점 1, 2026-12-16).
+        설명회 칸(한 줄 전체)을 센터 · 과목 짝 뒤에 두어 768px+ 의 두 칸 짝(센터 | 과목, 이름 | 학교 · 학년)은 그대로 */}
+    <div class="bf-field bf-full" data-when="event" hidden={initialKind !== 'event'}>
+      <label class="bf-label" for={f('event_id')}>설명회·간담회 선택</label>
+      <select
+        class="bf-input"
+        id={f('event_id')}
+        name="event_id"
+        aria-describedby={`${f('event-pick')} ${f('event-status')} ${err('event_id')}`}
+      >
+        <option value="">설명회·간담회를 선택해 주세요</option>
+      </select>
+      {/* 고른 설명회의 이름 · 일시 · 장소(점검 M6 — 360 에서 고르기 칸 안 이름이 잘림). booking-client 가 채운다.
+          새 CSS 없이 안내 글 모양(bf-hint) + 줄바꿈 — 렌더를 막는 CSS 예산(docs/09)이 거의 찼다 */}
+      <p class="bf-hint" id={f('event-pick')} data-event-pick hidden>
+        <strong data-event-pick-title></strong><br /><span data-event-pick-detail></span>
+      </p>
+      <p class="bf-hint" id={f('event-status')} data-event-status aria-live="polite">
+        센터를 고르면 신청할 수 있는 설명회·간담회를 불러옵니다.
+      </p>
+      {/* 목록 조회 실패(0건과 나눔 — 최종 점검 2부 D 2-②): booking-client 가 보이고, 누르면 다시 불러온다 */}
+      <Button variant="secondary" data-event-retry hidden>다시 불러오기</Button>
+      <FieldError name="event_id" id={err('event_id')} />
     </div>
 
     <div class="bf-field" data-when="consult" hidden={initialKind !== 'consult'}>

@@ -80,3 +80,10 @@ const heroEvent = pickHeroEvent(await readHeroEvents(getSupabase()), Date.now(),
     contain-intrinsic-size: auto 720px;
   }
 </style>
+
+<script>
+  // 구역 이동 자리 바로잡기: 위 그리기 미룸 칸의 어림 높이 때문에 #구역 링크가 지나쳐 도착하던 것(src/lib/section-jump.ts)
+  import { initSectionJump } from '../../lib/section-jump';
+
+  initSectionJump('#main > section, .site-footer');
+</script>

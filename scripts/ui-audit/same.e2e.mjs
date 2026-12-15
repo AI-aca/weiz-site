@@ -23,7 +23,9 @@ const CHIP_PAGES = ['/notices/', '/songdo/notices/', '/songdo/stories/', '/admis
 
 const { base, stop } = await startPreview(PORT);
 const browser = await launch();
-const v = { pages: {}, chipSelect: {}, single: {}, empty: {}, filterEmpty: {}, emptyLook: {}, boards: {}, evRow: {}, lazy: {} };
+const v = { pages: {}, chipSelect: {}, single: {}, empty: {}, filterEmpty: {}, emptyLook: {}, boards: {}, evRow: {}, lazy: {}, formOrder: {} };
+/** 예약 양식 세 입구(같은 BookingForm — 글 속 예약 창은 /reserve/ 양식을 복사해 종류 · 센터 · 설명회 칸만 숨긴다, posts/reserve.ts) */
+const FORM_PAGES = { '/': '#reserve [data-booking-form]', '/songdo/': '#reserve [data-booking-form]', '/reserve/': '[data-booking-form]' };
 /** 합격 실적 숫자판 세 곳(통합 메인 · 센터 메인 · /results/ 큰 합계): 칸마다 숫자 · 이름 차례(위 → 아래) */
 const BOARD_PAGES = { '/': '#results dl', '/songdo/': '#results dl', '/results/': '[data-res-totals]' };
 const boardOrder = (sel) => {
@@ -45,6 +47,21 @@ try {
       await settle(page);
       v.pages[`${p}@${width}`] = { path: p, width, sections: await page.evaluate(sectionsInPage), chips: await page.evaluate(chipRowsInPage), errors };
       if (BOARD_PAGES[p]) v.boards[`${p}@${width}`] = await page.evaluate(boardOrder, BOARD_PAGES[p]);
+      await context.close();
+    }
+  }
+  // 예약 양식 칸 차례: 세 입구 × 종류 3 × 360 · 1440 — 보이는 칸 이름 차례(최종 점검 2부 A 감점 1: 설명회 칸이 센터 칸 위에 있었다)
+  for (const width of WIDTHS) {
+    for (const [p, sel] of Object.entries(FORM_PAGES)) {
+      const { page, context } = await openPage(browser, base + p, { width });
+      await page.waitForLoadState('load');
+      for (const kind of ['test', 'consult', 'event']) {
+        await page.locator(`${sel} [name="kind"]`).selectOption(kind);
+        v.formOrder[`${p} ${kind}@${width}`] = await page.evaluate(
+          (s) => [...new Set([...document.querySelector(s).querySelectorAll('[name]')].filter((e) => e.getClientRects().length && e.name !== 'website').map((e) => e.name))].join(','),
+          sel,
+        );
+      }
       await context.close();
     }
   }
