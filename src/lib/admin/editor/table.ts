@@ -10,7 +10,7 @@
  */
 import { tableAt, tableMarkdown, type TableText } from '../../post-body.ts';
 import { h, uid } from '../dom.ts';
-import { showFieldErrors } from '../field-error.ts';
+import { scrollIntoBand } from '../field-error.ts';
 
 export interface TableLimits {
   minCols: number;
@@ -286,17 +286,61 @@ export function tablePanel(opts: TablePanelOptions): { el: HTMLElement; open: ()
     ),
   );
 
+  /** 머리 줄 오류 글(한 번만) — 지금 붙은 빈 칸들 */
+  let headRun: object | null = null;
+  const describedOff = (c: HTMLElement, id: string) => {
+    const keep = (c.getAttribute('aria-describedby') ?? '').split(/\s+/).filter((x) => x && x !== id);
+    if (keep.length) c.setAttribute('aria-describedby', keep.join(' '));
+    else c.removeAttribute('aria-describedby');
+    c.removeAttribute('aria-invalid');
+  };
+  /**
+   * 빈 머리 칸: 칸마다 틀린 칸 표시(aria-invalid · 테두리), 글은 머리 줄에 한 번만 — 첫 빈 칸 바로 아래(PR #150 채점 감점 A, 총괄 결정).
+   * 빈 칸마다 aria-describedby 로 그 한 글을 가리킨다. 한 칸을 채우면 그 칸 표시만 사라지고(글은 남은 첫 빈 칸 아래로), 모두 채우면 글이 사라진다.
+   */
+  function showHeadError(cells: HTMLInputElement[]): void {
+    const old = tg.grid.querySelector<HTMLElement>('[data-table-head-error]');
+    if (old) {
+      for (const c of tg.grid.querySelectorAll<HTMLElement>('[data-table-head] input')) describedOff(c, old.id);
+      old.remove();
+    }
+    const message = '머리 줄의 칸을 모두 채우세요. 휴대폰 카드에서 칸 이름으로 쓰입니다.';
+    const p = h('p', { class: 'adm-field__error', id: uid('err'), 'data-field-error': '', 'data-table-head-error': '' }, message);
+    const run = {};
+    headRun = run;
+    const left = [...cells];
+    left[0].after(p);
+    for (const c of left) {
+      c.setAttribute('aria-invalid', 'true');
+      c.setAttribute('aria-describedby', [...(c.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean), p.id].join(' '));
+      c.addEventListener(
+        'input',
+        () => {
+          if (headRun !== run) return;
+          describedOff(c, p.id);
+          left.splice(left.indexOf(c), 1);
+          if (left.length) left[0].after(p);
+          else p.remove();
+        },
+        { once: true },
+      );
+    }
+    left[0].focus({ preventScroll: true });
+    scrollIntoBand(left[0], p);
+  }
+
   insertBtn.addEventListener('click', () => {
     const t = tg.value();
     const blank = emptyHeadAt(t);
     if (blank >= 0) {
-      // 빈 머리 칸마다 바로 아래에 글, 첫 빈 칸으로 초점(다른 입력 화면과 같은 방식 — ../field-error.ts, PR #149 후속).
-      // 칸 글이 모두 같은 한 글이므로 묶음 상자는 숨긴다(같은 글 두 번 보이지 않게)
-      const message = '머리 줄의 칸을 모두 채우세요. 휴대폰 카드에서 칸 이름으로 쓰입니다.';
-      error.textContent = message;
-      error.hidden = false;
-      const cells = t.head.flatMap((c, j) => (c.trim() ? [] : [tg.grid.querySelector<HTMLInputElement>(`[data-table-cell="h-${j}"]`)]));
-      if (!showFieldErrors(cells.map((c) => [c, message] as [HTMLInputElement | null, string]), { box: error })) tg.focus(`h-${blank}`);
+      // 묶음 상자는 쓰지 않는다(칸 아래 글과 같은 글을 두 번 보이지 않게)
+      error.hidden = true;
+      const cells = t.head.flatMap((c, j) => {
+        const el = c.trim() ? null : tg.grid.querySelector<HTMLInputElement>(`[data-table-cell="h-${j}"]`);
+        return el ? [el] : [];
+      });
+      if (cells.length) showHeadError(cells);
+      else tg.focus(`h-${blank}`);
       return;
     }
     const md = tableMarkdown(t.head, t.rows);

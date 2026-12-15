@@ -188,13 +188,21 @@ async function main() {
         assert.equal(await panel.locator('[data-table-head] input').count(), 4);
         // 머리 줄을 비우면 넣지 않는다
         await panel.locator('[data-table-insert]').click();
-        // 빈 머리 칸마다 칸 바로 아래에 글(PR #149 후속) — 같은 글 하나뿐이므로 묶음 상자는 숨김
+        // 빈 머리 칸마다 빨간 표시, 글은 첫 빈 칸 아래 한 번(PR #150 채점 감점 A) — 묶음 상자는 숨김
         await panel.locator('[data-table-cell="h-0"][aria-invalid="true"]').waitFor();
-        assert.equal(await panel.locator('[data-field-error]').count(), 4, '빈 머리 칸마다 칸 아래 글');
+        assert.equal(await panel.locator('[data-table-head] input[aria-invalid="true"]').count(), 4, '빈 머리 칸마다 빨간 표시');
+        assert.equal(await panel.locator('[data-field-error]').count(), 1, '머리 줄 글은 한 번');
+        const headErr = await panel.locator('[data-field-error]').getAttribute('id');
+        for (let j = 0; j < 4; j++) assert.match(await panel.locator(`[data-table-cell="h-${j}"]`).getAttribute('aria-describedby') ?? '', new RegExp(headErr), '빈 칸마다 같은 글을 가리킴');
         assert.equal(await panel.locator('.adm-form__error').isHidden(), true, '칸 글과 같은 글을 상자에 또 보입니다');
         assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-table-cell')), 'h-0');
         const heads = ['단계', '시기', '하는 일', '[가짜] 지울 칸'];
-        for (const [j, v] of heads.entries()) await panel.locator(`[data-table-cell="h-${j}"]`).fill(v);
+        await panel.locator('[data-table-cell="h-0"]').fill(heads[0]);
+        assert.equal(await panel.locator('[data-table-cell="h-0"]').getAttribute('aria-invalid'), null, '채운 칸만 표시를 거둔다');
+        assert.equal(await panel.locator('[data-table-head] input[aria-invalid="true"]').count(), 3);
+        assert.equal(await panel.locator('[data-field-error]').count(), 1, '남은 빈 칸이 있으면 글은 그대로 한 번');
+        for (const [j, v] of heads.entries()) if (j) await panel.locator(`[data-table-cell="h-${j}"]`).fill(v);
+        assert.equal(await panel.locator('[data-field-error]').count(), 0, '머리 줄을 다 채우면 글을 거둔다');
         assert.equal(await panel.locator('.adm-form__error').isHidden(), true, '머리 줄을 다 채우면 안내 문구를 거둔다');
         // 자료 줄 입력칸 이름은 머리 글자를 따른다
         assert.equal(await panel.locator('[data-table-label="0-1"]').textContent(), '시기');
