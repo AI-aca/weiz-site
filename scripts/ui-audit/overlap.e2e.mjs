@@ -5,14 +5,16 @@
  * (가) 맨 위 넘김 화면 — 통합 메인 · 송도 메인 × 320×568 · 360×640 · 360×740 × 움직임 줄이기 끔 · 켬, 맨 위(scrollY 0)에서 장면마다:
  *   - 누를 것 가림: 보이는 장면의 링크 · 단추와 통합 메인 사진 카드(a.ocard)의 가운데 점이 그 요소 자신(가운데 점이 머리 · 하단 바 밑이면 뺌).
  *   - 넘김 조절 묶음(data-hc-bar)과 누를 것이 겹치는 넓이 0, 묶음 위 단추 · 아래 카드와 간격 12px 이상(가로로 겹치는 것만).
- *   - 묶음이 화면 안 · 하단 바 위(첫 화면에서 멈춤 단추를 누를 수 있음).
+ *   - 묶음이 화면 안 · 하단 바 위 끝과 8px 이상(첫 화면에서 멈춤 단추를 누를 수 있음).
+ *   - 첫 장면 라벨(.hero__label)과 바로 위 띠(공지 띠 · 머리) 사이 8px 이상(채점 #153).
+ *   - 통합 메인 사진 카드가 첫 화면에 보이는 높이: 360×640 40px 이상 · 360×740 120px 이상(총괄 결정 2026-12-15, 320×568 은 첫 화면 밖 허용).
  *   - 묶음 자리가 장면마다 같음(위 끝 차이 0).
  * (나) 센터 전화 시트(dialog#bottom-sheet-call, 통합 메인 360×640): 연 채 휠(시트 안 · 바깥) · 손가락 끌기 → 뒤 화면 scrollY 그대로, 닫으면 연 자리 그대로.
  *   같은 동작을 시트를 열지 않고 하면 굴러가는지도 먼저 본다(시험 자체가 굴림을 만들 수 있는지).
  * (다) 통합 메인 설명회 칸 자리 상자: 조회를 멈추면 2초에는 글 없음, 4초에 기다림 글, 시간 한계(15초) 뒤 못 읽음 글, 상자 높이 그대로,
- *   풀면 카드로 바뀜. 멈추지 않으면 기다림 글이 나오지 않음.
+ *   풀면 카드로 바뀜. 멈추지 않으면 기다림 글이 나오지 않음. 조회가 실패하면(500 · 네트워크 끊김) 구역이 남고 못 읽음 글(채점 #153).
  *
- * (라) /results/#results 로 열면 보이는 첫 줄이 머리 아래 40~80px(다른 #구역과 같은 여백).
+ * (라) /results/#results 로 열기(8개 크기): 바로 위 센터 고르기 줄(.scope)이 머리에 반쯤 잘리지 않고 통째로 보이며, 그 위 끝이 머리 아래 --section-y(다른 #구역 제목 자리) ±4px.
  *
  * 준비: node scripts/build-fake.mjs
  * 실행: node scripts/ui-audit/overlap.e2e.mjs   (포트 UI_OVERLAP_PORT, 기본 4494)
@@ -73,7 +75,12 @@ function heroState() {
       gapDown: across && r.t >= (B.t + B.b) / 2 ? r.t - B.b : null,
     };
   });
-  return { slide: slide.dataset.hcKind, scrollY: Math.round(scrollY), head: Math.round(head), foot: Math.round(foot), vh: innerHeight, bar: B, items };
+  // 첫 장면 라벨과 바로 위 띠(공지 띠가 보이면 그 아래 끝, 없으면 머리 아래 끝) 사이
+  const label = document.querySelector('[data-hc-slide] .hero__label');
+  const strip = [...document.querySelectorAll('.nbar, .recent')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().bottom <= (label?.getBoundingClientRect().top ?? 0) + 1);
+  const above = Math.max(head, ...strip.map((e) => e.getBoundingClientRect().bottom));
+  const labelGap = label ? Math.round(label.getBoundingClientRect().top - above) : null;
+  return { slide: slide.dataset.hcKind, scrollY: Math.round(scrollY), head: Math.round(head), foot: Math.round(foot), vh: innerHeight, bar: B, labelGap, items };
 }
 
 const { base, stop } = await startPreview(PORT);
@@ -116,7 +123,7 @@ try {
         expect(states[0]?.slide === 'intro', `${key}: 첫 장면이 intro 가 아님(${states[0]?.slide})`);
         for (const s of states) {
           const at = `${key} 장면 ${s.slide}`;
-          expect(s.bar.t >= s.head && s.bar.b <= s.foot, `${at}: 넘김 조절 묶음이 첫 화면(머리 ${s.head} ~ 하단 바 ${s.foot}) 밖 — 묶음 ${s.bar.t}~${s.bar.b}`);
+          expect(s.bar.t >= s.head && s.bar.b <= s.foot - 8, `${at}: 넘김 조절 묶음이 첫 화면(머리 ${s.head} ~ 하단 바 ${s.foot} - 8) 밖 — 묶음 ${s.bar.t}~${s.bar.b}`);
           expect(s.bar.t === states[0].bar.t, `${at}: 묶음 자리가 장면마다 다름(첫 장면 위 ${states[0].bar.t}, 이 장면 ${s.bar.t})`);
           for (const it of s.items) {
             expect(!it.covered, `${at}: ${it.name} 가운데를 누르면 ${it.covered} 가 눌림(가려짐)`);
@@ -125,11 +132,17 @@ try {
             if (it.gapDown !== null) expect(it.gapDown >= MIN_GAP, `${at}: 묶음과 아래 ${it.name} 사이 ${it.gapDown}px < ${MIN_GAP}px`);
           }
         }
-        // 통합 메인 첫 장면: 사진 카드 두 장이 첫 화면에 윗부분이라도 보인다(낮은 화면 320×568 은 카드가 첫 화면 밖이어도 됨 — 총괄 결정 2026-12-15)
-        if (route === '/' && height >= 640) {
+        // 첫 장면 라벨이 위 띠에 붙지 않음(채점 #153 — 320×568 에서 0 이었다)
+        if (states[0].labelGap !== null) expect(states[0].labelGap >= 8, `${key}: 첫 장면 라벨과 위 띠 사이 ${states[0].labelGap}px < 8px`);
+        // 통합 메인 첫 장면: 사진 카드가 첫 화면에 보이는 높이(낮은 화면 320×568 은 카드가 첫 화면 밖이어도 됨 — 총괄 결정 2026-12-15)
+        const MIN_CARD = { 640: 40, 740: 120 }[height];
+        if (route === '/' && MIN_CARD) {
           const cards = states[0].items.filter((it) => it.name.startsWith('a.ocard'));
           expect(cards.length === 2, `${key}: 첫 장면 사진 카드 ${cards.length}장(2장이어야)`);
-          for (const c of cards) expect(c.t < states[0].foot, `${key}: ${c.name} 가 첫 화면 밖(위 끝 ${c.t} ≥ 하단 바 ${states[0].foot})`);
+          for (const c of cards) {
+            const seen = Math.min(c.b, states[0].foot) - Math.max(c.t, states[0].head);
+            expect(seen >= MIN_CARD, `${key}: ${c.name} 가 첫 화면에 ${seen}px 보임(${MIN_CARD}px 이상이어야)`);
+          }
         }
         await context.close();
       }
@@ -274,30 +287,54 @@ try {
       expect(r.texts.length === 0, `설명회 보통 조회에서 자리 상자 글이 보임(${r.texts.join(' / ')})`);
       await context.close();
     }
+    // 조회 실패(500 · 네트워크 끊김): 구역이 남고 같은 자리에 못 읽음 글(채점 #153 — 전에는 구역이 글 없이 사라졌다)
+    for (const kind of ['500', 'abort']) {
+      const { page, context } = await openPage(browser, `${base}/`, { width: 360, height: 640 });
+      await context.route('**/rest/v1/events?**', (route) =>
+        kind === '500' ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"message":"시험용 실패"}' }) : route.abort('failed'),
+      );
+      await page.waitForLoadState('load');
+      await page.waitForTimeout(2500);
+      await page.evaluate(() => document.getElementById('events').scrollIntoView());
+      await page.waitForFunction(() => document.getElementById('events').dataset.loaded, null, { timeout: 20000 }).catch(() => undefined);
+      await page.waitForTimeout(300);
+      const r = await page.evaluate(() => {
+        const root = document.getElementById('events');
+        return { loaded: root.dataset.loaded ?? null, hidden: root.hidden, h: Math.round(root.getBoundingClientRect().height) };
+      });
+      r.box = await page.evaluate(box);
+      v.events['fail' + kind] = r;
+      expect(!r.hidden && r.h > 0, `설명회 조회 실패(${kind}): 구역이 사라짐(hidden ${r.hidden}, 높이 ${r.h})`);
+      expect(r.box.text === FAIL_TEXT, `설명회 조회 실패(${kind}): 못 읽음 글이 아님("${r.box.text}")`);
+      await context.close();
+    }
   }
 
-  // ── (라) /results/#results 로 열기: 보이는 첫 줄이 머리 아래 다른 #구역과 같은 여백(휴대폰 47~74px, 겹침 점검 6번) ──
-  {
-    const { page, context } = await openPage(browser, `${base}/results/#results`, { width: 360, height: 640 });
+  // ── (라) /results/#results 로 열기(8개 크기): 위 센터 고르기 줄이 반쯤 잘리지 않음 · 그 줄이 머리 아래 --section-y(다른 #구역과 같은 여백) ──
+  v.anchor = {};
+  for (const [width, height] of [
+    [320, 568],
+    [360, 640],
+    [360, 740],
+    [390, 844],
+    [412, 915],
+    [768, 1024],
+    [1280, 800],
+    [1440, 900],
+  ]) {
+    const { page, context } = await openPage(browser, `${base}/results/#results`, { width, height });
     await page.waitForLoadState('load');
     await page.waitForTimeout(1500);
     const r = await page.evaluate(() => {
       const head = document.querySelector('.site-header').getBoundingClientRect().bottom;
-      // 구역 안 보이는 글자 중 화면에서 가장 위에 있는 것(읽기 전용 .sr-only 제외)
-      const walker = document.createTreeWalker(document.getElementById('results'), NodeFilter.SHOW_TEXT);
-      let best = null;
-      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-        const el = n.parentElement;
-        if (!n.textContent.trim() || el.closest('.sr-only') || !el.checkVisibility()) continue;
-        const range = document.createRange();
-        range.selectNodeContents(n);
-        const b = range.getBoundingClientRect();
-        if (b.height && (!best || b.top - head < best.gap)) best = { text: n.textContent.trim().slice(0, 20), gap: Math.round(b.top - head) };
-      }
-      return best;
+      const sc = document.querySelector('.scope').getBoundingClientRect();
+      const sy = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--section-y'));
+      return { scopeTop: Math.round(sc.top - head), scopeBottom: Math.round(sc.bottom - head), sectionY: sy, sec: Math.round(document.getElementById('results').getBoundingClientRect().top - head) };
     });
-    v.anchor = r;
-    expect(r && r.gap >= 40 && r.gap <= 80, `/results/#results 360×640: 보이는 첫 줄이 머리 아래 ${r?.gap}px(40~80 이어야, "${r?.text}")`);
+    v.anchor[`${width}x${height}`] = r;
+    const at = `/results/#results ${width}×${height}`;
+    expect(r.scopeTop >= 0 || r.scopeBottom <= 0, `${at}: 센터 고르기 줄이 머리에 반쯤 잘림(줄 ${r.scopeTop}~${r.scopeBottom}, 머리 아래 끝 기준)`);
+    expect(Math.abs(r.scopeTop - r.sectionY) <= 4, `${at}: 센터 고르기 줄 위 끝이 머리 아래 ${r.scopeTop}px(--section-y ${r.sectionY}px ±4 이어야)`);
     await context.close();
   }
 } catch (e) {

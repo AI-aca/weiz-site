@@ -201,10 +201,12 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     visibility: hidden;
   }
 
-  /* /results/#results 로 열면 다른 #구역처럼 머리 아래 구역 위 여백(--section-y)만큼 띄운다 — 첫 제목이 읽기 전용(sr-only)이라 보이는 첫 줄이 머리 밑에 붙었다(겹침 점검 2026-12-15 6번) */
+  /* /results/#results 로 열면 바로 위 센터 고르기 줄(.scope — 칩 44 + 아래 20 = 64px, 그 아래 구역까지 14px)이 통째로 보이고,
+     그 줄이 다른 #구역 제목처럼 머리 아래 --section-y 에 오게 띄운다(겹침 점검 6번 · 채점 #153 — 47px 만 띄우면 그 줄이 머리에 반쯤 잘려 보였다).
+     줄 높이가 바뀌면 scripts/ui-audit/overlap.e2e.mjs (라)가 8개 크기에서 잡는다. */
   .res {
     padding-bottom: var(--section-y);
-    scroll-margin-top: var(--section-y);
+    scroll-margin-top: calc(var(--section-y) + 78px);
     word-break: keep-all;
   }
 

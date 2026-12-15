@@ -268,19 +268,15 @@ const cards = (programs.subjects as Subject[])
     list-style: none;
   }
 
-  /* 낮은 휴대폰 세로 화면(320×568 등): 칩이 하단 바 위에 통째로 보이게 제목 · 본문 위 여백을 줄인다. 라벨과 위 띠 사이는 8px 남긴다(채점 #153).
-     세로(portrait)만 — 낮은 PC · 가로 화면(1280×600 등)은 main 과 같게. 카드는 첫 화면 밖이어도 됨(총괄 결정 2026-12-15) */
-  @media (max-height: 600px) and (orientation: portrait) {
+  /* 낮은 휴대폰 세로 화면(320×568 등): 칩이 하단 바 위에 통째로 보이게 본문 위 여백을 없앤다(제목 · 설명 줄 간격이 띄워 줌). 라벨과 위 띠 사이는 8px 남긴다(채점 #153).
+     1024px 이상(낮은 PC 창 1024×600 · 1280×600 · 1366×600)은 1024 규칙이 같은 칸을 다시 정해 main 과 같다. 카드는 첫 화면 밖이어도 됨(총괄 결정 2026-12-15) */
+  @media (max-height: 600px) {
     .hero__wrap {
       padding-top: 8px;
     }
 
-    .hero__title {
-      margin-top: 4px;
-    }
-
     .hero__body {
-      margin-top: 8px;
+      margin-top: 0;
     }
   }
 
@@ -315,12 +311,12 @@ const cards = (programs.subjects as Subject[])
     background: linear-gradient(180deg, var(--c-photo-clear) 30%, var(--c-photo-shade) 78%);
   }
 
+  /* position: absolute 라 블록으로 그려진다(display 따로 안 씀) */
   .ocard__text {
     position: absolute;
     right: 12px;
     bottom: 12px;
     left: 12px;
-    display: block;
   }
 
   .ocard__chip {
