@@ -4,6 +4,7 @@
  */
 import { afterFirstScreen, lazySupabase } from '../lazy-data';
 import { notePurged, purgeExpired } from './editor/draft';
+import { clearFieldErrors, revealBox, showFieldErrors } from './field-error';
 
 /**
  * supabase-js(약 56KB gzip)는 정적 import 하지 않는다(src/lib/lazy-data.ts). 로그인 화면의 첫 화면은 정적 HTML 이라
@@ -31,6 +32,8 @@ function el<T extends HTMLElement>(selector: string): T {
 function say(box: HTMLElement, text: string): void {
   box.textContent = text;
   box.hidden = false;
+  // 칸과 상관없는 오류(서버 거절 등)는 단추 바로 위 상자 — 화면 밖이면 들인다(./field-error.ts)
+  revealBox(box);
 }
 
 export async function initLogin(): Promise<void> {
@@ -49,10 +52,19 @@ export async function initLogin(): Promise<void> {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     message.hidden = true;
+    clearFieldErrors(form);
     const fd = new FormData(form);
     const email = String(fd.get('email') ?? '').trim();
     const password = String(fd.get('password') ?? '');
-    if (!email || !password) return say(message, '이메일과 비밀번호를 입력하세요.');
+    if (!email || !password) {
+      say(message, '이메일과 비밀번호를 입력하세요.');
+      // 빈 칸마다 바로 아래 글, 첫 빈 칸으로 초점(총괄 결정 2026-12-15)
+      showFieldErrors([
+        [email ? null : el<HTMLInputElement>('#login-email'), '이메일을 입력하세요.'],
+        [password ? null : el<HTMLInputElement>('#login-password'), '비밀번호를 입력하세요.'],
+      ]);
+      return;
+    }
 
     submit.disabled = true;
     submit.textContent = '확인 중…';
@@ -85,7 +97,12 @@ export async function initLogin(): Promise<void> {
   resetForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const email = String(new FormData(resetForm).get('email') ?? '').trim();
-    if (!email) return say(resetMessage, '이메일을 입력하세요.');
+    clearFieldErrors(resetForm);
+    if (!email) {
+      say(resetMessage, '이메일을 입력하세요.');
+      showFieldErrors([[el<HTMLInputElement>('#reset-email'), '이메일을 입력하세요.']]);
+      return;
+    }
     const button = resetForm.querySelector<HTMLButtonElement>('button[type="submit"]');
     if (button) button.disabled = true;
     const supabase = await lazySupabase().catch(() => null);
@@ -139,8 +156,17 @@ export async function initReset(): Promise<void> {
     const fd = new FormData(form);
     const pw = String(fd.get('password') ?? '');
     const pw2 = String(fd.get('password2') ?? '');
-    if (pw.length < MIN_PASSWORD) return say(message, `비밀번호는 ${MIN_PASSWORD}자 이상이어야 합니다.`);
-    if (pw !== pw2) return say(message, '두 비밀번호가 같지 않습니다.');
+    message.hidden = true;
+    clearFieldErrors(form);
+    // 칸 오류는 한 번에 모두 — 칸 바로 아래 글, 첫 칸으로 초점. 단추 위 상자에도 같은 글
+    const bad: [HTMLElement, string][] = [];
+    if (pw.length < MIN_PASSWORD) bad.push([el<HTMLInputElement>('#newpw'), `비밀번호는 ${MIN_PASSWORD}자 이상이어야 합니다.`]);
+    if (pw !== pw2) bad.push([el<HTMLInputElement>('#newpw2'), '두 비밀번호가 같지 않습니다.']);
+    if (bad.length) {
+      say(message, bad.map(([, m]) => m).join(' '));
+      showFieldErrors(bad);
+      return;
+    }
     const button = form.querySelector<HTMLButtonElement>('button[type="submit"]');
     if (button) button.disabled = true;
     const { error } = await supabase.auth.updateUser({ password: pw });

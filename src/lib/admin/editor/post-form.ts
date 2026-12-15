@@ -8,6 +8,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { h } from '../dom';
+import { revealBox, scrollIntoBand, showFieldErrors } from '../field-error';
 import { removeMedia } from '../media';
 import { draftsStopped } from './draft';
 import type { PostFile, PostImage, PostType } from '../../posts';
@@ -32,22 +33,23 @@ export function setBusy(scope: ParentNode, busy: boolean): void {
 }
 
 /**
- * 오류 문구를 보이고, 걸린 칸이 있으면 표시(aria-invalid — 고치면 풀림) 후 초점. 아래 고정 버튼 줄에 가리지 않게 칸(없으면 문구)을 화면 가운데로.
+ * 오류 문구를 버튼 줄 위 상자에 보이고, 걸린 칸이 있으면 그 칸 바로 아래에도 같은 글(aria-invalid · aria-describedby — 고치면 사라짐) 후 초점.
+ * 아래 고정 버튼 줄에 가리지 않게 칸과 칸 아래 글을(칸이 없으면 상자를) 화면 안으로(../field-error.ts, 총괄 결정 2026-12-15).
+ * fields: 칸 오류가 여럿이면 [칸, 글] 목록(한 번에 모두 — 첫 칸으로 초점). 주면 focus · message 대신 쓴다.
  */
-export function showError(box: HTMLElement | null, message: string, focus?: HTMLElement | null): void {
+export function showError(box: HTMLElement | null, message: string, focus?: HTMLElement | null, fields?: [HTMLElement | null | undefined, string][]): void {
   if (box) {
     box.textContent = message;
     box.hidden = false;
   }
+  // 반 목록(학급개설안내) 칸은 반 묶음 위 문제 목록(.adm-class-problems)이 반 · 칸마다 알린다 — 칸 아래 글을 겹쳐 넣지 않는다
+  const list = (fields ?? (focus ? [[focus, message] as [HTMLElement, string]] : [])).filter(([c]) => !c?.closest('[data-class-panel]'));
+  if (showFieldErrors(list)) return;
   if (focus) {
-    focus.setAttribute('aria-invalid', 'true');
-    focus.addEventListener('input', () => focus.removeAttribute('aria-invalid'), { once: true });
-    focus.addEventListener('change', () => focus.removeAttribute('aria-invalid'), { once: true });
+    // 입력 칸이 아닌 곳(단추 등) · 반 목록 칸: 초점만
     focus.focus({ preventScroll: true });
-    focus.scrollIntoView({ block: 'center' });
-  } else {
-    box?.scrollIntoView({ block: 'center' });
-  }
+    scrollIntoBand(focus);
+  } else revealBox(box);
 }
 
 export interface PostValues {

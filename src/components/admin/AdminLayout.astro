@@ -1233,14 +1233,19 @@ const { title, active, bare = false } = Astro.props;
     font-weight: 500;
   }
 
-  /* 칸 바로 아래 고치는 법(걸린 칸만) */
+  /* 칸 바로 아래 고치는 법(걸린 칸만). 모든 입력 화면 같은 모양 — 읽는 글이라 16px, 색만으로 알리지 않게 글 + 왼쪽 줄(src/lib/admin/field-error.ts) */
   .adm-field__error {
     padding: 6px 10px;
     border-left: 3px solid var(--c-accent);
     background: var(--c-bg);
-    font-size: 14px;
+    font-size: 16px;
     line-height: 1.5;
     color: var(--c-ink);
+  }
+
+  /* 체크 묶음(센터 정보 개설 과목 · 글쓰기 동의 확인) 아래 */
+  .adm-check + .adm-field__error {
+    margin-top: 6px;
   }
 
   @media (min-width: 768px) {

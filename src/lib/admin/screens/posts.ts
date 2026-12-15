@@ -897,12 +897,18 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       const next = nextStatus(action) ?? 'draft';
       const center = centerId();
       const t = title.value.trim();
-      if (!t) return fail('제목을 입력하세요.', title);
-      if (!scopeAllowed(type, center)) return fail('센터를 고르세요.', centerSelect);
-      if (category && !category.value) return fail('분류를 고르세요.', category);
-      if (photos.busy()) return fail('사진을 올리는 중입니다. 다 올라간 뒤 다시 누르세요.');
+      // 칸 오류는 한 번에 모두(칸마다 아래 글, 첫 칸으로 초점 — 총괄 결정 2026-12-15)
       const needs = needsConsent(category?.value);
-      if (next !== 'draft' && needs && !consent.checked) return fail(`${ACTION_LABEL[action]}하려면 확인이 필요합니다: ${CONSENT_LABEL}`, consent);
+      const bad: [HTMLElement | null, string][] = [];
+      if (!t) bad.push([title, '제목을 입력하세요.']);
+      if (!scopeAllowed(type, center)) bad.push([centerSelect, '센터를 고르세요.']);
+      if (category && !category.value) bad.push([category, '분류를 고르세요.']);
+      if (next !== 'draft' && needs && !consent.checked) bad.push([consent, `${ACTION_LABEL[action]}하려면 확인이 필요합니다: ${CONSENT_LABEL}`]);
+      if (bad.length) {
+        setBusy(false);
+        return showError(errorBox, bad.map(([, m]) => m).join(' '), null, bad);
+      }
+      if (photos.busy()) return fail('사진을 올리는 중입니다. 다 올라간 뒤 다시 누르세요.');
       // 틀 자료(반 목록 · 소식지 자료)가 모양에 맞지 않으면 임시저장만 된다. 방문자 화면은 본문만 그리게 되므로 확인 요청 · 공개 전에 고친다.
       // 모든 저장 길이 같은 관문(../template-gate.ts)을 거친다. 소식지는 이 화면에 입력 칸이 없으므로 글 만들기 화면에서 고친다.
       const gated = next === 'draft' ? null : templateGate({ template, template_data: templateData(), newsletter_month: row?.newsletter_month });
