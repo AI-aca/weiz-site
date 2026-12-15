@@ -173,12 +173,18 @@ try {
         const seen = [];
         for (let y = scrollY; y > 0; y -= 250) {
           scrollTo(0, y);
-          // 화면 가운데 요소의 위치를 잠깐 뒤 다시 잰다(위에서 늦게 바뀐 구역 때문에 밀리면 튐)
+          // 화면 가운데 요소의 위치를 잠깐 뒤 다시 잰다(화면 위쪽 밖에서 늦게 바뀐 구역 때문에 밀리면 튐).
+          // 그 사이 화면 안의 조회 구역이 바뀐 걸음은 뺀다 — 보고 있는 구역이 자리 상자 → 목록으로 커지는 것은 위쪽 구역 튐이 아님
+          const inView = () => [...document.querySelectorAll('[data-lazy]')].filter((e) => {
+            const r = e.getBoundingClientRect();
+            return r.bottom > 0 && r.top < innerHeight;
+          }).map((e) => `${e.id}:${e.dataset.loaded ?? ''}`).join(' ');
+          const was = inView();
           const el = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
           const before = el?.getBoundingClientRect().top ?? 0;
           await new Promise((r) => setTimeout(r, 120));
           const after = el?.isConnected ? el.getBoundingClientRect().top : before;
-          shift = Math.max(shift, Math.abs(after - before));
+          if (inView() === was) shift = Math.max(shift, Math.abs(after - before));
           // 기록만: 화면 안에 자리 상자(빌드 때 목록 없음 — 통합 설명회)가 잠깐 보였나(끝까지 남는지는 left 가 본다)
           for (const s of document.querySelectorAll('.events__skel')) {
             const b = s.getBoundingClientRect();
