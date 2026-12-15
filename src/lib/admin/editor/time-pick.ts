@@ -406,7 +406,8 @@ export function endTimePicker(opts: {
   const el = h(
     'fieldset',
     { class: 'adm-class-pick adm-class-time adm-class-time--end', 'data-time-pick': 'end' },
-    h('legend', {}, opts.label, valBadge),
+    // 끝 시간은 비워도 된다(post-template.ts CLASS_FIELDS end_time required: false) — 총괄 결정 D3
+    h('legend', {}, opts.label, h('span', { class: 'adm-req' }, ' (선택)'), valBadge),
     chipsWrap,
     controls.wrap,
   );

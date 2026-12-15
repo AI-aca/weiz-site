@@ -212,7 +212,7 @@ export function storyFields(opts: { template: FactsTemplate; initial: unknown; o
     const wrap = h(
       'div',
       { class: 'adm-field', 'data-fact': f.key },
-      h('label', { for: id }, f.label, f.required ? h('span', { class: 'adm-req' }, ' (필수)') : null),
+      h('label', { for: id }, f.label, h('span', { class: 'adm-req' }, f.required ? ' (필수)' : ' (선택)')),
       input,
       h('p', { class: 'adm-help', id: helpId }, f.format),
       error,
@@ -247,7 +247,7 @@ export function storyFields(opts: { template: FactsTemplate; initial: unknown; o
     const wrap = h(
       'fieldset',
       { class: 'adm-field adm-fact-choice', 'data-fact': f.key, 'aria-describedby': `${legendId}-help ${legendId}-err` },
-      h('legend', { id: legendId }, f.label, f.required ? h('span', { class: 'adm-req' }, ' (필수)') : null),
+      h('legend', { id: legendId }, f.label, h('span', { class: 'adm-req' }, f.required ? ' (필수)' : ' (선택)')),
       h('div', { class: 'adm-chips', role: 'group', 'aria-labelledby': legendId }, buttons),
       h('p', { class: 'adm-help', id: `${legendId}-help` }, f.format),
       error,
@@ -390,7 +390,7 @@ export function storyFields(opts: { template: FactsTemplate; initial: unknown; o
     const wrap = h(
       'fieldset',
       { class: 'adm-field adm-fact-list', 'data-fact': f.key, 'aria-describedby': `${legendId}-help` },
-      h('legend', { id: legendId }, f.label, f.required ? h('span', { class: 'adm-req' }, ' (필수)') : null),
+      h('legend', { id: legendId }, f.label, h('span', { class: 'adm-req' }, f.required ? ' (필수)' : ' (선택)')),
       h('p', { class: 'adm-help', id: `${legendId}-help` }, `${f.format}. ${STORY_TEXT.listHelp}`),
       rowsEl,
       h('div', { class: 'adm-fact-list__foot' }, add, status),

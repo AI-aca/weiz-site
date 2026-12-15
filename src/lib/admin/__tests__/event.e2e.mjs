@@ -192,16 +192,30 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     assert.deepEqual([tables.events[0].status, tables.posts[0].status], ['draft', 'draft']);
   });
 
-  await scenario('설명회 ② 설명회 화면: [새 설명회] 대화상자 없음 → 글 만들기 · 짝 일정은 [안내 글 열기]', async () => {
+  await scenario('설명회 ② 설명회 화면: [새 설명회] 대화상자 없음 → 글 만들기(설명회·간담회 틀 골라진 채 주요 정보) · ← 목록으로 · 뒤로 가기는 설명회 목록 · 짝 일정은 [안내 글 열기]', async () => {
     const page = await newPage(360);
     const t = pair('draft');
     await mock(page, ref, { admin: MANAGER, tables: t });
     await page.goto(`${base}/admin/events/`);
     await page.locator('[data-apply]').first().waitFor();
     assert.equal(await page.getByRole('button', { name: '새 설명회' }).count(), 0);
-    assert.equal(await page.locator('[data-new-link]').getAttribute('href'), '/admin/write/?from=notice');
+    assert.equal(await page.locator('[data-new-link]').getAttribute('href'), '/admin/write/?from=events&template=event_notice');
     assert.equal(await page.locator('.adm-card [data-row-edit]').getAttribute('href'), '/admin/write/?id=801');
     assert.equal(await page.locator('[data-standalone]').count(), 0);
+    // 누르면 틀을 다시 고르지 않고 설명회·간담회 주요 정보 걸음으로(재작업 2)
+    await page.locator('[data-new-link]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    assert.equal(await page.locator('[data-template]').count(), 0, '틀 고르기가 다시 나옵니다');
+    assert.deepEqual(await page.locator('[data-field="ev_kind"] option').allTextContents(), ['설명회', '간담회', '행사']);
+    const back = page.getByRole('link', { name: '← 목록으로' });
+    assert.equal(await back.getAttribute('href'), '/admin/events/');
+    assert.equal(await page.locator('.adm-nav__link[aria-current="page"]').getAttribute('href'), '/admin/events/');
+    await page.goBack();
+    await page.waitForURL(/\/admin\/events\/$/);
+    await page.locator('[data-new-link]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    await back.click();
+    await page.waitForURL(/\/admin\/events\/$/);
   });
 
   for (const width of [360, 1440]) {

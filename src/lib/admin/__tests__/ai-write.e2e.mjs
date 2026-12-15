@@ -106,7 +106,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       await toMake(page, base);
       assert.deepEqual(await page.locator('[data-step-nav] li').evaluateAll((els) => els.map((e) => e.dataset.step)), ['pick', 'info', 'make', 'preview', 'request']);
           assert.equal(await page.locator('[data-step-nav] [data-step="make"]').evaluate((e) => e.firstChild.textContent), '만들기');
-      await page.getByLabel('더 전할 말(선택)').fill(MEMO);
+      await page.getByLabel('더 전할 말').fill(MEMO);
       await page.locator('[data-ai-masked]', { hasText: '1곳' }).waitFor();
       assert.equal(await page.locator('[data-ai-tries]').getAttribute('data-ai-tries'), '3');
       await checkScreen(page, `만들기 ${width}`, width);
@@ -164,7 +164,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     const gate = new Promise((r) => (release = r));
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-write': async () => (await gate, PASSED(1, 2)) } });
     await toMake(page, base);
-    await page.getByLabel('더 전할 말(선택)').fill(MEMO);
+    await page.getByLabel('더 전할 말').fill(MEMO);
     await makeBtn(page).click();
     await page.locator('[data-ai-busy]:not([hidden])', { hasText: '문장을 만드는 중입니다(최대 2분)' }).waitFor();
     assert.equal(await makeBtn(page).isDisabled(), true, '만드는 중 버튼이 잠기지 않음');
@@ -178,7 +178,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     await page.waitForTimeout(800);
     await page.reload();
     await page.locator('[data-write-step="make"]').waitFor();
-    assert.equal(await page.getByLabel('더 전할 말(선택)').inputValue(), '', '메모가 남음');
+    assert.equal(await page.getByLabel('더 전할 말').inputValue(), '', '메모가 남음');
     assert.equal(await page.locator('[data-ai-result]').count(), 0);
   });
 
@@ -247,7 +247,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       await checkScreen(page, `걸림 1번째 ${width}`, width);
       await checkBar(page, `걸림 1번째 ${width}`, width, HEIGHT);
       await shot(page, `ai-rejected-1-${width}.png`);
-      await page.getByLabel('고칠 점(선택)').fill('[가짜] 요일을 빼 주세요');
+      await page.getByLabel('고칠 점').fill('[가짜] 요일을 빼 주세요');
       await makeBtn(page).click();
       await page.locator('[data-ai-tries="1"]').waitFor();
       assert.equal(aiCalls(log)[1].body.again_reason, '[가짜] 요일을 빼 주세요');
@@ -460,7 +460,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       const page = await newPage(width, { height: HEIGHT });
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => PASSED(1, 2) } });
       await toMake(page, base);
-      await page.getByLabel('더 전할 말(선택)').fill(ASK_MEMO);
+      await page.getByLabel('더 전할 말').fill(ASK_MEMO);
       await makeBtn(page).click();
       await page.locator('[data-ai-ask="input"]').waitFor();
       assert.equal(aiCalls(log).length, 0, '답 없이 보냄');
@@ -533,7 +533,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       const page = await newPage(width, { height: HEIGHT });
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => PASSED(1, 2) } });
       await toMake(page, base);
-      await page.getByLabel('더 전할 말(선택)').fill('담임 엄사온이 수업을 안내합니다.');
+      await page.getByLabel('더 전할 말').fill('담임 엄사온이 수업을 안내합니다.');
       await makeBtn(page).click();
       await page.locator('[data-ai-ask="input"]').waitFor();
       await makeBtn(page).click();
@@ -549,7 +549,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       await checkScreen(page, `답 전 누름 ${width}`, width);
       await shot(page, `ai-ask-first-${width}.png`);
       // 메모를 고쳐 의심 낱말을 지우면 물음 · 안내가 바로 사라진다
-      await page.getByLabel('더 전할 말(선택)').fill('사고력 중심 수학 심화 수업입니다.');
+      await page.getByLabel('더 전할 말').fill('사고력 중심 수학 심화 수업입니다.');
       await page.waitForFunction(() => !document.querySelector('[data-ai-ask="input"]') && !document.querySelector('[data-ai-ask-first]'));
       await shot(page, `ai-ask-memo-${width}.png`);
       await makeBtn(page).click();
@@ -557,13 +557,13 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       assert.equal(aiCalls(log).length, 1);
       assert.ok(!('name_answers' in aiCalls(log)[0].body), '지운 낱말의 답을 보냄');
       // 다른 의심 낱말로 바꾸면 그 낱말만 묻는다(옛 낱말 없음)
-      await page.getByLabel('더 전할 말(선택)').fill('담임 엄사온이 수업을 안내합니다.');
+      await page.getByLabel('더 전할 말').fill('담임 엄사온이 수업을 안내합니다.');
       await makeBtn(page).click();
       await page.locator('[data-ai-ask="input"]').waitFor();
-      await page.getByLabel('더 전할 말(선택)').fill('원장 여아미 인사 뒤 담임 엄사온이 안내합니다.');
+      await page.getByLabel('더 전할 말').fill('원장 여아미 인사 뒤 담임 엄사온이 안내합니다.');
       await page.waitForFunction(() => document.querySelectorAll('[data-ai-ask="input"] [data-ai-ask-item]').length === 2);
       assert.deepEqual(await page.locator('[data-ai-ask="input"] [data-ai-ask-item]').evaluateAll((els) => els.map((e) => e.dataset.aiAskItem)), ['여아미', '엄사온']);
-      await page.getByLabel('더 전할 말(선택)').fill('원장 여아미 인사가 있습니다.');
+      await page.getByLabel('더 전할 말').fill('원장 여아미 인사가 있습니다.');
       await page.waitForFunction(() => document.querySelectorAll('[data-ai-ask="input"] [data-ai-ask-item]').length === 1);
       assert.deepEqual(await page.locator('[data-ai-ask="input"] [data-ai-ask-item]').evaluateAll((els) => els.map((e) => e.dataset.aiAskItem)), ['여아미']);
     });
@@ -611,7 +611,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       },
     });
     await toMake(page, base);
-    await page.getByLabel('더 전할 말(선택)').fill('가짜솔 메모입니다');
+    await page.getByLabel('더 전할 말').fill('가짜솔 메모입니다');
     await makeBtn(page).click();
     await askItem(page, 'input', '가짜솔').waitFor();
     assert.equal(await page.locator('[data-ai-tries]').getAttribute('data-ai-tries'), '3', '확인 필요는 횟수를 쓰지 않음');
@@ -681,7 +681,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       const page = await newPage(width, { height: HEIGHT });
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => REJECTED(1, 2) } });
       await toMake(page, base);
-      await page.getByLabel('더 전할 말(선택)').fill(MEMO);
+      await page.getByLabel('더 전할 말').fill(MEMO);
       await makeBtn(page).click();
       await page.locator('[data-ai-result="rejected"]').waitFor();
       await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();
@@ -720,7 +720,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       admin: MANAGER, tables: { posts: [], post_sources: [], ai_runs: [{ id: 201, memo_masked: masked }] }, keepInserts: true, functions: { 'ai-write': () => REJECTED(1, 2) },
     });
     await toMake(page, base);
-    await page.getByLabel('더 전할 말(선택)').fill(MEMO);
+    await page.getByLabel('더 전할 말').fill(MEMO);
     await makeBtn(page).click();
     await page.locator('[data-ai-result="rejected"]').waitFor();
     await page.getByRole('button', { name: '직접 고쳐 쓰기' }).click();

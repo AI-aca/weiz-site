@@ -727,7 +727,7 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
     return h(
       'div',
       { class: 'adm-field' },
-      h('label', { for: id }, label, mark === 'req' ? h('span', { class: 'adm-req' }, ' (필수)') : mark === 'optional' ? h('span', { class: 'adm-req' }, ' 선택') : null),
+      h('label', { for: id }, label, mark === 'req' ? h('span', { class: 'adm-req' }, ' (필수)') : mark === 'optional' ? h('span', { class: 'adm-req' }, ' (선택)') : null),
       el,
       help ? h('p', { class: 'adm-help' }, help) : null,
     );
@@ -900,7 +900,8 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
           'div',
           { class: 'adm-nl-2col' },
           input('시작일', `e${i}-start`, { get: () => e.start, set: (v) => (e.start = v) }, { type: 'date' }, undefined, 'req'),
-          input('끝 날(하루면 비움)', `e${i}-end`, { get: () => e.end, set: (v) => (e.end = v) }, { type: 'date' }),
+          // 비우면 시작일 하루 일정(정렬 · 표시 모두 e.end || e.start) — (선택). 이름표 속 "(하루면 비움)"은 도움말로(총괄 결정 D3)
+          input('끝 날', `e${i}-end`, { get: () => e.end, set: (v) => (e.end = v) }, { type: 'date' }, '하루 일정이면 비웁니다.', 'optional'),
         ),
       ),
       markSlot(i, 'title', input('내용', `e${i}-title`, { get: () => e.title, set: (v) => (e.title = v) }, { maxlength: NL_LIMITS.eventTitle, enterkeyhint: 'next' }, undefined, 'req')),
@@ -1070,7 +1071,7 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
           input('기간', `c${i}-period`, { get: () => c.period, set: (v) => (c.period = v) }, { maxlength: NL_LIMITS.cardPeriod }, undefined, 'optional'),
           input('대상', `c${i}-target`, { get: () => c.target, set: (v) => (c.target = v) }, { maxlength: NL_LIMITS.cardTarget }, undefined, 'optional'),
         ),
-        h('div', { class: 'adm-field' }, h('label', { for: descId }, '설명', h('span', { class: 'adm-req' }, ' 선택')), desc),
+        h('div', { class: 'adm-field' }, h('label', { for: descId }, '설명', h('span', { class: 'adm-req' }, ' (선택)')), desc),
         tableBox,
         h('label', { class: 'adm-check', for: monthlyId }, monthly, '매월 사용'),
         h(

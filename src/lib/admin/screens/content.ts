@@ -44,7 +44,6 @@ export const eventsConfig: ResourceConfig = {
       meta: [`${formatDateTime(at)}${end ? ` – ${end}` : ''}`, str(row.location), str(row.target) ? `대상 ${str(row.target)}` : ''],
     };
   },
-  emptyText: '등록된 설명회가 없습니다.',
 };
 
 export const resultsConfig: ResourceConfig = {
@@ -79,7 +78,6 @@ export const resultsConfig: ResourceConfig = {
     badges: [`${num(row.count) ?? 0}명`],
     meta: [str(row.school)],
   }),
-  emptyText: '입력된 합격 실적이 없습니다.',
 };
 
 export function resourceScreen(config: ResourceConfig): Mount {

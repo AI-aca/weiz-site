@@ -87,7 +87,8 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
         h(
           'div',
           { class: 'adm-field' },
-          h('label', { for: id }, f.label),
+          // 글 칸은 모두 비워도 저장된다(빈 값 → null, 아래 submit) — (선택). 표시 모양은 총괄 결정 D3
+          h('label', { for: id }, f.label, h('span', { class: 'adm-req' }, ' (선택)')),
           input,
           f.help ? h('p', { class: 'adm-help', id: `${id}-help` }, f.help) : null,
         ),
@@ -102,7 +103,7 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
     const box = h('input', { id, type: 'checkbox', class: 'adm-check__box', value: s.value, checked: subjects.includes(s.value) });
     return { box, el: h('label', { class: 'adm-check', for: id }, box, s.label) };
   });
-  const settings = h('fieldset', { class: 'adm-fieldset' }, h('legend', {}, '개설 과목'), subjectBoxes.map((s) => s.el));
+  const settings = h('fieldset', { class: 'adm-fieldset' }, h('legend', {}, '개설 과목', h('span', { class: 'adm-req' }, ' (필수)')), subjectBoxes.map((s) => s.el));
   form.append(settings);
 
   let visibleBox: HTMLInputElement | null = null;
@@ -118,7 +119,7 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
         { class: 'adm-fieldset' },
         h('legend', {}, '노출 (통합 관리자)'),
         h('label', { class: 'adm-check', for: vId }, visibleBox, '사이트에 이 센터 보이기'),
-        h('div', { class: 'adm-field' }, h('label', { for: sId }, '표시 순서'), sortInput),
+        h('div', { class: 'adm-field' }, h('label', { for: sId }, '표시 순서', h('span', { class: 'adm-req' }, ' (선택)')), sortInput),
       ),
     );
   }

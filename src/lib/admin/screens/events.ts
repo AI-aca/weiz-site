@@ -101,9 +101,10 @@ export function eventsScreenConfig(): ResourceConfig {
   return {
     ...eventsConfig,
     newLink: {
-      href: '/admin/write/?from=notice',
-      label: '새 설명회·간담회',
-      note: '설명회·간담회는 글 만들기에서 "설명회·간담회" 틀을 골라 일정과 안내 글을 함께 만듭니다. 정원이 차도 저절로 닫히지 않습니다. 신청 수를 보고 [마감]을 누르세요.',
+      // 설명회·간담회 틀이 골라진 채 주요 정보 걸음으로(재작업 2). ← 목록으로는 설명회 목록(write.ts listHref)
+      href: '/admin/write/?from=events&template=event_notice',
+      label: '새 설명회·간담회 만들기',
+      note: '설명회·간담회는 글 만들기의 "설명회·간담회" 틀로 일정과 안내 글을 함께 만듭니다. 정원이 차도 저절로 닫히지 않습니다. 신청 수를 보고 [마감]을 누르세요.',
     },
     enrich,
     cardExtra,

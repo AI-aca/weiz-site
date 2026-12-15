@@ -20,7 +20,7 @@
  *   짝 일정 주소(#event-id)로 오면 안내 글(#post-번호)로 넘긴다.
  */
 import type { AdminContext, Mount } from '../boot';
-import { errorText, formatDateTime, h, notice, toast, uid } from '../dom';
+import { emptyText, errorText, formatDateTime, h, notice, toast, uid } from '../dom';
 import { previewPane } from '../editor/preview';
 import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, rosterSummary, verdictText, type CheckField, type CheckHit } from '../publish-check';
 import { KIND_LABEL, KIND_ORDER, loadQueue, queueCard, refreshNavCount, resultTitle, sortQueue, type QueueItem, type QueueKind } from '../review-queue';
@@ -85,7 +85,7 @@ function setTitle(text: string, wide: boolean): void {
 async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
   setTitle('확인 대기', false);
   const filters = { kind: '' as '' | QueueKind, center: ctx.scope ?? '', order: 'old' as 'old' | 'new' };
-  const chips = h('div', { class: 'adm-chips', role: 'group', 'aria-label': '종류' });
+  const chips = h('div', { class: 'adm-chips', role: 'group', 'aria-label': '종류', 'data-list-filter': '' });
   const count = h('p', { class: 'adm-count', role: 'status' }, '불러오는 중…');
   const list = h('ul', { class: 'adm-list', 'aria-live': 'polite', 'data-queue-list': '' });
 
@@ -106,10 +106,11 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
   );
   body.append(
     h('p', { class: 'adm-intro' }, '운영실이 확인을 요청한 글 · 일정, W-HUB 에서 받은 글과 숨긴 실적입니다. 실적은 원장님이 내린 줄도 숨긴 줄이라 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.'),
+    // 목록 화면 차례(총괄 결정 D4): 머리말 → 거르기 줄 → 건수 → 목록(새로 만들기 단추 없음)
     chips,
     h(
       'div',
-      { class: 'adm-toolbar' },
+      { class: 'adm-toolbar', 'data-list-filter': '' },
       h('div', { class: 'adm-filter' }, h('label', { for: centerId }, '센터'), centerSelect),
       h('div', { class: 'adm-filter' }, h('label', { for: orderId }, '정렬'), orderSelect),
     ),
@@ -149,8 +150,10 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
       inCenter.filter((x) => !filters.kind || x.kind === filters.kind),
       filters.order,
     );
-    count.textContent = `${shown.length}건`;
-    list.replaceChildren(...(shown.length ? shown.map((x) => queueCard(x, ctx)) : [h('li', {}, notice('확인 대기가 없습니다.'))]));
+    // 빈 목록이면 건수 줄을 비운다(다른 목록과 같게). 거르지 않은 빈 목록은 "아직" 대신 처리 끝난 대기열 말(총괄 결정, 재작업 2)
+    const filtered = Boolean(filters.kind || filters.center);
+    count.textContent = shown.length ? `${shown.length}건` : '';
+    list.replaceChildren(...(shown.length ? shown.map((x) => queueCard(x, ctx)) : [h('li', {}, notice(filtered ? emptyText('확인 대기', true) : '확인을 기다리는 글이 없습니다.'))]));
     markWarns();
   };
   // 글 카드의 참고 경고(이름 · 이름 의심 · 말투 — ../review-warnings.ts). 검사 모듈은 늦게 받아 목록 첫 그림을 늦추지 않는다.

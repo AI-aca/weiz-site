@@ -12,11 +12,15 @@ import { removeMedia } from '../media';
 import { draftsStopped } from './draft';
 import type { PostFile, PostImage, PostType } from '../../posts';
 
-export function field(label: string, id: string, control: HTMLElement, help: string | null, required = false): HTMLElement {
+/**
+ * required: true = (필수), false = (선택), 없음 = 표시 없음(검사로 정해지지 않는 칸 — 고르는 칸이 늘 값을 갖는 경우 등).
+ * 표시 모양은 하나(총괄 결정 D3): 이름표 뒤 작은 회색 adm-req.
+ */
+export function field(label: string, id: string, control: HTMLElement, help: string | null, required?: boolean): HTMLElement {
   return h(
     'div',
     { class: 'adm-field' },
-    h('label', { for: id }, label, required ? h('span', { class: 'adm-req' }, ' (필수)') : null),
+    h('label', { for: id }, label, required === undefined ? null : h('span', { class: 'adm-req' }, required ? ' (필수)' : ' (선택)')),
     control,
     help ? h('p', { class: 'adm-help' }, help) : null,
   );
