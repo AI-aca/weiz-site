@@ -95,6 +95,14 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await d.locator('.adm-form__error').textContent(), '합격 학교 · 기관 · 대회를 적으세요. 학년도를 적거나 표기에서 "연도 없음"을 고르세요. 이름(실명)을 적으세요.');
       assert.deepEqual(await d.locator('[aria-invalid="true"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-field'))), ['institution', 'school_year', 'student_name']);
       assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'institution');
+      // 칸마다 바로 아래 오류 글(aria-describedby), 첫 칸과 그 글이 창 안에 보임 · 고치면 그 칸 글만 사라짐(2026-12-15 총괄 결정)
+      assert.deepEqual(await d.locator('.adm-field__error').allTextContents(), ['합격 학교 · 기관 · 대회를 적으세요.', '학년도를 적거나 표기에서 "연도 없음"을 고르세요.', '이름(실명)을 적으세요.']);
+      const instErr = d.locator(`#${await d.locator('[data-field="institution"]').getAttribute('aria-describedby').then((v) => v.split(' ').pop())}`);
+      assert.equal(await instErr.textContent(), '합격 학교 · 기관 · 대회를 적으세요.');
+      assert.ok(await instErr.evaluate((el) => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; }), '첫 오류 글이 창 안에 보이지 않음');
+      await d.locator('[data-field="institution"]').fill('x');
+      assert.equal(await d.locator('.adm-field__error').count(), 2, '고친 칸의 오류 글은 바로 사라진다');
+      await d.locator('[data-field="institution"]').fill('');
       assert.equal(posts(log).length, sent, '빈 칸인데 저장 요청을 보냈습니다');
       await d.locator('[data-field="category"]').selectOption('science_hs');
       await d.locator('[data-field="institution"]').fill('[가짜] 다온과학고');

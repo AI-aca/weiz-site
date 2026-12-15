@@ -218,7 +218,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
           await page.getByText('반 목록을 고치세요', { exact: false }).waitFor();
           assert.equal(await page.getByText('제목을 입력하세요.').count(), 0, '학급개설안내 2걸음에서 제목을 요구함');
         } else {
-          await page.getByText('제목을 입력하세요.').waitFor();
+          await page.locator('[data-post-error]').getByText('제목을 입력하세요.').waitFor();
           assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'title');
         }
         await page.getByLabel('제목').fill(`[가짜] ${t.label} 시험 글`);
@@ -249,7 +249,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
           await page.locator('[data-write-step] [data-field="body"]').fill('[가짜] 안내 문장입니다.');
         } else {
           await page.getByRole('button', { name: '다음', exact: true }).click();
-          await page.getByText('본문을 입력하세요.').waitFor();
+          await page.locator('[data-post-error]').getByText('본문을 입력하세요.').waitFor();
           await page.locator('[data-write-step] [data-field="body"]').fill(`가짜 시험 본문입니다. ${t.label}`);
         }
         if (shots) {
