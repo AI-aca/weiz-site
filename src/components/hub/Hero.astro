@@ -212,8 +212,10 @@ const cards = (programs.subjects as Subject[])
     padding-bottom: 24px;
   }
 
+  /* 한 칸은 minmax(0, 1fr) — 칸 폭을 글자 · 카드의 최소 폭이 정하지 않게(320 · 340 에서 첫 화면 카드가 18px 넘쳤다, 채점 #138 남은 것 4). 360 이상은 전과 같은 폭 */
   .hero__inner {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
   }
 
 

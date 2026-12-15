@@ -187,6 +187,7 @@ const kindChips = kinds.length > 1 ? kinds : [];
       if (!loaded.ok) {
         // 조회를 못 하면 빌드 때 그린 목록을 그대로 둔다. 분류를 고른 경우에는 그 분류만 남긴다.
         if (reset) keepCategory();
+        if (reset) root.dataset.loaded = loaded.reason;
         return;
       }
       const { rows, more: hasMore } = loaded.data;
@@ -201,6 +202,7 @@ const kindChips = kinds.length > 1 ? kinds : [];
       more.hidden = !hasMore;
       status.textContent = list.children.length ? '' : empty();
       status.hidden = list.children.length > 0;
+      if (reset) root.dataset.loaded = 'ok';
     };
 
     // 최신 조회(supabase-js 약 56KB + 요청)는 첫 화면 뒤에 한다(src/lib/lazy-data.ts). 첫 화면은 빌드 때 그린 목록이라
@@ -211,6 +213,8 @@ const kindChips = kinds.length > 1 ? kinds : [];
     more.addEventListener('click', () => {
       void refresh().then(() => load(false));
     });
+    // 조회 끝 표시(data-lazy → data-loaded, lib/lazy-data whenNear 와 같은 꼴 — 화면 시험이 기다림)
+    root.setAttribute('data-lazy', '');
     void afterFirstScreen().then(refresh);
   }
 </script>
@@ -261,13 +265,15 @@ const kindChips = kinds.length > 1 ? kinds : [];
     list-style: none;
   }
 
+  /* 빈 상자는 어디서나 같은 꼴 — 안쪽 24px 16px · 15px 본문 색 · 가운데(posts/card-row.css .crow-empty 기준, 채점 #138 뒤 총괄 6). 바탕은 구역 바탕과 나뉘게 곳마다 */
   .plist__status {
-    padding: 24px 18px;
+    padding: 24px 16px;
     border: 1px solid var(--c-line);
     border-radius: var(--radius);
     background: var(--c-bg-alt);
     font-size: 15px;
     color: var(--c-body);
+    text-align: center;
   }
 
   .plist__more {

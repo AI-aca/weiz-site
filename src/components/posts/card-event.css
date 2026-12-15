@@ -4,30 +4,34 @@
  * PostCard 의 범위 지정 스타일(.pcard__link[data-astro-cid-…])보다 앞서도록 .pcard 를 앞에 붙인다.
  */
 
-/* 설명회·간담회 안내 글: 카드 아래에 붙은 신청 상태 칸(같은 테두리 안처럼 링크 아래 둥글기를 뗀다, card-event.ts) */
+/*
+ * 설명회·간담회 안내 글: 신청 상태 칸(card-event.ts)은 카드 안 아래쪽, 요약 자리(제목 아래 늘 잡아 둔 두 줄 + 아래 여백)에 겹쳐 놓는다.
+ * 카드 밖에 붙이던 예전 칸은 그 카드만 키를 키워 목록에서 상태 칸이 든 줄만 높았다(채점 #138 남은 것 1, /songdo/notices/ 1440 519 ↔ 446).
+ * 요약 자리는 모든 카드가 이미 비워 두므로 상태 칸 없는 카드에 빈 띠가 새로 생기지 않는다. 상태 칸이 든 카드는 요약 대신 상태를 보인다
+ * (요약은 글 화면에 그대로). 칸 높이 44px(예약 단추) ≤ 요약 자리(8 + 2줄 44.8 + 아래 여백 22).
+ * 상태 글은 단추 왼쪽에서 두 줄까지 접힌다(360 카드 안쪽 284px 에 "신청 받는 중 · 5월 13일(목) 마감" + 단추).
+ * 단추가 아닌 칸 바탕을 눌러도 카드 링크로 가게 칸은 누름을 통과시킨다.
+ */
 .pcard.pcard--ev {
-  display: flex;
-  flex-direction: column;
+  position: relative;
 }
 
-.pcard.pcard--ev > .pcard__link {
-  flex: 1;
-  height: auto;
-  border-bottom: 0;
-  border-radius: var(--radius) var(--radius) 0 0;
+.pcard.pcard--ev .pcard__summary {
+  visibility: hidden;
 }
 
 .pcard .pcard__ev {
+  position: absolute;
+  right: 1px;
+  bottom: 20px;
+  left: 1px;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 12px;
-  padding: 12px 18px 16px;
-  border: 1px solid var(--c-line);
-  border-top: 1px dashed var(--c-line-strong);
-  border-radius: 0 0 var(--radius) var(--radius);
-  background: var(--c-surface);
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 18px;
+  pointer-events: none;
 }
 
 .pcard .pcard__ev[hidden],
@@ -36,7 +40,14 @@
 }
 
 .pcard .pcard__ev-state {
+  display: -webkit-box;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   font-size: 14px;
+  line-height: 1.4;
   font-weight: 700;
   color: var(--c-accent);
 }
@@ -47,6 +58,8 @@
 }
 
 .pcard .pcard__ev-btn {
+  flex: none;
+  pointer-events: auto;
   display: inline-flex;
   align-items: center;
   min-height: var(--tap);

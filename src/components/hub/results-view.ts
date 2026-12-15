@@ -9,8 +9,6 @@
 import {
   CATEGORY_INFO,
   boardFitStyle,
-  countEm,
-  formatCount,
   RESULTS_PREPARING,
   entryMarks,
   groupEntries,
@@ -22,6 +20,7 @@ import {
   type ResultPeriod,
   type ResultSettings,
 } from '../../lib/results';
+import { boardHtml } from '../common/results-board';
 
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (s: string): string => s.replace(/[&<>"']/g, (c) => ESC[c]);
@@ -113,22 +112,17 @@ export function renderResults(v: ResultsView): string {
   const groups = groupEntries(v.entries, { scope: v.scope, period, settings: v.settings });
   // 기간 버튼은 설정이 켜졌을 때만(역대 누적 하나뿐이면 그리지 않는다)
   const current = options.find((o) => o.key === period) ?? options[0];
+  // 기간 버튼이 없으면 범위 줄을 따로 두지 않는다 — 쪽 머리 작은 윗글("다섯 개 센터 · 역대 누적")과 같은 글자가 두 번 나왔다(총괄 12)
   const bar =
     options.length > 1
       ? `<div class="res-top__bar"><p class="res-top__k">${esc(v.scopeName)}</p><div class="res-seg" role="group" aria-label="기간">${options
           .map((o) => `<button type="button" aria-pressed="${o.key === period}" data-period="${o.key}">${esc(o.label)}</button>`)
           .join('')}</div></div>`
-      : `<p class="res-top__k">${esc(`${v.scopeName} · ${current.long}`)}</p>`;
+      : '';
   if (!groups.length) return `<div class="res-top">${bar}</div>${preparing}`;
 
-  const totals = groups
-    .map((c) => {
-      const name = c.short === c.label ? esc(c.label) : `<span class="res-tot__kl">${esc(c.label)}</span><span class="res-tot__ks">${esc(c.short)}</span>`;
-      // 보이는 숫자 · 단위는 aria-hidden, 화면 읽기 도구는 sr-only 끝값 한 번. --num-em 은 칸 폭에 맞춰 줄이는 CSS(ResultsPage.astro)가 쓴다.
-      const text = formatCount(c.count);
-      return `<div data-cat="${c.code}"><dt>${name}</dt><dd><span class="res-tot__fig" aria-hidden="true" style="--num-em: ${countEm(text)}"><span class="res-tot__v">${text}</span><span class="res-tot__u">${c.unit}</span></span><span class="sr-only">${text}${c.unit}</span></dd></div>`;
-    })
-    .join('');
+  // 큰 합계는 통합 메인 · 센터 숫자판과 같은 부품(common/results-board: 숫자 위 · 이름 아래, 같은 글자 크기 · 칸 수 규칙 — 채점 #138 남은 것 3)
+  const totals = boardHtml(groups.map((c) => ({ category: c.code, label: c.label, short: c.short, unit: c.unit, n: c.count })));
   const legend = groupsHaveMarks(groups)
     ? `<ul class="res-legend" aria-label="표시 설명"><li><span class="res-mark res-mark--priority" aria-hidden="true">우</span>우선선발 합격</li><li><span class="res-mark res-mark--early" aria-hidden="true">조</span>중1~2학년 조기합격</li></ul>`
     : '';
@@ -136,7 +130,7 @@ export function renderResults(v: ResultsView): string {
     groups.length > 1
       ? `<nav class="res-jump" aria-label="구분 바로가기"><ul>${groups.map((c) => `<li><a href="#res-${c.code}">${esc(CATEGORY_INFO[c.code].short)}</a></li>`).join('')}</ul></nav>`
       : '';
-  return `<div class="res-top">${bar}<h2 class="sr-only">${esc(`${current.long} 구분별 합계`)}</h2><dl class="res-tot" data-res-totals style="${boardFitStyle(groups.map((c) => c.count))}">${totals}</dl></div>${legend}${jump}${groups.map(category).join('')}`;
+  return `<div class="res-top">${bar}<h2 class="sr-only">${esc(`${current.long} 구분별 합계`)}</h2><dl class="board__stats res-tot" data-res-totals style="${boardFitStyle(groups.map((c) => c.count))}">${totals}</dl></div>${legend}${jump}${groups.map(category).join('')}`;
 }
 
 /** 자료가 같은지 비교할 열쇠(줄 순서와 무관) */

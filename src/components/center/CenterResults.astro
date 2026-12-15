@@ -51,7 +51,7 @@ const preparing = cells.length === 0;
   for (const root of document.querySelectorAll<HTMLElement>('[data-center-results]')) {
     const centerId = root.dataset.centerResults ?? '';
     whenNear(root, () => {
-      void (async () => {
+      return (async () => {
         let read;
         try {
           read = await readResultTotals(await lazySupabase(), centerId);

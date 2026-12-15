@@ -247,6 +247,11 @@ const extras = (programs.extras as Extra[]).filter((x) => !x.centers || x.center
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 12px;
     }
+
+    /* 칸이 하나뿐인 센터(최상위 선발반 없음)는 두 칸 폭을 다 쓴다 — 오른쪽 반이 비지 않게(총괄 9) */
+    .cprog__extras > li:only-child {
+      grid-column: 1 / -1;
+    }
   }
 
   @media (min-width: 1024px) {

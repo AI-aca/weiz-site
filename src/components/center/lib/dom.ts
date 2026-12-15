@@ -2,7 +2,7 @@
  * 브라우저 전용 화면 도우미. 관리자가 입력한 값은 전부 textContent 로 넣는다(HTML 해석 금지, XSS 방지).
  * 카드 모양은 각 컴포넌트의 <template> 마크업에 두고(스타일이 그대로 적용되도록) 여기서 복제해 채운다.
  */
-import { afterFirstScreen } from '../../../lib/lazy-data';
+export { whenNear } from '../../../lib/lazy-data';
 
 /** <template data-tpl="name"> 의 첫 요소를 복제한다. */
 export function cloneTpl<T extends HTMLElement = HTMLElement>(root: ParentNode, name: string): T {
@@ -25,36 +25,5 @@ export function fill(root: ParentNode, slot: string, text: string | null | undef
   return el;
 }
 
-/**
- * 요소가 화면 가까이 오면 한 번 실행(docs/09: 섹션이 가까워질 때 조회).
- * 첫 화면(글꼴·히어로)을 다 받은 뒤부터 지켜본다(src/lib/lazy-data.ts).
- */
-export function whenNear(el: Element, run: () => void, margin = '400px 0px'): void {
-  void afterFirstScreen().then(() => {
-    if (!('IntersectionObserver' in window)) {
-      run();
-      return;
-    }
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) {
-          io.disconnect();
-          run();
-        }
-      },
-      { rootMargin: margin },
-    );
-    io.observe(el);
-  });
-}
-
-/**
- * 글 칸(센터 이야기·공지사항)의 빈 상태: 글이 0건이면 목록([data-list])을 감추고 '준비 중입니다'([data-empty])를 보인다.
- * 칸과 칩은 감추지 않는다(원장님 결정 2026-12-05: 항상 보이고 '준비 중입니다' 표시).
- */
-export function showEmpty(section: HTMLElement, empty: boolean): void {
-  const list = section.querySelector<HTMLElement>('[data-list]');
-  const note = section.querySelector<HTMLElement>('[data-empty]');
-  if (list) list.hidden = empty;
-  if (note) note.hidden = !empty;
-}
+/** 글 칸의 빈 상태(목록 · "전체 보기" 감춤, '준비 중입니다') — 통합 입시정보와 같은 함수(posts/client.ts) */
+export { showEmpty } from '../../posts/client';

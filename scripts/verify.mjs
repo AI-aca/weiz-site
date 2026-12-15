@@ -16,8 +16,8 @@
  *     화면 쪽 보강은 src/styles/global.css 의 html:has([data-bottom-bar]) scroll-padding-bottom.
  *     --warn-focus 면 예전처럼 경고(report.json focusWarnings, 불합격 아님)로만 남긴다.
  *   + 좁은 폭 머리(header): verify/routes.json narrowHeader 의 폭(320 · 340 · 360)과 경로(통합 메인 · 센터 메인)에서
- *     머리만 잰다 — 머리 안 링크 · 단추가 화면 안 · 44px 이상, 말줄임(text-overflow: ellipsis) 글자가 잘리지 않음,
- *     센터 머리 페이지는 가로 넘침 0. 전체 폭 목록(widths)에 320 · 340 을 넣지 않고 머리만 본다(PR #140 독립 확인 남은 것 1 · 2).
+ *     머리를 잰다 — 머리 안 링크 · 단추가 화면 안 · 44px 이상, 말줄임(text-overflow: ellipsis) 글자가 잘리지 않음,
+ *     그리고 쪽 전체 가로 넘침 0(통합 · 센터 모두 — 통합 메인 320 첫 화면 카드 18px 넘침, 채점 #138 남은 것 4). 전체 폭 목록(widths)에 320 · 340 을 넣지 않고 머리만 본다(PR #140 독립 확인 남은 것 1 · 2).
  *   report.json timing 에 전체 · 가려짐 · 포커스 검사 시간(초)을 남긴다.
  *   무한 반복 애니메이션은 기다리지 않는다. 3초가 지나도 움직이는 요소가 있으면 실패로 보고한다.
  *
@@ -491,7 +491,7 @@ export async function inspectFocusCovered(page, { width, height, maxTabs = 40 })
 
 /**
  * 좁은 폭 머리 검사(page.evaluate 로 브라우저 안에서 돈다). 머리([data-site-header] · [data-center-header]) 안의
- * 보이는 링크 · 단추가 화면 안에 있고 44px 이상인지, 말줄임 글자가 잘리지 않았는지, 센터 머리 페이지에 가로 넘침이 없는지.
+ * 보이는 링크 · 단추가 화면 안에 있고 44px 이상인지, 말줄임 글자가 잘리지 않았는지, 쪽 전체에 가로 넘침이 없는지.
  * 가로 스크롤 상자(칩 띠 등) 안 요소와 숨은 메뉴는 뺀다.
  * @param {{ viewportWidth: number, minTap: number }} opts
  */
@@ -524,10 +524,9 @@ export function inspectNarrowHeader({ viewportWidth, minTap }) {
       items.push(`"${name(el)}" 말줄임으로 잘림: 글자 폭 ${el.scrollWidth} > 칸 폭 ${el.clientWidth}`);
     }
   }
-  if (header.matches('[data-center-header]')) {
-    const sw = document.documentElement.scrollWidth;
-    if (sw > viewportWidth) items.push(`센터 페이지 가로 넘침 ${sw - viewportWidth}px (scrollWidth ${sw})`);
-  }
+  // 쪽 전체 가로 넘침(통합 · 센터 모두 — 머리 밖 첫 화면 카드 등도)
+  const sw = document.documentElement.scrollWidth;
+  if (sw > viewportWidth) items.push(`쪽 가로 넘침 ${sw - viewportWidth}px (scrollWidth ${sw})`);
   return items;
 }
 

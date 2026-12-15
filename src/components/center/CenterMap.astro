@@ -23,6 +23,10 @@ const rows = [
 ---
 
 <section id="map" class="container map" aria-labelledby="map-title">
+  <div class="map__head" data-motion="fade-up">
+    <p class="kicker">{center.name}</p>
+    <h2 id="map-title" class="h-section map__title">오시는 길</h2>
+  </div>
   <div class="map__frame" data-motion="image-reveal">
     {
       mapUrl ? (
@@ -35,8 +39,6 @@ const rows = [
     }
   </div>
   <div class="map__info" data-motion="fade-up">
-    <p class="kicker">{center.name}</p>
-    <h2 id="map-title" class="h-section map__title">오시는 길</h2>
     <dl class="map__list">
       {
         rows.map((row) => (
@@ -64,11 +66,26 @@ const rows = [
 
 <style>
   /* 확정 톤 시안 G: 지도 자리는 둥근 상자(20px), 정보 줄은 흰 둥근 상자, 단추는 알약 */
+  /* 차례(1024 미만): 머리(윗글 · 제목) → 지도 → 주소 · 단추 — 다른 구역처럼 제목이 먼저(총괄 8). 1024 이상은 지도 왼쪽 · 머리와 정보 오른쪽 가운데(전과 같음) */
   .map {
     display: grid;
-    gap: 32px;
+    grid-template-areas: 'head' 'frame' 'info';
     padding-top: var(--section-y);
     padding-bottom: var(--section-y);
+  }
+
+  .map__head {
+    grid-area: head;
+    margin-bottom: 24px;
+  }
+
+  .map__frame {
+    grid-area: frame;
+  }
+
+  .map__info {
+    grid-area: info;
+    margin-top: 32px;
   }
 
   /* 지도 자리: 모눈(괘선) 바탕으로 빈 상자처럼 보이지 않게(지도 임베드는 탭 시 로드 원칙, docs/09) */
@@ -108,13 +125,8 @@ const rows = [
     color: var(--c-ink);
   }
 
-  .map__title {
-    margin-bottom: 20px;
-  }
-
   /* 한 줄로 쌓이는 화면(1024px 미만)은 머리(윗글 · 제목)를 다른 구역처럼 가운데(채점 #138 R3). PC 두 칸(1024 이상)은 왼쪽 그대로 */
-  .map__info > .kicker,
-  .map__title {
+  .map__head {
     text-align: center;
   }
 
@@ -169,14 +181,23 @@ const rows = [
 
   @media (min-width: 1024px) {
     .map {
+      grid-template-areas: 'frame .' 'frame head' 'frame info' 'frame .';
+      grid-template-rows: 1fr auto auto 1fr;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 56px;
-      align-items: center;
+      column-gap: 56px;
     }
 
-    .map__info > .kicker,
-    .map__title {
+    .map__head {
+      margin-bottom: 20px;
       text-align: left;
+    }
+
+    .map__frame {
+      align-self: center;
+    }
+
+    .map__info {
+      margin-top: 0;
     }
   }
 </style>

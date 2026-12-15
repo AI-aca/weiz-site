@@ -11,8 +11,11 @@
  *   motion  카드가 여럿인 목록은 차례로 올라옴(stagger-list)
  *   rows    카드 줄 구역: 360 카드 폭 비율(78%), 1440 한 줄 칸 수, 넓은 화면 마지막 줄의 덜 찬 카드(홀로 남은 카드)는 가운데,
  *           같은 목록 안 줄끼리 카드 높이 같음(채점 #138 막는 것 1 · 2 를 놓친 것 — 막는 것 3)
+ *   plist   글 목록 페이지(ul.plist__list): 한 목록 안 카드 높이 같음 — 신청 상태 칸이 든 카드도(제목이 두 줄을 넘는 카드는 빼고 —
+ *           제목은 자르지 않음, PostCard)
+ *   boards  합격 실적 숫자판 세 곳(통합 메인 · 센터 메인 · /results/ 큰 합계)이 같은 차례 — 숫자 위 · 이름 아래(채점 #138 남은 것 3)
  *   single  360 에서 카드 줄에 1장이면 폭을 채움
- *   empty   글 목록 0건 글자
+ *   empty   글 목록 0건 글자, 빈 상자(목록 · 센터 구역 · 실적 · 설명회) 모양 같음 · 가운데(채점 #138 뒤 총괄 6)
  * 의도된 차이는 INTENDED 에 이유와 함께 적는다(여기 없는 차이는 실패).
  */
 
@@ -46,7 +49,7 @@ export const INTENDED = {
   },
   noStagger: {
     'ul.hero__cards': '첫 화면 사진 카드 — 첫 화면 순서 움직임(hero-media)이 맡음(docs/10)',
-    'ul.events__list': '통합 설명회 일정 — 목록 상자를 스크립트가 통째로 다시 그려 묶음 fade-up(docs/10)',
+    '/events/ ul.events__list': '설명회 목록 페이지 — 하위 페이지는 움직임 없음(상자째 fade-up, 통합 메인 설명회 일정은 차례로 — 채점 #138 f2)',
     'ul.cprog__extras': '센터 과정 칸 안 덧붙인 과정 두 줄 — 칸(cprog__grid)이 이미 차례로 올라옴',
     'ol.reserve__steps': '예약 구역 안 순서 단계(1 · 2 · 3 — 따라 내려오는 단계 표시, 카드 목록 아님, 공용 ReserveSection)',
     'ul.plist__list': '하위 페이지 목록 — 하위 페이지는 움직임 없음(같은 하위 페이지끼리 같음)',
@@ -150,13 +153,20 @@ export function checkSame(v) {
             if (Math.max(...hs) - Math.min(...hs) > 2) fails.push(`카드 줄 높이: ${at2} 같은 목록 안 카드 높이가 줄마다 다름 ${JSON.stringify(g.lineHeights)}(요약 · 제목 자리를 늘 잡음 — PostCard)`);
           }
         }
+        for (const g of (s.cards ?? []).filter((x) => x.name === 'ul.plist__list' && x.cardHeights)) {
+          const hs = g.cardHeights.filter((_, i) => (g.titleLines?.[i] ?? 0) <= 2);
+          if (hs.length >= 2) {
+            checks += 1;
+            if (Math.max(...hs) - Math.min(...hs) > 2) fails.push(`목록 카드 높이: ${key}@${width} 한 목록 안 카드 높이가 다름 ${[...new Set(hs)].join(' · ')}(신청 상태 칸은 카드 안 요약 자리 — posts/card-event.css)`);
+          }
+        }
         for (const g of s.cards ?? []) {
           if (g.cardCls === 'pcard__link') {
             cards.push({ where: `${key}@${width}`, value: { ...g, media: Math.round(g.media * 10) / 10 } });
             checks += 1;
             if (g.rowUneven) fails.push(`카드 높이: ${key}@${width} 같은 줄 카드 높이가 다름 ${JSON.stringify(g.rowHeights)}`);
           }
-          if (g.count >= 2 && !g.stagger && !INTENDED.noStagger[g.name]) {
+          if (g.count >= 2 && !g.stagger && !INTENDED.noStagger[g.name] && !INTENDED.noStagger[`${p.path} ${g.name}`]) {
             checks += 1;
             fails.push(`움직임: ${key}@${width} ${g.name} 카드 ${g.count}장에 차례로 올라오는 움직임이 없음 — data-motion="stagger-list" 를 붙이거나 INTENDED.noStagger 에 이유를 적으세요`);
           }
@@ -193,9 +203,44 @@ export function checkSame(v) {
       if (!r.selected || !r.inView) fails.push(`칩 고른 표시: ${where} 360 에서 마지막 칩 "${r.selected}" 를 고른 뒤 화면 밖(줄을 옮겨 보이게 — src/lib/chip-row.ts)`);
     }
   }
+  for (const [where, order] of Object.entries(v.boards ?? {})) {
+    checks += 1;
+    if (order !== '숫자 위') fails.push(`숫자판 차례: ${where} "${order ?? '숫자판 없음'}"(세 곳 모두 숫자 위 · 이름 아래 — common/results-board)`);
+  }
+  for (const [where, x] of Object.entries(v.lazy ?? {})) {
+    checks += 1;
+    const why = [];
+    if (x.pending?.length) why.push(`보이는 조회 구역 안 읽힘 ${x.pending.join(' · ')}`);
+    if (x.passed) for (const [id, l] of Object.entries(x.passed)) if (!l) why.push(`지나친 #${id} 안 읽힘(첫 화면 전에 가까이 왔던 것을 기억해야 함)`);
+    if (x.atBottom?.length) why.push(`맨 아래 그 자리 구역 안 읽힘 ${x.atBottom.join(' · ')}`);
+    if (x.left?.length) why.push(`위로 올라온 뒤에도 안 읽힘 ${x.left.join(' · ')}`);
+    if (x.shift > 2) why.push(`늦게 바뀐 위 구역 때문에 보던 화면이 ${x.shift}px 튐`);
+    if (x.loaded) {
+      for (const [id, l] of Object.entries(x.loaded)) {
+        if (!l) why.push(`#${id} ${x.deadline}ms 안에 조회 끝 표시 없음`);
+        else if (l === 'ok') why.push(`#${id} 요청을 막았는데 ok`);
+      }
+      for (const id of Object.keys(x.before ?? {})) if (x.before[id] !== x.after?.[id]) why.push(`#${id} 빌드 때 카드 ${x.before[id]} → ${x.after?.[id]}(그대로 남아야 함)`);
+    }
+    if (why.length) fails.push(`늦게 읽는 구역: ${where} — ${why.join(', ')}(src/lib/lazy-data.ts whenNear)`);
+  }
   for (const [where, s] of Object.entries(v.single ?? {})) {
     checks += 1;
-    if (Math.abs(s.card - s.list) > 2) fails.push(`카드 1장: ${where} 360 카드 폭 ${s.card} ≠ 줄 폭 ${s.list}(1장이면 폭을 채움 — posts/card-row.css)`);
+    if (Math.abs(s.card - s.list) > 2) fails.push(`카드 1장: ${where} 360 카드 폭 ${s.card} ≠ 줄 폭 ${s.list}(1장이면 폭을 채움 — posts/card-row.css)${s.loaded && s.loaded !== 'ok' ? `, 다시 조회 ${s.loaded}` : ''}`);
+  }
+  const looks = Object.entries(v.emptyLook ?? {});
+  if (looks.length) {
+    checks += 1;
+    const width = (w) => w.split('@')[1];
+    for (const w of [...new Set(looks.map(([k]) => width(k)))]) {
+      oneLook(looks.filter(([k]) => width(k) === w).map(([where, value]) => ({ where, value })), ['align', 'fs', 'color', 'pad'], `빈 상자 ${w}`, fails);
+    }
+    for (const [where, b] of looks) if (b.align !== 'center') fails.push(`빈 상자 정렬: ${where} ${b.align}(가운데여야 함)`);
+  }
+  for (const [where, text] of Object.entries(v.filterEmpty ?? {})) {
+    checks += 1;
+    const want = `'${decodeURIComponent(where.split('category=')[1] ?? '')}' 분류의 글이 없습니다.`;
+    if (text !== want) fails.push(`칩으로 걸러 0건: ${where} "${text}"("${want}" — 글이 아예 없을 때의 "준비 중입니다"와 일부러 다름, docs/03)`);
   }
   for (const [where, text] of Object.entries(v.empty ?? {})) {
     checks += 1;

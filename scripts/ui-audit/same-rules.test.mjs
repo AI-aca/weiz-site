@@ -10,7 +10,7 @@ const more = { text: '전체 보기 →', where: 'head-below', align: 'center', 
 /** 카드 줄 배치: 360 넘기는 줄(78%), 1440 3칸 + 줄 끝 홀로 남은 카드 가운데 */
 const lines = (w, n = 4) => (w === 360 ? { layout: 'scroll', cardRatio: 0.78, lineCounts: [n], lineHeights: [Array(n).fill(400)], lastLineOffset: 300 } : { layout: 'wrap', cardRatio: 0.32, lineCounts: [3, 1], lineHeights: [[400, 400, 400], [400]], lastLineOffset: 0 });
 const card = (name = 'ul.crow', w = 360) => ({ name, cardCls: 'pcard__link', count: 4, radius: 16, border: '1px x', shadow: 'none', media: 1.5, pad: '16px', titleFs: 17, rowUneven: false, rowHeights: [400, 400, 400], stagger: true, ...lines(w) });
-const events = (w) => ({ name: 'ul.events__list', count: 3, stagger: false, layout: 'wrap', ...(w === 360 ? { cardRatio: 1, lineCounts: [1, 1, 1], lineHeights: [[115], [115], [115]], lastLineOffset: 0 } : { cardRatio: 0.5, lineCounts: [2, 1], lineHeights: [[115, 115], [115]], lastLineOffset: 0 }) });
+const events = (w) => ({ name: 'ul.events__list', count: 3, stagger: true, layout: 'wrap', ...(w === 360 ? { cardRatio: 1, lineCounts: [1, 1, 1], lineHeights: [[115], [115], [115]], lastLineOffset: 0 } : { cardRatio: 0.5, lineCounts: [2, 1], lineHeights: [[115, 115], [115]], lastLineOffset: 0 }) });
 const chip = { h: 40, radius: 999, fs: 15, fw: '700', bg: 'x', color: 'y' };
 const chips = [{ name: 'plist > ul', on: chip, off: { ...chip, bg: 'z' } }];
 
@@ -39,6 +39,18 @@ function sample() {
     chipSelect: { '/notices/': [{ selected: '입시', inView: true }] },
     single: { '/songdo/#stories': { card: 320, list: 320 } },
     empty: { '/notices/': '준비 중입니다' },
+    emptyLook: {
+      '/notices/ p.plist__status@360': { align: 'center', fs: '15px', color: 'x', pad: '24px 16px' },
+      '/songdo/ p.crow-empty@360': { align: 'center', fs: '15px', color: 'x', pad: '24px 16px' },
+    },
+    filterEmpty: { '/admission/?category=과학고': "'과학고' 분류의 글이 없습니다." },
+    boards: { '/@360': '숫자 위', '/songdo/@360': '숫자 위', '/results/@360': '숫자 위' },
+    lazy: {
+      '#구역 열기 /#events@360': { pending: [] },
+      '천천히 지나간 구역 /songdo/@360': { passed: { stories: 'ok', notice: 'ok' } },
+      '한 번에 뛰기 /@360': { atBottom: [], shift: 0, skelInView: [], left: [] },
+      '요청 막힘 /songdo/@360': { loaded: { results: 'error', stories: 'error', notice: 'error' }, before: { stories: 6, notice: 3 }, after: { stories: 6, notice: 3 }, deadline: 20000 },
+    },
   };
 }
 
@@ -71,6 +83,17 @@ const cases = {
   '같은 목록 안 줄끼리 카드 높이 다름': (v) => (v.pages['/songdo/@1440'].sections[0].cards[0].lineHeights = [[444, 444, 444], [391]]),
   '설명회 줄 끝 카드가 왼쪽': (v) => (v.pages['/@1440'].sections[1].cards[0].lastLineOffset = -313),
   '작은 윗글 → 제목 간격 한 곳만 다름(360)': (v) => (v.pages['/@360'].sections[1].head.kicker.gap = 16),
+  '글 목록 카드 높이 다름(신청 상태 칸)': (v) => Object.assign(v.pages['/notices/@1440'].sections[0].cards[0], { cardHeights: [446, 519, 446], titleLines: [2, 2, 2] }),
+  '통합 설명회 일정 차례 움직임 빠짐': (v) => (v.pages['/@360'].sections[1].cards[0].stagger = false),
+  '숫자판 한 곳만 이름 위(/results/)': (v) => (v.boards['/results/@360'] = '이름 위'),
+  '빈 상자 한 곳만 왼쪽': (v) => (v.emptyLook['/notices/ p.plist__status@360'].align = 'start'),
+  '#구역으로 열었는데 안 읽힘': (v) => (v.lazy['#구역 열기 /#events@360'].pending = ['events']),
+  '천천히 지나친 구역 안 읽힘(예전 whenNear)': (v) => (v.lazy['천천히 지나간 구역 /songdo/@360'].passed.notice = null),
+  '한 번에 뛴 뒤 위로 올라와도 안 읽힘': (v) => (v.lazy['한 번에 뛰기 /@360'].left = ['events']),
+  '늦게 바뀐 위 구역 때문에 화면이 튐': (v) => (v.lazy['한 번에 뛰기 /@360'].shift = 40),
+  '요청 막힘인데 시간 안에 표시 없음': (v) => (v.lazy['요청 막힘 /songdo/@360'].loaded.notice = null),
+  '요청 막힘인데 빌드 때 카드가 사라짐': (v) => (v.lazy['요청 막힘 /songdo/@360'].after.stories = 0),
+  '칩으로 걸러 0건인데 준비 중입니다': (v) => (v.filterEmpty['/admission/?category=과학고'] = '준비 중입니다'),
   '카드 1장 폭 덜 참': (v) => (v.single['/songdo/#stories'].card = 250),
   '빈 상태 글자 다름': (v) => (v.empty['/notices/'] = '글이 없습니다'),
 };

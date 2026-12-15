@@ -4,7 +4,7 @@
  */
 import CenterSubPage from './CenterSubPage.astro';
 import PostList from '../posts/PostList.astro';
-import { getCenters, type Center } from '../../lib/centers';
+import { centerCountWord, getCenters, type Center } from '../../lib/centers';
 import { POST_TYPE_LABEL, STORY_CATEGORIES } from '../../lib/posts';
 import { builtIds, builtList } from '../../lib/posts-build';
 import type { Scope } from '../../lib/posts-data';
@@ -23,7 +23,7 @@ const centerCount = (await getCenters()).length;
 const description =
   type === 'story'
     ? `${center.name}의 ${STORY_CATEGORIES.join('·')} 소식입니다.`
-    : `${center.name}와 ${centerCount}개 센터 통합 공지사항입니다.`;
+    : `${center.name}와 ${centerCountWord(centerCount)} 센터 통합 공지사항입니다.`;
 ---
 
 <CenterSubPage
