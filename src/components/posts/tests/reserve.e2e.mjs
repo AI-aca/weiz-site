@@ -16,7 +16,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { idle, stallSafe, LISTS_SETTLED } from '../../../../scripts/lib/stall-safe.mjs';
+import { STALL_WAIT_MS, idle, stallSafe, LISTS_SETTLED } from '../../../../scripts/lib/stall-safe.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import { EV_CLOSED, EV_HUB, EV_OPEN, EV_PAST, FAKE_FILES, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
@@ -446,7 +446,7 @@ test('스크립트가 없으면 카드 [참석 예약]은 예약 화면으로 �
 test('설명회 일정(/events/ · 통합 메인): 카드 + 상태 · 마감일 · [참석 예약] · 카드 → 바로 보기 창(상세) · 창 안 예약 · 360 · 768 · 1280', async () => {
   for (const width of [360, 768, 1280]) {
     const { page, errors, context } = await open('/events/', width);
-    await page.locator('[data-event-list][data-loaded="1"] .events__card').first().waitFor({ timeout: 10_000 });
+    await page.locator('[data-event-list][data-loaded="1"] .events__card').first().waitFor({ timeout: STALL_WAIT_MS });
     const cards = page.locator('#events .events__card');
     const states = await cards.locator('.events__state').allTextContents();
     assert.equal(states.length, 3, '다가오는 일정 3개(지난 일정 제외)');
@@ -487,7 +487,7 @@ test('설명회 일정(/events/ · 통합 메인): 카드 + 상태 · 마감일 
   // 통합 메인 #events: 스크립트가 그린 카드에도 모양(events-card.css)과 상태
   const { page, errors, context } = await open('/', 390);
   await page.locator('#events').scrollIntoViewIfNeeded();
-  await page.locator('[data-event-list][data-loaded="1"] .events__card').first().waitFor({ timeout: 10_000 });
+  await page.locator('[data-event-list][data-loaded="1"] .events__card').first().waitFor({ timeout: STALL_WAIT_MS });
   assert.equal(await page.locator('#events .events__reserve').first().isVisible(), true);
   assert.equal(await page.locator('#events .events__foot').first().evaluate((p) => getComputedStyle(p).display), 'flex');
   await page.locator('#events').screenshot({ path: path.join(SHOTS, 'hub-events-390.png') });
@@ -710,7 +710,7 @@ test('채점 #110 경미 1: 기록(history.state)에 창으로 열 수 없는 �
 
 test('창 안 설명회 상세의 "안내 글 보기"는 같은 창에서 안내 글로(주소 바꿔 끼움 · 뒤로 가기 한 번이면 목록)', async () => {
   const { page, errors, context } = await open('/events/', 1280);
-  await page.locator('[data-event-list][data-loaded="1"] .events__card').first().waitFor({ timeout: 10_000 });
+  await page.locator('[data-event-list][data-loaded="1"] .events__card').first().waitFor({ timeout: STALL_WAIT_MS });
   await page.locator('#events .events__card').first().locator('.events__item').click();
   await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-event-detail]'));
   assert.ok((await page.locator('dialog.pmodal [data-event-detail]').evaluate((a) => parseFloat(getComputedStyle(a).paddingTop))) >= 24, '창 안 상세 위 여백');
@@ -834,7 +834,7 @@ const POPUPS = [
     kind: 'event',
     from: '/events/',
     click: async (page) => {
-      await page.locator('[data-event-list][data-loaded="1"] .events__card').first().waitFor({ timeout: 10_000 });
+      await page.locator('[data-event-list][data-loaded="1"] .events__card').first().waitFor({ timeout: STALL_WAIT_MS });
       await page.locator('#events .events__card').first().locator('.events__reserve').click();
     },
   },

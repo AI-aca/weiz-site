@@ -14,7 +14,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { idle, stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
+import { STALL_WAIT_MS, idle, stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import {
@@ -323,7 +323,7 @@ const recordShifts = () => {
 /** 대체 주소에서 안내 문구가 나올 때까지 기다리고, 그 사이 화면이 밀리지 않았는지 본다. */
 async function expectNotFound(pathname) {
   const { page, errors, context } = await open(pathname, 390, { data: DATA_MORE, init: recordShifts, delay: 500 });
-  await page.locator('[data-f="state"]', { hasText: '글을 찾을 수 없습니다' }).waitFor({ timeout: 10_000 });
+  await page.locator('[data-f="state"]', { hasText: '글을 찾을 수 없습니다' }).waitFor({ timeout: STALL_WAIT_MS });
   await page.waitForTimeout(300);
   // 불러오는 중 → 안내로 바뀔 때 바닥글이 밀리면 안 된다(2026-12-05 CLS 0.25~0.3 이던 결함)
   const shift = await page.evaluate(() => window.__shift);
@@ -336,7 +336,7 @@ async function expectNotFound(pathname) {
 /** 대체 주소가 정적 글 주소로 바뀌는지 */
 async function expectRedirect(pathname, to) {
   const { page, context } = await open(pathname, 390, { data: DATA_MORE });
-  await page.waitForURL(`${BASE}${to}`, { timeout: 10_000 });
+  await page.waitForURL(`${BASE}${to}`, { timeout: STALL_WAIT_MS });
   await context.close();
 }
 
@@ -347,7 +347,7 @@ test('통합 공지 목록: 통합 공지만(센터 공지 제외) · 최신순 
     // 빌드 때 그린 목록: 통합 공지 203 + 통합 안내 글 234(설명회·간담회 틀)
     assert.deepEqual(await page.locator('[data-list] [data-slot="title"]').allTextContents(), ['[가짜] 통합 공지', '[가짜] 5개 센터 통합 설명회 안내']);
     // 브라우저 조회: 빌드 뒤 통합 공지 204 가 맨 앞(최신), 센터 공지(201·202·205)는 없다
-    await page.waitForFunction(() => document.querySelectorAll('[data-list] > li').length === 3, undefined, { timeout: 10_000 });
+    await page.waitForFunction(() => document.querySelectorAll('[data-list] > li').length === 3, undefined, { timeout: STALL_WAIT_MS });
     assert.deepEqual(await page.locator('[data-list] [data-slot="title"]').allTextContents(), ['[가짜] 빌드 뒤 통합 공지', '[가짜] 통합 공지', '[가짜] 5개 센터 통합 설명회 안내']);
     assert.equal(await page.locator('[data-list] a[data-slot="link"]').first().getAttribute('href'), '/notices/view/?no=204');
     assert.equal(await page.locator('[data-list] a[data-slot="link"]').nth(1).getAttribute('href'), '/notices/203/');
@@ -362,12 +362,12 @@ test('통합 공지 목록: 통합 공지만(센터 공지 제외) · 최신순 
 test('통합 공지 대체 주소: 빌드 뒤 글 그리기 · 정적 글은 정적 주소로 · 없는 번호·센터 공지·다른 종류는 안내', async () => {
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/notices/view/?no=204', width, { data: DATA_MORE });
-    await page.locator('h1', { hasText: '[가짜] 빌드 뒤 통합 공지' }).waitFor({ timeout: 10_000 });
+    await page.locator('h1', { hasText: '[가짜] 빌드 뒤 통합 공지' }).waitFor({ timeout: STALL_WAIT_MS });
     assert.equal(await page.title(), '[가짜] 빌드 뒤 통합 공지 | WEIZMANN');
     assert.equal(await page.locator('meta[name="robots"]').getAttribute('content'), 'noindex,nofollow');
     assert.match(await page.locator('[data-f="body"]').textContent(), /빌드 뒤 통합 공지 본문/);
     assert.equal(await page.locator('.post__cta a').getAttribute('href'), '/reserve/?type=test');
-    await page.locator('.post__prev:not([hidden])').waitFor({ timeout: 10_000 });
+    await page.locator('.post__prev:not([hidden])').waitFor({ timeout: STALL_WAIT_MS });
     assert.equal(await page.locator('.post__prev').getAttribute('href'), '/notices/203/');
     assert.equal(await page.locator('.post__back a').getAttribute('href'), '/notices/');
     await axe(page, `통합 공지 대체 주소 ${width}`);
@@ -382,11 +382,11 @@ test('통합 공지 대체 주소: 빌드 뒤 글 그리기 · 정적 글은 정
 test('입시정보 대체 주소: 빌드 뒤 글 그리기(분류·예약 유도·이전 글) · 정적 글은 정적 주소로 · 없는 번호·공지는 안내', async () => {
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/admission/view/?no=303', width, { data: DATA_MORE });
-    await page.locator('h1', { hasText: '[가짜] 빌드 뒤 입시정보' }).waitFor({ timeout: 10_000 });
+    await page.locator('h1', { hasText: '[가짜] 빌드 뒤 입시정보' }).waitFor({ timeout: STALL_WAIT_MS });
     assert.equal(await page.title(), '[가짜] 빌드 뒤 입시정보 | WEIZMANN');
     assert.equal(await page.locator('[data-f="category"]').textContent(), '과학고');
     assert.equal(await page.locator('.post__cta a').getAttribute('href'), '/reserve/?type=test');
-    await page.locator('.post__prev:not([hidden])').waitFor({ timeout: 10_000 });
+    await page.locator('.post__prev:not([hidden])').waitFor({ timeout: STALL_WAIT_MS });
     assert.equal(await page.locator('.post__prev').getAttribute('href'), '/admission/301/', '이전 글은 같은 종류(입시정보)의 바로 앞 글');
     assert.equal(await page.locator('.post__back a').getAttribute('href'), '/admission/');
     await axe(page, `입시정보 대체 주소 ${width}`);
@@ -401,10 +401,10 @@ test('입시정보 대체 주소: 빌드 뒤 글 그리기(분류·예약 유도
 test('센터 공지 대체 주소: 빌드 뒤 송도 공지 그리기 · 정적 글은 정적 주소로 · 통합 공지·다른 센터·없는 번호는 안내', async () => {
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/songdo/notices/view/?no=205', width, { data: DATA_MORE });
-    await page.locator('h1', { hasText: '[가짜] 빌드 뒤 송도 공지' }).waitFor({ timeout: 10_000 });
+    await page.locator('h1', { hasText: '[가짜] 빌드 뒤 송도 공지' }).waitFor({ timeout: STALL_WAIT_MS });
     assert.equal(await page.title(), '[가짜] 빌드 뒤 송도 공지 | 송도센터 | WEIZMANN');
     assert.equal(await page.locator('.post__cta a').getAttribute('href'), '/reserve/?center=songdo&type=test');
-    await page.locator('.post__prev:not([hidden])').waitFor({ timeout: 10_000 });
+    await page.locator('.post__prev:not([hidden])').waitFor({ timeout: STALL_WAIT_MS });
     assert.equal(await page.locator('.post__prev').getAttribute('href'), '/songdo/notices/202/');
     assert.equal(await page.locator('.post__back a').getAttribute('href'), '/songdo/notices/');
     if (width < 1024) assert.equal(await page.locator('.bottom-bar').first().isVisible(), true, '센터 하단 예약 바');
@@ -425,7 +425,7 @@ test('센터 공지 대체 주소: 빌드 뒤 송도 공지 그리기 · 정적 
  * 가짜 글 302(verify/fake-data.mjs TABLE_BODY): 표 1(5칸 × 4줄, 굵게 · 링크 · 빈 칸 · 긴 낱말 · 칸 안의 |), 표 2(6칸 × 20줄).
  */
 async function checkTables(page, width, label) {
-  await page.locator('.post-table').first().waitFor({ timeout: 10_000 });
+  await page.locator('.post-table').first().waitFor({ timeout: STALL_WAIT_MS });
   const tables = page.locator('[data-f="body"] .post-table');
   assert.equal(await tables.count(), 3, `${label}: 표 3개`);
   assert.equal(await tables.nth(1).locator('tbody tr').count(), 20, `${label}: 큰 표 20줄`);
@@ -503,7 +503,7 @@ test('본문 표: 360px 줄마다 카드 · 1440px 보통 표 · 768 · 1024 경
     // 빌드 뒤 글(대체 주소): 브라우저 renderBody 가 그린 표가 빌드 HTML 과 같은 마크업
     const late = { ...FAKE_TABLES.posts.find((p) => p.id === 302), id: 309, title: '[가짜] 빌드 뒤 표 글', published_at: '2026-11-29T01:00:00.000Z' };
     const q = await open('/admission/view/?no=309', width, { data: { ...DATA, posts: [...DATA.posts, late] } });
-    await q.page.locator('h1', { hasText: '[가짜] 빌드 뒤 표 글' }).waitFor({ timeout: 10_000 });
+    await q.page.locator('h1', { hasText: '[가짜] 빌드 뒤 표 글' }).waitFor({ timeout: STALL_WAIT_MS });
     await checkTables(q.page, width, `대체 주소 ${width}`);
     assert.equal(await q.page.locator('[data-f="body"]').innerHTML(), staticHtml.replace(BETWEEN_BLOCKS, '><'), '대체 주소 표 마크업이 정적 글과 다름');
     assert.deepEqual(q.errors, []);
@@ -603,7 +603,7 @@ test('학급개설안내 틀: 세 그리기 길이 같은 마크업 — 정적 �
 
     // ② 대체 주소: 빌드 뒤 발행된 같은 자료의 글
     const q = await open('/songdo/notices/view/?no=219', width, { data });
-    await q.page.locator('h1', { hasText: '[가짜] 빌드 뒤 학급개설안내' }).waitFor({ timeout: 10_000 });
+    await q.page.locator('h1', { hasText: '[가짜] 빌드 뒤 학급개설안내' }).waitFor({ timeout: STALL_WAIT_MS });
     assert.equal(await q.page.locator('[data-f="body"]').innerHTML(), staticHtml, '대체 주소 마크업이 정적 글과 다름');
     assert.equal(await q.page.locator('[data-f="gallery"]').innerHTML(), staticGallery);
     assert.equal(await q.page.locator('[data-f="cta"]').isHidden(), true);
@@ -623,7 +623,7 @@ test('학급개설안내 틀: 세 그리기 길이 같은 마크업 — 정적 �
       document.body.append(frame);
     }, { ...src, id: 0, status: 'draft' });
     const frame = p.page.frameLocator('#pv');
-    await frame.locator('h1', { hasText: src.title }).waitFor({ timeout: 10_000 });
+    await frame.locator('h1', { hasText: src.title }).waitFor({ timeout: STALL_WAIT_MS });
     assert.equal(await frame.locator('[data-f="body"]').innerHTML(), staticHtml, '미리보기 마크업이 정적 글과 다름');
     assert.equal(await frame.locator('[data-f="cta"]').isHidden(), true);
     assert.deepEqual(p.errors, []);
@@ -635,7 +635,7 @@ test('본문 · 요약이 빈 학급개설안내: 임시 주소 검색 설명은
   const src = CLASS_POSTS.find((p) => p.id === 211);
   const empty = { ...src, id: 217, title: '[가짜] 본문 없는 학급개설안내', body: '', summary: null, published_at: '2026-11-29T04:00:00.000Z' };
   const q = await open('/songdo/notices/view/?no=217', 360, { data: { ...DATA, posts: [...DATA.posts, empty] } });
-  await q.page.locator('h1', { hasText: '[가짜] 본문 없는 학급개설안내' }).waitFor({ timeout: 10_000 });
+  await q.page.locator('h1', { hasText: '[가짜] 본문 없는 학급개설안내' }).waitFor({ timeout: STALL_WAIT_MS });
   assert.equal(await q.page.locator('meta[name="description"]').getAttribute('content'), '송도센터 공지사항');
   assert.equal(await q.page.locator('.post-table--classes').count(), 1, '반 정보 표는 그린다');
   assert.deepEqual(q.errors, []);
@@ -652,7 +652,7 @@ test('학급개설안내 틀: 일부러 틀리게 하면 시험이 잡는다(가
   const staticHtml = (await s.page.locator('[data-f="body"]').innerHTML()).replace(BETWEEN_BLOCKS, '><');
   await s.context.close();
   const q = await open('/songdo/notices/view/?no=218', 360, { data: { ...DATA, posts: [...DATA.posts, late] } });
-  await q.page.locator('h1', { hasText: '[가짜] 바뀐 학급개설안내' }).waitFor({ timeout: 10_000 });
+  await q.page.locator('h1', { hasText: '[가짜] 바뀐 학급개설안내' }).waitFor({ timeout: STALL_WAIT_MS });
   assert.notEqual(await q.page.locator('[data-f="body"]').innerHTML(), staticHtml);
   await q.context.close();
 });
@@ -760,7 +760,7 @@ test('소식지 틀: 세 그리기 길이 같은 마크업 — 정적 글(빌드
     await s.context.close();
 
     const q = await open('/songdo/notices/view/?no=229', width, { data });
-    await q.page.locator('h1', { hasText: '[가짜] 빌드 뒤 소식지' }).waitFor({ timeout: 10_000 });
+    await q.page.locator('h1', { hasText: '[가짜] 빌드 뒤 소식지' }).waitFor({ timeout: STALL_WAIT_MS });
     assert.equal(await q.page.locator('[data-f="body"]').innerHTML(), staticHtml, '대체 주소 마크업이 정적 글과 다름');
     assert.equal(await q.page.locator('[data-f="category"]').textContent(), '소식지');
     assert.equal(
@@ -785,7 +785,7 @@ test('소식지 틀: 세 그리기 길이 같은 마크업 — 정적 글(빌드
       document.body.append(frame);
     }, { ...src, id: 0, status: 'draft' });
     const frame = p.page.frameLocator('#pv');
-    await frame.locator('h1', { hasText: src.title }).waitFor({ timeout: 10_000 });
+    await frame.locator('h1', { hasText: src.title }).waitFor({ timeout: STALL_WAIT_MS });
     assert.equal(await frame.locator('[data-f="body"]').innerHTML(), staticHtml, '미리보기 마크업이 정적 글과 다름');
     assert.deepEqual(p.errors, []);
     await p.context.close();
@@ -806,7 +806,7 @@ test('소식지 틀: 일부러 틀리게 하면 시험이 잡는다(일정 하�
   for (const [id, template_data] of [[227, changed], [228, broken]]) {
     const late = { ...src, id, title: `[가짜] 바뀐 소식지 ${id}`, template_data, published_at: '2026-11-29T03:00:00.000Z' };
     const q = await open(`/songdo/notices/view/?no=${id}`, 360, { data: { ...DATA, posts: [...DATA.posts, late] } });
-    await q.page.locator('h1', { hasText: `[가짜] 바뀐 소식지 ${id}` }).waitFor({ timeout: 10_000 });
+    await q.page.locator('h1', { hasText: `[가짜] 바뀐 소식지 ${id}` }).waitFor({ timeout: STALL_WAIT_MS });
     assert.notEqual(await q.page.locator('[data-f="body"]').innerHTML(), staticHtml);
     if (id === 228) assert.equal(await q.page.locator('.post-nl').count(), 0, '주차가 겹치면 본문만');
     await q.context.close();
@@ -1034,7 +1034,7 @@ test('예약 상자 모양: 글 종류마다 같은 껍데기(테두리 + 금색
   for (const width of [360, 1280]) {
     for (const [kind, url, want] of CTA_KINDS) {
       const { page, errors, context } = await open(url, width);
-      if (kind.startsWith('event')) await page.locator('[data-post-article][data-ev-ready="1"]').waitFor({ timeout: 10_000 });
+      if (kind.startsWith('event')) await page.locator('[data-post-article][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
       const at = `${kind} ${width}`;
       const m = await page.evaluate(() => {
         const shown = [...document.querySelectorAll('.post__cta, .post-cta-box')].filter((el) => el.checkVisibility());
@@ -1112,7 +1112,7 @@ test('요점 상자 틀: 세 그리기 길이 같은 마크업 — 정적 글(�
 
       // ② 대체 주소: 빌드 뒤 발행된 같은 자료의 글
       const q = await open(`${list}view/?no=${late.id}`, width, { data });
-      await q.page.locator('h1', { hasText: late.title }).waitFor({ timeout: 10_000 });
+      await q.page.locator('h1', { hasText: late.title }).waitFor({ timeout: STALL_WAIT_MS });
       assert.deepEqual(await factsSlots(q.page), want, `${no} ${width}: 대체 주소가 정적 글과 다름`);
       assert.deepEqual(q.errors, []);
       await q.context.close();
@@ -1131,7 +1131,7 @@ test('요점 상자 틀: 세 그리기 길이 같은 마크업 — 정적 글(�
         [{ ...src, id: 0, status: 'draft' }, `${list}view/?preview=1`],
       );
       const frame = p.page.frameLocator('#pv');
-      await frame.locator('h1', { hasText: src.title }).waitFor({ timeout: 10_000 });
+      await frame.locator('h1', { hasText: src.title }).waitFor({ timeout: STALL_WAIT_MS });
       assert.deepEqual(await factsSlots(frame), want, `${no} ${width}: 미리보기가 정적 글과 다름`);
       assert.deepEqual(p.errors, []);
       await p.context.close();
@@ -1192,7 +1192,7 @@ test('정리 그림(W-I): 핵심 요점 · 주요 일정 띠 — 세 그리기 �
 
       // ② 대체 주소(빌드 뒤 발행된 같은 자료의 글)
       const q = await open(`${want.list}view/?no=${late.id}`, width, { data });
-      await q.page.locator('h1', { hasText: late.title }).waitFor({ timeout: 10_000 });
+      await q.page.locator('h1', { hasText: late.title }).waitFor({ timeout: STALL_WAIT_MS });
       assert.deepEqual(await factsSlots(q.page), wantSlots, `${at}: 대체 주소가 정적 글과 다름`);
       assert.deepEqual(q.errors, []);
       await q.context.close();
@@ -1211,7 +1211,7 @@ test('정리 그림(W-I): 핵심 요점 · 주요 일정 띠 — 세 그리기 �
         [{ ...src, id: 0, status: 'draft' }, `${want.list}view/?preview=1`],
       );
       const frame = p.page.frameLocator('#pv');
-      await frame.locator('h1', { hasText: src.title }).waitFor({ timeout: 10_000 });
+      await frame.locator('h1', { hasText: src.title }).waitFor({ timeout: STALL_WAIT_MS });
       assert.deepEqual(await factsSlots(frame), wantSlots, `${at}: 미리보기가 정적 글과 다름`);
       assert.deepEqual(p.errors, []);
       await p.context.close();
@@ -1225,7 +1225,7 @@ test('정리 그림(W-I): 핵심 요점 · 주요 일정 띠 — 세 그리기 �
   ]) {
     const late = { ...src, id: 990, title: `[가짜] 틀린 정리 그림 ${k}`, template_data: bad };
     const q = await open('/songdo/stories/view/?no=990', 360, { data: { ...DATA, posts: [...DATA.posts, late] } });
-    await q.page.locator('h1', { hasText: late.title }).waitFor({ timeout: 10_000 });
+    await q.page.locator('h1', { hasText: late.title }).waitFor({ timeout: STALL_WAIT_MS });
     const body = q.page.locator('[data-f="body"]');
     assert.equal(await body.locator('.post-facts, ul:empty, ol:empty').count(), 0, k);
     assert.match(await body.textContent(), /정리 그림 시험 글/, k);
@@ -1249,7 +1249,7 @@ test('요점 상자 틀: 일부러 틀리게 하면 시험이 잡는다(수업 �
   for (const [i, change] of changes.entries()) {
     const late = { ...src, ...change, id: 390 + i, title: `[가짜] 바뀐 수업 살펴보기 ${i}`, published_at: '2026-11-29T03:00:00.000Z' };
     const q = await open(`/songdo/stories/view/?no=${late.id}`, 360, { data: { ...DATA, posts: [...DATA.posts, late] } });
-    await q.page.locator('h1', { hasText: late.title }).waitFor({ timeout: 10_000 });
+    await q.page.locator('h1', { hasText: late.title }).waitFor({ timeout: STALL_WAIT_MS });
     assert.notDeepEqual({ ...(await factsSlots(q.page)), category: want.category }, want, `바꾼 자료 ${i}`);
     await q.context.close();
   }
@@ -1387,7 +1387,7 @@ test('설명회·간담회 안내 글: 세 그리기 길이 같은 마크업 —
         document.body.append(frame);
       }, { ...src, id: 0, status: 'draft', event });
       const frame = p.page.frameLocator('#pv');
-      await frame.locator('[data-post-article][data-ev-ready="1"]').waitFor({ timeout: 10_000 });
+      await frame.locator('[data-post-article][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
       assert.equal(await frame.locator('[data-f="body"]').innerHTML(), staticHtml, `${no}: 미리보기 마크업이 정적 글과 다름`);
       assert.deepEqual(p.errors, []);
       await p.context.close();
@@ -1550,7 +1550,7 @@ test('통합 안내 글 /notices/234/: 다시 읽기 실패(네트워크 · 500)
 test('설명회·간담회 안내 글: 일정 다시 읽기는 첫 그리기 뒤(supabase 조각 · events 조회가 FCP 전에 시작하지 않음, 채점 stage5 재작업 0)', async () => {
   for (const p of ['/songdo/notices/231/', '/notices/234/', `/events/${EV_OPEN}/`]) {
     const { page, context } = await openEv(p);
-    await page.locator('[data-ev-ready="1"]').waitFor({ timeout: 10_000 });
+    await page.locator('[data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
     const t = await page.evaluate(() => {
       const fcp = performance.getEntriesByType('paint').find((e) => e.name === 'first-contentful-paint')?.startTime ?? null;
       const res = performance.getEntriesByType('resource');
@@ -1579,7 +1579,7 @@ test('통합 안내 글(통합 설명회): 5개 센터 공지사항 목록에 �
 
 test('설명회 상세(/events/{id}/): 정원 없음 · 안내 글 링크 · 브라우저 다시 판정', async () => {
   const a = await open(`/events/${EV_OPEN}/`, 360);
-  await a.page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: 10_000 });
+  await a.page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
   assert.equal(await a.page.locator('[data-f="owner"]').textContent(), '송도센터 · 간담회');
   assert.match(await a.page.locator('[data-f="state"]').textContent(), /^신청\s받는\s중\s·\s5월\s13일\u2060\([월화수목금토일]\)\s마감$/);
   assert.match(await a.page.locator('[data-f="date"]').textContent(), /^2099년\s5월\s15일\u2060\([월화수목금토일]\) 10:30\u2060–\u206012:00$/);
@@ -1599,13 +1599,13 @@ test('설명회 상세(/events/{id}/): 정원 없음 · 안내 글 링크 · 브
 
   const data = { ...DATA, events: DATA.events.map((e) => (e.id === EV_OPEN ? { ...e, is_closed: true } : e)) };
   const b = await open(`/events/${EV_OPEN}/`, 360, { data });
-  await b.page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: 10_000 });
+  await b.page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
   assert.equal(await b.page.locator('[data-f="state"]').textContent(), '신청 마감');
   assert.equal(await b.page.locator('[data-reserve]').isHidden(), true, '빌드 뒤 마감 → 예약 버튼 숨김');
   await b.context.close();
 
   const c = await open(`/events/${EV_PAST}/`, 360);
-  await c.page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: 10_000 });
+  await c.page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: STALL_WAIT_MS });
   assert.equal(await c.page.locator('[data-f="state"]').textContent(), '끝난 행사입니다');
   assert.equal(await c.page.locator('[data-reserve]').isHidden(), true);
   await c.context.close();
@@ -1743,7 +1743,7 @@ test('입시정보 틀: 세 그리기 길이 같은 마크업 — 정적 글(빌
       await s.context.close();
 
       const q = await open(`/admission/view/?no=${late.id}`, width, { data });
-      await q.page.locator('h1', { hasText: late.title }).waitFor({ timeout: 10_000 });
+      await q.page.locator('h1', { hasText: late.title }).waitFor({ timeout: STALL_WAIT_MS });
       assert.deepEqual(await factsSlots(q.page), want, `${no} ${width}: 대체 주소가 정적 글과 다름`);
       const qShape = await admMeasure(q.page);
       assert.deepEqual([qShape.columns, qShape.keepAll, qShape.listStyle, qShape.empty, qShape.over], [shape.columns, shape.keepAll, shape.listStyle, [], []], `${no} ${width}: 대체 주소 모양`);
@@ -1763,7 +1763,7 @@ test('입시정보 틀: 세 그리기 길이 같은 마크업 — 정적 글(빌
         [{ ...src, id: 0, status: 'draft' }, '/admission/view/?preview=1'],
       );
       const frame = p.page.frameLocator('#pv');
-      await frame.locator('h1', { hasText: src.title }).waitFor({ timeout: 10_000 });
+      await frame.locator('h1', { hasText: src.title }).waitFor({ timeout: STALL_WAIT_MS });
       const pv = await factsSlots(frame);
       // 미리보기는 공개 전이라(published_at 없음) 일정 날짜에 연도를 붙인다(classDate 규칙) — 연도만 빼고 같은지 본다
       const noYear = (x) => ({ ...x, body: x.body.replace(/\d{4}년 /g, '') });

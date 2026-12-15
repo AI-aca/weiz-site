@@ -89,7 +89,19 @@ function guardPage(page) {
         if (!isTimeout(e) || page.isClosed()) throw e;
         stallCounts.reopened += 1;
         say(`멈춤 대비: ${name} ${FIRST_TRY_MS / 1000}초 넘김 → 한 번 다시 엶(${name === 'goto' ? args[0] : page.url()})`);
-        return call(args, full * RETRY_FACTOR);
+        const target = name === 'goto' ? args[0] : page.url();
+        try {
+          return await call(args, full * RETRY_FACTOR);
+        } catch (e2) {
+          // 첫 시도의 늦은 응답이 같은 주소로 이어져 다시 열기를 끊은 경우(2026-12-15 center-fake "is interrupted by another
+          // navigation to" 같은 주소). 다른 주소로 끊겼거나 그 쪽도 상한 안에 다 열리지 않으면 원래 오류 그대로 실패.
+          if (!/is interrupted by another navigation to/.test(e2?.message ?? '') || page.isClosed()) throw e2;
+          await page.waitForURL(target, { timeout: full, waitUntil: opts.waitUntil ?? 'load' }).catch(() => {
+            throw e2;
+          });
+          say(`멈춤 대비: 다시 열기가 첫 시도의 늦은 응답(같은 주소)으로 이어짐 — 그 쪽이 다 열림(${target})`);
+          return null;
+        }
       }
     };
   }
