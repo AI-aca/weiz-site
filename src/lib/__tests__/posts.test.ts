@@ -959,7 +959,8 @@ test('일정 표시: 사이트 날짜 표기 하나(NOTATION · formatKoDate) �
   assert.equal(plainWhen(applyUntilText({ apply_until: e.apply_until }, IN_2026)!), '2027년 5월 13일(목) 마감');
   assert.equal(plainWhen(applyUntilText({ apply_until: '2027-05-15T01:30:00Z' }, IN_2027)!), '5월 15일(토) 10:30 마감');
   assert.equal(applyUntilText({ apply_until: null }), null);
-  assert.equal(eventStateText(e, 'open'), `신청 받는 중 · ${applyUntilText(e)!.replace(/ /g, '\u00a0')}`, '마감 글자는 한 덩어리 — 두 줄이면 "·" 뒤에서 끊김');
+  assert.equal(eventStateText(e, 'open'), '신청\u00a0받는\u00a0중\u00a0· 5월\u00a013일\u2060(목)\u00a0마감', '"마감"은 날짜 덩어리에 붙음(줄 끝에 홀로 남지 않음)');
+  assert.equal(eventStateText({ ...e, apply_until: '2027-05-15T01:30:00Z' }, 'open'), '신청\u00a0받는\u00a0중\u00a0· 5월\u00a015일\u2060(토) 10:30\u00a0마감');
   assert.equal(eventStateText({ apply_until: null }, 'open'), '신청 받는 중');
   assert.equal(eventStateText(e, 'closed'), '신청 마감');
   assert.equal(eventStateText(e, 'past'), '끝난 행사입니다');

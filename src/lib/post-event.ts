@@ -198,14 +198,15 @@ export function applyUntilText(e: Pick<PostEvent, 'apply_until'> & { event_at?: 
 }
 
 /**
- * 상자 머리 · 카드 신청 줄의 상태 글자. 마감 글자는 한 덩어리(빈칸을 U+00A0)로 묶어 두 줄이 되면 "신청 받는 중 ·" 뒤에서 끊긴다
- * (카드 신청 줄은 단추를 오른쪽에 두고 문구가 두 줄 — events-card.css · card-event.css, 총괄 결정 event-row).
+ * 상자 머리 · 카드 신청 줄의 상태 글자. "신청 받는 중 ·" 은 한 덩어리, "마감"은 앞 낱말(날짜 덩어리 또는 시각)에 붙인다(U+00A0). 카드 신청 줄은 단추를 오른쪽에 두고
+ * 문구가 두 줄이며 줄 길이를 고르게(text-wrap: balance) 해 "신청 받는 중 ·" 뒤에서 끊긴다 — events-card.css · card-event.css, 총괄 결정 event-row.
+ * 날짜 덩어리 안은 끊기지 않는다(dayText). 시각까지 붙은 마감은 320 에서 날짜와 시각 사이도 끊길 수 있다.
  */
 export function eventStateText(e: Pick<PostEvent, 'apply_until'> & { event_at?: string }, state: EventState): string {
   if (state === 'past') return '끝난 행사입니다';
   if (state === 'closed') return '신청 마감';
   const until = applyUntilText(e);
-  return until ? `신청 받는 중 · ${until.replace(/ /g, NBSP)}` : '신청 받는 중';
+  return until ? `신청${NBSP}받는${NBSP}중${NBSP}· ${until.replace(/ 마감$/, `${NBSP}마감`)}` : '신청 받는 중';
 }
 
 /** 마감 · 끝난 뒤 안내 한 줄(설명회 · 간담회 · 행사 모두 받침 없는 말이라 "는") */
