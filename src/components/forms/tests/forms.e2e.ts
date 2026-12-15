@@ -256,8 +256,11 @@ test('설명회 참석: 다가오는 설명회 선택, 희망 일시 칸 숨김'
   await page.clock.fastForward(4_000);
   const select = page.locator('[data-booking-form] [name="event_id"]');
   await page.waitForFunction(() => document.querySelectorAll('[name="event_id"] option').length > 1);
-  // 방문자 표기 하나(점검 M5): "1월 16일(토) 오후 2:00 · 제목"
-  assert.match((await select.locator('option').nth(1).textContent()) ?? '', new RegExp(`^${at.getUTCMonth() + 1}월 ${at.getUTCDate()}일\\([월화수목금토일]\\) 오후 2:00 · 가짜 설명회$`));
+  // 사이트 날짜 표기 하나(NOTATION): "1월 16일(토) 14:00–15:30 · 제목", 올해가 아니면 연도(보는 때 기준)
+  const when = `${at.getUTCFullYear() !== new Date().getFullYear() ? `${at.getUTCFullYear()}년\\s` : ''}${at.getUTCMonth() + 1}월\\s${at.getUTCDate()}일\u2060\\([월화수목금토일]\\) 14:00\u2060–\u206015:30`;
+  const optionText = (await select.locator('option').nth(1).textContent()) ?? '';
+  assert.match(optionText, new RegExp(`^${when} · 가짜 설명회$`));
+  assert.doesNotMatch(optionText, /오전|오후/);
   assert.equal(await page.locator('[data-booking-form] [name="preferred_date"]').isHidden(), true);
   // 고른 설명회 줄(점검 M6): 고르기 전에는 숨김, 고르면 이름 · 일시(해 포함, 끝 시각) · 장소
   const pick = page.locator('[data-booking-form] [data-event-pick]');
@@ -265,7 +268,9 @@ test('설명회 참석: 다가오는 설명회 선택, 희망 일시 칸 숨김'
   await select.selectOption(eventId);
   assert.equal(await pick.isVisible(), true);
   assert.equal(await pick.locator('[data-event-pick-title]').textContent(), '가짜 설명회');
-  assert.match((await pick.locator('[data-event-pick-detail]').textContent()) ?? '', new RegExp(`^${at.getUTCFullYear()}년 ${at.getUTCMonth() + 1}월 ${at.getUTCDate()}일\\([월화수목금토일]\\) 오후 2:00–3:30 · \\[가짜\\] 세미나실$`));
+  const pickText = (await pick.locator('[data-event-pick-detail]').textContent()) ?? '';
+  assert.match(pickText, new RegExp(`^${when} · \\[가짜\\] 세미나실$`));
+  assert.equal(pickText.split(' · ')[0], optionText.split(' · ')[0], '고르는 칸과 아래 줄의 일시가 같은 글자');
   const pickId = (await pick.getAttribute('id')) ?? '';
   assert.ok(((await select.getAttribute('aria-describedby')) ?? '').split(' ').includes(pickId), '고르기 칸이 고른 설명회 줄을 설명으로 읽는다');
   await fillValid(page);

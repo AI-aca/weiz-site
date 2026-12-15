@@ -238,6 +238,11 @@ async function main() {
         await page.getByText('메모를 저장했습니다.').waitFor();
         const memo = log.filter((l) => l.method === 'PATCH' && l.table === 'inquiries').pop();
         assert.deepEqual(memo.body, { admin_memo: '전화함, 다음 주 재연락' });
+        // 상태를 바꾸면 목록이 다시 그려진다 — 창을 닫으면 같은 줄의 새 카드로 초점(재작업 2)
+        await page.keyboard.press('Escape');
+        await page.locator('dialog[open]').waitFor({ state: 'detached' });
+        await page.waitForFunction(() => document.activeElement?.getAttribute('data-row-id') === 'inq-1');
+        assert.equal(await page.evaluate(() => document.activeElement.closest('.adm-list') !== null), true, '닫은 뒤 초점이 목록 카드가 아닙니다');
         assert.equal(await page.locator('button', { hasText: 'CSV 내보내기' }).count(), 0, '센터 관리자에게 CSV 버튼이 보입니다');
       });
     }
@@ -329,6 +334,9 @@ async function main() {
       const page = await newPage();
       await mock(page, ref, { admin: MANAGER, tables: { inquiries: [] } });
       await page.goto(`${BASE}/admin/inquiries/`);
+      // 빈 목록 두 가지(총괄 결정 D8): 아무것도 없음 / 거르기에 맞는 것 없음
+      await page.getByText('아직 예약이 없습니다.').waitFor();
+      await page.getByRole('button', { name: '완료', exact: true }).click();
       await page.getByText('조건에 맞는 예약이 없습니다.').waitFor();
     });
 
@@ -358,7 +366,7 @@ async function main() {
         (await page.locator('.adm-nav a').allTextContents()).map((t) => t.replace(/\d+건$/, '')),
         ['대시보드', '확인 대기', '예약함', '공지사항', '센터 이야기', '입시정보', '설명회', '합격 실적', '센터 정보', '관리자 계정'],
       );
-      await page.getByText('조건에 맞는 공지사항 글이 없습니다.').waitFor();
+      await page.getByText('아직 공지사항 글이 없습니다.').waitFor();
       const list = log.find((l) => l.method === 'GET' && l.table === 'posts');
       assert.ok(list.search.includes('type=eq.notice'));
       // 새 글은 글 만들기 화면(틀 고르기부터, write.e2e.mjs). 틀 없이 쓰는 글쓰기 화면은 #new 로 그대로 연다.
@@ -926,7 +934,7 @@ async function main() {
 
         // 5단계 ②: [새 설명회] 대화상자 없음 → 글 만들기(설명회·간담회 틀)로
         assert.equal(await page.getByRole('button', { name: '새 설명회' }).count(), 0, '[새 설명회] 대화상자가 남아 있습니다');
-        assert.equal(await page.locator('[data-new-link]').getAttribute('href'), '/admin/write/?from=notice');
+        assert.equal(await page.locator('[data-new-link]').getAttribute('href'), '/admin/write/?from=events&template=event_notice');
 
         await page.locator('.adm-card').first().getByRole('button', { name: '열어 보기' }).click();
         const opened = page.locator('dialog[open]');
@@ -1642,7 +1650,7 @@ async function main() {
       const res = log.filter((l) => l.method === 'PATCH').pop();
       assert.equal(res.table, 'results');
       assert.deepEqual(res.body, { is_visible: true });
-      await page.getByText('확인 대기가 없습니다.').or(page.locator('[data-queue-item]').first()).waitFor();
+      await page.getByText('확인을 기다리는 글이 없습니다.').or(page.locator('[data-queue-item]').first()).waitFor();
       assert.deepEqual(await page.locator('[data-chip]').allTextContents(), ['전체 2', '공지사항 2', '센터 이야기 0', '일정 0', '실적 0']);
     });
 
@@ -1715,13 +1723,13 @@ async function main() {
         assert.equal(auth.length, 0, '빈 칸인데 로그인 요청이 갔습니다');
         assert.equal(new URL(page.url()).search.includes('password'), false, '비밀번호가 주소에 실렸습니다(폼 기본 제출)');
         await page.getByLabel('이메일').first().fill('manager@example.test');
-        await page.getByLabel('비밀번호', { exact: true }).fill('wrong-password');
+        await page.getByLabel('비밀번호 (필수)', { exact: true }).fill('wrong-password');
         await page.getByRole('button', { name: '로그인', exact: true }).click();
         await page.getByText('이메일 또는 비밀번호가 맞지 않습니다.').waitFor();
         assert.equal(await page.getByRole('button', { name: '로그인', exact: true }).isEnabled(), true, '실패 뒤 다시 누를 수 있어야 함');
         assert.equal(await page.locator('[data-login-already]').isHidden(), true);
         await checkScreen(page, `로그인 실패 ${width}`, width);
-        await page.getByLabel('비밀번호', { exact: true }).fill('fake-password-123');
+        await page.getByLabel('비밀번호 (필수)', { exact: true }).fill('fake-password-123');
         await page.getByRole('button', { name: '로그인', exact: true }).click();
         await page.waitForURL(`${BASE}/admin/inquiries/`);
         const tokenCalls = auth.filter((a) => a.grant === 'password');
@@ -1734,7 +1742,7 @@ async function main() {
       await setup(evil, { adminRows: [{ id: MANAGER.id }] });
       await evil.goto(`${BASE}/admin/login/?next=${encodeURIComponent('//evil.example/')}`);
       await evil.getByLabel('이메일').first().fill('manager@example.test');
-      await evil.getByLabel('비밀번호', { exact: true }).fill('fake-password-123');
+      await evil.getByLabel('비밀번호 (필수)', { exact: true }).fill('fake-password-123');
       await evil.getByRole('button', { name: '로그인', exact: true }).click();
       await evil.waitForURL(`${BASE}/admin/`);
 
@@ -1743,7 +1751,7 @@ async function main() {
       const s = await setup(stranger, { adminRows: [] });
       await stranger.goto(`${BASE}/admin/login/`);
       await stranger.getByLabel('이메일').first().fill('someone@example.test');
-      await stranger.getByLabel('비밀번호', { exact: true }).fill('fake-password-123');
+      await stranger.getByLabel('비밀번호 (필수)', { exact: true }).fill('fake-password-123');
       await stranger.getByRole('button', { name: '로그인', exact: true }).click();
       await stranger.getByText('권한이 없습니다. 관리자로 등록된 계정이 아닙니다.').waitFor();
       assert.ok(s.auth.some((a) => a.path.endsWith('/logout')), '관리자가 아닌 계정을 로그아웃하지 않았습니다');
@@ -1784,11 +1792,11 @@ async function main() {
         await form.waitFor();
         assert.equal(await page.locator('[data-newpw-invalid]').isHidden(), true);
         await checkScreen(page, `재설정 폼 ${width}`, width);
-        await page.getByLabel('새 비밀번호', { exact: true }).fill('short');
+        await page.getByLabel('새 비밀번호 (필수)', { exact: true }).fill('short');
         await page.getByLabel('새 비밀번호 확인').fill('short');
         await page.getByRole('button', { name: '비밀번호 저장' }).click();
         await page.getByText('비밀번호는 10자 이상이어야 합니다.').waitFor();
-        await page.getByLabel('새 비밀번호', { exact: true }).fill('fake-password-123');
+        await page.getByLabel('새 비밀번호 (필수)', { exact: true }).fill('fake-password-123');
         await page.getByLabel('새 비밀번호 확인').fill('fake-password-124');
         await page.getByRole('button', { name: '비밀번호 저장' }).click();
         await page.getByText('두 비밀번호가 같지 않습니다.').waitFor();

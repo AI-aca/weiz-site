@@ -339,7 +339,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
               )
             : null,
         ),
-        h('div', { class: 'adm-field' }, h('label', { for: memoId }, MF_TEXT.memo), h('p', { class: 'adm-help', id: `${memoId}-help` }, MF_TEXT.memoHelp), memo, count),
+        h('div', { class: 'adm-field' }, h('label', { for: memoId }, MF_TEXT.memo), memo, h('p', { class: 'adm-help', id: `${memoId}-help` }, MF_TEXT.memoHelp), count),
         c && st.memo.trim() ? h('p', { class: 'adm-help', 'data-mf-both': '' }, MF_TEXT.memoAndFile) : null,
         h('p', { class: 'adm-help' }, MF_TEXT.sourceKeep),
       ].filter((x): x is HTMLElement => x !== null),

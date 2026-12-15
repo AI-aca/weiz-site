@@ -14,11 +14,11 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
 
     <form class="adm-form" data-login-form novalidate>
       <div class="adm-field">
-        <label for="login-email">이메일</label>
+        <label for="login-email">이메일<span class="adm-req"> (필수)</span></label>
         <input id="login-email" class="adm-input" name="email" type="email" autocomplete="username" required />
       </div>
       <div class="adm-field">
-        <label for="login-password">비밀번호</label>
+        <label for="login-password">비밀번호<span class="adm-req"> (필수)</span></label>
         <input
           id="login-password"
           class="adm-input"
@@ -37,7 +37,7 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
       <form class="adm-form" data-reset-form novalidate>
         <p class="adm-help">가입한 이메일로 비밀번호 재설정 링크를 보냅니다.</p>
         <div class="adm-field">
-          <label for="reset-email">이메일</label>
+          <label for="reset-email">이메일<span class="adm-req"> (필수)</span></label>
           <input id="reset-email" class="adm-input" name="email" type="email" autocomplete="username" required />
         </div>
         <p class="adm-notice" role="status" data-reset-message hidden></p>

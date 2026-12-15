@@ -4,7 +4,7 @@
  */
 import { type AccountRow, callAccounts } from '../accounts';
 import type { AdminContext } from '../boot';
-import { clear, formatDateTime, h, notice, toast, uid } from '../dom';
+import { clear, emptyText, formatDateTime, h, notice, toast, uid } from '../dom';
 
 export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Promise<void> {
   const listBox = h('section', { class: 'adm-section', 'aria-labelledby': 'adm-acc-list' }, h('h2', { id: 'adm-acc-list', class: 'adm-h2' }, '관리자 목록'));
@@ -20,7 +20,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
     try {
       const { admins } = await callAccounts<{ admins: AccountRow[] }>(ctx.supabase, { action: 'list' });
       status.textContent = `${admins.length}명`;
-      if (admins.length === 0) list.append(h('li', {}, notice('등록된 관리자가 없습니다.')));
+      if (admins.length === 0) list.append(h('li', {}, notice(emptyText('관리자', false))));
       for (const a of admins) list.append(accountCard(a));
     } catch (err) {
       status.textContent = '';
@@ -57,7 +57,8 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
           save.disabled = false;
         }
       });
-      controls.push(h('div', { class: 'adm-filter' }, h('label', { for: id }, '소속 센터'), select), save);
+      // 이름표는 입력 칸 이름표 모양(총괄 결정 D7 — adm-filter--field)
+      controls.push(h('div', { class: 'adm-filter adm-filter--field' }, h('label', { for: id }, '소속 센터'), select), save);
     }
     if (!self) {
       const toggle = h('button', { type: 'button', class: `adm-btn${a.disabled ? '' : ' adm-btn--danger'}` }, a.disabled ? '다시 활성화' : '비활성화');
@@ -82,8 +83,9 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
     return h(
       'li',
       { class: `adm-card${a.disabled ? ' adm-card--muted' : ''}` },
-      h('p', { class: 'adm-card__title' }, a.name),
+      // 꼬리표 줄을 제목 위에(총괄 결정 D1)
       h('p', { class: 'adm-badges' }, badges.map((b) => h('span', { class: 'adm-badge' }, b))),
+      h('p', { class: 'adm-card__title' }, a.name),
       h('p', { class: 'adm-card__meta' }, a.email ?? '—'),
       h('p', { class: 'adm-card__meta' }, `최근 로그인 ${formatDateTime(a.last_sign_in_at)}`),
       controls.length ? h('div', { class: 'adm-card__actions' }, controls) : null,
@@ -92,6 +94,8 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
 
   await load();
 }
+
+const REQ = () => h('span', { class: 'adm-req' }, ' (필수)');
 
 function inviteForm(ctx: AdminContext, onDone: () => void): HTMLElement {
   const emailId = uid('inv-email');
@@ -114,9 +118,10 @@ function inviteForm(ctx: AdminContext, onDone: () => void): HTMLElement {
     { class: 'adm-form adm-section', novalidate: true, 'aria-labelledby': 'adm-invite' },
     h('h2', { id: 'adm-invite', class: 'adm-h2' }, '센터 관리자 초대'),
     h('p', { class: 'adm-intro' }, '초대 메일의 링크를 누르면 비밀번호(10자 이상)를 정하고 로그인합니다. 초대한 관리자는 고른 센터 자료만 볼 수 있습니다.'),
-    h('div', { class: 'adm-field' }, h('label', { for: emailId }, '이메일'), email),
-    h('div', { class: 'adm-field' }, h('label', { for: nameId }, '이름(화면 표시용)'), name),
-    h('div', { class: 'adm-field' }, h('label', { for: centerId }, '소속 센터'), center),
+    // 세 칸 모두 아래 submit 검사가 막는다 — (필수)(총괄 결정 D3)
+    h('div', { class: 'adm-field' }, h('label', { for: emailId }, '이메일', REQ()), email),
+    h('div', { class: 'adm-field' }, h('label', { for: nameId }, '이름(화면 표시용)', REQ()), name),
+    h('div', { class: 'adm-field' }, h('label', { for: centerId }, '소속 센터', REQ()), center),
     errorBox,
     h('div', { class: 'adm-form__actions' }, submit),
   );

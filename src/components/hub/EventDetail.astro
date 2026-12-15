@@ -97,6 +97,8 @@ const state = event ? eventState(event, Date.now()) : 'open';
     /** 상태(신청 받는 중 · 마감 · 끝남)를 지금 시각으로 다시 판정 — 정적 · 조회 모드 모두 */
     const judge = (event: EventRow) => {
       const state = eventState(event, Date.now());
+      // 일시도 보는 때 기준으로 다시 그린다 — 연도는 "올해가 아니면"이라 빌드 때 굳은 글자는 해가 바뀌면 틀릴 수 있다
+      set('date', eventWhen(event));
       const line = q('[data-f="state"]');
       line.textContent = eventStateText(event, state);
       line.dataset.state = state;

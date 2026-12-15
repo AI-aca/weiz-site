@@ -75,7 +75,8 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
     if (queue.error) {
       queueBox.append(notice(`확인 대기를 불러오지 못했습니다. ${errorText(queue.error)}`, 'error'));
     } else if (queue.items.length === 0) {
-      queueBox.append(notice('확인 대기가 없습니다.'));
+      // "아직 …" 대신(처리 끝난 대기열 · 주 단위 목록 — 총괄 결정, 재작업 2)
+      queueBox.append(notice('확인을 기다리는 글이 없습니다.'));
     } else {
       queueBox.append(
         h('ul', { class: 'adm-list' }, queue.items.slice(0, QUEUE_PREVIEW).map((item) => queueCard(item, ctx))),
@@ -101,8 +102,9 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
         h(
           'li',
           { class: 'adm-card' },
-          h('p', { class: 'adm-card__title' }, r.title),
+          // 꼬리표 줄을 제목 위에(총괄 결정 D1)
           h('p', { class: 'adm-badges' }, h('span', { class: 'adm-badge' }, ctx.centerName(r.center_id))),
+          h('p', { class: 'adm-card__title' }, r.title),
           h('p', { class: 'adm-card__meta' }, formatDateTime(r.event_at)),
           r.location ? h('p', { class: 'adm-card__meta' }, r.location) : null,
         ),

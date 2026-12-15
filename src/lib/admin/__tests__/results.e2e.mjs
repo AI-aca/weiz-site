@@ -88,6 +88,14 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
       const d = page.locator('dialog[open]');
       assert.equal(await d.locator('[data-field="center_ids"]').count(), 0, '운영실에게 보일 센터 칸');
       assert.deepEqual(await d.locator('.adm-dialog__footer button').allTextContents(), ['숨긴 채 저장', '취소']);
+      // 빈 채 저장: 빈 필수 칸 오류를 한 번에 · 첫 칸으로 초점(재작업 2), 요청 없음
+      const sent = posts(log).length;
+      await d.getByRole('button', { name: '숨긴 채 저장' }).click();
+      await d.locator('.adm-form__error:not([hidden])').waitFor();
+      assert.equal(await d.locator('.adm-form__error').textContent(), '합격 학교 · 기관 · 대회를 적으세요. 학년도를 적거나 표기에서 "연도 없음"을 고르세요. 이름(실명)을 적으세요.');
+      assert.deepEqual(await d.locator('[aria-invalid="true"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-field'))), ['institution', 'school_year', 'student_name']);
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'institution');
+      assert.equal(posts(log).length, sent, '빈 칸인데 저장 요청을 보냈습니다');
       await d.locator('[data-field="category"]').selectOption('science_hs');
       await d.locator('[data-field="institution"]').fill('[가짜] 다온과학고');
       await d.locator('[data-field="school_year"]').fill('2027');

@@ -283,14 +283,20 @@ test('설명회 조회: 센터 + 통합, 공개 · 마감 아님 · 신청 마�
   assert.deepEqual(await fetchUpcomingEvents(client as never, 'bad,id'), []);
 });
 
-test('설명회 고르기 칸 글자 · 고른 설명회 줄: 방문자 표기 하나(점검 M5 · M6)', () => {
-  const ev = { id: 'e1', title: '[가짜] 초등 학부모 설명회', event_at: '2027-01-16T05:00:00Z', center_id: 'songdo' };
-  assert.equal(eventLabel(ev), '1월 16일(토) 오후 2:00 · [가짜] 초등 학부모 설명회');
-  assert.deepEqual(eventPickText({ ...ev, ends_at: '2027-01-16T06:30:00Z', location: '[가짜] 세미나실' }), {
-    title: '[가짜] 초등 학부모 설명회',
-    detail: '2027년 1월 16일(토) 오후 2:00–3:30 · [가짜] 세미나실',
-  });
-  assert.deepEqual(eventPickText(ev), { title: '[가짜] 초등 학부모 설명회', detail: '2027년 1월 16일(토) 오후 2:00' });
+test('설명회 고르기 칸 글자 · 고른 설명회 줄: 사이트 날짜 표기 하나(NOTATION) · 둘이 같은 일시 · 올해가 아니면 연도', () => {
+  const plain = (s: string) => s.replace(/\u00a0/g, ' ').replace(/\u2060/g, '');
+  const ev = { id: 'e1', title: '[가짜] 초등 학부모 설명회', event_at: '2027-01-16T05:00:00Z', ends_at: '2027-01-16T06:30:00Z', center_id: 'songdo', location: '[가짜] 세미나실' };
+  const IN_2027 = '2027-01-01T00:00:00Z';
+  const IN_2026 = '2026-12-15T00:00:00Z';
+  assert.equal(plain(eventLabel(ev, IN_2027)), '1월 16일(토) 14:00–15:30 · [가짜] 초등 학부모 설명회');
+  assert.equal(plain(eventLabel(ev, IN_2026)), '2027년 1월 16일(토) 14:00–15:30 · [가짜] 초등 학부모 설명회');
+  for (const now of [IN_2026, IN_2027]) {
+    const pick = eventPickText(ev, now);
+    assert.equal(pick.title, '[가짜] 초등 학부모 설명회');
+    assert.equal(pick.detail, `${eventLabel(ev, now).split(' · ')[0]} · [가짜] 세미나실`, '고르는 칸과 아래 줄의 일시가 같은 글자');
+    assert.doesNotMatch(`${eventLabel(ev, now)} ${pick.detail}`, /오전|오후/);
+  }
+  assert.equal(plain(eventPickText({ ...ev, ends_at: null, location: null }, IN_2027).detail), '1월 16일(토) 14:00');
 });
 
 test('희망 시간: 빈 값("선택")은 막고, 화면 선택지 맨 앞은 빈 값이 아닌 시간이 아니다(점검 F2)', () => {
