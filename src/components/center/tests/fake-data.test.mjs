@@ -13,6 +13,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { idle, stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { answer } from '../../../../verify/fake-postgrest.mjs';
 import { EV_HUB, FAKE_FILES, FAKE_RESULT_ENTRIES, FAKE_TABLES, LATE_POSTS, withoutResultTables } from '../../../../verify/fake-data.mjs';
@@ -115,7 +116,7 @@ before(async () => {
     }
     await new Promise((r) => setTimeout(r, 300));
   }
-  browser = await chromium.launch();
+  browser = stallSafe(await chromium.launch()); // 멈춤 대비: 쪽 열기 시간 초과면 한 번만 다시
 });
 
 after(async () => {
@@ -187,7 +188,7 @@ test('송도 메인: 실적·로드맵 탭·센터 이야기(최신 조회)·공
       ['stories', () => [...document.querySelectorAll('#stories [data-slot="title"]')].some((el) => el.textContent === '[가짜] 빌드 뒤 발행된 글')],
     ]);
     for (let i = 0; i < 100 && !restUrls.some(isTotals); i += 1) await page.waitForTimeout(100);
-    await page.waitForLoadState('networkidle');
+    await idle(page, RESULTS_LOADED);
     assertTotalsOnly(restUrls, 'songdo');
     // 다시 그린 뒤에도 같은 값
     assert.deepEqual(await board(page), BOARD.songdo);
@@ -277,6 +278,10 @@ async function assertBottomBar(page, width, centerId) {
 }
 
 /** 칸 근처로 옮겨 브라우저 조회가 끝나기를 기다린다(조회 결과가 같은 상태면 그대로 둔 채 시간만 준다). */
+/** networkidle 상한을 넘겼을 때 기다리는 실제 조건(평소에도 기다림 — 조회 끝 표시 data-loaded) */
+const RESULTS_LOADED = '#results[data-loaded]';
+const LIST_LOADED = '[data-post-list][data-loaded]';
+
 async function nearAndWait(page, id, fn) {
   await page.waitForLoadState('load');
   await page.locator(`#${id}`).scrollIntoViewIfNeeded();
@@ -290,7 +295,7 @@ test('산본 메인: 센터 이야기 0건 → 칸·칩은 보이고 "준비 중
     // 합격 실적: 산본 줄 없음 → 칸 · 제목은 두고 '준비 중입니다'(빌드 때 · 다시 조회 뒤 모두)
     await assertResultsPreparing(page, true);
     await nearAndWait(page, 'results');
-    await page.waitForLoadState('networkidle');
+    await idle(page, RESULTS_LOADED);
     await assertResultsPreparing(page, true);
     assert.equal(await page.locator('#results .board__stat').count(), 0);
     const rh = await sectionHeight(page, 'results');
@@ -419,7 +424,7 @@ for (const c of OTHER_CENTERS) {
       assert.deepEqual(await board(page), BOARD[c.id]);
       await nearAndWait(page, 'results');
       for (let i = 0; i < 100 && !restUrls.some((u) => new URL(u).pathname.endsWith('/rest/v1/result_entry_totals')); i += 1) await page.waitForTimeout(100);
-      await page.waitForLoadState('networkidle');
+      await idle(page, RESULTS_LOADED);
       assertTotalsOnly(restUrls, c.id);
       assert.deepEqual(await board(page), BOARD[c.id]);
       await assertBoardLink(page, c.id);
@@ -442,7 +447,7 @@ test('산본 센터 이야기 목록: 0건 "준비 중입니다" → 조회로 �
     assert.equal(await page.locator('[data-status]').textContent(), EMPTY);
     assert.equal(await page.locator('[data-status]').isVisible(), true);
     assert.equal(await page.locator('[data-list] > li').count(), 0);
-    await page.waitForLoadState('networkidle');
+    await idle(page, LIST_LOADED);
     assert.equal(await page.locator('[data-status]').textContent(), EMPTY, '조회 뒤에도 0건이면 그대로');
     assert.deepEqual(errors, []);
     await context.close();
@@ -466,7 +471,7 @@ test('산본 센터 이야기 목록: 0건 "준비 중입니다" → 조회로 �
   // 다른 분류를 고르면 그 분류 글이 없다는 안내
   const b = await open(`/sanbon/stories/?category=${encodeURIComponent('내신분석')}`, 360, { data });
   assert.equal(await b.page.locator('[data-category="내신분석"]').getAttribute('aria-current'), 'true');
-  await b.page.waitForLoadState('networkidle');
+  await idle(b.page, LIST_LOADED);
   await b.page.locator('[data-status]', { hasText: "'내신분석' 분류의 글이 없습니다." }).waitFor({ timeout: 10_000 });
   assert.equal(await b.page.locator('[data-list] > li').count(), 0);
   await b.context.close();
@@ -488,7 +493,7 @@ test('실적 표 없음(운영 DB 적용 전): 빌드 때 줄이 있어도 다�
 test('실적 조회 실패(500): 빌드 때 그린 대로 둔다', async () => {
   const { page, errors, context } = await open('/songdo/', 360, { fail: true });
   await nearAndWait(page, 'results');
-  await page.waitForLoadState('networkidle');
+  await idle(page, RESULTS_LOADED);
   await assertResultsPreparing(page, false);
   assert.deepEqual(await board(page), BOARD.songdo);
   assert.deepEqual(errors, []);

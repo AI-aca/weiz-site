@@ -13,6 +13,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { idle, stallSafe, LISTS_SETTLED } from '../../../../scripts/lib/stall-safe.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import { FAKE_FILES, FAKE_TABLES, LATE_POSTS } from '../../../../verify/fake-data.mjs';
@@ -43,7 +44,7 @@ before(async () => {
   }
   const html = await (await fetch(`${BASE}/songdo/notices/202/`)).text();
   assert.ok(html.includes('[가짜]'), '가짜 글 정적 페이지가 없습니다. node scripts/build-fake.mjs 로 먼저 빌드하세요.');
-  browser = await chromium.launch();
+  browser = stallSafe(await chromium.launch()); // 멈춤 대비: 쪽 열기 시간 초과면 한 번만 다시
 });
 
 after(async () => {
@@ -103,7 +104,7 @@ async function shot(page, file, fullPage = false) {
 
 const noHScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 const dialogOpen = (page) => page.evaluate(() => Boolean(document.querySelector('dialog.pmodal')?.open));
-const settle = (page) => page.waitForFunction(() => !document.querySelector('[data-list][aria-busy]')).then(() => page.waitForLoadState('networkidle'));
+const settle = (page) => page.waitForFunction(() => !document.querySelector('[data-list][aria-busy]')).then(() => idle(page, LISTS_SETTLED));
 
 test('공지사항 목록이 카드: 종류 표시(공지 종류) · 고정 · 통합 · 사진 없는 글은 종류별 기본 사진(남색 칸 없음) · 360 · 768 · 1280', async () => {
   for (const width of [360, 768, 1280]) {
@@ -313,7 +314,7 @@ test('바로 보기 창: 키보드만 — Enter 로 열기 · Tab 이 창 안에
 test('통합 메인 맨 위 공지 띠도 창(감사 개선 권장 1): 주소 = 글 주소 · 초점 · Esc · 뒤로 가기 · Enter · 초점 복귀 · [전체]는 목록으로 이동 — 360 · 1280', async () => {
   for (const width of [360, 1280]) {
     const { page, errors, context } = await open('/', width);
-    await page.waitForLoadState('networkidle');
+    await idle(page, '#notices a[data-nbar-link][href]');
     const link = page.locator('#notices a[data-nbar-link]');
     assert.equal(await link.getAttribute('href'), '/notices/203/');
     assert.equal(await page.locator('#notices [data-post-modal] a[data-nbar-link]').count(), 1, '공지 링크가 data-post-modal 안에 있음');
@@ -441,7 +442,7 @@ test('스크립트가 꺼져도 카드 링크로 글 화면에 간다 · 글 주
 test('센터 메인 공지 칸 · 센터 이야기 칸 · 통합 메인 입시정보 칸도 카드 → 창', async () => {
   const { page, errors, context } = await open('/songdo/', 360);
   await page.locator('#notice').scrollIntoViewIfNeeded();
-  await page.waitForLoadState('networkidle');
+  await idle(page, '#notice[data-loaded]');
   assert.equal(await page.locator('#notice [data-list] > li.pcard').count(), 3);
   await shot(page, 'center-main-360.png', true);
   await page.locator('#notice [data-list] a[data-slot="link"]').first().click();

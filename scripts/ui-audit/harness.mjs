@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { idle, stallSafe } from '../lib/stall-safe.mjs';
 import { respond, wantsObject } from '../../verify/fake-postgrest.mjs';
 import { FAKE_FILES, FAKE_TABLES } from '../../verify/fake-data.mjs';
 
@@ -40,7 +41,8 @@ export async function startPreview(port) {
   return { base, stop: () => server.kill() };
 }
 
-export const launch = () => chromium.launch();
+// 멈춤 대비(scripts/lib/stall-safe.mjs): 쪽 열기가 시간 초과면 한 번만 다시
+export const launch = async () => stallSafe(await chromium.launch());
 
 /**
  * 페이지를 연다. data 로 조회 결과를 바꿀 수 있다(글 수 0 · 1 · 2 … 장면).
@@ -105,7 +107,7 @@ export async function settle(page) {
   await page
     .waitForFunction(() => ![...document.querySelectorAll('[data-lazy]:not([data-loaded])')].some((el) => el.getClientRects().length), null, { timeout: 15000 })
     .catch(() => undefined);
-  await page.waitForLoadState('networkidle').catch(() => undefined);
+  await idle(page).catch(() => undefined); // 상한 넘기면 아래 움직임 끝 · 각 시험의 data-loaded 기다림으로
   await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
   await page.waitForTimeout(200);
   await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));

@@ -16,6 +16,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { idle, stallSafe, LISTS_SETTLED } from '../../../../scripts/lib/stall-safe.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import { EV_CLOSED, EV_HUB, EV_OPEN, EV_PAST, FAKE_FILES, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
@@ -45,7 +46,7 @@ before(async () => {
   }
   const html = await (await fetch(`${BASE}/songdo/notices/231/`)).text();
   assert.ok(html.includes('[가짜]'), '가짜 글 정적 페이지가 없습니다. node scripts/build-fake.mjs 로 먼저 빌드하세요.');
-  browser = await chromium.launch();
+  browser = stallSafe(await chromium.launch()); // 멈춤 대비: 쪽 열기 시간 초과면 한 번만 다시
 });
 
 after(async () => {
@@ -105,7 +106,7 @@ async function shot(page, file, fullPage = false) {
 }
 
 const noHScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-const settle = (page) => page.waitForFunction(() => !document.querySelector('[data-list][aria-busy]')).then(() => page.waitForLoadState('networkidle'));
+const settle = (page) => page.waitForFunction(() => !document.querySelector('[data-list][aria-busy]')).then(() => idle(page, LISTS_SETTLED));
 const dialogOpen = (page) => page.evaluate(() => Boolean(document.querySelector('dialog.pmodal')?.open));
 const reserveReady = (page) => page.waitForFunction(() => document.querySelector('dialog.pmodal .pmr'));
 const card = (page, title) => page.locator('[data-list] > li.pcard', { has: page.locator('[data-slot="title"]', { hasText: title }) });
@@ -580,7 +581,7 @@ const centerData = (n, m) => {
 async function openCenter(width, data) {
   const o = await open('/songdo/', width, { data });
   for (const id of ['stories', 'notice']) await o.page.locator(`#${id}`).scrollIntoViewIfNeeded();
-  await o.page.waitForLoadState('networkidle');
+  await idle(o.page, () => ['#stories', '#notice'].every((s) => document.querySelector(s)?.dataset.loaded));
   // 카드 줄은 차례로 올라온다(stagger-list) — 움직임이 끝난 뒤 잰다(도중이면 카드 위치 · 높이가 어긋남)
   await o.page.waitForFunction(() =>
     [...document.querySelectorAll('#stories [data-list] > li, #notice [data-list] > li')].every((li) => {
@@ -955,7 +956,7 @@ test('창 안 예약이 뜬 채 새로 고침 → 독립 예약 화면에 같은
     const url = new URL(page.url());
     assert.equal(url.pathname, '/reserve/');
     await page.reload();
-    await page.waitForLoadState('networkidle');
+    await idle(page, '#reserve [data-booking-form]');
     assert.equal(await dialogOpen(page), false, `${p.name}: 새로 고침은 창이 아닌 화면`);
     assert.equal(await page.locator('h1#reserve-title').count(), 1, `${p.name}: 독립 예약 화면 h1`);
     const f = page.locator('#reserve [data-booking-form]');

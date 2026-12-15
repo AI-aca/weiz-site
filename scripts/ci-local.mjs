@@ -32,6 +32,8 @@
  *   2. 브라우저 시험은 한 번에 하나: 단계를 순서대로 돌리고, node --test 는 --test-concurrency=1(workers=1).
  *   3. 운영 DB 는 읽기만: 어느 단계에도 WEIZ_LIVE_INSERT 를 넘기지 않고, 브라우저 시험은 가짜 Supabase(127.0.0.1)만 본다. 운영 조회는 --with-live(읽기 전용)뿐.
  * 브라우저 시험 단계(browser: true)는 흔들리면 한 번 더 돈다. 외부 패키지 없이 Node 표준 모듈만 쓴다.
+ * 멈춤 대비(scripts/lib/stall-safe.mjs)를 쓰는 시험이 쪽을 다시 열었거나 networkidle 상한을 넘겼으면 그 횟수를 단계 결과 줄 끝 괄호와
+ * summary.json 단계의 stall 에 남긴다(예: "멈춤으로 다시 연 쪽 2"). 0이면 찍지 않는다.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
@@ -40,6 +42,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { discoverUnitTests } from './check/unit-tests.mjs';
+import { stallNote } from './lib/stall-safe.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LOG_DIR = path.join(ROOT, 'reports', 'ci-local');
@@ -183,6 +186,8 @@ async function planSteps(ports) {
   if (E2E) {
     const fake = { needs: 'build-fake', browser: true };
     steps.push(
+      // 멈춤 대비(scripts/lib/stall-safe.mjs — 쪽 열기 한 번 다시 · networkidle 상한)가 멈춤은 넘기고 진짜 고장은 잡는지. 빌드 필요 없음
+      { name: 'stall-selftest', label: '멈춤 대비 자가 시험', cmd: t('scripts/lib/stall-safe.e2e.mjs'), browser: true },
       buildFake,
       { name: 'posts-e2e', label: '글 화면 시험', cmd: t('src/components/posts/tests/posts.e2e.mjs'), ...fake },
       { name: 'modal-e2e', label: '카드 목록 · 바로 보기 창 시험', cmd: t('src/components/posts/tests/modal.e2e.mjs'), ...fake },
@@ -431,6 +436,8 @@ async function main() {
     const seconds = (Date.now() - t0) / 1000;
     const text = await readFile(path.join(LOG_DIR, `${step.name}.log`), 'utf8').catch(() => '');
     const count = countOf(text);
+    // 멈춤 대비가 다시 연 쪽 · networkidle 상한 넘김(0이면 빈 글) — 통과해도 숨기지 않고 결과 줄 · summary.json 에 남긴다
+    const stall = stallNote(text);
     const status = code === 0 ? 'pass' : 'fail';
     results.push({
       name: step.name,
@@ -440,11 +447,12 @@ async function main() {
       seconds: Number(seconds.toFixed(1)),
       log: rel,
       ...(SIMULATE === step.name ? { note: '--simulate-fail' } : {}),
+      ...(stall ? { stall } : {}),
       ...(retried ? { retried, flaky: status === 'pass', note: status === 'pass' ? '다시 돌려 통과(흔들림)' : '두 번 모두 실패' } : {}),
     });
-    if (status === 'pass') console.log(`✓ ${step.name}  ${count ? `${count}  ` : ''}${fmtSec(seconds)}${retried ? '  (다시 돌려 통과 — 흔들림)' : ''}`);
+    if (status === 'pass') console.log(`✓ ${step.name}  ${count ? `${count}  ` : ''}${fmtSec(seconds)}${retried ? '  (다시 돌려 통과 — 흔들림)' : ''}${stall ? `  (${stall})` : ''}`);
     else {
-      console.log(`✗ ${step.name}  ${count ? `${count}  ` : ''}${fmtSec(seconds)}  → ${rel}`);
+      console.log(`✗ ${step.name}  ${count ? `${count}  ` : ''}${fmtSec(seconds)}  → ${rel}${stall ? `  (${stall})` : ''}`);
       if (!VERBOSE) for (const l of excerptOf(text)) console.log(`    ${l}`);
     }
   }

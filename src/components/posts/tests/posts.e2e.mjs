@@ -14,6 +14,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { idle, stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import {
@@ -73,13 +74,16 @@ before(async () => {
   }
   const html = await (await fetch(`${BASE}/songdo/stories/101/`)).text();
   assert.ok(html.includes('[가짜]'), '가짜 글 정적 페이지가 없습니다. node scripts/build-fake.mjs 로 먼저 빌드하세요.');
-  browser = await chromium.launch();
+  browser = stallSafe(await chromium.launch()); // 멈춤 대비: 쪽 열기 시간 초과면 한 번만 다시
 });
 
 after(async () => {
   await browser?.close();
   server?.kill();
 });
+
+/** networkidle 상한을 넘겼을 때 기다리는 실제 조건(평소에도 기다림 — 목록 다시 조회 끝 표시) */
+const LIST_LOADED = '[data-post-list][data-loaded]';
 
 /** data: 브라우저 조회에 돌려줄 표(기본 DATA). */
 async function open(pathname, width = 390, { data = DATA, init = null, delay = 0, tz = undefined } = {}) {
@@ -140,7 +144,7 @@ test('센터 이야기 목록: 카드 · 분류 거르기 · 임시저장/다른
 
 test('센터 공지 목록: 통합 공지 포함, 고정 먼저', async () => {
   const { page, errors, context } = await open('/songdo/notices/');
-  await page.waitForLoadState('networkidle');
+  await idle(page, LIST_LOADED);
   const rows = await page.locator('[data-list] > li.pcard').allTextContents();
   // 송도 공지 2(201 · 202) + 통합 공지 1(203) + 학급개설안내 틀 시험 글 3(211~213) + 소식지 틀 시험 글 4(221~224)
   // + 설명회·간담회 안내 글 4(송도 231~233 + 통합 234) + 낱말로 사진을 고르는 일반 공지 1(209) + 일반 공지 틀 시험 글(261 …, 발행일이 가장 앞이라 맨 뒤)
@@ -260,7 +264,7 @@ test('통합 메인: 수강후기 없음, 디자인 A 순서(프로그램 → �
 
 test('입시정보 목록·글, 통합 공지 글', async () => {
   const a = await open('/admission/');
-  await a.page.waitForLoadState('networkidle');
+  await idle(a.page, LIST_LOADED);
   assert.deepEqual(await a.page.locator('[data-list] [data-slot="title"]').allTextContents(), ADMISSION_TITLES);
   await a.context.close();
 
@@ -1564,7 +1568,7 @@ test('설명회·간담회 안내 글: 일정 다시 읽기는 첫 그리기 뒤
 test('통합 안내 글(통합 설명회): 5개 센터 공지사항 목록에 함께 보이고 글은 통합 주소', async () => {
   for (const center of ['songdo', 'cheongna', 'baegot', 'gimpo', 'sanbon']) {
     const { page, errors, context } = await open(`/${center}/notices/`);
-    await page.waitForLoadState('networkidle');
+    await idle(page, LIST_LOADED);
     const link = page.locator('[data-list] a', { hasText: '[가짜] 5개 센터 통합 설명회 안내' });
     assert.equal(await link.count(), 1, `${center}: 통합 안내 글이 목록에 없음`);
     assert.equal(await link.getAttribute('href'), '/notices/234/');
@@ -1687,7 +1691,7 @@ test('입시정보 틀: 360 · 1280 화면 — 1-D 순서 · 빈 요소 0 · 가
     for (const width of [360, 1280]) {
       const at = `${no} ${width}`;
       const { page, errors, context } = await open(`/admission/${no}/`, width);
-      await page.waitForLoadState('networkidle');
+      await idle(page, '[data-f="body"]');
       const body = page.locator('[data-f="body"]');
       assert.equal(await body.locator('.post-adm-facts').count(), want.facts, `${at}: 요점 상자`);
       assert.equal(await body.locator('.post-adm-date').count(), want.dates, `${at}: 일정 카드`);
@@ -1775,7 +1779,7 @@ test('입시정보 틀: 바로 보기 창(PostModal)도 글 화면 스타일 그
     for (const width of [360, 1280]) {
       const { page, errors, context } = await open('/admission/', width);
       await page.waitForFunction(() => !document.querySelector('[data-list][aria-busy]'));
-      await page.waitForLoadState('networkidle');
+      await idle(page, LIST_LOADED);
       await page.locator(`[data-list] a[href="/admission/${no}/"]`).first().click();
       await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
       await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
