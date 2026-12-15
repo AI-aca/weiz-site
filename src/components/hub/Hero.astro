@@ -195,7 +195,7 @@ const cards = (programs.subjects as Subject[])
   }
 
   /* 넘김 화면 바깥 여백(조작 줄 아래 여백 포함). 장면은 여백 없이 겹친다(HeroCarousel).
-     768px 미만은 아래 여백 0: 칩 제자리(카드 아래 74px)가 비므로 그 자리가 카드 아래 여백이 된다(칩은 카드 위 띠로 옮겨 보임 — hero-carousel.ts placeBar). */
+     768px 미만은 아래 여백 0: 칩 제자리(카드 아래, 칩 높이 + 위 여백)가 비므로 그 자리가 카드 아래 여백이 된다(칩은 카드 위 띠로 옮겨 보임 — hero-carousel.ts placeBar). */
   .hero__wrap {
     padding-top: 16px;
     padding-bottom: 0;
@@ -268,10 +268,15 @@ const cards = (programs.subjects as Subject[])
     list-style: none;
   }
 
-  /* 낮은 화면(320×568 등): 칩이 하단 바 위에 통째로 보이게 첫 장면 위 여백을 더 줄인다(카드는 첫 화면 밖이어도 됨 — 총괄 결정 2026-12-15) */
-  @media (max-height: 600px) {
+  /* 낮은 휴대폰 세로 화면(320×568 등): 칩이 하단 바 위에 통째로 보이게 제목 · 본문 위 여백을 줄인다. 라벨과 위 띠 사이는 8px 남긴다(채점 #153).
+     세로(portrait)만 — 낮은 PC · 가로 화면(1280×600 등)은 main 과 같게. 카드는 첫 화면 밖이어도 됨(총괄 결정 2026-12-15) */
+  @media (max-height: 600px) and (orientation: portrait) {
     .hero__wrap {
-      padding-top: 0;
+      padding-top: 8px;
+    }
+
+    .hero__title {
+      margin-top: 4px;
     }
 
     .hero__body {

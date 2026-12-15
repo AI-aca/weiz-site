@@ -39,7 +39,10 @@ export function toEvent(r: Record<string, unknown>): EventRow | null {
 
 const rows = (data: unknown[]): EventRow[] => data.map((r) => toEvent(r as Record<string, unknown>)).filter((e): e is EventRow => e !== null);
 
-/** 다가오는 설명회(event_at >= 지금), 가까운 순. */
+/**
+ * 다가오는 설명회(event_at >= 지금), 가까운 순. DB 연결이 없으면 빈 목록.
+ * 조회가 실패하면(오류 응답 · 네트워크 끊김) 던진다 — "설명회 없음"(빈 목록)과 구분해, 부르는 쪽(EventList)이 못 읽음 글을 보이게(채점 #153 C).
+ */
 export async function fetchUpcomingEvents(limit?: number): Promise<EventRow[]> {
   const sb = await client();
   if (!sb) return [];
@@ -51,8 +54,8 @@ export async function fetchUpcomingEvents(limit?: number): Promise<EventRow[]> {
     .order('event_at', { ascending: true });
   if (limit) query = query.limit(limit);
   const { data, error } = await query;
-  if (error || !data) return [];
-  return rows(data);
+  if (error) throw new Error(`설명회 조회 실패: ${error.message}`);
+  return data ? rows(data) : [];
 }
 
 /**

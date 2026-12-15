@@ -240,7 +240,8 @@ const now = Date.now();
         root.dataset.loaded = '1';
       };
       // 조회가 오래 멈추면(채점 #145 재채점 2번 — 글자 없는 회색 상자만 27초) 자리 상자 안에 보이는 글을 띄운다: 3초(WAIT_MS) 뒤 기다림 글,
-      // 시간 한계(LAZY_DEADLINE_MS, data-loaded="timeout" 과 같은 때) · 조회 실패면 못 읽었다는 글. 보통 때(3초 안)는 아무 글도 보이지 않는다.
+      // 시간 한계(LAZY_DEADLINE_MS, data-loaded="timeout" 과 같은 때) · 조회 실패(오류 응답 · 네트워크 끊김 — fetchUpcomingEvents 가 던짐)면 못 읽었다는 글.
+      // 실패해도 구역은 남는다(빈 목록이 아니므로 감추지 않음). 조회는 됐는데 0건이면 전처럼 칸을 감춘다(통합 메인) · 안내 문구(/events/). 보통 때(3초 안)는 아무 글도 보이지 않는다.
       // 상자 높이는 그대로(글은 상자 안 가운데, 모양은 인라인 — 렌더를 막는 CSS 에 더하지 않음). 늦게라도 읽히면 draw 가 상자째 카드로 바꾼다.
       const note = (text: string) => {
         const box = holder.querySelector<HTMLElement>('[data-skeleton]');
@@ -260,7 +261,8 @@ const now = Date.now();
         }
       };
       // 감춘 칸은 화면 위치를 잴 수 없으므로 첫 화면 뒤 바로 조회한다(빌드 뒤 설명회가 생긴 경우).
-      if (root.hidden) void afterFirstScreen().then(load);
+      // 감춘 칸에서 조회가 실패하면 그대로 감춰 둔다(보일 칸이 없음).
+      if (root.hidden) void afterFirstScreen().then(load).catch(() => undefined);
       else whenNear(root, load);
     }
   }
