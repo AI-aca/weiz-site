@@ -140,7 +140,7 @@ function kst(ms: number): Kst {
  *   첫 화면 JS 가 23.6 → 25.2KB 로 상한 25KB 를 넘는다(scripts/check/budget.mjs). 그래서 일정 값(ISO 시각)만 받는 같은 규칙을 여기 두고,
  *   단위 시험(src/lib/__tests__/posts.test.ts)이 여러 시각에서 formatKoDate 와 글자가 같은지 대조한다(갈라지면 시험이 떨어진다).
  * 줄바꿈: 날짜 안(해 · 월 · 일 사이)은 줄바꿈 없는 공백(U+00A0), 같은 날 범위의 줄표 앞뒤는 단어 결합 문자(U+2060)로 묶는다.
- *   끊긴다면 날짜와 시각 사이 · 다른 날 범위의 " – " 앞뒤에서만(global.css word-break: keep-all 과 함께).
+ *   끊긴다면 날짜와 시각 사이 · 다른 날 범위의 "–" 뒤에서만(줄이 "–"로 시작하지 않게 앞은 U+00A0, global.css word-break: keep-all 과 함께).
  * 쓰는 곳: 설명회 카드(hub-data formatEventDate) · 상세 · 글 일정 상자 · 마감 글자 · 예약 고르기 칸 · 고른 설명회 줄(booking) · 창 안 예약 · 넘김 화면 설명회 장면.
  */
 const NBSP = '\u00a0';
@@ -153,8 +153,11 @@ function nowYear(now: Now): number {
   return kst(Number.isFinite(ms) ? ms : Date.now()).y;
 }
 
-/** 날짜(묶음 글자 — "일"과 "(요일)" 사이는 U+2060): "1월␣16일(토)"(␣ = U+00A0) · refYear 와 해가 다르면 "2027년␣1월␣16일(토)" */
-const dayText = (k: Kst, refYear: number) => `${k.y !== refYear ? `${k.y}년${NBSP}` : ''}${k.mo}월${NBSP}${k.d}일${WJ}(${k.wd})`;
+/**
+ * 날짜(묶음 글자 — "일"과 "(요일)" 사이는 U+2060): "1월␣16일(토)"(␣ = U+00A0) · refYear 와 해가 다르면 "2027년 1월␣16일(토)".
+ * "년" 뒤는 보통 공백 — 좁은 칸에서 "2027년 / 1월 16일(토)" 로 끊기게(묶으면 덩어리가 센터 메인 공지 가로 넘김 줄 320 · 340 · 360 상태 칸보다 넓어 "30일( / 수)" 처럼 안에서 접혔다, #147 재작업 1).
+ */
+const dayText = (k: Kst, refYear: number) => `${k.y !== refYear ? `${k.y}년 ` : ''}${k.mo}월${NBSP}${k.d}일${WJ}(${k.wd})`;
 
 /** 화면 글자에서 줄바꿈 묶음 글자를 뺀 것(시험 · 비교용) */
 export function plainWhen(s: string): string {
@@ -163,7 +166,7 @@ export function plainWhen(s: string): string {
 
 /**
  * 일시 한 줄(한국 시간). now: "올해"를 정하는 지금(기본 지금). 끝이 없거나 시작보다 앞서거나 같으면 시작만,
- * 같은 날이면 "14:00–15:30"(끝 시각이 같으면 시작만), 다른 날이면 "… 23:00 – 1월 1일(토) 10:00".
+ * 같은 날이면 "14:00–15:30"(끝 시각이 같으면 시작만), 다른 날이면 "… 23:00 – 1월 1일(토) 10:00"(끊는 자리는 "–" 뒤).
  */
 export function eventWhenText(e: Timing, now?: Now): string {
   const aMs = Date.parse(e.event_at);
@@ -174,7 +177,7 @@ export function eventWhenText(e: Timing, now?: Now): string {
   if (!Number.isFinite(bMs) || bMs <= aMs) return start;
   const b = kst(bMs);
   if (a.y === b.y && a.mo === b.mo && a.d === b.d) return b.hm === a.hm ? start : `${start}${WJ}–${WJ}${b.hm}`;
-  return `${start} – ${dayText(b, a.y)} ${b.hm}`;
+  return `${start}${NBSP}– ${dayText(b, a.y)} ${b.hm}`;
 }
 
 /** 상세 · 글 일정 상자 · 창 안 예약의 일시 — eventWhenText 와 같다(연도 규칙 하나) */
@@ -197,12 +200,17 @@ export function applyUntilText(e: Pick<PostEvent, 'apply_until'> & { event_at?: 
   return k.hm === '23:59' ? `${dayText(k, ref)} 마감` : `${dayText(k, ref)} ${k.hm} 마감`;
 }
 
-/** 상자 머리의 상태 글자 */
+/**
+ * 상자 머리 · 카드 신청 줄의 상태 글자. "신청 받는 중 ·" 은 한 덩어리, 시각이 있으면 "마감"은 시각에 붙인다(U+00A0). 시각이 없으면 날짜 덩어리와 "마감" 사이는
+ * 끊길 수 있다 — 붙이면 센터 메인 공지 가로 넘김 줄 320(상태 칸 85px)에서 "7월 9일(목) 마감" 덩어리가 칸보다 넓어 "마/감" 으로 접혔다(#147). 카드 신청 줄은 단추를 오른쪽에 두고
+ * 문구가 두 줄이며 줄 길이를 고르게(text-wrap: balance) 해 "신청 받는 중 ·" 뒤에서 끊긴다 — events-card.css · card-event.css, 총괄 결정 event-row.
+ * 날짜 덩어리 안은 끊기지 않는다(dayText). 시각까지 붙은 마감은 320 에서 날짜와 시각 사이도 끊길 수 있다.
+ */
 export function eventStateText(e: Pick<PostEvent, 'apply_until'> & { event_at?: string }, state: EventState): string {
   if (state === 'past') return '끝난 행사입니다';
   if (state === 'closed') return '신청 마감';
   const until = applyUntilText(e);
-  return until ? `신청 받는 중 · ${until}` : '신청 받는 중';
+  return until ? `신청${NBSP}받는${NBSP}중${NBSP}· ${until.replace(/(\d:\d\d) 마감$/, `$1${NBSP}마감`)}` : '신청 받는 중';
 }
 
 /** 마감 · 끝난 뒤 안내 한 줄(설명회 · 간담회 · 행사 모두 받침 없는 말이라 "는") */

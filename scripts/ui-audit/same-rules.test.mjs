@@ -45,6 +45,16 @@ function sample() {
     },
     filterEmpty: { '/admission/?category=과학고': "'과학고' 분류의 글이 없습니다." },
     boards: { '/@360': '숫자 위', '/songdo/@360': '숫자 위', '/results/@360': '숫자 위' },
+    evRow: {
+      '/events/@320': [
+        { text: '신청 받는 중 · 12월 30일(수) 10:30 마감', right: 18, sameLine: true, h: 44, lines: ['신청 받는 중 ·', '12월 30일(수)', '10:30 마감'] },
+        { text: '신청 받는 중 · 7월 9일(목) 마감', right: 18, sameLine: true, h: 44, lines: ['신청 받는 중 ·', '7월 9일(목) 마감'] },
+      ],
+      '/songdo/@320 해 넘김': [
+        { text: '신청 받는 중 · 2099년 12월 30일(수) 마감', right: 18, sameLine: true, h: 44, lines: ['신청 받는 중 ·', '2099년', '12월 30일(수)', '마감'] },
+        { text: '신청 받는 중 · 2099년 12월 29일(화) 10:30 마감', right: 18, sameLine: true, h: 44, lines: ['신청 받는 중 ·', '2099년', '12월 29일(화)', '10:30 마감'] },
+      ],
+    },
     lazy: {
       '#구역 열기 /#events@360': { pending: [] },
       '천천히 지나간 구역 /songdo/@360': { passed: { stories: 'ok', notice: 'ok' } },
@@ -87,6 +97,16 @@ const cases = {
   '통합 설명회 일정 차례 움직임 빠짐': (v) => (v.pages['/@360'].sections[1].cards[0].stagger = false),
   '숫자판 한 곳만 이름 위(/results/)': (v) => (v.boards['/results/@360'] = '이름 위'),
   '빈 상자 한 곳만 왼쪽': (v) => (v.emptyLook['/notices/ p.plist__status@360'].align = 'start'),
+  '설명회 단추가 긴 문구 카드만 아랫줄': (v) => Object.assign(v.evRow['/events/@320'][0], { sameLine: false, right: 214 }),
+  '설명회 단추 높이 44 미만': (v) => (v.evRow['/events/@320'][1].h = 40),
+  '설명회 상태 글 말줄임': (v) => (v.evRow['/events/@320'][0].clipped = true),
+  '공지 카드 상태 글이 제목과 겹침': (v) => (v.evRow['/events/@320'][0].titleGap = -3),
+  '날짜 덩어리 괄호 안에서 끊김': (v) => (v.evRow['/events/@320'][0].lines = ['신청 받는 중 · 2099년 12월 30일(', '수) 마감']),
+  '날짜 덩어리 월 · 일 사이에서 끊김': (v) => (v.evRow['/events/@320'][0].lines = ['신청 받는 중 · 2099년 12월', '30일(수) 10:30 마감']),
+  '"마/감" 으로 끊김': (v) => (v.evRow['/events/@320'][1].lines = ['신청 받는 중 · 7월 9일(목) 마', '감']),
+  '"마감" 만 한 줄에 남음': (v) => (v.evRow['/events/@320'][1].lines = ['신청 받는 중 ·', '7월 9일(목)', '마감']),
+  '알려진 한계 밖에서 "마감" 혼자(해 넘김 340)': (v) => (v.evRow['/songdo/@340 해 넘김'] = v.evRow['/songdo/@320 해 넘김']),
+  '설명회 단추 카드 하나뿐(긴 · 짧은 비교 못 함)': (v) => v.evRow['/events/@320'].pop(),
   '#구역으로 열었는데 안 읽힘': (v) => (v.lazy['#구역 열기 /#events@360'].pending = ['events']),
   '천천히 지나친 구역 안 읽힘(예전 whenNear)': (v) => (v.lazy['천천히 지나간 구역 /songdo/@360'].passed.notice = null),
   '한 번에 뛴 뒤 위로 올라와도 안 읽힘': (v) => (v.lazy['한 번에 뛰기 /@360'].left = ['events']),

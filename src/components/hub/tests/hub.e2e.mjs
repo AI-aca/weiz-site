@@ -552,7 +552,7 @@ test('맨 위 넘김 화면(통합 메인): 소개 → 합격 실적(영재학�
         kind: 'event',
         label: '설명회',
         title: '[가짜] 5개 센터 통합 설명회',
-        desc: '2099년\u00a07월\u00a010일\u2060(금) 14:00\u2060–\u206016:00',
+        desc: '2099년 7월\u00a010일\u2060(금) 14:00\u2060–\u206016:00',
         stats: [],
         links: [`참석 예약 /reserve/?type=event&event=${EV_HUB}`],
         lazy: ['lazy'],

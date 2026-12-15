@@ -22,7 +22,7 @@ const CHIP_PAGES = ['/notices/', '/songdo/notices/', '/songdo/stories/', '/admis
 
 const { base, stop } = await startPreview(PORT);
 const browser = await launch();
-const v = { pages: {}, chipSelect: {}, single: {}, empty: {}, filterEmpty: {}, emptyLook: {}, boards: {}, lazy: {} };
+const v = { pages: {}, chipSelect: {}, single: {}, empty: {}, filterEmpty: {}, emptyLook: {}, boards: {}, evRow: {}, lazy: {} };
 /** 합격 실적 숫자판 세 곳(통합 메인 · 센터 메인 · /results/ 큰 합계): 칸마다 숫자 · 이름 차례(위 → 아래) */
 const BOARD_PAGES = { '/': '#results dl', '/songdo/': '#results dl', '/results/': '[data-res-totals]' };
 const boardOrder = (sel) => {
@@ -118,6 +118,96 @@ try {
     await settle(page);
     v.filterEmpty['/admission/?category=과학고'] = await page.evaluate(() => document.querySelector('main [data-status]:not([hidden])')?.textContent.replace(/\s+/g, ' ').trim() ?? null);
     await context.close();
+  }
+  // 설명회 카드 신청 상태 줄: 긴 마감 문구 카드와 짧은 카드가 한 목록에 — [참석 예약] 단추는 카드마다 오른쪽 끝 같은 자리 · 문구와 같은 줄 묶음(총괄 결정, event-row)
+  {
+    const [ev231, , , ev234] = FAKE_TABLES.events;
+    const evData = {
+      // 공지는 두 안내 글만(센터 메인 공지 칸은 최근 3건이라 다른 공지에 밀리지 않게)
+      ...withPosts((x) => x.type !== 'notice' || x.event_id === ev231.id || x.event_id === ev234.id),
+      events: FAKE_TABLES.events.map((e) =>
+        e.id === ev231.id
+          ? { ...e, event_at: '2099-12-31T14:00:00.000Z', ends_at: '2100-01-01T01:00:00.000Z', apply_until: '2099-12-30T01:30:00.000Z' } // "12월 30일(수) 10:30 마감"(일정은 해를 넘김)
+          : e.id === ev234.id
+            ? { ...e, apply_until: '2099-07-09T14:59:00.000Z' } // "7월 9일(목) 마감"
+            : e,
+      ),
+    };
+    // 해가 다른 마감 두 건(시각 없음 · 있음) — 연도가 붙어 길다(채점 #147 재작업 1: 320 · 340 · 360 가로 넘김 줄에서 날짜 덩어리 안이 끊겼다)
+    const evYear = {
+      ...evData,
+      events: FAKE_TABLES.events.map((e) =>
+        e.id === ev231.id
+          ? { ...e, event_at: '2100-01-05T05:00:00.000Z', ends_at: '2100-01-05T07:00:00.000Z', apply_until: '2099-12-30T14:59:00.000Z' } // "2099년 12월 30일(수) 마감"
+          : e.id === ev234.id
+            ? { ...e, event_at: '2100-01-08T05:00:00.000Z', apply_until: '2099-12-29T01:30:00.000Z' } // "2099년 12월 29일(화) 10:30 마감"
+            : e,
+      ),
+    };
+    const EV_LISTS = [
+      ['/events/', 'main .events__list'],
+      ['/', '#events .events__list'],
+      ['/songdo/notices/', 'main ul.plist__list'],
+      ['/songdo/', '#notice [data-list]'],
+    ];
+    for (const [set, data] of [['', evData], [' 해 넘김', evYear]]) for (const width of [320, 340, 360, 1440]) {
+      for (const [p, sel] of EV_LISTS) {
+        const { page, context } = await openPage(browser, base + p, { width, data });
+        await settle(page);
+        v.evRow[`${p}@${width}${set}`] = await page.evaluate((s) => {
+          /** 화면에 보이는 줄마다의 글자(Range 로 글자마다 줄 위치를 잼). U+2060 은 빼고 빈칸은 보통 빈칸으로 */
+          const linesOf = (el) => {
+            const lines = [];
+            let cur = null;
+            let top = null;
+            const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+              for (let i = 0; i < n.data.length; i += 1) {
+                const range = document.createRange();
+                range.setStart(n, i);
+                range.setEnd(n, i + 1);
+                const box = [...range.getClientRects()].find((x) => x.width > 0);
+                if (!box) {
+                  if (cur !== null) cur += n.data[i];
+                  continue;
+                }
+                if (top === null || Math.abs(box.top - top) > 4) {
+                  if (cur !== null) lines.push(cur);
+                  cur = n.data[i];
+                  top = box.top;
+                } else cur += n.data[i];
+              }
+            }
+            if (cur !== null) lines.push(cur);
+            return lines.map((l) => l.replace(/\u2060/g, '').replace(/\s+/g, ' ').trim());
+          };
+          const list = document.querySelector(s);
+          if (!list) return null;
+          return [...list.querySelectorAll('.events__reserve, .pcard__ev-btn')]
+            .filter((b) => b.getClientRects().length)
+            .map((b) => {
+              const row = b.parentElement.getBoundingClientRect();
+              const stateEl = b.parentElement.querySelector('.events__state, .pcard__ev-state');
+              const state = stateEl.getBoundingClientRect();
+              // 공지 카드: 상태 글은 요약 자리에 겹쳐 놓이므로 제목 아래 끝과의 사이(음수면 겹침)
+              const title = b.closest('li')?.querySelector('.pcard__title');
+              const r = b.getBoundingClientRect();
+              return {
+                text: b.parentElement.querySelector('.events__state, .pcard__ev-state').textContent.replace(/\s+/g, ' ').trim(),
+                right: Math.round(row.right - r.right),
+                sameLine: r.top < state.bottom && r.bottom > state.top,
+                h: Math.round(r.height),
+                // 말줄임 · 잘림 없음(총괄 결정 #147: 상태 글은 어느 폭에서도 다 보인다)
+                clipped: stateEl.scrollHeight > stateEl.clientHeight + 1 || stateEl.scrollWidth > stateEl.clientWidth + 1,
+                titleGap: title ? Math.round(state.top - title.getBoundingClientRect().bottom) : null,
+                // 끊긴 자리(줄마다 글자) — 날짜 덩어리 · "마감" 이 줄 경계에서 갈리지 않는지(same-rules.mjs)
+                lines: linesOf(stateEl),
+              };
+            });
+        }, sel);
+        await context.close();
+      }
+    }
   }
   // 늦게 읽는 구역(src/lib/lazy-data.ts whenNear, 채점 #145 B-1 · B-2 · D-1): 조회 끝 표시 data-loaded 를 본다
   {
@@ -237,6 +327,6 @@ if (all.length) {
   for (const f of all) console.error(`- ${f}`);
   code = 1;
 } else {
-  console.log(`ui-same: ${checks}/${checks} 통과 (화면 ${PAGES.length}개 × 폭 ${WIDTHS.join('·')}, 숫자판 3곳, 칩 ${CHIP_PAGES.length} · 카드 1장 3 · 빈 상태 3 · 빈 상자 ${Object.keys(v.emptyLook).length})`);
+  console.log(`ui-same: ${checks}/${checks} 통과 (화면 ${PAGES.length}개 × 폭 ${WIDTHS.join('·')}, 숫자판 3곳, 칩 ${CHIP_PAGES.length} · 카드 1장 3 · 빈 상태 3 · 빈 상자 ${Object.keys(v.emptyLook).length} · 설명회 신청 줄 ${Object.keys(v.evRow).length})`);
 }
 process.exit(code);

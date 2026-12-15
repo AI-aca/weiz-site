@@ -39,13 +39,43 @@
   display: none;
 }
 
+/* 상태 글은 말줄임 없이 다 보인다(총괄 결정, #147). 단추 왼쪽 폭이 좁은 카드(폭 291px 이하 — 320 한 줄 한 장 · 센터 메인 공지 가로 넘김 줄)에서는
+   가장 긴 "신청 받는 중 · 12월 30일(수) 10:30 마감" 이 3줄(· 뒤 · 날짜와 시각 사이에서 접힘)이라 요약 자리를 3줄 칸만큼 늘린다 — 제목과 2줄일 때처럼 14px 띄움.
+   두 장 이상 한 줄에 놓이는 768 이상은 카드 301px 이상이라 2줄 안(같은 줄 같은 높이 그대로) — weiz-qa/reviews/138/followup2/notice3 */
+.pcard.pcard--ev {
+  container-type: inline-size;
+}
+
+@container (max-width: 291px) {
+  .pcard.pcard--ev .pcard__summary {
+    min-height: calc(3.2em + 17px);
+  }
+
+  /* 센터 메인 공지 가로 넘김 줄 320(카드 218px): 상태 칸 81px < 날짜 덩어리 "12월 30일(수)" 81.7px 이라 덩어리 안에서 접혔다 — 단추와 사이를 줄여 85px */
+  .pcard .pcard__ev {
+    gap: 8px;
+  }
+
+  /* 단추 좌우 안쪽 18 → 12px(높이 44px · 글자 크기 그대로, 오른쪽 끝 자리는 같은 줄 카드끼리 같음) — 320 가로 넘김 줄 상태 칸 85 → 97px 로
+     "7월 9일(목) 마감"(93.9px)이 한 줄에 들어가 "마감" 만 셋째 줄에 남지 않는다(#147 재작업 1) */
+  .pcard .pcard__ev .pcard__ev-btn {
+    padding: 0 12px;
+  }
+}
+
+/* 해가 다른 마감([data-long], card-event.ts cardEventLong — "신청 받는 중 · 2099년 12월 29일(화) 10:30 마감"): 카드 폭 259px 이하(센터 메인 공지 가로 넘김 줄 320 · 340 · 360)는
+   "2099년 12월 29일(화)" 131.6px 가 상태 칸보다 넓어 4줄("신청 받는 중 · / 2099년 / 12월 29일(화) / 10:30 마감")이 될 수 있어 요약 자리를 4줄 칸으로 — 제목과 14px.
+   같은 줄 다른 카드도 줄 높이에 맞춰 함께 늘어난다. 그보다 넓은 카드는 "년" 뒤에서 끊겨 3줄 이하(291px 이하 3줄 칸 · 그 위는 2줄, #147 재작업 1) */
+@container (max-width: 259px) {
+  .pcard.pcard--ev:has(.pcard__ev-state[data-long]) .pcard__summary {
+    min-height: calc(3.2em + 37px);
+  }
+}
+
 .pcard .pcard__ev-state {
-  display: -webkit-box;
   flex: 1 1 auto;
   min-width: 0;
-  overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  text-wrap: balance;
   font-size: 14px;
   line-height: 1.4;
   font-weight: 700;

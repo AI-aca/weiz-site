@@ -11,6 +11,12 @@ export function cardEventText(e: PostEvent, state: EventState): string {
   return eventStateText(e, state);
 }
 
+/**
+ * 해가 다른 마감("신청 받는 중 · 2099년 12월 30일(수) 마감")인지 — 좁은 카드(259px 이하)에서 4줄이 될 수 있어 요약 자리를 4줄 칸으로
+ * 잡는다(card-event.css [data-long], #147 재작업 1).
+ */
+export const cardEventLong = (text: string): boolean => /\d년 /.test(text);
+
 /** 카드 아래 칸 그리기. event 가 없으면(일정 없음 · 공개 끝남) 칸을 감춘다. */
 export function applyCardEvent(li: HTMLElement, event: PostEvent | null, now = Date.now()): void {
   const box = li.querySelector<HTMLElement>('[data-slot="ev"]');
@@ -27,6 +33,7 @@ export function applyCardEvent(li: HTMLElement, event: PostEvent | null, now = D
   if (text) {
     text.textContent = cardEventText(event, state);
     text.dataset.state = state;
+    text.toggleAttribute('data-long', cardEventLong(text.textContent));
   }
   const btn = box.querySelector<HTMLAnchorElement>('[data-slot="ev-reserve"]');
   if (btn) {
