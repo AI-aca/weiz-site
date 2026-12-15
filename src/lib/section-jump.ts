@@ -22,18 +22,10 @@ const hashTarget = (hash: string) => (hash.length > 1 ? document.getElementById(
  * 예: 통합 메인 · 센터 메인 '#main > section, .site-footer'.
  */
 export function initSectionJump(deferred: string): void {
-  const expand = () => {
-    for (const el of document.querySelectorAll<HTMLElement>(deferred)) el.style.contentVisibility = 'visible';
-  };
+  const load = () => import('./section-jump-follow');
   // 따라가기 조각을 받는 사이 방문자가 굴리기 시작했으면(휠 · 터치 · 누름 · 키) 되돌리지 않는다
   let input = 0;
   for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) addEventListener(type, () => (input += 1), { capture: true, passive: true });
-  const follow = (target: HTMLElement, now = false) => {
-    const at = input;
-    void import('./section-jump-follow')
-      .then((m) => input === at && m.follow(target, deferred, now))
-      .catch(() => undefined);
-  };
 
   // 링크 누름: 창 · 메뉴가 먼저 막은(preventDefault) 것은 그대로 두려고 거품 단계(document)에서 본다. 기본 이동은 이 처리 뒤에 일어난다.
   document.addEventListener('click', (e) => {
@@ -45,15 +37,18 @@ export function initSectionJump(deferred: string): void {
     if (url.origin !== location.origin || url.pathname !== location.pathname || url.search !== location.search) return;
     const target = hashTarget(url.hash);
     if (!target) return;
-    expand();
-    follow(target);
+    // 기본 이동이 실제 높이로 자리를 잡게 지금(이 처리 안에서) 그린다 — 따라가기 조각을 기다리지 않는다
+    for (const el of document.querySelectorAll<HTMLElement>(deferred)) el.style.contentVisibility = 'visible';
+    const at = input;
+    void load()
+      .then((m) => input === at && m.follow(target, deferred))
+      .catch(() => undefined);
   });
 
-  // 해시 주소로 새로 들어옴(다른 쪽 링크 · 주소 입력). 기록 이동 · 새로 고침은 브라우저가 보던 자리를 되살리므로 건드리지 않는다.
-  const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
-  const entry = hashTarget(location.hash);
-  if (entry && (!nav || nav.type === 'navigate')) {
-    expand();
-    follow(entry, true);
+  // 해시 주소로 새로 들어옴(다른 쪽 링크 · 주소 입력): 조각이 판단한다(기록 이동 · 새로 고침은 브라우저가 보던 자리를 되살리므로 건드리지 않음)
+  if (location.hash.length > 1) {
+    void load()
+      .then((m) => m.enter(deferred))
+      .catch(() => undefined);
   }
 }

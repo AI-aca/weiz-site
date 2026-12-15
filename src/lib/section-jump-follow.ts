@@ -5,12 +5,22 @@
  * 방문자가 굴리거나(휠 · 터치 · 누름 · 키) SETTLE_MS 가 지나면 그만둔다.
  */
 
+
 /** 도착 뒤 늦은 높이 변화를 따라가는 최대 시간(ms). 늦게 읽는 구역의 조회 한계(LAZY_DEADLINE_MS 15초)보다 짧게 — 그 뒤 바뀌면 브라우저 스크롤 고정에 맡긴다. */
 export const SETTLE_MS = 10_000;
 
 const STOP_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
 
 let stop: (() => void) | null = null;
+
+/** 해시 주소로 새로 들어옴(section-jump.ts): 기록 이동 · 새로 고침이 아니면 미룬 칸을 모두 그리고 그 구역으로 맞춘 뒤 따라간다 */
+export function enter(deferred: string): void {
+  const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+  const target = location.hash.length > 1 ? document.getElementById(location.hash.slice(1)) : null;
+  if (!target || (nav && nav.type !== 'navigate')) return;
+  for (const el of document.querySelectorAll<HTMLElement>(deferred)) el.style.contentVisibility = 'visible';
+  follow(target, deferred, true);
+}
 
 /** now: 바로 한 번 맞춘다(해시 주소로 들어옴 — 브라우저가 어림 높이로 먼저 옮겨 놓았을 수 있음) */
 export function follow(target: HTMLElement, deferred: string, now = false): void {
