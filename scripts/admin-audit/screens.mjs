@@ -228,7 +228,8 @@ export const SCREENS = [
       await page.locator('.adm-card--button').first().click();
       await page.locator('dialog[open]').waitFor();
       await page.locator('dialog[open] .adm-chip', { hasText: '연락함' }).click();
-      await page.locator('.adm-toast').first().waitFor();
+      // 바꾼 결과는 창 안 상태 줄(알림 띠는 창 뒤에 깔려 보이지 않는다 — PR #149 후속)
+      await page.locator('dialog[open] [data-status-done]:not([hidden])').waitFor();
     },
   },
   {
@@ -485,7 +486,6 @@ export const SCREENS = [
       await page.locator('[data-template="general_notice"]').first().click();
       await page.locator('[data-write-step="info"]').waitFor();
       await page.locator('[data-write-step] [data-format="table"]').first().click();
-      await page.locator('[data-write-step] [data-table-cell="h-1"]').fill('[가짜] 시기');
       await page.locator('[data-write-step] [data-table-insert]').click();
       await page.locator('[data-table-panel] .adm-field__error, [data-table-panel] .adm-form__error:not([hidden])').first().waitFor();
     },

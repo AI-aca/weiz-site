@@ -33,7 +33,8 @@ async function shotWc(page, name) {
 
 const row1 = (page) => page.locator('[data-class-row="1"]');
 const guessCount = (page) => page.locator('[data-memo-mark="guess"]').count();
-const errorNow = (page) => page.locator('[data-post-error]:not([hidden])').textContent();
+// 칸 글 하나뿐이면 상자는 숨기고 칸 아래 글만(PR #149 후속) — 보이는 상자 또는 첫 칸 글
+const errorNow = (page) => page.locator('[data-post-error]:not([hidden]), [data-field-error]').first().textContent();
 /** [더 넣기] 왼쪽 글자가 한 줄인지(줄마다 글자 상자 하나 — 채점 103 작음 1) */
 const moreLabelLines = (page, key) =>
   page.locator(`[data-more="${key}"] > summary > .adm-more-fold__t`).evaluate((el) => {
