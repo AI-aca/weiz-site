@@ -83,7 +83,7 @@ import {
   type FillMark,
   type MarkKey,
 } from '../editor/memo-fill';
-import { PHOTO_WAIT, STORY_TEXT, factsFilled, factsFrom, factsValue, firstFactsProblem, storyFields, type StoryFields } from '../editor/story-fields';
+import { STORY_TEXT, factsFilled, factsFrom, factsValue, firstFactsProblem, storyFields, type StoryFields } from '../editor/story-fields';
 import {
   EXISTING_LABEL,
   NL_FILL_TEXT,
@@ -100,7 +100,8 @@ import {
   type NewsletterPanel,
   type PrevLoad,
 } from '../editor/newsletter';
-import { templateGate, writeOpens } from '../template-gate';
+import { maskedPhotos, photoGate, templateGate, writeOpens } from '../template-gate';
+import { orderChecks, readPhotoChecks, type PhotoCheck } from '../editor/mask/record';
 import { templateCategory, templateGroups } from '../editor/template-pick';
 import { KEEP_NOTE, clearDraft, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { BODY_HELP, bodyField } from '../editor/body-field';
@@ -228,6 +229,8 @@ interface WState {
   cover: string | null;
   images: PostImage[];
   files: PostFile[];
+  /** 사진 가림 기록(센터 이야기 글 — 사진 칸이 돌려준 것, 저장 때 template_data.photo_checks) */
+  checks: PhotoCheck[];
 }
 
 /** 검사에 걸린 곳: 문구 + 초점을 줄 칸(data-field) + 고칠 걸음 */
@@ -329,6 +332,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     return shouldOffer(d, { ...row, template_data: { ...td, topics: topicsOf(td), event: eventFormOf(eventRow) } });
   };
 
+  /** 저장된 틀 자료의 가림 기록 */
+  const checksOf = (td: unknown): PhotoCheck[] =>
+    td && typeof td === 'object' && !Array.isArray(td) ? readPhotoChecks((td as Record<string, unknown>).photo_checks) : [];
   const fromRow = (r: Row): WState => ({
     template: isTemplateCode(r.template) ? r.template : null,
     center_id: (r.center_id as string | null) ?? null,
@@ -343,6 +349,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     cover: str(r.cover_url) || null,
     images: toImages(r.images),
     files: toFiles(r.attachments),
+    checks: checksOf(r.template_data),
   });
   const draftEvent = (d: Draft): { templateData: unknown; event: EventForm } => {
     if (d.template !== 'event_notice') return { templateData: d.templateData ?? null, event: { ...EMPTY_EVENT_FORM } };
@@ -363,12 +370,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     cover: d.cover,
     images: d.images,
     files: d.files,
+    checks: checksOf(d.templateData),
   });
 
   // ── 처음 상태: 서버 글 → 기기 보관본이 있으면 그것으로 이어 하기
   let state: WState = row
     ? fromRow(row)
-    : { template: null, center_id: isOwner ? ctx.scope : ctx.admin.center_id, title: '', category: '', summary: '', body: '', consent: false, pinned: false, templateData: null, event: { ...EMPTY_EVENT_FORM }, cover: null, images: [], files: [] };
+    : { template: null, center_id: isOwner ? ctx.scope : ctx.admin.center_id, title: '', category: '', summary: '', body: '', consent: false, pinned: false, templateData: null, event: { ...EMPTY_EVENT_FORM }, cover: null, images: [], files: [], checks: [] };
   let original = { cover: state.cover, images: state.images, files: state.files };
   const fresh = new Set<string>();
   let step: StepKey = row ? 'info' : 'pick';
@@ -612,7 +620,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       },
       template: state.template,
       // 설명회·간담회: 틀 자료(다루는 내용) 옆에 일정 입력 값을 함께 보관한다(서버에는 일정 표로 따로 간다)
-      templateData: isEv() ? { ...(tdata() ?? {}), event: { ...state.event } } : state.templateData,
+      templateData: isEv() ? { ...(tdata() ?? {}), event: { ...state.event } } : withChecks(state.templateData),
       cover: state.cover,
       images: state.images,
       files: state.files,
@@ -735,7 +743,26 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (c !== null) state.category = c;
   }
   /** 저장할 틀 자료: 반 목록 · 소식지 틀이면 그 자료, 요점 상자 틀이면 factsSaveData(아는 칸만, 넣은 값이 없거나 걸리면 null), 자료 없는 틀이면 null */
+  /** 사진이 가리기를 거치는 글(센터 이야기)인가 — ../template-gate.ts maskedPhotos */
+  function masked(): boolean {
+    return maskedPhotos(typeOf(), state.template);
+  }
+  /**
+   * 틀 자료에 사진 가림 기록을 붙인다(센터 이야기 글, 사진이 있을 때만 — 사진 차례대로, 뺀 사진의 기록은 버림).
+   * 사진이 없으면 붙이지 않는다(넣은 값이 없는 틀 자료는 지금처럼 null).
+   */
+  function withChecks(data: unknown): Record<string, unknown> | null {
+    const base = data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : null;
+    if (!masked() || !state.images.length) return base;
+    const rest = { ...(base ?? {}) };
+    delete rest.photo_checks;
+    return { ...rest, photo_checks: orderChecks(state.images.map((i) => i.url), state.checks) };
+  }
   function tdata(): Record<string, unknown> | null {
+    const data = rawTdata();
+    return masked() ? withChecks(data) : data;
+  }
+  function rawTdata(): Record<string, unknown> | null {
     if (!state.template) return null;
     // 입시정보: 입력 칸 값에서 빈 줄을 버리고 아는 칸만(../editor/admission-fields.ts admissionClean — 참고 자료 · 메모는 들어 있지 않다)
     if (state.template === 'admission_info') return admissionClean(admissionRaw(state.templateData)).data as unknown as Record<string, unknown>;
@@ -905,6 +932,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (draftOnly) return null;
     const def = TEMPLATES[state.template];
     if (def.data === 'none' && !state.body.trim()) return { message: '본문을 입력하세요.', field: 'body', step: 'info' };
+    // 사진 가림 관문(센터 이야기 — ../template-gate.ts photoGate): 확인 요청 · 공개 때만. 걸린 사진 칸으로 초점
+    if (final) {
+      const pg = photoGate({ type, template: state.template, images: state.images, cover_url: state.cover, template_data: tdata() });
+      if (!pg.ok) return { message: pg.message, field: pg.index ? `photo:${pg.index}` : 'photos', step: 'info' };
+    }
     const gated = templateGate({ template: state.template, template_data: tdata() });
     if (!gated.ok) return { message: gated.message, field: 'classes', step: 'info' };
     if (final && needsConsent(state.category) && !state.consent) {
@@ -1108,6 +1140,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (field === 'nl-guess') return nl?.revealGuess() ?? root.querySelector('[data-nl-panel]');
     if (field === 'month') return nl?.monthSelect ?? null;
     if (field === 'topics') return root.querySelector<HTMLElement>('[data-topic] input') ?? root.querySelector<HTMLElement>('[data-topics-add]');
+    // 사진 가림 관문: 걸린 사진 칸의 [빼기], 사진 하나가 아니면 [사진 고르기]
+    if (field.startsWith('photo:')) return photos?.focusItem(Number(field.slice(6))) ?? root.querySelector<HTMLElement>('[data-photos] .adm-file-btn');
+    if (field === 'photos') return root.querySelector<HTMLElement>('[data-photos] .adm-file-btn');
     return root.querySelector<HTMLElement>(`[data-field="${field}"]`);
   }
 
@@ -1708,9 +1743,6 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       facts = panel;
       form.append(panel.el);
     }
-    /** 사진 칸을 잠시 숨기는 틀(얼굴 가리기 도구가 붙기 전 — story-fields.ts PHOTO_WAIT) */
-    const photoWait = factsTpl !== null && PHOTO_WAIT.includes(factsTpl);
-
     // 본문(틀 요소 위에 보이는 글) + 서식 버튼 — 글쓰기 화면과 같은 조각(../editor/body-field.ts)
     const bodyBox = bodyField({
       value: state.body,
@@ -1721,7 +1753,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         state.body = bodyArea.value;
         changed();
       },
-      onPhoto: photoWait ? undefined : pickPhoto,
+      onPhoto: pickPhoto,
     });
     const bodyArea = bodyBox.area;
     bodyArea.addEventListener('input', () => {
@@ -1733,8 +1765,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const classMore = def.data === 'class_open' || isAdm();
     if (!classMore) form.append(bodyBox.el);
 
-    // 사진(여러 장 · 대표 · 본문에 넣기) — 글쓰기 화면과 같은 조각. 수업 살펴보기 · 우수 학습노트는 얼굴 가리기 도구가 붙기 전까지 칸 대신 한 줄 안내.
-    photos = photoWait ? null : photoManager({
+    // 사진(여러 장 · 대표 · 본문에 넣기) — 글쓰기 화면과 같은 조각. 센터 이야기 글(수업 살펴보기 · 학습노트 등)은 장마다 가리기 화면을 거쳐 올린다(masked).
+    photos = photoManager({
       supabase: ctx.supabase,
       centerId: () => state.center_id,
       initial: state.images,
@@ -1746,8 +1778,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         changed();
       },
       onFresh: (url) => fresh.add(url),
+      masked: masked(),
+      initialChecks: state.checks,
       onChange: (before, after) => {
         state.images = photos?.images() ?? state.images;
+        state.checks = photos?.checks() ?? state.checks;
         aiCover?.redraw();
         const next = remapImageRefs(bodyArea.value, before, after);
         if (next !== bodyArea.value) bodyArea.value = state.body = next;
@@ -1766,7 +1801,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     }
     // AI 대표 이미지(W-J): 원장님에게만 사진 칸 안에 붙인다(운영실에게는 단추 자체가 없다). 대표로 쓸 때만 올린다.
     aiCover = null;
-    if (photos && isOwner) {
+    // 사진이 가리기를 거치는 글(센터 이야기)은 대표 이미지도 가린 사진에서만 고른다(AI 대표 이미지 없음 — 계획서 Kc7Lq2Wx9Tn4Rb8 7-1)
+    if (photos && isOwner && !masked()) {
       const panel = aiCoverPanel({
         supabase: ctx.supabase,
         request: () => buildImageRequest({ center_id: state.center_id, post_id: row?.id ?? null, template: state.template, category: state.category, title: state.title }),
@@ -1796,10 +1832,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       });
       const evOpen = Boolean(state.event.end.trim() || state.event.apply.trim() || state.event.capacity.trim()) || topicsOf(state.templateData).some((x) => x.trim()) || hasPhotos || markOpen;
       form.append(moreFold('event_notice', '끝 시각 · 신청 마감 · 정원 · 다루는 내용 · 사진', evOpen, [...evFields.more, topicsPanel(), photos?.el ?? null]));
-    } else if (photos) {
-      form.append(photos.el);
     } else {
-      form.append(h('div', { class: 'adm-field', 'data-photo-wait': '' }, h('span', { class: 'adm-field__label' }, '사진'), h('p', { class: 'adm-help' }, STORY_TEXT.photoWait)));
+      form.append(photos.el);
     }
 
     if (cats.length) {
@@ -1821,6 +1855,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
     const leave = (to: StepKey) => {
       state.images = photos?.images() ?? state.images;
+      state.checks = photos?.checks() ?? state.checks;
       if (classes) state.templateData = { ...classes.data() };
       if (photoBusy()) return fail('사진을 올리는 중입니다. 다 올라간 뒤 다시 누르세요.');
       if (to === 'preview' || to === 'make') {
@@ -2452,13 +2487,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         changed();
         redraw();
       },
-      onPhoto: state.template && isFactsTemplate(state.template) && PHOTO_WAIT.includes(state.template)
-        ? undefined
-        : () => {
-            go('info');
-            returnTo = 'preview';
-            pickPhoto();
-          },
+      onPhoto: () => {
+        go('info');
+        returnTo = 'preview';
+        pickPhoto();
+      },
     });
     bodyBox.area.addEventListener('input', () => {
       state.body = bodyBox.area.value;
@@ -2509,9 +2542,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
             : isAdm()
               ? ADM_TEXT.previewHelp
               : state.template && isFactsTemplate(state.template)
-              ? PHOTO_WAIT.includes(state.template)
-                ? '글 맨 위 상자 · 목록은 2단계 주요 정보에서 고칩니다.'
-                : '글 맨 위 상자 · 목록 · 사진은 2단계 주요 정보에서 고칩니다.'
+              ? '글 맨 위 상자 · 목록 · 사진은 2단계 주요 정보에서 고칩니다.'
               : '사진은 2단계 주요 정보에서 고칩니다.',
         ),
         h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-goto': 'info', onclick: () => go('info') }, '주요 정보 고치기'),
@@ -2855,7 +2886,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
   // ── 서버 저장(글쓰기 화면과 같은 값 · 같은 조건)
   async function saveDraftToServer(): Promise<void> {
-    if (photos) state.images = photos.images();
+    if (photos) {
+      state.images = photos.images();
+      state.checks = photos.checks();
+    }
     if (classes) state.templateData = { ...classes.data() };
     if (isNl()) await checkExisting();
     const p = problems(false, true);

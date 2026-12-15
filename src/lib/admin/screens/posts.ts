@@ -43,7 +43,8 @@ import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
 import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, verdictText } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import { LEFT_TEXT, leftLine, leftoverHits, loadAiSources } from '../ai-sources';
-import { templateGate, writeOpens } from '../template-gate';
+import { maskedPhotos, photoGate, templateGate, writeOpens } from '../template-gate';
+import { orderChecks, readPhotoChecks } from '../editor/mask/record';
 import { eulReul } from '../../josa';
 import { DONE_TEXT, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
 import {
@@ -514,11 +515,25 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     }
     syncTemplate();
     /**
-     * 저장할 틀 자료: 반 목록 틀이면 그 자료, 소식지면 연 그대로(이 화면에는 소식지 입력 칸이 없다 — 원장님 고쳐서 공개 · 내리기에서
-     * 자료가 지워지지 않게. 자료는 글 만들기 화면에서 고친다), 그 밖은 null(자료 없는 틀 · 틀 없음).
+     * 저장할 틀 자료: 반 목록 틀이면 그 자료, 그 밖은 연 그대로(이 화면에는 소식지 · 요점 상자 입력 칸이 없다 — 원장님 고쳐서 공개 · 내리기에서
+     * 자료가 지워지지 않게. 자료는 글 만들기 화면에서 고친다), 자료가 없으면 null.
+     * 센터 이야기 글은 사진 가림 기록(photo_checks)을 사진 칸 차례대로 붙인다(사진이 없으면 뺀다 — 계획서 Kc7Lq2Wx9Tn4Rb8 9절).
      */
-    const keptData = template !== null && TEMPLATES[template].data === 'newsletter' && start.templateData && typeof start.templateData === 'object' ? (start.templateData as Record<string, unknown>) : null;
-    const templateData = (): Record<string, unknown> | null => (classes ? { ...classes.data() } : keptData);
+    const keptData =
+      !(template !== null && TEMPLATES[template].data === 'class_open') && start.templateData && typeof start.templateData === 'object' && !Array.isArray(start.templateData)
+        ? (start.templateData as Record<string, unknown>)
+        : null;
+    /** 사진이 가리기를 거치는 글(센터 이야기) */
+    const masked = maskedPhotos(type, template);
+    const templateData = (): Record<string, unknown> | null => {
+      const base = classes ? { ...classes.data() } : keptData;
+      if (!masked) return base;
+      const rest: Record<string, unknown> = { ...(base ?? {}) };
+      delete rest.photo_checks;
+      const images = photos.images();
+      if (images.length) rest.photo_checks = orderChecks(images.map((i) => i.url), photos.checks());
+      return Object.keys(rest).length || base !== null ? rest : null;
+    };
 
     // ── 사진 여러 장
     const photos = photoManager({
@@ -532,6 +547,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         changed();
       },
       onFresh: (url) => fresh.add(url),
+      masked,
+      initialChecks: readPhotoChecks(keptData?.photo_checks),
       onChange: (before, after) => {
         const next = remapImageRefs(bodyArea.value, before, after);
         if (next !== bodyArea.value) bodyArea.value = next;
@@ -597,10 +614,17 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         'fieldset',
         { class: 'adm-fieldset' },
         h('legend', {}, '대표 이미지'),
-        h('p', { class: 'adm-help' }, '목록 카드 · 글 맨 위 · 공유 미리보기에 크게 보입니다. 위 사진 칸에서 [대표로]를 누르거나 따로 올리세요. 본문에 넣은 사진을 대표로 고르면 글 맨 위와 본문에 두 번 보입니다.'),
+        h(
+          'p',
+          { class: 'adm-help' },
+          masked
+            ? '목록 카드 · 글 맨 위 · 공유 미리보기에 크게 보입니다. 위 사진 칸에서 가리기를 거친 사진의 [대표로]를 누르세요. 본문에 넣은 사진을 대표로 고르면 글 맨 위와 본문에 두 번 보입니다.'
+            : '목록 카드 · 글 맨 위 · 공유 미리보기에 크게 보입니다. 위 사진 칸에서 [대표로]를 누르거나 따로 올리세요. 본문에 넣은 사진을 대표로 고르면 글 맨 위와 본문에 두 번 보입니다.',
+        ),
         coverBox,
-        h('label', { for: coverId, class: 'adm-btn adm-file-btn' }, '대표 이미지 따로 올리기'),
-        coverInput,
+        // 센터 이야기 글은 따로 올리기 길이 없다(가리기를 거치지 않은 그림이 대표로 가지 않게)
+        masked ? null : h('label', { for: coverId, class: 'adm-btn adm-file-btn' }, '대표 이미지 따로 올리기'),
+        masked ? null : coverInput,
         coverState,
       ),
     );
@@ -916,6 +940,9 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         const focus = gated.kind === 'class_open' ? (classes?.reveal() ?? null) : null;
         return fail(gated.kind === 'newsletter' && row ? `${gated.message} — 소식지 자료는 글 만들기 화면에서 고칩니다.` : gated.message, focus);
       }
+      // 사진 가림 관문(센터 이야기 — ../template-gate.ts photoGate): 걸린 사진 칸으로 초점
+      const pg = next === 'draft' ? null : photoGate({ type, template, images: photos.images(), cover_url: cover, template_data: templateData() });
+      if (pg && !pg.ok) return fail(pg.message, (pg.index ? photos.focusItem(pg.index) : null) ?? photos.el.querySelector<HTMLElement>('.adm-file-btn'));
 
       setBusy(true);
       storeNow();
@@ -968,6 +995,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (action === 'publish') {
         const saved = templateGate(row);
         if (!saved.ok) return fail(saved.message);
+        const pg = photoGate({ type: row.type, template: row.template, images: row.images, cover_url: row.cover_url, template_data: row.template_data });
+        if (!pg.ok) return fail(pg.message, pg.index ? photos.focusItem(pg.index) : null);
       }
       setBusy(true);
       if (action === 'publish' && (await aiLeftBlocked({ title: str(row.title), summary: str(row.summary), body: str(row.body) }, ACTION_LABEL.publish))) return;

@@ -98,8 +98,9 @@ export interface MediaSet {
 
 /** 저장 뒤: 글에서 빠진 옛 파일 · 이번에 올렸지만 글에 넣지 않은 파일을 보관함에서 지운다(실패해도 저장은 끝났다). */
 export async function cleanupMedia(supabase: SupabaseClient, original: MediaSet, kept: MediaSet, fresh: Iterable<string>): Promise<void> {
-  const keep = new Set([kept.cover, ...kept.images.map((i) => i.url), ...kept.files.map((f) => f.url)].filter(Boolean));
-  const old = [original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url), ...fresh];
+  // 사진의 작은 판(thumb)도 원본과 같이 남기고 같이 지운다
+  const keep = new Set([kept.cover, ...kept.images.flatMap((i) => [i.url, i.thumb]), ...kept.files.map((f) => f.url)].filter(Boolean));
+  const old = [original.cover, ...original.images.flatMap((i) => [i.url, i.thumb]), ...original.files.map((f) => f.url), ...fresh];
   for (const url of new Set(old)) if (url && !keep.has(url)) await removeMedia(supabase, url);
 }
 

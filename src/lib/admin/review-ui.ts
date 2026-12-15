@@ -6,6 +6,8 @@ import { formatDateTime, h, uid } from './dom';
 import { REASON_MAX, STATUS_LABEL, returnReason, statusOf, type PostAction, type ReviewRow, type ReviewStatus } from './review';
 import { sourceView } from './editor/source-view';
 import type { ExtractRecord } from './make-from-read';
+import { toImages } from '../posts';
+import { NONE_BADGE, badgeText, readPhotoChecks } from './editor/mask/record';
 
 /** 처리 뒤 알림 문구(버튼 동작별) */
 export const DONE_TEXT: Record<PostAction, string> = {
@@ -109,4 +111,63 @@ export function sourceCompare(record: ExtractRecord & { lost?: boolean }, made: 
     h('div', { class: 'adm-compare__panes' }, srcPane, madePane),
   );
   return box;
+}
+
+/** 원장님 확인 화면의 사진 가림 칸(계획서 Kc7Lq2Wx9Tn4Rb8 9-3) */
+export const PHOTO_REVIEW_TEXT = {
+  title: '사진 가림 확인',
+  help: '사진마다 가린 기록입니다. "가린 곳 없음" 사진은 선생님이 얼굴과 이름이 없다고 확인한 사진이라 먼저 보입니다. 크게 보고 확인해 주세요.',
+  confirm: '사진의 얼굴과 이름이 모두 가려진 것을 보았습니다',
+  missing: '가리기 안 거침',
+  open: (n: number) => `[이미지 ${n}] 크게 보기`,
+} as const;
+
+/**
+ * 사진마다 작은 그림 + 기록 배지("얼굴 3 · 이름 1 가림" / "가린 곳 없음 — 선생님 확인" / "가리기 안 거침"),
+ * 가리기 안 거침 · 가린 곳 없음 사진을 먼저(사람이 다시 볼 곳), 아래에 [공개] 앞 확인 칸. 사진이 없으면 null.
+ * 그림을 누르면 원본 크기(새 창 — 공개 주소, 가린 뒤 그림)로 본다.
+ */
+export function photoReview(post: { images: unknown; template_data: unknown }): { el: HTMLElement; confirm: HTMLInputElement } | null {
+  const images = toImages(post.images);
+  if (!images.length) return null;
+  const td = post.template_data && typeof post.template_data === 'object' ? (post.template_data as Record<string, unknown>) : {};
+  const byUrl = new Map(readPhotoChecks(td.photo_checks).map((c) => [c.url, c] as const));
+  const rank = (url: string) => {
+    const c = byUrl.get(url);
+    return !c ? 0 : c.none ? 1 : 2;
+  };
+  const rows = images.map((img, i) => ({ img, n: i + 1, r: rank(img.url) })).sort((a, b) => a.r - b.r || a.n - b.n);
+  const id = uid('photo-seen');
+  const confirm = h('input', { id, type: 'checkbox', class: 'adm-check__box', 'data-photo-seen': '' });
+  const el = h(
+    'section',
+    { class: 'adm-section', 'aria-labelledby': `${id}-h`, 'data-review-photos': '' },
+    h('h2', { id: `${id}-h`, class: 'adm-h2' }, PHOTO_REVIEW_TEXT.title),
+    h('p', { class: 'adm-help' }, PHOTO_REVIEW_TEXT.help),
+    h(
+      'ul',
+      { class: 'adm-photo-review' },
+      rows.map(({ img, n, r }) => {
+        const c = byUrl.get(img.url);
+        const state = r === 0 ? 'missing' : r === 1 ? 'none' : 'masked';
+        return h(
+          'li',
+          { class: `adm-photo-review__item adm-photo-review__item--${state}`, 'data-photo-review': state, 'data-photo-n': String(n) },
+          h(
+            'a',
+            { class: 'adm-photo-review__link', href: img.url, target: '_blank', rel: 'noopener', 'aria-label': PHOTO_REVIEW_TEXT.open(n) },
+            h('img', { class: 'adm-thumb', src: img.thumb ?? img.url, alt: '', width: 96, height: 72, loading: 'lazy' }),
+          ),
+          h(
+            'div',
+            { class: 'adm-photo__info' },
+            h('p', { class: 'adm-photo__name' }, `[이미지 ${n}]`),
+            h('p', { class: `adm-photo__check adm-photo__check--${state}`, 'data-photo-badge': state }, c ? (c.none ? NONE_BADGE : badgeText(c)) : PHOTO_REVIEW_TEXT.missing),
+          ),
+        );
+      }),
+    ),
+    h('div', { class: 'adm-field adm-photo-review__confirm' }, h('label', { class: 'adm-check', for: id }, confirm, h('span', {}, PHOTO_REVIEW_TEXT.confirm))),
+  );
+  return { el, confirm };
 }

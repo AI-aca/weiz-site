@@ -37,12 +37,12 @@ import {
 import { checkFields } from '../resource';
 import { headRequest, requesterOf } from '../requester';
 import { REVIEW_TEXT, inputLines, leftLine, leftoverHits, readAiOutput, runIdsText } from '../ai-sources';
-import { DONE_TEXT, reasonInput as makeReasonInput, sourceCompare } from '../review-ui';
+import { DONE_TEXT, PHOTO_REVIEW_TEXT, photoReview, reasonInput as makeReasonInput, sourceCompare } from '../review-ui';
 import { readExtractRecord } from '../editor/source-view';
 import { updatePostIfSame, updateRowIfSame, type SaveError } from '../save';
 import { CONSENT_LABEL, needsConsent, toPost, type Post, type PostType } from '../../posts';
 import { TEMPLATES, problemLine, templateBlockText } from '../../post-template';
-import { templateGate } from '../template-gate';
+import { maskedPhotos, photoGate, templateGate } from '../template-gate';
 import { revealBox, showFieldErrors } from '../field-error';
 import { eventsConfig, resultsConfig } from './content';
 import { PAIR_TEXT, loadEvent, pairErrorText, pairPosts, previewEvent, setPairStatus } from '../event-pair';
@@ -350,6 +350,9 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   // 공개 · 고쳐서 공개 · 글 만들기와 같은 관문(../template-gate.ts)
   const tcheck = post ? templateGate({ ...post, newsletter_month: str(row.newsletter_month) || null }) : null;
   const tbad = tcheck && !tcheck.ok ? tcheck.problems : [];
+  // 센터 이야기 글의 사진: 사진마다 가림 기록 배지 + [공개] 앞 확인 칸(../review-ui.ts photoReview, 계획서 Kc7Lq2Wx9Tn4Rb8 9-3)
+  const photoBox = post && maskedPhotos(post.type, post.template) ? photoReview(post) : null;
+  if (photoBox) side.append(photoBox.el);
   if (post?.template) {
     side.append(
       h(
@@ -500,6 +503,12 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
       // 문구는 버튼 바로 위(고정 줄 밖)에 보이게 스크롤한다. 걸린 문장 목록은 검사 칸에 그대로 있다.
       if (!gate.pass(hits)) return fail(verdictText(hits));
       if (tbad.length) return fail(`틀 자료를 고친 뒤 공개하세요: ${problemLine(tbad[0])}`);
+      // 사진 가림 관문: 기록 없는 사진 · 가리지 않은 대표 · 사진 수는 [고쳐서 공개]로 고친다. 사진을 본 확인 칸
+      if (post) {
+        const pg = photoGate(post);
+        if (!pg.ok) return fail(`${pg.message} [${ACTION_LABEL['fix-publish']}]로 고칠 수 있습니다.`);
+      }
+      if (photoBox && !photoBox.confirm.checked) return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${PHOTO_REVIEW_TEXT.confirm}`, photoBox.confirm);
       if (part === 'post' && needsConsent(str(row.category)) && row.consent_confirmed !== true) {
         return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${CONSENT_LABEL}`);
       }

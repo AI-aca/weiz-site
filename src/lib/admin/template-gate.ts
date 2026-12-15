@@ -5,7 +5,9 @@
  *
  * 그리고 어떤 글을 어느 화면이 여는지(글 만들기 ↔ 글쓰기)도 여기 한 곳에서 정한다(두 화면이 서로 넘기다 돌지 않게).
  */
-import { TEMPLATES, isTemplateCode, problemLine, validateTemplate, type TemplateCode, type TemplateProblem } from '../post-template.ts';
+import { TEMPLATES, isTemplateCode, problemLine, templateMaxPhotos, templateMinPhotos, validateTemplate, type TemplateCode, type TemplateProblem } from '../post-template.ts';
+import { toImages } from '../posts.ts';
+import { readPhotoChecks } from './editor/mask/record.ts';
 import { validateTopics } from './post-event-input.ts';
 
 /** 글 한 줄(posts 줄 · 화면의 글)에서 template · template_data · newsletter_month 만 본다 */
@@ -49,4 +51,59 @@ export function writeOpens(row: Record<string, unknown>, isOwner: boolean): bool
   if (st === 'draft') return true;
   if (isOwner) return TEMPLATES[row.template].data === 'newsletter';
   return st === 'pending';
+}
+
+// ── 사진 가림 관문(계획서 Kc7Lq2Wx9Tn4Rb8 9-2) ──────────────────────
+
+/**
+ * 사진이 가리기 화면을 거쳐야 하는 글인가: 센터 이야기 글 모두(수업 살펴보기 · 학습노트 및 우수일기 · 틀 없이 쓴 센터 이모저모 등, 총괄 결정 2026-12-16).
+ * 공지사항 · 입시정보의 사진 칸은 지금대로(도움말만).
+ */
+export function maskedPhotos(type: unknown, template: unknown): boolean {
+  if (isTemplateCode(template)) return TEMPLATES[template].type === 'story';
+  return type === 'story';
+}
+
+export const PHOTO_GATE_TEXT = {
+  unchecked: (refs: string) => `가리기를 거치지 않은 사진이 있습니다(${refs}). 그 사진을 [빼기]로 빼고 [사진 고르기]로 가리기를 거쳐 다시 올려 주세요.`,
+  cover: '대표 이미지가 가리기를 거친 사진이 아닙니다. 사진 칸에서 가린 사진을 [대표로] 고르거나 대표 이미지를 빼 주세요.',
+  few: (min: number, n: number) => `사진을 ${min}장 이상 올려 주세요. 지금 ${n}장입니다.`,
+  many: (max: number, n: number) => `사진은 ${max}장까지 올릴 수 있습니다. 지금 ${n}장입니다. [빼기]로 줄여 주세요.`,
+} as const;
+
+export type PhotoGateResult =
+  | { ok: true }
+  | {
+      ok: false;
+      code: 'unchecked' | 'cover' | 'few' | 'many';
+      /** 초점을 줄 사진 차례(1부터, 본문의 [이미지 n]). 사진 하나를 가리키지 않으면 null */
+      index: number | null;
+      /** 가림 기록이 없는 사진 차례(1부터) */
+      unchecked: number[];
+      message: string;
+    };
+
+/**
+ * 확인 요청 · 공개 · 고쳐서 공개 전에 본다(임시저장은 막지 않음). 글쓰기 · 글 만들기 · 확인 대기 화면이 같은 함수를 쓴다.
+ * 1. 모든 사진(posts.images)에 가림 기록(template_data.photo_checks, record.ts isPhotoCheck 모양)이 있어야 한다.
+ * 2. 대표 이미지는 비었거나 가림 기록이 있는 사진이어야 한다(따로 올린 그림 · AI 그림은 안 됨).
+ * 3. 틀의 사진 수(post-template.ts TEMPLATE_PHOTOS — 수업 살펴보기 3~12장, 학습노트 1장 이상).
+ */
+export function photoGate(post: { type?: unknown; template?: unknown; images?: unknown; cover_url?: unknown; template_data?: unknown }): PhotoGateResult {
+  if (!maskedPhotos(post.type, post.template)) return { ok: true };
+  const urls = toImages(post.images).map((i) => i.url);
+  const td = post.template_data && typeof post.template_data === 'object' && !Array.isArray(post.template_data) ? (post.template_data as Record<string, unknown>) : {};
+  const done = new Set(readPhotoChecks(td.photo_checks).map((c) => c.url));
+  const unchecked = urls.flatMap((u, i) => (done.has(u) ? [] : [i + 1]));
+  if (unchecked.length) {
+    const refs = `[이미지 ${unchecked[0]}]${unchecked.length > 1 ? ` 외 ${unchecked.length - 1}장` : ''}`;
+    return { ok: false, code: 'unchecked', index: unchecked[0], unchecked, message: PHOTO_GATE_TEXT.unchecked(refs) };
+  }
+  const cover = typeof post.cover_url === 'string' && post.cover_url ? post.cover_url : null;
+  if (cover && !(done.has(cover) && urls.includes(cover))) return { ok: false, code: 'cover', index: null, unchecked, message: PHOTO_GATE_TEXT.cover };
+  const min = templateMinPhotos(post.template);
+  if (urls.length < min) return { ok: false, code: 'few', index: null, unchecked, message: PHOTO_GATE_TEXT.few(min, urls.length) };
+  const max = templateMaxPhotos(post.template);
+  if (max !== null && urls.length > max) return { ok: false, code: 'many', index: max + 1, unchecked, message: PHOTO_GATE_TEXT.many(max, urls.length) };
+  return { ok: true };
 }

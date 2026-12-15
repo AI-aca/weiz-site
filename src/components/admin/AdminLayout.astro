@@ -1823,6 +1823,75 @@ const { title, active, bare = false } = Astro.props;
     color: var(--c-accent);
   }
 
+  /* 사진 가림 기록 배지(editor/photos.ts 가리기 모드 · review-ui.ts photoReview): 가린 곳 없음은 금색 줄(사람이 다시 볼 곳), 가리기 안 거침은 짙은 금색 */
+  .adm-photo__check {
+    justify-self: start;
+    padding: 2px 8px;
+    border: 1px solid var(--c-line);
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--c-ink);
+    overflow-wrap: anywhere;
+  }
+
+  .adm-photo__check--none {
+    border-color: var(--c-gold);
+    background: var(--c-gold-pale);
+  }
+
+  .adm-photo__check--missing {
+    border-color: var(--c-accent);
+    color: var(--c-accent);
+    font-weight: 500;
+  }
+
+  .adm-photo[data-photo-check='none'] {
+    border-color: var(--c-gold);
+    box-shadow: inset 4px 0 0 var(--c-gold);
+  }
+
+  .adm-photo[data-photo-check='missing'] {
+    border-color: var(--c-accent);
+  }
+
+  /* 원장님 확인 화면 사진 칸 */
+  .adm-photo-review {
+    display: grid;
+    gap: 8px;
+    margin: 8px 0 12px;
+    list-style: none;
+  }
+
+  .adm-photo-review__item {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    min-width: 0;
+    padding: 8px;
+    border: 1px solid var(--c-line);
+    background: var(--c-surface);
+  }
+
+  .adm-photo-review__item--none {
+    border: 2px solid var(--c-gold);
+  }
+
+  .adm-photo-review__item--missing {
+    border: 2px solid var(--c-accent);
+  }
+
+  .adm-photo-review__link {
+    display: block;
+    flex: none;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .adm-photo-review__confirm .adm-check {
+    min-height: 44px;
+    font-weight: 500;
+  }
+
   /* AI 대표 이미지(editor/ai-cover.ts, 원장님만) */
   .adm-aicover {
     display: grid;

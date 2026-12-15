@@ -263,6 +263,19 @@
   line-height: 1.45;
 }
 
+/* 교재 · 공책 사진 한 줄(자동 찾기가 얼굴 0곳): 확인 칸 위, 막지 않음 */
+.adm-mask__notebook {
+  margin: 8px 0 4px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.55;
+  color: var(--c-ink);
+}
+
+.adm-mask__notebook[hidden] {
+  display: none;
+}
+
 .adm-mask__msg {
   padding: 10px 12px;
   border-left: 3px solid var(--c-accent);
