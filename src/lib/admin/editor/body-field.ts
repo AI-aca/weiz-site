@@ -70,8 +70,8 @@ export function bodyField(o: BodyFieldOptions): BodyField {
   const linkPanel = h(
     'div',
     { class: 'adm-link-panel', hidden: true, 'data-link-panel': '' },
-    h('div', { class: 'adm-field' }, h('label', { for: linkText.id }, '링크로 보일 글자'), linkText),
-    h('div', { class: 'adm-field' }, h('label', { for: linkUrl.id }, '주소'), linkUrl),
+    h('div', { class: 'adm-field' }, h('label', { for: linkText.id }, '링크로 보일 글자', h('span', { class: 'adm-req' }, ' (선택)')), linkText),
+    h('div', { class: 'adm-field' }, h('label', { for: linkUrl.id }, '주소', h('span', { class: 'adm-req' }, ' (필수)')), linkUrl),
     h(
       'div',
       { class: 'adm-form__actions' },

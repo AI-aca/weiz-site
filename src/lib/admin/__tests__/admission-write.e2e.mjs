@@ -92,7 +92,7 @@ async function done(page, label) {
   try {
     await request(page, label);
   } catch (err) {
-    const say = await page.locator('[data-post-error]:not([hidden])').allTextContents();
+    const say = await page.locator('[data-post-error]:not([hidden]), [data-field-error]').allTextContents();
     throw new Error(`${label} 안 됨: ${say.join(' / ') || '(문구 없음)'}`, { cause: err });
   }
 }
@@ -103,7 +103,8 @@ async function toRequestStep(page) {
 }
 
 const errorNow = async (page) => {
-  const err = page.locator('[data-post-error]:not([hidden])');
+  // 칸 글 하나뿐이면 상자는 숨기고 칸 아래 글만(PR #149 후속) — 보이는 상자 또는 첫 칸 글
+  const err = page.locator('[data-post-error]:not([hidden]), [data-field-error]').first();
   await err.waitFor();
   return (await err.textContent()).trim();
 };

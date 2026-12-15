@@ -145,7 +145,7 @@ function inviteForm(ctx: AdminContext, onDone: () => void): HTMLElement {
     const fail = (msg: string, fields: [HTMLElement, string][] = []) => {
       errorBox.textContent = msg;
       errorBox.hidden = false;
-      if (!showFieldErrors(fields)) revealBox(errorBox);
+      if (!showFieldErrors(fields, { box: errorBox })) revealBox(errorBox);
     };
     // 칸 오류는 한 번에 모두
     const bad: [HTMLElement, string][] = [];

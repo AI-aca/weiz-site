@@ -37,6 +37,8 @@ interface FieldBase {
   name: string;
   label: string;
   required?: boolean;
+  /** 필수 칸이 비었을 때 칸 바로 아래 글(칸 이름이 든 글 — 없으면 "필수 칸을 채우세요.") */
+  missing?: string;
   help?: string;
   /** 통합 관리자에게만 보이는 칸 */
   ownerOnly?: boolean;
@@ -537,12 +539,15 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     const busy = (on: boolean) => {
       for (const b of footer.querySelectorAll<HTMLButtonElement>('[data-action]')) b.disabled = on;
     };
-    /** 묶음 상자(단추 줄 위)에 글. 걸린 칸이 있으면 칸 바로 아래에도 · 첫 칸으로 초점, 없으면 상자를 화면 안으로(./field-error.ts) */
-    const fail = (message: string, focus?: HTMLElement | null, fields?: [HTMLElement | null, string][]) => {
+    /**
+     * 묶음 상자(단추 줄 위)에 글. 걸린 칸이 있으면 칸 바로 아래에도 · 첫 칸으로 초점, 없으면 상자를 화면 안으로(./field-error.ts).
+     * summary: 칸을 고칠 때 남은 칸으로 상자 글을 다시 만드는 법(고친 칸 글이 상자에 남지 않게 — PR #149 후속)
+     */
+    const fail = (message: string, focus?: HTMLElement | null, fields?: [HTMLElement | null, string][], summary?: (left: string[]) => string) => {
       errorBox.textContent = message;
       errorBox.hidden = false;
       busy(false);
-      if (!showFieldErrors(fields ?? [[focus, message]])) revealBox(errorBox);
+      if (!showFieldErrors(fields ?? [[focus, message]], { box: errorBox, summary })) revealBox(errorBox);
     };
     const fieldEl = (name: string) => form.querySelector<HTMLElement>(`[data-field="${name}"]`);
 
@@ -553,7 +558,9 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
         const el = form.querySelector<HTMLInputElement>(`[data-field="${f.name}"]`);
         return el ? el.value.trim() === '' : false;
       });
-      const bad: [HTMLElement | null, string][] = missing.map((f) => [fieldEl(f.name), '필수 칸을 채우세요.']);
+      // 칸 아래 글은 칸 이름이 든 글(제목을 입력하세요. · 일시를 입력하세요.), 상자는 "필수 칸을 채우세요: 제목, 일시" 그대로
+      const missingText = (f: Field) => f.missing ?? '필수 칸을 채우세요.';
+      const bad: [HTMLElement | null, string][] = missing.map((f) => [fieldEl(f.name), missingText(f)]);
       const say: string[] = missing.length ? [`필수 칸을 채우세요: ${missing.map((f) => f.label).join(', ')}`] : [];
       if (ctx.isOwner && !config.allowCommon && !currentCenter()) {
         bad.unshift([centerSelect, '센터를 고르세요.']);
@@ -570,7 +577,16 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
         }
       }
       if (say.length) {
-        fail(say.join(' '), null, bad);
+        // 칸을 고치면 남은 칸만으로 상자 글을 다시 만든다(빈 필수 칸은 "필수 칸을 채우세요: 남은 칸", 그 밖은 칸 글 그대로)
+        const summary = (left: string[]) => {
+          const still = missing.filter((f) => left.includes(missingText(f)) && fieldEl(f.name)?.getAttribute('aria-invalid') === 'true');
+          const rest = left.filter((m) => !missing.some((f) => missingText(f) === m));
+          // 처음과 같은 차례: 센터 → 빈 필수 칸 → 숫자 칸
+          const center = rest.filter((m) => m === '센터를 고르세요.');
+          const after = rest.filter((m) => m !== '센터를 고르세요.');
+          return [...center, ...(still.length ? [`필수 칸을 채우세요: ${still.map((f) => f.label).join(', ')}`] : []), ...new Set(after)].join(' ');
+        };
+        fail(say.join(' '), null, bad, summary);
         return null;
       }
       return payload;

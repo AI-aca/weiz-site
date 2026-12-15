@@ -678,6 +678,12 @@ const { title, active, bare = false } = Astro.props;
     min-width: 0;
   }
 
+  /* 빈 머리 칸 오류 글(field-error.ts — 칸 바로 뒤에 들어감): [빼기] 옆이 아니라 칸 아래 한 줄 전체 */
+  .adm-table-cell .adm-field__error {
+    grid-column: 1 / -1;
+    order: 1;
+  }
+
   .adm-table-row__drop {
     justify-self: start;
   }

@@ -507,8 +507,50 @@ export function classPanel(opts: ClassPanelOptions): ClassPanel {
     drawProblems();
   }
 
+  /** 칸 바로 아래 글 자리: 칸을 감싼 묶음(글자 칸 · 과목 · 학년 · 요일 · 시각) */
+  const wrapOf = (target: HTMLElement) => target.closest<HTMLElement>('.adm-class-field, .adm-class-pick, .adm-class-days') ?? target.parentElement;
+
+  /**
+   * 걸린 칸마다 바로 아래에 그 칸의 글(다른 입력 화면과 같은 방식 — ../field-error.ts, PR #149 후속).
+   * 칸 이름 + 까닭(problemLine 의 "n번째 반 · " 뺀 것). 여러 반이면 걸린 칸마다. 고치면(다시 그릴 때) 바로 사라진다.
+   * 단추로 고르는 칸(학년 · 시각)은 초점 받는 단추에도 aria-describedby 로 잇는다 — 저장 때 첫 칸 초점이 그 글을 읽는다.
+   */
+  function drawFieldErrors(c: TemplateCheck): void {
+    for (const old of list.querySelectorAll('[data-class-error]')) old.remove();
+    for (const x of list.querySelectorAll<HTMLElement>('[data-class-invalid]')) {
+      const keep = (x.getAttribute('aria-describedby') ?? '').split(/\s+/).filter((id) => id && !id.startsWith('adm-clserr-'));
+      if (keep.length) x.setAttribute('aria-describedby', keep.join(' '));
+      else x.removeAttribute('aria-describedby');
+      x.removeAttribute('aria-invalid');
+      x.removeAttribute('data-class-invalid');
+    }
+    if (!shown || c.kind !== 'class_open' || c.ok) return;
+    const byField = new Map<string, string[]>();
+    for (const p of c.problems) {
+      if (!p.row || !p.field) continue;
+      const key = CLASS_FIELDS.find((f) => f.label === p.field)?.key;
+      if (!key) continue;
+      const at = `${p.row - 1}-${key}`;
+      byField.set(at, [...(byField.get(at) ?? []), `${p.field}: ${p.message}`]);
+    }
+    for (const [at, lines] of byField) {
+      const target = list.querySelector<HTMLElement>(`[data-focus-key="${at}"]`);
+      const wrap = target ? wrapOf(target) : null;
+      if (!target || !wrap) continue;
+      const err = h('p', { class: 'adm-field__error', id: uid('clserr'), 'data-class-error': '' }, lines.join(' '));
+      wrap.append(err);
+      const linked = new Set<HTMLElement>([target, ...wrap.querySelectorAll<HTMLElement>('input, select, textarea')]);
+      for (const x of linked) {
+        x.setAttribute('data-class-invalid', '');
+        x.setAttribute('aria-describedby', [...(x.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean), err.id].join(' '));
+        if (x.matches('input, select, textarea')) x.setAttribute('aria-invalid', 'true');
+      }
+    }
+  }
+
   function drawProblems(): void {
     const c = validateClassOpen(classData(rows));
+    drawFieldErrors(c);
     if (!shown || c.kind !== 'class_open' || c.ok) {
       problems.replaceChildren();
       problems.removeAttribute('data-state');

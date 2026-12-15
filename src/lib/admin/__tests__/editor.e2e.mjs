@@ -188,7 +188,10 @@ async function main() {
         assert.equal(await panel.locator('[data-table-head] input').count(), 4);
         // 머리 줄을 비우면 넣지 않는다
         await panel.locator('[data-table-insert]').click();
-        await panel.getByText('머리 줄의 칸을 모두 채우세요', { exact: false }).waitFor();
+        // 빈 머리 칸마다 칸 바로 아래에 글(PR #149 후속) — 같은 글 하나뿐이므로 묶음 상자는 숨김
+        await panel.locator('[data-table-cell="h-0"][aria-invalid="true"]').waitFor();
+        assert.equal(await panel.locator('[data-field-error]').count(), 4, '빈 머리 칸마다 칸 아래 글');
+        assert.equal(await panel.locator('.adm-form__error').isHidden(), true, '칸 글과 같은 글을 상자에 또 보입니다');
         assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-table-cell')), 'h-0');
         const heads = ['단계', '시기', '하는 일', '[가짜] 지울 칸'];
         for (const [j, v] of heads.entries()) await panel.locator(`[data-table-cell="h-${j}"]`).fill(v);
@@ -476,7 +479,7 @@ async function main() {
       // 센터를 고르기 전 미리보기는 센터를 고르라고 안내
       await owner.getByLabel('제목').fill('[가짜]');
       await owner.getByRole('button', { name: '미리보기' }).click();
-      await owner.locator('[data-post-error]').getByText('미리보기를 보려면 센터를 먼저 고르세요.').waitFor();
+      await owner.locator('[data-field-error], [data-post-error]:not([hidden])').getByText('미리보기를 보려면 센터를 먼저 고르세요.').waitFor();
     });
 
     await scenario('내신 우수자: 동의 확인 없이 확인 요청 불가 · 임시저장은 됨(consent=false)', async () => {
@@ -486,7 +489,7 @@ async function main() {
       await page.getByLabel('제목').fill('[가짜] 우수자');
       await page.getByLabel('분류').selectOption('내신 우수자');
       await page.getByRole('button', { name: '확인 요청', exact: true }).click();
-      await page.locator('[data-post-error]').getByText('확인 요청하려면 확인이 필요합니다', { exact: false }).waitFor();
+      await page.locator('[data-field-error]').getByText('확인 요청하려면 확인이 필요합니다', { exact: false }).waitFor();
       assert.equal(await page.getByLabel('본인·학부모 동의를 받았습니다.').evaluate((el) => document.activeElement === el), true);
       assert.equal(log.filter((l) => l.method === 'POST' && l.table === 'posts').length, 0);
       await page.getByRole('button', { name: '임시저장' }).click();

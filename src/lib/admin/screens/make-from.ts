@@ -225,7 +225,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     if (el) {
       el.textContent = message;
       el.hidden = !message;
-      if (message && !showFieldErrors([[field, message]])) revealBox(el);
+      if (message && !showFieldErrors([[field, message]], { box: el })) revealBox(el);
     }
     for (const b of root.querySelectorAll<HTMLButtonElement>('[data-mf-busy]')) b.disabled = false;
     root.querySelector('[data-mf-wait]')?.remove();

@@ -441,7 +441,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       errorBox.textContent = msg;
       errorBox.hidden = false;
       busy(false);
-      if (!showFieldErrors(fields)) revealBox(errorBox);
+      if (!showFieldErrors(fields, { box: errorBox })) revealBox(errorBox);
     };
     let dupOk: string | null = null;
 
@@ -621,11 +621,10 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       saveBtn.disabled = true;
       saveBtn.textContent = '숨긴 채 저장';
       const center = isOwner ? centerSel?.value ?? '' : myCenter ?? '';
-      // 칸 오류: 건수 줄과 그 칸 바로 아래에 같은 글(../field-error.ts)
+      // 칸 오류: 그 칸 바로 아래 글만(건수 줄에 같은 글을 또 쓰지 않는다 — PR #149 후속). 걸린 칸이 없을 때만 건수 줄에
       clearFieldErrors(form);
       const stop = (el: HTMLElement | null, msg: string) => {
-        summary.textContent = msg;
-        showFieldErrors([[el, msg]]);
+        summary.textContent = showFieldErrors([[el, msg]]) ? '' : msg;
       };
       if (!center) return stop(centerSel, '넣은 센터를 고르세요.');
       const parsed = parsePaste(area.value, center, ctx.centers.map((c) => c.id));
@@ -800,7 +799,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
               if (v.range_from !== null && v.current_year !== null && v.range_from > v.current_year) {
                 errorBox.textContent = '기간 묶음 시작은 올해 학년도보다 뒤일 수 없습니다.';
                 errorBox.hidden = false;
-                showFieldErrors([[from, errorBox.textContent]]);
+                showFieldErrors([[from, errorBox.textContent]], { box: errorBox });
                 return;
               }
               b.disabled = true;

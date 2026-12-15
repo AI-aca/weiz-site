@@ -155,7 +155,7 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
     if (bad.length) {
       errorBox.textContent = [...new Set(bad.map(([, m]) => m))].join(' ');
       errorBox.hidden = false;
-      showFieldErrors(bad);
+      showFieldErrors(bad, { box: errorBox });
       return;
     }
     payload.subjects = chosen;

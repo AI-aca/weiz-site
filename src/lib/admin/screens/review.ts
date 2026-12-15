@@ -462,7 +462,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     errorBox.hidden = false;
     setBusy(false);
     // 걸린 칸(돌려보낼 때 사유)이 있으면 칸 바로 아래에도 같은 글 · 초점, 없으면 상자를 화면 안으로(../field-error.ts)
-    if (!showFieldErrors([[focus, message]])) revealBox(errorBox);
+    if (!showFieldErrors([[focus, message]], { box: errorBox })) revealBox(errorBox);
   };
 
   async function act(action: PostAction): Promise<void> {
