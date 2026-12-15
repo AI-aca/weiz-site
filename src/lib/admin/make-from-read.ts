@@ -61,6 +61,11 @@ export const MF_TEXT = {
   photo: '사진/캡처',
   memo: '메모 붙여넣기',
   memoHelp: '핵심 정보를 적거나 붙여 넣으세요. 대충 써도 됩니다. 학생 이름 · 전화번호는 적지 마세요.',
+  /** 파일을 고른 뒤 결과 한 줄이 나오기 전(이 기기에서 뽑는 중) */
+  picking: (name: string) => `${name} 파일을 읽는 중입니다.`,
+  /** 뽑기가 기다림 상한을 넘음 */
+  tooComplex: '파일이 너무 복잡해 읽지 못했습니다. [파일] → [PDF로 저장]한 뒤 올려 주세요.',
+  fileUnread: '파일을 읽지 못했습니다. 다시 올려 주세요.',
   /** 한글 파일을 읽지 못했을 때만(까닭 글이 없을 때 쓰는 기본 안내) */
   hwp: '한글 파일을 읽지 못했습니다. 한글에서 [파일] → [PDF로 저장]한 뒤 올려 주세요.',
   badType: '워드(.docx) · 한글(.hwp · .hwpx) · PDF · 사진(JPG · PNG · WEBP) 파일만 올릴 수 있습니다.',
@@ -69,8 +74,8 @@ export const MF_TEXT = {
   privacy: '학생 이름 · 전화번호가 든 자료는 올리지 마세요',
   docxNote: '워드 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
   hwpNote: '한글 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
-  /** 한글 파일에서 읽지 않는 것(조용히 빠뜨리지 않게 늘 보인다 — hwp-extract.ts 머리말 3) */
-  hwpSkip: '그림 · 수식 · 머리글 · 바닥글 · 각주와 자동 번호 · 글머리표 기호는 읽지 않습니다. 제목도 보통 문단으로 읽습니다.',
+  /** 한글 파일에서 늘 읽지 않는 것(조용히 빠뜨리지 않게 늘 보인다 — hwp-extract.ts 머리말 3). 실제로 뺀 머리글 · 메모 등은 경고 줄로 */
+  hwpSkip: '자동 번호 · 글머리표 기호와 그림 · 수식 · 차트는 읽지 않고, 제목도 보통 문단으로 읽습니다. 머리글 · 각주 · 메모처럼 뺀 것이 있으면 따로 알립니다.',
   /** 뽑은 결과 한 줄 */
   hwpRead: (format: HangulFormat, s: { paragraphCount: number; tableCount: number; charCount: number; truncated: boolean }) =>
     `${hangulLabel(format)}에서 문단 ${s.paragraphCount.toLocaleString('en-US')}개 · 표 ${s.tableCount}개 · 글자 ${s.charCount.toLocaleString('en-US')}자를 읽었습니다.${s.truncated ? ` 뒷부분은 ${MF_LIMITS.docx.toLocaleString('en-US')}자에서 잘렸습니다.` : ''}`,

@@ -18,8 +18,9 @@
  */
 import type { AdminContext, Mount } from '../boot';
 import { h, uid } from '../dom';
-import { extractDocx, DOC_ERROR_TEXT, DOC_WARNING_TEXT } from '../doc-extract';
-import { extractHwp, HWP_ERROR_TEXT } from '../hwp-extract';
+import { DOC_ERROR_TEXT, DOC_WARNING_TEXT } from '../doc-extract';
+import { HWP_ERROR_TEXT } from '../hwp-extract';
+import { runExtract } from '../file-extract';
 import { resizeImage } from '../media';
 import { AI_TEXT, AI_WAIT_MS, maskMemo, noAnswers, openAsks, setAnswer, type AiUsed, type AskItem, type NameAnswers } from '../ai-write';
 import { askBox, focusAsk } from '../ai-ask';
@@ -148,6 +149,10 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     source: SourceKind;
     /** 한글 파일에서 뽑은 글자면 그 형식(자료 기록 file) */
     file: HangulFormat | null;
+    /** 지금 읽는 파일 이름(읽는 중 표시) */
+    picking: string | null;
+    /** 파일 안내(못 읽음 · 형식 · 크기) — 파일 단추 바로 아래 */
+    fileError: string;
     done: Done | null;
     /** 확인 중인 칸(비우기를 반영한 복사본) */
     x: MfExtracted | null;
@@ -166,6 +171,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     sent: '',
     source: 'memo',
     file: null,
+    picking: null,
+    fileError: '',
     done: null,
     x: null,
     confirmed: new Set(),
@@ -330,7 +337,11 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
           photoInput,
           h('p', { class: 'adm-help', 'data-mf-file-help': '' }, MF_TEXT.fileHelp),
           h('p', { class: 'adm-mf-warn', 'data-mf-privacy': '' }, `PDF · 사진: ${MF_TEXT.privacy}.`),
-          c
+          st.picking
+            ? h('div', { class: 'adm-mf-chosen', 'data-mf-picking': '' }, h('p', { role: 'status' }, MF_TEXT.picking(st.picking)))
+            : null,
+          !st.picking && st.fileError ? h('p', { class: 'adm-form__error', role: 'alert', 'data-mf-file-error': '' }, st.fileError) : null,
+          c && !st.picking
             ? h(
                 'div',
                 { class: 'adm-mf-chosen', 'data-mf-chosen': c.kind },
@@ -353,6 +364,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
                     onclick: () => {
                       st.chosen = null;
                       st.error = '';
+                      st.fileError = '';
                       draw('[data-mf-pick-file]');
                     },
                   },
@@ -380,7 +392,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
             class: 'adm-btn adm-btn--primary',
             'data-mf-read': '',
             'data-mf-busy': '',
-            disabled: st.busy,
+            disabled: st.busy || Boolean(st.picking),
             onclick: () => void read(),
           },
           MF_TEXT.read,
@@ -391,26 +403,41 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     root.append(scope);
   }
 
+  /** 파일 안내는 파일 단추 바로 아래(고른 자료 자리)에 — 화면 읽기 도구에는 role=alert 로 */
+  function showFileError(message: string): void {
+    st.chosen = null;
+    st.picking = null;
+    st.busy = false;
+    st.fileError = message;
+    draw('[data-mf-pick-file]');
+  }
+
+  let pickSeq = 0;
   async function choose(f: File): Promise<void> {
     st.error = '';
+    st.fileError = '';
     const p = pickFile(f);
-    if (p.kind === 'bad') {
-      st.chosen = null;
-      draw();
-      showError(p.code === 'size' ? MF_TEXT.tooBig : p.code === 'empty' ? MF_TEXT.empty : MF_TEXT.badType);
-      return;
-    }
+    if (p.kind === 'bad') return showFileError(p.code === 'size' ? MF_TEXT.tooBig : p.code === 'empty' ? MF_TEXT.empty : MF_TEXT.badType);
     if (p.kind === 'docx' || p.kind === 'hwp') {
+      // 읽는 중 표시(뽑기는 일꾼 스레드 — 화면이 굳지 않는다). 그 사이 다른 파일을 고르면 앞 결과는 버린다
+      const token = ++pickSeq;
+      st.chosen = null;
+      st.picking = f.name;
+      draw();
+      announcer.textContent = MF_TEXT.picking(f.name);
       const bytes = new Uint8Array(await f.arrayBuffer());
+      const stale = () => token !== pickSeq;
       const failed = (message: string) => {
-        st.chosen = null;
-        draw();
-        showError(message);
+        if (!stale()) showFileError(message);
       };
       // 이름은 .docx 인데 속은 한글(또는 그 반대)인 파일도 앞머리로 다시 고른다
-      const doc = p.kind === 'docx' ? await extractDocx(bytes) : null;
+      const doc = p.kind === 'docx' ? await runExtract('docx', bytes) : null;
+      if (doc === 'timeout') return failed(MF_TEXT.tooComplex);
       const docIsHangul = doc && !doc.ok && (doc.code === 'unsupported_hwp' || doc.code === 'unsupported_ole2');
-      const hwp = p.kind === 'hwp' || docIsHangul ? await extractHwp(bytes) : null;
+      const hwp = p.kind === 'hwp' || docIsHangul ? await runExtract('hwp', bytes) : null;
+      if (hwp === 'timeout') return failed(MF_TEXT.tooComplex);
+      if (stale()) return;
+      st.picking = null;
       if (hwp?.ok) {
         st.chosen = {
           name: f.name,
@@ -424,7 +451,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         };
       } else if (hwp && p.kind === 'hwp') {
         // 한글이라 했는데 속이 워드면 워드로 읽는다
-        const asDoc = hwp.code === 'not_hwp' ? await extractDocx(bytes) : null;
+        const asDoc = hwp.code === 'not_hwp' ? await runExtract('docx', bytes) : null;
+        if (asDoc === 'timeout') return failed(MF_TEXT.tooComplex);
         if (!asDoc?.ok) return failed(HWP_ERROR_TEXT[hwp.code] ?? MF_TEXT.hwp);
         st.chosen = docxChosen(f, asDoc.text, asDoc.stats, asDoc.warnings);
       } else if (doc && !doc.ok) {
@@ -492,7 +520,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
           blob = prepared.blob;
           mime = prepared.type;
         }
-        if (blob.size > MF_LIMITS.fileBytes) return showError(MF_TEXT.tooBig);
+        if (blob.size > MF_LIMITS.fileBytes) return showFileError(MF_TEXT.tooBig);
         request = {
           center_id: centerId,
           post_id: null,
@@ -500,7 +528,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
           file: { mime, data: await toBase64(blob) },
         };
       } catch {
-        return showError('파일을 읽지 못했습니다. 다시 올려 주세요.');
+        return showFileError(MF_TEXT.fileUnread);
       }
       st.sent = '';
       st.source = c.kind;

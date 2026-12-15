@@ -145,6 +145,10 @@ const HWPX = Buffer.from(
     ),
   ]),
 );
+/** 표 격자 부풀리기(칸 주소 (999,199) 하나짜리 표 n개 — 문서 전체 표 상한 1,000개를 넘김) */
+const HWPX_GRID = Buffer.from(
+  hwpx([sec(hp(`<hp:tbl rowCnt="1" colCnt="1"><hp:tr><hp:tc><hp:subList>${hp(hwpxT('[가짜]'))}</hp:subList><hp:cellAddr colAddr="199" rowAddr="999"/><hp:cellSpan colSpan="1" rowSpan="1"/></hp:tc></hp:tr></hp:tbl>`.repeat(5000)))]),
+);
 /** 암호 걸린 .hwp(FileHeader 속성 bit1) */
 const HWP_LOCKED = Buffer.from(hwp([para(0, ['[가짜] 잠긴 문서'])], { props: 1 | 2 }));
 
@@ -161,6 +165,14 @@ async function shot(page, name) {
 
 const stage = (page, s) => page.locator(`[data-mf-stage="${s}"]`).waitFor();
 const errorText = (page) => page.locator('[data-mf-error]:not([hidden])').textContent();
+/** 파일 안내(못 읽음 · 형식 · 크기)는 파일 단추 바로 아래 */
+const fileErrorText = (page) => page.locator('[data-mf-file-error]').textContent();
+/** 파일 안내가 파일 단추 바로 아래(메모 칸보다 위)에 있는지 */
+async function fileErrorNearButtons(page) {
+  const [btn, err, memo] = await Promise.all(['[data-mf-pick-file]', '[data-mf-file-error]', '[data-mf-memo]'].map((s) => page.locator(s).boundingBox()));
+  assert.ok(err && btn && memo && err.y > btn.y && err.y < memo.y, `파일 안내 자리: 단추 ${btn?.y} · 안내 ${err?.y} · 메모 ${memo?.y}`);
+  assert.equal(await page.locator('[data-mf-error]:not([hidden])').count(), 0, '아래 묶음 상자에도 같은 안내');
+}
 const fnCalls = (log) => log.filter((l) => l.method === 'FN' && l.table === 'ai-extract');
 const draftText = (page) =>
   page.evaluate(() =>
@@ -218,14 +230,23 @@ for (const width of [360, 1280]) {
     assert.ok(help.includes('한글(.hwp · .hwpx)') && !help.includes('PDF로 저장'), help);
     // 읽지 못하는 한글 파일: 까닭 + PDF로 저장 안내(보내지 않음)
     await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 공문.hwp', mimeType: 'application/octet-stream', buffer: Buffer.from('[가짜]') });
-    assert.equal(await errorText(page), HWP_ERROR_TEXT.not_hwp);
+    assert.equal(await fileErrorText(page), HWP_ERROR_TEXT.not_hwp);
     await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 잠긴 공문.hwp', mimeType: 'application/x-hwp', buffer: HWP_LOCKED });
-    assert.equal(await errorText(page), HWP_ERROR_TEXT.encrypted);
+    assert.equal(await fileErrorText(page), HWP_ERROR_TEXT.encrypted);
+    assert.equal(await page.locator('[data-mf-file-error]').getAttribute('role'), 'alert');
+    await fileErrorNearButtons(page);
     assert.equal(await page.locator('[data-mf-chosen]').count(), 0);
     await checkScreen(page, `.hwp 못 읽음 안내 ${width}`, width);
     await shot(page, `2-hwp-${width}.png`);
     await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 공문.hwpx', mimeType: 'application/octet-stream', buffer: Buffer.from('[가짜]') });
-    assert.equal(await errorText(page), HWP_ERROR_TEXT.not_hwp);
+    assert.equal(await fileErrorText(page), HWP_ERROR_TEXT.not_hwp);
+    // 워드 · 사진 · PDF 의 파일 안내도 같은 자리
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 표.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.from('[가짜]') });
+    assert.match(await fileErrorText(page), /파일만 올릴 수 있습니다/);
+    await fileErrorNearButtons(page);
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 운영안.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('[가짜]') });
+    assert.match(await fileErrorText(page), /워드/);
+    await fileErrorNearButtons(page);
     assert.equal(fnCalls(log).length, 0);
 
     // 메모 + 전화번호 → 가려서 보냄
@@ -376,7 +397,7 @@ for (const [width, name, buffer, format] of [
     await page.locator('[data-mf-chosen="hwp"]').waitFor();
     const note = await page.locator('[data-mf-chosen-note]').textContent();
     assert.match(note, new RegExp(`^한글\\(\\.${format}\\)에서 문단 2개 · 표 1개 · 글자 [0-9,]+자를 읽었습니다\\.$`), note);
-    assert.match(await page.locator('[data-mf-hwp-skip]').textContent(), /그림 · 수식 · 머리글 · 바닥글 · 각주와 자동 번호 · 글머리표 기호는 읽지 않습니다/);
+    assert.match(await page.locator('[data-mf-hwp-skip]').textContent(), /자동 번호 · 글머리표 기호와 그림 · 수식 · 차트는 읽지 않고, 제목도 보통 문단으로 읽습니다\. 머리글 · 각주 · 메모처럼 뺀 것이 있으면 따로 알립니다\./);
     assert.match(await page.locator('[data-mf-chosen]').textContent(), /한글 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다/);
     assert.equal(await page.locator('[data-mf-error]:not([hidden])').count(), 0);
     await checkScreen(page, `① 한글 고름 ${width}`, width);
@@ -427,6 +448,42 @@ for (const [width, name, buffer, format] of [
     assert.equal(src.input.extract.text, sent.text, '보낸 가린 글이 원문');
   });
 }
+
+test('360px 무거운 한글 파일: 읽는 중 표시 · 화면이 굳지 않음(일꾼 스레드) · 너무 복잡 안내는 파일 단추 바로 아래', async () => {
+  const page = await newPage(360);
+  await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn() } });
+  await page.goto(`${base}/admin/make-from/`);
+  await stage(page, 'input');
+  // 가장 긴 멈춤(long task) · 읽는 중 표시가 한 번이라도 떴는지
+  await page.evaluate(() => {
+    window.__longest = 0;
+    new PerformanceObserver((l) => {
+      for (const e of l.getEntries()) window.__longest = Math.max(window.__longest, e.duration);
+    }).observe({ type: 'longtask', buffered: false });
+    window.__picking = '';
+    new MutationObserver(() => {
+      const el = document.querySelector('[data-mf-picking] [role="status"]');
+      if (el) window.__picking = el.textContent;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const t0 = Date.now();
+  await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 무거운 표.hwpx', mimeType: 'application/octet-stream', buffer: HWPX_GRID });
+  await page.locator('[data-mf-file-error]').waitFor();
+  const took = Date.now() - t0;
+  assert.equal(await fileErrorText(page), HWP_ERROR_TEXT.too_complex);
+  await fileErrorNearButtons(page);
+  assert.equal(await page.evaluate(() => window.__picking), '[가짜] 무거운 표.hwpx 파일을 읽는 중입니다.');
+  const longest = await page.evaluate(() => window.__longest);
+  console.log(`  무거운 한글 파일: ${took}ms 만에 안내, 화면 가장 긴 멈춤 ${Math.round(longest)}ms`);
+  assert.ok(longest < 500, `화면이 ${longest}ms 굳음`);
+  assert.ok(took < 5000, `${took}ms`);
+  await checkScreen(page, '무거운 한글 파일 안내 360', 360);
+  await shot(page, '10-hwp-too-complex-360.png');
+  // 같은 화면에서 읽을 수 있는 파일을 고르면 안내는 사라지고 결과 한 줄
+  await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 새 반.hwp', mimeType: 'application/octet-stream', buffer: HWP });
+  await page.locator('[data-mf-chosen="hwp"]').waitFor();
+  assert.equal(await page.locator('[data-mf-file-error]').count(), 0);
+});
 
 test('360px PDF → 파일째 · 칸은 "확인 필요"(노란 칸) → [직접 쓰기로 바꾸기]는 틀 고르기부터, 본문에 문장 · 표', async () => {
   const page = await newPage(360);
