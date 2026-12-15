@@ -10,7 +10,14 @@
  *   evidence_unknown   자료에 없는 근거 번호
  *   reaction           학생 반응 · 칭찬 · 다음 시간 낱말(REACTION_STEMS)이 선생님 글(m · a)에 없는데 나옴
  *   other_org          다른 학원 · 기관 이름 모양(ai-extract/verify.ts otherOrgs 재사용 — 조사가 붙은 꼴도, 우리 센터 이름은 뺌)
- *   look_voice         느낌표 · "친구들"(docs/19 B안, 총괄 결정 2026-12-16)
+ *   look_voice         느낌표 · "친구"(docs/19 B안, 총괄 결정 2026-12-16)
+ *   look_ending        합니다체(…니다)로 끝나지 않는 문장(도입 · 단계 · 마무리 · 요약 · [참고] 정의 · 원리 · 생활 예 — 반말 · 명사형)
+ *   look_results       본사 · 합격 · 실적 낱말(숫자가 없어도)
+ *   name_suspect       메모 입력과 같은 판별(maskInput suspects — 호칭 없는 "민준이가" 꼴)로 이름일 수 있는 낱말. "이름 아님" 답(notNames)은 뺀다.
+ *                      결과 nameSuspects 로 칸 · 낱말을 돌려준다(화면이 "이름인가요?"를 묻는다)
+ *   (카드 칸)          해요체 · 부탁 어미(toneGuard — 짧은 명사구는 된다)
+ * 숫자(digit)는 aiTextCheck 가 막은 뒤, 선생님 글에 같은 숫자 + 단위가 있는 측정값만 푼다(look-rules.ts measureAllowed — allowed 에 남김).
+ * 경고(warn — 막지 않음): look_unsupported 근거 줄 · 선생님 글에 없는 도구 · 재료 · 결과 낱말(look-rules.ts THING_WORDS), 사람 이름 의심(aiTextCheck).
  *   photos             단계 사진 번호가 없는 번호 · 두 단계에 겹침 · 묶음 0장이나 5장 이상
  *   steps              활동 단계 5개 이상
  *   length             도입 80 · 마무리 90(띄어쓰기 뺀) · [참고] 글 200 · 카드 칸 · 비어 있음
@@ -21,7 +28,8 @@
 import { AI_LIMITS_FOR, aiTextCheck, CLASS_LOOK_LIMITS as LL, maskInput, type AiGuardContext, type AllowedHit } from '../_shared/ai-guard.ts';
 import { otherOrgs } from '../ai-extract/verify.ts';
 import { toneGuard } from './handler.ts';
-import { factSources, readFact, teacherSources, type LookFact, type LookSource, type MaskedLook } from './look-request.ts';
+import { factSources, lookAllowTerms, readFact, teacherSources, type LookFact, type LookSource, type MaskedLook } from './look-request.ts';
+import { extraOrgs, measureAllowed, notFormalEndings, RESULT_WORD_RE, teacherMeasures, unsupportedThings } from './look-rules.ts';
 import { REACTION_STEMS } from './look-prompt.ts';
 
 export const SHORT_MESSAGE = '자료가 적어 짧게 만들었습니다.';
@@ -144,9 +152,10 @@ function draftOf(v: unknown): LookDraft | null | 'bad' {
 /**
  * AI 응답(JSON) → LookOutput. 모양이 틀리면 null(handler 가 error · bad_output_shape).
  * 호출 1: 자료표 · 묶음 · 물음은 줄마다 보고 틀린 줄만 버린다. 물음이 하나라도 남으면 글은 버린다(물음 먼저 — 계획서 6-2).
- *   물음도 글도 없으면 null. 호출 2 · 다시 만들기: 글이 있어야 한다(물음 칸은 읽지 않는다 — 되묻기는 한 번).
+ *   물음도 글도 없으면 null. allowQuestions false(이 글에서 이미 물음을 냄)면 물음은 버리고(dropped) 글이 있어야 한다.
+ *   호출 2 · 다시 만들기: 글이 있어야 한다(물음 칸은 읽지 않는다 — 되묻기는 한 번).
  */
-export function parseLookOutput(raw: unknown, step: MaskedLook['step'], photoCount: number, requestFacts: readonly LookFact[]): LookOutput | null {
+export function parseLookOutput(raw: unknown, step: MaskedLook['step'], photoCount: number, requestFacts: readonly LookFact[], allowQuestions = true): LookOutput | null {
   if (!isRecord(raw)) return null;
   const draft = draftOf(raw.draft);
   if (draft === 'bad') return null;
@@ -192,6 +201,11 @@ export function parseLookOutput(raw: unknown, step: MaskedLook['step'], photoCou
     }
     questions.push({ id: `q${questions.length + 1}`, text: q.text.trim(), choices });
   }
+  // 되묻기는 한 글에 한 번(재작업 A-2): 이미 물음을 낸 글이면 물음은 버리고 글이 있어야 한다
+  if (!allowQuestions && questions.length) {
+    dropped.questions += questions.length;
+    questions.length = 0;
+  }
   if (questions.length) return { facts, groups, questions, draft: null, dropped };
   if (!draft) return null;
   return { facts, groups, questions, draft, dropped };
@@ -206,7 +220,10 @@ const ORG_MASK = '[기관]';
  * 기관 꼬리 낱말 뒤에 빈칸을 넣은 글로 찾는다("가짜비교학원 에서"). 앞말이 일반 말(수학 · 우리 …)이거나 우리 센터 이름이면 뺀다(otherOrgs 그대로).
  */
 export function orgsIn(text: string, centerName: string): string[] {
-  return otherOrgs(text.replace(/(어학원|학원|아카데미|교습소|공부방)(?=[가-힣])/gu, '$1 '), [centerName]);
+  const found = otherOrgs(text.replace(/(어학원|학원|아카데미|교습소|공부방)(?=[가-힣])/gu, '$1 '), [centerName]);
+  // 에듀 · 교육센터 · 교육원 · 러닝센터(look-rules.ts extraOrgs — 재작업 B-5)
+  for (const o of extraOrgs(text, [centerName])) if (!found.includes(o)) found.push(o);
+  return found;
 }
 
 /** 자료표 · 물음 글 가리기. 이름(확실 · 답한 이름) · 전화 · 이메일은 maskInput, 다른 기관 이름은 [기관] */
@@ -232,6 +249,29 @@ export function maskOutputLists(out: LookOutput, names: readonly string[], asked
   const facts = out.facts.map((f) => ({ photo: f.photo, scene: m(f.scene), tools: f.tools.map(m).filter(Boolean), printed: m(f.printed), handwriting: m(f.handwriting) }));
   const questions = out.questions.map((q) => ({ id: q.id, text: m(q.text), choices: q.choices.map(m).filter(Boolean) }));
   return { facts, questions, masked };
+}
+
+/**
+ * 자료표 · 물음(가린 뒤)에서 이름일 수 있는 낱말(재작업 C-1 · B-4). 메모 입력과 같은 판별(maskInput suspects), "이름 아님" 답은 뺀다.
+ * item 은 facts · questions 배열 번호(0부터).
+ */
+export function listSuspects(
+  facts: readonly LookFact[],
+  questions: readonly LookQuestion[],
+  names: readonly string[],
+  notNames: readonly string[],
+): { field: 'fact' | 'question'; where: 'facts' | 'questions'; item: number; word: string }[] {
+  const out: { field: 'fact' | 'question'; where: 'facts' | 'questions'; item: number; word: string }[] = [];
+  const look = (field: 'fact' | 'question', item: number, texts: readonly string[]) => {
+    for (const t of texts) {
+      for (const x of maskInput(t, { names, notNames }).suspects) {
+        if (!out.some((o) => o.field === field && o.item === item && o.word === x.text)) out.push({ field, where: field === 'fact' ? 'facts' : 'questions', item, word: x.text });
+      }
+    }
+  };
+  facts.forEach((f, i) => look('fact', i, [f.scene, ...f.tools, f.printed, f.handwriting]));
+  questions.forEach((q, i) => look('question', i, [q.text, ...q.choices]));
+  return out;
 }
 
 // ── 본문 잇기 ───────────────────────────────────────────
@@ -319,6 +359,8 @@ export interface LookCheckResult {
   passed: boolean;
   hits: LookHit[];
   allowed: AllowedHit[];
+  /** 이름일 수 있는 낱말(칸 · 자리 · 낱말) — 화면이 "이름인가요?"를 묻는다. 있으면 passed false(name_suspect) */
+  nameSuspects: { field: LookField; where: string; word: string }[];
   /** 문장마다 근거(화면 근거 보기 · 원장님 확인) */
   evidence: { where: string; text: string; from: string[] }[];
   short: boolean;
@@ -346,9 +388,21 @@ const WHY = {
   card_flow: `흐름 카드는 ${LL.card.stepsMin}~${LL.card.stepsMax}칸입니다.`,
   card_kind: '카드 종류는 비교(compare) · 흐름(flow) 가운데 하나입니다.',
   empty: '비어 있습니다.',
+  ending: '문장은 합니다체(…습니다 · …ㅂ니다)로 끝냅니다(반말 · 명사형 끝 없음 — docs/19).',
+  results: '수업 살펴보기 글에는 본사 · 합격 · 실적 이야기를 쓰지 않습니다.',
+  name: '사람 이름일 수 있는 낱말입니다. 이름이면 빼고, 이름이 아니면 "이름 아님"으로 답해 주세요.',
+  unsupported: '근거 줄과 선생님 글에 없는 도구 · 재료 · 결과 낱말입니다. 실제 수업에 있었는지 확인해 주세요.',
 } as const;
 
 const squashSpace = (s: string) => s.normalize('NFC').replace(/\s+/g, '');
+
+/** 이름 의심 낱말(뒤 조사 하나를 뗀 꼴 포함)이 선생님 글(빈칸 뺀)에 있는가 */
+const NAME_TAIL_RE = /(?:에게|한테|께서|이가|이는|이를|이의|이와|이도|이랑|이|가|은|는|을|를|의|와|과|도|랑)$/u;
+function inTeacherText(word: string, teacherSquash: string): boolean {
+  const w = squashSpace(word);
+  const forms = [w, w.replace(NAME_TAIL_RE, '')].filter((x) => [...x].length >= 2);
+  return forms.some((x) => teacherSquash.includes(x));
+}
 
 /** 본문 aiTextCheck 의 걸림 → 어느 부분인지(문장 앞 스무 글자로 찾는다) */
 function whereOf(sentence: string, parts: readonly { where: string; text: string }[], fallback: string): string {
@@ -364,18 +418,31 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
   const hits: LookHit[] = [];
   const add = (rule: string, field: LookField, where: string, sentence: string, match: string, why: string, level: 'block' | 'warn' = 'block') =>
     hits.push({ rule, field, where, sentence, match, why, level });
+  const nameSuspects: LookCheckResult['nameSuspects'] = [];
   const sources: LookSource[] = [...teacherSources(ctx.data), ...factSources(ctx.facts)];
   const ids = new Set(sources.map((s) => s.id));
   const teacherText = sources
     .filter((s) => s.teacher)
     .map((s) => s.text)
     .join('\n');
+  const teacherSquash = squashSpace(teacherText);
   const parts = textParagraphs(d);
   const body = parts.map((p) => p.text).join('\n\n');
+  // 선생님 글 측정값(재작업 B-1): 숫자 걸림 가운데 같은 숫자 + 단위가 선생님 글에 있는 것은 풀어 allowed 에 남긴다
+  const measures = teacherMeasures(lookAllowTerms(ctx.data, []));
+  const allowed: AllowedHit[] = [];
+  const measured = (h: { rule: string; sentence: string; match: string }, field: AllowedHit['field']): boolean => {
+    if (h.rule !== 'digit') return false;
+    const r = measureAllowed(h.sentence, h.match, measures);
+    if (!r) return false;
+    allowed.push({ field, match: r.match, token: r.token, source: r.source, fromReference: false });
+    return true;
+  };
 
   // 1) 공용 검사(원칙 1 · 금지 문구 · 개인정보 · 보이지 않는 글자 · 본사 실적 · 길이) + 말투
   const main = aiTextCheck({ title: d.title, summary: d.summary, body }, { ...ctx.guard, limits: AI_LIMITS_FOR('class_look') });
   for (const h of main.hits) {
+    if (measured(h, h.field)) continue;
     const field = h.field === 'heading' ? 'body' : h.field;
     add(h.rule, field, field === 'body' ? whereOf(h.sentence, parts, 'body') : field, h.sentence, h.match, h.why, h.level);
   }
@@ -384,7 +451,7 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
     const field = h.field === 'heading' ? 'body' : h.field;
     add(h.rule, field, field === 'body' ? whereOf(h.sentence, parts, 'body') : field, h.sentence, h.match, h.why);
   }
-  const allowed: AllowedHit[] = [...(main.allowed ?? [])];
+  allowed.push(...(main.allowed ?? []));
 
   // 2) 근거 번호
   const evidence: LookCheckResult['evidence'] = [];
@@ -395,6 +462,9 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
       evidence.push({ where, text, from: s.from });
       if (s.from.length === 0) add('evidence_missing', 'body', where, text, '근거 없음', WHY.evidence_missing);
       for (const id of s.from) if (!ids.has(id)) add('evidence_unknown', 'body', where, text, id, WHY.evidence_unknown);
+      for (const bad of notFormalEndings(text)) add('look_ending', 'body', where, bad, bad.split(/\s+/u).at(-1) ?? bad, WHY.ending);
+      const cited = sources.filter((x) => s.from.includes(x.id)).map((x) => x.text);
+      for (const w of unsupportedThings(text, [...cited, teacherText].join('\n'))) add('look_unsupported', 'body', where, text, w, WHY.unsupported, 'warn');
     }
   };
   eachSentence('intro', d.intro);
@@ -429,7 +499,26 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
     for (const org of orgsIn(text, ctx.centerName)) add('other_org', t.field, t.where, text, org, WHY.other_org);
     for (const m of text.matchAll(/[!！]/g)) add('look_voice', t.field, t.where, text, m[0], WHY.exclaim);
     for (const m of text.matchAll(/친구/g)) add('look_voice', t.field, t.where, text, m[0], WHY.friends);
+    for (const m of text.matchAll(RESULT_WORD_RE)) add('look_results', t.field, t.where, text, m[0], WHY.results);
+    for (const x of maskInput(text, { names: ctx.guard.knownNames ?? [], notNames: ctx.guard.notNames ?? [] }).suspects) {
+      // 선생님 글에 이미 있던 낱말은 입력 쪽에서 같은 판별을 거쳤다(이름이면 그때 물었다) — AI 가 새로 들인 낱말만 묻는다
+      if (inTeacherText(x.text, teacherSquash)) continue;
+      add('name_suspect', t.field, t.where, text, x.text, WHY.name);
+      if (!nameSuspects.some((n) => n.where === t.where && n.word === x.text)) nameSuspects.push({ field: t.field, where: t.where, word: x.text });
+    }
   }
+  // 합니다체 끝: 요약 · [참고] 정의 · 원리 · 생활 예(제목 · 카드 칸은 명사구도 된다)
+  const formal: { field: LookField; where: string; text: string }[] = [
+    { field: 'summary', where: 'summary', text: d.summary },
+    ...(c
+      ? [
+          { field: 'concept' as const, where: 'concept.definition', text: c.definition },
+          { field: 'concept' as const, where: 'concept.principle', text: c.principle },
+          ...c.examples.map((e) => ({ field: 'concept' as const, where: 'concept.examples', text: e })),
+        ]
+      : []),
+  ];
+  for (const t of formal) for (const bad of notFormalEndings(t.text)) add('look_ending', t.field, t.where, bad, bad.split(/\s+/u).at(-1) ?? bad, WHY.ending);
 
   // 4) 사진 묶음 · 단계 수 · 도입 · 마무리 길이
   const seen = new Set<number>();
@@ -455,15 +544,21 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
     const cc = aiTextCheck({ title: c.title, summary: c.definition, body: cBody }, { ...ctx.guard, limits: NO_LIMIT });
     for (const h of cc.hits) {
       if (h.rule === 'length') continue;
+      if (measured(h, h.field)) continue;
       const where = h.field === 'title' ? 'concept.title' : h.field === 'summary' ? 'concept.definition' : 'concept.principle';
       add(h.rule, 'concept', where, h.sentence, h.match, h.why, h.level);
     }
     allowed.push(...(cc.allowed ?? []));
     const cardText = conceptTexts[conceptTexts.length - 1].text;
     const ccard = aiTextCheck({ title: '참고', summary: '참고', body: cardText }, { ...ctx.guard, limits: NO_LIMIT });
-    for (const h of ccard.hits) if (h.rule !== 'length') add(h.rule, 'concept', 'concept.card', h.sentence, h.match, h.why, h.level);
+    for (const h of ccard.hits) if (h.rule !== 'length' && !measured(h, 'body')) add(h.rule, 'concept', 'concept.card', h.sentence, h.match, h.why, h.level);
     allowed.push(...(ccard.allowed ?? []));
     const ct = toneGuard({ title: c.title, summary: c.definition, body: cBody });
+    // 카드 칸: 짧은 명사구는 되지만 해요체 · 부탁 어미는 막는다(재작업 B-3)
+    const cells = [c.card.subtitle ?? '', c.card.left?.label ?? '', c.card.left?.line ?? '', c.card.right?.label ?? '', c.card.right?.line ?? '', ...(c.card.steps ?? []).flatMap((x) => [x.label, x.line]), c.card.band];
+    for (const cellText of cells.filter((x) => x.trim() !== '')) {
+      for (const h of toneGuard({ title: '', summary: '', body: cellText }).blocks) add(h.rule, 'concept', 'concept.card', cellText, h.match, h.why);
+    }
     for (const h of ct.blocks) add(h.rule, 'concept', h.field === 'title' ? 'concept.title' : h.field === 'summary' ? 'concept.definition' : 'concept.principle', h.sentence, h.match, h.why);
 
     const empty = (where: string, v: string) => {
@@ -522,5 +617,5 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
   });
   const textLen = [...body].length;
   const short = textLen < LL.bodyMin || d.steps.length < LL.stepsMin || ctx.data.photoCount < LL.photosMin;
-  return { passed: unique.every((h) => h.level === 'warn'), hits: unique, allowed, evidence, short };
+  return { passed: unique.every((h) => h.level === 'warn'), hits: unique, allowed, nameSuspects, evidence, short };
 }

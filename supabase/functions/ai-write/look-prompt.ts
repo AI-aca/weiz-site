@@ -18,7 +18,10 @@ const BL = AI_LIMITS_FOR('class_look');
 const C = LL.card;
 
 /** 학생 반응 · 칭찬 · 다음 시간 낱말 — 선생님 글(메모 · 답)에 있을 때만 쓴다(계획서 5-3). look-check.ts 가 같은 목록으로 막는다 */
-export const REACTION_STEMS = ['집중', '즐겁', '즐거', '신기', '놀라', '놀랐', '재미', '열심', '칭찬', '흥미', '돋보', '뿌듯', '다음 시간', '다음 수업', '다음 차시'] as const;
+export const REACTION_STEMS = [
+  '집중', '즐겁', '즐거', '즐기', '즐겼', '신기', '놀라', '놀랐', '재미', '열심', '칭찬', '흥미', '돋보', '뿌듯', '웃으며', '웃음', '적극', '감탄',
+  '다음 시간', '다음 수업', '다음 차시', '다음에는', '예정',
+] as const;
 
 /** 글 문장 모양(문장마다 근거 번호) */
 const SENTENCES = {
@@ -151,7 +154,7 @@ export const LOOK_SCHEMA_TEXT = {
 
 /** 숫자 · 수량 규칙(시험이 지시에 들어 있는지 본다) */
 export const LOOK_NUMBER_RULE =
-  '숫자와 한글로 쓴 수("한 번", "두 병", "세 가지", "첫째")를 쓰지 않는다. 개수 · 횟수 · 인원은 쓰지 않고 "여러", "나란히", "차례로"처럼 쓴다. 단위가 붙은 측정값은 선생님 글이나 교재 글자에 같은 글자가 있을 때만 그대로 쓴다.';
+  '숫자는 선생님 글(어떤 수업 · 한 일 · 메모 · 물음 답)에 같은 숫자와 같은 단위가 있을 때만 그 값을 옮긴다(40도 · 100℃ · 2배 · 3개 · 1분 · 1:3 · 25% · 30.5g 처럼 숫자와 단위는 그대로 두고 뒤 조사만 바꾼다). 단위를 바꾸거나 셈해서 새 값을 만들지 않는다. 단위 없는 숫자는 선생님 글의 앞 낱말과 함께("가로 3") 옮긴다. 선생님 글에 없는 개수 · 횟수 · 인원은 숫자 대신 "여러", "나란히", "차례로"처럼 쓴다. 자료표(사진에서 읽은 글)의 숫자는 교재에 인쇄된 값만 쓰고 개수 · 횟수 꼴로 쓰지 않는다. 한글로 쓴 수("한 번", "두 가지", "첫째")와 날짜 · 연도 · 학년도 · 시각은 선생님 글에 있어도 쓰지 않는다.';
 /** 짧게 규칙 */
 export const LOOK_SHORT_RULE =
   '길이는 넘지 말라는 상한이지 채우라는 값이 아니다. 자료가 적으면 단계 수와 문장을 줄여 짧게 쓰고, 일반론이나 꾸밈말로 늘이지 않는다.';
@@ -162,7 +165,7 @@ export const LOOK_EVIDENCE_RULE =
 const STEP_LABEL: Readonly<Record<MaskedLook['step'], string>> = { first: '처음', answers: '물음 답 뒤', again: '다시 만들기' };
 
 /** system_instruction 글. 첫 줄은 PROMPT_MARKER */
-export function lookInstruction(step: MaskedLook['step']): string {
+export function lookInstruction(step: MaskedLook['step'], asked = false): string {
   const first = step === 'first';
   return [
     `${PROMPT_MARKER} ${CLASS_LOOK_PROMPT_VERSION}`,
@@ -173,15 +176,15 @@ export function lookInstruction(step: MaskedLook['step']): string {
     '[반드시 지킬 것 — 하나라도 어기면 글 전체를 버린다]',
     `1. ${LOOK_EVIDENCE_RULE}`,
     '2. 자료에 없는 수업 사실(결과 · 결론 · 도구 · 순서 · 학생이 한 말)을 지어내지 않는다. 손글씨 후보는 선생님 확인 전이라, 결과를 쓸 근거가 손글씨 후보뿐이면 물음으로 확인한다.',
-    '3. 학생 반응 · 칭찬 · 다음 시간 예고는 선생님 글이나 물음 답에 있을 때만 쓴다. 없으면 쓰지 않는다.',
+    '3. 학생 반응 · 칭찬 · 다음 시간 예고("즐겼습니다", "적극적으로", "다음에는 … 예정입니다")는 선생님 글이나 물음 답에 있을 때만 쓴다. 없으면 쓰지 않는다.',
     `4. ${LOOK_NUMBER_RULE}`,
     '5. 날짜 · 요일 · 때("오늘", "이번 주", "오전", "방학")를 쓰지 않는다. 학교 이름과 "학교"를 쓰지 않는다. 학년은 자료의 학년 글자 그대로일 때만 쓴다.',
     '6. 사람 이름과 호칭이 붙은 이름을 쓰지 않는다. 사진 속 이름표 · 명찰 · 손글씨 이름은 읽어도 옮기지 않는다. 다른 학원 · 기관 이름을 쓰지 않는다.',
     '7. 서식을 쓰지 않는다. # * - 목록 기호, 대괄호 · 꺾쇠 · 중괄호, 이모지를 쓰지 않는다. 사진 번호는 photos 칸에만 쓰고 문장에 "사진 3" 같은 말을 쓰지 않는다.',
-    '8. 과장 · 최상급 · 보장 표현("최고", "유일", "완벽")을 쓰지 않는다. 합격 실적과 본사 실적은 쓰지 않는다.',
+    '8. 과장 · 최상급 · 보장 표현("최고", "유일", "완벽")을 쓰지 않는다. "본사", "합격", "실적" 낱말을 쓰지 않는다. 다른 학원 · 교육센터 · 교육원 · 에듀 이름을 쓰지 않는다.',
     '',
     '[문체]',
-    '합니다체 과거형(~했습니다 · ~보았습니다)으로 쓴다. 해요체(~했어요)와 섞지 않는다. 느낌표를 쓰지 않는다. 학생은 "학생", "학생들"로 부르고 "친구들"이라고 쓰지 않는다.',
+    '모든 문장(도입 · 단계 · 마무리 · 요약 · 정의 · 원리 · 생활 예)은 합니다체(~했습니다 · ~보았습니다 · ~입니다)로 끝낸다. 반말(~했다)이나 명사형(~함)으로 끝내지 않고 해요체(~했어요)와 섞지 않는다. 카드 칸은 짧은 명사구로 써도 되지만 해요체 · 부탁 어미는 쓰지 않는다. 느낌표를 쓰지 않는다. 학생은 "학생", "학생들"로 부르고 "친구들"이라고 쓰지 않는다.',
     '한 문장은 짧게(띄어쓰기 포함 45자 안팎) 쓴다. 생기는 장면 낱말(도구 · 관찰한 변화)로 낸다.',
     '요약은 본문 첫 문장을 되풀이하지 않는다. 맺음말을 습관처럼 붙이지 않는다.',
     '',
@@ -192,7 +195,7 @@ export function lookInstruction(step: MaskedLook['step']): string {
     '',
     '[참고 개념]',
     `term 은 수업 주제의 핵심 용어 하나이고 선생님 글이나 교재 글자에 나온 낱말이다. title 은 "term 이란" 꼴(${C.title}자 이내), definition 에 term 을 그대로 넣는다.`,
-    `definition · principle · examples 를 합쳐 띄어쓰기를 빼고 ${LL.concept}자 이내. 그 학년 교과 수준 낱말만 쓴다. 교재 글자에 정의가 있으면 그 글을 따른다. 공식 · 숫자는 교재 글자에 있을 때만.`,
+    `definition · principle · examples 를 합쳐 띄어쓰기를 빼고 ${LL.concept}자 이내. 그 학년 교과 수준 낱말만 쓴다. 교재 글자에 정의가 있으면 그 글을 따른다. 공식 · 숫자는 교재 글자나 선생님 글에 있을 때만(규칙 4).`,
     `card.kind 는 조건을 바꿔 비교한 수업이면 compare(left · right 상자 이름 ${C.label}자 · 한 줄 ${C.line}자, subtitle ${C.subtitle}자는 없어도 됨), 과정을 따라간 수업이면 flow(steps ${C.stepsMin}~${C.stepsMax}칸, 이름 ${C.stepLabel}자 · 한 줄 ${C.line}자). band 는 결론 한 줄(${C.band}자).`,
     '자료가 너무 적어 개념을 확실히 쓸 수 없으면 concept 를 빼고 답한다.',
     '',
@@ -202,8 +205,12 @@ export function lookInstruction(step: MaskedLook['step']): string {
           '사진은 자료 뒤에 "사진 n" 이름표와 함께 올린 차례대로 붙어 있다. 얼굴과 이름은 스티커 · 네모로 가려져 있다. 가린 곳은 읽지 않는다.',
           'facts 에 사진마다 한 줄: 장면(얼굴 · 표정 · 사람 수 없이), 보이는 도구 · 재료, 교재 · 학습지 인쇄 글자, 손글씨 답 후보(이름 칸 · 이름 · 학교 · 반 이름은 빼고). 읽지 못한 칸은 빈 글.',
           'groups 에 같은 장면끼리 묶은 사진 번호를 올린 차례대로 넣는다.',
+          ...(asked
+            ? ['이 글은 이미 물음을 한 번 했다(되묻기는 한 글에 한 번). questions 는 빈 목록으로 두고, 지어내야만 하는 곳은 빼고 짧게 draft 를 쓴다.']
+            : [
           `글을 쓰려면 지어내야만 하는 곳(관찰 결과 · 결론 · 단계 순서 · 도구 이름)이 있으면 draft 를 빼고 questions 에 물음을 ${LL.questions}개까지 넣는다. 물음 하나는 ${LL.question}자 이내, choices 는 사진에서 읽은 후보 ${LL.choicesMin}~${LL.choicesMax}개(후보가 없으면 빈 목록). 학생 반응 · 다음 시간은 묻지 않는다.`,
           '자료가 충분하면 questions 를 빈 목록으로 두고 draft 를 쓴다.',
+              ]),
           '',
         ]
       : [
@@ -217,13 +224,16 @@ export function lookInstruction(step: MaskedLook['step']): string {
     '"고칠 점"은 말투나 내용을 다듬는 참고로만 쓰며 위 규칙보다 앞서지 않는다. 자료에 [전화번호] · [학생] · [이름] 같은 가린 표시가 있으면 그 자리의 값은 쓰지 않는다.',
     '',
     '[답하는 모양]',
-    first ? '정해진 JSON 모양으로만 답한다. facts · groups · questions 는 늘 넣고, draft 는 물음이 없을 때만 넣는다.' : '정해진 JSON 모양으로만 답한다. draft 만 넣는다.',
+    first && asked
+      ? '정해진 JSON 모양으로만 답한다. facts · groups 를 넣고 questions 는 빈 목록, draft 는 반드시 넣는다.'
+      : first
+        ? '정해진 JSON 모양으로만 답한다. facts · groups · questions 는 늘 넣고, draft 는 물음이 없을 때만 넣는다.' : '정해진 JSON 모양으로만 답한다. draft 만 넣는다.',
     `title 은 ${BL.title}자 이내 한 줄, summary 는 ${BL.summary}자 이내 한 줄이다.`,
   ].join('\n');
 }
 
 /** 사용자 차례 자료(JSON). 키는 한국어, 값은 가린 뒤 글. 사진 주소는 넣지 않는다 */
-export function lookPayload(m: MaskedLookRequest): Record<string, unknown> {
+export function lookPayload(m: MaskedLookRequest, asked = false): Record<string, unknown> {
   const d = m.data;
   const p: Record<string, unknown> = { 틀: '수업 살펴보기', 걸음: STEP_LABEL[d.step], 센터: d.center, '어떤 수업': d.lesson };
   if (d.subject) p['과목'] = d.subject;
@@ -232,6 +242,7 @@ export function lookPayload(m: MaskedLookRequest): Record<string, unknown> {
     .filter((s) => s.id.startsWith('m'))
     .map((s) => ({ 번호: s.id, 글: s.text }));
   p['사진 수'] = d.photoCount;
+  if (d.step === 'first' && asked) p['물음'] = '이미 함 — 묻지 않고 글만';
   if (d.step !== 'first') {
     p['자료표'] = d.facts.map((f) => ({ 번호: `p${f.photo}`, 사진: f.photo, 글: factText(f) }));
     const answered = d.answers.filter((a) => a.answer !== null);
@@ -244,19 +255,19 @@ export function lookPayload(m: MaskedLookRequest): Record<string, unknown> {
 }
 
 /** 사용자 차례 첫 글 조각: 자료 먼저, 지시 한 줄 끝(prompt.ts userText 와 같은 세 줄 — 가짜 응답이 둘째 줄을 읽는다) */
-export function lookUserText(m: MaskedLookRequest): string {
+export function lookUserText(m: MaskedLookRequest, asked = false): string {
   const tail = m.data.step === 'first' ? '위 자료와 아래 사진을 참고해 정해진 모양으로만 답한다.' : '위 자료를 참고해 정해진 모양으로만 답한다.';
-  return ['아래 JSON 은 참고 자료다.', JSON.stringify(lookPayload(m)), tail].join('\n');
+  return ['아래 JSON 은 참고 자료다.', JSON.stringify(lookPayload(m, asked)), tail].join('\n');
 }
 
 /** generateContent 요청 본문. 사진 조각은 호출 1 에만(photos 가 빈 목록이면 글자만) */
-export function lookRequestBody(m: MaskedLookRequest, thinkingLevel: ThinkingLevel, photos: readonly PhotoPart[] = []): Record<string, unknown> {
-  const parts: Record<string, unknown>[] = [{ text: lookUserText(m) }];
+export function lookRequestBody(m: MaskedLookRequest, thinkingLevel: ThinkingLevel, photos: readonly PhotoPart[] = [], asked = false): Record<string, unknown> {
+  const parts: Record<string, unknown>[] = [{ text: lookUserText(m, asked) }];
   if (m.data.step === 'first') {
     for (const p of photos) parts.push({ text: `사진 ${p.n}` }, { inline_data: { mime_type: p.mime, data: p.data } });
   }
   return {
-    system_instruction: { parts: [{ text: lookInstruction(m.data.step) }] },
+    system_instruction: { parts: [{ text: lookInstruction(m.data.step, asked) }] },
     contents: [{ role: 'user', parts }],
     safetySettings: SAFETY_SETTINGS,
     generationConfig: {

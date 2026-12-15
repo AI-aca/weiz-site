@@ -92,6 +92,7 @@ export const LOOK_INPUT_MESSAGE: Readonly<Record<string, string>> = {
   look_photo_url: '이 사이트 저장소에 올린 이 센터 사진만 AI 에 보낼 수 있습니다.',
   look_photo_unchecked: '얼굴 · 이름 가리기를 거쳐 저장한 사진만 AI 에 보낼 수 있습니다. 가리기를 거치지 않은 사진을 빼거나 다시 올린 뒤 글을 저장해 주세요.',
   look_photo_read: '사진을 읽지 못했습니다. 잠시 뒤 다시 해 주세요.',
+  look_no_reader: '지금은 서버가 사진을 읽을 수 없습니다. 잠시 뒤 다시 해 주세요.',
   look_photo_big: '사진 용량이 너무 큽니다. 사진을 다시 올려 주세요.',
   look_photo_type: '사진 형식(WebP · JPEG)이 아닌 파일이 있습니다.',
   look_bad_facts: '자료표가 올바르지 않습니다. AI 만들기를 처음부터 다시 해 주세요.',
@@ -153,7 +154,8 @@ export function parseLookData(step: unknown, data: Record<string, unknown>): { o
   for (const a of rawActs) {
     if (typeof a !== 'string') return fail('bad_data');
     if (clean(a) > LOOK_INPUT.line) return fail('look_activity_too_long');
-    if (a.trim() !== '') activities.push(a);
+    // 빈 줄도 남긴다 — 이름 물음 item 번호가 화면 칸 번호(0부터)와 같게(재작업 E). 근거 번호(m)는 maskLook 이 빈 줄을 뺀 뒤 매긴다
+    activities.push(a);
   }
 
   const rawPhotos = data.photos;

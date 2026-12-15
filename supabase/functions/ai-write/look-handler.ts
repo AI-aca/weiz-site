@@ -13,7 +13,7 @@ import { beginFailure, FAIL_MESSAGE, finishFailureCode, POST_LIMIT_MESSAGE, type
 import { fakeFetch } from './fake.ts';
 import { callGemini, type GeminiResult, type Usage } from './gemini.ts';
 import { fail, forLog, INPUT_LOG_MAX_BYTES, jsonBytes, toneGuard, type AdminRow, type Deps, type FinishArgs, type HandlerResult } from './handler.ts';
-import { checkLook, conceptData, lookBody, maskOutputLists, parseLookOutput, SHORT_MESSAGE, textParagraphs, type LookDraft, type LookHit } from './look-check.ts';
+import { checkLook, conceptData, listSuspects, lookBody, maskOutputLists, parseLookOutput, SHORT_MESSAGE, textParagraphs, type LookDraft, type LookHit } from './look-check.ts';
 import { photoGate, readPhotos, type PhotoPart } from './look-photos.ts';
 import { lookRequestBody } from './look-prompt.ts';
 import { lookAllowTerms, maskLook, type LookData } from './look-request.ts';
@@ -29,6 +29,9 @@ export interface LookArgs {
   /** 저장된 글의 가림 기록(posts.template_data.photo_checks) */
   savedChecks: unknown;
 }
+
+/** 글에 이름일 수 있는 낱말만 걸렸을 때 문구 */
+export const NAME_CONFIRM_DRAFT = 'AI 가 쓴 글에 사람 이름일 수 있는 낱말이 있습니다. 낱말마다 이름인지 알려 주세요.';
 
 const para = (ss: readonly { text: string }[]) =>
   ss
@@ -83,7 +86,7 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
   if (data.step === 'first') {
     if (!deps.photo) {
       deps.log('look_no_reader');
-      return fail('error', 'look_no_reader', { masked: m.masked });
+      return fail('error', 'look_no_reader', { masked: m.masked, message: INPUT_MESSAGE.look_no_reader });
     }
     const read = await readPhotos(gate.paths, deps.photo);
     if (!read.ok) {
@@ -91,6 +94,18 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
       return fail(read.code === 'look_photo_read' ? 'error' : 'input', read.code, { masked: m.masked, message: INPUT_MESSAGE[read.code] });
     }
     photos = read.parts;
+  }
+
+  // 4-2) 되묻기는 한 글에 한 번(재작업 A-2): 이 글의 앞선 기록(ai_runs.output_masked.kind = 'questions')이 있으면 이번 처음 걸음은 물음 없이 글을 쓰게 한다.
+  //      기록을 읽지 못하면 물은 것으로 본다(물음 없이 글 — 비용 · 횟수 쪽으로 안전)
+  let asked = false;
+  if (data.step === 'first' && deps.askedBefore && typeof req.post_id === 'number') {
+    try {
+      asked = await deps.askedBefore(req.post_id);
+    } catch {
+      deps.log('db_read_asked');
+      asked = true;
+    }
   }
 
   // 5) 기록 시작
@@ -134,7 +149,7 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
       fetch: config.mode === 'fake' ? fakeFetch : deps.fetch,
       url: GEMINI_ENDPOINT(MODEL),
       apiKey: config.mode === 'fake' ? '' : (deps.env.GEMINI_API_KEY ?? '').trim(),
-      body: lookRequestBody(m, config.thinkingLevel, photos),
+      body: lookRequestBody(m, config.thinkingLevel, photos, asked),
       now: deps.now,
       sleep: deps.sleep,
       deadlineMs: deps.deadlineMs,
@@ -152,7 +167,7 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
   }
 
   // 7) 응답 해석
-  const out = parseLookOutput(result.draft.raw, data.step, data.photos.length, m.data.facts);
+  const out = parseLookOutput(result.draft.raw, data.step, data.photos.length, m.data.facts, !asked);
   if (!out) {
     await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: null, p_error_code: 'bad_output_shape', p_http_status: result.status, ...tokens });
     deps.log('ai_bad_output_shape');
@@ -161,7 +176,9 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
   // 자료표 · 물음은 화면에만 간다 — 이름 · 연락처 · 다른 기관 이름은 가려서 돌려준다(호출 1 은 AI 가 사진에서 읽은 글)
   const lists = maskOutputLists(out, [...m.names, ...m.asked], m.asked, centerName);
   const masked = m.masked + lists.masked;
-  const common = { facts: lists.facts, groups: out.groups, dropped: out.dropped, tries_left: triesLeft, masked, mode: config.mode, suspects: [] };
+  // 자료표 · 물음의 이름일 수 있는 낱말(가리지 못한 호칭 없는 꼴) — 화면이 "이름인가요?"를 묻는다. 다음 걸음에 돌려보내면 maskLook 이 답을 받기 전까지 멈춘다
+  const listNames = listSuspects(lists.facts, lists.questions, [...m.names, ...m.asked], m.notNames);
+  const common = { facts: lists.facts, groups: out.groups, dropped: out.dropped, tries_left: triesLeft, masked, mode: config.mode, asked_before: asked, suspects: [] };
 
   // 8) 물음(호출 1 만): 글 없이 물음을 돌려준다
   if (!out.draft) {
@@ -173,7 +190,7 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
       p_http_status: result.status,
       ...tokens,
     });
-    return { status: 200, body: { ok: true, kind: 'questions', run_id: runId, questions: lists.questions, ...common } };
+    return { status: 200, body: { ok: true, kind: 'questions', run_id: runId, questions: lists.questions, name_suspects: listNames, ...common } };
   }
 
   // 9) 글 검사
@@ -216,11 +233,34 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
     ...tokens,
   });
 
-  const evidence = { evidence: checks.evidence, allowed: checks.allowed };
+  const evidence = { evidence: checks.evidence, allowed: checks.allowed, name_suspects: [...checks.nameSuspects, ...listNames] };
   if (checks.passed) {
     return {
       status: 200,
       body: { ok: true, kind: 'draft', run_id: runId, ...draftOut, checks: { passed: true, hits: checks.hits }, ...evidence, ...shortOut, ...toneOut, ...common },
+    };
+  }
+  // 걸린 것이 이름 물음(name_suspect)뿐이면 확인 필요: 글을 함께 돌려주고, 화면이 낱말마다 "이름인가요?"를 묻는다(재작업 B-4).
+  // 모두 "이름 아님"이면 화면은 이 글을 쓸 수 있다(나머지 검사는 통과 — 다시 부르지 않아 횟수를 쓰지 않음). 하나라도 이름이면 고쳐 쓰거나 again 에 name_answers 로 다시 만든다
+  const blocks = checks.hits.filter((h) => h.level === 'block');
+  if (blocks.every((h) => h.rule === 'name_suspect')) {
+    return {
+      status: 200,
+      body: {
+        ok: false,
+        reason: 'confirm',
+        code: 'name_confirm',
+        message: NAME_CONFIRM_DRAFT,
+        kind: 'draft',
+        run_id: runId,
+        draft: draftOut,
+        hits: blocks,
+        warns: checks.hits.filter((h) => h.level === 'warn'),
+        ...evidence,
+        ...shortOut,
+        ...toneOut,
+        ...common,
+      },
     };
   }
   return {

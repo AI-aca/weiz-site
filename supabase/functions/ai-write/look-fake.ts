@@ -8,7 +8,7 @@
  *   [가짜:흐름]     F2 초4 수학 쌓기나무 — 흐름 카드(flow)                                              → passed
  *   [가짜:사진적음] F4 초6 수학 비와 비율 — 단계 2 · 짧은 글 · [참고] 없음                              → passed + short
  *   [가짜:되묻기]   F5 초6 과학 지레 — 호출 1 은 물음 2개(글 없음). 호출 2 는 답한 물음을 근거(a)로 쓴 글,
- *                   모두 건너뛰면 짧은 글(+ short) · [참고] 없음                                          → questions → passed
+ *                   모두 건너뛰면 짧은 글(+ short) · [참고] 없음. 이미 물음을 낸 글의 처음 걸음은 물음 없이 짧은 글     → questions → passed
  *   [가짜:섞임]     F6 초5 과학 자석 — 학생 이름 · 다른 학원 이름 · 과장 낱말 · 느낌표 · 친구들 · 반응 낱말   → rejected
  *   [가짜:근거없음] F1 글에 근거 없는 문장 · 없는 번호 · 메모에 없는 반응 낱말                            → rejected
  *   공용 표시([가짜:키] · [가짜:결제] · [가짜:한도] · [가짜:느림] · [가짜:차단] · [가짜:고장] · [가짜:모양])는 fake.ts 가 먼저 본다.
@@ -38,6 +38,8 @@ export interface LookFakeInput {
   a: string[];
   /** 선생님 글을 이은 것(표시 찾기) */
   memo: string;
+  /** 이 글에서 이미 물음을 냈다(자료 "물음" 칸 — 되묻기는 한 번) */
+  asked?: boolean;
 }
 
 export function readLookPayload(json: Record<string, unknown>): LookFakeInput {
@@ -51,6 +53,7 @@ export function readLookPayload(json: Record<string, unknown>): LookFakeInput {
     p: list(json['자료표']).map((x) => String(x['번호'] ?? '')).filter(Boolean),
     a: list(json['물음 답']).map((x) => String(x['번호'] ?? '')).filter(Boolean),
     memo: teacher.map((x) => String(x['글'] ?? '')).join('\n'),
+    asked: typeof json['물음'] === 'string',
   };
 }
 
@@ -105,7 +108,7 @@ const CIRCUIT: Lesson = {
       band: '잇는 방법에 따라 전구 밝기가 달라짐',
     },
     definition: '회로는 전기가 흐르도록 전지와 전선, 전구를 끊기지 않게 이은 길입니다.',
-    principle: '전구를 줄지어 이으면 전기가 지나는 길이 하나뿐이라 전구가 늘수록 어두워집니다. 나란히 이으면 전구마다 길이 따로 생겨 밝기가 비슷하게 유지됩니다.',
+    principle: '전구를 줄지어 이으면 전기가 지나는 길이 갈라지지 않아 전구가 늘수록 어두워집니다. 나란히 이으면 전구마다 길이 따로 생겨 밝기가 비슷하게 유지됩니다.',
     examples: ['집 안의 전등은 나란히 이어져 있어 하나를 꺼도 다른 전등은 켜져 있습니다.'],
   },
   scenes: ['교재의 회로 그림을 보는 장면', '집게 전선으로 전지와 전구를 잇는 장면', '전구를 줄지어 이은 회로에 불이 켜진 장면', '전구를 나란히 이은 회로를 꾸미는 장면', '공책에 회로 그림을 그리는 장면'],
@@ -121,7 +124,7 @@ const BLOCKS: Lesson = {
   intro: ['쌓기나무로 모양을 만들고 여러 방향에서 본 모양을 그려 본 수학 수업이었습니다.', '보는 방향에 따라 그림이 어떻게 달라지는지 차근차근 살폈습니다.'],
   steps: [
     ['학생들은 쌓기나무를 쌓아 저마다 모양을 만들었습니다.', '만든 모양을 모둠끼리 바꾸어 이리저리 돌려 보며 살펴보았습니다.'],
-    ['위, 앞, 옆에서 본 모양을 모눈종이에 차례로 그렸습니다.', '같은 모양이어도 보는 방향에 따라 그림이 달라지는 것을 확인했습니다.'],
+    ['위, 앞, 옆에서 본 모양을 모눈 종이에 차례로 그렸습니다.', '같은 모양이어도 보는 방향에 따라 그림이 달라지는 것을 확인했습니다.'],
     ['이어서 그린 그림만 보고 쌓기나무 모양을 다시 쌓아 보았습니다.', '그림과 쌓은 모양을 맞대며 틀린 곳을 찾아 고쳤습니다.', '고친 모양이 처음 모양과 같은지 모둠끼리 확인했습니다.'],
     ['모둠마다 쌓은 모양과 그림을 나란히 놓고 서로 견주었습니다.'],
   ],
@@ -142,8 +145,8 @@ const BLOCKS: Lesson = {
     principle: '한 방향에서 본 그림만으로는 가려진 쌓기나무를 알기 어렵습니다. 위, 앞, 옆에서 본 그림을 함께 보면 쌓은 모양을 알 수 있습니다.',
     examples: ['상자를 쌓아 둔 창고도 위와 옆에서 보면 쌓인 모양을 알 수 있습니다.'],
   },
-  scenes: ['쌓기나무를 쌓는 장면', '모눈종이에 모양을 그리는 장면', '그림을 보고 다시 쌓는 장면'],
-  tools: ['쌓기나무', '모눈종이', '색연필'],
+  scenes: ['쌓기나무를 쌓는 장면', '모눈 종이에 모양을 그리는 장면', '그림을 보고 다시 쌓는 장면'],
+  tools: ['쌓기나무', '모눈 종이', '색연필'],
   printed: '쌓기나무로 모양 만들기',
   handwriting: '',
 };
@@ -180,7 +183,7 @@ const LEVER_CONCEPT = {
     right: { label: '받침점 멀리', line: '물체를 들 때 힘이 더 듦' },
     band: '받침점 자리에 따라 드는 힘이 달라짐',
   },
-  definition: '지레는 막대와 받침점을 써서 작은 힘으로 물체를 움직이는 도구입니다.',
+  definition: '지레는 막대와 받침점을 써서 작은 힘으로 물체를 옮기는 도구입니다.',
   principle: '받침점이 물체에 가까울수록 힘을 주는 곳까지의 거리가 길어져 힘이 덜 듭니다.',
   examples: ['병따개와 시소는 지레의 원리를 씁니다.'],
 };
@@ -227,7 +230,8 @@ export function lookFakeReply(input: LookFakeInput): Record<string, unknown> {
   const wrap = (draft: Record<string, unknown>) => (first ? { facts, groups, questions: [], draft } : { draft });
 
   if (kind === '되묻기') {
-    if (first) return { facts, groups, questions: LEVER_QUESTIONS };
+    // 이미 물음을 낸 글(asked)의 처음 걸음은 물음 없이 짧은 글(모두 건너뛴 것과 같음)
+    if (first && !input.asked) return { facts, groups, questions: LEVER_QUESTIONS };
     const a1 = input.a.includes('a1');
     const a2 = input.a.includes('a2');
     const g = fakeGroups(n, 3);

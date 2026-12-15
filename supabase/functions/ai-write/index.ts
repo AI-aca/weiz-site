@@ -98,6 +98,18 @@ Deno.serve(async (req: Request) => {
       if (error || !data) return null;
       return new Uint8Array(await data.arrayBuffer());
     },
+    async askedBefore(postId) {
+      // 되묻기는 한 글에 한 번(재작업 A-2): 이 글의 앞선 class_look 기록에 물음 응답이 있었는가(서버 접속 — ai_runs select 는 service_role 에 허용됨)
+      const { data, error } = await server
+        .from('ai_runs')
+        .select('id')
+        .eq('post_id', postId)
+        .eq('template', 'class_look')
+        .eq('output_masked->>kind', 'questions')
+        .limit(1);
+      if (error) throw new Error('db');
+      return Array.isArray(data) && data.length > 0;
+    },
     async schoolNames() {
       const rows = must(await user.from('results').select('school').not('school', 'is', null).limit(2000)) as { school?: unknown }[] | null;
       return [...new Set((rows ?? []).map((r) => (typeof r.school === 'string' ? r.school.trim() : '')).filter((s) => s.length >= 2))];
