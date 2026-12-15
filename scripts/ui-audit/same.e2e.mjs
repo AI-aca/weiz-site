@@ -11,6 +11,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { FAKE_TABLES } from '../../verify/fake-data.mjs';
 import { ROOT, launch, openPage, settle, startPreview, withPosts } from './harness.mjs';
+import { idle } from '../lib/stall-safe.mjs';
 import { chipRowsInPage, sectionsInPage } from './extract.mjs';
 import { checkSame } from './same-rules.mjs';
 
@@ -57,7 +58,7 @@ try {
       if (!(await page.locator(ROW).nth(i).isVisible())) continue;
       await page.locator(ROW).nth(i).locator('a, button').last().click();
       await page.waitForTimeout(900);
-      await page.waitForLoadState('networkidle').catch(() => undefined);
+      await idle(page).catch(() => undefined);
       out.push(
         await page.locator(ROW).nth(i).evaluate((r) => {
           const on = r.querySelector('[aria-current="true"], [aria-current="page"], [aria-pressed="true"]');

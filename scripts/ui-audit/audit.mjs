@@ -12,6 +12,7 @@ import { mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { FAKE_TABLES, EV_OPEN } from '../../verify/fake-data.mjs';
 import { ROOT, launch, openPage, settle, startPreview, withPosts } from './harness.mjs';
+import { idle } from '../lib/stall-safe.mjs';
 import { buttonsInPage, chipRowsInPage, chromeInPage, sectionsInPage, stuckInPage, wordsInPage } from './extract.mjs';
 
 const arg = (name, fallback) => {
@@ -196,7 +197,7 @@ try {
       if (!(await row.isVisible())) continue;
       await row.locator('a, button').last().click();
       await page.waitForTimeout(900);
-      await page.waitForLoadState('networkidle').catch(() => undefined);
+      await idle(page).catch(() => undefined);
       out.push(await page.locator(ROW).nth(i).evaluate((r) => {
         const on = r.querySelector('[aria-current="true"], [aria-current="page"], [aria-pressed="true"]');
         if (!on) return { selected: null };
