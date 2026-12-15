@@ -174,7 +174,8 @@ export function setupCarousel(root: HTMLElement): void {
 
 /**
  * 조작 칩 자리 칸(겹침 점검 2026-12-15 1번, 총괄 결정): 첫 장면 안에 data-hc-spot 요소가 있고(통합 메인 사진 카드 줄) 그 요소와 바로 앞 요소 사이
- * 빈 띠가 얇은 칩(높이 SPOT_BAR_H, 안쪽 위아래 여백 없음 — 단추 44px 그대로) + 위아래 SPOT_GAP 이상이면, 칩을 그 띠 가운데에 놓는다(넘김 화면 기준 absolute).
+ * 빈 띠가 얇은 칩(높이 SPOT_BAR_H, 안쪽 위아래 여백 없음 — 단추 44px 그대로) + 위아래 SPOT_GAP 이상이면, 칩을 그 띠 가운데에 보이게 한다.
+ * 칩은 흐름 안 제자리(넘김 화면 맨 아래, 원래 칩 높이 54 + 위 20 = 74px 그대로 — 스크립트 전후 높이 같음, CLS 0)를 두고 position: relative 로 올린다.
  * 띠가 좁으면(통합 메인 768px 이상 — 카드 위 여백 24px, PC 두 단) 칩은 CSS 그대로(화면 아래에 떠 있는 칩, HeroCarousel.astro).
  * 첫 장면은 다른 장면이 보일 때도 자리를 차지하므로(visibility: hidden) 장면마다 칩 자리가 같다.
  * 모양은 인라인으로 준다: 칩은 스크립트가 준비되기 전에는 보이지 않으므로(data-ready) 렌더를 막는 CSS 에 더하지 않는다(통합 메인 CSS 예산, docs/09).
@@ -185,7 +186,7 @@ export const SPOT_GAP = 12;
 
 /** 빈 띠(gap) 안 칩 위 끝(띠 위 끝 기준), 띠가 좁으면 null */
 export function spotOffset(gap: number, bar = SPOT_BAR_H, min = SPOT_GAP): number | null {
-  return gap >= bar + 2 * min ? Math.round((gap - bar) / 2) : null;
+  return gap >= bar + 2 * min ? (gap - bar) / 2 : null;
 }
 
 function placeBar(root: HTMLElement): void {
@@ -196,9 +197,13 @@ function placeBar(root: HTMLElement): void {
   const place = () => {
     const top = prev.getBoundingClientRect().bottom;
     const off = spotOffset(spot.getBoundingClientRect().top - top);
-    root.style.position = off === null ? '' : 'relative';
-    bar.style.cssText =
-      off === null ? '' : `position:absolute;top:${Math.round(top - root.getBoundingClientRect().top) + off}px;height:${SPOT_BAR_H}px;margin:0;padding:0 16px 0 0`;
+    if (off === null) {
+      bar.style.cssText = '';
+      return;
+    }
+    // 제자리(칩 높이 + 위 여백 = 원래 74px)를 먼저 두고, 그 자리에서 띠까지의 거리만큼 올린다
+    bar.style.cssText = `position:relative;top:0;height:${SPOT_BAR_H}px;margin-top:${74 - SPOT_BAR_H}px;padding:0 16px 0 0`;
+    bar.style.top = `${top + off - bar.getBoundingClientRect().top}px`;
   };
   place();
   if ('ResizeObserver' in window) new ResizeObserver(place).observe(spot.parentElement ?? root);

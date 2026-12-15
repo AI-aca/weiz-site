@@ -7,9 +7,10 @@
  *   6초마다 넘김 · 이전/멈춤/다음 · 움직임 줄이기에서는 저절로 넘기지 않음(src/lib/hero-carousel.ts). ②~④ 사진은 늦게 받는다.
  * - 휴대폰: 라벨 → 제목 → 설명 → 단추 → 사진 카드(나란히 2칸). PC(1024+): 왼쪽 글, 오른쪽 사진 카드 위아래.
  * - 넘김 조작 칩(768px 미만, 겹침 점검 2026-12-15 1번): 화면 아래에 떠 있으면(sticky) 짧은 휴대폰 첫 화면에서 사진 카드를 덮어 카드 가운데를 누르면
- *   칩 단추가 눌렸다. 그래서 단추 줄과 카드 줄 사이 빈 띠(카드 위 여백 68px = 12 + 칩 44 + 12)에 얇은 칩(안쪽 위아래 여백 없음 · 단추 44px 그대로)을 둔다
- *   — 자리 · 모양은 hero-carousel.ts placeBar 가 띠를 재어 칩에 직접 준다(data-hc-spot, 칩이 보이기 전이라 렌더를 막는 CSS 에 더하지 않음 — 통합 메인 예산 여유 86B).
- *   칩은 넘김 화면 위에 놓여 장면 2~4 에서도 같은 자리다. 768px 이상은 띠가 좁아(24px) 전처럼 떠 있는 칩(HeroCarousel). 총괄 결정 2026-12-15.
+ *   칩 단추가 눌렸다. 그래서 단추 줄과 카드 줄 사이 빈 띠(카드 위 여백 70px = 13 + 칩 44 + 13)에 얇은 칩(안쪽 위아래 여백 없음 · 단추 44px 그대로)을 둔다
+ *   — 자리 · 모양은 hero-carousel.ts placeBar 가 띠를 재어 칩에 직접 준다(칩이 보이기 전이라 렌더를 막는 CSS 에 더하지 않음 — 통합 메인 예산 여유 86B).
+ *   칩은 흐름 안 제자리(카드 아래, 스크립트 전후 높이 같음 — CLS 0)를 지키고 position: relative 로 띠까지 올려 보인다. 장면 2~4 에서도 같은 자리.
+ *   768px 이상은 띠가 좁아(24px) 전처럼 떠 있는 칩(HeroCarousel). 총괄 결정 2026-12-15.
  * - 사진 카드는 두 과목 칸(#subject-math · #subject-science, Program.astro)으로 가는 링크. 글자는 지금 과정 이름만(programs.json).
  * - 수학 카드 사진이 LCP 후보다. 페이지 head 에 같은 name·sizes 로 <ImagePreload> 를 넣는다(HERO_IMAGE).
  * - 재방문자: localStorage['weiz.center'] 가 있으면 히어로 위에 "최근 본 센터" 띠(자동 이동 없음, docs/02).
@@ -193,10 +194,11 @@ const cards = (programs.subjects as Subject[])
     color: var(--c-on-dark);
   }
 
-  /* 넘김 화면 바깥 여백(조작 줄 아래 여백 포함). 장면은 여백 없이 겹친다(HeroCarousel). */
+  /* 넘김 화면 바깥 여백(조작 줄 아래 여백 포함). 장면은 여백 없이 겹친다(HeroCarousel).
+     768px 미만은 아래 여백 0: 칩 제자리(카드 아래 74px)가 비므로 그 자리가 카드 아래 여백이 된다(칩은 카드 위 띠로 옮겨 보임 — hero-carousel.ts placeBar). */
   .hero__wrap {
     padding-top: 16px;
-    padding-bottom: 24px;
+    padding-bottom: 0;
   }
 
   /* 한 칸은 minmax(0, 1fr) — 칸 폭을 글자 · 카드의 최소 폭이 정하지 않게(320 · 340 에서 첫 화면 카드가 18px 넘쳤다, 채점 #138 남은 것 4). 360 이상은 전과 같은 폭 */
@@ -244,7 +246,7 @@ const cards = (programs.subjects as Subject[])
   .hero__actions {
     display: flex;
     gap: 8px;
-    margin-top: 16px;
+    margin-top: 20px;
   }
 
   /* 360px 에서 두 단추가 한 줄씩 들어가게(줄바꿈 없음) */
@@ -257,28 +259,19 @@ const cards = (programs.subjects as Subject[])
     white-space: nowrap;
   }
 
-  /* 768px 미만: 카드 위 빈 띠 68px 에 넘김 조작 칩을 둔다(위 머리글 · hero-carousel.ts placeBar) */
+  /* 768px 미만: 카드 위 빈 띠 70px 에 넘김 조작 칩을 둔다(위 머리글 · hero-carousel.ts placeBar) */
   .hero__cards {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
-    margin-top: 68px;
+    margin-top: 70px;
     list-style: none;
-  }
-
-  /* 칩은 처음부터 흐름 밖(스크립트 전후 넘김 화면 높이 같음, CLS 0). 자리는 스크립트가 준다 */
-  .hero__wrap :global(.hc__bar) {
-    position: absolute;
   }
 
   /* 낮은 화면(320×568 등): 칩이 하단 바 위에 통째로 보이게 첫 장면 위 여백을 더 줄인다(카드는 첫 화면 밖이어도 됨 — 총괄 결정 2026-12-15) */
   @media (max-height: 600px) {
     .hero__wrap {
-      padding-top: 8px;
-    }
-
-    .hero__title {
-      margin-top: 6px;
+      padding-top: 0;
     }
 
     .hero__body {
@@ -376,14 +369,6 @@ const cards = (programs.subjects as Subject[])
 
     .hero__cards {
       margin-top: 24px;
-    }
-
-    .hero__actions {
-      margin-top: 20px;
-    }
-
-    .hero__wrap :global(.hc__bar) {
-      position: sticky;
     }
 
     .hero__actions > :global(*) {
