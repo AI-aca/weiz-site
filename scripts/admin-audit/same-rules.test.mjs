@@ -240,6 +240,8 @@ test('E4 한글 없는 영어 한 낱말도 실패 · E7 글 한 번 장면에 �
   assert.ok(many.fails.some((f) => f.startsWith('칸 글 한 번(E7)')), many.fails.join('\n'));
   const single = errRun({ ...errPage('field', { invalid: cells, fieldTexts: [H], focus: { onFirst: true, what: 'input' } }), oneMessage: true });
   assert.deepEqual(single.fails, []);
+  const hidden = errRun({ ...errPage('field', { invalid: [{ ...cells[0], errCovered: 12 }, cells[1]], fieldTexts: [H], focus: { onFirst: true, what: 'input' } }), oneMessage: true });
+  assert.ok(hidden.fails.some((f) => f.includes('고정 줄과 겹침 12px')), hidden.fails.join('\n'));
   const want = '지금 쓰는 비밀번호와 다른 비밀번호를 정하세요.';
   const generic = errRun({ ...errPage('server', { boxes: [{ text: '저장하지 못했습니다. 잠시 뒤 다시 해 보세요.', inView: true }] }), expect: want });
   assert.ok(generic.fails.some((f) => f.startsWith('기대 글(E8)')), generic.fails.join('\n'));

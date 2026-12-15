@@ -30,6 +30,7 @@
  *   E4 는 한글이 하나도 없는 오류 글(영어 한 낱말 "Forbidden" 등)도 실패(PR #150 채점 감점 D)
  *   E8 기대 글 장면(expect — 같은 비밀번호 등 자주 나는 서버 거절)은 그 글이 칸 아래 글이나 상자에 보임
  *   E7 글 한 번 장면(oneMessage — 표 머리 줄)은 칸 아래 오류 글이 1개(빈 칸마다 같은 글을 되풀이하지 않음, 칸들은 aria-describedby 로 그 글을 함께 가리킴)
+ *      그 글과 첫 빈 칸이 화면 안이고, 글이 아래 고정 단추 줄 · 창 머리와 겹치는 높이 0px
  * 의도된 차이는 INTENDED 에 이유와 함께 적는다(여기 없는 차이는 실패).
  */
 
@@ -152,6 +153,9 @@ export function checkErrors(v) {
       checks += 1;
       const n = (e.fieldTexts ?? []).length;
       if (n !== 1) fails.push(`칸 글 한 번(E7): ${at} 칸 아래 오류 글이 ${n}개 — 묶음에 한 번만(빈 칸들은 aria-describedby 로 그 글을 함께 가리킴)`);
+      const first = e.invalid.find((x) => x.err);
+      if (first && (!first.inView || !first.errInView || first.errCovered))
+        fails.push(`칸 글 한 번(E7): ${at} 첫 빈 칸 · 그 글이 화면 안에 함께 보이지 않음(칸 ${first.inView ? '보임' : '안 보임'} · 글 ${first.errInView ? '보임' : '안 보임'} · 고정 줄과 겹침 ${first.errCovered ?? '-'}px)`);
     }
     if (p.error === 'fixed') {
       checks += 1;

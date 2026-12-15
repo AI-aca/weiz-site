@@ -251,6 +251,19 @@ export function errorsInPage() {
   const controls = [...document.querySelectorAll('input, select, textarea')].filter((e) => vis(shownOf(e)) && !e.closest('template'));
   const invalid = controls.filter((e) => e.getAttribute('aria-invalid') === 'true');
   const fieldErrs = new Set();
+  // 화면에 붙은 줄(창 머리 · 아래 고정 단추 줄 — position fixed · sticky)이 오류 글을 덮는 높이(px). 오류 글을 품은 줄은 뺀다
+  const pinned = [...document.querySelectorAll('body *')].filter((x) => vis(x) && /^(fixed|sticky)$/.test(getComputedStyle(x).position));
+  const covered = (err) => {
+    const r = err.getBoundingClientRect();
+    let px = 0;
+    for (const b of pinned) {
+      if (b.contains(err) || err.contains(b)) continue;
+      const q = b.getBoundingClientRect();
+      if (q.right <= r.left || q.left >= r.right) continue;
+      px = Math.max(px, Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top));
+    }
+    return Math.max(0, Math.round(px));
+  };
   const list = invalid.map((el) => {
     const ids = (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
     const errs = ids.map((id) => document.getElementById(id)).filter((x) => x && vis(x) && x.matches('.adm-field__error') && text(x));
@@ -275,6 +288,7 @@ export function errorsInPage() {
       errBorder: err ? getComputedStyle(err).borderLeftStyle !== 'none' : null,
       inView: inView(shownOf(el)),
       errInView: err ? inView(err) : false,
+      errCovered: err ? covered(err) : null,
     };
   });
   const active = document.activeElement;
