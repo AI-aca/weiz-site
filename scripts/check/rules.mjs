@@ -417,7 +417,35 @@ export const rules = [
     applies: isRemovedFeaturesTarget,
     check: checkRemovedFeatures,
   },
+  {
+    // 로고 자리: 머리 · 관리자 머리 = 원 + W(<Logo mark>), 바닥 = 전체 로고(mark 없음). 원장님 결정 2026-12-15. 아이콘은 scripts/logo.mjs 가 원 + W 로 만든다.
+    id: 'logo-placement',
+    scope: 'src',
+    applies: (f) => Object.hasOwn(LOGO_PLACES, f),
+    check(file, text) {
+      const want = LOGO_PLACES[file];
+      const tags = [...markupOnly(file, text).matchAll(/<Logo\b[^>]*>/g)];
+      const why =
+        '원장님 결정(2026-12-15): 작은 자리(머리 · 관리자 머리 · 탭 · 홈 화면 아이콘)는 옆 글자를 뺀 원 + W, 맨 아래 바닥은 옆 글자까지 있는 전체 로고입니다(src/components/common/Logo.astro).';
+      if (tags.length === 0) return [{ line: 1, message: `${file} 에 <Logo> 가 없습니다. 로고는 common/Logo.astro 로 넣어야 자리별 판(원 + W / 전체)이 지켜집니다. ${why}` }];
+      const findings = [];
+      for (const m of tags) {
+        const hasMark = /\smark(?=[\s/>=])/.test(m[0]);
+        if (want === 'mark' && !hasMark) findings.push({ line: lineOf(text, m.index), message: `머리 로고는 원 + W 입니다. <Logo tone="light" mark /> 처럼 mark 를 붙이세요. ${why}` });
+        if (want === 'full' && hasMark) findings.push({ line: lineOf(text, m.index), message: `바닥 로고는 전체 로고입니다. mark 를 빼세요(<Logo tone="dark" />). ${why}` });
+      }
+      return findings;
+    },
+  },
 ];
+
+/** 로고 자리별 판: mark = 원 + W, full = 옆 글자까지 있는 전체 로고(logo-placement) */
+const LOGO_PLACES = {
+  'src/components/common/SiteHeader.astro': 'mark',
+  'src/components/common/CenterHeader.astro': 'mark',
+  'src/components/admin/AdminLayout.astro': 'mark',
+  'src/components/common/Footer.astro': 'full',
+};
 
 /**
  * 합격 실적 실명을 읽는 길(방문자 코드 · 빌드 결과에 나오면 안 된다). 돌려줌: [{ index, why }](앞에서부터).

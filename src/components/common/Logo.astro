@@ -2,28 +2,29 @@
 /**
  * 로고 그림(원장님이 준 로고의 빨간색을 홈페이지 남색으로 바꾼 것, 원장님 지시 2026-12-15).
  * 파일은 node scripts/logo.mjs 가 images/source/logo 원본을 줄여 public/logo 에 만든다(높이 40 기준 1 · 2 · 3배).
- * - tone="light": 밝은 바탕용(원 · 세로 글자 남색) — 머리(SiteHeader · CenterHeader)
- * - tone="dark": 남색 바탕용(원 밝은 남색, 세로 글자 흰색) — 바닥(Footer)
+ * - mark(원 + W, 밝은 바탕용): 옆 세로 글자(eizmann)만 뺀 것 — 머리(SiteHeader · CenterHeader) · 관리자 머리(AdminLayout).
+ *   원장님 결정(2026-12-15) "작은 자리만 옆 글자를 뺀 원 + W 로(다른 것은 그대로)": 높이 24~40px 에서 옆 글자가 점처럼 뭉개진다.
+ * - tone="dark"(mark 없음): 남색 바탕용 전체 로고(원 밝은 남색, 세로 글자 흰색) — 바닥(Footer). 바닥은 전체 로고 그대로.
+ * - tone="light"(mark 없음): 밝은 바탕용 전체 로고 — 지금 쓰는 곳 없음(큰 자리용으로 남겨 둠).
+ * 머리 · 아이콘 = 원 + W, 바닥 = 전체 로고 — scripts/check/rules.mjs logo-placement 가 검사한다.
  * 사이트 이름 글자(BRAND)를 늘 옆에 같이 두므로 그림은 대체 글자를 비워(alt="") 이름이 두 번 읽히지 않게 한다.
  * 보이는 크기는 부모가 CSS 로 높이만 정한다(width: auto). width · height 속성이 있어 그림을 받기 전에도 자리가 잡힌다.
  * 그림을 못 받으면 브라우저가 깨진 그림 상자(테두리 · 아이콘)를 그린다. ::after 는 깨진 그림에만 그려지므로 부모가
  * img { position: relative } 와 img::after(놓인 자리 바탕색, inset 0)로 덮는다(자리 · 크기 그대로, 스크립트 없음).
  * 이 파일에 <style> 을 두지 않는다 — 머리 · 바닥이 같이 쓰는 CSS 조각이 따로 생겨 렌더를 막는 CSS 가 0.4~0.7KB 늘었다(2026-12-15 측정).
  */
-interface Props {
-  tone: 'light' | 'dark';
-  class?: string;
-}
+type Props = { tone: 'light'; mark: true; class?: string } | { tone: 'light' | 'dark'; mark?: false; class?: string };
 
-const { tone, class: className } = Astro.props;
-const src = (h: number) => `/logo/weizmann-${tone}-h${h}.png`;
+const { tone, mark, class: className } = Astro.props;
+const name = mark ? 'mark-light' : tone;
+const src = (h: number) => `/logo/weizmann-${name}-h${h}.png`;
 ---
 
 <img
   class={className}
   src={src(40)}
   srcset={`${src(40)} 1x, ${src(80)} 2x, ${src(120)} 3x`}
-  width="52"
+  width={mark ? 42 : 52}
   height="40"
   alt=""
   decoding="async"
