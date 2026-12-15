@@ -185,7 +185,7 @@ export const pendingLine = (n: number): string => `자동으로 놓은 ${n}곳�
 export const pendingAsk = (n: number): string => `자동으로 놓은 ${n}곳을 확인하지 않았습니다. 그대로 올리겠습니까?`;
 export const NEED_CONFIRM = '얼굴과 이름을 모두 가렸는지 확인하고, 위의 확인 칸에 표시해 주세요.';
 /** 자동 찾기가 얼굴을 하나도 찾지 못한 사진(교재 · 공책일 수 있음): 확인 칸 위 한 줄. 막지 않는다(계획서 Kc7Lq2Wx9Tn4Rb8 3-3) */
-export const NOTEBOOK_ASK = '공책 · 교재 위쪽 이름 칸을 확인했나요? 이름이 보이면 [네모]로 가려 주세요.';
+export const NOTEBOOK_ASK = '공책 · 교재 위쪽 이름 칸을 확인했습니까? 이름이 보이면 [네모]로 가려 주세요.';
 /** 여러 장을 차례로 가릴 때: 이 사진만 건너뛰기 · 남은 사진 모두 그만두기 */
 export const BATCH_TEXT = {
   skip: '이 사진 건너뛰기',

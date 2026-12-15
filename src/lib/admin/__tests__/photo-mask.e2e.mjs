@@ -227,7 +227,7 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
       const auto3 = await page.locator('[data-mark-id]').count();
       if (auto3 === 0) {
         assert.equal(await page.locator('[data-mask-notebook]').isVisible(), true, '얼굴 0곳 사진에 교재 한 줄');
-        assert.match(await page.locator('[data-mask-notebook]').textContent(), /^공책 · 교재 위쪽 이름 칸을 확인했나요\?/);
+        assert.match(await page.locator('[data-mask-notebook]').textContent(), /^공책 · 교재 위쪽 이름 칸을 확인했습니까\?/);
         assert.match(await page.locator('label[for] [data-mask-confirm] ~ span, .adm-mask__confirm .adm-check span').first().textContent(), /이 사진에는 사람 얼굴과 이름이 없습니다/);
         await shot(page, `4-mask-notebook-${width}.png`);
       }
