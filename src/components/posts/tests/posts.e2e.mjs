@@ -1307,7 +1307,7 @@ test('설명회·간담회 안내 글: 신청 중 · 신청 마감 · 끝난 행
       if (no === 231) {
         assert.equal(m.state, 'open');
         assert.equal(m.kind, '간담회');
-        assert.match(m.stateText, /^신청 받는 중 · 5월\s13일\u2060\([월화수목금토일]\) 마감$/);
+        assert.match(m.stateText, /^신청 받는 중 · 5월\s13일\u2060\([월화수목금토일]\)\s마감$/);
         assert.deepEqual(m.facts.map((f) => f.split('=')[0]), ['일시', '장소', '대상']);
         assert.match(m.facts[0], /^일시=2099년\s5월\s15일\u2060\([월화수목금토일]\) 10:30\u2060–\u206012:00$/);
         assert.equal(m.btnHref, `/reserve/?type=event&event=${EV_OPEN}&center=songdo`);
@@ -1577,7 +1577,7 @@ test('설명회 상세(/events/{id}/): 정원 없음 · 안내 글 링크 · 브
   const a = await open(`/events/${EV_OPEN}/`, 360);
   await a.page.locator('[data-event-detail][data-ev-ready="1"]').waitFor({ timeout: 10_000 });
   assert.equal(await a.page.locator('[data-f="owner"]').textContent(), '송도센터 · 간담회');
-  assert.match(await a.page.locator('[data-f="state"]').textContent(), /^신청 받는 중 · 5월\s13일\u2060\([월화수목금토일]\) 마감$/);
+  assert.match(await a.page.locator('[data-f="state"]').textContent(), /^신청 받는 중 · 5월\s13일\u2060\([월화수목금토일]\)\s마감$/);
   assert.match(await a.page.locator('[data-f="date"]').textContent(), /^2099년\s5월\s15일\u2060\([월화수목금토일]\) 10:30\u2060–\u206012:00$/);
   assert.equal(await a.page.locator('[data-f="target"]').textContent(), '[가짜] 중1~중2 학부모');
   assert.equal(await a.page.locator('[data-notice-link]').getAttribute('href'), '/songdo/notices/231/');

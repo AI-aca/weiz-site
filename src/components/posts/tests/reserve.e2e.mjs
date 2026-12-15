@@ -250,7 +250,7 @@ test('설명회 안내 글 카드: 신청 받는 중 · 마감일 + [참석 예�
     const { page, errors, context } = await open('/songdo/notices/', width);
     await settle(page);
     const open_ = card(page, '[가짜] 중등 학부모 간담회 안내');
-    assert.match(await open_.locator('[data-slot="ev-state"]').textContent(), /^신청 받는 중 · 5월\s13일\u2060\([일월화수목금토]\) 마감$/);
+    assert.match(await open_.locator('[data-slot="ev-state"]').textContent(), /^신청 받는 중 · 5월\s13일\u2060\([일월화수목금토]\)\s마감$/);
     const btn = open_.locator('[data-slot="ev-reserve"]');
     assert.equal(await btn.isVisible(), true);
     assert.equal(await btn.getAttribute('href'), `/reserve/?type=event&event=${EV_OPEN}&center=songdo`);

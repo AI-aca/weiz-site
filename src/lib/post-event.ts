@@ -140,7 +140,7 @@ function kst(ms: number): Kst {
  *   첫 화면 JS 가 23.6 → 25.2KB 로 상한 25KB 를 넘는다(scripts/check/budget.mjs). 그래서 일정 값(ISO 시각)만 받는 같은 규칙을 여기 두고,
  *   단위 시험(src/lib/__tests__/posts.test.ts)이 여러 시각에서 formatKoDate 와 글자가 같은지 대조한다(갈라지면 시험이 떨어진다).
  * 줄바꿈: 날짜 안(해 · 월 · 일 사이)은 줄바꿈 없는 공백(U+00A0), 같은 날 범위의 줄표 앞뒤는 단어 결합 문자(U+2060)로 묶는다.
- *   끊긴다면 날짜와 시각 사이 · 다른 날 범위의 " – " 앞뒤에서만(global.css word-break: keep-all 과 함께).
+ *   끊긴다면 날짜와 시각 사이 · 다른 날 범위의 "–" 뒤에서만(줄이 "–"로 시작하지 않게 앞은 U+00A0, global.css word-break: keep-all 과 함께).
  * 쓰는 곳: 설명회 카드(hub-data formatEventDate) · 상세 · 글 일정 상자 · 마감 글자 · 예약 고르기 칸 · 고른 설명회 줄(booking) · 창 안 예약 · 넘김 화면 설명회 장면.
  */
 const NBSP = '\u00a0';
@@ -163,7 +163,7 @@ export function plainWhen(s: string): string {
 
 /**
  * 일시 한 줄(한국 시간). now: "올해"를 정하는 지금(기본 지금). 끝이 없거나 시작보다 앞서거나 같으면 시작만,
- * 같은 날이면 "14:00–15:30"(끝 시각이 같으면 시작만), 다른 날이면 "… 23:00 – 1월 1일(토) 10:00".
+ * 같은 날이면 "14:00–15:30"(끝 시각이 같으면 시작만), 다른 날이면 "… 23:00 – 1월 1일(토) 10:00"(끊는 자리는 "–" 뒤).
  */
 export function eventWhenText(e: Timing, now?: Now): string {
   const aMs = Date.parse(e.event_at);
@@ -174,7 +174,7 @@ export function eventWhenText(e: Timing, now?: Now): string {
   if (!Number.isFinite(bMs) || bMs <= aMs) return start;
   const b = kst(bMs);
   if (a.y === b.y && a.mo === b.mo && a.d === b.d) return b.hm === a.hm ? start : `${start}${WJ}–${WJ}${b.hm}`;
-  return `${start} – ${dayText(b, a.y)} ${b.hm}`;
+  return `${start}${NBSP}– ${dayText(b, a.y)} ${b.hm}`;
 }
 
 /** 상세 · 글 일정 상자 · 창 안 예약의 일시 — eventWhenText 와 같다(연도 규칙 하나) */
@@ -197,12 +197,15 @@ export function applyUntilText(e: Pick<PostEvent, 'apply_until'> & { event_at?: 
   return k.hm === '23:59' ? `${dayText(k, ref)} 마감` : `${dayText(k, ref)} ${k.hm} 마감`;
 }
 
-/** 상자 머리의 상태 글자 */
+/**
+ * 상자 머리 · 카드 신청 줄의 상태 글자. 마감 글자는 한 덩어리(빈칸을 U+00A0)로 묶어 두 줄이 되면 "신청 받는 중 ·" 뒤에서 끊긴다
+ * (카드 신청 줄은 단추를 오른쪽에 두고 문구가 두 줄 — events-card.css · card-event.css, 총괄 결정 event-row).
+ */
 export function eventStateText(e: Pick<PostEvent, 'apply_until'> & { event_at?: string }, state: EventState): string {
   if (state === 'past') return '끝난 행사입니다';
   if (state === 'closed') return '신청 마감';
   const until = applyUntilText(e);
-  return until ? `신청 받는 중 · ${until}` : '신청 받는 중';
+  return until ? `신청 받는 중 · ${until.replace(/ /g, NBSP)}` : '신청 받는 중';
 }
 
 /** 마감 · 끝난 뒤 안내 한 줄(설명회 · 간담회 · 행사 모두 받침 없는 말이라 "는") */
