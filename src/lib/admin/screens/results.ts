@@ -441,7 +441,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       errorBox.textContent = msg;
       errorBox.hidden = false;
       busy(false);
-      if (!showFieldErrors(fields)) revealBox(errorBox);
+      if (!showFieldErrors(fields, { box: errorBox })) revealBox(errorBox);
     };
     let dupOk: string | null = null;
 
@@ -800,7 +800,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
               if (v.range_from !== null && v.current_year !== null && v.range_from > v.current_year) {
                 errorBox.textContent = '기간 묶음 시작은 올해 학년도보다 뒤일 수 없습니다.';
                 errorBox.hidden = false;
-                showFieldErrors([[from, errorBox.textContent]]);
+                showFieldErrors([[from, errorBox.textContent]], { box: errorBox });
                 return;
               }
               b.disabled = true;
