@@ -24,6 +24,9 @@
  *   E1 aria-invalid 인 칸은 aria-describedby 로 이어진 보이는 오류 글(.adm-field__error)이 칸 바로 아래(64px 안)에 있고 글자 16px 이상 · 왼쪽 줄(색만으로 알리지 않음)
  *   E2 첫 오류 칸에 초점, 그 칸과 그 오류 글이 360×640 화면 안(창 머리 · 아래 고정 단추 줄에 가리지 않음)
  *   E3 서버 거절 장면은 저장 단추 가까이 오류 상자(.adm-form__error)가 화면 안(사라지는 알림 띠만으로 알리지 않음)
+ *   E4 오류 상자 · 칸 오류 글 · 알림 띠에 서버 영어 원문(영어 낱말 둘 이상 이어짐)이 없음 — 쉬운 한국어로 바꿔 보인다(PR #149 후속)
+ *   E5 같은 글이 화면에 두 번 보이지 않음 — 묶음 상자 글이 칸 오류 글 하나와 똑같으면 상자를 보이지 않는다(칸 글만)
+ *   E6 고친 뒤 장면(error: 'fixed')은 고친 칸의 글(gone)이 묶음 상자에 남지 않음
  * 의도된 차이는 INTENDED 에 이유와 함께 적는다(여기 없는 차이는 실패).
  */
 
@@ -109,7 +112,7 @@ export const DECIDED = {
 };
 
 /** 오류 장면 기준(총괄 결정 2026-12-15) */
-export const ERRORS = { maxGap: 64, minFs: 16 };
+export const ERRORS = { maxGap: 64, minFs: 16, english: /[A-Za-z]{2,}[\s,.:;'"!?-]+[A-Za-z]{2,}/ };
 
 /**
  * 오류 장면 단언: same.e2e.mjs 가 screens.mjs 의 오류 장면(error: 'field' · 'server')에서 errorsInPage(extract.mjs)로 뽑은 값(p.errs).
@@ -123,6 +126,24 @@ export function checkErrors(v) {
     if (!p.error || !p.errs || p.ok === false) continue;
     const at = `${p.key}:${p.role ?? '-'}@${p.width}`;
     const e = p.errs;
+    // E4 영어 원문: 보이는 오류 글 전부
+    checks += 1;
+    const shown = [...e.boxes.map((b) => b.text), ...(e.fieldTexts ?? e.invalid.map((x) => x.err).filter(Boolean)), ...e.toasts.map((t) => t.text)];
+    const english = shown.find((t) => ERRORS.english.test(t));
+    if (english) fails.push(`영어 원문(E4): ${at} "${english.slice(0, 60)}" — 서버 영어 원문을 쉬운 한국어로(모르는 글은 콘솔에만)`);
+    // E5 같은 글 두 번: 묶음 상자 글이 칸 오류 글과 똑같음
+    if (p.error !== 'server') {
+      checks += 1;
+      const fieldTexts = new Set(e.fieldTexts ?? e.invalid.map((x) => x.err).filter(Boolean));
+      const twice = e.boxes.find((b) => fieldTexts.has(b.text));
+      if (twice) fails.push(`같은 글 두 번(E5): ${at} 묶음 상자 "${twice.text.slice(0, 40)}" 가 칸 아래 오류 글과 같음 — 상자를 보이지 않는다(칸 글만)`);
+    }
+    if (p.error === 'fixed') {
+      checks += 1;
+      const stale = p.gone ? e.boxes.find((b) => b.text.includes(p.gone)) : null;
+      if (stale) fails.push(`고친 칸 글 남음(E6): ${at} 고친 칸 글 "${p.gone}" 이 묶음 상자에 남음("${stale.text.slice(0, 40)}")`);
+      continue;
+    }
     if (p.error === 'server') {
       checks += 1;
       if (!e.boxes.some((b) => b.inView)) {

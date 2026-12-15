@@ -209,3 +209,27 @@ test('E3 서버 거절이 화면 밖 상자 · 알림 띠로만이면 실패, ch
   const whole = checkSame({ pages: { e: { ...toastOnly, items: [], small: [], scrollW: 360, rings: [], errors: [] } } });
   assert.ok(whole.fails.some((f) => f.startsWith('서버 거절 글(E3)')), whole.fails.join('\n'));
 });
+
+test('E4 오류 상자 · 칸 글 · 알림 띠에 영어 원문이 있으면 실패, https://… 한 낱말은 통과', () => {
+  const en = errRun(errPage('server', { boxes: [{ text: '비밀번호를 바꾸지 못했습니다: Password is known to be weak', inView: true }] }));
+  assert.ok(en.fails.some((f) => f.startsWith('영어 원문(E4)')), en.fails.join('\n'));
+  const toast = errRun(errPage('server', { boxes: [{ text: '저장하지 못했습니다.', inView: true }], toasts: [{ text: 'unknown action', tone: 'error' }] }));
+  assert.ok(toast.fails.some((f) => f.startsWith('영어 원문(E4)')), toast.fails.join('\n'));
+  const url = errRun(errPage('field', { invalid: [{ ...OK_FIELD, err: '주소를 확인하세요. 인터넷 주소(https://…)만 넣을 수 있습니다.' }], focus: { onFirst: true, what: 'input' } }));
+  assert.deepEqual(url.fails, []);
+});
+
+test('E5 묶음 상자 글이 칸 오류 글과 똑같으면 실패, 여러 오류 묶음은 통과', () => {
+  const same = errRun(errPage('field', { invalid: [OK_FIELD], fieldTexts: [OK_FIELD.err], boxes: [{ text: OK_FIELD.err, inView: true }], focus: { onFirst: true, what: 'input' } }));
+  assert.ok(same.fails.some((f) => f.startsWith('같은 글 두 번(E5)')), same.fails.join('\n'));
+  const two = { ...OK_FIELD, label: '분류', err: '분류를 고르세요.' };
+  const many = errRun(errPage('field', { invalid: [OK_FIELD, two], fieldTexts: [OK_FIELD.err, two.err], boxes: [{ text: `${OK_FIELD.err} ${two.err}`, inView: true }], focus: { onFirst: true, what: 'input' } }));
+  assert.deepEqual(many.fails, []);
+});
+
+test('E6 고친 뒤 장면: 고친 칸 글이 상자에 남으면 실패, 상자가 없거나 다른 글만 남으면 통과', () => {
+  const fixed = (boxes) => errRun({ ...errPage('fixed', { boxes }), gone: '제목' });
+  assert.ok(fixed([{ text: '필수 칸을 채우세요: 제목, 일시', inView: true }]).fails.some((f) => f.startsWith('고친 칸 글 남음(E6)')));
+  assert.deepEqual(fixed([{ text: '필수 칸을 채우세요: 일시', inView: true }]).fails, []);
+  assert.deepEqual(fixed([]).fails, []);
+});

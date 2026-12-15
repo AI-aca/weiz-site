@@ -222,7 +222,8 @@ export function focusRings() {
  */
 export function errorsInPage() {
   const vis = (el) => el && el.checkVisibility({ visibilityProperty: true }) && el.getClientRects().length > 0;
-  const text = (el) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  // 글 전체(묶음 상자에 고친 칸 글이 남았는가 · 칸 글과 같은가 · 영어 원문을 본다 — 길게 남긴다)
+  const text = (el) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
   const rect = (el) => {
     const r = el.getBoundingClientRect();
     return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), h: Math.round(r.height) };
@@ -255,7 +256,12 @@ export function errorsInPage() {
     const errs = ids.map((id) => document.getElementById(id)).filter((x) => x && vis(x) && x.matches('.adm-field__error') && text(x));
     const err = errs[0] ?? null;
     if (err) fieldErrs.add(err);
+    // 체크 · 라디오 묶음(여러 줄로 접히는 요일 등)은 묶음의 마지막 줄 아래를 칸 아랫변으로 본다
     const c = rect(shownOf(el));
+    if (el.matches('input[type=checkbox], input[type=radio]') && el.closest('fieldset')) {
+      const mates = [...el.closest('fieldset').querySelectorAll('input[type=checkbox], input[type=radio]')].filter((m) => vis(shownOf(m)));
+      c.bottom = Math.max(c.bottom, ...mates.map((m) => Math.round(shownOf(m).getBoundingClientRect().bottom)));
+    }
     const e = err ? rect(err) : null;
     return {
       label: labelOf(el).slice(0, 30),
@@ -281,6 +287,8 @@ export function errorsInPage() {
     focus: { onFirst: invalid.length ? firstIdx === 0 : null, what: active && active !== document.body ? `${active.tagName.toLowerCase()} ${labelOf(active).slice(0, 24)}` : 'body' },
     boxes,
     toasts,
+    // 보이는 칸 오류 글 전부(단추 칸 — 반 목록 학년 · 시각 단추 등 aria-invalid 를 못 다는 칸 포함)
+    fieldTexts: [...document.querySelectorAll('.adm-field__error')].filter((x) => vis(x) && text(x)).map(text),
     vh: window.innerHeight,
   };
 }
