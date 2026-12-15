@@ -450,20 +450,21 @@ const budgetCases = [
     files: {
       'index.html':
         '<head><link rel="preload" href="/fonts/subset/k0.woff2" as="font" crossorigin><style>main>section+section{content-visibility:auto}</style></head>' +
-        '<p data-motion="hero-label">Ab</p><h1 data-motion="hero-title">가나<br />다</h1><div data-motion="hero-media"></div>',
+        '<p data-motion="hero-label">Ab</p><h1 data-motion="hero-title">가나<br />다Z</h1><div data-motion="hero-media"></div>',
       'fonts/subset/k0.woff2': 'x',
       '_astro/s.css': "@font-face{src:url('/fonts/subset/k0.woff2');unicode-range:U+AC00,U+B098,U+B2E4}",
     },
-    expect: ['첫 화면 제목 글자 "Ab"'],
+    // 라벨(Ab)은 본문 글꼴이라 k0 검사에서 빠지고(첫 페인트 전 글자 검사 10 이 본다) 제목의 Z 만 걸린다
+    expect: ['첫 화면 제목 글자 "Z"'],
   },
   {
-    name: '첫 화면 제목·라벨 글자가 모두 preload 조각에 있으면 통과',
+    name: '첫 화면 제목 글자가 모두 preload 조각에 있으면 통과(라벨은 k0 에 없어도 됨)',
     files: {
       'index.html':
         '<head><link rel="preload" href="/fonts/subset/k0.woff2" as="font" crossorigin><style>main>section+section{content-visibility:auto}</style></head>' +
         '<p data-motion="hero-label">A &amp; b</p><h1 data-motion="hero-title">가나,<br />다</h1><div data-motion="hero-media"></div>',
       'fonts/subset/k0.woff2': 'x',
-      '_astro/s.css': "@font-face{src:url('/fonts/subset/k0.woff2');unicode-range:U+20,U+26,U+2C,U+41,U+62,U+AC00,U+B098,U+B2E4}",
+      '_astro/s.css': "@font-face{src:url('/fonts/subset/k0.woff2');unicode-range:U+20,U+2C,U+AC00,U+B098,U+B2E4}",
     },
     expect: [],
   },

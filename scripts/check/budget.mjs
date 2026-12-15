@@ -8,7 +8,8 @@
  * 4) 첫 화면 이미지(LCP 후보): <link rel="preload" as="image"> 의 href·imagesrcset 과 <img fetchpriority="high"> 의 src·srcset 이
  *    가리키는 사이트 안 파일 하나하나의 용량, 그리고 이미지 preload 개수. 외부 주소(글 대표 이미지 등 Storage)는 재지 않는다.
  * 5) 렌더를 막는 CSS(gzip): <head> 의 stylesheet 링크 파일과 인라인 <style> 의 합.
- * 6) 첫 화면 제목·라벨(data-motion="hero-title"·"hero-label") 글자가 모두 preload 조각(k0)의 unicode-range 안에 있는지.
+ * 6) 첫 화면 제목(data-motion="hero-title", 제목 글꼴 WEIZ Display) 글자가 모두 preload 조각(k0)의 unicode-range 안에 있는지.
+ *    라벨(hero-label)은 확정 톤 G(2026-12-11)부터 본문 글꼴(Pretendard 700 → Medium 조각)이라 k0(제목 글꼴만)가 아니라 10)이 굵기에 맞는 s 조각으로 본다.
  * 7) 첫 화면 정물(data-motion="hero-media")이 있는 긴 페이지(통합 메인·센터 메인)의 CSS 에 content-visibility: auto(첫 화면 뒤 칸 그리기 미룸)가 있는지.
  * 8) 같은 조각을 두 번 받지 않는다: 페이지 스크립트에서 닿는 모든 JS(정적 import · 동적 import · Vite 미리받기 목록 "_astro/…")를 모아
  *    해시를 뺀 이름(supabase.L3GtAgzk.js → supabase)이 겹치는 파일이 둘 이상이면, 묶은 페이지(_astro/p)가 묶음 밖 원래 조각을 받으면,
@@ -71,7 +72,7 @@ const FIX = {
     '렌더를 막는 CSS 가 성능 예산을 넘었습니다. <head> 의 CSS 는 다 받기 전까지 화면을 그리지 않으므로 느린 4G 에서 첫 페인트가 늦어집니다(docs/09). ' +
     '쓰지 않는 규칙을 지우고, 한 페이지에서만 쓰는 큰 규칙은 그 컴포넌트의 <style> 로 옮겨 다른 페이지가 받지 않게 하세요. 아래 목록에서 큰 파일을 찾으세요.',
   k0:
-    '첫 화면 제목·라벨 글자가 preload 하는 제목 글꼴 조각(k0)에 없습니다. 없는 글자 때문에 첫 페인트 전에 큰 조각(s·c, 20~40KB)을 더 받아 LCP 가 늦어집니다(2026-12-03 성능 회귀). ' +
+    '첫 화면 제목 글자가 preload 하는 제목 글꼴 조각(k0)에 없습니다. 없는 글자 때문에 첫 페인트 전에 큰 조각(s·c, 20~40KB)을 더 받아 LCP 가 늦어집니다(2026-12-03 성능 회귀). ' +
     '첫 화면 글이 바뀌었으면 npm run build → npm run fonts → npm run build 로 조각을 다시 만드세요(scripts/fonts.mjs 가 첫 화면 글자를 k0 에 넣는다).',
   defer:
     '첫 화면 정물(data-motion="hero-media")이 있는 긴 페이지인데 첫 화면 뒤 칸 그리기 미룸(content-visibility: auto)이 없습니다. ' +
@@ -318,10 +319,10 @@ const decode = (s) =>
     e[0] === '#' ? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : (ENTITY[e] ?? all),
   );
 
-/** 첫 화면 제목·라벨(data-motion="hero-title" · "hero-label")의 글자. 줄바꿈·연속 공백은 빈칸 하나로. */
+/** 첫 화면 제목(data-motion="hero-title")의 글자. 줄바꿈·연속 공백은 빈칸 하나로. 라벨은 본문 글꼴이라 10)이 본다. */
 export function heroText(html) {
   let out = '';
-  for (const m of html.matchAll(/<(\w+)\b[^>]*\bdata-motion\s*=\s*["']?hero-(?:title|label)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
+  for (const m of html.matchAll(/<(\w+)\b[^>]*\bdata-motion\s*=\s*["']?hero-title\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
     out += decode(m[2].replace(/<br\s*\/?>/gi, '').replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
   }
   return out;
