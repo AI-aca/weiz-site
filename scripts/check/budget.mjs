@@ -19,7 +19,7 @@
  *
  * 9) 넘김 화면 숨은 장면(data-hc-slide + inert)의 그림에 fetchpriority="high" 나 preload 가 없는지.
  * 10) 첫 페인트 전 글자(브라우저, 360×640): 머리글 · 공지 띠 틀 · 첫 화면 · 숨은 장면 고정 문구 · 하단 바 글자가 맞는 굵기의 s · k0 조각 안에 있는지.
- *    운영 DB 글자([data-slot] · [data-db-text])는 뺀다. 조각(*.s.woff2)이 있는 dist 에서만, Playwright 브라우저가 없으면 건너뛰고 알린다.
+ *    운영 DB 글자(DB_TEXT_SELECTOR: [data-db-text] · data-slot="title"·"summary")는 뺀다. 조각(*.s.woff2)이 있는 dist 에서만, Playwright 브라우저가 없으면 건너뛰고 알린다.
  *    9)~10)은 2026-12-15 성능 회귀(확정 톤 G · 넘김 화면 뒤 npm run fonts 를 다시 돌리지 않아 통합 메인 LCP 4.4~5.0s)를 다시 잡으려고 넣었다.
  *    6)은 제목 · 라벨 글자만 보았기 때문에 하단 바 '예약하기'(굵기 700 → Medium 조각)의 '하' 하나로 c5 조각을 받는 것을 놓쳤다.
  *
@@ -58,7 +58,7 @@ const FIX = {
   fontBytes:
     'preload 하는 글꼴이 너무 큽니다. preload 는 다른 자원보다 먼저 받으므로 크면 첫 화면이 늦어집니다. ' +
     '첫 화면 제목 글자만 든 조각(public/fonts/subset/*.k0.woff2) 하나만 preload 하세요. ' +
-    '조각이 커졌다면 첫 화면 제목 글자가 늘어난 것이니 npm run build → npm run fonts → npm run build 로 다시 만들고 확인하세요.',
+    '조각이 커졌다면 첫 화면 제목 글자가 늘어난 것이니 npm run fonts(DB 없음 · 가짜 글 · 운영 자료 세 상태를 빌드해 모음) → npm run build 로 다시 만들고 확인하세요.',
   fontCount:
     '글꼴 preload 는 첫 화면 제목용 조각(Pretendard Bold k0) 1개만 둡니다(docs/09). 나머지 글꼴은 font-display: swap 으로 필요할 때 받습니다.',
   fontMissing: 'preload 한 글꼴 파일이 dist 에 없습니다. 조각 이름이 바뀌었으면 src/layouts/Base.astro 의 href 를 고치세요(npm run fonts 출력 참고).',
@@ -73,7 +73,7 @@ const FIX = {
     '쓰지 않는 규칙을 지우고, 한 페이지에서만 쓰는 큰 규칙은 그 컴포넌트의 <style> 로 옮겨 다른 페이지가 받지 않게 하세요. 아래 목록에서 큰 파일을 찾으세요.',
   k0:
     '첫 화면 제목 글자가 preload 하는 제목 글꼴 조각(k0)에 없습니다. 없는 글자 때문에 첫 페인트 전에 큰 조각(s·c, 20~40KB)을 더 받아 LCP 가 늦어집니다(2026-12-03 성능 회귀). ' +
-    '첫 화면 글이 바뀌었으면 npm run build → npm run fonts → npm run build 로 조각을 다시 만드세요(scripts/fonts.mjs 가 첫 화면 글자를 k0 에 넣는다).',
+    '첫 화면 글이 바뀌었으면 npm run fonts(DB 없음 · 가짜 글 · 운영 자료 세 상태를 빌드해 모음) → npm run build 로 조각을 다시 만드세요(scripts/fonts.mjs 가 첫 화면 글자를 k0 에 넣는다).',
   defer:
     '첫 화면 정물(data-motion="hero-media")이 있는 긴 페이지인데 첫 화면 뒤 칸 그리기 미룸(content-visibility: auto)이 없습니다. ' +
     '없으면 첫 페인트 전에 페이지 전체를 배치하고 아래 칸 글(글 목록 제목 등)이 쓰는 글꼴 조각까지 받아 LCP 가 늦어집니다(2026-12-03 측정: 통합 메인 95 → 83). ' +
@@ -90,7 +90,7 @@ const FIX = {
     '넘김 화면의 숨은 장면(2번째 장면부터) 그림을 preload 합니다. preload 는 첫 화면 정물 하나(휴대폰판 · PC판)만 둡니다 — 숨은 장면 그림은 첫 페인트 뒤에 받습니다(src/components/common/HeroSlide.astro).',
   glyph:
     '첫 페인트 전에 배치되는 글자가 자주 쓰는 글자 조각(s · k0)에 없으면, 그 글자 하나 때문에 30~60KB 조각을 첫 페인트 전에 더 받아 LCP 가 늦어집니다(2026-12-15 측정: 통합 메인 LCP 4.37s → 조각 정리 뒤 2.4s). ' +
-    '화면 글(머리글 · 첫 화면 · 넘김 장면 · 하단 바 문구, 굵기)이 바뀌었으면 npm run build → npm run fonts → npm run build 로 조각을 다시 만드세요(docs/09). ' +
+    '화면 글(머리글 · 첫 화면 · 넘김 장면 · 하단 바 문구, 굵기)이 바뀌었으면 npm run fonts(DB 없음 · 가짜 글 · 운영 자료 세 상태를 빌드해 모음) → npm run build 로 조각을 다시 만드세요(docs/09). ' +
     '운영 DB 에서 오는 글자라면 그 요소에 data-db-text 를 붙여 이 검사에서 빼세요.',
   fontUnused:
     'CSS 에서 쓰지 않는 글꼴 파일이 배포됩니다(통글꼴 원본이 public 에 들어갔을 수 있음). ' +
@@ -392,6 +392,14 @@ export function hiddenSlideImages(html) {
   return { urls: [...new Set(urls)], high };
 }
 
+/**
+ * 운영 DB 글자 자리 — 관리자가 쓰는 글자(글 제목 · 요약, 설명회 제목 · 일시 · 장소 · 대상 등)만 싸는 가장 안쪽 요소.
+ * 10항 검사와 npm run fonts(가짜 글 빌드에서 가짜 글자를 모으지 않음)가 같이 쓴다. 고정 문구(빈 상태 · 칩 · 단추)를 싸면 안 된다 —
+ * 드문 글자 빌드 시험(scripts/check/db-glyphs.mjs)이 [data-db-text] 안에 고정 문구가 섞이면 실패한다.
+ * data-slot 은 카드 틀 채우기 표시라 title · summary 만 DB 글자다(link · flags · category 등은 고정 문구를 품는다).
+ */
+export const DB_TEXT_SELECTOR = '[data-db-text], [data-slot="title"], [data-slot="summary"]';
+
 /** dist 를 띄우는 작은 정적 서버(포트는 운영체제가 고름). 글꼴 · 그림은 받지 않으므로 내용만 보낸다. */
 async function serveDist(distDir) {
   const { createServer } = await import('node:http');
@@ -410,12 +418,12 @@ async function serveDist(distDir) {
 /**
  * 브라우저 안에서 실행: 첫 페인트 전에 배치되는 고정 글자가 어느 글꼴 조각을 부르는지.
  * - 대상: 화면(360×640) 안 글자 + 넘김 화면 장면(숨은 장면 포함). content-visibility: auto 칸 안 · display: none 은 빠진다
- *   (첫 페인트 전에 배치되지 않음). 운영 DB 글자([data-slot] · [data-db-text])는 뺀다 — 조각에 미리 넣을 수 없다.
+ *   (첫 페인트 전에 배치되지 않음). 운영 DB 글자(DB_TEXT_SELECTOR)는 뺀다 — 조각에 미리 넣을 수 없다.
  * - 조각: 페이지 CSS 의 @font-face(unicode-range). 글자의 첫 패밀리 · 굵기를 CSS 글꼴 짝짓기 규칙으로 face 에 맞추고,
  *   범위가 겹치면 뒤에 선언한 face 가 이긴다(브라우저와 같음). s · k0 · data: 글꼴이면 통과.
  * 반환: [{ ch, file, family, weight, where }]
  */
-function glyphProbe() {
+function glyphProbe(dbText) {
   const faces = {};
   const num = (w) => (w === 'bold' ? 700 : w === 'normal' || !w ? 400 : Number(w));
   const visit = (rules) => {
@@ -475,7 +483,7 @@ function glyphProbe() {
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const el = n.parentElement;
     const text = (n.textContent ?? '').replace(/[ \t\n\r\f]+/g, '');
-    if (!el || !text || el.closest('script, style, template, noscript, [data-slot], [data-db-text]')) continue;
+    if (!el || !text || el.closest('script, style, template, noscript') || el.closest(dbText)) continue;
     if (!el.getClientRects().length || deferred(el)) continue;
     const r = el.getBoundingClientRect();
     if (!el.closest('[data-hc-slide]') && !(r.top < innerHeight && r.bottom > 0)) continue;
@@ -501,16 +509,17 @@ function glyphProbe() {
 /**
  * 10) 첫 페인트 전 글자: 휴대폰 360px 에서 첫 페인트 전에 배치되는 고정 글자(머리글 · 공지 띠 틀 · 첫 화면 · 숨은 장면 고정 문구 · 하단 바)가
  * 맞는 굵기의 s · k0 조각 안에 있는지. 조각(public/fonts/subset/*.s.woff2)이 있는 dist 에서만 돌고, Playwright 브라우저가 없으면 건너뛴다.
- * 대상 쪽: 맨 앞 쪽과 한 단계 아래 폴더의 index.html(관리자 · 404 제외).
- * 반환: { findings, skipped }
+ * 대상 쪽: 맨 앞 쪽과 한 단계 아래 폴더의 index.html(관리자 · 404 제외). opts.allPages 면 관리자 밖 모든 index.html(드문 글자 빌드 시험).
+ * opts.markers 면 쪽마다 DB 글자 자리(DB_TEXT_SELECTOR) 안의 한글도 돌려준다(markers: [{ url, text }]).
+ * 반환: { findings, skipped, markers }
  */
-export async function firstPaintGlyphs(distDir, htmlFiles) {
+export async function firstPaintGlyphs(distDir, htmlFiles, opts = {}) {
   const css = (await Promise.all((await walk(distDir)).filter((f) => f.endsWith('.css')).map((f) => readFile(f, 'utf8')))).join('\n');
   if (!/url\(\s*["']?[^"')]*\.s\.woff2/i.test(css)) return { findings: [], skipped: '' };
   const rel = (f) => path.relative(distDir, f).split(path.sep).join('/');
   const urls = htmlFiles
     .map(rel)
-    .filter((r) => /^(?:[^/]+\/)?index\.html$/.test(r) && !r.startsWith('admin/'))
+    .filter((r) => (opts.allPages ? /(?:^|\/)index\.html$/ : /^(?:[^/]+\/)?index\.html$/).test(r) && !r.startsWith('admin/'))
     .map((r) => '/' + r.replace(/index\.html$/, ''))
     .sort();
   if (!urls.length) return { findings: [], skipped: '' };
@@ -524,6 +533,7 @@ export async function firstPaintGlyphs(distDir, htmlFiles) {
   const { server, base } = await serveDist(distDir);
   const browser = await chromium.launch();
   const findings = [];
+  const markers = [];
   try {
     const ctx = await browser.newContext({ viewport: { width: 360, height: 640 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
     // 이 dist 밖(가짜 · 운영 DB)과 글꼴 · 그림 파일은 받지 않는다 — CSS 규칙만 있으면 어느 조각인지 안다.
@@ -535,7 +545,11 @@ export async function firstPaintGlyphs(distDir, htmlFiles) {
     const page = await ctx.newPage();
     for (const url of urls) {
       await page.goto(base + url, { waitUntil: 'load' });
-      const hits = await page.evaluate(glyphProbe);
+      const hits = await page.evaluate(glyphProbe, DB_TEXT_SELECTOR);
+      if (opts.markers) {
+        const texts = await page.$$eval(DB_TEXT_SELECTOR, (els) => els.map((e) => e.textContent ?? ''));
+        for (const text of texts) if (/[\uac00-\ud7a3]/.test(text)) markers.push({ url, text: text.trim() });
+      }
       const byFile = new Map();
       for (const h of hits) {
         const k = `${h.file}|${h.family} ${h.weight}`;
@@ -556,7 +570,7 @@ export async function firstPaintGlyphs(distDir, htmlFiles) {
     await browser.close();
     server.close();
   }
-  return { findings, skipped: '' };
+  return { findings, skipped: '', markers };
 }
 
 /** dist 를 검사해 위반 목록과 페이지별 측정값을 돌려준다. */

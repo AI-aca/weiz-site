@@ -21,14 +21,15 @@ type Props =
 const props = Astro.props;
 
 function bizRows(c: FooterCenter) {
-  const or = (value: string | null, what: string) => value ?? `[${c.name} ${what}]`;
+  // db: 운영 DB 값이면 '' → <dd data-db-text>(첫 페인트 전 글자 검사 10 · npm run fonts 가 DB 글자로 본다). 자리표시는 고정 문구라 표시하지 않는다.
+  const row = (term: string, value: string | null, what: string) => ({ term, value: value ?? `[${c.name} ${what}]`, db: value === null ? undefined : '' });
   return [
-    { term: '상호', value: or(c.corp_name, '법인명') },
-    { term: '대표자', value: or(c.ceo_name, '대표자') },
-    { term: '사업자등록번호', value: or(c.biz_no, '사업자등록번호') },
-    { term: '학원 등록번호', value: or(c.academy_reg_no, '학원 등록번호 · 관할 교육지원청') },
-    { term: '주소', value: or(c.address, '주소') },
-    { term: '전화', value: or(c.phone, '전화') },
+    row('상호', c.corp_name, '법인명'),
+    row('대표자', c.ceo_name, '대표자'),
+    row('사업자등록번호', c.biz_no, '사업자등록번호'),
+    row('학원 등록번호', c.academy_reg_no, '학원 등록번호 · 관할 교육지원청'),
+    row('주소', c.address, '주소'),
+    row('전화', c.phone, '전화'),
   ];
 }
 ---
@@ -51,7 +52,7 @@ function bizRows(c: FooterCenter) {
                   {bizRows(c).map((row) => (
                     <>
                       <dt>{row.term}</dt>
-                      <dd>{row.value}</dd>
+                      <dd data-db-text={row.db}>{row.value}</dd>
                     </>
                   ))}
                 </dl>
@@ -77,7 +78,7 @@ function bizRows(c: FooterCenter) {
             {bizRows(props.center).map((row) => (
               <>
                 <dt>{row.term}</dt>
-                <dd>{row.value}</dd>
+                <dd data-db-text={row.db}>{row.value}</dd>
               </>
             ))}
           </dl>

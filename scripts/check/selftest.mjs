@@ -549,7 +549,7 @@ const budgetCases = [
     expect: [],
   },
   {
-    name: '첫 페인트 전 글자: 운영 DB 글자([data-db-text] · [data-slot])와 content-visibility: auto 칸 · 화면 밖 글자는 빼고 통과',
+    name: '첫 페인트 전 글자: 운영 DB 글자([data-db-text] · data-slot title · summary)와 content-visibility: auto 칸 · 화면 밖 글자는 빼고 통과',
     files: {
       'index.html':
         '<head><link rel="stylesheet" href="/_astro/f.css"></head><body><main id="main">' +
@@ -558,6 +558,24 @@ const budgetCases = [
       '_astro/f.css': GLYPH_CSS('U+20-7E,U+AC00'),
     },
     expect: [],
+  },
+  {
+    name: '첫 페인트 전 글자: 목록 카드의 DB 글자(설명회 이름 · 장소 · 일시)는 빼고 통과',
+    files: {
+      'index.html':
+        '<head><link rel="stylesheet" href="/_astro/f.css"></head><body><ul><li><a>' +
+        '<span>가</span><span data-db-text>하 하</span><span data-db-text>하</span><span data-db-text>하</span></a></li></ul></body>',
+      '_astro/f.css': GLYPH_CSS('U+20-7E,U+AC00'),
+    },
+    expect: [],
+  },
+  {
+    name: '첫 페인트 전 글자: 카드 틀 고정 문구(data-slot="link" 등 title · summary 밖)는 검사해 실패',
+    files: {
+      'index.html': '<head><link rel="stylesheet" href="/_astro/f.css"></head><body><p><span data-slot="title">하</span><span data-slot="link">가하</span></p></body>',
+      '_astro/f.css': GLYPH_CSS('U+20-7E,U+AC00'),
+    },
+    expect: ['첫 페인트 전 글자 "하"(첫 화면 안, P 400)가 s · k0 밖 조각 P-Regular.c5.woff2'],
   },
   {
     name: '첫 페인트 전 글자: 숨은 장면(inert, 보이지 않음)의 고정 글자도 검사해 실패',
