@@ -44,9 +44,9 @@ export const launch = () => chromium.launch();
 
 /**
  * 페이지를 연다. data 로 조회 결과를 바꿀 수 있다(글 수 0 · 1 · 2 … 장면).
- * reduce: 움직임 줄이기 설정.
+ * reduce: 움직임 줄이기 설정. block: 조회 요청(rest/v1)을 막는다(회선 끊김 장면).
  */
-export async function openPage(browser, url, { width = 360, height = 800, data = FAKE_TABLES, reduce = false } = {}) {
+export async function openPage(browser, url, { width = 360, height = 800, data = FAKE_TABLES, reduce = false, block = false } = {}) {
   const context = await browser.newContext({
     viewport: { width, height },
     isMobile: width < 1024,
@@ -55,6 +55,7 @@ export async function openPage(browser, url, { width = 360, height = 800, data =
     reducedMotion: reduce ? 'reduce' : 'no-preference',
   });
   await context.route('**/rest/v1/**', async (route) => {
+    if (block) return route.abort('connectionfailed');
     const req = route.request();
     if (req.method() !== 'GET' && req.method() !== 'HEAD') return route.fulfill({ status: 201, body: '' });
     let rows;

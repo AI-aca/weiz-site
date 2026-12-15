@@ -220,6 +220,23 @@ export function checkSame(v) {
     if (Math.max(...rights) - Math.min(...rights) > 1) fails.push(`설명회 신청 줄: ${where} 단추 오른쪽 끝 자리가 카드마다 다름 ${rights.join(' · ')}px`);
     if (low.length) fails.push(`설명회 신청 줄: ${where} 단추 높이 44px 미만 ${low.join(' · ')}`);
   }
+  for (const [where, x] of Object.entries(v.lazy ?? {})) {
+    checks += 1;
+    const why = [];
+    if (x.pending?.length) why.push(`보이는 조회 구역 안 읽힘 ${x.pending.join(' · ')}`);
+    if (x.passed) for (const [id, l] of Object.entries(x.passed)) if (!l) why.push(`지나친 #${id} 안 읽힘(첫 화면 전에 가까이 왔던 것을 기억해야 함)`);
+    if (x.atBottom?.length) why.push(`맨 아래 그 자리 구역 안 읽힘 ${x.atBottom.join(' · ')}`);
+    if (x.left?.length) why.push(`위로 올라온 뒤에도 안 읽힘 ${x.left.join(' · ')}`);
+    if (x.shift > 2) why.push(`늦게 바뀐 위 구역 때문에 보던 화면이 ${x.shift}px 튐`);
+    if (x.loaded) {
+      for (const [id, l] of Object.entries(x.loaded)) {
+        if (!l) why.push(`#${id} ${x.deadline}ms 안에 조회 끝 표시 없음`);
+        else if (l === 'ok') why.push(`#${id} 요청을 막았는데 ok`);
+      }
+      for (const id of Object.keys(x.before ?? {})) if (x.before[id] !== x.after?.[id]) why.push(`#${id} 빌드 때 카드 ${x.before[id]} → ${x.after?.[id]}(그대로 남아야 함)`);
+    }
+    if (why.length) fails.push(`늦게 읽는 구역: ${where} — ${why.join(', ')}(src/lib/lazy-data.ts whenNear)`);
+  }
   for (const [where, s] of Object.entries(v.single ?? {})) {
     checks += 1;
     if (Math.abs(s.card - s.list) > 2) fails.push(`카드 1장: ${where} 360 카드 폭 ${s.card} ≠ 줄 폭 ${s.list}(1장이면 폭을 채움 — posts/card-row.css)${s.loaded && s.loaded !== 'ok' ? `, 다시 조회 ${s.loaded}` : ''}`);

@@ -21,8 +21,14 @@ export const TEST_ROBOTS_META = 'noindex, nofollow';
 export const TEST_ROBOTS_TXT =
   '# 테스트 주소(*.pages.dev) 빌드 — 검색에서 뺀다(src/components/seo/test-site.mjs).\nUser-agent: *\nDisallow: /\n';
 
-/** 테스트 주소 빌드의 dist/_headers(Cloudflare Pages 응답 머리) */
-export const TEST_HEADERS = '/*\n  X-Robots-Tag: noindex, nofollow\n';
+/**
+ * 테스트 주소 빌드의 dist/_headers(Cloudflare Pages 응답 머리).
+ * - 모든 응답: X-Robots-Tag noindex.
+ * - /_astro/*: 이름에 내용 해시가 붙은 파일(Astro 빌드 CSS · JS)만 1년 보관(immutable). 내용이 바뀌면 이름이 바뀐다.
+ *   글꼴(/fonts/subset)·그림(/img)은 이름에 해시가 없어(같은 이름으로 다시 만든다) 넣지 않는다 — 기본값(매번 확인) 그대로.
+ *   (속도 2단계, 2026-12-15: 테스트 사이트는 모든 파일이 max-age=0 이라 재방문 때 파일마다 확인 왕복이 생겼다)
+ */
+export const TEST_HEADERS = '/*\n  X-Robots-Tag: noindex, nofollow\n\n/_astro/*\n  Cache-Control: public, max-age=31536000, immutable\n';
 
 /**
  * 사이트 주소가 테스트 주소인지.

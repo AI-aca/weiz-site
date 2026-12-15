@@ -93,9 +93,9 @@ const now = Date.now();
               <li class="events__card">
                 <a class="events__item" href={eventHref(e.id, builtSet)}>
                   <span class="events__kind">{EVENT_KIND_LABEL[e.kind]}</span>
-                  <span class="events__meta">{`${eventOwnerLabel(e.center_id, names)} · ${formatEventDate(e.event_at, e.ends_at)}`}</span>
-                  <span class="events__name">{e.title}</span>
-                  {variant === 'page' && e.location && <span class="events__place">{e.location}</span>}
+                  <span class="events__meta" data-db-text>{`${eventOwnerLabel(e.center_id, names)} · ${formatEventDate(e.event_at, e.ends_at)}`}</span>
+                  <span class="events__name" data-db-text>{e.title}</span>
+                  {variant === 'page' && e.location && <span class="events__place" data-db-text>{e.location}</span>}
                 </a>
                 <p class="events__foot">
                   <span class="events__state" data-card="state" data-state={state}>
@@ -273,56 +273,7 @@ const now = Date.now();
     grid-column: 1 / -1;
   }
 
-  .events__item {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-height: 84px;
-    padding: 16px 18px;
-    border: 1px solid var(--c-line);
-    border-radius: var(--radius);
-    background: var(--c-surface);
-    text-decoration: none;
-  }
-
-  /* 카드 아래 칸(신청 상태 · [참석 예약])과 종류 알약은 events-card.css — 통합 메인은 카드를 스크립트가 그리므로 그때 넣는다(렌더를 막는 CSS 예산, docs/09) */
-
-  .events__item:hover {
-    color: var(--c-ink);
-  }
-
-  .events__item:hover .events__name {
-    text-decoration: underline;
-  }
-
-  .events__meta {
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--c-accent);
-  }
-
-  .events__name {
-    font-family: var(--f-display);
-    font-weight: 700;
-    font-size: 18px;
-    line-height: 1.45;
-  }
-
-  .events__place {
-    font-size: 14px;
-    color: var(--c-muted);
-  }
-
-  /* 빈 상자는 어디서나 같은 꼴 — 안쪽 24px 16px · 15px 본문 색 · 가운데(posts/card-row.css .crow-empty 기준, 채점 #138 뒤 총괄 6). 바탕은 구역 바탕과 나뉘게 곳마다 */
-  .events__empty {
-    padding: 24px 16px;
-    border: 1px solid var(--c-line);
-    border-radius: var(--radius);
-    background: var(--c-bg-alt);
-    font-size: 15px;
-    color: var(--c-body);
-    text-align: center;
-  }
+  /* 카드(.events__item · 날짜 · 제목 · 장소) · 빈 상자 · 카드 아래 칸 · 종류 알약은 events-card.css — 통합 메인은 카드를 스크립트가 그리므로 그때 넣는다(렌더를 막는 CSS 예산 16KB, docs/09) */
 
   @media (min-width: 768px) {
     .events--hub .events__list {

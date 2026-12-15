@@ -51,6 +51,12 @@ function sample() {
         { text: '신청 받는 중 · 7월 9일(목) 마감', right: 18, sameLine: true, h: 44 },
       ],
     },
+    lazy: {
+      '#구역 열기 /#events@360': { pending: [] },
+      '천천히 지나간 구역 /songdo/@360': { passed: { stories: 'ok', notice: 'ok' } },
+      '한 번에 뛰기 /@360': { atBottom: [], shift: 0, skelInView: [], left: [] },
+      '요청 막힘 /songdo/@360': { loaded: { results: 'error', stories: 'error', notice: 'error' }, before: { stories: 6, notice: 3 }, after: { stories: 6, notice: 3 }, deadline: 20000 },
+    },
   };
 }
 
@@ -90,6 +96,12 @@ const cases = {
   '설명회 단추가 긴 문구 카드만 아랫줄': (v) => Object.assign(v.evRow['/events/@320'][0], { sameLine: false, right: 214 }),
   '설명회 단추 높이 44 미만': (v) => (v.evRow['/events/@320'][1].h = 40),
   '설명회 단추 카드 하나뿐(긴 · 짧은 비교 못 함)': (v) => v.evRow['/events/@320'].pop(),
+  '#구역으로 열었는데 안 읽힘': (v) => (v.lazy['#구역 열기 /#events@360'].pending = ['events']),
+  '천천히 지나친 구역 안 읽힘(예전 whenNear)': (v) => (v.lazy['천천히 지나간 구역 /songdo/@360'].passed.notice = null),
+  '한 번에 뛴 뒤 위로 올라와도 안 읽힘': (v) => (v.lazy['한 번에 뛰기 /@360'].left = ['events']),
+  '늦게 바뀐 위 구역 때문에 화면이 튐': (v) => (v.lazy['한 번에 뛰기 /@360'].shift = 40),
+  '요청 막힘인데 시간 안에 표시 없음': (v) => (v.lazy['요청 막힘 /songdo/@360'].loaded.notice = null),
+  '요청 막힘인데 빌드 때 카드가 사라짐': (v) => (v.lazy['요청 막힘 /songdo/@360'].after.stories = 0),
   '칩으로 걸러 0건인데 준비 중입니다': (v) => (v.filterEmpty['/admission/?category=과학고'] = '준비 중입니다'),
   '카드 1장 폭 덜 참': (v) => (v.single['/songdo/#stories'].card = 250),
   '빈 상태 글자 다름': (v) => (v.empty['/notices/'] = '글이 없습니다'),
