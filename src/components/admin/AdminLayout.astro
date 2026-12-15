@@ -697,6 +697,12 @@ const { title, active, bare = false } = Astro.props;
     .adm-table-row__drop {
       grid-column: 1 / -1;
     }
+
+    /* 머리 줄은 칸을 위 끝에 맞춘다: 첫 빈 칸 아래 오류 글(editor/table.ts)이 다른 칸의 이름표 · 입력 칸 · [빼기]를 밀어 내리지 않게.
+       머리 칸 이름표는 늘 "칸 N" 한 줄이라 위 끝에 맞춰도 입력 칸이 한 높이. 본문 줄은 이름표가 머리 글자를 따라 여러 줄일 수 있어 아래 끝 그대로(오류 글 없음) */
+    .adm-table-row--head {
+      align-items: start;
+    }
   }
 
   /* 학급개설안내 반 목록(editor/classes.ts): 360px 은 칸을 세로로, 768px 이상은 두 칸씩 */
