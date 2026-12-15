@@ -1,0 +1,518 @@
+/**
+ * 수업 살펴보기(class_look) 응답 해석 · 검사 · 본문 잇기(수업 살펴보기 계획서 Kc7Lq2Wx9Tn4Rb8 2-2 · 4-4 · 5-3 · 5-4 · 10). 순수 모듈.
+ *
+ * 검사가 막는 것(level 'block' — 하나라도 있으면 불합격 rejected)
+ *   aiTextCheck(공용, ../_shared/ai-guard.ts): 원칙 1(숫자 · 한글 수 · 요일 · 때 · 상대 날짜 · 학년 · 학교 · 사람 이름 · 서식) · 금지 문구 · 개인정보 모양 ·
+ *     보이지 않는 글자 · 본사 실적 · 길이(제목 40 · 요약 120 · 문단 6 · 문단 90 · 본문 470, 띄어쓰기 뺀). 숫자 · 학년 낱말은 근거 글(lookAllowTerms)에
+ *     같은 글자가 있을 때만 허용(날짜 · 수량 모양은 있어도 막음). [참고]도 같은 검사(길이만 따로).
+ *   toneGuard(handler.ts): 해요체 · 금지 부탁 어미 · 과장 낱말.
+ *   evidence_missing   글 문장(도입 · 단계 · 마무리)에 근거 번호가 없음
+ *   evidence_unknown   자료에 없는 근거 번호
+ *   reaction           학생 반응 · 칭찬 · 다음 시간 낱말(REACTION_STEMS)이 선생님 글(m · a)에 없는데 나옴
+ *   other_org          다른 학원 · 기관 이름 모양(ai-extract/verify.ts otherOrgs 재사용 — 우리 센터 이름은 뺌)
+ *   look_voice         느낌표 · "친구들"(docs/19 B안, 총괄 결정 2026-12-16)
+ *   photos             단계 사진 번호가 없는 번호 · 두 단계에 겹침 · 묶음 0장이나 5장 이상
+ *   steps              활동 단계 5개 이상
+ *   length             도입 80 · 마무리 90(띄어쓰기 뺀) · [참고] 글 200 · 카드 칸 · 비어 있음
+ *   concept_topic      [참고] 주제 낱말(term)이 제목 · 정의에 없거나, 선생님 글 · 교재 글자에 없는 낱말
+ *   concept_card       카드 모양(compare 에 left · right 없음, flow 칸 3~4개 아님)
+ * 막지 않는 것: 하한(본문 400자 · 단계 3 · 사진 3) — 못 미치면 short: true 와 SHORT_MESSAGE. 사람 이름 의심 · 말투 경고는 warn.
+ */
+import { AI_LIMITS_FOR, aiTextCheck, CLASS_LOOK_LIMITS as LL, maskInput, type AiGuardContext, type AllowedHit } from '../_shared/ai-guard.ts';
+import { otherOrgs } from '../ai-extract/verify.ts';
+import { toneGuard } from './handler.ts';
+import { factSources, readFact, teacherSources, type LookFact, type LookSource, type MaskedLook } from './look-request.ts';
+import { REACTION_STEMS } from './look-prompt.ts';
+
+export const SHORT_MESSAGE = '자료가 적어 짧게 만들었습니다.';
+
+// ── 응답 모양 ───────────────────────────────────────────
+
+export interface LookSentence {
+  text: string;
+  from: string[];
+}
+export interface LookStepOut {
+  photos: number[];
+  sentences: LookSentence[];
+}
+export interface LookCell {
+  label: string;
+  line: string;
+}
+export type LookCard =
+  | { kind: 'compare'; subtitle?: string; left: LookCell; right: LookCell; band: string }
+  | { kind: 'flow'; steps: LookCell[]; band: string };
+export interface LookConceptOut {
+  term: string;
+  title: string;
+  card: { kind: string; subtitle?: string; left?: LookCell; right?: LookCell; steps?: LookCell[]; band: string };
+  definition: string;
+  principle: string;
+  examples: string[];
+}
+export interface LookDraft {
+  title: string;
+  summary: string;
+  intro: LookSentence[];
+  steps: LookStepOut[];
+  closing: LookSentence[];
+  concept: LookConceptOut | null;
+}
+export interface LookQuestion {
+  /** q1 · q2 · q3 */
+  id: string;
+  text: string;
+  choices: string[];
+}
+export interface LookOutput {
+  /** 호출 1 만: 자료표(검사 · 가린 뒤). 나머지 걸음은 요청의 자료표 */
+  facts: LookFact[];
+  /** 호출 1 만: 사진 묶음 제안 */
+  groups: number[][];
+  questions: LookQuestion[];
+  draft: LookDraft | null;
+  /** 버린 것 수(모양이 틀린 자료표 줄 · 묶음 · 물음 · 고르는 답) */
+  dropped: { facts: number; groups: number; questions: number; choices: number };
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isStr = (v: unknown): v is string => typeof v === 'string';
+const strs = (v: unknown): v is string[] => Array.isArray(v) && v.every(isStr);
+const isInt = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v);
+const visible = (s: string) => [...s.normalize('NFC').replace(/\s/g, '')].length;
+
+function sentences(v: unknown): LookSentence[] | null {
+  if (!Array.isArray(v)) return null;
+  const out: LookSentence[] = [];
+  for (const x of v) {
+    if (!isRecord(x) || !isStr(x.text) || !strs(x.from)) return null;
+    out.push({ text: x.text, from: x.from.map((f) => f.trim()) });
+  }
+  return out;
+}
+
+const cell = (v: unknown): LookCell | null | undefined =>
+  v === undefined ? undefined : isRecord(v) && isStr(v.label) && isStr(v.line) ? { label: v.label, line: v.line } : null;
+
+function concept(v: unknown): LookConceptOut | null | 'bad' {
+  if (v === undefined || v === null) return null;
+  if (!isRecord(v) || !isStr(v.term) || !isStr(v.title) || !isStr(v.definition) || !isStr(v.principle) || !strs(v.examples) || !isRecord(v.card)) return 'bad';
+  const c = v.card;
+  if (!isStr(c.kind) || !isStr(c.band)) return 'bad';
+  if (c.subtitle !== undefined && !isStr(c.subtitle)) return 'bad';
+  const left = cell(c.left);
+  const right = cell(c.right);
+  if (left === null || right === null) return 'bad';
+  let steps: LookCell[] | undefined;
+  if (c.steps !== undefined) {
+    if (!Array.isArray(c.steps)) return 'bad';
+    steps = [];
+    for (const s of c.steps) {
+      const x = cell(s);
+      if (!x) return 'bad';
+      steps.push(x);
+    }
+  }
+  const card: LookConceptOut['card'] = { kind: c.kind, band: c.band };
+  if (isStr(c.subtitle)) card.subtitle = c.subtitle;
+  if (left) card.left = left;
+  if (right) card.right = right;
+  if (steps) card.steps = steps;
+  return { term: v.term, title: v.title, card, definition: v.definition, principle: v.principle, examples: v.examples };
+}
+
+function draftOf(v: unknown): LookDraft | null | 'bad' {
+  if (v === undefined || v === null) return null;
+  if (!isRecord(v) || !isStr(v.title) || !isStr(v.summary) || !Array.isArray(v.steps)) return 'bad';
+  const intro = sentences(v.intro);
+  const closing = sentences(v.closing);
+  if (!intro || !closing) return 'bad';
+  const steps: LookStepOut[] = [];
+  for (const s of v.steps) {
+    if (!isRecord(s) || !Array.isArray(s.photos) || !s.photos.every(isInt)) return 'bad';
+    const ss = sentences(s.sentences);
+    if (!ss) return 'bad';
+    steps.push({ photos: s.photos as number[], sentences: ss });
+  }
+  if (steps.length === 0) return 'bad';
+  const c = concept(v.concept);
+  if (c === 'bad') return 'bad';
+  return { title: v.title, summary: v.summary, intro, steps, closing, concept: c };
+}
+
+/**
+ * AI 응답(JSON) → LookOutput. 모양이 틀리면 null(handler 가 error · bad_output_shape).
+ * 호출 1: 자료표 · 묶음 · 물음은 줄마다 보고 틀린 줄만 버린다. 물음이 하나라도 남으면 글은 버린다(물음 먼저 — 계획서 6-2).
+ *   물음도 글도 없으면 null. 호출 2 · 다시 만들기: 글이 있어야 한다(물음 칸은 읽지 않는다 — 되묻기는 한 번).
+ */
+export function parseLookOutput(raw: unknown, step: MaskedLook['step'], photoCount: number, requestFacts: readonly LookFact[]): LookOutput | null {
+  if (!isRecord(raw)) return null;
+  const draft = draftOf(raw.draft);
+  if (draft === 'bad') return null;
+  const dropped = { facts: 0, groups: 0, questions: 0, choices: 0 };
+  if (step !== 'first') {
+    if (!draft) return null;
+    return { facts: [...requestFacts], groups: [], questions: [], draft, dropped };
+  }
+  const facts: LookFact[] = [];
+  for (const f of Array.isArray(raw.facts) ? raw.facts : []) {
+    const r = readFact(f, photoCount);
+    if (!r || facts.some((x) => x.photo === r.photo)) dropped.facts += 1;
+    else facts.push(r);
+  }
+  facts.sort((a, b) => a.photo - b.photo);
+  const groups: number[][] = [];
+  const used = new Set<number>();
+  for (const g of Array.isArray(raw.groups) ? raw.groups : []) {
+    const ok =
+      Array.isArray(g) && g.length >= 1 && g.length <= LL.groupMax && g.every((n) => isInt(n) && n >= 1 && n <= photoCount && !used.has(n)) && new Set(g).size === g.length;
+    if (!ok || groups.length >= LL.stepsMax + 2) {
+      dropped.groups += 1;
+      continue;
+    }
+    for (const n of g as number[]) used.add(n);
+    groups.push(g as number[]);
+  }
+  const questions: LookQuestion[] = [];
+  for (const q of Array.isArray(raw.questions) ? raw.questions : []) {
+    if (!isRecord(q) || !isStr(q.text) || q.text.trim() === '' || [...q.text.trim()].length > LL.question || questions.length >= LL.questions) {
+      dropped.questions += 1;
+      continue;
+    }
+    const choices: string[] = [];
+    for (const c of Array.isArray(q.choices) ? q.choices : []) {
+      if (isStr(c) && c.trim() !== '' && [...c.trim()].length <= LL.choice && choices.length < LL.choicesMax && !choices.includes(c.trim())) choices.push(c.trim());
+      else dropped.choices += 1;
+    }
+    // 고르는 답이 하나뿐이면 고르는 의미가 없다 — 한 줄 답만(계획서 4-4: 2~4개 또는 없음)
+    if (choices.length === 1) {
+      dropped.choices += 1;
+      choices.length = 0;
+    }
+    questions.push({ id: `q${questions.length + 1}`, text: q.text.trim(), choices });
+  }
+  if (questions.length) return { facts, groups, questions, draft: null, dropped };
+  if (!draft) return null;
+  return { facts, groups, questions, draft, dropped };
+}
+
+// ── 가리기(자료표 · 물음은 화면에만 가고 공개 글이 아니다 — 이름 · 연락처 · 다른 기관 이름은 가려서 돌려준다) ──
+
+const ORG_MASK = '[기관]';
+
+/** 자료표 · 물음 글 가리기. 이름(확실 · 답한 이름) · 전화 · 이메일은 maskInput, 다른 기관 이름은 [기관] */
+export function maskOutputText(s: string, names: readonly string[], asked: readonly string[], centerName: string): { text: string; masked: number } {
+  const r = maskInput(s, { names, asked });
+  let text = r.text;
+  let masked = r.masked;
+  for (const org of otherOrgs(text, [centerName])) {
+    const parts = text.split(org);
+    masked += parts.length - 1;
+    text = parts.join(ORG_MASK);
+  }
+  return { text: text.trim(), masked };
+}
+
+export function maskOutputLists(out: LookOutput, names: readonly string[], asked: readonly string[], centerName: string): { facts: LookFact[]; questions: LookQuestion[]; masked: number } {
+  let masked = 0;
+  const m = (s: string) => {
+    const r = maskOutputText(s, names, asked, centerName);
+    masked += r.masked;
+    return r.text;
+  };
+  const facts = out.facts.map((f) => ({ photo: f.photo, scene: m(f.scene), tools: f.tools.map(m).filter(Boolean), printed: m(f.printed), handwriting: m(f.handwriting) }));
+  const questions = out.questions.map((q) => ({ id: q.id, text: m(q.text), choices: q.choices.map(m).filter(Boolean) }));
+  return { facts, questions, masked };
+}
+
+// ── 본문 잇기 ───────────────────────────────────────────
+
+const para = (ss: readonly LookSentence[]) =>
+  ss
+    .map((s) => s.text.trim())
+    .filter(Boolean)
+    .join(' ');
+
+/** 글 문단(사진 줄 없이) — 검사 · 길이용. 도입 → 단계들 → 마무리 */
+export function textParagraphs(d: LookDraft): { where: string; text: string }[] {
+  return [
+    { where: 'intro', text: para(d.intro) },
+    ...d.steps.map((s, i) => ({ where: `step${i + 1}`, text: para(s.sentences) })),
+    { where: 'closing', text: para(d.closing) },
+  ].filter((p) => p.text !== '');
+}
+
+/**
+ * 저장할 본문(posts.body 문법): 도입 → 단계마다 [이미지 a b c] 줄 + 설명 → 마무리, 문단은 빈 줄로.
+ * 묶음 줄은 검사를 통과한 사진 번호로만 만든다(P1 의 묶음 문법 — 번호 하나면 지금과 같은 한 장).
+ */
+export function lookBody(d: LookDraft): string {
+  const out: string[] = [];
+  const intro = para(d.intro);
+  if (intro) out.push(intro);
+  for (const s of d.steps) {
+    if (s.photos.length) out.push(`[이미지 ${s.photos.join(' ')}]`);
+    const t = para(s.sentences);
+    if (t) out.push(t);
+  }
+  const closing = para(d.closing);
+  if (closing) out.push(closing);
+  return out.join('\n\n');
+}
+
+/** template_data.concept 로 저장할 모양(P2 post-concept.ts 와 같은 약속) — term 은 검사용이라 뺀다 */
+export function conceptData(c: LookConceptOut | null): Record<string, unknown> | null {
+  if (!c) return null;
+  const card: Record<string, unknown> =
+    c.card.kind === 'flow'
+      ? { kind: 'flow', steps: (c.card.steps ?? []).map((s) => ({ label: s.label.trim(), line: s.line.trim() })), band: c.card.band.trim() }
+      : {
+          kind: 'compare',
+          ...(c.card.subtitle && c.card.subtitle.trim() ? { subtitle: c.card.subtitle.trim() } : {}),
+          left: { label: c.card.left?.label.trim() ?? '', line: c.card.left?.line.trim() ?? '' },
+          right: { label: c.card.right?.label.trim() ?? '', line: c.card.right?.line.trim() ?? '' },
+          band: c.card.band.trim(),
+        };
+  return {
+    title: c.title.trim(),
+    card,
+    definition: c.definition.trim(),
+    principle: c.principle.trim(),
+    examples: c.examples.map((e) => e.trim()).filter(Boolean),
+    ai: true,
+  };
+}
+
+// ── 검사 ────────────────────────────────────────────────
+
+export type LookField = 'title' | 'summary' | 'body' | 'concept';
+
+export interface LookHit {
+  rule: string;
+  field: LookField;
+  /** 어느 부분인지: intro · step1… · closing · concept.title · concept.definition · concept.principle · concept.examples · concept.card · photos */
+  where: string;
+  sentence: string;
+  match: string;
+  why: string;
+  level: 'block' | 'warn';
+}
+
+export interface LookCheckContext {
+  data: MaskedLook;
+  /** 근거로 쓸 자료표(호출 1 은 응답 자료표, 나머지는 요청 자료표) */
+  facts: readonly LookFact[];
+  guard: AiGuardContext;
+  centerName: string;
+}
+
+export interface LookCheckResult {
+  passed: boolean;
+  hits: LookHit[];
+  allowed: AllowedHit[];
+  /** 문장마다 근거(화면 근거 보기 · 원장님 확인) */
+  evidence: { where: string; text: string; from: string[] }[];
+  short: boolean;
+}
+
+const WHY = {
+  evidence_missing: '근거 번호가 없는 문장입니다. 메모 · 사진 자료표 · 물음 답에 있는 내용만 씁니다.',
+  evidence_unknown: '자료에 없는 근거 번호입니다. 메모 · 사진 자료표 · 물음 답에 있는 내용만 씁니다.',
+  reaction: '학생 반응 · 칭찬 · 다음 시간 이야기는 선생님 메모나 물음 답에 있을 때만 씁니다.',
+  other_org: '다른 학원 · 기관 이름은 쓰지 않습니다.',
+  exclaim: '느낌표는 쓰지 않습니다(합니다체 — docs/19).',
+  friends: '학생은 "학생", "학생들"로 부릅니다("친구들"은 쓰지 않음 — docs/19).',
+  photos_bad: '없는 사진 번호입니다.',
+  photos_twice: '같은 사진을 두 단계에 넣었습니다.',
+  photos_size: `사진 묶음은 ${LL.groupMax}장까지입니다.`,
+  photos_empty: '사진이 없는 단계입니다.',
+  steps: `활동 단계는 ${LL.stepsMax}개까지입니다.`,
+  intro: `도입은 띄어쓰기를 빼고 ${LL.intro}자까지입니다.`,
+  closing: `마무리는 띄어쓰기를 빼고 ${LL.closing}자까지입니다.`,
+  concept: `[참고] 글(정의 · 원리 · 생활 예)은 띄어쓰기를 빼고 ${LL.concept}자까지입니다.`,
+  examples: `생활 예는 ${LL.examples}개까지입니다.`,
+  topic_title: '[참고] 제목과 정의에 주제 낱말이 들어가야 합니다.',
+  topic_source: '[참고] 주제 낱말이 수업 메모 · 교재 글자에 없습니다. 수업 주제의 개념만 씁니다.',
+  card_compare: '비교 카드에는 왼쪽 · 오른쪽 상자가 있어야 합니다.',
+  card_flow: `흐름 카드는 ${LL.card.stepsMin}~${LL.card.stepsMax}칸입니다.`,
+  card_kind: '카드 종류는 비교(compare) · 흐름(flow) 가운데 하나입니다.',
+  empty: '비어 있습니다.',
+} as const;
+
+const squashSpace = (s: string) => s.normalize('NFC').replace(/\s+/g, '');
+
+/** 본문 aiTextCheck 의 걸림 → 어느 부분인지(문장 앞 스무 글자로 찾는다) */
+function whereOf(sentence: string, parts: readonly { where: string; text: string }[], fallback: string): string {
+  const key = squashSpace(sentence.replace(/…$/, '')).slice(0, 20);
+  if (!key) return fallback;
+  return parts.find((p) => squashSpace(p.text).includes(key))?.where ?? fallback;
+}
+
+/** 넉넉한 길이(개념 검사는 길이를 따로 본다) */
+const NO_LIMIT = { title: 100000, summary: 100000, paragraph: 100000, paragraphs: 100000, body: 100000 } as const;
+
+export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult {
+  const hits: LookHit[] = [];
+  const add = (rule: string, field: LookField, where: string, sentence: string, match: string, why: string, level: 'block' | 'warn' = 'block') =>
+    hits.push({ rule, field, where, sentence, match, why, level });
+  const sources: LookSource[] = [...teacherSources(ctx.data), ...factSources(ctx.facts)];
+  const ids = new Set(sources.map((s) => s.id));
+  const teacherText = sources
+    .filter((s) => s.teacher)
+    .map((s) => s.text)
+    .join('\n');
+  const parts = textParagraphs(d);
+  const body = parts.map((p) => p.text).join('\n\n');
+
+  // 1) 공용 검사(원칙 1 · 금지 문구 · 개인정보 · 보이지 않는 글자 · 본사 실적 · 길이) + 말투
+  const main = aiTextCheck({ title: d.title, summary: d.summary, body }, { ...ctx.guard, limits: AI_LIMITS_FOR('class_look') });
+  for (const h of main.hits) {
+    const field = h.field === 'heading' ? 'body' : h.field;
+    add(h.rule, field, field === 'body' ? whereOf(h.sentence, parts, 'body') : field, h.sentence, h.match, h.why, h.level);
+  }
+  const tone = toneGuard({ title: d.title, summary: d.summary, body });
+  for (const h of tone.blocks) {
+    const field = h.field === 'heading' ? 'body' : h.field;
+    add(h.rule, field, field === 'body' ? whereOf(h.sentence, parts, 'body') : field, h.sentence, h.match, h.why);
+  }
+  const allowed: AllowedHit[] = [...(main.allowed ?? [])];
+
+  // 2) 근거 번호
+  const evidence: LookCheckResult['evidence'] = [];
+  const eachSentence = (where: string, ss: readonly LookSentence[]) => {
+    for (const s of ss) {
+      const text = s.text.trim();
+      if (!text) continue;
+      evidence.push({ where, text, from: s.from });
+      if (s.from.length === 0) add('evidence_missing', 'body', where, text, '근거 없음', WHY.evidence_missing);
+      for (const id of s.from) if (!ids.has(id)) add('evidence_unknown', 'body', where, text, id, WHY.evidence_unknown);
+    }
+  };
+  eachSentence('intro', d.intro);
+  d.steps.forEach((s, i) => eachSentence(`step${i + 1}`, s.sentences));
+  eachSentence('closing', d.closing);
+
+  // 3) 반응 · 칭찬 · 다음 시간 · 다른 기관 · 느낌표 · 친구들 — 제목 · 요약 · 본문 · [참고] 모든 글
+  const c = d.concept;
+  const conceptTexts: { where: string; text: string }[] = c
+    ? [
+        { where: 'concept.title', text: c.title },
+        { where: 'concept.definition', text: c.definition },
+        { where: 'concept.principle', text: c.principle },
+        { where: 'concept.examples', text: c.examples.join(' ') },
+        {
+          where: 'concept.card',
+          text: [c.card.subtitle ?? '', c.card.left?.label ?? '', c.card.left?.line ?? '', c.card.right?.label ?? '', c.card.right?.line ?? '', ...(c.card.steps ?? []).flatMap((x) => [x.label, x.line]), c.card.band].join(' '),
+        },
+      ]
+    : [];
+  const allTexts: { field: LookField; where: string; text: string }[] = [
+    { field: 'title', where: 'title', text: d.title },
+    { field: 'summary', where: 'summary', text: d.summary },
+    ...parts.map((p) => ({ field: 'body' as const, ...p })),
+    ...conceptTexts.map((x) => ({ field: 'concept' as const, ...x })),
+  ];
+  for (const t of allTexts) {
+    const text = t.text.normalize('NFC');
+    for (const stem of REACTION_STEMS) {
+      if (text.includes(stem) && !teacherText.includes(stem)) add('reaction', t.field, t.where, text, stem, WHY.reaction);
+    }
+    for (const org of otherOrgs(text, [ctx.centerName])) add('other_org', t.field, t.where, text, org, WHY.other_org);
+    for (const m of text.matchAll(/[!！]/g)) add('look_voice', t.field, t.where, text, m[0], WHY.exclaim);
+    for (const m of text.matchAll(/친구/g)) add('look_voice', t.field, t.where, text, m[0], WHY.friends);
+  }
+
+  // 4) 사진 묶음 · 단계 수 · 도입 · 마무리 길이
+  const seen = new Set<number>();
+  d.steps.forEach((s, i) => {
+    const where = `step${i + 1}`;
+    if (s.photos.length === 0) add('photos', 'body', where, '', '0장', WHY.photos_empty);
+    if (s.photos.length > LL.groupMax) add('photos', 'body', where, '', `${s.photos.length}장`, WHY.photos_size);
+    for (const n of s.photos) {
+      if (n < 1 || n > ctx.data.photoCount) add('photos', 'body', where, '', String(n), WHY.photos_bad);
+      else if (seen.has(n)) add('photos', 'body', where, '', String(n), WHY.photos_twice);
+      seen.add(n);
+    }
+  });
+  if (d.steps.length > LL.stepsMax) add('steps', 'body', 'body', '', `단계 ${d.steps.length}개`, WHY.steps);
+  const introLen = visible(para(d.intro));
+  if (introLen > LL.intro) add('length', 'body', 'intro', para(d.intro), `${introLen}자`, WHY.intro);
+  const closingLen = visible(para(d.closing));
+  if (closingLen > LL.closing) add('length', 'body', 'closing', para(d.closing), `${closingLen}자`, WHY.closing);
+
+  // 5) [참고]: 공용 검사(길이는 따로) · 말투 걸림 · 주제 낱말 · 길이 · 카드
+  if (c) {
+    const cBody = [c.principle, ...c.examples].join('\n\n');
+    const cc = aiTextCheck({ title: c.title, summary: c.definition, body: cBody }, { ...ctx.guard, limits: NO_LIMIT });
+    for (const h of cc.hits) {
+      if (h.rule === 'length') continue;
+      const where = h.field === 'title' ? 'concept.title' : h.field === 'summary' ? 'concept.definition' : 'concept.principle';
+      add(h.rule, 'concept', where, h.sentence, h.match, h.why, h.level);
+    }
+    allowed.push(...(cc.allowed ?? []));
+    const cardText = conceptTexts[conceptTexts.length - 1].text;
+    const ccard = aiTextCheck({ title: '참고', summary: '참고', body: cardText }, { ...ctx.guard, limits: NO_LIMIT });
+    for (const h of ccard.hits) if (h.rule !== 'length') add(h.rule, 'concept', 'concept.card', h.sentence, h.match, h.why, h.level);
+    allowed.push(...(ccard.allowed ?? []));
+    const ct = toneGuard({ title: c.title, summary: c.definition, body: cBody });
+    for (const h of ct.blocks) add(h.rule, 'concept', h.field === 'title' ? 'concept.title' : h.field === 'summary' ? 'concept.definition' : 'concept.principle', h.sentence, h.match, h.why);
+
+    const empty = (where: string, v: string) => {
+      if (v.trim() === '') add('length', 'concept', where, '', '비어 있음', WHY.empty);
+    };
+    empty('concept.title', c.title);
+    empty('concept.definition', c.definition);
+    empty('concept.principle', c.principle);
+    empty('concept.card', c.card.band);
+    const cLen = visible([c.definition, c.principle, ...c.examples].join(''));
+    if (cLen > LL.concept) add('length', 'concept', 'concept', '', `${cLen}자`, WHY.concept);
+    if (c.examples.length > LL.examples) add('length', 'concept', 'concept.examples', '', `${c.examples.length}개`, WHY.examples);
+    const over = (where: string, v: string | undefined, max: number, name: string) => {
+      const n = [...(v ?? '').trim()].length;
+      if (n > max) add('length', 'concept', where, v ?? '', `${n}자`, `${name}은 ${max}자까지입니다.`);
+    };
+    over('concept.title', c.title, LL.card.title, '[참고] 제목');
+    over('concept.card', c.card.subtitle, LL.card.subtitle, '카드 정의 한 줄');
+    over('concept.card', c.card.band, LL.card.band, '카드 결론 띠');
+    if (c.card.kind === 'compare') {
+      if (!c.card.left || !c.card.right) add('concept_card', 'concept', 'concept.card', '', 'compare', WHY.card_compare);
+      for (const x of [c.card.left, c.card.right]) {
+        if (!x) continue;
+        empty('concept.card', x.label);
+        over('concept.card', x.label, LL.card.label, '카드 상자 이름');
+        over('concept.card', x.line, LL.card.line, '카드 한 줄');
+      }
+    } else if (c.card.kind === 'flow') {
+      const st = c.card.steps ?? [];
+      if (st.length < LL.card.stepsMin || st.length > LL.card.stepsMax) add('concept_card', 'concept', 'concept.card', '', `${st.length}칸`, WHY.card_flow);
+      for (const x of st) {
+        empty('concept.card', x.label);
+        over('concept.card', x.label, LL.card.stepLabel, '흐름 칸 이름');
+        over('concept.card', x.line, LL.card.line, '카드 한 줄');
+      }
+    } else {
+      add('concept_card', 'concept', 'concept.card', '', c.card.kind, WHY.card_kind);
+    }
+    // 주제 낱말: 제목 · 정의에 그대로, 그리고 선생님 글 · 교재 글자에 있는 낱말
+    const term = squashSpace(c.term);
+    if (!term || !squashSpace(c.title).includes(term) || !squashSpace(c.definition).includes(term)) {
+      add('concept_topic', 'concept', 'concept.title', c.title, c.term || '(없음)', WHY.topic_title);
+    } else {
+      const printed = ctx.facts.map((f) => f.printed).join('\n');
+      if (!squashSpace(teacherText).includes(term) && !squashSpace(printed).includes(term)) add('concept_topic', 'concept', 'concept.title', c.title, c.term, WHY.topic_source);
+    }
+  }
+
+  // 같은 규칙 · 자리 · 글자는 한 번
+  const key = new Set<string>();
+  const unique = hits.filter((h) => {
+    const k = `${h.rule}|${h.where}|${h.match}|${h.sentence}`;
+    if (key.has(k)) return false;
+    key.add(k);
+    return true;
+  });
+  const textLen = [...body].length;
+  const short = textLen < LL.bodyMin || d.steps.length < LL.stepsMin || ctx.data.photoCount < LL.photosMin;
+  return { passed: unique.every((h) => h.level === 'warn'), hits: unique, allowed, evidence, short };
+}

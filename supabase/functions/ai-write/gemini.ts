@@ -27,10 +27,12 @@ export interface AiDraftParts {
   paragraphs: string[];
   /** 소제목 붙은 단락(입시정보 admission_info — 입시정보 계획서 1-E). 응답 모양이 'sections' 일 때만 있다 */
   sections?: { heading: string; text: string }[];
+  /** 응답 JSON 그대로(모양 'raw' — 수업 살펴보기 class_look 은 look-check.ts 가 읽는다). 다른 모양에는 없다 */
+  raw?: unknown;
 }
 
-/** 응답 모양: paragraphs(학급개설안내 · 설명회 · 간담회) / sections(입시정보) */
-export type DraftShape = 'paragraphs' | 'sections';
+/** 응답 모양: paragraphs(학급개설안내 · 설명회 · 간담회) / sections(입시정보) / raw(수업 살펴보기 — JSON 객체면 그대로 넘김) */
+export type DraftShape = 'paragraphs' | 'sections' | 'raw';
 
 export type GeminiResult =
   | { ok: true; draft: AiDraftParts; status: number; usage: Usage; attempts: number }
@@ -83,6 +85,10 @@ export function parseGeminiOk(json: unknown, shape: DraftShape = 'paragraphs'): 
     data = JSON.parse(text);
   } catch {
     return { ok: false, failure: { reason: 'error', code: 'bad_output_json' } };
+  }
+  if (shape === 'raw') {
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return { ok: false, failure: { reason: 'error', code: 'bad_output_shape' } };
+    return { ok: true, draft: { title: '', summary: '', paragraphs: [], raw: data } };
   }
   const d = data as { title?: unknown; summary?: unknown; paragraphs?: unknown; sections?: unknown };
   if (shape === 'sections') {

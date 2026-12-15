@@ -44,7 +44,8 @@ import { beginFailure, FAIL_MESSAGE, finishFailureCode, POST_LIMIT_MESSAGE, type
 import { fakeFetch } from './fake.ts';
 import { callGemini, type AiDraftParts, type FetchLike, type GeminiResult, type Usage } from './gemini.ts';
 import { geminiRequestBody } from './prompt.ts';
-import { admissionAllowTerms, INPUT_MESSAGE, maskRequest, parseRequest } from './request.ts';
+import { handleLook } from './look-handler.ts';
+import { admissionAllowTerms, INPUT_MESSAGE, maskRequest, parseRequest, type AiRequest, type LookData } from './request.ts';
 
 export interface AdminRow {
   role: string;
@@ -87,7 +88,8 @@ export interface Deps {
   /** 부른 사람 접속(RLS)으로 읽기. 오류면 던진다(문구는 쓰지 않음). */
   admin(userId: string): Promise<AdminRow | null>;
   centerName(centerId: string): Promise<string | null>;
-  post(postId: number): Promise<{ center_id: string | null; template: string | null } | null>;
+  /** 글 확인. photo_checks = template_data.photo_checks(수업 살펴보기 사진 관문 — 없으면 undefined) */
+  post(postId: number): Promise<{ center_id: string | null; template: string | null; photo_checks?: unknown } | null>;
   /** 실적 학교 이름(results.school) — 원칙 1 ⑥ 검사용 */
   schoolNames(): Promise<string[]>;
   /** 기록 함수(service_role 접속) */
@@ -100,6 +102,10 @@ export interface Deps {
   log(code: string): void;
   /** 시험용 제미나이 대기 시간 */
   deadlineMs?: number;
+  /** 수업 살펴보기: 저장소 공개 주소 앞부분({SUPABASE_URL}/storage/v1/object/public/media/ — look-photos.ts mediaBase). 없으면 사진을 받지 않는다 */
+  mediaBase?: string | null;
+  /** 수업 살펴보기: 버킷 안 경로(관문을 통과한 것만)의 사진 바이트(부른 사람 접속 · RLS). 실패면 null */
+  photo?(path: string): Promise<Uint8Array | null>;
 }
 
 export interface HandlerResult {
@@ -107,7 +113,7 @@ export interface HandlerResult {
   body: Record<string, unknown>;
 }
 
-const fail = (
+export const fail = (
   reason: FailReason,
   code: string,
   extra: { run_id?: number | null; tries_left?: number | null; masked?: number | null; message?: string; status?: number } = {},
@@ -136,7 +142,7 @@ const joinBody = (d: AiDraftParts) =>
 
 /** ai_runs JSON 칸(input_masked 등) 제약 20,000바이트. 키 · 이름 답 건수를 더할 여유를 남겨 이보다 크면 기록 전에 거절한다 */
 export const INPUT_LOG_MAX_BYTES = 19_000;
-const jsonBytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
+export const jsonBytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
 
 /** 기록에서 가릴 이름: 확실 이름(names)과 "이름입니다" 답(asked) */
 interface LogNames {
@@ -145,7 +151,7 @@ interface LogNames {
 }
 
 /** 기록용: 글을 가리고 길이를 줄인다(ai_runs JSON 칸 20,000바이트 제약 안에서) */
-function forLog(s: string, max: number, n: LogNames): string {
+export function forLog(s: string, max: number, n: LogNames): string {
   const t = maskInput(s, { names: n.names, asked: n.asked }).text;
   return [...t].length > max ? `${[...t].slice(0, max).join('')}…` : t;
 }
@@ -284,6 +290,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   }
 
   let centerName = '통합';
+  let savedChecks: unknown;
   try {
     if (req.center_id !== null) {
       const name = await deps.centerName(req.center_id);
@@ -296,10 +303,16 @@ export async function handle(method: string, authHeader: string, readBody: () =>
       if (post.center_id !== req.center_id || post.template !== req.template) {
         return fail('input', 'post_mismatch', { message: INPUT_MESSAGE.post_mismatch });
       }
+      savedChecks = post.photo_checks;
     }
   } catch {
     deps.log('db_read_target');
     return fail('error', 'db_read');
+  }
+
+  // 4-1) 수업 살펴보기는 사진 관문 · 자료표 · 물음이 따로라 look-handler.ts 로(계획서 Kc7Lq2Wx9Tn4Rb8 6-2)
+  if (req.template === 'class_look') {
+    return handleLook({ req: req as AiRequest & { data: LookData }, deps, admin, userId, config, centerName, savedChecks });
   }
 
   // 5) 가리기 · 학교 이름
