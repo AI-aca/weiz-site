@@ -16,7 +16,7 @@ import { cardLabel, formatPostDate, noticeKind, type PostSummary } from '../../l
 import { imageSet, postDefaultImage } from '../../lib/images';
 import { eventReserveHref, eventState, type PostEvent } from '../../lib/post-event';
 import { cardFlags } from './meta';
-import { cardEventText } from './card-event';
+import { cardEventLong, cardEventText } from './card-event';
 import { builtPhotoOrder } from '../../lib/posts-build';
 
 interface Props {
@@ -44,6 +44,7 @@ const {
   event = null,
 } = Astro.props;
 const evState = event ? eventState(event, Date.now()) : null;
+const evText = event && evState ? cardEventText(event, evState) : '';
 const cover = post?.cover_url ?? null;
 const evKind = event?.kind ?? null;
 const label = post ? cardLabel(post, evKind) : null;
@@ -98,7 +99,7 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
     </span>
   </a>
   <p class="pcard__ev" data-slot="ev" hidden={!event}>
-    <span class="pcard__ev-state" data-slot="ev-state" data-state={evState ?? undefined}>{event && evState ? cardEventText(event, evState) : ''}</span>
+    <span class="pcard__ev-state" data-slot="ev-state" data-state={evState ?? undefined} data-long={evText && cardEventLong(evText) ? '' : undefined}>{evText}</span>
     <a class="pcard__ev-btn" data-slot="ev-reserve" href={event ? eventReserveHref(event) : '/reserve/?type=event'} hidden={evState !== 'open'} aria-label={post ? `${post.title} 참석 예약` : undefined}>
       참석 예약
     </a>

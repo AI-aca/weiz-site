@@ -153,8 +153,11 @@ function nowYear(now: Now): number {
   return kst(Number.isFinite(ms) ? ms : Date.now()).y;
 }
 
-/** 날짜(묶음 글자 — "일"과 "(요일)" 사이는 U+2060): "1월␣16일(토)"(␣ = U+00A0) · refYear 와 해가 다르면 "2027년␣1월␣16일(토)" */
-const dayText = (k: Kst, refYear: number) => `${k.y !== refYear ? `${k.y}년${NBSP}` : ''}${k.mo}월${NBSP}${k.d}일${WJ}(${k.wd})`;
+/**
+ * 날짜(묶음 글자 — "일"과 "(요일)" 사이는 U+2060): "1월␣16일(토)"(␣ = U+00A0) · refYear 와 해가 다르면 "2027년 1월␣16일(토)".
+ * "년" 뒤는 보통 공백 — 좁은 칸에서 "2027년 / 1월 16일(토)" 로 끊기게(묶으면 덩어리가 센터 메인 공지 가로 넘김 줄 320 · 340 · 360 상태 칸보다 넓어 "30일( / 수)" 처럼 안에서 접혔다, #147 재작업 1).
+ */
+const dayText = (k: Kst, refYear: number) => `${k.y !== refYear ? `${k.y}년 ` : ''}${k.mo}월${NBSP}${k.d}일${WJ}(${k.wd})`;
 
 /** 화면 글자에서 줄바꿈 묶음 글자를 뺀 것(시험 · 비교용) */
 export function plainWhen(s: string): string {
