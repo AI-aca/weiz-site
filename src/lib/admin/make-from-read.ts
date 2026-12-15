@@ -1,7 +1,7 @@
 /**
  * 자료로 만들기(W-H, 계획서 Rw7Kp3Nx9Bq2Lt5 1-5 · 1-7 · 1-10)의 순수 조각 — 화면(screens/make-from.ts)이 쓰고 단위 시험(__tests__/make-from.test.ts)이 본다.
  *
- *   - 고른 파일 나누기(.docx · .pdf · 사진 · .hwp/.hwpx 안내 · 10MB 상한)
+ *   - 고른 파일 나누기(.docx · .hwp/.hwpx · .pdf · 사진 · 10MB 상한). 워드 · 한글은 이 기기에서 글자 · 표만 뽑아 글자로 보낸다
  *   - 서버 함수 ai-extract 응답 읽기(supabase/functions/ai-extract/handler.ts 머리말의 응답 약속 — 성공 · 불합격 · 확인 필요 · 실패). 모양을 믿지 않고 다시 고른다.
  *   - AI 제안(kind_suggest) → 글 틀(소식지 · 자유 글은 일반 공지로)
  *   - 칸(facts) → 반 칸 · 설명회 일정 칸, 문장 · 표 → 제목 · 요약 · 본문(본문 문법은 src/lib/post-body.ts)
@@ -23,7 +23,10 @@ export const MF_LIMITS = {
 
 export type SourceKind = 'memo' | 'docx' | 'pdf' | 'image';
 
-export type FilePick = { kind: 'docx' | 'pdf' | 'image'; mime: string } | { kind: 'bad'; code: 'hwp' | 'type' | 'size' | 'empty' };
+export type FilePick = { kind: 'docx' | 'hwp' | 'pdf' | 'image'; mime: string } | { kind: 'bad'; code: 'type' | 'size' | 'empty' };
+
+/** 한글 파일 형식(hwp-extract.ts HwpFormat 과 같은 값) */
+export type HangulFormat = 'hwp' | 'hwpx';
 
 const EXT = (name: string) => /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? '';
 const IMAGE_MIME: Readonly<Record<string, string>> = {
@@ -33,12 +36,12 @@ const IMAGE_MIME: Readonly<Record<string, string>> = {
   webp: 'image/webp',
 };
 
-/** 고른 파일을 나눈다(이름의 확장자 · 형식 · 크기). 한글 파일은 따로 안내한다 */
+/** 고른 파일을 나눈다(이름의 확장자 · 형식 · 크기). 한글(.hwp · .hwpx)은 워드처럼 이 기기에서 읽는다(형식은 파일 앞머리로 다시 고른다) */
 export function pickFile(f: { name: string; type: string; size: number }): FilePick {
   const ext = EXT(f.name);
-  if (ext === 'hwp' || ext === 'hwpx' || /hwp/i.test(f.type)) return { kind: 'bad', code: 'hwp' };
   let pick: FilePick;
-  if (ext === 'docx' || f.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') pick = { kind: 'docx', mime: 'docx' };
+  if (ext === 'hwp' || ext === 'hwpx' || /hwp/i.test(f.type)) pick = { kind: 'hwp', mime: 'hwp' };
+  else if (ext === 'docx' || f.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') pick = { kind: 'docx', mime: 'docx' };
   else if (ext === 'pdf' || f.type === 'application/pdf') pick = { kind: 'pdf', mime: 'application/pdf' };
   else if (IMAGE_MIME[ext] || /^image\/(jpeg|png|webp)$/.test(f.type)) pick = { kind: 'image', mime: IMAGE_MIME[ext] ?? f.type };
   else return { kind: 'bad', code: 'type' };
@@ -51,19 +54,26 @@ export function pickFile(f: { name: string; type: string; size: number }): FileP
 
 export const MF_TEXT = {
   title: '자료로 만들기',
-  intro: '메모 · 워드 · PDF · 사진을 넣으면 AI 가 글 종류를 고르고 칸을 채웁니다. 자료에 있는 값만 넣고, 짐작한 값은 노란 칸으로 보입니다.',
+  intro: '메모 · 워드 · 한글 · PDF · 사진을 넣으면 AI 가 글 종류를 고르고 칸을 채웁니다. 자료에 있는 값만 넣고, 짐작한 값은 노란 칸으로 보입니다.',
   steps: ['자료 넣기', '무엇을 만들까', '확인', '미리보기', '확인 요청'],
   file: '파일 고르기',
-  fileHelp: '워드(.docx) · PDF · 사진(JPG · PNG · WEBP), 10MB까지.',
+  fileHelp: '워드(.docx) · 한글(.hwp · .hwpx) · PDF · 사진(JPG · PNG · WEBP), 10MB까지.',
   photo: '사진/캡처',
   memo: '메모 붙여넣기',
   memoHelp: '핵심 정보를 적거나 붙여 넣으세요. 대충 써도 됩니다. 학생 이름 · 전화번호는 적지 마세요.',
-  hwp: '한글(.hwp) 파일은 [파일] → [PDF로 저장]한 뒤 올려 주세요.',
-  badType: '워드(.docx) · PDF · 사진(JPG · PNG · WEBP) 파일만 올릴 수 있습니다.',
+  /** 한글 파일을 읽지 못했을 때만(까닭 글이 없을 때 쓰는 기본 안내) */
+  hwp: '한글 파일을 읽지 못했습니다. 한글에서 [파일] → [PDF로 저장]한 뒤 올려 주세요.',
+  badType: '워드(.docx) · 한글(.hwp · .hwpx) · PDF · 사진(JPG · PNG · WEBP) 파일만 올릴 수 있습니다.',
   tooBig: '파일은 10MB까지입니다. 파일 크기를 줄여 다시 올려 주세요.',
   empty: '파일이 비어 있습니다.',
   privacy: '학생 이름 · 전화번호가 든 자료는 올리지 마세요',
   docxNote: '워드 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
+  hwpNote: '한글 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
+  /** 한글 파일에서 읽지 않는 것(조용히 빠뜨리지 않게 늘 보인다 — hwp-extract.ts 머리말 3) */
+  hwpSkip: '그림 · 수식 · 머리글 · 바닥글 · 각주와 자동 번호 · 글머리표 기호는 읽지 않습니다. 제목도 보통 문단으로 읽습니다.',
+  /** 뽑은 결과 한 줄 */
+  hwpRead: (format: HangulFormat, s: { paragraphCount: number; tableCount: number; charCount: number; truncated: boolean }) =>
+    `${hangulLabel(format)}에서 문단 ${s.paragraphCount.toLocaleString('en-US')}개 · 표 ${s.tableCount}개 · 글자 ${s.charCount.toLocaleString('en-US')}자를 읽었습니다.${s.truncated ? ` 뒷부분은 ${MF_LIMITS.docx.toLocaleString('en-US')}자에서 잘렸습니다.` : ''}`,
   fileNote: 'PDF · 사진은 읽는 데만 쓰고 보관하지 않습니다.',
   photoNote: '사진은 긴 변 1600px 로 줄여 보냅니다.',
   chosen: '고른 자료',
@@ -113,9 +123,14 @@ export const MF_TEXT = {
   sourceTitle: '자료 원문(가린 뒤)',
   sourceKeep: '자료 원문은 이 기기에 보관하지 않습니다. 저장할 때 원장님 확인용으로 가린 글자만 함께 저장합니다.',
   writeLink: '자료로 만들기',
-  writeLinkHelp: '메모 · 워드 · PDF · 사진을 넣으면 글 종류와 칸을 먼저 채워 줍니다.',
+  writeLinkHelp: '메모 · 워드 · 한글 · PDF · 사진을 넣으면 글 종류와 칸을 먼저 채워 줍니다.',
   directLink: '직접 쓰기',
 } as const;
+
+/** 한글 파일 이름표: 한글(.hwp) · 한글(.hwpx) */
+export function hangulLabel(format: HangulFormat): string {
+  return format === 'hwpx' ? '한글(.hwpx)' : '한글(.hwp)';
+}
 
 /** 서버 실패 이유 → 운영실 문구(ai-extract errors.ts FAIL_MESSAGE 와 같은 뜻) */
 export const MF_FAIL: Readonly<Record<string, string>> = {
@@ -546,7 +561,10 @@ export interface ExtractFact {
 /** post_sources.input.extract 모양(review 화면 · source-view.ts 가 읽는다) */
 export interface ExtractRecord {
   v: 1;
+  /** 서버에 보낸 자료 종류. 한글 파일은 워드와 같은 글자 길('docx')로 보낸다(서버 함수 · DB 그대로) */
   source: SourceKind;
+  /** 한글 파일에서 뽑은 글자면 그 형식 — 원장님 확인 화면이 "워드"가 아니라 "한글"로 보인다(editor/source-view.ts) */
+  file?: HangulFormat;
   /** 가린 자료 글(파일이면 '') */
   text: string;
   run_id: number | null;

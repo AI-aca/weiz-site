@@ -22,6 +22,7 @@ import {
   kindChoices,
   kindLabel,
   kindToTemplate,
+  hangulLabel,
   pickFile,
   readExtractResponse,
   readExtracted,
@@ -30,7 +31,7 @@ import {
   yellowKeys,
   type MfExtracted,
 } from '../make-from-read.ts';
-import { findQuote, quoteSpans, readExtractRecord } from '../editor/source-view.ts';
+import { SOURCE_TEXT, findQuote, quoteSpans, readExtractRecord, sourceLabel } from '../editor/source-view.ts';
 import { EMPTY_EVENT_FORM } from '../post-event-input.ts';
 import { maskMemo, noAnswers } from '../ai-write.ts';
 import { handle } from '../../../../supabase/functions/ai-extract/handler.ts';
@@ -40,22 +41,38 @@ const MB = 1024 * 1024;
 
 // ── 파일 나누기 ─────────────────────────────────────────
 
-test('파일: .docx · .pdf · 사진은 받고, .hwp · .hwpx 는 PDF 안내, 다른 형식 · 10MB 초과 · 빈 파일은 막는다', () => {
+test('파일: .docx · .hwp · .hwpx · .pdf · 사진은 받고(한글은 이 기기에서 읽음), 다른 형식 · 10MB 초과 · 빈 파일은 막는다', () => {
   assert.deepEqual(pickFile({ name: '운영안.docx', type: '', size: 2000 }), { kind: 'docx', mime: 'docx' });
   assert.deepEqual(pickFile({ name: '안내.PDF', type: 'application/pdf', size: 2000 }), { kind: 'pdf', mime: 'application/pdf' });
   assert.deepEqual(pickFile({ name: 'a.jpg', type: 'image/jpeg', size: 2000 }), { kind: 'image', mime: 'image/jpeg' });
   assert.deepEqual(pickFile({ name: 'a.jpeg', type: '', size: 2000 }), { kind: 'image', mime: 'image/jpeg' });
   assert.deepEqual(pickFile({ name: 'a.png', type: 'image/png', size: 2000 }), { kind: 'image', mime: 'image/png' });
   assert.deepEqual(pickFile({ name: 'a.webp', type: 'image/webp', size: 2000 }), { kind: 'image', mime: 'image/webp' });
-  assert.deepEqual(pickFile({ name: '공문.hwp', type: '', size: 2000 }), { kind: 'bad', code: 'hwp' });
-  assert.deepEqual(pickFile({ name: '공문.HWPX', type: '', size: 2000 }), { kind: 'bad', code: 'hwp' });
+  assert.deepEqual(pickFile({ name: '공문.hwp', type: '', size: 2000 }), { kind: 'hwp', mime: 'hwp' });
+  assert.deepEqual(pickFile({ name: '공문.HWPX', type: '', size: 2000 }), { kind: 'hwp', mime: 'hwp' });
+  assert.deepEqual(pickFile({ name: '공문', type: 'application/x-hwp', size: 2000 }), { kind: 'hwp', mime: 'hwp' });
+  assert.deepEqual(pickFile({ name: '공문.hwp', type: '', size: 10 * MB + 1 }), { kind: 'bad', code: 'size' });
+  assert.deepEqual(pickFile({ name: '공문.hwpx', type: '', size: 0 }), { kind: 'bad', code: 'empty' });
   assert.deepEqual(pickFile({ name: 'a.gif', type: 'image/gif', size: 2000 }), { kind: 'bad', code: 'type' });
   assert.deepEqual(pickFile({ name: 'a.heic', type: 'image/heic', size: 2000 }), { kind: 'bad', code: 'type' });
   assert.deepEqual(pickFile({ name: 'a.xlsx', type: '', size: 2000 }), { kind: 'bad', code: 'type' });
   assert.deepEqual(pickFile({ name: 'a.pdf', type: 'application/pdf', size: 10 * MB }), { kind: 'pdf', mime: 'application/pdf' });
   assert.deepEqual(pickFile({ name: 'a.pdf', type: 'application/pdf', size: 10 * MB + 1 }), { kind: 'bad', code: 'size' });
   assert.deepEqual(pickFile({ name: 'a.pdf', type: 'application/pdf', size: 0 }), { kind: 'bad', code: 'empty' });
-  assert.equal(MF_TEXT.hwp, '한글(.hwp) 파일은 [파일] → [PDF로 저장]한 뒤 올려 주세요.');
+  // "PDF로 저장" 안내는 읽지 못했을 때의 글에만 — 받는 파일 도움말에는 없다
+  assert.match(MF_TEXT.hwp, /PDF로 저장/);
+  assert.doesNotMatch(MF_TEXT.fileHelp, /PDF로 저장/);
+  assert.match(MF_TEXT.fileHelp, /한글\(\.hwp · \.hwpx\)/);
+  assert.match(MF_TEXT.badType, /한글\(\.hwp · \.hwpx\)/);
+  assert.equal(
+    MF_TEXT.hwpRead('hwpx', { paragraphCount: 12, tableCount: 2, charCount: 1234, truncated: false }),
+    '한글(.hwpx)에서 문단 12개 · 표 2개 · 글자 1,234자를 읽었습니다.',
+  );
+  assert.equal(
+    MF_TEXT.hwpRead('hwp', { paragraphCount: 1, tableCount: 0, charCount: 15000, truncated: true }),
+    '한글(.hwp)에서 문단 1개 · 표 0개 · 글자 15,000자를 읽었습니다. 뒷부분은 12,000자에서 잘렸습니다.',
+  );
+  assert.equal(hangulLabel('hwp'), '한글(.hwp)');
   assert.equal(MF_TEXT.privacy, '학생 이름 · 전화번호가 든 자료는 올리지 마세요');
 });
 
@@ -325,6 +342,21 @@ test('자료 기록 읽기: 모양이 맞을 때만, 잃은 기록은 lost, 자�
   assert.equal(readExtractRecord({ extract: { lost: true } })?.lost, true);
   for (const bad of [null, {}, { extract: 'x' }, { extract: { v: 2, source: 'memo' } }, { extract: { v: 1, source: 'hwp' } }, { template: 'class_open', data: {} }])
     assert.equal(readExtractRecord(bad), null, JSON.stringify(bad));
+});
+
+test('자료 기록: 한글 파일은 글자 길(docx) + file 로 남고, 이름표는 "워드"가 아니라 "한글"', () => {
+  const hwp = readExtractRecord({ extract: { v: 1, source: 'docx', file: 'hwp', text: '본문', run_id: 1, facts: [], omitted: [] } });
+  assert.equal(hwp?.file, 'hwp');
+  assert.equal(sourceLabel(hwp!), '한글(.hwp)에서 뽑은 글자');
+  const hwpx = readExtractRecord({ extract: { v: 1, source: 'docx', file: 'hwpx', text: '본문', run_id: 1, facts: [], omitted: [] } });
+  assert.equal(sourceLabel(hwpx!), '한글(.hwpx)에서 뽑은 글자');
+  // 워드 · 메모는 그대로, 엉뚱한 file 값 · 글자 길이 아닌 자료의 file 은 버린다
+  const docx = readExtractRecord({ extract: { v: 1, source: 'docx', text: '본문', run_id: 1, facts: [], omitted: [] } });
+  assert.equal(docx?.file, undefined);
+  assert.equal(sourceLabel(docx!), SOURCE_TEXT.kind.docx);
+  assert.equal(readExtractRecord({ extract: { v: 1, source: 'docx', file: 'pdf', text: '' } })?.file, undefined);
+  assert.equal(readExtractRecord({ extract: { v: 1, source: 'pdf', file: 'hwp', text: '' } })?.file, undefined);
+  assert.ok(!sourceLabel(hwp!).includes('워드'));
 });
 
 // ── 서버 함수(가짜 모드)와 맞대기 ────────────────────────────

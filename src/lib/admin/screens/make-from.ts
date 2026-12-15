@@ -1,8 +1,10 @@
 /**
  * 자료로 만들기(/admin/make-from/) — 계획서 Rw7Kp3Nx9Bq2Lt5 1-5(운영실 걸음) · 1-7(안내 문구 · 되돌리기) · 1-10 W-H.
  *
- *   ① 자료 넣기   [파일 고르기](.docx · .pdf · 사진, 10MB) · [사진/캡처] · [메모 붙여넣기]. .hwp/.hwpx 는 PDF 로 저장하라는 안내.
- *                 .docx 는 이 기기에서 글자 · 표만 뽑아(doc-extract.ts) 글자로 보낸다(파일은 보내지 않음). 사진은 긴 변 1600px 로 줄여(media.ts resizeImage) 인라인.
+ *   ① 자료 넣기   [파일 고르기](.docx · .hwp · .hwpx · .pdf · 사진, 10MB) · [사진/캡처] · [메모 붙여넣기].
+ *                 .docx 는 doc-extract.ts, .hwp · .hwpx 는 hwp-extract.ts 로 이 기기에서 글자 · 표만 뽑아 글자로 보낸다(파일은 보내지 않음).
+ *                 한글 글자는 서버에 워드와 같은 길(source 'docx')로 가고, 자료 기록에 file('hwp' · 'hwpx')을 남겨 확인 화면 이름표가 "한글"이 된다.
+ *                 한글 파일을 읽지 못하면(암호 · 배포용 · 손상 · 옛 형식) 그 까닭과 "PDF로 저장" 안내만 보인다. 사진은 긴 변 1600px 로 줄여(media.ts resizeImage) 인라인.
  *                 글자 자료는 보내기 전에 가린다(ai-write.ts maskMemo — 서버와 같은 maskInput). 사람 이름 의심은 ai-ask.ts 물음 상자로 묻고 name_answers 와 함께 보낸다.
  *                 서버가 이름 확인(reason confirm)을 돌려줘도 같은 상자로 묻는다.
  *   ② 무엇을 만들까  AI 제안(kind_suggest)을 틀 이름으로 — [이대로] 또는 [다른 종류 ▾]. 소식지 제안은 일반 공지로 바꾸고 안내한다.
@@ -16,7 +18,8 @@
  */
 import type { AdminContext, Mount } from '../boot';
 import { h, uid } from '../dom';
-import { extractDocx, DOC_ERROR_TEXT } from '../doc-extract';
+import { extractDocx, DOC_ERROR_TEXT, DOC_WARNING_TEXT } from '../doc-extract';
+import { extractHwp, HWP_ERROR_TEXT } from '../hwp-extract';
 import { resizeImage } from '../media';
 import { AI_TEXT, AI_WAIT_MS, maskMemo, noAnswers, openAsks, setAnswer, type AiUsed, type AskItem, type NameAnswers } from '../ai-write';
 import { askBox, focusAsk } from '../ai-ask';
@@ -49,6 +52,7 @@ import {
   EVENT_KEYS,
   type MfExtracted,
   type MfField,
+  type HangulFormat,
   type MfResult,
   type SourceKind,
 } from '../make-from-read';
@@ -63,12 +67,19 @@ type Done = Extract<MfResult, { kind: 'done' }>;
 interface Chosen {
   name: string;
   size: number;
-  kind: 'docx' | 'pdf' | 'image';
+  kind: 'docx' | 'hwp' | 'pdf' | 'image';
   file: File;
-  /** .docx 에서 뽑은 글자(표 · 제목 표시 포함) */
+  /** .docx · 한글에서 뽑은 글자(표 · 제목 표시 포함) */
   text?: string;
   note?: string;
+  /** 뽑을 때 빼고 읽은 것(머리글 · 그림 · 잘림 등) */
+  warnings?: string[];
+  /** 한글 파일 형식(파일 앞머리로 고른 것) */
+  format?: HangulFormat;
 }
+
+/** 잘림 안내는 뽑은 결과 한 줄에 이미 있다 — 나머지 경고(머리글 · 그림 · 각주 등)만 */
+const otherWarnings = (warnings: readonly string[], chars: number) => warnings.filter((w) => w !== DOC_WARNING_TEXT.truncated(MF_LIMITS.docx, chars));
 
 const sizeText = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
 
@@ -135,6 +146,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     /** 보낸 자료 글(가린 뒤, 파일이면 '') — 원문 나란히 보기 */
     sent: string;
     source: SourceKind;
+    /** 한글 파일에서 뽑은 글자면 그 형식(자료 기록 file) */
+    file: HangulFormat | null;
     done: Done | null;
     /** 확인 중인 칸(비우기를 반영한 복사본) */
     x: MfExtracted | null;
@@ -152,6 +165,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     asks: [],
     sent: '',
     source: 'memo',
+    file: null,
     done: null,
     x: null,
     confirmed: new Set(),
@@ -314,7 +328,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
           ),
           fileInput,
           photoInput,
-          h('p', { class: 'adm-help' }, MF_TEXT.fileHelp, ' ', MF_TEXT.hwp),
+          h('p', { class: 'adm-help', 'data-mf-file-help': '' }, MF_TEXT.fileHelp),
           h('p', { class: 'adm-mf-warn', 'data-mf-privacy': '' }, `PDF · 사진: ${MF_TEXT.privacy}.`),
           c
             ? h(
@@ -322,8 +336,14 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
                 { class: 'adm-mf-chosen', 'data-mf-chosen': c.kind },
                 h('p', {}, h('strong', {}, `${MF_TEXT.chosen}: `), `${c.name} (${sizeText(c.size)})`),
                 c.note ? h('p', { class: 'adm-help', 'data-mf-chosen-note': '' }, c.note) : null,
-                h('p', { class: 'adm-help' }, c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote}` : MF_TEXT.fileNote),
-                c.kind === 'docx' ? null : h('p', { class: 'adm-mf-warn' }, `${MF_TEXT.privacy}.`),
+                c.warnings?.length ? h('ul', { class: 'adm-help', 'data-mf-chosen-warn': String(c.warnings.length) }, c.warnings.map((w) => h('li', {}, w))) : null,
+                c.kind === 'hwp' ? h('p', { class: 'adm-help', 'data-mf-hwp-skip': '' }, MF_TEXT.hwpSkip) : null,
+                h(
+                  'p',
+                  { class: 'adm-help' },
+                  c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote}` : MF_TEXT.fileNote,
+                ),
+                c.kind === 'docx' || c.kind === 'hwp' ? null : h('p', { class: 'adm-mf-warn' }, `${MF_TEXT.privacy}.`),
                 h(
                   'button',
                   {
@@ -377,31 +397,58 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     if (p.kind === 'bad') {
       st.chosen = null;
       draw();
-      showError(p.code === 'hwp' ? MF_TEXT.hwp : p.code === 'size' ? MF_TEXT.tooBig : p.code === 'empty' ? MF_TEXT.empty : `${MF_TEXT.badType} ${MF_TEXT.hwp}`);
+      showError(p.code === 'size' ? MF_TEXT.tooBig : p.code === 'empty' ? MF_TEXT.empty : MF_TEXT.badType);
       return;
     }
-    if (p.kind === 'docx') {
-      const r = await extractDocx(await f.arrayBuffer());
-      if (!r.ok) {
+    if (p.kind === 'docx' || p.kind === 'hwp') {
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const failed = (message: string) => {
         st.chosen = null;
         draw();
-        showError(DOC_ERROR_TEXT[r.code] ?? r.message);
-        return;
-      }
-      const s = r.stats;
-      st.chosen = {
-        name: f.name,
-        size: f.size,
-        kind: 'docx',
-        file: f,
-        text: r.text,
-        note: `글자 ${s.charCount.toLocaleString('en-US')}자 · 표 ${s.tableCount}개${s.truncated ? ` · 뒷부분은 ${MF_LIMITS.docx.toLocaleString('en-US')}자에서 잘렸습니다` : ''}`,
+        showError(message);
       };
+      // 이름은 .docx 인데 속은 한글(또는 그 반대)인 파일도 앞머리로 다시 고른다
+      const doc = p.kind === 'docx' ? await extractDocx(bytes) : null;
+      const docIsHangul = doc && !doc.ok && (doc.code === 'unsupported_hwp' || doc.code === 'unsupported_ole2');
+      const hwp = p.kind === 'hwp' || docIsHangul ? await extractHwp(bytes) : null;
+      if (hwp?.ok) {
+        st.chosen = {
+          name: f.name,
+          size: f.size,
+          kind: 'hwp',
+          format: hwp.format,
+          file: f,
+          text: hwp.text,
+          warnings: otherWarnings(hwp.warnings, hwp.stats.charCount),
+          note: MF_TEXT.hwpRead(hwp.format, hwp.stats),
+        };
+      } else if (hwp && p.kind === 'hwp') {
+        // 한글이라 했는데 속이 워드면 워드로 읽는다
+        const asDoc = hwp.code === 'not_hwp' ? await extractDocx(bytes) : null;
+        if (!asDoc?.ok) return failed(HWP_ERROR_TEXT[hwp.code] ?? MF_TEXT.hwp);
+        st.chosen = docxChosen(f, asDoc.text, asDoc.stats, asDoc.warnings);
+      } else if (doc && !doc.ok) {
+        return failed(hwp && hwp.code !== 'not_hwp' ? HWP_ERROR_TEXT[hwp.code] : (DOC_ERROR_TEXT[doc.code] ?? doc.message));
+      } else if (doc?.ok) {
+        st.chosen = docxChosen(f, doc.text, doc.stats, doc.warnings);
+      }
     } else {
       st.chosen = { name: f.name, size: f.size, kind: p.kind, file: f };
     }
     st.asks = [];
     draw('[data-mf-drop]');
+  }
+
+  function docxChosen(f: File, text: string, s: { charCount: number; tableCount: number; truncated: boolean }, warnings: string[]): Chosen {
+    return {
+      name: f.name,
+      size: f.size,
+      kind: 'docx',
+      file: f,
+      text,
+      warnings: otherWarnings(warnings, s.charCount),
+      note: `글자 ${s.charCount.toLocaleString('en-US')}자 · 표 ${s.tableCount}개${s.truncated ? ` · 뒷부분은 ${MF_LIMITS.docx.toLocaleString('en-US')}자에서 잘렸습니다` : ''}`,
+    };
   }
 
   function askPanel(): HTMLElement {
@@ -433,7 +480,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     st.error = '';
     const c = st.chosen;
     let request: Record<string, unknown>;
-    if (c && c.kind !== 'docx') {
+    if (c && (c.kind === 'pdf' || c.kind === 'image')) {
       // PDF · 사진: 파일째(사진은 1600px 로 줄여서)
       st.busy = true;
       busy();
@@ -457,7 +504,9 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       }
       st.sent = '';
       st.source = c.kind;
+      st.file = null;
     } else {
+      // 워드 · 한글에서 뽑은 글자는 같은 글자 길(docx — 서버 함수 · DB 그대로)
       const source: SourceKind = c ? 'docx' : 'memo';
       const raw = c ? (c.text ?? '') : st.memo;
       if (!raw.trim()) return showError(MF_TEXT.noInput, c ? null : root.querySelector<HTMLElement>('[data-mf-memo]'));
@@ -483,6 +532,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       };
       st.sent = m.text;
       st.source = source;
+      st.file = c?.kind === 'hwp' && c.format ? c.format : null;
       st.busy = true;
       busy();
     }
@@ -977,6 +1027,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       {
         v: 1,
         source: st.source,
+        ...(st.file ? { file: st.file } : {}),
         text: st.sent,
         run_id: d.run_id,
         facts: extractFacts(x, st.template, d.passed),
@@ -1067,6 +1118,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     const extract = {
       v: 1,
       source: st.source,
+      ...(st.file ? { file: st.file } : {}),
       text: st.sent,
       run_id: d.run_id,
       facts: extractFacts(x, template, d.passed),
