@@ -3,7 +3,8 @@
  *
  * - 글 화면(정적 글 주소)의 HTML 을 받아 본문(article[data-post-article])을 그대로 창에 넣는다 — 글 화면과 같은 마크업 · 모양.
  *   그 화면의 스타일(<link> · <style>, 글자 조각 글꼴 포함)을 이 문서에 덧붙인다. 받지 못하면 글 화면으로 그냥 이동한다.
- * - <dialog>.showModal(): 뒤 화면은 inert(누르기 · 화면 읽기 도구 차단), 뒤 화면 스크롤은 html.pmodal-lock 으로 고정.
+ * - <dialog>.showModal(): 뒤 화면은 inert(누르기 · 화면 읽기 도구 차단), 뒤 화면 스크롤은 공용 잠금(src/lib/scroll-lock.ts — 센터 전화 시트와 같음)으로 고정.
+ *   html.pmodal-lock 은 인쇄에서 창 안 글만 찍는 표시로 남긴다(modal.css @media print).
  *   Tab 은 창 안에서 돈다(초점 가두기). Esc · 바깥 · [닫기] · [목록으로] → 기록 한 칸 뒤로(= 창 닫기). 닫으면 누른 카드로 초점이 돌아간다.
  * - 이전 · 다음 글: 휴대폰은 위 막대 단추, 1024px 이상은 양옆 화살표, 키보드 ← → . 주소는 replaceState 로 바꾼다(뒤로 가기 한 번이면 목록).
  * - 공유: 휴대폰 공유 창(navigator.share)이 있으면 그것, 없으면 주소 복사. 인쇄 · PDF 저장: 창 안 글만 인쇄(modal.css @media print).
@@ -15,6 +16,7 @@
 // 창 모양은 처음 열 때 넣는다(?inline: 페이지 머리의 렌더를 막는 CSS 에 더하지 않게, docs/09 CSS 예산).
 import modalCss from './modal.css?inline';
 import { modalKind, modalPath } from './modal-path';
+import { lockScroll, unlockScroll } from '../../lib/scroll-lock';
 
 interface Ui {
   dialog: HTMLDialogElement;
@@ -393,6 +395,7 @@ export async function openModal(path: string, { push, opener: from = null }: { p
     pageSearch = location.search;
     opener = from ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     document.documentElement.classList.add('pmodal-lock');
+    lockScroll('pmodal');
     ui.dialog.showModal();
     ui.dialog.querySelector<HTMLElement>('[data-act="close"]')?.focus({ preventScroll: true });
   } else if (from) opener = from;
@@ -413,6 +416,7 @@ export function closeNow(): void {
   ticket += 1;
   ui.dialog.close();
   document.documentElement.classList.remove('pmodal-lock');
+  unlockScroll('pmodal');
   ui.body.replaceChildren();
   ui.note.textContent = '';
   document.title = listTitle;

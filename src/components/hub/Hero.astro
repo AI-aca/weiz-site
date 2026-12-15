@@ -6,6 +6,11 @@
  *   운영 DB 숫자 그대로 · 둘 다 0 이면 장면 없음) → ③ 진단 테스트 · 상담 예약(예약 칸의 확인된 문구) → ④ 설명회(끝나지 않은 공개 설명회가 있을 때만).
  *   6초마다 넘김 · 이전/멈춤/다음 · 움직임 줄이기에서는 저절로 넘기지 않음(src/lib/hero-carousel.ts). ②~④ 사진은 늦게 받는다.
  * - 휴대폰: 라벨 → 제목 → 설명 → 단추 → 사진 카드(나란히 2칸). PC(1024+): 왼쪽 글, 오른쪽 사진 카드 위아래.
+ * - 넘김 조작 칩(768px 미만, 겹침 점검 2026-12-15 1번): 화면 아래에 떠 있으면(sticky) 짧은 휴대폰 첫 화면에서 사진 카드를 덮어 카드 가운데를 누르면
+ *   칩 단추가 눌렸다. 그래서 단추 줄과 카드 줄 사이 빈 띠(카드 위 여백 70px = 13 + 칩 44 + 13)에 얇은 칩(안쪽 위아래 여백 없음 · 단추 44px 그대로)을 둔다
+ *   — 자리 · 모양은 hero-carousel.ts placeBar 가 띠를 재어 칩에 직접 준다(칩이 보이기 전이라 렌더를 막는 CSS 에 더하지 않음 — 통합 메인 예산 여유 86B).
+ *   칩은 흐름 안 제자리(카드 아래, 스크립트 전후 높이 같음 — CLS 0)를 지키고 position: relative 로 띠까지 올려 보인다. 장면 2~4 에서도 같은 자리.
+ *   768px 이상은 띠가 좁아(24px) 전처럼 떠 있는 칩(HeroCarousel). 총괄 결정 2026-12-15.
  * - 사진 카드는 두 과목 칸(#subject-math · #subject-science, Program.astro)으로 가는 링크. 글자는 지금 과정 이름만(programs.json).
  * - 수학 카드 사진이 LCP 후보다. 페이지 head 에 같은 name·sizes 로 <ImagePreload> 를 넣는다(HERO_IMAGE).
  * - 재방문자: localStorage['weiz.center'] 가 있으면 히어로 위에 "최근 본 센터" 띠(자동 이동 없음, docs/02).
@@ -57,10 +62,11 @@ const cards = (programs.subjects as Subject[])
   }));
 ---
 
-<div class="recent" data-recent={JSON.stringify(recent)} hidden>
+{/* 띠 모양은 요소에 바로 적는다: 재방문자에게만 스크립트가 보이는 띠라 렌더를 막는 CSS(통합 메인 예산 16KB, docs/09)에 넣지 않는다 */}
+<div class="recent" style="background: var(--c-bg-alt); border-bottom: 1px solid var(--c-line)" data-recent={JSON.stringify(recent)} hidden>
   <div class="container">
-    <a class="recent__link" href="/" data-recent-link>
-      <span class="recent__label">최근 본 센터</span>
+    <a class="recent__link" style="display: flex; align-items: center; gap: 8px; min-height: var(--tap); font-size: 14px; text-decoration: none" href="/" data-recent-link>
+      <span style="color: var(--c-muted)">최근 본 센터</span>
       <span data-recent-name></span>
       <span aria-hidden="true">→</span>
     </a>
@@ -86,7 +92,7 @@ const cards = (programs.subjects as Subject[])
             </Button>
           </div>
         </div>
-        <ul class="hero__cards" aria-label="두 과목" data-motion="hero-media">
+        <ul class="hero__cards" aria-label="두 과목" data-motion="hero-media" data-hc-spot>
           {
             cards.map((c) => (
               <li>
@@ -181,24 +187,6 @@ const cards = (programs.subjects as Subject[])
 </script>
 
 <style>
-  .recent {
-    background: var(--c-bg-alt);
-    border-bottom: 1px solid var(--c-line);
-  }
-
-  .recent__link {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: var(--tap);
-    font-size: 14px;
-    text-decoration: none;
-  }
-
-  .recent__label {
-    color: var(--c-muted);
-  }
-
   .hero {
     --c-focus: var(--c-accent-soft);
 
@@ -206,10 +194,10 @@ const cards = (programs.subjects as Subject[])
     color: var(--c-on-dark);
   }
 
-  /* 넘김 화면 바깥 여백(조작 줄 아래 여백 포함). 장면은 여백 없이 겹친다(HeroCarousel). */
+  /* 넘김 화면 바깥 여백(조작 줄 아래 여백 포함). 장면은 여백 없이 겹친다(HeroCarousel).
+     768px 미만은 아래 여백 0(.container 기본): 칩 제자리(카드 아래, 칩 높이 + 위 여백)가 비므로 그 자리가 카드 아래 여백이 된다(칩은 카드 위 띠로 옮겨 보임 — hero-carousel.ts placeBar). */
   .hero__wrap {
-    padding-top: 28px;
-    padding-bottom: 24px;
+    padding-top: 16px;
   }
 
   /* 한 칸은 minmax(0, 1fr) — 칸 폭을 글자 · 카드의 최소 폭이 정하지 않게(320 · 340 에서 첫 화면 카드가 18px 넘쳤다, 채점 #138 남은 것 4). 360 이상은 전과 같은 폭 */
@@ -270,12 +258,25 @@ const cards = (programs.subjects as Subject[])
     white-space: nowrap;
   }
 
+  /* 768px 미만: 카드 위 빈 띠 70px 에 넘김 조작 칩을 둔다(위 머리글 · hero-carousel.ts placeBar) */
   .hero__cards {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
-    margin-top: 24px;
+    margin-top: 70px;
     list-style: none;
+  }
+
+  /* 낮은 휴대폰 화면(320×568 등): 칩이 하단 바 위에 통째로 보이게 본문 위 여백을 없앤다(제목 · 설명 줄 간격이 띄워 줌). 라벨과 위 띠 사이는 8px 남긴다(채점 #153).
+     768px 이상의 낮은 창(768×600 · 1024×600 · 1280×600 · 1366×600)은 768 · 1024 규칙이 두 값을 다시 정해 main 과 같다. 카드는 첫 화면 밖이어도 됨(총괄 결정 2026-12-15) */
+  @media (max-height: 600px) {
+    .hero__wrap {
+      padding-top: 8px;
+    }
+
+    .hero__body {
+      margin-top: 0;
+    }
   }
 
   /* 사진 카드: 사진 바탕(거의 검은 남색)이 구역 바탕보다 어둡고, 가는 밝은 테두리(흰 16%)로 바탕과 나뉜다. */
@@ -309,12 +310,12 @@ const cards = (programs.subjects as Subject[])
     background: linear-gradient(180deg, var(--c-photo-clear) 30%, var(--c-photo-shade) 78%);
   }
 
+  /* position: absolute 라 블록으로 그려진다(display 따로 안 씀) */
   .ocard__text {
     position: absolute;
     right: 12px;
     bottom: 12px;
     left: 12px;
-    display: block;
   }
 
   .ocard__chip {
@@ -364,6 +365,15 @@ const cards = (programs.subjects as Subject[])
     .hero__wrap {
       padding-top: 40px;
       padding-bottom: 32px;
+    }
+
+    /* 낮은 화면 규칙(본문 위 0)을 되돌림 — 768×600 도 main 과 같게 */
+    .hero__body {
+      margin-top: 16px;
+    }
+
+    .hero__cards {
+      margin-top: 24px;
     }
 
     .hero__actions > :global(*) {
