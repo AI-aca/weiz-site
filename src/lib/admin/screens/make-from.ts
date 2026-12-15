@@ -53,6 +53,7 @@ import {
   type SourceKind,
 } from '../make-from-read';
 import type { TemplateCode } from '../../post-template';
+import { revealBox, showFieldErrors } from '../field-error';
 
 export const EXTRACT_FUNCTION = 'ai-extract';
 
@@ -216,14 +217,15 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       },
       st.error,
     );
-  function showError(message: string): void {
+  /** field: 걸린 칸(메모)이 있으면 그 칸 바로 아래에도 같은 글 · 초점(../field-error.ts), 없으면 상자를 화면 안으로 */
+  function showError(message: string, field?: HTMLElement | null): void {
     st.error = message;
     st.busy = false;
     const el = root.querySelector<HTMLElement>('[data-mf-error]');
     if (el) {
       el.textContent = message;
       el.hidden = !message;
-      if (message) el.scrollIntoView({ block: 'center' });
+      if (message && !showFieldErrors([[field, message]])) revealBox(el);
     }
     for (const b of root.querySelectorAll<HTMLButtonElement>('[data-mf-busy]')) b.disabled = false;
     root.querySelector('[data-mf-wait]')?.remove();
@@ -458,7 +460,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     } else {
       const source: SourceKind = c ? 'docx' : 'memo';
       const raw = c ? (c.text ?? '') : st.memo;
-      if (!raw.trim()) return showError(MF_TEXT.noInput);
+      if (!raw.trim()) return showError(MF_TEXT.noInput, c ? null : root.querySelector<HTMLElement>('[data-mf-memo]'));
       const m = maskMemo(raw, MF_LIMITS[source === 'docx' ? 'docx' : 'memo'], st.answers, 'memo');
       st.asks = m.asks;
       if (openAsks(m.asks, st.answers).length) {

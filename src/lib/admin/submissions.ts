@@ -8,6 +8,7 @@ import type { AdminContext } from './boot';
 import { downloadCsv, toCsv } from './csv';
 import { clear, emptyText, errorText, formatPhone, h, maskPhone, notice, telHref, toast, uid } from './dom';
 import { euroRo } from '../josa';
+import { revealBox } from './field-error';
 import { labelOf, type Option } from './labels';
 
 export type Submission = Record<string, unknown> & { id: string; status: string; parent_phone: string; student_name: string };
@@ -238,13 +239,18 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       const area = h('textarea', { id, class: 'adm-input adm-textarea', rows: 4 });
       area.value = typeof row[memoColumn] === 'string' ? (row[memoColumn] as string) : '';
       const save = h('button', { type: 'button', class: 'adm-btn' }, '메모 저장');
+      // 서버가 거절한 글: [메모 저장] 바로 아래(단추 가까이 — 총괄 결정 2026-12-15, 4초 뒤 사라지는 알림 띠 대신)
+      const memoError = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-memo-error': '' });
       save.addEventListener('click', async () => {
+        memoError.hidden = true;
         save.disabled = true;
         const value = area.value.trim() || null;
         const { error } = await ctx.supabase.from(config.table).update({ [memoColumn]: value }).eq('id', row.id);
         save.disabled = false;
         if (error) {
-          toast(errorText(error), 'error');
+          memoError.textContent = errorText(error);
+          memoError.hidden = false;
+          revealBox(memoError);
           return;
         }
         row[memoColumn] = value;
@@ -258,6 +264,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
         area,
         h('p', { class: 'adm-help' }, '방문자에게는 보이지 않습니다.'),
         save,
+        memoError,
       );
     }
 
