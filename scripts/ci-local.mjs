@@ -198,6 +198,8 @@ async function planSteps(ports) {
       // 화면끼리 같은 요소(구역 머리 · 더 보기 · 글 카드 · 칩 · 움직임 유무, 360 · 1440) — 의도된 차이는 scripts/ui-audit/same-rules.mjs INTENDED
       { name: 'ui-same', label: '화면끼리 같은 요소 시험', cmd: node('scripts/ui-audit/same.e2e.mjs'), ...fake },
       ...(ADMIN_E2E ? mask : []),
+      // 드문 글자 빌드(관리자 글자 칸을 s 밖 음절로 바꾼 가짜 자료)로 다시 빌드해 DB 글자 자리 표시 빠짐을 잡는다 — dist 를 바꾸므로 되돌림 바로 앞
+      { name: 'db-glyphs', label: '드문 글자 빌드 시험(DB 글자 자리)', cmd: node('scripts/check/db-glyphs.mjs'), ...fake },
       restore,
     );
   }
