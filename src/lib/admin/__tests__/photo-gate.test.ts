@@ -204,3 +204,11 @@ test('방문자 화면 X1: 센터 이야기 본문 그림 줄은 사진 칸(imag
   assert.deepEqual(srcs('story'), [url(1)]);
   assert.deepEqual(srcs('notice'), ['https://example.com/a.jpg', url(1)]);
 });
+
+test('photoGate: 모양이 틀린 기록(가린 곳 없음 표시와 수가 어긋남)은 기록이 없는 것과 같다', () => {
+  const bad = { url: url(1), faces: 2, boxes: 0, auto: 0, none: true };
+  const r = photoGate({ type: 'story', template: null, images: [img(1)], template_data: { photo_checks: [bad] } });
+  assert.equal(!r.ok && r.code, 'unchecked');
+  const r2 = photoGate({ type: 'story', template: null, images: [img(1)], template_data: { photo_checks: [{ ...bad, faces: 0, none: false }] } });
+  assert.equal(!r2.ok && r2.code, 'unchecked');
+});
