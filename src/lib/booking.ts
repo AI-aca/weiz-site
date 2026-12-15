@@ -7,7 +7,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { phoneTelHref } from './phone.ts';
-import { canApply, eventWhen, eventWhenText, toPostEvent } from './post-event.ts';
+import { canApply, eventWhenText, toPostEvent } from './post-event.ts';
 
 // ── 선택지 ────────────────────────────────────────────────
 
@@ -394,17 +394,20 @@ export async function fetchUpcomingEvents(
   }
 }
 
-/** 설명회 선택지 글자: "12월 6일(토) 오후 2:00 · 제목" (한국 시간, 방문자 표기 하나 — post-event.ts eventWhenText). */
-export function eventLabel(event: Pick<UpcomingEvent, 'title' | 'event_at'>): string {
-  return `${eventWhenText({ event_at: event.event_at, ends_at: null })} · ${event.title}`;
+/**
+ * 설명회 선택지 글자: "12월 6일(토) 14:00–15:30 · 제목"(한국 시간, 사이트 날짜 표기 하나 — post-event.ts eventWhenText · tone.ts formatKoDate).
+ * 바로 아래 고른 설명회 줄과 같은 일시 글자(올해가 아니면 연도). now: "올해"를 정하는 지금(시험용, 기본 지금).
+ */
+export function eventLabel(event: Pick<UpcomingEvent, 'title' | 'event_at' | 'ends_at'>, now?: string | number | Date): string {
+  return `${eventWhenText({ event_at: event.event_at, ends_at: event.ends_at ?? null }, now)} · ${event.title}`;
 }
 
 /**
  * 고른 설명회 줄(점검 M6): 고르기 칸은 좁은 폭(360)에서 이름이 잘리므로 칸 아래에 이름 · 일시 · 장소를 따로 보인다.
- * 창 안 예약의 일정 줄(posts/reserve.ts)과 같은 글: 일시는 eventWhen(해 포함), 장소는 있을 때만.
+ * 창 안 예약의 일정 줄(posts/reserve.ts)과 같은 글: 일시는 고르기 칸과 같은 eventWhenText, 장소는 있을 때만.
  */
-export function eventPickText(event: UpcomingEvent): { title: string; detail: string } {
-  const when = eventWhen({ event_at: event.event_at, ends_at: event.ends_at ?? null });
+export function eventPickText(event: UpcomingEvent, now?: string | number | Date): { title: string; detail: string } {
+  const when = eventWhenText({ event_at: event.event_at, ends_at: event.ends_at ?? null }, now);
   return { title: event.title, detail: event.location ? `${when} · ${event.location}` : when };
 }
 
