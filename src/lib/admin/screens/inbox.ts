@@ -1,6 +1,7 @@
 /** 예약함 화면 설정(docs/08). 수강신청은 쓰지 않는다(원장님 결정 2026-11-30). 칸 이름은 supabase/schema.sql 과 같다. */
 import type { AdminContext } from '../boot';
 import { parseInterest } from '../../booking';
+import { GUARDIAN_ADMIN_HINT } from '../../privacy';
 import { formatDate, formatDateTime, formatPhone, h } from '../dom';
 import {
   INQUIRY_KIND,
@@ -88,7 +89,8 @@ export const inquiriesConfig: SubmissionConfig = {
       ['학부모 연락처', formatPhone(str(row.parent_phone))],
       ...interestRow(row),
       ['접수', formatDateTime(str(row.created_at))],
-      ['개인정보 동의', row.privacy_agreed === true ? '동의함' : '—'],
+      // 만 14세 미만이면 확인 전화에서 보호자 동의를 다시 확인한다(동의 묶음 · 처리방침 6절과 같은 약속, src/lib/privacy.ts)
+      ['개인정보 동의', h('span', {}, row.privacy_agreed === true ? '동의함' : '—', h('span', { class: 'adm-help', style: 'display: block' }, GUARDIAN_ADMIN_HINT))],
     ];
   },
   csv: {

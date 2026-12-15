@@ -251,10 +251,25 @@ export function errorsInPage() {
   const controls = [...document.querySelectorAll('input, select, textarea')].filter((e) => vis(shownOf(e)) && !e.closest('template'));
   const invalid = controls.filter((e) => e.getAttribute('aria-invalid') === 'true');
   const fieldErrs = new Set();
+  // 화면에 붙은 줄(창 머리 · 아래 고정 단추 줄 — position fixed · sticky)이 오류 글을 덮는 높이(px). 오류 글을 품은 줄은 뺀다
+  const pinned = [...document.querySelectorAll('body *')].filter((x) => vis(x) && /^(fixed|sticky)$/.test(getComputedStyle(x).position));
+  const covered = (err) => {
+    const r = err.getBoundingClientRect();
+    let px = 0;
+    for (const b of pinned) {
+      if (b.contains(err) || err.contains(b)) continue;
+      const q = b.getBoundingClientRect();
+      if (q.right <= r.left || q.left >= r.right) continue;
+      px = Math.max(px, Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top));
+    }
+    return Math.max(0, Math.round(px));
+  };
   const list = invalid.map((el) => {
     const ids = (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
     const errs = ids.map((id) => document.getElementById(id)).filter((x) => x && vis(x) && x.matches('.adm-field__error') && text(x));
     const err = errs[0] ?? null;
+    // 여러 칸이 한 글을 함께 가리키면(표 머리 줄 — 글은 묶음에 한 번) 둘째 칸부터는 shared
+    const shared = Boolean(err && fieldErrs.has(err));
     if (err) fieldErrs.add(err);
     // 체크 · 라디오 묶음(여러 줄로 접히는 요일 등)은 묶음의 마지막 줄 아래를 칸 아랫변으로 본다
     const c = rect(shownOf(el));
@@ -266,12 +281,14 @@ export function errorsInPage() {
     return {
       label: labelOf(el).slice(0, 30),
       err: err ? text(err) : null,
+      shared,
       // 칸 바로 아래: 오류 글 윗변이 칸 아랫변 아래(1px 허용)이고 그 사이가 64px 이하(체크 묶음은 마지막 칸 아래)
       gap: e ? e.top - c.bottom : null,
       errFs: err ? Math.round(parseFloat(getComputedStyle(err).fontSize)) : null,
       errBorder: err ? getComputedStyle(err).borderLeftStyle !== 'none' : null,
       inView: inView(shownOf(el)),
       errInView: err ? inView(err) : false,
+      errCovered: err ? covered(err) : null,
     };
   });
   const active = document.activeElement;
@@ -291,6 +308,8 @@ export function errorsInPage() {
     fieldTexts: [...document.querySelectorAll('.adm-field__error')].filter((x) => vis(x) && text(x)).map(text),
     // 상태 줄(role=status — 붙여넣기 건수 줄 등, 알림 띠 빼고): 칸 글과 같은 글이 또 보이는지(E5)
     statuses: [...document.querySelectorAll('[role="status"]:not(.adm-toast)')].filter((x) => vis(x) && text(x)).map(text),
+    // 줄 묶음(표 넣기 머리 줄 · 본문 줄)마다 입력 칸 위 끝 y — 같은 줄 칸이 한 높이에 놓이는가(E9)
+    rowTops: [...document.querySelectorAll('.adm-table-row')].filter(vis).map((r) => [...r.querySelectorAll('input')].filter(vis).map((x) => rect(x).top)),
     vh: window.innerHeight,
   };
 }

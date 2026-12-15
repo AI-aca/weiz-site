@@ -481,7 +481,7 @@ export const SCREENS = [
     },
   },
   {
-    key: 'table-head-error', error: 'field', name: '표 넣기(빈 머리 줄)', path: '/admin/write/', roles: ['manager'], ready: '[data-template]',
+    key: 'table-head-error', error: 'field', oneMessage: true, name: '표 넣기(빈 머리 줄)', path: '/admin/write/', roles: ['manager'], ready: '[data-template]',
     open: async (page) => {
       await page.locator('[data-template="general_notice"]').first().click();
       await page.locator('[data-write-step="info"]').waitFor();
@@ -518,6 +518,67 @@ export const SCREENS = [
       await card.locator('select').selectOption('cheongna');
       await card.getByRole('button', { name: '센터 변경' }).click();
       await card.locator('[data-card-error]:not([hidden])').waitFor();
+    },
+  },
+  // ── 오류 장면 3(PR #150 후속, 2026-12-15): 표 머리 칸 글 한 번 · 괄호 영어 · 같은 비밀번호 ──
+  {
+    key: 'table-head-one', error: 'field', oneMessage: true, name: '표 넣기(머리 칸 하나만 빈 채)', path: '/admin/write/', roles: ['manager'], ready: '[data-template]',
+    open: async (page) => {
+      await page.locator('[data-template="general_notice"]').first().click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      await page.locator('[data-write-step] [data-format="table"]').first().click();
+      await page.locator('[data-write-step] [data-table-cell="h-0"]').fill('칸 1');
+      await page.locator('[data-write-step] [data-table-cell="h-2"]').fill('칸 3');
+      await page.locator('[data-write-step] [data-table-insert]').click();
+      await page.locator('[data-table-panel] .adm-field__error, [data-table-panel] .adm-form__error:not([hidden])').first().waitFor();
+    },
+  },
+  {
+    key: 'event-edit-paren', error: 'server', name: '설명회 고치기(서버 글 끝 괄호 영어)', path: '/admin/events/', roles: ['manager'], ready: '.adm-card',
+    before: (page) => failWrite(page, 'events', { status: 400, code: 'P0001', message: '저장할 수 없습니다 (deadlock detected)' }),
+    open: async (page) => {
+      await page.locator('.adm-card', { hasText: '학부모 간담회' }).locator('button[data-row-edit]').click();
+      await page.locator('dialog[open]').waitFor();
+      await page.locator('dialog[open] .adm-dialog__footer .adm-btn--primary').first().click();
+      await page.locator('dialog[open] .adm-form__error:not([hidden])').waitFor();
+    },
+  },
+  {
+    key: 'event-edit-forbidden', error: 'server', name: '설명회 고치기(서버 영어 한 낱말)', path: '/admin/events/', roles: ['manager'], ready: '.adm-card',
+    before: (page) => failWrite(page, 'events', { status: 403, code: 'XX000', message: 'Forbidden' }),
+    open: async (page) => {
+      await page.locator('.adm-card', { hasText: '학부모 간담회' }).locator('button[data-row-edit]').click();
+      await page.locator('dialog[open]').waitFor();
+      await page.locator('dialog[open] .adm-dialog__footer .adm-btn--primary').first().click();
+      await page.locator('dialog[open] .adm-form__error:not([hidden])').waitFor();
+    },
+  },
+  {
+    key: 'reset-same-password', error: 'field', expect: '지금 쓰는 비밀번호와 다른 비밀번호를 정하세요.', name: '비밀번호 재설정(지금과 같은 비밀번호)', path: '/admin/reset/', roles: ['manager'], ready: '[data-newpw-form]:not([hidden])',
+    before: (page) => page.route(/\/auth\/v1\/user/, (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 422, json: { code: 'same_password', error_code: 'same_password', msg: 'New password should be different from the old password.' } }) : route.fallback())),
+    open: async (page) => {
+      await page.getByLabel('새 비밀번호 (필수)', { exact: true }).fill('long-enough-1');
+      await page.getByLabel('새 비밀번호 확인').fill('long-enough-1');
+      await page.getByRole('button', { name: '비밀번호 저장' }).click();
+      await page.locator('[data-newpw-message]:not([hidden]), [data-field-error]').first().waitFor();
+    },
+  },
+  {
+    key: 'accounts-fixed', error: 'fixed', gone: '이메일 주소를 확인하세요.', name: '관리자 초대(빈 채 → 이메일만 채움)', path: '/admin/accounts/', roles: ['owner'], ready: '.adm-card',
+    open: async (page) => {
+      await page.getByRole('button', { name: '초대 메일 보내기' }).click();
+      await page.locator('input[type="email"][aria-invalid="true"]').waitFor();
+      await page.locator('input[type="email"][aria-invalid="true"]').fill('new-admin@example.test');
+    },
+  },
+  {
+    key: 'result-new-fixed', error: 'fixed', gone: '합격 학교 · 기관 · 대회를 적으세요.', name: '합격 실적 한 줄 넣기(빈 채 → 학교만 채움)', path: '/admin/results/', roles: ['manager'], ready: '[data-entry-id]',
+    open: async (page) => {
+      await page.locator('[data-results-new]').click();
+      await page.locator('dialog[open]').waitFor();
+      await page.locator('dialog[open] .adm-btn--primary').first().click();
+      await page.locator('dialog[open] [data-field="institution"][aria-invalid="true"]').waitFor();
+      await page.locator('dialog[open] [data-field="institution"]').fill('[가짜] 영재학교');
     },
   },
   // 고친 뒤(error: 'fixed'): 오류 뒤 칸 하나를 고치면 그 칸의 글이 묶음 상자에 남지 않는다(gone — 상자에 남으면 안 되는 글)
