@@ -409,7 +409,7 @@ test('검사: 사진 묶음 번호(없는 번호 · 겹침 · 5장) · 단계 5�
   ];
   const r = rules(checkLook(draft0({ steps }), ctx()));
   for (const x of ['photos@step1', 'photos@step2', 'photos@step3', 'photos@step4', 'steps@body']) assert.ok(r.includes(x), `${x}: ${r}`);
-  const long = (n) => [S(`${'가'.repeat(n - 1)}.`, ['m1'])];
+  const long = (n) => [S(`${'가'.repeat(n - 5)}였습니다.`, ['m1'])];
   assert.deepEqual(rules(checkLook(draft0({ intro: long(80) }), ctx())), []);
   assert.deepEqual(rules(checkLook(draft0({ intro: long(81) }), ctx())), ['length@intro']);
   assert.deepEqual(rules(checkLook(draft0({ closing: long(90) }), ctx())), []);
@@ -423,14 +423,14 @@ test('검사: [참고] — 주제 낱말이 제목 · 정의에 · 선생님 글
   const with_ = (cc) => rules(checkLook(draft0({ concept: { ...c, ...cc } }), ctx()));
   assert.deepEqual(with_({}), []);
   assert.deepEqual(with_({ title: '전기란' }), ['concept_topic@concept.title']);
-  assert.deepEqual(with_({ term: '전압', title: '전압이란', definition: '전압은 전기를 미는 힘입니다.' }), ['concept_topic@concept.title'], '수업 글 · 교재 글자에 없는 낱말');
-  assert.deepEqual(with_({ principle: '가'.repeat(200) }), ['length@concept']);
-  assert.deepEqual(with_({ examples: ['가.', '나.', '다.'] }), ['length@concept.examples']);
+  assert.deepEqual(with_({ term: '전압', title: '전압이란', definition: '전압은 전기를 미는 힘입니다.' }), ['name_suspect@concept.title', 'concept_topic@concept.title'], '수업 글 · 교재 글자에 없는 낱말(선생님 글에 없는 "전압이란"은 이름 물음에도 걸림)');
+  assert.deepEqual(with_({ principle: `${'가'.repeat(197)}입니다.` }), ['length@concept']);
+  assert.deepEqual(with_({ examples: ['가입니다.', '나입니다.', '다입니다.'] }), ['length@concept.examples']);
   assert.deepEqual(with_({ card: { ...c.card, band: '가'.repeat(31) } }), ['length@concept.card']);
   assert.deepEqual(with_({ card: { kind: 'compare', band: '띠' } }), ['concept_card@concept.card']);
   assert.deepEqual(with_({ card: { kind: 'flow', steps: [{ label: '가', line: '나' }], band: '띠' } }), ['concept_card@concept.card']);
   assert.deepEqual(with_({ card: { kind: 'chart', band: '띠' } }), ['concept_card@concept.card']);
-  assert.deepEqual(with_({ principle: '전기가 흘러요.' }), ['haeyo@concept.principle']);
+  assert.deepEqual(with_({ principle: '전기가 흘러요.' }), ['look_ending@concept.principle', 'haeyo@concept.principle']);
   assert.deepEqual(with_({ definition: '회로는 3개의 부품입니다.' }), ['digit@concept.definition']);
   assert.deepEqual(rules(checkLook(draft0({ concept: null }), ctx())), [], '[참고] 없이도 된다');
 });

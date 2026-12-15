@@ -253,3 +253,72 @@ test('기록 시작 실패(글 1건 횟수): tries_left 0 · 사진은 이미 �
   assert.deepEqual([b.ok, b.code, b.tries_left], [false, 'ai_limit_post', 0]);
   assert.equal(w.finishes.length, 0);
 });
+
+// ── PR #157 재작업 1 ─────────────────────────────────────
+
+test('A-2 되묻기는 한 글에 한 번: 앞선 기록에 물음이 있으면(askedBefore) 처음 걸음도 물음 없이 글 · 기록을 못 읽으면 물은 것으로 본다', async () => {
+  const ask = (askedBefore) => {
+    const w = world();
+    if (askedBefore !== undefined) w.deps.askedBefore = askedBefore;
+    return call(w, req({ memo: '[가짜:되묻기] 지레 실험' })).then((b) => ({ b, w }));
+  };
+  const fresh = await ask(async (id) => (assert.equal(id, 5), false));
+  assert.deepEqual([fresh.b.kind, fresh.b.asked_before], ['questions', false]);
+  const again = await ask(async () => true);
+  assert.deepEqual([again.b.ok, again.b.kind, again.b.asked_before, again.b.questions], [true, 'draft', true, undefined]);
+  const broken = await ask(async () => {
+    throw new Error('db');
+  });
+  assert.deepEqual([broken.b.kind, broken.b.asked_before], ['draft', true]);
+  assert.ok(broken.w.logs.includes('db_read_asked'));
+  // 실제 모델이 그래도 물음을 내면 버리고 글이 있어야 한다(물음만이면 모양 틀림)
+  const live = world({ env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' }, live: () => geminiOk({ facts: [], groups: [], questions: [{ text: '[가짜] 물음?', choices: [] }] }) });
+  live.deps.askedBefore = async () => true;
+  const lb = await call(live, req());
+  assert.deepEqual([lb.ok, lb.code], [false, 'bad_output_shape']);
+  assert.ok(live.fetches[0].body.system_instruction.parts[0].text.includes('이미 물음을 한 번 했다'));
+});
+
+test('B-4 이름 물음(AI 글): 걸린 것이 이름 의심뿐이면 confirm · name_confirm 으로 글과 칸 · 낱말을 돌려준다(기록은 rejected)', async () => {
+  const reply = lookFakeReply({ step: 'first', photoCount: 10, m: ['m1', 'm2'], p: [], a: [], memo: '' });
+  reply.draft.closing = [{ text: '민준이가 전구를 이어 밝기를 견주었습니다.', from: ['m1'] }];
+  const w = world({ env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' }, live: () => geminiOk(reply) });
+  const b = await call(w, req());
+  assert.deepEqual([b.ok, b.reason, b.code, b.kind], [false, 'confirm', 'name_confirm', 'draft']);
+  assert.ok(b.message && b.draft.body.includes('민준이가'));
+  assert.deepEqual(b.name_suspects, [{ field: 'body', where: 'closing', word: '민준' }]);
+  assert.deepEqual(blocks(b), ['name_suspect']);
+  assert.equal(w.finishes[0].p_outcome, 'rejected');
+  // 다른 막음이 섞이면 그대로 rejected(name_suspects 는 함께)
+  reply.draft.closing = [{ text: '민준이가 전구를 이었습니다!', from: ['m1'] }];
+  const w2 = world({ env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' }, live: () => geminiOk(reply) });
+  const b2 = await call(w2, req());
+  assert.deepEqual([b2.reason, b2.name_suspects.length], ['rejected', 1]);
+  // 이름 아님 답을 보내면 다시 묻지 않는다
+  const w3 = world({ env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' }, live: () => geminiOk({ ...reply, draft: { ...reply.draft, closing: [{ text: '민준이가 전구를 이었습니다.', from: ['m1'] }] } }) });
+  const b3 = await call(w3, req({ name_answers: { names: [], not_names: ['민준'] } }));
+  assert.deepEqual([b3.ok, b3.name_suspects], [true, []]);
+});
+
+test('C-1 자료표 · 물음의 이름일 수 있는 낱말: 물음 응답에도 name_suspects(칸 · 번호 · 낱말)', async () => {
+  const reply = {
+    facts: [{ photo: 1, scene: '[가짜] 활동지 장면', tools: [], printed: '', handwriting: '도윤이가 쓴 답: 밝아짐' }],
+    groups: [[1, 2]],
+    questions: [{ text: '[가짜] 결과는 어떻게 되었습니까?', choices: [] }],
+  };
+  const w = world({ env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' }, live: () => geminiOk(reply) });
+  const b = await call(w, req());
+  assert.equal(b.kind, 'questions');
+  assert.deepEqual(b.name_suspects, [{ field: 'fact', where: 'facts', item: 0, word: '도윤' }]);
+});
+
+test('E 약속: 이름 물음 item 은 화면 칸 번호(빈 한 일 줄을 빼기 전) · look_no_reader 전용 문구', async () => {
+  const w = world();
+  const b = await call(w, req({}, { activities: ['', '', '민준이가 발표함'] }));
+  assert.deepEqual(b.suspects.map((s) => [s.field, s.item]), [['activity', 2]]);
+  const noReader = world();
+  delete noReader.deps.photo;
+  const nb = await call(noReader, req());
+  assert.equal(nb.code, 'look_no_reader');
+  assert.ok(nb.message.includes('사진을 읽을 수 없습니다'));
+});
