@@ -24,6 +24,11 @@ const NO_CONFIG = 'Supabase 접속 정보 없이 빌드된 사이트라 로그�
 /** Auth 설정의 최소 길이와 같게 둔다(docs/07 보안 체크: 비밀번호 최소 10자). */
 export const MIN_PASSWORD = 10;
 
+/** 지금 쓰는 비밀번호로 다시 바꾸려 할 때(Supabase same_password) — 새 비밀번호 칸 바로 아래에(PR #150 채점 참고 줄, 총괄 결정) */
+export const SAME_PASSWORD_TEXT = '지금 쓰는 비밀번호와 다른 비밀번호를 정하세요.';
+export const isSamePassword = (error: { message?: string; code?: string }): boolean =>
+  error.code === 'same_password' || /different from the old password/i.test(error.message ?? '');
+
 /**
  * 새 비밀번호 저장 거절 글(Supabase Auth 영어 원문 → 쉬운 한국어, PR #149 후속).
  * 쉬운 비밀번호(weak_password · "Password is known to be weak")는 따로, 짧은 비밀번호는 칸 검사와 같은 글, 연결 실패는 errorText 와 같은 글,
@@ -31,6 +36,7 @@ export const MIN_PASSWORD = 10;
  */
 export function passwordErrorText(error: { message?: string; code?: string }): string {
   const msg = error.message ?? '';
+  if (isSamePassword(error)) return SAME_PASSWORD_TEXT;
   if (error.code === 'weak_password' || /weak|pwned|known to be/i.test(msg)) {
     if (/at least|characters/i.test(msg)) return `비밀번호는 ${MIN_PASSWORD}자 이상이어야 합니다.`;
     return '비밀번호를 바꾸지 못했습니다. 너무 쉬운 비밀번호입니다. 다른 비밀번호를 정하세요.';
@@ -193,6 +199,12 @@ export async function initReset(): Promise<void> {
     const { error } = await supabase.auth.updateUser({ password: pw });
     if (button) button.disabled = false;
     // 서버 영어 원문은 보이지 않는다(PR #149 후속) — 쉬운 비밀번호만 따로, 그 밖은 콘솔에만 원문
+    if (error && isSamePassword(error)) {
+      // 칸 탓 거절: 새 비밀번호 칸 바로 아래 글 · 초점(상자는 같은 글이라 띄우지 않는다)
+      say(message, SAME_PASSWORD_TEXT);
+      showFieldErrors([[el<HTMLInputElement>('#newpw'), SAME_PASSWORD_TEXT]], { box: message });
+      return;
+    }
     if (error) return say(message, passwordErrorText(error));
     location.assign('/admin/');
   });
