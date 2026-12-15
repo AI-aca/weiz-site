@@ -27,6 +27,11 @@
  *   E4 오류 상자 · 칸 오류 글 · 알림 띠에 서버 영어 원문(영어 낱말 둘 이상 이어짐)이 없음 — 쉬운 한국어로 바꿔 보인다(PR #149 후속)
  *   E5 같은 글이 화면에 두 번 보이지 않음 — 묶음 상자 글이 칸 오류 글 하나와 똑같으면 상자를 보이지 않는다(칸 글만)
  *   E6 고친 뒤 장면(error: 'fixed')은 고친 칸의 글(gone)이 묶음 상자에 남지 않음
+ *   E4 는 한글이 하나도 없는 오류 글(영어 한 낱말 "Forbidden" 등)도 실패(PR #150 채점 감점 D)
+ *   E8 기대 글 장면(expect — 같은 비밀번호 등 자주 나는 서버 거절)은 그 글이 칸 아래 글이나 상자에 보임
+ *   E7 글 한 번 장면(oneMessage — 표 머리 줄)은 칸 아래 오류 글이 1개(빈 칸마다 같은 글을 되풀이하지 않음, 칸들은 aria-describedby 로 그 글을 함께 가리킴)
+ *      그 글과 첫 빈 칸이 화면 안이고, 글이 아래 고정 단추 줄 · 창 머리와 겹치는 높이 0px
+ *   E9 768px 이상에서 표 넣기 줄 묶음(머리 줄 · 줄 1 …)의 입력 칸 위 끝이 같음(차이 1px 이하) — 칸 아래 오류 글이 다른 칸을 밀어 내리지 않음(PR #152 채점 뒤)
  * 의도된 차이는 INTENDED 에 이유와 함께 적는다(여기 없는 차이는 실패).
  */
 
@@ -130,7 +135,7 @@ export function checkErrors(v) {
     // E4 영어 원문: 보이는 오류 글 전부
     checks += 1;
     const shown = [...e.boxes.map((b) => b.text), ...(e.fieldTexts ?? e.invalid.map((x) => x.err).filter(Boolean)), ...e.toasts.map((t) => t.text)];
-    const english = shown.find((t) => ERRORS.english.test(t));
+    const english = shown.find((t) => ERRORS.english.test(t) || (!/[가-힣]/.test(t) && /[A-Za-z]{2,}/.test(t)));
     if (english) fails.push(`영어 원문(E4): ${at} "${english.slice(0, 60)}" — 서버 영어 원문을 쉬운 한국어로(모르는 글은 콘솔에만)`);
     // E5 같은 글 두 번: 묶음 상자 글이 칸 오류 글과 똑같음
     if (p.error !== 'server') {
@@ -138,6 +143,28 @@ export function checkErrors(v) {
       const fieldTexts = new Set(e.fieldTexts ?? e.invalid.map((x) => x.err).filter(Boolean));
       const twice = [...e.boxes, ...(e.statuses ?? []).map((text) => ({ text }))].find((b) => fieldTexts.has(b.text));
       if (twice) fails.push(`같은 글 두 번(E5): ${at} 묶음 상자 "${twice.text.slice(0, 40)}" 가 칸 아래 오류 글과 같음 — 상자를 보이지 않는다(칸 글만)`);
+    }
+    // E8 기대 글: 정해 둔 쉬운 글이 화면에 보인다(일반 글로 뭉개지지 않음)
+    if (p.expect) {
+      checks += 1;
+      if (!shown.includes(p.expect)) fails.push(`기대 글(E8): ${at} "${p.expect}" 가 보이지 않음(보인 글: ${shown.map((t) => `"${t.slice(0, 30)}"`).join(', ') || '없음'})`);
+    }
+    // E7 글 한 번: 같은 칸 글을 칸마다 되풀이하지 않음
+    if (p.oneMessage) {
+      checks += 1;
+      const n = (e.fieldTexts ?? []).length;
+      if (n !== 1) fails.push(`칸 글 한 번(E7): ${at} 칸 아래 오류 글이 ${n}개 — 묶음에 한 번만(빈 칸들은 aria-describedby 로 그 글을 함께 가리킴)`);
+      const first = e.invalid.find((x) => x.err);
+      if (first && (!first.inView || !first.errInView || first.errCovered))
+        fails.push(`칸 글 한 번(E7): ${at} 첫 빈 칸 · 그 글이 화면 안에 함께 보이지 않음(칸 ${first.inView ? '보임' : '안 보임'} · 글 ${first.errInView ? '보임' : '안 보임'} · 고정 줄과 겹침 ${first.errCovered ?? '-'}px)`);
+    }
+    // E9 줄 칸 높이: 한 줄에 놓인 표 칸들의 입력 칸 위 끝
+    if (p.width >= 768 && (e.rowTops ?? []).length) {
+      checks += 1;
+      for (const tops of e.rowTops) {
+        if (tops.length > 1 && Math.max(...tops) - Math.min(...tops) > 1)
+          fails.push(`줄 칸 높이(E9): ${at} 같은 줄 표 칸의 입력 칸 위 끝이 다름(y ${tops.join(' · ')}) — 줄 칸을 위 끝에 맞춘다`);
+      }
     }
     if (p.error === 'fixed') {
       checks += 1;
@@ -161,7 +188,7 @@ export function checkErrors(v) {
     for (const x of e.invalid) {
       checks += 1;
       if (!x.err) fails.push(`칸 아래 오류 글(E1): ${at} [${x.label}] aria-invalid 인데 aria-describedby 로 이어진 보이는 오류 글(.adm-field__error)이 없음`);
-      else if (x.gap < -1 || x.gap > ERRORS.maxGap) fails.push(`칸 아래 오류 글(E1): ${at} [${x.label}] 오류 글이 칸 바로 아래가 아님(칸 아랫변과 ${x.gap}px, ${ERRORS.maxGap}px 안이어야 함)`);
+      else if (!x.shared && (x.gap < -1 || x.gap > ERRORS.maxGap)) fails.push(`칸 아래 오류 글(E1): ${at} [${x.label}] 오류 글이 칸 바로 아래가 아님(칸 아랫변과 ${x.gap}px, ${ERRORS.maxGap}px 안이어야 함)`);
       else if (x.errFs < ERRORS.minFs || !x.errBorder) fails.push(`칸 아래 오류 글(E1): ${at} [${x.label}] 글자 ${x.errFs}px${x.errBorder ? '' : ' · 왼쪽 줄 없음'}(16px 이상 · 글 + 줄)`);
     }
     checks += 2;

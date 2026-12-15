@@ -30,7 +30,7 @@ try {
         const errs = screen.error ? await page.evaluate(errorsInPage) : null;
         await page.keyboard.press('Tab');
         const rings = await page.evaluate(focusRings);
-        v.pages[`${screen.key}@${width}:${role ?? 'anon'}`] = { key: screen.key, role, width, ok, errors, ...got, rings, error: screen.error ?? null, gone: screen.gone ?? null, errs };
+        v.pages[`${screen.key}@${width}:${role ?? 'anon'}`] = { key: screen.key, role, width, ok, errors, ...got, rings, error: screen.error ?? null, gone: screen.gone ?? null, oneMessage: screen.oneMessage ?? false, expect: screen.expect ?? null, errs };
         await context.close();
       }
     }
