@@ -126,7 +126,8 @@ export interface DocExtractOptions {
 
 // ── 내부 오류 헬퍼 ────────────────────────────────────
 
-class DocFail extends Error {
+/** 내부 실패(공용: hwp-extract.ts 도 같은 ZIP · XML 읽기에서 받는다) */
+export class DocFail extends Error {
   readonly code: DocExtractErrorCode;
   constructor(code: DocExtractErrorCode) {
     super(DOC_ERROR_TEXT[code]);
@@ -140,20 +141,20 @@ function fail(code: DocExtractErrorCode): DocExtractResult {
 
 // ── 시그니처 판별 ─────────────────────────────────────
 
-function hasPrefix(bytes: Uint8Array, sig: readonly number[]): boolean {
+export function hasPrefix(bytes: Uint8Array, sig: readonly number[]): boolean {
   if (bytes.length < sig.length) return false;
   for (let i = 0; i < sig.length; i++) if (bytes[i] !== sig[i]) return false;
   return true;
 }
 
 /** OLE2 복합 문서(암호화 docx · 구형 .doc · 구형 .hwp) */
-const OLE2_MAGIC = [0xd0, 0xcf, 0x11, 0xe0] as const;
+export const OLE2_MAGIC = [0xd0, 0xcf, 0x11, 0xe0] as const;
 /** PDF */
 const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d] as const; // %PDF-
 
 // ── ZIP 파싱 ──────────────────────────────────────────
 
-interface ZipEntry {
+export interface ZipEntry {
   name: string;
   lowerName: string;
   method: number;
@@ -177,7 +178,7 @@ function findEocd(bytes: Uint8Array, view: DataView): number {
   return -1;
 }
 
-function parseZipEntries(bytes: Uint8Array, maxEntries: number): ZipEntry[] {
+export function parseZipEntries(bytes: Uint8Array, maxEntries: number): ZipEntry[] {
   if (bytes.length < 22) throw new DocFail('not_docx');
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const eocdPos = findEocd(bytes, view);
@@ -243,14 +244,15 @@ function parseZipEntries(bytes: Uint8Array, maxEntries: number): ZipEntry[] {
   return entries;
 }
 
-async function inflateWithStream(compressed: Uint8Array, maxBytes: number): Promise<Uint8Array> {
+/** 압축 풀기(기본 raw deflate). format 'gzip' 은 hwp-extract.ts 가 한글 본문(raw deflate + CRC32 · 크기 꼬리)을 감싸 풀 때 쓴다 */
+export async function inflateWithStream(compressed: Uint8Array, maxBytes: number, format: 'deflate-raw' | 'gzip' = 'deflate-raw'): Promise<Uint8Array> {
   if (typeof DecompressionStream !== 'function') {
     throw new DocFail('unsupported_browser');
   }
 
   let ds: DecompressionStream;
   try {
-    ds = new DecompressionStream('deflate-raw');
+    ds = new DecompressionStream(format);
   } catch {
     throw new DocFail('unsupported_browser');
   }
@@ -302,7 +304,7 @@ async function inflateWithStream(compressed: Uint8Array, maxBytes: number): Prom
   return out;
 }
 
-async function readZipEntry(
+export async function readZipEntry(
   bytes: Uint8Array,
   entry: ZipEntry,
   maxBytes: number,
@@ -347,7 +349,7 @@ async function readZipEntry(
 
 // ── 순수 XML 파서 (XXE 없음) ──────────────────────────
 
-interface XmlNode {
+export interface XmlNode {
   name: string;
   local: string;
   attrs: Record<string, string>;
@@ -383,7 +385,7 @@ export function decodeXmlEntities(input: string): string {
   });
 }
 
-function parseXml(xml: string, maxDepth: number): XmlNode | null {
+export function parseXml(xml: string, maxDepth: number): XmlNode | null {
   const len = xml.length;
   let i = 0;
   // UTF-8 BOM 제거
@@ -550,7 +552,7 @@ function parseXml(xml: string, maxDepth: number): XmlNode | null {
   return null;
 }
 
-function childElements(node: XmlNode, local?: string): XmlNode[] {
+export function childElements(node: XmlNode, local?: string): XmlNode[] {
   const out: XmlNode[] = [];
   for (const c of node.children) {
     if (typeof c === 'string') continue;
@@ -559,7 +561,7 @@ function childElements(node: XmlNode, local?: string): XmlNode[] {
   return out;
 }
 
-function firstChild(node: XmlNode, local: string): XmlNode | null {
+export function firstChild(node: XmlNode, local: string): XmlNode | null {
   for (const c of node.children) {
     if (typeof c !== 'string' && c.local === local) return c;
   }
@@ -710,7 +712,7 @@ function collectInlineText(node: XmlNode, out: string[]): void {
   }
 }
 
-function normalizeParagraphText(raw: string): string {
+export function normalizeParagraphText(raw: string): string {
   const nfc = raw.normalize('NFC').replace(/\r\n?/g, '\n');
   const lines = nfc.split('\n').map((line) => line.replace(/[ \t\u00a0]+/g, ' ').trim());
   // 앞뒤 빈 줄 제거, 연속 빈 줄 하나로
@@ -927,6 +929,44 @@ function safeSlice(text: string, maxChars: number): string {
   return text.slice(0, end).trimEnd();
 }
 
+/**
+ * 뽑은 블록 → 결과(직렬화 · 상한에서 자르기 · 수 세기). 블록이 없거나 글자가 없으면 empty_document.
+ * 공용: hwp-extract.ts(한글 .hwp · .hwpx)도 같은 모양으로 돌려준다.
+ */
+export function finishBlocks(blocks: DocBlock[], warnings: string[], maxOutputChars: number = DOC_LIMITS.maxOutputChars): DocExtractResult {
+  if (blocks.length === 0) return fail('empty_document');
+
+  const fullText = serializeBlocks(blocks);
+  if (!fullText.trim()) return fail('empty_document');
+
+  const truncated = fullText.length > maxOutputChars;
+  const text = truncated ? safeSlice(fullText, maxOutputChars) : fullText;
+  if (truncated) warnings.push(DOC_WARNING_TEXT.truncated(maxOutputChars, fullText.length));
+
+  let paragraphCount = 0;
+  let headingCount = 0;
+  let tableCount = 0;
+  for (const b of blocks) {
+    if (b.type === 'heading') headingCount++;
+    else if (b.type === 'table') tableCount++;
+    else paragraphCount++;
+  }
+
+  return {
+    ok: true,
+    blocks,
+    stats: {
+      charCount: fullText.length,
+      paragraphCount,
+      headingCount,
+      tableCount,
+      truncated,
+    },
+    text,
+    warnings,
+  };
+}
+
 // ── 공개 진입점 ───────────────────────────────────────
 
 /**
@@ -999,37 +1039,7 @@ export async function extractDocx(
     const blocks: DocBlock[] = [];
     walkBody(body, styleHeadings, numberingMap, blocks);
 
-    if (blocks.length === 0) return fail('empty_document');
-
-    const fullText = serializeBlocks(blocks);
-    if (!fullText.trim()) return fail('empty_document');
-
-    const truncated = fullText.length > maxOutputChars;
-    const text = truncated ? safeSlice(fullText, maxOutputChars) : fullText;
-    if (truncated) warnings.push(DOC_WARNING_TEXT.truncated(maxOutputChars, fullText.length));
-
-    let paragraphCount = 0;
-    let headingCount = 0;
-    let tableCount = 0;
-    for (const b of blocks) {
-      if (b.type === 'heading') headingCount++;
-      else if (b.type === 'table') tableCount++;
-      else paragraphCount++;
-    }
-
-    return {
-      ok: true,
-      blocks,
-      stats: {
-        charCount: fullText.length,
-        paragraphCount,
-        headingCount,
-        tableCount,
-        truncated,
-      },
-      text,
-      warnings,
-    };
+    return finishBlocks(blocks, warnings, maxOutputChars);
   } catch (err) {
     if (err instanceof DocFail) return fail(err.code);
     return fail('corrupt_zip');

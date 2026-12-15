@@ -2,13 +2,14 @@
  * 자료 원문 나란히 보기(자료로 만들기 W-H, 계획서 Rw7Kp3Nx9Bq2Lt5 1-5 "원장님 확인 화면: 왼쪽 자료 원문, 오른쪽 만든 글. 글의 사실 조각을 누르면 원문의 그 자리로").
  *
  * - 원문 = post_sources.input.extract.text(가린 뒤 뽑은 글자 — 파일 자체가 아님). PDF · 사진은 글자가 없어 사실 조각 목록만 보인다.
+ * - 한글 파일은 서버에 워드와 같은 글자 길(source 'docx')로 보내고 기록에 file('hwp' · 'hwpx')을 남긴다 — 이름표는 "한글(.hwp)에서 뽑은 글자".
  * - 사실 조각마다 자료 글자(quote)를 원문에서 찾는다: NFC 로 맞추고 빈칸 덩어리(줄바꿈 포함)는 아무 빈칸으로 본다(서버 맞대기와 같은 느슨함).
  *   찾은 자리는 <mark>, 조각 단추를 누르면 원문 상자 안에서 그 자리로 옮기고 강조 · 초점. 못 찾은 조각은 "원문에서 찾지 못함".
  * - 글자는 모두 textContent 로 넣는다(innerHTML 없음).
  * 글 만들기 화면 ③ 확인(screens/make-from.ts)과 원장님 확인 화면(review-ui.ts sourceCompare)이 함께 쓴다.
  */
 import { h, uid } from '../dom.ts';
-import type { ExtractFact, ExtractRecord, SourceKind } from '../make-from-read.ts';
+import type { ExtractFact, ExtractRecord, HangulFormat, SourceKind } from '../make-from-read.ts';
 
 export const SOURCE_TEXT = {
   title: '자료 원문(가린 뒤)',
@@ -26,10 +27,21 @@ export const SOURCE_TEXT = {
     pdf: 'PDF',
     image: '사진 · 캡처',
   } as Readonly<Record<SourceKind, string>>,
+  /** 한글 파일에서 뽑은 글자 */
+  hangul: {
+    hwp: '한글(.hwp)에서 뽑은 글자',
+    hwpx: '한글(.hwpx)에서 뽑은 글자',
+  } as Readonly<Record<HangulFormat, string>>,
   chars: (n: number) => `${n.toLocaleString('en-US')}자`,
 } as const;
 
 const KINDS: readonly SourceKind[] = ['memo', 'docx', 'pdf', 'image'];
+const HANGUL: readonly HangulFormat[] = ['hwp', 'hwpx'];
+
+/** 기록의 자료 이름표(한글 파일이면 한글, 아니면 종류대로) */
+export function sourceLabel(r: Pick<ExtractRecord, 'source' | 'file'>): string {
+  return r.file ? SOURCE_TEXT.hangul[r.file] : SOURCE_TEXT.kind[r.source];
+}
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -57,6 +69,8 @@ export function readExtractRecord(input: unknown): (ExtractRecord & { lost?: boo
   return {
     v: 1,
     source: e.source as SourceKind,
+    // 한글 파일 표시는 글자 길(docx)일 때만 믿는다
+    ...(e.source === 'docx' && HANGUL.includes(e.file as HangulFormat) ? { file: e.file as HangulFormat } : {}),
     text: str(e.text),
     run_id: typeof e.run_id === 'number' ? e.run_id : null,
     facts,
@@ -134,7 +148,7 @@ export function sourceView(r: ExtractRecord & { lost?: boolean }, o: SourceViewO
   }
   // 원문 글자는 NFC 로 맞춘다 — 자리 찾기(findQuote, NFC)와 잘라 보이기가 같은 글자 위치를 쓰게(NFD 입력 대비)
   const text = r.text.normalize('NFC');
-  el.append(h('p', { class: 'adm-help' }, `${SOURCE_TEXT.kind[r.source]}${text ? ` · ${SOURCE_TEXT.chars([...text].length)}` : ''}`));
+  el.append(h('p', { class: 'adm-help', 'data-source-kind': r.file ?? r.source }, `${sourceLabel(r)}${text ? ` · ${SOURCE_TEXT.chars([...text].length)}` : ''}`));
 
   const { spans, found } = quoteSpans(text, r.facts);
   const marks: HTMLElement[] = [];
