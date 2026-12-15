@@ -475,8 +475,10 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
     }
     await done.waitFor();
     const post = log.find((l) => l.method === 'POST' && l.table === 'posts').body;
+    const { photo_checks: keyChecks, ...keyFacts } = post.template_data;
+    assert.equal(keyChecks.length, 3, '사진 3장의 가림 기록');
     assert.deepEqual(
-      post.template_data,
+      keyFacts,
       factsSaveData('class_look', { lesson: '[가짜] 자판으로 쓴 수업', subject: '수학', grade: '초5', activities: ['[가짜] 첫째 줄', '[가짜] 둘째 줄', '[가짜] 셋째 줄'] }),
     );
     await shot(page, 'keyboard-done-1280.png');
