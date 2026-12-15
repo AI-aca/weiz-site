@@ -95,6 +95,8 @@ const cases = {
   '빈 상자 한 곳만 왼쪽': (v) => (v.emptyLook['/notices/ p.plist__status@360'].align = 'start'),
   '설명회 단추가 긴 문구 카드만 아랫줄': (v) => Object.assign(v.evRow['/events/@320'][0], { sameLine: false, right: 214 }),
   '설명회 단추 높이 44 미만': (v) => (v.evRow['/events/@320'][1].h = 40),
+  '설명회 상태 글 말줄임': (v) => (v.evRow['/events/@320'][0].clipped = true),
+  '공지 카드 상태 글이 제목과 겹침': (v) => (v.evRow['/events/@320'][0].titleGap = -3),
   '설명회 단추 카드 하나뿐(긴 · 짧은 비교 못 함)': (v) => v.evRow['/events/@320'].pop(),
   '#구역으로 열었는데 안 읽힘': (v) => (v.lazy['#구역 열기 /#events@360'].pending = ['events']),
   '천천히 지나친 구역 안 읽힘(예전 whenNear)': (v) => (v.lazy['천천히 지나간 구역 /songdo/@360'].passed.notice = null),

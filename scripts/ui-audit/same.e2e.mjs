@@ -150,13 +150,19 @@ try {
             .filter((b) => b.getClientRects().length)
             .map((b) => {
               const row = b.parentElement.getBoundingClientRect();
-              const state = b.parentElement.querySelector('.events__state, .pcard__ev-state').getBoundingClientRect();
+              const stateEl = b.parentElement.querySelector('.events__state, .pcard__ev-state');
+              const state = stateEl.getBoundingClientRect();
+              // 공지 카드: 상태 글은 요약 자리에 겹쳐 놓이므로 제목 아래 끝과의 사이(음수면 겹침)
+              const title = b.closest('li')?.querySelector('.pcard__title');
               const r = b.getBoundingClientRect();
               return {
                 text: b.parentElement.querySelector('.events__state, .pcard__ev-state').textContent.replace(/\s+/g, ' ').trim(),
                 right: Math.round(row.right - r.right),
                 sameLine: r.top < state.bottom && r.bottom > state.top,
                 h: Math.round(r.height),
+                // 말줄임 · 잘림 없음(총괄 결정 #147: 상태 글은 어느 폭에서도 다 보인다)
+                clipped: stateEl.scrollHeight > stateEl.clientHeight + 1 || stateEl.scrollWidth > stateEl.clientWidth + 1,
+                titleGap: title ? Math.round(state.top - title.getBoundingClientRect().bottom) : null,
               };
             });
         }, sel);

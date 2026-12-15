@@ -219,6 +219,10 @@ export function checkSame(v) {
     if (off.length) fails.push(`설명회 신청 줄: ${where} [참석 예약] 단추가 문구 아랫줄로 내려감 ${off.join(' · ')}(단추는 언제나 오른쪽 같은 자리, 문구가 두 줄 — events-card.css · card-event.css)`);
     if (Math.max(...rights) - Math.min(...rights) > 1) fails.push(`설명회 신청 줄: ${where} 단추 오른쪽 끝 자리가 카드마다 다름 ${rights.join(' · ')}px`);
     if (low.length) fails.push(`설명회 신청 줄: ${where} 단추 높이 44px 미만 ${low.join(' · ')}`);
+    const cut = cards.filter((c) => c.clipped).map((c) => `"${c.text}"`);
+    const over = cards.filter((c) => c.titleGap != null && c.titleGap < 8).map((c) => `"${c.text}" ${c.titleGap}px`);
+    if (cut.length) fails.push(`설명회 신청 줄: ${where} 상태 글이 잘림(말줄임 없이 다 보여야 함 — card-event.css · events-card.css) ${cut.join(' · ')}`);
+    if (over.length) fails.push(`설명회 신청 줄: ${where} 공지 카드 상태 글이 제목과 8px 안으로 붙거나 겹침(좁은 카드는 요약 자리를 3줄 칸으로 — card-event.css) ${over.join(' · ')}`);
   }
   for (const [where, x] of Object.entries(v.lazy ?? {})) {
     checks += 1;
