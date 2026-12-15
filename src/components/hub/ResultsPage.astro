@@ -201,8 +201,10 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     visibility: hidden;
   }
 
+  /* /results/#results 로 열면 다른 #구역처럼 머리 아래 구역 위 여백(--section-y)만큼 띄운다 — 첫 제목이 읽기 전용(sr-only)이라 보이는 첫 줄이 머리 밑에 붙었다(겹침 점검 2026-12-15 6번) */
   .res {
     padding-bottom: var(--section-y);
+    scroll-margin-top: var(--section-y);
     word-break: keep-all;
   }
 
