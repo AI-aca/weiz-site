@@ -358,9 +358,12 @@ export function postDescription(post: Pick<Post, 'summary' | 'body'>, n = 120): 
   return cut(summary || plainText(post.body), n);
 }
 
-/** 글 페이지 제목: "{글 제목} | {센터명 또는 브랜드}" */
+/**
+ * 글 페이지 제목: 센터 글 "{글 제목} | {센터명} | {브랜드}", 통합 글 "{글 제목} | {브랜드}".
+ * 다른 쪽("<쪽> | {센터명} | {브랜드}")과 같은 꼬리(테스트 사이트 전수 점검 M8, 2026-12-15).
+ */
 export function postDocTitle(title: string, centerName: string | null): string {
-  return `${title} | ${centerName ?? BRAND}`;
+  return centerName ? `${title} | ${centerName} | ${BRAND}` : `${title} | ${BRAND}`;
 }
 
 /** 목록 정렬: 상단 고정 먼저, 그다음 발행 최신순, 같으면 번호 큰 것 먼저. */

@@ -10,8 +10,12 @@
  *   RSS 파일(/rss.xml, /{센터}/rss.xml — 페이지가 아니다).
  * - 글 페이지(/{센터}/stories/{번호}/ 등)는 빌드 때 발행된 글마다 만들어지므로 그대로 들어간다(docs/12 "글 SEO").
  * - robots.txt 원본은 public/robots.txt. 사이트 주소가 있을 때만 dist/robots.txt 끝에 Sitemap 줄을 붙인다.
+ * - canonical 이 다른 주소를 가리키는 쪽(예: 안내 글이 있는 설명회 상세 /events/{id}/ → 그 글 주소)은 넣지 않는다 — 쪽 canonical 과 같은 기준.
+ * - 테스트 주소(*.pages.dev, test-site.mjs)로 빌드하면 robots.txt 를 "Disallow: /"(Sitemap 줄 없음)로 바꿔 쓰고
+ *   dist/_headers 에 X-Robots-Tag: noindex 를 넣는다(테스트 사이트 전수 점검 F1).
  */
 import { readFile, writeFile } from 'node:fs/promises';
+import { TEST_HEADERS, TEST_ROBOTS_TXT, isTestSite } from './test-site.mjs';
 
 /** 사이트맵에서 뺄 경로(앞 슬래시 없는 pathname 기준) */
 export const DEFAULT_EXCLUDE = [/^admin(\/|$)/, /^404(\/|$)/, /(^|\/)view\/$/, /\.xml$/];
@@ -21,16 +25,29 @@ export const DEFAULT_EXCLUDE = [/^admin(\/|$)/, /^404(\/|$)/, /(^|\/)view\/$/, /
  * @param {string[]} pathnames Astro 가 넘기는 pathname("", "songdo/", "admin/login/" 등)
  * @param {string} site 사이트 주소(https://example.com)
  * @param {RegExp[]} [exclude]
+ * @param {(path: string) => string | null} [canonicalOf] 쪽(앞 슬래시 없는 pathname)의 canonical 절대 주소(없으면 null)
  * @returns {string[]}
  */
-export function sitemapUrls(pathnames, site, exclude = DEFAULT_EXCLUDE) {
+export function sitemapUrls(pathnames, site, exclude = DEFAULT_EXCLUDE, canonicalOf = () => null) {
   const urls = new Set();
   for (const raw of pathnames) {
     const path = raw.replace(/^\/+/, '');
     if (exclude.some((re) => re.test(path))) continue;
-    urls.add(new URL(`/${path}`, site).href);
+    const url = new URL(`/${path}`, site).href;
+    const canonical = canonicalOf(path);
+    if (canonical && canonical !== url) continue;
+    urls.add(url);
   }
   return [...urls].sort();
+}
+
+/**
+ * 빌드된 HTML 의 canonical 주소(없으면 null).
+ * @param {string} html
+ * @returns {string | null}
+ */
+export function canonicalHref(html) {
+  return /<link rel="canonical" href="([^"]+)"/.exec(html)?.[1] ?? null;
 }
 
 /** @param {string} s */
@@ -85,15 +102,29 @@ export default function sitemap(options = {}) {
           );
           return;
         }
-        const urls = sitemapUrls(
-          pages.map((p) => p.pathname),
-          site,
-          exclude,
-        );
+        const pathnames = pages.map((p) => p.pathname);
+        /** @type {Map<string, string | null>} */
+        const canonicals = new Map();
+        for (const raw of pathnames) {
+          const path = raw.replace(/^\/+/, '');
+          if (exclude.some((re) => re.test(path))) continue;
+          try {
+            canonicals.set(path, canonicalHref(await readFile(new URL(`${path}index.html`, dir), 'utf8')));
+          } catch {
+            canonicals.set(path, null);
+          }
+        }
+        const urls = sitemapUrls(pathnames, site, exclude, (path) => canonicals.get(path) ?? null);
         const sitemapUrl = new URL('/sitemap.xml', site).href;
         await writeFile(new URL('sitemap.xml', dir), sitemapXml(urls), 'utf8');
 
         const robotsFile = new URL('robots.txt', dir);
+        if (isTestSite(site)) {
+          await writeFile(robotsFile, TEST_ROBOTS_TXT, 'utf8');
+          await writeFile(new URL('_headers', dir), TEST_HEADERS, 'utf8');
+          logger.info(`sitemap.xml: ${urls.length}개 주소 · 테스트 주소(${site}) 빌드라 robots.txt Disallow: / · _headers X-Robots-Tag: noindex`);
+          return;
+        }
         try {
           const robots = await readFile(robotsFile, 'utf8');
           await writeFile(robotsFile, withSitemapLine(robots, sitemapUrl), 'utf8');

@@ -122,38 +122,71 @@ interface Kst {
   mo: number;
   d: number;
   wd: string;
-  hm: string;
+  /** 0~23 */
+  h: number;
+  mi: number;
 }
 
 function kst(iso: string): Kst {
   const t = new Date(Date.parse(iso) + KST);
-  const two = (n: number) => String(n).padStart(2, '0');
   return {
     y: t.getUTCFullYear(),
     mo: t.getUTCMonth() + 1,
     d: t.getUTCDate(),
     wd: WEEKDAY[t.getUTCDay()],
-    hm: `${two(t.getUTCHours())}:${two(t.getUTCMinutes())}`,
+    h: t.getUTCHours(),
+    mi: t.getUTCMinutes(),
   };
 }
 
+/*
+ * 방문자 화면의 날짜 · 시각 표기는 아래 함수 하나로 맞춘다(테스트 사이트 전수 점검 M5, 2026-12-15):
+ *   날짜 "1월 16일(토)"(요일은 붙여 씀) · 해가 필요한 곳(상세)만 "2027년 1월 16일(토)"
+ *   시각 "오후 2:00" · 끝 시각이 있으면 "오후 2:00–3:30" · 오전 · 오후가 갈리면 "오전 11:00–오후 12:30"
+ * 쓰는 곳: 설명회 카드(hub-data formatEventDate) · 상세 · 글 일정 상자 · 마감 글자 · 예약 고르기 칸(booking eventLabel) · 창 안 예약.
+ * 관리자 화면은 아직 쓰지 않는다(따로 고치는 중) — 쓸 때 eventWhenText · kstDateText · kstTimeText 를 가져다 쓴다.
+ */
 const day = (k: Kst) => `${k.mo}월 ${k.d}일(${k.wd})`;
+const dayY = (k: Kst, withYear: boolean) => `${withYear ? `${k.y}년 ` : ''}${day(k)}`;
+const ampm = (k: Kst) => (k.h < 12 ? '오전' : '오후');
+const hm12 = (k: Kst) => `${k.h % 12 === 0 ? 12 : k.h % 12}:${String(k.mi).padStart(2, '0')}`;
+const clock = (k: Kst) => `${ampm(k)} ${hm12(k)}`;
+const sameDay = (a: Kst, b: Kst) => a.y === b.y && a.mo === b.mo && a.d === b.d;
 
-/** 일시: "2027년 5월 15일(토) 10:30–12:00" · 끝이 다른 날이면 "… 10:30 – 5월 16일(일) 12:00" · 끝 없으면 "… 10:30" */
-export function eventWhen(e: Timing): string {
-  const a = kst(e.event_at);
-  const start = `${a.y}년 ${day(a)} ${a.hm}`;
-  if (!e.ends_at) return start;
-  const b = kst(e.ends_at);
-  if (a.y === b.y && a.mo === b.mo && a.d === b.d) return `${start}–${b.hm}`;
-  return `${start} – ${a.y === b.y ? '' : `${b.y}년 `}${day(b)} ${b.hm}`;
+/** 날짜(한국 시간): "1월 16일(토)", withYear 면 "2027년 1월 16일(토)" */
+export function kstDateText(iso: string, withYear = false): string {
+  return dayY(kst(iso), withYear);
 }
 
-/** 신청 마감 글자: "5월 13일(목) 마감"(그날 23:59 이면 날짜만) · "5월 15일(토) 10:30 마감". 신청 마감 칸이 없으면 null */
+/** 시각(한국 시간): "오후 2:00" · "오전 10:30" · 정오 "오후 12:00" · 자정 "오전 12:00" */
+export function kstTimeText(iso: string): string {
+  return clock(kst(iso));
+}
+
+/**
+ * 일시 한 줄: "1월 16일(토) 오후 2:00–3:30"(withYear 면 앞에 "2027년 ").
+ * 끝 시각이 없으면 시작만, 오전 · 오후가 갈리면 끝에도 적고("오전 11:00–오후 12:30"),
+ * 끝이 다른 날이면 "… 오후 11:00 – 1월 1일(토) 오전 10:00"(해가 바뀌면 끝에도 해).
+ */
+export function eventWhenText(e: Timing, withYear = false): string {
+  const a = kst(e.event_at);
+  const start = `${dayY(a, withYear)} ${clock(a)}`;
+  if (!e.ends_at) return start;
+  const b = kst(e.ends_at);
+  if (sameDay(a, b)) return `${start}–${ampm(a) === ampm(b) ? hm12(b) : clock(b)}`;
+  return `${start} – ${dayY(b, a.y !== b.y)} ${clock(b)}`;
+}
+
+/** 상세 · 글 일정 상자 · 창 안 예약의 일시(해 포함): "2027년 5월 15일(토) 오전 10:30–오후 12:00" */
+export function eventWhen(e: Timing): string {
+  return eventWhenText(e, true);
+}
+
+/** 신청 마감 글자: "5월 13일(목) 마감"(그날 23:59 이면 날짜만) · "5월 15일(토) 오전 10:30 마감". 신청 마감 칸이 없으면 null */
 export function applyUntilText(e: Pick<PostEvent, 'apply_until'>): string | null {
   if (!e.apply_until) return null;
   const k = kst(e.apply_until);
-  return k.hm === '23:59' ? `${day(k)} 마감` : `${day(k)} ${k.hm} 마감`;
+  return k.h === 23 && k.mi === 59 ? `${day(k)} 마감` : `${day(k)} ${clock(k)} 마감`;
 }
 
 /** 상자 머리의 상태 글자 */

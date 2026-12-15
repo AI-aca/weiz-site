@@ -411,7 +411,8 @@ test('설명회 목록: 다가오는 설명회만 가까운 순 · 주체 표시
     // 지난 설명회·숨긴 설명회는 빠지고, 가까운 순(송도 3일 뒤 → 통합 10일 뒤)
     assert.deepEqual(names, ['<img src=x onerror="window.__xss=1">[가짜] 송도 설명회', '[가짜] 통합 설명회']);
     const metas = await page.locator('.events__meta').allTextContents();
-    assert.match(metas[0], /^송도센터 · \d{1,2}월 \d{1,2}일 \([월화수목금토일]\) (오전|오후) \d{1,2}:\d{2}$/);
+    // 방문자 일정 표기 하나(점검 M5): 요일 붙여 씀 · "오후 2:00" · 끝 시각이 있으면 "–3:30"
+    assert.match(metas[0], /^송도센터 · \d{1,2}월 \d{1,2}일\([월화수목금토일]\) (오전|오후) \d{1,2}:\d{2}(–((오전|오후) )?\d{1,2}:\d{2})?$/);
     assert.match(metas[1], /^통합 · /);
     // 장소가 비면 그 줄을 뺀다(지어내지 않음)
     assert.deepEqual(
@@ -443,7 +444,7 @@ test('설명회 상세 보기(?id=): 내용·참석 예약 링크 · 빈 칸은 
     assert.equal(await page.locator('[data-event-list]').isHidden(), true, '상세 주소에서는 목록이 숨는다');
     assert.equal(await page.locator('#event-title').textContent(), '[가짜] 통합 설명회');
     assert.equal(await page.locator('[data-f="owner"]').textContent(), '통합 · 설명회');
-    assert.match(await page.locator('[data-f="date"]').textContent(), /^\d{4}년 \d{1,2}월 \d{1,2}일\([월화수목금토일]\) \d{2}:\d{2}$/);
+    assert.match(await page.locator('[data-f="date"]').textContent(), /^\d{4}년 \d{1,2}월 \d{1,2}일\([월화수목금토일]\) (오전|오후) \d{1,2}:\d{2}$/);
     assert.equal(await page.locator('[data-f="location"]').textContent(), '[가짜] 통합 강당');
     // 정원은 방문자에게 보이지 않는다(원장님 결정 2026-12-07) — 가짜 응답에 capacity 30 이 있어도 화면에 없다
     assert.equal(await page.locator('[data-row="capacity"], [data-f="capacity"]').count(), 0);
@@ -551,7 +552,7 @@ test('맨 위 넘김 화면(통합 메인): 소개 → 합격 실적(영재학�
         kind: 'event',
         label: '설명회',
         title: '[가짜] 5개 센터 통합 설명회',
-        desc: '2099년 7월 10일(금) 14:00–16:00',
+        desc: '2099년 7월 10일(금) 오후 2:00–4:00',
         stats: [],
         links: [`참석 예약 /reserve/?type=event&event=${EV_HUB}`],
         lazy: ['lazy'],

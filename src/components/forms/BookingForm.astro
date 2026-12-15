@@ -106,10 +106,15 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
         class="bf-input"
         id={f('event_id')}
         name="event_id"
-        aria-describedby={`${f('event-status')} ${err('event_id')}`}
+        aria-describedby={`${f('event-pick')} ${f('event-status')} ${err('event_id')}`}
       >
         <option value="">설명회·간담회를 선택해 주세요</option>
       </select>
+      {/* 고른 설명회의 이름 · 일시 · 장소(점검 M6 — 360 에서 고르기 칸 안 이름이 잘림). booking-client 가 채운다.
+          새 CSS 없이 안내 글 모양(bf-hint) + 줄바꿈 — 렌더를 막는 CSS 예산(docs/09)이 거의 찼다 */}
+      <p class="bf-hint" id={f('event-pick')} data-event-pick hidden>
+        <strong data-event-pick-title></strong><br /><span data-event-pick-detail></span>
+      </p>
       <p class="bf-hint" id={f('event-status')} data-event-status aria-live="polite">
         센터를 고르면 신청할 수 있는 설명회·간담회를 불러옵니다.
       </p>
@@ -229,7 +234,9 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
 
     <div class="bf-field bf-full" data-when="schedule" hidden={initialKind === 'event'}>
       <label class="bf-label" for={f('preferred_time')}>희망 시간</label>
+      {/* 처음부터 골라진 시간이 없게 "선택"(빈 값)을 맨 앞에 — 고르지 않으면 학년처럼 검증이 막는다(점검 F2, 2026-12-15) */}
       <select class="bf-input" id={f('preferred_time')} name="preferred_time" required aria-describedby={err('preferred_time')}>
+        <option value="">선택</option>
         {TIME_OPTIONS.map((t) => <option value={t}>{t}</option>)}
       </select>
       <FieldError name="preferred_time" id={err('preferred_time')} />
