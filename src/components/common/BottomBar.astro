@@ -78,18 +78,23 @@ const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
 }
 
 <script>
+  import { lockScroll, unlockScroll } from '../../lib/scroll-lock';
+
+  // 시트가 열린 동안 뒤 화면이 굴러가지 않게 글 창과 같은 잠금 부품을 쓴다(겹침 점검 2026-12-15 4번). 닫으면(닫기 · 바깥 · Esc) 열기 전 자리 그대로.
   for (const opener of document.querySelectorAll<HTMLButtonElement>('[data-sheet-open]')) {
     const dialog = document.getElementById(opener.dataset.sheetOpen ?? '');
     if (!(dialog instanceof HTMLDialogElement)) continue;
     // 열면 닫기 단추로 초점을 옮긴다(posts/modal.ts 와 같음) — 마지막 센터 항목에 초점 강조가 쏠리지 않게.
     opener.addEventListener('click', () => {
       dialog.showModal();
+      lockScroll(dialog.id);
       dialog.querySelector<HTMLElement>('[data-sheet-close]')?.focus({ preventScroll: true });
     });
   }
 
   for (const dialog of document.querySelectorAll<HTMLDialogElement>('dialog.sheet')) {
     dialog.querySelector('[data-sheet-close]')?.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => unlockScroll(dialog.id));
     // 바깥(배경)을 누르면 닫는다.
     dialog.addEventListener('click', (event) => {
       if (event.target === dialog) dialog.close();
