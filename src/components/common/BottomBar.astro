@@ -78,23 +78,24 @@ const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
 }
 
 <script>
-  import { lockScroll, unlockScroll } from '../../lib/scroll-lock';
-
   // 시트가 열린 동안 뒤 화면이 굴러가지 않게 글 창과 같은 잠금 부품을 쓴다(겹침 점검 2026-12-15 4번). 닫으면(닫기 · 바깥 · Esc) 열기 전 자리 그대로.
+  // 잠금 부품은 누를 때 받는다(동적 import) — 통합 메인 첫 화면 JS 예산(25KB gzip)의 여유를 위해(채점 #158 B4). 시트(모달 dialog)가
+  // 뜬 뒤 잠그기까지 조각을 받는 사이(같은 사이트 작은 파일)만 비고, 닫혔으면 잠그지 않는다.
+  const lock = () => import('../../lib/scroll-lock');
   for (const opener of document.querySelectorAll<HTMLButtonElement>('[data-sheet-open]')) {
     const dialog = document.getElementById(opener.dataset.sheetOpen ?? '');
     if (!(dialog instanceof HTMLDialogElement)) continue;
     // 열면 닫기 단추로 초점을 옮긴다(posts/modal.ts 와 같음) — 마지막 센터 항목에 초점 강조가 쏠리지 않게.
     opener.addEventListener('click', () => {
       dialog.showModal();
-      lockScroll(dialog.id);
+      void lock().then((m) => dialog.open && m.lockScroll(dialog.id));
       dialog.querySelector<HTMLElement>('[data-sheet-close]')?.focus({ preventScroll: true });
     });
   }
 
   for (const dialog of document.querySelectorAll<HTMLDialogElement>('dialog.sheet')) {
     dialog.querySelector('[data-sheet-close]')?.addEventListener('click', () => dialog.close());
-    dialog.addEventListener('close', () => unlockScroll(dialog.id));
+    dialog.addEventListener('close', () => void lock().then((m) => m.unlockScroll(dialog.id)));
     // 바깥(배경)을 누르면 닫는다.
     dialog.addEventListener('click', (event) => {
       if (event.target === dialog) dialog.close();
