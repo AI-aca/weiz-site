@@ -1854,20 +1854,21 @@ const { title, active, bare = false } = Astro.props;
     border-color: var(--c-accent);
   }
 
-  /* 원장님 확인 화면 사진 칸 */
+  /* 원장님 확인 화면 사진 칸(review-ui.ts photoReview): 한 줄 2장(확인 화면 옆 칸 폭에 맞춤). 누르면 크게(dialog) */
   .adm-photo-review {
     display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
     margin: 8px 0 12px;
     list-style: none;
   }
 
   .adm-photo-review__item {
-    display: flex;
-    gap: 12px;
-    align-items: flex-start;
+    display: grid;
+    gap: 6px;
+    align-content: start;
     min-width: 0;
-    padding: 8px;
+    padding: 6px;
     border: 1px solid var(--c-line);
     background: var(--c-surface);
   }
@@ -1880,16 +1881,50 @@ const { title, active, bare = false } = Astro.props;
     border: 2px solid var(--c-accent);
   }
 
-  .adm-photo-review__link {
+  .adm-photo-review__open {
     display: block;
-    flex: none;
-    min-width: 44px;
+    width: 100%;
     min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: var(--c-bg-alt);
+    cursor: zoom-in;
+  }
+
+  .adm-photo-review__img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 4 / 3;
+    object-fit: cover;
+  }
+
+  .adm-photo-review__info {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
   }
 
   .adm-photo-review__confirm .adm-check {
     min-height: 44px;
     font-weight: 500;
+  }
+
+  .adm-photo-big {
+    width: min(100vw, 1100px);
+    max-width: 100vw;
+  }
+
+  .adm-photo-big__body {
+    padding: 8px;
+  }
+
+  .adm-photo-big__img {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 80vh;
+    object-fit: contain;
   }
 
   /* AI 대표 이미지(editor/ai-cover.ts, 원장님만) */

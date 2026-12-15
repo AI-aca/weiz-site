@@ -100,7 +100,7 @@ import {
   type NewsletterPanel,
   type PrevLoad,
 } from '../editor/newsletter';
-import { maskedPhotos, photoGate, templateGate, writeOpens } from '../template-gate';
+import { PHOTO_GATE_TEXT, maskedPhotos, photoGate, templateGate, writeOpens } from '../template-gate';
 import { orderChecks, readPhotoChecks, type PhotoCheck } from '../editor/mask/record';
 import { templateCategory, templateGroups } from '../editor/template-pick';
 import { KEEP_NOTE, clearDraft, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
@@ -204,6 +204,8 @@ const LIST_HREF: Record<PostType, string> = { notice: '/admin/notices/', story: 
 
 /** 공개 글의 센터 칸(잠김) 도움말 */
 const LOCKED_CENTER_HELP = '공개 중인 글의 센터는 바꿀 수 없습니다.';
+/** 가리기 대상 틀(센터 이야기)로 바꿀 때 가리지 않은 사진이 있으면 묻는 글 */
+export const SWITCH_ASK = (n: number) => `가리지 않은 사진 ${n}장은 빠집니다. 다시 올리면 가리기 화면을 거칩니다. 이 틀로 바꾸겠습니까?`;
 
 /** 원장님이 공개 글을 고쳐 [저장]한 뒤 안내(N2): 공개된 글의 페이지는 빌드 때 만든 정적 페이지라 사이트를 다시 빌드한 뒤 바뀐다
  *  (docs/12 "발행 후 자동 빌드" · docs/17 3절 — 자동 다시 빌드는 AUTO_DEPLOY 를 켜야 돈다). 언제 빌드되는지는 이 화면이 알 수 없어 적지 않는다. */
@@ -934,8 +936,20 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (def.data === 'none' && !state.body.trim()) return { message: '본문을 입력하세요.', field: 'body', step: 'info' };
     // 사진 가림 관문(센터 이야기 — ../template-gate.ts photoGate): 확인 요청 · 공개 때만. 걸린 사진 칸으로 초점
     if (final) {
-      const pg = photoGate({ type, template: state.template, images: state.images, cover_url: state.cover, template_data: tdata() });
-      if (!pg.ok) return { message: pg.message, field: pg.index ? `photo:${pg.index}` : 'photos', step: 'info' };
+      const pg = photoGate({
+        type,
+        template: state.template,
+        images: state.images,
+        cover_url: state.cover,
+        template_data: tdata(),
+        body: state.body,
+        center_id: state.center_id,
+        ...(row ? { author_id: row.author_id, requested_by: row.requested_by } : {}),
+      });
+      if (!pg.ok) {
+        const field = pg.code === 'body' && pg.bodyLine ? `bodyline:${pg.bodyLine.start}:${pg.bodyLine.length}` : pg.code === 'cover' ? 'cover' : pg.index ? `photo:${pg.index}` : 'photos';
+        return { message: pg.message, field, step: 'info' };
+      }
     }
     const gated = templateGate({ template: state.template, template_data: tdata() });
     if (!gated.ok) return { message: gated.message, field: 'classes', step: 'info' };
@@ -1143,7 +1157,39 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     // 사진 가림 관문: 걸린 사진 칸의 [빼기], 사진 하나가 아니면 [사진 고르기]
     if (field.startsWith('photo:')) return photos?.focusItem(Number(field.slice(6))) ?? root.querySelector<HTMLElement>('[data-photos] .adm-file-btn');
     if (field === 'photos') return root.querySelector<HTMLElement>('[data-photos] .adm-file-btn');
+    // 대표 이미지 관문: 대표로 고른 사진의 [대표 해제]
+    if (field === 'cover') return root.querySelector<HTMLElement>('.adm-photo--cover [data-cover]') ?? root.querySelector<HTMLElement>('[data-photos] .adm-file-btn');
+    // 본문 그림 줄 관문: 본문 칸의 그 줄을 고른다
+    if (field.startsWith('bodyline:')) {
+      const [, start, length] = field.split(':').map(Number);
+      const area = root.querySelector<HTMLTextAreaElement>('[data-write-step] textarea[data-field="body"]');
+      area?.setSelectionRange(start, start + length);
+      return area;
+    }
     return root.querySelector<HTMLElement>(`[data-field="${field}"]`);
+  }
+
+  /**
+   * 가리지 않은 사진(가림 기록 없음)을 글에서 뺀다 — 가리기 대상 틀로 바꾸기 전에 묻고(취소하면 false · 틀을 바꾸지 않음),
+   * 확인하면 사진 · 대표 · 본문 [이미지 n] 번호를 맞추고, 이번에 올린 파일(원본 · 작은 판)은 저장을 기다리지 않고 보관함에서 지운다.
+   */
+  function dropUnmasked(): boolean {
+    const done = new Set(state.checks.map((c) => c.url));
+    const drop = state.images.filter((i) => !done.has(i.url));
+    if (!drop.length) return true;
+    if (!window.confirm(SWITCH_ASK(drop.length))) return false;
+    const before = state.images.map((i) => i.url);
+    state.images = state.images.filter((i) => done.has(i.url));
+    state.body = remapImageRefs(state.body, before, state.images.map((i) => i.url));
+    if (state.cover && drop.some((i) => i.url === state.cover)) state.cover = null;
+    for (const img of drop) {
+      for (const url of [img.url, img.thumb]) {
+        if (!url || !fresh.has(url)) continue;
+        fresh.delete(url);
+        void removeMedia(ctx.supabase, url);
+      }
+    }
+    return true;
   }
 
   // ── 1. 틀 고르기(시안 op-1)
@@ -1172,6 +1218,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
                   'data-ready': ready ? 'true' : 'false',
                   onclick: () => {
                     if (state.template !== t.code) {
+                      // 가리기 대상 글로 바꿀 때 가리지 않은 사진이 있으면: 묻고, 확인하면 글에서 빼고 보관함에서도 바로 지운다(PR #159 채점 A-a)
+                      if (maskedPhotos(t.type, t.code) && !dropUnmasked()) return;
                       if (state.template && TEMPLATES[state.template].type !== t.type) state.category = '';
                       state.template = t.code;
                       state.templateData = null;
@@ -1587,6 +1635,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const form = h('form', { class: 'adm-form--page adm-post-form', novalidate: true, 'data-write-step': 'info' });
     form.addEventListener('submit', (e) => e.preventDefault());
     form.append(statusLine());
+    // 가리기를 거치지 않은 사진이 있는 글: 맨 위에 한 번(무엇을 해야 하는지 — PR #159 채점 C-a)
+    const unmasked = masked() ? state.images.filter((i) => !state.checks.some((c) => c.url === i.url)).length : 0;
+    if (unmasked) form.append(h('p', { class: 'adm-lock-note', role: 'note', 'data-unmasked-note': String(unmasked) }, PHOTO_GATE_TEXT.oldPost(unmasked)));
     if (def.data === 'newsletter') {
       form.classList.add('adm-form--nl');
       return drawNewsletterInfo(form, focusField);

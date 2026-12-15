@@ -135,6 +135,19 @@
   padding: 12px var(--gutter) calc(20px + env(safe-area-inset-bottom));
 }
 
+/* 확인 칸 · 안내 · 물음 · [이 사진 올리기]: 스크롤 칸 아래에 붙는다(사진 칸은 위에 그대로 — 휴대폰 사진 칸 높이는 화면의 56% 이하) */
+.adm-mask__foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: grid;
+  gap: 8px;
+  margin: 0 calc(var(--gutter) * -1) calc(-20px - env(safe-area-inset-bottom));
+  padding: 8px var(--gutter) calc(8px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--c-line);
+  background: var(--c-surface);
+}
+
 .adm-mask__status {
   display: grid;
   gap: 2px;
@@ -348,5 +361,10 @@
     overflow-y: auto;
     padding: 16px 24px 24px;
     border-left: 1px solid var(--c-line);
+  }
+
+  .adm-mask__foot {
+    margin: 0 -24px -24px;
+    padding: 12px 24px 24px;
   }
 }

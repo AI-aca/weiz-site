@@ -14,8 +14,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { PostImage } from '../../posts';
 import { h, uid } from '../dom';
-import { isImageFile, makeThumb, resizeImage, uploadPrepared, type Prepared } from '../media';
-import { NONE_BADGE, badgeText, photoCheck, type MaskRecord, type PhotoCheck } from './mask/record';
+import { AI_PHOTO_MAX_BYTES, fitBytes, isImageFile, makeThumb, resizeImage, uploadPrepared, type Prepared } from '../media';
+import { NONE_BADGE, WHUB_BADGE, badgeText, photoCheck, type MaskRecord, type PhotoCheck } from './mask/record';
 import type { DetectFaces } from './mask/tool';
 
 interface Item {
@@ -58,6 +58,8 @@ export interface PhotosOptions {
   masked?: boolean;
   /** 저장된 가림 기록(글의 template_data.photo_checks) */
   initialChecks?: readonly PhotoCheck[];
+  /** W-HUB 가 보낸 내신 우수자 그림인가(가리기 대상 아님 — ../template-gate.ts whubImage). 배지만 다르게, [대표로]는 된다 */
+  whub?: (url: string) => boolean;
   /** 자동 찾기. 비우면 실제 찾기(가리기 화면 기본값) */
   detect?: DetectFaces | null;
 }
@@ -254,6 +256,12 @@ export function photoManager(o: PhotosOptions): Photos {
             draw();
             item.prepared = await resizeImage(item.file!);
           }
+          if (masked && item.check && item.prepared.blob.size > AI_PHOTO_MAX_BYTES) {
+            // 서버 AI 는 사진 한 장 2MB 까지만 읽는다(PR #157) — 가린 그림을 화질을 낮춰 다시 만든다
+            item.step = '줄이는 중';
+            draw();
+            item.prepared = await fitBytes(item.prepared);
+          }
           if (item.small === undefined) {
             // 작은 판(800px): 만들지 못해도 원본은 올린다
             item.small = await makeThumb(item.prepared).catch(() => null);
@@ -343,7 +351,8 @@ export function photoManager(o: PhotosOptions): Photos {
         const isCover = item.url !== null && item.url === cover;
         const thumb = item.local ?? item.thumb ?? item.url;
         // 가리기 모드: 기록 배지(얼굴 3 · 이름 1 가림 / 가린 곳 없음 — 선생님 확인 / 가리기 안 거침)
-        const checkState = !masked || item.status !== 'ready' ? null : item.check ? (item.check.none ? 'none' : 'masked') : 'missing';
+        const fromWhub = Boolean(item.url && o.whub?.(item.url));
+        const checkState = !masked || item.status !== 'ready' ? null : item.check ? (item.check.none ? 'none' : 'masked') : fromWhub ? 'whub' : 'missing';
         const state =
           item.status === 'working' || item.status === 'masking'
             ? h('p', { class: 'adm-photo__state' }, `${item.step}…`)
@@ -370,7 +379,7 @@ export function photoManager(o: PhotosOptions): Photos {
                 ? h(
                     'p',
                     { class: `adm-photo__check adm-photo__check--${checkState}`, 'data-photo-badge': checkState },
-                    item.check ? (item.check.none ? NONE_BADGE : badgeText(item.check)) : UNCHECKED_BADGE,
+                    item.check ? (item.check.none ? NONE_BADGE : badgeText(item.check)) : fromWhub ? WHUB_BADGE : UNCHECKED_BADGE,
                   )
                 : null,
               checkState === 'missing' ? h('p', { class: 'adm-photo__state adm-photo__state--error' }, UNCHECKED_NOTE) : null,
@@ -386,7 +395,7 @@ export function photoManager(o: PhotosOptions): Photos {
             item.status === 'ready'
               ? h('button', { type: 'button', class: 'adm-btn', 'data-insert': '', onclick: () => o.onInsert(n) }, '본문에 넣기')
               : null,
-            item.status === 'ready' && (coverable(item) || isCover)
+            item.status === 'ready' && (coverable(item) || fromWhub || isCover)
               ? h(
                   'button',
                   {

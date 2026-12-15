@@ -213,6 +213,8 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     const sizeId = uid('mask-size');
     const confirmId = uid('mask-confirm');
     const many = (options.total ?? 1) > 1;
+    /** 이 장 뒤에 남은 장 수(여러 장일 때) */
+    const left = () => (many ? Math.max(0, (options.total ?? 1) - (options.index ?? 1)) : 0);
     const detect = options.detect === undefined ? realDetect : options.detect;
 
     // ---- 화면 만들기 ----
@@ -325,7 +327,9 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     const skipBtn = many
       ? h('button', { type: 'button', class: 'adm-btn adm-btn--block adm-mask__skip', 'data-mask-skip': '', onclick: () => requestClose('skip') }, BATCH_TEXT.skip)
       : null;
-    const panel = h('div', { class: 'adm-mask__panel', hidden: true }, status, tools, toolHelp, sizeRow, row, guide, confirmBox, msg, askBox, uploadBtn, skipBtn);
+    // 확인 칸 · 안내 · 물음 · [이 사진 올리기]는 화면 아래에 붙여 둔다(휴대폰에서 장마다 내리지 않아도 보이게 — PR #159 채점 B-a)
+    const foot = h('div', { class: 'adm-mask__foot', 'data-mask-foot': '' }, msg, askBox, confirmBox, uploadBtn);
+    const panel = h('div', { class: 'adm-mask__panel', hidden: true }, status, tools, toolHelp, sizeRow, row, guide, skipBtn, foot);
     const viewBox = h('div', { class: 'adm-mask__view' }, stage, panRow);
     const body = h('div', { class: 'adm-mask__body' }, viewBox, panel);
     const closeBtn = h(
@@ -894,7 +898,8 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         askYes.textContent = '그대로 올리기';
         askNo.textContent = '돌아가서 확인';
       } else {
-        askText.textContent = closeAs === 'skip' ? BATCH_TEXT.skipAsk : closeAs === 'stop' ? BATCH_TEXT.stopAsk : CLOSE_ASK;
+        askText.textContent =
+          closeAs === 'skip' ? BATCH_TEXT.skipAsk : closeAs === 'stop' ? (marks.length ? BATCH_TEXT.stopAsk : BATCH_TEXT.stopAskPlain(left())) : CLOSE_ASK;
         askYes.textContent = closeAs === 'skip' ? '건너뛰기' : closeAs === 'stop' ? '그만두기' : '닫기';
         askNo.textContent = '계속 가리기';
       }
@@ -981,7 +986,8 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     function requestClose(kind: 'cancel' | 'skip' | 'stop' = many ? 'stop' : 'cancel'): void {
       if (busy) return;
       closeAs = kind;
-      if (!photo || marks.length === 0) {
+      // 가린 곳이 없어도 [그만두기] · Esc 로 남은 장까지 버릴 때는 한 번 묻는다(PR #159 채점 B-b)
+      if (!photo || (marks.length === 0 && !(kind === 'stop' && left() > 0))) {
         finish(outcome.status === 'error' ? outcome : { status: kind });
         return;
       }

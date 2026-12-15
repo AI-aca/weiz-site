@@ -24,6 +24,12 @@ export const MAX_BYTES = 10 * 1024 * 1024;
 export const COMMON_FOLDER = 'common';
 /** 작은 판의 긴 변(px). 원본이 이보다 작거나 같으면 작은 판을 만들지 않는다. */
 export const THUMB_EDGE = 800;
+/**
+ * 서버 AI(ai-write 수업 살펴보기, PR #157)가 사진 한 장에서 읽는 상한. 가린 사진이 이보다 크면 화질을 낮춰 다시 만든다(fitBytes).
+ */
+export const AI_PHOTO_MAX_BYTES = 2 * 1024 * 1024;
+/** 다시 만들 때 차례로 내려 보는 화질(WebP · JPEG 같은 값). 끝까지 넘으면 크기를 줄인다 */
+export const FIT_QUALITIES = [0.72, 0.62, 0.52, 0.42] as const;
 /** 작은 판 이름 꼬리: {uuid}.w800.webp */
 export const THUMB_TAG = 'w800';
 
@@ -147,6 +153,43 @@ export function thumbPath(path: string, ext: string): string {
 /** 작은 판이 필요한 크기인가(긴 변이 THUMB_EDGE 보다 크다) */
 export function needsThumb(width: number | undefined, height: number | undefined): boolean {
   return Math.max(width ?? 0, height ?? 0) > THUMB_EDGE;
+}
+
+/**
+ * 준비된 그림이 maxBytes 를 넘으면 같은 형식으로 화질을 낮춰(FIT_QUALITIES) 다시 만든다. 그래도 넘으면 긴 변을 0.85배씩 줄인다(최대 4번).
+ * 가린 그림에서 다시 만들므로 가린 자리는 그대로다. 넘지 않으면 그대로 돌려준다.
+ */
+export async function fitBytes(prepared: Prepared, maxBytes = AI_PHOTO_MAX_BYTES): Promise<Prepared> {
+  if (prepared.blob.size <= maxBytes || prepared.type === 'application/pdf') return prepared;
+  const decoded = await decode(prepared.blob);
+  try {
+    let { width, height } = { width: decoded.width, height: decoded.height };
+    for (let shrink = 0; shrink <= 4; shrink += 1) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) break;
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, width, height);
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(decoded.source, 0, 0, width, height);
+      try {
+        for (const q of FIT_QUALITIES) {
+          const blob = await canvasToBlob(canvas, prepared.type, q);
+          if (blob && blob.size <= maxBytes) return { blob, ext: prepared.ext, type: prepared.type, width, height };
+        }
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      width = Math.max(1, Math.round(width * 0.85));
+      height = Math.max(1, Math.round(height * 0.85));
+    }
+  } finally {
+    decoded.done();
+  }
+  throw new Error('사진 파일을 2MB 아래로 줄이지 못했습니다. 다른 사진으로 다시 해 주세요.');
 }
 
 /** 줄인(가린) 사진에서 작은 판을 만든다. 필요 없는 크기면 null. */

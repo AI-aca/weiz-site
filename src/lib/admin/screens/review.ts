@@ -351,8 +351,11 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   const tcheck = post ? templateGate({ ...post, newsletter_month: str(row.newsletter_month) || null }) : null;
   const tbad = tcheck && !tcheck.ok ? tcheck.problems : [];
   // 센터 이야기 글의 사진: 사진마다 가림 기록 배지 + [공개] 앞 확인 칸(../review-ui.ts photoReview, 계획서 Kc7Lq2Wx9Tn4Rb8 9-3)
-  const photoBox = post && maskedPhotos(post.type, post.template) ? photoReview(post) : null;
-  if (photoBox) side.append(photoBox.el);
+  // 사진 칸 + 본문 그림 줄을 같이 띄운다. W-HUB 그림(서버가 넣은 글의 exams/ 그림)은 배지만, 그 그림뿐이면 확인 칸 없음
+  const gateInput = post ? { ...post, author_id: row.author_id, requested_by: row.requested_by } : null;
+  const photoView = gateInput && maskedPhotos(gateInput.type, gateInput.template) ? photoReview(gateInput) : null;
+  if (photoView) side.append(photoView.el);
+  const photoBox = photoView && photoView.confirm ? { confirm: photoView.confirm } : null;
   if (post?.template) {
     side.append(
       h(
@@ -505,9 +508,12 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
       if (tbad.length) return fail(`틀 자료를 고친 뒤 공개하세요: ${problemLine(tbad[0])}`);
       // 사진 가림 관문: 기록 없는 사진 · 가리지 않은 대표 · 사진 수는 [고쳐서 공개]로 고친다. 사진을 본 확인 칸
       if (post) {
-        const pg = photoGate(post);
+        const pg = photoGate(gateInput ?? post);
         if (!pg.ok) return fail(`${pg.message} [${ACTION_LABEL['fix-publish']}]로 고칠 수 있습니다.`);
       }
+      // "가린 곳 없음" 그림은 한 번 열어 봐야 한다(가린 곳이 있는 그림은 강제하지 않음)
+      const unopened = photoView?.unopened();
+      if (unopened) return fail(PHOTO_REVIEW_TEXT.unopened(unopened.label), unopened.button);
       if (photoBox && !photoBox.confirm.checked) return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${PHOTO_REVIEW_TEXT.confirm}`, photoBox.confirm);
       if (part === 'post' && needsConsent(str(row.category)) && row.consent_confirmed !== true) {
         return fail(`${ACTION_LABEL.publish}하려면 확인이 필요합니다: ${CONSENT_LABEL}`);

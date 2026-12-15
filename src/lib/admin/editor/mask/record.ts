@@ -66,14 +66,20 @@ export function recordText(r: MaskRecord): string {
   return parts.join(' · ');
 }
 
-/** 원장님 확인 화면 · 사진 칸의 기록 배지: '얼굴 3 · 이름 1 가림' / '가린 곳 없음 — 선생님 확인'(계획서 Kc7Lq2Wx9Tn4Rb8 9-3) */
+/**
+ * 원장님 확인 화면 · 사진 칸의 기록 배지(계획서 Kc7Lq2Wx9Tn4Rb8 9-3 그대로): "얼굴 3 · 이름 1 · 자동 2" / "가린 곳 없음 — 선생님 확인".
+ * 자동은 자동 찾기가 놓은 얼굴 스티커 수(사람이 확인한 것 포함) — 0이면 쓰지 않는다. 이름은 네모 가리개 수.
+ */
 export function badgeText(r: MaskRecord): string {
   if (r.none) return NONE_BADGE;
   const parts: string[] = [];
   if (r.faces) parts.push(`얼굴 ${r.faces}`);
   if (r.boxes) parts.push(`이름 ${r.boxes}`);
-  return `${parts.join(' · ')} 가림`;
+  if (r.auto) parts.push(`자동 ${r.auto}`);
+  return parts.join(' · ');
 }
+/** W-HUB 가 보낸 내신 우수자 그림(가리기 대상 아님 — template-gate.ts whubImage) */
+export const WHUB_BADGE = 'W-HUB 에서 받은 그림';
 export const NONE_BADGE = '가린 곳 없음 — 선생님 확인';
 
 /** 기록을 사진 차례대로 다시 세운다: 사진에 없는 줄은 버리고, 같은 주소가 여럿이면 처음 것만(사진을 빼거나 순서를 바꿀 때 기록도 같이) */
@@ -192,6 +198,8 @@ export const BATCH_TEXT = {
   stop: '그만두기',
   skipAsk: '가린 내용이 사라지고 이 사진은 올라가지 않습니다. 다음 사진으로 넘어가겠습니까?',
   stopAsk: '가린 내용이 사라지고 이 사진과 남은 사진은 올라가지 않습니다. 그만두겠습니까?',
+  /** 가린 곳이 없는 장에서 그만두기 — 남은 장이 있을 때만 묻는다 */
+  stopAskPlain: (left: number) => `이 사진과 남은 사진 ${left}장은 올라가지 않습니다. 그만두겠습니까?`,
 } as const;
 export const CLOSE_ASK = '가린 내용이 사라지고 이 사진은 올라가지 않습니다. 닫겠습니까?';
 

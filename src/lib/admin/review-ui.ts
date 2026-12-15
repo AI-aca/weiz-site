@@ -7,7 +7,8 @@ import { REASON_MAX, STATUS_LABEL, returnReason, statusOf, type PostAction, type
 import { sourceView } from './editor/source-view';
 import type { ExtractRecord } from './make-from-read';
 import { toImages } from '../posts';
-import { NONE_BADGE, badgeText, readPhotoChecks } from './editor/mask/record';
+import { NONE_BADGE, WHUB_BADGE, badgeText, readPhotoChecks } from './editor/mask/record';
+import { bodyImageLines, whubImage } from './template-gate';
 
 /** 처리 뒤 알림 문구(버튼 동작별) */
 export const DONE_TEXT: Record<PostAction, string> = {
@@ -116,58 +117,116 @@ export function sourceCompare(record: ExtractRecord & { lost?: boolean }, made: 
 /** 원장님 확인 화면의 사진 가림 칸(계획서 Kc7Lq2Wx9Tn4Rb8 9-3) */
 export const PHOTO_REVIEW_TEXT = {
   title: '사진 가림 확인',
-  help: '사진마다 가린 기록입니다. "가린 곳 없음" 사진은 선생님이 얼굴과 이름이 없다고 확인한 사진이라 먼저 보입니다. 크게 보고 확인해 주세요.',
+  help: '사진마다 가린 기록입니다. "가리기 안 거침" · "가린 곳 없음" 사진이 먼저 보입니다. 그림을 누르면 크게 봅니다. "가린 곳 없음" 사진은 한 번 크게 열어 봐야 공개할 수 있습니다.',
   confirm: '사진의 얼굴과 이름이 모두 가려진 것을 보았습니다',
   missing: '가리기 안 거침',
-  open: (n: number) => `[이미지 ${n}] 크게 보기`,
+  open: (label: string) => `${label} 크게 보기`,
+  close: '닫기',
+  bodyLine: (line: number) => `본문 ${line}번째 줄 그림`,
+  /** "가린 곳 없음" 사진을 열지 않고 [공개]를 누를 때 */
+  unopened: (label: string) => `"가린 곳 없음" 사진은 한 번 크게 열어 봐야 공개할 수 있습니다: ${label}. 그림을 눌러 확인해 주세요.`,
+  whubOnly: 'W-HUB 에서 받은 그림은 W-HUB 가 이름을 가려 보내고 동의 확인을 거쳐 들어옵니다. 가림 확인 칸 없이 공개할 수 있습니다.',
 } as const;
 
+export interface PhotoReview {
+  el: HTMLElement;
+  /** [공개] 앞 확인 칸. 가리기 대상 그림이 없으면(W-HUB 그림뿐) null */
+  confirm: HTMLInputElement | null;
+  /** 아직 열어 보지 않은 "가린 곳 없음" 그림의 누름 단추 · 이름(없으면 null) */
+  unopened(): { button: HTMLElement; label: string } | null;
+}
+
 /**
- * 사진마다 작은 그림 + 기록 배지("얼굴 3 · 이름 1 가림" / "가린 곳 없음 — 선생님 확인" / "가리기 안 거침"),
- * 가리기 안 거침 · 가린 곳 없음 사진을 먼저(사람이 다시 볼 곳), 아래에 [공개] 앞 확인 칸. 사진이 없으면 null.
- * 그림을 누르면 원본 크기(새 창 — 공개 주소, 가린 뒤 그림)로 본다.
+ * 원장님 확인 화면의 사진 가림 칸(계획서 Kc7Lq2Wx9Tn4Rb8 9-3, PR #159 재작업): 사진 칸(images)과 본문 그림 줄(![설명](주소))을 같이 띄운다.
+ * - 그림마다 크게(360 에서 한 줄 2장) + 배지: "얼굴 3 · 이름 1 · 자동 2" / "가린 곳 없음 — 선생님 확인" / "가리기 안 거침" /
+ *   "W-HUB 에서 받은 그림"(서버가 넣은 글의 exams/ 그림 — template-gate.ts whubImage).
+ * - 차례: 가리기 안 거침 → 가린 곳 없음 → 가린 사진 → W-HUB 그림. 누르면 화면 안 큰 그림 창(가린 뒤 원본).
+ * - "가린 곳 없음" 그림은 한 번 열어 봐야 공개된다(unopened). 가린 곳이 있는 그림은 열기를 강제하지 않는다.
+ * - 확인 칸은 가리기 대상 그림이 있을 때만(W-HUB 그림뿐이면 없음). 그림이 하나도 없으면 null.
  */
-export function photoReview(post: { images: unknown; template_data: unknown }): { el: HTMLElement; confirm: HTMLInputElement } | null {
+export function photoReview(post: { images: unknown; template_data: unknown; body?: unknown; center_id?: unknown; author_id?: unknown; requested_by?: unknown }): PhotoReview | null {
   const images = toImages(post.images);
-  if (!images.length) return null;
+  const lines = bodyImageLines(post.body).filter((b) => !images.some((img) => img.url === b.url));
+  if (!images.length && !lines.length) return null;
   const td = post.template_data && typeof post.template_data === 'object' ? (post.template_data as Record<string, unknown>) : {};
   const byUrl = new Map(readPhotoChecks(td.photo_checks).map((c) => [c.url, c] as const));
-  const rank = (url: string) => {
-    const c = byUrl.get(url);
-    return !c ? 0 : c.none ? 1 : 2;
+  type Row = { url: string; thumb: string; label: string; key: string; state: 'missing' | 'none' | 'masked' | 'whub'; n: number };
+  const stateOf = (url: string, inImages: boolean): Row['state'] => {
+    const c = inImages ? byUrl.get(url) : undefined;
+    if (c) return c.none ? 'none' : 'masked';
+    return inImages && whubImage(post, url) ? 'whub' : 'missing';
   };
-  const rows = images.map((img, i) => ({ img, n: i + 1, r: rank(img.url) })).sort((a, b) => a.r - b.r || a.n - b.n);
+  const order = { missing: 0, none: 1, masked: 2, whub: 3 } as const;
+  const rows: Row[] = [
+    ...images.map((img, i) => ({ url: img.url, thumb: img.thumb ?? img.url, label: `[이미지 ${i + 1}]`, key: String(i + 1), state: stateOf(img.url, true), n: i + 1 })),
+    ...lines.map((b) => ({ url: b.url, thumb: b.url, label: PHOTO_REVIEW_TEXT.bodyLine(b.line), key: `line-${b.line}`, state: 'missing' as const, n: 1000 + b.line })),
+  ].sort((a, b) => order[a.state] - order[b.state] || a.n - b.n);
+  const opened = new Set<string>();
+  const buttons = new Map<string, HTMLElement>();
   const id = uid('photo-seen');
-  const confirm = h('input', { id, type: 'checkbox', class: 'adm-check__box', 'data-photo-seen': '' });
+  const needsConfirm = rows.some((r) => r.state !== 'whub');
+  const confirm = needsConfirm ? h('input', { id, type: 'checkbox', class: 'adm-check__box', 'data-photo-seen': '' }) : null;
+
+  // 크게 보기 창(하나를 돌려 쓴다)
+  const bigImg = h('img', { class: 'adm-photo-big__img', alt: '' });
+  const bigTitle = h('h2', { class: 'adm-dialog__title', id: `${id}-big` });
+  const big = h(
+    'dialog',
+    { class: 'adm-dialog adm-photo-big', 'aria-labelledby': `${id}-big`, 'data-photo-big': '' },
+    h('div', { class: 'adm-dialog__head' }, bigTitle, h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-photo-big-close': '', onclick: () => big.close() }, PHOTO_REVIEW_TEXT.close)),
+    h('div', { class: 'adm-photo-big__body' }, bigImg),
+  );
+  let returnTo: HTMLElement | null = null;
+  big.addEventListener('close', () => returnTo?.focus({ preventScroll: true }));
+  const open = (r: Row, button: HTMLElement) => {
+    opened.add(r.key);
+    button.dataset.photoOpened = '';
+    returnTo = button;
+    bigTitle.textContent = r.label;
+    bigImg.setAttribute('src', r.url);
+    if (!big.isConnected) document.body.append(big);
+    big.showModal();
+  };
+
   const el = h(
     'section',
     { class: 'adm-section', 'aria-labelledby': `${id}-h`, 'data-review-photos': '' },
     h('h2', { id: `${id}-h`, class: 'adm-h2' }, PHOTO_REVIEW_TEXT.title),
-    h('p', { class: 'adm-help' }, PHOTO_REVIEW_TEXT.help),
+    h('p', { class: 'adm-help' }, needsConfirm ? PHOTO_REVIEW_TEXT.help : PHOTO_REVIEW_TEXT.whubOnly),
     h(
       'ul',
       { class: 'adm-photo-review' },
-      rows.map(({ img, n, r }) => {
-        const c = byUrl.get(img.url);
-        const state = r === 0 ? 'missing' : r === 1 ? 'none' : 'masked';
+      rows.map((r) => {
+        const c = r.state === 'none' || r.state === 'masked' ? byUrl.get(r.url) : undefined;
+        const badge = c ? (c.none ? NONE_BADGE : badgeText(c)) : r.state === 'whub' ? WHUB_BADGE : PHOTO_REVIEW_TEXT.missing;
+        const button: HTMLElement = h(
+          'button',
+          { type: 'button', class: 'adm-photo-review__open', 'aria-label': PHOTO_REVIEW_TEXT.open(r.label), 'data-photo-open': r.key },
+          h('img', { class: 'adm-photo-review__img', src: r.thumb, alt: '', width: 320, height: 240, loading: 'lazy' }),
+        );
+        button.addEventListener('click', () => open(r, button));
+        buttons.set(r.key, button);
         return h(
           'li',
-          { class: `adm-photo-review__item adm-photo-review__item--${state}`, 'data-photo-review': state, 'data-photo-n': String(n) },
-          h(
-            'a',
-            { class: 'adm-photo-review__link', href: img.url, target: '_blank', rel: 'noopener', 'aria-label': PHOTO_REVIEW_TEXT.open(n) },
-            h('img', { class: 'adm-thumb', src: img.thumb ?? img.url, alt: '', width: 96, height: 72, loading: 'lazy' }),
-          ),
+          { class: `adm-photo-review__item adm-photo-review__item--${r.state}`, 'data-photo-review': r.state, 'data-photo-n': r.key },
+          button,
           h(
             'div',
-            { class: 'adm-photo__info' },
-            h('p', { class: 'adm-photo__name' }, `[이미지 ${n}]`),
-            h('p', { class: `adm-photo__check adm-photo__check--${state}`, 'data-photo-badge': state }, c ? (c.none ? NONE_BADGE : badgeText(c)) : PHOTO_REVIEW_TEXT.missing),
+            { class: 'adm-photo-review__info' },
+            h('p', { class: 'adm-photo__name' }, r.label),
+            h('p', { class: `adm-photo__check adm-photo__check--${r.state}`, 'data-photo-badge': r.state }, badge),
           ),
         );
       }),
     ),
-    h('div', { class: 'adm-field adm-photo-review__confirm' }, h('label', { class: 'adm-check', for: id }, confirm, h('span', {}, PHOTO_REVIEW_TEXT.confirm))),
+    confirm ? h('div', { class: 'adm-field adm-photo-review__confirm' }, h('label', { class: 'adm-check', for: id }, confirm, h('span', {}, PHOTO_REVIEW_TEXT.confirm))) : null,
   );
-  return { el, confirm };
+  return {
+    el,
+    confirm,
+    unopened() {
+      const r = rows.find((x) => x.state === 'none' && !opened.has(x.key));
+      return r ? { button: buttons.get(r.key)!, label: r.label } : null;
+    },
+  };
 }

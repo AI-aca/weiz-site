@@ -1009,6 +1009,8 @@ export function classTable(data: ClassOpenData, refYear: number | null = null): 
 }
 
 export interface RenderInput {
+  /** 글 갈래. 센터 이야기(story)는 본문 그림 줄 중 사진 칸(images)에 없는 주소를 그리지 않는다(아래 postBlocks) */
+  type?: Post['type'];
   template: Post['template'];
   template_data: Post['template_data'];
   body: string | null | undefined;
@@ -1045,7 +1047,12 @@ export interface Rendered {
 /** 글 한 건 → 블록 목록. 세 그리기 길(빌드 · 임시 주소 · 미리보기)이 모두 이 함수를 거친다. */
 export function postBlocks(post: RenderInput, options: RenderOptions): Rendered {
   const images = post.images ?? [];
-  const { blocks, placed } = parseBody(post.body, images);
+  const parsed = parseBody(post.body, images);
+  const { placed } = parsed;
+  // 센터 이야기 글: 본문 그림 줄 `![설명](주소)`은 이 글 사진 칸(images)에 있는 주소만 그린다 — 사진 칸은 관리자 화면에서 얼굴 가리기를
+  // 거친 사진만 받는다(src/lib/admin/template-gate.ts photoGate). 관리자 화면을 거치지 않고 들어온 글의 바깥 그림이 보이지 않게(PR #159 X1).
+  // 공지사항 · 입시정보 글은 지금대로.
+  const blocks = post.type === 'story' ? parsed.blocks.filter((b) => b.t !== 'img' || images.some((img) => img.url === b.src)) : parsed.blocks;
   const gallery = remainingImages(images, placed);
   const check = validateTemplate(post);
   if (check.kind === 'newsletter' && check.ok) {

@@ -43,7 +43,7 @@ import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
 import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, verdictText } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import { LEFT_TEXT, leftLine, leftoverHits, loadAiSources } from '../ai-sources';
-import { maskedPhotos, photoGate, templateGate, writeOpens } from '../template-gate';
+import { PHOTO_GATE_TEXT, maskedPhotos, photoGate, templateGate, whubImage, writeOpens, type PhotoGateResult } from '../template-gate';
 import { orderChecks, readPhotoChecks } from '../editor/mask/record';
 import { eulReul } from '../../josa';
 import { DONE_TEXT, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
@@ -549,6 +549,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       onFresh: (url) => fresh.add(url),
       masked,
       initialChecks: readPhotoChecks(keptData?.photo_checks),
+      // W-HUB 가 보낸 내신 우수자 그림(서버가 넣은 글의 exams/ 그림)은 가리기 대상이 아니다 — 배지만
+      whub: (url) => Boolean(row && whubImage({ ...row, images: start.images }, url)),
       onChange: (before, after) => {
         const next = remapImageRefs(bodyArea.value, before, after);
         if (next !== bodyArea.value) bodyArea.value = next;
@@ -697,6 +699,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         'fieldset',
         { class: 'adm-fieldset' },
         h('legend', {}, '첨부 파일(PDF)'),
+        masked ? h('p', { class: 'adm-help', 'data-attach-help': '' }, PHOTO_GATE_TEXT.attach) : null,
         fileList,
         h('label', { for: filesId, class: 'adm-btn adm-file-btn' }, 'PDF 올리기'),
         filesInput,
@@ -765,7 +768,10 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         if (!el.closest('[data-post-actions]')) el.disabled = true;
       }
     }
-    body.append(head, ...[lockNote, reasonNote, banner].filter((el): el is HTMLElement => el !== null), form);
+    // 가리기를 거치지 않은 사진이 있는 옛 글: 글 맨 위에 한 번(무엇을 해야 하는지 — PR #159 채점 C-a)
+    const oldCount = masked ? photos.images().filter((i) => !photos.checks().some((c) => c.url === i.url) && !(row && whubImage({ ...row, images: start.images }, i.url))).length : 0;
+    const oldNote = oldCount ? h('p', { class: 'adm-lock-note', role: 'note', 'data-unmasked-note': String(oldCount) }, PHOTO_GATE_TEXT.oldPost(oldCount)) : null;
+    body.append(head, ...[lockNote, reasonNote, oldNote, banner].filter((el): el is HTMLElement => el !== null), form);
     const stopKeyboard = followKeyboard(bar);
     // 초점 받은 칸이 아래 고정 줄에 겹치지 않게(360px · 버튼 넷에서 본문 칸 아래가 가려졌다)
     const stopFocusFit = keepFocusAboveBar(form, bar);
@@ -913,6 +919,18 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       return true;
     }
 
+    /** 사진 관문에 넣는 저장된 글 값(W-HUB 그림 판정: 서버가 넣은 글인지 · 센터) */
+    const gateRow = () => (row ? { author_id: row.author_id, requested_by: row.requested_by, center_id: row.center_id } : { center_id: centerId() });
+    /** 사진 관문에 걸린 곳으로 초점: 사진 → 그 사진의 [빼기], 본문 그림 줄 → 본문 칸의 그 줄, 대표 → 대표 이미지 칸, 사진 수 → [사진 고르기] */
+    function photoFocus(pg: Exclude<PhotoGateResult, { ok: true }>): HTMLElement | null {
+      if (pg.code === 'body' && pg.bodyLine) {
+        bodyArea.setSelectionRange(pg.bodyLine.start, pg.bodyLine.start + pg.bodyLine.length);
+        return bodyArea;
+      }
+      if (pg.code === 'cover') return coverBox.querySelector<HTMLElement>('button') ?? coverBox;
+      return (pg.index ? photos.focusItem(pg.index) : null) ?? photos.el.querySelector<HTMLElement>('.adm-file-btn');
+    }
+
     /** 버튼 하나의 동작. 내용과 함께 저장하는 동작과 상태만 바꾸는 동작(../review.ts sendsContent)으로 나뉜다. */
     async function act(action: PostAction): Promise<void> {
       errorBox.hidden = true;
@@ -941,8 +959,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         return fail(gated.kind === 'newsletter' && row ? `${gated.message} — 소식지 자료는 글 만들기 화면에서 고칩니다.` : gated.message, focus);
       }
       // 사진 가림 관문(센터 이야기 — ../template-gate.ts photoGate): 걸린 사진 칸으로 초점
-      const pg = next === 'draft' ? null : photoGate({ type, template, images: photos.images(), cover_url: cover, template_data: templateData() });
-      if (pg && !pg.ok) return fail(pg.message, (pg.index ? photos.focusItem(pg.index) : null) ?? photos.el.querySelector<HTMLElement>('.adm-file-btn'));
+      const pg = next === 'draft' ? null : photoGate({ ...gateRow(), type, template, images: photos.images(), cover_url: cover, template_data: templateData(), body: bodyArea.value });
+      if (pg && !pg.ok) return fail(pg.message, photoFocus(pg));
 
       setBusy(true);
       storeNow();
@@ -995,8 +1013,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (action === 'publish') {
         const saved = templateGate(row);
         if (!saved.ok) return fail(saved.message);
-        const pg = photoGate({ type: row.type, template: row.template, images: row.images, cover_url: row.cover_url, template_data: row.template_data });
-        if (!pg.ok) return fail(pg.message, pg.index ? photos.focusItem(pg.index) : null);
+        const pg = photoGate({ ...gateRow(), type: row.type, template: row.template, images: row.images, cover_url: row.cover_url, template_data: row.template_data, body: row.body });
+        if (!pg.ok) return fail(pg.message, photoFocus(pg));
       }
       setBusy(true);
       if (action === 'publish' && (await aiLeftBlocked({ title: str(row.title), summary: str(row.summary), body: str(row.body) }, ACTION_LABEL.publish))) return;
