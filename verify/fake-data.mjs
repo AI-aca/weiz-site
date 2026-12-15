@@ -890,3 +890,40 @@ export function withoutResultTables(data = FAKE_TABLES) {
   void _s;
   return rest;
 }
+
+/**
+ * 드문 글자 자료(scripts/check/db-glyphs.mjs): 관리자가 쓰는 글자 칸의 한글 음절을 사이트 글꼴 조각 s 에 없는 드문 음절로 바꾼 같은 표.
+ * 바꾸는 칸: 글(제목 · 요약 · 본문) · 일정(제목 · 장소 · 대상) · 실적 줄(기관 · 세부 · 이름 · 출신 학교 · 비고) · 센터(주소 · 운영 시간 · 법인 · 대표 · 개인정보 책임자).
+ * 바꾸지 않는 칸: 고른 값(category · kind · type · template 등)과 센터 이름 — 센터 이름은 다섯 개로 정해진 사이트 이름이라
+ *   글꼴 조각 s 에 들어 있고(centers.fallback.json), 바뀌면 글꼴을 다시 만들어야 한다(검사 10 이 잡는 것이 맞다).
+ * 관리자 계정 이름(admins)은 /admin 에만 보이고 /admin 은 검사 10 밖이다.
+ */
+export const RARE_GLYPHS = '뷁똠햏쓟뷀쀏쀍갂꿻뜳뾿쫆';
+const rare = (v) => (typeof v === 'string' ? v.replace(/[\uac00-\ud7a3]/g, (ch) => RARE_GLYPHS[ch.charCodeAt(0) % RARE_GLYPHS.length]) : v);
+const rareRow = (row, keys) => {
+  const out = { ...row };
+  for (const k of keys) out[k] = rare(row[k]);
+  return out;
+};
+export function rareGlyphTables(data = FAKE_TABLES) {
+  const entries = (data.result_entries ?? []).map((r) => {
+    const out = rareRow(r, ['institution', 'detail', 'student_name', 'origin_school', 'memo']);
+    out.masked_name = maskName(out.student_name);
+    return out;
+  });
+  return {
+    ...data,
+    centers: data.centers.map((c) => ({
+      ...c,
+      address: rare('[가짜] 인천 연수구 가짜로 1 가짜빌딩 7층'),
+      hours: rare('[가짜] 화–금 · 토 운영'),
+      phone: '000-0000-0000',
+      corp_name: rare('[가짜] 가짜교육 주식회사'),
+      ceo_name: rare('가짜대표'),
+      privacy_officer: rare('가짜책임'),
+    })),
+    posts: data.posts.map((p) => rareRow(p, ['title', 'summary', 'body'])),
+    events: data.events.map((e) => rareRow(e, ['title', 'location', 'target'])),
+    ...(data.result_entries ? { result_entries: entries, result_entry_totals: entryTotals(entries) } : {}),
+  };
+}
