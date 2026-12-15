@@ -16,7 +16,9 @@ export async function start(port = 0) {
 
 /** 화면 하나를 연다: 역할(role 없으면 로그인 전) · 폭. 다 그려질 때까지 기다리고 open() 을 부른다. */
 export async function openScreen({ browser, ref, base }, screen, role, width) {
-  const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR' });
+  // 오류 장면(screen.error)은 휴대폰 폭에서 360×640(verify heightsByWidth 의 가장 낮은 휴대폰) — 첫 오류 칸 · 오류 글이 고정 줄에 가리지 않고 보이는지 본다
+  const height = screen.error && width < 1024 ? 640 : 800;
+  const context = await browser.newContext({ viewport: { width, height }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR' });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));

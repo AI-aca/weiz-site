@@ -2,6 +2,7 @@
  * 관리자 화면끼리 같은 요소 검사(CI e2e-admin 의 admin-same 단계, ci:local --with-e2e · --admin-e2e).
  * 관리자 흉내(가짜 세션 · 가짜 자료, src/lib/admin/__tests__/mock.mjs)로 /admin 화면을 360 · 1280, 센터 · 통합 관리자로 열고
  * 제목 · 단추 · 입력 칸 · 체크 칸 · 칩 · 상태 꼬리표 · 목록 카드 · 머리말 · 포커스 테두리 · 44px · 가로 스크롤이 화면마다 같은지 단언한다(same-rules.mjs).
+ * 오류 장면(screens.mjs error)은 칸 아래 오류 글 · 첫 오류 칸 초점 · 360×640 화면 안 · 서버 거절 글 자리도 단언한다(same-rules.mjs checkErrors).
  * 의도된 차이는 same-rules.mjs INTENDED 에 이유와 함께. 실제 DB · AI · 관리자 계정에 닿지 않는다.
  *
  * 준비: node scripts/build-fake.mjs(또는 npm run build) — PUBLIC_SUPABASE_URL(환경변수 또는 .env)이 빌드와 같아야 한다
@@ -11,7 +12,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ROOT } from '../../src/lib/admin/__tests__/mock.mjs';
-import { adminInPage, focusRings } from './extract.mjs';
+import { adminInPage, errorsInPage, focusRings } from './extract.mjs';
 import { openScreen, start } from './harness.mjs';
 import { checkSame } from './same-rules.mjs';
 import { SCREENS } from './screens.mjs';
@@ -25,9 +26,11 @@ try {
       for (const role of screen.roles) {
         const { page, context, errors, ok } = await openScreen(env, screen, role, width);
         const got = await page.evaluate(adminInPage);
+        // 오류 장면: 저장을 누른 직후 값(Tab 을 누르기 전 — 초점 · 굴림 그대로)
+        const errs = screen.error ? await page.evaluate(errorsInPage) : null;
         await page.keyboard.press('Tab');
         const rings = await page.evaluate(focusRings);
-        v.pages[`${screen.key}@${width}:${role ?? 'anon'}`] = { key: screen.key, role, width, ok, errors, ...got, rings };
+        v.pages[`${screen.key}@${width}:${role ?? 'anon'}`] = { key: screen.key, role, width, ok, errors, ...got, rings, error: screen.error ?? null, errs };
         await context.close();
       }
     }

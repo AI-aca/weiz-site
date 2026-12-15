@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { checkSame, emptyProblem } from './same-rules.mjs';
+import { checkErrors, checkSame, emptyProblem } from './same-rules.mjs';
 
 const BTN = { h: 52, w: 100, fs: 15, fw: '400', radius: 0, bg: 'rgb(255, 255, 255)', color: 'rgb(14, 34, 64)', border: '1px solid rgb(135, 148, 167)', padX: 16, underline: false, pressed: null, disabled: false };
 const item = (kind, variant, text, v, where = 'main', cls = 'adm-btn') => ({ kind, variant, text, where, cls, rect: { x: 0, y: 0, w: 10, h: 10 }, v });
@@ -169,4 +169,43 @@ test('재작업 2: 목록 머리말 · 빈 목록 건수 줄 · D2 다섯 상태
   assert.ok(!has('필수 · 선택 표시(D3)', '[전화]') && !has('필수 · 선택 표시(D3)', '[상태]'), r.fails.join('\n'));
   const fine = run([page('notices', [list, intro, item('notice', 'adm-count', '', { fs: 14 }, 'main', 'adm-count')])]);
   assert.equal(fine.fails.filter((f) => f.startsWith('목록 화면 머리말') || f.startsWith('빈 목록 건수 줄')).length, 0, fine.fails.join('\n'));
+});
+
+// ── 오류 장면(2026-12-15 총괄 결정 — 관리자 입력 화면 오류 통일) ──
+const OK_FIELD = { label: '제목', err: '제목을 입력하세요.', gap: 6, errFs: 16, errBorder: true, inView: true, errInView: true };
+const errPage = (error, errs) => ({ key: 'e', role: 'manager', width: 360, ok: true, error, errs: { invalid: [], focus: { onFirst: null, what: 'body' }, boxes: [], toasts: [], vh: 640, ...errs } });
+const errRun = (p) => checkErrors({ pages: { e: p } });
+
+test('오류 장면: 칸 바로 아래 16px 오류 글 · 첫 칸 초점 · 화면 안이면 통과', () => {
+  const r = errRun(errPage('field', { invalid: [OK_FIELD, { ...OK_FIELD, label: '분류', inView: false, errInView: false }], focus: { onFirst: true, what: 'input 제목' } }));
+  assert.deepEqual(r.fails, []);
+  assert.ok(r.checks >= 4);
+  const server = errRun(errPage('server', { boxes: [{ text: '권한이 없습니다.', inView: true }] }));
+  assert.deepEqual(server.fails, []);
+});
+
+test('E1 오류 칸에 칸 아래 글이 없거나 멀거나 14px 이면 실패', () => {
+  const none = errRun(errPage('field', { invalid: [{ ...OK_FIELD, err: null, gap: null }], focus: { onFirst: true, what: 'input' } }));
+  assert.ok(none.fails.some((f) => f.startsWith('칸 아래 오류 글(E1)') && f.includes('없음')), none.fails.join('\n'));
+  const far = errRun(errPage('field', { invalid: [{ ...OK_FIELD, gap: 400 }], focus: { onFirst: true, what: 'input' } }));
+  assert.ok(far.fails.some((f) => f.includes('바로 아래가 아님')), far.fails.join('\n'));
+  const small = errRun(errPage('field', { invalid: [{ ...OK_FIELD, errFs: 14 }], focus: { onFirst: true, what: 'input' } }));
+  assert.ok(small.fails.some((f) => f.includes('글자 14px')), small.fails.join('\n'));
+  const noInvalid = errRun(errPage('field', {}));
+  assert.ok(noInvalid.fails.some((f) => f.startsWith('오류 칸(E1)')), noInvalid.fails.join('\n'));
+});
+
+test('E2 초점이 단추에 남거나 첫 오류 글이 화면 밖(고정 줄에 가림)이면 실패', () => {
+  const focus = errRun(errPage('field', { invalid: [OK_FIELD], focus: { onFirst: false, what: 'button 저장' } }));
+  assert.ok(focus.fails.some((f) => f.startsWith('첫 오류 칸 초점(E2)')), focus.fails.join('\n'));
+  const hidden = errRun(errPage('field', { invalid: [{ ...OK_FIELD, errInView: false }], focus: { onFirst: true, what: 'input' } }));
+  assert.ok(hidden.fails.some((f) => f.startsWith('첫 오류 칸 보임(E2)') && f.includes('오류 글')), hidden.fails.join('\n'));
+});
+
+test('E3 서버 거절이 화면 밖 상자 · 알림 띠로만이면 실패, checkSame 에도 들어간다', () => {
+  const toastOnly = errPage('server', { toasts: [{ text: '권한이 없습니다.', tone: 'error' }] });
+  const r = errRun(toastOnly);
+  assert.ok(r.fails.some((f) => f.startsWith('서버 거절 글(E3)') && f.includes('알림 띠')), r.fails.join('\n'));
+  const whole = checkSame({ pages: { e: { ...toastOnly, items: [], small: [], scrollW: 360, rings: [], errors: [] } } });
+  assert.ok(whole.fails.some((f) => f.startsWith('서버 거절 글(E3)')), whole.fails.join('\n'));
 });
