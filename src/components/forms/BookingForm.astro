@@ -65,6 +65,7 @@ const centerData = centers.map((c) => ({
   id: c.id,
   name: c.name,
   corp: corpOf(c),
+  corpDb: c.corp_name != null,
   phone: c.phone,
   phoneText: phoneOf(c),
 }));
@@ -279,6 +280,7 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
     <Consent
       idPrefix={id}
       corpName={preset ? corpOf(preset) : '선택한 센터의 법인'}
+      corpFromDb={preset?.corp_name != null}
       privacyHref={preset ? `/privacy/#${preset.id}` : '/privacy/'}
       eventKind={initialKind === 'event'}
       action="예약"
