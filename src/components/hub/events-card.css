@@ -45,7 +45,7 @@
 .events .events__state {
   flex: 1 1 auto;
   min-width: 0;
-  overflow-wrap: anywhere;
+  text-wrap: balance;
   font-size: 14px;
   font-weight: 700;
   color: var(--c-accent);
