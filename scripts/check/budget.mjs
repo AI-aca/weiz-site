@@ -8,13 +8,20 @@
  * 4) 첫 화면 이미지(LCP 후보): <link rel="preload" as="image"> 의 href·imagesrcset 과 <img fetchpriority="high"> 의 src·srcset 이
  *    가리키는 사이트 안 파일 하나하나의 용량, 그리고 이미지 preload 개수. 외부 주소(글 대표 이미지 등 Storage)는 재지 않는다.
  * 5) 렌더를 막는 CSS(gzip): <head> 의 stylesheet 링크 파일과 인라인 <style> 의 합.
- * 6) 첫 화면 제목·라벨(data-motion="hero-title"·"hero-label") 글자가 모두 preload 조각(k0)의 unicode-range 안에 있는지.
+ * 6) 첫 화면 제목(data-motion="hero-title", 제목 글꼴 WEIZ Display) 글자가 모두 preload 조각(k0)의 unicode-range 안에 있는지.
+ *    라벨(hero-label)은 확정 톤 G(2026-12-11)부터 본문 글꼴(Pretendard 700 → Medium 조각)이라 k0(제목 글꼴만)가 아니라 10)이 굵기에 맞는 s 조각으로 본다.
  * 7) 첫 화면 정물(data-motion="hero-media")이 있는 긴 페이지(통합 메인·센터 메인)의 CSS 에 content-visibility: auto(첫 화면 뒤 칸 그리기 미룸)가 있는지.
  * 8) 같은 조각을 두 번 받지 않는다: 페이지 스크립트에서 닿는 모든 JS(정적 import · 동적 import · Vite 미리받기 목록 "_astro/…")를 모아
  *    해시를 뺀 이름(supabase.L3GtAgzk.js → supabase)이 겹치는 파일이 둘 이상이면, 묶은 페이지(_astro/p)가 묶음 밖 원래 조각을 받으면,
  *    그리고 가리키는 파일이 dist 에 없으면 실패.
  *    2026-12-07 채점 R1: 다시 묶은 조각(_astro/p)의 미리받기 목록이 원래 조각(_astro/supabase.*.js)을 가리켜
  *    통합 메인 · 센터 메인 · 목록이 supabase 56KB 를 두 번, 글 상세가 쓰지 않는 조각 65KB 를 더 받았다(scripts/build/page-scripts.mjs).
+ *
+ * 9) 넘김 화면 숨은 장면(data-hc-slide + inert)의 그림에 fetchpriority="high" 나 preload 가 없는지.
+ * 10) 첫 페인트 전 글자(브라우저, 360×640): 머리글 · 공지 띠 틀 · 첫 화면 · 숨은 장면 고정 문구 · 하단 바 글자가 맞는 굵기의 s · k0 조각 안에 있는지.
+ *    운영 DB 글자(DB_TEXT_SELECTOR: [data-db-text] · data-slot="title"·"summary")는 뺀다. 조각(*.s.woff2)이 있는 dist 에서만, Playwright 브라우저가 없으면 건너뛰고 알린다.
+ *    9)~10)은 2026-12-15 성능 회귀(확정 톤 G · 넘김 화면 뒤 npm run fonts 를 다시 돌리지 않아 통합 메인 LCP 4.4~5.0s)를 다시 잡으려고 넣었다.
+ *    6)은 제목 · 라벨 글자만 보았기 때문에 하단 바 '예약하기'(굵기 700 → Medium 조각)의 '하' 하나로 c5 조각을 받는 것을 놓쳤다.
  *
  * 5)~7)은 2026-12-03 성능 회귀(PR #22 뒤 통합 메인 94 → 76~83, 송도센터 96 → 80~82)를 다시 잡으려고 넣었다.
  *   원인: 첫 페인트 전에 긴 페이지 전체를 배치하면서 아래 칸 글(글 목록 제목 등)이 쓰는 글꼴 조각(c1~c5, 각 30~40KB)까지 받았고,
@@ -51,7 +58,7 @@ const FIX = {
   fontBytes:
     'preload 하는 글꼴이 너무 큽니다. preload 는 다른 자원보다 먼저 받으므로 크면 첫 화면이 늦어집니다. ' +
     '첫 화면 제목 글자만 든 조각(public/fonts/subset/*.k0.woff2) 하나만 preload 하세요. ' +
-    '조각이 커졌다면 첫 화면 제목 글자가 늘어난 것이니 npm run build → npm run fonts → npm run build 로 다시 만들고 확인하세요.',
+    '조각이 커졌다면 첫 화면 제목 글자가 늘어난 것이니 npm run fonts(DB 없음 · 가짜 글 · 운영 자료 세 상태를 빌드해 모음) → npm run build 로 다시 만들고 확인하세요.',
   fontCount:
     '글꼴 preload 는 첫 화면 제목용 조각(Pretendard Bold k0) 1개만 둡니다(docs/09). 나머지 글꼴은 font-display: swap 으로 필요할 때 받습니다.',
   fontMissing: 'preload 한 글꼴 파일이 dist 에 없습니다. 조각 이름이 바뀌었으면 src/layouts/Base.astro 의 href 를 고치세요(npm run fonts 출력 참고).',
@@ -65,8 +72,8 @@ const FIX = {
     '렌더를 막는 CSS 가 성능 예산을 넘었습니다. <head> 의 CSS 는 다 받기 전까지 화면을 그리지 않으므로 느린 4G 에서 첫 페인트가 늦어집니다(docs/09). ' +
     '쓰지 않는 규칙을 지우고, 한 페이지에서만 쓰는 큰 규칙은 그 컴포넌트의 <style> 로 옮겨 다른 페이지가 받지 않게 하세요. 아래 목록에서 큰 파일을 찾으세요.',
   k0:
-    '첫 화면 제목·라벨 글자가 preload 하는 제목 글꼴 조각(k0)에 없습니다. 없는 글자 때문에 첫 페인트 전에 큰 조각(s·c, 20~40KB)을 더 받아 LCP 가 늦어집니다(2026-12-03 성능 회귀). ' +
-    '첫 화면 글이 바뀌었으면 npm run build → npm run fonts → npm run build 로 조각을 다시 만드세요(scripts/fonts.mjs 가 첫 화면 글자를 k0 에 넣는다).',
+    '첫 화면 제목 글자가 preload 하는 제목 글꼴 조각(k0)에 없습니다. 없는 글자 때문에 첫 페인트 전에 큰 조각(s·c, 20~40KB)을 더 받아 LCP 가 늦어집니다(2026-12-03 성능 회귀). ' +
+    '첫 화면 글이 바뀌었으면 npm run fonts(DB 없음 · 가짜 글 · 운영 자료 세 상태를 빌드해 모음) → npm run build 로 조각을 다시 만드세요(scripts/fonts.mjs 가 첫 화면 글자를 k0 에 넣는다).',
   defer:
     '첫 화면 정물(data-motion="hero-media")이 있는 긴 페이지인데 첫 화면 뒤 칸 그리기 미룸(content-visibility: auto)이 없습니다. ' +
     '없으면 첫 페인트 전에 페이지 전체를 배치하고 아래 칸 글(글 목록 제목 등)이 쓰는 글꼴 조각까지 받아 LCP 가 늦어집니다(2026-12-03 측정: 통합 메인 95 → 83). ' +
@@ -76,6 +83,15 @@ const FIX = {
     '브라우저가 쓰지 않는 원래 조각까지 받습니다(2026-12-07 측정: 글 상세 +65KB · LCP +0.45s). ' +
     'scripts/build/page-scripts.mjs 의 rewritePreload 가 미리받기 목록을 새 조각 이름으로 바꾸는지 확인하세요.',
   chunkMissing: '스크립트가 가리키는 조각 파일이 dist 에 없습니다. 브라우저에서 조각을 못 받아 기능이 멈춥니다. scripts/build/page-scripts.mjs 의 rewritePreload 를 확인하세요.',
+  hiddenHigh:
+    '넘김 화면의 숨은 장면(2번째 장면부터) 그림에 fetchpriority="high" 가 있습니다. 숨은 장면도 자리는 배치되므로 첫 화면 그림 · 글꼴과 같이 높은 우선순위로 받아 LCP 가 늦어집니다(2026-12-15 측정: 송도 −0.35s). ' +
+    '숨은 장면 그림은 loading="lazy" + fetchpriority="low" 로 두세요(src/components/common/HeroSlide.astro).',
+  hiddenPreload:
+    '넘김 화면의 숨은 장면(2번째 장면부터) 그림을 preload 합니다. preload 는 첫 화면 정물 하나(휴대폰판 · PC판)만 둡니다 — 숨은 장면 그림은 첫 페인트 뒤에 받습니다(src/components/common/HeroSlide.astro).',
+  glyph:
+    '첫 페인트 전에 배치되는 글자가 자주 쓰는 글자 조각(s · k0)에 없으면, 그 글자 하나 때문에 30~60KB 조각을 첫 페인트 전에 더 받아 LCP 가 늦어집니다(2026-12-15 측정: 통합 메인 LCP 4.37s → 조각 정리 뒤 2.4s). ' +
+    '화면 글(머리글 · 첫 화면 · 넘김 장면 · 하단 바 문구, 굵기)이 바뀌었으면 npm run fonts(DB 없음 · 가짜 글 · 운영 자료 세 상태를 빌드해 모음) → npm run build 로 조각을 다시 만드세요(docs/09). ' +
+    '운영 DB 에서 오는 글자라면 그 요소에 data-db-text 를 붙여 이 검사에서 빼세요.',
   fontUnused:
     'CSS 에서 쓰지 않는 글꼴 파일이 배포됩니다(통글꼴 원본이 public 에 들어갔을 수 있음). ' +
     '원본은 fonts/source 에 두고, 배포용 조각은 npm run fonts 로 public/fonts/subset 에 만드세요.',
@@ -303,10 +319,10 @@ const decode = (s) =>
     e[0] === '#' ? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : (ENTITY[e] ?? all),
   );
 
-/** 첫 화면 제목·라벨(data-motion="hero-title" · "hero-label")의 글자. 줄바꿈·연속 공백은 빈칸 하나로. */
+/** 첫 화면 제목(data-motion="hero-title")의 글자. 줄바꿈·연속 공백은 빈칸 하나로. 라벨은 본문 글꼴이라 10)이 본다. */
 export function heroText(html) {
   let out = '';
-  for (const m of html.matchAll(/<(\w+)\b[^>]*\bdata-motion\s*=\s*["']?hero-(?:title|label)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
+  for (const m of html.matchAll(/<(\w+)\b[^>]*\bdata-motion\s*=\s*["']?hero-title\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
     out += decode(m[2].replace(/<br\s*\/?>/gi, '').replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
   }
   return out;
@@ -336,6 +352,226 @@ export async function missingFromPreload(html, pageUrl, fontHrefs, css) {
 }
 
 const kb = (n) => `${(n / 1024).toFixed(1)}KB`;
+
+// ── 9) 숨은 장면 그림 · 10) 첫 페인트 전 글자의 글꼴 조각 ─────────────────────
+
+/**
+ * 넘김 화면의 숨은 장면(`data-hc-slide` + `inert`, src/components/common/HeroSlide.astro) 안 그림.
+ * 반환: { urls: 숨은 장면 안 img·source 의 주소, high: fetchpriority="high" 인 img 의 src }
+ * 숨은 장면도 자리는 배치되므로(visibility: hidden) 첫 화면 그림 · 글꼴과 같이 받는다 — 우선순위를 높이거나 preload 하면 LCP 가 늦어진다.
+ */
+export function hiddenSlideImages(html) {
+  const urls = [];
+  const high = [];
+  const attr = (tag, name) => new RegExp(`(?:^|\\s)${name}\\s*=\\s*["']([^"']*)["']`, 'i').exec(tag)?.[1] ?? null;
+  for (const m of html.matchAll(/<div\b[^>]*>/gi)) {
+    const open = m[0];
+    if (!/\sdata-hc-slide\b/i.test(open) || !/\sinert\b/i.test(open)) continue;
+    // 같은 깊이의 </div> 까지가 장면
+    const re = /<div\b[^>]*>|<\/div\s*>/gi;
+    re.lastIndex = m.index + open.length;
+    let depth = 1;
+    let end = html.length;
+    for (let t = re.exec(html); t; t = re.exec(html)) {
+      depth += t[0][1] === '/' ? -1 : 1;
+      if (depth === 0) {
+        end = t.index;
+        break;
+      }
+    }
+    const body = html.slice(m.index, end);
+    for (const t of body.matchAll(/<(?:img|source)\b[^>]*>/gi)) {
+      const tag = t[0];
+      const src = attr(tag, 'src');
+      const set = attr(tag, 'srcset');
+      const list = [...(src ? [src] : []), ...(set ? srcsetUrls(set) : [])];
+      urls.push(...list);
+      if (/^<img/i.test(tag) && /\bfetchpriority\s*=\s*["']?high/i.test(tag)) high.push(src ?? list[0] ?? '(주소 없음)');
+    }
+  }
+  return { urls: [...new Set(urls)], high };
+}
+
+/**
+ * 운영 DB 글자 자리 — 관리자가 쓰는 글자(글 제목 · 요약, 설명회 제목 · 일시 · 장소 · 대상 등)만 싸는 가장 안쪽 요소.
+ * 10항 검사와 npm run fonts(가짜 글 빌드에서 가짜 글자를 모으지 않음)가 같이 쓴다. 고정 문구(빈 상태 · 칩 · 단추)를 싸면 안 된다 —
+ * 드문 글자 빌드 시험(scripts/check/db-glyphs.mjs)이 [data-db-text] 안에 고정 문구가 섞이면 실패한다.
+ * data-slot 은 카드 틀 채우기 표시라 title · summary 만 DB 글자다(link · flags · category 등은 고정 문구를 품는다).
+ */
+export const DB_TEXT_SELECTOR = '[data-db-text], [data-slot="title"], [data-slot="summary"]';
+
+/** dist 를 띄우는 작은 정적 서버(포트는 운영체제가 고름). 글꼴 · 그림은 받지 않으므로 내용만 보낸다. */
+async function serveDist(distDir) {
+  const { createServer } = await import('node:http');
+  const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json' };
+  const server = createServer(async (req, res) => {
+    let rel = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
+    if (rel.endsWith('/')) rel += 'index.html';
+    const body = await readFile(path.join(distDir, ...rel.split('/').filter(Boolean))).catch(() => null);
+    res.writeHead(body ? 200 : 404, { 'content-type': TYPES[path.extname(rel)] ?? 'application/octet-stream' });
+    res.end(body ?? '');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  return { server, base: `http://127.0.0.1:${server.address().port}` };
+}
+
+/**
+ * 브라우저 안에서 실행: 첫 페인트 전에 배치되는 고정 글자가 어느 글꼴 조각을 부르는지.
+ * - 대상: 화면(360×640) 안 글자 + 넘김 화면 장면(숨은 장면 포함). content-visibility: auto 칸 안 · display: none 은 빠진다
+ *   (첫 페인트 전에 배치되지 않음). 운영 DB 글자(DB_TEXT_SELECTOR)는 뺀다 — 조각에 미리 넣을 수 없다.
+ * - 조각: 페이지 CSS 의 @font-face(unicode-range). 글자의 첫 패밀리 · 굵기를 CSS 글꼴 짝짓기 규칙으로 face 에 맞추고,
+ *   범위가 겹치면 뒤에 선언한 face 가 이긴다(브라우저와 같음). s · k0 · data: 글꼴이면 통과.
+ * 반환: [{ ch, file, family, weight, where }]
+ */
+function glyphProbe(dbText) {
+  const faces = {};
+  const num = (w) => (w === 'bold' ? 700 : w === 'normal' || !w ? 400 : Number(w));
+  const visit = (rules) => {
+    for (const r of rules) {
+      if (r.cssRules) visit(r.cssRules);
+      if (!(r instanceof CSSFontFaceRule)) continue;
+      const src = r.style.getPropertyValue('src');
+      const url = /url\(\s*["']?([^"')]+)/.exec(src)?.[1];
+      if (!url) continue; // local() 폴백 face
+      const fam = r.style.getPropertyValue('font-family').replace(/["']/g, '').trim();
+      const [lo, hi = lo] = r.style.getPropertyValue('font-weight').trim().split(/\s+/).map(num);
+      const ur = r.style.getPropertyValue('unicode-range') || 'U+0-10FFFF';
+      const ranges = ur.split(',').map((p) => {
+        const v = p.trim().replace(/^U\+/i, '');
+        if (v.includes('?')) return [parseInt(v.replace(/\?/g, '0'), 16), parseInt(v.replace(/\?/g, 'F'), 16)];
+        const [a, b = a] = v.split('-');
+        return [parseInt(a, 16), parseInt(b, 16)];
+      });
+      (faces[fam] ??= []).push({ lo, hi, data: url.startsWith('data:'), file: url.startsWith('data:') ? 'data:' : url.split('/').pop(), ranges });
+    }
+  };
+  for (const sheet of document.styleSheets) {
+    try {
+      visit(sheet.cssRules);
+    } catch {
+      // 다른 출처 CSS
+    }
+  }
+  /** CSS Fonts 4 굵기 짝짓기: 원하는 굵기에 가장 가까운 face 굵기 */
+  const pickWeight = (list, want) => {
+    const ws = [...new Set(list.flatMap((f) => (want >= f.lo && want <= f.hi ? [want] : [f.lo, f.hi])))].sort((a, b) => a - b);
+    if (ws.includes(want)) return want;
+    const up = ws.filter((x) => x > want);
+    const down = ws.filter((x) => x < want).reverse();
+    if (want >= 400 && want <= 500) return up.find((x) => x <= 500) ?? down[0] ?? up[0];
+    return want < 400 ? (down[0] ?? up[0]) : (up[0] ?? down[0]);
+  };
+  const region = (el) =>
+    el.closest('[data-hc-slide][inert]')
+      ? '숨은 장면'
+      : el.closest('header')
+        ? '머리글'
+        : el.closest('#notices')
+          ? '공지 띠'
+          : el.closest('[class*="bottom-bar"]')
+            ? '하단 바'
+            : el.closest('[data-hc], #brand, #about')
+              ? '첫 화면'
+              : '첫 화면 안';
+  const deferred = (el) => {
+    for (let a = el; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).contentVisibility === 'auto') return true;
+    return false;
+  };
+  const out = [];
+  const seen = new Set();
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const el = n.parentElement;
+    const text = (n.textContent ?? '').replace(/[ \t\n\r\f]+/g, '');
+    if (!el || !text || el.closest('script, style, template, noscript') || el.closest(dbText)) continue;
+    if (!el.getClientRects().length || deferred(el)) continue;
+    const r = el.getBoundingClientRect();
+    if (!el.closest('[data-hc-slide]') && !(r.top < innerHeight && r.bottom > 0)) continue;
+    const cs = getComputedStyle(el);
+    const family = cs.fontFamily.split(',').map((f) => f.replace(/["']/g, '').trim()).find((f) => faces[f]);
+    if (!family) continue;
+    const weight = Number(cs.fontWeight);
+    const w = pickWeight(faces[family], weight);
+    const list = faces[family].filter((f) => w >= f.lo && w <= f.hi);
+    for (const ch of new Set(text)) {
+      const cp = ch.codePointAt(0);
+      const face = [...list].reverse().find((f) => f.ranges.some(([a, b]) => cp >= a && cp <= b));
+      if (!face || face.data || /\.(s|k0)\.woff2$/.test(face.file)) continue;
+      const key = `${ch}|${face.file}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({ ch, file: face.file, family, weight, where: region(el) });
+    }
+  }
+  return out;
+}
+
+/**
+ * 10) 첫 페인트 전 글자: 휴대폰 360px 에서 첫 페인트 전에 배치되는 고정 글자(머리글 · 공지 띠 틀 · 첫 화면 · 숨은 장면 고정 문구 · 하단 바)가
+ * 맞는 굵기의 s · k0 조각 안에 있는지. 조각(public/fonts/subset/*.s.woff2)이 있는 dist 에서만 돌고, Playwright 브라우저가 없으면 건너뛴다.
+ * 대상 쪽: 맨 앞 쪽과 한 단계 아래 폴더의 index.html(관리자 · 404 제외). opts.allPages 면 관리자 밖 모든 index.html(드문 글자 빌드 시험).
+ * opts.markers 면 쪽마다 DB 글자 자리(DB_TEXT_SELECTOR) 안의 한글도 돌려준다(markers: [{ url, text }]).
+ * 반환: { findings, skipped, markers }
+ */
+export async function firstPaintGlyphs(distDir, htmlFiles, opts = {}) {
+  const css = (await Promise.all((await walk(distDir)).filter((f) => f.endsWith('.css')).map((f) => readFile(f, 'utf8')))).join('\n');
+  if (!/url\(\s*["']?[^"')]*\.s\.woff2/i.test(css)) return { findings: [], skipped: '' };
+  const rel = (f) => path.relative(distDir, f).split(path.sep).join('/');
+  const urls = htmlFiles
+    .map(rel)
+    .filter((r) => (opts.allPages ? /(?:^|\/)index\.html$/ : /^(?:[^/]+\/)?index\.html$/).test(r) && !r.startsWith('admin/'))
+    .map((r) => '/' + r.replace(/index\.html$/, ''))
+    .sort();
+  if (!urls.length) return { findings: [], skipped: '' };
+  let chromium;
+  try {
+    ({ chromium } = await import('playwright'));
+    await stat(chromium.executablePath());
+  } catch {
+    return { findings: [], skipped: 'Playwright 브라우저가 없어 첫 페인트 전 글자 검사(10)를 건너뜀(npx playwright install chromium)' };
+  }
+  const { server, base } = await serveDist(distDir);
+  const browser = await chromium.launch();
+  const findings = [];
+  const markers = [];
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 640 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+    // 이 dist 밖(가짜 · 운영 DB)과 글꼴 · 그림 파일은 받지 않는다 — CSS 규칙만 있으면 어느 조각인지 안다.
+    await ctx.route('**/*', (route) => {
+      const u = route.request().url();
+      if (!u.startsWith(base) || /\.(woff2?|avif|webp|png|jpe?g|svg|gif)(\?|$)/i.test(u)) return route.abort();
+      return route.continue();
+    });
+    const page = await ctx.newPage();
+    for (const url of urls) {
+      await page.goto(base + url, { waitUntil: 'load' });
+      const hits = await page.evaluate(glyphProbe, DB_TEXT_SELECTOR);
+      if (opts.markers) {
+        const texts = await page.$$eval(DB_TEXT_SELECTOR, (els) => els.map((e) => e.textContent ?? ''));
+        for (const text of texts) if (/[\uac00-\ud7a3]/.test(text)) markers.push({ url, text: text.trim() });
+      }
+      const byFile = new Map();
+      for (const h of hits) {
+        const k = `${h.file}|${h.family} ${h.weight}`;
+        if (!byFile.has(k)) byFile.set(k, { file: h.file, face: `${h.family} ${h.weight}`, chars: '', where: new Set() });
+        const g = byFile.get(k);
+        g.chars += h.ch;
+        g.where.add(h.where);
+      }
+      for (const g of byFile.values()) {
+        const size = await stat(path.join(distDir, 'fonts', 'subset', g.file)).then((s) => s.size).catch(() => null);
+        findings.push({
+          file: url,
+          message: `첫 페인트 전 글자 "${g.chars}"(${[...g.where].join(' · ')}, ${g.face})가 s · k0 밖 조각 ${g.file}${size ? `(${kb(size)})` : ''} 을 부릅니다. ${FIX.glyph}`,
+        });
+      }
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+  return { findings, skipped: '', markers };
+}
 
 /** dist 를 검사해 위반 목록과 페이지별 측정값을 돌려준다. */
 export async function checkBudget(distDir, budget = BUDGET) {
@@ -399,6 +635,12 @@ export async function checkBudget(distDir, budget = BUDGET) {
     if (/\bdata-motion\s*=\s*["']?hero-media/.test(html) && !/content-visibility\s*:\s*auto/i.test(pageCss)) {
       findings.push({ file: url, message: FIX.defer });
     }
+    const hidden = hiddenSlideImages(html);
+    for (const src of hidden.high) findings.push({ file: url, message: `숨은 장면 그림 ${src} 에 fetchpriority="high". ${FIX.hiddenHigh}` });
+    // 이미지 preload(<link rel="preload" as="image">)만 — <img> 는 위 hidden.high 가 본다
+    const preloaded = new Set(firstScreenImages([...html.matchAll(/<link\b[^>]*>/gi)].map((m) => m[0]).join('')).urls);
+    const both = hidden.urls.filter((u) => preloaded.has(u));
+    if (both.length) findings.push({ file: url, message: `숨은 장면 그림 preload(${both.slice(0, 3).join(', ')}). ${FIX.hiddenPreload}` });
     const chunks = await pageChunks(html, url, readDist);
     for (const [name, list] of chunks.dups) findings.push({ file: url, message: `같은 조각 "${name}" 을 ${list.length}번 받음(${list.join(', ')}). ${FIX.dupChunk}` });
     for (const u of chunks.missing) findings.push({ file: url, message: `조각 ${u} 없음. ${FIX.chunkMissing}` });
@@ -423,5 +665,8 @@ export async function checkBudget(distDir, budget = BUDGET) {
     const url = rel(f);
     if (!css.includes(url)) findings.push({ file: url, message: FIX.fontUnused });
   }
+  const glyphs = await firstPaintGlyphs(distDir, all.filter((f) => f.endsWith('.html')));
+  findings.push(...glyphs.findings);
+  if (glyphs.skipped) console.warn(`[perf-budget] ${glyphs.skipped}`);
   return { findings, pages };
 }

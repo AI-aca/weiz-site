@@ -270,6 +270,11 @@ jobs:
       - name: 실적 숫자판 배치 시험(가짜 응답)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
         run: node scripts/quality/record.mjs results-board -- node --test src/components/hub/tests/results-board.e2e.mjs
+      # 드문 글자 빌드 시험(ci:local 의 db-glyphs): 관리자 글자 칸을 글꼴 조각 s 밖 음절로 바꾼 가짜 자료로 다시 빌드해
+      # 첫 페인트 전 글자 검사(10)가 모든 공개 쪽에서 0건인지, DB 글자 자리 표시([data-db-text])가 고정 문구를 싸지 않는지 본다. dist 를 바꾸므로 이 갈래 끝에 둔다.
+      - name: 드문 글자 빌드 시험(DB 글자 자리)
+        if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
+        run: node scripts/quality/record.mjs db-glyphs -- node scripts/check/db-glyphs.mjs
       - *upload-part
 
   e2e-forms:

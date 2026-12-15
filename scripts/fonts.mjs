@@ -5,7 +5,9 @@
  * 조각으로 나누면 브라우저는 화면에 실제로 나온 글자가 든 조각만 받는다. 모든 조각을 합치면 원본의
  * 글자 전체가 되므로, 관리자가 올린 공지·후기의 드문 글자도 네모로 나오지 않는다(해당 조각을 추가로 받음).
  *
- * 순서: npm run build → npm run fonts → npm run build
+ * 순서: npm run fonts → npm run build
+ *   0) 세 상태(DB 없음 · 가짜 글 · 운영 자료)로 차례로 빌드해 아래 1)을 하고 글자를 합친다(아래 "세 가지 상태" 참고).
+ *      --dist-only 를 주면 빌드하지 않고 지금 dist 하나만 모은다.
  *   1) dist 를 미리보기 서버로 띄워 공개 페이지(verify/routes.json, 관리자 제외)와 관리자 화면(로그인 전 상태, 따로 셈)을 열고
  *      글꼴(패밀리·굵기·스타일)별로 실제 쓰인 글자와 첫 화면(모바일) 제목 글자를 모은다 → fonts/usage.json
  *      (--cached 를 주면 이 단계를 건너뛰고 fonts/usage.json 을 그대로 쓴다.
@@ -29,6 +31,8 @@ import { fileURLToPath } from 'node:url';
 import fontverter from 'fontverter';
 import { Blob, Face, Font } from 'harfbuzzjs';
 import subsetFont from 'subset-font';
+// 운영 DB 글자 자리(scripts/check/budget.mjs 10항과 같은 선택자)
+import { DB_TEXT_SELECTOR } from './check/budget.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE = path.join(ROOT, 'fonts/source');
@@ -189,7 +193,7 @@ async function startPreview() {
  * all 은 브라우저가 글꼴을 받게 만드는 글자 전부: 화면 밖·잘라 숨긴(sr-only)·투명한 글, 선택 상자 항목,
  * placeholder, ::before/::after 글자까지(display: none 만 빠짐). fold 는 첫 화면 안에 실제로 보이는 글자.
  */
-function collectText() {
+function collectText(skipDb) {
   const out = {};
   const add = (cs, text, fold) => {
     const t = text.replace(/[ \t\n\r\f]+/g, ''); // NBSP 같은 특수 공백은 글리프가 필요하므로 남긴다
@@ -209,6 +213,7 @@ function collectText() {
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     const el = n.parentElement;
     if (!el || el.closest('script, style, template, noscript') || !laidOut(el)) continue;
+    if (skipDb && el.closest(skipDb)) continue; // 가짜 글 빌드의 가짜 자료 글자(운영 DB 글자 자리)
     add(getComputedStyle(el), n.textContent, inFold(el));
   }
   for (const el of document.body.querySelectorAll('*')) {
@@ -228,13 +233,23 @@ function collectText() {
   return out;
 }
 
-async function collectUsage() {
+async function collectOnce() {
   if (!(await exists(path.join(ROOT, 'dist/index.html')))) {
-    throw new Error('dist 가 없습니다. 먼저 npm run build 를 실행하세요(순서: build → fonts → build).');
+    throw new Error('dist 가 없습니다. 먼저 npm run build 를 실행하세요(--dist-only 는 지금 dist 를 쓴다).');
   }
   const { chromium } = await import('playwright');
   const allRoutes = JSON.parse(await readFile(path.join(ROOT, 'verify/routes.json'), 'utf8')).routes.filter((r) => (r.status ?? 200) === 200 && r.build !== 'fake'); // 가짜 글 빌드에만 있는 경로는 뺀다(배포용 빌드로 셈)
   const routes = allRoutes.filter((r) => !r.name.startsWith('admin'));
+  // 가짜 글 빌드: 만든 공개 쪽(index.html) 모두 — 글 · 일정 상세의 상태 문구(끝남 등)까지. 운영 글 상세의 고정 문구는 같은 틀이라 여기서 모인다.
+  if (collectBuilt) {
+    const have = new Set(routes.map((r) => r.path));
+    for (const f of await readdir(path.join(ROOT, 'dist'), { recursive: true })) {
+      const rel = f.split(path.sep).join('/');
+      if (!/(?:^|\/)index\.html$/.test(rel) || rel.startsWith('admin/')) continue;
+      const route = '/' + rel.replace(/index\.html$/, '');
+      if (!have.has(route)) routes.push({ name: 'built', path: route });
+    }
+  }
   const adminRoutes = allRoutes.filter((r) => r.name.startsWith('admin'));
   const server = await startPreview();
   const browser = await chromium.launch();
@@ -271,6 +286,93 @@ async function collectUsage() {
     await browser.close();
     server.kill();
   }
+  return usage;
+}
+
+// ── 0) 세 가지 상태로 빌드해 글자 모으기 ─────────────────────────
+//
+// 화면 글자는 DB 자료에 따라 달라진다. 한 빌드만 보면 다른 상태의 고정 문구가 s 조각에서 빠진다(2026-12-15 PR #146:
+// 운영 자료 빌드에는 빈 상태 문구 "예정된 설명회가 없습니다" 가, DB 없는 빌드에는 숨은 실적 · 설명회 장면 문구가 없었다).
+// 그래서 npm run fonts 는 아래 세 상태를 차례로 빌드해 글자를 모두 합친다(scripts/check/budget.mjs 10항이 세 빌드 모두에서 통과해야 한다).
+//   empty : DB 없음(PUBLIC_SUPABASE_URL 빈 값) — 모든 빈 상태 · 준비 중 문구. GitHub 검사 빌드와 같다.
+//   fake  : 가짜 글 빌드(verify/fake-data.mjs, 이 PC 안 가짜 Supabase) — 숨은 실적 · 설명회 장면, 글 목록 틀 문구.
+//           routes.json 밖의 만든 공개 쪽(글 · 일정 상세)도 모두 연다(scripts/check/db-glyphs.mjs 가 모든 쪽을 보므로).
+//           가짜 자료 글자(운영 DB 글자 자리: [data-db-text] · data-slot="title" · "summary")는 모으지 않는다(운영에 없는 글자).
+//   live  : 운영 자료(.env 또는 환경 변수의 PUBLIC_SUPABASE_URL) — 지금 운영 글 · 일정의 글자. 값이 없으면 건너뛴다.
+// --dist-only : 빌드하지 않고 지금 dist 하나만 모은다(예전 방식, 빠른 확인용).
+
+let skipDbText = '';
+let collectBuilt = false;
+
+async function envValue(name) {
+  if (process.env[name] !== undefined) return process.env[name];
+  const text = await readFile(path.join(ROOT, '.env'), 'utf8').catch(() => '');
+  return new RegExp(`^\\s*${name}\\s*=\\s*["']?([^"'\\r\\n]*)`, 'm').exec(text)?.[1] ?? '';
+}
+
+function astroBuild(env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [path.join(ROOT, 'node_modules/astro/bin/astro.mjs'), 'build'], {
+      cwd: ROOT,
+      stdio: ['ignore', 'ignore', 'inherit'],
+      env: { ...process.env, ASTRO_TELEMETRY_DISABLED: '1', ...env },
+    });
+    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`astro build 실패(종료 코드 ${code})`))));
+  });
+}
+
+/** 두 usage 의 글자를 합친다(글꼴 이름별 all · fold) */
+function mergeUsage(a, b) {
+  if (!a) return b;
+  const faces = (x = {}, y = {}) => {
+    const out = {};
+    for (const key of [...new Set([...Object.keys(x), ...Object.keys(y)])].sort()) {
+      const cps = (k) => new Set([...(x[key]?.[k] ?? ''), ...(y[key]?.[k] ?? '')].map((c) => c.codePointAt(0)));
+      out[key] = { all: toText(cps('all')), fold: toText(cps('fold')) };
+    }
+    return out;
+  };
+  return {
+    ...b,
+    routes: [...new Set([...a.routes, ...b.routes])],
+    faces: faces(a.faces, b.faces),
+    adminRoutes: [...new Set([...a.adminRoutes, ...b.adminRoutes])],
+    adminFaces: faces(a.adminFaces, b.adminFaces),
+  };
+}
+
+async function collectUsage() {
+  let usage;
+  if (process.argv.includes('--dist-only') || process.argv.includes('--collect-admin')) {
+    usage = await collectOnce();
+  } else {
+    const { startFakeSupabase } = await import('../verify/fake-postgrest.mjs');
+    const { FAKE_FILES, FAKE_PORT, FAKE_TABLES, FAKE_URL } = await import('../verify/fake-data.mjs');
+    const liveUrl = await envValue('PUBLIC_SUPABASE_URL');
+    const states = [
+      { name: 'empty', label: 'DB 없음(빈 상태 문구)', env: { PUBLIC_SUPABASE_URL: '', PUBLIC_SUPABASE_ANON_KEY: '' } },
+      { name: 'fake', label: '가짜 글 빌드', env: { PUBLIC_SUPABASE_URL: FAKE_URL, PUBLIC_SUPABASE_ANON_KEY: 'fake-anon-key-for-tests' }, fake: true },
+      { name: 'live', label: '운영 자료(.env)', env: {}, skip: liveUrl ? '' : 'PUBLIC_SUPABASE_URL 이 없어 운영 자료 빌드를 건너뜀' },
+    ];
+    for (const st of states) {
+      if (st.skip) {
+        console.log(`[fonts] ${st.label}: ${st.skip}`);
+        continue;
+      }
+      console.log(`[fonts] ${st.label} 빌드 → 글자 모으기`);
+      const fake = st.fake ? await startFakeSupabase({ port: FAKE_PORT, data: FAKE_TABLES, files: FAKE_FILES }) : null;
+      try {
+        await astroBuild(st.env);
+      } finally {
+        fake?.close();
+      }
+      skipDbText = st.fake ? DB_TEXT_SELECTOR : '';
+      collectBuilt = Boolean(st.fake);
+      usage = mergeUsage(usage, await collectOnce());
+    }
+    skipDbText = '';
+    collectBuilt = false;
+  }
   await mkdir(path.dirname(USAGE), { recursive: true });
   await writeFile(USAGE, JSON.stringify(usage, null, 2) + '\n');
   return usage;
@@ -298,7 +400,7 @@ async function walk(browser, routes, viewports) {
       await page
         .waitForFunction(() => document.querySelector('[data-admin-state]')?.textContent !== '불러오는 중…', undefined, { timeout: 5000 })
         .catch(() => {});
-      const got = await page.evaluate(collectText);
+      const got = await page.evaluate(collectText, skipDbText);
       for (const [key, v] of Object.entries(got)) {
         add(all, key, v.all);
         if (vp.fold) add(fold, key, v.fold);
