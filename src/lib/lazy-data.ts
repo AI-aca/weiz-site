@@ -70,26 +70,40 @@ function firstPaint(): Promise<void> {
 }
 
 /**
- * 구역이 화면 가까이(위아래 margin 안) 오거나 이미 지나간 뒤, 첫 화면이 끝나면(afterFirstScreen) 한 번 실행한다
- * run 이 약속을 돌려주면 끝난 뒤 구역에 data-loaded 를 단다(구역이 이유를 먼저 적었으면 그대로, 없으면 'ok' · 예외는 'error').
- * 기다리는 구역은 처음부터 data-lazy — 화면 시험(ui-audit harness settle)이 "아직 조회 중인 구역이 없음"을 이것으로 본다.
- * (docs/09: 조회는 구역이 가까워질 때). 통합 메인(hub-data) · 센터 메인(center/lib/dom)이 같이 쓴다.
- * 지켜보기는 처음부터 하고 "가까이 왔음"을 기억한다 — 예전에는 첫 화면이 끝난 뒤에야 지켜보기 시작해서, 그 전에
- * 구역을 지나쳐 내려간 경우(빠르게 내림 · 앵커로 아래에서 시작) 구역이 화면 밖이라 조회가 끝내 돌지 않았다(채점 #138 남은 것 2).
+ * 조회를 시작한 뒤 구역에 data-loaded 를 다는 시간 한계(ms). 넘으면 'timeout'(빌드 때 그림은 그대로, 늦게 끝난 조회는 화면을 바꾸고 표시도 고친다).
+ * 조회 한 번은 이보다 길 수 있다: 요청마다 10초(src/lib/supabase.ts) × postgrest-js 다시 시도 3번(1 · 2 · 4초 쉼) ≈ 47초, supabase 조각 import 는 한계 없음.
+ * 이 PC(Windows)의 브라우저 시험에서 로컬 조각 요청이 가끔 10~20초 멈춘다(채점 #145 B-2 — 단순 node 서버로도 같음, 2026-12-15 weiz-qa/reviews/138/followup/rework1).
+ */
+export const LAZY_DEADLINE_MS = 15_000;
+
+/**
+ * 구역이 화면 가까이(위아래 margin 안) 오면, 첫 화면이 끝난 뒤(afterFirstScreen) 한 번 실행한다(docs/09: 조회는 구역이 가까워질 때).
+ * 통합 메인(hub-data) · 센터 메인(center/lib/dom)이 같이 쓴다.
+ * - 지켜보기는 처음부터 한다: 첫 화면이 끝나기 전에 구역이 가까이 왔다가 지나가도(천천히 굴려 내려감) 그 사실을 기억했다가 첫 화면 뒤에 읽는다.
+ *   예전에는 첫 화면이 끝난 뒤에야 지켜보기 시작해, 그 사이 지나친 구역은 위로 다시 올라갈 때까지 읽지 않았다(채점 #138 남은 것 2).
+ * - 한 번에 멀리 뛰어(맨 아래로 · #구역 주소) 가까이 온 적이 없는 구역은 읽지 않는다 — 다시 가까이 오면(위아래 margin 안) 그때 읽는다
+ *   (안 보이는 구역을 미리 조회하지 않음, 총괄 결정 2026-12-15 #145 B-1). 위에서 늦게 바뀐 구역은 브라우저 스크롤 고정(overflow-anchor)으로 보던 화면이 튀지 않는다.
+ * - 기다리는 구역은 처음부터 data-lazy, run 이 약속을 돌려주면 끝난 뒤 data-loaded(구역이 이유를 먼저 적었으면 그대로, 없으면 'ok' · 예외는 'error'),
+ *   시작 뒤 LAZY_DEADLINE_MS 안에 안 끝나면 'timeout'. 화면 시험(ui-audit harness settle · ui-same 늦게 읽는 구역)이 이것을 본다.
  */
 export function whenNear(el: HTMLElement, run: () => void | Promise<unknown>, margin = '400px'): void {
   el.setAttribute('data-lazy', '');
-  const call = () =>
+  const call = () => {
+    const timer = setTimeout(() => {
+      el.dataset.loaded ??= 'timeout';
+    }, LAZY_DEADLINE_MS);
     void Promise.resolve()
       .then(run)
       .then(
         () => {
-          el.dataset.loaded ??= 'ok';
+          if (!el.dataset.loaded || el.dataset.loaded === 'timeout') el.dataset.loaded = 'ok';
         },
         () => {
-          el.dataset.loaded ??= 'error';
+          if (!el.dataset.loaded || el.dataset.loaded === 'timeout') el.dataset.loaded = 'error';
         },
-      );
+      )
+      .finally(() => clearTimeout(timer));
+  };
   if (!('IntersectionObserver' in window)) {
     void afterFirstScreen().then(call);
     return;
@@ -105,8 +119,7 @@ export function whenNear(el: HTMLElement, run: () => void | Promise<unknown>, ma
   };
   const observer = new IntersectionObserver(
     (entries) => {
-      // 가까이 들어왔거나, 이미 화면 위로 지나간 구역(처음 볼 때 아래에서 시작한 경우)
-      if (entries.some((e) => e.isIntersecting || e.boundingClientRect.bottom < 0)) {
+      if (entries.some((e) => e.isIntersecting)) {
         near = true;
         fire();
       }
