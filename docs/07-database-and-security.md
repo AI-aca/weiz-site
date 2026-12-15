@@ -457,6 +457,7 @@ await admin.rpc('ai_run_finish', { p_run_id, p_outcome: 'passed', p_output_maske
 | `gemini.ts` | REST fetch(SDK 없음) · 시간 한도 · 같은 모델 1회 다시 · 응답 해석 |
 | `errors.ts` | reason 나누기(DB · 제미나이 오류 글은 밖으로 내지 않음) |
 | `fake.ts` | 가짜 응답 묶음(`AI_WRITE_MODE=fake`, 메모의 `[가짜:…]` 표시로 경우 고르기) |
+| `look-*.ts` | 수업 살펴보기(class_look) 틀 — 아래 "수업 살펴보기" 절(미배포 · 기본 닫힘) |
 | `*.test.mjs` | 단위 시험(가짜 응답만, 네트워크 · 키 없음): `node --test supabase/functions/ai-write/*.test.mjs` |
 
 **접속 두 개**: 부른 사람 접속(`SUPABASE_ANON_KEY` + 요청의 Authorization)으로 `auth.getUser` · `admins` 자기 줄 · `centers` · `posts` · `results.school` 을 읽는다(RLS 그대로). 서버 접속(`SUPABASE_SERVICE_ROLE_KEY`, Supabase 가 함수 환경에 넣는 값 — 저장소 · 화면에 없음)으로는 `ai_run_begin` · `ai_run_finish` 두 함수만 부른다.
@@ -465,7 +466,7 @@ await admin.rpc('ai_run_finish', { p_run_id, p_outcome: 'passed', p_output_maske
 
 **동작 방식(비밀 값 `AI_WRITE_MODE`)**: 값 없음 · 모르는 값 = `off`(기록 없이 reason `off`) / `fake` = 제미나이를 부르지 않고 같은 모양의 가짜 응답(기록 `mode = 'fake'`) / `live` = 실제 호출, `GEMINI_API_KEY` 가 없으면 `off`(code `no_key`). `ai_limits` 가 꺼져 있으면 `ai_run_begin` 이 `ai_off` → reason `off`.
 
-**연 틀**: 기본은 학급개설안내(`class_open`)만. 설명회 · 간담회(`event_notice`)는 코드 · 시험까지 준비했고 닫혀 있다(reason `off`, code `template_closed`). 여는 방법: 비밀 값 `AI_WRITE_TEMPLATES=class_open,event_notice`(다시 배포 없이 — 승인 지점 A6).
+**연 틀**: 기본은 학급개설안내(`class_open`)만. 수업 살펴보기(`class_look`)도 코드 · 시험까지 있고 닫혀 있다(아래 절). 설명회 · 간담회(`event_notice`)는 코드 · 시험까지 준비했고 닫혀 있다(reason `off`, code `template_closed`). 여는 방법: 비밀 값 `AI_WRITE_TEMPLATES=class_open,event_notice`(다시 배포 없이 — 승인 지점 A6).
 
 **제미나이**: `POST …/v1beta/models/gemini-4-neon:generateContent`, 머리글 `x-goog-api-key`. 본문 `system_instruction` · `contents`(사용자 차례 하나) · `safetySettings`(HARASSMENT · HATE_SPEECH · SEXUALLY_EXPLICIT · DANGEROUS_CONTENT 네 범주 `BLOCK_MEDIUM_AND_ABOVE`) · `generationConfig`(`responseMimeType: application/json` · `responseJsonSchema` · `thinkingConfig.thinkingLevel`). temperature · top_p · top_k 는 보내지 않는다. 전체 110초(AbortController), 429(quota_exceeded 제외) · 500 · 503 이면 남은 시간이 30초 이상일 때 **같은 모델로** 한 번 더. **실패해도 다른(낮은) 모델로 바꾸지 않는다** — 모델은 코드 상수이고 비밀 값으로도 바꾸지 않는다. 생각 정도는 비밀 값 `AI_WRITE_THINKING_LEVEL`(low · medium · high · xhigh, 기본 high).
 
@@ -601,6 +602,26 @@ await admin.rpc('ai_run_finish', { p_run_id, p_outcome: 'passed', p_output_maske
 ### 가짜 응답(`AI_WRITE_MODE=fake`)
 
 메모에 표시가 없으면 원칙 1 을 지킨 "가짜 응답" 문장(통과). 표시가 있으면: `[가짜:불합격]` rejected · `[가짜:지시따름]` rejected(지시를 따른 척한 문장) · `[가짜:키]` key · `[가짜:결제]` billing · `[가짜:한도]` limit_google · `[가짜:느림]` timeout(504, 실제로 기다리지 않음) · `[가짜:차단]` blocked · `[가짜:고장]` error(503 두 번) · `[가짜:모양]` error(JSON 아님). 가짜 모드도 기록 시작 · 마침과 상한은 실제와 같다(`mode = 'fake'` 줄이 남음).
+
+### 수업 살펴보기(class_look) — 계획서 Kc7Lq2Wx9Tn4Rb8 P4 · **코드만(미배포 · 기본 닫힘)**
+
+수업 살펴보기 AI(원장님 요구 2026-12-16 · 총괄 결정 계획서 14-2). 운영 DB 표 · 칸 · 제약은 바꾸지 않는다(`ai_runs.template` 은 글자 칸, 기록 · 상한 · 글 1건 3번은 지금 함수 그대로). 서버에 올리기 · 비밀 값 `AI_WRITE_TEMPLATES` 에 `class_look` 넣기 · 실제 AI 시험은 원장님 승인 사항이다 — 그 전에는 `template_closed`.
+
+| 파일 | 하는 일 |
+|---|---|
+| `look-request.ts` | 걸음(step: first · answers · again) · 칸 검사 · 가리기(모든 칸의 확실 이름을 모아 모든 칸에서) · 근거 줄(m · p · a) · 허용 낱말 |
+| `look-photos.ts` | 사진 관문: 이 프로젝트 `media` 버킷 공개 주소 · 이 센터 `posts` 폴더 · `{uuid}.webp|jpg` 꼴 · 저장된 글의 `template_data.photo_checks` 에 같은 주소 줄(가림 기록 모양 — `record.ts` `isPhotoCheck` 와 같은 규칙)이 있는 사진만. 12장 · 장마다 2MB · 합 12MB · 첫 바이트로 WebP · JPEG |
+| `look-prompt.ts` | 지시(판 `CLASS_LOOK_PROMPT_VERSION`) · 걸음별 응답 모양 · 자료 JSON(사진 주소 없음) · 호출 1 에만 사진 조각(`inline_data`) |
+| `look-check.ts` | 응답 해석 · 검사 · 본문 잇기(`[이미지 a b c]` 줄은 검사 뒤 서버가) · `[참고]` 저장 모양 |
+| `look-handler.ts` | 흐름(관문 → 가리기 → 사진 읽기(기록 시작 전) → `ai_run_begin` → 제미나이 → 해석 · 검사 → `ai_run_finish`) |
+| `look-fake.ts` | 가짜 응답 F1~F6 꼴(`[가짜:충분]` 기본 · `흐름` · `사진적음` · `되묻기` · `섞임` · `근거없음`) |
+
+- **"가린 뒤에만 AI 로 간다"**: 화면은 사진을 다시 올리지 않고 공개 주소만 보낸다. 서버는 주소를 경로로 바꿔 꼴을 검사하고, 저장된 글(`post_id` 필수)의 가림 기록에 그 주소가 있을 때만 부른 사람 접속(RLS `can_manage`)의 저장소 읽기로 바이트를 읽는다. 주소로 fetch 하지 않으므로 바깥 주소로 나가는 요청이 없다. 하나라도 관문을 못 지나면 전체 거절(`look_photo_url` · `look_photo_unchecked`), 읽기 · 기록 · AI 없음. 사진은 호출 1 에만 읽어 보내고, 호출 2 · 다시 만들기는 글자만(관문 1 · 2 는 다시 본다). 기록(`ai_runs.input_masked`)에는 사진마다 가림 기록 숫자만 남기고 주소 · 바이트는 남기지 않는다.
+- **호출**: 호출 1(사진 + 메모 → 자료표 · 묶음 제안 · 글 또는 물음 최대 3개, 물음이 있으면 글 없음) · 호출 2(물음 답 + 자료표, 글자만 → 글, 물음 칸 없음 — 되묻기는 한 번) · 다시 만들기(글자만). 모두 글 1건 횟수(`per_post_tries`) 안.
+- **검사**(`look-check.ts` 머리말): 공용 `aiTextCheck`(원칙 1 · 금지 문구 · 개인정보 · 보이지 않는 글자 · 본사 실적 · 길이 `AI_LIMITS_FOR('class_look')`) + 말투(`toneGuard`) + 근거 번호(문장마다, 없는 번호 막음) · 반응 · 칭찬 · 다음 시간 낱말(선생님 글에 없으면 막음) · 다른 학원 · 기관 이름 · 느낌표 · "친구들" · 사진 묶음 번호 · 단계 4개 · 도입 80 · 마무리 90 · `[참고]` 주제 낱말 · 글 200 · 카드 칸. 숫자 · 학년 낱말은 근거 글(선생님 글 · 답 · 자료표)에 같은 글자가 있을 때만 허용하고(입시정보와 같은 `allowTerms`), 날짜 · 수량 모양("2개" · "3번")은 있어도 막는다. 하한(본문 400자 · 단계 3 · 사진 3)은 막지 않고 `short: true` + "자료가 적어 짧게 만들었습니다."
+- **요청 · 응답 약속 표**는 `handler.ts` 머리말 "수업 살펴보기" 절(화면 P5 가 그 표로 붙인다). 한도는 `src/lib/ai-guard.ts` `CLASS_LOOK_LIMITS` · `AI_LIMITS_FOR('class_look')`(본문 470 · 문단 6 · 문단 90, 띄어쓰기 뺀).
+- 시험: `look-unit.test.mjs`(요청 · 가리기 · 근거 · 사진 관문 · 프롬프트 · 해석 · 검사 · 본문 잇기 · 가짜 22건) · `look-handler.test.mjs`(흐름 12건 — 기본 닫힘 · 관문 전 거절 · 읽기 실패에 기록 없음 · live 흉내 사진 조각 · 기록에 주소 · 바이트 없음 · F1 · F2 · F4 · F5(물음 → 답 → 건너뛰기) · F6 · 근거없음 · 모양 오류 · 이름 의심 · 횟수).
+- 미확인: 사진 한 장의 토큰 수 · 긴 변 1024px 로 줄여 보내기(계획서 6-2 — Deno 함수에 그림 줄이기 도구가 없어 1600px 그대로 보낸다), 실제 모델이 근거 번호 · 물음 규칙을 지키는지(실제 시험 P7).
 
 ### 시험(`supabase/functions/ai-write/*.test.mjs`, 58건)
 
