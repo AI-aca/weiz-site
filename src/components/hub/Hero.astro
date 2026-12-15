@@ -283,6 +283,11 @@ const cards = (programs.subjects as Subject[])
     list-style: none;
   }
 
+  /* 칩은 처음부터 흐름 밖(스크립트 전후 넘김 화면 높이 같음, CLS 0). 자리는 스크립트가 준다 */
+  .hero__wrap :global(.hc__bar) {
+    position: absolute;
+  }
+
   /* 낮은 화면(320×568 등): 칩이 하단 바 위에 통째로 보이게 첫 장면 위 여백을 더 줄인다(카드는 첫 화면 밖이어도 됨 — 총괄 결정 2026-12-15) */
   @media (max-height: 600px) {
     .hero__wrap {
@@ -392,6 +397,10 @@ const cards = (programs.subjects as Subject[])
 
     .hero__actions {
       margin-top: 20px;
+    }
+
+    .hero__wrap :global(.hc__bar) {
+      position: sticky;
     }
 
     .hero__actions > :global(*) {
