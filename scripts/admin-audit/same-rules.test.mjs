@@ -242,6 +242,10 @@ test('E4 한글 없는 영어 한 낱말도 실패 · E7 글 한 번 장면에 �
   assert.deepEqual(single.fails, []);
   const hidden = errRun({ ...errPage('field', { invalid: [{ ...cells[0], errCovered: 12 }, cells[1]], fieldTexts: [H], focus: { onFirst: true, what: 'input' } }), oneMessage: true });
   assert.ok(hidden.fails.some((f) => f.includes('고정 줄과 겹침 12px')), hidden.fails.join('\n'));
+  const wide = (rowTops) => errRun({ ...errPage('field', { invalid: cells, fieldTexts: [H], focus: { onFirst: true, what: 'input' }, rowTops }), oneMessage: true, width: 1280 });
+  assert.ok(wide([[388, 472, 472]]).fails.some((f) => f.startsWith('줄 칸 높이(E9)')), 'E9 어긋남');
+  assert.deepEqual(wide([[388, 389, 388], [600, 600, 600]]).fails, []);
+  assert.deepEqual(errRun({ ...errPage('field', { invalid: cells, fieldTexts: [H], focus: { onFirst: true, what: 'input' }, rowTops: [[100, 200]] }), oneMessage: true, width: 360 }).fails, [], '360 은 한 줄 한 칸');
   const want = '지금 쓰는 비밀번호와 다른 비밀번호를 정하세요.';
   const generic = errRun({ ...errPage('server', { boxes: [{ text: '저장하지 못했습니다. 잠시 뒤 다시 해 보세요.', inView: true }] }), expect: want });
   assert.ok(generic.fails.some((f) => f.startsWith('기대 글(E8)')), generic.fails.join('\n'));

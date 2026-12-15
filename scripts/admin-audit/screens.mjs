@@ -544,6 +544,16 @@ export const SCREENS = [
     },
   },
   {
+    key: 'event-edit-forbidden', error: 'server', name: '설명회 고치기(서버 영어 한 낱말)', path: '/admin/events/', roles: ['manager'], ready: '.adm-card',
+    before: (page) => failWrite(page, 'events', { status: 403, code: 'XX000', message: 'Forbidden' }),
+    open: async (page) => {
+      await page.locator('.adm-card', { hasText: '학부모 간담회' }).locator('button[data-row-edit]').click();
+      await page.locator('dialog[open]').waitFor();
+      await page.locator('dialog[open] .adm-dialog__footer .adm-btn--primary').first().click();
+      await page.locator('dialog[open] .adm-form__error:not([hidden])').waitFor();
+    },
+  },
+  {
     key: 'reset-same-password', error: 'field', expect: '지금 쓰는 비밀번호와 다른 비밀번호를 정하세요.', name: '비밀번호 재설정(지금과 같은 비밀번호)', path: '/admin/reset/', roles: ['manager'], ready: '[data-newpw-form]:not([hidden])',
     before: (page) => page.route(/\/auth\/v1\/user/, (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 422, json: { code: 'same_password', error_code: 'same_password', msg: 'New password should be different from the old password.' } }) : route.fallback())),
     open: async (page) => {

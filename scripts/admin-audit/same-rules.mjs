@@ -31,6 +31,7 @@
  *   E8 기대 글 장면(expect — 같은 비밀번호 등 자주 나는 서버 거절)은 그 글이 칸 아래 글이나 상자에 보임
  *   E7 글 한 번 장면(oneMessage — 표 머리 줄)은 칸 아래 오류 글이 1개(빈 칸마다 같은 글을 되풀이하지 않음, 칸들은 aria-describedby 로 그 글을 함께 가리킴)
  *      그 글과 첫 빈 칸이 화면 안이고, 글이 아래 고정 단추 줄 · 창 머리와 겹치는 높이 0px
+ *   E9 768px 이상에서 표 넣기 줄 묶음(머리 줄 · 줄 1 …)의 입력 칸 위 끝이 같음(차이 1px 이하) — 칸 아래 오류 글이 다른 칸을 밀어 내리지 않음(PR #152 채점 뒤)
  * 의도된 차이는 INTENDED 에 이유와 함께 적는다(여기 없는 차이는 실패).
  */
 
@@ -156,6 +157,14 @@ export function checkErrors(v) {
       const first = e.invalid.find((x) => x.err);
       if (first && (!first.inView || !first.errInView || first.errCovered))
         fails.push(`칸 글 한 번(E7): ${at} 첫 빈 칸 · 그 글이 화면 안에 함께 보이지 않음(칸 ${first.inView ? '보임' : '안 보임'} · 글 ${first.errInView ? '보임' : '안 보임'} · 고정 줄과 겹침 ${first.errCovered ?? '-'}px)`);
+    }
+    // E9 줄 칸 높이: 한 줄에 놓인 표 칸들의 입력 칸 위 끝
+    if (p.width >= 768 && (e.rowTops ?? []).length) {
+      checks += 1;
+      for (const tops of e.rowTops) {
+        if (tops.length > 1 && Math.max(...tops) - Math.min(...tops) > 1)
+          fails.push(`줄 칸 높이(E9): ${at} 같은 줄 표 칸의 입력 칸 위 끝이 다름(y ${tops.join(' · ')}) — 줄 칸을 위 끝에 맞춘다`);
+      }
     }
     if (p.error === 'fixed') {
       checks += 1;

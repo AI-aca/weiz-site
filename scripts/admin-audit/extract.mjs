@@ -308,6 +308,8 @@ export function errorsInPage() {
     fieldTexts: [...document.querySelectorAll('.adm-field__error')].filter((x) => vis(x) && text(x)).map(text),
     // 상태 줄(role=status — 붙여넣기 건수 줄 등, 알림 띠 빼고): 칸 글과 같은 글이 또 보이는지(E5)
     statuses: [...document.querySelectorAll('[role="status"]:not(.adm-toast)')].filter((x) => vis(x) && text(x)).map(text),
+    // 줄 묶음(표 넣기 머리 줄 · 본문 줄)마다 입력 칸 위 끝 y — 같은 줄 칸이 한 높이에 놓이는가(E9)
+    rowTops: [...document.querySelectorAll('.adm-table-row')].filter(vis).map((r) => [...r.querySelectorAll('input')].filter(vis).map((x) => rect(x).top)),
     vh: window.innerHeight,
   };
 }
