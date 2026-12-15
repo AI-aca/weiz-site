@@ -74,11 +74,11 @@ test('(나) 계속 안 열림: 다시 열어도 전과 같이 TimeoutError 로 �
   const before = { ...stallCounts };
   const page = await browser.newPage();
   const t0 = Date.now();
-  await assert.rejects(page.goto(`${base}/never`, { timeout: 15_000 }), (e) => e.name === 'TimeoutError' && /Timeout 15000ms exceeded/.test(e.message));
+  await assert.rejects(page.goto(`${base}/never`, { timeout: 15_000 }), (e) => e.name === 'TimeoutError' && /Timeout 30000ms exceeded/.test(e.message));
   const ms = Date.now() - t0;
   assert.equal(seen.get('/never'), 2, '첫 시도 · 다시 열기 두 번만(그 이상 되풀이하지 않음)');
   assert.equal(stallCounts.reopened - before.reopened, 1);
-  assert.ok(ms >= FIRST_TRY_MS + 15_000 - 500, `원래 상한(15초)을 다시 열기에 모두 썼다: ${ms}ms`);
+  assert.ok(ms >= FIRST_TRY_MS + 30_000 - 500, `다시 열기는 원래 상한(15초) × 2 를 썼다: ${ms}ms`);
   // 다시 고치기 전 꼴(시간 초과 아닌 오류)은 다시 열지 않고 바로 실패
   await assert.rejects(page.goto('http://127.0.0.1:1/'), (e) => e.name !== 'TimeoutError');
   assert.equal(stallCounts.reopened - before.reopened, 1, '연결 거부는 다시 열지 않음');

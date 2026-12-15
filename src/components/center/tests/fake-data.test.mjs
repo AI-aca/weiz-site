@@ -13,7 +13,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { idle, stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
+import { STALL_WAIT_MS, idle, stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { answer } from '../../../../verify/fake-postgrest.mjs';
 import { EV_HUB, FAKE_FILES, FAKE_RESULT_ENTRIES, FAKE_TABLES, LATE_POSTS, withoutResultTables } from '../../../../verify/fake-data.mjs';
@@ -161,7 +161,7 @@ async function scrollThrough(page, ready) {
   for (const [id, fn] of ready) {
     // 감춘 칸(빌드 때 실적 0건 등)은 화면 위치가 없으므로 스크롤하지 않고 조회 결과만 기다린다.
     if (await page.locator(`#${id}`).isVisible()) await page.locator(`#${id}`).scrollIntoViewIfNeeded();
-    await page.waitForFunction(fn, undefined, { timeout: 10_000 });
+    await page.waitForFunction(fn, undefined, { timeout: STALL_WAIT_MS }); // 멈춤(10초) 회차에 조회가 10초를 넘긴 일이 있었다
   }
   await page.locator('#map').scrollIntoViewIfNeeded();
 }
@@ -285,7 +285,7 @@ const LIST_LOADED = '[data-post-list][data-loaded]';
 async function nearAndWait(page, id, fn) {
   await page.waitForLoadState('load');
   await page.locator(`#${id}`).scrollIntoViewIfNeeded();
-  if (fn) await page.waitForFunction(fn, undefined, { timeout: 10_000 });
+  if (fn) await page.waitForFunction(fn, undefined, { timeout: STALL_WAIT_MS });
   else await page.waitForTimeout(2500);
 }
 
@@ -372,7 +372,7 @@ test('글 목록 0건: 센터 이야기·공지사항·통합 공지 목록이 "
   const data = { ...DATA, posts: [] };
   for (const pathname of ['/sanbon/stories/', '/songdo/notices/', '/notices/']) {
     const { page, errors, context } = await open(pathname, 360, { data });
-    await page.locator('[data-status]:not([hidden])').waitFor({ timeout: 10_000 });
+    await page.locator('[data-status]:not([hidden])').waitFor({ timeout: STALL_WAIT_MS });
     assert.equal(await page.locator('[data-status]').textContent(), EMPTY, pathname);
     assert.equal(await page.locator('[data-list] > li').count(), 0, pathname);
     assert.deepEqual(errors, []);
@@ -462,7 +462,7 @@ test('산본 센터 이야기 목록: 0건 "준비 중입니다" → 조회로 �
   };
   const data = { ...DATA, posts: [...DATA.posts, late] };
   const a = await open('/sanbon/stories/', 360, { data });
-  await a.page.locator('[data-list] > li').first().waitFor({ timeout: 10_000 });
+  await a.page.locator('[data-list] > li').first().waitFor({ timeout: STALL_WAIT_MS });
   assert.deepEqual(await a.page.locator('[data-list] [data-slot="title"]').allTextContents(), ['[가짜] 산본 이모저모 소식']);
   assert.equal(await a.page.locator('[data-list] a').first().getAttribute('href'), '/sanbon/stories/view/?no=902', '빌드 뒤 글은 대체 주소');
   assert.equal(await a.page.locator('[data-status]').isHidden(), true);
@@ -472,7 +472,7 @@ test('산본 센터 이야기 목록: 0건 "준비 중입니다" → 조회로 �
   const b = await open(`/sanbon/stories/?category=${encodeURIComponent('내신분석')}`, 360, { data });
   assert.equal(await b.page.locator('[data-category="내신분석"]').getAttribute('aria-current'), 'true');
   await idle(b.page, LIST_LOADED);
-  await b.page.locator('[data-status]', { hasText: "'내신분석' 분류의 글이 없습니다." }).waitFor({ timeout: 10_000 });
+  await b.page.locator('[data-status]', { hasText: "'내신분석' 분류의 글이 없습니다." }).waitFor({ timeout: STALL_WAIT_MS });
   assert.equal(await b.page.locator('[data-list] > li').count(), 0);
   await b.context.close();
 });

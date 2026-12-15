@@ -16,12 +16,19 @@
  */
 import { writeSync } from 'node:fs';
 
-/** 첫 시도 상한(ms). 평소 쪽 열기는 1초 안 — 이보다 길면 멈춤으로 보고 한 번만 다시 연다(다시 열 때는 원래 상한 전체). */
+/** 첫 시도 상한(ms). 평소 쪽 열기는 1초 안 — 이보다 길면 멈춤으로 보고 한 번만 다시 연다(다시 열 때는 원래 상한 × 2). */
 export const FIRST_TRY_MS = 10_000;
 /** networkidle 상한(ms). 넘기면 세고, 그 시험이 실제로 기다리는 조건(ready)으로 넘어간다. */
 export const IDLE_CAP_MS = 10_000;
 /** Playwright 기본 쪽 열기 상한(page.setDefaultNavigationTimeout 을 쓰지 않는 시험 기준) */
 const NAV_DEFAULT_MS = 30_000;
+/**
+ * 다시 열 때의 상한 = 원래 상한 × 2. 멈춤이 40초를 넘긴 회차가 있었다(2026-12-15 ci:local center-fake: 첫 10초 + 다시 30초 모두 넘김,
+ * 같은 날 잰 값 49.6초). 끝내 안 열리면 그만큼 늦게 실패할 뿐 실패는 그대로다.
+ */
+const RETRY_FACTOR = 2;
+/** 조회 끝 같은 조건을 기다리는 상한(ms) — 10초 멈춤보다 넉넉히. 시험이 10초 상한을 따로 줄 까닭이 없는 곳에서 쓴다. */
+export const STALL_WAIT_MS = 30_000;
 
 export const stallCounts = { reopened: 0, idleCapped: 0 };
 
@@ -82,7 +89,7 @@ function guardPage(page) {
         if (!isTimeout(e) || page.isClosed()) throw e;
         stallCounts.reopened += 1;
         say(`멈춤 대비: ${name} ${FIRST_TRY_MS / 1000}초 넘김 → 한 번 다시 엶(${name === 'goto' ? args[0] : page.url()})`);
-        return call(args, full);
+        return call(args, full * RETRY_FACTOR);
       }
     };
   }
