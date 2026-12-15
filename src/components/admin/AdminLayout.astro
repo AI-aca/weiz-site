@@ -24,7 +24,7 @@ const { title, active, bare = false } = Astro.props;
   <div class="adm">
     <header class="adm-top">
       {/* 로고 그림은 alt=""(Logo.astro) — 화면 읽기 이름은 "{BRAND} 관리자" 한 번(480px 미만에서 눈에만 숨긴 글자도 읽힌다) */}
-      <a class="adm-brand" href="/admin/"><Logo tone="light" class="adm-brand__logo" /><span><span class="adm-brand__word sr-only">{BRAND}</span> 관리자</span></a>
+      <a class="adm-brand" href="/admin/"><Logo tone="light" mark class="adm-brand__logo" /><span><span class="adm-brand__word sr-only">{BRAND}</span> 관리자</span></a>
       {
         !bare && (
           <div class="adm-top__user">
