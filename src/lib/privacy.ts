@@ -38,9 +38,19 @@ export const SCHEDULE_ITEM = '희망 날짜·시간';
 /** 선택 항목 — 진단 테스트 · 상담의 관심 분야 단추와 기타 한 줄 글 칸(설명회·간담회 참석에는 없음) */
 export const OPTIONAL_ITEMS: readonly string[] = ['관심 분야(기타 직접 입력 포함)'];
 
-/** 동의를 거부할 권리와 불이익. action = "예약" */
+/** 동의를 거부할 권리와 불이익 — 앞 두 문장(모든 종류). action = "예약" */
+export function refusalMain(action: string): string {
+  return `동의를 거부할 수 있습니다. 필수 항목에 동의하지 않으면 온라인으로 ${action}할 수 없으며, 센터 전화로 문의하실 수 있습니다.`;
+}
+
+/** 동의를 거부할 권리 — 뒷문장. 선택 항목이 있는 종류(진단 테스트 · 상담)에서만 보인다(설명회·간담회 참석은 선택 항목 없음) */
+export function refusalOptional(action: string): string {
+  return `선택 항목은 적지 않아도 ${action}할 수 있습니다.`;
+}
+
+/** 동의를 거부할 권리 전문(선택 항목이 있는 종류) */
 export function refusalText(action: string): string {
-  return `동의를 거부할 수 있습니다. 필수 항목에 동의하지 않으면 온라인으로 ${action}할 수 없으며, 센터 전화로 문의하실 수 있습니다. 선택 항목은 적지 않아도 ${action}할 수 있습니다.`;
+  return `${refusalMain(action)} ${refusalOptional(action)}`;
 }
 
 /** 법정대리인(동의 묶음 · 처리방침 6절) — 법 제22조의2①, 시행령 제17조의2①6호(전화로 알리고 동의를 받는 방법) */

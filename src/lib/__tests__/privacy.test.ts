@@ -21,6 +21,8 @@ import {
   RETENTION_POLICY,
   RETENTION_YEARS,
   SCHEDULE_ITEM,
+  refusalMain,
+  refusalOptional,
   refusalText,
 } from '../privacy.ts';
 
@@ -29,6 +31,7 @@ const consent = read('src/components/forms/internal/Consent.astro');
 const policy = read('src/pages/privacy/index.astro');
 const inbox = read('src/lib/admin/screens/inbox.ts');
 const sql = read('supabase/inquiries-retention.sql');
+const formCss = read('src/components/forms/internal/form.css');
 
 /** 주석을 뺀 소스(설명 주석에 적힌 말은 화면에 나오지 않는다) */
 const code = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
@@ -56,11 +59,27 @@ test('보관 기간: 두 화면이 상수를 쓰고 기간 글자를 따로 적�
 
 test('동의 묶음: "확정 필요" 자리표시가 남지 않고, 정한 문구를 상수로 쓴다', () => {
   assert.doesNotMatch(consent, /확정 필요|확인 필요|원장님 확정/);
-  for (const name of ['PURPOSE', 'GUARDIAN_TEXT', 'REQUIRED_ITEMS', 'OPTIONAL_ITEMS', 'SCHEDULE_ITEM', 'refusalText(action)']) {
+  for (const name of ['PURPOSE', 'GUARDIAN_TEXT', 'REQUIRED_ITEMS', 'OPTIONAL_ITEMS', 'SCHEDULE_ITEM', 'refusalMain(action)']) {
     assert.ok(code(consent).includes(`{${name}`), `Consent.astro 가 ${name} 를 쓴다`);
   }
   // 동의 칸은 미리 체크하지 않는다
   assert.doesNotMatch(code(consent), /\bchecked\b/);
+});
+
+test('동의 묶음: 수집 주체는 바깥 줄에만, 거부 권리 뒷문장은 선택 줄을 따라 숨는다(채점 #151)', () => {
+  // 펼친 목록(dl)에 "수집 주체" 줄을 다시 쓰지 않는다 — 바깥 줄(bf-consent__corp)에 한 번
+  const list = code(consent).slice(code(consent).indexOf('<dl'), code(consent).indexOf('</dl>'));
+  assert.doesNotMatch(list, /수집 주체|data-consent-corp/);
+  assert.match(code(consent), /class="bf-consent__corp"[\s\S]*?수집 주체: <span data-consent-corp>/);
+  // 뒷문장은 따로 감싸고, 선택 줄(data-terms-optional)이 hidden 이면 CSS 가 숨긴다
+  assert.match(code(consent), /<span data-refuse-optional>\s*\{refusalOptional\(action\)\}<\/span>/);
+  assert.match(formCss, /\.bf-terms:has\(\[data-terms-optional\]\[hidden\]\) \[data-refuse-optional\] \{\s*display: none;/);
+  assert.equal(refusalText('예약'), `${refusalMain('예약')} ${refusalOptional('예약')}`);
+});
+
+test('처리방침 쿠키 문단: 저장 범위를 방문자 화면 · 관리자 화면으로 나눠 적는다(채점 #151)', () => {
+  assert.match(code(policy), /방문자 화면은 브라우저 저장소\(localStorage\)에 두 가지만 저장합니다/);
+  assert.match(code(policy), /관리자 화면은 로그인 유지/);
 });
 
 test('처리방침: 목적 · 항목 · 법정대리인 문장을 동의 묶음과 같은 상수에서 꺼낸다', () => {

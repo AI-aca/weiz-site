@@ -8,9 +8,12 @@
  *   (schedule: 희망 날짜·시간, notevent: 선택 줄 — 설명회·간담회 참석에는 둘 다 없음). 글 속 예약 창(posts/reserve.ts)도 같은 규칙으로 숨긴다.
  * - 보유·이용 기간은 굵게(개인정보 처리 방법에 관한 고시 제4조, 시행령 제17조③3호).
  * - 동의 칸은 미리 체크하지 않는다.
+ * - 수집 주체는 체크 칸 바로 아래 줄에만 둔다(펼친 목록에 다시 쓰지 않음 — 채점 #151, 360 에서 펼친 높이 줄이기).
+ * - 거부 권리 뒷문장(선택 항목)은 선택 줄이 숨으면 같이 숨는다(form.css 의 :has 규칙 — 선택 줄의 hidden 을 따름. 스크립트는
+ *   선택 줄만 바꾸므로 세 예약 화면 · 글 속 예약 창이 같이 맞는다).
  */
 import FieldError from './FieldError.astro';
-import { GUARDIAN_TEXT, OPTIONAL_ITEMS, PURPOSE, REQUIRED_ITEMS, RETENTION_CONSENT, SCHEDULE_ITEM, refusalText } from '../../../lib/privacy';
+import { GUARDIAN_TEXT, OPTIONAL_ITEMS, PURPOSE, REQUIRED_ITEMS, RETENTION_CONSENT, SCHEDULE_ITEM, refusalMain, refusalOptional } from '../../../lib/privacy';
 
 interface Props {
   idPrefix: string;
@@ -48,10 +51,6 @@ const errorId = `${idPrefix}-privacy_agreed-error`;
     <div class="bf-terms">
       <dl class="bf-terms__list">
       <div>
-        <dt>수집 주체</dt>
-        <dd><span data-consent-corp>{corpName}</span></dd>
-      </div>
-      <div>
         <dt>수집 항목</dt>
         <dd>
           <p data-terms-required>
@@ -70,7 +69,7 @@ const errorId = `${idPrefix}-privacy_agreed-error`;
       </div>
       <div>
         <dt>동의를 거부할 권리</dt>
-        <dd>{refusalText(action)}</dd>
+        <dd>{refusalMain(action)}<span data-refuse-optional> {refusalOptional(action)}</span></dd>
       </div>
       <div>
         <dt>법정대리인</dt>

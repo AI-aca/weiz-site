@@ -178,6 +178,11 @@
   color: var(--c-ink);
 }
 
+/* 선택 항목이 없는 종류(설명회·간담회 참석 — 선택 줄 hidden)에서는 거부 권리의 선택 항목 문장도 숨긴다(Consent.astro) */
+.bf-terms:has([data-terms-optional][hidden]) [data-refuse-optional] {
+  display: none;
+}
+
 .bf-terms a {
   display: inline-flex;
   align-items: center;
