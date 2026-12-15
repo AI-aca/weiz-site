@@ -283,7 +283,7 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
       await n.locator('[data-field="student_name"]').fill('가짜공개');
       await n.locator('[data-field="year_mode"]').selectOption('none');
       await n.getByRole('button', { name: '저장하고 공개' }).click();
-      await n.locator('.adm-form__error').getByText('연도 없음은 영재교육원 · 경시대회만 고를 수 있습니다.').waitFor();
+      await n.locator('[data-field-error]').getByText('연도 없음은 영재교육원 · 경시대회만 고를 수 있습니다.').waitFor();
       await n.locator('[data-field="year_mode"]').selectOption('exact');
       await n.locator('[data-field="school_year"]').fill('2027');
       await n.getByRole('button', { name: '저장하고 공개' }).click();

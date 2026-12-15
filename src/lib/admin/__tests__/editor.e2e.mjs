@@ -188,7 +188,10 @@ async function main() {
         assert.equal(await panel.locator('[data-table-head] input').count(), 4);
         // 머리 줄을 비우면 넣지 않는다
         await panel.locator('[data-table-insert]').click();
-        await panel.getByText('머리 줄의 칸을 모두 채우세요', { exact: false }).waitFor();
+        // 빈 머리 칸마다 칸 바로 아래에 글(PR #149 후속) — 같은 글 하나뿐이므로 묶음 상자는 숨김
+        await panel.locator('[data-table-cell="h-0"][aria-invalid="true"]').waitFor();
+        assert.equal(await panel.locator('[data-field-error]').count(), 4, '빈 머리 칸마다 칸 아래 글');
+        assert.equal(await panel.locator('.adm-form__error').isHidden(), true, '칸 글과 같은 글을 상자에 또 보입니다');
         assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-table-cell')), 'h-0');
         const heads = ['단계', '시기', '하는 일', '[가짜] 지울 칸'];
         for (const [j, v] of heads.entries()) await panel.locator(`[data-table-cell="h-${j}"]`).fill(v);
