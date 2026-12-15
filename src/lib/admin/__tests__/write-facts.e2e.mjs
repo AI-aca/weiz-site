@@ -18,7 +18,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { MANAGER, ROOT, checkScreen, mock } from './mock.mjs';
 import { checkBar, request, stepNow, waitDrawn } from './write.e2e.mjs';
-import { fakePhotos, passMask } from './photo-mask.e2e.mjs';
+import { fakePhotos, passMask, waitMask } from './photo-mask.e2e.mjs';
 import { factsSaveData } from '../../post-template.ts';
 import { toneCheck } from '../../tone.ts';
 
@@ -440,6 +440,22 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
     assert.deepEqual(await lines(page, 'activities'), ['[가짜] 첫째 줄', '[가짜] 둘째 줄', '[가짜] 셋째 줄']);
     await tabTo('[data-field="body"]');
     await page.keyboard.type('가짜 시험 본문입니다. 자판으로 썼습니다.');
+    // 사진 3장: 파일 고르기 창은 운영체제 창이라 시험이 파일을 넣고, 가리기 화면은 자판으로(확인 칸 Space → [이 사진 올리기] Enter)
+    await page.locator('[data-photo-input]').setInputFiles([photos.four, photos.empty, photos.back]);
+    for (let i = 0; i < 3; i += 1) {
+      await waitMask(page);
+      const step = await page.locator('[data-mask-step]').textContent();
+      await tabTo('[data-mask-confirm]');
+      await page.keyboard.press('Space');
+      await tabTo('[data-mask-upload]');
+      await page.keyboard.press('Enter');
+      if (await page.locator('[data-mask-ask]:not([hidden])').isVisible()) {
+        await tabTo('[data-mask-ask-yes]');
+        await page.keyboard.press('Enter');
+      }
+      await page.waitForFunction((b) => !document.querySelector('[data-mask-dialog]') || document.querySelector('[data-mask-step]')?.textContent !== b, step);
+    }
+    await page.waitForFunction(() => document.querySelectorAll('.adm-photo[data-status="ready"]').length === 3 && !document.querySelector('.adm-photo[data-status="working"]'), null, { timeout: 60_000 });
     await tabTo('[data-post-actions] [data-action="next"]');
     await page.keyboard.press('Enter');
     await page.locator('[data-write-step="preview"]').waitFor();

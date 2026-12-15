@@ -742,7 +742,6 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const c = autoCategory();
     if (c !== null) state.category = c;
   }
-  /** 저장할 틀 자료: 반 목록 · 소식지 틀이면 그 자료, 요점 상자 틀이면 factsSaveData(아는 칸만, 넣은 값이 없거나 걸리면 null), 자료 없는 틀이면 null */
   /** 사진이 가리기를 거치는 글(센터 이야기)인가 — ../template-gate.ts maskedPhotos */
   function masked(): boolean {
     return maskedPhotos(typeOf(), state.template);
@@ -758,6 +757,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     delete rest.photo_checks;
     return { ...rest, photo_checks: orderChecks(state.images.map((i) => i.url), state.checks) };
   }
+  /** 저장할 틀 자료: 반 목록 · 소식지 틀이면 그 자료, 요점 상자 틀이면 factsSaveData(아는 칸만, 넣은 값이 없거나 걸리면 null), 자료 없는 틀이면 null. 센터 이야기 글은 사진 가림 기록을 붙인다(withChecks) */
   function tdata(): Record<string, unknown> | null {
     const data = rawTdata();
     return masked() ? withChecks(data) : data;
