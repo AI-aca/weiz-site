@@ -26,6 +26,7 @@ import {
   type ResultSettings,
   type ResultsLoad,
 } from '../results.ts';
+import { plainServerText } from './dom.ts';
 
 /** 관리자 칸(9B authenticated 16칸 = 방문자 14칸 + 넣은 센터 · 고친 시각) */
 export const ENTRY_ADMIN_COLUMNS = `${ENTRY_PUBLIC_COLUMNS}, center_id, updated_at`;
@@ -183,7 +184,7 @@ export function entryErrorText(error: DbError): string {
   if (!error) return '알 수 없는 오류가 났습니다.';
   const msg = error.message ?? '';
   if (isMissingRelation(error) || error.code === 'PGRST202') return RESULT_TEXT.missing;
-  if (/[가-힣]/.test(msg)) return msg;
+  if (/[가-힣]/.test(msg)) return plainServerText(msg);
   const name = /constraint "([\w]+)"/.exec(msg)?.[1];
   if (name && CONSTRAINT_TEXT[name]) return CONSTRAINT_TEXT[name];
   if (error.code === '23502') return '빠진 필수 칸이 있습니다(구분 · 합격 학교 · 이름 · 보일 센터).';
@@ -191,7 +192,8 @@ export function entryErrorText(error: DbError): string {
   if (error.code === '428C9') return '가린 이름은 저장할 때 자동으로 만듭니다. 이름 칸만 고치세요.';
   if (error.code === '42501' || /row-level security|permission denied/i.test(msg)) return RESULT_TEXT.denied;
   if (/Failed to fetch|NetworkError|aborted|timeout/i.test(msg)) return RESULT_TEXT.network;
-  return `저장하지 못했습니다: ${msg}`;
+  // 그 밖의 영어 원문은 보이지 않는다(콘솔에만 — PR #149 후속)
+  return plainServerText(msg);
 }
 
 // ── 읽기 ────────────────────────────────────────────────

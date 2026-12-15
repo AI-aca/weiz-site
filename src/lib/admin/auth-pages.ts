@@ -4,6 +4,8 @@
  */
 import { afterFirstScreen, lazySupabase } from '../lazy-data';
 import { notePurged, purgeExpired } from './editor/draft';
+import { plainServerText } from './dom';
+import { clearFieldErrors, revealBox, showFieldErrors } from './field-error';
 
 /**
  * supabase-js(약 56KB gzip)는 정적 import 하지 않는다(src/lib/lazy-data.ts). 로그인 화면의 첫 화면은 정적 HTML 이라
@@ -22,6 +24,22 @@ const NO_CONFIG = 'Supabase 접속 정보 없이 빌드된 사이트라 로그�
 /** Auth 설정의 최소 길이와 같게 둔다(docs/07 보안 체크: 비밀번호 최소 10자). */
 export const MIN_PASSWORD = 10;
 
+/**
+ * 새 비밀번호 저장 거절 글(Supabase Auth 영어 원문 → 쉬운 한국어, PR #149 후속).
+ * 쉬운 비밀번호(weak_password · "Password is known to be weak")는 따로, 짧은 비밀번호는 칸 검사와 같은 글, 연결 실패는 errorText 와 같은 글,
+ * 그 밖은 원문을 콘솔에만 남기고 "저장하지 못했습니다. 잠시 뒤 다시 해 보세요."
+ */
+export function passwordErrorText(error: { message?: string; code?: string }): string {
+  const msg = error.message ?? '';
+  if (error.code === 'weak_password' || /weak|pwned|known to be/i.test(msg)) {
+    if (/at least|characters/i.test(msg)) return `비밀번호는 ${MIN_PASSWORD}자 이상이어야 합니다.`;
+    return '비밀번호를 바꾸지 못했습니다. 너무 쉬운 비밀번호입니다. 다른 비밀번호를 정하세요.';
+  }
+  if (/at least \d+ characters/i.test(msg)) return `비밀번호는 ${MIN_PASSWORD}자 이상이어야 합니다.`;
+  if (/Failed to fetch|NetworkError|aborted|timeout/i.test(msg)) return '서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.';
+  return plainServerText(msg);
+}
+
 function el<T extends HTMLElement>(selector: string): T {
   const found = document.querySelector<T>(selector);
   if (!found) throw new Error(`화면 요소를 찾지 못했습니다: ${selector}`);
@@ -31,6 +49,8 @@ function el<T extends HTMLElement>(selector: string): T {
 function say(box: HTMLElement, text: string): void {
   box.textContent = text;
   box.hidden = false;
+  // 칸과 상관없는 오류(서버 거절 등)는 단추 바로 위 상자 — 화면 밖이면 들인다(./field-error.ts)
+  revealBox(box);
 }
 
 export async function initLogin(): Promise<void> {
@@ -49,10 +69,23 @@ export async function initLogin(): Promise<void> {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     message.hidden = true;
+    clearFieldErrors(form);
     const fd = new FormData(form);
     const email = String(fd.get('email') ?? '').trim();
     const password = String(fd.get('password') ?? '');
-    if (!email || !password) return say(message, '이메일과 비밀번호를 입력하세요.');
+    if (!email || !password) {
+      say(message, '이메일과 비밀번호를 입력하세요.');
+      // 빈 칸마다 바로 아래 글, 첫 빈 칸으로 초점(총괄 결정 2026-12-15).
+      // 상자는 둘 다 비었을 때만 — 하나만 비었거나 하나를 채우면 칸 글만 남긴다(같은 글 두 번 보이지 않게, PR #149 후속)
+      showFieldErrors(
+        [
+          [email ? null : el<HTMLInputElement>('#login-email'), '이메일을 입력하세요.'],
+          [password ? null : el<HTMLInputElement>('#login-password'), '비밀번호를 입력하세요.'],
+        ],
+        { box: message, summary: (left) => (left.length > 1 ? '이메일과 비밀번호를 입력하세요.' : left.join(' ')) },
+      );
+      return;
+    }
 
     submit.disabled = true;
     submit.textContent = '확인 중…';
@@ -85,7 +118,12 @@ export async function initLogin(): Promise<void> {
   resetForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const email = String(new FormData(resetForm).get('email') ?? '').trim();
-    if (!email) return say(resetMessage, '이메일을 입력하세요.');
+    clearFieldErrors(resetForm);
+    if (!email) {
+      say(resetMessage, '이메일을 입력하세요.');
+      showFieldErrors([[el<HTMLInputElement>('#reset-email'), '이메일을 입력하세요.']], { box: resetMessage });
+      return;
+    }
     const button = resetForm.querySelector<HTMLButtonElement>('button[type="submit"]');
     if (button) button.disabled = true;
     const supabase = await lazySupabase().catch(() => null);
@@ -139,13 +177,23 @@ export async function initReset(): Promise<void> {
     const fd = new FormData(form);
     const pw = String(fd.get('password') ?? '');
     const pw2 = String(fd.get('password2') ?? '');
-    if (pw.length < MIN_PASSWORD) return say(message, `비밀번호는 ${MIN_PASSWORD}자 이상이어야 합니다.`);
-    if (pw !== pw2) return say(message, '두 비밀번호가 같지 않습니다.');
+    message.hidden = true;
+    clearFieldErrors(form);
+    // 칸 오류는 한 번에 모두 — 칸 바로 아래 글, 첫 칸으로 초점. 단추 위 상자에도 같은 글
+    const bad: [HTMLElement, string][] = [];
+    if (pw.length < MIN_PASSWORD) bad.push([el<HTMLInputElement>('#newpw'), `비밀번호는 ${MIN_PASSWORD}자 이상이어야 합니다.`]);
+    if (pw !== pw2) bad.push([el<HTMLInputElement>('#newpw2'), '두 비밀번호가 같지 않습니다.']);
+    if (bad.length) {
+      say(message, bad.map(([, m]) => m).join(' '));
+      showFieldErrors(bad, { box: message });
+      return;
+    }
     const button = form.querySelector<HTMLButtonElement>('button[type="submit"]');
     if (button) button.disabled = true;
     const { error } = await supabase.auth.updateUser({ password: pw });
     if (button) button.disabled = false;
-    if (error) return say(message, `비밀번호를 바꾸지 못했습니다: ${error.message}`);
+    // 서버 영어 원문은 보이지 않는다(PR #149 후속) — 쉬운 비밀번호만 따로, 그 밖은 콘솔에만 원문
+    if (error) return say(message, passwordErrorText(error));
     location.assign('/admin/');
   });
 }

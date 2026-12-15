@@ -20,6 +20,13 @@
  * 재작업 2(독립 채점 감점 줄):
  *   목록 화면 머리말(INTENDED.noIntro 빼고) · 빈 목록이면 건수 줄 비움 · D2 다섯 상태가 목록 카드 · 상세 창에 모두 나옴(가짜 자료 확인)
  *   D3 보이는 입력 칸 이름표에 (필수) · (선택) 표시(INTENDED.unmarked 닫힌 목록 빼고) · 가로 스크롤은 긴 영문 한 낱말 제목 장면 포함
+ * 오류 장면(2026-12-15 총괄 결정 — 관리자 입력 화면 오류 통일, checkErrors · ERRORS):
+ *   E1 aria-invalid 인 칸은 aria-describedby 로 이어진 보이는 오류 글(.adm-field__error)이 칸 바로 아래(64px 안)에 있고 글자 16px 이상 · 왼쪽 줄(색만으로 알리지 않음)
+ *   E2 첫 오류 칸에 초점, 그 칸과 그 오류 글이 360×640 화면 안(창 머리 · 아래 고정 단추 줄에 가리지 않음)
+ *   E3 서버 거절 장면은 저장 단추 가까이 오류 상자(.adm-form__error)가 화면 안(사라지는 알림 띠만으로 알리지 않음)
+ *   E4 오류 상자 · 칸 오류 글 · 알림 띠에 서버 영어 원문(영어 낱말 둘 이상 이어짐)이 없음 — 쉬운 한국어로 바꿔 보인다(PR #149 후속)
+ *   E5 같은 글이 화면에 두 번 보이지 않음 — 묶음 상자 글이 칸 오류 글 하나와 똑같으면 상자를 보이지 않는다(칸 글만)
+ *   E6 고친 뒤 장면(error: 'fixed')은 고친 칸의 글(gone)이 묶음 상자에 남지 않음
  * 의도된 차이는 INTENDED 에 이유와 함께 적는다(여기 없는 차이는 실패).
  */
 
@@ -54,6 +61,8 @@ export const INTENDED = {
     inquiries: '예약함 — 휴대폰에서 가장 자주 여는 화면이라 상태 칩이 머리 바로 아래 보여야 한다(머리말 없이 칩부터)',
     'inquiry-detail': '예약함(상세 창을 연 장면) — 위와 같은 화면',
     'inquiry-status-saved': '예약함(상태 저장 알림 장면) — 위와 같은 화면',
+    'inquiry-memo-server': '예약함(상세 창 메모 저장 서버 거절 장면, 2026-12-15) — 위와 같은 화면',
+    'inquiry-status-server': '예약함(상세 창 상태 바꾸기 서버 거절 장면, PR #149 후속) — 위와 같은 화면',
   },
   /** 빈 목록 문구 두 꼴(D8)의 예외 — 글자: 이유(재작업 2 총괄 결정) */
   emptyText: {
@@ -84,6 +93,7 @@ export const INTENDED = {
     '칸 1': '표 넣기 칸 글자 — 줄마다 되풀이되는 표 칸(비워도 되는 칸에 표시를 줄마다 붙이면 읽기 어렵다)',
     '칸 2': '표 넣기 칸 글자 — 위와 같음',
     '칸 3': '표 넣기 칸 글자 — 위와 같음',
+    '사유 한 줄': '돌려보낼 때 사유(확인 대기 글) — [돌려보내기]에만 필요하고 [공개]에는 비워 둔다. 묶음 이름 "돌려보낼 때 사유"가 필요한 때를 말한다(2026-12-15 오류 장면에서 처음 열림, 표시는 그대로)',
   },
 };
 
@@ -101,6 +111,69 @@ export const DECIDED = {
   /** D2 상태 꼬리표가 있어야 하는 화면(예약함 목록 · 상세) */
   statusPages: ['inquiries', 'inquiry-detail', 'inquiry-detail-event'],
 };
+
+/** 오류 장면 기준(총괄 결정 2026-12-15) */
+export const ERRORS = { maxGap: 64, minFs: 16, english: /[A-Za-z]{2,}[\s,.:;'"!?-]+[A-Za-z]{2,}/ };
+
+/**
+ * 오류 장면 단언: same.e2e.mjs 가 screens.mjs 의 오류 장면(error: 'field' · 'server')에서 errorsInPage(extract.mjs)로 뽑은 값(p.errs).
+ * @param {{ pages: Record<string, { key: string, role: string|null, width: number, ok?: boolean, error?: string, errs?: any }> }} v
+ * @returns {{ fails: string[], checks: number }}
+ */
+export function checkErrors(v) {
+  const fails = [];
+  let checks = 0;
+  for (const p of Object.values(v.pages)) {
+    if (!p.error || !p.errs || p.ok === false) continue;
+    const at = `${p.key}:${p.role ?? '-'}@${p.width}`;
+    const e = p.errs;
+    // E4 영어 원문: 보이는 오류 글 전부
+    checks += 1;
+    const shown = [...e.boxes.map((b) => b.text), ...(e.fieldTexts ?? e.invalid.map((x) => x.err).filter(Boolean)), ...e.toasts.map((t) => t.text)];
+    const english = shown.find((t) => ERRORS.english.test(t));
+    if (english) fails.push(`영어 원문(E4): ${at} "${english.slice(0, 60)}" — 서버 영어 원문을 쉬운 한국어로(모르는 글은 콘솔에만)`);
+    // E5 같은 글 두 번: 묶음 상자 글이 칸 오류 글과 똑같음
+    if (p.error !== 'server') {
+      checks += 1;
+      const fieldTexts = new Set(e.fieldTexts ?? e.invalid.map((x) => x.err).filter(Boolean));
+      const twice = [...e.boxes, ...(e.statuses ?? []).map((text) => ({ text }))].find((b) => fieldTexts.has(b.text));
+      if (twice) fails.push(`같은 글 두 번(E5): ${at} 묶음 상자 "${twice.text.slice(0, 40)}" 가 칸 아래 오류 글과 같음 — 상자를 보이지 않는다(칸 글만)`);
+    }
+    if (p.error === 'fixed') {
+      checks += 1;
+      const stale = p.gone ? e.boxes.find((b) => b.text.includes(p.gone)) : null;
+      if (stale) fails.push(`고친 칸 글 남음(E6): ${at} 고친 칸 글 "${p.gone}" 이 묶음 상자에 남음("${stale.text.slice(0, 40)}")`);
+      continue;
+    }
+    if (p.error === 'server') {
+      checks += 1;
+      if (!e.boxes.some((b) => b.inView)) {
+        const toast = e.toasts.length ? ` — 사라지는 알림 띠로만 알림("${e.toasts[0].text.slice(0, 30)}")` : '';
+        fails.push(`서버 거절 글(E3): ${at} 저장 단추 가까이 오류 상자(.adm-form__error)가 화면 안에 없음${toast}`);
+      }
+      continue;
+    }
+    checks += 1;
+    if (!e.invalid.length) {
+      fails.push(`오류 칸(E1): ${at} aria-invalid 인 칸이 없음 — 틀린 칸에 aria-invalid 와 칸 바로 아래 오류 글`);
+      continue;
+    }
+    for (const x of e.invalid) {
+      checks += 1;
+      if (!x.err) fails.push(`칸 아래 오류 글(E1): ${at} [${x.label}] aria-invalid 인데 aria-describedby 로 이어진 보이는 오류 글(.adm-field__error)이 없음`);
+      else if (x.gap < -1 || x.gap > ERRORS.maxGap) fails.push(`칸 아래 오류 글(E1): ${at} [${x.label}] 오류 글이 칸 바로 아래가 아님(칸 아랫변과 ${x.gap}px, ${ERRORS.maxGap}px 안이어야 함)`);
+      else if (x.errFs < ERRORS.minFs || !x.errBorder) fails.push(`칸 아래 오류 글(E1): ${at} [${x.label}] 글자 ${x.errFs}px${x.errBorder ? '' : ' · 왼쪽 줄 없음'}(16px 이상 · 글 + 줄)`);
+    }
+    checks += 2;
+    if (e.focus.onFirst !== true) fails.push(`첫 오류 칸 초점(E2): ${at} 초점이 ${e.focus.what} — 첫 오류 칸으로`);
+    const first = e.invalid[0];
+    if (!first.inView || !first.errInView) {
+      const hidden = [!first.inView && '칸', !first.errInView && '오류 글'].filter(Boolean).join(' · ');
+      fails.push(`첫 오류 칸 보임(E2): ${at} [${first.label}] ${hidden}이 화면 밖이거나 창 머리 · 아래 고정 줄에 가림(높이 ${e.vh}px)`);
+    }
+  }
+  return { fails, checks };
+}
 
 /** 받침 있음(조사 이)인가 — 한글 끝 글자만 본다(없으면 null). src/lib/josa.ts 와 같은 규칙(괄호 · 따옴표는 건너뜀) */
 export function hasFinal(word) {
@@ -325,5 +398,9 @@ export function checkSame(v) {
     for (const p of ps) for (const r of p.rings ?? []) rings.set(r.ring, [...(rings.get(r.ring) ?? []), `${p.key} "${r.text}"`]);
     if (rings.size > 1) fails.push(`포커스 테두리 ${width}: ${rings.size}가지\n${[...rings].map(([k, w]) => `    ${k} ← ${[...new Set(w)].slice(0, 4).join(', ')}`).join('\n')}`);
   }
+  // 오류 장면(E1 · E2 · E3)
+  const er = checkErrors(v);
+  fails.push(...er.fails);
+  checks += er.checks;
   return { fails, checks };
 }

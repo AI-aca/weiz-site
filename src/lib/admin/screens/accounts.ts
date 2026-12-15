@@ -5,6 +5,7 @@
 import { type AccountRow, callAccounts } from '../accounts';
 import type { AdminContext } from '../boot';
 import { clear, emptyText, formatDateTime, h, notice, toast, uid } from '../dom';
+import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
 
 export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Promise<void> {
   const listBox = h('section', { class: 'adm-section', 'aria-labelledby': 'adm-acc-list' }, h('h2', { id: 'adm-acc-list', class: 'adm-h2' }, '관리자 목록'));
@@ -36,6 +37,13 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
     if (self) badges.push('나');
 
     const controls: HTMLElement[] = [];
+    // 서버가 거절한 글: 이 카드의 단추 줄 바로 아래(눌렀던 단추 가까이 — 총괄 결정 2026-12-15, 4초 뒤 사라지는 알림 띠 대신)
+    const cardError = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-card-error': '' });
+    const failCard = (err: unknown) => {
+      cardError.textContent = err instanceof Error ? err.message : String(err);
+      cardError.hidden = false;
+      revealBox(cardError);
+    };
     if (a.role === 'manager') {
       const id = uid('acc-center');
       const select = h(
@@ -47,13 +55,14 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
       const save = h('button', { type: 'button', class: 'adm-btn' }, '센터 변경');
       save.addEventListener('click', async () => {
         if (select.value === a.center_id) return;
+        cardError.hidden = true;
         save.disabled = true;
         try {
           await callAccounts(ctx.supabase, { action: 'update', user_id: a.id, center_id: select.value });
           toast('소속 센터를 바꿨습니다.');
           await load();
         } catch (err) {
-          toast(err instanceof Error ? err.message : String(err), 'error');
+          failCard(err);
           save.disabled = false;
         }
       });
@@ -67,13 +76,14 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
           ? `${a.name} 계정을 다시 쓸 수 있게 할까요?`
           : `${a.name} 계정을 비활성화할까요? 이 계정은 더 이상 로그인할 수 없습니다(이미 열린 화면은 최대 1시간 안에 끊깁니다).`;
         if (!window.confirm(question)) return;
+        cardError.hidden = true;
         toggle.disabled = true;
         try {
           await callAccounts(ctx.supabase, { action: a.disabled ? 'enable' : 'disable', user_id: a.id });
           toast(a.disabled ? '다시 활성화했습니다.' : '비활성화했습니다.');
           await load();
         } catch (err) {
-          toast(err instanceof Error ? err.message : String(err), 'error');
+          failCard(err);
           toggle.disabled = false;
         }
       });
@@ -89,6 +99,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
       h('p', { class: 'adm-card__meta' }, a.email ?? '—'),
       h('p', { class: 'adm-card__meta' }, `최근 로그인 ${formatDateTime(a.last_sign_in_at)}`),
       controls.length ? h('div', { class: 'adm-card__actions' }, controls) : null,
+      controls.length ? cardError : null,
     );
   }
 
@@ -129,13 +140,19 @@ function inviteForm(ctx: AdminContext, onDone: () => void): HTMLElement {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     errorBox.hidden = true;
-    const fail = (msg: string) => {
+    clearFieldErrors(form);
+    /** 묶음 상자(초대 단추 위)에 글. 걸린 칸은 칸 바로 아래에도 · 첫 칸으로 초점, 칸이 없으면(서버 거절) 상자를 화면 안으로(../field-error.ts) */
+    const fail = (msg: string, fields: [HTMLElement, string][] = []) => {
       errorBox.textContent = msg;
       errorBox.hidden = false;
+      if (!showFieldErrors(fields, { box: errorBox })) revealBox(errorBox);
     };
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) return fail('이메일 주소를 확인하세요.');
-    if (!name.value.trim()) return fail('이름을 입력하세요.');
-    if (!center.value) return fail('소속 센터를 고르세요.');
+    // 칸 오류는 한 번에 모두
+    const bad: [HTMLElement, string][] = [];
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) bad.push([email, '이메일 주소를 확인하세요.']);
+    if (!name.value.trim()) bad.push([name, '이름을 입력하세요.']);
+    if (!center.value) bad.push([center, '소속 센터를 고르세요.']);
+    if (bad.length) return fail(bad.map(([, m]) => m).join(' '), bad);
     submit.disabled = true;
     try {
       await callAccounts(ctx.supabase, {

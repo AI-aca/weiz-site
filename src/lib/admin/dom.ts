@@ -145,12 +145,33 @@ export function toast(message: string, tone: 'ok' | 'error' = 'ok'): void {
   }, 4000);
 }
 
+/** 서버가 준 글을 알 수 없을 때(영어 원문 등) 화면 글. 원문은 콘솔에만 남긴다(PR #149 후속, 총괄 결정 2026-12-15) */
+export const UNKNOWN_SAVE_TEXT = '저장하지 못했습니다. 잠시 뒤 다시 해 보세요.';
+
+/**
+ * 서버가 준 글에서 영어 원문을 뺀다. 한국어 글은 그대로 두되 뒤에 붙은 ": 영어 원문"은 떼고(예: "초대 메일을 보내지 못했습니다: Email rate limit exceeded"
+ * → "초대 메일을 보내지 못했습니다."), 한국어가 없으면 fallback. 뺀 원문은 콘솔에만.
+ */
+export function plainServerText(message: string | null | undefined, fallback: string = UNKNOWN_SAVE_TEXT): string {
+  const msg = (message ?? '').trim();
+  if (!/[가-힣]/.test(msg)) {
+    if (msg) console.warn('[관리자] 서버 원문:', msg);
+    return fallback;
+  }
+  const tail = /^(.*[가-힣][^:]*?)\s*:\s*([^가-힣]*[A-Za-z]{2,}[^가-힣]*)$/.exec(msg);
+  if (tail) {
+    console.warn('[관리자] 서버 원문:', msg);
+    return /[.!?]$/.test(tail[1]) ? tail[1] : `${tail[1]}.`;
+  }
+  return msg;
+}
+
 /** Supabase 오류를 관리자가 이해할 문구로 바꾼다. */
 export function errorText(error: { message?: string; code?: string } | null | undefined): string {
   if (!error) return '알 수 없는 오류가 났습니다.';
   const msg = error.message ?? '';
   // DB 트리거(supabase/review-flow.sql)가 거절할 때 쓰는 한국어 문구는 그대로 보여 준다(예: "공개는 원장님만 할 수 있습니다…").
-  if (/[가-힣]/.test(msg)) return msg;
+  if (/[가-힣]/.test(msg)) return plainServerText(msg);
   if (error.code === '42501' || /row-level security|permission denied/i.test(msg)) {
     return '권한이 없습니다. 자기 센터 자료만 고칠 수 있습니다.';
   }
@@ -158,7 +179,8 @@ export function errorText(error: { message?: string; code?: string } | null | un
   if (/Failed to fetch|NetworkError|aborted|timeout/i.test(msg)) {
     return '서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.';
   }
-  return `저장하지 못했습니다: ${msg}`;
+  // 그 밖의 영어 원문은 보이지 않는다(콘솔에만)
+  return plainServerText(msg);
 }
 
 /** 빈 목록·오류 안내 문단 */

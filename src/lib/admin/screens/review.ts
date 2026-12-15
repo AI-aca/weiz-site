@@ -43,6 +43,7 @@ import { updatePostIfSame, updateRowIfSame, type SaveError } from '../save';
 import { CONSENT_LABEL, needsConsent, toPost, type Post, type PostType } from '../../posts';
 import { TEMPLATES, problemLine, templateBlockText } from '../../post-template';
 import { templateGate } from '../template-gate';
+import { revealBox, showFieldErrors } from '../field-error';
 import { eventsConfig, resultsConfig } from './content';
 import { PAIR_TEXT, loadEvent, pairErrorText, pairPosts, previewEvent, setPairStatus } from '../event-pair';
 import { EVENT_KIND_LABEL, eventCheckTexts, isEventKind, topicsOf, validateEventRow } from '../post-event-input';
@@ -460,12 +461,8 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     errorBox.textContent = message;
     errorBox.hidden = false;
     setBusy(false);
-    if (focus) {
-      focus.focus({ preventScroll: true });
-      focus.scrollIntoView({ block: 'center' });
-    } else {
-      errorBox.scrollIntoView({ block: 'center' });
-    }
+    // 걸린 칸(돌려보낼 때 사유)이 있으면 칸 바로 아래에도 같은 글 · 초점, 없으면 상자를 화면 안으로(../field-error.ts)
+    if (!showFieldErrors([[focus, message]], { box: errorBox })) revealBox(errorBox);
   };
 
   async function act(action: PostAction): Promise<void> {

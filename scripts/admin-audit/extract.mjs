@@ -215,3 +215,82 @@ export function focusRings() {
   document.activeElement?.blur?.();
   return out;
 }
+
+/**
+ * 오류 장면 값(관리자 입력 화면 오류 통일, 2026-12-15 총괄 결정): 오류 칸(aria-invalid) · 칸 아래 오류 글 · 초점 · 묶음 상자 · 화면 안에 보이는가.
+ * "화면 안" = 보이는 영역 안이고 그 자리를 다른 요소(창 머리 · 아래 고정 단추 줄 등)가 덮지 않음(elementFromPoint 로 확인).
+ */
+export function errorsInPage() {
+  const vis = (el) => el && el.checkVisibility({ visibilityProperty: true }) && el.getClientRects().length > 0;
+  // 글 전체(묶음 상자에 고친 칸 글이 남았는가 · 칸 글과 같은가 · 영어 원문을 본다 — 길게 남긴다)
+  const text = (el) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  const rect = (el) => {
+    const r = el.getBoundingClientRect();
+    return { top: Math.round(r.top), bottom: Math.round(r.bottom), left: Math.round(r.left), right: Math.round(r.right), h: Math.round(r.height) };
+  };
+  // 체크 · 라디오는 감싼 이름표가 보이는 칸
+  const shownOf = (el) => (el.matches('input[type=checkbox], input[type=radio]') ? (el.closest('label') ?? el) : el);
+  /** 요소의 윗부분(첫 줄)과 가운데가 보이고 덮이지 않았는가 */
+  const inView = (el) => {
+    if (!vis(el)) return false;
+    const r = el.getBoundingClientRect();
+    const pts = [
+      [r.left + Math.min(12, r.width / 2), r.top + Math.min(10, r.height / 2)],
+      [r.left + r.width / 2, r.top + r.height / 2],
+    ];
+    return pts.every(([x, y]) => {
+      if (x < 0 || y < 0 || x >= window.innerWidth || y >= window.innerHeight) return false;
+      const hit = document.elementFromPoint(x, y);
+      return Boolean(hit && (el === hit || el.contains(hit) || hit.contains(el) && hit.tagName === 'LABEL'));
+    });
+  };
+  const labelOf = (el) => {
+    const l = el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : el.closest('label');
+    return text(l) || el.getAttribute('aria-label') || el.name || el.tagName.toLowerCase();
+  };
+  const controls = [...document.querySelectorAll('input, select, textarea')].filter((e) => vis(shownOf(e)) && !e.closest('template'));
+  const invalid = controls.filter((e) => e.getAttribute('aria-invalid') === 'true');
+  const fieldErrs = new Set();
+  const list = invalid.map((el) => {
+    const ids = (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
+    const errs = ids.map((id) => document.getElementById(id)).filter((x) => x && vis(x) && x.matches('.adm-field__error') && text(x));
+    const err = errs[0] ?? null;
+    if (err) fieldErrs.add(err);
+    // 체크 · 라디오 묶음(여러 줄로 접히는 요일 등)은 묶음의 마지막 줄 아래를 칸 아랫변으로 본다
+    const c = rect(shownOf(el));
+    if (el.matches('input[type=checkbox], input[type=radio]') && el.closest('fieldset')) {
+      const mates = [...el.closest('fieldset').querySelectorAll('input[type=checkbox], input[type=radio]')].filter((m) => vis(shownOf(m)));
+      c.bottom = Math.max(c.bottom, ...mates.map((m) => Math.round(shownOf(m).getBoundingClientRect().bottom)));
+    }
+    const e = err ? rect(err) : null;
+    return {
+      label: labelOf(el).slice(0, 30),
+      err: err ? text(err) : null,
+      // 칸 바로 아래: 오류 글 윗변이 칸 아랫변 아래(1px 허용)이고 그 사이가 64px 이하(체크 묶음은 마지막 칸 아래)
+      gap: e ? e.top - c.bottom : null,
+      errFs: err ? Math.round(parseFloat(getComputedStyle(err).fontSize)) : null,
+      errBorder: err ? getComputedStyle(err).borderLeftStyle !== 'none' : null,
+      inView: inView(shownOf(el)),
+      errInView: err ? inView(err) : false,
+    };
+  });
+  const active = document.activeElement;
+  const firstIdx = invalid.findIndex((e) => e === active || (e.type === 'checkbox' && active?.type === 'checkbox' && e.name === active.name && e.closest('fieldset') === active.closest('fieldset')));
+  // 묶음 상자 · 서버 오류 글: 보이는 .adm-form__error · role=alert 가운데 칸 오류 글이 아닌 것
+  const boxes = [...document.querySelectorAll('.adm-form__error, [role="alert"]')]
+    .filter((b) => vis(b) && text(b) && !fieldErrs.has(b) && !b.matches('.adm-field__error'))
+    .map((b) => ({ text: text(b), cls: String(b.className).split(' ')[0], role: b.getAttribute('role'), inView: inView(b), top: rect(b).top }));
+  const toasts = [...document.querySelectorAll('.adm-toast')].filter((t) => vis(t) && text(t)).map((t) => ({ text: text(t), tone: t.dataset.tone ?? null }));
+  return {
+    invalid: list,
+    // 초점: 첫 오류 칸(문서 차례 첫째)인가 · 초점 받은 요소
+    focus: { onFirst: invalid.length ? firstIdx === 0 : null, what: active && active !== document.body ? `${active.tagName.toLowerCase()} ${labelOf(active).slice(0, 24)}` : 'body' },
+    boxes,
+    toasts,
+    // 보이는 칸 오류 글 전부(단추 칸 — 반 목록 학년 · 시각 단추 등 aria-invalid 를 못 다는 칸 포함)
+    fieldTexts: [...document.querySelectorAll('.adm-field__error')].filter((x) => vis(x) && text(x)).map(text),
+    // 상태 줄(role=status — 붙여넣기 건수 줄 등, 알림 띠 빼고): 칸 글과 같은 글이 또 보이는지(E5)
+    statuses: [...document.querySelectorAll('[role="status"]:not(.adm-toast)')].filter((x) => vis(x) && text(x)).map(text),
+    vh: window.innerHeight,
+  };
+}

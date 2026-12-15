@@ -398,10 +398,10 @@ async function main() {
         await page.getByLabel('본문', { exact: true }).fill('## 소제목\n<script>window.__xss=1</script> **굵게**');
         assert.equal(await page.getByRole('button', { name: '공개', exact: true }).count(), 0, '운영실에게 공개 버튼이 보입니다');
         await page.getByRole('button', { name: '확인 요청', exact: true }).click();
-        await page.getByText('분류를 고르세요.').waitFor();
+        await page.locator('[data-field-error]').getByText('분류를 고르세요.').waitFor();
         await page.getByLabel('분류').selectOption('내신 우수자');
         await page.getByRole('button', { name: '확인 요청', exact: true }).click();
-        await page.getByText('확인 요청하려면 확인이 필요합니다').waitFor();
+        await page.locator('[data-field-error]').getByText('확인 요청하려면 확인이 필요합니다').waitFor();
         assert.equal(log.filter((l) => l.method === 'POST' && l.table === 'posts').length, 0, '동의 확인 없이 저장 요청이 갔습니다');
 
         // 미리보기: 방문자 글 페이지(iframe)가 같은 규칙으로 그린다. 스크립트는 글자로 보인다.
@@ -608,7 +608,9 @@ async function main() {
       const log = await mock(page, ref, { admin: OWNER, tables: { posts: REVIEW_ROWS() } });
       await page.goto(`${BASE}/admin/notices/#edit-12`);
       await page.getByRole('button', { name: '돌려보내기' }).click();
-      assert.equal(await page.locator('[data-post-error]').textContent(), '돌려보낼 때는 사유를 한 줄 적어 주세요.');
+      // 칸 글 하나뿐이면 묶음 상자는 숨기고 칸 아래 글만(같은 글 두 번 보이지 않게 — PR #149 후속)
+      assert.equal(await page.locator('[data-field-error]').first().textContent(), '돌려보낼 때는 사유를 한 줄 적어 주세요.');
+      assert.equal(await page.locator('[data-post-error]').isHidden(), true, '칸 글과 같은 글을 묶음 상자에 또 보입니다');
       // 사유 칸(화면 맨 아래)으로 옮겨 초점을 주고, 고정 버튼 줄에 가리지 않는다
       assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-return-input')), true, '사유 칸에 초점이 없습니다');
       assert.equal(await page.getByLabel('사유 한 줄').getAttribute('aria-invalid'), 'true');
@@ -707,7 +709,7 @@ async function main() {
       await checkScreen(owner, '설명회 확인 대기(원장님)', 360);
       await checkButtonRow(owner, 'dialog[open] .adm-dialog__footer button', '설명회 확인 대기(원장님) 360', 360);
       await d2.getByRole('button', { name: '돌려보내기' }).click();
-      assert.equal(await d2.locator('.adm-form__error').textContent(), '돌려보낼 때는 사유를 한 줄 적어 주세요.');
+      assert.equal(await d2.locator('[data-field-error]').first().textContent(), '돌려보낼 때는 사유를 한 줄 적어 주세요.');
       assert.equal(await owner.evaluate(() => document.activeElement?.hasAttribute('data-return-input')), true, '설명회: 사유 칸에 초점이 없습니다');
       await d2.getByLabel('사유 한 줄').fill('[가짜] 장소를 적어 주세요');
       await d2.getByRole('button', { name: '돌려보내기' }).click();
@@ -1106,7 +1108,7 @@ async function main() {
 
         // 돌려보내기: 사유 없으면 막고 사유 칸을 연다 → 사유 있으면 status + 사유만
         await page.getByRole('button', { name: '돌려보내기' }).click();
-        assert.equal(await page.locator('[data-post-error]').textContent(), '돌려보낼 때는 사유를 한 줄 적어 주세요.');
+        assert.equal(await page.locator('[data-field-error]').first().textContent(), '돌려보낼 때는 사유를 한 줄 적어 주세요.');
         assert.equal(await page.locator('[data-return-field]').getAttribute('open'), '');
         assert.equal(log.filter((l) => l.method === 'PATCH').length, 0);
 
@@ -1722,7 +1724,15 @@ async function main() {
         await page.getByText('이메일과 비밀번호를 입력하세요.').waitFor();
         assert.equal(auth.length, 0, '빈 칸인데 로그인 요청이 갔습니다');
         assert.equal(new URL(page.url()).search.includes('password'), false, '비밀번호가 주소에 실렸습니다(폼 기본 제출)');
+        // 빈 칸마다 바로 아래 오류 글(aria-describedby) · 첫 빈 칸 초점 · 고치면 사라짐(관리자 입력 화면 오류 통일 2026-12-15)
+        assert.deepEqual(await page.locator('.adm-field__error').allTextContents(), ['이메일을 입력하세요.', '비밀번호를 입력하세요.']);
+        assert.equal(await page.evaluate(() => document.activeElement?.id), 'login-email');
+        const emailErr = await page.locator('#login-email').getAttribute('aria-describedby');
+        assert.equal(await page.locator(`#${emailErr}`).textContent(), '이메일을 입력하세요.');
+        assert.equal(await page.locator('#login-email').getAttribute('aria-invalid'), 'true');
         await page.getByLabel('이메일').first().fill('manager@example.test');
+        assert.deepEqual(await page.locator('.adm-field__error').allTextContents(), ['비밀번호를 입력하세요.'], '고친 칸의 오류 글은 바로 사라진다');
+        assert.equal(await page.locator('#login-email').getAttribute('aria-invalid'), null);
         await page.getByLabel('비밀번호 (필수)', { exact: true }).fill('wrong-password');
         await page.getByRole('button', { name: '로그인', exact: true }).click();
         await page.getByText('이메일 또는 비밀번호가 맞지 않습니다.').waitFor();
@@ -1795,11 +1805,11 @@ async function main() {
         await page.getByLabel('새 비밀번호 (필수)', { exact: true }).fill('short');
         await page.getByLabel('새 비밀번호 확인').fill('short');
         await page.getByRole('button', { name: '비밀번호 저장' }).click();
-        await page.getByText('비밀번호는 10자 이상이어야 합니다.').waitFor();
+        await page.locator('[data-field-error]').getByText('비밀번호는 10자 이상이어야 합니다.').waitFor();
         await page.getByLabel('새 비밀번호 (필수)', { exact: true }).fill('fake-password-123');
         await page.getByLabel('새 비밀번호 확인').fill('fake-password-124');
         await page.getByRole('button', { name: '비밀번호 저장' }).click();
-        await page.getByText('두 비밀번호가 같지 않습니다.').waitFor();
+        await page.locator('[data-field-error]').getByText('두 비밀번호가 같지 않습니다.').waitFor();
         assert.equal(updates.length, 0, '검사를 통과하지 않았는데 비밀번호 변경 요청이 갔습니다');
         await page.screenshot({ path: path.join(OUT, `reset-form-${width}.png`), fullPage: true });
         await page.getByLabel('새 비밀번호 확인').fill('fake-password-123');

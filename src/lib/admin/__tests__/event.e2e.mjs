@@ -58,7 +58,8 @@ async function openMore(page) {
   if (!(await d.evaluate((x) => x.open))) await d.locator('> summary').click();
 }
 const next = (page) => page.locator('[data-post-actions] [data-action="next"]').click();
-const errorText = (page) => page.locator('[data-post-error]:not([hidden])').textContent();
+// 칸 글 하나뿐이면 묶음 상자는 숨기고 칸 아래 글만 보인다(PR #149 후속) — 보이는 상자 또는 첫 칸 글
+const errorText = (page) => page.locator('[data-post-error]:not([hidden]), [data-field-error]').first().textContent();
 
 /** 관리자 미리보기 iframe 안 방문자 일정 상자: 일시 · 넘긴 글자들이 있고 정원은 없다 */
 async function visitorBox(page, texts, file) {
@@ -338,7 +339,7 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
       assert.equal(rpcs(log, 'event_notice_set_status').length, 0, '전화번호가 든 일정을 공개했습니다');
       // 사유 없는 돌려보내기
       await page.getByRole('button', { name: '돌려보내기' }).click();
-      assert.equal(await page.locator('[data-post-error]').textContent(), '돌려보낼 때는 사유를 한 줄 적어 주세요.');
+      assert.equal(await page.locator('[data-field-error]').first().textContent(), '돌려보낼 때는 사유를 한 줄 적어 주세요.');
       assert.equal(rpcs(log, 'event_notice_set_status').length, 0);
       await checkScreen(page, `일정 확인 ${width}`, width);
       // 본문 바로가기 띠가 긴 화면 캡처 중간에 그려지지 않는다(문서 맨 위 밖에 숨김)

@@ -402,7 +402,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
     await month(page).selectOption('2027-04');
     tables.posts.push(nlRow({ id: 71, newsletter_month: '2027-04-01' }));
     await page.getByRole('button', { name: '임시저장' }).click();
-    await page.getByText('쓰던 내용은 이 기기에 남아 있습니다', { exact: false }).waitFor();
+    await page.locator('[data-post-error]:not([hidden]), [data-field-error]').getByText('쓰던 내용은 이 기기에 남아 있습니다', { exact: false }).first().waitFor();
     assert.equal(await page.getByText('duplicate key', { exact: false }).count(), 0, 'DB 오류 문구가 보입니다');
     assert.equal(postsOf(log, 'POST').length, 1);
     hide = false;

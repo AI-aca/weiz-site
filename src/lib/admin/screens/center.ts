@@ -6,6 +6,7 @@
  */
 import type { AdminContext } from '../boot';
 import { errorText, h, notice, toast, uid } from '../dom';
+import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
 import { SUBJECT } from '../labels';
 
 interface TextField {
@@ -132,6 +133,9 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     errorBox.hidden = true;
+    clearFieldErrors(form);
+    // 칸 오류는 한 번에 모두 — 칸(과목은 체크 묶음) 바로 아래 글, 첫 칸으로 초점(../field-error.ts). 묶음 상자(저장 단추 위)에도 같은 글
+    const bad: [HTMLElement | HTMLElement[], string][] = [];
     const payload: Record<string, unknown> = {};
     for (const [name, input] of inputs) {
       const raw = input.value.trim();
@@ -139,11 +143,7 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
         if (raw === '') payload[name] = null;
         else {
           const n = Number(raw);
-          if (!Number.isFinite(n)) {
-            errorBox.textContent = '위도·경도는 숫자로 입력하세요.';
-            errorBox.hidden = false;
-            return;
-          }
+          if (!Number.isFinite(n)) bad.push([input, '위도·경도는 숫자로 입력하세요.']);
           payload[name] = n;
         }
       } else {
@@ -151,9 +151,11 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
       }
     }
     const chosen = subjectBoxes.filter((s) => s.box.checked).map((s) => s.box.value);
-    if (chosen.length === 0) {
-      errorBox.textContent = '개설 과목을 하나 이상 고르세요.';
+    if (chosen.length === 0) bad.push([subjectBoxes.map((s) => s.box), '개설 과목을 하나 이상 고르세요.']);
+    if (bad.length) {
+      errorBox.textContent = [...new Set(bad.map(([, m]) => m))].join(' ');
       errorBox.hidden = false;
+      showFieldErrors(bad, { box: errorBox });
       return;
     }
     payload.subjects = chosen;
@@ -168,6 +170,7 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
     if (saveError) {
       errorBox.textContent = errorText(saveError);
       errorBox.hidden = false;
+      revealBox(errorBox);
       return;
     }
     toast('센터 정보를 저장했습니다. 사이트 다시 빌드 후 반영됩니다.');

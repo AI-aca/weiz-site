@@ -20,8 +20,8 @@ export const eventsConfig: ResourceConfig = {
   review: 'events',
   order: [{ column: 'event_at', ascending: false }],
   fields: [
-    { name: 'title', label: '제목', type: 'text', required: true },
-    { name: 'event_at', label: '일시', type: 'datetime', required: true },
+    { name: 'title', label: '제목', type: 'text', required: true, missing: '제목을 입력하세요.' },
+    { name: 'event_at', label: '일시', type: 'datetime', required: true, missing: '일시를 입력하세요.' },
     { name: 'location', label: '장소', type: 'text' },
     { name: 'capacity', label: '정원', type: 'number', min: 1, help: '방문자에게 보이지 않습니다.' },
     { name: 'body', label: '내용', type: 'textarea', rows: 8 },

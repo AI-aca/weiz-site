@@ -12,6 +12,7 @@
 import type { AdminContext } from '../boot';
 import { euroRo } from '../../josa';
 import { clear, emptyText, h, notice, toast, uid } from '../dom';
+import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
 import { centerPhones, confirmGate, hitLine, publishCheck, verdictText, type CheckField } from '../publish-check';
 import {
   checkEntryInput,
@@ -435,10 +436,12 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     dialog.showModal();
 
     const busy = (on: boolean) => footer.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((b) => (b.disabled = on));
-    const fail = (msg: string) => {
+    /** 묶음 상자(창 맨 아래 단추 위)에 글. 걸린 칸은 칸 바로 아래에도 · 첫 칸으로 초점, 칸이 없으면 상자를 화면 안으로(../field-error.ts) */
+    const fail = (msg: string, fields: [HTMLElement | null, string][] = []) => {
       errorBox.textContent = msg;
       errorBox.hidden = false;
       busy(false);
+      if (!showFieldErrors(fields, { box: errorBox })) revealBox(errorBox);
     };
     let dupOk: string | null = null;
 
@@ -470,19 +473,17 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     }
 
     /** publish: true = 공개로, false = 숨긴 채(새 줄), null = 공개 여부 그대로(고치기) */
-    /** 빈 필수 칸: 오류를 한 번에 모두 보이고 첫 칸으로 초점(재작업 2). 칸에 aria-invalid */
+    /** 빈 필수 칸: 오류를 한 번에 모두 — 칸마다 바로 아래 글(aria-invalid · aria-describedby), 첫 칸으로 초점 · 칸과 글이 보이게 굴림(재작업 2 → 2026-12-15 총괄 결정) */
     function missingRequired(): boolean {
-      const need: [HTMLInputElement | HTMLSelectElement, string][] = [];
+      const need: [HTMLElement, string][] = [];
       if (centerSel && !centerSel.value) need.push([centerSel, '넣은 센터를 고르세요.']);
       if (inst.value.trim() === '') need.push([inst, '합격 학교 · 기관 · 대회를 적으세요.']);
       if (mode.value !== 'none' && year.value.trim() === '') need.push([year, '학년도를 적거나 표기에서 "연도 없음"을 고르세요.']);
       // 고칠 때 실명을 읽지 못했으면 비워 둘 수 있다(이름 그대로)
       if (name.value.trim() === '' && !(row && !p)) need.push([name, '이름(실명)을 적으세요.']);
-      for (const el of [centerSel, inst, year, name]) el?.removeAttribute('aria-invalid');
+      clearFieldErrors(form);
       if (!need.length) return false;
-      for (const [el] of need) el.setAttribute('aria-invalid', 'true');
-      fail(need.map(([, msg]) => msg).join(' '));
-      need[0][0].focus();
+      fail(need.map(([, msg]) => msg).join(' '), need);
       return true;
     }
 
@@ -491,7 +492,8 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       busy(true);
       if (missingRequired()) return;
       const v = collect();
-      if (typeof v === 'string') return fail(v);
+      // 연도 없음을 고를 수 없는 구분: 표기 칸 아래에
+      if (typeof v === 'string') return fail(v, v === YEARLESS_TEXT ? [[mode, v]] : []);
       const problems = checkEntryInput(v, ctx.centers.map((c) => c.id));
       if (problems.length) return fail(problems.join(' '));
       const visibleAfter = publish ?? row?.is_visible ?? false;
@@ -619,10 +621,15 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       saveBtn.disabled = true;
       saveBtn.textContent = '숨긴 채 저장';
       const center = isOwner ? centerSel?.value ?? '' : myCenter ?? '';
-      if (!center) return void (summary.textContent = '넣은 센터를 고르세요.');
+      // 칸 오류: 그 칸 바로 아래 글만(건수 줄에 같은 글을 또 쓰지 않는다 — PR #149 후속). 걸린 칸이 없을 때만 건수 줄에
+      clearFieldErrors(form);
+      const stop = (el: HTMLElement | null, msg: string) => {
+        summary.textContent = showFieldErrors([[el, msg]]) ? '' : msg;
+      };
+      if (!center) return stop(centerSel, '넣은 센터를 고르세요.');
       const parsed = parsePaste(area.value, center, ctx.centers.map((c) => c.id));
-      if (parsed.tooMany !== null) return void (summary.textContent = `${parsed.tooMany}줄입니다. 한 번에 ${PASTE_MAX}줄까지 넣을 수 있습니다. 나눠서 붙여 넣으세요.`);
-      if (!parsed.rows.length) return void (summary.textContent = '붙여 넣은 줄이 없습니다.');
+      if (parsed.tooMany !== null) return stop(area, `${parsed.tooMany}줄입니다. 한 번에 ${PASTE_MAX}줄까지 넣을 수 있습니다. 나눠서 붙여 넣으세요.`);
+      if (!parsed.rows.length) return stop(area, '붙여 넣은 줄이 없습니다.');
       rows = parsed.rows;
       // 같은 줄 후보: 저장된 줄 · 이번에 붙여 넣은 다른 줄(경고만, 저장은 막지 않는다)
       const seen = new Map<string, number>();
@@ -656,6 +663,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
         saveBtn.disabled = false;
         errorBox.textContent = `저장하지 못했습니다. 한 줄이라도 거절되면 아무것도 저장되지 않으므로 이번 ${n}줄은 하나도 저장되지 않았습니다. 이유: ${r.message}`;
         errorBox.hidden = false;
+        revealBox(errorBox);
         return;
       }
       dialog.close();
@@ -786,10 +794,12 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
             onclick: async (ev: Event) => {
               const b = ev.currentTarget as HTMLButtonElement;
               errorBox.hidden = true;
+              clearFieldErrors(form);
               const v = value();
               if (v.range_from !== null && v.current_year !== null && v.range_from > v.current_year) {
                 errorBox.textContent = '기간 묶음 시작은 올해 학년도보다 뒤일 수 없습니다.';
                 errorBox.hidden = false;
+                showFieldErrors([[from, errorBox.textContent]], { box: errorBox });
                 return;
               }
               b.disabled = true;
@@ -798,6 +808,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
               if (!r.ok) {
                 errorBox.textContent = r.message;
                 errorBox.hidden = false;
+                revealBox(errorBox);
                 return;
               }
               toast('설정을 저장했습니다.');

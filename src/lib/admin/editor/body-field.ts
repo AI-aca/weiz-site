@@ -5,6 +5,7 @@
  * data-format="heading" … · data-link-panel · data-table-panel 로 시험한다(editor.e2e.mjs · write.e2e.mjs).
  */
 import { h, uid } from '../dom';
+import { clearFieldError, showFieldErrors } from '../field-error';
 import { insertLine, insertLink, normalizeUrl, toggleBold, toggleLines, type Edit } from './format';
 import { tablePanel } from './table';
 
@@ -65,14 +66,12 @@ export function bodyField(o: BodyFieldOptions): BodyField {
 
   const linkText = h('input', { id: uid('ltext'), type: 'text', class: 'adm-input', maxlength: 200, 'data-link-text': '' });
   const linkUrl = h('input', { id: uid('lurl'), type: 'url', inputmode: 'url', class: 'adm-input', autocomplete: 'url', placeholder: 'https://', 'data-link-url': '' });
-  const linkError = h('p', { class: 'adm-form__error', role: 'alert', hidden: true });
   let linkRange: [number, number] = [0, 0];
   const linkPanel = h(
     'div',
     { class: 'adm-link-panel', hidden: true, 'data-link-panel': '' },
-    h('div', { class: 'adm-field' }, h('label', { for: linkText.id }, '링크로 보일 글자'), linkText),
-    h('div', { class: 'adm-field' }, h('label', { for: linkUrl.id }, '주소'), linkUrl),
-    linkError,
+    h('div', { class: 'adm-field' }, h('label', { for: linkText.id }, '링크로 보일 글자', h('span', { class: 'adm-req' }, ' (선택)')), linkText),
+    h('div', { class: 'adm-field' }, h('label', { for: linkUrl.id }, '주소', h('span', { class: 'adm-req' }, ' (필수)')), linkUrl),
     h(
       'div',
       { class: 'adm-form__actions' },
@@ -85,9 +84,8 @@ export function bodyField(o: BodyFieldOptions): BodyField {
           onclick: () => {
             const url = normalizeUrl(linkUrl.value);
             if (!url) {
-              linkError.textContent = '주소를 확인하세요. 인터넷 주소(https://…)만 넣을 수 있습니다.';
-              linkError.hidden = false;
-              linkUrl.focus();
+              // 주소 칸 바로 아래 글 · 초점(../field-error.ts — 관리자 입력 화면 오류 통일)
+              showFieldErrors([[linkUrl, '주소를 확인하세요. 인터넷 주소(https://…)만 넣을 수 있습니다.']]);
               return;
             }
             linkPanel.hidden = true;
@@ -126,7 +124,7 @@ export function bodyField(o: BodyFieldOptions): BodyField {
       linkRange = sel();
       linkText.value = bodyArea.value.slice(...linkRange).split('\n')[0];
       linkUrl.value = '';
-      linkError.hidden = true;
+      clearFieldError(linkUrl);
       linkPanel.hidden = false;
       (linkText.value ? linkUrl : linkText).focus();
     }),

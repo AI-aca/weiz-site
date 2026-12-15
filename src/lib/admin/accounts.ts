@@ -4,6 +4,7 @@
  * 함수는 호출한 사람이 owner 인지 admins 에서 다시 확인한다.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { plainServerText } from './dom.ts';
 
 export const FUNCTION_NAME = 'invite-admin';
 
@@ -32,7 +33,8 @@ async function messageOf(error: unknown): Promise<string> {
   if (context instanceof Response) {
     try {
       const body = (await context.clone().json()) as { error?: string };
-      if (body.error) return body.error;
+      // 함수의 한국어 글은 그대로, 영어 원문(뒤에 붙은 것 포함)은 콘솔에만(../dom.ts plainServerText)
+      if (body.error) return plainServerText(body.error);
     } catch {
       // JSON 이 아닌 응답이면 아래 기본 문구를 쓴다.
     }
@@ -40,7 +42,7 @@ async function messageOf(error: unknown): Promise<string> {
   }
   const msg = (error as { message?: string }).message ?? '';
   if (/Failed to send|fetch/i.test(msg)) return '관리자 계정 함수에 연결하지 못했습니다. 배포 여부와 인터넷 연결을 확인하세요.';
-  return msg || '요청을 처리하지 못했습니다.';
+  return msg ? plainServerText(msg) : '요청을 처리하지 못했습니다.';
 }
 
 export async function callAccounts<T>(supabase: SupabaseClient, body: AccountRequest): Promise<T> {

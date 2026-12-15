@@ -11,6 +11,7 @@
  *     사진이 눕지 않게 그린다(createImageBitmap from-image, 못 읽으면 <img> 로 읽기 — 브라우저가 방향을 반영한다).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { plainServerText } from './dom.ts';
 
 export const BUCKET = 'media';
 export const MAX_EDGE = 1600;
@@ -149,7 +150,7 @@ export async function uploadPrepared(
         ? '파일을 올릴 권한이 없습니다. 자기 센터 자료만 올릴 수 있습니다.'
         : /Failed to fetch|NetworkError|network|timeout/i.test(error.message)
           ? '인터넷 연결이 끊겨 올리지 못했습니다. 연결을 확인하고 다시 시도하세요.'
-          : `파일을 올리지 못했습니다: ${error.message}`,
+          : plainServerText(error.message),
     );
   }
   return {

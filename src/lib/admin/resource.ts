@@ -14,6 +14,7 @@ import { clear, emptyText, errorText, fromKstInput, h, notice, toKstInput, toast
 import type { Option } from './labels';
 import { centerPhones, confirmGate, hitLine, publishCheck, verdictText, type CheckField } from './publish-check';
 import { updateRowIfSame } from './save';
+import { revealBox, showFieldErrors } from './field-error';
 import { eulReul } from '../josa';
 import { DONE_TEXT, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from './review-ui';
 import {
@@ -36,6 +37,8 @@ interface FieldBase {
   name: string;
   label: string;
   required?: boolean;
+  /** 필수 칸이 비었을 때 칸 바로 아래 글(칸 이름이 든 글 — 없으면 "필수 칸을 채우세요.") */
+  missing?: string;
   help?: string;
   /** 통합 관리자에게만 보이는 칸 */
   ownerOnly?: boolean;
@@ -536,33 +539,54 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     const busy = (on: boolean) => {
       for (const b of footer.querySelectorAll<HTMLButtonElement>('[data-action]')) b.disabled = on;
     };
-    const fail = (message: string, focus?: HTMLElement | null) => {
+    /**
+     * 묶음 상자(단추 줄 위)에 글. 걸린 칸이 있으면 칸 바로 아래에도 · 첫 칸으로 초점, 없으면 상자를 화면 안으로(./field-error.ts).
+     * summary: 칸을 고칠 때 남은 칸으로 상자 글을 다시 만드는 법(고친 칸 글이 상자에 남지 않게 — PR #149 후속)
+     */
+    const fail = (message: string, focus?: HTMLElement | null, fields?: [HTMLElement | null, string][], summary?: (left: string[]) => string) => {
       errorBox.textContent = message;
       errorBox.hidden = false;
       busy(false);
-      focus?.focus();
+      if (!showFieldErrors(fields ?? [[focus, message]], { box: errorBox, summary })) revealBox(errorBox);
     };
+    const fieldEl = (name: string) => form.querySelector<HTMLElement>(`[data-field="${name}"]`);
 
-    /** 칸 값을 모아 요청 값을 만든다. 틀리면 null(오류 문구를 보인 뒤). */
+    /** 칸 값을 모아 요청 값을 만든다. 틀리면 null(칸 오류를 한 번에 모두 보인 뒤). */
     async function collect(): Promise<Record<string, unknown> | null> {
       const missing = config.fields.filter((f) => {
         if (!f.required || f.type === 'checkbox') return false;
         const el = form.querySelector<HTMLInputElement>(`[data-field="${f.name}"]`);
         return el ? el.value.trim() === '' : false;
       });
-      if (missing.length) {
-        fail(`필수 칸을 채우세요: ${missing.map((f) => f.label).join(', ')}`);
-        return null;
-      }
+      // 칸 아래 글은 칸 이름이 든 글(제목을 입력하세요. · 일시를 입력하세요.), 상자는 "필수 칸을 채우세요: 제목, 일시" 그대로
+      const missingText = (f: Field) => f.missing ?? '필수 칸을 채우세요.';
+      const bad: [HTMLElement | null, string][] = missing.map((f) => [fieldEl(f.name), missingText(f)]);
+      const say: string[] = missing.length ? [`필수 칸을 채우세요: ${missing.map((f) => f.label).join(', ')}`] : [];
       if (ctx.isOwner && !config.allowCommon && !currentCenter()) {
-        fail('센터를 고르세요.');
-        return null;
+        bad.unshift([centerSelect, '센터를 고르세요.']);
+        say.unshift('센터를 고르세요.');
       }
       const payload: Record<string, unknown> = { center_id: currentCenter() };
-      try {
-        for (const [name, read] of controls) payload[name] = await read();
-      } catch (err) {
-        fail(err instanceof Error ? err.message : String(err));
+      for (const [name, read] of controls) {
+        try {
+          payload[name] = await read();
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          bad.push([fieldEl(name), message]);
+          say.push(message);
+        }
+      }
+      if (say.length) {
+        // 칸을 고치면 남은 칸만으로 상자 글을 다시 만든다(빈 필수 칸은 "필수 칸을 채우세요: 남은 칸", 그 밖은 칸 글 그대로)
+        const summary = (left: string[]) => {
+          const still = missing.filter((f) => left.includes(missingText(f)) && fieldEl(f.name)?.getAttribute('aria-invalid') === 'true');
+          const rest = left.filter((m) => !missing.some((f) => missingText(f) === m));
+          // 처음과 같은 차례: 센터 → 빈 필수 칸 → 숫자 칸
+          const center = rest.filter((m) => m === '센터를 고르세요.');
+          const after = rest.filter((m) => m !== '센터를 고르세요.');
+          return [...center, ...(still.length ? [`필수 칸을 채우세요: ${still.map((f) => f.label).join(', ')}`] : []), ...new Set(after)].join(' ');
+        };
+        fail(say.join(' '), null, bad, summary);
         return null;
       }
       return payload;

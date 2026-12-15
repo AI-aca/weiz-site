@@ -705,7 +705,7 @@ supabase.from('events').select('id,center_id,kind,title,event_at,ends_at,apply_u
 ## 관리자 화면에서 아직 못 하는 것 (DB 칸 없음 · 결정 대기)
 
 - 합격 실적 "연도별 각주 문구"(docs/08): 저장할 테이블·칸이 schema.sql 에 없다. 칸이 정해지면 관리자 화면에 추가한다. `[소유자 결정 필요]`
-- 보관 기간 지난 예약 일괄 삭제(owner): 보관 기간 확정 후(아래 보안 체크).
+- 보관 기간 지난 예약 일괄 삭제: 관리자 버튼 대신 DB 예약 작업으로(아래 보안 체크, `supabase/inquiries-retention.sql` — 적용 전).
 - (해결, 2026-11-30) 공지 "이미지 첨부": posts 의 `images`·`attachments` 칸과 본문 `![설명](주소)` 줄로 보여 준다.
 
 ## T4 완료 조건 확인 절차 (실제 프로젝트)
@@ -723,4 +723,4 @@ docs/08 완료 조건 3가지를 실제 Supabase 프로젝트에서 확인한 �
 - Auth 설정: 외부 가입 끄기 **적용됨(2026-11-29)**, 비밀번호 최소 길이 10 **적용됨(2026-11-29)**, (가능하면) 관리자 2단계 인증
 - 관리자 페이지 `noindex`, robots.txt에서 `/admin` 제외
 - 관리자가 입력한 본문은 이스케이프 후 출력(XSS)
-- 개인정보(inquiries, 쓰지 않는 course_applications) 보관 기간: `[원장님·법무 확인 필요 — 예: 상담 종료 후 1년]` → 정해지면 주기적 삭제(pg_cron 또는 관리자 일괄 삭제 버튼)
+- 개인정보(inquiries) 보관 기간: **예약 접수일로부터 1년**(2026-12-15, 원장님 위임 — 총괄, docs/11 2절 · `src/lib/privacy.ts` RETENTION_YEARS). 주기적 삭제 `supabase/inquiries-retention.sql`: pg_cron 설치 + `inquiries_purge_expired()`(security definer, 실행 권한 PUBLIC · anon · authenticated 회수) + 하루 한 번 18:30 UTC 예약 'inquiries-retention'. **적용 전** — 운영 적용은 원장님 승인 뒤 총괄. 총괄 조회(2026-12-15 15:49, 읽기 전용): pg_cron 1.6.4 설치 가능 · 미설치, inquiries 0건. 쓰지 않는 course_applications 는 이 SQL 밖.
