@@ -6,49 +6,22 @@
  * 도착 자리를 정하고, 도착한 뒤 목표 바로 위 칸들이 그려지며 실제 높이(예: 통합 메인 설명회 816 → 491, 입시정보 816 → 587)로 바뀐다.
  * 이때 브라우저 스크롤 고정(overflow-anchor)이 보정하지 않는 경우가 있어 #reserve 를 수백 px 지나쳐 도착했다(가짜 빌드 360 · 3000px 에서 554px).
  *
- * 고치는 방법(첫 화면 · LCP 에는 닿지 않음 — 누른 뒤 · 해시 주소로 들어온 뒤에만 한다):
- * 1. 같은 쪽 #구역 링크를 누르면 브라우저 기본 이동 직전에 미룬 칸을 모두 그리게 한다(style.contentVisibility = 'visible').
- *    그러면 기본 이동이 실제 높이로 자리를 잡는다. 주소 해시 · 기록(뒤로 가기) · 초점 시작점은 브라우저 기본 그대로다.
- * 2. 그 뒤 늦게 읽는 구역(lazy-data)이 높이를 바꾸면 목표 구역을 같은 자리로 다시 맞춘다(section-jump-follow.ts — 첫 화면 JS 예산에
- *    들지 않게 누른 뒤 불러온다).
- * 3. 다른 쪽에서 해시 주소(/songdo/#reserve)로 새로 들어오면(기록 이동 · 새로 고침 제외) 같은 일을 한다.
+ * 이 파일(첫 화면 JS — 통합 메인은 예산 25KB gzip 에 가까워 누를 때 꼭 지금 해야 하는 일만 둔다):
+ * - 같은 쪽 #구역 링크를 누르면 브라우저 기본 이동 직전에 미룬 칸을 모두 그리게 한다(style.contentVisibility = 'visible').
+ *   그러면 기본 이동이 실제 높이로 자리를 잡는다. 주소 해시 · 기록(뒤로 가기) · 초점 시작점은 브라우저 기본 그대로다.
+ * - 나머지(누른 뒤 늦은 높이 변화 따라가기, 해시 주소로 새로 들어옴, 새로 고침 · 뒤로/앞으로 돌아왔을 때 보던 구역 되살리기)는
+ *   section-jump-follow.ts — 첫 화면 뒤(load)에 받아 붙인다(누른 뒤에 받으면 받기가 늦어 따라가기가 늦게 · 안 붙던 때가 있었다, 채점 #158 D1).
+ *   load 전에 누르면 그리기만 하고 따라가기는 없다(기본 이동 자리는 맞음).
  */
 
-/** 구역 id 는 영문 소문자 · 숫자 · 붙임표(docs/02)라 % 풀기 없이 찾는다. 첫 화면 JS 예산(25KB gzip)이 거의 차 있어 이 파일은 짧게 둔다 */
-const hashTarget = (hash: string) => (hash.length > 1 ? document.getElementById(hash.slice(1)) : null);
-
-/**
- * deferred: 그리기 미룸 칸 선택자(페이지 <style> 의 content-visibility: auto 대상과 같게).
- * 예: 통합 메인 · 센터 메인 '#main > section, .site-footer'.
- */
+/** deferred: 그리기 미룸 칸 선택자(페이지 <style> 의 content-visibility: auto 대상과 같게). 예: '#main > section, .site-footer' */
 export function initSectionJump(deferred: string): void {
-  const load = () => import('./section-jump-follow');
-  // 따라가기 조각을 받는 사이 방문자가 굴리기 시작했으면(휠 · 터치 · 누름 · 키) 되돌리지 않는다
-  let input = 0;
-  for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown']) addEventListener(type, () => (input += 1), { capture: true, passive: true });
-
-  // 링크 누름: 창 · 메뉴가 먼저 막은(preventDefault) 것은 그대로 두려고 거품 단계(document)에서 본다. 기본 이동은 이 처리 뒤에 일어난다.
+  addEventListener('load', () => void import('./section-jump-follow').then((m) => m.init(deferred), () => undefined));
+  // # 이 든 링크를 누르면 기본 이동보다 먼저 그린다. 다른 쪽 #링크 · 보조 키(새 탭)여도 그리기만 하므로(이 쪽 자리는 그대로) 가리지 않는다
+  // — 첫 화면 JS 를 줄이려고 여기서는 거르지 않는다. 받은 조각(init)이 같은 누름에서 이 쪽 #구역 링크만 골라 따라가기를 붙인다
   document.addEventListener('click', (e) => {
-    // 새 탭 · 새 창(보조 키 · 가운데 단추)은 이 쪽이 움직이지 않는다
-    if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
-    if (!(a instanceof HTMLAnchorElement)) return;
-    const url = new URL(a.href);
-    if (url.origin !== location.origin || url.pathname !== location.pathname || url.search !== location.search) return;
-    const target = hashTarget(url.hash);
-    if (!target) return;
-    // 기본 이동이 실제 높이로 자리를 잡게 지금(이 처리 안에서) 그린다 — 따라가기 조각을 기다리지 않는다
-    for (const el of document.querySelectorAll<HTMLElement>(deferred)) el.style.contentVisibility = 'visible';
-    const at = input;
-    void load()
-      .then((m) => input === at && m.follow(target, deferred))
-      .catch(() => undefined);
+    if ((e.target as Element).closest?.('a[href*="#"]')) {
+      for (const el of document.querySelectorAll<HTMLElement>(deferred)) el.style.contentVisibility = 'visible';
+    }
   });
-
-  // 해시 주소로 새로 들어옴(다른 쪽 링크 · 주소 입력): 조각이 판단한다(기록 이동 · 새로 고침은 브라우저가 보던 자리를 되살리므로 건드리지 않음)
-  if (location.hash.length > 1) {
-    void load()
-      .then((m) => m.enter(deferred))
-      .catch(() => undefined);
-  }
 }

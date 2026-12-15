@@ -9,6 +9,8 @@
  *   - 센터 칩 띠 6개 · 통합 메뉴 구역 링크(센터 찾기 · 입학 절차): 시작 1500(360 은 5000 도)
  *   - 다른 쪽에서 해시 주소로 들어옴: /#reserve · /songdo/#reserve
  *   - 움직임 줄이기: 360 · 시작 3000 · 하단 바(통합 · 송도) · 칩 "공지사항"
+ *   - 청라 360 한 벌(센터마다 구역 구성이 달라 어긋남 값이 다름)
+ *   - (나) 두 겹 따로 · 굴림 멈춤 · 새로 고침 · 센터 바꾸기 목록(아래 layers(), 채점 #158 C1 · B1 · B2 · B3)
  * 합격(총괄 결정 2026-12-16): 구역 위 끝이 고정 머리(센터는 칩 띠 포함) 아래 −4 ~ +24px(쪽 끝이라 더 못 내려가면 그 자리),
  *   라벨 · 제목(h2)이 머리 밑에 깔리지 않고 하단 바 위까지 통째로 보임, 머리 아래 끝에 걸쳐 반쯤 잘린 글 줄 없음.
  *   주소 해시는 누른 구역(기록 · 초점은 브라우저 기본 그대로 — 이 시험은 해시만 본다).
@@ -16,6 +18,7 @@
  * 준비: node scripts/build-fake.mjs
  * 실행: node scripts/ui-audit/jump.e2e.mjs            (포트 UI_JUMP_PORT, 기본 4496)
  *       node scripts/ui-audit/jump.e2e.mjs --full     (칩 · 메뉴도 시작 위치 5곳 전부 — 보고서 표용, 느림)
+ *       node scripts/ui-audit/jump.e2e.mjs --layers   ((나)만 — 한 겹씩 망가뜨려 볼 때)
  * 출력: 통과면 한 줄, 실패면 걸린 곳만(종료 코드 1). 잰 값 전체: reports/ui-jump/values.json
  */
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -24,6 +27,8 @@ import { ROOT, launch, openPage, startPreview } from './harness.mjs';
 
 const PORT = Number(process.env.UI_JUMP_PORT ?? 4496);
 const FULL = process.argv.includes('--full');
+/** (나)만(한 겹씩 망가뜨려 보는 되돌림 시험을 빨리 돌릴 때) */
+const LAYERS_ONLY = process.argv.includes('--layers');
 const WIDTHS = [320, 360, 768, 1440];
 const heightOf = (w) => (w < 768 ? 780 : w < 1024 ? 1024 : 900);
 const STARTS = [0, 1500, 3000, 5000, 'end'];
@@ -129,14 +134,134 @@ function judge(at, m, id) {
   expect(m.hash === `#${id}`, `${at}: 주소 해시 ${m.hash || '(없음)'}(#${id} 이어야)`);
 }
 
+/** 시작 위치까지 내린 쪽을 연다(about:blank 를 거쳐 늘 새로 연다) */
+async function fresh(page, route, start) {
+  await page.goto('about:blank');
+  await page.goto(base + route, { waitUntil: 'load' });
+  await page.waitForTimeout(300);
+  if (start !== undefined) {
+    await page.evaluate((s) => scrollTo(0, s), start);
+    await page.waitForTimeout(300);
+  }
+}
+
+/**
+ * (나) 두 겹을 따로(채점 #158 C1 — 둘이 서로를 가려 한 겹만 망가뜨리면 위 시험이 못 잡았다) · 굴림 멈춤 · 새로 고침 · 센터 바꾸기 목록. 360.
+ *  1) 그리기만: 따라가기 조각(section-jump-follow)을 막고 누름 — 누를 때 미룬 칸 그리기(section-jump.ts)만으로 자리가 맞아야
+ *  2) 따라가기만: 스크롤 고정(overflow-anchor)을 끄고 도착 뒤 위쪽 구역에 400px 칸을 넣음 — 목표 구역이 제자리로 돌아와야
+ *  3) 굴림 멈춤: 도착 뒤 프로그램으로 굴리고(입력 이벤트 없음 — 스크롤바 끌기와 같음) 400px 칸을 넣음 — 끌려가지 않아야(scrollY 그대로)
+ *  4) 새로 고침: #구역으로 간 뒤 · 해시 없이 중간까지 내린 뒤 새로 고침 — 보던 구역이 같은 자리(±2px)
+ *  5) 센터 바꾸기 목록을 연 채 칩 · 상담 예약 — 목록이 닫히고 구역 자리가 맞아야
+ */
+async function layers() {
+  const W = 360;
+  const { page, context } = await openPage(browser, 'about:blank', { width: W, height: heightOf(W) });
+  const grow = (sel) => page.evaluate((s) => {
+    const d = document.createElement('div');
+    d.style.height = '400px';
+    d.dataset.jumpTestGrow = '';
+    document.querySelector(s).append(d);
+  }, sel);
+  const noAnchor = () => page.addStyleTag({ content: 'html, body { overflow-anchor: none !important; }' });
+  // 1) 그리기만
+  await context.route('**/section-jump-follow*', (r) => r.abort());
+  for (const [route, start, sel, id] of [
+    ['/', 3000, '[data-bottom-bar] a[href$="#reserve"]', 'reserve'],
+    ['/songdo/', 1500, '[data-chip="notice"]', 'notice'],
+    ['/songdo/', 5000, '.center-header__cta', 'reserve'],
+    ['/cheongna/', 3000, '[data-bottom-bar] a[href$="#reserve"]', 'reserve'],
+  ]) {
+    await fresh(page, route, start);
+    await page.click(sel);
+    await waitStill(page, id);
+    judge(`${route} ${W} 시작 ${start} 그리기만(따라가기 조각 막음) ${sel}`, await page.evaluate(measure, id), id);
+  }
+  await context.unroute('**/section-jump-follow*');
+  // 2) 따라가기만 · 3) 굴림 멈춤
+  for (const [route, start, sel, id, above] of [
+    ['/songdo/', 2000, '[data-chip="stories"]', 'stories', '#roadmap'],
+    ['/', 3000, '[data-bottom-bar] a[href$="#reserve"]', 'reserve', '#events'],
+  ]) {
+    await fresh(page, route, start);
+    await noAnchor();
+    await page.click(sel);
+    await waitStill(page, id);
+    await grow(above);
+    await page.waitForTimeout(600);
+    judge(`${route} ${W} 따라가기(도착 뒤 ${above} 에 400px) ${sel}`, await page.evaluate(measure, id), id);
+
+    await fresh(page, route, start);
+    await noAnchor();
+    await page.click(sel);
+    await waitStill(page, id);
+    await page.evaluate(() => scrollBy(0, -900));
+    await page.waitForTimeout(300);
+    const y0 = await page.evaluate(() => Math.round(scrollY));
+    await grow(above);
+    await page.waitForTimeout(600);
+    const y1 = await page.evaluate(() => Math.round(scrollY));
+    values.push({ at: `${route} ${W} 굴림 뒤 ${above} 에 400px`, y0, y1 });
+    expect(Math.abs(y1 - y0) <= 1, `${route} ${W}: 도착 뒤 프로그램으로 굴렸는데(입력 이벤트 없음) 위 칸이 커지자 다시 끌려감(scrollY ${y0} → ${y1})`);
+  }
+  // 4) 새로 고침 — #구역
+  for (const [route, start, sel, id] of [
+    ['/songdo/', 3000, '[data-chip="notice"]', 'notice'],
+    ['/', 3000, '[data-bottom-bar] a[href$="#reserve"]', 'reserve'],
+  ]) {
+    await fresh(page, route, start);
+    await page.click(sel);
+    await waitStill(page, id);
+    await page.reload({ waitUntil: 'load' });
+    await waitStill(page, id);
+    judge(`${route}#${id} ${W} 새로 고침`, await page.evaluate(measure, id), id);
+  }
+  // 4) 새로 고침 — 해시 없이 중간에서: 머리 아래 줄에 걸친 구역의 위 끝이 같은 자리
+  for (const route of ['/songdo/', '/']) {
+    await fresh(page, route, 4000);
+    await page.waitForTimeout(1200);
+    const where = () => page.evaluate(() => {
+      const line = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+      const el = [...document.querySelectorAll('#main > *')].find((e) => e.getBoundingClientRect().bottom > line);
+      return { id: el?.id ?? '', top: Math.round(el?.getBoundingClientRect().top ?? 0), y: Math.round(scrollY) };
+    });
+    const before = await where();
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForTimeout(400);
+    let after = await where();
+    for (let i = 0; i < 20 && !(after.id === before.id && Math.abs(after.top - before.top) <= 2); i += 1) {
+      await page.waitForTimeout(100);
+      after = await where();
+    }
+    values.push({ at: `${route} ${W} 해시 없이 4000 새로 고침`, before, after });
+    expect(after.id === before.id && Math.abs(after.top - before.top) <= 2, `${route} ${W} 해시 없이 새로 고침: 보던 구역이 어긋남(${before.id} ${before.top} → ${after.id} ${after.top}, scrollY ${before.y} → ${after.y})`);
+  }
+  // 5) 센터 바꾸기 목록을 연 채
+  for (const [sel, id] of [
+    ['[data-chip="notice"]', 'notice'],
+    ['.center-header__cta', 'reserve'],
+    ['[data-bottom-bar] a[href$="#reserve"]', 'reserve'],
+  ]) {
+    await fresh(page, '/songdo/', 2000);
+    await page.click('[data-switch-toggle]');
+    await page.locator('[data-switch-list]').waitFor({ state: 'visible' });
+    await page.click(sel);
+    await waitStill(page, id);
+    const open = await page.evaluate(() => !document.querySelector('[data-switch-list]').hidden);
+    expect(!open, `/songdo/ ${W} 센터 바꾸기 목록을 연 채 ${sel}: 목록이 닫히지 않음`);
+    judge(`/songdo/ ${W} 센터 바꾸기 목록 연 채 ${sel}`, await page.evaluate(measure, id), id);
+  }
+  await context.close();
+}
+
 const { base, stop } = await startPreview(PORT);
 const browser = await launch();
 let code = 0;
 try {
-  for (const reduce of [false, true]) {
+  for (const reduce of LAYERS_ONLY ? [] : [false, true]) {
     for (const width of reduce ? [360] : WIDTHS) {
       const { page, context } = await openPage(browser, 'about:blank', { width, height: heightOf(width), reduce });
-      for (const route of ['/', '/songdo/']) {
+      // 청라 360 한 벌: 센터마다 구역 구성이 달라 어긋남 값이 달랐다(채점 #158 — 청라 −347 / −397)
+      for (const route of width === 360 && !reduce ? ['/', '/songdo/', '/cheongna/'] : ['/', '/songdo/']) {
         for (const b of buttons(route, width)) {
           if (reduce && !(b.name === '하단 바' || b.id === 'notice')) continue;
           for (const start of reduce ? [3000] : b.starts) {
@@ -168,6 +293,7 @@ try {
       await context.close();
     }
   }
+  await layers();
 } catch (e) {
   fails.push(`시험 실행 오류: ${e.stack ?? e}`);
 } finally {
