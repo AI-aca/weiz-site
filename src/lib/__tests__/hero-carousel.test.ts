@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HERO_INTERVAL_MS, counterText, keepSlides, swipeStep, wrapIndex } from '../hero-carousel.ts';
+import { HERO_INTERVAL_MS, SPOT_BAR_H, counterText, keepSlides, spotOffset, swipeStep, wrapIndex } from '../hero-carousel.ts';
 import { centerHeroResults, heroEventUntil, hubHeroResults, pickHeroEvent } from '../hero-slides.ts';
 import type { ResultTotal, ResultsLoad } from '../results.ts';
 import type { PostEvent } from '../post-event.ts';
@@ -28,6 +28,15 @@ test('swipeStep: 가로 40px 이상 · 세로보다 길 때만, 왼쪽 밀기 = 
   assert.equal(swipeStep(-39, 0), 0);
   assert.equal(swipeStep(-60, 80), 0, '세로로 더 많이 밀면 화면 내리기');
   assert.equal(swipeStep(50, 50), 0);
+});
+
+test('spotOffset: 칩 자리 띠가 얇은 칩 44px + 위아래 12px 이상이면 가운데, 좁으면 null(떠 있는 칩 그대로)', () => {
+  assert.equal(SPOT_BAR_H, 44);
+  assert.equal(spotOffset(68), 12);
+  assert.equal(spotOffset(80), 18);
+  assert.equal(spotOffset(67), null);
+  assert.equal(spotOffset(24), null);
+  assert.equal(spotOffset(-120), null);
 });
 
 test('counterText: "1 / 3"', () => {
