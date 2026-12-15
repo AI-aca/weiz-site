@@ -153,8 +153,8 @@ function nowYear(now: Now): number {
   return kst(Number.isFinite(ms) ? ms : Date.now()).y;
 }
 
-/** 날짜(묶음 글자): "1월␣16일(토)"(␣ = U+00A0) · refYear 와 해가 다르면 "2027년␣1월␣16일(토)" */
-const dayText = (k: Kst, refYear: number) => `${k.y !== refYear ? `${k.y}년${NBSP}` : ''}${k.mo}월${NBSP}${k.d}일(${k.wd})`;
+/** 날짜(묶음 글자 — "일"과 "(요일)" 사이는 U+2060): "1월␣16일(토)"(␣ = U+00A0) · refYear 와 해가 다르면 "2027년␣1월␣16일(토)" */
+const dayText = (k: Kst, refYear: number) => `${k.y !== refYear ? `${k.y}년${NBSP}` : ''}${k.mo}월${NBSP}${k.d}일${WJ}(${k.wd})`;
 
 /** 화면 글자에서 줄바꿈 묶음 글자를 뺀 것(시험 · 비교용) */
 export function plainWhen(s: string): string {
@@ -183,16 +183,22 @@ export function eventWhen(e: Timing, now?: Now): string {
 }
 
 /** 신청 마감 글자: "5월 13일(목) 마감"(그날 23:59 이면 날짜만) · "5월 15일(토) 10:30 마감". 신청 마감 칸이 없으면 null */
-export function applyUntilText(e: Pick<PostEvent, 'apply_until'>, now?: Now): string | null {
+/**
+ * 마감 글자의 연도(총괄 결정 2026-12-15): 바로 위 · 옆에 일정 날짜가 연도와 함께 보이므로, 마감일의 해가 그 일정 시작일의 해와 같으면 연도를 붙이지 않는다
+ * (내년 1월 설명회의 "2027년 1월 15일(금) 마감" 이 길어져 360 카드 단추 · 글 상자 꼬리표가 밀림). 해가 다르거나 시작일을 모르면 "올해가 아니면 연도".
+ */
+export function applyUntilText(e: Pick<PostEvent, 'apply_until'> & { event_at?: string }, now?: Now): string | null {
   if (!e.apply_until) return null;
   const ms = Date.parse(e.apply_until);
   if (!Number.isFinite(ms)) return null;
   const k = kst(ms);
-  return k.hm === '23:59' ? `${dayText(k, nowYear(now))} 마감` : `${dayText(k, nowYear(now))} ${k.hm} 마감`;
+  const startMs = e.event_at ? Date.parse(e.event_at) : NaN;
+  const ref = Number.isFinite(startMs) && kst(startMs).y === k.y ? k.y : nowYear(now);
+  return k.hm === '23:59' ? `${dayText(k, ref)} 마감` : `${dayText(k, ref)} ${k.hm} 마감`;
 }
 
 /** 상자 머리의 상태 글자 */
-export function eventStateText(e: Pick<PostEvent, 'apply_until'>, state: EventState): string {
+export function eventStateText(e: Pick<PostEvent, 'apply_until'> & { event_at?: string }, state: EventState): string {
   if (state === 'past') return '끝난 행사입니다';
   if (state === 'closed') return '신청 마감';
   const until = applyUntilText(e);

@@ -748,7 +748,10 @@ test('글 글꼴 굵기: 표 머리 · 줄 머리(휴대폰 600) · 예약 상�
     assert.match(rule(sel), /font-family: 'WEIZ Post Title'/, `${sel}: 600 은 Bold face`);
   }
   const when = rule('.post-ev__facts dd.post-ev__when');
-  for (const want of [/font-family: 'WEIZ Post Title'/, /font-size: 19px/, /font-weight: 600/]) assert.match(when, want);
+  for (const want of [/font-family: 'WEIZ Post Title'/, /font-size: 17px/, /font-weight: 600/]) assert.match(when, want);
+  // 시안 19px 는 360 부터 — 320 은 17px(다른 해 · 다른 날 범위의 날짜 한 덩어리가 칸보다 넓어 날짜 가운데서 강제로 끊기지 않게, 채점 #144)
+  const wide = css.slice(css.indexOf('@media (min-width: 360px)', css.indexOf('.post-ev__facts dd.post-ev__when')));
+  assert.match(wide.slice(0, wide.indexOf('}')), /\.post-ev__facts dd\.post-ev__when\) \{\s*font-size: 19px/);
 });
 
 // ── 2026-12-07 채점(docs/quality/2026-12-07-stage3bc.md) 재작업 ─────────────
@@ -934,11 +937,26 @@ test('일정 표시: 사이트 날짜 표기 하나(NOTATION · formatKoDate) �
   // 오전 · 오후 글자는 방문자 일정 표기에 없다
   assert.doesNotMatch(eventWhenText({ event_at: '2027-01-16T05:00:00Z', ends_at: '2027-01-16T06:30:00Z' }), /오전|오후/);
   // 줄바꿈 묶음: 날짜 안 · 같은 날 범위 줄표 앞뒤는 끊기지 않고(U+00A0 · U+2060), 날짜와 시각 사이 · 다른 날 범위 " – " 는 끊을 수 있다(보통 빈칸)
-  assert.equal(eventWhenText({ event_at: '2027-01-16T05:00:00Z', ends_at: '2027-01-16T06:30:00Z' }, IN_2026), '2027년\u00a01월\u00a016일(토) 14:00\u2060–\u206015:30');
-  assert.equal(eventWhenText({ ...e, ends_at: '2027-05-16T03:00:00Z' }, IN_2027), '5월\u00a015일(토) 10:30 – 5월\u00a016일(일) 12:00');
+  assert.equal(eventWhenText({ event_at: '2027-01-16T05:00:00Z', ends_at: '2027-01-16T06:30:00Z' }, IN_2026), '2027년\u00a01월\u00a016일\u2060(토) 14:00\u2060–\u206015:30');
+  assert.equal(eventWhenText({ ...e, ends_at: '2027-05-16T03:00:00Z' }, IN_2027), '5월\u00a015일\u2060(토) 10:30 – 5월\u00a016일\u2060(일) 12:00');
+  // 날짜 한 덩어리("2100년 1월 1일(금)") 안에는 줄바꿈 자리가 없다: 끊을 수 있는 보통 빈칸으로 나누면 날짜는 한 조각이고,
+  // 조각 안의 빈칸은 U+00A0, "일"과 "(요일)" 사이는 U+2060 (채점 #144 남은 것 — 320 · 360 에서 "1월 1일 / (금)" 으로 끊김)
+  const longRange = eventWhenText({ event_at: '2099-12-31T14:00:00Z', ends_at: '2100-01-01T01:00:00Z' }, IN_2026);
+  assert.deepEqual(longRange.split(' '), ['2099년\u00a012월\u00a031일\u2060(목)', '23:00', '–', '2100년\u00a01월\u00a01일\u2060(금)', '10:00']);
+  for (const chunk of longRange.split(' ').filter((c) => c.includes('월'))) assert.match(chunk, /^(\d{4}년\u00a0)?\d{1,2}월\u00a0\d{1,2}일\u2060\([일월화수목금토]\)$/);
+  assert.equal(plainWhen(longRange), '2099년 12월 31일(목) 23:00 – 2100년 1월 1일(금) 10:00');
+  assert.match(applyUntilText({ apply_until: '2100-01-01T14:59:00Z' }, IN_2026)!, /^2100년\u00a01월\u00a01일\u2060\(금\) 마감$/);
   // 마감: 23:59 는 날짜만, 아니면 시각까지(24시간)
   assert.equal(plainWhen(applyUntilText(e, IN_2027)!), '5월 13일(목) 마감');
-  assert.equal(plainWhen(applyUntilText(e, IN_2026)!), '2027년 5월 13일(목) 마감');
+  // 마감일의 해가 일정 시작일의 해와 같으면 연도를 붙이지 않는다(일정 날짜가 연도와 함께 바로 위에 보임, 총괄 결정 2026-12-15)
+  assert.equal(plainWhen(applyUntilText(e, IN_2026)!), '5월 13일(목) 마감');
+  assert.equal(plainWhen(eventStateText(e, 'open')), '신청 받는 중 · 5월 13일(목) 마감', '보는 해와 상관없이 같은 해 마감은 연도 없음');
+  // 해가 다르면(일정 2027년 1월 3일, 마감 2026년 12월 30일) 보는 해 기준: 2026년에 보면 연도 없음 · 2027년에 보면 연도
+  const cross = { event_at: '2027-01-03T05:00:00Z', apply_until: '2026-12-30T14:59:00Z' };
+  assert.equal(plainWhen(applyUntilText(cross, IN_2026)!), '12월 30일(수) 마감');
+  assert.equal(plainWhen(applyUntilText(cross, IN_2027)!), '2026년 12월 30일(수) 마감');
+  // 시작일을 모르면 보는 해 기준
+  assert.equal(plainWhen(applyUntilText({ apply_until: e.apply_until }, IN_2026)!), '2027년 5월 13일(목) 마감');
   assert.equal(plainWhen(applyUntilText({ apply_until: '2027-05-15T01:30:00Z' }, IN_2027)!), '5월 15일(토) 10:30 마감');
   assert.equal(applyUntilText({ apply_until: null }), null);
   assert.equal(eventStateText(e, 'open'), `신청 받는 중 · ${applyUntilText(e)}`);

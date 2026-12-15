@@ -257,7 +257,7 @@ test('설명회 참석: 다가오는 설명회 선택, 희망 일시 칸 숨김'
   const select = page.locator('[data-booking-form] [name="event_id"]');
   await page.waitForFunction(() => document.querySelectorAll('[name="event_id"] option').length > 1);
   // 사이트 날짜 표기 하나(NOTATION): "1월 16일(토) 14:00–15:30 · 제목", 올해가 아니면 연도(보는 때 기준)
-  const when = `${at.getUTCFullYear() !== new Date().getFullYear() ? `${at.getUTCFullYear()}년\\s` : ''}${at.getUTCMonth() + 1}월\\s${at.getUTCDate()}일\\([월화수목금토일]\\) 14:00\u2060–\u206015:30`;
+  const when = `${at.getUTCFullYear() !== new Date().getFullYear() ? `${at.getUTCFullYear()}년\\s` : ''}${at.getUTCMonth() + 1}월\\s${at.getUTCDate()}일\u2060\\([월화수목금토일]\\) 14:00\u2060–\u206015:30`;
   const optionText = (await select.locator('option').nth(1).textContent()) ?? '';
   assert.match(optionText, new RegExp(`^${when} · 가짜 설명회$`));
   assert.doesNotMatch(optionText, /오전|오후/);
