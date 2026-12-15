@@ -1622,7 +1622,7 @@ test('설명회 상세(/events/{id}/) 다시 읽기: 빈 응답은 공개 끝남
   await gone.context.close();
   for (const events of ['abort', '500', 'ok']) {
     for (const [time, state, hidden] of [
-      [BEFORE_APPLY_END, /^신청 받는 중/, false],
+      [BEFORE_APPLY_END, /^신청\s받는\s중\s·/, false],
       [AFTER_APPLY_END, /^신청 마감$/, true],
       [AFTER_EVENT_END, /^끝난 행사입니다$/, true],
     ]) {
