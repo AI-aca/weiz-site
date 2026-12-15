@@ -11,7 +11,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AI_LIMITS, AI_LIMITS_FOR, aiTextCheck, maskInput, NAME_LISTS, personNames, personNameSuspects, principleOneHits, RULE_LABEL } from '../ai-guard.ts';
+import { AI_LIMITS, AI_LIMITS_FOR, aiTextCheck, CLASS_LOOK_LIMITS, maskInput, NAME_LISTS, personNames, personNameSuspects, principleOneHits, RULE_LABEL } from '../ai-guard.ts';
 import { LIVE_DRAFTS_2026_12_09 } from './ai-live-drafts.mjs';
 import { NAME_FORMS_MAIN } from './ai-name-main.mjs';
 import { NAME_FORMS_230 } from './ai-name-main-230.mjs';
@@ -1771,6 +1771,22 @@ test('AI_LIMITS_FOR: admission_info 만 1-E 값, 나머지 틀 · 틀 없음은 
   assert.deepEqual({ ...AI_LIMITS_FOR('admission_info') }, { title: 40, summary: 120, heading: 20, paragraph: 300, paragraphs: 5, body: 1200 });
   for (const t of [undefined, null, '', 'class_open', 'event_notice', 'newsletter', 'result_news']) assert.equal(AI_LIMITS_FOR(t), AI_LIMITS, String(t));
   assert.deepEqual({ ...AI_LIMITS }, { title: 40, summary: 120, paragraph: 300, body: 600, paragraphs: 4 });
+});
+
+test('AI_LIMITS_FOR: class_look 은 계획서 2-2 값(문단 6 · 문단 90 · 본문 470, 띄어쓰기 뺀) · CLASS_LOOK_LIMITS 와 맞음', () => {
+  const L = AI_LIMITS_FOR('class_look');
+  assert.deepEqual({ ...L }, { title: 40, summary: 120, paragraph: 90, paragraphs: 6, body: 470 });
+  assert.equal(L.paragraph, CLASS_LOOK_LIMITS.step);
+  assert.equal(L.paragraphs, 1 + CLASS_LOOK_LIMITS.stepsMax + 1);
+  assert.deepEqual(
+    [CLASS_LOOK_LIMITS.intro, CLASS_LOOK_LIMITS.closing, CLASS_LOOK_LIMITS.concept, CLASS_LOOK_LIMITS.photosMax, CLASS_LOOK_LIMITS.questions],
+    [80, 90, 200, 12, 3],
+  );
+  // 문단 하나 91자 · 문단 7개는 막고, 90자 문단 5개(450자)는 통과
+  const ok = aiTextCheck({ title: '안내', summary: '요약입니다.', body: Array(5).fill('탐'.repeat(90)).join('\n\n') }, { limits: L });
+  assert.deepEqual(ok.hits, []);
+  const over = aiTextCheck({ title: '안내', summary: '요약입니다.', body: ['탐'.repeat(91), ...Array(6).fill('탐')].join('\n\n') }, { limits: L });
+  assert.deepEqual(over.hits.map((h) => h.match), ['문단 7개', '91자']);
 });
 
 test('AI_LIMITS_FOR: ctx.limits 를 주면 길이 검사가 그 값을 씀(문단 5개 · 본문 1,200자)', () => {

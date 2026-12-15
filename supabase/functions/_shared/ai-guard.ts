@@ -18,6 +18,7 @@
  *                                     ctx.allowTerms · allowGeneric 을 주면 { passed, hits, allowed }: ① ⑤ ⑥ 으로 걸린 이름 낱말을 입력과 맞대어 허용
  *                                     (입시정보 계획서 1-B — 날짜 · 시간 · 수량 모양은 입력에 있어도 막음). 주지 않으면 지금과 같다.
  *   AI_LIMITS_FOR(template?)       → AiLimits  틀별 길이(admission_info 만 다름 — 1-E). ctx.limits 로 넘기면 길이 검사가 그 값을 쓴다
+ *   CLASS_LOOK_LIMITS              수업 살펴보기 도입 · 단계 · [참고] · 카드 칸 · 물음 한도(class_look 계획서 2-2 · 10절)
  *   maskInput(text, ctx?)          → { text, masked, names, suspects }  AI 에 넘기기 · 기록하기 전 가리기
  *   personNames(text)              → string[]  "확실" 사람 이름(이름 + 호칭)
  *   personNameMatches(text)        → { name, suffix, index, match }[]  "확실" 이름 + 호칭 꼴 하나하나(점수표 나가 쓴다)
@@ -63,9 +64,54 @@ const AI_HEADING_DEFAULT = 20;
 /** 입시정보(admission_info) 길이(입시정보 계획서 1-E): 소제목 붙은 단락 5개 · 소제목 20자 · 단락 300자 · 본문 1,200자 */
 const AI_LIMITS_ADMISSION: AiLimits = { title: 40, summary: 120, heading: 20, paragraph: 300, paragraphs: 5, body: 1200 };
 
-/** 틀별 길이 상한(입시정보 계획서 1-E). admission_info 만 다르고 나머지 틀 · 틀 없음은 AI_LIMITS 그대로 */
+/**
+ * 수업 살펴보기(class_look) 본문 길이(수업 살펴보기 계획서 Kc7Lq2Wx9Tn4Rb8 2-2 · 5-2, 띄어쓰기 뺀 상한):
+ * 문단 6개(도입 1 + 단계 4 + 마무리 1) · 문단 하나 90 · 본문 470. 사진 묶음 줄([이미지 …])은 서버가 검사 뒤에 붙이므로 세지 않는다.
+ * 도입(80) · 단계 수 · [참고] 글 · 개념 카드 칸 · 하한(짧게 표시)은 CLASS_LOOK_LIMITS.
+ */
+const AI_LIMITS_CLASS_LOOK: AiLimits = { title: 40, summary: 120, paragraph: 90, paragraphs: 6, body: 470 };
+
+/**
+ * 수업 살펴보기 나머지 한도(계획서 2-2 · 4-4 · 10절, 총괄 결정 2026-12-16). 서버 함수 ai-write 와 관리자 화면이 같은 값을 쓴다.
+ * 글자 수: 본문 · [참고] 글은 띄어쓰기 뺀 수, 카드 칸 · 물음은 띄어쓰기 포함.
+ */
+export const CLASS_LOOK_LIMITS = {
+  /** 도입 문단(띄어쓰기 뺀) */
+  intro: 80,
+  /** 단계 설명 하나(띄어쓰기 뺀) — AI_LIMITS_FOR('class_look').paragraph 와 같음 */
+  step: 90,
+  /** 마무리 문단(띄어쓰기 뺀) */
+  closing: 90,
+  /** 활동 단계 수 */
+  stepsMin: 3,
+  stepsMax: 4,
+  /** 사진: 한 글 최대 · 권하는 최소 · 묶음 하나의 장수 */
+  photosMax: 12,
+  photosMin: 3,
+  groupMin: 2,
+  groupMax: 4,
+  /** 본문 하한(띄어쓰기 포함) — 못 미치면 막지 않고 "짧게 만들었습니다" 표시 */
+  bodyMin: 400,
+  /** [참고] 정의 + 원리 + 생활 예(띄어쓰기 뺀) */
+  concept: 200,
+  /** 생활 예 수 */
+  examples: 2,
+  /** 개념 카드 칸(띄어쓰기 포함, 계획서 10절) */
+  card: { title: 20, subtitle: 40, label: 10, stepLabel: 8, line: 26, band: 30, stepsMin: 3, stepsMax: 4 },
+  /** 되묻기: 한 번에 물음 수 · 물음 글 · 고르는 답 수 · 고르는 답 글 · 한 줄 답 */
+  questions: 3,
+  question: 80,
+  choicesMax: 4,
+  choicesMin: 2,
+  choice: 30,
+  answer: 60,
+} as const;
+
+/** 틀별 길이 상한(입시정보 계획서 1-E · 수업 살펴보기 계획서 5-2). admission_info · class_look 만 다르고 나머지 틀 · 틀 없음은 AI_LIMITS 그대로 */
 export function AI_LIMITS_FOR(template?: string | null): AiLimits {
-  return template === 'admission_info' ? AI_LIMITS_ADMISSION : AI_LIMITS;
+  if (template === 'admission_info') return AI_LIMITS_ADMISSION;
+  if (template === 'class_look') return AI_LIMITS_CLASS_LOOK;
+  return AI_LIMITS;
 }
 
 /** 입력 상한(계획서 1-B 3) */

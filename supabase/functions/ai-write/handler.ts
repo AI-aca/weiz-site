@@ -35,6 +35,88 @@
  *     입시정보는 소제목(heading)마다 과장 낱말을 보고, toneCheck 에는 "## " 없이 단락 글만 빈 줄로 이어 본문으로 넘긴다.
  *   경고(toneCheck level 'warn'): 막지 않는다. checks.hits · warns(사람 이름 의심) · 기록(p_checks)에 넣지 않고
  *     응답 맨 위 tone_warns(있을 때만)로 따로 담는다 — 화면이 이름 물음과 섞지 않게.
+ *
+ * ── 수업 살펴보기(class_look) 요청 · 응답 약속(수업 살펴보기 계획서 Kc7Lq2Wx9Tn4Rb8 P4 — 화면 P5 는 이 표만 보고 붙인다) ──
+ * 흐름은 look-handler.ts, 요청 검사 look-request.ts, 사진 관문 look-photos.ts, 지시 look-prompt.ts, 검사 look-check.ts, 가짜 응답 look-fake.ts.
+ * 기본 닫힘: 비밀 값 AI_WRITE_TEMPLATES 에 class_look 이 없으면 { reason: 'off', code: 'template_closed' }.
+ * 한 글 호출은 글 1건 횟수(ai_limits.per_post_tries, 기본 3) 안: 호출 1 + 호출 2 + 다시 1, 또는 호출 1 + 다시 2. 물음 응답도 1번으로 센다.
+ *
+ *  요청 칸           | 값
+ *  ------------------|------------------------------------------------------------------------------------------------
+ *  template          | 'class_look'
+ *  center_id         | 센터 코드(필수 — null 이면 look_center_only)
+ *  post_id           | 저장한 글 번호(필수 — null 이면 look_post_required). 글의 template 이 class_look 이어야 함
+ *  step              | 'first'(호출 1: 사진 + 메모) · 'answers'(호출 2: 물음 답, 글자만) · 'again'(다시 만들기, 글자만)
+ *  data.lesson       | 어떤 수업 한 줄(필수, 60자)
+ *  data.subject      | '수학' · '과학' · ''(선택)
+ *  data.grade        | 학년 글(선택, 20자 — 예: 초5). 글에는 이 글자 그대로일 때만 쓸 수 있다
+ *  data.activities   | 한 일 줄(0~6줄, 줄마다 60자). 빈 줄도 화면 칸 그대로 보내도 된다 — 이름 물음 item 은 이 배열 번호(0부터, 빈 줄을 빼기 전)
+ *  data.photos       | 본문 사진 공개 주소 1~12개, posts.images 차례 그대로([이미지 n] 의 n = 이 차례 1부터). 모든 걸음(first · answers · again)에 같은 차례로 보낸다.
+ *                    | 모든 주소가 {SUPABASE_URL}/storage/v1/object/public/media/{center_id}/posts/{연도}/{uuid}.webp|jpg 이고,
+ *                    | 저장된 글의 template_data.photo_checks 에 같은 url 줄이 있어야 한다(아니면 look_photo_url · look_photo_unchecked,
+ *                    | 사진을 하나도 읽지 않음). 화면은 AI 를 부르기 전에 글을 저장해 가림 기록을 남긴다. 사진 바이트는 보내지 않는다.
+ *                    | 단서: 가림 기록은 관리자 화면이 써 넣는 값이고 서버는 사진 화소를 보지 못한다(화면을 거친 길에서만 "가린 뒤에만 AI")
+ *  data.facts        | step answers · again 만(필수 칸): 호출 1 응답의 facts 를 그대로(선생님이 지운 줄은 빼고)
+ *                    | [{ photo, scene, tools[], printed, handwriting }]. first 에 넣으면 look_bad_step
+ *  data.answers      | step answers(1~3개, 필수) · again(선택): [{ id: 'q1'~'q3', question, answer: 글(60자) | null(모름 · 건너뛰기) }]
+ *                    | 물음에 답한 글이면 again 에도 같은 answers 를 다시 보낸다(빼면 a 근거가 사라져 그 답을 쓴 문장이 evidence_unknown 으로 막힘)
+ *  memo              | 메모(1,000자, 줄마다 근거 번호가 붙는다)
+ *  again_reason      | 다시 만들기 고칠 점(100자, 선택)
+ *  name_answers · screen_masked | 다른 틀과 같음(이름 물음 — 확인 필요 응답 { reason: 'confirm', code: 'name_confirm', suspects[{ field: lesson · activity · memo · again · fact · answer, item? }] }).
+ *                    | item = 요청 배열 번호(0부터 — activity 는 빈 줄 포함 화면 칸 번호, fact 는 data.facts, answer 는 data.answers). AI 글 · 자료표의 낱말은 아래 name_suspects
+ *  (되묻기 한 번)    | 요청 칸 없음 — 서버가 이 글의 앞선 기록(ai_runs 물음 응답)으로 판단한다. 물은 적이 있으면 first 도 물음 없이 글(응답 asked_before: true)
+ *
+ *  응답(HTTP 200)    | 모양
+ *  ------------------|------------------------------------------------------------------------------------------------
+ *  물음(step first)  | { ok: true, kind: 'questions', run_id, questions: [{ id: 'q1', text(80자), choices: 글[](0개 또는 2~4개, 30자) }](1~3개),
+ *                    |   name_suspects, facts, groups, dropped, tries_left, masked, mode, asked_before, suspects: [] }
+ *                    |   → 화면은 물음마다 고르는 답 · 한 줄 답(60자) · 모름(건너뛰기)을 받아 step 'answers' 로 부른다(facts 를 함께 돌려보냄)
+ *  글 성공           | { ok: true, kind: 'draft', run_id, title, summary, body, concept, parts, evidence, allowed, checks: { passed: true, hits(warn만) },
+ *                    |   name_suspects: [], short, short_message?, tone_warns?, facts, groups, dropped, tries_left, masked, mode, asked_before, suspects: [] }
+ *  글 이름 물음      | { ok: false, reason: 'confirm', code: 'name_confirm', message, kind: 'draft', run_id, draft, hits(name_suspect 만), warns,
+ *                    |   name_suspects(1개 이상), evidence, allowed, short, … 글 성공과 같은 칸 }. 걸린 것이 이름 물음뿐일 때만.
+ *                    |   → 화면은 낱말마다 "이름인가요?"를 묻고, 모두 "이름 아님"이면 이 글을 쓴다(다시 부르지 않음 — 나머지 검사는 통과).
+ *                    |     하나라도 이름이면 그 낱말을 고쳐 쓰거나, again 에 name_answers({ names, not_names })로 다시 만든다
+ *  글 불합격         | { ok: false, reason: 'rejected', kind: 'draft', run_id, draft: { title, summary, body, concept, parts }, hits(block), warns,
+ *                    |   evidence, allowed, name_suspects, short, short_message?, tone_warns?, facts, groups, dropped, tries_left, masked, mode, asked_before, suspects: [] }
+ *  실패              | 다른 틀과 같은 { ok: false, reason, code, message, run_id, tries_left, masked }. message 는 화면에 그대로 보여도 되는 문구.
+ *                    |   처음부터 다시(물음 · 자료표 걸음이 깨짐): look_bad_facts · look_no_facts · look_bad_step · look_bad_answers · look_no_answers
+ *                    |   사진 다시 올림(글 저장 · 가리기부터): look_photo_url · look_photo_unchecked · look_photo_big · look_photo_type · look_photo_twice
+ *                    |   잠시 뒤 다시: look_photo_read · look_no_reader(전용 문구 "지금은 서버가 사진을 읽을 수 없습니다…")
+ *                    |   그 밖의 입력 · 한도 · AI 오류 코드는 다른 틀과 같음
+ *
+ *  응답 칸           | 뜻
+ *  ------------------|------------------------------------------------------------------------------------------------
+ *  body              | posts.body 로 넣을 글: 도입 → 단계마다 "[이미지 a b c]" 줄 + 설명 → 마무리, 문단은 빈 줄. 묶음 줄은 서버가 검사 뒤 만든다
+ *  concept           | template_data.concept 로 넣을 [참고] { title, card, definition, principle, examples[], ai: true } 또는 null(자료가 적어 뺌).
+ *                    |   card = { kind: 'compare', subtitle?, left: { label, line }, right: { label, line }, band }
+ *                    |        | { kind: 'flow', steps: [{ label, line }](3~4), band }. 칸 글자 수는 CLASS_LOOK_LIMITS.card.
+ *                    |   checked_by_teacher(계획서 5-1)는 서버가 넣지 않는다 — 선생님이 [참고]를 확인하면 화면이 넣는다
+ *  parts             | { intro, steps: [{ photos: 번호[], text }], closing } — 미리보기 · 고치기용 문단 글
+ *  evidence          | [{ where: 'intro' | 'step1'… | 'closing', text, from: ['m1', 'p3', 'a1'] }] — 문장마다 근거(m = 선생님 글 줄: m1 어떤 수업 ·
+ *                    |   m2… 한 일 → 메모 줄 / p = 자료표 사진 번호 / a = 물음 답)
+ *  allowed           | 허용한 숫자 · 학년 낱말 한 줄 = { field: 'title' | 'summary' | 'body', match: 글에 쓰인 낱말(조사 포함, 예 "12mL임을"),
+ *                    |   token: 맞댄 꼴(예 "12mL"), source: 찾은 곳("메모 2줄" · "한 일 1줄" · "어떤 수업" · "물음 1 답" · "사진 3 자료표"), fromReference }.
+ *                    |   fromReference false = 선생님 글(측정값 허용 포함), true = 자료표(사진)에서만 찾음 → 노란 확인
+ *  facts             | 자료표 [{ photo, scene, tools[], printed, handwriting }] — 호출 1 은 AI 가 사진에서 읽은 것(이름 · 연락처 · 다른 기관은 가림),
+ *                    |   호출 2 · 다시 만들기는 요청 그대로(가린 뒤). 화면은 줄을 보이고 선생님이 지울 수 있게 한다
+ *  groups            | 사진 묶음 제안(호출 1 만, [[1, 2], [3, 4, 5]] — 올린 차례). 글의 묶음은 parts.steps[].photos
+ *  dropped           | 응답에서 버린 수 { facts, groups, questions, choices }(모양이 틀린 줄)
+ *  short             | 본문(묶음 줄 뺀 글, 띄어쓰기 포함) 400자 미만 · 단계 3개 미만 · 사진 3장 미만이면 true(막지 않음).
+ *                    |   true 면 short_message '자료가 적어 짧게 만들었습니다.'(노란 안내)
+ *  hits · warns      | [{ rule, field: 'title' | 'summary' | 'body' | 'concept', where, sentence, match, why, level }]. rule 은 aiTextCheck 규칙 ·
+ *                    |   말투(haeyo · request_ending · exaggeration) · evidence_missing · evidence_unknown · reaction · other_org · look_voice ·
+ *                    |   look_ending · look_results · name_suspect · photos · steps · length · concept_topic · concept_card, 경고 look_unsupported ·
+ *                    |   person_name_suspect(look-check.ts 머리말)
+ *                    |   where 값: title · summary · body(자리를 못 찾은 본문) · intro · step1 ~ step4 · closing · concept(글 합계) · concept.title ·
+ *                    |   concept.definition · concept.principle · concept.examples · concept.card
+ *  name_suspects     | 이름일 수 있는 낱말. AI 글: [{ field, where(위 where 값), word }] · 자료표 · 물음(호출 1): [{ field: 'fact' | 'question',
+ *                    |   where: 'facts' | 'questions', item: 배열 번호(0부터), word }]. "이름 아님" 답 · 선생님 글에 있던 낱말은 묻지 않는다
+ *  asked_before      | 이 글에서 이미 물음을 냈는가(서버 판단 — true 면 물음 응답이 오지 않는다)
+ *
+ * 가짜 응답(AI_WRITE_MODE=fake): 메모 · 한 일 · 어떤 수업 어디든 [가짜:충분](기본 — F1) · [가짜:흐름](F2) · [가짜:사진적음](F4 짧게) ·
+ *   [가짜:되묻기](F5 — 호출 1 물음 2개, 호출 2 답 근거 글 / 모두 건너뛰면 짧은 글) · [가짜:섞임](F6 불합격) · [가짜:근거없음](불합격),
+ *   공용 오류 표시([가짜:키] · [가짜:고장] …)도 같다. 가짜 모드도 사진 관문 · 사진 읽기는 실제와 같이 돈다(저장소 읽기).
  */
 import { AI_LIMITS_FOR, aiTextCheck, maskInput, type AiCheckResult, type AiField, type AiGuardContext, type AiHit, type AiRule, type AllowedHit } from '../_shared/ai-guard.ts';
 import { findBanned } from '../_shared/content-rules.ts';
@@ -44,7 +126,8 @@ import { beginFailure, FAIL_MESSAGE, finishFailureCode, POST_LIMIT_MESSAGE, type
 import { fakeFetch } from './fake.ts';
 import { callGemini, type AiDraftParts, type FetchLike, type GeminiResult, type Usage } from './gemini.ts';
 import { geminiRequestBody } from './prompt.ts';
-import { admissionAllowTerms, INPUT_MESSAGE, maskRequest, parseRequest } from './request.ts';
+import { handleLook } from './look-handler.ts';
+import { admissionAllowTerms, INPUT_MESSAGE, maskRequest, parseRequest, type AiRequest, type LookData } from './request.ts';
 
 export interface AdminRow {
   role: string;
@@ -87,7 +170,8 @@ export interface Deps {
   /** 부른 사람 접속(RLS)으로 읽기. 오류면 던진다(문구는 쓰지 않음). */
   admin(userId: string): Promise<AdminRow | null>;
   centerName(centerId: string): Promise<string | null>;
-  post(postId: number): Promise<{ center_id: string | null; template: string | null } | null>;
+  /** 글 확인. photo_checks = template_data.photo_checks(수업 살펴보기 사진 관문 — 없으면 undefined) */
+  post(postId: number): Promise<{ center_id: string | null; template: string | null; photo_checks?: unknown } | null>;
   /** 실적 학교 이름(results.school) — 원칙 1 ⑥ 검사용 */
   schoolNames(): Promise<string[]>;
   /** 기록 함수(service_role 접속) */
@@ -100,6 +184,12 @@ export interface Deps {
   log(code: string): void;
   /** 시험용 제미나이 대기 시간 */
   deadlineMs?: number;
+  /** 수업 살펴보기: 저장소 공개 주소 앞부분({SUPABASE_URL}/storage/v1/object/public/media/ — look-photos.ts mediaBase). 없으면 사진을 받지 않는다 */
+  mediaBase?: string | null;
+  /** 수업 살펴보기: 버킷 안 경로(관문을 통과한 것만)의 사진 바이트(부른 사람 접속 · RLS). 실패면 null */
+  photo?(path: string): Promise<Uint8Array | null>;
+  /** 수업 살펴보기: 이 글(post_id)의 앞선 class_look 기록 가운데 물음을 낸 것(output_masked.kind = 'questions')이 있는가. 실패면 던진다 */
+  askedBefore?(postId: number): Promise<boolean>;
 }
 
 export interface HandlerResult {
@@ -107,7 +197,7 @@ export interface HandlerResult {
   body: Record<string, unknown>;
 }
 
-const fail = (
+export const fail = (
   reason: FailReason,
   code: string,
   extra: { run_id?: number | null; tries_left?: number | null; masked?: number | null; message?: string; status?: number } = {},
@@ -136,7 +226,7 @@ const joinBody = (d: AiDraftParts) =>
 
 /** ai_runs JSON 칸(input_masked 등) 제약 20,000바이트. 키 · 이름 답 건수를 더할 여유를 남겨 이보다 크면 기록 전에 거절한다 */
 export const INPUT_LOG_MAX_BYTES = 19_000;
-const jsonBytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
+export const jsonBytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
 
 /** 기록에서 가릴 이름: 확실 이름(names)과 "이름입니다" 답(asked) */
 interface LogNames {
@@ -145,7 +235,7 @@ interface LogNames {
 }
 
 /** 기록용: 글을 가리고 길이를 줄인다(ai_runs JSON 칸 20,000바이트 제약 안에서) */
-function forLog(s: string, max: number, n: LogNames): string {
+export function forLog(s: string, max: number, n: LogNames): string {
   const t = maskInput(s, { names: n.names, asked: n.asked }).text;
   return [...t].length > max ? `${[...t].slice(0, max).join('')}…` : t;
 }
@@ -284,6 +374,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   }
 
   let centerName = '통합';
+  let savedChecks: unknown;
   try {
     if (req.center_id !== null) {
       const name = await deps.centerName(req.center_id);
@@ -296,10 +387,16 @@ export async function handle(method: string, authHeader: string, readBody: () =>
       if (post.center_id !== req.center_id || post.template !== req.template) {
         return fail('input', 'post_mismatch', { message: INPUT_MESSAGE.post_mismatch });
       }
+      savedChecks = post.photo_checks;
     }
   } catch {
     deps.log('db_read_target');
     return fail('error', 'db_read');
+  }
+
+  // 4-1) 수업 살펴보기는 사진 관문 · 자료표 · 물음이 따로라 look-handler.ts 로(계획서 Kc7Lq2Wx9Tn4Rb8 6-2)
+  if (req.template === 'class_look') {
+    return handleLook({ req: req as AiRequest & { data: LookData }, deps, admin, userId, config, centerName, savedChecks });
   }
 
   // 5) 가리기 · 학교 이름

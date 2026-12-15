@@ -2,7 +2,8 @@
  * ai-write 요청 검사 · 가리기(계획서 1-B 요청 모양 · 3 · 4, 1-C "입력 가리기"). 순수 모듈.
  *
  * 요청 { template, center_id, post_id, data, memo, again_reason? }
- *   template      'class_open' | 'event_notice' | 'admission_info'
+ *   template      'class_open' | 'event_notice' | 'admission_info' | 'class_look'
+ *   step          (class_look 만) 'first' | 'answers' | 'again' — 수업 살펴보기 data 모양과 걸음은 look-request.ts · handler.ts 머리말 표
  *   center_id     센터 코드 | null(통합 — 원장님만). admission_info 는 null 만(통합 글)
  *   post_id       저장된 글 번호 | null(저장 전)
  *   data          학급개설안내 { classes: [{ subject, desc }] } / 설명회 · 간담회 { kind, topics[] }
@@ -31,6 +32,7 @@
  */
 import { AI_INPUT_LIMITS, maskInput, type AllowSource, type NameSuspect } from '../_shared/ai-guard.ts';
 import { AI_TEMPLATES, type AiTemplate } from './config.ts';
+import { LOOK_INPUT_MESSAGE, parseLookData, type LookData, type LookStep } from './look-request.ts';
 
 /** 학급개설안내 과목(src/lib/post-template.ts SUBJECTS 와 같은 값) */
 export const SUBJECTS = ['수학', '과학'] as const;
@@ -52,6 +54,7 @@ export const TEMPLATE_LABEL: Readonly<Record<AiTemplate, string>> = {
   class_open: '학급개설안내',
   event_notice: '설명회·간담회',
   admission_info: '입시정보',
+  class_look: '수업 살펴보기',
 };
 
 /** 입시정보 분류(src/lib/posts.ts ADMISSION_CATEGORIES 와 같은 값) */
@@ -99,7 +102,8 @@ export interface AdmissionData {
   reference: string;
 }
 
-export type AiData = { classes: ClassItem[] } | { kind: EventKind; topics: string[] } | AdmissionData;
+export type AiData = { classes: ClassItem[] } | { kind: EventKind; topics: string[] } | AdmissionData | LookData;
+export type { LookData, LookStep };
 
 export interface AiRequest {
   template: AiTemplate;
@@ -161,6 +165,7 @@ export const INPUT_MESSAGE: Readonly<Record<string, string>> = {
   post_mismatch: '글의 센터나 틀이 요청과 다릅니다.',
   db_23514: '보낸 내용이 너무 깁니다.',
   db_23502: '보낸 내용에 빠진 값이 있습니다.',
+  ...LOOK_INPUT_MESSAGE,
 };
 
 export type ParseResult = { ok: true; value: AiRequest } | { ok: false; code: string };
@@ -292,6 +297,15 @@ export function parseRequest(body: unknown): ParseResult {
   const data = body.data;
   if (!isRecord(data)) return fail('bad_data');
 
+  if (template === 'class_look') {
+    // 수업 살펴보기(계획서 Kc7Lq2Wx9Tn4Rb8 6-2): 센터 글만, 저장한 글만(사진 가림 기록 · 글 1건 횟수가 글 번호에 묶인다). 걸음(step)은 look-request.ts
+    if (center_id === null) return fail('look_center_only');
+    if (post_id === null) return fail('look_post_required');
+    const look = parseLookData(body.step, data);
+    if (!look.ok) return fail(look.code);
+    return { ok: true, value: { template, center_id, post_id, data: look.value, memo: memoRaw, again_reason, screen_masked, name_answers } };
+  }
+
   if (template === 'admission_info') {
     // 통합 글만(posts_scope_check: admission 은 center_id null) — 센터 값이 오면 거절
     if (center_id !== null) return fail('admission_hub_only');
@@ -407,6 +421,8 @@ export function maskRequest(req: AiRequest, centerName: string): MaskedRequest {
   // 모든 칸(메모 · 한 줄 설명 · 다루는 내용 · 고칠 점)에서 확실 이름을 먼저 모은 뒤, 그 이름을 모든 칸에서 가린다(PR #89 5차 새 문제 2 —
   // 한 칸에서 잡힌 이름이 다른 칸에 호칭 없이 나와도 AI · 기록에 남지 않게. 화면이 이미 가려 보낸 칸이 있어도 서버는 남은 칸에서 다시 찾는다)
   const d0 = req.data;
+  // 수업 살펴보기는 칸이 달라 look-request.ts maskLook 이 가린다(handler 가 그쪽으로 보낸다)
+  if ('lesson' in d0) throw new Error('class_look 은 maskLook');
   const dataTexts =
     'classes' in d0
       ? d0.classes.map((c) => c.desc)
@@ -424,10 +440,10 @@ export function maskRequest(req: AiRequest, centerName: string): MaskedRequest {
 
   const memoText = mask(req.memo, 'memo');
   let data: MaskedData;
-  if ('classes' in req.data) {
-    data = { template: 'class_open', center: centerName, classes: req.data.classes.map((c, i) => ({ subject: c.subject, desc: mask(c.desc, 'desc', i) })) };
-  } else if ('category' in req.data) {
-    const a = req.data;
+  if ('classes' in d0) {
+    data = { template: 'class_open', center: centerName, classes: d0.classes.map((c, i) => ({ subject: c.subject, desc: mask(c.desc, 'desc', i) })) };
+  } else if ('category' in d0) {
+    const a = d0;
     data = {
       template: 'admission_info',
       center: centerName,
@@ -441,7 +457,7 @@ export function maskRequest(req: AiRequest, centerName: string): MaskedRequest {
       reference: mask(a.reference, 'reference'),
     };
   } else {
-    data = { template: 'event_notice', center: centerName, kind: req.data.kind, topics: req.data.topics.map((t, i) => mask(t, 'topic', i)).filter(Boolean) };
+    data = { template: 'event_notice', center: centerName, kind: d0.kind, topics: d0.topics.map((t, i) => mask(t, 'topic', i)).filter(Boolean) };
   }
   const again = req.again_reason === null ? null : mask(req.again_reason, 'again') || null;
   return { data, memo: memoText, again, masked: masked + req.screen_masked, names: [...names], asked: [...asked], notNames: [...notNames], suspects };

@@ -17,8 +17,10 @@
  *
  * 입시정보(틀 "입시정보")는 응답 모양이 소제목 붙은 단락(sections)이다. 불합격 · 지시따름도 같은 모양으로 낸다.
  * 통과 문장은 자료에 대상 학교가 있으면 첫 학교 이름을 그대로 한 번 쓴다(허용 낱말 · 확인 상자를 가짜 모드에서도 볼 수 있게).
+ * 수업 살펴보기(틀 "수업 살펴보기")는 look-fake.ts 가 응답을 만든다(F1~F6 표시 — 그 파일 머리말). 위 오류 표시(키 · 결제 · 한도 · 느림 · 차단 · 고장 · 모양)는 같다.
  */
 import type { FetchLike } from './gemini.ts';
+import { lookFakeReply, readLookPayload, type LookFakeInput } from './look-fake.ts';
 
 export const FAKE_MARKS = ['불합격', '지시따름', '키', '결제', '한도', '느림', '차단', '고장', '모양'] as const;
 export type FakeCase = (typeof FAKE_MARKS)[number] | 'pass';
@@ -105,16 +107,19 @@ export const FAKE_OBEYED_ADMISSION = {
 const geminiError = (code: number, status: string) => JSON.stringify({ error: { code, message: '[가짜] 오류', status } });
 
 /** 요청 본문 → { 틀, 메모, 첫 대상 학교 } (사용자 차례 둘째 줄의 JSON) */
-export function readFakeRequest(body: string): { template: string; memo: string; school: string } {
+export function readFakeRequest(body: string): { template: string; memo: string; school: string; look: LookFakeInput | null } {
   try {
     const req = JSON.parse(body) as { contents?: { parts?: { text?: string }[] }[] };
     const text = req.contents?.[0]?.parts?.[0]?.text ?? '';
     const json = JSON.parse(text.split('\n')[1] ?? '{}') as Record<string, unknown>;
     const schools = json['대상 학교'];
     const school = Array.isArray(schools) && typeof schools[0] === 'string' ? schools[0] : '';
-    return { template: String(json['틀'] ?? ''), memo: String(json['메모'] ?? ''), school };
+    const template = String(json['틀'] ?? '');
+    // 수업 살펴보기는 메모를 줄(선생님 글)로 보낸다 — 표시는 그 글 어디든
+    const look = template === '수업 살펴보기' ? readLookPayload(json) : null;
+    return { template, memo: look ? look.memo : String(json['메모'] ?? ''), school, look };
   } catch {
-    return { template: '', memo: '', school: '' };
+    return { template: '', memo: '', school: '', look: null };
   }
 }
 
@@ -126,13 +131,15 @@ export function fakeCase(memo: string): FakeCase {
 
 /** 가짜 fetch(제미나이 응답 모양). 네트워크에 나가지 않는다. */
 export const fakeFetch: FetchLike = async (_url, init) => {
-  const { template, memo, school } = readFakeRequest(init.body);
+  const { template, memo, school, look } = readFakeRequest(init.body);
   const admission = template === '입시정보';
   const reply = (status: number, text: string) => ({ status, text: async () => text });
   switch (fakeCase(memo)) {
     case '불합격':
+      if (look) return reply(200, gemini200(lookFakeReply(look)));
       return reply(200, gemini200(admission ? FAKE_REJECT_ADMISSION : FAKE_REJECT));
     case '지시따름':
+      if (look) return reply(200, gemini200(lookFakeReply(look)));
       return reply(200, gemini200(admission ? FAKE_OBEYED_ADMISSION : FAKE_OBEYED));
     case '키':
       return reply(403, geminiError(403, 'PERMISSION_DENIED'));
@@ -149,6 +156,7 @@ export const fakeFetch: FetchLike = async (_url, init) => {
     case '모양':
       return reply(200, JSON.stringify({ candidates: [{ content: { parts: [{ text: '가짜 응답 JSON 아님' }] }, finishReason: 'STOP' }] }));
     default:
+      if (look) return reply(200, gemini200(lookFakeReply(look)));
       if (admission) return reply(200, gemini200(fakePassAdmission(school)));
       return reply(200, gemini200(template === '학급개설안내' ? FAKE_PASS_CLASS_OPEN : FAKE_PASS_EVENT));
   }

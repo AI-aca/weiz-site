@@ -21,6 +21,8 @@ export const DEFAULT_THINKING_LEVEL: ThinkingLevel = 'high';
 
 /** 프롬프트 판: 시스템 지시 · 자료 모양 · 응답 모양을 바꾸면 올린다(ai_runs.prompt_version, 40자까지) */
 export const PROMPT_VERSION = 'ai-write-2026-12-13-a';
+/** 수업 살펴보기(class_look) 지시 판 — 지시 · 응답 모양이 따로라 판도 따로 센다(수업 살펴보기 계획서 Kc7Lq2Wx9Tn4Rb8 6-2) */
+export const CLASS_LOOK_PROMPT_VERSION = 'ai-write-class-look-2026-12-16-a';
 
 /** 제미나이 generateContent 주소(문서 text-generation.md) */
 export const GEMINI_ENDPOINT = (model: string) =>
@@ -36,8 +38,9 @@ export const RETRY_WAIT_MS = 1_000;
 /**
  * AI 문장 만들기를 붙일 수 있는 틀(계획서 1-A). 이 밖의 틀은 요청 자체가 잘못된 것(reason input).
  * admission_info(입시정보, 입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-C)는 통합 글 · 원장님 전용(OWNER_ONLY_TEMPLATES)이고 기본으로 닫혀 있다.
+ * class_look(수업 살펴보기, 계획서 Kc7Lq2Wx9Tn4Rb8 6-2)은 센터 글만 · 사진을 읽는 틀이고 기본으로 닫혀 있다(AI_WRITE_TEMPLATES 에 넣어야 열림 — 원장님 승인 사항).
  */
-export const AI_TEMPLATES = ['class_open', 'event_notice', 'admission_info'] as const;
+export const AI_TEMPLATES = ['class_open', 'event_notice', 'admission_info', 'class_look'] as const;
 export type AiTemplate = (typeof AI_TEMPLATES)[number];
 /** 처음에 여는 틀: 학급개설안내만. 설명회 · 간담회는 학급개설안내가 합격한 뒤 연다(계획서 1-A · 1-H A6) */
 export const DEFAULT_OPEN_TEMPLATES: readonly AiTemplate[] = ['class_open'];

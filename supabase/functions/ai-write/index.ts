@@ -4,6 +4,8 @@
  * 관리자 글쓰기 화면이 supabase.functions.invoke('ai-write', { body }) 로 부른다(로그인한 사용자의 토큰이 Authorization 에 실림).
  * 이 파일은 Deno 진입점(환경 값 · 접속 만들기 · CORS)만. 흐름은 handler.ts, 나머지는 순수 모듈(시험: node --test supabase/functions/ai-write/*.test.mjs).
  *
+ * 수업 살펴보기(class_look)는 저장된 글의 가림 기록(template_data.photo_checks)을 읽고, 관문을 통과한 사진만 저장소(media 버킷)에서 부른 사람 접속으로 읽는다(look-photos.ts).
+ *
  * 접속 두 개
  *   - 부른 사람 접속(옛 anon 키 + 사용자 토큰): auth.getUser · admins 자기 줄 · centers · posts · results 읽기. RLS 그대로.
  *   - 서버 접속(SUPABASE_SERVICE_ROLE_KEY): 기록 함수 ai_run_begin · ai_run_finish 두 개만 부른다(실행 권한이 이 역할에만 있음).
@@ -17,6 +19,7 @@
  */
 import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
 import { handle, type Deps } from './handler.ts';
+import { mediaBase } from './look-photos.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
@@ -81,10 +84,31 @@ Deno.serve(async (req: Request) => {
       return row && typeof row.name === 'string' ? row.name : null;
     },
     async post(postId) {
-      return must(await user.from('posts').select('center_id,template').eq('id', postId).maybeSingle()) as {
+      // photo_checks: 수업 살펴보기 사진 관문(가림 기록). 틀 자료 전체가 아니라 그 열쇠만 읽는다
+      return must(await user.from('posts').select('center_id,template,photo_checks:template_data->photo_checks').eq('id', postId).maybeSingle()) as {
         center_id: string | null;
         template: string | null;
+        photo_checks?: unknown;
       } | null;
+    },
+    mediaBase: mediaBase(SUPABASE_URL),
+    async photo(path) {
+      // 관문(look-photos.ts photoGate)을 통과한 버킷 안 경로만 온다. 주소로 fetch 하지 않고 저장소 읽기(부른 사람 접속 — RLS can_manage)로 읽는다
+      const { data, error } = await user.storage.from('media').download(path);
+      if (error || !data) return null;
+      return new Uint8Array(await data.arrayBuffer());
+    },
+    async askedBefore(postId) {
+      // 되묻기는 한 글에 한 번(재작업 A-2): 이 글의 앞선 class_look 기록에 물음 응답이 있었는가(서버 접속 — ai_runs select 는 service_role 에 허용됨)
+      const { data, error } = await server
+        .from('ai_runs')
+        .select('id')
+        .eq('post_id', postId)
+        .eq('template', 'class_look')
+        .eq('output_masked->>kind', 'questions')
+        .limit(1);
+      if (error) throw new Error('db');
+      return Array.isArray(data) && data.length > 0;
     },
     async schoolNames() {
       const rows = must(await user.from('results').select('school').not('school', 'is', null).limit(2000)) as { school?: unknown }[] | null;
