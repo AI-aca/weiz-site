@@ -283,12 +283,13 @@ export function templatePhotos(template: unknown): boolean {
 
 /**
  * 틀별 사진 규칙(원장님 결정 2026-12-09 저녁 · 얼굴 가리기 계획서 Fm8Kp3Vx7Qr2Lt5 1-H). help = 관리자 사진 칸 도움말,
- * minPhotos = 공개 전에 있어야 하는 사진 수(사진은 posts.images 라 틀 자료 검사 validateFacts 는 보지 않는다 — 막는 관문은 관리자 화면 몫).
- * 글 화면의 사진은 지금처럼 본문 아래 사진 칸(사진 묶음 격자 · 대표 사진 처리 · 가림 기록 photo_checks 는 같은 계획서 M4 몫).
+ * minPhotos = 확인 요청 · 공개 전에 있어야 하는 사진 수, maxPhotos = 넣을 수 있는 사진 수(없으면 한도 없음). 사진은 posts.images 라
+ * 틀 자료 검사 validateFacts 는 보지 않는다 — 막는 관문은 관리자 화면 몫(src/lib/admin/template-gate.ts photoGate).
+ * 수업 살펴보기 3~12장은 계획서 Kc7Lq2Wx9Tn4Rb8 2-2. 가림 기록 photo_checks 는 관리자 사진 칸이 저장한다(같은 계획서 9절).
  */
-export const TEMPLATE_PHOTOS: Readonly<Partial<Record<TemplateCode, { help: string; minPhotos: number }>>> = {
+export const TEMPLATE_PHOTOS: Readonly<Partial<Record<TemplateCode, { help: string; minPhotos: number; maxPhotos?: number }>>> = {
   general_notice: { help: '학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.', minPhotos: 0 },
-  class_look: { help: '학생 얼굴이 보이지 않게 가린 수업 사진만 올립니다. 여러 장 올릴 수 있습니다. 원장님이 공개 전에 확인합니다.', minPhotos: 1 },
+  class_look: { help: '학생 얼굴이 보이지 않게 가린 수업 사진만 올립니다. 여러 장 올릴 수 있습니다. 원장님이 공개 전에 확인합니다.', minPhotos: 3, maxPhotos: 12 },
   study_note: { help: '학생 이름 · 학교가 보이지 않게 가린 노트 사진만 올립니다. 원장님이 공개 전에 확인합니다.', minPhotos: 1 },
   // 입시정보: 지금 입시정보 글과 같이 사진 칸을 두고 도움말만(입시정보 계획서 1-C "사진")
   admission_info: { help: '학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.', minPhotos: 0 },
@@ -302,6 +303,11 @@ export function templatePhotoHelp(template: unknown): string | null {
 /** 이 틀의 글에 있어야 하는 사진 수(규칙 없는 틀 · 틀 없는 글은 0) */
 export function templateMinPhotos(template: unknown): number {
   return isTemplateCode(template) && templatePhotos(template) ? (TEMPLATE_PHOTOS[template]?.minPhotos ?? 0) : 0;
+}
+
+/** 이 틀의 글에 넣을 수 있는 사진 수(한도 없는 틀 · 틀 없는 글은 null) */
+export function templateMaxPhotos(template: unknown): number | null {
+  return isTemplateCode(template) && templatePhotos(template) ? (TEMPLATE_PHOTOS[template]?.maxPhotos ?? null) : null;
 }
 
 /** 글 페이지 분류 자리: 글의 분류, 없으면 틀의 분류 이름 */

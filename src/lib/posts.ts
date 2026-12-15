@@ -80,6 +80,11 @@ export interface PostImage {
   alt: string;
   width?: number;
   height?: number;
+  /**
+   * 작은 판(긴 변 800px) 공개 주소. 관리자 사진 칸이 원본과 함께 만들어 올린다(계획서 Kc7Lq2Wx9Tn4Rb8 8-4).
+   * 이름은 원본 {uuid}.webp 옆 {uuid}.w800.webp — 서버 AI 는 원본 꼴만 받는다. 없을 수 있다(옛 글 · 800px 이하 사진).
+   */
+  thumb?: string;
 }
 
 export interface PostFile {
@@ -211,7 +216,8 @@ export function toImages(value: unknown): PostImage[] {
     const r = item as Record<string, unknown>;
     const url = safeUrl(r.url);
     if (!url) continue;
-    out.push({ url, alt: text(r.alt)?.trim() ?? '', width: positiveInt(r.width), height: positiveInt(r.height) });
+    const thumb = safeUrl(r.thumb);
+    out.push({ url, alt: text(r.alt)?.trim() ?? '', width: positiveInt(r.width), height: positiveInt(r.height), ...(thumb ? { thumb } : {}) });
   }
   return out;
 }
