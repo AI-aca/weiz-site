@@ -268,8 +268,8 @@ const cards = (programs.subjects as Subject[])
   }
 
   /* 낮은 휴대폰 화면(320×568 등): 칩이 하단 바 위에 통째로 보이게 본문 위 여백을 없앤다(제목 · 설명 줄 간격이 띄워 줌). 라벨과 위 띠 사이는 8px 남긴다(채점 #153).
-     768px 이상의 낮은 창(768×600 · 1024×600 · 1280×600 · 1366×600)은 건드리지 않는다(main 과 같음). 카드는 첫 화면 밖이어도 됨(총괄 결정 2026-12-15) */
-  @media (max-width: 767px) and (max-height: 600px) {
+     768px 이상의 낮은 창(768×600 · 1024×600 · 1280×600 · 1366×600)은 768 · 1024 규칙이 두 값을 다시 정해 main 과 같다. 카드는 첫 화면 밖이어도 됨(총괄 결정 2026-12-15) */
+  @media (max-height: 600px) {
     .hero__wrap {
       padding-top: 8px;
     }
@@ -365,6 +365,11 @@ const cards = (programs.subjects as Subject[])
     .hero__wrap {
       padding-top: 40px;
       padding-bottom: 32px;
+    }
+
+    /* 낮은 화면 규칙(본문 위 0)을 되돌림 — 768×600 도 main 과 같게 */
+    .hero__body {
+      margin-top: 16px;
     }
 
     .hero__cards {
