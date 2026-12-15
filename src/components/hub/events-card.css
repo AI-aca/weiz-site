@@ -26,9 +26,11 @@
   color: var(--c-ink);
 }
 
+/* 신청 상태 · [참석 예약]: 단추는 언제나 오른쪽 같은 자리(줄어들지 않음), 문구는 남는 폭에서 두 줄까지 — 마감 문구 길이에 따라
+   카드마다 단추가 옆 · 아랫줄로 갈리던 것(총괄 결정 event-row). 끊는 자리는 "신청 받는 중 ·" 뒤(post-event.ts eventStateText). */
 .events .events__foot {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
@@ -41,6 +43,9 @@
 }
 
 .events .events__state {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 14px;
   font-weight: 700;
   color: var(--c-accent);
@@ -52,6 +57,7 @@
 }
 
 .events .events__reserve {
+  flex: none;
   display: inline-flex;
   align-items: center;
   min-height: var(--tap);
