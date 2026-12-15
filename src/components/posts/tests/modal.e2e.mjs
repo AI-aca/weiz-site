@@ -13,7 +13,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { idle, stallSafe, LISTS_SETTLED } from '../../../../scripts/lib/stall-safe.mjs';
+import { STALL_WAIT_MS, idle, stallSafe, LISTS_SETTLED } from '../../../../scripts/lib/stall-safe.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import { FAKE_FILES, FAKE_TABLES, LATE_POSTS } from '../../../../verify/fake-data.mjs';
@@ -415,7 +415,7 @@ test('바로 보기 창: 긴 제목 · 사진 없는 글 · 설명회 안내 글
     r = await open('/songdo/notices/', width);
     await settle(r.page);
     await r.page.locator('[data-list] a[href="/songdo/notices/231/"]').click();
-    await r.page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]')?.dataset.evReady === '1', undefined, { timeout: 15_000 });
+    await r.page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]')?.dataset.evReady === '1', undefined, { timeout: STALL_WAIT_MS });
     assert.ok((await r.page.locator('dialog.pmodal a', { hasText: '참석 예약' }).count()) > 0, '참석 예약 단추');
     await shot(r.page, `modal-event-${width}.png`);
     assert.deepEqual(r.errors, []);

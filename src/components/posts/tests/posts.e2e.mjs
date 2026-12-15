@@ -1263,7 +1263,7 @@ test('요점 상자 틀: 일부러 틀리게 하면 시험이 잡는다(수업 �
  */
 const EV_SHOTS = { 231: 'open', 232: 'closed', 233: 'past', 234: 'hub' };
 // timeout: 읽기 실패 시험은 supabase-js 가 네트워크 오류 GET 을 몇 번 다시 보낸 뒤(대기 포함 약 20초) 끝나므로 길게 준다
-const evReady = (page, timeout = 10_000) => page.locator('[data-post-article][data-ev-ready="1"]').waitFor({ timeout });
+const evReady = (page, timeout = STALL_WAIT_MS) => page.locator('[data-post-article][data-ev-ready="1"]').waitFor({ timeout });
 
 async function evMetrics(page) {
   return page.evaluate(() => {
