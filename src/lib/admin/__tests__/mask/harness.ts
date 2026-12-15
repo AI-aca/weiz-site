@@ -84,8 +84,10 @@ input.addEventListener('change', async () => {
       li.textContent = `${file.name}: 올림(${res.status}) ${prepared.width}×${prepared.height} ${prepared.type} ${prepared.blob.size}바이트 · ${JSON.stringify(outcome.record)}`;
     } else {
       window.__mask.outcomes.push(outcome);
-      li.textContent = `${file.name}: ${outcome.status === 'cancel' ? '닫음' : `열지 못함 — ${outcome.message}`}`;
+      li.textContent = `${file.name}: ${outcome.status === 'error' ? `열지 못함 — ${outcome.message}` : outcome.status === 'cancel' ? '닫음' : outcome.status === 'skip' ? '건너뜀' : '그만둠'}`;
     }
     list.append(li);
+    // 그만두기: 남은 장은 열지 않는다
+    if (outcome.status === 'stop') break;
   }
 });

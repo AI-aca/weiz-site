@@ -1401,13 +1401,15 @@ async function main() {
       await page.context().close();
     });
 
-    await scenario('여러 장: 1/2장 → 2/2장 차례로, 장마다 따로 올림', async () => {
+    await scenario('여러 장: "2장 중 1번째" → "2장 중 2번째" 차례로, 장마다 따로 올림 · 머리 [그만두기] · 아래 [이 사진 건너뛰기]', async () => {
       const page = await newPage(browser, 360);
       await open(page, [fx['small-800x600.jpg'], fx['tiny-300x200.jpg']]);
-      assert.equal(await page.locator('.adm-mask__step').textContent(), '1/2장');
+      assert.equal(await page.locator('.adm-mask__step').textContent(), '2장 중 1번째');
+      assert.equal(await page.locator('[data-mask-close]').textContent(), '그만두기');
+      assert.equal(await page.locator('[data-mask-skip]').textContent(), '이 사진 건너뛰기');
       await page.locator('[data-mask-confirm]').check();
       await page.locator('[data-mask-upload]').click();
-      await page.waitForFunction(() => document.querySelector('.adm-mask__step')?.textContent === '2/2장');
+      await page.waitForFunction(() => document.querySelector('.adm-mask__step')?.textContent === '2장 중 2번째');
       await page.waitForSelector('[data-mask-dialog] .adm-mask__panel:not([hidden])');
       assert.equal(await page.locator('[data-mask-confirm]').isChecked(), false, '새 장은 확인 표시가 비어 있어야 함');
       await page.locator('[data-mask-confirm]').check();

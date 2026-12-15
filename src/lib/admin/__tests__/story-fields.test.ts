@@ -5,7 +5,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  PHOTO_WAIT,
   STORY_TEXT,
   choicesOf,
   controlOf,
@@ -40,7 +39,6 @@ test('필수 칸은 W1 검사 그대로: 수업 살펴보기 lesson · 우수 �
     FACTS_TEMPLATES.map((t) => FACTS_FIELDS[t].filter((f) => f.required).map((f) => f.key)),
     [[], ['lesson'], ['strength']],
   );
-  assert.deepEqual(PHOTO_WAIT, ['class_look', 'study_note']);
 });
 
 test('factsFrom: 자료가 없거나 객체가 아니면 빈 칸, 글자가 아닌 값은 지우지 않고 글자로, 목록 칸의 낱값은 한 줄로', () => {
@@ -121,7 +119,6 @@ test('firstFactsProblem: 첫 걸린 곳을 "칸 이름 — 고치는 법" 한 �
 
 test('고정 글자 말투(docs/19): 합니다체 · 부탁은 "~해 주세요" — 해요체 · 금지 부탁 어미 · 느낌표 없음', () => {
   const texts = [
-    STORY_TEXT.photoWait,
     STORY_TEXT.dropped(2),
     STORY_TEXT.full(6),
     STORY_TEXT.listHelp,
