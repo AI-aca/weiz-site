@@ -207,6 +207,19 @@ export function checkSame(v) {
     checks += 1;
     if (order !== '숫자 위') fails.push(`숫자판 차례: ${where} "${order ?? '숫자판 없음'}"(세 곳 모두 숫자 위 · 이름 아래 — common/results-board)`);
   }
+  for (const [where, cards] of Object.entries(v.evRow ?? {})) {
+    checks += 1;
+    if (!cards || cards.length < 2) {
+      fails.push(`설명회 신청 줄: ${where} [참석 예약] 단추 ${cards?.length ?? 0}개(긴 · 짧은 마감 카드 둘 이상을 봐야 함)`);
+      continue;
+    }
+    const off = cards.filter((c) => !c.sameLine).map((c) => `"${c.text}"`);
+    const rights = [...new Set(cards.map((c) => c.right))];
+    const low = cards.filter((c) => c.h < 44).map((c) => `"${c.text}" ${c.h}px`);
+    if (off.length) fails.push(`설명회 신청 줄: ${where} [참석 예약] 단추가 문구 아랫줄로 내려감 ${off.join(' · ')}(단추는 언제나 오른쪽 같은 자리, 문구가 두 줄 — events-card.css · card-event.css)`);
+    if (Math.max(...rights) - Math.min(...rights) > 1) fails.push(`설명회 신청 줄: ${where} 단추 오른쪽 끝 자리가 카드마다 다름 ${rights.join(' · ')}px`);
+    if (low.length) fails.push(`설명회 신청 줄: ${where} 단추 높이 44px 미만 ${low.join(' · ')}`);
+  }
   for (const [where, s] of Object.entries(v.single ?? {})) {
     checks += 1;
     if (Math.abs(s.card - s.list) > 2) fails.push(`카드 1장: ${where} 360 카드 폭 ${s.card} ≠ 줄 폭 ${s.list}(1장이면 폭을 채움 — posts/card-row.css)${s.loaded && s.loaded !== 'ok' ? `, 다시 조회 ${s.loaded}` : ''}`);

@@ -45,6 +45,12 @@ function sample() {
     },
     filterEmpty: { '/admission/?category=과학고': "'과학고' 분류의 글이 없습니다." },
     boards: { '/@360': '숫자 위', '/songdo/@360': '숫자 위', '/results/@360': '숫자 위' },
+    evRow: {
+      '/events/@320': [
+        { text: '신청 받는 중 · 12월 30일(수) 10:30 마감', right: 18, sameLine: true, h: 44 },
+        { text: '신청 받는 중 · 7월 9일(목) 마감', right: 18, sameLine: true, h: 44 },
+      ],
+    },
   };
 }
 
@@ -81,6 +87,9 @@ const cases = {
   '통합 설명회 일정 차례 움직임 빠짐': (v) => (v.pages['/@360'].sections[1].cards[0].stagger = false),
   '숫자판 한 곳만 이름 위(/results/)': (v) => (v.boards['/results/@360'] = '이름 위'),
   '빈 상자 한 곳만 왼쪽': (v) => (v.emptyLook['/notices/ p.plist__status@360'].align = 'start'),
+  '설명회 단추가 긴 문구 카드만 아랫줄': (v) => Object.assign(v.evRow['/events/@320'][0], { sameLine: false, right: 214 }),
+  '설명회 단추 높이 44 미만': (v) => (v.evRow['/events/@320'][1].h = 40),
+  '설명회 단추 카드 하나뿐(긴 · 짧은 비교 못 함)': (v) => v.evRow['/events/@320'].pop(),
   '칩으로 걸러 0건인데 준비 중입니다': (v) => (v.filterEmpty['/admission/?category=과학고'] = '준비 중입니다'),
   '카드 1장 폭 덜 참': (v) => (v.single['/songdo/#stories'].card = 250),
   '빈 상태 글자 다름': (v) => (v.empty['/notices/'] = '글이 없습니다'),
