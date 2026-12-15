@@ -182,6 +182,15 @@ const cases = [
   { tool: 'rules', rule: 'visible-exaggeration', expect: 'pass', file: 'dist/index.html', code: '<script>const t = "독점 보장";</script><ul><li>합격 설명회</li><li>농도 100% 용액 실험</li></ul>' },
   { tool: 'rules', rule: 'visible-exaggeration', expect: 'pass', file: 'dist/admin/index.html', code: '<p>프리미엄 낱말 검사 목록</p>' },
   { tool: 'rules', rule: 'visible-exaggeration', expect: 'pass', file: 'src/data/roadmap.json', code: '{"최초": "자유일기와 안전보장 수업", "n": 100}' },
+
+  // ── 로고 자리(logo-placement: 머리 · 관리자 머리 = 원 + W, 바닥 = 전체 로고 — 원장님 결정 2026-12-15) ──
+  { tool: 'rules', rule: 'logo-placement', expect: 'fail', file: 'src/components/common/SiteHeader.astro', code: '<a class="site-header__logo" href="/"><Logo tone="light" />{BRAND}</a>' },
+  { tool: 'rules', rule: 'logo-placement', expect: 'fail', file: 'src/components/admin/AdminLayout.astro', code: '<a href="/admin/"><Logo tone="light" class="adm-brand__logo" /></a>' },
+  { tool: 'rules', rule: 'logo-placement', expect: 'fail', file: 'src/components/common/Footer.astro', code: '<p class="site-footer__logo"><Logo tone="light" mark />{BRAND}</p>' },
+  { tool: 'rules', rule: 'logo-placement', expect: 'fail', file: 'src/components/common/CenterHeader.astro', code: '<img src="/logo/weizmann-light-h40.png" alt="" />' },
+  { tool: 'rules', rule: 'logo-placement', expect: 'pass', file: 'src/components/common/CenterHeader.astro', code: '<a href="/"><Logo tone="light" mark />{BRAND}</a>' },
+  { tool: 'rules', rule: 'logo-placement', expect: 'pass', file: 'src/components/admin/AdminLayout.astro', code: '<a href="/admin/"><Logo tone="light" mark class="adm-brand__logo" /></a>' },
+  { tool: 'rules', rule: 'logo-placement', expect: 'pass', file: 'src/components/common/Footer.astro', code: '<p class="site-footer__logo"><Logo tone="dark" />{BRAND}</p>' },
 ];
 
 const eslint = new ESLint({ cwd: ROOT });
