@@ -70,7 +70,7 @@ test('동의 묶음: 수집 주체는 바깥 줄에만, 거부 권리 뒷문장�
   // 펼친 목록(dl)에 "수집 주체" 줄을 다시 쓰지 않는다 — 바깥 줄(bf-consent__corp)에 한 번
   const list = code(consent).slice(code(consent).indexOf('<dl'), code(consent).indexOf('</dl>'));
   assert.doesNotMatch(list, /수집 주체|data-consent-corp/);
-  assert.match(code(consent), /class="bf-consent__corp"[\s\S]*?수집 주체: <span data-consent-corp>/);
+  assert.match(code(consent), /class="bf-consent__corp"[\s\S]*?수집 주체: <span data-consent-corp[\s>]/);
   // 뒷문장은 따로 감싸고, 선택 줄(data-terms-optional)이 hidden 이면 CSS 가 숨긴다
   assert.match(code(consent), /<span data-refuse-optional>\s*\{refusalOptional\(action\)\}<\/span>/);
   assert.match(formCss, /\.bf-terms:has\(\[data-terms-optional\]\[hidden\]\) \[data-refuse-optional\] \{\s*display: none;/);
