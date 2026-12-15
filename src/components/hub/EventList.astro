@@ -151,9 +151,14 @@ const now = Date.now();
     whenNear,
     type EventRow,
   } from './hub-data';
-  import { afterFirstScreen } from '../../lib/lazy-data';
+  import { LAZY_DEADLINE_MS, afterFirstScreen } from '../../lib/lazy-data';
   import { EVENT_KIND_LABEL, eventReserveHref, eventState } from '../../lib/post-event';
   import { cardEventText } from '../posts/card-event';
+
+  /** 자리 상자 기다림 글(겹침 점검 5번): 조회가 이만큼 지나도 안 끝나면 보인다 */
+  const WAIT_MS = 3000;
+  const WAIT_TEXT = '설명회 일정을 불러오는 중입니다.';
+  const FAIL_TEXT = '일정을 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.';
 
   /** 카드 모양을 한 번만 넣는다(통합 메인 — 렌더를 막는 CSS 에 더하지 않게) */
   const cardCss = async () => {
@@ -196,7 +201,7 @@ const now = Date.now();
       const isList = holder.tagName === 'UL';
       const tpl = (name: string) => root.querySelector<HTMLTemplateElement>(`[data-tpl-${name}]`)!;
 
-      const load = async () => {
+      const draw = async () => {
         // 감춘 센터의 일정은 뺀다(hub-data.ts eventShown). 통합 메인은 카드 모양(events-card.css)을 이때 넣는다(/events/ 는 페이지가 가져옴)
         const [rows] = await Promise.all([fetchUpcomingEvents(limit), isPage ? null : cardCss()]);
         const events = rows.filter((e) => eventShown(e.center_id, names));
@@ -233,6 +238,26 @@ const now = Date.now();
         const a = document.activeElement;
         if (a instanceof HTMLElement && root.contains(a)) a.scrollIntoView({ block: 'nearest' });
         root.dataset.loaded = '1';
+      };
+      // 조회가 오래 멈추면(채점 #145 재채점 2번 — 글자 없는 회색 상자만 27초) 자리 상자 안에 보이는 글을 띄운다: 3초(WAIT_MS) 뒤 기다림 글,
+      // 시간 한계(LAZY_DEADLINE_MS, data-loaded="timeout" 과 같은 때) · 조회 실패면 못 읽었다는 글. 보통 때(3초 안)는 아무 글도 보이지 않는다.
+      // 상자 높이는 그대로(글은 상자 안 가운데, 모양은 인라인 — 렌더를 막는 CSS 에 더하지 않음). 늦게라도 읽히면 draw 가 상자째 카드로 바꾼다.
+      const note = (text: string) => {
+        const box = holder.querySelector<HTMLElement>('[data-skeleton]');
+        if (!box) return;
+        box.style.cssText += ';display:flex;align-items:center;justify-content:center;padding:0 24px;text-align:center;font-size:15px;line-height:1.6;color:var(--c-muted)';
+        box.textContent = text;
+      };
+      const load = async () => {
+        const timers = [setTimeout(() => note(WAIT_TEXT), WAIT_MS), setTimeout(() => note(FAIL_TEXT), LAZY_DEADLINE_MS)];
+        try {
+          await draw();
+        } catch (e) {
+          note(FAIL_TEXT);
+          throw e;
+        } finally {
+          timers.forEach(clearTimeout);
+        }
       };
       // 감춘 칸은 화면 위치를 잴 수 없으므로 첫 화면 뒤 바로 조회한다(빌드 뒤 설명회가 생긴 경우).
       if (root.hidden) void afterFirstScreen().then(load);
