@@ -31,6 +31,8 @@ interface CenterInfo {
   id: string;
   name: string;
   corp: string;
+  /** corp 가 운영 DB 값인지(자리표시면 false) — 맞으면 data-db-text(검사 10 · npm run fonts 의 DB 글자 구분) */
+  corpDb: boolean;
   phone: string | null;
   phoneText: string;
 }
@@ -205,6 +207,7 @@ function init(root: HTMLElement): void {
     const center = currentCenter();
     for (const el of root.querySelectorAll('[data-consent-corp]')) {
       el.textContent = center ? center.corp : '선택한 센터의 법인';
+      el.toggleAttribute('data-db-text', !!center?.corpDb);
     }
     for (const el of root.querySelectorAll<HTMLAnchorElement>('[data-consent-link]')) {
       el.href = center ? `/privacy/#${center.id}` : '/privacy/';

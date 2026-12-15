@@ -18,7 +18,9 @@
  *    통합 메인 · 센터 메인 · 목록이 supabase 56KB 를 두 번, 글 상세가 쓰지 않는 조각 65KB 를 더 받았다(scripts/build/page-scripts.mjs).
  *
  * 9) 넘김 화면 숨은 장면(data-hc-slide + inert)의 그림에 fetchpriority="high" 나 preload 가 없는지.
- * 10) 첫 페인트 전 글자(브라우저, 360×640): 머리글 · 공지 띠 틀 · 첫 화면 · 숨은 장면 고정 문구 · 하단 바 글자가 맞는 굵기의 s · k0 조각 안에 있는지.
+ * 10) 첫 페인트 전 글자(브라우저, 360×640): 첫 페인트 전에 배치되는 고정 글자(머리글 · 공지 띠 틀 · 첫 화면 · 숨은 장면 · 하단 바, 그리고
+ *    첫 화면 아래라도 content-visibility 칸 밖에 배치된 글)가 맞는 굵기의 s · k0 조각 안에 있는지.
+ *    2026-12-15: 첫 화면 높이 안만 보다가 #151 처리방침 · 예약 동의 문구의 새 글자(첫 화면 아래)를 놓쳐 처리방침이 첫 페인트 전 조각 14개 391KB 를 받았다.
  *    운영 DB 글자(DB_TEXT_SELECTOR: [data-db-text] · data-slot="title"·"summary")는 뺀다. 조각(*.s.woff2)이 있는 dist 에서만, Playwright 브라우저가 없으면 건너뛰고 알린다.
  *    9)~10)은 2026-12-15 성능 회귀(확정 톤 G · 넘김 화면 뒤 npm run fonts 를 다시 돌리지 않아 통합 메인 LCP 4.4~5.0s)를 다시 잡으려고 넣었다.
  *    6)은 제목 · 라벨 글자만 보았기 때문에 하단 바 '예약하기'(굵기 700 → Medium 조각)의 '하' 하나로 c5 조각을 받는 것을 놓쳤다.
@@ -472,7 +474,9 @@ function glyphProbe(dbText) {
             ? '하단 바'
             : el.closest('[data-hc], #brand, #about')
               ? '첫 화면'
-              : '첫 화면 안';
+              : el.getBoundingClientRect().top < innerHeight
+                ? '첫 화면 안'
+                : '첫 화면 아래(배치됨)';
   const deferred = (el) => {
     for (let a = el; a && a !== document.body; a = a.parentElement) if (getComputedStyle(a).contentVisibility === 'auto') return true;
     return false;
@@ -485,8 +489,8 @@ function glyphProbe(dbText) {
     const text = (n.textContent ?? '').replace(/[ \t\n\r\f]+/g, '');
     if (!el || !text || el.closest('script, style, template, noscript') || el.closest(dbText)) continue;
     if (!el.getClientRects().length || deferred(el)) continue;
-    const r = el.getBoundingClientRect();
-    if (!el.closest('[data-hc-slide]') && !(r.top < innerHeight && r.bottom > 0)) continue;
+    // 화면 밖이어도 배치된 글(content-visibility 칸 밖)은 첫 페인트 전에 글꼴 조각을 부른다 — 2026-12-15 처리방침 아래 문단 글자가
+    // s 밖이라 첫 페인트 전에 조각 14개 391KB 를 받았는데, 첫 화면 높이 안만 보던 이 검사가 놓쳤다(#151 · #145 뒤 조각을 다시 만들지 않음).
     const cs = getComputedStyle(el);
     const family = cs.fontFamily.split(',').map((f) => f.replace(/["']/g, '').trim()).find((f) => faces[f]);
     if (!family) continue;
@@ -507,7 +511,8 @@ function glyphProbe(dbText) {
 }
 
 /**
- * 10) 첫 페인트 전 글자: 휴대폰 360px 에서 첫 페인트 전에 배치되는 고정 글자(머리글 · 공지 띠 틀 · 첫 화면 · 숨은 장면 고정 문구 · 하단 바)가
+ * 10) 첫 페인트 전 글자: 휴대폰 360px 에서 첫 페인트 전에 배치되는 고정 글자(머리글 · 공지 띠 틀 · 첫 화면 · 숨은 장면 고정 문구 · 하단 바,
+ * 첫 화면 아래라도 content-visibility: auto 칸 밖에 배치된 글 — 브라우저는 배치된 글자의 조각을 첫 페인트 전에 받는다)가
  * 맞는 굵기의 s · k0 조각 안에 있는지. 조각(public/fonts/subset/*.s.woff2)이 있는 dist 에서만 돌고, Playwright 브라우저가 없으면 건너뛴다.
  * 대상 쪽: 맨 앞 쪽과 한 단계 아래 폴더의 index.html(관리자 · 404 제외). opts.allPages 면 관리자 밖 모든 index.html(드문 글자 빌드 시험).
  * opts.markers 면 쪽마다 DB 글자 자리(DB_TEXT_SELECTOR) 안의 한글도 돌려준다(markers: [{ url, text }]).

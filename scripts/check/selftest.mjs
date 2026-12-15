@@ -558,15 +558,24 @@ const budgetCases = [
     expect: [],
   },
   {
-    name: '첫 페인트 전 글자: 운영 DB 글자([data-db-text] · data-slot title · summary)와 content-visibility: auto 칸 · 화면 밖 글자는 빼고 통과',
+    name: '첫 페인트 전 글자: 운영 DB 글자([data-db-text] · data-slot title · summary)와 content-visibility: auto 칸 글자는 빼고 통과',
     files: {
       'index.html':
         '<head><link rel="stylesheet" href="/_astro/f.css"></head><body><main id="main">' +
         '<div data-hc-slide inert><h2 data-db-text>하</h2></div><p><span data-slot="title">하</span></p>' +
-        '<section style="content-visibility:auto">하</section><div style="height:2000px"></div><p>하</p></main></body>',
+        '<section style="content-visibility:auto">하</section><div style="height:2000px"></div><section style="content-visibility:auto"><p>하</p></section></main></body>',
       '_astro/f.css': GLYPH_CSS('U+20-7E,U+AC00'),
     },
     expect: [],
+  },
+  {
+    name: '첫 페인트 전 글자: 첫 화면 아래라도 배치된 고정 글자(content-visibility 칸 밖)가 s 밖이면 실패(#151 처리방침 아래 문단)',
+    files: {
+      'index.html':
+        '<head><link rel="stylesheet" href="/_astro/f.css"></head><body><main id="main"><p>가</p><div style="height:2000px"></div><p>하</p></main></body>',
+      '_astro/f.css': GLYPH_CSS('U+20-7E,U+AC00'),
+    },
+    expect: ['첫 페인트 전 글자 "하"(첫 화면 아래(배치됨), P 400)가 s · k0 밖 조각 P-Regular.c5.woff2'],
   },
   {
     name: '첫 페인트 전 글자: 목록 카드의 DB 글자(설명회 이름 · 장소 · 일시)는 빼고 통과',

@@ -19,6 +19,8 @@ interface Props {
   idPrefix: string;
   /** 화면에 보일 법인명(값이 없으면 [자리표시] 글자) */
   corpName: string;
+  /** corpName 이 운영 DB 값이면 true → data-db-text(검사 10 · npm run fonts 의 DB 글자 구분). 센터를 바꾸면 스크립트가 같이 바꾼다 */
+  corpFromDb?: boolean;
   /** /privacy/#센터 */
   privacyHref: string;
   /** 처음 그릴 때 희망 날짜·시간 · 선택 항목을 숨길지(설명회·간담회 참석이면 true). 종류를 바꾸면 스크립트가 data-when 으로 바꾼다 */
@@ -27,7 +29,7 @@ interface Props {
   action: string;
 }
 
-const { idPrefix, corpName, privacyHref, eventKind, action } = Astro.props;
+const { idPrefix, corpName, corpFromDb = false, privacyHref, eventKind, action } = Astro.props;
 const corpId = `${idPrefix}-consent-corp`;
 const errorId = `${idPrefix}-privacy_agreed-error`;
 ---
@@ -44,7 +46,7 @@ const errorId = `${idPrefix}-privacy_agreed-error`;
     <span>개인정보 수집·이용 동의 (필수)</span>
   </label>
   <p class="bf-consent__corp" id={corpId}>
-    수집 주체: <span data-consent-corp>{corpName}</span>
+    수집 주체: <span data-consent-corp data-db-text={corpFromDb ? '' : undefined}>{corpName}</span>
   </p>
   <details>
     <summary>내용 보기</summary>

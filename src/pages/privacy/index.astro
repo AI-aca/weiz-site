@@ -174,13 +174,13 @@ const transfer = [
         <div class="policy">
           <dl class="pairs">
             <dt>수집 주체(법인)</dt>
-            <dd>{c.corp_name ?? `[${c.name} 법인명]`}</dd>
+            <dd data-db-text={c.corp_name == null ? undefined : ''}>{c.corp_name ?? `[${c.name} 법인명]`}</dd>
             <dt>대표자</dt>
-            <dd>{c.ceo_name ?? `[${c.name} 대표자]`}</dd>
+            <dd data-db-text={c.ceo_name == null ? undefined : ''}>{c.ceo_name ?? `[${c.name} 대표자]`}</dd>
             <dt>개인정보 보호책임자</dt>
-            <dd>{c.privacy_officer ?? `[${c.name} 개인정보 보호책임자]`}</dd>
+            <dd data-db-text={c.privacy_officer == null ? undefined : ''}>{c.privacy_officer ?? `[${c.name} 개인정보 보호책임자]`}</dd>
             <dt>연락처</dt>
-            <dd>{c.privacy_contact ?? `[${c.name} 보호책임자 연락처]`}</dd>
+            <dd data-db-text={c.privacy_contact == null ? undefined : ''}>{c.privacy_contact ?? `[${c.name} 보호책임자 연락처]`}</dd>
           </dl>
         </div>
       </Section>

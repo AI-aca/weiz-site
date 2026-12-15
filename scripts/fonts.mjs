@@ -378,6 +378,24 @@ async function collectUsage() {
   return usage;
 }
 
+/**
+ * 쪽 하나를 연다: load 까지 기다린 뒤 네트워크가 조용해질 때까지 최대 10초 더 기다린다(넘으면 그대로 모은다).
+ * 이 PC 는 나가는 요청이 가끔 10초쯤 멈춰(보안 프로그램) "networkidle 30초" 한 번에 걸면 npm run fonts 전체가 멈췄다(2026-12-15).
+ * 여는 것 자체가 실패하면 한 번 더 열고, 그래도 안 되면 실패로 끝낸다 — 건너뛰면 글자가 빠진 조각이 만들어진다.
+ */
+async function openPage(page, url) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await page.goto(url, { waitUntil: 'load', timeout: 60000 });
+      break;
+    } catch (err) {
+      if (attempt >= 2) throw new Error(`쪽을 열지 못했습니다(2번 시도): ${url} — ${err.message}`);
+      console.warn(`[fonts] 쪽 열기 실패, 한 번 더 엽니다: ${url} — ${err.message.split('\n')[0]}`);
+    }
+  }
+  await page.waitForLoadState('networkidle', { timeout: 10000 }).catch(() => {});
+}
+
 /** 경로들을 폭마다 열어 글꼴별 글자(all, fold)를 모은다. */
 async function walk(browser, routes, viewports) {
   const all = {};
@@ -395,7 +413,7 @@ async function walk(browser, routes, viewports) {
       hasTouch: vp.mobile,
     });
     for (const r of routes) {
-      await page.goto(BASE + r.path, { waitUntil: 'networkidle' });
+      await openPage(page, BASE + r.path);
       // 관리자 화면: 세션 확인 뒤 그리는 안내(로그인이 필요합니다 등)까지 기다린다.
       await page
         .waitForFunction(() => document.querySelector('[data-admin-state]')?.textContent !== '불러오는 중…', undefined, { timeout: 5000 })
