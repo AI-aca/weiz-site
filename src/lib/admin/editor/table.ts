@@ -10,6 +10,7 @@
  */
 import { tableAt, tableMarkdown, type TableText } from '../../post-body.ts';
 import { h, uid } from '../dom.ts';
+import { showFieldErrors } from '../field-error.ts';
 
 export interface TableLimits {
   minCols: number;
@@ -289,9 +290,13 @@ export function tablePanel(opts: TablePanelOptions): { el: HTMLElement; open: ()
     const t = tg.value();
     const blank = emptyHeadAt(t);
     if (blank >= 0) {
-      error.textContent = '머리 줄의 칸을 모두 채우세요. 휴대폰 카드에서 칸 이름으로 쓰입니다.';
+      // 빈 머리 칸마다 바로 아래에 글, 첫 빈 칸으로 초점(다른 입력 화면과 같은 방식 — ../field-error.ts, PR #149 후속).
+      // 칸 글이 모두 같은 한 글이므로 묶음 상자는 숨긴다(같은 글 두 번 보이지 않게)
+      const message = '머리 줄의 칸을 모두 채우세요. 휴대폰 카드에서 칸 이름으로 쓰입니다.';
+      error.textContent = message;
       error.hidden = false;
-      tg.focus(`h-${blank}`);
+      const cells = t.head.flatMap((c, j) => (c.trim() ? [] : [tg.grid.querySelector<HTMLInputElement>(`[data-table-cell="h-${j}"]`)]));
+      if (!showFieldErrors(cells.map((c) => [c, message] as [HTMLInputElement | null, string]), { box: error })) tg.focus(`h-${blank}`);
       return;
     }
     const md = tableMarkdown(t.head, t.rows);
