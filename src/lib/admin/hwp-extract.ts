@@ -12,16 +12,19 @@
  *     → 레코드(머리 32비트: 태그 0~9 · 단계 10~19 · 크기 20~31, 0xFFF 면 뒤 4바이트) 에서
  *     문단 글자(HWPTAG_PARA_TEXT, 조종 글자는 1칸 · 8칸으로 건너뜀), 표(CTRL_HEADER 'tbl ' → TABLE · 칸마다 LIST_HEADER 와
  *     뒤따르는 문단), 글상자(CTRL_HEADER 'gso ' 안의 LIST_HEADER 문단)를 뽑는다.
- *  3. 읽지 않는 것: 머리글 · 바닥글 · 각주 · 미주 · 숨은 설명(있으면 warnings 에 알림), 그림 · 수식 · 차트, 자동 번호 · 글머리표 기호
- *     (한글이 그릴 때 붙이는 번호라 글자에 없다), 제목 단계(모두 문단으로). 화면(make-from.ts)이 이 목록을 보여 준다.
- *  4. 못 읽는 것(쉬운 말 + "PDF로 저장" 안내): 암호 · DRM · 배포용 문서 · 손상 · HWP 3.x 같은 옛 형식 · 한글이 아닌 파일.
- *  5. 안전 제한은 워드와 같다: 파일 10MB, 압축 해제 합계 20MB, ZIP 항목 2,000개, XML 깊이 512, 표 1,000줄 × 200칸.
+ *  3. 읽지 않는 것: 자동 번호 · 글머리표 기호(한글이 그릴 때 붙이는 번호라 글자에 없다) · 제목 단계(모두 문단으로) · 그림 · 수식 · 차트처럼
+ *     글자가 아닌 것 — 화면(make-from.ts MF_TEXT.hwpSkip)이 늘 한 줄로 알린다. 머리글 · 바닥글 · 각주 · 미주 · 메모 · 숨은 설명 · 바탕쪽 ·
+ *     그림 · 수식은 이 파일에 실제로 있을 때만 warnings 에 "읽지 않은 것: …" 한 줄로 알린다(HWP_SKIP_LABEL).
+ *  4. 못 읽는 것(쉬운 말 + "PDF로 저장" 안내): 암호 · DRM · 배포용 문서 · 손상 · HWP 3.x 같은 옛 형식 · 한글이 아닌 파일 · 너무 복잡한 파일.
+ *  5. 안전 제한: 워드와 같은 것(파일 10MB, 압축 해제 합계 20MB, ZIP 항목 2,000개, XML 깊이 512) + 문서 전체 상한(HWP_LIMITS —
+ *     표 1,000개 · 칸 5만 개 · 표 격자 합 50만 칸 · 레코드 40만 개 · 작업 4초). 넘으면 too_complex("너무 복잡해 읽지 못했습니다").
+ *     표 격자는 칸 주소를 실제로 쓰인 행 · 열만으로 줄여 만든다(주소를 (999,199)로 적은 칸 하나는 1×1). 레코드는 맨 위 문단 하나씩
+ *     흘려 읽고 버린다(전체 나무를 만들지 않음).
  *
  * 시험: node --test src/lib/admin/__tests__/hwp-extract.test.ts
  */
 import {
   DOC_LIMITS,
-  DOC_WARNING_TEXT,
   DocFail,
   OLE2_MAGIC,
   childElements,
@@ -54,6 +57,7 @@ export type HwpExtractErrorCode =
   | 'corrupt'
   | 'too_large'
   | 'unsupported_browser'
+  | 'too_complex'
   | 'empty_document';
 
 /** 못 읽은 까닭(합니다체 · ~해 주세요). 읽지 못한 경우에만 "PDF로 저장" 안내가 붙는다 */
@@ -67,13 +71,35 @@ export const HWP_ERROR_TEXT: Readonly<Record<HwpExtractErrorCode, string>> = {
   corrupt: '파일이 손상되어 읽지 못했습니다. 한글에서 다시 저장하거나 PDF로 저장해 올려 주세요.',
   too_large: '문서 안 본문 용량이 너무 커서 열 수 없습니다. 한글에서 PDF로 저장해 올려 주세요.',
   unsupported_browser: '이 브라우저에서는 한글 파일을 열 수 없습니다. 최신 브라우저를 쓰거나 PDF로 저장해 올려 주세요.',
+  too_complex: '파일이 너무 복잡해 읽지 못했습니다. 한글에서 [파일] → [PDF로 저장]한 뒤 올려 주세요.',
   empty_document: '문서에서 읽을 수 있는 글자나 표를 찾지 못했습니다. 그림만 들어 있는 문서인지 확인해 주세요.',
 };
 
+/** 실제로 있을 때만 알리는 "읽지 않은 것" 종류 */
+export type HwpSkipKind = 'headerFooter' | 'notes' | 'memo' | 'hidden' | 'master' | 'media' | 'equation';
+export const HWP_SKIP_LABEL: Readonly<Record<HwpSkipKind, string>> = {
+  headerFooter: '머리글 · 바닥글',
+  notes: '각주 · 미주',
+  memo: '메모',
+  hidden: '숨은 설명',
+  master: '바탕쪽',
+  media: '그림',
+  equation: '수식',
+};
+const SKIP_ORDER: readonly HwpSkipKind[] = ['headerFooter', 'notes', 'memo', 'hidden', 'master', 'media', 'equation'];
+
 export const HWP_WARNING_TEXT = {
-  headerFooterExcluded: DOC_WARNING_TEXT.headerFooterExcluded,
-  mediaExcluded: DOC_WARNING_TEXT.mediaExcluded,
-  notesExcluded: '각주 · 미주 · 메모 · 숨은 설명은 제외했습니다.',
+  /** 이 파일에서 실제로 뺀 종류만 한 줄로 */
+  skipped: (kinds: readonly HwpSkipKind[]) => `읽지 않은 것: ${SKIP_ORDER.filter((k) => kinds.includes(k)).map((k) => HWP_SKIP_LABEL[k]).join(', ')}.`,
+} as const;
+
+/** 문서 전체 상한(넘으면 too_complex). 실제 한글 파일 409개의 최댓값: 표 8개 · 표 하나 1,664칸 · 레코드 4,389개 · 59ms */
+export const HWP_LIMITS = {
+  tables: 1000,
+  cells: 50_000,
+  gridCells: 500_000,
+  records: 400_000,
+  millis: 4000,
 } as const;
 
 export type HwpExtractResult =
@@ -87,7 +113,10 @@ export type HwpExtractResult =
     }
   | { ok: false; code: HwpExtractErrorCode; message: string };
 
-export type HwpExtractOptions = DocExtractOptions;
+export type HwpExtractOptions = DocExtractOptions & {
+  /** 문서 전체 상한 바꾸기(시험용) */
+  limits?: Partial<Record<keyof typeof HWP_LIMITS, number>>;
+};
 
 class HwpFail extends Error {
   readonly code: HwpExtractErrorCode;
@@ -109,8 +138,6 @@ const FROM_DOC: Readonly<Partial<Record<DocExtractErrorCode, HwpExtractErrorCode
   unsupported_browser: 'unsupported_browser',
 };
 
-/** 같이 쓰는 표 · 상한 */
-const TABLE_MAX = { rows: 1000, cols: 200 } as const;
 
 // ── 표 · 칸 공통 ───────────────────────────────────────
 
@@ -127,25 +154,62 @@ const intOr = (raw: string | undefined, d: number): number => {
   return Number.isFinite(n) && n >= 0 ? n : d;
 };
 
-/** 칸 자리(행 · 열 주소)대로 격자를 만든다. 병합으로 가려진 자리는 빈칸, 모든 줄에서 빈 줄 · 빈 열은 뺀다(워드와 같은 정리) */
-function gridTable(cells: readonly CellAt[]): DocBlock | null {
-  let rows = 0;
-  let cols = 0;
+/** 문서 하나를 읽는 동안의 셈(상한 · 시간) · 뺀 것 */
+interface Ctx {
+  skipped: Set<HwpSkipKind>;
+  limits: { tables: number; cells: number; gridCells: number; records: number; millis: number };
+  deadline: number;
+  tables: number;
+  cells: number;
+  grid: number;
+  records: number;
+  ticks: number;
+  /** .hwpx 미리 센 표 · 칸 여는 태그 */
+  xmlTables: number;
+  xmlCells: number;
+}
+
+function newCtx(limits: HwpExtractOptions['limits']): Ctx {
+  const l = { ...HWP_LIMITS, ...limits };
+  return { skipped: new Set(), limits: l, deadline: Date.now() + l.millis, tables: 0, cells: 0, grid: 0, records: 0, ticks: 0, xmlTables: 0, xmlCells: 0 };
+}
+
+/** 작업 시간 상한(256번에 한 번 시계를 본다) */
+function tick(ctx: Ctx): void {
+  if ((++ctx.ticks & 255) === 0 && Date.now() > ctx.deadline) throw new HwpFail('too_complex');
+}
+
+/** 칸 하나 셈(문서 전체 칸 상한) */
+function countCell(ctx: Ctx): void {
+  if (++ctx.cells > ctx.limits.cells) throw new HwpFail('too_complex');
+  tick(ctx);
+}
+
+/**
+ * 칸 자리(행 · 열 주소)대로 격자를 만든다. 실제로 칸이 놓인 행 · 열만 남겨 줄인 격자라 크기가 칸 수에 비례한다
+ * (빈 줄 · 빈 열을 빼는 워드와 같은 정리와 결과가 같다 — 칸이 하나도 시작하지 않는 줄 · 열은 늘 비어 있으므로).
+ * 병합으로 가려진 자리는 빈칸. 문서 전체 표 개수 · 격자 크기 합에 상한.
+ */
+function gridTable(cells: readonly CellAt[], ctx: Ctx): DocBlock | null {
+  if (!cells.length) return null;
+  if (++ctx.tables > ctx.limits.tables) throw new HwpFail('too_complex');
+  const rowKeys = [...new Set(cells.map((c) => c.row))].sort((a, b) => a - b);
+  const colKeys = [...new Set(cells.map((c) => c.col))].sort((a, b) => a - b);
+  ctx.grid += rowKeys.length * colKeys.length;
+  if (ctx.grid > ctx.limits.gridCells) throw new HwpFail('too_complex');
+  const rowAt = new Map(rowKeys.map((k, i) => [k, i]));
+  const colAt = new Map(colKeys.map((k, i) => [k, i]));
+  const grid = rowKeys.map(() => colKeys.map(() => ''));
   for (const c of cells) {
-    if (c.row >= TABLE_MAX.rows || c.col >= TABLE_MAX.cols) continue;
-    rows = Math.max(rows, c.row + 1);
-    cols = Math.max(cols, c.col + 1);
+    const r = rowAt.get(c.row) as number;
+    const k = colAt.get(c.col) as number;
+    grid[r][k] = grid[r][k] ? `${grid[r][k]}\n${c.text}` : c.text;
   }
-  if (!rows || !cols) return null;
-  const grid = Array.from({ length: rows }, () => Array.from({ length: cols }, () => ''));
-  for (const c of cells) {
-    if (c.row >= rows || c.col >= cols) continue;
-    grid[c.row][c.col] = grid[c.row][c.col] ? `${grid[c.row][c.col]}\n${c.text}` : c.text;
-  }
+  tick(ctx);
   const keptRows = grid.filter((r) => r.some((x) => x.length > 0));
   if (!keptRows.length) return null;
   const keepCols: number[] = [];
-  for (let col = 0; col < cols; col++) if (keptRows.some((r) => r[col].length > 0)) keepCols.push(col);
+  for (let col = 0; col < colKeys.length; col++) if (keptRows.some((r) => r[col].length > 0)) keepCols.push(col);
   return { type: 'table', rows: keptRows.map((r) => keepCols.map((c) => r[c])) };
 }
 
@@ -161,11 +225,6 @@ function cellTextOf(blocks: readonly DocBlock[]): string {
     } else if (b.text) lines.push(b.text);
   }
   return lines.join('\n').trim();
-}
-
-interface Seen {
-  headerFooter: boolean;
-  notes: boolean;
 }
 
 // ── .hwpx (OWPML) ──────────────────────────────────────
@@ -184,6 +243,14 @@ function hwpxRunText(t: XmlNode, out: string[]): void {
   }
 }
 
+/** XML 글자에서 여는 태그(접두어 아무거나) 수 */
+function countTags(xml: string, local: string): number {
+  const re = new RegExp(`<(?:[A-Za-z_][\\w.-]*:)?${local}[\\s/>]`, 'g');
+  let n = 0;
+  while (re.exec(xml)) n++;
+  return n;
+}
+
 /** 노드 아래에서 이름이 같은 첫 단계 자손들(그 안으로는 더 들어가지 않음) */
 function findDescendants(node: XmlNode, local: string, out: XmlNode[] = [], depth = 0): XmlNode[] {
   if (depth > 64) return out;
@@ -195,27 +262,35 @@ function findDescendants(node: XmlNode, local: string, out: XmlNode[] = [], dept
   return out;
 }
 
-const HWPX_HEADFOOT = new Set(['header', 'footer']);
-const HWPX_NOTES = new Set(['footNote', 'endNote', 'hiddenComment']);
+/** 조종(hp:ctrl) 안 요소 → 뺀 종류 */
+const HWPX_CTRL_SKIP: Readonly<Record<string, HwpSkipKind>> = {
+  header: 'headerFooter',
+  footer: 'headerFooter',
+  footNote: 'notes',
+  endNote: 'notes',
+  hiddenComment: 'hidden',
+};
 
-function hwpxMarkCtrl(ctrl: XmlNode, seen: Seen): void {
+function hwpxMarkCtrl(ctrl: XmlNode, ctx: Ctx): void {
   for (const c of ctrl.children) {
     if (typeof c === 'string') continue;
-    if (HWPX_HEADFOOT.has(c.local)) seen.headerFooter = true;
-    else if (HWPX_NOTES.has(c.local)) seen.notes = true;
+    const kind = HWPX_CTRL_SKIP[c.local];
+    if (kind) ctx.skipped.add(kind);
   }
 }
 
-/** 문단 목록(hp:subList · hp:sec 등) */
-function hwpxParas(container: XmlNode, out: DocBlock[], seen: Seen): void {
+/** 문단 목록(hp:subList · hp:sec 등). 구역 아래 메모 묶음(hp:memogroup)은 읽지 않고 알린다 */
+function hwpxParas(container: XmlNode, out: DocBlock[], ctx: Ctx): void {
   for (const c of container.children) {
     if (typeof c === 'string') continue;
-    if (c.local === 'p') hwpxPara(c, out, seen);
+    if (c.local === 'p') hwpxPara(c, out, ctx);
+    else if (c.local === 'memogroup' || c.local === 'memo') ctx.skipped.add('memo');
   }
 }
 
 /** 문단 하나: 글자는 이어 모으고, 표 · 글상자를 만나면 앞 글자를 문단으로 내보낸 뒤 그 자리에 넣는다 */
-function hwpxPara(p: XmlNode, out: DocBlock[], seen: Seen): void {
+function hwpxPara(p: XmlNode, out: DocBlock[], ctx: Ctx): void {
+  tick(ctx);
   let buf: string[] = [];
   const flush = () => {
     const text = normalizeParagraphText(buf.join(''));
@@ -226,23 +301,25 @@ function hwpxPara(p: XmlNode, out: DocBlock[], seen: Seen): void {
     if (c.local === 't') return hwpxRunText(c, buf);
     if (c.local === 'tbl') {
       flush();
-      const tb = hwpxTable(c, seen);
+      const tb = hwpxTable(c, ctx);
       if (tb) out.push(tb);
       return;
     }
-    if (c.local === 'ctrl') return hwpxMarkCtrl(c, seen);
+    if (c.local === 'ctrl') return hwpxMarkCtrl(c, ctx);
     if (c.local === 'switch') {
       // 호환 분기: 기본(default) 하나만 읽는다(같은 내용이 두 번 나오지 않게)
       const pick = firstChild(c, 'default') ?? firstChild(c, 'case');
       if (pick) for (const x of pick.children) if (typeof x !== 'string') visitRunChild(x);
       return;
     }
-    if (c.local === 'secPr' || c.local === 'pic' || c.local === 'equation' || c.local === 'ole' || c.local === 'chart') return;
+    if (c.local === 'equation') return void ctx.skipped.add('equation');
+    if (c.local === 'pic') return void ctx.skipped.add('media');
+    if (c.local === 'secPr' || c.local === 'ole' || c.local === 'chart') return;
     // 도형(사각형 · 묶음 등) 안 글상자
     const boxes = findDescendants(c, 'drawText');
     if (boxes.length) {
       flush();
-      for (const box of boxes) for (const sub of findDescendants(box, 'subList')) hwpxParas(sub, out, seen);
+      for (const box of boxes) for (const sub of findDescendants(box, 'subList')) hwpxParas(sub, out, ctx);
     }
   };
   for (const run of p.children) {
@@ -256,7 +333,7 @@ function hwpxPara(p: XmlNode, out: DocBlock[], seen: Seen): void {
   flush();
 }
 
-function hwpxTable(tbl: XmlNode, seen: Seen): DocBlock | null {
+function hwpxTable(tbl: XmlNode, ctx: Ctx): DocBlock | null {
   const cells: CellAt[] = [];
   let r = 0;
   for (const tr of childElements(tbl, 'tr')) {
@@ -268,17 +345,19 @@ function hwpxTable(tbl: XmlNode, seen: Seen): DocBlock | null {
       const col = intOr(addr?.attrs.colAddr, c);
       const colSpan = Math.max(1, intOr(span?.attrs.colSpan, 1));
       const rowSpan = Math.max(1, intOr(span?.attrs.rowSpan, 1));
+      countCell(ctx);
       const inner: DocBlock[] = [];
-      for (const sub of childElements(tc, 'subList')) hwpxParas(sub, inner, seen);
+      for (const sub of childElements(tc, 'subList')) hwpxParas(sub, inner, ctx);
       cells.push({ row, col, rowSpan, colSpan, text: cellTextOf(inner) });
+      // 칸 주소가 없는 다음 칸은 이 칸의 병합 폭 뒤에
       c = col + colSpan;
     }
     r++;
   }
-  return gridTable(cells);
+  return gridTable(cells, ctx);
 }
 
-async function extractHwpx(bytes: Uint8Array, o: Required<Pick<DocExtractOptions, 'maxXmlBytes' | 'maxEntries' | 'maxOutputChars'>> & DocExtractOptions): Promise<HwpExtractResult> {
+async function extractHwpx(bytes: Uint8Array, o: Required<Pick<DocExtractOptions, 'maxXmlBytes' | 'maxEntries' | 'maxOutputChars'>> & HwpExtractOptions, ctx: Ctx): Promise<HwpExtractResult> {
   const entries = parseZipEntries(bytes, o.maxEntries);
   const sections = entries
     .map((e) => ({ e, m: /^contents\/section(\d+)\.xml$/.exec(e.lowerName) }))
@@ -296,21 +375,24 @@ async function extractHwpx(bytes: Uint8Array, o: Required<Pick<DocExtractOptions
     if (/encryption-data/i.test(decoder.decode(m))) throw new HwpFail('encrypted');
   }
 
-  const warnings: string[] = [];
-  const seen: Seen = { headerFooter: false, notes: false };
   const blocks: DocBlock[] = [];
   for (const sec of sections) {
     if (left <= 0) throw new HwpFail('too_large');
     const raw = await readZipEntry(bytes, sec, left, o.inflateRaw);
     left -= raw.byteLength;
-    const root = parseXml(decoder.decode(raw), DOC_LIMITS.maxXmlDepth);
+    if (Date.now() > ctx.deadline) throw new HwpFail('too_complex');
+    const xml = decoder.decode(raw);
+    // XML 나무를 만들기 전에 표 · 칸 여는 태그 수로 상한을 먼저 본다(작은 파일에 표 수만 개 — 나무만으로 수백 MB)
+    ctx.xmlTables += countTags(xml, 'tbl');
+    ctx.xmlCells += countTags(xml, 'tc');
+    if (ctx.xmlTables > ctx.limits.tables || ctx.xmlCells > ctx.limits.cells) throw new HwpFail('too_complex');
+    const root = parseXml(xml, DOC_LIMITS.maxXmlDepth);
     if (!root) throw new HwpFail('corrupt');
-    hwpxParas(root, blocks, seen);
+    hwpxParas(root, blocks, ctx);
   }
-  if (seen.headerFooter) warnings.push(HWP_WARNING_TEXT.headerFooterExcluded);
-  if (seen.notes) warnings.push(HWP_WARNING_TEXT.notesExcluded);
-  if (entries.some((e) => e.lowerName.startsWith('bindata/') && !e.lowerName.endsWith('/'))) warnings.push(HWP_WARNING_TEXT.mediaExcluded);
-  return finish('hwpx', blocks, warnings, o.maxOutputChars);
+  if (entries.some((e) => e.lowerName.startsWith('bindata/') && !e.lowerName.endsWith('/'))) ctx.skipped.add('media');
+  if (entries.some((e) => /^contents\/masterpage\d*\.xml$/.test(e.lowerName))) ctx.skipped.add('master');
+  return finish('hwpx', blocks, ctx, o.maxOutputChars);
 }
 
 // ── .hwp (HWP 5.0) — OLE2 복합 문서 ──────────────────────
@@ -487,6 +569,8 @@ const TAG = {
   ctrlHeader: 0x10 + 55,
   listHeader: 0x10 + 56,
   table: 0x10 + 61,
+  /** 메모 목록(HWPTAG_MEMO_LIST) — 마지막 문단 밑에 들어 있다 */
+  memoList: 0x10 + 77,
 } as const;
 
 /** 조종 문자 아이디('tbl ' 등) — 레코드에는 리틀엔디언 u32 로 들어 있다 */
@@ -499,6 +583,8 @@ const CTRL = {
   footnote: fourcc('fn  '),
   endnote: fourcc('en  '),
   hiddenComment: fourcc('tcmt'),
+  sectionDef: fourcc('secd'),
+  equation: fourcc('eqed'),
 } as const;
 
 /** 1칸(2바이트) 조종 글자: 0 · 줄바꿈 10 · 문단 끝 13 · 하이픈 24 · 묶음 빈칸 30 · 고정폭 빈칸 31 */
@@ -513,13 +599,23 @@ interface Rec {
   kids: Rec[];
 }
 
-/** 레코드 줄 → 단계(level)대로 나무 */
-function readRecords(data: Uint8Array): Rec[] {
-  const roots: Rec[] = [];
+/** 내용을 읽는 태그(나머지는 나무 자리만 — 바이트를 붙들지 않는다) */
+const KEEP_DATA = new Set<number>([TAG.paraText, TAG.ctrlHeader, TAG.listHeader, TAG.table]);
+const NO_DATA = new Uint8Array(0);
+const NO_KIDS: Rec[] = [];
+
+/**
+ * 레코드 줄 → 단계(level)대로 나무를 만들되, 맨 위 레코드 하나가 끝날 때마다 onRoot 로 넘기고 버린다(흘려 읽기).
+ * 메모리는 가장 큰 맨 위 문단 하나만큼. 문서 전체 레코드 수 · 작업 시간 상한.
+ */
+function eachRecordRoot(data: Uint8Array, ctx: Ctx, onRoot: (r: Rec) => void): void {
+  let root: Rec | null = null;
   const stack: Rec[] = [];
   const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
   let pos = 0;
   while (pos + 4 <= data.length) {
+    if (++ctx.records > ctx.limits.records) throw new HwpFail('too_complex');
+    tick(ctx);
     const h = v.getUint32(pos, true);
     pos += 4;
     const tag = h & 0x3ff;
@@ -531,22 +627,31 @@ function readRecords(data: Uint8Array): Rec[] {
       pos += 4;
     }
     if (pos + size > data.length) throw new HwpFail('corrupt');
-    const rec: Rec = { tag, level, data: data.subarray(pos, pos + size), kids: [] };
+    const rec: Rec = { tag, level, data: KEEP_DATA.has(tag) ? data.subarray(pos, pos + size) : NO_DATA, kids: NO_KIDS };
     pos += size;
     while (stack.length && stack[stack.length - 1].level >= level) stack.pop();
-    if (stack.length) stack[stack.length - 1].kids.push(rec);
-    else roots.push(rec);
+    if (stack.length) {
+      const parent = stack[stack.length - 1];
+      if (parent.kids === NO_KIDS) parent.kids = [];
+      parent.kids.push(rec);
+    } else {
+      if (root) onRoot(root);
+      root = rec;
+    }
     if (stack.length < 256) stack.push(rec);
   }
-  return roots;
+  if (root) onRoot(root);
 }
 
 const u16 = (d: Uint8Array, i: number) => (i + 1 < d.length ? d[i] | (d[i + 1] << 8) : 0);
 const u32At = (d: Uint8Array, i: number) => (i + 3 < d.length ? (d[i] | (d[i + 1] << 8) | (d[i + 2] << 16) | (d[i + 3] << 24)) >>> 0 : 0);
 
 /** 문단 하나(PARA_HEADER): 글자를 모으다 표 · 글상자 조종 글자 자리에서 앞 글자를 내보내고 그 자리에 넣는다 */
-function hwpPara(p: Rec, out: DocBlock[], seen: Seen, depth: number): void {
+function hwpPara(p: Rec, out: DocBlock[], ctx: Ctx, depth: number): void {
   if (depth > 16) return;
+  tick(ctx);
+  // 메모 목록은 마지막 문단 밑에 붙어 있다 — 읽지 않고 알린다
+  if (p.kids.some((k) => k.tag === TAG.memoList)) ctx.skipped.add('memo');
   const textRec = p.kids.find((k) => k.tag === TAG.paraText);
   const ctrls = p.kids.filter((k) => k.tag === TAG.ctrlHeader);
   let ci = 0;
@@ -558,7 +663,7 @@ function hwpPara(p: Rec, out: DocBlock[], seen: Seen, depth: number): void {
   };
   const takeCtrl = () => {
     const c = ctrls[ci++];
-    if (c) hwpCtrl(c, out, seen, depth, flush);
+    if (c) hwpCtrl(c, out, ctx, depth, flush);
   };
   if (textRec) {
     const d = textRec.data;
@@ -597,35 +702,39 @@ function listParas(sibs: readonly Rec[], at: number): { paras: Rec[]; next: numb
   return { paras, next: i };
 }
 
-function hwpCtrl(c: Rec, out: DocBlock[], seen: Seen, depth: number, flush: () => void): void {
+function hwpCtrl(c: Rec, out: DocBlock[], ctx: Ctx, depth: number, flush: () => void): void {
   const id = u32At(c.data, 0);
   if (id === CTRL.table) {
     flush();
-    hwpTable(c, out, seen, depth);
+    hwpTable(c, out, ctx, depth);
   } else if (id === CTRL.shape) {
     flush();
-    hwpShapeText(c.kids, out, seen, depth);
-  } else if (id === CTRL.header || id === CTRL.footer) seen.headerFooter = true;
-  else if (id === CTRL.footnote || id === CTRL.endnote || id === CTRL.hiddenComment) seen.notes = true;
+    hwpShapeText(c.kids, out, ctx, depth);
+  } else if (id === CTRL.header || id === CTRL.footer) ctx.skipped.add('headerFooter');
+  else if (id === CTRL.footnote || id === CTRL.endnote) ctx.skipped.add('notes');
+  else if (id === CTRL.hiddenComment) ctx.skipped.add('hidden');
+  else if (id === CTRL.equation) ctx.skipped.add('equation');
+  // 구역 정의 아래 문단 목록 = 바탕쪽
+  else if (id === CTRL.sectionDef && c.kids.some((k) => k.tag === TAG.listHeader)) ctx.skipped.add('master');
 }
 
 /** 글상자: 도형 나무 안의 LIST_HEADER 문단들 */
-function hwpShapeText(sibs: readonly Rec[], out: DocBlock[], seen: Seen, depth: number): void {
+function hwpShapeText(sibs: readonly Rec[], out: DocBlock[], ctx: Ctx, depth: number): void {
   if (depth > 16) return;
   for (let i = 0; i < sibs.length; ) {
     const r = sibs[i];
     if (r.tag === TAG.listHeader) {
       const { paras, next } = listParas(sibs, i);
-      for (const p of paras) hwpPara(p, out, seen, depth + 1);
+      for (const p of paras) hwpPara(p, out, ctx, depth + 1);
       i = next;
       continue;
     }
-    if (r.tag !== TAG.paraHeader) hwpShapeText(r.kids, out, seen, depth + 1);
+    if (r.tag !== TAG.paraHeader) hwpShapeText(r.kids, out, ctx, depth + 1);
     i++;
   }
 }
 
-function hwpTable(c: Rec, out: DocBlock[], seen: Seen, depth: number): void {
+function hwpTable(c: Rec, out: DocBlock[], ctx: Ctx, depth: number): void {
   const sibs = c.kids;
   const tableAt = sibs.findIndex((k) => k.tag === TAG.table);
   const rowCnt = tableAt >= 0 ? u16(sibs[tableAt].data, 4) : 0;
@@ -641,7 +750,7 @@ function hwpTable(c: Rec, out: DocBlock[], seen: Seen, depth: number): void {
     const at = i;
     const { paras, next } = listParas(sibs, i);
     const inner: DocBlock[] = [];
-    for (const p of paras) hwpPara(p, inner, seen, depth + 1);
+    for (const p of paras) hwpPara(p, inner, ctx, depth + 1);
     i = next;
     if (tableAt < 0 || at < tableAt) {
       // 표 앞 목록 = 캡션: 표 위 문단으로
@@ -660,9 +769,10 @@ function hwpTable(c: Rec, out: DocBlock[], seen: Seen, depth: number): void {
       col = colCnt ? seq % colCnt : 0;
     }
     seq++;
+    countCell(ctx);
     cells.push({ row, col, rowSpan, colSpan, text: cellTextOf(inner) });
   }
-  const tb = gridTable(cells);
+  const tb = gridTable(cells, ctx);
   if (tb) out.push(tb);
 }
 
@@ -713,7 +823,7 @@ async function inflate(data: Uint8Array, maxBytes: number, o: DocExtractOptions)
   throw new HwpFail('corrupt');
 }
 
-async function extractHwp5(bytes: Uint8Array, o: Required<Pick<DocExtractOptions, 'maxXmlBytes' | 'maxOutputChars'>> & DocExtractOptions): Promise<HwpExtractResult> {
+async function extractHwp5(bytes: Uint8Array, o: Required<Pick<DocExtractOptions, 'maxXmlBytes' | 'maxOutputChars'>> & HwpExtractOptions, ctx: Ctx): Promise<HwpExtractResult> {
   const cfb = openCfb(bytes);
   const root = cfb.entries[0];
   const top = cfbChildren(cfb, root);
@@ -743,7 +853,6 @@ async function extractHwp5(bytes: Uint8Array, o: Required<Pick<DocExtractOptions
     .map((x) => x.e);
   if (!sections.length) throw new HwpFail('corrupt');
 
-  const seen: Seen = { headerFooter: false, notes: false };
   const blocks: DocBlock[] = [];
   let left = o.maxXmlBytes;
   for (const sec of sections) {
@@ -752,23 +861,21 @@ async function extractHwp5(bytes: Uint8Array, o: Required<Pick<DocExtractOptions
     const data = props & HDR.compressed ? await inflate(raw, left, o) : raw;
     if (data.length > left) throw new HwpFail('too_large');
     left -= data.length;
-    for (const r of readRecords(data)) {
-      if (r.tag === TAG.paraHeader) hwpPara(r, blocks, seen, 0);
-      // 맨 위 단계의 문단 목록(메모 등)은 본문이 아니다 — 읽지 않고 알린다
-      else if (r.tag === TAG.listHeader) seen.notes = true;
-    }
+    eachRecordRoot(data, ctx, (r) => {
+      if (r.tag === TAG.paraHeader) hwpPara(r, blocks, ctx, 0);
+      // 맨 위 단계의 문단 목록 · 메모 목록은 본문이 아니다 — 읽지 않고 알린다
+      else if (r.tag === TAG.listHeader || r.tag === TAG.memoList) ctx.skipped.add('memo');
+    });
   }
-  const warnings: string[] = [];
-  if (seen.headerFooter) warnings.push(HWP_WARNING_TEXT.headerFooterExcluded);
-  if (seen.notes) warnings.push(HWP_WARNING_TEXT.notesExcluded);
   const bin = top.find((e) => e.name === 'BinData' && e.type === 1);
-  if (bin && cfbChildren(cfb, bin).length) warnings.push(HWP_WARNING_TEXT.mediaExcluded);
-  return finish('hwp', blocks, warnings, o.maxOutputChars);
+  if (bin && cfbChildren(cfb, bin).length) ctx.skipped.add('media');
+  return finish('hwp', blocks, ctx, o.maxOutputChars);
 }
 
 // ── 공개 진입점 ───────────────────────────────────────
 
-function finish(format: HwpFormat, blocks: DocBlock[], warnings: string[], maxOutputChars: number): HwpExtractResult {
+function finish(format: HwpFormat, blocks: DocBlock[], ctx: Ctx, maxOutputChars: number): HwpExtractResult {
+  const warnings = ctx.skipped.size ? [HWP_WARNING_TEXT.skipped([...ctx.skipped])] : [];
   const r = finishBlocks(blocks, warnings, maxOutputChars);
   if (!r.ok) return fail('empty_document');
   return { ok: true, format, blocks: r.blocks, stats: r.stats, text: r.text, warnings: r.warnings };
@@ -803,7 +910,8 @@ export async function extractHwp(input: ArrayBuffer | Uint8Array, options: HwpEx
   if (kind === 'old') return fail('old_hwp');
   if (!kind) return fail('not_hwp');
   try {
-    return kind === 'hwp' ? await extractHwp5(bytes, o) : await extractHwpx(bytes, o);
+    const ctx = newCtx(options.limits);
+    return kind === 'hwp' ? await extractHwp5(bytes, o, ctx) : await extractHwpx(bytes, o, ctx);
   } catch (err) {
     if (err instanceof HwpFail) return fail(err.code);
     if (err instanceof DocFail) return fail(FROM_DOC[err.code] ?? 'corrupt');

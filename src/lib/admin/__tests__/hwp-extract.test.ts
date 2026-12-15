@@ -11,7 +11,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { HWP_ERROR_TEXT, HWP_WARNING_TEXT, extractHwp, sniffHwp } from '../hwp-extract.ts';
+import { HWP_ERROR_TEXT, HWP_LIMITS, HWP_SKIP_LABEL, HWP_WARNING_TEXT, extractHwp, sniffHwp, type HwpSkipKind } from '../hwp-extract.ts';
 import { DOC_WARNING_TEXT } from '../doc-extract.ts';
 import { maskInput } from '../../ai-guard.ts';
 import { toneCheck } from '../../tone.ts';
@@ -34,6 +34,8 @@ import {
   fileHeader,
   buildCfb,
   hwp,
+  rec,
+  fourcc,
 } from './hwp-fixtures.ts';
 
 const enc = new TextEncoder();
@@ -102,7 +104,7 @@ test('.hwpx: 구역은 번호 차례(section2 → section10), 머리글 · 각�
   );
   assert.ok(!r.text.includes('머리글 기관'));
   assert.ok(!r.text.includes('각주'));
-  assert.deepEqual(r.warnings, [HWP_WARNING_TEXT.headerFooterExcluded, HWP_WARNING_TEXT.notesExcluded, HWP_WARNING_TEXT.mediaExcluded]);
+  assert.deepEqual(r.warnings, ['읽지 않은 것: 머리글 · 바닥글, 각주 · 미주, 그림.']);
 });
 
 test('.hwpx: 12,000자를 넘는 긴 문서는 앞부분만 · 잘림 표시와 안내', async () => {
@@ -193,7 +195,7 @@ test('.hwp: 실제 한글 파일 꼴(raw deflate + CRC · 크기 꼬리) — 문
   assert.deepEqual(r.blocks, SAMPLE_BLOCKS);
   assert.equal(r.stats.tableCount, 2);
   assert.equal(r.stats.paragraphCount, 6);
-  assert.deepEqual(r.warnings, [HWP_WARNING_TEXT.headerFooterExcluded, HWP_WARNING_TEXT.notesExcluded, HWP_WARNING_TEXT.mediaExcluded]);
+  assert.deepEqual(r.warnings, ['읽지 않은 것: 머리글 · 바닥글, 각주 · 미주, 그림.']);
   assert.doesNotMatch(r.text, /[\u0000-\u0008\u000b-\u001f\uFFFD]/);
 });
 
@@ -258,6 +260,146 @@ test('.hwp: 암호 · DRM · 배포용 · 옛 형식 · 한글 아닌 OLE2 · �
   assert.equal(await code(enc.encode('%PDF-1.7 [가짜]')), 'not_hwp');
 });
 
+// ── 안전: 표 격자 부풀리기 · 레코드 홍수 · 압축 폭탄 · OLE2 고리 · 문서 전체 상한 · 작업 시간 ──────────
+
+/** 실행 시간(ms)과 결과 코드 */
+async function timed(b: Uint8Array, o: Parameters<typeof extractHwp>[1] = {}) {
+  const t0 = performance.now();
+  const r = await extractHwp(b, o);
+  return { ms: performance.now() - t0, code: r.ok ? 'ok' : r.code, r };
+}
+
+/** .hwpx: 칸 주소를 (999,199)로 적은 칸 하나짜리 표 n개 */
+const hwpxGrid = (n: number) =>
+  hwpx([sec(hp(`<hp:tbl rowCnt="1" colCnt="1"><hp:tr><hp:tc><hp:subList>${hp(t('[가짜]'))}</hp:subList><hp:cellAddr colAddr="199" rowAddr="999"/><hp:cellSpan colSpan="1" rowSpan="1"/></hp:tc></hp:tr></hp:tbl>`.repeat(n)))]);
+/** .hwp: 표 머리 줄 · 칸 수 0, 칸 주소 (999,199) 표 n개 */
+const hwpGrid = (n: number) => {
+  const one = para(0, [TBL], [table(1, 0, 0, [{ row: 999, col: 199, text: '[가짜]' }])]);
+  return hwp([concat(Array.from({ length: n }, () => one))]);
+};
+
+test('표 격자 부풀리기: 칸 주소가 터무니없어도 격자는 실제 칸 수만큼 — 표 500개는 읽고, 문서 전체 표 상한을 넘으면 너무 복잡 안내(빠르게)', async () => {
+  for (const [name, make] of [['hwpx', hwpxGrid], ['hwp', hwpGrid]] as const) {
+    const small = await timed(make(500));
+    assert.equal(small.code, 'ok', name);
+    assert.ok(small.ms < 1500, `${name} 500개 ${small.ms}ms`);
+    if (small.r.ok) {
+      assert.equal(small.r.stats.tableCount, 500);
+      assert.deepEqual(small.r.blocks[0], { type: 'table', rows: [['[가짜]']] }, '격자는 1×1');
+    }
+    const big = await timed(make(HWP_LIMITS.tables + 500));
+    assert.equal(big.code, 'too_complex', name);
+    assert.ok(big.ms < 1500, `${name} ${HWP_LIMITS.tables + 500}개 ${big.ms}ms`);
+  }
+});
+
+test('문서 전체 상한: 칸 수 · 격자 크기 합 · 표 수 · 레코드 수를 넘으면 too_complex', async () => {
+  const cells = (n: number) => Array.from({ length: n }, (_, i) => ({ row: 0, col: i, text: `[가짜] ${i}` }));
+  const wide = hwp([para(0, [TBL], [table(1, 1, 12, cells(12))])]);
+  assert.equal((await timed(wide, { limits: { cells: 11 } })).code, 'too_complex');
+  assert.equal((await timed(wide, { limits: { cells: 12 } })).code, 'ok');
+  // 대각선 칸 5개 → 격자 5×5 = 25칸
+  const diag = hwp([para(0, [TBL], [table(1, 5, 5, Array.from({ length: 5 }, (_, i) => ({ row: i, col: i, text: `[가짜] ${i}` })))])]);
+  assert.equal((await timed(diag, { limits: { gridCells: 24 } })).code, 'too_complex');
+  assert.equal((await timed(diag, { limits: { gridCells: 25 } })).code, 'ok');
+  const two = hwp([concat([para(0, [TBL], [table(1, 1, 1, cells(1))]), para(0, [TBL], [table(1, 1, 1, cells(1))])])]);
+  assert.equal((await timed(two, { limits: { tables: 1 } })).code, 'too_complex');
+  assert.equal((await timed(two, { limits: { tables: 2 } })).code, 'ok');
+  // .hwpx 는 XML 나무를 만들기 전에 표 · 칸 태그 수로 먼저 본다
+  const x = hwpx([sec(hp(tbl(1, 3, [tc(0, 0, '[가짜] 가') + tc(0, 1, '[가짜] 나') + tc(0, 2, '[가짜] 다')])))]);
+  assert.equal((await timed(x, { limits: { cells: 2 } })).code, 'too_complex');
+  assert.equal((await timed(x, { limits: { cells: 3 } })).code, 'ok');
+  // 미리 세기는 XML 을 읽기(나무 만들기) 전: 뒤에 깨진 태그가 있어도 상한 안내가 먼저
+  const before = hwpx([sec(hp(tbl(1, 2, [tc(0, 0, '[가짜] 가') + tc(0, 1, '[가짜] 나')])) + '<hp:p / a>')]);
+  assert.equal((await timed(before, { limits: { cells: 1 } })).code, 'too_complex');
+  assert.equal((await timed(before)).code, 'corrupt');
+  const paras = hwp([concat(Array.from({ length: 10 }, (_, i) => para(0, [`[가짜] ${i}`])))]);
+  assert.equal((await timed(paras, { limits: { records: 19 } })).code, 'too_complex');
+  assert.equal((await timed(paras, { limits: { records: 20 } })).code, 'ok');
+});
+
+test('작업 시간 상한: 넘으면 너무 복잡 안내로 멈춘다', async () => {
+  const many = hwp([concat(Array.from({ length: 600 }, (_, i) => para(0, [`[가짜] ${i}번째 문단`])))]);
+  assert.equal((await timed(many, { limits: { millis: -1 } })).code, 'too_complex');
+  assert.equal((await timed(many)).code, 'ok');
+});
+
+test('레코드 홍수: 빈 레코드 수십만 개는 흘려 읽다 상한에서 멈춘다(빠르게)', async () => {
+  for (const tag of [TAG.paraHeader, 0x20]) {
+    const n = HWP_LIMITS.records + 100_000;
+    const b = new Uint8Array(n * 4);
+    const v = new DataView(b.buffer);
+    for (let i = 0; i < n; i++) v.setUint32(i * 4, tag, true);
+    const r = await timed(hwp([b]));
+    assert.equal(r.code, 'too_complex', `태그 ${tag}`);
+    assert.ok(r.ms < 2000, `태그 ${tag} ${r.ms}ms`);
+  }
+});
+
+test('압축 폭탄: 풀면 20MB 를 넘는 본문은 용량 초과로 빠르게 멈춘다', async () => {
+  const xbomb = buildZip([
+    { name: 'mimetype', content: 'application/hwp+zip', deflate: false },
+    { name: 'Contents/section0.xml', content: sec(hp(t('A'.repeat(25 * 1024 * 1024)))) },
+  ]);
+  assert.ok(xbomb.length < 200_000);
+  const x = await timed(xbomb);
+  assert.equal(x.code, 'too_large');
+  assert.ok(x.ms < 3000, `${x.ms}ms`);
+  const hbomb = hwp([new Uint8Array(25 * 1024 * 1024)]);
+  assert.ok(hbomb.length < 200_000);
+  const h = await timed(hbomb);
+  assert.equal(h.code, 'too_large');
+  assert.ok(h.ms < 3000, `${h.ms}ms`);
+});
+
+test('OLE2 FAT 고리: 사슬이 자기 자신으로 돌아오면 손상으로 멈춘다', { timeout: 5000 }, async () => {
+  const body = concat(Array.from({ length: 200 }, (_, i) => para(0, [`[가짜] ${i} 번째 문단 고리 시험`])));
+  const b = new Uint8Array(hwp([body], { props: 0 }));
+  const v = new DataView(b.buffer);
+  const at = Buffer.from(b).indexOf(Buffer.from('Section0', 'utf16le'));
+  const start = v.getUint32(at + 0x74, true);
+  assert.ok(v.getUint32(at + 0x78, true) >= 4096, '큰 스트림(FAT 사슬)이어야 함');
+  // FAT 는 첫 칸(머리 뒤 512바이트)에 있다: 사슬 끝을 찾아 처음으로 되돌린다
+  const fatAt = (n: number) => 512 + n * 4;
+  let s = start;
+  while (v.getUint32(fatAt(s), true) !== 0xfffffffe) s = v.getUint32(fatAt(s), true);
+  v.setUint32(fatAt(s), start, true);
+  const r = await timed(b);
+  assert.equal(r.code, 'corrupt');
+  assert.ok(r.ms < 1000);
+});
+
+test('.hwpx 칸 주소가 없으면 읽은 차례대로 · 병합 폭만큼 건너뛴다', async () => {
+  const noAddr = (text: string, colSpan = 1) => `<hp:tc><hp:subList>${hp(t(text))}</hp:subList><hp:cellSpan colSpan="${colSpan}" rowSpan="1"/></hp:tc>`;
+  const xml = sec(hp(tbl(2, 3, [noAddr('[가짜] 가', 2) + noAddr('[가짜] 나'), noAddr('[가짜] 다') + noAddr('[가짜] 라') + noAddr('[가짜] 마')])));
+  const r = await extractHwp(hwpx([xml]));
+  assert.deepEqual(r.ok && r.blocks, [{ type: 'table', rows: [['[가짜] 가', '', '[가짜] 나'], ['[가짜] 다', '[가짜] 라', '[가짜] 마']] }]);
+});
+
+test('.hwp 메모(마지막 문단 밑 메모 목록) · 바탕쪽 · 수식 · 숨은 설명은 읽지 않고 그 종류를 알린다', async () => {
+  const lh = new Uint8Array(47);
+  new DataView(lh.buffer).setInt32(0, 1, true);
+  const memoUnderLast = concat([para(0, ['[가짜] 마지막 문단']), rec(93, 1, new Uint8Array(4)), rec(TAG.listHeader, 1, lh), para(1, ['[가짜] 메모 글자'])]);
+  const r = await extractHwp(hwp([concat([para(0, ['[가짜] 첫 문단']), memoUnderLast])]));
+  assert.equal(r.ok, true);
+  if (!r.ok) return;
+  assert.ok(!r.text.includes('메모 글자'), r.text);
+  assert.deepEqual(r.warnings, ['읽지 않은 것: 메모.']);
+  const secd = concat([rec(TAG.ctrlHeader, 1, u32le(fourcc('secd'))), rec(TAG.listHeader, 2, lh), para(2, ['[가짜] 바탕쪽 글자'])]);
+  const r2 = await extractHwp(hwp([para(0, [{ ext: 2 }, '[가짜] 본문', { ext: 11 }, { ext: 15 }], [secd, ctrlOnly(1, 'eqed'), ctrlOnly(1, 'tcmt')])]));
+  assert.equal(r2.ok, true);
+  if (!r2.ok) return;
+  assert.equal(r2.text, '[가짜] 본문');
+  assert.deepEqual(r2.warnings, ['읽지 않은 것: 숨은 설명, 바탕쪽, 수식.']);
+  // .hwpx: 메모 묶음 · 바탕쪽 파일 · 수식
+  const x = await extractHwp(
+    hwpx([sec(hp(t('[가짜] 본문') + '<hp:equation><hp:script>a+b</hp:script></hp:equation>') + '<hp:memogroup><hp:memo>' + hp(t('[가짜] 메모')) + '</hp:memo></hp:memogroup>')], [
+      { name: 'Contents/masterpage0.xml', content: '<masterPage/>' },
+    ]),
+  );
+  assert.deepEqual(x.ok && [x.text, x.warnings], ['[가짜] 본문', ['읽지 않은 것: 메모, 바탕쪽, 수식.']]);
+});
+
 test('글자 가리기 연결: 한글 파일에서 뽑은 글자의 전화번호 · 이메일이 가려진다', async () => {
   const r = await extractHwp(hwp([para(0, ['[가짜] 문의 010-1234-5678, fake@example.com'])]));
   assert.equal(r.ok, true);
@@ -268,10 +410,11 @@ test('글자 가리기 연결: 한글 파일에서 뽑은 글자의 전화번호
 });
 
 test('못 읽음 · 경고 문구는 말투 기준(toneCheck) 걸림 0, 읽지 못한 안내는 PDF 저장을 알려 준다', () => {
-  for (const msg of [...Object.values(HWP_ERROR_TEXT), ...Object.values(HWP_WARNING_TEXT)]) {
+  const all = Object.keys(HWP_SKIP_LABEL) as HwpSkipKind[];
+  for (const msg of [...Object.values(HWP_ERROR_TEXT), HWP_WARNING_TEXT.skipped(all), HWP_WARNING_TEXT.skipped(['memo'])]) {
     assert.deepEqual(toneCheck({ title: '', summary: '', body: msg }).hits, [], msg);
   }
-  for (const code of ['not_hwp', 'old_hwp', 'encrypted', 'distribution', 'corrupt', 'too_large', 'unsupported_browser'] as const) {
+  for (const code of ['not_hwp', 'old_hwp', 'encrypted', 'distribution', 'corrupt', 'too_large', 'unsupported_browser', 'too_complex'] as const) {
     assert.match(HWP_ERROR_TEXT[code], /PDF로 저장/, code);
   }
 });
