@@ -255,6 +255,8 @@ export function errorsInPage() {
     const ids = (el.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
     const errs = ids.map((id) => document.getElementById(id)).filter((x) => x && vis(x) && x.matches('.adm-field__error') && text(x));
     const err = errs[0] ?? null;
+    // 여러 칸이 한 글을 함께 가리키면(표 머리 줄 — 글은 묶음에 한 번) 둘째 칸부터는 shared
+    const shared = Boolean(err && fieldErrs.has(err));
     if (err) fieldErrs.add(err);
     // 체크 · 라디오 묶음(여러 줄로 접히는 요일 등)은 묶음의 마지막 줄 아래를 칸 아랫변으로 본다
     const c = rect(shownOf(el));
@@ -266,6 +268,7 @@ export function errorsInPage() {
     return {
       label: labelOf(el).slice(0, 30),
       err: err ? text(err) : null,
+      shared,
       // 칸 바로 아래: 오류 글 윗변이 칸 아랫변 아래(1px 허용)이고 그 사이가 64px 이하(체크 묶음은 마지막 칸 아래)
       gap: e ? e.top - c.bottom : null,
       errFs: err ? Math.round(parseFloat(getComputedStyle(err).fontSize)) : null,

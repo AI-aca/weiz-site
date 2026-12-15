@@ -31,7 +31,7 @@ try {
         const tag = `${screen.key}@${width}:${role ?? 'anon'}`;
         const { page, context, errors, ok } = await openScreen(env, screen, role, width);
         const got = await page.evaluate(errorsInPage);
-        values.pages[tag] = { name: screen.name, key: screen.key, error: screen.error, gone: screen.gone ?? null, role, width, ok, errors, ...got };
+        values.pages[tag] = { name: screen.name, key: screen.key, error: screen.error, gone: screen.gone ?? null, oneMessage: screen.oneMessage ?? false, expect: screen.expect ?? null, role, width, ok, errors, ...got };
         await page.screenshot({ path: path.join(OUT, 'shots', `${screen.key}-${role ?? 'anon'}-${width}.png`) });
         const bad = got.invalid.filter((x) => !x.err || !x.errInView).length;
         console.log(`${ok ? '✓' : '✗'} ${tag} 오류 칸 ${got.invalid.length}(글 없음 · 안 보임 ${bad}) · 초점 ${got.focus.what} · 상자 ${got.boxes.map((b) => `${b.inView ? '보임' : '안 보임'}`).join(',') || '-'}${errors.length ? ` · ${errors.join(' / ')}` : ''}`);

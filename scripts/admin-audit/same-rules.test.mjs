@@ -229,6 +229,24 @@ test('E5 묶음 상자 글이 칸 오류 글과 똑같으면 실패, 여러 오�
   assert.ok(status.fails.some((f) => f.startsWith('같은 글 두 번(E5)')), status.fails.join('\n'));
 });
 
+test('E4 한글 없는 영어 한 낱말도 실패 · E7 글 한 번 장면에 칸 글이 여럿이면 실패 · 함께 가리키는 칸은 E1 간격을 보지 않음', () => {
+  const one = errRun(errPage('server', { boxes: [{ text: 'Forbidden', inView: true }] }));
+  assert.ok(one.fails.some((f) => f.startsWith('영어 원문(E4)')), one.fails.join('\n'));
+  const ok = errRun(errPage('server', { boxes: [{ text: '저장할 수 없습니다.', inView: true }] }));
+  assert.deepEqual(ok.fails, []);
+  const H = '머리 줄의 칸을 모두 채우세요.';
+  const cells = [{ ...OK_FIELD, err: H }, { ...OK_FIELD, err: H, gap: 300, shared: true }];
+  const many = errRun({ ...errPage('field', { invalid: cells, fieldTexts: [H, H], focus: { onFirst: true, what: 'input' } }), oneMessage: true });
+  assert.ok(many.fails.some((f) => f.startsWith('칸 글 한 번(E7)')), many.fails.join('\n'));
+  const single = errRun({ ...errPage('field', { invalid: cells, fieldTexts: [H], focus: { onFirst: true, what: 'input' } }), oneMessage: true });
+  assert.deepEqual(single.fails, []);
+  const want = '지금 쓰는 비밀번호와 다른 비밀번호를 정하세요.';
+  const generic = errRun({ ...errPage('server', { boxes: [{ text: '저장하지 못했습니다. 잠시 뒤 다시 해 보세요.', inView: true }] }), expect: want });
+  assert.ok(generic.fails.some((f) => f.startsWith('기대 글(E8)')), generic.fails.join('\n'));
+  const under = errRun({ ...errPage('server', { boxes: [{ text: want, inView: true }], fieldTexts: [want] }), expect: want });
+  assert.deepEqual(under.fails.filter((f) => f.startsWith('기대 글')), []);
+});
+
 test('E6 고친 뒤 장면: 고친 칸 글이 상자에 남으면 실패, 상자가 없거나 다른 글만 남으면 통과', () => {
   const fixed = (boxes) => errRun({ ...errPage('fixed', { boxes }), gone: '제목' });
   assert.ok(fixed([{ text: '필수 칸을 채우세요: 제목, 일시', inView: true }]).fails.some((f) => f.startsWith('고친 칸 글 남음(E6)')));
