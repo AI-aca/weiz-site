@@ -298,7 +298,7 @@ test('통합 메인 숫자판: 숫자 세는 움직임이 그대로 돈다 · �
 /** /results/ 다시 그린 뒤 큰 합계 숫자가 want(구분 순 숫자 목록)가 되기를 기다린다(빌드 때 그린 칸과 칸 수가 같아도 다시 그린 뒤를 잰다) */
 async function resTotals(page, want) {
   await page.locator('#results').scrollIntoViewIfNeeded();
-  await page.waitForFunction((w) => [...document.querySelectorAll('[data-res-totals] .res-tot__v')].map((e) => e.textContent).join(',') === w, want.join(','));
+  await page.waitForFunction((w) => [...document.querySelectorAll('[data-res-totals] .board__num')].map((e) => e.textContent).join(',') === w, want.join(','));
 }
 
 const nums = (counts) => CATS.filter((c) => counts[c]).map((c) => counts[c]);
@@ -369,14 +369,14 @@ const LONG_CATS = {
 };
 /** 고치기 전 숫자 크기(px) — 세 자리 이하는 이 크기 그대로여야 한다 */
 const BEFORE_PX = {
-  results: (w) => (w < 768 ? 36 : w < 1024 ? 48 : 60),
+  results: (w, n) => BEFORE_PX.hub(w, n), // /results/ 큰 합계도 같은 부품(채점 #138 남은 것 3)
   center: (w, n) => BEFORE_PX.hub(w, n), // 센터 숫자판은 통합 꼴(채점 #138 R1)
   hub: (w, n) => (w < 768 ? (n === 3 || n === 5 ? 28 : 40) : w < 1024 ? 34 : w < 1280 ? 44 : 52),
 };
 const BOARDS = {
   hub: { path: '/', cell: '#results .board__stat', num: '.board__num', fig: '.board__fig', unit: '.board__unit', scope: 'all' },
   center: { path: '/songdo/', cell: '[data-center-results] .board__stat', num: '.board__num', fig: '.board__fig', unit: '.board__unit', scope: 'songdo' },
-  results: { path: '/results/', cell: '[data-res-totals] > div', num: '.res-tot__v', fig: '.res-tot__fig', unit: '.res-tot__u', scope: 'all' },
+  results: { path: '/results/', cell: '[data-res-totals] > div', num: '.board__num', fig: '.board__fig', unit: '.board__unit', scope: 'all' },
 };
 /** 긴 숫자 결과(보고용): 판 · 폭 · 값 → 가장 큰 넘침 px */
 const longReport = [];
@@ -468,9 +468,9 @@ test('긴 숫자 /results/ 큰 합계: 칸 1~5 × 999 · 1,234 · 12,345 · 123,
         await page.evaluate(
           ({ text, em }) => {
             document.querySelector('[data-res-totals]').style.setProperty('--num-em-max', String(em));
-            for (const fig of document.querySelectorAll('[data-res-totals] .res-tot__fig')) {
+            for (const fig of document.querySelectorAll('[data-res-totals] .board__fig')) {
               fig.style.setProperty('--num-em', String(em));
-              fig.querySelector('.res-tot__v').textContent = text;
+              fig.querySelector('.board__num').textContent = text;
             }
           },
           { text, em: countEm(text) },

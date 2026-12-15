@@ -110,3 +110,17 @@ export function readBuilt(el: HTMLElement | null): Set<number> {
     return new Set();
   }
 }
+
+/**
+ * 글 카드 줄 구역(센터 이야기 · 센터 공지사항 · 통합 입시정보)의 빈 상태: 글이 0건이면 목록([data-list])과 "전체 보기 →"([data-more])를
+ * 감추고 '준비 중입니다'([data-empty])를 보인다. 구역 · 칩은 감추지 않는다(원장님 결정 2026-12-05 — 통합 입시정보도 같은 규칙, 총괄 16).
+ * 0건일 때 "전체 보기"는 눌러도 빈 목록이라 감춘다(총괄 11).
+ */
+export function showEmpty(section: HTMLElement, empty: boolean): void {
+  const list = section.querySelector<HTMLElement>('[data-list]');
+  const note = section.querySelector<HTMLElement>('[data-empty]');
+  const more = section.querySelector<HTMLElement>('[data-more]');
+  if (list) list.hidden = empty;
+  if (note) note.hidden = !empty;
+  if (more) more.hidden = empty;
+}

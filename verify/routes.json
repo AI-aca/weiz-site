@@ -3,7 +3,7 @@
   "widths": [360, 390, 430, 768, 1024, 1440],
   "$heightsComment": "가려짐 검사(scripts/verify.mjs inspectCovered C1~C3) 높이. widths 마다 기본 높이 800 에 더해 아래 높이에서 scrollY 0 과 끝을 잰다(페이지를 다시 열지 않고 높이만 바꿈). widths 에 없는 폭(1280)은 가려짐 · 꺾임만 잰다. Tab 포커스 가림(C4)은 360 · 390 의 가장 낮은 높이에서.",
   "heightsByWidth": { "360": [640, 800], "390": [664, 844], "768": [1024], "1280": [720] },
-  "$narrowHeaderComment": "좁은 폭 머리 검사(scripts/verify.mjs inspectNarrowHeader). widths 에 없는 320 · 340 과 360 에서 이 경로들의 머리만 잰다 — 머리 안 링크 · 단추가 화면 안 · 44px 이상, 말줄임 글자 안 잘림, 센터 머리 페이지 가로 넘침 0(PR #140 독립 확인 남은 것 1 · 2, 2026-12-15). 통합 메인 320 의 첫 화면 카드 넘침(hero__cards)은 머리가 아니라 여기서 재지 않는다. 감춘 센터(404)는 건너뛴다.",
+  "$narrowHeaderComment": "좁은 폭 머리 검사(scripts/verify.mjs inspectNarrowHeader). widths 에 없는 320 · 340 과 360 에서 이 경로들의 머리만 잰다 — 머리 안 링크 · 단추가 화면 안 · 44px 이상, 말줄임 글자 안 잘림, 쪽 전체 가로 넘침 0(통합 · 센터 모두 — PR #140 독립 확인 남은 것 1 · 2, 2026-12-15 · 채점 #138 남은 것 4: 통합 메인 320 첫 화면 카드 넘침). 감춘 센터(404)는 건너뛴다.",
   "narrowHeader": { "widths": [320, 340, 360], "routes": ["hub", "center-songdo", "center-cheongna", "center-baegot", "center-gimpo", "center-sanbon"] },
   "routes": [
     { "name": "hub", "path": "/", "sections": ["notices", "brand", "results", "centers", "program", "curriculum", "method", "care", "tracks", "process", "events", "admission", "reserve"] },

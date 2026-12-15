@@ -201,6 +201,11 @@ test('13. header: 센터 이름이 말줄임으로 잘리면 불합격(센터 �
   assert.ok(items.some((i) => i.startsWith('"시흥배곧센터" 말줄임으로 잘림')), JSON.stringify(items));
 });
 
+test('15. 좁은 폭: 머리 밖(첫 화면 카드 등) 가로 넘침도 불합격 — 통합 메인도(채점 #138 남은 것 4)', async () => {
+  const items = await narrow(NARROW.hubOk.replace('</header>', '</header><main><div style="width:338px;height:40px">[시험] 넓은 카드 줄</div></main>'));
+  assert.ok(items.some((i) => i.startsWith('쪽 가로 넘침 ')), JSON.stringify(items));
+});
+
 test('14. header 오탐 방지: 다 들어간 머리 · 칩 띠(가로 스크롤 상자) 안 화면 밖 칩은 0건', async () => {
   assert.deepEqual(await narrow(NARROW.hubOk), []);
   assert.deepEqual(await narrow(NARROW.centerOk), []);

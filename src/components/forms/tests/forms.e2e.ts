@@ -403,7 +403,19 @@ test('상담: 상담 방식 칸이 보이고 method 가 저장된다', async () 
  */
 test('세 예약 화면: 종류마다 보이는 칸 이름 목록 · 순서 · 순서 단계가 같다', async () => {
   const pages = ['/', '/songdo/', '/reserve/?center=songdo'];
-  const seen: Record<string, Record<string, { labels: string[]; steps: string[]; center: string; terms: string }>> = {};
+  type Shown = {
+    labels: string[];
+    /** 이름표에 "(선택)" 표시가 붙은 칸 */
+    optionalLabels: string[];
+    /** 관심 분야 "기타" 한 줄 글 칸이 보이는지(기타를 고른 뒤) */
+    otherShown: boolean;
+    steps: string[];
+    center: string;
+    terms: { required: string; optional: string };
+    /** 거부 권리 뒷문장 "선택 항목은 적지 않아도 …"이 보이는지(CSS display) */
+    refuseOptional: boolean;
+  };
+  const seen: Record<string, Record<string, Shown>> = {};
   for (const path of pages) {
     const page = await open();
     await mockSupabase(page, { events: [] });
@@ -411,22 +423,47 @@ test('세 예약 화면: 종류마다 보이는 칸 이름 목록 · 순서 · �
     await page.locator('#reserve').scrollIntoViewIfNeeded();
     for (const kind of ['test', 'consult', 'event']) {
       await page.selectOption('#reserve [data-booking-form] [name="kind"]', kind);
+      // 관심 분야가 보이면 "기타"를 골라 한 줄 글 칸을 연다(그 칸이 보일 때만 동의문에 "기타 직접 입력 포함"을 기대한다)
+      const other = page.locator('#reserve .bf-chip', { hasText: '기타' }).locator('input');
+      if ((await other.isVisible()) && !(await other.isChecked())) await other.check();
       const shown = await page.evaluate(() => {
         const sec = document.querySelector('#reserve')!;
         const visible = (el: Element) => !el.closest('[hidden]');
         return {
           labels: [...sec.querySelectorAll('[data-booking-form] .bf-label')].filter(visible).map((el) => (el.firstChild?.textContent ?? '').trim()),
+          optionalLabels: [...sec.querySelectorAll('[data-booking-form] .bf-label')]
+            .filter((el) => visible(el) && el.querySelector('.bf-label__opt'))
+            .map((el) => (el.firstChild?.textContent ?? '').trim()),
+          otherShown: (() => {
+            const el = sec.querySelector('[data-booking-form] [name="interest_other"]');
+            return Boolean(el && visible(el));
+          })(),
+          refuseOptional: getComputedStyle(sec.querySelector('.bf-terms [data-refuse-optional]')!).display !== 'none',
           steps: [...sec.querySelectorAll('ol li')].filter(visible).map((el) => el.querySelector('.numeral')?.textContent ?? ''),
           center: (sec.querySelector('[name="center_id"]') as HTMLSelectElement | null)?.tagName ?? '',
-          // 동의문 "수집 항목"에서 보이는 글(숨은 항목 뺌)
-          terms: [...(sec.querySelector('.bf-terms__list div:nth-child(2) dd')?.childNodes ?? [])]
-            .filter((n) => !(n instanceof HTMLElement && n.hidden))
-            .map((n) => n.textContent ?? '')
-            .join(''),
+          // 동의문 "수집 항목"의 필수 · 선택 줄에서 보이는 글(숨은 항목 · 숨은 줄은 뺌, 펼치지 않아도 hidden 으로 판정)
+          terms: (() => {
+            const shownText = (el: Element | null): string =>
+              !el || (el instanceof HTMLElement && el.hidden)
+                ? ''
+                : [...el.childNodes].map((n) => (n instanceof Element ? shownText(n) : (n.textContent ?? ''))).join('');
+            const tidy = (t: string) => t.replace(/\s+/g, ' ').trim();
+            return {
+              required: tidy(shownText(sec.querySelector('.bf-terms [data-terms-required]'))),
+              optional: tidy(shownText(sec.querySelector('.bf-terms [data-terms-optional]'))),
+            };
+          })(),
         };
       });
       (seen[kind] ??= {})[path] = shown;
     }
+    // 참석 → 진단 테스트로 되돌리면 거부 권리 뒷문장이 바로 다시 보인다
+    await page.selectOption('#reserve [data-booking-form] [name="kind"]', 'test');
+    assert.notEqual(
+      await page.locator('#reserve .bf-terms [data-refuse-optional]').evaluate((el) => getComputedStyle(el).display),
+      'none',
+      `${path}: 진단 테스트로 되돌리면 선택 항목 문장`,
+    );
     await page.context().close();
   }
   for (const kind of ['test', 'consult', 'event']) {
@@ -445,18 +482,31 @@ test('세 예약 화면: 종류마다 보이는 칸 이름 목록 · 순서 · �
   assert.ok(seen.test['/'].labels.includes('과목') && seen.event['/'].labels.includes('과목'));
   assert.ok(!seen.consult['/'].labels.includes('과목'), '상담에는 과목 칸 없음');
   assert.ok(!seen.test['/'].labels.includes('궁금한 점'), '궁금한 점 글 칸은 없앰');
+  // 보이는 칸 = 동의문 수집 항목(채점 #151): 보이는 칸 이름 전체에서 개인정보가 아닌 칸(예약 내용 고르기)만 빼고 나머지를 모두 견준다.
+  // 양식에 개인정보 칸이 새로 생기면(동의문을 고치지 않으면) 여기서 떨어진다. "(선택)" 표시 칸은 선택 줄로.
+  const NOT_PERSONAL = new Set(['예약 종류', '센터', '과목', '상담 방식', '설명회·간담회 선택']);
+  /** 희망 날짜 · 희망 시간 두 칸은 동의문에서 "희망 날짜·시간" 한 항목 */
+  const merge = (names: string[]) => {
+    const out: string[] = [];
+    for (const n of names) {
+      if (n === '희망 시간' && out.at(-1) === '희망 날짜·시간') continue;
+      out.push(n === '희망 날짜' ? '희망 날짜·시간' : n);
+    }
+    return out;
+  };
   for (const kind of ['test', 'consult', 'event']) {
     for (const p of pages) {
-      // 보이는 칸 = 동의문 수집 항목(개인정보 칸: 학생 이름 · 학교 · 학년 · 학부모 연락처 · 희망 날짜·시간 · 관심 분야)
       const s = seen[kind][p];
-      const fromFields = [
-        ...['학생 이름', '학교', '학년', '학부모 연락처'].filter((n) => s.labels.includes(n)),
-        ...(s.labels.includes('희망 날짜') && s.labels.includes('희망 시간') ? ['희망 날짜·시간'] : []),
-        ...(s.labels.includes('관심 분야') ? ['관심 분야(선택한 경우)'] : []),
-      ];
-      assert.equal(s.terms, fromFields.join(', '), `${kind} ${p}: 보이는 칸 = 동의문 수집 항목`);
+      const personal = s.labels.filter((n) => !NOT_PERSONAL.has(n));
+      const required = merge(personal.filter((n) => !s.optionalLabels.includes(n)));
+      const optional = personal.filter((n) => s.optionalLabels.includes(n)).map((n) => (n === '관심 분야' && s.otherShown ? `${n}(기타 직접 입력 포함)` : n));
+      assert.equal(s.terms.required, `필수: ${required.join(', ')}`, `${kind} ${p}: 보이는 필수 칸 = 동의문 필수 항목`);
+      assert.equal(s.terms.optional, optional.length ? `선택: ${optional.join(', ')}` : '', `${kind} ${p}: 보이는 선택 칸 = 동의문 선택 항목(참석은 줄 숨김)`);
+      // 거부 권리 뒷문장("선택 항목은 적지 않아도 …")은 선택 항목이 있을 때만
+      assert.equal(s.refuseOptional, optional.length > 0, `${kind} ${p}: 거부 권리의 선택 항목 문장`);
     }
   }
+  assert.ok(seen.test['/'].otherShown, '기타를 고르면 한 줄 글 칸이 보인다');
   assert.ok(seen.event['/'].labels.includes('설명회·간담회 선택') && !seen.event['/'].labels.includes('희망 날짜'));
 });
 
@@ -553,15 +603,29 @@ test('세 예약 화면: 접수 완료 화면은 테두리 상자 한 겹', asyn
   }
 });
 
-test('개인정보처리방침 수집 항목에 예약 동의문의 수집 항목이 모두 같은 글로 있다', async () => {
+test('개인정보처리방침 수집 항목(필수 · 선택)과 보관 기간이 예약 동의문과 같다', async () => {
   const page = await open();
   await page.goto(`${BASE}/reserve/?center=songdo&type=test`);
   // 진단 테스트 동의문은 수집 항목이 가장 많다(참석은 그 일부)
-  const consent = (await page.locator('#reserve .bf-terms__list div:nth-child(2) dd').textContent())!.replace(/\s+/g, ' ').trim().split(', ');
+  const text = async (sel: string) => ((await page.locator(sel).textContent()) ?? '').replace(/\s+/g, ' ').trim();
+  const list = (t: string, head: string) => (t.startsWith(head) ? t.slice(head.length) : t).split(', ');
+  const required = list(await text('#reserve .bf-terms [data-terms-required]'), '필수: ');
+  const optional = list(await text('#reserve .bf-terms [data-terms-optional]'), '선택: ');
+  const retention = await text('#reserve .bf-terms strong[data-terms-retention]');
+  // 동의 칸은 미리 체크하지 않는다 · 동의 묶음에 "확정 필요" 자리표시 없음
+  assert.equal(await page.locator('#reserve [name="privacy_agreed"]').isChecked(), false);
+  assert.doesNotMatch(await text('#reserve .bf-consent'), /확정 필요/);
   await page.goto(`${BASE}/privacy/`);
-  const policy = (await page.locator('#common dl.pairs dd').first().textContent())!.replace(/\s+/g, ' ').trim().split(', ');
-  assert.ok(consent.includes('관심 분야(선택한 경우)'), consent.join());
-  assert.deepEqual(consent.filter((c) => !policy.includes(c)), [], `방침에 없는 동의문 항목(방침: ${policy.join(', ')})`);
+  const policyRequired = list(await text('#common [data-items-required]'), '');
+  const policyOptional = list(await text('#common [data-items-optional]'), '');
+  assert.deepEqual(required, ['학생 이름', '학교', '학년', '학부모 연락처', '희망 날짜·시간']);
+  assert.deepEqual(policyRequired, required, '처리방침 필수 항목 = 동의문 필수 항목');
+  assert.deepEqual(policyOptional, optional, '처리방침 선택 항목 = 동의문 선택 항목');
+  // 보관 기간: 같은 상수(src/lib/privacy.ts RETENTION_PERIOD)에서 나온 두 문장 — 기간 부분이 같다
+  const policyRetention = await text('#common strong[data-policy-retention]');
+  const period = (t: string) => t.match(/^예약 접수일로부터 \d+년/)?.[0];
+  assert.ok(period(retention), retention);
+  assert.equal(period(policyRetention), period(retention), `동의문 "${retention}" · 방침 "${policyRetention}"`);
   await page.context().close();
 });
 

@@ -22,7 +22,20 @@ const CHIP_PAGES = ['/notices/', '/songdo/notices/', '/songdo/stories/', '/admis
 
 const { base, stop } = await startPreview(PORT);
 const browser = await launch();
-const v = { pages: {}, chipSelect: {}, single: {}, empty: {} };
+const v = { pages: {}, chipSelect: {}, single: {}, empty: {}, filterEmpty: {}, emptyLook: {}, boards: {}, lazy: {} };
+/** 합격 실적 숫자판 세 곳(통합 메인 · 센터 메인 · /results/ 큰 합계): 칸마다 숫자 · 이름 차례(위 → 아래) */
+const BOARD_PAGES = { '/': '#results dl', '/songdo/': '#results dl', '/results/': '[data-res-totals]' };
+const boardOrder = (sel) => {
+  const dl = document.querySelector(sel);
+  if (!dl) return null;
+  const cells = [...dl.children].filter((c) => c.getClientRects().length);
+  const order = cells.map((c) => {
+    const name = c.querySelector('dt')?.getBoundingClientRect();
+    const num = c.querySelector('dd')?.getBoundingClientRect();
+    return name && num ? (num.top < name.top ? '숫자 위' : '이름 위') : '?';
+  });
+  return [...new Set(order)].join(',');
+};
 let code = 0;
 try {
   for (const width of WIDTHS) {
@@ -30,6 +43,7 @@ try {
       const { page, context, errors } = await openPage(browser, base + p, { width });
       await settle(page);
       v.pages[`${p}@${width}`] = { path: p, width, sections: await page.evaluate(sectionsInPage), chips: await page.evaluate(chipRowsInPage), errors };
+      if (BOARD_PAGES[p]) v.boards[`${p}@${width}`] = await page.evaluate(boardOrder, BOARD_PAGES[p]);
       await context.close();
     }
   }
@@ -72,19 +86,140 @@ try {
   ]) {
     const { page, context } = await openPage(browser, base + url, { width: 360, data });
     await settle(page);
+    // 구역 다시 조회(whenNear)가 끝났는지는 구역의 data-loaded 로 본다 — settle 의 networkidle 창보다 늦게 끝난 회차가 있었음(10회 중 8회째, 빌드 때 4장이 남음)
+    const loaded = await page.waitForFunction((s) => document.querySelector(s)?.dataset.loaded, sel, { timeout: 15000 }).then((h) => h.jsonValue(), () => '시간 넘김');
     v.single[key] = await page.evaluate((s) => {
       const list = document.querySelector(`${s} [data-list]`);
       const cards = [...(list?.children ?? [])].filter((c) => c.getClientRects().length);
       return { count: cards.length, card: cards.length === 1 ? Math.round(cards[0].getBoundingClientRect().width) : -1, list: Math.round(list?.clientWidth - parseFloat(getComputedStyle(list).paddingLeft) - parseFloat(getComputedStyle(list).paddingRight)) };
     }, sel);
+    v.single[key].loaded = loaded;
     await context.close();
   }
-  // 글 0건 목록 글자
-  for (const p of ['/notices/', '/songdo/stories/', '/admission/']) {
-    const { page, context } = await openPage(browser, base + p, { width: 360, data: withPosts(() => false) });
+  // 글 0건: 목록 글자("준비 중입니다") · 빈 상자 모양(목록 · 센터 구역 · 설명회 — 어디서나 같은 꼴, 가운데)
+  const EMPTY_BOX = 'main [data-status], main .crow-empty, main .board__empty, main .res-empty, main .events__empty';
+  for (const [p, list] of [['/notices/', true], ['/songdo/stories/', true], ['/admission/', true], ['/songdo/', false], ['/events/', false]]) {
+    for (const width of WIDTHS) {
+      const { page, context } = await openPage(browser, base + p, { width, data: { ...withPosts(() => false), events: [] } });
+      await settle(page);
+      const boxes = await page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length && e.textContent.trim()).map((e) => {
+        const cs = getComputedStyle(e);
+        return { name: `${e.tagName.toLowerCase()}.${String(e.className).split(' ')[0]}`, text: e.textContent.replace(/\s+/g, ' ').trim(), align: cs.textAlign, fs: cs.fontSize, color: cs.color, pad: `${cs.paddingTop} ${cs.paddingLeft}` };
+      }), EMPTY_BOX);
+      if (list && width === 360) v.empty[p] = boxes[0]?.text ?? null;
+      for (const b of boxes) v.emptyLook[`${p} ${b.name}@${width}`] = b;
+      await context.close();
+    }
+  }
+  // 칩으로 걸러 0건: 글이 아예 없을 때("준비 중입니다")와 일부러 다른 문구("'○○' 분류의 글이 없습니다." — 총괄 17, docs/03)
+  {
+    const only = withPosts((x) => x.type !== 'admission' || x.category === '영재학교');
+    const { page, context } = await openPage(browser, `${base}/admission/?category=${encodeURIComponent('과학고')}`, { width: 360, data: only });
     await settle(page);
-    v.empty[p] = await page.evaluate(() => [...document.querySelectorAll('main [data-status], main .crow-empty')].find((e) => e.getClientRects().length && e.textContent.trim())?.textContent.replace(/\s+/g, ' ').trim() ?? null);
+    v.filterEmpty['/admission/?category=과학고'] = await page.evaluate(() => document.querySelector('main [data-status]:not([hidden])')?.textContent.replace(/\s+/g, ' ').trim() ?? null);
     await context.close();
+  }
+  // 늦게 읽는 구역(src/lib/lazy-data.ts whenNear, 채점 #145 B-1 · B-2 · D-1): 조회 끝 표시 data-loaded 를 본다
+  {
+    const DEADLINE = 15_000; // lazy-data.ts LAZY_DEADLINE_MS
+    /** 화면 안 · 위아래 400px 안에 보이는 조회 구역 중 data-loaded 없는 것 */
+    const nearPending = (page) =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('[data-lazy]')]
+          .filter((e) => e.getClientRects().length)
+          .filter((e) => {
+            const b = e.getBoundingClientRect();
+            return b.bottom > -400 && b.top < innerHeight + 400 && !e.dataset.loaded;
+          })
+          .map((e) => e.id || e.className.split(' ')[0]),
+      );
+    const waitLoaded = (page, ms) =>
+      page.waitForFunction(() => ![...document.querySelectorAll('[data-lazy]')].some((e) => {
+        if (!e.getClientRects().length || e.dataset.loaded) return false;
+        const b = e.getBoundingClientRect();
+        return b.bottom > -400 && b.top < innerHeight + 400;
+      }), null, { timeout: ms }).catch(() => undefined);
+    const loadedOf = (page, ids) => page.evaluate((xs) => Object.fromEntries(xs.map((id) => [id, document.getElementById(id)?.dataset.loaded ?? null])), ids);
+    // (가) #구역 주소로 열기: 그 자리에서 보이는 조회 구역은 굴리지 않아도 읽힌다
+    for (const [url, width] of [['/#events', 360], ['/#events', 1440], ['/songdo/#stories', 360], ['/songdo/#map', 1440]]) {
+      const { page, context } = await openPage(browser, base + url, { width });
+      await waitLoaded(page, DEADLINE + 3000);
+      v.lazy[`#구역 열기 ${url}@${width}`] = { pending: await nearPending(page) };
+      await context.close();
+    }
+    // (나) 첫 화면이 끝나기 전에 천천히 굴려 지나친 구역도 첫 화면 뒤에 읽는다(예전 whenNear 는 첫 화면 뒤에야 지켜봐서 못 읽음)
+    {
+      const { page, context } = await openPage(browser, `${base}/songdo/`, { width: 360 });
+      await page.evaluate(async () => {
+        const end = document.documentElement.scrollHeight;
+        for (let y = 0; y <= end; y += 300) {
+          scrollTo(0, y);
+          await new Promise((r) => setTimeout(r, 30));
+        }
+        scrollTo(0, end);
+      });
+      await page.waitForTimeout(DEADLINE / 2);
+      v.lazy['천천히 지나간 구역 /songdo/@360'] = { passed: await loadedOf(page, ['stories', 'notice']) };
+      await context.close();
+    }
+    // (다) 한 번에 맨 아래로 뛰기: 그 자리 구역은 읽고, 위로 올라가면 화면에 들어오기 전에 읽고, 늦게 바뀌어도 보던 화면이 튀지 않는다
+    for (const width of [360, 1440]) {
+      const { page, context } = await openPage(browser, `${base}/`, { width });
+      await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+      await waitLoaded(page, DEADLINE + 3000);
+      const atBottom = await nearPending(page);
+      const up = await page.evaluate(async () => {
+        let shift = 0;
+        let other = 0;
+        const seen = [];
+        for (let y = scrollY; y > 0; y -= 250) {
+          scrollTo(0, y);
+          // 화면 가운데 요소의 위치를 잠깐 뒤 다시 잰다. 기준(#145 B-1 다): 화면 밖 위쪽 조회 구역이 늦게 읽혀도 보던 화면이 튀지 않는다 —
+          // 그 걸음 사이에 화면 밖 위쪽 구역의 data-loaded 가 바뀐 경우만 잰다(보고 있는 구역이 커지는 것, content-visibility 자리 높이 720px 가
+          // 실제 높이로 바뀌는 것은 조회와 상관없어 여기서 재지 않고 other 에 기록만)
+          const above = () => [...document.querySelectorAll('[data-lazy]')].filter((e) => e.getBoundingClientRect().bottom <= 0).map((e) => `${e.id}:${e.dataset.loaded ?? ''}`).join(' ');
+          const inView = () => [...document.querySelectorAll('[data-lazy]')].filter((e) => {
+            const r = e.getBoundingClientRect();
+            return r.bottom > 0 && r.top < innerHeight;
+          }).map((e) => `${e.id}:${e.dataset.loaded ?? ''}`).join(' ');
+          const wasAbove = above();
+          const was = inView();
+          const el = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
+          const before = el?.getBoundingClientRect().top ?? 0;
+          await new Promise((r) => setTimeout(r, 120));
+          const after = el?.isConnected ? el.getBoundingClientRect().top : before;
+          const d = Math.abs(after - before);
+          if (inView() === was && above() !== wasAbove) shift = Math.max(shift, d);
+          else other = Math.max(other, d);
+          // 기록만: 화면 안에 자리 상자(빌드 때 목록 없음 — 통합 설명회)가 잠깐 보였나(끝까지 남는지는 left 가 본다)
+          for (const s of document.querySelectorAll('.events__skel')) {
+            const b = s.getBoundingClientRect();
+            if (s.getClientRects().length && b.bottom > 0 && b.top < innerHeight) seen.push(Math.round(y));
+          }
+        }
+        return { shift: Math.round(shift), other: Math.round(other), skelInView: seen };
+      });
+      await waitLoaded(page, DEADLINE);
+      const left = await page.evaluate(() => [...document.querySelectorAll('[data-lazy]')].filter((e) => e.getClientRects().length && !e.dataset.loaded).map((e) => e.id));
+      v.lazy[`한 번에 뛰기 /@${width}`] = { atBottom, ...up, left };
+      await context.close();
+    }
+    // (라) 조회 요청이 막힘: 빌드 때 카드가 남고, 정해진 시간(LAZY_DEADLINE_MS) 안에 data-loaded 에 이유가 붙는다
+    {
+      const { page, context } = await openPage(browser, `${base}/songdo/`, { width: 360, block: true });
+      const cards = () => page.evaluate(() => Object.fromEntries(['stories', 'notice'].map((id) => [id, document.querySelectorAll(`#${id} [data-list] > *`).length])));
+      const before = await cards();
+      const t = Date.now();
+      await page.evaluate(async () => {
+        for (const id of ['results', 'stories', 'notice']) {
+          document.getElementById(id)?.scrollIntoView();
+          await new Promise((r) => setTimeout(r, 100));
+        }
+      });
+      await page.waitForFunction(() => ['results', 'stories', 'notice'].every((id) => document.getElementById(id)?.dataset.loaded), null, { timeout: DEADLINE + 5000 }).catch(() => undefined);
+      v.lazy['요청 막힘 /songdo/@360'] = { loaded: await loadedOf(page, ['results', 'stories', 'notice']), ms: Date.now() - t, before, after: await cards(), deadline: DEADLINE + 5000 };
+      await context.close();
+    }
   }
 } finally {
   await browser.close();
@@ -102,6 +237,6 @@ if (all.length) {
   for (const f of all) console.error(`- ${f}`);
   code = 1;
 } else {
-  console.log(`ui-same: ${checks}/${checks} 통과 (화면 ${PAGES.length}개 × 폭 ${WIDTHS.join('·')}, 칩 ${CHIP_PAGES.length} · 카드 1장 3 · 빈 상태 3)`);
+  console.log(`ui-same: ${checks}/${checks} 통과 (화면 ${PAGES.length}개 × 폭 ${WIDTHS.join('·')}, 숫자판 3곳, 칩 ${CHIP_PAGES.length} · 카드 1장 3 · 빈 상태 3 · 빈 상자 ${Object.keys(v.emptyLook).length})`);
 }
 process.exit(code);

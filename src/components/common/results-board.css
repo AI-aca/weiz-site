@@ -158,13 +158,15 @@
   font-size: var(--fit-u);
 }
 
+/* 빈 상자는 어디서나 같은 꼴 — 안쪽 24px 16px · 15px 본문 색 · 가운데(posts/card-row.css .crow-empty 기준, 채점 #138 뒤 총괄 6). 바탕은 구역 바탕과 나뉘게 곳마다 */
 .board__empty {
   padding: 24px 16px;
   border: 1px solid var(--c-line);
   border-radius: var(--radius);
   background: var(--c-surface);
-  font-size: 16px;
-  color: var(--c-muted);
+  font-size: 15px;
+  color: var(--c-body);
+  text-align: center;
 }
 
 /* "실적 전체 보기": 골드 알약 단추 */

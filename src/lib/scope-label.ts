@@ -16,3 +16,6 @@ export const resultsScopeLabel = (centerCount: number): string => `${centerCount
 
 /** 센터 한 곳의 합격 실적("송도센터 · 역대 누적" 꼴): 센터 메인 숫자판 — 통합 숫자판과 같은 자리(윗글)에 범위 */
 export const centerResultsLabel = (centerName: string): string => `${centerName} · 역대 누적`;
+
+/** /results/ 머리 소개 한 줄 — 범위 이름("다섯 개 센터" · "송도센터")에 맞춰(센터를 고르면 그 센터로, 총괄 12) */
+export const resultsIntro = (scopeName: string): string => `${scopeName} 재원생의 합격 실적입니다. 센터를 고르면 센터별 실적을 볼 수 있습니다.`;

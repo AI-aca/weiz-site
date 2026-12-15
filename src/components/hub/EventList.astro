@@ -66,10 +66,23 @@ const now = Date.now();
       </h2>
     )
   }
+  {/* 통합 메인: 목록(ul) 자체가 자리 상자다 — 스켈레톤 한 칸을 두었다가 조회한 카드로 바꾸면, 다른 카드 줄처럼 차례로 올라온다
+       (stagger-list 가 화면에 들기 전 바뀐 카드도 숨겨 두었다 같이 올림 — lib/motion.ts, 채점 #138 f2). /events/ 는 하위 페이지라 상자째 fade-up */}
+  {
+    variant === 'hub' && (
+      <ul class="events__list" data-holder data-motion="stagger-list">
+        <li class="events__skel">
+          <SkeletonBlock height={252} label="설명회 일정을 불러오는 중" />
+        </li>
+      </ul>
+    )
+  }
+  {
+    variant === 'page' && (
   <div data-holder data-motion="fade-up">
     {
       !initial ? (
-        <SkeletonBlock height={variant === 'hub' ? 252 : 336} label="설명회 일정을 불러오는 중" />
+        <SkeletonBlock height={336} label="설명회 일정을 불러오는 중" />
       ) : initial.length === 0 ? (
         <p class="events__empty">예정된 설명회가 없습니다. 일정이 정해지면 이 페이지에 안내합니다.</p>
       ) : (
@@ -99,6 +112,8 @@ const now = Date.now();
       )
     }
   </div>
+    )
+  }
 
   <template data-tpl-list>
     <ul class="events__list"></ul>
@@ -176,7 +191,9 @@ const now = Date.now();
       const names = JSON.parse(root.dataset.names ?? '{}') as Record<string, string>;
       const built = new Set(JSON.parse(root.dataset.built ?? '[]') as string[]);
       const limit = Number(root.dataset.limit) || undefined;
+      // 통합 메인은 목록(ul) 자체가 자리 상자(차례 움직임), /events/ 는 div 상자
       const holder = root.querySelector<HTMLElement>('[data-holder]')!;
+      const isList = holder.tagName === 'UL';
       const tpl = (name: string) => root.querySelector<HTMLTemplateElement>(`[data-tpl-${name}]`)!;
 
       const load = async () => {
@@ -186,7 +203,13 @@ const now = Date.now();
         // 통합 메인: 다가오는 설명회가 없으면 칸을 감춘다(디자인 A). /events 는 안내 문구.
         if (!isPage) root.hidden = events.length === 0;
         if (events.length === 0) {
-          holder.replaceChildren(fillTemplate(tpl('empty'), {}));
+          const empty = fillTemplate(tpl('empty'), {});
+          if (isList) {
+            const li = document.createElement('li');
+            li.className = 'events__skel';
+            li.append(empty);
+            holder.replaceChildren(li);
+          } else holder.replaceChildren(empty);
           root.dataset.loaded = '1';
           return;
         }
@@ -204,7 +227,8 @@ const now = Date.now();
           judge(li, e);
           ul.append(item);
         }
-        holder.replaceChildren(list);
+        if (isList) holder.replaceChildren(...ul.children);
+        else holder.replaceChildren(list);
         // 늦게 그린 목록이 스켈레톤보다 길면 이미 포커스 받은 카드 링크가 하단 바 밑으로 밀린다(WCAG 2.4.11 · verify C4) — scroll-padding 안으로 다시 끌어온다.
         const a = document.activeElement;
         if (a instanceof HTMLElement && root.contains(a)) a.scrollIntoView({ block: 'nearest' });
@@ -212,7 +236,7 @@ const now = Date.now();
       };
       // 감춘 칸은 화면 위치를 잴 수 없으므로 첫 화면 뒤 바로 조회한다(빌드 뒤 설명회가 생긴 경우).
       if (root.hidden) void afterFirstScreen().then(load);
-      else whenNear(root, () => void load());
+      else whenNear(root, load);
     }
   }
 </script>
@@ -244,55 +268,12 @@ const now = Date.now();
     text-align: left;
   }
 
-  .events__item {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-height: 84px;
-    padding: 16px 18px;
-    border: 1px solid var(--c-line);
-    border-radius: var(--radius);
-    background: var(--c-surface);
-    text-decoration: none;
+  /* 통합 메인 자리 칸(스켈레톤 · 빈 안내)은 두 칸 폭을 다 쓴다 */
+  .events__skel {
+    grid-column: 1 / -1;
   }
 
-  /* 카드 아래 칸(신청 상태 · [참석 예약])과 종류 알약은 events-card.css — 통합 메인은 카드를 스크립트가 그리므로 그때 넣는다(렌더를 막는 CSS 예산, docs/09) */
-
-  .events__item:hover {
-    color: var(--c-ink);
-  }
-
-  .events__item:hover .events__name {
-    text-decoration: underline;
-  }
-
-  .events__meta {
-    font-size: 13px;
-    font-weight: 700;
-    color: var(--c-accent);
-  }
-
-  .events__name {
-    font-family: var(--f-display);
-    font-weight: 700;
-    font-size: 18px;
-    line-height: 1.45;
-  }
-
-  .events__place {
-    font-size: 14px;
-    color: var(--c-muted);
-  }
-
-  .events__empty {
-    padding: 18px;
-    border: 1px solid var(--c-line);
-    border-radius: var(--radius);
-    background: var(--c-bg-alt);
-    font-size: var(--fs-body);
-    color: var(--c-body);
-    text-align: left;
-  }
+  /* 카드(.events__item · 날짜 · 제목 · 장소) · 빈 상자 · 카드 아래 칸 · 종류 알약은 events-card.css — 통합 메인은 카드를 스크립트가 그리므로 그때 넣는다(렌더를 막는 CSS 예산 16KB, docs/09) */
 
   @media (min-width: 768px) {
     .events--hub .events__list {

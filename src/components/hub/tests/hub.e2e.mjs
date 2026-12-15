@@ -159,7 +159,8 @@ async function refreshed(page, table = 'result_settings') {
 /** 큰 합계: ['영재학교=6명', …] (긴 이름 · 짧은 이름이 함께 있는 구분은 짧은 이름) */
 const totals = (page) =>
   page.locator('[data-res-totals] > div').evaluateAll((els) =>
-    els.map((el) => `${(el.querySelector('.res-tot__ks') ?? el.querySelector('dt'))?.textContent}=${el.querySelector('.res-tot__fig')?.textContent}`),
+    // 끝값(화면 읽기용 .sr-only — 보이는 숫자는 /results/ 에서도 세며 올라가므로 끝값으로 본다)
+    els.map((el) => `${(el.querySelector('.board__ks') ?? el.querySelector('dt'))?.textContent}=${el.querySelector('.sr-only')?.textContent}`),
   );
 /** 구분 띠: ['영재학교 6명', …] */
 const bands = (page) => page.locator('.res-band').evaluateAll((els) => els.map((el) => [...el.children].map((c) => c.textContent).join(' ')));
@@ -186,7 +187,10 @@ test('합격 실적 전체: 빌드 때 그린 res-r1 목록(구분 → 학교 �
     assert.equal(await page.title(), '합격 실적 | WEIZMANN');
     assert.equal(await page.locator('[data-scope-link="all"]').getAttribute('aria-current'), 'page', '처음엔 "전체"');
     await refreshed(page);
-    assert.equal(await page.locator('.res-top__k').textContent(), '다섯 개 센터 · 역대 누적');
+    // 범위 글자는 쪽 머리 작은 윗글 한 번(숫자판 위에 같은 줄을 또 두지 않음 — 총괄 12)
+    assert.equal(await page.locator('main .page-head .kicker').textContent(), '다섯 개 센터 · 역대 누적');
+    assert.equal(await page.locator('[data-res-intro]').textContent(), '다섯 개 센터 재원생의 합격 실적입니다. 센터를 고르면 센터별 실적을 볼 수 있습니다.');
+    assert.equal(await page.locator('.res-top__k').count(), 0, '기간 버튼이 없으면 범위 줄 없음');
     assert.equal(await page.locator('.res-seg').count(), 0, '설정이 꺼져 있으면 기간 버튼 없음');
     // 여러 센터에 보이는 줄(1 · 4 · 10)도 통합에서는 한 번. 숨긴 줄 2개는 세지 않는다.
     assert.deepEqual(await totals(page), ['영재학교=6명', '과학고=4명', '자사·외·국제고=2명', '영재교육원=3명', '경시대회=2건']);
@@ -314,7 +318,9 @@ test('합격 실적 센터(?center=songdo): 그 센터가 보일 센터에 든 �
     assert.equal(await page.locator('[data-scope-link="songdo"]').getAttribute('aria-current'), 'page');
     assert.equal(await page.locator('[data-scope-link="all"]').getAttribute('aria-current'), null);
     // 조회를 기다리지 않고 페이지 안 자료로 바로 그린다
-    assert.equal(await page.locator('.res-top__k').textContent(), '송도센터 · 역대 누적');
+    // 쪽 머리 작은 윗글 · 소개 한 줄도 고른 센터로(총괄 12)
+    assert.equal(await page.locator('main .page-head .kicker').textContent(), '송도센터 · 역대 누적');
+    assert.equal(await page.locator('[data-res-intro]').textContent(), '송도센터 재원생의 합격 실적입니다. 센터를 고르면 센터별 실적을 볼 수 있습니다.');
     // 송도: 영재 1 · 2 · 3 · 4(김포+송도) · 6, 과학 7 · 8 · 10(배곧+송도+김포), 자사고 없음(구분 빠짐)
     assert.deepEqual(await totals(page), ['영재학교=5명', '과학고=3명', '영재교육원=3명', '경시대회=2건']);
     assert.deepEqual(await page.locator('.res-jump a').allTextContents(), ['영재학교', '과학고', '영재교육원', '경시대회']);
@@ -340,7 +346,7 @@ test('합격 실적 센터(?center=songdo): 그 센터가 보일 센터에 든 �
   // 모르는 센터 값은 전체로 본다(주입 문자열이 화면 · 조회에 그대로 들어가지 않음)
   const b = await open(`/results/?center=${encodeURIComponent('<b>x</b>')}`);
   await refreshed(b.page);
-  assert.equal(await b.page.locator('.res-top__k').textContent(), '다섯 개 센터 · 역대 누적');
+  assert.equal(await b.page.locator('main .page-head .kicker').textContent(), '다섯 개 센터 · 역대 누적');
   assert.equal(await b.page.locator('[data-scope-link="all"]').getAttribute('aria-current'), 'page');
   assert.ok(!b.log.some((u) => u.includes('<b>')));
   await b.context.close();

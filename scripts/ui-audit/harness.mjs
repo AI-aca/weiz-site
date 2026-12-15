@@ -44,9 +44,9 @@ export const launch = () => chromium.launch();
 
 /**
  * 페이지를 연다. data 로 조회 결과를 바꿀 수 있다(글 수 0 · 1 · 2 … 장면).
- * reduce: 움직임 줄이기 설정.
+ * reduce: 움직임 줄이기 설정. block: 조회 요청(rest/v1)을 막는다(회선 끊김 장면).
  */
-export async function openPage(browser, url, { width = 360, height = 800, data = FAKE_TABLES, reduce = false } = {}) {
+export async function openPage(browser, url, { width = 360, height = 800, data = FAKE_TABLES, reduce = false, block = false } = {}) {
   const context = await browser.newContext({
     viewport: { width, height },
     isMobile: width < 1024,
@@ -55,6 +55,7 @@ export async function openPage(browser, url, { width = 360, height = 800, data =
     reducedMotion: reduce ? 'reduce' : 'no-preference',
   });
   await context.route('**/rest/v1/**', async (route) => {
+    if (block) return route.abort('connectionfailed');
     const req = route.request();
     if (req.method() !== 'GET' && req.method() !== 'HEAD') return route.fulfill({ status: 201, body: '' });
     let rows;
@@ -99,6 +100,11 @@ export async function settle(page) {
     window.scrollTo(0, document.documentElement.scrollHeight);
     await new Promise((r) => setTimeout(r, 300));
   });
+  // 가까이 온 구역의 다시 조회(lib/lazy-data whenNear)가 끝날 때까지 — networkidle 만 보면 조회가 그 창 뒤에 끝난 회차에
+  // 빌드 때 그림(설명회 자리 상자 1칸 · 입시정보 4장)을 재는 일이 있었다(ui-same 10회 중 1회꼴). 보이는 구역만, 넘으면 그대로 잰다.
+  await page
+    .waitForFunction(() => ![...document.querySelectorAll('[data-lazy]:not([data-loaded])')].some((el) => el.getClientRects().length), null, { timeout: 15000 })
+    .catch(() => undefined);
   await page.waitForLoadState('networkidle').catch(() => undefined);
   await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))));
   await page.waitForTimeout(200);

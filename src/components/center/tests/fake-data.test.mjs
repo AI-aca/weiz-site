@@ -152,8 +152,8 @@ async function open(pathname, width = 390, { data = DATA, fail = false, ctx = {}
 
 /**
  * 섹션마다 화면 근처로 옮기고 조회 결과가 그려질 때까지 기다린다.
- * 실제 동작(src/lib/lazy-data.ts, center/lib/dom.ts whenNear): 조회 감시는 첫 화면이 끝난 뒤 시작하고,
- * 섹션이 화면 400px 안에 있을 때만 조회한다. 사람이 읽으며 내려가는 것처럼 섹션에 머물러 결과를 기다린다.
+ * 실제 동작(src/lib/lazy-data.ts, center/lib/dom.ts whenNear): 섹션이 화면 400px 안에 왔거나 지나간 것을 처음부터 기억했다가
+ * 첫 화면이 끝난 뒤 한 번 조회한다. 사람이 읽으며 내려가는 것처럼 섹션에 머물러 결과를 기다린다.
  */
 async function scrollThrough(page, ready) {
   await page.waitForLoadState('load');
