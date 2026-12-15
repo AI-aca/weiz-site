@@ -344,6 +344,15 @@ const expectBudget = (name, ok, detail) => {
   );
 }
 const BIG = randomBytes(40 * 1024).toString('base64'); // 압축이 거의 안 되는 큰 파일(gzip 약 41KB)
+/** 첫 페인트 전 글자 검사용 글꼴 CSS: P 400 · 500 의 c5(한글 전체) 다음에 s(주어진 범위) — 뒤에 선언한 s 가 이긴다(scripts/fonts.mjs 와 같은 차례). */
+const GLYPH_CSS = (sRange) =>
+  [400, 500]
+    .map((w) => {
+      const n = w === 400 ? 'Regular' : 'Medium';
+      return `@font-face{font-family:'P';font-weight:${w};src:url('/fonts/subset/P-${n}.c5.woff2') format('woff2');unicode-range:U+AC00-D7A3}` +
+        `@font-face{font-family:'P';font-weight:${w};src:url('/fonts/subset/P-${n}.s.woff2') format('woff2');unicode-range:${sRange}}`;
+    })
+    .join('') + 'body{font-family:P,sans-serif;font-weight:400}';
 const budgetCases = [
   {
     name: '큰 라이브러리를 정적 import 하면 실패',
@@ -495,6 +504,67 @@ const budgetCases = [
       '_astro/p/supabase.NEW1.js': 'export const s=1;',
     },
     expect: [],
+  },
+  {
+    name: '숨은 장면 그림에 fetchpriority="high" 가 있으면 실패',
+    files: {
+      'index.html': '<div class="hc"><div data-hc-slide>a</div><div class="hs" data-hc-slide data-hc-kind="reserve" inert><div><p>b</p></div><div class="hs__media"><picture><img src="/img/r-880.webp" fetchpriority="high" alt=""></picture></div></div></div>',
+      'img/r-880.webp': 'x',
+    },
+    expect: ['숨은 장면 그림 /img/r-880.webp 에 fetchpriority="high"'],
+  },
+  {
+    name: '숨은 장면 그림을 preload 하면 실패',
+    files: {
+      'index.html':
+        '<head><link rel="preload" as="image" imagesrcset="/img/r-880.avif 880w"></head><div data-hc-slide inert><picture><source type="image/avif" srcset="/img/r-880.avif 880w"><img src="/img/r-880.webp" loading="lazy" fetchpriority="low" alt=""></picture></div>',
+      'img/r-880.avif': 'x',
+    },
+    expect: ['숨은 장면 그림 preload'],
+  },
+  {
+    name: '숨은 장면 그림이 lazy · fetchpriority="low" 면 통과(보이는 첫 장면 그림은 high 여도 됨)',
+    files: {
+      'index.html':
+        '<div data-hc-slide><img src="/img/a-400.avif" fetchpriority="high" alt=""></div><div data-hc-slide inert><div><img src="/img/r-880.webp" loading="lazy" fetchpriority="low" alt=""></div></div>',
+      'img/a-400.avif': 'x',
+    },
+    expect: [],
+  },
+  {
+    name: '첫 페인트 전 글자: 굵기 700 글자가 Medium(500) s 조각에 없으면 실패(하단 바 "예약하기"의 "하" 를 일부러 뺌)',
+    files: {
+      'index.html': '<head><link rel="stylesheet" href="/_astro/f.css"></head><body><nav class="bottom-bar"><a style="font-weight:700">예약하기</a></nav></body>',
+      '_astro/f.css': GLYPH_CSS('U+20-7E,U+AC00,U+AE30,U+C57D,U+C608'),
+    },
+    expect: ['첫 페인트 전 글자 "하"(하단 바, P 700)가 s · k0 밖 조각 P-Medium.c5.woff2'],
+  },
+  {
+    name: '첫 페인트 전 글자: 모든 글자가 맞는 굵기의 s 조각에 있으면 통과',
+    files: {
+      'index.html': '<head><link rel="stylesheet" href="/_astro/f.css"></head><body><nav class="bottom-bar"><a style="font-weight:700">예약하기</a></nav></body>',
+      '_astro/f.css': GLYPH_CSS('U+20-7E,U+AC00,U+AE30,U+C57D,U+C608,U+D558'),
+    },
+    expect: [],
+  },
+  {
+    name: '첫 페인트 전 글자: 운영 DB 글자([data-db-text] · [data-slot])와 content-visibility: auto 칸 · 화면 밖 글자는 빼고 통과',
+    files: {
+      'index.html':
+        '<head><link rel="stylesheet" href="/_astro/f.css"></head><body><main id="main">' +
+        '<div data-hc-slide inert><h2 data-db-text>하</h2></div><p><span data-slot="title">하</span></p>' +
+        '<section style="content-visibility:auto">하</section><div style="height:2000px"></div><p>하</p></main></body>',
+      '_astro/f.css': GLYPH_CSS('U+20-7E,U+AC00'),
+    },
+    expect: [],
+  },
+  {
+    name: '첫 페인트 전 글자: 숨은 장면(inert, 보이지 않음)의 고정 글자도 검사해 실패',
+    files: {
+      'index.html': '<head><link rel="stylesheet" href="/_astro/f.css"></head><body><div class="hc"><div data-hc-slide>가</div><div data-hc-slide inert style="visibility:hidden"><p>하</p></div></div></body>',
+      '_astro/f.css': GLYPH_CSS('U+20-7E,U+AC00'),
+    },
+    expect: ['첫 페인트 전 글자 "하"(숨은 장면, P 400)가 s · k0 밖 조각 P-Regular.c5.woff2'],
   },
   {
     name: 'CSS 에서 안 쓰는 글꼴 파일(통글꼴 원본)이 배포되면 실패',
