@@ -621,11 +621,10 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       saveBtn.disabled = true;
       saveBtn.textContent = '숨긴 채 저장';
       const center = isOwner ? centerSel?.value ?? '' : myCenter ?? '';
-      // 칸 오류: 건수 줄과 그 칸 바로 아래에 같은 글(../field-error.ts)
+      // 칸 오류: 그 칸 바로 아래 글만(건수 줄에 같은 글을 또 쓰지 않는다 — PR #149 후속). 걸린 칸이 없을 때만 건수 줄에
       clearFieldErrors(form);
       const stop = (el: HTMLElement | null, msg: string) => {
-        summary.textContent = msg;
-        showFieldErrors([[el, msg]]);
+        summary.textContent = showFieldErrors([[el, msg]]) ? '' : msg;
       };
       if (!center) return stop(centerSel, '넣은 센터를 고르세요.');
       const parsed = parsePaste(area.value, center, ctx.centers.map((c) => c.id));

@@ -225,6 +225,8 @@ test('E5 묶음 상자 글이 칸 오류 글과 똑같으면 실패, 여러 오�
   const two = { ...OK_FIELD, label: '분류', err: '분류를 고르세요.' };
   const many = errRun(errPage('field', { invalid: [OK_FIELD, two], fieldTexts: [OK_FIELD.err, two.err], boxes: [{ text: `${OK_FIELD.err} ${two.err}`, inView: true }], focus: { onFirst: true, what: 'input' } }));
   assert.deepEqual(many.fails, []);
+  const status = errRun(errPage('field', { invalid: [OK_FIELD], fieldTexts: [OK_FIELD.err], statuses: [OK_FIELD.err], focus: { onFirst: true, what: 'input' } }));
+  assert.ok(status.fails.some((f) => f.startsWith('같은 글 두 번(E5)')), status.fails.join('\n'));
 });
 
 test('E6 고친 뒤 장면: 고친 칸 글이 상자에 남으면 실패, 상자가 없거나 다른 글만 남으면 통과', () => {

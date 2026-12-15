@@ -135,7 +135,7 @@ export function checkErrors(v) {
     if (p.error !== 'server') {
       checks += 1;
       const fieldTexts = new Set(e.fieldTexts ?? e.invalid.map((x) => x.err).filter(Boolean));
-      const twice = e.boxes.find((b) => fieldTexts.has(b.text));
+      const twice = [...e.boxes, ...(e.statuses ?? []).map((text) => ({ text }))].find((b) => fieldTexts.has(b.text));
       if (twice) fails.push(`같은 글 두 번(E5): ${at} 묶음 상자 "${twice.text.slice(0, 40)}" 가 칸 아래 오류 글과 같음 — 상자를 보이지 않는다(칸 글만)`);
     }
     if (p.error === 'fixed') {

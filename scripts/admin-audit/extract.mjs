@@ -289,6 +289,8 @@ export function errorsInPage() {
     toasts,
     // 보이는 칸 오류 글 전부(단추 칸 — 반 목록 학년 · 시각 단추 등 aria-invalid 를 못 다는 칸 포함)
     fieldTexts: [...document.querySelectorAll('.adm-field__error')].filter((x) => vis(x) && text(x)).map(text),
+    // 상태 줄(role=status — 붙여넣기 건수 줄 등, 알림 띠 빼고): 칸 글과 같은 글이 또 보이는지(E5)
+    statuses: [...document.querySelectorAll('[role="status"]:not(.adm-toast)')].filter((x) => vis(x) && text(x)).map(text),
     vh: window.innerHeight,
   };
 }
