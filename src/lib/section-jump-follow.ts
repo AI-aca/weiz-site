@@ -88,23 +88,34 @@ export function init(deferred: string): void {
     const target = a.href.split('#')[0] === location.href.split('#')[0] && a.hash.length > 1 && document.getElementById(a.hash.slice(1));
     if (target) follow(target, deferred);
   });
-  const type = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.type ?? 'navigate';
+  const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+  const type = nav?.type ?? 'navigate';
+  // 들어온 주소의 해시(뒤에 같은 쪽 링크를 눌러 바뀐 해시와 나눈다)
+  const entryHash = nav ? new URL(nav.name, location.href).hash : location.hash;
+  const target = location.hash.length > 1 ? document.getElementById(location.hash.slice(1)) : null;
   let saved: { p?: string; i?: number; d?: number } | null = null;
   try {
     saved = JSON.parse(sessionStorage.getItem(SAVE_KEY) ?? 'null');
   } catch {
     saved = null;
   }
-  if (type === 'navigate') {
-    const target = location.hash.length > 1 ? document.getElementById(location.hash.slice(1)) : null;
+  if (target && entryHash !== location.hash) {
+    // 이 조각을 받기 전에 #구역 링크를 누름(받기가 늦은 때 — 채점 #158 D1, 이 PC 의 로컬 조각 요청이 가끔 멈춘다): 그리기는 section-jump.ts 가 했다.
+    // 아직 그 구역 자리(scroll-padding + scroll-margin)에 있으면(그사이 방문자가 굴리지 않았으면) 지금부터 따라간다
+    const html = getComputedStyle(document.documentElement);
+    const want = (parseFloat(html.scrollPaddingTop) || 0) + (parseFloat(getComputedStyle(target).scrollMarginTop) || 0);
+    if (Math.abs(target.getBoundingClientRect().top - want) <= 2) follow(target, deferred);
+  } else if (type === 'navigate') {
+    // 해시 주소로 새로 들어옴
     if (!target) return;
     expand(deferred);
     follow(target, deferred, true);
-  } else if (saved && saved.p === here() && typeof saved.i === 'number' && typeof saved.d === 'number' && scrollY > 0) {
-    // 새로 고침 · 뒤로/앞으로: 브라우저가 되살린 scrollY(맨 위가 아님)를 보던 구역 기준으로 고친다
-    const target = blocks(deferred)[saved.i];
-    if (!target) return;
+  } else if (saved && saved.p === here() && typeof saved.i === 'number' && typeof saved.d === 'number') {
+    // 새로 고침 · 뒤로/앞으로: 브라우저가 되살린 scrollY 를 보던 구역 기준으로 고친다(맨 위에서 떠났으면 save 가 지워 둠).
+    // 브라우저가 scrollY 를 못 되살린 때(앞 새로 고침이 멈춘 채 다시 새로 고침 등)도 적어 둔 구역으로 간다
+    const seen = blocks(deferred)[saved.i];
+    if (!seen) return;
     expand(deferred);
-    follow(target, deferred, true, saved.d);
+    follow(seen, deferred, true, saved.d);
   }
 }

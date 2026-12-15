@@ -152,6 +152,7 @@ async function fresh(page, route, start) {
  *  3) 굴림 멈춤: 도착 뒤 프로그램으로 굴리고(입력 이벤트 없음 — 스크롤바 끌기와 같음) 400px 칸을 넣음 — 끌려가지 않아야(scrollY 그대로)
  *  4) 새로 고침: #구역으로 간 뒤 · 해시 없이 중간까지 내린 뒤 새로 고침 — 보던 구역이 같은 자리(±2px)
  *  5) 센터 바꾸기 목록을 연 채 칩 · 상담 예약 — 목록이 닫히고 구역 자리가 맞아야
+ *  6) 따라가기 조각이 늦게 옴(받기를 3초 늦춤 — 채점 #158 D1 의 원인): 그 전에 누른 이동도 조각이 온 뒤 따라가야
  */
 async function layers() {
   const W = 360;
@@ -235,6 +236,22 @@ async function layers() {
     values.push({ at: `${route} ${W} 해시 없이 4000 새로 고침`, before, after });
     expect(after.id === before.id && Math.abs(after.top - before.top) <= 2, `${route} ${W} 해시 없이 새로 고침: 보던 구역이 어긋남(${before.id} ${before.top} → ${after.id} ${after.top}, scrollY ${before.y} → ${after.y})`);
   }
+  // 6) 따라가기 조각이 늦게 옴
+  await context.route('**/section-jump-follow*', async (r) => {
+    await new Promise((res) => setTimeout(res, 3000));
+    await r.continue().catch(() => undefined);
+  });
+  {
+    await fresh(page, '/songdo/', 2000);
+    await noAnchor();
+    await page.click('[data-chip="stories"]');
+    await page.waitForFunction(() => performance.getEntriesByType('resource').some((e) => e.name.includes('section-jump-follow') && e.responseEnd > 0), null, { timeout: 15000 }).catch(() => undefined);
+    await page.waitForTimeout(500);
+    await grow('#roadmap');
+    await page.waitForTimeout(600);
+    judge(`/songdo/ ${W} 조각 3초 늦음 · 그 전에 칩 #stories → #roadmap 에 400px`, await page.evaluate(measure, 'stories'), 'stories');
+  }
+  await context.unroute('**/section-jump-follow*');
   // 5) 센터 바꾸기 목록을 연 채
   for (const [sel, id] of [
     ['[data-chip="notice"]', 'notice'],
