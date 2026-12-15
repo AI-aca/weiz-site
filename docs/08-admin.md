@@ -417,13 +417,13 @@ DB 가 거절하면 트리거의 한국어 문구(예: "공개는 원장님만 �
 - 반 복사 알림은 숫자 뒤 조사를 쓰지 않는다("반 2의 내용을 복사해 …", `classes.ts` `copiedText`).
 - 시험: 단위 `__tests__/memo-fill.test.ts`(editor.test.ts 가 부름), 화면 `__tests__/write-wc.e2e.mjs`(write.e2e.mjs 가 부름, 360 · 1280, 캡처 `reports/write/wc/`).
 
-### 브라우저 .docx 구조 뽑기 — 입력 쉽게 W-G (`src/lib/admin/doc-extract.ts`, 화면 연결 전)
+### 브라우저 .docx 구조 뽑기 — 입력 쉽게 W-G (`src/lib/admin/doc-extract.ts`)
 
-브라우저에서 워드(`.docx`) 파일을 외부 라이브러리 없이 순수 JS/TS로 열어 제목 단계 · 문단 · 목록 · 표를 구조화해 뽑고, AI · 확인 화면에 넘길 Markdown 유사 텍스트와 메타 정보를 돌려주는 순수 함수 모듈. 아직 어느 화면에도 붙지 않았다(화면 연결은 다음 작업).
+브라우저에서 워드(`.docx`) 파일을 외부 라이브러리 없이 순수 JS/TS로 열어 제목 단계 · 문단 · 목록 · 표를 구조화해 뽑고, AI · 확인 화면에 넘길 Markdown 유사 텍스트와 메타 정보를 돌려주는 순수 함수 모듈. 자료로 만들기(아래)가 쓴다. ZIP · XML 읽기 · 결과 마무리(`finishBlocks`)는 한글 뽑기(`hwp-extract.ts`)와 같이 쓴다.
 
 - 순수성 · 번들 분리: `window` · `fetch` · `localStorage` · `supabase` · Node 전용 모듈에 기대지 않는다. Deflate(method 8) 압축 해제는 기능 감지(`typeof DecompressionStream === 'function'`)로 브라우저 표준 `DecompressionStream('deflate-raw')`를 쓰며, 필요 시 `options.inflateRaw`를 주입할 수 있다. 미지원 브라우저는 `unsupported_browser` 오류 코드와 쉬운 안내를 돌려준다. 방문자 `dist/` 번들에는 유입되지 않는다.
 - ZIP · XML 안전 제한(ZIP Bomb · XXE 방어): 입력 파일 상한 `10MB`(`DOC_LIMITS.maxFileBytes`), 압축 해제 XML 합산 상한 `20MB`(`maxXmlBytes`, 스트리밍 청크 누적으로 즉시 차단), ZIP 엔트리 상한 `2,000개`(`maxEntries`), XML 중첩 깊이 상한 `512`. `DOCTYPE` · `ENTITY` 선언은 해석하지 않는다(외부 엔티티 XXE 차단).
-- 형식 판별 · 오류 안내: 빈 파일(`empty_file`), 10MB 초과(`file_too_large`), ZIP 엔트리 2,000개 초과(`too_many_entries`), 압축 해제 XML 합산 20MB 초과(`xml_too_large`), OLE2 매직 바이트 `D0 CF 11 E0` — 암호화된 `.docx` · 구형 `.doc` · 구형 `.hwp`(`unsupported_ole2`), PDF(`unsupported_pdf`), HWPX(`unsupported_hwp`), `.docx` 아님(`not_docx`), 손상된 ZIP · 손상된 XML 태그(`corrupt_zip`), 미지원 압축 방식(`unsupported_method`), 빈 문서(`empty_document`). 모든 오류 · 경고 문구는 말투 기준(`toneCheck`) 위반 0.
+- 형식 판별 · 오류 안내(이 모듈 기준 — 한글 파일은 자료로 만들기 화면이 `hwp-extract.ts` 로 다시 읽는다): 빈 파일(`empty_file`), 10MB 초과(`file_too_large`), ZIP 엔트리 2,000개 초과(`too_many_entries`), 압축 해제 XML 합산 20MB 초과(`xml_too_large`), OLE2 매직 바이트 `D0 CF 11 E0` — 암호화된 `.docx` · 구형 `.doc` · 구형 `.hwp`(`unsupported_ole2`), PDF(`unsupported_pdf`), HWPX(`unsupported_hwp`), `.docx` 아님(`not_docx`), 손상된 ZIP · 손상된 XML 태그(`corrupt_zip`), 미지원 압축 방식(`unsupported_method`), 빈 문서(`empty_document`). 모든 오류 · 경고 문구는 말투 기준(`toneCheck`) 위반 0.
 - 본문만 추출: `word/document.xml`(필수), `word/styles.xml`(선택), `word/numbering.xml`(선택)만 읽고 `word/header*.xml` · `word/footer*.xml` · `word/media/*`는 읽지 않는다(머리글 로고 · 기관명 혼입 차단, 존재 시 `warnings`에 제외 안내 추가).
 - 구조 보존:
   - 제목 단계(`level: 1 | 2 | 3`): 문단 직접 `w:outlineLvl`, `styles.xml`의 `outlineLvl` · `name` · `basedOn` 상속, 기본 스타일 ID(`Title` · `Heading1~3`)를 인식해 `#` · `##` · `###`로 직렬화.
@@ -432,12 +432,28 @@ DB 가 거절하면 트리거의 한국어 문구(예: "공개는 원장님만 �
 - 반환 모양: 성공 `{ ok: true, blocks, stats: { charCount, paragraphCount, headingCount, tableCount, truncated }, text, warnings }`, 실패 `{ ok: false, code, message }`. 직렬화 텍스트가 기본 상한 `12,000자`(`maxOutputChars`, 조정 가능)를 넘으면 서로게이트 쌍을 깨뜨리지 않고 자르고 `stats.truncated = true`와 잘림 경고를 남긴다. 개인정보 가리기는 호출 측에서 `src/lib/ai-guard.ts` `maskInput(result.text)`로 연결한다.
 - 시험: `src/lib/admin/__tests__/doc-extract.test.ts`(`editor.test.ts`가 함께 부름 — Stored/Deflate/Data Descriptor 미니 `.docx` 동적 생성, 제목 단계 · 표 병합 · 목록 · 엔티티 · XXE 차단 · 머리글 제외 · 오류 코드 전수 · 10MB 초과 · ZIP Bomb · 미지원 브라우저 · 13,000자 이상 긴 문서 · `maskInput` 연동 · 말투 기준 · 순수성 검증).
 
+### 브라우저 한글(.hwp · .hwpx) 글자 · 표 뽑기 (`src/lib/admin/hwp-extract.ts`)
+
+한글 파일을 외부 라이브러리 없이 이 기기(브라우저)에서 열어 문단 · 표를 뽑는다. 결과 모양은 워드와 같다(성공 `{ ok, format: 'hwp' | 'hwpx', blocks, stats, text, warnings }`, 실패 `{ ok: false, code, message }`). 형식은 파일 이름이 아니라 앞머리로 고른다(OLE2 → .hwp, ZIP → .hwpx, `HWP Document File V3` → 옛 형식).
+
+- .hwpx(OWPML): `Contents/section*.xml`(번호 차례)의 `hp:p` · `hp:run` · `hp:t`(탭 · 줄바꿈 · 묶음 빈칸 포함), 표 `hp:tbl`(`hp:cellAddr` 행 · 열 주소, `hp:cellSpan` 병합 — 가려진 자리는 빈칸), 칸 안 표(줄마다 ` / `), 글상자(`hp:drawText`). `META-INF/manifest.xml` 에 `encryption-data` 가 있으면 암호.
+- .hwp(HWP 5.0, 한컴 공개 문서 "한글 문서 파일 형식 5.0"): OLE2 복합 문서 → `FileHeader`(압축 bit0 · 암호 bit1 · 배포용 bit2 · DRM bit4 · 공인인증서 암호 bit8 · 공인인증서 DRM bit10) → `BodyText/Section*` → 레코드(문단 `HWPTAG_PARA_TEXT`, 표 조종 `'tbl '` → `TABLE` · 칸마다 `LIST_HEADER`(칸 주소 · 병합) 뒤 문단, 글상자 `'gso '`). 확장 조종 글자 자리에서 표 · 글상자를 문단 사이 제자리에 넣는다.
+  - 실제 한글 파일의 본문 스트림은 raw deflate 뒤에 8바이트 꼬리(CRC32 · 원래 크기)가 붙어 있어 `DecompressionStream('deflate-raw')` 가 "뒤에 남은 바이트"로 거절한다. gzip 머리 10바이트를 붙여 `DecompressionStream('gzip')` 으로 푼다(CRC 까지 맞대 봄). 안 되면 그대로 · 꼬리 뗀 raw deflate 차례로.
+- 읽지 않는 것(화면에 늘 한 줄로 알림): 그림 · 수식 · 차트, 머리글 · 바닥글 · 각주 · 미주 · 메모 · 숨은 설명(있으면 `warnings` 에도), 자동 번호 · 글머리표 기호(한글이 그릴 때 붙여 글자에 없다), 제목 단계(모두 보통 문단 — `headingCount` 0). 바탕쪽(구역 정의 안 목록)도 읽지 않는다.
+- 못 읽는 것(쉬운 말 + "PDF로 저장" 안내, `HWP_ERROR_TEXT`): 암호 · DRM(`encrypted`), 배포용 문서(`distribution` — `ViewText` 만 있는 파일 포함), HWP 3.x 등 옛 형식(`old_hwp`), 손상(`corrupt` — 잘린 OLE2 · 깨진 압축 · 레코드 크기 넘침 · 깨진 XML), 한글 아님(`not_hwp`), 본문 용량 초과(`too_large`), 브라우저 미지원(`unsupported_browser`), 빈 문서(`empty_document`), 빈 파일 · 10MB 초과.
+- 안전 제한은 워드와 같다(파일 10MB, 압축 해제 합계 20MB, ZIP 항목 2,000개, XML 깊이 512) + 표 1,000줄 × 200칸, OLE2 사슬이 돌면 손상으로 멈춤.
+- 시험: 단위 `__tests__/hwp-extract.test.ts`(가짜 바이트는 `__tests__/hwp-fixtures.ts` 가 직접 만든다 — 문단 · 조종 글자 · 병합 칸 · 캡션 · 칸 안 표 · 글상자 · 여러 구역 · 큰 스트림 · 12,000자 넘김 · 암호 · DRM · 배포용 · 옛 형식 · 손상 · 빈 문서 · 말투 기준 · 순수성).
+- 실제 한글 파일 확인(2026-12-16, 저장소 밖 · 수치만): 한컴 오피스 2022 설치 폴더의 서식 파일 398개(.hwp · .hwt · .hwtx) — 읽음 339 · 빈 서식 59(본문 글자 0, 원고지 서식은 바탕쪽 몇 글자뿐), 표 칸 33,572개 중 칸 주소를 못 믿어 차례로 놓은 칸 0, 깨진 글자 0. 본문 글자(PARA_TEXT) 62,965자 중 뽑지 않은 343자는 모두 머리글 · 바닥글 · 메모 · 바탕쪽(일부러 뺀 것). 이 PC 의 업무 파일 11개(.hwp 3 · .hwpx 8) 모두 읽음, 깨진 글자 0, 파일 안 글자(.hwp PARA_TEXT · .hwpx hp:t)를 하나도 빠뜨리지 않음.
+
 ### 자료로 만들기 — 입력 쉽게 W-H (`src/lib/admin/screens/make-from.ts`, 주소 `/admin/make-from/`)
 
 운영실이 공문 · 운영안 · 메모를 넣으면 AI(`ai-extract`)가 글 종류와 칸을 먼저 채우고, 사람이 확인한 뒤 글 만들기로 넘긴다. 들어가는 곳: 글 만들기 틀 고르기의 [자료로 만들기] 링크(새 글만).
 
-- ① 자료 넣기: 파일(.docx · .pdf · .jpg · .jpeg · .png · .webp, 10MB) · 사진/캡처 · 메모(1,000자).
-  - .hwp · .hwpx 는 보내지 않고 "한글(.hwp) 파일은 [파일] → [PDF로 저장]한 뒤 올려 주세요." 안내.
+- ① 자료 넣기: 파일(.docx · .hwp · .hwpx · .pdf · .jpg · .jpeg · .png · .webp, 10MB) · 사진/캡처 · 메모(1,000자).
+  - .docx · .hwp · .hwpx 는 브라우저에서 글자 · 표만 뽑아(`doc-extract.ts` · `hwp-extract.ts`) 보낸다(파일은 보내지 않음). 이름과 속이 다른 파일(이름은 .docx 인데 속은 한글 등)도 앞머리로 다시 골라 읽는다.
+  - 한글 파일을 고르면 "한글(.hwp)에서 문단 n개 · 표 n개 · 글자 n자를 읽었습니다."(잘렸으면 "뒷부분은 12,000자에서 잘렸습니다."), 뺀 것 경고(머리글 · 각주 · 그림), 읽지 않는 것 한 줄(그림 · 수식 · 머리글 · 바닥글 · 각주 · 자동 번호 · 글머리표 · 제목 단계).
+  - 읽지 못한 한글 파일(암호 · 배포용 · 손상 · 옛 형식 · 한글 아님)만 까닭과 "PDF로 저장" 안내를 보인다. 받는 파일 도움말에는 PDF 저장 안내가 없다.
+  - 서버 · DB 는 그대로: 한글에서 뽑은 글자는 워드와 같은 글자 길(`source: 'docx'`, 12,000자)로 보낸다. 대신 자료 기록 `post_sources.input.extract.file`(`'hwp'` · `'hwpx'`)을 남겨 ③ 확인 · 원장님 확인 화면 이름표가 "한글(.hwp)에서 뽑은 글자"로 보인다(`source-view.ts` `sourceLabel`, `file` 은 `source: 'docx'` 일 때만 믿음). 서버 함수가 AI 에 붙이는 자료 이름표(`prompt.ts` SOURCE_LABEL "워드 문서에서 뽑은 글")와 `ai_runs` 기록의 자료 종류는 워드로 남는다.
   - .docx 는 브라우저에서 글자만 뽑아(W-G `doc-extract.ts`) 보낸다. 사진은 긴 변 1600px 로 줄인다. PDF · 사진에는 "학생 이름 · 전화번호가 든 자료는 올리지 마세요".
   - 글자 자료는 보내기 전에 전화번호 · 이메일 · 학생 이름을 가리고(`maskMemo`), 이름인지 애매하면 묻는다(`name_answers`).
 - ② 글 종류: AI 제안(한국어 틀 이름) + [이대로] · [다른 종류 ▾]. 소식지 제안은 일반 공지로 바꾸고 안내한다.
@@ -445,7 +461,7 @@ DB 가 거절하면 트리거의 한국어 문구(예: "공개는 원장님만 �
 - ④ 넘기기: 같은 페이지에서 글 만들기(`mountWriteFrom`)로. 기기 보관본에는 자료 원문을 넣지 않는다(AI 문장과 `from: 'extract'` 표시만). 확인 요청 때 `post_sources.input.extract`(가린 원문 · 사실 조각 · run_id)를 함께 저장하고, 저장 전 새로 고침으로 원문이 없어졌으면 `{ lost: true }`로 남긴다(설명회 글 포함).
 - 서버 함수는 기본 꺼짐. PDF · 사진은 `AI_EXTRACT_FILES=on`일 때만 받고, 닫혀 있으면 서버 안내(`files_closed`)를 그대로 보여 준다.
 - 원장님 확인 화면: 자료 기록이 있는 글은 **자료 원문 · 만든 글 나란히**(`review-ui.ts` `sourceCompare`, `editor/source-view.ts`). 360px 는 탭([자료 원문] · [만든 글], 처음은 만든 글), 1024px 이상은 두 칸, 가로 스크롤 없음. 사실 조각을 누르면 원문 자리가 강조되고, 원문에서 찾지 못한 조각은 표시한다. PDF · 사진은 원문 글자 없이 사실 조각만. 자료 기록 없는 글은 지금처럼.
-- 시험: 단위 `__tests__/make-from.test.ts`(editor.test.ts 가 부름, ai-extract 가짜 응답 맞대기 포함), 화면 `__tests__/make-from.e2e.mjs`(360 · 1280, 캡처 `MF_SHOT_DIR` 또는 `reports/make-from/`).
+- 시험: 단위 `__tests__/make-from.test.ts`(editor.test.ts 가 부름, ai-extract 가짜 응답 맞대기 포함), 화면 `__tests__/make-from.e2e.mjs`(360 · 1280, 캡처 `MF_SHOT_DIR` 또는 `reports/make-from/`). 한글: 읽지 못하는 파일 안내(한글 아님 · 암호), .hwp(360) · .hwpx(1280) → 뽑기 → AI(가짜) → 노란 칸 → 글 만들기 → 확인 요청 때 `extract.file`, 원장님 확인 화면 이름표.
 
 ## 개인정보 화면 원칙
 

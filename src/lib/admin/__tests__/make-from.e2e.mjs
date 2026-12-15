@@ -3,12 +3,14 @@
  * 서버 함수 ai-extract 는 저장소의 실제 흐름(supabase/functions/ai-extract/handler.ts handle)을 가짜 모드(AI_EXTRACT_MODE=fake — 제미나이 부르지 않음)로
  * 이 시험 안에서 돌려 응답을 만든다 — 요청 · 응답 약속이 화면과 서버에서 같은지 함께 본다.
  *
- * - ① 자료 넣기: 파일 · 사진 · 메모 한 화면, .hwp 안내, PDF · 사진 개인정보 안내, 보내기 전 가리기(전화번호), 사람 이름 물음 → name_answers
+ * - ① 자료 넣기: 파일 · 사진 · 메모 한 화면, 읽지 못한 한글 파일 안내(까닭 + PDF로 저장), PDF · 사진 개인정보 안내, 보내기 전 가리기(전화번호), 사람 이름 물음 → name_answers
  * - ② AI 제안(학급개설안내) · [다른 종류 ▾] · [이대로]
  * - ③ 노란 칸(짐작) · [맞음] 전 다음 막기 · "자료의 어디서" → 원문 자리 · 글에 넣지 않은 것 · 비우기 · [처음부터 다시] · [직접 쓰기로 바꾸기]
  * - ④ 글 만들기로 넘기기: 반 칸 · 제목 · 본문 이어받기, 기기 보관본에 자료 원문 없음, 확인 요청 때 post_sources.input.extract(가린 원문 · 사실 조각)
  * - ⑤ 원장님 확인 화면: 원문 · 만든 글 나란히(360 탭 · 1280 두 칸), 사실 조각 → 원문 자리 강조
  * - .docx(이 기기에서 글자 뽑기) · PDF(파일째, 칸은 "확인 필요") · 배포 전(404) 안내
+ * - 한글 .hwp(360) · .hwpx(1280): 이 기기에서 글자 · 표 뽑기(hwp-extract.ts, 가짜 바이트는 hwp-fixtures.ts) → 가림 → AI → 노란 칸 → 글 만들기 →
+ *   확인 요청 때 post_sources.input.extract.file, 원장님 확인 화면 이름표 "한글(.hwp)에서 뽑은 글자"
  * 360 · 1280 두 폭, 화면 검사(axe · 가로 스크롤 · 44px · 16px). 캡처: MF_SHOT_DIR(기본 reports/make-from/)
  *
  * 실행: node scripts/build-fake.mjs 뒤  PUBLIC_SUPABASE_URL=http://127.0.0.1:54329 node --test --test-concurrency=1 src/lib/admin/__tests__/make-from.e2e.mjs
@@ -21,6 +23,8 @@ import { chromium } from 'playwright';
 import { MANAGER, OWNER, ROOT, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
 import { photo } from './fixtures.mjs';
 import { handle } from '../../../../supabase/functions/ai-extract/handler.ts';
+import { HWP_ERROR_TEXT } from '../hwp-extract.ts';
+import { TBL as HWP_TBL, concat, hp, hwp, hwpx, para, sec, t as hwpxT, table, tbl as hwpxTbl, tc as hwpxTc } from './hwp-fixtures.ts';
 
 const OUT = process.env.MF_SHOT_DIR ? path.resolve(process.env.MF_SHOT_DIR) : path.join(ROOT, 'reports', 'make-from');
 const NOW = new Date('2026-12-09T03:00:00Z');
@@ -114,6 +118,36 @@ const DOCX = docx(
     ]),
   ].join(''),
 );
+// ── 아주 작은 한글 파일(시험이 직접 만든 바이트 — hwp-fixtures.ts) ───────────
+const HWP_MEMO = `${M1} 문의 ${PHONE}`;
+const HWP = Buffer.from(
+  hwp([
+    concat([
+      para(0, ['[가짜] 겨울 새 반 안내']),
+      para(0, [HWP_MEMO]),
+      para(0, [HWP_TBL], [
+        table(1, 2, 2, [
+          { row: 0, col: 0, text: '반' },
+          { row: 0, col: 1, text: '요일' },
+          { row: 1, col: 0, text: '[가짜] 중1 심화수학' },
+          { row: 1, col: 1, text: '화목' },
+        ]),
+      ]),
+    ]),
+  ]),
+);
+const HWPX = Buffer.from(
+  hwpx([
+    sec(
+      hp(hwpxT('[가짜] 겨울 새 반 안내')) +
+        hp(hwpxT(HWP_MEMO)) +
+        hp(hwpxTbl(2, 2, [hwpxTc(0, 0, '반') + hwpxTc(0, 1, '요일'), hwpxTc(1, 0, '[가짜] 중1 심화수학') + hwpxTc(1, 1, '화목')])),
+    ),
+  ]),
+);
+/** 암호 걸린 .hwp(FileHeader 속성 bit1) */
+const HWP_LOCKED = Buffer.from(hwp([para(0, ['[가짜] 잠긴 문서'])], { props: 1 | 2 }));
+
 const PDF = Buffer.concat([Buffer.from('%PDF-1.7\n%[가짜]\n'), Buffer.alloc(300, 32)]);
 
 async function shot(page, name) {
@@ -176,16 +210,22 @@ for (const width of [360, 1280]) {
     await checkScreen(page, `① 자료 넣기 ${width}`, width);
     await shot(page, `1-input-${width}.png`);
 
-    // 빈 자료
+    // 빈 자료: 메모 칸 바로 아래 오류 글(묶음 상자는 칸 글 하나와 같으면 숨김 — field-error.ts, 4a20428)
     await page.locator('[data-mf-read]').click();
-    assert.equal(await errorText(page), '파일을 고르거나 메모를 붙여 넣어 주세요.');
-    // 한글 파일: 쉬운 안내(보내지 않음)
+    assert.equal(await page.locator('[data-mf-memo] ~ [data-field-error]').textContent(), '파일을 고르거나 메모를 붙여 넣어 주세요.');
+    // 받는 파일 도움말에 한글이 있고, "PDF로 저장"은 읽지 못했을 때만
+    const help = await page.locator('[data-mf-file-help]').textContent();
+    assert.ok(help.includes('한글(.hwp · .hwpx)') && !help.includes('PDF로 저장'), help);
+    // 읽지 못하는 한글 파일: 까닭 + PDF로 저장 안내(보내지 않음)
     await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 공문.hwp', mimeType: 'application/octet-stream', buffer: Buffer.from('[가짜]') });
-    assert.equal(await errorText(page), '한글(.hwp) 파일은 [파일] → [PDF로 저장]한 뒤 올려 주세요.');
-    await checkScreen(page, `.hwp 안내 ${width}`, width);
+    assert.equal(await errorText(page), HWP_ERROR_TEXT.not_hwp);
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 잠긴 공문.hwp', mimeType: 'application/x-hwp', buffer: HWP_LOCKED });
+    assert.equal(await errorText(page), HWP_ERROR_TEXT.encrypted);
+    assert.equal(await page.locator('[data-mf-chosen]').count(), 0);
+    await checkScreen(page, `.hwp 못 읽음 안내 ${width}`, width);
     await shot(page, `2-hwp-${width}.png`);
     await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 공문.hwpx', mimeType: 'application/octet-stream', buffer: Buffer.from('[가짜]') });
-    assert.equal(await errorText(page), '한글(.hwp) 파일은 [파일] → [PDF로 저장]한 뒤 올려 주세요.');
+    assert.equal(await errorText(page), HWP_ERROR_TEXT.not_hwp);
     assert.equal(fnCalls(log).length, 0);
 
     // 메모 + 전화번호 → 가려서 보냄
@@ -314,6 +354,79 @@ test('360px .docx → 이 기기에서 글자만 보냄 · 자유 글 → 일반
   assert.equal(src.ai_output.from, 'extract');
   assert.equal(src.ai_output.run_id, 501);
 });
+
+for (const [width, name, buffer, format] of [
+  [360, '[가짜] 새 반.hwp', HWP, 'hwp'],
+  [1280, '[가짜] 새 반.hwpx', HWPX, 'hwpx'],
+]) {
+  test(`${width}px 한글(.${format}) → 이 기기에서 글자 · 표만 뽑음 → 가림 → AI(가짜) → 노란 칸 → 글 만들기 → 확인 요청 때 자료 기록에 한글 표시`, async () => {
+    const page = await newPage(width);
+    // 가짜 모드의 워드 응답(fake.ts docxResponse)은 반 칸이 없어, 노란 칸을 보려고 같은 글자를 메모 가짜 응답 길로 돌린다.
+    // 화면이 보낸 요청(source docx · 가린 글자)은 log 로 따로 본다 — 서버 맞대기(자료 글자에 quote 가 있는지)는 그대로 돈다.
+    const fake = extractFn();
+    const log = await mock(page, ref, {
+      admin: MANAGER,
+      tables: { posts: [], post_sources: [] },
+      keepInserts: true,
+      functions: { 'ai-extract': (body) => fake({ ...body, source: 'memo' }) },
+    });
+    await page.goto(`${base}/admin/make-from/`);
+    await stage(page, 'input');
+    await page.locator('[data-mf-file]').setInputFiles({ name, mimeType: 'application/octet-stream', buffer });
+    await page.locator('[data-mf-chosen="hwp"]').waitFor();
+    const note = await page.locator('[data-mf-chosen-note]').textContent();
+    assert.match(note, new RegExp(`^한글\\(\\.${format}\\)에서 문단 2개 · 표 1개 · 글자 [0-9,]+자를 읽었습니다\\.$`), note);
+    assert.match(await page.locator('[data-mf-hwp-skip]').textContent(), /그림 · 수식 · 머리글 · 바닥글 · 각주와 자동 번호 · 글머리표 기호는 읽지 않습니다/);
+    assert.match(await page.locator('[data-mf-chosen]').textContent(), /한글 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다/);
+    assert.equal(await page.locator('[data-mf-error]:not([hidden])').count(), 0);
+    await checkScreen(page, `① 한글 고름 ${width}`, width);
+    await shot(page, `9-hwp-chosen-${width}.png`);
+    await page.locator('[data-mf-read]').click();
+    await stage(page, 'kind');
+    const sent = fnCalls(log)[0].body;
+    assert.equal(sent.source, 'docx', '한글 글자는 워드와 같은 글자 길');
+    assert.equal(sent.file, undefined, '한글 파일 자체를 보냄');
+    assert.ok(sent.text.includes('| 반 | 요일 |') && sent.text.includes('| [가짜] 중1 심화수학 | 화목 |'), sent.text);
+    assert.ok(!sent.text.includes(PHONE) && sent.text.includes('[전화번호]'), '보내기 전에 가리지 않음');
+    assert.equal(await page.locator('[data-mf-suggest]').getAttribute('data-mf-suggest'), 'class_open');
+    await page.locator('[data-mf-keep]').click();
+    await stage(page, 'check');
+    const yellow = await page.locator('[data-mf-yellow]').evaluateAll((els) => els.map((e) => e.dataset.mfYellow));
+    assert.ok(yellow.includes('c.0.start_date'), yellow.join());
+    const kind = page.locator('[data-source-view] [data-source-kind]');
+    assert.equal(await kind.getAttribute('data-source-kind'), format);
+    const kindText = await kind.textContent();
+    assert.ok(kindText.startsWith(`한글(.${format})에서 뽑은 글자`) && !kindText.includes('워드'), kindText);
+    await checkScreen(page, `③ 한글 확인 ${width}`, width);
+    await shot(page, `9-hwp-check-${width}.png`);
+    for (const key of yellow) await page.locator(`[data-mf-ok="${key}"]`).click();
+    assert.equal(await page.locator('[data-mf-yellow]').count(), 0);
+    await page.locator('[data-mf-next]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    assert.equal(await page.locator('[data-class-row="1"] [data-class-field="start_date"]').inputValue(), '2027-03-02');
+    await shot(page, `9-hwp-write-${width}.png`);
+    // 개강반: 주요 정보 → 만들기 → 미리보기
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-step="make"]').waitFor();
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor();
+    // 확인 요청([가짜] 대괄호 확인이 뜨면 한 번 더)
+    const requestBtn = page.locator('[data-post-actions] [data-action="request"]');
+    const done = page.locator('[data-write-done]');
+    await requestBtn.click();
+    await Promise.race([done.waitFor(), page.locator('[data-post-error]:not([hidden])').waitFor()]);
+    if (!(await done.count())) {
+      await shot(page, `9-hwp-request-${width}.png`);
+      await requestBtn.click();
+      await done.waitFor();
+    }
+    const src = log.find((l) => l.table === 'post_sources' && l.method === 'POST').body;
+    assert.deepEqual([src.input.extract.source, src.input.extract.file], ['docx', format]);
+    assert.equal(src.input.extract.text, sent.text, '보낸 가린 글이 원문');
+  });
+}
 
 test('360px PDF → 파일째 · 칸은 "확인 필요"(노란 칸) → [직접 쓰기로 바꾸기]는 틀 고르기부터, 본문에 문장 · 표', async () => {
   const page = await newPage(360);
@@ -450,6 +563,7 @@ for (const width of [360, 1280]) {
       updated_at: '2026-12-08T01:00:00Z',
     };
     const plain = { ...row, id: 62, title: '[가짜] 직접 쓴 글', template: 'general_notice', template_data: null };
+    const fromHwp = { ...row, id: 63, title: '[가짜] 한글 파일로 만든 글' };
     const sources = [
       {
         post_id: 61,
@@ -471,8 +585,14 @@ for (const width of [360, 1280]) {
         memo: null,
         ai_output: { run_id: 501, run_ids: [501], title: '[가짜] 중1 심화수학 새 반', summary: '', body: '[가짜] 본문', passed: true, hits: [], from: 'extract' },
       },
+      {
+        post_id: 63,
+        input: { template: 'class_open', extract: { v: 1, source: 'docx', file: 'hwp', text, run_id: 502, facts: [{ label: '반 1 요일', value: '화,목', quote: '화목' }], omitted: [] } },
+        memo: null,
+        ai_output: { run_id: 502, run_ids: [502], title: '[가짜] 한글 파일로 만든 글', summary: '', body: '[가짜] 본문', passed: true, hits: [], from: 'extract' },
+      },
     ];
-    await mock(page, ref, { admin: OWNER, tables: { posts: [row, plain], post_sources: sources, events: [], results: [] } });
+    await mock(page, ref, { admin: OWNER, tables: { posts: [row, plain, fromHwp], post_sources: sources, events: [], results: [] } });
     await page.goto(`${base}/admin/review/#post-61`);
     const cmp = page.locator('[data-compare]');
     await cmp.waitFor();
@@ -501,6 +621,14 @@ for (const width of [360, 1280]) {
       await page.locator('[data-compare-tab="made"]').click();
       await shot(page, `8-review-made-${width}.png`);
     }
+    assert.match(await page.locator('[data-source-kind]').textContent(), /^메모/);
+    // 한글 파일로 만든 글: 이름표가 "워드"가 아니라 "한글"
+    await page.goto(`${base}/admin/review/#post-63`);
+    await page.reload();
+    await page.locator('[data-compare]').waitFor();
+    const hwpKind = await page.locator('[data-source-kind]').textContent();
+    assert.ok(hwpKind.startsWith('한글(.hwp)에서 뽑은 글자') && !hwpKind.includes('워드'), hwpKind);
+    assert.equal(await page.locator('[data-source-kind]').getAttribute('data-source-kind'), 'hwp');
     // 자료 기록 없는 글: 지금처럼 미리보기만
     await page.goto(`${base}/admin/review/#post-62`);
     await page.reload();
