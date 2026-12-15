@@ -9,7 +9,7 @@
  *   evidence_missing   글 문장(도입 · 단계 · 마무리)에 근거 번호가 없음
  *   evidence_unknown   자료에 없는 근거 번호
  *   reaction           학생 반응 · 칭찬 · 다음 시간 낱말(REACTION_STEMS)이 선생님 글(m · a)에 없는데 나옴
- *   other_org          다른 학원 · 기관 이름 모양(ai-extract/verify.ts otherOrgs 재사용 — 우리 센터 이름은 뺌)
+ *   other_org          다른 학원 · 기관 이름 모양(ai-extract/verify.ts otherOrgs 재사용 — 조사가 붙은 꼴도, 우리 센터 이름은 뺌)
  *   look_voice         느낌표 · "친구들"(docs/19 B안, 총괄 결정 2026-12-16)
  *   photos             단계 사진 번호가 없는 번호 · 두 단계에 겹침 · 묶음 0장이나 5장 이상
  *   steps              활동 단계 5개 이상
@@ -201,12 +201,20 @@ export function parseLookOutput(raw: unknown, step: MaskedLook['step'], photoCou
 
 const ORG_MASK = '[기관]';
 
+/**
+ * 다른 기관 이름(ai-extract/verify.ts otherOrgs 재사용). otherOrgs 는 "…학원" 뒤에 한글이 붙으면("가짜비교학원에서") 보지 않으므로,
+ * 기관 꼬리 낱말 뒤에 빈칸을 넣은 글로 찾는다("가짜비교학원 에서"). 앞말이 일반 말(수학 · 우리 …)이거나 우리 센터 이름이면 뺀다(otherOrgs 그대로).
+ */
+export function orgsIn(text: string, centerName: string): string[] {
+  return otherOrgs(text.replace(/(어학원|학원|아카데미|교습소|공부방)(?=[가-힣])/gu, '$1 '), [centerName]);
+}
+
 /** 자료표 · 물음 글 가리기. 이름(확실 · 답한 이름) · 전화 · 이메일은 maskInput, 다른 기관 이름은 [기관] */
 export function maskOutputText(s: string, names: readonly string[], asked: readonly string[], centerName: string): { text: string; masked: number } {
   const r = maskInput(s, { names, asked });
   let text = r.text;
   let masked = r.masked;
-  for (const org of otherOrgs(text, [centerName])) {
+  for (const org of orgsIn(text, centerName)) {
     const parts = text.split(org);
     masked += parts.length - 1;
     text = parts.join(ORG_MASK);
@@ -418,7 +426,7 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
     for (const stem of REACTION_STEMS) {
       if (text.includes(stem) && !teacherText.includes(stem)) add('reaction', t.field, t.where, text, stem, WHY.reaction);
     }
-    for (const org of otherOrgs(text, [ctx.centerName])) add('other_org', t.field, t.where, text, org, WHY.other_org);
+    for (const org of orgsIn(text, ctx.centerName)) add('other_org', t.field, t.where, text, org, WHY.other_org);
     for (const m of text.matchAll(/[!！]/g)) add('look_voice', t.field, t.where, text, m[0], WHY.exclaim);
     for (const m of text.matchAll(/친구/g)) add('look_voice', t.field, t.where, text, m[0], WHY.friends);
   }
