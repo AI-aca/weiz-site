@@ -61,10 +61,11 @@ const cards = (programs.subjects as Subject[])
   }));
 ---
 
-<div class="recent" data-recent={JSON.stringify(recent)} hidden>
+{/* 띠 모양은 요소에 바로 적는다: 재방문자에게만 스크립트가 보이는 띠라 렌더를 막는 CSS(통합 메인 예산 16KB, docs/09)에 넣지 않는다 */}
+<div class="recent" style="background: var(--c-bg-alt); border-bottom: 1px solid var(--c-line)" data-recent={JSON.stringify(recent)} hidden>
   <div class="container">
-    <a class="recent__link" href="/" data-recent-link>
-      <span class="recent__label">최근 본 센터</span>
+    <a class="recent__link" style="display: flex; align-items: center; gap: 8px; min-height: var(--tap); font-size: 14px; text-decoration: none" href="/" data-recent-link>
+      <span style="color: var(--c-muted)">최근 본 센터</span>
       <span data-recent-name></span>
       <span aria-hidden="true">→</span>
     </a>
@@ -185,24 +186,6 @@ const cards = (programs.subjects as Subject[])
 </script>
 
 <style>
-  .recent {
-    background: var(--c-bg-alt);
-    border-bottom: 1px solid var(--c-line);
-  }
-
-  .recent__link {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: var(--tap);
-    font-size: 14px;
-    text-decoration: none;
-  }
-
-  .recent__label {
-    color: var(--c-muted);
-  }
-
   .hero {
     --c-focus: var(--c-accent-soft);
 
