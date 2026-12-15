@@ -133,17 +133,54 @@ try {
             : e,
       ),
     };
+    // 해가 다른 마감 두 건(시각 없음 · 있음) — 연도가 붙어 길다(채점 #147 재작업 1: 320 · 340 · 360 가로 넘김 줄에서 날짜 덩어리 안이 끊겼다)
+    const evYear = {
+      ...evData,
+      events: FAKE_TABLES.events.map((e) =>
+        e.id === ev231.id
+          ? { ...e, event_at: '2100-01-05T05:00:00.000Z', ends_at: '2100-01-05T07:00:00.000Z', apply_until: '2099-12-30T14:59:00.000Z' } // "2099년 12월 30일(수) 마감"
+          : e.id === ev234.id
+            ? { ...e, event_at: '2100-01-08T05:00:00.000Z', apply_until: '2099-12-29T01:30:00.000Z' } // "2099년 12월 29일(화) 10:30 마감"
+            : e,
+      ),
+    };
     const EV_LISTS = [
       ['/events/', 'main .events__list'],
       ['/', '#events .events__list'],
       ['/songdo/notices/', 'main ul.plist__list'],
       ['/songdo/', '#notice [data-list]'],
     ];
-    for (const width of [320, 360, 1440]) {
+    for (const [set, data] of [['', evData], [' 해 넘김', evYear]]) for (const width of [320, 340, 360, 1440]) {
       for (const [p, sel] of EV_LISTS) {
-        const { page, context } = await openPage(browser, base + p, { width, data: evData });
+        const { page, context } = await openPage(browser, base + p, { width, data });
         await settle(page);
-        v.evRow[`${p}@${width}`] = await page.evaluate((s) => {
+        v.evRow[`${p}@${width}${set}`] = await page.evaluate((s) => {
+          /** 화면에 보이는 줄마다의 글자(Range 로 글자마다 줄 위치를 잼). U+2060 은 빼고 빈칸은 보통 빈칸으로 */
+          const linesOf = (el) => {
+            const lines = [];
+            let cur = null;
+            let top = null;
+            const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+              for (let i = 0; i < n.data.length; i += 1) {
+                const range = document.createRange();
+                range.setStart(n, i);
+                range.setEnd(n, i + 1);
+                const box = [...range.getClientRects()].find((x) => x.width > 0);
+                if (!box) {
+                  if (cur !== null) cur += n.data[i];
+                  continue;
+                }
+                if (top === null || Math.abs(box.top - top) > 4) {
+                  if (cur !== null) lines.push(cur);
+                  cur = n.data[i];
+                  top = box.top;
+                } else cur += n.data[i];
+              }
+            }
+            if (cur !== null) lines.push(cur);
+            return lines.map((l) => l.replace(/\u2060/g, '').replace(/\s+/g, ' ').trim());
+          };
           const list = document.querySelector(s);
           if (!list) return null;
           return [...list.querySelectorAll('.events__reserve, .pcard__ev-btn')]
@@ -163,6 +200,8 @@ try {
                 // 말줄임 · 잘림 없음(총괄 결정 #147: 상태 글은 어느 폭에서도 다 보인다)
                 clipped: stateEl.scrollHeight > stateEl.clientHeight + 1 || stateEl.scrollWidth > stateEl.clientWidth + 1,
                 titleGap: title ? Math.round(state.top - title.getBoundingClientRect().bottom) : null,
+                // 끊긴 자리(줄마다 글자) — 날짜 덩어리 · "마감" 이 줄 경계에서 갈리지 않는지(same-rules.mjs)
+                lines: linesOf(stateEl),
               };
             });
         }, sel);
