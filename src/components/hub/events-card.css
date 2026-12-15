@@ -4,6 +4,55 @@
  * 통합 메인은 카드를 스크립트가 그리므로 그릴 때 넣는다(EventList 스크립트 ?inline — 통합 메인 렌더를 막는 CSS 예산 16KB, docs/09).
  * EventList 의 범위 지정 스타일(.events__item[data-astro-cid-…])보다 앞서도록 .events 를 앞에 붙인다.
  */
+.events .events__item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 84px;
+  padding: 16px 18px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius);
+  background: var(--c-surface);
+  text-decoration: none;
+}
+
+.events .events__item:hover {
+  color: var(--c-ink);
+}
+
+.events .events__item:hover .events__name {
+  text-decoration: underline;
+}
+
+.events .events__meta {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--c-accent);
+}
+
+.events .events__name {
+  font-family: var(--f-display);
+  font-weight: 700;
+  font-size: 18px;
+  line-height: 1.45;
+}
+
+.events .events__place {
+  font-size: 14px;
+  color: var(--c-muted);
+}
+
+/* 빈 상자는 어디서나 같은 꼴 — 안쪽 24px 16px · 15px 본문 색 · 가운데(posts/card-row.css .crow-empty 기준, 채점 #138 뒤 총괄 6). 바탕은 구역 바탕과 나뉘게 곳마다 */
+.events .events__empty {
+  padding: 24px 16px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius);
+  background: var(--c-bg-alt);
+  font-size: 15px;
+  color: var(--c-body);
+  text-align: center;
+}
+
 .events .events__card {
   display: flex;
   flex-direction: column;
