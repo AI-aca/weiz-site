@@ -111,6 +111,10 @@ test('키보드만으로 예약 제출 → 접수 완료 화면', async () => {
   await page.keyboard.type(LIVE ? '010-0000-0000' : '010-1234-5678');
   await tabTo(page, `${form} [name="preferred_date"]`);
   await page.keyboard.type(SOON.typed);
+  // 희망 시간은 처음에 "선택"(빈 값) — 골라야 보내진다(점검 F2)
+  await tabTo(page, `${form} [name="preferred_time"]`);
+  assert.equal(await page.locator(`${form} [name="preferred_time"]`).inputValue(), '');
+  for (let i = 0; i < 2; i += 1) await page.keyboard.press('ArrowDown'); // 선택 → 평일 14:00–16:00 → 평일 16:00–18:00
   await tabTo(page, `${form} [name="privacy_agreed"]`);
   await page.keyboard.press('Space');
   await tabTo(page, `${form} [data-submit]`);
@@ -129,6 +133,7 @@ test('키보드만으로 예약 제출 → 접수 완료 화면', async () => {
   assert.equal(body.kind, 'test');
   assert.equal(body.grade, '중1');
   assert.equal(body.preferred_date, SOON.iso);
+  assert.equal(body.preferred_time, '평일 16:00–18:00');
   assert.equal(body.parent_phone, LIVE ? '01000000000' : '01012345678');
   assert.equal(body.privacy_agreed, true);
   assert.ok(!('status' in body) && !('website' in body));
@@ -147,7 +152,7 @@ test('빈 양식 제출: 칸 아래 오류 + 첫 오류 칸 포커스, 전송 �
   const shown = await page.locator('[data-booking-form] [data-error-for]:not([hidden])').evaluateAll((els) =>
     els.map((el) => (el as HTMLElement).dataset.errorFor),
   );
-  assert.deepEqual(shown, ['center_id', 'student_name', 'school', 'grade', 'parent_phone', 'preferred_date', 'privacy_agreed']);
+  assert.deepEqual(shown, ['center_id', 'student_name', 'school', 'grade', 'parent_phone', 'preferred_date', 'preferred_time', 'privacy_agreed']);
   assert.equal(captured.posts.length, 0);
 
   // 칸을 고치면 그 칸 오류가 사라진다
@@ -164,6 +169,7 @@ async function fillValid(page: Page): Promise<void> {
   await page.fill(`${form} [name="parent_phone"]`, '01012345678');
   if (await page.locator(`${form} [name="preferred_date"]`).isVisible()) {
     await page.fill(`${form} [name="preferred_date"]`, SOON.iso);
+    await page.selectOption(`${form} [name="preferred_time"]`, '평일 14:00–16:00');
   }
   await page.check(`${form} [name="privacy_agreed"]`);
 }
@@ -242,7 +248,7 @@ test('설명회 참석: 다가오는 설명회 선택, 희망 일시 칸 숨김'
   const at = new Date(Date.now() + 30 * 86_400_000);
   at.setUTCHours(5, 0, 0, 0);
   const captured = await mockSupabase(page, {
-    events: [{ id: eventId, title: '가짜 설명회', event_at: at.toISOString(), center_id: null }],
+    events: [{ id: eventId, title: '가짜 설명회', event_at: at.toISOString(), ends_at: new Date(at.getTime() + 90 * 60_000).toISOString(), center_id: null, location: '[가짜] 세미나실' }],
     // DB 쪽: 공개 · 마감 안 함 · 신청 마감 먼 미래 → DB 판정을 통과한다
     dbEvents: [{ id: eventId, status: 'published', is_closed: false, center_id: null, event_at: '2099-12-12T05:00:00Z', apply_until: null }],
   });
@@ -250,9 +256,18 @@ test('설명회 참석: 다가오는 설명회 선택, 희망 일시 칸 숨김'
   await page.clock.fastForward(4_000);
   const select = page.locator('[data-booking-form] [name="event_id"]');
   await page.waitForFunction(() => document.querySelectorAll('[name="event_id"] option').length > 1);
-  assert.match((await select.locator('option').nth(1).textContent()) ?? '', new RegExp(`${at.getUTCMonth() + 1}월 ${at.getUTCDate()}일.*14:00 · 가짜 설명회`));
+  // 방문자 표기 하나(점검 M5): "1월 16일(토) 오후 2:00 · 제목"
+  assert.match((await select.locator('option').nth(1).textContent()) ?? '', new RegExp(`^${at.getUTCMonth() + 1}월 ${at.getUTCDate()}일\\([월화수목금토일]\\) 오후 2:00 · 가짜 설명회$`));
   assert.equal(await page.locator('[data-booking-form] [name="preferred_date"]').isHidden(), true);
+  // 고른 설명회 줄(점검 M6): 고르기 전에는 숨김, 고르면 이름 · 일시(해 포함, 끝 시각) · 장소
+  const pick = page.locator('[data-booking-form] [data-event-pick]');
+  assert.equal(await pick.isHidden(), true);
   await select.selectOption(eventId);
+  assert.equal(await pick.isVisible(), true);
+  assert.equal(await pick.locator('[data-event-pick-title]').textContent(), '가짜 설명회');
+  assert.match((await pick.locator('[data-event-pick-detail]').textContent()) ?? '', new RegExp(`^${at.getUTCFullYear()}년 ${at.getUTCMonth() + 1}월 ${at.getUTCDate()}일\\([월화수목금토일]\\) 오후 2:00–3:30 · \\[가짜\\] 세미나실$`));
+  const pickId = (await pick.getAttribute('id')) ?? '';
+  assert.ok(((await select.getAttribute('aria-describedby')) ?? '').split(' ').includes(pickId), '고르기 칸이 고른 설명회 줄을 설명으로 읽는다');
   await fillValid(page);
   await page.locator('[data-booking-form] [data-submit]').click();
   await page.locator('[data-booking-result]').waitFor({ state: 'visible' });

@@ -23,6 +23,8 @@ export interface SeoExtra {
   type?: 'website' | 'article';
   /** false: 검색에 넣지 않는 임시 화면(빌드 뒤 발행된 글의 대체 주소) */
   index?: boolean;
+  /** canonical 경로(같은 내용이 다른 주소에 있을 때 그 주소, 예: 설명회 상세 → 짝인 안내 글). 없으면 이 쪽 주소 */
+  canonical?: string;
 }
 
 /** 사이트 주소가 있으면 path 를 절대 주소로, 없으면 null. */

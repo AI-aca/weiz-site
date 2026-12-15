@@ -14,6 +14,7 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isTestSite } from '../../src/components/seo/test-site.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -153,9 +154,22 @@ export async function checkDist(distDir, origin) {
     if (locs.some((l) => /\/admin\//.test(l))) errors.push('sitemap.xml 에 관리자 주소가 있습니다.');
   }
 
+  // 테스트 주소(*.pages.dev) 빌드는 검색에서 빠져야 하고, 공개 주소 빌드는 막는 것이 없어야 한다(src/components/seo/test-site.mjs, 점검 F1).
+  const test = isTestSite(origin);
   const robots = await read('robots.txt');
-  if (!robots?.includes(`Sitemap: ${origin}/sitemap.xml`)) errors.push(`robots.txt 에 "Sitemap: ${origin}/sitemap.xml" 줄이 없습니다.`);
-  if (robots && /^Disallow:\s*\/\s*$/m.test(robots)) errors.push('robots.txt 가 사이트 전체를 막고 있습니다(Disallow: /).');
+  const disallowAll = Boolean(robots && /^Disallow:\s*\/\s*$/m.test(robots));
+  const sitemapLine = Boolean(robots && /^sitemap:/im.test(robots));
+  const headers = await read('_headers');
+  const headerNoindex = Boolean(headers && /^\s*X-Robots-Tag:\s*noindex/im.test(headers));
+  if (test) {
+    if (!disallowAll) errors.push(`테스트 주소(${origin}) 빌드인데 robots.txt 에 "Disallow: /" 가 없습니다.`);
+    if (sitemapLine) errors.push(`테스트 주소(${origin}) 빌드인데 robots.txt 에 Sitemap 줄이 있습니다.`);
+    if (!headerNoindex) errors.push(`테스트 주소(${origin}) 빌드인데 _headers 에 "X-Robots-Tag: noindex" 가 없습니다.`);
+  } else {
+    if (!robots?.includes(`Sitemap: ${origin}/sitemap.xml`)) errors.push(`robots.txt 에 "Sitemap: ${origin}/sitemap.xml" 줄이 없습니다.`);
+    if (disallowAll) errors.push('robots.txt 가 사이트 전체를 막고 있습니다(Disallow: /).');
+    if (headerNoindex) errors.push('_headers 에 X-Robots-Tag: noindex 가 있습니다(공개 주소 빌드).');
+  }
 
   const rss = await read('rss.xml');
   if (!rss) errors.push('dist/rss.xml 이 없습니다.');
@@ -167,12 +181,24 @@ export async function checkDist(distDir, origin) {
 
   // 자리표시 주소·이 PC 주소가 공개 파일에 남았는지(html·xml·txt)
   const bad = /\[도메인-미정\]|https?:\/\/(localhost|127\.0\.0\.1)[:/]/;
+  const noindexMeta = /<meta name="robots" content="noindex/;
+  /** 공개 주소 빌드에서도 noindex 인 쪽: 관리자 · 글 대체 주소(…/view/) */
+  const noindexByDesign = /^admin(\/|$)|(^|\/)view\//;
+  const indexed = [];
+  const notIndexed = [];
   for (const file of await walk(distDir)) {
     if (!/\.(html|xml|txt|json)$/.test(file)) continue;
     const text = await readFile(file, 'utf8');
     const m = bad.exec(text);
-    if (m) errors.push(`${path.relative(distDir, file)} 에 ${m[0]} 가 남아 있습니다.`);
+    const rel = path.relative(distDir, file).split(path.sep).join('/');
+    if (m) errors.push(`${rel} 에 ${m[0]} 가 남아 있습니다.`);
+    if (!file.endsWith('.html')) continue;
+    if (noindexMeta.test(text)) {
+      if (!noindexByDesign.test(rel)) notIndexed.push(rel);
+    } else indexed.push(rel);
   }
+  if (test && indexed.length) errors.push(`테스트 주소 빌드인데 robots noindex 메타가 없는 쪽: ${indexed.slice(0, 3).join(', ')}${indexed.length > 3 ? ` 외 ${indexed.length - 3}개` : ''}`);
+  if (!test && notIndexed.length) errors.push(`공개 주소 빌드인데 robots noindex 메타가 있는 쪽: ${notIndexed.slice(0, 3).join(', ')}${notIndexed.length > 3 ? ` 외 ${notIndexed.length - 3}개` : ''}`);
   return errors;
 }
 

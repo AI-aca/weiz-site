@@ -8,7 +8,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterFirstScreen, lazySupabase } from '../../lib/lazy-data';
-import { toPostEvent, type PostEvent } from '../../lib/post-event';
+import { eventWhenText, toPostEvent, type PostEvent } from '../../lib/post-event';
 
 export { eventReserveHref } from '../../lib/post-event';
 
@@ -98,33 +98,14 @@ export const CENTER_AREA: Readonly<Record<string, string>> = {
   sanbon: '광정동',
 };
 
-const DATE_FORMAT = new Intl.DateTimeFormat('ko-KR', {
-  timeZone: 'Asia/Seoul',
-  month: 'long',
-  day: 'numeric',
-  weekday: 'short',
-  hour: 'numeric',
-  minute: '2-digit',
-});
-
-const DATE_FORMAT_YEAR = new Intl.DateTimeFormat('ko-KR', {
-  timeZone: 'Asia/Seoul',
-  year: 'numeric',
-  month: 'long',
-  day: 'numeric',
-  weekday: 'short',
-  hour: 'numeric',
-  minute: '2-digit',
-});
-
-/** 예: "12월 7일 (토) 오후 2:00". withYear 면 연도까지. 서울 시간 기준. */
-export function formatEventDate(iso: string, withYear = false): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '[날짜 시간]';
-  const parts = (withYear ? DATE_FORMAT_YEAR : DATE_FORMAT).formatToParts(date);
-  const get = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
-  const year = withYear ? `${get('year')}년 ` : '';
-  return `${year}${get('month')} ${get('day')}일 (${get('weekday')}) ${get('dayPeriod')} ${get('hour')}:${get('minute')}`;
+/**
+ * 예: "12월 7일(토) 오후 2:00" · 끝 시각을 주면 "12월 7일(토) 오후 2:00–3:30". withYear 면 연도까지. 서울 시간 기준.
+ * 방문자 화면의 일정 표기 하나(src/lib/post-event.ts eventWhenText, 점검 M5)를 그대로 쓴다.
+ */
+export function formatEventDate(iso: string, withYear = false, endIso: string | null = null): string {
+  if (Number.isNaN(Date.parse(iso))) return '[날짜 시간]';
+  const end = endIso && !Number.isNaN(Date.parse(endIso)) ? endIso : null;
+  return eventWhenText({ event_at: iso, ends_at: end }, withYear);
 }
 
 /**
