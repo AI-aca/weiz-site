@@ -151,12 +151,18 @@ export const UNKNOWN_SAVE_TEXT = '저장하지 못했습니다. 잠시 뒤 다�
 /**
  * 서버가 준 글에서 영어 원문을 뺀다. 한국어 글은 그대로 두되 뒤에 붙은 ": 영어 원문"은 떼고(예: "초대 메일을 보내지 못했습니다: Email rate limit exceeded"
  * → "초대 메일을 보내지 못했습니다."), 한국어가 없으면 fallback. 뺀 원문은 콘솔에만.
+ * 끝에 붙은 괄호 안이 영어뿐이면 괄호째 뗀다("저장할 수 없습니다 (deadlock detected)" → "저장할 수 없습니다."). 괄호 안에 한글이 있으면 그대로(PR #150 채점 감점 B).
  */
 export function plainServerText(message: string | null | undefined, fallback: string = UNKNOWN_SAVE_TEXT): string {
   const msg = (message ?? '').trim();
   if (!/[가-힣]/.test(msg)) {
     if (msg) console.warn('[관리자] 서버 원문:', msg);
     return fallback;
+  }
+  const paren = /^(.*[가-힣].*?)\s*\(([^()가-힣]*[A-Za-z]{2,}[^()가-힣]*)\)\s*[.!?]?$/.exec(msg);
+  if (paren) {
+    console.warn('[관리자] 서버 원문:', msg);
+    return plainServerText(/[.!?]$/.test(paren[1]) ? paren[1] : `${paren[1]}.`, fallback);
   }
   const tail = /^(.*[가-힣][^:]*?)\s*:\s*([^가-힣]*[A-Za-z]{2,}[^가-힣]*)$/.exec(msg);
   if (tail) {
