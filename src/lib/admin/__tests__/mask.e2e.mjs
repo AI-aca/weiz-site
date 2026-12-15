@@ -1148,6 +1148,8 @@ async function main() {
           assert.ok(room >= 22, `${label}: 손잡이가 칸 안 22px 안쪽이어야 함(여유 ${room}, ${h.x},${h.y} / ${h.st.width}×${h.st.height})`);
         };
         for (const [name, [x, y]] of Object.entries(corners)) {
+          // 아래 붙은 확인 줄(PR #159 B-a) 때문에 앞 구석의 [크게 보기]를 누를 때 칸이 굴러 내려갈 수 있다 — 사진 칸이 보이게 맨 위로
+          await page.evaluate(() => document.querySelector('.adm-mask__body')?.scrollTo(0, 0));
           const box = await stageBox(page);
           const count = await markCount(page);
           await tap(page, toScreen(box, SCENE, { x, y }));
