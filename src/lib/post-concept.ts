@@ -102,6 +102,12 @@ export function validateConcept(value: unknown): ConceptData | null {
   return c || out.definition || out.principle || out.examples.length ? out : null;
 }
 
+/**
+ * 방문자 화면에 그려도 되는 [참고]인가: AI 가 쓴 것(ai: true)은 선생님 확인(checked_by_teacher)이 있을 때만(계획서 Kc7Lq2Wx9Tn4Rb8 5-4 3).
+ * 관리자 관문(admin/template-gate.ts conceptGate)이 확인 요청 · 공개를 먼저 막고, 이 줄은 그 관문을 거치지 않은 저장(직접 DB 쓰기 등)에 대한 끝 막이다.
+ */
+export const conceptShown = (d: Pick<ConceptData, 'ai' | 'checked_by_teacher'>): boolean => d.ai !== true || d.checked_by_teacher === true;
+
 /** 상자 글자(공개 버튼 자동 검사 · 배포 검사 — post-template.ts templateTexts) */
 export function conceptTexts(value: unknown): { label: string; text: string }[] {
   const d = validateConcept(value);
@@ -250,7 +256,9 @@ export function conceptNode(box: ConceptBox): FactsNode {
  * rest = [참고] 부분을 뗀 본문.
  */
 export function conceptSplit(blocks: readonly Block[], templateData: unknown): { rest: Block[]; nodes: FactsNode[] } {
-  const data = validateConcept(rec(templateData)?.concept);
+  const checked = validateConcept(rec(templateData)?.concept);
+  // 끝 막이(수업 살펴보기 P5): AI 가 쓴 [참고](ai: true)는 선생님이 읽고 확인한 것(checked_by_teacher)만 그린다. 손으로 쓴 [참고]는 그대로
+  const data = checked && conceptShown(checked) ? checked : null;
   const fromBody = conceptFromBlocks(blocks);
   const boxes = [...(data ? [conceptFromData(data)] : []), ...fromBody.boxes];
   return { rest: fromBody.rest, nodes: boxes.map(conceptNode) };

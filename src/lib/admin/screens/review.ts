@@ -42,7 +42,7 @@ import { readExtractRecord } from '../editor/source-view';
 import { updatePostIfSame, updateRowIfSame, type SaveError } from '../save';
 import { CONSENT_LABEL, needsConsent, toPost, type Post, type PostType } from '../../posts';
 import { TEMPLATES, problemLine, templateBlockText } from '../../post-template';
-import { maskedPhotos, photoGate, templateGate } from '../template-gate';
+import { CONCEPT_GATE_TEXT, maskedPhotos, photoGate, templateGate } from '../template-gate';
 import { revealBox, showFieldErrors } from '../field-error';
 import { eventsConfig, resultsConfig } from './content';
 import { PAIR_TEXT, loadEvent, pairErrorText, pairPosts, previewEvent, setPairStatus } from '../event-pair';
@@ -376,6 +376,8 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   // 공개 · 고쳐서 공개 · 글 만들기와 같은 관문(../template-gate.ts)
   const tcheck = post ? templateGate({ ...post, newsletter_month: str(row.newsletter_month) || null }) : null;
   const tbad = tcheck && !tcheck.ok ? tcheck.problems : [];
+  /** [글 만들기 화면에서 열기] — AI [참고] 확인 칸이 있는 화면(돌아오면 확인 대기로, &from=review) */
+  const conceptOpen = () => h('a', { class: 'adm-btn adm-btn--small', href: `/admin/write/?id=${String(row.id)}&from=review`, 'data-concept-open': String(row.id) }, CONCEPT_GATE_TEXT.open);
   // 센터 이야기 글의 사진: 사진마다 가림 기록 배지 + [공개] 앞 확인 칸(../review-ui.ts photoReview, 계획서 Kc7Lq2Wx9Tn4Rb8 9-3)
   // 사진 칸 + 본문 그림 줄을 같이 띄운다. W-HUB 그림(서버가 넣은 글의 exams/ 그림)은 배지만, 그 그림뿐이면 확인 칸 없음
   const gateInput = post ? { ...post, author_id: row.author_id, requested_by: row.requested_by } : null;
@@ -388,7 +390,10 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
         'section',
         { class: 'adm-section', 'aria-labelledby': 'adm-tpl-h', 'data-review-template': tbad.length ? 'bad' : 'ok' },
         h('h2', { id: 'adm-tpl-h', class: 'adm-h2' }, `글 틀 · ${TEMPLATES[post.template].label}`),
-        tbad.length
+        tcheck && !tcheck.ok && tcheck.kind === 'concept'
+          ? // AI [참고] 확인 전(template-gate.ts conceptGate): 확인 칸은 글 만들기 화면 미리보기에 있다 — 그 화면으로 바로 여는 단추
+            h('div', { 'data-review-concept': 'waiting' }, h('p', {}, `${tcheck.message} ${CONCEPT_GATE_TEXT.elsewhere}`), conceptOpen())
+          : tbad.length
           ? h('div', {}, h('p', {}, `틀 자료에서 맞지 않는 곳 ${tbad.length}건 — 방문자 화면에는 본문만 보입니다. 고쳐서 공개하세요.`), h('ul', { class: 'adm-check-hits' }, tbad.map((p) => h('li', {}, problemLine(p)))))
           : h('p', { class: 'adm-help' }, '틀 자료 모양이 맞습니다.'),
       ),
@@ -531,6 +536,11 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
       if (sourceFailed) return fail(REVIEW_TEXT.sourceFailed);
       // 문구는 버튼 바로 위(고정 줄 밖)에 보이게 스크롤한다. 걸린 문장 목록은 검사 칸에 그대로 있다.
       if (!gate.pass(hits)) return fail(verdictText(hits));
+      if (tcheck && !tcheck.ok && tcheck.kind === 'concept') {
+        fail(`${tcheck.message} ${CONCEPT_GATE_TEXT.elsewhere}`);
+        errorBox.append(' ', conceptOpen());
+        return;
+      }
       if (tbad.length) return fail(`틀 자료를 고친 뒤 공개하세요: ${problemLine(tbad[0])}`);
       // 사진 가림 관문: 기록 없는 사진 · 가리지 않은 대표 · 사진 수는 [고쳐서 공개]로 고친다. 사진을 본 확인 칸
       if (post) {
