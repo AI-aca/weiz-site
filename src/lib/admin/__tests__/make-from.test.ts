@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import {
   MF_FAIL,
   MF_FILES_CLOSED,
+  MF_PROBLEM,
   MF_TEXT,
   classRows,
   clearField,
@@ -19,6 +20,7 @@ import {
   extractFacts,
   fieldAt,
   fieldLabel,
+  fileYellowKeys,
   kindChoices,
   kindLabel,
   kindToTemplate,
@@ -27,6 +29,7 @@ import {
   readExtractResponse,
   readExtracted,
   tableText,
+  problemText,
   whereLabel,
   yellowKeys,
   type MfExtracted,
@@ -446,4 +449,92 @@ test('서버 함수 가짜 응답: PDF 는 칸이 "확인 필요"(노란 칸), �
 test('[가짜] 표시 확인: 시험 자료는 모두 [가짜]', () => {
   const x: MfExtracted = readExtracted(SAMPLE);
   assert.ok(x.title.startsWith('[가짜]'));
+});
+
+// ── #166 서버 응답의 새 칸(가짜 응답 — #166 병합 · ai-extract 다시 설치 전에는 지금 서버가 보내지 않는다) ─────────
+
+/** #166 handler.ts 성공 응답 모양(글자 + 파일 자료): file_quotes · file_cells · dropped · name_suspects · extra · checks.allowed */
+const P2_BODY = {
+  ok: true,
+  run_id: 77,
+  extracted: {
+    kind_suggest: 'event_notice',
+    title: '[가짜] 겨울 설명회',
+    points: [
+      { text: '[가짜] 메모에 있는 요점', quotes: ['[가짜] 메모 글'], grounded: true },
+      { text: '[가짜] 사진에서 읽은 요점', quotes: ['[가짜] 사진 글'], grounded: false, file_quotes: ['[가짜] 사진 글'] },
+    ],
+    sections: [{ heading: '[가짜] 소제목', paragraphs: ['[가짜] 문단'], quotes: ['[가짜] 사진 글 2'], grounded: false, file_quotes: ['[가짜] 사진 글 2'] }],
+    tables: [{ caption: '[가짜] 일정', head: ['날짜', '내용'], rows: [['1월 5일', '[가짜] 설명회'], ['1월 9일', '[가짜] 상담']], file_cells: [[1, 1], [-1, 0], [9, 0], [0, 7]] }],
+    facts: { classes: [], event: null, dates: [] },
+    omitted: [],
+  },
+  checks: { passed: true, hits: [], allowed: [{ field: 'body', match: '방학', token: '방학', source: '자료', fromReference: false }] },
+  warns: [],
+  blanked: [{ where: 'points.2', problem: 'pending_name' }],
+  dropped: [
+    { where: 'points.3', text: '[가짜] 다음 주에 엽니다.', rule: 'relative_date', match: '다음 주', why: '[가짜] 때 말' },
+    { where: 'sections.0.paragraphs.1', text: '[가짜] 새어 나온 글자', rule: 'hq_result', match: '[가짜]', why: '[가짜] 본사 실적' },
+    { where: '', text: 'x', rule: 'banned', match: '', why: '' },
+  ],
+  name_suspects: [
+    { where: 'points.2', words: ['도가람'], text: '원장 도가람이 설명회를 안내합니다.' },
+    { where: 'facts.event.target', words: ['가람'], field: { value: '[가짜] 가람 학부모', quote: '[가짜] 가람 학부모', status: 'check' } },
+    { where: 'points.4', words: [] },
+  ],
+  extra: {
+    tables: [{ caption: '[가짜] 넷째 표', head: ['칸'], rows: [['[가짜] 값']] }],
+    rows: [{ table: 0, rows: [['1월 20일', '[가짜] 마감']] }, { table: 'x', rows: [['a']] }],
+    classes: [{ name: { value: '[가짜] 반41', quote: '[가짜] 반41', status: 'ok' } }],
+  },
+};
+
+test('#166 응답 읽기: 뺀 문장(감출 걸림은 글자 없이) · 이름 의심 · 넣지 않은 표 · 줄 · 반 · 허용 낱말', () => {
+  const r = readExtractResponse(P2_BODY);
+  assert.equal(r.kind, 'done');
+  if (r.kind !== 'done') return;
+  assert.deepEqual(r.dropped, [
+    { where: 'points.3', text: '[가짜] 다음 주에 엽니다.', rule: 'relative_date', match: '다음 주', why: '[가짜] 때 말', hidden: false },
+    { where: 'sections.0.paragraphs.1', text: '', rule: 'hq_result', match: '', why: '[가짜] 본사 실적', hidden: true },
+  ]);
+  assert.deepEqual(r.name_suspects.map((n) => [n.where, n.words, n.text, n.field?.value ?? null, n.field?.status ?? null]), [
+    ['points.2', ['도가람'], '원장 도가람이 설명회를 안내합니다.', null, null],
+    ['facts.event.target', ['가람'], '', '[가짜] 가람 학부모', 'check'],
+  ]);
+  assert.equal(r.extra.tables.length, 1);
+  assert.deepEqual(r.extra.rows, [{ table: 0, rows: [['1월 20일', '[가짜] 마감']] }]);
+  assert.deepEqual([r.extra.classes.length, r.extra.classes[0].name.value, r.extra.classes[0].subject.status], [1, '[가짜] 반41', 'empty']);
+  assert.deepEqual(r.allowed, [{ field: 'body', match: '방학', token: '방학', source: '자료', fromReference: false }]);
+  assert.deepEqual(r.blanked, [{ where: 'points.2', problem: 'pending_name' }]);
+  assert.equal(whereLabel('sections.0.paragraphs.1'), '소제목 1 문단 2');
+  assert.equal(whereLabel('points.3'), '요점 4');
+});
+
+test('#166 응답 읽기: 옛 응답(지금 설치된 서버)이면 새 칸은 빈 목록 · 요점 · 표 모양은 그대로', () => {
+  const r = readExtractResponse({ ok: true, run_id: 1, extracted: SAMPLE, warns: [], blanked: [], checks: { passed: true, hits: [] } });
+  assert.equal(r.kind, 'done');
+  if (r.kind !== 'done') return;
+  assert.deepEqual([r.dropped, r.name_suspects, r.allowed], [[], [], []]);
+  assert.deepEqual(r.extra, { tables: [], rows: [], classes: [] });
+  assert.ok(r.extracted.points.every((p) => !('file_quotes' in p)));
+  assert.ok(r.extracted.tables.every((t) => !('file_cells' in t)));
+  assert.deepEqual(fileYellowKeys(r.extracted), []);
+});
+
+test('#166 노란 칸(권고 2): file_quotes 가 있는 요점 · 소제목, file_cells 의 표 칸은 확인 필요 — 표 밖 칸은 버리고, 불합격이면 표 칸만', () => {
+  const r = readExtractResponse(P2_BODY);
+  if (r.kind !== 'done') return assert.fail(r.kind);
+  assert.deepEqual(r.extracted.tables[0].file_cells, [[1, 1], [-1, 0]], '표 밖 [9,0] · [0,7] 은 버림');
+  const keys = fileYellowKeys(r.extracted);
+  assert.deepEqual(keys, ['p.1', 's.0', 't.0.1.1', 't.0.-1.0']);
+  assert.deepEqual(keys.map(fieldLabel), ['요점 2', '소제목 1', '표 1 2줄 2칸', '표 1 머리 1칸']);
+  assert.deepEqual(fileYellowKeys(r.extracted, false), ['t.0.1.1', 't.0.-1.0']);
+  // 칸 노란 표시(yellowKeys — 지금 화면의 다음 단계 막음)에는 섞지 않는다(P7 이 확인 단추를 붙인 뒤 합친다)
+  assert.deepEqual(yellowKeys(r.extracted, 'event_notice'), []);
+});
+
+test('#166 pending_name 문구(권고 3): 이름 의심으로 비운 칸은 일반 "확인 필요" 대신 이름 물음 안내', () => {
+  assert.equal(MF_PROBLEM.pending_name, '사람 이름인지 확인할 낱말이 있어 비워 두었습니다. 이름이 아니라고 답하면 채웁니다.');
+  assert.equal(problemText('pending_name'), MF_PROBLEM.pending_name);
+  assert.notEqual(problemText('pending_name'), problemText('없는_까닭'));
 });
