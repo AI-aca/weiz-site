@@ -204,7 +204,7 @@ export const publishedOnce = (row: Readonly<Record<string, unknown>> | null | un
   !!row && (row.status === 'published' || (typeof row.published_at === 'string' && row.published_at !== ''));
 
 /** 공개된 적이 있는 글에서 저장된 사진 · 대표 이미지 · 첨부를 [빼기]했을 때 그 칸 아래 한 줄 */
-export const MEDIA_DROP_TEXT = '저장하면 뺀 파일은 바로 지워지고 되살릴 수 없습니다. 방문자 글 화면에서는 바로 보이지 않고, 글 모양은 사이트를 다시 빌드한 뒤 바뀝니다.';
+export const MEDIA_DROP_TEXT = '저장하면 뺀 파일은 바로 지워지고 되살릴 수 없습니다. 방문자 화면에서도 바로 보이지 않습니다.';
 
 /**
  * 저장 뒤 보관함에서 지울 파일: 글에서 빠진 옛 파일(대표 이미지 · 사진 원본 + 작은 판 · 첨부)과 이번에 올렸지만 글에 넣지 않은 파일.

@@ -85,7 +85,7 @@ export async function mediaKeepScenarios({ scenario, newPage, ref, base, out }) 
       await page.getByRole('button', { name: '대표 이미지 빼기' }).click();
       await page.locator('.adm-media__item').filter({ hasText: '첨부 1 이름' }).getByRole('button', { name: '빼기' }).click();
       assert.deepEqual(await shown(page), ['photos', 'files'], '사진 · 첨부 칸 아래 한 줄(대표 이미지는 남은 사진이라 지우지 않음)');
-      assert.match(await note(page, 'photos').innerText(), /저장하면 뺀 파일은 바로 지워지고 되살릴 수 없습니다/);
+      assert.equal((await note(page, 'photos').innerText()).trim(), '저장하면 뺀 파일은 바로 지워지고 되살릴 수 없습니다. 방문자 화면에서도 바로 보이지 않습니다.');
       if (width === 360 && out) {
         await note(page, 'photos').scrollIntoViewIfNeeded();
         await page.screenshot({ path: path.join(out, 'media-drop-note-360.png') });
