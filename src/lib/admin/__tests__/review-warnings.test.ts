@@ -157,7 +157,7 @@ test('확인 대기 읽기: 요청한 사람 칸을 읽어 W-HUB · 운영실 ·
   assert.match(withText.selects.posts, /,summary,body$/);
   assert.match(withText.selects.events, /(^|,)requested_by(,|$)/);
   assert.deepEqual(r.items.map((x) => `${x.kind}-${x.id}:${x.from}`), ['story-9:whub', 'notice-10:staff', 'story-11:none', 'event-ev:staff']);
-  assert.deepEqual(r.items[0].text, { title: '가짜 W-HUB 글', summary: '가짜 요약', body: '가짜 본문' });
+  assert.deepEqual(r.items[0].text, { title: '가짜 W-HUB 글', summary: '가짜 요약', body: '가짜 본문', template: null });
 
   const plain = fakeClient(tables);
   const d = await loadQueue(plain.client);
@@ -209,4 +209,27 @@ test('인용 문장: 같은 말이 여러 문장에 있으면 걸린 자리의 �
   assert.equal(sentenceAt(text, 3), '나는 다!');
   assert.equal(sentenceAt(text, 9), '라');
   assert.equal(sentenceAt(text, 11), '마 바');
+});
+
+test('말투 경고: 프로그램이 만든 소식지 요약은 "센터 이름으로 시작"에서 빠지고, 사람이 쓴 요약은 그대로 잰다', async () => {
+  const { newsletterSummary } = await import('../../post-newsletter.ts');
+  const { autoSummary } = await import('../review-warnings.ts');
+  const centers = ['송도센터', '청라센터', '시흥배곧센터', '김포한강센터', '산본센터'];
+  for (const c of centers) {
+    for (const month of ['2027-01', '2027-12']) {
+      const summary = newsletterSummary({ month, events: [] }, c);
+      // 프로그램 문장 모양이 바뀌면 이 시험이 먼저 잡는다(review-warnings.ts NL_SUMMARY_RE)
+      assert.equal(autoSummary({ template: 'newsletter', summary }), true, summary);
+      const w = reviewWarnings({ title: '2027년 1월 소식지', summary, body: '', template: 'newsletter' }, centers);
+      assert.deepEqual(w.tone.filter((x) => x.field === 'summary'), [], summary);
+    }
+  }
+  const auto = newsletterSummary({ month: '2027-01', events: [] }, '송도센터');
+  // 틀이 다르거나(일반 글) 사람이 쓴 요약은 그대로 걸린다
+  assert.deepEqual(reviewWarnings({ title: '가짜 제목', summary: auto, body: '' }, centers).tone.map((x) => [x.field, x.rule]), [['summary', 'center_start']]);
+  assert.deepEqual(
+    reviewWarnings({ title: '가짜 제목', summary: '송도센터 겨울 특강을 엽니다.', body: '', template: 'newsletter' }, centers).tone.map((x) => [x.field, x.rule]),
+    [['summary', 'center_start']],
+  );
+  assert.equal(autoSummary({ template: 'newsletter', summary: `${auto} 더 씀` }), false);
 });

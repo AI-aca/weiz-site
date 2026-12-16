@@ -596,7 +596,7 @@ async function fillWarnings(box: HTMLElement, row: Row, centerNames: string[], s
     box.replaceChildren(warnFailedLine('data-review-warn-failed'));
     return '';
   }
-  const all = m.reviewWarnings({ title: row.title, summary: row.summary, body: row.body }, centerNames);
+  const all = m.reviewWarnings({ title: row.title, summary: row.summary, body: row.body, template: row.template }, centerNames);
   const inCheck = shown ? await shown : null;
   const w = inCheck ? { ...all, sure: all.sure.filter((x) => !shownInCheck(x.word, inCheck)), names: all.names.filter((x) => !shownInCheck(x.word, inCheck)) } : all;
   const item = (key: 'sure' | 'names' | 'tone', lines: string[], okText: string, badText: string, note: string) =>

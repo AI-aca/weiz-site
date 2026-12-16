@@ -46,7 +46,7 @@ export interface QueueItem {
   /** 누가 요청했나(requesterOf). 실적은 없음 */
   from?: Requester;
   /** 글의 제목 · 요약 · 본문(loadQueue withText 일 때만 — 목록 카드의 참고 경고를 잰다) */
-  text?: { title: string; summary: string; body: string };
+  text?: { title: string; summary: string; body: string; template: string | null };
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -91,7 +91,7 @@ export async function loadQueue(supabase: SupabaseClient, opts: { withText?: boo
     const kind = POST_KINDS.includes(r.type as PostType) ? (r.type as PostType) : 'notice';
     const pair = r.template === 'event_notice' && typeof r.event_id === 'string';
     if (pair) paired.add(r.event_id as string);
-    items.push({ kind, id: String(r.id), centerId: str(r.center_id) || null, title: str(r.title) || '(제목 없음)', sub: str(r.category) || (pair ? '설명회·간담회·행사' : null), at: str(r.requested_at) || null, href: reviewHref(kind, String(r.id)), pair, from: requesterOf(r), text: opts.withText ? { title: str(r.title), summary: str(r.summary), body: str(r.body) } : undefined });
+    items.push({ kind, id: String(r.id), centerId: str(r.center_id) || null, title: str(r.title) || '(제목 없음)', sub: str(r.category) || (pair ? '설명회·간담회·행사' : null), at: str(r.requested_at) || null, href: reviewHref(kind, String(r.id)), pair, from: requesterOf(r), text: opts.withText ? { title: str(r.title), summary: str(r.summary), body: str(r.body), template: str(r.template) || null } : undefined });
   }
   for (const r of (events.data ?? []) as Record<string, unknown>[]) {
     if (paired.has(String(r.id))) continue;
