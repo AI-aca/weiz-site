@@ -86,6 +86,8 @@ export interface InputState {
   file: HangulFormat | null;
   /** 프로그램이 읽은 반 표 안내(넘침 · 못 읽은 표) — ③ 에 보인다 */
   classNotes: string[];
+  /** 이름 물음에 다 답하기 전에 [자료 읽기]를 다시 눌렀다(글 만들기와 같은 알림 띠) */
+  askFirst: boolean;
 }
 
 export const emptyInput = (answers: NameAnswers): InputState => ({
@@ -105,6 +107,7 @@ export const emptyInput = (answers: NameAnswers): InputState => ({
   source: 'memo',
   file: null,
   classNotes: [],
+  askFirst: false,
 });
 
 export interface InputHost {
@@ -348,6 +351,11 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
       answers: () => st.answers,
       onAnswer: (key, v) => {
         st.answers = setAnswer(st.answers, key, v);
+        // 다 답하면 "먼저 답해 주세요" 띠를 걷는다(글 만들기 write.ts nameAsk 와 같음)
+        if (!openAsks(st.asks, st.answers).length) {
+          st.askFirst = false;
+          root.querySelector('[data-ai-ask-first]')?.remove();
+        }
         return 'self';
       },
     });
@@ -377,7 +385,8 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
     return h(
       'div',
       { class: 'adm-field' },
-      h('label', { for: id }, MF_TEXT.kindTitle),
+      // 고르지 않아도 된다(모름 = AI 가 고름) — 관리자 화면 칸 표시 규칙 D3
+      h('label', { for: id }, MF_TEXT.kindTitle, h('span', { class: 'adm-req' }, ' (선택)')),
       sel,
       h('p', { class: 'adm-help', id: `${id}-help` }, '모르면 비워 두세요. AI 가 자료를 보고 고릅니다.'),
       gate,
@@ -402,7 +411,7 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
         st.beforeValues[f.key] = input.value;
       });
       box.append(
-        h('div', { class: 'adm-field' }, h('label', { for: id }, f.label), input, INPUT_HELP[f.input] ? h('p', { class: 'adm-help', id: `${id}-h` }, INPUT_HELP[f.input]) : null),
+        h('div', { class: 'adm-field' }, h('label', { for: id }, f.label, h('span', { class: 'adm-req' }, ' (선택)')), input, INPUT_HELP[f.input] ? h('p', { class: 'adm-help', id: `${id}-h` }, INPUT_HELP[f.input]) : null),
       );
     }
     box.append(
@@ -559,18 +568,24 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
       ].filter((x): x is HTMLElement => x !== null),
     );
     if (st.before === 'open') scope.append(beforeBox());
+    if (st.askFirst && openAsks(st.asks, st.answers).length) scope.append(h('p', { class: 'adm-return-box', role: 'alert', 'data-ai-ask-first': '' }, AI_TEXT.askFirst));
     if (openAsks(st.asks, st.answers).length || st.asks.length) scope.append(askPanel());
     scope.append(host.errorLine());
+    // 주 단추는 다른 걸음처럼 아래 고정 줄(통합 점검 4번 — ③ 과 같은 .adm-post-actions)
     scope.append(
       h(
         'div',
-        { class: 'adm-form__actions adm-mf-actions' },
+        { class: 'adm-post-actions', 'data-post-actions': '' },
         h(
-          'button',
-          { type: 'button', class: 'adm-btn adm-btn--primary', 'data-mf-read': '', 'data-mf-busy': '', disabled: st.busy || Boolean(st.picking), onclick: () => void read() },
-          MF_TEXT.read,
+          'div',
+          { class: 'adm-form__actions', 'data-count': '2' },
+          h(
+            'button',
+            { type: 'button', class: 'adm-btn adm-btn--primary', 'data-mf-read': '', 'data-mf-busy': '', disabled: st.busy || Boolean(st.picking), onclick: () => void read() },
+            MF_TEXT.read,
+          ),
+          h('a', { class: 'adm-btn', href: '/admin/write/', 'data-mf-direct': '' }, MF_TEXT.directLink),
         ),
-        h('a', { class: 'adm-btn', href: '/admin/write/', 'data-mf-direct': '' }, MF_TEXT.directLink),
       ),
     );
     root.append(scope);
@@ -623,7 +638,10 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
     if (texts) {
       const max = texts.source === 'docx' ? limit() : MF_LIMITS.memo;
       const m = maskMemo(raw, max, st.answers, 'memo');
+      // 물음이 이미 보이는데 다시 눌렀으면 위에 "먼저 답해 주세요" 띠
+      const shown = openAsks(st.asks, st.answers).length > 0;
       st.asks = m.asks;
+      st.askFirst = shown && openAsks(m.asks, st.answers).length > 0;
       if (openAsks(m.asks, st.answers).length) {
         // 보내기 전에 사람 이름인지 묻는다(답은 화면 메모리에만)
         host.draw();

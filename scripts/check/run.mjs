@@ -3,6 +3,7 @@
  * dist 가 없으면 빌드 결과 검사는 건너뛰고 그 사실을 출력한다(CI 는 build 뒤에 실행).
  * dist 가 있으면 방문자 페이지가 받는 HTML · JS 에 합격 실적 실명 칸 · 실명 함수 이름이 없는지(scripts/check/private-names.mjs)와 성능 예산(scripts/check/budget.mjs: 첫 화면 JS·preload 글꼴·첫 화면 이미지·렌더를 막는 CSS·첫 화면 제목 글자의 preload 조각 포함·첫 화면 뒤 칸 그리기 미룸)도 검사한다.
  * dist 와 상관없이 서버 함수용 복사본(supabase/functions/_shared)이 원본(src/lib)과 같은지도 본다(scripts/check/shared-copy.mjs).
+ * ci-local 단계가 모두 GitHub 검사(ci.yml)에 있거나 빠진 까닭이 적혀 있는지도 본다(scripts/check/ci-parity.mjs).
  * src · public · supabase · scripts · docs 의 글자 파일이 UTF-8(BOM 없음)이고 깨짐 문자(U+FFFD)가 없는지도 본다(scripts/check/encoding.mjs).
  * 없앤 기능 낱말(removed-features)은 src · dist 와 함께 HANDOFF.md · AGENTS.md · docs/*.md · scripts(검사 폴더 제외)도 본다(scripts/check/removed-features.mjs).
  *   --require-dist : dist 가 없으면 실패로 처리
@@ -16,6 +17,7 @@ import { checkPrivateNames } from './private-names.mjs';
 import { checkSharedCopies, SHARED_COPY_FILES } from './shared-copy.mjs';
 import { checkEncoding, ENCODING_ROOTS, isEncodingTarget } from './encoding.mjs';
 import { isRemovedFeaturesTarget } from './removed-features.mjs';
+import { checkCiParity } from './ci-parity.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const requireDist = process.argv.includes('--require-dist');
@@ -73,6 +75,12 @@ for (const full of files) {
 for (const f of await checkSharedCopies(ROOT)) {
   count += 1;
   console.error(`${f.file}  [shared-copy] ${f.message}`);
+}
+
+// ci-local 단계가 GitHub 검사(ci.yml)에 있거나 빠진 까닭이 적혀 있는지(scripts/check/ci-parity.mjs)
+for (const f of checkCiParity(await readFile(path.join(ROOT, 'scripts/ci-local.mjs'), 'utf8'), await readFile(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8'))) {
+  count += 1;
+  console.error(`scripts/ci-local.mjs  [ci-parity] ${f.message}`);
 }
 
 // 인코딩(UTF-8 BOM 없음 · 깨짐 문자 U+FFFD): dist 는 빌드 결과라 보지 않는다
