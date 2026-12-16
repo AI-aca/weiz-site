@@ -35,21 +35,22 @@ import {
 import { KEEP_NOTE, clearDraft, draftIds, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { bodyField } from '../editor/body-field';
 import { classPanel, type ClassPanel } from '../editor/classes';
-import { TEMPLATES, factsSaveData, isFactsTemplate, isTemplateCode, templateBlockText, templatesFor, type TemplateCode } from '../../post-template';
+import { validateConcept } from '../../post-concept';
+import { TEMPLATES, conceptMode, factsSaveData, isFactsTemplate, isTemplateCode, templateBlockText, templatesFor, type TemplateCode } from '../../post-template';
 import { storyFields, type StoryFields } from '../editor/story-fields';
 import { autoStore, cleanupMedia, dropNotes, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
 import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
-import { centerPhones, checkList, clearNameBlocked, confirmGate, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText } from '../publish-check';
+import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import { LEFT_TEXT, leftLine, leftoverHits, loadAiSources } from '../ai-sources';
-import { CONCEPT_GATE_TEXT, PHOTO_GATE_TEXT, conceptPending, maskedPhotos, photoGate, templateGate, whubImage, writeOpens, type PhotoGateResult } from '../template-gate';
+import { CONCEPT_GATE_TEXT, PHOTO_GATE_TEXT, conceptPending, maskedPhotos, notebookPost, photoGate, templateGate, whubImage, writeOpens, type PhotoGateResult } from '../template-gate';
 import { orderChecks, readPhotoChecks } from '../editor/mask/record';
 import { eulReul } from '../../josa';
 import { HANDOFF_TEXT, handoffDraft, takeHandoff } from '../make-from-handoff';
-import { DONE_TEXT, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
+import { DONE_TEXT, editedTime, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
 import {
   ACTION_LABEL,
   RULE_TEXT,
@@ -373,8 +374,10 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     const form = h('form', { class: 'adm-form--page adm-post-form', novalidate: true, 'data-post-form': '' });
     form.addEventListener('submit', (e) => e.preventDefault());
 
-    // ── 머리: 목록으로 · 상태 · 시각(DB 가 적은 값) · 고칠 수 없는 이유 · 돌려보낸 사유
+    // ── 머리: 목록으로 · 상태 · 시각(DB 가 적은 값) · 마지막으로 고친 때 · 고칠 수 없는 이유 · 돌려보낸 사유
+    //    저장(임시저장 · 확인 요청 · 고쳐서 공개)하면 done() 이 서버가 돌려준 줄로 다시 열어 마지막으로 고친 때가 바로 바뀐다(글 만들기 화면 상태 줄과 같은 말)
     const times = reviewTimes(row, { published: true });
+    const edited = editedTime(row);
     const head = h(
       'div',
       { class: 'adm-post-head' },
@@ -384,6 +387,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         { class: 'adm-post-state', 'data-post-state': status },
         stateBadges(row),
         times.length ? h('span', { class: 'adm-post-state__times', 'data-post-times': '' }, times.join(' · ')) : null,
+        edited ? h('span', { class: 'adm-post-state__times', 'data-post-edited': '' }, edited) : null,
       ),
     );
     const lockNote = plan.lockNote ? h('p', { class: 'adm-lock-note', role: 'note', 'data-lock-note': '' }, plan.lockNote) : null;
@@ -517,7 +521,20 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     if (facts) form.append(facts.el);
 
     // ── 본문 + 서식 버튼(../editor/body-field.ts — 글 만들기 화면과 같은 조각)
-    const bodyBox = bodyField({ value: start.body, onEdit: () => changed(), onPhoto: () => photos.pick(true) });
+    //    센터 이야기의 수업 살펴보기 글이면 [참고 넣기](../editor/concept-body.ts). AI 가 쓴 [참고](template_data.concept)가 있는 글은 넣지 않고 안내만.
+    const bodyBox = bodyField({
+      value: start.body,
+      onEdit: () => changed(),
+      onPhoto: () => photos.pick(true),
+      concept:
+        type === 'story'
+          ? () => {
+              if (!conceptMode({ type, template, category: category?.value || null })) return 'off';
+              const td = start.templateData && typeof start.templateData === 'object' ? (start.templateData as Record<string, unknown>) : null;
+              return td && validateConcept(td.concept) ? 'ai' : 'on';
+            }
+          : undefined,
+    });
     const bodyArea = bodyBox.area;
     form.append(bodyBox.el);
 
@@ -580,6 +597,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       },
       onFresh: (url) => fresh.add(url),
       masked,
+      // 공책 사진 안내(가리기 창 data-mask-notebook)는 학습노트 · 우수일기 글에서만 — 분류를 바꿔도 고르는 그때 본다
+      notebook: () => notebookPost({ type, template, category: category?.value || null }),
       initialChecks: readPhotoChecks(keptData?.photo_checks),
       // W-HUB 가 보낸 내신 우수자 그림(서버가 넣은 글의 exams/ 그림)은 가리기 대상이 아니다 — 배지만
       whub: (url) => Boolean(row && whubImage({ ...row, images: start.images }, url)),
@@ -759,6 +778,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     );
     const syncConsent = () => (consentBox.hidden = !needsConsent(category?.value));
     category?.addEventListener('change', syncConsent);
+    // 분류를 수업 살펴보기로 바꾸면 [참고 넣기]가 보이고, 다른 분류로 바꾸면 숨는다
+    category?.addEventListener('change', () => bodyBox.syncConcept());
     syncConsent();
     form.append(consentBox);
 
@@ -904,6 +925,15 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       fail(`${message} ${CONCEPT_GATE_TEXT.elsewhere}`);
       if (row) errorBox.append(' ', h('a', { class: 'adm-btn adm-btn--small', href: `/admin/write/?id=${row.id}`, 'data-concept-open': String(row.id) }, CONCEPT_GATE_TEXT.open));
     };
+    /** 틀 관문에서 막힘: AI [참고]는 위 안내, 본문 [참고](안내 글자 · 빈 [참고])는 본문 칸의 그 자리를 고르고 초점, 그 밖은 문구만 */
+    const gateFail = (g: Exclude<ReturnType<typeof templateGate>, { ok: true }>, focus: HTMLElement | null = null): void => {
+      if (g.kind === 'concept') return conceptFail(g.message);
+      if (g.kind === 'concept_body') {
+        bodyBox.select(g.start, g.length);
+        return fail(g.message, bodyArea);
+      }
+      fail(g.message, focus);
+    };
 
     function current(): Post {
       return {
@@ -958,10 +988,12 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     const names = notNameStore(ctx.supabase);
     /** 새 글에서 답을 기록하려고 먼저 임시저장으로 넣은 줄(다음 누름은 이 줄을 고친다 — 두 번 넣지 않게) */
     let made: Row | null = null;
-    async function blocked(content: Parameters<typeof postCheckFields>[0], request = false, redraw = false): Promise<boolean> {
+    async function blocked(content: Parameters<typeof postCheckFields>[0] & { category?: unknown }, request = false, redraw = false): Promise<boolean> {
       form.querySelector('[data-check-report]')?.remove();
       const fields = postCheckFields(content);
-      const hits = [...(request ? [] : publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase) })), ...(await nameHits(fields, names, row?.id))];
+      // 본문 "## [참고]" 소제목은 [참고] 상자로 그리는 글(수업 살펴보기)에서만 대괄호 확인에서 뺀다
+      const allowConceptHeading = conceptPost({ type, template: content.template, category: content.category });
+      const hits = [...(request ? [] : publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase), allowConceptHeading })), ...(await nameHits(fields, names, row?.id))];
       if (!redraw && gate.pass(hits)) return false;
       const fix = (x: { field: string; match: string }) => goNameFix(x.match, x.field);
       const ui = nameUi(names, { postId: () => row?.id, redraw: () => void blocked(content, request, true), fix, failed: fail });
@@ -1042,10 +1074,14 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       }
       // 틀 자료(반 목록 · 소식지 자료)가 모양에 맞지 않으면 임시저장만 된다. 방문자 화면은 본문만 그리게 되므로 확인 요청 · 공개 전에 고친다.
       // 모든 저장 길이 같은 관문(../template-gate.ts)을 거친다. 소식지는 이 화면에 입력 칸이 없으므로 글 만들기 화면에서 고친다.
-      const gated = next === 'draft' ? null : templateGate({ template, template_data: templateData(), newsletter_month: row?.newsletter_month });
+      // 본문 · 분류도 넘겨 본문 [참고] 관문(안내 글자가 남음 · 빈 [참고] — ../editor/concept-body.ts)까지 본다.
+      const gated =
+        next === 'draft'
+          ? null
+          : templateGate({ template, template_data: templateData(), newsletter_month: row?.newsletter_month, body: bodyArea.value, type, category: category?.value || null });
       if (gated && !gated.ok) {
-        // AI [참고] 확인 전: 확인 칸은 글 만들기 화면에 있다 — 그 화면으로 바로 여는 단추를 붙인다
-        if (gated.kind === 'concept') return conceptFail(gated.message);
+        // AI [참고] 확인 전: 확인 칸은 글 만들기 화면에 있다 — 그 화면으로 바로 여는 단추를 붙인다(gateFail)
+        if (gated.kind === 'concept' || gated.kind === 'concept_body') return gateFail(gated);
         const focus = gated.kind === 'class_open' ? (classes?.reveal() ?? null) : null;
         return fail(gated.kind === 'newsletter' && row ? `${gated.message} — 소식지 자료는 글 만들기 화면에서 고칩니다.` : gated.message, focus);
       }
@@ -1058,7 +1094,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       const tdata = templateData();
       // 걸린 AI 초안 남음(막음)을 대괄호 확인(한 번 더 누르면 진행)보다 먼저 본다
       if (next !== 'draft' && (await aiLeftBlocked({ title: t, summary: summary.value, body: bodyArea.value }, ACTION_LABEL[action]))) return;
-      if (next !== 'draft' && (await blocked({ title: t, summary: summary.value, body: bodyArea.value, images: photos.images(), attachments: files, template, template_data: tdata }, next !== 'published'))) return;
+      if (next !== 'draft' && (await blocked({ title: t, summary: summary.value, body: bodyArea.value, images: photos.images(), attachments: files, template, template_data: tdata, category: category?.value || null }, next !== 'published'))) return;
       const images = photos.images();
       const payload = postPayload({
         type,
@@ -1114,7 +1150,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (action === 'publish' && soon) return fail(soon);
       if (action === 'publish') {
         const saved = templateGate(row);
-        if (!saved.ok) return saved.kind === 'concept' ? conceptFail(saved.message) : fail(saved.message);
+        if (!saved.ok) return gateFail(saved);
         const pg = photoGate({ ...gateRow(), type: row.type, template: row.template, images: row.images, cover_url: row.cover_url, template_data: row.template_data, body: row.body });
         if (!pg.ok) return fail(pg.message, photoFocus(pg));
       }

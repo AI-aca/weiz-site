@@ -100,7 +100,7 @@ import {
   type NewsletterPanel,
   type PrevLoad,
 } from '../editor/newsletter';
-import { PHOTO_GATE_TEXT, maskedPhotos, photoGate, templateGate, writeOpens } from '../template-gate';
+import { PHOTO_GATE_TEXT, maskedPhotos, notebookPost, photoGate, templateGate, writeOpens } from '../template-gate';
 import { orderChecks, readPhotoChecks, type PhotoCheck } from '../editor/mask/record';
 import { templateCategory, templateGroups } from '../editor/template-pick';
 import { KEEP_NOTE, clearDraft, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
@@ -177,8 +177,8 @@ import { ALLOWED_TEXT, aiAllowedBox, needsRefConfirm } from '../ai-allowed';
 import { ADM_TEXT, admissionClean, admissionFields, admissionProblem, admissionRaw, type AdmissionPanel } from '../editor/admission-fields';
 import type { AiRequestTemplate } from '../ai-sources';
 import { MF_TEXT } from '../make-from-read';
-import { centerPhones, checkList, clearNameBlocked, confirmGate, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
-import { DONE_TEXT, returnedBadge, statusBadge } from '../review-ui';
+import { centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
+import { DONE_TEXT, editedTime, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, publishedOnce, returnReason, statusOf, statusPayload } from '../review';
 import { updatePostIfSame } from '../save';
 import { PAIR_TEXT, createPair, deletePair, eventPayload, isLostRequest, loadEvent, pairErrorText, pairUpdateErrorText, previewEvent, setPairStatus, updatePair } from '../event-pair';
@@ -1037,8 +1037,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         return { message: pg.message, field, step: 'info' };
       }
     }
-    const gated = templateGate({ template: state.template, template_data: tdata() }, undefined, { concept: !forPreview && !forMake });
-    if (!gated.ok) return gated.kind === 'concept' ? { message: gated.message, field: 'concept', step: 'preview' } : { message: gated.message, field: 'classes', step: 'info' };
+    // 본문을 넘기면 본문 [참고] 관문(안내 글자 · 빈 [참고] — ../editor/concept-body.ts)까지 본다. 막히면 주요 정보 걸음 본문 칸의 그 자리를 고른다.
+    const gated = templateGate({ template: state.template, template_data: tdata(), body: state.body, type: typeOf(), category: state.category }, undefined, { concept: !forPreview && !forMake });
+    if (!gated.ok) {
+      if (gated.kind === 'concept') return { message: gated.message, field: 'concept', step: 'preview' };
+      if (gated.kind === 'concept_body') return { message: gated.message, field: `bodyline:${gated.start}:${gated.length}`, step: 'info' };
+      return { message: gated.message, field: 'classes', step: 'info' };
+    }
     if (final && needsConsent(state.category) && !state.consent) {
       return { message: `${ACTION_LABEL[isOwner ? 'publish' : 'request']}하려면 확인이 필요합니다: ${CONSENT_LABEL}`, field: 'consent_confirmed', step: 'info' };
     }
@@ -1411,7 +1416,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function statusLine(): HTMLElement {
     const t = state.template ? TEMPLATES[state.template] : null;
     // 지금 상태 그대로(원장님이 여는 확인 대기 · 공개 소식지를 "임시저장"으로 보이지 않게)
-    const saved = row ? `${STATUS_LABEL[statusOf(row)]} ${formatDateTime(str(row.updated_at))}` : '저장 안 됨';
+    // 마지막으로 고친 때는 글쓰기 화면 머리(posts.ts data-post-edited)와 같은 말(../review-ui.ts editedTime)
+    const saved = row ? [STATUS_LABEL[statusOf(row)], editedTime(row)].filter(Boolean).join(' · ') : '저장 안 됨';
     return h(
       'p',
       { class: 'adm-status-line', 'data-status-line': '' },
@@ -1997,6 +2003,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       },
       onFresh: (url) => fresh.add(url),
       masked: masked(),
+      // 공책 안내 한 줄(가리기 창)은 학습노트 · 우수일기 글에서만(../template-gate.ts notebookPost)
+      notebook: () => notebookPost({ type: typeOf(), template: state.template, category: state.category }),
       initialChecks: state.checks,
       onChange: (before, after) => {
         state.images = photos?.images() ?? state.images;
@@ -3381,7 +3389,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const fields = [...postCheckFields({ ...current(), template_data: tdata() }), ...evFields];
     // AI 칸 이름 물음에서 "이름이 아닙니다"로 답한 낱말은 이 글에서 다시 묻지 않는다(같은 답으로 기록)
     for (const w of ai.answers.notNames) names.set(w, true);
-    const hits = [...publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase) }), ...(await nameHits(fields, names, row?.id))];
+    // 본문 "## [참고]" 소제목은 [참고] 상자로 그리는 글(수업 살펴보기)에서만 대괄호 확인에서 뺀다
+    const hits = [...publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase), allowConceptHeading: conceptPost(current()) }), ...(await nameHits(fields, names, row?.id))];
     return { hits, p: problems(true) };
   }
 
@@ -3544,6 +3553,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const published = st === 'published';
     const type = typeOf();
     const savedFix = afterRequest && wasPublished;
+    // 상태 줄(상태 · 마지막으로 고친 때): 다른 걸음과 같은 자리 — 고쳐서 공개 · 확인 요청 뒤 서버가 돌려준 시각으로 바로 바뀐다
+    scope.append(statusLine());
     if (afterRequest) {
       scope.append(
         h(

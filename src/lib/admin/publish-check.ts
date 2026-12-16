@@ -26,7 +26,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { findBanned } from '../content-rules.ts';
-import { isTemplateCode, templateTexts } from '../post-template.ts';
+import { conceptMode, isTemplateCode, templateTexts } from '../post-template.ts';
 import { inlineText, parseBody } from '../post-body.ts';
 import { isMaskedName } from '../roster-rules.ts';
 import { emailPattern, phoneKey, phonePattern, rrnPattern } from '../privacy-patterns.ts';
@@ -39,6 +39,8 @@ export interface CheckField {
   /** 칸 이름(예: 제목 · 본문) */
   label: string;
   text: string | null | undefined;
+  /** 칸 종류: 'body' = 글 본문(소제목 줄이 있는 칸 — postCheckFields 가 붙인다). 보이는 이름(label)은 바뀔 수 있어 규칙은 이 표식으로 가른다 */
+  kind?: 'body';
 }
 
 export interface CheckHit {
@@ -192,6 +194,11 @@ export function confirmGate(): { pass(hits: CheckHit[], scope?: string): boolean
 // 개인정보 모양(전화번호 · 이메일 · 주민번호)은 품질 채점과 같은 공용 모듈(src/lib/privacy-patterns.ts)에서 가져온다.
 const PLACEHOLDER_RE = /\[[^[\]\n]{1,200}\](?!\()/g;
 const IMAGE_REF_RE = /^\[이미지 \d+\]$/;
+/**
+ * 소제목 머리의 [참고](본문 [참고] 상자 표시 — 방문자 화면에서 [참고] 상자로 옮겨지고 대괄호 글자로 남지 않는다, post-concept.ts CONCEPT_HEAD).
+ * 줄 처음부터 [참고] 앞까지가 정확히 "#" 1~3개 + 빈칸일 때만(post-body.ts HEADING). 줄 가운데 "앞글 ### [참고]"는 소제목이 아니다.
+ */
+const CONCEPT_HEAD_PREFIX_RE = /^#{1,3}[ \t]+$/;
 
 /** 전화번호 비교 값(032-123-4567). 센터 대표 전화를 허용 목록으로 만들 때도 쓴다. */
 export function phoneKeys(text: string | null | undefined): string[] {
@@ -222,13 +229,24 @@ export function sentenceAt(text: string, index: number, length: number): string 
 export interface CheckOptions {
   /** 허용하는 전화번호(센터 대표 전화) — phoneKeys() 값 */
   allowPhones?: Iterable<string>;
+  /**
+   * 본문 소제목 머리 "## [참고]"를 대괄호 확인에서 뺀다. [참고]를 상자로 그리는 글(수업 살펴보기 — conceptPost)에서만 켠다.
+   * 다른 글(공지 · 입시정보 · 센터 이모저모 …)은 방문자 화면에 "[참고]" 글자가 그대로 남으므로 걸린다.
+   */
+  allowConceptHeading?: boolean;
+}
+
+/** [참고] 상자를 그리는 글인가(post-template.ts conceptMode) — publishCheck allowConceptHeading 값 */
+export function conceptPost(p: { type?: unknown; template?: unknown; category?: unknown }): boolean {
+  return conceptMode({ type: p.type, template: p.template, category: typeof p.category === 'string' ? p.category : null } as Parameters<typeof conceptMode>[0]);
 }
 
 export function publishCheck(fields: CheckField[], options: CheckOptions = {}): CheckHit[] {
   const allow = new Set(options.allowPhones ?? []);
   const hits: CheckHit[] = [];
-  for (const { label, text: raw } of fields) {
+  for (const { label, text: raw, kind } of fields) {
     if (!raw) continue;
+    const conceptHeads = Boolean(options.allowConceptHeading) && kind === 'body';
     // 금지 문구 · 개인정보 모양 · 대괄호는 보이지 않는 글자(폭 없는 글자 등)를 지운 글자로 찾는다 — 010(U+200B)-1234-5678 이
     // 빠져나가지 않게(2026-12-07 재채점 N6, 지우는 규칙은 text-guard.ts stripHidden). 보이지 않는 글자 자체는 원래 글자로 본다.
     const text = stripHidden(raw);
@@ -256,6 +274,7 @@ export function publishCheck(fields: CheckField[], options: CheckOptions = {}): 
 
     for (const m of text.matchAll(PLACEHOLDER_RE)) {
       if (IMAGE_REF_RE.test(m[0])) continue;
+      if (conceptHeads && m[0] === '[참고]' && CONCEPT_HEAD_PREFIX_RE.test(text.slice(text.lastIndexOf('\n', m.index - 1) + 1, m.index))) continue;
       add('placeholder', m.index, m[0], m[0], PLACEHOLDER_WHY);
     }
 
@@ -294,7 +313,7 @@ export function postCheckFields(p: {
   return [
     { label: '제목', text: str(p.title) },
     { label: '요약', text: str(p.summary) },
-    { label: '본문', text: str(p.body) },
+    { label: '본문', text: str(p.body), kind: 'body' },
     { label: '사진 설명', text: (p.images ?? []).map((i) => i.alt ?? '').filter(Boolean).join('\n') },
     { label: '첨부 이름', text: (p.attachments ?? []).map((f) => f.name ?? '').filter(Boolean).join('\n') },
     ...templateTexts({ template, template_data: p.template_data ?? null }),
