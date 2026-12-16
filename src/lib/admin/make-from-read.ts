@@ -551,8 +551,8 @@ export function serverLevel(body: unknown): ServerLevel {
 /** 자료로 만들 수 있는 틀(실적 소식은 빼고, 닫힌 틀은 빼고). 소식지는 일정 · 표만(C2). 수업 살펴보기 · 학습노트 · 센터 이모저모는 사진 가리기가 있는 화면으로 안내(MF_GATED) */
 export const MF_KINDS: readonly TemplateCode[] = ['class_open', 'event_notice', 'general_notice', 'admission_story', 'newsletter'];
 
-/** 센터 이모저모(틀 없는 센터 이야기 — posts.ts STORY_CATEGORIES). 틀 이름이 아니라 관문 값 */
-export const MF_DAILY = 'story_daily';
+/** 센터 이모저모(틀 없는 센터 이야기 — posts.ts STORY_CATEGORIES). 틀 이름이 아니라 관문 값 — 서버 제안 낱말과 같다(ai-extract config.ts KINDS center_misc) */
+export const MF_DAILY = 'center_misc';
 /** 자료로 만들기에서 만들지 않고 사진 얼굴 가리기가 있는 화면으로 보내는 것(#162 채점 조건 ②, 총괄 결정 2026-12-17 (가)) */
 export const MF_GATED = ['class_look', 'study_note', MF_DAILY] as const;
 export type MfGated = (typeof MF_GATED)[number];
@@ -580,6 +580,7 @@ export const templateLabel = (t: TemplateCode): string => TEMPLATES[t].label;
 /** 제안 이름(서버 낱말 → 한글 이름. 자유 글은 따로) */
 export function kindLabel(kind: string): string {
   if (kind === 'free') return '자유 글(일반 공지)';
+  if (isGated(kind)) return gateLabel(kind);
   return kind in TEMPLATES ? TEMPLATES[kind as TemplateCode].label : '일반 공지';
 }
 

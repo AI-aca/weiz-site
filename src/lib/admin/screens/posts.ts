@@ -47,6 +47,7 @@ import { LEFT_TEXT, leftLine, leftoverHits, loadAiSources } from '../ai-sources'
 import { CONCEPT_GATE_TEXT, PHOTO_GATE_TEXT, conceptPending, maskedPhotos, photoGate, templateGate, whubImage, writeOpens, type PhotoGateResult } from '../template-gate';
 import { orderChecks, readPhotoChecks } from '../editor/mask/record';
 import { eulReul } from '../../josa';
+import { HANDOFF_TEXT, handoffDraft, takeHandoff } from '../make-from-handoff';
 import { DONE_TEXT, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
 import {
   ACTION_LABEL,
@@ -99,7 +100,11 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     leaveEditor = null;
     clear(body);
     const hash = location.hash;
-    if (hash === '#new') return openEditor(null);
+    if (hash === '#new') {
+      // 자료로 만들기(센터 이모저모)가 넘긴 제목 · 본문: 한 번 꺼내고 바로 지운다(../make-from-handoff.ts)
+      const got = type === 'story' ? takeHandoff(ctx.admin.id) : null;
+      return openEditor(null, got ? handoffDraft(got) : null, got !== null);
+    }
     const m = /^#edit-(\d+)$/.exec(hash);
     if (m) {
       const saved = justSaved;
@@ -301,8 +306,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     openEditor(data as Row);
   }
 
-  /** restore 를 주면 기기 보관본으로 칸을 채운다(이어 쓰기). */
-  function openEditor(row: Row | null, restore: Draft | null = null): void {
+  /** restore 를 주면 기기 보관본으로 칸을 채운다(이어 쓰기). fromMakeFrom = 자료로 만들기가 넘긴 글(맨 위 안내 한 줄) */
+  function openEditor(row: Row | null, restore: Draft | null = null, fromMakeFrom = false): void {
     // 소식지 자료는 글 만들기 화면에만 입력 칸이 있다. 그 화면이 여는 소식지(임시저장 · 원장님은 모든 상태)는 그리로 보낸다(template-gate.ts writeOpens).
     // 설명회·간담회 안내 글도 그 화면으로(글만 따로 바꾸면 DB 짝 규칙이 거절한다). 통합 입시정보 틀 글도 원장님은 그 화면으로(writeOpens)
     // 확인을 기다리는 AI [참고]가 있는 수업 살펴보기 글도(확인 칸이 그 화면 미리보기에만 있다 — template-gate.ts conceptPending)
@@ -792,7 +797,28 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     // 가리기를 거치지 않은 사진이 있는 옛 글: 글 맨 위에 한 번(무엇을 해야 하는지 — PR #159 채점 C-a)
     const oldCount = masked ? photos.images().filter((i) => !photos.checks().some((c) => c.url === i.url) && !(row && whubImage({ ...row, images: start.images }, i.url))).length : 0;
     const oldNote = oldCount ? h('p', { class: 'adm-lock-note', role: 'note', 'data-unmasked-note': String(oldCount) }, PHOTO_GATE_TEXT.oldPost(oldCount)) : null;
-    body.append(head, ...[lockNote, reasonNote, oldNote, banner].filter((el): el is HTMLElement => el !== null), form);
+    // 자료로 만들기에서 넘겨받은 글: 맨 위 한 줄(닫을 수 있음). 사진 가리기 · 이름 검사 · 확인 요청 관문은 다른 글과 같다
+    const handNote = fromMakeFrom
+      ? h(
+          'div',
+          { class: 'adm-return-box', role: 'note', 'data-mf-handoff-note': '' },
+          h('p', {}, HANDOFF_TEXT.note),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'adm-btn adm-btn--small',
+              'data-mf-handoff-close': '',
+              onclick: () => {
+                handNote?.remove();
+                title.focus();
+              },
+            },
+            HANDOFF_TEXT.close,
+          ),
+        )
+      : null;
+    body.append(head, ...[handNote, lockNote, reasonNote, oldNote, banner].filter((el): el is HTMLElement => el !== null), form);
     const stopKeyboard = followKeyboard(bar);
     // 초점 받은 칸이 아래 고정 줄에 겹치지 않게(360px · 버튼 넷에서 본문 칸 아래가 가려졌다)
     const stopFocusFit = keepFocusAboveBar(form, bar);

@@ -8,6 +8,7 @@ import { getSupabase } from '../supabase';
 import { clear, h } from './dom';
 import { accountDraftCount, forgetAccount, notePurged, purgeExpired, purgedText, takePurged, watchOtherTabLogout } from './editor/draft';
 import { FLUSH_EVENT } from './editor/post-form';
+import { forgetHandoffs } from './make-from-handoff';
 import { removeMedia } from './media';
 import { refreshNavCount } from './review-queue';
 
@@ -118,6 +119,8 @@ export async function logout(supabase: SupabaseClient, adminId: string | null): 
     // 보관본에만 있던 새 사진 · 파일은 보관함에서도 지운다(로그인한 채로 — 실패해도 로그아웃은 한다)
     for (const url of forgetAccount(adminId)) await removeMedia(supabase, url).catch(() => false);
   }
+  // 자료로 만들기가 이 탭에 잠깐 둔 넘기기 글도(관리자와 관계없이 — 다음 사람이 같은 탭에서 읽지 못하게)
+  forgetHandoffs();
   await supabase.auth.signOut();
   location.assign('/admin/login/');
 }
@@ -245,6 +248,7 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
       : showState('로그인이 만료되었습니다', '다시 로그인하세요.', [loginLink()]);
   watchOtherTabLogout(() => {
     otherTabLogout = true;
+    forgetHandoffs();
     runUnmounts();
     signedOut();
   });

@@ -122,9 +122,8 @@ const JOSA_PAREN_RE = /은\(는\)|는\(은\)|이\(가\)|가\(이\)|을\(를\)|�
 /**
  * josa-paren 이 보지 않는 파일과 까닭(지금 코드의 남긴 곳).
  * - src/lib/josa.ts: 조사 도우미 자체 — 받침을 알 수 없는 글자(영문 등) 뒤에만 괄호 꼴을 돌려준다.
- * - src/lib/admin/make-from-read.ts: 자료로 만들기 글자(gate · kindChosen) — makefrom-gaps 작업이 맡는다(관리자 작은 고침 2, 2026-12-17). 그 작업이 고치면 이 줄을 뺀다.
  */
-export const JOSA_PAREN_SKIP = new Set(['src/lib/josa.ts', 'src/lib/admin/make-from-read.ts']);
+export const JOSA_PAREN_SKIP = new Set(['src/lib/josa.ts']);
 /** 화면 · 서버가 돌려주는 글자를 담는 코드 파일(시험 · 서버 함수용 복사본 _shared 는 뺀다 — 원본 src/lib 을 본다) */
 export function isJosaParenTarget(f) {
   if (JOSA_PAREN_SKIP.has(f)) return false;

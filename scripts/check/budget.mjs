@@ -51,6 +51,32 @@ export const BUDGET = {
   renderBlockingCssGzip: 16 * 1024,
 };
 
+/** 이 비율을 넘으면 실패는 아니지만 알림 줄을 낸다(한도에 꽉 차기 전에 알기 — 2026-12-17 렌더를 막는 CSS 가 16.0/16KB 로 며칠 남은 일) */
+export const BUDGET_WARN_RATIO = 0.95;
+
+/**
+ * 한도의 95% 를 넘은(한도 안) 예산 — 첫 화면 JS · 렌더를 막는 CSS · preload 글꼴 · 첫 화면 이미지 중 가장 큰 쪽.
+ * @param {{ url: string, js: number, css: number, fontBytes: number, imageMax: number }[]} pages checkBudget 의 pages
+ * @returns {{ key: string, label: string, url: string, value: number, limit: number }[]}
+ */
+export function budgetWarnings(pages, budget = BUDGET, ratio = BUDGET_WARN_RATIO) {
+  const items = [
+    { key: 'js', label: '첫 화면 JS(gzip)', limit: budget.firstScreenJsGzip },
+    { key: 'css', label: '렌더를 막는 CSS(gzip)', limit: budget.renderBlockingCssGzip },
+    { key: 'fontBytes', label: 'preload 글꼴', limit: budget.preloadFontBytes },
+    { key: 'imageMax', label: '첫 화면 이미지', limit: budget.firstScreenImageBytes },
+  ];
+  const out = [];
+  for (const it of items) {
+    let top = null;
+    for (const p of pages) if ((p[it.key] ?? 0) > (top?.[it.key] ?? -1)) top = p;
+    if (!top) continue;
+    const value = top[it.key] ?? 0;
+    if (value > it.limit * ratio && value <= it.limit) out.push({ key: it.key, label: it.label, url: top.url, value, limit: it.limit });
+  }
+  return out;
+}
+
 const FIX = {
   js:
     '첫 화면 JS 가 성능 예산을 넘었습니다. 모바일(느린 4G)에서 JS 가 크면 첫 화면이 늦게 반응합니다(docs/09 목표 50KB gzip). ' +
