@@ -38,6 +38,8 @@ import {
   withExtras,
   withFixes,
   withNames,
+  blockAfter,
+  type MfBlock,
   readSchoolNames,
 } from '../make-from-check';
 import { MF_ASK_TEXT, missingAsks } from '../make-from-ask';
@@ -102,7 +104,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     /** [노란 칸 n곳 모두 맞음]으로 맞음이 된 칸(되돌리기) */
     okAll: string[] | null;
     /** ③ [이어서 글 만들기]를 막은 까닭(풀리면 맨 아래 오류 글을 지운다) */
-    blockedBy: 'names' | 'pending' | 'month' | null;
+    blockedBy: MfBlock | null;
     /** 펼친 반(반이 FOLD_MIN 개 이상일 때) */
     open: Set<number>;
     /** 반 보기: 모든 반 · 확인할 반(노란 칸 · 빈 필수 칸이 있는 반) */
@@ -987,12 +989,11 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     // [이어서 글 만들기]로 막힌 뒤 이름 물음에 다 답했거나 노란 칸을 다 확인했으면(소식지는 달을 고르면) 맨 아래 남은 오류 글을 지운다.
     // 아직 남았으면 노란 칸 수만 지금 값으로
     if (st.blockedBy && st.error) {
-      const left = st.blockedBy === 'pending' ? pending().length : 0;
-      const still = st.blockedBy === 'names' ? namesOpen(st.names, st.answers) : st.blockedBy === 'pending' ? left > 0 : !nlMonthOf(x);
-      if (!still) {
+      const r = blockAfter(st.blockedBy, { names: namesOpen(st.names, st.answers), pending: pending().length, month: Boolean(nlMonthOf(x)) });
+      if (r.clear) {
         st.error = '';
         st.blockedBy = null;
-      } else if (st.blockedBy === 'pending') st.error = MF_TEXT.pending(left);
+      } else if (r.pending !== null) st.error = MF_TEXT.pending(r.pending);
     }
     const scope = h('div', {
       'data-mf-stage': 'check',

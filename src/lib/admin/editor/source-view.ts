@@ -39,6 +39,8 @@ export const SOURCE_TEXT = {
 
 /** 사실 조각이 이보다 많으면 목록을 처음에 접는다(반 40개면 조각이 수백 줄 — 쪽의 절반 가까이, #184 채점) */
 export const FACTS_FOLD = 8;
+/** 사실 조각 목록을 처음에 접는가 */
+export const factsFolded = (n: number): boolean => n > FACTS_FOLD;
 
 const KINDS: readonly SourceKind[] = ['memo', 'docx', 'pdf', 'image'];
 const HANGUL: readonly HangulFormat[] = ['hwp', 'hwpx'];
@@ -248,7 +250,7 @@ export function sourceView(r: ExtractRecord & { lost?: boolean }, o: SourceViewO
   });
   const factsTitle = h('p', { class: 'adm-progress__t' }, r.facts.length ? (text ? SOURCE_TEXT.factsTitle : SOURCE_TEXT.factsTitleNoText) : SOURCE_TEXT.none);
   // 조각이 많으면 접어 둔다(원문 상자 · 원문 자리 옮기기는 그대로 — 원장님 확인 화면도 같은 조각)
-  if (r.facts.length > FACTS_FOLD) {
+  if (factsFolded(r.facts.length)) {
     el.append(
       h(
         'details',

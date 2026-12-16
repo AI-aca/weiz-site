@@ -43,9 +43,9 @@ import {
   yellowKeys,
   type MfExtracted,
 } from '../make-from-read.ts';
-import { SCHOOL_READ_LIMIT, readSchoolNames, schoolNamesOf, FIX_LIMITS, MF_FIX_TEXT, fillAsks, fixBlock, fixField, toneBlock, withExtras, withFixes, FOLD_MIN, MF_CHECK_TEXT, classLine, classOf, classStates, nameAsks, namesOpen, restoredWheres, stateLine, whereKey, withNames } from '../make-from-check.ts';
+import { blockAfter, SCHOOL_READ_LIMIT, readSchoolNames, schoolNamesOf, FIX_LIMITS, MF_FIX_TEXT, fillAsks, fixBlock, fixField, toneBlock, withExtras, withFixes, FOLD_MIN, MF_CHECK_TEXT, classLine, classOf, classStates, nameAsks, namesOpen, restoredWheres, stateLine, whereKey, withNames } from '../make-from-check.ts';
 import { MF_FILES_TEXT, addBlock, filesOf, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files.ts';
-import { SOURCE_TEXT, findQuote, quoteSpans, readExtractRecord, sourceLabel } from '../editor/source-view.ts';
+import { FACTS_FOLD, factsFolded, SOURCE_TEXT, findQuote, quoteSpans, readExtractRecord, sourceLabel } from '../editor/source-view.ts';
 import { EMPTY_EVENT_FORM } from '../post-event-input.ts';
 import { maskMemo, noAnswers } from '../ai-write.ts';
 import { handle } from '../../../../supabase/functions/ai-extract/handler.ts';
@@ -889,4 +889,21 @@ test('고쳐 넣기 학교 이름: 낱말 꼴로 안 잡히는 이름도 목록(
   assert.deepEqual(calls, ['from results', 'select school', 'not school is null', `limit ${SCHOOL_READ_LIMIT}`]);
   assert.equal(SCHOOL_READ_LIMIT, 2000);
   await assert.rejects(readSchoolNames(q({ data: null, error: { message: '네트워크' } })));
+});
+
+test('막힌 뒤 오류 글: 이름 물음을 다 답하면 · 노란 칸을 다 확인하면 · 소식지 달을 고르면 지움, 노란 칸이 남았으면 남은 수로', () => {
+  const now = (o: Partial<{ names: number; pending: number; month: boolean }>) => ({ names: 0, pending: 0, month: false, ...o });
+  assert.deepEqual(blockAfter('names', now({ names: 1 })), { clear: false, pending: null });
+  assert.deepEqual(blockAfter('names', now({ names: 0, pending: 3 })), { clear: true }, '이름 물음만 보고 지움');
+  assert.deepEqual(blockAfter('pending', now({ pending: 2 })), { clear: false, pending: 2 });
+  assert.deepEqual(blockAfter('pending', now({ pending: 1 })), { clear: false, pending: 1 }, '남은 수로 고침');
+  assert.deepEqual(blockAfter('pending', now({ pending: 0, names: 1 })), { clear: true });
+  assert.deepEqual(blockAfter('month', now({ month: false })), { clear: false, pending: null });
+  assert.deepEqual(blockAfter('month', now({ month: true })), { clear: true });
+});
+
+test(`사실 조각 목록: ${FACTS_FOLD}개를 넘으면 처음에 접음 · "사실 조각 n개 보기"`, () => {
+  assert.equal(FACTS_FOLD, 8);
+  assert.deepEqual([0, 1, 8, 9, 40].map(factsFolded), [false, false, false, true, true]);
+  assert.equal(SOURCE_TEXT.factsMore(12), '사실 조각 12개 보기');
 });
