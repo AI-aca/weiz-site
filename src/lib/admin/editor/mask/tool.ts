@@ -105,6 +105,11 @@ export interface MaskToolOptions {
   detectTimeoutMs?: number;
   /** 닫은 뒤 초점을 돌려줄 요소 */
   opener?: HTMLElement | null;
+  /**
+   * 공책 사진 글(학습노트 및 우수일기 — template-gate.ts notebookPost)이면 확인 칸 위에 공책 안내 한 줄(data-mask-notebook, record.ts NOTEBOOK_ASK)을 둔다.
+   * 그 밖 글 갈래에서는 두지 않는다. 막지 않는 안내일 뿐 — 확인 칸 · 올리기 관문(blocked)은 이 값과 관계없이 같다.
+   */
+  notebook?: boolean;
 }
 
 export type MaskOutcome =
@@ -187,8 +192,6 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     let ask: 'auto' | 'close' | null = null;
     /** 닫기 물음이 묻는 닫는 방법(닫기 · 건너뛰기 · 그만두기) */
     let closeAs: 'cancel' | 'skip' | 'stop' = 'cancel';
-    /** 자동 찾기가 얼굴을 하나도 찾지 못함(교재 · 공책 사진 한 줄을 확인 칸 위에) */
-    let noFaces = false;
     /** 확인 칸에 표시했을 때의 가린 모양(markSignature). 모양이 바뀌면 표시를 풀고 다시 확인받는다. */
     let checkedFor: string | null = null;
     /** 물음을 띄웠을 때의 상태(askState: 가린 모양 + 미확인 자동). 바뀌면 물음을 닫는다(지난 내용을 묻는 물음이 남지 않게). */
@@ -311,7 +314,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
 
     const checkbox = h('input', { id: confirmId, type: 'checkbox', class: 'adm-check__box', 'data-mask-confirm': '' });
     const checkText = h('span', {});
-    const notebookEl = h('p', { class: 'adm-mask__notebook', hidden: true, 'data-mask-notebook': '' }, NOTEBOOK_ASK);
+    const notebookEl = h('p', { class: 'adm-mask__notebook', hidden: options.notebook !== true, 'data-mask-notebook': '' }, NOTEBOOK_ASK);
     const confirmBox = h('div', { class: 'adm-mask__confirm' }, notebookEl, h('label', { class: 'adm-check', for: confirmId }, checkbox, checkText));
     const msg = h('p', { class: 'adm-mask__msg', 'aria-live': 'assertive', 'data-mask-msg': '' });
     const askText = h('p', {});
@@ -566,7 +569,6 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       if (ask && (askFor !== askState(marks) || (ask === 'auto' && !checkbox.checked))) hideAsk();
       if (!sel || closed) delete stage.dataset.handle;
       checkText.textContent = confirmLabel(marks);
-      notebookEl.hidden = !noFaces;
       checkbox.disabled = busy;
       closeBtn.disabled = busy;
       if (skipBtn) skipBtn.disabled = busy;
@@ -1099,7 +1101,6 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
           // 찾은 곳이 있는데 모두 이미 가려져 있으면(찾는 동안 손으로 가림) "찾지 못했습니다"가 아니다
           const seen = facesFromBoxes(Array.isArray(boxes) ? boxes : [], size(), [], nextId, nextVariant).length;
           detectNote = seen > 0 ? DETECT_TEXT.covered(seen) : DETECT_TEXT.zero;
-          noFaces = seen === 0;
         }
       } catch {
         if (closed) return;

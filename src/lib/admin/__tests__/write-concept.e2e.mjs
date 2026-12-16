@@ -8,6 +8,9 @@
  * - [참고] 빼기(한 번 묻기) → 확인 칸이 사라지고 저장 요청에 concept 없음
  * - 원장님 글쓰기 화면(#edit-): 확인 전 AI [참고]가 있는 공개 글은 글 만들기 화면으로 넘어간다. 확인한 [참고]가 있는 글은 그 화면에서 고쳐 저장해도 concept 가 남는다
  * - 확인 대기 화면: 확인 전 AI [참고]는 [공개]를 막고 [글 만들기 화면에서 열기] 단추
+ * - 손으로 쓰는 수업 살펴보기(flow-fix-f 다): 글쓰기 화면 본문 서식 줄의 [참고 넣기](분류가 수업 살펴보기일 때만) → 본문 끝에 틀 · 또 누르면 그 자리로 →
+ *   안내 글자 · 빈 원리는 확인 요청을 막고 본문의 그 자리를 고름 → 채우면 요청. AI [참고]가 있는 글은 넣지 않고 안내. 확인 대기 화면도 [공개]를 막음
+ * - 머리의 마지막으로 고친 때(flow-fix-f 가): 글쓰기 화면 고쳐서 공개 · 확인 요청 뒤 · 글 만들기 화면 확인 요청 뒤 상태 줄이 서버 시각으로 바로 바뀜
  * 시험 글자에는 "[가짜]"를 붙인다. 캡처: reports/write-concept/*.png
  */
 import assert from 'node:assert/strict';
@@ -17,6 +20,7 @@ import { MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
 import { checkBar, request, stepNow, waitDrawn } from './write.e2e.mjs';
 import { CONCEPT_GATE_TEXT } from '../template-gate.ts';
 import { LOOK_CONCEPT_TEXT } from '../editor/look-concept.ts';
+import { CONCEPT_BODY_TEXT, CONCEPT_SKELETON } from '../editor/concept-body.ts';
 
 const OUT = path.join(ROOT, 'reports', 'write-concept');
 const STORE = 'https://fake.supabase.co/storage/v1/object/public/media/songdo/posts/2026/';
@@ -106,6 +110,8 @@ export async function writeConceptScenarios({ scenario, newPage, ref, base }) {
       await shot(page, `concept-checked-${width}.png`);
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await request(page);
+      // 완료 화면에도 상태 줄(상태 · 마지막으로 고친 때 — 서버가 돌려준 시각, 가짜 DB 는 2026-12-06T0n:00Z)
+      assert.match((await page.locator('[data-write-step="request"] [data-status-line]').innerText()).replace(/\s+/g, ' '), /확인 대기 · 마지막으로 고친 때 2026\. 12\. 06\. /);
       const saved = patches(log).at(-1).body;
       assert.equal(saved.status, 'pending');
       assert.equal(saved.template_data.lesson, '[가짜] 물의 상태 변화를 본 수업');
@@ -173,6 +179,13 @@ export async function writeConceptScenarios({ scenario, newPage, ref, base }) {
     // 확인한 [참고]: 글쓰기 화면에서 요약을 고쳐 [고쳐서 공개] → concept 그대로
     await page.goto(`${base}/admin/stories/#edit-74`);
     await page.locator('[data-post-form], form').first().waitFor();
+    // 머리: 마지막으로 고친 때(연 줄의 updated_at — 한국 시간)
+    assert.equal(await page.locator('[data-post-edited]').innerText(), '마지막으로 고친 때 2026. 12. 15. 10:00');
+    // AI 가 쓴 [참고]가 있는 글: [참고 넣기]는 보이되 넣지 않고 글 만들기 화면 안내만(두 번째 상자를 만들지 않음)
+    const before = await page.locator('textarea[data-field="body"]').inputValue();
+    await page.locator('[data-format="concept"]').click();
+    await page.locator('[data-admin-toast]', { hasText: CONCEPT_BODY_TEXT.aiHas }).waitFor();
+    assert.equal(await page.locator('textarea[data-field="body"]').inputValue(), before);
     const summary = page.locator('textarea[data-field="summary"], [data-field="summary"]').first();
     await summary.fill('[가짜] 고친 요약입니다.');
     const fix = page.locator('[data-post-actions] button', { hasText: '고쳐서 공개' });
@@ -185,6 +198,9 @@ export async function writeConceptScenarios({ scenario, newPage, ref, base }) {
     const saved = patches(log).at(-1)?.body;
     assert.ok(saved, '고쳐서 공개 요청이 없습니다');
     assert.deepEqual(saved.template_data.concept, { ...CONCEPT, checked_by_teacher: true }, '글쓰기 화면 저장에서 [참고]가 사라졌습니다');
+    // 고쳐서 공개 뒤: 알림이 사라져도 머리의 마지막으로 고친 때가 서버 시각으로 바뀌어 남는다
+    await page.waitForFunction(() => /^마지막으로 고친 때 2026\. 12\. 06\. /.test(document.querySelector('[data-post-edited]')?.textContent ?? ''));
+    assert.equal(await page.locator('[data-post-state]').getAttribute('data-post-state'), 'published');
   });
 
   await scenario('[참고] 360px 원장님 확인 대기: 확인 전 AI [참고]는 [공개]를 막고 [글 만들기 화면에서 열기] 단추', async () => {
@@ -272,4 +288,112 @@ export async function writeConceptScenarios({ scenario, newPage, ref, base }) {
       assert.deepEqual(saved, { ...rest, title: '[가짜] 고친 제목', definition: '[가짜] 고친 용어 뜻입니다.', examples: [...CONCEPT.examples, '[가짜] 얼음물 컵 겉에 물방울이 맺힙니다.'], checked_by_teacher: true });
     });
   }
+
+  // 손으로 쓰는 수업 살펴보기(flow-fix-f 다): 글쓰기 화면(#edit-) 본문 서식 줄의 [참고 넣기]
+  for (const width of [360, 1280]) {
+    await scenario(`[참고 넣기] ${width}px 운영실 글쓰기 화면: 수업 살펴보기일 때만 단추 → 본문 끝에 틀 · 또 누르면 그 자리로 → 안내 글자 · 빈 원리는 확인 요청을 막고 그 자리 → 채우면 요청 · 머리 시각 바뀜`, async () => {
+      const height = 844;
+      const page = await newPage(width, { height });
+      const row = handRow(81, 'draft');
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [row], post_sources: [] } });
+      await page.goto(`${base}/admin/stories/#edit-81`);
+      const body = page.locator('textarea[data-field="body"]');
+      await body.waitFor();
+      const picked = () => body.evaluate((el) => el.value.slice(el.selectionStart, el.selectionEnd));
+      const btn = page.locator('[data-format="concept"]');
+      assert.equal(await btn.isVisible(), false, '센터 이모저모 글에 [참고 넣기]가 보입니다');
+      await page.getByLabel('분류').selectOption('수업 살펴보기');
+      assert.equal(await btn.isVisible(), true, '수업 살펴보기로 바꿨는데 [참고 넣기]가 없습니다');
+      assert.equal((await btn.innerText()).trim(), CONCEPT_BODY_TEXT.button);
+      await checkScreen(page, `[참고 넣기] 단추 ${width}`, width);
+      await shot(page, `concept-body-before-${width}.png`);
+      // 커서가 본문 가운데 있어도 본문 끝에 넣는다(가운데 넣으면 뒤 문단이 상자로 빨려 들어감) · 제목 안내 글자를 고른다
+      await body.evaluate((el) => el.setSelectionRange(3, 3));
+      await btn.click();
+      const v1 = await body.inputValue();
+      assert.equal(v1, `${row.body}\n\n${CONCEPT_SKELETON}\n`);
+      assert.equal(await picked(), CONCEPT_BODY_TEXT.titleGuide);
+      await page.locator('[data-admin-toast]', { hasText: CONCEPT_BODY_TEXT.inserted }).waitFor();
+      await checkScreen(page, `[참고 넣기] 넣음 ${width}`, width);
+      await shot(page, `concept-body-inserted-${width}.png`);
+      // 또 누르면 넣지 않고 그 소제목 줄로
+      await body.evaluate((el) => el.setSelectionRange(0, 0));
+      await btn.click();
+      assert.equal(await body.inputValue(), v1, '두 번째 [참고]를 넣었습니다');
+      assert.equal(await picked(), `## [참고] ${CONCEPT_BODY_TEXT.titleGuide}`);
+      await page.locator('[data-admin-toast]', { hasText: CONCEPT_BODY_TEXT.moved }).waitFor();
+      // 안내 글자가 남은 채 확인 요청 → 막고 본문의 그 자리를 고름 · 고치는 법은 본문 칸 바로 아래(../field-error.ts) · 저장 요청 없음
+      const req = page.getByRole('button', { name: '확인 요청', exact: true });
+      await req.click();
+      const fieldErr = page.locator('.adm-field--body [data-field-error]');
+      await fieldErr.waitFor();
+      assert.equal((await fieldErr.innerText()).trim(), CONCEPT_BODY_TEXT.guideLeft('[참고] 제목'));
+      assert.equal(await body.getAttribute('aria-invalid'), 'true');
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'body');
+      assert.equal(await picked(), CONCEPT_BODY_TEXT.titleGuide);
+      assert.equal(patches(log).length, 0, '안내 글자가 남았는데 저장 요청이 갔습니다');
+      await checkBar(page, `[참고 넣기] 막힘 ${width}`, width, height);
+      await shot(page, `concept-body-blocked-${width}.png`);
+      // 안내 글자를 지우고 원리만 비우면 원리 소제목을 고르고 막는다
+      let v = v1
+        .replace(CONCEPT_BODY_TEXT.titleGuide, '[가짜] 증발')
+        .replace(CONCEPT_BODY_TEXT.definitionGuide, '[가짜] 액체가 기체로 바뀌는 것입니다.')
+        .replace(`${CONCEPT_BODY_TEXT.principleGuide}\n\n`, '')
+        .replace(`- ${CONCEPT_BODY_TEXT.examplesGuide}`, '- [가짜] 젖은 빨래가 마릅니다.');
+      await body.fill(v);
+      await req.click();
+      await page.waitForFunction((m) => document.querySelector('.adm-field--body [data-field-error]')?.textContent?.trim() === m, LOOK_CONCEPT_TEXT.needPrinciple);
+      assert.equal(await picked(), '### 원리');
+      assert.equal(patches(log).length, 0, '원리가 빈 [참고]인데 저장 요청이 갔습니다');
+      // 채우면 요청(소제목 머리의 [참고]는 대괄호 확인을 묻지 않는다 — "[가짜]"는 묻는다)
+      v = v.replace('### 원리\n\n', '### 원리\n\n[가짜] 열을 받으면 물이 수증기로 바뀝니다.\n\n');
+      await body.fill(v);
+      assert.equal(await page.locator('[data-post-edited]').innerText(), '마지막으로 고친 때 2026. 12. 15. 10:00');
+      await req.click();
+      const confirm = page.getByText('같은 버튼을 한 번 더 누르면', { exact: false });
+      for (let i = 0; i < 200 && !patches(log).length; i++) {
+        if (await confirm.count()) await req.click();
+        await page.waitForTimeout(100);
+      }
+      const saved = patches(log).at(-1)?.body;
+      const shown = await page.evaluate(() => [...document.querySelectorAll('[data-post-error], [data-field-error]')].filter((e) => !e.hidden && e.textContent.trim()).map((e) => e.textContent.trim()).join(' / '));
+      assert.ok(saved, `확인 요청이 없습니다: ${shown}`);
+      assert.equal(saved.status, 'pending');
+      assert.equal(saved.category, '수업 살펴보기');
+      assert.equal(saved.body, v.trimEnd(), '저장 본문(끝 빈 줄은 저장 때 정리)');
+      // 확인 요청 뒤 머리: 확인 대기 · 요청 시각 · 마지막으로 고친 때(서버 시각)
+      await page.waitForFunction(() => document.querySelector('[data-post-state]')?.getAttribute('data-post-state') === 'pending');
+      assert.match(await page.locator('[data-post-edited]').innerText(), /^마지막으로 고친 때 2026\. 12\. 06\. /);
+      await shot(page, `concept-body-requested-${width}.png`);
+    });
+  }
+
+  await scenario('[참고 넣기] 360px 원장님 확인 대기: 안내 글자가 남은 손글 [참고]는 [공개]를 막고 고칠 곳을 알림', async () => {
+    const page = await newPage(360);
+    const row = handRow(82, 'pending', { category: '수업 살펴보기', body: `${handRow(82, 'pending').body}\n\n${CONCEPT_SKELETON}\n`, requested_at: '2026-12-15T01:00:00Z', requested_by: MANAGER.id });
+    const log = await mock(page, ref, { admin: OWNER, tables: { posts: [row], post_sources: [] }, counts: { posts: 1 } });
+    await page.goto(`${base}/admin/review/#post-82`);
+    const note = page.locator('[data-review-concept-body]');
+    await note.waitFor();
+    assert.match(await note.innerText(), /\[참고\] 제목에 안내 글자가 남아 있습니다/);
+    const publish = page.getByRole('button', { name: '공개', exact: true });
+    const err = page.locator('[data-post-error]:not([hidden])');
+    for (let i = 0; i < 4 && !/안내 글자/.test((await err.count()) ? await err.innerText() : ''); i++) {
+      await publish.click();
+      await page.waitForTimeout(150);
+    }
+    assert.match(await err.innerText(), /안내 글자가 남아 있습니다/);
+    assert.equal(patches(log).length, 0, '안내 글자가 남았는데 공개 요청이 갔습니다');
+    await shot(page, 'concept-body-review-360.png');
+  });
+}
+
+/** 손으로 쓴 센터 이야기(틀 없음 · 사진 없음) */
+function handRow(id, status, over = {}) {
+  return {
+    id, type: 'story', center_id: 'songdo', category: '센터 이모저모', title: '[가짜] 물이 끓는 모습을 본 수업', summary: '[가짜] 물을 끓여 보았습니다.',
+    body: '[가짜] 물을 냄비에 담아 끓였습니다.', cover_url: null, images: [], attachments: [],
+    pinned: false, consent_confirmed: false, status, published_at: null, requested_at: null, requested_by: null, reviewed_at: null, return_reason: null,
+    author_id: MANAGER.id, template: null, template_data: null, created_at: '2026-12-15T00:00:00Z', updated_at: '2026-12-15T01:00:00Z', ...over,
+  };
 }
