@@ -62,6 +62,12 @@ export function pickFile(f: { name: string; type: string; size: number }): FileP
 
 // ── 화면 문구(계획서 1-7 "안내 문구") ─────────────────────
 
+/** 은 · 는(끝 글자 받침으로) */
+const topic = (w: string): string => {
+  const c = w.trim().charCodeAt(w.trim().length - 1) - 0xac00;
+  return c >= 0 && c < 11172 && c % 28 !== 0 ? '은' : '는';
+};
+
 export const MF_TEXT = {
   title: '자료로 만들기',
   intro: '메모 · 워드 · 한글 · PDF · 사진을 넣으면 AI 가 글 종류를 고르고 칸을 채웁니다. 자료에 있는 값만 넣고, 짐작한 값은 노란 칸으로 보입니다.',
@@ -86,9 +92,11 @@ export const MF_TEXT = {
   oneFile: '지금은 파일을 하나씩만 읽습니다.',
   /** 자료 읽기가 꺼져 있음(mode_off) */
   off: '자료 읽기가 지금 꺼져 있습니다. 칸에 직접 넣어 쓰세요.',
-  /** 사진 가리기가 있는 글 만들기로 안내(수업 살펴보기 · 학습노트 — #162 채점 조건 ②) */
-  gate: (label: string) => `${label}은(는) 사진 얼굴 가리기를 거쳐야 해서 글 만들기 화면에서 씁니다.`,
-  gateGo: (label: string) => `글 만들기에서 ${label} 쓰기`,
+  /** 사진 가리기가 있는 화면으로 안내(수업 살펴보기 · 학습노트 → 글 만들기, 센터 이모저모 → 센터 이야기 글쓰기 — #162 채점 조건 ②) */
+  gate: (label: string, where = '글 만들기') => `${label}${topic(label)} 사진 얼굴 가리기를 거쳐야 해서 ${where} 화면에서 씁니다.`,
+  gateGo: (label: string, where = '글 만들기') => `${where}에서 ${label} 쓰기`,
+  /** 관문 아래 한 줄: 읽은 글자 · 사진은 넘어가지 않는다(다시 써야 함을 미리 알림) */
+  gateNoText: '자료의 글자 · 사진은 넘어가지 않습니다. 그 화면에서 다시 써 주세요.',
   privacy: '학생 이름 · 전화번호가 든 자료는 올리지 마세요',
   docxNote: '워드 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
   hwpNote: '한글 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
@@ -113,6 +121,8 @@ export const MF_TEXT = {
   kindOther: '다른 종류',
   kindChosen: (label: string) => `${label}(으)로 만듭니다.`,
   newsletter: '소식지는 [직접 쓰기]의 소식지 틀에서 일정 메모로 채웁니다. 이 자료는 일반 공지로 만듭니다.',
+  /** 소식지(자료로 만들기 C2): AI 문장은 쓰지 않고 일정 · 표만 소식지 칸으로 */
+  nlNote: '소식지는 AI 문장을 쓰지 않습니다. 자료의 일정은 주요 일정으로, 표는 소식 카드로 넣습니다.',
   checkTitle: '확인',
   checkHelp: '노란 칸은 짐작했거나 파일에서 읽은 값입니다. 맞으면 [맞음], 아니면 [비우고 직접 넣기]를 누르세요.',
   ok: '맞음',
@@ -536,15 +546,20 @@ export function serverLevel(body: unknown): ServerLevel {
 
 // ── 글 종류 ─────────────────────────────────────────────
 
-/** 자료로 만들 수 있는 틀(소식지 · 실적 소식은 빼고, 닫힌 틀은 빼고). 수업 살펴보기 · 학습노트는 사진 가리기가 있는 글 만들기로 안내(MF_GATED) */
-export const MF_KINDS: readonly TemplateCode[] = ['class_open', 'event_notice', 'general_notice', 'admission_story'];
+/** 자료로 만들 수 있는 틀(실적 소식은 빼고, 닫힌 틀은 빼고). 소식지는 일정 · 표만(C2). 수업 살펴보기 · 학습노트 · 센터 이모저모는 사진 가리기가 있는 화면으로 안내(MF_GATED) */
+export const MF_KINDS: readonly TemplateCode[] = ['class_open', 'event_notice', 'general_notice', 'admission_story', 'newsletter'];
 
-/** 자료로 만들기에서 만들지 않고 글 만들기 화면으로 보내는 틀(사진 얼굴 가리기를 거쳐야 함 — #162 채점 조건 ②) */
-export const MF_GATED = ['class_look', 'study_note'] as const;
+/** 센터 이모저모(틀 없는 센터 이야기 — posts.ts STORY_CATEGORIES). 틀 이름이 아니라 관문 값 */
+export const MF_DAILY = 'story_daily';
+/** 자료로 만들기에서 만들지 않고 사진 얼굴 가리기가 있는 화면으로 보내는 것(#162 채점 조건 ②, 총괄 결정 2026-12-17 (가)) */
+export const MF_GATED = ['class_look', 'study_note', MF_DAILY] as const;
 export type MfGated = (typeof MF_GATED)[number];
 export const isGated = (kind: string): kind is MfGated => (MF_GATED as readonly string[]).includes(kind);
-/** 그 틀의 글 만들기 주소(읽은 자료는 넘기지 않는다) */
-export const gateHref = (t: MfGated): string => `/admin/write/?template=${t}`;
+/** 관문 주소(읽은 자료는 넘기지 않는다). 센터 이모저모는 센터 이야기 글쓰기(틀 없음) */
+export const gateHref = (t: MfGated): string => (t === MF_DAILY ? '/admin/stories/#new' : `/admin/write/?template=${t}`);
+/** 관문 이름 · 그 화면 이름 */
+export const gateLabel = (t: MfGated): string => (t === MF_DAILY ? '센터 이모저모' : TEMPLATES[t].label);
+export const gateWhere = (t: MfGated): string => (t === MF_DAILY ? '센터 이야기 글쓰기' : '글 만들기');
 
 /** 이 범위에서 고를 수 있는 틀(준비된 틀 · 센터 이야기 틀은 센터가 정해졌을 때만 — posts.ts scopeAllowed) */
 export function kindChoices(centerId: string | null): TemplateCode[] {
@@ -553,8 +568,8 @@ export function kindChoices(centerId: string | null): TemplateCode[] {
 
 /** AI 제안 → 틀(소식지 · 자유 글 · 고를 수 없는 틀은 일반 공지) */
 export function kindToTemplate(kind: string, choices: readonly TemplateCode[]): { template: TemplateCode; note: string | null } {
-  if (kind === 'newsletter') return { template: 'general_notice', note: MF_TEXT.newsletter };
-  if (isGated(kind)) return { template: 'general_notice', note: MF_TEXT.gate(TEMPLATES[kind].label) };
+  if (kind === 'newsletter' && !choices.includes('newsletter')) return { template: 'general_notice', note: MF_TEXT.newsletter };
+  if (isGated(kind)) return { template: 'general_notice', note: MF_TEXT.gate(gateLabel(kind), gateWhere(kind)) };
   const t = (choices as readonly string[]).includes(kind) ? (kind as TemplateCode) : 'general_notice';
   return { template: t, note: null };
 }

@@ -26,7 +26,7 @@ import { loadDraft, writeKey } from '../editor/draft';
 import { sourceView, type SourceView } from '../editor/source-view';
 import { EMPTY_EVENT_FORM } from '../post-event-input';
 import { mountWriteFrom } from './write';
-import { emptyInput, makeInput, type Done, type InputState } from './make-from-input';
+import { emptyInput, gateBox, makeInput, type Done, type InputState } from './make-from-input';
 import {
   MF_GUESS,
   MF_TEXT,
@@ -37,7 +37,6 @@ import {
   extractFacts,
   fieldAt,
   fieldLabel,
-  gateHref,
   isGated,
   kindChoices,
   kindLabel,
@@ -50,7 +49,6 @@ import {
   EVENT_KEYS,
   type MfExtracted,
   type MfField,
-  type MfGated,
 } from '../make-from-read';
 import type { TemplateCode } from '../../post-template';
 import { revealBox, showFieldErrors } from '../field-error';
@@ -204,14 +202,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   /** AI 가 수업 살펴보기 · 학습노트로 보았을 때: 글 만들기(사진 얼굴 가리기)로 가는 길. 읽은 글자 · 사진은 넘기지 않는다 */
   function gateNote(): HTMLElement | null {
     const k = st.done?.extracted.kind_suggest ?? '';
-    if (!isGated(k)) return null;
-    const label = templateLabel(k as MfGated);
-    return h(
-      'div',
-      { class: 'adm-return-box', role: 'note', 'data-mf-gate': k },
-      h('p', { class: 'adm-return-box__t' }, MF_TEXT.gate(label)),
-      h('p', {}, h('a', { class: 'adm-btn', href: gateHref(k as MfGated), 'data-mf-gate-go': k }, MF_TEXT.gateGo(label))),
-    );
+    return isGated(k) ? gateBox(k, false) : null;
   }
 
   // ── ② 무엇을 만들까 ─────────────────────────────────

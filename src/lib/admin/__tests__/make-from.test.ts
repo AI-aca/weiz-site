@@ -24,7 +24,10 @@ import {
   kindChoices,
   kindLabel,
   kindToTemplate,
+  MF_DAILY,
   gateHref,
+  gateLabel,
+  gateWhere,
   hangulLabel,
   isGated,
   serverLevel,
@@ -203,21 +206,24 @@ test('칸 읽기: 모르는 상태 · 빈 값은 빈칸, 요일은 목록', () =
 
 // ── 글 종류 ─────────────────────────────────────────────
 
-test('글 종류: 소식지 · 자유 글은 일반 공지(소식지는 안내), 센터 이야기 틀은 센터가 정해졌을 때만', () => {
+test('글 종류: 소식지는 소식지 틀(C2 — 고를 수 없으면 일반 공지 + 안내), 자유 글은 일반 공지, 센터 이야기 틀은 센터가 정해졌을 때만, 관문 셋', () => {
   const center = kindChoices('songdo');
   const common = kindChoices(null);
   assert.ok(center.includes('class_open') && center.includes('general_notice'));
   assert.ok(!center.includes('class_look') && !center.includes('study_note'), '수업 살펴보기 · 학습노트는 자료로 만들기에서 만들지 않음(사진 가리기 — #162 조건 ②)');
   assert.ok(!common.includes('class_look') && !common.includes('study_note'), '통합(센터 없음)에 센터 이야기 틀');
-  assert.ok(!center.includes('newsletter') && !center.includes('result_news'));
-  assert.deepEqual(kindToTemplate('newsletter', center), { template: 'general_notice', note: MF_TEXT.newsletter });
+  assert.ok(center.includes('newsletter') && !center.includes('result_news'));
+  assert.deepEqual(kindToTemplate('newsletter', center), { template: 'newsletter', note: null });
+  assert.deepEqual(kindToTemplate('newsletter', ['general_notice']), { template: 'general_notice', note: MF_TEXT.newsletter });
   assert.deepEqual(kindToTemplate('free', center), { template: 'general_notice', note: null });
   assert.deepEqual(kindToTemplate('class_open', center), { template: 'class_open', note: null });
   assert.deepEqual(kindToTemplate('class_look', center), { template: 'general_notice', note: MF_TEXT.gate('수업 살펴보기') }, 'AI 가 제안해도 안내로');
   assert.deepEqual(kindToTemplate('study_note', common).note, MF_TEXT.gate('학습노트 및 우수일기'));
   assert.deepEqual(kindToTemplate('admission_story', common), { template: 'general_notice', note: null }, '고를 수 없는 틀은 일반 공지');
-  assert.ok(isGated('class_look') && isGated('study_note') && !isGated('class_open'));
+  assert.ok(isGated('class_look') && isGated('study_note') && isGated(MF_DAILY) && !isGated('class_open'));
   assert.equal(gateHref('class_look'), '/admin/write/?template=class_look');
+  assert.equal(gateHref(MF_DAILY), '/admin/stories/#new', '센터 이모저모는 센터 이야기 글쓰기(틀 없음)');
+  assert.equal(MF_TEXT.gate(gateLabel(MF_DAILY), gateWhere(MF_DAILY)), '센터 이모저모는 사진 얼굴 가리기를 거쳐야 해서 센터 이야기 글쓰기 화면에서 씁니다.');
   assert.equal(kindLabel('class_open'), '개강반');
   assert.equal(kindLabel('free'), '자유 글(일반 공지)');
   assert.equal(kindLabel('newsletter'), '소식지');

@@ -9,7 +9,10 @@
 import type { TemplateCode } from '../post-template.ts';
 import type { AskItem, NameAnswers } from './ai-write.ts';
 import { CLASS_REQUIRED } from './make-from-ask.ts';
-import { MF_TEXT, yellowKeys, type ClassKey, type MfExtracted, type MfField, type MfNameSuspect } from './make-from-read.ts';
+import { CLASS_KEYS, EVENT_KEYS, MF_TEXT, yellowKeys, type ClassKey, type EventKey, type MfExtra, type MfExtracted, type MfField, type MfNameSuspect } from './make-from-read.ts';
+import { aiTextCheck, type AiField, type AiLimits } from '../ai-guard.ts';
+import { findBanned } from '../content-rules.ts';
+import { findExaggeration, stripToneHidden, toneCheck } from '../tone.ts';
 
 /** 반이 이만큼 이상이면 반마다 접는다 */
 export const FOLD_MIN = 4;
@@ -116,59 +119,67 @@ export function placeNames(
       slot[name] = structuredClone(s.field);
       return true;
     }
-    const t = s.text.trim();
-    if (!t) return false;
-    let m: RegExpExecArray | null;
-    if (s.where === 'title') {
-      if (next.title.trim()) return false;
-      next.title = t;
-      return true;
-    }
-    if ((m = /^points\.(\d+)$/.exec(s.where))) {
-      next.points.splice(Math.min(Number(m[1]), next.points.length), 0, { text: t, quotes: [] });
-      return true;
-    }
-    if ((m = /^sections\.(\d+)\.heading$/.exec(s.where))) {
-      const sec = next.sections[Number(m[1])];
-      if (!sec) next.sections.push({ heading: t, paragraphs: [], quotes: [] });
-      else if (sec.heading.trim()) return false;
-      else sec.heading = t;
-      return true;
-    }
-    if ((m = /^sections\.(\d+)\.paragraphs\.(\d+)$/.exec(s.where))) {
-      const sec = next.sections[Number(m[1])] ?? next.sections.at(-1);
-      if (sec) sec.paragraphs.splice(Math.min(Number(m[2]), sec.paragraphs.length), 0, t);
-      else next.sections.push({ heading: '', paragraphs: [t], quotes: [] });
-      return true;
-    }
-    if ((m = /^tables\.(\d+)\.caption$/.exec(s.where))) {
-      const tb = next.tables[Number(m[1])];
-      if (!tb || tb.caption.trim()) return false;
-      tb.caption = t;
-      return true;
-    }
-    if ((m = /^tables\.(\d+)\.head\.(\d+)$/.exec(s.where))) {
-      const tb = next.tables[Number(m[1])];
-      const i = Number(m[2]);
-      if (!tb || i >= tb.head.length || tb.head[i].trim()) return false;
-      tb.head[i] = t;
-      return true;
-    }
-    if ((m = /^tables\.(\d+)\.rows\.(\d+)\.(\d+)$/.exec(s.where))) {
-      const row = next.tables[Number(m[1])]?.rows[Number(m[2])];
-      const i = Number(m[3]);
-      if (!row || i >= row.length || String(row[i] ?? '').trim()) return false;
-      row[i] = t;
-      return true;
-    }
-    if ((m = /^omitted\.(\d+)$/.exec(s.where))) {
-      next.omitted.splice(Math.min(Number(m[1]), next.omitted.length), 0, t);
-      return true;
-    }
-    return false;
+    return placeText(next, s.where, s.text);
   };
   for (const s of [...free].sort((p, q) => order(p.where).localeCompare(order(q.where)))) if (put(s)) placed.add(s.where);
   return { x: next, placed };
+}
+
+/**
+ * 문장 하나를 그 자리(where)에 넣는다(x 를 바꾼다). 넣었으면 true.
+ * 요점 · 문단 · 글에 넣지 않은 것은 그 번호에 끼워 넣고(앞 자리가 비어 줄었으면 가장 가까운 자리), 제목 · 소제목 · 표 이름 · 표 칸은 비었을 때만.
+ */
+export function placeText(next: MfExtracted, where: string, text: string): boolean {
+  const t = text.trim();
+  if (!t) return false;
+  let m: RegExpExecArray | null;
+  if (where === 'title') {
+    if (next.title.trim()) return false;
+    next.title = t;
+    return true;
+  }
+  if ((m = /^points\.(\d+)$/.exec(where))) {
+    next.points.splice(Math.min(Number(m[1]), next.points.length), 0, { text: t, quotes: [] });
+    return true;
+  }
+  if ((m = /^sections\.(\d+)\.heading$/.exec(where))) {
+    const sec = next.sections[Number(m[1])];
+    if (!sec) next.sections.push({ heading: t, paragraphs: [], quotes: [] });
+    else if (sec.heading.trim()) return false;
+    else sec.heading = t;
+    return true;
+  }
+  if ((m = /^sections\.(\d+)\.paragraphs\.(\d+)$/.exec(where))) {
+    const sec = next.sections[Number(m[1])] ?? next.sections.at(-1);
+    if (sec) sec.paragraphs.splice(Math.min(Number(m[2]), sec.paragraphs.length), 0, t);
+    else next.sections.push({ heading: '', paragraphs: [t], quotes: [] });
+    return true;
+  }
+  if ((m = /^tables\.(\d+)\.caption$/.exec(where))) {
+    const tb = next.tables[Number(m[1])];
+    if (!tb || tb.caption.trim()) return false;
+    tb.caption = t;
+    return true;
+  }
+  if ((m = /^tables\.(\d+)\.head\.(\d+)$/.exec(where))) {
+    const tb = next.tables[Number(m[1])];
+    const i = Number(m[2]);
+    if (!tb || i >= tb.head.length || tb.head[i].trim()) return false;
+    tb.head[i] = t;
+    return true;
+  }
+  if ((m = /^tables\.(\d+)\.rows\.(\d+)\.(\d+)$/.exec(where))) {
+    const row = next.tables[Number(m[1])]?.rows[Number(m[2])];
+    const i = Number(m[3]);
+    if (!row || i >= row.length || String(row[i] ?? '').trim()) return false;
+    row[i] = t;
+    return true;
+  }
+  if ((m = /^omitted\.(\d+)$/.exec(where))) {
+    next.omitted.splice(Math.min(Number(m[1]), next.omitted.length), 0, t);
+    return true;
+  }
+  return false;
 }
 
 /** "비워 둔 곳"에서 뺄 자리(이름 아님으로 답해 실제로 다시 넣은 자리 — 넣을 자리가 없어진 것은 그대로 남긴다) */
@@ -211,3 +222,125 @@ export const classOf = (key: string): number | null => {
   const m = /^c\.(\d+)\./.exec(key);
   return m ? Number(m[1]) : null;
 };
+
+// ── 뺀 문장 고쳐 넣기 · 넣지 않은 표 · 줄 · 빠진 칸(C2) ─────────────────────
+
+/** 문장 검사 길이(서버 verify.ts EXTRACT_TEXT_LIMITS 와 같음 — 단위 시험이 맞댄다) */
+export const FIX_LIMITS: AiLimits = { title: 40, summary: 3 * 61, heading: 20, paragraph: 300, paragraphs: 4, body: 600 };
+/** 자리별 글자 수(띄어쓰기 포함 · 단락은 띄어쓰기 뺀 — config.ts EXTRACT_LIMITS) */
+const FIX_CHARS = { title: 40, point: 60, heading: 20, paragraph: 300 } as const;
+
+export const MF_FIX_TEXT = {
+  title: (n: number) => `검사에 걸려 뺀 문장 ${n}개`,
+  help: '고쳐 쓴 뒤 [고쳐 넣기]를 누르면 이 화면에서 같은 검사를 다시 하고 통과하면 글에 넣습니다(AI 를 다시 부르지 않음).',
+  hidden: (n: number) => `개인정보 · 이름 · 본사 실적 · 보이지 않는 글자로 뺀 문장 ${n}개는 글자를 보이지 않습니다. 필요하면 다음 걸음에서 직접 쓰세요.`,
+  put: '고쳐 넣기',
+  putDone: '고쳐 넣었습니다.',
+  still: (why: string) => `아직 걸립니다: ${why}`,
+  long: (n: number) => `${n}자까지입니다. 줄여 주세요.`,
+  noPlace: '넣을 자리가 없습니다(이미 채워진 자리). 다음 걸음 본문에 직접 넣어 주세요.',
+  extraTitle: '한도를 넘어 글에 넣지 않은 표 · 표 줄',
+  extraTable: (n: number, cap: string) => `표 ${n}${cap ? `(${cap})` : ''}`,
+  extraRows: (table: number, n: number) => `표 ${table + 1}의 줄 ${n}개`,
+  extraPut: '글에 넣기',
+  extraOut: '넣은 것 빼기',
+  extraClasses: (n: number) => `반 ${n}개는 한 글에 40개까지라 넣지 않았습니다. 다른 글로 나눠 만들어 주세요.`,
+} as const;
+
+/** 뺀 문장 자리 → 검사 칸 */
+export function fixField(where: string): AiField | null {
+  if (where === 'title') return 'title';
+  if (/^points\.\d+$/.test(where)) return 'summary';
+  if (/^sections\.\d+\.heading$/.test(where)) return 'heading';
+  if (/^sections\.\d+\.paragraphs\.\d+$/.test(where)) return 'body';
+  return null;
+}
+
+/** 말투 막는 걸림(서버 verify.ts toneBlockOf 와 같은 규칙: 해요체 · 금지 부탁 어미 · 과장 낱말) */
+export function toneBlock(text: string): { rule: string; match: string; why: string } | null {
+  const t = stripToneHidden(text);
+  if (!t.trim()) return null;
+  const tone = toneCheck({ title: '', summary: '', body: t }, { source: 'ai' }).hits.find((h) => h.level === 'block');
+  if (tone) return { rule: tone.rule, match: tone.match, why: tone.why };
+  const banned = findBanned(t).map((b) => [b.index, b.index + b.match.length] as const);
+  for (const x of findExaggeration(t)) {
+    const end = x.index + x.match.length;
+    if (banned.some(([a, b]) => x.index < b && a < end)) continue;
+    return { rule: 'exaggeration', match: x.match, why: x.why };
+  }
+  return null;
+}
+
+/**
+ * 고쳐 쓴 문장 검사(서버 verify.ts blockOf 와 같은 문장 검사 + 말투, AI 0번). 통과면 null, 걸리면 사람이 읽는 까닭.
+ * sent = 보낸 자료 글(가린 뒤) — 자료에 있는 숫자 · 날짜 · 학사 낱말은 허용. 파일만 보낸 자료면 '' (자료 글자 허용 없음 — 더 엄격).
+ */
+export function fixBlock(text: string, where: string, ctx: { sent: string; answers: NameAnswers }): string | null {
+  const field = fixField(where);
+  const t = text.replace(/\s+/g, ' ').trim();
+  if (!field || !t) return MF_FIX_TEXT.noPlace;
+  const max = field === 'title' ? FIX_CHARS.title : field === 'summary' ? FIX_CHARS.point : field === 'heading' ? FIX_CHARS.heading : FIX_CHARS.paragraph;
+  const n = field === 'body' ? [...t.replace(/\s/g, '')].length : [...t].length;
+  if (n > max) return MF_FIX_TEXT.long(max);
+  const one =
+    field === 'heading'
+      ? { title: '', summary: '', body: '', sections: [{ heading: t, text: '' }] }
+      : { title: field === 'title' ? t : '', summary: field === 'summary' ? t : '', body: field === 'body' ? t : '' };
+  const hit = aiTextCheck(one, {
+    knownNames: ctx.answers.names,
+    notNames: ctx.answers.notNames,
+    allowTerms: ctx.sent ? [{ source: '자료', text: ctx.sent }] : [],
+    allowGeneric: true,
+    allowTermWords: true,
+    limits: FIX_LIMITS,
+  }).hits.find((x) => x.field === field && x.level === 'block' && x.rule !== 'length');
+  if (hit) return hit.why || hit.rule;
+  return toneBlock(t)?.why ?? null;
+}
+
+/** 고쳐 넣은 문장을 자리 차례대로 넣은 복사본(넣지 못한 자리는 placed 에 없음) */
+export function withFixes(x: MfExtracted, fixed: ReadonlyMap<string, string>): { x: MfExtracted; placed: Set<string> } {
+  const placed = new Set<string>();
+  if (!fixed.size) return { x, placed };
+  const next: MfExtracted = structuredClone(x);
+  const order = (w: string) => w.split('.').map((p) => (/^\d+$/.test(p) ? p.padStart(4, '0') : p)).join('.');
+  for (const [where, text] of [...fixed].sort(([a], [b]) => order(a).localeCompare(order(b)))) if (placeText(next, where, text)) placed.add(where);
+  return { x: next, placed };
+}
+
+/** 넣지 않은 표 · 줄을 켠 것만 넣은 복사본. on: 't.{i}'(extra.tables[i]) · 'r.{i}'(extra.rows[i] → 그 표 끝에) */
+export function withExtras(x: MfExtracted, extra: MfExtra, on: ReadonlySet<string>): MfExtracted {
+  if (!on.size) return x;
+  const next: MfExtracted = structuredClone(x);
+  extra.rows.forEach((r, i) => {
+    const t = next.tables[r.table];
+    if (on.has(`r.${i}`) && t) t.rows.push(...r.rows.map((row) => t.head.map((_, c) => row[c] ?? '')));
+  });
+  extra.tables.forEach((t, i) => {
+    if (on.has(`t.${i}`)) next.tables.push(structuredClone(t));
+  });
+  return next;
+}
+
+const emptyField = (): MfField => ({ value: '', quote: '', status: 'empty', guess: [], problem: null });
+
+/** 빠진 칸 상자에 사람이 넣은 값(c.0.name · ev.place …)을 칸에 넣은 복사본. 넣은 값은 사람이 쓴 값(ok, 자료 자리 없음) */
+export function fillAsks(x: MfExtracted, values: Readonly<Record<string, string>>): MfExtracted {
+  const next: MfExtracted = structuredClone(x);
+  for (const [key, raw] of Object.entries(values)) {
+    const v = raw.replace(/\s+/g, ' ').trim();
+    if (!v) continue;
+    const p = key.split('.');
+    const value = p.at(-1) === 'days' ? v.split(/[\s,·]+/).filter(Boolean) : v;
+    const f: MfField = { value, quote: '', status: 'ok', guess: [], problem: null };
+    if (p[0] === 'c') {
+      const i = Number(p[1]);
+      while (next.facts.classes.length <= i) next.facts.classes.push(Object.fromEntries(CLASS_KEYS.map((k) => [k, emptyField()])) as Record<ClassKey, MfField>);
+      if ((CLASS_KEYS as readonly string[]).includes(p[2])) next.facts.classes[i][p[2] as ClassKey] = f;
+    } else if (p[0] === 'ev') {
+      next.facts.event ??= Object.fromEntries(EVENT_KEYS.map((k) => [k, emptyField()])) as Record<EventKey, MfField>;
+      if ((EVENT_KEYS as readonly string[]).includes(p[1])) next.facts.event[p[1] as EventKey] = f;
+    }
+  }
+  return next;
+}
