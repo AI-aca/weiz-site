@@ -42,7 +42,7 @@ import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
-import { centerPhones, checkList, clearNameBlocked, confirmGate, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText } from '../publish-check';
+import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import { LEFT_TEXT, leftLine, leftoverHits, loadAiSources } from '../ai-sources';
 import { CONCEPT_GATE_TEXT, PHOTO_GATE_TEXT, conceptPending, maskedPhotos, notebookPost, photoGate, templateGate, whubImage, writeOpens, type PhotoGateResult } from '../template-gate';
@@ -976,10 +976,12 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     const names = notNameStore(ctx.supabase);
     /** 새 글에서 답을 기록하려고 먼저 임시저장으로 넣은 줄(다음 누름은 이 줄을 고친다 — 두 번 넣지 않게) */
     let made: Row | null = null;
-    async function blocked(content: Parameters<typeof postCheckFields>[0], request = false, redraw = false): Promise<boolean> {
+    async function blocked(content: Parameters<typeof postCheckFields>[0] & { category?: unknown }, request = false, redraw = false): Promise<boolean> {
       form.querySelector('[data-check-report]')?.remove();
       const fields = postCheckFields(content);
-      const hits = [...(request ? [] : publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase) })), ...(await nameHits(fields, names, row?.id))];
+      // 본문 "## [참고]" 소제목은 [참고] 상자로 그리는 글(수업 살펴보기)에서만 대괄호 확인에서 뺀다
+      const allowConceptHeading = conceptPost({ type, template: content.template, category: content.category });
+      const hits = [...(request ? [] : publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase), allowConceptHeading })), ...(await nameHits(fields, names, row?.id))];
       if (!redraw && gate.pass(hits)) return false;
       const fix = (x: { field: string; match: string }) => goNameFix(x.match, x.field);
       const ui = nameUi(names, { postId: () => row?.id, redraw: () => void blocked(content, request, true), fix, failed: fail });
@@ -1080,7 +1082,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       const tdata = templateData();
       // 걸린 AI 초안 남음(막음)을 대괄호 확인(한 번 더 누르면 진행)보다 먼저 본다
       if (next !== 'draft' && (await aiLeftBlocked({ title: t, summary: summary.value, body: bodyArea.value }, ACTION_LABEL[action]))) return;
-      if (next !== 'draft' && (await blocked({ title: t, summary: summary.value, body: bodyArea.value, images: photos.images(), attachments: files, template, template_data: tdata }, next !== 'published'))) return;
+      if (next !== 'draft' && (await blocked({ title: t, summary: summary.value, body: bodyArea.value, images: photos.images(), attachments: files, template, template_data: tdata, category: category?.value || null }, next !== 'published'))) return;
       const images = photos.images();
       const payload = postPayload({
         type,

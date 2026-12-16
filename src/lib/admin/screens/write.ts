@@ -177,7 +177,7 @@ import { ALLOWED_TEXT, aiAllowedBox, needsRefConfirm } from '../ai-allowed';
 import { ADM_TEXT, admissionClean, admissionFields, admissionProblem, admissionRaw, type AdmissionPanel } from '../editor/admission-fields';
 import type { AiRequestTemplate } from '../ai-sources';
 import { MF_TEXT } from '../make-from-read';
-import { centerPhones, checkList, clearNameBlocked, confirmGate, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
+import { centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, editedTime, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, returnReason, statusOf, statusPayload } from '../review';
 import { updatePostIfSame } from '../save';
@@ -3383,7 +3383,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const fields = [...postCheckFields({ ...current(), template_data: tdata() }), ...evFields];
     // AI 칸 이름 물음에서 "이름이 아닙니다"로 답한 낱말은 이 글에서 다시 묻지 않는다(같은 답으로 기록)
     for (const w of ai.answers.notNames) names.set(w, true);
-    const hits = [...publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase) }), ...(await nameHits(fields, names, row?.id))];
+    // 본문 "## [참고]" 소제목은 [참고] 상자로 그리는 글(수업 살펴보기)에서만 대괄호 확인에서 뺀다
+    const hits = [...publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase), allowConceptHeading: conceptPost(current()) }), ...(await nameHits(fields, names, row?.id))];
     return { hits, p: problems(true) };
   }
 

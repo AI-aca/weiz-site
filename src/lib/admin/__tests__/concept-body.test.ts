@@ -113,12 +113,31 @@ test('notebookPost: 공책 안내 한 줄은 학습노트 · 우수일기 글(�
   assert.equal(notebookPost({ type: 'notice', template: null, category: '학습노트 및 우수일기' }), false);
 });
 
-test('publishCheck: 소제목 머리의 [참고]는 대괄호 글자로 묻지 않는다(방문자 화면에서 상자로 옮겨짐), 그 밖의 [참고]는 그대로 묻는다', async () => {
-  const { publishCheck } = await import('../publish-check.ts');
-  const kinds = (text: string) => publishCheck([{ label: '본문', text }]).filter((x) => x.kind === 'placeholder').map((x) => x.match);
+test('publishCheck: 수업 살펴보기 본문 줄 처음의 "## [참고]"만 대괄호 확인에서 뺀다(줄 가운데 · 다른 칸 · 다른 글 · 다른 대괄호는 그대로 묻는다)', async () => {
+  const { conceptPost, postCheckFields, publishCheck } = await import('../publish-check.ts');
+  const on: { allowConceptHeading?: boolean } = { allowConceptHeading: true };
+  const kinds = (text: string, opts = on, label = '본문') =>
+    publishCheck(label === '본문' ? postCheckFields({ body: text }).filter((x) => x.kind === 'body') : [{ label, text }], opts).filter((x) => x.kind === 'placeholder').map((x) => x.match);
+  // 소제목 머리 → 안 걸림
   assert.deepEqual(kinds(FILLED.replaceAll('[가짜] ', '')), []);
+  assert.deepEqual(kinds('## [참고] 증발'), []);
   assert.deepEqual(kinds(`앞 문단\n\n### [참고]: 증발`), []);
-  assert.deepEqual(kinds('문장 속 [참고] 글자'), ['[참고]']);
+  assert.deepEqual(kinds('#\t[참고] 증발'), []);
+  // 줄 가운데(앞글 + # 1 · 2 · 3개 + 빈칸 여러 개 · 탭 섞임) → 걸림(채점 #199 막음 1 — 앞 8글자만 잘라 ^ 가 맞던 것)
+  for (const line of ['앞글 ###     [참고]', '앞글 ##      [참고]', '앞글 #       [참고]', '앞글 ## \t \t[참고]', '첫 줄\n앞글 ### [참고]']) assert.deepEqual(kinds(line), ['[참고]'], line);
+  // 본문이 아닌 칸(제목 · 요약 · 사진 설명)의 "## [참고]" → 걸림(소제목으로 바뀌지 않음). 칸 이름을 "본문"으로 줘도 종류 표식이 없으면 걸림
+  for (const label of ['제목', '요약', '사진 설명']) assert.deepEqual(kinds('## [참고] 제목', on, label), ['[참고]'], label);
+  assert.deepEqual(publishCheck([{ label: '본문', text: '## [참고] 증발' }], on).map((x) => x.match), ['[참고]'], '칸 종류 표식 없는 본문');
+  // 다른 글 종류(옵션 꺼짐) 본문의 "## [참고]" → 걸림
+  assert.deepEqual(kinds('## [참고] 증발', {}), ['[참고]']);
+  // 다른 꼴 → 걸림
   assert.deepEqual(kinds('#### [참고] 네 개'), ['[참고]']);
-  assert.deepEqual(kinds(`## [참고] [자리표시]`), ['[자리표시]']);
+  assert.deepEqual(kinds('## [참고사항] 안내'), ['[참고사항]']);
+  assert.deepEqual(kinds('## [자리표시]'), ['[자리표시]']);
+  assert.deepEqual(kinds('## [참고] [자리표시]'), ['[자리표시]']);
+  assert.deepEqual(kinds('문장 속 [참고] 글자'), ['[참고]']);
+  // 옵션을 켜는 글: 수업 살펴보기(틀 · 분류)만
+  assert.equal(conceptPost({ type: 'story', template: 'class_look', category: '수업 살펴보기' }), true);
+  assert.equal(conceptPost({ type: 'story', template: null, category: '수업 살펴보기' }), true);
+  for (const p of [{ type: 'notice', template: null, category: null }, { type: 'notice', template: 'admission_info', category: null }, { type: 'story', template: null, category: '센터 이모저모' }]) assert.equal(conceptPost(p), false, JSON.stringify(p));
 });

@@ -22,7 +22,7 @@
 import type { AdminContext, Mount } from '../boot';
 import { emptyText, errorText, formatDateTime, h, notice, toast, uid } from '../dom';
 import { previewPane } from '../editor/preview';
-import { centerPhones, checkList, clearNameBlocked, confirmGate, nameFixQuery, nameHits, nameUi, notNameStore, postCheckFields, publishCheck, rosterSummary, verdictText, type CheckField, type CheckHit } from '../publish-check';
+import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, nameFixQuery, nameHits, nameUi, notNameStore, postCheckFields, publishCheck, rosterSummary, verdictText, type CheckField, type CheckHit } from '../publish-check';
 import { KIND_LABEL, KIND_ORDER, loadQueue, queueCard, refreshNavCount, resultTitle, sortQueue, type QueueItem, type QueueKind } from '../review-queue';
 import {
   ACTION_LABEL,
@@ -268,7 +268,8 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   const fields: CheckField[] = part === 'post' ? postCheckFields(toPost(row)) : checkFields(part === 'event' ? eventsConfig : resultsConfig, row);
   // 짝 일정의 글자 칸(일정 제목은 글 제목과 다를 때만 — 같은 문장을 두 번 세지 않게)
   if (event) fields.push(...eventCheckTexts(event).filter((f) => f.label !== '일정 제목' || f.text !== str(row.title)));
-  const runCheck = (): CheckHit[] => publishCheck(fields, { allowPhones: phones });
+  // 본문 "## [참고]" 소제목은 [참고] 상자로 그리는 글(수업 살펴보기)에서만 대괄호 확인에서 뺀다
+  const runCheck = (): CheckHit[] => publishCheck(fields, { allowPhones: phones, allowConceptHeading: part === 'post' && conceptPost(toPost(row)) });
   const gate = confirmGate();
   // 명단 글(내신 우수자 명단)이면 검사 칸 맨 위에 요약 한 줄(명단 몇 명 · 가린 이름 꼴 · 90점 미만)
   const roster = part === 'post' ? rosterSummary(fields.find((f) => f.label === '본문')?.text) : null;
