@@ -1,0 +1,408 @@
+/**
+ * 수업 살펴보기 AI 글 만들기(화면 P5 PR-2 — 계획서 Kc7Lq2Wx9Tn4Rb8 4 · 6절) 가짜 응답 시험.
+ * editor.e2e.mjs 가 같은 미리보기 서버 · 브라우저로 이어서 부른다. 실제 DB · 보관함 · AI 를 부르지 않는다(ai-write 응답은 mock.mjs functions).
+ * 응답 모양은 supabase/functions/ai-write/handler.ts 머리말 "수업 살펴보기" 표 그대로.
+ *
+ * 1. 충분한 자료(360 · 1280): 만들기 → 글(통과) → 묶음 줄 작은 사진 · [참고] 안내 → [이 글 쓰기] → 미리보기 노란 확인 칸 → 확인 요청(post_sources 기록)
+ * 2. 자료 적음 → 되묻기 → 답함(360 · 1280): 물음 상자(고르기 · 한 줄 답) · 답 전 [이 답으로 글 만들기] 막힘 · 나갈 때 한 번 알림 →
+ *    answers 걸음(자료표 · 답) → 글 → 자료 줄 지우기 → 고칠 점 다시 만들기(again — 같은 답 · 지운 줄 빼고)
+ * 3. 모두 건너뛰기 → 짧은 글 안내
+ * 4. 이름 확인: 물음 걸음의 자료표 이름 의심(name_suspects) → 답 전 막힘 → "이름 아님" → name_answers 로 다시 실음 → 글 쪽 이름 물음 → [이 글 쓰기]
+ * 5. 짧음 경고(look_body_short) + 부른 뒤 사진 차례 바꿈 → [이미지 n] 이 같은 사진을 가리킴(#159)
+ * 6. 걸림(불합격) → 다시 만들기 → 한도(ai_limit_post) → [직접 쓰기로 계속]
+ * 7. 스위치 꺼짐(template_closed) · 함수 없음(404) · 옛 서버(약속 밖 응답) → 쉬운 말, 직접 써서 확인 요청까지(본문은 확인 요청 때만 필수)
+ * 8. 새 글: 저장 전이면 먼저 임시저장(제목이 비면 "어떤 수업" 줄을 임시 제목으로) 뒤 post_id 로 부름
+ * 시험 글자에는 "[가짜]"를 붙인다. 캡처: reports/look-write/*.png
+ */
+import assert from 'node:assert/strict';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
+import { MANAGER, ROOT, checkScreen, mock } from './mock.mjs';
+import { checkBar, request, stepNow, waitDrawn } from './write.e2e.mjs';
+import { fakePhotos, passMask } from './photo-mask.e2e.mjs';
+import { LOOK_TEXT } from '../ai-look.ts';
+import { failText } from '../ai-write.ts';
+
+const OUT = path.join(ROOT, 'reports', 'look-write');
+const STORE = 'https://fake.supabase.co/storage/v1/object/public/media/songdo/posts/2026/';
+const u = (i, small = false) => `${STORE}${String(i).padStart(8, '0')}-aaaa-4bbb-8ccc-${String(i).padStart(12, '0')}${small ? '.w800' : ''}.webp`;
+const CHECKS = [1, 2, 3].map((i) => ({ url: u(i), faces: 1, boxes: 0, auto: 1, none: false }));
+const IMAGES = [1, 2, 3].map((i) => ({ url: u(i), alt: '', width: 1600, height: 1200, thumb: u(i, true) }));
+
+const CONCEPT = {
+  title: '[가짜] 상태 변화란?',
+  card: { kind: 'compare', left: { label: '[가짜] 얼음', line: '[가짜] 모양이 그대로' }, right: { label: '[가짜] 물', line: '[가짜] 그릇 모양을 따름' }, band: '[가짜] 열이 모습을 바꿉니다' },
+  definition: '[가짜] 물질이 고체 · 액체 · 기체로 모습을 바꾸는 것을 상태 변화라고 합니다.',
+  principle: '[가짜] 열을 받으면 알갱이 사이가 멀어집니다.',
+  examples: ['[가짜] 젖은 빨래가 마릅니다.'],
+  ai: true,
+};
+const FACTS = [
+  { photo: 1, scene: '[가짜] 비커에 얼음을 담음', tools: ['비커'], printed: '', handwriting: '' },
+  { photo: 2, scene: '[가짜] 얼음이 반쯤 녹음', tools: ['비커'], printed: '', handwriting: '' },
+  { photo: 3, scene: '[가짜] 물이 끓음', tools: ['알코올램프'], printed: '', handwriting: '' },
+];
+const BODY = [
+  '[가짜] 얼음이 물로 바뀌는 모습을 보았습니다.',
+  '[이미지 1 2]\n[가짜] 비커에 얼음을 담고 녹는 모습을 지켜보았습니다.',
+  '[이미지 3]\n[가짜] 물이 끓는 모습도 보았습니다.',
+  '[가짜] 상태 변화를 눈으로 확인했습니다.',
+].join('\n\n');
+const QUESTIONS = [
+  { id: 'q1', text: '[가짜] 학생들은 몇 학년인가요?', choices: ['초5', '초6'] },
+  { id: 'q2', text: '[가짜] 실험 결과는 어땠나요?', choices: [] },
+];
+
+let runs = 900;
+const common = (over = {}) => ({ run_id: (runs += 1), facts: FACTS, groups: [], dropped: [], tries_left: 2, masked: 0, mode: 'fake', asked_before: false, suspects: [], ...over });
+const draft = (over = {}) => ({
+  ok: true,
+  kind: 'draft',
+  title: '[가짜] 얼음이 녹는 모습을 본 수업',
+  summary: '[가짜] 얼음이 물로 바뀌는 모습을 보았습니다.',
+  body: BODY,
+  concept: CONCEPT,
+  parts: {},
+  evidence: [],
+  allowed: [],
+  checks: { passed: true, hits: [] },
+  name_suspects: [],
+  short: false,
+  ...common(),
+  ...over,
+});
+const questions = (over = {}) => ({ ok: true, kind: 'questions', questions: QUESTIONS, name_suspects: [], ...common(), ...over });
+
+function lookRow(id, over = {}, data = {}) {
+  return {
+    id, type: 'story', center_id: 'songdo', category: '수업 살펴보기', title: '[가짜] 물의 상태 변화', summary: '', body: '', cover_url: null, images: IMAGES, attachments: [],
+    pinned: false, consent_confirmed: false, status: 'draft', published_at: null, requested_at: null, requested_by: null, reviewed_at: null, return_reason: null,
+    author_id: MANAGER.id, template: 'class_look',
+    template_data: { lesson: '[가짜] 물의 상태 변화', subject: '과학', grade: '', activities: ['[가짜] 얼음 녹이기', '[가짜] 물 끓이기'], photo_checks: CHECKS, ...data },
+    created_at: '2026-12-15T00:00:00Z', updated_at: '2026-12-15T01:00:00Z', ...over,
+  };
+}
+
+const calls = (log) => log.filter((l) => l.method === 'FN' && l.table === 'ai-write').map((l) => l.body);
+async function fakeImages(page) {
+  const { default: sharp } = await import('sharp');
+  const tiny = await sharp({ create: { width: 160, height: 120, channels: 3, background: '#7a8899' } }).webp().toBuffer();
+  await page.route((url) => url.href.startsWith('https://fake.supabase.co/'), (r) => r.fulfill({ status: 200, contentType: 'image/webp', body: tiny }));
+}
+async function shot(page, name) {
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    document.querySelector('[data-post-actions]')?.style.setProperty('position', 'static');
+  });
+  await page.screenshot({ path: path.join(OUT, name), fullPage: true });
+  await page.evaluate(() => document.querySelector('[data-post-actions]')?.style.removeProperty('position'));
+}
+/** 저장한 글을 열어 주요 정보 → 만들기 걸음 */
+async function openMake(page, base, id) {
+  await page.goto(`${base}/admin/write/?id=${id}`);
+  await page.locator('[data-write-step="info"] [data-story-fields]').waitFor();
+  await page.getByRole('button', { name: '다음', exact: true }).click();
+  await page.locator('[data-look-make]').waitFor();
+  assert.equal(await stepNow(page), 'make');
+}
+const make = (page) => page.locator('[data-action="ai-make"]').click();
+
+export async function lookWriteScenarios({ scenario, newPage, ref, base }) {
+  await mkdir(OUT, { recursive: true });
+
+  // 1. 충분한 자료
+  for (const width of [360, 1280]) {
+    await scenario(`수업 살펴보기 AI ${width}px 충분한 자료: 만들기 → 글(통과) → [이 글 쓰기] → [참고] 확인 → 확인 요청`, async () => {
+      const height = 844;
+      const page = await newPage(width, { height });
+      await fakeImages(page);
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [lookRow(81)], post_sources: [] }, functions: { 'ai-write': () => draft() } });
+      await openMake(page, base, 81);
+      assert.equal(await page.locator('[data-look-thin]').isHidden(), true, '한 일이 있는데 "자료 적음" 줄');
+      assert.match(await page.locator('[data-ai-intro]').innerText(), /3장/);
+      await checkScreen(page, `만들기 ${width}`, width);
+      await checkBar(page, `만들기 ${width}`, width, height);
+      await shot(page, `make-${width}.png`);
+      await make(page);
+      await page.locator('[data-ai-result="passed"]').waitFor();
+      const [first] = calls(log);
+      assert.equal(first.template, 'class_look');
+      assert.equal(first.step, 'first');
+      assert.equal(first.post_id, 81);
+      assert.deepEqual(first.data.photos, IMAGES.map((i) => i.url), '사진 주소는 posts.images 차례 그대로');
+      assert.equal(first.data.facts, undefined);
+      assert.deepEqual(first.data.activities, ['[가짜] 얼음 녹이기', '[가짜] 물 끓이기']);
+      assert.equal(patches(log).length, 0, '저장한 글이면 다시 저장하지 않고 부른다');
+      // 묶음 줄은 작은 사진 줄로(번호 대신 그림)
+      assert.deepEqual(await page.locator('[data-look-group]').evaluateAll((els) => els.map((e) => [e.dataset.lookGroup, e.querySelectorAll('img').length])), [['1 2', 2], ['3', 1]]);
+      await page.locator('[data-look-concept]').waitFor();
+      assert.equal(await page.locator('[data-ai-tries]').getAttribute('data-ai-tries'), '2');
+      await checkScreen(page, `만들기 결과 ${width}`, width);
+      await checkBar(page, `만들기 결과 ${width}`, width, height);
+      await shot(page, `result-passed-${width}.png`);
+      await page.locator('[data-action="ai-use"]').click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      await waitDrawn(page, 0);
+      assert.equal(await page.locator('[data-write-step="preview"] [data-field="title"]').inputValue(), '[가짜] 얼음이 녹는 모습을 본 수업');
+      assert.equal(await page.locator('[data-write-step="preview"] [data-field="body"]').inputValue(), BODY);
+      assert.equal(await page.locator('[data-concept-check]').getAttribute('data-concept-state'), 'waiting', 'AI [참고]는 확인 필요(노란 칸)');
+      await page.getByLabel('읽었고 맞습니다').check();
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await request(page);
+      const saved = patches(log).at(-1).body;
+      assert.equal(saved.body, BODY);
+      assert.deepEqual(saved.template_data.concept, { ...CONCEPT, checked_by_teacher: true });
+      const src = log.filter((l) => l.table === 'post_sources' && l.method !== 'GET').at(-1)?.body;
+      assert.ok(src, 'post_sources 기록이 없습니다');
+      assert.equal(src.input.template, 'class_look');
+      assert.equal(src.ai_output.passed, true);
+      assert.equal(src.ai_output.run_id, runs);
+    });
+  }
+
+  // 2. 자료 적음 → 되묻기 → 답함
+  for (const width of [360, 1280]) {
+    await scenario(`수업 살펴보기 AI ${width}px 자료 적음 → 되묻기 → 답함 → 자료 줄 지우기 → 고칠 점 다시 만들기`, async () => {
+      const height = 844;
+      const dialogs = [];
+      const page = await newPage(width, {
+        height,
+        onDialog: (d) => {
+          dialogs.push(d.message());
+          return d.message() === LOOK_TEXT.leave ? d.dismiss() : d.accept();
+        },
+      });
+      await fakeImages(page);
+      const answer = { first: questions(), answers: draft(), again: draft({ title: '[가짜] 다시 만든 제목', tries_left: 0 }) };
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [lookRow(82, {}, { activities: [] })], post_sources: [] }, functions: { 'ai-write': (b) => answer[b.step] } });
+      await openMake(page, base, 82);
+      assert.equal(await page.locator('[data-look-thin]').isVisible(), true, '자료가 적은데 안내 줄이 없습니다');
+      await make(page);
+      await page.locator('[data-look-ask]').waitFor();
+      await page.waitForFunction(() => document.activeElement?.hasAttribute('data-look-ask-title'));
+      assert.equal(await page.locator('[data-look-q]').count(), 2);
+      assert.equal(await page.locator('[data-ai-make]').count(), 0, '물음에 답하는 중에 [만들기] 단추');
+      // 답 전 [이 답으로 글 만들기]: 막고 첫 물음으로
+      await page.locator('[data-look-use]').click();
+      await page.locator('[data-look-ask-error]:not([hidden])').waitFor();
+      assert.equal(calls(log).length, 1);
+      await checkScreen(page, `되묻기 ${width}`, width);
+      await checkBar(page, `되묻기 ${width}`, width, height);
+      await shot(page, `questions-${width}.png`);
+      // 나갈 때 한 번 알림(취소하면 그대로)
+      await page.getByRole('link', { name: '← 목록으로' }).click();
+      assert.deepEqual(dialogs, [LOOK_TEXT.leave]);
+      assert.equal(await stepNow(page), 'make');
+      // q1 고르기, q2 한 줄 답
+      await page.locator('[data-look-q="q1"] [data-look-choice="1"]').click();
+      assert.equal(await page.locator('[data-look-q="q1"] [data-look-choice="1"]').getAttribute('aria-pressed'), 'true');
+      await page.locator('[data-look-q="q2"] [data-look-own]').click();
+      await page.locator('[data-look-q="q2"] [data-look-own-input]').fill('[가짜] 얼음이 10분 만에 녹았다');
+      assert.equal(await page.locator('[data-look-left]').innerText(), LOOK_TEXT.askLeft(0));
+      await page.locator('[data-look-use]').click();
+      await page.locator('[data-ai-result="passed"]').waitFor();
+      const second = calls(log)[1];
+      assert.equal(second.step, 'answers');
+      assert.deepEqual(second.data.facts, FACTS, '자료표를 그대로 돌려보낸다');
+      assert.deepEqual(second.data.answers, [
+        { id: 'q1', question: QUESTIONS[0].text, answer: '초6' },
+        { id: 'q2', question: QUESTIONS[1].text, answer: '[가짜] 얼음이 10분 만에 녹았다' },
+      ]);
+      // 자료 줄 지우기 → 고칠 점 → 다시 만들기(again: 같은 답 · 지운 줄 빼고)
+      await page.locator('[data-look-facts] > summary').click();
+      await page.locator('[data-look-fact-drop="2"]').click();
+      assert.equal(await page.locator('[data-look-fact-drop="2"]').getAttribute('aria-pressed'), 'true');
+      await page.locator('[data-field="again_reason"]').fill('[가짜] 끓는 장면은 빼 주세요');
+      await page.locator('[data-ai-make="again"]').click();
+      await page.locator('[data-ai-draft] dd', { hasText: '[가짜] 다시 만든 제목' }).waitFor();
+      const third = calls(log)[2];
+      assert.equal(third.step, 'again');
+      assert.equal(third.again_reason, '[가짜] 끓는 장면은 빼 주세요');
+      assert.deepEqual(third.data.facts, FACTS.slice(0, 2));
+      assert.deepEqual(third.data.answers, second.data.answers, '물음 답을 again 에도 다시 보낸다');
+      assert.equal(await page.locator('[data-ai-make]').count(), 0, '남은 횟수 0 인데 다시 만들기');
+      await shot(page, `result-again-${width}.png`);
+    });
+  }
+
+  // 3. 모두 건너뛰기 → 짧은 글
+  await scenario('수업 살펴보기 AI 360px 되묻기 모두 건너뛰기 → 짧은 글 안내', async () => {
+    const page = await newPage(360);
+    await fakeImages(page);
+    const answer = { first: questions(), answers: draft({ short: true, short_message: '[가짜] 자료가 적어 짧게', concept: null }) };
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [lookRow(83, {}, { activities: [] })], post_sources: [] }, functions: { 'ai-write': (b) => answer[b.step] } });
+    await openMake(page, base, 83);
+    await make(page);
+    await page.locator('[data-look-ask]').waitFor();
+    // 하나만 건너뜀 → 건너뛴 곳 안내
+    await page.locator('[data-look-q="q2"] [data-look-skip]').click();
+    await page.locator('[data-look-skip-note]:not([hidden])').waitFor();
+    await page.locator('[data-look-skipall]').click();
+    await page.locator('[data-look-short]').waitFor();
+    assert.deepEqual(calls(log)[1].data.answers.map((a) => a.answer), [null, null]);
+    assert.equal(await page.locator('[data-look-concept]').count(), 0, '[참고]가 없는 글에 [참고] 안내');
+    await checkScreen(page, '짧은 글 360', 360);
+    await shot(page, 'result-short-360.png');
+  });
+
+  // 4. 이름 확인(물음 걸음 자료표 의심 → 글 쪽 이름 물음)
+  await scenario('수업 살펴보기 AI 360px 이름 확인: 자료표 이름 의심 → 답 전 막힘 → "이름 아님" 실어 보냄 → 글 이름 물음 → [이 글 쓰기]', async () => {
+    const page = await newPage(360);
+    await fakeImages(page);
+    const facts = [{ ...FACTS[0], scene: '[가짜] 가온이가 비커에 얼음을 담음' }, FACTS[1], FACTS[2]];
+    const sentence = '[가짜] 다온이 비커를 들었습니다.';
+    const answer = {
+      first: questions({ facts, name_suspects: [{ field: 'fact', where: 'facts', item: 0, word: '가온이' }] }),
+      answers: {
+        ok: false, reason: 'confirm', code: 'name_confirm', message: '[가짜] 이름 확인', kind: 'draft',
+        draft: { title: '[가짜] 얼음 수업', summary: '', body: `${sentence}\n\n[이미지 1 2 3]`, concept: null, parts: {} },
+        hits: [{ rule: 'name_suspect', field: 'body', where: 'step1', sentence, match: '다온', why: '[가짜] 이름일 수 있음' }],
+        warns: [], name_suspects: [{ field: 'body', where: 'step1', word: '다온' }], evidence: [], allowed: [], short: false, ...common({ facts }),
+      },
+    };
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [lookRow(84)], post_sources: [] }, functions: { 'ai-write': (b) => answer[b.step] } });
+    await openMake(page, base, 84);
+    await make(page);
+    await page.locator('[data-look-ask]').waitFor();
+    // 자료표의 이름 의심은 물음 상자 위 이름 물음 상자로
+    await page.locator('[data-ai-ask="input"] [data-ai-ask-item="가온이"]').waitFor();
+    await page.locator('[data-look-q="q1"] [data-look-choice="0"]').click();
+    await page.locator('[data-look-q="q2"] [data-look-skip]').click();
+    await page.locator('[data-look-use]').click();
+    await page.locator('[data-ai-ask-first]').waitFor();
+    assert.equal(calls(log).length, 1, '이름 물음에 답하기 전에 보냄');
+    await checkScreen(page, '되묻기 이름 물음 360', 360);
+    await shot(page, 'questions-names-360.png');
+    await page.locator('[data-ai-ask-item="가온이"] [data-action="ask-no"]').click();
+    await page.locator('[data-look-use]').click();
+    await page.locator('[data-ai-result="names"]').waitFor();
+    const sent = calls(log)[1];
+    assert.equal(sent.step, 'answers');
+    assert.deepEqual(sent.name_answers, { names: [], not_names: ['가온이'] }, '"이름 아님" 답을 다음 걸음에 다시 실어 보낸다');
+    // 글 쪽 이름 물음: 답 전에는 [이 글 쓰기]가 물음으로 보낸다
+    await page.locator('[data-look-names]').waitFor();
+    await page.locator('[data-action="ai-use"]').click();
+    assert.equal(await stepNow(page), 'make');
+    await shot(page, 'result-names-360.png');
+    await page.locator('[data-ai-ask="output"] [data-action="ask-no"]').click();
+    await page.locator('[data-action="ai-use"]').click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    assert.match(await page.locator('[data-write-step="preview"] [data-field="body"]').inputValue(), /다온이 비커를/);
+  });
+
+  // 5. 짧음 경고 + 부른 뒤 사진 차례 바꿈
+  await scenario('수업 살펴보기 AI 1280px 짧음 경고 · 부른 뒤 사진 차례를 바꿔도 [이미지 n] 이 같은 사진(#159)', async () => {
+    const page = await newPage(1280);
+    await fakeImages(page);
+    const res = draft({ concept: null, checks: { passed: true, hits: [{ rule: 'look_body_short', field: 'body', where: 'body', sentence: '', match: '180자', why: '' }] } });
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [lookRow(85)], post_sources: [] }, functions: { 'ai-write': () => res } });
+    await openMake(page, base, 85);
+    await make(page);
+    await page.locator('[data-look-body-short="180자"]').waitFor();
+    await shot(page, 'result-body-short-1280.png');
+    // 주요 정보로 돌아가 3번 사진을 한 칸 앞으로(a b c → a c b)
+    await page.getByRole('button', { name: '이전', exact: true }).click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    await page.getByRole('button', { name: '3번 사진 앞으로' }).click();
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-ai-result="passed"]').waitFor();
+    assert.deepEqual(await page.locator('[data-look-group]').evaluateAll((els) => els.map((e) => e.dataset.lookGroup)), ['1 3', '2'], '결과 칸 사진 줄도 지금 차례로');
+    await page.locator('[data-action="ai-use"]').click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    const body = await page.locator('[data-write-step="preview"] [data-field="body"]').inputValue();
+    assert.ok(body.includes('[이미지 1 3]\n[가짜] 비커에'), body);
+    assert.ok(body.includes('[이미지 2]\n[가짜] 물이 끓는'), body);
+  });
+
+  // 6. 걸림 → 다시 만들기 → 한도
+  await scenario('수업 살펴보기 AI 360px 걸림(불합격) → 다시 만들기 → 한도 → 직접 쓰기로 계속', async () => {
+    const page = await newPage(360);
+    await fakeImages(page);
+    const rejected = {
+      ok: false, reason: 'rejected', kind: 'draft', draft: { title: '[가짜] 3번 해 본 수업', summary: '', body: BODY, concept: null, parts: {} },
+      hits: [{ rule: 'digit', field: 'title', where: 'title', sentence: '[가짜] 3번 해 본 수업', match: '3', why: '[가짜] 근거 없는 숫자' }], warns: [], evidence: [], allowed: [], name_suspects: [], short: false, ...common(),
+    };
+    const answer = { first: rejected, again: { http: 429, body: { ok: false, reason: 'limit_ours', code: 'ai_limit_post', message: '[가짜] 한도', run_id: null, tries_left: 0 } } };
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [lookRow(86)], post_sources: [] }, functions: { 'ai-write': (b) => answer[b.step] } });
+    await openMake(page, base, 86);
+    await make(page);
+    await page.locator('[data-ai-result="rejected"]').waitFor();
+    await page.locator('[data-ai-hit="digit"]').waitFor();
+    assert.equal(await page.locator('[data-action="ai-fix"]').count(), 1);
+    await checkScreen(page, '걸림 360', 360);
+    await shot(page, 'result-rejected-360.png');
+    await page.locator('[data-ai-make="again"]').click();
+    await page.locator('[data-ai-result="failed-limit_ours"]').waitFor();
+    assert.equal(calls(log).length, 2);
+    assert.equal(await page.locator('[data-ai-make]').count(), 0, '한도인데 다시 만들기');
+    assert.equal(await page.locator('[data-ai-fail]').innerText(), failText({ reason: 'limit_ours', code: 'ai_limit_post' }), '한도 쉬운 말');
+    await shot(page, 'result-limit-360.png');
+    await page.locator('[data-ai-result] [data-action="ai-direct"]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-field') === 'body');
+  });
+
+  // 7. 꺼짐 · 함수 없음 · 옛 서버 → 직접 써서 확인 요청
+  const offCases = [
+    { label: '스위치 꺼짐', fn: () => ({ http: 503, body: { ok: false, reason: 'off', code: 'template_closed', message: '[가짜] 닫힘', run_id: null } }), want: 'failed-off', retry: false },
+    { label: '함수 없음(404)', fn: null, want: 'failed-off', retry: false },
+    { label: '옛 서버(약속 밖 응답)', fn: () => ({ ok: true, title: '[가짜] 옛 모양', summary: '', body: '[가짜] 옛 본문', checks: { passed: true, hits: [] }, run_id: 1 }), want: 'failed-error', retry: true },
+  ];
+  for (const c of offCases) {
+    await scenario(`수업 살펴보기 AI 360px ${c.label} → 쉬운 말 · 직접 써서 확인 요청(본문은 확인 요청 때만 필수)`, async () => {
+      const page = await newPage(360);
+      await fakeImages(page);
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [lookRow(87)], post_sources: [] }, functions: c.fn ? { 'ai-write': c.fn } : {} });
+      await openMake(page, base, 87);
+      await make(page);
+      await page.locator(`[data-ai-result="${c.want}"]`).waitFor();
+      assert.equal(await page.locator('[data-ai-make]').count(), c.retry ? 1 : 0);
+      assert.equal(await page.locator('[data-ai-owner]').count(), 0, '운영실에게 원장님 줄');
+      if (c.label === '스위치 꺼짐') {
+        await checkScreen(page, '꺼짐 360', 360);
+        await shot(page, 'result-off-360.png');
+      }
+      // 본문이 비어도 미리보기까지는 간다 → [다음]에서 본문 필수
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.getByText('본문을 입력하세요.').first().waitFor();
+      assert.equal(await stepNow(page), 'preview');
+      await page.locator('[data-write-step="preview"] [data-field="body"]').fill('[가짜] 직접 쓴 본문입니다.\n\n[이미지 1 2 3]');
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await request(page);
+      assert.equal(patches(log).at(-1).body.body, '[가짜] 직접 쓴 본문입니다.\n\n[이미지 1 2 3]');
+      assert.equal(log.filter((l) => l.table === 'post_sources' && l.method !== 'GET').length, 0, 'AI 글을 쓰지 않았는데 post_sources 기록');
+    });
+  }
+
+  // 8. 새 글: 먼저 임시저장(임시 제목) 뒤 부름
+  await scenario('수업 살펴보기 AI 360px 새 글: 만들기를 누르면 먼저 임시저장(제목이 비면 "어떤 수업" 줄) → post_id 로 부름 → [이 글 쓰기]는 묻지 않고 바꿈', async () => {
+    const dialogs = [];
+    const page = await newPage(360, { onDialog: (d) => (dialogs.push(d.message()), d.accept()) });
+    const fx = await fakePhotos();
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-write': () => draft() } });
+    await page.goto(`${base}/admin/write/?from=story`);
+    await page.locator('[data-template="class_look"]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    await page.locator('[data-fact="lesson"] [data-fact-input]').fill('[가짜] 새 글 수업');
+    await passMask(page, [fx.four, fx.empty, fx.back]);
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-look-make]').waitFor();
+    await make(page);
+    await page.locator('[data-ai-result="passed"]').waitFor();
+    const post = log.find((l) => l.method === 'POST' && l.table === 'posts').body;
+    assert.equal(post.status, 'draft');
+    assert.equal(post.title, '[가짜] 새 글 수업', '임시 제목 = 어떤 수업 줄');
+    const [call] = calls(log);
+    assert.equal(call.post_id, 501);
+    assert.equal(call.data.photos.length, 3);
+    assert.deepEqual(call.data.photos, post.images.map((i) => i.url));
+    await page.locator('[data-action="ai-use"]').click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    assert.deepEqual(dialogs, [], '임시 제목뿐인데 바꿀지 물음');
+    assert.equal(await page.locator('[data-write-step="preview"] [data-field="title"]').inputValue(), '[가짜] 얼음이 녹는 모습을 본 수업');
+  });
+}
+
+const patches = (log) => log.filter((l) => l.table === 'posts' && l.method === 'PATCH');

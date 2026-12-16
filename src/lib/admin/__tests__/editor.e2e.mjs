@@ -22,6 +22,7 @@ import { admissionWriteScenarios } from './admission-write.e2e.mjs';
 import { nameCheckScenarios } from './name-check.e2e.mjs';
 import { photoMaskScenarios } from './photo-mask.e2e.mjs';
 import { writeConceptScenarios } from './write-concept.e2e.mjs';
+import { lookWriteScenarios } from './look-write.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'editor', 'after');
 const PORT = Number(process.env.EDITOR_MOCK_PORT ?? 4406);
@@ -776,6 +777,7 @@ async function main() {
     await photoMaskScenarios({ scenario, newPage, ref, base: BASE });
     // 수업 살펴보기 [참고] 지키기 · 확인 관문(P5 PR-1, write-concept.e2e.mjs, 캡처 reports/write-concept/)
     await writeConceptScenarios({ scenario, newPage, ref, base: BASE });
+    await lookWriteScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();

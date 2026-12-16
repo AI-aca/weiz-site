@@ -59,6 +59,13 @@ async function shot(page, name) {
   await page.screenshot({ path: path.join(OUT, name), fullPage: true });
   await page.evaluate(() => document.querySelector('[data-post-actions]')?.style.removeProperty('position'));
 }
+/** 주요 정보 → 만들기(AI 걸음, 화면 P5 — 부르지 않고 [다음]) → 미리보기 */
+async function toPreview(page) {
+  await page.getByRole('button', { name: '다음', exact: true }).click();
+  await page.locator('[data-write-step="make"]').waitFor();
+  await page.getByRole('button', { name: '다음', exact: true }).click();
+  await page.locator('[data-write-step="preview"]').waitFor();
+}
 /** 미리보기 iframe 안의 [참고] 상자 수 */
 const frameConcepts = (page) => page.frameLocator('iframe[data-preview-frame]').locator('section.post-concept').count();
 
@@ -77,8 +84,7 @@ export async function writeConceptScenarios({ scenario, newPage, ref, base }) {
       assert.match(await page.locator('[data-write-step="info"] .adm-help', { hasText: LOOK_CONCEPT_TEXT.bodyHelp }).first().innerText(), /글 끝 \[참고\] 상자/);
       // #170 권고 3: 칸을 고쳐도(칸 조각은 아는 칸만 돌려준다) [참고]는 남는다
       await page.locator('[data-fact="lesson"] [data-fact-input]').fill('[가짜] 물의 상태 변화를 본 수업');
-      await page.getByRole('button', { name: '다음', exact: true }).click();
-      await page.locator('[data-write-step="preview"]').waitFor();
+      await toPreview(page);
       await waitDrawn(page, 0);
       const box = page.locator('[data-concept-check]');
       assert.equal(await box.getAttribute('data-concept-state'), 'waiting');
@@ -114,7 +120,7 @@ export async function writeConceptScenarios({ scenario, newPage, ref, base }) {
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [lookRow(72, 'draft')], post_sources: [] } });
     await page.goto(`${base}/admin/write/?id=72`);
     await page.locator('[data-write-step="info"] [data-story-fields]').waitFor();
-    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await toPreview(page);
     await page.locator('[data-concept-check]').waitFor();
     await page.locator('[data-concept-drop]').click();
     await page.locator('[data-concept-check]').waitFor({ state: 'detached' });
