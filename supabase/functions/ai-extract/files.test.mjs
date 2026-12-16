@@ -123,6 +123,13 @@ test('요청 본문: 파일 여럿은 차례대로 "자료 n" 이름표 + inline
   const b = geminiRequestBody(maskSource(one), one.files[0], opts);
   assert.deepEqual(a, b);
   assert.equal(a.contents[0].parts.length, 2, '파일 하나만이면 이름표 없음');
+  // 글자 + 파일 하나는 이름표가 있다(#166 채점 권고 4 — 자료 글은 자료 2)
+  const mix = parseRequest({ center_id: 'songdo', source: 'memo', text: '[가짜] 겨울 반 안내', files: [f(PNG)] }).value;
+  const mp = geminiRequestBody(maskSource(mix), mix.files, opts).contents[0].parts;
+  assert.deepEqual(
+    mp.map((p) => p.text?.slice(0, 4) ?? p.inlineData.mimeType),
+    ['자료 1', PNG, '아래 J'],
+  );
   assert.equal(JSON.parse(a.contents[0].parts[1].text.split('\n')[1])['자료 글'], '앞에 붙인 파일');
 });
 

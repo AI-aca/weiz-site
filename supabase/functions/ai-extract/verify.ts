@@ -181,6 +181,8 @@ export interface Dropped {
   match: string;
   why: string;
 }
+/** 검사에 걸린 문장을 빼고 나니 제목 · 요점 · 단락이 모두 없을 때(불합격) */
+export const NOTHING_LEFT_WHY = '검사에 걸린 문장을 빼고 나니 남은 글이 없습니다. 자료를 고치거나 직접 써 주세요.';
 /** 뺀 문장의 글자를 돌려주지 않는 걸림(지금 hits 를 기록에 남기지 않는 원칙과 같음) */
 export const HIDDEN_DROP_RULES: ReadonlySet<string> = new Set(['privacy', 'person_name', 'hq_result', 'hidden']);
 
@@ -529,24 +531,28 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
   const r = rec(raw);
   const { fileOnly, withFiles, mixed } = sourceShape(ctx);
   const blanked: Blank[] = [];
-  const nameSuspects: NameSuspectOut[] = [];
+  // name_suspects 자리(차례 유지). 문장(제목 · 요점 · 소제목 · 단락)은 아래에서 문장 검사를 거친 뒤 남기거나 dropped 로 옮긴다
+  const suspectSlots: { out: NameSuspectOut; field?: AiField; gone?: boolean }[] = [];
   let rejectedQuotes = 0;
   const trimmed = { points: 0, sections: 0, tables: 0, rows: 0, cols: 0, classes: 0, dates: 0, omitted: 0 };
 
-  /** 개인정보가 든 글 하나를 비운다. 파일이 있을 때 이름 의심만이면 name_suspects 로(글자를 돌려준다) */
-  const privacyBlank = (t: string, where: string): boolean => {
+  /**
+   * 개인정보가 든 글 하나를 비운다. 파일이 있을 때 이름 의심만이면 name_suspects 로(글자를 돌려준다).
+   * field 가 있는 문장은 돌려주기 전에 그 낱말을 이름 아님으로 놓고 문장 검사(aiTextCheck + 말투)를 다시 거친다(아래 — 칸의 note() 와 같은 원칙).
+   */
+  const privacyBlank = (t: string, where: string, field?: AiField): boolean => {
     const p = privacyOf(t, ctx);
     if (!p) return false;
     if (p.kind === 'suspect' && withFiles) {
-      nameSuspects.push({ where, words: p.words, text: t });
+      suspectSlots.push({ out: { where, words: p.words, text: t }, field });
       blanked.push({ where, problem: 'pending_name' });
     } else blanked.push({ where, problem: 'privacy' });
     return true;
   };
-  /** 문장 하나: 개인정보(자료에서 잡은 이름 · 이름 의심 포함)면 빈칸 */
-  const sentence = (s: unknown, where: string): string => {
+  /** 문장 하나: 개인정보(자료에서 잡은 이름 · 이름 의심 포함)면 빈칸. field = 문장 검사 칸(제목 · 요점 · 소제목 · 단락) */
+  const sentence = (s: unknown, where: string, field?: AiField): string => {
     const t = squash(str(s));
-    return privacyBlank(t, where) ? '' : t;
+    return privacyBlank(t, where, field) ? '' : t;
   };
   /** 짧은 글 막이: 걸리면 빈칸 기록 후 true */
   const guarded = (raw: string, where: string, level: 'value' | 'label' | 'caption', allowTerms?: readonly AllowSource[]): boolean => {
@@ -582,14 +588,14 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
   };
 
   const kind_suggest: Kind = isKind(r.kind_suggest) ? r.kind_suggest : 'free';
-  let title = sentence(r.title, 'title');
+  let title = sentence(r.title, 'title', 'title');
 
   const rawPoints = arr(r.points);
   trimmed.points = Math.max(0, rawPoints.length - L.points);
   // 문장 하나 빼기에서 where(AI 응답 차례)를 쓰려고 차례를 들고 다닌다
   const pointsAt = rawPoints.slice(0, L.points).map((p, i) => {
     const o = rec(p);
-    return { i, point: { text: sentence(o.text, `points.${i}`), ...quotesOf(o.quotes, `points.${i}.quotes`) } as Point };
+    return { i, point: { text: sentence(o.text, `points.${i}`, 'summary'), ...quotesOf(o.quotes, `points.${i}.quotes`) } as Point };
   });
 
   const rawSections = arr(r.sections);
@@ -598,8 +604,8 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
     const o = rec(s);
     const paragraphs = arr(o.paragraphs)
       .slice(0, 2)
-      .map((p, k) => ({ k, text: sentence(p, `sections.${i}.paragraphs.${k}`) }));
-    return { i, heading: sentence(o.heading, `sections.${i}.heading`), paragraphs, ...quotesOf(o.quotes, `sections.${i}.quotes`) };
+      .map((p, k) => ({ k, text: sentence(p, `sections.${i}.paragraphs.${k}`, 'body') }));
+    return { i, heading: sentence(o.heading, `sections.${i}.heading`, 'heading'), paragraphs, ...quotesOf(o.quotes, `sections.${i}.quotes`) };
   });
   // 허용 출처 quote: 개인정보로 비우지 않은 요점 · 소제목의 것만(지금과 같음)
   const quotesSoFar = () => [
@@ -694,7 +700,7 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
       const p = privacyOfAll([squash(str(c.quote)), given.normalize('NFC')], ctx);
       const words = p && p.kind === 'suspect' ? p.words : [];
       const restored = checkField(kind, claim, { ...ctx, notNames: [...(ctx.notNames ?? []), ...words] });
-      if (restored.status !== 'empty' && words.length) nameSuspects.push({ where, words, field: restored });
+      if (restored.status !== 'empty' && words.length) suspectSlots.push({ out: { where, words, field: restored } });
       else x = restored.status === 'empty' && restored.problem ? restored : x;
     }
     if (x.problem) {
@@ -753,26 +759,43 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
       .map((t) => ({ source: '파일에서 읽은 표', text: t, fromReference: true })),
   ];
   const allowTerms: AllowSource[] = fileOnly ? fromFile : [{ source: '자료', text: ctx.text }, ...(mixed ? fromFile : [])];
-  const guardCtx = { knownNames: ctx.knownNames, notNames: ctx.notNames, schoolNames: ctx.schoolNames, allowTerms, allowGeneric: true, limits: EXTRACT_TEXT_LIMITS };
+  // 학사 낱말(방학 · 개강 …)은 자료에 있으면 허용(P1 allowTermWords — 계획서 2절). "다음 주 · 다음 방학" 같은 읽는 때로 바뀌는 말은 계속 막는다
+  const guardCtx = { knownNames: ctx.knownNames, notNames: ctx.notNames, schoolNames: ctx.schoolNames, allowTerms, allowGeneric: true, allowTermWords: true, limits: EXTRACT_TEXT_LIMITS };
 
   // 문장 하나만 빼기: 제목 · 요점 · 소제목 · 단락을 따로 본다(길이는 빼고 — 길이는 남은 글 전체로 본다)
   const dropped: Dropped[] = [];
-  const blockOf = (text: string, field: AiField): { rule: string; match: string; why: string } | null => {
+  const blockOf = (text: string, field: AiField, notNames: readonly string[] = []): { rule: string; match: string; why: string } | null => {
     const one =
       field === 'heading'
         ? { title: '', summary: '', body: '', sections: [{ heading: text, text: '' }] }
         : { title: field === 'title' ? text : '', summary: field === 'summary' ? text : '', body: field === 'body' ? text : '' };
-    const h = aiTextCheck(one, guardCtx).hits.find((x) => x.field === field && x.level === 'block' && x.rule !== 'length');
+    const c = notNames.length ? { ...guardCtx, notNames: [...(ctx.notNames ?? []), ...notNames] } : guardCtx;
+    const h = aiTextCheck(one, c).hits.find((x) => x.field === field && x.level === 'block' && x.rule !== 'length');
     return h ? { rule: h.rule, match: h.match, why: h.why } : toneBlockOf(text);
+  };
+  const dropOf = (text: string, where: string, b: { rule: string; match: string; why: string }) => {
+    const hide = HIDDEN_DROP_RULES.has(b.rule);
+    dropped.push({ where, text: hide ? '' : text, rule: b.rule, match: hide ? '' : b.match, why: b.why });
   };
   const keep = (text: string, where: string, field: AiField): string => {
     if (!text) return '';
     const b = blockOf(text, field);
     if (!b) return text;
-    const hide = HIDDEN_DROP_RULES.has(b.rule);
-    dropped.push({ where, text: hide ? '' : text, rule: b.rule, match: hide ? '' : b.match, why: b.why });
+    dropOf(text, where, b);
     return '';
   };
+  // 이름 의심 문장: 그 낱말을 이름 아님으로 놓고 같은 문장 검사를 먼저 — 걸리면 name_suspects 가 아니라 dropped 로(이름 아님 답 한 번으로
+  // 지어낸 날짜 · 상대 날짜 · 본사 실적 · 금지 어미가 글에 들어가지 않게). 통과한 것만 돌려준다
+  for (const slot of suspectSlots) {
+    if (!slot.field || !slot.out.text) continue;
+    const b = blockOf(slot.out.text, slot.field, slot.out.words);
+    if (!b) continue;
+    slot.gone = true;
+    dropOf(slot.out.text, slot.out.where, b);
+    const at = blanked.findIndex((x) => x.where === slot.out.where && x.problem === 'pending_name');
+    if (at >= 0) blanked.splice(at, 1);
+  }
+  const nameSuspects: NameSuspectOut[] = suspectSlots.filter((x) => !x.gone).map((x) => x.out);
   const hadTitle = squash(str(r.title)) !== '';
   title = keep(title, 'title', 'title');
   const points: Point[] = pointsAt.map(({ i, point }) => ({ ...point, text: keep(point.text, `points.${i}`, 'summary') })).filter((p) => p.text !== '');
@@ -841,6 +864,10 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
     if (!warns.some((w) => w.match === name)) warns.push({ rule: 'other_org', where: 'output', match: name, why: OTHER_ORG_WHY });
   }
 
+  // 뺀 뒤 남은 글이 없으면(제목 · 요점 · 단락 모두 없음) 통과가 아니다(#166 채점 권고 1 ②). 칸만 채우는 메모는 AI 가 제목을 준다
+  if (title === '' && points.length === 0 && !sections.some((s) => s.paragraphs.length > 0) && !hits.some((h) => h.level === 'block')) {
+    hits.push({ rule: 'nothing_left', field: 'title', sentence: '', match: '남은 글 없음', why: NOTHING_LEFT_WHY, level: 'block' });
+  }
   const passed = hits.every((h) => h.level === 'warn');
   return {
     extracted,

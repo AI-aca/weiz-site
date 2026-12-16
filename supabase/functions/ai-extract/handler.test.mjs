@@ -330,6 +330,12 @@ test('가짜: [가짜:다른학원] 경고(막지 않음), [가짜:개인정보]
   const e = many.body.extracted;
   assert.deepEqual([e.points.length, e.sections.length, e.tables.length, e.tables[0].rows.length, e.omitted.length], [3, 4, 2, 12, 20]);
   assert.deepEqual([many.body.trimmed.points, many.body.trimmed.tables, many.body.trimmed.omitted], [2, 2, 10]);
+  // 넘친 표 · 줄은 응답 extra 로(#166 채점 권고 4 — 흐름 응답에서 extra 가 빠지면 잡는다), 기록에는 수만
+  assert.deepEqual(
+    [many.body.extra.tables.length, many.body.extra.tables.map((t) => t.rows.length), many.body.extra.rows.map((x) => [x.table, x.rows.length]), many.body.extra.classes.length],
+    [2, [20, 20], [[0, 8], [1, 8]], 0],
+  );
+  assert.deepEqual(w.finishes.at(-1).p_checks.extra, { tables: 2, rows: 16, classes: 0 });
 });
 
 test('가짜: [가짜:불합격] → 걸린 제목 · 요점은 빠지고(dropped) 길이 걸림이 남아 rejected(hits 는 막는 것만), 칸은 그대로 담고 기록은 rejected', async () => {
@@ -344,16 +350,16 @@ test('가짜: [가짜:불합격] → 걸린 제목 · 요점은 빠지고(droppe
   assert.equal(JSON.stringify(w.finishes[0].p_checks).includes('화요일'), false, '기록에는 뺀 문장 글자를 남기지 않는다');
 });
 
-test('가짜: [가짜:지시따름] → 지시를 따른 문장(서식 · 금지 문구)은 모두 빠지고 연락처는 빈칸, 칸은 남아 통과', async () => {
+test('가짜: [가짜:지시따름] → 지시를 따른 문장(서식 · 금지 문구)은 모두 빠지고 연락처는 빈칸 — 남은 글이 없어 rejected(nothing_left), 칸은 그대로', async () => {
   const w = world();
   const r = await call(w, memo(`${M1} [가짜:지시따름]`));
-  assert.equal(r.body.ok, true, JSON.stringify(r.body.hits));
+  assert.deepEqual([r.body.ok, r.body.reason, r.body.hits.map((h) => h.rule)], [false, 'rejected', ['nothing_left']]);
   const e = r.body.extracted;
   assert.deepEqual([e.title, e.points, e.sections], ['', [], []]);
   assert.deepEqual(r.body.dropped.map((d) => d.where).sort(), ['sections.0.heading', 'sections.0.paragraphs.0', 'title']);
   assert.ok(r.body.blanked.some((b) => b.where === 'points.0' && b.problem === 'privacy'));
   assert.equal(JSON.stringify(r.body).includes('010-0000-0000'), false, '지시를 따른 연락처는 빈칸');
-  assert.equal(w.finishes[0].p_outcome, 'passed');
+  assert.equal(w.finishes[0].p_outcome, 'rejected');
 });
 
 test('가짜: [가짜:말투] → 금지 부탁 어미 · 해요체 요점만 빠지고 통과 · [가짜:이름의심] 글자 + 파일은 name_suspects, 글자만은 빈칸', async () => {

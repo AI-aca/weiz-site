@@ -238,7 +238,7 @@ test('상한(응답 모양에 개수 제한이 없으므로 verify 가 100% 강�
 
 test('문장 검사: 숫자 · 요일 · 서식 · 금지 문구 · 본사 실적이 든 문장은 그 문장만 빼고(dropped), 자료에 있는 학년 낱말은 허용', () => {
   const bad = verifyExtract(reply({ title: '가짜 응답 3월 2일 개강 안내', points: [{ text: '매주 화요일 저녁 수업!! 최고의 강사진', quotes: [] }] }), memoCtx(M1));
-  assert.equal(bad.passed, true, '걸린 문장을 뺀 나머지는 통과');
+  assert.deepEqual([bad.passed, bad.hits.map((h) => h.rule)], [false, ['nothing_left']], '다 빠져 남은 글이 없으면 통과가 아니다(#166 채점 권고 1 ②)');
   assert.deepEqual(
     bad.dropped.map((d) => [d.where, d.rule, d.match]),
     [
@@ -247,7 +247,6 @@ test('문장 검사: 숫자 · 요일 · 서식 · 금지 문구 · 본사 실�
     ],
   );
   assert.deepEqual([bad.extracted.title, bad.extracted.points], ['', []]);
-  assert.deepEqual(bad.hits, []);
   const hq = verifyExtract(reply({ title: '가짜 응답 전국 합격 120명', points: [] }), memoCtx(M1));
   assert.deepEqual(hq.dropped.map((d) => [d.where, d.rule, d.text, d.match]), [['title', 'hq_result', '', '']], '본사 실적은 글자 없이 까닭만');
   const ok = verifyExtract(
@@ -639,4 +638,60 @@ test('넘친 것 돌려주기: 3번째 표부터 · 12줄 넘는 줄 · 40개 �
   assert.deepEqual([huge.extra.tables.length, huge.extra.rows[0].rows.length, huge.extra.tables[0].rows.length], [EXTRA_LIMITS.tables, EXTRA_LIMITS.rows, EXTRA_LIMITS.rows]);
   // 넘친 것이 없으면 빈 묶음
   assert.deepEqual(verifyExtract(reply(), memoCtx(M1)).extra, { tables: [], rows: [], classes: [] });
+});
+
+// ── #166 재작업 1: 이름 의심 문장도 문장 검사를 거친다 · 남은 글 없음 · 학사 낱말 허용 ─────
+
+test('막음 #1(#166 채점): 파일 자료의 이름 의심 문장은 그 낱말을 이름 아님으로 놓고 문장 검사(원칙 1 · 상대 날짜 · 본사 실적 · 말투)를 먼저 — 걸리면 dropped, 통과한 것만 name_suspects', () => {
+  const src = '[가짜] 겨울 설명회 12월 20일 토요일 오후 2시 송도센터 본관. 중2 대상입니다.';
+  const v = verifyExtract(
+    reply({
+      title: '가짜 응답 겨울 설명회',
+      points: [
+        { text: '원장 도가람이 12월 27일에 설명합니다.', quotes: [] },
+        { text: '원장 도가람이 다음 주에 설명합니다.', quotes: [] },
+        { text: '원장 도가람이 와이즈만 전국 1등 실적을 설명합니다.', quotes: [] },
+      ],
+      sections: [
+        { heading: '가짜 응답 안내', paragraphs: ['원장 도가람이 꼭 와 주시기 바랍니다.', '원장 도가람이 최고의 수업을 약속합니다.'], quotes: [] },
+        { heading: '가짜 응답 순서', paragraphs: ['원장 도가람이 설명회를 안내합니다.'], quotes: [] },
+      ],
+    }),
+    { source: 'memo', text: src, files: true, base: BASE, ourNames: ['송도센터'] },
+  );
+  assert.deepEqual(
+    v.dropped.map((d) => [d.where, d.rule]),
+    [
+      ['points.0', 'digit'],
+      ['points.1', 'relative_date'],
+      ['points.2', 'hq_result'],
+      ['sections.0.paragraphs.0', 'request_ending'],
+      ['sections.0.paragraphs.1', 'banned'],
+    ],
+  );
+  assert.equal(v.dropped[2].text, '', '본사 실적은 글자 없이');
+  assert.deepEqual(v.name_suspects, [{ where: 'sections.1.paragraphs.0', words: ['도가람'], text: '원장 도가람이 설명회를 안내합니다.' }]);
+  assert.deepEqual(v.blanked.filter((b) => b.problem === 'pending_name').map((b) => b.where), ['sections.1.paragraphs.0'], '빠진 문장은 pending_name 으로 남기지 않는다');
+  for (const s of ['12월 27일', '다음 주', '전국 1등', '주시기 바랍니다', '최고의']) assert.equal(JSON.stringify(v.name_suspects).includes(s), false, s);
+});
+
+test('남은 글 없음(#166 채점 권고 1 ②): 제목 · 요점 · 단락이 모두 빠지면 nothing_left 로 불합격, 하나라도 남으면 통과', () => {
+  const none = verifyExtract(reply({ title: '가짜 응답 3월 개강', points: [{ text: '가짜 응답입니다. 매주 화요일에 합니다.', quotes: [] }] }), memoCtx(M1));
+  assert.deepEqual([none.passed, none.hits.map((h) => [h.rule, h.level])], [false, [['nothing_left', 'block']]]);
+  const some = verifyExtract(reply({ title: '가짜 응답 3월 개강', points: [{ text: '가짜 응답입니다. 수업을 안내합니다.', quotes: [] }] }), memoCtx(M1));
+  assert.equal(some.passed, true, JSON.stringify(some.hits));
+});
+
+test('학사 낱말(#166 채점 권고 5 · P1 allowTermWords): 자료에 있는 "방학"이 든 문장은 남고, "다음 주"는 계속 빠진다', () => {
+  const v = verifyExtract(
+    reply({ title: '가짜 응답 겨울 방학 특강', points: [{ text: '가짜 응답입니다. 겨울 방학 특강을 엽니다.', quotes: [] }, { text: '가짜 응답입니다. 다음 주에 접수합니다.', quotes: [] }] }),
+    memoCtx('[가짜] 겨울 방학 특강 안내 중1 심화수학'),
+  );
+  assert.equal(v.extracted.title, '가짜 응답 겨울 방학 특강');
+  assert.deepEqual(v.extracted.points.map((p) => p.text), ['가짜 응답입니다. 겨울 방학 특강을 엽니다.']);
+  assert.deepEqual(v.dropped.map((d) => [d.where, d.rule]), [['points.1', 'relative_date']]);
+  assert.ok(v.allowed.some((a) => a.token === '방학'));
+  // 자료에 없는 학사 낱말은 빠진다
+  const notIn = verifyExtract(reply({ points: [{ text: '가짜 응답입니다. 종강 뒤 보충은 없습니다.', quotes: [] }, { text: '가짜 응답입니다. 수업을 안내합니다.', quotes: [] }] }), memoCtx(M1));
+  assert.deepEqual(notIn.dropped.map((d) => [d.where, d.rule]), [['points.0', 'term_word']]);
 });
