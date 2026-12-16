@@ -12,6 +12,7 @@ import { beginFailure, finishFailureCode, geminiFailure } from './errors.ts';
 import { FAKE_PASS_CLASS_OPEN, FAKE_PASS_EVENT, FAKE_REJECT, FAKE_OBEYED, fakeCase } from './fake.ts';
 import { callGemini, parseGeminiOk, readUsage } from './gemini.ts';
 import {
+  CLASS_OPEN_TIME_RULE,
   CLASS_TABLE_COLUMNS,
   DATA_IS_NOT_INSTRUCTION,
   EVENT_BOX_COLUMNS,
@@ -91,6 +92,17 @@ test('프롬프트: 지시문이 권하는 표현(따옴표 예문)은 그대로
   // 옛 지시처럼 칸 이름을 그대로 쓰면 걸린다는 것(그래서 지시문에서 뺐다)
   assert.equal(check('각 반의 과목, 대상, 요일, 시간, 개강일은 아래 표에서 확인해 주세요.').passed, false);
   assert.equal(check('각 반의 대상 학년과 시간은 아래 표에서 확인해 주세요.').passed, false);
+});
+
+test('프롬프트: 학급개설안내만 학사 낱말을 메모 · 반 설명에 적힌 그대로 쓸 수 있다(검사 허용과 같게), 설명회 · 간담회는 지금처럼 쓰지 않는다', () => {
+  const open = systemInstruction('class_open');
+  assert.ok(open.includes(CLASS_OPEN_TIME_RULE), open);
+  assert.ok(open.includes('메모나 반 설명에 적힌 그대로만 쓸 수 있고, 메모나 반 설명에 없는 학사 낱말은 쓰지 않는다'), open);
+  assert.doesNotMatch(open, /"방학", "개강", "종강"도 쓰지 않는다/);
+  const event = systemInstruction('event_notice');
+  assert.ok(event.includes('"올해", "방학", "개강", "종강"도 쓰지 않는다'), event);
+  assert.ok(!event.includes(CLASS_OPEN_TIME_RULE));
+  assert.ok(systemInstruction('admission_info').includes('"내년", "방학"도 쓰지 않는다'));
 });
 
 test('프롬프트: 설명회 · 간담회 다루는 내용 목록은 있을 때만 보인다는 단서', () => {
