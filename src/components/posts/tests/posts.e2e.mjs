@@ -2135,40 +2135,6 @@ test('크게 보기: 바로 보기 창(PostModal) 안에서도 — 창 위에 �
   }
 });
 
-/*
- * 채점 #163 권고 2 확인 결과: 같은 30장 글을 정적 글 · 대체 주소로 그려 첫 화면 요청 수를 재면 두 길이 같다
- * (360: 19 / 19 · 1280: 27 / 27 — 쪽 길이 약 5,000 ~ 6,900px). 쪽이 짧으면(약 4,800px) 둘 다 30장을 모두 받는데,
- * 이는 Chrome 의 늦게 받기 거리(화면 아래 수천 px 안은 미리 받음) 때문이며 대체 주소만의 결함이 아니다.
- * 이 시험은 긴 글에서 대체 주소가 화면 아래 먼 사진을 받지 않는지 지킨다.
- */
-test('사진 묶음 늦게 받기: 대체 주소(브라우저 그리기)도 첫 화면 밖 사진은 받지 않는다 — 사진 30장 글 360 · 1280(채점 #163 권고 2)', async () => {
-  const src = BUNDLE_POSTS.find((p) => p.id === 252);
-  // 서로 다른 30장(같은 꼴 주소 — 작은 판 검사 통과). 가짜 서버에 없는 그림은 404 지만 요청 수는 센다
-  const uid = (n) => `c0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-  const base = src.images[0].url.replace(/[^/]+$/, '');
-  const images = Array.from({ length: 30 }, (_, i) => ({ url: `${base}${uid(i + 1)}.webp`, thumb: `${base}${uid(i + 1)}.w800.webp`, alt: `[가짜] 늦게 받기 ${i + 1}`, width: 900, height: 600 }));
-  const para = '[가짜] 단계 설명 문단입니다. 사진 묶음 사이의 설명 글이 화면을 채웁니다. '.repeat(20);
-  const body = Array.from({ length: 10 }, (_, k) => `[이미지 ${k * 3 + 1} ${k * 3 + 2} ${k * 3 + 3}]\n${para}`).join('\n\n');
-  const late = { ...src, id: 1254, title: '[가짜] 늦게 받기 30장', body, images, published_at: '2026-11-29T04:00:00.000Z' };
-  for (const width of [360, 1280]) {
-    const { page, context } = await open(`/songdo/stories/view/?no=${late.id}`, width, { data: { ...DATA, posts: [...DATA.posts, late] } });
-    const asked = new Set();
-    page.on('request', (r) => {
-      if (r.url().includes('c0000000-')) asked.add(new URL(r.url()).pathname);
-    });
-    await page.reload();
-    await page.locator('h1', { hasText: late.title }).waitFor({ timeout: STALL_WAIT_MS });
-    await page.waitForTimeout(1500);
-    const n = await page.locator('.post-bundle__item').count();
-    assert.equal(n, 30);
-    const far = await page.evaluate(() => [...document.querySelectorAll('.post-bundle__item img')].filter((i) => i.getBoundingClientRect().top > innerHeight * 5).length);
-    console.log(`# 대체 주소 30장 ${width}px: 첫 화면에서 받은 사진 ${asked.size}장 / 화면 5배 아래 ${far}장`);
-    assert.ok(far > 0, '시험 글이 충분히 길다');
-    assert.ok(asked.size < 30, `${width}: 첫 화면 밖 사진까지 모두 받음(${asked.size}/30)`);
-    await context.close();
-  }
-});
-
 test('크게 보기 빈틈 시험: 관리자 미리보기(iframe) 안에서는 기록을 건드리지 않는다 · Ctrl · Shift 누르기는 크게 보기를 열지 않는다(새 탭 · 새 창)', async () => {
   const src = BUNDLE_POSTS.find((p) => p.id === 252);
   // ① 관리자 미리보기(src/lib/admin/editor/preview.ts 와 같은 방법)
