@@ -686,6 +686,93 @@ async function rosterPosts() {
 }
 export const ROSTER_POSTS = process.env.FAKE_ROSTER === '1' ? await rosterPosts() : [];
 
+/**
+ * 본문 사진 묶음(수업 살펴보기 P1, 계획서 Kc7Lq2Wx9Tn4Rb8 8절) 가짜 글 251 · 252 — 송도 센터 이야기 수업 살펴보기.
+ * 사진은 사람 사진이 아니라 저장소에 이미 있는 꾸밈 정물 그림(public/img, 사람 · 글자 없음)을 관리자 사진 칸과 같은 이름 꼴로 내준다:
+ * 원본 {폴더}/{uuid}.webp(900px 판) + 작은 판 {uuid}.w800.webp(480px 판). 세로 사진 자리는 회색 세로 상자(TALL)를 같은 꼴로.
+ *   251 사진 6장: 도입 → [이미지 1 2](2장) + 설명 → [이미지 3 4 5 6](4장) + 설명 → 마무리
+ *   252 사진 12장: 도입 → 이어진 줄 [이미지 1]~[이미지 3](3장) + 설명 → [이미지 4 5 6 7 8 9](6장, 5번은 세로) + 설명 → 마무리,
+ *       본문에 넣지 않은 10~12번은 본문 아래 묶음(3장)
+ * 발행일은 다른 송도 센터 이야기보다 앞(센터 메인 최근 글 칸에 끼지 않게).
+ */
+const BUNDLE_DIR = '/fake/media/songdo/posts/2026/';
+const BUNDLE_ART = [
+  'post-class', 'post-analysis', 'post-notice', 'notice-class-a', 'notice-class-b', 'notice-class-c',
+  'notice-event-a', 'notice-event-b', 'notice-general-a', 'notice-general-b', 'notice-meeting-a', 'notice-briefing-a',
+];
+const bundleUuid = (n) => `b0000000-0000-4000-8000-${String(250 + n).padStart(12, '0')}`;
+const artFile = (name, w) => readFileSync(new URL(`../public/img/${name}-${w}.webp`, import.meta.url));
+/** n번째(1부터) 묶음 시험 사진. tall: 세로 상자 */
+const bundlePhoto = (n, { tall = false } = {}) => {
+  const id = bundleUuid(n);
+  const url = `${FAKE_URL}${BUNDLE_DIR}${id}.webp`;
+  return tall
+    ? { url, alt: `[가짜] 묶음 시험 세로 그림 ${n}`, width: 900, height: 1200, thumb: `${FAKE_URL}${BUNDLE_DIR}${id}.w800.webp` }
+    : { url, alt: `[가짜] 묶음 시험 꾸밈 그림 ${n}`, width: 900, height: 600, thumb: `${FAKE_URL}${BUNDLE_DIR}${id}.w800.webp` };
+};
+export const BUNDLE_TALL = 5;
+for (let n = 1; n <= 12; n += 1) {
+  const id = bundleUuid(n);
+  if (n === BUNDLE_TALL) {
+    FAKE_FILES[`${BUNDLE_DIR}${id}.webp`] = FAKE_FILES[TALL_PATH];
+    FAKE_FILES[`${BUNDLE_DIR}${id}.w800.webp`] = FAKE_FILES[TALL_PATH];
+  } else {
+    FAKE_FILES[`${BUNDLE_DIR}${id}.webp`] = { type: 'image/webp', body: artFile(BUNDLE_ART[n - 1], 900) };
+    FAKE_FILES[`${BUNDLE_DIR}${id}.w800.webp`] = { type: 'image/webp', body: artFile(BUNDLE_ART[n - 1], 480) };
+  }
+}
+const BUNDLE_LOOK = { subject: '과학', grade: '초5', activities: ['[가짜] 재료 살펴보기', '[가짜] 직접 해 보기', '[가짜] 결과 나누기'] };
+export const BUNDLE_POSTS = [
+  post({
+    id: 251,
+    type: 'story',
+    center_id: 'songdo',
+    category: '수업 살펴보기',
+    title: '[가짜] 사진 묶음 수업 살펴보기 6장',
+    summary: '[가짜] 사진 여섯 장을 두 묶음으로 보인 시험 글입니다.',
+    body: [
+      '[가짜] 사진 묶음 시험 글의 도입 문단입니다.',
+      '',
+      '[이미지 1 2]',
+      '[가짜] 첫 단계 설명입니다. 두 장을 나란히 보입니다.',
+      '',
+      '[이미지 3 4 5 6]',
+      '[가짜] 둘째 단계 설명입니다. 네 장을 두 줄로 보입니다.',
+      '',
+      '[가짜] 마무리 문단입니다.',
+    ].join('\n'),
+    template: 'class_look',
+    template_data: { lesson: '[가짜] 사진 여섯 장 묶음 시험 수업', ...BUNDLE_LOOK },
+    images: Array.from({ length: 6 }, (_, i) => bundlePhoto(i + 1)),
+    published_at: at(0, 3),
+  }),
+  post({
+    id: 252,
+    type: 'story',
+    center_id: 'songdo',
+    category: '수업 살펴보기',
+    title: '[가짜] 사진 묶음 수업 살펴보기 12장',
+    summary: '[가짜] 사진 열두 장을 세 묶음으로 보인 시험 글입니다.',
+    body: [
+      '[가짜] 사진 묶음 시험 글의 도입 문단입니다.',
+      '',
+      '[이미지 1]',
+      '[이미지 2]',
+      '[이미지 3]',
+      '[가짜] 첫 단계 설명입니다. 이어 적은 사진 줄 세 개가 한 묶음입니다.',
+      '',
+      '[이미지 4 5 6 7 8 9]',
+      '[가짜] 둘째 단계 설명입니다. 여섯 장 가운데 한 장은 세로 그림입니다.',
+      '',
+      '[가짜] 마무리 문단입니다. 본문에 넣지 않은 세 장은 아래에 묶음으로 붙습니다.',
+    ].join('\n'),
+    template: 'class_look',
+    template_data: { lesson: '[가짜] 사진 열두 장 묶음 시험 수업', ...BUNDLE_LOOK },
+    images: Array.from({ length: 12 }, (_, i) => bundlePhoto(i + 1, { tall: i + 1 === BUNDLE_TALL })),
+    published_at: at(0, 2),
+  }),
+];
+
 export const FAKE_POSTS = [
   post({
     id: 101,
@@ -763,6 +850,7 @@ export const FAKE_POSTS = [
   ...FACTS_POSTS,
   ...ADMISSION_POSTS,
   ...ROSTER_POSTS,
+  ...BUNDLE_POSTS,
 ];
 
 /** 빌드 뒤에 발행된 글(정적 페이지 없음) — 브라우저 가로채기 시험에서만 더한다. */

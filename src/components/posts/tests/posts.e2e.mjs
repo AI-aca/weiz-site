@@ -19,6 +19,8 @@ import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import {
   ADMISSION_POSTS,
+  BUNDLE_POSTS,
+  BUNDLE_TALL,
   CLASS_POSTS,
   EV_CLOSED,
   EV_HUB,
@@ -123,8 +125,8 @@ test('센터 이야기 목록: 카드 · 분류 거르기 · 임시저장/다른
     const { page, errors, context } = await open('/songdo/stories/', width);
     await page.waitForFunction(() => [...document.querySelectorAll('[data-list] [data-slot="title"]')].some((el) => el.textContent === '[가짜] 빌드 뒤 발행된 글'));
     const titles = await page.locator('[data-list] [data-slot="title"]').allTextContents();
-    // 송도 센터 이야기 5(101~105) + 빌드 뒤 글 108 + 요점 상자 틀 글(수업 살펴보기 · 우수 학습노트)
-    assert.equal(titles.length, 6 + FACTS_POSTS.filter((p) => p.type === 'story').length);
+    // 송도 센터 이야기 5(101~105) + 빌드 뒤 글 108 + 요점 상자 틀 글(수업 살펴보기 · 우수 학습노트) + 사진 묶음 글 251 · 252
+    assert.equal(titles.length, 6 + FACTS_POSTS.filter((p) => p.type === 'story').length + BUNDLE_POSTS.length);
     assert.ok(!titles.includes('[가짜] 임시저장 글') && !titles.includes('[가짜] 청라 이모저모'));
     assert.equal(await page.locator('[data-list] a', { hasText: '빌드 뒤 발행된 글' }).getAttribute('href'), '/songdo/stories/view/?no=108');
     assert.equal(await page.locator('[data-list] img[src="x"]').count(), 0);
@@ -894,7 +896,9 @@ async function factsMetrics(page) {
     const facts = body.querySelector('.post-facts');
     const bodyBox = body.getBoundingClientRect();
     const rows = facts ? [...facts.querySelectorAll('.post-facts__list > div')] : [];
-    const figs = [...document.querySelectorAll('[data-f="gallery"] figure')];
+    // 본문 아래 사진 칸: 한 장씩(figure) 또는 사진 묶음(센터 이야기 2장 이상, .post-bundle 한 덩이 — 계획서 Kc7Lq2Wx9Tn4Rb8 8절)
+    const figs = [...document.querySelectorAll('[data-f="gallery"] > :is(figure, .post-bundle)')];
+    const shots = document.querySelectorAll('[data-f="gallery"] :is(figure, .post-bundle__item)');
     const bodyCta = body.querySelector('.post-cta-box');
     const tailCta = tail.querySelector('.post-cta-box');
     const cta = bodyCta ?? tailCta;
@@ -921,12 +925,12 @@ async function factsMetrics(page) {
       dd: rows.map((r) => r.querySelector('dd').textContent),
       // 이름이 값 위에 있나(360) · 같은 줄인가(768 이상)
       stacked: rows.map((r) => r.querySelector('dd').getBoundingClientRect().top >= r.querySelector('dt').getBoundingClientRect().bottom - 1),
-      overflow: [...document.querySelectorAll('[data-f="body"] :is(.post-facts, .post-facts dt, .post-facts dd, .post-facts__head span, li, h2, figure, figcaption), [data-f="gallery"] :is(figure, figcaption), [data-f="tail"] .post-cta-box')]
+      overflow: [...document.querySelectorAll('[data-f="body"] :is(.post-facts, .post-facts dt, .post-facts dd, .post-facts__head span, li, h2, figure, figcaption), [data-f="gallery"] :is(figure, figcaption, .post-bundle, .post-bundle__item), [data-f="tail"] .post-cta-box')]
         .filter((el) => el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > bodyBox.right + 1 || el.getBoundingClientRect().left < bodyBox.left - 1)
         .map((el) => `${el.tagName}:${el.textContent.slice(0, 20)}`),
-      figWidth: figs.length ? Math.round(Math.min(...figs.map((f) => f.querySelector('img').getBoundingClientRect().width))) : 0,
+      figWidth: figs.length ? Math.round(Math.min(...figs.map((f) => (f.matches('figure') ? f.querySelector('img') : f).getBoundingClientRect().width))) : 0,
       bodyWidth: Math.round(bodyBox.width),
-      gallery: figs.length,
+      gallery: shots.length,
       minGap: gaps.length ? Math.min(...gaps) : null,
       afterFactsGap: afterFacts ? Math.round(afterFacts.getBoundingClientRect().top - facts.getBoundingClientRect().bottom) : null,
       olGaps,
@@ -1803,6 +1807,328 @@ test('입시정보 틀: 바로 보기 창(PostModal)도 글 화면 스타일 그
       assert.deepEqual(errors, []);
       await context.close();
     }
+  }
+});
+
+/**
+ * 본문 사진 묶음 · 크게 보기(수업 살펴보기 P1, 계획서 Kc7Lq2Wx9Tn4Rb8 8절 — src/lib/post-body.ts bundleHtml · components/posts/lightbox.ts).
+ * 가짜 글 251(6장: 2 · 4장 묶음) · 252(12장: 3 · 6장 묶음 + 본문 아래 3장 묶음, 5번은 세로 그림). 사진은 꾸밈 정물 그림(verify/fake-data.mjs).
+ * 캡처: reports/posts-fake/bundle-{장수}-{폭}.png · lightbox-{폭}.png
+ */
+const BUNDLE_PATH = { 251: '/songdo/stories/251/', 252: '/songdo/stories/252/' };
+/** 폭별 줄마다 장수(6칸 격자 — post-body.ts bundleCells). 3장은 360 위 1 + 아래 2, 768 이상 한 줄 */
+const bundleRows = (n, width) => {
+  if (n === 3) return width < 768 ? [1, 2] : [3];
+  if (n <= 4) return n === 2 ? [2] : [2, 2];
+  const halves = n % 3 === 2 ? 2 : n % 3 === 1 ? 4 : 0;
+  const thirds = n - halves;
+  return [...Array(thirds / 3).fill(3), ...Array(halves / 2).fill(2)];
+};
+
+/** 캡처용: 위 · 아래 고정 줄(머리 · 하단 바)이 묶음을 가리지 않게 글 흐름에 둔다(잰 뒤에만 부른다) */
+const unstick = (page) =>
+  page.evaluate(() => {
+    for (const el of document.querySelectorAll('body *')) if (/^(fixed|sticky)$/.test(getComputedStyle(el).position)) el.style.setProperty('position', 'static', 'important');
+  });
+
+/** 묶음마다 장수 · 줄 배치 · 칸 비율 · 넘침 · 받은 그림 주소 */
+async function bundleMetrics(page) {
+  // 늦게 받는 그림까지 받은 뒤 잰다(자리는 받기 전과 같아야 한다 — 아래 CLS 시험)
+  await page.evaluate(async () => {
+    for (const img of document.querySelectorAll('.post-bundle img')) img.loading = 'eager';
+    await Promise.all([...document.querySelectorAll('.post-bundle img')].map((i) => (i.complete ? null : new Promise((r) => {
+      i.addEventListener('load', r, { once: true });
+      i.addEventListener('error', r, { once: true });
+    }))));
+  });
+  return page.evaluate(() => {
+    const bodyBox = document.querySelector('[data-f="body"]').getBoundingClientRect();
+    return {
+      scroll: document.documentElement.scrollWidth - innerWidth,
+      bundles: [...document.querySelectorAll('.post-bundle')].map((b) => {
+        const box = b.getBoundingClientRect();
+        const items = [...b.querySelectorAll('.post-bundle__item')];
+        const tops = [...new Set(items.map((a) => Math.round(a.getBoundingClientRect().top)))].sort((x, y) => x - y);
+        return {
+          slot: b.parentElement.dataset.f,
+          n: items.length,
+          width: Math.round(box.width),
+          bodyWidth: Math.round(bodyBox.width),
+          rows: tops.map((t) => items.filter((a) => Math.round(a.getBoundingClientRect().top) === t).length),
+          // 줄마다 왼쪽 끝 · 오른쪽 끝이 묶음 끝에 닿는다(끝 줄이 비지 않음)
+          rowEdges: tops.map((t) => {
+            const row = items.filter((a) => Math.round(a.getBoundingClientRect().top) === t).map((a) => a.getBoundingClientRect());
+            return Math.round(Math.max(...row.map((r) => r.right)) - Math.min(...row.map((r) => r.left)));
+          }),
+          ratios: items.map((a) => Math.round((a.getBoundingClientRect().width / a.getBoundingClientRect().height) * 100) / 100),
+          out: items.filter((a) => {
+            const r = a.getBoundingClientRect();
+            return r.left < box.left - 0.5 || r.right > box.right + 0.5 || a.scrollWidth > a.clientWidth + 1;
+          }).length,
+          gaps: items.slice(1).map((a, i) => {
+            const r = a.getBoundingClientRect();
+            const p = items[i].getBoundingClientRect();
+            return Math.round(r.top) === Math.round(p.top) ? Math.round(r.left - p.right) : null;
+          }).filter((g) => g !== null),
+          small: items.map((a) => a.querySelector('img').currentSrc.includes('.w800.')),
+          fit: items.map((a) => getComputedStyle(a.querySelector('img')).objectFit),
+          tall: items.map((a) => a.classList.contains('is-tall')),
+          loaded: items.every((a) => a.querySelector('img').naturalWidth > 0),
+          tap: Math.min(...items.map((a) => Math.min(a.getBoundingClientRect().width, a.getBoundingClientRect().height))),
+        };
+      }),
+    };
+  });
+}
+
+test('사진 묶음: 가짜 글 251 · 252 — 360 · 1280 줄 배치 · 칸 비율 · 간격 4px · 넘침 0 · 가로 스크롤 0 · 격자는 작은 판 · 세로 그림은 다 보이게 · 캡처', async () => {
+  const WANT = { 251: [['body', 2], ['body', 4]], 252: [['body', 3], ['body', 6], ['gallery', 3]] };
+  for (const width of [360, 1280]) {
+    for (const no of [251, 252]) {
+      const { page, errors, context } = await open(BUNDLE_PATH[no], width);
+      const m = await bundleMetrics(page);
+      const at = `${no} ${width}`;
+      assert.ok(m.scroll <= 0, `${at}: 가로 스크롤 ${m.scroll}px`);
+      assert.deepEqual(m.bundles.map((b) => [b.slot, b.n]), WANT[no], `${at}: 묶음 자리 · 장수`);
+      for (const [i, b] of m.bundles.entries()) {
+        const bt = `${at} 묶음 ${i + 1}(${b.n}장)`;
+        assert.ok(Math.abs(b.width - b.bodyWidth) <= 1, `${bt}: 묶음은 본문 폭(${b.width} / ${b.bodyWidth})`);
+        assert.ok(b.width <= 720, `${bt}: 1280 에서도 본문 폭 안(${b.width})`);
+        assert.deepEqual(b.rows, bundleRows(b.n, width), `${bt}: 줄 배치`);
+        assert.ok(b.rowEdges.every((w) => Math.abs(w - b.width) <= 1), `${bt}: 줄마다 끝까지 찬다(${b.rowEdges})`);
+        assert.ok(b.gaps.every((g) => g === 4), `${bt}: 사진 사이 4px (${b.gaps})`);
+        const lead = b.n === 3 && width < 768;
+        assert.deepEqual(b.ratios.map((r, k) => (lead && k === 0 ? Math.abs(r - 16 / 9) < 0.03 : Math.abs(r - 4 / 3) < 0.03)), b.ratios.map(() => true), `${bt}: 칸 비율 ${b.ratios}`);
+        assert.equal(b.out, 0, `${bt}: 묶음 밖으로 넘친 사진`);
+        assert.ok(b.loaded, `${bt}: 그림을 받았다`);
+        assert.ok(b.small.every(Boolean), `${bt}: 격자는 작은 판(.w800.)을 받는다 ${b.small}`);
+        assert.ok(b.tap >= 44, `${bt}: 누르는 칸 44px 이상(${b.tap})`);
+        assert.deepEqual(b.fit, b.tall.map((t) => (t ? 'contain' : 'cover')), `${bt}: 세로 그림만 다 보이게`);
+      }
+      if (no === 252) assert.deepEqual(m.bundles[1].tall, [false, true, false, false, false, false], '5번(세로)은 is-tall');
+      if (width === 360 || width === 1280) await axe(page, `사진 묶음 ${at}`);
+      await unstick(page);
+      const shots = page.locator('.post-bundle');
+      for (let i = 0; i < (await shots.count()); i += 1) {
+        const n = m.bundles[i].n;
+        if (no === 252 && m.bundles[i].slot === 'gallery') continue; // 3장은 본문 묶음 캡처로 충분
+        await shots.nth(i).screenshot({ path: path.join(SHOTS, `bundle-${n}-${width}.png`) });
+      }
+      await page.screenshot({ path: path.join(SHOTS, `bundle-post-${no}-${width}.png`), fullPage: true });
+      assert.deepEqual(errors, [], at);
+      await context.close();
+    }
+  }
+});
+
+test('사진 묶음 1~12장: 대체 주소(브라우저 그리기)에서도 장수별 줄 배치 · 1장은 지금처럼 한 장 · 넘침 0 · 정적 글과 같은 마크업', async () => {
+  const src = BUNDLE_POSTS.find((p) => p.id === 252);
+  const body = Array.from({ length: 12 }, (_, i) => `[이미지 ${Array.from({ length: i + 1 }, (__, k) => k + 1).join(' ')}]`).join('\n\n');
+  const late = { ...src, id: 1252, title: '[가짜] 사진 묶음 1~12장 대체 주소', body, published_at: '2026-11-29T04:00:00.000Z' };
+  const data = { ...DATA, posts: [...DATA.posts, late] };
+  for (const width of [360, 1280]) {
+    const q = await open(`/songdo/stories/view/?no=${late.id}`, width, { data });
+    await q.page.locator('h1', { hasText: late.title }).waitFor({ timeout: STALL_WAIT_MS });
+    const m = await bundleMetrics(q.page);
+    assert.ok(m.scroll <= 0, `${width}: 가로 스크롤 ${m.scroll}px`);
+    assert.deepEqual(m.bundles.map((b) => b.n), [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], `${width}: 2~12장 묶음`);
+    assert.equal(await q.page.locator('[data-f="body"] > figure.post-figure').count(), 1, `${width}: 1장은 한 장(figure)`);
+    for (const b of m.bundles) {
+      assert.deepEqual(b.rows, bundleRows(b.n, width), `${width} ${b.n}장: 줄 배치`);
+      assert.ok(b.rowEdges.every((w) => Math.abs(w - b.width) <= 1), `${width} ${b.n}장: 줄마다 끝까지(${b.rowEdges})`);
+      assert.equal(b.out, 0, `${width} ${b.n}장: 넘침`);
+      assert.ok(b.tap >= 44, `${width} ${b.n}장: 누르는 칸 ${b.tap}px`);
+    }
+    // 본문 아래 칸: 본문에 모두 넣었으므로 없음
+    assert.equal(await q.page.locator('[data-f="gallery"] > *').count(), 0);
+    await unstick(q.page);
+    const twelve = q.page.locator('.post-bundle').last();
+    await twelve.screenshot({ path: path.join(SHOTS, `bundle-12-${width}.png`) });
+    await q.page.locator('.post-bundle').nth(4).screenshot({ path: path.join(SHOTS, `bundle-6-view-${width}.png`) });
+    assert.deepEqual(q.errors, []);
+    await q.context.close();
+  }
+  // 대체 주소(브라우저 그리기) = 정적 글(빌드 그리기): 같은 자료의 252
+  const late252 = { ...src, id: 1253, title: '[가짜] 빌드 뒤 252', published_at: '2026-11-29T04:00:00.000Z' };
+  const s = await open(BUNDLE_PATH[252], 360);
+  const html = async (root) => ({ body: (await root.locator('[data-f="body"]').innerHTML()).replace(BETWEEN_BLOCKS, '><'), gallery: (await root.locator('[data-f="gallery"]').innerHTML()).replace(BETWEEN_BLOCKS, '><') });
+  const want = await html(s.page);
+  assert.match(want.body, /<div class="post-bundle" role="group" aria-label="사진 6장 묶음">/);
+  await s.context.close();
+  const q = await open(`/songdo/stories/view/?no=${late252.id}`, 360, { data: { ...DATA, posts: [...DATA.posts, late252] } });
+  await q.page.locator('h1', { hasText: late252.title }).waitFor({ timeout: STALL_WAIT_MS });
+  assert.deepEqual(await html(q.page), want, '대체 주소가 정적 글과 다름');
+  await q.context.close();
+});
+
+/** 크게 보기 창 상태 */
+const lb = (page) =>
+  page.evaluate(() => {
+    const d = document.querySelector('dialog.plb');
+    const img = d?.querySelector('.plb__img');
+    return {
+      open: Boolean(d?.open),
+      count: d?.querySelector('.plb__count')?.textContent ?? null,
+      src: img?.getAttribute('src') ?? null,
+      alt: img?.getAttribute('alt') ?? null,
+      cap: d?.querySelector('.plb__cap')?.textContent ?? null,
+      prevDisabled: d?.querySelector('[data-plb="prev"]')?.disabled ?? null,
+      nextDisabled: d?.querySelector('[data-plb="next"]')?.disabled ?? null,
+      focusIn: Boolean(d && d.contains(document.activeElement)),
+      focus: document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? null,
+      locked: document.documentElement.classList.contains('scroll-lock'),
+      plb: Boolean(history.state?.plb),
+      imgBox: img && d?.open ? (({ width, height, left, right }) => ({ width, height, left, right }))(img.getBoundingClientRect()) : null,
+      scroll: document.documentElement.scrollWidth - innerWidth,
+    };
+  });
+
+test('크게 보기: 누를 때 조각을 받는다 · 원본 · 키보드(Enter · ← → · Esc · Tab 가둠) · 초점 되돌리기 · 뒤로 가기 = 닫힘 · 바깥 누르기 · 밀어 넘기기 · 캡처', async () => {
+  const src = BUNDLE_POSTS.find((p) => p.id === 252);
+  for (const width of [360, 1280]) {
+    const { page, errors, context } = await open(BUNDLE_PATH[252], width);
+    const chunks = [];
+    page.on('request', (r) => {
+      if (/lightbox/i.test(r.url())) chunks.push(r.url());
+    });
+    await page.waitForLoadState('load');
+    assert.deepEqual(chunks, [], `${width}: 누르기 전에는 크게 보기 조각을 받지 않는다`);
+    const url = page.url();
+    const histLen = await page.evaluate(() => history.length);
+    // 6장 묶음의 2번째(전체 5번 — 세로 그림)를 자판으로 연다
+    const item = page.locator('.post-bundle').nth(1).locator('.post-bundle__item').nth(1);
+    await item.focus();
+    await page.keyboard.press('Enter');
+    await page.locator('dialog.plb[open]').waitFor({ timeout: STALL_WAIT_MS });
+    assert.ok(chunks.length >= 1, `${width}: 누르면 조각을 받는다`);
+    let s = await lb(page);
+    assert.equal(s.count, '2 / 6');
+    assert.equal(s.src, src.images[4].url, '크게 보기는 원본(작은 판 아님)');
+    assert.equal(s.alt, src.images[4].alt);
+    assert.equal(s.cap, src.images[4].alt, '설명은 장마다 글자로');
+    assert.ok(s.focusIn && s.locked && s.plb, `${width}: 창 안 초점 · 뒤 화면 잠금 · 기록 한 칸 ${JSON.stringify(s)}`);
+    assert.ok(s.imgBox.right <= width && s.imgBox.left >= 0, `${width}: 사진이 화면 안`);
+    assert.ok(s.imgBox.height > s.imgBox.width, `${width}: 세로 그림은 원래 비율(세로)로`);
+    assert.ok(s.scroll <= 0);
+    await axe(page, `크게 보기 ${width}`);
+    await page.keyboard.press('ArrowRight');
+    s = await lb(page);
+    assert.equal(s.count, '3 / 6');
+    assert.equal(s.src, src.images[5].url);
+    for (let i = 0; i < 4; i += 1) await page.keyboard.press('ArrowLeft');
+    s = await lb(page);
+    assert.equal(s.count, '1 / 6', '처음에서 멈춘다(돌아 넘기지 않음)');
+    assert.equal(s.prevDisabled, true);
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: path.join(SHOTS, `lightbox-${width}.png`) });
+    // Tab 은 창 안에서 돈다
+    for (let i = 0; i < 5; i += 1) {
+      await page.keyboard.press('Tab');
+      assert.equal((await lb(page)).focusIn, true, `${width}: Tab ${i + 1} 번째에 창 밖으로 나감`);
+    }
+    // 저절로 넘기지 않는다
+    await page.waitForTimeout(1500);
+    assert.equal((await lb(page)).count, '1 / 6', '저절로 넘기지 않음');
+    // Esc → 닫힘 · 기록 칸 되돌림 · 초점은 누른 사진으로
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('dialog.plb')?.open);
+    s = await lb(page);
+    assert.equal(s.locked, false, '잠금 풀림');
+    await page.waitForFunction(() => !history.state?.plb);
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), await item.getAttribute('aria-label'), '초점은 누른 사진으로');
+    assert.equal(page.url(), url);
+    assert.equal(await page.evaluate(() => history.length), histLen + 1, '연 기록 칸은 남되(앞으로 가기 칸) 지금 칸은 원래 칸');
+
+    // 뒤로 가기 = 닫힘(같은 글에 머문다)
+    await page.locator('.post-bundle').first().locator('.post-bundle__item').first().click();
+    await page.locator('dialog.plb[open]').waitFor();
+    assert.equal((await lb(page)).count, '1 / 3', '첫 묶음(이어진 줄 3장)');
+    await page.goBack();
+    await page.waitForFunction(() => !document.querySelector('dialog.plb')?.open);
+    assert.equal(page.url(), url, '뒤로 가기가 글을 떠나지 않는다');
+    await page.locator('h1', { hasText: src.title }).waitFor();
+
+    // 바깥(사진 밖 어두운 곳) 누르기 → 닫힘. [닫기] → 닫힘
+    await page.locator('.post-bundle').nth(2).locator('.post-bundle__item').first().click();
+    await page.locator('dialog.plb[open]').waitFor();
+    assert.equal((await lb(page)).count, '1 / 3', '본문 아래 묶음은 그 묶음 안만 넘긴다');
+    await page.mouse.click(2, Math.round((await page.viewportSize()).height / 2));
+    await page.waitForFunction(() => !document.querySelector('dialog.plb')?.open);
+    await page.locator('.post-bundle').nth(1).locator('.post-bundle__item').first().click();
+    await page.locator('dialog.plb[open]').waitFor();
+    // 손가락처럼 왼쪽으로 밀기 → 다음 사진(창은 닫히지 않음)
+    const h = Math.round((await page.viewportSize()).height / 2);
+    await page.mouse.move(Math.round(width * 0.8), h);
+    await page.mouse.down();
+    await page.mouse.move(Math.round(width * 0.2), h, { steps: 5 });
+    await page.mouse.up();
+    s = await lb(page);
+    assert.equal(s.open, true, '밀기 끝 누르기로 닫히지 않는다');
+    assert.equal(s.count, '2 / 6', '왼쪽으로 밀면 다음');
+    await page.getByRole('button', { name: '닫기' }).click();
+    await page.waitForFunction(() => !document.querySelector('dialog.plb')?.open);
+    assert.deepEqual(errors, [], `${width}`);
+    await context.close();
+  }
+});
+
+test('크게 보기: 바로 보기 창(PostModal) 안에서도 — 창 위에 겹쳐 열고, Esc · 뒤로 가기는 크게 보기만 닫는다(글 창은 그대로)', async () => {
+  for (const width of [360, 1280]) {
+    const { page, errors, context } = await open('/songdo/stories/', width);
+    const card = page.locator('[data-list] a', { hasText: '[가짜] 사진 묶음 수업 살펴보기 12장' });
+    await card.waitFor({ timeout: STALL_WAIT_MS });
+    await card.click();
+    const modal = page.locator('dialog.pmodal[open]');
+    await modal.locator('h1', { hasText: '[가짜] 사진 묶음 수업 살펴보기 12장' }).waitFor({ timeout: STALL_WAIT_MS });
+    assert.equal(new URL(page.url()).pathname, BUNDLE_PATH[252]);
+    await modal.locator('.post-bundle').nth(1).locator('.post-bundle__item').nth(2).click();
+    await page.locator('dialog.plb[open]').waitFor({ timeout: STALL_WAIT_MS });
+    assert.equal((await lb(page)).count, '3 / 6');
+    await page.screenshot({ path: path.join(SHOTS, `lightbox-modal-${width}.png`) });
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('dialog.plb')?.open);
+    assert.equal(await modal.count(), 1, 'Esc 는 크게 보기만 닫는다');
+    assert.equal(new URL(page.url()).pathname, BUNDLE_PATH[252]);
+    await modal.locator('.post-bundle').first().locator('.post-bundle__item').nth(1).click();
+    await page.locator('dialog.plb[open]').waitFor();
+    await page.goBack();
+    await page.waitForFunction(() => !document.querySelector('dialog.plb')?.open);
+    assert.equal(await page.locator('dialog.pmodal[open]').count(), 1, '뒤로 가기 한 번은 크게 보기만 닫는다');
+    assert.equal(new URL(page.url()).pathname, BUNDLE_PATH[252]);
+    await page.goBack();
+    await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+    assert.equal(new URL(page.url()).pathname, '/songdo/stories/', '두 번째 뒤로 가기는 글 창을 닫는다');
+    assert.deepEqual(errors, [], `${width}`);
+    await context.close();
+  }
+});
+
+test('사진 묶음 글 화면 CLS: 360 · 1280 에서 끝까지 굴려 사진을 모두 받아도 자리 이동 0.01 이하(칸 비율을 CSS 가 정한다)', async () => {
+  const init = () => {
+    window.__cls = 0;
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) if (!e.hadRecentInput) window.__cls += e.value;
+    }).observe({ type: 'layout-shift', buffered: true });
+  };
+  for (const width of [360, 1280]) {
+    // 그림을 늦게 주어(400ms) 자리를 먼저 그린 뒤 사진이 오는 상황을 만든다
+    const { page, context } = await open(BUNDLE_PATH[252], width, { init });
+    await context.route('**/fake/media/**', async (route) => {
+      await new Promise((r) => setTimeout(r, 400));
+      const file = FAKE_FILES[new URL(route.request().url()).pathname];
+      return file ? route.fulfill({ status: 200, contentType: file.type, body: file.body }) : route.fulfill({ status: 404, body: '' });
+    });
+    await page.reload();
+    await page.waitForLoadState('load');
+    for (let y = 0; y < 8000; y += 300) {
+      await page.evaluate((top) => window.scrollTo(0, top), y);
+      await page.waitForTimeout(80);
+    }
+    await page.waitForFunction(() => [...document.querySelectorAll('.post-bundle img')].every((i) => i.complete && i.naturalWidth > 0), null, { timeout: STALL_WAIT_MS });
+    const cls = await page.evaluate(() => window.__cls);
+    console.log(`# 사진 묶음 글(252) CLS ${width}px: ${cls.toFixed(4)}`);
+    assert.ok(cls <= 0.01, `${width}: CLS ${cls}`);
+    await context.close();
   }
 });
 
