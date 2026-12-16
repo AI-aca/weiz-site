@@ -1043,7 +1043,7 @@ async function main() {
         assert.equal(await page.locator('.adm-h1').textContent(), '글 확인');
         assert.match(await page.locator('[data-review-head]').textContent(), /확인 대기송도센터공지사항운영실 · .+ 요청/);
         assert.equal(await page.locator('[data-publish-check]').getAttribute('data-publish-check'), 'ok');
-        assert.deepEqual(await page.locator('[data-review-check] [data-publish-check] .adm-progress__t').allTextContents(), ['금지 문구 없음', '전화번호 · 이메일 · 주민번호 없음', '[자리표시] 없음']);
+        assert.deepEqual(await page.locator('[data-review-check] [data-publish-check] .adm-progress__t').allTextContents(), ['금지 문구 없음', '전화번호 · 이메일 · 주민번호 없음', '[자리표시] 없음', '사람 이름으로 보이는 낱말 없음']);
         assert.equal(await page.locator('[data-review-source]').count(), 0, '원본이 없는데 칸이 있습니다');
         assert.deepEqual(await page.locator('[data-post-actions] .adm-btn').allTextContents(), ['돌려보내기', '고쳐서 공개', '공개']);
         await checkButtonRow(page, '[data-post-actions] .adm-btn', `글 확인 버튼 ${width}`, width);
@@ -1090,7 +1090,7 @@ async function main() {
         const log = await mock(page, ref, { admin: OWNER, tables: t, counts: queueCounts(t), filterState: true });
         await page.goto(`${BASE}/admin/review/#post-23`);
         await page.locator('[data-publish-check="blocked"]').waitFor();
-        assert.deepEqual(await page.locator('[data-review-check] [data-check-kind]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check-kind')}:${e.getAttribute('data-state')}`)), ['banned:bad', 'privacy:bad', 'placeholder:warn']);
+        assert.deepEqual(await page.locator('[data-review-check] [data-check-kind]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check-kind')}:${e.getAttribute('data-state')}`)), ['banned:bad', 'privacy:bad', 'placeholder:warn', 'person_name:done']);
         const lines = await page.locator('[data-review-check] [data-check-hit]').allTextContents();
         assert.ok(lines.includes(`본문: "지역 ${BEST} 학원입니다." — ${BEST} · 비교·최상급 표현은 객관적 근거 없이 쓸 수 없습니다.`), lines.join('\n'));
         assert.ok(lines.some((l) => l.startsWith('본문: "문의 010-1234-5678" — 010-1234-5678 · 전화번호 모양입니다.')), lines.join('\n'));
@@ -1338,7 +1338,7 @@ async function main() {
         const patches = () => log.filter((l) => l.method === 'PATCH');
         await page.goto(`${BASE}/admin/review/#post-24`);
         await page.locator('[data-review-check] [data-publish-check="confirm"]').waitFor();
-        assert.deepEqual(await page.locator('[data-review-check] [data-check-kind]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check-kind')}:${e.getAttribute('data-state')}`)), ['banned:done', 'privacy:done', 'placeholder:warn']);
+        assert.deepEqual(await page.locator('[data-review-check] [data-check-kind]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check-kind')}:${e.getAttribute('data-state')}`)), ['banned:done', 'privacy:done', 'placeholder:warn', 'person_name:done']);
         assert.deepEqual(await page.locator('[data-review-check] [data-check-hit]').allTextContents(), ['제목: [안내]']);
         await page.getByRole('button', { name: '공개', exact: true }).click();
         assert.equal(await page.locator('[data-post-error]').textContent(), CONFIRM);

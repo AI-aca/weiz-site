@@ -177,6 +177,11 @@ export async function lookWriteScenarios({ scenario, newPage, ref, base }) {
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [lookRow(82, {}, { activities: [] })], post_sources: [] }, functions: { 'ai-write': (b) => answer[b.step] } });
       await openMake(page, base, 82);
       assert.equal(await page.locator('[data-look-thin]').isVisible(), true, '자료가 적은데 안내 줄이 없습니다');
+      // 관리자 작은 고침 7: 안내 줄은 [AI 로 글 만들기] 단추보다 위(먼저 읽힘 — 읽는 순서 · 화면 위치 둘 다)
+      const thinBox = await page.locator('[data-look-thin]').boundingBox();
+      const makeBox = await page.locator('[data-ai-make]').boundingBox();
+      assert.ok(thinBox && makeBox && thinBox.y + thinBox.height <= makeBox.y, `안내 줄이 단추 아래: ${JSON.stringify({ thinBox, makeBox })}`);
+      assert.equal(await page.locator('[data-look-thin]').evaluate((el) => !!(el.compareDocumentPosition(document.querySelector('[data-ai-make]')) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
       await make(page);
       await page.locator('[data-look-ask]').waitFor();
       await page.waitForFunction(() => document.activeElement?.hasAttribute('data-look-ask-title'));

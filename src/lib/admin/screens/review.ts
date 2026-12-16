@@ -288,7 +288,8 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     return [...runCheck(), ...(nameList ?? [])];
   };
   const showList = (hits: CheckHit[]) => {
-    const next = checkList(hits, { roster, names: ui });
+    // 이름 검사를 돈 글은 걸린 낱말이 없어도 "사람 이름으로 보이는 낱말 없음" 한 줄(다른 검사와 같은 꼴)
+    const next = checkList(hits, { roster, names: ui, namesNone: true });
     checkListEl.replaceWith(next);
     checkListEl = next;
   };
