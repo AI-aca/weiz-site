@@ -278,8 +278,15 @@ test('설명회 조회: 센터 + 통합, 공개 · 마감 아님 · 신청 마�
       limit: () => Promise.resolve({ data: null, error: { message: 'x' } }),
     }),
   };
-  assert.deepEqual(await fetchUpcomingEvents(failing as never, 'songdo'), []);
-  assert.deepEqual(await fetchUpcomingEvents(null, 'songdo'), []);
+  // 실패 · 설정 없음은 0건(빈 목록)과 나눈다 — 화면이 "불러오지 못했습니다" + 다시 불러오기(최종 점검 2부 D 2-②)
+  assert.equal(await fetchUpcomingEvents(failing as never, 'songdo'), null);
+  assert.equal(await fetchUpcomingEvents(null, 'songdo'), null);
+  const throwing = {
+    from: () => {
+      throw new Error('network');
+    },
+  };
+  assert.equal(await fetchUpcomingEvents(throwing as never, 'songdo'), null);
   assert.deepEqual(await fetchUpcomingEvents(client as never, 'bad,id'), []);
 });
 

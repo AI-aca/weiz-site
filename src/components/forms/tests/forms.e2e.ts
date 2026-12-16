@@ -49,7 +49,7 @@ interface Captured {
  */
 async function mockSupabase(
   page: Page,
-  opts: { status?: number; events?: unknown[]; passthroughInsert?: boolean; dbEvents?: Record<string, unknown>[] } = {},
+  opts: { status?: number; events?: unknown[]; passthroughInsert?: boolean; dbEvents?: Record<string, unknown>[]; eventsFail?: () => boolean } = {},
 ): Promise<Captured> {
   const captured: Captured = { posts: [], eventGets: 0 };
   await page.route('**/rest/v1/**', async (route: Route) => {
@@ -67,6 +67,7 @@ async function mockSupabase(
     }
     if (req.method() === 'GET' && table === 'events') {
       captured.eventGets += 1;
+      if (opts.eventsFail?.()) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ message: 'fake failure' }) });
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(opts.events ?? []) });
     }
     return route.continue();
@@ -282,6 +283,39 @@ test('설명회 참석: 다가오는 설명회 선택, 희망 일시 칸 숨김'
   assert.equal(body.center_id, 'gimpo');
   assert.equal(body.preferred_date, null);
   assert.equal(body.preferred_time, null);
+  await page.context().close();
+});
+
+test('설명회 참석: 목록 조회가 실패하면 0건 안내가 아니라 못 불러옴 + 다시 불러오기(최종 점검 2부 D 2-②)', async () => {
+  const page = await open();
+  let fail = true;
+  const captured = await mockSupabase(page, { events: [{ id: '00000000-0000-4000-8000-000000000031', title: '가짜 설명회', event_at: '2099-01-16T05:00:00Z', ends_at: null, center_id: 'songdo', location: null, apply_until: null, is_visible: true, is_closed: false }], eventsFail: () => fail });
+  await page.goto(`${BASE}/reserve/?center=songdo&type=event`);
+  const status = page.locator('[data-booking-form] [data-event-status]');
+  await page.waitForFunction(() => /불러오지 못했습니다/.test(document.querySelector('[data-event-status]')?.textContent ?? ''));
+  assert.equal(await status.textContent(), '설명회·간담회 일정을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');
+  assert.doesNotMatch((await page.locator('[data-booking-form] [name="event_id"]').textContent()) ?? '', /없습니다/, '실패를 0건처럼 보이지 않음');
+  const retry = page.locator('[data-booking-form] [data-event-retry]');
+  assert.equal(await retry.isVisible(), true, '다시 불러오기 단추가 보임');
+  assert.ok(((await retry.boundingBox())?.height ?? 0) >= 44, '다시 불러오기 단추 높이 44px 이상');
+  fail = false;
+  const before = captured.eventGets;
+  await retry.click();
+  await page.waitForFunction(() => /1건/.test(document.querySelector('[data-event-status]')?.textContent ?? ''));
+  assert.equal(captured.eventGets, before + 1, '누르면 한 번 더 조회');
+  assert.equal(await retry.isHidden(), true, '불러온 뒤 단추가 숨음');
+  assert.equal(await page.locator('[data-booking-form] [name="event_id"] option[value="00000000-0000-4000-8000-000000000031"]').count(), 1);
+  await page.context().close();
+});
+
+test('설명회 참석: 칸 차례가 센터 → 설명회(안내 "센터를 고르면 … 불러옵니다"와 같은 차례, 최종 점검 2부 A 감점 1)', async () => {
+  const page = await open();
+  await mockSupabase(page, { events: [] });
+  await page.goto(`${BASE}/reserve/?type=event`);
+  const order = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('[data-booking-form] [name]')].filter((e) => e.getClientRects().length).map((e) => e.getAttribute('name')),
+  );
+  assert.ok(order.indexOf('center_id') >= 0 && order.indexOf('center_id') < order.indexOf('event_id'), `보이는 칸 차례 ${order.join(',')}`);
   await page.context().close();
 });
 

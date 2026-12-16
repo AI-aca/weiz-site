@@ -1,0 +1,27 @@
+/**
+ * 구역 이동 자리 바로잡기(최종 점검 1부 "꼭 고칠 것 1", 2026-12-16).
+ *
+ * 통합 메인 · 센터 메인은 첫 화면 뒤 칸을 그리기 미룸(content-visibility: auto, 그리기 전 자리 720px + 여백)으로 둔다(docs/09).
+ * 화면 중간에서 #구역 링크(하단 바 · 머리 "상담 예약" · 센터 칩 띠 · 통합 메뉴)를 누르면 브라우저가 아직 안 그린 칸을 어림 높이로 세어
+ * 도착 자리를 정하고, 도착한 뒤 목표 바로 위 칸들이 그려지며 실제 높이(예: 통합 메인 설명회 816 → 491, 입시정보 816 → 587)로 바뀐다.
+ * 이때 브라우저 스크롤 고정(overflow-anchor)이 보정하지 않는 경우가 있어 #reserve 를 수백 px 지나쳐 도착했다(가짜 빌드 360 · 3000px 에서 554px).
+ *
+ * 이 파일(첫 화면 JS — 통합 메인은 예산 25KB gzip 에 가까워 누를 때 꼭 지금 해야 하는 일만 둔다):
+ * - 같은 쪽 #구역 링크를 누르면 브라우저 기본 이동 직전에 미룬 칸을 모두 그리게 한다(style.contentVisibility = 'visible').
+ *   그러면 기본 이동이 실제 높이로 자리를 잡는다. 주소 해시 · 기록(뒤로 가기) · 초점 시작점은 브라우저 기본 그대로다.
+ * - 나머지(누른 뒤 늦은 높이 변화 따라가기, 해시 주소로 새로 들어옴, 새로 고침 · 뒤로/앞으로 돌아왔을 때 보던 구역 되살리기)는
+ *   section-jump-follow.ts — 첫 화면 뒤(load)에 받아 붙인다(누른 뒤에 받으면 받기가 늦어 따라가기가 늦게 · 안 붙던 때가 있었다, 채점 #158 D1).
+ *   load 전에 누르면 여기서는 그리기만 하고, 조각이 온 뒤 도착 자리 그대로면(그사이 굴리지 않았으면) 따라가기를 붙인다.
+ */
+
+/** deferred: 그리기 미룸 칸 선택자(페이지 <style> 의 content-visibility: auto 대상과 같게). 예: '#main > section, .site-footer' */
+export function initSectionJump(deferred: string): void {
+  addEventListener('load', () => import('./section-jump-follow').then((m) => m.init(deferred)));
+  // # 이 든 링크를 누르면 기본 이동보다 먼저 그린다. 다른 쪽 #링크 · 보조 키(새 탭)여도 그리기만 하므로(이 쪽 자리는 그대로) 가리지 않는다
+  // — 첫 화면 JS 를 줄이려고 여기서는 거르지 않는다. 받은 조각(init)이 같은 누름에서 이 쪽 #구역 링크만 골라 따라가기를 붙인다
+  document.addEventListener('click', (e) => {
+    if ((e.target as Element).closest('[href*="#"]')) {
+      for (const el of document.querySelectorAll<HTMLElement>(deferred)) el.style.contentVisibility = 'visible';
+    }
+  });
+}
