@@ -3,12 +3,12 @@
  * Playwright 가 /functions/v1/ai-write 요청을 가로채 계획서 Ai7Nq4Wd9Kx2Lm6 1-B 모양의 가짜 응답을 돌려준다(mock.mjs functions['ai-write']).
  * 실제 DB · AI API 에 닿지 않는다. 시험 글은 "[가짜]" 값, 가짜 AI 문장은 대괄호를 쓸 수 없어(원칙 1 ⑧) "가짜" 를 붙인다.
  *
- * - 만들기 걸음 → 성공 → [이 문장 쓰기] → 미리보기 → 확인 요청: 보낸 요청(사실 값 없음 · 가린 메모) · 저장 순서(임시저장 → post_sources → 확인 요청)
+ * - 만들기 걸음 → 성공 → [이 글 쓰기] → 미리보기 → 확인 요청: 보낸 요청(사실 값 없음 · 가린 메모) · 저장 순서(임시저장 → post_sources → 확인 요청)
  * - 메모는 기기에 자동 보관하지 않음(보관본 · 다시 열기)
  * - 실패 화면: 꺼짐(off · 함수 없음 404) · 키(key) · 우리 한도(limit_ours) · 구글 한도(limit_google) · 느린 응답(timeout · HTTP 504) → 계획서 1-F 문구 + [직접 쓰기로 계속]
  * - 자동 검사에 걸림 1 · 2번째(고칠 점 적고 다시 만들기) → 3번째(남은 0번) 화면 → [직접 고쳐 쓰기]
  * - 성공 응답이라도 화면 검사(원칙 1)에 걸리면 걸림으로 보임
- * - 만드는 중: 버튼 잠김 · "문장을 만드는 중입니다(최대 2분)" · 두 번 눌러도 한 번만 부름
+ * - 만드는 중: 버튼 잠김 · "글을 만드는 중입니다(최대 2분)" · 두 번 눌러도 한 번만 부름
  * - 원장님에게만 더 보이는 줄(결제 · 기록 번호)
  * - 원장님 확인 화면의 "AI 가 쓴 문장"(지금 글과 같음 / 고침)
  * - 걸린 초안 남음 검사: [직접 고쳐 쓰기] 그대로면 확인 요청(운영실) · 공개(원장님 새 글 · 확인 화면 · 글 목록 편집기) 막음, 띄어쓰기만 바꿔도 막음, 고치면 통과
@@ -32,16 +32,16 @@ const HEIGHT = 844;
 
 /** 계획서 1-F 문구(화면 ../ai-write.ts FAIL_TEXT 와 같아야 함) */
 const FAIL = {
-  off: '지금은 AI 문장 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.',
-  key: '지금은 AI 문장 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.',
-  billing: '지금은 AI 문장 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.',
+  off: '지금은 AI 글 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.',
+  key: '지금은 AI 글 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.',
+  billing: '지금은 AI 글 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.',
   limit_ours: '오늘 만들기 횟수를 다 썼습니다. 내일 다시 하거나 직접 써 주세요.',
   limit_google: '요청이 몰려 잠시 쓸 수 없습니다. 잠시 뒤 다시 누르거나 직접 써 주세요.',
   timeout: '응답이 늦어 멈췄습니다. 다시 누르거나 직접 써 주세요.',
   auth: '로그인이 만료되었습니다. 다시 로그인해 주세요.',
 };
-const POST_LIMIT = '이 글의 만들기 횟수를 다 썼습니다. 아래 문장을 직접 고쳐 쓰거나 새로 써 주세요.';
-const FINAL = '자동 검사를 3번 통과하지 못했습니다. 아래 문장을 직접 고쳐 쓰거나 새로 써 주세요.';
+const POST_LIMIT = '이 글의 만들기 횟수를 다 썼습니다. 아래 글을 직접 고쳐 쓰거나 새로 써 주세요.';
+const FINAL = '자동 검사를 3번 통과하지 못했습니다. 아래 글을 직접 고쳐 쓰거나 새로 써 주세요.';
 
 const MEMO = '[가짜] 여름 특강 반을 새로 엽니다. 문의 010-1234-5678';
 /** 걸린 초안 본문 · 이유(아래 REJECTED) */
@@ -100,7 +100,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
   await mkdir(OUT, { recursive: true });
 
   for (const width of WIDTHS) {
-    await scenario(`AI 만들기 ${width}px: 메모 → 성공 → [이 문장 쓰기] → 미리보기 → 확인 요청(사실 값 안 보냄 · 가린 메모 · 임시저장 → 원본 기록 → 요청)`, async () => {
+    await scenario(`AI 만들기 ${width}px: 메모 → 성공 → [이 글 쓰기] → 미리보기 → 확인 요청(사실 값 안 보냄 · 가린 메모 · 임시저장 → 원본 기록 → 요청)`, async () => {
       const page = await newPage(width, { height: HEIGHT });
       const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => PASSED(1, 2) } });
       await toMake(page, base);
@@ -135,7 +135,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       await checkBar(page, `만들기 성공 ${width}`, width, HEIGHT);
       await shot(page, `ai-passed-${width}.png`);
 
-      await page.getByRole('button', { name: '이 문장 쓰기' }).click();
+      await page.getByRole('button', { name: '이 글 쓰기' }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
       await waitDrawn(page, 0);
       const frame = page.frameLocator('[data-preview-frame]');
@@ -166,7 +166,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     await toMake(page, base);
     await page.getByLabel('더 전할 말').fill(MEMO);
     await makeBtn(page).click();
-    await page.locator('[data-ai-busy]:not([hidden])', { hasText: '문장을 만드는 중입니다(최대 2분)' }).waitFor();
+    await page.locator('[data-ai-busy]:not([hidden])', { hasText: '글을 만드는 중입니다(최대 2분)' }).waitFor();
     assert.equal(await makeBtn(page).isDisabled(), true, '만드는 중 버튼이 잠기지 않음');
     assert.equal(await page.locator('[data-post-actions] [data-action="next"]').isDisabled(), true);
     await makeBtn(page).click({ force: true }).catch(() => {});
@@ -274,7 +274,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     await toMake(page, base);
     await makeBtn(page).click();
     await page.locator('[data-ai-result="rejected"]').waitFor();
-    assert.equal(await page.getByRole('button', { name: '이 문장 쓰기' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: '이 글 쓰기' }).count(), 0);
     assert.ok((await page.locator('[data-ai-hit]').evaluateAll((els) => els.map((e) => e.dataset.aiHit))).includes('digit'));
   });
 
@@ -502,7 +502,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     });
   }
 
-  await scenario('이름 물음 · AI 문장 쪽 360px: 의심(서버만 잡은 것 포함)을 묻고 답 전에는 [이 문장 쓰기] 안 됨, "이름입니다" → 걸림 · 답 바꾸기 → 통과, "이름이 아닙니다" → 쓰기', async () => {
+  await scenario('이름 물음 · AI 문장 쪽 360px: 의심(서버만 잡은 것 포함)을 묻고 답 전에는 [이 글 쓰기] 안 됨, "이름입니다" → 걸림 · 답 바꾸기 → 통과, "이름이 아닙니다" → 쓰기', async () => {
     const page = await newPage(360, { height: HEIGHT });
     const body = '원장 가짜솔 인사가 있습니다. 반 정보는 아래 표에서 확인해 주세요.\n\n가짜 이어지는 문단입니다.';
     const serverOnly = { rule: 'person_name_suspect', field: 'summary', sentence: '가짜 새 반을 안내합니다.', match: '가짜별', why: '사람 이름일 수 있는 꼴입니다.', level: 'warn' };
@@ -511,7 +511,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     await makeBtn(page).click();
     await page.locator('[data-ai-result="passed"]').waitFor();
     assert.deepEqual(await page.locator('[data-ai-ask="output"] [data-ai-ask-item]').evaluateAll((els) => els.map((e) => e.dataset.aiAskItem)), ['가짜별', '가짜솔']);
-    await page.getByRole('button', { name: '이 문장 쓰기' }).click();
+    await page.getByRole('button', { name: '이 글 쓰기' }).click();
     assert.equal(await stepNow(page), 'make', '답 전에 문장을 씀');
     await askItem(page, 'output', '가짜솔').getByRole('button', { name: '이름입니다', exact: true }).click();
     await page.locator('[data-ai-result="rejected"]').waitFor();
@@ -523,7 +523,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-ai-result="passed"]').waitFor();
     for (const key of ['가짜솔', '가짜별']) await askItem(page, 'output', key).getByRole('button', { name: '이름이 아닙니다' }).click();
     assert.equal(await page.locator('[data-ai-ask="output"] [data-ai-ask-left]').getAttribute('data-ai-ask-left'), '0');
-    await page.getByRole('button', { name: '이 문장 쓰기' }).click();
+    await page.getByRole('button', { name: '이 글 쓰기' }).click();
     await page.locator('[data-write-step="preview"]').waitFor();
   });
 

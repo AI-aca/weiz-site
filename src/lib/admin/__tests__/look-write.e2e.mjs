@@ -5,7 +5,7 @@
  *
  * 1. 충분한 자료(360 · 1280): 만들기 → 글(통과) → 묶음 줄 작은 사진 · [참고] 안내 → [이 글 쓰기] → 미리보기 노란 확인 칸 → 확인 요청(post_sources 기록)
  * 2. 자료 적음 → 되묻기 → 답함(360 · 1280): 물음 상자(고르기 · 한 줄 답) · 답 전 [이 답으로 글 만들기] 막힘 · 나갈 때 한 번 알림 →
- *    answers 걸음(자료표 · 답) → 글 → 자료 줄 지우기 → 고칠 점 다시 만들기(again — 같은 답 · 지운 줄 빼고)
+ *    answers 걸음(자료표 · 답) → 글 → 자료 줄 빼기 → 고칠 점 다시 만들기(again — 같은 답 · 뺀 줄 빼고)
  * 3. 모두 건너뛰기 → 짧은 글 안내
  * 4. 이름 확인: 물음 걸음의 자료표 이름 의심(name_suspects) → 답 전 막힘 → "이름 아님" → name_answers 로 다시 실음 → 글 쪽 이름 물음 → [이 글 쓰기]
  * 5. 짧음 경고(look_body_short) + 부른 뒤 사진 차례 바꿈 → [이미지 n] 이 같은 사진을 가리킴(#159)
@@ -162,7 +162,7 @@ export async function lookWriteScenarios({ scenario, newPage, ref, base }) {
 
   // 2. 자료 적음 → 되묻기 → 답함
   for (const width of [360, 1280]) {
-    await scenario(`수업 살펴보기 AI ${width}px 자료 적음 → 되묻기 → 답함 → 자료 줄 지우기 → 고칠 점 다시 만들기`, async () => {
+    await scenario(`수업 살펴보기 AI ${width}px 자료 적음 → 되묻기 → 답함 → 자료 줄 빼기 → 고칠 점 다시 만들기`, async () => {
       const height = 844;
       const dialogs = [];
       const page = await newPage(width, {
@@ -213,7 +213,7 @@ export async function lookWriteScenarios({ scenario, newPage, ref, base }) {
         { id: 'q1', question: QUESTIONS[0].text, answer: '초6' },
         { id: 'q2', question: QUESTIONS[1].text, answer: '[가짜] 얼음이 10분 만에 녹았다' },
       ]);
-      // 자료 줄 지우기 → 고칠 점 → 다시 만들기(again: 같은 답 · 지운 줄 빼고)
+      // 자료 줄 빼기 → 고칠 점 → 다시 만들기(again: 같은 답 · 뺀 줄 빼고)
       await page.locator('[data-look-facts] > summary').click();
       await page.locator('[data-look-fact-drop="2"]').click();
       assert.equal(await page.locator('[data-look-fact-drop="2"]').getAttribute('aria-pressed'), 'true');
@@ -311,7 +311,7 @@ export async function lookWriteScenarios({ scenario, newPage, ref, base }) {
     // 주요 정보로 돌아가 3번 사진을 한 칸 앞으로(a b c → a c b)
     await page.getByRole('button', { name: '이전', exact: true }).click();
     await page.locator('[data-write-step="info"]').waitFor();
-    await page.getByRole('button', { name: '3번 사진 앞으로' }).click();
+    await page.getByRole('button', { name: '3번 사진 위로' }).click();
     await page.getByRole('button', { name: '다음', exact: true }).click();
     await page.locator('[data-ai-result="passed"]').waitFor();
     assert.deepEqual(await page.locator('[data-look-group]').evaluateAll((els) => els.map((e) => e.dataset.lookGroup)), ['1 3', '2'], '결과 칸 사진 줄도 지금 차례로');

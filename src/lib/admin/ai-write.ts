@@ -131,16 +131,16 @@ export type AiDone = Exclude<AiResult, { kind: 'confirm' }>;
 
 /** 실패 때 운영실에게 보이는 말(계획서 1-F 표 그대로. input · error 는 표에 없어 새로 씀) */
 export const FAIL_TEXT: Readonly<Record<AiFailReason, string>> = {
-  off: '지금은 AI 문장 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.',
-  key: '지금은 AI 문장 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.',
-  billing: '지금은 AI 문장 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.',
+  off: '지금은 AI 글 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.',
+  key: '지금은 AI 글 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.',
+  billing: '지금은 AI 글 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.',
   limit_ours: '오늘 만들기 횟수를 다 썼습니다. 내일 다시 하거나 직접 써 주세요.',
   limit_google: '요청이 몰려 잠시 쓸 수 없습니다. 잠시 뒤 다시 누르거나 직접 써 주세요.',
   timeout: '응답이 늦어 멈췄습니다. 다시 누르거나 직접 써 주세요.',
   blocked: '메모에 개인정보로 보이는 내용이 있어 만들지 못했습니다. 메모를 고치거나 직접 써 주세요.',
   input: '넣은 내용에 맞지 않는 곳이 있어 만들지 못했습니다. 메모와 주요 정보를 확인하거나 직접 써 주세요.',
   auth: '로그인이 만료되었습니다. 다시 로그인해 주세요.',
-  error: '문장을 만들지 못했습니다. 다시 누르거나 직접 써 주세요.',
+  error: '글을 만들지 못했습니다. 다시 누르거나 직접 써 주세요.',
 };
 
 /** 원장님에게 더 보이는 줄(계획서 1-F 오른쪽 칸. 표에 숫자가 있는 칸은 서버 설명 message 로 보인다) */
@@ -158,7 +158,7 @@ export const OWNER_HINT: Readonly<Record<AiFailReason, string>> = {
 };
 
 /** 글 1건당 [다시 만들기] 횟수를 다 썼을 때(서버 code ai_limit_post — 사람 · 센터 · 전체 하루 상한과 다른 말, 서버 문구와 같은 글자) */
-export const POST_LIMIT_TEXT = '이 글의 만들기 횟수를 다 썼습니다. 아래 문장을 직접 고쳐 쓰거나 새로 써 주세요.';
+export const POST_LIMIT_TEXT = '이 글의 만들기 횟수를 다 썼습니다. 아래 글을 직접 고쳐 쓰거나 새로 써 주세요.';
 
 /** 실패 때 운영실에게 보이는 말 — 화면 문구는 이 함수 한 곳에서 나온다 */
 export function failText(r: { reason: AiFailReason; code?: string }): string {
@@ -175,33 +175,33 @@ export function ownerHint(r: { reason: AiFailReason; code?: string }): string {
   return OWNER_HINT[r.reason];
 }
 
-/** 이 실패 뒤에도 [AI 로 문장 만들기]를 다시 누를 수 있나(꺼짐 · 키 · 결제 · 우리 상한은 지금 다시 눌러도 같다) */
+/** 이 실패 뒤에도 [AI 로 글 만들기]를 다시 누를 수 있나(꺼짐 · 키 · 결제 · 우리 상한은 지금 다시 눌러도 같다) */
 export const canRetry = (reason: AiFailReason): boolean => reason !== 'auth' && (reason === 'limit_google' || reason === 'timeout' || reason === 'blocked' || reason === 'input' || reason === 'error');
 
 export const AI_TEXT = {
-  section: 'AI 로 문장 만들기',
+  section: 'AI 로 글 만들기',
   intro: 'AI 는 제목 · 요약 한 줄 · 안내 문장만 씁니다. 반 이름 · 학년 · 요일 · 시간 · 개강일은 AI 에게 보내지 않고, 넣은 그대로 반 표가 보여 줍니다.',
   memoLabel: '더 전할 말',
   memoHelp: `AI 가 참고하는 메모입니다. ${AI_INPUT_LIMITS.memo}자까지. 학생 이름 · 전화번호는 적지 마세요. 이 메모는 이 기기에 자동 보관하지 않습니다.`,
   masked: (n: number) => `전화번호 · 이메일 · 학생 이름으로 보이는 곳 ${n}곳은 가려서 보냅니다.`,
-  make: 'AI 로 문장 만들기',
+  make: 'AI 로 글 만들기',
   again: (left: number) => `고칠 점 적고 다시 만들기(남은 ${left}번)`,
   againLabel: '고칠 점',
   againHelp: `다시 만들 때 AI 가 참고합니다. ${AI_INPUT_LIMITS.againReason}자까지.`,
-  busy: '문장을 만드는 중입니다(최대 2분)',
+  busy: '글을 만드는 중입니다(최대 2분)',
   tries: (left: number) => `이 글에서 남은 횟수 ${left}번`,
-  resultTitle: 'AI 가 쓴 문장',
-  failTitle: '문장을 만들지 못했습니다',
+  resultTitle: 'AI 가 쓴 글',
+  failTitle: '글을 만들지 못했습니다',
   passed: '자동 검사를 통과했습니다.',
   rejected: (n: number) => `자동 검사에 걸린 곳 ${n}건`,
   rejectedHelp: '걸린 문장과 이유를 보고 고칠 점을 적어 다시 만들거나, 직접 고쳐 쓰세요.',
   warns: (n: number) => `사람 이름일 수 있는 곳 ${n}건 — 이름인지 답해 주세요`,
-  /** 말투 경고(docs/19 — toneCheck warn) 노란 표시 머리줄. 참고용이라 [이 문장 쓰기] · 공개를 막지 않는다 */
+  /** 말투 경고(docs/19 — toneCheck warn) 노란 표시 머리줄. 참고용이라 [이 글 쓰기] · 공개를 막지 않는다 */
   toneWarns: (n: number) => `말투 참고 ${n}곳 — 고치면 더 자연스럽습니다(쓰기 · 공개는 막지 않습니다)`,
   askTitle: '사람 이름인지 확인해 주세요',
   askHelp: '아래 낱말이 사람 이름이면 가린 뒤 보냅니다. 이름이 아니면 그대로 보냅니다. 모두 답해야 보냅니다.',
   askLeft: (n: number) => `답하지 않은 낱말 ${n}개`,
-  askDone: '모두 답했습니다. [AI 로 문장 만들기]를 누르면 보냅니다.',
+  askDone: '모두 답했습니다. [AI 로 글 만들기]를 누르면 보냅니다.',
   askYes: '이름입니다 · 가리고 보냅니다',
   askNo: '이름이 아닙니다',
   askedYes: '답: 이름 — 가려서 보냅니다',
@@ -215,20 +215,20 @@ export const AI_TEXT = {
   outAskedYes: '답: 이름 — 이 문장은 걸림입니다',
   outAskedNo: '답: 이름 아님',
   outAskFirst: '사람 이름인지 먼저 답해 주세요.',
-  /** 보내기 전 물음에 다 답하기 전에 [AI 로 문장 만들기]를 눌렀을 때 상자 위에 보이는 줄 */
+  /** 보내기 전 물음에 다 답하기 전에 [AI 로 글 만들기]를 눌렀을 때 상자 위에 보이는 줄 */
   askFirst: '사람 이름인지 먼저 답해 주세요.',
-  finalFail: '자동 검사를 3번 통과하지 못했습니다. 아래 문장을 직접 고쳐 쓰거나 새로 써 주세요.',
-  use: '이 문장 쓰기',
+  finalFail: '자동 검사를 3번 통과하지 못했습니다. 아래 글을 직접 고쳐 쓰거나 새로 써 주세요.',
+  use: '이 글 쓰기',
   fixDraft: '직접 고쳐 쓰기',
   direct: '직접 쓰기로 계속',
-  useHelp: '[이 문장 쓰기]를 누르면 제목 · 요약 · 본문 칸에 넣고 미리보기로 갑니다. 미리보기에서 고칠 수 있습니다.',
+  useHelp: '[이 글 쓰기]를 누르면 제목 · 요약 · 본문 칸에 넣고 미리보기로 갑니다. 미리보기에서 고칠 수 있습니다.',
   ownerOnly: '원장님께만 보임',
   serverSays: (m: string) => `서버 설명: ${m}`,
   code: (c: string) => `코드: ${c}`,
   mode: (m: string) => `동작 방식: ${m}`,
   runIds: runIdsText,
   titleHelp: '비워 두고 다음 걸음에서 AI 로 만들 수 있습니다.',
-  replaceAsk: '지금 제목 · 요약 · 본문 칸의 글을 AI 문장으로 바꿀까요?',
+  replaceAsk: '지금 제목 · 요약 · 본문 칸의 글을 AI 가 쓴 글로 바꿀까요?',
   sourcesFailedRequest: (e: string) => `AI 가 쓴 문장 기록을 저장하지 못해 확인 요청하지 않았습니다. 글은 임시저장했습니다. ${e}`,
   sourcesNoInput: 'AI 에 보낸 자료를 다시 만들지 못했습니다(글 틀 없음).',
   sourcesFailed: (e: string) => `글은 저장했지만 AI 가 쓴 문장 기록을 저장하지 못했습니다. ${e}`,

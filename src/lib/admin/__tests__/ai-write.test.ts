@@ -166,7 +166,7 @@ test('응답: 실패 reason 10가지(서버 PR #83 의 auth 포함) → failed, 
     assert.equal(r.kind, 'failed');
     if (r.kind === 'failed') assert.equal(r.reason, reason);
   }
-  assert.equal(FAIL_TEXT.off, '지금은 AI 문장 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.');
+  assert.equal(FAIL_TEXT.off, '지금은 AI 글 만들기를 쓸 수 없습니다. 아래에서 직접 써 주세요.');
   assert.equal(FAIL_TEXT.limit_ours, '오늘 만들기 횟수를 다 썼습니다. 내일 다시 하거나 직접 써 주세요.');
   assert.equal(FAIL_TEXT.timeout, '응답이 늦어 멈췄습니다. 다시 누르거나 직접 써 주세요.');
   assert.equal(canRetry('off'), false);
