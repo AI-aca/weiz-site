@@ -2550,6 +2550,14 @@ const { title, active, bare = false } = Astro.props;
     font-weight: 500;
   }
 
+  /* 칸 위 줄 오른쪽: 폭 바꾸기(768px 이상) · [크게 보기](확인 대기 화면 — editor/preview.ts previewPane big) */
+  .adm-preview-pane__tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
   .adm-preview-pane .adm-preview-wrap {
     height: 560px;
     padding: 0;

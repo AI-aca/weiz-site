@@ -22,6 +22,7 @@ import { admissionWriteScenarios } from './admission-write.e2e.mjs';
 import { nameCheckScenarios } from './name-check.e2e.mjs';
 import { photoMaskScenarios } from './photo-mask.e2e.mjs';
 import { writeConceptScenarios } from './write-concept.e2e.mjs';
+import { reviewBigScenarios } from './review-big.e2e.mjs';
 import { lookWriteScenarios } from './look-write.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'editor', 'after');
@@ -778,6 +779,8 @@ async function main() {
     // 수업 살펴보기 [참고] 지키기 · 확인 관문(P5 PR-1, write-concept.e2e.mjs, 캡처 reports/write-concept/)
     await writeConceptScenarios({ scenario, newPage, ref, base: BASE });
     await lookWriteScenarios({ scenario, newPage, ref, base: BASE });
+    // 원장님 확인 대기 미리보기 [크게 보기](flow-fix-d (나), review-big.e2e.mjs, 캡처 reports/review-big/)
+    await reviewBigScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();

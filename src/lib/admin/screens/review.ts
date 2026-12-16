@@ -334,7 +334,8 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   const main = h('div', { class: 'adm-review__main' });
   if (part === 'post') {
     // 설명회·간담회: 짝 일정을 함께 넘겨 방문자와 같은 일시 · 장소 · 대상 상자를 그린다(post-event.ts, 정원은 넘기지 않음)
-    const pane = previewPane(event ? ({ ...toPost(row), event: previewEvent(event) } as Post) : toPost(row));
+    // [크게 보기]: 휴대폰에서 560px 칸 안을 내려 보지 않아도 글 끝(사진 · 표 · [참고])까지 보게(flow-fix-d (나))
+    const pane = previewPane(event ? ({ ...toPost(row), event: previewEvent(event) } as Post) : toPost(row), { big: true });
     const made = pane ?? notice('센터가 정해지지 않은 글이라 미리보기를 열 수 없습니다.', 'error');
     // 요약: 목록 카드 · 검색 · 공유 설명에 쓰이는 글. 미리보기 본문에는 보이지 않으므로 따로 보인다(비면 본문 앞부분이 쓰인다 — posts.ts postDescription)
     const summary = str(row.summary).trim();

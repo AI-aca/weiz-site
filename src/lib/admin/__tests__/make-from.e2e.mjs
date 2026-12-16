@@ -855,16 +855,21 @@ for (const width of [360, 1280]) {
     assert.deepEqual(await box.locator('[data-ai-ask-item]').evaluateAll((els) => els.map((e) => e.dataset.aiAskItem)), ['노가비', '도가람']);
     assert.match(await box.locator('[data-ai-ask-item="노가비"]').textContent(), /요점 1에서 찾음/);
     assert.ok(!(await page.locator('[data-mf-made]').textContent()).includes('노가비'), '답 전에 이름 의심 문장이 글에 있음');
-    // 답 전에는 다음으로 가지 않는다
-    await page.locator('[data-mf-next]').click();
-    assert.equal(await errorText(page), '사람 이름인지 먼저 답해 주세요.');
-    assert.equal(await page.evaluate(() => document.activeElement?.dataset.action), 'ask-yes', '물음 첫 단추로 초점');
+    // 답 전에는 다음으로 가지 않는다: [다음]은 옅게 · 막힘 · 까닭은 물음 상자 안내(글 만들기 [다음]과 같은 규칙 — ask-hold.ts)
+    const mfNext = page.locator('[data-mf-next]');
+    assert.equal(await mfNext.isDisabled(), true, '이름 물음 답 전에 [다음]이 눌림');
+    assert.doesNotMatch(await mfNext.getAttribute('class'), /adm-btn--primary/);
+    assert.equal(await mfNext.getAttribute('aria-describedby'), await box.locator('[data-ai-ask-help]').getAttribute('id'));
+    // 진한 단추는 물음에 답하는 단추만(이름 물음 [이름입니다] · 노란 칸 [맞음] · [n곳 모두 맞음] · 빠진 칸 [넣기])
+    assert.deepEqual(await page.locator('.adm-btn--primary:visible').evaluateAll((els) => els.filter((e) => !e.matches('[data-action="ask-yes"], [data-mf-ok], [data-mf-ok-all], [data-mf-missing-put]')).map((e) => e.textContent)), []);
     await checkScreen(page, `③ 이름 물음 ${width}`, width);
     await shot(page, `16-names-${width}.png`);
     await box.locator('[data-ai-ask-item="노가비"] [data-action="ask-no"]').click();
     await box.locator('[data-ai-ask-item="도가람"] [data-action="ask-yes"]').click();
     assert.equal(await box.locator('[data-ai-ask-left]').getAttribute('data-ai-ask-left'), '0');
     assert.ok((await page.locator('[data-mf-made]').textContent()).includes('담임 노가비 안내입니다'), '"이름 아님" 문장을 다시 넣지 않음');
+    assert.equal(await page.locator('[data-mf-next]').isDisabled(), false, '모두 답했는데 [다음]이 막힘');
+    assert.match(await page.locator('[data-mf-next]').getAttribute('class'), /adm-btn--primary/);
     await shot(page, `16-names-done-${width}.png`);
     for (let i = 0; i < 20 && (await page.locator('[data-mf-ok]').count()) > 0; i++) await page.locator('[data-mf-ok]').first().click();
     await page.locator('[data-mf-next]').click();
