@@ -1,0 +1,146 @@
+/**
+ * 자료로 만들기 — 소식지 채우기(프로그램, AI 추가 호출 없음 · 계획서 Mf8Qz3Lk6Rt2Wn9 1절 · P5).
+ *
+ * AI 가 읽은 결과(make-from-read.ts MfExtracted — 서버 맞대기를 거친 값)에서 소식지 입력 자료(editor/newsletter.ts NlInput)를 만든다.
+ *   - 달: facts.dates 의 YYYY-MM 가운데 가장 많은 달. 가장 많은 달이 둘 이상이면 고르지 않고 choices 로 돌려준다(되묻기 — 화면이 고르게 함).
+ *   - 공휴일: 그 달을 fillHolidays(기존)로. 정상수업 · 휴원은 고르지 않은 채(null) — 지금처럼 사람이 고른다.
+ *   - 주차: 비워 둔다(코드가 나누지 않는다).
+ *   - 주요 일정: 그 달의 facts.dates → events. 종류는 일정 글의 낱말(memo-parse.ts scheduleKindAt — 휴원 · 시험 · 개강 · 납부 · 설명회 …),
+ *     못 고르면 "행사" + 노란 칸. 날짜 · 글이 짐작 · 확인 필요면 노란 칸. 다른 달 일정은 넣지 않고 "글에 넣지 않은 것"으로.
+ *   - 소식 카드: AI 표(칸 글자는 자료 그대로만 통과한 것) → 카드 표, 표 이름 → 카드 제목. 파일에서 읽은 칸(file_cells)이 있는 카드는 노란 칸.
+ *   - AI 문장(제목 · 요점 · 소제목 · 단락)은 카드 설명에 넣지 않고 "글에 넣지 않은 것"에 둔다(소식지는 "AI 를 쓰지 않음" 표시 — 결정 C1).
+ * 소식지 한도(NL_LIMITS: 일정 60 · 카드 15 · 표 6칸 × 20줄 · 글자 수)를 넘는 것은 자르지 않고 "글에 넣지 않은 것"으로 돌린다.
+ *
+ * 화면 · DOM · 서버에 기대지 않는 순수 함수(node --test: __tests__/make-from-nl.test.ts).
+ */
+import { NL_KINDS, NL_LIMITS, parseYmd, type NlKind } from '../post-newsletter.ts';
+import { emptyNl, fillHolidays, type NlCardIn, type NlEventIn, type NlInput } from './editor/newsletter.ts';
+import type { MfExtracted, MfField } from './make-from-read.ts';
+import { readSchedule } from './memo-parse.ts';
+
+/**
+ * 일정 글의 소식지 종류 — 메모 일정 읽기(memo-parse.ts readSchedule)와 같은 낱말 규칙을 그대로 쓴다(가장 앞에 나온 종류 낱말).
+ * readSchedule 은 날짜가 있는 줄만 읽으므로 고정 날짜를 앞에 붙여 한 줄로 읽는다(날짜 값은 쓰지 않음). 못 찾으면 null.
+ * (memo-parse.ts 는 서버 memo-rules.ts 와 글자 그대로 같아야 해서 이 파일에서 새 함수를 꺼내지 않는다)
+ */
+export function scheduleKindOf(label: string): NlKind | null {
+  const one = label.replace(/\s+/g, ' ').trim();
+  if (!one) return null;
+  return readSchedule(`2000-01-01 ${one}`, { base: '2000-01-01' }).items[0]?.kind?.value ?? null;
+}
+
+export const MF_NL_TEXT = {
+  pickMonth: '자료에 여러 달의 일정이 비슷하게 있습니다. 소식지의 달을 골라 주세요.',
+  noMonth: '자료에서 날짜를 찾지 못해 소식지의 달을 정하지 못했습니다. 달을 골라 주세요.',
+  otherMonth: (date: string, label: string) => `다른 달 일정: ${date} ${label}`.trim(),
+  overEvents: (n: number) => `일정 ${n}개는 한도(${NL_LIMITS.events}개)를 넘어 넣지 않았습니다.`,
+  overCards: (n: number) => `표 ${n}개는 카드 한도(${NL_LIMITS.cards}개)를 넘어 넣지 않았습니다.`,
+  tableCut: (title: string) => `"${title}" 표가 카드 표 크기(${NL_LIMITS.tableCols}칸 × ${NL_LIMITS.tableRows}줄)를 넘어 카드에 넣지 않았습니다.`,
+  kindGuess: `일정 글에서 종류를 찾지 못해 "${NL_KINDS.event}"로 두었습니다.`,
+  aiText: '소식지는 AI 문장을 쓰지 않습니다. 필요하면 카드 설명에 직접 옮겨 적으세요.',
+} as const;
+
+/** 달 고르기: 가장 많은 달 하나면 month, 둘 이상이면 choices(같은 수인 달들, 앞선 달 먼저), 날짜가 없으면 둘 다 빈 값 */
+export function pickMonth(x: MfExtracted): { month: string; choices: string[] } {
+  const count = new Map<string, number>();
+  for (const d of x.facts.dates) {
+    const v = typeof d.date.value === 'string' ? d.date.value : '';
+    if (d.date.status === 'empty' || !parseYmd(v)) continue;
+    const m = v.slice(0, 7);
+    count.set(m, (count.get(m) ?? 0) + 1);
+  }
+  if (!count.size) return { month: '', choices: [] };
+  const top = Math.max(...count.values());
+  const best = [...count.entries()]
+    .filter(([, n]) => n === top)
+    .map(([m]) => m)
+    .sort();
+  return best.length === 1 ? { month: best[0], choices: [] } : { month: '', choices: best };
+}
+
+const text = (f: MfField): string => (Array.isArray(f.value) ? f.value.join(' ') : f.value).trim();
+const yellow = (f: MfField) => f.status === 'guess' || f.status === 'check';
+
+export interface NlFill {
+  data: NlInput;
+  /** 확인이 필요한 칸 열쇠: nl.e.{i}.start · nl.e.{i}.title · nl.e.{i}.kind · nl.c.{i} */
+  yellow: string[];
+  /** 글에 넣지 않은 것(다른 달 일정 · 한도 넘침 · AI 문장 안내) */
+  left: string[];
+  /** 공휴일 자료에 그 해가 있나(없으면 화면이 "공휴일을 직접 넣어 주세요") */
+  holidaysKnown: boolean;
+}
+
+/** 표 → 카드(카드 표 크기를 넘으면 null — 자르지 않음) */
+function cardOf(t: MfExtracted['tables'][number], n: number): NlCardIn | null {
+  if (t.head.length > NL_LIMITS.tableCols || t.rows.length > NL_LIMITS.tableRows) return null;
+  const fit = (s: string) => s.replace(/\s+/g, ' ').trim();
+  if ([...t.head, ...t.rows.flat()].some((c) => [...fit(c)].length > NL_LIMITS.tableCell)) return null;
+  const title = fit(t.caption) || `표 ${n}`;
+  return {
+    title: [...title].length > NL_LIMITS.cardTitle ? '' : title,
+    period: '',
+    target: '',
+    desc: '',
+    table: { head: t.head.map(fit), rows: t.rows.map((r) => t.head.map((_, i) => fit(r[i] ?? ''))) },
+    monthly: false,
+  };
+}
+
+/**
+ * 소식지 입력 자료 만들기. month 를 주면 그 달로(되묻기에서 고른 달), 주지 않으면 pickMonth 가 하나로 정할 때만.
+ * 달이 없으면 일정 · 공휴일은 비운 채 카드만 채우고, 일정은 모두 left 로(달을 고른 뒤 다시 부르면 들어간다).
+ */
+export function nlFromExtract(x: MfExtracted, month = pickMonth(x).month): NlFill {
+  const data = emptyNl(month);
+  const yellowKeys: string[] = [];
+  const left: string[] = [];
+  const hol = month ? fillHolidays(month) : { list: [], known: false };
+  data.holidays = hol.list;
+
+  let overEvents = 0;
+  for (const d of x.facts.dates) {
+    const date = typeof d.date.value === 'string' ? d.date.value : '';
+    const label = text(d.label);
+    if (d.date.status === 'empty' || !parseYmd(date)) continue;
+    if (!month || date.slice(0, 7) !== month) {
+      left.push(MF_NL_TEXT.otherMonth(date, label));
+      continue;
+    }
+    if (data.events.length >= NL_LIMITS.events) {
+      overEvents += 1;
+      continue;
+    }
+    const i = data.events.length;
+    const found = scheduleKindOf(label);
+    const kind: NlKind = found ?? 'event';
+    const title = [...label].length > NL_LIMITS.eventTitle ? '' : label;
+    const ev: NlEventIn = { start: date, end: '', kind, title, target: '', note: '' };
+    data.events.push(ev);
+    if (yellow(d.date)) yellowKeys.push(`nl.e.${i}.start`);
+    if (yellow(d.label) || (label && !title)) yellowKeys.push(`nl.e.${i}.title`);
+    if (!found) yellowKeys.push(`nl.e.${i}.kind`);
+  }
+  if (overEvents) left.push(MF_NL_TEXT.overEvents(overEvents));
+
+  let overCards = 0;
+  x.tables.forEach((t, k) => {
+    const card = cardOf(t, k + 1);
+    if (!card) {
+      left.push(MF_NL_TEXT.tableCut(t.caption.trim() || `표 ${k + 1}`));
+      return;
+    }
+    if (data.cards.length >= NL_LIMITS.cards) {
+      overCards += 1;
+      return;
+    }
+    if (t.file_cells?.length || !card.title) yellowKeys.push(`nl.c.${data.cards.length}`);
+    data.cards.push(card);
+  });
+  if (overCards) left.push(MF_NL_TEXT.overCards(overCards));
+
+  const aiText = [x.title, ...x.points.map((p) => p.text), ...x.sections.flatMap((s) => [s.heading, ...s.paragraphs])].map((s) => s.trim()).filter(Boolean);
+  if (aiText.length) left.push(MF_NL_TEXT.aiText, ...aiText);
+  left.push(...x.omitted);
+  return { data, yellow: yellowKeys, left, holidaysKnown: hol.known };
+}
