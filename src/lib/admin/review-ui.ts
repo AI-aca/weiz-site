@@ -53,6 +53,16 @@ export function reviewTimes(row: ReviewRow | null, { fmt = formatDateTime, publi
   return out;
 }
 
+/**
+ * 마지막으로 고친 때(DB 가 적은 updated_at) — 글쓰기 화면 머리(posts.ts data-post-edited)와 글 만들기 화면 상태 줄(write.ts data-status-line)이 같은 말을 쓴다.
+ * 임시저장 · 확인 요청 · 공개 · 고쳐서 공개 뒤 서버가 돌려준 줄로 다시 그리므로 저장하면 바로 바뀐다. 시각이 없으면(새 글) 빈 글자.
+ */
+export const EDITED_LABEL = '마지막으로 고친 때';
+export function editedTime(row: ReviewRow | null, fmt: (v: string) => string = formatDateTime): string {
+  const v = row && typeof row.updated_at === 'string' ? row.updated_at : '';
+  return v ? `${EDITED_LABEL} ${fmt(v)}` : '';
+}
+
 /** 돌려보낼 때 사유 칸(편집 화면의 fieldset). 사유는 운영실에 보인다. */
 export function reasonFieldset(): { field: HTMLFieldSetElement; input: HTMLInputElement } {
   const id = uid('reason');

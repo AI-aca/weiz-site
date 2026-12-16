@@ -62,6 +62,8 @@ export interface PhotosOptions {
   whub?: (url: string) => boolean;
   /** 자동 찾기. 비우면 실제 찾기(가리기 화면 기본값) */
   detect?: DetectFaces | null;
+  /** 공책 사진 글인가(가리기 창의 공책 안내 한 줄 — ../template-gate.ts notebookPost). 가리기 창을 열 때마다 본다(분류를 바꿀 수 있음) */
+  notebook?: () => boolean;
 }
 
 export interface Photos {
@@ -197,6 +199,7 @@ export function photoManager(o: PhotosOptions): Photos {
         const out = await openMaskTool(item.file, {
           ...(total > 1 ? { index, total } : {}),
           ...(o.detect !== undefined ? { detect: o.detect } : {}),
+          notebook: o.notebook?.() === true,
           opener: opener && document.contains(opener) ? opener : list,
         });
         if (out.status === 'done') {

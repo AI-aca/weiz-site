@@ -25,6 +25,7 @@
  */
 import { safeUrl, type PostImage } from './posts.ts';
 import { splitTableRow, tableSpans } from './body-table.ts';
+import { bundleCells, type BundleCell } from './bundle-cells.ts';
 
 export { isTableLine, isTableSeparator, splitTableRow, tableSpans } from './body-table.ts';
 
@@ -418,15 +419,8 @@ export function figureHtml(img: { src: string; alt: string; width?: number; heig
 // 세로 사진(높이 > 폭 — is-tall): 큰 칸(반 칸 · 첫 칸)에 먼저 놓고(bundleLayout) 다 보이게(contain, 옅은 바탕). 큰 칸이 모자라 3분의 1 칸에
 //   들어간 세로 사진은 좁은 띠로 보이지 않게 칸을 채우고 위쪽 기준으로 자른다(cover, 50% 20% — PostArticle.astro).
 
-/** 칸 모양: third 3분의 1 · half 반 · lead(3장 묶음 첫 장: 휴대폰 전체 폭, 768 이상 3분의 1) · pair(3장 묶음 나머지: 휴대폰 반, 768 이상 3분의 1) */
-export type BundleCell = 'third' | 'half' | 'lead' | 'pair';
-
-export function bundleCells(n: number): BundleCell[] {
-  if (n === 3) return ['lead', 'pair', 'pair'];
-  if (n <= 4) return Array.from({ length: n }, () => 'half');
-  const halves = n % 3 === 2 ? 2 : n % 3 === 1 ? 4 : 0;
-  return Array.from({ length: n }, (_, i) => (i < halves ? 'half' : 'third'));
-}
+// 칸 모양 규칙은 bundle-cells.ts 한 곳(방문자 화면에서 못 불러온 사진을 뺀 뒤 다시 나눌 때도 같은 규칙 — components/posts/img-hide.ts)
+export { bundleCells, type BundleCell } from './bundle-cells.ts';
 
 const isTall = (it: GalleryItem) => Boolean(it.width && it.height && it.height > it.width);
 

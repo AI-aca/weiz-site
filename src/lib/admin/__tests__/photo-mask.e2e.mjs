@@ -4,12 +4,14 @@
  * 사진: 저장소 밖 가상 인물 교실 그림(~/weiz-qa/fake-faces scene-*.jpg, MASK_FACES), 없으면 코드로 그린 가짜 그림. 실제 학생 사진은 쓰지 않는다.
  *
  * 1. 수업 살펴보기(360 · 1280): 여러 장 고르기 → 장마다 가리기 화면("4장 중 1번째") → 자동 찾기 → 손으로 고치기(네모 더하기) → 확인 →
- *    한 장 건너뛰기 → 사람 없는 사진(교재 · 공책 한 줄) → 올림. 올라간 파일 = 가린 그림(원본 바이트 아님 · 네모 자리 화소 진회색 · EXIF 없음),
+ *    한 장 건너뛰기 → 사람 없는 사진(수업 살펴보기라 공책 한 줄 없음) → 올림. 올라간 파일 = 가린 그림(원본 바이트 아님 · 네모 자리 화소 진회색 · EXIF 없음),
  *    작은 판(.w800.) · 글의 thumb · photo_checks(사진 차례) → 순서 바꾸기 · 빼기 → 사진 수 관문(3장) → 더 올림 → 확인 요청.
  * 2. 가리기를 거치지 않은 사진이 섞인 글: 확인 요청이 막히고 그 사진 칸으로 초점 → 빼고 다시 올리면 통과.
  * 3. 원장님 확인 화면: 사진마다 작은 그림 + 배지("얼굴 n · 이름 n 가림" / "가린 곳 없음 — 선생님 확인" 먼저) · 확인 칸 없이 [공개] 막힘 →
  *    확인 칸 → 공개. 기록 없는 사진이 섞이면 공개 막힘.
  * 4. 직접 쓰기(센터 이야기, 틀 없음): 가리기 거쳐 올림 · 대표 따로 올리기 없음 · 저장 template_data.photo_checks. 공지사항은 가리기 없이 그대로.
+ * 4-1. 공책 안내 한 줄(flow-fix-f 나): 학습노트 · 우수일기 글(직접 쓰기 분류 · 글 만들기 틀)에서만 얼굴 수와 관계없이 보이고, 다른 분류로 바꾸면 없음.
+ *      확인 칸 관문은 글 갈래와 관계없이 같다(표시 없이 [이 사진 올리기] → 막힘 · 보관함 요청 0) · 올라간 파일은 원본 바이트가 아님.
  * 5. 휴대폰 흉내(360 · 터치): 가리기 화면에서 손가락으로 스티커 놓기 · 옮기기 · 크기(막대) · 빼기 · 그만두기, 44px.
  * 자동 찾기 걸린 시간(장당 초)은 reports/photo-mask/speed.json, 캡처는 PHOTO_MASK_SHOTS(없으면 reports/photo-mask).
  */
@@ -19,6 +21,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import { MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
+import { NEED_CONFIRM, NOTEBOOK_ASK } from '../editor/mask/record.ts';
 import { request } from './write.e2e.mjs';
 
 const OUT = path.resolve(process.env.PHOTO_MASK_SHOTS ?? path.join(ROOT, 'reports', 'photo-mask'));
@@ -229,14 +232,13 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
         await page.locator('[data-mask-skip]').click();
       }
 
-      // 3장째: 사람 없는 교실 — 얼굴 0곳이면 교재 · 공책 한 줄(막지 않음), 확인 문구는 "얼굴과 이름이 없습니다"
+      // 3장째: 사람 없는 교실 — 확인 문구는 "얼굴과 이름이 없습니다". 공책 한 줄은 학습노트 · 우수일기 글에서만이라 수업 살펴보기에는 없다(flow-fix-f 나)
       const t3 = await waitMask(page);
       speed.push({ width, photo: picked[2].name, real: picked[2].real, ms: t3 });
       assert.equal(await page.locator('[data-mask-step]').textContent(), '4장 중 3번째');
       const auto3 = await page.locator('[data-mark-id]').count();
+      assert.equal(await page.locator('[data-mask-notebook]').isVisible(), false, '수업 살펴보기 글에 공책 한 줄');
       if (auto3 === 0) {
-        assert.equal(await page.locator('[data-mask-notebook]').isVisible(), true, '얼굴 0곳 사진에 교재 한 줄');
-        assert.match(await page.locator('[data-mask-notebook]').textContent(), /^공책 · 교재 위쪽 이름 칸을 확인했습니까\?/);
         assert.match(await page.locator('label[for] [data-mask-confirm] ~ span, .adm-mask__confirm .adm-check span').first().textContent(), /이 사진에는 사람 얼굴과 이름이 없습니다/);
         await shot(page, `4-mask-notebook-${width}.png`);
       }
@@ -252,7 +254,7 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
         const b4 = await stageMap(page);
         await tap(page, { x: b4.left + b4.width * 0.3, y: b4.top + b4.height * 0.4 });
       } else {
-        assert.equal(await page.locator('[data-mask-notebook]').isVisible(), false, '얼굴을 찾은 사진에는 교재 한 줄 없음');
+        assert.equal(await page.locator('[data-mask-notebook]').isVisible(), false, '수업 살펴보기 글에 공책 한 줄');
       }
       await confirmMask(page);
       await page.locator('[data-mask-dialog]').waitFor({ state: 'detached' });
@@ -546,6 +548,72 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
     assert.equal(await notice.locator('[data-mask-dialog]').count(), 0);
     assert.equal(await notice.locator('[data-photo-badge]').count(), 0);
     assert.ok([...nlog.files.keys()].length >= 1);
+  });
+
+  for (const width of [360, 1280]) {
+    await scenario(`${width}px 공책 안내 한 줄: 학습노트 · 우수일기 글에서만(얼굴 수와 관계없이) · 다른 분류로 바꾸면 없음 · 확인 칸 관문은 그대로 · 원본은 나가지 않음`, async () => {
+      const page = await newPage(width, { height: width < 1024 ? 740 : 800 });
+      page.mobile = width < 1024;
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+      const storage = () => log.filter((l) => l.table === 'storage').length;
+      await page.goto(`${base}/admin/stories/#new`);
+      await page.getByLabel('제목').fill('[가짜] 공책 사진');
+      await page.getByLabel('분류').selectOption('학습노트 및 우수일기');
+      await page.getByLabel('본문', { exact: true }).fill('가짜 본문');
+      const picked = [fx.empty, fx.four];
+      await page.locator('[data-photo-input]').setInputFiles(picked);
+      for (let i = 0; i < picked.length; i += 1) {
+        await waitMask(page);
+        const note = page.locator('[data-mask-notebook]');
+        assert.equal(await note.isVisible(), true, `학습노트 글 ${i + 1}장째(얼굴 ${await page.locator('[data-mark-id]').count()}곳)에 공책 한 줄이 없음`);
+        assert.equal((await note.textContent()).trim(), NOTEBOOK_ASK);
+        // 확인 칸 관문 그대로: 표시 없이 올리기 → 막힘(까닭 · 확인 칸 초점) · 보관함에 아무것도 가지 않음
+        const before = storage();
+        assert.equal(await page.locator('[data-mask-confirm]').isChecked(), false, '확인 칸이 미리 표시됨');
+        // aria-disabled 단추라 force(누르면 관문이 까닭을 알린다 — 화면의 실제 동작)
+        await page.locator('[data-mask-upload]').click({ force: true });
+        await page.locator('[data-mask-msg]', { hasText: NEED_CONFIRM }).waitFor();
+        assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-mask-confirm')), true, '확인 칸으로 초점이 가지 않음');
+        assert.equal(await page.locator('[data-mask-dialog]').count(), 1, '확인 없이 가리기 화면이 닫힘');
+        assert.equal(storage(), before, '확인 없이 보관함에 올림');
+        if (i === 0) {
+          await checkScreen(page, `공책 한 줄 ${width}`, width);
+          await shot(page, `9-mask-notebook-${width}.png`);
+        }
+        await confirmMask(page);
+      }
+      await page.waitForFunction(() => document.querySelectorAll('.adm-photo[data-status="ready"]').length === 2 && !document.querySelector('.adm-photo[data-status="working"]'), null, { timeout: 60_000 });
+      // 올라간 파일은 어느 것도 고른 원본 바이트가 아니다
+      const sources = new Set(picked.map((x) => sha(x.buffer)));
+      const { originals, smalls } = uploaded(log);
+      assert.equal(originals.length, 2);
+      for (const up of [...originals, ...smalls]) assert.equal(sources.has(sha(up.bytes)), false, '원본 파일이 그대로 올라감');
+      // 분류를 바꾸면(센터 이모저모) 다음 가리기 창에는 공책 한 줄이 없다 — 확인 칸 관문은 같다
+      await page.getByLabel('분류').selectOption('센터 이모저모');
+      await page.locator('[data-photo-input]').setInputFiles([fx.side]);
+      await waitMask(page);
+      assert.equal(await page.locator('[data-mask-notebook]').isVisible(), false, '센터 이모저모 글에 공책 한 줄');
+      const before = storage();
+      // aria-disabled 단추라 force(누르면 관문이 까닭을 알린다 — 화면의 실제 동작)
+      await page.locator('[data-mask-upload]').click({ force: true });
+      await page.locator('[data-mask-msg]', { hasText: NEED_CONFIRM }).waitFor();
+      assert.equal(storage(), before, '확인 없이 보관함에 올림');
+      if (width === 360) await shot(page, '9-mask-no-notebook-360.png');
+      await confirmMask(page);
+    });
+  }
+
+  await scenario('공책 안내 한 줄: 글 만들기 학습노트 틀에서도 보임(틀로 정함)', async () => {
+    const page = await newPage(360);
+    page.mobile = true;
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+    await page.goto(`${base}/admin/write/?from=story`);
+    await page.locator('[data-template="study_note"]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    await page.locator('[data-photo-input]').setInputFiles([fx.four]);
+    await waitMask(page);
+    assert.equal(await page.locator('[data-mask-notebook]').isVisible(), true, '학습노트 틀 글에 공책 한 줄이 없음');
+    await confirmMask(page);
   });
 
   await scenario('휴대폰 흉내(360 · 터치): 손가락으로 놓기 · 옮기기 · 크기 · 빼기 · 더하기 · 그만두기(남은 장 모두), 44px', async () => {

@@ -88,8 +88,8 @@ after(async () => {
 /** networkidle 상한을 넘겼을 때 기다리는 실제 조건(평소에도 기다림 — 목록 다시 조회 끝 표시) */
 const LIST_LOADED = '[data-post-list][data-loaded]';
 
-/** data: 브라우저 조회에 돌려줄 표(기본 DATA). */
-async function open(pathname, width = 390, { data = DATA, init = null, delay = 0, tz = undefined } = {}) {
+/** data: 브라우저 조회에 돌려줄 표(기본 DATA). missing: 404 로 줄 가짜 파일 경로. */
+async function open(pathname, width = 390, { data = DATA, init = null, delay = 0, tz = undefined, missing = [] } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR', timezoneId: tz });
   await context.route('**/rest/v1/**', async (route) => {
     // delay: 느린 회선처럼 응답을 늦춘다(조회 결과가 첫 그리기 뒤에 오는 상황).
@@ -105,7 +105,9 @@ async function open(pathname, width = 390, { data = DATA, init = null, delay = 0
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) });
   });
   await context.route('**/fake/**', (route) => {
-    const file = FAKE_FILES[new URL(route.request().url()).pathname];
+    const at = new URL(route.request().url()).pathname;
+    // missing: 보관함에서 지워진 사진처럼 404 로 준다(못 불러온 사진 감추기 시험)
+    const file = missing.includes(at) ? null : FAKE_FILES[at];
     return file ? route.fulfill({ status: 200, contentType: file.type, body: file.body }) : route.fulfill({ status: 404, body: '' });
   });
   if (init) await context.addInitScript(init);
@@ -2230,6 +2232,135 @@ test('사진 묶음 글 화면 CLS: 360 · 1280 에서 끝까지 굴려 사진�
     console.log(`# 사진 묶음 글(252) CLS ${width}px: ${cls.toFixed(4)}`);
     assert.ok(cls <= 0.01, `${width}: CLS ${cls}`);
     await context.close();
+  }
+});
+
+/**
+ * 못 불러온 사진 감추기(components/posts/img-hide.ts): 운영실이 글에서 사진을 빼면 보관함 파일은 저장 직후 지워지지만(학부모의 내려 달라는 요청),
+ * 정적 글 화면은 다음 빌드 전까지 옛 주소를 들고 있다. 그 주소를 404 로 주고 글 화면 · 바로 보기 창에서
+ * 깨진 그림 0 · 빈 상자 0 · 가로 넘침 0, 묶음은 남은 장수로 칸을 다시 나누고 크게 보기 차례에서도 빠지는지 본다.
+ *   252: 2번(3장 묶음 → 2장) · 7번(6장 묶음 → 5장) 404. 101: 대표 이미지 · 본문 사진 2장(설명 있음)이 모두 같은 회색 그림 — 404.
+ */
+const MISSING_252 = [2, 7].flatMap((n) => {
+  const u = new URL(BUNDLE_POSTS.find((p) => p.id === 252).images[n - 1].url);
+  return [u.pathname, u.pathname.replace(/\.webp$/, '.w800.webp')];
+});
+const MISSING_101 = ['/fake/gray.svg'];
+
+/** scope 안(글 화면 body · 바로 보기 창): 사진을 모두 받게 한 뒤 깨진 그림 · 빈 상자 · 넘침 · 묶음 장수를 잰다 */
+async function brokenMetrics(page, scope) {
+  await page.evaluate(async (sel) => {
+    const imgs = [...document.querySelector(sel).querySelectorAll('img')];
+    for (const img of imgs) img.loading = 'eager';
+    await Promise.all(imgs.map((i) => (i.complete ? null : new Promise((r) => {
+      i.addEventListener('load', r, { once: true });
+      i.addEventListener('error', r, { once: true });
+    }))));
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  }, scope);
+  return page.evaluate((sel) => {
+    const root = document.querySelector(sel);
+    const seen = (el) => el.checkVisibility() && el.getBoundingClientRect().height > 0;
+    const scroller = sel === 'body' ? document.documentElement : root.querySelector('.pmodal__body');
+    return {
+      broken: [...root.querySelectorAll('img')].filter((i) => seen(i) && i.getAttribute('src') && i.complete && i.naturalWidth === 0).map((i) => i.getAttribute('src')),
+      empty: [
+        ...[...root.querySelectorAll('.post-bundle__item, figure')].filter((el) => seen(el) && !el.querySelector('img')),
+        ...[...root.querySelectorAll('.post-bundle')].filter((el) => !el.querySelector('a[data-lb]')),
+        ...[...root.querySelectorAll('.post__cover')].filter((el) => seen(el) && [...el.querySelectorAll('img')].every((i) => i.naturalWidth === 0)),
+      ].map((el) => el.className),
+      captions: [...root.querySelectorAll('figcaption')].filter(seen).map((c) => c.textContent),
+      scroll: scroller.scrollWidth - scroller.clientWidth,
+      bundles: [...root.querySelectorAll('.post-bundle')].map((b) => {
+        const items = [...b.querySelectorAll('.post-bundle__item')];
+        const tops = [...new Set(items.map((a) => Math.round(a.getBoundingClientRect().top)))].sort((x, y) => x - y);
+        const width = Math.round(b.getBoundingClientRect().width);
+        return {
+          n: items.length,
+          label: b.getAttribute('aria-label'),
+          labels: items.map((a) => a.getAttribute('aria-label').replace(/ 크게 보기.*$/, '')),
+          rows: tops.map((t) => items.filter((a) => Math.round(a.getBoundingClientRect().top) === t).length),
+          full: tops.every((t) => {
+            const row = items.filter((a) => Math.round(a.getBoundingClientRect().top) === t).map((a) => a.getBoundingClientRect());
+            return Math.abs(Math.max(...row.map((r) => r.right)) - Math.min(...row.map((r) => r.left)) - width) <= 1;
+          }),
+        };
+      }),
+    };
+  }, scope);
+}
+
+function assertHidden(m, at) {
+  assert.deepEqual(m.broken, [], `${at}: 깨진 그림`);
+  assert.deepEqual(m.empty, [], `${at}: 빈 상자`);
+  assert.ok(m.scroll <= 0, `${at}: 가로 넘침 ${m.scroll}px`);
+}
+
+function assert252(m, width, at) {
+  assertHidden(m, at);
+  assert.deepEqual(m.bundles.map((b) => b.n), [2, 5, 3], `${at}: 묶음 장수(3 → 2, 6 → 5, 본문 아래 3)`);
+  for (const b of m.bundles) {
+    assert.deepEqual(b.rows, bundleRows(b.n, width), `${at} ${b.n}장: 남은 장수로 줄 배치`);
+    assert.ok(b.full, `${at} ${b.n}장: 줄마다 끝까지 찬다(빈칸 없음)`);
+    assert.equal(b.label, `사진 ${b.n}장 묶음`);
+    assert.deepEqual(b.labels, Array.from({ length: b.n }, (_, i) => `사진 ${i + 1}`), `${at}: 칸 이름 차례`);
+  }
+}
+
+test('못 불러온 사진 감추기: 정적 글 252(묶음 사진 2장 404) · 101(대표 이미지 · 본문 사진 404) — 360 · 1280 깨진 그림 0 · 빈 상자 0 · 넘침 0, 묶음 칸 다시 나눔 · 크게 보기 차례에서 빠짐', async () => {
+  for (const width of [360, 1280]) {
+    const s = await open(BUNDLE_PATH[252], width, { missing: MISSING_252 });
+    const m = await brokenMetrics(s.page, 'body');
+    assert252(m, width, `252 ${width}`);
+    await unstick(s.page);
+    await s.page.locator('.post-bundle').nth(1).screenshot({ path: path.join(SHOTS, `broken-bundle-5-${width}.png`) });
+    // 크게 보기: 5장 묶음 마지막 칸 → "5 / 5", 다음으로 넘기면 처음(뺀 사진 없음)
+    await s.page.locator('.post-bundle').nth(1).locator('.post-bundle__item').last().click();
+    assert.equal(await lbOpened(s.page), true, '크게 보기가 열리지 않음');
+    assert.equal((await lb(s.page)).count, '5 / 5', `${width}: 뺀 사진은 크게 보기 차례에서도 빠진다`);
+    await s.page.keyboard.press('Escape');
+    assert.deepEqual(s.errors, [], `252 ${width}`);
+    await s.context.close();
+
+    const c = await open('/songdo/stories/101/', width, { missing: MISSING_101 });
+    const m2 = await brokenMetrics(c.page, 'body');
+    assertHidden(m2, `101 ${width}`);
+    assert.equal(await c.page.locator('[data-f="cover"]').isVisible(), false, `101 ${width}: 대표 이미지 감춤`);
+    assert.equal(await c.page.locator('[data-f="body"] figure, [data-f="gallery"] figure').count(), 0, `101 ${width}: 본문 사진 칸 뺌`);
+    assert.deepEqual(m2.captions.filter((t) => t.includes('본문 이미지 설명')), [], `101 ${width}: 사진 설명도 감춤`);
+    await c.page.screenshot({ path: path.join(SHOTS, `broken-post-101-${width}.png`) });
+    assert.deepEqual(c.errors, [], `101 ${width}`);
+    await c.context.close();
+  }
+});
+
+test('못 불러온 사진 감추기: 바로 보기 창(PostModal) 안 252 · 101 — 360 · 1280 깨진 그림 0 · 빈 상자 0 · 넘침 0 · 크게 보기 차례', async () => {
+  for (const width of [360, 1280]) {
+    for (const [no, title, missing] of [[252, '[가짜] 사진 묶음 수업 살펴보기 12장', MISSING_252], [101, '[가짜] 2학기 기말 수학 내신분석', MISSING_101]]) {
+      const { page, errors, context } = await open('/songdo/stories/', width, { missing });
+      const card = page.locator('[data-list] a', { hasText: title }).first();
+      await card.waitFor({ timeout: STALL_WAIT_MS });
+      await card.click();
+      const modal = page.locator('dialog.pmodal[open]');
+      await modal.locator('h1', { hasText: title }).waitFor({ timeout: STALL_WAIT_MS });
+      const m = await brokenMetrics(page, 'dialog.pmodal[open]');
+      if (no === 252) {
+        assert252(m, width, `창 252 ${width}`);
+        await modal.locator('.post-bundle').nth(1).locator('.post-bundle__item').last().click();
+        assert.equal(await lbOpened(page), true, '크게 보기가 열리지 않음');
+        assert.equal((await lb(page)).count, '5 / 5', `창 ${width}: 뺀 사진은 크게 보기 차례에서도 빠진다`);
+        await page.keyboard.press('Escape');
+        await lbClosed(page);
+        await modal.locator('.post-bundle').nth(1).scrollIntoViewIfNeeded();
+      } else {
+        assertHidden(m, `창 101 ${width}`);
+        assert.equal(await modal.locator('[data-f="cover"]').isVisible(), false, `창 101 ${width}: 대표 이미지 감춤`);
+        assert.equal(await modal.locator('[data-f="body"] figure, [data-f="gallery"] figure').count(), 0);
+      }
+      await page.screenshot({ path: path.join(SHOTS, `broken-modal-${no}-${width}.png`) });
+      assert.deepEqual(errors, [], `창 ${no} ${width}`);
+      await context.close();
+    }
   }
 });
 

@@ -9,6 +9,7 @@
  * - 상태만 바꾸는 동작(요청 취소 · 내리기 · 돌려보내기 · 확인 대기 글 공개)은 status(+사유)만 보낸다.
  *   트리거가 "내용이 그대로인지"를 보기 때문에 내용 칸을 함께 보내지 않는다.
  */
+import type { PostFile, PostImage } from '../posts';
 
 export type ReviewStatus = 'draft' | 'pending' | 'published';
 export type Role = 'owner' | 'manager';
@@ -185,4 +186,33 @@ export function resultPlan(role: Role, row: ReviewRow | null): ResultPlan {
   if (role === 'owner') return { label, toggle: row ? (shown ? 'unpublish' : 'publish') : null, locked: false, note: null, canDelete: row !== null, deleteNote: null };
   if (shown) return { label, toggle: 'unpublish', locked: true, note: RULE_TEXT.resultPublishedLocked, canDelete: false, deleteNote: RULE_TEXT.resultDeleteLocked };
   return { label, toggle: null, locked: false, note: RULE_TEXT.resultOwnerPublish, canDelete: row !== null, deleteNote: null };
+}
+
+// ── 저장 뒤 보관함 정리 판단(지우는 일은 editor/post-form.ts cleanupMedia) ──
+
+export interface MediaSet {
+  cover: string | null;
+  images: PostImage[];
+  files: PostFile[];
+}
+
+/**
+ * 지금 공개돼 있거나 한 번이라도 공개된 글인가(published_at 은 DB 트리거만 적고, 내려도 남는다).
+ * 보관함 정리에는 쓰지 않는다(아래 mediaToRemove — 공개 글도 바로 지움). 관리자 화면 [빼기] 안내 줄(MEDIA_DROP_TEXT)을 보일지만 정한다.
+ */
+export const publishedOnce = (row: Readonly<Record<string, unknown>> | null | undefined): boolean =>
+  !!row && (row.status === 'published' || (typeof row.published_at === 'string' && row.published_at !== ''));
+
+/** 공개된 적이 있는 글에서 저장된 사진 · 대표 이미지 · 첨부를 [빼기]했을 때 그 칸 아래 한 줄 */
+export const MEDIA_DROP_TEXT = '저장하면 뺀 파일은 바로 지워지고 되살릴 수 없습니다. 방문자 화면에서도 바로 보이지 않습니다.';
+
+/**
+ * 저장 뒤 보관함에서 지울 파일: 글에서 빠진 옛 파일(대표 이미지 · 사진 원본 + 작은 판 · 첨부)과 이번에 올렸지만 글에 넣지 않은 파일.
+ * 공개된 적이 있는 글도 남기지 않고 바로 지운다 — 학부모가 사진을 내려 달라고 해서 뺀 파일은 바로 없어져야 한다(남겨 두면 주소를 아는 사람이
+ * 기한 없이 볼 수 있다). 방문자 글 화면에서 그 사진이 깨져 보이지 않게 하는 일은 화면이 한다(components/posts/img-hide.ts).
+ */
+export function mediaToRemove(original: MediaSet, kept: MediaSet, fresh: Iterable<string>): string[] {
+  const keep = new Set([kept.cover, ...kept.images.flatMap((i) => [i.url, i.thumb]), ...kept.files.map((f) => f.url)].filter(Boolean));
+  const was = [original.cover, ...original.images.flatMap((i) => [i.url, i.thumb]), ...original.files.map((f) => f.url)];
+  return [...new Set([...was, ...fresh])].filter((url): url is string => !!url && !keep.has(url));
 }
