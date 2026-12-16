@@ -6,6 +6,7 @@
  *     서버가 "이름 아님" 으로 놓고 문장 검사를 다시 거친 것만 돌려주므로 화면은 검사를 다시 하지 않는다.
  *   반 접기: 반이 FOLD_MIN 개 이상이면 반마다 접은 줄 한 줄(classLine) — 노란 칸 · 빈 필수 칸 수를 접은 줄에도 보인다(classStates).
  */
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { TemplateCode } from '../post-template.ts';
 import type { AskItem, NameAnswers } from './ai-write.ts';
 import { CLASS_REQUIRED } from './make-from-ask.ts';
@@ -239,6 +240,11 @@ export const MF_FIX_TEXT = {
   still: (why: string) => `아직 걸립니다: ${why}`,
   long: (n: number) => `${n}자까지입니다. 줄여 주세요.`,
   noPlace: '넣을 자리가 없습니다(이미 채워진 자리). 다음 걸음 본문에 직접 넣어 주세요.',
+  empty: '고쳐 쓸 문장을 넣어 주세요.',
+  /** 학교 이름 목록(서버와 같은 줄)을 읽지 못함 — 통과시키지 않는다 */
+  noSchools: '학교 이름 목록을 읽지 못해 넣지 않았습니다. 다시 누르거나 다음 걸음 본문에 직접 넣어 주세요.',
+  putOut: '넣은 것 빼기',
+  putOutDone: '고쳐 넣은 문장을 뺐습니다.',
   extraTitle: '한도를 넘어 글에 넣지 않은 표 · 표 줄',
   extraTable: (n: number, cap: string) => `표 ${n}${cap ? `(${cap})` : ''}`,
   extraRows: (table: number, n: number) => `표 ${table + 1}의 줄 ${n}개`,
@@ -286,10 +292,12 @@ export function toneBlock(text: string): { rule: string; match: string; why: str
  * 고쳐 쓴 문장 검사(서버 verify.ts blockOf 와 같은 문장 검사 + 말투, AI 0번). 통과면 null, 걸리면 사람이 읽는 까닭.
  * sent = 보낸 자료 글(가린 뒤) — 자료에 있는 숫자 · 날짜 · 학사 낱말은 허용. 파일만 보낸 자료면 '' (자료 글자 허용 없음 — 더 엄격).
  */
-export function fixBlock(text: string, where: string, ctx: { sent: string; answers: NameAnswers }): string | null {
+export function fixBlock(text: string, where: string, ctx: { sent: string; answers: NameAnswers; schools: readonly string[] | null }): string | null {
   const field = fixField(where);
   const t = text.replace(/\s+/g, ' ').trim();
-  if (!field || !t) return MF_FIX_TEXT.noPlace;
+  if (!field) return MF_FIX_TEXT.noPlace;
+  if (!t) return MF_FIX_TEXT.empty;
+  if (!ctx.schools) return MF_FIX_TEXT.noSchools;
   const max = field === 'title' ? FIX_CHARS.title : field === 'summary' ? FIX_CHARS.point : field === 'heading' ? FIX_CHARS.heading : FIX_CHARS.paragraph;
   const n = field === 'body' ? [...t.replace(/\s/g, '')].length : [...t].length;
   if (n > max) return MF_FIX_TEXT.long(max);
@@ -300,6 +308,7 @@ export function fixBlock(text: string, where: string, ctx: { sent: string; answe
   const hit = aiTextCheck(one, {
     knownNames: ctx.answers.names,
     notNames: ctx.answers.notNames,
+    schoolNames: ctx.schools,
     allowTerms: ctx.sent ? [{ source: '자료', text: ctx.sent }] : [],
     allowGeneric: true,
     allowTermWords: true,
@@ -308,6 +317,24 @@ export function fixBlock(text: string, where: string, ctx: { sent: string; answe
   if (hit) return MF_FIX_TEXT.still(hit.why || hit.rule);
   const tone = toneBlock(t);
   return tone ? MF_FIX_TEXT.still(tone.why) : null;
+}
+
+/** 학교 이름 목록 읽기 상한(서버 ai-extract/index.ts schoolNames 와 같음) */
+export const SCHOOL_READ_LIMIT = 2000;
+
+/** 학교 이름 줄 → 목록(서버와 같은 손질: 앞뒤 빈칸 빼기 · 2글자 이상 · 겹침 없음) */
+export function schoolNamesOf(rows: readonly { school?: unknown }[] | null): string[] {
+  return [...new Set((rows ?? []).map((r) => (typeof r.school === 'string' ? r.school.trim() : '')).filter((s) => s.length >= 2))];
+}
+
+/**
+ * 고쳐 넣기 검사에 쓰는 학교 이름 목록. 서버(ai-extract/index.ts schoolNames)와 같은 표 · 같은 조건 · 같은 권한(로그인한 관리자 —
+ * 서버도 그 사람의 로그인 토큰으로 읽어 같은 접근 규칙 results_read 를 받는다). 못 읽으면 던진다(화면은 고쳐 넣기를 막는다).
+ */
+export async function readSchoolNames(supabase: SupabaseClient): Promise<string[]> {
+  const { data, error } = await supabase.from('results').select('school').not('school', 'is', null).limit(SCHOOL_READ_LIMIT);
+  if (error) throw new Error(error.message);
+  return schoolNamesOf(data as { school?: unknown }[] | null);
 }
 
 /** 고쳐 넣은 문장을 자리 차례대로 넣은 복사본(넣지 못한 자리는 placed 에 없음) */

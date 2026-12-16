@@ -42,7 +42,7 @@ import {
   yellowKeys,
   type MfExtracted,
 } from '../make-from-read.ts';
-import { FIX_LIMITS, MF_FIX_TEXT, fillAsks, fixBlock, fixField, toneBlock, withExtras, withFixes, FOLD_MIN, MF_CHECK_TEXT, classLine, classOf, classStates, nameAsks, namesOpen, restoredWheres, stateLine, whereKey, withNames } from '../make-from-check.ts';
+import { SCHOOL_READ_LIMIT, readSchoolNames, schoolNamesOf, FIX_LIMITS, MF_FIX_TEXT, fillAsks, fixBlock, fixField, toneBlock, withExtras, withFixes, FOLD_MIN, MF_CHECK_TEXT, classLine, classOf, classStates, nameAsks, namesOpen, restoredWheres, stateLine, whereKey, withNames } from '../make-from-check.ts';
 import { MF_FILES_TEXT, addBlock, filesOf, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files.ts';
 import { SOURCE_TEXT, findQuote, quoteSpans, readExtractRecord, sourceLabel } from '../editor/source-view.ts';
 import { EMPTY_EVENT_FORM } from '../post-event-input.ts';
@@ -744,7 +744,7 @@ test(`반 접기: 반 ${FOLD_MIN}개 이상이면 접은 줄 — 반 이름 · �
 test('고쳐 넣기 검사: 서버 맞대기와 같은 길이 · 말투 규칙(AI 0번), 자료에 없는 숫자 · 금지 어미는 막고 고친 문장은 제자리에', () => {
   assert.deepEqual(FIX_LIMITS, EXTRACT_TEXT_LIMITS, '서버 verify.ts 문장 길이와 같음');
   for (const t of ['수업을 안내해요.', `[가짜] ${String.fromCharCode(0xcd5c, 0xace0)}의 강사진입니다.`, '가짜 응답입니다. 수업을 안내합니다.']) assert.deepEqual(toneBlock(t), toneBlockOf(t), t);
-  const ctx = { sent: '[가짜] 3월 2일 개강 중1 심화수학 화목 5시~7시', answers: noAnswers() };
+  const ctx = { sent: '[가짜] 3월 2일 개강 중1 심화수학 화목 5시~7시', answers: noAnswers(), schools: [] as string[] };
   assert.equal(fixField('points.1'), 'summary');
   assert.equal(fixField('sections.0.paragraphs.2'), 'body');
   assert.equal(fixField('tables.0.rows.0.0'), null);
@@ -753,6 +753,7 @@ test('고쳐 넣기 검사: 서버 맞대기와 같은 길이 · 말투 규칙(A
   assert.match(fixBlock('심화수학 반을 열어요.', 'points.0', ctx) ?? '', /^아직 걸립니다: /, '해요체는 막음');
   assert.equal(fixBlock('가'.repeat(61), 'points.0', ctx), MF_FIX_TEXT.long(60));
   assert.equal(fixBlock('[가짜] 문장', 'tables.0.caption', ctx), MF_FIX_TEXT.noPlace);
+  assert.equal(fixBlock('   ', 'points.0', ctx), MF_FIX_TEXT.empty, '빈 칸 · 띄어쓰기만이면 넣을 문장을 달라고');
   const x = readExtracted(SAMPLE);
   const r = withFixes(x, new Map([['points.0', '[가짜] 고친 요점'], ['title', '[가짜] 다른 제목']]));
   assert.deepEqual(r.x.points.map((p) => p.text).slice(0, 2), ['[가짜] 고친 요점', '[가짜] 중1 심화수학 반을 엽니다']);
@@ -775,4 +776,27 @@ test('넣지 않은 표 · 줄: 켠 것만 넣고(줄은 그 표 끝, 칸 수는
   assert.deepEqual(filled.facts.classes[0].days.value, ['화', '목']);
   assert.equal(filled.facts.classes[0].grade.status, 'empty', '빈 값은 넣지 않음');
   assert.equal(filled.facts.event?.place.value, '[가짜] 3층');
+});
+
+test('고쳐 넣기 학교 이름: 낱말 꼴로 안 잡히는 이름도 목록(서버와 같은 줄)에 있으면 막음 · 목록을 못 읽으면 막음 · 읽기 조건은 서버와 같음', async () => {
+  const ctx = { sent: '', answers: noAnswers() };
+  const text = '누리고 대비 수업을 안내합니다.';
+  assert.equal(fixBlock(text, 'points.0', { ...ctx, schools: [] }), null, '목록에 없으면 낱말 꼴로는 안 잡힘');
+  assert.match(fixBlock(text, 'points.0', { ...ctx, schools: ['누리고'] }) ?? '', /^아직 걸립니다: /, '목록에만 있는 학교 이름');
+  assert.equal(fixBlock(text, 'points.0', { ...ctx, schools: null }), MF_FIX_TEXT.noSchools, '목록을 못 읽으면 통과시키지 않음');
+  assert.deepEqual(schoolNamesOf([{ school: ' 누리고 ' }, { school: '누리고' }, { school: '가' }, { school: null }, {}]), ['누리고']);
+  // 서버 ai-extract/index.ts schoolNames 와 같은 표 · 조건 · 상한
+  const calls: string[] = [];
+  const q = (result: { data: unknown; error: { message: string } | null }) => {
+    const b = {
+      select: (c: string) => (calls.push(`select ${c}`), b),
+      not: (c: string, op: string, v: unknown) => (calls.push(`not ${c} ${op} ${v}`), b),
+      limit: (n: number) => (calls.push(`limit ${n}`), Promise.resolve(result)),
+    };
+    return { from: (t: string) => (calls.push(`from ${t}`), b) } as unknown as Parameters<typeof readSchoolNames>[0];
+  };
+  assert.deepEqual(await readSchoolNames(q({ data: [{ school: '누리고' }], error: null })), ['누리고']);
+  assert.deepEqual(calls, ['from results', 'select school', 'not school is null', `limit ${SCHOOL_READ_LIMIT}`]);
+  assert.equal(SCHOOL_READ_LIMIT, 2000);
+  await assert.rejects(readSchoolNames(q({ data: null, error: { message: '네트워크' } })));
 });

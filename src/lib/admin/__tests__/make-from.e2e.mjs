@@ -786,6 +786,7 @@ test('360px 새 판: 짧은 메모 → "빠진 것만 알려 주세요" 한 번 
   assert.equal(await page.locator('#mf-before-h').textContent(), '빠진 것만 알려 주세요');
   const readBtn = page.locator('[data-mf-read]');
   assert.ok(await readBtn.isDisabled(), '되묻기 동안 아래 [자료 읽기] 막힘');
+  assert.equal(await readBtn.getAttribute('aria-describedby'), 'mf-before-help', '막힌 까닭을 위 상자 안내로 읽음');
   assert.ok(!(await readBtn.getAttribute('class')).includes('adm-btn--primary'));
   assert.equal(await page.locator('.adm-btn--primary:visible').count(), 1, '짙은 주 단추 하나');
   await checkScreen(page, '① 되묻기 360', 360);
@@ -850,7 +851,7 @@ for (const width of [360, 1280]) {
     } else await page.locator('[data-mf-keep]').click();
     await stage(page, 'check');
     const box = page.locator('[data-ai-ask="output"]');
-    assert.equal(await box.locator('.adm-ask__title').textContent(), '사람 이름인지 확인해 주세요(AI 가 쓴 문장)');
+    assert.equal(await box.locator('.adm-ask__title').textContent(), '사람 이름인지 확인해 주세요(AI 가 쓴 글)');
     assert.deepEqual(await box.locator('[data-ai-ask-item]').evaluateAll((els) => els.map((e) => e.dataset.aiAskItem)), ['노가비', '도가람']);
     assert.match(await box.locator('[data-ai-ask-item="노가비"]').textContent(), /요점 1에서 찾음/);
     assert.ok(!(await page.locator('[data-mf-made]').textContent()).includes('노가비'), '답 전에 이름 의심 문장이 글에 있음');
@@ -1006,8 +1007,8 @@ test('360px AI 가 수업 살펴보기로 보면 ② · ③ 에 글 만들기로
 
 // ── ③ 확인(C2): 뺀 문장 고쳐 넣기 · 넣지 않은 표 · 줄 · 빠진 칸 · 소식지 · 센터 이모저모 관문 ───────────
 /** 새 판으로 메모를 읽고 ③ 까지(제안 틀 그대로) */
-async function toCheck(page, memo, fake = extractFn({ build: true })) {
-  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': fake } });
+async function toCheck(page, memo, fake = extractFn({ build: true }), tables = {}) {
+  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [], ...tables }, keepInserts: true, functions: { 'ai-extract': fake } });
   await page.goto(`${base}/admin/make-from/`);
   await page.locator('[data-mf-level="new"]').waitFor();
   await page.getByLabel('메모 붙여넣기').fill(memo);
@@ -1047,6 +1048,46 @@ for (const width of [360, 1280]) {
     assert.ok(kept.includes('수업이 즐겁습니다') && !kept.includes('재미있어요') && !kept.includes('주시기 바랍니다'), kept);
   });
 }
+
+test('360px ③ 고쳐 넣기 학교 이름(재작업 1): 목록을 못 읽으면 막음 → 목록에만 있는 학교 이름은 걸림 · 글에 안 들어감 · 빈 글 안내 · [넣은 것 빼기]로 되돌림', async () => {
+  const page = await newPage(360);
+  const school = '누리고';
+  const log = await toCheck(page, `[가짜:말투] ${M1} 안내입니다. 겨울 특강도 함께 엽니다.`, extractFn({ build: true }), {
+    results: [{ id: 901, center_id: 'songdo', year: 2027, category: '고입', school, count: 1, is_visible: true, created_at: '2027-01-01T00:00:00Z' }],
+  });
+  const made = () => page.locator('[data-mf-made]').textContent();
+  const err = () => page.locator('[data-mf-fix-error="1"]').textContent();
+  // 목록 읽기 실패(네트워크): 통과시키지 않는다
+  const failRead = (route) => route.fulfill({ status: 500, json: { message: '가짜 실패' } });
+  await page.route('**/rest/v1/results**', failRead);
+  await page.locator('[data-mf-fix-text="1"]').fill(`${school} 대비 수업을 안내합니다.`);
+  await page.locator('[data-mf-fix="1"]').click();
+  assert.equal(await err(), '학교 이름 목록을 읽지 못해 넣지 않았습니다. 다시 누르거나 다음 걸음 본문에 직접 넣어 주세요.');
+  assert.ok(!(await made()).includes(school));
+  // 다시 누르면 다시 읽는다: 낱말 꼴로는 안 잡히는 이름도 목록(서버와 같은 줄)에 있으면 걸림
+  await page.unroute('**/rest/v1/results**', failRead);
+  await page.locator('[data-mf-fix="1"]').click();
+  await page.waitForFunction(() => /^아직 걸립니다: /.test(document.querySelector('[data-mf-fix-error="1"]')?.textContent ?? ''));
+  assert.ok(!(await made()).includes(school), '학교 이름이 글에 들어감');
+  const reads = log.filter((l) => l.table === 'results' && l.method === 'GET');
+  assert.ok(reads.length >= 1, '학교 이름 목록을 읽지 않음');
+  // 빈 칸 · 띄어쓰기만
+  await page.locator('[data-mf-fix-text="1"]').fill('   ');
+  await page.locator('[data-mf-fix="1"]').click();
+  assert.equal(await err(), '고쳐 쓸 문장을 넣어 주세요.');
+  // 통과 → 제자리에, [넣은 것 빼기] → 글에서 빠지고 고친 글은 칸에 남음
+  await page.locator('[data-mf-fix-text="1"]').fill('가짜 응답입니다. 수업이 즐겁습니다.');
+  await page.locator('[data-mf-fix="1"]').click();
+  await page.locator('[data-mf-fixed="1"]').waitFor();
+  assert.ok((await made()).includes('수업이 즐겁습니다'));
+  assert.equal(await page.locator('[data-mf-fix-out="1"]').textContent(), '넣은 것 빼기');
+  await page.locator('[data-mf-fix-out="1"]').click();
+  assert.ok(!(await made()).includes('수업이 즐겁습니다'), '빼기 뒤에도 글에 있음');
+  assert.equal(await page.locator('[data-mf-fix-text="1"]').inputValue(), '가짜 응답입니다. 수업이 즐겁습니다.');
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.mfFixText), '1');
+  await checkScreen(page, '③ 고쳐 넣기 학교 이름 360', 360);
+  await shot(page, '20-dropped-school-360.png');
+});
 
 test('360px ③ 넣지 않은 표 · 줄(extra): [글에 넣기]로 그 표 끝 · 새 표로, [넣은 것 빼기]로 되돌림 → 글 만들기 본문', async () => {
   const page = await newPage(360);
@@ -1108,7 +1149,7 @@ for (const width of [360, 1280]) {
     assert.equal(await page.locator('[data-mf-stage]').getAttribute('data-mf-template'), 'newsletter');
     assert.equal(await page.locator('[data-mf-nl-month]').inputValue(), '2027-03');
     assert.equal(await page.locator('[data-mf-nl-event]').count(), 2);
-    assert.equal(await page.locator('[data-mf-made]').count(), 0, '소식지는 AI 문장을 쓰지 않음');
+    assert.equal(await page.locator('[data-mf-made]').count(), 0, '소식지는 AI 글을 쓰지 않음');
     assert.ok((await page.locator('[data-mf-yellow]').count()) > 0, '짐작한 일정 날짜는 노란 칸');
     await checkScreen(page, `③ 소식지 ${width}`, width);
     await shot(page, `23-newsletter-${width}.png`);
