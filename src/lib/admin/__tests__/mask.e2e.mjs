@@ -1148,6 +1148,8 @@ async function main() {
           assert.ok(room >= 22, `${label}: 손잡이가 칸 안 22px 안쪽이어야 함(여유 ${room}, ${h.x},${h.y} / ${h.st.width}×${h.st.height})`);
         };
         for (const [name, [x, y]] of Object.entries(corners)) {
+          // 아래 붙은 확인 줄(PR #159 B-a) 때문에 앞 구석의 [크게 보기]를 누를 때 칸이 굴러 내려갈 수 있다 — 사진 칸이 보이게 맨 위로
+          await page.evaluate(() => document.querySelector('.adm-mask__body')?.scrollTo(0, 0));
           const box = await stageBox(page);
           const count = await markCount(page);
           await tap(page, toScreen(box, SCENE, { x, y }));
@@ -1401,13 +1403,15 @@ async function main() {
       await page.context().close();
     });
 
-    await scenario('여러 장: 1/2장 → 2/2장 차례로, 장마다 따로 올림', async () => {
+    await scenario('여러 장: "2장 중 1번째" → "2장 중 2번째" 차례로, 장마다 따로 올림 · 머리 [그만두기] · 아래 [이 사진 건너뛰기]', async () => {
       const page = await newPage(browser, 360);
       await open(page, [fx['small-800x600.jpg'], fx['tiny-300x200.jpg']]);
-      assert.equal(await page.locator('.adm-mask__step').textContent(), '1/2장');
+      assert.equal(await page.locator('.adm-mask__step').textContent(), '2장 중 1번째');
+      assert.equal(await page.locator('[data-mask-close]').textContent(), '그만두기');
+      assert.equal(await page.locator('[data-mask-skip]').textContent(), '이 사진 건너뛰기');
       await page.locator('[data-mask-confirm]').check();
       await page.locator('[data-mask-upload]').click();
-      await page.waitForFunction(() => document.querySelector('.adm-mask__step')?.textContent === '2/2장');
+      await page.waitForFunction(() => document.querySelector('.adm-mask__step')?.textContent === '2장 중 2번째');
       await page.waitForSelector('[data-mask-dialog] .adm-mask__panel:not([hidden])');
       assert.equal(await page.locator('[data-mask-confirm]').isChecked(), false, '새 장은 확인 표시가 비어 있어야 함');
       await page.locator('[data-mask-confirm]').check();

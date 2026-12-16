@@ -14,6 +14,7 @@ import { chromium } from 'playwright';
 import { CENTERS, MANAGER, OWNER, ROOT, api, checkScreen, fakeSession, mock, startPreview, supabaseRef } from './mock.mjs';
 import { eventScenarios } from './event.e2e.mjs';
 import { resultScenarios } from './results.e2e.mjs';
+import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
 const PORT = Number(process.env.ADMIN_MOCK_PORT ?? 4405);
@@ -414,9 +415,11 @@ async function main() {
         assert.equal(await page.evaluate(() => window.__xss), undefined);
         await page.getByRole('button', { name: '닫기' }).click();
 
-        // 1×1 PNG 를 올리면 브라우저에서 WebP 로 바꿔 {센터}/posts/ 에 올린다(가로챈 Storage).
+        // 1×1 PNG 를 고르면 가리기 화면(센터 이야기 글 — 계획서 Kc7Lq2Wx9Tn4Rb8 P3)을 거쳐 WebP 로 {센터}/posts/ 에 올린다(가로챈 Storage).
         const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
         await page.getByLabel('사진 고르기(여러 장)').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
+        await waitMask(page);
+        await confirmMask(page);
         await page.getByLabel('1번 사진 설명').fill('[가짜] 설명');
         const upload = log.find((l) => l.table === 'storage' && l.method === 'POST');
         assert.match(upload.search, /\/object\/media\/songdo\/posts\/\d{4}\/.+\.(webp|jpg)$/);

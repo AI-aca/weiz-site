@@ -63,7 +63,9 @@ import { drawMark } from './stickers.ts';
 import { exportMasked, loadPhoto, releaseCanvas, type Photo } from './export.ts';
 import {
   ANSWER_FIRST,
+  BATCH_TEXT,
   CLOSE_ASK,
+  NOTEBOOK_ASK,
   DETECT_TEXT,
   DETECT_TIMEOUT_MS,
   DETECT_WAIT,
@@ -91,7 +93,10 @@ import {
 export type DetectFaces = (canvas: HTMLCanvasElement, signal?: AbortSignal) => Promise<Box[]>;
 
 export interface MaskToolOptions {
-  /** 여러 장을 차례로 가릴 때 지금 몇째 장인지(1부터)와 모두 몇 장인지. 한 장이면 비운다. */
+  /**
+   * 여러 장을 차례로 가릴 때 지금 몇째 장인지(1부터)와 모두 몇 장인지. 한 장이면 비운다.
+   * 여러 장이면 머리의 [닫기] 대신 [그만두기](남은 장 모두 · 결과 stop), 아래에 [이 사진 건너뛰기](결과 skip)를 둔다.
+   */
   index?: number;
   total?: number;
   /** 자동 찾기. 비우면 실제 찾기(detect.ts, 동적 import), null 이면 찾지 않음, 함수면 그것(시험 흉내) */
@@ -106,6 +111,9 @@ export type MaskOutcome =
   /** marks: 가린 자리(사진 화소). 기기 안 확인용이고 저장하지 않는다 — 글에는 record(숫자)만 남긴다. */
   | { status: 'done'; prepared: Prepared; record: MaskRecord; marks: Mark[] }
   | { status: 'cancel' }
+  /** 여러 장: 이 사진만 건너뜀 · 남은 사진 모두 그만둠 */
+  | { status: 'skip' }
+  | { status: 'stop' }
   | { status: 'error'; message: string };
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -177,6 +185,10 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     let busy = false;
     let closed = false;
     let ask: 'auto' | 'close' | null = null;
+    /** 닫기 물음이 묻는 닫는 방법(닫기 · 건너뛰기 · 그만두기) */
+    let closeAs: 'cancel' | 'skip' | 'stop' = 'cancel';
+    /** 자동 찾기가 얼굴을 하나도 찾지 못함(교재 · 공책 사진 한 줄을 확인 칸 위에) */
+    let noFaces = false;
     /** 확인 칸에 표시했을 때의 가린 모양(markSignature). 모양이 바뀌면 표시를 풀고 다시 확인받는다. */
     let checkedFor: string | null = null;
     /** 물음을 띄웠을 때의 상태(askState: 가린 모양 + 미확인 자동). 바뀌면 물음을 닫는다(지난 내용을 묻는 물음이 남지 않게). */
@@ -201,6 +213,8 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
     const sizeId = uid('mask-size');
     const confirmId = uid('mask-confirm');
     const many = (options.total ?? 1) > 1;
+    /** 이 장 뒤에 남은 장 수(여러 장일 때) */
+    const left = () => (many ? Math.max(0, (options.total ?? 1) - (options.index ?? 1)) : 0);
     const detect = options.detect === undefined ? realDetect : options.detect;
 
     // ---- 화면 만들기 ----
@@ -297,7 +311,8 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
 
     const checkbox = h('input', { id: confirmId, type: 'checkbox', class: 'adm-check__box', 'data-mask-confirm': '' });
     const checkText = h('span', {});
-    const confirmBox = h('div', { class: 'adm-mask__confirm' }, h('label', { class: 'adm-check', for: confirmId }, checkbox, checkText));
+    const notebookEl = h('p', { class: 'adm-mask__notebook', hidden: true, 'data-mask-notebook': '' }, NOTEBOOK_ASK);
+    const confirmBox = h('div', { class: 'adm-mask__confirm' }, notebookEl, h('label', { class: 'adm-check', for: confirmId }, checkbox, checkText));
     const msg = h('p', { class: 'adm-mask__msg', 'aria-live': 'assertive', 'data-mask-msg': '' });
     const askText = h('p', {});
     const askYes = h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-mask-ask-yes': '', onclick: () => answerAsk(true) });
@@ -309,17 +324,26 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       '이 사진 올리기',
     );
 
-    const panel = h('div', { class: 'adm-mask__panel', hidden: true }, status, tools, toolHelp, sizeRow, row, guide, confirmBox, msg, askBox, uploadBtn);
+    const skipBtn = many
+      ? h('button', { type: 'button', class: 'adm-btn adm-btn--block adm-mask__skip', 'data-mask-skip': '', onclick: () => requestClose('skip') }, BATCH_TEXT.skip)
+      : null;
+    // 확인 칸 · 안내 · 물음 · [이 사진 올리기]는 화면 아래에 붙여 둔다(휴대폰에서 장마다 내리지 않아도 보이게 — PR #159 채점 B-a)
+    const foot = h('div', { class: 'adm-mask__foot', 'data-mask-foot': '' }, msg, askBox, confirmBox, uploadBtn);
+    const panel = h('div', { class: 'adm-mask__panel', hidden: true }, status, tools, toolHelp, sizeRow, row, guide, skipBtn, foot);
     const viewBox = h('div', { class: 'adm-mask__view' }, stage, panRow);
     const body = h('div', { class: 'adm-mask__body' }, viewBox, panel);
-    const closeBtn = h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-mask-close': '', onclick: () => requestClose() }, '닫기');
+    const closeBtn = h(
+      'button',
+      { type: 'button', class: 'adm-btn adm-btn--small', 'data-mask-close': many ? 'stop' : '', onclick: () => requestClose(many ? 'stop' : 'cancel') },
+      many ? BATCH_TEXT.stop : '닫기',
+    );
     const dialog = h(
       'dialog',
       { class: 'adm-dialog adm-mask', 'aria-labelledby': titleId, 'data-mask-dialog': '' },
       h(
         'div',
         { class: 'adm-dialog__head adm-mask__head' },
-        h('h2', { class: 'adm-dialog__title adm-mask__title', id: titleId }, '사진 가리기', many ? h('span', { class: 'adm-mask__step' }, `${options.index ?? 1}/${options.total}장`) : null),
+        h('h2', { class: 'adm-dialog__title adm-mask__title', id: titleId }, '사진 가리기', many ? h('span', { class: 'adm-mask__step', 'data-mask-step': '' }, `${options.total}장 중 ${options.index ?? 1}번째`) : null),
         closeBtn,
       ),
       body,
@@ -542,8 +566,10 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       if (ask && (askFor !== askState(marks) || (ask === 'auto' && !checkbox.checked))) hideAsk();
       if (!sel || closed) delete stage.dataset.handle;
       checkText.textContent = confirmLabel(marks);
+      notebookEl.hidden = !noFaces;
       checkbox.disabled = busy;
       closeBtn.disabled = busy;
+      if (skipBtn) skipBtn.disabled = busy;
       const block = blocked();
       // 버튼은 관문 결과를 보여 줄 뿐이다. 물음이 떠 있으면 주 버튼 강조는 물음의 버튼 하나만.
       uploadBtn.setAttribute('aria-disabled', String(block !== null && block !== 'auto'));
@@ -872,8 +898,9 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         askYes.textContent = '그대로 올리기';
         askNo.textContent = '돌아가서 확인';
       } else {
-        askText.textContent = CLOSE_ASK;
-        askYes.textContent = '닫기';
+        askText.textContent =
+          closeAs === 'skip' ? BATCH_TEXT.skipAsk : closeAs === 'stop' ? (marks.length ? BATCH_TEXT.stopAsk : BATCH_TEXT.stopAskPlain(left())) : CLOSE_ASK;
+        askYes.textContent = closeAs === 'skip' ? '건너뛰기' : closeAs === 'stop' ? '그만두기' : '닫기';
         askNo.textContent = '계속 가리기';
       }
       askBox.hidden = false;
@@ -898,14 +925,14 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       if (!yes) {
         sync();
         if (kind === 'auto') backToCheck();
-        else (kind === 'close' ? closeBtn : uploadBtn).focus({ preventScroll: true });
+        else (kind === 'close' ? (closeAs === 'skip' && skipBtn ? skipBtn : closeBtn) : uploadBtn).focus({ preventScroll: true });
         return;
       }
       if (kind === 'auto') {
         // 그 물음이 물은 모양 그대로 올리겠다는 답. 이번 올리기 한 번에만 넘기고 어디에도 남기지 않는다 —
         // 관문에 막히거나(끄는 중 모양이 바뀜 등) 만들기가 실패하면 답도 사라져, 다음 올리기는 다시 묻는다.
         void upload(answeredFor);
-      } else finish({ status: 'cancel' });
+      } else finish({ status: closeAs });
     }
 
     /**
@@ -955,10 +982,13 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
       }
     }
 
-    function requestClose(): void {
+    /** 닫기(한 장) · 건너뛰기 · 그만두기(여러 장). 가린 것이 있으면 한 번 묻는다. 사진을 열지 못한 장은 오류 결과 그대로(부른 쪽이 실패로 표시). */
+    function requestClose(kind: 'cancel' | 'skip' | 'stop' = many ? 'stop' : 'cancel'): void {
       if (busy) return;
-      if (!photo || marks.length === 0) {
-        finish(outcome.status === 'error' ? outcome : { status: 'cancel' });
+      closeAs = kind;
+      // 가린 곳이 없어도 [그만두기] · Esc 로 남은 장까지 버릴 때는 한 번 묻는다(PR #159 채점 B-b)
+      if (!photo || (marks.length === 0 && !(kind === 'stop' && left() > 0))) {
+        finish(outcome.status === 'error' ? outcome : { status: kind });
         return;
       }
       showAsk('close');
@@ -1028,6 +1058,8 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
         outcome = { status: 'error', message };
         body.replaceChildren(h('p', { class: 'adm-notice adm-notice--error adm-mask__error', role: 'alert', 'data-mask-error': '' }, message));
         body.classList.add('adm-mask__body--error');
+        // 여러 장: 이 장만 못 열었다 — 닫으면 다음 장으로 간다(부른 쪽이 이 장을 실패로 표시)
+        if (many) closeBtn.textContent = '다음 사진으로';
         closeBtn.focus();
       }
     })();
@@ -1067,6 +1099,7 @@ export function openMaskTool(file: Blob, options: MaskToolOptions = {}): Promise
           // 찾은 곳이 있는데 모두 이미 가려져 있으면(찾는 동안 손으로 가림) "찾지 못했습니다"가 아니다
           const seen = facesFromBoxes(Array.isArray(boxes) ? boxes : [], size(), [], nextId, nextVariant).length;
           detectNote = seen > 0 ? DETECT_TEXT.covered(seen) : DETECT_TEXT.zero;
+          noFaces = seen === 0;
         }
       } catch {
         if (closed) return;

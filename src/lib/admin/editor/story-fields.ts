@@ -23,15 +23,8 @@ import {
 } from '../../post-template.ts';
 import { h, uid } from '../dom.ts';
 
-/**
- * 사진 칸을 잠시 숨기는 틀: 얼굴 · 이름 가리기 도구(계획서 Fm8Kp3Vx7Qr2Lt5 M4)가 붙기 전까지(총괄 지시 2026-12-10).
- * 도구가 붙으면 이 목록을 비운다 — 그때부터 post-template.ts 의 templatePhotos · templatePhotoHelp · templateMinPhotos 규칙을 따른다.
- */
-export const PHOTO_WAIT: readonly FactsTemplate[] = ['class_look', 'study_note'];
-
 /** 이 조각 · 화면이 새로 쓰는 고정 글자(말투 기준 docs/19 — 합니다체, 부탁은 "~해 주세요". 시험이 toneCheck 로 본다) */
 export const STORY_TEXT = {
-  photoWait: '사진은 얼굴 가리기 도구가 준비되면 올릴 수 있습니다.',
   add: '줄 더하기',
   undo: '되살리기',
   dropped: (n: number) => `${n}번째 줄을 뺐습니다.`,

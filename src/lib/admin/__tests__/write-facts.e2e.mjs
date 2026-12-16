@@ -6,7 +6,8 @@
  *   저장 요청의 template_data = factsSaveData(틀, 넣은 값), category = 틀의 분류(센터 이야기), 걸음마다 캡처.
  * - 필수 칸이 비면 그 칸에 커서 + 칸 아래 고치는 법 · 칸을 떠나면 형식 문제를 칸 아래에(끝나는 시간)
  * - 목록 칸: Enter 로 다음 줄 · [위로][아래로] · [빼기] 뒤 [되살리기] · 줄 수 한도
- * - 수업 살펴보기 · 우수 학습노트: 사진 칸 없음 + 한 줄 안내, 서식 줄 [사진] 없음. 일반 공지: 사진 칸 도움말
+ * - 수업 살펴보기 · 우수 학습노트: 사진 칸(가리기 도움말) · 서식 줄 [사진], 확인 요청 전에 사진을 가리기 화면으로 올림(수업 살펴보기 3장 · 학습노트 1장,
+ *   photo-mask.e2e.mjs passMask — 가리기 누름은 누름 수에 넣지 않는다). 일반 공지: 사진 칸 도움말
  * - 나가기 전에 묻기(← 목록으로) · 임시저장(걸린 값이 있으면 막음, 넣은 값이 없으면 template_data null)
  * - 자판만으로 끝까지(틀 고르기 → 확인 요청)
  * - 가장 적게 길의 누름 수 → reports/write-facts/taps.json (환산은 계획서 Rw7Kp3Nx9Bq2Lt5 0-3 과 같게: 버튼 · 단추 1, 날짜 · 시간 3, 글자 칸 1 + 자판)
@@ -17,6 +18,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { MANAGER, ROOT, checkScreen, mock } from './mock.mjs';
 import { checkBar, request, stepNow, waitDrawn } from './write.e2e.mjs';
+import { fakePhotos, passMask, waitMask } from './photo-mask.e2e.mjs';
 import { factsSaveData } from '../../post-template.ts';
 import { toneCheck } from '../../tone.ts';
 
@@ -139,6 +141,7 @@ const lines = (page, key) => page.locator(`[data-fact="${key}"] [data-fact-line]
 
 export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
   await mkdir(OUT, { recursive: true });
+  const photos = await fakePhotos();
   const taps = [];
 
   for (const width of [360, 1280]) {
@@ -165,11 +168,11 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
             assert.equal(await page.locator('[data-photo-help]').textContent(), '학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.');
             assert.equal(await page.locator('[data-photo-wait]').count(), 0);
           } else {
-            assert.equal(await page.locator('[data-photos]').count(), 0, '사진 칸이 있습니다');
-            assert.match(await page.locator('[data-photo-wait]').textContent(), /사진은 얼굴 가리기 도구가 준비되면 올릴 수 있습니다\./);
-            assert.equal(await page.locator('[data-write-step="info"] [data-format="photo"]').count(), 0, '서식 줄에 [사진]');
-            // [사진] 버튼이 없으면 본문 도움말에도 사진 · [이미지 1] 이야기가 없다(재작업 #94 1)
-            assert.doesNotMatch(await bodyHelp(page), /사진|\[이미지/, '2단계 본문 도움말');
+            // 얼굴 가리기 도구 연결(계획서 Kc7Lq2Wx9Tn4Rb8 P3): 사진 칸 + 가리기 도움말 + 서식 줄 [사진]
+            assert.equal(await page.locator('[data-photos]').count(), 1, '사진 칸이 없습니다');
+            assert.equal(await page.locator('[data-photos-help="masked"]').count(), 1, '가리기 도움말');
+            assert.equal(await page.locator('[data-photo-wait]').count(), 0);
+            assert.equal(await page.locator('[data-write-step="info"] [data-format="photo"]').count(), 1, '서식 줄에 [사진] 없음');
           }
           // 처음 연 화면에는 고치는 법이 보이지 않는다(빈 칸을 빨간 글자로 늘어놓지 않음)
           assert.equal(await page.locator('[data-fact-error]:not([hidden])').count(), 0, '처음부터 걸린 곳 표시');
@@ -249,6 +252,9 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
             assert.equal(await scope.locator('[data-fact-undo]').count(), 0);
           }
 
+          // 확인 요청에 필요한 사진: 가리기 화면을 거쳐 올림(누름 수에는 넣지 않는다)
+          const need = { class_look: 3, study_note: 1 }[f.code] ?? 0;
+          if (need) await passMask(page, [photos.four, photos.empty, photos.back].slice(0, need));
           await checkScreen(page, `요점 칸 ${f.label} ${way} ${width}`, width);
           await checkBar(page, `요점 칸 ${f.label} ${way} ${width}`, width, height);
           await shot(page, `${pre}-3-info-filled-${width}.png`);
@@ -275,10 +281,7 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
           if (f.code !== 'general_notice') assert.equal(await frame.locator('.post-cta-box').count(), 1, '예약 상자');
           await page.waitForTimeout(300);
           await shot(page, `${pre}-4-preview-${width}.png`);
-          if (f.code !== 'general_notice') {
-            assert.doesNotMatch(await bodyHelp(page), /사진|\[이미지/, '3단계 본문 도움말');
-            assert.doesNotMatch(await page.locator('.adm-review__side').innerText(), /사진/, '3단계 문장 고치기 안내');
-          }
+          if (f.code !== 'general_notice') assert.match(await page.locator('.adm-review__side').innerText(), /목록 · 사진은 2단계 주요 정보에서 고칩니다/, '3단계 문장 고치기 안내');
           if (width === 360 && way === 'full') {
             // 360 미리보기 안을 요점 상자까지 내려 찍는다 — 상자가 미리보기 폭 안에 그려졌는지(재작업 #94 6)
             // 바깥 화면은 미리보기 틀 맨 위로, 틀 안은 요점 상자가 머리 줄 바로 아래 오게
@@ -312,7 +315,10 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
           assert.equal(post.type, f.type);
           assert.equal(post.status, 'pending');
           assert.equal(post.category, f.auto, '분류');
-          assert.deepEqual(post.template_data, factsSaveData(f.code, input), '저장 요청의 template_data = factsSaveData(넣은 값)');
+          // 사진 가림 기록(photo_checks)은 사진이 있을 때 붙는다 — 나머지는 factsSaveData 그대로
+          const { photo_checks: savedChecks, ...savedFacts } = post.template_data ?? {};
+          assert.deepEqual(post.template_data === null ? null : savedFacts, factsSaveData(f.code, input), '저장 요청의 template_data = factsSaveData(넣은 값) + photo_checks');
+          assert.equal(savedChecks?.length ?? 0, post.images.length, '사진마다 가림 기록');
           if (way === 'min' && f.code === 'general_notice') assert.equal(post.template_data, null);
           await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
           // 완료 화면에는 떠 있는 알림을 띄우지 않고(상태 줄을 가렸다) 화면 읽기 도구에만 알린다(재작업 #94 8)
@@ -334,8 +340,8 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
     for (const f of FACTS) texts.push(await page.locator(`[data-template="${f.code}"] .adm-tpl__d`).textContent());
     await page.locator('[data-template="class_look"]').click();
     await page.locator('[data-write-step="info"]').waitFor();
-    texts.push(...(await page.locator('[data-facts-note], [data-auto-category], [data-photo-wait] .adm-help').allTextContents()));
-    texts.push(await bodyHelp(page)); // 사진 없는 본문 도움말(재작업 #94 1)
+    texts.push(...(await page.locator('[data-facts-note], [data-auto-category], [data-photos-help]').allTextContents()));
+    texts.push(await bodyHelp(page));
     assert.ok(texts.length >= 6);
     const bad = ['haeyo', 'request_ending', 'request_formal', 'exclamation', 'literary', 'address'];
     for (const s of texts) assert.deepEqual(toneCheck({ body: s }).hits.filter((x) => bad.includes(x.rule)), [], `말투: ${s}`);
@@ -434,6 +440,22 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
     assert.deepEqual(await lines(page, 'activities'), ['[가짜] 첫째 줄', '[가짜] 둘째 줄', '[가짜] 셋째 줄']);
     await tabTo('[data-field="body"]');
     await page.keyboard.type('가짜 시험 본문입니다. 자판으로 썼습니다.');
+    // 사진 3장: 파일 고르기 창은 운영체제 창이라 시험이 파일을 넣고, 가리기 화면은 자판으로(확인 칸 Space → [이 사진 올리기] Enter)
+    await page.locator('[data-photo-input]').setInputFiles([photos.four, photos.empty, photos.back]);
+    for (let i = 0; i < 3; i += 1) {
+      await waitMask(page);
+      const step = await page.locator('[data-mask-step]').textContent();
+      await tabTo('[data-mask-confirm]');
+      await page.keyboard.press('Space');
+      await tabTo('[data-mask-upload]');
+      await page.keyboard.press('Enter');
+      if (await page.locator('[data-mask-ask]:not([hidden])').isVisible()) {
+        await tabTo('[data-mask-ask-yes]');
+        await page.keyboard.press('Enter');
+      }
+      await page.waitForFunction((b) => !document.querySelector('[data-mask-dialog]') || document.querySelector('[data-mask-step]')?.textContent !== b, step);
+    }
+    await page.waitForFunction(() => document.querySelectorAll('.adm-photo[data-status="ready"]').length === 3 && !document.querySelector('.adm-photo[data-status="working"]'), null, { timeout: 60_000 });
     await tabTo('[data-post-actions] [data-action="next"]');
     await page.keyboard.press('Enter');
     await page.locator('[data-write-step="preview"]').waitFor();
@@ -453,8 +475,10 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
     }
     await done.waitFor();
     const post = log.find((l) => l.method === 'POST' && l.table === 'posts').body;
+    const { photo_checks: keyChecks, ...keyFacts } = post.template_data;
+    assert.equal(keyChecks.length, 3, '사진 3장의 가림 기록');
     assert.deepEqual(
-      post.template_data,
+      keyFacts,
       factsSaveData('class_look', { lesson: '[가짜] 자판으로 쓴 수업', subject: '수학', grade: '초5', activities: ['[가짜] 첫째 줄', '[가짜] 둘째 줄', '[가짜] 셋째 줄'] }),
     );
     await shot(page, 'keyboard-done-1280.png');

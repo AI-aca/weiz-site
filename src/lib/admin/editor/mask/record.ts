@@ -66,6 +66,38 @@ export function recordText(r: MaskRecord): string {
   return parts.join(' · ');
 }
 
+/**
+ * 원장님 확인 화면 · 사진 칸의 기록 배지(계획서 Kc7Lq2Wx9Tn4Rb8 9-3 그대로): "얼굴 3 · 이름 1 · 자동 2" / "가린 곳 없음 — 선생님 확인".
+ * 자동은 자동 찾기가 놓은 얼굴 스티커 수(사람이 확인한 것 포함) — 0이면 쓰지 않는다. 이름은 네모 가리개 수.
+ */
+export function badgeText(r: MaskRecord): string {
+  if (r.none) return NONE_BADGE;
+  const parts: string[] = [];
+  if (r.faces) parts.push(`얼굴 ${r.faces}`);
+  if (r.boxes) parts.push(`이름 ${r.boxes}`);
+  if (r.auto) parts.push(`자동 ${r.auto}`);
+  return parts.join(' · ');
+}
+/** W-HUB 가 보낸 내신 우수자 그림(가리기 대상 아님 — template-gate.ts whubImage) */
+export const WHUB_BADGE = 'W-HUB 에서 받은 그림';
+export const NONE_BADGE = '가린 곳 없음 — 선생님 확인';
+
+/** 기록을 사진 차례대로 다시 세운다: 사진에 없는 줄은 버리고, 같은 주소가 여럿이면 처음 것만(사진을 빼거나 순서를 바꿀 때 기록도 같이) */
+export function orderChecks(urls: readonly string[], checks: readonly PhotoCheck[]): PhotoCheck[] {
+  const byUrl = new Map<string, PhotoCheck>();
+  for (const c of checks) if (!byUrl.has(c.url)) byUrl.set(c.url, c);
+  const out: PhotoCheck[] = [];
+  const seen = new Set<string>();
+  for (const u of urls) {
+    const c = byUrl.get(u);
+    if (c && !seen.has(u)) {
+      out.push(photoCheck(u, c));
+      seen.add(u);
+    }
+  }
+  return out;
+}
+
 // ---- 가리기 화면 문구 ----
 
 /** 자동으로 놓고 아직 사람이 손대지 않은 수 */
@@ -158,6 +190,17 @@ export const DETECT_TIMEOUT_MS = 20000;
 export const pendingLine = (n: number): string => `자동으로 놓은 ${n}곳을 확인해 주세요. 점선 스티커를 누르면 확인됩니다. 키보드는 Enter 로 확인하고 Delete 로 뺍니다.`;
 export const pendingAsk = (n: number): string => `자동으로 놓은 ${n}곳을 확인하지 않았습니다. 그대로 올리겠습니까?`;
 export const NEED_CONFIRM = '얼굴과 이름을 모두 가렸는지 확인하고, 위의 확인 칸에 표시해 주세요.';
+/** 자동 찾기가 얼굴을 하나도 찾지 못한 사진(교재 · 공책일 수 있음): 확인 칸 위 한 줄. 막지 않는다(계획서 Kc7Lq2Wx9Tn4Rb8 3-3) */
+export const NOTEBOOK_ASK = '공책 · 교재 위쪽 이름 칸을 확인했습니까? 이름이 보이면 [네모]로 가려 주세요.';
+/** 여러 장을 차례로 가릴 때: 이 사진만 건너뛰기 · 남은 사진 모두 그만두기 */
+export const BATCH_TEXT = {
+  skip: '이 사진 건너뛰기',
+  stop: '그만두기',
+  skipAsk: '가린 내용이 사라지고 이 사진은 올라가지 않습니다. 다음 사진으로 넘어가겠습니까?',
+  stopAsk: '가린 내용이 사라지고 이 사진과 남은 사진은 올라가지 않습니다. 그만두겠습니까?',
+  /** 가린 곳이 없는 장에서 그만두기 — 남은 장이 있을 때만 묻는다 */
+  stopAskPlain: (left: number) => `이 사진과 남은 사진 ${left}장은 올라가지 않습니다. 그만두겠습니까?`,
+} as const;
 export const CLOSE_ASK = '가린 내용이 사라지고 이 사진은 올라가지 않습니다. 닫겠습니까?';
 
 /** 자동으로 찾은 얼굴이 이만큼 이상이면 뒤쪽 줄 안내를 한 문장 더한다(사람이 많은 사진은 뒤쪽의 작은 얼굴을 놓치기 쉽다 — 채점 20명 장면 12/20) */

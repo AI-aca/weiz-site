@@ -9,6 +9,9 @@
  *     휴대폰 데이터로 올리는 시간도 준다.
  *   - 캔버스에 다시 그려 저장하므로 EXIF(위치 정보 · 기기 정보 · 촬영 시각)는 모두 빠진다. 방향 정보는 읽을 때 반영해
  *     사진이 눕지 않게 그린다(createImageBitmap from-image, 못 읽으면 <img> 로 읽기 — 브라우저가 방향을 반영한다).
+ * 작은 판(계획서 Kc7Lq2Wx9Tn4Rb8 8-4): 글 사진은 긴 변 800px 판을 같이 만들어 원본 옆 {uuid}.w800.{확장자} 로 올린다(사진 묶음 칸 · 목록용).
+ *   원본과 이름 꼴이 달라 서버 AI(ai-write 사진 관문: {uuid}.webp|jpg 만)는 작은 판을 읽지 않는다. 같은 첫 폴더라 보관함 정책도 같다.
+ *   작은 판은 줄인 원본(가린 사진이면 가린 뒤 그림)에서 만들므로 가린 자리가 그대로 남는다.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { plainServerText } from './dom.ts';
@@ -19,6 +22,16 @@ export const WEBP_QUALITY = 0.82;
 /** storage-policies.sql 의 버킷 file_size_limit 과 같은 값 */
 export const MAX_BYTES = 10 * 1024 * 1024;
 export const COMMON_FOLDER = 'common';
+/** 작은 판의 긴 변(px). 원본이 이보다 작거나 같으면 작은 판을 만들지 않는다. */
+export const THUMB_EDGE = 800;
+/**
+ * 서버 AI(ai-write 수업 살펴보기, PR #157)가 사진 한 장에서 읽는 상한. 가린 사진이 이보다 크면 화질을 낮춰 다시 만든다(fitBytes).
+ */
+export const AI_PHOTO_MAX_BYTES = 2 * 1024 * 1024;
+/** 다시 만들 때 차례로 내려 보는 화질(WebP · JPEG 같은 값). 끝까지 넘으면 크기를 줄인다 */
+export const FIT_QUALITIES = [0.72, 0.62, 0.52, 0.42] as const;
+/** 작은 판 이름 꼬리: {uuid}.w800.webp */
+export const THUMB_TAG = 'w800';
 
 /** 새로 올리는 파일의 둘째 폴더. 예전 timetables·exams·photos 폴더의 파일은 그대로 둔다. */
 export type MediaKind = 'posts';
@@ -34,6 +47,8 @@ export interface Prepared {
 
 export interface Uploaded {
   url: string;
+  /** 작은 판 공개 주소(만들어 올렸을 때만) */
+  thumb?: string;
   width?: number;
   height?: number;
 }
@@ -130,12 +145,66 @@ export function mediaPath(centerId: string | null, kind: MediaKind, ext: string,
   return `${folder}/${kind}/${now.getFullYear()}/${crypto.randomUUID()}.${ext}`;
 }
 
-/** 준비된(줄인) 파일을 올리고 공개 주소를 돌려준다. 실패하면 관리자가 읽을 문구로 Error. */
+/** 원본 경로 옆 작은 판 경로: songdo/posts/2026/{uuid}.webp → songdo/posts/2026/{uuid}.w800.webp(확장자는 작은 판 것). */
+export function thumbPath(path: string, ext: string): string {
+  return `${path.replace(/\.[a-z0-9]+$/i, '')}.${THUMB_TAG}.${ext}`;
+}
+
+/** 작은 판이 필요한 크기인가(긴 변이 THUMB_EDGE 보다 크다) */
+export function needsThumb(width: number | undefined, height: number | undefined): boolean {
+  return Math.max(width ?? 0, height ?? 0) > THUMB_EDGE;
+}
+
+/**
+ * 준비된 그림이 maxBytes 를 넘으면 같은 형식으로 화질을 낮춰(FIT_QUALITIES) 다시 만든다. 그래도 넘으면 긴 변을 0.85배씩 줄인다(최대 4번).
+ * 가린 그림에서 다시 만들므로 가린 자리는 그대로다. 넘지 않으면 그대로 돌려준다.
+ */
+export async function fitBytes(prepared: Prepared, maxBytes = AI_PHOTO_MAX_BYTES): Promise<Prepared> {
+  if (prepared.blob.size <= maxBytes || prepared.type === 'application/pdf') return prepared;
+  const decoded = await decode(prepared.blob);
+  try {
+    let { width, height } = { width: decoded.width, height: decoded.height };
+    for (let shrink = 0; shrink <= 4; shrink += 1) {
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) break;
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, width, height);
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(decoded.source, 0, 0, width, height);
+      try {
+        for (const q of FIT_QUALITIES) {
+          const blob = await canvasToBlob(canvas, prepared.type, q);
+          if (blob && blob.size <= maxBytes) return { blob, ext: prepared.ext, type: prepared.type, width, height };
+        }
+      } finally {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      width = Math.max(1, Math.round(width * 0.85));
+      height = Math.max(1, Math.round(height * 0.85));
+    }
+  } finally {
+    decoded.done();
+  }
+  throw new Error('사진 파일을 2MB 아래로 줄이지 못했습니다. 다른 사진으로 다시 해 주세요.');
+}
+
+/** 줄인(가린) 사진에서 작은 판을 만든다. 필요 없는 크기면 null. */
+export async function makeThumb(prepared: Prepared): Promise<Prepared | null> {
+  if (prepared.type === 'application/pdf' || !needsThumb(prepared.width, prepared.height)) return null;
+  return resizeImage(prepared.blob, THUMB_EDGE);
+}
+
+/** 준비된(줄인) 파일을 올리고 공개 주소를 돌려준다. 실패하면 관리자가 읽을 문구로 Error. thumb 를 주면 원본 옆 작은 판 이름으로 함께 올린다(실패해도 원본은 그대로 — 작은 판 없이). */
 export async function uploadPrepared(
   supabase: SupabaseClient,
   prepared: Prepared,
   centerId: string | null,
   kind: MediaKind,
+  thumb: Prepared | null = null,
 ): Promise<Uploaded> {
   if (prepared.blob.size > MAX_BYTES) {
     throw new Error(`파일이 너무 큽니다(최대 ${MAX_BYTES / 1024 / 1024}MB). 크기를 줄여 다시 올리세요.`);
@@ -153,10 +222,17 @@ export async function uploadPrepared(
           : plainServerText(error.message),
     );
   }
+  let thumbUrl: string | undefined;
+  if (thumb && thumb.blob.size <= MAX_BYTES) {
+    const small = thumbPath(path, thumb.ext);
+    const up = await supabase.storage.from(BUCKET).upload(small, thumb.blob, { contentType: thumb.type, upsert: false, cacheControl: '31536000' });
+    if (!up.error) thumbUrl = supabase.storage.from(BUCKET).getPublicUrl(small).data.publicUrl;
+  }
   return {
     url: supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl,
     width: prepared.width,
     height: prepared.height,
+    ...(thumbUrl ? { thumb: thumbUrl } : {}),
   };
 }
 

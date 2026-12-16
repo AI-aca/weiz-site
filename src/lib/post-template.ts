@@ -283,12 +283,13 @@ export function templatePhotos(template: unknown): boolean {
 
 /**
  * 틀별 사진 규칙(원장님 결정 2026-12-09 저녁 · 얼굴 가리기 계획서 Fm8Kp3Vx7Qr2Lt5 1-H). help = 관리자 사진 칸 도움말,
- * minPhotos = 공개 전에 있어야 하는 사진 수(사진은 posts.images 라 틀 자료 검사 validateFacts 는 보지 않는다 — 막는 관문은 관리자 화면 몫).
- * 글 화면의 사진은 지금처럼 본문 아래 사진 칸(사진 묶음 격자 · 대표 사진 처리 · 가림 기록 photo_checks 는 같은 계획서 M4 몫).
+ * minPhotos = 확인 요청 · 공개 전에 있어야 하는 사진 수, maxPhotos = 넣을 수 있는 사진 수(없으면 한도 없음). 사진은 posts.images 라
+ * 틀 자료 검사 validateFacts 는 보지 않는다 — 막는 관문은 관리자 화면 몫(src/lib/admin/template-gate.ts photoGate).
+ * 수업 살펴보기 3~12장은 계획서 Kc7Lq2Wx9Tn4Rb8 2-2. 가림 기록 photo_checks 는 관리자 사진 칸이 저장한다(같은 계획서 9절).
  */
-export const TEMPLATE_PHOTOS: Readonly<Partial<Record<TemplateCode, { help: string; minPhotos: number }>>> = {
+export const TEMPLATE_PHOTOS: Readonly<Partial<Record<TemplateCode, { help: string; minPhotos: number; maxPhotos?: number }>>> = {
   general_notice: { help: '학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.', minPhotos: 0 },
-  class_look: { help: '학생 얼굴이 보이지 않게 가린 수업 사진만 올립니다. 여러 장 올릴 수 있습니다. 원장님이 공개 전에 확인합니다.', minPhotos: 1 },
+  class_look: { help: '학생 얼굴이 보이지 않게 가린 수업 사진만 올립니다. 여러 장 올릴 수 있습니다. 원장님이 공개 전에 확인합니다.', minPhotos: 3, maxPhotos: 12 },
   study_note: { help: '학생 이름 · 학교가 보이지 않게 가린 노트 사진만 올립니다. 원장님이 공개 전에 확인합니다.', minPhotos: 1 },
   // 입시정보: 지금 입시정보 글과 같이 사진 칸을 두고 도움말만(입시정보 계획서 1-C "사진")
   admission_info: { help: '학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.', minPhotos: 0 },
@@ -302,6 +303,11 @@ export function templatePhotoHelp(template: unknown): string | null {
 /** 이 틀의 글에 있어야 하는 사진 수(규칙 없는 틀 · 틀 없는 글은 0) */
 export function templateMinPhotos(template: unknown): number {
   return isTemplateCode(template) && templatePhotos(template) ? (TEMPLATE_PHOTOS[template]?.minPhotos ?? 0) : 0;
+}
+
+/** 이 틀의 글에 넣을 수 있는 사진 수(한도 없는 틀 · 틀 없는 글은 null) */
+export function templateMaxPhotos(template: unknown): number | null {
+  return isTemplateCode(template) && templatePhotos(template) ? (TEMPLATE_PHOTOS[template]?.maxPhotos ?? null) : null;
 }
 
 /** 글 페이지 분류 자리: 글의 분류, 없으면 틀의 분류 이름 */
@@ -1003,6 +1009,8 @@ export function classTable(data: ClassOpenData, refYear: number | null = null): 
 }
 
 export interface RenderInput {
+  /** 글 갈래. 센터 이야기(story)는 본문 그림 줄 중 사진 칸(images)에 없는 주소를 그리지 않는다(아래 postBlocks) */
+  type?: Post['type'];
   template: Post['template'];
   template_data: Post['template_data'];
   body: string | null | undefined;
@@ -1039,7 +1047,12 @@ export interface Rendered {
 /** 글 한 건 → 블록 목록. 세 그리기 길(빌드 · 임시 주소 · 미리보기)이 모두 이 함수를 거친다. */
 export function postBlocks(post: RenderInput, options: RenderOptions): Rendered {
   const images = post.images ?? [];
-  const { blocks, placed } = parseBody(post.body, images);
+  const parsed = parseBody(post.body, images);
+  const { placed } = parsed;
+  // 센터 이야기 글: 본문 그림 줄 `![설명](주소)`은 이 글 사진 칸(images)에 있는 주소만 그린다 — 사진 칸은 관리자 화면에서 얼굴 가리기를
+  // 거친 사진만 받는다(src/lib/admin/template-gate.ts photoGate). 관리자 화면을 거치지 않고 들어온 글의 바깥 그림이 보이지 않게(PR #159 X1).
+  // 공지사항 · 입시정보 글은 지금대로.
+  const blocks = post.type === 'story' ? parsed.blocks.filter((b) => b.t !== 'img' || images.some((img) => img.url === b.src)) : parsed.blocks;
   const gallery = remainingImages(images, placed);
   const check = validateTemplate(post);
   if (check.kind === 'newsletter' && check.ok) {
