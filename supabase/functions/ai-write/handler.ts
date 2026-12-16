@@ -127,7 +127,7 @@ import { fakeFetch } from './fake.ts';
 import { callGemini, type AiDraftParts, type FetchLike, type GeminiResult, type Usage } from './gemini.ts';
 import { geminiRequestBody } from './prompt.ts';
 import { handleLook } from './look-handler.ts';
-import { admissionAllowTerms, INPUT_MESSAGE, maskRequest, parseRequest, type AiRequest, type LookData } from './request.ts';
+import { admissionAllowTerms, classOpenAllowTerms, INPUT_MESSAGE, maskRequest, parseRequest, type AiRequest, type LookData } from './request.ts';
 
 export interface AdminRow {
   role: string;
@@ -494,6 +494,14 @@ export async function handle(method: string, authHeader: string, readBody: () =>
     ctx.allowTerms = admissionAllowTerms(m);
     ctx.allowGeneric = true;
     ctx.limits = AI_LIMITS_FOR('admission_info');
+    // 학사 낱말(개강 · 방학 …)은 term_word — 입력 칸 · 메모에 있으면 허용(계획서 Mf8Qz3Lk6Rt2Wn9 C4)
+    ctx.allowTermWords = true;
+  } else if (m.data.template === 'class_open') {
+    // 학급개설안내: 메모 · 반 설명에 있는 학사 낱말만 허용(숫자 · 학년 · 학교는 그대로 막음 — classOpenAllowTerms).
+    // 입력에 학사 낱말이 없으면 allowTerms 를 주지 않는다(응답 · 기록에 allowed 가 생기지 않게 — 지금 모양 그대로)
+    ctx.allowTermWords = true;
+    const terms = classOpenAllowTerms(m);
+    if (terms.length) ctx.allowTerms = terms;
   }
   const guarded = aiTextCheck(draft, ctx);
   // 8-1) 말투 검사: 걸림은 hits 에 더해 불합격, 경고는 tone_warns 로만(이름 의심 warns · 기록 p_checks 와 섞지 않음)

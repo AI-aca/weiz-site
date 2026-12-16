@@ -30,7 +30,7 @@
  * 요청에 들어 있어도 읽지 않고 버린다. 과목 · 한 줄 설명(학급개설안내), 종류 · 다루는 내용(설명회 · 간담회)만 남긴다.
  * 글자 수는 보이지 않는 글자를 지우고 NFC 로 맞춘 뒤 센다. 넘으면 자르지 않고 input 으로 돌려준다.
  */
-import { AI_INPUT_LIMITS, maskInput, type AllowSource, type NameSuspect } from '../_shared/ai-guard.ts';
+import { AI_INPUT_LIMITS, maskInput, termWordText, type AllowSource, type NameSuspect } from '../_shared/ai-guard.ts';
 import { AI_TEMPLATES, type AiTemplate } from './config.ts';
 import { LOOK_INPUT_MESSAGE, parseLookData, type LookData, type LookStep } from './look-request.ts';
 
@@ -499,5 +499,25 @@ export function admissionAllowTerms(m: MaskedRequest): AllowSource[] {
   d.points.forEach((p, i) => add(ALLOW_SOURCE.point(i), p));
   add(ALLOW_SOURCE.memo, m.memo);
   add(ALLOW_SOURCE.reference, d.reference, true);
+  return out;
+}
+
+/** 학급개설안내 반 설명 출처 이름(확인 화면에 보인다) */
+export const CLASS_DESC_SOURCE = (i: number) => `개설 반 ${i + 1}번째 설명`;
+
+/**
+ * 학급개설안내 허용 낱말 묶음(계획서 Mf8Qz3Lk6Rt2Wn9 C4 — 학사 낱말만). 메모 · 반 설명(가린 뒤)에서 학사 낱말이 든 낱말만 넣는다(ai-guard termWordText).
+ * 숫자 · 학년 · 학교는 넣지 않으므로 지금처럼 막힌다. 학급개설안내가 아니면 빈 목록.
+ */
+export function classOpenAllowTerms(m: MaskedRequest): AllowSource[] {
+  const d = m.data;
+  if (d.template !== 'class_open') return [];
+  const out: AllowSource[] = [];
+  const add = (source: string, text: string) => {
+    const t = termWordText(text);
+    if (t !== '') out.push({ source, text: t, fromReference: false });
+  };
+  add(ALLOW_SOURCE.memo, m.memo);
+  d.classes.forEach((c, i) => add(CLASS_DESC_SOURCE(i), c.desc));
   return out;
 }
