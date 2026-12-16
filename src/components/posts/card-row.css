@@ -4,8 +4,10 @@
  * 세 구역은 머리(작은 글 · 제목 · "전체 보기 →")와 카드 줄이 같은 배치 · 같은 카드 규격(PostCard 그림 칸 3:2)이다.
  * 통합 메인 설명회 일정 머리(.crow-head)도 같은 꼴이다(EventList hub).
  * - 360 ~ 767: 가로로 넘기는 카드(폭 78%, 다음 장이 엿보이게). 카드가 1장이면 넘길 것이 없으니 폭을 채운다(ui-audit e1).
- *   768 ~ 1023: 44%(1장이면 가운데).
- * - 1024 이상: 3칸. 카드가 1 · 2장이거나 줄 끝에 홀로 남은 카드(4장 = 3 + 1)는 왼쪽으로 쏠리지 않게 가운데로 놓고, 카드 폭은 3칸일 때와 같다.
+ *   768 ~ 1023: 44%, 왼쪽부터(1장이어도 왼쪽).
+ * - 1024 이상: 3칸. 카드가 1 · 2장이거나 줄 끝에 남은 카드(4장 = 3 + 1, 5장 = 3 + 2)도 왼쪽부터 채우고(글 목록 페이지 3칸 표와 같은 꼴),
+ *   카드 폭은 3칸일 때와 같다 — 남은 카드를 줄 너비만큼 늘리지 않는다(원장님 지시 2026-12-16 "왼쪽부터 채우는 걸로", 예전 가운데 놓기를 바꿈).
+ *   ui-same 이 잰다: 넓은 화면 마지막 줄 첫 카드의 왼쪽 끝 = 첫 줄 첫 카드의 왼쪽 끝 = 줄 안쪽 왼쪽 끝(scripts/ui-audit/same-rules.mjs).
  * - 한 줄(행) 안의 카드는 높이를 맞춘다(글자 칸 구성 — 요약 · 신청 상태 칸 유무 — 때문에 들쭉날쭉하지 않게).
  *   모바일은 그리드 한 행이라 늘어나고, 넓은 화면은 flex 줄마다 늘어난다(PostCard .pcard__link height 100%).
  * 줄은 .container 밖에 둔다(모바일에서 화면 끝까지 넘기기). 넓은 화면 폭은 .container 와 같은 max-width · 여백.
@@ -55,21 +57,16 @@
   text-align: center;
 }
 
-/* 1장: 휴대폰은 폭을 채우고(오른쪽이 비지 않게), 768 ~ 1023 은 가운데 */
+/* 1장: 휴대폰은 폭을 채우고(오른쪽이 비지 않게), 768 이상은 다른 카드와 같은 폭으로 왼쪽 */
 .crow:has(> li:only-child) {
   grid-auto-columns: 100%;
 }
 
-/* 768 ~ 1023: 44% 가로 넘김. 1 · 2장은 가운데, 3장 이상은 넘기는 줄이라 왼쪽부터(1024 이상은 아래에서 다시 가운데 —
-   넓은 화면 줄 끝에 홀로 남은 카드는 가운데, 통합 설명회 일정과 같은 꼴) */
+/* 768 ~ 1023: 44% 가로 넘김, 장 수와 상관없이 왼쪽부터(1 · 2장도 — 1024 이상과 같게, 원장님 지시 2026-12-16) */
 @media (min-width: 768px) {
   .crow,
   .crow:has(> li:only-child) {
     grid-auto-columns: 44%;
-    justify-content: center;
-  }
-
-  .crow:has(> li:nth-child(3)) {
     justify-content: start;
   }
 }
@@ -78,15 +75,11 @@
   .crow {
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
+    justify-content: flex-start;
     gap: 20px;
     max-width: var(--container);
     margin: 0 auto;
     overflow: visible;
-  }
-
-  .crow:has(> li:nth-child(3)) {
-    justify-content: center;
   }
 
   .crow > li {

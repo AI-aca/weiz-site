@@ -9,12 +9,15 @@
  *   cards   글 카드(PostCard): 둥글기 · 테두리 · 그림자 · 그림 비율 · 안쪽 여백 · 제목 크기, 같은 줄 카드 높이
  *   chips   글 목록 · 실적 범위 칩: 높이 · 둥글기 · 글자 · 고른 표시, 360 에서 마지막 칩을 고르면 화면 안
  *   motion  카드가 여럿인 목록은 차례로 올라옴(stagger-list)
- *   rows    카드 줄 구역: 360 카드 폭 비율(78%), 1440 한 줄 칸 수, 넓은 화면 마지막 줄의 덜 찬 카드(홀로 남은 카드)는 가운데,
+ *   rows    카드 줄 구역: 360 카드 폭 비율(78%), 1440 한 줄 칸 수, 넓은 화면 카드는 왼쪽부터 채움(leftFill 아래),
  *           같은 목록 안 줄끼리 카드 높이 같음(채점 #138 막는 것 1 · 2 를 놓친 것 — 막는 것 3)
  *   plist   글 목록 페이지(ul.plist__list): 한 목록 안 카드 높이 같음 — 신청 상태 칸이 든 카드도(제목이 두 줄을 넘는 카드는 빼고 —
  *           제목은 자르지 않음, PostCard)
  *   boards  합격 실적 숫자판 세 곳(통합 메인 · 센터 메인 · /results/ 큰 합계)이 같은 차례 — 숫자 위 · 이름 아래(채점 #138 남은 것 3)
  *   single  360 에서 카드 줄에 1장이면 폭을 채움
+ *   leftFill 카드 줄 구역(CARD_ROWS)은 768 · 1024 · 1280 · 1440 에서 왼쪽부터 채움(원장님 지시 2026-12-16 — 예전 "줄 끝 카드 가운데"를 바꿈):
+ *           첫 줄 첫 카드의 왼쪽 끝 = 줄 안쪽 왼쪽 끝(1 · 2장도), 여러 줄이면 마지막 줄 첫 카드의 왼쪽 끝 = 첫 줄 첫 카드의 왼쪽 끝,
+ *           마지막 줄 카드 폭 = 첫 줄 카드 폭(남은 카드를 줄 너비만큼 늘리지 않음). 넘기는 줄(가로 스크롤이 실제로 넘침)은 첫 줄 왼쪽만 본다
  *   empty   글 목록 0건 글자, 빈 상자(목록 · 센터 구역 · 실적 · 설명회) 모양 같음 · 가운데(채점 #138 뒤 총괄 6)
  * 의도된 차이는 INTENDED 에 이유와 함께 적는다(여기 없는 차이는 실패).
  */
@@ -83,6 +86,24 @@ export const ROW_COLUMNS_1440 = { 'ul.crow': 3, 'ul.events__list': 2 };
 
 const sig = (o, keys) => JSON.stringify(keys.map((k) => o?.[k] ?? null));
 
+/**
+ * 왼쪽부터 채우기(원장님 지시 2026-12-16 "왼쪽부터 채우는 걸로" — 글 목록 페이지 3칸 표와 같은 꼴). 잰 단언 수를 돌려준다.
+ * 가운데로 되돌리면(justify-content: center · justify-self: center) 첫 줄 또는 마지막 줄 첫 카드가 오른쪽으로 비켜나 실패한다.
+ */
+export function leftFill(g, at, fails) {
+  let n = 0;
+  if (g.layout !== 'scroll') {
+    n += 1;
+    if (Math.abs(g.firstLineInset ?? 99) > 2) fails.push(`카드 왼쪽부터: ${at} ${g.name} 첫 줄 ${g.lineCounts?.[0]}장의 첫 카드가 줄 왼쪽에서 ${g.firstLineInset}px 들어감(가운데 놓기 — 왼쪽부터 채움, posts/card-row.css · hub/events-card.css)`);
+  }
+  if ((g.lineCounts?.length ?? 0) >= 2) {
+    n += 1;
+    if (Math.abs(g.lastLineShift ?? 99) > 2) fails.push(`카드 줄 끝 카드: ${at} ${g.name} 마지막 줄 ${g.lineCounts.at(-1)}장의 첫 카드 왼쪽 끝이 첫 줄 첫 카드보다 ${g.lastLineShift}px 비켜남(줄 끝에 남은 카드도 왼쪽부터)`);
+    if (Math.abs(g.lastLineWidthDelta ?? 99) > 2) fails.push(`카드 줄 끝 카드 폭: ${at} ${g.name} 마지막 줄 카드 폭이 첫 줄과 ${g.lastLineWidthDelta}px 다름(남은 카드를 늘리지 않음 — 같은 크기로 왼쪽부터)`);
+  }
+  return n;
+}
+
 /** 값 → 무리(서명이 같은 것끼리). 무리가 둘 이상이면 무리마다 예시 자리 셋을 적어 실패 글로 */
 function oneLook(items, keys, label, fails) {
   const groups = new Map();
@@ -148,10 +169,7 @@ export function checkSame(v) {
             checks += 1;
             if (g.lineCounts?.[0] !== ROW_COLUMNS_1440[g.name]) fails.push(`카드 줄 칸 수: ${at2} ${g.name} 첫 줄 ${g.lineCounts?.[0]}장(${ROW_COLUMNS_1440[g.name]}칸이어야 함)`);
           }
-          if (width >= 1024 && g.layout === 'wrap' && (g.lineCounts?.at(-1) ?? 0) < ROW_COLUMNS_1440[g.name]) {
-            checks += 1;
-            if (Math.abs(g.lastLineOffset ?? 99) > 2) fails.push(`카드 줄 끝 카드: ${at2} 마지막 줄 ${g.lineCounts.at(-1)}장이 가운데에서 ${g.lastLineOffset}px 비켜남(홀로 남은 카드는 가운데 — 통합 설명회 일정과 같은 꼴)`);
-          }
+          if (width >= 1024) checks += leftFill(g, at2, fails);
           const hs = (g.lineHeights ?? []).flat();
           if (hs.length >= 2) {
             checks += 1;
@@ -254,6 +272,14 @@ export function checkSame(v) {
       for (const id of Object.keys(x.before ?? {})) if (x.before[id] !== x.after?.[id]) why.push(`#${id} 빌드 때 카드 ${x.before[id]} → ${x.after?.[id]}(그대로 남아야 함)`);
     }
     if (why.length) fails.push(`늦게 읽는 구역: ${where} — ${why.join(', ')}(src/lib/lazy-data.ts whenNear)`);
+  }
+  // 카드 줄 구역을 768 · 1024 · 1280 · 1440 과 카드 1 · 2장 장면에서 연 값(same.e2e.mjs) — 왼쪽부터 채움
+  for (const [where, groups] of Object.entries(v.leftFill ?? {})) {
+    if (!groups.length) {
+      checks += 1;
+      fails.push(`카드 왼쪽부터: ${where} 카드 줄을 못 찾음(구역 · 목록 이름이 바뀌었으면 same.e2e.mjs LEFT_FILL 을 고치세요)`);
+    }
+    for (const g of groups) checks += leftFill(g, `${where} ${g.section}`, fails);
   }
   for (const [where, s] of Object.entries(v.single ?? {})) {
     checks += 1;
