@@ -1381,3 +1381,20 @@ test('readClasses: 숫자가 시간 · 인원 · 학년 · 회차이거나 요�
   assert.deepEqual(noDay('화학2월 개강'), ['2월']);
   assert.deepEqual(noDay('과학고4월 설명회'), ['4월']);
 });
+
+// "물리학"은 과목 낱말 목록에 없고 "물리" 뒤 "학"이 이어져 과목이 비었다("물리학1 토 10:00" — PR #198 보고서 6번)
+test('readClasses: 과학 과목 이름(물리 · 물리학 · 화학 · 생명과학 · 지구과학 · 통합과학 + 단계)은 과목 과학, 반 이름은 적힌 대로', () => {
+  const vals = (m: string) =>
+    readClasses(m, O).classes.map((c) => Object.fromEntries(Object.entries(c).filter(([, v]) => v && typeof v === 'object' && 'value' in v).map(([k, v]) => [k, (v as { value: unknown }).value])));
+  assert.deepEqual(vals('물리학 토 10:00'), [{ subject: '과학', days: ['토'], start_time: '10:00' }]);
+  assert.deepEqual(vals('물리학1 토 10:00'), [{ name: '물리학1', subject: '과학', days: ['토'], start_time: '10:00' }]);
+  assert.deepEqual(vals('물리1'), [{ name: '물리1', subject: '과학' }]);
+  assert.deepEqual(vals('생명과학1 화목'), [{ name: '생명과학1', subject: '과학', days: ['화', '목'] }]);
+  assert.deepEqual(vals('지구과학1 월수'), [{ name: '지구과학1', subject: '과학', days: ['월', '수'] }]);
+  assert.deepEqual(vals('화학1'), [{ name: '화학1', subject: '과학' }]);
+  assert.deepEqual(vals('통합과학'), [{ name: '통합과학', subject: '과학' }]);
+  // 과목이 아닌 낱말 · 수학 줄은 그대로
+  assert.deepEqual(vals('물리치료'), []);
+  assert.deepEqual(vals('생명 존중'), []);
+  assert.deepEqual(vals('중2 수학 월수 5시'), [{ grade: '중2', subject: '수학', days: ['월', '수'], start_time: '17:00' }]);
+});
