@@ -21,6 +21,7 @@ import { runExtract } from '../file-extract';
 import { resizeImage } from '../media';
 import { AI_TEXT, AI_WAIT_MS, maskMemo, openAsks, setAnswer, type AskItem, type NameAnswers } from '../ai-write';
 import { askBox, focusAsk } from '../ai-ask';
+import { HOLD_PRIMARY, applyHold, holdOf, waitingAsk } from '../ask-hold';
 import { kstDate } from '../editor/memo-fill';
 import {
   MF_FAIL,
@@ -359,6 +360,7 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
         where: () => '자료에서 찾음',
       },
       answers: () => st.answers,
+      onDrawn: syncHold,
       onAnswer: (key, v) => {
         st.answers = setAnswer(st.answers, key, v);
         // 다 답하면 "먼저 답해 주세요" 띠를 걷는다(글 만들기 write.ts nameAsk 와 같음)
@@ -596,6 +598,8 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
               class: st.before === 'open' ? 'adm-btn' : 'adm-btn adm-btn--primary',
               'data-mf-read': '',
               'data-mf-busy': '',
+              // 이름 물음이 답을 기다리는 동안 옅게(누르면 "먼저 답해 주세요" — ../ask-hold.ts)
+              ...(st.before === 'open' ? {} : { [HOLD_PRIMARY]: '' }),
               disabled: st.busy || Boolean(st.picking) || st.before === 'open',
               // 막힌 까닭을 읽게: 위 되묻기 상자 안내([넣고 읽기] · [이대로 읽기])와 잇는다
               'aria-describedby': st.before === 'open' ? 'mf-before-help' : undefined,
@@ -608,6 +612,12 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
       ),
     );
     root.append(scope);
+    syncHold();
+  }
+
+  /** 진한 단추 한 종류 규칙(../ask-hold.ts): 이름 물음이 답을 기다리는 동안 [읽기]는 옅게(글 만들기 [AI 로 글 만들기]와 같음) */
+  function syncHold(): void {
+    applyHold(root, holdOf(waitingAsk(root)), null);
   }
 
   function busy(): void {

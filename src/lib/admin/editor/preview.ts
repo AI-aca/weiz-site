@@ -5,7 +5,9 @@
  * window.__weizPostPreview 값(아직 저장하지 않은 글)을 읽어 방문자 화면과 같은 코드(renderBody, textContent)로 그린다.
  * 서버에 저장하지 않으므로 다른 사람에게는 보이지 않는다.
  * - openPreview: 글쓰기 화면의 [미리보기] 대화상자
- * - previewPane: 확인 대기 화면(screens/review.ts)의 글 확인 칸 — 같은 iframe · 같은 폭 바꾸기
+ * - previewPane: 확인 대기 화면(screens/review.ts)의 글 확인 칸 — 같은 iframe · 같은 폭 바꾸기.
+ *   big 이면 칸 위 줄에 [크게 보기] → openPreview 와 같은 창(화면 가득 · [닫기] · Esc · 뒤로 가기로 닫힘 · 닫으면 [크게 보기]로 초점).
+ *   창에는 칸과 같은 글(같은 Post 값 — 마지막으로 다시 그린 값)을 그린다: 칸에 없는 사진 · [참고]가 새로 드러나지 않는다. 공개 · 돌려보내기 단추는 창에 넣지 않는다(닫고 누름).
  * - redrawPreview: 저장 전 글을 고쳤을 때 다시 그리기(글 만들기 3걸음). iframe 을 다시 읽는다.
  * 다 그렸는지 신호(2026-12-07): iframe 의 data-preview-want="n"(n번째 그리기 요청) · data-preview-drawn="n"(n번째를 다 그림) ·
  * data-preview-state="drawing" | "ready". "다 그림"은 그 요청의 문서가 load 된 뒤 방문자 글 칸([data-post-article])의 aria-busy 가
@@ -23,6 +25,8 @@ declare global {
 
 /** iframe 마다 다시 그리기 함수(redrawPreview) */
 const redraws = new WeakMap<HTMLIFrameElement, (post: Post) => void>();
+/** iframe 마다 지금 그린 글(크게 보기 창이 같은 글을 그리게) */
+const shown = new WeakMap<HTMLIFrameElement, Post>();
 
 /** 그리기 요청 번호 · 다 그림 신호를 iframe 에 붙인다(위 설명). 돌려주는 함수로 다시 그린다. */
 function watchDrawn(frame: HTMLIFrameElement): (post: Post) => void {
@@ -56,6 +60,7 @@ function watchDrawn(frame: HTMLIFrameElement): (post: Post) => void {
     watch.observe(root, { attributes: true, attributeFilter: ['aria-busy'] });
   });
   return (post) => {
+    shown.set(frame, post);
     window.__weizPostPreview = post;
     want += 1;
     mark('drawing');
@@ -85,6 +90,7 @@ function previewParts(post: Post, title: string, start: number = WIDTHS.length -
   const src = `${listPath(post.type, post.center_id)}view/?preview=1`;
   const frame = h('iframe', { class: 'adm-preview-frame', src, title, 'data-preview-frame': '' });
   redraws.set(frame, watchDrawn(frame));
+  shown.set(frame, post);
   const wrap = h('div', { class: 'adm-preview-wrap' }, frame);
   wrap.style.setProperty('--preview-w', WIDTHS[start].value);
   const widthButtons = WIDTHS.map((w, i) =>
@@ -107,8 +113,13 @@ function previewParts(post: Post, title: string, start: number = WIDTHS.length -
   return { wrap, widths };
 }
 
-/** 미리보기를 연다. post.center_id 가 정해지지 않은 센터 글이면 null 을 돌려준다(주소를 정할 수 없음). */
-export function openPreview(post: Post, opener: HTMLElement): HTMLDialogElement | null {
+/**
+ * 미리보기를 연다. post.center_id 가 정해지지 않은 센터 글이면 null 을 돌려준다(주소를 정할 수 없음).
+ * back: 뒤로 가기로 닫는다(열 때 같은 주소로 기록 한 칸을 더하고, 다른 길로 닫으면 그 칸을 걷는다 — 확인 대기 화면 [크게 보기]).
+ * 닫으면 연 단추로 초점, 앞서 그리던 글 값(window.__weizPostPreview)은 되돌린다(칸 미리보기가 계속 같은 글을 읽게).
+ */
+export function openPreview(post: Post, opener: HTMLElement, o: { back?: boolean } = {}): HTMLDialogElement | null {
+  const before = window.__weizPostPreview;
   const parts = previewParts(post, '방문자 화면 미리보기');
   if (!parts) return null;
   const dialog = h(
@@ -128,18 +139,32 @@ export function openPreview(post: Post, opener: HTMLElement): HTMLDialogElement 
     ),
     parts.wrap,
   );
+  let popped = false;
+  const onPop = () => {
+    popped = true;
+    dialog.close();
+  };
   dialog.addEventListener('close', () => {
     dialog.remove();
-    delete window.__weizPostPreview;
+    if (before) window.__weizPostPreview = before;
+    else delete window.__weizPostPreview;
+    if (o.back) {
+      window.removeEventListener('popstate', onPop);
+      if (!popped && history.state?.weizPreview) history.back();
+    }
     opener.focus();
   });
   document.body.append(dialog);
   dialog.showModal();
+  if (o.back) {
+    history.pushState({ ...(history.state ?? {}), weizPreview: true }, '');
+    window.addEventListener('popstate', onPop);
+  }
   return dialog;
 }
 
 /** 화면 안에 놓는 미리보기 칸(시안 dir-review: "미리보기 — 실제 글과 같은 모양" + 휴대폰 폭 / PC 폭). */
-export function previewPane(post: Post): HTMLElement | null {
+export function previewPane(post: Post, o: { big?: boolean } = {}): HTMLElement | null {
   // 처음은 휴대폰 폭(실제 크기). PC 폭은 칸에 맞춰 약 55%로 줄어 본문 글자를 읽기 어렵다. 방문자 대부분이 휴대폰이다.
   const parts = previewParts(post, '확인할 글 미리보기', 0);
   if (!parts) return null;
@@ -165,10 +190,24 @@ export function previewPane(post: Post): HTMLElement | null {
   // 버튼 자신의 onclick(aria-pressed 바꿈)이 먼저 돈 뒤 여기로 올라오므로 바로 맞춘다.
   parts.widths.addEventListener('click', fit);
   new ResizeObserver(fit).observe(wrap);
+  // [크게 보기]: 칸은 그대로 두고 글쓰기 [미리보기]와 같은 창으로(같은 글 값)
+  const big = o.big
+    ? h(
+        'button',
+        {
+          type: 'button',
+          class: 'adm-btn adm-btn--small',
+          'aria-haspopup': 'dialog',
+          'data-preview-big': '',
+          onclick: (e: Event) => void openPreview(shown.get(frame) ?? post, e.currentTarget as HTMLElement, { back: true }),
+        },
+        '크게 보기',
+      )
+    : null;
   return h(
     'div',
     { class: 'adm-preview-pane', 'data-preview-pane': '' },
-    h('div', { class: 'adm-preview-pane__bar' }, h('p', {}, '미리보기 — 실제 글과 같은 모양'), parts.widths),
+    h('div', { class: 'adm-preview-pane__bar' }, h('p', {}, '미리보기 — 실제 글과 같은 모양'), big ? h('div', { class: 'adm-preview-pane__tools' }, parts.widths, big) : parts.widths),
     parts.wrap,
   );
 }
