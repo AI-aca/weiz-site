@@ -54,6 +54,13 @@ export function centerImage(centerId: string): ImageName {
 
 type DefaultPost = DefaultPhotoPost;
 
+/**
+ * 글 기본 사진 배정표(visuals.json postDefaults). 설명은 JSON 안에 두지 않는다 — 이 표는 통합 메인 첫 화면 JS 에 통째로 들어가
+ * 글자가 예산(25KB gzip, scripts/check/budget.mjs)을 먹는다(2026-12-17 내신 우수자 · 학습노트 a 추가 때 옮김).
+ * - photos: 공지 · 입시정보 사진 종류(notice-photo.ts photoKindOf — 공지 종류, 일반 공지는 제목 · 요약 낱말, 입시정보는 admission)마다 a · b · c(원장님 결정 2026-12-14).
+ * - categories → storyPhotos: 센터 이야기 분류 → 사진 종류 → 세 장(원장님 지시 2026-12-16 · 12-17), 목록에 없는 분류는 story 종류.
+ * - 몇째 사진인지는 빌드 때 차례 표(notice-photo.ts photoOrder, 이웃한 같은 종류 글과 다른 사진), 표에 없는 새 글은 글 번호 % 장수. 장수는 목록 길이.
+ */
 const TABLE = postDefaults as unknown as DefaultPhotoTable;
 
 /** 기본 사진 종류 열쇠와 그 사진 목록(notice-photo.ts defaultPhotoSet — 공지 · 입시정보는 사진 종류, 센터 이야기는 'story-' + 분류의 종류) */
