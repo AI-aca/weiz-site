@@ -11,9 +11,11 @@
  * 함수는 글(posts)을 저장하지 않는다. 뽑은 칸 · 뼈대만 돌려준다. 저장은 화면이 부른 사람 토큰으로 한다.
  *
  * 응답(HTTP 200 — 로그인 실패만 401, POST 아님 405)
- *   성공    { ok: true, run_id, mode, source, extracted, checks: { passed: true, hits, allowed }, warns, blanked, rejected_quotes, trimmed, masked, suspects: [] }
- *   불합격  { ok: false, reason: 'rejected', run_id, mode, source, extracted, hits(막는 것), text_warns(의심), warns, blanked, rejected_quotes, trimmed, masked, suspects: [] }
- *     문장(제목 · 요점 · 소제목 · 단락)이 검사에 걸린 경우. 칸(facts) · 표는 이미 맞대기를 거쳤으므로 그대로 담는다(화면이 칸만 쓸 수 있게).
+ *   성공    { ok: true, run_id, mode, source, extracted, checks: { passed: true, hits, allowed }, warns, blanked, dropped, name_suspects, extra, rejected_quotes, trimmed, masked, suspects: [] }
+ *   불합격  { ok: false, reason: 'rejected', run_id, mode, source, extracted, hits(막는 것), text_warns(의심), warns, blanked, dropped, name_suspects, extra, rejected_quotes, trimmed, masked, suspects: [] }
+ *     문장 검사에 걸린 제목 · 요점 · 소제목 · 단락은 그 문장만 빼고 dropped 로 돌려준다(계획서 Mf8Qz3Lk6Rt2Wn9 2 · 9절). 불합격은 뺀 뒤에도 막는 걸림(길이 등)이
+ *     남은 경우. 칸(facts) · 표는 이미 맞대기를 거쳤으므로 그대로 담는다(화면이 칸만 쓸 수 있게).
+ *     name_suspects = 파일 자료의 이름 의심(비워 둔 문장 · 칸과 돌려받을 값 — 화면이 묻는다), extra = 상한을 넘어 글에 넣지 않은 표 · 표 줄 · 반.
  *   확인 필요 { ok: false, reason: 'confirm', code: 'name_confirm', message, run_id: null, masked, suspects }
  *     글자 자료에 답 없는 사람 이름 의심이 남으면 기록 시작 · AI 부르기 전에 멈춘다(ai-write 와 같음, 횟수를 쓰지 않는다).
  *   실패    { ok: false, reason, code, message, run_id, masked }
@@ -24,12 +26,12 @@
  * 기록 크기: ai_runs 의 input_masked · output_masked · checks 는 각각 20,000바이트 제약(ai-write.sql ai_runs_json_size), memo_masked 2,000자.
  * 긴 자료(워드 12,000자)는 기록용으로만 잘라 넣는다(fitJson — 줄여도 안 되면 { truncated: true } 만). AI 에는 자르지 않은 가린 글을 보낸다.
  */
-import { BUILD, GEMINI_ENDPOINT, isTextSource, MODEL, PROMPT_VERSION, PURPOSE, readConfig, type ExtractEnv, type SourceType } from './config.ts';
+import { BUILD, GEMINI_ENDPOINT, isTextSource, MODEL, PROMPT_VERSION, PURPOSE, readConfig, type ExtractEnv } from './config.ts';
 import { beginFailure, FAIL_MESSAGE, finishFailureCode, type DbError, type FailReason } from './errors.ts';
 import { fakeFetch } from './fake.ts';
 import { callGemini, type FetchLike, type GeminiResult, type Usage } from './gemini.ts';
 import { geminiRequestBody } from './prompt.ts';
-import { fileSourceOf, INPUT_MESSAGE, maskSource, parseRequest } from './request.ts';
+import { INPUT_MESSAGE, maskSource, parseRequest } from './request.ts';
 import { todayKst, verifyExtract, type VerifyResult } from './verify.ts';
 import { maskInput } from '../_shared/ai-guard.ts';
 
@@ -112,6 +114,12 @@ const fail = (
 
 /** 본문이 너무 큰 요청(Content-Length — index.ts 가 req.json() 전에 bodyTooLarge 로 보고 이 응답을 돌려준다) */
 export const bodyTooLargeResult = (): HandlerResult => fail('input', 'body_too_large', { message: INPUT_MESSAGE.body_too_large });
+
+/** 서버 설정 값이 빠짐(index.ts — handle 전에). 다른 응답과 같이 build 를 담는다(#162 검토 권고 3) */
+export const envMissingResult = (): HandlerResult => fail('error', 'env_missing', { message: '자료를 읽지 못했습니다. 칸에 직접 넣어 주세요.' });
+
+/** 함수 안 예외(index.ts 가 handle 을 감싼 catch). build 를 담는다 */
+export const internalResult = (): HandlerResult => fail('error', 'internal', { message: '자료를 읽지 못했습니다. 다시 누르거나 칸에 직접 넣어 주세요.' });
 
 // ── 기록 크기 ───────────────────────────────────────────
 
@@ -224,6 +232,11 @@ export function logChecks(v: VerifyResult, n: LogNames) {
     warns: v.warns.slice(0, 20).map((w) => ({ rule: w.rule, where: w.where, match: cutChars(logText(w.match, n), 40) })),
     blanked: v.blanked.slice(0, 60),
     blanked_count: v.blanked.length,
+    // 뺀 문장 · 이름 의심 · 넘친 것: 자리 · 규칙 · 수만(문장 · 의심 낱말 글자는 남기지 않는다)
+    dropped: v.dropped.slice(0, 40).map((d) => ({ where: d.where, rule: d.rule })),
+    dropped_count: v.dropped.length,
+    name_suspect_count: v.name_suspects.length,
+    extra: { tables: v.extra.tables.length, rows: v.extra.rows.reduce((n, x) => n + x.rows.length, 0), classes: v.extra.classes.length },
     rejected_quotes: v.rejected_quotes,
     trimmed: v.trimmed,
   };
@@ -288,7 +301,8 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   // 5) 가리기(글자 자료) · 답 없는 이름 의심이면 멈춤
   const m = maskSource(req);
   const isText = isTextSource(req.source);
-  const checkSource: SourceType = req.files.length ? fileSourceOf(req.files) : req.source;
+  // 맞대기: 글자 + 파일이면 quote 마다 글자 자료 · 파일을 나눈다(verify.ts — 원본 파일은 아래에서 놓으므로 있었는지만 남긴다)
+  const withFiles = req.files.length > 0;
   if (m.suspects.length) {
     deps.log('name_confirm');
     const r = fail('confirm', 'name_confirm', { masked: m.masked });
@@ -377,11 +391,10 @@ export async function handle(method: string, authHeader: string, readBody: () =>
     return fail(result.failure.reason, result.failure.code, { run_id: runId, masked: m.masked });
   }
 
-  // 8) 맞대기 검사
-  // 파일이 붙어 있으면(글자 + 파일 포함) 지금은 파일 자료처럼 맞댄다 — 글자에 없는 quote 를 버리지 않고 "확인 필요"(노란 칸)로.
-  // quote 마다 글자 자료 · 파일을 나누는 맞대기는 P2(verify.ts, 계획서 Mf8Qz3Lk6Rt2Wn9 4절)
+  // 8) 맞대기 검사 — 글자 + 파일은 글자 자료에 있는 quote 는 ok, 없는 것만 "확인 필요"(노란 칸 · 표 칸 file_cells)
   const v = verifyExtract(result.raw, {
-    source: checkSource,
+    source: req.source,
+    files: withFiles,
     text: m.text,
     base: today,
     ourNames: [centerName, ...ourNames],
@@ -406,6 +419,9 @@ export async function handle(method: string, authHeader: string, readBody: () =>
     extracted: v.extracted,
     warns: v.warns,
     blanked: v.blanked,
+    dropped: v.dropped,
+    name_suspects: v.name_suspects,
+    extra: v.extra,
     rejected_quotes: v.rejected_quotes,
     trimmed: v.trimmed,
     masked: m.masked,

@@ -18,13 +18,23 @@
  *   - 문장(제목 · 요점 · 소제목 · 단락)은 aiTextCheck 로 본다: 원칙 1 + 금지 문구(findBanned) + 개인정보 모양 + 본사 실적 + 길이.
  *     숫자 · 학년 · 학교 이름 낱말은 자료에 글자 그대로 있으면 허용(allowTerms — 입시정보와 같은 방식). 날짜 · 시각 · 수량 모양은 허용하지 않는다.
  *   - PDF · 사진은 맞댈 자료 글이 없다: 규칙 1 을 할 수 없으므로 칸은 비우지 않되 "확인 필요"(status check)로 표시하고, 규칙 2~4 · 개인정보는 그대로 건다.
- *   - 상한(요점 3 · 소제목 4 · 표 2 · 표 줄 12 · 칸 6 · 반 20 · 일정 30 · 뺀 것 20)을 넘는 것은 버리고 수를 남긴다.
+ *   - 글자 + 파일(ctx.files): quote · 표 칸 · 칸 quote 마다 나눈다 — 글자 자료에 있으면 ok, 없으면 파일에서 읽은 것으로 보고 "확인 필요"(check ·
+ *     요점 file_quotes · 표 file_cells). 글자만이면 지금처럼 자료에 없는 것은 빈칸(계획서 Mf8Qz3Lk6Rt2Wn9 4절 · #162 검토 권고 1).
+ *   - 상한(요점 3 · 소제목 4 · 표 2 · 표 줄 12 · 칸 6 · 반 40 · 일정 30 · 뺀 것 20)을 넘는 것은 글에 넣지 않고 수를 남긴다(trimmed).
+ *     넘친 표 · 표 줄 · 반은 같은 맞대기를 거쳐 extra 로 돌려준다(EXTRA_LIMITS 까지 — 계획서 3절 (다)).
+ *
+ * 문장 하나만 빼기(계획서 2절 · 9절): 제목 · 요점 하나 · 소제목 하나 · 단락 하나를 따로 aiTextCheck(길이 빼고) + 말투(해요체 · 금지 부탁 어미 ·
+ * 과장 낱말 — ai-write toneGuard 와 같은 걸림)로 보고, 걸린 것만 빼서 dropped 로 돌려준다(개인정보 · 본사 실적 · 보이지 않는 글자는 글자 없이 까닭만).
+ * 남은 글을 다시 aiTextCheck 로 봐 막는 걸림이 없으면 passed. 길이 걸림은 빼지 않고 지금처럼 불합격.
+ * 이름 의심(파일 자료가 있을 때만 — 계획서 8절): 확실 이름은 지금처럼 비우고, 의심만 든 문장 · 표 칸 · 칸은 비운 채(pending_name)
+ * name_suspects 로 돌려준다(이름이 아니라는 답이면 화면이 돌려받은 글 · 칸을 넣는다). 글자만인 자료는 보내기 전에 이미 물었으므로 지금처럼 비운다.
  */
 import { aiTextCheck, maskInput, type AiCheckResult, type AiField, type AiLimits, type AiRule, type AllowSource, type AllowedHit } from '../_shared/ai-guard.ts';
 import { findBanned } from '../_shared/content-rules.ts';
 import { emailPattern, phonePattern, rrnPattern } from '../_shared/privacy-patterns.ts';
 import { hasBidiControl, stripHidden } from '../_shared/text-guard.ts';
-import { EXTRACT_LIMITS as L, isKind, type Kind, type SourceType } from './config.ts';
+import { findExaggeration, stripToneHidden, toneCheck } from '../_shared/tone.ts';
+import { EXTRACT_LIMITS as L, isKind, isTextSource, type Kind, type SourceType } from './config.ts';
 import { checkClaim, readMemo, type ClaimField, type GuessKind } from './memo-rules.ts';
 import { CLASS_KEYS, EVENT_KEYS } from './prompt.ts';
 
@@ -55,7 +65,8 @@ export type Problem =
   | 'banned'
   | 'hq_result'
   | 'format'
-  | 'principle';
+  | 'principle'
+  | 'pending_name';
 
 /** 빈칸 이유(화면에 그대로 보인다) */
 export const PROBLEM_TEXT: Readonly<Record<Problem, string>> = {
@@ -72,6 +83,7 @@ export const PROBLEM_TEXT: Readonly<Record<Problem, string>> = {
   hq_result: '본사 · 전국 실적으로 보이는 내용이라 비워 두었습니다.',
   format: '서식 · 주소 · 이모지 같은 글자가 들어 있어 비워 두었습니다.',
   principle: '자료에 없는 숫자 · 날짜 · 학년 · 학교 같은 글자가 들어 있어 비워 두었습니다.',
+  pending_name: '사람 이름인지 확인할 낱말이 있어 비워 두었습니다. 이름이 아니라고 답하면 채웁니다.',
 };
 
 /** 파일(PDF · 사진)에서 읽은 칸: 맞댈 자료 글이 없어 사람이 확인해야 한다 */
@@ -105,6 +117,8 @@ export interface Point {
   quotes: string[];
   /** quote 가 하나 이상 자료에서 찾아졌나(파일이면 false) */
   grounded: boolean;
+  /** 글자 + 파일: 글자 자료에 없어 파일에서 읽은 것으로 본 quote(확인 필요). 글자 + 파일일 때만 있다 */
+  file_quotes?: string[];
 }
 
 export interface Section {
@@ -112,12 +126,15 @@ export interface Section {
   paragraphs: string[];
   quotes: string[];
   grounded: boolean;
+  file_quotes?: string[];
 }
 
 export interface Table {
   caption: string;
   head: string[];
   rows: string[][];
+  /** 글자 + 파일: 글자 자료에 없어 파일에서 읽은 것으로 본 칸 [줄, 칸](머리는 줄 -1). 글자 + 파일이고 그런 칸이 있을 때만 있다 */
+  file_cells?: [number, number][];
 }
 
 export interface Extracted {
@@ -155,18 +172,56 @@ export interface TextHit {
   level: 'block' | 'warn';
 }
 
+/** 검사에 걸려 뺀 문장 하나(제목 · 요점 · 소제목 · 단락). 개인정보 · 본사 실적 · 보이지 않는 글자는 text · match 를 비운다 */
+export interface Dropped {
+  /** title · points.i · sections.i.heading · sections.i.paragraphs.k (AI 응답의 차례) */
+  where: string;
+  text: string;
+  rule: string;
+  match: string;
+  why: string;
+}
+/** 뺀 문장의 글자를 돌려주지 않는 걸림(지금 hits 를 기록에 남기지 않는 원칙과 같음) */
+export const HIDDEN_DROP_RULES: ReadonlySet<string> = new Set(['privacy', 'person_name', 'hq_result', 'hidden']);
+
+/** 파일 자료에서 이름 의심만 든 문장 · 표 칸 · 칸(비워 둠). 이름이 아니라는 답이면 text(문장 · 표 칸) 또는 field(칸)를 넣는다 */
+export interface NameSuspectOut {
+  where: string;
+  words: string[];
+  text?: string;
+  field?: FactField;
+}
+
+/** 상한을 넘어 글에 넣지 않은 것(같은 맞대기를 거친 것만). 화면 "글에 넣지 않은 것"에서 [글에 넣기] */
+export interface Extra {
+  /** 3번째 표부터 */
+  tables: Table[];
+  /** 앞 표(0 · 1)의 12줄 넘는 줄 */
+  rows: { table: number; rows: string[][] }[];
+  /** 40개 넘는 반 */
+  classes: ClassFacts[];
+}
+/** extra 로 돌려줄 상한(응답 크기 막이) */
+export const EXTRA_LIMITS = { tables: 4, rows: 40, classes: 40 } as const;
+
 export interface VerifyResult {
   extracted: Extracted;
   passed: boolean;
-  /** 문장 검사 걸림(막는 것 + 의심) */
+  /** 문장 검사 걸림(막는 것 + 의심) — 뺀 문장의 걸림은 dropped 로 */
   hits: TextHit[];
   /** 자료 글자로 허용한 낱말 */
   allowed: readonly AllowedHit[];
   warns: OrgWarn[];
   blanked: Blank[];
+  /** 검사에 걸려 뺀 문장 */
+  dropped: Dropped[];
+  /** 파일 자료의 이름 의심(물어볼 것) */
+  name_suspects: NameSuspectOut[];
+  /** 상한을 넘어 글에 넣지 않은 표 · 표 줄 · 반 */
+  extra: Extra;
   /** 자료에 없던 quote 수(규칙 1 로 버린 것 — 지어낸 값이 칸에 들어가지 않은 수) */
   rejected_quotes: number;
-  /** 상한을 넘어 버린 수 */
+  /** 상한을 넘은 수(넘친 표 · 줄 · 반은 extra 에도 있다) */
   trimmed: { points: number; sections: number; tables: number; rows: number; cols: number; classes: number; dates: number; omitted: number };
 }
 
@@ -174,6 +229,8 @@ export interface VerifyContext {
   source: SourceType;
   /** 가린 자료 글(파일이면 '') */
   text: string;
+  /** 글자 자료와 함께 파일 조각도 보냈나(글자 + 파일). PDF · 사진 자료(source pdf · image)는 주지 않아도 파일로 본다 */
+  files?: boolean;
   /** 기준 날짜 YYYY-MM-DD(한국 날짜) */
   base: string;
   /** 우리 센터 이름(다른 기관 경고에서 뺀다) */
@@ -187,6 +244,13 @@ export interface VerifyContext {
 }
 
 type NameCtx = Pick<VerifyContext, 'knownNames' | 'notNames'>;
+
+/** 자료 모양: 파일만(PDF · 사진) · 파일이 있음(파일만 또는 글자 + 파일) · 글자 + 파일 */
+function sourceShape(ctx: Pick<VerifyContext, 'source' | 'files'>): { fileOnly: boolean; withFiles: boolean; mixed: boolean } {
+  const fileOnly = !isTextSource(ctx.source);
+  const mixed = !fileOnly && ctx.files === true;
+  return { fileOnly, withFiles: fileOnly || mixed, mixed };
+}
 
 // ── 글자 도움 ─────────────────────────────────────────
 
@@ -218,13 +282,33 @@ const MASK_TOKEN_RE = /\[(?:전화번호|이메일|주민번호|학생|이름)\]
  * 사람 이름 의심(maskInput suspects — "이름이 아닙니다" 답(notNames)은 뺀다).
  */
 export function hasPrivacy(s: string, ctx: NameCtx = {}): boolean {
-  if (!s) return false;
-  if (MASK_TOKEN_RE.test(s)) return true;
-  if (rrnPattern().test(s) || emailPattern().test(s) || phonePattern().test(s)) return true;
+  return privacyOf(s, ctx) !== null;
+}
+
+/** 개인정보 종류: sure = 전화 · 이메일 · 주민번호 · 가린 표시 · 확실 이름, suspect = 이름 의심만(words — "이름이 아닙니다" 답은 뺀다) */
+export type PrivacyFound = { kind: 'sure' } | { kind: 'suspect'; words: string[] };
+
+export function privacyOf(s: string, ctx: NameCtx = {}): PrivacyFound | null {
+  if (!s) return null;
+  if (MASK_TOKEN_RE.test(s)) return { kind: 'sure' };
+  if (rrnPattern().test(s) || emailPattern().test(s) || phonePattern().test(s)) return { kind: 'sure' };
   const m = maskInput(s, { names: ctx.knownNames ?? [], notNames: ctx.notNames ?? [] });
-  if (m.masked > 0) return true;
+  if (m.masked > 0) return { kind: 'sure' };
   const not = new Set((ctx.notNames ?? []).map((n) => n.normalize('NFC')));
-  return m.suspects.some((x) => !not.has(x.text));
+  const words = [...new Set(m.suspects.map((x) => x.text).filter((w) => !not.has(w)))];
+  return words.length ? { kind: 'suspect', words } : null;
+}
+
+/** 두 글의 개인정보를 합친다(하나라도 확실이면 확실, 아니면 의심 낱말을 모음) */
+function privacyOfAll(list: readonly string[], ctx: NameCtx): PrivacyFound | null {
+  const words: string[] = [];
+  for (const s of list) {
+    const p = privacyOf(s, ctx);
+    if (!p) continue;
+    if (p.kind === 'sure') return p;
+    for (const w of p.words) if (!words.includes(w)) words.push(w);
+  }
+  return words.length ? { kind: 'suspect', words } : null;
 }
 
 // ── 글자 막이(보이지 않는 글자 · 금지 문구 · 본사 실적 · 서식 · 원칙 1) ─────
@@ -327,9 +411,11 @@ export function otherSubjectName(name: string, base: string): boolean {
 
 /**
  * 칸 하나 맞대기. claim = AI 의 { value, quote }. 파일 자료(ctx.text '')는 규칙 1 대신 status check(quote 자체를 자료로 다시 읽는다).
+ * 글자 + 파일은 quote 가 글자 자료에 있으면 글자 자료로, 없으면 파일 자료처럼(check) 본다.
  * 통과하면 AI 값이 아니라 memo-rules checkClaim 이 quote 에서 다시 만든 값을 돌려준다.
+ * 파일이 있을 때 이름 의심만 들었으면 problem pending_name(빈칸) — 부르는 곳이 notNames 에 그 낱말을 넣어 다시 맞대 name_suspects 로 돌려준다.
  */
-export function checkField(kind: FieldKind, claim: unknown, ctx: Pick<VerifyContext, 'source' | 'text' | 'base' | 'knownNames' | 'notNames' | 'schoolNames'>): FactField {
+export function checkField(kind: FieldKind, claim: unknown, ctx: Pick<VerifyContext, 'source' | 'files' | 'text' | 'base' | 'knownNames' | 'notNames' | 'schoolNames'>): FactField {
   const c = rec(claim);
   const rawValue = c.value;
   const rawQuote = str(c.quote).normalize('NFC');
@@ -344,18 +430,24 @@ export function checkField(kind: FieldKind, claim: unknown, ctx: Pick<VerifyCont
   if (guard) return blankOf(kind, guard);
   const quote = squash(rawQuote);
   if (chars(quote) > L.quote) return blankOf(kind, 'too_long');
-  if (hasPrivacy(quote, ctx) || hasPrivacy(given, ctx)) return blankOf(kind, 'privacy');
+  const shape = sourceShape(ctx);
+  const privacy = privacyOfAll([quote, given], ctx);
+  if (privacy) return blankOf(kind, privacy.kind === 'suspect' && shape.withFiles ? 'pending_name' : 'privacy');
   if (TEXT_KINDS.has(kind) && chars(squash(given)) > L.value) return blankOf(kind, 'too_long', quote);
   if (kind === 'subject' && squash(given) && !(SUBJECTS as readonly string[]).includes(squash(given))) return blankOf(kind, 'other_subject', quote);
 
-  const file = ctx.source === 'pdf' || ctx.source === 'image';
+  let file = shape.fileOnly;
   let memo: string;
   if (file) memo = quote;
   else {
     const src = ctx.text.normalize('NFC');
     if (src.includes(quote)) memo = src;
     else if (inSource(src, quote)) memo = squash(src);
-    else return blankOf(kind, 'not_in_source');
+    else if (shape.withFiles) {
+      // 글자 + 파일: 글자 자료에 없는 quote 는 파일에서 읽은 것으로 본다(확인 필요)
+      file = true;
+      memo = quote;
+    } else return blankOf(kind, 'not_in_source');
   }
   const value = typeof rawValue === 'string' ? squash(rawValue) : rawValue;
   const r = checkClaim(memo, CLAIM_FIELD[kind], { value, quote }, { base: ctx.base });
@@ -416,22 +508,45 @@ export const HEAD_LABEL_MAX = 12;
 
 const FIELD_NAME: Readonly<Record<AiField, TextHit['field']>> = { title: 'title', summary: 'points', heading: 'heading', body: 'body' };
 
+/** 문장 하나의 말투 걸림(ai-write toneGuard 의 막는 걸림과 같음: 해요체 · 금지 부탁 어미 · 과장 낱말). 없으면 null */
+export function toneBlockOf(text: string): { rule: string; match: string; why: string } | null {
+  const t = stripToneHidden(text);
+  if (!t.trim()) return null;
+  const tone = toneCheck({ title: '', summary: '', body: t }, { source: 'ai' }).hits.find((h) => h.level === 'block');
+  if (tone) return { rule: tone.rule, match: tone.match, why: tone.why };
+  // 금지 문구와 자리가 겹치는 과장 낱말은 aiTextCheck(banned)가 이미 막는다 — toneGuard 와 같이 뺀다
+  const banned = findBanned(t).map((b) => [b.index, b.index + b.match.length] as const);
+  for (const x of findExaggeration(t)) {
+    const end = x.index + x.match.length;
+    if (banned.some(([a, b]) => x.index < b && a < end)) continue;
+    return { rule: 'exaggeration', match: x.match, why: x.why };
+  }
+  return null;
+}
+
 /** AI 응답(raw) → 정리 · 맞대기 결과 */
 export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
   const r = rec(raw);
-  const file = ctx.source === 'pdf' || ctx.source === 'image';
+  const { fileOnly, withFiles, mixed } = sourceShape(ctx);
   const blanked: Blank[] = [];
+  const nameSuspects: NameSuspectOut[] = [];
   let rejectedQuotes = 0;
   const trimmed = { points: 0, sections: 0, tables: 0, rows: 0, cols: 0, classes: 0, dates: 0, omitted: 0 };
 
+  /** 개인정보가 든 글 하나를 비운다. 파일이 있을 때 이름 의심만이면 name_suspects 로(글자를 돌려준다) */
+  const privacyBlank = (t: string, where: string): boolean => {
+    const p = privacyOf(t, ctx);
+    if (!p) return false;
+    if (p.kind === 'suspect' && withFiles) {
+      nameSuspects.push({ where, words: p.words, text: t });
+      blanked.push({ where, problem: 'pending_name' });
+    } else blanked.push({ where, problem: 'privacy' });
+    return true;
+  };
   /** 문장 하나: 개인정보(자료에서 잡은 이름 · 이름 의심 포함)면 빈칸 */
   const sentence = (s: unknown, where: string): string => {
     const t = squash(str(s));
-    if (hasPrivacy(t, ctx)) {
-      blanked.push({ where, problem: 'privacy' });
-      return '';
-    }
-    return t;
+    return privacyBlank(t, where) ? '' : t;
   };
   /** 짧은 글 막이: 걸리면 빈칸 기록 후 true */
   const guarded = (raw: string, where: string, level: 'value' | 'label' | 'caption', allowTerms?: readonly AllowSource[]): boolean => {
@@ -440,9 +555,11 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
     blanked.push({ where, problem: p });
     return true;
   };
-  /** quote 목록: 자료에 있는 것만(파일이면 모두 남기되 grounded false) */
-  const quotesOf = (v: unknown, where: string): { quotes: string[]; grounded: boolean } => {
+  /** quote 목록: 글자 자료에 있는 것은 grounded, 파일이 있으면 없는 것도 남기되 파일에서 읽은 것(글자 + 파일이면 file_quotes), 글자만이면 버림 */
+  const quotesOf = (v: unknown, where: string): { quotes: string[]; grounded: boolean; file_quotes?: string[] } => {
     const out: string[] = [];
+    const fromFile: string[] = [];
+    let grounded = false;
     for (const q of arr(v).slice(0, L.quotes)) {
       if (guarded(str(q), where, 'value')) continue;
       const t = squash(str(q));
@@ -451,114 +568,157 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
         blanked.push({ where, problem: hasPrivacy(t, ctx) ? 'privacy' : 'too_long' });
         continue;
       }
-      if (!file && !inSource(ctx.text, t)) {
+      const inText = !fileOnly && inSource(ctx.text, t);
+      if (!inText && !withFiles) {
         rejectedQuotes += 1;
         continue;
       }
-      if (!out.includes(t)) out.push(t);
+      if (out.includes(t)) continue;
+      out.push(t);
+      if (inText) grounded = true;
+      else fromFile.push(t);
     }
-    return { quotes: out, grounded: !file && out.length > 0 };
+    return { quotes: out, grounded, ...(mixed && fromFile.length ? { file_quotes: fromFile } : {}) };
   };
 
   const kind_suggest: Kind = isKind(r.kind_suggest) ? r.kind_suggest : 'free';
-  const title = sentence(r.title, 'title');
+  let title = sentence(r.title, 'title');
 
   const rawPoints = arr(r.points);
   trimmed.points = Math.max(0, rawPoints.length - L.points);
-  const points: Point[] = rawPoints
-    .slice(0, L.points)
-    .map((p, i) => {
-      const o = rec(p);
-      return { text: sentence(o.text, `points.${i}`), ...quotesOf(o.quotes, `points.${i}.quotes`) };
-    })
-    .filter((p) => p.text !== '');
+  // 문장 하나 빼기에서 where(AI 응답 차례)를 쓰려고 차례를 들고 다닌다
+  const pointsAt = rawPoints.slice(0, L.points).map((p, i) => {
+    const o = rec(p);
+    return { i, point: { text: sentence(o.text, `points.${i}`), ...quotesOf(o.quotes, `points.${i}.quotes`) } as Point };
+  });
 
   const rawSections = arr(r.sections);
   trimmed.sections = Math.max(0, rawSections.length - L.sections);
-  const sections: Section[] = rawSections
-    .slice(0, L.sections)
-    .map((s, i) => {
-      const o = rec(s);
-      const paragraphs = arr(o.paragraphs)
-        .slice(0, 2)
-        .map((p, k) => sentence(p, `sections.${i}.paragraphs.${k}`))
-        .filter(Boolean);
-      return { heading: sentence(o.heading, `sections.${i}.heading`), paragraphs, ...quotesOf(o.quotes, `sections.${i}.quotes`) };
-    })
-    .filter((s) => s.heading !== '' || s.paragraphs.length > 0);
+  const sectionsAt = rawSections.slice(0, L.sections).map((s, i) => {
+    const o = rec(s);
+    const paragraphs = arr(o.paragraphs)
+      .slice(0, 2)
+      .map((p, k) => ({ k, text: sentence(p, `sections.${i}.paragraphs.${k}`) }));
+    return { i, heading: sentence(o.heading, `sections.${i}.heading`), paragraphs, ...quotesOf(o.quotes, `sections.${i}.quotes`) };
+  });
+  // 허용 출처 quote: 개인정보로 비우지 않은 요점 · 소제목의 것만(지금과 같음)
+  const quotesSoFar = () => [
+    ...pointsAt.filter((p) => p.point.text !== '').flatMap((p) => p.point.quotes),
+    ...sectionsAt.filter((s) => s.heading !== '' || s.paragraphs.some((p) => p.text !== '')).flatMap((s) => s.quotes),
+  ];
 
-  // 표: 칸마다 자료 글자 그대로여야(글자 자료), 개인정보 · 너무 긴 칸 · 보이지 않는 글자 · 금지 문구 · 본사 실적(머리는 서식도)은 빈칸
-  const cell = (v: unknown, where: string, head = false): string => {
-    if (guarded(str(v), where, head ? 'label' : 'value')) return '';
+  // 표: 칸마다 자료 글자 그대로여야(글자만인 자료), 개인정보 · 너무 긴 칸 · 보이지 않는 글자 · 금지 문구 · 본사 실적(머리는 서식도)은 빈칸.
+  // 파일이 있으면 글자 자료에 없는 칸도 남기고 파일에서 읽은 칸으로 본다
+  const cell = (v: unknown, where: string, head = false): { text: string; file: boolean } => {
+    const none = { text: '', file: false };
+    if (guarded(str(v), where, head ? 'label' : 'value')) return none;
     const t = squash(str(v));
-    if (!t) return '';
-    if (hasPrivacy(t, ctx)) {
-      blanked.push({ where, problem: 'privacy' });
-      return '';
-    }
+    if (!t) return none;
+    if (privacyBlank(t, where)) return none;
     if (chars(t) > L.cell) {
       blanked.push({ where, problem: 'too_long' });
-      return '';
+      return none;
     }
     // 머리 칸(칸 이름 "반 · 요일 · 시간")은 사실 값이 아니라 자료에 없어도 된다 — 숫자 없는 짧은 이름만
-    if (head && !/\p{N}/u.test(t) && chars(t) <= HEAD_LABEL_MAX) return t;
-    if (!file && !inSource(ctx.text, t)) {
-      blanked.push({ where, problem: 'not_in_source' });
-      rejectedQuotes += 1;
-      return '';
+    if (head && !/\p{N}/u.test(t) && chars(t) <= HEAD_LABEL_MAX) return { text: t, file: false };
+    if (!fileOnly && inSource(ctx.text, t)) return { text: t, file: false };
+    if (withFiles) return { text: t, file: true };
+    blanked.push({ where, problem: 'not_in_source' });
+    rejectedQuotes += 1;
+    return none;
+  };
+  /** 표 줄 하나(칸 상한까지) */
+  const rowOf = (row: unknown, where: string, count = true) => {
+    const cells = arr(row);
+    if (count) trimmed.cols += Math.max(0, cells.length - L.cols);
+    return cells.slice(0, L.cols).map((c, ci) => cell(c, `${where}.${ci}`));
+  };
+  /** 빈 줄을 빼고 글자 · 파일 칸 자리를 맞춘다 */
+  const settleRows = (rows: { text: string; file: boolean }[][]) => {
+    const kept = rows.filter((row) => row.some((c) => c.text));
+    const fileCells: [number, number][] = [];
+    kept.forEach((row, ri) => row.forEach((c, ci) => c.file && c.text && fileCells.push([ri, ci])));
+    return { rows: kept.map((row) => row.map((c) => c.text)), fileCells };
+  };
+  /** 표 하나(앞 표는 상한 줄까지 + 넘친 줄, 넘친 표는 EXTRA_LIMITS.rows 까지) */
+  const tableOf = (t: unknown, ti: number, rowMax: number, count: boolean): { table: Table; overflow: string[][] } => {
+    const o = rec(t);
+    const rawHead = arr(o.head);
+    const rawRows = arr(o.rows);
+    if (count) {
+      trimmed.rows += Math.max(0, rawRows.length - L.rows);
+      trimmed.cols += Math.max(0, rawHead.length - L.cols);
     }
-    return t;
+    const headCells = rawHead.slice(0, L.cols).map((h, ci) => cell(h, `tables.${ti}.head.${ci}`, true));
+    const body = settleRows(rawRows.slice(0, rowMax).map((row, ri) => rowOf(row, `tables.${ti}.rows.${ri}`, count)));
+    const over = settleRows(
+      count ? rawRows.slice(L.rows, L.rows + EXTRA_LIMITS.rows).map((row, k) => rowOf(row, `tables.${ti}.rows.${L.rows + k}`, false)) : [],
+    );
+    const head = headCells.map((c) => c.text);
+    const fileCells: [number, number][] = [...headCells.flatMap((c, ci): [number, number][] => (c.file && c.text ? [[-1, ci]] : [])), ...body.fileCells];
+    // 표 이름: 길이 · 개인정보 · 막이(원칙 1 포함 — 자료 글자(파일 · 글자 + 파일이면 이 표 칸 · quote 도) 그대로인 숫자 · 학년 · 학교만 허용)
+    const where = `tables.${ti}.caption`;
+    const capRaw = str(o.caption).replace(/[\r\n\t]+/gu, ' ');
+    const fromFiles = [...head, ...body.rows.flat(), ...quotesSoFar()].filter(Boolean).map((x) => ({ source: '파일에서 읽은 글자', text: x, fromReference: true }));
+    const capAllow: AllowSource[] = fileOnly ? fromFiles : [{ source: '자료', text: ctx.text }, ...(mixed ? fromFiles : [])];
+    let caption = '';
+    if (squash(capRaw) === '') caption = '';
+    else if (chars(squash(capRaw)) > L.caption) blanked.push({ where, problem: 'too_long' });
+    else if (!guarded(capRaw, where, 'caption', capAllow)) caption = sentence(capRaw, where);
+    const table: Table = { caption, head, rows: body.rows, ...(mixed && fileCells.length ? { file_cells: fileCells } : {}) };
+    return { table, overflow: over.rows };
   };
   const rawTables = arr(r.tables);
   trimmed.tables = Math.max(0, rawTables.length - L.tables);
-  const tables: Table[] = rawTables
-    .slice(0, L.tables)
-    .map((t, ti) => {
-      const o = rec(t);
-      const rawHead = arr(o.head);
-      const rawRows = arr(o.rows);
-      trimmed.rows += Math.max(0, rawRows.length - L.rows);
-      trimmed.cols += Math.max(0, rawHead.length - L.cols);
-      const head = rawHead.slice(0, L.cols).map((h, ci) => cell(h, `tables.${ti}.head.${ci}`, true));
-      const rows = rawRows.slice(0, L.rows).map((row, ri) => {
-        const cells = arr(row);
-        trimmed.cols += Math.max(0, cells.length - L.cols);
-        return cells.slice(0, L.cols).map((c, ci) => cell(c, `tables.${ti}.rows.${ri}.${ci}`));
-      });
-      // 표 이름: 길이 · 개인정보 · 막이(원칙 1 포함 — 자료(파일이면 이 표 칸 · quote) 글자 그대로인 숫자 · 학년 · 학교만 허용)
-      const where = `tables.${ti}.caption`;
-      const capRaw = str(o.caption).replace(/[\r\n\t]+/gu, ' ');
-      const capAllow: AllowSource[] = file
-        ? [...head, ...rows.flat(), ...points.flatMap((p) => p.quotes), ...sections.flatMap((s) => s.quotes)].filter(Boolean).map((x) => ({ source: '파일에서 읽은 글자', text: x, fromReference: true }))
-        : [{ source: '자료', text: ctx.text }];
-      let caption = '';
-      if (squash(capRaw) === '') caption = '';
-      else if (chars(squash(capRaw)) > L.caption) blanked.push({ where, problem: 'too_long' });
-      else if (!guarded(capRaw, where, 'caption', capAllow)) caption = sentence(capRaw, where);
-      return { caption, head, rows: rows.filter((row) => row.some(Boolean)) };
-    })
-    .filter((t) => t.rows.length > 0);
+  const extra: Extra = { tables: [], rows: [], classes: [] };
+  const tables: Table[] = [];
+  rawTables.slice(0, L.tables).forEach((t, ti) => {
+    const { table, overflow } = tableOf(t, ti, L.rows, true);
+    if (table.rows.length === 0) return;
+    tables.push(table);
+    if (overflow.length) extra.rows.push({ table: tables.length - 1, rows: overflow });
+  });
+  rawTables.slice(L.tables, L.tables + EXTRA_LIMITS.tables).forEach((t, k) => {
+    const { table } = tableOf(t, L.tables + k, EXTRA_LIMITS.rows, false);
+    if (table.rows.length) extra.tables.push(table);
+  });
 
   // 칸(facts)
   const f = rec(r.facts);
-  const note = (where: string, x: FactField) => {
+  /** 칸 하나 맞대기 + 빈칸 기록. 파일이 있을 때 이름 의심만이면 그 낱말을 이름 아님으로 다시 맞대 name_suspects 로 */
+  const note = (where: string, kind: FieldKind, claim: unknown): FactField => {
+    let x = checkField(kind, claim, ctx);
+    if (x.problem === 'pending_name') {
+      const c = rec(claim);
+      const given = Array.isArray(c.value) ? c.value.map(String).join(',') : str(c.value) || (typeof c.value === 'number' ? String(c.value) : '');
+      const p = privacyOfAll([squash(str(c.quote)), given.normalize('NFC')], ctx);
+      const words = p && p.kind === 'suspect' ? p.words : [];
+      const restored = checkField(kind, claim, { ...ctx, notNames: [...(ctx.notNames ?? []), ...words] });
+      if (restored.status !== 'empty' && words.length) nameSuspects.push({ where, words, field: restored });
+      else x = restored.status === 'empty' && restored.problem ? restored : x;
+    }
     if (x.problem) {
       blanked.push({ where, problem: x.problem });
       if (x.problem === 'not_in_source') rejectedQuotes += 1;
     }
     return x;
   };
+  const classOf = (c: unknown, i: number) => {
+    const o = rec(c);
+    return Object.fromEntries(CLASS_KEYS.map((k) => [k, note(`facts.classes.${i}.${k}`, CLASS_KIND[k], o[k])])) as ClassFacts;
+  };
   const rawClasses = arr(f.classes);
   trimmed.classes = Math.max(0, rawClasses.length - L.classes);
   const classes = rawClasses
     .slice(0, L.classes)
-    .map((c, i) => {
-      const o = rec(c);
-      return Object.fromEntries(CLASS_KEYS.map((k) => [k, note(`facts.classes.${i}.${k}`, checkField(CLASS_KIND[k], o[k], ctx))])) as ClassFacts;
-    })
+    .map((c, i) => classOf(c, i))
+    .filter((c) => !allEmpty(c));
+  extra.classes = rawClasses
+    .slice(L.classes, L.classes + EXTRA_LIMITS.classes)
+    .map((c, k) => classOf(c, L.classes + k))
     .filter((c) => !allEmpty(c));
   const ev = rec(f.event);
-  const eventFacts = Object.fromEntries(EVENT_KEYS.map((k) => [k, note(`facts.event.${k}`, checkField(EVENT_KIND[k], ev[k], ctx))])) as EventFacts;
+  const eventFacts = Object.fromEntries(EVENT_KEYS.map((k) => [k, note(`facts.event.${k}`, EVENT_KIND[k], ev[k])])) as EventFacts;
   const rawDates = arr(f.dates);
   trimmed.dates = Math.max(0, rawDates.length - L.dates);
   const dates: DateFact[] = rawDates
@@ -566,8 +726,8 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
     .map((d, i) => {
       const o = rec(d);
       return {
-        date: note(`facts.dates.${i}.date`, checkField('date', { value: o.date, quote: o.quote }, ctx)),
-        label: note(`facts.dates.${i}.label`, checkField('label', { value: o.label, quote: o.quote }, ctx)),
+        date: note(`facts.dates.${i}.date`, 'date', { value: o.date, quote: o.quote }),
+        label: note(`facts.dates.${i}.label`, 'label', { value: o.label, quote: o.quote }),
       };
     })
     .filter((d) => d.date.status !== 'empty');
@@ -584,6 +744,58 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
     })
     .filter(Boolean);
 
+  // 문장 검사: 자료 글자 그대로인 숫자 · 학년 · 학교 낱말은 허용(파일은 응답의 quote · 표 칸을 "확인 필요" 출처로, 글자 + 파일은 둘 다)
+  const fromFile: AllowSource[] = [
+    ...quotesSoFar().map((t) => ({ source: '파일에서 읽은 글자', text: t, fromReference: true })),
+    ...tables
+      .flatMap((t) => [...t.head, ...t.rows.flat()])
+      .filter(Boolean)
+      .map((t) => ({ source: '파일에서 읽은 표', text: t, fromReference: true })),
+  ];
+  const allowTerms: AllowSource[] = fileOnly ? fromFile : [{ source: '자료', text: ctx.text }, ...(mixed ? fromFile : [])];
+  const guardCtx = { knownNames: ctx.knownNames, notNames: ctx.notNames, schoolNames: ctx.schoolNames, allowTerms, allowGeneric: true, limits: EXTRACT_TEXT_LIMITS };
+
+  // 문장 하나만 빼기: 제목 · 요점 · 소제목 · 단락을 따로 본다(길이는 빼고 — 길이는 남은 글 전체로 본다)
+  const dropped: Dropped[] = [];
+  const blockOf = (text: string, field: AiField): { rule: string; match: string; why: string } | null => {
+    const one =
+      field === 'heading'
+        ? { title: '', summary: '', body: '', sections: [{ heading: text, text: '' }] }
+        : { title: field === 'title' ? text : '', summary: field === 'summary' ? text : '', body: field === 'body' ? text : '' };
+    const h = aiTextCheck(one, guardCtx).hits.find((x) => x.field === field && x.level === 'block' && x.rule !== 'length');
+    return h ? { rule: h.rule, match: h.match, why: h.why } : toneBlockOf(text);
+  };
+  const keep = (text: string, where: string, field: AiField): string => {
+    if (!text) return '';
+    const b = blockOf(text, field);
+    if (!b) return text;
+    const hide = HIDDEN_DROP_RULES.has(b.rule);
+    dropped.push({ where, text: hide ? '' : text, rule: b.rule, match: hide ? '' : b.match, why: b.why });
+    return '';
+  };
+  const hadTitle = squash(str(r.title)) !== '';
+  title = keep(title, 'title', 'title');
+  const points: Point[] = pointsAt.map(({ i, point }) => ({ ...point, text: keep(point.text, `points.${i}`, 'summary') })).filter((p) => p.text !== '');
+  const sectionsAll = sectionsAt.map(({ i, heading, paragraphs, ...q }) => {
+    const o = rec(rawSections[i]);
+    const section: Section = {
+      heading: keep(heading, `sections.${i}.heading`, 'heading'),
+      paragraphs: paragraphs.map(({ k, text }) => keep(text, `sections.${i}.paragraphs.${k}`, 'body')).filter(Boolean),
+      ...q,
+    };
+    return {
+      section,
+      // AI 가 준 소제목 · 단락을 검사 · 개인정보로 뺐나(AI 가 처음부터 비운 것과 나눈다)
+      headingTaken: squash(str(o.heading)) !== '' && section.heading === '',
+      hadParagraphs: arr(o.paragraphs).slice(0, 2).some((p) => squash(str(p)) !== ''),
+    };
+  });
+  const keptSections = sectionsAll.filter((x) => x.section.heading !== '' || x.section.paragraphs.length > 0);
+  const sections: Section[] = keptSections.map((x) => x.section);
+  // 빈 소제목 · 빈 본문이 모두 뺀 탓이면 걸림이 아니다
+  const headingEmptyTaken = keptSections.filter((x) => x.section.heading === '').every((x) => x.headingTaken);
+  const bodyEmptyTaken = keptSections.filter((x) => x.section.paragraphs.length === 0).every((x) => x.hadParagraphs);
+
   const extracted: Extracted = {
     kind_suggest,
     title,
@@ -594,30 +806,20 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
     omitted,
   };
 
-  // 문장 검사: 자료 글자 그대로인 숫자 · 학년 · 학교 낱말은 허용(파일은 응답의 quote · 표 칸을 "확인 필요" 출처로)
-  const allowTerms: AllowSource[] = file
-    ? [
-        ...[...points.flatMap((p) => p.quotes), ...sections.flatMap((s) => s.quotes)].map((t) => ({ source: '파일에서 읽은 글자', text: t, fromReference: true })),
-        ...tables.flatMap((t) => [...t.head, ...t.rows.flat()]).filter(Boolean).map((t) => ({ source: '파일에서 읽은 표', text: t, fromReference: true })),
-      ]
-    : [{ source: '자료', text: ctx.text }];
+  // 남은 글 다시 보기(길이 · 혹시 남은 걸림)
   const draft = {
     title,
     summary: points.map((p) => p.text).join(' '),
     body: '',
     sections: sections.map((s) => ({ heading: s.heading, text: s.paragraphs.join('\n\n') })),
   };
-  const check: AiCheckResult = aiTextCheck(draft, {
-    knownNames: ctx.knownNames,
-    notNames: ctx.notNames,
-    schoolNames: ctx.schoolNames,
-    allowTerms,
-    allowGeneric: true,
-    limits: EXTRACT_TEXT_LIMITS,
-  });
-  // 요점 · 소제목 단락이 없는 것은 걸림이 아니다(메모 하나로 칸만 채우는 경우)
+  const check: AiCheckResult = aiTextCheck(draft, guardCtx);
+  // 요점 · 소제목 단락이 없는 것은 걸림이 아니다(메모 하나로 칸만 채우는 경우). 제목 · 소제목 · 단락을 검사 · 개인정보로 뺐으면 그 빈칸도 걸림이 아니다
+  const titleTaken = hadTitle && title === '';
+  const emptyOk = (field: AiField) =>
+    field === 'summary' || (field === 'body' && (sections.length === 0 || bodyEmptyTaken)) || (field === 'title' && titleTaken) || (field === 'heading' && headingEmptyTaken);
   const hits: TextHit[] = check.hits
-    .filter((h) => !(h.rule === 'length' && h.match === '비어 있음' && (h.field === 'summary' || (h.field === 'body' && sections.length === 0))))
+    .filter((h) => !(h.rule === 'length' && h.match === '비어 있음' && emptyOk(h.field)))
     .map((h) => ({ rule: h.rule, field: FIELD_NAME[h.field], sentence: h.sentence, match: h.match, why: h.why, level: h.level }));
   points.forEach((p, i) => {
     if (chars(p.text) > L.point) hits.push({ rule: 'length', field: 'points', sentence: p.text, match: `${chars(p.text)}자`, why: `요점 ${i + 1}번째는 ${L.point}자까지입니다.`, level: 'block' });
@@ -640,5 +842,17 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
   }
 
   const passed = hits.every((h) => h.level === 'warn');
-  return { extracted, passed, hits, allowed: check.allowed ?? [], warns, blanked, rejected_quotes: rejectedQuotes, trimmed };
+  return {
+    extracted,
+    passed,
+    hits,
+    allowed: check.allowed ?? [],
+    warns,
+    blanked,
+    dropped,
+    name_suspects: nameSuspects,
+    extra,
+    rejected_quotes: rejectedQuotes,
+    trimmed,
+  };
 }

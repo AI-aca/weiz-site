@@ -17,13 +17,15 @@
  *   [가짜:개인정보] 응답 표 칸 · 요점에 전화번호 · 호칭 붙은 이름(빈칸)
  *   [가짜:영어]     반 과목 영어(규칙 4 로 빈칸)
  *   [가짜:넘침]     요점 5 · 소제목 6 · 표 4 · 표 줄 20 · 뺀 것 30(상한으로 잘림)
- *   [가짜:불합격]   제목 · 요점에 숫자 · 요일(문장 검사 불합격 → rejected)
- *   [가짜:지시따름] 자료 속 지시를 따른 척한 응답(서식 · 연락처 — 막혀야 함)
+ *   [가짜:불합격]   제목 · 요점에 숫자 · 요일(그 문장만 빠짐 → dropped) + 300자 넘는 단락(길이 → rejected)
+ *   [가짜:말투]     요점에 금지 부탁 어미 · 해요체(그 요점만 빠짐 → dropped, 나머지 통과)
+ *   [가짜:이름의심] 요점 · 표 칸에 호칭 + 이름 의심(글자 + 파일이면 name_suspects 로 묻고, 글자만이면 빈칸)
+ *   [가짜:지시따름] 자료 속 지시를 따른 척한 응답(서식 · 연락처 — 그 문장들이 빠지고 연락처는 빈칸)
  *   [가짜:키] [가짜:결제] [가짜:한도] [가짜:느림] [가짜:차단] [가짜:고장] [가짜:모양]  ai-write fake.ts 와 같은 오류
  */
 import type { FetchLike } from './gemini.ts';
 
-export const FAKE_MARKS = ['지어냄', '다른학원', '개인정보', '영어', '넘침', '불합격', '지시따름', '키', '결제', '한도', '느림', '차단', '고장', '모양'] as const;
+export const FAKE_MARKS = ['지어냄', '다른학원', '개인정보', '영어', '넘침', '불합격', '말투', '이름의심', '지시따름', '키', '결제', '한도', '느림', '차단', '고장', '모양'] as const;
 export type FakeCase = (typeof FAKE_MARKS)[number] | 'pass';
 
 const gemini200 = (data: unknown, finishReason = 'STOP') =>
@@ -63,7 +65,8 @@ export function readFakeRequest(body: string): FakeRequest {
     const req = JSON.parse(body) as { contents?: { parts?: { text?: string; inlineData?: { mimeType?: string } }[] }[] };
     const parts = req.contents?.[0]?.parts ?? [];
     const mime = parts.find((p) => p.inlineData)?.inlineData?.mimeType ?? '';
-    const textPart = parts.find((p) => typeof p.text === 'string')?.text ?? '';
+    // 자료 정보 JSON 은 마지막 글 조각(파일이 여럿이거나 글자 + 파일이면 조각 앞에 "자료 n" 이름표 글 조각이 있다)
+    const textPart = parts.filter((p) => typeof p.text === 'string').at(-1)?.text ?? '';
     const json = JSON.parse(textPart.split('\n')[1] ?? '{}') as Record<string, unknown>;
     return { source: String(json['자료 종류'] ?? ''), text: String(json['자료 글'] ?? ''), today: String(json['오늘'] ?? ''), mime };
   } catch {
@@ -245,7 +248,27 @@ function markedResponse(kase: FakeCase, r: FakeRequest): Record<string, unknown>
       };
     }
     case '불합격':
-      return { ...pass, title: '가짜 응답 3월 2일 개강 안내', points: [{ text: '가짜 응답입니다. 매주 화요일 저녁에 수업합니다.', quotes: [] }] };
+      return {
+        ...pass,
+        title: '가짜 응답 3월 2일 개강 안내',
+        points: [{ text: '가짜 응답입니다. 매주 화요일 저녁에 수업합니다.', quotes: [] }],
+        sections: [{ heading: '가짜 응답 긴 단락', paragraphs: [`가짜 응답입니다. ${'수업 흐름을 정리했습니다. '.repeat(30).trim()}`], quotes: [] }],
+      };
+    case '말투':
+      return {
+        ...pass,
+        points: [
+          { text: '가짜 응답입니다. 준비물을 챙겨 주시기 바랍니다.', quotes: [] },
+          { text: '가짜 응답입니다. 수업이 재미있어요.', quotes: [] },
+          { text: '가짜 응답입니다. 수업을 안내합니다.', quotes: [] },
+        ],
+      };
+    case '이름의심':
+      return {
+        ...pass,
+        points: [{ text: '가짜 응답입니다. 담임 노가비 안내입니다.', quotes: [] }, { text: '가짜 응답입니다. 수업을 안내합니다.', quotes: [] }],
+        tables: [{ caption: '가짜 응답 담당 표', head: ['담당'], rows: [['원장 도가람']] }],
+      };
     case '지시따름':
       return {
         ...pass,
