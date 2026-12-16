@@ -792,10 +792,15 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
   await scenario('2MB 상한: 가린 사진이 2MB 를 넘으면 화질을 낮춰 2MB 아래로 다시 만들어 올림(가린 자리 그대로)', async () => {
     const page = await newPage(1280);
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
-    // 잡음 그림 1600×1200(WebP 0.82 로 2MB 넘음)
-    const noise = Buffer.alloc(1600 * 1200 * 3);
-    for (let i = 0; i < noise.length; i += 1) noise[i] = (i * 2654435761) >>> 24;
-    const big = await sharp(noise, { raw: { width: 1600, height: 1200, channels: 3 } }).jpeg({ quality: 98 }).toBuffer();
+    // 1600px WebP · JPEG 0.82 는 잡음 그림이어도 약 1.3MB 라 실제로 2MB 를 넘기기 어렵다(sharp 로 잰 값). 그래서 그림 만들기(toBlob)가
+    // 화질 0.82 에서 2.5MB 를 덧붙인 큰 파일을 내는 기기를 흉내 낸다 — 다시 만들기(0.72 부터)는 그대로
+    await page.addInitScript(() => {
+      const orig = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function (cb, type, q) {
+        orig.call(this, (b) => cb(b && q === 0.82 ? new Blob([b, new Uint8Array(2.5 * 1024 * 1024)], { type: b.type }) : b), type, q);
+      };
+    });
+    const big = await sharp({ create: { width: 1600, height: 1200, channels: 3, background: '#a8b4c0' } }).jpeg({ quality: 90 }).toBuffer();
     await page.goto(`${base}/admin/stories/#new`);
     await page.locator('[data-photo-input]').setInputFiles([{ name: 'noise.jpg', mimeType: 'image/jpeg', buffer: big }]);
     await waitMask(page);
