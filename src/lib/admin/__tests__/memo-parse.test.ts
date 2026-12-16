@@ -1204,3 +1204,90 @@ test('모든 시험 메모: 모든 값 · 반 칸 · 일정 줄의 quote 가 메
   }
   assert.ok(values > 300, `확인한 값 ${values}개`);
 });
+
+// ── 한 줄에 반 하나(흐름 점검 1217 찾은 것 1번): 빈 줄 없이 줄바꿈 1번으로 나열해도 반마다 하나, 칸이 섞이지 않음 ──
+
+const LVL = ['초', '중', '고'] as const;
+/** i 번째 한 줄 반(이름 · 과목 · 학년 · 요일 · 시간 · 개강일이 모두 든 줄) */
+function oneLine(i: number, tail = ''): { line: string; grade: string; days: string[]; start: string } {
+  const lv = LVL[i % 3];
+  const n = (i % 3) + 1;
+  const grade = `${lv}${n}`;
+  const [subject, kind] = i % 2 ? ['과학', '탐구과학반'] : ['수학', '심화수학반'];
+  const days = i % 2 ? ['화', '목'] : ['월', '수'];
+  const h = 14 + (i % 7);
+  return { line: `${grade} ${kind} ${subject} ${grade} ${days.join('')} ${h}:00~${h + 2}:00 3월 ${2 + (i % 5)}일 개강${tail}`, grade, days, start: `${h}:00` };
+}
+const rowsOf = (memo: string) => readClasses(memo, O).classes.map(classRowOf);
+
+for (const n of [3, 5, 12]) {
+  test(`한 줄 반 ${n}줄(빈 줄 없음): 반 ${n}개 · 이름 · 학년 · 요일 · 시작 시각이 그 줄 값`, () => {
+    const lines = Array.from({ length: n }, (_, i) => oneLine(i));
+    const rows = rowsOf(lines.map((l) => l.line).join('\n'));
+    assert.equal(rows.length, n, JSON.stringify(rows.map((r) => r.name)));
+    rows.forEach((r, i) => {
+      assert.deepEqual([r.grade, r.days, r.start_time], [lines[i].grade, lines[i].days, lines[i].start], `반 ${i + 1}`);
+      assert.ok(r.name.startsWith(lines[i].grade), r.name);
+    });
+  });
+}
+
+test('한 줄 반: 줄 끝 빈칸 · 탭 · CRLF 가 있어도 반마다 하나', () => {
+  const lines = Array.from({ length: 4 }, (_, i) => oneLine(i, ['  ', '\t', ' \t ', ''][i]));
+  const rows = rowsOf(lines.map((l) => l.line).join('\r\n'));
+  assert.deepEqual(rows.map((r) => [r.grade, r.days.join('')]), lines.map((l) => [l.grade, l.days.join('')]));
+});
+
+test('한 줄 반과 여러 줄 반(빈 줄로 나눔)이 섞여도 반마다 하나 · 칸이 섞이지 않음', () => {
+  const memo = [
+    oneLine(0).line,
+    oneLine(1).line,
+    '',
+    '반 이름: [가짜] 중3 내신반',
+    '과목: 수학',
+    '금 19:00~21:00',
+    '',
+    oneLine(2).line,
+  ].join('\n');
+  const rows = rowsOf(memo);
+  assert.deepEqual(
+    rows.map((r) => [r.name, r.grade, r.days.join(''), r.start_time]),
+    [
+      [rowsOf(oneLine(0).line)[0].name, '초1', '월수', '14:00'],
+      [rowsOf(oneLine(1).line)[0].name, '중2', '화목', '15:00'],
+      ['[가짜] 중3 내신반', '중3', '금', '19:00'],
+      [rowsOf(oneLine(2).line)[0].name, '고3', '월수', '16:00'],
+    ],
+  );
+});
+
+test('반 이름에 숫자가 든 한 줄 반(수학2반 · 물리1 · A1반)도 반마다 하나', () => {
+  const memo = ['중1 수학2반 중1 월수 17:00~19:00', '고2 물리1 심화반 고2 화목 18:00~20:00', '초4 A1반 초4 금 15:00~17:00'].join('\n');
+  const rows = rowsOf(memo);
+  assert.deepEqual(rows.map((r) => [r.grade, r.days.join(''), r.start_time]), [
+    ['중1', '월수', '17:00'],
+    ['고2', '화목', '18:00'],
+    ['초4', '금', '15:00'],
+  ]);
+});
+
+test('학년 뒤 요일("중2 월, 수"): 학년 숫자를 달("2 월")로 읽지 않고 요일이 모두 남음', () => {
+  for (const [memo, days] of [
+    ['중2 월, 수 18:00~20:00', ['월', '수']],
+    ['초5 월수 16:00', ['월', '수']],
+    ['고1 월 수 금 19:00', ['월', '수', '금']],
+    ['중3 화·목 17:00', ['화', '목']],
+  ] as const) {
+    assert.deepEqual(readMemo(memo, O).days.map((d) => d.value), [days], memo);
+  }
+  // 달 하나만 적은 꼴은 지금처럼 "날 없는 달"
+  assert.ok(readMemo('3월 개강', O).unread.some((u) => u.reason === 'noDay'));
+});
+
+test('한 줄에 같은 학년 반 둘("중1 월수 17:00, 중1 화목 19:00")은 지금처럼 반 둘(요일 · 시각 뒤에 다시 나온 학년은 새 반)', () => {
+  const rows = rowsOf('중1 월수 17:00~19:00, 중1 화목 19:00~21:00');
+  assert.deepEqual(rows.map((r) => [r.grade, r.days.join(''), r.start_time]), [
+    ['중1', '월수', '17:00'],
+    ['중1', '화목', '19:00'],
+  ]);
+});
