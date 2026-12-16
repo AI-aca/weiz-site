@@ -11,6 +11,7 @@
 import { TEMPLATES, templateReady, type ClassRow, type TemplateCode } from '../post-template.ts';
 import type { EventForm } from './post-event-input.ts';
 import { scopeAllowed } from '../posts.ts';
+import { euroRo } from '../josa.ts';
 
 // ── 파일 ─────────────────────────────────────────────
 
@@ -97,6 +98,8 @@ export const MF_TEXT = {
   gateGo: (label: string, where = '글 만들기') => `${where}에서 ${label} 쓰기`,
   /** 관문 아래 한 줄: 읽은 글자 · 사진은 넘어가지 않는다(다시 써야 함을 미리 알림) */
   gateNoText: '자료의 글자 · 사진은 넘어가지 않습니다. 그 화면에서 다시 써 주세요.',
+  /** [자료 읽기]를 눌러 막혔을 때 아래 알림(관문 글은 위 상자에만 — 같은 글 두 번 금지) */
+  gateBlocked: (go: string) => `이 종류는 자료를 읽지 않습니다. 위 [${go}]를 눌러 주세요.`,
   privacy: '학생 이름 · 전화번호가 든 자료는 올리지 마세요',
   docxNote: '워드 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
   hwpNote: '한글 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
@@ -117,7 +120,7 @@ export const MF_TEXT = {
   kindSuggest: (label: string) => `AI 제안: ${label}`,
   kindKeep: '이대로',
   kindOther: '다른 종류',
-  kindChosen: (label: string) => `${label}(으)로 만듭니다.`,
+  kindChosen: (label: string) => `${label}${euroRo(label)} 만듭니다.`,
   newsletter: '소식지는 [직접 쓰기]의 소식지 틀에서 일정 메모로 채웁니다. 이 자료는 일반 공지로 만듭니다.',
   /** 소식지(자료로 만들기 C2): AI 문장은 쓰지 않고 일정 · 표만 소식지 칸으로 */
   nlNote: '소식지는 AI 문장을 쓰지 않습니다. 자료의 일정은 주요 일정으로, 표는 소식 카드로 넣습니다.',

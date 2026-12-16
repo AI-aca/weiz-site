@@ -192,7 +192,7 @@ async function fileErrorNearButtons(page) {
 // 자료 읽기 요청(source 가 있는 것) — 화면을 열 때의 판 확인 요청({} — AI · 기록 없음)은 따로 센다
 const fnCalls = (log) => log.filter((l) => l.method === 'FN' && l.table === 'ai-extract' && l.body && 'source' in l.body);
 const probeCalls = (log) => log.filter((l) => l.method === 'FN' && l.table === 'ai-extract' && !(l.body && 'source' in l.body));
-/** [자료 읽기] — 짧은 글자 자료면 먼저 뜨는 "무엇을 만들까요?" 상자는 [이대로 읽기]로 지난다 */
+/** [자료 읽기] — 짧은 글자 자료면 먼저 뜨는 "빠진 것만 알려 주세요" 상자는 [이대로 읽기]로 지난다 */
 async function readOn(page) {
   await page.locator('[data-mf-read]').click();
   await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-ai-ask="input"], [data-mf-error]:not([hidden])').first().waitFor();
@@ -600,7 +600,7 @@ test('360px 사진 → 1600px 로 줄여 인라인 · 사람 이름 물음 → n
   });
   await page.goto(`${base}/admin/make-from/`);
   await page.getByLabel('메모 붙여넣기').fill('[가짜] 민준이가 발표했습니다. 중1 수학반 3월 2일 개강');
-  // 짧은 메모: 먼저 "무엇을 만들까요?"(한 번만) → [이대로 읽기] → 보내기 전에 이름을 묻는다(서버에 가지 않음)
+  // 짧은 메모: 먼저 "빠진 것만 알려 주세요"(한 번만) → [이대로 읽기] → 보내기 전에 이름을 묻는다(서버에 가지 않음)
   await page.locator('[data-mf-read]').click();
   await page.locator('[data-mf-before]').waitFor();
   assert.equal(fnCalls(log).length, 0);
@@ -690,7 +690,9 @@ for (const width of [360, 1280]) {
     assert.equal(await gate.locator('[data-mf-gate-go]').getAttribute('href'), '/admin/write/?template=class_look');
     await page.getByLabel('메모 붙여넣기').fill(`${M1} 문의 ${PHONE}`);
     await page.locator('[data-mf-read]').click();
-    assert.match(await errorText(page), /글 만들기 화면에서 씁니다/);
+    assert.equal(await errorText(page), '이 종류는 자료를 읽지 않습니다. 위 [글 만들기에서 수업 살펴보기 쓰기]를 눌러 주세요.');
+    assert.equal((await page.locator('main').textContent()).split('사진 얼굴 가리기를 거쳐야').length, 2, '관문 글은 한 번만');
+    assert.match(await gate.textContent(), /^수업 살펴보기는 사진 얼굴 가리기/, '받침에 맞는 조사');
     assert.equal(fnCalls(log).length, 0, '관문 틀인데 보냄');
     await checkScreen(page, `① 관문 ${width}`, width);
     await shot(page, `11-gate-${width}.png`);
@@ -763,7 +765,7 @@ test('360px 새 판: 반 표 여럿 → 프로그램이 모두 읽어 반 칸에
   await shot(page, '13-classes-360.png');
 });
 
-test('360px 새 판: 짧은 메모 → "무엇을 만들까요?" 한 번 → 넣은 값은 보낼 글 끝 줄로 · [넣고 읽기]', async () => {
+test('360px 새 판: 짧은 메모 → "빠진 것만 알려 주세요" 한 번 → 넣은 값은 보낼 글 끝 줄로 · [넣고 읽기]', async () => {
   const page = await newPage(360);
   const fake = extractFn({ build: true });
   const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': fake } });
@@ -780,6 +782,12 @@ test('360px 새 판: 짧은 메모 → "무엇을 만들까요?" 한 번 → 넣
   await page.locator('[data-mf-before-field="b.date"]').fill('2027-01-16');
   await page.locator('[data-mf-before-field="b.place"]').fill('[가짜] 3층 강의실');
   assert.equal(fnCalls(log).length, 0);
+  // 위 칸 이름과 다른 제목 · 주 단추는 [넣고 읽기] 하나(아래 [자료 읽기]는 흐리게 막음)
+  assert.equal(await page.locator('#mf-before-h').textContent(), '빠진 것만 알려 주세요');
+  const readBtn = page.locator('[data-mf-read]');
+  assert.ok(await readBtn.isDisabled(), '되묻기 동안 아래 [자료 읽기] 막힘');
+  assert.ok(!(await readBtn.getAttribute('class')).includes('adm-btn--primary'));
+  assert.equal(await page.locator('.adm-btn--primary:visible').count(), 1, '짙은 주 단추 하나');
   await checkScreen(page, '① 되묻기 360', 360);
   await shot(page, '14-before-360.png');
   await page.locator('[data-mf-before-send]').click();
@@ -1094,7 +1102,7 @@ for (const width of [360, 1280]) {
     await readOn(page);
     await stage(page, 'kind');
     assert.equal(await page.locator('[data-mf-suggest]').getAttribute('data-mf-suggest'), 'newsletter');
-    assert.match(await page.locator('[data-mf-suggest]').textContent(), /소식지\(으\)로 만듭니다/);
+    assert.match(await page.locator('[data-mf-suggest]').textContent(), /소식지로 만듭니다/);
     await page.locator('[data-mf-keep]').click();
     await stage(page, 'check');
     assert.equal(await page.locator('[data-mf-stage]').getAttribute('data-mf-template'), 'newsletter');
@@ -1132,7 +1140,7 @@ test('360px ① 센터 이모저모: 보내지 않고 센터 이야기 글쓰기
   assert.equal(await gate.locator('[data-mf-gate-go]').textContent(), '센터 이야기 글쓰기에서 센터 이모저모 쓰기');
   await page.getByLabel('메모 붙여넣기').fill(`${M1} 안내입니다. 겨울 특강도 함께 엽니다.`);
   await page.locator('[data-mf-read]').click();
-  assert.match(await errorText(page), /센터 이야기 글쓰기 화면에서 씁니다/);
+  assert.match(await errorText(page), /위 \[센터 이야기 글쓰기에서 센터 이모저모 쓰기\]를 눌러 주세요/);
   assert.equal(fnCalls(log).length, 0);
   await checkScreen(page, '① 이모저모 관문 360', 360);
   await shot(page, '24-gate-daily-360.png');

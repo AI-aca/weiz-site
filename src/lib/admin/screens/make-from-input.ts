@@ -8,7 +8,8 @@
  *     off(mode_off) = 꺼짐 안내 + [직접 쓰기].
  *   여러 파일(new): 고른 자료 목록 — 줄마다 이름 · 크기 · [위로] [아래로] [자료 빼기], "파일 n/6", 워드 · 한글은 이 기기에서 글자로, PDF · 사진은 파일째.
  *     차례 그대로 AI 에 간다. 상한은 ../make-from-files.ts(서버 request.ts 와 같음).
- *   보내기 전 되묻기: 글자 자료가 짧거나 규칙 읽기로 아무것도 못 읽으면 한 번만 "무엇을 만들까요?" + 그 틀 필수 칸 → [넣고 읽기] · [이대로 읽기].
+ *   보내기 전 되묻기: 글자 자료가 짧거나 규칙 읽기로 아무것도 못 읽으면 한 번만 "빠진 것만 알려 주세요" + 그 틀 필수 칸 → [넣고 읽기] · [이대로 읽기].
+ *     열린 동안 아래 고정 줄 [자료 읽기]는 흐리게(막음) — 주 단추는 상자의 [넣고 읽기] 하나.
  *   수업 살펴보기 · 학습노트를 고르면 보내지 않고 글 만들기 화면(사진 얼굴 가리기)으로 안내한다.
  *   사람 이름 물음은 글 만들기 화면과 같은 상자 · 같은 글자(../ai-ask.ts askBox + ../ai-write.ts AI_TEXT).
  */
@@ -581,7 +582,14 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
           { class: 'adm-form__actions', 'data-count': '2' },
           h(
             'button',
-            { type: 'button', class: 'adm-btn adm-btn--primary', 'data-mf-read': '', 'data-mf-busy': '', disabled: st.busy || Boolean(st.picking), onclick: () => void read() },
+            {
+              type: 'button',
+              class: st.before === 'open' ? 'adm-btn' : 'adm-btn adm-btn--primary',
+              'data-mf-read': '',
+              'data-mf-busy': '',
+              disabled: st.busy || Boolean(st.picking) || st.before === 'open',
+              onclick: () => void read(),
+            },
             MF_TEXT.read,
           ),
           h('a', { class: 'adm-btn', href: '/admin/write/', 'data-mf-direct': '' }, MF_TEXT.directLink),
@@ -614,7 +622,7 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
     if (isGated(st.kindHint)) {
       // 수업 살펴보기 · 학습노트: 보내지 않는다(사진 얼굴 가리기가 있는 글 만들기로)
       root.querySelector<HTMLElement>('[data-mf-gate-go]')?.focus();
-      return host.showError(MF_TEXT.gate(gateLabel(st.kindHint), gateWhere(st.kindHint)));
+      return host.showError(MF_TEXT.gateBlocked(MF_TEXT.gateGo(gateLabel(st.kindHint), gateWhere(st.kindHint))));
     }
     const lvl = rules();
     const memoOn = Boolean(st.memo.trim());
