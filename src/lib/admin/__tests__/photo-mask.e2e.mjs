@@ -306,7 +306,7 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
       await checkScreen(page, `사진 칸 ${width}`, width);
 
       // 순서: 3번째(옆얼굴)를 앞으로, 1번째 빼기 → 2장(3장 관문에 걸림)
-      await page.getByRole('button', { name: '3번 사진 앞으로' }).click();
+      await page.getByRole('button', { name: '3번 사진 위로' }).click();
       const after = await badges(page);
       assert.deepEqual(after, [b[0], b[2], b[1]]);
       await page.locator('.adm-photo[data-status="ready"]').nth(0).locator('[data-remove]').click();
