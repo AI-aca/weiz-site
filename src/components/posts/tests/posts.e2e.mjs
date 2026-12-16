@@ -1816,13 +1816,13 @@ test('입시정보 틀: 바로 보기 창(PostModal)도 글 화면 스타일 그
  * 캡처: reports/posts-fake/bundle-{장수}-{폭}.png · lightbox-{폭}.png
  */
 const BUNDLE_PATH = { 251: '/songdo/stories/251/', 252: '/songdo/stories/252/' };
-/** 폭별 줄마다 장수(6칸 격자 — post-body.ts bundleCells). 3장은 360 위 1 + 아래 2, 768 이상 한 줄 */
+/** 폭별 줄마다 장수(6칸 격자 — post-body.ts bundleCells). 3장은 360 위 1 + 아래 2, 768 이상 한 줄. 5장 이상은 큰 칸(2장) 줄이 위 */
 const bundleRows = (n, width) => {
   if (n === 3) return width < 768 ? [1, 2] : [3];
   if (n <= 4) return n === 2 ? [2] : [2, 2];
   const halves = n % 3 === 2 ? 2 : n % 3 === 1 ? 4 : 0;
   const thirds = n - halves;
-  return [...Array(thirds / 3).fill(3), ...Array(halves / 2).fill(2)];
+  return [...Array(halves / 2).fill(2), ...Array(thirds / 3).fill(3)];
 };
 
 /** 캡처용: 위 · 아래 고정 줄(머리 · 하단 바)이 묶음을 가리지 않게 글 흐름에 둔다(잰 뒤에만 부른다) */
@@ -1873,6 +1873,8 @@ async function bundleMetrics(page) {
           small: items.map((a) => a.querySelector('img').currentSrc.includes('.w800.')),
           fit: items.map((a) => getComputedStyle(a.querySelector('img')).objectFit),
           tall: items.map((a) => a.classList.contains('is-tall')),
+          third: items.map((a) => a.classList.contains('post-bundle__item--third')),
+          pos: items.map((a) => getComputedStyle(a.querySelector('img')).objectPosition),
           loaded: items.every((a) => a.querySelector('img').naturalWidth > 0),
           tap: Math.min(...items.map((a) => Math.min(a.getBoundingClientRect().width, a.getBoundingClientRect().height))),
         };
@@ -1897,13 +1899,15 @@ test('사진 묶음: 가짜 글 251 · 252 — 360 · 1280 줄 배치 · 칸 비
         assert.deepEqual(b.rows, bundleRows(b.n, width), `${bt}: 줄 배치`);
         assert.ok(b.rowEdges.every((w) => Math.abs(w - b.width) <= 1), `${bt}: 줄마다 끝까지 찬다(${b.rowEdges})`);
         assert.ok(b.gaps.every((g) => g === 4), `${bt}: 사진 사이 4px (${b.gaps})`);
-        const lead = b.n === 3 && width < 768;
-        assert.deepEqual(b.ratios.map((r, k) => (lead && k === 0 ? Math.abs(r - 16 / 9) < 0.03 : Math.abs(r - 4 / 3) < 0.03)), b.ratios.map(() => true), `${bt}: 칸 비율 ${b.ratios}`);
+        // 칸은 모두 4:3(3장 첫 칸도 — 학습지 머리가 잘리지 않게, 채점 #163 권고 3)
+        assert.deepEqual(b.ratios.map((r) => Math.abs(r - 4 / 3) < 0.03), b.ratios.map(() => true), `${bt}: 칸 비율 ${b.ratios}`);
         assert.equal(b.out, 0, `${bt}: 묶음 밖으로 넘친 사진`);
         assert.ok(b.loaded, `${bt}: 그림을 받았다`);
         assert.ok(b.small.every(Boolean), `${bt}: 격자는 작은 판(.w800.)을 받는다 ${b.small}`);
         assert.ok(b.tap >= 44, `${bt}: 누르는 칸 44px 이상(${b.tap})`);
-        assert.deepEqual(b.fit, b.tall.map((t) => (t ? 'contain' : 'cover')), `${bt}: 세로 그림만 다 보이게`);
+        // 세로 그림: 큰 칸은 다 보이게(contain), 3분의 1 칸은 채우고 위쪽 기준(cover 50% 20%)
+        assert.deepEqual(b.fit, b.tall.map((t, k) => (t && !b.third[k] ? 'contain' : 'cover')), `${bt}: 세로 그림 맞춤`);
+        assert.deepEqual(b.pos.filter((_, k) => b.tall[k] && b.third[k]), b.tall.filter((t, k) => t && b.third[k]).map(() => '50% 20%'), `${bt}: 작은 칸 세로 그림은 위쪽 기준`);
       }
       if (no === 252) assert.deepEqual(m.bundles[1].tall, [4, 5, 6, 7, 8, 9].map((k) => k === BUNDLE_TALL), `${BUNDLE_TALL}번(세로)만 is-tall`);
       if (width === 360 || width === 1280) await axe(page, `사진 묶음 ${at}`);
@@ -1945,6 +1949,12 @@ test('사진 묶음 1~12장: 대체 주소(브라우저 그리기)에서도 장�
     const twelve = q.page.locator('.post-bundle').last();
     await twelve.screenshot({ path: path.join(SHOTS, `bundle-12-${width}.png`) });
     await q.page.locator('.post-bundle').nth(4).screenshot({ path: path.join(SHOTS, `bundle-6-view-${width}.png`) });
+    // 3 · 5 · 7장(채점 #163 권고 3 · 5): 첫 칸 4:3 · 큰 칸 줄이 위
+    for (const [n, i] of [[3, 1], [5, 3], [7, 5]]) {
+      const b = q.page.locator('.post-bundle').nth(i);
+      console.log(`# ${width}px ${n}장 묶음 높이 ${Math.round((await b.boundingBox()).height)}px`);
+      await b.screenshot({ path: path.join(SHOTS, `bundle-${n}-view-${width}.png`) });
+    }
     assert.deepEqual(q.errors, []);
     await q.context.close();
   }
@@ -1971,6 +1981,13 @@ const lbClosed = (page) =>
 /** 크게 보기 사진(원본)을 받았나(5초 안) */
 const lbLoaded = (page) =>
   page.waitForFunction(() => { const i = document.querySelector('dialog.plb[open] .plb__img'); return Boolean(i && i.complete && i.naturalWidth > 0); }, null, { timeout: 5000 }).then(
+    () => true,
+    () => false,
+  );
+
+/** 크게 보기가 열렸나(5초 안) — 시간 초과 대신 단언으로 실패하게(채점 #163 X3) */
+const lbOpened = (page) =>
+  page.locator('dialog.plb[open]').waitFor({ timeout: 5000 }).then(
     () => true,
     () => false,
   );
@@ -2013,7 +2030,7 @@ test('크게 보기: 누를 때 조각을 받는다 · 원본 · 키보드(Enter
     const item = page.locator('.post-bundle').nth(1).locator('.post-bundle__item').nth(1);
     await item.focus();
     await page.keyboard.press('Enter');
-    await page.locator('dialog.plb[open]').waitFor({ timeout: STALL_WAIT_MS });
+    assert.equal(await lbOpened(page), true, '크게 보기가 열리지 않음');
     assert.ok(chunks.length >= 1, `${width}: 누르면 조각을 받는다`);
     let s = await lb(page);
     assert.equal(s.count, '2 / 6');
@@ -2055,7 +2072,7 @@ test('크게 보기: 누를 때 조각을 받는다 · 원본 · 키보드(Enter
 
     // 뒤로 가기 = 닫힘(같은 글에 머문다)
     await page.locator('.post-bundle').first().locator('.post-bundle__item').first().click();
-    await page.locator('dialog.plb[open]').waitFor();
+    assert.equal(await lbOpened(page), true, '크게 보기가 열리지 않음');
     assert.equal((await lb(page)).count, '1 / 3', '첫 묶음(이어진 줄 3장)');
     await page.goBack();
     assert.equal(await lbClosed(page), true, '크게 보기가 닫히지 않음');
@@ -2064,12 +2081,12 @@ test('크게 보기: 누를 때 조각을 받는다 · 원본 · 키보드(Enter
 
     // 바깥(사진 밖 어두운 곳) 누르기 → 닫힘. [닫기] → 닫힘
     await page.locator('.post-bundle').nth(2).locator('.post-bundle__item').first().click();
-    await page.locator('dialog.plb[open]').waitFor();
+    assert.equal(await lbOpened(page), true, '크게 보기가 열리지 않음');
     assert.equal((await lb(page)).count, '1 / 3', '본문 아래 묶음은 그 묶음 안만 넘긴다');
     await page.mouse.click(2, Math.round((await page.viewportSize()).height / 2));
     assert.equal(await lbClosed(page), true, '크게 보기가 닫히지 않음');
     await page.locator('.post-bundle').nth(1).locator('.post-bundle__item').first().click();
-    await page.locator('dialog.plb[open]').waitFor();
+    assert.equal(await lbOpened(page), true, '크게 보기가 열리지 않음');
     // 손가락처럼 왼쪽으로 밀기 → 다음 사진(창은 닫히지 않음)
     const h = Math.round((await page.viewportSize()).height / 2);
     await page.mouse.move(Math.round(width * 0.8), h);
@@ -2096,7 +2113,7 @@ test('크게 보기: 바로 보기 창(PostModal) 안에서도 — 창 위에 �
     await modal.locator('h1', { hasText: '[가짜] 사진 묶음 수업 살펴보기 12장' }).waitFor({ timeout: STALL_WAIT_MS });
     assert.equal(new URL(page.url()).pathname, BUNDLE_PATH[252]);
     await modal.locator('.post-bundle').nth(1).locator('.post-bundle__item').nth(2).click();
-    await page.locator('dialog.plb[open]').waitFor({ timeout: STALL_WAIT_MS });
+    assert.equal(await lbOpened(page), true, '크게 보기가 열리지 않음');
     assert.equal((await lb(page)).count, '3 / 6');
     assert.equal(await lbLoaded(page), true, `${width}: 글 창 안에서도 크게 보기 원본을 받았다`);
     await page.screenshot({ path: path.join(SHOTS, `lightbox-modal-${width}.png`) });
@@ -2105,7 +2122,7 @@ test('크게 보기: 바로 보기 창(PostModal) 안에서도 — 창 위에 �
     assert.equal(await modal.count(), 1, 'Esc 는 크게 보기만 닫는다');
     assert.equal(new URL(page.url()).pathname, BUNDLE_PATH[252]);
     await modal.locator('.post-bundle').first().locator('.post-bundle__item').nth(1).click();
-    await page.locator('dialog.plb[open]').waitFor();
+    assert.equal(await lbOpened(page), true, '크게 보기가 열리지 않음');
     await page.goBack();
     assert.equal(await lbClosed(page), true, '크게 보기가 닫히지 않음');
     assert.equal(await page.locator('dialog.pmodal[open]').count(), 1, '뒤로 가기 한 번은 크게 보기만 닫는다');
@@ -2114,6 +2131,82 @@ test('크게 보기: 바로 보기 창(PostModal) 안에서도 — 창 위에 �
     await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
     assert.equal(new URL(page.url()).pathname, '/songdo/stories/', '두 번째 뒤로 가기는 글 창을 닫는다');
     assert.deepEqual(errors, [], `${width}`);
+    await context.close();
+  }
+});
+
+/*
+ * 채점 #163 권고 2 확인 결과: 같은 30장 글을 정적 글 · 대체 주소로 그려 첫 화면 요청 수를 재면 두 길이 같다
+ * (360: 19 / 19 · 1280: 27 / 27 — 쪽 길이 약 5,000 ~ 6,900px). 쪽이 짧으면(약 4,800px) 둘 다 30장을 모두 받는데,
+ * 이는 Chrome 의 늦게 받기 거리(화면 아래 수천 px 안은 미리 받음) 때문이며 대체 주소만의 결함이 아니다.
+ * 이 시험은 긴 글에서 대체 주소가 화면 아래 먼 사진을 받지 않는지 지킨다.
+ */
+test('사진 묶음 늦게 받기: 대체 주소(브라우저 그리기)도 첫 화면 밖 사진은 받지 않는다 — 사진 30장 글 360 · 1280(채점 #163 권고 2)', async () => {
+  const src = BUNDLE_POSTS.find((p) => p.id === 252);
+  // 서로 다른 30장(같은 꼴 주소 — 작은 판 검사 통과). 가짜 서버에 없는 그림은 404 지만 요청 수는 센다
+  const uid = (n) => `c0000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const base = src.images[0].url.replace(/[^/]+$/, '');
+  const images = Array.from({ length: 30 }, (_, i) => ({ url: `${base}${uid(i + 1)}.webp`, thumb: `${base}${uid(i + 1)}.w800.webp`, alt: `[가짜] 늦게 받기 ${i + 1}`, width: 900, height: 600 }));
+  const para = '[가짜] 단계 설명 문단입니다. 사진 묶음 사이의 설명 글이 화면을 채웁니다. '.repeat(20);
+  const body = Array.from({ length: 10 }, (_, k) => `[이미지 ${k * 3 + 1} ${k * 3 + 2} ${k * 3 + 3}]\n${para}`).join('\n\n');
+  const late = { ...src, id: 1254, title: '[가짜] 늦게 받기 30장', body, images, published_at: '2026-11-29T04:00:00.000Z' };
+  for (const width of [360, 1280]) {
+    const { page, context } = await open(`/songdo/stories/view/?no=${late.id}`, width, { data: { ...DATA, posts: [...DATA.posts, late] } });
+    const asked = new Set();
+    page.on('request', (r) => {
+      if (r.url().includes('c0000000-')) asked.add(new URL(r.url()).pathname);
+    });
+    await page.reload();
+    await page.locator('h1', { hasText: late.title }).waitFor({ timeout: STALL_WAIT_MS });
+    await page.waitForTimeout(1500);
+    const n = await page.locator('.post-bundle__item').count();
+    assert.equal(n, 30);
+    const far = await page.evaluate(() => [...document.querySelectorAll('.post-bundle__item img')].filter((i) => i.getBoundingClientRect().top > innerHeight * 5).length);
+    console.log(`# 대체 주소 30장 ${width}px: 첫 화면에서 받은 사진 ${asked.size}장 / 화면 5배 아래 ${far}장`);
+    assert.ok(far > 0, '시험 글이 충분히 길다');
+    assert.ok(asked.size < 30, `${width}: 첫 화면 밖 사진까지 모두 받음(${asked.size}/30)`);
+    await context.close();
+  }
+});
+
+test('크게 보기 빈틈 시험: 관리자 미리보기(iframe) 안에서는 기록을 건드리지 않는다 · Ctrl · Shift 누르기는 크게 보기를 열지 않는다(새 탭 · 새 창)', async () => {
+  const src = BUNDLE_POSTS.find((p) => p.id === 252);
+  // ① 관리자 미리보기(src/lib/admin/editor/preview.ts 와 같은 방법)
+  const p = await open('/songdo/stories/', 1280);
+  await p.page.evaluate(
+    ([post, url]) => {
+      window.__weizPostPreview = post;
+      const frame = document.createElement('iframe');
+      frame.src = url;
+      frame.id = 'pv';
+      frame.style.cssText = 'width:100%;height:700px';
+      document.body.append(frame);
+    },
+    [{ ...src, id: 0, status: 'draft' }, '/songdo/stories/view/?preview=1'],
+  );
+  const frame = p.page.frameLocator('#pv');
+  await frame.locator('h1', { hasText: src.title }).waitFor({ timeout: STALL_WAIT_MS });
+  const before = await p.page.evaluate(() => history.length);
+  await frame.locator('.post-bundle__item').first().click();
+  const opened = await frame.locator('dialog.plb[open]').waitFor({ timeout: 5000 }).then(() => true, () => false);
+  assert.equal(opened, true, '미리보기 안에서도 크게 보기가 열린다');
+  assert.equal(await p.page.evaluate(() => history.length), before, '미리보기 안 크게 보기는 기록 칸을 더하지 않는다(관리자 화면 뒤로 가기가 그대로)');
+  await frame.getByRole('button', { name: '닫기' }).click();
+  assert.equal(await frame.locator('dialog.plb[open]').count(), 0);
+  assert.equal(await p.page.evaluate(() => history.length), before);
+  assert.deepEqual(p.errors, []);
+  await p.context.close();
+
+  // ② Ctrl · Shift 누르기: 브라우저 기본(새 탭 · 새 창)에 맡기고 크게 보기는 열지 않는다
+  for (const modifier of ['Control', 'Shift']) {
+    const { page, context } = await open(BUNDLE_PATH[252], 1280);
+    const popup = context.waitForEvent('page', { timeout: 5000 }).then((pg) => pg, () => null);
+    await page.locator('.post-bundle__item').first().click({ modifiers: [modifier] });
+    const other = await popup;
+    await page.waitForTimeout(500);
+    assert.equal(await page.locator('dialog.plb[open]').count(), 0, `${modifier} 누르기에 크게 보기가 열림`);
+    assert.ok(other, `${modifier} 누르기는 새 탭 · 새 창으로 원본을 연다`);
+    assert.match(other.url(), /\.webp$/);
     await context.close();
   }
 });
