@@ -172,6 +172,47 @@ export async function newsletterWdScenarios({ scenario, newPage, ref, base }) {
     });
   }
 
+  await scenario('W-D 360px 일정 메모 종류 짐작(개강 · 종강 · 휴원 · 시험 · 납부가 행사보다 앞) · 줄 머리 날짜 줄의 "2월" 안내 없음 · [노란 칸 n곳 모두 맞음] · 되돌리기', async () => {
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+    await openNl(page, base);
+    await page.locator('[data-nl-month]').selectOption('2027-01');
+    // 송도 샘플(2026-12-16) 메모 꼴 + 요일이 다른 날짜 두 줄(노란 칸 2곳)
+    const memo = '1/2 휴원(신정 연휴)\n1/4 [가짜] 겨울 특강 개강\n1/16 수학 단원 평가\n1/20 과학 실험 발표회\n1/29 [가짜] 겨울 특강 종강\n1/30 2월 반 편성 결과 알림\n1/5(월) 특강 교재비 납부\n1/12(월) 진단 테스트';
+    await page.getByLabel('주요 일정 — 한 줄에 하나').fill(memo);
+    await page.getByRole('button', { name: '일정 줄 채우기' }).click();
+    await page.locator('[data-nl-memo-box] [data-memo-result="ok"]').waitFor();
+    const kinds = await page.locator('[data-nl-events] > [data-nl-event]').evaluateAll((els) =>
+      els.map((e) => [e.querySelector('.adm-card__title')?.textContent ?? '', e.querySelector('.adm-nl-tag')?.textContent?.trim() ?? '']),
+    );
+    const kindOf = (t) => kinds.find(([x]) => x === t)?.[1];
+    assert.equal(kindOf('휴원(신정 연휴)'), '휴원');
+    assert.equal(kindOf('[가짜] 겨울 특강 개강'), '개강·종강');
+    assert.equal(kindOf('[가짜] 겨울 특강 종강'), '개강·종강');
+    assert.equal(kindOf('수학 단원 평가'), '시험·평가');
+    assert.equal(kindOf('진단 테스트'), '시험·평가');
+    assert.equal(kindOf('특강 교재비 납부'), '납부');
+    assert.equal(kindOf('과학 실험 발표회'), '행사');
+    // 종류 낱말이 없으면 지금처럼 "종류 없음"(노란 칸)
+    assert.equal(kindOf('2월 반 편성 결과 알림'), '종류 없음');
+    // 줄 머리 날짜를 읽은 줄의 "2월"은 "날(일)이 없어" 안내를 내지 않는다
+    assert.equal(await page.locator('[data-nl-memo-box] [data-memo-notes]').count(), 0);
+    assert.ok(!(await page.locator('[data-nl-memo-box]').textContent()).includes('날(일)이 없어'));
+    // 요일 다름 노란 칸 2곳 → [노란 칸 2곳 모두 맞음]
+    assert.equal(await guessCount(page), 2);
+    const all = page.locator('[data-nl-memo-box] [data-memo-ok-all]');
+    assert.equal(await all.textContent(), '노란 칸 2곳 모두 맞음');
+    await checkScreen(page, 'W-D 모두 맞음 360', 360);
+    await shotWd(page, '5-ok-all-before-360.png');
+    await all.click();
+    assert.equal(await guessCount(page), 0);
+    assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-memo-ok-all-undo')), true);
+    await shotWd(page, '5-ok-all-after-360.png');
+    await page.locator('[data-memo-ok-all-undo]').click();
+    assert.equal(await guessCount(page), 2);
+    await page.context().close();
+  });
+
   await scenario('W-D 360px 일정 메모: [채우기 되돌리기] · 손으로 넣은 같은 일정은 넣지 않음 · 달 밖 날짜 · 지난 소식지 없음', async () => {
     const page = await newPage(360);
     await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });

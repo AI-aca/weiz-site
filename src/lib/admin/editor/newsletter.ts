@@ -26,6 +26,7 @@ import {
   calendarRows,
   daysIn,
   dowOf,
+  holidayShownName,
   parseMonth,
   parseYmd,
   validateNewsletter,
@@ -529,13 +530,15 @@ export interface NlFillState {
   marks: NlMarks;
   /** [채우기 되돌리기]: 채우기 직전 일정 · 표시 */
   undo: { events: NlEventIn[]; marks: NlMarks } | null;
+  /** [노란 칸 모두 맞음]으로 확인한 칸(되돌리기용). 채우기 · 되돌리기를 다시 하면 비운다 */
+  okAll: { i: number; f: NlMarkField }[] | null;
   /** counts 가 있으면 결과 줄은 그릴 때마다 남은 노란 칸 수로 다시 만든다 */
   result: { text: string; notes: string[]; tone: 'ok' | 'error'; counts?: { added: number; dup: number; cut: number; hadGuesses: boolean } } | null;
   prev: { loading: boolean; say: string; tone: 'ok' | 'error'; undo: Pick<NlInput, 'weeks' | 'pay' | 'cards'> | null };
 }
 
 export function nlFillState(marks: NlMarks = new Map()): NlFillState {
-  return { memo: '', marks, undo: null, result: null, prev: { loading: false, say: '', tone: 'ok', undo: null } };
+  return { memo: '', marks, undo: null, okAll: null, result: null, prev: { loading: false, say: '', tone: 'ok', undo: null } };
 }
 
 /** 지난 소식지 읽기 결과(글 만들기 화면이 DB 에서 읽는다) */
@@ -566,7 +569,7 @@ export function existingKind(r: Record<string, unknown>): ExistingKind {
 export function existingText(kind: ExistingKind, isOwner: boolean): string {
   const open = '새로 만들 수 없습니다. [그 소식지 열기]로 그 글을 열어';
   if (kind === 'pending') return isOwner ? `${open} 고친 뒤 [고쳐서 공개]합니다.` : `새로 만들 수 없습니다. ${RULE_TEXT.pendingLocked}`;
-  if (kind === 'published') return isOwner ? `${open} 고친 뒤 [저장]합니다.` : `새로 만들 수 없습니다. ${RULE_TEXT.publishedLocked}`;
+  if (kind === 'published') return isOwner ? `${open} 고친 뒤 [고쳐서 공개]합니다.` : `새로 만들 수 없습니다. ${RULE_TEXT.publishedLocked}`;
   if (kind === 'returned') return `${open} 고친 뒤 다시 확인 요청합니다.`;
   return `${open} 이어서 고칩니다.`;
 }
@@ -861,7 +864,8 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
               });
               return h('label', {}, r, h('i', { class: `adm-nl-m adm-nl-m--${open ? 'open' : 'closed'}`, 'aria-hidden': 'true' }), open ? '정상수업' : '휴원');
             };
-            const label = `${dayLabel(x.date)} ${x.name}`;
+            // 이름이 날짜 글자와 같으면("1월 1일") 날짜만 한 번(post-newsletter.ts holidayShownName)
+            const label = holidayShownName(x) === x.name ? `${dayLabel(x.date)} ${x.name}` : dayLabel(x.date);
             return h(
               'li',
               { 'data-nl-holiday': x.date },
@@ -1157,7 +1161,7 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
   function itemsOn(d: number): [string, string][] {
     const out: [string, string][] = [];
     // 정상수업 · 휴원을 고르지 않은 공휴일은 어느 쪽 표시도 하지 않는다(점선 표시 + "고르기 전")
-    for (const x of n.holidays) if (dnum(x.date) === d) out.push([x.open === true ? 'open' : x.open === false ? 'closed' : 'unset', `${x.name}${x.open === true ? ' 정상수업' : x.open === false ? ' 휴원' : ' · 고르기 전'}`]);
+    for (const x of n.holidays) if (dnum(x.date) === d) out.push([x.open === true ? 'open' : x.open === false ? 'closed' : 'unset', `${holidayShownName(x)}${x.open === true ? ' 정상수업' : x.open === false ? ' 휴원' : ' · 고르기 전'}`]);
     for (const i of eventOrder(n.events)) {
       const e = n.events[i];
       const a = dnum(e.start);
@@ -1406,6 +1410,7 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
     const before = { events: n.events.map((e) => ({ ...e })), marks: new Map(fs.marks) };
     n.events = plan.events;
     for (const [i, m] of plan.marks) fs.marks.set(i, m);
+    fs.okAll = null;
     // 되돌리기는 일정을 넣은 채우기에만(넣은 것이 없으면 앞의 되돌리기 값을 그대로 둔다)
     if (plan.added) fs.undo = before;
     fs.result = { text: '', notes: plan.notes, tone: 'ok', counts: { added: plan.added, dup: plan.dup, cut: r.cut, hadGuesses: plan.guesses > 0 } };
@@ -1421,11 +1426,33 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
     n.events = fs.undo.events;
     fs.marks = fs.undo.marks;
     fs.undo = null;
+    fs.okAll = null;
     fs.result = { text: FILL_TEXT.undone, notes: [], tone: 'ok' };
     editing = null;
     draw();
     changed();
     el.querySelector<HTMLElement>('[data-memo-result]')?.focus();
+  }
+  /** [노란 칸 n곳 모두 맞음](개강반 메모와 같은 단추 · 문구) — 어느 칸인지 기억해 되돌릴 수 있다 */
+  function confirmAll(): void {
+    const list = nlOpenGuesses(fs.marks, n.events);
+    if (!list.length) return;
+    for (const { i, f } of list) {
+      const m = fs.marks.get(i)?.[f];
+      if (m) m.state = 'filled';
+    }
+    fs.okAll = list;
+    changed();
+    el.querySelector<HTMLElement>('[data-memo-ok-all-undo]')?.focus();
+  }
+  function undoConfirmAll(): void {
+    for (const { i, f } of fs.okAll ?? []) {
+      const m = fs.marks.get(i)?.[f];
+      if (m && m.state === 'filled' && m.guess.length) m.state = 'guess';
+    }
+    fs.okAll = null;
+    changed();
+    (el.querySelector<HTMLElement>('[data-memo-ok-all]') ?? el.querySelector<HTMLElement>('[data-memo-ok]'))?.focus();
   }
   function resultText(r: NonNullable<NlFillState['result']>): string {
     const c = r.counts;
@@ -1440,6 +1467,18 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
     const out: HTMLElement[] = [];
     if (r) {
       out.push(h('p', { class: r.tone === 'error' ? 'adm-form__error' : 'adm-memo-fill__result', role: 'status', tabindex: -1, 'data-memo-result': r.tone }, resultText(r)));
+      const left = nlOpenGuesses(fs.marks, n.events).length;
+      const again = (fs.okAll ?? []).some(({ i, f }) => fs.marks.get(i)?.[f]?.state === 'filled');
+      if (left >= 2 || again) {
+        out.push(
+          h(
+            'div',
+            { class: 'adm-memo-fill__acts', 'data-memo-ok-all-box': '' },
+            left >= 2 ? h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-memo-ok-all': String(left), onclick: confirmAll }, FILL_TEXT.okAll(left)) : null,
+            again ? h('button', { type: 'button', class: 'adm-btn', 'data-memo-ok-all-undo': '', onclick: undoConfirmAll }, FILL_TEXT.okAllUndo) : null,
+          ),
+        );
+      }
       if (r.notes.length) {
         out.push(
           h(

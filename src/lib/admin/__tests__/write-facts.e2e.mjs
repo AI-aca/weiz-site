@@ -16,7 +16,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { MANAGER, ROOT, checkScreen, mock } from './mock.mjs';
+import { MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
 import { checkBar, request, stepNow, waitDrawn } from './write.e2e.mjs';
 import { fakePhotos, passMask, waitMask } from './photo-mask.e2e.mjs';
 import { factsSaveData } from '../../post-template.ts';
@@ -329,6 +329,54 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
         });
       }
     }
+  }
+
+  // 항목 8(송도 샘플 2026-12-16): 원장님이 확인 대기 · 공개 틀 글을 고칠 때도 틀 칸이 보인다(글쓰기 화면 #edit-, 설명회 틀 글과 같게)
+  const factsRow = (over) => ({
+    id: 71, type: 'story', center_id: 'songdo', category: '수업 살펴보기', title: '[가짜] 확인 대기 수업 살펴보기', summary: '', body: '[가짜] 본문입니다.', images: [], attachments: [],
+    cover_url: null, pinned: false, consent_confirmed: false, status: 'pending', published_at: null, updated_at: '2026-12-15T00:00:00Z', created_at: '2026-12-14T00:00:00Z',
+    requested_at: '2026-12-15T00:00:00Z', reviewed_at: null, return_reason: null, author_id: MANAGER.id, requested_by: MANAGER.id, template: 'class_look',
+    template_data: { lesson: '[가짜] 물이 끓는 동안의 온도', subject: '과학', grade: '중1', activities: ['[가짜] 온도를 잽니다'], points: ['[가짜] 요점 한 줄'] },
+    ...over,
+  });
+  for (const width of [360, 1280]) {
+    await scenario(`요점 상자 틀 ${width}px 원장님 고치기(#edit-): 수업 살펴보기 · 일반 공지 틀 칸이 보이고, 고친 값이 [고쳐서 공개]에 실린다 · 걸린 틀 칸이면 막힘`, async () => {
+      const page = await newPage(width);
+      const tables = { posts: [factsRow(), factsRow({ id: 72, type: 'notice', category: null, title: '[가짜] 확인 대기 일반 공지', template: 'general_notice', template_data: { kind: '휴원', place: '[가짜] 3층', points: ['[가짜] 요점'] } })] };
+      const log = await mock(page, ref, { admin: OWNER, tables });
+      await page.goto(`${base}/admin/stories/?from=review#edit-71`);
+      const panel = page.locator('[data-story-fields]');
+      await panel.waitFor();
+      assert.equal(await page.getByLabel('어떤 수업이었나요?').inputValue(), '[가짜] 물이 끓는 동안의 온도');
+      assert.equal(await page.locator('[data-fact="activities"] [data-fact-line="1"]').inputValue(), '[가짜] 온도를 잽니다');
+      await checkScreen(page, `원장님 고치기 틀 칸 ${width}`, width);
+      await page.screenshot({ path: path.join(OUT, `owner-fix-facts-${width}.png`), fullPage: true });
+      // 걸린 틀 칸(필수 비움)이면 막고 그 칸으로 — 요청 없음
+      await page.getByLabel('어떤 수업이었나요?').fill('');
+      await page.locator('[data-post-actions] [data-action="fix-publish"]').click();
+      await page.locator('[data-fact-error="lesson"]').waitFor({ state: 'visible' });
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-fact-input')), 'lesson');
+      assert.equal(log.filter((l) => l.method === 'PATCH' && l.table === 'posts').length, 0, '걸린 틀 칸으로 저장 요청');
+
+      // 일반 공지(사진 가리기 대상 아님): 장소를 고쳐 [고쳐서 공개] → 틀 자료에 실림, 이 화면에 칸이 없는 정리 그림(points)은 그대로
+      const p2 = await newPage(width);
+      const log2 = await mock(p2, ref, { admin: OWNER, tables: { posts: [tables.posts[1]] } });
+      await p2.goto(`${base}/admin/notices/#edit-72`);
+      await p2.locator('[data-story-fields]').waitFor();
+      await p2.getByLabel('장소').fill('[가짜] 4층 강의실');
+      const btn = p2.locator('[data-post-actions] [data-action="fix-publish"]');
+      await btn.click();
+      for (let i = 0; i < 50 && !log2.some((l) => l.method === 'PATCH' && l.table === 'posts'); i++) {
+        if (await p2.getByText('같은 버튼을 한 번 더 누르면', { exact: false }).count()) await btn.click();
+        await p2.waitForTimeout(100);
+      }
+      const patch = log2.find((l) => l.method === 'PATCH' && l.table === 'posts');
+      assert.ok(patch, '고쳐서 공개 요청이 가지 않았습니다');
+      assert.equal(patch.body.status, 'published');
+      assert.equal(patch.body.template_data.place, '[가짜] 4층 강의실');
+      assert.equal(patch.body.template_data.kind, '휴원');
+      assert.deepEqual(patch.body.template_data.points, ['[가짜] 요점']);
+    });
   }
 
   await scenario('요점 상자 틀: 화면 글자(틀 설명 · 칸 안내) 말투 — 해요체 · 금지 부탁 어미 · 느낌표 없음', async () => {

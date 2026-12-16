@@ -22,7 +22,7 @@
 import type { AdminContext, Mount } from '../boot';
 import { emptyText, errorText, formatDateTime, h, notice, toast, uid } from '../dom';
 import { previewPane } from '../editor/preview';
-import { centerPhones, checkList, confirmGate, nameFixQuery, nameHits, nameUi, notNameStore, postCheckFields, publishCheck, rosterSummary, verdictText, type CheckField, type CheckHit } from '../publish-check';
+import { centerPhones, checkList, clearNameBlocked, confirmGate, nameFixQuery, nameHits, nameUi, notNameStore, postCheckFields, publishCheck, rosterSummary, verdictText, type CheckField, type CheckHit } from '../publish-check';
 import { KIND_LABEL, KIND_ORDER, loadQueue, queueCard, refreshNavCount, resultTitle, sortQueue, type QueueItem, type QueueKind } from '../review-queue';
 import {
   ACTION_LABEL,
@@ -275,7 +275,12 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   // 사람 이름 줄(글만, W-HUB 에서 받은 글은 그 흐름대로 참고 경고만): 검사 모듈을 늦게 받는다 — 그동안 "검사하는 중…", 다 재면 목록. [이름입니다 · 고치러 가기] = [고쳐서 공개]
   const names = part === 'post' && from !== 'whub' ? notNameStore(ctx.supabase) : null;
   let checkListEl: HTMLElement = names ? h('p', { class: 'adm-count', role: 'status', 'data-check-loading': '' }, '검사하는 중…') : checkList(runCheck(), { roster });
-  const ui = names ? nameUi(names, { postId: () => row.id as number | string, redraw: () => void withNames().then(showList), fix: (x) => void act('fix-publish', x), failed: (t) => fail(t) }) : null;
+  const ui = names ? nameUi(names, { postId: () => row.id as number | string, redraw: () =>
+          void withNames().then((hits) => {
+            showList(hits);
+            // 낱말에 모두 답했으면 단추 위 "사람 이름으로 보이는 낱말이 있어 …" 줄을 지운다(항목 10)
+            clearNameBlocked(errorBox, hits);
+          }), fix: (x) => void act('fix-publish', x), failed: (t) => fail(t) }) : null;
   // 글 내용은 이 화면에서 바뀌지 않으므로 이름 줄은 열 때 · 답할 때만 잰다([공개]는 잰 값을 바로 쓴다 — 아직 재는 중이면 기다린다)
   let nameList: CheckHit[] | null = names ? null : [];
   const withNames = async (): Promise<CheckHit[]> => {
@@ -596,7 +601,7 @@ async function fillWarnings(box: HTMLElement, row: Row, centerNames: string[], s
     box.replaceChildren(warnFailedLine('data-review-warn-failed'));
     return '';
   }
-  const all = m.reviewWarnings({ title: row.title, summary: row.summary, body: row.body }, centerNames);
+  const all = m.reviewWarnings({ title: row.title, summary: row.summary, body: row.body, template: row.template }, centerNames);
   const inCheck = shown ? await shown : null;
   const w = inCheck ? { ...all, sure: all.sure.filter((x) => !shownInCheck(x.word, inCheck)), names: all.names.filter((x) => !shownInCheck(x.word, inCheck)) } : all;
   const item = (key: 'sure' | 'names' | 'tone', lines: string[], okText: string, badText: string, note: string) =>

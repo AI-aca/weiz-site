@@ -70,6 +70,14 @@ export interface NlHoliday {
   name: string;
   open: boolean;
 }
+/**
+ * 공휴일 이름을 보일 때 쓸 글자. 이름은 법령 이름 그대로 두는데(src/data/holidays.json — 1월 1일은 규정 이름이 "1월 1일"),
+ * 그 이름이 날짜 글자와 같으면 날짜 옆에 같은 글자가 두 번 보이므로 "공휴일"로 보인다(총괄 결정 2026-12-16). 그 밖의 이름은 그대로.
+ */
+export function holidayShownName(h: Pick<NlHoliday, 'date' | 'name'>): string {
+  const p = /^\d{4}-(\d{2})-(\d{2})$/.exec(h.date);
+  return p && h.name.replace(/\s+/g, '') === `${Number(p[1])}월${Number(p[2])}일` ? '공휴일' : h.name;
+}
 export interface NlEvent {
   start: string;
   /** 비면 하루 일정 */
@@ -418,7 +426,7 @@ export function newsletterView(data: NewsletterData): NewsletterView {
       s: dnum(h.date),
       e: dnum(h.date),
       kind: (h.open ? 'open' : 'closed') as NlKind,
-      title: h.name,
+      title: holidayShownName(h),
       // 시안 data.mjs allItems 의 덧붙임
       note: h.open ? '공휴일이지만 수업합니다' : '센터가 쉽니다',
     })),

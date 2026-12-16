@@ -214,6 +214,48 @@ export async function writeWcScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-write-step="make"]').waitFor();
     });
 
+    await scenario(`W-C ${width}px 개강반 메모 머리 줄: 반이 아니라 "칸에 넣지 않은 곳" · 공통 개강일은 노란 칸 · [노란 칸 n곳 모두 맞음] · 되돌리기`, async () => {
+      const page = await newPage(width);
+      await page.clock.setFixedTime(NOW);
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+      await page.goto(`${base}/admin/write/?from=notice`);
+      await page.locator('[data-template="class_open"]').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      const memo = '[가짜] 2027년 3월 개강반 (모두 3월 2일 개강)\n초5 수학 사고력반 월 수 16:00-17:30\n초6 수학 심화반 화 목 17:00-18:30\n중1 과학 개념반 금 18:00-19:40';
+      await page.locator('[data-field="fill_memo"]').fill(memo);
+      await page.locator('[data-memo-fill]').getByRole('button', { name: '칸 채우기' }).click();
+      await page.locator('[data-memo-result="ok"]').waitFor();
+      // 머리 줄은 반이 되지 않는다: 반 3개, 반 이름에 "개강반" 없음
+      assert.equal(await page.locator('[data-class-row]').count(), 3);
+      const names = await page.locator('[data-class-field="name"]').evaluateAll((els) => els.map((e) => e.value));
+      assert.deepEqual(names, ['초5 수학 사고력반', '초6 수학 심화반', '중1 과학 개념반']);
+      assert.match(await page.locator('[data-memo-notes]').textContent(), /2027년 3월 개강반 \(모두 3월 2일 개강\)" — 과목 · 학년 · 요일 · 시간 가운데 둘 이상이 없어 반으로 넣지 않았습니다/);
+      // 공통 개강일: 세 반 모두 노란 칸(여러 반 공통)
+      const dates = await page.locator('[data-class-field="start_date"]').evaluateAll((els) => els.map((e) => e.value));
+      assert.deepEqual(dates, ['2027-03-02', '2027-03-02', '2027-03-02']);
+      for (const k of ['0.start_date', '1.start_date', '2.start_date']) assert.match(await page.locator(`[data-memo-key="${k}"]`).textContent(), /여러 반 공통/);
+      const n = await guessCount(page);
+      assert.ok(n >= 3, `노란 칸 ${n}곳`);
+      // [노란 칸 n곳 모두 맞음]: 단추에 수 · 누르면 노란 칸 0 · 다음 걸음으로 갈 수 있음
+      const all = page.locator('[data-memo-ok-all]');
+      assert.equal(await all.textContent(), `노란 칸 ${n}곳 모두 맞음`);
+      await checkScreen(page, `W-C 모두 맞음 ${width}`, width);
+      await shotWc(page, `5-ok-all-before-${width}.png`);
+      await all.click();
+      assert.equal(await guessCount(page), 0);
+      assert.equal(await page.locator('[data-memo-ok-all]').count(), 0);
+      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-memo-ok-all-undo')), true, '[모두 맞음 되돌리기]로 초점');
+      await shotWc(page, `5-ok-all-after-${width}.png`);
+      // 되돌리기: 같은 칸이 다시 노란 칸
+      await page.locator('[data-memo-ok-all-undo]').click();
+      assert.equal(await guessCount(page), n);
+      assert.equal(await page.locator('[data-memo-ok-all]').textContent(), `노란 칸 ${n}곳 모두 맞음`);
+      await page.locator('[data-memo-ok-all]').click();
+      await page.getByLabel('제목').fill('[가짜] 모두 맞음 시험');
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-write-step="make"]').waitFor();
+    });
+
     await scenario(`W-C ${width}px 설명회 [더 넣기] 접힘 → 메모로 일정 칸 채우기 · 일시 노란 칸`, async () => {
       const page = await newPage(width);
       await page.clock.setFixedTime(NOW);

@@ -147,7 +147,7 @@ import { ALLOWED_TEXT, aiAllowedBox, needsRefConfirm } from '../ai-allowed';
 import { ADM_TEXT, admissionClean, admissionFields, admissionProblem, admissionRaw, type AdmissionPanel } from '../editor/admission-fields';
 import type { AiRequestTemplate } from '../ai-sources';
 import { MF_TEXT } from '../make-from-read';
-import { centerPhones, checkList, confirmGate, nameField, nameFixText, nameHits, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
+import { centerPhones, checkList, clearNameBlocked, confirmGate, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, returnReason, statusOf, statusPayload } from '../review';
 import { updatePostIfSame } from '../save';
@@ -534,15 +534,18 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     memo: string;
     marks: Map<MarkKey, FillMark>;
     undo: { templateData: unknown; event: EventForm } | null;
+    /** [노란 칸 모두 맞음]으로 확인한 칸(되돌리기용). 채우기 · 되돌리기를 다시 하면 비운다 */
+    okAll: MarkKey[] | null;
     /** counts 가 있으면 결과 줄은 남은 노란 칸 수로 그릴 때마다 다시 만든다(paintFill — [맞음] · 고치기 뒤 줄어든다) */
     result: { text: string; notes: string[]; tone: 'ok' | 'error'; counts?: { filled: number; differs: number; cut: number; hadGuesses: boolean } } | null;
-  } = { memo: '', marks: new Map(), undo: null, result: null };
+  } = { memo: '', marks: new Map(), undo: null, okAll: null, result: null };
   /** 소식지 W-D(../editor/newsletter.ts): 일정 메모 · 노란 칸 · 되돌리기 · 지난달 가져오기 상태 — 걸음을 오가도(패널을 다시 만들어도) 남는다 */
   let nlFill = nlFillState();
   function resetFill(): void {
     fill.memo = '';
     fill.marks = new Map();
     fill.undo = null;
+    fill.okAll = null;
     fill.result = null;
     nlFill = nlFillState();
     past.rows = null;
@@ -577,8 +580,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
   /** 원장님이 확인 대기 · 공개 소식지를 고치는 중(임시저장 없음 — 임시저장은 방문자 화면에서 내리는 것) */
   const fixing = (): boolean => isOwner && row !== null && statusOf(row) !== 'draft';
-  /** 마지막 버튼: 공개 글은 [저장](공개 그대로), 확인 대기는 [고쳐서 공개] */
-  const fixLabel = (): string => (row && statusOf(row) === 'published' ? '저장' : ACTION_LABEL['fix-publish']);
+  /**
+   * 마지막 버튼: 원장님이 확인 대기 · 공개 글을 고칠 때는 [고쳐서 공개] 하나(글쓰기 화면 · 확인 대기 화면과 같은 이름 — 송도 샘플 2026-12-16,
+   * 예전에는 공개 글이면 [저장]이었다). 공개 글을 고친 뒤 안내(다시 빌드 뒤 바뀜)는 그대로 wasPublished 로 가른다.
+   */
+  const fixLabel = (): string => ACTION_LABEL['fix-publish'];
   /** 공개 글은 센터 칸을 잠근다(공개 글의 센터를 바꿔 저장하는 길을 두지 않는다 — DB 는 원장님의 센터 변경을 막지 않는다, N3) */
   function centerLocked(): boolean {
     return row !== null && statusOf(row) === 'published';
@@ -1130,6 +1136,17 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function setBusy(busy: boolean): void {
     busyIn(root, busy);
   }
+  /**
+   * [이름입니다 · 고치러 가기]: 주요 정보 걸음에서 그 낱말이 실제로 든 칸(사진 설명 · 반 한 줄 설명 · 틀 칸 …)으로 초점 + 칸 아래 안내
+   * (../publish-check.ts nameTarget). 못 찾으면 본문 칸에 "○○ 칸에 있는 낱말" 안내(항목 11).
+   */
+  function goNameFix(word: string, label: string): void {
+    if (step !== 'info') go('info');
+    const el = nameTarget(root, label, word);
+    openFolds(el);
+    const target = el ?? fieldEl('body');
+    fail(nameFixText(word, nameField(label) || el ? '' : label), target);
+  }
   /** 검사에 걸리면 그 걸음으로 가서 칸에 초점 */
   function showProblem(p: Problem): void {
     if (p.step !== step) go(p.step, p.field);
@@ -1420,6 +1437,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       plan = p;
     }
     fill.marks = plan.marks;
+    fill.okAll = null;
     // 되돌리기는 칸을 바꾼 채우기에만(아무것도 채우지 않았으면 앞의 되돌리기 값을 그대로 둔다)
     if (plan.filled) fill.undo = before;
     fill.result = { text: '', notes: plan.notes, tone: 'ok', counts: { filled: plan.filled, differs: plan.differs, cut, hadGuesses: plan.guesses > 0 } };
@@ -1433,11 +1451,38 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     state.templateData = fill.undo.templateData;
     state.event = { ...fill.undo.event };
     fill.undo = null;
+    fill.okAll = null;
     fill.marks = new Map();
     fill.result = { text: FILL_TEXT.undone, notes: [], tone: 'ok' };
     changed();
     draw();
     root.querySelector<HTMLElement>('[data-memo-result]')?.focus();
+  }
+  /** [노란 칸 n곳 모두 맞음]: 남은 노란 칸을 한 번에 확인한다(어느 칸인지 기억해 되돌릴 수 있다) */
+  function confirmAll(): void {
+    const keys = guessKeys();
+    if (!keys.length) return;
+    for (const k of keys) {
+      const m = fill.marks.get(k);
+      if (m) m.state = 'filled';
+    }
+    fill.okAll = keys;
+    paintMarks();
+    changed();
+    announcer.textContent = FILL_TEXT.okAllDone(keys.length);
+    root.querySelector<HTMLElement>('[data-memo-ok-all-undo]')?.focus();
+  }
+  /** [모두 맞음 되돌리기]: 한 번에 확인한 칸 가운데 값이 그대로인 칸만 다시 노란 칸으로 */
+  function undoConfirmAll(): void {
+    for (const k of fill.okAll ?? []) {
+      const m = fill.marks.get(k);
+      if (m && m.state === 'filled' && m.guess.length) m.state = 'guess';
+    }
+    fill.okAll = null;
+    paintMarks();
+    changed();
+    announcer.textContent = FILL_TEXT.okAllUndone;
+    (root.querySelector<HTMLElement>('[data-memo-ok-all]') ?? root.querySelector<HTMLElement>('[data-memo-ok]'))?.focus();
   }
   /** 결과 줄 글자: 채우기 결과면 지금 남은 노란 칸 수로(0곳이 되면 끝난 상태 문구) */
   function resultText(r: NonNullable<typeof fill.result>): string {
@@ -1454,6 +1499,18 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const out: HTMLElement[] = [];
     if (r) {
       out.push(h('p', { class: r.tone === 'error' ? 'adm-form__error' : 'adm-memo-fill__result', role: 'status', tabindex: -1, 'data-memo-result': r.tone }, resultText(r)));
+      const left = guessKeys().length;
+      const again = (fill.okAll ?? []).some((k) => fill.marks.get(k)?.state === 'filled');
+      if (left >= 2 || again) {
+        out.push(
+          h(
+            'div',
+            { class: 'adm-memo-fill__acts', 'data-memo-ok-all-box': '' },
+            left >= 2 ? h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-memo-ok-all': String(left), onclick: confirmAll }, FILL_TEXT.okAll(left)) : null,
+            again ? h('button', { type: 'button', class: 'adm-btn', 'data-memo-ok-all-undo': '', onclick: undoConfirmAll }, FILL_TEXT.okAllUndo) : null,
+          ),
+        );
+      }
       if (r.notes.length) {
         out.push(
           h(
@@ -2712,8 +2769,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function drawReport(report: HTMLElement, hits: CheckHit[], p: Problem | null): void {
     const month = isNl() ? nlMonth() : '';
     const tcheck = validateTemplate({ template: state.template, template_data: tdata(), newsletter_month: month ? `${month}-01` : null });
-    const redraw = () => void runCheck().then((x) => drawReport(report, x.hits, x.p));
-    const fix = (x: CheckHit) => showProblem({ step: 'info', field: nameField(x.field) ?? undefined, message: nameFixText(x.match) });
+    const redraw = () =>
+      void runCheck().then((x) => {
+        drawReport(report, x.hits, x.p);
+        // 낱말에 모두 답했으면 단추 위 "사람 이름으로 보이는 낱말이 있어 …" 줄을 지운다(항목 10)
+        clearNameBlocked(root.querySelector<HTMLElement>('[data-post-error]'), x.hits);
+      });
+    const fix = (x: CheckHit) => goNameFix(x.match, x.field);
     const items: HTMLElement[] = [checkList(hits, { names: nameUi(names, { postId: () => row?.id, redraw, fix, failed: (t) => fail(t) }) })];
     if (tcheck.kind === 'class_open' || tcheck.kind === 'newsletter') {
       const what = tcheck.kind === 'class_open' ? '반 목록' : '소식지 자료';
@@ -2835,13 +2897,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     }
     // "이름이 아닙니다" 답: 운영실은 임시저장 글에만 기록할 수 있다 — 새 글이면 먼저 임시저장(답은 기록 실패여도 이 화면에서 지킨다)
     if (names.dirty() && !row && !(await save('draft'))) return;
-    await names.save(row?.id);
+    const nameErr = await names.save(row?.id);
     const saved = await save(action);
     if (!saved) return;
     // 원장님은 상태와 관계없이 쓸 수 있다(공개한 뒤 기록)
     const srcErr = await writeSources();
     afterRequest = true;
-    const doneText = label === '저장' ? `저장했습니다. ${SAVED_FIX_TEXT}` : DONE_TEXT[action];
+    const doneText = action === 'fix-publish' && wasPublished ? `${DONE_TEXT['fix-publish']} ${SAVED_FIX_TEXT}` : DONE_TEXT[action];
     // 확인 대기 화면의 [고쳐서 공개]로 왔으면 그 목록으로 돌아간다(글쓰기 화면과 같게)
     if (action === 'fix-publish' && params.get('from') === 'review') {
       toast(doneText);
@@ -2852,7 +2914,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     // 완료 화면 맨 위 상자가 같은 말을 하므로 떠 있는 알림(toast)은 띄우지 않는다 — 360 에서 상태 줄 · 요청한 글 제목을 가렸다(재작업 #94 8).
     // 화면 읽기 도구에는 걸음 알림 자리(한 번 만든 알림 영역)로 알린다.
     announcer.textContent = doneText;
-    if (srcErr) fail(AI_TEXT.sourcesFailed(srcErr));
+    // 원본 기록 · "이름이 아닙니다" 답 기록 실패는 함께 알린다(항목 12 — 글쓰기 화면과 같은 안내)
+    const notes = [srcErr ? AI_TEXT.sourcesFailed(srcErr) : '', nameErr ? NAME_TEXT.saveFailed(nameErr) : ''].filter(Boolean);
+    if (notes.length) fail(notes.join(' '));
   }
 
   // ── 요청 뒤(시안 op-5): 상태 안내 + 목록으로 · 새 글 만들기
@@ -2866,7 +2930,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         h(
           'div',
           { class: 'adm-done-box', role: 'status', 'data-write-done': st },
-          h('p', { class: 'adm-done-box__t' }, published ? (savedFix ? '저장했습니다' : '공개했습니다') : '원장님께 확인을 요청했습니다'),
+          h('p', { class: 'adm-done-box__t' }, published ? (savedFix ? '고쳐서 공개했습니다' : '공개했습니다') : '원장님께 확인을 요청했습니다'),
           h(
             'p',
             {},
@@ -3176,7 +3240,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   draw();
   // 확인 대기 [이름입니다 · 고치러 가기]로 열었으면: 주요 정보 걸음의 그 칸으로 초점 + 칸 아래 안내(자동 검사 줄의 고치러 가기와 같음)
   const nameFix = row ? readNameFix(location.search) : null;
-  if (nameFix) showProblem({ step: 'info', field: nameField(nameFix.field) ?? undefined, message: nameFixText(nameFix.word) });
+  if (nameFix) goNameFix(nameFix.word, nameFix.field);
   // 자료로 만들기에서 넘어온 글: 바로 이 기기에 보관한다(새로 고침해도 칸 · 문장은 남는다. 자료 원문은 넣지 않는다 — collect)
   if (handoff) storeNow();
   if (row && statusOf(row) === 'pending' && !isOwner) {

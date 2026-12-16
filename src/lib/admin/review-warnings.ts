@@ -52,6 +52,18 @@ export interface WarnText {
   title?: unknown;
   summary?: unknown;
   body?: unknown;
+  /** 글 틀(소식지면 요약이 프로그램이 만든 문장인지 본다 — autoSummary) */
+  template?: unknown;
+}
+
+/**
+ * 프로그램이 만든 요약인가: 소식지 요약은 입력 칸이 없고 자료에서 만든다(post-newsletter.ts newsletterSummary —
+ * "송도센터 2027년 1월 소식지 — 주요 일정 7건"). 이 문장은 센터 이름으로 시작하게 만들어져 있어 사람이 쓴 글의 말투 기준을 대지 않는다.
+ * 소식지 틀이 아니거나 모양이 다르면(사람이 쓴 요약) false — 그대로 잰다.
+ */
+const NL_SUMMARY_RE = /^(?:[^\s—]+ )?\d{4}년 (?:[1-9]|1[0-2])월 소식지 — 주요 일정 \d+건$/u;
+export function autoSummary(p: WarnText): boolean {
+  return p.template === 'newsletter' && NL_SUMMARY_RE.test(str(p.summary).trim());
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -150,7 +162,9 @@ export function reviewWarnings(p: WarnText, centerNames: readonly string[] = [])
   // 같은 칸 · 같은 규칙 · 같은 문장은 한 줄로(한 문장에 느낌표 두 개 등)
   const seen = new Set<string>();
   const tone: ToneWarn[] = [];
-  for (const x of toneCheck(t, { source: 'human', centerNames }).hits) {
+  // 프로그램이 만든 요약(소식지)은 말투 경고에서 뺀다 — 사람이 고칠 칸이 없다. 사람이 쓴 요약은 그대로 잰다.
+  const toneText = autoSummary(p) ? { ...t, summary: '' } : t;
+  for (const x of toneCheck(toneText, { source: 'human', centerNames }).hits) {
     if (x.level !== 'warn') continue;
     const key = `${x.field}\u0000${x.rule}\u0000${x.sentence}`;
     if (seen.has(key)) continue;
