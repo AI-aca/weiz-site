@@ -415,6 +415,10 @@ export async function callLook(supabase: SupabaseClient, request: LookRequest, w
 export const picked = (p: LookPick | undefined): boolean => Boolean(p && (p.skip || (p.pick ?? '').trim() || (p.text ?? '').trim()));
 /** 남은 물음 */
 export const openQuestions = (qs: readonly LookQuestion[], picks: Readonly<Record<string, LookPick>>): LookQuestion[] => qs.filter((q) => !picked(picks[q.id]));
+/** 한 줄 답 칸이 열려 있나: [직접 한 줄로]를 눌렀거나, 고르는 답이 없는 물음(처음부터 연다 — 누를 단추가 그것뿐). 건너뛴 동안은 닫는다 */
+export const ownOpen = (q: LookQuestion, p: LookPick | undefined): boolean => !p?.skip && (p?.text !== undefined || q.choices.length === 0);
+/** 되묻기 상자 안내 글 id — 상자가 열린 동안 막힌 아래 [다음]이 까닭으로 읽는다(자료로 만들기 mf-before-help 와 같은 방식) */
+export const LOOK_ASK_HELP_ID = 'look-ask-help';
 /** 서버로 보낼 답(한 줄 답이 고른 답보다 앞선다, 60자). skipAll 이면 모두 null */
 export function answersOf(qs: readonly LookQuestion[], picks: Readonly<Record<string, LookPick>>, skipAll = false): LookAnswer[] {
   return qs.map((q) => {
