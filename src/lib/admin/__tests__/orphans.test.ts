@@ -47,6 +47,13 @@ test('붙었는지는 보관함 경로로 견준다: 쿼리 · %XX 인코딩이 
   assert.deepEqual(orphansToRemove([U('songdo/posts/2026/%E0%A4%A.webp')], new Set(), songdo), []);
 });
 
+test('2048자 넘는 주소는 견주지 않는다(DB 함수 media_path 와 같은 상한) — 지우지 않음', () => {
+  const long = `${A}?${'x'.repeat(2048)}`;
+  assert.equal(mediaPath(long), null);
+  assert.deepEqual(orphansToRemove([long], new Set(), songdo), []);
+  assert.equal(mediaPath(U('songdo/' + 'a'.repeat(1980))), 'songdo/' + 'a'.repeat(1980));
+});
+
 test('살아 있는(기한 안) 보관본이 쓰는 파일은 지우지 않는다', () => {
   assert.deepEqual(orphansToRemove([A, A_SMALL, B], new Set(), songdo, [`${A}?x=1`, A_SMALL]), [B]);
 });

@@ -7,6 +7,7 @@
 AI 글쓰기 기록 · 상한(7단계, **운영 DB 2026-12-08 적용**): `supabase/ai-write.sql` · 시험 `supabase/tests/ai-write-test.sql` (아래 "AI 글쓰기 기록 · 상한" 절). 서버 함수 `supabase/functions/ai-write`(**2026-12-09 가짜 응답 방식으로 올림**, 아래 "AI 글쓰기 서버 함수 ai-write" 절)
 입시정보 틀 허용(묶음 IA, **운영 DB 적용 완료 — 2026-12-09 적용, 2026-12-12 --read-only 재확인**): `supabase/admission-info.sql` · 시험 `supabase/tests/admission-info-test.sql` (아래 "글 틀 · 틀 자료")
 AI 사용 목적 나누기(묶음 AE, **운영 DB 적용 완료 — 2026-12-09 적용, 2026-12-12 --read-only 재확인**): `supabase/ai-extract.sql` · 시험 `supabase/tests/ai-extract-test.sql` (아래 "AI 사용 목적 나누기" 절)
+보관함 파일이 글에 붙었는지 확인(묶음 MR, **운영 DB 적용 전**): `supabase/media-referenced.sql` · 시험 `supabase/tests/media-referenced-test.sql` (아래 Storage 절 "보관함 파일을 지우는 길" — 적용 전에는 운영실 쪽 보관본 정리가 쉰다)
 개발용 샘플: `supabase/seed-sample.sql` (**운영 DB에 넣지 말 것**)
 
 ## 테이블
@@ -35,6 +36,7 @@ AI 사용 목적 나누기(묶음 AE, **운영 DB 적용 완료 — 2026-12-09 �
 
 - "읽기"는 `is_visible = true`인 행만. 관리자는 숨김 행도 본다.
 - 권한 함수: `can_manage(center_id)` — owner면 항상 true, manager는 자기 센터일 때만. `center_id`가 null(통합)이면 owner만.
+- `media_referenced(urls)`(**운영 DB 적용 전**, `supabase/media-referenced.sql`): 넘긴 보관함 주소 가운데 어느 글에라도(센터 · 상태 무관) 붙은 것만 돌려준다. security definer · search_path 고정, 실행은 authenticated 만(함수 안에서 `admins` 계정만, anon · PUBLIC ✕), 한 번에 200개 · 주소 2048자까지, 글 내용 · 번호 · 센터는 돌려주지 않는다. 도우미 `media_path(u)` 는 실행 권한 없음.
 - "사용하지 않음" 표(원장님 결정 2026-11-30): 지우지 않고 남겨 둔다. 화면·관리자에서 쓰지 않을 뿐이며 schema.sql 에 주석을 달았다.
 
 ## posts — 글 (원장님 결정 2026-11-30)

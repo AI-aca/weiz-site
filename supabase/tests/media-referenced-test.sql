@@ -49,14 +49,17 @@ declare
   b bytea := ''::bytea;
   ch text;
 begin
-  if u is null then
-    return null;
+  if u is null or length(u) > 2048 then
+    return null;                             -- 너무 긴 주소는 견주지 않는다(화면 orphans.ts mediaPath 도 같은 상한 — 지우지 않음 쪽)
   end if;
   i := strpos(u, marker);
   if i = 0 then
     return null;
   end if;
   p := split_part(substr(u, i + length(marker)), '?', 1);
+  if strpos(p, '%') = 0 then
+    return p;                                -- 인코딩이 없으면 그대로(빠른 길)
+  end if;
   i := 1;
   while i <= length(p) loop
     ch := substr(p, i, 1);
@@ -92,9 +95,9 @@ begin
   end if;
   return coalesce((
     select array_agg(distinct q.u order by q.u)
-      from unnest(urls) as q(u)
-     where public.media_path(q.u) is not null
-       and public.media_path(q.u) in (
+      from (select t.u, public.media_path(t.u) as mp from unnest(urls) as t(u)) as q   -- 주소마다 한 번만 셈
+     where q.mp is not null
+       and q.mp in (
          select public.media_path(x.v)
            from public.posts p
            cross join lateral (
@@ -124,7 +127,7 @@ insert into public.admins (id, name, role, center_id) values
   ('00000000-0000-4000-8000-0000000000f1', '[가짜] mr 원장', 'owner', null),
   ('00000000-0000-4000-8000-0000000000f2', '[가짜] mr 송도', 'manager', 'songdo');
 -- 909001: 김포 임시저장 글(송도 운영실 눈에는 안 보임)에 송도 폴더 파일이 붙어 있다(원장님이 센터를 옮긴 경우)
-insert into public.posts (id, type, center_id, title, body, status, cover_url, images, attachments) values
+insert into public.posts (id, type, center_id, title, body, status, cover_url, images, attachments) overriding system value values
   (909001, 'notice', 'gimpo', '[가짜] mr 옮긴 글', '[가짜] 본문', 'draft',
    'https://x.supabase.co/storage/v1/object/public/media/songdo/posts/2026/mr-cover.webp',
    '[{"url":"https://x.supabase.co/storage/v1/object/public/media/songdo/posts/2026/mr-a.webp","thumb":"https://x.supabase.co/storage/v1/object/public/media/songdo/posts/2026/mr-a.w800.webp","alt":""}]'::jsonb,
@@ -161,6 +164,8 @@ select public._mr_try(306, 'M 200개는 됨', '{}',
   $q$select public.media_referenced(array(select 'https://x.supabase.co/storage/v1/object/public/media/songdo/n' || g || '.webp' from generate_series(1, 200) g))::text$q$);
 select public._mr_try(307, 'M 201개는 거절', 'fail:22023',
   $q$select public.media_referenced(array(select 'https://x.supabase.co/storage/v1/object/public/media/songdo/n' || g || '.webp' from generate_series(1, 201) g))::text$q$);
+select public._mr_try(310, 'M 2048자 넘는 주소는 견주지 않음(붙었다고도 안 붙었다고도 안 함 → 화면은 지우지 않음)', '{}',
+  $q$select public.media_referenced(array['https://x.supabase.co/storage/v1/object/public/media/songdo/posts/2026/mr-a.webp?' || repeat('x', 2048)])::text$q$);
 select public._mr_try(308, 'M media_path 는 직접 못 부름', 'fail:42501', $q$select public.media_path('https://x.supabase.co/storage/v1/object/public/media/a')$q$);
 reset role;
 

@@ -17,6 +17,7 @@
 --   * public.media_referenced(urls text[]) returns text[] — security definer, search_path 고정.
 --     - admins 표에 있는 로그인 관리자만(아니면 42501). anon · public 실행 권한 없음, authenticated 만.
 --     - 한 번에 200개까지(넘으면 22023). null · 빈 배열이면 빈 배열.
+--     - 2048자 넘는 주소 · 깨진 %XX 는 견주지 않는다(돌려주지 않음 — 화면은 지우지 않음. 화면 orphans.ts mediaPath 도 같은 상한). % 가 없으면 바로 경로를 돌려준다.
 --     - posts 의 cover_url · images[].url · images[].thumb · attachments[].url 를 모두(상태 · 센터 무관) 보관함 경로로 바꿔,
 --       넘긴 주소 가운데 경로가 같은 것만 넘긴 글자 그대로 돌려준다(겹치면 한 번).
 -- 바꾸지 않는 것: 표 · 칸 · 정책 · 다른 함수 · 보관함 정책 · 자료.
@@ -43,14 +44,17 @@ declare
   b bytea := ''::bytea;
   ch text;
 begin
-  if u is null then
-    return null;
+  if u is null or length(u) > 2048 then
+    return null;                             -- 너무 긴 주소는 견주지 않는다(화면 orphans.ts mediaPath 도 같은 상한 — 지우지 않음 쪽)
   end if;
   i := strpos(u, marker);
   if i = 0 then
     return null;
   end if;
   p := split_part(substr(u, i + length(marker)), '?', 1);
+  if strpos(p, '%') = 0 then
+    return p;                                -- 인코딩이 없으면 그대로(빠른 길)
+  end if;
   i := 1;
   while i <= length(p) loop
     ch := substr(p, i, 1);
@@ -86,9 +90,9 @@ begin
   end if;
   return coalesce((
     select array_agg(distinct q.u order by q.u)
-      from unnest(urls) as q(u)
-     where public.media_path(q.u) is not null
-       and public.media_path(q.u) in (
+      from (select t.u, public.media_path(t.u) as mp from unnest(urls) as t(u)) as q   -- 주소마다 한 번만 셈
+     where q.mp is not null
+       and q.mp in (
          select public.media_path(x.v)
            from public.posts p
            cross join lateral (

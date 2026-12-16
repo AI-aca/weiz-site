@@ -26,7 +26,8 @@ const RPC_MAX = 200;
 
 /** 견줄 열쇠: 보관함 경로(쿼리 뗌 · 디코드). 보관함 주소가 아니면 null */
 export const mediaPath = (url: unknown): string | null => {
-  if (typeof url !== 'string') return null;
+  // 2048 자 넘는 주소는 견주지 않는다(= 지우지 않음) — DB 함수 media_path 와 같은 상한(어긋나 잘못 지우는 길이 없게)
+  if (typeof url !== 'string' || url.length > 2048) return null;
   try {
     return pathFromPublicUrl(url);
   } catch {
