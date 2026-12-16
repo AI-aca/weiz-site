@@ -2463,7 +2463,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       const first = ai.askFirst && openAsks(ai.asks, ai.answers).length > 0;
       if (!first) ai.askFirst = false;
       askSlot.replaceChildren(
-        ...[first ? h('p', { class: 'adm-return-box', role: 'alert', 'data-ai-ask-first': '' }, AI_TEXT.askFirst) : null, ai.asks.length ? nameAsk('input', ai.asks) : null].filter(
+        ...[first ? h('p', { class: 'adm-return-box', role: 'alert', 'data-ai-ask-first': '' }, AI_TEXT.askFirst) : null, ai.asks.length ? nameAsk('input', ai.asks, look.questions && !look.result ? LOOK_TEXT.nameDoneAnswers : LOOK_TEXT.nameDone) : null].filter(
           (x): x is HTMLElement => x !== null,
         ),
       );
@@ -2861,10 +2861,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
   /** 만들기 결과 칸: 통과 · 걸림(1~2번째 / 3번째) · 실패 */
   /** 사람 이름 물음 상자(../ai-ask.ts). input = 보내기 전(메모 칸 아래, 상자만 다시 그림), output = AI 가 쓴 문장(답하면 결과를 다시 계산해 다시 그림) */
-  function nameAsk(kind: 'input' | 'output', items: readonly AskItem[]): HTMLElement {
+  function nameAsk(kind: 'input' | 'output', items: readonly AskItem[], done?: string): HTMLElement {
     const t = AI_TEXT;
     const text = kind === 'input'
-      ? { title: t.askTitle, help: t.askHelp, yes: t.askYes, no: t.askNo, askedYes: t.askedYes, askedNo: t.askedNo, change: t.askChange, left: t.askLeft, done: t.askDone, where: t.askWhere }
+      ? { title: t.askTitle, help: t.askHelp, yes: t.askYes, no: t.askNo, askedYes: t.askedYes, askedNo: t.askedNo, change: t.askChange, left: t.askLeft, done: done ?? t.askDone, where: t.askWhere }
       : { title: t.outAskTitle, help: t.outAskHelp, yes: t.outYes, no: t.askNo, askedYes: t.outAskedYes, askedNo: t.outAskedNo, change: t.askChange, left: t.askLeft, done: t.passed, where: t.askWhere };
     return askBox({
       kind,

@@ -274,6 +274,9 @@ export async function lookWriteScenarios({ scenario, newPage, ref, base }) {
     await checkScreen(page, '되묻기 이름 물음 360', 360);
     await shot(page, 'questions-names-360.png');
     await page.locator('[data-ai-ask-item="가온이"] [data-action="ask-no"]').click();
+    // 완료 줄은 이 걸음의 단추 이름으로(#178 채점 권고 1)
+    assert.equal(await page.locator('[data-ai-ask="input"] [data-ai-ask-left]').innerText(), LOOK_TEXT.nameDoneAnswers);
+    assert.match(await page.locator('[data-look-ask] .adm-help').first().innerText(), /새로 고침하면 고른 답이 사라집니다/);
     await page.locator('[data-look-use]').click();
     await page.locator('[data-ai-result="names"]').waitFor();
     const sent = calls(log)[1];
