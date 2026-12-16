@@ -1511,8 +1511,10 @@ test('⑦ 마지막 고침 1: 사람 이름 뒤에만 붙는 호칭(군 · 양 �
   assert.deepEqual([...NAME_LISTS.personOnlyTitles].sort(), ['군', '씨', '양', '어린이']);
   // 이름 길이가 아닌 낱말 · 기능어 · 붙여 쓴 꼴은 그대로
   for (const s of ['초등 저학년 어린이 눈높이', '참여한 어린이', '날씨가 좋습니다.']) assert.deepEqual(maskInput(s).suspects, [], s);
-  // 값: 두 글자 낱말은 목록에 있어도 묻는다("모든 어린이" · "풀이 양만" — 놓침 0 이 물음 적게보다 먼저)
-  for (const s of ['모든 어린이가 참여합니다.', '문제 풀이 양만 늘리기보다']) assert.equal(maskInput(s).suspects.length, 1, s);
+  // 값: 두 글자 낱말은 목록에 있어도 묻는다("모든 어린이" — 놓침 0 이 물음 적게보다 먼저)
+  assert.equal(maskInput('모든 어린이가 참여합니다.').suspects.length, 1);
+  // 이름 헛물음 2차: 양(量 · 兩)은 낱말 뒤에도 흔해 이름 모양 낱말(우리)만 다시 묻는다 — "풀이 양만" · "같은 양의 물"은 묻지 않는다
+  for (const s of ['문제 풀이 양만 늘리기보다', '같은 양의 물에 원액을 넣었습니다.']) assert.deepEqual(maskInput(s).suspects, [], s);
 });
 
 test('⑦ 마지막 고침 2: 정상 글 물음 줄이기 — 조사 표(만을 …) · 직함 합성어(교사진) · 연결 어미(…도록 · …으니) · 한 글자 명사(후) · "…이나" · 호칭 앞 꾸밈말', () => {

@@ -580,7 +580,7 @@ const HADA_NOUNS = (
   '연결 정성 수행 작성 풀이 암기 낭독 독서 운동 산책 여행 공감 상담 소망 사랑 존경 신뢰 의지 책임 협업 공략 대처 점프 선행 후행 반영 ' +
   '참고 재도전 재수강 재등록 신규등록 등록완료 개별지도 맞춤지도 코칭 멘토링 피드백 첨삭지도 집중관리 시청 청취 탐방 견학 관람 참관 ' +
   '공개 발송 전송 송부 회신 답장 연락 통화 문자 확정 배정 편성 조정 조율 배치 투입 시행 실시 개최 주최 주관 진출 입성 승급 승격 월반 ' +
-  '휴원 개원 등반 귀국 출국 입국 전학 편입 진급 졸업 졸업식 마련 설립 발돋움 도약 비상 성장 거듭 동참 합심 협심 화합 단합 결속 경청 병행 제시 답 '
+  '일정 휴원 개원 등반 귀국 출국 입국 전학 편입 진급 졸업 졸업식 마련 설립 발돋움 도약 비상 성장 거듭 동참 합심 협심 화합 단합 결속 경청 병행 제시 답 '
 ).split(' ').filter(Boolean);
 /** 동사 · 형용사 줄기(무리별). v 모음 끝 규칙 · c 받침 규칙 · l ㄹ 탈락 · b ㅂ 불규칙 · d ㄷ 불규칙 · s ㅅ 불규칙 · r 르 불규칙(으 탈락은 v) */
 const STEMS: Readonly<Record<StemClass, string>> = {
@@ -594,7 +594,7 @@ const STEMS: Readonly<Record<StemClass, string>> = {
     '따르 치르 들르 고프 이끌어가 이끌어오 키워가 키워오 쌓아가 쌓아오 만들어가 채워가 다듬 가다듬 이 바라 ' +
     '도와주 알려주 보여주 들려주 가르쳐주 기다려주 믿어주 지켜주 맡겨주 찾아주 와주 해주 보내주 응원해주 참여해주 관심가져주 사랑해주 ' +
     '이뤄내 해내 이겨내 견뎌내 버텨내 풀어내 찾아내 만들어내 그려내 끌어내 펼쳐내 키워내 길러내 일궈내 드리 올리 내보이 선보이 ' +
-    '헷갈리 던지 끝내 기울이 활기차 보람차 알차 가득차 벅차 힘차 희망차 내디디 이어받 몰리 펼쳐지 나뉘 쓰이 놓이 이뤄지 만들어지 주어지 갖춰지 길러지 넘치 그치 뒤처지 어우러지 앞두 돌보 살피 맞추 갖추 겨루 다투 나서 내세우 이끌어내 일깨우 깨우 불러일으키 사로잡 어울리 아끼 아우르 꿈꾸 거치 미루 서두르 바치 데리 모시 여쭈 뵈 돋보이 어리 쥐 쏘 꾀 받아들이 짊어지 이끌어주 맞대 챙기 애쓰 올라오 들이 막히',
+    '헷갈리 던지 끝내 기울이 활기차 보람차 알차 가득차 벅차 힘차 희망차 내디디 이어받 몰리 펼쳐지 나뉘 쓰이 놓이 이뤄지 만들어지 주어지 갖춰지 길러지 넘치 그치 뒤처지 어우러지 앞두 돌보 살피 맞추 갖추 겨루 다투 나서 내세우 이끌어내 일깨우 깨우 불러일으키 사로잡 어울리 아끼 아우르 꿈꾸 거치 미루 서두르 바치 데리 모시 여쭈 뵈 돋보이 어리 쥐 쏘 꾀 받아들이 빨아들이 움직이 짊어지 이끌어주 맞대 챙기 애쓰 올라오 들이 막히',
   c:
     '잦 않 싶 받 찾 읽 먹 앉 잡 닦 묶 쌓 놓 넣 좋 많 작 높 깊 넓 얇 짧 밝 맑 젊 늙 낡 같 없 있 괜찮 싫 적 낮 늦 맞 갖 얻 잃 남 넘 담 품 감 심 안 신 웃 씻 ' +
     '벗 붙 믿 닫 쏟 얹 좇 쫓 꽂 꺾 섞 겪 익 젖 엮 볶 끊 잊 찍 쫒 맺 짚 덮 엎 갚 깎 굶 삶 옳 끝맺 맡',
@@ -745,6 +745,8 @@ const NOUNS = new Set(
       '첨삭 피드백 코칭 멘토링 클리닉 질의응답 질의 응답 상담회 설명 안내회 간담회 학습 자습 보충 보강 휴강 개강 종강 개설 신설 폐강 ' +
       '진도 교육과정 커리큘럼 시간표 반편성 분반 레벨 레벨테스트 진단평가 입학테스트 테스트 시험지 답안지 정답 오답 해설 해답 ' +
       '가짜 진짜 덕분 때문 눈높이 자리 역할 시범 의견 예시 경력 발문 실명 주간 중심 전통 추천사 문해력 연산력 정기 정기상담 강연회 사례집 연수회 전화 번호 전화번호 대표전화 대표번호 결과 성과 사례 후기 소감 각오 포부 비결 노하우 팁 원칙 기준 규칙 질서 예절 위생 식사 간식 휴식 놀이터 길잡이 놀이 물놀이 먹이 해돋이 옷걸이 책꽂이 목걸이 고양이 자기주도 학습자 학습량 학습시간 공부량 공부시간 수업시간 쉬는시간 점심시간 저녁시간 방과후 하교후 등교전 ' +
+      // 과학 · 수학 수업 낱말 가운데 "…이"로 끝나 이름 + 이 꼴과 겉모양이 같은 명사(사전 낱말 — class_look 실제 시험 헛물음)
+      '삼발이 모눈종이 거름종이 색종이 기름종이 쇠붙이 달팽이 지렁이 올챙이 원숭이 넓이 겉넓이 밑넓이 ' +
       // 호칭을 품은 낱말(호칭 자리로 읽지 않게 — titleSites 가 붙인 낱말 전체를 먼저 본다)
       '조건 사진 방향 밀착 진학상담 진로상담 진학특강 유형문제 실험실 목록 게시판 좌석 대학생 중학생 고등학생 초등학생 유학생 여학생 남학생 전학생 휴학생 복학생 아가씨 아저씨 사모님 손님 형님 누님 고객님 회원님 가명 이사'
     ).split(' '),
@@ -770,7 +772,7 @@ const NUMBER_1 = new Set('한 두 세 네 몇 첫 여러 열 스무 서너 두�
 const FUNCTION_WORDS = new Set(
   (
     '아니라 아니고 아니면 그리고 그러나 그래서 그러면 그러니 하지만 그런데 또는 또한 혹은 게다가 이어서 이어 이어서는 끝으로 마지막으로 ' +
-    '하거나 하는데 하면서 되거나 되지만 되는데 이거나 이지만 이라서 ' +
+    '가까이 하거나 하는데 하면서 되거나 되지만 되는데 이거나 이지만 이라서 ' +
     '주면 주고 주며 주어 주시면 하면 하고 하며 하여 되면 되고 되며 되어 보면 보고 보며 오면 가면 이면 이고 이며 라면 라고 라서 ' +
     '처럼 만큼 대로 마다 부터 까지 에서 에게 으로 보다 위해 위한 통해 통한 대해 대한 관해 관한 따라 따른 향해 함께 서로 모두 ' +
     '다시 바로 직접 스스로 미리 먼저 이미 아직 계속 항상 언제나 언제든 가끔 자주 매우 아주 정말 조금 많이 크게 새로 특히 가장 ' +
@@ -884,6 +886,8 @@ function memo<T>(f: (w: string) => T): (w: string) => T {
 const closedReason = memo(closedReasonOf);
 /** 연결 어미(닫힌 목록) — 낱말 끝이 이것이면 활용형이다 */
 const VERB_ENDING_RE = /(?:도록|으니|으니까|으면서|습니다)$/;
+/** 자리 조사 끝(에 · 에서 · 에는 · 에도 · 에서는 · 에서도 · 에서의) — 앞 두 글자 이상. "에게"는 사람 뒤에 붙어 넣지 않는다 */
+const PLACE_TAIL_RE = /^[가-힣]{2,}(?:에|에서|에는|에도|에서는|에서도|에서의)$/u;
 function closedReasonOf(w: string): string | null {
   if (nameShapeBlocks(w)) return null;
   if (NAME_SHAPE_OK.has(w)) return 'NAME_SHAPE_OK';
@@ -892,6 +896,8 @@ function closedReasonOf(w: string): string | null {
   if (w.length < 2) return null;
   // 이름 + 조사로 끝날 수 없는 연결 어미("착용하도록" · "옮겼으니")
   if (w.length >= 3 && VERB_ENDING_RE.test(w)) return 'VERB_ENDING';
+  // 사람 뒤에 붙지 않는 자리 조사(사람에게는 "에게"): "책상에" · "과학실에서" · "모눈종이에" · "가까이에서" — 앞이 두 글자 이상일 때
+  if (PLACE_TAIL_RE.test(w)) return 'PLACE_TAIL';
   for (const p of PARTICLES) {
     if (w.length <= p.length || !w.endsWith(p)) continue;
     const base = w.slice(0, -p.length);
@@ -967,15 +973,15 @@ function nameTier(name: string, suffix: string, wide: boolean, prev: string, quo
  * 한 낱말 후보의 판정(nameTier) + 호칭 바로 앞 낱말 규칙 둘(띄어 쓴 때만, spaced): 사람 이름 뒤에만 붙는 호칭(PERSON_ONLY_TITLES) 앞에서는
  * 낱말 목록(NOUNS · NON_NAME_2 · NAME_SHAPE_OK)에 있어도 묻고, 그 밖의 호칭 앞 꾸밈말(TITLE_MODIFIERS "재원 학생")은 안 걸림.
  */
-/** "…의 양" 앞말: 성이 아닌 한 글자(물 · 빛) 또는 닫힌 목록 낱말 — "정의 양"(성 + 의)은 이름일 수 있어 묻는다 */
-const ofAmount = (stem: string) => (stem.length === 1 ? !SURNAMES_1.has(stem) : closedReason(stem) !== null);
+/** "…의 양" 앞말: 성이 아닌 한 글자(물 · 빛) · 닫힌 목록 낱말 · 이름 모양이 아닌 낱말(원액 · 설탕) — "정의 양"(성 + 의)은 이름일 수 있어 묻는다 */
+const ofAmount = (stem: string) => (stem.length === 1 ? !SURNAMES_1.has(stem) : closedReason(stem) !== null || !shapeCore(stem));
 function oneTier(name: string, suffix: string, wide: boolean, prev: string, quoted: boolean, spaced: boolean): NameTier | null {
   const tier = nameTier(name, suffix, wide, prev, quoted);
   if (!spaced) return tier;
   if (suffix === '양' && name.length >= 2 && name.endsWith('의') && !nameShapeBlocks(name) && ofAmount(name.slice(0, -1))) return null;
-  // 이름 길이(두 글자 · 성 + 두 글자)만 — "저학년 어린이"는 묻지 않는다
+  // 이름 길이(두 글자 · 성 + 두 글자)만 — "저학년 어린이"는 묻지 않는다. 양(量 · 兩)은 낱말 뒤에도 흔해 이름 모양 낱말만 다시 묻는다("우리 양" — "같은 양의 물"은 묻지 않음)
   if (PERSON_ONLY_TITLES.has(suffix) && (name.length === 2 || (name.length === 3 && startsWithSurname(name)))) {
-    const why = tier ? null : closedReason(name);
+    const why = tier || (suffix === '양' && !isNameShape(name)) ? null : closedReason(name);
     return why === 'NOUNS' || why === 'NON_NAME_2' || why === 'NAME_SHAPE_OK' ? 'suspect' : tier;
   }
   return tier === 'suspect' && TITLE_MODIFIERS.has(name) ? null : tier;
@@ -1236,6 +1242,14 @@ function titleOccsOf(w: string): Occ[] {
   return out;
 }
 
+/** 양(兩) 뒤에 오는 짝 낱말(닫힌 목록 — 몸 · 물체의 양쪽). 낱말 그대로 · "부분" · 조사 표의 한 항목을 붙인 꼴 */
+const BOTH_PARTS = longestFirst('끝 쪽 옆 극 변 면 측 끝단 손 발 팔 다리 귀 눈 날개 방향 가장자리 모서리 기둥 벽'.split(' '));
+function isBothPart(w: string): boolean {
+  const p = BOTH_PARTS.find((x) => w.startsWith(x));
+  if (!p) return false;
+  const rest = w.slice(p.length).replace(/^부분/, '');
+  return rest === '' || isTail(rest);
+}
 function titleSites(v: View): Sites {
   if (v.sites) return v.sites;
   const ws = wordsOf(v);
@@ -1307,6 +1321,8 @@ function titleSites(v: View): Sites {
         continue;
       }
       if (segStart > 0 || k === 0 || ws[k].softBefore) continue;
+      // 띄어 쓴 "양" 뒤에 짝 낱말(끝 · 쪽 · 옆 …)이 오면 양(兩)이다("막대자석 양 끝에")
+      if (oc.title === '양' && w === '양' && k + 1 < ws.length && !ws[k + 1].hardBefore && isBothPart(ws[k + 1].text)) continue;
       const P = ws[k - 1].text;
       if (HANGUL_WORD.test(P) && P.length <= 5) addPre(k - 1, P, ws[k - 1].start + P.length, ti, oc.title);
       // 괄호 안 낱말이 호칭 바로 앞에 끼면 괄호 앞 낱말도 후보("노카빈(가명) 학생")
@@ -1444,8 +1460,11 @@ function bareNameOf(w: string): { name: string; withI: boolean } | null {
   }
   return null;
 }
-function bareSites(v: View): { name: string; text: string; word: string; withI: boolean; i: number; j: number }[] {
-  const out: { name: string; text: string; word: string; withI: boolean; i: number; j: number }[] = [];
+/** 목적어(을 · 를) · 꾸밈말(-게) 바로 뒤의 "…이는"은 활용형이다("물체를 움직이는" · "쉽게 움직이는" — 이름 + 이는 은 앞 낱말이 목적어 · 꾸밈말이 아니다). 이름 모양이면 그대로 묻는다 */
+const PREDICATE_PREV = /(?:을|를|게)$/;
+const predicateI = (n: string, rest: string, prev: string) => rest === '는' && PREDICATE_PREV.test(prev) && !shapeCore(n);
+function bareSites(v: View): { name: string; text: string; word: string; withI: boolean; prev: string; i: number; j: number }[] {
+  const out: { name: string; text: string; word: string; withI: boolean; prev: string; i: number; j: number }[] = [];
   const ws = wordsOf(v);
   for (let k = 0; k < ws.length; k++) {
     const w = ws[k].text;
@@ -1460,7 +1479,7 @@ function bareSites(v: View): { name: string; text: string; word: string; withI: 
     if (NUMBER_1.has(prev) && isCounterWord(name)) continue;
     const spaced = name.length === 2 && prev.length === 1 && SURNAMES_1.has(prev);
     const i = spaced ? ws[k - 1].start : ws[k].start;
-    out.push({ name, text: spaced ? prev + name : name, word: w, withI, i, j: ws[k].start + name.length });
+    out.push({ name, text: spaced ? prev + name : name, word: w, withI, prev, i, j: ws[k].start + name.length });
   }
   return out;
 }
@@ -2270,6 +2289,7 @@ export function maskInput(text: string, ctx: MaskContext = {}): MaskResult {
     if (closedReason(n) || (b.withI && closedReason(`${n}이`)) || closedReason(b.word) || notNameSet.has(n) || token.has(n)) continue;
     // "…이나"(또는 — "사교육이나" · "폭설이나")는 이름 모양일 때만 묻는다
     if (b.withI && b.word.slice(n.length) === '이나' && !shapeCore(n)) continue;
+    if (b.withI && predicateI(n, b.word.slice(n.length + 1), b.prev)) continue;
     const sp = spanOf(v, b.i, b.j);
     if (suspects.some((s) => sp.start < s.end && s.index < sp.end)) continue;
     suspects.push({ text: b.text, index: sp.start, end: sp.end, why: WHY_SUSPECT.nameI });
