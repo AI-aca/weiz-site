@@ -176,7 +176,7 @@ test('파일(PDF · 사진): 맞댈 글이 없어 칸은 "확인 필요"(check),
   }
 });
 
-test('상한: 요점 3 · 소제목 4 · 표 2 · 표 줄 12 · 칸 6 · 반 20 · 일정 30 · 뺀 것 20 을 넘으면 버리고 수를 남긴다', () => {
+test('상한: 요점 3 · 소제목 4 · 표 2 · 표 줄 12 · 칸 6 · 반 40 · 일정 30 · 뺀 것 20 을 넘으면 버리고 수를 남긴다', () => {
   const src = '[가짜] 중1 화목 3월 2일 개강 안내 '.repeat(5);
   const q = '[가짜] 중1';
   const many = (n, f) => Array.from({ length: n }, (_, i) => f(i));
@@ -186,7 +186,7 @@ test('상한: 요점 3 · 소제목 4 · 표 2 · 표 줄 12 · 칸 6 · 반 20 
       sections: many(6, () => ({ heading: '가짜 응답', paragraphs: ['가짜 응답입니다.'], quotes: [q] })),
       tables: many(4, () => ({ caption: '가짜 응답 표', head: many(8, () => q), rows: many(20, () => many(8, () => q)) })),
       facts: {
-        classes: many(25, () => ({ ...emptyClass(), grade: F('중1', '중1') })),
+        classes: many(45, () => ({ ...emptyClass(), grade: F('중1', '중1') })),
         event: emptyEvent(),
         dates: many(35, () => ({ date: '2027-03-02', label: '개강', quote: '3월 2일 개강' })),
       },
@@ -197,7 +197,7 @@ test('상한: 요점 3 · 소제목 4 · 표 2 · 표 줄 12 · 칸 6 · 반 20 
   const e = v.extracted;
   assert.deepEqual(
     [e.points.length, e.sections.length, e.tables.length, e.tables[0].rows.length, e.tables[0].head.length, e.tables[0].rows[0].length, e.facts.classes.length, e.facts.dates.length, e.omitted.length],
-    [3, 4, 2, 12, 6, 6, 20, 30, 20],
+    [3, 4, 2, 12, 6, 6, 40, 30, 20],
   );
   assert.deepEqual(v.trimmed, { points: 2, sections: 2, tables: 2, rows: 16, cols: 2 * 2 + 2 * 12 * 2, classes: 5, dates: 5, omitted: 10 });
 });
