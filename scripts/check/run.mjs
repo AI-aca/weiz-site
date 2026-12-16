@@ -12,7 +12,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rules } from './rules.mjs';
-import { BUDGET, checkBudget } from './budget.mjs';
+import { BUDGET, BUDGET_WARN_RATIO, budgetWarnings, checkBudget } from './budget.mjs';
 import { checkPrivateNames } from './private-names.mjs';
 import { checkSharedCopies, SHARED_COPY_FILES } from './shared-copy.mjs';
 import { checkEncoding, ENCODING_ROOTS, isEncodingTarget } from './encoding.mjs';
@@ -98,6 +98,8 @@ for (const r of ENCODING_ROOTS) {
   }
 }
 
+/** 한도의 95% 를 넘은 예산(통과지만 알림 — 끝 줄 아래에 눈에 띄게 찍는다) */
+let budgetWarn = [];
 let budgetNote = `, 서버 함수용 복사본 ${SHARED_COPY_FILES.length}개, 인코딩 검사 글자 파일 ${encodingFiles}개`;
 if (hasDist) {
   const { findings, pages } = await checkBudget(path.join(ROOT, 'dist'));
@@ -105,6 +107,7 @@ if (hasDist) {
     count += 1;
     console.error(`dist${f.file}  [perf-budget] ${f.message}`);
   }
+  budgetWarn = budgetWarnings(pages);
   const maxJs = Math.max(...pages.map((p) => p.js));
   const maxFont = Math.max(...pages.map((p) => p.fontBytes));
   const maxImage = Math.max(...pages.map((p) => p.imageMax ?? 0));
@@ -132,3 +135,10 @@ if (count > 0) {
   process.exit(1);
 }
 console.log(`저장소 규칙 검사 통과 (${rules.length}개 규칙, 파일 ${files.length}개${hasDist ? ', dist 포함' : ''}${budgetNote})`);
+for (const w of budgetWarn) {
+  const kb = (n) => `${(n / 1024).toFixed(2)}KB`;
+  console.warn(
+    `⚠⚠ [perf-budget 알림] ${w.label} ${kb(w.value)} / 한도 ${kb(w.limit)} (${((w.value / w.limit) * 100).toFixed(1)}%, ${w.url}) — 한도의 ${BUDGET_WARN_RATIO * 100}% 를 넘었습니다. ` +
+      '통과지만 다음 변경이 조금만 늘어도 막힙니다. 늘기 전에 덜어 내세요(한도를 올려 맞추지 않습니다, docs/09).',
+  );
+}

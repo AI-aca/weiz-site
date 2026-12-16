@@ -31,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import fontverter from 'fontverter';
 import { Blob, Face, Font } from 'harfbuzzjs';
 import subsetFont from 'subset-font';
+import { looseRanges } from './lib/font-ranges.mjs';
 // 운영 DB 글자 자리(scripts/check/budget.mjs 10항과 같은 선택자)
 import { DB_TEXT_SELECTOR } from './check/budget.mjs';
 
@@ -555,6 +556,9 @@ async function main() {
   const cached = process.argv.includes('--cached');
   const usage = cached && !process.argv.includes('--collect-admin') ? JSON.parse(await readFile(USAGE, 'utf8')) : await collectUsage();
   const ks = ksx1001Hangul();
+  // 사이트(공개 · 관리자, 모든 글꼴)에 나온 글자 — x 조각 틈 잇기(looseRanges)가 피한다
+  const siteChars = new Set();
+  for (const faces of [usage.faces, usage.adminFaces]) for (const v of Object.values(faces ?? {})) for (const ch of v.all ?? '') siteChars.add(ch.codePointAt(0));
 
   await mkdir(OUT_DIR, { recursive: true });
   for (const f of await readdir(OUT_DIR)) {
@@ -584,7 +588,13 @@ async function main() {
       report.push(`${file.padEnd(40)} ${String(s.cps.length).padStart(5)}자 ${(out.length / 1024).toFixed(1).padStart(7)}KB`);
       css.push(
         `@font-face { font-family: '${face.family}'; font-weight: ${face.weight}; font-style: ${face.style}; font-display: swap; ` +
-          `src: url('${OUT_URL}/${file}') format('woff2'); unicode-range: ${s.span ? unicodeRange(fromRanges([s.span])) : unicodeRange(s.cps)}; }`,
+          `src: url('${OUT_URL}/${file}') format('woff2'); unicode-range: ${
+            s.span
+              ? unicodeRange(fromRanges([s.span]))
+              : /^x\d/.test(s.id) && face.script === 'hangul'
+                ? unicodeRange(fromRanges(looseRanges(s.cps, (c) => m.cmap.has(c), siteChars)))
+                : unicodeRange(s.cps)
+          }; }`,
       );
     }
     css.push(...fallbackCss(face, m));
