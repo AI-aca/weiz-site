@@ -25,6 +25,7 @@ import {
   kindLabel,
   kindToTemplate,
   MF_DAILY,
+  MF_GATED,
   gateHref,
   gateLabel,
   gateWhere,
@@ -50,6 +51,8 @@ import { maskMemo, noAnswers } from '../ai-write.ts';
 import { handle } from '../../../../supabase/functions/ai-extract/handler.ts';
 import { TEXT_MAX, FILE_MAX_BYTES } from '../../../../supabase/functions/ai-extract/config.ts';
 import { EXTRACT_TEXT_LIMITS, toneBlockOf } from '../../../../supabase/functions/ai-extract/verify.ts';
+import { KINDS as SERVER_KINDS } from '../../../../supabase/functions/ai-extract/config.ts';
+import { HANDOFF_CATEGORY, HANDOFF_MS, forgetHandoffs, handoffDraft, handoffKey, handoffText, putHandoff, takeHandoff } from '../make-from-handoff.ts';
 
 const MB = 1024 * 1024;
 
@@ -776,6 +779,61 @@ test('넣지 않은 표 · 줄: 켠 것만 넣고(줄은 그 표 끝, 칸 수는
   assert.deepEqual(filled.facts.classes[0].days.value, ['화', '목']);
   assert.equal(filled.facts.classes[0].grade.status, 'empty', '빈 값은 넣지 않음');
   assert.equal(filled.facts.event?.place.value, '[가짜] 3층');
+});
+
+// ── D: 센터 이모저모 넘기기(제목 · 본문만, 이 탭 sessionStorage 한 번) ─────────────────────────────
+
+function sessionOnly(): Map<string, string> {
+  const m = new Map<string, string>();
+  (globalThis as unknown as { window: unknown }).window = {
+    sessionStorage: {
+      get length() {
+        return m.size;
+      },
+      key: (i: number) => [...m.keys()][i] ?? null,
+      getItem: (k: string) => m.get(k) ?? null,
+      setItem: (k: string, v: string) => void m.set(k, String(v)),
+      removeItem: (k: string) => void m.delete(k),
+    },
+  };
+  return m;
+}
+
+test('관문 값은 서버 제안 낱말과 같다: 센터 이모저모 = center_misc(서버 KINDS) · 제안 이름', () => {
+  for (const g of MF_GATED) assert.ok((SERVER_KINDS as readonly string[]).includes(g), g);
+  assert.equal(MF_DAILY, 'center_misc');
+  assert.equal(kindLabel(MF_DAILY), '센터 이모저모');
+});
+
+test('넘기기: 제목 · 본문만(첫 요점은 본문 첫 줄, 일정 표 없음) · 한 번 꺼내면 지움 · 10분 · 다른 관리자 · 로그아웃이면 모두 지움', () => {
+  const m = sessionOnly();
+  const x = readExtracted(SAMPLE);
+  const t = handoffText(x, true);
+  assert.equal(t.title, '[가짜] 중1 심화수학 새 반');
+  assert.ok(t.body.startsWith('- [가짜] 중1 심화수학 반을 엽니다\n- [가짜] 요점 둘\n\n## [가짜] 수업'), t.body);
+  assert.ok(!t.body.includes('2027-03-02'), '일정 표는 넣지 않음');
+  assert.deepEqual(handoffText(x, false).title, '', '문장 검사 불합격이면 문장 없이');
+  const now = 1_800_000_000_000;
+  assert.ok(putHandoff('a1', { ...t, center_id: 'songdo' }, now));
+  assert.deepEqual([...m.keys()], [handoffKey('a1')]);
+  assert.equal(takeHandoff('a2', now), null, '다른 관리자는 못 읽음');
+  const got = takeHandoff('a1', now + 1000);
+  assert.deepEqual(got, { title: t.title, body: t.body, center_id: 'songdo', at: now });
+  assert.equal(m.size, 0, '한 번 꺼내면 지움');
+  assert.equal(takeHandoff('a1', now + 2000), null);
+  putHandoff('a1', { ...t, center_id: null }, now);
+  assert.equal(takeHandoff('a1', now + HANDOFF_MS + 1), null, '10분 지남');
+  assert.equal(m.size, 0, '지난 값도 지움');
+  // 로그아웃: 관리자와 관계없이 넘기기 값만 모두 지운다(다른 탭 값 · 다른 칸은 그대로)
+  putHandoff('a1', { ...t, center_id: null }, now);
+  putHandoff('a2', { ...t, center_id: null }, now);
+  m.set('weiz.admin.purged', '1');
+  forgetHandoffs();
+  assert.deepEqual([...m.keys()], ['weiz.admin.purged']);
+  const d = handoffDraft({ title: t.title, body: t.body, center_id: 'songdo', at: now }, now);
+  assert.deepEqual([d.fields.title, d.fields.category, d.fields.summary, d.fields.center_id, d.template, d.images.length, d.files.length, d.cover], [t.title, HANDOFF_CATEGORY, '', 'songdo', null, 0, 0, null]);
+  assert.equal(HANDOFF_CATEGORY, '센터 이모저모');
+  delete (globalThis as unknown as { window?: unknown }).window;
 });
 
 test('고쳐 넣기 학교 이름: 낱말 꼴로 안 잡히는 이름도 목록(서버와 같은 줄)에 있으면 막음 · 목록을 못 읽으면 막음 · 읽기 조건은 서버와 같음', async () => {

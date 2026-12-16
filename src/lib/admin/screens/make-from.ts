@@ -44,12 +44,14 @@ import { MF_ASK_TEXT, missingAsks } from '../make-from-ask';
 import { MF_NL_TEXT, nlFromExtract, pickMonth } from '../make-from-nl';
 import { NL_KINDS } from '../../post-newsletter';
 import { uid } from '../dom';
-import { loadDraft, writeKey } from '../editor/draft';
+import { draftKey, loadDraft, shouldOffer, writeKey } from '../editor/draft';
+import { HANDOFF_TEXT, handoffText, putHandoff } from '../make-from-handoff';
 import { sourceView, type SourceView } from '../editor/source-view';
 import { EMPTY_EVENT_FORM } from '../post-event-input';
 import { mountWriteFrom } from './write';
 import { INPUT_HELP, INPUT_TYPE, emptyInput, gateBox, makeInput, type Done, type InputState } from './make-from-input';
 import {
+  MF_DAILY,
   MF_GUESS,
   MF_TEXT,
   classRows,
@@ -253,10 +255,27 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     st.open = new Set(x ? classStates(x, st.template, st.confirmed).flatMap((s, i) => (s.yellow ? [i] : [])) : []);
   }
 
-  /** AI 가 수업 살펴보기 · 학습노트로 보았을 때: 글 만들기(사진 얼굴 가리기)로 가는 길. 읽은 글자 · 사진은 넘기지 않는다 */
+  /**
+   * AI 가 수업 살펴보기 · 학습노트 · 센터 이모저모로 보았을 때: 사진 얼굴 가리기가 있는 화면으로 가는 길. 사진은 넘기지 않는다.
+   * 센터 이모저모만 만든 제목 · 본문 글자를 넘긴다(PR D — ../make-from-handoff.ts). 수업 살펴보기 · 학습노트는 글자도 넘기지 않는다.
+   */
   function gateNote(): HTMLElement | null {
     const k = st.done?.extracted.kind_suggest ?? '';
-    return isGated(k) ? gateBox(k, false) : null;
+    if (!isGated(k)) return null;
+    return gateBox(k, false, k === MF_DAILY ? { note: HANDOFF_TEXT.pass, onGo: passDaily } : null);
+  }
+
+  /** 센터 이모저모 링크를 누름: 쓰던 새 센터 이야기 보관본이 있으면 먼저 묻고, 제목 · 본문만 이 탭에 잠깐 둔다(링크가 그 화면을 연다) */
+  function passDaily(e: Event): void {
+    const d = st.done;
+    const x = cur();
+    if (!d || !x) return;
+    const kept = loadDraft(draftKey(ctx.admin.id, 'story', null));
+    if (kept && shouldOffer(kept, null) && !window.confirm(MF_TEXT.draftAsk)) {
+      e.preventDefault();
+      return;
+    }
+    putHandoff(ctx.admin.id, { ...handoffText(x, d.passed), center_id: centerId });
   }
 
   // ── ② 무엇을 만들까 ─────────────────────────────────

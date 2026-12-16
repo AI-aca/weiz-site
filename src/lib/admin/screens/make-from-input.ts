@@ -124,16 +124,25 @@ export interface InputHost {
   onDone(r: Done): void;
 }
 
-/** 관문 상자: 사진 얼굴 가리기가 있는 화면으로(읽은 글자 · 사진은 넘기지 않음 — 화면에 그렇게 적는다) */
-export function gateBox(t: MfGated, primary = true): HTMLElement {
+/**
+ * 관문 상자: 사진 얼굴 가리기가 있는 화면으로(읽은 글자 · 사진은 넘기지 않음 — 화면에 그렇게 적는다).
+ * pass 를 주면 그 글을 넘기는 길(② · ③ 센터 이모저모 — make-from-handoff.ts): 안내 글을 바꾸고 링크를 누를 때 onGo 를 부른다.
+ */
+export function gateBox(t: MfGated, primary = true, pass: { note: string; onGo: (e: Event) => void } | null = null): HTMLElement {
   const label = gateLabel(t);
   const where = gateWhere(t);
   return h(
     'div',
     { class: 'adm-return-box', role: 'note', 'data-mf-gate': t },
     h('p', { class: 'adm-return-box__t' }, MF_TEXT.gate(label, where)),
-    h('p', { class: 'adm-help', 'data-mf-gate-notext': '' }, MF_TEXT.gateNoText),
-    h('p', {}, h('a', { class: `adm-btn${primary ? ' adm-btn--primary' : ''}`, href: gateHref(t), 'data-mf-gate-go': t }, MF_TEXT.gateGo(label, where))),
+    pass
+      ? h('p', { class: 'adm-help', 'data-mf-gate-pass': '' }, pass.note)
+      : h('p', { class: 'adm-help', 'data-mf-gate-notext': '' }, MF_TEXT.gateNoText),
+    h(
+      'p',
+      {},
+      h('a', { class: `adm-btn${primary ? ' adm-btn--primary' : ''}`, href: gateHref(t), 'data-mf-gate-go': t, ...(pass ? { onclick: pass.onGo } : {}) }, MF_TEXT.gateGo(label, where)),
+    ),
   );
 }
 
