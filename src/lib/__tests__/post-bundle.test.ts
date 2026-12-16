@@ -6,7 +6,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bundleCells, bundleDom, bundleHtml, checkedThumb, figureHtml, galleryItem, parseBody, type Block } from '../post-body.ts';
+import { bundleCells, bundleDom, bundleHtml, bundleLayout, checkedThumb, figureHtml, galleryItem, parseBody, type Block } from '../post-body.ts';
 import { postBlocks, postToHtml, renderPost } from '../post-template.ts';
 import type { PostImage } from '../posts.ts';
 
@@ -139,7 +139,11 @@ test('작은 판: 격자는 작은 판(src) + srcset(작은 판 · 원본 너비
   assert.match(html, new RegExp(`${uuid(2)}\\.w800\\.webp 600w, \\S+${uuid(2)}\\.webp 1200w`));
   // 크기 모름: src 만 작은 판
   const noSize = bundleHtml([galleryItem(shot(1, { width: undefined, height: undefined })), galleryItem(shot(2))]);
-  assert.match(noSize, new RegExp(`<img src="${FOLDER}${uuid(1)}\\.w800\\.webp" alt="[^"]*" loading="lazy"`));
+  assert.match(noSize, new RegExp(`<img src="${FOLDER}${uuid(1)}\\.w800\\.webp" alt="[^"]*" loading="lazy" decoding="async"><\/a>`));
+  // 칸 모양별 sizes 글자(3분의 1 · 반 · 3장 첫 칸 · 3장 나머지) — 작은 판과 원본 중 고르는 기준(채점 #163 X10)
+  const sizesOf = (n: number) => [...bundleHtml(SHOTS.slice(0, n).map(galleryItem)).matchAll(/sizes="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(sizesOf(3), ['(min-width: 768px) 240px, 100vw', '(min-width: 768px) 240px, 50vw', '(min-width: 768px) 240px, 50vw']);
+  assert.deepEqual(sizesOf(5), [...Array(2).fill('(min-width: 768px) 360px, 50vw'), ...Array(3).fill('(min-width: 768px) 240px, 34vw')]);
   // 작은 판 없음(옛 글): 원본 그대로
   const none = bundleHtml([galleryItem(shot(1, { thumb: undefined })), galleryItem(shot(2, { thumb: undefined }))]);
   assert.doesNotMatch(none, /srcset|w800/);
@@ -151,13 +155,13 @@ test('작은 판: 격자는 작은 판(src) + srcset(작은 판 · 원본 너비
 
 // ── 칸 모양 ───────────────────────────────────────────
 
-test('칸 모양: 2 반반 · 3 큰 1 + 2 · 4 2×2 · 5장 이상 3칸 줄, 끝 줄이 비지 않게(나머지 2 → 끝 2장 반, 나머지 1 → 끝 4장 2×2)', () => {
+test('칸 모양: 2 반반 · 3 큰 1 + 2 · 4 2×2 · 5장 이상 3칸 줄, 끝 줄이 비지 않게 큰 칸 줄을 위로(나머지 2 → 앞 2장 반, 나머지 1 → 앞 4장 2×2)', () => {
   assert.deepEqual(bundleCells(2), ['half', 'half']);
   assert.deepEqual(bundleCells(3), ['lead', 'pair', 'pair']);
   assert.deepEqual(bundleCells(4), ['half', 'half', 'half', 'half']);
-  assert.deepEqual(bundleCells(5), ['third', 'third', 'third', 'half', 'half']);
+  assert.deepEqual(bundleCells(5), ['half', 'half', 'third', 'third', 'third']);
   assert.deepEqual(bundleCells(6), Array(6).fill('third'));
-  assert.deepEqual(bundleCells(7), [...Array(3).fill('third'), ...Array(4).fill('half')]);
+  assert.deepEqual(bundleCells(7), [...Array(4).fill('half'), ...Array(3).fill('third')]);
   // 6칸 격자에서 줄마다 꽉 찬다(third 2칸 · half 3칸 · 휴대폰 기준 lead 6칸 · pair 3칸)
   const span = { third: 2, half: 3, lead: 6, pair: 3 } as const;
   for (let n = 2; n <= 12; n += 1) {
@@ -249,4 +253,78 @@ test('두 출력(빌드 HTML · 브라우저 DOM) 같은 마크업 — 2~12장 �
   const kids = (el: unknown) => (el as FakeNode).kids.map(serialize);
   assert.equal(kids(body).join('\n'), built.body);
   assert.equal(kids(gal).join('\n'), built.gallery);
+});
+
+// ── 재작업 1(채점 #163): 범위 · 비슷한 꼴 · 세로 사진 칸 ─────────────────
+
+test('범위: 학습노트 및 우수일기는 저절로 묶지 않는다 — 이어진 줄 · 본문 아래 사진은 한 장씩 + 설명 글자, [이미지 2 3] 한 줄만 묶음', () => {
+  const imgs = [shot(1, { width: 900, height: 1200 }), shot(2, { width: 900, height: 1200 }), shot(3), shot(4)];
+  const one = (i: PostImage) => figureHtml({ src: i.url, alt: i.alt, width: i.width, height: i.height });
+  for (const note of [{ template: 'study_note' as const, category: null }, { template: null, category: '학습노트 및 우수일기' }]) {
+    const post = { type: 'story' as const, template_data: null, images: imgs, ...note };
+    const joined = postToHtml({ ...post, body: '[이미지 1]\n[이미지 2]' }, opts);
+    assert.equal(joined.body, [one(imgs[0]), one(imgs[1])].join('\n'), `${JSON.stringify(note)}: 이어진 줄은 한 장씩`);
+    assert.equal(joined.gallery, [one(imgs[2]), one(imgs[3])].join('\n'), '본문 아래 사진도 한 장씩 + 설명 글자');
+    const explicit = postToHtml({ ...post, body: '[이미지 1 2]\n[이미지 3]' }, opts).body;
+    assert.match(explicit, /^<div class="post-bundle" role="group" aria-label="사진 2장 묶음">/, '직접 쓴 [이미지 1 2] 는 묶음');
+    assert.ok(explicit.endsWith(one(imgs[2])), '다음 줄은 따로 한 장');
+    // 센터 이야기 거르기(PR #159)는 학습노트에도 그대로
+    assert.doesNotMatch(postToHtml({ ...post, body: '![바깥](https://evil.test/a.webp)\n[이미지 1]' }, opts).body, /evil\.test/);
+  }
+  // 수업 살펴보기 · 이모저모(틀 없음)는 이어진 줄도 묶음
+  for (const look of [{ template: 'class_look' as const, category: '수업 살펴보기' }, { template: null, category: '센터 이모저모' }]) {
+    assert.match(postToHtml({ type: 'story', template_data: null, images: imgs, body: '[이미지 1]\n[이미지 2]', ...look }, opts).body, /post-bundle/);
+  }
+});
+
+test('범위: 가짜 학습노트 264 · 271 은 병합 전과 같은 마크업(묶음 없음 · 사진마다 설명 글자)', async () => {
+  const { FACTS_POSTS } = await import('../../../verify/fake-data.mjs');
+  for (const id of [264, 271]) {
+    const p = FACTS_POSTS.find((x: { id: number }) => x.id === id);
+    const now = postToHtml(p, opts);
+    // 병합 전 그리기 = 묶음 없는 그리기(갈래를 모를 때와 같다 — 본문 아래 사진은 한 장씩 figure)
+    const before = postToHtml({ ...p, type: undefined }, opts);
+    assert.equal(now.body, before.body, `${id} 본문`);
+    assert.equal(now.gallery, before.gallery, `${id} 본문 아래 사진`);
+    assert.doesNotMatch(now.body + now.gallery, /post-bundle/);
+    assert.equal((now.gallery.match(/<figcaption>/g) ?? []).length, p.images.length, `${id}: 사진마다 설명 글자`);
+  }
+});
+
+test('비슷한 꼴: [이미지 1, 2] · [이미지 1,2,3] · [이미지 1 2 ] 는 묶음, 해석 못 한 [이미지 …] 줄은 그리지 않음, 없는 번호는 지금처럼 글자', () => {
+  const g = (src: string) => gallery(parseBody(src, SHOTS).blocks[0]);
+  assert.deepEqual(g('[이미지 1, 2]'), [SHOTS[0].url, SHOTS[1].url]);
+  assert.deepEqual(g('[이미지 1,2,3]'), [SHOTS[0].url, SHOTS[1].url, SHOTS[2].url]);
+  assert.deepEqual(g('[이미지 1 2 ]'), [SHOTS[0].url, SHOTS[1].url]);
+  assert.deepEqual(g('[이미지 3 ,4]'), [SHOTS[2].url, SHOTS[3].url]);
+  for (const bad of ['[이미지 1 -2 3]', '[이미지 ]', '[이미지]', '[이미지 1,,2]', '[이미지 가 나]']) {
+    const { blocks } = parseBody(`앞 문단\n\n${bad}\n\n뒤 문단`, SHOTS);
+    assert.deepEqual(kinds(blocks), ['p', 'p'], `${bad}: 그리지 않음`);
+    assert.ok(!postToHtml(story(bad), opts).body.includes('[이미지'), bad);
+  }
+  // 꼴은 맞고 번호만 없는 줄은 글자로 남긴다(사진을 뺀 뒤 남은 번호를 미리보기에서 보게 — 지금 규칙)
+  assert.deepEqual(kinds(parseBody('[이미지 99]', SHOTS).blocks), ['p']);
+  assert.deepEqual(kinds(parseBody('[이미지 77, 88]', SHOTS).blocks), ['p']);
+  // 줄 안에 섞인 꼴은 글자 그대로(지금과 같음)
+  assert.deepEqual(kinds(parseBody('앞 [이미지 1 2] 뒤', SHOTS).blocks), ['p']);
+});
+
+test('세로 사진 칸: 5장 이상은 세로 사진을 큰 칸(반 칸)에 먼저 놓고 나머지는 차례대로 · 넘치는 세로 사진은 3분의 1 칸 · 2~4장은 차례 그대로', () => {
+  const tall = (n: number) => galleryItem(shot(n, { width: 900, height: 1200 }));
+  const wide = (n: number) => galleryItem(shot(n));
+  const order = (items: ReturnType<typeof galleryItem>[]) => bundleLayout(items).map(({ item, cell }) => `${item.src.slice(-12, -5)}:${cell}`);
+  const id = (n: number) => uuid(n).slice(-7);
+  // 5장, 4번 세로 → 첫 큰 칸
+  assert.deepEqual(order([wide(1), wide(2), wide(3), tall(4), wide(5)]), [`${id(4)}:half`, `${id(1)}:half`, `${id(2)}:third`, `${id(3)}:third`, `${id(5)}:third`]);
+  // 6장(큰 칸 없음): 차례 그대로, 세로는 3분의 1 칸(CSS 가 cover + 위쪽 기준)
+  assert.deepEqual(order([wide(1), tall(2), wide(3), wide(4), wide(5), wide(6)]).map((x) => x.split(':')[1]), Array(6).fill('third'));
+  assert.equal(order([wide(1), tall(2), wide(3), wide(4), wide(5), wide(6)])[1], `${id(2)}:third`);
+  // 7장, 세로 5장 → 큰 칸 4개에 앞 세로 4장, 남은 세로 1장은 3분의 1 칸
+  const seven = order([wide(1), tall(2), tall(3), tall(4), tall(5), tall(6), wide(7)]);
+  assert.deepEqual(seven.slice(0, 4), [2, 3, 4, 5].map((n) => `${id(n)}:half`));
+  assert.deepEqual(seven.slice(4), [`${id(1)}:third`, `${id(6)}:third`, `${id(7)}:third`]);
+  // 2~4장은 차례 그대로
+  assert.deepEqual(order([wide(1), tall(2)]), [`${id(1)}:half`, `${id(2)}:half`]);
+  // 크게 보기 차례 = 칸 차례(링크 이름 "사진 N" 이 칸 차례)
+  assert.match(bundleHtml([wide(1), wide(2), wide(3), tall(4), wide(5)]), new RegExp(`href="[^"]*${uuid(4)}\\.webp" data-lb="" aria-label="사진 1 크게 보기`));
 });

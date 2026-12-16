@@ -1013,6 +1013,8 @@ export function classTable(data: ClassOpenData, refYear: number | null = null): 
 export interface RenderInput {
   /** 글 갈래. 센터 이야기(story)는 본문 그림 줄 중 사진 칸(images)에 없는 주소를 그리지 않는다(아래 postBlocks) */
   type?: Post['type'];
+  /** 글 분류(센터 이야기). 학습노트 및 우수일기는 사진을 저절로 묶지 않는다(bundleMode) */
+  category?: Post['category'];
   template: Post['template'];
   template_data: Post['template_data'];
   body: string | null | undefined;
@@ -1049,13 +1051,14 @@ export interface Rendered {
 /** 글 한 건 → 블록 목록. 세 그리기 길(빌드 · 임시 주소 · 미리보기)이 모두 이 함수를 거친다. */
 export function postBlocks(post: RenderInput, options: RenderOptions): Rendered {
   const images = post.images ?? [];
-  const parsed = parseBody(post.body, images);
+  const mode = bundleMode(post);
+  const parsed = parseBody(post.body, images, { joinLines: mode === 'all' });
   const { placed } = parsed;
   // 센터 이야기 글: 본문 그림 줄 `![설명](주소)`은 이 글 사진 칸(images)에 있는 주소만 그린다 — 사진 칸은 관리자 화면에서 얼굴 가리기를
   // 거친 사진만 받는다(src/lib/admin/template-gate.ts photoGate). 관리자 화면을 거치지 않고 들어온 글의 바깥 그림이 보이지 않게(PR #159 X1).
-  // 사진 묶음(계획서 Kc7Lq2Wx9Tn4Rb8 8절)은 센터 이야기 글만(bundledGallery): 묶음 안의 장도 한 장씩 같은 규칙으로 거른다(post-body.ts keepImages).
+  // 사진 묶음(계획서 Kc7Lq2Wx9Tn4Rb8 8절)은 센터 이야기 글만(bundleMode): 묶음 안의 장도 한 장씩 같은 규칙으로 거른다(post-body.ts keepImages).
   // 공지사항 · 입시정보 글은 지금대로 — 이어진 사진 줄도 한 장씩(unbundle, 옛 글 마크업 그대로).
-  const blocks = bundledGallery(post) ? keepImages(parsed.blocks, (src) => images.some((img) => img.url === src)) : unbundle(parsed.blocks);
+  const blocks = mode !== 'none' ? keepImages(parsed.blocks, (src) => images.some((img) => img.url === src)) : unbundle(parsed.blocks);
   const gallery = remainingImages(images, placed);
   const check = validateTemplate(post);
   if (check.kind === 'newsletter' && check.ok) {
@@ -1215,11 +1218,17 @@ function admissionBlocks(
 }
 
 /**
- * 사진 묶음을 쓰는 글인지(본문 속 묶음 · 본문 아래 사진 칸을 묶음 하나로): 센터 이야기(수업 살펴보기 · 학습노트 · 이모저모 — 사진이 여러 장인 글,
- * 계획서 Kc7Lq2Wx9Tn4Rb8 7-2). 공지사항 · 입시정보의 안내 그림은 글자가 든 그림이 많아 잘리지 않게 지금처럼 한 장씩.
+ * 사진 묶음 범위(총괄 결정 2026-12-16, PR #163 재작업 — docs/05 "사진 묶음" 표):
+ * - all: 센터 이야기(수업 살펴보기 · 센터 이모저모 · 틀 없는 글 · W-HUB 글) — [이미지 2 3] 한 줄 · 이어진 사진 줄 · 본문 아래 2장 이상을 묶는다.
+ * - explicit: 학습노트 및 우수일기(틀 study_note 또는 그 분류) — 손글씨 공책은 크게 보여야 읽히므로 저절로 묶지 않는다.
+ *   글 쓴 사람이 [이미지 2 3] 한 줄 꼴을 직접 쓴 때만 묶고, 이어진 줄 · 본문 아래 사진은 지금처럼 한 장씩 전체 폭 + 설명 글자.
+ * - none: 공지사항 · 입시정보(안내 그림은 글자가 많아 자르지 않는다) — 묶음 없이 지금처럼 한 장씩.
  */
-export function bundledGallery(post: Pick<RenderInput, 'type'>): boolean {
-  return post.type === 'story';
+export type BundleMode = 'none' | 'explicit' | 'all';
+
+export function bundleMode(post: Pick<RenderInput, 'type' | 'template' | 'category'>): BundleMode {
+  if (post.type !== 'story') return 'none';
+  return post.template === 'study_note' || post.category === TEMPLATES.study_note.categoryLabel ? 'explicit' : 'all';
 }
 
 // ── 출력 1: HTML 문자열(빌드) ─────────────────────────────
@@ -1257,7 +1266,7 @@ export function postToHtml(post: RenderInput, options: RenderOptions): { body: s
   const r = postBlocks(post, options);
   return {
     body: postBlocksToHtml(r.blocks),
-    gallery: galleryHtml(r.gallery, bundledGallery(post)),
+    gallery: galleryHtml(r.gallery, bundleMode(post) === 'all'),
     tail: postBlocksToHtml(r.tail),
     cta: r.cta,
     check: r.check,
@@ -1307,7 +1316,7 @@ export function renderPost(body: HTMLElement, gallery: HTMLElement | null, post:
   const doc = body.ownerDocument;
   const r = postBlocks(post, options);
   body.replaceChildren(...postBlocksDom(doc, r.blocks));
-  gallery?.replaceChildren(...galleryDom(doc, r.gallery, bundledGallery(post)));
+  gallery?.replaceChildren(...galleryDom(doc, r.gallery, bundleMode(post) === 'all'));
   tail?.replaceChildren(...postBlocksDom(doc, r.tail));
   return r;
 }

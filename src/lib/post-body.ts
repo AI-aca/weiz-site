@@ -170,8 +170,14 @@ const HEADING = /^(#{1,3})\s+(.+)$/;
 const BULLET = /^\s*[-*]\s+(.+)$/;
 const ORDERED = /^\s*\d+[.)]\s+(.+)$/;
 const IMAGE_LINE = /^!\[([^\]\n]*)\]\(([^)\s]+)\)$/;
-/** [이미지 2] · [이미지 2 3 4](띄어 쓴 번호) */
-const IMAGE_REF = /^\[이미지\s*(\d+(?:\s+\d+)*)\]$/;
+/** [이미지 2] · [이미지 2 3 4](띄어 쓴 번호) · 비슷한 꼴 [이미지 1, 2] · [이미지 1,2,3] · [이미지 1 2 ](닫는 괄호 앞 빈칸) */
+const IMAGE_REF = /^\[이미지\s*(\d+(?:(?:\s*,\s*|\s+)\d+)*)\s*\]$/;
+/**
+ * 한 줄 전체가 [이미지 …] 꼴인데 위 꼴로 해석하지 못한 줄([이미지 1 -2 3] · [이미지 ] · [이미지]): 방문자 화면에 글자로 드러내지 않는다(그리지 않음).
+ * 꼴은 맞고 번호만 없는 줄([이미지 99] · [이미지 77 88])은 지금처럼 글자로 남긴다 — 사진을 빼면 본문 번호가 남는 것을 미리보기에서
+ * 글 쓴 사람이 보게 하는 지금 규칙(posts.test.ts "[이미지 9]")이고, 관리자 본문 검사에는 없는 번호 경고가 없어 숨기면 실수가 보이지 않는다.
+ */
+const IMAGE_REF_LIKE = /^\[이미지[^\]]*\]$/;
 
 // ── 작은 판(thumb) 검사 ─────────────────────────────────
 // 관리자 사진 칸은 원본 {폴더}/{uuid}.{webp|jpg} 옆에 작은 판 {폴더}/{uuid}.w800.{webp|jpg} 를 올린다(src/lib/admin/media.ts thumbPath).
@@ -233,7 +239,16 @@ export function keepImages(blocks: readonly Block[], keep: (src: string) => bool
   return out;
 }
 
-export function parseBody(src: string | null | undefined, images: readonly PostImage[] = []): ParsedBody {
+export interface ParseOptions {
+  /**
+   * 빈 줄 없이 이어진 사진 줄을 한 묶음으로 합칠지(기본 true). false 면 줄마다 따로 — [이미지 2 3] 한 줄만 묶음(학습노트 · 우수일기,
+   * post-template.ts bundleMode 'explicit').
+   */
+  joinLines?: boolean;
+}
+
+export function parseBody(src: string | null | undefined, images: readonly PostImage[] = [], options: ParseOptions = {}): ParsedBody {
+  const joinLines = options.joinLines ?? true;
   const blocks: Block[] = [];
   const placed = new Set<number>();
   let para: string[] = [];
@@ -307,7 +322,7 @@ export function parseBody(src: string | null | undefined, images: readonly PostI
     const ref = image ? null : IMAGE_REF.exec(line);
     const refs = ref
       ? ref[1]
-          .split(/\s+/)
+          .split(/[\s,]+/)
           .map((n) => Number(n) - 1)
           .filter((n) => images[n])
       : [];
@@ -325,7 +340,7 @@ export function parseBody(src: string | null | undefined, images: readonly PostI
         items.push(galleryItem(images[n]));
         placed.add(n);
       }
-      if (!(group && lastImageLine === i - 1 && blocks[blocks.length - 1] === group)) {
+      if (!(joinLines && group && lastImageLine === i - 1 && blocks[blocks.length - 1] === group)) {
         flush();
         group = { t: 'gallery', items: [] };
         blocks.push(group);
@@ -334,6 +349,8 @@ export function parseBody(src: string | null | undefined, images: readonly PostI
       lastImageLine = i;
       continue;
     }
+    // 해석하지 못한 [이미지 …] 줄은 그리지 않는다(꼴은 맞고 번호만 없는 줄은 아래로 내려가 글자)
+    if (!ref && IMAGE_REF_LIKE.test(line)) continue;
     const bullet = BULLET.exec(raw);
     const ordered = bullet ? null : ORDERED.exec(raw);
     if (bullet || ordered) {
@@ -396,9 +413,10 @@ export function figureHtml(img: { src: string; alt: string; width?: number; heig
 // ── 사진 묶음(계획서 Kc7Lq2Wx9Tn4Rb8 8-2) ─────────────────────
 // 6칸 격자(PostArticle.astro .post-bundle). 칸 모양은 장수로 정한다 — 한 곳(bundleCells)에서 정해 빌드 · 브라우저가 같은 마크업을 낸다.
 //   2장: 반 · 반(4:3)                       4장: 2×2(4:3)
-//   3장: 360px 위 1장 크게(16:9, 전체 폭) + 아래 2칸 / 768px 이상 3칸 한 줄(4:3)
-//   5장 이상: 한 줄 3칸(4:3). 3으로 나눈 나머지가 2면 끝 2장, 1이면 끝 4장을 반 칸(2×2)으로 — 끝 줄이 비지 않게.
-// 세로 사진(높이 > 폭)은 잘리면 교재 글자 · 노트가 끊기므로 칸 안에 다 보이게(contain, 옅은 바탕 — is-tall).
+//   3장: 360px 위 1장 크게(4:3, 전체 폭 — 학습지 머리가 잘리지 않게) + 아래 2칸 / 768px 이상 3칸 한 줄(4:3)
+//   5장 이상: 한 줄 3칸(4:3). 3으로 나눈 나머지가 2면 앞 2장, 1이면 앞 4장을 반 칸(2×2)으로 — 끝 줄이 비지 않고 첫 사진이 가장 크게(채점 #163 권고 6).
+// 세로 사진(높이 > 폭 — is-tall): 큰 칸(반 칸 · 첫 칸)에 먼저 놓고(bundleLayout) 다 보이게(contain, 옅은 바탕). 큰 칸이 모자라 3분의 1 칸에
+//   들어간 세로 사진은 좁은 띠로 보이지 않게 칸을 채우고 위쪽 기준으로 자른다(cover, 50% 20% — PostArticle.astro).
 
 /** 칸 모양: third 3분의 1 · half 반 · lead(3장 묶음 첫 장: 휴대폰 전체 폭, 768 이상 3분의 1) · pair(3장 묶음 나머지: 휴대폰 반, 768 이상 3분의 1) */
 export type BundleCell = 'third' | 'half' | 'lead' | 'pair';
@@ -407,7 +425,22 @@ export function bundleCells(n: number): BundleCell[] {
   if (n === 3) return ['lead', 'pair', 'pair'];
   if (n <= 4) return Array.from({ length: n }, () => 'half');
   const halves = n % 3 === 2 ? 2 : n % 3 === 1 ? 4 : 0;
-  return Array.from({ length: n }, (_, i) => (i >= n - halves ? 'half' : 'third'));
+  return Array.from({ length: n }, (_, i) => (i < halves ? 'half' : 'third'));
+}
+
+const isTall = (it: GalleryItem) => Boolean(it.width && it.height && it.height > it.width);
+
+/**
+ * 묶음 칸 배치: 칸 모양(bundleCells)에 사진을 놓는다. 3분의 1 칸이 있는 묶음(5장 이상)은 세로 사진을 큰 칸(반 칸)에 먼저 놓고,
+ * 나머지는 글 쓴 차례대로 남은 칸에 놓는다(세로 사진이 없으면 차례 그대로). 크게 보기는 이 차례로 넘긴다.
+ */
+export function bundleLayout(items: readonly GalleryItem[]): { item: GalleryItem; cell: BundleCell }[] {
+  const cells = bundleCells(items.length);
+  if (!cells.includes('third')) return items.map((item, i) => ({ item, cell: cells[i] }));
+  const big = cells.filter((c) => c !== 'third').length;
+  const tall = items.filter(isTall).slice(0, big);
+  const order = [...tall, ...items.filter((it) => !tall.includes(it))];
+  return order.map((item, i) => ({ item, cell: cells[i] }));
 }
 
 /** 칸 모양별 sizes(본문 폭 720px, 휴대폰은 화면 폭) — 작은 판(800w)과 원본 중 고를 때 */
@@ -433,7 +466,7 @@ export function bundleImgAttrs(it: GalleryItem, cell: BundleCell): [string, stri
 
 /** 묶음 한 장 링크의 속성(순서 고정). 링크 주소는 원본 — 스크립트가 없으면 원본 그림으로 간다 */
 export function bundleLinkAttrs(it: GalleryItem, cell: BundleCell, i: number): [string, string][] {
-  const tall = it.width && it.height && it.height > it.width ? ' is-tall' : '';
+  const tall = isTall(it) ? ' is-tall' : '';
   return [
     ['class', `post-bundle__item post-bundle__item--${cell}${tall}`],
     ['href', it.src],
@@ -447,9 +480,8 @@ const BUNDLE_LABEL = (n: number) => `사진 ${n}장 묶음`;
 const attrHtml = (attrs: readonly [string, string][]) => attrs.map(([k, v]) => (v === '' ? ` ${k}=""` : ` ${k}="${escapeHtml(v)}"`)).join('');
 
 export function bundleHtml(items: readonly GalleryItem[]): string {
-  const cells = bundleCells(items.length);
-  const links = items
-    .map((it, i) => `<a${attrHtml(bundleLinkAttrs(it, cells[i], i))}><img${attrHtml(bundleImgAttrs(it, cells[i]))}></a>`)
+  const links = bundleLayout(items)
+    .map(({ item: it, cell }, i) => `<a${attrHtml(bundleLinkAttrs(it, cell, i))}><img${attrHtml(bundleImgAttrs(it, cell))}></a>`)
     .join('');
   return `<div class="post-bundle" role="group" aria-label="${escapeHtml(BUNDLE_LABEL(items.length))}">${links}</div>`;
 }
@@ -522,8 +554,10 @@ export function blocksToHtml(blocks: readonly Block[]): string {
 
 /** 빌드 시 정적 페이지용: 본문 HTML + 본문 아래 이미지. */
 export function bodyToHtml(src: string | null | undefined, images: readonly PostImage[] = []): { body: string; gallery: string } {
-  const { blocks, placed } = parseBody(src, images);
-  const rest = remainingImages(images, placed);
+  // 글 갈래를 모르는 그리기(지금은 시험만 씀): 묶음 없이 지금처럼 한 장씩 — 글 화면은 post-template.ts postToHtml(bundleMode)
+  const parsed = parseBody(src, images);
+  const blocks = unbundle(parsed.blocks);
+  const rest = remainingImages(images, parsed.placed);
   return {
     body: blocksToHtml(blocks),
     gallery: rest.map((img) => figureHtml({ src: img.url, alt: img.alt, width: img.width, height: img.height })).join('\n'),
@@ -578,12 +612,11 @@ export function bundleDom(doc: Document, items: readonly GalleryItem[]): HTMLEle
   box.setAttribute('class', 'post-bundle');
   box.setAttribute('role', 'group');
   box.setAttribute('aria-label', BUNDLE_LABEL(items.length));
-  const cells = bundleCells(items.length);
-  items.forEach((it, i) => {
+  bundleLayout(items).forEach(({ item: it, cell }, i) => {
     const a = doc.createElement('a');
-    for (const [k, v] of bundleLinkAttrs(it, cells[i], i)) a.setAttribute(k, v);
+    for (const [k, v] of bundleLinkAttrs(it, cell, i)) a.setAttribute(k, v);
     const img = doc.createElement('img');
-    for (const [k, v] of bundleImgAttrs(it, cells[i])) img.setAttribute(k, v);
+    for (const [k, v] of bundleImgAttrs(it, cell)) img.setAttribute(k, v);
     a.append(img);
     box.append(a);
   });
@@ -696,7 +729,9 @@ export function renderBody(
   images: readonly PostImage[] = [],
 ): boolean {
   const doc = body.ownerDocument;
-  const { blocks, placed } = parseBody(src, images);
+  const parsed = parseBody(src, images);
+  const { placed } = parsed;
+  const blocks = unbundle(parsed.blocks);
   body.replaceChildren(...blocksDom(doc, blocks));
   const rest = remainingImages(images, placed);
   gallery?.replaceChildren(...rest.map((img) => figureDom(doc, { src: img.url, alt: img.alt, width: img.width, height: img.height })));
