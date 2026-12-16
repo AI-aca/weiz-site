@@ -302,6 +302,7 @@ const now = Date.now();
 
   /* 카드(.events__item · 날짜 · 제목 · 장소) · 빈 상자 · 카드 아래 칸 · 종류 알약은 events-card.css — 통합 메인은 카드를 스크립트가 그리므로 그때 넣는다(렌더를 막는 CSS 예산 16KB, docs/09) */
 
+  /* 768 이상 2칸: 줄 끝에 남은 카드(1 · 3건)도 다른 카드와 같은 폭으로 왼쪽부터(글 카드 줄 card-row.css 와 같게, 원장님 지시 2026-12-16) */
   @media (min-width: 768px) {
     .events--hub .events__list {
       grid-template-columns: repeat(2, minmax(0, 1fr));
