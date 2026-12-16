@@ -6,7 +6,7 @@
  * - 확인받기: AI 가 쓴 [참고](ai: true)는 선생님이 읽고 "읽었고 맞습니다"를 눌러야 checked_by_teacher: true 가 된다.
  *   확인 전에는 확인 요청 · 공개가 막힌다(../template-gate.ts conceptGate). 방문자 그리기도 확인 전 AI [참고]는 그리지 않는다(../../post-concept.ts conceptShown).
  *   미리보기는 확인 전에도 [참고]를 보여야 읽고 확인할 수 있다 → previewConcept 가 미리보기 자료에만 확인 표시를 붙인다(저장하지 않음).
- * - [참고 빼기]: concept 열쇠를 지운다(본문 · 칸은 그대로).
+ * - [참고] 빼기: concept 열쇠를 지운다(본문 · 칸은 그대로).
  * - [고치기](P5 PR-3 — 총괄 추가 2): 글 부분(용어 뜻 · 원리 · 생활 속 예)만 선생님이 고친다(서버 검사와 같은 길이 — 세 칸 합쳐 띄어쓰기 뺀
  *   CLASS_LOOK_LIMITS.concept 자, 생활 예 examples 개, 용어 뜻 · 원리는 비울 수 없음). 카드 글자는 고치지 않고 [카드만 빼기]만 둔다.
  *   고치거나 카드를 빼면 확인 표시를 지운다(다시 "읽었고 맞습니다").
@@ -28,6 +28,9 @@ export const LOOK_CONCEPT_TEXT = {
   drop: '[참고] 빼기',
   dropAsk: 'AI 가 쓴 [참고]를 이 글에서 뺄까요? 본문은 그대로입니다.',
   dropped: '[참고]를 뺐습니다.',
+  undoNote: '[참고]를 뺐습니다. 잘못 눌렀으면 [빼기 되돌리기]를 누르세요(다시 확인이 필요할 수 있습니다).',
+  undo: '빼기 되돌리기',
+  restored: '[참고]를 되돌렸습니다.',
   where: '미리보기 글 끝의 [참고] 상자를 읽어 보세요.',
   /** 주요 정보 본문 칸 도움말(손으로 쓰는 사람 — #170 권고 2) */
   bodyHelp: '본문에 "## [참고] 제목" 소제목으로 쓴 부분은 방문자 화면에서 글 끝 [참고] 상자로 옮겨집니다.',
@@ -92,6 +95,25 @@ export function dropConcept(templateData: unknown): unknown {
   const rest: Rec = { ...r };
   delete rest.concept;
   return rest;
+}
+
+/** [참고] 빼기 되돌리기: 뺀 값을 그대로 다시 넣는다(확인 표시도 뺄 때 그대로). 이미 [참고]가 있으면 그대로(새 [참고]를 덮지 않음) */
+export function restoreConcept(templateData: unknown, concept: unknown): unknown {
+  if (concept === undefined) return templateData;
+  const r = rec(templateData) ?? {};
+  if (r.concept !== undefined) return templateData;
+  return { ...r, concept };
+}
+
+/** 뺀 뒤 미리보기 옆 칸: 안내 + [빼기 되돌리기](#176 채점 권고 2 — 화면에 있는 동안) */
+export function conceptUndoBox(onUndo: () => void): HTMLElement {
+  const t = LOOK_CONCEPT_TEXT;
+  return h(
+    'section',
+    { class: 'adm-section adm-concept-check', 'data-concept-undo': '', 'data-concept-state': 'dropped', 'aria-label': t.title },
+    h('p', { class: 'adm-help' }, t.undoNote),
+    h('div', { class: 'adm-card__actions' }, h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-concept-undo-btn': '', onclick: onUndo }, t.undo)),
+  );
 }
 
 /** 미리보기에만 쓰는 자료: 확인 전 AI [참고]도 그려지게 확인 표시를 붙인다(저장 · 기기 보관에는 쓰지 않는다) */

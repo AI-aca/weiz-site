@@ -7,7 +7,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LOOK_CONCEPT_TEXT, conceptEditProblem, conceptLength, conceptOf, conceptWaiting, dropCard, dropConcept, editConcept, keepConcept, previewConcept, setConceptChecked, withConcept } from '../editor/look-concept.ts';
+import { LOOK_CONCEPT_TEXT, conceptEditProblem, conceptLength, conceptOf, conceptWaiting, dropCard, dropConcept, editConcept, restoreConcept, keepConcept, previewConcept, setConceptChecked, withConcept } from '../editor/look-concept.ts';
 import { CLASS_LOOK_LIMITS } from '../../ai-guard.ts';
 import { CONCEPT_GATE_TEXT, conceptGate, conceptPending, templateGate, writeOpens } from '../template-gate.ts';
 import { factsSaveData } from '../../post-template.ts';
@@ -127,4 +127,12 @@ test('[카드만 빼기]: 카드만 지우고 글 부분은 그대로, 확인 �
   assert.equal(conceptOf(next)?.definition, AI.definition, '카드가 없어도 [참고]로 읽힌다');
   const plain = { ...DATA, concept: AI };
   assert.equal(dropCard(plain), plain);
+});
+
+test('restoreConcept: 뺀 [참고]를 그대로 되살린다(확인 표시 포함), 이미 [참고]가 있으면 덮지 않는다', () => {
+  const td = { ...DATA, concept: { ...AI, checked_by_teacher: true } };
+  const dropped = dropConcept(td);
+  assert.deepEqual(restoreConcept(dropped, td.concept), td);
+  assert.equal(restoreConcept(td, { title: 'x' }), td);
+  assert.equal(restoreConcept(dropped, undefined), dropped);
 });
