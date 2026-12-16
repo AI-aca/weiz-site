@@ -32,7 +32,7 @@ type NlKind = 'closed' | 'open' | 'exam' | 'event' | 'term' | 'pay';
 
 // ── 모양 ─────────────────────────────────────────────
 
-export type GuessKind = 'year' | 'pm' | 'am' | 'approx' | 'shared' | 'prep' | 'weekday';
+export type GuessKind = 'year' | 'pm' | 'am' | 'approx' | 'shared' | 'prep' | 'weekday' | 'kind';
 
 /** 짐작 표시 옆에 보일 쉬운 말 */
 export const GUESS_TEXT: Readonly<Record<GuessKind, string>> = {
@@ -43,6 +43,7 @@ export const GUESS_TEXT: Readonly<Record<GuessKind, string>> = {
   shared: '여러 반 앞에 한 번 적힌 값이라 이 반에도 넣었습니다.',
   prep: '"예비" 학년입니다. 수업할 때의 학년이 맞는지 확인하세요.',
   weekday: '메모에 적힌 요일과 날짜의 요일이 다릅니다.',
+  kind: '한 줄에 종류 낱말이 여럿이거나 "아님" 같은 말이 있어 종류를 짐작했습니다.',
 };
 
 /** 읽지 않은 곳의 이유(화면에 그대로 보인다) */
@@ -1148,13 +1149,24 @@ function settle(text: string, items: Item[], start: number, end: number): ClassR
 /** 반 줄로 볼 조건: 과목 · 학년 · 요일 · 시작 시간 가운데 둘 이상 */
 const CLASS_LINE_FIELDS: readonly ClassField[] = ['subject', 'grade', 'days', 'start_time'];
 const classLike = (g: readonly Item[]) => new Set(g.map((x) => x.field).filter((f) => CLASS_LINE_FIELDS.includes(f))).size >= 2;
+/** 반 줄 조건이 하나뿐이어도 반 이름이 "…반"으로 끝나면 반 줄("중3 내신반" 학년 · "수학 영재반" 과목). 조건이 하나도 없으면("교재 안내반") 아니다 */
+const namedClass = (g: readonly Item[]) =>
+  g.some((x) => CLASS_LINE_FIELDS.includes(x.field)) && g.some((x) => x.field === 'name' && typeof x.f.value === 'string' && /반$/.test(x.f.value.trim()));
+/** 머리 줄: "개강반 · 모집반 · 개설반"이 든 줄 가운데 시작 시간이 없는 줄("2027년 1월 개강반 (모두 1월 4일 개강)" · "수학 개강반 (월수금)") */
+const HEADER_WORD = /(?:개강|모집|개설|신설)\s*반/;
+/** 머리 줄 값을 모든 반에 퍼뜨리지 않는 말: 일부 반만 · 나머지 · 제외("1월 4일 개강(중1반만), 나머지는 1월 11일") */
+const NOT_ALL = /[가-힣)]만(?![가-힣])|나머지|제외|빼고|말고|따로/;
 
 /**
  * 반 나누기: 반 이름 또는 (이름 · 대상 밖의) 학년이 나오면 새 반을 연다 — 지금 반에 이미 이름(이름이 나온 경우) ·
  * 학년(학년이 나온 경우)이 있을 때만. 첫 반 앞의 값은 반이 하나면 그 반에, 여럿이면 그 칸이 빈 반마다 "shared" 짐작으로 넣는다.
- * 반이 둘 이상 열린 메모에서 반 줄로 볼 조건(classLike)을 못 채운 묶음은 반으로 만들지 않고 unread(notClass)에 줄을 남긴다.
- * 그 묶음이 첫 반 앞(머리 줄 — "2027년 1월 개강반 (모두 1월 4일 개강)")이면 반 이름을 뺀 값(공통 개강일 등)을
- * 첫 반 앞의 값처럼 칸이 빈 반마다 "shared" 짐작(노란 칸)으로 넣는다.
+ * 반이 둘 이상 열린 메모에서:
+ *  - 머리 줄(HEADER_WORD 가 있고 시작 시간이 없는 줄)의 묶음은 반이 아니다 — unread(notClass)에 줄을 남기고, 반 이름을 뺀 값(공통 개강일 ·
+ *    과목 · 요일 등)을 칸이 빈 반마다 "shared" 짐작(노란 칸)으로 넣는다. 다만 그 줄에 날짜가 둘 이상이거나 "만 · 나머지 · 제외 · 빼고"가
+ *    있으면(모든 반 공통이 아님) 퍼뜨리지 않고 안내만 남긴다.
+ *  - 반 줄 조건(classLike)을 채우거나, 조건이 하나뿐이어도 반 이름이 "…반"으로 끝나면(namedClass) 반이다.
+ *  - "대상: · 장소:" 줄처럼 대상 · 장소만 있는 묶음은 반이 아니라 모든 반 공통 값 — 칸이 빈 반마다 "shared" 짐작으로 넣는다(안내 없음).
+ *  - 그 밖의 묶음은 반으로 만들지 않고 unread(notClass)에 줄을 남긴다. 첫 반 앞이면 머리 줄처럼 값을 퍼뜨린다(위 예외 같음).
  */
 export function readClasses(memo: string, opts: ReadOptions): ClassesRead {
   const read = readMemo(memo, opts);
@@ -1171,26 +1183,45 @@ export function readClasses(memo: string, opts: ReadOptions): ClassesRead {
     else lead.push(it);
   }
   const span = (list: Item[]) => [Math.min(...list.map((x) => x.f.start)), Math.max(...list.map((x) => x.f.end))] as const;
+  /** 묶음이 든 줄(줄 끝은 묶음 끝이 든 줄 끝) */
+  const lineOf = (g: Item[]): [number, number] => {
+    const [gs, ge] = span(g);
+    const nl = read.text.indexOf('\n', ge);
+    return [read.text.lastIndexOf('\n', gs - 1) + 1, nl < 0 ? read.text.length : nl];
+  };
+  const isHeader = (ls: number, le: number) =>
+    HEADER_WORD.test(read.text.slice(ls, le)) && !items.some((x) => x.field === 'start_time' && x.f.start >= ls && x.f.end <= le);
   let demoted = false;
   if (groups.length > 1) {
     const keep: Item[][] = [];
+    const notedLines = new Set<number>();
     for (const g of groups) {
-      if (classLike(g)) {
+      const [ls, le] = lineOf(g);
+      const header = isHeader(ls, le);
+      if (!header && (classLike(g) || namedClass(g))) {
         keep.push(g);
         continue;
       }
+      const inTarget = (x: Item) => g.some((y) => (y.field === 'target' || y.field === 'place') && y !== x && y.f.start <= x.f.start && y.f.end >= x.f.end);
+      if (!header && g.some((x) => x.field === 'target' || x.field === 'place') && g.every((x) => x.field === 'target' || x.field === 'place' || inTarget(x))) {
+        // "대상: 초5~초6" · "장소: 2층 3강의실": 모든 반 공통 값(대상 안의 학년은 반 학년이 아니다)
+        demoted = true;
+        lead.push(...g.filter((x) => x.field === 'target' || x.field === 'place'));
+        continue;
+      }
       demoted = true;
-      // 읽지 않은 줄: 그 묶음이 든 줄 전체(앞뒤 빈칸 · 머리 기호 뺀 것)
-      const [gs, ge] = span(g);
-      const ls = read.text.lastIndexOf('\n', gs - 1) + 1;
-      const nl = read.text.indexOf('\n', ge);
-      const line = trimmedFound(read.text, ls, nl < 0 ? read.text.length : nl);
-      if (line) {
+      // 읽지 않은 줄: 그 묶음이 든 줄 전체(앞뒤 빈칸 · 머리 기호 뺀 것). 한 줄에 묶음이 여럿이면 한 번만
+      const line = trimmedFound(read.text, ls, le);
+      if (line && !notedLines.has(ls)) {
+        notedLines.add(ls);
         // 그 줄 안의 다른 안내("2027년 1월" 날 없는 달 등)는 줄 하나로 묶어 한 번만 보인다
         read.unread = read.unread.filter((u) => !(u.start >= line.start && u.end <= line.end));
         read.unread.push({ start: line.start, end: line.end, quote: line.quote, reason: 'notClass' });
       }
-      if (!keep.length) lead.push(...g.filter((x) => x.field !== 'name'));
+      const lineText = read.text.slice(ls, le);
+      const dates = items.filter((x) => x.field === 'start_date' && x.f.start >= ls && x.f.end <= le);
+      const partial = NOT_ALL.test(lineText) || dates.length > 1;
+      if ((header || !keep.length) && !partial) lead.push(...g.filter((x) => x.field !== 'name'));
     }
     groups = keep;
     read.unread.sort((a, b) => a.start - b.start);
@@ -1287,8 +1318,8 @@ export interface ScheduleRead {
 }
 
 /**
- * 종류 낱말. 앞 네 종류(휴원 · 시험·평가 · 개강·종강 · 납부)는 줄에서 가장 앞에 나온 낱말로 고르고,
- * 행사 낱말(설명회 · 특강 …)은 그 넷이 하나도 없을 때만 쓴다 — "겨울 특강 개강"은 행사가 아니라 개강·종강이다.
+ * 종류 낱말(휴원 · 시험·평가 · 개강·종강 · 납부 · 행사). 짐작은 틀릴 수 있으므로 종류 낱말이 한 종류뿐인 줄만 확정하고,
+ * 여러 종류가 섞이거나("영재원 대비 설명회 (모의 면접 포함)") 부정하는 말("휴원 아님")이 붙은 줄은 짐작(guess 'kind', 노란 칸)으로 넣는다.
  */
 const KIND_WORDS: readonly [NlKind, readonly string[]][] = [
   ['closed', ['휴원', '휴강', '휴무', '쉽니다', '쉼']],
@@ -1298,23 +1329,35 @@ const KIND_WORDS: readonly [NlKind, readonly string[]][] = [
 ];
 const EVENT_WORDS: readonly [NlKind, readonly string[]][] = [['event', ['설명회', '간담회', '행사', '특강', '캠프', '발표회', '대회']]];
 
-/** 종류 낱말 찾기: 앞 네 종류에서 가장 앞에 나온 낱말, 없으면 행사 낱말 */
+/** 종류 낱말 바로 뒤의 부정하는 말("휴원 아님" · "시험 없음" · "납부 취소") — 그 낱말은 종류로 읽지 않는다 */
+const KIND_NOT = /^\s*(?:아님|아니|아닙|아녜|없음|없습|없어|없는|안\s*함|안\s*합|취소|X\b)/;
+/** 줄의 본 내용 끝: 괄호 · 줄표 · 쉼표 · 쌍점 뒤는 덧붙인 설명("설명회 — 새 학기 교육비 안내") */
+const KIND_MAIN_END = /\s*[(（[]|\s+[—–-]\s+|[,;:：]/;
+
+/**
+ * 종류 낱말 찾기.
+ *  - 값: 본 내용(괄호 · 줄표 · 쉼표 앞)에 나온 낱말 가운데 가장 뒤의 것(한국어는 끝말이 무엇인지를 말한다 — "겨울 특강 개강" 개강,
+ *    "영재원 대비 설명회 (모의 면접 포함)" 설명회). 본 내용에 없으면 줄 전체에서 가장 뒤의 것.
+ *  - 확정: 부정되지 않은 낱말이 모두 한 종류이고, 부정된 낱말이 없고, 본 내용에 낱말이 있을 때만. 아니면 guess 'kind'(노란 칸).
+ *  - 부정된 낱말만 있으면 종류를 비운다(휴원으로 읽지 않는다).
+ */
 function kindIn(text: string, title: Found<string>): Found<NlKind> | undefined {
-  for (const table of [KIND_WORDS, EVENT_WORDS]) {
-    let kind: Found<NlKind> | undefined;
-    let best = -1;
-    for (const [code, words] of table) {
-      for (const w of words) {
-        const at = title.quote.indexOf(w);
-        if (at >= 0 && (best < 0 || at < best)) {
-          best = at;
-          kind = found(text, title.start + at, title.start + at + w.length, code);
-        }
-      }
+  const q = title.quote;
+  const hits: { code: NlKind; at: number; len: number; neg: boolean }[] = [];
+  for (const [code, words] of [...KIND_WORDS, ...EVENT_WORDS]) {
+    for (const w of words) {
+      for (let at = q.indexOf(w); at >= 0; at = q.indexOf(w, at + 1)) hits.push({ code, at, len: w.length, neg: KIND_NOT.test(q.slice(at + w.length)) });
     }
-    if (kind) return kind;
   }
-  return undefined;
+  const live = hits.filter((h) => !h.neg);
+  if (!live.length) return undefined;
+  const cut = KIND_MAIN_END.exec(q);
+  const main = cut ? live.filter((h) => h.at + h.len <= cut.index) : live;
+  const pool = main.length ? main : live;
+  const pick = pool.reduce((a, b) => (b.at + b.len > a.at + a.len ? b : a));
+  // 본 내용에 종류 낱말이 없고 덧붙인 설명에만 있으면("학부모 상담 주간 (시험 결과 안내)") 그 줄의 종류는 짐작이다
+  const unsure = new Set(live.map((h) => h.code)).size > 1 || hits.some((h) => h.neg) || !main.length;
+  return found(text, title.start + pick.at, title.start + pick.at + pick.len, pick.code, unsure ? ['kind'] : []);
 }
 const TRIM_HEAD = /^[\s,;·/:|>\-~•*]+|^(?:\d+[.)]|[①-⑳])\s*/;
 const TRIM_TAIL = /[\s,;·/:|\-~]+$/;
