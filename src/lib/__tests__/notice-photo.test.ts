@@ -1,11 +1,25 @@
 /**
- * 공지 · 입시정보 기본 사진 고르기(src/lib/notice-photo.ts, 원장님 결정 2026-12-14) 시험.
+ * 공지 · 입시정보(원장님 결정 2026-12-14) · 센터 이야기(원장님 지시 2026-12-16) 기본 사진 고르기(src/lib/notice-photo.ts) 시험.
  * 실행: node --test src/lib/__tests__/notice-photo.test.ts
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PHOTO_KINDS, PHOTO_WORDS, photoIndex, photoKindByWords, photoKindOf, photoOrder, photoSeq, type PhotoOrderPost } from '../notice-photo.ts';
+import {
+  PHOTO_KINDS,
+  PHOTO_WORDS,
+  STORY_PHOTO_PREFIX,
+  defaultPhotoCount,
+  defaultPhotoName,
+  defaultPhotoSet,
+  photoIndex,
+  photoKindByWords,
+  photoKindOf,
+  photoOrder,
+  photoSeq,
+  type DefaultPhotoTable,
+  type PhotoOrderPost,
+} from '../notice-photo.ts';
 
 const visuals = JSON.parse(readFileSync(new URL('../../data/visuals.json', import.meta.url), 'utf8'));
 const manifest = JSON.parse(readFileSync(new URL('../../data/image-manifest.json', import.meta.url), 'utf8'));
@@ -202,4 +216,109 @@ test('사진 차례: 종류마다 따로 세고, 사진 종류가 없는 글(센
   assert.equal(photoSeq(99, order), 99, '빌드 뒤 새 글');
   assert.equal(photoSeq(7, null), 7);
   assert.equal(photoSeq(undefined, order), undefined);
+});
+
+// ── 센터 이야기 기본 사진(원장님 지시 2026-12-16 — 사진 없는 글이 나란히 있을 때 같은 사진이 이어지지 않게) ──
+const TABLE = visuals.postDefaults as DefaultPhotoTable;
+const STORY_CATS = ['내신분석', '내신 우수자', '수업 살펴보기', '학습노트 및 우수일기', '센터 이모저모'];
+const story = (id: number, category: string | null) => ({ id, type: 'story' as const, category, template: null, title: '[가짜] 이야기', summary: null });
+/** 센터 목록(발행 최신순) 하나를 만들어 빌드 때와 같은 차례 표로 고른 사진 이름들(posts-build.ts builtPhotoOrder 와 같은 셈) */
+const storyRow = (items: [number, string | null][], center = 'songdo') => {
+  const posts = items.map(([id, category], i) => ({ ...story(id, category), center_id: center, published_at: new Date(Date.UTC(2026, 10, 30 - i)).toISOString() }));
+  const order = photoOrder(
+    posts.map((p) => ({ id: p.id, center_id: p.center_id, published_at: p.published_at, kind: defaultPhotoSet(p, TABLE).key })),
+    (k) => defaultPhotoCount(TABLE, k),
+  );
+  return { names: posts.map((p) => defaultPhotoName(p, TABLE, null, order)), order };
+};
+
+test('센터 이야기 배정표: 분류 다섯 모두 사진 종류가 있고, 종류마다 2 · 3장(내신 우수자 · 학습노트는 내신분석 a 를 빼고 두 장), 3:2 원본 · 장식 alt', () => {
+  assert.deepEqual(TABLE.categories, { 내신분석: 'analysis', '내신 우수자': 'honors', '수업 살펴보기': 'class', '학습노트 및 우수일기': 'note', '센터 이모저모': 'daily' });
+  assert.equal(TABLE.story, 'class', '목록에 없는 분류는 수업 살펴보기 사진');
+  assert.deepEqual(TABLE.storyPhotos, {
+    analysis: ['post-analysis', 'story-analysis-b', 'story-analysis-c'],
+    honors: ['story-honors-b', 'story-honors-c'],
+    class: ['post-class', 'story-class-b', 'story-class-c'],
+    note: ['story-note-b', 'story-note-c'],
+    daily: ['post-event', 'story-daily-b', 'story-daily-c'],
+  });
+  const all = Object.values(TABLE.storyPhotos).flat();
+  assert.equal(new Set(all).size, all.length, '분류끼리 같은 사진을 나눠 쓰지 않는다(다른 분류 글이 이웃해도 같은 사진이 아님)');
+  for (const name of all) {
+    const entry = manifest.images[name];
+    assert.ok(entry, `${name} 이 image-manifest.json 에 없음(npm run images)`);
+    if (name.startsWith('story-')) {
+      assert.deepEqual(entry.ratio, [1248, 832], `${name} 3:2 원본 그대로`);
+      assert.deepEqual(entry.widths, [480, 900], `${name} 공지 사진과 같은 폭`);
+    }
+    assert.equal(visuals.alt[name], '', `${name} 은 장식 그림`);
+  }
+});
+
+test('센터 이야기: 분류가 다르면 그 분류의 사진, 목록에 없는 분류 · 분류 없음은 수업 살펴보기 사진, 공지 · 입시정보는 예전 그대로', () => {
+  for (const c of STORY_CATS) {
+    const { key, names } = defaultPhotoSet(story(1, c), TABLE);
+    assert.equal(key, STORY_PHOTO_PREFIX + TABLE.categories[c]);
+    assert.ok(names.includes(defaultPhotoName(story(1, c), TABLE)), c);
+    for (const other of STORY_CATS.filter((x) => TABLE.categories[x] !== TABLE.categories[c])) {
+      assert.ok(!defaultPhotoSet(story(1, other), TABLE).names.includes(defaultPhotoName(story(1, c), TABLE)), `${c} 사진이 ${other} 목록에 없음`);
+    }
+  }
+  assert.deepEqual(defaultPhotoSet(story(1, '수업 모습'), TABLE).names, TABLE.storyPhotos.class);
+  assert.deepEqual(defaultPhotoSet(story(1, null), TABLE).names, TABLE.storyPhotos.class);
+  assert.equal(defaultPhotoCount(TABLE, 'story-honors'), 2);
+  assert.equal(defaultPhotoCount(TABLE, 'story-class'), 3);
+  // 공지 · 입시정보: 종류 열쇠 · 사진은 바뀌지 않음(공지 종류 class 와 이야기 종류 class 는 다른 열쇠)
+  assert.equal(defaultPhotoSet({ id: 5, type: 'notice', category: null, template: null, title: '[가짜] 겨울 특강 개강', summary: null }, TABLE).key, 'class');
+  for (const id of [1, 2, 3, 4, 302, 311]) {
+    assert.equal(defaultPhotoName({ id, type: 'admission', category: null, template: null }, TABLE), `notice-admission-${'abc'[id % 3]}`);
+    assert.equal(defaultPhotoName({ id, type: 'notice', category: null, template: 'event_notice', title: '안내', summary: null }, TABLE, 'briefing'), `notice-briefing-${'abc'[id % 3]}`);
+  }
+});
+
+test('센터 이야기: 같은 글은 늘 같은 사진(차례 표는 같은 글 목록이면 같고, 카드 · 글 화면이 같은 표) · 표에 없는 새 글은 글 번호 % 장수', () => {
+  const items: [number, string][] = [[243, '수업 살펴보기'], [242, '수업 살펴보기'], [241, '수업 살펴보기'], [104, '센터 이모저모'], [102, '내신 우수자']];
+  const a = storyRow(items);
+  const b = storyRow(items);
+  assert.deepEqual(a, b, '빌드할 때마다 같음');
+  for (const [id, c] of items) assert.equal(defaultPhotoName(story(id, c), TABLE, null, a.order), defaultPhotoName(story(id, c), TABLE, null, a.order));
+  assert.equal(defaultPhotoName(story(905, '수업 살펴보기'), TABLE, null, a.order), TABLE.storyPhotos.class[905 % 3], '빌드 뒤 새 글');
+  assert.equal(defaultPhotoName(story(905, '내신 우수자'), TABLE, null, null), TABLE.storyPhotos.honors[905 % 2]);
+});
+
+test('센터 이야기: 같은 분류 글이 이어질 때 이웃끼리 다른 사진 — 3장 분류(수업 살펴보기 3 · 4개, 가짜 241 · 242 · 243) · 2장 분류(내신 우수자 · 학습노트 번갈아)', () => {
+  const neighbours = (names: string[]) => {
+    for (let i = 0; i + 1 < names.length; i += 1) assert.notEqual(names[i], names[i + 1], `이웃 ${i}: ${names.join(' ')}`);
+  };
+  const three = storyRow([[243, '수업 살펴보기'], [242, '수업 살펴보기'], [241, '수업 살펴보기']]).names;
+  neighbours(three);
+  assert.equal(new Set(three).size, 3, '셋이 모두 다름');
+  // 글 번호 % 3 이 같은 이웃(번호 차 3 의 배수)도 다름
+  neighbours(storyRow([[309, '수업 살펴보기'], [306, '수업 살펴보기'], [303, '수업 살펴보기'], [300, '수업 살펴보기']]).names);
+  for (const c of ['내신 우수자', '학습노트 및 우수일기']) {
+    const two = storyRow([[410, c], [408, c], [406, c], [404, c]]).names;
+    neighbours(two);
+    assert.equal(new Set(two).size, 2, `${c} 두 장을 번갈아`);
+  }
+  // 분류가 섞인 목록: 칩으로 거른 같은 분류 목록(발행순 그대로)에서도 이웃이 다르고, 섞인 목록에서 이웃한 다른 분류 글은 사진 목록이 겹치지 않아 늘 다름
+  const mixed: [number, string][] = [[20, '수업 살펴보기'], [19, '내신 우수자'], [18, '내신 우수자'], [17, '수업 살펴보기'], [16, '학습노트 및 우수일기'], [15, '수업 살펴보기'], [14, '학습노트 및 우수일기'], [13, '센터 이모저모'], [12, '내신분석'], [11, '내신분석']];
+  const row = storyRow(mixed);
+  neighbours(row.names);
+  for (const c of STORY_CATS) neighbours(mixed.map(([, cat], i) => [cat, row.names[i]] as const).filter(([cat]) => cat === c).map(([, n]) => n));
+});
+
+test('센터 이야기: 대표 이미지가 있는 글은 차례에서 빠진다(kind null) — 사진 없는 같은 분류 글끼리 이어 다름', () => {
+  const at = (d: number) => new Date(Date.UTC(2026, 10, d)).toISOString();
+  const key = defaultPhotoSet(story(1, '수업 살펴보기'), TABLE).key;
+  // 3(사진 없음) · 2(대표 이미지) · 1(사진 없음): 2 를 빼면 1 · 3 은 차례 표에서 바로 이웃
+  const order = photoOrder(
+    [
+      { id: 1, center_id: 'songdo', published_at: at(1), kind: key },
+      { id: 2, center_id: 'songdo', published_at: at(2), kind: null },
+      { id: 3, center_id: 'songdo', published_at: at(3), kind: key },
+    ],
+    (k) => defaultPhotoCount(TABLE, k),
+  );
+  assert.deepEqual(Object.keys(order).map(Number).sort(), [1, 3]);
+  assert.notEqual(order[1], order[3]);
 });
