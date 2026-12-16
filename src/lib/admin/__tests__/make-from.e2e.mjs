@@ -31,24 +31,38 @@ const NOW = new Date('2026-12-09T03:00:00Z');
 const PHONE = '010-1234-5678';
 const M1 = '[가짜] 3월 2일 개강 중1 심화수학 화목 5시~7시';
 
-/** 서버 함수 가짜 모드(파일 받기 열림) — 부른 사람은 MANAGER(송도) */
-function extractFn({ admin = { role: 'manager', center_id: 'songdo' } } = {}) {
+/**
+ * 서버 함수 가짜 모드(파일 받기 열림) — 부른 사람은 MANAGER(송도).
+ * build: false(기본) = 응답에서 판 표시(build)를 떼어 지금 운영 판(#166 전 — 파일 하나)처럼, true = 새 판(여러 파일).
+ * 돌려준 함수의 seen.begins = 기록(ai_runs) 시작을 부른 수.
+ */
+function extractFn({ admin = { role: 'manager', center_id: 'songdo' }, build = false, env = {} } = {}) {
+  const seen = { begins: 0 };
   const deps = {
-    env: { AI_EXTRACT_MODE: 'fake', AI_EXTRACT_FILES: 'on' },
+    env: { AI_EXTRACT_MODE: 'fake', AI_EXTRACT_FILES: 'on', ...env },
     userId: async () => 'u',
     admin: async () => admin,
     centerName: async (c) => ({ songdo: '송도센터', cheongna: '청라센터' })[c] ?? null,
     centerNames: async () => ['송도센터', '청라센터', '시흥배곧센터', '김포한강센터', '산본센터'],
     post: async () => null,
     schoolNames: async () => [],
-    begin: async () => ({ data: { run_id: 501, tries_left: null }, error: null }),
+    begin: async () => {
+      seen.begins++;
+      return { data: { run_id: 501, tries_left: null }, error: null };
+    },
     finish: async () => ({ error: null }),
     fetch: async () => new Response('{}'),
     now: () => NOW.getTime(),
     sleep: async () => {},
     log: () => {},
   };
-  return async (body) => (await handle('POST', 'Bearer t', async () => body, deps)).body;
+  const fn = async (body) => {
+    const out = (await handle('POST', 'Bearer t', async () => body, deps)).body;
+    if (!build && out && typeof out === 'object') delete out.build;
+    return out;
+  };
+  fn.seen = seen;
+  return fn;
 }
 
 // ── 아주 작은 .docx(저장 방식 ZIP + word/document.xml) ───────────
@@ -173,7 +187,15 @@ async function fileErrorNearButtons(page) {
   assert.ok(err && btn && memo && err.y > btn.y && err.y < memo.y, `파일 안내 자리: 단추 ${btn?.y} · 안내 ${err?.y} · 메모 ${memo?.y}`);
   assert.equal(await page.locator('[data-mf-error]:not([hidden])').count(), 0, '아래 묶음 상자에도 같은 안내');
 }
-const fnCalls = (log) => log.filter((l) => l.method === 'FN' && l.table === 'ai-extract');
+// 자료 읽기 요청(source 가 있는 것) — 화면을 열 때의 판 확인 요청({} — AI · 기록 없음)은 따로 센다
+const fnCalls = (log) => log.filter((l) => l.method === 'FN' && l.table === 'ai-extract' && l.body && 'source' in l.body);
+const probeCalls = (log) => log.filter((l) => l.method === 'FN' && l.table === 'ai-extract' && !(l.body && 'source' in l.body));
+/** [자료 읽기] — 짧은 글자 자료면 먼저 뜨는 "무엇을 만들까요?" 상자는 [이대로 읽기]로 지난다 */
+async function readOn(page) {
+  await page.locator('[data-mf-read]').click();
+  await page.locator('[data-mf-before], [data-mf-stage="kind"], [data-ai-ask="input"], [data-mf-error]:not([hidden])').first().waitFor();
+  if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
+}
 const draftText = (page) =>
   page.evaluate(() =>
     Object.keys(localStorage)
@@ -219,6 +241,11 @@ for (const width of [360, 1280]) {
     for (const name of ['파일 고르기', '사진/캡처']) assert.equal(await page.getByRole('button', { name, exact: true }).count(), 1, name);
     assert.ok((await page.locator('[data-mf-privacy]').textContent()).includes('학생 이름 · 전화번호가 든 자료는 올리지 마세요'));
     assert.equal(await page.locator('[data-mf-photo]').getAttribute('capture'), 'environment');
+    // 지금 운영 판(build 없음): 지금 화면 그대로 + 쉬운 말 한 줄, 판 확인은 한 번
+    await page.locator('[data-mf-level="old"]').waitFor();
+    assert.equal(await page.locator('[data-mf-one]').textContent(), '지금은 파일을 하나씩만 읽습니다.');
+    assert.equal(await page.locator('[data-mf-file]').getAttribute('multiple'), null);
+    assert.equal(probeCalls(log).length, 1);
     await checkScreen(page, `① 자료 넣기 ${width}`, width);
     await shot(page, `1-input-${width}.png`);
 
@@ -251,7 +278,7 @@ for (const width of [360, 1280]) {
 
     // 메모 + 전화번호 → 가려서 보냄
     await page.getByLabel('메모 붙여넣기').fill(`${M1} 문의 ${PHONE}`);
-    await page.locator('[data-mf-read]').click();
+    await readOn(page);
     await stage(page, 'kind');
     const sent = fnCalls(log)[0].body;
     assert.equal(sent.source, 'memo');
@@ -329,7 +356,7 @@ test('360px .docx → 이 기기에서 글자만 보냄 · 자유 글 → 일반
     .setInputFiles({ name: '[가짜] 운영안.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: DOCX });
   await page.locator('[data-mf-chosen="docx"]').waitFor();
   assert.match(await page.locator('[data-mf-chosen-note]').textContent(), /표 2개/);
-  await page.locator('[data-mf-read]').click();
+  await readOn(page);
   await stage(page, 'kind');
   const sent = fnCalls(log)[0].body;
   assert.equal(sent.source, 'docx');
@@ -402,7 +429,7 @@ for (const [width, name, buffer, format] of [
     assert.equal(await page.locator('[data-mf-error]:not([hidden])').count(), 0);
     await checkScreen(page, `① 한글 고름 ${width}`, width);
     await shot(page, `9-hwp-chosen-${width}.png`);
-    await page.locator('[data-mf-read]').click();
+    await readOn(page);
     await stage(page, 'kind');
     const sent = fnCalls(log)[0].body;
     assert.equal(sent.source, 'docx', '한글 글자는 워드와 같은 글자 길');
@@ -518,7 +545,7 @@ test('360px 설명회로 만든 자료 글: 저장 전 새로 고침에도 기�
   await page.goto(`${base}/admin/make-from/`);
   await stage(page, 'input');
   await page.getByLabel('메모 붙여넣기').fill(`${M1} 문의 ${PHONE}`);
-  await page.locator('[data-mf-read]').click();
+  await readOn(page);
   await stage(page, 'kind');
   await page.locator('[data-mf-other] summary').click();
   await page.locator('[data-mf-kind="event_notice"]').click();
@@ -558,13 +585,18 @@ test('360px 사진 → 1600px 로 줄여 인라인 · 사람 이름 물음 → n
   const log = await mock(page, ref, {
     admin: MANAGER,
     tables: { posts: [] },
-    functions: { 'ai-extract': async (b) => (++n === 1 ? { http: 404, body: { code: 'NOT_FOUND' } } : real(b)) },
+    // 판 확인({})은 세지 않는다 — 첫 자료 읽기 요청만 404
+    functions: { 'ai-extract': async (b) => (b && 'source' in b && ++n === 1 ? { http: 404, body: { code: 'NOT_FOUND' } } : real(b)) },
   });
   await page.goto(`${base}/admin/make-from/`);
   await page.getByLabel('메모 붙여넣기').fill('[가짜] 민준이가 발표했습니다. 중1 수학반 3월 2일 개강');
+  // 짧은 메모: 먼저 "무엇을 만들까요?"(한 번만) → [이대로 읽기] → 보내기 전에 이름을 묻는다(서버에 가지 않음)
   await page.locator('[data-mf-read]').click();
-  // 보내기 전에 묻는다(서버에 가지 않음)
+  await page.locator('[data-mf-before]').waitFor();
+  assert.equal(fnCalls(log).length, 0);
+  await page.locator('[data-mf-before-skip]').click();
   await page.locator('[data-ai-ask="input"] [data-ai-ask-item]').first().waitFor();
+  assert.equal(await page.locator('[data-mf-before]').count(), 0, '되묻기는 한 번만');
   assert.equal(fnCalls(log).length, 0);
   await checkScreen(page, '이름 물음 360', 360);
   await page.locator('[data-ai-ask="input"] [data-action="ask-no"]').first().click();
@@ -588,6 +620,189 @@ test('360px 사진 → 1600px 로 줄여 인라인 · 사람 이름 물음 → n
     return [bmp.width, bmp.height];
   }, sent.file.data);
   assert.equal(Math.max(...dims), 1600, dims.join('x'));
+});
+
+// ── 새 판(#166 든 ai-extract — 응답에 build) ───────────
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+/** 반 표 셋(둘은 읽힘 · 하나는 반을 못 읽음) */
+const DOCX_CLASSES = docx(
+  [
+    P('[가짜] 겨울 새 반 안내', 'Title'),
+    P('[가짜] 평일반'),
+    TBL([
+      ['반', '과목', '학년', '요일', '시간', '개강일'],
+      ['[가짜] 반1', '수학', '중2', '화, 목', '17:00~19:00', '2027-03-02'],
+      ['[가짜] 반2', '과학', '중3', '월, 수', '18:00~20:00', '2027-03-03'],
+    ]),
+    P('[가짜] 주말반'),
+    TBL([
+      ['반', '학년', '요일', '시간'],
+      ['[가짜] 주말반', '초6', '토', '13:00~15:00'],
+    ]),
+    TBL([
+      ['반', '대상', '비고'],
+      ['[가짜] 안내', '[가짜] 모두', '[가짜] 자세한 것은 따로'],
+    ]),
+  ].join(''),
+);
+
+for (const width of [360, 1280]) {
+  test(`${width}px 새 판: 판 확인은 탭마다 한 번(AI · 기록 없음) · 수업 살펴보기는 보내지 않고 글 만들기로 · 사진 2장 + 워드 + 메모 → 목록 · 차례 · 빼기 · "파일 n/5" → files 차례대로`, async () => {
+    const page = await newPage(width);
+    const fake = extractFn({ build: true });
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': fake } });
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    assert.equal(probeCalls(log).length, 1);
+    assert.deepEqual(probeCalls(log)[0].body, {}, '판 확인은 빈 요청');
+    assert.equal(fake.seen.begins, 0, '판 확인이 기록(ai_runs)을 시작함');
+    assert.equal(await page.locator('[data-mf-one]').count(), 0);
+    assert.equal(await page.locator('[data-mf-file]').getAttribute('multiple'), '');
+    assert.equal(await page.locator('[data-mf-count-files]').textContent(), '파일 0/6');
+    // 같은 탭에서 다시 열어도 판 확인은 다시 하지 않는다
+    await page.reload();
+    await page.locator('[data-mf-level="new"]').waitFor();
+    assert.equal(probeCalls(log).length, 1);
+
+    // 수업 살펴보기: 보내지 않고 글 만들기(사진 얼굴 가리기)로
+    const hint = page.locator('[data-mf-hint]');
+    const hintTags = await page.locator('[data-mf-hint] option').evaluateAll((els) => els.map((e) => e.value));
+    assert.ok(hintTags.includes('class_look') && hintTags.includes('study_note') && !hintTags.includes('newsletter'), hintTags.join());
+    await hint.selectOption('class_look');
+    const gate = page.locator('[data-mf-gate="class_look"]');
+    assert.match(await gate.textContent(), /사진 얼굴 가리기/);
+    assert.equal(await gate.locator('[data-mf-gate-go]').getAttribute('href'), '/admin/write/?template=class_look');
+    await page.getByLabel('메모 붙여넣기').fill(`${M1} 문의 ${PHONE}`);
+    await page.locator('[data-mf-read]').click();
+    assert.match(await errorText(page), /글 만들기 화면에서 씁니다/);
+    assert.equal(fnCalls(log).length, 0, '관문 틀인데 보냄');
+    await checkScreen(page, `① 관문 ${width}`, width);
+    await shot(page, `11-gate-${width}.png`);
+    await hint.selectOption('');
+
+    // 여러 파일: 사진 2장(한 번에) + 워드
+    const img = await photo();
+    await page.locator('[data-mf-photo]').setInputFiles([
+      { name: '[가짜] 캡처1.jpg', mimeType: 'image/jpeg', buffer: img },
+      { name: '[가짜] 캡처2.jpg', mimeType: 'image/jpeg', buffer: img },
+    ]);
+    await page.locator('[data-mf-item="1"][data-mf-chosen="image"]').waitFor();
+    await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 운영안.docx', mimeType: DOCX_MIME, buffer: DOCX });
+    await page.locator('[data-mf-item="2"][data-mf-chosen="docx"]').waitFor();
+    assert.equal(await page.locator('[data-mf-count-files]').textContent(), '파일 2/5', '워드 · 메모와 함께면 5개까지');
+    assert.equal(await page.locator('[data-mf-pick-file]').textContent(), '파일 고르기(더 고르기)');
+    // 차례: 워드를 위로 → 캡처1 · 워드 · 캡처2, 캡처1 빼기 → 워드 · 캡처2
+    await page.locator('[data-mf-item="2"] [data-mf-up]').click();
+    assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-mf-item]')?.getAttribute('data-mf-item')), '1', '옮긴 줄로 초점');
+    await page.locator('[data-mf-item="0"] [data-mf-drop]').click();
+    const kinds = await page.locator('[data-mf-item]').evaluateAll((els) => els.map((e) => e.dataset.mfChosen));
+    assert.deepEqual(kinds, ['docx', 'image']);
+    assert.equal(await page.locator('[data-mf-count-files]').textContent(), '파일 1/5');
+    assert.equal(await page.locator('[data-mf-item="0"] [data-mf-up]').isDisabled(), true);
+    await checkScreen(page, `① 여러 파일 ${width}`, width);
+    await shot(page, `12-files-${width}.png`);
+
+    await readOn(page);
+    await stage(page, 'kind');
+    const sent = fnCalls(log)[0].body;
+    assert.equal(sent.source, 'docx');
+    assert.equal(sent.file, undefined, '옛 모양 file 로 보냄');
+    assert.equal(sent.files.length, 1);
+    assert.match(sent.files[0].mime, /^image\//);
+    assert.ok(sent.text.startsWith('== 문서 1 ==') && sent.text.includes('== 메모 ==') && sent.text.includes('[전화번호]') && !sent.text.includes(PHONE), sent.text);
+    assert.ok(!sent.text.includes('운영안.docx'), '파일 이름을 보냄');
+    assert.equal(sent.kind_hint, undefined, '모름인데 kind_hint');
+    assert.equal(fake.seen.begins, 1);
+    await shot(page, `12-files-kind-${width}.png`);
+  });
+}
+
+test('360px 새 판: 반 표 여럿 → 프로그램이 모두 읽어 반 칸에(classes_read) · 못 읽은 표는 ③ 에 [반 더하기] 안내 · kind_hint', async () => {
+  const page = await newPage(360);
+  const fake = extractFn({ build: true });
+  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': fake } });
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  await page.locator('[data-mf-hint]').selectOption('class_open');
+  await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 새 반.docx', mimeType: DOCX_MIME, buffer: DOCX_CLASSES });
+  await page.locator('[data-mf-chosen="docx"]').waitFor();
+  assert.match(await page.locator('[data-mf-chosen-note]').textContent(), /표 3개/);
+  await readOn(page);
+  await stage(page, 'kind');
+  const sent = fnCalls(log)[0].body;
+  assert.deepEqual([sent.kind_hint, sent.classes_read], ['class_open', true]);
+  // 가짜 워드 응답은 반 칸이 비어 있다 → 프로그램이 읽은 반을 넣는다
+  if ((await page.locator('[data-mf-suggest]').getAttribute('data-mf-suggest')) !== 'class_open') {
+    await page.locator('[data-mf-other] summary').click();
+    await page.locator('[data-mf-kind="class_open"]').click();
+  } else await page.locator('[data-mf-keep]').click();
+  await stage(page, 'check');
+  assert.equal(await page.locator('[data-mf-stage]').getAttribute('data-mf-template'), 'class_open');
+  for (const [i, name] of ['[가짜] 반1', '[가짜] 반2', '[가짜] 주말반'].entries()) assert.match(await page.locator(`[data-mf-field="c.${i}.name"]`).textContent(), new RegExp(name.replace(/[[\]]/g, '\\$&')));
+  assert.equal(await page.locator('[data-mf-field="c.3.name"]').count(), 0);
+  const notes = page.locator('[data-mf-class-notes]');
+  assert.equal(await notes.getAttribute('data-mf-class-notes'), '1');
+  assert.match(await notes.textContent(), /반 표 3\(반 · 대상 · 비고\)에서 반을 읽지 못했습니다\..*\[반 더하기\]/);
+  await checkScreen(page, '③ 반 표 여럿 360', 360);
+  await shot(page, '13-classes-360.png');
+});
+
+test('360px 새 판: 짧은 메모 → "무엇을 만들까요?" 한 번 → 넣은 값은 보낼 글 끝 줄로 · [넣고 읽기]', async () => {
+  const page = await newPage(360);
+  const fake = extractFn({ build: true });
+  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': fake } });
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  await page.getByLabel('메모 붙여넣기').fill('[가짜] 겨울 설명회 합니다');
+  await page.locator('[data-mf-read]').click();
+  const box = page.locator('[data-mf-before]');
+  await box.waitFor();
+  assert.equal(await box.getAttribute('data-mf-before'), '0', '틀을 모르면 칸 없음');
+  assert.equal(await page.locator('[data-mf-before-pick]').count(), 1);
+  await page.locator('[data-mf-hint]').selectOption('event_notice');
+  assert.equal(await page.locator('[data-mf-before]').getAttribute('data-mf-before'), '4');
+  await page.locator('[data-mf-before-field="b.date"]').fill('2027-01-16');
+  await page.locator('[data-mf-before-field="b.place"]').fill('[가짜] 3층 강의실');
+  assert.equal(fnCalls(log).length, 0);
+  await checkScreen(page, '① 되묻기 360', 360);
+  await shot(page, '14-before-360.png');
+  await page.locator('[data-mf-before-send]').click();
+  await stage(page, 'kind');
+  const sent = fnCalls(log)[0].body;
+  assert.ok(sent.text.endsWith('날짜: 2027-01-16\n장소: [가짜] 3층 강의실'), sent.text);
+  assert.equal(sent.kind_hint, 'event_notice');
+  // 처음부터 다시 → 되묻기도 처음부터
+  await page.locator('[data-mf-restart]').click();
+  await stage(page, 'input');
+  assert.equal(await page.locator('[data-mf-before]').count(), 0);
+});
+
+test('360px 자료 읽기 꺼짐(mode_off): 화면이 깨지지 않고 쉬운 말 안내 + [직접 쓰기]만 · 판 확인이 늦어도 메모 칸은 바로 쓸 수 있음', async () => {
+  const page = await newPage(360);
+  const off = extractFn({ build: true, env: { AI_EXTRACT_MODE: 'off' } });
+  let release;
+  const gate = new Promise((r) => (release = r));
+  const log = await mock(page, ref, {
+    admin: MANAGER,
+    tables: { posts: [] },
+    functions: { 'ai-extract': async (b) => (await gate, off(b)) },
+  });
+  await page.goto(`${base}/admin/make-from/`);
+  // 판 확인을 기다리는 동안: 옛 화면 그대로, 메모 칸에 바로 쓸 수 있음
+  await page.locator('[data-mf-level="checking"]').waitFor();
+  const memo = page.getByLabel('메모 붙여넣기');
+  await memo.fill('[가짜] 쓰는 중');
+  assert.equal(await memo.inputValue(), '[가짜] 쓰는 중');
+  release();
+  await page.locator('[data-mf-level="off"]').waitFor();
+  assert.equal(await page.locator('[data-mf-off]').textContent(), '자료 읽기가 지금 꺼져 있습니다. 칸에 직접 넣어 쓰세요.');
+  assert.ok(!(await page.locator('[data-mf-stage="input"]').textContent()).includes('서버'));
+  assert.equal(await page.locator('[data-mf-read]').count(), 0);
+  assert.equal(await page.locator('[data-mf-direct]').getAttribute('href'), '/admin/write/');
+  assert.equal(off.seen.begins, 0);
+  assert.equal(fnCalls(log).length, 0);
+  await checkScreen(page, '① 꺼짐 360', 360);
+  await shot(page, '15-off-360.png');
 });
 
 for (const width of [360, 1280]) {
