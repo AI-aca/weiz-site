@@ -104,10 +104,22 @@ export function rosterSummaryLine(s: RosterSummary): string {
 export const BLOCKED_TEXT = '자동 검사에 걸려 공개하지 않았습니다. 걸린 문장을 고친 뒤 다시 누르세요.';
 /** 사람 이름 줄만 막았을 때(다른 막는 검사는 통과) */
 export const NAME_BLOCKED_TEXT = '사람 이름으로 보이는 낱말이 있어 공개하지 않았습니다. 자동 검사의 낱말마다 [이름입니다 · 고치러 가기]나 [이름이 아닙니다]를 누르세요.';
+/**
+ * 낱말에 모두 답한 뒤(다시 잰 hits 에 사람 이름 줄이 없음) 단추 위에 남은 "사람 이름으로 보이는 낱말이 있어 …하지 않았습니다" 줄을 지운다.
+ * 다른 문구(다른 검사에 막힘 · 기록 실패 등)는 그대로 둔다. 지웠으면 true.
+ */
+export function clearNameBlocked(box: HTMLElement | null, hits: readonly CheckHit[]): boolean {
+  if (!box || box.hidden || hits.some((x) => x.kind === 'person_name')) return false;
+  if (!(box.textContent ?? '').startsWith(NAME_BLOCKED_TEXT.slice(0, NAME_BLOCKED_TEXT.indexOf('공개')))) return false;
+  box.textContent = '';
+  box.hidden = true;
+  return true;
+}
 /** 사람 이름 줄 안내(제목 아래 한 번) */
 export const NAME_NOTE = '이름이면 그 칸에서 지우거나 가린 뒤(예: 김O현) 다시 누르세요. 이름이 아니면 [이름이 아닙니다]를 누르세요. 이 글에서는 다시 묻지 않습니다.';
 /** [이름입니다 · 고치러 가기]를 눌렀을 때 칸 아래에 보일 말 */
-export const nameFixText = (word: string): string => `"${word}" — 사람 이름이면 지우거나 가린 꼴(예: 김O현)로 바꾼 뒤 다시 누르세요.`;
+export const nameFixText = (word: string, where = ''): string =>
+  where ? `"${word}" — ${where} 칸에 있는 낱말입니다. 사람 이름이면 그 칸에서 지우거나 가린 꼴(예: 김O현)로 바꾼 뒤 다시 누르세요.` : `"${word}" — 사람 이름이면 지우거나 가린 꼴(예: 김O현)로 바꾼 뒤 다시 누르세요.`;
 export const NAME_TEXT = {
   yes: '이름입니다 · 고치러 가기',
   no: '이름이 아닙니다',
@@ -536,6 +548,21 @@ export function readNameFix(search: string): { word: string; field: string } | n
 /** 칸 이름 → 글 만들기 · 글쓰기 화면의 칸(data-field). 틀 칸 · 사진 설명은 null(그 걸음으로만 간다) */
 export function nameField(label: string): 'title' | 'summary' | 'body' | null {
   return label === '제목' ? 'title' : label === '요약' ? 'summary' : label === '본문' ? 'body' : null;
+}
+
+/**
+ * [이름입니다 · 고치러 가기]가 갈 칸: 제목 · 요약 · 본문은 그 칸, 그 밖의 칸(사진 설명 · 반 한 줄 설명 · 틀 칸 · 소식지 칸 …)은
+ * 화면에서 그 낱말이 실제로 든 입력 칸(사진 설명은 사진 설명 칸 가운데에서). 못 찾으면 null(부르는 쪽이 본문 칸 + 칸 이름 안내).
+ * 낱말 비교는 빈칸을 뺀 글자로 한다(이름 검사가 "박 서연"도 잡는다).
+ */
+export function nameTarget(scope: ParentNode, label: string, word: string): HTMLElement | null {
+  const direct = nameField(label);
+  if (direct) return scope.querySelector<HTMLElement>(`[data-field="${direct}"]`);
+  const key = word.replace(/\s+/g, '');
+  if (!key) return null;
+  const skip = new Set(['title', 'summary', 'body', 'fill_memo', 'memo']);
+  const list = [...scope.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(label === '사진 설명' ? 'input[data-alt]' : 'input:not([type]), input[type="text"], textarea')];
+  return list.find((el) => !skip.has(el.dataset.field ?? '') && el.value.replace(/\s+/g, '').includes(key)) ?? null;
 }
 
 /** 센터 대표 전화(허용 목록). 못 읽으면 빈 목록(모든 전화번호를 막는다). */

@@ -144,6 +144,8 @@ export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-review-check] [data-name-hit="박서연"] [data-action="name-no"]').click();
       await page.waitForFunction(() => !document.querySelector('[data-review-check] [data-name-hit]'));
       await page.waitForFunction(() => document.querySelectorAll('[data-review-check] [data-name-no]').length === 2);
+      // 항목 10: 낱말에 모두 답하면 단추 위 "사람 이름으로 보이는 낱말이 있어 …" 줄이 사라진다
+      await page.locator('[data-post-error]').waitFor({ state: 'hidden' });
       const saved = upserts(log).at(-1);
       assert.deepEqual(saved.body, { post_id: 41, score: { name_check: { not_names: ['이도윤', '박서연'] } } });
       // 남은 것은 대괄호 글자("[가짜]")뿐 — 한 번 더 누르면 공개
@@ -195,6 +197,56 @@ export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
     assert.deepEqual(writes[1].body.score, { name_check: { not_names: ['하윤'] } });
     assert.equal(writes[2].body.status, 'pending');
     await shot(page, 'posts-new-answered-360.png');
+  });
+
+  // 항목 11: 사진 설명 · 반 한 줄 설명 · 틀 칸에 있는 낱말은 그 칸으로 간다(예전에는 본문 칸)
+  for (const c of [
+    { label: '사진 설명', word: '오태린', path: 'stories', row: postRow(45, 'pending', { images: [{ url: 'https://example.test/x.webp', alt: '[가짜] 오태린 학생이 비커를 봅니다' }] }), focus: (el) => el.hasAttribute('data-alt') },
+    {
+      label: '반 한 줄 설명', word: '윤가온', path: 'notices',
+      row: postRow(46, 'pending', { type: 'notice', category: null, body: '[가짜] 새 반 안내입니다.', template: 'class_open', template_data: { classes: [{ name: '[가짜] 심화반', subject: '수학', grade: '중1', days: ['월'], start_time: '17:00', end_time: '', start_date: '', desc: '[가짜] 윤가온 학생이 추천한 반' }] } }),
+      focus: (el) => el.getAttribute('data-class-field') === 'desc',
+    },
+    {
+      label: '어떤 수업이었나요?', word: '서하준', path: 'stories',
+      row: postRow(47, 'pending', { category: '수업 살펴보기', body: '[가짜] 실험 수업입니다.', template: 'class_look', template_data: { lesson: '[가짜] 서하준 학생과 함께 한 실험', activities: [] } }),
+      focus: (el) => el.getAttribute('data-fact-input') === 'lesson',
+    },
+  ]) {
+    await scenario(`사람 이름 360px 확인 대기 [이름입니다 · 고치러 가기] — ${c.label} 칸의 낱말은 그 칸으로(본문 칸 아님)`, async () => {
+      const page = await newPage(360);
+      await mock(page, ref, { admin: OWNER, tables: { posts: [c.row], post_sources: [] }, counts: { posts: 1 } });
+      await page.goto(`${base}/admin/review/#post-${c.row.id}`);
+      await page.locator(`[data-review-check] [data-name-hit="${c.word}"]`).waitFor();
+      await page.locator(`[data-review-check] [data-name-hit="${c.word}"] [data-action="name-yes"]`).click();
+      await page.waitForURL(new RegExp(`/admin/${c.path}/\\?from=review&name_fix=`));
+      const tip = `"${c.word}" — 사람 이름이면 지우거나 가린 꼴(예: 김O현)로 바꾼 뒤 다시 누르세요.`;
+      await page.locator('[data-field-error]').getByText(tip).first().waitFor();
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), null, '본문 · 제목 칸으로 갔습니다');
+      const ok = await page.evaluate(`(${c.focus.toString()})(document.activeElement)`);
+      assert.equal(ok, true, `${c.label} 칸에 초점이 없습니다`);
+      assert.match(await page.evaluate(() => document.activeElement?.value ?? ''), new RegExp(c.word));
+      await shot(page, `review-fix-${c.row.id}-360.png`);
+    });
+  }
+
+  // 항목 12: 글쓰기 #new 에서 "이름이 아닙니다" 답 기록에 실패하면 다른 화면과 같은 안내(글은 저장되고 확인 대기에서 다시 묻는다)
+  await scenario('사람 이름 360px 글쓰기 #new 운영실: 답 기록 실패(권한) — 확인 요청은 되고 "답을 저장하지 못했습니다" 안내가 보인다', async () => {
+    const page = await newPage(360);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, reject: ({ table }) => (table === 'post_sources' ? '[가짜] 권한 없음' : null) });
+    await page.goto(`${base}/admin/stories/#new`);
+    await page.getByLabel('제목').fill('[가짜] 발표 수업');
+    await page.getByLabel('분류').selectOption('센터 이모저모');
+    await page.locator('textarea[data-field="body"]').fill('[가짜] 하윤이가 발표 순서를 정했습니다.');
+    const req = page.locator('[data-post-actions] button', { hasText: '확인 요청' });
+    await req.click();
+    await page.locator('[data-check-report] [data-name-hit="하윤"] [data-action="name-no"]').click();
+    await page.locator('[data-check-report] [data-name-no="하윤"]').waitFor();
+    await req.click();
+    for (let i = 0; i < 50 && !log.some((l) => l.method === 'PATCH' && l.table === 'posts'); i++) await page.waitForTimeout(100);
+    assert.equal(log.find((l) => l.method === 'PATCH' && l.table === 'posts')?.body.status, 'pending');
+    await page.locator('[data-post-error]:not([hidden])', { hasText: '"이름이 아닙니다" 답을 저장하지 못했습니다' }).waitFor();
+    await shot(page, 'posts-new-save-failed-360.png');
   });
 
   await scenario('사람 이름 360px 확인 대기: 이름 줄과 사진 가림 관문(#159)이 함께 — [공개]는 이름 줄 먼저, 답한 뒤 "가린 곳 없음" 사진 열어 보기', async () => {
@@ -255,6 +307,8 @@ export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
     await shot(page, 'posts-names-360.png');
     await page.locator('[data-check-report] [data-name-hit="정하람"] [data-action="name-no"]').click();
     await page.waitForFunction(() => document.querySelector('[data-check-report] [data-name-no="정하람"]'));
+    // 항목 10: 답이 모두 끝나면 단추 위 "사람 이름으로 보이는 낱말이 있어 …" 줄을 지운다
+    await page.locator('[data-post-error]').waitFor({ state: 'hidden' });
     assert.deepEqual(upserts(log).at(-1).body, { post_id: 43, score: { name_check: { not_names: ['정하람'] } } });
     // 남은 것은 대괄호 글자("[가짜]")뿐 — 한 번 더 누르면 공개
     await publish.click();

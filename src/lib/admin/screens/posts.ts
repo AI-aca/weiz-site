@@ -41,7 +41,7 @@ import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
-import { centerPhones, checkList, confirmGate, nameField, nameFixQuery, nameFixText, nameHits, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText } from '../publish-check';
+import { centerPhones, checkList, clearNameBlocked, confirmGate, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import { LEFT_TEXT, leftLine, leftoverHits, loadAiSources } from '../ai-sources';
 import { PHOTO_GATE_TEXT, maskedPhotos, photoGate, templateGate, whubImage, writeOpens, type PhotoGateResult } from '../template-gate';
@@ -90,6 +90,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
   let leaveEditor: (() => Promise<boolean>) | null = null;
   /** 방금 저장한 행(새 글 저장 뒤 #edit-번호 로 옮길 때 다시 조회하지 않는다) */
   let justSaved: Row | null = null;
+  /** 저장 뒤 다시 연 편집 화면에서 보일 한 줄(이름 답 기록 실패 — 저장은 되었고 화면이 새로 그려지므로 건너 보낸다) */
+  let carryNote: string | null = null;
   const keyOf = (id: number | null) => draftKey(ctx.admin.id, type, id);
 
   const route = async () => {
@@ -899,6 +901,14 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
      * 대괄호 글자만 걸렸으면 같은 내용으로 한 번 더 누를 때 false(공개 진행).
      */
     const gate = confirmGate();
+    /**
+     * [이름입니다 · 고치러 가기]: 그 낱말이 실제로 든 칸으로 초점 + 칸 아래 안내(../publish-check.ts nameTarget). 사진 설명 · 반 한 줄 설명 ·
+     * 틀 칸이면 그 칸, 못 찾으면 본문 칸에 "○○ 칸에 있는 낱말" 안내(항목 11).
+     */
+    function goNameFix(word: string, label: string): void {
+      const el = nameTarget(form, label, word);
+      fail(nameFixText(word, nameField(label) || el ? '' : label), el ?? bodyArea);
+    }
     // 사람 이름 줄(../publish-check.ts nameHits): 확인 요청(request)에도 돈다 — 다른 검사는 지금처럼 공개 때만. redraw = 답한 뒤 목록만 다시 그림
     const names = notNameStore(ctx.supabase);
     /** 새 글에서 답을 기록하려고 먼저 임시저장으로 넣은 줄(다음 누름은 이 줄을 고친다 — 두 번 넣지 않게) */
@@ -908,11 +918,15 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       const fields = postCheckFields(content);
       const hits = [...(request ? [] : publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase) })), ...(await nameHits(fields, names, row?.id))];
       if (!redraw && gate.pass(hits)) return false;
-      const fix = (x: { field: string; match: string }) => fail(nameFixText(x.match), form.querySelector<HTMLElement>(`[data-field="${nameField(x.field) ?? 'title'}"]`));
+      const fix = (x: { field: string; match: string }) => goNameFix(x.match, x.field);
       const ui = nameUi(names, { postId: () => row?.id, redraw: () => void blocked(content, request, true), fix, failed: fail });
       const report = h('div', { class: 'adm-check-report', 'data-check-report': '' }, h('p', { class: 'adm-check-report__t' }, '자동 검사'), checkList(hits, { names: ui }));
       notes.before(report);
-      if (redraw) return true;
+      if (redraw) {
+        // 낱말에 모두 답했으면 단추 위 "사람 이름으로 보이는 낱말이 있어 …" 줄을 지운다(항목 10)
+        clearNameBlocked(errorBox, hits);
+        return true;
+      }
       // 문구(버튼 바로 위)로 스크롤한다. 걸린 문장 목록은 그 바로 위에 붙어 있다.
       fail(request ? verdictText(hits).replace('공개하지 않았습니다', '확인 요청하지 않았습니다') : verdictText(hits));
       return true;
@@ -1023,7 +1037,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         if (first.error) return fail(`${errorText(first.error)} 쓰던 내용은 이 기기에 남아 있습니다.`);
         base = made = first.data as Row;
       }
-      await names.save(base?.id);
+      const nameErr = await names.save(base?.id);
       // 틀은 새 글에서만 보낸다(고칠 때 template 칸을 보내지 않아 트리거 posts_template_lock 과 어긋나지 않는다).
       const result = base ? await updatePostIfSame(ctx.supabase, base, payload) : await ctx.supabase.from('posts').insert({ ...payload, template }).select('*').single();
       if (result.error) return fail(`${errorText(result.error)} 쓰던 내용은 이 기기에 남아 있습니다.`);
@@ -1032,6 +1046,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       fresh.clear();
       dirty = false;
       clearDraft(key);
+      // "이름이 아닙니다" 답 기록 실패: 다른 화면(답할 때 · 글 만들기)과 같은 안내(항목 12). 글은 저장되었고 확인 대기에서 다시 묻는다.
+      if (nameErr) carryNote = NAME_TEXT.saveFailed(nameErr);
       done(action, result.data as Row);
     }
 
@@ -1097,9 +1113,15 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       location.hash = '';
     }
 
+    // 저장 전 화면에서 건너온 한 줄(이름 답 기록 실패)
+    if (carryNote) {
+      const note = carryNote;
+      carryNote = null;
+      requestAnimationFrame(() => fail(note));
+    }
     // 확인 대기 [이름입니다 · 고치러 가기]로 열었으면: 그 칸으로 초점 + 칸 아래 안내(글 만들기 화면과 같은 문구). 틀 칸 · 사진 설명이면 본문 칸
     const nameFix = row ? readNameFix(location.search) : null;
-    if (nameFix) requestAnimationFrame(() => fail(nameFixText(nameFix.word), form.querySelector<HTMLElement>(`[data-field="${nameField(nameFix.field) ?? 'body'}"]`)));
+    if (nameFix) requestAnimationFrame(() => goNameFix(nameFix.word, nameFix.field));
 
     leaveEditor = async () => {
       storeNow();

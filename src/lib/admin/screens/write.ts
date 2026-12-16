@@ -147,7 +147,7 @@ import { ALLOWED_TEXT, aiAllowedBox, needsRefConfirm } from '../ai-allowed';
 import { ADM_TEXT, admissionClean, admissionFields, admissionProblem, admissionRaw, type AdmissionPanel } from '../editor/admission-fields';
 import type { AiRequestTemplate } from '../ai-sources';
 import { MF_TEXT } from '../make-from-read';
-import { centerPhones, checkList, confirmGate, nameField, nameFixText, nameHits, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
+import { centerPhones, checkList, clearNameBlocked, confirmGate, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, returnReason, statusOf, statusPayload } from '../review';
 import { updatePostIfSame } from '../save';
@@ -1135,6 +1135,17 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
   function setBusy(busy: boolean): void {
     busyIn(root, busy);
+  }
+  /**
+   * [이름입니다 · 고치러 가기]: 주요 정보 걸음에서 그 낱말이 실제로 든 칸(사진 설명 · 반 한 줄 설명 · 틀 칸 …)으로 초점 + 칸 아래 안내
+   * (../publish-check.ts nameTarget). 못 찾으면 본문 칸에 "○○ 칸에 있는 낱말" 안내(항목 11).
+   */
+  function goNameFix(word: string, label: string): void {
+    if (step !== 'info') go('info');
+    const el = nameTarget(root, label, word);
+    openFolds(el);
+    const target = el ?? fieldEl('body');
+    fail(nameFixText(word, nameField(label) || el ? '' : label), target);
   }
   /** 검사에 걸리면 그 걸음으로 가서 칸에 초점 */
   function showProblem(p: Problem): void {
@@ -2758,8 +2769,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function drawReport(report: HTMLElement, hits: CheckHit[], p: Problem | null): void {
     const month = isNl() ? nlMonth() : '';
     const tcheck = validateTemplate({ template: state.template, template_data: tdata(), newsletter_month: month ? `${month}-01` : null });
-    const redraw = () => void runCheck().then((x) => drawReport(report, x.hits, x.p));
-    const fix = (x: CheckHit) => showProblem({ step: 'info', field: nameField(x.field) ?? undefined, message: nameFixText(x.match) });
+    const redraw = () =>
+      void runCheck().then((x) => {
+        drawReport(report, x.hits, x.p);
+        // 낱말에 모두 답했으면 단추 위 "사람 이름으로 보이는 낱말이 있어 …" 줄을 지운다(항목 10)
+        clearNameBlocked(root.querySelector<HTMLElement>('[data-post-error]'), x.hits);
+      });
+    const fix = (x: CheckHit) => goNameFix(x.match, x.field);
     const items: HTMLElement[] = [checkList(hits, { names: nameUi(names, { postId: () => row?.id, redraw, fix, failed: (t) => fail(t) }) })];
     if (tcheck.kind === 'class_open' || tcheck.kind === 'newsletter') {
       const what = tcheck.kind === 'class_open' ? '반 목록' : '소식지 자료';
@@ -2881,7 +2897,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     }
     // "이름이 아닙니다" 답: 운영실은 임시저장 글에만 기록할 수 있다 — 새 글이면 먼저 임시저장(답은 기록 실패여도 이 화면에서 지킨다)
     if (names.dirty() && !row && !(await save('draft'))) return;
-    await names.save(row?.id);
+    const nameErr = await names.save(row?.id);
     const saved = await save(action);
     if (!saved) return;
     // 원장님은 상태와 관계없이 쓸 수 있다(공개한 뒤 기록)
@@ -2898,7 +2914,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     // 완료 화면 맨 위 상자가 같은 말을 하므로 떠 있는 알림(toast)은 띄우지 않는다 — 360 에서 상태 줄 · 요청한 글 제목을 가렸다(재작업 #94 8).
     // 화면 읽기 도구에는 걸음 알림 자리(한 번 만든 알림 영역)로 알린다.
     announcer.textContent = doneText;
-    if (srcErr) fail(AI_TEXT.sourcesFailed(srcErr));
+    // 원본 기록 · "이름이 아닙니다" 답 기록 실패는 함께 알린다(항목 12 — 글쓰기 화면과 같은 안내)
+    const notes = [srcErr ? AI_TEXT.sourcesFailed(srcErr) : '', nameErr ? NAME_TEXT.saveFailed(nameErr) : ''].filter(Boolean);
+    if (notes.length) fail(notes.join(' '));
   }
 
   // ── 요청 뒤(시안 op-5): 상태 안내 + 목록으로 · 새 글 만들기
@@ -3222,7 +3240,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   draw();
   // 확인 대기 [이름입니다 · 고치러 가기]로 열었으면: 주요 정보 걸음의 그 칸으로 초점 + 칸 아래 안내(자동 검사 줄의 고치러 가기와 같음)
   const nameFix = row ? readNameFix(location.search) : null;
-  if (nameFix) showProblem({ step: 'info', field: nameField(nameFix.field) ?? undefined, message: nameFixText(nameFix.word) });
+  if (nameFix) goNameFix(nameFix.word, nameFix.field);
   // 자료로 만들기에서 넘어온 글: 바로 이 기기에 보관한다(새로 고침해도 칸 · 문장은 남는다. 자료 원문은 넣지 않는다 — collect)
   if (handoff) storeNow();
   if (row && statusOf(row) === 'pending' && !isOwner) {
