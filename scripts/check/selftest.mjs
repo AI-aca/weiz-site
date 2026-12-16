@@ -839,6 +839,45 @@ for (const c of unitCases) {
   }
 }
 
+// ── ci-local 단계 ↔ GitHub 검사 맞대기(ci-parity.mjs) ──
+{
+  const { checkCiParity } = await import('./ci-parity.mjs');
+  const { readFile } = await import('node:fs/promises');
+  const local = "const a = { name: 'unit', cmd }; const b = { name: 'mask-e2e', cmd }; const c = { name: 'restore-build' };";
+  const opts = { aliases: {}, except: { 'restore-build': 'PC 전용' } };
+  const parityCases = [
+    { name: '단계가 ci.yml 에 있고 빠진 것은 예외에 있으면 통과', yml: 'record.mjs unit -- x\nrecord.mjs mask-e2e -- y', expect: [] },
+    { name: 'ci.yml 에 없고 예외에도 없으면 실패', yml: 'record.mjs unit -- x', expect: ['mask-e2e'] },
+    { name: '이름 앞부분만 같으면(mask-e2e ≠ mask-e2e-x) 없음으로 봄', yml: 'record.mjs unit -- x\nrecord.mjs mask-e2e-x -- y', expect: ['mask-e2e'] },
+    { name: '예외인데 ci.yml 에 들어왔으면 예외에서 빼라고 실패', yml: 'record.mjs unit\nrecord.mjs mask-e2e\nrecord.mjs restore-build', expect: ['restore-build'] },
+  ];
+  for (const c of parityCases) {
+    const got = checkCiParity(local, c.yml, opts).map((f) => f.step);
+    byteTotal += 1;
+    if (JSON.stringify(got) === JSON.stringify(c.expect)) console.log(`✓ [ci-parity] ${c.name}`);
+    else {
+      failed += 1;
+      console.error(`✗ [ci-parity] ${c.name}: 기대 ${JSON.stringify(c.expect)}, 결과 ${JSON.stringify(got)}`);
+    }
+  }
+  // 예외 · 다른 꼴 목록에 ci-local 에 없는 이름이 남으면 실패
+  const stale = checkCiParity(local, 'record.mjs unit\nrecord.mjs mask-e2e', { aliases: { gone: 'x' }, except: { 'restore-build': 'PC 전용' } }).map((f) => f.step);
+  byteTotal += 1;
+  if (JSON.stringify(stale) === '["gone"]') console.log('✓ [ci-parity] 목록에 ci-local 에 없는 이름이 남으면 실패');
+  else {
+    failed += 1;
+    console.error(`✗ [ci-parity] 남은 이름: 결과 ${JSON.stringify(stale)}`);
+  }
+  // 지금 저장소의 두 파일(npm run check:rules 와 같은 검사)
+  const real = checkCiParity(await readFile(path.join(ROOT, 'scripts/ci-local.mjs'), 'utf8'), await readFile(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8'));
+  byteTotal += 1;
+  if (real.length === 0) console.log('✓ [ci-parity] 저장소의 ci-local 단계는 모두 ci.yml 에 있거나 빠진 까닭이 적혀 있음');
+  else {
+    failed += 1;
+    for (const f of real) console.error(`✗ [ci-parity] ${f.message}`);
+  }
+}
+
 const total = cases.length + ownershipTotal + budgetTotal + privTotal + copyTotal + byteTotal;
 if (failed) {
   console.error(`\n자가 시험 실패 ${failed}/${total}`);
