@@ -214,7 +214,7 @@ export async function writeConceptScenarios({ scenario, newPage, ref, base }) {
   });
   // [고치기](P5 PR-3 — 총괄 추가 2): 글 부분만 고침 · 카드만 빼기 · 고친 뒤 다시 확인
   for (const width of [360, 1280]) {
-    await scenario(`[참고] 고치기 ${width}px: 확인한 [참고]의 용어 뜻 · 원리 · 생활 예를 고침(길이 검사) → 확인이 풀림 → 카드만 빼기 → 다시 확인 → 확인 요청`, async () => {
+    await scenario(`[참고] 고치기 ${width}px: 확인한 [참고]의 제목 · 용어 뜻 · 원리 · 생활 예를 고침(길이 검사) → 확인이 풀림 → 카드만 빼기 → 다시 확인 → 확인 요청`, async () => {
       const height = 844;
       const page = await newPage(width, { height });
       await fakeImages(page);
@@ -226,10 +226,21 @@ export async function writeConceptScenarios({ scenario, newPage, ref, base }) {
       await toPreview(page);
       await waitDrawn(page, 0);
       assert.equal(await page.locator('[data-concept-check]').getAttribute('data-concept-state'), 'checked');
-      // [글 고치기] → 칸이 열리고 용어 뜻에 초점
+      // [글 고치기] → 칸이 열리고 첫 칸(제목)에 초점
       await page.locator('[data-concept-edit]').click();
       assert.equal(await page.locator('[data-concept-edit]').getAttribute('aria-expanded'), 'true');
-      await page.waitForFunction(() => document.activeElement?.getAttribute('data-concept-field') === 'definition');
+      await page.waitForFunction(() => document.activeElement?.getAttribute('data-concept-field') === 'title');
+      assert.equal(await page.locator('[data-concept-field="title"]').inputValue(), CONCEPT.title);
+      // 제목: 비우면 · 한도를 넘기면 막고 제목 칸으로 초점(관리자 작은 고침 6)
+      await page.locator('[data-concept-field="title"]').fill('');
+      await page.locator('[data-concept-save]').click();
+      assert.equal(await page.locator('[data-concept-edit-error]').innerText(), LOOK_CONCEPT_TEXT.needTitle);
+      await page.locator('[data-concept-field="title"]').fill('[가짜] 아주 길게 늘여 쓴 참고 상자 제목입니다');
+      await page.locator('[data-concept-save]').click();
+      assert.match(await page.locator('[data-concept-edit-error]').innerText(), /자까지 줄여 주세요/);
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-concept-field')), 'title');
+      assert.equal(await page.locator('[data-concept-check]').getAttribute('data-concept-state'), 'checked', '막혔는데 자료가 바뀜');
+      await page.locator('[data-concept-field="title"]').fill('[가짜] 고친 제목');
       assert.equal(await page.locator('[data-concept-field="definition"]').inputValue(), CONCEPT.definition);
       // 길이를 넘기면 막고 칸 아래에 고치는 법
       await page.locator('[data-concept-field="definition"]').fill('[가짜] 긴 뜻'.repeat(40));
@@ -245,6 +256,7 @@ export async function writeConceptScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-concept-save]').click();
       // 고치면 확인이 풀리고(노란 칸) 확인 칸으로 초점
       await page.locator('[data-concept-check][data-concept-state="waiting"]').waitFor();
+      assert.equal(await page.locator('[data-concept-check] .adm-concept-check__name').textContent(), ' — [가짜] 고친 제목');
       await page.waitForFunction(() => document.activeElement?.hasAttribute('data-concept-ok'));
       // 카드만 빼기(한 번 묻는다 — 기본 수락)
       await page.locator('[data-concept-card-drop]').click();
@@ -257,7 +269,7 @@ export async function writeConceptScenarios({ scenario, newPage, ref, base }) {
       const saved = patches(log).at(-1).body.template_data.concept;
       const rest = { ...CONCEPT };
       delete rest.card;
-      assert.deepEqual(saved, { ...rest, definition: '[가짜] 고친 용어 뜻입니다.', examples: [...CONCEPT.examples, '[가짜] 얼음물 컵 겉에 물방울이 맺힙니다.'], checked_by_teacher: true });
+      assert.deepEqual(saved, { ...rest, title: '[가짜] 고친 제목', definition: '[가짜] 고친 용어 뜻입니다.', examples: [...CONCEPT.examples, '[가짜] 얼음물 컵 겉에 물방울이 맺힙니다.'], checked_by_teacher: true });
     });
   }
 }

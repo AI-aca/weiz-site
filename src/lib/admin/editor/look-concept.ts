@@ -36,12 +36,16 @@ export const LOOK_CONCEPT_TEXT = {
   bodyHelp: '본문에 "## [참고] 제목" 소제목으로 쓴 부분은 방문자 화면에서 글 끝 [참고] 상자로 옮겨집니다.',
   edit: '글 고치기',
   editTitle: '[참고] 글 고치기',
-  editHelp: `용어 뜻 · 원리 · 생활 속 예를 고칩니다. 세 칸 합쳐 ${CLASS_LOOK_LIMITS.concept}자까지(띄어쓰기 뺀 수). 고친 뒤에는 다시 "읽었고 맞습니다"를 눌러야 합니다.`,
+  editHelp: `제목 · 용어 뜻 · 원리 · 생활 속 예를 고칩니다. 제목은 ${CLASS_LOOK_LIMITS.card.title}자까지, 나머지 세 칸은 합쳐 ${CLASS_LOOK_LIMITS.concept}자까지(띄어쓰기 뺀 수). 고친 뒤에는 다시 "읽었고 맞습니다"를 눌러야 합니다.`,
+  titleLabel: '[참고] 제목',
+  titleHint: ` (${CLASS_LOOK_LIMITS.card.title}자까지)`,
   exampleLabel: (n: number) => `${CONCEPT_TEXT.examples} ${n}`,
   count: (n: number) => `지금 ${n}자 / ${CLASS_LOOK_LIMITS.concept}자`,
   save: '고친 글 넣기',
   cancel: '그만두기',
   edited: '고친 [참고]를 넣었습니다. 미리보기에서 읽고 다시 확인해 주세요.',
+  needTitle: '[참고] 제목을 넣어 주세요.',
+  titleTooLong: (n: number) => `[참고] 제목이 ${n}자입니다. ${CLASS_LOOK_LIMITS.card.title}자까지 줄여 주세요.`,
   needDefinition: '용어 뜻을 넣어 주세요.',
   needPrinciple: '원리를 넣어 주세요.',
   tooLong: (n: number) => `세 칸 합쳐 ${n}자입니다(띄어쓰기 뺀 수). ${CLASS_LOOK_LIMITS.concept}자까지 줄여 주세요.`,
@@ -123,16 +127,21 @@ export function previewConcept<T>(templateData: T): T {
 
 /** 선생님이 고치는 [참고] 글 부분 */
 export interface ConceptEdit {
+  /** [참고] 제목(띄어쓰기 포함 CLASS_LOOK_LIMITS.card.title 자까지 — 서버 look-check.ts concept.title 과 같은 셈). 아래 세 칸 길이에는 세지 않는다 */
+  title: string;
   definition: string;
   principle: string;
   examples: string[];
 }
 
-/** 세 칸 합친 글자 수(띄어쓰기 뺀 — 서버 look-check.ts 의 concept 길이와 같은 셈) */
+/** 용어 뜻 · 원리 · 생활 예 세 칸 합친 글자 수(제목은 세지 않음)(띄어쓰기 뺀 — 서버 look-check.ts 의 concept 길이와 같은 셈) */
 export const conceptLength = (e: ConceptEdit): number => [...[e.definition, e.principle, ...e.examples].join('').replace(/\s+/g, '')].length;
 
-/** 고친 글 검사(첫 문제만). 생활 예는 빈 줄을 빼고 CLASS_LOOK_LIMITS.examples 개까지(칸이 그 수뿐) */
-export function conceptEditProblem(e: ConceptEdit): { field: 'definition' | 'principle' | 'examples'; message: string } | null {
+/** 고친 글 검사(첫 문제만 — 칸 순서대로). 생활 예는 빈 줄을 빼고 CLASS_LOOK_LIMITS.examples 개까지(칸이 그 수뿐) */
+export function conceptEditProblem(e: ConceptEdit): { field: 'title' | 'definition' | 'principle' | 'examples'; message: string } | null {
+  const title = [...e.title.trim()].length;
+  if (!title) return { field: 'title', message: LOOK_CONCEPT_TEXT.needTitle };
+  if (title > CLASS_LOOK_LIMITS.card.title) return { field: 'title', message: LOOK_CONCEPT_TEXT.titleTooLong(title) };
   if (!e.definition.trim()) return { field: 'definition', message: LOOK_CONCEPT_TEXT.needDefinition };
   if (!e.principle.trim()) return { field: 'principle', message: LOOK_CONCEPT_TEXT.needPrinciple };
   const n = conceptLength(e);
@@ -145,7 +154,7 @@ export function editConcept(templateData: unknown, e: ConceptEdit): unknown {
   const r = rec(templateData);
   const c = rec(r?.concept);
   if (!r || !c) return templateData;
-  const next: Rec = { ...c, definition: e.definition.trim(), principle: e.principle.trim(), examples: e.examples.map((x) => x.trim()).filter(Boolean).slice(0, CLASS_LOOK_LIMITS.examples) };
+  const next: Rec = { ...c, title: e.title.trim(), definition: e.definition.trim(), principle: e.principle.trim(), examples: e.examples.map((x) => x.trim()).filter(Boolean).slice(0, CLASS_LOOK_LIMITS.examples) };
   delete next.checked_by_teacher;
   return { ...r, concept: next };
 }
@@ -223,7 +232,7 @@ export function conceptCheckBox(o: { templateData: unknown; onChange: (next: unk
       onclick: () => {
         form.hidden = false;
         edit.setAttribute('aria-expanded', 'true');
-        form.querySelector<HTMLElement>('textarea')?.focus();
+        form.querySelector<HTMLElement>('[data-concept-field]')?.focus();
       },
     },
     t.edit,
@@ -242,7 +251,7 @@ export function conceptCheckBox(o: { templateData: unknown; onChange: (next: unk
   return { el, focusTarget: () => box };
 }
 
-/** [고치기] 칸: 용어 뜻 · 원리(여러 줄) · 생활 속 예(한 줄 칸 CLASS_LOOK_LIMITS.examples 개). 글자 수는 칠 때마다, 검사는 [고친 글 넣기]에서 */
+/** [고치기] 칸: 제목(한 줄) · 용어 뜻 · 원리(여러 줄) · 생활 속 예(한 줄 칸 CLASS_LOOK_LIMITS.examples 개). 글자 수는 칠 때마다, 검사는 [고친 글 넣기]에서 */
 function editForm(c: ConceptData, onSave: (e: ConceptEdit) => void, onCancel: () => void): HTMLElement {
   const t = LOOK_CONCEPT_TEXT;
   const formId = uid('concept-edit');
@@ -252,6 +261,9 @@ function editForm(c: ConceptData, onSave: (e: ConceptEdit) => void, onCancel: ()
     input.value = value;
     return { id, input, wrap: h('div', { class: 'adm-field' }, h('label', { for: id }, CONCEPT_TEXT[key]), input) };
   };
+  const titleId = uid('concept-title');
+  const titleInput = h('input', { id: titleId, type: 'text', class: 'adm-input', value: c.title, 'data-concept-field': 'title' });
+  const titleWrap = h('div', { class: 'adm-field' }, h('label', { for: titleId }, t.titleLabel, h('span', { class: 'adm-req' }, t.titleHint)), titleInput);
   const def = area('definition', c.definition);
   const pri = area('principle', c.principle);
   const examples = Array.from({ length: CLASS_LOOK_LIMITS.examples }, (_, i) => {
@@ -259,13 +271,14 @@ function editForm(c: ConceptData, onSave: (e: ConceptEdit) => void, onCancel: ()
     const input = h('input', { id, type: 'text', class: 'adm-input', value: c.examples[i] ?? '', 'data-concept-field': `example-${i + 1}` });
     return { input, wrap: h('div', { class: 'adm-field' }, h('label', { for: id }, t.exampleLabel(i + 1), h('span', { class: 'adm-req' }, ' (선택)')), input) };
   });
-  const value = (): ConceptEdit => ({ definition: def.input.value, principle: pri.input.value, examples: examples.map((x) => x.input.value) });
+  const value = (): ConceptEdit => ({ title: titleInput.value, definition: def.input.value, principle: pri.input.value, examples: examples.map((x) => x.input.value) });
   const count = h('p', { class: 'adm-count', 'aria-live': 'polite', 'data-concept-count': '' }, t.count(conceptLength(value())));
   const error = h('p', { class: 'adm-field__error', role: 'alert', 'data-concept-edit-error': '', hidden: true });
   const form = h(
     'div',
     { id: formId, class: 'adm-concept-edit', role: 'group', 'aria-label': t.editTitle, 'data-concept-form': '', hidden: true },
     h('p', { class: 'adm-help' }, t.editHelp),
+    titleWrap,
     def.wrap,
     pri.wrap,
     ...examples.map((x) => x.wrap),
@@ -286,7 +299,7 @@ function editForm(c: ConceptData, onSave: (e: ConceptEdit) => void, onCancel: ()
             if (!p) return onSave(e);
             error.textContent = p.message;
             error.hidden = false;
-            (p.field === 'principle' ? pri.input : def.input).focus();
+            (p.field === 'title' ? titleInput : p.field === 'principle' ? pri.input : def.input).focus();
           },
         },
         t.save,

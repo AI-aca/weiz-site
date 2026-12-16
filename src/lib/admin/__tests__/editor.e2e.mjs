@@ -148,7 +148,7 @@ async function main() {
         await page.locator('.adm-photo').nth(0).locator('[data-insert]').click();
         await page.locator('.adm-photo').nth(2).locator('[data-insert]').click();
         assert.match(await body(page).inputValue(), /\[이미지 1\]\n\[이미지 3\]\n?$/);
-        await page.getByRole('button', { name: '3번 사진 앞으로' }).click();
+        await page.getByRole('button', { name: '3번 사진 위로' }).click();
         assert.match(await body(page).inputValue(), /\[이미지 1\]\n\[이미지 2\]\n?$/, '순서를 바꾸면 본문 번호도 바뀐다');
         // 2번(원래 3번) 대표로, 3번(원래 2번) 빼기
         await page.locator('.adm-photo').nth(1).locator('[data-cover]').click();

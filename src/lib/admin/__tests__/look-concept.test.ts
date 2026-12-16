@@ -90,31 +90,36 @@ test('writeOpens: 확인 전 AI [참고]가 있는 수업 살펴보기 글은 �
   assert.equal(writeOpens(row('draft'), true), true);
 });
 
-test('[참고] 글 고치기(P5 PR-3): 고친 글을 넣고 확인 표시를 푼다, 카드 · 제목 · AI 표시는 그대로, 생활 예는 빈 줄 빼고 한도 수까지', () => {
+test('[참고] 글 고치기(P5 PR-3 · 관리자 작은 고침 6): 고친 제목 · 글을 넣고 확인 표시를 푼다, 카드 · AI 표시는 그대로, 생활 예는 빈 줄 빼고 한도 수까지', () => {
   const card = { kind: 'compare', left: { label: 'a', line: 'b' }, right: { label: 'c', line: 'd' }, band: 'e' };
   const td = { ...DATA, concept: { ...AI, card, checked_by_teacher: true } };
-  const next = editConcept(td, { definition: ' [가짜] 고친 뜻 ', principle: '[가짜] 고친 원리', examples: ['', '[가짜] 예 하나', '[가짜] 예 둘', '[가짜] 예 셋'] }) as { concept: Record<string, unknown>; lesson: string };
+  const next = editConcept(td, { title: ' [가짜] 고친 제목 ', definition: ' [가짜] 고친 뜻 ', principle: '[가짜] 고친 원리', examples: ['', '[가짜] 예 하나', '[가짜] 예 둘', '[가짜] 예 셋'] }) as { concept: Record<string, unknown>; lesson: string };
   assert.equal(next.concept.definition, '[가짜] 고친 뜻');
   assert.equal(next.concept.principle, '[가짜] 고친 원리');
   assert.deepEqual(next.concept.examples, ['[가짜] 예 하나', '[가짜] 예 둘'].slice(0, CLASS_LOOK_LIMITS.examples));
-  assert.equal(next.concept.title, AI.title);
+  assert.equal(next.concept.title, '[가짜] 고친 제목');
   assert.deepEqual(next.concept.card, card);
   assert.equal(next.concept.ai, true);
   assert.equal('checked_by_teacher' in next.concept, false, '고치면 다시 확인');
   assert.equal(next.lesson, DATA.lesson);
   assert.equal(conceptWaiting(conceptOf(next)), true);
-  assert.equal(editConcept(DATA, { definition: 'a', principle: 'b', examples: [] }), DATA, '[참고]가 없으면 그대로');
+  assert.equal(editConcept(DATA, { title: 't', definition: 'a', principle: 'b', examples: [] }), DATA, '[참고]가 없으면 그대로');
 });
 
-test('[참고] 글 검사: 용어 뜻 · 원리는 비울 수 없고, 세 칸 합쳐 띄어쓰기 뺀 한도까지(서버 look-check.ts 와 같은 셈)', () => {
-  const ok = { definition: '가 나', principle: '다', examples: ['라 마'] };
+test('[참고] 글 검사: 제목 · 용어 뜻 · 원리는 비울 수 없고, 제목은 띄어쓰기 포함 한도, 세 칸은 합쳐 띄어쓰기 뺀 한도까지(서버 look-check.ts 와 같은 셈)', () => {
+  const ok = { title: '[가짜] 제목', definition: '가 나', principle: '다', examples: ['라 마'] };
   assert.equal(conceptLength(ok), 5);
   assert.equal(conceptEditProblem(ok), null);
   assert.deepEqual(conceptEditProblem({ ...ok, definition: '  ' }), { field: 'definition', message: LOOK_CONCEPT_TEXT.needDefinition });
   assert.deepEqual(conceptEditProblem({ ...ok, principle: '' }), { field: 'principle', message: LOOK_CONCEPT_TEXT.needPrinciple });
+  assert.deepEqual(conceptEditProblem({ ...ok, title: '  ', definition: '' }), { field: 'title', message: LOOK_CONCEPT_TEXT.needTitle }, '제목이 먼저(칸 순서)');
+  const tmax = CLASS_LOOK_LIMITS.card.title;
+  assert.equal(conceptEditProblem({ ...ok, title: ` ${'가 '.repeat(tmax / 2).trim()}  ` }), null, '제목 딱 한도(띄어쓰기 포함, 앞뒤 빈칸 뺌)');
+  assert.deepEqual(conceptEditProblem({ ...ok, title: '가'.repeat(tmax + 1) }), { field: 'title', message: LOOK_CONCEPT_TEXT.titleTooLong(tmax + 1) });
+  assert.equal(conceptLength({ ...ok, title: '가'.repeat(100) }), 5, '제목은 세 칸 길이에 세지 않음');
   const max = CLASS_LOOK_LIMITS.concept;
-  assert.equal(conceptEditProblem({ definition: '가'.repeat(max - 1), principle: '나', examples: ['   '] }), null, '딱 한도');
-  const over = conceptEditProblem({ definition: '가'.repeat(max), principle: '나', examples: [] });
+  assert.equal(conceptEditProblem({ title: 't', definition: '가'.repeat(max - 1), principle: '나', examples: ['   '] }), null, '딱 한도');
+  const over = conceptEditProblem({ title: 't', definition: '가'.repeat(max), principle: '나', examples: [] });
   assert.equal(over?.message, LOOK_CONCEPT_TEXT.tooLong(max + 1));
 });
 

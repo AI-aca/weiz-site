@@ -39,6 +39,15 @@ function postRow(id, status, extra = {}) {
 }
 
 const hitWords = (page, scope = '') => page.locator(`${scope} [data-check-kind="person_name"] [data-name-hit]`).evaluateAll((els) => els.map((e) => e.dataset.nameHit));
+/** 글 만들기 화면: 확인 요청 걸음까지 [다음] */
+async function toRequest(page) {
+  for (let i = 0; i < 5 && !(await page.locator('[data-write-step="request"]').count()); i++) {
+    await page.locator('[data-write-step]').first().waitFor();
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.waitForTimeout(200);
+  }
+  await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor();
+}
 const upserts = (log) => log.filter((l) => l.method === 'POST' && l.table === 'post_sources');
 
 export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
@@ -316,6 +325,11 @@ export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-review-from="whub"]').waitFor();
     await page.locator('[data-review-warn]:not([data-review-warn="loading"])').waitFor();
     assert.equal(await page.locator('[data-review-check] [data-check-kind="person_name"]').count(), 0);
+    // [공개]로 막혀 검사 목록을 다시 그려도 이름 검사를 안 한 글에 "사람 이름으로 보이는 낱말 없음"을 넣지 않는다(#186 채점 막는 문제 1)
+    await page.getByRole('button', { name: '공개', exact: true }).click();
+    await page.locator('[data-post-error]:not([hidden])').waitFor();
+    assert.equal(await page.locator('[data-review-check] [data-check-kind="person_name"]').count(), 0, 'W-HUB 글 [공개] 뒤 사람 이름 줄');
+    await shot(page, 'review-whub-after-publish-360.png');
   });
 
   await scenario('사람 이름 360px 글쓰기 화면(#edit-) 원장님: 이름 든 글 [공개] 막힘 → 이름 아님 → 공개', async () => {
@@ -343,6 +357,105 @@ export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
     assert.ok(patch, '공개 요청이 가지 않았습니다');
     assert.equal(patch.body.status, 'published');
   });
+
+  // 관리자 작은 고침 1: 글 만들기 화면에서도 사진 설명 · 반 한 줄 설명의 낱말은 그 칸으로 간다 — 반 칸 [더 넣기]를 접어 두었어도(주요 정보 걸음을 다시 그리면 값 있는 칸은 펼쳐 둔다) 그 칸 초점
+  for (const width of [360, 1280]) {
+    await scenario(`사람 이름 ${width}px 글 만들기 운영실 반 안내(임시저장 글): 반 한 줄 설명의 낱말 [이름입니다 · 고치러 가기] → 그 칸 초점(접어 둔 [더 넣기]는 펼침)`, async () => {
+      const page = await newPage(width, { height: width === 360 ? 800 : 900 });
+      const row = postRow(48, 'draft', {
+        type: 'notice', category: null, requested_at: null, requested_by: null, body: '[가짜] 새 반 안내입니다.', template: 'class_open',
+        template_data: { classes: [{ name: '[가짜] 심화반', subject: '수학', grade: '중1', days: ['월'], start_time: '17:00', end_time: '', start_date: '', desc: '[가짜] 윤가온 학생이 추천한 반' }] },
+      });
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [row], post_sources: [] } });
+      await page.goto(`${base}/admin/write/?id=48`);
+      await toRequest(page);
+      await page.locator('[data-write-check] [data-name-hit="윤가온"]').waitFor();
+      const isDesc = () => page.evaluate(() => document.activeElement?.getAttribute('data-class-field') === 'desc' && !document.activeElement.closest('[hidden]'));
+      await page.locator('[data-write-check] [data-name-hit="윤가온"] [data-action="name-yes"]').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      assert.equal(await isDesc(), true, '반 한 줄 설명 칸에 초점이 없습니다');
+      // [더 넣기]를 접고 다시 확인 요청 걸음으로 → 다시 [고치러 가기]: 펼친 뒤 그 칸
+      await page.locator('[data-class-row="1"] [data-class-more]').click();
+      assert.equal(await page.locator('[data-class-row="1"] [data-class-more-body]').isHidden(), true);
+      await toRequest(page);
+      await page.locator('[data-write-check] [data-name-hit="윤가온"] [data-action="name-yes"]').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      await page.getByText('"윤가온" — 사람 이름이면 지우거나', { exact: false }).first().waitFor();
+      assert.equal(await isDesc(), true, '접어 둔 반 한 줄 설명 칸을 펼치지 않았습니다');
+      await shot(page, `write-fix-class-desc-${width}.png`);
+    });
+  }
+
+  await scenario('사람 이름 360px 글 만들기 운영실 일반 공지(임시저장 글): 사진 설명의 낱말 [이름입니다 · 고치러 가기] → 그 사진 설명 칸 초점', async () => {
+    const page = await newPage(360, { height: 800 });
+    const STORE = 'https://fake.supabase.co/storage/v1/object/public/media/songdo/posts/2026/';
+    const url = `${STORE}00000001-aaaa-4bbb-8ccc-000000000001.webp`;
+    const { default: sharp } = await import('sharp');
+    const tiny = await sharp({ create: { width: 160, height: 120, channels: 3, background: '#7a8899' } }).webp().toBuffer();
+    await page.route((u) => u.href.startsWith('https://fake.supabase.co/'), (r) => r.fulfill({ status: 200, contentType: 'image/webp', body: tiny }));
+    const row = postRow(49, 'draft', { type: 'notice', category: null, template: 'general_notice', template_data: {}, requested_at: null, requested_by: null, body: '[이미지 1]\n[가짜] 실험 수업입니다.', images: [{ url, alt: '[가짜] 오태린 학생이 비커를 봅니다', width: 1600, height: 1200 }], cover_url: url });
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [row], post_sources: [] } });
+    await page.goto(`${base}/admin/write/?id=49`);
+    await toRequest(page);
+    await page.locator('[data-write-check] [data-name-hit="오태린"] [data-action="name-yes"]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    await page.getByText('"오태린" — 사람 이름이면 지우거나', { exact: false }).first().waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-alt')), true, '사진 설명 칸에 초점이 없습니다');
+    assert.match(await page.evaluate(() => document.activeElement?.value ?? ''), /오태린/);
+    await shot(page, 'write-fix-photo-alt-360.png');
+  });
+
+  // 관리자 작은 고침 2 · 3: 글 만들기 새 글 — 답을 모두 하면 "확인 요청하지 않았습니다" 줄이 사라지고, 답 기록에 실패해도 확인 요청은 되고 완료 화면에 안내 한 줄
+  for (const width of [360, 1280]) {
+    await scenario(`사람 이름 ${width}px 글 만들기 운영실 새 글: 답하면 막힘 줄이 사라짐 · 답 기록 실패(권한) — 확인 요청은 되고 "답을 저장하지 못했습니다" 안내`, async () => {
+      const page = await newPage(width, { height: width === 360 ? 800 : 900 });
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, reject: ({ table }) => (table === 'post_sources' ? '[가짜] 권한 없음' : null) });
+      await page.goto(`${base}/admin/write/?from=notice`);
+      await page.locator('[data-template="general_notice"]').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      await page.getByLabel('제목').fill('[가짜] 발표 수업');
+      await page.locator('[data-write-step] [data-field="body"]').fill('[가짜] 하윤이가 발표 순서를 정했습니다.');
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-write-check] [data-name-hit="하윤"]').waitFor();
+      const req = page.locator('[data-post-actions] button', { hasText: '확인 요청' });
+      await req.click();
+      await page.locator('[data-post-error]:not([hidden])').waitFor();
+      await page.locator('[data-write-check] [data-name-hit="하윤"] [data-action="name-no"]').click();
+      await page.locator('[data-write-check] [data-name-no="하윤"]').waitFor();
+      // 2: 답이 모두 끝나면 막힘 줄은 다음 누름을 기다리지 않고 사라진다
+      await page.locator('[data-post-error]').waitFor({ state: 'hidden' });
+      await req.click();
+      const done = page.locator('[data-write-done]');
+      await Promise.race([done.waitFor(), page.getByText('같은 버튼을 한 번 더 누르면', { exact: false }).waitFor()]);
+      if (!(await done.count())) await req.click();
+      await done.waitFor();
+      assert.equal(log.find((l) => l.method === 'PATCH' && l.table === 'posts')?.body.status, 'pending');
+      // 3: 완료 화면에 기록 실패 안내 한 줄(확인 요청은 막지 않는다)
+      await page.locator('[data-post-error]:not([hidden])', { hasText: '"이름이 아닙니다" 답을 저장하지 못했습니다' }).waitFor();
+      await checkScreen(page, `글 만들기 답 기록 실패 ${width}`, width);
+      await shot(page, `write-new-save-failed-${width}.png`);
+    });
+  }
+
+  // 관리자 작은 고침 4: 확인 대기 — 이름으로 보이는 낱말이 없는 글도 자동 검사에 "사람 이름으로 보이는 낱말 없음" ✓ 한 줄(다른 검사와 같은 꼴)
+  for (const width of [360, 1280]) {
+    await scenario(`사람 이름 ${width}px 원장님 확인 대기: 걸린 낱말이 없는 글도 "사람 이름으로 보이는 낱말 없음" 한 줄`, async () => {
+      const page = await newPage(width);
+      const row = postRow(50, 'pending', { body: '[가짜] 오늘은 자석 실험을 했습니다. 모두 질문을 많이 했습니다.' });
+      await mock(page, ref, { admin: OWNER, tables: { posts: [row], post_sources: [] }, counts: { posts: 1 } });
+      await page.goto(`${base}/admin/review/#post-50`);
+      const item = page.locator('[data-review-check] [data-check-kind="person_name"]');
+      await item.waitFor();
+      assert.equal(await item.getAttribute('data-state'), 'done');
+      assert.equal(await item.locator('.adm-progress__t').textContent(), '사람 이름으로 보이는 낱말 없음');
+      assert.equal(await item.locator('[data-name-hit], [data-check-note]').count(), 0);
+      await page.locator('[data-preview-pane] iframe').evaluate((fr) => new Promise((r) => (fr.contentDocument?.readyState === 'complete' ? r() : fr.addEventListener('load', r))));
+      await checkScreen(page, `확인 대기 이름 없음 ${width}`, width);
+      await shot(page, `review-names-none-${width}.png`);
+    });
+  }
 
   await scenario('센터 정보 360px: 위도 999 는 칸 아래 안내 · 저장 안 함, 우리나라 밖 경도는 저장 뒤 경고 한 줄', async () => {
     const page = await newPage(360);

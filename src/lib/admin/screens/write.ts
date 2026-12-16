@@ -4,12 +4,12 @@
  * 주요 정보와 미리보기 사이에 "만들기" 걸음이 더해져 다섯 걸음이다(글 자동화 7단계 W4, 계획서 Ai7Nq4Wd9Kx2Lm6 1-B · 1-F).
  *
  * - 걸음은 stepsFor(역할, 틀) 목록 하나가 정한다(걸음 표시 · 앞뒤 이동 · 기기 보관본의 step).
- * - 만들기 걸음(drawMake): "더 전할 말" 메모 → [AI 로 문장 만들기] → 서버 함수 ai-write 가 제목 · 요약 · 안내 문장을 돌려준다 →
- *   [이 문장 쓰기]로 제목 · 요약 · 본문 칸에 넣고 미리보기로. 반 이름 · 학년 · 요일 · 시간 · 개강일은 AI 에게 보내지 않고 반 표가 그린다.
+ * - 만들기 걸음(drawMake): "더 전할 말" 메모 → [AI 로 글 만들기] → 서버 함수 ai-write 가 제목 · 요약 · 안내 문장을 돌려준다 →
+ *   [이 글 쓰기]로 제목 · 요약 · 본문 칸에 넣고 미리보기로. 반 이름 · 학년 · 요일 · 시간 · 개강일은 AI 에게 보내지 않고 반 표가 그린다.
  *   자동 검사에 걸리면 걸린 문장 · 이유와 [고칠 점 적고 다시 만들기](글 하나에 3번까지) · [직접 고쳐 쓰기]. 실패(꺼짐 · 키 · 결제 · 한도 ·
  *   느린 응답 · 차단)는 계획서 1-F 문구와 [직접 쓰기로 계속](2걸음 본문 칸) — 지금까지의 직접 쓰는 길이 그대로 남는다.
  *   메모는 이 기기에 자동 보관하지 않는다(화면을 닫으면 사라진다). AI 문장을 쓴 글은 저장할 때 post_sources 에 가린 입력 · 메모 · AI 문장 ·
- *   기록 번호를 함께 쓴다(원장님 확인 화면의 "AI 가 쓴 문장"). 운영실은 임시저장 글에만 쓸 수 있어(RLS) 확인 요청 전에 임시저장 → 기록 → 요청 순서다.
+ *   기록 번호를 함께 쓴다(원장님 확인 화면의 "AI 가 쓴 글"). 운영실은 임시저장 글에만 쓸 수 있어(RLS) 확인 요청 전에 임시저장 → 기록 → 요청 순서다.
  * - 틀(src/lib/post-template.ts 등록부)이 영역(공지사항 · 센터 이야기)을 정한다. 자료 모양이 정해지지 않은 틀(설명회·간담회 ·
  *   실적 소식)은 보이되 누를 수 없고 "준비 중입니다"를 붙인다.
  * - 소식지(4단계-다): 2걸음이 소식지 입력(../editor/newsletter.ts — 달 · 공휴일 자동 · 주차 · 일정 · 납부 · 소식 카드). 제목 · 요약은 자료에서
@@ -494,7 +494,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   const names = notNameStore(ctx.supabase);
   /**
    * AI 만들기 걸음 상태(이 화면에만 — 메모는 기기에 보관하지 않는다, 계획서 1-F 끝 줄).
-   * left: 이 글에서 남은 [다시 만들기] 횟수(서버 tries_left 가 오면 그것). used: [이 문장 쓰기] · [직접 고쳐 쓰기]로 칸에 넣은 AI 문장.
+   * left: 이 글에서 남은 [다시 만들기] 횟수(서버 tries_left 가 오면 그것). used: [이 글 쓰기] · [직접 고쳐 쓰기]로 칸에 넣은 AI 문장.
    */
   const ai: {
     memo: string;
@@ -511,7 +511,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     /** 사람 이름 물음(PR #89 4차): 답 · 보내기 전 물음 · 보낸 글에서 찾은 확실 이름 — 화면 메모리에만(collect() 에 넣지 않음) */
     answers: NameAnswers;
     asks: AskItem[];
-    /** 다 답하기 전에 [AI 로 문장 만들기]를 눌렀다(물음 상자 위 안내 줄을 보인다) */
+    /** 다 답하기 전에 [AI 로 글 만들기]를 눌렀다(물음 상자 위 안내 줄을 보인다) */
     askFirst: boolean;
     names: string[];
     /** 자료로 만들기에서 온 문장(W-H) — 새로 고침 뒤에도 기기 보관본의 ai.from 으로 안다 */
@@ -2304,7 +2304,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (target) target.focus({ preventScroll: true });
   }
 
-  // ── 2½. 만들기(AI, 계획서 1-B · 1-F). 메모 → [AI 로 문장 만들기] → 결과(통과 · 걸림 · 실패) → [이 문장 쓰기]로 미리보기.
+  // ── 2½. 만들기(AI, 계획서 1-B · 1-F). 메모 → [AI 로 글 만들기] → 결과(통과 · 걸림 · 실패) → [이 글 쓰기]로 미리보기.
   function drawMake(): void {
     if (state.template === 'class_look') return drawLookMake();
     const scope = h('div', { class: 'adm-ai', 'data-write-step': 'make' });
@@ -2327,7 +2327,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     });
     const r = ai.result;
     const last = r && r.kind !== 'failed';
-    // 보내기 전 물음 자리: 다 답하기 전에 [AI 로 문장 만들기]를 누르면 상자 위에 보이는 한 줄 + 첫 물음으로 초점(단추는 잠그지 않음 — PR #89 5차)
+    // 보내기 전 물음 자리: 다 답하기 전에 [AI 로 글 만들기]를 누르면 상자 위에 보이는 한 줄 + 첫 물음으로 초점(단추는 잠그지 않음 — PR #89 5차)
     const askSlot = h('div', { 'data-ai-ask-slot': '' });
     const fillAsks = () => {
       const first = ai.askFirst && openAsks(ai.asks, ai.answers).length > 0;
@@ -2691,7 +2691,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     );
   }
 
-  /** AI 가 사진에서 읽은 줄(접힘) — 줄마다 [지우기]/[되살리기]. 지운 줄은 다시 만들 때 보내지 않는다 */
+  /** AI 가 사진에서 읽은 줄(접힘) — 줄마다 [빼기]/[되살리기]. 뺀 줄은 다시 만들 때 보내지 않는다 */
   function lookFactsView(): HTMLElement | null {
     const facts = look.facts;
     if (!facts || !facts.length) return null;
@@ -2918,7 +2918,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
             nameAsk('output', r.asks),
           )
         : null;
-    // 말투 경고(docs/19 toneCheck warn): 노란 표시로 참고만 — 이름 물음(asks) · [이 문장 쓰기] · 공개 잠금 조건에 넣지 않는다(PR #118 권고)
+    // 말투 경고(docs/19 toneCheck warn): 노란 표시로 참고만 — 이름 물음(asks) · [이 글 쓰기] · 공개 잠금 조건에 넣지 않는다(PR #118 권고)
     const toneWarnBox = (list: typeof r.toneWarns) =>
       list.length
         ? h(
@@ -3195,7 +3195,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       h(
         'section',
         { class: 'adm-section', 'aria-labelledby': 'write-edit' },
-        h('h2', { class: 'adm-h2', id: 'write-edit' }, '문장 고치기'),
+        h('h2', { class: 'adm-h2', id: 'write-edit' }, '글 고치기'),
         h('p', { class: 'adm-help adm-write-side-help' }, '여기서 고치면 미리보기에 바로 보입니다.'),
         edit('제목', 'title', null, 1),
         edit('요약', 'summary', '목록과 검색 결과 설명에 쓰입니다. 비우면 본문 앞부분을 씁니다.', 2),
