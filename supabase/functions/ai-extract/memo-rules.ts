@@ -922,6 +922,12 @@ const NAME_ANCHOR_END = ['반', '특강', '클래스', '캠프', '과정'];
 const PARTICLE = /(?:은|는|이|가|을|를|의|도|만)$/;
 /** "반" 으로 끝나도 반 이름이 아닌 말 */
 const NOT_NAME = new Set(['중반', '후반', '초반', '전반', '절반', '반반', '대상반', '오전반', '오후반', '저녁반']);
+/** 숫자가 든 반 이름 낱말("수학2반" · "A1반" · "S1반" · "A-1반") — 글자로 시작해 숫자 바로 뒤가 "반" */
+const DIGIT_NAME = /^[A-Za-z가-힣]+-?\d{1,2}반$/;
+/** 과목 + 단계("물리1" · "화학2" · "생명과학Ⅰ") — 반 이름 낱말 */
+const SUBJECT_LEVEL = /^(?:물리|화학|생물|생명과학|지구과학)(?:[12]|Ⅰ|Ⅱ)$/;
+/** 맨 숫자("과학탐구반 1")를 이름 끝으로 붙일 앞 낱말: 과목 · 꾸밈말이 든 "…반"(위반 · 절반 같은 말은 아님) */
+const NUM_AFTER = /^(?:.*(?:수학|과학|물리|화학|생물)|심화|기초|기본|경시|영재|선행|정규|사고력|내신|탐구|발전|응용|상위|최상위|특목|창의|서술형|개념|유형|실험).*반$/;
 
 function scanNames(text: string, t: string, claims: Claims, grades: readonly Found<string>[], unread: Unread[], stops: Stops): Found<string>[] {
   const out = scanLabels(text, t, 'name', stops);
@@ -937,6 +943,12 @@ function scanNames(text: string, t: string, claims: Claims, grades: readonly Fou
     const tail = /[^\p{L}\p{N}]+$/u.exec(t.slice(s, e));
     if (tail) e -= tail[0].length;
     let core = t.slice(s, e);
+    // "2반(초5)": 괄호 앞이 숫자 든 반 낱말이면 괄호부터는 이름이 아니다(괄호 속 학년은 학년 칸)
+    const paren = /^([^(（]+)[(（]/.exec(core);
+    if (paren && (DIGIT_NAME.test(paren[1]) || /^\d{1,2}반$/.test(paren[1]))) {
+      core = paren[1];
+      e = s + core.length;
+    }
     let kind: Tok['kind'] = 'other';
     const isAnchor = (w: string) =>
       (w.length > 2 && SUBJECT_IN_NAME.test(w) && !/^(?:수학|과학)(?:은|는|이|가|을|를|과|와|도|만|및|이랑|하고|으로|로)$/.test(w)) ||
@@ -948,10 +960,16 @@ function scanNames(text: string, t: string, claims: Claims, grades: readonly Fou
       core = core.replace(PARTICLE, '');
       e = s + core.length;
       kind = 'anchor';
-    } else if (isAnchor(core)) kind = 'anchor';
+    } else if (isAnchor(core) || SUBJECT_LEVEL.test(core)) kind = 'anchor';
     else if (NAME_MOD.has(core) || /^[A-Z]$/.test(core) || /^\d반$/.test(core)) kind = 'mod';
-    // 이름 안에 시각 · 날짜가 섞이면 이름이 아니다
-    if (kind !== 'grade' && kind !== 'other' && /\d/.test(core) && !/^\d반$/.test(core)) kind = 'other';
+    // 이름 안에 시각 · 날짜가 섞이면 이름이 아니다(숫자 든 반 낱말 · 과목 단계는 이름)
+    if (kind !== 'grade' && kind !== 'other' && /\d/.test(core) && !/^\d반$/.test(core) && !DIGIT_NAME.test(core) && !SUBJECT_LEVEL.test(core)) kind = 'other';
+    // 반 이름 바로 뒤(같은 줄)의 반 번호 "2반" · 맨 숫자 "1"("초5 심화수학 2반" · "수학 2반" · "과학탐구반 1")는 그 이름의 끝
+    const prev = toks.at(-1);
+    if (prev && !nl && (prev.kind === 'anchor' || prev.kind === 'mod') && claims.free(s, e)) {
+      if (/^\d{1,2}반$/.test(core) && kind !== 'grade') kind = 'anchor';
+      else if (/^\d{1,2}$/.test(core) && prev.kind === 'anchor' && kind === 'other' && NUM_AFTER.test(t.slice(prev.s, prev.e)) && !/^\s*(?:[,~·/]\s*)?(?:\d|학년)/.test(t.slice(e))) kind = 'anchor';
+    }
     toks.push({ s, e, kind, nl });
   }
   const subj = (x: Tok) => (/수학(?!여행)/.test(t.slice(x.s, x.e)) ? '수학' : /과학(?![고관자원])|물리|화학|생물/.test(t.slice(x.s, x.e)) ? '과학' : '');
@@ -1168,6 +1186,15 @@ const NOT_ALL = /[가-힣)]만(?![가-힣])|나머지|제외|빼고|말고|따�
  *  - "대상: · 장소:" 줄처럼 대상 · 장소만 있는 묶음은 반이 아니라 모든 반 공통 값 — 칸이 빈 반마다 "shared" 짐작으로 넣는다(안내 없음).
  *  - 그 밖의 묶음은 반으로 만들지 않고 unread(notClass)에 줄을 남긴다. 첫 반 앞이면 머리 줄처럼 값을 퍼뜨린다(위 예외 같음).
  */
+/** at 이 든 줄이 "대상:" · "학년:" 이름표로 시작하고 at 이 이름표 바로 뒤 값인가(머리 기호 · 빈칸은 건너뜀) */
+const sameLineLabel = (text: string, at: number): boolean =>
+  /^[\s\-*•·]*(?:대상|학년)\s*[:：]\s*$/.test(text.slice(text.lastIndexOf('\n', at - 1) + 1, at));
+/** from 이 든 줄의 바로 다음 줄에 at 이 있는가(사이 줄바꿈 하나, 빈 줄 없음) */
+const lineAfter = (text: string, from: number, at: number): boolean => {
+  const gap = text.slice(from, at);
+  return (gap.match(/\n/g) ?? []).length === 1 && !/\n\s*\n/.test(gap);
+};
+
 export function readClasses(memo: string, opts: ReadOptions): ClassesRead {
   const read = readMemo(memo, opts);
   if (read.status !== 'read') return { read, classes: [] };
@@ -1185,8 +1212,22 @@ export function readClasses(memo: string, opts: ReadOptions): ClassesRead {
       cur.some((x) => x.field === 'grade' && sameValue(x.f.value, it.f.value)) &&
       !cur.some((x) => x.field === 'days' || x.field === 'start_time' || x.field === 'end_time') &&
       !read.text.slice(Math.min(...cur.map((x) => x.f.start)), it.f.start).includes('\n');
+    // 여러 줄 반("반 이름: 중2 내신수학반\n대상: 중2\n…"): 이름 줄 바로 다음 "대상 · 학년" 이름표 줄의 학년이 이름 속 학년과 같으면 같은 반.
+    // 학년이 다르면("대상: 중3") 섞지 않고 지금처럼 새 반
+    const labelGrade =
+      it.anchor === 'grade' &&
+      cur !== undefined &&
+      !cur.some((x) => x.field === 'days' || x.field === 'start_time' || x.field === 'end_time') &&
+      sameLineLabel(read.text, it.f.start) &&
+      cur.some(
+        (x) =>
+          x.field === 'grade' &&
+          x.anchor === null &&
+          sameValue(x.f.value, it.f.value) &&
+          cur.some((n) => n.field === 'name' && n.f.start <= x.f.start && n.f.end >= x.f.end && lineAfter(read.text, n.f.end, it.f.start)),
+      );
     if (it.anchor === 'name' && has('name')) groups.push([it]);
-    else if (it.anchor === 'grade' && has('grade') && !nameGrade) groups.push([it]);
+    else if (it.anchor === 'grade' && has('grade') && !nameGrade && !labelGrade) groups.push([it]);
     else if (cur) cur.push(it);
     else lead.push(it);
   }
