@@ -1130,11 +1130,12 @@ test('8단계 등록부: 분류 이름 · 입시정보 닫기(안 A) · 사진 �
   // images.ts postDefaultImage 가 읽는 표(images.ts 는 JSON import 라 node --test 로 직접 부르지 않는다)
   const { readFileSync } = await import('node:fs');
   const visuals = JSON.parse(readFileSync(new URL('../../data/visuals.json', import.meta.url), 'utf8'));
-  assert.equal(visuals.postDefaults.categories['수업 살펴보기'], 'post-class');
-  assert.equal(visuals.postDefaults.categories['학습노트 및 우수일기'], 'post-analysis');
-  assert.equal(visuals.postDefaults.categories['센터 이모저모'], 'post-event');
+  // 분류 → 사진 종류 → 사진 2 · 3장(원장님 지시 2026-12-16, 고르는 시험은 notice-photo.test.ts)
+  assert.equal(visuals.postDefaults.categories['수업 살펴보기'], 'class');
+  assert.equal(visuals.postDefaults.categories['학습노트 및 우수일기'], 'note');
+  assert.equal(visuals.postDefaults.categories['센터 이모저모'], 'daily');
   assert.equal(visuals.postDefaults.categories['행사'], undefined, '행사는 센터 이야기 분류가 아님');
-  for (const c of STORY_CATEGORIES) assert.ok(visuals.postDefaults.categories[c], `분류 ${c} 의 기본 정물`);
+  for (const c of STORY_CATEGORIES) assert.ok(visuals.postDefaults.storyPhotos[visuals.postDefaults.categories[c]]?.length >= 2, `분류 ${c} 의 기본 사진 2장 이상`);
   assert.equal(visuals.postDefaults.categories['수업 모습'], undefined, '수업 모습은 수업 살펴보기로 합침');
   // 입시정보 닫기: 한 스위치로 판정(저장 · 확인 요청 · 공개 길이 모두 templateReady 하나)
   assert.equal(TEMPLATE_SWITCHES.admissionStoryOpen, false);

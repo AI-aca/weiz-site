@@ -846,6 +846,226 @@
       },
       "source": "v2/ND-admission-c.jpg",
       "note": "황동 쟁반 위 남색 끈으로 묶은 빈 두루마리 셋 · 남색 가죽 서류첩 (입시정보)"
+    },
+    "story-analysis-b": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 3713,
+          "webp": 4648
+        },
+        "900": {
+          "avif": 8947,
+          "webp": 10580
+        }
+      },
+      "source": "v2/SD-analysis-b.jpg",
+      "note": "종이 묶음 · 황동 집게 · 돋보기 (내신분석)"
+    },
+    "story-analysis-c": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 2945,
+          "webp": 3748
+        },
+        "900": {
+          "avif": 6796,
+          "webp": 8458
+        }
+      },
+      "source": "v2/SD-analysis-c.jpg",
+      "note": "세운 클립보드(황동 집게) · 지우개 · 황동 연필깎이 (내신분석)"
+    },
+    "story-honors-b": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 4461,
+          "webp": 6400
+        },
+        "900": {
+          "avif": 10803,
+          "webp": 14870
+        }
+      },
+      "source": "v2/SD-honors-b.jpg",
+      "note": "돌 받침 위 황동 월계관 · 빈 카드 (내신 우수자)"
+    },
+    "story-honors-c": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 3590,
+          "webp": 4610
+        },
+        "900": {
+          "avif": 8348,
+          "webp": 10462
+        }
+      },
+      "source": "v2/SD-honors-c.jpg",
+      "note": "황동 우승컵 · 남색 리본 · 황동 별 둘 (내신 우수자)"
+    },
+    "story-class-b": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 3676,
+          "webp": 4786
+        },
+        "900": {
+          "avif": 10118,
+          "webp": 11626
+        }
+      },
+      "source": "v2/SD-class-b.jpg",
+      "note": "황동 저울 · 흰 추 둘 (수업 살펴보기)"
+    },
+    "story-class-c": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 3626,
+          "webp": 4724
+        },
+        "900": {
+          "avif": 9318,
+          "webp": 11432
+        }
+      },
+      "source": "v2/SD-class-c.jpg",
+      "note": "흰 나무 블록 셋 · 유리 프리즘 · 황동 컴퍼스 (수업 살펴보기)"
+    },
+    "story-note-b": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 3811,
+          "webp": 4902
+        },
+        "900": {
+          "avif": 9231,
+          "webp": 10774
+        }
+      },
+      "source": "v2/SD-note-b.jpg",
+      "note": "펼친 빈 공책 · 황동 자 · 펜 (학습노트 및 우수일기)"
+    },
+    "story-note-c": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 3878,
+          "webp": 5452
+        },
+        "900": {
+          "avif": 9624,
+          "webp": 12206
+        }
+      },
+      "source": "v2/SD-note-c.jpg",
+      "note": "덮은 빈 공책 둘 · 황동 문진 · 연필 (학습노트 및 우수일기)"
+    },
+    "story-daily-b": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 3826,
+          "webp": 4990
+        },
+        "900": {
+          "avif": 9727,
+          "webp": 11726
+        }
+      },
+      "source": "v2/SD-daily-b.jpg",
+      "note": "화분(유칼립투스) · 황동 받침 · 황동 물뿌리개 (센터 이모저모)"
+    },
+    "story-daily-c": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 3962,
+          "webp": 5018
+        },
+        "900": {
+          "avif": 9918,
+          "webp": 12040
+        }
+      },
+      "source": "v2/SD-daily-c.jpg",
+      "note": "세운 책 셋 · 황동 북엔드 · 황동 모래시계 (센터 이모저모)"
     }
   }
 }

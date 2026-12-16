@@ -72,7 +72,7 @@ export function fillCard(
     img.hidden = !post.cover_url;
     if (eager && post.cover_url) img.loading = 'eager';
   }
-  // 대표 이미지가 없으면 기본 사진(센터 이야기는 분류별 정물, 공지 · 입시정보는 종류별 사진 — src/lib/images.ts postDefaultImage)
+  // 대표 이미지가 없으면 기본 사진(센터 이야기는 분류별 사진 2 · 3장 가운데 하나, 공지 · 입시정보는 종류별 사진 — src/lib/images.ts postDefaultImage)
   const fallback = slot(li, 'fallback');
   if (fallback) {
     fallback.hidden = Boolean(post.cover_url);
