@@ -129,6 +129,11 @@ export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-review-check] [data-check-kind="person_name"]').waitFor();
       assert.deepEqual(await hitWords(page, '[data-review-check]'), ['박서연']);
       assert.equal(await page.locator('[data-review-check] [data-name-no="이도윤"]').count(), 1, '기록된 답이 보이지 않습니다');
+      // 재작업 1(4): 자동 검사 이름 줄에 나온 낱말은 아래 참고 경고에 다시 보이지 않는다(남는 것이 없으면 사람 이름 줄 없음)
+      await page.locator('[data-review-warn]:not([data-review-warn="loading"])').waitFor();
+      assert.equal(await page.locator('[data-review-warn] [data-warn-kind="sure"]').count(), 0, '참고 경고에 같은 이름이 다시 나옴');
+      assert.equal(await page.locator('[data-review-warn] [data-warn-kind="names"]').count(), 0, '참고 경고 이름 줄이 남음');
+      assert.equal(await page.locator('[data-review-warn] [data-warn-hit="sure"], [data-review-warn] [data-warn-hit="names"]').count(), 0);
       await page.locator('[data-preview-pane] iframe').evaluate((fr) => new Promise((r) => (fr.contentDocument?.readyState === 'complete' ? r() : fr.addEventListener('load', r))));
       await checkScreen(page, `확인 대기 이름 줄 ${width}`, width);
       await shot(page, `review-names-${width}.png`);
@@ -150,6 +155,47 @@ export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
       assert.equal(patch.body.status, 'published');
     });
   }
+
+  for (const width of [360, 1280]) {
+    await scenario(`사람 이름 ${width}px 확인 대기 [이름입니다 · 고치러 가기] → 편집 화면이 열리자마자 그 칸 초점 + 칸 아래 안내`, async () => {
+      const page = await newPage(width);
+      const row = postRow(44, 'pending', { summary: '[가짜] 오늘 한지후 학생이 설명했습니다.' });
+      await mock(page, ref, { admin: OWNER, tables: { posts: [row], post_sources: [] }, counts: { posts: 1 } });
+      await page.goto(`${base}/admin/review/#post-44`);
+      await page.locator('[data-review-check] [data-name-hit="한지후"]').waitFor();
+      await page.locator('[data-review-check] [data-name-hit="한지후"] [data-action="name-yes"]').click();
+      await page.waitForURL(/\/admin\/stories\/\?from=review&name_fix=/);
+      const tip = '"한지후" — 사람 이름이면 지우거나 가린 꼴(예: 김O현)로 바꾼 뒤 다시 누르세요.';
+      await page.locator('[data-field-error]').getByText(tip).waitFor();
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'summary', '요약 칸에 초점이 없습니다');
+      // 칸 바로 아래(글 만들기 화면과 같은 모양 — field-error.ts)
+      assert.equal(await page.locator('[data-field="summary"]').evaluate((el) => el.closest('.adm-field')?.querySelector('[data-field-error]')?.textContent ?? ''), tip);
+      await shot(page, `review-fix-opened-${width}.png`);
+    });
+  }
+
+  await scenario('사람 이름 360px 글쓰기 #new 운영실: "이름이 아닙니다" 답 → 임시저장으로 넣고 기록 → 확인 요청(원장님 확인 대기에서 다시 묻지 않게)', async () => {
+    const page = await newPage(360);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true });
+    await page.goto(`${base}/admin/stories/#new`);
+    await page.getByLabel('제목').fill('[가짜] 발표 수업');
+    await page.getByLabel('분류').selectOption('센터 이모저모');
+    await page.locator('textarea[data-field="body"]').fill('[가짜] 하윤이가 발표 순서를 정했습니다.');
+    const req = page.locator('[data-post-actions] button', { hasText: '확인 요청' });
+    await req.click();
+    await page.locator('[data-check-report] [data-name-hit="하윤"]').waitFor();
+    assert.equal(log.filter((l) => l.table === 'posts' && l.method !== 'GET').length, 0, '답하기 전에 저장됨');
+    await page.locator('[data-check-report] [data-name-hit="하윤"] [data-action="name-no"]').click();
+    await page.locator('[data-check-report] [data-name-no="하윤"]').waitFor();
+    await req.click();
+    for (let i = 0; i < 50 && !log.some((l) => l.method === 'PATCH' && l.table === 'posts'); i++) await page.waitForTimeout(100);
+    const writes = log.filter((l) => (l.table === 'posts' || l.table === 'post_sources') && l.method !== 'GET' && l.method !== 'HEAD');
+    assert.deepEqual(writes.map((l) => `${l.method} ${l.table}`), ['POST posts', 'POST post_sources', 'PATCH posts']);
+    assert.equal(writes[0].body.status, 'draft');
+    assert.deepEqual(writes[1].body.score, { name_check: { not_names: ['하윤'] } });
+    assert.equal(writes[2].body.status, 'pending');
+    await shot(page, 'posts-new-answered-360.png');
+  });
 
   await scenario('사람 이름 360px 원장님 확인 대기: W-HUB 에서 받은 글은 이름 줄을 더하지 않는다(그 흐름 그대로)', async () => {
     const page = await newPage(360);

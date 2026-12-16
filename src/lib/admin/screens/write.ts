@@ -146,7 +146,7 @@ import { ALLOWED_TEXT, aiAllowedBox, needsRefConfirm } from '../ai-allowed';
 import { ADM_TEXT, admissionClean, admissionFields, admissionProblem, admissionRaw, type AdmissionPanel } from '../editor/admission-fields';
 import type { AiRequestTemplate } from '../ai-sources';
 import { MF_TEXT } from '../make-from-read';
-import { centerPhones, checkList, confirmGate, nameField, nameFixText, nameHits, nameUi, notNameStore, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
+import { centerPhones, checkList, confirmGate, nameField, nameFixText, nameHits, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, returnReason, statusOf, statusPayload } from '../review';
 import { updatePostIfSame } from '../save';
@@ -3089,6 +3089,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
 
   draw();
+  // 확인 대기 [이름입니다 · 고치러 가기]로 열었으면: 주요 정보 걸음의 그 칸으로 초점 + 칸 아래 안내(자동 검사 줄의 고치러 가기와 같음)
+  const nameFix = row ? readNameFix(location.search) : null;
+  if (nameFix) showProblem({ step: 'info', field: nameField(nameFix.field) ?? undefined, message: nameFixText(nameFix.word) });
   // 자료로 만들기에서 넘어온 글: 바로 이 기기에 보관한다(새로 고침해도 칸 · 문장은 남는다. 자료 원문은 넣지 않는다 — collect)
   if (handoff) storeNow();
   if (row && statusOf(row) === 'pending' && !isOwner) {

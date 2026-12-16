@@ -114,6 +114,7 @@ export const NAME_TEXT = {
   answered: (words: string) => `이름이 아니라고 답한 낱말: ${words}`,
   undo: '답 바꾸기',
   loadFailed: '사람 이름 검사를 불러오지 못했습니다. 새로 고침 한 뒤 다시 누르세요.',
+  loadFailedTitle: '사람 이름 검사를 불러오지 못했습니다',
   saveFailed: (e: string) => `"이름이 아닙니다" 답을 저장하지 못했습니다. 이 화면에서는 다시 묻지 않지만, 다시 열면 또 묻습니다. ${e}`,
 } as const;
 export const CONFIRM_TEXT = '대괄호 글자가 있습니다. 채우지 않은 자리표시이면 고치세요. 일부러 쓴 대괄호이면 같은 버튼을 한 번 더 누르면 그대로 공개합니다.';
@@ -388,8 +389,8 @@ function nameItem(mine: CheckHit[], names: NameUi | null): HTMLElement {
     h(
       'div',
       {},
-      h('p', { class: 'adm-progress__t' }, mine.length ? CHECK_LABEL.person_name.bad(mine.length) : CHECK_LABEL.person_name.ok),
-      mine.length ? h('p', { class: 'adm-help', 'data-check-note': '' }, NAME_NOTE) : null,
+      h('p', { class: 'adm-progress__t' }, nameTitle(mine)),
+      mine.some((x) => x.match) ? h('p', { class: 'adm-help', 'data-check-note': '' }, NAME_NOTE) : null,
       mine.length ? h('ul', { class: 'adm-ask__list' }, mine.map(row)) : null,
       answered.length && names
         ? h(
@@ -402,6 +403,12 @@ function nameItem(mine: CheckHit[], names: NameUi | null): HTMLElement {
         : null,
     ),
   );
+}
+
+/** 사람 이름 줄 제목: 낱말 n건 · 없음 · 검사를 불러오지 못함(낱말 없는 줄만이면 "낱말 1건"으로 보이지 않게) */
+export function nameTitle(mine: readonly CheckHit[]): string {
+  if (mine.some((x) => !x.match)) return NAME_TEXT.loadFailedTitle;
+  return mine.length ? CHECK_LABEL.person_name.bad(mine.length) : CHECK_LABEL.person_name.ok;
 }
 
 /** 문장 안의 낱말 자리(글자 사이 빈칸 하나까지) */
@@ -500,15 +507,30 @@ export function nameUi(store: NotNameStore, o: { postId: () => number | string |
 }
 
 /** 사람 이름 줄 검사(검사 모듈을 늦게 받는다). store 가 있으면 그 글의 답을 먼저 읽는다 */
-export async function nameHits(fields: CheckField[], store: NotNameStore | null, postId?: number | string | null): Promise<CheckHit[]> {
+/** 이름 찾기 모듈 받기(시험이 실패하는 받기를 넣어 닫힌 실패를 본다) */
+export type NameLoader = () => Promise<Pick<typeof import('./name-check.ts'), 'personNameHits'>>;
+const loadNameCheck: NameLoader = () => import('./name-check.ts');
+
+export async function nameHits(fields: CheckField[], store: NotNameStore | null, postId?: number | string | null, load: NameLoader = loadNameCheck): Promise<CheckHit[]> {
   await store?.load(postId);
   try {
-    const m = await import('./name-check.ts');
+    const m = await load();
     return m.personNameHits(fields, store?.list() ?? []);
   } catch {
     // 검사 모듈을 받지 못하면 막는다(이름이 그대로 나가지 않게) — 낱말 없는 한 줄(match '')
     return [{ kind: 'person_name', field: '', sentence: '', match: '', why: NAME_TEXT.loadFailed }];
   }
+}
+
+/**
+ * 확인 대기 화면 [이름입니다 · 고치러 가기] → 편집 화면 주소에 붙이는 낱말 · 칸(name_fix · name_field). 편집 화면은 열자마자
+ * 그 칸으로 초점 + 칸 아래 nameFixText(글 만들기 화면과 같은 모양 · 문구)를 보인다(readNameFix).
+ */
+export const nameFixQuery = (hit: Pick<CheckHit, 'match' | 'field'>): string => new URLSearchParams({ name_fix: hit.match, name_field: hit.field }).toString();
+export function readNameFix(search: string): { word: string; field: string } | null {
+  const q = new URLSearchParams(search);
+  const word = q.get('name_fix')?.trim() ?? '';
+  return word ? { word, field: q.get('name_field') ?? '' } : null;
 }
 
 /** 칸 이름 → 글 만들기 · 글쓰기 화면의 칸(data-field). 틀 칸 · 사진 설명은 null(그 걸음으로만 간다) */

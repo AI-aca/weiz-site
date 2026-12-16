@@ -22,7 +22,7 @@
 import type { AdminContext, Mount } from '../boot';
 import { emptyText, errorText, formatDateTime, h, notice, toast, uid } from '../dom';
 import { previewPane } from '../editor/preview';
-import { centerPhones, checkList, confirmGate, nameHits, nameUi, notNameStore, postCheckFields, publishCheck, rosterSummary, verdictText, type CheckField, type CheckHit } from '../publish-check';
+import { centerPhones, checkList, confirmGate, nameFixQuery, nameHits, nameUi, notNameStore, postCheckFields, publishCheck, rosterSummary, verdictText, type CheckField, type CheckHit } from '../publish-check';
 import { KIND_LABEL, KIND_ORDER, loadQueue, queueCard, refreshNavCount, resultTitle, sortQueue, type QueueItem, type QueueKind } from '../review-queue';
 import {
   ACTION_LABEL,
@@ -275,7 +275,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   // 사람 이름 줄(글만, W-HUB 에서 받은 글은 그 흐름대로 참고 경고만): 검사 모듈을 늦게 받는다 — 그동안 "검사하는 중…", 다 재면 목록. [이름입니다 · 고치러 가기] = [고쳐서 공개]
   const names = part === 'post' && from !== 'whub' ? notNameStore(ctx.supabase) : null;
   let checkListEl: HTMLElement = names ? h('p', { class: 'adm-count', role: 'status', 'data-check-loading': '' }, '검사하는 중…') : checkList(runCheck(), { roster });
-  const ui = names ? nameUi(names, { postId: () => row.id as number | string, redraw: () => void withNames().then(showList), fix: () => void act('fix-publish'), failed: (t) => fail(t) }) : null;
+  const ui = names ? nameUi(names, { postId: () => row.id as number | string, redraw: () => void withNames().then(showList), fix: (x) => void act('fix-publish', x), failed: (t) => fail(t) }) : null;
   // 글 내용은 이 화면에서 바뀌지 않으므로 이름 줄은 열 때 · 답할 때만 잰다([공개]는 잰 값을 바로 쓴다 — 아직 재는 중이면 기다린다)
   let nameList: CheckHit[] | null = names ? null : [];
   const withNames = async (): Promise<CheckHit[]> => {
@@ -287,7 +287,13 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     checkListEl.replaceWith(next);
     checkListEl = next;
   };
-  if (names) void withNames().then(showList);
+  // 자동 검사 이름 줄에 보인 낱말(걸린 낱말 + "이름 아님" 답) — 아래 참고 경고에서는 같은 낱말을 다시 보이지 않는다
+  const namesShown = names
+    ? withNames().then((hits) => {
+        showList(hits);
+        return [...hits.map((x) => x.match).filter(Boolean), ...names.list()];
+      })
+    : null;
   // 참고 경고(글만): 사람 이름 의심 · 말투 — 공개를 막지 않는다. 검사 모듈은 늦게 받는다(../review-warnings.ts)
   const warnBox = part === 'post' ? h('div', { class: 'adm-review-warn', 'data-review-warn': 'loading' }, h('p', { class: 'adm-help' }, '참고 경고(사람 이름 · 말투)를 재는 중…')) : null;
   const checkBox = h(
@@ -298,7 +304,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     warnBox,
   );
   if (warnBox)
-    void fillWarnings(warnBox, row, ctx.centers.map((c) => c.name)).then((n) => {
+    void fillWarnings(warnBox, row, ctx.centers.map((c) => c.name), namesShown).then((n) => {
       if (!n) return;
       jump.replaceChildren(
         h(
@@ -480,16 +486,18 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     if (!showFieldErrors([[focus, message]], { box: errorBox })) revealBox(errorBox);
   };
 
-  async function act(action: PostAction): Promise<void> {
+  async function act(action: PostAction, nameHit?: CheckHit): Promise<void> {
     errorBox.hidden = true;
     if (action === 'fix-publish') {
+      // [이름입니다 · 고치러 가기]로 왔으면 낱말 · 칸을 주소에 붙인다(편집 화면이 열자마자 그 칸 · 안내를 보인다)
+      const nf = nameHit?.match ? `&${nameFixQuery(nameHit)}` : '';
       // 설명회·간담회 안내 글은 글 만들기 화면(일정 칸이 거기에만 있다)
       if (event) {
-        location.assign(`/admin/write/?id=${String(row.id)}&from=review`);
+        location.assign(`/admin/write/?id=${String(row.id)}&from=review${nf}`);
         return;
       }
       const path = part === 'post' ? ADMIN_LIST[kind as PostType] : part === 'event' ? '/admin/events/' : '/admin/results/';
-      location.assign(`${path}?from=review#edit-${row.id}`);
+      location.assign(`${path}?from=review${nf}#edit-${row.id}`);
       return;
     }
     let values: Record<string, unknown>;
@@ -554,7 +562,17 @@ function warnFailedLine(attr: string): HTMLElement {
  * 참고 경고(사람 이름 · 이름 의심 · 말투)를 재서 자동 검사 칸 아래에 그린다. 노란 표시(data-state warn), 공개를 막지 않는다.
  * 칸 이름(제목 · 요약 · 본문)과 걸린 낱말 · 문장 · 이유를 한 줄씩 보인다. 머리 줄 고리 글자를 돌려준다(경고 0건 · 실패면 '').
  */
-async function fillWarnings(box: HTMLElement, row: Row, centerNames: string[]): Promise<string> {
+/** 참고 경고 이름이 자동 검사 이름 줄의 낱말과 같은가(빈칸을 뺀 꼴에서 서로 들어 있음 — "김민준 학생" ↔ 김민준) */
+function shownInCheck(word: string, shown: readonly string[]): boolean {
+  const w = word.replace(/\s+/g, '');
+  return shown.some((k) => k.length >= 2 && (w.includes(k) || k.includes(w)));
+}
+
+/**
+ * shown 이 있으면(자동 검사 이름 줄을 돈 글) 그 줄에 나온 낱말은 참고 경고 사람 이름에서 뺀다 — 같은 낱말을 두 군데 보이지 않게.
+ * 뺀 뒤 남은 것이 없으면 사람 이름 줄(확실 · 의심)을 그리지 않는다. 말투 줄은 그대로.
+ */
+async function fillWarnings(box: HTMLElement, row: Row, centerNames: string[], shown: Promise<string[]> | null = null): Promise<string> {
   let m: typeof import('../review-warnings');
   try {
     m = await import('../review-warnings');
@@ -563,7 +581,9 @@ async function fillWarnings(box: HTMLElement, row: Row, centerNames: string[]): 
     box.replaceChildren(warnFailedLine('data-review-warn-failed'));
     return '';
   }
-  const w = m.reviewWarnings({ title: row.title, summary: row.summary, body: row.body }, centerNames);
+  const all = m.reviewWarnings({ title: row.title, summary: row.summary, body: row.body }, centerNames);
+  const inCheck = shown ? await shown : null;
+  const w = inCheck ? { ...all, sure: all.sure.filter((x) => !shownInCheck(x.word, inCheck)), names: all.names.filter((x) => !shownInCheck(x.word, inCheck)) } : all;
   const item = (key: 'sure' | 'names' | 'tone', lines: string[], okText: string, badText: string, note: string) =>
     h(
       'li',
@@ -586,7 +606,7 @@ async function fillWarnings(box: HTMLElement, row: Row, centerNames: string[]): 
       { class: 'adm-progress' },
       // 확실한 이름은 있을 때만 첫 묶음으로
       w.sure.length ? item('sure', w.sure.map(m.nameLine), '', m.WARN_TEXT.sure(w.sure.length), m.WARN_TEXT.sureNote) : null,
-      item('names', w.names.map(m.nameLine), w.sure.length ? m.WARN_TEXT.namesOkOther : m.WARN_TEXT.namesOk, m.WARN_TEXT.names(w.names.length), m.WARN_TEXT.namesNote),
+      inCheck && !w.names.length ? null : item('names', w.names.map(m.nameLine), w.sure.length ? m.WARN_TEXT.namesOkOther : m.WARN_TEXT.namesOk, m.WARN_TEXT.names(w.names.length), m.WARN_TEXT.namesNote),
       item('tone', w.tone.map(m.toneLine), m.WARN_TEXT.toneOk, m.WARN_TEXT.tone(w.tone.length), m.WARN_TEXT.toneNote),
     ),
   );

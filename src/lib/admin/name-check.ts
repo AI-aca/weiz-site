@@ -8,14 +8,15 @@
  * 둘 다 같은 줄로 묻는다(공개하는 글이라 확실한 이름도 막고 사람이 고치게 한다).
  *
  * 빼는 것:
- *   - 가린 이름 꼴(김O현 — ../roster-rules.ts isMaskedName). 내신 우수자 글은 원장님 결정(2026-12-14)으로 가린 이름을 보인다.
+ *   - 가린 이름 꼴: 명단 꼴(김O현 — ../roster-rules.ts isMaskedName)과 이름 찾기의 가린 꼴(김○현 · 김*현 … — ../ai-guard.ts isMaskedPersonName,
+ *     가린 글자 목록은 docs/07 "가운데를 가린 이름"과 같은 MASK_CH 한 곳). 내신 우수자 글은 원장님 결정(2026-12-14)으로 가린 이름을 보인다.
  *     가린 꼴은 실제 이름이 드러나지 않으므로 어느 글에서도 묻지 않는다. 가리지 않은 온 이름은 묻는다.
  *   - "이름이 아닙니다"로 답한 낱말(notNames — 그 글에서 다시 묻지 않는다, publish-check.ts NotNameStore).
  *   - 같은 낱말은 한 번만(처음 나온 칸 · 문장).
  *   - 공휴일 이름(../holidays.ts — 소식지가 공휴일 자료에서 복사하는 공식 이름 "부처님 오신 날"의 "부처")은 그 글자 자리를 빈칸으로 두고 본다.
  * 이 모듈은 검사 모듈(ai-guard)을 가져오므로 publish-check.ts 가 import() 로 늦게 받는다(확인 대기 화면 첫 그림을 늦추지 않게).
  */
-import { maskInput } from '../ai-guard.ts';
+import { isMaskedPersonName, maskInput } from '../ai-guard.ts';
 import { isMaskedName } from '../roster-rules.ts';
 import { HOLIDAYS } from '../holidays.ts';
 import { stripHidden } from '../text-guard.ts';
@@ -47,7 +48,7 @@ export function personNameHits(fields: readonly CheckField[], notNames: Iterable
     const words: { word: string; why: string; at?: { index: number; end: number } }[] = [...r.names.map((word) => ({ word, why: SURE_NAME_WHY })), ...r.suspects.map((s) => ({ word: s.text, why: s.why, at: s }))];
     for (const w of words) {
       const key = askKey(w.word);
-      if (key.length < 2 || seen.has(key) || no.has(key) || isMaskedName(key)) continue;
+      if (key.length < 2 || seen.has(key) || no.has(key) || isMaskedName(key) || isMaskedPersonName(key)) continue;
       seen.add(key);
       // 문장은 원래 글에서 찾는다. 못 찾으면(숫자 · 기호가 낀 꼴 — "외 12명") 의심 자리의 가린 뒤 글에서(가린 이름은 [이름]으로)
       const m = wordPattern(key).exec(text);

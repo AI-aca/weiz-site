@@ -12,6 +12,10 @@ import { maskMemo } from '../ai-write.ts';
 import { personNameHits } from '../name-check.ts';
 import {
   NAME_BLOCKED_TEXT,
+  NAME_TEXT,
+  nameTitle,
+  readNameFix,
+  nameFixQuery,
   confirmGate,
   nameField,
   nameHits,
@@ -126,4 +130,39 @@ test('"이름이 아닙니다" 답 보관: post_sources.score.name_check.not_nam
   assert.deepEqual(hits, []);
   store.set('하늘', false);
   assert.deepEqual((await nameHits([{ label: '본문', text: '하늘이와 바다를 그렸습니다.' }], store, 7)).map((x) => x.match), ['하늘']);
+});
+
+test('재작업 1: ○ · * 로 가린 꼴(docs/07 가운데를 가린 이름)도 묻지 않고, "이름 아님" 답은 확실 이름도 다시 묻지 않는다', () => {
+  for (const masked of ['김○현 학생이 발표했습니다.', '김*현 학생이 발표했습니다.', '이○○ 학생이 왔습니다.', '김O현 학생이 발표했습니다.']) {
+    assert.deepEqual(personNameHits([{ label: '본문', text: masked }]), [], masked);
+  }
+  // 가리지 않은 온 이름은 그대로 묻는다
+  assert.deepEqual(personNameHits([{ label: '본문', text: '김○현 학생과 박서연 학생' }]).map((x) => x.match), ['박서연']);
+  // 확실 이름(이름 + 호칭)은 maskInput 이 답으로 빼지 않는다 — name-check 의 답 거르기만 뺀다(채점 M4)
+  assert.deepEqual(personNameHits([{ label: '본문', text: '박서연 학생이 발표를 잘했습니다.' }]).map((x) => x.match), ['박서연']);
+  assert.deepEqual(personNameHits([{ label: '본문', text: '박서연 학생이 발표를 잘했습니다.' }], ['박서연']), []);
+  assert.deepEqual(personNameHits([{ label: '본문', text: '김 지우 학생이 끝까지 풀었습니다.' }], ['김 지우']), [], '띄어 쓴 답도 같은 낱말');
+});
+
+test('재작업 1: 이름 검사 모듈을 받지 못하면 막는다(닫힌 실패) — 줄 제목은 "검사를 불러오지 못했습니다"', async () => {
+  const fail = () => Promise.reject(new Error('[가짜] 조각 받기 실패'));
+  const hits = await nameHits([{ label: '본문', text: '[가짜] 이름 없는 글입니다.' }], null, null, fail);
+  assert.equal(hits.length, 1, '모듈을 못 받았는데 막는 줄이 없습니다(열린 실패)');
+  assert.equal(hits[0].kind, 'person_name');
+  assert.equal(verdict(hits), 'blocked');
+  assert.equal(confirmGate().pass(hits), false);
+  assert.equal(verdictText(hits), NAME_TEXT.loadFailed);
+  assert.equal(nameTitle(hits), NAME_TEXT.loadFailedTitle);
+  assert.notEqual(nameTitle(hits), '사람 이름으로 보이는 낱말 1건');
+  // 받으면 평소대로
+  const ok = await nameHits([{ label: '본문', text: '[가짜] 이름 없는 글입니다.' }], null, null);
+  assert.deepEqual(ok, []);
+  assert.equal(nameTitle(ok), '사람 이름으로 보이는 낱말 없음');
+});
+
+test('재작업 1: 확인 대기 [이름입니다 · 고치러 가기] → 편집 화면 주소의 낱말 · 칸(name_fix · name_field)', () => {
+  const q = nameFixQuery({ match: '한지후', field: '요약' });
+  assert.deepEqual(readNameFix(`?from=review&${q}`), { word: '한지후', field: '요약' });
+  assert.equal(readNameFix('?from=review'), null);
+  assert.equal(nameField(readNameFix(`?${q}`)!.field), 'summary');
 });

@@ -40,7 +40,7 @@ import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
-import { centerPhones, checkList, confirmGate, nameField, nameFixText, nameHits, nameUi, notNameStore, postCheckFields, publishCheck, verdictText } from '../publish-check';
+import { centerPhones, checkList, confirmGate, nameField, nameFixQuery, nameFixText, nameHits, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import { LEFT_TEXT, leftLine, leftoverHits, loadAiSources } from '../ai-sources';
 import { templateGate, writeOpens } from '../template-gate';
@@ -303,7 +303,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     // 설명회·간담회 안내 글도 그 화면으로(글만 따로 바꾸면 DB 짝 규칙이 거절한다). 통합 입시정보 틀 글도 원장님은 그 화면으로(writeOpens)
     if (row && (row.template === 'newsletter' || row.template === 'event_notice' || row.template === 'admission_info') && writeOpens(row, ctx.isOwner)) {
       const review = new URLSearchParams(location.search).get('from') === 'review';
-      location.replace(`/admin/write/?id=${row.id}${review ? '&from=review' : ''}`);
+      const nf = readNameFix(location.search);
+      location.replace(`/admin/write/?id=${row.id}${review ? '&from=review' : ''}${nf ? `&${nameFixQuery({ match: nf.word, field: nf.field })}` : ''}`);
       return;
     }
     const key = keyOf(row?.id ?? null);
@@ -854,6 +855,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     const gate = confirmGate();
     // 사람 이름 줄(../publish-check.ts nameHits): 확인 요청(request)에도 돈다 — 다른 검사는 지금처럼 공개 때만. redraw = 답한 뒤 목록만 다시 그림
     const names = notNameStore(ctx.supabase);
+    /** 새 글에서 답을 기록하려고 먼저 임시저장으로 넣은 줄(다음 누름은 이 줄을 고친다 — 두 번 넣지 않게) */
+    let made: Row | null = null;
     async function blocked(content: Parameters<typeof postCheckFields>[0], request = false, redraw = false): Promise<boolean> {
       form.querySelector('[data-check-report]')?.remove();
       const fields = postCheckFields(content);
@@ -929,7 +932,6 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       // 걸린 AI 초안 남음(막음)을 대괄호 확인(한 번 더 누르면 진행)보다 먼저 본다
       if (next !== 'draft' && (await aiLeftBlocked({ title: t, summary: summary.value, body: bodyArea.value }, ACTION_LABEL[action]))) return;
       if (next !== 'draft' && (await blocked({ title: t, summary: summary.value, body: bodyArea.value, images: photos.images(), attachments: files, template, template_data: tdata }, next !== 'published'))) return;
-      await names.save(row?.id);
       const images = photos.images();
       const payload = postPayload({
         type,
@@ -947,8 +949,17 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         status: next,
         template_data: tdata,
       });
+      // "이름이 아닙니다" 답은 글 번호가 있어야 기록된다(post_sources). 운영실은 임시저장 글에만 쓸 수 있으므로 새 글은 먼저 임시저장으로 넣고
+      // 기록한 뒤 상태를 고친다. 기록이 실패하면 글은 그대로 저장하고 확인 대기에서 다시 묻는다(안전한 쪽).
+      let base = row ?? made;
+      if (!base && names.dirty() && next !== 'draft') {
+        const first = await ctx.supabase.from('posts').insert({ ...payload, status: 'draft', template }).select('*').single();
+        if (first.error) return fail(`${errorText(first.error)} 쓰던 내용은 이 기기에 남아 있습니다.`);
+        base = made = first.data as Row;
+      }
+      await names.save(base?.id);
       // 틀은 새 글에서만 보낸다(고칠 때 template 칸을 보내지 않아 트리거 posts_template_lock 과 어긋나지 않는다).
-      const result = row ? await updateRow(payload) : await ctx.supabase.from('posts').insert({ ...payload, template }).select('*').single();
+      const result = base ? await updatePostIfSame(ctx.supabase, base, payload) : await ctx.supabase.from('posts').insert({ ...payload, template }).select('*').single();
       if (result.error) return fail(`${errorText(result.error)} 쓰던 내용은 이 기기에 남아 있습니다.`);
 
       await cleanupMedia(ctx.supabase, original, { cover, images, files }, fresh);
@@ -1017,6 +1028,10 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       toast(DONE_TEXT.delete);
       location.hash = '';
     }
+
+    // 확인 대기 [이름입니다 · 고치러 가기]로 열었으면: 그 칸으로 초점 + 칸 아래 안내(글 만들기 화면과 같은 문구). 틀 칸 · 사진 설명이면 본문 칸
+    const nameFix = row ? readNameFix(location.search) : null;
+    if (nameFix) requestAnimationFrame(() => fail(nameFixText(nameFix.word), form.querySelector<HTMLElement>(`[data-field="${nameField(nameFix.field) ?? 'body'}"]`)));
 
     leaveEditor = async () => {
       storeNow();
