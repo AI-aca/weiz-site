@@ -20,6 +20,7 @@ import type { AdminContext, Mount } from '../boot';
 import { h } from '../dom';
 import { AI_TEXT, noAnswers, setAnswer, type AiUsed, type AskItem } from '../ai-write';
 import { askBox, focusAsk } from '../ai-ask';
+import { applyHold, holdOf, waitingAsk } from '../ask-hold';
 import { FILL_TEXT } from '../editor/memo-fill';
 import {
   FOLD_MIN,
@@ -1316,6 +1317,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       ),
     );
     root.append(scope);
+    // 이름 물음이 답을 기다리는 동안 [다음]은 옅게 · 막고 까닭을 물음 안내로(../ask-hold.ts — 글 만들기 [다음]과 같음). 답하면 namesBox 가 다시 그린다
+    applyHold(scope, holdOf(waitingAsk(scope)), scope.querySelector<HTMLButtonElement>('[data-mf-next]'));
   }
 
   // ── ④ 글 만들기로 넘기기 ──────────────────────────────

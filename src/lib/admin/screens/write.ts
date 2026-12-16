@@ -172,6 +172,7 @@ import {
   type LookStep,
 } from '../ai-look';
 import { questionBox } from '../ai-question';
+import { HOLD_PRIMARY, applyHold, holdOf, waitingAsk } from '../ask-hold';
 import { ALLOWED_TEXT, aiAllowedBox, needsRefConfirm } from '../ai-allowed';
 import { ADM_TEXT, admissionClean, admissionFields, admissionProblem, admissionRaw, type AdmissionPanel } from '../editor/admission-fields';
 import type { AiRequestTemplate } from '../ai-sources';
@@ -1217,9 +1218,21 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
   function setBusy(busy: boolean): void {
     busyIn(root, busy);
-    // 되묻기 상자가 열린 동안 막아 둔 [다음](drawLookMake)은 바쁨이 끝나도 그대로
-    for (const b of root.querySelectorAll<HTMLButtonElement>('[data-look-hold]')) b.disabled = true;
+    // 물음을 기다리는 동안 막아 둔 [다음](syncHold)은 바쁨이 끝나도 그대로
+    if (!busy) syncHold();
   }
+  /**
+   * 진한 단추 한 종류 규칙(../ask-hold.ts): 만들기 걸음에서 이름 물음 · 되묻기가 답을 기다리는 동안 [AI 로 글 만들기] · [이 답으로 글 만들기] ·
+   * [이 글 쓰기]는 옅게, 아래 [다음]은 막고 까닭을 물음 상자 안내 글로. 그릴 때 · 답할 때 · 메모로 물음이 바뀔 때 · 바쁨이 끝날 때 부른다.
+   */
+  function syncHold(): void {
+    const scope = root.querySelector<HTMLElement>('[data-write-step="make"]');
+    if (!scope) return;
+    const lookOpen = scope.querySelector('[data-look-ask]') ? LOOK_ASK_HELP_ID : null;
+    applyHold(scope, holdOf(waitingAsk(scope), lookOpen), scope.querySelector<HTMLButtonElement>('[data-post-actions] [data-action="next"]'));
+  }
+  /** 평소 진한 보내기 · 쓰기 단추에 표시(물음을 기다리는 동안 옅게) */
+  const holdBtn = <T extends HTMLElement>(b: T): T => (b.setAttribute(HOLD_PRIMARY, ''), b);
   /**
    * [이름입니다 · 고치러 가기]: 주요 정보 걸음에서 그 낱말이 실제로 든 칸(사진 설명 · 반 한 줄 설명 · 틀 칸 …)으로 초점 + 칸 아래 안내
    * (../publish-check.ts nameTarget). 못 찾으면 본문 칸에 "○○ 칸에 있는 낱말" 안내(항목 11).
@@ -2346,6 +2359,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           (x): x is HTMLElement => x !== null,
         ),
       );
+      syncHold();
     };
     // 메모 · 고칠 점을 고치면 물음을 바로 다시 본다: 지운 낱말의 물음은 사라지고, 답은 낱말이 그대로 남아 있을 때만 남긴다
     const refreshAsks = () => {
@@ -2397,7 +2411,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       box.append(
         h(
           'button',
-          { type: 'button', class: `adm-btn${r ? '' : ' adm-btn--primary'}`, 'data-action': 'ai-make', 'data-ai-make': last ? 'again' : 'first', onclick: () => void runAi() },
+          { type: 'button', class: `adm-btn${r ? '' : ' adm-btn--primary'}`, 'data-action': 'ai-make', 'data-ai-make': last ? 'again' : 'first', ...(r ? {} : { [HOLD_PRIMARY]: '' }), onclick: () => void runAi() },
           last ? AI_TEXT.again(ai.left) : AI_TEXT.make,
         ),
         h('p', { class: 'adm-count', role: 'status', 'data-ai-busy': '', hidden: true }, AI_TEXT.busy),
@@ -2417,6 +2431,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         }, true),
       ]),
     );
+    syncHold();
   }
 
   // ── 2½-L. 수업 살펴보기 만들기(AI — 계획서 Kc7Lq2Wx9Tn4Rb8 4 · 6절, 화면 P5). 서버 약속은 ../ai-look.ts(handler.ts "수업 살펴보기" 표).
@@ -2476,6 +2491,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           (x): x is HTMLElement => x !== null,
         ),
       );
+      syncHold();
     };
     memo.addEventListener('input', () => {
       ai.memo = memo.value;
@@ -2539,6 +2555,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           {
             type: 'button',
             class: `adm-btn${r ? '' : ' adm-btn--primary'}`,
+            ...(r ? {} : { [HOLD_PRIMARY]: '' }),
             'data-action': 'ai-make',
             'data-ai-make': canAgain ? 'again' : 'first',
             onclick: () => void runLook(canAgain ? 'again' : 'first'),
@@ -2554,27 +2571,20 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     );
     scope.append(box);
     root.append(scope);
-    // 되묻기 상자가 열린 동안 [다음]은 옅은 단추로 막는다(진한 단추는 상자 안 [이 답으로 글 만들기] 하나 — 자료로 만들기 [읽기]와 같은 방식).
-    // 답해 보내거나 모두 건너뛰면 상자가 닫히고 다시 그릴 때 원래대로. 임시저장이 setBusy(false)로 풀어도 data-look-hold 가 다시 막는다.
-    const asking = Boolean(look.questions && !r);
-    const next = btn('다음', 'next', () => {
-      const p = problems(false, false, true);
-      if (p) return showProblem(p);
-      go('preview');
-    }, !asking);
-    if (asking) {
-      next.disabled = true;
-      next.setAttribute('aria-describedby', LOOK_ASK_HELP_ID);
-      next.setAttribute('data-look-hold', '');
-    }
     mountFooter(
       scope,
       footer([
         btn('이전', 'prev', () => go('info')),
         ...(canDraft() ? [btn('임시저장', 'draft', () => void saveDraftToServer())] : []),
-        next,
+        btn('다음', 'next', () => {
+          const p = problems(false, false, true);
+          if (p) return showProblem(p);
+          go('preview');
+        }, true),
       ]),
     );
+    // 되묻기 · 이름 물음이 답을 기다리는 동안 [다음]은 옅게 · 막힘(../ask-hold.ts — 자료로 만들기 [읽기]와 같은 방식)
+    syncHold();
   }
 
   /** 결과 칸: 글(통과 · 이름 물음 · 걸림) · 실패 */
@@ -2656,9 +2666,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         'div',
         { class: 'adm-card__actions' },
         usable
-          ? btn(t.use, 'ai-use', () => lookUse(r, true), true)
+          ? holdBtn(btn(t.use, 'ai-use', () => lookUse(r, true), true))
           : r.state === 'names' && openN > 0
-            ? btn(t.use, 'ai-use', () => (toast(AI_TEXT.outAskFirst), focusAsk(root, 'output', null)), true)
+            ? holdBtn(btn(t.use, 'ai-use', () => (toast(AI_TEXT.outAskFirst), focusAsk(root, 'output', null)), true))
             : btn(t.fixDraft, 'ai-fix', () => lookUse(r, false)),
       ),
       isOwner ? h('div', { class: 'adm-lock-note', 'data-ai-owner': '' }, h('p', { class: 'adm-progress__t' }, AI_TEXT.ownerOnly), h('p', {}, AI_TEXT.runIds(ai.runIds)), r.mode ? h('p', {}, AI_TEXT.mode(r.mode)) : null) : null,
@@ -2889,6 +2899,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       items,
       text,
       answers: () => ai.answers,
+      onDrawn: syncHold,
       onAnswer: (key, v) => {
         ai.answers = setAnswer(ai.answers, key, v);
         if (kind === 'input') {
@@ -2961,7 +2972,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         dl,
         allowedBox,
         h('p', { class: 'adm-help' }, AI_TEXT.useHelp),
-        h('div', { class: 'adm-card__actions' }, btn(AI_TEXT.use, 'ai-use', () => (openAsks(r.asks, ai.answers).length ? (toast(AI_TEXT.outAskFirst), focusAsk(root, 'output', null)) : useAi(r.draft, true)), true)),
+        h('div', { class: 'adm-card__actions' }, holdBtn(btn(AI_TEXT.use, 'ai-use', () => (openAsks(r.asks, ai.answers).length ? (toast(AI_TEXT.outAskFirst), focusAsk(root, 'output', null)) : useAi(r.draft, true)), true))),
         ownerBox([r.run_id !== null ? AI_TEXT.runIds([r.run_id]) : '', r.mode ? AI_TEXT.mode(r.mode) : ''].filter(Boolean)),
       );
       return box;

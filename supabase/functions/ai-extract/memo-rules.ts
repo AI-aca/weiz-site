@@ -331,6 +331,9 @@ function scanDates(text: string, t: string, claims: Claims, base: string, loose:
   for (const r of t.matchAll(/(?<![\d.:/])(?<!(?:(?<![가-힣])|예비)[초중고])(\d{1,2})\s*월(?:\s*(?:초순|중순|하순|초|중|말경|말)(?![가-힣]))?/g)) {
     const s = r.index;
     const e = s + r[0].length;
+    // 낱말에 붙은 숫자 뒤 빈칸 + 월("화학2 월수" · "통합과학2 월수금")은 과목 이름 끝 숫자와 요일이다 — 달로 읽으면 "월"을 먹어 요일이 사라진다.
+    // 빈칸 없이 붙은 "과학고4월" · 낱말과 떨어진 "2 월"은 그대로 달.
+    if (/[가-힣]/.test(t[s - 1] ?? '') && /\s/.test(t.slice(s + r[1].length, t.indexOf('월', s)))) continue;
     if (+r[1] < 1 || +r[1] > 12 || !claims.free(s, e)) continue;
     unread.push({ start: s, end: e, quote: text.slice(s, e), reason: 'noDay' });
     claims.add(s, e);
@@ -723,7 +726,8 @@ function scanDays(text: string, t: string, claims: Claims, times: readonly Found
 
 // ── 과목 ─────────────────────────────────────────────
 
-const SCIENCE = ['생명과학', '지구과학', '물리', '화학', '생물'];
+// "물리학"은 "물리"보다 먼저(긴 것 먼저 — "물리" 뒤 "학"은 낱말이 이어져 과목으로 보지 않으므로 "물리학1" 이 비었다)
+const SCIENCE = ['생명과학', '지구과학', '물리학', '물리', '화학', '생물'];
 const OTHER_SUBJECT = /(?<![가-힣])(?:영어|국어|사회|코딩|논술|한국사|역사|일본어|중국어|독서)(?![가-힣])|(?:영어|국어|코딩)(?=반|수업|과목|\s|$|[,./·)])/g;
 
 function scanSubjects(text: string, t: string, unread: Unread[]): Found<Subject>[] {
@@ -733,7 +737,7 @@ function scanSubjects(text: string, t: string, unread: Unread[]): Found<Subject>
     for (let i = t.indexOf(w); i >= 0; i = t.indexOf(w, i + 1)) {
       const e = i + w.length;
       const inside = w.endsWith('과학');
-      // 화학 · 물리 · 생물은 낱말일 때만(심화학습 안의 "화학"은 아니다)
+      // 화학 · 물리(학) · 생물은 낱말일 때만(심화학습 안의 "화학"은 아니다)
       if (!inside && (isH(t[i - 1]) || (isH(t[e]) && !startsAny(t, e, ['반', '수업', '과목', '은', '는', '이', '가', '을', '를', '심화', '기초', '실험'])))) continue;
       if (!taken.free(i, e)) continue;
       taken.add(i, e);
@@ -925,7 +929,7 @@ const NOT_NAME = new Set(['중반', '후반', '초반', '전반', '절반', '반
 /** 숫자가 든 반 이름 낱말("수학2반" · "A1반" · "S1반" · "A-1반") — 글자로 시작해 숫자 바로 뒤가 "반" */
 const DIGIT_NAME = /^[A-Za-z가-힣]+-?\d{1,2}반$/;
 /** 과목 + 단계("물리1" · "화학2" · "생명과학Ⅰ") — 반 이름 낱말 */
-const SUBJECT_LEVEL = /^(?:물리|화학|생물|생명과학|지구과학)(?:[12]|Ⅰ|Ⅱ)$/;
+const SUBJECT_LEVEL = /^(?:물리학?|화학|생물|생명과학|지구과학)(?:[12]|Ⅰ|Ⅱ)$/;
 /** 맨 숫자("과학탐구반 1")를 이름 끝으로 붙일 앞 낱말: 과목 · 꾸밈말이 든 "…반"(위반 · 절반 같은 말은 아님) */
 const NUM_AFTER = /^(?:.*(?:수학|과학|물리|화학|생물)|심화|기초|기본|경시|영재|선행|정규|사고력|내신|탐구|발전|응용|상위|최상위|특목|창의|서술형|개념|유형|실험).*반$/;
 

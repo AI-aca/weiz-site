@@ -11,6 +11,7 @@
  * data-look-ask · data-look-q · data-look-choice · data-look-own · data-look-own-input · data-look-skip · data-look-left · data-look-use · data-look-skipall 로 시험한다.
  */
 import { h, uid } from './dom.ts';
+import { HOLD_PRIMARY } from './ask-hold.ts';
 import { LOOK_ASK_HELP_ID, LOOK_TEXT, openQuestions, ownOpen, picked, type LookPick, type LookQuestion } from './ai-look.ts';
 
 export interface QuestionBoxOptions {
@@ -92,6 +93,7 @@ export function questionBox(o: QuestionBoxOptions): HTMLElement {
     {
       type: 'button',
       class: 'adm-btn adm-btn--primary',
+      [HOLD_PRIMARY]: '',
       'data-look-use': '',
       onclick: () => {
         const open = openQuestions(o.questions, o.picks());

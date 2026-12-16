@@ -502,6 +502,96 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     });
   }
 
+  // flow-fix-d (가): 이름 물음이 답을 기다리는 동안 진한 단추는 [이름입니다 · 가리고 보냅니다]뿐 — [AI 로 글 만들기]는 옅게(누를 수는 있음), 아래 [다음]은 옅게 · 막힘 · 까닭은 물음 안내.
+  // 갇히는 길이 없게: 먼저 답해 주세요 뒤 · 임시저장 뒤 · [이전] 왕복 뒤에도 같은 상태, 모두 답하면 원래대로 · 답 바꾸기면 다시 막힘.
+  const nextBtn = (page) => page.locator('[data-post-actions] [data-action="next"]');
+  const darkOthers = (page, answer) => page.locator('.adm-btn--primary:visible').evaluateAll((els, sel) => els.filter((e) => !e.matches(sel)).map((e) => e.textContent), answer);
+  const held = async (page, why) => {
+    assert.equal(await nextBtn(page).isDisabled(), true, `${why}: [다음]이 눌림`);
+    assert.doesNotMatch(await nextBtn(page).getAttribute('class'), /adm-btn--primary/, why);
+    assert.equal(await nextBtn(page).getAttribute('aria-describedby'), await page.locator('[data-ai-ask="input"] [data-ai-ask-help]').getAttribute('id'), why);
+    assert.deepEqual(await darkOthers(page, '[data-action="ask-yes"]'), [], `${why}: 답 단추 밖에 진한 단추`);
+    assert.equal(await makeBtn(page).isDisabled(), false, `${why}: [AI 로 글 만들기]는 잠그지 않는다`);
+  };
+  const free = async (page, why) => {
+    assert.equal(await nextBtn(page).isDisabled(), false, `${why}: [다음]이 막힘`);
+    assert.match(await nextBtn(page).getAttribute('class'), /adm-btn--primary/, why);
+    assert.equal(await nextBtn(page).getAttribute('aria-describedby'), null, why);
+    assert.match(await makeBtn(page).getAttribute('class'), /adm-btn--primary/, why);
+  };
+  for (const width of [360, 1280]) {
+    await scenario(`이름 물음 · 진한 단추 1개 ${width}px: 답 전 [다음] 막힘(먼저 답해 주세요 · 임시저장 · 이전 왕복 뒤에도) → 모두 답하면 풀림 → 답 바꾸기면 다시 막힘`, async () => {
+      const page = await newPage(width, { height: HEIGHT });
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => PASSED(1, 2) } });
+      await toMake(page, base);
+      await free(page, '물음 전');
+      await page.getByLabel('더 전할 말').fill(ASK_MEMO);
+      await makeBtn(page).click();
+      await page.locator('[data-ai-ask="input"]').waitFor();
+      await held(page, '물음이 열림');
+      await shot(page, `name-hold-${width}.png`);
+      await makeBtn(page).click();
+      await page.locator('[data-ai-ask-first]').waitFor();
+      await held(page, '먼저 답해 주세요 뒤');
+      // [이전] 왕복(제목을 넣고 돌아옴 — 임시저장은 제목이 있어야 저장된다)
+      await page.locator('[data-post-actions] [data-action="prev"]').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      await page.getByLabel('제목').fill('[가짜] 이름 물음 단추 시험');
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-write-step="make"]').waitFor();
+      await page.locator('[data-ai-ask="input"]').waitFor();
+      await held(page, '이전 왕복 뒤');
+      // 임시저장(바쁨 → 다시 그림) 뒤에도 막힌 채
+      await page.locator('[data-post-actions] [data-action="draft"]').click();
+      await page.getByText('임시저장했습니다', { exact: false }).first().waitFor();
+      await page.locator('[data-write-step="make"] [data-ai-ask="input"]').waitFor();
+      await held(page, '임시저장 뒤');
+      await askItem(page, 'input', '가짜민').getByRole('button', { name: '이름입니다 · 가리고 보냅니다' }).click();
+      await held(page, '하나 남음');
+      await askItem(page, 'input', '다해').getByRole('button', { name: '이름이 아닙니다' }).click();
+      await free(page, '모두 답함');
+      await askItem(page, 'input', '다해').getByRole('button', { name: '답 바꾸기' }).click();
+      await held(page, '답 바꾸기');
+      await askItem(page, 'input', '다해').getByRole('button', { name: '이름이 아닙니다' }).click();
+      await free(page, '다시 답함');
+      await shot(page, `name-hold-done-${width}.png`);
+      assert.equal(aiCalls(log).length, 0);
+      // 메모에서 의심 낱말을 지워도 풀린 채(물음이 사라짐)
+      await page.getByLabel('더 전할 말').fill('원장 가짜민 발표, 다해 학생 결석, 새 낱말 우가짜 발표');
+      if (await page.locator('[data-ai-ask="input"] [data-ai-ask-answer=""]').count()) await held(page, '메모로 새 물음');
+      await page.getByLabel('더 전할 말').fill('사고력 중심 수학 심화 수업입니다.');
+      await page.waitForFunction(() => !document.querySelector('[data-ai-ask="input"]'));
+      await free(page, '물음이 사라짐');
+      await nextBtn(page).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+    });
+  }
+  await scenario('이름 물음 · 진한 단추 1개 360px 오류 뒤 · [직접 쓰기] 왕복: 답하고 보냈는데 실패해도 [다음]은 풀린 채 · 새 낱말이면 다시 막힘', async () => {
+    const page = await newPage(360, { height: HEIGHT });
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => ({ ok: false, reason: 'error', code: 'upstream', message: '[가짜] 서버 문구', run_id: null, tries_left: 2, masked: 0 }) } });
+    await toMake(page, base);
+    await page.getByLabel('더 전할 말').fill('담임 엄사온이 수업을 안내합니다.');
+    await makeBtn(page).click();
+    await page.locator('[data-ai-ask="input"]').waitFor();
+    await held(page, '보내기 전 물음');
+    await askItem(page, 'input', '엄사온').getByRole('button', { name: '이름이 아닙니다' }).click();
+    await makeBtn(page).click();
+    await page.locator('[data-ai-result^="failed"]').waitFor();
+    assert.equal(await nextBtn(page).isDisabled(), false, '오류 뒤 [다음]이 막힘');
+    // 메모에 새 의심 낱말 → 다시 막힘 → [직접 쓰기] → 주요 정보 → [다음] → 만들기: 같은 물음 · 여전히 막힘 → 답하면 풀림
+    await page.getByLabel('더 전할 말').fill('담임 엄사온이 수업을 안내합니다. 원장 여아미 인사.');
+    await page.waitForFunction(() => document.querySelectorAll('[data-ai-ask="input"] [data-ai-ask-answer=""]').length === 1);
+    assert.equal(await nextBtn(page).isDisabled(), true, '새 물음인데 [다음]이 눌림');
+    await page.locator('[data-ai-result^="failed"] [data-action="ai-direct"]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-step="make"] [data-ai-ask="input"]').waitFor();
+    assert.equal(await nextBtn(page).isDisabled(), true, '[직접 쓰기] 왕복 뒤 물음이 남았는데 [다음]이 눌림');
+    await askItem(page, 'input', '여아미').getByRole('button', { name: '이름입니다 · 가리고 보냅니다' }).click();
+    assert.equal(await nextBtn(page).isDisabled(), false, '모두 답했는데 [다음]이 막힘');
+    assert.match(await nextBtn(page).getAttribute('class'), /adm-btn--primary/);
+  });
+
   await scenario('이름 물음 · AI 문장 쪽 360px: 의심(서버만 잡은 것 포함)을 묻고 답 전에는 [이 글 쓰기] 안 됨, "이름입니다" → 걸림 · 답 바꾸기 → 통과, "이름이 아닙니다" → 쓰기', async () => {
     const page = await newPage(360, { height: HEIGHT });
     const body = '원장 가짜솔 인사가 있습니다. 반 정보는 아래 표에서 확인해 주세요.\n\n가짜 이어지는 문단입니다.';
@@ -511,6 +601,10 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     await makeBtn(page).click();
     await page.locator('[data-ai-result="passed"]').waitFor();
     assert.deepEqual(await page.locator('[data-ai-ask="output"] [data-ai-ask-item]').evaluateAll((els) => els.map((e) => e.dataset.aiAskItem)), ['가짜별', '가짜솔']);
+    // AI 문장 쪽 물음도 같은 규칙: [이 글 쓰기]는 옅게(누르면 물음으로), [다음]은 막힘 · 까닭은 물음 안내
+    assert.equal(await nextBtn(page).isDisabled(), true, 'AI 문장 이름 물음 답 전에 [다음]이 눌림');
+    assert.equal(await nextBtn(page).getAttribute('aria-describedby'), await page.locator('[data-ai-ask="output"] [data-ai-ask-help]').getAttribute('id'));
+    assert.deepEqual(await darkOthers(page, '[data-action="ask-yes"]'), []);
     await page.getByRole('button', { name: '이 글 쓰기' }).click();
     assert.equal(await stepNow(page), 'make', '답 전에 문장을 씀');
     await askItem(page, 'output', '가짜솔').getByRole('button', { name: '이름입니다', exact: true }).click();
@@ -523,6 +617,8 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-ai-result="passed"]').waitFor();
     for (const key of ['가짜솔', '가짜별']) await askItem(page, 'output', key).getByRole('button', { name: '이름이 아닙니다' }).click();
     assert.equal(await page.locator('[data-ai-ask="output"] [data-ai-ask-left]').getAttribute('data-ai-ask-left'), '0');
+    assert.equal(await nextBtn(page).isDisabled(), false, '모두 답했는데 [다음]이 막힘');
+    assert.match(await page.getByRole('button', { name: '이 글 쓰기' }).getAttribute('class'), /adm-btn--primary/);
     await page.getByRole('button', { name: '이 글 쓰기' }).click();
     await page.locator('[data-write-step="preview"]').waitFor();
   });

@@ -8,6 +8,7 @@
  *   - 360px 먼저: 낱말 · 문맥 · 단추를 세로로 쌓고, 단추 두 개는 한 줄에 다 들어가지 않으면 줄을 바꾼다(가로 넘침 없음). 단추 높이는 공용 .adm-btn(44px).
  *   - 물음은 [AI 로 글 만들기] 바로 위(메모 칸 아래)에 둔다 — 누른 자리에서 바로 보이고, 답한 뒤 같은 단추를 다시 누른다(자동으로 보내지 않음: 사람이 보낼 때를 정함).
  *   - 화면 읽기: 상자는 role=group + 제목, 남은 수는 role=status(답할 때마다 읽힘), 단추는 aria-describedby 로 "낱말 · 칸 · 문맥" 줄을 함께 읽는다.
+ *   - 답을 기다리는 동안 화면의 진한 단추는 이 상자의 답 단추뿐(./ask-hold.ts — 부르는 화면이 onDrawn · 그릴 때 applyHold). 안내 글 id 는 막힌 [다음]의 까닭.
  *   - 키보드: 모두 <button>. 답하면 다음 답하지 않은 줄의 첫 단추로, 다 답했으면 방금 줄의 [답 바꾸기]로 초점을 옮긴다(초점이 사라지지 않게).
  */
 import { h, uid } from './dom';
@@ -35,6 +36,8 @@ export interface AskBoxOptions {
   answers: () => NameAnswers;
   /** 답 바꾸기. 'self' 를 돌려주면 상자가 스스로 다시 그리고 초점을 옮긴다. 'outside' 면 부르는 쪽이 화면을 다시 그리고 focusAsk 를 부른다 */
   onAnswer: (key: string, v: AskAnswer) => 'self' | 'outside';
+  /** 다시 그린 뒤(답할 때마다) — 화면 단추 모양 맞추기(./ask-hold.ts applyHold) */
+  onDrawn?: () => void;
 }
 
 /** 물음 줄의 초점 옮기기: 답하지 않은 줄의 첫 단추 → 없으면 key 줄의 [답 바꾸기] */
@@ -56,10 +59,11 @@ export function askBox(o: AskBoxOptions): HTMLElement {
     const open = o.items.filter((x) => answerOf(a, x.key) === null).length;
     box.replaceChildren(
       h('h3', { class: 'adm-ask__title', id: titleId }, o.text.title),
-      h('p', { class: 'adm-help' }, o.text.help),
+      h('p', { class: 'adm-help', id: `${titleId}-help`, 'data-ai-ask-help': '' }, o.text.help),
       h('p', { class: 'adm-ask__left', role: 'status', 'data-ai-ask-left': String(open) }, open ? o.text.left(open) : o.text.done),
       h('ul', { class: 'adm-ask__list' }, o.items.map((x) => row(x, answerOf(a, x.key)))),
     );
+    o.onDrawn?.();
   };
   const answer = (key: string, v: AskAnswer) => {
     if (o.onAnswer(key, v) === 'self') {
