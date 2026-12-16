@@ -7,7 +7,8 @@ import { getSupabase } from './supabase';
 import { POST_COLUMNS, comparePosts, toPost, type Post, type PostType } from './posts';
 import { inScope, type Scope } from './posts-data';
 import { EVENT_PUBLIC_COLUMNS, toPostEvent, type PostEvent } from './post-event';
-import { photoKindOf, photoOrder } from './notice-photo';
+import { STORY_PHOTO_PREFIX, photoOrder } from './notice-photo';
+import { photoCountOf, postPhotoSet } from './images';
 
 let built: Promise<Post[]> | undefined;
 
@@ -87,14 +88,23 @@ export async function builtOfType(type: PostType, center: boolean): Promise<Post
 let builtOrder: Promise<Record<number, number>> | undefined;
 
 /**
- * 공지 · 입시정보 기본 사진 차례(notice-photo.ts photoOrder): 빌드 때 발행 글 전체로 한 번 센다.
+ * 공지 · 입시정보 · 센터 이야기 기본 사진 차례(notice-photo.ts photoOrder): 빌드 때 발행 글 전체로 한 번 센다(종류 열쇠 · 장수는 images.ts postPhotoSet).
+ * 센터 이야기는 대표 이미지가 있는 글을 차례에서 뺀다(기본 사진을 쓰지 않으므로 — 사진 없는 같은 분류 글끼리 이어 다르게). 공지 · 입시정보 차례는 예전 그대로.
  * 글 카드(PostCard) · 브라우저가 다시 그리는 카드(client.ts fillCard, 목록 칸의 data-photo-order) · 글 화면(PostArticle)이 같은 표를 쓴다.
  */
 export function builtPhotoOrder(): Promise<Record<number, number>> {
   builtOrder ??= (async () => {
     const posts = await getBuiltPosts();
-    const kinds = await Promise.all(posts.map(async (p) => photoKindOf(p, (await builtPostEvent(p))?.kind ?? null)));
-    return photoOrder(posts.map((p, i) => ({ id: p.id, center_id: p.center_id, published_at: p.published_at, kind: kinds[i] })));
+    const kinds = await Promise.all(
+      posts.map(async (p) => {
+        const { key } = postPhotoSet(p, (await builtPostEvent(p))?.kind ?? null);
+        return key.startsWith(STORY_PHOTO_PREFIX) && p.cover_url ? null : key;
+      }),
+    );
+    return photoOrder(
+      posts.map((p, i) => ({ id: p.id, center_id: p.center_id, published_at: p.published_at, kind: kinds[i] })),
+      photoCountOf,
+    );
   })();
   return builtOrder;
 }
