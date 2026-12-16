@@ -41,7 +41,7 @@ import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
-import { centerPhones, checkList, clearNameBlocked, confirmGate, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText } from '../publish-check';
+import { centerPhones, checkList, clearNameBlocked, confirmGate, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, rosterScoreHits, rosterSummary, rosterSummaryLine, verdictText } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import { LEFT_TEXT, leftLine, leftoverHits, loadAiSources } from '../ai-sources';
 import { CONCEPT_GATE_TEXT, PHOTO_GATE_TEXT, conceptPending, maskedPhotos, photoGate, templateGate, whubImage, writeOpens, type PhotoGateResult } from '../template-gate';
@@ -358,6 +358,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     const fresh = new Set<string>(restore?.fresh ?? []);
     let dirty = restore !== null;
     let savedLocally = false;
+    /** 본문 아래 명단 요약 한 줄(명단 글만 — syncRoster) */
+    let rosterLine: HTMLElement | null = null;
     /** 고친 내용을 기기에 보관하지 못했다(저장소를 못 씀) — 창 닫기 경고 */
     let storeFailed = false;
     const status: ReviewStatus = statusOf(row);
@@ -514,6 +516,10 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     const bodyBox = bodyField({ value: start.body, onEdit: () => changed(), onPhoto: () => photos.pick(true) });
     const bodyArea = bodyBox.area;
     form.append(bodyBox.el);
+    // 내신 우수자 명단 요약 한 줄(본문에 명단 블록이 있을 때만) — 확인 대기 화면 자동 검사와 같은 함수 · 같은 문구(rosterSummary). 본문을 고치면 changed() 가 다시 잰다
+    rosterLine = h('p', { class: 'adm-help', hidden: true, 'data-edit-roster-summary': '' });
+    bodyArea.after(rosterLine);
+    syncRoster();
 
     // ── 학급개설안내: 반 목록(../editor/classes.ts). 틀을 고르면 보인다.
     let classes: ClassPanel | null = null;
@@ -857,7 +863,15 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         ? `이 기기에 자동 보관 ${formatDateTime(new Date(draft.savedAt).toISOString()).slice(-5)} · ${KEEP_NOTE} · 서버에는 저장 전`
         : '';
     };
+    function syncRoster(): void {
+      if (!rosterLine) return;
+      const s = rosterSummary(bodyArea.value);
+      rosterLine.hidden = !s;
+      rosterLine.textContent = s ? rosterSummaryLine(s) : '';
+      rosterLine.dataset.state = s && (s.unmasked || s.below) ? 'warn' : 'done';
+    }
     function changed(): void {
+      syncRoster();
       dirty = true;
       errorBox.hidden = true;
       window.clearTimeout(timer);
@@ -949,7 +963,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     async function blocked(content: Parameters<typeof postCheckFields>[0], request = false, redraw = false): Promise<boolean> {
       form.querySelector('[data-check-report]')?.remove();
       const fields = postCheckFields(content);
-      const hits = [...(request ? [] : publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase) })), ...(await nameHits(fields, names, row?.id))];
+      // 확인 요청은 공개 검사를 돌지 않지만 명단 90점 미만 줄은 막는다(원장님 규칙 "90점 이상자만" — rosterScoreHits)
+      const hits = [...(request ? rosterScoreHits(fields) : publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase) })), ...(await nameHits(fields, names, row?.id))];
       if (!redraw && gate.pass(hits)) return false;
       const fix = (x: { field: string; match: string }) => goNameFix(x.match, x.field);
       const ui = nameUi(names, { postId: () => row?.id, redraw: () => void blocked(content, request, true), fix, failed: fail });

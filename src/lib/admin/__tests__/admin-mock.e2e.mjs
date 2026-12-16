@@ -1444,6 +1444,90 @@ async function main() {
       });
     }
 
+    // 원장님 규칙(2026-12-14) "90점 이상자만": 명단에 90점 미만 줄이 있으면 [확인 요청] · [고쳐서 공개] · [공개]를 막는다(한 번 더 눌러도).
+    // 운영실 편집 화면에도 명단 요약 한 줄(확인 화면과 같은 rosterSummary) — 본문을 고치면 따라 바뀐다. 흐름 점검 3차 항목 3.
+    const LOW = ['최O민', '가짜중학교', '중1', '85'];
+    const OK3 = [['가O진', '가짜중학교', '중1', '100'], ['나OO윤', '가짜제일중', '중1', '95.5'], ['다O', '가짜중학교', '중1', '90']];
+    const LOW_TEXT = '명단에 90점 미만 줄이 1개 있습니다(최O민 85점). 그 줄을 지우고 다시 눌러 주세요.';
+    for (const width of [360, 1280]) {
+      await scenario(`명단 90점 미만 ${width}px: 운영실 편집 요약 한 줄 · [확인 요청] 막힘(두 번 눌러도) → 줄 지우면 요청 / 원장님 85점 줄 넣어 [고쳐서 공개] · 확인 화면 [공개] 막힘`, async () => {
+        const page = await newPage(width);
+        const t = {
+          posts: [
+            reviewRow(51, 'draft', { type: 'story', category: '내신 우수자', consent_confirmed: true, author_id: MANAGER.id, return_reason: '[가짜] 점수를 다시 보세요.', reviewed_at: '2026-12-09T03:00:00Z', title: '가짜 시험 우수자 명단', summary: '가짜 시험 요약입니다.', body: rosterBody([...OK3, LOW]) }),
+          ],
+        };
+        const log = await mock(page, ref, { admin: MANAGER, tables: t });
+        const writes = () => log.filter((l) => l.table === 'posts' && (l.method === 'PATCH' || l.method === 'POST'));
+        await page.goto(`${BASE}/admin/stories/#edit-51`);
+        const line = page.locator('[data-edit-roster-summary]');
+        await line.waitFor();
+        assert.equal(await line.textContent(), '명단 4명 · 가린 이름 꼴 모두 맞음 · 90점 미만 1명');
+        assert.equal(await line.getAttribute('data-state'), 'warn');
+        await line.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(OUT, `roster-edit-summary-${width}.png`) });
+        const consent = page.getByLabel('본인·학부모 동의를 받았습니다.');
+        if (!(await consent.isChecked())) await consent.check();
+        const req = page.getByRole('button', { name: '확인 요청', exact: true });
+        for (let i = 0; i < 2; i += 1) {
+          await req.click();
+          await page.locator('[data-post-error]:not([hidden])', { hasText: '90점 미만' }).waitFor();
+          assert.equal(await page.locator('[data-post-error]').textContent(), LOW_TEXT);
+          assert.deepEqual(await page.locator('[data-check-report] [data-check-kind="roster_score"] [data-check-hit]').allTextContents(), ['명단 "중1 · 4명" 4째 줄: 최O민 85점']);
+        }
+        assert.equal(writes().length, 0, '90점 미만 줄이 있는데 저장 요청이 갔습니다');
+        await page.locator('[data-post-error]').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(OUT, `roster-low-request-${width}.png`), fullPage: true });
+        await checkScreen(page, `명단 90점 미만 확인 요청 ${width}`, width);
+        // 줄을 지우면 요약이 따라 바뀌고 확인 요청이 된다
+        const body = page.getByLabel('본문', { exact: true });
+        await body.fill(rosterBody(OK3));
+        assert.equal(await line.textContent(), '명단 3명 · 가린 이름 꼴 모두 맞음 · 90점 미만 0명');
+        assert.equal(await line.getAttribute('data-state'), 'done');
+        if (!(await consent.isChecked())) await consent.check();
+        await req.click();
+        await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+        assert.equal(writes().at(-1).body.status, 'pending');
+
+        // 원장님: 확인 대기 글을 편집 화면에서 열어 85점 줄을 넣고 [고쳐서 공개] → 막힘(두 번 눌러도)
+        const owner = await newPage(width);
+        const t2 = { posts: [reviewRow(52, 'pending', { type: 'story', category: '내신 우수자', consent_confirmed: true, author_id: MANAGER.id, requested_by: MANAGER.id, requested_at: '2026-12-09T01:00:00Z', title: '가짜 시험 우수자 명단', summary: '가짜 시험 요약입니다.', body: rosterBody(OK3) })], events: [], results: [] };
+        const olog = await mock(owner, ref, { admin: OWNER, tables: t2, counts: queueCounts(t2) });
+        const owrites = () => olog.filter((l) => l.table === 'posts' && l.method === 'PATCH');
+        await owner.goto(`${BASE}/admin/stories/#edit-52`);
+        await owner.locator('[data-edit-roster-summary]').waitFor();
+        // 명단 블록이 없는 본문이면 요약 줄이 숨는다
+        await owner.getByLabel('본문', { exact: true }).fill('[가짜] 명단 없는 글입니다.');
+        assert.equal(await owner.locator('[data-edit-roster-summary]').isVisible(), false);
+        await owner.getByLabel('본문', { exact: true }).fill(rosterBody([...OK3, LOW]));
+        assert.equal(await owner.locator('[data-edit-roster-summary]').textContent(), '명단 4명 · 가린 이름 꼴 모두 맞음 · 90점 미만 1명');
+        const fix = owner.locator('[data-post-actions] button', { hasText: '고쳐서 공개' });
+        for (let i = 0; i < 2; i += 1) {
+          await fix.click();
+          await owner.locator('[data-post-error]:not([hidden])', { hasText: '90점 미만' }).waitFor();
+          assert.equal(await owner.locator('[data-post-error]').textContent(), LOW_TEXT);
+        }
+        assert.equal(owrites().length, 0, '원장님 [고쳐서 공개]가 90점 미만 줄로 지나갔습니다');
+        await owner.screenshot({ path: path.join(OUT, `roster-low-fix-${width}.png`), fullPage: true });
+
+        // 확인 대기 화면 [공개]: 요약 노란 표시 + 막는 줄(!) · 한 번 더 눌러도 막힘
+        t2.posts[0].body = rosterBody([...OK3, LOW]);
+        await owner.goto(`${BASE}/admin/review/#post-52`);
+        await owner.locator('[data-review-check] [data-publish-check="blocked"]').waitFor();
+        assert.equal(await owner.locator('[data-roster-summary]').textContent(), '명단 4명 · 가린 이름 꼴 모두 맞음 · 90점 미만 1명');
+        assert.equal(await owner.locator('[data-review-check] [data-check-kind="roster_score"]').getAttribute('data-state'), 'bad');
+        const pub = owner.getByRole('button', { name: '공개', exact: true });
+        for (let i = 0; i < 2; i += 1) {
+          await pub.click();
+          await owner.locator('[data-post-error]:not([hidden])', { hasText: '90점 미만' }).waitFor();
+          assert.equal(await owner.locator('[data-post-error]').textContent(), LOW_TEXT);
+        }
+        assert.equal(owrites().length, 0, '확인 화면 [공개]가 90점 미만 줄로 지나갔습니다');
+        await owner.screenshot({ path: path.join(OUT, `roster-low-review-${width}.png`), fullPage: true });
+        await checkScreen(owner, `명단 90점 미만 확인 화면 ${width}`, width);
+      });
+    }
+
     // 본문에 넣지 않은 사진(사진 칸 도움말 "넣지 않은 사진은 본문 아래에 순서대로 붙습니다" — 흐름 검수 1217 #4):
     // ① 운영실 글 편집 [미리보기] ② 원장님 확인 화면 미리보기 ③ 방문자 대체 주소(view/?no=) 셋 다 본문 아래에 같은 순서, 본문에 넣은 장은 본문에만 한 번.
     const galleryImage = (i) => ({ url: `https://example.test/g${i}.webp`, alt: `[가짜] 사진 ${i}`, width: 1600, height: 1200 });

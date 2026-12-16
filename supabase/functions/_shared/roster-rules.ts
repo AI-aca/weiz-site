@@ -20,3 +20,22 @@ export const isMaskedName = (name: string): boolean => {
   const n = name.normalize('NFC');
   return n.length >= MASKED_NAME_LENGTH.min && n.length <= MASKED_NAME_LENGTH.max && MASKED_NAME_RE.test(n);
 };
+
+/**
+ * 내신 우수자 명단 점수 하한 — 원장님 규칙(2026-12-14) "90점 이상자만". 서버 수신 함수(whub-ingest config.ts HONORS_LIST_LIMITS.scoreMin,
+ * 넘으면 400 score_below_min)와 같은 값이다(시험 review-warnings.test.ts 가 맞춘다). 관리자 화면의 명단 요약 · 막힘(publish-check.ts)이 쓴다.
+ */
+export const ROSTER_SCORE_MIN = 90;
+
+/**
+ * 명단 점수 칸 글자가 하한 아래면 그 점수, 아니면 null. 숫자 꼴(90 · 90.0 · 95.5)이 아닌 칸 · 빈 칸은 세지 않는다(null).
+ */
+export function scoreBelowMin(cell: string): number | null {
+  const t = cell.trim();
+  if (!/^\d+(?:\.\d+)?$/.test(t)) return null;
+  const v = Number(t);
+  return v < ROSTER_SCORE_MIN ? v : null;
+}
+
+/** 명단 머리 줄에서 점수 칸 자리("점수" 칸). 없으면(옛 3칸 명단 등) -1 — 점수를 세지 않는다 */
+export const rosterScoreColumn = (head: readonly string[]): number => head.findIndex((x) => x.trim() === '점수');

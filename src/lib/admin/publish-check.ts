@@ -23,17 +23,20 @@
  *   요약 한 줄(rosterSummary · checkList 의 roster 칸) — "명단 240명 · 가린 이름 꼴 모두 맞음 · 90점 미만 0명".
  *   이름 칸이 가린 꼴(src/lib/roster-rules.ts — 서버 수신 함수와 같은 식)이 아니면 roster_name 으로 걸린다. 대괄호처럼 확인만 받는다:
  *   첫 누름에 걸린 줄을 보여 주고 공개하지 않으며, 같은 내용으로 한 번 더 누르면 공개한다(관리자가 고쳐 쓴 실명을 공개 단추 앞에서 보게).
+ *   점수 칸("점수" 머리 칸)이 90점 미만(roster-rules.ts ROSTER_SCORE_MIN · scoreBelowMin — 서버 수신 함수와 같은 값)이면 roster_score 로 막는다
+ *   (원장님 규칙 2026-12-14 "90점 이상자만" — 금지 문구 · 개인정보와 같은 급, 한 번 더 눌러도 막힘. 임시저장은 된다).
+ *   확인 요청 길(글쓰기 화면 — 공개 검사를 돌지 않음)도 rosterScoreHits 로 같은 줄을 막는다. 점수 칸이 숫자가 아니거나 점수 칸이 없는 명단은 세지 않는다.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { findBanned } from '../content-rules.ts';
 import { isTemplateCode, templateTexts } from '../post-template.ts';
 import { inlineText, parseBody } from '../post-body.ts';
-import { isMaskedName } from '../roster-rules.ts';
+import { ROSTER_SCORE_MIN, isMaskedName, rosterScoreColumn, scoreBelowMin } from '../roster-rules.ts';
 import { emailPattern, phoneKey, phonePattern, rrnPattern } from '../privacy-patterns.ts';
 import { hiddenTextHits, stripHidden } from '../text-guard.ts';
 import { h } from './dom.ts';
 
-export type CheckKind = 'banned' | 'privacy' | 'hidden' | 'placeholder' | 'roster_name' | 'person_name';
+export type CheckKind = 'banned' | 'privacy' | 'hidden' | 'placeholder' | 'roster_name' | 'roster_score' | 'person_name';
 
 export interface CheckField {
   /** 칸 이름(예: 제목 · 본문) */
@@ -57,12 +60,22 @@ export const CHECK_LABEL: Record<CheckKind, { ok: string; bad: (n: number) => st
   hidden: { ok: '보이지 않는 글자 없음', bad: (n) => `보이지 않는 글자 ${n}건` },
   placeholder: { ok: '[자리표시] 없음', bad: (n) => `대괄호 글자 ${n}건 · 자리표시인지 확인` },
   roster_name: { ok: '명단 이름 모두 가린 꼴', bad: (n) => `명단에 가리지 않은 이름 ${n}건` },
+  roster_score: { ok: `명단 점수 모두 ${ROSTER_SCORE_MIN}점 이상`, bad: (n) => `명단에 ${ROSTER_SCORE_MIN}점 미만 줄 ${n}개` },
   person_name: { ok: '사람 이름으로 보이는 낱말 없음', bad: (n) => `사람 이름으로 보이는 낱말 ${n}건` },
 };
 
 /** 명단 이름 줄 이유 · 확인 문구 */
 export const ROSTER_NAME_WHY = '가린 이름 꼴(예: 김O현)이 아닙니다. 실제 이름이면 가려야 합니다.';
 export const ROSTER_NAME_NOTE = '명단 이름은 가운데를 O 로 가린 꼴(예: 김O현 · 이O)이어야 합니다. 실제 이름이 적혀 있으면 [고쳐서 공개]로 가리세요.';
+/** 명단 점수 줄 이유 */
+export const ROSTER_SCORE_WHY = `내신 우수자 명단은 ${ROSTER_SCORE_MIN}점 이상만 싣습니다.`;
+/** 90점 미만 줄만 막았을 때(어느 줄인지 — 가린 이름 · 점수, 3줄까지) */
+export function rosterScoreText(hits: readonly CheckHit[]): string {
+  const rows = hits.filter((x) => x.kind === 'roster_score');
+  const shown = rows.slice(0, 3).map((x) => x.match).join(', ');
+  const more = rows.length > 3 ? ` 외 ${rows.length - 3}줄` : '';
+  return `명단에 ${ROSTER_SCORE_MIN}점 미만 줄이 ${rows.length}개 있습니다(${shown}${more}). 그 줄을 지우고 다시 눌러 주세요.`;
+}
 export const ROSTER_CONFIRM_TEXT =
   '명단에 가리지 않은 이름이 있습니다. 실제 이름이면 [고쳐서 공개]로 가리세요. 이름이 아니면 같은 버튼을 한 번 더 누르면 그대로 공개합니다.';
 
@@ -72,11 +85,11 @@ export interface RosterSummary {
   people: number;
   /** 가린 꼴이 아닌 이름 수 */
   unmasked: number;
-  /** 90점 미만 점수 수(점수 칸 = 마지막 칸이 숫자일 때만 센다) */
+  /** 90점 미만 점수 수("점수" 머리 칸이 숫자일 때만 센다 — roster-rules.ts scoreBelowMin) */
   below: number;
 }
 
-export const ROSTER_SCORE_MIN = 90;
+export { ROSTER_SCORE_MIN };
 
 export function rosterSummary(body: string | null | undefined): RosterSummary | null {
   const rosters = parseBody(body ?? '').blocks.filter((b) => b.t === 'roster');
@@ -86,11 +99,11 @@ export function rosterSummary(body: string | null | undefined): RosterSummary | 
   let below = 0;
   for (const b of rosters) {
     if (b.t !== 'roster') continue;
+    const col = rosterScoreColumn(b.table.head.map((x) => inlineText(x)));
     for (const row of b.table.rows) {
       people += 1;
       if (!isMaskedName(inlineText(row[0] ?? []).trim())) unmasked += 1;
-      const score = inlineText(row[row.length - 1] ?? []).trim();
-      if (score !== '' && Number.isFinite(Number(score)) && Number(score) < ROSTER_SCORE_MIN) below += 1;
+      if (col >= 0 && scoreBelowMin(inlineText(row[col] ?? [])) !== null) below += 1;
     }
   }
   return { people, unmasked, below };
@@ -161,6 +174,7 @@ export function verdictText(hits: CheckHit[], action: 'publish' | 'save' = 'publ
   if (v === 'blocked' && hits.filter(blocks).every((x) => x.kind === 'person_name')) {
     return action === 'save' ? NAME_BLOCKED_TEXT.replace('공개하지 않았습니다', '저장하지 않았습니다') : NAME_BLOCKED_TEXT;
   }
+  if (v === 'blocked' && hits.filter(blocks).every((x) => x.kind === 'roster_score')) return rosterScoreText(hits);
   if (v === 'confirm' && hits.some((x) => x.kind === 'roster_name')) {
     return action === 'save' ? ROSTER_CONFIRM_TEXT.replace(/공개합니다.$/, '저장합니다.') : ROSTER_CONFIRM_TEXT;
   }
@@ -270,6 +284,31 @@ export function publishCheck(fields: CheckField[], options: CheckOptions = {}): 
           hits.push({ kind: 'roster_name', field: label, sentence: `명단 "${title}" ${j + 1}째 줄`, match: name, why: ROSTER_NAME_WHY });
         });
       }
+      hits.push(...rosterScoreHits([{ label, text: raw }]));
+    }
+  }
+  return hits;
+}
+
+/**
+ * 명단 90점 미만 줄(roster_score — 막음). 본문 칸만 본다. 점수는 "점수" 머리 칸, 숫자 꼴일 때만(roster-rules.ts).
+ * publishCheck 가 부르고, 공개 검사를 돌지 않는 확인 요청 길(글쓰기 화면)도 따로 부른다.
+ */
+export function rosterScoreHits(fields: readonly CheckField[]): CheckHit[] {
+  const hits: CheckHit[] = [];
+  for (const { label, text } of fields) {
+    if (label !== '본문' || !text) continue;
+    for (const b of parseBody(stripHidden(text)).blocks) {
+      if (b.t !== 'roster') continue;
+      const col = rosterScoreColumn(b.table.head.map((x) => inlineText(x)));
+      if (col < 0) continue;
+      const title = inlineText(b.title);
+      b.table.rows.forEach((row, j) => {
+        const score = inlineText(row[col] ?? []).trim();
+        if (scoreBelowMin(score) === null) return;
+        const name = inlineText(row[0] ?? []).trim();
+        hits.push({ kind: 'roster_score', field: label, sentence: `명단 "${title}" ${j + 1}째 줄`, match: `${name} ${score}점`, why: ROSTER_SCORE_WHY });
+      });
     }
   }
   return hits;
@@ -339,7 +378,7 @@ export function checkList(hits: CheckHit[], options: { roster?: RosterSummary | 
     rosterItem,
     (Object.keys(CHECK_LABEL) as CheckKind[]).map((kind) => {
       const mine = hits.filter((x) => x.kind === kind);
-      if ((kind === 'hidden' || kind === 'roster_name') && !mine.length) return null; // 걸릴 때만 보인다
+      if ((kind === 'hidden' || kind === 'roster_name' || kind === 'roster_score') && !mine.length) return null; // 걸릴 때만 보인다
       // 사람 이름 줄은 걸렸거나 "이름이 아닙니다"로 답한 낱말이 있을 때 보인다(숨은 글자 · 명단 이름 줄과 같게).
       // namesNone(확인 대기 — 이름 검사를 돈 글)이면 걸린 것이 없어도 "사람 이름으로 보이는 낱말 없음" ✓ 한 줄(검사를 돌았는지 보이게)
       if (kind === 'person_name') return mine.length || names?.answered().length || options.namesNone ? nameItem(mine, names) : null;
@@ -355,7 +394,7 @@ export function checkList(hits: CheckHit[], options: { roster?: RosterSummary | 
           mine.length && kind === 'placeholder' ? h('p', { class: 'adm-help', 'data-check-note': '' }, PLACEHOLDER_NOTE) : null,
           mine.length && kind === 'roster_name' ? h('p', { class: 'adm-help', 'data-check-note': '' }, ROSTER_NAME_NOTE) : null,
           mine.length
-            ? h('ul', { class: 'adm-check-hits' }, mine.map((x) => h('li', { 'data-check-hit': '' }, kind === 'placeholder' ? placeholderLine(x) : kind === 'roster_name' ? rosterNameLine(x) : hitLine(x))))
+            ? h('ul', { class: 'adm-check-hits' }, mine.map((x) => h('li', { 'data-check-hit': '' }, kind === 'placeholder' ? placeholderLine(x) : kind === 'roster_name' || kind === 'roster_score' ? rosterNameLine(x) : hitLine(x))))
             : null,
         ),
       );
