@@ -6,6 +6,7 @@
  * - ① 자료 넣기: 파일 · 사진 · 메모 한 화면, 읽지 못한 한글 파일 안내(까닭 + PDF로 저장), PDF · 사진 개인정보 안내, 보내기 전 가리기(전화번호), 사람 이름 물음 → name_answers
  * - ② AI 제안(학급개설안내) · [다른 종류 ▾] · [이대로]
  * - ③ 노란 칸(짐작) · [맞음] 전 다음 막기 · "자료의 어디서" → 원문 자리 · 글에 넣지 않은 것 · 비우기 · [처음부터 다시] · [직접 쓰기로 계속]
+ *   · [노란 칸 n곳 모두 맞음] · 되돌리기 · 파일 자료 이름 물음(name_suspects) · 반 40개 접기 · 수업 살펴보기 관문
  * - ④ 글 만들기로 넘기기: 반 칸 · 제목 · 본문 이어받기, 기기 보관본에 자료 원문 없음, 확인 요청 때 post_sources.input.extract(가린 원문 · 사실 조각)
  * - ⑤ 원장님 확인 화면: 원문 · 만든 글 나란히(360 탭 · 1280 두 칸), 사실 조각 → 원문 자리 강조
  * - .docx(이 기기에서 글자 뽑기) · PDF(파일째, 칸은 "확인 필요") · 배포 전(404) 안내
@@ -817,6 +818,177 @@ test('360px 자료 읽기 꺼짐(mode_off): 화면이 깨지지 않고 쉬운 �
   assert.equal(fnCalls(log).length, 0);
   await checkScreen(page, '① 꺼짐 360', 360);
   await shot(page, '15-off-360.png');
+});
+
+// ── ③ 확인(C1): 이름 물음 · 모두 맞음 · 반 접기 · 관문 ───────────
+for (const width of [360, 1280]) {
+  test(`${width}px 새 판 ③ 이름 물음(파일 자료 name_suspects): 수업 살펴보기와 같은 상자 · 글자, 답 전에는 다음 막음, "이름 아님"이면 그 문장을 다시 넣음`, async () => {
+    const page = await newPage(width);
+    const fake = extractFn({ build: true });
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': fake } });
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 안내문.jpg', mimeType: 'image/jpeg', buffer: await photo() });
+    await page.locator('[data-mf-chosen="image"]').waitFor();
+    await page.getByLabel('메모 붙여넣기').fill('[가짜:이름의심] 3월 2일 개강 중1 심화수학 화목 5시~7시 안내입니다');
+    await readOn(page);
+    await stage(page, 'kind');
+    assert.equal(fnCalls(log)[0].body.files.length, 1);
+    await page.locator('[data-mf-keep]').click();
+    await stage(page, 'check');
+    const box = page.locator('[data-ai-ask="output"]');
+    assert.equal(await box.locator('.adm-ask__title').textContent(), '사람 이름인지 확인해 주세요(AI 가 쓴 문장)');
+    assert.deepEqual(await box.locator('[data-ai-ask-item]').evaluateAll((els) => els.map((e) => e.dataset.aiAskItem)), ['노가비', '도가람']);
+    assert.match(await box.locator('[data-ai-ask-item="노가비"]').textContent(), /요점 1에서 찾음/);
+    assert.ok(!(await page.locator('[data-mf-made]').textContent()).includes('노가비'), '답 전에 이름 의심 문장이 글에 있음');
+    // 답 전에는 다음으로 가지 않는다
+    await page.locator('[data-mf-next]').click();
+    assert.equal(await errorText(page), '사람 이름인지 먼저 답해 주세요.');
+    assert.equal(await page.evaluate(() => document.activeElement?.dataset.action), 'ask-yes', '물음 첫 단추로 초점');
+    await checkScreen(page, `③ 이름 물음 ${width}`, width);
+    await shot(page, `16-names-${width}.png`);
+    await box.locator('[data-ai-ask-item="노가비"] [data-action="ask-no"]').click();
+    await box.locator('[data-ai-ask-item="도가람"] [data-action="ask-yes"]').click();
+    assert.equal(await box.locator('[data-ai-ask-left]').getAttribute('data-ai-ask-left'), '0');
+    assert.ok((await page.locator('[data-mf-made]').textContent()).includes('담임 노가비 안내입니다'), '"이름 아님" 문장을 다시 넣지 않음');
+    await shot(page, `16-names-done-${width}.png`);
+    for (let i = 0; i < 20 && (await page.locator('[data-mf-ok]').count()) > 0; i++) await page.locator('[data-mf-ok]').first().click();
+    await page.locator('[data-mf-next]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    // 요약(첫 요점)은 미리보기 칸이라 기기 보관본으로 본다
+    await page.waitForTimeout(800);
+    const kept = await draftText(page);
+    assert.ok(kept.includes('담임 노가비 안내입니다') && !kept.includes('도가람'), kept);
+  });
+}
+
+test('360px ③ [노란 칸 n곳 모두 맞음] · [모두 맞음 되돌리기](글 만들기 메모 채우기와 같은 글자)', async () => {
+  const page = await newPage(360);
+  await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn() } });
+  await page.goto(`${base}/admin/make-from/`);
+  await stage(page, 'input');
+  await page.getByLabel('메모 붙여넣기').fill(M1);
+  await readOn(page);
+  await stage(page, 'kind');
+  await page.locator('[data-mf-keep]').click();
+  await stage(page, 'check');
+  const all = page.locator('[data-mf-ok-all]');
+  assert.equal(await all.textContent(), '노란 칸 3곳 모두 맞음');
+  await shot(page, '17-ok-all-360.png');
+  await all.click();
+  assert.equal(await page.locator('[data-mf-yellow]').count(), 0);
+  assert.equal(await page.locator('[data-mf-pending]').getAttribute('data-mf-pending'), '0');
+  assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-mf-ok-all-undo')), true, '되돌리기로 초점');
+  assert.equal(await page.locator('[data-mf-announce]').textContent(), '노란 칸 3곳을 맞음으로 했습니다. 틀린 곳이 있으면 [모두 맞음 되돌리기]를 누르세요.');
+  await checkScreen(page, '③ 모두 맞음 360', 360);
+  await page.locator('[data-mf-ok-all-undo]').click();
+  assert.equal(await page.locator('[data-mf-yellow]').count(), 3);
+  assert.equal(await page.locator('[data-mf-announce]').textContent(), '모두 맞음을 되돌렸습니다. 노란 칸을 하나씩 확인해 주세요.');
+  // 하나만 남으면 모두 맞음 단추는 없다(하나씩)
+  await page.locator('[data-mf-ok="c.0.start_time"]').click();
+  await page.locator('[data-mf-ok="c.0.end_time"]').click();
+  assert.equal(await page.locator('[data-mf-ok-all]').count(), 0);
+});
+
+/** 반 40개 표(반 5 · 17 은 연도 없는 개강일 = 노란 칸, 반 9 는 과목 없음 = 빈 필수 칸) */
+const DOCX_40 = docx(
+  [
+    P('[가짜] 겨울 40반 안내', 'Title'),
+    TBL([
+      ['반', '과목', '학년', '요일', '시간', '개강일'],
+      ...Array.from({ length: 40 }, (_, k) => {
+        const i = k + 1;
+        return [`[가짜] 반${i}`, i === 9 ? '' : i % 2 ? '수학' : '과학', `중${(i % 3) + 1}`, '화, 목', '17:00~19:00', i === 5 || i === 17 ? '3월 2일' : '2027-03-02'];
+      }),
+    ]),
+  ].join(''),
+);
+
+test('360px 반 40개: 반마다 접은 줄(노란 칸 · 빈 필수 칸 수) · 노란 칸 반만 펼침 · [확인할 반] · 막히면 그 반을 펼치고 그 칸으로 · 길이', async () => {
+  const page = await newPage(360);
+  await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, functions: { 'ai-extract': extractFn({ build: true }) } });
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  await page.locator('[data-mf-hint]').selectOption('class_open');
+  await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 40반.docx', mimeType: DOCX_MIME, buffer: DOCX_40 });
+  await page.locator('[data-mf-chosen="docx"]').waitFor();
+  await readOn(page);
+  await stage(page, 'kind');
+  if ((await page.locator('[data-mf-suggest]').getAttribute('data-mf-suggest')) !== 'class_open') {
+    await page.locator('[data-mf-other] summary').click();
+    await page.locator('[data-mf-kind="class_open"]').click();
+  } else await page.locator('[data-mf-keep]').click();
+  await stage(page, 'check');
+  const folds = page.locator('details[data-mf-class]');
+  assert.equal(await folds.count(), 40);
+  const opened = await page.locator('details[data-mf-class][open]').evaluateAll((els) => els.map((e) => e.dataset.mfClass));
+  assert.deepEqual(opened, ['4', '16'], '노란 칸이 있는 반만 펼침');
+  assert.equal(await page.locator('[data-mf-class="4"] [data-mf-class-line]').textContent(), '노란 칸 1');
+  assert.equal(await page.locator('[data-mf-class="8"] [data-mf-class-line]').textContent(), '빈 필수 칸 1', '접은 줄에도 빈 필수 칸');
+  assert.equal(await page.locator('[data-mf-class="8"]').getAttribute('open'), null);
+  assert.equal(await page.locator('[data-mf-class="0"] [data-mf-class-line]').textContent(), '확인 끝');
+  assert.match(await page.locator('[data-mf-class="0"] summary').textContent(), /^반 1 · \[가짜\] 반1 · 화 · 목 · 17:00/);
+  const h0 = await page.evaluate(() => document.documentElement.scrollHeight);
+  await checkScreen(page, '③ 반 40개 360', 360);
+  await shot(page, '18-classes40-360.png');
+  // [확인할 반]: 노란 칸 · 빈 필수 칸이 있는 반 셋
+  await page.locator('[data-mf-class-filter="todo"]').click();
+  assert.deepEqual(await folds.evaluateAll((els) => els.map((e) => e.dataset.mfClass)), ['4', '8', '16']);
+  assert.equal(await page.locator('[data-mf-class-filter="todo"]').getAttribute('aria-pressed'), 'true');
+  await shot(page, '18-classes40-todo-360.png');
+  // 막힘: 노란 칸 반을 접은 채 [이어서 글 만들기] → 그 반을 펼치고 그 [맞음]으로 초점
+  await page.locator('[data-mf-class-filter="all"]').click();
+  await page.locator('[data-mf-class="4"] > summary').click();
+  await page.locator('[data-mf-class="16"] > summary').click();
+  assert.equal(await page.locator('details[data-mf-class][open]').count(), 0);
+  await page.locator('[data-mf-next]').click();
+  assert.match(await errorText(page), /노란 칸 2곳을 아직 확인하지 않았습니다/);
+  assert.equal(await page.locator('[data-mf-class="4"]').getAttribute('open'), '');
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.mfOk), 'c.4.start_date', '막은 반의 노란 칸으로 초점');
+  await page.locator('[data-mf-ok="c.4.start_date"]').click();
+  assert.equal(await page.locator('[data-mf-class="16"]').getAttribute('open'), '', '다음 노란 칸의 반도 펼침');
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.mfOk), 'c.16.start_date');
+  await page.locator('[data-mf-ok="c.16.start_date"]').click();
+  // 노란 칸이 없고 모두 접혔을 때 길이
+  for (const i of ['4', '16']) if ((await page.locator(`[data-mf-class="${i}"]`).getAttribute('open')) !== null) await page.locator(`[data-mf-class="${i}"] > summary`).click();
+  const h1 = await page.evaluate(() => document.documentElement.scrollHeight);
+  const part = (sel) => page.evaluate((q) => Math.round(document.querySelector(q)?.getBoundingClientRect().height ?? 0), sel);
+  const [facts, made, src] = [await part('[data-mf-facts]'), await part('[data-mf-made]'), await part('[data-source-view]')];
+  console.log(`  반 40개 ③ 길이(360): 처음 ${h0}px · 모두 접음 ${h1}px — 칸(반 접은 줄) ${facts}px · 만든 글 ${made}px · 자료 원문 ${src}px`);
+  // 반 칸(접은 줄 40개)은 3,000px 아래. 원문 · 사실 조각 목록 길이는 editor/source-view.ts 몫(보고에 따로)
+  assert.ok(facts < 3000, `${facts}px`);
+  await shot(page, '18-classes40-folded-360.png');
+  await page.locator('[data-mf-next]').click();
+  await page.locator('[data-write-step="info"]').waitFor();
+  assert.equal(await page.locator('[data-class-row]').count(), 40);
+});
+
+test('360px AI 가 수업 살펴보기로 보면 ② · ③ 에 글 만들기로 가는 관문(사진 · 글자는 넘기지 않음)', async () => {
+  const page = await newPage(360);
+  const real = extractFn();
+  await mock(page, ref, {
+    admin: MANAGER,
+    tables: { posts: [] },
+    functions: { 'ai-extract': async (b) => {
+      const out = await real(b);
+      if (out?.extracted) out.extracted.kind_suggest = 'class_look';
+      return out;
+    } },
+  });
+  await page.goto(`${base}/admin/make-from/`);
+  await page.getByLabel('메모 붙여넣기').fill(`${M1} 문의 ${PHONE}`);
+  await readOn(page);
+  await stage(page, 'kind');
+  const gate = page.locator('[data-mf-gate="class_look"]');
+  assert.match(await gate.textContent(), /사진 얼굴 가리기를 거쳐야 해서 글 만들기 화면에서 씁니다/);
+  assert.equal(await gate.locator('[data-mf-gate-go]').getAttribute('href'), '/admin/write/?template=class_look');
+  assert.equal(await page.locator('[data-mf-stage]').getAttribute('data-mf-stage'), 'kind');
+  await checkScreen(page, '② 관문 360', 360);
+  await shot(page, '19-gate-kind-360.png');
+  await page.locator('[data-mf-keep]').click();
+  await stage(page, 'check');
+  assert.equal(await page.locator('[data-mf-stage]').getAttribute('data-mf-template'), 'general_notice');
+  assert.equal(await page.locator('[data-mf-gate="class_look"]').count(), 1, '③ 에도 관문');
 });
 
 for (const width of [360, 1280]) {

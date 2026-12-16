@@ -39,6 +39,7 @@ import {
   yellowKeys,
   type MfExtracted,
 } from '../make-from-read.ts';
+import { FOLD_MIN, MF_CHECK_TEXT, classLine, classOf, classStates, nameAsks, namesOpen, restoredWheres, stateLine, whereKey, withNames } from '../make-from-check.ts';
 import { MF_FILES_TEXT, addBlock, filesOf, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files.ts';
 import { SOURCE_TEXT, findQuote, quoteSpans, readExtractRecord, sourceLabel } from '../editor/source-view.ts';
 import { EMPTY_EVENT_FORM } from '../post-event-input.ts';
@@ -638,4 +639,95 @@ test('파일 목록: 차례 바꾸기 · 빼기 · 글자 잇기(파일 이름�
   assert.equal(j?.source, 'docx');
   assert.equal(j?.text, '== 문서 1 ==\n[가짜] 첫 문서\n\n== 문서 2 ==\n[가짜] 둘째 문서\n\n== 메모 ==\n[가짜] 메모 한 줄');
   assert.ok(!j?.text.includes('자료2'), '파일 이름은 보내지 않는다');
+});
+
+// ── ③ 확인(C1): 파일 자료 이름 물음 · 반 접기 ─────────────────────────────
+
+test('이름 물음(파일 자료): 서버 가짜 응답의 name_suspects → 낱말마다 한 줄, "이름이 아닙니다"면 그 자리에 다시 넣고 "이름입니다"면 빈칸 그대로', async () => {
+  // 글자 + 사진(파일이 있을 때만 서버가 이름 의심 문장을 돌려준다). 사진 바이트는 가짜 모드에서 읽지 않는다
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...Array(64).fill(0)]).toString('base64');
+  const body = await send({ center_id: 'songdo', post_id: null, source: 'memo', text: '[가짜:이름의심] 3월 2일 개강 중1 심화수학 화목 5시~7시 안내입니다', files: [{ mime: 'image/png', data: png }] });
+  const r = readExtractResponse(body);
+  assert.equal(r.kind, 'done');
+  if (r.kind !== 'done') return;
+  assert.deepEqual(
+    r.name_suspects.map((s) => [s.where, s.words]),
+    [
+      ['points.0', ['노가비']],
+      ['tables.0.rows.0.0', ['도가람']],
+    ],
+  );
+  const asks = nameAsks(r.name_suspects, whereLabel);
+  assert.deepEqual(
+    asks.map((a) => [a.key, a.field]),
+    [
+      ['노가비', '요점 1'],
+      ['도가람', '표 1'],
+    ],
+  );
+  assert.ok(asks[0].before.includes('담임') && asks[0].after.startsWith(' 안내'), JSON.stringify(asks[0]));
+  const x = r.extracted;
+  assert.equal(x.points.length, 1, '이름 의심 요점은 비워 옴');
+  assert.equal(x.tables.length, 0, '칸이 모두 빈 표는 서버가 통째로 뺌');
+  // 아직 답 없음 · "이름입니다" → 그대로
+  assert.equal(withNames(x, r.name_suspects, noAnswers()), x);
+  assert.equal(namesOpen(asks, noAnswers()), 2);
+  const yes = { names: ['노가비'], notNames: ['도가람'] };
+  const y = withNames(x, r.name_suspects, yes);
+  assert.equal(y.points.length, 1, '"이름입니다" 자리는 빈칸 그대로');
+  assert.equal(y.tables.length, 0, '넣을 표가 없으면 넣지 않음');
+  assert.equal(restoredWheres(x, r.name_suspects, yes).size, 0, '넣지 못한 자리는 "비워 둔 곳"에 남김');
+  assert.equal(namesOpen(asks, yes), 0);
+  const no = { names: [], notNames: ['노가비', '도가람'] };
+  const z = withNames(x, r.name_suspects, no);
+  assert.deepEqual(
+    z.points.map((p) => p.text),
+    ['가짜 응답입니다. 담임 노가비 안내입니다.', '가짜 응답입니다. 수업을 안내합니다.'],
+    '요점은 제 번호 자리(첫째)에',
+  );
+  assert.equal(x.points.length, 1, '원본은 그대로(복사본에 넣음)');
+  assert.deepEqual([...restoredWheres(x, r.name_suspects, no)], ['points.0']);
+  // 표 칸: 표가 남아 있으면 빈 칸에 넣는다
+  const withTable = { ...x, tables: [{ caption: '', head: ['담당', '반'], rows: [['', '[가짜] 중1']] }] };
+  const t = withNames(withTable, r.name_suspects, no);
+  assert.deepEqual(t.tables[0].rows[0], ['원장 도가람', '[가짜] 중1']);
+  assert.ok(composeText(t, true).body.includes('원장 도가람'));
+});
+
+test('이름 물음: 칸(반 · 일정) 자리는 돌려받은 칸으로, [비우기]를 누른 칸은 다시 채우지 않음 · where → 칸 열쇠', () => {
+  assert.equal(whereKey('facts.classes.2.name'), 'c.2.name');
+  assert.equal(whereKey('facts.event.place'), 'ev.place');
+  assert.equal(whereKey('facts.dates.0.label'), 'd.0.label');
+  assert.equal(whereKey('points.1'), null);
+  const x = readExtracted({ ...SAMPLE, facts: { ...SAMPLE.facts, classes: [{ ...CLASS, name: E('pending_name') }] } });
+  const list = [{ where: 'facts.classes.0.name', words: ['가람'], text: '', field: { value: '[가짜] 가람반', quote: '가람반', status: 'guess' as const, guess: ['year'], problem: null } }];
+  const asks = nameAsks(list, whereLabel);
+  assert.deepEqual([asks[0].key, asks[0].field, asks[0].before, asks[0].after], ['가람', '반 1 반 이름', '[가짜] ', '반']);
+  const no = { names: [], notNames: ['가람'] };
+  const y = withNames(x, list, no);
+  assert.equal(y.facts.classes[0].name.value, '[가짜] 가람반');
+  assert.ok(yellowKeys(y, 'class_open').includes('c.0.name'), '돌려받은 칸이 짐작이면 노란 칸');
+  assert.equal(withNames(x, list, no, new Set(['c.0.name'])).facts.classes[0].name.status, 'empty', '비운 칸은 그대로');
+});
+
+test(`반 접기: 반 ${FOLD_MIN}개 이상이면 접은 줄 — 반 이름 · 요일 · 시각, 노란 칸 · 빈 필수 칸 수(맞음 누르면 줄어듦)`, () => {
+  const x = readExtracted({
+    ...SAMPLE,
+    facts: { ...SAMPLE.facts, classes: [CLASS, { ...CLASS, name: E(), start_time: F('16:00', '16:00'), end_time: F('18:00', '18:00'), start_date: F('2027-03-03', '2027-03-03') }] },
+  });
+  const s = classStates(x, 'class_open', new Set());
+  assert.deepEqual(s, [
+    { yellow: 3, empty: 0 },
+    { yellow: 0, empty: 1 },
+  ]);
+  assert.deepEqual(classStates(x, 'class_open', new Set(['c.0.start_time', 'c.0.end_time']))[0], { yellow: 1, empty: 0 });
+  assert.deepEqual(classStates(x, 'general_notice', new Set())[0].yellow, 0, '반 칸이 없는 틀은 노란 칸 없음');
+  assert.equal(classLine(x.facts.classes[0], 0), '반 1 · 중1 심화수학 · 화 · 목 · 17:00');
+  assert.equal(classLine(x.facts.classes[1], 1), `반 2 · ${MF_CHECK_TEXT.noName} · 화 · 목 · 16:00`);
+  assert.equal(stateLine(s[0]), '노란 칸 3');
+  assert.equal(stateLine(s[1]), '빈 필수 칸 1');
+  assert.equal(stateLine({ yellow: 2, empty: 1 }), '노란 칸 2 · 빈 필수 칸 1');
+  assert.equal(stateLine({ yellow: 0, empty: 0 }), '확인 끝');
+  assert.equal(classOf('c.12.days'), 12);
+  assert.equal(classOf('d.0.date'), null);
 });
