@@ -5,11 +5,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BUILD, FILE_MAX_BYTES, FILES_MAX, FILES_WITH_TEXT_MAX, KINDS, PDF_MAX, PROMPT_VERSION, TEXT_MAX } from './config.ts';
-import { fileSourceOf, INPUT_MESSAGE, maskSource, parseRequest } from './request.ts';
+import { cleanLength, fileSourceOf, INPUT_MESSAGE, maskSource, parseRequest } from './request.ts';
 import { CLASSES_READ_RULE, filesLabel, geminiRequestBody, KIND_LABEL, MULTI_SOURCE_RULE, systemInstruction, userPayload } from './prompt.ts';
 import { fakeFetch, readFakeRequest } from './fake.ts';
 import { callGemini } from './gemini.ts';
-import { handle } from './handler.ts';
+import { envMissingResult, handle, internalResult } from './handler.ts';
+import { readFileSync } from 'node:fs';
 import { fakeFile, geminiOk, M1, reply } from './test-fixtures.mjs';
 
 const PNG = 'image/png';
@@ -22,7 +23,7 @@ const opts = { centerName: '송도센터', kindHint: null, today: '2026-12-16', 
 
 test('설정 값: 파일 6 · 글자와 함께 5 · PDF 1 · 워드 40,000 · 설치본 표시', () => {
   assert.deepEqual([FILES_MAX, FILES_WITH_TEXT_MAX, PDF_MAX, TEXT_MAX.docx], [6, 5, 1, 40_000]);
-  assert.equal(PROMPT_VERSION, 'ai-extract-2026-12-16-a');
+  assert.equal(PROMPT_VERSION, 'ai-extract-2026-12-16-b');
   assert.match(BUILD, /^ai-extract-build-\d{4}-\d{2}-\d{2}-[a-z]$/);
   for (const code of ['too_many_files', 'too_many_pdfs', 'files_too_large', 'source_mismatch', 'bad_classes_read']) assert.ok(INPUT_MESSAGE[code], code);
 });
@@ -102,25 +103,26 @@ test('글 종류: 센터 이모저모(center_misc) · 학습노트(study_note)�
 
 // ── 요청 본문 ─────────────────────────────────────────
 
-test('요청 본문: 파일 여럿은 차례대로 inlineData 조각, 그다음 글 한 조각 · 자료 글에 파일 수 · 차례 안내', () => {
+test('요청 본문: 파일 여럿은 차례대로 "자료 n" 이름표 + inlineData 조각, 그다음 글 한 조각 · 자료 글에 파일 수 · 차례 안내', () => {
   const r = parseRequest({ center_id: 'songdo', source: 'pdf', files: [f(PNG), f(PDF), f(JPG)] });
   const m = maskSource(r.value);
   const body = geminiRequestBody(m, r.value.files, opts);
   const parts = body.contents[0].parts;
-  assert.equal(parts.length, 4);
+  assert.equal(parts.length, 7);
   assert.deepEqual(
-    parts.slice(0, 3).map((p) => p.inlineData.mimeType),
-    [PNG, PDF, JPG],
+    parts.slice(0, 6).map((p) => p.text ?? p.inlineData.mimeType),
+    ['자료 1', PNG, '자료 2', PDF, '자료 3', JPG],
   );
-  const payload = JSON.parse(parts[3].text.split('\n')[1]);
+  const payload = JSON.parse(parts[6].text.split('\n')[1]);
   assert.equal(payload['자료 글'], '앞에 붙인 파일 3개(PDF 1개 · 사진 · 캡처 2개 — 자료 1~3, 차례대로)');
-  for (const x of r.value.files) assert.equal(parts[3].text.includes(x.data), false);
+  for (const x of r.value.files) assert.equal(parts[6].text.includes(x.data), false);
   assert.ok(body.system_instruction.parts[0].text.includes(MULTI_SOURCE_RULE));
   // 파일 하나 · null · 목록 하나는 지금과 같은 모양
   const one = parseRequest({ center_id: 'songdo', source: 'image', file: f(PNG) }).value;
   const a = geminiRequestBody(maskSource(one), one.files, opts);
   const b = geminiRequestBody(maskSource(one), one.files[0], opts);
   assert.deepEqual(a, b);
+  assert.equal(a.contents[0].parts.length, 2, '파일 하나만이면 이름표 없음');
   assert.equal(JSON.parse(a.contents[0].parts[1].text.split('\n')[1])['자료 글'], '앞에 붙인 파일');
 });
 
@@ -129,8 +131,11 @@ test('요청 본문: 글자 + 파일은 파일 조각 다음 글, 자료 글은 
   const m = maskSource(r.value);
   const body = geminiRequestBody(m, r.value.files, opts);
   const parts = body.contents[0].parts;
-  assert.equal(parts.length, 3);
-  const payload = JSON.parse(parts[2].text.split('\n')[1]);
+  assert.deepEqual(
+    parts.map((p) => p.text?.slice(0, 4) ?? p.inlineData.mimeType),
+    ['자료 1', PNG, '자료 2', JPG, '아래 J'],
+  );
+  const payload = JSON.parse(parts[4].text.split('\n')[1]);
   assert.equal(payload['자료 글'].includes('010-1234-5678'), false, '글자는 보내기 전에 가린다');
   assert.equal(payload['붙인 파일'], '앞에 붙인 사진 · 캡처 2개(자료 1~2, 차례대로). 이 자료 글은 자료 3이다.');
   assert.equal(filesLabel([{ mime: PDF }]), 'PDF 1개');
@@ -225,7 +230,7 @@ test('흐름: 글자 + 파일은 extract_mixed, 기록에 가린 글과 파일 �
   assert.equal(closed.begins.length, 0);
 });
 
-test('흐름: 글자 + 파일 응답은 파일 자료처럼 맞댄다 — 글자에 없는 quote 의 칸을 버리지 않고 "확인 필요"(P2 전 임시)', async () => {
+test('흐름: 글자 + 파일 응답은 quote 마다 — 글자에 없는 quote 의 칸은 버리지 않고 "확인 필요"', async () => {
   const raw = reply({ facts: { classes: [{ name: { value: '', quote: '' }, subject: { value: '수학', quote: '[가짜] 사진 속 과목 수학' }, grade: { value: '', quote: '' }, days: { value: '', quote: '' }, start_time: { value: '', quote: '' }, end_time: { value: '', quote: '' }, start_date: { value: '', quote: '' } }], event: null, dates: [] } });
   const w = world(LIVE, geminiOk(raw));
   const r = await call(w, { center_id: 'songdo', source: 'memo', text: '[가짜] 겨울 반 안내', files: [f(PNG)] });
@@ -235,12 +240,52 @@ test('흐름: 글자 + 파일 응답은 파일 자료처럼 맞댄다 — 글자
   assert.equal(r.body.rejected_quotes, 0);
 });
 
-test('흐름: 워드 40,000자는 받고 AI 에 자르지 않고 보내며, 기록은 20,000바이트 안', async () => {
+test('흐름(#162 검토 권고 1): 글자 + 사진에서 글자 자료에 없는 값(12월 27일 · 정원 30명)은 칸 check · 표 칸 file_cells, 글자 자료에 있는 값은 ok', async () => {
+  const text = '[가짜] 겨울 반 안내 중1 심화수학 화목';
+  const raw = reply({
+    points: [{ text: '가짜 응답입니다. 수업을 안내합니다.', quotes: ['중1 심화수학', '[가짜] 사진 속 일정'] }],
+    tables: [{ caption: '', head: ['반', '날짜', '정원'], rows: [['중1 심화수학', '12월 27일', '30명']] }],
+    facts: {
+      classes: [{ name: { value: '', quote: '' }, subject: { value: '수학', quote: '중1 심화수학' }, grade: { value: '', quote: '' }, days: { value: '', quote: '' }, start_time: { value: '', quote: '' }, end_time: { value: '', quote: '' }, start_date: { value: '', quote: '' } }],
+      event: { date: { value: '2026-12-27', quote: '12월 27일' }, end_date: { value: '', quote: '' }, start_time: { value: '', quote: '' }, end_time: { value: '', quote: '' }, place: { value: '', quote: '' }, target: { value: '', quote: '' }, capacity: { value: '30', quote: '정원 30명' } },
+      dates: [],
+    },
+  });
+  const w = world(LIVE, geminiOk(raw));
+  const r = await call(w, { center_id: 'songdo', source: 'memo', text, files: [f(PNG)] });
+  assert.equal(r.body.ok, true, JSON.stringify(r.body).slice(0, 300));
+  const e = r.body.extracted;
+  assert.deepEqual([e.facts.classes[0].subject.status, e.facts.event.date.status, e.facts.event.capacity.status], ['ok', 'check', 'check']);
+  assert.deepEqual(e.tables[0].file_cells, [[0, 1], [0, 2]]);
+  assert.deepEqual([e.points[0].grounded, e.points[0].file_quotes], [true, ['[가짜] 사진 속 일정']]);
+  // 글자만이면 같은 응답의 자료에 없는 값은 빈칸(지금과 같음)
+  const t = await call(world(LIVE, geminiOk(raw)), { center_id: 'songdo', source: 'memo', text });
+  assert.equal(t.body.extracted.facts.event, null);
+  assert.deepEqual(t.body.extracted.tables[0].rows, [['중1 심화수학', '', '']]);
+});
+
+test('흐름: 워드 40,000자(정확히)는 받고 AI 에 자르지 않고 보내며, 기록은 20,000바이트 안 · 40,001자는 거절', async () => {
   const w = world(LIVE);
-  const text = `[가짜] ${'가나다라 마바사 '.repeat(4000)}`.slice(0, 40_000);
+  const text = `[가짜] ${'가나다라 마바사 '.repeat(4500)}`.slice(0, 39_999) + '끝';
+  assert.equal(cleanLength(text), 40_000);
+  const over = await call(world(LIVE), { center_id: 'songdo', source: 'docx', text: `${text}가` });
+  assert.deepEqual([over.body.ok, over.body.code], [false, 'docx_too_long']);
   const r = await call(w, { center_id: 'songdo', source: 'docx', text });
   assert.equal(r.body.ok, true, JSON.stringify(r.body).slice(0, 300));
   const payload = JSON.parse(JSON.parse(w.fetches[0].init.body).contents[0].parts[0].text.split('\n')[1]);
   assert.equal([...payload['자료 글']].length, [...text.trim()].length);
   assert.ok(new TextEncoder().encode(JSON.stringify(w.begins[0].p_input_masked)).length < 20_000);
+});
+
+test('index.ts 오류 응답(#162 검토 권고 3): 설정 값 빠짐 · 함수 안 예외도 build 를 담고, index.ts 는 이 함수로 답한다', () => {
+  for (const [r, code] of [
+    [envMissingResult(), 'env_missing'],
+    [internalResult(), 'internal'],
+  ]) {
+    assert.deepEqual([r.status, r.body.ok, r.body.reason, r.body.code, r.body.build, r.body.run_id, r.body.masked], [200, false, 'error', code, BUILD, null, null]);
+    assert.ok(r.body.message.length > 0);
+  }
+  const src = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
+  assert.ok(src.includes('envMissingResult()') && src.includes('internalResult()'));
+  assert.equal(/json\(\d+,\s*\{/u.test(src), false, 'index.ts 안에서 응답 본문을 따로 만들지 않는다(build 빠짐 막이)');
 });
