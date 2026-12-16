@@ -96,15 +96,15 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
     photos = read.parts;
   }
 
-  // 4-2) 되묻기는 한 글에 한 번(재작업 A-2): 이 글의 앞선 기록(ai_runs.output_masked.kind = 'questions')이 있으면 이번 처음 걸음은 물음 없이 글을 쓰게 한다.
-  //      기록을 읽지 못하면 물은 것으로 본다(물음 없이 글 — 비용 · 횟수 쪽으로 안전)
+  // 4-2) 앞서 물음을 낸 글인가(알림만 — asked_before). 실제 AI 1판(F5-2) 뒤 바꿈: 물음을 보여 줬다는 것만으로 답 없이 글을 쓰지 않는다.
+  //      선생님이 창을 닫았다 다시 누른 처음 걸음도 물을 수 있고, 글은 답함 · 건너뜀(answers 걸음)이나 AI 가 자료가 충분하다고 볼 때만 나온다.
+  //      한 번 답을 받은 뒤 다시 묻지 않는 것은 answers · again 걸음의 응답 모양(물음 칸 없음)이 지킨다. 기록을 읽지 못하면 false(물음 여부와 무관)
   let asked = false;
   if (data.step === 'first' && deps.askedBefore && typeof req.post_id === 'number') {
     try {
       asked = await deps.askedBefore(req.post_id);
     } catch {
       deps.log('db_read_asked');
-      asked = true;
     }
   }
 
@@ -149,7 +149,7 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
       fetch: config.mode === 'fake' ? fakeFetch : deps.fetch,
       url: GEMINI_ENDPOINT(MODEL),
       apiKey: config.mode === 'fake' ? '' : (deps.env.GEMINI_API_KEY ?? '').trim(),
-      body: lookRequestBody(m, config.thinkingLevel, photos, asked),
+      body: lookRequestBody(m, config.thinkingLevel, photos),
       now: deps.now,
       sleep: deps.sleep,
       deadlineMs: deps.deadlineMs,
@@ -167,7 +167,7 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
   }
 
   // 7) 응답 해석
-  const out = parseLookOutput(result.draft.raw, data.step, data.photos.length, m.data.facts, !asked);
+  const out = parseLookOutput(result.draft.raw, data.step, data.photos.length, m.data.facts);
   if (!out) {
     await finish({ p_outcome: 'failed', p_output_masked: null, p_checks: null, p_error_code: 'bad_output_shape', p_http_status: result.status, ...tokens });
     deps.log('ai_bad_output_shape');

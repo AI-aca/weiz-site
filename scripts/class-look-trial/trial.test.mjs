@@ -1,5 +1,6 @@
 /**
- * trial.mjs 연결 시험: main 을 가짜 백엔드로 불러 실제 판 관문 · 막이 · 장부 이어 세기 · 토큰 미확인 비용 · 가짜 판 F6 표시를 지킨다.
+ * trial.mjs 연결 시험: main 을 가짜 백엔드로 불러 실제 판 관문 · 막이 · 장부 이어 세기 · 토큰 미확인 비용 · 가짜 판 F6 표시 ·
+ * 끊긴 뒤 다시 돌리기(장부 예약 줄 · 새 임시 글 · 요약 합침)를 지킨다.
  * 네트워크 · 운영 DB · 실제 AI 없음(백엔드 · 가격 문서 읽기 모두 가짜). 임시 폴더만 쓴다.
  * 실행: node --test scripts/class-look-trial/trial.test.mjs
  */
@@ -140,4 +141,75 @@ test('가짜 판: F6 불합격 줄에 "예상된 실패" 표시, 장부 · 상�
   for (const row of r.rows) assert.match(row.judge.notes[0], /예상된 실패/);
   assert.match(readFileSync(path.join(r.runDir, 'summary.md'), 'utf8'), /예상된 실패/);
   assert.equal(existsSync(path.join(dir, 'live-ledger.json')), false);
+});
+
+test('끊긴 뒤 다시 돌리기(1판 F5-2 · 장부 빠짐 · summary 덮어씀): 예약 줄은 ai_runs 로 채움 · 끝나지 않은 번은 새 임시 글 · 요약은 앞선 번과 합침', async () => {
+  const dir = setup({ ledger: { calls: 0, cost: 0, entries: [] } });
+  const runsByPost = new Map();
+  let nextRun = 1;
+  let nextPost = 1;
+  const created = [];
+  const sentPosts = [];
+  const backend = (killOn) => async () => {
+    let n = 0;
+    return {
+      login: async () => true,
+      limits: async () => ({ enabled: true }),
+      upload: async () => `https://example.invalid/storage/v1/object/public/media/songdo/posts/2026/${crypto.randomUUID()}.webp`,
+      fakeUrl: () => 'https://example.invalid/x.webp',
+      findPost: async () => ({ id: 1 }),
+      createPost: async () => {
+        created.push(nextPost);
+        return nextPost++;
+      },
+      savePost: async () => {},
+      invoke: async (body) => {
+        n += 1;
+        sentPosts.push(body.post_id);
+        // 서버는 기록을 남겼는데(ai_runs) 도구가 응답을 받기 전에 끊김
+        const id = nextRun++;
+        runsByPost.set(body.post_id, [...(runsByPost.get(body.post_id) ?? []), { id, tokens_prompt: 1000, tokens_output: 100, tokens_thought: 100 }]);
+        if (n === killOn) throw new Error('끊김');
+        return { ok: true, kind: 'draft', run_id: id, title: 't', summary: 's', body: '가'.repeat(560), concept: null, parts: { steps: [{ photos: [1] }, { photos: [2] }, { photos: [3] }] }, short: false };
+      },
+      run: async () => ({ tokens_prompt: 1000, tokens_output: 100, tokens_thought: 100 }),
+      runsForPost: async (postId) => runsByPost.get(postId) ?? [],
+    };
+  };
+  const argv = ['--live', '--round', '2', '--fixtures', dir, '--prices', path.join(dir, 'prices.json')];
+  const opts = (killOn) => ({ env: LIVE_ENV, canonicalDir: dir, makeBackend: backend(killOn), fetchText: async () => `[가짜] ${MODEL}`, log: () => {} });
+
+  // 1번째 실행: F1-1 은 끝, F1-2 는 부르는 중 끊김 → 장부에 예약 줄이 남는다(빠지지 않음)
+  const r1 = await main(argv, opts(2));
+  assert.equal(r1.failed, true);
+  let ledger = JSON.parse(readFileSync(path.join(dir, 'live-ledger.json'), 'utf8'));
+  assert.deepEqual(ledger.entries.map((e) => [e.key, e.status]), [['F1-1', 'done'], ['F1-2', 'pending']]);
+  assert.equal(ledger.calls, 2);
+  assert.ok(Math.abs(ledger.cost - (ledger.entries[0].cost + CALL_MAX_USD)) < 1e-12, '예약 줄은 $0.35 로 센다');
+  const state1 = JSON.parse(readFileSync(path.join(dir, 'live-state.json'), 'utf8'));
+  const oldPost = state1.posts['2:F1-2'];
+  assert.ok(oldPost && !state1.done['2:F1-2']);
+  let summary = JSON.parse(readFileSync(path.join(r1.runDir, 'summary.json'), 'utf8'));
+  assert.deepEqual(summary.rows.map((r) => r.key), ['F1-1']);
+
+  // 2번째 실행: 예약 줄을 그 글의 ai_runs 로 채우고, F1-2 는 새 임시 글로 다시
+  const r2 = await main(argv, opts(0));
+  assert.equal(r2.failed, false);
+  ledger = JSON.parse(readFileSync(path.join(dir, 'live-ledger.json'), 'utf8'));
+  assert.deepEqual(ledger.entries.map((e) => [e.key, e.status, e.run_id]), [['F1-1', 'done', 1], ['F1-2', 'done', 2], ['F1-2', 'done', 3]]);
+  assert.equal(ledger.entries[1].recovered, true);
+  assert.equal(ledger.calls, 3);
+  const state2 = JSON.parse(readFileSync(path.join(dir, 'live-state.json'), 'utf8'));
+  assert.notEqual(state2.posts['2:F1-2'], oldPost, '끝나지 않은 번은 앞의 글을 다시 쓰지 않는다');
+  assert.deepEqual(state2.abandoned['2:F1-2'], [oldPost]);
+  assert.equal(sentPosts.at(-1), state2.posts['2:F1-2']);
+  assert.equal(state2.done['2:F1-2'], true);
+  // 요약은 앞선 번(F1-1)의 줄과 합친다 — 호출 수 · 비용은 장부(이 판 3번)
+  summary = JSON.parse(readFileSync(path.join(r2.runDir, 'summary.json'), 'utf8'));
+  assert.deepEqual(summary.rows.map((r) => r.key), ['F1-1', 'F1-2']);
+  assert.equal(summary.totals.roundCalls, 3);
+  assert.equal(summary.runs.length, 2);
+  assert.deepEqual(summary.totals.tokens, { prompt: 2000, output: 200, thought: 200 });
+  const md = readFileSync(path.join(r2.runDir, 'summary.md'), 'utf8');
+  assert.ok(md.includes('| F1-1 |') && md.includes('| F1-2 |') && md.includes('이어 돌림 2번'), md);
 });

@@ -1773,20 +1773,22 @@ test('AI_LIMITS_FOR: admission_info 만 1-E 값, 나머지 틀 · 틀 없음은 
   assert.deepEqual({ ...AI_LIMITS }, { title: 40, summary: 120, paragraph: 300, body: 600, paragraphs: 4 });
 });
 
-test('AI_LIMITS_FOR: class_look 은 계획서 2-2 값(문단 6 · 문단 90 · 본문 470, 띄어쓰기 뺀) · CLASS_LOOK_LIMITS 와 맞음', () => {
+test('AI_LIMITS_FOR: class_look 은 1판 뒤 목표 값(문단 7 · 문단 120 · 본문 560, 띄어쓰기 뺀) · CLASS_LOOK_LIMITS 와 맞음', () => {
   const L = AI_LIMITS_FOR('class_look');
-  assert.deepEqual({ ...L }, { title: 40, summary: 120, paragraph: 90, paragraphs: 6, body: 470 });
+  assert.deepEqual({ ...L }, { title: 40, summary: 120, paragraph: 120, paragraphs: 7, body: 560 });
   assert.equal(L.paragraph, CLASS_LOOK_LIMITS.step);
   assert.equal(L.paragraphs, 1 + CLASS_LOOK_LIMITS.stepsMax + 1);
   assert.deepEqual(
-    [CLASS_LOOK_LIMITS.intro, CLASS_LOOK_LIMITS.closing, CLASS_LOOK_LIMITS.concept, CLASS_LOOK_LIMITS.photosMax, CLASS_LOOK_LIMITS.questions],
-    [80, 90, 200, 12, 3],
+    [CLASS_LOOK_LIMITS.intro, CLASS_LOOK_LIMITS.closing, CLASS_LOOK_LIMITS.concept, CLASS_LOOK_LIMITS.photosMax, CLASS_LOOK_LIMITS.questions, CLASS_LOOK_LIMITS.stepsMax],
+    [90, 120, 260, 12, 3, 5],
   );
-  // 문단 하나 91자 · 문단 7개는 막고, 90자 문단 5개(450자)는 통과
-  const ok = aiTextCheck({ title: '안내', summary: '요약입니다.', body: Array(5).fill('탐'.repeat(90)).join('\n\n') }, { limits: L });
+  // 목표(띄어쓰기 포함 500~650)는 막이 값(띄어쓰기 뺀 560) 안에 든다 — 띄어쓰기를 빼면 650자 글도 560 아래
+  assert.ok(CLASS_LOOK_LIMITS.bodyWantMin < CLASS_LOOK_LIMITS.bodyWantMax && CLASS_LOOK_LIMITS.bodyMin < CLASS_LOOK_LIMITS.bodyWantMin);
+  // 문단 하나 121자 · 문단 8개는 막고, 110자 문단 5개(550자)는 통과
+  const ok = aiTextCheck({ title: '안내', summary: '요약입니다.', body: Array(5).fill('탐'.repeat(110)).join('\n\n') }, { limits: L });
   assert.deepEqual(ok.hits, []);
-  const over = aiTextCheck({ title: '안내', summary: '요약입니다.', body: ['탐'.repeat(91), ...Array(6).fill('탐')].join('\n\n') }, { limits: L });
-  assert.deepEqual(over.hits.map((h) => h.match), ['문단 7개', '91자']);
+  const over = aiTextCheck({ title: '안내', summary: '요약입니다.', body: ['탐'.repeat(121), ...Array(7).fill('탐')].join('\n\n') }, { limits: L });
+  assert.deepEqual(over.hits.map((h) => h.match), ['문단 8개', '121자']);
 });
 
 test('AI_LIMITS_FOR: ctx.limits 를 주면 길이 검사가 그 값을 씀(문단 5개 · 본문 1,200자)', () => {

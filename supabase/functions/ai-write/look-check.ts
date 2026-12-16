@@ -3,7 +3,7 @@
  *
  * 검사가 막는 것(level 'block' — 하나라도 있으면 불합격 rejected)
  *   aiTextCheck(공용, ../_shared/ai-guard.ts): 원칙 1(숫자 · 한글 수 · 요일 · 때 · 상대 날짜 · 학년 · 학교 · 사람 이름 · 서식) · 금지 문구 · 개인정보 모양 ·
- *     보이지 않는 글자 · 본사 실적 · 길이(제목 40 · 요약 120 · 문단 6 · 문단 90 · 본문 470, 띄어쓰기 뺀). 숫자 · 학년 낱말은 근거 글(lookAllowTerms)에
+ *     보이지 않는 글자 · 본사 실적 · 길이(제목 40 · 요약 120 · 문단 7 · 문단 120 · 본문 560, 띄어쓰기 뺀). 숫자 · 학년 낱말은 근거 글(lookAllowTerms)에
  *     같은 글자가 있을 때만 허용(날짜 · 수량 모양은 있어도 막음). [참고]도 같은 검사(길이만 따로).
  *   toneGuard(handler.ts): 해요체 · 금지 부탁 어미 · 과장 낱말.
  *   evidence_missing   글 문장(도입 · 단계 · 마무리)에 근거 번호가 없음
@@ -19,11 +19,12 @@
  * 숫자(digit)는 aiTextCheck 가 막은 뒤, 선생님 글에 같은 숫자 + 단위가 있는 측정값만 푼다(look-rules.ts measureAllowed — allowed 에 남김).
  * 경고(warn — 막지 않음): look_unsupported 근거 줄 · 선생님 글에 없는 도구 · 재료 · 결과 낱말(look-rules.ts THING_WORDS), 사람 이름 의심(aiTextCheck).
  *   photos             단계 사진 번호가 없는 번호 · 두 단계에 겹침 · 묶음 0장이나 5장 이상
- *   steps              활동 단계 5개 이상
- *   length             도입 80 · 마무리 90(띄어쓰기 뺀) · [참고] 글 200 · 카드 칸 · 비어 있음
+ *   steps              활동 단계 6개 이상
+ *   length             도입 90 · 마무리 120(띄어쓰기 뺀) · [참고] 글 260 · 카드 칸 · 비어 있음
  *   concept_topic      [참고] 주제 낱말(term)이 제목 · 정의에 없거나, 선생님 글 · 교재 글자에 없는 낱말
  *   concept_card       카드 모양(compare 에 left · right 없음, flow 칸 3~4개 아님)
- * 막지 않는 것: 하한(본문 400자 · 단계 3 · 사진 3) — 못 미치면 short: true 와 SHORT_MESSAGE. 사람 이름 의심 · 말투 경고는 warn.
+ * 막지 않는 것: 자료가 적은 글(lookShort — 물음 모두 건너뜀 · 한 일과 메모 2줄 이하 + 500자 미만 · 단계 3 · 사진 3 미만)은 short: true 와 SHORT_MESSAGE.
+ *   자료가 있는데 본문(띄어쓰기 포함)이 400자 미만이면 경고 look_body_short. 사람 이름 의심 · 말투 경고는 warn.
  */
 import { AI_LIMITS_FOR, aiTextCheck, CLASS_LOOK_LIMITS as LL, maskInput, type AiGuardContext, type AllowedHit } from '../_shared/ai-guard.ts';
 import { otherOrgs } from '../ai-extract/verify.ts';
@@ -392,6 +393,7 @@ const WHY = {
   results: '수업 살펴보기 글에는 본사 · 합격 · 실적 이야기를 쓰지 않습니다.',
   name: '사람 이름일 수 있는 낱말입니다. 이름이면 빼고, 이름이 아니면 "이름 아님"으로 답해 주세요.',
   unsupported: '근거 줄과 선생님 글에 없는 도구 · 재료 · 결과 낱말입니다. 실제 수업에 있었는지 확인해 주세요.',
+  body_short: `본문이 ${LL.bodyMin}자(띄어쓰기 포함)보다 짧습니다. 목표는 ${LL.bodyWantMin}~${LL.bodyWantMax}자입니다. 한 일 · 메모를 더 적어 다시 만들 수 있습니다.`,
 } as const;
 
 const squashSpace = (s: string) => s.normalize('NFC').replace(/\s+/g, '');
@@ -409,6 +411,19 @@ function whereOf(sentence: string, parts: readonly { where: string; text: string
   const key = squashSpace(sentence.replace(/…$/, '')).slice(0, 20);
   if (!key) return fallback;
   return parts.find((p) => squashSpace(p.text).includes(key))?.where ?? fallback;
+}
+
+/**
+ * 짧게 표시(short — 막지 않고 "자료가 적어 짧게 만들었습니다" 안내). 실제 AI 1판 F5-2(모두 건너뜀 · 메모 0줄 · 417자인데 안내 없음) 뒤 바꿈:
+ * 자료가 적은지로 정한다 — 물음을 모두 건너뜀 · 단계 3개 미만 · 사진 3장 미만, 또는 한 일과 메모가 합쳐 2줄 이하이고 답한 물음이 없는데 본문이 목표 하한(500자) 미만.
+ * 자료가 있는데 본문이 하한에 못 미치면 short 가 아니라 경고 look_body_short(checkLook). 메모가 적어도 사진으로 충분히 쓴 글은 short 가 아니다.
+ */
+export function lookShort(data: Pick<MaskedLook, 'activities' | 'memoLines' | 'answers' | 'photoCount'>, steps: number, textLen: number): boolean {
+  const lines = [...data.activities, ...data.memoLines].filter((x) => x.trim() !== '').length;
+  const answered = data.answers.filter((a) => a.answer !== null).length;
+  const skippedAll = data.answers.length > 0 && answered === 0;
+  const thinShort = lines <= 2 && answered === 0 && textLen < LL.bodyWantMin;
+  return skippedAll || thinShort || steps < LL.stepsMin || data.photoCount < LL.photosMin;
 }
 
 /** 넉넉한 길이(개념 검사는 길이를 따로 본다) */
@@ -616,6 +631,10 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
     return true;
   });
   const textLen = [...body].length;
-  const short = textLen < LL.bodyMin || d.steps.length < LL.stepsMin || ctx.data.photoCount < LL.photosMin;
+  const short = lookShort(ctx.data, d.steps.length, textLen);
+  // 자료가 있는데(짧게 표시가 아닌데) 본문이 하한에 크게 못 미치면 경고만 남긴다(막지 않음 — 다시 부르면 돈이 든다, 실제 AI 1판 F6-2 323자)
+  if (!short && textLen < LL.bodyMin) {
+    unique.push({ rule: 'look_body_short', field: 'body', where: 'body', sentence: '', match: `${textLen}자`, why: WHY.body_short, level: 'warn' });
+  }
   return { passed: unique.every((h) => h.level === 'warn'), hits: unique, allowed, nameSuspects, evidence, short };
 }

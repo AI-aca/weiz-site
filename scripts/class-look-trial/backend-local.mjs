@@ -78,6 +78,11 @@ export function localBackend({ centerId }) {
       const r = await handle('POST', 'Bearer local-trial', async () => JSON.parse(JSON.stringify(body)), deps);
       return r.body;
     },
+    async runsForPost(postId) {
+      return [...runs.entries()]
+        .filter(([, r]) => r.p_post_id === postId)
+        .map(([id, r]) => ({ id, tokens_prompt: r.p_tokens_prompt ?? null, tokens_output: r.p_tokens_output ?? null, tokens_thought: r.p_tokens_thought ?? null, outcome: r.outcome }));
+    },
     async run(runId) {
       const r = runs.get(runId);
       if (!r) return null;
