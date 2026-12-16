@@ -11,16 +11,16 @@
  *   그러면 기본 이동이 실제 높이로 자리를 잡는다. 주소 해시 · 기록(뒤로 가기) · 초점 시작점은 브라우저 기본 그대로다.
  * - 나머지(누른 뒤 늦은 높이 변화 따라가기, 해시 주소로 새로 들어옴, 새로 고침 · 뒤로/앞으로 돌아왔을 때 보던 구역 되살리기)는
  *   section-jump-follow.ts — 첫 화면 뒤(load)에 받아 붙인다(누른 뒤에 받으면 받기가 늦어 따라가기가 늦게 · 안 붙던 때가 있었다, 채점 #158 D1).
- *   load 전에 누르면 그리기만 하고 따라가기는 없다(기본 이동 자리는 맞음).
+ *   load 전에 누르면 여기서는 그리기만 하고, 조각이 온 뒤 도착 자리 그대로면(그사이 굴리지 않았으면) 따라가기를 붙인다.
  */
 
 /** deferred: 그리기 미룸 칸 선택자(페이지 <style> 의 content-visibility: auto 대상과 같게). 예: '#main > section, .site-footer' */
 export function initSectionJump(deferred: string): void {
-  addEventListener('load', () => void import('./section-jump-follow').then((m) => m.init(deferred)));
+  addEventListener('load', () => import('./section-jump-follow').then((m) => m.init(deferred)));
   // # 이 든 링크를 누르면 기본 이동보다 먼저 그린다. 다른 쪽 #링크 · 보조 키(새 탭)여도 그리기만 하므로(이 쪽 자리는 그대로) 가리지 않는다
   // — 첫 화면 JS 를 줄이려고 여기서는 거르지 않는다. 받은 조각(init)이 같은 누름에서 이 쪽 #구역 링크만 골라 따라가기를 붙인다
   document.addEventListener('click', (e) => {
-    if ((e.target as Element).closest('a[href*="#"]')) {
+    if ((e.target as Element).closest('[href*="#"]')) {
       for (const el of document.querySelectorAll<HTMLElement>(deferred)) el.style.contentVisibility = 'visible';
     }
   });
