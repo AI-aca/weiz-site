@@ -5,10 +5,11 @@
  * - 새 글에 사진을 올리고 저장하지 않은 채 보관본 날짜를 8일 전으로 돌린 뒤 다시 열면 → 원본 + 작은 판 지우기 요청.
  * - 같은 사진이 서버 임시 글에 붙어 있으면 → 지우기 0.
  * - 기한 안(6일) → 지우기 0, 보관본도 그대로.
+ * - 운영실은 DB 함수 media_referenced 로 확인: 다른 센터 공개 전 글에 붙음([B1]) → 0, 함수 없음 → 0 · 목록 남음. 원장님은 글을 읽어 확인.
  * 시험 글자에는 "[가짜]"를 붙인다.
  */
 import assert from 'node:assert/strict';
-import { MANAGER, mock } from './mock.mjs';
+import { MANAGER, OWNER, mock } from './mock.mjs';
 import { photo } from './fixtures.mjs';
 
 const SUPA = process.env.PUBLIC_SUPABASE_URL ?? 'http://127.0.0.1:54329';
@@ -103,4 +104,73 @@ export async function draftOrphanScenarios({ scenario, newPage, ref, base }) {
     await swept(page);
     assert.deepEqual([...g.list].sort(), SEED_PATHS);
   });
+
+  // ── 운영실은 DB 함수 media_referenced(센터 무관)로 확인이 된 때만 지운다(supabase/media-referenced.sql) ──
+  const GIMPO_MOVED = {
+    id: 96, type: 'notice', center_id: 'gimpo', category: null, title: '[가짜] 김포로 옮긴 공개 전 글', summary: null, body: '[가짜] 본문',
+    images: [{ url: SEED[0], thumb: SEED[1], alt: '[가짜] 사진', width: 1600, height: 1200 }], attachments: [], cover_url: null,
+    pinned: false, consent_confirmed: false, status: 'pending', published_at: null, updated_at: '2026-12-05T00:00:00Z', created_at: '2026-12-05T00:00:00Z',
+    requested_at: '2026-12-05T00:00:00Z', reviewed_at: null, return_reason: null, template: null, template_data: null,
+  };
+  /** posts 읽기를 운영실 RLS(posts_read: 공개 글 또는 자기 센터)처럼 거른다 — 다른 센터의 공개 전 글은 안 보인다 */
+  const managerRls = (page, rows) =>
+    page.route('**/rest/v1/posts?*', (route) =>
+      route.request().method() === 'GET'
+        ? route.fulfill({ json: rows.filter((r) => r.status === 'published' || r.center_id === MANAGER.center_id) })
+        : route.fallback());
+
+  await scenario('보관본 정리 [B1] 운영실이 올려 저장했는데 응답을 못 받아 보관본이 남음 → 원장님이 그 공개 전 글을 다른 센터로 옮김 → 7일 뒤 운영실 로그인: 함수가 "붙음" → 지우기 0', async () => {
+    const page = await newPage(360);
+    const g = gone();
+    await mock(page, ref, { admin: MANAGER, storage: g.storage, tables: { posts: [GIMPO_MOVED] } });
+    await managerRls(page, [GIMPO_MOVED]);
+    await seedAndOpen(page, base, draft(Date.now() - 8 * DAY, SEED));
+    await swept(page);
+    assert.deepEqual(g.list, [], '운영실 눈에 안 보이는 다른 센터 글에 붙은 파일을 지움');
+    assert.equal(await page.evaluate((k) => localStorage.getItem(k), ORPHANS), null, '붙은 파일은 목록에서 뺌(지우지 않음)');
+  });
+
+  await scenario('보관본 정리 운영실 · DB 함수 없음(404 PGRST202 — 운영 DB 적용 전): 지우기 0 · 적어 둔 목록은 남음(다음에 다시)', async () => {
+    const page = await newPage(360);
+    const g = gone();
+    let asked = 0;
+    page.on('request', (r) => {
+      if (r.url().includes('/rpc/media_referenced')) asked += 1;
+    });
+    await mock(page, ref, { admin: MANAGER, storage: g.storage, tables: { posts: [] }, missingRpc: ['media_referenced'] });
+    await seedAndOpen(page, base, draft(Date.now() - 8 * DAY, SEED));
+    await page.waitForFunction(() => document.querySelector('[data-admin-body]:not([hidden])'));
+    await expectSoon(() => asked > 0, '함수를 물음');
+    await page.waitForTimeout(500);
+    assert.deepEqual(g.list, [], '함수 없이 지움');
+    assert.deepEqual(await page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '[]'), ORPHANS), SEED, '적어 둔 목록이 남음');
+  });
+
+  await scenario('보관본 정리 원장님: 글을 읽어 확인 — 안 붙은 원본 + 작은 판은 지우고, 다른 센터 공개 전 글에 붙은 것은 0', async () => {
+    const OWNER_KEY = `weiz.admin.draft:${OWNER.id}:notice:new`;
+    const OWNER_ORPHANS = `weiz.admin.orphans:${OWNER.id}`;
+    const free = [pub('own1.webp'), pub('own1.w800.webp')];
+    const page = await newPage(360);
+    const g = gone();
+    let asked = 0;
+    page.on('request', (r) => {
+      if (r.url().includes('/rpc/media_referenced')) asked += 1;
+    });
+    await mock(page, ref, { admin: OWNER, storage: g.storage, tables: { posts: [GIMPO_MOVED] } });
+    await page.goto(`${base}/`);
+    await page.evaluate(([k, v]) => localStorage.setItem(k, JSON.stringify(v)), [OWNER_KEY, draft(Date.now() - 8 * DAY, [...SEED, ...free])]);
+    await page.goto(`${base}/admin/notices/`);
+    await page.waitForFunction((k) => localStorage.getItem(k) === null, OWNER_ORPHANS, { timeout: 10_000 });
+    assert.deepEqual([...g.list].sort(), ['songdo/posts/2026/own1.w800.webp', 'songdo/posts/2026/own1.webp']);
+    assert.equal(asked, 0, '원장님은 함수를 쓰지 않고 글을 읽어 확인');
+  });
+}
+
+/** 조건이 곧 참이 되기를 기다린다(5초) */
+async function expectSoon(fn, label) {
+  for (let i = 0; i < 50; i += 1) {
+    if (fn()) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.fail(`${label}: 5초 안에 일어나지 않음`);
 }

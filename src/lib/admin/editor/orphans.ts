@@ -5,23 +5,41 @@
  * - 보관본을 버릴 때(draft.ts purgeExpired — 로그인 화면 · 관리자 화면을 열 때, 로그인 전일 수 있다) 그 보관본의 fresh(원본 · 작은 판 주소)를
  *   보관본 주인 관리자 몫으로 이 기기에 적어 둔다(주소만 — 글 내용은 남기지 않는다).
  * - 그 관리자가 로그인한 관리자 화면에서(boot.ts) 서버 글을 확인한 뒤, 서버에 저장된 어느 글에도 붙지 않은 파일만 지운다(removeMedia — 관리자의 보관함 권한).
- * - 지우지 않고 남기는 것: 서버 글(임시저장 · 확인 대기 · 공개 등 보이는 모든 글)에 붙은 파일, 서버 확인 실패(다음에 다시),
+ *   - 원장님: 모든 글을 읽을 수 있으므로 글을 읽어 확인한다.
+ *   - 운영실: 다른 센터의 공개 전 글을 읽을 수 없다(posts_read). 그래서 센터와 상관없이 붙었는지만 알려 주는 DB 함수
+ *     media_referenced(supabase/media-referenced.sql)로 확인이 된 때만 지운다. 함수가 없거나(운영 DB 적용 전 — 404 PGRST202) 실패하면 지우지 않는다.
+ * - 붙었는지는 글자 그대로가 아니라 보관함 경로(pathFromPublicUrl — 쿼리 뗌 · 디코드)로 견준다.
+ * - 지우지 않고 남기는 것: 서버 글에 붙은 파일, 이 관리자의 살아 있는(기한 안) 보관본이 쓰는 파일, 서버 확인 실패(다음에 다시),
  *   이 관리자가 다룰 수 없는 폴더(운영실은 자기 센터 폴더만 — 보관함 정책 can_manage), 보관함 주소가 아닌 것.
  *   잘못 지우는 것이 남기는 것보다 나쁘다.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { pathFromPublicUrl, removeMedia } from '../media.ts';
-import { readOrphans as read, writeOrphans as write } from './draft.ts';
+import { liveFresh, readOrphans as read, writeOrphans as write } from './draft.ts';
 
 /** 서버 글을 한 번에 받는 줄 수(PostgREST 기본 상한과 같게) · 최대 쪽 수 — 넘으면 확인 실패로 본다 */
 const PAGE = 1000;
 const MAX_PAGES = 20;
 
-/** 서버 글 칸(cover_url · images[].url/thumb · attachments[].url)의 보관함 주소 */
+/** 운영실 확인 함수가 한 번에 받는 주소 수(SQL 의 상한과 같게) */
+const RPC_MAX = 200;
+
+/** 견줄 열쇠: 보관함 경로(쿼리 뗌 · 디코드). 보관함 주소가 아니면 null */
+export const mediaPath = (url: unknown): string | null => {
+  if (typeof url !== 'string') return null;
+  try {
+    return pathFromPublicUrl(url);
+  } catch {
+    return null;
+  }
+};
+
+/** 서버 글 칸(cover_url · images[].url/thumb · attachments[].url)의 보관함 경로 */
 export function referencedUrls(rows: readonly Record<string, unknown>[]): Set<string> {
   const out = new Set<string>();
   const add = (v: unknown) => {
-    if (typeof v === 'string' && v) out.add(v);
+    const p = mediaPath(v);
+    if (p) out.add(p);
   };
   for (const r of rows) {
     add(r.cover_url);
@@ -36,21 +54,29 @@ export function referencedUrls(rows: readonly Record<string, unknown>[]): Set<st
 }
 
 /** 보관함 경로의 첫 폴더(센터 id 또는 common) */
-export const folderOf = (url: string): string | null => pathFromPublicUrl(url)?.split('/')[0] || null;
+export const folderOf = (url: string): string | null => mediaPath(url)?.split('/')[0] || null;
 
 /**
- * 지울 것 고르기(순수): 서버 확인 결과(referenced — 실패면 null)가 있을 때만, 서버 글에 붙지 않았고 이 관리자가 다룰 수 있는 폴더의 보관함 파일.
+ * 지울 것 고르기(순수): 서버 확인 결과(referenced — 보관함 경로, 실패면 null)가 있을 때만, 서버 글에 붙지 않았고
+ * 살아 있는 보관본(live — 주소)이 쓰지 않으며 이 관리자가 다룰 수 있는 폴더의 보관함 파일. 견주기는 보관함 경로로.
  * 서버 확인 실패면 빈 목록.
  */
-export function orphansToRemove(urls: readonly string[], referenced: ReadonlySet<string> | null, canFolder: (folder: string) => boolean): string[] {
+export function orphansToRemove(
+  urls: readonly string[],
+  referenced: ReadonlySet<string> | null,
+  canFolder: (folder: string) => boolean,
+  live: readonly string[] = [],
+): string[] {
   if (!referenced) return [];
+  const inUse = new Set(live.map(mediaPath).filter((p): p is string => !!p));
   return [...new Set(urls)].filter((url) => {
-    const folder = folderOf(url);
-    return folder !== null && canFolder(folder) && !referenced.has(url);
+    const path = mediaPath(url);
+    const folder = path?.split('/')[0] || null;
+    return path !== null && folder !== null && canFolder(folder) && !referenced.has(path) && !inUse.has(path);
   });
 }
 
-/** 이 관리자가 볼 수 있는 서버 글의 파일 주소(실패 · 너무 많음이면 null) */
+/** 원장님: 서버 글 전체의 파일 경로(실패 · 너무 많음이면 null) */
 async function serverUrls(supabase: SupabaseClient): Promise<Set<string> | null> {
   const rows: Record<string, unknown>[] = [];
   for (let page = 0; page < MAX_PAGES; page += 1) {
@@ -67,17 +93,37 @@ async function serverUrls(supabase: SupabaseClient): Promise<Set<string> | null>
 }
 
 /**
+ * 운영실: 넘긴 주소 가운데 어느 글에라도 붙은 것을 DB 함수(media_referenced, 센터와 무관 — security definer)로 묻는다.
+ * 함수가 없거나(운영 DB 적용 전) 실패하면 null(지우지 않음).
+ */
+async function rpcReferenced(supabase: SupabaseClient, urls: readonly string[]): Promise<Set<string> | null> {
+  const out = new Set<string>();
+  for (let i = 0; i < urls.length; i += RPC_MAX) {
+    const { data, error } = await supabase.rpc('media_referenced', { urls: urls.slice(i, i + RPC_MAX) });
+    if (error || !Array.isArray(data)) return null;
+    for (const u of data) {
+      const p = mediaPath(u);
+      if (p) out.add(p);
+    }
+  }
+  return out;
+}
+
+/**
  * 로그인한 관리자 몫으로 적어 둔 주소를 정리한다(boot.ts — 화면을 그린 뒤 조용히). 지운 수를 돌려준다.
- * 지운 것 · 서버 글에 붙은 것 · 다룰 수 없는 폴더 · 보관함 주소가 아닌 것은 목록에서 뺀다(뒤의 셋은 지우지 않음).
+ * 지운 것 · 서버 글에 붙은 것 · 살아 있는 보관본이 쓰는 것 · 다룰 수 없는 폴더 · 보관함 주소가 아닌 것은 목록에서 뺀다(뒤의 넷은 지우지 않음 —
+ * 살아 있는 보관본의 파일은 그 보관본이 기한을 넘기면 다시 적힌다).
  * 서버 확인 실패 · 지우기 실패는 목록에 남겨 다음에 다시 한다.
  */
 export async function sweepOrphans(supabase: SupabaseClient, admin: { id: string; role: string; center_id: string | null }): Promise<number> {
   const urls = read(admin.id);
   if (!urls.length) return 0;
-  const referenced = await serverUrls(supabase);
+  const isOwner = admin.role === 'owner';
+  const canFolder = (folder: string) => isOwner || (folder !== 'common' && folder === admin.center_id);
+  // 운영실은 자기가 다룰 수 있는 폴더의 주소만 함수에 묻는다(그 밖은 어차피 지우지 않음)
+  const referenced = isOwner ? await serverUrls(supabase) : await rpcReferenced(supabase, urls.filter((u) => folderOf(u) !== null && canFolder(folderOf(u)!)));
   if (!referenced) return 0;
-  const canFolder = (folder: string) => admin.role === 'owner' || (folder !== 'common' && folder === admin.center_id);
-  const remove = orphansToRemove(urls, referenced, canFolder);
+  const remove = orphansToRemove(urls, referenced, canFolder, liveFresh(admin.id));
   const failed: string[] = [];
   for (const url of remove) if (!(await removeMedia(supabase, url).catch(() => false))) failed.push(url);
   // 그 사이 다른 탭이 더 적었을 수 있다: 지금 목록에서 이번에 본 주소만 빼고 실패한 것은 남긴다

@@ -195,6 +195,14 @@ function keysOf(adminId?: string): string[] {
   return out;
 }
 
+/** 이 관리자의 살아 있는 보관본들이 쓰는 새 파일 주소(기한 지난 파일 정리에서 지우지 않게 — ./orphans.ts) */
+export function liveFresh(adminId: string): string[] {
+  return keysOf(adminId).flatMap((k) => {
+    const f = loadDraft(k)?.fresh;
+    return Array.isArray(f) ? f.filter((u): u is string => typeof u === 'string') : [];
+  });
+}
+
 /** 이 관리자가 이 기기에 남긴 보관본 수(로그아웃 확인 문구) */
 export function accountDraftCount(adminId: string): number {
   return keysOf(adminId).filter((k) => loadDraft(k) !== null).length;

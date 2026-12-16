@@ -5,8 +5,8 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { folderOf, orphansToRemove, referencedUrls } from '../editor/orphans.ts';
-import { KEEP_DAYS, orphanKey, purgeExpired, readOrphans } from '../editor/draft.ts';
+import { folderOf, mediaPath, orphansToRemove, referencedUrls } from '../editor/orphans.ts';
+import { KEEP_DAYS, liveFresh, orphanKey, purgeExpired, readOrphans } from '../editor/draft.ts';
 
 const U = (p: string) => `https://example.test/storage/v1/object/public/media/${p}`;
 const A = U('songdo/posts/2026/a.webp');
@@ -36,6 +36,21 @@ test('지울 것 고르기: 다룰 수 없는 폴더 · 보관함 주소가 아�
   assert.equal(folderOf('https://example.test/x.webp'), null);
 });
 
+test('붙었는지는 보관함 경로로 견준다: 쿼리 · %XX 인코딩이 달라도 같은 파일이면 붙음(지우지 않음)', () => {
+  const referenced = referencedUrls([{ cover_url: null, images: [{ url: `${A}?v=2`, thumb: U('songdo/posts/2026/a%2Ew800.webp') }], attachments: [] }]);
+  assert.equal(mediaPath(`${A}?v=2`), 'songdo/posts/2026/a.webp');
+  assert.deepEqual(orphansToRemove([A, A_SMALL, B], referenced, songdo), [B]);
+  // 넘기는 쪽이 인코딩된 주소여도 같다
+  assert.deepEqual(orphansToRemove([U('songdo/posts/2026/%61.webp')], referencedUrls([{ cover_url: A }]), songdo), []);
+  // 깨진 %XX 는 보관함 주소로 보지 않는다(지우지 않음)
+  assert.equal(mediaPath(U('songdo/posts/2026/%ZZ.webp')), null);
+  assert.deepEqual(orphansToRemove([U('songdo/posts/2026/%E0%A4%A.webp')], new Set(), songdo), []);
+});
+
+test('살아 있는(기한 안) 보관본이 쓰는 파일은 지우지 않는다', () => {
+  assert.deepEqual(orphansToRemove([A, A_SMALL, B], new Set(), songdo, [`${A}?x=1`, A_SMALL]), [B]);
+});
+
 test('purgeExpired: 기한이 지난 보관본의 새 파일 주소를 보관본 주인 몫으로 적어 두고, 기한 안 보관본은 그대로', () => {
   const store = new Map<string, string>();
   const localStorage = {
@@ -59,4 +74,6 @@ test('purgeExpired: 기한이 지난 보관본의 새 파일 주소를 보관본
   assert.ok(store.has('weiz.admin.draft:m2:story:new'));
   assert.ok(!store.has('weiz.admin.draft:m1:notice:new'));
   assert.ok(store.has(orphanKey('m1')));
+  assert.deepEqual(liveFresh('m2'), [B], '살아 있는 보관본의 새 파일');
+  assert.deepEqual(liveFresh('m1'), []);
 });
