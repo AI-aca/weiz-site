@@ -414,8 +414,8 @@ export function photoManager(o: PhotosOptions): Photos {
             item.status === 'failed' && (item.file || item.prepared)
               ? h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-retry': '', onclick: () => retry(item) }, '다시 시도')
               : null,
-            h('button', { type: 'button', class: 'adm-btn adm-btn--icon', 'aria-label': `${label} 앞으로`, 'data-move': '-1', disabled: i === 0, onclick: () => move(item, -1) }, '↑'),
-            h('button', { type: 'button', class: 'adm-btn adm-btn--icon', 'aria-label': `${label} 뒤로`, 'data-move': '1', disabled: i === items.length - 1, onclick: () => move(item, 1) }, '↓'),
+            h('button', { type: 'button', class: 'adm-btn', 'aria-label': `${label} 위로`, 'data-move': '-1', disabled: i === 0, onclick: () => move(item, -1) }, '위로'),
+            h('button', { type: 'button', class: 'adm-btn', 'aria-label': `${label} 아래로`, 'data-move': '1', disabled: i === items.length - 1, onclick: () => move(item, 1) }, '아래로'),
             h('button', { type: 'button', class: 'adm-btn', 'data-remove': '', disabled: item.status === 'working', onclick: () => remove(item) }, '빼기'),
           ),
         );
