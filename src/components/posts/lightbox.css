@@ -1,0 +1,125 @@
+/*
+ * 사진 크게 보기(lightbox.ts). 처음 열 때 넣는다(?inline — 글 화면 렌더를 막는 CSS 에 더하지 않음).
+ * 화면 전체 남색(--c-ink) 바탕 위에 사진을 원래 비율로. 위: 몇 번째 · [닫기], 아래: [이전] · 설명 · [다음](단추 44px 이상).
+ * 움직임 없음(저절로 넘기지 않고, 넘길 때도 바로 바뀐다).
+ */
+
+.plb {
+  position: fixed;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--c-ink);
+  color: var(--c-on-dark);
+  font-family: var(--f-body);
+  overscroll-behavior: contain;
+}
+
+.plb[open] {
+  display: flex;
+}
+
+.plb::backdrop {
+  background: var(--c-ink);
+}
+
+.plb__top,
+.plb__bottom {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+}
+
+.plb__count {
+  margin: 0;
+  padding-left: 4px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-on-dark-muted);
+}
+
+.plb__stage {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 0 8px;
+  touch-action: pan-y pinch-zoom;
+}
+
+.plb__img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: var(--radius-sm);
+  user-select: none;
+}
+
+.plb__cap {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+  overflow-wrap: anywhere;
+  color: var(--c-on-dark-muted);
+}
+
+.plb__btn {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  min-width: 64px;
+  min-height: var(--tap);
+  padding: 0 16px;
+  border: 1px solid var(--c-on-dark-edge);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--c-on-dark);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.plb__btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.plb__btn:focus-visible {
+  outline: 3px solid var(--c-accent-soft);
+  outline-offset: 2px;
+}
+
+/* 한 장뿐인 묶음은 없지만(묶음은 2장 이상) 혹시 그런 때는 넘김 단추를 감춘다 */
+.plb[data-single='1'] [data-plb='prev'],
+.plb[data-single='1'] [data-plb='next'] {
+  visibility: hidden;
+}
+
+@media (min-width: 768px) {
+  .plb__top,
+  .plb__bottom {
+    padding: 12px 24px;
+  }
+
+  .plb__stage {
+    padding: 0 24px;
+  }
+}
