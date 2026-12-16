@@ -262,6 +262,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     st.before = 'none';
     st.beforeValues = {};
     st.classNotes = [];
+    st.askFirst = false;
     st.confirmed = new Set();
     go('input');
   }

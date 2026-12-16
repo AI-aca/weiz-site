@@ -5,7 +5,7 @@
  *
  * - ① 자료 넣기: 파일 · 사진 · 메모 한 화면, 읽지 못한 한글 파일 안내(까닭 + PDF로 저장), PDF · 사진 개인정보 안내, 보내기 전 가리기(전화번호), 사람 이름 물음 → name_answers
  * - ② AI 제안(학급개설안내) · [다른 종류 ▾] · [이대로]
- * - ③ 노란 칸(짐작) · [맞음] 전 다음 막기 · "자료의 어디서" → 원문 자리 · 글에 넣지 않은 것 · 비우기 · [처음부터 다시] · [직접 쓰기로 바꾸기]
+ * - ③ 노란 칸(짐작) · [맞음] 전 다음 막기 · "자료의 어디서" → 원문 자리 · 글에 넣지 않은 것 · 비우기 · [처음부터 다시] · [직접 쓰기로 계속]
  * - ④ 글 만들기로 넘기기: 반 칸 · 제목 · 본문 이어받기, 기기 보관본에 자료 원문 없음, 확인 요청 때 post_sources.input.extract(가린 원문 · 사실 조각)
  * - ⑤ 원장님 확인 화면: 원문 · 만든 글 나란히(360 탭 · 1280 두 칸), 사실 조각 → 원문 자리 강조
  * - .docx(이 기기에서 글자 뽑기) · PDF(파일째, 칸은 "확인 필요") · 배포 전(404) 안내
@@ -248,6 +248,14 @@ for (const width of [360, 1280]) {
     assert.equal(probeCalls(log).length, 1);
     await checkScreen(page, `① 자료 넣기 ${width}`, width);
     await shot(page, `1-input-${width}.png`);
+    // 주 단추는 아래 고정 줄(통합 점검 4번) — 메모 칸을 가운데로 올리면 고정 줄이 칸을 가리지 않는다
+    const bar = page.locator('[data-mf-stage="input"] [data-post-actions]');
+    assert.equal(await bar.evaluate((e) => getComputedStyle(e).position), 'sticky');
+    assert.equal(await bar.locator('[data-mf-read]').count(), 1);
+    await page.locator('[data-mf-memo]').evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    const [memoBox, barBox] = [await page.locator('[data-mf-memo]').boundingBox(), await bar.boundingBox()];
+    assert.ok(memoBox && barBox && memoBox.y + memoBox.height <= barBox.y, `메모 칸 ${memoBox?.y}+${memoBox?.height} · 고정 줄 ${barBox?.y}`);
+    await page.screenshot({ path: path.join(OUT, `1-input-viewport-${width}.png`) });
 
     // 빈 자료: 메모 칸 바로 아래 오류 글(묶음 상자는 칸 글 하나와 같으면 숨김 — field-error.ts, 4a20428)
     await page.locator('[data-mf-read]').click();
@@ -512,7 +520,7 @@ test('360px 무거운 한글 파일: 읽는 중 표시 · 화면이 굳지 않�
   assert.equal(await page.locator('[data-mf-file-error]').count(), 0);
 });
 
-test('360px PDF → 파일째 · 칸은 "확인 필요"(노란 칸) → [직접 쓰기로 바꾸기]는 틀 고르기부터, 본문에 문장 · 표', async () => {
+test('360px PDF → 파일째 · 칸은 "확인 필요"(노란 칸) → [직접 쓰기로 계속]는 틀 고르기부터, 본문에 문장 · 표', async () => {
   const page = await newPage(360);
   const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': extractFn() } });
   await page.goto(`${base}/admin/make-from/`);
@@ -597,9 +605,15 @@ test('360px 사진 → 1600px 로 줄여 인라인 · 사람 이름 물음 → n
   await page.locator('[data-mf-before-skip]').click();
   await page.locator('[data-ai-ask="input"] [data-ai-ask-item]').first().waitFor();
   assert.equal(await page.locator('[data-mf-before]').count(), 0, '되묻기는 한 번만');
+  assert.equal(await page.locator('[data-ai-ask="input"] .adm-ask__title').textContent(), '사람 이름인지 확인해 주세요', '글 만들기와 같은 제목(통합 점검 2번)');
+  // 답하기 전에 다시 누르면 글 만들기와 같은 알림 띠, 답하면 걷힘
+  await page.locator('[data-mf-read]').click();
+  assert.equal(await page.locator('[data-ai-ask-first]').textContent(), '사람 이름인지 먼저 답해 주세요.');
+  assert.equal(fnCalls(log).length, 0);
   assert.equal(fnCalls(log).length, 0);
   await checkScreen(page, '이름 물음 360', 360);
   await page.locator('[data-ai-ask="input"] [data-action="ask-no"]').first().click();
+  assert.equal(await page.locator('[data-ai-ask-first]').count(), 0, '다 답하면 알림 띠가 걷힘');
   await page.locator('[data-mf-read]').click();
   assert.equal(await errorText(page), '지금은 자료 읽기를 쓸 수 없습니다. [직접 쓰기]로 칸에 직접 넣어 주세요.');
   assert.deepEqual(fnCalls(log)[0].body.name_answers.not_names.length, 1);
