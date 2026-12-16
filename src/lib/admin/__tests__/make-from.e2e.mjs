@@ -1385,3 +1385,84 @@ for (const width of [360, 1280]) {
     assert.equal(await page.locator('.adm-review--src').count(), 0);
   });
 }
+
+// ── 개강반: 워드 반 표 → 개설 반 칸만(본문 표 중복 없음) · 반 이름에 학년이 든 표 · 쉼표 요일(점검 K7p3Wx9Rm2Qn6Lv 2) ───────────
+const CLS_ROWS = [
+  ['[가짜] 중1 심화수학', '수학', '중1', '화, 목', '17:00~19:00', '2027-03-02'],
+  ['[가짜] 중2 탐구과학', '과학', '중2', '월, 수', '18:00~20:00', '2027-03-03'],
+];
+const KIT = [['준비물', '비고'], ['[가짜] 공책', '[가짜] 한 권']];
+const DOCX_OPEN2 = docx([P('[가짜] 새 반 안내', 'Title'), P('[가짜] 평일반'), TBL([['반', '과목', '학년', '요일', '시간', '개강일'], ...CLS_ROWS]), P('[가짜] 준비물'), TBL(KIT)].join(''));
+
+test('360px 워드 반 표 2개 → 개강반: 개설 반 2개 · 요일 그대로(화, 목 · 월, 수) · 반 표는 본문에서 빠지고 다른 표는 남음 → 방문자 글에 같은 반 이름은 한 번', async () => {
+  const page = await newPage(360);
+  // 가짜 워드 응답은 첫 표만 돌려준다 — AI 가 자료의 표를 둘 다 본문 표로 넣은 경우(점검 화면)를 만들려고 둘째 표(준비물)도 넣는다
+  const inner = extractFn({ build: true });
+  const fake = async (body) => {
+    const out = await inner(body);
+    if (out?.extracted?.tables) out.extracted.tables.push({ caption: '가짜 응답 준비물', head: KIT[0], rows: KIT.slice(1) });
+    return out;
+  };
+  fake.seen = inner.seen;
+  const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': fake } });
+  await page.goto(`${base}/admin/make-from/`);
+  await page.locator('[data-mf-level="new"]').waitFor();
+  await page.locator('[data-mf-hint]').selectOption('class_open');
+  await page.locator('[data-mf-file]').setInputFiles({ name: '[가짜] 새 반.docx', mimeType: DOCX_MIME, buffer: DOCX_OPEN2 });
+  await page.locator('[data-mf-chosen="docx"]').waitFor();
+  await readOn(page);
+  await stage(page, 'kind');
+  if ((await page.locator('[data-mf-suggest]').getAttribute('data-mf-suggest')) !== 'class_open') {
+    await page.locator('[data-mf-other] summary').click();
+    await page.locator('[data-mf-kind="class_open"]').click();
+  } else await page.locator('[data-mf-keep]').click();
+  await stage(page, 'check');
+  // ③: 반 둘 · 요일 · 반 표는 개설 반 칸으로만(안내 한 줄), 미리 본 글에 반 표 없음 · 준비물 표는 있음
+  for (const [i, [name]] of CLS_ROWS.entries()) assert.ok((await page.locator(`[data-mf-field="c.${i}.name"]`).textContent()).includes(name), name);
+  assert.equal(await page.locator('[data-mf-field="c.2.name"]').count(), 0);
+  assert.match(await page.locator('[data-mf-field="c.0.days"]').textContent(), /화.*목/);
+  assert.match(await page.locator('[data-mf-field="c.1.days"]').textContent(), /월.*수/);
+  assert.equal(await page.locator('[data-mf-class-tables]').textContent(), '반 표 1개는 개설 반 칸으로 넣고 본문 표로는 넣지 않습니다.');
+  const made = await page.locator('[data-mf-made]').textContent();
+  assert.ok(made.includes('[가짜] 공책') && !made.includes('[가짜] 중2 탐구과학'), made);
+  await checkScreen(page, '③ 개강반 반 표 360', 360);
+  await shot(page, '30-class-tables-360.png');
+  for (let i = 0; i < 20 && (await page.locator('[data-mf-ok]').count()) > 0; i++) await page.locator('[data-mf-ok]').first().click();
+  await page.locator('[data-mf-next]').click();
+  await page.locator('[data-write-step="info"]').waitFor();
+  // ④ 글 만들기: 개설 반 2줄 · 요일 칸
+  assert.equal(await page.locator('[data-class-row]').count(), 2);
+  const checked = (n) => page.locator(`[data-class-row="${n}"] [data-class-day]:checked`).evaluateAll((els) => els.map((e) => e.value));
+  assert.deepEqual([await checked(1), await checked(2)], [['화', '목'], ['월', '수']]);
+  const body = await page.locator('[data-write-step="info"] [data-field="body"]').inputValue();
+  assert.ok(body.includes('| 준비물 | 비고 |') && !body.includes('중2 탐구과학'), body);
+  await shot(page, '30-class-tables-write-360.png');
+  // 확인 요청 → 저장한 글을 방문자 화면으로(개강반은 주요 정보 → 만들기 → 미리보기)
+  for (let i = 0; i < 3 && !(await page.locator('[data-write-step="preview"]').isVisible()); i++) {
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.waitForTimeout(300);
+  }
+  await page.locator('[data-write-step="preview"]').waitFor();
+  await page.getByRole('button', { name: '다음', exact: true }).click();
+  await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor();
+  await page.locator('[data-post-actions] [data-action="request"]').click();
+  const err = page.locator('[data-post-error]:not([hidden])');
+  await Promise.race([err.waitFor(), page.locator('[data-write-done]').waitFor()]);
+  if (await err.isVisible()) await page.locator('[data-post-actions] [data-action="request"]').click();
+  await page.locator('[data-write-done]').waitFor();
+  const saved = log.find((l) => l.table === 'posts' && l.method === 'POST').body;
+  assert.equal(saved.template, 'class_open');
+  assert.deepEqual(saved.template_data.classes.map((c) => [c.name, c.days]), [['[가짜] 중1 심화수학', ['화', '목']], ['[가짜] 중2 탐구과학', ['월', '수']]]);
+  const v = await newPage(360);
+  const pub = { ...saved, id: 991, created_at: '2026-12-07T00:00:00Z', updated_at: '2026-12-07T00:00:00Z', status: 'published', published_at: '2026-12-07T00:30:00Z' };
+  await v.route((u) => u.href.includes('/rest/v1/posts'), (route) => route.fulfill({ json: route.request().url().includes('id=eq.991') ? [pub] : [] }));
+  await v.goto(`${base}/songdo/notices/view/?no=991`);
+  const vb = v.locator('[data-f="body"]');
+  await vb.locator('h2', { hasText: '개설 반' }).waitFor({ timeout: 15000 });
+  const visitor = await vb.innerText();
+  for (const [name] of CLS_ROWS) assert.equal(visitor.split(name).length - 1, 1, `방문자 글에 ${name} 이 한 번이 아님`);
+  assert.ok(visitor.includes('[가짜] 공책'), '다른 표가 빠짐');
+  await checkScreen(v, '방문자 개강반 360', 360);
+  await shot(v, '30-class-tables-visitor-360.png');
+  await v.context().close();
+});
