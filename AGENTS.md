@@ -87,7 +87,7 @@
 
 - 처음 한 번: `npm ci` → `npx playwright install chromium`.
 - 순서: `npm run build` → `npm run check` → `npm run verify`.
-- **올리기(push) 전에 `npm run ci:local -- --fast`, PR 전에 `npm run ci:local`(화면을 건드렸으면 `npm run ci:local -- --with-e2e`, 관리자 · 글쓰기 · 사진 가리기를 건드렸으면 `npm run ci:local -- --admin-e2e` — 관리자 브라우저 시험 4종(관리자 · 글쓰기 2종 + 사진 가리기 2종), 약 16분. `--with-capture` 는 `--admin-e2e` 단독과 함께 쓰지 않는다).** push 전 빠른 검사는 `npm run hooks:install` 뒤 자동으로 돈다. GitHub 자동 검사가 멈춘 동안 이것이 마지막 관문이다. PR 설명에 `reports/ci-local/summary.json` 의 `verdict` · `commit` · `clean` 을 적는다(`flaky` 가 비어 있지 않으면 그 단계 이름도).
+- **PC 에서는 `npm run check` · `npm run test:unit` · 바꾼 곳에 관련된 단계(`npm run ci:local -- --only <단계>`, 글쓰기 시험은 `EDITOR_ONLY=<정규식>`)만 돌린다. 전체 `ci:local -- --with-e2e` · `--admin-e2e` 는 PC 에서 돌리지 않고 GitHub 검사(.github/workflows/ci.yml)로 대신한다.** push 전 빠른 검사는 `npm run hooks:install` 뒤 자동으로 돈다(`ci:local -- --fast` 와 같은 정도). PR 을 올린 뒤 CI 를 기다리며 턴을 잡지 않는다 — 결과는 총괄 · 채점자가 GitHub 에서 본다. PR 설명에 `reports/ci-local/summary.json` 의 `verdict` · `commit` · `clean` 을 적는다(`flaky` 가 비어 있지 않으면 그 단계 이름도).
 - 새 경로나 주요 섹션을 만들면 `verify/routes.json`에 추가한다.
 
 ### 공통 제약 (워커 지시문에 다시 적지 않는다 — "AGENTS.md 5절 공통 제약"이라고만 쓴다)
@@ -96,11 +96,12 @@
 2. **브라우저 시험은 한 번에 하나.** `node --test --test-concurrency=1`(workers=1), 단계도 순서대로. 다른 작업공간과 동시에 `ci:local -- --with-e2e` · `--admin-e2e` 를 돌리지 않는다.
 3. **운영 DB 는 읽기만.** 브라우저 시험은 가짜 Supabase(127.0.0.1)만 보고, `ci:local` 은 어느 단계에도 `WEIZ_LIVE_INSERT` 를 넘기지 않는다. 운영 조회는 `--with-live`(읽기 전용)뿐.
 4. **올리기 전 관문.** `npm run hooks:install`(한 번) → push 때 자동 검사, PR 전 `ci:local` 의 `summary.json`(`verdict` · `commit` · `clean`)을 PR 설명에. 채점자는 `npm run check:summary -- --summary <작성 작업공간 summary.json>` 이 통과하면 같은 묶음을 다시 돌리지 않고, 채점표는 `docs/quality/review-template.md` 틀로 쓴다.
+5. **PC 에서 전체 묶음 금지.** PC 에서는 `npm run check` · `npm run test:unit` · 관련 단계(`--only` / `EDITOR_ONLY`)만. 전체 `ci:local -- --with-e2e` 는 GitHub 검사로 대신한다. PR 을 올린 뒤 CI 를 기다리며 턴을 잡지 않는다.
 - 규칙을 바꾸거나 늘릴 때는 `scripts/check/selftest.mjs`에 통과·실패 예시를 함께 넣는다.
 
 ## 6. 완료 전 셀프 체크
 
-- [ ] `npm run build`, `npm run check`, `npm run verify` 통과 (한 번에: `npm run ci:local`, 화면을 건드렸으면 `-- --with-e2e`)
+- [ ] `npm run build`, `npm run check`, `npm run verify` 통과 (PC 에서는 `npm run check` · `npm run test:unit` · 관련 단계만, 전체 브라우저 시험은 PR 의 GitHub 검사)
 - [ ] 키보드 Tab으로 모든 조작 가능
 - [ ] 지어낸 문구·숫자·본사 실적 없음
 - [ ] 시안(`design/reference`)과 섹션 순서·수치 대조
