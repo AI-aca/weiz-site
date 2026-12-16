@@ -10,7 +10,7 @@
  * - 성공 응답이라도 화면 검사(원칙 1)에 걸리면 걸림으로 보임
  * - 만드는 중: 버튼 잠김 · "글을 만드는 중입니다(최대 2분)" · 두 번 눌러도 한 번만 부름
  * - 원장님에게만 더 보이는 줄(결제 · 기록 번호)
- * - 원장님 확인 화면의 "AI 가 쓴 문장"(지금 글과 같음 / 고침)
+ * - 원장님 확인 화면의 "AI 가 쓴 글"(지금 글과 같음 / 고침)
  * - 걸린 초안 남음 검사: [직접 고쳐 쓰기] 그대로면 확인 요청(운영실) · 공개(원장님 새 글 · 확인 화면 · 글 목록 편집기) 막음, 띄어쓰기만 바꿔도 막음, 고치면 통과
  * - 재확인 구멍: 보이지 않는 글자 1자 끼우기 · 다른 칸으로 옮기기 · 저장 전 새로 고침(운영실 · 원장님)도 막음
  * - HTTP 401 은 본문 모양과 관계없이 로그인 만료(게이트웨이 Invalid JWT)
@@ -798,7 +798,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       await page.goto(`${base}/admin/review/#post-42`);
       const ai = page.locator('[data-review-ai="fixed"]');
       await ai.waitFor();
-      assert.equal((await ai.locator('[data-ai-note]').textContent()).trim(), '자동 검사에 걸린 AI 초안을 넣은 글입니다. 지금 글은 AI 문장과 같습니다.');
+      assert.equal((await ai.locator('[data-ai-note]').textContent()).trim(), '자동 검사에 걸린 AI 초안을 넣은 글입니다. 지금 글은 AI 글과 같습니다.');
       assert.ok(!(await ai.textContent()).includes('운영실이'), '쓴 사람을 운영실로 단정');
       assert.equal(await ai.locator('[data-ai-rules]').getAttribute('data-ai-rules'), '1');
       assert.match(await ai.locator('[data-ai-rules] .adm-progress__t').textContent(), /AI 초안이 걸렸던 규칙/);
@@ -835,7 +835,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     await page.goto(`${base}/admin/review/#post-42`);
     const ai = page.locator('[data-review-ai="fixed"]');
     await ai.waitFor();
-    assert.equal((await ai.locator('[data-ai-note]').textContent()).trim(), '자동 검사에 걸린 AI 초안을 넣은 글입니다. 지금 글은 AI 문장에서 고친 곳이 있습니다.');
+    assert.equal((await ai.locator('[data-ai-note]').textContent()).trim(), '자동 검사에 걸린 AI 초안을 넣은 글입니다. 지금 글은 AI 글에서 고친 곳이 있습니다.');
     assert.equal((await ai.locator('[data-ai-left-count="0"]').textContent()).trim(), '지금 글에 초안 그대로 남은 걸린 문장: 없음');
     assert.equal((await ai.locator('[data-ai-same="changed"]').textContent()).trim(), '고침');
     await pressThrough(page, '[data-post-actions] [data-action="publish"]', () => page.waitForFunction(() => location.hash === ''));
@@ -860,9 +860,9 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     assert.equal(patches(log).at(-1).body.status, 'published');
   });
 
-  // 원장님 확인 화면: post_sources.ai_output → "AI 가 쓴 문장"(지금 글과 같음 / 고침)
+  // 원장님 확인 화면: post_sources.ai_output → "AI 가 쓴 글"(지금 글과 같음 / 고침)
   for (const width of WIDTHS) {
-    await scenario(`확인 대기 ${width}px: AI 가 쓴 문장 표시 · 칸마다 같음 / 고침 · AI 에 보낸 자료 · 메모`, async () => {
+    await scenario(`확인 대기 ${width}px: AI 가 쓴 글 표시 · 칸마다 같음 / 고침 · AI 에 보낸 자료 · 메모`, async () => {
       const page = await newPage(width, { height: HEIGHT });
       const post = {
         id: 41, type: 'notice', center_id: 'songdo', category: null, title: '가짜 학급 개설 안내', summary: '[가짜] 사람이 고친 요약', body: '가짜 안내 문장입니다.', images: [], attachments: [],
@@ -884,7 +884,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await ai.locator('[data-ai-said="요약"]').textContent(), '가짜 새 반을 안내합니다.');
       assert.equal(await ai.locator('[data-ai-now="요약"]').textContent(), '[가짜] 사람이 고친 요약');
       assert.match(await ai.locator('[data-ai-runs]').textContent(), /기록 번호 101 · 102/);
-      assert.equal((await ai.locator('[data-ai-note]').textContent()).trim(), '자동 검사를 통과한 AI 문장입니다. 지금 글은 AI 문장에서 고친 곳이 있습니다.');
+      assert.equal((await ai.locator('[data-ai-note]').textContent()).trim(), '자동 검사를 통과한 AI 글입니다. 지금 글은 AI 글에서 고친 곳이 있습니다.');
       assert.equal((await ai.locator('[data-ai-same="changed"]').textContent()).trim(), '고침');
       assert.equal(await ai.locator('[data-ai-rules]').count(), 0, '통과한 문장에 걸렸던 규칙 칸');
       assert.ok(!(await ai.textContent()).includes('운영실이'), '쓴 사람을 운영실로 단정');

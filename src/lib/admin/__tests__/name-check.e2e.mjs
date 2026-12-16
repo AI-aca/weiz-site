@@ -325,6 +325,11 @@ export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-review-from="whub"]').waitFor();
     await page.locator('[data-review-warn]:not([data-review-warn="loading"])').waitFor();
     assert.equal(await page.locator('[data-review-check] [data-check-kind="person_name"]').count(), 0);
+    // [공개]로 막혀 검사 목록을 다시 그려도 이름 검사를 안 한 글에 "사람 이름으로 보이는 낱말 없음"을 넣지 않는다(#186 채점 막는 문제 1)
+    await page.getByRole('button', { name: '공개', exact: true }).click();
+    await page.locator('[data-post-error]:not([hidden])').waitFor();
+    assert.equal(await page.locator('[data-review-check] [data-check-kind="person_name"]').count(), 0, 'W-HUB 글 [공개] 뒤 사람 이름 줄');
+    await shot(page, 'review-whub-after-publish-360.png');
   });
 
   await scenario('사람 이름 360px 글쓰기 화면(#edit-) 원장님: 이름 든 글 [공개] 막힘 → 이름 아님 → 공개', async () => {

@@ -363,11 +363,11 @@ export async function handle(method: string, authHeader: string, readBody: () =>
 
   // 3-1) 원장님 전용 틀(입시정보): 운영실은 기록 · 횟수 없이 거절
   if (OWNER_ONLY_TEMPLATES.includes(req.template) && admin.role !== 'owner') {
-    return fail('error', 'owner_only', { message: '입시정보 AI 문장 만들기는 원장님만 쓸 수 있습니다.' });
+    return fail('error', 'owner_only', { message: '입시정보 AI 글 만들기는 원장님만 쓸 수 있습니다.' });
   }
 
   if (!config.openTemplates.includes(req.template)) {
-    return fail('off', 'template_closed', { message: '이 틀은 아직 AI 문장 만들기를 열지 않았습니다. 아래에서 직접 써 주세요.' });
+    return fail('off', 'template_closed', { message: '이 틀은 아직 AI 글 만들기를 열지 않았습니다. 아래에서 직접 써 주세요.' });
   }
   if (config.mode === 'live' && !config.hasKey) return fail('off', 'no_key');
 

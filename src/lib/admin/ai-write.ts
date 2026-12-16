@@ -169,7 +169,7 @@ export function failText(r: { reason: AiFailReason; code?: string }): string {
 /** 원장님 줄의 확인할 곳(틀을 서버에서 아직 열지 않음은 꺼짐과 따로) */
 export function ownerHint(r: { reason: AiFailReason; code?: string }): string {
   if (r.reason === 'off' && r.code === 'template_closed') return '이 틀은 서버에서 아직 열지 않았습니다(AI_WRITE_TEMPLATES).';
-  if (r.code === 'owner_only') return '입시정보 AI 문장 만들기는 원장님 계정만 쓸 수 있습니다(서버 owner_only).';
+  if (r.code === 'owner_only') return '입시정보 AI 글 만들기는 원장님 계정만 쓸 수 있습니다(서버 owner_only).';
   if (r.code === 'admission_hub_only') return '입시정보는 통합 글(센터 없음)로만 보낼 수 있습니다(서버 admission_hub_only).';
   if (r.code === 'reference_too_long' || r.code === 'input_too_long') return '참고 자료 · 메모가 서버 상한을 넘었습니다. 줄여서 다시 보내세요.';
   return OWNER_HINT[r.reason];
@@ -209,7 +209,7 @@ export const AI_TEXT = {
   askChange: '답 바꾸기',
   askWhere: (field: string) => `${field}에서 찾음`,
   askServer: '서버가 사람 이름일 수 있는 낱말을 더 찾았습니다. 답한 뒤 다시 눌러 주세요.',
-  outAskTitle: '사람 이름인지 확인해 주세요(AI 가 쓴 문장)',
+  outAskTitle: '사람 이름인지 확인해 주세요(AI 가 쓴 글)',
   outAskHelp: '이름이면 그 문장은 쓸 수 없어 걸림으로 바뀝니다. 이름이 아니면 알림이 사라집니다.',
   outYes: '이름입니다',
   outAskedYes: '답: 이름 — 이 문장은 걸림입니다',
@@ -229,9 +229,9 @@ export const AI_TEXT = {
   runIds: runIdsText,
   titleHelp: '비워 두고 다음 걸음에서 AI 로 만들 수 있습니다.',
   replaceAsk: '지금 제목 · 요약 · 본문 칸의 글을 AI 가 쓴 글로 바꿀까요?',
-  sourcesFailedRequest: (e: string) => `AI 가 쓴 문장 기록을 저장하지 못해 확인 요청하지 않았습니다. 글은 임시저장했습니다. ${e}`,
+  sourcesFailedRequest: (e: string) => `AI 가 쓴 글 기록을 저장하지 못해 확인 요청하지 않았습니다. 글은 임시저장했습니다. ${e}`,
   sourcesNoInput: 'AI 에 보낸 자료를 다시 만들지 못했습니다(글 틀 없음).',
-  sourcesFailed: (e: string) => `글은 저장했지만 AI 가 쓴 문장 기록을 저장하지 못했습니다. ${e}`,
+  sourcesFailed: (e: string) => `글은 저장했지만 AI 가 쓴 글 기록을 저장하지 못했습니다. ${e}`,
 } as const;
 
 /** 걸린 곳 한 줄: "본문 · 요일 · 때: "토요일" — 이유" */

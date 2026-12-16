@@ -1592,6 +1592,9 @@ async function main() {
           assert.equal(await page.locator('[data-post-error]').textContent(), BLOCKED);
           assert.equal(patchesOf(log).length, 0, `${hash}: 검사에 걸렸는데 공개되었습니다`);
         }
+        // 이름 검사를 돌리지 않는 일정 · 실적: [공개]로 목록을 다시 그려도 "사람 이름" 줄이 없다(#186 채점 막는 문제 1)
+        assert.equal(await page.locator('[data-review-check] [data-check-kind="person_name"]').count(), 0, `${hash}: 이름 검사를 안 했는데 사람 이름 줄`);
+        assert.deepEqual(await page.locator('[data-review-check] [data-check-kind]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check-kind')}:${e.getAttribute('data-state')}`)), kinds, `${hash} 공개 누른 뒤`);
         await barOnly(page, `${hash} 막힘`);
       }
     });

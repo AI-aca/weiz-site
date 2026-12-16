@@ -286,7 +286,7 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
           if (f.code !== 'general_notice') assert.equal(await frame.locator('.post-cta-box').count(), 1, '예약 상자');
           await page.waitForTimeout(300);
           await shot(page, `${pre}-4-preview-${width}.png`);
-          if (f.code !== 'general_notice') assert.match(await page.locator('.adm-review__side').innerText(), /목록 · 사진은 2단계 주요 정보에서 고칩니다/, '3단계 문장 고치기 안내');
+          if (f.code !== 'general_notice') assert.match(await page.locator('.adm-review__side').innerText(), /목록 · 사진은 2단계 주요 정보에서 고칩니다/, '3단계 글 고치기 안내');
           if (width === 360 && way === 'full') {
             // 360 미리보기 안을 요점 상자까지 내려 찍는다 — 상자가 미리보기 폭 안에 그려졌는지(재작업 #94 6)
             // 바깥 화면은 미리보기 틀 맨 위로, 틀 안은 요점 상자가 머리 줄 바로 아래 오게

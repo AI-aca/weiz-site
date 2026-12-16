@@ -11,7 +11,7 @@
  *     [돌려보내기]: 사유 한 줄 필수(status + return_reason 만).
  *   실적은 확인 대기 상태·사유 칸이 없어(9단계) [고쳐서 공개] [공개]만 있다.
  * - 처리 뒤 목록으로 돌아가고 메뉴 건수를 다시 센다. 고칠 때는 읽은 뒤 바뀌지 않았을 때만 저장한다(../save.ts).
- * - AI 문장 표시(7단계 W4): post_sources.ai_output 이 있으면 "AI 가 쓴 문장"(제목 · 요약 · 본문)을 지금 글과 나란히 보이고 칸마다 "지금 글과 같음 / 고침".
+ * - AI 문장 표시(7단계 W4): post_sources.ai_output 이 있으면 "AI 가 쓴 글"(제목 · 요약 · 본문)을 지금 글과 나란히 보이고 칸마다 "지금 글과 같음 / 고침".
  *   걸린 초안을 넣은 글이면 걸렸던 규칙(저장된 줄)과 지금 글에 초안 그대로 남은 걸린 문장 수를 보이고, 남았으면 [공개]를 막는다(../ai-sources.ts leftoverHits).
  *   이 화면은 작은 모듈(../ai-sources.ts)만 가져온다 — 검사 모듈(ai-guard)을 받지 않는다(속도).
  *   점수 · 감점 사유는 8단계에서 채운다. 지금은 자리를 만들지 않는다.
@@ -288,8 +288,9 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     return [...runCheck(), ...(nameList ?? [])];
   };
   const showList = (hits: CheckHit[]) => {
-    // 이름 검사를 돈 글은 걸린 낱말이 없어도 "사람 이름으로 보이는 낱말 없음" 한 줄(다른 검사와 같은 꼴)
-    const next = checkList(hits, { roster, names: ui, namesNone: true });
+    // 이름 검사를 돈 글(names 가 있는 글)만 걸린 낱말이 없어도 "사람 이름으로 보이는 낱말 없음" 한 줄(다른 검사와 같은 꼴).
+    // W-HUB 글 · 일정 · 실적은 이름 검사를 돌리지 않으므로 [공개]로 다시 그려도 이 줄을 넣지 않는다(#186 채점 막는 문제 1)
+    const next = checkList(hits, { roster, names: ui, namesNone: Boolean(names) });
     checkListEl.replaceWith(next);
     checkListEl = next;
   };

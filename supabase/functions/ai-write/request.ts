@@ -131,7 +131,7 @@ export const ANSWER_WORD_MAX = 20;
 /** 요청 검사 실패 코드 → 운영실 문구 */
 export const INPUT_MESSAGE: Readonly<Record<string, string>> = {
   bad_body: '보낸 내용을 읽지 못했습니다.',
-  bad_template: 'AI 문장 만들기를 쓸 수 없는 틀입니다.',
+  bad_template: 'AI 글 만들기를 쓸 수 없는 틀입니다.',
   bad_center: '센터 값이 올바르지 않습니다.',
   bad_post: '글 번호가 올바르지 않습니다.',
   bad_memo: '메모는 글자로 보내야 합니다.',
@@ -147,7 +147,7 @@ export const INPUT_MESSAGE: Readonly<Record<string, string>> = {
   too_many_topics: `다루는 내용은 ${MAX_TOPICS}개까지입니다.`,
   topic_too_long: `다루는 내용 하나는 ${TOPIC_MAX}자까지입니다.`,
   bad_answers: '사람 이름 확인 답이 올바르지 않습니다.',
-  admission_hub_only: '입시정보는 통합 글에서만 AI 문장을 만들 수 있습니다.',
+  admission_hub_only: '입시정보는 통합 글에서만 AI 글을 만들 수 있습니다.',
   bad_category: '입시 분류는 영재학교 · 과학고 · 영재교육원 · 일반 가운데 하나입니다.',
   no_topic: '어떤 내용인지 한 줄로 적어 주세요.',
   admission_topic_too_long: `어떤 내용인지는 ${ADMISSION_LIMITS.topic}자까지입니다.`,

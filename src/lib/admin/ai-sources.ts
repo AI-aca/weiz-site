@@ -222,17 +222,17 @@ export const LEFT_TEXT = {
   listTitle: 'AI 초안에서 걸렸던 문장 — 그대로 남은 곳',
   ok: 'AI 초안에서 걸렸던 문장 모두 고침',
   bad: (n: number) => `AI 초안에서 걸렸던 문장 ${n}곳이 그대로 남음`,
-  loadFailed: (act: string, e: string) => `AI 문장 기록을 읽지 못해 ${act}하지 않았습니다. 다시 누르세요. ${e}`,
+  loadFailed: (act: string, e: string) => `AI 글 기록을 읽지 못해 ${act}하지 않았습니다. 다시 누르세요. ${e}`,
 } as const;
 
-/** 원장님 확인 화면의 "AI 가 쓴 문장" 칸 문구 */
+/** 원장님 확인 화면의 "AI 가 쓴 글" 칸 문구 */
 export const REVIEW_TEXT = {
-  title: 'AI 가 쓴 문장',
+  title: 'AI 가 쓴 글',
   memoLost: '메모 기록 없음 — 운영실이 저장하기 전에 화면을 새로 고쳐 메모가 사라졌습니다(메모는 기기에 보관하지 않습니다).',
-  passed: '자동 검사를 통과한 AI 문장입니다.',
+  passed: '자동 검사를 통과한 AI 글입니다.',
   notPassed: '자동 검사에 걸린 AI 초안을 넣은 글입니다.',
-  allSame: '지금 글은 AI 문장과 같습니다.',
-  someChanged: '지금 글은 AI 문장에서 고친 곳이 있습니다.',
+  allSame: '지금 글은 AI 글과 같습니다.',
+  someChanged: '지금 글은 AI 글에서 고친 곳이 있습니다.',
   same: '지금 글과 같음',
   changed: '고침',
   now: '지금 글',
@@ -240,7 +240,7 @@ export const REVIEW_TEXT = {
   leftNone: '지금 글에 초안 그대로 남은 걸린 문장: 없음',
   leftSome: (n: number) => `지금 글에 초안 그대로 남은 걸린 문장: ${n}곳`,
   publishBlocked: 'AI 초안에서 검사에 걸린 문장이 고치지 않은 채 남아 있어 공개하지 않았습니다. [고쳐서 공개]로 그 문장을 고치거나 지우세요.',
-  sourceFailed: 'AI 문장 기록을 읽지 못해 공개하지 않았습니다. 화면을 새로 고친 뒤 다시 누르세요.',
+  sourceFailed: 'AI 글 기록을 읽지 못해 공개하지 않았습니다. 화면을 새로 고친 뒤 다시 누르세요.',
 } as const;
 
 /** 남은 곳 한 줄: 저장된 label + 문장 */
