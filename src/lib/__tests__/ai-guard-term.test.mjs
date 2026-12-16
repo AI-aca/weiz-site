@@ -145,3 +145,12 @@ test('termWordText: 학사 낱말이 든 낱말만 고르고, 숫자 · 학년 �
   assert.deepEqual(blocks(r), ['digit:3']);
   assert.deepEqual(r.allowed.map((a) => a.token).sort(), ['개강', '겨울방학']);
 });
+
+test('헛물음 줄임: "실제"(이름 모양 두 글자 낱말)는 묻지 않는다 — "실"은 성 목록(SURNAMES_1)에 없고, 성이 붙은 꼴("김실제" · "이실제")은 그대로 잡는다', () => {
+  for (const text of ['실제 학생, 학교, 성적이 아닙니다.', '실제 학생', '실제 학교', '실제 성적이 아닙니다', '담임 실제 선생님', '실제로 학생이 풀었습니다.']) {
+    const m = maskInput(text, {});
+    assert.deepEqual([m.masked, m.suspects], [0, []], text);
+  }
+  assert.deepEqual(maskInput('김실제 학생', {}).names, ['김실제']);
+  assert.deepEqual(suspectsOf('원장 이실제 드림'), ['이실제']);
+});
