@@ -61,6 +61,12 @@ function sample() {
       '한 번에 뛰기 /@360': { atBottom: [], shift: 0, skelInView: [], left: [] },
       '요청 막힘 /songdo/@360': { loaded: { results: 'error', stories: 'error', notice: 'error' }, before: { stories: 6, notice: 3 }, after: { stories: 6, notice: 3 }, deadline: 20000 },
     },
+    formOrder: Object.fromEntries(
+      ['/', '/songdo/', '/reserve/'].flatMap((p) => [
+        [`${p} test@360`, 'kind,center_id,subject,student_name,school,grade,parent_phone,preferred_date,preferred_time,interest,privacy_agreed'],
+        [`${p} event@360`, 'kind,center_id,subject,event_id,student_name,school,grade,parent_phone,privacy_agreed'],
+      ]),
+    ),
   };
 }
 
@@ -116,6 +122,10 @@ const cases = {
   '칩으로 걸러 0건인데 준비 중입니다': (v) => (v.filterEmpty['/admission/?category=과학고'] = '준비 중입니다'),
   '카드 1장 폭 덜 참': (v) => (v.single['/songdo/#stories'].card = 250),
   '빈 상태 글자 다름': (v) => (v.empty['/notices/'] = '글이 없습니다'),
+  '예약 양식 칸 차례가 한 입구만 다름': (v) => (v.formOrder['/songdo/ test@360'] = 'kind,subject,center_id,student_name,school,grade,parent_phone,preferred_date,preferred_time,interest,privacy_agreed'),
+  '설명회 참석에서 설명회 칸이 센터 칸 위(세 입구 모두)': (v) => {
+    for (const p of ['/', '/songdo/', '/reserve/']) v.formOrder[`${p} event@360`] = 'kind,event_id,center_id,subject,student_name,school,grade,parent_phone,privacy_agreed';
+  },
 };
 for (const [name, mutate] of Object.entries(cases)) {
   test(`한 곳만 다르면 실패: ${name}`, () => {

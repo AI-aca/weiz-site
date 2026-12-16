@@ -201,12 +201,14 @@ const data = JSON.stringify({ entries: built.entries, settings: built.settings, 
     visibility: hidden;
   }
 
-  /* /results/#results 로 열면 바로 위 센터 고르기 줄(.scope — 칩 44 + 아래 20 = 64px, 그 아래 구역까지 14px)이 통째로 보이고,
-     그 줄이 다른 #구역 제목처럼 머리 아래 --section-y 에 오게 띄운다(겹침 점검 6번 · 채점 #153 — 47px 만 띄우면 그 줄이 머리에 반쯤 잘려 보였다).
+  /* /results/#results 로 열면 바로 위 센터 고르기 줄(.scope — 칩 44 + 아래 20 = 64px, 그 아래 구역까지 14px = 78px)이 통째로 보이고,
+     그 줄 위 끝이 머리 아래 16px 에 오게 띄운다(겹침 점검 6번 · 채점 #153 — 47px 만 띄우면 그 줄이 머리에 반쯤 잘려 보였다).
+     머리 아래 --section-y(48px)에 두면 그 위 안내 글 마지막 줄(줄과 센터 고르기 줄 사이 33px)이 머리 밑에 5~6px 걸쳐 잘렸다(PR #153 재채점 남은 것,
+     최종 점검 2026-12-16) — 16px 이면 안내 글은 통째로 머리 위로 지나간다. 다른 #구역 도착 기준(구역 위 끝이 머리 아래 −4~+24px)과 같다.
      줄 높이가 바뀌면 scripts/ui-audit/overlap.e2e.mjs (라)가 8개 크기에서 잡는다. */
   .res {
     padding-bottom: var(--section-y);
-    scroll-margin-top: calc(var(--section-y) + 78px);
+    scroll-margin-top: calc(78px + 16px);
     word-break: keep-all;
   }
 

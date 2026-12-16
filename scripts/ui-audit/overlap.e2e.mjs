@@ -14,7 +14,8 @@
  * (다) 통합 메인 설명회 칸 자리 상자: 조회를 멈추면 2초에는 글 없음, 4초에 기다림 글, 시간 한계(15초) 뒤 못 읽음 글, 상자 높이 그대로,
  *   풀면 카드로 바뀜. 멈추지 않으면 기다림 글이 나오지 않음. 조회가 실패하면(500 · 네트워크 끊김) 구역이 남고 못 읽음 글(채점 #153).
  *
- * (라) /results/#results 로 열기(8개 크기): 바로 위 센터 고르기 줄(.scope)이 머리에 반쯤 잘리지 않고 통째로 보이며, 그 위 끝이 머리 아래 --section-y(다른 #구역 제목 자리) ±4px.
+ * (라) /results/#results 로 열기(8개 크기): 바로 위 센터 고르기 줄(.scope)이 머리에 반쯤 잘리지 않고 통째로 보이며, 그 위 끝이 머리 아래 0~24px
+ *   (다른 #구역 도착 기준 −4~+24px — 총괄 결정 2026-12-16, scripts/ui-audit/jump.e2e.mjs), 머리 아래 끝에 걸쳐 반쯤 잘린 글 줄 없음(그 위 안내 글 마지막 줄이 5~6px 잘렸다 — PR #153 재채점).
  *
  * 준비: node scripts/build-fake.mjs
  * 실행: node scripts/ui-audit/overlap.e2e.mjs   (포트 UI_OVERLAP_PORT, 기본 4494)
@@ -310,7 +311,7 @@ try {
     }
   }
 
-  // ── (라) /results/#results 로 열기(8개 크기): 위 센터 고르기 줄이 반쯤 잘리지 않음 · 그 줄이 머리 아래 --section-y(다른 #구역과 같은 여백) ──
+  // ── (라) /results/#results 로 열기(8개 크기): 위 센터 고르기 줄이 반쯤 잘리지 않음 · 그 줄이 머리 아래 0~24px · 머리에 걸친 글 줄 없음 ──
   v.anchor = {};
   for (const [width, height] of [
     [320, 568],
@@ -328,13 +329,24 @@ try {
     const r = await page.evaluate(() => {
       const head = document.querySelector('.site-header').getBoundingClientRect().bottom;
       const sc = document.querySelector('.scope').getBoundingClientRect();
-      const sy = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--section-y'));
-      return { scopeTop: Math.round(sc.top - head), scopeBottom: Math.round(sc.bottom - head), sectionY: sy, sec: Math.round(document.getElementById('results').getBoundingClientRect().top - head) };
+      // 머리 아래 끝에 걸친 글 줄(#main 안): 글 조각마다 줄 상자
+      const cut = [];
+      const walker = document.createTreeWalker(document.getElementById('main'), NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (!n.textContent.trim() || !n.parentElement?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        for (const lr of range.getClientRects()) {
+          if (lr.width >= 1 && lr.top < head - 1 && lr.bottom > head + 1) cut.push(`"${n.textContent.trim().slice(0, 16)}" ${Math.round(lr.top - head)}~${Math.round(lr.bottom - head)}`);
+        }
+      }
+      return { scopeTop: Math.round(sc.top - head), scopeBottom: Math.round(sc.bottom - head), sec: Math.round(document.getElementById('results').getBoundingClientRect().top - head), cut };
     });
     v.anchor[`${width}x${height}`] = r;
     const at = `/results/#results ${width}×${height}`;
     expect(r.scopeTop >= 0 || r.scopeBottom <= 0, `${at}: 센터 고르기 줄이 머리에 반쯤 잘림(줄 ${r.scopeTop}~${r.scopeBottom}, 머리 아래 끝 기준)`);
-    expect(Math.abs(r.scopeTop - r.sectionY) <= 4, `${at}: 센터 고르기 줄 위 끝이 머리 아래 ${r.scopeTop}px(--section-y ${r.sectionY}px ±4 이어야)`);
+    expect(r.scopeTop >= 0 && r.scopeTop <= 24, `${at}: 센터 고르기 줄 위 끝이 머리 아래 ${r.scopeTop}px(0~24 이어야)`);
+    expect(r.cut.length === 0, `${at}: 머리 아래 끝에 걸쳐 잘린 글 줄 ${r.cut.join(' · ')}`);
     await context.close();
   }
 } catch (e) {

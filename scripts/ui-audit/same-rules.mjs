@@ -277,5 +277,17 @@ export function checkSame(v) {
     checks += 1;
     if (text !== '준비 중입니다') fails.push(`빈 상태: ${where} 글 0건 글자 "${text}"(목록은 "준비 중입니다" — docs/05)`);
   }
+  // 예약 양식 칸 차례(세 입구 · 종류마다 같음, 설명회 참석은 센터가 설명회보다 앞 — 안내 "센터를 고르면 … 불러옵니다", docs/06 A)
+  const orders = Object.entries(v.formOrder ?? {});
+  for (const key of new Set(orders.map(([k]) => k.split(' ').slice(1).join(' ')))) {
+    const same = orders.filter(([k]) => k.split(' ').slice(1).join(' ') === key);
+    checks += 1;
+    if (new Set(same.map(([, o]) => o)).size > 1) fails.push(`예약 양식 칸 차례가 입구마다 다름(${key}): ${same.map(([k, o]) => `${k.split(' ')[0]} ${o}`).join(' / ')}`);
+  }
+  for (const [k, o] of orders.filter(([k]) => k.includes(' event@'))) {
+    const names = o.split(',');
+    checks += 1;
+    if (!(names.indexOf('center_id') >= 0 && names.indexOf('center_id') < names.indexOf('event_id'))) fails.push(`예약 양식 칸 차례: ${k} 설명회 칸이 센터 칸보다 앞(${o}) — 센터를 먼저 고르게(docs/06 A)`);
+  }
   return { fails, checks };
 }
