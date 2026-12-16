@@ -1333,6 +1333,8 @@ const EVENT_WORDS: readonly [NlKind, readonly string[]][] = [['event', ['설명�
 const KIND_NOT = /^\s*(?:아님|아니|아닙|아녜|없음|없습|없어|없는|안\s*함|안\s*합|취소|X\b)/;
 /** 줄의 본 내용 끝: 괄호 · 줄표 · 쉼표 · 쌍점 뒤는 덧붙인 설명("설명회 — 새 학기 교육비 안내") */
 const KIND_MAIN_END = /\s*[(（[]|\s+[—–-]\s+|[,;:：]/;
+/** 줄 맨 앞의 머리표("[공지] · (안내)")는 덧붙인 설명이 아니다 — 본 내용 끝은 그 뒤에서 찾는다 */
+const KIND_LEAD_TAG = /^\s*[[(（][^\])）]*[\])）]\s*/;
 
 /**
  * 종류 낱말 찾기.
@@ -1351,8 +1353,9 @@ function kindIn(text: string, title: Found<string>): Found<NlKind> | undefined {
   }
   const live = hits.filter((h) => !h.neg);
   if (!live.length) return undefined;
-  const cut = KIND_MAIN_END.exec(q);
-  const main = cut ? live.filter((h) => h.at + h.len <= cut.index) : live;
+  const lead = KIND_LEAD_TAG.exec(q)?.[0].length ?? 0;
+  const cut = KIND_MAIN_END.exec(q.slice(lead));
+  const main = cut ? live.filter((h) => h.at + h.len <= lead + cut.index) : live;
   const pool = main.length ? main : live;
   const pick = pool.reduce((a, b) => (b.at + b.len > a.at + a.len ? b : a));
   // 본 내용에 종류 낱말이 없고 덧붙인 설명에만 있으면("학부모 상담 주간 (시험 결과 안내)") 그 줄의 종류는 짐작이다
