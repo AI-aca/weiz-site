@@ -9,7 +9,9 @@
  *   --only F1,F5       일부 묶음만
  *
  * 세는 것: AI 호출(ai_runs 줄이 생긴 부름) 이번 판 · 누적(live-ledger.json), 토큰(ai_runs 기록), 어림 비용.
- *   부르기 전마다 막이: 한 판 14번 · 누적 42번 · 누적 어림 $2.5. 넘으면 그 자리에서 멈춘다.
+ *   부르기 전마다 막이: 한 판 14번 · 누적 42번 · "누적 어림 + 다음 한 번 상한($0.35) > $5.5"(한도 $6 — 값은 lib.mjs 한 곳). 넘으면 그 자리에서 멈춘다.
+ *   토큰을 모르는 AI 호출은 한 번 상한($0.35)으로 센다. 같은 판을 다시 돌리면 그 판 호출 수가 장부에서 이어진다.
+ *   실제 판은 --prices(유효한 단가 줄)가 있어야 하고, 묶음 폴더는 기본 폴더(장부 자리 한 곳)만 받는다.
  * 남기는 것: <묶음 폴더>/runs/<live-N | fake-시각>/ 에 번마다 JSON · .md, 판 요약 summary.json · summary.md.
  *   실제 판은 만든 글을 임시 글(상태 draft 그대로)에 저장한다. 글 번호 · 올린 사진 주소는 live-state.json(다시 돌리면 그대로 씀).
  * 끝에(실패해도) 되돌릴 것 목록을 화면에 낸다. 스위치 · 상한 · 비밀 값은 이 도구가 바꾸지 않는다.
@@ -21,11 +23,13 @@ import { fileURLToPath } from 'node:url';
 import { MODEL } from '../../supabase/functions/ai-write/config.ts';
 import {
   answerInputNames,
+  CALL_MAX_USD,
   checkFixtures,
   countsAsAiCall,
   draftOf,
   estimateCost,
   guard,
+  hasValidPrice,
   judge,
   lookRequest,
   missingPhotos,
@@ -40,10 +44,12 @@ import {
 } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+/** 실제 판의 묶음 · 장부 · 상태 자리(한 곳). 실제 판은 --fixtures 가 이 폴더일 때만 받는다(누적 장부가 0 부터 다시 시작하지 않게) */
+export const CANONICAL_FIXTURES = path.join(os.homedir(), 'weiz-qa', 'class-look-fixtures');
 const PLACEHOLDER = new Uint8Array([0x52, 0x49, 0x46, 0x46, 6, 0, 0, 0, 0x57, 0x45, 0x42, 0x50, 0, 0]);
 
 function args(argv) {
-  const o = { live: false, round: null, fixtures: path.join(os.homedir(), 'weiz-qa', 'class-look-fixtures'), only: null, prices: null, allowMissing: false };
+  const o = { live: false, round: null, fixtures: CANONICAL_FIXTURES, only: null, prices: null, allowMissing: false };
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (a === '--live') o.live = true;
@@ -61,26 +67,44 @@ const readJson = (file, fallback) => (existsSync(file) ? JSON.parse(readFileSync
 const writeJson = (file, v) => writeFileSync(file, `${JSON.stringify(v, null, 2)}\n`);
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '-');
 
-async function pricing(o) {
+const samePath = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+
+/** 실제 판: 가격 파일에 유효한 줄이 있어야 시작한다(없으면 던짐). 가격 문서에 모델 이름이 있는지는 다시 읽어 본다 */
+async function pricing(o, fetchText) {
   if (!o.live) return { input_per_m: 0, output_per_m: 0, source: '가짜 판 — 토큰 없음', confirmed: true };
   const prices = o.prices ? readJson(o.prices, null) : null;
+  if (!hasValidPrice(prices, MODEL)) throw new Error(`가격 파일(--prices)에 ${MODEL} 의 유효한 단가 줄이 없습니다 — 공식 가격 문서를 읽고 적은 뒤 다시(절차서 1-4)`);
   let pageHasModel = null;
-  if (prices?.source_url) {
-    try {
-      const r = await fetch(prices.source_url);
-      pageHasModel = r.ok ? (await r.text()).includes(MODEL) : null;
-    } catch {
-      pageHasModel = null;
-    }
+  try {
+    const text = await fetchText(prices.source_url);
+    pageHasModel = text === null ? null : text.includes(MODEL);
+  } catch {
+    pageHasModel = null;
   }
   return priceFor(prices, MODEL, pageHasModel);
 }
 
-async function main() {
-  const o = args(process.argv.slice(2));
-  if (o.live && process.env.WEIZ_TRIAL_LIVE !== 'yes') throw new Error('실제 호출은 --live 와 환경 값 WEIZ_TRIAL_LIVE=yes 가 함께 있어야 합니다');
+const defaultFetchText = async (url) => {
+  const r = await fetch(url);
+  return r.ok ? r.text() : null;
+};
+
+const defaultBackend = async (o, centerId) =>
+  o.live ? (await import('./backend-live.mjs')).liveBackend({ centerId, root: ROOT }) : (await import('./backend-local.mjs')).localBackend({ centerId });
+
+/**
+ * 한 판 돌리기. deps(시험용): env · makeBackend(o, centerId) · canonicalDir · fetchText · log.
+ * 돌려주는 값: { stopped, totals, rows, missing? }. 실제 판 관문(환경 값 · 판 번호 · 폴더 · 가격 · 장부)에 걸리면 던진다.
+ */
+export async function main(argv, deps = {}) {
+  const env = deps.env ?? process.env;
+  const canonicalDir = deps.canonicalDir ?? CANONICAL_FIXTURES;
+  const log = deps.log ?? console.log;
+  const o = args(argv);
+  if (o.live && env.WEIZ_TRIAL_LIVE !== 'yes') throw new Error('실제 호출은 --live 와 환경 값 WEIZ_TRIAL_LIVE=yes 가 함께 있어야 합니다');
   if (o.live && !(o.round >= 1 && o.round <= 3)) throw new Error('실제 판은 --round 1~3');
   if (o.live && o.allowMissing) throw new Error('실제 판에서는 --allow-missing-photos 를 쓰지 않습니다');
+  if (o.live && !samePath(o.fixtures, canonicalDir)) throw new Error(`실제 판은 묶음 폴더 ${canonicalDir} 에서만 돌립니다(누적 장부가 한 곳에 있어야 함)`);
 
   const doc = checkFixtures(readJson(path.join(o.fixtures, 'fixtures.json'), null));
   const centerId = doc.center_id;
@@ -88,34 +112,45 @@ async function main() {
   if (missing.length && !o.allowMissing) {
     console.error(`빠진 사진 ${missing.length}장 — 채운 뒤 다시(가짜 판만 --allow-missing-photos):`);
     for (const m of missing) console.error(`  ${m.fx} 사진 ${m.n}: ${m.want}`);
-    process.exitCode = 2;
-    return;
+    return { missing };
   }
 
-  const backend = o.live ? (await import('./backend-live.mjs')).liveBackend({ centerId, root: ROOT }) : (await import('./backend-local.mjs')).localBackend({ centerId });
+  const stateFile = path.join(canonicalDir, 'live-state.json');
+  const ledgerFile = path.join(canonicalDir, 'live-ledger.json');
+  if (o.live && existsSync(stateFile) && !existsSync(ledgerFile)) throw new Error('live-state.json 은 있는데 live-ledger.json(누적 장부)이 없습니다 — 장부를 되살린 뒤 다시(누적 호출 수를 0 부터 세지 않게)');
+  // 단가는 백엔드 · 로그인 전에(실제 판은 유효한 가격 줄이 없으면 여기서 멈춤)
+  const price = await pricing(o, deps.fetchText ?? defaultFetchText);
+  const backend = await (deps.makeBackend ?? defaultBackend)(o, centerId);
   const round = o.live ? o.round : 0;
   const runDir = path.join(o.fixtures, 'runs', o.live ? `live-${round}` : `fake-${stamp()}`);
   mkdirSync(runDir, { recursive: true });
-  const stateFile = path.join(o.fixtures, 'live-state.json');
-  const ledgerFile = path.join(o.fixtures, 'live-ledger.json');
   const state = o.live ? readJson(stateFile, { uploads: {}, posts: {}, done: {} }) : { uploads: {}, posts: {}, done: {} };
   const ledger = o.live ? readJson(ledgerFile, { calls: 0, cost: 0, entries: [] }) : { calls: 0, cost: 0, entries: [] };
   const saveState = () => o.live && writeJson(stateFile, state);
   const saveLedger = () => o.live && writeJson(ledgerFile, ledger);
 
-  const totals = { roundCalls: 0, totalCalls: ledger.calls, serverCalls: 0, roundCost: 0, totalCost: ledger.cost, tokens: { prompt: 0, output: 0, thought: 0 } };
+  // 같은 판을 끊긴 뒤 다시 돌려도 그 판의 호출 수 · 비용이 장부에서 이어진다
+  const sameRound = ledger.entries.filter((e) => e.round === round);
+  const totals = {
+    roundCalls: sameRound.length,
+    totalCalls: ledger.calls,
+    serverCalls: 0,
+    roundCost: sameRound.reduce((a, e) => a + (e.cost ?? 0), 0),
+    totalCost: ledger.cost,
+    tokens: { prompt: 0, output: 0, thought: 0 },
+    unknownTokenCalls: 0,
+  };
   const rows = [];
   let stopped = null;
-  let price = { input_per_m: 0, output_per_m: 0, source: '미확인', confirmed: false };
+  let failed = false;
   const startedAt = new Date().toISOString();
 
   try {
     await backend.login();
     const lim = await backend.limits();
-    console.log(`ai_limits(읽기만): ${JSON.stringify(lim)}`);
+    log(`ai_limits(읽기만): ${JSON.stringify(lim)}`);
     if (o.live && !lim?.enabled) throw new Error('AI 사용 스위치(ai_limits.enabled)가 꺼져 있습니다 — 절차서대로 켠 뒤 다시');
-    price = await pricing(o);
-    console.log(`단가: ${price.input_per_m}/${price.output_per_m} (${price.source}${price.confirmed ? '' : ` · ${price.why}`})`);
+    log(`단가: ${price.input_per_m}/${price.output_per_m} (${price.source}${price.confirmed ? '' : ` · ${price.why}`})`);
 
     const call = async (rep, label, body) => {
       const g = guard(totals);
@@ -133,8 +168,14 @@ async function main() {
         totals.roundCalls += 1;
         totals.totalCalls += 1;
         const run = typeof res?.run_id === 'number' ? await backend.run(res.run_id) : null;
+        // 토큰을 모르면(ai_runs 읽기 실패 · 서버 시간 초과로 기록 없음) 비용 0 이 아니라 보수적 한 번 값으로 센다(가짜 판은 0)
+        const known = !!run && [run.tokens_prompt, run.tokens_output, run.tokens_thought].some((v) => typeof v === 'number');
         const tokens = { prompt: run?.tokens_prompt ?? 0, output: run?.tokens_output ?? 0, thought: run?.tokens_thought ?? 0 };
-        const cost = estimateCost(tokens, price);
+        const cost = known ? estimateCost(tokens, price) : o.live ? CALL_MAX_USD : 0;
+        if (!known && o.live) {
+          totals.unknownTokenCalls += 1;
+          entry.tokensUnknown = true;
+        }
         totals.roundCost += cost;
         totals.totalCost += cost;
         for (const k of Object.keys(tokens)) {
@@ -147,7 +188,7 @@ async function main() {
         entry.cost = cost;
         ledger.calls = totals.totalCalls;
         ledger.cost = totals.totalCost;
-        ledger.entries.push({ round, key: rep.key, label, run_id: res?.run_id ?? null, tokens, cost, at: new Date().toISOString() });
+        ledger.entries.push({ round, key: rep.key, label, run_id: res?.run_id ?? null, tokens, tokens_unknown: !known, cost, at: new Date().toISOString() });
         saveLedger();
       }
       rep.latencyMs += ms;
@@ -161,7 +202,7 @@ async function main() {
       const f = doc.fixtures.find((x) => x.id === item.fx);
       const sKey = `${round}:${item.key}`;
       if (o.live && state.done[sKey]) {
-        console.log(`${item.key}: 이미 끝남 — 건너뜀(글 ${state.posts[sKey]})`);
+        log(`${item.key}: 이미 끝남 — 건너뜀(글 ${state.posts[sKey]})`);
         continue;
       }
       const photos = sentPhotos(f);
@@ -241,6 +282,7 @@ async function main() {
         });
       }
       rep.judge = judge({ f, calls: rep.calls, answerMode: item.answerMode, probe });
+      if (!o.live && f.mixed) rep.judge.notes.unshift('예상된 실패(가짜 응답이 일부러 섞음 — 실제 판에서는 통과해야 함)');
       rep.rules = [...new Set(rep.calls.flatMap((c) => [...(c.res?.hits ?? []), ...(c.res?.warns ?? [])].map((h) => `${h.rule}${h.level === 'warn' ? '(경고)' : ''}`)))];
       rep.nameWords = [...new Set(rep.calls.flatMap((c) => [...(c.nameWords ?? []), ...(c.res?.name_suspects ?? []).map((s) => s.word)]))];
       writeJson(path.join(runDir, `${item.key}.json`), rep);
@@ -250,27 +292,36 @@ async function main() {
         state.done[sKey] = true;
         saveState();
       }
-      console.log(`${item.key}: ${rep.outcome} · AI ${rep.aiCalls}번 · 글 ${postId}`);
+      log(`${item.key}: ${rep.outcome} · AI ${rep.aiCalls}번 · 글 ${postId}`);
     }
   } catch (e) {
     stopped = stopped ?? `오류: ${e.message}`;
-    process.exitCode = 1;
+    failed = true;
   } finally {
     const summary = { round, mode: o.live ? 'live' : 'fake', startedAt, endedAt: new Date().toISOString(), model: MODEL, price, totals, stopped, rows: rows.map((r) => ({ key: r.key, postId: r.postId, outcome: r.outcome, aiCalls: r.aiCalls, tokens: r.tokens, latencyMs: r.latencyMs, rules: r.rules, nameWords: r.nameWords, judge: r.judge })) };
     writeJson(path.join(runDir, 'summary.json'), summary);
     writeFileSync(path.join(runDir, 'summary.md'), roundMarkdown({ round, mode: o.live ? 'live' : 'fake', startedAt, rows, totals, price, stopped, revert: REVERT_LIST }));
-    console.log(`\n결과: ${runDir}`);
-    console.log(`AI 호출 이번 판 ${totals.roundCalls} · 누적 ${totals.totalCalls} · 어림 $${totals.totalCost.toFixed(4)}${stopped ? ` · 멈춤: ${stopped}` : ''}`);
-    console.log('\n되돌릴 것(이 도구는 바꾸지 않음 — 사람이 승인한 명령으로):');
-    REVERT_LIST.forEach((x, i) => console.log(`  ${i + 1}. ${x}`));
+    log(`\n결과: ${runDir}`);
+    log(`AI 호출 이번 판 ${totals.roundCalls} · 누적 ${totals.totalCalls} · 어림 $${totals.totalCost.toFixed(4)}${stopped ? ` · 멈춤: ${stopped}` : ''}`);
+    log('\n되돌릴 것(이 도구는 바꾸지 않음 — 사람이 승인한 명령으로):');
+    REVERT_LIST.forEach((x, i) => log(`  ${i + 1}. ${x}`));
   }
+  return { stopped, totals, rows, failed, runDir };
 }
 
 function photoFile(dir, fx, n) {
   return path.join(dir, 'photos', fx, `p${String(n).padStart(2, '0')}.webp`);
 }
 
-await main().catch((e) => {
-  console.error(`멈춤: ${e.message}`);
-  process.exitCode = 1;
-});
+// 명령으로 부를 때만 돌린다(시험은 main 을 불러 가짜 백엔드를 넣는다)
+if (process.argv[1] && samePath(process.argv[1], fileURLToPath(import.meta.url))) {
+  await main(process.argv.slice(2))
+    .then((r) => {
+      if (r.missing) process.exitCode = 2;
+      else if (r.failed) process.exitCode = 1;
+    })
+    .catch((e) => {
+      console.error(`멈춤: ${e.message}`);
+      process.exitCode = 1;
+    });
+}

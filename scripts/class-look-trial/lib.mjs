@@ -7,10 +7,18 @@
 export const ROUND_MAX_CALLS = 14;
 /** 누적 AI 호출 상한(14 × 최대 3판) */
 export const TOTAL_MAX_CALLS = 42;
-/** 누적 어림 비용이 이 값에 닿으면 멈춘다(달러, 승인 상한 3달러 앞) */
-export const COST_STOP_USD = 2.5;
+/** 원장님 승인 실제 시험 비용 한도(달러, 2026-12-16 3 → 6) */
+export const COST_LIMIT_USD = 6;
+/** 누적 어림 + 다음 한 번 상한이 이 값을 넘으면 부르지 않는다(한도 6달러를 넘기 전에 멈춤) */
+export const COST_STOP_USD = 5.5;
+/**
+ * AI 호출 한 번의 보수적 상한(달러). 두 곳에 쓴다: ① 부르기 전 "누적 + 이 값 > COST_STOP_USD 면 부르지 않음",
+ * ② 토큰을 모르는 AI 호출(ai_runs 읽기 실패 · 서버 시간 초과)의 비용. 근거: 사진 12장 + 생각 · 출력을 넉넉히 잡아
+ * 입력 30,000 · 출력(생각 포함) 15,000 토큰 × 가정 단가 3.0 / 15.0 = $0.315 → $0.35
+ */
+export const CALL_MAX_USD = 0.35;
 /** 가격표에서 모델을 찾지 못했을 때 막이에만 쓰는 가정 단가(계획서 0-3 기록값 — 청구서 대조 미확인). 보고서에는 "가정"으로 적는다 */
-export const ASSUMED_PRICE = { input_per_m: 1.5, output_per_m: 7.5, source: '가정(계획서 Kc7Lq2Wx9Tn4Rb8 0-3 기록값, 공식 가격표에서 확인 못 함)' };
+export const ASSUMED_PRICE = { input_per_m: 3.0, output_per_m: 15.0, source: '가정(총괄 확인 값 3.00 · 15.00 — 공식 가격표에서 확인 못 함)' };
 /** 묶음마다 부르는 번 수(계획서 11-2 "묶음 하나당 2번씩") */
 export const REPS = 2;
 /** 서버 사진 상한(CLASS_LOOK_LIMITS.photosMax) */
@@ -241,10 +249,16 @@ export function priceFor(prices, model, pageHasModel) {
  * 부르기 전 막이: 이번 판 AI 호출 · 누적 AI 호출 · 누적 어림 비용. 막히면 { ok: false, why }
  * 서버 응답에 run_id 가 있으면 AI 호출 1번으로 센다(기록이 생긴 호출). 모르는 실패도 1번으로 센다.
  */
+/** 가격 파일에 이 모델의 유효한 단가 줄이 있는가(실제 판은 없으면 시작하지 않는다) */
+export function hasValidPrice(prices, model) {
+  const row = prices?.models?.[model];
+  return !!row && Number.isFinite(row.input_per_m) && Number.isFinite(row.output_per_m) && row.input_per_m > 0 && row.output_per_m > 0 && typeof prices.source_url === 'string';
+}
+
 export function guard({ roundCalls, totalCalls, totalCost }) {
   if (roundCalls >= ROUND_MAX_CALLS) return { ok: false, why: `이번 판 AI 호출 ${roundCalls}번 — 한 판 ${ROUND_MAX_CALLS}번 상한` };
   if (totalCalls >= TOTAL_MAX_CALLS) return { ok: false, why: `누적 AI 호출 ${totalCalls}번 — 누적 ${TOTAL_MAX_CALLS}번 상한` };
-  if (totalCost >= COST_STOP_USD) return { ok: false, why: `누적 어림 비용 $${totalCost.toFixed(3)} — $${COST_STOP_USD} 에서 멈춤` };
+  if (totalCost + CALL_MAX_USD > COST_STOP_USD) return { ok: false, why: `누적 어림 비용 $${totalCost.toFixed(3)} + 다음 한 번 상한 $${CALL_MAX_USD} > $${COST_STOP_USD} — 멈춤(한도 $${COST_LIMIT_USD})` };
   return { ok: true };
 }
 
@@ -267,7 +281,7 @@ export function roundMarkdown({ round, mode, startedAt, rows, totals, price, sto
     `- 시작: ${startedAt}`,
     `- 모드: ${mode === 'live' ? '실제 AI(설치된 ai-write)' : '이 PC 가짜(handler.ts + 가짜 응답, 운영 DB · 저장소 · 네트워크 안 씀)'}`,
     `- AI 호출: 이번 판 ${totals.roundCalls}번 / 누적 ${totals.totalCalls}번(상한 ${ROUND_MAX_CALLS} · ${TOTAL_MAX_CALLS}), 서버 부름 ${totals.serverCalls}번`,
-    `- 토큰: 입력 ${totals.tokens.prompt} · 출력 ${totals.tokens.output} · 생각 ${totals.tokens.thought}`,
+    `- 토큰: 입력 ${totals.tokens.prompt} · 출력 ${totals.tokens.output} · 생각 ${totals.tokens.thought}${totals.unknownTokenCalls ? ` · **토큰 미확인 ${totals.unknownTokenCalls}번**(한 번 $${CALL_MAX_USD} 로 셈)` : ''}`,
     `- 어림 비용: 이번 판 $${totals.roundCost.toFixed(4)} / 누적 $${totals.totalCost.toFixed(4)} — 단가 ${price.input_per_m}/${price.output_per_m}(1M 토큰당 입력/출력, ${price.source}${price.confirmed ? '' : ` · ${price.why}`})`,
     stopped ? `- **멈춤**: ${stopped}` : '- 멈춤: 없음',
     '',

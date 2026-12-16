@@ -9,11 +9,15 @@ import { localBackend } from './backend-local.mjs';
 import {
   answerInputNames,
   bodyTextOnly,
+  ASSUMED_PRICE,
+  CALL_MAX_USD,
   checkFixtures,
+  COST_LIMIT_USD,
   COST_STOP_USD,
   countsAsAiCall,
   estimateCost,
   guard,
+  hasValidPrice,
   judge,
   lookRequest,
   photoCheckRow,
@@ -29,13 +33,15 @@ const photos = (n, extra = {}) => Array.from({ length: n }, (_, i) => ({ n: i + 
 const fx = (id, over = {}) => ({ id, lesson: `[가짜] ${id} 수업`, subject: '과학', grade: '초5', activities: [], memo: ['[가짜] 메모'], photos: photos(4), ...over });
 const doc = (fixtures) => ({ center_id: 'songdo', fixtures });
 
-test('막이: 한 판 14번 · 누적 42번 · 누적 어림 $2.5 에서 멈춘다', () => {
+test('막이: 한 판 14번 · 누적 42번 · 누적 어림 + 다음 한 번 상한이 $5.5 를 넘으면 멈춘다(한도 $6)', () => {
+  assert.deepEqual([COST_LIMIT_USD, COST_STOP_USD, ROUND_MAX_CALLS, TOTAL_MAX_CALLS], [6, 5.5, 14, 42]);
+  assert.ok(COST_STOP_USD + CALL_MAX_USD <= COST_LIMIT_USD);
   assert.equal(guard({ roundCalls: ROUND_MAX_CALLS - 1, totalCalls: 0, totalCost: 0 }).ok, true);
   assert.equal(guard({ roundCalls: ROUND_MAX_CALLS, totalCalls: 0, totalCost: 0 }).ok, false);
   assert.equal(guard({ roundCalls: 0, totalCalls: TOTAL_MAX_CALLS - 1, totalCost: 0 }).ok, true);
   assert.equal(guard({ roundCalls: 0, totalCalls: TOTAL_MAX_CALLS, totalCost: 0 }).ok, false);
-  assert.equal(guard({ roundCalls: 0, totalCalls: 0, totalCost: COST_STOP_USD - 0.001 }).ok, true);
-  assert.match(guard({ roundCalls: 0, totalCalls: 0, totalCost: COST_STOP_USD }).why, /\$2\.5/);
+  assert.equal(guard({ roundCalls: 0, totalCalls: 0, totalCost: COST_STOP_USD - CALL_MAX_USD }).ok, true);
+  assert.match(guard({ roundCalls: 0, totalCalls: 0, totalCost: COST_STOP_USD - CALL_MAX_USD + 0.001 }).why, /\$5\.5/);
 });
 
 test('AI 호출로 세는 것: run_id 가 있거나 모르는 실패. 기록 전에 끝난 거절은 세지 않음', () => {
@@ -53,11 +59,17 @@ test('단가: 가격표에 모델이 있고 문서에 그 이름이 있을 때�
   const noPage = priceFor(prices, 'm1', false);
   assert.equal(noPage.confirmed, false);
   assert.match(noPage.why, /미확인/);
-  assert.deepEqual([noPage.input_per_m, noPage.output_per_m], [2, 10]);
+  assert.deepEqual([noPage.input_per_m, noPage.output_per_m], [3, 15]);
   const unknown = priceFor(prices, 'm2', true);
   assert.equal(unknown.confirmed, false);
   assert.match(unknown.why, /m2 없음/);
-  assert.equal(priceFor(null, 'm1', null).confirmed, false);
+  const none = priceFor(null, 'm1', null);
+  assert.deepEqual([none.confirmed, none.input_per_m, none.output_per_m], [false, 3, 15]);
+  assert.deepEqual([ASSUMED_PRICE.input_per_m, ASSUMED_PRICE.output_per_m], [3, 15]);
+  assert.equal(hasValidPrice(prices, 'm1'), true);
+  assert.equal(hasValidPrice(prices, 'm2'), false);
+  assert.equal(hasValidPrice(null, 'm1'), false);
+  assert.equal(hasValidPrice({ source_url: 'x', models: { m1: { input_per_m: 0, output_per_m: 10 } } }, 'm1'), false);
   assert.ok(Math.abs(estimateCost({ prompt: 1_000_000, output: 500_000, thought: 500_000 }, ok) - 12) < 1e-9);
 });
 
