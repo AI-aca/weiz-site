@@ -891,6 +891,28 @@
       "source": "v2/SD-analysis-c.jpg",
       "note": "세운 클립보드(황동 집게) · 지우개 · 황동 연필깎이 (내신분석)"
     },
+    "story-honors-a": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 3794,
+          "webp": 5166
+        },
+        "900": {
+          "avif": 9677,
+          "webp": 13008
+        }
+      },
+      "source": "v2/SD-honors-a.jpg",
+      "note": "글자 없는 황동 메달 · 아이보리 리본 (내신 우수자)"
+    },
     "story-honors-b": {
       "ratio": [
         1248,
@@ -978,6 +1000,28 @@
       },
       "source": "v2/SD-class-c.jpg",
       "note": "흰 나무 블록 셋 · 유리 프리즘 · 황동 컴퍼스 (수업 살펴보기)"
+    },
+    "story-note-a": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 3155,
+          "webp": 3884
+        },
+        "900": {
+          "avif": 8817,
+          "webp": 10344
+        }
+      },
+      "source": "v2/SD-note-a.jpg",
+      "note": "황동 고리로 묶은 색인 카드 · 연필 (학습노트 및 우수일기)"
     },
     "story-note-b": {
       "ratio": [

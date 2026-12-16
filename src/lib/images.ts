@@ -54,6 +54,13 @@ export function centerImage(centerId: string): ImageName {
 
 type DefaultPost = DefaultPhotoPost;
 
+/**
+ * 글 기본 사진 배정표(visuals.json postDefaults). 설명은 JSON 안에 두지 않는다 — 이 표는 통합 메인 첫 화면 JS 에 통째로 들어가
+ * 글자가 예산(25KB gzip, scripts/check/budget.mjs)을 먹는다(2026-12-17 내신 우수자 · 학습노트 a 추가 때 옮김).
+ * - photos: 공지 · 입시정보 사진 종류(notice-photo.ts photoKindOf — 공지 종류, 일반 공지는 제목 · 요약 낱말, 입시정보는 admission)마다 a · b · c(원장님 결정 2026-12-14).
+ * - categories → storyPhotos: 센터 이야기 분류 → 사진 종류 → 세 장(원장님 지시 2026-12-16 · 12-17), 목록에 없는 분류는 story 종류.
+ * - 몇째 사진인지는 빌드 때 차례 표(notice-photo.ts photoOrder, 이웃한 같은 종류 글과 다른 사진), 표에 없는 새 글은 글 번호 % 장수. 장수는 목록 길이.
+ */
 const TABLE = postDefaults as unknown as DefaultPhotoTable;
 
 /** 기본 사진 종류 열쇠와 그 사진 목록(notice-photo.ts defaultPhotoSet — 공지 · 입시정보는 사진 종류, 센터 이야기는 'story-' + 분류의 종류) */
@@ -70,9 +77,9 @@ export function photoCountOf(key: string): number {
  * 대표 이미지가 없는 글의 기본 이미지(글 자신의 사진이 있으면 부르는 쪽이 그 사진을 쓴다). 고르는 법은 notice-photo.ts defaultPhotoName:
  * - 공지 · 입시정보: 사진 종류(공지 종류, 일반 공지는 제목 · 요약 낱말)의 a · b · c.
  *   eventKind 는 설명회·간담회·행사 안내 글의 짝 일정 종류(모르면 "행사" 사진). 카드와 글 화면이 같은 값을 넘겨 같은 사진을 보인다.
- * - 센터 이야기(원장님 지시 2026-12-16): 분류의 사진 목록(내신분석 · 수업 살펴보기 · 센터 이모저모 3장, 내신 우수자 · 학습노트 2장 —
- *   visuals.json categories → storyPhotos, 내신 우수자 · 학습노트는 내신분석과 같던 post-analysis 를 빼고 두 장 — 총괄 결정 2026-12-16,
- *   한 장씩 더 받으면 storyPhotos 목록만 고친다), 그 밖 분류는 수업 살펴보기 목록.
+ * - 센터 이야기(원장님 지시 2026-12-16): 분류마다 사진 세 장(
+ *   visuals.json categories → storyPhotos. 내신 우수자 · 학습노트는 내신분석과 같던 post-analysis 대신 따로 만든 a — 2026-12-17.
+ *   장수는 목록 길이라 목록만 고치면 된다), 그 밖 분류는 수업 살펴보기 목록.
  * 몇째 사진인지는 차례 표(빌드 때 그 센터 · 통합 목록에서 바로 앞 같은 종류 글과 다르게, notice-photo.ts photoOrder), 표에 없으면 글 번호 % 장수.
  */
 export function postDefaultImage(

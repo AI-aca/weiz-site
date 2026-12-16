@@ -105,7 +105,7 @@ import { orderChecks, readPhotoChecks, type PhotoCheck } from '../editor/mask/re
 import { templateCategory, templateGroups } from '../editor/template-pick';
 import { KEEP_NOTE, clearDraft, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { BODY_HELP, bodyField } from '../editor/body-field';
-import { LOOK_CONCEPT_TEXT, conceptCheckBox, keepConcept, previewConcept, withConcept } from '../editor/look-concept';
+import { LOOK_CONCEPT_TEXT, conceptCheckBox, conceptUndoBox, keepConcept, previewConcept, restoreConcept, withConcept } from '../editor/look-concept';
 import { autoStore, cleanupMedia, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
 import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager, type Photos } from '../editor/photos';
@@ -546,6 +546,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     /** 서버가 찾은 이름 의심(자료표 · 물음 글 · 확인 필요 응답) — 그 낱말이 요청에 남아 있는 동안 묻는다 */
     serverAsks: AskItem[];
   } = { facts: null, dropped: [], questions: null, picks: {}, memory: {}, filled: 0, sent: null, photos: [], result: null, request: null, used: null, again: '', autoTitle: '', askedBefore: false, serverAsks: [] };
+  /** [참고] 빼기로 뺀 값(화면에 있는 동안 [빼기 되돌리기] — 새 AI 글을 넣으면 지움) */
+  let conceptUndo: unknown = undefined;
   /** 물음에 답하는 중이거나 만드는 중인가(나갈 때 한 번 알림 — 답 · 자료표는 화면 메모리에만) */
   const lookActive = (): boolean => state.template === 'class_look' && (ai.busy || (look.questions !== null && look.result === null));
   let admPanel: AdmissionPanel | null = null;
@@ -2461,7 +2463,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       const first = ai.askFirst && openAsks(ai.asks, ai.answers).length > 0;
       if (!first) ai.askFirst = false;
       askSlot.replaceChildren(
-        ...[first ? h('p', { class: 'adm-return-box', role: 'alert', 'data-ai-ask-first': '' }, AI_TEXT.askFirst) : null, ai.asks.length ? nameAsk('input', ai.asks) : null].filter(
+        ...[first ? h('p', { class: 'adm-return-box', role: 'alert', 'data-ai-ask-first': '' }, AI_TEXT.askFirst) : null, ai.asks.length ? nameAsk('input', ai.asks, look.questions && !look.result ? LOOK_TEXT.nameDoneAnswers : LOOK_TEXT.nameDone) : null].filter(
           (x): x is HTMLElement => x !== null,
         ),
       );
@@ -2846,6 +2848,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const imgs = (photos?.images() ?? state.images).map((i) => i.url);
     const placed = lookPlace(r.draft.body, look.photos, imgs);
     state.templateData = withLookConcept(state.templateData, r.draft.concept);
+    conceptUndo = undefined;
     const draft = { title: r.draft.title, summary: r.draft.summary, body: placed.body };
     const hits = passed ? [] : savedHits(r.hits, ai.answers.names);
     // 바꿀지 이미 물었으므로 useAi 가 다시 묻지 않게 칸을 비우고 넘긴다
@@ -2858,10 +2861,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
   /** 만들기 결과 칸: 통과 · 걸림(1~2번째 / 3번째) · 실패 */
   /** 사람 이름 물음 상자(../ai-ask.ts). input = 보내기 전(메모 칸 아래, 상자만 다시 그림), output = AI 가 쓴 문장(답하면 결과를 다시 계산해 다시 그림) */
-  function nameAsk(kind: 'input' | 'output', items: readonly AskItem[]): HTMLElement {
+  function nameAsk(kind: 'input' | 'output', items: readonly AskItem[], done?: string): HTMLElement {
     const t = AI_TEXT;
     const text = kind === 'input'
-      ? { title: t.askTitle, help: t.askHelp, yes: t.askYes, no: t.askNo, askedYes: t.askedYes, askedNo: t.askedNo, change: t.askChange, left: t.askLeft, done: t.askDone, where: t.askWhere }
+      ? { title: t.askTitle, help: t.askHelp, yes: t.askYes, no: t.askNo, askedYes: t.askedYes, askedNo: t.askedNo, change: t.askChange, left: t.askLeft, done: done ?? t.askDone, where: t.askWhere }
       : { title: t.outAskTitle, help: t.outAskHelp, yes: t.outYes, no: t.askNo, askedYes: t.outAskedYes, askedNo: t.outAskedNo, change: t.askChange, left: t.askLeft, done: t.passed, where: t.askWhere };
     return askBox({
       kind,
@@ -3212,21 +3215,38 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       ),
       isEv() ? eventSummary() : null,
     );
-    // 수업 살펴보기: AI 가 쓴 [참고] 확인 칸(옆 칸 맨 위 — ../editor/look-concept.ts). 확인 · 풀기 · 빼기는 저장 자료를 바꾸고 미리보기를 다시 그린다
+    // 수업 살펴보기: AI 가 쓴 [참고] 확인 칸(옆 칸 맨 위 — ../editor/look-concept.ts). 확인 · 풀기 · 빼기 · 글 고치기 · 카드만 빼기는 저장 자료를 바꾸고 미리보기를 다시 그린다
     const conceptBox =
       state.template === 'class_look'
         ? conceptCheckBox({
             templateData: state.templateData,
             onChange: (next, why) => {
+              // 빼기는 뺀 값을 화면에 남겨 [빼기 되돌리기]로 되살린다(#176 채점 권고 2)
+              if (why === 'drop') conceptUndo = (state.templateData as Record<string, unknown> | null)?.concept;
               state.templateData = next;
               changed();
               draw();
+              // 고치기 · 카드 빼기는 확인 표시가 풀린다(다시 확인 — ../editor/look-concept.ts editConcept · dropCard)
               if (why === 'drop') toast(LOOK_CONCEPT_TEXT.dropped);
-              root.querySelector<HTMLElement>(why === 'drop' ? '[data-write-step="preview"] [data-field="title"]' : '[data-concept-ok]')?.focus();
+              else if (why === 'edit') toast(LOOK_CONCEPT_TEXT.edited);
+              else if (why === 'card') toast(LOOK_CONCEPT_TEXT.cardDropped);
+              root.querySelector<HTMLElement>(why === 'drop' ? '[data-concept-undo-btn]' : '[data-concept-ok]')?.focus();
             },
           })
         : null;
     if (conceptBox) side.prepend(conceptBox.el);
+    else if (state.template === 'class_look' && conceptUndo !== undefined) {
+      side.prepend(
+        conceptUndoBox(() => {
+          state.templateData = restoreConcept(state.templateData, conceptUndo);
+          conceptUndo = undefined;
+          changed();
+          draw();
+          toast(LOOK_CONCEPT_TEXT.restored);
+          root.querySelector<HTMLElement>('[data-concept-ok]')?.focus();
+        }),
+      );
+    }
     scope.append(h('div', { class: 'adm-write-main' }, pane ?? notice('미리보기를 보려면 센터를 먼저 고르세요.', 'error')), side);
     const wrap = h('div', { 'data-write-step': 'preview' }, scope);
     root.append(wrap);
