@@ -517,3 +517,23 @@ test('말투(입시정보): 소제목마다 과장 낱말을 보고, 단락 해�
   assert.equal(fake.body.ok, true, JSON.stringify(fake.body));
   assert.equal(fake.body.tone_warns, undefined);
 });
+
+test('학사 낱말(입시정보, 계획서 Mf8Qz3Lk6Rt2Wn9 C4 — P1b): 입력 칸에 있는 학사 낱말은 허용, 없는 것은 term_word, "다음 방학"의 "다음"은 그대로 막는다', async () => {
+  const w = world({
+    env: LIVE,
+    liveReply: geminiOk(
+      draft([
+        { heading: '전형 흐름', text: '방학 동안 서류 평가를 준비합니다.' },
+        { heading: '준비할 점', text: '개학 전에 탐구 경험을 정리합니다.' },
+      ]),
+    ),
+  });
+  const r = await call(w, adm({ topic: '[가짜] 방학 동안 준비할 과학고 전형 정리', points: [] }));
+  assert.equal(r.body.reason, 'rejected', JSON.stringify(r.body));
+  const rules = r.body.hits.map((h) => `${h.rule}:${h.match}`);
+  assert.deepEqual(rules.filter((x) => /방학|개학/.test(x)), ['term_word:개학']);
+  assert.equal(r.body.allowed.find((a) => a.token === '방학')?.source, '주제');
+  const w2 = world({ env: LIVE, liveReply: geminiOk(draft([{ heading: '전형 흐름', text: '다음 방학 동안 서류 평가를 준비합니다.' }])) });
+  const r2 = await call(w2, adm({ topic: '[가짜] 방학 동안 준비할 과학고 전형 정리', points: [] }));
+  assert.ok(r2.body.hits.some((h) => h.rule === 'relative_date' && h.match.startsWith('다음')), JSON.stringify(r2.body.hits));
+});
