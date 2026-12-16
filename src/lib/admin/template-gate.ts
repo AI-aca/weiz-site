@@ -5,7 +5,9 @@
  *
  * 그리고 어떤 글을 어느 화면이 여는지(글 만들기 ↔ 글쓰기)도 여기 한 곳에서 정한다(두 화면이 서로 넘기다 돌지 않게).
  */
-import { TEMPLATES, isTemplateCode, problemLine, validateTemplate, type TemplateCode, type TemplateProblem } from '../post-template.ts';
+import { TEMPLATES, isTemplateCode, problemLine, templateMaxPhotos, templateMinPhotos, validateTemplate, type TemplateCode, type TemplateProblem } from '../post-template.ts';
+import { toImages } from '../posts.ts';
+import { readPhotoChecks } from './editor/mask/record.ts';
 import { validateTopics } from './post-event-input.ts';
 
 /** 글 한 줄(posts 줄 · 화면의 글)에서 template · template_data · newsletter_month 만 본다 */
@@ -49,4 +51,126 @@ export function writeOpens(row: Record<string, unknown>, isOwner: boolean): bool
   if (st === 'draft') return true;
   if (isOwner) return TEMPLATES[row.template].data === 'newsletter';
   return st === 'pending';
+}
+
+// ── 사진 가림 관문(계획서 Kc7Lq2Wx9Tn4Rb8 9-2) ──────────────────────
+
+/**
+ * 사진이 가리기 화면을 거쳐야 하는 글인가: 센터 이야기 글 모두(수업 살펴보기 · 학습노트 및 우수일기 · 틀 없이 쓴 센터 이모저모 등, 총괄 결정 2026-12-16).
+ * 공지사항 · 입시정보의 사진 칸은 지금대로(도움말만).
+ */
+export function maskedPhotos(type: unknown, template: unknown): boolean {
+  if (isTemplateCode(template)) return TEMPLATES[template].type === 'story';
+  return type === 'story';
+}
+
+export const PHOTO_GATE_TEXT = {
+  unchecked: (refs: string) => `가리기를 거치지 않은 사진이 있습니다(${refs}). 그 사진을 [빼기]로 빼고 [사진 고르기]로 가리기를 거쳐 다시 올려 주세요.`,
+  cover: '대표 이미지가 가리기를 거친 사진이 아닙니다. 사진 칸에서 가린 사진을 [대표로] 고르거나 대표 이미지를 빼 주세요.',
+  few: (min: number, n: number) => `사진을 ${min}장 이상 올려 주세요. 지금 ${n}장입니다.`,
+  many: (max: number, n: number) => `사진은 ${max}장까지 올릴 수 있습니다. 지금 ${n}장입니다. [빼기]로 줄여 주세요.`,
+  /** 가리기를 거치지 않은 사진이 있는 옛 글을 열 때 글 맨 위 한 줄 */
+  oldPost: (n: number) =>
+    `이 글의 사진 ${n}장은 얼굴 가리기를 거치지 않았습니다. 확인 요청 · 공개하려면 그 사진을 [빼기]로 빼고 원본을 [사진 고르기]로 다시 올려 가리기를 거쳐 주세요.`,
+  /** 센터 이야기 글 첨부 칸 도움말(PDF 는 가리기 화면을 거치지 않는다) */
+  attach: '첨부 파일에 학생 얼굴 · 이름이 보이면 올리지 마세요.',
+  body: (line: number) =>
+    `본문 ${line}번째 줄의 그림이 가리기를 거친 사진이 아닙니다. 그 줄을 지우고, 사진은 사진 칸에서 가리기를 거쳐 올린 뒤 [본문에 넣기]로 넣어 주세요.`,
+} as const;
+
+/**
+ * 본문의 그림 줄 `![설명](주소)`(방문자 화면 post-body.ts IMAGE_LINE 과 같은 꼴 — 줄 전체가 그림 줄일 때만). line 은 1부터,
+ * start 는 본문 글자 자리(본문 칸에서 그 줄을 고를 때).
+ */
+export interface BodyImageLine {
+  line: number;
+  start: number;
+  length: number;
+  url: string;
+}
+const BODY_IMAGE_LINE = /^!\[([^\]\n]*)\]\(([^)\s]+)\)$/;
+export function bodyImageLines(body: unknown): BodyImageLine[] {
+  if (typeof body !== 'string' || !body) return [];
+  const out: BodyImageLine[] = [];
+  let start = 0;
+  body.split('\n').forEach((raw, i) => {
+    const m = BODY_IMAGE_LINE.exec(raw.replace(/\r$/, '').trim());
+    if (m) out.push({ line: i + 1, start, length: raw.length, url: m[2] });
+    start += raw.length + 1;
+  });
+  return out;
+}
+
+const MEDIA_MARK = '/storage/v1/object/public/media/';
+/**
+ * W-HUB 가 보낸 내신 우수자 그림인가(가리기 대상에서 뺌 — 총괄 결정 2026-12-16). 셋 모두일 때만:
+ * 1. 서버가 넣은 글: 글 줄의 author_id · requested_by 가 둘 다 null(사람이 만든 글은 DB 트리거가 author_id 를 넣는다 —
+ *    화면에서 만드는 새 글은 이 칸이 없어(undefined) 해당하지 않는다)
+ * 2. 그 글의 사진 칸(images)에 있는 그림
+ * 3. 경로가 media/{그 글의 센터}/exams/ 아래(whub-ingest storagePath). 관리자 화면은 posts/ 아래로만 올린다(media.ts MediaKind)
+ */
+export function whubImage(post: { author_id?: unknown; requested_by?: unknown; center_id?: unknown; images?: unknown }, url: string): boolean {
+  if (post.author_id !== null || post.requested_by !== null) return false;
+  if (typeof post.center_id !== 'string' || !post.center_id) return false;
+  if (!toImages(post.images).some((i) => i.url === url)) return false;
+  const at = url.indexOf(MEDIA_MARK);
+  if (at < 0) return false;
+  const path = decodeURIComponent(url.slice(at + MEDIA_MARK.length).split('?')[0]);
+  return path.startsWith(`${post.center_id}/exams/`) && !path.includes('..');
+}
+
+/** 관문에 넣는 글 값(화면의 지금 값 · 저장된 글 줄 모두) */
+export interface PhotoGateInput {
+  type?: unknown;
+  template?: unknown;
+  images?: unknown;
+  cover_url?: unknown;
+  template_data?: unknown;
+  body?: unknown;
+  center_id?: unknown;
+  author_id?: unknown;
+  requested_by?: unknown;
+}
+
+export type PhotoGateResult =
+  | { ok: true }
+  | {
+      ok: false;
+      code: 'unchecked' | 'body' | 'cover' | 'few' | 'many';
+      /** 초점을 줄 사진 차례(1부터, 본문의 [이미지 n]). 사진 하나를 가리키지 않으면 null */
+      index: number | null;
+      /** 가림 기록이 없는 사진 차례(1부터) */
+      unchecked: number[];
+      /** 걸린 본문 그림 줄(code body) */
+      bodyLine?: BodyImageLine;
+      message: string;
+    };
+
+/**
+ * 확인 요청 · 공개 · 고쳐서 공개 전에 본다(임시저장은 막지 않음). 글쓰기 · 글 만들기 · 확인 대기 화면이 같은 함수를 쓴다.
+ * 1. 모든 사진(posts.images)에 가림 기록(template_data.photo_checks, record.ts isPhotoCheck 모양)이 있어야 한다.
+ *    W-HUB 내신 우수자 그림(whubImage)은 기록 없이 통과한다.
+ * 2. 본문 그림 줄 `![설명](주소)`은 주소가 이 글 사진 칸의 1에 맞는 사진일 때만(공지에 올린 사진 · 바깥 주소 · 기록 없는 사진은 안 됨).
+ * 3. 대표 이미지는 비었거나 가림 기록이 있는 사진이어야 한다(따로 올린 그림 · AI 그림은 안 됨).
+ * 4. 틀의 사진 수(post-template.ts TEMPLATE_PHOTOS — 수업 살펴보기 3~12장, 학습노트 1장 이상).
+ */
+export function photoGate(post: PhotoGateInput): PhotoGateResult {
+  if (!maskedPhotos(post.type, post.template)) return { ok: true };
+  const urls = toImages(post.images).map((i) => i.url);
+  const td = post.template_data && typeof post.template_data === 'object' && !Array.isArray(post.template_data) ? (post.template_data as Record<string, unknown>) : {};
+  const done = new Set([...readPhotoChecks(td.photo_checks).map((c) => c.url), ...urls.filter((u) => whubImage(post, u))]);
+  const unchecked = urls.flatMap((u, i) => (done.has(u) ? [] : [i + 1]));
+  if (unchecked.length) {
+    const refs = `[이미지 ${unchecked[0]}]${unchecked.length > 1 ? ` 외 ${unchecked.length - 1}장` : ''}`;
+    return { ok: false, code: 'unchecked', index: unchecked[0], unchecked, message: PHOTO_GATE_TEXT.unchecked(refs) };
+  }
+  const badLine = bodyImageLines(post.body).find((b) => !(done.has(b.url) && urls.includes(b.url)));
+  if (badLine) return { ok: false, code: 'body', index: null, unchecked, bodyLine: badLine, message: PHOTO_GATE_TEXT.body(badLine.line) };
+  const cover = typeof post.cover_url === 'string' && post.cover_url ? post.cover_url : null;
+  if (cover && !(done.has(cover) && urls.includes(cover))) return { ok: false, code: 'cover', index: null, unchecked, message: PHOTO_GATE_TEXT.cover };
+  const min = templateMinPhotos(post.template);
+  if (urls.length < min) return { ok: false, code: 'few', index: null, unchecked, message: PHOTO_GATE_TEXT.few(min, urls.length) };
+  const max = templateMaxPhotos(post.template);
+  if (max !== null && urls.length > max) return { ok: false, code: 'many', index: max + 1, unchecked, message: PHOTO_GATE_TEXT.many(max, urls.length) };
+  return { ok: true };
 }

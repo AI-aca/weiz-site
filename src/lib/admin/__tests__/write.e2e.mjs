@@ -18,6 +18,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
+import { fakePhotos, passMask } from './photo-mask.e2e.mjs';
 import { writeWcScenarios } from './write-wc.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'write');
@@ -185,6 +186,9 @@ export async function request(page, label = '확인 요청') {
 
 export async function writeScenarios({ scenario, newPage, ref, base }) {
   await mkdir(OUT, { recursive: true });
+  // 센터 이야기 틀의 확인 요청에 필요한 사진(가리기 화면을 거쳐 올림 — photo-mask.e2e.mjs): 수업 살펴보기 3장 · 학습노트 1장
+  const fx = await fakePhotos();
+  const needPhotos = (code) => [fx.four, fx.empty, fx.back].slice(0, { class_look: 3, study_note: 1 }[code] ?? 0);
 
   for (const width of [360, 1440]) {
     for (const t of READY) {
@@ -251,6 +255,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
           await page.getByRole('button', { name: '다음', exact: true }).click();
           await page.locator('[data-field-error]').getByText('본문을 입력하세요.').waitFor();
           await page.locator('[data-write-step] [data-field="body"]').fill(`가짜 시험 본문입니다. ${t.label}`);
+          if (needPhotos(t.code).length) await passMask(page, needPhotos(t.code));
         }
         if (shots) {
           await checkScreen(page, `주요 정보 ${t.label} ${width}`, width);
@@ -314,9 +319,10 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
         assert.equal(post.title, `[가짜] ${t.label} 고친 제목`);
         if (t.auto) assert.equal(post.category, t.auto);
         if (t.code === 'class_open') assert.deepEqual(post.template_data.classes.map((c) => [c.name, c.start_time, c.end_time, c.start_date]), [['[가짜] 반 A', '16:00', '17:30', '2027-06-07']]);
-        else if (t.code === 'class_look') assert.deepEqual(post.template_data, { lesson: t.need.value, subject: '', grade: '', activities: [] });
-        else if (t.code === 'study_note') assert.deepEqual(post.template_data, { strength: t.need.value, subject: '', unit: '', practice: [] });
+        else if (t.code === 'class_look') assert.deepEqual(post.template_data, { lesson: t.need.value, subject: '', grade: '', activities: [], photo_checks: post.template_data.photo_checks });
+        else if (t.code === 'study_note') assert.deepEqual(post.template_data, { strength: t.need.value, subject: '', unit: '', practice: [], photo_checks: post.template_data.photo_checks });
         else assert.equal(post.template_data, null, '넣은 칸이 없으면 틀 자료 없음');
+        if (needPhotos(t.code).length) assert.deepEqual(post.template_data.photo_checks.map((c) => c.url), post.images.map((i) => i.url), '사진마다 가림 기록');
         await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
         assert.equal(await page.locator('[data-write-status]').getAttribute('data-write-status'), 'pending');
         assert.match(page.url(), /\/admin\/write\/\?id=501$/);
@@ -468,6 +474,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
       await page.getByLabel('제목').fill('가짜 시험 수업 살펴보기');
       await page.getByLabel('어떤 수업이었나요?').fill('가짜 시험 수업');
       await page.locator('[data-write-step] [data-field="body"]').fill('문의는 010-1234-5678 로 주세요.');
+      await passMask(page, needPhotos('class_look'));
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
       await page.getByRole('button', { name: '다음', exact: true }).click();

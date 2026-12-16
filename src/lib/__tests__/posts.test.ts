@@ -81,6 +81,11 @@ test('외부 도구가 넣은 값 정리: 위험한 주소·잘못된 칸은 버
   assert.deepEqual(post.images, [{ url: 'https://x.test/a.webp', alt: '교실', width: 800, height: 600 }]);
   assert.deepEqual(post.attachments, []);
   assert.deepEqual(toImages(null), []);
+  // 작은 판(800px) 주소: 있으면 그대로, 주소 꼴이 아니면 버림(계획서 Kc7Lq2Wx9Tn4Rb8 8-4)
+  assert.deepEqual(toImages([{ url: 'https://x.test/a.webp', alt: '', thumb: 'https://x.test/a.w800.webp' }, { url: 'https://x.test/b.webp', thumb: 'javascript:alert(1)' }]), [
+    { url: 'https://x.test/a.webp', alt: '', width: undefined, height: undefined, thumb: 'https://x.test/a.w800.webp' },
+    { url: 'https://x.test/b.webp', alt: '', width: undefined, height: undefined },
+  ]);
 });
 
 test('상태: 임시저장 · 확인 대기 · 공개만, 모르는 값은 임시저장', () => {
@@ -1112,7 +1117,9 @@ test('8단계 등록부: 분류 이름 · 입시정보 닫기(안 A) · 사진 �
   assert.equal(templatePhotoHelp('study_note'), '학생 이름 · 학교가 보이지 않게 가린 노트 사진만 올립니다. 원장님이 공개 전에 확인합니다.');
   assert.equal(templatePhotoHelp('general_notice'), '학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.');
   assert.equal(templatePhotoHelp('class_open'), null);
-  assert.deepEqual((['class_look', 'study_note', 'general_notice', 'newsletter', null] as const).map(templateMinPhotos), [1, 1, 0, 0, 0]);
+  assert.deepEqual((['class_look', 'study_note', 'general_notice', 'newsletter', null] as const).map(templateMinPhotos), [3, 1, 0, 0, 0]);
+  // 수업 살펴보기는 12장까지(계획서 Kc7Lq2Wx9Tn4Rb8 2-2), 그 밖은 한도 없음
+  assert.deepEqual(((['class_look', 'study_note', 'general_notice', null] as const).map(m.templateMaxPhotos)), [12, null, null, null]);
   // 자료 칸 목록의 열쇠 = 자료 모양의 열쇠(입력 화면 · AI 요청이 이 목록을 기준으로 한다)
   assert.deepEqual([...FACTS_TEMPLATES], ['general_notice', 'class_look', 'study_note']);
   assert.deepEqual(FACTS_FIELDS.general_notice.map((f) => f.key), ['kind', 'start_date', 'end_date', 'start_time', 'end_time', 'target', 'place', 'todos']);

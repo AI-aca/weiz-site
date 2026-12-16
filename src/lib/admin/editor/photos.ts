@@ -3,11 +3,20 @@
  * 사진은 고르는 즉시 한 장씩 차례로 줄여(media.ts: 긴 변 1600px WebP, 메타데이터 없음) media 보관함에 올린다.
  * 휴대폰 메모리를 아끼려고 한 번에 한 장만 줄인다. 한 장이 실패해도 나머지는 계속 올리고, 실패한 장은 [다시 시도].
  * 본문에 넣은 사진은 본문의 "[이미지 N]" 줄로 그 자리에 보이고, 넣지 않은 사진은 본문 아래에 순서대로 붙는다(post-body.ts).
+ * 사진마다 긴 변 800px 작은 판을 같이 만들어 원본 옆 이름으로 올린다(media.ts makeThumb · thumbPath, 글의 사진 자료 thumb).
+ *
+ * 가리기 모드(masked — 센터 이야기 글, 계획서 Kc7Lq2Wx9Tn4Rb8 9절): 고른 사진은 파일 바로 올리기 길이 없다.
+ *   장마다 차례로 가리기 화면(mask/tool.ts openMaskTool — 자동 찾기가 얼굴에 스티커를 미리 놓음 → 사람이 고치고 확인)을 열고,
+ *   [이 사진 올리기]로 돌려받은 가린 그림(가림이 화소에 새겨진 한 장)만 올린다. 원본 파일은 이 기기 메모리에만 있다가 가리기 뒤 버린다.
+ *   여러 장이면 "5장 중 2번째" · [이 사진 건너뛰기] · [그만두기]. 사진마다 가림 기록(record.ts PhotoCheck)을 들고,
+ *   checks() 가 사진 차례대로 돌려준다(글 저장 때 template_data.photo_checks). 기록이 없는 사진(옛 글)은 "가리기 안 거침" 표시 · 대표로 고를 수 없음.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { PostImage } from '../../posts';
 import { h, uid } from '../dom';
-import { isImageFile, resizeImage, uploadPrepared, type Prepared } from '../media';
+import { AI_PHOTO_MAX_BYTES, fitBytes, isImageFile, makeThumb, resizeImage, uploadPrepared, type Prepared } from '../media';
+import { NONE_BADGE, WHUB_BADGE, badgeText, photoCheck, type MaskRecord, type PhotoCheck } from './mask/record';
+import type { DetectFaces } from './mask/tool';
 
 interface Item {
   key: string;
@@ -15,12 +24,19 @@ interface Item {
   alt: string;
   width?: number;
   height?: number;
-  status: 'ready' | 'working' | 'failed';
+  /** masking: 가리기 화면을 기다림(가리기 모드) */
+  status: 'ready' | 'masking' | 'working' | 'failed';
   step: string;
   error: string;
   file?: File;
   prepared?: Prepared;
-  /** 고르는 중에 보이는 썸네일(기기 안 주소) */
+  /** 작은 판(만들기 전 undefined, 필요 없으면 null) */
+  small?: Prepared | null;
+  /** 올린 작은 판 주소 */
+  thumb?: string;
+  /** 가림 기록(가리기 모드에서 가리기를 거친 사진) */
+  check?: MaskRecord;
+  /** 고르는 중에 보이는 썸네일(기기 안 주소). 가리기 모드에서는 가린 뒤 그림만(원본은 보이지 않음) */
   local?: string;
   /** 다 올리면 본문 커서 자리에 넣는다(서식 줄의 [사진] 버튼으로 고른 경우) */
   autoInsert: boolean;
@@ -38,11 +54,23 @@ export interface PhotosOptions {
   onChange: (before: string[], after: string[]) => void;
   /** 본문 커서 자리에 [이미지 n] 넣기 */
   onInsert: (n: number) => void;
+  /** 가리기 화면을 거쳐서만 올린다(센터 이야기 — ../template-gate.ts maskedPhotos) */
+  masked?: boolean;
+  /** 저장된 가림 기록(글의 template_data.photo_checks) */
+  initialChecks?: readonly PhotoCheck[];
+  /** W-HUB 가 보낸 내신 우수자 그림인가(가리기 대상 아님 — ../template-gate.ts whubImage). 배지만 다르게, [대표로]는 된다 */
+  whub?: (url: string) => boolean;
+  /** 자동 찾기. 비우면 실제 찾기(가리기 화면 기본값) */
+  detect?: DetectFaces | null;
 }
 
 export interface Photos {
   el: HTMLElement;
   images(): PostImage[];
+  /** 가림 기록(올라간 사진 차례대로, 기록이 있는 사진만) */
+  checks(): PhotoCheck[];
+  /** n번째(1부터) 올라간 사진 칸을 화면에 보이고 그 칸의 첫 버튼에 초점. 없으면 null */
+  focusItem(n: number): HTMLElement | null;
   /** 파일 고르기 창을 연다. insert 면 다 올린 뒤 본문 커서 자리에 넣는다. */
   pick(insert: boolean): void;
   busy(): boolean;
@@ -51,26 +79,40 @@ export interface Photos {
 
 let seq = 0;
 
+const MASKED_HELP =
+  '여러 장을 한 번에 고르면 한 장씩 차례로 가리기 화면이 열립니다. 자동 찾기가 얼굴에 스티커를 미리 놓으니, 빠진 얼굴과 이름을 더 가리고 확인한 뒤 올려 주세요. 가린 그림만 올라가고 원본은 이 기기를 떠나지 않습니다. ';
+const UNCHECKED_BADGE = '가리기 안 거침';
+const UNCHECKED_NOTE = '가리기를 거치지 않은 사진입니다. [빼기]로 빼고 [사진 고르기]로 다시 올려 주세요. 이대로는 확인 요청 · 공개할 수 없습니다.';
+
 export function photoManager(o: PhotosOptions): Photos {
+  const masked = o.masked === true;
+  const saved = new Map((o.initialChecks ?? []).map((c) => [c.url, c] as const));
   const items: Item[] = o.initial.map((img) => ({
     key: `p${(seq += 1)}`,
     url: img.url,
     alt: img.alt,
     width: img.width,
     height: img.height,
+    thumb: img.thumb,
+    check: saved.get(img.url),
     status: 'ready',
     step: '',
     error: '',
     autoInsert: false,
   }));
   let running = false;
+  let maskRunning = false;
   let pickInsert = false;
   /** 지금 올리는 묶음의 장 수(진행 표시용, 다 끝나면 0) */
   let batch = 0;
 
   const ready = () => items.filter((it) => it.status === 'ready' && it.url);
   const readyUrls = () => ready().map((it) => it.url!);
-  const images = (): PostImage[] => ready().map((it) => ({ url: it.url!, alt: it.alt.trim(), width: it.width, height: it.height }));
+  const images = (): PostImage[] =>
+    ready().map((it) => ({ url: it.url!, alt: it.alt.trim(), width: it.width, height: it.height, ...(it.thumb ? { thumb: it.thumb } : {}) }));
+  const checks = (): PhotoCheck[] => ready().flatMap((it) => (it.check ? [photoCheck(it.url!, it.check)] : []));
+  /** 가리기 모드에서 대표로 고를 수 있는 사진인가 */
+  const coverable = (it: Item) => !masked || Boolean(it.check);
 
   const list = h('ul', { class: 'adm-photos', 'aria-label': '올린 사진' });
   const inputId = uid('photos');
@@ -82,8 +124,8 @@ export function photoManager(o: PhotosOptions): Photos {
     h('legend', {}, '사진'),
     h(
       'p',
-      { class: 'adm-help' },
-      '여러 장을 한 번에 고를 수 있습니다. 올릴 때 긴 변 1600px 로 줄이고 위치 정보 등은 지웁니다. ',
+      { class: 'adm-help', 'data-photos-help': masked ? 'masked' : '' },
+      masked ? MASKED_HELP : '여러 장을 한 번에 고를 수 있습니다. 올릴 때 긴 변 1600px 로 줄이고 위치 정보 등은 지웁니다. ',
       '[본문에 넣기]를 누르면 본문 커서 자리에 "[이미지 번호]" 줄이 들어가 그 자리에 보입니다. 넣지 않은 사진은 본문 아래에 순서대로 붙습니다.',
     ),
     list,
@@ -107,12 +149,21 @@ export function photoManager(o: PhotosOptions): Photos {
     const insert = pickInsert;
     pickInsert = false;
     for (const file of picked) {
-      const item: Item = { key: `p${(seq += 1)}`, url: null, alt: '', status: 'working', step: '기다리는 중', error: '', file, autoInsert: insert };
+      const item: Item = {
+        key: `p${(seq += 1)}`,
+        url: null,
+        alt: '',
+        status: masked ? 'masking' : 'working',
+        step: masked ? '가리기 기다리는 중' : '기다리는 중',
+        error: '',
+        file,
+        autoInsert: insert,
+      };
       if (!isImageFile(file)) {
         item.status = 'failed';
         item.error = '사진 파일이 아닙니다(JPG·PNG·WebP).';
         item.file = undefined;
-      } else {
+      } else if (!masked) {
         try {
           item.local = URL.createObjectURL(file);
         } catch {
@@ -123,8 +174,74 @@ export function photoManager(o: PhotosOptions): Photos {
       if (item.status === 'working') batch += 1;
     }
     draw();
-    void run();
+    if (masked) void maskAll(input);
+    else void run();
   });
+
+  /** 가리기를 기다리는 사진을 차례로 가리기 화면에 연다(한 번에 한 장). 다 가린 장은 바로 올리기(run)로 넘긴다. */
+  async function maskAll(opener: HTMLElement | null): Promise<void> {
+    if (maskRunning) return;
+    maskRunning = true;
+    try {
+      const { openMaskTool } = await import('./mask/tool');
+      let index = 0;
+      for (;;) {
+        const item = items.find((it) => it.status === 'masking');
+        if (!item || !item.file) break;
+        index += 1;
+        // 모두 몇 장: 이미 가린(건너뛴) 장 + 지금 장부터 남은 장
+        const total = index - 1 + items.filter((it) => it.status === 'masking').length;
+        item.step = '가리는 중';
+        maskNow = { index, total };
+        draw();
+        const out = await openMaskTool(item.file, {
+          ...(total > 1 ? { index, total } : {}),
+          ...(o.detect !== undefined ? { detect: o.detect } : {}),
+          opener: opener && document.contains(opener) ? opener : list,
+        });
+        if (out.status === 'done') {
+          item.prepared = out.prepared;
+          item.check = out.record;
+          item.width = out.prepared.width;
+          item.height = out.prepared.height;
+          // 원본은 버린다(가린 그림만 남김) — 썸네일도 가린 그림
+          item.file = undefined;
+          try {
+            item.local = URL.createObjectURL(out.prepared.blob);
+          } catch {
+            // 썸네일만 못 볼 뿐
+          }
+          item.status = 'working';
+          item.step = '기다리는 중';
+          batch += 1;
+          draw();
+          void run();
+        } else if (out.status === 'error') {
+          item.status = 'failed';
+          item.error = out.message;
+          draw();
+        } else {
+          // 건너뛰기 · 닫기: 이 장만 뺀다. 그만두기: 가리지 않은 장을 모두 뺀다
+          const drop = out.status === 'stop' ? items.filter((it) => it.status === 'masking') : [item];
+          for (const it of drop) items.splice(items.indexOf(it), 1);
+          draw();
+          if (out.status === 'stop') break;
+        }
+      }
+    } catch (err) {
+      // 가리기 화면을 받지 못함(연결 끊김 등): 기다리던 장을 실패로 — [다시 시도]가 다시 연다
+      for (const it of items.filter((x) => x.status === 'masking')) {
+        it.status = 'failed';
+        it.error = err instanceof Error && err.message ? `가리기 화면을 열지 못했습니다. ${err.message}` : '가리기 화면을 열지 못했습니다.';
+      }
+    } finally {
+      maskRunning = false;
+      maskNow = null;
+      draw();
+    }
+  }
+  /** 지금 가리는 장(진행 표시용) */
+  let maskNow: { index: number; total: number } | null = null;
 
   async function run(): Promise<void> {
     if (running) return;
@@ -139,18 +256,31 @@ export function photoManager(o: PhotosOptions): Photos {
             draw();
             item.prepared = await resizeImage(item.file!);
           }
+          if (masked && item.check && item.prepared.blob.size > AI_PHOTO_MAX_BYTES) {
+            // 서버 AI 는 사진 한 장 2MB 까지만 읽는다(PR #157) — 가린 그림을 화질을 낮춰 다시 만든다
+            item.step = '줄이는 중';
+            draw();
+            item.prepared = await fitBytes(item.prepared);
+          }
+          if (item.small === undefined) {
+            // 작은 판(800px): 만들지 못해도 원본은 올린다
+            item.small = await makeThumb(item.prepared).catch(() => null);
+          }
           item.step = '올리는 중';
           draw();
-          const up = await uploadPrepared(o.supabase, item.prepared, o.centerId(), 'posts');
+          const up = await uploadPrepared(o.supabase, item.prepared, o.centerId(), 'posts', item.small);
           if (!items.includes(item)) continue; // 올리는 사이에 뺐다
           o.onFresh(up.url);
+          if (up.thumb) o.onFresh(up.thumb);
           mutate(() => {
             item.url = up.url;
+            item.thumb = up.thumb;
             item.width = up.width;
             item.height = up.height;
             item.status = 'ready';
             item.step = '';
             item.prepared = undefined;
+            item.small = undefined;
             item.file = undefined;
           });
           if (item.autoInsert) {
@@ -171,6 +301,15 @@ export function photoManager(o: PhotosOptions): Photos {
 
   function retry(item: Item): void {
     if (!item.file && !item.prepared) return;
+    // 가리기 모드에서 가리기 전에 멈춘 장: 가리기 화면을 다시 연다
+    if (masked && !item.prepared) {
+      item.status = 'masking';
+      item.step = '가리기 기다리는 중';
+      item.error = '';
+      draw();
+      void maskAll(list.querySelector<HTMLElement>(`[data-key="${item.key}"] [data-retry]`));
+      return;
+    }
     item.status = 'working';
     item.step = '기다리는 중';
     item.error = '';
@@ -210,9 +349,12 @@ export function photoManager(o: PhotosOptions): Photos {
         const label = n > 0 ? `${n}번 사진` : `${i + 1}번째 칸 사진`;
         const altId = uid('alt');
         const isCover = item.url !== null && item.url === cover;
-        const thumb = item.local ?? item.url;
+        const thumb = item.local ?? item.thumb ?? item.url;
+        // 가리기 모드: 기록 배지(얼굴 3 · 이름 1 가림 / 가린 곳 없음 — 선생님 확인 / 가리기 안 거침)
+        const fromWhub = Boolean(item.url && o.whub?.(item.url));
+        const checkState = !masked || item.status !== 'ready' ? null : item.check ? (item.check.none ? 'none' : 'masked') : fromWhub ? 'whub' : 'missing';
         const state =
-          item.status === 'working'
+          item.status === 'working' || item.status === 'masking'
             ? h('p', { class: 'adm-photo__state' }, `${item.step}…`)
             : item.status === 'failed'
               ? h('p', { class: 'adm-photo__state adm-photo__state--error' }, `실패: ${item.error}`)
@@ -224,7 +366,7 @@ export function photoManager(o: PhotosOptions): Photos {
         });
         return h(
           'li',
-          { class: `adm-photo${isCover ? ' adm-photo--cover' : ''}`, 'data-key': item.key, 'data-status': item.status },
+          { class: `adm-photo${isCover ? ' adm-photo--cover' : ''}`, 'data-key': item.key, 'data-status': item.status, ...(checkState ? { 'data-photo-check': checkState } : {}) },
           h(
             'div',
             { class: 'adm-photo__head' },
@@ -233,6 +375,14 @@ export function photoManager(o: PhotosOptions): Photos {
               'div',
               { class: 'adm-photo__info' },
               h('p', { class: 'adm-photo__name' }, n > 0 ? `[이미지 ${n}]` : '올리기 전', isCover ? h('span', { class: 'adm-badge adm-badge--on' }, '대표') : null),
+              checkState
+                ? h(
+                    'p',
+                    { class: `adm-photo__check adm-photo__check--${checkState}`, 'data-photo-badge': checkState },
+                    item.check ? (item.check.none ? NONE_BADGE : badgeText(item.check)) : fromWhub ? WHUB_BADGE : UNCHECKED_BADGE,
+                  )
+                : null,
+              checkState === 'missing' ? h('p', { class: 'adm-photo__state adm-photo__state--error' }, UNCHECKED_NOTE) : null,
               state,
             ),
           ),
@@ -245,7 +395,7 @@ export function photoManager(o: PhotosOptions): Photos {
             item.status === 'ready'
               ? h('button', { type: 'button', class: 'adm-btn', 'data-insert': '', onclick: () => o.onInsert(n) }, '본문에 넣기')
               : null,
-            item.status === 'ready'
+            item.status === 'ready' && (coverable(item) || fromWhub || isCover)
               ? h(
                   'button',
                   {
@@ -280,7 +430,9 @@ export function photoManager(o: PhotosOptions): Photos {
     const working = items.filter((it) => it.status === 'working').length;
     const failed = items.filter((it) => it.status === 'failed').length;
     if (!working) batch = 0;
-    progress.textContent = working
+    progress.textContent = maskNow
+      ? `사진 가리는 중… ${maskNow.total}장 중 ${maskNow.index}번째${working ? ` · 올리는 중 ${working}장` : ''}`
+      : working
       ? `사진 올리는 중… ${batch}장 중 ${batch - working}장 끝남`
       : failed
         ? `${failed}장을 올리지 못했습니다. [다시 시도]를 누르거나 [빼기]로 지우세요.`
@@ -294,11 +446,18 @@ export function photoManager(o: PhotosOptions): Photos {
   return {
     el,
     images,
+    checks,
+    focusItem(n) {
+      const item = ready()[n - 1];
+      const li = item ? list.querySelector<HTMLElement>(`[data-key="${item.key}"]`) : null;
+      if (!li) return null;
+      return li.querySelector<HTMLElement>('[data-remove]') ?? li;
+    },
     pick(insert) {
       pickInsert = insert;
       input.click();
     },
-    busy: () => items.some((it) => it.status === 'working'),
+    busy: () => items.some((it) => it.status === 'working' || it.status === 'masking'),
     redraw: draw,
   };
 }
