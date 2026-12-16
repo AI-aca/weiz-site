@@ -31,7 +31,7 @@ import { fileURLToPath } from 'node:url';
 import fontverter from 'fontverter';
 import { Blob, Face, Font } from 'harfbuzzjs';
 import subsetFont from 'subset-font';
-import { looseRanges } from './lib/font-ranges.mjs';
+import { likelySymbols, looseRanges } from './lib/font-ranges.mjs';
 // 운영 DB 글자 자리(scripts/check/budget.mjs 10항과 같은 선택자)
 import { DB_TEXT_SELECTOR } from './check/budget.mjs';
 
@@ -556,8 +556,9 @@ async function main() {
   const cached = process.argv.includes('--cached');
   const usage = cached && !process.argv.includes('--collect-admin') ? JSON.parse(await readFile(USAGE, 'utf8')) : await collectUsage();
   const ks = ksx1001Hangul();
-  // 사이트(공개 · 관리자, 모든 글꼴)에 나온 글자 — x 조각 틈 잇기(looseRanges)가 피한다
-  const siteChars = new Set();
+  // 사이트(공개 · 관리자, 모든 글꼴)에 나온 글자 + 글에 쓰일 만한 기호(KS X 1001 특수문자 영역 · 흔한 이모지 꼴, lib/font-ranges.mjs)
+  // — x 조각 틈 잇기(looseRanges)는 이 가운데 글꼴에 없는 글자 위로는 잇지 않는다(그 글자가 글에 나와도 x 조각을 헛받지 않게, PR #188 채점)
+  const siteChars = likelySymbols();
   for (const faces of [usage.faces, usage.adminFaces]) for (const v of Object.values(faces ?? {})) for (const ch of v.all ?? '') siteChars.add(ch.codePointAt(0));
 
   await mkdir(OUT_DIR, { recursive: true });
