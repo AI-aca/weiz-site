@@ -3,7 +3,7 @@
  * editor.e2e.mjs 가 같은 미리보기 서버 · 브라우저로 이어서 부른다(CI · npm run score:collect 의 editor-e2e 단계).
  *
  * - N1 원장님이 공개 소식지를 고치는 중 새로 고침 → 이어 쓰기 · 충돌 뒤 안내대로 다시 열기 → 어느 것으로 이어 할지 묻기(쓰던 내용 남음)
- * - N2 [저장] 뒤 안내가 "바로 보입니다"가 아님(다시 빌드 뒤 바뀜)
+ * - N2 [고쳐서 공개](예전 [저장]) 뒤 안내가 "바로 보입니다"가 아님(다시 빌드 뒤 바뀜)
  * - N3 · N9 고치는 동안 머리 줄 센터 선택 숨김 · 제목 "공개 글 고치기" · 공개 글 센터 칸 잠김(저장 값의 센터 그대로) ·
  *   새 글을 쓰다 머리 줄 센터를 바꾸면 이어 쓰기를 묻는다(알림 없이 잃지 않음)
  * - N4 다른 탭에서 로그아웃하면 이 탭도 보관을 멈추고, 이 탭을 닫아도 평문 보관본이 남지 않음
@@ -78,7 +78,7 @@ export async function ownerFixScenarios({ scenario, newPage, ref, base }) {
   await mkdir(OUT, { recursive: true });
 
   for (const width of [360, 1440]) {
-    await scenario(`N1 · N2 · N3 · N9 ${width}px 원장님 공개 소식지 고치기: 제목 · 머리 줄 숨김 · 센터 잠김 → 새로 고침 뒤 이어 쓰기 → [저장] 안내`, async () => {
+    await scenario(`N1 · N2 · N3 · N9 ${width}px 원장님 공개 소식지 고치기: 제목 · 머리 줄 숨김 · 센터 잠김 → 새로 고침 뒤 이어 쓰기 → [고쳐서 공개] 안내`, async () => {
       const height = 844;
       const page = await newPage(width, { height });
       const tables = { posts: [pubRow()] };
@@ -112,16 +112,16 @@ export async function ownerFixScenarios({ scenario, newPage, ref, base }) {
       assert.deepEqual(await draftKeys(page), [`${DRAFT}:${OWNER.id}:notice:61`], '새로 고침 뒤 보관본이 지워졌습니다');
       await shot(page, `fix-owner-resume-${width}.png`);
 
-      // [저장]: 센터는 그대로 · 안내는 사실대로(N2)
+      // [고쳐서 공개]: 센터는 그대로 · 안내는 사실대로(N2)
       await toLast(page);
-      await press(page, '저장');
+      await press(page, '고쳐서 공개');
       await page.locator('[data-write-done]').waitFor();
       const patch = patches(log).at(-1);
       assert.equal(patch.body.status, 'published');
       assert.equal(patch.body.center_id, 'songdo');
       assert.equal(patch.body.template_data.events[0].title, '[가짜] 새로 고침 전 일정');
       const done = await page.locator('[data-write-done]').innerText();
-      assert.match(done, /저장했습니다/);
+      assert.match(done, /고쳐서 공개했습니다/);
       assert.match(done, /방문자 글 페이지는 사이트를 다시 빌드한 뒤 바뀝니다\./);
       assert.doesNotMatch(done, /바로 보입니다/, '완료 문구가 반영 때를 지어냅니다');
       assert.deepEqual(await draftKeys(page), [], '저장 뒤 보관본이 남았습니다');
@@ -141,7 +141,7 @@ export async function ownerFixScenarios({ scenario, newPage, ref, base }) {
     tables.posts[0].updated_at = '2026-12-06T23:00:00Z';
     tables.posts[0].template_data = { ...tables.posts[0].template_data, events: [{ start: '2027-05-27', end: '', kind: 'exam', title: '[가짜] 다른 곳에서 고친 일정', target: '', note: '' }] };
     await toLast(page);
-    await press(page, '저장');
+    await press(page, '고쳐서 공개');
     const error = await page.locator('[data-post-error]').innerText();
     assert.match(error, /다른 곳에서 먼저 바뀌었습니다/);
     assert.match(error, /쓰던 내용은 이 기기에 남아 있습니다/);

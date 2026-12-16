@@ -580,8 +580,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
   /** 원장님이 확인 대기 · 공개 소식지를 고치는 중(임시저장 없음 — 임시저장은 방문자 화면에서 내리는 것) */
   const fixing = (): boolean => isOwner && row !== null && statusOf(row) !== 'draft';
-  /** 마지막 버튼: 공개 글은 [저장](공개 그대로), 확인 대기는 [고쳐서 공개] */
-  const fixLabel = (): string => (row && statusOf(row) === 'published' ? '저장' : ACTION_LABEL['fix-publish']);
+  /**
+   * 마지막 버튼: 원장님이 확인 대기 · 공개 글을 고칠 때는 [고쳐서 공개] 하나(글쓰기 화면 · 확인 대기 화면과 같은 이름 — 송도 샘플 2026-12-16,
+   * 예전에는 공개 글이면 [저장]이었다). 공개 글을 고친 뒤 안내(다시 빌드 뒤 바뀜)는 그대로 wasPublished 로 가른다.
+   */
+  const fixLabel = (): string => ACTION_LABEL['fix-publish'];
   /** 공개 글은 센터 칸을 잠근다(공개 글의 센터를 바꿔 저장하는 길을 두지 않는다 — DB 는 원장님의 센터 변경을 막지 않는다, N3) */
   function centerLocked(): boolean {
     return row !== null && statusOf(row) === 'published';
@@ -2884,7 +2887,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     // 원장님은 상태와 관계없이 쓸 수 있다(공개한 뒤 기록)
     const srcErr = await writeSources();
     afterRequest = true;
-    const doneText = label === '저장' ? `저장했습니다. ${SAVED_FIX_TEXT}` : DONE_TEXT[action];
+    const doneText = action === 'fix-publish' && wasPublished ? `${DONE_TEXT['fix-publish']} ${SAVED_FIX_TEXT}` : DONE_TEXT[action];
     // 확인 대기 화면의 [고쳐서 공개]로 왔으면 그 목록으로 돌아간다(글쓰기 화면과 같게)
     if (action === 'fix-publish' && params.get('from') === 'review') {
       toast(doneText);
@@ -2909,7 +2912,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         h(
           'div',
           { class: 'adm-done-box', role: 'status', 'data-write-done': st },
-          h('p', { class: 'adm-done-box__t' }, published ? (savedFix ? '저장했습니다' : '공개했습니다') : '원장님께 확인을 요청했습니다'),
+          h('p', { class: 'adm-done-box__t' }, published ? (savedFix ? '고쳐서 공개했습니다' : '공개했습니다') : '원장님께 확인을 요청했습니다'),
           h(
             'p',
             {},

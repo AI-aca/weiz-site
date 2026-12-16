@@ -569,7 +569,7 @@ export function existingKind(r: Record<string, unknown>): ExistingKind {
 export function existingText(kind: ExistingKind, isOwner: boolean): string {
   const open = '새로 만들 수 없습니다. [그 소식지 열기]로 그 글을 열어';
   if (kind === 'pending') return isOwner ? `${open} 고친 뒤 [고쳐서 공개]합니다.` : `새로 만들 수 없습니다. ${RULE_TEXT.pendingLocked}`;
-  if (kind === 'published') return isOwner ? `${open} 고친 뒤 [저장]합니다.` : `새로 만들 수 없습니다. ${RULE_TEXT.publishedLocked}`;
+  if (kind === 'published') return isOwner ? `${open} 고친 뒤 [고쳐서 공개]합니다.` : `새로 만들 수 없습니다. ${RULE_TEXT.publishedLocked}`;
   if (kind === 'returned') return `${open} 고친 뒤 다시 확인 요청합니다.`;
   return `${open} 이어서 고칩니다.`;
 }
