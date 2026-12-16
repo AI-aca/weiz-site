@@ -461,7 +461,7 @@ test('검사: [참고] — 주제 낱말이 제목 · 정의에 · 선생님 글
   const with_ = (cc) => rules(checkLook(draft0({ concept: { ...c, ...cc } }), ctx()));
   assert.deepEqual(with_({}), []);
   assert.deepEqual(with_({ title: '전기란' }), ['concept_topic@concept.title']);
-  assert.deepEqual(with_({ term: '전압', title: '전압이란', definition: '전압은 전기를 미는 힘입니다.' }), ['name_suspect@concept.title', 'concept_topic@concept.title'], '수업 글 · 교재 글자에 없는 낱말(선생님 글에 없는 "전압이란"은 이름 물음에도 걸림)');
+  assert.deepEqual(with_({ term: '전압', title: '전압이란', definition: '전압은 전기를 미는 힘입니다.' }), ['concept_topic@concept.title'], '수업 글 · 교재 글자에 없는 낱말("전압이란"은 두 글자 + 이 + 서술격이라 AI 글 규칙에서 이름 물음 아님 — 2판 "비율이란" · "현상이라고" 헛물음)');
   const base = [...(c.definition + c.examples.join('')).replace(/\s/g, '')].length;
   assert.deepEqual(with_({ principle: `${'가'.repeat(260 - base - 4)}입니다.` }), [], '260자');
   assert.deepEqual(with_({ principle: `${'가'.repeat(260 - base - 3)}입니다.` }), ['length@concept'], '261자');

@@ -353,3 +353,36 @@ test('E 약속: 이름 물음 item 은 화면 칸 번호(빈 한 일 줄을 빼�
   assert.equal(nb.code, 'look_no_reader');
   assert.ok(nb.message.includes('사진을 읽을 수 없습니다'));
 });
+test('2판 뒤: AI 가 쓴 글(자료 줄 · 물음 · 초안)은 AI 글 규칙 — 답 걸음에서 호출 1 의 자료 줄 · 물음 글로 멈추지 않고, 선생님이 새로 넣은 답만 입력 규칙', async () => {
+  const w = world({ saved: urls(8) });
+  const base = (over, data = {}) => req({ memo: '[가짜:되묻기]', ...over }, { lesson: '[가짜] 초6 과학 지레', grade: '초6', photos: urls(8), ...data });
+  const q = await call(w, base());
+  assert.equal(q.kind, 'questions');
+  // 2판 F5-2 꼴: 호출 1 의 AI 자료 줄 · 물음 글(막대 양쪽 · 손글씨 · 펴고 학생들이)
+  const facts = q.facts.map((x, i) => (i === 0 ? { ...x, scene: '[가짜] 나무 막대 양쪽 끝에 금속 추를 올려 수평을 맞추는 모습' } : i === 1 ? { ...x, scene: '[가짜] 표가 있는 학습지에 손글씨가 적힌 모습' } : x));
+  const answers = (a) => [
+    { id: 'q1', question: '[가짜] 공책을 펴고 학생들이 서로 이야기하거나 정리한 핵심 내용은 무엇인가요?', answer: a },
+    { id: 'q2', question: q.questions[1].text, answer: null },
+  ];
+  const skip = await call(w, base({ step: 'answers' }, { facts, answers: answers(null) }));
+  assert.equal(skip.ok, true, JSON.stringify([skip.code, skip.suspects]));
+  // 선생님이 새로 넣은 답의 이름 꼴은 지금처럼 멈춘다(입력 규칙)
+  const named = await call(w, base({ step: 'answers' }, { facts, answers: answers('카빈이가 정리함') }));
+  assert.deepEqual([named.reason, named.code], ['confirm', 'name_confirm']);
+  assert.deepEqual(named.suspects.map((x) => [x.field, x.text]), [['answer', '카빈']]);
+  // 사진 글자를 옮긴 칸의 성 + 두 글자 · 이름 모양 + 이는 AI 글 규칙에서도 그대로 묻는다
+  const tag = q.facts.map((x, i) => (i === 0 ? { ...x, handwriting: '[가짜] 학습지에 박도윤이라고 적혀 있음' } : x));
+  const t = await call(w, base({ step: 'answers' }, { facts: tag, answers: answers(null) }));
+  assert.deepEqual([t.reason, t.suspects?.map((x) => x.text)], ['confirm', ['박도윤']]);
+});
+
+test('2판 뒤: AI 초안의 일반 낱말(높낮이를 · 현상이라고)은 묻지 않고, 이름 모양 + 이 꼴은 그대로 묻는다', async () => {
+  const reply = lookFakeReply({ step: 'first', photoCount: 10, m: ['m1', 'm2'], p: [], a: [], memo: '' });
+  reply.draft.closing = [{ text: '자리마다 달라지는 높낮이를 눈으로 익혔고, 수증기가 식어 액화한 현상이라고 정리했습니다.', from: ['m1'] }];
+  const live = { env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' } };
+  const b = await call(world({ ...live, live: () => geminiOk(reply) }), req());
+  assert.deepEqual([b.ok, b.name_suspects], [true, []], JSON.stringify(b.hits));
+  reply.draft.closing = [{ text: '가람 양이 전구를 이어 밝기를 견주었습니다.', from: ['m1'] }];
+  const b2 = await call(world({ ...live, live: () => geminiOk(reply) }), req());
+  assert.deepEqual([b2.code, b2.name_suspects.map((x) => x.word)], ['name_confirm', ['가람']]);
+});
