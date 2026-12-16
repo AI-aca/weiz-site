@@ -331,6 +331,9 @@ function scanDates(text: string, t: string, claims: Claims, base: string, loose:
   for (const r of t.matchAll(/(?<![\d.:/])(?<!(?:(?<![가-힣])|예비)[초중고])(\d{1,2})\s*월(?:\s*(?:초순|중순|하순|초|중|말경|말)(?![가-힣]))?/g)) {
     const s = r.index;
     const e = s + r[0].length;
+    // 낱말에 붙은 숫자 뒤 빈칸 + 월("화학2 월수" · "통합과학2 월수금")은 과목 이름 끝 숫자와 요일이다 — 달로 읽으면 "월"을 먹어 요일이 사라진다.
+    // 빈칸 없이 붙은 "과학고4월" · 낱말과 떨어진 "2 월"은 그대로 달.
+    if (/[가-힣]/.test(t[s - 1] ?? '') && /\s/.test(t.slice(s + r[1].length, t.indexOf('월', s)))) continue;
     if (+r[1] < 1 || +r[1] > 12 || !claims.free(s, e)) continue;
     unread.push({ start: s, end: e, quote: text.slice(s, e), reason: 'noDay' });
     claims.add(s, e);
