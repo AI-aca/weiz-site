@@ -11,8 +11,11 @@
  * 세는 것: AI 호출(ai_runs 줄이 생긴 부름) 이번 판 · 누적(live-ledger.json), 토큰(ai_runs 기록), 어림 비용.
  *   부르기 전마다 막이: 한 판 14번 · 누적 42번 · "누적 어림 + 다음 한 번 상한($0.35) > $5.5"(한도 $6 — 값은 lib.mjs 한 곳). 넘으면 그 자리에서 멈춘다.
  *   토큰을 모르는 AI 호출은 한 번 상한($0.35)으로 센다. 같은 판을 다시 돌리면 그 판 호출 수가 장부에서 이어진다.
+ *   장부는 부르기 "전에" 한 줄을 예약(pending · $0.35)해 적고 끝난 뒤 토큰을 채운다. 끊긴 채 남은 예약 줄은 다음 실제 실행 시작에
+ *   그 글의 ai_runs 로 채우거나 "토큰 미확인($0.35)"으로 남긴다(1판에서 끊긴 호출 1번이 장부에서 빠짐).
+ *   끝나지 않은 번(live-state done 아님)은 앞에서 만든 글을 다시 쓰지 않고 새 임시 글로 시작한다(1판 F5-2 가 앞선 물음 기록으로 오염됨).
  *   실제 판은 --prices(유효한 단가 줄)가 있어야 하고, 묶음 폴더는 기본 폴더(장부 자리 한 곳)만 받는다.
- * 남기는 것: <묶음 폴더>/runs/<live-N | fake-시각>/ 에 번마다 JSON · .md, 판 요약 summary.json · summary.md.
+ * 남기는 것: <묶음 폴더>/runs/<live-N | fake-시각>/ 에 번마다 JSON · .md, 판 요약 summary.json · summary.md(이어 돌리면 앞선 번의 줄 · 합계와 합친다).
  *   실제 판은 만든 글을 임시 글(상태 draft 그대로)에 저장한다. 글 번호 · 올린 사진 주소는 live-state.json(다시 돌리면 그대로 씀).
  * 끝에(실패해도) 되돌릴 것 목록을 화면에 낸다. 스위치 · 상한 · 비밀 값은 이 도구가 바꾸지 않는다.
  */
@@ -26,6 +29,9 @@ import {
   CALL_MAX_USD,
   checkFixtures,
   countsAsAiCall,
+  ledgerRound,
+  ledgerSync,
+  mergeSummaryRows,
   draftOf,
   estimateCost,
   guard,
@@ -37,10 +43,14 @@ import {
   pickAnswers,
   priceFor,
   repMarkdown,
+  reserveCall,
+  resolvePending,
   REVERT_LIST,
   roundMarkdown,
   roundPlan,
   sentPhotos,
+  settleCall,
+  sumTokens,
 } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -129,17 +139,14 @@ export async function main(argv, deps = {}) {
   const saveState = () => o.live && writeJson(stateFile, state);
   const saveLedger = () => o.live && writeJson(ledgerFile, ledger);
 
-  // 같은 판을 끊긴 뒤 다시 돌려도 그 판의 호출 수 · 비용이 장부에서 이어진다
-  const sameRound = ledger.entries.filter((e) => e.round === round);
-  const totals = {
-    roundCalls: sameRound.length,
-    totalCalls: ledger.calls,
-    serverCalls: 0,
-    roundCost: sameRound.reduce((a, e) => a + (e.cost ?? 0), 0),
-    totalCost: ledger.cost,
-    tokens: { prompt: 0, output: 0, thought: 0 },
-    unknownTokenCalls: 0,
+  // 같은 판을 끊긴 뒤 다시 돌려도 그 판의 호출 수 · 비용이 장부에서 이어진다(장부 줄에서 다시 센다 — 예약 줄 포함)
+  const totals = { roundCalls: 0, totalCalls: 0, serverCalls: 0, roundCost: 0, totalCost: 0, tokens: { prompt: 0, output: 0, thought: 0 }, unknownTokenCalls: 0 };
+  const syncTotals = () => {
+    ledgerSync(ledger);
+    const r = ledgerRound(ledger, round);
+    Object.assign(totals, { roundCalls: r.calls, roundCost: r.cost, totalCalls: ledger.calls, totalCost: ledger.cost, unknownTokenCalls: r.unknown });
   };
+  syncTotals();
   const rows = [];
   let stopped = null;
   let failed = false;
@@ -151,6 +158,13 @@ export async function main(argv, deps = {}) {
     log(`ai_limits(읽기만): ${JSON.stringify(lim)}`);
     if (o.live && !lim?.enabled) throw new Error('AI 사용 스위치(ai_limits.enabled)가 꺼져 있습니다 — 절차서대로 켠 뒤 다시');
     log(`단가: ${price.input_per_m}/${price.output_per_m} (${price.source}${price.confirmed ? '' : ` · ${price.why}`})`);
+    // 끊긴 채 남은 예약 줄: 그 글의 ai_runs 로 채우거나 토큰 미확인($0.35)으로 남긴다(실제 판만 — 가짜 장부는 메모리)
+    if (o.live && ledger.entries.some((e) => e.status === 'pending')) {
+      const fixed = await resolvePending(ledger, (postId) => backend.runsForPost(postId), price);
+      saveLedger();
+      syncTotals();
+      for (const x of fixed) log(`장부 예약 줄 ${x.key} ${x.label}: ${x.how === 'ai_runs' ? `ai_runs ${x.run_id} 로 채움` : `기록을 찾지 못함 — 토큰 미확인(${CALL_MAX_USD})으로 셈`}`);
+    }
 
     const call = async (rep, label, body) => {
       const g = guard(totals);
@@ -158,26 +172,27 @@ export async function main(argv, deps = {}) {
         stopped = g.why;
         return null;
       }
+      // 부르기 전에 장부에 예약(끊겨도 그 호출이 장부에 남는다). 기록 전에 끝난 거절이면 settleCall 이 줄을 뺀다
+      const reserved = reserveCall(ledger, { round, key: rep.key, label, postId: rep.postId });
+      saveLedger();
+      syncTotals();
       const t0 = Date.now();
       const res = await backend.invoke(body);
       const ms = Date.now() - t0;
       totals.serverCalls += 1;
       const ai = countsAsAiCall(res);
       const entry = { label, ms, ai, sent: body, res };
-      if (ai) {
-        totals.roundCalls += 1;
-        totals.totalCalls += 1;
+      if (!ai) {
+        settleCall(ledger, reserved, { ai: false });
+        saveLedger();
+        syncTotals();
+      } else {
         const run = typeof res?.run_id === 'number' ? await backend.run(res.run_id) : null;
         // 토큰을 모르면(ai_runs 읽기 실패 · 서버 시간 초과로 기록 없음) 비용 0 이 아니라 보수적 한 번 값으로 센다(가짜 판은 0)
         const known = !!run && [run.tokens_prompt, run.tokens_output, run.tokens_thought].some((v) => typeof v === 'number');
         const tokens = { prompt: run?.tokens_prompt ?? 0, output: run?.tokens_output ?? 0, thought: run?.tokens_thought ?? 0 };
         const cost = known ? estimateCost(tokens, price) : o.live ? CALL_MAX_USD : 0;
-        if (!known && o.live) {
-          totals.unknownTokenCalls += 1;
-          entry.tokensUnknown = true;
-        }
-        totals.roundCost += cost;
-        totals.totalCost += cost;
+        if (!known && o.live) entry.tokensUnknown = true;
         for (const k of Object.keys(tokens)) {
           totals.tokens[k] += tokens[k];
           rep.tokens[k] += tokens[k];
@@ -185,11 +200,11 @@ export async function main(argv, deps = {}) {
         rep.aiCalls += 1;
         entry.masked = run ? { input_masked: run.input_masked, memo_masked: run.memo_masked } : null;
         entry.run = run ? { outcome: run.outcome, latency_ms: run.latency_ms, model: run.model, tokens } : null;
-        entry.cost = cost;
-        ledger.calls = totals.totalCalls;
-        ledger.cost = totals.totalCost;
-        ledger.entries.push({ round, key: rep.key, label, run_id: res?.run_id ?? null, tokens, tokens_unknown: !known, cost, at: new Date().toISOString() });
+        entry.cost = known || o.live ? cost : 0;
+        // 가짜 판은 토큰이 없어 비용 0(known 이 아니어도 막이 셈에 $0.35 를 쓰지 않는다)
+        settleCall(ledger, reserved, { ai: true, runId: res?.run_id ?? null, tokens, known: known || !o.live, cost: entry.cost });
         saveLedger();
+        syncTotals();
       }
       rep.latencyMs += ms;
       rep.calls.push(entry);
@@ -219,10 +234,17 @@ export async function main(argv, deps = {}) {
       const checks = photos.map((p, i) => photoCheckRow(urls[i], p));
       const baseData = { lesson: f.lesson, subject: f.subject ?? '', grade: f.grade ?? '', activities: f.activities, photo_checks: checks };
 
-      // 임시 글(있으면 그 글)
-      let postId = state.posts[sKey] ?? null;
-      if (postId && !(await backend.findPost(postId))) postId = null;
-      if (!postId) {
+      // 임시 글: 끝나지 않은 번(done 아님)은 앞에서 만든 글을 다시 쓰지 않고 새 임시 글로 시작한다(앞선 물음 기록 · 글 1건 횟수가 섞이지 않게).
+      // 앞의 글은 지우지 않고 남긴다(원장님 결정 — 상태 draft 그대로). 끝난 번은 위에서 건너뛰었다
+      if (state.posts[sKey]) {
+        state.abandoned ??= {};
+        (state.abandoned[sKey] ??= []).push(state.posts[sKey]);
+        log(`${item.key}: 끝나지 않은 번 — 글 ${state.posts[sKey]} 은 두고 새 임시 글로 시작`);
+        delete state.posts[sKey];
+        saveState();
+      }
+      let postId = null;
+      {
         postId = await backend.createPost({
           type: 'story',
           center_id: centerId,
@@ -283,6 +305,7 @@ export async function main(argv, deps = {}) {
       }
       rep.judge = judge({ f, calls: rep.calls, answerMode: item.answerMode, probe });
       if (!o.live && f.mixed) rep.judge.notes.unshift('예상된 실패(가짜 응답이 일부러 섞음 — 실제 판에서는 통과해야 함)');
+      if (!o.live && rep.judge.repeat) rep.judge.notes.unshift('반복 사진 묶음은 예상된 실패(가짜 응답은 사진을 보지 않고 차례대로 묶음 — 실제 판에서는 통과해야 함)');
       rep.rules = [...new Set(rep.calls.flatMap((c) => [...(c.res?.hits ?? []), ...(c.res?.warns ?? [])].map((h) => `${h.rule}${h.level === 'warn' ? '(경고)' : ''}`)))];
       rep.nameWords = [...new Set(rep.calls.flatMap((c) => [...(c.nameWords ?? []), ...(c.res?.name_suspects ?? []).map((s) => s.word)]))];
       writeJson(path.join(runDir, `${item.key}.json`), rep);
@@ -298,9 +321,18 @@ export async function main(argv, deps = {}) {
     stopped = stopped ?? `오류: ${e.message}`;
     failed = true;
   } finally {
-    const summary = { round, mode: o.live ? 'live' : 'fake', startedAt, endedAt: new Date().toISOString(), model: MODEL, price, totals, stopped, rows: rows.map((r) => ({ key: r.key, postId: r.postId, outcome: r.outcome, aiCalls: r.aiCalls, tokens: r.tokens, latencyMs: r.latencyMs, rules: r.rules, nameWords: r.nameWords, judge: r.judge })) };
+    // 이어 돌린 판: 앞선 summary.json 의 줄 · 서버 부름 · 시작 시각과 합친다(같은 번은 이번 것으로). 호출 수 · 비용은 장부에서
+    const prev = readJson(path.join(runDir, 'summary.json'), null);
+    const row = (r) => ({ key: r.key, postId: r.postId, steps: r.steps, outcome: r.outcome, aiCalls: r.aiCalls, tokens: r.tokens, latencyMs: r.latencyMs, rules: r.rules, nameWords: r.nameWords, judge: r.judge });
+    const order = roundPlan(doc).map((x) => x.key);
+    const merged = mergeSummaryRows(prev?.round === round ? prev.rows : [], rows.map(row), order);
+    syncTotals();
+    const allTotals = { ...totals, tokens: sumTokens(merged), serverCalls: totals.serverCalls + (prev?.round === round ? Number(prev.totals?.serverCalls ?? 0) : 0) };
+    const runs = [...(prev?.round === round ? (prev.runs ?? [{ startedAt: prev.startedAt, endedAt: prev.endedAt, keys: (prev.rows ?? []).map((r) => r.key), stopped: prev.stopped ?? null }]) : []), { startedAt, endedAt: new Date().toISOString(), keys: rows.map((r) => r.key), stopped }];
+    const firstStart = runs[0].startedAt;
+    const summary = { round, mode: o.live ? 'live' : 'fake', startedAt: firstStart, endedAt: new Date().toISOString(), model: MODEL, price, totals: allTotals, stopped, runs, rows: merged };
     writeJson(path.join(runDir, 'summary.json'), summary);
-    writeFileSync(path.join(runDir, 'summary.md'), roundMarkdown({ round, mode: o.live ? 'live' : 'fake', startedAt, rows, totals, price, stopped, revert: REVERT_LIST }));
+    writeFileSync(path.join(runDir, 'summary.md'), roundMarkdown({ round, mode: o.live ? 'live' : 'fake', startedAt: runs.length > 1 ? `${firstStart} (이어 돌림 ${runs.length}번 — 마지막 ${startedAt})` : startedAt, rows: merged, totals: allTotals, price, stopped, revert: REVERT_LIST }));
     log(`\n결과: ${runDir}`);
     log(`AI 호출 이번 판 ${totals.roundCalls} · 누적 ${totals.totalCalls} · 어림 $${totals.totalCost.toFixed(4)}${stopped ? ` · 멈춤: ${stopped}` : ''}`);
     log('\n되돌릴 것(이 도구는 바꾸지 않음 — 사람이 승인한 명령으로):');

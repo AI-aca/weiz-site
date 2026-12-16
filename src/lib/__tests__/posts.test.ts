@@ -302,7 +302,7 @@ test('틀 등록부: 9종 · 영역 짝이 DB 제약(posts_template_type_check)�
 const CLASS = { name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월', '수'], start_time: '16:00', end_time: '17:30', start_date: '2027-06-07', desc: '[가짜] 설명' };
 
 test('학급개설안내 검증: 맞는 자료 · 시간 17:30 형식 · 학년 초5 형식 · 필수 칸 · 고쳐 쓰지 않고 알린다', async () => {
-  const { validateClassOpen, classDate, problemLine } = await import('../post-template.ts');
+  const { validateClassOpen, classDate, problemLine, MAX_CLASSES } = await import('../post-template.ts');
   const ok = validateClassOpen({ classes: [CLASS] });
   assert.equal(ok.kind === 'class_open' && ok.ok, true);
   const opt = validateClassOpen({ classes: [{ ...CLASS, end_time: '', start_date: '', desc: '' }] });
@@ -332,11 +332,24 @@ test('학급개설안내 검증: 맞는 자료 · 시간 17:30 형식 · 학년 
   assert.match(lines({ classes: [{ ...CLASS, name: 'ㄱ'.repeat(41) }] })[0], /40자/);
   assert.deepEqual(lines({ classes: [] }), ['반을 하나 이상 넣으세요.']);
   assert.deepEqual(lines(null), ['틀 자료가 없습니다. 반을 하나 이상 넣으세요.']);
-  assert.match(lines({ classes: Array.from({ length: 21 }, () => CLASS) })[0], /20개까지/);
+  // 반 한도 40(계획서 Mf8Qz3Lk6Rt2Wn9 P4): 40개는 통과, 41개는 "40개까지"로 막는다(조용히 자르지 않음)
+  assert.equal(MAX_CLASSES, 40);
+  assert.deepEqual(lines({ classes: Array.from({ length: 40 }, () => CLASS) }), []);
+  assert.match(lines({ classes: Array.from({ length: 41 }, () => CLASS) })[0], /40개까지 넣을 수 있습니다\(지금 41개\)/);
   assert.match(lines({ classes: [{ ...CLASS, start_time: 1730 }] }).join(' '), /글자가 아닙니다/);
   assert.equal(classDate('2027-06-07'), '6월 7일(월)');
   assert.equal(classDate('2027-06-12'), '6월 12일(토)');
   assert.equal(classDate('2027-6-7'), null);
+});
+
+test('틀 그리기: 반 40개(한도) 글도 표 하나에 40줄을 그린다 — 41개는 표 없이 본문만(조용히 자르지 않음)', async () => {
+  const { postToHtml } = await import('../post-template.ts');
+  const many = (n: number) => ({ template: 'class_open' as const, template_data: { classes: Array.from({ length: n }, (_, i) => ({ ...CLASS, name: `[가짜] 반 ${i + 1}` })) }, body: '[가짜] 안내 문장', images: [], published_at: '2027-05-01T01:00:00.000Z' });
+  const html = postToHtml(many(40), { reserveHref: '/r/' }).body;
+  assert.equal(html.split('<table class="post-table post-table--classes"').length - 1, 1);
+  assert.equal((html.match(/<tbody[\s\S]*<\/tbody>/)?.[0].match(/<tr role="row">/g) ?? []).length, 40);
+  assert.ok(html.includes('[가짜] 반 40'));
+  assert.ok(!postToHtml(many(41), { reserveHref: '/r/' }).body.includes('post-table--classes'));
 });
 
 test('틀 그리기: 학급개설안내 → 본문 + 개설 반 표(첫 칸 반 이름 · 설명) + 예약 상자, 기본 예약 한 줄은 숨김', async () => {

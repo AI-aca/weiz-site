@@ -72,6 +72,8 @@ export function factsHtml(node: FactsNode): string {
   const attrs = Object.entries(node.attrs ?? {})
     .map(([k, v]) => ` ${k}="${escAttr(v)}"`)
     .join('');
+  // 빈 요소(줄바꿈 — [참고] 상자 post-concept.ts 의 본문 줄바꿈)는 닫는 꼬리표 없이(브라우저가 내는 모양과 같게)
+  if (node.tag === 'br') return `<br${attrs}>`;
   const inner = node.text !== undefined ? escText(node.text) : (node.children ?? []).map(factsHtml).join('');
   return `<${node.tag}${attrs}>${inner}</${node.tag}>`;
 }

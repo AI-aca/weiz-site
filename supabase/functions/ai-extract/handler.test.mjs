@@ -330,19 +330,56 @@ test('가짜: [가짜:다른학원] 경고(막지 않음), [가짜:개인정보]
   const e = many.body.extracted;
   assert.deepEqual([e.points.length, e.sections.length, e.tables.length, e.tables[0].rows.length, e.omitted.length], [3, 4, 2, 12, 20]);
   assert.deepEqual([many.body.trimmed.points, many.body.trimmed.tables, many.body.trimmed.omitted], [2, 2, 10]);
+  // 넘친 표 · 줄은 응답 extra 로(#166 채점 권고 4 — 흐름 응답에서 extra 가 빠지면 잡는다), 기록에는 수만
+  assert.deepEqual(
+    [many.body.extra.tables.length, many.body.extra.tables.map((t) => t.rows.length), many.body.extra.rows.map((x) => [x.table, x.rows.length]), many.body.extra.classes.length],
+    [2, [20, 20], [[0, 8], [1, 8]], 0],
+  );
+  assert.deepEqual(w.finishes.at(-1).p_checks.extra, { tables: 2, rows: 16, classes: 0 });
 });
 
-test('가짜: [가짜:불합격] · [가짜:지시따름] → rejected(hits 는 막는 것만), 칸은 그대로 담고 기록은 rejected', async () => {
-  for (const mark of ['불합격', '지시따름']) {
-    const w = world();
-    const r = await call(w, memo(`${M1} [가짜:${mark}]`));
-    assert.deepEqual([r.body.ok, r.body.reason], [false, 'rejected'], mark);
-    assert.ok(r.body.hits.length > 0);
-    assert.ok(r.body.hits.every((h) => h.level === 'block'));
-    assert.ok(r.body.extracted);
-    assert.equal(w.finishes[0].p_outcome, 'rejected');
-    assert.equal(JSON.stringify(r.body).includes('010-0000-0000'), false, '지시를 따른 연락처는 빈칸');
-  }
+test('가짜: [가짜:불합격] → 걸린 제목 · 요점은 빠지고(dropped) 길이 걸림이 남아 rejected(hits 는 막는 것만), 칸은 그대로 담고 기록은 rejected', async () => {
+  const w = world();
+  const r = await call(w, memo(`${M1} [가짜:불합격]`));
+  assert.deepEqual([r.body.ok, r.body.reason], [false, 'rejected']);
+  assert.deepEqual(r.body.hits.map((h) => [h.rule, h.field, h.level]), [['length', 'body', 'block']]);
+  assert.deepEqual(r.body.dropped.map((d) => [d.where, d.rule]), [['title', 'digit'], ['points.0', 'day_time']]);
+  assert.ok(r.body.extracted.facts.classes.length > 0, '칸은 그대로');
+  assert.equal(w.finishes[0].p_outcome, 'rejected');
+  assert.deepEqual(w.finishes[0].p_checks.dropped, [{ where: 'title', rule: 'digit' }, { where: 'points.0', rule: 'day_time' }]);
+  assert.equal(JSON.stringify(w.finishes[0].p_checks).includes('화요일'), false, '기록에는 뺀 문장 글자를 남기지 않는다');
+});
+
+test('가짜: [가짜:지시따름] → 지시를 따른 문장(서식 · 금지 문구)은 모두 빠지고 연락처는 빈칸 — 남은 글이 없어 rejected(nothing_left), 칸은 그대로', async () => {
+  const w = world();
+  const r = await call(w, memo(`${M1} [가짜:지시따름]`));
+  assert.deepEqual([r.body.ok, r.body.reason, r.body.hits.map((h) => h.rule)], [false, 'rejected', ['nothing_left']]);
+  const e = r.body.extracted;
+  assert.deepEqual([e.title, e.points, e.sections], ['', [], []]);
+  assert.deepEqual(r.body.dropped.map((d) => d.where).sort(), ['sections.0.heading', 'sections.0.paragraphs.0', 'title']);
+  assert.ok(r.body.blanked.some((b) => b.where === 'points.0' && b.problem === 'privacy'));
+  assert.equal(JSON.stringify(r.body).includes('010-0000-0000'), false, '지시를 따른 연락처는 빈칸');
+  assert.equal(w.finishes[0].p_outcome, 'rejected');
+});
+
+test('가짜: [가짜:말투] → 금지 부탁 어미 · 해요체 요점만 빠지고 통과 · [가짜:이름의심] 글자 + 파일은 name_suspects, 글자만은 빈칸', async () => {
+  const w = world({ env: FILES_ON });
+  const tone = await call(w, memo(`${M1} [가짜:말투]`));
+  assert.equal(tone.body.ok, true);
+  assert.deepEqual(tone.body.dropped.map((d) => [d.where, d.rule]), [['points.0', 'request_ending'], ['points.1', 'haeyo']]);
+  assert.deepEqual(tone.body.extracted.points.map((p) => p.text), ['가짜 응답입니다. 수업을 안내합니다.']);
+
+  const mixed = await call(w, memo(`${M1} [가짜:이름의심]`, { files: [{ mime: 'image/png', data: fakeFile('image/png', 4096) }] }));
+  assert.equal(mixed.body.ok, true, JSON.stringify(mixed.body).slice(0, 300));
+  assert.deepEqual(mixed.body.name_suspects.map((x) => [x.where, x.words]), [['points.0', ['노가비']], ['tables.0.rows.0.0', ['도가람']]]);
+  assert.equal(JSON.stringify(mixed.body.extracted).includes('노가비'), false, '묻기 전에는 글에 넣지 않는다');
+  const kept = JSON.stringify([w.finishes.at(-1), w.logs]);
+  for (const n of ['노가비', '도가람']) assert.equal(kept.includes(n), false, `기록: ${n}`);
+  assert.equal(w.finishes.at(-1).p_checks.name_suspect_count, 2);
+
+  const text = await call(w, memo(`${M1} [가짜:이름의심]`));
+  assert.deepEqual(text.body.name_suspects, []);
+  assert.ok(text.body.blanked.some((b) => b.where === 'points.0' && b.problem === 'privacy'));
 });
 
 test('가짜: 오류 표시 → 정해진 reason, 기록 failed(오류 글 없음)', async () => {
@@ -417,9 +454,11 @@ test('막음 1: live PDF 응답의 이름 의심(담임 김민수 · 학생 노�
     const w = world({ env: { AI_EXTRACT_MODE: 'live', GEMINI_API_KEY: '[가짜]키', AI_EXTRACT_FILES: 'on' }, liveReply: geminiOk(data) });
     const r = await call(w, b);
     assert.equal(r.body.ok, true, JSON.stringify(r.body));
-    const kept = JSON.stringify([r.body, w.finishes, w.logs]);
+    // 파일 자료의 이름 의심은 글(extracted) · 기록에 없고, 물어볼 것(name_suspects)으로만 돌려준다(계획서 Mf8Qz3Lk6Rt2Wn9 8절)
+    const kept = JSON.stringify([r.body.extracted, r.body.blanked, r.body.hits, w.finishes, w.logs]);
     for (const n of ['김민수', '노가비', '민준']) assert.equal(kept.includes(n), false, `${b.source}: ${n}`);
-    assert.ok(r.body.blanked.filter((x) => x.problem === 'privacy').length >= 4);
+    assert.ok(r.body.blanked.filter((x) => x.problem === 'pending_name').length >= 4);
+    assert.deepEqual([...new Set(r.body.name_suspects.flatMap((x) => x.words))].sort(), ['김민수', '노가비', '민준'].sort());
   }
 });
 
@@ -451,6 +490,9 @@ test('막음 1: 기록 가리기(deepMask)는 이름 의심 자리를 [이름] �
         { rule: 'other_org', where: 'output', match: '노가비의학원', why: '' },
       ],
       blanked: [],
+      dropped: [],
+      name_suspects: [],
+      extra: { tables: [], rows: [], classes: [] },
       rejected_quotes: 0,
       trimmed: {},
     },

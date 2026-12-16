@@ -644,7 +644,7 @@ test('채점 #135 막는 것 1 · 2 · 3 · 센터 메인 공지 = 센터 이야
   }
 });
 
-test('채점 #135 막는 것 4 · 카드 0 · 1 · 2 · 3장: 넓은 화면에서 가운데 · 카드 폭은 3칸일 때와 같음(공지 · 센터 이야기 같게), 0장은 "준비 중입니다"', async () => {
+test('채점 #135 막는 것 4 · 카드 0 · 1 · 2 · 3장: 넓은 화면에서 왼쪽부터 · 카드 폭은 3칸일 때와 같음(공지 · 센터 이야기 같게, 원장님 지시 2026-12-16), 0장은 "준비 중입니다"', async () => {
   for (const width of [1280, 1440, 360]) {
     const ref = await openCenter(width, DATA);
     const full = (await measureRow(ref.page, 'stories')).cards[0];
@@ -668,10 +668,9 @@ test('채점 #135 막는 것 4 · 카드 0 · 1 · 2 · 3장: 넓은 화면에�
           assert.ok(Math.abs(c.mh - full.mh) < 0.5, `${width} ${id} ${count}장: 사진 높이 ${c.mh}`);
         }
         if (width >= 1024) {
+          // 1 · 2장도 왼쪽부터(가운데 아님): 첫 카드 왼쪽 끝 = 줄 안쪽 왼쪽 끝
           const left = Math.min(...m.cards.map((c) => c.x));
-          const right = Math.max(...m.cards.map((c) => c.x + c.w));
-          const mid = (m.list.left + m.list.right) / 2;
-          assert.ok(Math.abs((left + right) / 2 - mid) < 1, `${width} ${id} ${count}장: 가운데(${(left + right) / 2} ≠ ${mid})`);
+          assert.ok(Math.abs(left - m.list.left) < 1, `${width} ${id} ${count}장: 왼쪽부터(첫 카드 ${left} ≠ 줄 왼쪽 ${m.list.left})`);
         } else assert.ok(Math.abs(m.cards[0].x - 20) < 1, `${width} ${id}: 첫 카드는 여백(20)에서 시작`);
       }
       assert.equal(await noHScroll(page), true);

@@ -1,0 +1,131 @@
+/**
+ * 자료로 만들기 — 되묻기 칸 만들기(프로그램 질문, AI 호출 0 · 계획서 Mf8Qz3Lk6Rt2Wn9 7절 · P5).
+ *
+ * AI 부르기 전: 자료가 짧거나(띄어쓰기 뺀 40자 미만) 규칙 읽기(memo-parse.ts readMemo)로 날짜 · 학년 · 반 낱말을 하나도 못 읽으면
+ *   "무엇을 만들까요?" + 그 틀의 필수 칸을 묻는다(beforeAsks). 넣은 값은 메모 끝에 "날짜: 2027-01-05" 꼴 줄로 붙여 보낸다(askLines)
+ *   — 서버 맞대기가 자료 글자로 그대로 통과한다. AI 호출 수는 같다(1).
+ * AI 읽은 뒤: 고른 틀의 필수 칸 가운데 빈 것만(missingAsks) — 최대 8칸, 넘으면 more 로 수만. 넣은 값은 사람이 넣은 값(노란 칸 아님).
+ * AI 에게 다시 묻지 않는다.
+ *
+ * 화면 · DOM · 서버에 기대지 않는 순수 함수(node --test: __tests__/make-from-nl.test.ts).
+ */
+import { CLASS_FIELDS, type TemplateCode } from '../post-template.ts';
+import { CLASS_KEYS, CLASS_LABEL, EVENT_LABEL, MF_TEXT, type ClassKey, type EventKey, type MfExtracted, type MfField } from './make-from-read.ts';
+import { readMemo, type ReadOptions } from './memo-parse.ts';
+
+/** 묻는 칸의 입력 모양(화면이 날짜 고르기 · time-pick · grade-pick … 를 고른다) */
+export type AskInput = 'date' | 'time' | 'grade' | 'days' | 'subject' | 'text' | 'month';
+
+export interface AskField {
+  /** 화면 열쇠: 읽기 전은 b.{칸}, 읽은 뒤는 make-from-read 칸 열쇠(c.0.grade · ev.date) */
+  key: string;
+  label: string;
+  input: AskInput;
+}
+
+export const MF_ASK_TEXT = {
+  title: '무엇을 만들까요?',
+  help: '자료가 짧아 읽을 것이 적습니다. 아는 것만 넣고 [넣고 읽기]를 누르세요. 모르면 [이대로 읽기].',
+  skip: '이대로 읽기',
+  send: '넣고 읽기',
+  missing: (n: number) => `빠진 것 ${n}가지`,
+  more: (n: number) => `나머지 ${n}칸은 다음 걸음에서 넣습니다.`,
+  later: '나중에 넣기',
+} as const;
+
+/** 짧은 자료 기준(띄어쓰기 뺀 글자 수) */
+export const THIN_CHARS = 40;
+/** 읽은 뒤 묻는 칸 상한 */
+export const ASK_MAX = 8;
+
+/** 자료가 짧거나 규칙 읽기로 아무것도 못 읽었나(AI 부르기 전 되묻기) */
+export function tooThin(text: string, opts: ReadOptions): boolean {
+  if ([...text.replace(/\s+/g, '')].length < THIN_CHARS) return true;
+  return readMemo(text, opts).status !== 'read';
+}
+
+/** 칸 → 입력 모양 */
+const CLASS_INPUT: Readonly<Record<ClassKey, AskInput>> = {
+  name: 'text',
+  subject: 'subject',
+  grade: 'grade',
+  days: 'days',
+  start_time: 'time',
+  end_time: 'time',
+  start_date: 'date',
+};
+const EVENT_INPUT: Readonly<Record<EventKey, AskInput>> = {
+  date: 'date',
+  end_date: 'date',
+  start_time: 'time',
+  end_time: 'time',
+  place: 'text',
+  target: 'text',
+  capacity: 'text',
+};
+/** 학급개설안내 필수 칸(post-template.ts CLASS_FIELDS 의 required — 틀이 바뀌면 같이 바뀐다) */
+export const CLASS_REQUIRED: readonly ClassKey[] = CLASS_FIELDS.filter((f) => f.required && (CLASS_KEYS as readonly string[]).includes(f.key)).map((f) => f.key as ClassKey);
+/** 설명회 · 간담회 · 행사에서 묻는 칸(계획서 7절: 날짜 · 시각 · 장소 · 대상) */
+export const EVENT_ASK: readonly EventKey[] = ['date', 'start_time', 'place', 'target'];
+
+/** 메모 끝에 붙일 줄의 이름표(규칙 읽기 · 서버 맞대기가 읽는 꼴) */
+const LINE_LABEL: Readonly<Record<string, string>> = {
+  name: '반 이름',
+  subject: '과목',
+  grade: '학년',
+  days: '요일',
+  start_time: '시간',
+  end_time: '끝 시간',
+  start_date: '개강일',
+  date: '날짜',
+  place: '장소',
+  target: '대상',
+  month: '달',
+};
+
+/** AI 부르기 전에 물을 칸(틀이 정해지지 않았으면 빈 목록 — 화면은 "무엇을 만들까요?" 고르기만) */
+export function beforeAsks(template: TemplateCode | 'newsletter' | null): AskField[] {
+  if (template === 'class_open') return CLASS_REQUIRED.map((k) => ({ key: `b.${k}`, label: CLASS_LABEL[k], input: CLASS_INPUT[k] }));
+  if (template === 'event_notice') return EVENT_ASK.map((k) => ({ key: `b.${k}`, label: EVENT_LABEL[k], input: EVENT_INPUT[k] }));
+  if (template === 'newsletter') return [{ key: 'b.month', label: '소식지 달', input: 'month' }];
+  return [];
+}
+
+/**
+ * 넣은 값 → 메모 끝에 붙일 줄("날짜: 2027-01-05"). 빈 값은 뺀다. 줄바꿈은 빈칸으로(한 칸 한 줄).
+ * values 의 열쇠는 beforeAsks 의 key(b.date …) 또는 칸 이름(date …).
+ */
+export function askLines(values: Readonly<Record<string, string | readonly string[]>>): string {
+  const out: string[] = [];
+  for (const [k, v] of Object.entries(values)) {
+    const name = k.replace(/^b\./, '');
+    const label = LINE_LABEL[name];
+    const text = (Array.isArray(v) ? v.join(', ') : String(v)).replace(/\s+/g, ' ').trim();
+    if (label && text) out.push(`${label}: ${text}`);
+  }
+  return out.join('\n');
+}
+
+const emptyOf = (f: MfField | undefined) => !f || f.status === 'empty';
+
+/**
+ * AI 가 읽은 뒤 빠진 필수 칸(고른 틀 기준). 학급개설안내는 반마다, 반이 없으면 반 1 칸을 묻는다.
+ * 설명회는 날짜 · 시작 시각 · 장소 · 대상. 그 밖의 틀은 묻지 않는다. 최대 ASK_MAX 칸, 넘는 수는 more.
+ */
+export function missingAsks(x: MfExtracted, template: TemplateCode): { items: AskField[]; more: number } {
+  const all: AskField[] = [];
+  if (template === 'class_open') {
+    const classes = x.facts.classes.length ? x.facts.classes : [null];
+    classes.forEach((c, i) =>
+      CLASS_REQUIRED.forEach((k) => {
+        if (emptyOf(c?.[k])) all.push({ key: `c.${i}.${k}`, label: `${MF_TEXT.classN(i + 1)} ${CLASS_LABEL[k]}`, input: CLASS_INPUT[k] });
+      }),
+    );
+  }
+  if (template === 'event_notice') {
+    EVENT_ASK.forEach((k) => {
+      if (emptyOf(x.facts.event?.[k])) all.push({ key: `ev.${k}`, label: EVENT_LABEL[k], input: EVENT_INPUT[k] });
+    });
+  }
+  return { items: all.slice(0, ASK_MAX), more: Math.max(0, all.length - ASK_MAX) };
+}

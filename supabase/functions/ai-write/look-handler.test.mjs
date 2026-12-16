@@ -150,12 +150,12 @@ test('F1 충분(가짜): 되묻기 없이 글 — 응답 약속(kind draft · bo
   assert.equal(b.kind, 'draft');
   assert.equal(b.short, false);
   assert.equal('short_message' in b, false);
-  assert.ok(b.body.includes('[이미지 1 2 3]') && b.body.includes('[이미지 9 10]'), b.body);
-  assert.equal(b.parts.steps.length, 4);
+  assert.ok(b.body.includes('[이미지 1 2]') && b.body.includes('[이미지 9 10]'), b.body);
+  assert.equal(b.parts.steps.length, 5);
   assert.deepEqual(b.concept.card.kind, 'compare');
   assert.equal(b.concept.ai, true);
   assert.equal(b.facts.length, 10);
-  assert.deepEqual(b.groups.length, 4);
+  assert.deepEqual(b.groups.length, 5);
   assert.ok(b.evidence.length >= 6 && b.evidence.every((e) => e.from.length > 0));
   assert.deepEqual(b.suspects, []);
   assert.equal(b.tries_left, 2);
@@ -163,11 +163,12 @@ test('F1 충분(가짜): 되묻기 없이 글 — 응답 약속(kind draft · bo
   assert.equal(b.checks.passed, true);
   assert.equal(w.finishes[0].p_outcome, 'passed');
   const text = b.body.replace(/\[이미지[^\]]*\]\n\n/g, '');
-  assert.ok([...text].length >= 400 && [...text.replace(/\s/g, '')].length <= 470, `${[...text].length}`);
+  // 판 b 목표: 띄어쓰기 포함 500~650자, 띄어쓰기 뺀 상한 560
+  assert.ok([...text].length >= 500 && [...text].length <= 650 && [...text.replace(/\s/g, '')].length <= 560, `${[...text].length}`);
   assert.equal(w.reads.length, 10);
 });
 
-test('F2 흐름 · F4 사진 적음(짧게 표시, 막지 않음)', async () => {
+test('F2 흐름 · F4 사진 적음(사진 3장을 한 장씩 3단계 — 자료가 있으면 짧게 표시 아님)', async () => {
   const f2 = await call(world({ saved: urls(6) }), req({ memo: '[가짜:흐름]' }, { lesson: '[가짜] 초4 수학 쌓기나무', subject: '수학', grade: '초4', photos: urls(6) }));
   assert.equal(f2.ok, true, JSON.stringify(f2.hits));
   assert.equal(f2.concept.card.kind, 'flow');
@@ -175,9 +176,9 @@ test('F2 흐름 · F4 사진 적음(짧게 표시, 막지 않음)', async () => 
   assert.equal(f2.short, false);
   const f4 = await call(world({ saved: urls(3) }), req({ memo: '[가짜:사진적음]' }, { lesson: '[가짜] 초6 수학 비와 비율', subject: '수학', grade: '초6', photos: urls(3) }));
   assert.equal(f4.ok, true, JSON.stringify(f4.hits));
-  assert.equal(f4.short, true);
-  assert.equal(f4.short_message, '자료가 적어 짧게 만들었습니다.');
-  assert.equal(f4.parts.steps.length, 2);
+  assert.equal(f4.short, false);
+  assert.equal('short_message' in f4, false);
+  assert.deepEqual(f4.parts.steps.map((x) => x.photos.length), [1, 1, 1]);
   assert.equal(f4.concept, null);
 });
 
@@ -256,7 +257,7 @@ test('기록 시작 실패(글 1건 횟수): tries_left 0 · 사진은 이미 �
 
 // ── PR #157 재작업 1 ─────────────────────────────────────
 
-test('A-2 되묻기는 한 글에 한 번: 앞선 기록에 물음이 있으면(askedBefore) 처음 걸음도 물음 없이 글 · 기록을 못 읽으면 물은 것으로 본다', async () => {
+test('A-2 바뀜(실제 AI 1판 F5-2 뒤): 앞서 물음을 낸 글(askedBefore)이어도 처음 걸음은 다시 물을 수 있다 — 물음을 보여 줬다는 것만으로 답 없이 글을 쓰지 않음', async () => {
   const ask = (askedBefore) => {
     const w = world();
     if (askedBefore !== undefined) w.deps.askedBefore = askedBefore;
@@ -264,19 +265,49 @@ test('A-2 되묻기는 한 글에 한 번: 앞선 기록에 물음이 있으면(
   };
   const fresh = await ask(async (id) => (assert.equal(id, 5), false));
   assert.deepEqual([fresh.b.kind, fresh.b.asked_before], ['questions', false]);
+  // 창을 닫았다 다시 누름: 앞선 기록에 물음이 있어도 물음을 다시 보여 준다(asked_before 는 알림만)
   const again = await ask(async () => true);
-  assert.deepEqual([again.b.ok, again.b.kind, again.b.asked_before, again.b.questions], [true, 'draft', true, undefined]);
+  assert.deepEqual([again.b.ok, again.b.kind, again.b.asked_before], [true, 'questions', true]);
+  assert.ok(again.b.questions.length >= 1);
+  assert.equal('body' in again.b || 'draft' in again.b, false, '답 없이 글을 내지 않는다');
+  // 기록을 못 읽어도 물음은 그대로(물음 여부와 무관)
   const broken = await ask(async () => {
     throw new Error('db');
   });
-  assert.deepEqual([broken.b.kind, broken.b.asked_before], ['draft', true]);
+  assert.deepEqual([broken.b.kind, broken.b.asked_before], ['questions', false]);
   assert.ok(broken.w.logs.includes('db_read_asked'));
-  // 실제 모델이 그래도 물음을 내면 버리고 글이 있어야 한다(물음만이면 모양 틀림)
+  // 실제 모델이 앞서 물었던 글에서 다시 물음을 내면 그대로 물음 응답(모양 틀림 아님) · 지시에 "물음 없이 글만" 문구가 없다
   const live = world({ env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' }, live: () => geminiOk({ facts: [], groups: [], questions: [{ text: '[가짜] 물음?', choices: [] }] }) });
   live.deps.askedBefore = async () => true;
   const lb = await call(live, req());
-  assert.deepEqual([lb.ok, lb.code], [false, 'bad_output_shape']);
-  assert.ok(live.fetches[0].body.system_instruction.parts[0].text.includes('이미 물음을 한 번 했다'));
+  assert.deepEqual([lb.ok, lb.kind, lb.asked_before], [true, 'questions', true]);
+  const sys = live.fetches[0].body.system_instruction.parts[0].text;
+  assert.ok(!sys.includes('이미 물음을 한 번 했다') && sys.includes('questions 에 물음을'));
+  assert.ok(!JSON.stringify(live.fetches[0].body.contents).includes('이미 함'));
+});
+
+test('B-1 짧게 표시(실제 AI 1판 F5-2 — 메모 0줄 · 417자인데 안내 없음): 메모가 2줄 이하이고 답이 없는 글은 500자 미만이면 short, 자료가 있으면 short 아님 · 400자 미만 경고', async () => {
+  // 처음 걸음에서 바로 쓴 짧은 글(단계 3 · 문장 하나씩)
+  const reply = lookFakeReply({ step: 'first', photoCount: 8, m: ['m1'], p: [], a: [], memo: '' });
+  reply.draft.steps = reply.draft.steps.slice(0, 3).map((x) => ({ ...x, sentences: x.sentences.slice(0, 1) }));
+  reply.draft.closing = reply.draft.closing.slice(0, 1);
+  const run = (over, data) => {
+    const w = world({ saved: urls(8), env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' }, live: () => geminiOk(reply) });
+    return call(w, req(over, { photos: urls(8), ...data }));
+  };
+  const thin = await run({ memo: '' }, { activities: [] });
+  assert.equal(thin.ok, true, JSON.stringify(thin.hits));
+  const len = [...thin.body.replace(/\[이미지[^\]]*\]\n\n/g, '')].length;
+  assert.ok(len < 400, String(len));
+  assert.deepEqual([thin.short, thin.short_message], [true, '자료가 적어 짧게 만들었습니다.']);
+  assert.equal(thin.checks.hits.some((h) => h.rule === 'look_body_short'), false, '짧게 표시가 붙으면 경고는 없다');
+  // 한 일 · 메모가 넉넉한데 400자 미만: 짧게 표시가 아니라 경고(막지 않음)
+  const rich = await run({ memo: '[가짜] 메모 가\n[가짜] 메모 나\n[가짜] 메모 다' }, { activities: ['[가짜] 한 일 가', '[가짜] 한 일 나'] });
+  assert.equal(rich.ok, true, JSON.stringify(rich.hits));
+  assert.equal(rich.short, false);
+  assert.equal('short_message' in rich, false);
+  const warn = rich.checks.hits.find((h) => h.rule === 'look_body_short');
+  assert.ok(warn && warn.level === 'warn' && warn.match === `${len}자`, JSON.stringify(rich.checks.hits));
 });
 
 test('B-4 이름 물음(AI 글): 걸린 것이 이름 의심뿐이면 confirm · name_confirm 으로 글과 칸 · 낱말을 돌려준다(기록은 rejected)', async () => {

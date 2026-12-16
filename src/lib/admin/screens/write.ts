@@ -2465,8 +2465,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     setBusy(true);
     const busyNote = root.querySelector<HTMLElement>('[data-ai-busy]');
     if (busyNote) busyNote.hidden = false;
-    // 입시정보는 서버와 같은 문맥(허용 낱말 · 일반어 · 틀 길이)으로 화면에서 다시 검사한다(PR #118 권고 1)
-    const result = await callAiWrite(ctx.supabase, request, names, undefined, ai.answers, tpl === 'admission_info' ? { template: tpl, allowTerms } : undefined);
+    // 입시정보 · 학급개설안내는 서버와 같은 문맥(허용 낱말 · 학사 낱말 · 입시정보는 일반어 · 틀 길이)으로 화면에서 다시 검사한다(PR #118 권고 1)
+    const result = await callAiWrite(ctx.supabase, request, names, undefined, ai.answers, tpl === 'admission_info' || tpl === 'class_open' ? { template: tpl, allowTerms } : undefined);
     ai.busy = false;
     if (result.kind === 'confirm') {
       // 서버가 더 찾은 의심: 물음에 더하고 멈춘다(AI 를 부르지 않았고 횟수도 쓰지 않음)

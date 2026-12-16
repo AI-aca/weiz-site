@@ -11,7 +11,7 @@ import { CLASS_LOOK_PROMPT_VERSION } from './config.ts';
 import { INPUT_MESSAGE, parseRequest } from './request.ts';
 import { factSources, lookAllowTerms, maskLook, memoLines, teacherSources } from './look-request.ts';
 import { isPhotoCheck, mediaBase, photoGate, photoPath, PHOTO_MAX_BYTES, PHOTOS_MAX_BYTES, readPhotos, sniffImage, toBase64 } from './look-photos.ts';
-import { LOOK_EVIDENCE_RULE, LOOK_NUMBER_RULE, LOOK_SCHEMA_FIRST, LOOK_SCHEMA_TEXT, LOOK_SHORT_RULE, lookInstruction, lookPayload, lookRequestBody, REACTION_STEMS } from './look-prompt.ts';
+import { LOOK_CONCEPT_RULE, LOOK_EVIDENCE_RULE, LOOK_NUMBER_RULE, LOOK_PHOTO_RULE, LOOK_SCHEMA_FIRST, LOOK_SCHEMA_TEXT, LOOK_SHORT_RULE, LOOK_SUMMARY_WANT, lookInstruction, lookPayload, lookRequestBody, REACTION_STEMS } from './look-prompt.ts';
 import { checkLook, conceptData, lookBody, maskOutputLists, parseLookOutput, textParagraphs } from './look-check.ts';
 import { fakeGroups, lookFakeCase, lookFakeReply } from './look-fake.ts';
 
@@ -263,6 +263,43 @@ test('프롬프트: 첫 줄 표시 · 판, 근거 · 수 · 짧게 규칙, 말�
   for (const stem of ['집중', '칭찬', '다음 시간']) assert.ok(REACTION_STEMS.includes(stem));
 });
 
+test('프롬프트 판 b(실제 AI 1판 불합격 뒤): 분량 목표 · 재료 규칙 · 사진 묶음 · [참고] 정확성 · 되묻기 조건 · 말투 경고 낱말이 지시에 있다', () => {
+  assert.equal(CLASS_LOOK_PROMPT_VERSION, 'ai-write-class-look-2026-12-16-c');
+  const first = lookInstruction('first');
+  const text = lookInstruction('answers');
+  for (const ins of [first, text]) {
+    // A-1 분량: 본문 500~650 · 단계 4~5(적어도 3) · 단계 2~3문장 · 도입 2문장 · 마무리 2~3문장 · [참고] 200~300
+    for (const w of ['500~650자', '4~5개, 적어도 3개', '단계 설명은 2~3문장', '도입 2문장', '마무리 2~3문장', '200~300자', '몇 줄짜리 요약으로 끝내지 않는다']) assert.ok(ins.includes(w), w);
+    // A-2 재료: 지어내지 않음 · 늘리는 재료는 선생님 글과 사진에 보이는 것
+    assert.ok(ins.includes(LOOK_SHORT_RULE) && LOOK_SHORT_RULE.includes('분량을 채우려고 지어내지 않는다') && LOOK_SHORT_RULE.includes('사진에 실제로 보이는 것'));
+    // A-3 · 4 · 5 사진
+    assert.ok(ins.includes(LOOK_PHOTO_RULE));
+    for (const w of ['반복 사진은 가장 잘 보이는 한 장만', '한 묶음에 같은 대상의 반복 사진을 넣지 않는다', '2~3장을 권한다', '한 장뿐이면 한 장으로 둔다', '도구가 하나만 보이는데', '무엇에 대해 이야기했다']) assert.ok(LOOK_PHOTO_RULE.includes(w), w);
+  // 지시문에 고정 시험 묶음(F1~F6)의 단원 낱말 · 1판 실패 문구를 넣지 않는다(시험에 맞춘 꼴 막기)
+  for (const step of ['first', 'answers', 'again']) {
+    const text = lookInstruction(step);
+    for (const w of ['자석', '마주 대', '전구', '전지', '회로', '쌓기나무', '가열', '수증기', '원액', '주스', '지레', '병따개', '클립', '나침반']) assert.ok(!text.includes(w), `${step}: ${w}`);
+  }
+    // A-6 제목 22 · 요약 58 · docs/19 경고 낱말(통해 → ~하며 · ~로) · 끝말 되풀이
+    assert.equal(LOOK_SUMMARY_WANT, 58);
+    for (const w of ['22자 안', '58자 안', '통해(→ ~하며 · ~로)', '및(→ 과/와)', '확인했습니다 · 관찰했습니다 · 정리했습니다']) assert.ok(ins.includes(w), w);
+    // A-7 [참고] 정확성 — 어느 단원에나 통하는 지시(특정 단원 낱말 없음)
+    assert.ok(ins.includes(LOOK_CONCEPT_RULE));
+    for (const w of ['교과서 수준', '눈에 보이는 것과 보이지 않는 것', '"정확히", "항상"']) assert.ok(LOOK_CONCEPT_RULE.includes(w), w);
+    for (const w of ['수증기', '김은', '상태 변화', '쌓기나무']) assert.equal(LOOK_CONCEPT_RULE.includes(w), false, w);
+    // 옛 "이미 물음을 한 번" 길은 없다
+    assert.equal(ins.includes('이미 물음을 한 번 했다'), false);
+  }
+  // 되묻기 조건(A-2): 한 일 · 메모 2줄 이하 + 단계 3개 못 채움 — 호출 1 에만
+  assert.ok(first.includes('합쳐 2줄 이하이고') && first.includes('3개 채우지 못한다'));
+  assert.equal(text.includes('합쳐 2줄 이하이고'), false);
+  // 모두 건너뛰면 짧게(호출 2)
+  assert.ok(text.includes('물음을 모두 건너뛰었으면 길이 목표를 맞추지 말고'));
+  // 응답 모양 설명도 판 b 값
+  assert.ok(LOOK_SCHEMA_TEXT.properties.draft.properties.steps.items.properties.sentences.description.startsWith('단계 설명 2~3문장'));
+  assert.equal(LOOK_SCHEMA_TEXT.properties.draft.properties.steps.maxItems, 5);
+});
+
 test('프롬프트: 자료는 근거 번호 붙은 줄 · 사진 주소 없음, 사진 조각은 호출 1 에만, 응답 모양은 걸음마다', () => {
   const m = masked();
   const p = lookPayload(m);
@@ -399,32 +436,35 @@ test('검사: 이름 · 다른 기관 · 과장 · 느낌표 · 친구들 · 해
   assert.deepEqual(rules(checkLook(draft0({ closing: [S('송도센터 수학 학원 수업을 마쳤습니다.', ['m1'])] }), ctx())), []);
 });
 
-test('검사: 사진 묶음 번호(없는 번호 · 겹침 · 5장) · 단계 5개 · 도입 80 · 마무리 90 · 문단 90(띄어쓰기 뺀)', () => {
+test('검사: 사진 묶음 번호(없는 번호 · 겹침 · 5장) · 단계 6개 · 도입 90 · 마무리 120 · 문단 120(띄어쓰기 뺀 — 판 b)', () => {
   const steps = [
     { photos: [1, 2, 3, 4, 2], sentences: [S('가.', ['p1'])] },
     { photos: [9], sentences: [S('나.', ['p1'])] },
     { photos: [], sentences: [S('다.', ['p1'])] },
     { photos: [4], sentences: [S('라.', ['p1'])] },
     { photos: [], sentences: [S('마.', ['p1'])] },
+    { photos: [], sentences: [S('바.', ['p1'])] },
   ];
   const r = rules(checkLook(draft0({ steps }), ctx()));
   for (const x of ['photos@step1', 'photos@step2', 'photos@step3', 'photos@step4', 'steps@body']) assert.ok(r.includes(x), `${x}: ${r}`);
   const long = (n) => [S(`${'가'.repeat(n - 5)}였습니다.`, ['m1'])];
-  assert.deepEqual(rules(checkLook(draft0({ intro: long(80) }), ctx())), []);
-  assert.deepEqual(rules(checkLook(draft0({ intro: long(81) }), ctx())), ['length@intro']);
-  assert.deepEqual(rules(checkLook(draft0({ closing: long(90) }), ctx())), []);
-  assert.deepEqual(rules(checkLook(draft0({ closing: long(91) }), ctx())), ['length@closing', 'length@closing'], '마무리 90 + 문단 90');
-  const step91 = draft0({ steps: [{ photos: [1], sentences: long(91) }] });
-  assert.deepEqual(rules(checkLook(step91, ctx())), ['length@step1']);
+  assert.deepEqual(rules(checkLook(draft0({ intro: long(90) }), ctx())), []);
+  assert.deepEqual(rules(checkLook(draft0({ intro: long(91) }), ctx())), ['length@intro']);
+  assert.deepEqual(rules(checkLook(draft0({ closing: long(120) }), ctx())), []);
+  assert.deepEqual(rules(checkLook(draft0({ closing: long(121) }), ctx())), ['length@closing', 'length@closing'], '마무리 120 + 문단 120');
+  const step121 = draft0({ steps: [{ photos: [1], sentences: long(121) }] });
+  assert.deepEqual(rules(checkLook(step121, ctx())), ['length@step1']);
 });
 
-test('검사: [참고] — 주제 낱말이 제목 · 정의에 · 선생님 글이나 교재 글자에, 글 200자 · 카드 칸 길이 · 카드 모양 · 말투', () => {
+test('검사: [참고] — 주제 낱말이 제목 · 정의에 · 선생님 글이나 교재 글자에, 글 260자(판 c) · 카드 칸 길이 · 카드 모양 · 말투', () => {
   const c = draft0().concept;
   const with_ = (cc) => rules(checkLook(draft0({ concept: { ...c, ...cc } }), ctx()));
   assert.deepEqual(with_({}), []);
   assert.deepEqual(with_({ title: '전기란' }), ['concept_topic@concept.title']);
   assert.deepEqual(with_({ term: '전압', title: '전압이란', definition: '전압은 전기를 미는 힘입니다.' }), ['name_suspect@concept.title', 'concept_topic@concept.title'], '수업 글 · 교재 글자에 없는 낱말(선생님 글에 없는 "전압이란"은 이름 물음에도 걸림)');
-  assert.deepEqual(with_({ principle: `${'가'.repeat(197)}입니다.` }), ['length@concept']);
+  const base = [...(c.definition + c.examples.join('')).replace(/\s/g, '')].length;
+  assert.deepEqual(with_({ principle: `${'가'.repeat(260 - base - 4)}입니다.` }), [], '260자');
+  assert.deepEqual(with_({ principle: `${'가'.repeat(260 - base - 3)}입니다.` }), ['length@concept'], '261자');
   assert.deepEqual(with_({ examples: ['가입니다.', '나입니다.', '다입니다.'] }), ['length@concept.examples']);
   assert.deepEqual(with_({ card: { ...c.card, band: '가'.repeat(31) } }), ['length@concept.card']);
   assert.deepEqual(with_({ card: { kind: 'compare', band: '띠' } }), ['concept_card@concept.card']);
@@ -453,14 +493,15 @@ test('본문 잇기: 도입 → [이미지 a b] + 설명 → 마무리, 문단�
 
 // ── 가짜 응답 ───────────────────────────────────────────
 
-test('가짜 응답: 표시 → 경우, 묶음 나누기(올린 차례 · 2~4장 · 9장 이상 4단계)', () => {
+test('가짜 응답: 표시 → 경우, 묶음 나누기(올린 차례 · 10장 이상 5단계 · 8장 이상 4단계 · 3장은 한 장씩)', () => {
   assert.equal(lookFakeCase(''), '충분');
   assert.equal(lookFakeCase('메모 [가짜:되묻기]'), '되묻기');
   assert.equal(lookFakeCase('[가짜:불합격]'), '섞임');
-  assert.deepEqual(fakeGroups(10), [[1, 2, 3], [4, 5, 6], [7, 8], [9, 10]]);
+  assert.deepEqual(fakeGroups(10), [[1, 2], [3, 4], [5, 6], [7, 8], [9, 10]]);
+  assert.deepEqual(fakeGroups(8), [[1, 2], [3, 4], [5, 6], [7, 8]]);
   assert.deepEqual(fakeGroups(6), [[1, 2], [3, 4], [5, 6]]);
-  assert.deepEqual(fakeGroups(3), [[1, 2], [3]]);
-  assert.deepEqual(fakeGroups(12).map((g) => g.length), [3, 3, 3, 3]);
+  assert.deepEqual(fakeGroups(3), [[1], [2], [3]]);
+  assert.deepEqual(fakeGroups(12).map((g) => g.length), [3, 3, 2, 2, 2]);
   const q = lookFakeReply({ step: 'first', photoCount: 8, m: ['m1'], p: [], a: [], memo: '[가짜:되묻기]' });
   assert.equal(q.questions.length, 2);
   assert.equal('draft' in q, false);

@@ -7,10 +7,11 @@ const head = (tag = 'h2', kicker = null) => ({ tag, fs: 30, fw: '700', ls: '-0.9
 const kicker = { text: '다섯 개 센터 통합', fs: 13, fw: '700', color: 'rgb(1, 2, 3)', gap: 4 };
 const k = (text) => ({ ...kicker, text });
 const more = { text: '전체 보기 →', where: 'head-below', align: 'center', h: 44, radius: 999, fs: 15, fw: '700', border: '1px x', bg: 'x', arrow: true };
-/** 카드 줄 배치: 360 넘기는 줄(78%), 1440 3칸 + 줄 끝 홀로 남은 카드 가운데 */
-const lines = (w, n = 4) => (w === 360 ? { layout: 'scroll', cardRatio: 0.78, lineCounts: [n], lineHeights: [Array(n).fill(400)], lastLineOffset: 300 } : { layout: 'wrap', cardRatio: 0.32, lineCounts: [3, 1], lineHeights: [[400, 400, 400], [400]], lastLineOffset: 0 });
+/** 카드 줄 배치: 360 넘기는 줄(78%), 1440 3칸 + 줄 끝에 남은 카드도 왼쪽부터(원장님 지시 2026-12-16) */
+const left = { firstLineInset: 0, lastLineShift: 0, lastLineWidthDelta: 0 };
+const lines = (w, n = 4) => (w === 360 ? { layout: 'scroll', cardRatio: 0.78, lineCounts: [n], lineHeights: [Array(n).fill(400)], lastLineOffset: 300, ...left } : { layout: 'wrap', cardRatio: 0.32, lineCounts: [3, 1], lineHeights: [[400, 400, 400], [400]], lastLineOffset: -440, ...left });
 const card = (name = 'ul.crow', w = 360) => ({ name, cardCls: 'pcard__link', count: 4, radius: 16, border: '1px x', shadow: 'none', media: 1.5, pad: '16px', titleFs: 17, rowUneven: false, rowHeights: [400, 400, 400], stagger: true, ...lines(w) });
-const events = (w) => ({ name: 'ul.events__list', count: 3, stagger: true, layout: 'wrap', ...(w === 360 ? { cardRatio: 1, lineCounts: [1, 1, 1], lineHeights: [[115], [115], [115]], lastLineOffset: 0 } : { cardRatio: 0.5, lineCounts: [2, 1], lineHeights: [[115, 115], [115]], lastLineOffset: 0 }) });
+const events = (w) => ({ name: 'ul.events__list', count: 3, stagger: true, layout: 'wrap', ...(w === 360 ? { cardRatio: 1, lineCounts: [1, 1, 1], lineHeights: [[115], [115], [115]], lastLineOffset: 0, ...left } : { cardRatio: 0.5, lineCounts: [2, 1], lineHeights: [[115, 115], [115]], lastLineOffset: -313, ...left }) });
 const chip = { h: 40, radius: 999, fs: 15, fw: '700', bg: 'x', color: 'y' };
 const chips = [{ name: 'plist > ul', on: chip, off: { ...chip, bg: 'z' } }];
 
@@ -38,6 +39,27 @@ function sample() {
     pages: JSON.parse(JSON.stringify(pages)), // 같은 객체를 나눠 쓰지 않게(한 곳만 고치는 시험)
     chipSelect: { '/notices/': [{ selected: '입시', inView: true }] },
     single: { '/songdo/#stories': { card: 320, list: 320 } },
+    // 카드 줄 왼쪽부터(768 넘기지 않는 줄 · 1024 3 + 2 · 1280 2 + 1 · 3 + 1)
+    leftFill: {
+      '/ 기본(설명회 3 · 입시정보 4)@1280': [
+        { section: '#events', name: 'ul.events__list', layout: 'wrap', lineCounts: [2, 1], ...left },
+        { section: '#admission', name: 'ul.crow', layout: 'wrap', lineCounts: [3, 1], ...left },
+      ],
+      '/ 설명회 1 · 입시정보 2@768': [
+        { section: '#events', name: 'ul.events__list', layout: 'wrap', lineCounts: [1], ...left },
+        { section: '#admission', name: 'ul.crow', layout: 'scroll-fits', lineCounts: [2], ...left },
+      ],
+      '/songdo/ 이야기 5 · 공지 1@1024': [
+        { section: '#stories', name: 'ul.crow', layout: 'wrap', lineCounts: [3, 2], ...left },
+        { section: '#notice', name: 'ul.crow', layout: 'wrap', lineCounts: [1], ...left },
+      ],
+      '/songdo/ 이야기 1 · 공지 2@768': [
+        { section: '#stories', name: 'ul.crow', layout: 'scroll-fits', lineCounts: [1], ...left },
+        { section: '#notice', name: 'ul.crow', layout: 'scroll-fits', lineCounts: [2], ...left },
+      ],
+      // 넘치는 줄(가로 스크롤)은 첫 줄 왼쪽을 보지 않는다(넘기면 움직이므로)
+      '/songdo/ 기본@768': [{ section: '#stories', name: 'ul.crow', layout: 'scroll', lineCounts: [6], ...left, firstLineInset: -300 }],
+    },
     empty: { '/notices/': '준비 중입니다' },
     emptyLook: {
       '/notices/ p.plist__status@360': { align: 'center', fs: '15px', color: 'x', pad: '24px 16px' },
@@ -93,11 +115,17 @@ const cases = {
   '칩 글자 크기 다름': (v) => (v.pages['/notices/@360'].chips[0].off.fs = 14),
   '고른 칩 화면 밖': (v) => (v.chipSelect['/notices/'][0].inView = false),
   // 채점 #138 막는 것 3 — 막는 것 1 · 2 와 총괄 4 를 놓치지 않는지
-  '카드 줄 끝 홀로 남은 카드가 왼쪽(1440)': (v) => (v.pages['/@1440'].sections[0].cards[0].lastLineOffset = -440),
+  '카드 줄 끝 남은 카드가 가운데(1440)': (v) => (v.pages['/@1440'].sections[0].cards[0].lastLineShift = 440),
+  '카드 줄 1 · 2장이 가운데(1440 첫 줄 들어감)': (v) => (v.pages['/songdo/@1440'].sections[0].cards[0].firstLineInset = 220),
+  '카드 줄 끝 남은 카드가 줄 너비로 늘어남': (v) => (v.pages['/@1440'].sections[0].cards[0].lastLineWidthDelta = 880),
+  '왼쪽부터: 1024 이야기 5장 마지막 줄 가운데': (v) => (v.leftFill['/songdo/ 이야기 5 · 공지 1@1024'][0].lastLineShift = 160),
+  '왼쪽부터: 768 설명회 1건 가운데': (v) => (v.leftFill['/ 설명회 1 · 입시정보 2@768'][0].firstLineInset = 175),
+  '왼쪽부터: 768 넘기지 않는 2장 줄 가운데': (v) => (v.leftFill['/songdo/ 이야기 1 · 공지 2@768'][1].firstLineInset = 60),
+  '왼쪽부터: 카드 줄을 못 찾음': (v) => (v.leftFill['/ 기본(설명회 3 · 입시정보 4)@1280'] = []),
   '카드 줄 1440 칸 수 다름': (v) => (v.pages['/songdo/@1440'].sections[0].cards[0].lineCounts = [2, 2]),
   '카드 줄 360 카드 폭 비율 다름': (v) => (v.pages['/songdo/@360'].sections[1].cards[0].cardRatio = 0.85),
   '같은 목록 안 줄끼리 카드 높이 다름': (v) => (v.pages['/songdo/@1440'].sections[0].cards[0].lineHeights = [[444, 444, 444], [391]]),
-  '설명회 줄 끝 카드가 왼쪽': (v) => (v.pages['/@1440'].sections[1].cards[0].lastLineOffset = -313),
+  '설명회 줄 끝 카드가 가운데': (v) => (v.pages['/@1440'].sections[1].cards[0].lastLineShift = 313),
   '작은 윗글 → 제목 간격 한 곳만 다름(360)': (v) => (v.pages['/@360'].sections[1].head.kicker.gap = 16),
   '글 목록 카드 높이 다름(신청 상태 칸)': (v) => Object.assign(v.pages['/notices/@1440'].sections[0].cards[0], { cardHeights: [446, 519, 446], titleLines: [2, 2, 2] }),
   '통합 설명회 일정 차례 움직임 빠짐': (v) => (v.pages['/@360'].sections[1].cards[0].stagger = false),

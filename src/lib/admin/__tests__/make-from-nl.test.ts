@@ -1,0 +1,158 @@
+/**
+ * 자료로 만들기 P5 읽기 조각 시험(계획서 Mf8Qz3Lk6Rt2Wn9 P5) — 서버 · 키 · 브라우저 없이 돈다.
+ *   소식지 채우기(make-from-nl.ts) · 반 표 읽기 40줄(make-from-classes.ts) · 되묻기 칸(make-from-ask.ts).
+ * 실행: node --test src/lib/admin/__tests__/make-from-nl.test.ts. 시험 자료는 모두 [가짜].
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { MAX_CLASSES } from '../../post-template.ts';
+import { readExtracted } from '../make-from-read.ts';
+import { MF_NL_TEXT, nlFromExtract, pickMonth, scheduleKindOf } from '../make-from-nl.ts';
+import { MF_CLASS_TEXT, findClassTable, readClassTable } from '../make-from-classes.ts';
+import { ASK_MAX, CLASS_REQUIRED, askLines, beforeAsks, missingAsks, tooThin } from '../make-from-ask.ts';
+import { readClasses, readMemo, readSchedule } from '../memo-parse.ts';
+
+const OPTS = { base: '2027-01-10' };
+const F = (value: string | string[], status = 'ok') => ({ value, quote: Array.isArray(value) ? value.join(',') : value, status });
+const D = (date: string, label: string, status = 'ok') => ({ date: F(date, status), label: F(label) });
+
+// ── 소식지 채우기 ─────────────────────────────────────────
+
+test('소식지 달: 가장 많은 달 하나면 그 달, 같은 수의 달이 둘 이상이면 고르게(choices), 날짜가 없으면 빈 값', () => {
+  const x = (dates: ReturnType<typeof D>[]) => readExtracted({ facts: { dates } });
+  assert.deepEqual(pickMonth(x([D('2027-03-02', '[가짜] 개강'), D('2027-03-20', '[가짜] 평가'), D('2027-04-01', '[가짜] 휴원')])), { month: '2027-03', choices: [] });
+  assert.deepEqual(pickMonth(x([D('2027-04-01', '[가짜] 휴원'), D('2027-03-02', '[가짜] 개강')])), { month: '', choices: ['2027-03', '2027-04'] });
+  assert.deepEqual(pickMonth(x([])), { month: '', choices: [] });
+  // 빈칸 · 날짜 모양이 아닌 값은 세지 않는다
+  assert.deepEqual(pickMonth(x([{ date: F('', 'empty'), label: F('[가짜] x') }, { date: F('3월 쯤'), label: F('[가짜] y') }])), { month: '', choices: [] });
+});
+
+test('소식지 채우기: 공휴일 · 그 달 일정(종류 낱말) · 표 → 카드, 다른 달 일정 · AI 문장 · 뺀 것은 넣지 않은 것으로, 확인 필요는 노란 칸', () => {
+  const x = readExtracted({
+    title: '[가짜] 3월 소식',
+    points: [{ text: '[가짜] 요점 하나', quotes: [] }],
+    sections: [{ heading: '[가짜] 소제목', paragraphs: ['[가짜] 문단'], quotes: [] }],
+    tables: [
+      { caption: '[가짜] 토요 특강', head: ['과목', '요일'], rows: [['수학', '토']] },
+      { caption: '', head: ['칸'], rows: [['[가짜] 값']], file_cells: [[0, 0]] },
+    ],
+    facts: { dates: [D('2027-03-02', '[가짜] 개강'), D('2027-03-20', '[가짜] 단원평가', 'guess'), D('2027-03-25', '[가짜] 학부모 모임'), D('2027-04-01', '[가짜] 휴원')] },
+    omitted: ['[가짜] 결석 규정'],
+  });
+  const r = nlFromExtract(x);
+  assert.equal(r.data.month, '2027-03');
+  assert.deepEqual(r.data.weeks, [], '주차는 나누지 않는다');
+  assert.ok(r.data.holidays.every((h) => h.date.startsWith('2027-03') && h.open === null), '공휴일은 그 달 것만, 정상수업 · 휴원은 사람이 고른다');
+  assert.deepEqual(
+    r.data.events.map((e) => [e.start, e.kind, e.title]),
+    [
+      ['2027-03-02', 'term', '[가짜] 개강'],
+      ['2027-03-20', 'exam', '[가짜] 단원평가'],
+      ['2027-03-25', 'event', '[가짜] 학부모 모임'],
+    ],
+  );
+  assert.deepEqual(r.yellow, ['nl.e.1.start', 'nl.e.2.kind', 'nl.c.1']);
+  assert.deepEqual(
+    r.data.cards.map((c) => [c.title, c.desc, c.table?.rows]),
+    [
+      ['[가짜] 토요 특강', '', [['수학', '토']]],
+      ['표 2', '', [['[가짜] 값']]],
+    ],
+  );
+  assert.deepEqual(r.left, [MF_NL_TEXT.otherMonth('2027-04-01', '[가짜] 휴원'), MF_NL_TEXT.aiText, '[가짜] 3월 소식', '[가짜] 요점 하나', '[가짜] 소제목', '[가짜] 문단', '[가짜] 결석 규정']);
+  // 카드 설명에 AI 문장이 들어가지 않는다
+  assert.ok(r.data.cards.every((c) => c.desc === ''));
+});
+
+test('소식지 채우기: 달을 고르기 전에는 일정 · 공휴일 없이 카드만, 고른 달로 다시 부르면 그 달 일정이 들어간다', () => {
+  const x = readExtracted({ facts: { dates: [D('2027-04-01', '[가짜] 휴원'), D('2027-03-02', '[가짜] 개강')] } });
+  const none = nlFromExtract(x);
+  assert.deepEqual([none.data.month, none.data.events.length, none.data.holidays.length, none.left.length], ['', 0, 0, 2]);
+  const april = nlFromExtract(x, '2027-04');
+  assert.deepEqual(april.data.events.map((e) => [e.start, e.kind]), [['2027-04-01', 'closed']]);
+});
+
+test('소식지 채우기: 한도를 넘는 일정 · 큰 표 · 긴 글은 자르지 않고 넣지 않은 것으로', () => {
+  const dates = Array.from({ length: 62 }, (_, i) => D(`2027-03-${String((i % 28) + 1).padStart(2, '0')}`, `[가짜] 일정 ${i + 1}`));
+  const big = { caption: '[가짜] 큰 표', head: ['1', '2', '3', '4', '5', '6', '7'], rows: [['a', 'b', 'c', 'd', 'e', 'f', 'g']] };
+  const longTitle = D('2027-03-05', `[가짜] ${'가'.repeat(45)}`);
+  const r = nlFromExtract(readExtracted({ tables: [big], facts: { dates: [longTitle, ...dates] } }));
+  assert.equal(r.data.events.length, 60);
+  assert.ok(r.left.includes(MF_NL_TEXT.overEvents(3)), JSON.stringify(r.left));
+  assert.ok(r.left.includes(MF_NL_TEXT.tableCut('[가짜] 큰 표')));
+  assert.equal(r.data.cards.length, 0);
+  assert.equal(r.data.events[0].title, '', '40자를 넘는 일정 글은 비우고 노란 칸');
+  assert.ok(r.yellow.includes('nl.e.0.title'));
+});
+
+test('일정 종류 낱말: readSchedule 과 같은 규칙(가장 앞 낱말) — 소식지 채우기와 메모 읽기가 같은 종류를 고른다', () => {
+  for (const label of ['[가짜] 개강 및 납부', '[가짜] 교육비 납부', '[가짜] 학부모 모임', '[가짜] 3월 시험 · 휴원', '']) {
+    const memo = readSchedule(`3월 5일 ${label}`, OPTS).items[0]?.kind?.value ?? null;
+    assert.equal(scheduleKindOf(label), memo, label);
+  }
+  assert.deepEqual(['[가짜] 개강 및 납부', '[가짜] 교육비 납부', '[가짜] 학부모 모임'].map(scheduleKindOf), ['term', 'pay', null]);
+});
+
+// ── 반 표 읽기 ─────────────────────────────────────────
+
+const HEAD = '| 반 | 과목 | 학년 | 요일 | 시간 | 개강일 |\n| --- | --- | --- | --- | --- | --- |';
+const row = (i: number) => `| [가짜] 반${i} | ${i % 2 ? '수학' : '과학'} | 중${(i % 3) + 1} | 화, 목 | 17:00~19:00 | 2027-03-02 |`;
+
+test('반 표 읽기: 머리가 반 낱말인 표만, 줄마다 반 하나 · quote 는 그 줄 글자 · 짐작은 노란 칸', () => {
+  const text = ['[가짜] 겨울 개강 안내', '', '| 날짜 | 내용 |', '| --- | --- |', '| 3월 2일 | [가짜] 개강 |', '', HEAD, row(1), '| [가짜] 심화B | 과학 | 초5~초6 | 토 | 10:00~12:00 | 3월 6일 |', '| [가짜] 덧붙임 | | | | | |'].join('\n');
+  assert.deepEqual(findClassTable(text)?.head, ['반', '과목', '학년', '요일', '시간', '개강일']);
+  const r = readClassTable(text, OPTS);
+  assert.ok(r);
+  assert.deepEqual([r.total, r.classes.length, r.over, r.unread], [3, 2, 0, 1]);
+  assert.deepEqual(r.notes, [MF_CLASS_TEXT.unread(1)]);
+  const [a, b] = r.classes;
+  assert.deepEqual([a.name.value, a.subject.value, a.grade.value, a.days.value, a.start_time.value, a.end_time.value, a.start_date.value], ['[가짜] 반1', '수학', '중2', ['화', '목'], '17:00', '19:00', '2027-03-02']);
+  assert.equal(a.name.quote, row(1), 'quote = 표 줄 글자 그대로(자료에 있는 글자)');
+  assert.ok(text.includes(a.name.quote));
+  assert.deepEqual([b.start_date.value, b.start_date.status, b.start_date.guess], ['2027-03-06', 'guess', ['year']]);
+  assert.equal(readClassTable('[가짜] 표 없는 글', OPTS), null);
+});
+
+test(`반 표 읽기: ${MAX_CLASSES}개까지, 넘는 줄은 수만 세어 "반 n개는 넣지 않았습니다"`, () => {
+  const text = [HEAD, ...Array.from({ length: 45 }, (_, i) => row(i + 1))].join('\n');
+  const r = readClassTable(text, OPTS);
+  assert.ok(r);
+  assert.equal(MAX_CLASSES, 40);
+  assert.deepEqual([r.total, r.classes.length, r.over, r.unread], [45, 40, 5, 0]);
+  assert.deepEqual(r.notes, ['반 5개는 넣지 않았습니다(한 글에 40개까지).']);
+  assert.equal(r.classes[39].name.value, '[가짜] 반40');
+});
+
+// ── 되묻기 칸 ─────────────────────────────────────────
+
+test('되묻기(읽기 전): 짧은 자료 · 읽을 낱말이 없는 자료만, 틀마다 필수 칸, 넣은 값은 규칙 읽기가 읽는 줄로', () => {
+  assert.equal(tooThin('[가짜] 특강 안내', OPTS), true);
+  assert.equal(tooThin('[가짜] 겨울 특강을 엽니다. 자세한 내용은 따로 알려 드리겠습니다. 많은 관심 부탁드립니다. 감사합니다', OPTS), true);
+  assert.equal(tooThin('[가짜] 중2 수학 심화반을 엽니다. 화요일과 목요일 오후 5시부터 7시까지이고 3월 2일에 개강합니다. 많은 관심 바랍니다.', OPTS), false);
+  assert.deepEqual(CLASS_REQUIRED, ['name', 'subject', 'grade', 'days', 'start_time']);
+  assert.deepEqual(beforeAsks('class_open').map((a) => [a.key, a.input]), [['b.name', 'text'], ['b.subject', 'subject'], ['b.grade', 'grade'], ['b.days', 'days'], ['b.start_time', 'time']]);
+  assert.deepEqual(beforeAsks('event_notice').map((a) => a.label), ['날짜', '시작 시각', '장소', '대상']);
+  assert.deepEqual(beforeAsks('newsletter').map((a) => a.input), ['month']);
+  assert.deepEqual(beforeAsks(null), []);
+
+  const lines = askLines({ 'b.name': '[가짜] 심화A', 'b.subject': '수학', 'b.grade': '중2', 'b.days': ['화', '목'], 'b.start_time': '17:00', 'b.place': '  ' });
+  assert.equal(lines, '반 이름: [가짜] 심화A\n과목: 수학\n학년: 중2\n요일: 화, 목\n시간: 17:00');
+  const c = readClasses(`[가짜] 안내\n${lines}`, OPTS).classes;
+  assert.equal(c.length, 1);
+  assert.deepEqual([c[0].name?.value, c[0].subject?.value, c[0].grade?.value, c[0].days?.value, c[0].start_time?.value], ['[가짜] 심화A', '수학', '중2', ['화', '목'], '17:00']);
+  const ev = readMemo(askLines({ 'b.date': '2027-01-05', 'b.start_time': '14:00', 'b.place': '[가짜] 본관 3층', 'b.target': '중2 학부모' }), OPTS);
+  assert.deepEqual([ev.dates[0]?.value.start, ev.times[0]?.value.start, ev.places[0]?.value, ev.targets[0]?.value], ['2027-01-05', '14:00', '[가짜] 본관 3층', '중2 학부모']);
+});
+
+test(`되묻기(읽은 뒤): 고른 틀의 빈 필수 칸만, 최대 ${ASK_MAX}칸 · 나머지는 수만, 반이 없으면 반 1 칸`, () => {
+  const full = { name: F('[가짜] A'), subject: F('수학'), grade: F('중2'), days: F(['화']), start_time: F('17:00') };
+  const x = readExtracted({ facts: { classes: [full, { name: F('[가짜] B') }, {}] } });
+  const r = missingAsks(x, 'class_open');
+  assert.deepEqual(r.items.map((a) => a.key), ['c.1.subject', 'c.1.grade', 'c.1.days', 'c.1.start_time', 'c.2.name', 'c.2.subject', 'c.2.grade', 'c.2.days']);
+  assert.equal(r.more, 1);
+  assert.equal(r.items[0].label, '반 2 과목');
+  assert.deepEqual(missingAsks(readExtracted({}), 'class_open').items.map((a) => a.key), ['c.0.name', 'c.0.subject', 'c.0.grade', 'c.0.days', 'c.0.start_time']);
+  const ev = readExtracted({ facts: { event: { date: F('2027-01-05'), place: F('[가짜] 본관') } } });
+  assert.deepEqual(missingAsks(ev, 'event_notice').items.map((a) => [a.key, a.input]), [['ev.start_time', 'time'], ['ev.target', 'text']]);
+  assert.deepEqual(missingAsks(ev, 'general_notice'), { items: [], more: 0 });
+});

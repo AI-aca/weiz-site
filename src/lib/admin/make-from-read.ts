@@ -169,6 +169,8 @@ export const MF_PROBLEM: Readonly<Record<string, string>> = {
   hq_result: '본사 · 전국 실적으로 보이는 내용이라 비워 두었습니다.',
   format: '서식 · 주소 · 이모지 같은 글자가 들어 있어 비워 두었습니다.',
   principle: '자료에 없는 숫자 · 날짜 · 학년 · 학교 같은 글자가 들어 있어 비워 두었습니다.',
+  /** 파일 자료의 이름 의심(#166 — 서버 verify.ts PROBLEM_TEXT.pending_name 과 같은 글). 물음에 "이름이 아닙니다"면 채운다 */
+  pending_name: '사람 이름인지 확인할 낱말이 있어 비워 두었습니다. 이름이 아니라고 답하면 채웁니다.',
 };
 export const problemText = (p: string): string => MF_PROBLEM[p] ?? '확인이 필요해 비워 두었습니다.';
 
@@ -234,12 +236,21 @@ export const EVENT_LABEL: Readonly<Record<EventKey, string>> = {
   capacity: '정원',
 };
 
+/** 표 하나. file_cells = 글자 + 파일 자료에서 글자 자료에 없어 파일에서 읽은 것으로 본 칸 [줄, 칸](머리는 줄 -1, #166) — 있을 때만 */
+export interface MfTable {
+  caption: string;
+  head: string[];
+  rows: string[][];
+  file_cells?: [number, number][];
+}
+
 export interface MfExtracted {
   kind_suggest: string;
   title: string;
-  points: { text: string; quotes: string[] }[];
-  sections: { heading: string; paragraphs: string[]; quotes: string[] }[];
-  tables: { caption: string; head: string[]; rows: string[][] }[];
+  /** file_quotes = 글자 자료에 없어 파일에서 읽은 것으로 본 자료 글자(#166 — 있을 때만, 노란 칸) */
+  points: { text: string; quotes: string[]; file_quotes?: string[] }[];
+  sections: { heading: string; paragraphs: string[]; quotes: string[]; file_quotes?: string[] }[];
+  tables: MfTable[];
   facts: {
     classes: Record<ClassKey, MfField>[];
     event: Record<EventKey, MfField> | null;
@@ -256,6 +267,39 @@ export interface MfHit {
   why: string;
 }
 
+/** 검사에 걸려 뺀 문장(#166 dropped). hidden = 개인정보 · 이름 · 본사 실적 · 보이지 않는 글자 — 글자를 보이지 않는다(text · match 빈 글) */
+export interface MfDropped {
+  where: string;
+  text: string;
+  rule: string;
+  match: string;
+  why: string;
+  hidden: boolean;
+}
+/** 파일 자료의 이름 의심(#166 name_suspects): 비워 둔 곳 · 물을 낱말 · "이름이 아닙니다"면 넣을 문장(text) 또는 칸(field) */
+export interface MfNameSuspect {
+  where: string;
+  words: string[];
+  text: string;
+  field: MfField | null;
+}
+/** 상한을 넘어 글에 넣지 않은 표 · 표 줄 · 반(#166 extra) */
+export interface MfExtra {
+  tables: MfTable[];
+  rows: { table: number; rows: string[][] }[];
+  classes: Record<ClassKey, MfField>[];
+}
+/** 자료 글자로 허용한 낱말(#166 checks.allowed — 학사 낱말 · 숫자 · 학년 · 학교) */
+export interface MfAllowed {
+  field: string;
+  match: string;
+  token: string;
+  source: string;
+  fromReference: boolean;
+}
+/** 서버 verify.ts HIDDEN_DROP_RULES 와 같다 */
+export const MF_HIDDEN_DROP_RULES: ReadonlySet<string> = new Set(['privacy', 'person_name', 'hq_result', 'hidden']);
+
 export type MfResult =
   | {
       kind: 'done';
@@ -266,6 +310,11 @@ export type MfResult =
       warns: { where: string; match: string }[];
       blanked: { where: string; problem: string }[];
       hits: MfHit[];
+      /** 아래 넷은 #166 서버 응답의 새 칸. 지금 설치된 서버(옛 응답)면 빈 목록 */
+      dropped: MfDropped[];
+      name_suspects: MfNameSuspect[];
+      extra: MfExtra;
+      allowed: MfAllowed[];
     }
   | { kind: 'confirm'; words: { word: string; index: number; end: number }[] }
   | { kind: 'failed'; reason: string; message: string };
@@ -293,6 +342,25 @@ function fieldsOf<K extends string>(v: unknown, keys: readonly K[]): Record<K, M
   const o = rec(v);
   return Object.fromEntries(keys.map((k) => [k, field(o[k])])) as Record<K, MfField>;
 }
+/** 자료 글자 목록(빈 글 뺌). 없으면 없음(옛 응답과 같은 모양) */
+const fileQuotes = (v: unknown): { file_quotes?: string[] } => {
+  const q = strs(v).filter((x) => x.trim());
+  return q.length ? { file_quotes: q } : {};
+};
+/** [줄, 칸] 목록(머리 줄 -1 · 표 크기 안만). 없으면 없음 */
+function fileCells(v: unknown, rows: number, cols: number): { file_cells?: [number, number][] } {
+  const out = arr(v)
+    .map((p) => arr(p))
+    .filter((p): p is [number, number] => p.length === 2 && Number.isInteger(p[0]) && Number.isInteger(p[1]))
+    .filter(([r, c]) => r >= -1 && r < rows && c >= 0 && c < cols);
+  return out.length ? { file_cells: out } : {};
+}
+function tableOf(t: unknown): MfTable {
+  const o = rec(t);
+  const head = strs(o.head);
+  const rows = arr(o.rows).map(strs);
+  return { caption: str(o.caption), head, rows, ...fileCells(o.file_cells, rows.length, head.length) };
+}
 
 export function readExtracted(v: unknown): MfExtracted {
   const o = rec(v);
@@ -302,21 +370,18 @@ export function readExtracted(v: unknown): MfExtracted {
     kind_suggest: str(o.kind_suggest) || 'free',
     title: str(o.title),
     points: arr(o.points)
-      .map((p) => ({ text: str(rec(p).text), quotes: strs(rec(p).quotes) }))
+      .map((p) => ({ text: str(rec(p).text), quotes: strs(rec(p).quotes), ...fileQuotes(rec(p).file_quotes) }))
       .filter((p) => p.text.trim()),
     sections: arr(o.sections)
       .map((s) => ({
         heading: str(rec(s).heading),
         paragraphs: strs(rec(s).paragraphs).filter((x) => x.trim()),
         quotes: strs(rec(s).quotes),
+        ...fileQuotes(rec(s).file_quotes),
       }))
       .filter((s) => s.heading.trim() || s.paragraphs.length),
     tables: arr(o.tables)
-      .map((t) => ({
-        caption: str(rec(t).caption),
-        head: strs(rec(t).head),
-        rows: arr(rec(t).rows).map(strs),
-      }))
+      .map(tableOf)
       .filter((t) => t.head.length > 0),
     facts: {
       classes: arr(f.classes).map((c) => fieldsOf(c, CLASS_KEYS)),
@@ -328,6 +393,48 @@ export function readExtracted(v: unknown): MfExtracted {
     },
     omitted: strs(o.omitted).filter((x) => x.trim()),
   };
+}
+
+/** 뺀 문장(#166). 감출 걸림이면 글자를 서버가 보냈어도 비운다 */
+export function readDropped(v: unknown): MfDropped[] {
+  return arr(v)
+    .map((d) => {
+      const o = rec(d);
+      const rule = str(o.rule);
+      const hidden = MF_HIDDEN_DROP_RULES.has(rule);
+      return { where: str(o.where), text: hidden ? '' : str(o.text), rule, match: hidden ? '' : str(o.match), why: str(o.why), hidden };
+    })
+    .filter((d) => d.where && d.rule);
+}
+/** 이름 의심(#166). 낱말이 없는 것은 뺀다 */
+export function readNameSuspects(v: unknown): MfNameSuspect[] {
+  return arr(v)
+    .map((n) => {
+      const o = rec(n);
+      return { where: str(o.where), words: strs(o.words).filter((w) => w.trim()), text: str(o.text), field: o.field && typeof o.field === 'object' ? field(o.field) : null };
+    })
+    .filter((n) => n.where && n.words.length);
+}
+/** 넣지 않은 표 · 줄 · 반(#166) */
+export function readExtra(v: unknown): MfExtra {
+  const o = rec(v);
+  return {
+    tables: arr(o.tables)
+      .map(tableOf)
+      .filter((t) => t.head.length > 0),
+    rows: arr(o.rows)
+      .map((r) => ({ table: typeof rec(r).table === 'number' ? (rec(r).table as number) : -1, rows: arr(rec(r).rows).map(strs) }))
+      .filter((r) => r.table >= 0 && r.rows.length),
+    classes: arr(o.classes).map((c) => fieldsOf(c, CLASS_KEYS)),
+  };
+}
+function readAllowedList(v: unknown): MfAllowed[] {
+  return arr(v)
+    .map((a) => {
+      const o = rec(a);
+      return { field: str(o.field), match: str(o.match), token: str(o.token), source: str(o.source), fromReference: o.fromReference === true };
+    })
+    .filter((a) => a.token);
 }
 
 /** 응답 본문 → 결과. status = HTTP 상태(함수 오류일 때) */
@@ -362,6 +469,10 @@ export function readExtractResponse(body: unknown, status: number | null = 200):
         problem: str(rec(b).problem),
       })),
       hits: o.ok === true ? [] : hits,
+      dropped: readDropped(o.dropped),
+      name_suspects: readNameSuspects(o.name_suspects),
+      extra: readExtra(o.extra),
+      allowed: readAllowedList(o.allowed ?? rec(o.checks).allowed),
     };
   }
   if (o.reason === 'confirm') {
@@ -424,6 +535,21 @@ export function yellowKeys(x: MfExtracted, template: TemplateCode): string[] {
   return out;
 }
 
+/**
+ * 파일에서 읽은 것으로 본 요점 · 소제목 · 표 칸의 열쇠(글자 + 파일 자료, #166 file_quotes · file_cells): p.0 · s.1 · t.0.2.1(표 · 줄 · 칸, 머리 줄 -1).
+ * 확인 화면(P7)이 칸 노란 표시와 같게 "확인 필요"로 보이고 [확인]을 받는다. 칸 노란 표시(yellowKeys)와 따로 두어 지금 화면의 다음 단계 막음에는 들지 않는다.
+ * passed false(불합격)면 문장(요점 · 소제목)은 글에 넣지 않으므로 표 칸만.
+ */
+export function fileYellowKeys(x: MfExtracted, passed = true): string[] {
+  const out: string[] = [];
+  if (passed) {
+    x.points.forEach((p, i) => p.file_quotes?.length && out.push(`p.${i}`));
+    x.sections.forEach((s, i) => s.file_quotes?.length && out.push(`s.${i}`));
+  }
+  x.tables.forEach((t, i) => t.file_cells?.forEach(([r, c]) => out.push(`t.${i}.${r}.${c}`)));
+  return out;
+}
+
 /** 열쇠 → 칸(없으면 null) */
 export function fieldAt(x: MfExtracted, key: string): MfField | null {
   const p = key.split('.');
@@ -440,6 +566,9 @@ export function fieldLabel(key: string): string {
   if (p[0] === 'c') return `${MF_TEXT.classN(Number(p[1]) + 1)} ${CLASS_LABEL[p[2] as ClassKey] ?? p[2]}`;
   if (p[0] === 'ev') return EVENT_LABEL[p[1] as EventKey] ?? p[1];
   if (p[0] === 'd') return `${MF_TEXT.dates} ${Number(p[1]) + 1} ${p[2] === 'label' ? '내용' : '날짜'}`;
+  if (p[0] === 'p') return `요점 ${Number(p[1]) + 1}`;
+  if (p[0] === 's') return `소제목 ${Number(p[1]) + 1}`;
+  if (p[0] === 't') return Number(p[2]) < 0 ? `표 ${Number(p[1]) + 1} 머리 ${Number(p[3]) + 1}칸` : `표 ${Number(p[1]) + 1} ${Number(p[2]) + 1}줄 ${Number(p[3]) + 1}칸`;
   return key;
 }
 
@@ -466,6 +595,8 @@ export function whereLabel(where: string): string {
   if (d) return `${MF_TEXT.dates} ${Number(d[1]) + 1} ${d[2] === 'label' ? '내용' : '날짜'}`;
   const t = /^tables\.(\d+)/.exec(where);
   if (t) return `표 ${Number(t[1]) + 1}`;
+  const para = /^sections\.(\d+)\.paragraphs\.(\d+)/.exec(where);
+  if (para) return `소제목 ${Number(para[1]) + 1} 문단 ${Number(para[2]) + 1}`;
   const s = /^(points|sections)\.(\d+)/.exec(where);
   if (s) return `${s[1] === 'points' ? '요점' : '소제목'} ${Number(s[2]) + 1}`;
   if (where.startsWith('title')) return '제목';

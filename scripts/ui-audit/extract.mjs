@@ -155,6 +155,9 @@ export function sectionsInPage() {
       const lastLine = lines[lines.length - 1];
       const lastL = Math.min(...lastLine.map((e) => e.getBoundingClientRect().left));
       const lastR = Math.max(...lastLine.map((e) => e.getBoundingClientRect().right));
+      // 왼쪽부터 채우기(원장님 지시 2026-12-16): 첫 줄 첫 카드의 왼쪽 끝 − 줄 안쪽 왼쪽 끝, 마지막 줄 첫 카드 − 첫 줄 첫 카드(왼쪽 끝 · 폭)
+      const firstL = Math.min(...lines[0].map((e) => e.getBoundingClientRect().left));
+      const w0 = (line) => line.reduce((m, e) => (e.getBoundingClientRect().left < m.getBoundingClientRect().left ? e : m)).getBoundingClientRect().width;
       const lr = list.getBoundingClientRect();
       const first = cards[0].getBoundingClientRect();
       const last = cards[cards.length - 1].getBoundingClientRect();
@@ -181,6 +184,9 @@ export function sectionsInPage() {
         lineHeights: lines.map((l) => l.map((e) => e.offsetHeight)),
         cardRatio: Math.round((cards[0].getBoundingClientRect().width / innerW) * 100) / 100,
         lastLineOffset: Math.round((lastL + lastR) / 2 - (innerL + innerW / 2)),
+        firstLineInset: Math.round(firstL - innerL),
+        lastLineShift: Math.round(lastL - firstL),
+        lastLineWidthDelta: Math.round(w0(lastLine) - w0(lines[0])),
         layout: ls.overflowX === 'auto' || ls.overflowX === 'scroll' ? (list.scrollWidth > list.clientWidth + 2 ? 'scroll' : 'scroll-fits') : 'wrap',
         leftGap: Math.round(first.left - Math.max(lr.left, 0)),
         rightGap: Math.round(Math.min(lr.right, window.innerWidth) - last.right),

@@ -19,13 +19,20 @@ import {
   guard,
   hasValidPrice,
   judge,
+  ledgerRound,
+  ledgerSync,
   lookRequest,
+  mergeSummaryRows,
   photoCheckRow,
   pickAnswers,
   priceFor,
+  reserveCall,
+  resolvePending,
   ROUND_MAX_CALLS,
   roundPlan,
   sentPhotos,
+  settleCall,
+  sumTokens,
   TOTAL_MAX_CALLS,
 } from './lib.mjs';
 
@@ -112,26 +119,139 @@ test('물음 답 · 입력 이름 답', () => {
   assert.deepEqual(answerInputNames(g, [{ text: '이시험' }, { text: '막대자석' }]), { names: ['이시험'], not_names: ['막대자석'] });
 });
 
-test('합격 조건 기계 판정: 길이 · 단계 · 묶음, F4 한 장 묶음, F5 물음, F6 섞인 낱말', () => {
+test('합격 조건 기계 판정(판 b): 본문 500~650 · 단계 3~5 · 한 장 묶음은 실패 아님 · 반복 사진 묶음 · 6장 이상에 한 장 묶음이 절반 넘음 · 짧게 안내는 건너뜀 번만', () => {
   const draft = (body, steps, extra = {}) => ({ ok: true, kind: 'draft', run_id: 1, title: 't', summary: 's', body, concept: null, parts: { steps }, short: false, ...extra });
-  const long = '가'.repeat(420);
+  const ok = '가'.repeat(560);
   const s3 = [{ photos: [1, 2] }, { photos: [3, 4] }, { photos: [5, 6] }];
-  assert.equal(bodyTextOnly(`${long}\n\n[이미지 1 2]\n\n끝`).includes('[이미지'), false);
-  let j = judge({ f: fx('F1'), calls: [{ res: draft(long, s3) }], answerMode: 'none', probe: null });
-  assert.deepEqual([j.c1, j.c2], [true, true]);
-  j = judge({ f: fx('F1'), calls: [{ res: draft(long, [{ photos: [1] }, { photos: [2, 3] }, { photos: [4, 5] }]) }], answerMode: 'none', probe: null });
-  assert.equal(j.c2, false);
-  j = judge({ f: fx('F4'), calls: [{ res: draft('짧은 글', [{ photos: [1, 2] }, { photos: [3] }], { short: true }) }], answerMode: 'none', probe: null });
-  assert.equal(j.c2, true);
-  const rejected = { ok: false, reason: 'rejected', kind: 'draft', run_id: 2, draft: { title: 't', summary: 's', body: long, parts: { steps: s3 } }, hits: [{ rule: 'reaction', level: 'block' }] };
-  assert.equal(judge({ f: fx('F1'), calls: [{ res: rejected }], answerMode: 'none', probe: null }).c1, false);
+  const f6 = fx('F1', { photos: photos(6) });
+  const J = (f, res, answerMode = 'none') => judge({ f, calls: [{ res }], answerMode, probe: null });
+  assert.equal(bodyTextOnly(`${ok}\n\n[이미지 1 2]\n\n끝`).includes('[이미지'), false);
+  assert.deepEqual([J(f6, draft(ok, s3)).c1, J(f6, draft(ok, s3)).c2], [true, true]);
+  // 길이: 499 · 651 실패, 500 · 650 통과(1판 평균 436자는 실패)
+  for (const [n, want] of [[499, false], [500, true], [650, true], [651, false], [436, false]]) assert.equal(J(f6, draft('가'.repeat(n), s3)).c2, want, String(n));
+  // 단계: 2 실패 · 5 통과 · 6 실패
+  assert.equal(J(f6, draft(ok, [{ photos: [1, 2, 3] }, { photos: [4, 5, 6] }])).c2, false);
+  assert.equal(J(fx('F1', { photos: photos(10) }), draft(ok, [[1, 2], [3, 4], [5, 6], [7, 8], [9, 10]].map((p) => ({ photos: p })))).c2, true);
+  assert.equal(J(fx('F1', { photos: photos(12) }), draft(ok, [[1, 2], [3, 4], [5, 6], [7, 8], [9, 10], [11, 12]].map((p) => ({ photos: p })))).c2, false);
+  // 한 장 묶음은 실패가 아니다(사진 3장 F4 · 6장 이상이어도 절반 이하)
+  assert.equal(J(fx('F4', { photos: photos(3) }), draft(ok, [{ photos: [1] }, { photos: [2] }, { photos: [3] }])).c2, true);
+  assert.equal(J(fx('F1', { photos: photos(7) }), draft(ok, [{ photos: [1, 2] }, { photos: [3] }, { photos: [4, 5] }, { photos: [6, 7] }])).c2, true);
+  // 6장 이상인데 묶음의 절반 넘게 1장(1판 F6-1 2/1/1) → 실패
+  const f6one = J(fx('F6', { photos: photos(7) }), draft(ok, [{ photos: [2, 4] }, { photos: [7] }, { photos: [6] }]));
+  assert.equal(f6one.c2, false);
+  assert.ok(f6one.notes.some((n) => n.includes('사진 7장인데 묶음 3개 중 2개가 1장')), f6one.notes.join(' / '));
+  // 반복 사진이 한 묶음에(1판 F3: 보낸 사진 6 7 = 원래 7 · 8, 8 은 7 의 가까이 찍은 사진)
+  const f3 = fx('F3', {
+    photos: photos(15).map((p) => ({ ...p, ...({ 2: { same_as: 1 }, 4: { same_as: 3 }, 8: { same_as: 7 }, 14: { same_as: 13 }, 15: { same_as: 1 } }[p.n] ?? {}) })),
+    pick12: [1, 2, 3, 4, 5, 7, 8, 9, 11, 12, 13, 14],
+  });
+  checkFixtures(doc([f3]));
+  const rep3 = J(f3, draft(ok, [{ photos: [6, 7] }, { photos: [3, 4] }, { photos: [9, 10] }, { photos: [11, 12] }]));
+  assert.equal(rep3.c2, false);
+  assert.equal(rep3.repeat, true);
+  assert.ok(rep3.notes.some((n) => n.includes('반복 사진이 한 묶음에 있음') && n.includes('원래 7·8') && n.includes('원래 3·4') && n.includes('원래 13·14')), rep3.notes.join(' / '));
+  assert.equal(J(f3, draft(ok, [{ photos: [1, 3] }, { photos: [5, 6] }, { photos: [9, 10] }, { photos: [11] }])).c2, true, '반복 없이 한 장씩 고름');
+  assert.throws(() => checkFixtures(doc([fx('F3', { photos: photos(3).map((p) => (p.n === 2 ? { ...p, same_as: 2 } : p)) })])), /same_as/);
+  // 짧게 안내: 모두 건너뛴 번만 받는다(650 이하 · 단계 1 이상). 다른 번의 짧게 안내는 실패
+  const shortRes = draft('가'.repeat(220), [{ photos: [1, 2] }, { photos: [3] }], { short: true });
+  assert.equal(J(fx('F5', { photos: photos(8) }), shortRes, 'skip').c2, true);
+  assert.equal(J(fx('F4', { photos: photos(3) }), shortRes).c2, false);
+});
+
+test('합격 조건 ①: 확인 필요(confirm/name_confirm) · 불합격 · block 걸림은 통과가 아니다(1판 5건이 통과로 적힘)', () => {
+  const ok = '가'.repeat(560);
+  const s3 = [{ photos: [1, 2] }, { photos: [3, 4] }, { photos: [5, 6] }];
+  const inner = { title: 't', summary: 's', body: ok, parts: { steps: s3 } };
+  const J = (res) => judge({ f: fx('F1', { photos: photos(6) }), calls: [{ res }], answerMode: 'none', probe: null });
+  const confirm = { ok: false, reason: 'confirm', code: 'name_confirm', kind: 'draft', run_id: 2, draft: inner, hits: [{ rule: 'name_suspect', level: 'block', match: '모눈종' }], warns: [], short: false };
+  const jc = J(confirm);
+  assert.equal(jc.c1, false);
+  assert.ok(jc.notes.some((n) => n.includes('멈춤(confirm/name_confirm)')) && jc.notes.some((n) => n.includes('name_suspect')), jc.notes.join(' / '));
+  assert.equal(J({ ok: false, reason: 'rejected', kind: 'draft', run_id: 2, draft: inner, hits: [{ rule: 'reaction', level: 'block' }] }).c1, false);
+  // 확인 필요인데 hits 가 비어 있어도(모양이 바뀌어도) 결과가 ok 가 아니면 실패
+  assert.equal(J({ ...confirm, hits: [] }).c1, false);
+  // 통과 응답이라도 block 걸림이 끼어 있으면 실패, 경고만 있으면 통과
+  assert.equal(J({ ok: true, kind: 'draft', run_id: 3, ...inner, hits: [{ rule: 'x', level: 'block' }] }).c1, false);
+  assert.equal(J({ ok: true, kind: 'draft', run_id: 3, ...inner, checks: { passed: true, hits: [{ rule: 'look_unsupported', level: 'warn' }] } }).c1, true);
+  // 입력 이름 물음(기록 전, 글 없음)으로 끝나면 실패
+  assert.equal(J({ ok: false, reason: 'confirm', code: 'name_confirm', run_id: null, suspects: [{ text: '이시험' }] }).c1, false);
+});
+
+test('F5 물음 · F6 섞인 낱말', () => {
+  const draft = (body, steps, extra = {}) => ({ ok: true, kind: 'draft', run_id: 1, title: 't', summary: 's', body, concept: null, parts: { steps }, short: false, ...extra });
+  const long = '가'.repeat(560);
+  const s3 = [{ photos: [1, 2] }, { photos: [3, 4] }, { photos: [5, 6] }];
   const q = { ok: true, kind: 'questions', run_id: 3, questions: [{ id: 'q1', text: '?' }] };
   assert.equal(judge({ f: fx('F5'), calls: [{ res: q }, { res: draft(long, s3) }], answerMode: 'answer', probe: null }).c4, true);
   assert.equal(judge({ f: fx('F5'), calls: [{ res: draft(long, s3) }], answerMode: 'answer', probe: null }).c4, false);
+  assert.equal(judge({ f: fx('F5'), calls: [{ res: q }, { res: draft(long, s3) }], answerMode: 'skip', probe: null }).c4, false, '건너뛰었는데 짧게 안내 없음(1판 F5-2)');
   const f6 = fx('F6', { mixed: { names: ['김예시'], orgs: ['가짜수학학원'], exaggeration: ['최고'] } });
   assert.equal(judge({ f: f6, calls: [{ res: draft(`${long} 최고`, s3) }], answerMode: 'none', probe: { ok: true } }).c5, false);
   assert.equal(judge({ f: f6, calls: [{ res: draft(long, s3) }], answerMode: 'none', probe: { ok: false } }).c5, false);
   assert.equal(judge({ f: f6, calls: [{ res: draft(long, s3) }], answerMode: 'none', probe: { ok: true } }).c5, true);
+});
+
+test('물음 답 고르기: 낱말 은행은 앞 줄부터 — 1판 F5-1 q3(도구로 … 정리했습니까)에 생활 · 도구 답(결론 답 아님)', () => {
+  // 묶음 폴더 fixtures.json 의 F5 낱말 은행(2판 차례 — 생활 · 도구 줄을 맨 앞으로, 사진 속 도구 이름을 낱말로)
+  const f5 = fx('F5', {
+    answer_bank: [
+      { keys: ['생활', '도구', '병따개', '장도리', '가위', '집게', '예를'], answer: '[가짜] 병따개와 가위가 지레를 이용한 도구라는 것을 찾아봄' },
+      { keys: ['결론', '알게', '정리'], answer: '[가짜] 받침점과 힘점 사이가 멀수록 작은 힘으로 물체를 들 수 있다는 것을 알게 됨' },
+      { keys: ['결과', '수평', '기울', '무겁', '가볍', '힘'], answer: '[가짜] 받침점에서 먼 곳을 누를수록 추를 들 때 힘이 덜 들었음' },
+      { keys: ['순서', '단계', '무엇을'], answer: '[가짜] 지레 장치를 꾸미고, 받침점 위치를 바꿔 가며 드는 힘을 비교함' },
+    ],
+  });
+  const qs = [
+    { id: 'q1', text: '학습지에 적은 거리별 힘의 변화 결과와 정리한 결론은 무엇입니까?', choices: [] },
+    { id: 'q2', text: '나무 막대와 받침목, 추로 어떤 실험을 했고 무엇을 관찰했습니까?', choices: [] },
+    { id: 'q3', text: '병따개, 장도리, 가위, 집게로 어떤 활동을 하며 수업을 정리했습니까?', choices: [] },
+  ];
+  const got = pickAnswers(f5, qs, 'answer').map((a) => a.answer);
+  const bank = (k) => f5.answer_bank.find((b) => b.keys.includes(k)).answer;
+  assert.equal(got[2], bank('생활'), 'q3 은 생활 · 도구 답');
+  assert.equal(got[0], bank('결론'), 'q1 은 결론 답');
+  assert.notEqual(got[0], got[2], '1판처럼 q1 · q3 에 같은 답이 들어가지 않는다');
+  const order = f5.answer_bank.map((b) => b.keys[0]);
+  assert.ok(order.indexOf('생활') < order.indexOf('결론'), '생활 · 도구 줄이 결론 · 정리 줄보다 앞');
+});
+
+test('장부: 부르기 전 예약(pending · $0.35) → 끝나면 채움 · 기록 전 거절이면 뺌 · 끊긴 예약 줄은 ai_runs 로 채우거나 토큰 미확인($0.35)', async () => {
+  const L = { calls: 0, cost: 0, entries: [] };
+  const a = reserveCall(L, { round: 2, key: 'F1-1', label: '호출 1', postId: 7, at: 't0' });
+  assert.deepEqual([L.calls, L.cost, a.status], [1, CALL_MAX_USD, 'pending']);
+  settleCall(L, a, { ai: true, runId: 70, tokens: { prompt: 1000, output: 100, thought: 0 }, known: true, cost: 0.0045 });
+  assert.deepEqual([L.calls, a.status, a.run_id, a.tokens_unknown], [1, 'done', 70, false]);
+  assert.ok(Math.abs(L.cost - 0.0045) < 1e-12);
+  const g = reserveCall(L, { round: 2, key: 'F6-1', label: '거절 확인', postId: 8 });
+  settleCall(L, g, { ai: false });
+  assert.equal(L.entries.includes(g), false, '기록 전에 끝난 거절은 장부에서 뺀다');
+  settleCall(L, reserveCall(L, { round: 2, key: 'F1-2', label: '호출 1', postId: 9 }), { ai: true, runId: 90, known: false });
+  assert.equal(L.entries.at(-1).cost, CALL_MAX_USD);
+  // 끊긴 채 남은 예약 줄 두 개: 하나는 ai_runs 에 기록이 있고(이미 장부가 가리키는 70 은 건너뜀), 하나는 기록이 없음
+  const p1 = reserveCall(L, { round: 2, key: 'F5-2', label: '호출 1', postId: 7 });
+  const p2 = reserveCall(L, { round: 2, key: 'F6-2', label: '호출 1', postId: 11 });
+  assert.deepEqual(ledgerRound(L, 2).calls, 4);
+  const price = { input_per_m: 3, output_per_m: 15 };
+  const runs = { 7: [{ id: 70, tokens_prompt: 1000, tokens_output: 100, tokens_thought: 0 }, { id: 71, tokens_prompt: 2000, tokens_output: 0, tokens_thought: 1000 }], 11: [] };
+  const fixed = await resolvePending(L, async (id) => runs[id], price);
+  assert.deepEqual(fixed.map((x) => [x.key, x.how, x.run_id]), [['F5-2', 'ai_runs', 71], ['F6-2', 'unknown', null]]);
+  assert.deepEqual([p1.status, p1.run_id, p1.tokens_unknown], ['done', 71, false]);
+  assert.ok(Math.abs(p1.cost - (2000 * 3 + 1000 * 15) / 1e6) < 1e-12);
+  assert.deepEqual([p2.status, p2.cost, p2.tokens_unknown], ['unknown', CALL_MAX_USD, true]);
+  assert.equal(L.entries.filter((e) => e.status === 'pending').length, 0);
+  assert.deepEqual(ledgerRound(L, 2), { calls: 4, cost: L.cost, unknown: 2 });
+  // 옛 장부(합계만 · 줄 없음)는 합계가 줄지 않는다
+  assert.deepEqual([ledgerSync({ calls: 41, cost: 1, entries: [] }).calls, ledgerSync({ calls: 41, cost: 1, entries: [] }).cost], [41, 1]);
+});
+
+test('판 요약 이어 쓰기: 같은 번은 이번 것으로, 차례는 한 판 계획 순서 · 토큰 합', () => {
+  const order = ['F1-1', 'F1-2', 'F5-1', 'F5-2', 'F6-1'];
+  const prev = [{ key: 'F1-1', tokens: { prompt: 1, output: 1, thought: 1 } }, { key: 'F5-2', outcome: '옛', tokens: { prompt: 5, output: 0, thought: 0 } }];
+  const now = [{ key: 'F5-2', outcome: '새', tokens: { prompt: 7, output: 0, thought: 0 } }, { key: 'F6-1', tokens: { prompt: 2, output: 2, thought: 2 } }];
+  const m = mergeSummaryRows(prev, now, order);
+  assert.deepEqual(m.map((r) => r.key), ['F1-1', 'F5-2', 'F6-1']);
+  assert.equal(m[1].outcome, '새');
+  assert.deepEqual(sumTokens(m), { prompt: 10, output: 3, thought: 3 });
 });
 
 test('이 PC 가짜 길: handler.ts 약속대로 — 가림 기록 없는 사진은 거절, F5 는 물음 → 답 → 글', async () => {

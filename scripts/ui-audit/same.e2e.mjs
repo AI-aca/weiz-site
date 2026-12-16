@@ -1,6 +1,7 @@
 /**
  * 화면끼리 같은 요소 검사(ci:local --with-e2e 의 ui-same 단계). 가짜 글 빌드를 미리보기로 띄워 방문자 화면을 360 · 1440 으로 열고,
  * 구역 머리 · 더 보기 단추 · 글 카드 · 칩 · 움직임 유무 · 카드 1장 · 빈 상태 글자가 화면마다 같은지 단언한다(same-rules.mjs).
+ * 카드 줄 구역은 768 · 1024 · 1280 · 1440 에서 왼쪽부터 채우는지도 잰다(원장님 지시 2026-12-16, same-rules.mjs leftFill).
  * 의도된 차이는 same-rules.mjs INTENDED 에 이유와 함께. 실제 DB 에 닿지 않는다(브라우저 조회는 가짜 자료로 답함).
  *
  * 준비: node scripts/build-fake.mjs
@@ -13,7 +14,7 @@ import { FAKE_TABLES } from '../../verify/fake-data.mjs';
 import { ROOT, launch, openPage, settle, startPreview, withPosts } from './harness.mjs';
 import { idle } from '../lib/stall-safe.mjs';
 import { chipRowsInPage, sectionsInPage } from './extract.mjs';
-import { checkSame } from './same-rules.mjs';
+import { CARD_ROWS, ROW_COLUMNS_1440, checkSame } from './same-rules.mjs';
 
 const PORT = Number(process.env.UI_SAME_PORT ?? 4492);
 const WIDTHS = [360, 1440];
@@ -23,7 +24,7 @@ const CHIP_PAGES = ['/notices/', '/songdo/notices/', '/songdo/stories/', '/admis
 
 const { base, stop } = await startPreview(PORT);
 const browser = await launch();
-const v = { pages: {}, chipSelect: {}, single: {}, empty: {}, filterEmpty: {}, emptyLook: {}, boards: {}, evRow: {}, lazy: {}, formOrder: {} };
+const v = { pages: {}, chipSelect: {}, single: {}, leftFill: {}, empty: {}, filterEmpty: {}, emptyLook: {}, boards: {}, evRow: {}, lazy: {}, formOrder: {} };
 /** 예약 양식 세 입구(같은 BookingForm — 글 속 예약 창은 /reserve/ 양식을 복사해 종류 · 센터 · 설명회 칸만 숨긴다, posts/reserve.ts) */
 const FORM_PAGES = { '/': '#reserve [data-booking-form]', '/songdo/': '#reserve [data-booking-form]', '/reserve/': '[data-booking-form]' };
 /** 합격 실적 숫자판 세 곳(통합 메인 · 센터 메인 · /results/ 큰 합계): 칸마다 숫자 · 이름 차례(위 → 아래) */
@@ -113,6 +114,36 @@ try {
     }, sel);
     v.single[key].loaded = loaded;
     await context.close();
+  }
+  // 카드 왼쪽부터(원장님 지시 2026-12-16): 카드 줄 구역을 768 · 1024 · 1280 · 1440 에서, 줄 끝에 남는 장 수(3 + 1 · 3 + 2 · 2 + 1)와
+  // 1 · 2장뿐인 장면까지 — 첫 줄 · 마지막 줄 첫 카드의 왼쪽 끝이 줄 왼쪽(same-rules.mjs leftFill)
+  {
+    /** type 글 중 match 에 맞는 것을 n 건만 남긴 자료(다른 종류 글은 그대로) */
+    const keep = (data, type, match, n) => {
+      const ids = new Set(posts.filter((x) => x.type === type && match(x)).slice(0, n).map((x) => x.id));
+      return { ...data, posts: data.posts.filter((x) => x.type !== type || ids.has(x.id)) };
+    };
+    const mine = (x) => x.center_id === 'songdo';
+    const notice = (x) => x.center_id === 'songdo' || x.center_id === null;
+    const LEFT_FILL = [
+      ['/', '기본(설명회 3 · 입시정보 4)', FAKE_TABLES],
+      ['/', '설명회 1 · 입시정보 2', { ...keep(FAKE_TABLES, 'admission', () => true, 2), events: FAKE_TABLES.events.slice(0, 1) }],
+      ['/songdo/', '이야기 5 · 공지 1', keep(keep(FAKE_TABLES, 'story', mine, 5), 'notice', notice, 1)],
+      ['/songdo/', '이야기 1 · 공지 2', keep(keep(FAKE_TABLES, 'story', mine, 1), 'notice', notice, 2)],
+    ];
+    for (const [url, scene, data] of LEFT_FILL) {
+      for (const width of [768, 1024, 1280, 1440]) {
+        const { page, context } = await openPage(browser, base + url, { width, data });
+        await settle(page);
+        const ids = CARD_ROWS.filter((k) => k.startsWith(`${url}#`)).map((k) => k.split('#')[1]);
+        for (const id of ids) await page.waitForFunction((s) => document.getElementById(s)?.dataset.loaded, id, { timeout: 15000 }).catch(() => undefined);
+        const sections = await page.evaluate(sectionsInPage);
+        v.leftFill[`${url} ${scene}@${width}`] = sections
+          .filter((x) => x.shown && ids.includes(x.id))
+          .flatMap((x) => (x.cards ?? []).filter((g) => ROW_COLUMNS_1440[g.name]).map((g) => ({ section: `#${x.id}`, name: g.name, layout: g.layout, lineCounts: g.lineCounts, firstLineInset: g.firstLineInset, lastLineShift: g.lastLineShift, lastLineWidthDelta: g.lastLineWidthDelta })));
+        await context.close();
+      }
+    }
   }
   // 글 0건: 목록 글자("준비 중입니다") · 빈 상자 모양(목록 · 센터 구역 · 설명회 — 어디서나 같은 꼴, 가운데)
   const EMPTY_BOX = 'main [data-status], main .crow-empty, main .board__empty, main .res-empty, main .events__empty';
@@ -345,6 +376,6 @@ if (all.length) {
   for (const f of all) console.error(`- ${f}`);
   code = 1;
 } else {
-  console.log(`ui-same: ${checks}/${checks} 통과 (화면 ${PAGES.length}개 × 폭 ${WIDTHS.join('·')}, 숫자판 3곳, 칩 ${CHIP_PAGES.length} · 카드 1장 3 · 빈 상태 3 · 빈 상자 ${Object.keys(v.emptyLook).length} · 설명회 신청 줄 ${Object.keys(v.evRow).length})`);
+  console.log(`ui-same: ${checks}/${checks} 통과 (화면 ${PAGES.length}개 × 폭 ${WIDTHS.join('·')}, 숫자판 3곳, 칩 ${CHIP_PAGES.length} · 카드 1장 3 · 왼쪽부터 ${Object.keys(v.leftFill).length} · 빈 상태 3 · 빈 상자 ${Object.keys(v.emptyLook).length} · 설명회 신청 줄 ${Object.keys(v.evRow).length})`);
 }
 process.exit(code);

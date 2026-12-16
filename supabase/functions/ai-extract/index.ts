@@ -19,7 +19,7 @@
  */
 import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
 import { bodyTooLarge } from './config.ts';
-import { bodyTooLargeResult, handle, type Deps } from './handler.ts';
+import { bodyTooLargeResult, envMissingResult, handle, internalResult, type Deps } from './handler.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY') ?? '';
@@ -56,7 +56,8 @@ Deno.serve(async (req: Request) => {
 
   if (!SUPABASE_URL || !ANON_KEY || !SERVER_KEY) {
     console.error('ai-extract: env_missing');
-    return json(200, { ok: false, reason: 'error', code: 'env_missing', message: '자료를 읽지 못했습니다. 칸에 직접 넣어 주세요.', run_id: null, masked: null });
+    const r = envMissingResult();
+    return json(r.status, r.body);
   }
 
   const authHeader = req.headers.get('Authorization') ?? '';
@@ -123,6 +124,7 @@ Deno.serve(async (req: Request) => {
     return json(result.status, result.body);
   } catch {
     console.error('ai-extract: internal');
-    return json(200, { ok: false, reason: 'error', code: 'internal', message: '자료를 읽지 못했습니다. 다시 누르거나 칸에 직접 넣어 주세요.', run_id: null, masked: null });
+    const r = internalResult();
+    return json(r.status, r.body);
   }
 });

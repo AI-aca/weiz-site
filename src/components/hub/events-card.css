@@ -122,12 +122,3 @@
 .events .events__reserve[hidden] {
   display: none;
 }
-
-/* 통합 메인 2칸: 줄 끝에 홀로 남은 카드(1 · 3건)는 왼쪽에 붙이지 않고 가운데(글 카드 줄 card-row.css 와 같게, ui-audit e2) */
-@media (min-width: 768px) {
-  .events--hub .events__card:last-child:nth-child(odd) {
-    grid-column: 1 / -1;
-    justify-self: center;
-    width: calc(50% - 6px);
-  }
-}

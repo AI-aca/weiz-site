@@ -34,6 +34,7 @@ import {
   aiTextCheck,
   maskInput,
   personNameCore,
+  termWordText,
   type AiDraft,
   type AiField,
   type AiGuardContext,
@@ -483,6 +484,21 @@ export function admissionAllowTerms(d: AdmissionAiData, memo: string): AllowSour
   return out;
 }
 
+/** 학급개설안내 반 설명 출처 이름 — 서버 request.ts CLASS_DESC_SOURCE 와 같다 */
+export const CLASS_DESC_SOURCE = (i: number) => `개설 반 ${i + 1}번째 설명`;
+
+/** 학급개설안내 허용 낱말 묶음 — 서버 request.ts classOpenAllowTerms 와 같은 순서 · 같은 출처(메모 · 반 설명의 학사 낱말만, 가린 뒤 글) */
+export function classOpenAllowTerms(classes: readonly { desc: string }[], memo: string): AllowSource[] {
+  const out: AllowSource[] = [];
+  const add = (source: string, text: string) => {
+    const t = termWordText(text);
+    if (t !== '') out.push({ source, text: t, fromReference: false });
+  };
+  add(ADMISSION_ALLOW_SOURCE.memo, memo);
+  classes.forEach((c, i) => add(CLASS_DESC_SOURCE(i), c.desc));
+  return out;
+}
+
 /** 보낼 틀 자료의 글 칸(학급개설안내: 과목이 있는 반의 한 줄 설명, 설명회: 다루는 내용, 입시정보: 주제 · 학교 · 일정 무엇 · 덧붙임 · 요점 · 참고 자료) */
 function dataTexts(template: AiRequestTemplate, templateData: unknown, reference = ''): string[] {
   if (template === 'admission_info') {
@@ -591,8 +607,13 @@ export function buildRequest(o: {
   const yes = answers.names.filter(inText).slice(0, 50);
   const no = answers.notNames.filter(inText).slice(0, 50);
   if (yes.length || no.length) request.name_answers = { names: yes, not_names: no };
-  // 입시정보: 화면 재검사에 쓸 허용 낱말 묶음(가린 뒤 글 — 서버 admissionAllowTerms 와 같은 규칙)
-  const allowTerms = o.template === 'admission_info' ? admissionAllowTerms(d.data as AdmissionAiData, memo.text) : [];
+  // 입시정보 · 학급개설안내: 화면 재검사에 쓸 허용 낱말 묶음(가린 뒤 글 — 서버 admissionAllowTerms · classOpenAllowTerms 와 같은 규칙)
+  const allowTerms =
+    o.template === 'admission_info'
+      ? admissionAllowTerms(d.data as AdmissionAiData, memo.text)
+      : o.template === 'class_open'
+        ? classOpenAllowTerms((d.data as { classes?: { desc: string }[] }).classes ?? [], memo.text)
+        : [];
   return { request, masked, names: [...new Set([...d.names, ...memo.names, ...(again?.names ?? [])])], asks, allowTerms };
 }
 
@@ -606,6 +627,11 @@ export function checkContext(names: readonly string[], answers: NameAnswers, opt
     ctx.allowTerms = opts.allowTerms ?? [];
     ctx.allowGeneric = true;
     ctx.limits = AI_LIMITS_FOR('admission_info');
+    ctx.allowTermWords = true;
+  } else if (opts?.template === 'class_open') {
+    // 학급개설안내: 서버(handler.ts 8)와 같게 학사 낱말(term_word)을 따로 걸고 메모 · 반 설명에 있는 것만 허용
+    ctx.allowTermWords = true;
+    if (opts.allowTerms?.length) ctx.allowTerms = opts.allowTerms;
   }
   return ctx;
 }
@@ -698,7 +724,8 @@ export function readResponse(
 ): AiResult {
   const o = obj(body);
   // 입시정보 문맥: 결과에 담아 applyAnswers 가 같은 문맥으로 다시 검사하게 한다. 서버 allowed 는 화면 검사가 허용을 쓰지 않을 때만 쓴다
-  const ctxOut = opts?.template === 'admission_info' ? { check: { template: 'admission_info' as const, allowTerms: [...(opts.allowTerms ?? [])] } } : {};
+  const ctxOut =
+    opts?.template === 'admission_info' || opts?.template === 'class_open' ? { check: { template: opts.template, allowTerms: [...(opts.allowTerms ?? [])] } } : {};
   const serverAllowed = allowedOf(o.allowed ?? obj(o.checks).allowed);
   // HTTP 401 은 본문 모양과 관계없이 로그인 실패(게이트웨이 {code:401, message:'Invalid JWT'} · 빈 본문 · 서버 약속 모양 모두)
   if (status === 401) {

@@ -8,7 +8,8 @@ import { PROMPT_MARKER } from '../_shared/prompt-marker.ts';
 import { MODEL, PROMPT_VERSION } from './config.ts';
 import { FAKE_OBEYED, FAKE_PASS_CLASS_OPEN } from './fake.ts';
 import { handle } from './handler.ts';
-import { buildRequest, leftoverHits, noAnswers, readResponse, savedHits, setAnswer } from '../../../src/lib/admin/ai-write.ts';
+import { buildRequest, checkContext, leftoverHits, noAnswers, readResponse, savedHits, setAnswer } from '../../../src/lib/admin/ai-write.ts';
+import { classOpenAllowTerms, maskRequest, parseRequest } from './request.ts';
 import { personNames } from '../_shared/ai-guard.ts';
 import { NAME_FORMS_MAIN } from '../../../src/lib/__tests__/ai-name-main.mjs';
 import { NAME_FORMS_230 } from '../../../src/lib/__tests__/ai-name-main-230.mjs';
@@ -642,4 +643,64 @@ test('말투 경고: 막지 않고 tone_warns 로만 — checks.hits · warns ·
     assert.equal(fr.body.ok, true, template);
     assert.equal(fr.body.tone_warns, undefined, template);
   }
+});
+
+// ── 학사 낱말(계획서 Mf8Qz3Lk6Rt2Wn9 C4 — P1b) ─────────────────
+
+const TERM_BODY = (memo, desc = '[가짜] 개념 다지기') => body({ memo, data: { classes: [{ subject: '수학', desc }, { subject: '과학', desc: '' }] } });
+
+test('학사 낱말(학급개설안내): 메모 · 반 설명에 있는 학사 낱말은 허용하고 allowed 에 출처가 남는다', async () => {
+  const w = world({
+    env: LIVE_ENV,
+    liveReply: geminiOk({ title: '가짜 응답 반 안내', summary: '가짜 응답입니다.', paragraphs: ['겨울방학에 여는 수학 특강입니다.', '개강 뒤 개념을 차근차근 다지고 종강 때 정리합니다.'] }),
+  });
+  const r = await call(w, TERM_BODY('[가짜] 겨울방학 특강 · 3월 개강', '[가짜] 종강 전 정리'));
+  assert.equal(r.body.ok, true, JSON.stringify(r.body));
+  const src = Object.fromEntries(r.body.allowed.map((a) => [a.token, a.source]));
+  assert.deepEqual(src, { 겨울방학: '메모', 개강: '메모', 종강: '개설 반 1번째 설명' });
+  assert.equal(w.finishes[0].p_outcome, 'passed');
+});
+
+test('학사 낱말(학급개설안내): 입력에 없는 학사 낱말은 term_word 로 막고, 메모의 숫자("3월")는 허용하지 않는다', async () => {
+  const w = world({
+    env: LIVE_ENV,
+    liveReply: geminiOk({ title: '가짜 응답 반 안내', summary: '가짜 응답입니다.', paragraphs: ['3월 개강 뒤 수학반을 엽니다.', '방학에도 이어집니다.'] }),
+  });
+  const r = await call(w, TERM_BODY('[가짜] 3월 개강'));
+  assert.equal(r.body.reason, 'rejected', JSON.stringify(r.body));
+  const rules = r.body.hits.map((h) => `${h.rule}:${h.match}`);
+  assert.ok(rules.includes('digit:3') || rules.some((x) => x.startsWith('digit:')), JSON.stringify(rules));
+  assert.ok(rules.includes('term_word:방학'), JSON.stringify(rules));
+  assert.ok(!rules.includes('term_word:개강'), JSON.stringify(rules));
+});
+
+test('학사 낱말(학급개설안내): 화면 buildRequest 의 allowTerms 와 서버 classOpenAllowTerms 가 같다(같은 출처 · 같은 글)', () => {
+  for (const [memo, desc] of [['[가짜] 겨울방학 특강 · 3월개강 · 이번방학 · 새학기', '[가짜] 종강 전 정리 · 중2방학'], ['', ''], ['[가짜] 방학 특강', '']]) {
+    const templateData = { classes: [{ subject: '수학', desc }, { subject: '과학', desc: '[가짜] 개학 뒤 실험' }] };
+    const screen = buildRequest({ template: 'class_open', center_id: 'songdo', post_id: 7, templateData, memo });
+    const parsed = parseRequest(screen.request);
+    assert.equal(parsed.ok, true);
+    const server = classOpenAllowTerms(maskRequest(parsed.value, '송도센터'));
+    assert.deepEqual(screen.allowTerms, server, memo);
+  }
+  const { allowTerms } = buildRequest({ template: 'class_open', center_id: 'songdo', post_id: 7, templateData: { classes: [{ subject: '수학', desc: '[가짜] 종강 전 정리 · 중2방학' }] }, memo: '[가짜] 겨울방학 특강 · 3월개강 · 이번방학' });
+  assert.deepEqual(allowTerms, [
+    { source: '메모', text: '겨울방학', fromReference: false },
+    { source: '개설 반 1번째 설명', text: '종강', fromReference: false },
+  ]);
+});
+
+test('학사 낱말(학급개설안내): 화면 재검사도 같은 문맥 — 문맥을 주면 통과, 주지 않으면 relative_date 로 막는다', () => {
+  const { allowTerms } = buildRequest({ template: 'class_open', center_id: 'songdo', post_id: 7, templateData: { classes: [{ subject: '수학', desc: '' }] }, memo: '[가짜] 겨울방학 특강' });
+  const ok = { ok: true, run_id: 5, title: '가짜 응답 반 안내', summary: '가짜 응답입니다.', body: '겨울방학에 여는 수학 특강입니다.', checks: { passed: true, hits: [] }, tries_left: 2 };
+  const r = readResponse(ok, 200, [], noAnswers(), { template: 'class_open', allowTerms });
+  assert.equal(r.kind, 'passed', JSON.stringify(r));
+  assert.deepEqual(r.check, { template: 'class_open', allowTerms });
+  assert.deepEqual(r.allowed.map((a) => [a.token, a.source]), [['겨울방학', '메모']]);
+  const no = readResponse(ok, 200, [], noAnswers());
+  assert.equal(no.kind, 'rejected');
+  assert.ok(no.hits.some((h) => h.rule === 'relative_date'), JSON.stringify(no.hits));
+  // 화면 문맥: 입시정보 · 학급개설안내만 학사 낱말을 따로 건다(서버 handler.ts 8 과 같게). 그 밖의 틀은 지금 그대로
+  const on = (template) => checkContext([], noAnswers(), { template, allowTerms: [] }).allowTermWords === true;
+  assert.deepEqual([on('admission_info'), on('class_open'), on('event_notice'), checkContext([], noAnswers(), undefined).allowTermWords], [true, true, false, undefined]);
 });
