@@ -590,6 +590,32 @@ test('학급개설안내 틀: 반 1개 · 8개(긴 반 이름 · 빈 선택 칸)
   }
 });
 
+/**
+ * 반 40개(한도, 계획서 Mf8Qz3Lk6Rt2Wn9 P4): 빌드 뒤 발행된 글(대체 주소, 브라우저 그리기)로 본다 — 가짜 자료(verify/fake-data.mjs)와 빌드는 그대로.
+ * 360px 은 반마다 카드 40장, 768 · 1440 은 표 40줄. 어느 폭에서도 가로 스크롤 · 넘친 칸이 없다.
+ */
+test('학급개설안내 틀: 반 40개(한도) — 360 카드 40장 · 768 · 1440 표 40줄, 가로 넘침 없음', async () => {
+  const src = CLASS_POSTS.find((p) => p.id === 212);
+  const classes = Array.from({ length: 40 }, (_, i) => ({ ...src.template_data.classes[(i % 7) + 1], name: i === 0 ? LONG_CLASS_NAME : `[가짜] 반 ${i + 1}` }));
+  const big = { ...src, id: 218, title: '[가짜] 학급개설안내 반 40개', template_data: { classes }, published_at: '2026-11-29T03:00:00.000Z' };
+  const data = { ...DATA, posts: [...DATA.posts, big] };
+  for (const width of [360, 768, 1440]) {
+    const { page, errors, context } = await open('/songdo/notices/view/?no=218', width, { data });
+    await page.locator('h1', { hasText: '[가짜] 학급개설안내 반 40개' }).waitFor({ timeout: STALL_WAIT_MS });
+    const m = await classMetrics(page);
+    assert.ok(m.scroll <= 0, `40개 ${width}: 가로 스크롤 ${m.scroll}px`);
+    assert.equal(m.tables, 1);
+    assert.equal(m.rows, 40);
+    assert.equal(m.display, width < 768 ? 'block' : 'table');
+    assert.deepEqual(m.overflow, [], `40개 ${width}: 넘친 칸`);
+    assert.equal(await page.getByRole('rowheader', { name: '[가짜] 반 40' }).count(), 1);
+    await axe(page, `학급개설안내 40개 ${width}`);
+    await page.screenshot({ path: path.join(SHOTS, `class-open-40-${width}.png`), fullPage: true });
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
 test('학급개설안내 틀: 세 그리기 길이 같은 마크업 — 정적 글(빌드) = 대체 주소(브라우저) = 관리자 미리보기(iframe)', async () => {
   const src = CLASS_POSTS.find((p) => p.id === 212);
   const late = { ...src, id: 219, title: '[가짜] 빌드 뒤 학급개설안내', published_at: '2026-11-29T02:00:00.000Z' };
