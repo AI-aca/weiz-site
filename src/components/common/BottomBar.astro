@@ -89,14 +89,14 @@ const telHref = (phone: string) => phoneTelHref(phone) ?? '#';
     // 열면 닫기 단추로 초점을 옮긴다(posts/modal.ts 와 같음) — 마지막 센터 항목에 초점 강조가 쏠리지 않게.
     opener.addEventListener('click', () => {
       dialog.showModal();
-      void lock().then((m) => dialog.open && m.lockScroll(dialog.id));
+      lock().then((m) => dialog.open && m.lockScroll(dialog.id));
       dialog.querySelector<HTMLElement>('[data-sheet-close]')?.focus({ preventScroll: true });
     });
   }
 
   for (const dialog of document.querySelectorAll<HTMLDialogElement>('dialog.sheet')) {
     dialog.querySelector('[data-sheet-close]')?.addEventListener('click', () => dialog.close());
-    dialog.addEventListener('close', () => void lock().then((m) => m.unlockScroll(dialog.id)));
+    dialog.addEventListener('close', () => lock().then((m) => m.unlockScroll(dialog.id)));
     // 바깥(배경)을 누르면 닫는다.
     dialog.addEventListener('click', (event) => {
       if (event.target === dialog) dialog.close();
