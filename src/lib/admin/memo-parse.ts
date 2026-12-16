@@ -1330,6 +1330,8 @@ const EVENT_WORDS: readonly [NlKind, readonly string[]][] = [['event', ['설명�
 const KIND_NOT = /^\s*(?:아님|아니|아닙|아녜|없음|없습|없어|없는|안\s*함|안\s*합|취소|X\b)/;
 /** 줄의 본 내용 끝: 괄호 · 줄표 · 쉼표 · 쌍점 뒤는 덧붙인 설명("설명회 — 새 학기 교육비 안내") */
 const KIND_MAIN_END = /\s*[(（[]|\s+[—–-]\s+|[,;:：]/;
+/** "특강 개강 · 특강 휴강 · 특강 종강": 특강은 무엇의 개강 · 휴강 · 종강인지 꾸미는 말 — 같은 줄에 이 낱말이 있으면 특강은 종류 낱말로 세지 않는다 */
+const LECTURE_OF = ['개강', '종강', '휴강'];
 /** 줄 맨 앞의 머리표("[공지] · (안내)")는 덧붙인 설명이 아니다 — 본 내용 끝은 그 뒤에서 찾는다 */
 const KIND_LEAD_TAG = /^\s*[[(（][^\])）]*[\])）]\s*/;
 
@@ -1339,15 +1341,17 @@ const KIND_LEAD_TAG = /^\s*[[(（][^\])）]*[\])）]\s*/;
  *    "영재원 대비 설명회 (모의 면접 포함)" 설명회). 본 내용에 없으면 줄 전체에서 가장 뒤의 것.
  *  - 확정: 부정되지 않은 낱말이 모두 한 종류이고, 부정된 낱말이 없고, 본 내용에 낱말이 있을 때만. 아니면 guess 'kind'(노란 칸).
  *  - 부정된 낱말만 있으면 종류를 비운다(휴원으로 읽지 않는다).
+ *  - 행사 낱말이 "특강"뿐이고 같은 줄에 개강 · 종강 · 휴강이 있으면 특강은 꾸미는 말("겨울 특강 개강" → 개강 · 종강 확정).
  */
 function kindIn(text: string, title: Found<string>): Found<NlKind> | undefined {
   const q = title.quote;
-  const hits: { code: NlKind; at: number; len: number; neg: boolean }[] = [];
+  let hits: { code: NlKind; word: string; at: number; len: number; neg: boolean }[] = [];
   for (const [code, words] of [...KIND_WORDS, ...EVENT_WORDS]) {
     for (const w of words) {
-      for (let at = q.indexOf(w); at >= 0; at = q.indexOf(w, at + 1)) hits.push({ code, at, len: w.length, neg: KIND_NOT.test(q.slice(at + w.length)) });
+      for (let at = q.indexOf(w); at >= 0; at = q.indexOf(w, at + 1)) hits.push({ code, word: w, at, len: w.length, neg: KIND_NOT.test(q.slice(at + w.length)) });
     }
   }
+  if (hits.some((h) => !h.neg && LECTURE_OF.includes(h.word)) && hits.every((h) => h.code !== 'event' || h.word === '특강')) hits = hits.filter((h) => h.word !== '특강');
   const live = hits.filter((h) => !h.neg);
   if (!live.length) return undefined;
   const lead = KIND_LEAD_TAG.exec(q)?.[0].length ?? 0;
