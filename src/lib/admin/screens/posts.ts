@@ -41,7 +41,7 @@ import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
-import { centerPhones, checkList, clearNameBlocked, confirmGate, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, rosterScoreHits, rosterSummary, rosterSummaryLine, verdictText } from '../publish-check';
+import { centerPhones, checkList, clearNameBlocked, confirmGate, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, rosterSummary, rosterSummaryLine, verdictText, type CheckKind } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import { LEFT_TEXT, leftLine, leftoverHits, loadAiSources } from '../ai-sources';
 import { CONCEPT_GATE_TEXT, PHOTO_GATE_TEXT, conceptPending, maskedPhotos, photoGate, templateGate, whubImage, writeOpens, type PhotoGateResult } from '../template-gate';
@@ -63,6 +63,8 @@ import {
 } from '../review';
 
 type Row = Record<string, unknown> & { id: number };
+/** 글쓰기 화면 [확인 요청]에서 막는 검사(그 밖의 검사는 목록에 보이기만 하고 [공개] 때 막는다) */
+const REQUEST_BLOCKS: ReadonlySet<CheckKind> = new Set<CheckKind>(['person_name', 'roster_name', 'roster_score']);
 
 const PAGE = 20;
 const LIST_COLUMNS =
@@ -963,9 +965,11 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     async function blocked(content: Parameters<typeof postCheckFields>[0], request = false, redraw = false): Promise<boolean> {
       form.querySelector('[data-check-report]')?.remove();
       const fields = postCheckFields(content);
-      // 확인 요청은 공개 검사를 돌지 않지만 명단 90점 미만 줄은 막는다(원장님 규칙 "90점 이상자만" — rosterScoreHits)
-      const hits = [...(request ? rosterScoreHits(fields) : publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase) })), ...(await nameHits(fields, names, row?.id))];
-      if (!redraw && gate.pass(hits)) return false;
+      // 목록은 실제로 돈 검사 그대로 그린다(확인 요청에도 공개 검사를 돌린다 — 돌지 않은 검사에 ✓ 를 그리지 않게).
+      // 막는 것: 공개는 모두, 확인 요청은 사람 이름 · 명단 줄(이름 꼴 · 90점 미만)만 — 다른 검사는 지금처럼 [공개] 때 막는다(docs/08 "자동 검사 · 사람 이름").
+      const hits = [...publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase) }), ...(await nameHits(fields, names, row?.id))];
+      const gating = request ? hits.filter((x) => REQUEST_BLOCKS.has(x.kind)) : hits;
+      if (!redraw && gate.pass(gating)) return false;
       const fix = (x: { field: string; match: string }) => goNameFix(x.match, x.field);
       const ui = nameUi(names, { postId: () => row?.id, redraw: () => void blocked(content, request, true), fix, failed: fail });
       const report = h('div', { class: 'adm-check-report', 'data-check-report': '' }, h('p', { class: 'adm-check-report__t' }, '자동 검사'), checkList(hits, { names: ui }));
@@ -976,7 +980,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         return true;
       }
       // 문구(버튼 바로 위)로 스크롤한다. 걸린 문장 목록은 그 바로 위에 붙어 있다.
-      fail(request ? verdictText(hits).replace('공개하지 않았습니다', '확인 요청하지 않았습니다') : verdictText(hits));
+      fail(request ? verdictText(gating).replace('공개하지 않았습니다', '확인 요청하지 않았습니다') : verdictText(hits));
       return true;
     }
 
