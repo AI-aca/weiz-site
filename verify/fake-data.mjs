@@ -773,6 +773,121 @@ export const BUNDLE_POSTS = [
   }),
 ];
 
+/**
+ * [참고] 개념 상자(수업 살펴보기 P2, src/lib/post-concept.ts). 발행일은 가장 오래된 글보다 앞(목록 맨 뒤 — 다른 시험의 최근 글 칸에 끼지 않게).
+ *   241 손으로 쓴 글 — 본문 `## [참고] …` + `### 용어 뜻 · 원리 · 생활 속 예`, 요점 상자 자료 없음(운영 [샘플] 글 6번과 같은 짜임)
+ *   242 AI 글 — 요점 상자 + template_data.concept 비교 카드(compare) · 사진 묶음 2개
+ *   243 AI 글 — template_data.concept 흐름 카드(flow, 4칸) · 긴 낱말
+ */
+export const CONCEPT_POSTS = [
+  post({
+    id: 241,
+    type: 'story',
+    center_id: 'songdo',
+    category: '수업 살펴보기',
+    title: '[가짜] 참고 상자 손으로 쓴 글',
+    summary: '[가짜] 본문 끝에 [참고] 소제목을 직접 적은 수업 살펴보기 시험 글입니다.',
+    body: [
+      '[가짜] 소금과 설탕이 물에 녹는 모습을 견주어 본 수업입니다.',
+      '',
+      '[이미지 1 2]',
+      '',
+      '[가짜] 같은 양의 물에 소금과 설탕을 한 숟가락씩 넣고 젓는 횟수를 세었습니다.',
+      '',
+      '[가짜] 녹는 빠르기가 다른 까닭을 모둠마다 이야기했습니다.',
+      '',
+      '## [참고] [가짜] 용해란?',
+      '',
+      '### 용어 뜻',
+      '[가짜] 한 물질이 다른 물질에 고르게 섞여 녹아 들어가는 것을 **용해**라고 합니다.',
+      '',
+      '### 원리',
+      '[가짜] 녹는 물질의 알갱이가 물 알갱이 사이로 고르게 퍼집니다.',
+      '[가짜] 같은 문단 둘째 줄입니다.',
+      '',
+      '### 생활 속 예',
+      '- [가짜] 코코아 가루가 따뜻한 우유에 녹습니다.',
+      '- [가짜] 설탕물을 저으면 더 빨리 녹습니다.',
+    ].join('\n'),
+    template: 'class_look',
+    template_data: { photo_checks: [] },
+    images: [bundlePhoto(1), bundlePhoto(2)],
+    published_at: at(-2, 3),
+  }),
+  post({
+    id: 242,
+    type: 'story',
+    center_id: 'songdo',
+    category: '수업 살펴보기',
+    title: '[가짜] 참고 상자 AI 글 비교 카드',
+    summary: '[가짜] AI 가 쓴 모양(template_data.concept 비교 카드)의 수업 살펴보기 시험 글입니다.',
+    body: [
+      '[가짜] 전지와 전구를 잇는 방법을 바꾸어 밝기를 견주었습니다.',
+      '[이미지 1 2]',
+      '[가짜] 전구 두 개를 한 줄로 이었더니 하나만 이었을 때보다 어두웠습니다.',
+      '[이미지 3 4]',
+      '[가짜] 전구를 나란히 이었더니 두 전구가 모두 밝았습니다.',
+      '[가짜] 잇는 방법에 따라 밝기가 달라진다는 것을 알았습니다.',
+    ].join('\n\n'),
+    template: 'class_look',
+    template_data: {
+      lesson: '[가짜] 전기 회로 잇는 방법 견주기',
+      subject: '과학',
+      grade: '초5',
+      activities: ['[가짜] 한 줄로 잇기', '[가짜] 나란히 잇기'],
+      concept: {
+        title: '[가짜] 직렬연결과 병렬연결이란?',
+        card: {
+          kind: 'compare',
+          subtitle: '[가짜] 전구를 잇는 두 가지 방법',
+          left: { label: '[가짜] 직렬', line: '[가짜] 한 줄로 이어 어두워짐' },
+          right: { label: '[가짜] 병렬', line: '[가짜] 나란히 이어 밝기 그대로' },
+          band: '[가짜] 잇는 방법이 밝기를 바꿉니다',
+        },
+        definition: '[가짜] 전구를 한 줄로 잇는 것을 직렬연결, 여러 갈래로 나란히 잇는 것을 병렬연결이라고 합니다.',
+        principle: '[가짜] 병렬연결은 전구마다 전지와 따로 이어져 있어 밝기가 줄지 않습니다.',
+        examples: ['[가짜] 집 안 전등은 하나가 꺼져도 다른 전등이 켜져 있습니다.'],
+        ai: true,
+        checked_by_teacher: true,
+      },
+    },
+    images: [bundlePhoto(3), bundlePhoto(4), bundlePhoto(6), bundlePhoto(7)],
+    published_at: at(-2, 2),
+  }),
+  post({
+    id: 243,
+    type: 'story',
+    center_id: 'songdo',
+    category: '수업 살펴보기',
+    title: '[가짜] 참고 상자 AI 글 흐름 카드',
+    summary: '[가짜] AI 가 쓴 모양(흐름 카드 4칸)의 수업 살펴보기 시험 글입니다.',
+    body: ['[가짜] 쌓기나무로 모양을 만들고 개수를 세는 방법을 찾았습니다.', '[이미지 1 2]', '[가짜] 층마다 나누어 세면 빠뜨리지 않았습니다.'].join('\n\n'),
+    template: 'class_look',
+    template_data: {
+      lesson: '[가짜] 쌓기나무 개수 세기',
+      concept: {
+        title: '[가짜] 층별로세기란?',
+        card: {
+          kind: 'flow',
+          steps: [
+            { label: '[가짜] 예상', line: '[가짜] 몇 개일지 어림하기' },
+            { label: '[가짜] 쌓기', line: '[가짜]띄어쓰기없이아주길게이어지는칸한줄' },
+            { label: '[가짜] 세기', line: '[가짜] 층마다 나누어 세기' },
+            { label: '[가짜] 정리', line: '[가짜] 층별 개수를 더하기' },
+          ],
+          band: '[가짜] 층마다 나누면 빠뜨리지 않습니다',
+        },
+        definition: '[가짜] 쌓은 모양을 층마다 나누어 개수를 세는 방법입니다.',
+        principle: '',
+        examples: ['[가짜] 계단 모양 블록을 셀 때 아래층부터 셉니다.', '[가짜] 상자를 쌓은 창고에서 층마다 셉니다.'],
+        ai: true,
+      },
+    },
+    images: [bundlePhoto(8), bundlePhoto(9)],
+    published_at: at(-2, 1),
+  }),
+];
+
 export const FAKE_POSTS = [
   post({
     id: 101,
@@ -851,6 +966,7 @@ export const FAKE_POSTS = [
   ...ADMISSION_POSTS,
   ...ROSTER_POSTS,
   ...BUNDLE_POSTS,
+  ...CONCEPT_POSTS,
 ];
 
 /** 빌드 뒤에 발행된 글(정적 페이지 없음) — 브라우저 가로채기 시험에서만 더한다. */

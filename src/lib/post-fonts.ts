@@ -42,12 +42,13 @@ function inlineText(nodes: readonly Inline[]): string {
 
 /** 글 페이지에 그려지는 글자를 글꼴별로 나눈다. 틀 요소(반 정보 표 · 예약 상자, post-template.ts)의 글자도 본문 글자에 든다. */
 export function postGlyphs(
-  post: Pick<Post, 'title' | 'body' | 'images' | 'attachments'> & Partial<Pick<Post, 'template' | 'template_data'>>,
+  post: Pick<Post, 'title' | 'body' | 'images' | 'attachments'> & Partial<Pick<Post, 'template' | 'template_data' | 'type' | 'category'>>,
   neighbors: readonly (Pick<PostSummary, 'title'> | null)[] = [],
   /** 센터 글이면 센터 이름(소식지 소식 카드 제목 위에 보인다). 다른 틀은 쓰지 않는다 */
   centerName: string | null = null,
 ): { title: string; text: string } {
-  const drawn = postBlocks({ template: post.template ?? null, template_data: post.template_data ?? null, body: post.body, images: post.images }, { reserveHref: '', centerName });
+  // 갈래 · 분류도 넘긴다: 틀 없는 수업 살펴보기 글의 [참고] 상자(post-concept.ts) 글자까지 화면과 같게 모은다
+  const drawn = postBlocks({ type: post.type, category: post.category, template: post.template ?? null, template_data: post.template_data ?? null, body: post.body, images: post.images }, { reserveHref: '', centerName });
   // 글 끝 틀 요소(tail — 사진 뒤 예약 상자)의 글자도 넣는다
   const all = [...drawn.blocks, ...drawn.tail];
   const blocks = all.flatMap((b): Block[] => (b.t === 'cta' || b.t === 'newsletter' || b.t === 'event' || b.t === 'facts' || b.t === 'admission' ? [] : b.t === 'classes' || b.t === 'roster' ? [b.table] : [b]));

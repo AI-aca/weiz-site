@@ -22,6 +22,7 @@ import {
   BUNDLE_POSTS,
   BUNDLE_TALL,
   CLASS_POSTS,
+  CONCEPT_POSTS,
   EV_CLOSED,
   EV_HUB,
   EV_OPEN,
@@ -125,8 +126,8 @@ test('센터 이야기 목록: 카드 · 분류 거르기 · 임시저장/다른
     const { page, errors, context } = await open('/songdo/stories/', width);
     await page.waitForFunction(() => [...document.querySelectorAll('[data-list] [data-slot="title"]')].some((el) => el.textContent === '[가짜] 빌드 뒤 발행된 글'));
     const titles = await page.locator('[data-list] [data-slot="title"]').allTextContents();
-    // 송도 센터 이야기 5(101~105) + 빌드 뒤 글 108 + 요점 상자 틀 글(수업 살펴보기 · 우수 학습노트) + 사진 묶음 글 251 · 252
-    assert.equal(titles.length, 6 + FACTS_POSTS.filter((p) => p.type === 'story').length + BUNDLE_POSTS.length);
+    // 송도 센터 이야기 5(101~105) + 빌드 뒤 글 108 + 요점 상자 틀 글(수업 살펴보기 · 우수 학습노트) + 사진 묶음 글 251 · 252 + [참고] 상자 글 241~243
+    assert.equal(titles.length, 6 + FACTS_POSTS.filter((p) => p.type === 'story').length + BUNDLE_POSTS.length + CONCEPT_POSTS.length);
     assert.ok(!titles.includes('[가짜] 임시저장 글') && !titles.includes('[가짜] 청라 이모저모'));
     assert.equal(await page.locator('[data-list] a', { hasText: '빌드 뒤 발행된 글' }).getAttribute('href'), '/songdo/stories/view/?no=108');
     assert.equal(await page.locator('[data-list] img[src="x"]').count(), 0);
@@ -2210,4 +2211,123 @@ test('방문자 events 조회는 정원(capacity) · 전체(*) 칸을 고르지 
   const events = urls.filter((u) => /\/rest\/v1\/events\?/.test(u));
   assert.ok(events.length > 0);
   assert.deepEqual(events.filter((u) => /capacity|select=\*/.test(u)), []);
+});
+
+/**
+ * [참고] 개념 상자(수업 살펴보기 P2, src/lib/post-concept.ts): 가짜 글 241(손으로 쓴 본문 [참고]) · 242(AI 글 비교 카드) · 243(AI 글 흐름 카드 4칸).
+ * 360 · 1280: 상자 보임 · 칸 글은 접힘 → 제목 줄 누르면 펼침 · 카드 칸 배치(360 위/아래 · 세로, 768 이상 좌/우 · 가로) · 넘침 0 · 가로 스크롤 0 · axe,
+ * 세 그리기 길(정적 글 = 대체 주소 = 관리자 미리보기) 같은 마크업. 캡처: reports/posts-fake/concept-{번호}-{폭}(-box|-open).png
+ */
+const CONCEPT_PATH = { 241: '/songdo/stories/241/', 242: '/songdo/stories/242/', 243: '/songdo/stories/243/' };
+
+async function conceptMetrics(page) {
+  return page.evaluate(() => {
+    const box = document.querySelector('.post-concept');
+    if (!box) return null;
+    const r = box.getBoundingClientRect();
+    const body = document.querySelector('[data-f="body"]').getBoundingClientRect();
+    const tops = (sel) => [...box.querySelectorAll(sel)].map((e) => Math.round(e.getBoundingClientRect().top));
+    const lefts = (sel) => [...box.querySelectorAll(sel)].map((e) => Math.round(e.getBoundingClientRect().left));
+    const more = box.querySelector('details');
+    return {
+      count: document.querySelectorAll('.post-concept').length,
+      width: Math.round(r.width),
+      bodyWidth: Math.round(body.width),
+      scroll: document.documentElement.scrollWidth - innerWidth,
+      out: [...box.querySelectorAll('*')].filter((e) => {
+        const b = e.getBoundingClientRect();
+        return b.width > 0 && (b.left < r.left - 0.5 || b.right > r.right + 0.5);
+      }).length,
+      title: box.querySelector('.post-concept__title')?.textContent ?? null,
+      open: more ? more.open : null,
+      toggle: box.querySelector('summary')?.textContent ?? null,
+      toggleH: Math.round(box.querySelector('summary')?.getBoundingClientRect().height ?? 0),
+      hiddenBody: more ? !box.querySelector('.post-concept__body').checkVisibility() : null,
+      pairTops: tops('.post-concept__pair > .post-concept__cell'),
+      pairLefts: lefts('.post-concept__pair > .post-concept__cell'),
+      stepTops: tops('.post-concept__steps > li'),
+      stepLefts: lefts('.post-concept__steps > li'),
+      bg: getComputedStyle(box).backgroundColor,
+      factsBg: document.querySelector('.post-facts') ? getComputedStyle(document.querySelector('.post-facts')).backgroundColor : null,
+      bodyH2: [...document.querySelectorAll('[data-f="body"] > h2')].map((h) => h.textContent),
+    };
+  });
+}
+
+test('[참고] 개념 상자: 가짜 글 241 · 242 · 243 — 360 · 1280 상자 · 접기/펼치기 · 카드 칸 배치 · 넘침 0 · axe · 세 그리기 길 같은 마크업 · 캡처', async () => {
+  const WANT = { 241: { title: '참고[가짜] 용해란?', card: null }, 242: { title: '참고[가짜] 직렬연결과 병렬연결이란?', card: 'compare' }, 243: { title: '참고[가짜] 층별로세기란?', card: 'flow' } };
+  for (const no of [241, 242, 243]) {
+    const src = CONCEPT_POSTS.find((p) => p.id === no);
+    for (const width of [360, 1280]) {
+      const at = `${no} ${width}`;
+      const { page, errors, context } = await open(CONCEPT_PATH[no], width);
+      const m = await conceptMetrics(page);
+      assert.ok(m, `${at}: 상자 없음`);
+      assert.equal(m.count, 1, `${at}: 상자 수`);
+      assert.equal(m.title, WANT[no].title);
+      assert.ok(Math.abs(m.width - m.bodyWidth) <= 1, `${at}: 상자 폭 = 본문 폭(${m.width} / ${m.bodyWidth})`);
+      assert.ok(m.scroll <= 0, `${at}: 가로 스크롤 ${m.scroll}`);
+      assert.equal(m.out, 0, `${at}: 상자 밖으로 넘친 요소`);
+      assert.equal(m.open, false, `${at}: 칸 글은 처음에 접힘`);
+      assert.equal(m.hiddenBody, true);
+      assert.equal(m.toggle, no === 243 ? '용어 뜻 · 생활 속 예' : '용어 뜻 · 원리 · 생활 속 예');
+      assert.ok(m.toggleH >= 44, `${at}: 펼치기 줄 높이 ${m.toggleH}`);
+      assert.notEqual(m.bg, m.factsBg, `${at}: 요점 상자와 다른 바탕`);
+      assert.ok(!m.bodyH2.some((t) => t.includes('[참고]')), `${at}: 본문에 [참고] 소제목이 남음`);
+      if (WANT[no].card === 'compare') {
+        const [a, b] = m.pairTops;
+        assert.ok(width < 768 ? b > a : a === b, `${at}: 비교 칸 ${width < 768 ? '위/아래' : '좌/우'} (${m.pairTops} / ${m.pairLefts})`);
+      }
+      if (WANT[no].card === 'flow') {
+        assert.equal(m.stepTops.length, 4);
+        const sorted = (xs) => xs.every((x, i) => i === 0 || x > xs[i - 1]);
+        assert.ok(width < 768 ? sorted(m.stepTops) : new Set(m.stepTops).size === 1 && sorted(m.stepLefts), `${at}: 흐름 칸 배치 ${m.stepTops} / ${m.stepLefts}`);
+      }
+      await axe(page, `참고 상자 ${at}`);
+      await unstick(page);
+      await page.screenshot({ path: path.join(SHOTS, `concept-${no}-${width}.png`), fullPage: true });
+      await page.locator('.post-concept').screenshot({ path: path.join(SHOTS, `concept-${no}-${width}-box.png`) });
+      // 제목 줄(펼치기)을 자판으로 펼친다
+      await page.locator('.post-concept summary').focus();
+      await page.keyboard.press('Enter');
+      const opened = await conceptMetrics(page);
+      assert.equal(opened.open, true, `${at}: Enter 로 펼침`);
+      assert.equal(opened.hiddenBody, false);
+      assert.equal(opened.out, 0, `${at}: 펼친 뒤 넘침`);
+      assert.ok(opened.scroll <= 0);
+      await axe(page, `참고 상자 펼침 ${at}`);
+      await page.locator('.post-concept').screenshot({ path: path.join(SHOTS, `concept-${no}-${width}-open.png`) });
+      assert.deepEqual(errors, [], at);
+      await context.close();
+
+      // 세 그리기 길 같은 마크업(정적 글 = 대체 주소 = 관리자 미리보기)
+      if (width !== 360) continue;
+      const s = await open(CONCEPT_PATH[no], width);
+      const want = await factsSlots(s.page);
+      assert.match(want.body, /<section class="post-concept">/);
+      await s.context.close();
+      const late = { ...src, id: no + 1000, title: `[가짜] 빌드 뒤 ${no}`, published_at: '2026-11-29T02:00:00.000Z' };
+      const q = await open(`/songdo/stories/view/?no=${late.id}`, width, { data: { ...DATA, posts: [...DATA.posts, late] } });
+      await q.page.locator('h1', { hasText: late.title }).waitFor({ timeout: STALL_WAIT_MS });
+      assert.deepEqual(await factsSlots(q.page), want, `${no}: 대체 주소가 정적 글과 다름`);
+      await q.context.close();
+      const p = await open('/songdo/stories/', width);
+      await p.page.evaluate(
+        ([post, url]) => {
+          window.__weizPostPreview = post;
+          const frame = document.createElement('iframe');
+          frame.src = url;
+          frame.id = 'pv';
+          frame.style.cssText = 'width:100%;height:600px';
+          document.body.append(frame);
+        },
+        [{ ...src, id: 0, status: 'draft' }, '/songdo/stories/view/?preview=1'],
+      );
+      const frame = p.page.frameLocator('#pv');
+      await frame.locator('h1', { hasText: src.title }).waitFor({ timeout: STALL_WAIT_MS });
+      assert.deepEqual(await factsSlots(frame), want, `${no}: 미리보기가 정적 글과 다름`);
+      assert.deepEqual(p.errors, []);
+      await p.context.close();
+    }
+  }
 });
