@@ -13,6 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AI_LIMITS, AI_LIMITS_FOR, aiTextCheck, CLASS_LOOK_LIMITS, maskInput, NAME_LISTS, personNames, personNameSuspects, principleOneHits, RULE_LABEL } from '../ai-guard.ts';
 import { LIVE_DRAFTS_2026_12_09 } from './ai-live-drafts.mjs';
+import { measureGrowth } from './linear-time.mjs';
 import { NAME_FORMS_MAIN } from './ai-name-main.mjs';
 import { NAME_FORMS_230 } from './ai-name-main-230.mjs';
 import { REVIEW_89_ROWS } from './ai-name-review-89.mjs';
@@ -518,29 +519,39 @@ test('⑦ 사람 이름 · 못 잡음(한계): 영문 · 다섯 자 이상 · �
   for (const [s, n] of [['원장 김가 발표', '김가'], ['원장 즙가짜 발표', '즙가짜'], ['원장 김정의 발표', '김정의'], ['꿈을 가진 학생이 발표합니다.', '가진']]) suspect(s, n);
 });
 
-test('⑦ 사람 이름 · 정규식이 긴 글(10만 자)에서 0.1초 안', () => {
-  const base = '청라센터에서 학부모님과 학생 여러분을 모시고 설명회를 엽니다. 원장 선생님 김가짜 학생 담임 선생님 학부모 상담 김○가 ';
-  const texts = [base.repeat(Math.ceil(100000 / base.length)).slice(0, 100000), '선생님 '.repeat(25000), '가'.repeat(100000), '원장'.repeat(50000)];
-  for (const t of texts) {
-    // 한 번 먼저 돌려 JIT 컴파일 · 낱말 판정 담아 두기를 잰 시간에서 뺀다(기준 200ms · 100ms 는 그대로)
-    principleOneHits(t);
-    maskInput(t);
-    let best = Infinity;
-    for (let i = 0; i < 3; i++) {
-      const s = performance.now();
-      principleOneHits(t);
-      maskInput(t);
-      best = Math.min(best, performance.now() - s);
-    }
-    assert.ok(best < 200, `principleOneHits + maskInput ${best.toFixed(1)}ms`);
-    let one = Infinity;
-    for (let i = 0; i < 3; i++) {
-      const s = performance.now();
-      principleOneHits(t);
-      one = Math.min(one, performance.now() - s);
-    }
-    assert.ok(one < 100, `principleOneHits ${one.toFixed(1)}ms`);
+// 예전에는 한 번(가장 빠른 3번) 재서 "0.1초 안"으로 봤으나 PC 가 바쁠 때 한 번씩 떨어졌다(혼자 돌리면 통과).
+// 재는 뜻(정규식이 폭발하지 않음 — 글 길이에 선형)은 그대로 두고, 5만 자 → 10만 자 시간 비로 본다(linear-time.mjs — 번갈아 4번씩 재어 가장 빠른 값).
+const repeatTo = (unit) => (n) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n);
+const LONG_TEXTS = {
+  안내문: repeatTo('청라센터에서 학부모님과 학생 여러분을 모시고 설명회를 엽니다. 원장 선생님 김가짜 학생 담임 선생님 학부모 상담 김○가 '),
+  '선생님 반복': repeatTo('선생님 '),
+  '한 글자 반복': repeatTo('가'),
+  '원장 반복': repeatTo('원장'),
+};
+
+test('⑦ 사람 이름 · 정규식이 긴 글(5만 자 → 10만 자)에서 길이에 선형(폭발하지 않음)', () => {
+  for (const [label, make] of Object.entries(LONG_TEXTS)) {
+    const r = measureGrowth((t) => (principleOneHits(t), maskInput(t)), make, { n: 50000, reps: 4 });
+    assert.ok(r.ok, `${label} · principleOneHits + maskInput: ${r.why}`);
   }
+});
+
+test('선형 시간 도우미 자가 시험: 일부러 느린(제곱) 정규식은 떨어지고, 선형 정규식은 통과', () => {
+  const as = (n) => 'a'.repeat(n);
+  // /a+b/g 는 b 가 없는 a 줄에서 자리마다 끝까지 훑는다 — 길이 2배면 시간 약 4배
+  const slow = measureGrowth((t) => [...t.matchAll(/a+b/g)], as, { n: 3000 });
+  assert.equal(slow.ok, false, `제곱 정규식이 통과하면 안 됩니다: ${slow.why}`);
+  const countA = (t) => {
+    const re = /a/g;
+    let c = 0;
+    while (re.exec(t)) c++;
+    return c;
+  };
+  const fast = measureGrowth(countA, as, { n: 100000 });
+  assert.ok(fast.ok, `선형 정규식은 통과해야 합니다: ${fast.why}`);
+  // 폭발 막이: 상한을 넘으면 비와 상관없이 실패
+  const capped = measureGrowth(countA, as, { n: 100000, ceilingMs: 0 });
+  assert.equal(capped.ok, false, capped.why);
 });
 
 // ── 성능 고침(정규식 → 찾기)의 같은 결과 시험: 예전 코드를 여기 그대로 두고 새 코드와 견준다 ──
