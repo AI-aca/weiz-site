@@ -34,6 +34,7 @@ import {
   settleCall,
   sumTokens,
   TOTAL_MAX_CALLS,
+  uniqueScenes,
 } from './lib.mjs';
 
 const photos = (n, extra = {}) => Array.from({ length: n }, (_, i) => ({ n: i + 1, kind: 'drawn', faces: 0, boxes: 0, ...extra }));
@@ -95,6 +96,9 @@ test('한 판 계획: 묶음마다 2번, F5 는 답함 · 건너뜀, 거절 확�
   assert.deepEqual(plan.filter((p) => p.fx === 'F5').map((p) => p.answerMode), ['answer', 'skip']);
   assert.deepEqual(plan.filter((p) => p.probe).map((p) => [p.key, p.probe.expect]), [['F3-1', 'look_too_many_photos'], ['F6-1', 'look_photo_unchecked']]);
   assert.deepEqual(roundPlan(d, ['F5']).map((p) => p.key), ['F5-1', 'F5-2']);
+  // 번 키만 주면 그 번만(한 번만 다시 부르기)
+  assert.deepEqual(roundPlan(d, ['F5-2']).map((p) => [p.key, p.answerMode]), [['F5-2', 'skip']]);
+  assert.deepEqual(roundPlan(d, ['F1', 'F3-2']).map((p) => p.key), ['F1-1', 'F1-2', 'F3-2']);
 });
 
 test('요청 본문: 가짜 표시는 가짜 판에서만 메모 앞에, 처음 걸음에는 facts · answers 없음', () => {
@@ -151,6 +155,15 @@ test('합격 조건 기계 판정(판 b): 본문 500~650 · 단계 3~5 · 한 �
   assert.equal(rep3.repeat, true);
   assert.ok(rep3.notes.some((n) => n.includes('반복 사진이 한 묶음에 있음') && n.includes('원래 7·8') && n.includes('원래 3·4') && n.includes('원래 13·14')), rep3.notes.join(' / '));
   assert.equal(J(f3, draft(ok, [{ photos: [1, 3] }, { photos: [5, 6] }, { photos: [9, 10] }, { photos: [11] }])).c2, true, '반복 없이 한 장씩 고름');
+  // 2판 F3: 반복 사진을 버리고 장면마다 한 장(보낸 6 = 원래 7 · 보낸 3 = 원래 3 은 반복이 함께 간 장면) — 고유 장면 수로 보고 반복을 버린 한 장 묶음은 세지 않는다
+  assert.equal(uniqueScenes(f3), 8);
+  for (const steps of [[{ photos: [6] }, { photos: [3] }, { photos: [10] }, { photos: [9, 11] }], [{ photos: [6] }, { photos: [3] }, { photos: [9, 10, 11] }]]) {
+    const r = J(f3, draft(ok, steps));
+    assert.equal(r.c2, true, r.notes.join(' / '));
+  }
+  // 반복이 없는 장면을 한 장씩 쪼개면 그대로 실패
+  const split = J(f3, draft(ok, [{ photos: [5] }, { photos: [8] }, { photos: [9] }, { photos: [10, 11] }]));
+  assert.ok(split.c2 === false && split.notes.some((n) => n.includes('고유 장면 8개 · 사진 12장인데 묶음 4개 중 3개가 1장')), split.notes.join(' / '));
   assert.throws(() => checkFixtures(doc([fx('F3', { photos: photos(3).map((p) => (p.n === 2 ? { ...p, same_as: 2 } : p)) })])), /same_as/);
   // 짧게 안내: 모두 건너뛴 번만 받는다(650 이하 · 단계 1 이상). 다른 번의 짧게 안내는 실패
   const shortRes = draft('가'.repeat(220), [{ photos: [1, 2] }, { photos: [3] }], { short: true });
