@@ -25,6 +25,7 @@ import { writeConceptScenarios } from './write-concept.e2e.mjs';
 import { reviewBigScenarios } from './review-big.e2e.mjs';
 import { lookWriteScenarios } from './look-write.e2e.mjs';
 import { mediaKeepScenarios } from './media-keep.e2e.mjs';
+import { slowFnScenarios } from './slow-fn.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'editor', 'after');
 const PORT = Number(process.env.EDITOR_MOCK_PORT ?? 4406);
@@ -780,6 +781,8 @@ async function main() {
     // 수업 살펴보기 [참고] 지키기 · 확인 관문(P5 PR-1, write-concept.e2e.mjs, 캡처 reports/write-concept/)
     await writeConceptScenarios({ scenario, newPage, ref, base: BASE });
     await lookWriteScenarios({ scenario, newPage, ref, base: BASE });
+    // 늦은 서버 함수 응답(12초): 자료 읽기 · AI 대표 이미지 — 연결의 10초 제한이 서버 함수에 다시 걸리면 실패(2026-12-17)
+    await slowFnScenarios({ scenario, newPage, ref, base: BASE });
     await mediaKeepScenarios({ scenario, newPage, ref, base: BASE, out: OUT });
     // 원장님 확인 대기 미리보기 [크게 보기](flow-fix-d (나), review-big.e2e.mjs, 캡처 reports/review-big/)
     await reviewBigScenarios({ scenario, newPage, ref, base: BASE });
