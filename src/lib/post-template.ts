@@ -117,8 +117,11 @@ export interface TemplateDef {
 
 export const SUBJECTS = ['수학', '과학'] as const;
 export const DAYS = ['월', '화', '수', '목', '금', '토', '일'] as const;
-/** 반 수 한도(입력 화면 · 검증) */
-export const MAX_CLASSES = 20;
+/**
+ * 반 수 한도(입력 화면 · 검증 · ai-write 요청 — supabase/functions/ai-write/request.ts MAX_CLASSES 와 같은 값).
+ * 20 → 40(계획서 Mf8Qz3Lk6Rt2Wn9 3절 · P4 — 자료로 만들기 반 표 40줄, 결정 C3 "가": 40개에서 멈추고 안내). 방문자 화면은 표 하나라 줄만 늘어난다.
+ */
+export const MAX_CLASSES = 40;
 
 /** 학급개설안내 반 한 줄의 칸 */
 export const CLASS_FIELDS: readonly TemplateField[] = [
