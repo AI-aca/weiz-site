@@ -9,6 +9,9 @@
  *   [글자](https://…) 링크 (http·https 만. 그냥 적은 주소도 링크가 된다)
  *   ![설명](https://…) 그 줄에 이미지 (http·https 만. 본문 이미지와 같은 주소면 그 이미지를 이 자리에 둔다)
  *   [이미지 2]        그 줄에 "본문 이미지" 2번째 장 (images 칸)
+ *   [이미지 2 3 4]    사진 묶음: 띄어 쓴 번호들(계획서 Kc7Lq2Wx9Tn4Rb8 8-1). 없는 번호는 건너뛰고, 한 묶음 안 같은 사진은 한 번만.
+ *   [이미지 1]        빈 줄 없이 이어진 사진 줄(위 두 꼴 · 그림 줄 모두)도 한 묶음이다. 남은 장이 1장이면 지금처럼 한 장.
+ *   [이미지 2]        묶음은 격자(2 · 3 · 4 · 5장 이상)로 그리고, 사진을 누르면 크게 본다(components/posts/lightbox.ts). 빈 줄로 나누면 따로.
  *   | 머리 | 머리 |      표: 첫 줄은 머리 줄, 둘째 줄은 나눔 줄(| --- | --- |), 그 아래 줄마다 자료 줄.
  *   | --- | --- |      칸 병합 없음. 칸 안에서는 굵게·링크만. 칸 글자의 | 는 \| 로 적는다.
  *   | 값 | 값 |        자료 줄의 칸 수는 머리 줄에 맞춘다(모자라면 빈 칸, 넘치면 버림). 나눔 줄이 없으면 표가 아니라 글자다.
@@ -31,11 +34,22 @@ export type Inline =
   | { t: 'strong'; c: Inline[] }
   | { t: 'link'; href: string; v: string };
 
+/** 사진 묶음의 한 장. thumb 는 검사를 통과한 작은 판 주소만(checkedThumb) */
+export interface GalleryItem {
+  src: string;
+  alt: string;
+  width?: number;
+  height?: number;
+  thumb?: string;
+}
+
 export type Block =
   | { t: 'p'; c: Inline[] }
   | { t: 'h'; level: 2 | 3; c: Inline[] }
   | { t: 'list'; ordered: boolean; items: Inline[][] }
   | { t: 'img'; src: string; alt: string; width?: number; height?: number }
+  /** 사진 묶음(2장 이상). 1장이면 parseBody 가 img 로 바꾼다 */
+  | { t: 'gallery'; items: GalleryItem[] }
   /** 머리 줄 1줄 + 자료 줄. 모든 줄의 칸 수는 head.length 와 같다. */
   | { t: 'table'; head: Inline[][]; rows: Inline[][][] }
   /** 접는 명단(제목 + 표 하나). open: 처음부터 펼침 */
@@ -156,13 +170,77 @@ const HEADING = /^(#{1,3})\s+(.+)$/;
 const BULLET = /^\s*[-*]\s+(.+)$/;
 const ORDERED = /^\s*\d+[.)]\s+(.+)$/;
 const IMAGE_LINE = /^!\[([^\]\n]*)\]\(([^)\s]+)\)$/;
-const IMAGE_REF = /^\[이미지\s*(\d+)\]$/;
+/** [이미지 2] · [이미지 2 3 4](띄어 쓴 번호) */
+const IMAGE_REF = /^\[이미지\s*(\d+(?:\s+\d+)*)\]$/;
+
+// ── 작은 판(thumb) 검사 ─────────────────────────────────
+// 관리자 사진 칸은 원본 {폴더}/{uuid}.{webp|jpg} 옆에 작은 판 {폴더}/{uuid}.w800.{webp|jpg} 를 올린다(src/lib/admin/media.ts thumbPath).
+// 글 자료의 thumb 가 이 꼴(같은 폴더 · 같은 uuid · .w800.)이 아니면 쓰지 않는다 — 얼굴 가리기를 거치지 않은 다른 그림이
+// thumb 로 끼어들어 격자에 보이지 않게(PR #159 채점 메모). 주소에 쉼표 · 빈칸이 있으면 srcset 이 깨지므로 그런 주소도 거른다.
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const ORIGINAL_FILE = new RegExp(String.raw`^(https?://[^?#,\s]+/)(${UUID})\.(?:webp|jpe?g|png)$`, 'i');
+const THUMB_FILE = new RegExp(String.raw`^(https?://[^?#,\s]+/)(${UUID})\.w800\.(?:webp|jpe?g)$`, 'i');
+/** 작은 판 긴 변(src/lib/admin/media.ts THUMB_EDGE 와 같은 값) */
+export const THUMB_EDGE = 800;
+
+/** 이 사진의 작은 판 주소(검사 통과)나 undefined */
+export function checkedThumb(img: Pick<PostImage, 'url' | 'thumb'>): string | undefined {
+  if (!img.thumb) return undefined;
+  const o = ORIGINAL_FILE.exec(img.url);
+  const t = THUMB_FILE.exec(img.thumb);
+  return o && t && o[1] === t[1] && o[2].toLowerCase() === t[2].toLowerCase() ? img.thumb : undefined;
+}
+
+/** 본문 이미지(images 칸) 한 장 → 묶음 한 장 */
+export function galleryItem(img: PostImage): GalleryItem {
+  const thumb = checkedThumb(img);
+  return { src: img.url, alt: img.alt, width: img.width, height: img.height, ...(thumb ? { thumb } : {}) };
+}
+
+/**
+ * 묶음 → 블록: 0장은 없음, 1장은 지금과 같은 한 장(img — 작은 판은 쓰지 않음), 2장 이상은 묶음.
+ * dedupe: 묶음 안 같은 주소는 한 번만(계획서 8-1). 해석(parseBody)은 그대로 두고 묶음으로 그릴 때(keepImages) 거른다 —
+ * 묶음을 쓰지 않는 글(unbundle)은 옛 글처럼 같은 사진 줄을 두 번 그린다.
+ */
+function galleryBlock(all: GalleryItem[], dedupe = true): Block | null {
+  const items = dedupe ? all.filter((it, i) => all.findIndex((o) => o.src === it.src) === i) : all;
+  if (items.length === 0) return null;
+  if (items.length > 1) return { t: 'gallery', items };
+  const { src, alt, ...rest } = items[0];
+  const size = 'width' in rest || 'height' in rest ? { width: rest.width, height: rest.height } : {};
+  return { t: 'img', src, alt, ...size };
+}
+
+/** 묶음을 한 장씩으로 푼다(묶음을 쓰지 않는 글 — 공지사항 · 입시정보, post-template.ts postBlocks). 지금과 같은 마크업 */
+export function unbundle(blocks: readonly Block[]): Block[] {
+  return blocks.flatMap((b) => (b.t === 'gallery' ? b.items.map((it) => galleryBlock([it], false)!) : [b]));
+}
+
+/**
+ * 본문 그림 중 keep 이 받는 주소만 남긴다(센터 이야기 거르기, post-template.ts postBlocks). 묶음 안 장도 하나씩 보고,
+ * 남은 장이 1장이면 한 장, 0장이면 묶음째 뺀다.
+ */
+export function keepImages(blocks: readonly Block[], keep: (src: string) => boolean): Block[] {
+  const out: Block[] = [];
+  for (const b of blocks) {
+    if (b.t === 'img') {
+      if (keep(b.src)) out.push(b);
+    } else if (b.t === 'gallery') {
+      const g = galleryBlock(b.items.filter((it) => keep(it.src)));
+      if (g) out.push(g);
+    } else out.push(b);
+  }
+  return out;
+}
 
 export function parseBody(src: string | null | undefined, images: readonly PostImage[] = []): ParsedBody {
   const blocks: Block[] = [];
   const placed = new Set<number>();
   let para: string[] = [];
   let list: { ordered: boolean; items: Inline[][] } | null = null;
+  /** 지금 이어 붙는 사진 묶음과 그 마지막 줄 번호 */
+  let group: Extract<Block, { t: 'gallery' }> | null = null;
+  let lastImageLine = -2;
 
   const flushPara = () => {
     if (!para.length) return;
@@ -223,24 +301,37 @@ export function parseBody(src: string | null | undefined, images: readonly PostI
       blocks.push({ t: 'h', level: heading[1].length === 3 ? 3 : 2, c: parseInline(heading[2]) });
       continue;
     }
+    // 그림 줄 · [이미지 N …] 줄: 빈 줄 없이 이어지면 한 묶음. 1장 묶음은 끝에서 한 장(img)으로(같은 주소 거르기는 keepImages).
     const image = IMAGE_LINE.exec(line);
     const imageUrl = image ? safeUrl(image[2]) : null;
-    if (image && imageUrl) {
-      flush();
-      // 본문 이미지(images 칸)와 같은 주소면 그 자리에 놓인 것으로 본다(아래에 다시 붙이지 않음).
-      const known = images.findIndex((img) => img.url === imageUrl);
-      if (known >= 0) placed.add(known);
-      const size = known >= 0 ? { width: images[known].width, height: images[known].height } : {};
-      blocks.push({ t: 'img', src: imageUrl, alt: image[1].trim(), ...size });
-      continue;
-    }
-    const ref = IMAGE_REF.exec(line);
-    const refIndex = ref ? Number(ref[1]) - 1 : -1;
-    if (ref && images[refIndex]) {
-      flush();
-      const img = images[refIndex];
-      blocks.push({ t: 'img', src: img.url, alt: img.alt, width: img.width, height: img.height });
-      placed.add(refIndex);
+    const ref = image ? null : IMAGE_REF.exec(line);
+    const refs = ref
+      ? ref[1]
+          .split(/\s+/)
+          .map((n) => Number(n) - 1)
+          .filter((n) => images[n])
+      : [];
+    if ((image && imageUrl) || refs.length) {
+      const items: GalleryItem[] = [];
+      if (image && imageUrl) {
+        // 본문 이미지(images 칸)와 같은 주소면 그 자리에 놓인 것으로 본다(아래에 다시 붙이지 않음).
+        const known = images.findIndex((img) => img.url === imageUrl);
+        if (known >= 0) placed.add(known);
+        const size = known >= 0 ? { width: images[known].width, height: images[known].height } : {};
+        const thumb = known >= 0 ? checkedThumb(images[known]) : undefined;
+        items.push({ src: imageUrl, alt: image[1].trim(), ...size, ...(thumb ? { thumb } : {}) });
+      }
+      for (const n of refs) {
+        items.push(galleryItem(images[n]));
+        placed.add(n);
+      }
+      if (!(group && lastImageLine === i - 1 && blocks[blocks.length - 1] === group)) {
+        flush();
+        group = { t: 'gallery', items: [] };
+        blocks.push(group);
+      }
+      group.items.push(...items);
+      lastImageLine = i;
       continue;
     }
     const bullet = BULLET.exec(raw);
@@ -257,7 +348,8 @@ export function parseBody(src: string | null | undefined, images: readonly PostI
     para.push(line);
   }
   flush();
-  return { blocks, placed };
+  // 1장 묶음은 지금과 같은 한 장으로(옛 글 [이미지 N] 한 줄 · 그림 줄 한 줄은 마크업이 바뀌지 않는다)
+  return { blocks: blocks.flatMap((b) => (b.t === 'gallery' ? (galleryBlock(b.items, false) ?? []) : [b])), placed };
 }
 
 /** 본문에 놓이지 않은 본문 이미지(본문 아래에 순서대로 붙일 것). */
@@ -299,6 +391,73 @@ export function figureHtml(img: { src: string; alt: string; width?: number; heig
   const size = img.width && img.height ? ` width="${img.width}" height="${img.height}"` : '';
   const caption = img.alt ? `<figcaption>${escapeHtml(img.alt)}</figcaption>` : '';
   return `<figure class="post-figure"><img src="${escapeHtml(img.src)}" alt="${escapeHtml(img.alt)}"${size} loading="lazy" decoding="async">${caption}</figure>`;
+}
+
+// ── 사진 묶음(계획서 Kc7Lq2Wx9Tn4Rb8 8-2) ─────────────────────
+// 6칸 격자(PostArticle.astro .post-bundle). 칸 모양은 장수로 정한다 — 한 곳(bundleCells)에서 정해 빌드 · 브라우저가 같은 마크업을 낸다.
+//   2장: 반 · 반(4:3)                       4장: 2×2(4:3)
+//   3장: 360px 위 1장 크게(16:9, 전체 폭) + 아래 2칸 / 768px 이상 3칸 한 줄(4:3)
+//   5장 이상: 한 줄 3칸(4:3). 3으로 나눈 나머지가 2면 끝 2장, 1이면 끝 4장을 반 칸(2×2)으로 — 끝 줄이 비지 않게.
+// 세로 사진(높이 > 폭)은 잘리면 교재 글자 · 노트가 끊기므로 칸 안에 다 보이게(contain, 옅은 바탕 — is-tall).
+
+/** 칸 모양: third 3분의 1 · half 반 · lead(3장 묶음 첫 장: 휴대폰 전체 폭, 768 이상 3분의 1) · pair(3장 묶음 나머지: 휴대폰 반, 768 이상 3분의 1) */
+export type BundleCell = 'third' | 'half' | 'lead' | 'pair';
+
+export function bundleCells(n: number): BundleCell[] {
+  if (n === 3) return ['lead', 'pair', 'pair'];
+  if (n <= 4) return Array.from({ length: n }, () => 'half');
+  const halves = n % 3 === 2 ? 2 : n % 3 === 1 ? 4 : 0;
+  return Array.from({ length: n }, (_, i) => (i >= n - halves ? 'half' : 'third'));
+}
+
+/** 칸 모양별 sizes(본문 폭 720px, 휴대폰은 화면 폭) — 작은 판(800w)과 원본 중 고를 때 */
+const CELL_SIZES: Record<BundleCell, string> = {
+  third: '(min-width: 768px) 240px, 34vw',
+  half: '(min-width: 768px) 360px, 50vw',
+  lead: '(min-width: 768px) 240px, 100vw',
+  pair: '(min-width: 768px) 240px, 50vw',
+};
+
+/** 묶음 한 장의 그림 속성(순서 고정): 작은 판이 있으면 src 는 작은 판, 크기를 알면 srcset 에 작은 판 · 원본 */
+export function bundleImgAttrs(it: GalleryItem, cell: BundleCell): [string, string][] {
+  const attrs: [string, string][] = [['src', it.thumb ?? it.src]];
+  if (it.thumb && it.width && it.height && Math.max(it.width, it.height) > THUMB_EDGE) {
+    const small = Math.round((it.width * THUMB_EDGE) / Math.max(it.width, it.height));
+    attrs.push(['srcset', `${it.thumb} ${small}w, ${it.src} ${it.width}w`], ['sizes', CELL_SIZES[cell]]);
+  }
+  attrs.push(['alt', it.alt]);
+  if (it.width && it.height) attrs.push(['width', String(it.width)], ['height', String(it.height)]);
+  attrs.push(['loading', 'lazy'], ['decoding', 'async']);
+  return attrs;
+}
+
+/** 묶음 한 장 링크의 속성(순서 고정). 링크 주소는 원본 — 스크립트가 없으면 원본 그림으로 간다 */
+export function bundleLinkAttrs(it: GalleryItem, cell: BundleCell, i: number): [string, string][] {
+  const tall = it.width && it.height && it.height > it.width ? ' is-tall' : '';
+  return [
+    ['class', `post-bundle__item post-bundle__item--${cell}${tall}`],
+    ['href', it.src],
+    ['data-lb', ''],
+    ['aria-label', `사진 ${i + 1} 크게 보기${it.alt ? `: ${it.alt}` : ''}`],
+  ];
+}
+
+const BUNDLE_LABEL = (n: number) => `사진 ${n}장 묶음`;
+
+const attrHtml = (attrs: readonly [string, string][]) => attrs.map(([k, v]) => (v === '' ? ` ${k}=""` : ` ${k}="${escapeHtml(v)}"`)).join('');
+
+export function bundleHtml(items: readonly GalleryItem[]): string {
+  const cells = bundleCells(items.length);
+  const links = items
+    .map((it, i) => `<a${attrHtml(bundleLinkAttrs(it, cells[i], i))}><img${attrHtml(bundleImgAttrs(it, cells[i]))}></a>`)
+    .join('');
+  return `<div class="post-bundle" role="group" aria-label="${escapeHtml(BUNDLE_LABEL(items.length))}">${links}</div>`;
+}
+
+/** 본문 아래 사진 칸: 묶음으로(센터 이야기 2장 이상) 또는 지금처럼 한 장씩 */
+export function galleryHtml(images: readonly PostImage[], bundle: boolean): string {
+  if (bundle && images.length > 1) return bundleHtml(images.map(galleryItem));
+  return images.map((img) => figureHtml({ src: img.url, alt: img.alt, width: img.width, height: img.height })).join('\n');
 }
 
 /**
@@ -350,6 +509,8 @@ export function blocksToHtml(blocks: readonly Block[]): string {
         }
         case 'img':
           return figureHtml(b);
+        case 'gallery':
+          return bundleHtml(b.items);
         case 'table':
           return tableHtml(b);
         case 'roster':
@@ -409,6 +570,30 @@ export function figureDom(doc: Document, img: { src: string; alt: string; width?
     figure.append(cap);
   }
   return figure;
+}
+
+/** bundleHtml 과 같은 모양(브라우저, 속성 순서까지 같게 setAttribute) */
+export function bundleDom(doc: Document, items: readonly GalleryItem[]): HTMLElement {
+  const box = doc.createElement('div');
+  box.setAttribute('class', 'post-bundle');
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-label', BUNDLE_LABEL(items.length));
+  const cells = bundleCells(items.length);
+  items.forEach((it, i) => {
+    const a = doc.createElement('a');
+    for (const [k, v] of bundleLinkAttrs(it, cells[i], i)) a.setAttribute(k, v);
+    const img = doc.createElement('img');
+    for (const [k, v] of bundleImgAttrs(it, cells[i])) img.setAttribute(k, v);
+    a.append(img);
+    box.append(a);
+  });
+  return box;
+}
+
+/** galleryHtml 과 같은 모양(브라우저) */
+export function galleryDom(doc: Document, images: readonly PostImage[], bundle: boolean): HTMLElement[] {
+  if (bundle && images.length > 1) return [bundleDom(doc, images.map(galleryItem))];
+  return images.map((img) => figureDom(doc, { src: img.url, alt: img.alt, width: img.width, height: img.height }));
 }
 
 /** tableHtml 과 같은 모양(브라우저, textContent 만) */
@@ -485,6 +670,7 @@ export function rosterDom(doc: Document, b: Extract<Block, { t: 'roster' }>): HT
 export function blocksDom(doc: Document, blocks: readonly Block[]): HTMLElement[] {
   return blocks.map((b) => {
     if (b.t === 'img') return figureDom(doc, b);
+    if (b.t === 'gallery') return bundleDom(doc, b.items);
     if (b.t === 'table') return tableDom(doc, b);
     if (b.t === 'roster') return rosterDom(doc, b);
     if (b.t === 'list') {

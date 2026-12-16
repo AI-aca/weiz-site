@@ -37,9 +37,11 @@ import {
   blocksDom,
   blocksToHtml,
   escapeHtml,
-  figureDom,
-  figureHtml,
+  galleryDom,
+  galleryHtml,
+  keepImages,
   parseBody,
+  unbundle,
   remainingImages,
   tableDom,
   tableHtml,
@@ -1051,8 +1053,9 @@ export function postBlocks(post: RenderInput, options: RenderOptions): Rendered 
   const { placed } = parsed;
   // 센터 이야기 글: 본문 그림 줄 `![설명](주소)`은 이 글 사진 칸(images)에 있는 주소만 그린다 — 사진 칸은 관리자 화면에서 얼굴 가리기를
   // 거친 사진만 받는다(src/lib/admin/template-gate.ts photoGate). 관리자 화면을 거치지 않고 들어온 글의 바깥 그림이 보이지 않게(PR #159 X1).
-  // 공지사항 · 입시정보 글은 지금대로.
-  const blocks = post.type === 'story' ? parsed.blocks.filter((b) => b.t !== 'img' || images.some((img) => img.url === b.src)) : parsed.blocks;
+  // 사진 묶음(계획서 Kc7Lq2Wx9Tn4Rb8 8절)은 센터 이야기 글만(bundledGallery): 묶음 안의 장도 한 장씩 같은 규칙으로 거른다(post-body.ts keepImages).
+  // 공지사항 · 입시정보 글은 지금대로 — 이어진 사진 줄도 한 장씩(unbundle, 옛 글 마크업 그대로).
+  const blocks = bundledGallery(post) ? keepImages(parsed.blocks, (src) => images.some((img) => img.url === src)) : unbundle(parsed.blocks);
   const gallery = remainingImages(images, placed);
   const check = validateTemplate(post);
   if (check.kind === 'newsletter' && check.ok) {
@@ -1211,6 +1214,14 @@ function admissionBlocks(
   return hasGallery ? { blocks: out, tail: [cta], cta: true } : { blocks: [...out, cta], tail: [], cta: true };
 }
 
+/**
+ * 사진 묶음을 쓰는 글인지(본문 속 묶음 · 본문 아래 사진 칸을 묶음 하나로): 센터 이야기(수업 살펴보기 · 학습노트 · 이모저모 — 사진이 여러 장인 글,
+ * 계획서 Kc7Lq2Wx9Tn4Rb8 7-2). 공지사항 · 입시정보의 안내 그림은 글자가 든 그림이 많아 잘리지 않게 지금처럼 한 장씩.
+ */
+export function bundledGallery(post: Pick<RenderInput, 'type'>): boolean {
+  return post.type === 'story';
+}
+
 // ── 출력 1: HTML 문자열(빌드) ─────────────────────────────
 
 function ctaHtml(b: CtaBlock): string {
@@ -1246,7 +1257,7 @@ export function postToHtml(post: RenderInput, options: RenderOptions): { body: s
   const r = postBlocks(post, options);
   return {
     body: postBlocksToHtml(r.blocks),
-    gallery: r.gallery.map((img) => figureHtml({ src: img.url, alt: img.alt, width: img.width, height: img.height })).join('\n'),
+    gallery: galleryHtml(r.gallery, bundledGallery(post)),
     tail: postBlocksToHtml(r.tail),
     cta: r.cta,
     check: r.check,
@@ -1296,7 +1307,7 @@ export function renderPost(body: HTMLElement, gallery: HTMLElement | null, post:
   const doc = body.ownerDocument;
   const r = postBlocks(post, options);
   body.replaceChildren(...postBlocksDom(doc, r.blocks));
-  gallery?.replaceChildren(...r.gallery.map((img) => figureDom(doc, { src: img.url, alt: img.alt, width: img.width, height: img.height })));
+  gallery?.replaceChildren(...galleryDom(doc, r.gallery, bundledGallery(post)));
   tail?.replaceChildren(...postBlocksDom(doc, r.tail));
   return r;
 }
