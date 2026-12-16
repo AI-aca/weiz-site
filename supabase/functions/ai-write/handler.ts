@@ -64,7 +64,9 @@
  *  again_reason      | 다시 만들기 고칠 점(100자, 선택)
  *  name_answers · screen_masked | 다른 틀과 같음(이름 물음 — 확인 필요 응답 { reason: 'confirm', code: 'name_confirm', suspects[{ field: lesson · activity · memo · again · fact · answer, item? }] }).
  *                    | item = 요청 배열 번호(0부터 — activity 는 빈 줄 포함 화면 칸 번호, fact 는 data.facts, answer 는 data.answers). AI 글 · 자료표의 낱말은 아래 name_suspects
- *  (되묻기 한 번)    | 요청 칸 없음 — 서버가 이 글의 앞선 기록(ai_runs 물음 응답)으로 판단한다. 물은 적이 있으면 first 도 물음 없이 글(응답 asked_before: true)
+ *  (되묻기 한 번)    | 요청 칸 없음. 답을 받은 뒤(answers · again)에는 응답 모양에 물음 칸이 없어 다시 묻지 않는다. first 는 앞서 물었던 글이어도
+ *                    | 다시 물을 수 있다(창을 닫았다 다시 누른 경우 — 물음을 보여 줬다는 것만으로 답 없이 글을 쓰지 않음, 실제 AI 1판 F5-2 뒤 2026-12-16).
+ *                    | asked_before 는 알림만(앞선 기록에 물음 응답이 있었는가)
  *
  *  응답(HTTP 200)    | 모양
  *  ------------------|------------------------------------------------------------------------------------------------
@@ -102,17 +104,18 @@
  *                    |   호출 2 · 다시 만들기는 요청 그대로(가린 뒤). 화면은 줄을 보이고 선생님이 지울 수 있게 한다
  *  groups            | 사진 묶음 제안(호출 1 만, [[1, 2], [3, 4, 5]] — 올린 차례). 글의 묶음은 parts.steps[].photos
  *  dropped           | 응답에서 버린 수 { facts, groups, questions, choices }(모양이 틀린 줄)
- *  short             | 본문(묶음 줄 뺀 글, 띄어쓰기 포함) 400자 미만 · 단계 3개 미만 · 사진 3장 미만이면 true(막지 않음).
+ *  short             | 자료가 적으면 true(막지 않음, look-check.ts lookShort): 물음을 모두 건너뜀 · 단계 3개 미만 · 사진 3장 미만 ·
+ *                    |   한 일과 메모가 합쳐 2줄 이하 + 답한 물음 없음 + 본문 500자(목표 하한) 미만. (2026-12-16 전에는 본문 400자 미만도 true 였다 — 이제 그 경우는 경고 look_body_short)
  *                    |   true 면 short_message '자료가 적어 짧게 만들었습니다.'(노란 안내)
  *  hits · warns      | [{ rule, field: 'title' | 'summary' | 'body' | 'concept', where, sentence, match, why, level }]. rule 은 aiTextCheck 규칙 ·
  *                    |   말투(haeyo · request_ending · exaggeration) · evidence_missing · evidence_unknown · reaction · other_org · look_voice ·
- *                    |   look_ending · look_results · name_suspect · photos · steps · length · concept_topic · concept_card, 경고 look_unsupported ·
+ *                    |   look_ending · look_results · name_suspect · photos · steps · length · concept_topic · concept_card, 경고 look_unsupported · look_body_short ·
  *                    |   person_name_suspect(look-check.ts 머리말)
- *                    |   where 값: title · summary · body(자리를 못 찾은 본문) · intro · step1 ~ step4 · closing · concept(글 합계) · concept.title ·
+ *                    |   where 값: title · summary · body(자리를 못 찾은 본문) · intro · step1 ~ step5 · closing · concept(글 합계) · concept.title ·
  *                    |   concept.definition · concept.principle · concept.examples · concept.card
  *  name_suspects     | 이름일 수 있는 낱말. AI 글: [{ field, where(위 where 값), word }] · 자료표 · 물음(호출 1): [{ field: 'fact' | 'question',
  *                    |   where: 'facts' | 'questions', item: 배열 번호(0부터), word }]. "이름 아님" 답 · 선생님 글에 있던 낱말은 묻지 않는다
- *  asked_before      | 이 글에서 이미 물음을 냈는가(서버 판단 — true 면 물음 응답이 오지 않는다)
+ *  asked_before      | 이 글의 앞선 기록에 물음 응답이 있었는가(알림만 — true 여도 first 는 다시 물을 수 있다)
  *
  * 가짜 응답(AI_WRITE_MODE=fake): 메모 · 한 일 · 어떤 수업 어디든 [가짜:충분](기본 — F1) · [가짜:흐름](F2) · [가짜:사진적음](F4 짧게) ·
  *   [가짜:되묻기](F5 — 호출 1 물음 2개, 호출 2 답 근거 글 / 모두 건너뛰면 짧은 글) · [가짜:섞임](F6 불합격) · [가짜:근거없음](불합격),

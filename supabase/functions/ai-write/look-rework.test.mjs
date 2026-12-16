@@ -51,7 +51,8 @@ function draft(over = {}) {
 }
 const circuitMemo = '전지 전구 집게 전선으로 회로 꾸미기\n한 줄로 이으면 어두워짐\n나란히 이으면 밝기 비슷';
 const blocks = (r) => r.hits.filter((h) => h.level === 'block').map((h) => `${h.rule}:${h.match}`);
-const warns = (r) => r.hits.filter((h) => h.level === 'warn').map((h) => `${h.rule}:${h.match}`);
+// 짧은 시험 글이라 붙는 길이 경고(look_body_short — 판 b)는 여기서 보지 않는다(look-handler.test.mjs B-1 에서 따로 본다)
+const warns = (r) => r.hits.filter((h) => h.level === 'warn' && h.rule !== 'look_body_short').map((h) => `${h.rule}:${h.match}`);
 const closing = (t, from = ['m1']) => draft({ closing: [S(t, from)] });
 const check = (d, c = ctxOf({ memo: circuitMemo })) => checkLook(d, c);
 
@@ -302,33 +303,32 @@ test('D-1 느낌표 · 친구는 따로 막음(하나만 있어도 look_voice)',
   assert.deepEqual(blocks(check(draft({ concept: { ...concept0, examples: ['친구 집 손전등에도 전기 회로가 있습니다.'] } }))), ['look_voice:친구']);
 });
 
-test('D-2 본문 470자(띄어쓰기 뺀 — 공용 복사본 AI_LIMITS_FOR 값) 넘으면 막음', () => {
-  assert.equal(AI_LIMITS_FOR('class_look').body, 470);
+test('D-2 본문 560자(띄어쓰기 뺀 — 공용 복사본 AI_LIMITS_FOR 값, 판 b) 넘으면 막음 · 단계 5개까지', () => {
+  assert.equal(AI_LIMITS_FOR('class_look').body, 560);
   const body = (introN, stepN, closingN) =>
     draft({
       intro: [S(`${'가'.repeat(introN - 5)}였습니다.`)],
-      steps: [0, 1, 2, 3].map((i) => ({ photos: [i * 2 + 1], sentences: [S(`${'가'.repeat(stepN - 5)}였습니다.`)] })),
+      steps: [0, 1, 2, 3, 4].map((i) => ({ photos: [i + 1], sentences: [S(`${'가'.repeat(stepN - 5)}였습니다.`)] })),
       closing: [S(`${'가'.repeat(closingN - 5)}였습니다.`)],
       concept: null,
     });
-  const at = (d) => blocks(check(d)).filter((b) => b.startsWith('length'));
-  assert.deepEqual(at(body(80, 90, 30)), [], '80 + 360 + 30 = 470');
-  assert.deepEqual(at(body(80, 90, 31)), ['length:471자'], '471자');
+  const at = (d) => blocks(check(d)).filter((b) => b.startsWith('length') || b.startsWith('steps'));
+  assert.deepEqual(at(body(80, 90, 30)), [], '80 + 450 + 30 = 560');
+  assert.deepEqual(at(body(80, 90, 31)), ['length:561자'], '561자');
 });
 
-// ── A-2 되묻기는 한 번(지시 · 응답 해석 · 가짜) ─────────────────
+// ── A-2 되묻기(실제 AI 1판 F5-2 뒤 바뀜 — 처음 걸음은 앞서 물었던 글도 다시 물을 수 있다) ─────
 
-test('A-2 이미 물은 글: 지시는 물음 없이 글만 · 응답의 물음은 버리고 글이 있어야 함 · 가짜 되묻기도 글', () => {
-  assert.ok(lookInstruction('first', true).includes('이미 물음을 한 번 했다'));
-  assert.ok(!lookInstruction('first', false).includes('이미 물음을 한 번 했다'));
+test('A-2 바뀜: 지시 · 자료에 "이미 물음" 길이 없다 · 가짜 되묻기는 처음 걸음마다 물음 · 모양 해석(allowQuestions false)은 그대로', () => {
+  const ins = lookInstruction('first');
+  assert.ok(!ins.includes('이미 물음을 한 번 했다'));
+  assert.ok(ins.includes('questions 에 물음을') && ins.includes('2줄 이하'), '되묻기 조건(메모 2줄 이하 + 단계 3개 못 채움)');
   const raw = { facts: [], groups: [], questions: [{ text: '[가짜] 물음?', choices: [] }] };
   assert.equal(parseLookOutput(raw, 'first', 4, [], false), null, '물음만 오면 모양 틀림');
   const withDraft = { ...raw, draft: { ...draft(), concept: null } };
   const out = parseLookOutput(withDraft, 'first', 4, [], false);
   assert.deepEqual([out.questions.length, out.dropped.questions, Boolean(out.draft)], [0, 1, true]);
   const m = maskLook({ step: 'first', lesson: '[가짜] 지레', subject: '과학', grade: '', activities: [], photos: ['u1', 'u2', 'u3'], facts: [], answers: [] }, '[가짜:되묻기]', null, NO_ANSWERS, 0, '송도센터');
-  const asked = readLookPayload(lookPayload(m, true));
-  assert.equal(asked.asked, true);
-  assert.ok(lookFakeReply(asked).draft, '이미 물은 글은 물음 없이 글');
+  assert.equal('물음' in lookPayload(m), false);
   assert.ok(lookFakeReply(readLookPayload(lookPayload(m))).questions.length > 0);
 });
