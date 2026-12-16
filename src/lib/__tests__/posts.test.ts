@@ -621,6 +621,26 @@ test('소식지 그리기: 한눈에 건수는 자료에서 센다 · 달력 줄
   assert.ok(none.includes('<span class="post-nl-grp__range">2월 1일(일) – 28일(토)</span></h3><p class="post-nl-grp__none">따로 있는 일정이 없습니다. 정상 수업합니다.</p>'));
 });
 
+test('소식지 그리기: 공휴일 이름이 날짜 글자와 같으면("1월 1일" — 법령 이름 그대로) 일정 · 한눈에 칸에 날짜를 두 번 적지 않고 "공휴일"', async () => {
+  const { postToHtml } = await import('../post-template.ts');
+  const { holidayShownName } = await import('../post-newsletter.ts');
+  const { holidaysOf } = await import('../holidays.ts');
+  // 자료 이름은 그대로 둔다(규정 제2조 제3호 이름이 "1월 1일")
+  assert.equal(holidaysOf('2027-01')[0].name, '1월 1일');
+  assert.equal(holidayShownName({ date: '2027-01-01', name: '1월 1일' }), '공휴일');
+  assert.equal(holidayShownName({ date: '2027-01-01', name: '1월1일' }), '공휴일');
+  // 다른 이름 · 다른 날짜 글자는 그대로
+  assert.equal(holidayShownName({ date: '2027-02-07', name: '설날' }), '설날');
+  assert.equal(holidayShownName({ date: '2027-01-02', name: '1월 1일' }), '1월 1일');
+  const data = { month: '2027-01', weeks: [], pay: null, holidays: [{ date: '2027-01-01', name: '1월 1일', open: false }], events: [], cards: [] };
+  const html = postToHtml({ template: 'newsletter', template_data: data, body: '' }, { reserveHref: '/r/', centerName: '[가짜]센터' }).body;
+  const text = html.replace(/<[^>]+>/g, ' ');
+  assert.ok(!/1월 1일\(금\)\s+1월 1일/.test(text), text);
+  assert.ok(!/1–1\s+금\s+[^ ]*\s*1월 1일/.test(text), text);
+  assert.ok(html.includes('<p class="post-nl-ag__t">공휴일</p>'), html);
+  assert.ok(html.includes('1월 1일(금) 공휴일'), '한눈에 휴원 칸: 날짜 한 번 + 공휴일');
+});
+
 test('소식지 그리기: 납부 종류 일정도 달력 막대 · 한눈에 납부 칸에 든다 · 납부 칸과 같은 납부는 두 번 넣지 못함', async () => {
   const { postToHtml, validateTemplate, problemLine } = await import('../post-template.ts');
   const draw = (data: unknown) => postToHtml({ template: 'newsletter', template_data: data, body: '' }, { reserveHref: '/r/' }).body;
