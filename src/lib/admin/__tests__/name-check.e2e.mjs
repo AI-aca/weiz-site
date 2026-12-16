@@ -197,6 +197,41 @@ export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
     await shot(page, 'posts-new-answered-360.png');
   });
 
+  await scenario('사람 이름 360px 확인 대기: 이름 줄과 사진 가림 관문(#159)이 함께 — [공개]는 이름 줄 먼저, 답한 뒤 "가린 곳 없음" 사진 열어 보기', async () => {
+    const page = await newPage(360, { height: 740 });
+    const STORE = 'https://fake.supabase.co/storage/v1/object/public/media/songdo/posts/2026/';
+    const u = (i, small = false) => `${STORE}${String(i).padStart(8, '0')}-aaaa-4bbb-8ccc-${String(i).padStart(12, '0')}${small ? '.w800' : ''}.webp`;
+    const row = postRow(45, 'pending', {
+      category: '수업 살펴보기',
+      template: 'class_look',
+      template_data: { lesson: '[가짜] 비율을 그림으로 익힌 수업', photo_checks: [{ url: u(1), faces: 2, boxes: 0, auto: 2, none: false }, { url: u(2), faces: 0, boxes: 0, auto: 0, none: true }, { url: u(3), faces: 1, boxes: 0, auto: 1, none: false }] },
+      images: [1, 2, 3].map((i) => ({ url: u(i), alt: '', width: 1600, height: 1200, thumb: u(i, true) })),
+      cover_url: u(1),
+      body: '[이미지 1 2]\n[가짜] 박서연 학생이 비율 그림을 설명했습니다.',
+    });
+    const { default: sharp } = await import('sharp');
+    const tiny = await sharp({ create: { width: 160, height: 120, channels: 3, background: '#7a8899' } }).webp().toBuffer();
+    await page.route((url) => url.href.startsWith('https://fake.supabase.co/'), (r) => r.fulfill({ status: 200, contentType: 'image/webp', body: tiny }));
+    const log = await mock(page, ref, { admin: OWNER, tables: { posts: [row], post_sources: [] }, counts: { posts: 1 } });
+    await page.goto(`${base}/admin/review/#post-45`);
+    await page.locator('[data-review-photos]').waitFor();
+    await page.locator('[data-review-check] [data-name-hit="박서연"]').waitFor();
+    await shot(page, 'review-names-photos-360.png');
+    const publish = page.getByRole('button', { name: '공개', exact: true });
+    // 1) 이름 줄이 먼저(자동 검사 — 사진 관문보다 앞)
+    await publish.click();
+    await page.locator('[data-post-error]:not([hidden])').waitFor();
+    assert.equal(await page.locator('[data-post-error]').textContent(), NAME_BLOCKED_TEXT);
+    // 2) 답한 뒤에는 사진 관문: "가린 곳 없음" 사진으로 초점
+    await page.locator('[data-review-check] [data-name-hit="박서연"] [data-action="name-no"]').click();
+    await page.waitForFunction(() => !document.querySelector('[data-review-check] [data-name-hit]'));
+    await publish.click();
+    await page.getByText('같은 버튼을 한 번 더 누르면', { exact: false }).waitFor();
+    await publish.click();
+    await page.waitForFunction(() => document.activeElement?.getAttribute('data-photo-open') === '2');
+    assert.equal(log.filter((l) => l.method === 'PATCH').length, 0, '두 관문이 남았는데 공개 요청이 갔습니다');
+  });
+
   await scenario('사람 이름 360px 원장님 확인 대기: W-HUB 에서 받은 글은 이름 줄을 더하지 않는다(그 흐름 그대로)', async () => {
     const page = await newPage(360);
     const row = postRow(42, 'pending', { category: '내신분석', requested_by: null, author_id: null });
