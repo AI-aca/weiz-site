@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { MAX_CLASSES } from '../../post-template.ts';
 import { readExtracted } from '../make-from-read.ts';
 import { MF_NL_TEXT, nlFromExtract, pickMonth, scheduleKindOf, scheduleKindRead } from '../make-from-nl.ts';
-import { MF_CLASS_TEXT, findClassTable, readClassTable } from '../make-from-classes.ts';
+import { MF_CLASS_TEXT, findClassTable, findClassTables, readClassTable } from '../make-from-classes.ts';
 import { ASK_MAX, CLASS_REQUIRED, askLines, beforeAsks, missingAsks, tooThin } from '../make-from-ask.ts';
 import { readClasses, readMemo, readSchedule } from '../memo-parse.ts';
 
@@ -130,6 +130,25 @@ test(`반 표 읽기: ${MAX_CLASSES}개까지, 넘는 줄은 수만 세어 "반 
   assert.deepEqual([r.total, r.classes.length, r.over, r.unread], [45, 40, 5, 0]);
   assert.deepEqual(r.notes, ['반 5개는 넣지 않았습니다(한 글에 40개까지).']);
   assert.equal(r.classes[39].name.value, '[가짜] 반40');
+});
+
+test('반 표 읽기: 한 글에 반 표가 둘 이상이면 모두 읽어 잇고, 반을 하나도 못 읽은 표는 그 표로 알린다([반 더하기] 안내까지)', () => {
+  const second = '| 반 | 학년 | 요일 | 시간 |\n| --- | --- | --- | --- |\n| [가짜] 주말반 | 초6 | 토 | 13:00~15:00 |';
+  const broken = '| 반 | 대상 | 비고 |\n| --- | --- | --- |\n| [가짜] 안내 | [가짜] 모두 | [가짜] 자세한 것은 따로 |';
+  const text = ['[가짜] 겨울 개강', HEAD, row(1), row(2), '', '[가짜] 주말', second, '', broken].join('\n');
+  assert.equal(findClassTables(text).length, 3);
+  assert.deepEqual(findClassTable(text)?.head, ['반', '과목', '학년', '요일', '시간', '개강일'], '첫 표(옛 이름 그대로)');
+  const r = readClassTable(text, OPTS);
+  assert.ok(r);
+  assert.deepEqual([r.tables, r.unreadTables, r.classes.length, r.unread, r.total], [3, 1, 3, 0, 4]);
+  assert.deepEqual(r.classes.map((c) => c.name.value), ['[가짜] 반1', '[가짜] 반2', '[가짜] 주말반'], '둘째 표의 반도 읽음(#171 은 첫 표만)');
+  assert.equal(r.classes[2].name.quote, '| [가짜] 주말반 | 초6 | 토 | 13:00~15:00 |');
+  assert.deepEqual(r.notes, [MF_CLASS_TEXT.tableUnread(3, '반 · 대상 · 비고')]);
+  assert.match(r.notes[0], /\[반 더하기\]/);
+  // 40개 상한은 표를 합쳐 센다
+  const many = [HEAD, ...Array.from({ length: 30 }, (_, i) => row(i + 1)), '', HEAD, ...Array.from({ length: 15 }, (_, i) => row(i + 31))].join('\n');
+  const m = readClassTable(many, OPTS);
+  assert.deepEqual([m?.tables, m?.classes.length, m?.over], [2, 40, 5]);
 });
 
 // ── 되묻기 칸 ─────────────────────────────────────────

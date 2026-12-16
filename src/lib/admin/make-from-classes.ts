@@ -6,6 +6,7 @@
  *   - 칸마다 quote = 그 표 줄 글자 그대로(자료 글자에 있는 글 — 맞대기 원칙 그대로)
  *   - 짐작(연도 · 오후 …)이 든 값은 'guess'(노란 칸), 한 줄에 값이 둘 이상이면 빈칸(ambiguous)
  *   - 한 줄에서 반이 하나로 읽히지 않으면 그 줄은 넣지 않고 수만 센다(unread)
+ *   - 반 표가 둘 이상이면 모두 읽어 차례대로 잇는다. 반을 하나도 못 읽은 표는 그 표로 알린다(무엇을 하면 되는지까지 — [반 더하기])
  * 반은 MAX_CLASSES(40)까지, 넘는 줄은 수만 세어 "반 n개는 넣지 않았습니다"로 알린다(결정 C3 가 — 나눠 만들기는 범위 밖).
  * PDF · 사진은 읽을 글자가 없어 AI 가 읽는다(이 파일은 쓰지 않음).
  *
@@ -23,7 +24,10 @@ const NAME_HEAD = /^(?:반|반\s?이름|반명|강좌|강좌명)$/;
 
 export const MF_CLASS_TEXT = {
   over: (n: number) => `반 ${n}개는 넣지 않았습니다(한 글에 ${MAX_CLASSES}개까지).`,
-  unread: (n: number) => `표 줄 ${n}개에서 반을 읽지 못했습니다. 칸에 직접 넣어 주세요.`,
+  unread: (n: number) => `표 줄 ${n}개에서 반을 읽지 못했습니다. 그 반은 다음 걸음 반 칸 맨 아래 [반 더하기]로 직접 넣어 주세요.`,
+  /** 반 표처럼 보이는데 반을 하나도 읽지 못한 표(n = 글 안 몇 번째 반 표, head = 머리 칸) */
+  tableUnread: (n: number, head: string) =>
+    `반 표 ${n}(${head})에서 반을 읽지 못했습니다. 그 표의 반은 다음 걸음 반 칸 맨 아래 [반 더하기]로 직접 넣어 주세요.`,
 } as const;
 
 export interface ClassTable {
@@ -41,13 +45,18 @@ export interface ClassTableRead {
   over: number;
   /** 반이 하나로 읽히지 않아 넣지 않은 줄 수 */
   unread: number;
-  /** 화면에 보일 안내(넘침 · 못 읽음) */
+  /** 반 표 수(한 글에 둘 이상이면 모두 읽는다) */
+  tables: number;
+  /** 반을 하나도 읽지 못한 반 표 수 */
+  unreadTables: number;
+  /** 화면에 보일 안내(넘침 · 못 읽음 · 못 읽은 표) */
   notes: string[];
 }
 
-/** 글에서 반 표 하나를 찾는다(머리 칸 둘 이상이 반 낱말, 자료 줄이 있는 첫 표). 없으면 null */
-export function findClassTable(text: string): ClassTable | null {
+/** 글의 반 표를 모두 찾는다(머리 칸 둘 이상이 반 낱말, 자료 줄이 있는 표 — 글 차례대로) */
+export function findClassTables(text: string): ClassTable[] {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const out: ClassTable[] = [];
   for (const sp of tableSpans(lines)) {
     const head = splitTableRow(lines[sp.head]);
     if (head.filter((c) => HEAD_WORD.test(c)).length < 2) continue;
@@ -55,10 +64,13 @@ export function findClassTable(text: string): ClassTable | null {
       .slice(sp.head + 2, sp.end + 1)
       .map((line) => ({ cells: splitTableRow(line), line: line.trim() }))
       .filter((r) => r.cells.some((c) => c !== ''));
-    if (rows.length) return { head, rows };
+    if (rows.length) out.push({ head, rows });
   }
-  return null;
+  return out;
 }
+
+/** 첫 반 표(없으면 null) */
+export const findClassTable = (text: string): ClassTable | null => findClassTables(text)[0] ?? null;
 
 /** 표 한 줄 → 규칙 읽기에 넘길 글("반 이름:" 이름표 · 칸 사이 줄바꿈 없음) */
 function rowText(head: readonly string[], cells: readonly string[]): string {
@@ -91,25 +103,42 @@ function fieldsOf(c: ClassRead, line: string): Record<ClassKey, MfField> {
 
 /** 글의 반 표를 읽는다. 반 표가 없으면 null(AI 가 읽은 반을 그대로 쓴다) */
 export function readClassTable(text: string, opts: ReadOptions): ClassTableRead | null {
-  const table = findClassTable(text);
-  if (!table) return null;
+  const tables = findClassTables(text);
+  if (!tables.length) return null;
   const classes: Record<ClassKey, MfField>[] = [];
   let unread = 0;
   let over = 0;
-  for (const r of table.rows) {
-    const read = readClasses(rowText(table.head, r.cells), opts);
-    // 반 하나로 읽히고, 반 이름 말고도 읽은 칸이 하나 이상 있어야 반으로 넣는다("메모" 같은 덧붙임 줄은 넣지 않음)
-    const c = read.classes[0];
-    if (read.classes.length !== 1 || !CLASS_KEYS.some((k) => k !== 'name' && c[k])) {
-      unread += 1;
-      continue;
+  const tableNotes: string[] = [];
+  tables.forEach((table, ti) => {
+    let got = 0;
+    let missed = 0;
+    for (const r of table.rows) {
+      const read = readClasses(rowText(table.head, r.cells), opts);
+      // 반 하나로 읽히고, 반 이름 말고도 읽은 칸이 하나 이상 있어야 반으로 넣는다("메모" 같은 덧붙임 줄은 넣지 않음)
+      const c = read.classes[0];
+      if (read.classes.length !== 1 || !CLASS_KEYS.some((k) => k !== 'name' && c[k])) {
+        missed += 1;
+        continue;
+      }
+      got += 1;
+      if (classes.length >= MAX_CLASSES) {
+        over += 1;
+        continue;
+      }
+      classes.push(fieldsOf(c, r.line));
     }
-    if (classes.length >= MAX_CLASSES) {
-      over += 1;
-      continue;
-    }
-    classes.push(fieldsOf(c, r.line));
-  }
-  const notes = [...(over ? [MF_CLASS_TEXT.over(over)] : []), ...(unread ? [MF_CLASS_TEXT.unread(unread)] : [])];
-  return { classes, total: table.rows.length, over, unread, notes };
+    // 표 전체를 못 읽었으면 그 표로 알리고(줄 수 안내와 겹치지 않게), 일부만 못 읽었으면 줄 수로
+    if (!got) tableNotes.push(MF_CLASS_TEXT.tableUnread(ti + 1, table.head.filter(Boolean).join(' · ')));
+    else unread += missed;
+  });
+  const notes = [...(over ? [MF_CLASS_TEXT.over(over)] : []), ...(unread ? [MF_CLASS_TEXT.unread(unread)] : []), ...tableNotes];
+  return {
+    classes,
+    total: tables.reduce((n, t) => n + t.rows.length, 0),
+    over,
+    unread,
+    tables: tables.length,
+    unreadTables: tableNotes.length,
+    notes,
+  };
 }
