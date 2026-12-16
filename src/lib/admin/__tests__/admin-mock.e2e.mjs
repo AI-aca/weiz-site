@@ -8,6 +8,7 @@
  * 결과 캡처: reports/admin-mock/*.png
  */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
@@ -1412,6 +1413,164 @@ async function main() {
         await page.getByText('공개했습니다.', { exact: false }).waitFor();
         assert.deepEqual(patches().pop().body, { status: 'published' });
       });
+    }
+
+    // 흐름 검수 1217 #3 재현 순서 그대로: 내신 우수자 글을 직접 쓰고 [확인 요청] — 가린 이름 표 + "우수 성적을 거둔 학생들"은 이름을 묻지 않는다.
+    // 예전에는 "거둔"(ai-guard.ts NON_NAME_2 에 없던 두 글자 활용형)이 이름 물음으로 막았다. 호칭 붙은 실명은 그대로 막는다.
+    for (const width of [360, 1280]) {
+      await scenario(`내신 우수자 직접 쓰기 ${width}px: 가린 이름 표 + "성적을 거둔 학생들" → 이름 물음 없이 확인 요청 · 호칭 붙은 실명은 막음`, async () => {
+        const page = await newPage(width);
+        const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+        await page.goto(`${BASE}/admin/stories/#new`);
+        await page.getByLabel('제목').waitFor();
+        await page.getByLabel('제목').fill('[가짜] 2027 1학기 중간고사 내신 우수자 명단');
+        await page.getByLabel('분류').selectOption('내신 우수자');
+        const body = page.getByLabel('본문', { exact: true });
+        const table = '| 이름 | 학교 | 학년 | 점수 |\n| --- | --- | --- | --- |\n| 김O현 | 가짜중 | 중2 | 98 |\n| 남궁O현 | 가짜중 | 중2 | 97 |\n| 김○현 | 가짜중 | 중3 | 96 |';
+        // 먼저 호칭 붙은 실명을 넣으면 막힌다(저장 요청 없음)
+        await body.fill(`[가짜] 90점 이상 우수 성적을 거둔 김도현 학생들입니다.\n\n${table}`);
+        await page.getByLabel('본인·학부모 동의를 받았습니다.').check();
+        await page.getByRole('button', { name: '확인 요청', exact: true }).click();
+        await page.locator('[data-publish-check]').getByText('김도현').first().waitFor();
+        assert.equal(log.filter((l) => l.method === 'POST' && l.table === 'posts').length, 0, '실명이 든 글이 저장 요청됐습니다');
+        // 검수 본문 그대로(실명 없음) → 이름 물음 없이 확인 요청
+        await body.fill(`[가짜] 90점 이상 우수 성적을 거둔 학생들입니다.\n\n${table}`);
+        await page.getByRole('button', { name: '확인 요청', exact: true }).click();
+        await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+        const post = log.find((l) => l.method === 'POST' && l.table === 'posts');
+        assert.equal(post.body.status, 'pending');
+        assert.match(post.body.body, /거둔 학생들/);
+        if (width === 360) await page.screenshot({ path: path.join(OUT, 'roster-direct-request-360.png'), fullPage: true });
+      });
+    }
+
+    // 본문에 넣지 않은 사진(사진 칸 도움말 "넣지 않은 사진은 본문 아래에 순서대로 붙습니다" — 흐름 검수 1217 #4):
+    // ① 운영실 글 편집 [미리보기] ② 원장님 확인 화면 미리보기 ③ 방문자 대체 주소(view/?no=) 셋 다 본문 아래에 같은 순서, 본문에 넣은 장은 본문에만 한 번.
+    const galleryImage = (i) => ({ url: `https://example.test/g${i}.webp`, alt: `[가짜] 사진 ${i}`, width: 1600, height: 1200 });
+    const GALLERY_CASES = [
+      { key: 'one', body: '[가짜] 본문 한 줄입니다.', n: 1, inBody: [], below: [1] },
+      { key: 'three', body: '[가짜] 본문 한 줄입니다.', n: 3, inBody: [], below: [1, 2, 3] },
+      { key: 'part', body: '[가짜] 첫 줄입니다.\n\n[이미지 2]\n\n[가짜] 끝 줄입니다.', n: 3, inBody: [2], below: [1, 3] },
+    ];
+    const galleryRow = (id, type, c, status) => {
+      const images = Array.from({ length: c.n }, (_, i) => galleryImage(i + 1));
+      return reviewRow(id, status, {
+        type,
+        category: type === 'story' ? '센터 이모저모' : null,
+        title: `[가짜] 사진 ${c.n}장 글`,
+        body: c.body,
+        images,
+        // 센터 이야기 사진은 가리기를 거친 장만(template-gate.ts photoGate) — 가리기 기록이 있는 장으로 둔다
+        template_data: type === 'story' ? { photo_checks: images.map((img) => ({ url: img.url, faces: 0, boxes: 0, auto: 0, none: true })) } : null,
+        requested_at: status === 'pending' ? '2026-12-05T01:00:00Z' : null,
+        requested_by: status === 'pending' ? MANAGER.id : null,
+        published_at: status === 'published' ? '2026-12-05T01:00:00Z' : null,
+      });
+    };
+    /** 다 그린 글 칸([data-post-article])의 본문 · 본문 아래 사진 주소(순서대로) */
+    const drawnImages = async (scope) => {
+      const article = scope.locator('[data-post-article]:not([aria-busy="true"])');
+      await article.waitFor({ timeout: 15_000 });
+      return article.evaluate((root) => {
+        const urls = (sel) => [...root.querySelectorAll(sel)].map((img) => (img.getAttribute('src') ?? '').replace(/^.*\/(g\d)\.webp.*$/, '$1'));
+        return { body: urls('[data-f="body"] img'), below: urls('[data-f="gallery"] img'), tail: urls('[data-f="tail"] img') };
+      });
+    };
+    const want = (c) => ({ body: c.inBody.map((i) => `g${i}`), below: c.below.map((i) => `g${i}`), tail: [] });
+    /** 캡처에서 사진이 보이게: example.test 사진 주소는 저장소의 사진 한 장으로 답한다 */
+    const photoFile = readFileSync(path.join(ROOT, 'public', 'img', 'center-c1-480.webp'));
+    const withPhotos = (page) => page.route('https://example.test/**', (route) => route.fulfill({ status: 200, contentType: 'image/webp', body: photoFile }));
+    for (const width of [360, 1280]) {
+      await scenario(`본문에 넣지 않은 사진 ${width}px 새 공지: 사진 1장 올리고 [본문에 넣기] 없이 [미리보기] · [확인 요청] → 원장님 확인 화면 미리보기에서도 본문 아래`, async () => {
+        // 흐름 검수 1217 #4 재현 순서 그대로(새 공지 · 틀 없음 · 사진 1장 · 본문에 넣지 않음)
+        const page = await newPage(width);
+        const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+        await page.goto(`${BASE}/admin/notices/#new`);
+        await page.getByLabel('제목').waitFor();
+        await page.getByLabel('제목').fill('[가짜] 3월 센터 운영 안내');
+        await page.getByLabel('본문', { exact: true }).fill('[가짜] 3월 수업 운영 일정을 안내합니다. 정상 수업으로 진행합니다.');
+        const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+        await page.getByLabel('사진 고르기(여러 장)').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
+        await page.getByLabel('1번 사진 설명').fill('[가짜] 교실 사진');
+        assert.doesNotMatch(await page.getByLabel('본문', { exact: true }).inputValue(), /\[이미지/, '본문에 넣지 않았는데 [이미지] 줄이 있습니다');
+        await page.getByRole('button', { name: '미리보기' }).click();
+        const edit = await drawnImages(page.frameLocator('[data-preview-dialog] [data-preview-frame]'));
+        assert.deepEqual([edit.body.length, edit.below.length, edit.tail.length], [0, 1, 0], `글쓰기 미리보기 ${JSON.stringify(edit)}`);
+        await page.getByRole('button', { name: '닫기' }).click();
+        await page.getByRole('button', { name: '확인 요청', exact: true }).click();
+        await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+        const saved = log.find((l) => l.method === 'POST' && l.table === 'posts').body;
+        assert.equal(saved.images.length, 1);
+        await page.context().close();
+
+        const owner = await newPage(width);
+        await mock(owner, ref, { admin: OWNER, tables: { posts: [reviewRow(9310, 'pending', { ...saved, id: 9310, requested_at: '2026-12-05T01:00:00Z', requested_by: MANAGER.id })] } });
+        await owner.goto(`${BASE}/admin/review/#post-9310`);
+        await owner.locator('[data-preview-pane] iframe').waitFor();
+        const review = await drawnImages(owner.frameLocator('[data-preview-pane] [data-preview-frame]'));
+        assert.deepEqual([review.body.length, review.below.length, review.tail.length], [0, 1, 0], `확인 화면 미리보기 ${JSON.stringify(review)}`);
+        assert.equal(await owner.frameLocator('[data-preview-pane] [data-preview-frame]').locator('[data-f="gallery"] img').getAttribute('src'), saved.images[0].url);
+        await owner.context().close();
+      });
+
+      for (const [type, path0] of [['notice', 'notices'], ['story', 'stories']]) {
+        await scenario(`본문에 넣지 않은 사진 ${width}px ${type}: 1장 · 3장 · 일부만 넣음 — 글 편집 미리보기 · 확인 화면 미리보기 · 방문자 화면 모두 본문 아래(중복 없음)`, async () => {
+          for (const [k, c] of GALLERY_CASES.entries()) {
+            const id = 9300 + k;
+            const at = `${type} ${c.key} ${width}`;
+            // ① 운영실 글 편집(임시저장 글) [미리보기]
+            {
+              const page = await newPage(width);
+              await mock(page, ref, { admin: MANAGER, tables: { posts: [galleryRow(id, type, c, 'draft')] } });
+              await withPhotos(page);
+              await page.goto(`${BASE}/admin/${path0}/#edit-${id}`);
+              await page.getByLabel('제목').waitFor();
+              await page.getByRole('button', { name: '미리보기' }).click();
+              assert.deepEqual(await drawnImages(page.frameLocator('[data-preview-dialog] [data-preview-frame]')), want(c), `${at} 글 편집 미리보기`);
+              if (width === 360 && c.key === 'part') await page.screenshot({ path: path.join(OUT, `gallery-${type}-edit-preview-360.png`) });
+              await page.context().close();
+            }
+            // ② 원장님 확인 화면 미리보기
+            {
+              const page = await newPage(width);
+              await mock(page, ref, { admin: OWNER, tables: { posts: [galleryRow(id, type, c, 'pending')] } });
+              await withPhotos(page);
+              await page.goto(`${BASE}/admin/review/#post-${id}`);
+              await page.locator('[data-preview-pane] iframe').waitFor();
+              assert.deepEqual(await drawnImages(page.frameLocator('[data-preview-pane] [data-preview-frame]')), want(c), `${at} 확인 화면 미리보기`);
+              if (width === 360 && (c.key === 'part' || c.key === 'one')) {
+                // 보고용: 확인 화면 미리보기 틀 높이(고정 높이 — 안을 내려야 본문 아래 사진이 보인다) · 처음 화면 · 안을 내린 화면
+                const box = await page.locator('[data-preview-pane]').evaluate((pane) => {
+                  const wrap = pane.querySelector('.adm-preview-wrap');
+                  const frame = pane.querySelector('iframe');
+                  const doc = frame.contentDocument;
+                  const g = doc.querySelector('[data-f="gallery"]');
+                  return { wrap: Math.round(wrap.getBoundingClientRect().height), frame: Math.round(frame.getBoundingClientRect().height), doc: doc.documentElement.scrollHeight, galleryTop: Math.round(g.getBoundingClientRect().top) };
+                });
+                console.log(`  [미리보기 틀 360 ${type} ${c.key}] ${JSON.stringify(box)}`);
+                await page.locator('[data-preview-pane]').scrollIntoViewIfNeeded();
+                await page.screenshot({ path: path.join(OUT, `gallery-${type}-${c.key}-review-top-360.png`) });
+                await page.frameLocator('[data-preview-pane] [data-preview-frame]').locator('[data-f="gallery"]').scrollIntoViewIfNeeded();
+                await page.screenshot({ path: path.join(OUT, `gallery-${type}-${c.key}-review-360.png`) });
+              }
+              await page.context().close();
+            }
+            // ③ 방문자 대체 주소(정적 글이 아닌 번호)
+            {
+              const page = await newPage(width);
+              await mock(page, ref, { admin: OWNER, tables: { posts: [galleryRow(id, type, c, 'published')] } });
+              await withPhotos(page);
+              await page.goto(`${BASE}/songdo/${path0}/view/?no=${id}`);
+              assert.deepEqual(await drawnImages(page), want(c), `${at} 방문자 화면`);
+              if (width === 360 && c.key === 'part') {
+                await page.locator('[data-f="gallery"]').scrollIntoViewIfNeeded();
+                await page.screenshot({ path: path.join(OUT, `gallery-${type}-visitor-360.png`) });
+              }
+              await page.context().close();
+            }
+          }
+        });
+      }
     }
 
     await scenario('공개 버튼 자동 검사: 대괄호를 확인한 뒤 금지 문구를 넣으면 다시 막힘(편집 화면)', async () => {

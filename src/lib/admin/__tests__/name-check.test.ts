@@ -166,3 +166,39 @@ test('재작업 1: 확인 대기 [이름입니다 · 고치러 가기] → 편�
   assert.equal(readNameFix('?from=review'), null);
   assert.equal(nameField(readNameFix(`?${q}`)!.field), 'summary');
 });
+
+// 흐름 검수 1217 #3: 내신 우수자 글을 직접 쓰면 [확인 요청]에서 이름 물음이 떴다. 걸린 낱말은 가린 이름(김O현)이 아니라
+// "우수 성적을 거둔 학생들"의 "거둔"(두 글자 활용형인데 ai-guard.ts NON_NAME_2 닫힌 목록에 없었음). 목록에 "거둔 · 거둘"만 더했다.
+const AUDIT_TITLE = '[가짜] 2027 1학기 중간고사 내신 우수자 명단';
+const AUDIT_BODY = '[가짜] 90점 이상 우수 성적을 거둔 학생들입니다.\n\n| 이름 | 학교 | 학년 | 점수 |\n| --- | --- | --- | --- |\n| 김O현 | 가짜중 | 중2 | 98 |';
+const hitsOf = (text: string) => personNameHits([{ label: '본문', text }]).map((x) => x.match);
+
+test('흐름 검수 #3: 검수 본문 그대로(가린 이름 표 + "성적을 거둔 학생들")는 이름을 묻지 않는다 — 화면 · 서버 복사본 같은 결과', async () => {
+  const fields = postCheckFields({ title: AUDIT_TITLE, body: AUDIT_BODY, images: [], attachments: [] });
+  assert.deepEqual(personNameHits(fields), []);
+  assert.deepEqual(await nameHits(fields, null), [], '공개 버튼 · 확인 요청 이름 줄');
+  for (const s of ['우수 성적을 거둔 학생들입니다.', '좋은 성과를 거둘 학생', '성적을 거둔 학생이 많습니다.']) {
+    assert.deepEqual(maskInput(s).suspects, [], `화면: ${s}`);
+    assert.deepEqual(serverMaskInput(s).suspects, [], `서버: ${s}`);
+    assert.deepEqual(serverSuspects(s), [], `서버 AI 문장 의심: ${s}`);
+    assert.deepEqual(maskMemo(s).asks, [], `자료로 만들기 · AI 메모 물음: ${s}`);
+  }
+});
+
+test('흐름 검수 #3: 가린 5꼴(김O현 · 김OO · 남궁O현 · 김○현 · 김*현)은 글 갈래와 상관없이 묻지 않고, 호칭 붙은 실명은 묻는다', () => {
+  for (const m of ['김O현', '김OO', '남궁O현', '김○현', '김*현']) {
+    for (const s of [m, `${m} 학생이 98점입니다.`, `| ${m} | 가짜중 | 중2 | 98 |`, `${m} 학생이 성적을 거둔 학생입니다.`]) assert.deepEqual(hitsOf(s), [], s);
+    // 같은 줄에 가린 꼴 + 호칭 붙은 실명이면 실명만
+    assert.deepEqual(hitsOf(`${m} · 김도현 학생이 우수 성적을 거뒀습니다.`), ['김도현'], `${m} + 실명`);
+    assert.deepEqual(hitsOf(`${m}(김도현) 학생`), ['김도현'], `${m}(실명) 학생`);
+  }
+  assert.deepEqual(hitsOf('우수 성적을 거둔 김도현 학생입니다.'), ['김도현'], '거둔 바로 뒤 실명도 묻는다');
+  assert.deepEqual(hitsOf('성적을 거둘 박서연 학생'), ['박서연']);
+});
+
+test('흐름 검수 #3: 다른 O 꼴(OO중학교 · O표 · X · O 문제)은 새로 이름이 되지 않는다', () => {
+  for (const s of ['O표를 하세요.', 'X · O 문제를 풉니다.', 'O X 퀴즈', '정답에 O 표시']) assert.deepEqual(hitsOf(s), [], s);
+  // "OO중학교 학생"은 이전부터 "중학교"를 묻던 동작 그대로 — O 꼴 자체(OO중학교 · OO)는 이름 줄에 없다
+  const oo = hitsOf('OO중학교 학생이 왔습니다.');
+  assert.ok(oo.every((w) => w === '중학교'), JSON.stringify(oo));
+});
