@@ -75,6 +75,31 @@ export function purgedText(n: number): string {
 /** 로그인 화면에서 지운 건수를 로그인 뒤 첫 관리자 화면이 알리도록 넘기는 곳(이 탭에만) */
 const PURGED_KEY = 'weiz.admin.purged';
 
+/**
+ * 기한이 지나 버린 보관본에만 있던 새 파일 주소(관리자마다 · 주소만 — 글 내용은 남기지 않는다).
+ * 그 관리자가 로그인한 관리자 화면이 서버 글을 확인한 뒤 어느 글에도 붙지 않은 것만 보관함에서 지운다(./orphans.ts sweepOrphans).
+ */
+const ORPHAN_PREFIX = 'weiz.admin.orphans';
+export const orphanKey = (adminId: string): string => `${ORPHAN_PREFIX}:${adminId}`;
+
+export function readOrphans(adminId: string): string[] {
+  try {
+    const v: unknown = JSON.parse(window.localStorage.getItem(orphanKey(adminId)) ?? '[]');
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeOrphans(adminId: string, urls: readonly string[]): void {
+  try {
+    if (urls.length) window.localStorage.setItem(orphanKey(adminId), JSON.stringify([...new Set(urls)]));
+    else window.localStorage.removeItem(orphanKey(adminId));
+  } catch {
+    // 저장소를 못 쓰면 적어 둘 수 없다(파일은 보관함에 남는다).
+  }
+}
+
 /** 다른 탭에서 로그아웃했다는 신호(내용은 관리자 id 뿐 — 글 내용을 싣지 않는다) */
 const LOGOUT_KEY = 'weiz.admin.logout';
 
@@ -211,12 +236,18 @@ export function watchOtherTabLogout(onStop: () => void): () => void {
   return () => window.removeEventListener('storage', onStorage);
 }
 
-/** 마지막 자동 보관에서 KEEP_DAYS 일이 지난 보관본(모든 관리자) · 읽을 수 없는 보관본을 지운다. 지운 수를 돌려준다. */
+/**
+ * 마지막 자동 보관에서 KEEP_DAYS 일이 지난 보관본(모든 관리자) · 읽을 수 없는 보관본을 지운다. 지운 수를 돌려준다.
+ * 지우는 보관본에만 있던 새 파일 주소(fresh)는 보관본 주인 몫으로 적어 둔다(로그인 전일 수 있어 여기서는 지우지 않는다 — ./orphans.ts).
+ */
 export function purgeExpired(now = Date.now()): number {
   let n = 0;
   for (const key of keysOf()) {
     const d = loadDraft(key);
     if (d && typeof d.savedAt === 'number' && now - d.savedAt < KEEP_DAYS * DAY_MS) continue;
+    const owner = key.slice(PREFIX.length + 1).split(':')[0];
+    const fresh = Array.isArray(d?.fresh) ? d.fresh.filter((u): u is string => typeof u === 'string') : [];
+    if (owner && fresh.length) writeOrphans(owner, [...readOrphans(owner), ...fresh]);
     clearDraft(key);
     n += 1;
   }

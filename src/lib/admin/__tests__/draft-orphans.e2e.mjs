@@ -1,0 +1,106 @@
+/**
+ * 기한(7일)이 지나 버린 기기 보관본에만 있던 새 사진은 그 관리자가 다시 관리자 화면을 열 때 보관함에서 지운다(editor/orphans.ts) — 가짜 응답 시험.
+ * 서버 글에 붙은 파일 · 기한 안 보관본의 파일은 지우지 않는다. editor.e2e.mjs 가 같은 미리보기 서버 · 브라우저로 이어서 부른다(도구는 mock.mjs).
+ *
+ * - 새 글에 사진을 올리고 저장하지 않은 채 보관본 날짜를 8일 전으로 돌린 뒤 다시 열면 → 원본 + 작은 판 지우기 요청.
+ * - 같은 사진이 서버 임시 글에 붙어 있으면 → 지우기 0.
+ * - 기한 안(6일) → 지우기 0, 보관본도 그대로.
+ * 시험 글자에는 "[가짜]"를 붙인다.
+ */
+import assert from 'node:assert/strict';
+import { MANAGER, mock } from './mock.mjs';
+import { photo } from './fixtures.mjs';
+
+const SUPA = process.env.PUBLIC_SUPABASE_URL ?? 'http://127.0.0.1:54329';
+const DAY = 24 * 60 * 60 * 1000;
+const KEY = `weiz.admin.draft:${MANAGER.id}:notice:new`;
+const ORPHANS = `weiz.admin.orphans:${MANAGER.id}`;
+const pub = (p) => `${SUPA}/storage/v1/object/public/media/songdo/posts/2026/${p}`;
+const SEED = [pub('seed1.webp'), pub('seed1.w800.webp')];
+const SEED_PATHS = ['songdo/posts/2026/seed1.w800.webp', 'songdo/posts/2026/seed1.webp'];
+
+/** 보관함 지우기 요청의 경로(supabase-js 는 DELETE …/object/media 본문 prefixes 로 보낸다) */
+function gone() {
+  const list = [];
+  const storage = (req) => {
+    if (req.method() === 'DELETE') list.push(...(JSON.parse(req.postData() || '{}').prefixes ?? []));
+    return null;
+  };
+  return { list, storage };
+}
+
+const draft = (savedAt, fresh, images = []) => ({
+  v: 1, savedAt, baseUpdatedAt: null,
+  fields: { center_id: 'songdo', title: '[가짜] 저장 안 한 글', category: '', summary: '', body: '', pinned: false, consent: false },
+  cover: null, images, files: [], fresh,
+});
+
+/** 같은 출처의 방문자 화면에서 보관본을 넣고 관리자 화면을 연다 */
+async function seedAndOpen(page, base, value) {
+  await page.goto(`${base}/`);
+  await page.evaluate(([k, v]) => localStorage.setItem(k, JSON.stringify(v)), [KEY, value]);
+  await page.goto(`${base}/admin/notices/`);
+  await page.locator('[data-admin-body]:not([hidden])').waitFor();
+}
+
+/** 정리가 끝났다(적어 둔 목록이 비었다) */
+const swept = (page) => page.waitForFunction((k) => localStorage.getItem(k) === null, ORPHANS, { timeout: 10_000 });
+
+export async function draftOrphanScenarios({ scenario, newPage, ref, base }) {
+  await scenario('보관본 정리 새 글 사진 올리고 저장 안 함 → 보관본 8일 전 → 다시 열면 보관함에서 원본 + 작은 판을 지운다', async () => {
+    const page = await newPage(360);
+    const g = gone();
+    await mock(page, ref, { admin: MANAGER, storage: g.storage, tables: { posts: [] } });
+    await page.goto(`${base}/admin/notices/#new`);
+    await page.getByLabel('제목').waitFor();
+    await page.getByLabel('제목').fill('[가짜] 저장하지 않는 글');
+    await page.locator('[data-photo-input]').setInputFiles({ name: 'a.jpg', mimeType: 'image/jpeg', buffer: await photo() });
+    await page.locator('.adm-photo').first().locator('[data-remove]:not([disabled])').waitFor();
+    const fresh = await page.waitForFunction((k) => {
+      const d = JSON.parse(localStorage.getItem(k) ?? 'null');
+      return d && d.fresh.length === 2 ? d.fresh : null;
+    }, KEY).then((h) => h.jsonValue());
+    const want = fresh.map((u) => decodeURIComponent(new URL(u).pathname).replace(/^.*\/object\/public\/media\//, '')).sort();
+    await page.evaluate(([k, ago]) => {
+      const d = JSON.parse(localStorage.getItem(k));
+      d.savedAt = Date.now() - ago;
+      localStorage.setItem(k, JSON.stringify(d));
+    }, [KEY, 8 * DAY]);
+    assert.equal(g.list.length, 0, '다시 열기 전에 지움');
+    await page.goto(`${base}/admin/notices/`);
+    await swept(page);
+    assert.deepEqual([...g.list].sort(), want, '버린 보관본의 새 사진 원본 + 작은 판');
+    assert.equal(await page.evaluate((k) => localStorage.getItem(k), KEY), null, '보관본은 지움');
+  });
+
+  await scenario('보관본 정리 기한 지난 보관본의 사진이 서버 임시 글에 붙어 있으면 지우기 0', async () => {
+    const page = await newPage(360);
+    const g = gone();
+    const row = {
+      id: 95, type: 'notice', center_id: 'songdo', category: null, title: '[가짜] 서버 임시 글', summary: null, body: '[가짜] 본문',
+      images: [{ url: SEED[0], thumb: SEED[1], alt: '[가짜] 사진', width: 1600, height: 1200 }], attachments: [], cover_url: null,
+      pinned: false, consent_confirmed: false, status: 'draft', published_at: null, updated_at: '2026-12-05T00:00:00Z', created_at: '2026-12-05T00:00:00Z',
+      requested_at: null, reviewed_at: null, return_reason: null, template: null, template_data: null,
+    };
+    await mock(page, ref, { admin: MANAGER, storage: g.storage, tables: { posts: [row] } });
+    await seedAndOpen(page, base, draft(Date.now() - 8 * DAY, SEED));
+    await swept(page);
+    assert.deepEqual(g.list, [], '서버 글에 붙은 파일을 지움');
+    assert.equal(await page.evaluate((k) => localStorage.getItem(k), KEY), null, '기한 지난 보관본은 지움');
+  });
+
+  await scenario('보관본 정리 기한 안(6일) 보관본은 그대로 · 지우기 0 · 붙지 않은 8일 전 것과 견주기', async () => {
+    const page = await newPage(360);
+    const g = gone();
+    await mock(page, ref, { admin: MANAGER, storage: g.storage, tables: { posts: [] } });
+    await seedAndOpen(page, base, draft(Date.now() - 6 * DAY, SEED));
+    await page.waitForTimeout(1500);
+    assert.deepEqual(g.list, [], '기한 안 보관본의 파일을 지움');
+    assert.equal(await page.evaluate((k) => localStorage.getItem(k), ORPHANS), null);
+    assert.ok(await page.evaluate((k) => localStorage.getItem(k) !== null, KEY), '기한 안 보관본은 남음');
+    // 같은 파일 · 서버 글 없음 · 8일 전이면 지운다(위 0 이 정리가 안 돌아서가 아님을 확인)
+    await seedAndOpen(page, base, draft(Date.now() - 8 * DAY, SEED));
+    await swept(page);
+    assert.deepEqual([...g.list].sort(), SEED_PATHS);
+  });
+}
