@@ -9,7 +9,7 @@
   },
   "centerFallback": "center-c1",
   "postDefaults": {
-    "$comment": "대표 이미지가 없는 글의 기본 이미지. 공지 · 입시정보는 사진 종류(photos — 고르는 법 src/lib/notice-photo.ts: 공지 종류, 일반 공지는 제목 · 요약 낱말, 입시정보는 admission)마다 [a, b, c] 세 장을 글 번호 % 장수로 고른다(원장님 결정 2026-12-14). 센터 이야기는 분류로 고르고, 목록에 없는 분류는 story 기본값.",
+    "$comment": "대표 이미지가 없는 글의 기본 이미지. 공지 · 입시정보는 사진 종류(photos — 고르는 법 src/lib/notice-photo.ts: 공지 종류, 일반 공지는 제목 · 요약 낱말, 입시정보는 admission)마다 [a, b, c] 세 장을 글 번호 % 장수로 고른다(원장님 결정 2026-12-14). 센터 이야기는 아래 $storyComment(분류마다 2 · 3장, 같은 차례 표).",
     "photos": {
       "briefing": [
         "notice-briefing-a",
@@ -47,13 +47,21 @@
         "notice-admission-c"
       ]
     },
-    "story": "post-class",
+    "$storyComment": "센터 이야기: 분류(categories) → 사진 종류 → 사진 목록(storyPhotos). 목록 길이는 2 · 3 어느 쪽이든 되고, 고르는 법은 공지와 같은 차례 표(src/lib/notice-photo.ts photoOrder — 그 센터 목록에서 바로 앞 같은 종류 글과 다른 사진, 빌드 뒤 새 글은 글 번호 % 장수). 내신 우수자 · 학습노트는 내신분석과 같던 post-analysis 를 빼고 두 장(총괄 결정 2026-12-16 — 다른 분류끼리 같은 사진이 나란히 나오지 않게, 한 장씩 더 받으면 여기만 고친다). 목록에 없는 분류는 story 종류.",
+    "story": "class",
     "categories": {
-      "내신분석": "post-analysis",
-      "내신 우수자": "post-analysis",
-      "수업 살펴보기": "post-class",
-      "학습노트 및 우수일기": "post-analysis",
-      "센터 이모저모": "post-event"
+      "내신분석": "analysis",
+      "내신 우수자": "honors",
+      "수업 살펴보기": "class",
+      "학습노트 및 우수일기": "note",
+      "센터 이모저모": "daily"
+    },
+    "storyPhotos": {
+      "analysis": ["post-analysis", "story-analysis-b", "story-analysis-c"],
+      "honors": ["story-honors-b", "story-honors-c"],
+      "class": ["post-class", "story-class-b", "story-class-c"],
+      "note": ["story-note-b", "story-note-c"],
+      "daily": ["post-event", "story-daily-b", "story-daily-c"]
     }
   },
   "alt": {
@@ -94,6 +102,16 @@
     "notice-general-c": "",
     "notice-admission-a": "",
     "notice-admission-b": "",
-    "notice-admission-c": ""
+    "notice-admission-c": "",
+    "story-analysis-b": "",
+    "story-analysis-c": "",
+    "story-honors-b": "",
+    "story-honors-c": "",
+    "story-class-b": "",
+    "story-class-c": "",
+    "story-note-b": "",
+    "story-note-c": "",
+    "story-daily-b": "",
+    "story-daily-c": ""
   }
 }

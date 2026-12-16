@@ -1,5 +1,5 @@
 /**
- * 공지 · 입시정보 카드의 기본 사진 고르기(원장님 결정 2026-12-14 "교구가 아닌 설명회, 간담회, 공지, 입시에 어울리는 형태(단 본문 참조)").
+ * 공지 · 입시정보 · 센터 이야기 카드의 기본 사진 고르기(원장님 결정 2026-12-14 "교구가 아닌 설명회, 간담회, 공지, 입시에 어울리는 형태(단 본문 참조)").
  * 대표 이미지가 없는 글에만 쓴다. 사진 이름 배정은 src/data/visuals.json postDefaults(images.ts postDefaultImage 가 이 파일로 고른다).
  *
  * 고르는 법
@@ -13,6 +13,8 @@
  *    차례는 빌드 때 한 번 정해 카드 · 글 화면이 같은 표를 읽으므로 같은 글은 어디서나 같은 사진이다.
  *    빌드 뒤에 새로 생긴 글(표에 없음)은 글 번호 % 장수.
  *    짝 · 홀 두 장일 때는 칩으로 거른 목록에서 같은 짝 · 홀 글끼리 이어져 같은 사진이 나란히 나왔다(채점 #135 D).
+ * 5. 센터 이야기(원장님 지시 2026-12-16): 분류마다 사진 목록(visuals.json storyPhotos, 2 · 3장)에서 4 와 같은 차례 표로 고른다(두 장이면 번갈아) —
+ *    종류 열쇠는 images.ts postPhotoSet('story-' + 분류의 종류, 공지 종류와 겹치지 않게). 글 자신의 대표 이미지가 있으면 쓰지 않는다.
  *
  * 순수 함수(DOM · JSON import 없음) — node --test 로 바로 시험한다(src/lib/__tests__/notice-photo.test.ts).
  */
@@ -54,18 +56,64 @@ export function photoKindOf(post: PhotoPost, eventKind?: string | null): PhotoKi
   return photoKindByWords(post.title) ?? photoKindByWords(post.summary) ?? 'general';
 }
 
+/** 센터 이야기 사진 종류 열쇠의 앞 글자(공지 종류 class 와 겹치지 않게) */
+export const STORY_PHOTO_PREFIX = 'story-';
+
+/** 기본 사진 배정표(src/data/visuals.json postDefaults — 이 파일은 JSON 을 import 하지 않으므로 부르는 쪽이 넘긴다) */
+export interface DefaultPhotoTable {
+  /** 공지 · 입시정보 사진 종류 → 사진 이름들 */
+  photos: Record<string, string[]>;
+  /** 센터 이야기 분류 → 사진 종류 */
+  categories: Record<string, string>;
+  /** 센터 이야기 사진 종류 → 사진 이름들(2 · 3장) */
+  storyPhotos: Record<string, string[]>;
+  /** 목록에 없는 분류의 사진 종류 */
+  story: string;
+}
+
+export type DefaultPhotoPost = Pick<PostSummary, 'type' | 'category'> & Partial<Pick<PostSummary, 'id' | 'template' | 'title' | 'summary'>>;
+
+/**
+ * 기본 사진 종류 열쇠와 그 사진 목록. 공지 · 입시정보: photoKindOf → photos[종류].
+ * 센터 이야기: 분류 → categories(없으면 story) → storyPhotos[종류], 열쇠는 'story-' + 종류. 차례 표와 고르기가 같은 열쇠 · 장수를 쓴다.
+ */
+export function defaultPhotoSet(post: DefaultPhotoPost, table: DefaultPhotoTable, eventKind?: string | null): { key: string; names: string[] } {
+  const photo = photoKindOf({ ...post, template: post.template ?? null }, eventKind);
+  if (photo) return { key: photo, names: table.photos[photo] };
+  const wanted = (post.category && table.categories[post.category]) || table.story;
+  const kind = table.storyPhotos[wanted] ? wanted : table.story;
+  return { key: STORY_PHOTO_PREFIX + kind, names: table.storyPhotos[kind] };
+}
+
+/** 종류 열쇠의 사진 장수(photoOrder 의 장수 함수로 넘긴다) */
+export function defaultPhotoCount(table: DefaultPhotoTable, key: string): number {
+  const names = key.startsWith(STORY_PHOTO_PREFIX) ? table.storyPhotos[key.slice(STORY_PHOTO_PREFIX.length)] : table.photos[key];
+  return names?.length ?? 1;
+}
+
+/** 기본 사진 이름: 종류의 사진 목록에서 차례 표(없으면 글 번호) % 장수 */
+export function defaultPhotoName(
+  post: DefaultPhotoPost,
+  table: DefaultPhotoTable,
+  eventKind?: string | null,
+  order?: Readonly<Record<number, number>> | null,
+): string {
+  const { names } = defaultPhotoSet(post, table, eventKind);
+  return names[photoIndex(photoSeq(post.id, order), names.length)];
+}
+
 /** 몇째 사진: 글 번호 % 장수(0 = a). 번호가 없거나(빈 틀) 정수가 아니면 0 */
 export function photoIndex(id: number | null | undefined, count: number): number {
   if (typeof id !== 'number' || !Number.isInteger(id) || !Number.isInteger(count) || count < 1) return 0;
   return Math.abs(id) % count;
 }
 
-/** 사진 차례를 셀 글: 번호 · 센터 · 발행 시각과 그 글의 사진 종류(photoKindOf) */
+/** 사진 차례를 셀 글: 번호 · 센터 · 발행 시각과 그 글의 사진 종류 열쇠(공지 · 입시는 photoKindOf, 센터 이야기는 images.ts postPhotoSet) */
 export interface PhotoOrderPost {
   id: number;
   center_id: string | null;
   published_at: string | null;
-  kind: PhotoKind | null;
+  kind: string | null;
 }
 
 /**
@@ -74,26 +122,28 @@ export interface PhotoOrderPost {
  * 1) 통합 글: 종류마다 오래된 글부터 a → b → c 로 돌린다(통합 목록의 이웃은 늘 다름).
  * 2) 센터 글: 그 센터 목록(센터 글 + 통합 글)에서 오래된 글부터, 바로 앞 글과 바로 뒤 통합 글(이미 정함)의 사진을 피하고
  *    남은 것 가운데 앞 글의 다음 사진부터 고른다. 피할 것이 둘 이하라 사진 셋이면 늘 고를 수 있다.
- * 같은 날 발행은 글 번호 차례. 사진 종류가 없는 글(센터 이야기)은 넣지 않는다.
+ * 같은 날 발행은 글 번호 차례. 사진 종류가 없는 글은 넣지 않는다.
+ * count: 장수(숫자) 또는 종류마다 장수(함수 — 센터 이야기는 분류마다 2 · 3장). 두 장이면 번갈아 쓴다(센터 글끼리는 앞 글과 늘 다름).
  */
-export function photoOrder(posts: readonly PhotoOrderPost[], count = 3): Record<number, number> {
+export function photoOrder(posts: readonly PhotoOrderPost[], count: number | ((kind: string) => number) = 3): Record<number, number> {
   const time = (p: PhotoOrderPost) => (p.published_at ? Date.parse(p.published_at) || 0 : 0);
-  const byKind = new Map<PhotoKind, PhotoOrderPost[]>();
+  const byKind = new Map<string, PhotoOrderPost[]>();
   for (const p of posts) if (p.kind) byKind.set(p.kind, [...(byKind.get(p.kind) ?? []), p]);
   const out: Record<number, number> = {};
-  for (const list of byKind.values()) {
+  for (const [kind, list] of byKind) {
+    const n = typeof count === 'function' ? Math.max(1, count(kind)) : count;
     list.sort((x, y) => time(x) - time(y) || x.id - y.id);
-    list.filter((p) => p.center_id === null).forEach((p, i) => (out[p.id] = i % count));
+    list.filter((p) => p.center_id === null).forEach((p, i) => (out[p.id] = i % n));
     for (const center of new Set(list.map((p) => p.center_id).filter((c): c is string => c !== null))) {
       const row = list.filter((p) => p.center_id === center || p.center_id === null);
       row.forEach((p, i) => {
         if (p.center_id === null) return;
         const prev = i > 0 ? out[row[i - 1].id] : undefined;
         const next = row[i + 1]?.center_id === null ? out[row[i + 1].id] : undefined;
-        const start = ((prev ?? -1) + 1) % count;
+        const start = ((prev ?? -1) + 1) % n;
         let pick = start;
-        for (let k = 0; k < count; k += 1) {
-          const c = (start + k) % count;
+        for (let k = 0; k < n; k += 1) {
+          const c = (start + k) % n;
           if (c !== prev && c !== next) {
             pick = c;
             break;
