@@ -90,6 +90,22 @@ test('사진 순서 바꾸기·빼기 → 본문 [이미지 N] 번호를 따라 
   assert.deepEqual([...placedRefs(body)], [1, 2, 3]);
 });
 
+test('사진 묶음 줄 [이미지 a b c](수업 살펴보기 P5 — #159): 순서 바꾸기 · 빼기에 번호를 따라 바꾸고, 다 빠진 묶음 줄만 지운다', () => {
+  const body = '도입\n\n[이미지 1 2 3]\n단계 하나\n\n[이미지 4 5]\n단계 둘\n\n[이미지 6]';
+  const six = ['a', 'b', 'c', 'd', 'e', 'f'];
+  // 차례 바꿈: 1번 사진을 맨 뒤로
+  assert.equal(remapImageRefs(body, six, ['b', 'c', 'd', 'e', 'f', 'a']), '도입\n\n[이미지 6 1 2]\n단계 하나\n\n[이미지 3 4]\n단계 둘\n\n[이미지 5]');
+  // 빼기: 2번을 빼면 묶음에서 빠지고 뒤 번호가 당겨진다, 4 · 5 를 모두 빼면 그 묶음 줄이 지워진다(설명 문단은 남는다)
+  assert.equal(remapImageRefs(body, six, ['a', 'c', 'd', 'e', 'f']), '도입\n\n[이미지 1 2]\n단계 하나\n\n[이미지 3 4]\n단계 둘\n\n[이미지 5]');
+  assert.equal(remapImageRefs(body, six, ['a', 'b', 'c', 'f']), '도입\n\n[이미지 1 2 3]\n단계 하나\n\n단계 둘\n\n[이미지 4]');
+  // 하나만 남은 묶음은 한 장 꼴, 쉼표 꼴도 읽는다, 목록 밖 번호는 그대로
+  assert.equal(remapImageRefs('[이미지 1, 2]', ['a', 'b'], ['b']), '[이미지 1]');
+  assert.equal(remapImageRefs('[이미지 2 9]', ['a', 'b'], ['b', 'a']), '[이미지 1 9]');
+  assert.equal(remapImageRefs(body, six, six), body, '바뀐 것이 없으면 그대로');
+  assert.deepEqual([...placedRefs(body)].sort((x, y) => x - y), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual([...placedRefs('[이미지 2, 3]\n[이미지 7]')].sort((x, y) => x - y), [2, 3, 7]);
+});
+
 test('기기 임시 보관: 관리자·종류·글마다 다른 열쇠, 서버 글과 같으면 묻지 않음', () => {
   assert.equal(draftKey('u1', 'story', null), 'weiz.admin.draft:u1:story:new');
   assert.equal(draftKey('u1', 'notice', 12), 'weiz.admin.draft:u1:notice:12');

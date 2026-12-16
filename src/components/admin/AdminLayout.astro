@@ -2658,6 +2658,106 @@ const { title, active, bare = false } = Astro.props;
     overflow-wrap: anywhere;
   }
 
+  /* 수업 살펴보기 AI 되묻기 · 결과(src/lib/admin/ai-question.ts · screens/write.ts drawLookMake) */
+  .adm-look-ask {
+    display: grid;
+    gap: 12px;
+    padding: 12px;
+    border-left: 4px solid var(--c-accent);
+    background: color-mix(in srgb, var(--c-accent-soft) 20%, var(--c-bg));
+    min-width: 0;
+  }
+
+  .adm-look-q {
+    display: grid;
+    gap: 8px;
+    padding: 12px 0;
+    border-top: 1px solid var(--c-line);
+    min-width: 0;
+  }
+
+  .adm-look-q__text {
+    margin: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .adm-look-q__state {
+    font-weight: 400;
+    color: var(--c-muted);
+  }
+
+  .adm-look-q__choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .adm-look-q__choice {
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+    text-align: left;
+  }
+
+  .adm-look-q__choice[aria-pressed='true'] {
+    border-color: var(--c-ink);
+    box-shadow: inset 0 0 0 2px var(--c-ink);
+    font-weight: 600;
+  }
+
+  .adm-look-q .adm-field {
+    flex: 1 1 100%;
+  }
+
+  .adm-look-ask__actions {
+    flex-wrap: wrap;
+  }
+
+  .adm-look-body {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .adm-look-body p {
+    margin: 0;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+
+  .adm-look-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .adm-look-group img {
+    width: 72px;
+    height: 72px;
+    object-fit: cover;
+    border-radius: 4px;
+    border: 1px solid var(--c-line);
+  }
+
+  .adm-look-facts {
+    display: grid;
+    gap: 8px;
+    margin: 8px 0 0;
+    padding-left: 18px;
+  }
+
+  .adm-look-facts li {
+    overflow-wrap: anywhere;
+  }
+
+  .adm-look-facts-box > summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+  }
+
   /* 확인 화면 참고 경고(이름 의심 · 말투 — src/lib/admin/review-warnings.ts): 말투 참고와 같은 노란 칸, 공개를 막지 않는다 */
   .adm-review-warn {
     margin-top: 12px;

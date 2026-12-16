@@ -113,7 +113,7 @@ import { aiCoverPanel } from '../editor/ai-cover';
 import { buildImageRequest } from '../ai-image';
 import { previewPane, redrawPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
-import { AI_INPUT_LIMITS } from '../../ai-guard';
+import { AI_INPUT_LIMITS, CLASS_LOOK_LIMITS } from '../../ai-guard';
 import {
   AI_TEXT,
   aiTemplate,
@@ -137,6 +137,7 @@ import {
   noAnswers,
   openAsks,
   setAnswer,
+  answerOf,
   type AiRequest,
   type AiDone,
   type AiUsed,
@@ -144,6 +145,32 @@ import {
   type NameAnswers,
 } from '../ai-write';
 import { askBox, focusAsk } from '../ai-ask';
+import {
+  LOOK_TEXT,
+  answersOf,
+  buildLookRequest,
+  callLook,
+  draftAsks,
+  lookBodyLength,
+  lookFailText,
+  lookGroups,
+  lookLines,
+  lookPhotoFix,
+  lookPlace,
+  lookRestart,
+  questionKey,
+  rememberPicks,
+  withLookConcept,
+  type LookAnswer,
+  type LookDone,
+  type LookDraft,
+  type LookFact,
+  type LookPick,
+  type LookQuestion,
+  type LookRequest,
+  type LookStep,
+} from '../ai-look';
+import { questionBox } from '../ai-question';
 import { ALLOWED_TEXT, aiAllowedBox, needsRefConfirm } from '../ai-allowed';
 import { ADM_TEXT, admissionClean, admissionFields, admissionProblem, admissionRaw, type AdmissionPanel } from '../editor/admission-fields';
 import type { AiRequestTemplate } from '../ai-sources';
@@ -495,6 +522,32 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
    * [공개] 전 노란 표시 확인 칸(저장하지 않는 화면 확인 — 입시정보 계획서 1-F). 메모는 ai.memo 를 같이 쓴다.
    */
   const adm = { reference: '', refChecked: false };
+  /**
+   * 수업 살펴보기 AI 상태(화면 P5 — 화면 메모리에만: 새로 고침 뒤에는 처음부터). facts = 서버가 사진에서 읽은 자료표(가린 뒤), dropped = 선생님이 지운 줄,
+   * questions · picks = 되묻기(물음 · 고른 답), memory = 이 화면에서 앞서 고른 답(같은 물음이 다시 오면 채움), sent = 글을 만든 답(다시 만들기에 그대로),
+   * photos = 부를 때의 사진 차례([이미지 n] 맞춤), request · used = 기록(post_sources)에 남길 요청, autoTitle = 저장하려고 넣은 임시 제목('어떤 수업' 줄)
+   */
+  const look: {
+    facts: LookFact[] | null;
+    dropped: number[];
+    questions: LookQuestion[] | null;
+    picks: Record<string, LookPick>;
+    memory: Record<string, LookPick>;
+    filled: number;
+    sent: LookAnswer[] | null;
+    photos: string[];
+    result: LookDone | null;
+    request: LookRequest | null;
+    used: LookRequest | null;
+    again: string;
+    autoTitle: string;
+    /** 서버 알림: 이 글의 앞선 기록에 물음이 있었다(알림만) */
+    askedBefore: boolean;
+    /** 서버가 찾은 이름 의심(자료표 · 물음 글 · 확인 필요 응답) — 그 낱말이 요청에 남아 있는 동안 묻는다 */
+    serverAsks: AskItem[];
+  } = { facts: null, dropped: [], questions: null, picks: {}, memory: {}, filled: 0, sent: null, photos: [], result: null, request: null, used: null, again: '', autoTitle: '', askedBefore: false, serverAsks: [] };
+  /** 물음에 답하는 중이거나 만드는 중인가(나갈 때 한 번 알림 — 답 · 자료표는 화면 메모리에만) */
+  const lookActive = (): boolean => state.template === 'class_look' && (ai.busy || (look.questions !== null && look.result === null));
   let admPanel: AdmissionPanel | null = null;
   /**
    * 자료로 만들기 기록(post_sources.input.extract — 가린 원문 · 사실 조각, W-H). 화면 메모리에만 둔다(메모와 같은 원칙 — 기기 보관본에 넣지 않음).
@@ -682,7 +735,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     timer = window.setTimeout(storeNow, AUTOSAVE_MS);
   }
   // 화면이 가려질 때 · 창을 닫을 때 · 로그아웃 직전 보관, 보관하지 못한 고친 내용이 있으면 창 닫기 경고(글쓰기 화면과 같은 조각)
-  const stopStore = autoStore(storeNow, () => dirty && storeFailed);
+  const stopStore = autoStore(storeNow, () => (dirty && storeFailed) || lookActive());
   // 화면을 다시 그리기 전(머리글 센터 선택) · 다른 탭 로그아웃: 쓰던 내용을 보관하고(로그아웃이면 보관하지 않음 — draft.ts) 감시를 끈다(N3).
   // 다시 그린 화면은 그 보관본으로 이어 쓰기를 묻는다.
   onUnmount(() => {
@@ -957,7 +1010,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     }
     if (draftOnly) return null;
     const def = TEMPLATES[state.template];
-    if (def.data === 'none' && !state.body.trim()) return { message: '본문을 입력하세요.', field: 'body', step: 'info' };
+    // 수업 살펴보기: 본문은 AI 로 만들 수 있어 확인 요청 · 공개 때만 본다(미리보기 · 만들기 걸음으로 갈 때는 비어도 됨)
+    const lookLater = state.template === 'class_look' && (forPreview || forMake);
+    if (def.data === 'none' && !state.body.trim() && !lookLater) return { message: '본문을 입력하세요.', field: 'body', step: state.template === 'class_look' ? 'preview' : 'info' };
     // 사진 가림 관문(센터 이야기 — ../template-gate.ts photoGate): 확인 요청 · 공개 때만. 걸린 사진 칸으로 초점
     if (final) {
       const pg = photoGate({
@@ -1014,6 +1069,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
    */
   function guardLeave<T extends HTMLElement>(a: T): T {
     a.addEventListener('click', (e) => {
+      // 수업 살펴보기 AI 를 만드는 중 · 물음에 답하는 중이면 그 알림 하나만(물음 답 · 자료표는 화면 메모리에만 — 보관본에 남지 않음)
+      if (lookActive()) {
+        if (!window.confirm(LOOK_TEXT.leave)) e.preventDefault();
+        return;
+      }
       if (!state.template || !isFactsTemplate(state.template) || !unsaved) return;
       if (!window.confirm(STORY_TEXT.leave)) e.preventDefault();
     });
@@ -1876,7 +1936,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     // 본문(틀 요소 위에 보이는 글) + 서식 버튼 — 글쓰기 화면과 같은 조각(../editor/body-field.ts)
     const bodyBox = bodyField({
       value: state.body,
-      required: def.data === 'none' || def.data === 'event_notice',
+      required: (def.data === 'none' && state.template !== 'class_look') || def.data === 'event_notice',
       rows: 10,
       help:
         def.data === 'class_open'
@@ -1884,7 +1944,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           : def.data === 'event_notice'
             ? `안내 문장을 씁니다. 일시 · 장소 · 대상은 위 일정 칸에 넣습니다. ${BODY_HELP}`
             : state.template === 'class_look'
-              ? `${BODY_HELP} ${LOOK_CONCEPT_TEXT.bodyHelp}`
+              ? `${LOOK_TEXT.bodyEmpty} ${BODY_HELP} ${LOOK_CONCEPT_TEXT.bodyHelp}`
               : undefined,
       onEdit: () => {
         state.body = bodyArea.value;
@@ -2244,6 +2304,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
 
   // ── 2½. 만들기(AI, 계획서 1-B · 1-F). 메모 → [AI 로 문장 만들기] → 결과(통과 · 걸림 · 실패) → [이 문장 쓰기]로 미리보기.
   function drawMake(): void {
+    if (state.template === 'class_look') return drawLookMake();
     const scope = h('div', { class: 'adm-ai', 'data-write-step': 'make' });
     const memoId = uid('memo');
     const memo = h('textarea', { id: memoId, class: 'adm-input adm-textarea adm-textarea--short', rows: 5, maxlength: AI_INPUT_LIMITS.memo, 'data-field': 'memo' });
@@ -2345,6 +2406,454 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         }, true),
       ]),
     );
+  }
+
+  // ── 2½-L. 수업 살펴보기 만들기(AI — 계획서 Kc7Lq2Wx9Tn4Rb8 4 · 6절, 화면 P5). 서버 약속은 ../ai-look.ts(handler.ts "수업 살펴보기" 표).
+  //   [AI 로 글 만들기](부르기 전 프로그램 검사 · 임시저장) → (자료가 모자라면) 되묻기 상자 → 답하거나 건너뛰기 → 글 → [이 글 쓰기](사진 차례 맞춤 · [참고]) → 미리보기
+  /** 가린 사진만 AI 로(가림 기록이 없는 사진 수 — 서버도 photo_checks 와 대조한다) */
+  const lookUnmasked = (): number => {
+    const done = new Set(state.checks.map((c) => c.url));
+    return state.images.filter((i) => !done.has(i.url)).length;
+  };
+  /** 부르기 전에 저장(가림 기록 · post_id — 서버 필수). 이미 서버와 같으면 그대로 */
+  async function lookSaved(): Promise<boolean> {
+    if (row && !unsaved) return true;
+    // 제목은 DB 필수 — 비었으면 '어떤 수업' 줄을 임시 제목으로 둔다(AI 글을 넣으면 바뀐다, 넣은 글이라 지어내지 않음)
+    if (!state.title.trim()) {
+      const lesson = factsValue('class_look', factsFrom('class_look', state.templateData)).lesson;
+      state.title = typeof lesson === 'string' ? lesson.slice(0, 200) : '';
+      look.autoTitle = state.title;
+    }
+    const p = problems(false, true);
+    if (p) {
+      showProblem(p);
+      return false;
+    }
+    if (photoBusy()) {
+      fail('사진을 올리는 중입니다. 다 올라간 뒤 다시 누르세요.');
+      return false;
+    }
+    const note = root.querySelector<HTMLElement>('[data-ai-busy]');
+    if (note) {
+      note.textContent = LOOK_TEXT.saving;
+      note.hidden = false;
+    }
+    setBusy(true);
+    const saved = await save('draft');
+    setBusy(false);
+    return saved !== null;
+  }
+
+  function drawLookMake(): void {
+    const t = LOOK_TEXT;
+    const scope = h('div', { class: 'adm-ai', 'data-write-step': 'make', 'data-look-make': '' });
+    const memoId = uid('memo');
+    const memo = h('textarea', { id: memoId, class: 'adm-input adm-textarea adm-textarea--short', rows: 5, maxlength: AI_INPUT_LIMITS.memo, 'data-field': 'memo' });
+    memo.value = ai.memo;
+    const maskedNote = h('p', { class: 'adm-help', 'aria-live': 'polite', 'data-ai-masked': '' });
+    const showMasked = () => {
+      const n = buildLookRequest({ center_id: state.center_id, post_id: null, step: 'first', templateData: state.templateData, photos: [], memo: ai.memo }).masked;
+      maskedNote.textContent = n ? AI_TEXT.masked(n) : '';
+    };
+    showMasked();
+    const askSlot = h('div', { 'data-ai-ask-slot': '' });
+    const fillAsks = () => {
+      const first = ai.askFirst && openAsks(ai.asks, ai.answers).length > 0;
+      if (!first) ai.askFirst = false;
+      askSlot.replaceChildren(
+        ...[first ? h('p', { class: 'adm-return-box', role: 'alert', 'data-ai-ask-first': '' }, AI_TEXT.askFirst) : null, ai.asks.length ? nameAsk('input', ai.asks) : null].filter(
+          (x): x is HTMLElement => x !== null,
+        ),
+      );
+    };
+    memo.addEventListener('input', () => {
+      ai.memo = memo.value;
+      showMasked();
+      thin.hidden = lookLines(state.templateData, ai.memo) > 0;
+    });
+    fillAsks();
+    const lines = lookLines(state.templateData, ai.memo);
+    const thin = h('p', { class: 'adm-lock-note', 'data-look-thin': '', hidden: lines > 0 }, t.thin);
+    const photosN = (photos?.images() ?? state.images).length;
+    scope.append(
+      statusLine(),
+      h(
+        'section',
+        { class: 'adm-section', 'aria-labelledby': 'write-ai' },
+        h('h2', { class: 'adm-h2', id: 'write-ai' }, t.section),
+        h('p', { class: 'adm-help', 'data-ai-intro': '' }, t.intro(photosN, lines)),
+        photosN > 0 && photosN < CLASS_LOOK_LIMITS.photosMin ? h('p', { class: 'adm-help', 'data-look-few': String(photosN) }, t.fewPhotos(photosN)) : null,
+        thin,
+        field(t.memoLabel, memoId, memo, t.memoHelp, false),
+        maskedNote,
+        h('p', { class: 'adm-help', 'data-ai-tries': String(ai.left) }, t.tries(ai.left)),
+        askSlot,
+      ),
+    );
+    const r = look.result;
+    if (look.questions && !r) {
+      if (look.askedBefore && !look.filled) scope.append(h('p', { class: 'adm-help', 'data-look-asked-before': '' }, t.askedServer));
+      scope.append(
+        questionBox({
+          questions: look.questions,
+          picks: () => look.picks,
+          filled: look.filled,
+          onPick: (id, pick) => {
+            if (pick) look.picks[id] = pick;
+            else delete look.picks[id];
+          },
+          onUse: () => void runLook('answers'),
+          onSkipAll: () => void runLook('answers', true),
+        }),
+      );
+    }
+    if (r) scope.append(lookResult(r));
+    // 만들기 · 다시 만들기: 물음에 답하는 중이 아니고, 남은 횟수가 있고, 지금 다시 눌러도 되는 상태일 때만
+    const blocked = r?.kind === 'failed' && !canRetry(r.reason) && !lookRestart(r.code);
+    const box = h('div', { class: 'adm-ai__make' });
+    if (!(look.questions && !r) && ai.left > 0 && !blocked) {
+      const drafted = r?.kind === 'draft';
+      const canAgain = drafted && look.facts !== null;
+      if (drafted) {
+        const againId = uid('again');
+        const again = h('input', { id: againId, type: 'text', class: 'adm-input', maxlength: AI_INPUT_LIMITS.againReason, value: look.again, 'data-field': 'again_reason', enterkeyhint: 'go' });
+        again.addEventListener('input', () => {
+          look.again = again.value;
+        });
+        box.append(field(t.againLabel, againId, again, canAgain ? t.againHelp : t.restartHelp, false));
+      } else if (r?.kind === 'failed' && lookRestart(r.code)) box.append(h('p', { class: 'adm-help' }, t.restartHelp));
+      box.append(
+        h(
+          'button',
+          {
+            type: 'button',
+            class: `adm-btn${r ? '' : ' adm-btn--primary'}`,
+            'data-action': 'ai-make',
+            'data-ai-make': canAgain ? 'again' : 'first',
+            onclick: () => void runLook(canAgain ? 'again' : 'first'),
+          },
+          canAgain ? t.again(ai.left) : drafted || (r?.kind === 'failed' && lookRestart(r.code)) ? t.restart : t.make,
+        ),
+      );
+    }
+    box.append(
+      h('p', { class: 'adm-count', role: 'status', 'data-ai-busy': '', hidden: true }, t.busy),
+      // 실패 칸에는 [직접 쓰기로 계속]이 있어 아래 [직접 쓰기]는 두지 않는다(같은 단추 둘)
+      ...(r?.kind === 'failed' ? [] : [h('p', { class: 'adm-help' }, t.directHelp), h('div', { class: 'adm-card__actions' }, btn(t.direct, 'ai-direct', () => go('info', 'body')))]),
+    );
+    scope.append(box);
+    root.append(scope);
+    mountFooter(
+      scope,
+      footer([
+        btn('이전', 'prev', () => go('info')),
+        ...(canDraft() ? [btn('임시저장', 'draft', () => void saveDraftToServer())] : []),
+        btn('다음', 'next', () => {
+          const p = problems(false, false, true);
+          if (p) return showProblem(p);
+          go('preview');
+        }, true),
+      ]),
+    );
+  }
+
+  /** 결과 칸: 글(통과 · 이름 물음 · 걸림) · 실패 */
+  function lookResult(r: LookDone): HTMLElement {
+    const t = LOOK_TEXT;
+    const box = h('section', { class: 'adm-section adm-ai__result', 'aria-labelledby': 'write-ai-r', 'data-ai-result': r.kind === 'failed' ? `failed-${r.reason}` : r.kind === 'draft' ? r.state : r.kind });
+    const add = (...xs: (HTMLElement | null)[]) => box.append(...xs.filter((x): x is HTMLElement => x !== null));
+    if (r.kind === 'failed') {
+      add(
+        h('h2', { class: 'adm-h2', id: 'write-ai-r', tabindex: -1, 'data-ai-result-title': '' }, t.failTitle),
+        h('p', { class: 'adm-return-box', role: 'alert', 'data-ai-fail': r.reason, 'data-look-code': r.code ?? '' }, lookFailText(r) ?? failText(r)),
+        isOwner ? h('div', { class: 'adm-lock-note', 'data-ai-owner': '' }, h('p', { class: 'adm-progress__t' }, AI_TEXT.ownerOnly), h('p', {}, ownerHint(r)), r.code ? h('p', {}, AI_TEXT.code(r.code)) : null) : null,
+        h(
+          'div',
+          { class: 'adm-card__actions' },
+          lookPhotoFix(r.code) ? btn(t.fixPhotos, 'look-photos', () => go('info', 'photos')) : null,
+          btn(AI_TEXT.direct, 'ai-direct', () => go('info', 'body')),
+        ),
+      );
+      return box;
+    }
+    if (r.kind !== 'draft') return box;
+    const asks = r.state === 'names' ? draftAsks(r.hits) : [];
+    const openN = asks.filter((x) => answerOf(ai.answers, x.key) === null).length;
+    const yesN = asks.filter((x) => answerOf(ai.answers, x.key) === 'yes').length;
+    const usable = r.state === 'passed' || (r.state === 'names' && openN === 0 && yesN === 0);
+    const bodyShort = r.warns.find((x) => x.rule === 'look_body_short');
+    const unsupported = r.warns.filter((x) => x.rule === 'look_unsupported');
+    const imgs = photos?.images() ?? state.images;
+    const placed = lookPlace(r.draft.body, look.photos, imgs.map((i) => i.url));
+    add(
+      h('h2', { class: 'adm-h2', id: 'write-ai-r', tabindex: -1, 'data-ai-result-title': '' }, t.resultTitle),
+      r.state === 'passed' ? h('p', { class: 'adm-progress__t', role: 'status', 'data-ai-passed': '' }, t.passed) : null,
+      r.state === 'rejected'
+        ? h(
+            'div',
+            { 'data-ai-hits': String(r.hits.length) },
+            h('p', { class: 'adm-progress__t', role: 'status' }, t.rejected(r.hits.length)),
+            h('ul', { class: 'adm-check-hits' }, r.hits.map((x) => h('li', { 'data-ai-hit': x.rule }, hitLine(x), x.sentence ? h('span', { class: 'adm-ai__sentence' }, ` 문장: "${x.sentence}"`) : null))),
+            h('p', { class: 'adm-help' }, t.rejectedHelp),
+          )
+        : null,
+      asks.length
+        ? h(
+            'div',
+            { class: 'adm-help', 'data-look-names': String(asks.length) },
+            h('p', {}, yesN ? t.namesYes : t.names(asks.length)),
+            askBox({
+              kind: 'output',
+              items: asks,
+              text: { title: AI_TEXT.outAskTitle, help: AI_TEXT.outAskHelp, yes: AI_TEXT.outYes, no: AI_TEXT.askNo, askedYes: AI_TEXT.outAskedYes, askedNo: AI_TEXT.outAskedNo, change: AI_TEXT.askChange, left: AI_TEXT.askLeft, done: AI_TEXT.passed, where: AI_TEXT.askWhere },
+              answers: () => ai.answers,
+              onAnswer: (key, v) => {
+                ai.answers = setAnswer(ai.answers, key, v);
+                draw();
+                focusAsk(root, 'output', key);
+                return 'outside';
+              },
+            }),
+          )
+        : null,
+      r.short ? h('p', { class: 'adm-lock-note', role: 'note', 'data-look-short': '' }, t.short) : null,
+      !r.short && bodyShort ? h('p', { class: 'adm-lock-note', role: 'note', 'data-look-body-short': bodyShort.match }, t.bodyShort(bodyShort.match || `${lookBodyLength(r.draft.body)}자`)) : null,
+      unsupported.length ? h('p', { class: 'adm-help', 'data-look-unsupported': String(unsupported.length) }, t.unsupported(unsupported.length)) : null,
+      r.toneWarns.length
+        ? h(
+            'div',
+            { class: 'adm-ai__tone-warns', 'data-ai-tone-warns': String(r.toneWarns.length) },
+            h('p', { class: 'adm-progress__t' }, AI_TEXT.toneWarns(r.toneWarns.length)),
+            h('ul', { class: 'adm-check-hits' }, r.toneWarns.map((x) => h('li', { 'data-ai-tone-warn': x.rule }, hitLine(x)))),
+          )
+        : null,
+      lookDraftView(r.draft, placed.body, imgs),
+      placed.unplaced ? h('p', { class: 'adm-help', 'data-look-unplaced': String(placed.unplaced) }, t.unplaced(placed.unplaced)) : null,
+      r.draft.concept ? h('p', { class: 'adm-lock-note', 'data-look-concept': '' }, t.concept) : null,
+      lookFactsView(),
+      usable ? h('p', { class: 'adm-help' }, t.useHelp) : null,
+      h(
+        'div',
+        { class: 'adm-card__actions' },
+        usable
+          ? btn(t.use, 'ai-use', () => lookUse(r, true), true)
+          : r.state === 'names' && openN > 0
+            ? btn(t.use, 'ai-use', () => (toast(AI_TEXT.outAskFirst), focusAsk(root, 'output', null)), true)
+            : btn(t.fixDraft, 'ai-fix', () => lookUse(r, false)),
+      ),
+      isOwner ? h('div', { class: 'adm-lock-note', 'data-ai-owner': '' }, h('p', { class: 'adm-progress__t' }, AI_TEXT.ownerOnly), h('p', {}, AI_TEXT.runIds(ai.runIds)), r.mode ? h('p', {}, AI_TEXT.mode(r.mode)) : null) : null,
+    );
+    return box;
+  }
+
+  /** AI 가 쓴 글 보기: 제목 · 요약 · 본문(묶음 줄은 작은 사진 줄로 — 번호 대신 그림) · [참고] 제목 */
+  function lookDraftView(d: LookDraft, body: string, imgs: readonly PostImage[]): HTMLElement {
+    // 문단(빈 줄)마다, 묶음 줄 [이미지 a b] 은 작은 사진 줄로(지금 사진 차례 — 번호는 맞춘 뒤 값), 나머지 줄은 글로
+    const view = h('div', { class: 'adm-look-body', 'data-look-body': '' });
+    for (const block of body.split(/\n{2,}/)) {
+      let text: string[] = [];
+      const flush = () => {
+        if (text.join('').trim()) view.append(h('p', {}, text.join('\n').trim()));
+        text = [];
+      };
+      for (const line of block.split('\n')) {
+        const ns = lookGroups(line)[0];
+        if (!ns) {
+          text.push(line);
+          continue;
+        }
+        flush();
+        view.append(
+          h(
+            'div',
+            { class: 'adm-look-group', 'data-look-group': ns.join(' ') },
+            ns.map((n) => {
+              const img = imgs[n - 1];
+              return img ? h('img', { src: img.thumb ?? img.url, alt: `사진 ${n}`, width: 72, height: 72, loading: 'lazy' }) : h('span', { class: 'adm-help' }, `사진 ${n}`);
+            }),
+          ),
+        );
+      }
+      flush();
+    }
+    return h(
+      'dl',
+      { class: 'adm-dl', 'data-ai-draft': '' },
+      h('dt', {}, '제목'),
+      h('dd', {}, d.title),
+      h('dt', {}, '요약'),
+      h('dd', {}, d.summary || '—'),
+      h('dt', {}, '본문'),
+      h('dd', {}, view),
+      ...(d.concept ? [h('dt', {}, '[참고]'), h('dd', { 'data-look-concept-title': '' }, typeof d.concept.title === 'string' ? d.concept.title : '')] : []),
+    );
+  }
+
+  /** AI 가 사진에서 읽은 줄(접힘) — 줄마다 [지우기]/[되살리기]. 지운 줄은 다시 만들 때 보내지 않는다 */
+  function lookFactsView(): HTMLElement | null {
+    const facts = look.facts;
+    if (!facts || !facts.length) return null;
+    const t = LOOK_TEXT;
+    const list = h('ul', { class: 'adm-look-facts' });
+    facts.forEach((f, i) => {
+      const off = look.dropped.includes(i);
+      const text = [f.scene, f.tools.join(' · '), f.printed, f.handwriting].filter((x) => x.trim()).join(' / ');
+      list.append(
+        h(
+          'li',
+          { 'data-look-fact': String(i), 'data-look-fact-off': off ? 'true' : 'false' },
+          h('span', {}, `사진 ${f.photo}: `, off ? h('del', {}, text) : text),
+          ' ',
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'adm-btn adm-btn--small',
+              'data-look-fact-drop': String(i),
+              'aria-pressed': String(off),
+              onclick: () => {
+                look.dropped = off ? look.dropped.filter((x) => x !== i) : [...look.dropped, i];
+                draw();
+                root.querySelector<HTMLElement>(`[data-look-fact-drop="${i}"]`)?.focus();
+              },
+            },
+            off ? STORY_TEXT.undo : t.factDrop,
+          ),
+        ),
+      );
+    });
+    return h(
+      'details',
+      { class: 'adm-look-facts-box', 'data-look-facts': String(facts.length), ...(look.dropped.length ? { open: '' } : {}) },
+      h('summary', {}, t.facts(facts.length)),
+      h('p', { class: 'adm-help' }, t.factsHelp),
+      list,
+    );
+  }
+
+  /** 서버 부르기(처음 · 답 · 다시). 물음에 다 답했는지 · 사진 · 저장은 부르기 전에 프로그램이 본다(횟수를 쓰지 않음) */
+  async function runLook(kind: LookStep, skipAll = false): Promise<void> {
+    if (ai.busy) return;
+    if (photos) {
+      state.images = photos.images();
+      state.checks = photos.checks();
+    }
+    const t = LOOK_TEXT;
+    const lesson = factsValue('class_look', factsFrom('class_look', state.templateData)).lesson;
+    if (typeof lesson !== 'string' || !lesson) return showProblem({ message: t.needLesson, field: 'facts', step: 'info' });
+    if (!state.images.length) return showProblem({ message: t.needPhotos, field: 'photos', step: 'info' });
+    const unmasked = lookUnmasked();
+    if (unmasked) return showProblem({ message: t.unmasked(unmasked), field: 'photos', step: 'info' });
+    let call: LookStep = kind;
+    // 앞서 읽은 자료표가 없으면(화면을 다시 열었거나 서버가 처음부터를 요청) 처음부터
+    if (call !== 'first' && look.facts === null) call = 'first';
+    const answers = call === 'answers' && look.questions ? answersOf(look.questions, look.picks, skipAll) : call === 'again' ? (look.sent ?? undefined) : undefined;
+    if (!(await lookSaved())) return;
+    const facts = look.facts?.filter((_, i) => !look.dropped.includes(i));
+    const { request, names, asks } = buildLookRequest({
+      center_id: state.center_id,
+      post_id: row?.id ?? null,
+      step: call,
+      templateData: state.templateData,
+      photos: state.images.map((i) => i.url),
+      memo: ai.memo,
+      again: call === 'again' ? look.again : '',
+      facts,
+      answers,
+      names: ai.answers,
+    });
+    // 사람 이름 의심에 모두 답해야 보낸다(다른 틀과 같음 — 횟수를 쓰지 않음). 서버가 찾은 의심(자료표 · 물음 글 · 확인 필요 응답)은
+    // 그 낱말이 이번 요청 글에 남아 있으면 함께 묻는다(어느 걸음에서 와도 같은 상자 — 실제 AI 2판 F5-2). 답은 name_answers 로 다시 실어 보낸다
+    const sent = JSON.stringify(request).replace(/\s+/g, '');
+    const server = look.serverAsks.filter((x) => sent.includes(x.key) && !asks.some((y) => y.key === x.key));
+    ai.asks = [...asks, ...server];
+    ai.names = names;
+    if (openAsks(ai.asks, ai.answers).length) {
+      ai.askFirst = true;
+      draw();
+      return focusAsk(root, 'input', null);
+    }
+    ai.busy = true;
+    setBusy(true);
+    const busyNote = root.querySelector<HTMLElement>('[data-ai-busy]');
+    if (busyNote) {
+      busyNote.textContent = call === 'first' ? t.busy : t.busyAnswers;
+      busyNote.hidden = false;
+    }
+    root.querySelectorAll<HTMLButtonElement>('[data-look-use], [data-look-skipall]').forEach((b) => (b.disabled = true));
+    const result = await callLook(ctx.supabase, request);
+    ai.busy = false;
+    setBusy(false);
+    if (result.kind === 'confirm') {
+      ai.asks = [...ai.asks, ...result.asks.filter((x) => !ai.asks.some((y) => y.key === x.key))];
+      look.serverAsks = [...look.serverAsks, ...result.asks.filter((x) => !look.serverAsks.some((y) => y.key === x.key))];
+      if (step !== 'make') return;
+      draw();
+      toast(AI_TEXT.askServer);
+      return focusAsk(root, 'input', null);
+    }
+    if (result.kind === 'failed') {
+      if (typeof result.tries_left === 'number') ai.left = result.tries_left;
+      if (lookRestart(result.code)) {
+        look.facts = null;
+        look.questions = null;
+        look.sent = null;
+      }
+      look.result = result;
+    } else {
+      ai.attempts += 1;
+      ai.runIds.push(result.run_id);
+      ai.left = result.tries_left ?? Math.max(0, AI_TRIES - ai.attempts);
+      look.photos = request.data.photos;
+      look.request = request;
+      if (call === 'first') {
+        look.facts = result.facts;
+        look.dropped = [];
+      }
+      if (result.kind === 'questions') {
+        const { picks, filled } = rememberPicks(result.questions, look.memory);
+        look.questions = result.questions;
+        look.picks = picks;
+        look.filled = filled;
+        look.askedBefore = result.asked_before;
+        // 자료표 · 물음 글의 이름 의심은 답 걸음 전에 묻는다(물음 상자 위 이름 물음 상자)
+        look.serverAsks = [...look.serverAsks, ...result.nameAsks.filter((x) => !look.serverAsks.some((y) => y.key === x.key))];
+        ai.asks = [...ai.asks, ...result.nameAsks.filter((x) => !ai.asks.some((y) => y.key === x.key))];
+        look.result = null;
+        look.sent = null;
+      } else {
+        if (call === 'answers' && look.questions && answers) {
+          // 고른 답을 기억해 둔다(같은 물음이 다시 오면 채움 — 같은 것을 두 번 묻지 않게)
+          for (const q of look.questions) if (look.picks[q.id]) look.memory[questionKey(q.text)] = { ...look.picks[q.id] };
+          look.sent = answers;
+        }
+        if (call === 'first') look.sent = null;
+        look.questions = null;
+        look.result = result;
+        look.again = '';
+      }
+    }
+    if (step !== 'make') return;
+    draw();
+    root.querySelector<HTMLElement>(look.questions && !look.result ? '[data-look-ask-title]' : '[data-ai-result-title]')?.focus();
+  }
+
+  /** [이 글 쓰기] · [직접 고쳐 쓰기]: 지금 사진 차례로 [이미지 n] 을 맞추고 [참고]를 틀 자료에 넣은 뒤 제목 · 요약 · 본문 칸으로(useAi) */
+  function lookUse(r: Extract<LookDone, { kind: 'draft' }>, passed: boolean): void {
+    const title = state.title === look.autoTitle ? '' : state.title;
+    const has = [title, state.summary, state.body].some((x) => x.trim());
+    if (has && !window.confirm(LOOK_TEXT.replaceAsk)) return;
+    const imgs = (photos?.images() ?? state.images).map((i) => i.url);
+    const placed = lookPlace(r.draft.body, look.photos, imgs);
+    state.templateData = withLookConcept(state.templateData, r.draft.concept);
+    const draft = { title: r.draft.title, summary: r.draft.summary, body: placed.body };
+    const hits = passed ? [] : savedHits(r.hits, ai.answers.names);
+    // 바꿀지 이미 물었으므로 useAi 가 다시 묻지 않게 칸을 비우고 넘긴다
+    state.title = '';
+    state.summary = '';
+    state.body = '';
+    look.used = look.request;
+    useAi(draft, passed, hits, passed ? draft : savedDraft(draft, r.hits, ai.answers.names));
   }
 
   /** 만들기 결과 칸: 통과 · 걸림(1~2번째 / 3번째) · 실패 */
@@ -2520,7 +3029,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     state.title = draft.title;
     state.summary = draft.summary;
     state.body = draft.body;
-    const runId = ai.result && ai.result.kind !== 'failed' ? ai.result.run_id : null;
+    const runId = state.template === 'class_look' ? (look.result && look.result.kind !== 'failed' ? look.result.run_id : null) : ai.result && ai.result.kind !== 'failed' ? ai.result.run_id : null;
     // 입시정보: 화면 재검사의 허용 낱말 · 출처를 함께 둔다(확인 상자 · post_sources.ai_output.allowed — 1-F)
     const allowed = isAdm() && ai.result && ai.result.kind !== 'failed' ? ai.result.allowed : null;
     ai.used = { run_id: runId, run_ids: [...ai.runIds], title: record.title, summary: record.summary, body: record.body, passed, hits: passed ? [] : hits, ...(allowed ? { allowed: [...allowed] } : {}) };
@@ -2548,6 +3057,23 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           memo: null,
           ai_output: { run_id: used.run_id, run_ids: used.run_ids, title: used.title, summary: used.summary, body: used.body, passed: used.passed, hits: used.hits, from: 'extract' },
         },
+        { onConflict: 'post_id' },
+      );
+      if (error) return errorText(error);
+      ai.sourcesSaved = true;
+      return null;
+    }
+    if (state.template === 'class_look') {
+      // 수업 살펴보기: 넣은 글을 만든 요청(사진 주소 · 가린 칸 · 자료표 · 답). 새로 고침으로 잃었으면 지금 칸 값으로 다시 만들고 메모는 서버 기록에서
+      let lr = look.used;
+      if (!lr) {
+        lr = buildLookRequest({ center_id: state.center_id, post_id: row.id, step: 'first', templateData: state.templateData, photos: state.images.map((i) => i.url), memo: '' }).request;
+        const memo = await serverMemo(ai.used.run_id);
+        if (memo === null) used = { ...ai.used, memo_lost: true };
+        else lr = { ...lr, memo };
+      }
+      const { error } = await ctx.supabase.from('post_sources').upsert(
+        { post_id: row.id, input: { template: 'class_look', data: lr.data, step: lr.step }, memo: lr.memo || null, ai_output: { run_id: used.run_id, run_ids: used.run_ids, title: used.title, summary: used.summary, body: used.body, passed: used.passed, hits: used.hits, ...(used.memo_lost ? { memo_lost: true } : {}) } },
         { onConflict: 'post_id' },
       );
       if (error) return errorText(error);

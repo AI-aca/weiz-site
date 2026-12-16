@@ -1,0 +1,223 @@
+/**
+ * 수업 살펴보기 AI 호출부(../ai-look.ts — 화면 P5)의 순수 함수 시험.
+ * - buildLookRequest: 걸음별 모양 · 가리기 · 이름 물음(item = 빈 줄 포함 번호) · name_answers
+ * - readLookResponse: 물음 · 글(통과 · 이름 물음 · 걸림) · 입력 이름 확인 · 실패 · 꺼짐 · 옛 서버(약속 밖 → error)
+ * - 물음 답(answersOf · openQuestions · rememberPicks), 넣기(lookPlace · withLookConcept · lookGroups · lookBodyLength), draftAsks, 실패 문구
+ * 화면 흐름은 look-write.e2e.mjs.
+ * 따로: node --test src/lib/admin/__tests__/ai-look.test.ts
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  LOOK_TEXT,
+  answersOf,
+  buildLookRequest,
+  draftAsks,
+  lookBodyLength,
+  lookFailText,
+  lookGroups,
+  lookLines,
+  lookPhotoFix,
+  lookPlace,
+  lookRestart,
+  openQuestions,
+  readLookResponse,
+  rememberPicks,
+  withLookConcept,
+  type LookFact,
+  type LookQuestion,
+} from '../ai-look.ts';
+import { noAnswers } from '../ai-write.ts';
+
+const DATA = { lesson: '[가짜] 물의 상태 변화', subject: '과학', grade: '중1', activities: ['[가짜] 얼음 녹이기', '', '[가짜] 끓는 물 관찰'] };
+const PHOTOS = ['https://x.test/a.jpg', 'https://x.test/b.jpg', 'https://x.test/c.jpg'];
+const FACT: LookFact = { photo: 1, scene: '[가짜] 비커 앞', tools: ['비커'], printed: '', handwriting: '' };
+
+test('buildLookRequest first: 사진 주소 차례 그대로, 자료표 · 답은 보내지 않음, 과목은 수학 · 과학만', () => {
+  const { request, masked, asks } = buildLookRequest({ center_id: 'c1', post_id: 7, step: 'first', templateData: DATA, photos: PHOTOS, memo: '' });
+  assert.equal(request.template, 'class_look');
+  assert.equal(request.post_id, 7);
+  assert.equal(request.step, 'first');
+  assert.deepEqual(request.data.photos, PHOTOS);
+  assert.deepEqual(request.data.activities, ['[가짜] 얼음 녹이기', '', '[가짜] 끓는 물 관찰'], '빈 줄도 자리 그대로(서버 item 번호)');
+  assert.equal(request.data.facts, undefined);
+  assert.equal(request.data.answers, undefined);
+  assert.equal(request.data.subject, '과학');
+  assert.equal(masked, 0);
+  assert.deepEqual(asks, []);
+  const other = buildLookRequest({ center_id: 'c1', post_id: 7, step: 'first', templateData: { ...DATA, subject: '국어' }, photos: [], memo: '' });
+  assert.equal(other.request.data.subject, '');
+});
+
+test('buildLookRequest answers · again: 자료표 · 답 · 고칠 점, 전화번호는 가린다', () => {
+  const answers = [
+    { id: 'q1', question: '[가짜] 몇 학년?', answer: '중1' },
+    { id: 'q2', question: '[가짜] 결과는?', answer: null },
+  ];
+  const r = buildLookRequest({ center_id: 'c1', post_id: 7, step: 'answers', templateData: DATA, photos: PHOTOS, memo: '연락 010-1234-5678', facts: [FACT], answers });
+  assert.deepEqual(r.request.data.facts, [FACT]);
+  assert.deepEqual(r.request.data.answers, answers);
+  assert.ok(!r.request.memo.includes('010-1234-5678'), '메모의 전화번호는 가려서 보낸다');
+  assert.ok(r.masked >= 1);
+  assert.equal(r.request.screen_masked, r.masked);
+  const again = buildLookRequest({ center_id: 'c1', post_id: 7, step: 'again', templateData: DATA, photos: PHOTOS, memo: '', facts: [], again: '[가짜] 더 짧게' });
+  assert.equal(again.request.again_reason, '[가짜] 더 짧게');
+  assert.deepEqual(again.request.data.facts, []);
+});
+
+test('buildLookRequest name_answers: 이 요청 글에 나오는 낱말의 답만', () => {
+  const names = { ...noAnswers(), notNames: ['비커', '없는낱말'] };
+  const r = buildLookRequest({ center_id: 'c1', post_id: 7, step: 'answers', templateData: DATA, photos: PHOTOS, memo: '', facts: [FACT], names });
+  assert.deepEqual(r.request.name_answers, { names: [], not_names: ['비커'] }, '자료표(JSON)에 든 낱말도 넣는다');
+});
+
+test('lookLines: 한 일 · 메모의 빈 줄을 빼고 센다', () => {
+  assert.equal(lookLines(DATA, ''), 2);
+  assert.equal(lookLines(DATA, '한 줄\n\n두 줄'), 4);
+  assert.equal(lookLines({}, ''), 0);
+});
+
+test('readLookResponse: 물음', () => {
+  const r = readLookResponse({ ok: true, kind: 'questions', run_id: 11, questions: [{ id: 'q1', text: '[가짜] 몇 학년?', choices: ['중1', '중2', ''] }], facts: [FACT], tries_left: 2, asked_before: true, mode: 'fake' });
+  assert.equal(r.kind, 'questions');
+  if (r.kind !== 'questions') return;
+  assert.deepEqual(r.questions, [{ id: 'q1', text: '[가짜] 몇 학년?', choices: ['중1', '중2'] }]);
+  assert.equal(r.run_id, 11);
+  assert.equal(r.tries_left, 2);
+  assert.equal(r.asked_before, true);
+  assert.deepEqual(r.facts, [FACT]);
+  assert.deepEqual(r.nameAsks, []);
+  // 자료표 · 물음 글의 이름 의심(name_suspects) → 답 걸음 전 이름 물음(문맥 = 그 줄)
+  const named = readLookResponse({ ok: true, kind: 'questions', questions: [{ id: 'q1', text: '[가짜] 가나는 몇 학년?', choices: [] }], facts: [{ ...FACT, scene: '[가짜] 다라가 비커 앞' }], name_suspects: [{ field: 'fact', where: 'facts', item: 0, word: '다라' }, { field: 'question', where: 'questions', item: 0, word: '가나' }, { field: 'fact', item: 0, word: '다라' }] });
+  assert.equal(named.kind, 'questions');
+  if (named.kind !== 'questions') return;
+  assert.deepEqual(named.nameAsks.map((a) => [a.word, a.field, a.item]), [['다라', 'fact', 0], ['가나', 'question', 0]]);
+  assert.ok(named.nameAsks[0].after.startsWith('가 비커 앞'));
+  assert.equal(named.nameAsks[1].after, '는 몇 학년?');
+  // 물음 번호가 약속 밖이면 error(지어 채우지 않음)
+  assert.equal(readLookResponse({ ok: true, kind: 'questions', questions: [{ id: 'x', text: 'a' }] }).kind, 'failed');
+  assert.equal(readLookResponse({ ok: true, kind: 'questions', questions: [] }).kind, 'failed');
+});
+
+test('readLookResponse: 글 — 통과(짧음 · 의심) · 이름 물음 · 걸림', () => {
+  const passed = readLookResponse({
+    ok: true,
+    kind: 'draft',
+    run_id: 12,
+    title: '[가짜] 제목',
+    summary: '',
+    body: '[가짜] 본문\n\n[이미지 1 2]',
+    concept: { title: '[가짜] 상태 변화' },
+    checks: { passed: true, hits: [{ rule: 'look_body_short', field: 'body', match: '120자', sentence: '', why: '' }] },
+    short: true,
+    tries_left: 1,
+    facts: [FACT],
+  });
+  assert.equal(passed.kind, 'draft');
+  if (passed.kind !== 'draft') return;
+  assert.equal(passed.state, 'passed');
+  assert.equal(passed.short, true);
+  assert.equal(passed.warns[0].rule, 'look_body_short');
+  assert.equal(passed.warns[0].level, 'warn');
+  assert.deepEqual(passed.draft.concept, { title: '[가짜] 상태 변화' });
+
+  const names = readLookResponse({ ok: false, reason: 'confirm', code: 'name_confirm', kind: 'draft', draft: { title: 't', summary: '', body: 'b', concept: null }, hits: [{ rule: 'name_suspect', field: 'body', match: '가나', sentence: '가나가 웃었다' }] });
+  assert.equal(names.kind === 'draft' && names.state, 'names');
+  const rejected = readLookResponse({ ok: false, reason: 'rejected', kind: 'draft', draft: { title: 't', summary: '', body: 'b' }, hits: [{ rule: 'digit', field: 'body', match: '3' }], warns: [] });
+  assert.equal(rejected.kind === 'draft' && rejected.state, 'rejected');
+  assert.equal(rejected.kind === 'draft' && rejected.hits[0].level, 'block');
+  // 글 모양이 아니면 error
+  assert.equal(readLookResponse({ ok: true, kind: 'draft', title: 1 }).kind, 'failed');
+});
+
+test('readLookResponse: 입력 이름 확인 · 꺼짐 · 한도 · 옛 서버(kind 없는 글) → error', () => {
+  const confirm = readLookResponse({ ok: false, reason: 'confirm', suspects: [{ text: '가나', field: 'memo' }] });
+  assert.equal(confirm.kind, 'confirm');
+  const off = readLookResponse({ ok: false, reason: 'off', code: 'template_closed', message: 'closed' }, 503);
+  assert.equal(off.kind === 'failed' && off.reason, 'off');
+  const limit = readLookResponse({ ok: false, reason: 'limit_ours', code: 'ai_limit_post', message: '', tries_left: 0 }, 429);
+  assert.equal(limit.kind, 'failed');
+  // 옛 서버: class_look 을 모르고 다른 틀 글 모양(kind 없음)으로 답함 → 약속 밖
+  const old = readLookResponse({ ok: true, title: 't', summary: '', body: 'b', checks: { passed: true, hits: [] } });
+  assert.equal(old.kind === 'failed' && old.reason, 'error');
+});
+
+test('실패 문구 · 처음부터 · 사진 고치기 코드', () => {
+  assert.equal(lookRestart('look_bad_facts'), true);
+  assert.equal(lookRestart(undefined), false);
+  assert.equal(lookPhotoFix('look_photo_unchecked'), true);
+  assert.equal(lookFailText({ reason: 'input', code: 'look_no_facts', message: '' }), LOOK_TEXT.code.restart);
+  assert.equal(lookFailText({ reason: 'input', code: 'look_photo_twice', message: '' }), LOOK_TEXT.code.look_photo_twice);
+  assert.equal(lookFailText({ reason: 'error', code: 'look_photo_read', message: '[가짜] 서버 문구' }), '[가짜] 서버 문구');
+  assert.equal(lookFailText({ reason: 'off', message: '' }), null, '코드 없음 → 다른 틀과 같은 failText');
+});
+
+const QS: LookQuestion[] = [
+  { id: 'q1', text: '[가짜] 몇 학년인가요?', choices: ['중1', '중2'] },
+  { id: 'q2', text: '[가짜] 결과는 어땠나요?', choices: [] },
+];
+
+test('answersOf · openQuestions: 한 줄 답이 고른 답보다 앞서고, 건너뜀 · 모두 건너뛰기는 null', () => {
+  const picks = { q1: { pick: '중1' }, q2: { skip: true } };
+  assert.deepEqual(openQuestions(QS, {}).map((q) => q.id), ['q1', 'q2']);
+  assert.deepEqual(openQuestions(QS, picks), []);
+  assert.deepEqual(openQuestions(QS, { q1: { text: '  ' } }).map((q) => q.id), ['q1', 'q2'], '빈 한 줄 답은 답 아님');
+  assert.deepEqual(answersOf(QS, picks), [
+    { id: 'q1', question: QS[0].text, answer: '중1' },
+    { id: 'q2', question: QS[1].text, answer: null },
+  ]);
+  assert.equal(answersOf(QS, { q1: { pick: '중1', text: '중3' } })[0].answer, '중3');
+  assert.deepEqual(answersOf(QS, picks, true).map((a) => a.answer), [null, null]);
+});
+
+test('rememberPicks: 같은 물음 글(빈칸 무시)이 다시 오면 앞서 고른 답을 채운다', () => {
+  const memory = { '[가짜]몇학년인가요?': { pick: '중1' }, '[가짜]결과는어땠나요?': { pick: '잘됨' } };
+  const next: LookQuestion[] = [
+    { id: 'q2', text: '[가짜] 몇 학년인가요?', choices: ['중1'] },
+    { id: 'q1', text: '[가짜] 결과는 어땠나요?', choices: ['좋음'] },
+    { id: 'q3', text: '[가짜] 새 물음', choices: [] },
+  ];
+  const { picks, filled } = rememberPicks(next, memory);
+  assert.equal(filled, 2);
+  assert.deepEqual(picks.q2, { pick: '중1' });
+  assert.deepEqual(picks.q1, { text: '잘됨' }, '고르는 답에 없으면 한 줄 답으로');
+  assert.equal(picks.q3, undefined);
+});
+
+test('lookPlace: 부른 뒤 사진 차례를 바꾸거나 빼도 묶음 줄이 같은 사진을 가리킨다(#159)', () => {
+  const body = '[가짜] 첫 단계\n\n[이미지 1 2]\n\n[가짜] 둘째 단계\n\n[이미지 3]';
+  // 차례 바꿈: c, a, b
+  const moved = lookPlace(body, PHOTOS, [PHOTOS[2], PHOTOS[0], PHOTOS[1]]);
+  assert.ok(moved.body.includes('[이미지 2 3]'));
+  assert.ok(moved.body.includes('[이미지 1]'));
+  assert.equal(moved.unplaced, 0);
+  // b 를 뺌
+  const dropped = lookPlace(body, PHOTOS, [PHOTOS[0], PHOTOS[2]]);
+  assert.ok(dropped.body.includes('[이미지 1]\n'));
+  assert.ok(dropped.body.endsWith('[이미지 2]'));
+  // 새 사진을 더함 → 본문에 없는 장
+  const added = lookPlace(body, PHOTOS, [...PHOTOS, 'https://x.test/d.jpg']);
+  assert.equal(added.unplaced, 1);
+  assert.deepEqual(lookGroups(body), [[1, 2], [3]]);
+  assert.equal(lookBodyLength(body), '[가짜] 첫 단계[가짜] 둘째 단계'.length);
+});
+
+test('withLookConcept: AI 표시를 달고 확인 표시는 지운다, null 이면 [참고]를 뺀다', () => {
+  const td = { ...DATA, concept: { title: 'old', checked_by_teacher: true, ai: true } };
+  const next = withLookConcept(td, { title: '[가짜] 새 참고', checked_by_teacher: true });
+  assert.deepEqual(next.concept, { title: '[가짜] 새 참고', ai: true });
+  assert.equal(next.lesson, DATA.lesson);
+  assert.equal('concept' in withLookConcept(td, null), false);
+});
+
+test('draftAsks: 이름 의심 걸림만, 같은 낱말은 하나, 앞뒤 문맥', () => {
+  const asks = draftAsks([
+    { rule: 'name_suspect', field: 'body', where: '', sentence: '오늘 가나가 비커를 들었다', match: '가나', why: '', level: 'block' },
+    { rule: 'name_suspect', field: 'concept', where: '', sentence: '가나 예시', match: '가나', why: '', level: 'block' },
+    { rule: 'digit', field: 'body', where: '', sentence: '[가짜] 3번', match: '3', why: '', level: 'block' },
+  ]);
+  assert.equal(asks.length, 1);
+  assert.equal(asks[0].word, '가나');
+  assert.equal(asks[0].before, '오늘 ');
+  assert.equal(asks[0].after, '가 비커를 들었다');
+});

@@ -133,12 +133,16 @@ export function insertLine(value: string, at: number, line: string): Edit {
 }
 
 export const imageRef = (n: number) => `[이미지 ${n}]`;
-const IMAGE_REF_LINE = /^(\s*)\[이미지\s*(\d+)\](\s*)$/;
+/** 사진 줄: [이미지 2] · 사진 묶음 [이미지 2 3 4] · 비슷한 꼴 [이미지 1, 2](방문자 그리기 ../../post-body.ts IMAGE_REF 와 같은 꼴) */
+const IMAGE_REF_LINE = /^(\s*)\[이미지\s*(\d+(?:(?:\s*,\s*|\s+)\d+)*)\s*\](\s*)$/;
+const refNumbers = (list: string): number[] => list.split(/[\s,]+/).filter(Boolean).map(Number);
+/** 묶음 줄 글자: 번호를 띄어 쓴 꼴 하나로(수업 살펴보기 서버가 만드는 [이미지 1 2] 와 같은 꼴) */
+export const imageGroupRef = (ns: readonly number[]) => `[이미지 ${ns.join(' ')}]`;
 
 /**
- * 본문 사진 순서가 바뀌거나 빠졌을 때 본문의 [이미지 N] 번호를 맞춘다.
- * before·after 는 바뀌기 전·후 사진 주소 목록(순서대로). 빠진 사진을 가리키던 줄은 지운다.
- * 사진 주소를 직접 적은 줄(![설명](주소))도 빠진 사진이면 지운다(파일이 지워져 깨진 그림이 되지 않게).
+ * 본문 사진 순서가 바뀌거나 빠졌을 때 본문의 [이미지 N] · 묶음 [이미지 a b c] 번호를 맞춘다(묶음은 수업 살펴보기 P5 — #159 에서 넘긴 것).
+ * before·after 는 바뀌기 전·후 사진 주소 목록(순서대로). 빠진 사진 번호는 묶음에서 빼고, 남은 번호가 없는 줄은 지운다.
+ * 묶음 안 번호 차례는 그대로 둔다(사람이 정한 묶음 안 차례). 사진 주소를 직접 적은 줄(![설명](주소))도 빠진 사진이면 지운다(파일이 지워져 깨진 그림이 되지 않게).
  */
 export function remapImageRefs(body: string, before: readonly string[], after: readonly string[]): string {
   if (before.length === after.length && before.every((u, i) => u === after[i])) return body;
@@ -147,14 +151,20 @@ export function remapImageRefs(body: string, before: readonly string[], after: r
   for (const line of body.split('\n')) {
     const m = IMAGE_REF_LINE.exec(line);
     if (m) {
-      const url = before[Number(m[2]) - 1];
-      if (url === undefined) {
+      const ns = refNumbers(m[2]);
+      // 없는 번호(사진 목록 밖)는 지금처럼 그대로 둔다(방문자 그리기가 건너뛴다)
+      const next = ns.flatMap((n) => {
+        const url = before[n - 1];
+        if (url === undefined) return [n];
+        const j = after.indexOf(url);
+        return j < 0 ? [] : [j + 1];
+      });
+      if (!next.length) continue;
+      if (ns.length === 1 && next.length === 1 && next[0] === ns[0]) {
         out.push(line);
         continue;
       }
-      const j = after.indexOf(url);
-      if (j < 0) continue;
-      out.push(`${m[1]}${imageRef(j + 1)}${m[3]}`);
+      out.push(`${m[1]}${next.length === 1 ? imageRef(next[0]) : imageGroupRef(next)}${m[3]}`);
       continue;
     }
     const direct = /^\s*!\[[^\]\n]*\]\(([^)\s]+)\)\s*$/.exec(line);
@@ -164,12 +174,12 @@ export function remapImageRefs(body: string, before: readonly string[], after: r
   return out.join('\n');
 }
 
-/** 본문에 놓인 [이미지 N] 번호들(1부터). */
+/** 본문에 놓인 [이미지 N] · 묶음 [이미지 a b c] 번호들(1부터). */
 export function placedRefs(body: string): Set<number> {
   const set = new Set<number>();
   for (const line of body.split('\n')) {
     const m = IMAGE_REF_LINE.exec(line);
-    if (m) set.add(Number(m[2]));
+    if (m) for (const n of refNumbers(m[2])) set.add(n);
   }
   return set;
 }

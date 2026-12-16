@@ -67,7 +67,7 @@ export const AI_FUNCTION = 'ai-write';
  * AI 를 붙인 틀(계획서 1-A · 1-H: 학급개설안내 먼저, 설명회·간담회는 학급개설안내 합격 뒤 A6 에서 연다).
  * 입시정보(admission_info, 입시정보 계획서 Jd4Rq8Vn2Hx6Tk3 1-I W-E)는 원장님 통합 글만 — 운영실 진입은 글 만들기 화면 · 틀 고르기 · 서버(owner_only)가 막는다.
  */
-export const AI_TEMPLATES: readonly TemplateCode[] = ['class_open', 'admission_info'];
+export const AI_TEMPLATES: readonly TemplateCode[] = ['class_open', 'admission_info', 'class_look'];
 export const aiTemplate = (t: TemplateCode | null | undefined): boolean => t !== null && t !== undefined && AI_TEMPLATES.includes(t);
 
 /** 글 하나에 사람이 [다시 만들기]까지 누를 수 있는 횟수(계획서 1-0). 서버가 tries_left 를 주면 그것을 따른다. */
@@ -382,6 +382,13 @@ export const ASK_FIELD_LABEL: Readonly<Record<string, string>> = {
   schedule_note: '일정 덧붙임',
   point: '전형 요점',
   reference: '참고 자료',
+  // 수업 살펴보기 칸(서버 class_look 이름 물음 field — handler.ts 수업 살펴보기 표)
+  lesson: '어떤 수업',
+  activity: '한 일',
+  answer: '물음 답',
+  fact: 'AI 가 사진에서 읽은 줄',
+  question: 'AI 물음',
+  concept: '[참고]',
 };
 /** 앞뒤 문맥 글자 수 */
 const CONTEXT = 16;
