@@ -295,6 +295,14 @@ export interface MaskContext {
   asked?: readonly string[];
   /** 사람이 "이름이 아닙니다"라고 답한 말 — suspects 에서 뺀다 */
   notNames?: readonly string[];
+  /**
+   * AI 가 쓴 글(수업 살펴보기의 자료 줄 · 물음 · 초안 · [참고])이면 의심(suspects)만 좁힌다 — 확실 · 알려진 이름 · 답한 이름 · 가운데 가린 이름은 그대로.
+   *   선생님 입력의 이름은 AI 로 보내기 전에 가려지므로 AI 글에 이름이 들어올 길은 사진에 적힌 이름뿐이다(총괄 결정 — class_look 2판 뒤).
+   *   'prose'(초안 · [참고] · 장면 · 도구 · 물음): 이름 모양 · 성 + 두 글자만 묻고, 붙여 쓴 "…씨"와 두 글자 + 서술격("현상이라고")은 묻지 않는다.
+   *   'copy'(사진 속 글자를 옮긴 printed · handwriting): 같되 두 글자 + 서술격은 묻는다(이름표 · 학습지 이름이 나오는 자리).
+   *   주지 않으면 지금과 한 글자도 같다(선생님 입력 · 다른 글 종류).
+   */
+  aiText?: 'prose' | 'copy';
 }
 
 // ── 이유 문구 ───────────────────────────────────────────
@@ -2309,5 +2317,23 @@ export function maskInput(text: string, ctx: MaskContext = {}): MaskResult {
     suspects.push({ text: b.text, index: sp.start, end: sp.end, why: WHY_SUSPECT.nameI });
   }
   suspects.sort((a, b) => a.index - b.index);
-  return { text: t, masked, names, suspects };
+  return { text: t, masked, names, suspects: ctx.aiText ? suspects.filter((x) => keepAiSuspect(t, x, ctx.aiText!)) : suspects };
+}
+
+/** AI 글에서도 묻는 이름 꼴: 이름 모양(성 · 이름 글자 + 이름 글자, 성 + 이름 글자 둘, 복성 + 하나 · 둘) 또는 성 + 두 글자(이름 글자 목록 밖 글자도) */
+const aiNameLike = (w: string) => shapeCore(w) || (w.length === 3 && SURNAMES_1.has(w[0])) || (isSurname2(w) && w.length >= 3 && w.length <= 4);
+/** 이름 + 이 뒤 서술격(이라고 · 이라는 · 이다 …)의 "이" 뒤 글 */
+const COPULA_AFTER_I = new Set('다 며 고 라 라서 라고 라는 란 라면 라도 든 야 에요 었던'.split(' '));
+/** AI 글(ctx.aiText)의 의심 하나를 남기는가. 가운데 가린 이름 · 알려진 이름 다시 나옴은 늘 남긴다 */
+function keepAiSuspect(t: string, x: NameSuspect, mode: 'prose' | 'copy'): boolean {
+  if (x.why === WHY_SUSPECT.masked || x.why === WHY_SUSPECT.known) return true;
+  const w = x.text.replace(/\s+/g, '');
+  if (!aiNameLike(w)) return false;
+  if (x.why === WHY_SUSPECT.nameI) {
+    // 두 글자 + 이 + 서술격("현상이라고" · "운동이라는") — 사진 글자를 옮긴 칸(copy)에서는 그대로 묻는다
+    const rest = t.slice(x.end).match(/^이([가-힣]*)/u)?.[1] ?? '';
+    return !(mode === 'prose' && w.length === 2 && COPULA_AFTER_I.has(rest));
+  }
+  // 붙여 쓴 한 글자 호칭 "씨"(손글씨 · 날씨 · 솜씨)
+  return !t.startsWith('씨', x.end);
 }
