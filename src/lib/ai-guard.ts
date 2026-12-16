@@ -1033,6 +1033,14 @@ const isHangul = (c: string | undefined) => c !== undefined && c >= '가' && c <
 /** 가림 표시([학생] · [이름] …)는 검사 글에서 글자 수만큼 '#' 로 둔다 — 표시 안의 "학생"을 직함으로 읽지 않게("[학생]군이").
  *  가림 표시는 한글 바로 뒤에 오지 않는다(이름 앞은 한글이 아님) — "김가빈[학생]이"처럼 한글 뒤 대괄호는 사람이 쓴 괄호로 본다 */
 const MASK_TOKEN_AT = /\[(?:학생|이름|전화번호|이메일|주민번호)\]/y;
+/**
+ * 학년 머리 글자: 초 · 중 · 고 바로 뒤에 숫자가 붙은 꼴("초6" · "중1" · "고3", 앞에 "예비"가 붙어도 — "예비중1").
+ * 검사 글에서는 숫자가 빈칸이 되므로 "초6~중1 학부모"가 "초 중 학부모"로 보여 "초중"을 띄어 쓴 이름으로 물었다(최종 점검 2부 꼭 고칠 것 3).
+ * 학년 머리 글자는 검사 글에서 '#' 로 둔다(가림 표시와 같은 자리 — 이름 후보가 되지 않는다). 앞 글자가 한글이면("김민고3") 학년이 아니다.
+ */
+const GRADE_DIGIT = /[0-9０-９]/u;
+const isGradeHead = (t: string, i: number) =>
+  (t[i] === '초' || t[i] === '중' || t[i] === '고') && GRADE_DIGIT.test(t[i + 1] ?? '') && (!isHangul(t[i - 1]) || t.slice(i - 2, i) === '예비');
 function viewOf(t: string): View {
   const out: string[] = [];
   const at: number[] = [];
@@ -1056,6 +1064,10 @@ function viewOf(t: string): View {
         i += tok[0].length - 1;
         continue;
       }
+    }
+    if (isGradeHead(t, i)) {
+      push('#', i);
+      continue;
     }
     if (isHangul(c)) {
       push(c, i);
