@@ -1,0 +1,246 @@
+/**
+ * ai-extract 여러 파일 · 글자 + 파일 · 글자 40,000자 · 반 칸 읽음 · 새 글 종류 · 설치본 표시 시험(계획서 Mf8Qz3Lk6Rt2Wn9 3 · 4 · 10절, P3).
+ * 파일은 모두 지어낸 [가짜] 바이트(머리 표시 + 빈 바이트). 네트워크 · 키 없음. 실행: node --test supabase/functions/ai-extract/*.test.mjs
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { BUILD, FILE_MAX_BYTES, FILES_MAX, FILES_WITH_TEXT_MAX, KINDS, PDF_MAX, PROMPT_VERSION, TEXT_MAX } from './config.ts';
+import { fileSourceOf, INPUT_MESSAGE, maskSource, parseRequest } from './request.ts';
+import { CLASSES_READ_RULE, filesLabel, geminiRequestBody, KIND_LABEL, MULTI_SOURCE_RULE, systemInstruction, userPayload } from './prompt.ts';
+import { fakeFetch, readFakeRequest } from './fake.ts';
+import { callGemini } from './gemini.ts';
+import { handle } from './handler.ts';
+import { fakeFile, geminiOk, M1, reply } from './test-fixtures.mjs';
+
+const PNG = 'image/png';
+const JPG = 'image/jpeg';
+const PDF = 'application/pdf';
+const f = (mime, size = 64) => ({ mime, data: fakeFile(mime, size) });
+const opts = { centerName: '송도센터', kindHint: null, today: '2026-12-16', thinkingLevel: 'low' };
+
+// ── 요청 ─────────────────────────────────────────────
+
+test('설정 값: 파일 6 · 글자와 함께 5 · PDF 1 · 워드 40,000 · 설치본 표시', () => {
+  assert.deepEqual([FILES_MAX, FILES_WITH_TEXT_MAX, PDF_MAX, TEXT_MAX.docx], [6, 5, 1, 40_000]);
+  assert.equal(PROMPT_VERSION, 'ai-extract-2026-12-16-a');
+  assert.match(BUILD, /^ai-extract-build-\d{4}-\d{2}-\d{2}-[a-z]$/);
+  for (const code of ['too_many_files', 'too_many_pdfs', 'files_too_large', 'source_mismatch', 'bad_classes_read']) assert.ok(INPUT_MESSAGE[code], code);
+});
+
+test('요청: 사진 2~6장은 한 요청, 7장은 거절, 차례는 그대로', () => {
+  const six = [f(PNG), f(JPG), f('image/webp'), f(PNG), f(JPG), f(PNG)];
+  const r = parseRequest({ center_id: 'songdo', source: 'image', files: six });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(
+    r.value.files.map((x) => x.mime),
+    six.map((x) => x.mime),
+  );
+  assert.equal(r.value.text, '');
+  assert.deepEqual(parseRequest({ center_id: 'songdo', source: 'image', files: [...six, f(PNG)] }), { ok: false, code: 'too_many_files' });
+  assert.deepEqual(parseRequest({ center_id: 'songdo', source: 'image', files: [] }), { ok: false, code: 'bad_file' });
+  assert.deepEqual(parseRequest({ center_id: 'songdo', source: 'image', files: 'x' }), { ok: false, code: 'bad_file' });
+});
+
+test('요청: PDF 1개 + 사진은 source pdf, PDF 2개 · 종류가 묶음과 다르면 거절', () => {
+  const r = parseRequest({ center_id: 'songdo', source: 'pdf', files: [f(PNG), f(PDF), f(JPG)] });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(fileSourceOf(r.value.files), 'pdf');
+  assert.deepEqual(parseRequest({ center_id: 'songdo', source: 'pdf', files: [f(PDF), f(PDF)] }), { ok: false, code: 'too_many_pdfs' });
+  assert.deepEqual(parseRequest({ center_id: 'songdo', source: 'image', files: [f(PNG), f(PDF)] }), { ok: false, code: 'source_mismatch' });
+  assert.deepEqual(parseRequest({ center_id: 'songdo', source: 'pdf', files: [f(PNG), f(JPG)] }), { ok: false, code: 'source_mismatch' });
+  // 파일 하나는 지금처럼 형식 = 자료 종류
+  assert.deepEqual(parseRequest({ center_id: 'songdo', source: 'pdf', files: [f(PNG)] }), { ok: false, code: 'bad_file_type' });
+});
+
+test('요청: 글자(메모 · 워드) + 파일 5개까지, 6개는 거절, 파일 없는 글자 요청은 지금과 같다', () => {
+  const r = parseRequest({ center_id: 'songdo', source: 'docx', text: '[가짜] 겨울 수학 반 안내', files: [f(PNG), f(PDF)] });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.value.files.length, 2);
+  assert.equal(r.value.source, 'docx');
+  const m = parseRequest({ center_id: 'songdo', source: 'memo', text: M1, files: Array.from({ length: 5 }, () => f(JPG)) });
+  assert.equal(m.ok, true);
+  assert.deepEqual(parseRequest({ center_id: 'songdo', source: 'memo', text: M1, files: Array.from({ length: 6 }, () => f(JPG)) }), { ok: false, code: 'too_many_files' });
+  assert.deepEqual(parseRequest({ center_id: 'songdo', source: 'memo', text: M1 }).value.files, []);
+  // 글자 요청에 붙인 파일도 같은 검사(형식 · 머리 바이트)
+  assert.deepEqual(parseRequest({ center_id: 'songdo', source: 'memo', text: M1, files: [{ mime: 'image/heic', data: fakeFile(PNG) }] }), { ok: false, code: 'bad_file_type' });
+  assert.deepEqual(parseRequest({ center_id: 'songdo', source: 'memo', text: M1, files: [{ mime: PNG, data: fakeFile(PDF) }] }), { ok: false, code: 'file_mismatch' });
+});
+
+test('요청: 옛 file(하나)도 받고, files 가 있으면 files 를 따른다', () => {
+  const old = parseRequest({ center_id: 'songdo', source: 'image', file: f(PNG) });
+  assert.equal(old.ok, true);
+  assert.equal(old.value.files.length, 1);
+  const both = parseRequest({ center_id: 'songdo', source: 'image', file: f(PNG), files: [f(JPG), f(JPG)] });
+  assert.deepEqual(
+    both.value.files.map((x) => x.mime),
+    [JPG, JPG],
+  );
+});
+
+test('요청: 파일 합계 10MB — 하나는 file_too_large, 여럿 합이 넘으면 files_too_large', () => {
+  const half = Math.floor(FILE_MAX_BYTES / 2);
+  assert.equal(parseRequest({ center_id: 'songdo', source: 'image', files: [f(JPG, half), f(JPG, half)] }).ok, true);
+  assert.deepEqual(parseRequest({ center_id: 'songdo', source: 'image', files: [f(JPG, half), f(JPG, half + 2)] }), { ok: false, code: 'files_too_large' });
+  assert.deepEqual(parseRequest({ center_id: 'songdo', source: 'image', files: [f(JPG, FILE_MAX_BYTES + 1)] }), { ok: false, code: 'file_too_large' });
+});
+
+test('요청: 반 칸 읽음(classes_read)은 true · false 만, 기본 false', () => {
+  assert.equal(parseRequest({ center_id: 'songdo', source: 'docx', text: '[가짜] 반 표', classes_read: true }).value.classes_read, true);
+  assert.equal(parseRequest({ center_id: 'songdo', source: 'docx', text: '[가짜] 반 표' }).value.classes_read, false);
+  assert.deepEqual(parseRequest({ center_id: 'songdo', source: 'docx', text: '[가짜] 반 표', classes_read: 'yes' }), { ok: false, code: 'bad_classes_read' });
+});
+
+test('글 종류: 센터 이모저모(center_misc) · 학습노트(study_note)를 받고 이름이 있다', () => {
+  for (const k of ['center_misc', 'study_note']) {
+    assert.ok(KINDS.includes(k), k);
+    assert.equal(parseRequest({ center_id: 'songdo', source: 'memo', text: M1, kind_hint: k }).value.kind_hint, k);
+  }
+  assert.equal(KIND_LABEL.center_misc, '센터 이모저모');
+  assert.equal(KIND_LABEL.study_note, '학습노트 및 우수일기');
+  assert.ok(systemInstruction().includes('center_misc(센터 이모저모)'));
+});
+
+// ── 요청 본문 ─────────────────────────────────────────
+
+test('요청 본문: 파일 여럿은 차례대로 inlineData 조각, 그다음 글 한 조각 · 자료 글에 파일 수 · 차례 안내', () => {
+  const r = parseRequest({ center_id: 'songdo', source: 'pdf', files: [f(PNG), f(PDF), f(JPG)] });
+  const m = maskSource(r.value);
+  const body = geminiRequestBody(m, r.value.files, opts);
+  const parts = body.contents[0].parts;
+  assert.equal(parts.length, 4);
+  assert.deepEqual(
+    parts.slice(0, 3).map((p) => p.inlineData.mimeType),
+    [PNG, PDF, JPG],
+  );
+  const payload = JSON.parse(parts[3].text.split('\n')[1]);
+  assert.equal(payload['자료 글'], '앞에 붙인 파일 3개(PDF 1개 · 사진 · 캡처 2개 — 자료 1~3, 차례대로)');
+  for (const x of r.value.files) assert.equal(parts[3].text.includes(x.data), false);
+  assert.ok(body.system_instruction.parts[0].text.includes(MULTI_SOURCE_RULE));
+  // 파일 하나 · null · 목록 하나는 지금과 같은 모양
+  const one = parseRequest({ center_id: 'songdo', source: 'image', file: f(PNG) }).value;
+  const a = geminiRequestBody(maskSource(one), one.files, opts);
+  const b = geminiRequestBody(maskSource(one), one.files[0], opts);
+  assert.deepEqual(a, b);
+  assert.equal(JSON.parse(a.contents[0].parts[1].text.split('\n')[1])['자료 글'], '앞에 붙인 파일');
+});
+
+test('요청 본문: 글자 + 파일은 파일 조각 다음 글, 자료 글은 가린 글 그대로 · 붙인 파일 안내', () => {
+  const r = parseRequest({ center_id: 'songdo', source: 'docx', text: '[가짜] 겨울 반 안내 문의 010-1234-5678', files: [f(PNG), f(JPG)] });
+  const m = maskSource(r.value);
+  const body = geminiRequestBody(m, r.value.files, opts);
+  const parts = body.contents[0].parts;
+  assert.equal(parts.length, 3);
+  const payload = JSON.parse(parts[2].text.split('\n')[1]);
+  assert.equal(payload['자료 글'].includes('010-1234-5678'), false, '글자는 보내기 전에 가린다');
+  assert.equal(payload['붙인 파일'], '앞에 붙인 사진 · 캡처 2개(자료 1~2, 차례대로). 이 자료 글은 자료 3이다.');
+  assert.equal(filesLabel([{ mime: PDF }]), 'PDF 1개');
+});
+
+test('요청 본문: 반 칸 읽음이면 사용자 차례에 반 칸을 비우라는 한 줄, 아니면 없음', () => {
+  const r = parseRequest({ center_id: 'songdo', source: 'docx', text: '[가짜] 반 표', classes_read: true });
+  const m = maskSource(r.value);
+  assert.equal(userPayload(m, '송도센터', null, '2026-12-16', { classesRead: true })['반 칸'], CLASSES_READ_RULE);
+  assert.equal('반 칸' in userPayload(m, '송도센터', null, '2026-12-16'), false);
+  const body = geminiRequestBody(m, r.value.files, { ...opts, classesRead: true });
+  assert.ok(body.contents[0].parts[0].text.includes('classes 는 빈 목록'));
+});
+
+test('가짜 응답: 파일 여럿 · 글자 + 파일 요청도 읽어 답한다(첫 파일 형식 · 자료 글)', async () => {
+  const r = parseRequest({ center_id: 'songdo', source: 'image', files: [f('image/webp'), f(PNG)] });
+  const body = geminiRequestBody(maskSource(r.value), r.value.files, opts);
+  assert.equal(readFakeRequest(JSON.stringify(body)).mime, 'image/webp');
+  const out = await callGemini({ fetch: fakeFetch, url: 'https://example.invalid', apiKey: '', body, now: () => 0, sleep: async () => {} });
+  assert.equal(out.ok, true);
+});
+
+// ── 흐름(handler) ─────────────────────────────────────
+
+function world(env, liveReply = geminiOk(reply())) {
+  const w = { begins: [], finishes: [], fetches: [] };
+  w.deps = {
+    env,
+    userId: async (h) => (h === 'Bearer t-songdo' ? 'u-songdo' : null),
+    admin: async () => ({ role: 'manager', center_id: 'songdo' }),
+    centerName: async (c) => (c === 'songdo' ? '송도센터' : null),
+    centerNames: async () => ['송도센터'],
+    post: async () => null,
+    schoolNames: async () => [],
+    begin: async (args) => {
+      w.begins.push(args);
+      return { data: { run_id: 77, tries_left: null }, error: null };
+    },
+    finish: async (args) => {
+      w.finishes.push(args);
+      return { error: null };
+    },
+    fetch: async (url, init) => {
+      w.fetches.push({ url, init });
+      return liveReply;
+    },
+    now: () => Date.UTC(2026, 11, 16, 3, 0),
+    sleep: async () => {},
+    log: () => {},
+  };
+  return w;
+}
+const call = (w, b) => handle('POST', 'Bearer t-songdo', async () => b, w.deps);
+const LIVE = { AI_EXTRACT_MODE: 'live', GEMINI_API_KEY: '[가짜]키', AI_EXTRACT_FILES: 'on' };
+
+test('흐름: 꺼짐 응답에도 설치본 표시(build)가 있고 AI · 기록을 부르지 않는다', async () => {
+  const w = world({});
+  const r = await call(w, { center_id: 'songdo', source: 'memo', text: M1 });
+  assert.deepEqual([r.body.reason, r.body.code, r.body.build], ['off', 'mode_off', BUILD]);
+  assert.equal(w.begins.length + w.fetches.length, 0);
+});
+
+test('흐름: 사진 여러 장은 한 번 부르고, 기록은 형식 · 바이트만(files), base64 없음, 응답에 build', async () => {
+  const w = world(LIVE);
+  const files = [f(PNG, 4096), f(JPG, 2048), f('image/webp', 1024)];
+  const r = await call(w, { center_id: 'songdo', source: 'image', files });
+  assert.equal(r.body.ok, true, JSON.stringify(r.body));
+  assert.equal(r.body.build, BUILD);
+  assert.equal(w.fetches.length, 1, 'AI 는 한 번');
+  const sent = JSON.parse(w.fetches[0].init.body).contents[0].parts;
+  assert.equal(sent.filter((p) => p.inlineData).length, 3);
+  assert.equal(w.begins[0].p_template, 'extract_image');
+  assert.deepEqual(w.begins[0].p_input_masked.files, [
+    { mime: PNG, bytes: 4096 },
+    { mime: JPG, bytes: 2048 },
+    { mime: 'image/webp', bytes: 1024 },
+  ]);
+  const kept = JSON.stringify([w.begins, w.finishes, r.body]);
+  for (const x of files) assert.equal(kept.includes(x.data.slice(0, 200)), false);
+});
+
+test('흐름: 글자 + 파일은 extract_mixed, 기록에 가린 글과 파일 형식 · 바이트, 파일이 닫혀 있으면 files_closed', async () => {
+  const w = world(LIVE);
+  const r = await call(w, { center_id: 'songdo', source: 'docx', text: '[가짜] 겨울 수학 반 안내', files: [f(PNG, 4096)] });
+  assert.equal(r.body.ok, true, JSON.stringify(r.body));
+  assert.equal(w.begins[0].p_template, 'extract_mixed');
+  assert.deepEqual(w.begins[0].p_input_masked.file, { mime: PNG, bytes: 4096 });
+  assert.equal(w.begins[0].p_input_masked.text, '[가짜] 겨울 수학 반 안내');
+  const closed = world({ AI_EXTRACT_MODE: 'live', GEMINI_API_KEY: '[가짜]키' });
+  const c = await call(closed, { center_id: 'songdo', source: 'memo', text: M1, files: [f(PNG)] });
+  assert.deepEqual([c.body.reason, c.body.code], ['off', 'files_closed']);
+  assert.equal(closed.begins.length, 0);
+});
+
+test('흐름: 글자 + 파일 응답은 파일 자료처럼 맞댄다 — 글자에 없는 quote 의 칸을 버리지 않고 "확인 필요"(P2 전 임시)', async () => {
+  const raw = reply({ facts: { classes: [{ name: { value: '', quote: '' }, subject: { value: '수학', quote: '[가짜] 사진 속 과목 수학' }, grade: { value: '', quote: '' }, days: { value: '', quote: '' }, start_time: { value: '', quote: '' }, end_time: { value: '', quote: '' }, start_date: { value: '', quote: '' } }], event: null, dates: [] } });
+  const w = world(LIVE, geminiOk(raw));
+  const r = await call(w, { center_id: 'songdo', source: 'memo', text: '[가짜] 겨울 반 안내', files: [f(PNG)] });
+  assert.equal(r.body.ok, true, JSON.stringify(r.body));
+  assert.equal(r.body.extracted.facts.classes[0].subject.status, 'check');
+  assert.equal(r.body.source, 'memo');
+  assert.equal(r.body.rejected_quotes, 0);
+});
+
+test('흐름: 워드 40,000자는 받고 AI 에 자르지 않고 보내며, 기록은 20,000바이트 안', async () => {
+  const w = world(LIVE);
+  const text = `[가짜] ${'가나다라 마바사 '.repeat(4000)}`.slice(0, 40_000);
+  const r = await call(w, { center_id: 'songdo', source: 'docx', text });
+  assert.equal(r.body.ok, true, JSON.stringify(r.body).slice(0, 300));
+  const payload = JSON.parse(JSON.parse(w.fetches[0].init.body).contents[0].parts[0].text.split('\n')[1]);
+  assert.equal([...payload['자료 글']].length, [...text.trim()].length);
+  assert.ok(new TextEncoder().encode(JSON.stringify(w.begins[0].p_input_masked)).length < 20_000);
+});

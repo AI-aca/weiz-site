@@ -910,6 +910,8 @@ const MASKED_SURE_RE = new RegExp(`(?<![가-힣A-Za-z])(${MASKED_BODY}) ?(${ANY_
 const MASKED_SOFT_RE = new RegExp(`(?<![가-힣A-Za-z])(${SURNAME_HEAD}(?:${MASK_SOFT}[가-힣]|${MASK_SOFT}${MASK_SOFT}))${AFTER_NAME}`, 'gu');
 const MASKED_WHOLE_RE = new RegExp(`^${MASKED_BODY}$`, 'u');
 const isMaskedName = (s: string) => MASKED_WHOLE_RE.test(s) && startsWithSurname(s);
+/** 가운데를 가린 이름 꼴인가(가린 글자는 MASK_CH — docs/07 "가운데를 가린 이름"과 같은 목록). 공개 버튼 자동 검사의 이름 줄(admin/name-check.ts)이 가린 꼴을 빼는 데 쓴다 */
+export const isMaskedPersonName = (s: string): boolean => isMaskedName(s);
 
 /** 이름에 쓰지 않는 받침(겹받침 · ㄲ ㄷ ㅆ ㅈ ㅋ ㅌ ㅍ ㅎ) — 확실에서 의심으로 내리는 데만 쓴다(안 걸림으로 보내지 않음) */
 const NO_NAME_FINAL = new Set([2, 3, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 18, 20, 22, 24, 25, 26, 27]);
@@ -1033,6 +1035,14 @@ const isHangul = (c: string | undefined) => c !== undefined && c >= '가' && c <
 /** 가림 표시([학생] · [이름] …)는 검사 글에서 글자 수만큼 '#' 로 둔다 — 표시 안의 "학생"을 직함으로 읽지 않게("[학생]군이").
  *  가림 표시는 한글 바로 뒤에 오지 않는다(이름 앞은 한글이 아님) — "김가빈[학생]이"처럼 한글 뒤 대괄호는 사람이 쓴 괄호로 본다 */
 const MASK_TOKEN_AT = /\[(?:학생|이름|전화번호|이메일|주민번호)\]/y;
+/**
+ * 학년 머리 글자: 초 · 중 · 고 바로 뒤에 숫자가 붙은 꼴("초6" · "중1" · "고3", 앞에 "예비"가 붙어도 — "예비중1").
+ * 검사 글에서는 숫자가 빈칸이 되므로 "초6~중1 학부모"가 "초 중 학부모"로 보여 "초중"을 띄어 쓴 이름으로 물었다(최종 점검 2부 꼭 고칠 것 3).
+ * 학년 머리 글자는 검사 글에서 '#' 로 둔다(가림 표시와 같은 자리 — 이름 후보가 되지 않는다). 앞 글자가 한글이면("김민고3") 학년이 아니다.
+ */
+const GRADE_DIGIT = /[0-9０-９]/u;
+const isGradeHead = (t: string, i: number) =>
+  (t[i] === '초' || t[i] === '중' || t[i] === '고') && GRADE_DIGIT.test(t[i + 1] ?? '') && (!isHangul(t[i - 1]) || t.slice(i - 2, i) === '예비');
 function viewOf(t: string): View {
   const out: string[] = [];
   const at: number[] = [];
@@ -1056,6 +1066,10 @@ function viewOf(t: string): View {
         i += tok[0].length - 1;
         continue;
       }
+    }
+    if (isGradeHead(t, i)) {
+      push('#', i);
+      continue;
     }
     if (isHangul(c)) {
       push(c, i);

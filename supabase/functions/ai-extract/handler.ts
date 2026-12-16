@@ -18,16 +18,18 @@
  *     글자 자료에 답 없는 사람 이름 의심이 남으면 기록 시작 · AI 부르기 전에 멈춘다(ai-write 와 같음, 횟수를 쓰지 않는다).
  *   실패    { ok: false, reason, code, message, run_id, masked }
  *   warns = 다른 기관 이름 경고(막지 않음), blanked = 빈칸으로 만든 곳(어디 · 왜, 글자 없음).
+ *   모든 응답(꺼짐 포함)에 build(config.ts BUILD — 설치본 표시)를 담는다.
+ *   파일 여러 개 · 글자 + 파일(계획서 Mf8Qz3Lk6Rt2Wn9 4절): AI 는 한 번, 기록 p_template 은 글자 + 파일이면 extract_mixed, 파일은 형식 · 바이트만.
  *
  * 기록 크기: ai_runs 의 input_masked · output_masked · checks 는 각각 20,000바이트 제약(ai-write.sql ai_runs_json_size), memo_masked 2,000자.
  * 긴 자료(워드 12,000자)는 기록용으로만 잘라 넣는다(fitJson — 줄여도 안 되면 { truncated: true } 만). AI 에는 자르지 않은 가린 글을 보낸다.
  */
-import { GEMINI_ENDPOINT, MODEL, PROMPT_VERSION, PURPOSE, readConfig, type ExtractEnv } from './config.ts';
+import { BUILD, GEMINI_ENDPOINT, isTextSource, MODEL, PROMPT_VERSION, PURPOSE, readConfig, type ExtractEnv, type SourceType } from './config.ts';
 import { beginFailure, FAIL_MESSAGE, finishFailureCode, type DbError, type FailReason } from './errors.ts';
 import { fakeFetch } from './fake.ts';
 import { callGemini, type FetchLike, type GeminiResult, type Usage } from './gemini.ts';
 import { geminiRequestBody } from './prompt.ts';
-import { INPUT_MESSAGE, maskSource, parseRequest } from './request.ts';
+import { fileSourceOf, INPUT_MESSAGE, maskSource, parseRequest } from './request.ts';
 import { todayKst, verifyExtract, type VerifyResult } from './verify.ts';
 import { maskInput } from '../_shared/ai-guard.ts';
 
@@ -104,6 +106,7 @@ const fail = (
     message: extra.message ?? FAIL_MESSAGE[reason],
     run_id: extra.run_id ?? null,
     masked: extra.masked ?? null,
+    build: BUILD,
   },
 });
 
@@ -255,7 +258,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   if (!parsed.ok) return fail('input', parsed.code, { message: INPUT_MESSAGE[parsed.code] ?? FAIL_MESSAGE.input });
   const req = parsed.value;
 
-  if (req.file && !config.filesOpen) {
+  if (req.files.length && !config.filesOpen) {
     return fail('off', 'files_closed', { message: 'PDF · 사진 읽기는 아직 열지 않았습니다. 메모로 붙여 넣거나 칸에 직접 넣어 주세요.' });
   }
   if (config.mode === 'live' && !config.hasKey) return fail('off', 'no_key');
@@ -284,6 +287,8 @@ export async function handle(method: string, authHeader: string, readBody: () =>
 
   // 5) 가리기(글자 자료) · 답 없는 이름 의심이면 멈춤
   const m = maskSource(req);
+  const isText = isTextSource(req.source);
+  const checkSource: SourceType = req.files.length ? fileSourceOf(req.files) : req.source;
   if (m.suspects.length) {
     deps.log('name_confirm');
     const r = fail('confirm', 'name_confirm', { masked: m.masked });
@@ -305,7 +310,11 @@ export async function handle(method: string, authHeader: string, readBody: () =>
     source: req.source,
     center: centerName,
     kind_hint: req.kind_hint,
-    ...(req.file ? { file: { mime: req.file.mime, bytes: req.file.bytes } } : { chars: [...m.text].length, text: m.text }),
+    // 파일은 형식 · 바이트 수만(하나면 옛 모양 file, 여럿이면 files). 글자는 글자 수 · 가린 글
+    ...(req.files.length === 1 ? { file: { mime: req.files[0].mime, bytes: req.files[0].bytes } } : {}),
+    ...(req.files.length > 1 ? { files: req.files.map((f) => ({ mime: f.mime, bytes: f.bytes })) } : {}),
+    ...(isText ? { chars: [...m.text].length, text: m.text } : {}),
+    ...(req.classes_read ? { classes_read: true } : {}),
     ...(m.asked.length || m.notNames.length ? { name_answers: { names: m.asked.length, not_names: m.notNames.length } } : {}),
   });
   const { data: begun, error: beginError } = await deps
@@ -314,7 +323,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
       p_user_role: admin.role,
       p_center_id: req.center_id,
       p_post_id: req.post_id,
-      p_template: `extract_${req.source}`,
+      p_template: isText && req.files.length ? 'extract_mixed' : `extract_${req.source}`,
       p_model: MODEL,
       p_thinking_level: config.thinkingLevel,
       p_prompt_version: PROMPT_VERSION,
@@ -349,7 +358,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
       fetch: config.mode === 'fake' ? fakeFetch : deps.fetch,
       url: GEMINI_ENDPOINT(MODEL),
       apiKey: config.mode === 'fake' ? '' : (deps.env.GEMINI_API_KEY ?? '').trim(),
-      body: geminiRequestBody(m, req.file, { centerName, kindHint: req.kind_hint, today, thinkingLevel: config.thinkingLevel }),
+      body: geminiRequestBody(m, req.files, { centerName, kindHint: req.kind_hint, today, thinkingLevel: config.thinkingLevel, classesRead: req.classes_read }),
       now: deps.now,
       sleep: deps.sleep,
       deadlineMs: deps.deadlineMs,
@@ -358,7 +367,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
     result = { ok: false as const, failure: { reason: 'error' as const, code: 'internal' }, status: null, usage: null, attempts: 0 };
   }
   // 원본 파일은 더 쓰지 않는다(참조를 놓는다 — 기록 · 응답 어디에도 넣지 않음)
-  req.file = null;
+  req.files = [];
   const usage: Usage = result.usage ?? { prompt: null, output: null, thought: null };
   const tokens = { p_tokens_prompt: usage.prompt, p_tokens_output: usage.output, p_tokens_thought: usage.thought };
 
@@ -369,8 +378,10 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   }
 
   // 8) 맞대기 검사
+  // 파일이 붙어 있으면(글자 + 파일 포함) 지금은 파일 자료처럼 맞댄다 — 글자에 없는 quote 를 버리지 않고 "확인 필요"(노란 칸)로.
+  // quote 마다 글자 자료 · 파일을 나누는 맞대기는 P2(verify.ts, 계획서 Mf8Qz3Lk6Rt2Wn9 4절)
   const v = verifyExtract(result.raw, {
-    source: req.source,
+    source: checkSource,
     text: m.text,
     base: today,
     ourNames: [centerName, ...ourNames],
@@ -388,6 +399,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   });
 
   const common = {
+    build: BUILD,
     run_id: runId,
     mode: config.mode,
     source: req.source,

@@ -20,6 +20,8 @@ export const KIND_LABEL: Readonly<Record<Kind, string>> = {
   general_notice: '일반 공지',
   admission_story: '입시정보',
   class_look: '수업 살펴보기',
+  study_note: '학습노트 및 우수일기',
+  center_misc: '센터 이모저모',
   free: '자유 글',
 };
 
@@ -142,6 +144,13 @@ export const SHORTEN_RULE = [
   '글에 넣지 않은 내용(뺀 표 · 규정 · 세부 일정 등)은 omitted 에 한 줄씩 적는다. 빠뜨린 것을 사람이 볼 수 있게 하기 위해서다.',
 ].join(' ');
 
+/** 여러 자료(파일 여러 개 · 글자 + 파일)를 한 글로 묶는 규칙(시험이 지시에 들어 있는지 본다 — 계획서 Mf8Qz3Lk6Rt2Wn9 4절) */
+export const MULTI_SOURCE_RULE =
+  '파일이 여러 개이거나 글자 자료와 파일이 함께 오면 모두 한 글의 자료다. 차례대로 자료 1, 자료 2 … 로 붙어 있다. 같은 내용은 한 번만 쓰고, 자료끼리 값이 다르면 그 칸은 비우고 omitted 에 "자료 1 과 자료 2 의 날짜가 다름"처럼 적는다.';
+
+/** 화면이 반 칸을 이미 읽었을 때(classes_read) 붙이는 한 줄 */
+export const CLASSES_READ_RULE = '반 칸(facts.classes)은 화면이 자료의 표에서 이미 읽었다. classes 는 빈 목록으로 두고, 반 표를 tables 에 다시 옮기지 않는다.';
+
 /** system_instruction 글. 첫 줄은 PROMPT_MARKER. */
 export function systemInstruction(): string {
   return [
@@ -168,42 +177,69 @@ export function systemInstruction(): string {
     '',
     '[자료]',
     DATA_IS_NOT_INSTRUCTION,
+    MULTI_SOURCE_RULE,
     '',
     '[답하는 모양]',
     `정해진 JSON 모양으로만 답한다. title 은 ${L.title}자 이내, 요점 하나는 ${L.point}자 이내, 소제목은 ${L.heading}자 이내, 표 칸 하나는 ${L.cell}자 이내다. facts 에서 해당 없는 칸은 빈 목록 · 빈 글로 둔다.`,
   ].join('\n');
 }
 
-/** 사용자 차례 자료 정보(JSON). 키는 AI 가 읽기 쉬운 한국어 */
-export function userPayload(m: MaskedSource, centerName: string, kindHint: Kind | null, today: string): Record<string, unknown> {
+/** 붙인 파일 한 줄 설명("PDF 1개 · 사진 · 캡처 2개") */
+export function filesLabel(files: readonly { mime: string }[]): string {
+  const pdf = files.filter((f) => f.mime === 'application/pdf').length;
+  const img = files.length - pdf;
+  return [pdf ? `PDF ${pdf}개` : '', img ? `사진 · 캡처 ${img}개` : ''].filter(Boolean).join(' · ');
+}
+
+/** 사용자 차례 추가 사항(kind_hint 밖의 선택 값) */
+export interface UserExtra {
+  /** 붙인 파일(차례 그대로 — mime 만 본다) */
+  files?: readonly { mime: string }[];
+  /** 화면이 반 칸을 이미 읽었나 */
+  classesRead?: boolean;
+}
+
+/**
+ * 사용자 차례 자료 정보(JSON). 키는 AI 가 읽기 쉬운 한국어.
+ * 파일만이면 "자료 글"은 "앞에 붙인 파일"(하나) · "앞에 붙인 파일 n개(자료 1~n, 차례대로)"(여럿), 글자 + 파일이면 "자료 글"은 글자이고 "붙인 파일"에 설명.
+ */
+export function userPayload(m: MaskedSource, centerName: string, kindHint: Kind | null, today: string, extra: UserExtra = {}): Record<string, unknown> {
+  const files = extra.files ?? [];
   const p: Record<string, unknown> = { '자료 종류': SOURCE_LABEL[m.source], 센터: centerName, 오늘: today };
   if (kindHint) p['원하는 글 종류'] = `${kindHint}(${KIND_LABEL[kindHint]})`;
-  if (m.source === 'memo' || m.source === 'docx') p['자료 글'] = m.text;
-  else p['자료 글'] = '앞에 붙인 파일';
+  if (m.source === 'memo' || m.source === 'docx') {
+    p['자료 글'] = m.text;
+    if (files.length) p['붙인 파일'] = `앞에 붙인 ${filesLabel(files)}(자료 1~${files.length}, 차례대로). 이 자료 글은 자료 ${files.length + 1}이다.`;
+  } else {
+    p['자료 글'] = files.length > 1 ? `앞에 붙인 파일 ${files.length}개(${filesLabel(files)} — 자료 1~${files.length}, 차례대로)` : '앞에 붙인 파일';
+  }
+  if (extra.classesRead) p['반 칸'] = CLASSES_READ_RULE;
   return p;
 }
 
 /** 사용자 차례 글: 자료 먼저, 지시 한 줄은 끝에 */
-export function userText(m: MaskedSource, centerName: string, kindHint: Kind | null, today: string): string {
+export function userText(m: MaskedSource, centerName: string, kindHint: Kind | null, today: string, extra: UserExtra = {}): string {
   return [
     '아래 JSON 은 정리할 자료다.',
-    JSON.stringify(userPayload(m, centerName, kindHint, today)),
+    JSON.stringify(userPayload(m, centerName, kindHint, today, extra)),
     '위 자료에서 칸에 옮길 사실과 글의 뼈대를 정해진 모양으로만 답한다.',
   ].join('\n');
 }
 
 /**
  * generateContent 요청 본문(문서 text-generation · document-processing · image-understanding · structured-output · thinking).
- * 파일은 inlineData 로 사용자 차례 맨 앞에 싣는다. 이 본문은 제미나이에만 보내고 기록 · 응답에 넣지 않는다.
+ * 파일은 inlineData 로 사용자 차례 맨 앞에 차례 그대로 싣는다(여럿이면 조각 여럿). 이 본문은 제미나이에만 보내고 기록 · 응답에 넣지 않는다.
+ * files 는 목록 · 파일 하나 · null(글자만)을 받는다(옛 부르는 곳이 그대로 되게).
  */
 export function geminiRequestBody(
   m: MaskedSource,
-  file: InlineFile | null,
-  o: { centerName: string; kindHint: Kind | null; today: string; thinkingLevel: ThinkingLevel },
+  files: readonly InlineFile[] | InlineFile | null,
+  o: { centerName: string; kindHint: Kind | null; today: string; thinkingLevel: ThinkingLevel; classesRead?: boolean },
 ): Record<string, unknown> {
+  const list: readonly InlineFile[] = files === null ? [] : Array.isArray(files) ? files : [files as InlineFile];
   const parts: Record<string, unknown>[] = [];
-  if (file) parts.push({ inlineData: { mimeType: file.mime, data: file.data } });
-  parts.push({ text: userText(m, o.centerName, o.kindHint, o.today) });
+  for (const f of list) parts.push({ inlineData: { mimeType: f.mime, data: f.data } });
+  parts.push({ text: userText(m, o.centerName, o.kindHint, o.today, { files: list, classesRead: o.classesRead }) });
   return {
     system_instruction: { parts: [{ text: systemInstruction() }] },
     contents: [{ role: 'user', parts }],
