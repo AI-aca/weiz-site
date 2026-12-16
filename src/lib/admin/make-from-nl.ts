@@ -40,7 +40,7 @@ export const MF_NL_TEXT = {
   overCards: (n: number) => `표 ${n}개는 카드 한도(${NL_LIMITS.cards}개)를 넘어 넣지 않았습니다.`,
   tableCut: (title: string) => `"${title}" 표가 카드 표 크기(${NL_LIMITS.tableCols}칸 × ${NL_LIMITS.tableRows}줄)를 넘어 카드에 넣지 않았습니다.`,
   kindGuess: `일정 글에서 종류를 찾지 못해 "${NL_KINDS.event}"로 두었습니다.`,
-  aiText: '소식지는 AI 문장을 쓰지 않습니다. 필요하면 카드 설명에 직접 옮겨 적으세요.',
+  aiText: '소식지는 AI 글을 쓰지 않습니다. 필요하면 카드 설명에 직접 옮겨 적으세요.',
 } as const;
 
 /** 달 고르기: 가장 많은 달 하나면 month, 둘 이상이면 choices(같은 수인 달들, 앞선 달 먼저), 날짜가 없으면 둘 다 빈 값 */

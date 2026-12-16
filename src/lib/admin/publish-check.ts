@@ -321,7 +321,7 @@ export function placeholderLine(hit: CheckHit): string {
  * 검사 결과 목록(종류마다 통과 ✓ / 막힘 ! / 확인 ? + 걸린 문장). data-publish-check(ok · blocked · confirm) ·
  * data-check-kind · data-state(done · bad · warn) 로 시험한다.
  */
-export function checkList(hits: CheckHit[], options: { roster?: RosterSummary | null; names?: NameUi | null } = {}): HTMLElement {
+export function checkList(hits: CheckHit[], options: { roster?: RosterSummary | null; names?: NameUi | null; namesNone?: boolean } = {}): HTMLElement {
   const roster = options.roster ?? null;
   const names = options.names ?? null;
   // 명단 요약 한 줄(명단 글일 때만, 맨 위): 가린 꼴이 아닌 이름 · 90점 미만이 있으면 노란 확인 표시
@@ -340,8 +340,9 @@ export function checkList(hits: CheckHit[], options: { roster?: RosterSummary | 
     (Object.keys(CHECK_LABEL) as CheckKind[]).map((kind) => {
       const mine = hits.filter((x) => x.kind === kind);
       if ((kind === 'hidden' || kind === 'roster_name') && !mine.length) return null; // 걸릴 때만 보인다
-      // 사람 이름 줄은 걸렸거나 "이름이 아닙니다"로 답한 낱말이 있을 때만 보인다(숨은 글자 · 명단 이름 줄과 같게)
-      if (kind === 'person_name') return mine.length || names?.answered().length ? nameItem(mine, names) : null;
+      // 사람 이름 줄은 걸렸거나 "이름이 아닙니다"로 답한 낱말이 있을 때 보인다(숨은 글자 · 명단 이름 줄과 같게).
+      // namesNone(확인 대기 — 이름 검사를 돈 글)이면 걸린 것이 없어도 "사람 이름으로 보이는 낱말 없음" ✓ 한 줄(검사를 돌았는지 보이게)
+      if (kind === 'person_name') return mine.length || names?.answered().length || options.namesNone ? nameItem(mine, names) : null;
       const state = !mine.length ? 'done' : kind === 'placeholder' || kind === 'roster_name' ? 'warn' : 'bad';
       return h(
         'li',

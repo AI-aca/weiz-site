@@ -3,7 +3,7 @@
  * Playwright 가 /functions/v1/ai-write 요청을 가로채 PR #111 모양(sections · allowed)의 가짜 응답을 돌려준다(mock.mjs functions['ai-write']).
  * 실제 DB · AI API 에 닿지 않는다. 시험 값은 "[가짜]" 값, 가짜 AI 문장은 대괄호를 쓸 수 없어 "가짜" 를 붙인다.
  *
- * - 원장님: 입시정보 목록 [AI 로 쓰기] → 분류 · 주제 두 칸만 → 만들기 → [이 문장 쓰기] → 미리보기 → 공개(통합 글 · 틀 자료 · 원본 기록)
+ * - 원장님: 입시정보 목록 [AI 로 쓰기] → 분류 · 주제 두 칸만 → 만들기 → [이 글 쓰기] → 미리보기 → 공개(통합 글 · 틀 자료 · 원본 기록)
  * - 운영실: /admin/write/?from=admission 은 막힘 · 틀 고르기에 입시정보 틀 없음
  * - 접힌 칸(학교 · 일정 · 요점 · 참고 글 · 출처): 보낸 요청에 날짜 · 시간 · 출처 없음, 참고 글은 가려 보냄
  * - 참고 자료에만 있는 값(노란 표시): [문장에서 찾기] · 확인 칸을 누르기 전에는 공개 막음
@@ -113,7 +113,7 @@ export async function admissionWriteScenarios({ scenario, newPage, ref, base }) 
   await mkdir(OUT, { recursive: true });
 
   for (const width of WIDTHS) {
-    await scenario(`입시정보 AI ${width}px 원장님: 목록 [AI 로 쓰기] → 분류 · 주제 두 칸만 → 만들기 → [이 문장 쓰기] → 미리보기 → 공개(통합 글 · 원본 기록)`, async () => {
+    await scenario(`입시정보 AI ${width}px 원장님: 목록 [AI 로 쓰기] → 분류 · 주제 두 칸만 → 만들기 → [이 글 쓰기] → 미리보기 → 공개(통합 글 · 원본 기록)`, async () => {
       const page = await newPage(width, { height: HEIGHT });
       const log = await mock(page, ref, { admin: OWNER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-write': () => passed(PLAIN) } });
       await openFromList(page, base);
@@ -147,7 +147,7 @@ export async function admissionWriteScenarios({ scenario, newPage, ref, base }) 
       await checkScreen(page, `입시정보 만들기 성공 ${width}`, width);
       await shot(page, `admission-make-${width}.png`);
 
-      await page.getByRole('button', { name: '이 문장 쓰기' }).click();
+      await page.getByRole('button', { name: '이 글 쓰기' }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
       await waitDrawn(page, 0);
       const frame = page.frameLocator('[data-preview-frame]');
@@ -249,7 +249,7 @@ export async function admissionWriteScenarios({ scenario, newPage, ref, base }) 
       assert.ok((await yellow.textContent()).includes(REF_SCHOOL));
       await shot(page, `admission-make-yellow-${width}.png`);
 
-      await page.getByRole('button', { name: '이 문장 쓰기' }).click();
+      await page.getByRole('button', { name: '이 글 쓰기' }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
       await waitDrawn(page, 0);
       // [문장에서 찾기] → 미리보기 문장에 밑줄

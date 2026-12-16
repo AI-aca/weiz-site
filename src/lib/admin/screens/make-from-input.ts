@@ -410,7 +410,7 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
       'section',
       { class: 'adm-return-box', role: 'group', 'aria-labelledby': 'mf-before-h', 'data-mf-before': String(fields.length) },
       h('h3', { class: 'adm-return-box__t', id: 'mf-before-h', tabindex: -1 }, MF_ASK_TEXT.title),
-      h('p', { class: 'adm-help' }, MF_ASK_TEXT.help),
+      h('p', { class: 'adm-help', id: 'mf-before-help' }, MF_ASK_TEXT.help),
     );
     if (!fields.length) box.append(h('p', { class: 'adm-help', 'data-mf-before-pick': '' }, '위 [무엇을 만들까요?]를 고르면 넣을 칸이 나옵니다.'));
     for (const f of fields) {
@@ -597,6 +597,8 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
               'data-mf-read': '',
               'data-mf-busy': '',
               disabled: st.busy || Boolean(st.picking) || st.before === 'open',
+              // 막힌 까닭을 읽게: 위 되묻기 상자 안내([넣고 읽기] · [이대로 읽기])와 잇는다
+              'aria-describedby': st.before === 'open' ? 'mf-before-help' : undefined,
               onclick: () => void read(),
             },
             MF_TEXT.read,

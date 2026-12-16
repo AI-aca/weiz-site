@@ -38,6 +38,7 @@ import {
   withExtras,
   withFixes,
   withNames,
+  readSchoolNames,
 } from '../make-from-check';
 import { MF_ASK_TEXT, missingAsks } from '../make-from-ask';
 import { MF_NL_TEXT, nlFromExtract, pickMonth } from '../make-from-nl';
@@ -108,6 +109,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     fixed: Map<string, string>;
     fixDraft: Record<string, string>;
     fixError: Record<string, string>;
+    /** 고쳐 넣기 검사의 학교 이름 목록(서버와 같은 줄). null = 아직 못 읽음(누를 때 다시 읽음) */
+    schools: string[] | null;
     /** 넣기로 한 넣지 않은 표 · 줄(t.i · r.i) */
     extraOn: Set<string>;
     /** 빠진 칸 상자(틀마다 한 번): none · open · done */
@@ -132,6 +135,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     fixed: new Map(),
     fixDraft: {},
     fixError: {},
+    schools: null,
     extraOn: new Set(),
     missing: 'none',
     missingValues: {},
@@ -735,7 +739,34 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     for (const { x: item, j } of open) {
       const label = whereLabel(item.where);
       if (placed.has(item.where)) {
-        box.append(h('p', { class: 'adm-help', tabindex: -1, 'data-mf-fixed': String(j) }, `${label}: ${MF_FIX_TEXT.putDone}`));
+        box.append(
+          h(
+            'div',
+            { class: 'adm-field', 'data-mf-fix-item': String(j) },
+            h('p', { class: 'adm-help', tabindex: -1, 'data-mf-fixed': String(j) }, `${label}: ${MF_FIX_TEXT.putDone}`),
+            h(
+              'p',
+              {},
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'adm-btn adm-btn--small',
+                  'data-mf-fix-out': String(j),
+                  'aria-label': `${label}: ${MF_FIX_TEXT.putOut}`,
+                  onclick: () => {
+                    // 되돌리기: 글에서 빼고 고치던 글은 그대로 칸에 둔다
+                    st.fixDraft[item.where] = st.fixed.get(item.where) ?? st.fixDraft[item.where] ?? item.text;
+                    st.fixed.delete(item.where);
+                    st.say = `${label}: ${MF_FIX_TEXT.putOutDone}`;
+                    redrawTo(`[data-mf-fix-text="${j}"]`);
+                  },
+                },
+                MF_FIX_TEXT.putOut,
+              ),
+            ),
+          ),
+        );
         continue;
       }
       const id = uid('mffix');
@@ -769,9 +800,17 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
                 type: 'button',
                 class: 'adm-btn adm-btn--small',
                 'data-mf-fix': String(j),
-                onclick: () => {
+                'data-mf-busy': '',
+                onclick: async (e: Event) => {
                   const text = (st.fixDraft[item.where] ?? item.text).replace(/\s+/g, ' ').trim();
-                  const why = fixBlock(text, item.where, { sent: st.sent, answers: st.answers });
+                  // 학교 이름 목록: 서버와 같은 줄을 처음 누를 때 읽는다. 못 읽으면 막고 다음 누름에 다시 읽는다
+                  if (st.schools === null && text) {
+                    const btn = e.currentTarget as HTMLButtonElement | null;
+                    if (btn) btn.disabled = true;
+                    st.schools = await readSchoolNames(ctx.supabase).catch(() => null);
+                    if (btn) btn.disabled = false;
+                  }
+                  const why = fixBlock(text, item.where, { sent: st.sent, answers: st.answers, schools: st.schools });
                   if (!why) {
                     st.fixed.set(item.where, text);
                     if (!withFixes(base, st.fixed).placed.has(item.where)) {
