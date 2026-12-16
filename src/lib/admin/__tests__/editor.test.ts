@@ -323,8 +323,8 @@ test('같은 센터 · 같은 달 소식지가 이미 있을 때: 다섯 상태 
   assert.match(existingText('pending', false), new RegExp(RULE_TEXT.pendingLocked));
   assert.match(existingText('published', false), new RegExp(RULE_TEXT.publishedLocked));
   assert.match(existingText('returned', false), /다시 확인 요청/);
-  // 4단계-다 채점 R3: 저절로 열지 않는다 — [그 소식지 열기]로 연다. 원장님 공개 소식지는 고친 뒤 [저장]
-  assert.match(existingText('published', true), /\[그 소식지 열기\]로 그 글을 열어 고친 뒤 \[저장\]합니다/);
+  // 4단계-다 채점 R3: 저절로 열지 않는다 — [그 소식지 열기]로 연다. 원장님 공개 소식지는 고친 뒤 [고쳐서 공개](글쓰기 화면과 같은 이름, 항목 9)
+  assert.match(existingText('published', true), /\[그 소식지 열기\]로 그 글을 열어 고친 뒤 \[고쳐서 공개\]합니다/);
   assert.match(existingText('pending', true), /\[고쳐서 공개\]/);
   for (const k of ['draft', 'returned', 'unpublished', 'pending', 'published'] as const) for (const o of [true, false]) assert.doesNotMatch(existingText(k, o), /새로 만들지 않고/);
 });
