@@ -264,7 +264,7 @@ test('프롬프트: 첫 줄 표시 · 판, 근거 · 수 · 짧게 규칙, 말�
 });
 
 test('프롬프트 판 b(실제 AI 1판 불합격 뒤): 분량 목표 · 재료 규칙 · 사진 묶음 · [참고] 정확성 · 되묻기 조건 · 말투 경고 낱말이 지시에 있다', () => {
-  assert.equal(CLASS_LOOK_PROMPT_VERSION, 'ai-write-class-look-2026-12-16-b');
+  assert.equal(CLASS_LOOK_PROMPT_VERSION, 'ai-write-class-look-2026-12-16-c');
   const first = lookInstruction('first');
   const text = lookInstruction('answers');
   for (const ins of [first, text]) {
@@ -274,7 +274,12 @@ test('프롬프트 판 b(실제 AI 1판 불합격 뒤): 분량 목표 · 재료 
     assert.ok(ins.includes(LOOK_SHORT_RULE) && LOOK_SHORT_RULE.includes('분량을 채우려고 지어내지 않는다') && LOOK_SHORT_RULE.includes('사진에 실제로 보이는 것'));
     // A-3 · 4 · 5 사진
     assert.ok(ins.includes(LOOK_PHOTO_RULE));
-    for (const w of ['반복 사진은 가장 잘 보이는 한 장만', '한 묶음에 같은 대상의 반복 사진을 넣지 않는다', '2~3장을 권한다', '한 장뿐이면 한 장으로 둔다', '두 자석을 마주 대어', '무엇에 대해 이야기했다']) assert.ok(LOOK_PHOTO_RULE.includes(w), w);
+    for (const w of ['반복 사진은 가장 잘 보이는 한 장만', '한 묶음에 같은 대상의 반복 사진을 넣지 않는다', '2~3장을 권한다', '한 장뿐이면 한 장으로 둔다', '도구가 하나만 보이는데', '무엇에 대해 이야기했다']) assert.ok(LOOK_PHOTO_RULE.includes(w), w);
+  // 지시문에 고정 시험 묶음(F1~F6)의 단원 낱말 · 1판 실패 문구를 넣지 않는다(시험에 맞춘 꼴 막기)
+  for (const step of ['first', 'answers', 'again']) {
+    const text = lookInstruction(step);
+    for (const w of ['자석', '마주 대', '전구', '전지', '회로', '쌓기나무', '가열', '수증기', '원액', '주스', '지레', '병따개', '클립', '나침반']) assert.ok(!text.includes(w), `${step}: ${w}`);
+  }
     // A-6 제목 22 · 요약 58 · docs/19 경고 낱말(통해 → ~하며 · ~로) · 끝말 되풀이
     assert.equal(LOOK_SUMMARY_WANT, 58);
     for (const w of ['22자 안', '58자 안', '통해(→ ~하며 · ~로)', '및(→ 과/와)', '확인했습니다 · 관찰했습니다 · 정리했습니다']) assert.ok(ins.includes(w), w);
@@ -451,15 +456,15 @@ test('검사: 사진 묶음 번호(없는 번호 · 겹침 · 5장) · 단계 6�
   assert.deepEqual(rules(checkLook(step121, ctx())), ['length@step1']);
 });
 
-test('검사: [참고] — 주제 낱말이 제목 · 정의에 · 선생님 글이나 교재 글자에, 글 240자(판 b) · 카드 칸 길이 · 카드 모양 · 말투', () => {
+test('검사: [참고] — 주제 낱말이 제목 · 정의에 · 선생님 글이나 교재 글자에, 글 260자(판 c) · 카드 칸 길이 · 카드 모양 · 말투', () => {
   const c = draft0().concept;
   const with_ = (cc) => rules(checkLook(draft0({ concept: { ...c, ...cc } }), ctx()));
   assert.deepEqual(with_({}), []);
   assert.deepEqual(with_({ title: '전기란' }), ['concept_topic@concept.title']);
   assert.deepEqual(with_({ term: '전압', title: '전압이란', definition: '전압은 전기를 미는 힘입니다.' }), ['name_suspect@concept.title', 'concept_topic@concept.title'], '수업 글 · 교재 글자에 없는 낱말(선생님 글에 없는 "전압이란"은 이름 물음에도 걸림)');
   const base = [...(c.definition + c.examples.join('')).replace(/\s/g, '')].length;
-  assert.deepEqual(with_({ principle: `${'가'.repeat(240 - base - 4)}입니다.` }), [], '240자');
-  assert.deepEqual(with_({ principle: `${'가'.repeat(240 - base - 3)}입니다.` }), ['length@concept'], '241자');
+  assert.deepEqual(with_({ principle: `${'가'.repeat(260 - base - 4)}입니다.` }), [], '260자');
+  assert.deepEqual(with_({ principle: `${'가'.repeat(260 - base - 3)}입니다.` }), ['length@concept'], '261자');
   assert.deepEqual(with_({ examples: ['가입니다.', '나입니다.', '다입니다.'] }), ['length@concept.examples']);
   assert.deepEqual(with_({ card: { ...c.card, band: '가'.repeat(31) } }), ['length@concept.card']);
   assert.deepEqual(with_({ card: { kind: 'compare', band: '띠' } }), ['concept_card@concept.card']);

@@ -22,7 +22,7 @@ export const DEFAULT_THINKING_LEVEL: ThinkingLevel = 'high';
 /** 프롬프트 판: 시스템 지시 · 자료 모양 · 응답 모양을 바꾸면 올린다(ai_runs.prompt_version, 40자까지) */
 export const PROMPT_VERSION = 'ai-write-2026-12-13-a';
 /** 수업 살펴보기(class_look) 지시 판 — 지시 · 응답 모양이 따로라 판도 따로 센다(수업 살펴보기 계획서 Kc7Lq2Wx9Tn4Rb8 6-2) */
-export const CLASS_LOOK_PROMPT_VERSION = 'ai-write-class-look-2026-12-16-b';
+export const CLASS_LOOK_PROMPT_VERSION = 'ai-write-class-look-2026-12-16-c';
 
 /** 제미나이 generateContent 주소(문서 text-generation.md) */
 export const GEMINI_ENDPOINT = (model: string) =>

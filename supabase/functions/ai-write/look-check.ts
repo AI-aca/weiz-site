@@ -20,7 +20,7 @@
  * 경고(warn — 막지 않음): look_unsupported 근거 줄 · 선생님 글에 없는 도구 · 재료 · 결과 낱말(look-rules.ts THING_WORDS), 사람 이름 의심(aiTextCheck).
  *   photos             단계 사진 번호가 없는 번호 · 두 단계에 겹침 · 묶음 0장이나 5장 이상
  *   steps              활동 단계 6개 이상
- *   length             도입 90 · 마무리 120(띄어쓰기 뺀) · [참고] 글 240 · 카드 칸 · 비어 있음
+ *   length             도입 90 · 마무리 120(띄어쓰기 뺀) · [참고] 글 260 · 카드 칸 · 비어 있음
  *   concept_topic      [참고] 주제 낱말(term)이 제목 · 정의에 없거나, 선생님 글 · 교재 글자에 없는 낱말
  *   concept_card       카드 모양(compare 에 left · right 없음, flow 칸 3~4개 아님)
  * 막지 않는 것: 자료가 적은 글(lookShort — 물음 모두 건너뜀 · 한 일과 메모 2줄 이하 + 500자 미만 · 단계 3 · 사진 3 미만)은 short: true 와 SHORT_MESSAGE.

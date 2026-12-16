@@ -1780,7 +1780,7 @@ test('AI_LIMITS_FOR: class_look 은 1판 뒤 목표 값(문단 7 · 문단 120 �
   assert.equal(L.paragraphs, 1 + CLASS_LOOK_LIMITS.stepsMax + 1);
   assert.deepEqual(
     [CLASS_LOOK_LIMITS.intro, CLASS_LOOK_LIMITS.closing, CLASS_LOOK_LIMITS.concept, CLASS_LOOK_LIMITS.photosMax, CLASS_LOOK_LIMITS.questions, CLASS_LOOK_LIMITS.stepsMax],
-    [90, 120, 240, 12, 3, 5],
+    [90, 120, 260, 12, 3, 5],
   );
   // 목표(띄어쓰기 포함 500~650)는 막이 값(띄어쓰기 뺀 560) 안에 든다 — 띄어쓰기를 빼면 650자 글도 560 아래
   assert.ok(CLASS_LOOK_LIMITS.bodyWantMin < CLASS_LOOK_LIMITS.bodyWantMax && CLASS_LOOK_LIMITS.bodyMin < CLASS_LOOK_LIMITS.bodyWantMin);

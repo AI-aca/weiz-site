@@ -99,7 +99,7 @@ export const CLASS_LOOK_LIMITS = {
   /** 본문 하한(띄어쓰기 포함) — 자료가 적은 글은 "짧게 만들었습니다" 표시, 자료가 있는데 못 미치면 경고(막지 않음) */
   bodyMin: 400,
   /** [참고] 정의 + 원리 + 생활 예: 띄어쓰기 뺀 상한 · 목표(띄어쓰기 포함) */
-  concept: 240,
+  concept: 260,
   conceptWantMin: 200,
   conceptWantMax: 300,
   /** 생활 예 수 */
