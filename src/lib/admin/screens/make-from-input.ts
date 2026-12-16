@@ -44,7 +44,7 @@ import {
 import { MF_FILES_TEXT, addBlock, fileMax, filesOf, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files';
 import { MF_ASK_TEXT, askLines, beforeAsks, tooThin, type AskField } from '../make-from-ask';
 import { readClassTable } from '../make-from-classes';
-import { TEMPLATES, type TemplateCode } from '../../post-template';
+import type { TemplateCode } from '../../post-template';
 
 export const EXTRACT_FUNCTION = 'ai-extract';
 /** 서버 판 확인 기다림 상한(넘으면 옛 화면) */
@@ -188,8 +188,8 @@ const otherWarnings = (warnings: readonly string[], chars: number, limit: number
   warnings.filter((w) => w !== DOC_WARNING_TEXT.truncated(limit, chars) && w !== DOC_WARNING_TEXT.mediaExcluded);
 
 /** 되묻기 칸 입력 모양 → <input type> */
-const INPUT_TYPE: Readonly<Record<AskField['input'], string>> = { date: 'date', time: 'time', month: 'month', grade: 'text', days: 'text', subject: 'text', text: 'text' };
-const INPUT_HELP: Partial<Record<AskField['input'], string>> = { grade: '예: 초5', days: '예: 화, 목', subject: '예: 수학' };
+export const INPUT_TYPE: Readonly<Record<AskField['input'], string>> = { date: 'date', time: 'time', month: 'month', grade: 'text', days: 'text', subject: 'text', text: 'text' };
+export const INPUT_HELP: Partial<Record<AskField['input'], string>> = { grade: '예: 초5', days: '예: 화, 목', subject: '예: 수학' };
 
 export function makeInput(host: InputHost): { drawInput(): void; probe(): Promise<void> } {
   const { ctx, root, announcer, st } = host;

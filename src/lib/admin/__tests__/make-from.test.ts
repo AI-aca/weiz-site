@@ -42,13 +42,14 @@ import {
   yellowKeys,
   type MfExtracted,
 } from '../make-from-read.ts';
-import { FOLD_MIN, MF_CHECK_TEXT, classLine, classOf, classStates, nameAsks, namesOpen, restoredWheres, stateLine, whereKey, withNames } from '../make-from-check.ts';
+import { FIX_LIMITS, MF_FIX_TEXT, fillAsks, fixBlock, fixField, toneBlock, withExtras, withFixes, FOLD_MIN, MF_CHECK_TEXT, classLine, classOf, classStates, nameAsks, namesOpen, restoredWheres, stateLine, whereKey, withNames } from '../make-from-check.ts';
 import { MF_FILES_TEXT, addBlock, filesOf, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files.ts';
 import { SOURCE_TEXT, findQuote, quoteSpans, readExtractRecord, sourceLabel } from '../editor/source-view.ts';
 import { EMPTY_EVENT_FORM } from '../post-event-input.ts';
 import { maskMemo, noAnswers } from '../ai-write.ts';
 import { handle } from '../../../../supabase/functions/ai-extract/handler.ts';
 import { TEXT_MAX, FILE_MAX_BYTES } from '../../../../supabase/functions/ai-extract/config.ts';
+import { EXTRACT_TEXT_LIMITS, toneBlockOf } from '../../../../supabase/functions/ai-extract/verify.ts';
 
 const MB = 1024 * 1024;
 
@@ -736,4 +737,42 @@ test(`반 접기: 반 ${FOLD_MIN}개 이상이면 접은 줄 — 반 이름 · �
   assert.equal(stateLine({ yellow: 0, empty: 0 }), '확인 끝');
   assert.equal(classOf('c.12.days'), 12);
   assert.equal(classOf('d.0.date'), null);
+});
+
+// ── ③ 확인(C2): 뺀 문장 고쳐 넣기 · 넣지 않은 표 · 줄 · 빠진 칸 ─────────────────────────────
+
+test('고쳐 넣기 검사: 서버 맞대기와 같은 길이 · 말투 규칙(AI 0번), 자료에 없는 숫자 · 금지 어미는 막고 고친 문장은 제자리에', () => {
+  assert.deepEqual(FIX_LIMITS, EXTRACT_TEXT_LIMITS, '서버 verify.ts 문장 길이와 같음');
+  for (const t of ['수업을 안내해요.', `[가짜] ${String.fromCharCode(0xcd5c, 0xace0)}의 강사진입니다.`, '가짜 응답입니다. 수업을 안내합니다.']) assert.deepEqual(toneBlock(t), toneBlockOf(t), t);
+  const ctx = { sent: '[가짜] 3월 2일 개강 중1 심화수학 화목 5시~7시', answers: noAnswers() };
+  assert.equal(fixField('points.1'), 'summary');
+  assert.equal(fixField('sections.0.paragraphs.2'), 'body');
+  assert.equal(fixField('tables.0.rows.0.0'), null);
+  assert.equal(fixBlock('심화수학 반을 새로 엽니다.', 'points.0', ctx), null, '숫자 · 금지 어미 없는 문장은 통과');
+  assert.match(fixBlock('심화수학 반을 3월 2일에 엽니다.', 'points.0', ctx) ?? '', /숫자를 쓰지 않습니다/, '문장 속 숫자는 서버처럼 막음(날짜는 틀 칸이 그림)');
+  assert.match(fixBlock('심화수학 반을 열어요.', 'points.0', ctx) ?? '', /^아직 걸립니다: /, '해요체는 막음');
+  assert.equal(fixBlock('가'.repeat(61), 'points.0', ctx), MF_FIX_TEXT.long(60));
+  assert.equal(fixBlock('[가짜] 문장', 'tables.0.caption', ctx), MF_FIX_TEXT.noPlace);
+  const x = readExtracted(SAMPLE);
+  const r = withFixes(x, new Map([['points.0', '[가짜] 고친 요점'], ['title', '[가짜] 다른 제목']]));
+  assert.deepEqual(r.x.points.map((p) => p.text).slice(0, 2), ['[가짜] 고친 요점', '[가짜] 중1 심화수학 반을 엽니다']);
+  assert.deepEqual([...r.placed], ['points.0'], '제목이 이미 있으면 넣지 않음');
+  assert.equal(x.points.length, 2, '원본은 그대로');
+});
+
+test('넣지 않은 표 · 줄: 켠 것만 넣고(줄은 그 표 끝, 칸 수는 머리에 맞춤), 끄면 원래대로 · 빠진 칸 넣기는 사람이 쓴 값(ok)', () => {
+  const x = readExtracted(SAMPLE);
+  const extra = { tables: [{ caption: '[가짜] 셋째 표', head: ['가', '나'], rows: [['1', '2']] }], rows: [{ table: 0, rows: [['3월 9일'], ['3월 16일', '[가짜] 둘째 수업', '넘친 칸']]}], classes: [] };
+  assert.equal(withExtras(x, extra, new Set()), x);
+  const y = withExtras(x, extra, new Set(['r.0', 't.0']));
+  assert.deepEqual(y.tables[0].rows.slice(1), [['3월 9일', ''], ['3월 16일', '[가짜] 둘째 수업']]);
+  assert.equal(y.tables[1].caption, '[가짜] 셋째 표');
+  assert.equal(x.tables.length, 1);
+  const empty = readExtracted({ ...SAMPLE, facts: { ...SAMPLE.facts, classes: [] } });
+  const filled = fillAsks(empty, { 'c.0.name': '[가짜] 새 반', 'c.0.days': '화, 목', 'c.0.grade': ' ', 'ev.place': '[가짜] 3층' });
+  assert.equal(filled.facts.classes.length, 1, '반이 없으면 반 1을 만든다');
+  assert.deepEqual([filled.facts.classes[0].name.value, filled.facts.classes[0].name.status, filled.facts.classes[0].name.quote], ['[가짜] 새 반', 'ok', '']);
+  assert.deepEqual(filled.facts.classes[0].days.value, ['화', '목']);
+  assert.equal(filled.facts.classes[0].grade.status, 'empty', '빈 값은 넣지 않음');
+  assert.equal(filled.facts.event?.place.value, '[가짜] 3층');
 });

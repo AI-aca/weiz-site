@@ -21,12 +21,33 @@ import { h } from '../dom';
 import { AI_TEXT, noAnswers, setAnswer, type AiUsed, type AskItem } from '../ai-write';
 import { askBox, focusAsk } from '../ai-ask';
 import { FILL_TEXT } from '../editor/memo-fill';
-import { FOLD_MIN, MF_CHECK_TEXT, classLine, classOf, classStates, nameAsks, namesOpen, restoredWheres, stateLine, withNames } from '../make-from-check';
+import {
+  FOLD_MIN,
+  MF_CHECK_TEXT,
+  MF_FIX_TEXT,
+  classLine,
+  classOf,
+  classStates,
+  fillAsks,
+  fixBlock,
+  fixField,
+  nameAsks,
+  namesOpen,
+  restoredWheres,
+  stateLine,
+  withExtras,
+  withFixes,
+  withNames,
+} from '../make-from-check';
+import { MF_ASK_TEXT, missingAsks } from '../make-from-ask';
+import { MF_NL_TEXT, nlFromExtract, pickMonth } from '../make-from-nl';
+import { NL_KINDS } from '../../post-newsletter';
+import { uid } from '../dom';
 import { loadDraft, writeKey } from '../editor/draft';
 import { sourceView, type SourceView } from '../editor/source-view';
 import { EMPTY_EVENT_FORM } from '../post-event-input';
 import { mountWriteFrom } from './write';
-import { emptyInput, gateBox, makeInput, type Done, type InputState } from './make-from-input';
+import { INPUT_HELP, INPUT_TYPE, emptyInput, gateBox, makeInput, type Done, type InputState } from './make-from-input';
 import {
   MF_GUESS,
   MF_TEXT,
@@ -81,6 +102,17 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     open: Set<number>;
     /** 반 보기: 모든 반 · 확인할 반(노란 칸 · 빈 필수 칸이 있는 반) */
     filter: 'all' | 'todo';
+    /** 고쳐 넣은 뺀 문장(where → 글) · 고치는 중인 글 · 걸린 까닭 */
+    fixed: Map<string, string>;
+    fixDraft: Record<string, string>;
+    fixError: Record<string, string>;
+    /** 넣기로 한 넣지 않은 표 · 줄(t.i · r.i) */
+    extraOn: Set<string>;
+    /** 빠진 칸 상자(틀마다 한 번): none · open · done */
+    missing: 'none' | 'open' | 'done';
+    missingValues: Record<string, string>;
+    /** 소식지 달(자료로 정하지 못했을 때 고른 달) */
+    nlMonth: string;
   } = {
     ...emptyInput(noAnswers()),
     stage: 'input',
@@ -95,6 +127,13 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     okAll: null,
     open: new Set(),
     filter: 'all',
+    fixed: new Map(),
+    fixDraft: {},
+    fixError: {},
+    extraOn: new Set(),
+    missing: 'none',
+    missingValues: {},
+    nlMonth: '',
   };
 
   const announcer = h('p', {
@@ -186,12 +225,23 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       st.okAll = null;
       st.filter = 'all';
       st.names = nameAsks(r.name_suspects, whereLabel);
+      resetFix();
       const k = kindToTemplate(r.extracted.kind_suggest, choices);
       st.template = k.template;
       st.note = k.note;
       go('kind');
     },
   });
+
+  function resetFix(): void {
+    st.fixed = new Map();
+    st.fixDraft = {};
+    st.fixError = {};
+    st.extraOn = new Set();
+    st.missing = 'none';
+    st.missingValues = {};
+    st.nlMonth = '';
+  }
 
   /** 노란 칸이 있는 반만 처음에 펼친다(반이 적으면 모두 펼친 그대로) */
   function openYellow(): void {
@@ -216,6 +266,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       st.note = null;
       st.confirmed = new Set();
       st.okAll = null;
+      st.missing = 'none';
       openYellow();
       go('check');
     };
@@ -307,15 +358,25 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     st.cleared = new Set();
     st.okAll = null;
     st.names = [];
+    resetFix();
     go('input');
   }
 
   // ── ③ 확인 ───────────────────────────────────────
   /** 보이는 칸: 비우기를 반영한 칸에 이름 물음 답(이름 아님)으로 돌려받은 문장 · 칸을 넣은 것 */
-  const cur = (): MfExtracted | null => (st.x && st.done ? withNames(st.x, st.done.name_suspects, st.answers, st.cleared) : st.x);
+  const named = (): MfExtracted | null => (st.x && st.done ? withNames(st.x, st.done.name_suspects, st.answers, st.cleared) : st.x);
+  /** + 고쳐 넣은 문장 · 넣기로 한 표 · 줄 */
+  const cur = (): MfExtracted | null => {
+    const x = named();
+    return x && st.done ? withExtras(withFixes(x, st.fixed).x, st.done.extra, st.extraOn) : x;
+  };
+  /** 소식지 달: 고른 달, 없으면 자료에서 하나로 정해지는 달 */
+  const nlMonthOf = (x: MfExtracted): string => st.nlMonth || pickMonth(x).month;
   const pending = (): string[] => {
     const x = cur();
-    return x ? yellowKeys(x, st.template).filter((k) => !st.confirmed.has(k)) : [];
+    if (!x) return [];
+    const keys = st.template === 'newsletter' ? nlFromExtract(x, nlMonthOf(x)).yellow : yellowKeys(x, st.template);
+    return keys.filter((k) => !st.confirmed.has(k));
   };
   let view: SourceView | null = null;
 
@@ -573,6 +634,290 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     return out;
   }
 
+  /** 빠진 필수 칸 상자(틀마다 한 번 — [칸에 넣기] · [나중에 넣기]). 넣은 값은 사람이 쓴 값 */
+  function missingBox(x: MfExtracted): HTMLElement | null {
+    const m = missingAsks(x, st.template);
+    if (!m.items.length) return null;
+    const box = h(
+      'section',
+      { class: 'adm-return-box', role: 'group', 'aria-labelledby': 'mf-missing-h', 'data-mf-missing': String(m.items.length) },
+      h('h3', { class: 'adm-return-box__t', id: 'mf-missing-h', tabindex: -1 }, MF_ASK_TEXT.missing(m.items.length + m.more)),
+      h('p', { class: 'adm-help' }, MF_FIX_TEXT.missingHelp),
+    );
+    for (const f of m.items) {
+      const id = uid('mfm');
+      const input = h('input', { id, class: 'adm-input', type: INPUT_TYPE[f.input], 'data-mf-missing-field': f.key, ...(INPUT_HELP[f.input] ? { 'aria-describedby': `${id}-h` } : {}) });
+      input.value = st.missingValues[f.key] ?? '';
+      input.addEventListener('input', () => {
+        st.missingValues[f.key] = input.value;
+      });
+      box.append(
+        h(
+          'div',
+          { class: 'adm-field' },
+          h('label', { for: id }, f.label, h('span', { class: 'adm-req' }, ' (선택)')),
+          input,
+          INPUT_HELP[f.input] ? h('p', { class: 'adm-help', id: `${id}-h` }, INPUT_HELP[f.input]) : null,
+        ),
+      );
+    }
+    if (m.more) box.append(h('p', { class: 'adm-help', 'data-mf-missing-more': String(m.more) }, MF_ASK_TEXT.more(m.more)));
+    box.append(
+      h(
+        'div',
+        { class: 'adm-form__actions' },
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'adm-btn adm-btn--primary',
+            'data-mf-missing-put': '',
+            onclick: () => {
+              if (st.x) st.x = fillAsks(st.x, st.missingValues);
+              st.missing = 'done';
+              st.say = MF_FIX_TEXT.missingDone;
+              redrawTo('[data-mf-title]');
+            },
+          },
+          MF_FIX_TEXT.missingPut,
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'adm-btn',
+            'data-mf-missing-later': '',
+            onclick: () => {
+              st.missing = 'done';
+              redrawTo('[data-mf-title]');
+            },
+          },
+          MF_ASK_TEXT.later,
+        ),
+      ),
+    );
+    return box;
+  }
+
+  /** 검사에 걸려 뺀 문장(#166 dropped): 고쳐 쓴 뒤 [고쳐 넣기] — 이 화면에서 같은 문장 검사 · 말투를 다시(AI 0번) */
+  function fixBox(): HTMLElement | null {
+    const d = st.done;
+    const base = named();
+    if (!d || !base || !d.passed || !d.dropped.length) return null;
+    const open = d.dropped.map((x, j) => ({ x, j })).filter(({ x }) => !x.hidden && fixField(x.where));
+    const hidden = d.dropped.filter((x) => x.hidden).length;
+    const placed = withFixes(base, st.fixed).placed;
+    const box = h(
+      'section',
+      { class: 'adm-section', 'aria-labelledby': 'mf-fix-h', 'data-mf-dropped': String(d.dropped.length) },
+      h('h3', { class: 'adm-h2', id: 'mf-fix-h' }, MF_FIX_TEXT.title(d.dropped.length)),
+    );
+    if (open.length) box.append(h('p', { class: 'adm-help' }, MF_FIX_TEXT.help));
+    for (const { x: item, j } of open) {
+      const label = whereLabel(item.where);
+      if (placed.has(item.where)) {
+        box.append(h('p', { class: 'adm-help', tabindex: -1, 'data-mf-fixed': String(j) }, `${label}: ${MF_FIX_TEXT.putDone}`));
+        continue;
+      }
+      const id = uid('mffix');
+      const err = st.fixError[item.where] ?? '';
+      const area = h('textarea', {
+        id,
+        class: 'adm-input adm-textarea',
+        rows: 3,
+        'aria-describedby': `${id}-why${err ? ` ${id}-err` : ''}`,
+        'aria-invalid': err ? 'true' : undefined,
+        'data-mf-fix-text': String(j),
+      });
+      area.value = st.fixDraft[item.where] ?? item.text;
+      area.addEventListener('input', () => {
+        st.fixDraft[item.where] = area.value;
+      });
+      box.append(
+        h(
+          'div',
+          { class: 'adm-field', 'data-mf-fix-item': String(j) },
+          h('label', { for: id }, label, h('span', { class: 'adm-req' }, ' (선택)')),
+          h('p', { class: 'adm-help', id: `${id}-why` }, `걸린 까닭: ${item.why || item.rule}`),
+          area,
+          err ? h('p', { class: 'adm-field__error', id: `${id}-err`, 'data-mf-fix-error': String(j) }, err) : null,
+          h(
+            'p',
+            {},
+            h(
+              'button',
+              {
+                type: 'button',
+                class: 'adm-btn adm-btn--small',
+                'data-mf-fix': String(j),
+                onclick: () => {
+                  const text = (st.fixDraft[item.where] ?? item.text).replace(/\s+/g, ' ').trim();
+                  const why = fixBlock(text, item.where, { sent: st.sent, answers: st.answers });
+                  if (!why) {
+                    st.fixed.set(item.where, text);
+                    if (!withFixes(base, st.fixed).placed.has(item.where)) {
+                      st.fixed.delete(item.where);
+                      st.fixError[item.where] = MF_FIX_TEXT.noPlace;
+                    } else delete st.fixError[item.where];
+                  } else st.fixError[item.where] = why;
+                  const ok = !st.fixError[item.where];
+                  st.say = ok ? `${label}: ${MF_FIX_TEXT.putDone}` : st.fixError[item.where];
+                  redrawTo(ok ? `[data-mf-fixed="${j}"]` : `[data-mf-fix-text="${j}"]`);
+                },
+              },
+              MF_FIX_TEXT.put,
+            ),
+          ),
+        ),
+      );
+    }
+    if (hidden) box.append(h('p', { class: 'adm-help', 'data-mf-dropped-hidden': String(hidden) }, MF_FIX_TEXT.hidden(hidden)));
+    return box;
+  }
+
+  /** 한도를 넘어 글에 넣지 않은 표 · 표 줄(#166 extra): [글에 넣기] · [넣은 것 빼기]. 반은 40개 상한이라 넣지 않고 알림만 */
+  function extraBox(): HTMLElement | null {
+    const d = st.done;
+    if (!d || !st.x) return null;
+    const e = d.extra;
+    const rows = e.rows.map((r, i) => ({ r, i })).filter(({ r }) => Boolean(st.x?.tables[r.table]));
+    if (!rows.length && !e.tables.length && !e.classes.length) return null;
+    const toggle = (key: string, label: string) => {
+      const on = st.extraOn.has(key);
+      return h(
+        'button',
+        {
+          type: 'button',
+          class: 'adm-btn adm-btn--small',
+          'aria-pressed': String(on),
+          'aria-label': `${label}: ${on ? MF_FIX_TEXT.extraOut : MF_FIX_TEXT.extraPut}`,
+          'data-mf-extra': key,
+          onclick: () => {
+            if (on) st.extraOn.delete(key);
+            else st.extraOn.add(key);
+            st.say = `${label}: ${on ? MF_FIX_TEXT.extraOut : MF_FIX_TEXT.extraPut}`;
+            redrawTo(`[data-mf-extra="${key}"]`);
+          },
+        },
+        on ? MF_FIX_TEXT.extraOut : MF_FIX_TEXT.extraPut,
+      );
+    };
+    const items = [
+      ...rows.map(({ r, i }) => {
+        const label = MF_FIX_TEXT.extraRows(r.table, r.rows.length);
+        return h('li', { class: 'adm-form__actions' }, h('span', {}, label), toggle(`r.${i}`, label));
+      }),
+      ...e.tables.map((t, i) => {
+        const label = `${MF_FIX_TEXT.extraTable(i + 1, t.caption.trim())} · ${t.rows.length}줄`;
+        return h('li', { class: 'adm-form__actions' }, h('span', {}, label), toggle(`t.${i}`, label));
+      }),
+    ];
+    return h(
+      'section',
+      { class: 'adm-section', 'aria-labelledby': 'mf-extra-h', 'data-mf-extra-box': '' },
+      h('h3', { class: 'adm-h2', id: 'mf-extra-h' }, MF_FIX_TEXT.extraTitle),
+      items.length ? h('ul', { class: 'adm-check-hits' }, items) : null,
+      e.classes.length ? h('p', { class: 'adm-help', 'data-mf-extra-classes': String(e.classes.length) }, MF_FIX_TEXT.extraClasses(e.classes.length)) : null,
+    );
+  }
+
+  /** 소식지 칸: 달 · 주요 일정 · 소식 카드(make-from-nl.ts — AI 문장은 쓰지 않음). 노란 칸은 [맞음] */
+  function nlSection(x: MfExtracted): HTMLElement[] {
+    const pm = pickMonth(x);
+    const month = nlMonthOf(x);
+    const nl = nlFromExtract(x, month);
+    const id = uid('mfnl');
+    const monthInput = h('input', { id, class: 'adm-input', type: 'month', value: month, 'aria-describedby': `${id}-h`, 'data-mf-nl-month': '' });
+    monthInput.addEventListener('change', () => {
+      st.nlMonth = monthInput.value;
+      // 달이 바뀌면 일정이 바뀌므로 소식지 확인은 처음부터
+      st.confirmed = new Set([...st.confirmed].filter((k) => !k.startsWith('nl.')));
+      st.okAll = null;
+      redrawTo('[data-mf-nl-month]');
+    });
+    const ok = (key: string, why: string) =>
+      st.confirmed.has(key)
+        ? null
+        : h(
+            'div',
+            { class: 'adm-memo-mark adm-memo-mark--guess', 'data-memo-mark': 'guess', 'data-mf-yellow': key },
+            h('p', { class: 'adm-memo-mark__t' }, why),
+            h(
+              'div',
+              { class: 'adm-memo-mark__acts' },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'adm-btn adm-btn--small adm-btn--primary',
+                  'data-mf-ok': key,
+                  'aria-label': `${fieldLabel(key)}: ${MF_TEXT.ok}`,
+                  onclick: () => {
+                    st.confirmed.add(key);
+                    redrawCheck(key);
+                  },
+                },
+                MF_TEXT.ok,
+              ),
+            ),
+          );
+    const yellowOf = (prefix: string) => nl.yellow.filter((k) => k.startsWith(prefix));
+    const whyOf = (k: string) => (k.endsWith('.start') ? MF_FIX_TEXT.nlStart : k.endsWith('.title') ? MF_FIX_TEXT.nlTitle : k.endsWith('.kind') ? MF_NL_TEXT.kindGuess : MF_FIX_TEXT.nlCard);
+    const out: HTMLElement[] = [
+      h('p', { class: 'adm-help', 'data-mf-nl-note': '' }, MF_TEXT.nlNote),
+      h(
+        'div',
+        { class: 'adm-field' },
+        h('label', { for: id }, MF_FIX_TEXT.nlMonth, h('span', { class: 'adm-req' }, ' (필수)')),
+        monthInput,
+        h('p', { class: 'adm-help', id: `${id}-h`, 'data-mf-nl-month-help': month ? 'ok' : pm.choices.length ? 'pick' : 'none' }, month ? '' : pm.choices.length ? MF_NL_TEXT.pickMonth : MF_NL_TEXT.noMonth),
+      ),
+    ];
+    if (month && !nl.holidaysKnown) out.push(h('p', { class: 'adm-help', 'data-mf-nl-holiday': '' }, MF_FIX_TEXT.nlHoliday));
+    out.push(
+      h('h4', { class: 'adm-mf-sub' }, MF_FIX_TEXT.nlEvents(nl.data.events.length)),
+      h(
+        'div',
+        { class: 'adm-mf-fields' },
+        nl.data.events.map((ev, i) => {
+          const yellow = yellowOf(`nl.e.${i}.`).filter((k) => !st.confirmed.has(k));
+          return h(
+            'div',
+            { class: 'adm-mf-field', 'data-mf-nl-event': String(i), 'data-memo-state': yellow.length ? 'guess' : 'ok' },
+            h('p', { class: 'adm-mf-field__l' }, `${ev.start} · ${NL_KINDS[ev.kind as keyof typeof NL_KINDS] ?? ev.kind}`),
+            h('p', { class: 'adm-mf-field__v' }, ev.title || '—'),
+            ...yellow.map((k) => ok(k, whyOf(k))),
+          );
+        }),
+      ),
+      h('h4', { class: 'adm-mf-sub' }, MF_FIX_TEXT.nlCards(nl.data.cards.length)),
+      h(
+        'div',
+        { class: 'adm-mf-fields' },
+        nl.data.cards.map((c, i) => {
+          const yellow = yellowOf(`nl.c.${i}`).filter((k) => !st.confirmed.has(k));
+          return h(
+            'div',
+            { class: 'adm-mf-field', 'data-mf-nl-card': String(i), 'data-memo-state': yellow.length ? 'guess' : 'ok' },
+            h('p', { class: 'adm-mf-field__l' }, MF_TEXT.tables),
+            h('p', { class: 'adm-mf-field__v' }, c.title || '—'),
+            ...yellow.map((k) => ok(k, whyOf(k))),
+          );
+        }),
+      ),
+    );
+    if (nl.left.length)
+      out.push(
+        h(
+          'details',
+          { class: 'adm-fold', 'data-mf-nl-left': String(nl.left.length) },
+          h('summary', {}, MF_FIX_TEXT.nlLeft(nl.left.length)),
+          h('div', { class: 'adm-fold__body' }, h('ul', { class: 'adm-check-hits' }, nl.left.map((t) => h('li', {}, t)))),
+        ),
+      );
+    return out;
+  }
+
   function drawCheck(): void {
     const d = st.done;
     const x = cur();
@@ -604,6 +949,10 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     const gate = gateNote();
     if (gate) scope.append(gate);
     if (st.names.length) scope.append(namesBox());
+    // 빠진 필수 칸(틀마다 한 번)
+    if (st.missing === 'none') st.missing = missingAsks(x, st.template).items.length ? 'open' : 'done';
+    const miss = st.missing === 'open' ? missingBox(x) : null;
+    if (miss) scope.append(miss);
     const okBox = okAllBox();
     if (okBox) scope.append(okBox);
     if (!d.passed) {
@@ -676,7 +1025,11 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         ),
       );
     }
-    if (x.facts.dates.length) {
+    if (st.template === 'newsletter') {
+      any = true;
+      facts.append(...nlSection(x));
+    }
+    if (x.facts.dates.length && st.template !== 'newsletter') {
       any = true;
       facts.append(
         h('h4', { class: 'adm-mf-sub' }, `${MF_TEXT.dates} — 본문 표로 넣습니다`),
@@ -739,7 +1092,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     }
     if (x.tables.length) {
       made.append(h('h4', { class: 'adm-mf-sub' }, MF_TEXT.tables));
-      for (const t of x.tables) {
+      x.tables.forEach((t, ti) => {
         made.append(
           h(
             'div',
@@ -747,7 +1100,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
               class: 'adm-mf-table',
               role: 'region',
               tabindex: 0,
-              'aria-label': t.caption || MF_TEXT.tables,
+              // 표마다 다른 이름(같은 이름의 영역이 여럿이면 화면 읽기에서 구분이 안 됨)
+              'aria-label': `${t.caption || MF_TEXT.tables} (${ti + 1})`,
             },
             h(
               'table',
@@ -759,7 +1113,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
                 h(
                   'tr',
                   {},
-                  t.head.map((c) => h('th', { scope: 'col' }, c)),
+                  // 비워 둔 머리 칸도 화면 읽기에 이름(칸 n)
+                  t.head.map((c, ci) => h('th', { scope: 'col' }, c || h('span', { class: 'sr-only' }, `칸 ${ci + 1}`))),
                 ),
               ),
               h(
@@ -776,9 +1131,16 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
             ),
           ),
         );
-      }
+      });
     }
-    scope.append(made);
+    // 소식지는 AI 문장을 쓰지 않는다(만든 글 · 뺀 문장 · 넣지 않은 표 대신 소식지 칸)
+    if (st.template !== 'newsletter') {
+      scope.append(made);
+      const fix = fixBox();
+      if (fix) scope.append(fix);
+      const extra = extraBox();
+      if (extra) scope.append(extra);
+    }
 
     // 글에 넣지 않은 것 · 비워 둔 곳
     scope.append(
@@ -884,6 +1246,12 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     const d = st.done;
     const x = cur();
     if (!d || !x) return;
+    if (mode === 'next' && st.template === 'newsletter' && !nlMonthOf(x)) {
+      // 소식지는 달이 있어야 만든다(posts.newsletter_month)
+      showError(pickMonth(x).choices.length ? MF_NL_TEXT.pickMonth : MF_NL_TEXT.noMonth);
+      root.querySelector<HTMLElement>('[data-mf-nl-month]')?.focus();
+      return;
+    }
     if (mode === 'next') {
       if (namesOpen(st.names, st.answers)) {
         showError(AI_TEXT.outAskFirst);
@@ -913,7 +1281,9 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     const kept = loadDraft(writeKey(ctx.admin.id));
     if (kept && (kept.template || kept.fields.title || kept.fields.body) && !window.confirm(MF_TEXT.draftAsk)) return;
     const template = mode === 'next' ? st.template : null;
-    const text = composeText(x, d.passed, { dates: mode === 'next' });
+    // 소식지: AI 문장 없이 소식지 자료만(제목 · 요약은 글 만들기 화면이 달 · 일정으로 만든다)
+    const nl = template === 'newsletter' ? nlFromExtract(x, nlMonthOf(x)) : null;
+    const text = nl ? { title: '', summary: '', body: '' } : composeText(x, d.passed, { dates: mode === 'next' });
     const used: AiUsed = {
       run_id: d.run_id,
       run_ids: [d.run_id],
@@ -950,7 +1320,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       title: text.title,
       summary: text.summary,
       body: text.body,
-      templateData: rows.length ? { classes: rows } : null,
+      templateData: nl ? nl.data : rows.length ? { classes: rows } : null,
       event: template === 'event_notice' ? eventForm(x, EMPTY_EVENT_FORM) : null,
       step: mode === 'next' ? 'info' : 'pick',
       extract,

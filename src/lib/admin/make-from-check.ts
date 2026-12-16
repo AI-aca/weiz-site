@@ -244,6 +244,17 @@ export const MF_FIX_TEXT = {
   extraRows: (table: number, n: number) => `표 ${table + 1}의 줄 ${n}개`,
   extraPut: '글에 넣기',
   extraOut: '넣은 것 빼기',
+  missingPut: '칸에 넣기',
+  missingHelp: '자료에 없어 비워 둔 필수 칸입니다. 아는 것만 넣으세요. 모르면 [나중에 넣기] — 다음 걸음에서 넣어도 됩니다.',
+  missingDone: '넣은 값을 칸에 넣었습니다.',
+  nlMonth: '소식지 달',
+  nlEvents: (n: number) => `주요 일정 ${n}개`,
+  nlCards: (n: number) => `소식 카드 ${n}개`,
+  nlLeft: (n: number) => `소식지에 넣지 않은 것 ${n}가지`,
+  nlHoliday: '공휴일 자료에 그 해가 없습니다. 공휴일은 다음 걸음에서 직접 넣어 주세요.',
+  nlStart: '날짜 짐작',
+  nlTitle: '일정 글 확인',
+  nlCard: '카드 확인 필요 — 파일에서 읽은 칸이 있거나 표 이름이 없습니다.',
   extraClasses: (n: number) => `반 ${n}개는 한 글에 40개까지라 넣지 않았습니다. 다른 글로 나눠 만들어 주세요.`,
 } as const;
 
@@ -294,8 +305,9 @@ export function fixBlock(text: string, where: string, ctx: { sent: string; answe
     allowTermWords: true,
     limits: FIX_LIMITS,
   }).hits.find((x) => x.field === field && x.level === 'block' && x.rule !== 'length');
-  if (hit) return hit.why || hit.rule;
-  return toneBlock(t)?.why ?? null;
+  if (hit) return MF_FIX_TEXT.still(hit.why || hit.rule);
+  const tone = toneBlock(t);
+  return tone ? MF_FIX_TEXT.still(tone.why) : null;
 }
 
 /** 고쳐 넣은 문장을 자리 차례대로 넣은 복사본(넣지 못한 자리는 placed 에 없음) */
