@@ -87,13 +87,16 @@ export const IMAGES = [
   { name: 'notice-admission-b', v2: { file: 'ND-admission-b.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '황동 모래시계 · 큰 집게로 묶은 빈 서류 (입시정보)' },
   { name: 'notice-admission-c', v2: { file: 'ND-admission-c.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '황동 쟁반 위 남색 끈으로 묶은 빈 두루마리 셋 · 남색 가죽 서류첩 (입시정보)' },
   // 센터 이야기 기본 사진 b · c(3:2, 원장님 지시 2026-12-16 — 사진 없는 글이 나란히 있을 때 같은 사진이 이어지지 않게. 생성 원본 1248×832 PNG 를
-  // 크기 그대로 JPG 로 옮김). a 는 위 post-analysis · post-class · post-event, 내신 우수자 · 학습노트는 b · c 두 장만(배정 src/data/visuals.json storyPhotos).
+  // 크기 그대로 JPG 로 옮김). a 는 위 post-analysis · post-class · post-event, 내신 우수자 · 학습노트는 내신분석과 겹치지 않게 따로 만든 a(2026-12-17)
+  // — 분류마다 세 장(배정 src/data/visuals.json storyPhotos).
   { name: 'story-analysis-b', v2: { file: 'SD-analysis-b.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '종이 묶음 · 황동 집게 · 돋보기 (내신분석)' },
   { name: 'story-analysis-c', v2: { file: 'SD-analysis-c.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '세운 클립보드(황동 집게) · 지우개 · 황동 연필깎이 (내신분석)' },
+  { name: 'story-honors-a', v2: { file: 'SD-honors-a.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '글자 없는 황동 메달 · 아이보리 리본 (내신 우수자)' },
   { name: 'story-honors-b', v2: { file: 'SD-honors-b.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '돌 받침 위 황동 월계관 · 빈 카드 (내신 우수자)' },
   { name: 'story-honors-c', v2: { file: 'SD-honors-c.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '황동 우승컵 · 남색 리본 · 황동 별 둘 (내신 우수자)' },
   { name: 'story-class-b', v2: { file: 'SD-class-b.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '황동 저울 · 흰 추 둘 (수업 살펴보기)' },
   { name: 'story-class-c', v2: { file: 'SD-class-c.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '흰 나무 블록 셋 · 유리 프리즘 · 황동 컴퍼스 (수업 살펴보기)' },
+  { name: 'story-note-a', v2: { file: 'SD-note-a.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '황동 고리로 묶은 색인 카드 · 연필 (학습노트 및 우수일기)' },
   { name: 'story-note-b', v2: { file: 'SD-note-b.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '펼친 빈 공책 · 황동 자 · 펜 (학습노트 및 우수일기)' },
   { name: 'story-note-c', v2: { file: 'SD-note-c.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '덮은 빈 공책 둘 · 황동 문진 · 연필 (학습노트 및 우수일기)' },
   { name: 'story-daily-b', v2: { file: 'SD-daily-b.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '화분(유칼립투스) · 황동 받침 · 황동 물뿌리개 (센터 이모저모)' },
