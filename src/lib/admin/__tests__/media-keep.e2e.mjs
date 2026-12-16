@@ -1,15 +1,18 @@
 /**
- * 공개된 적이 있는 글에서 사진 · 첨부 · 대표 이미지를 빼고 저장해도 보관함에서 바로 지우지 않는다(post-form keepsOldMedia) — 가짜 응답 시험.
+ * 글에서 뺀 사진 · 첨부 · 대표 이미지는 공개된 적이 있는 글이라도 저장 직후 보관함에서 바로 지운다 — 가짜 응답 시험.
+ * 까닭: 사진은 학생이 찍힌 수업 사진 · 공책 · 명단 그림이다. 학부모가 "내려 달라"고 해서 글에서 빼면 파일도 바로 없어져야 한다.
+ * (남기는 규칙을 다시 넣으면 지우기 요청 목록이 비어 이 시험이 실패한다.)
  * editor.e2e.mjs 가 같은 미리보기 서버 · 브라우저로 이어서 부른다. 실제 DB · 보관함에 쓰지 않는다(도구는 mock.mjs).
  *
- * - 원장님 · 공개 글(글쓰기 화면 posts.ts): 옛 사진 1장 · 첨부 · 대표 이미지를 빼고 [고쳐서 공개] → 글에서는 빠짐 · 보관함 지우기 0건.
- *   같은 때 새로 올렸다 뺀 사진(글에 붙은 적 없음)은 지금처럼 지운다.
- * - 운영실 · 내린 글(임시저장이지만 published_at 있음): 빼고 임시저장 → 지우기 0건.
- * - 운영실 · 한 번도 공개 안 된 임시저장 글: 빼고 임시저장 → 지금처럼 원본 · 작은 판을 지운다.
- * - 글 만들기 화면(write.ts — 공개 글은 글쓰기 화면이 맡으므로 내린 틀 글): 운영실 · 내린 틀 글은 지우기 0건, 공개 안 된 틀 글은 지움.
+ * - 원장님 · 공개 글(글쓰기 화면 posts.ts): 옛 사진 1장 · 첨부 · 대표 이미지를 빼고 [고쳐서 공개] → 옛 사진 원본 · 작은 판 · 첨부 지우기 요청.
+ *   [빼기]를 누르면 사진 · 첨부 칸 아래 "저장하면 … 바로 지워지고" 한 줄이 보인다(360 사진).
+ * - 운영실 · 내린 글(published_at 있음): 대표 이미지(사진 칸에 없는 파일) · 사진을 빼면 한 줄 → 임시저장하면 지움.
+ * - 운영실 · 한 번도 공개 안 된 임시저장 글: 한 줄은 없고, 저장하면 지운다.
+ * - 글 만들기 화면(write.ts): 내린 틀 글은 한 줄 + 지움, 공개 안 된 틀 글은 한 줄 없이 지움.
  * 시험 글자에는 "[가짜]"를 붙인다.
  */
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { MANAGER, OWNER, mock } from './mock.mjs';
 import { photo } from './fixtures.mjs';
 
@@ -17,6 +20,7 @@ const SUPA = process.env.PUBLIC_SUPABASE_URL ?? 'http://127.0.0.1:54329';
 const pub = (p) => `${SUPA}/storage/v1/object/public/media/songdo/posts/2026/${p}`;
 const IMG = (n) => ({ url: pub(`old${n}.webp`), thumb: pub(`old${n}.w800.webp`), alt: `[가짜] 옛 사진 ${n}`, width: 1600, height: 1200 });
 const PDF = { url: pub('old.pdf'), name: '[가짜] 안내.pdf' };
+const OLD2 = ['songdo/posts/2026/old2.w800.webp', 'songdo/posts/2026/old2.webp'];
 
 function row(over = {}) {
   return {
@@ -39,6 +43,12 @@ function gone() {
   return { list, storage };
 }
 const saves = (log) => log.filter((l) => l.table === 'posts' && (l.method === 'PATCH' || l.method === 'POST'));
+const note = (page, kind) => page.locator(`[data-media-drop="${kind}"]`);
+const shown = async (page) => {
+  const out = [];
+  for (const kind of ['photos', 'cover', 'files']) if (await note(page, kind).isVisible().catch(() => false)) out.push(kind);
+  return out;
+};
 
 /** 글쓰기 화면 버튼 줄의 단추(대괄호 확인 "한 번 더 누르면"까지) */
 async function press(page, label, doneText) {
@@ -54,50 +64,59 @@ async function press(page, label, doneText) {
   await page.getByText(doneText, { exact: false }).first().waitFor();
 }
 
-
-export async function mediaKeepScenarios({ scenario, newPage, ref, base }) {
+export async function mediaKeepScenarios({ scenario, newPage, ref, base, out }) {
   for (const width of [360, 1440]) {
-    await scenario(`보관함 남김 ${width}px 원장님 · 공개 글: 옛 사진 · 첨부 · 대표 이미지를 빼고 [고쳐서 공개] → 글에서는 빠지고 보관함 지우기 0건(새로 올렸다 뺀 사진만 지움)`, async () => {
+    await scenario(`보관함 바로 지움 ${width}px 원장님 · 공개 글에서 뺀 사진은 저장 직후 보관함 지우기 요청이 나간다(원본 + 작은 판 · 첨부) — 내려 달라는 요청은 바로 효과가 있어야 함`, async () => {
       const page = await newPage(width);
       const g = gone();
       const log = await mock(page, ref, { admin: OWNER, storage: g.storage, tables: { posts: [row()] } });
       await page.goto(`${base}/admin/notices/#edit-91`);
       await page.locator('.adm-photo').nth(1).waitFor();
+      assert.deepEqual(await shown(page), [], '[빼기] 전에는 한 줄 없음');
       // 새로 올렸다 바로 빼는 사진(서버 글에 붙은 적 없음)
       await page.locator('[data-photo-input]').setInputFiles({ name: 'new.jpg', mimeType: 'image/jpeg', buffer: await photo() });
       await page.locator('.adm-photo').nth(2).locator('[data-remove]:not([disabled])').waitFor();
       const uploaded = log.filter((l) => l.table === 'storage' && l.method === 'POST').map((l) => l.search.replace(/^.*\/object\/media\//, '')).sort();
       assert.equal(uploaded.length, 2, '새 사진 원본 · 작은 판');
       await page.locator('.adm-photo').nth(2).locator('[data-remove]').click();
-      // 옛 사진 2 · 대표 이미지 · 첨부 빼기
+      assert.deepEqual(await shown(page), [], '서버에 저장된 적 없는 새 사진을 빼면 한 줄 없음');
+      // 옛 사진 2 · 대표 이미지(사진 1 — 사진 칸에 남음) · 첨부 빼기
       await page.locator('.adm-photo').nth(1).locator('[data-remove]').click();
       await page.getByRole('button', { name: '대표 이미지 빼기' }).click();
       await page.locator('.adm-media__item').filter({ hasText: '첨부 1 이름' }).getByRole('button', { name: '빼기' }).click();
+      assert.deepEqual(await shown(page), ['photos', 'files'], '사진 · 첨부 칸 아래 한 줄(대표 이미지는 남은 사진이라 지우지 않음)');
+      assert.match(await note(page, 'photos').innerText(), /저장하면 뺀 파일은 바로 지워지고 되살릴 수 없습니다/);
+      if (width === 360 && out) {
+        await note(page, 'photos').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(out, 'media-drop-note-360.png') });
+      }
       assert.equal(removed(log).length, 0, '저장 전에 지움');
       await press(page, '고쳐서 공개', '고쳐서 공개했습니다');
       const saved = saves(log).at(-1).body;
       assert.equal(saved.status, 'published');
       assert.deepEqual(saved.images.map((i) => i.url), [IMG(1).url], '글에서는 빠짐');
       assert.deepEqual([saved.cover_url, saved.attachments.length], [null, 0]);
-      assert.deepEqual([...g.list].sort(), uploaded, '공개 글의 옛 파일을 지움(새로 올렸다 뺀 파일만 지워야 함)');
+      assert.deepEqual([...g.list].sort(), [...uploaded, ...OLD2, 'songdo/posts/2026/old.pdf'].sort(), '공개 글에서 뺀 옛 사진(원본 + 작은 판) · 첨부와 넣지 않은 새 파일을 모두 지움');
+      assert.ok(!g.list.includes('songdo/posts/2026/old1.webp'), '남은 사진은 지우지 않음');
     });
   }
 
-  await scenario('보관함 남김 운영실 · 내린 글(임시저장 · 공개된 적 있음): 사진 · 첨부를 빼고 임시저장 → 보관함 지우기 0건', async () => {
+  await scenario('보관함 바로 지움 운영실 · 내린 글(공개된 적 있음): 사진 · 대표 이미지를 빼면 한 줄 → 임시저장하면 지운다', async () => {
     const page = await newPage(360);
     const g = gone();
-    const log = await mock(page, ref, { admin: MANAGER, storage: g.storage, tables: { posts: [row({ status: 'draft', reviewed_at: null })] } });
+    const log = await mock(page, ref, { admin: MANAGER, storage: g.storage, tables: { posts: [row({ status: 'draft', reviewed_at: null, attachments: [], cover_url: pub('cover.webp') })] } });
     await page.goto(`${base}/admin/notices/#edit-91`);
     await page.locator('.adm-photo').nth(1).waitFor();
+    await page.getByRole('button', { name: '대표 이미지 빼기' }).click();
+    assert.deepEqual(await shown(page), ['cover'], '대표 이미지 칸 아래 한 줄');
     await page.locator('.adm-photo').nth(1).locator('[data-remove]').click();
-    await page.locator('.adm-media__item').filter({ hasText: '첨부 1 이름' }).getByRole('button', { name: '빼기' }).click();
+    assert.deepEqual(await shown(page), ['photos', 'cover']);
     await press(page, '임시저장', '임시저장했습니다');
     assert.deepEqual(saves(log).at(-1).body.images.map((i) => i.url), [IMG(1).url]);
-    assert.equal(saves(log).at(-1).body.attachments.length, 0);
-    assert.deepEqual([...g.list].sort(), [], '공개된 적이 있는 글의 옛 파일을 지움');
+    assert.deepEqual([...g.list].sort(), ['songdo/posts/2026/cover.webp', ...OLD2].sort(), '내린 글에서 뺀 파일도 바로 지움');
   });
 
-  await scenario('보관함 정리 운영실 · 한 번도 공개 안 된 임시저장 글: 사진 · 첨부를 빼고 임시저장 → 지금처럼 원본 · 작은 판 · 첨부를 지운다', async () => {
+  await scenario('보관함 바로 지움 운영실 · 한 번도 공개 안 된 임시저장 글: 한 줄 없이, 사진 · 첨부를 빼고 임시저장하면 원본 · 작은 판 · 첨부를 지운다', async () => {
     const page = await newPage(360);
     const g = gone();
     const log = await mock(page, ref, { admin: MANAGER, storage: g.storage, tables: { posts: [row({ status: 'draft', published_at: null, reviewed_at: null })] } });
@@ -105,28 +124,31 @@ export async function mediaKeepScenarios({ scenario, newPage, ref, base }) {
     await page.locator('.adm-photo').nth(1).waitFor();
     await page.locator('.adm-photo').nth(1).locator('[data-remove]').click();
     await page.locator('.adm-media__item').filter({ hasText: '첨부 1 이름' }).getByRole('button', { name: '빼기' }).click();
+    assert.deepEqual(await shown(page), [], '방문자에게 나간 적 없는 글은 한 줄 없음');
     await press(page, '임시저장', '임시저장했습니다');
     assert.deepEqual(saves(log).at(-1).body.images.map((i) => i.url), [IMG(1).url]);
-    assert.deepEqual([...g.list].sort(), ['songdo/posts/2026/old.pdf', 'songdo/posts/2026/old2.w800.webp', 'songdo/posts/2026/old2.webp']);
+    assert.deepEqual([...g.list].sort(), ['songdo/posts/2026/old.pdf', ...OLD2].sort());
   });
 
-  // 글 만들기 화면(write.ts): 틀 글
+  // 글 만들기 화면(write.ts): 틀 글(공개 글은 글쓰기 화면이 맡으므로 내린 틀 글)
   const tpl = (over) => row({ id: 92, template: 'general_notice', attachments: [], cover_url: null, ...over });
-  for (const [who, admin, over, expect] of [
-    ['운영실 · 내린 틀 글(임시저장 · 공개된 적 있음)', MANAGER, { status: 'draft', reviewed_at: null }, []],
-    ['운영실 · 한 번도 공개 안 된 틀 글', MANAGER, { status: 'draft', published_at: null, reviewed_at: null }, ['songdo/posts/2026/old2.w800.webp', 'songdo/posts/2026/old2.webp']],
+  for (const [who, over, hint] of [
+    ['운영실 · 내린 틀 글(공개된 적 있음)', { status: 'draft', reviewed_at: null }, ['photos']],
+    ['운영실 · 한 번도 공개 안 된 틀 글', { status: 'draft', published_at: null, reviewed_at: null }, []],
   ]) {
-    await scenario(`보관함 ${expect.length ? '정리' : '남김'} 글 만들기 화면 ${who}: 사진 1장 빼고 저장 → 지우기 ${expect.length}건`, async () => {
+    await scenario(`보관함 바로 지움 글 만들기 화면 ${who}: 사진 1장 빼면 한 줄 ${hint.length ? '보임' : '없음'} → 저장하면 원본 · 작은 판 지움`, async () => {
       const page = await newPage(360);
       const g = gone();
-      const log = await mock(page, ref, { admin, storage: g.storage, tables: { posts: [tpl(over)] } });
+      const log = await mock(page, ref, { admin: MANAGER, storage: g.storage, tables: { posts: [tpl(over)] } });
       await page.goto(`${base}/admin/write/?id=92`);
       await page.locator('[data-write-step="info"]').waitFor();
+      assert.deepEqual(await shown(page), []);
       await page.locator('.adm-photo').nth(1).locator('[data-remove]').click();
+      assert.deepEqual(await shown(page), hint);
       await page.getByRole('button', { name: '임시저장' }).click();
       await page.getByText('임시저장했습니다.', { exact: false }).first().waitFor();
       assert.deepEqual(saves(log).at(-1).body.images.map((i) => i.url), [IMG(1).url], '글에서는 빠짐');
-      assert.deepEqual([...g.list].sort(), expect);
+      assert.deepEqual([...g.list].sort(), OLD2);
     });
   }
 }

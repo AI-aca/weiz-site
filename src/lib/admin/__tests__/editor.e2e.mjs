@@ -779,7 +779,7 @@ async function main() {
     // 수업 살펴보기 [참고] 지키기 · 확인 관문(P5 PR-1, write-concept.e2e.mjs, 캡처 reports/write-concept/)
     await writeConceptScenarios({ scenario, newPage, ref, base: BASE });
     await lookWriteScenarios({ scenario, newPage, ref, base: BASE });
-    await mediaKeepScenarios({ scenario, newPage, ref, base: BASE });
+    await mediaKeepScenarios({ scenario, newPage, ref, base: BASE, out: OUT });
   } finally {
     await browser.close();
     server.kill();

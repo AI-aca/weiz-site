@@ -197,20 +197,22 @@ export interface MediaSet {
 }
 
 /**
- * 저장 전 글이 지금 공개돼 있거나 한 번이라도 공개됐는가(published_at 은 DB 트리거만 적고, 내려도 남는다).
- * 그런 글의 옛 사진 · 첨부 · 대표 이미지는 글에서 빼도 보관함에서 바로 지우지 않는다: 방문자 글 페이지는 빌드 때 만든 정적 페이지라
- * 사이트를 다시 올리기 전까지 옛 파일 주소를 그대로 쓰고(지우면 그 자리가 깨져 보임), 실수로 뺀 파일을 되살릴 길도 남긴다.
+ * 지금 공개돼 있거나 한 번이라도 공개된 글인가(published_at 은 DB 트리거만 적고, 내려도 남는다).
+ * 보관함 정리에는 쓰지 않는다(아래 mediaToRemove — 공개 글도 바로 지움). 관리자 화면 [빼기] 안내 줄(MEDIA_DROP_TEXT)을 보일지만 정한다.
  */
-export const keepsOldMedia = (row: Readonly<Record<string, unknown>> | null | undefined): boolean =>
+export const publishedOnce = (row: Readonly<Record<string, unknown>> | null | undefined): boolean =>
   !!row && (row.status === 'published' || (typeof row.published_at === 'string' && row.published_at !== ''));
 
+/** 공개된 적이 있는 글에서 저장된 사진 · 대표 이미지 · 첨부를 [빼기]했을 때 그 칸 아래 한 줄 */
+export const MEDIA_DROP_TEXT = '저장하면 뺀 파일은 바로 지워지고 되살릴 수 없습니다. 방문자 글 화면에서는 바로 보이지 않고, 글 모양은 사이트를 다시 빌드한 뒤 바뀝니다.';
+
 /**
- * 저장 뒤 보관함에서 지울 파일: 글에서 빠진 옛 파일(keepOld 면 지우지 않음) · 이번에 올렸지만 글에 넣지 않은 파일(늘 지움 — 서버 글에 붙은 적 없음).
- * 사진의 작은 판(thumb)도 원본과 같이 남기고 같이 지운다.
+ * 저장 뒤 보관함에서 지울 파일: 글에서 빠진 옛 파일(대표 이미지 · 사진 원본 + 작은 판 · 첨부)과 이번에 올렸지만 글에 넣지 않은 파일.
+ * 공개된 적이 있는 글도 남기지 않고 바로 지운다 — 학부모가 사진을 내려 달라고 해서 뺀 파일은 바로 없어져야 한다(남겨 두면 주소를 아는 사람이
+ * 기한 없이 볼 수 있다). 방문자 글 화면에서 그 사진이 깨져 보이지 않게 하는 일은 화면이 한다(components/posts/img-hide.ts).
  */
-export function mediaToRemove(original: MediaSet, kept: MediaSet, fresh: Iterable<string>, keepOld: boolean): string[] {
+export function mediaToRemove(original: MediaSet, kept: MediaSet, fresh: Iterable<string>): string[] {
   const keep = new Set([kept.cover, ...kept.images.flatMap((i) => [i.url, i.thumb]), ...kept.files.map((f) => f.url)].filter(Boolean));
   const was = [original.cover, ...original.images.flatMap((i) => [i.url, i.thumb]), ...original.files.map((f) => f.url)];
-  if (keepOld) for (const url of was) if (url) keep.add(url);
   return [...new Set([...was, ...fresh])].filter((url): url is string => !!url && !keep.has(url));
 }

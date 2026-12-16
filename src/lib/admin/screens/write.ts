@@ -106,7 +106,7 @@ import { templateCategory, templateGroups } from '../editor/template-pick';
 import { KEEP_NOTE, clearDraft, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { BODY_HELP, bodyField } from '../editor/body-field';
 import { LOOK_CONCEPT_TEXT, conceptCheckBox, conceptUndoBox, keepConcept, previewConcept, restoreConcept, withConcept } from '../editor/look-concept';
-import { autoStore, cleanupMedia, field, keepsOldMedia, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
+import { autoStore, cleanupMedia, dropNotes, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
 import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager, type Photos } from '../editor/photos';
 import { aiCoverPanel } from '../editor/ai-cover';
@@ -178,7 +178,7 @@ import type { AiRequestTemplate } from '../ai-sources';
 import { MF_TEXT } from '../make-from-read';
 import { centerPhones, checkList, clearNameBlocked, confirmGate, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, returnedBadge, statusBadge } from '../review-ui';
-import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, returnReason, statusOf, statusPayload } from '../review';
+import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, publishedOnce, returnReason, statusOf, statusPayload } from '../review';
 import { updatePostIfSame } from '../save';
 import { PAIR_TEXT, createPair, deletePair, eventPayload, isLostRequest, loadEvent, pairErrorText, pairUpdateErrorText, previewEvent, setPairStatus, updatePair } from '../event-pair';
 import {
@@ -409,6 +409,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     ? fromRow(row)
     : { template: null, center_id: isOwner ? ctx.scope : ctx.admin.center_id, title: '', category: '', summary: '', body: '', consent: false, pinned: false, templateData: null, event: { ...EMPTY_EVENT_FORM }, cover: null, images: [], files: [], checks: [] };
   let original = { cover: state.cover, images: state.images, files: state.files };
+  /** 공개된 적이 있는 글에서 저장된 사진 · 대표 이미지를 [빼기]하면 사진 칸 아래 한 줄(저장하면 바로 지워짐 — review.ts MEDIA_DROP_TEXT) */
+  let drops: ReturnType<typeof dropNotes> | null = null;
   const fresh = new Set<string>();
   let step: StepKey = row ? 'info' : 'pick';
   let resumed: Draft | null = null;
@@ -732,6 +734,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function changed(): void {
     dirty = true;
     unsaved = true;
+    drops?.update({ cover: state.cover, images: state.images, files: state.files }, publishedOnce(row));
     const err = root.querySelector<HTMLElement>('[data-post-error]');
     if (err) err.hidden = true;
     window.clearTimeout(timer);
@@ -2000,6 +2003,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       // 틀별 사진 도움말(post-template.ts TEMPLATE_PHOTOS — 일반 공지 "학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.")
       const help = templatePhotoHelp(state.template);
       if (help) photos.el.querySelector('legend')?.after(h('p', { class: 'adm-help', 'data-photo-help': '' }, help));
+      drops = dropNotes(() => original);
+      photos.el.append(drops.photos, drops.cover);
+      drops.update({ cover: state.cover, images: state.images, files: state.files }, publishedOnce(row));
     }
     // AI 대표 이미지(W-J): 원장님에게만 사진 칸 안에 붙인다(운영실에게는 단추 자체가 없다). 대표로 쓸 때만 올린다.
     aiCover = null;
@@ -3681,10 +3687,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     return afterSave(result.data as Row);
   }
 
-  /** 서버 저장 뒤 공통: 빠진 파일 정리(공개된 적이 있는 글의 옛 파일은 남김) · 기기 보관본 지움 · 서버 값으로 다시 채움 */
+  /** 서버 저장 뒤 공통: 빠진 파일 정리 · 기기 보관본 지움 · 서버 값으로 다시 채움 */
   async function afterSave(saved: Row): Promise<Row> {
-    // row = 저장 전 글(새 글이면 null) — 아래에서 saved 로 바뀐다
-    await cleanupMedia(ctx.supabase, original, state, fresh, keepsOldMedia(row));
+    await cleanupMedia(ctx.supabase, original, state, fresh);
     fresh.clear();
     window.clearTimeout(timer);
     clearDraft(keyNow());

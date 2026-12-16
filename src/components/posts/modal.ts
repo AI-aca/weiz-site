@@ -352,6 +352,8 @@ async function showView(path: string): Promise<void> {
   await adoptStyles(doc);
   if (mine !== ticket || !ui) return;
   const article = document.importNode(source, true);
+  // 글 화면 스크립트는 창 안에서 돌지 않으므로 못 불러온 사진 감추기를 여기서 붙인다(img-hide.ts — 창을 열 때 받는다. 붙기 전에 실패한 사진은 처음 훑기가 잡는다)
+  void import('./img-hide').then((m) => m.watchImages(article), () => undefined);
   // 설명회 상세의 id(#event · #event-title)는 /events/ 화면의 조회용 상세와 겹치므로 뗀다(제목은 아래에서 pmodal-title)
   if (kind === 'event') {
     article.removeAttribute('id');
