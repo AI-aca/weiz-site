@@ -253,7 +253,7 @@ export function maskOutputLists(out: LookOutput, names: readonly string[], asked
 }
 
 /**
- * 자료표 · 물음(가린 뒤)에서 이름일 수 있는 낱말(재작업 C-1 · B-4). 메모 입력과 같은 판별(maskInput suspects), "이름 아님" 답은 뺀다.
+ * 자료표 · 물음(가린 뒤)에서 이름일 수 있는 낱말(재작업 C-1 · B-4). 장면 · 도구 · 물음은 AI 글 규칙(maskInput aiText), 사진 글자를 옮긴 칸(printed · handwriting)은 메모 입력과 같은 판별. "이름 아님" 답은 뺀다.
  * item 은 facts · questions 배열 번호(0부터).
  */
 export function listSuspects(
@@ -263,9 +263,9 @@ export function listSuspects(
   notNames: readonly string[],
 ): { field: 'fact' | 'question'; where: 'facts' | 'questions'; item: number; word: string }[] {
   const out: { field: 'fact' | 'question'; where: 'facts' | 'questions'; item: number; word: string }[] = [];
-  // AI 가 만든 줄이라 AI 글 규칙(aiText — ai-guard MaskContext). 사진 글자를 옮긴 칸(printed · handwriting)은 'copy'
-  const look = (field: 'fact' | 'question', item: number, texts: readonly string[], copy: readonly string[] = []) => {
-    for (const [t, aiText] of [...texts.map((x) => [x, 'prose'] as const), ...copy.map((x) => [x, 'copy'] as const)]) {
+  // AI 가 쓴 줄은 AI 글 규칙(aiText — ai-guard MaskContext). 사진 글자를 옮긴 칸(printed · handwriting)은 입력 규칙(이름표 · 학습지 이름이 AI 글로 들어오는 길)
+  const look = (field: 'fact' | 'question', item: number, texts: readonly string[], photoText: readonly string[] = []) => {
+    for (const [t, aiText] of [...texts.map((x) => [x, true] as const), ...photoText.map((x) => [x, false] as const)]) {
       for (const x of maskInput(t, { names, notNames, aiText }).suspects) {
         if (!out.some((o) => o.field === field && o.item === item && o.word === x.text)) out.push({ field, where: field === 'fact' ? 'facts' : 'questions', item, word: x.text });
       }
@@ -516,8 +516,8 @@ export function checkLook(d: LookDraft, ctx: LookCheckContext): LookCheckResult 
     for (const m of text.matchAll(/[!！]/g)) add('look_voice', t.field, t.where, text, m[0], WHY.exclaim);
     for (const m of text.matchAll(/친구/g)) add('look_voice', t.field, t.where, text, m[0], WHY.friends);
     for (const m of text.matchAll(RESULT_WORD_RE)) add('look_results', t.field, t.where, text, m[0], WHY.results);
-    // AI 글 규칙(aiText 'prose' — 이름 모양 · 성 + 두 글자만 묻는다. 확실 · 답한 이름은 그대로)
-    for (const x of maskInput(text, { names: ctx.guard.knownNames ?? [], notNames: ctx.guard.notNames ?? [], aiText: 'prose' }).suspects) {
+    // AI 글 규칙(aiText — 이름 모양 · 성 + 두 글자 꼴만 묻는다. 확실 · 답한 이름은 그대로)
+    for (const x of maskInput(text, { names: ctx.guard.knownNames ?? [], notNames: ctx.guard.notNames ?? [], aiText: true }).suspects) {
       // 선생님 글에 이미 있던 낱말은 입력 쪽에서 같은 판별을 거쳤다(이름이면 그때 물었다) — AI 가 새로 들인 낱말만 묻는다
       if (inTeacherText(x.text, teacherSquash)) continue;
       add('name_suspect', t.field, t.where, text, x.text, WHY.name);

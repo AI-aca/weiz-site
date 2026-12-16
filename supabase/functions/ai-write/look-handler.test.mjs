@@ -386,3 +386,31 @@ test('2판 뒤: AI 초안의 일반 낱말(높낮이를 · 현상이라고)은 �
   const b2 = await call(world({ ...live, live: () => geminiOk(reply) }), req());
   assert.deepEqual([b2.code, b2.name_suspects.map((x) => x.word)], ['name_confirm', ['가람']]);
 });
+
+test('덧고침: 사진 글자 칸(printed · handwriting)은 입력 규칙 — 이름 모양 밖 "나래"도 묻고, "이름입니다" 답 뒤 초안의 "나래 학생이"는 알려진 이름으로 막는다', async () => {
+  const live = { env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' } };
+  const first = {
+    facts: [{ photo: 1, scene: '[가짜] 학습지 장면', tools: [], printed: '[가짜] 이름 칸: 나래 학생', handwriting: '' }],
+    groups: [[1, 2]],
+    questions: [{ text: '[가짜] 결과는 어떻게 되었습니까?', choices: [] }],
+  };
+  const q = await call(world({ ...live, live: () => geminiOk(first) }), req());
+  assert.equal(q.kind, 'questions');
+  assert.deepEqual(q.name_suspects, [{ field: 'fact', where: 'facts', item: 0, word: '나래' }]);
+  // 장면(AI 글 규칙)의 같은 낱말은 묻지 않는다 — 알려진 한계(글에서는 놓칠 수 있다)
+  const prose = await call(world({ ...live, live: () => geminiOk({ ...first, facts: [{ ...first.facts[0], scene: '[가짜] 나래 학생이 학습지를 든 모습', printed: '' }] }) }), req());
+  assert.deepEqual(prose.name_suspects, []);
+  // 답 걸음(maskLook)도 사진 글자 칸은 입력 규칙 — 답 없이 돌려보내면 멈춘다
+  const ans = [{ id: 'q1', question: q.questions[0].text, answer: null }];
+  const stop = await call(world(live), req({ step: 'answers' }, { facts: q.facts, answers: ans }));
+  assert.deepEqual([stop.code, stop.suspects?.map((x) => x.text)], ['name_confirm', ['나래']]);
+  // 답 걸음: "이름입니다" → 초안에 다시 나오면 막음
+  const reply = lookFakeReply({ step: 'answers', photoCount: 3, m: ['m1'], p: ['p1'], a: [], memo: '' });
+  reply.draft.closing = [{ text: '나래 학생이 결과를 정리했습니다.', from: ['m1'] }];
+  const b = await call(
+    world({ ...live, live: () => geminiOk(reply) }),
+    req({ step: 'answers', name_answers: { names: ['나래'], not_names: [] } }, { facts: q.facts, answers: [{ id: 'q1', question: q.questions[0].text, answer: null }] }),
+  );
+  assert.equal(b.ok, false, JSON.stringify(b));
+  assert.ok(blocks(b).includes('person_name'), JSON.stringify([b.reason, b.code, blocks(b)]));
+});

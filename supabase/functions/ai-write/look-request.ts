@@ -281,8 +281,8 @@ export function maskLook(
   const texts = [data.lesson, ...data.activities, memo, again ?? '', ...factTexts, ...answerTexts];
   const known = [...new Set(texts.flatMap((t) => maskInput(t, { asked, notNames }).names))];
   // aiText: 호출 1 에서 AI 가 만든 자료 줄 · 물음 글은 AI 글 규칙으로 본다(2판 F5-2 가 답 걸음에서 이 글로 멈춤). 선생님이 넣은 칸 · 답은 입력 규칙
-  const mask = (s: string, field: LookSuspect['field'], item?: number, aiText?: 'prose' | 'copy') => {
-    const r = maskInput(s, { names: known, asked, notNames, ...(aiText ? { aiText } : {}) });
+  const mask = (s: string, field: LookSuspect['field'], item?: number, aiText = false) => {
+    const r = maskInput(s, { names: known, asked, notNames, aiText });
     masked += r.masked;
     for (const n of r.names) names.add(n);
     const lead = r.text.length - r.text.trimStart().length;
@@ -294,14 +294,15 @@ export function maskLook(
   const memoText = mask(memo, 'memo');
   const facts = data.facts.map((f, i) => ({
     photo: f.photo,
-    scene: mask(f.scene, 'fact', i, 'prose'),
-    tools: f.tools.map((t) => mask(t, 'fact', i, 'prose')).filter(Boolean),
-    printed: mask(f.printed, 'fact', i, 'copy'),
-    handwriting: mask(f.handwriting, 'fact', i, 'copy'),
+    scene: mask(f.scene, 'fact', i, true),
+    tools: f.tools.map((t) => mask(t, 'fact', i, true)).filter(Boolean),
+    // 사진 글자를 옮긴 칸은 입력 규칙(이름표 · 학습지 이름)
+    printed: mask(f.printed, 'fact', i),
+    handwriting: mask(f.handwriting, 'fact', i),
   }));
   const answers = data.answers.map((a, i) => ({
     id: a.id,
-    question: mask(a.question, 'answer', i, 'prose'),
+    question: mask(a.question, 'answer', i, true),
     answer: a.answer === null ? null : mask(a.answer, 'answer', i) || null,
   }));
   const againText = again === null ? null : mask(again, 'again') || null;
