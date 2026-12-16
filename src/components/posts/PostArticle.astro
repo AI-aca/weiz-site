@@ -297,6 +297,19 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
   if (root) void main(root);
   const staticEvent = document.querySelector<HTMLElement>('[data-post-article][data-mode="static"][data-event-id]');
   if (staticEvent?.dataset.eventId) void recheckEvent(staticEvent, staticEvent.dataset.eventId);
+
+  // 사진 묶음 크게 보기(lightbox.ts): 누를 때 조각을 받는다(첫 화면 JS 에 넣지 않음). 받지 못하면 링크대로 원본 그림으로 간다.
+  // 바로 보기 창(modal.ts) 안의 묶음은 창이 먼저 받아 처리한다(defaultPrevented).
+  document.addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target instanceof Element ? e.target.closest<HTMLAnchorElement>('a[data-lb]') : null;
+    if (!a) return;
+    e.preventDefault();
+    import('./lightbox').then(
+      (m) => m.openLightbox(a),
+      () => location.assign(a.href),
+    );
+  });
 </script>
 
 <style>
@@ -474,6 +487,73 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     font-size: 14px;
     line-height: 1.6;
     color: var(--c-muted);
+  }
+
+  /*
+   * 사진 묶음(센터 이야기, post-body.ts bundleHtml · 계획서 Kc7Lq2Wx9Tn4Rb8 8-2). 6칸 격자, 간격 4px, 칸 모양은 마크업의 칸 이름(bundleCells):
+   * third 3분의 1(4:3) · half 반(4:3) · lead 3장 묶음 첫 장(휴대폰 전체 폭 4:3 → 768px 이상 3분의 1) · pair 3장 묶음 나머지(반 → 3분의 1).
+   * 칸 비율은 CSS 가 정해(aspect-ratio) 사진이 늦게 와도 자리가 움직이지 않는다(CLS 0). 사진은 칸을 채워 자르고(cover, 가운데),
+   * 세로 사진(is-tall)은 큰 칸에서 다 보이게(contain) 옅은 바탕, 3분의 1 칸에서는 좁은 띠가 되지 않게 채우고 위쪽 기준으로 자른다. 누르면 크게(lightbox.ts) — 원래 비율 · 원본.
+   */
+  .post-body :global(.post-bundle) {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 4px;
+    margin-top: 24px;
+    margin-bottom: 24px;
+  }
+
+  .post-body :global(.post-bundle__item) {
+    position: relative;
+    display: block;
+    grid-column: span 3;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+    background: var(--c-bg-alt);
+  }
+
+  .post-body :global(.post-bundle__item--third) {
+    grid-column: span 2;
+  }
+
+  .post-body :global(.post-bundle__item--lead) {
+    grid-column: span 6;
+  }
+
+  .post-body :global(.post-bundle__item img) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: 50% 50%;
+  }
+
+  .post-body :global(.post-bundle__item.is-tall img) {
+    object-fit: contain;
+  }
+
+  .post-body :global(.post-bundle__item--third.is-tall img) {
+    object-fit: cover;
+    object-position: 50% 20%;
+  }
+
+  .post-body :global(.post-bundle__item:focus-visible) {
+    outline: 3px solid var(--c-focus);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) {
+    .post-body :global(.post-bundle__item:hover img) {
+      opacity: 0.88;
+    }
+  }
+
+  @media (min-width: 768px) {
+    .post-body :global(.post-bundle__item--lead),
+    .post-body :global(.post-bundle__item--pair) {
+      grid-column: span 2;
+    }
   }
 
   /*

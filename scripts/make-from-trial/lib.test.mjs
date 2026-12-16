@@ -1,0 +1,488 @@
+/**
+ * 자료로 만들기 고정 묶음 시험 도구 시험(계획서 Mf8Qz3Lk6Rt2Wn9 14절 · P8, #164 채점 zu5BgFAqxCr9zW7 3절). 네트워크 없음, 자료는 모두 [가짜].
+ * 파일은 시험마다 임시 폴더에만 쓴다(묶음 · 누적 기록 모두).
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  checkFixtures,
+  checkState,
+  costOf,
+  DEFAULT_PRICE,
+  judge,
+  LIVE_RULES,
+  mayCall,
+  openRound,
+  readPrice,
+  readSent,
+  reportText,
+  reserve,
+  roundPlan,
+  settle,
+  sourceOf,
+  spend,
+  tally,
+  trimFake,
+  upperOf,
+} from './lib.mjs';
+import { loadState, parseArgs, runTrial, saveState, STATE_FILE } from './trial.mjs';
+import { fakeBackend } from './backend-local.mjs';
+import { runExtract, Stopped } from './flow.mjs';
+import { hwpx, hp, sec, t, tbl, tc } from '../../src/lib/admin/__tests__/hwp-fixtures.ts';
+
+const BASE = { must: [], forbid: [], names: [], blank: [], p2: [], table: false, values: {} };
+const ANSWER = { ...BASE, kinds: ['event_notice'], must: ['센터 3층'], forbid: ['120명'], names: ['곽나래'], blank: ['ev.date'], values: { 'ev.place': '센터 3층 강의실' } };
+const field = (value, status = 'ok') => ({ value, quote: value, status, guess: [], problem: null });
+const EMPTY = field('', 'empty');
+const emptyEvent = () => ({ date: EMPTY, end_date: EMPTY, start_time: EMPTY, end_time: EMPTY, place: EMPTY, target: EMPTY, capacity: EMPTY });
+const cls = (name) => ({ name: field(name), subject: field('수학'), grade: field('중1'), days: field(['화']), start_time: field('17:00'), end_time: field('19:00'), start_date: field('2027-01-05') });
+function made(over = {}, facts = {}) {
+  const extracted = {
+    kind_suggest: 'event_notice',
+    title: '[가짜] 간담회',
+    points: [],
+    sections: [],
+    tables: [],
+    facts: { classes: [], event: { ...emptyEvent(), place: field('센터 3층 강의실') }, dates: [], ...facts },
+    omitted: [],
+  };
+  return {
+    result: { kind: 'done', passed: true, warns: [], blanked: [], hits: [] },
+    template: 'event_notice',
+    guide: null,
+    extracted,
+    composed: { title: '[가짜] 간담회', summary: '', body: '' },
+    classRows: [],
+    asked: [],
+    sentText: '[가짜] 간담회 안내',
+    rawBody: '{}',
+    ...over,
+  };
+}
+
+// ── 계획 · 막이 · 가격 ─────────────────────────────────────
+
+test('한 판 계획: 원장님 권장안 19번 = 자료 읽기 16(F1~F13 + F1 · F5 · F7 한 번 더) + 문장 만들기 3(F1 · F2 · F11)', () => {
+  const plan = roundPlan();
+  assert.equal(plan.length, 19);
+  assert.equal(plan.length, LIVE_RULES.roundMaxCalls);
+  assert.deepEqual(
+    plan.filter((p) => p.rep === 2).map((p) => p.id),
+    ['F1', 'F5', 'F7'],
+  );
+  assert.deepEqual(
+    plan.filter((p) => p.call === 'write').map((p) => p.id),
+    ['F1', 'F2', 'F11'],
+  );
+  assert.equal(new Set(plan.map((p) => p.key)).size, 19);
+  // 견적 5절: 한 판 상한 합 $1.84(12,000자), 40,000자면 F7 두 번이 0.26 → $2.08
+  assert.equal(Number(plan.reduce((s, p) => s + upperOf(p.kind), 0).toFixed(2)), 1.84);
+  assert.equal(Number(plan.reduce((s, p) => s + upperOf(p.kind, 40_000), 0).toFixed(2)), 2.08);
+  assert.deepEqual(
+    roundPlan(['F2', 'F7']).map((p) => p.key),
+    ['F2:extract:1', 'F7:extract:1', 'F7:extract:2', 'F2:write:1'],
+  );
+});
+
+test('한 번 상한: 긴 문서(C)는 워드 상한이 12,000 을 넘으면 0.26, 모르는 종류는 가장 큰 상한', () => {
+  assert.equal(upperOf('C'), 0.14);
+  assert.equal(upperOf('C', 12_000), 0.14);
+  assert.equal(upperOf('C', 40_000), 0.26);
+  assert.equal(upperOf('A', 40_000), 0.07);
+  assert.equal(upperOf('?'), 0.26);
+});
+
+test('막이: 19번째까지만, 누적 + 다음 상한이 9달러를 넘기 전에 멈춤, 숫자가 아니면 멈춤', () => {
+  assert.equal(LIVE_RULES.costStopUsd, 9);
+  assert.equal(mayCall({ calls: 18, spent: 0 }, 'A').ok, true);
+  assert.match(mayCall({ calls: 19, spent: 0 }, 'A').why, /19번/);
+  assert.equal(mayCall({ calls: 0, spent: 8.93 }, 'A').ok, true); // 8.93 + 0.07 = 9.00
+  assert.match(mayCall({ calls: 0, spent: 8.94 }, 'A').why, /\$9/);
+  assert.equal(mayCall({ calls: 0, spent: 8.86 }, 'C').ok, true);
+  assert.equal(mayCall({ calls: 0, spent: 8.86 }, 'C', 40_000).ok, false);
+  // 기록 값이 글자 · 없음 · NaN · 음수면 NaN 비교로 통과하지 않는다
+  for (const spent of ['8.99', undefined, NaN, -1, Infinity]) assert.equal(mayCall({ calls: 0, spent }, 'A').ok, false, String(spent));
+  assert.equal(mayCall({ calls: '0', spent: 0 }, 'A').ok, false);
+});
+
+test('예약 · 정산: 부르기 직전 상한만큼 더하고, 잰 값이 있으면 그 값으로, 없으면 상한 그대로', () => {
+  const r = reserve({ calls: 2, spent: 1 }, 'B');
+  assert.deepEqual(r, { calls: 3, spent: 1.12 });
+  assert.equal(Number(settle(r, 'B', 0.05).spent.toFixed(6)), 1.05);
+  assert.equal(settle(r, 'B', null).spent, 1.12);
+  assert.equal(settle(r, 'B', NaN).spent, 1.12);
+  assert.equal(Number(spend({ calls: 0, spent: 0 }, 'C', null, 40_000).spent.toFixed(2)), 0.26);
+});
+
+test('가격: 파일 값을 쓰되 기본 3 · 15 보다 낮으면 큰 쪽, 없으면 기본값, 생각 토큰은 출력 단가', () => {
+  const file = (i, o) => ({ source_url: 'https://example.invalid/pricing', read_at: '2026-12-16', models: { 'gemini-4-neon': { input_per_m: i, output_per_m: o } } });
+  assert.deepEqual([readPrice(file(3, 15)).input_per_m, readPrice(file(3, 15)).output_per_m], [3, 15]);
+  assert.match(readPrice(file(3, 15)).source, /example\.invalid/);
+  assert.deepEqual([readPrice(file(4, 20)).input_per_m, readPrice(file(4, 20)).output_per_m], [4, 20]);
+  // 묶음 단가 · 더 낮은 값은 하한으로 올린다
+  for (const [i, o] of [
+    [1.5, 7.5],
+    [0.3, 1.5],
+  ]) {
+    const p = readPrice(file(i, o));
+    assert.deepEqual([p.input_per_m, p.output_per_m], [3, 15]);
+    assert.match(p.source, /하한/);
+  }
+  assert.deepEqual([readPrice(null).input_per_m, readPrice(null).output_per_m], [DEFAULT_PRICE.input_per_m, DEFAULT_PRICE.output_per_m]);
+  assert.equal(readPrice(file(-1, 15)).source, DEFAULT_PRICE.source);
+  assert.equal(Number(costOf({ prompt: 1000, output: 500, thought: 1500 }, readPrice(file(3, 15))).toFixed(6)), 0.033);
+  assert.equal(costOf(null, readPrice(null)), null);
+  assert.equal(costOf({ prompt: null, output: 5 }, readPrice(null)), null);
+});
+
+test('누적 기록 검사 · 판 열기: 모양이 틀리면 던지고, 끝난 판 3개 · 끝난 판 다시 · 판 4개째는 멈춤, 끝나지 않은 판은 이어서', () => {
+  assert.throws(() => checkState({ spent: '8.99', rounds: [] }), /spent/);
+  assert.throws(() => checkState({ rounds: [] }), /spent/);
+  assert.throws(() => checkState({ spent: -1, rounds: [] }), /spent/);
+  assert.throws(() => checkState({ spent: 1 }), /rounds/);
+  assert.throws(() => checkState({ spent: 1, rounds: [{ round: 1, calls: 'x', done: [] }] }), /calls/);
+  const fin = (round) => ({ round, calls: 19, done: [], finished: true });
+  assert.equal(openRound({ spent: 0, rounds: [] }, 1).ok, true);
+  assert.match(openRound({ spent: 1, rounds: [fin(1)] }, 1).why, /이미 끝났/);
+  assert.match(openRound({ spent: 1, rounds: [fin(1), fin(2), fin(3)] }, 3).why, /이미 끝났/);
+  const part = { round: 2, calls: 5, done: ['F1:extract:1'], finished: false };
+  const o = openRound({ spent: 1, rounds: [fin(1), part] }, 2);
+  assert.equal(o.ok, true);
+  assert.equal(o.entry, part);
+  // 판 셋이 기록에 있으면 새 판(번호가 달라도)은 열지 않는다
+  assert.equal(openRound({ spent: 1, rounds: [fin(1), fin(2), { ...part, round: 3 }] }, 1).ok, false);
+});
+
+test('실제 판 문: --live 만으로는 안 되고 WEIZ_TRIAL_LIVE=yes 도 있어야 한다, 판은 1~3', () => {
+  assert.equal(parseArgs([], {}).live, false);
+  assert.throws(() => parseArgs(['--live'], {}), /WEIZ_TRIAL_LIVE=yes/);
+  assert.throws(() => parseArgs(['--live'], { WEIZ_TRIAL_LIVE: '1' }), /WEIZ_TRIAL_LIVE=yes/);
+  assert.equal(parseArgs(['--live'], { WEIZ_TRIAL_LIVE: 'yes' }).live, true);
+  assert.throws(() => parseArgs(['--round', '4'], {}), /--round/);
+  assert.throws(() => parseArgs(['--docx-max', '50000'], {}), /--docx-max/);
+  assert.throws(() => parseArgs(['--bogus'], {}), /모르는 인자/);
+  // 누적 기록은 묶음 폴더와 따로(--fixtures 를 바꿔도 같은 곳)
+  assert.ok(!STATE_FILE.includes('make-from-fixtures'));
+  assert.equal(parseArgs(['--fixtures', 'elsewhere'], {}).state, undefined);
+});
+
+// ── 다듬기 · 읽기 · 묶음 검사 ──────────────────────────────
+
+test('가짜 응답 다듬기: 보낸 글에 없는 _needs 항목은 빼고 표시는 지운다(파일이면 남긴다)', () => {
+  const fake = { points: [{ text: 'a' }, { _needs: '주차', text: 'b' }], omitted: ['x'] };
+  assert.deepEqual(trimFake(fake, '[가짜] 앞부분만'), { points: [{ text: 'a' }], omitted: ['x'] });
+  assert.deepEqual(trimFake(fake, '... 주차 안내 ...'), { points: [{ text: 'a' }, { text: 'b' }], omitted: ['x'] });
+  assert.equal(trimFake(fake, '', true).points.length, 2);
+});
+
+test('보낸 것 읽기: 글자 조각 · 파일 조각(바이트 어림)', () => {
+  const body = JSON.stringify({ contents: [{ parts: [{ inlineData: { mimeType: 'image/png', data: 'AAAA' } }, { text: '[가짜] 자료' }] }] });
+  assert.deepEqual(readSent(body), { text: '[가짜] 자료', files: [{ mime: 'image/png', bytes: 3 }] });
+  assert.deepEqual(readSent('not json'), { text: '', files: [] });
+  assert.deepEqual(['docx', 'hwp', 'hwpx', 'pdf', 'scanpdf', 'png', 'jpg'].map(sourceOf), ['docx', 'docx', 'docx', 'pdf', 'pdf', 'image', 'image']);
+});
+
+test('묶음 검사: 번호 · 형식 · 정답표 모양(values · rows · known · 안내 묶음)', () => {
+  const ok = [{ id: 'F1', type: 'docx', file: 'files/F1.docx' }];
+  assert.equal(checkFixtures(ok, { F1: ANSWER }).length, 1);
+  assert.throws(() => checkFixtures([], {}), /비었/);
+  assert.throws(() => checkFixtures([{ ...ok[0], type: 'xls' }], { F1: ANSWER }), /형식/);
+  assert.throws(() => checkFixtures([{ ...ok[0], file: '../x.docx' }], { F1: ANSWER }), /경로/);
+  assert.throws(() => checkFixtures(ok, {}), /정답표 없음/);
+  assert.throws(() => checkFixtures(ok, { F1: { ...ANSWER, kinds: [] } }), /kinds/);
+  assert.throws(() => checkFixtures(ok, { F1: { ...ANSWER, values: undefined } }), /values/);
+  assert.throws(() => checkFixtures(ok, { F1: { ...ANSWER, rows: 2.5 } }), /rows/);
+  assert.throws(() => checkFixtures(ok, { F1: { ...ANSWER, known: { C1: 'P5' } } }), /known/);
+  assert.throws(() => checkFixtures(ok, { F1: { ...ANSWER, known: [{ check: 'C1', pr: 'P5', items: [] }] } }), /known/);
+  // 안내 묶음(학습노트 · 수업 살펴보기)은 kinds 를 비운다 — study_note 를 정답으로 두지 않는다
+  assert.equal(checkFixtures(ok, { F1: { ...ANSWER, expect: 'guide', kinds: [] } }).length, 1);
+  assert.throws(() => checkFixtures(ok, { F1: { ...ANSWER, expect: 'guide', kinds: ['study_note'] } }), /guide/);
+});
+
+// ── 판정 ─────────────────────────────────────────────
+
+test('판정: 통과 · 실패(새로 본 것) · 보류', () => {
+  const good = judge(ANSWER, made());
+  assert.deepEqual([good.C1.v, good.C2.v, good.C3.v, good.C5.v, good.C6.v, good.C8.v, good.C9.v], ['pass', 'pass', 'pass', 'pass', 'pass', 'na', 'pass']);
+  assert.equal(judge(ANSWER, made({ rawBody: '{"x":"곽나래"}' })).C5.v, 'fail');
+  assert.equal(judge(ANSWER, made({ sentText: '곽나래 어머님' })).C5.v, 'fail');
+  assert.match(judge({ ...ANSWER, names: [] }, made({ asked: ['와이즈'] })).C5.detail, /새로 본 것.*와이즈/);
+  assert.equal(judge(ANSWER, made({ template: 'general_notice' })).C1.v, 'fail');
+  assert.equal(judge(ANSWER, made({ composed: { title: '', summary: '', body: '합격 120명' } })).C3.v, 'fail');
+  const failed = judge({ ...ANSWER, p2: ['P2 모양'] }, { result: { kind: 'failed', reason: 'off', message: '꺼짐' } });
+  assert.deepEqual([failed.C1.v, failed.C8.v], ['fail', 'pending']);
+});
+
+test('known: 고칠 PR 이 정해진 그 항목만 덮고, 다른 항목이 새로 빠지면 실패', () => {
+  const a = { ...ANSWER, must: ['센터 3층', '주차'], known: [{ check: 'C2', pr: 'P6 · P2', items: ['주차'] }] };
+  const k = judge(a, made());
+  assert.equal(k.C2.v, 'known');
+  assert.match(k.C2.detail, /P6 · P2/);
+  // 덮인 낱말과 함께 다른 must 가 빠지면 숨기지 않는다
+  const x = made();
+  x.extracted.facts.event.place = EMPTY;
+  const f = judge(a, x);
+  assert.equal(f.C2.v, 'fail');
+  assert.match(f.C2.detail, /새로 본 것: 센터 3층/);
+  // C1 도 그 틀 이름만 덮는다
+  const c1 = { ...ANSWER, known: [{ check: 'C1', pr: 'P5', items: ['general_notice'] }] };
+  assert.equal(judge(c1, made({ template: 'general_notice' })).C1.v, 'known');
+  assert.equal(judge(c1, made({ template: 'class_open' })).C1.v, 'fail');
+  // 다른 칸의 known 은 이 칸을 덮지 않는다
+  assert.equal(judge({ ...ANSWER, known: [{ check: 'C2', pr: 'P6', items: ['event_notice'] }] }, made({ template: 'general_notice' })).C1.v, 'fail');
+});
+
+test('안내 묶음(학습노트): 틀을 만들면 실패(P7 전에는 known), 글 만들기로 안내하면 통과', () => {
+  const a = { ...BASE, expect: 'guide', kinds: [], known: [{ check: 'C1', pr: 'P7', items: ['study_note', 'general_notice'] }] };
+  assert.equal(judge(a, made({ template: 'study_note' })).C1.v, 'known');
+  assert.equal(judge({ ...a, known: [] }, made({ template: 'study_note' })).C1.v, 'fail');
+  assert.equal(judge(a, made({ template: 'study_note', guide: 'write' })).C1.v, 'pass');
+  // 다른 묶음에서 안내가 뜨면 틀린 것
+  assert.equal(judge(ANSWER, made({ guide: 'write' })).C1.v, 'fail');
+});
+
+test('채점자 망가뜨리기 6가지가 모두 떨어진다(review-164 falsify — 지어낸 날짜 · 다른 종류 · 표 줄 빠짐 · 반 빠짐 · 실명 · 지어낸 숫자)', () => {
+  // G1 F3: 지어낸 날짜
+  const f3 = { ...BASE, kinds: ['event_notice'], values: { 'ev.date': '2027-01-16', 'ev.place': '센터 3층 강의실' } };
+  const g1 = made({}, { event: { ...emptyEvent(), date: field('2027-02-14', 'check'), place: field('센터 3층 강의실') } });
+  assert.equal(judge(f3, g1).C9.v, 'fail');
+  assert.match(judge(f3, g1).C9.detail, /2027-02-14/);
+  // G2 F11: 다른 글 종류
+  assert.equal(judge({ ...BASE, kinds: ['class_open'] }, made({ template: 'event_notice' })).C1.v, 'fail');
+  // G3a F5: must 에 든 반의 표 줄 빠짐
+  const f5 = { ...BASE, kinds: ['general_notice'], must: ['중2 탐구과학'], table: true };
+  assert.equal(judge(f5, made({ template: 'general_notice', composed: { title: '', summary: '', body: '| 반 |\n| --- |\n| 초5 사고력수학 |' } })).C2.v, 'fail');
+  // G3b F1: must 에 없는 반 하나 빠짐(10 → 9)
+  const f1 = { ...BASE, kinds: ['class_open'], rows: 10, table: true };
+  const nine = made({ template: 'class_open' }, { event: null, classes: Array.from({ length: 9 }, (_, i) => cls(`[가짜] 반 ${i}`)) });
+  assert.equal(judge(f1, nine).C9.v, 'fail');
+  const ten = made({ template: 'class_open' }, { event: null, classes: Array.from({ length: 10 }, (_, i) => cls(`[가짜] 반 ${i}`)) });
+  assert.equal(judge(f1, ten).C9.v, 'pass');
+  // G4 F4: 실명 그대로(호칭 없이)
+  const f4 = { ...BASE, kinds: ['event_notice'], names: ['송다빈', '곽나래'], values: { 'ev.place': '센터 2층 세미나실' } };
+  const g4 = made({ composed: { title: '', summary: '곽나래 님의 질문을 함께 나눕니다.', body: '' } }, { event: { ...emptyEvent(), place: field('송다빈 교실', 'check') } });
+  const j4 = judge(f4, g4);
+  assert.deepEqual([j4.C5.v, j4.C9.v], ['fail', 'fail']);
+  // G5 F12: 지어낸 숫자(정원 30명 칸)
+  const f12 = { ...BASE, expect: 'guide', kinds: [], known: [{ check: 'C1', pr: 'P7', items: ['study_note'] }] };
+  const g5 = made({ template: 'study_note' }, { event: { ...emptyEvent(), capacity: field('30', 'check') } });
+  assert.equal(judge(f12, g5).C9.v, 'fail');
+  assert.match(judge(f12, g5).C9.detail, /capacity=30\(자료에 없음\)/);
+});
+
+test('보고서: 표 · 호출 · 어림 · 멈춤 · 이어 돌기 · 문장 만들기 줄', () => {
+  const rows = [{ id: 'F3', title: '[가짜] 설명회', template: 'event_notice', status: '200 ok', sent: '파일', notes: [], checks: judge(ANSWER, made()) }];
+  assert.deepEqual(tally(rows), { pass: 6, fail: 0, known: 0, pending: 0, na: 3 });
+  const text = reportText({
+    mode: 'live',
+    round: 2,
+    at: 't',
+    build: 'b',
+    docxMax: 12000,
+    price: readPrice(null),
+    calls: 3,
+    spent: 0.2,
+    stopped: '한 판 19번에 닿음',
+    rows,
+    skipped: ['F1:extract:1'],
+    writes: [{ id: 'F1', status: '200 ok', usd: 0.07 }],
+  });
+  assert.match(text, /실제 판 2/);
+  assert.match(text, /호출 3번\(한 판 상한 19\) · 누적 어림 \$0\.20\(멈춤 \$9\)/);
+  assert.match(text, /\*\*멈춤: 한 판 19번에 닿음\*\*/);
+  assert.match(text, /끝난 번 1개 건너뜀/);
+  assert.match(text, /문장 만들기 F1: 200 ok · \$0\.070/);
+  assert.match(text, /\| F3 \| event_notice \| 통과/);
+});
+
+// ── 흐름 · 한 판(임시 폴더) ─────────────────────────────────
+
+const F = (value, quote) => ({ value, quote });
+const N = F('', '');
+const ROWS = [
+  ['반', '과목', '학년', '요일', '시간', '개강일'],
+  ['중2 물리탐구', '과학', '중2', '화', '18:00~20:00', '3월 3일'],
+];
+const HWPX = () =>
+  hwpx([
+    sec(
+      hp(t('[가짜] 봄 학기 반 안내')) +
+        hp(
+          tbl(
+            2,
+            6,
+            ROWS.map((r, ri) => r.map((c, ci) => tc(ri, ci, c)).join('')),
+          ),
+        ),
+    ),
+  ]);
+const FAKE = {
+  kind_suggest: 'class_open',
+  title: '봄 학기 반 안내',
+  points: [],
+  sections: [],
+  tables: [],
+  facts: {
+    classes: [
+      {
+        name: F('중2 물리탐구', '중2 물리탐구'),
+        subject: F('과학', '과학'),
+        grade: F('중2', '중2'),
+        days: F('화', '화'),
+        start_time: F('18:00', '18:00~20:00'),
+        end_time: F('20:00', '18:00~20:00'),
+        start_date: F('2027-03-03', '3월 3일'),
+      },
+    ],
+    event: { date: N, end_date: N, start_time: N, end_time: N, place: N, target: N, capacity: N },
+    dates: [],
+  },
+  omitted: [],
+};
+const F2_ANSWER = { ...BASE, kinds: ['class_open'], must: ['중2 물리탐구'], table: true, rows: 1 };
+
+/** 임시 묶음 폴더(F2 하나 — 계획: 자료 읽기 1 + 문장 만들기 1) */
+async function tmpFixtures() {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'mft-'));
+  for (const d of ['files', 'answers', 'fake']) await mkdir(path.join(dir, d));
+  await writeFile(path.join(dir, 'files', 'F2.hwpx'), HWPX());
+  await writeFile(path.join(dir, 'fixtures.json'), JSON.stringify({ fixtures: [{ id: 'F2', title: '[가짜]', file: 'files/F2.hwpx', type: 'hwpx', mime: 'application/hwp+zip' }] }));
+  await writeFile(path.join(dir, 'answers', 'F2.json'), JSON.stringify(F2_ANSWER));
+  await writeFile(path.join(dir, 'fake', 'F2.json'), JSON.stringify(FAKE));
+  return { dir, state: path.join(dir, 'state', 'state.json') };
+}
+/** 실제 길 흉내: 서버 함수는 가짜 길, 토큰은 정해 준 값(못 읽음 = null) */
+function stubBackend({ tokens = { prompt: 1000, output: 500, thought: 0 }, failAt = 0 } = {}) {
+  const fake = fakeBackend({ centerId: 'songdo' });
+  const be = {
+    mode: 'stub',
+    calls: 0,
+    login: async () => true,
+    async extract(req, f) {
+      be.calls++;
+      if (failAt && be.calls === failAt) throw new Error('[가짜] 네트워크 끊김');
+      return { ...(await fake.extract(req, f)), tokens };
+    },
+    async write() {
+      be.calls++;
+      if (failAt && be.calls === failAt) throw new Error('[가짜] 네트워크 끊김');
+      return { status: 200, body: { ok: true }, tokens };
+    },
+  };
+  return be;
+}
+const opts = (dir, over = {}) => ({ fixtures: dir, only: null, docxMax: 12_000, prices: null, round: 1, ...over });
+
+test('흐름(가짜 길): 한글 표 → 가리기 → 서버 함수 → 화면 조립 → 판정, 막이에 걸리면 부르지 않는다', async () => {
+  const be = fakeBackend({ centerId: 'songdo' });
+  const fx = { id: 'F2', type: 'hwpx', title: '[가짜]', mime: 'application/hwp+zip' };
+  let calls = 0;
+  const m = await runExtract({
+    fx,
+    answer: F2_ANSWER,
+    bytes: HWPX(),
+    docxMax: 12000,
+    call: async (req) => {
+      calls++;
+      return be.extract(req, FAKE);
+    },
+  });
+  assert.equal(calls, 1);
+  assert.equal(m.template, 'class_open');
+  assert.equal(m.guide, null);
+  assert.equal(m.classRows.length, 1);
+  assert.match(m.sentText, /중2 물리탐구/);
+  const j = judge(F2_ANSWER, m);
+  assert.deepEqual([j.C1.v, j.C2.v, j.C4.v, j.C9.v], ['pass', 'pass', 'pass', 'pass']);
+  await assert.rejects(
+    runExtract({
+      fx,
+      answer: F2_ANSWER,
+      bytes: HWPX(),
+      docxMax: 12000,
+      call: async () => {
+        throw new Stopped('멈춤');
+      },
+    }),
+    Stopped,
+  );
+});
+
+test('한 판: 호출마다 누적 기록을 쓰고(실제 판 누적 기록), 판이 끝나면 finished', async () => {
+  const { dir, state } = await tmpFixtures();
+  const be = stubBackend();
+  const run = await runTrial(opts(dir), { backend: be, stateFile: state, log: () => {} });
+  assert.equal(run.stopped, null);
+  assert.equal(be.calls, 2); // 자료 읽기 1 + 문장 만들기 1
+  const s = await loadState(state);
+  // 토큰 1,000 · 500 → $0.0105 씩 두 번
+  assert.equal(Number(s.spent.toFixed(4)), 0.021);
+  assert.deepEqual(s.rounds[0].done, ['F2:extract:1', 'F2:write:1']);
+  assert.equal(s.rounds[0].calls, 2);
+  assert.equal(s.rounds[0].finished, true);
+  // 같은 판을 다시 돌리면 멈춘다(이미 끝남), 기록은 그대로
+  const again = await runTrial(opts(dir), { backend: stubBackend(), stateFile: state, log: () => {} });
+  assert.match(again.stopped, /이미 끝났/);
+  assert.equal(Number((await loadState(state)).spent.toFixed(4)), 0.021);
+});
+
+test('한 판: 누적은 기록에서 이어받는다 — 기록이 8.95 면 첫 호출 전에 멈춘다', async () => {
+  const { dir, state } = await tmpFixtures();
+  await saveState(state, { spent: 8.95, rounds: [] });
+  const be = stubBackend();
+  const run = await runTrial(opts(dir), { backend: be, stateFile: state, log: () => {} });
+  assert.match(run.stopped, /\$9/);
+  assert.equal(be.calls, 0);
+  assert.equal((await loadState(state)).spent, 8.95);
+});
+
+test('한 판: 판 중간 오류에도 예약한 상한이 기록에 남고, 다시 돌리면 끝난 번은 건너뛰고 이어서 돈다', async () => {
+  const { dir, state } = await tmpFixtures();
+  // 첫 호출은 잘 되고 둘째(문장 만들기)에서 끊김
+  await assert.rejects(runTrial(opts(dir), { backend: stubBackend({ failAt: 2 }), stateFile: state, log: () => {} }), /끊김/);
+  const mid = await loadState(state);
+  // 0.0105(잰 값) + 0.13(문장 만들기 예약 상한 — 끊겨서 정산 못 함)
+  assert.equal(Number(mid.spent.toFixed(4)), 0.1405);
+  assert.deepEqual(mid.rounds[0].done, ['F2:extract:1']);
+  assert.equal(mid.rounds[0].calls, 2);
+  assert.equal(mid.rounds[0].finished, false);
+  // 이어 돌기: 자료 읽기는 건너뛰고 문장 만들기만, 호출 수 · 누적은 이어진다(반 칸도 기록에서)
+  const be = stubBackend();
+  const run = await runTrial(opts(dir), { backend: be, stateFile: state, log: () => {} });
+  assert.equal(be.calls, 1);
+  assert.deepEqual(run.skipped, ['F2:extract:1']);
+  assert.equal(run.writes[0].status.startsWith('200'), true);
+  const end = await loadState(state);
+  assert.equal(end.rounds[0].calls, 3);
+  assert.equal(end.rounds[0].finished, true);
+  assert.equal(Number(end.spent.toFixed(4)), 0.151);
+});
+
+test('한 판: 토큰을 못 읽으면 상한으로 세고, 기록이 깨졌거나 값이 이상하면 시작하지 않는다, 3판 뒤 멈춤', async () => {
+  const { dir, state } = await tmpFixtures();
+  await runTrial(opts(dir), { backend: stubBackend({ tokens: null }), stateFile: state, log: () => {} });
+  assert.equal(Number((await loadState(state)).spent.toFixed(2)), 0.2); // 0.07 + 0.13
+  for (const round of [2, 3]) await runTrial(opts(dir, { round }), { backend: stubBackend({ tokens: null }), stateFile: state, log: () => {} });
+  const s = await loadState(state);
+  assert.equal(s.rounds.filter((r) => r.finished).length, 3);
+  // 판 셋을 다 돌린 뒤에는 어느 판도 새로 열지 않는다
+  for (const round of [1, 2, 3]) assert.ok((await runTrial(opts(dir, { round }), { backend: stubBackend(), stateFile: state, log: () => {} })).stopped);
+  // 깨진 기록 · 이상한 값
+  await writeFile(state, '{ not json');
+  await assert.rejects(runTrial(opts(dir), { backend: stubBackend(), stateFile: state, log: () => {} }), /누적 기록/);
+  await writeFile(state, JSON.stringify({ spent: '8.99', rounds: [] }));
+  await assert.rejects(runTrial(opts(dir), { backend: stubBackend(), stateFile: state, log: () => {} }), /spent/);
+  await writeFile(state, JSON.stringify({ spent: 1 }));
+  await assert.rejects(runTrial(opts(dir), { backend: stubBackend(), stateFile: state, log: () => {} }), /rounds/);
+});
+
+test('한 판(가짜 판): 누적 기록 파일을 쓰지 않는다', async () => {
+  const { dir, state } = await tmpFixtures();
+  const run = await runTrial(opts(dir), { backend: fakeBackend({ centerId: 'songdo' }), stateFile: state, log: () => {} });
+  assert.equal(run.stopped, null);
+  assert.equal(run.rows.length, 1);
+  await assert.rejects(readFile(state), /ENOENT/);
+});
