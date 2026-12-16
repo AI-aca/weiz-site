@@ -491,9 +491,9 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
 
   /*
    * 사진 묶음(센터 이야기, post-body.ts bundleHtml · 계획서 Kc7Lq2Wx9Tn4Rb8 8-2). 6칸 격자, 간격 4px, 칸 모양은 마크업의 칸 이름(bundleCells):
-   * third 3분의 1(4:3) · half 반(4:3) · lead 3장 묶음 첫 장(휴대폰 전체 폭 16:9 → 768px 이상 3분의 1, 4:3) · pair 3장 묶음 나머지(반 → 3분의 1).
+   * third 3분의 1(4:3) · half 반(4:3) · lead 3장 묶음 첫 장(휴대폰 전체 폭 4:3 → 768px 이상 3분의 1) · pair 3장 묶음 나머지(반 → 3분의 1).
    * 칸 비율은 CSS 가 정해(aspect-ratio) 사진이 늦게 와도 자리가 움직이지 않는다(CLS 0). 사진은 칸을 채워 자르고(cover, 가운데),
-   * 세로 사진(is-tall)은 다 보이게(contain) 옅은 바탕. 누르면 크게(lightbox.ts) — 원래 비율 · 원본.
+   * 세로 사진(is-tall)은 큰 칸에서 다 보이게(contain) 옅은 바탕, 3분의 1 칸에서는 좁은 띠가 되지 않게 채우고 위쪽 기준으로 자른다. 누르면 크게(lightbox.ts) — 원래 비율 · 원본.
    */
   .post-body :global(.post-bundle) {
     display: grid;
@@ -519,7 +519,6 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
 
   .post-body :global(.post-bundle__item--lead) {
     grid-column: span 6;
-    aspect-ratio: 16 / 9;
   }
 
   .post-body :global(.post-bundle__item img) {
@@ -532,6 +531,11 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
 
   .post-body :global(.post-bundle__item.is-tall img) {
     object-fit: contain;
+  }
+
+  .post-body :global(.post-bundle__item--third.is-tall img) {
+    object-fit: cover;
+    object-position: 50% 20%;
   }
 
   .post-body :global(.post-bundle__item:focus-visible) {
@@ -549,7 +553,6 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     .post-body :global(.post-bundle__item--lead),
     .post-body :global(.post-bundle__item--pair) {
       grid-column: span 2;
-      aspect-ratio: 4 / 3;
     }
   }
 
