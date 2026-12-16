@@ -290,6 +290,24 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
     assert.equal(post.summary, '송도센터 2027년 4월 소식지 — 주요 일정 0건');
   });
 
+  await scenario('소식지 360px: 이름이 날짜 글자와 같은 공휴일("1월 1일")은 관리 화면 · 미리보기 모두 날짜를 두 번 적지 않음', async () => {
+    const page = await newPage(360);
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+    await openNl(page, base);
+    await month(page).selectOption('2027-01');
+    await page.locator('[data-nl-holiday="2027-01-01"]').waitFor();
+    // 관리 화면: "1월 1일(금) 1월 1일" 이 아니라 날짜 한 번
+    assert.equal((await page.locator('[data-nl-holiday="2027-01-01"] .adm-nl-holi__t').textContent())?.trim(), '1월 1일(금)');
+    await pickHoliday(page, '2027-01-01', false);
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    const frame = page.frameLocator('[data-preview-frame]');
+    await frame.locator('h1', { hasText: '2027년 1월 소식지' }).waitFor();
+    const text = (await frame.locator('body').innerText()).replace(/\s+/g, ' ');
+    assert.ok(!text.includes('1월 1일(금) 1월 1일'), text);
+    assert.deepEqual(await frame.locator('.post-nl-ag__t').allTextContents(), ['공휴일']);
+  });
+
   await scenario('소식지: 일정이 있는데 달을 바꾸면 묻고(취소하면 그대로), 바꿔도 지우지 않고 "달 밖" 알림 → 모두 빼기', async () => {
     const dialogs = [];
     let answer = false;

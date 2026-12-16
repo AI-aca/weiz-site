@@ -26,6 +26,7 @@ import {
   calendarRows,
   daysIn,
   dowOf,
+  holidayShownName,
   parseMonth,
   parseYmd,
   validateNewsletter,
@@ -861,7 +862,8 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
               });
               return h('label', {}, r, h('i', { class: `adm-nl-m adm-nl-m--${open ? 'open' : 'closed'}`, 'aria-hidden': 'true' }), open ? '정상수업' : '휴원');
             };
-            const label = `${dayLabel(x.date)} ${x.name}`;
+            // 이름이 날짜 글자와 같으면("1월 1일") 날짜만 한 번(post-newsletter.ts holidayShownName)
+            const label = holidayShownName(x) === x.name ? `${dayLabel(x.date)} ${x.name}` : dayLabel(x.date);
             return h(
               'li',
               { 'data-nl-holiday': x.date },
@@ -1157,7 +1159,7 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
   function itemsOn(d: number): [string, string][] {
     const out: [string, string][] = [];
     // 정상수업 · 휴원을 고르지 않은 공휴일은 어느 쪽 표시도 하지 않는다(점선 표시 + "고르기 전")
-    for (const x of n.holidays) if (dnum(x.date) === d) out.push([x.open === true ? 'open' : x.open === false ? 'closed' : 'unset', `${x.name}${x.open === true ? ' 정상수업' : x.open === false ? ' 휴원' : ' · 고르기 전'}`]);
+    for (const x of n.holidays) if (dnum(x.date) === d) out.push([x.open === true ? 'open' : x.open === false ? 'closed' : 'unset', `${holidayShownName(x)}${x.open === true ? ' 정상수업' : x.open === false ? ' 휴원' : ' · 고르기 전'}`]);
     for (const i of eventOrder(n.events)) {
       const e = n.events[i];
       const a = dnum(e.start);
