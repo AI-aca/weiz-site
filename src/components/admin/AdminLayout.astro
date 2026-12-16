@@ -2547,6 +2547,10 @@ const { title, active, bare = false } = Astro.props;
     border-bottom: 1px solid var(--c-line);
     background: var(--c-surface);
     font-size: 14px;
+  }
+
+  /* 굵기는 머리 줄 글자에만 — 줄 안 단추([크게 보기] · 폭 바꾸기)는 다른 작은 단추와 같은 굵기(.adm-btn 은 굵기를 물려받는다) */
+  .adm-preview-pane__bar > p {
     font-weight: 500;
   }
 
