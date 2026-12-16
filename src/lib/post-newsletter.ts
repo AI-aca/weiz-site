@@ -17,6 +17,7 @@
  */
 import { escapeHtml, tableDom, tableHtml, type Block, type Inline } from './post-body.ts';
 import { BIDI_MESSAGE, HIDDEN_CHAR_RE, isBlankText, textProblem } from './text-guard.ts';
+import { eunNeun } from './josa.ts';
 
 // ── 종류(고정 목록 한 곳) ──────────────────────────────────
 
@@ -254,7 +255,7 @@ export function validateNewsletter(value: unknown, newsletterMonth?: string | nu
       whole(`${label} 목록이 아닙니다.`);
       return [];
     }
-    if (v.length > max) whole(`${label}은(는) ${max}개까지 넣을 수 있습니다(지금 ${v.length}개).`);
+    if (v.length > max) whole(`${label}${eunNeun(label)} ${max}개까지 넣을 수 있습니다(지금 ${v.length}개).`);
     return v.slice(0, max);
   };
   const at = (item: string, row: number | null) => (field: string) => (message: string) => problems.push({ row, item, field, message });
