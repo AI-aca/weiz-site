@@ -8,6 +8,7 @@ import type { AdminContext } from '../boot';
 import { errorText, h, notice, toast, uid } from '../dom';
 import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
 import { SUBJECT } from '../labels';
+import { coordCheck, type CoordName } from '../center-coord';
 
 interface TextField {
   name: string;
@@ -134,16 +135,22 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
     e.preventDefault();
     errorBox.hidden = true;
     clearFieldErrors(form);
+    for (const w of form.querySelectorAll('[data-coord-warn]')) w.remove();
     // 칸 오류는 한 번에 모두 — 칸(과목은 체크 묶음) 바로 아래 글, 첫 칸으로 초점(../field-error.ts). 묶음 상자(저장 단추 위)에도 같은 글
     const bad: [HTMLElement | HTMLElement[], string][] = [];
     const payload: Record<string, unknown> = {};
+    // 위도 · 경도 범위(../center-coord.ts): 지구 밖 값은 막고, 우리나라 밖은 저장한 뒤 칸 아래 경고 한 줄
+    const warns: [HTMLInputElement, string][] = [];
     for (const [name, input] of inputs) {
       const raw = input.value.trim();
       if (input.type === 'number') {
         if (raw === '') payload[name] = null;
         else {
           const n = Number(raw);
+          const range = Number.isFinite(n) ? coordCheck(name as CoordName, n) : null;
           if (!Number.isFinite(n)) bad.push([input, '위도·경도는 숫자로 입력하세요.']);
+          else if (range?.kind === 'error') bad.push([input, range.text]);
+          else if (range) warns.push([input, range.text]);
           payload[name] = n;
         }
       } else {
@@ -173,6 +180,7 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
       revealBox(errorBox);
       return;
     }
+    for (const [input, text] of warns.slice(0, 1)) input.closest('.adm-field')?.append(h('p', { class: 'adm-help', role: 'status', 'data-coord-warn': '' }, text));
     toast('센터 정보를 저장했습니다. 사이트 다시 빌드 후 반영됩니다.');
   });
 }

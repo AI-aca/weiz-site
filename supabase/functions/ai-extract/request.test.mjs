@@ -4,7 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ALLOWED_MIME, BODY_MAX_BYTES, bodyTooLarge, FILE_MAX_BASE64, FILE_MAX_BYTES, readConfig, TEXT_MAX } from './config.ts';
+import { ALLOWED_MIME, BODY_MAX_BYTES, bodyTooLarge, DOCX_TEXT_MAX, FILE_MAX_BASE64, FILE_MAX_BYTES, readConfig, TEXT_MAX } from './config.ts';
 import { cleanLength, INPUT_MESSAGE, magicMatches, maskSource, parseRequest } from './request.ts';
 import { AI_INPUT_LIMITS } from '../../../src/lib/ai-guard.ts';
 import { DOC_LIMITS } from '../../../src/lib/admin/doc-extract.ts';
@@ -23,7 +23,8 @@ test('설정: 기본은 꺼짐 · low · 파일 닫힘, 모르는 값은 안전�
   assert.equal(readConfig({ AI_EXTRACT_FILES: 'true' }).filesOpen, false);
   // 상한은 원본(화면 모듈)과 같은 값
   assert.equal(TEXT_MAX.memo, AI_INPUT_LIMITS.memo);
-  assert.equal(TEXT_MAX.docx, DOC_LIMITS.maxOutputChars);
+  assert.equal(TEXT_MAX.docx, DOCX_TEXT_MAX, '워드 · 한글 글자 상한은 자료로 만들기 전용 값(계획서 Mf8Qz3Lk6Rt2Wn9 3절 A2)');
+  assert.equal(DOCX_TEXT_MAX, 40_000);
   assert.equal(FILE_MAX_BYTES, DOC_LIMITS.maxFileBytes);
   assert.deepEqual(ALLOWED_MIME.sort(), ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']);
 });
@@ -32,8 +33,8 @@ test('요청: 메모 · 워드 글자는 상한까지 받고 넘으면 자르지
   assert.equal(parseRequest(memo('[가짜] 3월 2일 개강 중1 심화수학 화목 5시~7시')).ok, true);
   assert.equal(parseRequest(memo('가'.repeat(1000))).ok, true);
   assert.deepEqual(parseRequest(memo('가'.repeat(1001))), { ok: false, code: 'memo_too_long' });
-  assert.equal(parseRequest({ ...memo('가'.repeat(12000)), source: 'docx' }).ok, true);
-  assert.deepEqual(parseRequest({ ...memo('가'.repeat(12001)), source: 'docx' }), { ok: false, code: 'docx_too_long' });
+  assert.equal(parseRequest({ ...memo('가'.repeat(40000)), source: 'docx' }).ok, true);
+  assert.deepEqual(parseRequest({ ...memo('가'.repeat(40001)), source: 'docx' }), { ok: false, code: 'docx_too_long' });
   // 보이지 않는 글자는 세지 않는다
   assert.equal(parseRequest(memo(`${'가'.repeat(1000)}​​`)).ok, true);
   for (const t of ['', '   ', '\n\t', '​​']) assert.deepEqual(parseRequest(memo(t)), { ok: false, code: 'empty_text' }, JSON.stringify(t));
@@ -60,8 +61,8 @@ test('요청: 파일은 PDF · JPEG · PNG · WEBP 만, 머리 바이트가 형�
   for (const mime of ALLOWED_MIME) {
     const r = parseRequest(file(mime, { file: { mime, data: fakeFile(mime), name: '김가짜_성적.pdf' } }));
     assert.equal(r.ok, true, mime);
-    assert.equal(r.value.file.mime, mime);
-    assert.equal(r.value.file.bytes, 64);
+    assert.equal(r.value.files[0].mime, mime);
+    assert.equal(r.value.files[0].bytes, 64);
     assert.equal(JSON.stringify(r.value).includes('김가짜'), false, '파일 이름은 요청 값에 남지 않는다');
     assert.equal(r.value.text, '');
   }
@@ -88,7 +89,7 @@ test('요청: 파일 10MB 까지 받고 넘으면 거절(디코드 크기 기준
   const ok = fakeFile('image/jpeg', FILE_MAX_BYTES);
   const r = parseRequest({ center_id: 'songdo', source: 'image', file: { mime: 'image/jpeg', data: ok } });
   assert.equal(r.ok, true);
-  assert.equal(r.value.file.bytes, FILE_MAX_BYTES);
+  assert.equal(r.value.files[0].bytes, FILE_MAX_BYTES);
   const big = fakeFile('image/jpeg', FILE_MAX_BYTES + 1);
   assert.deepEqual(parseRequest({ center_id: 'songdo', source: 'image', file: { mime: 'image/jpeg', data: big } }), { ok: false, code: 'file_too_large' });
 });
@@ -149,7 +150,7 @@ test('권고 1: 글자 수는 가리기 전 글(NFC · 보이지 않는 글자 �
 test('권고 1: 원래 글(UTF-16)이 상한의 2배를 넘으면 정리 전에 바로 거절한다', () => {
   assert.equal(parseRequest(memo(`가${'\u200B'.repeat(1999)}`)).ok, true, '2,000 = 2배까지는 정리해서 센다');
   assert.deepEqual(parseRequest(memo(`가${'\u200B'.repeat(2000)}`)), { ok: false, code: 'memo_too_long' });
-  assert.deepEqual(parseRequest({ ...memo(`가${'\u200B'.repeat(24_000)}`), source: 'docx' }), { ok: false, code: 'docx_too_long' });
+  assert.deepEqual(parseRequest({ ...memo(`가${'\u200B'.repeat(80_000)}`), source: 'docx' }), { ok: false, code: 'docx_too_long' });
 });
 
 test('권고 3: Content-Length 가 15MB 를 넘으면 본문을 읽기 전에 거절(bodyTooLarge)', () => {

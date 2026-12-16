@@ -1201,7 +1201,8 @@ async function main() {
         await page.goto(`${BASE}/admin/review/#post-32`);
         await page.locator('[data-review-warn="ok"]').waitFor();
         assert.match(await page.locator('[data-review-head]').textContent(), /운영실 · .+ 요청/);
-        assert.deepEqual(await page.locator('[data-review-warn] .adm-progress__t').allTextContents(), ['사람 이름으로 보이는 말 없음', '말투 경고 없음']);
+        // 운영실 글은 사람 이름을 자동 검사 이름 줄이 본다 — 참고 경고에는 남는 이름이 없으면 사람 이름 줄을 그리지 않는다(최종 점검 2부 재작업 1)
+        assert.deepEqual(await page.locator('[data-review-warn] .adm-progress__t').allTextContents(), ['말투 경고 없음']);
         assert.equal(await page.locator('[data-review-summary]').getAttribute('data-review-summary'), 'empty');
         assert.equal(await page.locator('.adm-review-summary__text').textContent(), '요약이 비어 있습니다. 목록 카드에는 요약 줄이 보이지 않고, 공유 · 검색 설명에는 본문 앞부분이 쓰입니다.');
         assert.equal(await page.locator('[data-review-warn-jump]').isHidden(), true, '경고 0건인데 머리 줄 고리가 보입니다');
@@ -1217,10 +1218,13 @@ async function main() {
       summary: '가짜 시험 요약입니다. 꼭 확인해 주세요.',
       body: [...SURE, '최유나 학생이 정리했습니다.', '정하은 학생이 그렸습니다.', '강도윤 학생이 풀었습니다.', '조서준 학생이 읽었습니다.', '아이들이 즐겁게 참여하였습니다!', '여러분 모두 수고하였습니다!', '저희 센터는 최선을 다하였습니다!'].join('\n'),
     };
+    // W-HUB 에서 받은 글(요청한 사람 · 쓴 사람 없음 · W-HUB 분류): 운영실 글은 사람 이름이 자동 검사 이름 줄로 모이고(공개를 막음)
+    // 참고 경고에 같은 이름을 다시 보이지 않으므로(최종 점검 2부 재작업 1 — name-check.e2e.mjs), 참고 경고 이름 묶음은 W-HUB 글로 본다
+    const FROM_WHUB = { type: 'story', category: '내신분석', requested_by: null, author_id: null };
     const REWORK = () => ({
       posts: [
-        reviewRow(34, 'pending', { title: '가짜 시험: 송도 겨울 발표회', body: `가짜 시험 첫 문장입니다.\n${SURE.join('\n')}`, requested_at: '2026-12-08T01:00:00Z', requested_by: MANAGER.id, author_id: MANAGER.id }),
-        reviewRow(35, 'pending', { ...MANY, requested_at: '2026-12-08T02:00:00Z', requested_by: MANAGER.id, author_id: MANAGER.id }),
+        reviewRow(34, 'pending', { ...FROM_WHUB, title: '가짜 시험: 송도 겨울 발표회', body: `가짜 시험 첫 문장입니다.\n${SURE.join('\n')}`, requested_at: '2026-12-08T01:00:00Z' }),
+        reviewRow(35, 'pending', { ...MANY, ...FROM_WHUB, requested_at: '2026-12-08T02:00:00Z' }),
       ],
       events: [],
       results: [],
@@ -1232,9 +1236,9 @@ async function main() {
         const log = await mock(page, ref, { admin: OWNER, tables: t, counts: queueCounts(t), filterState: true });
         await page.goto(`${BASE}/admin/review/`);
         const card = (id) => page.locator(`[data-queue-item="${id}"]`);
-        await card('notice-34').locator('[data-queue-warn]:not([hidden])').waitFor();
-        assert.equal(await card('notice-34').locator('[data-queue-warn]').textContent(), '참고 경고: 이름 3건');
-        assert.match(await card('notice-35').locator('[data-queue-warn]').textContent(), /^참고 경고: 이름 7건 · 말투 경고 \d+건$/);
+        await card('story-34').locator('[data-queue-warn]:not([hidden])').waitFor();
+        assert.equal(await card('story-34').locator('[data-queue-warn]').textContent(), '참고 경고: 이름 3건');
+        assert.match(await card('story-35').locator('[data-queue-warn]').textContent(), /^참고 경고: 이름 7건 · 말투 경고 \d+건$/);
         assert.equal(await page.locator('.adm-intro').first().textContent(), '운영실이 확인을 요청한 글 · 일정, W-HUB 에서 받은 글과 숨긴 실적입니다. 실적은 원장님이 내린 줄도 숨긴 줄이라 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.');
         await checkScreen(page, `참고 경고 2차 목록 ${width}`, width);
         await page.screenshot({ path: path.join(OUT, `rework2-list-${width}.png`), fullPage: true });

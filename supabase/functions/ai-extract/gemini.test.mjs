@@ -61,7 +61,7 @@ test('응답 모양: 개수 제한(maxItems · minItems) 0건(제미나이 400 �
   walk(RESPONSE_SCHEMA);
   for (const k of keys) assert.ok(['type', 'properties', 'required', 'items', 'enum', 'description'].includes(k), `모르는 낱말 ${k}`);
   for (const k of ['points', 'sections', 'tables', 'omitted']) assert.equal(p[k].type, 'array');
-  assert.equal(PROMPT_VERSION, 'ai-extract-2026-12-13-a');
+  assert.equal(PROMPT_VERSION, 'ai-extract-2026-12-16-a');
   assert.deepEqual(p.facts.properties.classes.items.properties.grade.required, ['value', 'quote']);
   assert.deepEqual(RESPONSE_SCHEMA.required, ['kind_suggest', 'title', 'points', 'sections', 'tables', 'facts', 'omitted']);
   assert.ok(p.kind_suggest.enum.includes('free'));
@@ -90,12 +90,12 @@ test('요청 본문(글자 자료): 가린 글을 JSON 한 덩어리로, 자료 
 test('요청 본문(파일): inlineData 를 사용자 차례 맨 앞에, 자료 글에는 파일 내용이 아닌 안내만', () => {
   for (const mime of ['application/pdf', 'image/png']) {
     const { req, m } = masked({ source: mime === 'application/pdf' ? 'pdf' : 'image', file: { mime, data: fakeFile(mime) } });
-    const body = geminiRequestBody(m, req.file, opts);
+    const body = geminiRequestBody(m, req.files, opts);
     const parts = body.contents[0].parts;
-    assert.deepEqual(parts[0], { inlineData: { mimeType: mime, data: req.file.data } });
+    assert.deepEqual(parts[0], { inlineData: { mimeType: mime, data: req.files[0].data } });
     const payload = JSON.parse(parts[1].text.split('\n')[1]);
     assert.equal(payload['자료 글'], '앞에 붙인 파일');
-    assert.equal(parts[1].text.includes(req.file.data), false);
+    assert.equal(parts[1].text.includes(req.files[0].data), false);
   }
 });
 
@@ -200,7 +200,7 @@ test('가짜 응답: 메모 · 워드 · PDF · 사진 · 자유 글 유형별�
   ];
   for (const [b, kind] of cases) {
     const { req, m } = masked(b);
-    const body = geminiRequestBody(m, req.file, opts);
+    const body = geminiRequestBody(m, req.files, opts);
     const fr = readFakeRequest(JSON.stringify(body));
     assert.equal(fr.today, '2026-12-12');
     const out = await call(fakeFetch, body);

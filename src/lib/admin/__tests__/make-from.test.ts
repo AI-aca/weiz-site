@@ -76,10 +76,11 @@ test('파일: .docx · .hwp · .hwpx · .pdf · 사진은 받고(한글은 이 �
   assert.equal(MF_TEXT.privacy, '학생 이름 · 전화번호가 든 자료는 올리지 마세요');
 });
 
-test('상한이 서버 함수와 같다(메모 1,000자 · 워드 12,000자 · 파일 10MB)', async () => {
+test('상한이 서버 함수와 맞다(메모 1,000자 같음 · 화면 워드 글자는 서버 상한 이하 · 파일 10MB 같음)', async () => {
   const { MF_LIMITS } = await import('../make-from-read.ts');
   assert.equal(MF_LIMITS.memo, TEXT_MAX.memo);
-  assert.equal(MF_LIMITS.docx, TEXT_MAX.docx);
+  // 서버는 40,000자까지 받는다(P3). 화면이 40,000자로 뽑아 보내는 것은 P6 — 그 전에는 화면 값(12,000)이 서버 상한 안이면 된다
+  assert.ok(MF_LIMITS.docx <= TEXT_MAX.docx, `${MF_LIMITS.docx} <= ${TEXT_MAX.docx}`);
   assert.equal(MF_LIMITS.fileBytes, FILE_MAX_BYTES);
 });
 

@@ -127,7 +127,7 @@ test('요청 확인: 없는 센터 · 없는 글 · 잘못된 본문 · 크기 �
   assert.equal((await call(w, memo(M1, { center_id: 'nowhere' }), 't-owner')).body.code, 'unknown_center');
   assert.equal((await call(w, memo(M1, { post_id: 99 }))).body.code, 'unknown_post');
   assert.equal((await call(w, memo('가'.repeat(1001)))).body.code, 'memo_too_long');
-  assert.equal((await call(w, { ...memo('가'.repeat(12001)), source: 'docx' })).body.code, 'docx_too_long');
+  assert.equal((await call(w, { ...memo('가'.repeat(40001)), source: 'docx' })).body.code, 'docx_too_long');
   assert.equal((await call(w, pdf({ file: { mime: 'image/heic', data: fakeFile('image/png') } }))).body.code, 'bad_file_type');
   assert.equal((await call(w, image({ file: { mime: 'image/png', data: fakeFile('image/png', 10 * 1024 * 1024 + 1) } }))).body.code, 'file_too_large');
   const bad = await call(w, 'x');

@@ -19,6 +19,7 @@ import { newsletterScenarios } from './newsletter.e2e.mjs';
 import { ownerFixScenarios } from './owner-fix.e2e.mjs';
 import { aiWriteScenarios } from './ai-write.e2e.mjs';
 import { admissionWriteScenarios } from './admission-write.e2e.mjs';
+import { nameCheckScenarios } from './name-check.e2e.mjs';
 import { photoMaskScenarios } from './photo-mask.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'editor', 'after');
@@ -765,6 +766,8 @@ async function main() {
     await aiWriteScenarios({ scenario, newPage, ref, base: BASE });
     // 통합 입시정보 글 만들기(입시정보 계획서 1-I W-E, admission-write.e2e.mjs, 가짜 응답, 캡처 reports/admission-we/)
     await admissionWriteScenarios({ scenario, newPage, ref, base: BASE });
+    // 자동 검사 사람 이름 줄 · 센터 위도 경도 범위(최종 점검 2부, name-check.e2e.mjs, 캡처 reports/name-check/)
+    await nameCheckScenarios({ scenario, newPage, ref, base: BASE });
     // 사진 칸 ↔ 가리기 화면(계획서 Kc7Lq2Wx9Tn4Rb8 P3, photo-mask.e2e.mjs, 캡처 reports/photo-mask/)
     await photoMaskScenarios({ scenario, newPage, ref, base: BASE });
   } finally {

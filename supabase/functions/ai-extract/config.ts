@@ -21,7 +21,13 @@ export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 export const DEFAULT_THINKING_LEVEL: ThinkingLevel = 'low';
 
 /** 프롬프트 판: 시스템 지시 · 자료 모양 · 응답 모양을 바꾸면 올린다(ai_runs.prompt_version, 40자까지) */
-export const PROMPT_VERSION = 'ai-extract-2026-12-13-a';
+export const PROMPT_VERSION = 'ai-extract-2026-12-16-a';
+
+/**
+ * 설치본 표시(계획서 Mf8Qz3Lk6Rt2Wn9 10절 · 총괄 결정 C6). 이 함수 폴더나 _shared 를 바꾸는 PR 은 이 값을 올린다(날짜 + 차례 글자).
+ * 꺼짐 응답(mode_off)과 모든 응답의 build 칸에 담는다 — 꺼진 상태에서 한 번 불러도 AI 를 부르지 않고 운영본이 어느 판인지 본다.
+ */
+export const BUILD = 'ai-extract-build-2026-12-16-a';
 
 /** 기록의 목적(ai_runs.purpose — 묶음 AE). 하루 상한을 문장 만들기(write)와 따로 센다 */
 export const PURPOSE = 'extract';
@@ -55,17 +61,28 @@ export const isTextSource = (s: SourceType): s is TextSource => s === 'memo' || 
 /**
  * 글자 상한(보이지 않는 글자를 지우고 NFC 로 맞춘 뒤 센 코드 포인트). 넘으면 자르지 않고 거절한다.
  *   memo: AI_INPUT_LIMITS.memo(1,000자)와 같은 값
- *   docx: doc-extract.ts DOC_LIMITS.maxOutputChars(12,000자)와 같은 값 — 브라우저가 이미 이 길이에서 자른다
- * 시험(request.test.mjs)이 두 원본과 같은지 본다.
+ *   docx: 40,000자(계획서 Mf8Qz3Lk6Rt2Wn9 3절 A2 — 워드 · 한글을 한 번에 읽는 상한). 브라우저 자료로 만들기가 이 길이로 잘라 보낸다
+ *         (doc-extract.ts 의 기본 DOC_LIMITS.maxOutputChars 12,000 은 그대로 두고 자료로 만들기만 maxOutputChars 를 넘긴다).
+ *         실제 시험에서 한 번이 AI_DEADLINE_MS 를 넘으면 24,000 으로 내린다(총괄 결정 2026-12-16).
+ * 시험(request.test.mjs)이 memo 는 원본과 같은지, docx 는 DOCX_TEXT_MAX 와 같은지 본다.
  */
-export const TEXT_MAX: Readonly<Record<TextSource, number>> = { memo: 1000, docx: 12_000 };
+export const DOCX_TEXT_MAX = 40_000;
+export const TEXT_MAX: Readonly<Record<TextSource, number>> = { memo: 1000, docx: DOCX_TEXT_MAX };
 
-/** 파일 인라인 상한(디코드한 바이트, 계획서 1-5 "화면에서 파일 10MB 상한" · 제미나이 인라인 요청 20MB 안) */
+/** 파일 인라인 상한(디코드한 바이트 — 한 요청의 파일 모두 합친 값, 계획서 1-5 "화면에서 파일 10MB 상한" · 제미나이 인라인 요청 20MB 안) */
 export const FILE_MAX_BYTES = 10 * 1024 * 1024;
+
+/**
+ * 한 요청의 파일 수(계획서 Mf8Qz3Lk6Rt2Wn9 4절). 사진 · 캡처 6장까지, PDF 는 1개까지(쪽 수를 미리 몰라 크기를 어림할 수 없다).
+ * 글자 자료(메모 · 워드 · 한글에서 뽑은 글)와 함께 보내면 파일은 5개까지(문서 1 + 캡처 5).
+ */
+export const FILES_MAX = 6;
+export const FILES_WITH_TEXT_MAX = 5;
+export const PDF_MAX = 1;
 /** base64 글자 수 상한(10MB 를 base64 로 쓴 길이) */
 export const FILE_MAX_BASE64 = Math.ceil(FILE_MAX_BYTES / 3) * 4;
 
-/** 요청 본문 상한(base64 10MB ≈ 13.4MB + 다른 칸 여유). Content-Length 가 넘으면 JSON 을 읽기 전에 거절한다 */
+/** 요청 본문 상한(base64 10MB ≈ 13.4MB + 글자 40,000자(UTF-8 약 120KB) + 다른 칸 여유). Content-Length 가 넘으면 JSON 을 읽기 전에 거절한다 */
 export const BODY_MAX_BYTES = 15 * 1024 * 1024;
 
 /** Content-Length 머리가 상한을 넘나. 없거나 숫자 꼴이 아니면 false(그때는 parseRequest 의 글자 · 파일 크기 검사가 막는다) */
@@ -135,8 +152,8 @@ export const EXTRACT_LIMITS = {
   cols: 6,
   cell: 60,
   caption: 40,
-  /** 반 수(post-template.ts MAX_CLASSES 와 같음) · 일정 수 · 칸 값 글자 수 · quote 글자 수 */
-  classes: 20,
+  /** 반 수(계획서 Mf8Qz3Lk6Rt2Wn9 3절 (나) — post-template.ts MAX_CLASSES 를 40 으로 올리는 P4 와 같은 값) · 일정 수 · 칸 값 글자 수 · quote 글자 수 */
+  classes: 40,
   dates: 30,
   value: 60,
   quote: 200,
@@ -147,7 +164,11 @@ export const EXTRACT_LIMITS = {
   omittedItem: 100,
 } as const;
 
-/** 만들 글 종류 제안(계획서 1-5 일반 구조 kind_suggest). free = 정해진 틀에 안 맞는 자유 글 */
-export const KINDS = ['class_open', 'event_notice', 'newsletter', 'general_notice', 'admission_story', 'class_look', 'free'] as const;
+/**
+ * 만들 글 종류 제안(계획서 1-5 일반 구조 kind_suggest). free = 정해진 틀에 안 맞는 자유 글.
+ * center_misc = 센터 이모저모(틀 없는 센터 이야기 — 화면이 틀 없는 글로 보낸다), study_note = 학습노트 및 우수일기
+ * (계획서 Mf8Qz3Lk6Rt2Wn9 1절 — 수업 살펴보기 · 학습노트는 화면이 사진 가리기가 있는 글 만들기로 안내한다).
+ */
+export const KINDS = ['class_open', 'event_notice', 'newsletter', 'general_notice', 'admission_story', 'class_look', 'study_note', 'center_misc', 'free'] as const;
 export type Kind = (typeof KINDS)[number];
 export const isKind = (v: unknown): v is Kind => typeof v === 'string' && (KINDS as readonly string[]).includes(v);
