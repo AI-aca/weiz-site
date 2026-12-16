@@ -3,13 +3,15 @@
  * 사람 이름 물음 상자(./ai-ask.ts)와 같은 틀(묶음 role=group · 남은 수 role=status · 세로 쌓기 · 44px)이고 모양만 다르다 — ai-ask 는 그대로 둔다(시험이 묶여 있음).
  *
  * - 물음 카드: 물음 글 · 고르는 답 단추(세로, aria-pressed) · [직접 한 줄로](누르면 60자 칸) · [모름 · 건너뛰기].
+ *   고르는 답이 없는 물음은 60자 칸을 처음부터 연다(ownOpen — 누를 단추가 [직접 한 줄로]뿐이라 한 번 더 누르게 하지 않는다).
+ * - 상자 안내 글 id 는 LOOK_ASK_HELP_ID: 상자가 열린 동안 아래 고정 줄 [다음]은 옅은 단추로 막고 이 글을 까닭으로 잇는다(진한 단추는 [이 답으로 글 만들기] 하나).
  * - [이 답으로 글 만들기]: 모두 답하거나 건너뛰었을 때만 보낸다. 남은 물음이 있으면 첫 남은 물음으로 초점 + 한 줄 안내.
  * - [모두 건너뛰고 짧게 만들기]: 답 없이 보낸다(있는 자료만으로 짧게 — 서버 short).
  * - 고를 때마다 그 카드와 남은 수만 다시 그린다(초점이 튀지 않게).
  * data-look-ask · data-look-q · data-look-choice · data-look-own · data-look-own-input · data-look-skip · data-look-left · data-look-use · data-look-skipall 로 시험한다.
  */
 import { h, uid } from './dom.ts';
-import { LOOK_TEXT, openQuestions, picked, type LookPick, type LookQuestion } from './ai-look.ts';
+import { LOOK_ASK_HELP_ID, LOOK_TEXT, openQuestions, ownOpen, picked, type LookPick, type LookQuestion } from './ai-look.ts';
 
 export interface QuestionBoxOptions {
   questions: readonly LookQuestion[];
@@ -58,9 +60,8 @@ export function questionBox(o: QuestionBoxOptions): HTMLElement {
           c,
         ),
       );
-      const ownOpen = Boolean(p.text !== undefined && !p.skip);
       const inputId = uid('look-own');
-      const own = ownOpen
+      const own = ownOpen(q, p)
         ? (() => {
             const input = h('input', { id: inputId, type: 'text', class: 'adm-input', maxlength: 60, value: p.text ?? '', 'data-look-own-input': '', enterkeyhint: 'done' });
             input.addEventListener('input', () => {
@@ -110,7 +111,7 @@ export function questionBox(o: QuestionBoxOptions): HTMLElement {
     'section',
     { class: 'adm-section adm-look-ask', 'aria-labelledby': headId, 'data-look-ask': String(o.questions.length) },
     h('h2', { class: 'adm-h2', id: headId, tabindex: -1, 'data-look-ask-title': '' }, t.askTitle(o.questions.length)),
-    h('p', { class: 'adm-help' }, t.askHelp),
+    h('p', { class: 'adm-help', id: LOOK_ASK_HELP_ID }, t.askHelp),
     o.filled ? h('p', { class: 'adm-help', 'data-look-ask-before': String(o.filled) }, t.askBefore) : null,
     left,
     ...o.questions.map(card),

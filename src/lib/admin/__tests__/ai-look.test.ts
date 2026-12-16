@@ -21,6 +21,7 @@ import {
   lookPlace,
   lookRestart,
   openQuestions,
+  ownOpen,
   readLookResponse,
   rememberPicks,
   withLookConcept,
@@ -168,6 +169,16 @@ test('answersOf · openQuestions: 한 줄 답이 고른 답보다 앞서고, 건
   ]);
   assert.equal(answersOf(QS, { q1: { pick: '중1', text: '중3' } })[0].answer, '중3');
   assert.deepEqual(answersOf(QS, picks, true).map((a) => a.answer), [null, null]);
+});
+
+test('ownOpen: 고르는 답이 없는 물음은 한 줄 칸을 처음부터 연다 · 고르는 답이 있으면 [직접 한 줄로]를 눌러야 · 건너뛴 동안은 닫음', () => {
+  assert.equal(ownOpen(QS[1], undefined), true, '고르는 답 0개 물음인데 [직접 한 줄로]를 눌러야 칸이 열림');
+  assert.equal(ownOpen(QS[1], { text: '[가짜] 녹았다' }), true);
+  assert.equal(ownOpen(QS[1], { skip: true }), false);
+  assert.equal(ownOpen(QS[0], undefined), false, '고르는 답이 있는 물음은 그대로');
+  assert.equal(ownOpen(QS[0], { pick: '중1' }), false);
+  assert.equal(ownOpen(QS[0], { text: '' }), true);
+  assert.equal(ownOpen(QS[0], { skip: true }), false);
 });
 
 test('rememberPicks: 같은 물음 글(빈칸 무시)이 다시 오면 앞서 고른 답을 채운다', () => {
