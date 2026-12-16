@@ -688,7 +688,7 @@ function askOfHit(x: AiHitView): AskItem {
   return at < 0 ? askAt(x.match, 0, x.match.length, x.match, String(x.field), x.why) : askAt(x.sentence, at, at + x.match.length, x.match, String(x.field), x.why);
 }
 /** "이름입니다"라고 답한 AI 문장 쪽 낱말 → 막는 걸림 */
-const WHY_ANSWERED_NAME = '사람 이름이라고 답한 낱말입니다. AI 문장에는 사람 이름을 쓰지 않습니다.';
+const WHY_ANSWERED_NAME = '사람 이름이라고 답한 낱말입니다. AI 글에는 사람 이름을 쓰지 않습니다.';
 
 /**
  * 답을 결과에 적용한다(AI 문장 쪽 물음). base = 답과 상관없는 막는 걸림, asks = 답과 상관없는 의심 물음.

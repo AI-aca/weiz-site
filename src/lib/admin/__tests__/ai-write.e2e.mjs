@@ -46,9 +46,9 @@ const FINAL = '자동 검사를 3번 통과하지 못했습니다. 아래 글을
 const MEMO = '[가짜] 여름 특강 반을 새로 엽니다. 문의 010-1234-5678';
 /** 걸린 초안 본문 · 이유(아래 REJECTED) */
 const REJ_BODY = '가짜 안내입니다. 토요일 오전에 시작합니다.';
-const REJ_WHY = '원칙 1: AI 문장에는 요일 · 때를 쓰지 않습니다.';
+const REJ_WHY = '원칙 1: AI 글에는 요일 · 때를 쓰지 않습니다.';
 /** 화면에 보이는 이유 — 옛 서버 응답 · 옛 기록의 "원칙 1:" 같은 내부 용어는 빼고 보인다(2026-12-09) */
-const REJ_SHOWN = 'AI 문장에는 요일 · 때를 쓰지 않습니다.';
+const REJ_SHOWN = 'AI 글에는 요일 · 때를 쓰지 않습니다.';
 /** 걸린 문장 남음 막음 문구(../ai-sources.ts LEFT_TEXT.blocked 와 같아야 함) */
 const LEFT_BLOCKED = (act) => `AI 초안에서 자동 검사에 걸린 문장이 고치지 않은 채 남아 있어 ${act}하지 않았습니다. 아래 문장을 고치거나 지운 뒤 다시 누르세요.`;
 const PASSED = (n, left) => ({
