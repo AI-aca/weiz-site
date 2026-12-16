@@ -22,7 +22,7 @@
 import type { AdminContext, Mount } from '../boot';
 import { emptyText, errorText, formatDateTime, h, notice, toast, uid } from '../dom';
 import { previewPane } from '../editor/preview';
-import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, rosterSummary, verdictText, type CheckField, type CheckHit } from '../publish-check';
+import { centerPhones, checkList, confirmGate, nameHits, nameUi, notNameStore, postCheckFields, publishCheck, rosterSummary, verdictText, type CheckField, type CheckHit } from '../publish-check';
 import { KIND_LABEL, KIND_ORDER, loadQueue, queueCard, refreshNavCount, resultTitle, sortQueue, type QueueItem, type QueueKind } from '../review-queue';
 import {
   ACTION_LABEL,
@@ -272,7 +272,22 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   const gate = confirmGate();
   // 명단 글(내신 우수자 명단)이면 검사 칸 맨 위에 요약 한 줄(명단 몇 명 · 가린 이름 꼴 · 90점 미만)
   const roster = part === 'post' ? rosterSummary(fields.find((f) => f.label === '본문')?.text) : null;
-  let checkListEl = checkList(runCheck(), { roster });
+  // 사람 이름 줄(글만, W-HUB 에서 받은 글은 그 흐름대로 참고 경고만): 검사 모듈을 늦게 받는다 — 그동안 "검사하는 중…", 다 재면 목록. [이름입니다 · 고치러 가기] = [고쳐서 공개]
+  const names = part === 'post' && from !== 'whub' ? notNameStore(ctx.supabase) : null;
+  let checkListEl: HTMLElement = names ? h('p', { class: 'adm-count', role: 'status', 'data-check-loading': '' }, '검사하는 중…') : checkList(runCheck(), { roster });
+  const ui = names ? nameUi(names, { postId: () => row.id as number | string, redraw: () => void withNames().then(showList), fix: () => void act('fix-publish'), failed: (t) => fail(t) }) : null;
+  // 글 내용은 이 화면에서 바뀌지 않으므로 이름 줄은 열 때 · 답할 때만 잰다([공개]는 잰 값을 바로 쓴다 — 아직 재는 중이면 기다린다)
+  let nameList: CheckHit[] | null = names ? null : [];
+  const withNames = async (): Promise<CheckHit[]> => {
+    if (names) nameList = await nameHits(fields, names, row.id as number | string);
+    return [...runCheck(), ...(nameList ?? [])];
+  };
+  const showList = (hits: CheckHit[]) => {
+    const next = checkList(hits, { roster, names: ui });
+    checkListEl.replaceWith(next);
+    checkListEl = next;
+  };
+  if (names) void withNames().then(showList);
   // 참고 경고(글만): 사람 이름 의심 · 말투 — 공개를 막지 않는다. 검사 모듈은 늦게 받는다(../review-warnings.ts)
   const warnBox = part === 'post' ? h('div', { class: 'adm-review-warn', 'data-review-warn': 'loading' }, h('p', { class: 'adm-help' }, '참고 경고(사람 이름 · 말투)를 재는 중…')) : null;
   const checkBox = h(
@@ -490,10 +505,8 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
       const soon = part === 'post' ? templateBlockText(row.template) : null;
       if (soon) return fail(soon);
       // 공개: 저장 전 자동 검사를 한 번 더. 금지 문구·개인정보는 막고, 대괄호 글자만 걸렸으면 한 번 더 눌러야 공개.
-      const hits = runCheck();
-      const nextList = checkList(hits, { roster });
-      checkListEl.replaceWith(nextList);
-      checkListEl = nextList;
+      const hits = nameList ? [...runCheck(), ...nameList] : await withNames();
+      showList(hits);
       // 걸린 AI 초안의 문장이 그대로 남았으면 공개하지 않는다(글 만들기 화면 · 글 목록 편집기와 같은 비교). 대괄호 확인보다 먼저.
       if (aiLeft.length) return fail(REVIEW_TEXT.publishBlocked);
       if (sourceFailed) return fail(REVIEW_TEXT.sourceFailed);

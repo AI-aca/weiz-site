@@ -92,6 +92,16 @@ function reviewRow(id, status, extra = {}) {
   };
 }
 
+/** 사람 이름 줄(최종 점검 2부 — publish-check.ts): 걸린 낱말마다 [이름이 아닙니다]를 눌러야 공개된다(시험 글의 이름은 모두 지어낸 가짜) */
+async function answerNotNames(page, scope = '[data-review-check]') {
+  const sel = `${scope} [data-action="name-no"]`;
+  await page.locator(`${scope} [data-publish-check]`).waitFor();
+  for (let n = await page.locator(sel).count(); n > 0; n = await page.locator(sel).count()) {
+    await page.locator(sel).first().click();
+    await page.waitForFunction(([q, k]) => document.querySelectorAll(q).length < k, [sel, n]);
+  }
+}
+
 /**
  * 버튼 묶음 검사: 버튼 글자가 한 줄(꺾이지 않음) · 넘치지 않음 · 높이 52px 이상 · 화면 안 · 서로 겹치지 않음.
  * 글자 줄 수는 버튼 안 글자의 줄 상자(Range.getClientRects) 윗변이 몇 가지인지로 센다.
@@ -1277,6 +1287,7 @@ async function main() {
         assert.equal(log.filter((l) => l.method === 'PATCH').length, 0);
         await page.goto(`${BASE}/admin/review/#post-34`);
         await page.locator('[data-review-warn="warn"]').waitFor();
+        await answerNotNames(page);
         await page.getByRole('button', { name: '공개', exact: true }).click();
         await page.waitForURL(/\/admin\/review\/#?$/);
         await page.getByText('공개했습니다.', { exact: false }).waitFor();
@@ -1312,6 +1323,7 @@ async function main() {
         await page.locator('[data-review-check]').scrollIntoViewIfNeeded();
         await page.screenshot({ path: path.join(OUT, `rework2-fail-post-${width}.png`) });
         await checkScreen(page, `모듈 실패 글 확인 ${width}`, width);
+        await answerNotNames(page);
         await page.getByRole('button', { name: '공개', exact: true }).click();
         await page.getByText('공개했습니다.', { exact: false }).waitFor();
         assert.deepEqual(log.filter((l) => l.method === 'PATCH').pop().body, { status: 'published' });

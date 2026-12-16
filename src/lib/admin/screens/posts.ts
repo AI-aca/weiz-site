@@ -40,7 +40,7 @@ import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
-import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, verdictText } from '../publish-check';
+import { centerPhones, checkList, confirmGate, nameField, nameFixText, nameHits, nameUi, notNameStore, postCheckFields, publishCheck, verdictText } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import { LEFT_TEXT, leftLine, leftoverHits, loadAiSources } from '../ai-sources';
 import { templateGate, writeOpens } from '../template-gate';
@@ -852,14 +852,20 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
      * 대괄호 글자만 걸렸으면 같은 내용으로 한 번 더 누를 때 false(공개 진행).
      */
     const gate = confirmGate();
-    async function blocked(content: Parameters<typeof postCheckFields>[0]): Promise<boolean> {
+    // 사람 이름 줄(../publish-check.ts nameHits): 확인 요청(request)에도 돈다 — 다른 검사는 지금처럼 공개 때만. redraw = 답한 뒤 목록만 다시 그림
+    const names = notNameStore(ctx.supabase);
+    async function blocked(content: Parameters<typeof postCheckFields>[0], request = false, redraw = false): Promise<boolean> {
       form.querySelector('[data-check-report]')?.remove();
-      const hits = publishCheck(postCheckFields(content), { allowPhones: await centerPhones(ctx.supabase) });
-      if (gate.pass(hits)) return false;
-      const report = h('div', { class: 'adm-check-report', 'data-check-report': '' }, h('p', { class: 'adm-check-report__t' }, '자동 검사'), checkList(hits));
+      const fields = postCheckFields(content);
+      const hits = [...(request ? [] : publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase) })), ...(await nameHits(fields, names, row?.id))];
+      if (!redraw && gate.pass(hits)) return false;
+      const fix = (x: { field: string; match: string }) => fail(nameFixText(x.match), form.querySelector<HTMLElement>(`[data-field="${nameField(x.field) ?? 'title'}"]`));
+      const ui = nameUi(names, { postId: () => row?.id, redraw: () => void blocked(content, request, true), fix, failed: fail });
+      const report = h('div', { class: 'adm-check-report', 'data-check-report': '' }, h('p', { class: 'adm-check-report__t' }, '자동 검사'), checkList(hits, { names: ui }));
       notes.before(report);
+      if (redraw) return true;
       // 문구(버튼 바로 위)로 스크롤한다. 걸린 문장 목록은 그 바로 위에 붙어 있다.
-      fail(verdictText(hits));
+      fail(request ? verdictText(hits).replace('공개하지 않았습니다', '확인 요청하지 않았습니다') : verdictText(hits));
       return true;
     }
 
@@ -922,7 +928,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       const tdata = templateData();
       // 걸린 AI 초안 남음(막음)을 대괄호 확인(한 번 더 누르면 진행)보다 먼저 본다
       if (next !== 'draft' && (await aiLeftBlocked({ title: t, summary: summary.value, body: bodyArea.value }, ACTION_LABEL[action]))) return;
-      if (next === 'published' && (await blocked({ title: t, summary: summary.value, body: bodyArea.value, images: photos.images(), attachments: files, template, template_data: tdata }))) return;
+      if (next !== 'draft' && (await blocked({ title: t, summary: summary.value, body: bodyArea.value, images: photos.images(), attachments: files, template, template_data: tdata }, next !== 'published'))) return;
+      await names.save(row?.id);
       const images = photos.images();
       const payload = postPayload({
         type,

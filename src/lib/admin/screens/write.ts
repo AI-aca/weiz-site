@@ -146,7 +146,7 @@ import { ALLOWED_TEXT, aiAllowedBox, needsRefConfirm } from '../ai-allowed';
 import { ADM_TEXT, admissionClean, admissionFields, admissionProblem, admissionRaw, type AdmissionPanel } from '../editor/admission-fields';
 import type { AiRequestTemplate } from '../ai-sources';
 import { MF_TEXT } from '../make-from-read';
-import { centerPhones, checkList, confirmGate, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
+import { centerPhones, checkList, confirmGate, nameField, nameFixText, nameHits, nameUi, notNameStore, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, returnReason, statusOf, statusPayload } from '../review';
 import { updatePostIfSame } from '../save';
@@ -452,6 +452,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   /** 이 화면을 열 때 이미 공개된 글이었는가(원장님 [저장] 뒤 안내 글자) */
   const wasPublished = row !== null && statusOf(row) === 'published';
   const gate = confirmGate();
+  /** 사람 이름 줄의 "이름이 아닙니다" 답(../publish-check.ts NotNameStore — 그 글에서 다시 묻지 않는다) */
+  const names = notNameStore(ctx.supabase);
   /**
    * AI 만들기 걸음 상태(이 화면에만 — 메모는 기기에 보관하지 않는다, 계획서 1-F 끝 줄).
    * left: 이 글에서 남은 [다시 만들기] 횟수(서버 tries_left 가 오면 그것). used: [이 문장 쓰기] · [직접 고쳐 쓰기]로 칸에 넣은 AI 문장.
@@ -2618,14 +2620,19 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   async function runCheck(): Promise<{ hits: CheckHit[]; p: Problem | null }> {
     // 설명회·간담회: 일정의 글자 칸(장소 · 대상)도 같은 자동 검사(일정 제목은 글 제목과 같은 값이라 한 번만 본다)
     const evFields = isEv() ? eventCheckTexts({ location: state.event.location, target: state.event.target }).filter((f) => f.label !== '일정 제목') : [];
-    const hits = publishCheck([...postCheckFields({ ...current(), template_data: tdata() }), ...evFields], { allowPhones: await centerPhones(ctx.supabase) });
+    const fields = [...postCheckFields({ ...current(), template_data: tdata() }), ...evFields];
+    // AI 칸 이름 물음에서 "이름이 아닙니다"로 답한 낱말은 이 글에서 다시 묻지 않는다(같은 답으로 기록)
+    for (const w of ai.answers.notNames) names.set(w, true);
+    const hits = [...publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase) }), ...(await nameHits(fields, names, row?.id))];
     return { hits, p: problems(true) };
   }
 
   function drawReport(report: HTMLElement, hits: CheckHit[], p: Problem | null): void {
     const month = isNl() ? nlMonth() : '';
     const tcheck = validateTemplate({ template: state.template, template_data: tdata(), newsletter_month: month ? `${month}-01` : null });
-    const items: HTMLElement[] = [checkList(hits)];
+    const redraw = () => void runCheck().then((x) => drawReport(report, x.hits, x.p));
+    const fix = (x: CheckHit) => showProblem({ step: 'info', field: nameField(x.field) ?? undefined, message: nameFixText(x.match) });
+    const items: HTMLElement[] = [checkList(hits, { names: nameUi(names, { postId: () => row?.id, redraw, fix, failed: (t) => fail(t) }) })];
     if (tcheck.kind === 'class_open' || tcheck.kind === 'newsletter') {
       const what = tcheck.kind === 'class_open' ? '반 목록' : '소식지 자료';
       items.push(
@@ -2744,6 +2751,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       }
       setBusy(true);
     }
+    // "이름이 아닙니다" 답: 운영실은 임시저장 글에만 기록할 수 있다 — 새 글이면 먼저 임시저장(답은 기록 실패여도 이 화면에서 지킨다)
+    if (names.dirty() && !row && !(await save('draft'))) return;
+    await names.save(row?.id);
     const saved = await save(action);
     if (!saved) return;
     // 원장님은 상태와 관계없이 쓸 수 있다(공개한 뒤 기록)

@@ -14,6 +14,10 @@
  *      [안내] · [모집] 같은 제목 머리말도 같은 모양이라, 걸리면 문장을 보여 주고 같은 버튼을 한 번 더 누르면 그대로 공개한다.
  *      글 본문 문법인 사진 자리([이미지 1])와 링크([글자](주소))는 처음부터 세지 않는다(src/lib/post-body.ts).
  *   1·2가 함께 걸렸으면 한 번 더 눌러도 막힌다.
+ * 사람 이름으로 보이는 낱말(person_name — 최종 점검 2부 꼭 고칠 것 1): 글 만들기 AI 칸 · 자료로 만들기 메모와 같은 이름 찾기(./name-check.ts).
+ *   글 화면(글 만들기 · 글쓰기 · 확인 대기)만 names 를 넘겨 돈다(nameHits — 검사 모듈을 늦게 받는다). 낱말마다 [이름입니다 · 고치러 가기] ·
+ *   [이름이 아닙니다]. 이름이 남아 있거나 답하지 않은 낱말이 있으면 막는다(임시저장은 된다). "이름이 아닙니다" 답은 그 글에서 다시 묻지 않는다
+ *   (NotNameStore — post_sources.score.name_check.not_names, 관리자만 읽는 표 · DB 변경 없음).
  * 학생 이름 추정(post-score F4)은 이름 후보를 어림으로 뽑는 규칙이라 공개를 막는 데는 쓰지 않는다.
  * 내신 우수자 명단(본문의 접는 명단 블록, post-body.ts roster):
  *   요약 한 줄(rosterSummary · checkList 의 roster 칸) — "명단 240명 · 가린 이름 꼴 모두 맞음 · 90점 미만 0명".
@@ -29,7 +33,7 @@ import { emailPattern, phoneKey, phonePattern, rrnPattern } from '../privacy-pat
 import { hiddenTextHits, stripHidden } from '../text-guard.ts';
 import { h } from './dom.ts';
 
-export type CheckKind = 'banned' | 'privacy' | 'hidden' | 'placeholder' | 'roster_name';
+export type CheckKind = 'banned' | 'privacy' | 'hidden' | 'placeholder' | 'roster_name' | 'person_name';
 
 export interface CheckField {
   /** 칸 이름(예: 제목 · 본문) */
@@ -53,6 +57,7 @@ export const CHECK_LABEL: Record<CheckKind, { ok: string; bad: (n: number) => st
   hidden: { ok: '보이지 않는 글자 없음', bad: (n) => `보이지 않는 글자 ${n}건` },
   placeholder: { ok: '[자리표시] 없음', bad: (n) => `대괄호 글자 ${n}건 · 자리표시인지 확인` },
   roster_name: { ok: '명단 이름 모두 가린 꼴', bad: (n) => `명단에 가리지 않은 이름 ${n}건` },
+  person_name: { ok: '사람 이름으로 보이는 낱말 없음', bad: (n) => `사람 이름으로 보이는 낱말 ${n}건` },
 };
 
 /** 명단 이름 줄 이유 · 확인 문구 */
@@ -97,6 +102,20 @@ export function rosterSummaryLine(s: RosterSummary): string {
 }
 
 export const BLOCKED_TEXT = '자동 검사에 걸려 공개하지 않았습니다. 걸린 문장을 고친 뒤 다시 누르세요.';
+/** 사람 이름 줄만 막았을 때(다른 막는 검사는 통과) */
+export const NAME_BLOCKED_TEXT = '사람 이름으로 보이는 낱말이 있어 공개하지 않았습니다. 자동 검사의 낱말마다 [이름입니다 · 고치러 가기]나 [이름이 아닙니다]를 누르세요.';
+/** 사람 이름 줄 안내(제목 아래 한 번) */
+export const NAME_NOTE = '이름이면 그 칸에서 지우거나 가린 뒤(예: 김O현) 다시 누르세요. 이름이 아니면 [이름이 아닙니다]를 누르세요. 이 글에서는 다시 묻지 않습니다.';
+/** [이름입니다 · 고치러 가기]를 눌렀을 때 칸 아래에 보일 말 */
+export const nameFixText = (word: string): string => `"${word}" — 사람 이름이면 지우거나 가린 꼴(예: 김O현)로 바꾼 뒤 다시 누르세요.`;
+export const NAME_TEXT = {
+  yes: '이름입니다 · 고치러 가기',
+  no: '이름이 아닙니다',
+  answered: (words: string) => `이름이 아니라고 답한 낱말: ${words}`,
+  undo: '답 바꾸기',
+  loadFailed: '사람 이름 검사를 불러오지 못했습니다. 새로 고침 한 뒤 다시 누르세요.',
+  saveFailed: (e: string) => `"이름이 아닙니다" 답을 저장하지 못했습니다. 이 화면에서는 다시 묻지 않지만, 다시 열면 또 묻습니다. ${e}`,
+} as const;
 export const CONFIRM_TEXT = '대괄호 글자가 있습니다. 채우지 않은 자리표시이면 고치세요. 일부러 쓴 대괄호이면 같은 버튼을 한 번 더 누르면 그대로 공개합니다.';
 /** 실제 동작이 저장인 길(공개 중인 줄을 고쳐 [저장]): 마지막 낱말만 "저장" */
 export const CONFIRM_SAVE_TEXT = CONFIRM_TEXT.replace(/공개합니다.$/, '저장합니다.');
@@ -125,6 +144,10 @@ export function verdict(hits: CheckHit[]): CheckVerdict {
  */
 export function verdictText(hits: CheckHit[], action: 'publish' | 'save' = 'publish'): string {
   const v = verdict(hits);
+  if (v === 'blocked' && hits.some((x) => x.kind === 'person_name' && !x.match)) return NAME_TEXT.loadFailed;
+  if (v === 'blocked' && hits.filter(blocks).every((x) => x.kind === 'person_name')) {
+    return action === 'save' ? NAME_BLOCKED_TEXT.replace('공개하지 않았습니다', '저장하지 않았습니다') : NAME_BLOCKED_TEXT;
+  }
   if (v === 'confirm' && hits.some((x) => x.kind === 'roster_name')) {
     return action === 'save' ? ROSTER_CONFIRM_TEXT.replace(/공개합니다.$/, '저장합니다.') : ROSTER_CONFIRM_TEXT;
   }
@@ -285,8 +308,9 @@ export function placeholderLine(hit: CheckHit): string {
  * 검사 결과 목록(종류마다 통과 ✓ / 막힘 ! / 확인 ? + 걸린 문장). data-publish-check(ok · blocked · confirm) ·
  * data-check-kind · data-state(done · bad · warn) 로 시험한다.
  */
-export function checkList(hits: CheckHit[], options: { roster?: RosterSummary | null } = {}): HTMLElement {
+export function checkList(hits: CheckHit[], options: { roster?: RosterSummary | null; names?: NameUi | null } = {}): HTMLElement {
   const roster = options.roster ?? null;
+  const names = options.names ?? null;
   // 명단 요약 한 줄(명단 글일 때만, 맨 위): 가린 꼴이 아닌 이름 · 90점 미만이 있으면 노란 확인 표시
   const rosterItem = roster
     ? h(
@@ -303,6 +327,8 @@ export function checkList(hits: CheckHit[], options: { roster?: RosterSummary | 
     (Object.keys(CHECK_LABEL) as CheckKind[]).map((kind) => {
       const mine = hits.filter((x) => x.kind === kind);
       if ((kind === 'hidden' || kind === 'roster_name') && !mine.length) return null; // 걸릴 때만 보인다
+      // 사람 이름 줄은 걸렸거나 "이름이 아닙니다"로 답한 낱말이 있을 때만 보인다(숨은 글자 · 명단 이름 줄과 같게)
+      if (kind === 'person_name') return mine.length || names?.answered().length ? nameItem(mine, names) : null;
       const state = !mine.length ? 'done' : kind === 'placeholder' || kind === 'roster_name' ? 'warn' : 'bad';
       return h(
         'li',
@@ -321,6 +347,173 @@ export function checkList(hits: CheckHit[], options: { roster?: RosterSummary | 
       );
     }),
   );
+}
+
+/**
+ * 사람 이름 줄(data-check-kind person_name): 낱말마다 "낱말" — 칸 · 문장(낱말에 표시) · [이름입니다 · 고치러 가기] [이름이 아닙니다].
+ * 모양은 AI 칸 이름 물음 상자(../ai-ask.ts)와 같은 클래스(adm-ask__*). 단추는 names(NameUi)를 넘긴 화면에서만 보인다.
+ * "이름이 아닙니다"로 답한 낱말은 아래에 한 줄씩 [답 바꾸기]와 함께 보인다(잘못 누른 답을 되돌리게).
+ */
+function nameItem(mine: CheckHit[], names: NameUi | null): HTMLElement {
+  const answered = names?.answered() ?? [];
+  const btn = (label: string, action: string, key: string, onclick: () => void, primary = false) =>
+    h('button', { type: 'button', class: `adm-btn${primary ? ' adm-btn--primary' : ''}`, 'data-action': action, 'aria-describedby': `adm-name-${key}`, onclick }, label);
+  const row = (x: CheckHit) => {
+    if (!x.match) return h('li', { class: 'adm-ask__item', 'data-check-hit': '', 'data-name-failed': '' }, h('p', { class: 'adm-ask__word' }, x.why));
+    const m = x.sentence ? nameIn(x.sentence, x.match) : null;
+    return h(
+      'li',
+      { class: 'adm-ask__item', 'data-check-hit': '', 'data-name-hit': x.match },
+      h(
+        'div',
+        { id: `adm-name-${x.match}` },
+        h('p', { class: 'adm-ask__word' }, h('strong', {}, `"${x.match}"`), ` — ${x.field}`),
+        x.sentence ? h('p', { class: 'adm-ask__ctx' }, m ? [x.sentence.slice(0, m.index), h('mark', {}, m.text), x.sentence.slice(m.index + m.text.length)] : x.sentence) : null,
+      ),
+      names
+        ? h(
+            'div',
+            { class: 'adm-ask__btns' },
+            btn(NAME_TEXT.yes, 'name-yes', x.match, () => names.onFix(x), true),
+            btn(NAME_TEXT.no, 'name-no', x.match, () => names.onNo(x.match)),
+          )
+        : null,
+    );
+  };
+  const state = mine.length ? 'bad' : 'done';
+  return h(
+    'li',
+    { 'data-state': state, 'data-check-kind': 'person_name' },
+    h('span', { class: 'adm-progress__ic', 'aria-hidden': 'true' }, state === 'done' ? '✓' : '!'),
+    h(
+      'div',
+      {},
+      h('p', { class: 'adm-progress__t' }, mine.length ? CHECK_LABEL.person_name.bad(mine.length) : CHECK_LABEL.person_name.ok),
+      mine.length ? h('p', { class: 'adm-help', 'data-check-note': '' }, NAME_NOTE) : null,
+      mine.length ? h('ul', { class: 'adm-ask__list' }, mine.map(row)) : null,
+      answered.length && names
+        ? h(
+            'ul',
+            { class: 'adm-ask__list', 'data-name-answered': '' },
+            answered.map((w) =>
+              h('li', { class: 'adm-ask__item', 'data-name-no': w }, h('p', { class: 'adm-ask__ans', id: `adm-name-${w}` }, NAME_TEXT.answered(w)), h('div', { class: 'adm-ask__btns' }, btn(NAME_TEXT.undo, 'name-undo', w, () => names.onUndo(w)))),
+            ),
+          )
+        : null,
+    ),
+  );
+}
+
+/** 문장 안의 낱말 자리(글자 사이 빈칸 하나까지) */
+function nameIn(sentence: string, key: string): { index: number; text: string } | null {
+  const m = new RegExp([...key].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s?'), 'u').exec(sentence);
+  return m ? { index: m.index, text: m[0] } : null;
+}
+
+// ── 사람 이름 줄: 답 보관 · 화면 연결 ─────────────────────────────
+
+/** 검사 결과 목록의 사람 이름 단추가 부르는 것(화면이 만든다 — nameUi) */
+export interface NameUi {
+  answered(): string[];
+  onFix(hit: CheckHit): void;
+  onNo(key: string): void;
+  onUndo(key: string): void;
+}
+
+/**
+ * "이름이 아닙니다" 답 보관: 화면 메모리 + 글 번호가 있으면 post_sources.score.name_check.not_names(관리자만 읽는 표 — DB 변경 없음).
+ * 운영실은 임시저장 글에만 post_sources 를 쓸 수 있다(정책 post_sources_write) — 그래서 글 만들기 화면은 확인 요청 전에 임시저장 · 기록 순서로 둔다.
+ * 다른 칸(input · memo · ai_output)은 건드리지 않는다(upsert 는 넘긴 칸만 고친다). score 의 다른 값은 읽어서 그대로 둔다.
+ */
+export interface NotNameStore {
+  list(): string[];
+  /** 글 번호가 바뀌었을 때만 한 번 읽는다(못 읽으면 메모리 답만) */
+  load(postId: number | string | null | undefined): Promise<void>;
+  set(key: string, notName: boolean): void;
+  /** 메모리 답을 그 글 기록에 쓴다(바뀐 것이 없으면 쓰지 않음). 실패하면 오류 글자 */
+  save(postId: number | string | null | undefined): Promise<string | null>;
+  dirty(): boolean;
+}
+
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+/** post_sources.score 에서 "이름 아님" 답(모양이 다르면 빈 목록) */
+export function readNotNames(score: unknown): string[] {
+  const list = obj(obj(score).name_check).not_names;
+  return Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string' && x.trim() !== '').slice(0, 200) : [];
+}
+
+export function notNameStore(supabase: SupabaseClient): NotNameStore {
+  let list: string[] = [];
+  let loadedFor: string | null = null;
+  let changed = false;
+  const readScore = async (id: number | string) => {
+    const { data, error } = await supabase.from('post_sources').select('score').eq('post_id', id).maybeSingle();
+    return { score: error ? null : obj(data).score ?? null, error };
+  };
+  return {
+    list: () => [...list],
+    dirty: () => changed,
+    async load(postId) {
+      if (postId === null || postId === undefined || loadedFor === String(postId)) return;
+      loadedFor = String(postId);
+      const { score } = await readScore(postId);
+      list = [...new Set([...list, ...readNotNames(score)])];
+    },
+    set(key, notName) {
+      if (list.includes(key) === notName) return;
+      list = notName ? [...list, key] : list.filter((x) => x !== key);
+      changed = true;
+    },
+    async save(postId) {
+      if (!changed || postId === null || postId === undefined) return null;
+      const { score, error: readError } = await readScore(postId);
+      if (readError) return readError.message ?? '읽기 오류';
+      const next = { ...obj(score), name_check: { not_names: list } };
+      const { error } = await supabase.from('post_sources').upsert({ post_id: postId, score: next }, { onConflict: 'post_id' });
+      if (error) return error.message ?? '저장 오류';
+      changed = false;
+      loadedFor = String(postId);
+      return null;
+    },
+  };
+}
+
+/**
+ * 글 화면용 연결: 답하면 기억하고(글 번호가 있으면 바로 기록) redraw() 로 검사를 다시 돌린다. fix(hit) = 그 칸으로 초점.
+ * failed(e) = 기록 실패 알림(답은 이 화면 메모리에 남는다).
+ */
+export function nameUi(store: NotNameStore, o: { postId: () => number | string | null | undefined; redraw: () => void; fix: (hit: CheckHit) => void; failed?: (text: string) => void }): NameUi {
+  const answer = (key: string, notName: boolean) => {
+    store.set(key, notName);
+    o.redraw();
+    void store.save(o.postId()).then((e) => {
+      if (e) o.failed?.(NAME_TEXT.saveFailed(e));
+    });
+  };
+  return {
+    answered: () => store.list(),
+    onFix: (hit) => o.fix(hit),
+    onNo: (key) => answer(key, true),
+    onUndo: (key) => answer(key, false),
+  };
+}
+
+/** 사람 이름 줄 검사(검사 모듈을 늦게 받는다). store 가 있으면 그 글의 답을 먼저 읽는다 */
+export async function nameHits(fields: CheckField[], store: NotNameStore | null, postId?: number | string | null): Promise<CheckHit[]> {
+  await store?.load(postId);
+  try {
+    const m = await import('./name-check.ts');
+    return m.personNameHits(fields, store?.list() ?? []);
+  } catch {
+    // 검사 모듈을 받지 못하면 막는다(이름이 그대로 나가지 않게) — 낱말 없는 한 줄(match '')
+    return [{ kind: 'person_name', field: '', sentence: '', match: '', why: NAME_TEXT.loadFailed }];
+  }
+}
+
+/** 칸 이름 → 글 만들기 · 글쓰기 화면의 칸(data-field). 틀 칸 · 사진 설명은 null(그 걸음으로만 간다) */
+export function nameField(label: string): 'title' | 'summary' | 'body' | null {
+  return label === '제목' ? 'title' : label === '요약' ? 'summary' : label === '본문' ? 'body' : null;
 }
 
 /** 센터 대표 전화(허용 목록). 못 읽으면 빈 목록(모든 전화번호를 막는다). */
