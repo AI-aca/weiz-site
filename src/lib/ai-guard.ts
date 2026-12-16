@@ -910,6 +910,8 @@ const MASKED_SURE_RE = new RegExp(`(?<![가-힣A-Za-z])(${MASKED_BODY}) ?(${ANY_
 const MASKED_SOFT_RE = new RegExp(`(?<![가-힣A-Za-z])(${SURNAME_HEAD}(?:${MASK_SOFT}[가-힣]|${MASK_SOFT}${MASK_SOFT}))${AFTER_NAME}`, 'gu');
 const MASKED_WHOLE_RE = new RegExp(`^${MASKED_BODY}$`, 'u');
 const isMaskedName = (s: string) => MASKED_WHOLE_RE.test(s) && startsWithSurname(s);
+/** 가운데를 가린 이름 꼴인가(가린 글자는 MASK_CH — docs/07 "가운데를 가린 이름"과 같은 목록). 공개 버튼 자동 검사의 이름 줄(admin/name-check.ts)이 가린 꼴을 빼는 데 쓴다 */
+export const isMaskedPersonName = (s: string): boolean => isMaskedName(s);
 
 /** 이름에 쓰지 않는 받침(겹받침 · ㄲ ㄷ ㅆ ㅈ ㅋ ㅌ ㅍ ㅎ) — 확실에서 의심으로 내리는 데만 쓴다(안 걸림으로 보내지 않음) */
 const NO_NAME_FINAL = new Set([2, 3, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 18, 20, 22, 24, 25, 26, 27]);
