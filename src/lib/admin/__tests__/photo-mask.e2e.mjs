@@ -157,6 +157,11 @@ async function publishClick(page) {
   if ((await err.count()) && /대괄호 글자가 있습니다/.test((await err.textContent()) ?? '')) await btn.click();
 }
 
+/** 지금 보이는 막힘 글(버튼 위 상자 · 칸 아래 글) */
+const errorsNow = (page) =>
+  page.evaluate(() => [...document.querySelectorAll('[data-post-error], [data-field-error]')].filter((e) => !e.hidden && e.textContent.trim()).map((e) => e.textContent.trim()).join(' / '));
+const PHOTO_GATE_OLD = (n) => `이 글의 사진 ${n}장은 얼굴 가리기를 거치지 않았습니다. 확인 요청 · 공개하려면 그 사진을 [빼기]로 빼고 원본을 [사진 고르기]로 다시 올려 가리기를 거쳐 주세요.`;
+
 /** 사진 칸 기록 배지(사진 차례대로) */
 const badges = (page) => page.locator('.adm-photo[data-status="ready"] [data-photo-badge]').allTextContents();
 
@@ -451,7 +456,8 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
       await checkScreen(page, `원장님 확인 사진 ${width}`, width);
       await publishClick(page);
       // "가린 곳 없음" 사진은 한 번 열어 봐야 한다 — 그 사진으로 초점 + 안내
-      await page.getByText('"가린 곳 없음" 사진은 한 번 크게 열어 봐야 공개할 수 있습니다: [이미지 2]', { exact: false }).first().waitFor();
+      await page.waitForTimeout(300);
+      assert.match(await errorsNow(page), /"가린 곳 없음" 사진은 한 번 크게 열어 봐야 공개할 수 있습니다: \[이미지 2\]/);
       assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-photo-open')), '2', '열지 않은 사진으로 초점');
       await page.locator('[data-photo-open="2"]').click();
       await page.locator('[data-photo-big][open]').waitFor();
@@ -615,7 +621,7 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [row] } });
     await page.goto(`${base}/admin/stories/#edit-780`);
     await page.locator('[data-photos]').waitFor();
-    assert.match(await page.locator('[data-unmasked-note]').textContent(), /^이 글의 사진 1장은 얼굴 가리기를 거치지 않았습니다/);
+    assert.deepEqual(await page.locator('[data-unmasked-note]').allTextContents(), [PHOTO_GATE_OLD(1)]);
     assert.equal(await page.locator('[data-attach-help]').textContent(), '첨부 파일에 학생 얼굴 · 이름이 보이면 올리지 마세요.');
     await page.getByRole('button', { name: '확인 요청', exact: true }).click();
     await page.getByText('가리기를 거치지 않은 사진이 있습니다([이미지 2])', { exact: false }).first().waitFor();
@@ -679,7 +685,8 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
       await fakeStore(r);
       const rlog = await mock(r, ref, { admin: OWNER, tables: { posts: [storyRow({ id: 782, status: 'pending', requested_at: '2026-12-16T01:00:00Z', body })], post_sources: [] } });
       await r.goto(`${base}/admin/review/#post-782`);
-      await r.locator('[data-review-photos]').waitFor();
+      await r.locator('[data-post-actions] [data-action="publish"]').waitFor();
+      assert.equal(await r.locator('[data-review-photos]').count(), 1, '본문 그림 줄만 있는 글에 사진 가림 칸이 없음');
       assert.deepEqual(await r.locator('[data-review-photos] .adm-photo__name').allTextContents(), ['본문 2번째 줄 그림']);
       assert.deepEqual(await r.locator('[data-review-photos] [data-photo-badge]').allTextContents(), ['가리기 안 거침']);
       await r.locator('[data-photo-seen]').check();
