@@ -1961,6 +1961,13 @@ test('사진 묶음 1~12장: 대체 주소(브라우저 그리기)에서도 장�
   await q.context.close();
 });
 
+/** 크게 보기가 닫혔나(3초 안) — 시간 초과 대신 단언으로 실패하게 */
+const lbClosed = (page) =>
+  page.waitForFunction(() => !document.querySelector('dialog.plb')?.open, null, { timeout: 3000 }).then(
+    () => true,
+    () => false,
+  );
+
 /** 크게 보기 창 상태 */
 const lb = (page) =>
   page.evaluate(() => {
@@ -2031,7 +2038,7 @@ test('크게 보기: 누를 때 조각을 받는다 · 원본 · 키보드(Enter
     assert.equal((await lb(page)).count, '1 / 6', '저절로 넘기지 않음');
     // Esc → 닫힘 · 기록 칸 되돌림 · 초점은 누른 사진으로
     await page.keyboard.press('Escape');
-    await page.waitForFunction(() => !document.querySelector('dialog.plb')?.open);
+    assert.equal(await lbClosed(page), true, '크게 보기가 닫히지 않음');
     s = await lb(page);
     assert.equal(s.locked, false, '잠금 풀림');
     await page.waitForFunction(() => !history.state?.plb);
@@ -2044,7 +2051,7 @@ test('크게 보기: 누를 때 조각을 받는다 · 원본 · 키보드(Enter
     await page.locator('dialog.plb[open]').waitFor();
     assert.equal((await lb(page)).count, '1 / 3', '첫 묶음(이어진 줄 3장)');
     await page.goBack();
-    await page.waitForFunction(() => !document.querySelector('dialog.plb')?.open);
+    assert.equal(await lbClosed(page), true, '크게 보기가 닫히지 않음');
     assert.equal(page.url(), url, '뒤로 가기가 글을 떠나지 않는다');
     await page.locator('h1', { hasText: src.title }).waitFor();
 
@@ -2053,7 +2060,7 @@ test('크게 보기: 누를 때 조각을 받는다 · 원본 · 키보드(Enter
     await page.locator('dialog.plb[open]').waitFor();
     assert.equal((await lb(page)).count, '1 / 3', '본문 아래 묶음은 그 묶음 안만 넘긴다');
     await page.mouse.click(2, Math.round((await page.viewportSize()).height / 2));
-    await page.waitForFunction(() => !document.querySelector('dialog.plb')?.open);
+    assert.equal(await lbClosed(page), true, '크게 보기가 닫히지 않음');
     await page.locator('.post-bundle').nth(1).locator('.post-bundle__item').first().click();
     await page.locator('dialog.plb[open]').waitFor();
     // 손가락처럼 왼쪽으로 밀기 → 다음 사진(창은 닫히지 않음)
@@ -2066,7 +2073,7 @@ test('크게 보기: 누를 때 조각을 받는다 · 원본 · 키보드(Enter
     assert.equal(s.open, true, '밀기 끝 누르기로 닫히지 않는다');
     assert.equal(s.count, '2 / 6', '왼쪽으로 밀면 다음');
     await page.getByRole('button', { name: '닫기' }).click();
-    await page.waitForFunction(() => !document.querySelector('dialog.plb')?.open);
+    assert.equal(await lbClosed(page), true, '크게 보기가 닫히지 않음');
     assert.deepEqual(errors, [], `${width}`);
     await context.close();
   }
@@ -2086,13 +2093,13 @@ test('크게 보기: 바로 보기 창(PostModal) 안에서도 — 창 위에 �
     assert.equal((await lb(page)).count, '3 / 6');
     await page.screenshot({ path: path.join(SHOTS, `lightbox-modal-${width}.png`) });
     await page.keyboard.press('Escape');
-    await page.waitForFunction(() => !document.querySelector('dialog.plb')?.open);
+    assert.equal(await lbClosed(page), true, '크게 보기가 닫히지 않음');
     assert.equal(await modal.count(), 1, 'Esc 는 크게 보기만 닫는다');
     assert.equal(new URL(page.url()).pathname, BUNDLE_PATH[252]);
     await modal.locator('.post-bundle').first().locator('.post-bundle__item').nth(1).click();
     await page.locator('dialog.plb[open]').waitFor();
     await page.goBack();
-    await page.waitForFunction(() => !document.querySelector('dialog.plb')?.open);
+    assert.equal(await lbClosed(page), true, '크게 보기가 닫히지 않음');
     assert.equal(await page.locator('dialog.pmodal[open]').count(), 1, '뒤로 가기 한 번은 크게 보기만 닫는다');
     assert.equal(new URL(page.url()).pathname, BUNDLE_PATH[252]);
     await page.goBack();
