@@ -106,7 +106,7 @@ import { templateCategory, templateGroups } from '../editor/template-pick';
 import { KEEP_NOTE, clearDraft, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { BODY_HELP, bodyField } from '../editor/body-field';
 import { LOOK_CONCEPT_TEXT, conceptCheckBox, conceptUndoBox, keepConcept, previewConcept, restoreConcept, withConcept } from '../editor/look-concept';
-import { autoStore, cleanupMedia, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
+import { autoStore, cleanupMedia, field, keepsOldMedia, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
 import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager, type Photos } from '../editor/photos';
 import { aiCoverPanel } from '../editor/ai-cover';
@@ -3681,9 +3681,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     return afterSave(result.data as Row);
   }
 
-  /** 서버 저장 뒤 공통: 빠진 파일 정리 · 기기 보관본 지움 · 서버 값으로 다시 채움 */
+  /** 서버 저장 뒤 공통: 빠진 파일 정리(공개된 적이 있는 글의 옛 파일은 남김) · 기기 보관본 지움 · 서버 값으로 다시 채움 */
   async function afterSave(saved: Row): Promise<Row> {
-    await cleanupMedia(ctx.supabase, original, state, fresh);
+    // row = 저장 전 글(새 글이면 null) — 아래에서 saved 로 바뀐다
+    await cleanupMedia(ctx.supabase, original, state, fresh, keepsOldMedia(row));
     fresh.clear();
     window.clearTimeout(timer);
     clearDraft(keyNow());

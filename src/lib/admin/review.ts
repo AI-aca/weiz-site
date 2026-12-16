@@ -9,6 +9,7 @@
  * - 상태만 바꾸는 동작(요청 취소 · 내리기 · 돌려보내기 · 확인 대기 글 공개)은 status(+사유)만 보낸다.
  *   트리거가 "내용이 그대로인지"를 보기 때문에 내용 칸을 함께 보내지 않는다.
  */
+import type { PostFile, PostImage } from '../posts';
 
 export type ReviewStatus = 'draft' | 'pending' | 'published';
 export type Role = 'owner' | 'manager';
@@ -185,4 +186,31 @@ export function resultPlan(role: Role, row: ReviewRow | null): ResultPlan {
   if (role === 'owner') return { label, toggle: row ? (shown ? 'unpublish' : 'publish') : null, locked: false, note: null, canDelete: row !== null, deleteNote: null };
   if (shown) return { label, toggle: 'unpublish', locked: true, note: RULE_TEXT.resultPublishedLocked, canDelete: false, deleteNote: RULE_TEXT.resultDeleteLocked };
   return { label, toggle: null, locked: false, note: RULE_TEXT.resultOwnerPublish, canDelete: row !== null, deleteNote: null };
+}
+
+// ── 저장 뒤 보관함 정리 판단(지우는 일은 editor/post-form.ts cleanupMedia) ──
+
+export interface MediaSet {
+  cover: string | null;
+  images: PostImage[];
+  files: PostFile[];
+}
+
+/**
+ * 저장 전 글이 지금 공개돼 있거나 한 번이라도 공개됐는가(published_at 은 DB 트리거만 적고, 내려도 남는다).
+ * 그런 글의 옛 사진 · 첨부 · 대표 이미지는 글에서 빼도 보관함에서 바로 지우지 않는다: 방문자 글 페이지는 빌드 때 만든 정적 페이지라
+ * 사이트를 다시 올리기 전까지 옛 파일 주소를 그대로 쓰고(지우면 그 자리가 깨져 보임), 실수로 뺀 파일을 되살릴 길도 남긴다.
+ */
+export const keepsOldMedia = (row: Readonly<Record<string, unknown>> | null | undefined): boolean =>
+  !!row && (row.status === 'published' || (typeof row.published_at === 'string' && row.published_at !== ''));
+
+/**
+ * 저장 뒤 보관함에서 지울 파일: 글에서 빠진 옛 파일(keepOld 면 지우지 않음) · 이번에 올렸지만 글에 넣지 않은 파일(늘 지움 — 서버 글에 붙은 적 없음).
+ * 사진의 작은 판(thumb)도 원본과 같이 남기고 같이 지운다.
+ */
+export function mediaToRemove(original: MediaSet, kept: MediaSet, fresh: Iterable<string>, keepOld: boolean): string[] {
+  const keep = new Set([kept.cover, ...kept.images.flatMap((i) => [i.url, i.thumb]), ...kept.files.map((f) => f.url)].filter(Boolean));
+  const was = [original.cover, ...original.images.flatMap((i) => [i.url, i.thumb]), ...original.files.map((f) => f.url)];
+  if (keepOld) for (const url of was) if (url) keep.add(url);
+  return [...new Set([...was, ...fresh])].filter((url): url is string => !!url && !keep.has(url));
 }
