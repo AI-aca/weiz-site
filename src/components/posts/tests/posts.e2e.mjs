@@ -1968,6 +1968,13 @@ const lbClosed = (page) =>
     () => false,
   );
 
+/** 크게 보기 사진(원본)을 받았나(5초 안) */
+const lbLoaded = (page) =>
+  page.waitForFunction(() => { const i = document.querySelector('dialog.plb[open] .plb__img'); return Boolean(i && i.complete && i.naturalWidth > 0); }, null, { timeout: 5000 }).then(
+    () => true,
+    () => false,
+  );
+
 /** 크게 보기 창 상태 */
 const lb = (page) =>
   page.evaluate(() => {
@@ -2026,7 +2033,7 @@ test('크게 보기: 누를 때 조각을 받는다 · 원본 · 키보드(Enter
     s = await lb(page);
     assert.equal(s.count, '1 / 6', '처음에서 멈춘다(돌아 넘기지 않음)');
     assert.equal(s.prevDisabled, true);
-    await page.waitForTimeout(150);
+    assert.equal(await lbLoaded(page), true, `${width}: 크게 보기 원본을 받았다`);
     await page.screenshot({ path: path.join(SHOTS, `lightbox-${width}.png`) });
     // Tab 은 창 안에서 돈다
     for (let i = 0; i < 5; i += 1) {
@@ -2091,6 +2098,7 @@ test('크게 보기: 바로 보기 창(PostModal) 안에서도 — 창 위에 �
     await modal.locator('.post-bundle').nth(1).locator('.post-bundle__item').nth(2).click();
     await page.locator('dialog.plb[open]').waitFor({ timeout: STALL_WAIT_MS });
     assert.equal((await lb(page)).count, '3 / 6');
+    assert.equal(await lbLoaded(page), true, `${width}: 글 창 안에서도 크게 보기 원본을 받았다`);
     await page.screenshot({ path: path.join(SHOTS, `lightbox-modal-${width}.png`) });
     await page.keyboard.press('Escape');
     assert.equal(await lbClosed(page), true, '크게 보기가 닫히지 않음');
