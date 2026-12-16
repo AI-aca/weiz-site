@@ -18,7 +18,10 @@
  */
 import type { AdminContext, Mount } from '../boot';
 import { h } from '../dom';
-import { noAnswers, type AiUsed } from '../ai-write';
+import { AI_TEXT, noAnswers, setAnswer, type AiUsed, type AskItem } from '../ai-write';
+import { askBox, focusAsk } from '../ai-ask';
+import { FILL_TEXT } from '../editor/memo-fill';
+import { FOLD_MIN, MF_CHECK_TEXT, classLine, classOf, classStates, nameAsks, namesOpen, restoredWheres, stateLine, withNames } from '../make-from-check';
 import { loadDraft, writeKey } from '../editor/draft';
 import { sourceView, type SourceView } from '../editor/source-view';
 import { EMPTY_EVENT_FORM } from '../post-event-input';
@@ -34,6 +37,8 @@ import {
   extractFacts,
   fieldAt,
   fieldLabel,
+  gateHref,
+  isGated,
   kindChoices,
   kindLabel,
   kindToTemplate,
@@ -45,6 +50,7 @@ import {
   EVENT_KEYS,
   type MfExtracted,
   type MfField,
+  type MfGated,
 } from '../make-from-read';
 import type { TemplateCode } from '../../post-template';
 import { revealBox, showFieldErrors } from '../field-error';
@@ -67,6 +73,16 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     template: TemplateCode;
     note: string | null;
     say: string;
+    /** 파일 자료 이름 물음(name_suspects 낱말마다) */
+    names: AskItem[];
+    /** [비우기]를 누른 칸(돌려받은 칸이어도 다시 채우지 않음) */
+    cleared: Set<string>;
+    /** [노란 칸 n곳 모두 맞음]으로 맞음이 된 칸(되돌리기) */
+    okAll: string[] | null;
+    /** 펼친 반(반이 FOLD_MIN 개 이상일 때) */
+    open: Set<number>;
+    /** 반 보기: 모든 반 · 확인할 반(노란 칸 · 빈 필수 칸이 있는 반) */
+    filter: 'all' | 'todo';
   } = {
     ...emptyInput(noAnswers()),
     stage: 'input',
@@ -76,6 +92,11 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     template: 'general_notice',
     note: null,
     say: '',
+    names: [],
+    cleared: new Set(),
+    okAll: null,
+    open: new Set(),
+    filter: 'all',
   };
 
   const announcer = h('p', {
@@ -163,12 +184,35 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       st.done = r;
       st.x = r.extracted;
       st.confirmed = new Set();
+      st.cleared = new Set();
+      st.okAll = null;
+      st.filter = 'all';
+      st.names = nameAsks(r.name_suspects, whereLabel);
       const k = kindToTemplate(r.extracted.kind_suggest, choices);
       st.template = k.template;
       st.note = k.note;
       go('kind');
     },
   });
+
+  /** 노란 칸이 있는 반만 처음에 펼친다(반이 적으면 모두 펼친 그대로) */
+  function openYellow(): void {
+    const x = cur();
+    st.open = new Set(x ? classStates(x, st.template, st.confirmed).flatMap((s, i) => (s.yellow ? [i] : [])) : []);
+  }
+
+  /** AI 가 수업 살펴보기 · 학습노트로 보았을 때: 글 만들기(사진 얼굴 가리기)로 가는 길. 읽은 글자 · 사진은 넘기지 않는다 */
+  function gateNote(): HTMLElement | null {
+    const k = st.done?.extracted.kind_suggest ?? '';
+    if (!isGated(k)) return null;
+    const label = templateLabel(k as MfGated);
+    return h(
+      'div',
+      { class: 'adm-return-box', role: 'note', 'data-mf-gate': k },
+      h('p', { class: 'adm-return-box__t' }, MF_TEXT.gate(label)),
+      h('p', {}, h('a', { class: 'adm-btn', href: gateHref(k as MfGated), 'data-mf-gate-go': k }, MF_TEXT.gateGo(label))),
+    );
+  }
 
   // ── ② 무엇을 만들까 ─────────────────────────────────
   function drawKind(): void {
@@ -180,6 +224,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       st.template = t;
       st.note = null;
       st.confirmed = new Set();
+      st.okAll = null;
+      openYellow();
       go('check');
     };
     scope.append(
@@ -188,7 +234,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         'div',
         { class: 'adm-mf-suggest', 'data-mf-suggest': suggested },
         h('p', { class: 'adm-mf-suggest__t' }, MF_TEXT.kindSuggest(kindLabel(suggested))),
-        st.note ? h('p', { class: 'adm-help', 'data-mf-kind-note': '' }, st.note) : null,
+        gateNote() ?? (st.note ? h('p', { class: 'adm-help', 'data-mf-kind-note': '' }, st.note) : null),
         h('p', { class: 'adm-help' }, MF_TEXT.kindChosen(templateLabel(st.template))),
         h(
           'div',
@@ -199,7 +245,10 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
               type: 'button',
               class: 'adm-btn adm-btn--primary',
               'data-mf-keep': '',
-              onclick: () => go('check'),
+              onclick: () => {
+                openYellow();
+                go('check');
+              },
             },
             MF_TEXT.kindKeep,
           ),
@@ -263,11 +312,19 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     st.beforeValues = {};
     st.classNotes = [];
     st.confirmed = new Set();
+    st.cleared = new Set();
+    st.okAll = null;
+    st.names = [];
     go('input');
   }
 
   // ── ③ 확인 ───────────────────────────────────────
-  const pending = (): string[] => (st.x ? yellowKeys(st.x, st.template).filter((k) => !st.confirmed.has(k)) : []);
+  /** 보이는 칸: 비우기를 반영한 칸에 이름 물음 답(이름 아님)으로 돌려받은 문장 · 칸을 넣은 것 */
+  const cur = (): MfExtracted | null => (st.x && st.done ? withNames(st.x, st.done.name_suspects, st.answers, st.cleared) : st.x);
+  const pending = (): string[] => {
+    const x = cur();
+    return x ? yellowKeys(x, st.template).filter((k) => !st.confirmed.has(k)) : [];
+  };
   let view: SourceView | null = null;
 
   /** "자료의 어디서" 단추: 원문 나란히 보기의 그 자리로 */
@@ -354,6 +411,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
               'aria-label': `${label}: ${MF_TEXT.clear}`,
               onclick: () => {
                 if (st.x) st.x = clearField(st.x, key);
+                st.cleared.add(key);
                 st.say = `${label}: ${MF_TEXT.cleared}`;
                 redrawCheck(key);
               },
@@ -369,6 +427,9 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   /** 다시 그린 뒤 다음 노란 칸의 [맞음](없으면 [이어서 글 만들기])으로 초점 */
   function redrawCheck(key: string): void {
     const y = window.scrollY;
+    // 다음 노란 칸이 접힌 반에 있으면 그 반을 펼친다(초점이 사라지지 않게)
+    const n = classOf(pending()[0] ?? '');
+    if (n !== null) st.open.add(n);
     draw();
     window.scrollTo({ top: y, behavior: 'instant' });
     const left = pending();
@@ -380,9 +441,149 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     next?.focus({ preventScroll: true });
   }
 
+  /** 파일 자료 이름 물음(수업 살펴보기 화면과 같은 상자 · 같은 글자 — AI 가 쓴 문장) */
+  function namesBox(): HTMLElement {
+    return askBox({
+      kind: 'output',
+      items: st.names,
+      text: {
+        title: AI_TEXT.outAskTitle,
+        help: AI_TEXT.outAskHelp,
+        yes: AI_TEXT.outYes,
+        no: AI_TEXT.askNo,
+        askedYes: AI_TEXT.outAskedYes,
+        askedNo: AI_TEXT.outAskedNo,
+        change: AI_TEXT.askChange,
+        left: AI_TEXT.askLeft,
+        done: AI_TEXT.passed,
+        where: AI_TEXT.askWhere,
+      },
+      answers: () => st.answers,
+      onAnswer: (key, v) => {
+        st.answers = setAnswer(st.answers, key, v);
+        // 답이 바뀌면 돌려받은 문장 · 칸이 들고 나므로 다시 그린다
+        const y = window.scrollY;
+        draw();
+        window.scrollTo({ top: y, behavior: 'instant' });
+        focusAsk(root, 'output', key);
+        return 'outside';
+      },
+    });
+  }
+
+  /** [노란 칸 n곳 모두 맞음] · [모두 맞음 되돌리기](글 만들기 메모 채우기와 같은 글자 — editor/memo-fill.ts FILL_TEXT) */
+  function okAllBox(): HTMLElement | null {
+    const left = pending();
+    const again = (st.okAll ?? []).some((k) => st.confirmed.has(k));
+    if (left.length < 2 && !again) return null;
+    return h(
+      'div',
+      { class: 'adm-form__actions', 'data-mf-ok-all-box': '' },
+      left.length >= 2
+        ? h(
+            'button',
+            {
+              type: 'button',
+              class: 'adm-btn adm-btn--primary',
+              'data-mf-ok-all': String(left.length),
+              onclick: () => {
+                for (const k of left) st.confirmed.add(k);
+                st.okAll = left;
+                st.say = FILL_TEXT.okAllDone(left.length);
+                redrawTo('[data-mf-ok-all-undo]');
+              },
+            },
+            FILL_TEXT.okAll(left.length),
+          )
+        : null,
+      again
+        ? h(
+            'button',
+            {
+              type: 'button',
+              class: 'adm-btn',
+              'data-mf-ok-all-undo': '',
+              onclick: () => {
+                for (const k of st.okAll ?? []) st.confirmed.delete(k);
+                st.okAll = null;
+                openYellow();
+                st.say = FILL_TEXT.okAllUndone;
+                redrawTo('[data-mf-ok-all]');
+              },
+            },
+            FILL_TEXT.okAllUndo,
+          )
+        : null,
+    );
+  }
+
+  /** 다시 그리고 자리 · 초점 · 알림 */
+  function redrawTo(focus: string): void {
+    const y = window.scrollY;
+    draw();
+    window.scrollTo({ top: y, behavior: 'instant' });
+    root.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
+    if (st.say) announcer.textContent = st.say;
+    st.say = '';
+  }
+
+  /** 반 칸: 반이 FOLD_MIN 개 이상이면 반마다 접은 줄(노란 칸 · 빈 필수 칸 수) + [모든 반] · [확인할 반] */
+  function classBlocks(x: MfExtracted): HTMLElement[] {
+    const classes = x.facts.classes;
+    const full = (i: number) => h('div', { class: 'adm-mf-fields' }, CLASS_KEYS.map((k) => fieldRow(`c.${i}.${k}`, classes[i][k])));
+    if (classes.length < FOLD_MIN) return classes.flatMap((_, i) => [h('h4', { class: 'adm-mf-sub' }, MF_TEXT.classN(i + 1)), full(i)]);
+    const states = classStates(x, st.template, st.confirmed);
+    const todo = states.flatMap((s, i) => (s.yellow || s.empty ? [i] : []));
+    const shown = st.filter === 'todo' ? todo : classes.map((_, i) => i);
+    const filterBtn = (f: 'all' | 'todo', label: string) =>
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'adm-btn adm-btn--small',
+          'aria-pressed': String(st.filter === f),
+          'data-mf-class-filter': f,
+          onclick: () => {
+            st.filter = f;
+            redrawTo(`[data-mf-class-filter="${f}"]`);
+          },
+        },
+        label,
+      );
+    const out: HTMLElement[] = [
+      h(
+        'div',
+        { class: 'adm-form__actions', role: 'group', 'aria-label': MF_CHECK_TEXT.filterLabel, 'data-mf-class-filters': '' },
+        filterBtn('all', MF_CHECK_TEXT.filterAll(classes.length)),
+        filterBtn('todo', MF_CHECK_TEXT.filterTodo(todo.length)),
+      ),
+    ];
+    if (!shown.length) out.push(h('p', { class: 'adm-help', 'data-mf-class-none': '' }, MF_CHECK_TEXT.filterNone));
+    for (const i of shown) {
+      const s = states[i];
+      const fold = h(
+        'details',
+        { class: 'adm-fold', open: st.open.has(i), 'data-mf-class': String(i), 'data-mf-class-state': s.yellow ? 'yellow' : s.empty ? 'empty' : 'ok' },
+        h(
+          'summary',
+          {},
+          h('span', {}, classLine(classes[i], i)),
+          h('span', { class: 'adm-fold__s', 'data-mf-class-line': '' }, stateLine(s)),
+        ),
+        h('div', { class: 'adm-fold__body' }, full(i)),
+      );
+      fold.addEventListener('toggle', () => {
+        if ((fold as HTMLDetailsElement).open) st.open.add(i);
+        else st.open.delete(i);
+      });
+      out.push(fold);
+    }
+    return out;
+  }
+
   function drawCheck(): void {
     const d = st.done;
-    const x = st.x;
+    const x = cur();
     if (!d || !x) return go('input');
     const scope = h('div', {
       'data-mf-stage': 'check',
@@ -408,6 +609,11 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       ),
       h('p', { class: 'adm-help' }, MF_TEXT.checkHelp),
     );
+    const gate = gateNote();
+    if (gate) scope.append(gate);
+    if (st.names.length) scope.append(namesBox());
+    const okBox = okAllBox();
+    if (okBox) scope.append(okBox);
     if (!d.passed) {
       scope.append(
         h(
@@ -458,18 +664,9 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       h('h3', { class: 'adm-h2', id: 'mf-facts-h' }, '칸'),
     );
     let any = false;
-    if (st.template === 'class_open') {
-      x.facts.classes.forEach((c, i) => {
-        any = true;
-        facts.append(
-          h('h4', { class: 'adm-mf-sub' }, MF_TEXT.classN(i + 1)),
-          h(
-            'div',
-            { class: 'adm-mf-fields' },
-            CLASS_KEYS.map((k) => fieldRow(`c.${i}.${k}`, c[k])),
-          ),
-        );
-      });
+    if (st.template === 'class_open' && x.facts.classes.length) {
+      any = true;
+      facts.append(...classBlocks(x));
     }
     // 프로그램이 반 표에서 읽은 반의 안내(넘침 · 못 읽은 줄 · 못 읽은 표 — 무엇을 하면 되는지까지)
     if (st.template === 'class_open' && st.classNotes.length) {
@@ -610,19 +807,22 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
           )
         : h('p', { class: 'adm-help', 'data-mf-omitted': '0' }, MF_TEXT.omittedNone),
     );
-    if (d.blanked.length) {
+    // 이름 아님으로 답해 다시 넣은 자리는 "비워 둔 곳"에서 뺀다
+    const back = st.x ? restoredWheres(st.x, d.name_suspects, st.answers, st.cleared) : new Set<string>();
+    const blanked = d.blanked.filter((b) => !(b.problem === 'pending_name' && back.has(b.where)));
+    if (blanked.length) {
       scope.append(
         h(
           'details',
-          { class: 'adm-fold', 'data-mf-blanked': String(d.blanked.length) },
-          h('summary', {}, MF_TEXT.blankedTitle(d.blanked.length)),
+          { class: 'adm-fold', 'data-mf-blanked': String(blanked.length) },
+          h('summary', {}, MF_TEXT.blankedTitle(blanked.length)),
           h(
             'div',
             { class: 'adm-fold__body' },
             h(
               'ul',
               { class: 'adm-check-hits' },
-              d.blanked.map((b) => h('li', {}, `${whereLabel(b.where)} — ${problemText(b.problem)}`)),
+              blanked.map((b) => h('li', {}, `${whereLabel(b.where)} — ${problemText(b.problem)}`)),
             ),
           ),
         ),
@@ -690,13 +890,30 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   // ── ④ 글 만들기로 넘기기 ──────────────────────────────
   async function handoff(mode: 'next' | 'direct'): Promise<void> {
     const d = st.done;
-    const x = st.x;
+    const x = cur();
     if (!d || !x) return;
     if (mode === 'next') {
+      if (namesOpen(st.names, st.answers)) {
+        showError(AI_TEXT.outAskFirst);
+        focusAsk(root, 'output', null);
+        return;
+      }
       const left = pending();
       if (left.length) {
+        // 막은 노란 칸이 접힌 반(또는 [확인할 반]에 없는 반)에 있으면 펼치고 그 칸으로
+        const n = classOf(left[0]);
+        if (n !== null && x.facts.classes.length >= FOLD_MIN && (!st.open.has(n) || !root.querySelector(`[data-mf-ok="${left[0]}"]`))) {
+          st.open.add(n);
+          if (!root.querySelector(`[data-mf-class="${n}"]`)) st.filter = 'all';
+          const y = window.scrollY;
+          draw();
+          window.scrollTo({ top: y, behavior: 'instant' });
+          announcer.textContent = MF_CHECK_TEXT.opened(MF_TEXT.classN(n + 1));
+        }
         showError(MF_TEXT.pending(left.length));
-        root.querySelector<HTMLElement>(`[data-mf-ok="${left[0]}"]`)?.focus();
+        const el = root.querySelector<HTMLElement>(`[data-mf-ok="${left[0]}"]`);
+        el?.scrollIntoView({ block: 'center' });
+        el?.focus({ preventScroll: true });
         return;
       }
     }
