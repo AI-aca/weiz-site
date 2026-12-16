@@ -5,13 +5,14 @@
  * dist 와 상관없이 서버 함수용 복사본(supabase/functions/_shared)이 원본(src/lib)과 같은지도 본다(scripts/check/shared-copy.mjs).
  * ci-local 단계가 모두 GitHub 검사(ci.yml)에 있거나 빠진 까닭이 적혀 있는지도 본다(scripts/check/ci-parity.mjs).
  * src · public · supabase · scripts · docs 의 글자 파일이 UTF-8(BOM 없음)이고 깨짐 문자(U+FFFD)가 없는지도 본다(scripts/check/encoding.mjs).
+ * 조사 괄호(josa-paren)는 src 와 서버 함수(supabase/functions, _shared 빼고)의 코드 글자를 본다(주석 · 시험 제외).
  * 없앤 기능 낱말(removed-features)은 src · dist 와 함께 HANDOFF.md · AGENTS.md · docs/*.md · scripts(검사 폴더 제외)도 본다(scripts/check/removed-features.mjs).
  *   --require-dist : dist 가 없으면 실패로 처리
  */
 import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { rules } from './rules.mjs';
+import { isJosaParenTarget, rules } from './rules.mjs';
 import { BUDGET, checkBudget } from './budget.mjs';
 import { checkPrivateNames } from './private-names.mjs';
 import { checkSharedCopies, SHARED_COPY_FILES } from './shared-copy.mjs';
@@ -56,6 +57,8 @@ for (const r of roots) {
 for (const r of ['docs', 'scripts']) {
   if (await exists(path.join(ROOT, r))) files.push(...(await walk(path.join(ROOT, r))).filter((f) => isRemovedFeaturesTarget(path.relative(ROOT, f).split(path.sep).join('/'))));
 }
+// 서버 함수(supabase/functions, _shared 복사본 빼고)는 조사 괄호 규칙만 본다(서버가 돌려주는 글자)
+if (await exists(path.join(ROOT, 'supabase/functions'))) files.push(...(await walk(path.join(ROOT, 'supabase/functions'))).filter((f) => isJosaParenTarget(path.relative(ROOT, f).split(path.sep).join('/'))));
 for (const r of ['HANDOFF.md', 'AGENTS.md']) if (await exists(path.join(ROOT, r))) files.push(path.join(ROOT, r));
 
 let count = 0;

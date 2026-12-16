@@ -126,6 +126,16 @@ const cases = [
   { tool: 'rules', rule: 'events-capacity-visitor', expect: 'pass', file: 'src/lib/admin/screens/content.ts', code: "ctx.supabase.from('events').select('id, capacity');" },
   { tool: 'rules', rule: 'events-capacity-visitor', expect: 'pass', file: 'src/components/hub/tests/hub.e2e.mjs', code: "const EVENTS = [{ id: 'a', capacity: 30 }];" },
 
+  // ── 화면 글자 조사 괄호 금지(관리자 작은 고침 2, 2026-12-17) ──
+  { tool: 'rules', rule: 'josa-paren', expect: 'fail', file: 'src/lib/post-newsletter.ts', code: "whole(`${label}은(는) ${max}개까지 넣을 수 있습니다.`);" },
+  { tool: 'rules', rule: 'josa-paren', expect: 'fail', file: 'src/components/hub/X.astro', code: '<p>센터(으)로 가기</p>' },
+  { tool: 'rules', rule: 'josa-paren', expect: 'fail', file: 'supabase/functions/ai-write/errors.ts', code: "export const M = '파일이(가) 없습니다.'; // 주석 뒤" },
+  { tool: 'rules', rule: 'josa-paren', expect: 'fail', file: 'src/lib/admin/x.ts', code: "const url = 'https://a.b/c'; const m = '값을(를) 넣으세요';" },
+  { tool: 'rules', rule: 'josa-paren', expect: 'pass', file: 'src/lib/admin/x.ts', code: "// 빈 목록 \"아직 ○○이(가) 없습니다\"\n/** 은(는) · (으)로 설명 */\nconst m = `${w}${eunNeun(w)} 없습니다`; const u = 'https://a.b'; // 을(를) 고름" },
+  { tool: 'rules', rule: 'josa-paren', expect: 'pass', file: 'src/lib/__tests__/josa.test.ts', code: "assert.equal(eulReul('WEIZ'), '을(를)');" },
+  { tool: 'rules', rule: 'josa-paren', expect: 'pass', file: 'src/lib/josa.ts', code: "if (f === null) return '을(를)';" },
+  { tool: 'rules', rule: 'josa-paren', expect: 'pass', file: 'supabase/functions/_shared/x.ts', code: "const m = '이(가)';" },
+
   // ── 방문자 코드의 합격 실적 실명 길 금지(result-entries 9B, 원장님 결정 2026-12-08) ──
   { tool: 'rules', rule: 'result-private-visitor', expect: 'fail', file: 'src/lib/results.ts', code: "export const COLS = 'id, masked_name, student_name';" },
   { tool: 'rules', rule: 'result-private-visitor', expect: 'fail', file: 'src/components/hub/results-data.ts', code: "await sb.rpc('result_entries_private', { p_ids: null });" },

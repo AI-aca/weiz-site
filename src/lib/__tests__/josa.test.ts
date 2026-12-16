@@ -3,7 +3,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { eulReul, euroRo, iGa } from '../josa.ts';
+import { eulReul, eunNeun, euroRo, iGa } from '../josa.ts';
 
 test('을/를: 하위 목록 이름', () => {
   assert.equal(eulReul('설명회·공지'), '를');
@@ -40,4 +40,12 @@ test('판단할 수 없는 글자는 두 조사를 함께', () => {
   assert.equal(iGa('WEIZ'), '이(가)');
   assert.equal(eulReul('WEIZ'), '을(를)');
   assert.equal(euroRo(''), '(으)로');
+  assert.equal(eunNeun('WEIZ'), '은(는)');
+});
+
+test('은/는: 소식지 목록 이름(post-newsletter.ts 개수 상한 글)', () => {
+  assert.equal(eunNeun('주차'), '는');
+  assert.equal(eunNeun('공휴일'), '은');
+  assert.equal(eunNeun('주요 일정'), '은');
+  assert.equal(eunNeun('소식 카드'), '는');
 });
