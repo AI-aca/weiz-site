@@ -187,6 +187,18 @@ export async function lookWriteScenarios({ scenario, newPage, ref, base }) {
       await page.waitForFunction(() => document.activeElement?.hasAttribute('data-look-ask-title'));
       assert.equal(await page.locator('[data-look-q]').count(), 2);
       assert.equal(await page.locator('[data-ai-make]').count(), 0, '물음에 답하는 중에 [만들기] 단추');
+      // 진한 단추는 상자 안 [이 답으로 글 만들기] 하나: 아래 [다음]은 옅은 단추 · 막힘 · 상자 안내를 까닭으로(자료로 만들기 [읽기]와 같음)
+      assert.deepEqual(await page.locator('.adm-btn--primary:visible').evaluateAll((els) => els.map((e) => e.textContent)), [LOOK_TEXT.useAnswers], '되묻기 중 진한 단추가 둘 이상');
+      const next = page.locator('[data-post-actions] [data-action="next"]');
+      assert.equal(await next.isDisabled(), true, '되묻기 중 [다음]을 누를 수 있음');
+      assert.equal(await next.getAttribute('aria-describedby'), 'look-ask-help');
+      assert.match(await page.locator('#look-ask-help').innerText(), /모르면 건너뛰세요/);
+      // 고르는 답이 없는 물음(q2)은 한 줄 칸이 처음부터 열림 · 고르는 답이 있는 물음(q1)은 그대로 [직접 한 줄로]
+      assert.equal(await page.locator('[data-look-q="q2"] [data-look-own]').count(), 0, '고르는 답 0개 물음에 [직접 한 줄로]');
+      assert.equal(await page.locator('[data-look-q="q2"] [data-look-own-input]').isVisible(), true);
+      assert.equal(await page.locator('[data-look-q="q2"] [data-look-skip]').isVisible(), true);
+      assert.equal(await page.locator('[data-look-q="q1"] [data-look-own]').count(), 1);
+      assert.equal(await page.locator('[data-look-q="q1"] [data-look-own-input]').count(), 0);
       // 답 전 [이 답으로 글 만들기]: 막고 첫 물음으로
       await page.locator('[data-look-use]').click();
       await page.locator('[data-look-ask-error]:not([hidden])').waitFor();
@@ -201,11 +213,14 @@ export async function lookWriteScenarios({ scenario, newPage, ref, base }) {
       // q1 고르기, q2 한 줄 답
       await page.locator('[data-look-q="q1"] [data-look-choice="1"]').click();
       assert.equal(await page.locator('[data-look-q="q1"] [data-look-choice="1"]').getAttribute('aria-pressed'), 'true');
-      await page.locator('[data-look-q="q2"] [data-look-own]').click();
       await page.locator('[data-look-q="q2"] [data-look-own-input]').fill('[가짜] 얼음이 10분 만에 녹았다');
       assert.equal(await page.locator('[data-look-left]').innerText(), LOOK_TEXT.askLeft(0));
       await page.locator('[data-look-use]').click();
       await page.locator('[data-ai-result="passed"]').waitFor();
+      // 상자가 닫히면 [다음]은 원래대로(진한 단추 · 누를 수 있음)
+      assert.equal(await next.isDisabled(), false, '답한 뒤에도 [다음]이 막힘');
+      assert.match(await next.getAttribute('class'), /adm-btn--primary/);
+      assert.equal(await next.getAttribute('aria-describedby'), null);
       const second = calls(log)[1];
       assert.equal(second.step, 'answers');
       assert.deepEqual(second.data.facts, FACTS, '자료표를 그대로 돌려보낸다');
@@ -242,8 +257,14 @@ export async function lookWriteScenarios({ scenario, newPage, ref, base }) {
     // 하나만 건너뜀 → 건너뛴 곳 안내
     await page.locator('[data-look-q="q2"] [data-look-skip]').click();
     await page.locator('[data-look-skip-note]:not([hidden])').waitFor();
+    assert.equal(await page.locator('[data-look-q="q2"] [data-look-own-input]').count(), 0, '건너뛴 물음에 한 줄 칸이 열려 있음');
+    // 임시저장(바쁨 → 풀림) 뒤에도 [다음]은 막힌 채
+    await page.locator('[data-post-actions] [data-action="draft"]').click();
+    await page.waitForFunction(() => !document.querySelector('[data-post-actions] [data-action="draft"]')?.disabled);
+    assert.equal(await page.locator('[data-post-actions] [data-action="next"]').isDisabled(), true, '임시저장 뒤 되묻기 중 [다음]이 풀림');
     await page.locator('[data-look-skipall]').click();
     await page.locator('[data-look-short]').waitFor();
+    assert.equal(await page.locator('[data-post-actions] [data-action="next"]').isDisabled(), false, '모두 건너뛴 뒤에도 [다음]이 막힘');
     assert.deepEqual(calls(log)[1].data.answers.map((a) => a.answer), [null, null]);
     assert.equal(await page.locator('[data-look-concept]').count(), 0, '[참고]가 없는 글에 [참고] 안내');
     await checkScreen(page, '짧은 글 360', 360);

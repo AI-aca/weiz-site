@@ -9,6 +9,10 @@
  * 무엇을: 브라우저 빌드(ssr 아님)에서만 image-manifest.json 을 { images: { 이름: { ratio, widths } } } 로 바꿔 넘긴다.
  * 서버 빌드(정적 HTML)는 원래 파일 그대로 — 사진 주소 · srcset · 가로세로 값은 두 쪽이 같은 ratio · widths 로 만든다.
  * 끄기: astro.config.mjs 에서 slimManifest() 를 빼면 원래대로(첫 화면 JS 만 늘어난다).
+ *
+ * 방어선(flow-fix-c (다)): 목록 파일 이름 · 폴더가 바뀌면 MANIFEST_RE 가 맞지 않아 조용히 아무것도 줄이지 않는다(첫 화면 JS 만 3KB 늘고 빌드는 통과).
+ * 그래서 브라우저 빌드(client 환경) 끝에 한 번도 줄이지 않았으면 빌드를 멈춘다(buildEnd → this.error). 서버 빌드 · 개발 서버는 보지 않는다.
+ * 목록을 더는 브라우저에서 쓰지 않게 바꿨다면 이 플러그인을 astro.config.mjs 에서 빼면 된다.
  */
 
 const MANIFEST_RE = /[\\/]src[\\/]data[\\/]image-manifest\.json$/;
@@ -21,14 +25,42 @@ export function slimManifestJson(text) {
   return JSON.stringify({ images: slim });
 }
 
+export const NOT_SLIMMED =
+  '브라우저 빌드에서 src/data/image-manifest.json 을 한 번도 줄이지 않았습니다(scripts/build/slim-manifest.mjs). 목록 파일 이름 · 폴더가 바뀌었으면 MANIFEST_RE 를 같이 고치고, 브라우저에서 더는 쓰지 않으면 astro.config.mjs 에서 slimManifest() 를 빼세요.';
+
+/** 이 훅이 도는 빌드 환경: Vite 환경 API(client · ssr · prerender)가 있으면 그 이름 · 소비자, 없으면 설정의 build.ssr */
+function envOf(ctx, ssrConfig) {
+  const env = ctx?.environment;
+  if (env) return { name: env.name, client: env.config?.consumer === 'client' };
+  return { name: ssrConfig ? 'ssr' : 'client', client: !ssrConfig };
+}
+
 /** @returns {import('vite').Plugin} */
 export default function slimManifest() {
+  /** 환경 이름 → 이번 빌드에서 줄인 횟수 */
+  const slimmed = new Map();
+  let building = false;
+  let ssrConfig = false;
   return {
     name: 'weiz:slim-image-manifest',
     enforce: 'pre',
+    configResolved(config) {
+      building = config.command === 'build';
+      ssrConfig = Boolean(config.build?.ssr);
+    },
+    buildStart() {
+      slimmed.set(envOf(this, ssrConfig).name, 0);
+    },
     transform(code, id, options) {
       if (options?.ssr || !MANIFEST_RE.test(id.split('?')[0])) return null;
+      const name = envOf(this, ssrConfig).name;
+      slimmed.set(name, (slimmed.get(name) ?? 0) + 1);
       return { code: slimManifestJson(code), map: null };
+    },
+    buildEnd(error) {
+      if (error || !building) return;
+      const env = envOf(this, ssrConfig);
+      if (env.client && !slimmed.get(env.name)) this.error(NOT_SLIMMED);
     },
   };
 }

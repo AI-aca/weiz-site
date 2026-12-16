@@ -147,6 +147,7 @@ import {
 import { askBox, focusAsk } from '../ai-ask';
 import {
   LOOK_TEXT,
+  LOOK_ASK_HELP_ID,
   answersOf,
   buildLookRequest,
   callLook,
@@ -1213,6 +1214,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
   function setBusy(busy: boolean): void {
     busyIn(root, busy);
+    // 되묻기 상자가 열린 동안 막아 둔 [다음](drawLookMake)은 바쁨이 끝나도 그대로
+    for (const b of root.querySelectorAll<HTMLButtonElement>('[data-look-hold]')) b.disabled = true;
   }
   /**
    * [이름입니다 · 고치러 가기]: 주요 정보 걸음에서 그 낱말이 실제로 든 칸(사진 설명 · 반 한 줄 설명 · 틀 칸 …)으로 초점 + 칸 아래 안내
@@ -2545,16 +2548,25 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     );
     scope.append(box);
     root.append(scope);
+    // 되묻기 상자가 열린 동안 [다음]은 옅은 단추로 막는다(진한 단추는 상자 안 [이 답으로 글 만들기] 하나 — 자료로 만들기 [읽기]와 같은 방식).
+    // 답해 보내거나 모두 건너뛰면 상자가 닫히고 다시 그릴 때 원래대로. 임시저장이 setBusy(false)로 풀어도 data-look-hold 가 다시 막는다.
+    const asking = Boolean(look.questions && !r);
+    const next = btn('다음', 'next', () => {
+      const p = problems(false, false, true);
+      if (p) return showProblem(p);
+      go('preview');
+    }, !asking);
+    if (asking) {
+      next.disabled = true;
+      next.setAttribute('aria-describedby', LOOK_ASK_HELP_ID);
+      next.setAttribute('data-look-hold', '');
+    }
     mountFooter(
       scope,
       footer([
         btn('이전', 'prev', () => go('info')),
         ...(canDraft() ? [btn('임시저장', 'draft', () => void saveDraftToServer())] : []),
-        btn('다음', 'next', () => {
-          const p = problems(false, false, true);
-          if (p) return showProblem(p);
-          go('preview');
-        }, true),
+        next,
       ]),
     );
   }
