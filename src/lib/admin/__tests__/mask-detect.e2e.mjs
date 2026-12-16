@@ -256,11 +256,16 @@ async function nextDialog(page) {
   await page.waitForSelector('[data-mask-dialog] .adm-mask__panel:not([hidden]), [data-mask-error]', { timeout: 60000 });
 }
 
-/** 닫기(가린 것이 있으면 묻는 물음에 "닫기") */
+/**
+ * 닫기(가린 것이 있으면 묻는 물음에 "닫기"). 여러 장이면 [이 사진 건너뛰기]로 다음 장으로 넘긴다 —
+ * 여러 장 화면에서 Esc · 머리 단추는 [그만두기](남은 장까지 버림, tool.ts requestClose)라 다음 장이 열리지 않는다.
+ */
 async function closeTool(page) {
   // 여러 장이면 닫자마자 다음 장의 화면이 열리므로, 지금 화면(제목 id)이 없어질 때까지 기다린다
   const id = await page.locator('[data-mask-dialog][open]').getAttribute('aria-labelledby');
-  await page.keyboard.press('Escape');
+  const skip = page.locator('[data-mask-dialog][open] [data-mask-skip]');
+  if (await skip.count()) await skip.click();
+  else await page.keyboard.press('Escape');
   const yes = page.locator('[data-mask-ask-yes]');
   if (await yes.isVisible().catch(() => false)) await yes.click();
   await page.waitForSelector('[data-mask-dialog][aria-labelledby="' + id + '"]', { state: 'detached' });
