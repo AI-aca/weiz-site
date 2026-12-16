@@ -883,7 +883,7 @@ function memo<T>(f: (w: string) => T): (w: string) => T {
 }
 const closedReason = memo(closedReasonOf);
 /** 연결 어미(닫힌 목록) — 낱말 끝이 이것이면 활용형이다 */
-const VERB_ENDING_RE = /(?:도록|으니|으니까|으면서|(?<![였었셨])습니다)$/;
+const VERB_ENDING_RE = /(?:도록|으니|으니까|으면서|습니다)$/;
 function closedReasonOf(w: string): string | null {
   if (nameShapeBlocks(w)) return null;
   if (NAME_SHAPE_OK.has(w)) return 'NAME_SHAPE_OK';
@@ -2035,6 +2035,19 @@ function applyAllow(
     allowed.push({ field, match: word, token: r.token, source: r.source, fromReference: r.fromReference });
   }
   return { kept: hits.filter((h) => !allowedHits.has(h)), allowed };
+}
+
+/**
+ * 학사 낱말 허용 글(계획서 Mf8Qz3Lk6Rt2Wn9 C4 — ai-write 개강반 · 입시정보, 자료로 만들기): 글에서 학사 낱말(개강 · 종강 · 방학 · 개학 · 새학기)이 든 낱말만 골라 공백으로 잇는다.
+ * 그 낱말 안에 다른 원칙 1 걸림(숫자 · 학년 · 학교 · 때 말 — "3월개강" · "이번방학")이 있으면 넣지 않는다. allowTerms 의 글로 넘겨도 학사 낱말만 허용되고 숫자 · 학년 · 학교는 그대로 막힌다.
+ * "새 학기"(띄어 쓴 꼴)는 낱말 둘이라 넣지 않는다(맞대기가 문장부호 · 공백이 든 자리는 허용하지 않음).
+ */
+export function termWordText(text: string): string {
+  const one = new RegExp(TERM_WORD_RE.source, 'u');
+  const words = normalizeForCheck(String(text ?? ''))
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w !== '' && one.test(w) && principleOneHits(w, { allowTermWords: true }).every((h) => h.rule === 'term_word'));
+  return [...new Set(words)].join(' ');
 }
 
 /**

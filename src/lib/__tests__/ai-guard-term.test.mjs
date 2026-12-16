@@ -8,7 +8,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aiTextCheck, maskInput, principleOneHits, RULE_LABEL } from '../ai-guard.ts';
+import { aiTextCheck, maskInput, principleOneHits, RULE_LABEL, termWordText } from '../ai-guard.ts';
 
 const rulesOf = (text, ctx) => principleOneHits(text, ctx).map((h) => `${h.rule}:${h.match}`);
 const suspectsOf = (text) => maskInput(text, {}).suspects.map((s) => s.text);
@@ -113,4 +113,35 @@ test('놓침 없음: "…의 양" 앞이 성 한 글자(정 · 양 …)면 그�
 test('놓침 없음: 이름 + 학생 편에 — 이름은 가리고 "편에"는 묻지 않는다', () => {
   const m = maskInput('김가짜 학생 편에 보냅니다.', {});
   assert.deepEqual([m.masked, m.names, m.suspects], [1, ['김가짜'], []]);
+});
+
+test('편에 앞 한 글자: 낱말 목록(NOUN_ONE)에 있는 말("편에")만 묻지 않고, 성일 수 있는 한 글자("김에")는 그대로 묻는다', () => {
+  assert.deepEqual(suspectsOf('원장 편에 보냅니다.'), []);
+  assert.deepEqual(suspectsOf('원장 김에 보냅니다.'), ['김에']);
+});
+
+test('"습니다" 끝: 였 · 었 · 셨 앞도 동사 끝으로 본다(뒤돌아보기 조건을 뺌 — 그 조건이 지키는 이름 예가 없었다). 이름은 그대로 잡는다', () => {
+  assert.deepEqual(suspectsOf('행사를 마쳤었습니다\n\n학생들이 왔습니다.'), []);
+  assert.deepEqual(suspectsOf('설명회였습니다\n\n학부모가 왔습니다.'), []);
+  assert.deepEqual(maskInput('담임 박가짜 선생님이셨습니다.', {}).names, ['박가짜']);
+  assert.deepEqual(maskInput('원장 김가짜\n\n행사를 마쳤었습니다', {}).suspects.map((x) => x.text), ['김가짜']);
+});
+
+test('알려진 한계: 직함 없이 "이름 + 편에"(민서 편에 · 김민서 편에)는 묻지도 가리지도 못한다 — 바뀌면 이 시험을 고친다', () => {
+  for (const text of ['민서 편에 보내 주세요.', '김민서 편에 보내 주세요.']) {
+    const m = maskInput(text, {});
+    assert.deepEqual([m.masked, m.suspects], [0, []], text);
+  }
+});
+
+test('termWordText: 학사 낱말이 든 낱말만 고르고, 숫자 · 학년 · 학교 · 때 말이 함께 든 낱말은 넣지 않는다', () => {
+  assert.equal(termWordText('[가짜] 겨울 방학 특강 · 3월 개강반'), '방학 개강반');
+  assert.equal(termWordText('3월개강 이번방학 중2방학 과학고방학 겨울방학에'), '겨울방학에');
+  assert.equal(termWordText('새 학기 새학기 종강까지 종강까지'), '새학기 종강까지');
+  assert.equal(termWordText('다음 방학'), '방학');
+  assert.equal(termWordText(''), '');
+  // 넘긴 글은 학사 낱말만 허용한다 — 메모에 "3월"이 있어도 숫자는 그대로 막힌다
+  const r = aiTextCheck(DRAFT('3월 개강 뒤 겨울방학까지 이어집니다.'), { allowTermWords: true, allowTerms: [{ source: '메모', text: termWordText('3월 개강 · 겨울방학 특강'), fromReference: false }] });
+  assert.deepEqual(blocks(r), ['digit:3']);
+  assert.deepEqual(r.allowed.map((a) => a.token).sort(), ['개강', '겨울방학']);
 });
