@@ -61,7 +61,8 @@ function build(): Ui {
   const close = el('button', { type: 'button', class: 'plb__btn', 'data-plb': 'close' }, '닫기');
   top.append(count, close);
   const stage = el('div', { class: 'plb__stage', 'data-plb-stage': '' });
-  const img = el('img', { class: 'plb__img', alt: '', decoding: 'async' });
+  // draggable=false: 마우스로 밀 때 그림 끌기가 시작되어 pointercancel 로 밀기가 끊기지 않게
+  const img = el('img', { class: 'plb__img', alt: '', decoding: 'async', draggable: 'false' });
   stage.append(img);
   const bottom = el('div', { class: 'plb__bottom' });
   const prev = el('button', { type: 'button', class: 'plb__btn', 'data-plb': 'prev', 'aria-label': '이전 사진' }, '‹ 이전');
