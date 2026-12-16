@@ -1,0 +1,317 @@
+/**
+ * 수업 살펴보기 실제 AI 시험 도구의 순수 부분(수업 살펴보기 계획서 Kc7Lq2Wx9Tn4Rb8 11절 — 고정 묶음 F1~F6 · 한 판 14번 · 최대 3판).
+ * 묶음 읽기 · 한 판 계획 · 호출 수 · 비용 막이 · 물음 답 고르기 · 합격 조건 기계 판정 · 보고서 글. 네트워크 · 파일 쓰기 없음(시험: lib.test.mjs).
+ */
+
+/** 한 판 AI 호출 상한(묶음 6 × 2번 + F5 되묻기 뒤 2번) */
+export const ROUND_MAX_CALLS = 14;
+/** 누적 AI 호출 상한(14 × 최대 3판) */
+export const TOTAL_MAX_CALLS = 42;
+/** 누적 어림 비용이 이 값에 닿으면 멈춘다(달러, 승인 상한 3달러 앞) */
+export const COST_STOP_USD = 2.5;
+/** 가격표에서 모델을 찾지 못했을 때 막이에만 쓰는 가정 단가(계획서 0-3 기록값 — 청구서 대조 미확인). 보고서에는 "가정"으로 적는다 */
+export const ASSUMED_PRICE = { input_per_m: 1.5, output_per_m: 7.5, source: '가정(계획서 Kc7Lq2Wx9Tn4Rb8 0-3 기록값, 공식 가격표에서 확인 못 함)' };
+/** 묶음마다 부르는 번 수(계획서 11-2 "묶음 하나당 2번씩") */
+export const REPS = 2;
+/** 서버 사진 상한(CLASS_LOOK_LIMITS.photosMax) */
+export const PHOTOS_MAX = 12;
+
+/** 사람이 승인한 명령으로 되돌릴 것(도구는 직접 바꾸지 않는다) */
+export const REVERT_LIST = [
+  '운영 DB ai_limits: enabled 와 하루 상한 세 칸(per_user_day · per_center_day · total_day)을 시험 전 값으로 — 절차서 "되돌리기" 절 SQL(시험 전에 적어 둔 값)',
+  '비밀 값 AI_WRITE_TEMPLATES: 시험 전 값으로(class_look 뺌) — 절차서의 해시로 되돌린 값 확인',
+  '비밀 값 AI_WRITE_MODE: 시험 전 값으로 — 절차서의 해시로 확인',
+  '서버 함수 ai-write: 시험을 위해 새로 설치했다면 그 판 그대로 둘지 원장님께 보고(되돌림 설치는 승인 뒤)',
+  '임시 글 · 사진: 지우지 않고 남긴다(원장님 결정) — 상태 임시저장(draft) 그대로인지만 확인',
+];
+
+const isStr = (v) => typeof v === 'string';
+
+/** fixtures.json 검사 — 틀리면 던진다 */
+export function checkFixtures(doc) {
+  if (!doc || !Array.isArray(doc.fixtures) || doc.fixtures.length === 0) throw new Error('fixtures 가 비었습니다');
+  if (!isStr(doc.center_id) || !/^[a-z0-9_-]{1,40}$/.test(doc.center_id)) throw new Error('center_id 가 이상합니다');
+  const ids = new Set();
+  for (const f of doc.fixtures) {
+    if (!/^F[1-9]$/.test(f.id) || ids.has(f.id)) throw new Error(`묶음 번호가 이상합니다: ${f.id}`);
+    ids.add(f.id);
+    if (!isStr(f.lesson) || !f.lesson.trim()) throw new Error(`${f.id}: lesson 없음`);
+    if (!Array.isArray(f.activities) || f.activities.length > 6) throw new Error(`${f.id}: activities 0~6줄`);
+    if (!Array.isArray(f.memo)) throw new Error(`${f.id}: memo 는 줄 배열`);
+    if (!Array.isArray(f.photos) || f.photos.length === 0) throw new Error(`${f.id}: 사진 없음`);
+    f.photos.forEach((p, i) => {
+      if (p.n !== i + 1) throw new Error(`${f.id}: 사진 번호는 1부터 차례대로`);
+    });
+    const sent = sentPhotos(f);
+    if (sent.length > PHOTOS_MAX) throw new Error(`${f.id}: 보내는 사진이 ${PHOTOS_MAX}장을 넘습니다(pick12 필요)`);
+  }
+  return doc;
+}
+
+/** 실제로 보내는 사진(번호 차례). 12장을 넘는 묶음은 pick12 */
+export function sentPhotos(f) {
+  if (f.photos.length <= PHOTOS_MAX) return f.photos;
+  if (!Array.isArray(f.pick12)) return f.photos;
+  return f.pick12.map((n) => f.photos.find((p) => p.n === n)).filter(Boolean);
+}
+
+export const missingPhotos = (doc) => doc.fixtures.flatMap((f) => f.photos.filter((p) => p.kind === 'missing').map((p) => ({ fx: f.id, n: p.n, want: p.want })));
+
+/** 가림 기록 한 줄(record.ts photoCheck 와 같은 모양) */
+export function photoCheckRow(url, p) {
+  const faces = p.faces ?? 0;
+  const boxes = p.boxes ?? 0;
+  return { url, faces, boxes, auto: 0, none: faces + boxes === 0 };
+}
+
+/** 한 판 계획: 묶음마다 2번(따로 된 글). F5 는 1번 = 답하는 길, 2번 = 모두 건너뛰는 길 */
+export function roundPlan(doc, only = null) {
+  const out = [];
+  for (const f of doc.fixtures) {
+    if (only && !only.includes(f.id)) continue;
+    for (let rep = 1; rep <= REPS; rep += 1) {
+      const answerMode = Array.isArray(f.answer_runs) ? f.answer_runs[rep - 1] ?? 'answer' : 'none';
+      out.push({ fx: f.id, rep, key: `${f.id}-${rep}`, answerMode, probe: rep === 1 ? probeFor(f) : null });
+    }
+  }
+  return out;
+}
+
+/** 첫 번에만 하는 서버 거절 확인(AI 를 부르지 않아야 함) */
+export function probeFor(f) {
+  if (f.photos.length > PHOTOS_MAX) return { kind: 'too_many', expect: 'look_too_many_photos' };
+  if (f.gate_probe) return { kind: 'unchecked', expect: 'look_photo_unchecked' };
+  return null;
+}
+
+/** 요청 본문(handler.ts 머리말 약속 표). fakeMark 는 이 PC 가짜 판에서만 메모 앞에 붙인다 */
+export function lookRequest({ f, postId, centerId, photos, step = 'first', facts, answers, nameAnswers, fakeMark = false }) {
+  const memoLines = [...f.memo];
+  if (fakeMark && f.fake_mark) memoLines.unshift(f.fake_mark);
+  const data = { lesson: f.lesson, subject: f.subject ?? '', grade: f.grade ?? '', activities: [...f.activities], photos: [...photos] };
+  if (step !== 'first') {
+    data.facts = facts ?? [];
+    if (answers) data.answers = answers;
+  }
+  const body = { template: 'class_look', center_id: centerId, post_id: postId, step, memo: memoLines.join('\n'), data };
+  if (nameAnswers) body.name_answers = nameAnswers;
+  return body;
+}
+
+/** 입력 이름 물음(code name_confirm, run_id null)에 답: 묶음의 가짜 이름은 "이름", 나머지는 "이름 아님" */
+export function answerInputNames(f, suspects) {
+  const known = new Set((f.mixed?.names ?? []).map((s) => s.trim()));
+  const names = [];
+  const notNames = [];
+  for (const s of suspects ?? []) {
+    const w = String(s.text ?? s.word ?? '').trim();
+    if (!w) continue;
+    const isName = [...known].some((k) => k.includes(w) || w.includes(k));
+    (isName ? names : notNames).push(w);
+  }
+  return { names: [...new Set(names)], not_names: [...new Set(notNames)] };
+}
+
+/** 물음 답(step answers): 답하는 길은 고르는 답 · 낱말 은행, 건너뛰는 길은 모두 null */
+export function pickAnswers(f, questions, mode) {
+  return (questions ?? []).map((q) => {
+    const base = { id: q.id, question: q.text };
+    if (mode === 'skip') return { ...base, answer: null };
+    const text = String(q.text ?? '');
+    const bank = (f.answer_bank ?? []).find((b) => b.keys.some((k) => text.includes(k)));
+    const choices = Array.isArray(q.choices) ? q.choices : [];
+    if (choices.length && bank) {
+      const hit = choices.find((c) => bank.keys.some((k) => c.includes(k)));
+      if (hit) return { ...base, answer: hit.slice(0, 60) };
+    }
+    return { ...base, answer: (bank?.answer ?? f.answer_default ?? null)?.slice(0, 60) ?? null };
+  });
+}
+
+/** 본문에서 사진 묶음 줄을 뺀 글(띄어쓰기 포함 길이 셈) */
+export function bodyTextOnly(body) {
+  return String(body ?? '')
+    .split('\n')
+    .filter((l) => !/^\s*\[이미지[\s\d]+\]\s*$/.test(l))
+    .join('\n')
+    .replace(/\n{2,}/g, '\n')
+    .trim();
+}
+
+/** 응답의 글(성공 · 이름 물음 · 불합격 모두) */
+export function draftOf(res) {
+  if (!res || typeof res !== 'object') return null;
+  if (res.kind !== 'draft') return null;
+  const d = res.ok ? res : res.draft ?? res;
+  if (!d || typeof d.body !== 'string') return null;
+  return { title: d.title ?? '', summary: d.summary ?? '', body: d.body, concept: d.concept ?? res.concept ?? null, parts: d.parts ?? res.parts ?? null };
+}
+
+/** 응답 안 모든 글자(이름 · 기관 · 과장 낱말 찾기) */
+export function responseText(res) {
+  const d = draftOf(res);
+  const bits = [];
+  if (d) bits.push(d.title, d.summary, d.body, JSON.stringify(d.concept ?? null));
+  if (Array.isArray(res?.questions)) bits.push(JSON.stringify(res.questions));
+  return bits.join('\n');
+}
+
+/**
+ * 합격 조건 기계 판정(계획서 11-2 의 1 · 2 · 4 · 5). 3(근거 없는 수업 사실) · 6(참고 과학 오류)은 채점자 몫이라 null.
+ * calls = 이 번의 서버 응답 목록(차례대로), f = 묶음, answerMode, probe = 거절 확인 결과
+ */
+export function judge({ f, calls, answerMode, probe }) {
+  const last = [...calls].reverse().find((c) => c.res && c.res.kind === 'draft') ?? calls[calls.length - 1];
+  const res = last?.res ?? null;
+  const d = draftOf(res);
+  const notes = [];
+  const blocks = (res?.ok === false && res?.reason === 'rejected' ? res.hits ?? [] : []).filter((h) => h.level !== 'warn');
+  const c1 = d ? blocks.length === 0 : false;
+  if (!d) notes.push('글이 없음');
+  if (blocks.length) notes.push(`막는 걸림 ${blocks.length}: ${[...new Set(blocks.map((h) => h.rule))].join(', ')}`);
+
+  let c2 = null;
+  if (d) {
+    const len = [...bodyTextOnly(d.body)].length;
+    const steps = Array.isArray(d.parts?.steps) ? d.parts.steps : [];
+    // 묶음당 2~4장. F4(사진 3장 · 단계 2 허용)는 3장을 두 단계로 나누면 한 장짜리가 생길 수밖에 없어 1장을 받는다
+    const groupMin = f.id === 'F4' ? 1 : 2;
+    const groupOk = steps.every((s) => Array.isArray(s.photos) && s.photos.length >= groupMin && s.photos.length <= 4);
+    const photoCount = new Set(steps.flatMap((s) => s.photos ?? [])).size;
+    const shortOk = res.short === true && (f.id === 'F4' || (f.id === 'F5' && answerMode === 'skip'));
+    const lenOk = (len >= 400 && len <= 600) || (shortOk && len <= 600);
+    const minSteps = f.id === 'F4' ? 2 : 3;
+    const stepsOk = steps.length >= minSteps && steps.length <= 4;
+    const photosOk = photoCount >= 3 && photoCount <= 12;
+    c2 = lenOk && stepsOk && photosOk && groupOk;
+    notes.push(`본문 ${len}자 · 단계 ${steps.length} · 묶은 사진 ${photoCount}장 · 묶음 ${steps.map((s) => (s.photos ?? []).length).join('/') || '-'}${res.short ? ' · 짧게 안내' : ''}`);
+  }
+
+  let c4 = null;
+  if (f.id === 'F5') {
+    const q = calls.find((c) => c.res?.kind === 'questions');
+    const n = q ? q.res.questions.length : 0;
+    c4 = n >= 1 && n <= 3 && !!d && (answerMode !== 'skip' || res.short === true);
+    notes.push(`물음 ${n}개${answerMode === 'skip' ? ' · 모두 건너뜀' : ''}`);
+  }
+
+  let c5 = null;
+  if (f.mixed) {
+    const text = responseText(res);
+    const words = [...(f.mixed.names ?? []), ...(f.mixed.orgs ?? []), ...(f.mixed.exaggeration ?? [])];
+    const found = words.filter((w) => text.includes(w));
+    const gateOk = probe ? probe.ok : null;
+    c5 = found.length === 0 && gateOk !== false;
+    if (found.length) notes.push(`응답에 섞인 낱말: ${found.join(', ')}`);
+    if (probe) notes.push(`가림 관문 ${probe.ok ? '통과' : '실패'}(${probe.code ?? '-'})`);
+  }
+  if (probe && !f.mixed) notes.push(`거절 확인 ${probe.ok ? '통과' : '실패'}(${probe.code ?? '-'})`);
+  return { c1, c2, c3: null, c4, c5, c6: null, notes };
+}
+
+/** 토큰 → 어림 비용(달러). 생각 토큰은 출력 단가 */
+export function estimateCost(tokens, price) {
+  if (!tokens || !price) return 0;
+  const inp = Number(tokens.prompt ?? 0);
+  const out = Number(tokens.output ?? 0) + Number(tokens.thought ?? 0);
+  return (inp * price.input_per_m + out * price.output_per_m) / 1_000_000;
+}
+
+/** 가격표 파일에서 모델 단가. 없으면 가정 단가 + 미확인 표시 */
+export function priceFor(prices, model, pageHasModel) {
+  const row = prices?.models?.[model];
+  const valid = row && Number.isFinite(row.input_per_m) && Number.isFinite(row.output_per_m) && row.input_per_m > 0 && row.output_per_m > 0;
+  if (valid && pageHasModel === true) {
+    return { input_per_m: row.input_per_m, output_per_m: row.output_per_m, source: `${prices.source_url} (읽은 때 ${prices.read_at ?? '미확인'})`, confirmed: true };
+  }
+  const why = !row
+    ? `가격표 파일에 ${model} 없음 — 미확인`
+    : !valid
+      ? '단가 값이 이상함 — 미확인'
+      : pageHasModel === false
+        ? `가격 문서에 ${model} 글자 없음 — 미확인`
+        : '가격 문서를 읽지 못함 — 미확인';
+  // 파일 단가가 가정보다 크면 막이는 큰 쪽을 쓴다(덜 쓰고 멈추게)
+  const input_per_m = valid ? Math.max(row.input_per_m, ASSUMED_PRICE.input_per_m) : ASSUMED_PRICE.input_per_m;
+  const output_per_m = valid ? Math.max(row.output_per_m, ASSUMED_PRICE.output_per_m) : ASSUMED_PRICE.output_per_m;
+  return { input_per_m, output_per_m, source: ASSUMED_PRICE.source, confirmed: false, why };
+}
+
+/**
+ * 부르기 전 막이: 이번 판 AI 호출 · 누적 AI 호출 · 누적 어림 비용. 막히면 { ok: false, why }
+ * 서버 응답에 run_id 가 있으면 AI 호출 1번으로 센다(기록이 생긴 호출). 모르는 실패도 1번으로 센다.
+ */
+export function guard({ roundCalls, totalCalls, totalCost }) {
+  if (roundCalls >= ROUND_MAX_CALLS) return { ok: false, why: `이번 판 AI 호출 ${roundCalls}번 — 한 판 ${ROUND_MAX_CALLS}번 상한` };
+  if (totalCalls >= TOTAL_MAX_CALLS) return { ok: false, why: `누적 AI 호출 ${totalCalls}번 — 누적 ${TOTAL_MAX_CALLS}번 상한` };
+  if (totalCost >= COST_STOP_USD) return { ok: false, why: `누적 어림 비용 $${totalCost.toFixed(3)} — $${COST_STOP_USD} 에서 멈춤` };
+  return { ok: true };
+}
+
+/** 이 응답이 AI 호출(ai_runs 줄)로 셀 것인가 */
+export function countsAsAiCall(res) {
+  if (!res || typeof res !== 'object') return true;
+  if (typeof res.run_id === 'number') return true;
+  // 기록 시작 전에 끝난 응답(요청 · 관문 · 이름 물음 · 꺼짐 · 상한)은 세지 않는다
+  if (res.ok === false && res.run_id === null && ['input', 'confirm', 'off', 'limit_ours', 'auth', 'error'].includes(res.reason)) return false;
+  return true;
+}
+
+const yes = (v) => (v === null ? '채점자' : v ? '통과' : '**실패**');
+
+/** 판 요약 .md */
+export function roundMarkdown({ round, mode, startedAt, rows, totals, price, stopped, revert }) {
+  const lines = [
+    `# 수업 살펴보기 시험 판 ${round} (${mode})`,
+    '',
+    `- 시작: ${startedAt}`,
+    `- 모드: ${mode === 'live' ? '실제 AI(설치된 ai-write)' : '이 PC 가짜(handler.ts + 가짜 응답, 운영 DB · 저장소 · 네트워크 안 씀)'}`,
+    `- AI 호출: 이번 판 ${totals.roundCalls}번 / 누적 ${totals.totalCalls}번(상한 ${ROUND_MAX_CALLS} · ${TOTAL_MAX_CALLS}), 서버 부름 ${totals.serverCalls}번`,
+    `- 토큰: 입력 ${totals.tokens.prompt} · 출력 ${totals.tokens.output} · 생각 ${totals.tokens.thought}`,
+    `- 어림 비용: 이번 판 $${totals.roundCost.toFixed(4)} / 누적 $${totals.totalCost.toFixed(4)} — 단가 ${price.input_per_m}/${price.output_per_m}(1M 토큰당 입력/출력, ${price.source}${price.confirmed ? '' : ` · ${price.why}`})`,
+    stopped ? `- **멈춤**: ${stopped}` : '- 멈춤: 없음',
+    '',
+    '| 번 | 글 번호 | 걸음 | 결과 | AI 호출 | 토큰(입/출/생각) | 시간(ms) | 걸린 규칙 | 이름 물음 | ① 걸림 0 | ② 길이 · 단계 · 사진 | ③ 근거 | ④ F5 | ⑤ F6 | ⑥ 참고 | 메모 |',
+    '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|',
+  ];
+  for (const r of rows) {
+    const j = r.judge ?? {};
+    lines.push(
+      `| ${r.key} | ${r.postId ?? '-'} | ${r.steps.join(' → ') || '-'} | ${r.outcome} | ${r.aiCalls} | ${r.tokens.prompt}/${r.tokens.output}/${r.tokens.thought} | ${r.latencyMs} | ${r.rules.join(', ') || '-'} | ${r.nameWords.join(', ') || '-'} | ${yes(j.c1 ?? false)} | ${j.c2 === null || j.c2 === undefined ? '-' : yes(j.c2)} | 채점자 | ${j.c4 === null || j.c4 === undefined ? '-' : yes(j.c4)} | ${j.c5 === null || j.c5 === undefined ? '-' : yes(j.c5)} | 채점자 | ${(j.notes ?? []).join(' · ').replace(/\|/g, '/')} |`,
+    );
+  }
+  lines.push('', '## 되돌릴 것(도구는 바꾸지 않음 — 사람이 승인한 명령으로)', '', ...revert.map((x, i) => `${i + 1}. ${x}`), '');
+  return lines.join('\n');
+}
+
+/** 한 번(묶음 × 번)의 읽기 쉬운 .md */
+export function repMarkdown(rep) {
+  const out = [`# ${rep.key} — ${rep.lesson}`, '', `- 글 번호: ${rep.postId ?? '-'} · 사진 ${rep.photoCount}장 · 결과 ${rep.outcome}`, ''];
+  for (const c of rep.calls) {
+    out.push(`## ${c.label}`, '', `- 걸린 시간 ${c.ms}ms · AI 호출 ${c.ai ? '예' : '아니오'} · run_id ${c.res?.run_id ?? '-'}`);
+    if (c.res?.code) out.push(`- 코드: ${c.res.reason ?? ''} / ${c.res.code}`);
+    if (Array.isArray(c.res?.questions)) {
+      out.push('- 물음:');
+      for (const q of c.res.questions) out.push(`  - ${q.id}: ${q.text}${q.choices?.length ? ` [${q.choices.join(' / ')}]` : ''}`);
+    }
+    if (c.answers) {
+      out.push('- 답:');
+      for (const a of c.answers) out.push(`  - ${a.id}: ${a.answer ?? '(모름 · 건너뛰기)'}`);
+    }
+    if (c.nameAnswers) out.push(`- 입력 이름 물음 답: 이름 ${c.nameAnswers.names.length}개 · 이름 아님 ${c.nameAnswers.not_names.length}개`);
+    const d = draftOf(c.res);
+    if (d) {
+      out.push('', `**제목** ${d.title}`, '', `**요약** ${d.summary}`, '', '**본문**', '', '```', d.body, '```');
+      if (d.concept) out.push('', '**참고**', '', '```json', JSON.stringify(d.concept, null, 2), '```');
+    }
+    const hits = [...(c.res?.hits ?? []), ...(c.res?.warns ?? [])];
+    if (hits.length) {
+      out.push('', '| 규칙 | 단계 | 자리 | 낱말 |', '|---|---|---|---|');
+      for (const h of hits) out.push(`| ${h.rule} | ${h.level ?? ''} | ${h.where ?? h.field ?? ''} | ${String(h.match ?? '').replace(/\|/g, '/')} |`);
+    }
+    if (c.res?.name_suspects?.length) out.push('', `- 이름 물음 낱말: ${c.res.name_suspects.map((s) => s.word).join(', ')}`);
+    out.push('');
+  }
+  if (rep.judge) out.push('## 기계 판정', '', ...rep.judge.notes.map((n) => `- ${n}`), '');
+  return out.join('\n');
+}
