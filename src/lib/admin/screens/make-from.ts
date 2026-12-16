@@ -49,6 +49,7 @@ import { HANDOFF_TEXT, handoffText, putHandoff } from '../make-from-handoff';
 import { sourceView, type SourceView } from '../editor/source-view';
 import { EMPTY_EVENT_FORM } from '../post-event-input';
 import { mountWriteFrom } from './write';
+import { MF_CLASS_TEXT, withoutClassTables } from '../make-from-classes';
 import { INPUT_HELP, INPUT_TYPE, emptyInput, gateBox, makeInput, type Done, type InputState } from './make-from-input';
 import {
   MF_DAILY,
@@ -985,6 +986,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       'data-mf-template': st.template,
     });
     const madeText = composeText(x, d.passed);
+    // 개강반: 개설 반 칸으로 넘길 반 표는 본문 표에서 뺀다(방문자 글에 같은 반이 두 번 보이지 않게 — 넘길 때와 같은 판단)
+    const cardOut = st.template === 'class_open' ? withoutClassTables(x, classRows(x).map((r) => r.name)) : { x, removed: 0 };
     scope.append(
       h('h2', { class: 'adm-h2', tabindex: -1, 'data-mf-title': '' }, `③ ${MF_TEXT.checkTitle}`),
       h(
@@ -1148,9 +1151,10 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         ),
       );
     }
-    if (x.tables.length) {
+    if (cardOut.removed) made.append(h('p', { class: 'adm-help', 'data-mf-class-tables': String(cardOut.removed) }, MF_CLASS_TEXT.inCards(cardOut.removed)));
+    if (cardOut.x.tables.length) {
       made.append(h('h4', { class: 'adm-mf-sub' }, MF_TEXT.tables));
-      x.tables.forEach((t, ti) => {
+      cardOut.x.tables.forEach((t, ti) => {
         made.append(
           h(
             'div',
@@ -1341,7 +1345,10 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     const template = mode === 'next' ? st.template : null;
     // 소식지: AI 문장 없이 소식지 자료만(제목 · 요약은 글 만들기 화면이 달 · 일정으로 만든다)
     const nl = template === 'newsletter' ? nlFromExtract(x, nlMonthOf(x)) : null;
-    const text = nl ? { title: '', summary: '', body: '' } : composeText(x, d.passed, { dates: mode === 'next' });
+    const rows = template === 'class_open' ? classRows(x) : [];
+    // 개강반: 개설 반 칸으로 넘긴 반 표는 본문에 넣지 않는다(반이 아닌 표는 그대로)
+    const bodyX = rows.length ? withoutClassTables(x, rows.map((r) => r.name)).x : x;
+    const text = nl ? { title: '', summary: '', body: '' } : composeText(bodyX, d.passed, { dates: mode === 'next' });
     const used: AiUsed = {
       run_id: d.run_id,
       run_ids: [d.run_id],
@@ -1358,7 +1365,6 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         label: x2.why || x2.rule,
       })),
     };
-    const rows = template === 'class_open' ? classRows(x) : [];
     const extract = {
       v: 1,
       source: st.source,

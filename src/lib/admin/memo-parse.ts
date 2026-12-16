@@ -324,8 +324,8 @@ function scanDates(text: string, t: string, claims: Claims, base: string, loose:
     claims.add(hit.s, e);
     i = e - 1;
   }
-  // 날이 없는 달("3월 개강", "3월 초")
-  for (const r of t.matchAll(/(?<![\d.:/])(\d{1,2})\s*월(?:\s*(?:초순|중순|하순|초|중|말경|말)(?![가-힣]))?/g)) {
+  // 날이 없는 달("3월 개강", "3월 초"). 학년 숫자 뒤("중2 월, 수")는 달이 아니다. "과학고4월"처럼 낱말 끝 고는 학년이 아니다 — 요일을 먹지 않게
+  for (const r of t.matchAll(/(?<![\d.:/])(?<!(?:(?<![가-힣])|예비)[초중고])(\d{1,2})\s*월(?:\s*(?:초순|중순|하순|초|중|말경|말)(?![가-힣]))?/g)) {
     const s = r.index;
     const e = s + r[0].length;
     if (+r[1] < 1 || +r[1] > 12 || !claims.free(s, e)) continue;
@@ -1174,8 +1174,16 @@ export function readClasses(memo: string, opts: ReadOptions): ClassesRead {
   for (const it of items) {
     const cur = groups.at(-1);
     const has = (f: ClassField) => !cur || cur.some((x) => x.field === f);
+    // 한 줄에 반 하나("초5 심화수학반 수학 초5 월수 …" · "중1 수학2반 중1 월수 …"): 지금 반과 같은 학년이 같은 줄에서 요일 · 시각보다 먼저
+    // 또 나오면 새 반이 아니라 그 반의 학년 칸. 요일 · 시각이 이미 나온 뒤("중1 월수 5시, 중1 화목 7시")는 지금처럼 새 반
+    const nameGrade =
+      it.anchor === 'grade' &&
+      cur !== undefined &&
+      cur.some((x) => x.field === 'grade' && sameValue(x.f.value, it.f.value)) &&
+      !cur.some((x) => x.field === 'days' || x.field === 'start_time' || x.field === 'end_time') &&
+      !read.text.slice(Math.min(...cur.map((x) => x.f.start)), it.f.start).includes('\n');
     if (it.anchor === 'name' && has('name')) groups.push([it]);
-    else if (it.anchor === 'grade' && has('grade')) groups.push([it]);
+    else if (it.anchor === 'grade' && has('grade') && !nameGrade) groups.push([it]);
     else if (cur) cur.push(it);
     else lead.push(it);
   }
