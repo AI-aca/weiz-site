@@ -198,11 +198,11 @@ export async function newsletterWdScenarios({ scenario, newPage, ref, base }) {
     // 줄 머리 날짜를 읽은 줄의 "2월"은 "날(일)이 없어" 안내를 내지 않는다
     assert.equal(await page.locator('[data-nl-memo-box] [data-memo-notes]').count(), 0);
     assert.ok(!(await page.locator('[data-nl-memo-box]').textContent()).includes('날(일)이 없어'));
-    // 노란 칸 5곳: 요일 다름 2곳 + 종류 짐작 3곳(특강 + 개강 · 특강 + 종강 · 특강 + 납부 — 종류 낱말이 섞인 줄, 2차) → [노란 칸 5곳 모두 맞음]
-    assert.equal(await guessCount(page), 5);
-    assert.equal(await page.locator('[data-nl-panel] [data-memo-mark="guess"]', { hasText: '종류 짐작' }).count(), 3);
+    // 노란 칸 3곳: 요일 다름 2곳 + 종류 짐작 1곳(특강 + 납부 — 종류 낱말이 섞인 줄). 특강 개강 · 특강 종강은 특강이 꾸미는 말이라 확정 → [노란 칸 3곳 모두 맞음]
+    assert.equal(await guessCount(page), 3);
+    assert.equal(await page.locator('[data-nl-panel] [data-memo-mark="guess"]', { hasText: '종류 짐작' }).count(), 1);
     const all = page.locator('[data-nl-memo-box] [data-memo-ok-all]');
-    assert.equal(await all.textContent(), '노란 칸 5곳 모두 맞음');
+    assert.equal(await all.textContent(), '노란 칸 3곳 모두 맞음');
     await checkScreen(page, 'W-D 모두 맞음 360', 360);
     await shotWd(page, '5-ok-all-before-360.png');
     await all.click();
@@ -210,9 +210,51 @@ export async function newsletterWdScenarios({ scenario, newPage, ref, base }) {
     assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-memo-ok-all-undo')), true);
     await shotWd(page, '5-ok-all-after-360.png');
     await page.locator('[data-memo-ok-all-undo]').click();
-    assert.equal(await guessCount(page), 5);
+    assert.equal(await guessCount(page), 3);
     await page.context().close();
   });
+
+  // 접힌 일정 카드에 노란 칸(날짜 짐작 · 종류 짐작)이 붙어도 제목 칸이 줄지 않고 [고치기] · 노란 칸이 글자 위에 얹히지 않는다(#174 채점 막는 문제)
+  for (const width of [360, 1280]) {
+    await scenario(`W-D ${width}px 접힌 일정 카드: 날짜 짐작 + 종류 짐작 노란 칸이 붙어도 제목 폭 80px 넘음 · [고치기] · 노란 칸이 제목 · 날짜와 겹치지 않음`, async () => {
+      const page = await newPage(width);
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+      await openNl(page, base);
+      await page.locator('[data-nl-month]').selectOption('2027-01');
+      // 1/5(월): 요일 다름(날짜 짐작) + 특강 · 납부(종류 짐작) 한 카드 / 1/18: 종류 짐작만 / 1/20: 노란 칸 없음
+      await page.getByLabel('주요 일정 — 한 줄에 하나').fill('1/5(월) 특강 교재비 납부\n1/18 시험 대비 특강\n1/20 과학 실험 발표회');
+      await page.getByRole('button', { name: '일정 줄 채우기' }).click();
+      await page.locator('[data-nl-memo-box] [data-memo-result="ok"]').waitFor();
+      const cards = await page.locator('[data-nl-events] > [data-nl-event]').evaluateAll((els) =>
+        els.map((e) => {
+          const box = (el) => (el ? el.getBoundingClientRect() : null);
+          const r = (b) => b && { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width };
+          return {
+            title: e.querySelector('.adm-card__title')?.textContent ?? '',
+            titleBox: r(box(e.querySelector('.adm-card__title'))),
+            metaBox: r(box(e.querySelector('.adm-nl-evcard__meta'))),
+            others: [...e.querySelectorAll(':scope > .adm-card__actions, :scope > .adm-nl-markslot')].map((x) => ({ cls: x.className, ...r(box(x)) })),
+            marks: [...e.querySelectorAll('[data-memo-mark="guess"]')].map((x) => x.textContent ?? ''),
+          };
+        }),
+      );
+      const both = cards.find((c) => c.title === '특강 교재비 납부');
+      assert.ok(both, JSON.stringify(cards.map((c) => c.title)));
+      assert.ok(both.marks.some((m) => m.includes('종류 짐작')) && both.marks.length >= 2, '날짜 짐작 + 종류 짐작이 한 카드에: ' + JSON.stringify(both.marks));
+      assert.ok(cards.find((c) => c.title === '시험 대비 특강')?.marks.some((m) => m.includes('종류 짐작')), '종류 짐작만 붙은 카드');
+      const cross = (a, b) => a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5;
+      for (const c of cards) {
+        assert.ok(c.titleBox.w > 80, `${c.title}: 제목 폭 ${c.titleBox.w}px`);
+        for (const o of c.others) {
+          assert.ok(!cross(o, c.titleBox), `${c.title}: ${o.cls} 가 제목 위에 얹힘`);
+          assert.ok(!cross(o, c.metaBox), `${c.title}: ${o.cls} 가 날짜 위에 얹힘`);
+        }
+      }
+      await checkScreen(page, `W-D 접힌 카드 노란 칸 ${width}`, width);
+      await shotWd(page, `5-evcard-marks-${width}.png`);
+      await page.context().close();
+    });
+  }
 
   await scenario('W-D 360px 일정 메모: [채우기 되돌리기] · 손으로 넣은 같은 일정은 넣지 않음 · 달 밖 날짜 · 지난 소식지 없음', async () => {
     const page = await newPage(360);
