@@ -1,12 +1,12 @@
 /**
- * 사진 칸 [바꾸기](editor/photos.ts · photo-swap.ts): 한 장만 새 파일로 바꾸면 순서 · 설명 · 대표 · 본문 [이미지 n](묶음 줄 포함)은 그대로이고,
+ * 사진 칸 [바꾸기](editor/photos.ts · photo-swap.ts · format.ts swapRefs): 한 장만 새 파일로 바꾸면 순서 · 설명 · 대표 · 본문 [이미지 n](묶음 줄 포함)은 그대로이고,
  * 옛 파일(원본 + 작은 판)은 저장할 때 지금 규칙(review.ts mediaToRemove)대로 지워지며 새 파일은 지우지 않는다.
  * 실행: node --test src/lib/admin/__tests__/photo-swap.test.ts. 주소는 모두 가짜.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { swapCover, swapImage, swapRefs } from '../editor/photo-swap.ts';
-import { remapImageRefs } from '../editor/format.ts';
+import { swapCover, swapImage } from '../editor/photo-swap.ts';
+import { remapImageRefs, swapRefs } from '../editor/format.ts';
 import { mediaToRemove, type MediaSet } from '../review.ts';
 import type { PostImage } from '../../posts.ts';
 

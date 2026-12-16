@@ -21,7 +21,8 @@ import { h, uid } from '../dom';
 import { AI_PHOTO_MAX_BYTES, fitBytes, isImageFile, makeThumb, resizeImage, uploadPrepared, type Prepared } from '../media';
 import { NONE_BADGE, WHUB_BADGE, badgeText, photoCheck, type MaskRecord, type PhotoCheck } from './mask/record';
 import type { DetectFaces } from './mask/tool';
-import { swapCover, swapImage, swapRefs } from './photo-swap';
+import { swapRefs } from './format';
+import { swapCover, swapImage } from './photo-swap';
 
 interface Item {
   key: string;
