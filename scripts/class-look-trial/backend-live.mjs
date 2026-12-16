@@ -107,6 +107,11 @@ export function liveBackend({ centerId, root }) {
       const j = await r.json().catch(() => null);
       return j && typeof j === 'object' ? j : { ok: false, reason: 'transport', code: `http_${r.status}` };
     },
+    /** 이 글의 ai_runs 줄(장부 예약 줄 채우기 — 관리자 읽기 정책) */
+    async runsForPost(postId) {
+      const rows = await rest('GET', `ai_runs?select=id,tokens_prompt,tokens_output,tokens_thought,outcome&post_id=eq.${Number(postId)}&template=eq.class_look&order=id.asc`);
+      return Array.isArray(rows) ? rows : [];
+    },
     async run(runId) {
       const rows = await rest('GET', `ai_runs?select=input_masked,memo_masked,outcome,latency_ms,tokens_prompt,tokens_output,tokens_thought,model,error_code&id=eq.${Number(runId)}`).catch(() => null);
       return rows?.[0] ?? null;

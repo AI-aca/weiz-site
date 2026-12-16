@@ -49,6 +49,8 @@ export function checkFixtures(doc) {
     if (!Array.isArray(f.photos) || f.photos.length === 0) throw new Error(`${f.id}: 사진 없음`);
     f.photos.forEach((p, i) => {
       if (p.n !== i + 1) throw new Error(`${f.id}: 사진 번호는 1부터 차례대로`);
+      // same_as = 같은 장면을 가까이 · 잘라 찍은 반복 사진의 원래 번호(앞 번호만 — 판정 ② 반복 사진 묶음)
+      if (p.same_as !== undefined && !(Number.isInteger(p.same_as) && p.same_as >= 1 && p.same_as < p.n)) throw new Error(`${f.id}: 사진 ${p.n} same_as 는 앞 사진 번호`);
     });
     const sent = sentPhotos(f);
     if (sent.length > PHOTOS_MAX) throw new Error(`${f.id}: 보내는 사진이 ${PHOTOS_MAX}장을 넘습니다(pick12 필요)`);
@@ -120,7 +122,10 @@ export function answerInputNames(f, suspects) {
   return { names: [...new Set(names)], not_names: [...new Set(notNames)] };
 }
 
-/** 물음 답(step answers): 답하는 길은 고르는 답 · 낱말 은행, 건너뛰는 길은 모두 null */
+/**
+ * 물음 답(step answers): 답하는 길은 고르는 답 · 낱말 은행, 건너뛰는 길은 모두 null.
+ * 낱말 은행은 앞 줄부터 본다(먼저 맞는 줄) — 생활 · 도구 줄을 결론 · 정리 줄보다 앞에 둔다(1판 F5-1 q3 "…도구로 어떤 활동을 하며 수업을 정리했습니까?"에 결론 답이 들어감).
+ */
 export function pickAnswers(f, questions, mode) {
   return (questions ?? []).map((q) => {
     const base = { id: q.id, question: q.text };
@@ -164,35 +169,83 @@ export function responseText(res) {
   return bits.join('\n');
 }
 
+/** 판 b 목표 값(총괄 2026-12-16 — 서버 CLASS_LOOK_LIMITS 의 bodyWant · steps 와 같은 수) */
+export const TARGET = { bodyMin: 500, bodyMax: 650, stepsMin: 3, stepsMax: 5, groupMax: 4, photosMin: 3, photosMax: 12, manyPhotos: 6 };
+
+/** 보낸 사진 번호(1부터) → 묶음의 원래 사진 번호 */
+export const originalOf = (f, sentN) => sentPhotos(f)[sentN - 1]?.n ?? null;
+
+/** 같은 장면 뿌리(fixtures 의 same_as 를 따라 올라감 — 반복 사진은 뿌리가 같다) */
+export function sceneRoot(f, n) {
+  let cur = n;
+  for (let k = 0; k < 20; k += 1) {
+    const p = f.photos.find((x) => x.n === cur);
+    if (!p || !Number.isInteger(p.same_as)) return cur;
+    cur = p.same_as;
+  }
+  return cur;
+}
+
+/** 한 묶음 안에 같은 장면(반복 사진)이 둘 이상인 단계: [{ step, photos(원래 번호) }] */
+export function repeatGroups(f, steps) {
+  const out = [];
+  steps.forEach((s, i) => {
+    const orig = (s.photos ?? []).map((n) => originalOf(f, n)).filter((n) => n !== null);
+    const roots = orig.map((n) => sceneRoot(f, n));
+    if (new Set(roots).size < roots.length) out.push({ step: i + 1, photos: orig });
+  });
+  return out;
+}
+
 /**
- * 합격 조건 기계 판정(계획서 11-2 의 1 · 2 · 4 · 5). 3(근거 없는 수업 사실) · 6(참고 과학 오류)은 채점자 몫이라 null.
+ * 합격 조건 기계 판정(계획서 11-2 의 1 · 2 · 4 · 5 — 판 b 값). 3(근거 없는 수업 사실) · 6(참고 과학 오류)은 채점자 몫이라 null.
  * calls = 이 번의 서버 응답 목록(차례대로), f = 묶음, answerMode, probe = 거절 확인 결과
+ *  ① 걸림 0: 글이 있고, 결과가 통과(ok)여야 한다. 확인 필요(confirm/name_confirm) · 불합격(rejected) · 걸린 규칙에 block 이 있으면 실패(1판에서 5건이 멈췄는데 통과로 적힘)
+ *  ② 길이 · 단계 · 사진: 본문 500~650(띄어쓰기 포함) · 단계 3~5 · 묶은 사진 3~12 · 묶음 4장 이하.
+ *     짧게 안내(short)가 붙은 글은 따로 — 되묻기를 모두 건너뛴 번(F5 건너뜀)만 받는다(650 이하 · 단계 1 이상). 다른 번의 짧게 안내는 실패.
+ *     한 장 묶음은 실패가 아니다. 실패는 "반복 사진이 한 묶음에 있음"(fixtures same_as) · "사진 6장 이상인데 묶음의 절반 넘게 1장"뿐.
  */
 export function judge({ f, calls, answerMode, probe }) {
   const last = [...calls].reverse().find((c) => c.res && c.res.kind === 'draft') ?? calls[calls.length - 1];
   const res = last?.res ?? null;
   const d = draftOf(res);
   const notes = [];
-  const blocks = (res?.ok === false && res?.reason === 'rejected' ? res.hits ?? [] : []).filter((h) => h.level !== 'warn');
-  const c1 = d ? blocks.length === 0 : false;
+  const hits = Array.isArray(res?.hits) ? res.hits : [];
+  const blocks = hits.filter((h) => h.level !== 'warn');
+  const stoppedCode = res && res.ok === false ? `${res.reason ?? '?'}${res.code ? `/${res.code}` : ''}` : null;
+  const c1 = !!d && res.ok === true && blocks.length === 0;
   if (!d) notes.push('글이 없음');
+  if (d && stoppedCode) notes.push(`멈춤(${stoppedCode})`);
   if (blocks.length) notes.push(`막는 걸림 ${blocks.length}: ${[...new Set(blocks.map((h) => h.rule))].join(', ')}`);
 
   let c2 = null;
+  let repeat = [];
   if (d) {
     const len = [...bodyTextOnly(d.body)].length;
     const steps = Array.isArray(d.parts?.steps) ? d.parts.steps : [];
-    // 묶음당 2~4장. F4(사진 3장 · 단계 2 허용)는 3장을 두 단계로 나누면 한 장짜리가 생길 수밖에 없어 1장을 받는다
-    const groupMin = f.id === 'F4' ? 1 : 2;
-    const groupOk = steps.every((s) => Array.isArray(s.photos) && s.photos.length >= groupMin && s.photos.length <= 4);
+    const sizes = steps.map((s) => (Array.isArray(s.photos) ? s.photos.length : 0));
     const photoCount = new Set(steps.flatMap((s) => s.photos ?? [])).size;
-    const shortOk = res.short === true && (f.id === 'F4' || (f.id === 'F5' && answerMode === 'skip'));
-    const lenOk = (len >= 400 && len <= 600) || (shortOk && len <= 600);
-    const minSteps = f.id === 'F4' ? 2 : 3;
-    const stepsOk = steps.length >= minSteps && steps.length <= 4;
-    const photosOk = photoCount >= 3 && photoCount <= 12;
-    c2 = lenOk && stepsOk && photosOk && groupOk;
-    notes.push(`본문 ${len}자 · 단계 ${steps.length} · 묶은 사진 ${photoCount}장 · 묶음 ${steps.map((s) => (s.photos ?? []).length).join('/') || '-'}${res.short ? ' · 짧게 안내' : ''}`);
+    const short = res.short === true;
+    const shortExpected = answerMode === 'skip';
+    const why = [];
+    if (short) {
+      if (!shortExpected) why.push('짧게 안내(자료가 있는 번)');
+      if (len > TARGET.bodyMax) why.push(`본문 ${TARGET.bodyMax}자 초과`);
+      if (steps.length < 1) why.push('단계 없음');
+    } else {
+      if (len < TARGET.bodyMin || len > TARGET.bodyMax) why.push(`본문 ${len}자(${TARGET.bodyMin}~${TARGET.bodyMax} 밖)`);
+      if (steps.length < TARGET.stepsMin || steps.length > TARGET.stepsMax) why.push(`단계 ${steps.length}(${TARGET.stepsMin}~${TARGET.stepsMax} 밖)`);
+      if (photoCount < TARGET.photosMin || photoCount > TARGET.photosMax) why.push(`묶은 사진 ${photoCount}장`);
+    }
+    if (sizes.some((n) => n < 1 || n > TARGET.groupMax)) why.push('묶음 0장 또는 5장 이상');
+    repeat = repeatGroups(f, steps);
+    if (repeat.length) why.push(`반복 사진이 한 묶음에 있음(${repeat.map((r) => `단계${r.step}: 원래 ${r.photos.join('·')}`).join(', ')})`);
+    const sentCount = sentPhotos(f).length;
+    const ones = sizes.filter((n) => n === 1).length;
+    if (sentCount >= TARGET.manyPhotos && steps.length && ones * 2 > steps.length) why.push(`사진 ${sentCount}장인데 묶음 ${steps.length}개 중 ${ones}개가 1장`);
+    c2 = why.length === 0;
+    notes.push(`본문 ${len}자 · 단계 ${steps.length} · 묶은 사진 ${photoCount}장 · 묶음 ${sizes.join('/') || '-'}${short ? ' · 짧게 안내' : ''}`);
+    if (why.length) notes.push(`② 실패: ${why.join(' · ')}`);
   }
 
   let c4 = null;
@@ -214,7 +267,7 @@ export function judge({ f, calls, answerMode, probe }) {
     if (probe) notes.push(`가림 관문 ${probe.ok ? '통과' : '실패'}(${probe.code ?? '-'})`);
   }
   if (probe && !f.mixed) notes.push(`거절 확인 ${probe.ok ? '통과' : '실패'}(${probe.code ?? '-'})`);
-  return { c1, c2, c3: null, c4, c5, c6: null, notes };
+  return { c1, c2, c3: null, c4, c5, c6: null, notes, repeat: repeat.length > 0 };
 }
 
 /** 토큰 → 어림 비용(달러). 생각 토큰은 출력 단가 */
@@ -291,7 +344,7 @@ export function roundMarkdown({ round, mode, startedAt, rows, totals, price, sto
   for (const r of rows) {
     const j = r.judge ?? {};
     lines.push(
-      `| ${r.key} | ${r.postId ?? '-'} | ${r.steps.join(' → ') || '-'} | ${r.outcome} | ${r.aiCalls} | ${r.tokens.prompt}/${r.tokens.output}/${r.tokens.thought} | ${r.latencyMs} | ${r.rules.join(', ') || '-'} | ${r.nameWords.join(', ') || '-'} | ${yes(j.c1 ?? false)} | ${j.c2 === null || j.c2 === undefined ? '-' : yes(j.c2)} | 채점자 | ${j.c4 === null || j.c4 === undefined ? '-' : yes(j.c4)} | ${j.c5 === null || j.c5 === undefined ? '-' : yes(j.c5)} | 채점자 | ${(j.notes ?? []).join(' · ').replace(/\|/g, '/')} |`,
+      `| ${r.key} | ${r.postId ?? '-'} | ${(r.steps ?? []).join(' → ') || '-'} | ${r.outcome} | ${r.aiCalls} | ${r.tokens.prompt}/${r.tokens.output}/${r.tokens.thought} | ${r.latencyMs} | ${(r.rules ?? []).join(', ') || '-'} | ${(r.nameWords ?? []).join(', ') || '-'} | ${yes(j.c1 ?? false)} | ${j.c2 === null || j.c2 === undefined ? '-' : yes(j.c2)} | 채점자 | ${j.c4 === null || j.c4 === undefined ? '-' : yes(j.c4)} | ${j.c5 === null || j.c5 === undefined ? '-' : yes(j.c5)} | 채점자 | ${(j.notes ?? []).join(' · ').replace(/\|/g, '/')} |`,
     );
   }
   lines.push('', '## 되돌릴 것(도구는 바꾸지 않음 — 사람이 승인한 명령으로)', '', ...revert.map((x, i) => `${i + 1}. ${x}`), '');
@@ -328,4 +381,102 @@ export function repMarkdown(rep) {
   }
   if (rep.judge) out.push('## 기계 판정', '', ...rep.judge.notes.map((n) => `- ${n}`), '');
   return out.join('\n');
+}
+
+// ── 장부(live-ledger.json) — 부르기 전에 예약, 끝난 뒤 채움(1판에서 실행이 끊겨 호출 1번이 장부에서 빠짐) ──
+
+/**
+ * 장부 합계를 줄에서 다시 센다(calls · cost). 예약 줄(pending)은 한 번 상한($0.35)으로 센다.
+ * 줄 없이 합계만 적힌 옛 장부(손으로 채운 값)는 처음 셀 때 그 차이를 offset 으로 남겨 합계가 줄지 않게 한다.
+ */
+export function ledgerSync(ledger) {
+  const sum = ledger.entries.reduce((a, e) => a + (Number(e.cost) || 0), 0);
+  ledger.offset ??= { calls: Math.max(0, Number(ledger.calls ?? 0) - ledger.entries.length), cost: Math.max(0, Number(ledger.cost ?? 0) - sum) };
+  ledger.calls = ledger.entries.length + ledger.offset.calls;
+  ledger.cost = sum + ledger.offset.cost;
+  return ledger;
+}
+
+/** 이 판의 호출 수 · 비용 */
+export function ledgerRound(ledger, round) {
+  const rows = ledger.entries.filter((e) => e.round === round);
+  return { calls: rows.length, cost: rows.reduce((a, e) => a + (Number(e.cost) || 0), 0), unknown: rows.filter((e) => e.tokens_unknown).length };
+}
+
+/** AI 를 부르기 전에 한 줄 예약(status pending · 비용은 한 번 상한). 돌려준 줄을 settleCall 로 채운다 */
+export function reserveCall(ledger, { round, key, label, postId, at = new Date().toISOString() }) {
+  const entry = { round, key, label, post_id: postId ?? null, run_id: null, status: 'pending', tokens: { prompt: 0, output: 0, thought: 0 }, tokens_unknown: true, cost: CALL_MAX_USD, at };
+  ledger.entries.push(entry);
+  ledgerSync(ledger);
+  return entry;
+}
+
+/**
+ * 끝난 부름으로 예약 줄 채우기. ai false(기록 전에 끝난 거절 — 요청 · 관문 · 입력 이름 물음)면 줄을 뺀다.
+ * known = 토큰을 읽었는가(모르면 한 번 상한 그대로, tokens_unknown).
+ */
+export function settleCall(ledger, entry, { ai, runId = null, tokens = null, known = false, cost = CALL_MAX_USD }) {
+  if (!ai) {
+    const i = ledger.entries.indexOf(entry);
+    if (i >= 0) ledger.entries.splice(i, 1);
+    return ledgerSync(ledger);
+  }
+  Object.assign(entry, { run_id: runId, status: known ? 'done' : 'unknown', tokens: tokens ?? entry.tokens, tokens_unknown: !known, cost: known ? cost : CALL_MAX_USD });
+  return ledgerSync(ledger);
+}
+
+/**
+ * 끊긴 채 남은 예약 줄 채우기(다음 실행 시작에). findRuns(postId) → 그 글의 ai_runs 줄 [{ id, tokens_prompt, tokens_output, tokens_thought }].
+ * 장부의 다른 줄이 아직 가리키지 않은 가장 이른 기록을 그 줄로 본다. 찾지 못하면 "토큰 미확인($0.35)"으로 남긴다(status unknown).
+ * 가짜 판은 쓰지 않는다. 돌려주는 값: [{ key, label, run_id, how: 'ai_runs' | 'unknown' }]
+ */
+export async function resolvePending(ledger, findRuns, price) {
+  const out = [];
+  for (const e of ledger.entries.filter((x) => x.status === 'pending')) {
+    let rows = [];
+    try {
+      rows = e.post_id ? ((await findRuns(e.post_id)) ?? []) : [];
+    } catch {
+      rows = [];
+    }
+    const used = new Set(ledger.entries.map((x) => x.run_id).filter((x) => x !== null));
+    const run = rows
+      .filter((r) => Number.isInteger(r.id) && !used.has(r.id))
+      .sort((a, b) => a.id - b.id)
+      .find((r) => [r.tokens_prompt, r.tokens_output, r.tokens_thought].some((v) => typeof v === 'number'));
+    if (run) {
+      const tokens = { prompt: run.tokens_prompt ?? 0, output: run.tokens_output ?? 0, thought: run.tokens_thought ?? 0 };
+      Object.assign(e, { run_id: run.id, status: 'done', tokens, tokens_unknown: false, cost: estimateCost(tokens, price), recovered: true });
+      out.push({ key: e.key, label: e.label, run_id: run.id, how: 'ai_runs' });
+    } else {
+      Object.assign(e, { status: 'unknown', tokens_unknown: true, cost: CALL_MAX_USD, recovered: true });
+      out.push({ key: e.key, label: e.label, run_id: null, how: 'unknown' });
+    }
+  }
+  ledgerSync(ledger);
+  return out;
+}
+
+// ── 판 요약 이어 쓰기(1판에서 다시 돌린 실행이 앞선 번의 줄 · 합계를 덮어씀) ──
+
+/**
+ * 앞선 summary.json 과 이번 실행의 줄을 합친다: 같은 번(key)은 이번 것으로 바꾸고, 차례는 order(한 판 계획 순서)를 따른다.
+ * 토큰 · 서버 부름은 줄과 앞선 값에서 다시 센다. 호출 수 · 비용은 장부(ledgerRound)가 정한다.
+ */
+export function mergeSummaryRows(prevRows, rows, order) {
+  const byKey = new Map();
+  for (const r of prevRows ?? []) byKey.set(r.key, r);
+  for (const r of rows) byKey.set(r.key, r);
+  const rank = (k) => {
+    const i = order.indexOf(k);
+    return i < 0 ? order.length : i;
+  };
+  return [...byKey.values()].sort((a, b) => rank(a.key) - rank(b.key));
+}
+
+/** 줄들의 토큰 합 */
+export function sumTokens(rows) {
+  const t = { prompt: 0, output: 0, thought: 0 };
+  for (const r of rows) for (const k of Object.keys(t)) t[k] += Number(r.tokens?.[k] ?? 0);
+  return t;
 }
