@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { MAX_CLASSES } from '../../post-template.ts';
 import { readExtracted } from '../make-from-read.ts';
 import { MF_NL_TEXT, nlFromExtract, pickMonth, scheduleKindOf, scheduleKindRead } from '../make-from-nl.ts';
-import { MF_CLASS_TEXT, findClassTable, findClassTables, readClassTable } from '../make-from-classes.ts';
+import { MF_CLASS_TEXT, classTableIndexes, findClassTable, findClassTables, readClassTable, withoutClassTables } from '../make-from-classes.ts';
 import { ASK_MAX, CLASS_REQUIRED, askLines, beforeAsks, missingAsks, tooThin } from '../make-from-ask.ts';
 import { readClasses, readMemo, readSchedule } from '../memo-parse.ts';
 
@@ -149,6 +149,50 @@ test('반 표 읽기: 한 글에 반 표가 둘 이상이면 모두 읽어 잇�
   const many = [HEAD, ...Array.from({ length: 30 }, (_, i) => row(i + 1)), '', HEAD, ...Array.from({ length: 15 }, (_, i) => row(i + 31))].join('\n');
   const m = readClassTable(many, OPTS);
   assert.deepEqual([m?.tables, m?.classes.length, m?.over], [2, 40, 5]);
+});
+
+// 반 이름에 학년이 들고 학년 칸도 따로 있는 표(점검 K7p3Wx9Rm2Qn6Lv 2 — 반 둘 → 하나, "월, 수" → "수")
+const GHEAD = '| 반 | 학년 | 요일 | 시간 |\n| --- | --- | --- | --- |';
+const DAY_FORMS: [string, string[]][] = [
+  ['월, 수', ['월', '수']],
+  ['화·목', ['화', '목']],
+  ['월 수 금', ['월', '수', '금']],
+  ['월수', ['월', '수']],
+];
+const grow = (i: number) => {
+  const g = `중${(i % 3) + 1}`;
+  return `| [가짜] ${g} 심화${i}반 | ${g} | ${DAY_FORMS[i % 4][0]} | 18:00~20:00 |`;
+};
+
+test('반 표 읽기: 반 이름에 학년이 든 표도 줄마다 반 하나(2 · 5 · 40), 요일 꼴 넷이 모두 남는다', () => {
+  for (const n of [2, 5, 40]) {
+    const r = readClassTable([GHEAD, ...Array.from({ length: n }, (_, i) => grow(i))].join('\n'), OPTS);
+    assert.ok(r);
+    assert.deepEqual([r.total, r.classes.length, r.unread, r.over], [n, n, 0, 0], `${n}줄`);
+    r.classes.forEach((c, i) => {
+      assert.equal(c.name.value, `[가짜] 중${(i % 3) + 1} 심화${i}반`);
+      assert.equal(c.grade.value, `중${(i % 3) + 1}`);
+      assert.deepEqual(c.days.value, DAY_FORMS[i % 4][1], `${n}줄 ${i}: ${DAY_FORMS[i % 4][0]}`);
+      assert.deepEqual([c.start_time.value, c.end_time.value], ['18:00', '20:00']);
+    });
+  }
+});
+
+test('개강반 본문: 개설 반 칸으로 넘긴 반 표만 빼고, 다른 표 · 반이 아닌 줄이 섞인 표는 그대로 둔다', () => {
+  const cls = { caption: '', head: ['반', '학년', '요일', '시간'], rows: [['[가짜] 중1 심화반', '중1', '월, 수', '18:00~20:00'], ['[가짜] 중2 기본반', '중2', '화·목', '17:00~19:00'], ['', '', '', '']] };
+  const kit = { caption: '', head: ['준비물', '비고'], rows: [['[가짜] 공책', '[가짜] 한 권']] };
+  const mixed = { caption: '', head: ['반', '시간'], rows: [['[가짜] 중1 심화반', '18:00'], ['[가짜] 안내', '[가짜] 따로']] };
+  const names = ['[가짜] 중1 심화반', '[가짜]  중2 기본반'];
+  assert.deepEqual(classTableIndexes([kit, cls, mixed], names), [1]);
+  assert.deepEqual(classTableIndexes([cls], []), [], '넘긴 반이 없으면 빼지 않는다');
+  assert.deepEqual(classTableIndexes([cls], names.slice(0, 1)), [], '넘기지 못한 반이 있는 표는 본문에 남긴다');
+  const x = readExtracted({ tables: [kit, cls, mixed] });
+  const out = withoutClassTables(x, names);
+  assert.equal(out.removed, 1);
+  assert.deepEqual(out.x.tables.map((t) => t.head[0]), ['준비물', '반']);
+  assert.equal(x.tables.length, 3, '원본은 그대로');
+  assert.equal(withoutClassTables(x, []).x, x);
+  assert.equal(MF_CLASS_TEXT.inCards(1), '반 표 1개는 개설 반 칸으로 넣고 본문 표로는 넣지 않습니다.');
 });
 
 // ── 되묻기 칸 ─────────────────────────────────────────
