@@ -265,7 +265,7 @@ for (const width of [360, 1280]) {
     assert.match(await page.locator('[data-mf-suggest]').textContent(), /AI 제안: 개강반/);
     await page.locator('[data-mf-other] summary').click();
     const kinds = await page.locator('[data-mf-kind]').evaluateAll((els) => els.map((e) => e.dataset.mfKind));
-    assert.ok(kinds.includes('general_notice') && kinds.includes('event_notice') && kinds.includes('class_look'), kinds.join());
+    assert.ok(kinds.includes('general_notice') && kinds.includes('event_notice') && !kinds.includes('class_look') && !kinds.includes('study_note'), kinds.join());
     assert.ok(!kinds.includes('newsletter'), '소식지를 고를 수 있음');
     await checkScreen(page, `② AI 제안 ${width}`, width);
     await shot(page, `3-kind-${width}.png`);

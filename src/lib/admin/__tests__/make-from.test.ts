@@ -24,7 +24,12 @@ import {
   kindChoices,
   kindLabel,
   kindToTemplate,
+  gateHref,
   hangulLabel,
+  isGated,
+  serverLevel,
+  MF_LIMITS,
+  MF_MIN_BUILD,
   pickFile,
   readExtractResponse,
   readExtracted,
@@ -34,6 +39,7 @@ import {
   yellowKeys,
   type MfExtracted,
 } from '../make-from-read.ts';
+import { MF_FILES_TEXT, addBlock, filesOf, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files.ts';
 import { SOURCE_TEXT, findQuote, quoteSpans, readExtractRecord, sourceLabel } from '../editor/source-view.ts';
 import { EMPTY_EVENT_FORM } from '../post-event-input.ts';
 import { maskMemo, noAnswers } from '../ai-write.ts';
@@ -57,7 +63,7 @@ test('파일: .docx · .hwp · .hwpx · .pdf · 사진은 받고(한글은 이 �
   assert.deepEqual(pickFile({ name: '공문.hwp', type: '', size: 10 * MB + 1 }), { kind: 'bad', code: 'size' });
   assert.deepEqual(pickFile({ name: '공문.hwpx', type: '', size: 0 }), { kind: 'bad', code: 'empty' });
   assert.deepEqual(pickFile({ name: 'a.gif', type: 'image/gif', size: 2000 }), { kind: 'bad', code: 'type' });
-  assert.deepEqual(pickFile({ name: 'a.heic', type: 'image/heic', size: 2000 }), { kind: 'bad', code: 'type' });
+  assert.deepEqual(pickFile({ name: 'a.heic', type: 'image/heic', size: 2000 }), { kind: 'bad', code: 'heic' });
   assert.deepEqual(pickFile({ name: 'a.xlsx', type: '', size: 2000 }), { kind: 'bad', code: 'type' });
   assert.deepEqual(pickFile({ name: 'a.pdf', type: 'application/pdf', size: 10 * MB }), { kind: 'pdf', mime: 'application/pdf' });
   assert.deepEqual(pickFile({ name: 'a.pdf', type: 'application/pdf', size: 10 * MB + 1 }), { kind: 'bad', code: 'size' });
@@ -199,13 +205,18 @@ test('칸 읽기: 모르는 상태 · 빈 값은 빈칸, 요일은 목록', () =
 test('글 종류: 소식지 · 자유 글은 일반 공지(소식지는 안내), 센터 이야기 틀은 센터가 정해졌을 때만', () => {
   const center = kindChoices('songdo');
   const common = kindChoices(null);
-  assert.ok(center.includes('class_look') && center.includes('class_open') && center.includes('general_notice'));
+  assert.ok(center.includes('class_open') && center.includes('general_notice'));
+  assert.ok(!center.includes('class_look') && !center.includes('study_note'), '수업 살펴보기 · 학습노트는 자료로 만들기에서 만들지 않음(사진 가리기 — #162 조건 ②)');
   assert.ok(!common.includes('class_look') && !common.includes('study_note'), '통합(센터 없음)에 센터 이야기 틀');
   assert.ok(!center.includes('newsletter') && !center.includes('result_news'));
   assert.deepEqual(kindToTemplate('newsletter', center), { template: 'general_notice', note: MF_TEXT.newsletter });
   assert.deepEqual(kindToTemplate('free', center), { template: 'general_notice', note: null });
   assert.deepEqual(kindToTemplate('class_open', center), { template: 'class_open', note: null });
-  assert.deepEqual(kindToTemplate('class_look', common), { template: 'general_notice', note: null }, '고를 수 없는 틀은 일반 공지');
+  assert.deepEqual(kindToTemplate('class_look', center), { template: 'general_notice', note: MF_TEXT.gate('수업 살펴보기') }, 'AI 가 제안해도 안내로');
+  assert.deepEqual(kindToTemplate('study_note', common).note, MF_TEXT.gate('학습노트 및 우수일기'));
+  assert.deepEqual(kindToTemplate('admission_story', common), { template: 'general_notice', note: null }, '고를 수 없는 틀은 일반 공지');
+  assert.ok(isGated('class_look') && isGated('study_note') && !isGated('class_open'));
+  assert.equal(gateHref('class_look'), '/admin/write/?template=class_look');
   assert.equal(kindLabel('class_open'), '개강반');
   assert.equal(kindLabel('free'), '자유 글(일반 공지)');
   assert.equal(kindLabel('newsletter'), '소식지');
@@ -537,4 +548,94 @@ test('#166 pending_name 문구(권고 3): 이름 의심으로 비운 칸은 일�
   assert.equal(MF_PROBLEM.pending_name, '사람 이름인지 확인할 낱말이 있어 비워 두었습니다. 이름이 아니라고 답하면 채웁니다.');
   assert.equal(problemText('pending_name'), MF_PROBLEM.pending_name);
   assert.notEqual(problemText('pending_name'), problemText('없는_까닭'));
+});
+
+// ── 파일 여러 개 · 서버 판 · HEIC(P6 순수 조각) ─────────────────────
+
+test('HEIC: [파일] 앱 .heic · .heif · image/heic 는 받지 않고 [사진/캡처] 안내', () => {
+  for (const f of [{ name: 'a.HEIC', type: '' }, { name: 'b.heif', type: '' }, { name: 'c', type: 'image/heic' }, { name: 'd.jpg', type: 'image/heif' }]) {
+    assert.deepEqual(pickFile({ ...f, size: 10 }), { kind: 'bad', code: 'heic' }, f.name);
+  }
+  assert.equal(pickFile({ name: 'e.jpg', type: 'image/jpeg', size: 10 }).kind, 'image');
+  assert.match(MF_TEXT.heic, /\[사진\/캡처\]/);
+});
+
+test('서버 판: 빈 요청 응답의 build 로 새 판(#166 이상) · 옛 판(build 없음) · 꺼짐(mode_off)을 가린다 — 모르면 옛 판', () => {
+  assert.equal(serverLevel({ ok: false, reason: 'input', code: 'bad_center', build: MF_MIN_BUILD }), 'new');
+  assert.equal(serverLevel({ ok: false, reason: 'input', build: 'ai-extract-build-2026-12-20-a' }), 'new');
+  assert.equal(serverLevel({ ok: false, reason: 'input', build: 'ai-extract-build-2026-12-16-a' }), 'old', '#162 만 든 판(서버 검사 #166 전)');
+  assert.equal(serverLevel({ ok: false, reason: 'input', code: 'bad_center' }), 'old', '옛 판 — build 칸 없음');
+  assert.equal(serverLevel({ ok: false, reason: 'off', code: 'mode_off', build: MF_MIN_BUILD }), 'off');
+  assert.equal(serverLevel({ ok: false, reason: 'off', code: 'mode_off' }), 'off', '옛 판도 꺼짐이면 꺼짐');
+  for (const v of [null, undefined, 'x', 3, { build: 'other-2099' }]) assert.equal(serverLevel(v), 'old');
+});
+
+test('서버 판 확인: 빈 요청 {} 은 요청 검사에서 돌아온다 — 기록 시작(ai_run_begin) · AI 를 부르지 않고 build 를 담는다', async () => {
+  let begins = 0;
+  let fetches = 0;
+  const deps = {
+    env: { AI_EXTRACT_MODE: 'fake', AI_EXTRACT_FILES: 'open' },
+    userId: async () => 'u1',
+    admin: async () => ({ role: 'manager', center_id: 'songdo' }),
+    centerName: async () => '[가짜] 센터',
+    centerNames: async () => [],
+    post: async () => null,
+    schoolNames: async () => [],
+    begin: async () => {
+      begins += 1;
+      return { data: { run_id: 1, tries_left: 1 }, error: null };
+    },
+    finish: async () => ({ error: null }),
+    fetch: async () => {
+      fetches += 1;
+      throw new Error('부르면 안 됨');
+    },
+    now: () => 0,
+    sleep: async () => {},
+    log: () => {},
+  };
+  const r = await handle('POST', 'Bearer x', async () => ({}), deps);
+  assert.equal(serverLevel(r.body), 'new');
+  assert.equal(r.body.reason, 'input');
+  assert.deepEqual([begins, fetches], [0, 0]);
+  const off = await handle('POST', 'Bearer x', async () => ({}), { ...deps, env: {} });
+  assert.equal(serverLevel(off.body), 'off');
+  assert.deepEqual([begins, fetches], [0, 0]);
+});
+
+const item = (kind: MfItem['kind'], n: number, text?: string): MfItem => ({ id: `i${n}`, kind, name: `[가짜] 자료${n}`, size: 10, ...(text === undefined ? {} : { text }) });
+
+test('파일 목록: 옛 판은 하나만, 새 판은 파일만 6 · 글자와 함께 5 · PDF 1', () => {
+  const photos = (n: number) => Array.from({ length: n }, (_, i) => item('image', i));
+  assert.equal(addBlock([], 'image', false, 'old'), null);
+  assert.equal(addBlock(photos(1), 'image', false, 'old'), 'one');
+  assert.equal(addBlock(photos(5), 'image', false, 'new'), null);
+  assert.equal(addBlock(photos(6), 'image', false, 'new'), 'files');
+  assert.equal(addBlock(photos(5), 'image', true, 'new'), 'with_text', '메모가 있으면 5개');
+  assert.equal(addBlock(photos(5), 'docx', false, 'new'), null, '워드를 더하면 파일이 5개면 아직 됨');
+  assert.equal(addBlock(photos(6), 'docx', false, 'new'), 'with_text', '파일 6개에 워드를 더하면 넘침');
+  assert.equal(addBlock([item('pdf', 1)], 'pdf', false, 'new'), 'pdf');
+  assert.equal(addBlock([item('pdf', 1)], 'image', false, 'new'), null);
+  assert.equal(sendBlock(photos(6), true, 'new'), 'with_text', '메모를 나중에 쓰면 보낼 때 막음');
+  assert.equal(sendBlock(photos(6), false, 'new'), null);
+  assert.equal(sendBlock([item('docx', 1, '가'.repeat(MF_LIMITS.docxWide + 1))], false, 'new'), 'too_long');
+  assert.equal(sendBlock([item('docx', 1, '가'.repeat(MF_LIMITS.docx + 1))], false, 'old'), 'too_long', '옛 판은 12,000자');
+  assert.equal(sendBlock([item('docx', 1, '가'.repeat(MF_LIMITS.docxWide))], false, 'new'), null);
+  for (const k of ['one', 'files', 'with_text', 'pdf', 'too_long'] as const) assert.ok(MF_FILES_TEXT[k], k);
+});
+
+test('파일 목록: 차례 바꾸기 · 빼기 · 글자 잇기(파일 이름은 넣지 않음) · 파일째 보낼 것', () => {
+  const list = [item('image', 1), item('docx', 2, '[가짜] 첫 문서'), item('hwp', 3, '[가짜] 둘째 문서'), item('pdf', 4)];
+  assert.deepEqual(moveItem(list, 1, -1).map((x) => x.id), ['i2', 'i1', 'i3', 'i4']);
+  assert.deepEqual(moveItem(list, 0, -1).map((x) => x.id), ['i1', 'i2', 'i3', 'i4'], '맨 위는 그대로');
+  assert.deepEqual(moveItem(list, 3, 1).map((x) => x.id), ['i1', 'i2', 'i3', 'i4']);
+  assert.deepEqual(withoutItem(list, 2).map((x) => x.id), ['i1', 'i2', 'i4']);
+  assert.deepEqual(filesOf(list).map((x) => x.id), ['i1', 'i4']);
+  assert.deepEqual(joinTexts([item('docx', 1, '[가짜] 하나')], ''), { source: 'docx', text: '[가짜] 하나' });
+  assert.deepEqual(joinTexts([], '[가짜] 메모'), { source: 'memo', text: '[가짜] 메모' });
+  assert.equal(joinTexts([item('image', 1)], '  '), null);
+  const j = joinTexts(list, '[가짜] 메모 한 줄');
+  assert.equal(j?.source, 'docx');
+  assert.equal(j?.text, '== 문서 1 ==\n[가짜] 첫 문서\n\n== 문서 2 ==\n[가짜] 둘째 문서\n\n== 메모 ==\n[가짜] 메모 한 줄');
+  assert.ok(!j?.text.includes('자료2'), '파일 이름은 보내지 않는다');
 });

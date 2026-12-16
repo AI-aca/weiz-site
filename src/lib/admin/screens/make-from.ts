@@ -417,7 +417,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     st.error = '';
     st.fileError = '';
     const p = pickFile(f);
-    if (p.kind === 'bad') return showFileError(p.code === 'size' ? MF_TEXT.tooBig : p.code === 'empty' ? MF_TEXT.empty : MF_TEXT.badType);
+    if (p.kind === 'bad') return showFileError(p.code === 'size' ? MF_TEXT.tooBig : p.code === 'empty' ? MF_TEXT.empty : p.code === 'heic' ? MF_TEXT.heic : MF_TEXT.badType);
     if (p.kind === 'docx' || p.kind === 'hwp') {
       // 읽는 중 표시(뽑기는 일꾼 스레드 — 화면이 굳지 않는다). 그 사이 다른 파일을 고르면 앞 결과는 버린다
       const token = ++pickSeq;

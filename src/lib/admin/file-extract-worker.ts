@@ -10,11 +10,14 @@ interface Job {
   id: number;
   kind: 'docx' | 'hwp';
   bytes: Uint8Array;
+  /** 뽑은 글자 상한(없으면 doc-extract 기본) */
+  maxOutputChars?: number;
 }
 
 self.addEventListener('message', (e: MessageEvent<Job>) => {
-  const { id, kind, bytes } = e.data;
-  void (kind === 'hwp' ? extractHwp(bytes) : extractDocx(bytes)).then(
+  const { id, kind, bytes, maxOutputChars } = e.data;
+  const opts = maxOutputChars ? { maxOutputChars } : {};
+  void (kind === 'hwp' ? extractHwp(bytes, opts) : extractDocx(bytes, opts)).then(
     (result) => self.postMessage({ id, result }),
     () => self.postMessage({ id, error: true }),
   );

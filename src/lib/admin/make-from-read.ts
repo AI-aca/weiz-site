@@ -18,12 +18,20 @@ import { scopeAllowed } from '../posts.ts';
 export const MF_LIMITS = {
   fileBytes: 10 * 1024 * 1024,
   memo: 1000,
+  /** 옛 서버 판(파일 하나 · 워드 12,000자) */
   docx: 12_000,
+  /** 새 서버 판(#162 · #166 — config.ts TEXT_MAX.docx) */
+  docxWide: 40_000,
+  /** 파일만이면 1~6개, 글자 자료(메모 · 워드 · 한글)와 함께면 5개, PDF 는 1개, 줄인 뒤 합 10MB(request.ts FILES_MAX · FILES_WITH_TEXT_MAX) */
+  files: 6,
+  filesWithText: 5,
+  pdf: 1,
+  filesBytes: 10 * 1024 * 1024,
 } as const;
 
 export type SourceKind = 'memo' | 'docx' | 'pdf' | 'image';
 
-export type FilePick = { kind: 'docx' | 'hwp' | 'pdf' | 'image'; mime: string } | { kind: 'bad'; code: 'type' | 'size' | 'empty' };
+export type FilePick = { kind: 'docx' | 'hwp' | 'pdf' | 'image'; mime: string } | { kind: 'bad'; code: 'type' | 'size' | 'empty' | 'heic' };
 
 /** 한글 파일 형식(hwp-extract.ts HwpFormat 과 같은 값) */
 export type HangulFormat = 'hwp' | 'hwpx';
@@ -39,6 +47,8 @@ const IMAGE_MIME: Readonly<Record<string, string>> = {
 /** 고른 파일을 나눈다(이름의 확장자 · 형식 · 크기). 한글(.hwp · .hwpx)은 워드처럼 이 기기에서 읽는다(형식은 파일 앞머리로 다시 고른다) */
 export function pickFile(f: { name: string; type: string; size: number }): FilePick {
   const ext = EXT(f.name);
+  // 아이폰 HEIC: [파일] 앱에서 고르면 원본 그대로 온다(사진 보관함에서 [사진/캡처]로 고르면 JPEG 로 바뀜 — 계획서 6절)
+  if (ext === 'heic' || ext === 'heif' || /^image\/hei[cf]/i.test(f.type)) return { kind: 'bad', code: 'heic' };
   let pick: FilePick;
   if (ext === 'hwp' || ext === 'hwpx' || /hwp/i.test(f.type)) pick = { kind: 'hwp', mime: 'hwp' };
   else if (ext === 'docx' || f.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') pick = { kind: 'docx', mime: 'docx' };
@@ -71,6 +81,14 @@ export const MF_TEXT = {
   badType: '워드(.docx) · 한글(.hwp · .hwpx) · PDF · 사진(JPG · PNG · WEBP) 파일만 올릴 수 있습니다.',
   tooBig: '파일은 10MB까지입니다. 파일 크기를 줄여 다시 올려 주세요.',
   empty: '파일이 비어 있습니다.',
+  heic: '아이폰 사진(HEIC)은 [사진/캡처] 단추로 사진 보관함에서 고르면 JPG 로 바뀌어 올라갑니다. [파일] 앱에서 고른 HEIC 는 받지 않습니다.',
+  /** 옛 판 서버(파일 하나만) — 원장님 · 선생님이 읽는 글이라 쉬운 말로 */
+  oneFile: '지금은 파일을 하나씩만 읽습니다.',
+  /** 자료 읽기가 꺼져 있음(mode_off) */
+  off: '자료 읽기가 지금 꺼져 있습니다. 칸에 직접 넣어 쓰세요.',
+  /** 사진 가리기가 있는 글 만들기로 안내(수업 살펴보기 · 학습노트 — #162 채점 조건 ②) */
+  gate: (label: string) => `${label}은(는) 사진 얼굴 가리기를 거쳐야 해서 글 만들기 화면에서 씁니다.`,
+  gateGo: (label: string) => `글 만들기에서 ${label} 쓰기`,
   privacy: '학생 이름 · 전화번호가 든 자료는 올리지 마세요',
   docxNote: '워드 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
   hwpNote: '한글 파일은 이 기기에서 글자 · 표만 뽑아 보냅니다. 파일 자체는 보내지 않습니다.',
@@ -496,10 +514,37 @@ export function readExtractResponse(body: unknown, status: number | null = 200):
   return failed(reason, reason === 'input' ? str(o.message) : undefined);
 }
 
+// ── 서버 판 ─────────────────────────────────────────────
+
+/**
+ * 여러 파일 · 워드 40,000자를 받는 서버 판(서버 검사 #166 이 든 첫 판 — supabase/functions/ai-extract/config.ts BUILD).
+ * 판 이름은 'ai-extract-build-YYYY-MM-DD-x' 꼴이라 글자 차례가 곧 판 차례다.
+ */
+export const MF_MIN_BUILD = 'ai-extract-build-2026-12-16-b';
+export type ServerLevel = 'new' | 'old' | 'off';
+
+/**
+ * 판 확인 응답(빈 요청 {} — 서버는 요청 검사에서 바로 돌려주고 AI · 기록 · 횟수를 쓰지 않는다) → 화면 모양.
+ *   off = 자료 읽기 꺼짐(mode_off), new = 여러 파일 화면, old = 지금 화면(파일 하나). 모양을 모르거나 실패면 old.
+ */
+export function serverLevel(body: unknown): ServerLevel {
+  if (!body || typeof body !== 'object') return 'old';
+  const o = body as Record<string, unknown>;
+  if (o.code === 'mode_off') return 'off';
+  return typeof o.build === 'string' && /^ai-extract-build-/.test(o.build) && o.build >= MF_MIN_BUILD ? 'new' : 'old';
+}
+
 // ── 글 종류 ─────────────────────────────────────────────
 
-/** 자료로 만들 수 있는 틀(소식지 · 실적 소식은 빼고, 닫힌 틀은 빼고) */
-export const MF_KINDS: readonly TemplateCode[] = ['class_open', 'event_notice', 'general_notice', 'class_look', 'study_note', 'admission_story'];
+/** 자료로 만들 수 있는 틀(소식지 · 실적 소식은 빼고, 닫힌 틀은 빼고). 수업 살펴보기 · 학습노트는 사진 가리기가 있는 글 만들기로 안내(MF_GATED) */
+export const MF_KINDS: readonly TemplateCode[] = ['class_open', 'event_notice', 'general_notice', 'admission_story'];
+
+/** 자료로 만들기에서 만들지 않고 글 만들기 화면으로 보내는 틀(사진 얼굴 가리기를 거쳐야 함 — #162 채점 조건 ②) */
+export const MF_GATED = ['class_look', 'study_note'] as const;
+export type MfGated = (typeof MF_GATED)[number];
+export const isGated = (kind: string): kind is MfGated => (MF_GATED as readonly string[]).includes(kind);
+/** 그 틀의 글 만들기 주소(읽은 자료는 넘기지 않는다) */
+export const gateHref = (t: MfGated): string => `/admin/write/?template=${t}`;
 
 /** 이 범위에서 고를 수 있는 틀(준비된 틀 · 센터 이야기 틀은 센터가 정해졌을 때만 — posts.ts scopeAllowed) */
 export function kindChoices(centerId: string | null): TemplateCode[] {
@@ -509,6 +554,7 @@ export function kindChoices(centerId: string | null): TemplateCode[] {
 /** AI 제안 → 틀(소식지 · 자유 글 · 고를 수 없는 틀은 일반 공지) */
 export function kindToTemplate(kind: string, choices: readonly TemplateCode[]): { template: TemplateCode; note: string | null } {
   if (kind === 'newsletter') return { template: 'general_notice', note: MF_TEXT.newsletter };
+  if (isGated(kind)) return { template: 'general_notice', note: MF_TEXT.gate(TEMPLATES[kind].label) };
   const t = (choices as readonly string[]).includes(kind) ? (kind as TemplateCode) : 'general_notice';
   return { template: t, note: null };
 }

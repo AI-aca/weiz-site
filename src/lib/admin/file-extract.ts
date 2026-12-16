@@ -15,8 +15,10 @@ type Result<K> = K extends 'hwp' ? HwpExtractResult : DocExtractResult;
 let seq = 0;
 
 /** 뽑기. 기다림 상한을 넘으면 'timeout' */
-export async function runExtract<K extends 'docx' | 'hwp'>(kind: K, bytes: Uint8Array, waitMs = EXTRACT_WAIT_MS): Promise<Result<K> | 'timeout'> {
-  const here = () => (kind === 'hwp' ? extractHwp(bytes) : extractDocx(bytes)) as Promise<Result<K>>;
+export async function runExtract<K extends 'docx' | 'hwp'>(kind: K, bytes: Uint8Array, waitMs = EXTRACT_WAIT_MS, maxOutputChars?: number): Promise<Result<K> | 'timeout'> {
+  // maxOutputChars: 뽑은 글자 상한(새 서버 판은 40,000 — make-from-read.ts MF_LIMITS.docxWide). 주지 않으면 doc-extract 기본(12,000)
+  const opts = maxOutputChars ? { maxOutputChars } : {};
+  const here = () => (kind === 'hwp' ? extractHwp(bytes, opts) : extractDocx(bytes, opts)) as Promise<Result<K>>;
   let worker: Worker;
   try {
     if (typeof Worker !== 'function') return await here();
@@ -36,7 +38,7 @@ export async function runExtract<K extends 'docx' | 'hwp'>(kind: K, bytes: Uint8
       clearTimeout(timer);
       resolve('failed');
     });
-    worker.postMessage({ id, kind, bytes });
+    worker.postMessage({ id, kind, bytes, maxOutputChars });
   });
   worker.terminate();
   // 일꾼을 띄우지 못한 브라우저(모듈 일꾼 미지원 등): 이 스레드에서 — 한글 뽑기는 작업 시간 상한이 있다
