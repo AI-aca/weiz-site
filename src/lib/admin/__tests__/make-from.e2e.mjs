@@ -864,6 +864,7 @@ for (const width of [360, 1280]) {
     await box.locator('[data-ai-ask-item="노가비"] [data-action="ask-no"]').click();
     await box.locator('[data-ai-ask-item="도가람"] [data-action="ask-yes"]').click();
     assert.equal(await box.locator('[data-ai-ask-left]').getAttribute('data-ai-ask-left'), '0');
+    assert.ok(await page.locator('[data-mf-error]').isHidden(), '다 답했는데 "먼저 답해 주세요"가 남음');
     assert.ok((await page.locator('[data-mf-made]').textContent()).includes('담임 노가비 안내입니다'), '"이름 아님" 문장을 다시 넣지 않음');
     await shot(page, `16-names-done-${width}.png`);
     for (let i = 0; i < 20 && (await page.locator('[data-mf-ok]').count()) > 0; i++) await page.locator('[data-mf-ok]').first().click();
@@ -962,7 +963,9 @@ test('360px 반 40개: 반마다 접은 줄(노란 칸 · 빈 필수 칸 수) ·
   await page.locator('[data-mf-ok="c.4.start_date"]').click();
   assert.equal(await page.locator('[data-mf-class="16"]').getAttribute('open'), '', '다음 노란 칸의 반도 펼침');
   assert.equal(await page.evaluate(() => document.activeElement?.dataset.mfOk), 'c.16.start_date');
+  assert.match(await errorText(page), /노란 칸 1곳을 아직 확인하지 않았습니다/, '남은 수로 고침');
   await page.locator('[data-mf-ok="c.16.start_date"]').click();
+  assert.ok(await page.locator('[data-mf-error]').isHidden(), '다 확인했는데 오류 글이 남음');
   // 노란 칸이 없고 모두 접혔을 때 길이
   for (const i of ['4', '16']) if ((await page.locator(`[data-mf-class="${i}"]`).getAttribute('open')) !== null) await page.locator(`[data-mf-class="${i}"] > summary`).click();
   const h1 = await page.evaluate(() => document.documentElement.scrollHeight);
@@ -971,6 +974,11 @@ test('360px 반 40개: 반마다 접은 줄(노란 칸 · 빈 필수 칸 수) ·
   console.log(`  반 40개 ③ 길이(360): 처음 ${h0}px · 모두 접음 ${h1}px — 칸(반 접은 줄) ${facts}px · 만든 글 ${made}px · 자료 원문 ${src}px`);
   // 반 칸(접은 줄 40개)은 3,000px 아래. 원문 · 사실 조각 목록 길이는 editor/source-view.ts 몫(보고에 따로)
   assert.ok(facts < 3000, `${facts}px`);
+  // 사실 조각이 많으면 접어 둔다(#184 채점에서 넘긴 것 — 접기 전 4,276px)
+  const factFold = page.locator('[data-source-view] [data-source-facts-fold]');
+  assert.equal(await factFold.getAttribute('open'), null, '사실 조각 목록이 펼쳐져 있음');
+  assert.match(await factFold.locator('summary').textContent(), /^사실 조각 \d+개 보기$/);
+  assert.ok(src < 1500, `자료 원문 ${src}px`);
   await shot(page, '18-classes40-folded-360.png');
   await page.locator('[data-mf-next]').click();
   await page.locator('[data-write-step="info"]').waitFor();
@@ -1241,7 +1249,7 @@ for (const width of [360, 1280]) {
       },
       {
         post_id: 63,
-        input: { template: 'class_open', extract: { v: 1, source: 'docx', file: 'hwp', text, run_id: 502, facts: [{ label: '반 1 요일', value: '화,목', quote: '화목' }], omitted: [] } },
+        input: { template: 'class_open', extract: { v: 1, source: 'docx', file: 'hwp', text, run_id: 502, facts: Array.from({ length: 12 }, (_, i) => ({ label: `반 ${i + 1} 요일`, value: '화,목', quote: '화목' })), omitted: [] } },
         memo: null,
         ai_output: { run_id: 502, run_ids: [502], title: '[가짜] 한글 파일로 만든 글', summary: '', body: '[가짜] 본문', passed: true, hits: [], from: 'extract' },
       },
@@ -1283,6 +1291,17 @@ for (const width of [360, 1280]) {
     const hwpKind = await page.locator('[data-source-kind]').textContent();
     assert.ok(hwpKind.startsWith('한글(.hwp)에서 뽑은 글자') && !hwpKind.includes('워드'), hwpKind);
     assert.equal(await page.locator('[data-source-kind]').getAttribute('data-source-kind'), 'hwp');
+    // 사실 조각 12개: 원장님 확인 화면도 처음에 접고 "사실 조각 12개 보기"로 펼침 · 펼친 뒤 원문 자리로
+    const fold = page.locator('[data-source-facts-fold]');
+    assert.equal(await fold.getAttribute('data-source-facts-fold'), '12');
+    assert.equal(await fold.getAttribute('open'), null, '많으면 처음에 접음');
+    assert.equal(await fold.locator('summary').textContent(), '사실 조각 12개 보기');
+    if (width < 1024) await page.locator('[data-compare-tab="source"]').click();
+    await checkScreen(page, `원장님 확인 사실 조각 접음 ${width}`, width);
+    await shot(page, `8-review-facts-folded-${width}.png`);
+    await fold.locator('summary').click();
+    await page.locator('[data-source-fact="0"]').click();
+    assert.equal(await page.locator('[data-source-mark][data-active]').textContent(), '화목');
     // 자료 기록 없는 글: 지금처럼 미리보기만
     await page.goto(`${base}/admin/review/#post-62`);
     await page.reload();

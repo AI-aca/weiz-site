@@ -701,6 +701,38 @@ test('이름 물음(파일 자료): 서버 가짜 응답의 name_suspects → �
   assert.ok(composeText(t, true).body.includes('원장 도가람'));
 });
 
+test('이름 물음: 같은 낱말이 두 문장에 있으면 물음은 한 줄 · 답 하나로 두 문장이 함께 돌아오고 함께 빠짐', () => {
+  // 서버가 이름 의심 문장 둘(요점 1 · 문단)을 비워 왔다
+  const x = readExtracted({ ...SAMPLE, points: [SAMPLE.points[1]], sections: [{ ...SAMPLE.sections[0], paragraphs: [] }] });
+  const list = [
+    { where: 'points.0', words: ['노가비'], text: '[가짜] 담임 노가비 선생님이 안내합니다.', field: null },
+    { where: 'sections.0.paragraphs.0', words: ['노가비', '도가람'], text: '[가짜] 노가비 선생님과 도가람 선생님이 함께 수업합니다.', field: null },
+  ];
+  const asks = nameAsks(list, whereLabel);
+  assert.deepEqual(
+    asks.map((a) => [a.key, a.field]),
+    [
+      ['노가비', '요점 1'],
+      ['도가람', whereLabel('sections.0.paragraphs.0')],
+    ],
+    '같은 낱말은 한 줄(처음 나온 자리)',
+  );
+  const texts = (y: typeof x) => [...y.points.map((p) => p.text), ...y.sections.flatMap((s) => s.paragraphs)];
+  // 노가비만 "이름 아님": 문단은 도가람 답이 남아 아직 돌아오지 않음
+  const one = { names: [], notNames: ['노가비'] };
+  assert.deepEqual(texts(withNames(x, list, one)), ['[가짜] 담임 노가비 선생님이 안내합니다.', '[가짜] 요점 둘']);
+  assert.equal(namesOpen(asks, one), 1);
+  // 둘 다 "이름 아님": 두 문장이 함께 제자리에
+  const both = { names: [], notNames: ['노가비', '도가람'] };
+  const y = withNames(x, list, both);
+  assert.ok(texts(y).includes('[가짜] 담임 노가비 선생님이 안내합니다.') && texts(y).includes('[가짜] 노가비 선생님과 도가람 선생님이 함께 수업합니다.'), JSON.stringify(texts(y)));
+  assert.deepEqual([...restoredWheres(x, list, both)].sort(), ['points.0', 'sections.0.paragraphs.0']);
+  // 답을 "이름입니다"로 바꾸면 그 낱말이 든 두 문장이 함께 빠짐
+  const back = { names: ['노가비'], notNames: ['도가람'] };
+  assert.ok(!texts(withNames(x, list, back)).some((t) => t.includes('노가비')), '이름이면 두 문장 모두 빠져야 함');
+  assert.equal(restoredWheres(x, list, back).size, 0);
+});
+
 test('이름 물음: 칸(반 · 일정) 자리는 돌려받은 칸으로, [비우기]를 누른 칸은 다시 채우지 않음 · where → 칸 열쇠', () => {
   assert.equal(whereKey('facts.classes.2.name'), 'c.2.name');
   assert.equal(whereKey('facts.event.place'), 'ev.place');

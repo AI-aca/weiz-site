@@ -20,6 +20,8 @@ export const SOURCE_TEXT = {
   noText: 'PDF · 사진에서 읽은 자료라 원문 글자가 없습니다. 사실 조각의 자료 글자를 원본 파일과 견주어 보세요.',
   notFound: '원문에서 찾지 못함',
   none: '사실 조각 없음',
+  /** 조각이 FACTS_FOLD 개를 넘으면 처음에 접어 둔 목록의 열기 줄 */
+  factsMore: (n: number) => `사실 조각 ${n}개 보기`,
   lost: '자료 원문 기록 없음 — 저장하기 전에 화면을 새로 고쳐 자료 원문이 사라졌습니다(자료 원문은 기기에 보관하지 않습니다).',
   kind: {
     memo: '메모',
@@ -34,6 +36,9 @@ export const SOURCE_TEXT = {
   } as Readonly<Record<HangulFormat, string>>,
   chars: (n: number) => `${n.toLocaleString('en-US')}자`,
 } as const;
+
+/** 사실 조각이 이보다 많으면 목록을 처음에 접는다(반 40개면 조각이 수백 줄 — 쪽의 절반 가까이, #184 채점) */
+export const FACTS_FOLD = 8;
 
 const KINDS: readonly SourceKind[] = ['memo', 'docx', 'pdf', 'image'];
 const HANGUL: readonly HangulFormat[] = ['hwp', 'hwpx'];
@@ -241,7 +246,18 @@ export function sourceView(r: ExtractRecord & { lost?: boolean }, o: SourceViewO
       ),
     );
   });
-  el.append(h('p', { class: 'adm-progress__t' }, r.facts.length ? (text ? SOURCE_TEXT.factsTitle : SOURCE_TEXT.factsTitleNoText) : SOURCE_TEXT.none), list);
+  const factsTitle = h('p', { class: 'adm-progress__t' }, r.facts.length ? (text ? SOURCE_TEXT.factsTitle : SOURCE_TEXT.factsTitleNoText) : SOURCE_TEXT.none);
+  // 조각이 많으면 접어 둔다(원문 상자 · 원문 자리 옮기기는 그대로 — 원장님 확인 화면도 같은 조각)
+  if (r.facts.length > FACTS_FOLD) {
+    el.append(
+      h(
+        'details',
+        { class: 'adm-fold', 'data-source-facts-fold': String(r.facts.length) },
+        h('summary', {}, SOURCE_TEXT.factsMore(r.facts.length)),
+        h('div', { class: 'adm-fold__body' }, factsTitle, list),
+      ),
+    );
+  } else el.append(factsTitle, list);
   if (box) el.append(box);
   return { el, jump, jumpQuote };
 }

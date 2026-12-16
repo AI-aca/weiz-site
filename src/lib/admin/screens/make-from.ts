@@ -99,6 +99,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     cleared: Set<string>;
     /** [노란 칸 n곳 모두 맞음]으로 맞음이 된 칸(되돌리기) */
     okAll: string[] | null;
+    /** ③ [이어서 글 만들기]를 막은 까닭(풀리면 맨 아래 오류 글을 지운다) */
+    blockedBy: 'names' | 'pending' | 'month' | null;
     /** 펼친 반(반이 FOLD_MIN 개 이상일 때) */
     open: Set<number>;
     /** 반 보기: 모든 반 · 확인할 반(노란 칸 · 빈 필수 칸이 있는 반) */
@@ -128,6 +130,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     names: [],
     cleared: new Set(),
     okAll: null,
+    blockedBy: null,
     open: new Set(),
     filter: 'all',
     fixed: new Map(),
@@ -200,6 +203,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   /** field: 걸린 칸(메모)이 있으면 그 칸 바로 아래에도 같은 글 · 초점(../field-error.ts), 없으면 상자를 화면 안으로 */
   function showError(message: string, field?: HTMLElement | null): void {
     st.error = message;
+    st.blockedBy = null;
     st.busy = false;
     const el = root.querySelector<HTMLElement>('[data-mf-error]');
     if (el) {
@@ -961,6 +965,16 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     const d = st.done;
     const x = cur();
     if (!d || !x) return go('input');
+    // [이어서 글 만들기]로 막힌 뒤 이름 물음에 다 답했거나 노란 칸을 다 확인했으면(소식지는 달을 고르면) 맨 아래 남은 오류 글을 지운다.
+    // 아직 남았으면 노란 칸 수만 지금 값으로
+    if (st.blockedBy && st.error) {
+      const left = st.blockedBy === 'pending' ? pending().length : 0;
+      const still = st.blockedBy === 'names' ? namesOpen(st.names, st.answers) : st.blockedBy === 'pending' ? left > 0 : !nlMonthOf(x);
+      if (!still) {
+        st.error = '';
+        st.blockedBy = null;
+      } else if (st.blockedBy === 'pending') st.error = MF_TEXT.pending(left);
+    }
     const scope = h('div', {
       'data-mf-stage': 'check',
       'data-mf-template': st.template,
@@ -1288,12 +1302,14 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     if (mode === 'next' && st.template === 'newsletter' && !nlMonthOf(x)) {
       // 소식지는 달이 있어야 만든다(posts.newsletter_month)
       showError(pickMonth(x).choices.length ? MF_NL_TEXT.pickMonth : MF_NL_TEXT.noMonth);
+      st.blockedBy = 'month';
       root.querySelector<HTMLElement>('[data-mf-nl-month]')?.focus();
       return;
     }
     if (mode === 'next') {
       if (namesOpen(st.names, st.answers)) {
         showError(AI_TEXT.outAskFirst);
+        st.blockedBy = 'names';
         focusAsk(root, 'output', null);
         return;
       }
@@ -1310,6 +1326,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
           announcer.textContent = MF_CHECK_TEXT.opened(MF_TEXT.classN(n + 1));
         }
         showError(MF_TEXT.pending(left.length));
+        st.blockedBy = 'pending';
         const el = root.querySelector<HTMLElement>(`[data-mf-ok="${left[0]}"]`);
         el?.scrollIntoView({ block: 'center' });
         el?.focus({ preventScroll: true });
