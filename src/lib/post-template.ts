@@ -62,6 +62,7 @@ import { INVISIBLE_ONLY_MESSAGE, isBlankText, textProblem } from './text-guard.t
 import { eventBoxNode, eventEndNode, eventState, evDom, evHtml, type EvNode, type PostEvent } from './post-event.ts';
 import { factsDom, factsHtml, factsNode, type FactRow, type FactsNode } from './post-facts.ts';
 import { pointsNode, timelineNode, validateVisuals, visualTexts, type VisualFields } from './post-visuals.ts';
+import { conceptSplit, conceptTexts, validateConcept, type ConceptData } from './post-concept.ts';
 import { ADM_TEXT, SCHOOL_JOIN, admChangeNode, admDatesNode, admDom, admHtml, admSourceNode, safeSourceUrl, type AdmNode } from './post-admission.ts';
 
 // ── 등록부 ──────────────────────────────────────────────
@@ -537,6 +538,8 @@ export interface ClassLookData {
   activities: string[];
   points?: VisualFields['points'];
   timeline?: VisualFields['timeline'];
+  /** [참고] 개념(AI 글, post-concept.ts). 모양이 맞을 때만 — 틀리면 열쇠째 버린다(요점 상자는 그대로 그린다) */
+  concept?: ConceptData;
 }
 
 /** 우수 학습노트 틀 자료. 필수는 strength(이 노트의 좋은 점)뿐. subject 는 '' 또는 수학 · 과학. 모르는 열쇠는 수업 살펴보기와 같이 버린다. */
@@ -688,7 +691,8 @@ export function validateClassLook(value: unknown): ClassLookCheck {
   const activities = listField(r, F('activities'), problems);
   const visuals = validateVisuals(r, problems);
   if (problems.length) return { kind: 'class_look', ok: false, data: null, problems };
-  return { kind: 'class_look', ok: true, data: { lesson, subject, grade, activities, ...visuals }, problems: [] };
+  const concept = validateConcept(r.concept);
+  return { kind: 'class_look', ok: true, data: { lesson, subject, grade, activities, ...visuals, ...(concept ? { concept } : {}) }, problems: [] };
 }
 
 /** 우수 학습노트 틀 자료 검사(1-H 칸). 학생 이름 모양 알림은 입력 화면 몫(이 검사는 막지 않는다). 모르는 열쇠는 결과에서 버린다. */
@@ -941,6 +945,8 @@ export function templateTexts(post: Pick<Post, 'template' | 'template_data'>): {
       })),
       // 정리 그림(핵심 요점 · 주요 일정): 열쇠가 있을 때만 칸을 더한다
       ...visualTexts(r),
+      // [참고] 개념(수업 살펴보기 AI 글, post-concept.ts): 열쇠가 있을 때만
+      ...(post.template === 'class_look' && r.concept !== undefined ? conceptTexts(r.concept) : []),
     ];
   }
   if (!post.template || TEMPLATES[post.template].data !== 'class_open') return [];
@@ -1061,13 +1067,18 @@ export function postBlocks(post: RenderInput, options: RenderOptions): Rendered 
   const blocks = mode !== 'none' ? keepImages(parsed.blocks, (src) => images.some((img) => img.url === src)) : unbundle(parsed.blocks);
   const gallery = remainingImages(images, placed);
   const check = validateTemplate(post);
+  // [참고] 개념 상자(수업 살펴보기만, post-concept.ts): 본문의 [참고] 부분을 떼어 상자로, AI 글의 template_data.concept 도 같은 상자로.
+  // 상자는 본문 · "수업에서 한 일" 목록 뒤(예약 상자 앞)에 놓는다. 다른 글 종류는 본문 그대로.
+  const concept = conceptMode(post) ? conceptSplit(blocks, post.template_data) : null;
+  const body = concept ? concept.rest : blocks;
+  const boxes: PostBlock[] = concept ? concept.nodes.map((node) => ({ t: 'facts', node })) : [];
   if (check.kind === 'newsletter' && check.ok) {
     return { blocks: [...blocks, { t: 'newsletter', node: newsletterNode(check.data, options.centerName ?? null) }], gallery, tail: [], cta: false, check };
   }
   if (post.template === 'event_notice') return { ...eventBlocks(blocks, post, options), gallery, tail: [], check };
-  if (isFactsTemplate(post.template)) return { ...factsBlocks(blocks, post, options, gallery.length > 0), gallery, check };
+  if (isFactsTemplate(post.template)) return { ...factsBlocks(body, post, options, gallery.length > 0, boxes), gallery, check };
   if (check.kind === 'admission_info') return { ...admissionBlocks(blocks, check, post, options, gallery.length > 0), gallery, check };
-  if (check.kind !== 'class_open' || !check.ok) return { blocks, gallery, tail: [], cta: false, check };
+  if (check.kind !== 'class_open' || !check.ok) return { blocks: [...body, ...boxes], gallery, tail: [], cta: false, check };
   const out: PostBlock[] = [
     ...blocks,
     { t: 'h', level: 2, c: t(CLASS_HEADING) },
@@ -1162,9 +1173,9 @@ function listSection(heading: string, items: readonly string[], ordered: boolean
  * 빈 칸은 줄째 · 목록째 그리지 않는다. 사진은 세 틀 모두 지금처럼 본문 아래 사진 칸(사진 묶음은 M4 몫).
  * 자료가 없거나 모양이 틀리면 본문만(화면을 깨뜨리지 않음).
  */
-function factsBlocks(body: Block[], post: RenderInput, options: RenderOptions, hasGallery: boolean): { blocks: PostBlock[]; tail: PostBlock[]; cta: boolean } {
+function factsBlocks(body: Block[], post: RenderInput, options: RenderOptions, hasGallery: boolean, boxes: PostBlock[] = []): { blocks: PostBlock[]; tail: PostBlock[]; cta: boolean } {
   const check = validateFacts(post.template, post.template_data);
-  if (!check || !check.ok) return { blocks: body, tail: [], cta: false };
+  if (!check || !check.ok) return { blocks: [...body, ...boxes], tail: [], cta: false };
   // 빈 칸은 줄을 빼고, 줄도 배지도 없으면 상자 자체를 뺀다(빈 상자 없음)
   const refYear = kstYear(post.published_at);
   const box = factsBox(check, refYear);
@@ -1178,8 +1189,8 @@ function factsBlocks(body: Block[], post: RenderInput, options: RenderOptions, h
     ? listSection(FACTS_TEXT.class_look.activities, check.data.activities, true)
     : listSection(FACTS_TEXT.study_note.practice, check.data.practice, true);
   return hasGallery
-    ? { blocks: [...facts, ...body, ...list], tail: [cta], cta: true }
-    : { blocks: [...facts, ...body, ...list, cta], tail: [], cta: true };
+    ? { blocks: [...facts, ...body, ...list, ...boxes], tail: [cta], cta: true }
+    : { blocks: [...facts, ...body, ...list, ...boxes, cta], tail: [], cta: true };
 }
 
 /** 입시정보 일정 카드의 날짜 · 시간 줄: "4월 1일(수) ~ 4월 3일(금) · 09:00". 끝 날이 날짜와 같으면 한 날짜. 둘 다 없으면 빈 글자 */
@@ -1224,6 +1235,11 @@ function admissionBlocks(
  *   글 쓴 사람이 [이미지 2 3] 한 줄 꼴을 직접 쓴 때만 묶고, 이어진 줄 · 본문 아래 사진은 지금처럼 한 장씩 전체 폭 + 설명 글자.
  * - none: 공지사항 · 입시정보(안내 그림은 글자가 많아 자르지 않는다) — 묶음 없이 지금처럼 한 장씩.
  */
+/** [참고] 상자를 그리는 글: 수업 살펴보기(틀 class_look, 또는 틀 없는 센터 이야기의 분류 "수업 살펴보기") */
+export function conceptMode(post: Pick<RenderInput, 'type' | 'template' | 'category'>): boolean {
+  return post.template === 'class_look' || (post.type === 'story' && post.category === TEMPLATES.class_look.categoryLabel);
+}
+
 export type BundleMode = 'none' | 'explicit' | 'all';
 
 export function bundleMode(post: Pick<RenderInput, 'type' | 'template' | 'category'>): BundleMode {
