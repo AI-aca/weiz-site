@@ -5,7 +5,7 @@
  * - 글 만들기(운영실 임시저장 글, AI [참고] 확인 전): 주요 정보 본문 도움말의 [참고] 안내 한 줄 → 칸을 고쳐도 [참고]가 남음 →
  *   미리보기 노란 확인 칸(미리보기 iframe 에 [참고] 상자) → 확인 전 [다음]은 막히고 확인 칸으로 초점 → "읽었고 맞습니다" → 확인 요청 →
  *   저장 요청의 template_data.concept 가 그대로 · checked_by_teacher: true (360 · 1280, axe · 44px · 16px, 캡처)
- * - [참고 빼기](한 번 묻기) → 확인 칸이 사라지고 저장 요청에 concept 없음
+ * - [참고] 빼기(한 번 묻기) → 확인 칸이 사라지고 저장 요청에 concept 없음
  * - 원장님 글쓰기 화면(#edit-): 확인 전 AI [참고]가 있는 공개 글은 글 만들기 화면으로 넘어간다. 확인한 [참고]가 있는 글은 그 화면에서 고쳐 저장해도 concept 가 남는다
  * - 확인 대기 화면: 확인 전 AI [참고]는 [공개]를 막고 [글 만들기 화면에서 열기] 단추
  * 시험 글자에는 "[가짜]"를 붙인다. 캡처: reports/write-concept/*.png
@@ -135,7 +135,7 @@ export async function writeConceptScenarios({ scenario, newPage, ref, base }) {
     assert.deepEqual(saved.template_data.concept, CONCEPT, '[참고]가 바뀌었거나 사라졌습니다');
   });
 
-  await scenario('[참고] 빼기 360px: 한 번 묻고 빼면 확인 칸이 사라지고 확인 요청 저장에 concept 없음', async () => {
+  await scenario('[참고] 빼기 360px: 한 번 묻고 빼면 확인 칸이 사라지고 [빼기 되돌리기] → 되살림 → 다시 빼면 확인 요청 저장에 concept 없음', async () => {
     const page = await newPage(360);
     await fakeImages(page);
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [lookRow(72, 'draft')], post_sources: [] } });
@@ -144,6 +144,15 @@ export async function writeConceptScenarios({ scenario, newPage, ref, base }) {
     await toPreview(page);
     await page.locator('[data-concept-check]').waitFor();
     await page.locator('[data-concept-drop]').click();
+    // 잘못 뺐을 때: [빼기 되돌리기](#176 채점 권고 2)로 되살리고 다시 뺀다
+    await page.locator('[data-concept-undo]').waitFor();
+    await page.waitForFunction(() => document.activeElement?.hasAttribute('data-concept-undo-btn'));
+    await checkScreen(page, '[참고] 빼기 되돌리기 360', 360);
+    await page.locator('[data-concept-undo-btn]').click();
+    await page.locator('[data-concept-check][data-concept-state="waiting"]').waitFor();
+    assert.equal(await page.locator('[data-concept-undo]').count(), 0);
+    await page.locator('[data-concept-drop]').click();
+    await page.locator('[data-concept-undo]').waitFor();
     await page.locator('[data-concept-check]').waitFor({ state: 'detached' });
     await page.getByRole('button', { name: '다음', exact: true }).click();
     await request(page);
@@ -203,4 +212,52 @@ export async function writeConceptScenarios({ scenario, newPage, ref, base }) {
     await page.waitForURL(/\/admin\/write\/\?id=75&from=review/);
     await page.locator('[data-write-step]').first().waitFor();
   });
+  // [고치기](P5 PR-3 — 총괄 추가 2): 글 부분만 고침 · 카드만 빼기 · 고친 뒤 다시 확인
+  for (const width of [360, 1280]) {
+    await scenario(`[참고] 고치기 ${width}px: 확인한 [참고]의 용어 뜻 · 원리 · 생활 예를 고침(길이 검사) → 확인이 풀림 → 카드만 빼기 → 다시 확인 → 확인 요청`, async () => {
+      const height = 844;
+      const page = await newPage(width, { height });
+      await fakeImages(page);
+      const row = lookRow(76, 'draft');
+      row.template_data = { ...row.template_data, concept: { ...CONCEPT, checked_by_teacher: true } };
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [row], post_sources: [] } });
+      await page.goto(`${base}/admin/write/?id=76`);
+      await page.locator('[data-write-step="info"] [data-story-fields]').waitFor();
+      await toPreview(page);
+      await waitDrawn(page, 0);
+      assert.equal(await page.locator('[data-concept-check]').getAttribute('data-concept-state'), 'checked');
+      // [글 고치기] → 칸이 열리고 용어 뜻에 초점
+      await page.locator('[data-concept-edit]').click();
+      assert.equal(await page.locator('[data-concept-edit]').getAttribute('aria-expanded'), 'true');
+      await page.waitForFunction(() => document.activeElement?.getAttribute('data-concept-field') === 'definition');
+      assert.equal(await page.locator('[data-concept-field="definition"]').inputValue(), CONCEPT.definition);
+      // 길이를 넘기면 막고 칸 아래에 고치는 법
+      await page.locator('[data-concept-field="definition"]').fill('[가짜] 긴 뜻'.repeat(40));
+      await page.locator('[data-concept-save]').click();
+      await page.locator('[data-concept-edit-error]:not([hidden])').waitFor();
+      assert.match(await page.locator('[data-concept-edit-error]').innerText(), /줄여 주세요/);
+      assert.equal(await page.locator('[data-concept-check]').getAttribute('data-concept-state'), 'checked', '막혔는데 자료가 바뀜');
+      await checkScreen(page, `[참고] 고치기 ${width}`, width);
+      await checkBar(page, `[참고] 고치기 ${width}`, width, height);
+      await shot(page, `concept-edit-${width}.png`);
+      await page.locator('[data-concept-field="definition"]').fill('[가짜] 고친 용어 뜻입니다.');
+      await page.locator('[data-concept-field="example-2"]').fill('[가짜] 얼음물 컵 겉에 물방울이 맺힙니다.');
+      await page.locator('[data-concept-save]').click();
+      // 고치면 확인이 풀리고(노란 칸) 확인 칸으로 초점
+      await page.locator('[data-concept-check][data-concept-state="waiting"]').waitFor();
+      await page.waitForFunction(() => document.activeElement?.hasAttribute('data-concept-ok'));
+      // 카드만 빼기(한 번 묻는다 — 기본 수락)
+      await page.locator('[data-concept-card-drop]').click();
+      await page.locator('[data-concept-card-drop]').waitFor({ state: 'detached' });
+      assert.equal(await page.locator('[data-concept-check]').getAttribute('data-concept-state'), 'waiting');
+      await shot(page, `concept-edited-${width}.png`);
+      await page.getByLabel(LOOK_CONCEPT_TEXT.ok).check();
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await request(page);
+      const saved = patches(log).at(-1).body.template_data.concept;
+      const rest = { ...CONCEPT };
+      delete rest.card;
+      assert.deepEqual(saved, { ...rest, definition: '[가짜] 고친 용어 뜻입니다.', examples: [...CONCEPT.examples, '[가짜] 얼음물 컵 겉에 물방울이 맺힙니다.'], checked_by_teacher: true });
+    });
+  }
 }
