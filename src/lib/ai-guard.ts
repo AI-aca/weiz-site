@@ -128,6 +128,7 @@ export type PrincipleRule =
   | 'korean_number' // ② 한글 수
   | 'day_time' // ③ 요일 · 때
   | 'relative_date' // ④ 상대 날짜
+  | 'term_word' // ④ 학사 낱말(개강 · 방학 … — ctx.allowTermWords 를 준 때만 따로 건다. 주지 않으면 relative_date)
   | 'grade' // ⑤ 학년
   | 'school' // ⑥ 학교
   | 'person_name' // ⑦ 사람 이름
@@ -155,6 +156,7 @@ export const RULE_LABEL: Readonly<Record<AiRule, string>> = {
   korean_number: '한글로 쓴 수',
   day_time: '요일 · 때',
   relative_date: '날짜를 가리키는 말',
+  term_word: '학사 낱말',
   grade: '학년',
   school: '학교',
   person_name: '사람 이름',
@@ -187,6 +189,12 @@ export interface AiGuardContext {
   allowTerms?: readonly AllowSource[];
   /** 입시정보 일반어 목록(학교 · 중학교 · 과학고 · 영재학교 …)을 입력 없이 허용(1-B ⑤). 주지 않으면 지금과 같다. */
   allowGeneric?: boolean;
+  /**
+   * 학사 낱말(개강 · 종강 · 방학 · 개학 · 새 학기 — 계획서 Mf8Qz3Lk6Rt2Wn9 2절)을 term_word 규칙으로 따로 건다. term_word 는 ① ⑤ ⑥ 처럼 allowTerms 에 있으면 허용한다.
+   * 읽는 때로 바뀌는 말(오늘 · 이달 · "다음 방학" …)은 그대로 relative_date 로 막는다(같은 자리에 함께 걸리면 허용하지 않음).
+   * 주지 않으면 학사 낱말은 지금처럼 relative_date(같은 문구)로 걸린다 — 결과가 지금과 같다.
+   */
+  allowTermWords?: boolean;
   /** 길이 상한(AI_LIMITS_FOR(틀)). 주지 않으면 AI_LIMITS */
   limits?: AiLimits;
 }
@@ -291,6 +299,7 @@ const WHY: Readonly<Record<PrincipleRule, string>> = {
   korean_number: `${P1} 한글로 쓴 수(세 명 · 한 번 · 일주일)도 쓰지 않습니다. ${FIX}`,
   day_time: `${P1} 요일 · 때(월요일 · 주말 · 오후 · 저녁)를 쓰지 않습니다. ${FIX}`,
   relative_date: `${P1} 날짜를 가리키는 말(오늘 · 다음 주 · 올해 · 방학 · 개강)을 쓰지 않습니다. ${FIX}`,
+  term_word: `${P1} 학사 낱말(개강 · 종강 · 방학 · 개학 · 새 학기)은 자료에 있을 때만 씁니다. 자료에 없으면 문장에서 빼세요.`,
   grade: `${P1} 학년(초등 · 중학생 · 학년 · 예비 중)을 쓰지 않습니다. 대상 학년은 틀 자료 칸이 그립니다.`,
   school: `${P1} 학교 이름 · 학교 종류를 쓰지 않습니다. 실적은 실적 자료에서만 보입니다.`,
   person_name: `${P1} 사람 이름을 쓰지 않습니다(학생 · 선생님 · 학부모). 이름 없이 쓰세요.`,
@@ -377,6 +386,10 @@ const TIME_WORD_RE = /주말|평일|주중|매주|매일|매달|매월|매년|�
 // ── ④ 상대 날짜 ────────────────────────────────────────
 const RELATIVE_WORD_RE =
   /오늘|내일|모레|어제|그저께|엊그제|그제(?!야|서야)|올해|금년|재작년|작년|내후년|내년|연말|연초|월말|월초|개강|종강|방학|개학|(?<![가-힣])이달|새해|새\s?학기|올봄|올여름|올가을|올겨울/gu;
+/** 학사 낱말(allowTermWords 일 때 term_word). 주지 않을 때는 RELATIVE_WORD_RE 가 그대로 relative_date 로 건다 */
+const TERM_WORD_RE = /개강|종강|방학|개학|새\s?학기/gu;
+/** RELATIVE_WORD_RE 에서 학사 낱말을 뺀 것(allowTermWords 일 때 relative_date) */
+const RELATIVE_ONLY_RE = new RegExp(RELATIVE_WORD_RE.source.replace('|개강|종강|방학|개학', '').replace('|새\\s?학기', ''), 'gu');
 const RELATIVE_PHRASE_RE = new RegExp(
   `(?<![가-힣])(?:이번|다음|지난|지지난|오는|돌아오는|올)\\s?(?:주말|주|달|해|학기|방학|시즌|날|년|월|분기|봄|여름|가을|겨울)${AFTER}`,
   'gu',
@@ -696,7 +709,7 @@ const NOUNS = new Set(
       '학생 선생님 친구 여러분 부모님 선생 부모 고객 회원 사모 선배 후배 사장 교수 박사 회장 팀장 센터장 원감 교감 교장 부원장 실장 강사 ' +
       '영어 국어 사회 물리 화학 생물 지구 탐구 코딩 과목 수업 담임선생 처음 각각 매번 참여 수강생 원생 상위 하위 중위 성실 꾸준 열심 남자 여자 ' +
       '고양 어린이 할머니 할아버지 할머님 할아버님 이모 삼촌 고모 동생 언니 누나 오빠 하느님 손자 손녀 자녀 아드님 따님 귀하 이야기 인사말 송도 청라 산본 김포 김포한강 시흥 ' +
-      '송도센터 청라센터 산본센터 김포센터 시흥센터 배곧센터 ' +
+      '송도센터 청라센터 산본센터 김포센터 시흥센터 배곧센터 와이즈만 운영실 ' +
       // PR #89 마지막 고침(고정 시험 묶음 정상 글): 이름 모양이 아닌 학원 글 낱말
       '외부 거주 직강 현황 ' +
       '배곧 시흥배곧 이름 교사 코치 멘토 튜터 조교 학우 제자 초등학 중학 고학년 저학년 신입생 재원생 예비생 졸업생 담임교사 ' +
@@ -870,7 +883,7 @@ function memo<T>(f: (w: string) => T): (w: string) => T {
 }
 const closedReason = memo(closedReasonOf);
 /** 연결 어미(닫힌 목록) — 낱말 끝이 이것이면 활용형이다 */
-const VERB_ENDING_RE = /(?:도록|으니|으니까|으면서)$/;
+const VERB_ENDING_RE = /(?:도록|으니|으니까|으면서|(?<![였었셨])습니다)$/;
 function closedReasonOf(w: string): string | null {
   if (nameShapeBlocks(w)) return null;
   if (NAME_SHAPE_OK.has(w)) return 'NAME_SHAPE_OK';
@@ -954,9 +967,12 @@ function nameTier(name: string, suffix: string, wide: boolean, prev: string, quo
  * 한 낱말 후보의 판정(nameTier) + 호칭 바로 앞 낱말 규칙 둘(띄어 쓴 때만, spaced): 사람 이름 뒤에만 붙는 호칭(PERSON_ONLY_TITLES) 앞에서는
  * 낱말 목록(NOUNS · NON_NAME_2 · NAME_SHAPE_OK)에 있어도 묻고, 그 밖의 호칭 앞 꾸밈말(TITLE_MODIFIERS "재원 학생")은 안 걸림.
  */
+/** "…의 양" 앞말: 성이 아닌 한 글자(물 · 빛) 또는 닫힌 목록 낱말 — "정의 양"(성 + 의)은 이름일 수 있어 묻는다 */
+const ofAmount = (stem: string) => (stem.length === 1 ? !SURNAMES_1.has(stem) : closedReason(stem) !== null);
 function oneTier(name: string, suffix: string, wide: boolean, prev: string, quoted: boolean, spaced: boolean): NameTier | null {
   const tier = nameTier(name, suffix, wide, prev, quoted);
   if (!spaced) return tier;
+  if (suffix === '양' && name.length >= 2 && name.endsWith('의') && !nameShapeBlocks(name) && ofAmount(name.slice(0, -1))) return null;
   // 이름 길이(두 글자 · 성 + 두 글자)만 — "저학년 어린이"는 묻지 않는다
   if (PERSON_ONLY_TITLES.has(suffix) && (name.length === 2 || (name.length === 3 && startsWithSurname(name)))) {
     const why = tier ? null : closedReason(name);
@@ -1042,7 +1058,9 @@ const MASK_TOKEN_AT = /\[(?:학생|이름|전화번호|이메일|주민번호)\]
  */
 const GRADE_DIGIT = /[0-9０-９]/u;
 const isGradeHead = (t: string, i: number) =>
-  (t[i] === '초' || t[i] === '중' || t[i] === '고') && GRADE_DIGIT.test(t[i + 1] ?? '') && (!isHangul(t[i - 1]) || t.slice(i - 2, i) === '예비');
+  (t[i] === '초' || t[i] === '중' || t[i] === '고') &&
+  (GRADE_DIGIT.test(t[i + 1] ?? '') || (t[i + 1] === ' ' && GRADE_DIGIT.test(t[i + 2] ?? ''))) &&
+  (!isHangul(t[i - 1]) || t.slice(i - 2, i) === '예비');
 function viewOf(t: string): View {
   const out: string[] = [];
   const at: number[] = [];
@@ -1389,6 +1407,7 @@ function titleFirstName(word: string, attached: boolean, title: string): string 
   const closed = (x: string | null) => x !== null && x.length >= 2 && (closedReason(x) !== null || (AFTER_TITLE_ONLY.has(x) && !nameShapeBlocks(x)));
   // 낱말 전체가 이름 모양("이해인" = 성 + 이름 글자 둘)이면 조사를 뗀 꼴("이해" + 인)이 닫힌 말이어도 묻는다
   if (closed(word) || (!shapeCore(word) && closed(base))) return null;
+  if (base && base.length === 1 && word === `${base}에` && NOUN_ONE.has(base)) return null;
   let name = base && base.length >= 2 ? base : word;
   // 성으로 시작하는 세 글자에서 끝 글자가 조사 꼴이면 세 글자 그대로("김지은" · "김정의" — 가릴 때 끝 글자가 남지 않게). 끝이 이 · 가 면 떼어 본다("원장가은이" → 가은)
   if (base && base.length === 2 && word.length === 3 && startsWithSurname(word) && !'이가'.includes(word[2])) name = word;
@@ -1728,7 +1747,10 @@ function principleOne(t: string, ctx: AiGuardContext): { hits: PrincipleHit[]; s
   });
   collect(t, TIME_WORD_RE, 'day_time', out);
   // ④ 상대 날짜
-  collect(t, RELATIVE_WORD_RE, 'relative_date', out);
+  if (ctx.allowTermWords) {
+    collect(t, RELATIVE_ONLY_RE, 'relative_date', out);
+    collect(t, TERM_WORD_RE, 'term_word', out);
+  } else collect(t, RELATIVE_WORD_RE, 'relative_date', out);
   collect(t, RELATIVE_PHRASE_RE, 'relative_date', out);
   // ⑤ 학년
   collect(t, GRADE_RE, 'grade', out);
@@ -1832,7 +1854,7 @@ const visibleLength = (s: string) => [...s.replace(/\s/g, '')].length;
 // PR #109 1차 채점 반영: 한 자리 숫자 + 조사 · 숫자 + % · 학년도 부분 일치 · 붙여 쓴 수량 부분 일치 막음, 겹친 걸림 묶음, 앞부분 일치만.
 
 /** 1-B ① 허용 대상 규칙. 나머지(② ③ ④ ⑦ ⑧ · 금지 문구 · 개인정보 · 보이지 않는 글자 · 본사 실적)는 허용 없음 */
-const ALLOWABLE_RULES: ReadonlySet<AiRule> = new Set<AiRule>(['digit', 'grade', 'school']);
+const ALLOWABLE_RULES: ReadonlySet<AiRule> = new Set<AiRule>(['digit', 'grade', 'school', 'term_word']);
 /** 1-B ② 낱말 끝에서 떼는 조사(긴 것 먼저). 계획서 17개 + 합니다체 서술격 "입니다"(총괄 결정 — PR #109 권고 2) */
 const ALLOW_PARTICLES = longestFirst(['은', '는', '이', '가', '을', '를', '의', '에', '에서', '으로', '로', '와', '과', '도', '만', '까지', '부터', '입니다']);
 /** 숫자 뒤에 붙어도 수를 그대로 두는 꼬리(조사 · 서술격 · 어림 · 범위 말). 떼고 숫자만 남으면 막는다(막음 1 — "3부터" · "10입니다" · "20여" · "5씩") */
