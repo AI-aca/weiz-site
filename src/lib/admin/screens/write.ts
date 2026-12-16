@@ -534,15 +534,18 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     memo: string;
     marks: Map<MarkKey, FillMark>;
     undo: { templateData: unknown; event: EventForm } | null;
+    /** [노란 칸 모두 맞음]으로 확인한 칸(되돌리기용). 채우기 · 되돌리기를 다시 하면 비운다 */
+    okAll: MarkKey[] | null;
     /** counts 가 있으면 결과 줄은 남은 노란 칸 수로 그릴 때마다 다시 만든다(paintFill — [맞음] · 고치기 뒤 줄어든다) */
     result: { text: string; notes: string[]; tone: 'ok' | 'error'; counts?: { filled: number; differs: number; cut: number; hadGuesses: boolean } } | null;
-  } = { memo: '', marks: new Map(), undo: null, result: null };
+  } = { memo: '', marks: new Map(), undo: null, okAll: null, result: null };
   /** 소식지 W-D(../editor/newsletter.ts): 일정 메모 · 노란 칸 · 되돌리기 · 지난달 가져오기 상태 — 걸음을 오가도(패널을 다시 만들어도) 남는다 */
   let nlFill = nlFillState();
   function resetFill(): void {
     fill.memo = '';
     fill.marks = new Map();
     fill.undo = null;
+    fill.okAll = null;
     fill.result = null;
     nlFill = nlFillState();
     past.rows = null;
@@ -1420,6 +1423,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       plan = p;
     }
     fill.marks = plan.marks;
+    fill.okAll = null;
     // 되돌리기는 칸을 바꾼 채우기에만(아무것도 채우지 않았으면 앞의 되돌리기 값을 그대로 둔다)
     if (plan.filled) fill.undo = before;
     fill.result = { text: '', notes: plan.notes, tone: 'ok', counts: { filled: plan.filled, differs: plan.differs, cut, hadGuesses: plan.guesses > 0 } };
@@ -1433,11 +1437,38 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     state.templateData = fill.undo.templateData;
     state.event = { ...fill.undo.event };
     fill.undo = null;
+    fill.okAll = null;
     fill.marks = new Map();
     fill.result = { text: FILL_TEXT.undone, notes: [], tone: 'ok' };
     changed();
     draw();
     root.querySelector<HTMLElement>('[data-memo-result]')?.focus();
+  }
+  /** [노란 칸 n곳 모두 맞음]: 남은 노란 칸을 한 번에 확인한다(어느 칸인지 기억해 되돌릴 수 있다) */
+  function confirmAll(): void {
+    const keys = guessKeys();
+    if (!keys.length) return;
+    for (const k of keys) {
+      const m = fill.marks.get(k);
+      if (m) m.state = 'filled';
+    }
+    fill.okAll = keys;
+    paintMarks();
+    changed();
+    announcer.textContent = FILL_TEXT.okAllDone(keys.length);
+    root.querySelector<HTMLElement>('[data-memo-ok-all-undo]')?.focus();
+  }
+  /** [모두 맞음 되돌리기]: 한 번에 확인한 칸 가운데 값이 그대로인 칸만 다시 노란 칸으로 */
+  function undoConfirmAll(): void {
+    for (const k of fill.okAll ?? []) {
+      const m = fill.marks.get(k);
+      if (m && m.state === 'filled' && m.guess.length) m.state = 'guess';
+    }
+    fill.okAll = null;
+    paintMarks();
+    changed();
+    announcer.textContent = FILL_TEXT.okAllUndone;
+    (root.querySelector<HTMLElement>('[data-memo-ok-all]') ?? root.querySelector<HTMLElement>('[data-memo-ok]'))?.focus();
   }
   /** 결과 줄 글자: 채우기 결과면 지금 남은 노란 칸 수로(0곳이 되면 끝난 상태 문구) */
   function resultText(r: NonNullable<typeof fill.result>): string {
@@ -1454,6 +1485,18 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const out: HTMLElement[] = [];
     if (r) {
       out.push(h('p', { class: r.tone === 'error' ? 'adm-form__error' : 'adm-memo-fill__result', role: 'status', tabindex: -1, 'data-memo-result': r.tone }, resultText(r)));
+      const left = guessKeys().length;
+      const again = (fill.okAll ?? []).some((k) => fill.marks.get(k)?.state === 'filled');
+      if (left >= 2 || again) {
+        out.push(
+          h(
+            'div',
+            { class: 'adm-memo-fill__acts', 'data-memo-ok-all-box': '' },
+            left >= 2 ? h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-memo-ok-all': String(left), onclick: confirmAll }, FILL_TEXT.okAll(left)) : null,
+            again ? h('button', { type: 'button', class: 'adm-btn', 'data-memo-ok-all-undo': '', onclick: undoConfirmAll }, FILL_TEXT.okAllUndo) : null,
+          ),
+        );
+      }
       if (r.notes.length) {
         out.push(
           h(
