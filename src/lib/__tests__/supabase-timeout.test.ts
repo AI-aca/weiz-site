@@ -1,13 +1,12 @@
 /**
  * 연결(../supabase.ts)이 요청 종류마다 거는 시간 제한 시험 — 가짜 시계, 네트워크 없음.
  * 2026-12-17: 모든 요청에 10초를 걸어 AI 글 만들기(60~100초)가 10.0초에 끊기던 것(net::ERR_ABORTED)을 다시 못 지나가게.
+ * 부르는 쪽 제한(AI_WAIT_MS 등)과의 관계는 src/lib/admin/__tests__/fn-wait.test.ts.
  * 실행: node --test src/lib/__tests__/supabase-timeout.test.ts
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FUNCTION_TIMEOUT_MS, REQUEST_TIMEOUT_MS, UPLOAD_TIMEOUT_MS, makeFetchWithTimeout, timeoutFor } from '../supabase.ts';
-import { AI_WAIT_MS } from '../admin/ai-write.ts';
-import { AI_IMAGE_WAIT_MS } from '../admin/ai-image.ts';
 
 const BASE = 'https://abcd.supabase.co';
 
@@ -61,11 +60,7 @@ test('주소 종류마다 제한: 서버 함수 160초 · 보관함 올리기 12
   assert.equal(REQUEST_TIMEOUT_MS, 10_000);
 });
 
-test('바닥 제한은 부르는 쪽 제한보다 길다(부르는 쪽의 "늦음" 안내가 먼저 온다)', () => {
-  for (const [name, ms] of Object.entries({ AI_WAIT_MS, AI_IMAGE_WAIT_MS })) {
-    assert.ok(FUNCTION_TIMEOUT_MS > ms, `${name} ${ms} < ${FUNCTION_TIMEOUT_MS}`);
-  }
-  // 10MB 를 1Mbps 로 올리는 시간(약 84초)보다 길다
+test('보관함 올리기 제한은 허용 최대 10MB 를 1Mbps 로 올리는 시간(약 84초)보다 길다', () => {
   assert.ok(UPLOAD_TIMEOUT_MS > ((10 * 1024 * 1024 * 8) / 1_000_000) * 1000);
 });
 

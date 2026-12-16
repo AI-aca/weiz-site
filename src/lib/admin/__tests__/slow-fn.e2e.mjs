@@ -69,11 +69,12 @@ export async function slowFnScenarios({ scenario, newPage, ref, base: site }) {
     await page.locator('[data-mf-level="old"]').waitFor();
     await page.getByLabel('메모 붙여넣기').fill('[가짜] 3월 2일 개강 중1 심화수학 화목 5시~7시');
     await page.locator('[data-mf-read]').click();
-    const next = page.locator('[data-mf-before], [data-mf-stage="kind"], [data-ai-ask="input"], [data-mf-error]:not([hidden])').first();
-    await next.waitFor(WAIT);
+    // 짧은 메모면 부르기 전에 "빠진 것만 알려 주세요" 를 한 번 묻는다 — 건너뛰면 그때 부른다
+    await page.locator('[data-mf-before], [data-mf-wait]').first().waitFor();
     if (await page.locator('[data-mf-before]').count()) await page.locator('[data-mf-before-skip]').click();
+    await page.locator('[data-mf-stage="kind"], [data-mf-error]:not([hidden])').first().waitFor(WAIT);
     assert.equal(await page.locator('[data-mf-error]:not([hidden])').count(), 0, (await page.locator('[data-mf-error]').allInnerTexts()).join(' '));
-    await page.locator('[data-mf-stage="kind"]').waitFor();
+    assert.equal(await page.locator('[data-mf-stage="kind"]').count(), 1);
     assert.equal(aborted(log).length, 0, '화면이 자료 읽기 요청을 먼저 끊음');
   });
 
