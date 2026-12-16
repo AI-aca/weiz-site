@@ -5,7 +5,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readConfig, DEFAULT_THINKING_LEVEL, MODEL } from './config.ts';
-import { parseRequest, maskRequest } from './request.ts';
+import { MAX_CLASSES, parseRequest, maskRequest } from './request.ts';
+import { MAX_CLASSES as SITE_MAX_CLASSES } from '../../../src/lib/post-template.ts';
 
 const classOpen = (over = {}) => ({
   template: 'class_open',
@@ -82,7 +83,10 @@ test('요청: 잘못된 값은 정해진 코드로', () => {
   assert.equal(code(classOpen({ memo: undefined })), 'ok');
   assert.equal(code(classOpen({ again_reason: 5 })), 'bad_again');
   assert.equal(code(classOpen({ data: { classes: [] } })), 'no_classes');
-  assert.equal(code(classOpen({ data: { classes: Array.from({ length: 21 }, () => ({ subject: '수학' })) } })), 'too_many_classes');
+  // 반 한도는 글 틀(post-template.ts MAX_CLASSES)과 같은 40 — 40개 글도 AI 문장을 만들 수 있다
+  assert.equal(MAX_CLASSES, SITE_MAX_CLASSES);
+  assert.equal(code(classOpen({ data: { classes: Array.from({ length: 40 }, () => ({ subject: '수학' })) } })), 'ok');
+  assert.equal(code(classOpen({ data: { classes: Array.from({ length: 41 }, () => ({ subject: '수학' })) } })), 'too_many_classes');
   assert.equal(code(classOpen({ data: { classes: [{ subject: '국어' }] } })), 'bad_subject');
   assert.equal(code(classOpen({ data: { classes: [{ subject: '수학', desc: '가'.repeat(61) }] } })), 'desc_too_long');
   assert.equal(code(classOpen({ data: {} })), 'bad_data');

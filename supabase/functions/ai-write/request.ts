@@ -37,8 +37,8 @@ import { LOOK_INPUT_MESSAGE, parseLookData, type LookData, type LookStep } from 
 /** 학급개설안내 과목(src/lib/post-template.ts SUBJECTS 와 같은 값) */
 export const SUBJECTS = ['수학', '과학'] as const;
 export type Subject = (typeof SUBJECTS)[number];
-/** 반 수 한도(post-template.ts MAX_CLASSES 와 같은 값) */
-export const MAX_CLASSES = 20;
+/** 반 수 한도(post-template.ts MAX_CLASSES 와 같은 값 — request.test.mjs 가 맞댄다). 20 → 40(계획서 Mf8Qz3Lk6Rt2Wn9 P4) */
+export const MAX_CLASSES = 40;
 /** 한 줄 설명 글자 수(post-template.ts CLASS_FIELDS desc 와 같은 값) */
 export const DESC_MAX = 60;
 
