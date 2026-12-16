@@ -17,21 +17,15 @@
  * data-mf-stage · data-mf-* 로 시험한다(__tests__/make-from.e2e.mjs).
  */
 import type { AdminContext, Mount } from '../boot';
-import { h, uid } from '../dom';
-import { DOC_ERROR_TEXT, DOC_WARNING_TEXT } from '../doc-extract';
-import { HWP_ERROR_TEXT } from '../hwp-extract';
-import { runExtract } from '../file-extract';
-import { resizeImage } from '../media';
-import { AI_TEXT, AI_WAIT_MS, maskMemo, noAnswers, openAsks, setAnswer, type AiUsed, type AskItem, type NameAnswers } from '../ai-write';
-import { askBox, focusAsk } from '../ai-ask';
+import { h } from '../dom';
+import { noAnswers, type AiUsed } from '../ai-write';
 import { loadDraft, writeKey } from '../editor/draft';
 import { sourceView, type SourceView } from '../editor/source-view';
 import { EMPTY_EVENT_FORM } from '../post-event-input';
 import { mountWriteFrom } from './write';
+import { emptyInput, makeInput, type Done, type InputState } from './make-from-input';
 import {
-  MF_FAIL,
   MF_GUESS,
-  MF_LIMITS,
   MF_TEXT,
   classRows,
   clearField,
@@ -43,9 +37,7 @@ import {
   kindChoices,
   kindLabel,
   kindToTemplate,
-  pickFile,
   problemText,
-  readExtractResponse,
   templateLabel,
   whereLabel,
   yellowKeys,
@@ -53,106 +45,21 @@ import {
   EVENT_KEYS,
   type MfExtracted,
   type MfField,
-  type HangulFormat,
-  type MfResult,
-  type SourceKind,
 } from '../make-from-read';
 import type { TemplateCode } from '../../post-template';
 import { revealBox, showFieldErrors } from '../field-error';
 
-export const EXTRACT_FUNCTION = 'ai-extract';
+export { EXTRACT_FUNCTION } from './make-from-input';
 
 type Stage = 'input' | 'kind' | 'check';
-type Done = Extract<MfResult, { kind: 'done' }>;
-
-interface Chosen {
-  name: string;
-  size: number;
-  kind: 'docx' | 'hwp' | 'pdf' | 'image';
-  file: File;
-  /** .docx · 한글에서 뽑은 글자(표 · 제목 표시 포함) */
-  text?: string;
-  note?: string;
-  /** 뽑을 때 빼고 읽은 것(머리글 · 그림 · 잘림 등) */
-  warnings?: string[];
-  /** 한글 파일 형식(파일 앞머리로 고른 것) */
-  format?: HangulFormat;
-}
-
-/** 잘림 안내는 뽑은 결과 한 줄에 이미 있다 — 나머지 경고(머리글 · 그림 · 각주 등)만 */
-const otherWarnings = (warnings: readonly string[], chars: number) => warnings.filter((w) => w !== DOC_WARNING_TEXT.truncated(MF_LIMITS.docx, chars));
-
-const sizeText = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
-
-/** 파일 → base64(머리 "data:…;base64," 뗀 것) */
-function toBase64(blob: Blob): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ''));
-    r.onerror = () => reject(r.error ?? new Error('read'));
-    r.readAsDataURL(blob);
-  });
-}
-
-/** 서버 함수 부르기(던지지 않는다 — ai-write.ts callAiWrite 와 같은 나누기) */
-async function callExtract(ctx: AdminContext, body: Record<string, unknown>, waitMs = AI_WAIT_MS): Promise<MfResult> {
-  const ctrl = new AbortController();
-  let timedOut = false;
-  const timer = setTimeout(() => {
-    timedOut = true;
-    ctrl.abort();
-  }, waitMs);
-  try {
-    const { data, error } = await ctx.supabase.functions.invoke(EXTRACT_FUNCTION, { body, signal: ctrl.signal });
-    if (!error) return readExtractResponse(data, 200);
-    const context = (error as { context?: unknown }).context;
-    if (context instanceof Response) {
-      let parsed: unknown = null;
-      try {
-        parsed = await context.clone().json();
-      } catch {
-        // JSON 이 아닌 오류 본문: 상태 번호로만 나눈다
-      }
-      return readExtractResponse(parsed, context.status);
-    }
-    return {
-      kind: 'failed',
-      reason: timedOut ? 'timeout' : 'error',
-      message: timedOut ? MF_FAIL.timeout : MF_FAIL.error,
-    };
-  } catch {
-    return {
-      kind: 'failed',
-      reason: timedOut ? 'timeout' : 'error',
-      message: timedOut ? MF_FAIL.timeout : MF_FAIL.error,
-    };
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 export const makeFromScreen: Mount = (body, ctx) => mountMakeFrom(body, ctx);
 
 function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   const centerId = ctx.isOwner ? ctx.scope : ctx.admin.center_id;
   const choices = kindChoices(centerId);
-  const st: {
+  const st: InputState & {
     stage: Stage;
-    chosen: Chosen | null;
-    memo: string;
-    error: string;
-    busy: boolean;
-    answers: NameAnswers;
-    asks: AskItem[];
-    /** 보낸 자료 글(가린 뒤, 파일이면 '') — 원문 나란히 보기 */
-    sent: string;
-    source: SourceKind;
-    /** 한글 파일에서 뽑은 글자면 그 형식(자료 기록 file) */
-    file: HangulFormat | null;
-    /** 지금 읽는 파일 이름(읽는 중 표시) */
-    picking: string | null;
-    /** 파일 안내(못 읽음 · 형식 · 크기) — 파일 단추 바로 아래 */
-    fileError: string;
     done: Done | null;
     /** 확인 중인 칸(비우기를 반영한 복사본) */
     x: MfExtracted | null;
@@ -161,18 +68,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     note: string | null;
     say: string;
   } = {
+    ...emptyInput(noAnswers()),
     stage: 'input',
-    chosen: null,
-    memo: '',
-    error: '',
-    busy: false,
-    answers: noAnswers(),
-    asks: [],
-    sent: '',
-    source: 'memo',
-    file: null,
-    picking: null,
-    fileError: '',
     done: null,
     x: null,
     confirmed: new Set(),
@@ -214,7 +111,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
 
   function draw(focus?: string): void {
     root.replaceChildren(h('div', { class: 'adm-post-head' }, h('a', { class: 'adm-btn', href: '/admin/write/', 'data-mf-direct-top': '' }, '← 글 만들기')), steps());
-    if (st.stage === 'input') drawInput();
+    if (st.stage === 'input') input.drawInput();
     else if (st.stage === 'kind') drawKind();
     else drawCheck();
     if (focus) root.querySelector<HTMLElement>(focus)?.focus();
@@ -252,351 +149,26 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     root.querySelector('[data-mf-wait]')?.remove();
   }
 
-  // ── ① 자료 넣기 ─────────────────────────────────────
-  function drawInput(): void {
-    const scope = h('div', { 'data-mf-stage': 'input' });
-    const fileInput = h('input', {
-      type: 'file',
-      class: 'sr-only',
-      tabindex: -1,
-      'aria-hidden': 'true',
-      accept: '.docx,.pdf,.jpg,.jpeg,.png,.webp,.hwp,.hwpx,application/pdf,image/jpeg,image/png,image/webp',
-      'data-mf-file': '',
-    });
-    const photoInput = h('input', {
-      type: 'file',
-      class: 'sr-only',
-      tabindex: -1,
-      'aria-hidden': 'true',
-      accept: 'image/jpeg,image/png,image/webp',
-      capture: 'environment',
-      'data-mf-photo': '',
-    });
-    const onPick = (input: HTMLInputElement) => () => {
-      const f = input.files?.[0];
-      input.value = '';
-      if (f) void choose(f);
-    };
-    fileInput.addEventListener('change', onPick(fileInput));
-    photoInput.addEventListener('change', onPick(photoInput));
-    const memoId = uid('mfmemo');
-    const memo = h('textarea', {
-      id: memoId,
-      class: 'adm-input adm-textarea',
-      rows: 6,
-      maxlength: MF_LIMITS.memo,
-      'aria-describedby': `${memoId}-help`,
-      'data-mf-memo': '',
-    });
-    memo.value = st.memo;
-    const count = h(
-      'p',
-      { class: 'adm-help', 'aria-live': 'polite', 'data-mf-count': '' },
-      `${[...st.memo].length.toLocaleString('en-US')} / ${MF_LIMITS.memo.toLocaleString('en-US')}자`,
-    );
-    memo.addEventListener('input', () => {
-      st.memo = memo.value;
-      count.textContent = `${[...st.memo].length.toLocaleString('en-US')} / ${MF_LIMITS.memo.toLocaleString('en-US')}자`;
-      // 글을 바꾸면 이름 답은 그대로 두고 물음만 다시 찾는다(보낼 때)
-      st.asks = [];
-      root.querySelector('[data-ai-ask="input"]')?.remove();
-    });
-    const c = st.chosen;
-    scope.append(
-      ...[
-        h('h2', { class: 'adm-h2', tabindex: -1, 'data-mf-title': '' }, `① ${MF_TEXT.steps[0]}`),
-        h('p', { class: 'adm-intro' }, MF_TEXT.intro),
-        h(
-          'section',
-          { class: 'adm-mf-pick', 'aria-label': '파일 · 사진' },
-          h(
-            'div',
-            { class: 'adm-form__actions adm-mf-btns' },
-            h(
-              'button',
-              {
-                type: 'button',
-                class: 'adm-btn',
-                'data-mf-pick-file': '',
-                onclick: () => fileInput.click(),
-              },
-              MF_TEXT.file,
-            ),
-            h(
-              'button',
-              {
-                type: 'button',
-                class: 'adm-btn',
-                'data-mf-pick-photo': '',
-                onclick: () => photoInput.click(),
-              },
-              MF_TEXT.photo,
-            ),
-          ),
-          fileInput,
-          photoInput,
-          h('p', { class: 'adm-help', 'data-mf-file-help': '' }, MF_TEXT.fileHelp),
-          h('p', { class: 'adm-mf-warn', 'data-mf-privacy': '' }, `PDF · 사진: ${MF_TEXT.privacy}.`),
-          st.picking
-            ? h('div', { class: 'adm-mf-chosen', 'data-mf-picking': '' }, h('p', { role: 'status' }, MF_TEXT.picking(st.picking)))
-            : null,
-          !st.picking && st.fileError ? h('p', { class: 'adm-form__error', role: 'alert', 'data-mf-file-error': '' }, st.fileError) : null,
-          c && !st.picking
-            ? h(
-                'div',
-                { class: 'adm-mf-chosen', 'data-mf-chosen': c.kind },
-                h('p', {}, h('strong', {}, `${MF_TEXT.chosen}: `), `${c.name} (${sizeText(c.size)})`),
-                c.note ? h('p', { class: 'adm-help', 'data-mf-chosen-note': '' }, c.note) : null,
-                c.warnings?.length ? h('ul', { class: 'adm-help', 'data-mf-chosen-warn': String(c.warnings.length) }, c.warnings.map((w) => h('li', {}, w))) : null,
-                c.kind === 'hwp' ? h('p', { class: 'adm-help', 'data-mf-hwp-skip': '' }, MF_TEXT.hwpSkip) : null,
-                h(
-                  'p',
-                  { class: 'adm-help' },
-                  c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote}` : MF_TEXT.fileNote,
-                ),
-                c.kind === 'docx' || c.kind === 'hwp' ? null : h('p', { class: 'adm-mf-warn' }, `${MF_TEXT.privacy}.`),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    class: 'adm-btn adm-btn--small',
-                    'data-mf-drop': '',
-                    onclick: () => {
-                      st.chosen = null;
-                      st.error = '';
-                      st.fileError = '';
-                      draw('[data-mf-pick-file]');
-                    },
-                  },
-                  MF_TEXT.drop,
-                ),
-              )
-            : null,
-        ),
-        h('div', { class: 'adm-field' }, h('label', { for: memoId }, MF_TEXT.memo), memo, h('p', { class: 'adm-help', id: `${memoId}-help` }, MF_TEXT.memoHelp), count),
-        c && st.memo.trim() ? h('p', { class: 'adm-help', 'data-mf-both': '' }, MF_TEXT.memoAndFile) : null,
-        h('p', { class: 'adm-help' }, MF_TEXT.sourceKeep),
-      ].filter((x): x is HTMLElement => x !== null),
-    );
-    const asks = openAsks(st.asks, st.answers).length || st.asks.length ? askPanel() : null;
-    if (asks) scope.append(asks);
-    scope.append(errorLine());
-    scope.append(
-      h(
-        'div',
-        { class: 'adm-form__actions adm-mf-actions' },
-        h(
-          'button',
-          {
-            type: 'button',
-            class: 'adm-btn adm-btn--primary',
-            'data-mf-read': '',
-            'data-mf-busy': '',
-            disabled: st.busy || Boolean(st.picking),
-            onclick: () => void read(),
-          },
-          MF_TEXT.read,
-        ),
-        h('a', { class: 'adm-btn', href: '/admin/write/', 'data-mf-direct': '' }, MF_TEXT.directLink),
-      ),
-    );
-    root.append(scope);
-  }
-
-  /** 파일 안내는 파일 단추 바로 아래(고른 자료 자리)에 — 화면 읽기 도구에는 role=alert 로 */
-  function showFileError(message: string): void {
-    st.chosen = null;
-    st.picking = null;
-    st.busy = false;
-    st.fileError = message;
-    draw('[data-mf-pick-file]');
-  }
-
-  let pickSeq = 0;
-  async function choose(f: File): Promise<void> {
-    st.error = '';
-    st.fileError = '';
-    const p = pickFile(f);
-    if (p.kind === 'bad') return showFileError(p.code === 'size' ? MF_TEXT.tooBig : p.code === 'empty' ? MF_TEXT.empty : p.code === 'heic' ? MF_TEXT.heic : MF_TEXT.badType);
-    if (p.kind === 'docx' || p.kind === 'hwp') {
-      // 읽는 중 표시(뽑기는 일꾼 스레드 — 화면이 굳지 않는다). 그 사이 다른 파일을 고르면 앞 결과는 버린다
-      const token = ++pickSeq;
-      st.chosen = null;
-      st.picking = f.name;
-      draw();
-      announcer.textContent = MF_TEXT.picking(f.name);
-      const bytes = new Uint8Array(await f.arrayBuffer());
-      const stale = () => token !== pickSeq;
-      const failed = (message: string) => {
-        if (!stale()) showFileError(message);
-      };
-      // 이름은 .docx 인데 속은 한글(또는 그 반대)인 파일도 앞머리로 다시 고른다
-      const doc = p.kind === 'docx' ? await runExtract('docx', bytes) : null;
-      if (doc === 'timeout') return failed(MF_TEXT.tooComplex);
-      const docIsHangul = doc && !doc.ok && (doc.code === 'unsupported_hwp' || doc.code === 'unsupported_ole2');
-      const hwp = p.kind === 'hwp' || docIsHangul ? await runExtract('hwp', bytes) : null;
-      if (hwp === 'timeout') return failed(MF_TEXT.tooComplex);
-      if (stale()) return;
-      st.picking = null;
-      if (hwp?.ok) {
-        st.chosen = {
-          name: f.name,
-          size: f.size,
-          kind: 'hwp',
-          format: hwp.format,
-          file: f,
-          text: hwp.text,
-          warnings: otherWarnings(hwp.warnings, hwp.stats.charCount),
-          note: MF_TEXT.hwpRead(hwp.format, hwp.stats),
-        };
-      } else if (hwp && p.kind === 'hwp') {
-        // 한글이라 했는데 속이 워드면 워드로 읽는다
-        const asDoc = hwp.code === 'not_hwp' ? await runExtract('docx', bytes) : null;
-        if (asDoc === 'timeout') return failed(MF_TEXT.tooComplex);
-        if (!asDoc?.ok) return failed(HWP_ERROR_TEXT[hwp.code] ?? MF_TEXT.hwp);
-        st.chosen = docxChosen(f, asDoc.text, asDoc.stats, asDoc.warnings);
-      } else if (doc && !doc.ok) {
-        return failed(hwp && hwp.code !== 'not_hwp' ? HWP_ERROR_TEXT[hwp.code] : (DOC_ERROR_TEXT[doc.code] ?? doc.message));
-      } else if (doc?.ok) {
-        st.chosen = docxChosen(f, doc.text, doc.stats, doc.warnings);
-      }
-    } else {
-      st.chosen = { name: f.name, size: f.size, kind: p.kind, file: f };
-    }
-    st.asks = [];
-    draw('[data-mf-drop]');
-  }
-
-  function docxChosen(f: File, text: string, s: { charCount: number; tableCount: number; truncated: boolean }, warnings: string[]): Chosen {
-    return {
-      name: f.name,
-      size: f.size,
-      kind: 'docx',
-      file: f,
-      text,
-      warnings: otherWarnings(warnings, s.charCount),
-      note: `글자 ${s.charCount.toLocaleString('en-US')}자 · 표 ${s.tableCount}개${s.truncated ? ` · 뒷부분은 ${MF_LIMITS.docx.toLocaleString('en-US')}자에서 잘렸습니다` : ''}`,
-    };
-  }
-
-  function askPanel(): HTMLElement {
-    return askBox({
-      kind: 'input',
-      items: st.asks,
-      text: {
-        title: MF_TEXT.askTitle,
-        help: MF_TEXT.askHelp,
-        yes: AI_TEXT.askYes,
-        no: AI_TEXT.askNo,
-        askedYes: AI_TEXT.askedYes,
-        askedNo: AI_TEXT.askedNo,
-        change: AI_TEXT.askChange,
-        left: AI_TEXT.askLeft,
-        done: `모두 답했습니다. [${MF_TEXT.read}]를 누르면 보냅니다.`,
-        where: () => '자료에서 찾음',
-      },
-      answers: () => st.answers,
-      onAnswer: (key, v) => {
-        st.answers = setAnswer(st.answers, key, v);
-        return 'self';
-      },
-    });
-  }
-
-  async function read(): Promise<void> {
-    if (st.busy) return;
-    st.error = '';
-    const c = st.chosen;
-    let request: Record<string, unknown>;
-    if (c && (c.kind === 'pdf' || c.kind === 'image')) {
-      // PDF · 사진: 파일째(사진은 1600px 로 줄여서)
-      st.busy = true;
-      busy();
-      let blob: Blob = c.file;
-      let mime = c.kind === 'pdf' ? 'application/pdf' : c.file.type;
-      try {
-        if (c.kind === 'image') {
-          const prepared = await resizeImage(c.file);
-          blob = prepared.blob;
-          mime = prepared.type;
-        }
-        if (blob.size > MF_LIMITS.fileBytes) return showFileError(MF_TEXT.tooBig);
-        request = {
-          center_id: centerId,
-          post_id: null,
-          source: c.kind,
-          file: { mime, data: await toBase64(blob) },
-        };
-      } catch {
-        return showFileError(MF_TEXT.fileUnread);
-      }
-      st.sent = '';
-      st.source = c.kind;
-      st.file = null;
-    } else {
-      // 워드 · 한글에서 뽑은 글자는 같은 글자 길(docx — 서버 함수 · DB 그대로)
-      const source: SourceKind = c ? 'docx' : 'memo';
-      const raw = c ? (c.text ?? '') : st.memo;
-      if (!raw.trim()) return showError(MF_TEXT.noInput, c ? null : root.querySelector<HTMLElement>('[data-mf-memo]'));
-      const m = maskMemo(raw, MF_LIMITS[source === 'docx' ? 'docx' : 'memo'], st.answers, 'memo');
-      st.asks = m.asks;
-      if (openAsks(m.asks, st.answers).length) {
-        // 보내기 전에 사람 이름인지 묻는다(답은 화면 메모리에만)
-        draw();
-        focusAsk(root, 'input', null);
-        return;
-      }
-      if (!m.text.trim()) return showError(MF_TEXT.noInput);
-      request = {
-        center_id: centerId,
-        post_id: null,
-        source,
-        text: m.text,
-        screen_masked: m.masked,
-        name_answers: {
-          names: st.answers.names,
-          not_names: st.answers.notNames,
-        },
-      };
-      st.sent = m.text;
-      st.source = source;
-      st.file = c?.kind === 'hwp' && c.format ? c.format : null;
-      st.busy = true;
-      busy();
-    }
-    const r = await callExtract(ctx, request);
-    st.busy = false;
-    if (r.kind === 'failed') return showError(r.message);
-    if (r.kind === 'confirm') {
-      // 서버가 더 찾은 이름 의심: 보낸 글에서 앞뒤 문맥을 붙여 묻는다
-      const t = st.sent;
-      st.asks = r.words.map((w) => ({
-        key: w.word.replace(/\s+/g, ''),
-        word: w.word,
-        field: 'memo',
-        before: w.index >= 0 ? t.slice(Math.max(0, w.index - 16), w.index) : '',
-        after: w.index >= 0 ? t.slice(w.end, w.end + 16) : '',
-        why: '',
-      }));
-      draw();
-      showError(AI_TEXT.askServer);
-      focusAsk(root, 'input', null);
-      return;
-    }
-    st.done = r;
-    st.x = r.extracted;
-    st.confirmed = new Set();
-    const k = kindToTemplate(r.extracted.kind_suggest, choices);
-    st.template = k.template;
-    st.note = k.note;
-    go('kind');
-  }
-
-  function busy(): void {
-    for (const b of root.querySelectorAll<HTMLButtonElement>('[data-mf-busy]')) b.disabled = true;
-    root.querySelector('[data-mf-wait]')?.remove();
-    root.querySelector('[data-mf-error]')?.before(h('p', { class: 'adm-help', role: 'status', 'data-mf-wait': '' }, MF_TEXT.reading));
-  }
+  // ── ① 자료 넣기(screens/make-from-input.ts) ───────────────
+  const input = makeInput({
+    ctx,
+    root,
+    announcer,
+    centerId,
+    st,
+    draw,
+    errorLine,
+    showError,
+    onDone: (r) => {
+      st.done = r;
+      st.x = r.extracted;
+      st.confirmed = new Set();
+      const k = kindToTemplate(r.extracted.kind_suggest, choices);
+      st.template = k.template;
+      st.note = k.note;
+      go('kind');
+    },
+  });
 
   // ── ② 무엇을 만들까 ─────────────────────────────────
   function drawKind(): void {
@@ -687,6 +259,10 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     st.x = null;
     st.sent = '';
     st.asks = [];
+    st.before = 'none';
+    st.beforeValues = {};
+    st.classNotes = [];
+    st.askFirst = false;
     st.confirmed = new Set();
     go('input');
   }
@@ -895,6 +471,10 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
           ),
         );
       });
+    }
+    // 프로그램이 반 표에서 읽은 반의 안내(넘침 · 못 읽은 줄 · 못 읽은 표 — 무엇을 하면 되는지까지)
+    if (st.template === 'class_open' && st.classNotes.length) {
+      facts.append(h('ul', { class: 'adm-help', 'data-mf-class-notes': String(st.classNotes.length) }, st.classNotes.map((n) => h('li', {}, n))));
     }
     if (st.template === 'event_notice' && x.facts.event) {
       any = true;
@@ -1172,4 +752,6 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   }
 
   draw();
+  // 서버 판 확인(탭마다 한 번, AI · 기록 없음) — 기다리는 동안에도 입력 칸은 바로 쓸 수 있다
+  void input.probe();
 }

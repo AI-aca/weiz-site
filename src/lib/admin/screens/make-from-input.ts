@@ -1,0 +1,707 @@
+/**
+ * 자료로 만들기 ① 자료 넣기(계획서 Rk5Tv9Lm3Qx7Wd2 B · Mf8Qz3Lk6Rt2Wn9 4 · 6 · 7절 P6) — screens/make-from.ts 가 부른다.
+ *
+ *   서버 판 확인: 화면을 열면 빈 요청 {} 을 한 번 보낸다(탭마다 한 번 — sessionStorage). 서버는 요청 검사에서 바로 돌려주므로
+ *     AI · 기록(ai_runs) · 횟수를 쓰지 않는다. 기다리는 동안에도 입력 칸은 바로 쓸 수 있다.
+ *     new(#166 든 판) = 여러 파일 · 워드 40,000자 · 무엇을 만들까요 · 반 표 프로그램 읽기,
+ *     old(지금 운영 — build 없음) · 확인 실패 = 지금 화면 그대로(파일 하나) + "지금은 파일을 하나씩만 읽습니다.",
+ *     off(mode_off) = 꺼짐 안내 + [직접 쓰기].
+ *   여러 파일(new): 고른 자료 목록 — 줄마다 이름 · 크기 · [위로] [아래로] [자료 빼기], "파일 n/6", 워드 · 한글은 이 기기에서 글자로, PDF · 사진은 파일째.
+ *     차례 그대로 AI 에 간다. 상한은 ../make-from-files.ts(서버 request.ts 와 같음).
+ *   보내기 전 되묻기: 글자 자료가 짧거나 규칙 읽기로 아무것도 못 읽으면 한 번만 "무엇을 만들까요?" + 그 틀 필수 칸 → [넣고 읽기] · [이대로 읽기].
+ *   수업 살펴보기 · 학습노트를 고르면 보내지 않고 글 만들기 화면(사진 얼굴 가리기)으로 안내한다.
+ *   사람 이름 물음은 글 만들기 화면과 같은 상자 · 같은 글자(../ai-ask.ts askBox + ../ai-write.ts AI_TEXT).
+ */
+import type { AdminContext } from '../boot';
+import { h, uid } from '../dom';
+import { DOC_ERROR_TEXT, DOC_WARNING_TEXT } from '../doc-extract';
+import { HWP_ERROR_TEXT } from '../hwp-extract';
+import { runExtract } from '../file-extract';
+import { resizeImage } from '../media';
+import { AI_TEXT, AI_WAIT_MS, maskMemo, openAsks, setAnswer, type AskItem, type NameAnswers } from '../ai-write';
+import { askBox, focusAsk } from '../ai-ask';
+import { kstDate } from '../editor/memo-fill';
+import {
+  MF_FAIL,
+  MF_LIMITS,
+  MF_TEXT,
+  gateHref,
+  isGated,
+  kindChoices,
+  pickFile,
+  readExtractResponse,
+  serverLevel,
+  templateLabel,
+  type HangulFormat,
+  type MfResult,
+  type ServerLevel,
+  type SourceKind,
+} from '../make-from-read';
+import { MF_FILES_TEXT, addBlock, fileMax, filesOf, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files';
+import { MF_ASK_TEXT, askLines, beforeAsks, tooThin, type AskField } from '../make-from-ask';
+import { readClassTable } from '../make-from-classes';
+import { TEMPLATES, type TemplateCode } from '../../post-template';
+
+export const EXTRACT_FUNCTION = 'ai-extract';
+/** 서버 판 확인 기다림 상한(넘으면 옛 화면) */
+export const PROBE_WAIT_MS = 8000;
+const LEVEL_KEY = 'weiz.admin.mf-level';
+
+export type Done = Extract<MfResult, { kind: 'done' }>;
+
+export interface Chosen extends MfItem {
+  file: File;
+  note?: string;
+  /** 뽑을 때 빼고 읽은 것(머리글 · 잘림 등 — 그림은 docImages 줄로 따로) */
+  warnings?: string[];
+  /** 문서 속 그림을 읽지 않음 */
+  images?: boolean;
+  /** 한글 파일 형식(파일 앞머리로 고른 것) */
+  format?: HangulFormat;
+}
+
+export interface InputState {
+  items: Chosen[];
+  memo: string;
+  picking: string | null;
+  fileError: string;
+  busy: boolean;
+  error: string;
+  answers: NameAnswers;
+  asks: AskItem[];
+  level: ServerLevel | 'checking';
+  /** 무엇을 만들까요(빈 값 = 모름, AI 가 고름) */
+  kindHint: string;
+  /** 보내기 전 되묻기: none(아직) · open(보이는 중) · done(한 번 보였음 — 다시 묻지 않음) */
+  before: 'none' | 'open' | 'done';
+  beforeValues: Record<string, string>;
+  /** 보낸 자료 글(가린 뒤, 파일만이면 '') — 원문 나란히 보기 */
+  sent: string;
+  source: SourceKind;
+  /** 한글 파일 하나에서 뽑은 글자면 그 형식(자료 기록 file) */
+  file: HangulFormat | null;
+  /** 프로그램이 읽은 반 표 안내(넘침 · 못 읽은 표) — ③ 에 보인다 */
+  classNotes: string[];
+  /** 이름 물음에 다 답하기 전에 [자료 읽기]를 다시 눌렀다(글 만들기와 같은 알림 띠) */
+  askFirst: boolean;
+}
+
+export const emptyInput = (answers: NameAnswers): InputState => ({
+  items: [],
+  memo: '',
+  picking: null,
+  fileError: '',
+  busy: false,
+  error: '',
+  answers,
+  asks: [],
+  level: 'checking',
+  kindHint: '',
+  before: 'none',
+  beforeValues: {},
+  sent: '',
+  source: 'memo',
+  file: null,
+  classNotes: [],
+  askFirst: false,
+});
+
+export interface InputHost {
+  ctx: AdminContext;
+  root: HTMLElement;
+  announcer: HTMLElement;
+  centerId: string | null;
+  st: InputState;
+  draw(focus?: string): void;
+  errorLine(): HTMLElement;
+  showError(message: string, field?: HTMLElement | null): void;
+  /** 읽기가 끝남(② 로) */
+  onDone(r: Done): void;
+}
+
+const sizeText = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
+
+/** 파일 → base64(머리 "data:…;base64," 뗀 것) */
+function toBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ''));
+    r.onerror = () => reject(r.error ?? new Error('read'));
+    r.readAsDataURL(blob);
+  });
+}
+
+/** 서버 함수 부르기(던지지 않는다). raw = 응답 본문 그대로(판 확인용) */
+async function invoke(ctx: AdminContext, body: Record<string, unknown>, waitMs: number): Promise<{ raw: unknown; status: number | null; timedOut: boolean }> {
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ctrl.abort();
+  }, waitMs);
+  try {
+    const { data, error } = await ctx.supabase.functions.invoke(EXTRACT_FUNCTION, { body, signal: ctrl.signal });
+    if (!error) return { raw: data, status: 200, timedOut };
+    const context = (error as { context?: unknown }).context;
+    if (context instanceof Response) {
+      let parsed: unknown = null;
+      try {
+        parsed = await context.clone().json();
+      } catch {
+        // JSON 이 아닌 오류 본문: 상태 번호로만 나눈다
+      }
+      return { raw: parsed, status: context.status, timedOut };
+    }
+    return { raw: null, status: null, timedOut };
+  } catch {
+    return { raw: null, status: null, timedOut };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function callExtract(ctx: AdminContext, body: Record<string, unknown>): Promise<MfResult> {
+  const r = await invoke(ctx, body, AI_WAIT_MS);
+  if (r.status !== null) return readExtractResponse(r.raw, r.status);
+  return { kind: 'failed', reason: r.timedOut ? 'timeout' : 'error', message: r.timedOut ? MF_FAIL.timeout : MF_FAIL.error };
+}
+
+/** 잘림 안내는 뽑은 결과 한 줄에 이미 있다 — 그림은 docImages 줄로, 나머지 경고(머리글 · 각주 등)만 */
+const otherWarnings = (warnings: readonly string[], chars: number, limit: number) =>
+  warnings.filter((w) => w !== DOC_WARNING_TEXT.truncated(limit, chars) && w !== DOC_WARNING_TEXT.mediaExcluded);
+
+/** 되묻기 칸 입력 모양 → <input type> */
+const INPUT_TYPE: Readonly<Record<AskField['input'], string>> = { date: 'date', time: 'time', month: 'month', grade: 'text', days: 'text', subject: 'text', text: 'text' };
+const INPUT_HELP: Partial<Record<AskField['input'], string>> = { grade: '예: 초5', days: '예: 화, 목', subject: '예: 수학' };
+
+export function makeInput(host: InputHost): { drawInput(): void; probe(): Promise<void> } {
+  const { ctx, root, announcer, st } = host;
+  const choices = kindChoices(host.centerId);
+  /** 관문 틀은 센터 이야기 — 센터가 정해졌을 때만 고르기에 보인다 */
+  const gated: TemplateCode[] = host.centerId ? ['class_look', 'study_note'] : [];
+  const rules = (): ServerLevel => (st.level === 'new' ? 'new' : 'old');
+  const limit = () => (st.level === 'new' ? MF_LIMITS.docxWide : MF_LIMITS.docx);
+  let seq = 0;
+  let pickSeq = 0;
+
+  /** 다시 그리되 메모 칸 초점 · 글자 자리는 지킨다(판 확인이 늦게 와도 쓰던 것이 끊기지 않게) */
+  function redraw(): void {
+    const a = document.activeElement as HTMLTextAreaElement | null;
+    const keep = a && root.contains(a) && a.matches('[data-mf-memo]') ? { s: a.selectionStart, e: a.selectionEnd } : null;
+    host.draw();
+    if (keep) {
+      const m = root.querySelector<HTMLTextAreaElement>('[data-mf-memo]');
+      m?.focus({ preventScroll: true });
+      m?.setSelectionRange(keep.s, keep.e);
+    }
+  }
+
+  async function probe(): Promise<void> {
+    let level: ServerLevel | null = null;
+    try {
+      const v = sessionStorage.getItem(LEVEL_KEY);
+      if (v === 'new' || v === 'old' || v === 'off') level = v;
+    } catch {
+      // 저장소를 못 쓰면 매번 확인
+    }
+    if (!level) {
+      const r = await invoke(ctx, {}, PROBE_WAIT_MS);
+      level = serverLevel(r.raw);
+      // 응답 본문이 있을 때만 기억한다(끊김 · 늦음은 다음에 다시 확인)
+      if (r.raw && typeof r.raw === 'object') {
+        try {
+          sessionStorage.setItem(LEVEL_KEY, level);
+        } catch {
+          // 저장소를 못 쓰면 기억하지 않음
+        }
+      }
+    }
+    if (level === st.level) return;
+    st.level = level;
+    if (!root.querySelector('[data-mf-stage="input"]') || st.busy) return;
+    redraw();
+  }
+
+  function showFileError(message: string): void {
+    // 옛 화면(하나만)은 지금처럼 고른 것을 비우고, 여러 파일 화면은 고른 목록을 둔다
+    if (rules() === 'old') st.items = [];
+    st.picking = null;
+    st.busy = false;
+    st.fileError = message;
+    host.draw('[data-mf-pick-file]');
+  }
+
+  function add(c: Chosen): void {
+    st.items = rules() === 'old' ? [c] : [...st.items, c];
+  }
+
+  async function choose(f: File): Promise<void> {
+    st.error = '';
+    st.fileError = '';
+    const p = pickFile(f);
+    if (p.kind === 'bad') return showFileError(p.code === 'size' ? MF_TEXT.tooBig : p.code === 'empty' ? MF_TEXT.empty : p.code === 'heic' ? MF_TEXT.heic : MF_TEXT.badType);
+    if (rules() === 'new') {
+      const block = addBlock(st.items, p.kind, Boolean(st.memo.trim()), 'new');
+      if (block) return showFileError(MF_FILES_TEXT[block]);
+    }
+    const id = `mf${++seq}`;
+    if (p.kind === 'docx' || p.kind === 'hwp') {
+      // 읽는 중 표시(뽑기는 일꾼 스레드 — 화면이 굳지 않는다). 그 사이 다른 파일을 고르면 앞 결과는 버린다
+      const token = ++pickSeq;
+      if (rules() === 'old') st.items = [];
+      st.picking = f.name;
+      host.draw();
+      announcer.textContent = MF_TEXT.picking(f.name);
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      const max = limit();
+      const wide = max === MF_LIMITS.docx ? undefined : max;
+      const stale = () => token !== pickSeq;
+      const failed = (message: string) => {
+        if (!stale()) showFileError(message);
+      };
+      // 이름은 .docx 인데 속은 한글(또는 그 반대)인 파일도 앞머리로 다시 고른다
+      const doc = p.kind === 'docx' ? await runExtract('docx', bytes, undefined, wide) : null;
+      if (doc === 'timeout') return failed(MF_TEXT.tooComplex);
+      const docIsHangul = doc && !doc.ok && (doc.code === 'unsupported_hwp' || doc.code === 'unsupported_ole2');
+      const hwp = p.kind === 'hwp' || docIsHangul ? await runExtract('hwp', bytes, undefined, wide) : null;
+      if (hwp === 'timeout') return failed(MF_TEXT.tooComplex);
+      if (stale()) return;
+      st.picking = null;
+      if (hwp?.ok) {
+        add({
+          id,
+          name: f.name,
+          size: f.size,
+          kind: 'hwp',
+          format: hwp.format,
+          file: f,
+          text: hwp.text,
+          warnings: otherWarnings(hwp.warnings, hwp.stats.charCount, max),
+          images: hwp.warnings.includes(DOC_WARNING_TEXT.mediaExcluded),
+          note: MF_TEXT.hwpRead(hwp.format, hwp.stats, max),
+        });
+      } else if (hwp && p.kind === 'hwp') {
+        // 한글이라 했는데 속이 워드면 워드로 읽는다
+        const asDoc = hwp.code === 'not_hwp' ? await runExtract('docx', bytes, undefined, wide) : null;
+        if (asDoc === 'timeout') return failed(MF_TEXT.tooComplex);
+        if (!asDoc?.ok) return failed(HWP_ERROR_TEXT[hwp.code] ?? MF_TEXT.hwp);
+        add(docxChosen(id, f, asDoc.text, asDoc.stats, asDoc.warnings, max));
+      } else if (doc && !doc.ok) {
+        return failed(hwp && hwp.code !== 'not_hwp' ? HWP_ERROR_TEXT[hwp.code] : (DOC_ERROR_TEXT[doc.code] ?? doc.message));
+      } else if (doc?.ok) {
+        add(docxChosen(id, f, doc.text, doc.stats, doc.warnings, max));
+      }
+    } else {
+      add({ id, name: f.name, size: f.size, kind: p.kind, file: f });
+    }
+    st.asks = [];
+    st.before = st.before === 'open' ? 'none' : st.before;
+    host.draw(`[data-mf-item="${st.items.length - 1}"] [data-mf-drop]`);
+    announcer.textContent = `${MF_TEXT.chosen}: ${f.name}`;
+  }
+
+  function docxChosen(id: string, f: File, text: string, s: { charCount: number; tableCount: number; truncated: boolean }, warnings: string[], max: number): Chosen {
+    return {
+      id,
+      name: f.name,
+      size: f.size,
+      kind: 'docx',
+      file: f,
+      text,
+      warnings: otherWarnings(warnings, s.charCount, max),
+      images: warnings.includes(DOC_WARNING_TEXT.mediaExcluded),
+      note: `글자 ${s.charCount.toLocaleString('en-US')}자 · 표 ${s.tableCount}개${s.truncated ? ` · 뒷부분은 ${max.toLocaleString('en-US')}자에서 잘렸습니다` : ''}`,
+    };
+  }
+
+  function askPanel(): HTMLElement {
+    // 글 만들기 화면(write.ts nameAsk 'input')과 같은 상자 · 같은 글자 — 끝 줄만 이 화면 단추 이름
+    return askBox({
+      kind: 'input',
+      items: st.asks,
+      text: {
+        title: AI_TEXT.askTitle,
+        help: AI_TEXT.askHelp,
+        yes: AI_TEXT.askYes,
+        no: AI_TEXT.askNo,
+        askedYes: AI_TEXT.askedYes,
+        askedNo: AI_TEXT.askedNo,
+        change: AI_TEXT.askChange,
+        left: AI_TEXT.askLeft,
+        done: `모두 답했습니다. [${MF_TEXT.read}]를 누르면 보냅니다.`,
+        where: () => '자료에서 찾음',
+      },
+      answers: () => st.answers,
+      onAnswer: (key, v) => {
+        st.answers = setAnswer(st.answers, key, v);
+        // 다 답하면 "먼저 답해 주세요" 띠를 걷는다(글 만들기 write.ts nameAsk 와 같음)
+        if (!openAsks(st.asks, st.answers).length) {
+          st.askFirst = false;
+          root.querySelector('[data-ai-ask-first]')?.remove();
+        }
+        return 'self';
+      },
+    });
+  }
+
+  /** 수업 살펴보기 · 학습노트를 골랐을 때: 보내지 않고 글 만들기로 */
+  function gateBox(t: TemplateCode): HTMLElement | null {
+    if (!isGated(t)) return null;
+    const label = TEMPLATES[t].label;
+    return h(
+      'div',
+      { class: 'adm-return-box', role: 'note', 'data-mf-gate': t },
+      h('p', { class: 'adm-return-box__t' }, MF_TEXT.gate(label)),
+      h('p', {}, h('a', { class: 'adm-btn adm-btn--primary', href: gateHref(t), 'data-mf-gate-go': t }, MF_TEXT.gateGo(label))),
+    );
+  }
+
+  function hintField(): HTMLElement {
+    const id = uid('mfhint');
+    const sel = h(
+      'select',
+      { id, class: 'adm-input', 'aria-describedby': `${id}-help`, 'data-mf-hint': '' },
+      h('option', { value: '' }, '모름(AI 가 고름)'),
+      ...choices.map((t) => h('option', { value: t }, templateLabel(t))),
+      ...gated.map((t) => h('option', { value: t }, `${templateLabel(t)} — 글 만들기에서 씀`)),
+    );
+    sel.value = st.kindHint;
+    const gate = h('div', { 'data-mf-gate-slot': '' });
+    const fillGate = () => gate.replaceChildren(...[st.kindHint ? gateBox(st.kindHint as TemplateCode) : null].filter((x): x is HTMLElement => x !== null));
+    fillGate();
+    sel.addEventListener('change', () => {
+      st.kindHint = sel.value;
+      fillGate();
+      // 되묻기 칸은 고른 틀에 따라 바뀐다
+      if (st.before === 'open') {
+        root.querySelector('[data-mf-before]')?.replaceWith(beforeBox());
+      }
+    });
+    return h(
+      'div',
+      { class: 'adm-field' },
+      // 고르지 않아도 된다(모름 = AI 가 고름) — 관리자 화면 칸 표시 규칙 D3
+      h('label', { for: id }, MF_TEXT.kindTitle, h('span', { class: 'adm-req' }, ' (선택)')),
+      sel,
+      h('p', { class: 'adm-help', id: `${id}-help` }, '모르면 비워 두세요. AI 가 자료를 보고 고릅니다.'),
+      gate,
+    );
+  }
+
+  function beforeBox(): HTMLElement {
+    const t = st.kindHint && !isGated(st.kindHint) ? (st.kindHint as TemplateCode) : null;
+    const fields = beforeAsks(t);
+    const box = h(
+      'section',
+      { class: 'adm-return-box', role: 'group', 'aria-labelledby': 'mf-before-h', 'data-mf-before': String(fields.length) },
+      h('h3', { class: 'adm-return-box__t', id: 'mf-before-h', tabindex: -1 }, MF_ASK_TEXT.title),
+      h('p', { class: 'adm-help' }, MF_ASK_TEXT.help),
+    );
+    if (!fields.length) box.append(h('p', { class: 'adm-help', 'data-mf-before-pick': '' }, '위 [무엇을 만들까요?]를 고르면 넣을 칸이 나옵니다.'));
+    for (const f of fields) {
+      const id = uid('mfb');
+      const input = h('input', { id, class: 'adm-input', type: INPUT_TYPE[f.input], 'data-mf-before-field': f.key, ...(INPUT_HELP[f.input] ? { 'aria-describedby': `${id}-h` } : {}) });
+      input.value = st.beforeValues[f.key] ?? '';
+      input.addEventListener('input', () => {
+        st.beforeValues[f.key] = input.value;
+      });
+      box.append(
+        h('div', { class: 'adm-field' }, h('label', { for: id }, f.label, h('span', { class: 'adm-req' }, ' (선택)')), input, INPUT_HELP[f.input] ? h('p', { class: 'adm-help', id: `${id}-h` }, INPUT_HELP[f.input]) : null),
+      );
+    }
+    box.append(
+      h(
+        'div',
+        { class: 'adm-form__actions' },
+        h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-mf-before-send': '', 'data-mf-busy': '', onclick: () => void beforeDone(true) }, MF_ASK_TEXT.send),
+        h('button', { type: 'button', class: 'adm-btn', 'data-mf-before-skip': '', 'data-mf-busy': '', onclick: () => void beforeDone(false) }, MF_ASK_TEXT.skip),
+      ),
+    );
+    return box;
+  }
+
+  /** 되묻기 끝(한 번만): 넣은 값은 보낼 글 끝에 "날짜: …" 줄로 */
+  function beforeDone(useValues: boolean): Promise<void> {
+    if (!useValues) st.beforeValues = {};
+    st.before = 'done';
+    return read();
+  }
+
+  function itemRow(c: Chosen, i: number): HTMLElement {
+    const many = rules() === 'new' && st.items.length > 1;
+    const small = (label: string, attr: string, onclick: () => void, disabled = false) =>
+      h('button', { type: 'button', class: 'adm-btn adm-btn--small', [attr]: '', disabled, 'aria-label': `${c.name}: ${label}`, onclick }, label);
+    const moveTo = (d: -1 | 1) => () => {
+      st.items = moveItem(st.items, i, d);
+      st.asks = [];
+      host.draw(`[data-mf-item="${i + d}"] [data-mf-${d < 0 ? 'up' : 'down'}]`);
+      announcer.textContent = `${c.name}: ${i + d + 1}번째`;
+    };
+    return h(
+      'div',
+      { class: 'adm-mf-chosen', 'data-mf-chosen': c.kind, 'data-mf-item': String(i) },
+      h('p', {}, h('strong', {}, rules() === 'new' ? `${i + 1}. ` : `${MF_TEXT.chosen}: `), `${c.name} (${sizeText(c.size)})`),
+      c.note ? h('p', { class: 'adm-help', 'data-mf-chosen-note': '' }, c.note) : null,
+      c.warnings?.length ? h('ul', { class: 'adm-help', 'data-mf-chosen-warn': String(c.warnings.length) }, c.warnings.map((w) => h('li', {}, w))) : null,
+      c.images ? h('p', { class: 'adm-help', 'data-mf-doc-images': '' }, MF_FILES_TEXT.docImages) : null,
+      c.kind === 'hwp' ? h('p', { class: 'adm-help', 'data-mf-hwp-skip': '' }, MF_TEXT.hwpSkip) : null,
+      h('p', { class: 'adm-help' }, c.kind === 'docx' ? MF_TEXT.docxNote : c.kind === 'hwp' ? MF_TEXT.hwpNote : c.kind === 'image' ? `${MF_TEXT.photoNote} ${MF_TEXT.fileNote}` : MF_TEXT.fileNote),
+      c.kind === 'docx' || c.kind === 'hwp' ? null : h('p', { class: 'adm-mf-warn' }, `${MF_TEXT.privacy}.`),
+      h(
+        'div',
+        { class: 'adm-form__actions adm-mf-item-acts' },
+        many ? small(MF_FILES_TEXT.up, 'data-mf-up', moveTo(-1), i === 0) : null,
+        many ? small(MF_FILES_TEXT.down, 'data-mf-down', moveTo(1), i === st.items.length - 1) : null,
+        small(MF_TEXT.drop, 'data-mf-drop', () => {
+          st.items = withoutItem(st.items, i);
+          st.error = '';
+          st.fileError = '';
+          st.asks = [];
+          host.draw(st.items.length ? `[data-mf-item="${Math.min(i, st.items.length - 1)}"] [data-mf-drop]` : '[data-mf-pick-file]');
+          announcer.textContent = `${c.name}: 뺐습니다`;
+        }),
+      ),
+    );
+  }
+
+  function drawInput(): void {
+    const scope = h('div', { 'data-mf-stage': 'input', 'data-mf-level': st.level });
+    scope.append(h('h2', { class: 'adm-h2', tabindex: -1, 'data-mf-title': '' }, `① ${MF_TEXT.steps[0]}`));
+    if (st.level === 'off') {
+      // 자료 읽기 꺼짐: 읽기 단추 없이 직접 쓰기 길만
+      scope.append(
+        h('div', { class: 'adm-return-box', role: 'note', 'data-mf-off': '' }, h('p', { class: 'adm-return-box__t' }, MF_TEXT.off)),
+        h('div', { class: 'adm-form__actions adm-mf-actions' }, h('a', { class: 'adm-btn adm-btn--primary', href: '/admin/write/', 'data-mf-direct': '' }, MF_TEXT.directLink)),
+      );
+      root.append(scope);
+      return;
+    }
+    const wide = st.level === 'new';
+    const fileInput = h('input', {
+      type: 'file',
+      class: 'sr-only',
+      tabindex: -1,
+      'aria-hidden': 'true',
+      accept: '.docx,.pdf,.jpg,.jpeg,.png,.webp,.hwp,.hwpx,application/pdf,image/jpeg,image/png,image/webp',
+      multiple: wide,
+      'data-mf-file': '',
+    });
+    const photoInput = h('input', {
+      type: 'file',
+      class: 'sr-only',
+      tabindex: -1,
+      'aria-hidden': 'true',
+      accept: 'image/jpeg,image/png,image/webp',
+      capture: 'environment',
+      multiple: wide,
+      'data-mf-photo': '',
+    });
+    const onPick = (input: HTMLInputElement) => async () => {
+      const files = [...(input.files ?? [])];
+      input.value = '';
+      // 여러 개를 고르면 차례대로(앞 파일이 막히면 거기서 멈추고 그 까닭을 보인다)
+      for (const f of rules() === 'new' ? files : files.slice(0, 1)) {
+        const before = st.items.length;
+        await choose(f);
+        if (st.items.length === before && st.fileError) break;
+      }
+    };
+    fileInput.addEventListener('change', () => void onPick(fileInput)());
+    photoInput.addEventListener('change', () => void onPick(photoInput)());
+    const memoId = uid('mfmemo');
+    const memo = h('textarea', {
+      id: memoId,
+      class: 'adm-input adm-textarea',
+      rows: 6,
+      maxlength: MF_LIMITS.memo,
+      'aria-describedby': `${memoId}-help`,
+      'data-mf-memo': '',
+    });
+    memo.value = st.memo;
+    const countText = () => `${[...st.memo].length.toLocaleString('en-US')} / ${MF_LIMITS.memo.toLocaleString('en-US')}자`;
+    const count = h('p', { class: 'adm-help', 'aria-live': 'polite', 'data-mf-count': '' }, countText());
+    memo.addEventListener('input', () => {
+      st.memo = memo.value;
+      count.textContent = countText();
+      // 글을 바꾸면 이름 답은 그대로 두고 물음만 다시 찾는다(보낼 때)
+      st.asks = [];
+      root.querySelector('[data-ai-ask="input"]')?.remove();
+    });
+    const files = filesOf(st.items).length;
+    const levelLine =
+      st.level === 'old'
+        ? h('p', { class: 'adm-help', 'data-mf-one': '' }, MF_TEXT.oneFile)
+        : wide
+          ? h('p', { class: 'adm-help', role: 'status', 'data-mf-count-files': String(files) }, MF_FILES_TEXT.count(files, fileMax(st.items, Boolean(st.memo.trim()))))
+          : null;
+    const hasItems = st.items.length > 0;
+    scope.append(
+      ...[
+        h('p', { class: 'adm-intro' }, MF_TEXT.intro),
+        hintField(),
+        h(
+          'section',
+          { class: 'adm-mf-pick', 'aria-label': '파일 · 사진' },
+          h(
+            'div',
+            { class: 'adm-form__actions adm-mf-btns' },
+            h('button', { type: 'button', class: 'adm-btn', 'data-mf-pick-file': '', onclick: () => fileInput.click() }, wide && hasItems ? `${MF_TEXT.file}(${MF_FILES_TEXT.more})` : MF_TEXT.file),
+            h('button', { type: 'button', class: 'adm-btn', 'data-mf-pick-photo': '', onclick: () => photoInput.click() }, MF_TEXT.photo),
+          ),
+          fileInput,
+          photoInput,
+          h('p', { class: 'adm-help', 'data-mf-file-help': '' }, MF_TEXT.fileHelp),
+          levelLine,
+          h('p', { class: 'adm-mf-warn', 'data-mf-privacy': '' }, `PDF · 사진: ${MF_TEXT.privacy}.`),
+          st.picking ? h('div', { class: 'adm-mf-chosen', 'data-mf-picking': '' }, h('p', { role: 'status' }, MF_TEXT.picking(st.picking))) : null,
+          st.fileError ? h('p', { class: 'adm-form__error', role: 'alert', 'data-mf-file-error': '' }, st.fileError) : null,
+          ...(st.picking && rules() === 'old' ? [] : st.items.map((c, i) => itemRow(c, i))),
+        ),
+        h('div', { class: 'adm-field' }, h('label', { for: memoId }, MF_TEXT.memo), memo, h('p', { class: 'adm-help', id: `${memoId}-help` }, MF_TEXT.memoHelp), count),
+        rules() === 'old' && hasItems && st.memo.trim() ? h('p', { class: 'adm-help', 'data-mf-both': '' }, MF_TEXT.memoAndFile) : null,
+        h('p', { class: 'adm-help' }, MF_TEXT.sourceKeep),
+      ].filter((x): x is HTMLElement => x !== null),
+    );
+    if (st.before === 'open') scope.append(beforeBox());
+    if (st.askFirst && openAsks(st.asks, st.answers).length) scope.append(h('p', { class: 'adm-return-box', role: 'alert', 'data-ai-ask-first': '' }, AI_TEXT.askFirst));
+    if (openAsks(st.asks, st.answers).length || st.asks.length) scope.append(askPanel());
+    scope.append(host.errorLine());
+    // 주 단추는 다른 걸음처럼 아래 고정 줄(통합 점검 4번 — ③ 과 같은 .adm-post-actions)
+    scope.append(
+      h(
+        'div',
+        { class: 'adm-post-actions', 'data-post-actions': '' },
+        h(
+          'div',
+          { class: 'adm-form__actions', 'data-count': '2' },
+          h(
+            'button',
+            { type: 'button', class: 'adm-btn adm-btn--primary', 'data-mf-read': '', 'data-mf-busy': '', disabled: st.busy || Boolean(st.picking), onclick: () => void read() },
+            MF_TEXT.read,
+          ),
+          h('a', { class: 'adm-btn', href: '/admin/write/', 'data-mf-direct': '' }, MF_TEXT.directLink),
+        ),
+      ),
+    );
+    root.append(scope);
+  }
+
+  function busy(): void {
+    for (const b of root.querySelectorAll<HTMLButtonElement>('[data-mf-busy]')) b.disabled = true;
+    root.querySelector('[data-mf-wait]')?.remove();
+    root.querySelector('[data-mf-error]')?.before(h('p', { class: 'adm-help', role: 'status', 'data-mf-wait': '' }, MF_TEXT.reading));
+  }
+
+  /** 짧은 글자 자료면 한 번만 되묻기를 연다(열었으면 true) */
+  function openBefore(text: string): boolean {
+    if (st.before !== 'none' || !tooThin(text, { base: kstDate() })) return false;
+    st.before = 'open';
+    host.draw();
+    const box = root.querySelector<HTMLElement>('[data-mf-before]');
+    box?.scrollIntoView({ block: 'center' });
+    root.querySelector<HTMLElement>('[data-mf-before] [data-mf-before-field], #mf-before-h')?.focus();
+    return true;
+  }
+
+  async function read(): Promise<void> {
+    if (st.busy || st.level === 'off') return;
+    st.error = '';
+    if (isGated(st.kindHint)) {
+      // 수업 살펴보기 · 학습노트: 보내지 않는다(사진 얼굴 가리기가 있는 글 만들기로)
+      root.querySelector<HTMLElement>('[data-mf-gate-go]')?.focus();
+      return host.showError(MF_TEXT.gate(templateLabel(st.kindHint as TemplateCode)));
+    }
+    const lvl = rules();
+    const memoOn = Boolean(st.memo.trim());
+    // 옛 화면: 고른 파일이 있으면 그 파일만(지금처럼), 없으면 메모
+    const items = lvl === 'old' ? st.items.slice(0, 1) : st.items;
+    const oldFile = lvl === 'old' && items.length ? items[0] : null;
+    const block = sendBlock(items, lvl === 'new' && memoOn, lvl);
+    if (block && block !== 'too_long') return host.showError(MF_FILES_TEXT[block]);
+    const texts = oldFile ? (oldFile.kind === 'docx' || oldFile.kind === 'hwp' ? joinTexts([oldFile], '') : null) : joinTexts(items, st.memo);
+    const files = oldFile ? (oldFile.kind === 'pdf' || oldFile.kind === 'image' ? [oldFile] : []) : (filesOf(items) as Chosen[]);
+    if (!texts && !files.length) return host.showError(MF_TEXT.noInput, root.querySelector<HTMLElement>('[data-mf-memo]'));
+    if (block === 'too_long' && lvl === 'new') return host.showError(MF_FILES_TEXT.too_long);
+    if (texts && openBefore(texts.text)) return;
+
+    let raw = texts ? texts.text : '';
+    const lines = askLines(st.beforeValues);
+    if (texts && lines) raw = `${raw.trimEnd()}\n${lines}`;
+    const source: SourceKind = texts ? texts.source : files.some((f) => f.kind === 'pdf') ? 'pdf' : 'image';
+    const request: Record<string, unknown> = { center_id: host.centerId, post_id: null, source };
+    let sent = '';
+    if (texts) {
+      const max = texts.source === 'docx' ? limit() : MF_LIMITS.memo;
+      const m = maskMemo(raw, max, st.answers, 'memo');
+      // 물음이 이미 보이는데 다시 눌렀으면 위에 "먼저 답해 주세요" 띠
+      const shown = openAsks(st.asks, st.answers).length > 0;
+      st.asks = m.asks;
+      st.askFirst = shown && openAsks(m.asks, st.answers).length > 0;
+      if (openAsks(m.asks, st.answers).length) {
+        // 보내기 전에 사람 이름인지 묻는다(답은 화면 메모리에만)
+        host.draw();
+        focusAsk(root, 'input', null);
+        return;
+      }
+      if (!m.text.trim()) return host.showError(MF_TEXT.noInput);
+      Object.assign(request, { text: m.text, screen_masked: m.masked, name_answers: { names: st.answers.names, not_names: st.answers.notNames } });
+      sent = m.text;
+    }
+    // 반 표는 프로그램이 읽는다(새 판만 — 옛 판은 반 칸을 비우라는 말을 모른다)
+    const classes = lvl === 'new' && texts ? readClassTable(sent, { base: kstDate(), limit: limit() }) : null;
+    if (classes?.classes.length) request.classes_read = true;
+    if (lvl === 'new' && st.kindHint) request.kind_hint = st.kindHint;
+    st.busy = true;
+    busy();
+    if (files.length) {
+      try {
+        const out: { mime: string; data: string }[] = [];
+        let total = 0;
+        for (const c of files) {
+          let blob: Blob = c.file;
+          let mime = c.kind === 'pdf' ? 'application/pdf' : c.file.type;
+          if (c.kind === 'image') {
+            const prepared = await resizeImage(c.file);
+            blob = prepared.blob;
+            mime = prepared.type;
+          }
+          total += blob.size;
+          if (total > MF_LIMITS.filesBytes) return showFileError(files.length > 1 ? MF_FILES_TEXT.total : MF_TEXT.tooBig);
+          out.push({ mime, data: await toBase64(blob) });
+        }
+        if (lvl === 'new') request.files = out;
+        else request.file = out[0];
+      } catch {
+        return showFileError(MF_TEXT.fileUnread);
+      }
+    }
+    st.sent = sent;
+    st.source = source;
+    st.file = texts && items.length === 1 && items[0].kind === 'hwp' && !memoOn ? (items[0].format ?? null) : oldFile?.kind === 'hwp' ? (oldFile.format ?? null) : null;
+    const r = await callExtract(ctx, request);
+    st.busy = false;
+    if (r.kind === 'failed') return host.showError(r.message);
+    if (r.kind === 'confirm') {
+      // 서버가 더 찾은 이름 의심: 보낸 글에서 앞뒤 문맥을 붙여 묻는다
+      const t = st.sent;
+      st.asks = r.words.map((w) => ({
+        key: w.word.replace(/\s+/g, ''),
+        word: w.word,
+        field: 'memo',
+        before: w.index >= 0 ? t.slice(Math.max(0, w.index - 16), w.index) : '',
+        after: w.index >= 0 ? t.slice(w.end, w.end + 16) : '',
+        why: '',
+      }));
+      host.draw();
+      host.showError(AI_TEXT.askServer);
+      focusAsk(root, 'input', null);
+      return;
+    }
+    // 프로그램이 읽은 반을 넣는다(AI 는 반 칸을 비웠다)
+    st.classNotes = classes ? classes.notes : [];
+    const done: Done = classes?.classes.length && !r.extracted.facts.classes.length ? { ...r, extracted: { ...r.extracted, facts: { ...r.extracted.facts, classes: classes.classes } } } : r;
+    host.onDone(done);
+  }
+
+  return { drawInput, probe };
+}

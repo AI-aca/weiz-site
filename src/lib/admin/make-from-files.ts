@@ -29,6 +29,7 @@ export const MF_FILES_TEXT = {
   with_text: `워드 · 한글 · 메모와 함께 보낼 때 파일(PDF · 사진)은 ${MF_LIMITS.filesWithText}개까지입니다.`,
   pdf: 'PDF 는 한 번에 1개만 읽습니다. 여러 PDF 는 하나로 묶어 올려 주세요.',
   too_long: `워드 · 한글 글자를 합쳐 ${MF_LIMITS.docxWide.toLocaleString('en-US')}자까지입니다. 파일을 빼거나 두 번에 나눠 만들어 주세요.`,
+  total: '파일은 모두 합쳐 10MB까지입니다. 파일 수나 크기를 줄여 다시 올려 주세요.',
   count: (n: number, max: number) => `파일 ${n}/${max}`,
   more: '더 고르기',
   up: '위로',

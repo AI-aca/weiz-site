@@ -95,8 +95,8 @@ export const MF_TEXT = {
   /** 한글 파일에서 늘 읽지 않는 것(조용히 빠뜨리지 않게 늘 보인다 — hwp-extract.ts 머리말 3). 실제로 뺀 머리글 · 메모 등은 경고 줄로 */
   hwpSkip: '자동 번호 · 글머리표 기호와 그림 · 수식 · 차트는 읽지 않고, 제목도 보통 문단으로 읽습니다. 머리글 · 각주 · 메모처럼 뺀 것이 있으면 따로 알립니다.',
   /** 뽑은 결과 한 줄 */
-  hwpRead: (format: HangulFormat, s: { paragraphCount: number; tableCount: number; charCount: number; truncated: boolean }) =>
-    `${hangulLabel(format)}에서 문단 ${s.paragraphCount.toLocaleString('en-US')}개 · 표 ${s.tableCount}개 · 글자 ${s.charCount.toLocaleString('en-US')}자를 읽었습니다.${s.truncated ? ` 뒷부분은 ${MF_LIMITS.docx.toLocaleString('en-US')}자에서 잘렸습니다.` : ''}`,
+  hwpRead: (format: HangulFormat, s: { paragraphCount: number; tableCount: number; charCount: number; truncated: boolean }, limit: number = MF_LIMITS.docx) =>
+    `${hangulLabel(format)}에서 문단 ${s.paragraphCount.toLocaleString('en-US')}개 · 표 ${s.tableCount}개 · 글자 ${s.charCount.toLocaleString('en-US')}자를 읽었습니다.${s.truncated ? ` 뒷부분은 ${limit.toLocaleString('en-US')}자에서 잘렸습니다.` : ''}`,
   fileNote: 'PDF · 사진은 읽는 데만 쓰고 보관하지 않습니다.',
   photoNote: '사진은 긴 변 1600px 로 줄여 보냅니다.',
   chosen: '고른 자료',
@@ -105,8 +105,6 @@ export const MF_TEXT = {
   reading: '자료를 읽는 중입니다(최대 2분)',
   noInput: '파일을 고르거나 메모를 붙여 넣어 주세요.',
   memoAndFile: '파일을 골랐으면 그 파일을 읽습니다. 메모만 보내려면 [자료 빼기]를 누르세요.',
-  askTitle: '사람 이름인지 알려 주세요',
-  askHelp: '자료에 사람 이름일 수 있는 낱말이 있습니다. 이름이면 가리고 보냅니다. 다 답한 뒤 [자료 읽기]를 다시 누르세요.',
   kindTitle: '무엇을 만들까요?',
   kindSuggest: (label: string) => `AI 제안: ${label}`,
   kindKeep: '이대로',
@@ -140,8 +138,9 @@ export const MF_TEXT = {
   next: '이어서 글 만들기',
   restart: '처음부터 다시',
   restartAsk: '읽은 결과를 버리고 자료 넣기부터 다시 할까요?',
-  direct: '직접 쓰기로 바꾸기',
-  directHelp: '[직접 쓰기로 바꾸기]는 만든 제목 · 요점 · 문단 · 표를 본문 칸에 넣고 틀 고르기부터 직접 씁니다(칸 값은 넣지 않습니다).',
+  /** 도중에 직접 쓰기로 넘어가기(들어가기 전 기본은 directLink [직접 쓰기] — 통합 점검 3번) */
+  direct: '직접 쓰기로 계속',
+  directHelp: '[직접 쓰기로 계속]은 만든 제목 · 요점 · 문단 · 표를 본문 칸에 넣고 틀 고르기부터 직접 씁니다(칸 값은 넣지 않습니다).',
   draftAsk: '이 기기에 쓰던 글(서버에 저장 전)이 있습니다. 자료로 만든 글로 바꾸면 그 글은 이 기기에서 사라집니다. 바꿀까요?',
   sourceTitle: '자료 원문(가린 뒤)',
   sourceKeep: '자료 원문은 이 기기에 보관하지 않습니다. 저장할 때 원장님 확인용으로 가린 글자만 함께 저장합니다.',
