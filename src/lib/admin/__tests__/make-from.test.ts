@@ -24,7 +24,10 @@ import {
   kindChoices,
   kindLabel,
   kindToTemplate,
+  MF_DAILY,
   gateHref,
+  gateLabel,
+  gateWhere,
   hangulLabel,
   isGated,
   serverLevel,
@@ -39,13 +42,14 @@ import {
   yellowKeys,
   type MfExtracted,
 } from '../make-from-read.ts';
-import { FOLD_MIN, MF_CHECK_TEXT, classLine, classOf, classStates, nameAsks, namesOpen, restoredWheres, stateLine, whereKey, withNames } from '../make-from-check.ts';
+import { SCHOOL_READ_LIMIT, readSchoolNames, schoolNamesOf, FIX_LIMITS, MF_FIX_TEXT, fillAsks, fixBlock, fixField, toneBlock, withExtras, withFixes, FOLD_MIN, MF_CHECK_TEXT, classLine, classOf, classStates, nameAsks, namesOpen, restoredWheres, stateLine, whereKey, withNames } from '../make-from-check.ts';
 import { MF_FILES_TEXT, addBlock, filesOf, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files.ts';
 import { SOURCE_TEXT, findQuote, quoteSpans, readExtractRecord, sourceLabel } from '../editor/source-view.ts';
 import { EMPTY_EVENT_FORM } from '../post-event-input.ts';
 import { maskMemo, noAnswers } from '../ai-write.ts';
 import { handle } from '../../../../supabase/functions/ai-extract/handler.ts';
 import { TEXT_MAX, FILE_MAX_BYTES } from '../../../../supabase/functions/ai-extract/config.ts';
+import { EXTRACT_TEXT_LIMITS, toneBlockOf } from '../../../../supabase/functions/ai-extract/verify.ts';
 
 const MB = 1024 * 1024;
 
@@ -203,21 +207,24 @@ test('칸 읽기: 모르는 상태 · 빈 값은 빈칸, 요일은 목록', () =
 
 // ── 글 종류 ─────────────────────────────────────────────
 
-test('글 종류: 소식지 · 자유 글은 일반 공지(소식지는 안내), 센터 이야기 틀은 센터가 정해졌을 때만', () => {
+test('글 종류: 소식지는 소식지 틀(C2 — 고를 수 없으면 일반 공지 + 안내), 자유 글은 일반 공지, 센터 이야기 틀은 센터가 정해졌을 때만, 관문 셋', () => {
   const center = kindChoices('songdo');
   const common = kindChoices(null);
   assert.ok(center.includes('class_open') && center.includes('general_notice'));
   assert.ok(!center.includes('class_look') && !center.includes('study_note'), '수업 살펴보기 · 학습노트는 자료로 만들기에서 만들지 않음(사진 가리기 — #162 조건 ②)');
   assert.ok(!common.includes('class_look') && !common.includes('study_note'), '통합(센터 없음)에 센터 이야기 틀');
-  assert.ok(!center.includes('newsletter') && !center.includes('result_news'));
-  assert.deepEqual(kindToTemplate('newsletter', center), { template: 'general_notice', note: MF_TEXT.newsletter });
+  assert.ok(center.includes('newsletter') && !center.includes('result_news'));
+  assert.deepEqual(kindToTemplate('newsletter', center), { template: 'newsletter', note: null });
+  assert.deepEqual(kindToTemplate('newsletter', ['general_notice']), { template: 'general_notice', note: MF_TEXT.newsletter });
   assert.deepEqual(kindToTemplate('free', center), { template: 'general_notice', note: null });
   assert.deepEqual(kindToTemplate('class_open', center), { template: 'class_open', note: null });
   assert.deepEqual(kindToTemplate('class_look', center), { template: 'general_notice', note: MF_TEXT.gate('수업 살펴보기') }, 'AI 가 제안해도 안내로');
   assert.deepEqual(kindToTemplate('study_note', common).note, MF_TEXT.gate('학습노트 및 우수일기'));
   assert.deepEqual(kindToTemplate('admission_story', common), { template: 'general_notice', note: null }, '고를 수 없는 틀은 일반 공지');
-  assert.ok(isGated('class_look') && isGated('study_note') && !isGated('class_open'));
+  assert.ok(isGated('class_look') && isGated('study_note') && isGated(MF_DAILY) && !isGated('class_open'));
   assert.equal(gateHref('class_look'), '/admin/write/?template=class_look');
+  assert.equal(gateHref(MF_DAILY), '/admin/stories/#new', '센터 이모저모는 센터 이야기 글쓰기(틀 없음)');
+  assert.equal(MF_TEXT.gate(gateLabel(MF_DAILY), gateWhere(MF_DAILY)), '센터 이모저모는 사진 얼굴 가리기를 거쳐야 해서 센터 이야기 글쓰기 화면에서 씁니다.');
   assert.equal(kindLabel('class_open'), '개강반');
   assert.equal(kindLabel('free'), '자유 글(일반 공지)');
   assert.equal(kindLabel('newsletter'), '소식지');
@@ -730,4 +737,66 @@ test(`반 접기: 반 ${FOLD_MIN}개 이상이면 접은 줄 — 반 이름 · �
   assert.equal(stateLine({ yellow: 0, empty: 0 }), '확인 끝');
   assert.equal(classOf('c.12.days'), 12);
   assert.equal(classOf('d.0.date'), null);
+});
+
+// ── ③ 확인(C2): 뺀 문장 고쳐 넣기 · 넣지 않은 표 · 줄 · 빠진 칸 ─────────────────────────────
+
+test('고쳐 넣기 검사: 서버 맞대기와 같은 길이 · 말투 규칙(AI 0번), 자료에 없는 숫자 · 금지 어미는 막고 고친 문장은 제자리에', () => {
+  assert.deepEqual(FIX_LIMITS, EXTRACT_TEXT_LIMITS, '서버 verify.ts 문장 길이와 같음');
+  for (const t of ['수업을 안내해요.', `[가짜] ${String.fromCharCode(0xcd5c, 0xace0)}의 강사진입니다.`, '가짜 응답입니다. 수업을 안내합니다.']) assert.deepEqual(toneBlock(t), toneBlockOf(t), t);
+  const ctx = { sent: '[가짜] 3월 2일 개강 중1 심화수학 화목 5시~7시', answers: noAnswers(), schools: [] as string[] };
+  assert.equal(fixField('points.1'), 'summary');
+  assert.equal(fixField('sections.0.paragraphs.2'), 'body');
+  assert.equal(fixField('tables.0.rows.0.0'), null);
+  assert.equal(fixBlock('심화수학 반을 새로 엽니다.', 'points.0', ctx), null, '숫자 · 금지 어미 없는 문장은 통과');
+  assert.match(fixBlock('심화수학 반을 3월 2일에 엽니다.', 'points.0', ctx) ?? '', /숫자를 쓰지 않습니다/, '문장 속 숫자는 서버처럼 막음(날짜는 틀 칸이 그림)');
+  assert.match(fixBlock('심화수학 반을 열어요.', 'points.0', ctx) ?? '', /^아직 걸립니다: /, '해요체는 막음');
+  assert.equal(fixBlock('가'.repeat(61), 'points.0', ctx), MF_FIX_TEXT.long(60));
+  assert.equal(fixBlock('[가짜] 문장', 'tables.0.caption', ctx), MF_FIX_TEXT.noPlace);
+  assert.equal(fixBlock('   ', 'points.0', ctx), MF_FIX_TEXT.empty, '빈 칸 · 띄어쓰기만이면 넣을 문장을 달라고');
+  const x = readExtracted(SAMPLE);
+  const r = withFixes(x, new Map([['points.0', '[가짜] 고친 요점'], ['title', '[가짜] 다른 제목']]));
+  assert.deepEqual(r.x.points.map((p) => p.text).slice(0, 2), ['[가짜] 고친 요점', '[가짜] 중1 심화수학 반을 엽니다']);
+  assert.deepEqual([...r.placed], ['points.0'], '제목이 이미 있으면 넣지 않음');
+  assert.equal(x.points.length, 2, '원본은 그대로');
+});
+
+test('넣지 않은 표 · 줄: 켠 것만 넣고(줄은 그 표 끝, 칸 수는 머리에 맞춤), 끄면 원래대로 · 빠진 칸 넣기는 사람이 쓴 값(ok)', () => {
+  const x = readExtracted(SAMPLE);
+  const extra = { tables: [{ caption: '[가짜] 셋째 표', head: ['가', '나'], rows: [['1', '2']] }], rows: [{ table: 0, rows: [['3월 9일'], ['3월 16일', '[가짜] 둘째 수업', '넘친 칸']]}], classes: [] };
+  assert.equal(withExtras(x, extra, new Set()), x);
+  const y = withExtras(x, extra, new Set(['r.0', 't.0']));
+  assert.deepEqual(y.tables[0].rows.slice(1), [['3월 9일', ''], ['3월 16일', '[가짜] 둘째 수업']]);
+  assert.equal(y.tables[1].caption, '[가짜] 셋째 표');
+  assert.equal(x.tables.length, 1);
+  const empty = readExtracted({ ...SAMPLE, facts: { ...SAMPLE.facts, classes: [] } });
+  const filled = fillAsks(empty, { 'c.0.name': '[가짜] 새 반', 'c.0.days': '화, 목', 'c.0.grade': ' ', 'ev.place': '[가짜] 3층' });
+  assert.equal(filled.facts.classes.length, 1, '반이 없으면 반 1을 만든다');
+  assert.deepEqual([filled.facts.classes[0].name.value, filled.facts.classes[0].name.status, filled.facts.classes[0].name.quote], ['[가짜] 새 반', 'ok', '']);
+  assert.deepEqual(filled.facts.classes[0].days.value, ['화', '목']);
+  assert.equal(filled.facts.classes[0].grade.status, 'empty', '빈 값은 넣지 않음');
+  assert.equal(filled.facts.event?.place.value, '[가짜] 3층');
+});
+
+test('고쳐 넣기 학교 이름: 낱말 꼴로 안 잡히는 이름도 목록(서버와 같은 줄)에 있으면 막음 · 목록을 못 읽으면 막음 · 읽기 조건은 서버와 같음', async () => {
+  const ctx = { sent: '', answers: noAnswers() };
+  const text = '누리고 대비 수업을 안내합니다.';
+  assert.equal(fixBlock(text, 'points.0', { ...ctx, schools: [] }), null, '목록에 없으면 낱말 꼴로는 안 잡힘');
+  assert.match(fixBlock(text, 'points.0', { ...ctx, schools: ['누리고'] }) ?? '', /^아직 걸립니다: /, '목록에만 있는 학교 이름');
+  assert.equal(fixBlock(text, 'points.0', { ...ctx, schools: null }), MF_FIX_TEXT.noSchools, '목록을 못 읽으면 통과시키지 않음');
+  assert.deepEqual(schoolNamesOf([{ school: ' 누리고 ' }, { school: '누리고' }, { school: '가' }, { school: null }, {}]), ['누리고']);
+  // 서버 ai-extract/index.ts schoolNames 와 같은 표 · 조건 · 상한
+  const calls: string[] = [];
+  const q = (result: { data: unknown; error: { message: string } | null }) => {
+    const b = {
+      select: (c: string) => (calls.push(`select ${c}`), b),
+      not: (c: string, op: string, v: unknown) => (calls.push(`not ${c} ${op} ${v}`), b),
+      limit: (n: number) => (calls.push(`limit ${n}`), Promise.resolve(result)),
+    };
+    return { from: (t: string) => (calls.push(`from ${t}`), b) } as unknown as Parameters<typeof readSchoolNames>[0];
+  };
+  assert.deepEqual(await readSchoolNames(q({ data: [{ school: '누리고' }], error: null })), ['누리고']);
+  assert.deepEqual(calls, ['from results', 'select school', 'not school is null', `limit ${SCHOOL_READ_LIMIT}`]);
+  assert.equal(SCHOOL_READ_LIMIT, 2000);
+  await assert.rejects(readSchoolNames(q({ data: null, error: { message: '네트워크' } })));
 });

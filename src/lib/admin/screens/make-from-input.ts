@@ -8,7 +8,8 @@
  *     off(mode_off) = 꺼짐 안내 + [직접 쓰기].
  *   여러 파일(new): 고른 자료 목록 — 줄마다 이름 · 크기 · [위로] [아래로] [자료 빼기], "파일 n/6", 워드 · 한글은 이 기기에서 글자로, PDF · 사진은 파일째.
  *     차례 그대로 AI 에 간다. 상한은 ../make-from-files.ts(서버 request.ts 와 같음).
- *   보내기 전 되묻기: 글자 자료가 짧거나 규칙 읽기로 아무것도 못 읽으면 한 번만 "무엇을 만들까요?" + 그 틀 필수 칸 → [넣고 읽기] · [이대로 읽기].
+ *   보내기 전 되묻기: 글자 자료가 짧거나 규칙 읽기로 아무것도 못 읽으면 한 번만 "빠진 것만 알려 주세요" + 그 틀 필수 칸 → [넣고 읽기] · [이대로 읽기].
+ *     열린 동안 아래 고정 줄 [자료 읽기]는 흐리게(막음) — 주 단추는 상자의 [넣고 읽기] 하나.
  *   수업 살펴보기 · 학습노트를 고르면 보내지 않고 글 만들기 화면(사진 얼굴 가리기)으로 안내한다.
  *   사람 이름 물음은 글 만들기 화면과 같은 상자 · 같은 글자(../ai-ask.ts askBox + ../ai-write.ts AI_TEXT).
  */
@@ -25,7 +26,10 @@ import {
   MF_FAIL,
   MF_LIMITS,
   MF_TEXT,
+  MF_DAILY,
   gateHref,
+  gateLabel,
+  gateWhere,
   isGated,
   kindChoices,
   pickFile,
@@ -33,6 +37,7 @@ import {
   serverLevel,
   templateLabel,
   type HangulFormat,
+  type MfGated,
   type MfResult,
   type ServerLevel,
   type SourceKind,
@@ -40,7 +45,7 @@ import {
 import { MF_FILES_TEXT, addBlock, fileMax, filesOf, joinTexts, moveItem, sendBlock, withoutItem, type MfItem } from '../make-from-files';
 import { MF_ASK_TEXT, askLines, beforeAsks, tooThin, type AskField } from '../make-from-ask';
 import { readClassTable } from '../make-from-classes';
-import { TEMPLATES, type TemplateCode } from '../../post-template';
+import type { TemplateCode } from '../../post-template';
 
 export const EXTRACT_FUNCTION = 'ai-extract';
 /** 서버 판 확인 기다림 상한(넘으면 옛 화면) */
@@ -119,6 +124,19 @@ export interface InputHost {
   onDone(r: Done): void;
 }
 
+/** 관문 상자: 사진 얼굴 가리기가 있는 화면으로(읽은 글자 · 사진은 넘기지 않음 — 화면에 그렇게 적는다) */
+export function gateBox(t: MfGated, primary = true): HTMLElement {
+  const label = gateLabel(t);
+  const where = gateWhere(t);
+  return h(
+    'div',
+    { class: 'adm-return-box', role: 'note', 'data-mf-gate': t },
+    h('p', { class: 'adm-return-box__t' }, MF_TEXT.gate(label, where)),
+    h('p', { class: 'adm-help', 'data-mf-gate-notext': '' }, MF_TEXT.gateNoText),
+    h('p', {}, h('a', { class: `adm-btn${primary ? ' adm-btn--primary' : ''}`, href: gateHref(t), 'data-mf-gate-go': t }, MF_TEXT.gateGo(label, where))),
+  );
+}
+
 const sizeText = (n: number) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`);
 
 /** 파일 → base64(머리 "data:…;base64," 뗀 것) */
@@ -171,14 +189,14 @@ const otherWarnings = (warnings: readonly string[], chars: number, limit: number
   warnings.filter((w) => w !== DOC_WARNING_TEXT.truncated(limit, chars) && w !== DOC_WARNING_TEXT.mediaExcluded);
 
 /** 되묻기 칸 입력 모양 → <input type> */
-const INPUT_TYPE: Readonly<Record<AskField['input'], string>> = { date: 'date', time: 'time', month: 'month', grade: 'text', days: 'text', subject: 'text', text: 'text' };
-const INPUT_HELP: Partial<Record<AskField['input'], string>> = { grade: '예: 초5', days: '예: 화, 목', subject: '예: 수학' };
+export const INPUT_TYPE: Readonly<Record<AskField['input'], string>> = { date: 'date', time: 'time', month: 'month', grade: 'text', days: 'text', subject: 'text', text: 'text' };
+export const INPUT_HELP: Partial<Record<AskField['input'], string>> = { grade: '예: 초5', days: '예: 화, 목', subject: '예: 수학' };
 
 export function makeInput(host: InputHost): { drawInput(): void; probe(): Promise<void> } {
   const { ctx, root, announcer, st } = host;
   const choices = kindChoices(host.centerId);
   /** 관문 틀은 센터 이야기 — 센터가 정해졌을 때만 고르기에 보인다 */
-  const gated: TemplateCode[] = host.centerId ? ['class_look', 'study_note'] : [];
+  const gated: MfGated[] = host.centerId ? ['class_look', 'study_note', MF_DAILY] : [];
   const rules = (): ServerLevel => (st.level === 'new' ? 'new' : 'old');
   const limit = () => (st.level === 'new' ? MF_LIMITS.docxWide : MF_LIMITS.docx);
   let seq = 0;
@@ -344,18 +362,6 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
     });
   }
 
-  /** 수업 살펴보기 · 학습노트를 골랐을 때: 보내지 않고 글 만들기로 */
-  function gateBox(t: TemplateCode): HTMLElement | null {
-    if (!isGated(t)) return null;
-    const label = TEMPLATES[t].label;
-    return h(
-      'div',
-      { class: 'adm-return-box', role: 'note', 'data-mf-gate': t },
-      h('p', { class: 'adm-return-box__t' }, MF_TEXT.gate(label)),
-      h('p', {}, h('a', { class: 'adm-btn adm-btn--primary', href: gateHref(t), 'data-mf-gate-go': t }, MF_TEXT.gateGo(label))),
-    );
-  }
-
   function hintField(): HTMLElement {
     const id = uid('mfhint');
     const sel = h(
@@ -363,11 +369,11 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
       { id, class: 'adm-input', 'aria-describedby': `${id}-help`, 'data-mf-hint': '' },
       h('option', { value: '' }, '모름(AI 가 고름)'),
       ...choices.map((t) => h('option', { value: t }, templateLabel(t))),
-      ...gated.map((t) => h('option', { value: t }, `${templateLabel(t)} — 글 만들기에서 씀`)),
+      ...gated.map((t) => h('option', { value: t }, `${gateLabel(t)} — ${gateWhere(t)}에서 씀`)),
     );
     sel.value = st.kindHint;
     const gate = h('div', { 'data-mf-gate-slot': '' });
-    const fillGate = () => gate.replaceChildren(...[st.kindHint ? gateBox(st.kindHint as TemplateCode) : null].filter((x): x is HTMLElement => x !== null));
+    const fillGate = () => gate.replaceChildren(...[isGated(st.kindHint) ? gateBox(st.kindHint) : null].filter((x): x is HTMLElement => x !== null));
     fillGate();
     sel.addEventListener('change', () => {
       st.kindHint = sel.value;
@@ -395,7 +401,7 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
       'section',
       { class: 'adm-return-box', role: 'group', 'aria-labelledby': 'mf-before-h', 'data-mf-before': String(fields.length) },
       h('h3', { class: 'adm-return-box__t', id: 'mf-before-h', tabindex: -1 }, MF_ASK_TEXT.title),
-      h('p', { class: 'adm-help' }, MF_ASK_TEXT.help),
+      h('p', { class: 'adm-help', id: 'mf-before-help' }, MF_ASK_TEXT.help),
     );
     if (!fields.length) box.append(h('p', { class: 'adm-help', 'data-mf-before-pick': '' }, '위 [무엇을 만들까요?]를 고르면 넣을 칸이 나옵니다.'));
     for (const f of fields) {
@@ -576,7 +582,16 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
           { class: 'adm-form__actions', 'data-count': '2' },
           h(
             'button',
-            { type: 'button', class: 'adm-btn adm-btn--primary', 'data-mf-read': '', 'data-mf-busy': '', disabled: st.busy || Boolean(st.picking), onclick: () => void read() },
+            {
+              type: 'button',
+              class: st.before === 'open' ? 'adm-btn' : 'adm-btn adm-btn--primary',
+              'data-mf-read': '',
+              'data-mf-busy': '',
+              disabled: st.busy || Boolean(st.picking) || st.before === 'open',
+              // 막힌 까닭을 읽게: 위 되묻기 상자 안내([넣고 읽기] · [이대로 읽기])와 잇는다
+              'aria-describedby': st.before === 'open' ? 'mf-before-help' : undefined,
+              onclick: () => void read(),
+            },
             MF_TEXT.read,
           ),
           h('a', { class: 'adm-btn', href: '/admin/write/', 'data-mf-direct': '' }, MF_TEXT.directLink),
@@ -609,7 +624,7 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
     if (isGated(st.kindHint)) {
       // 수업 살펴보기 · 학습노트: 보내지 않는다(사진 얼굴 가리기가 있는 글 만들기로)
       root.querySelector<HTMLElement>('[data-mf-gate-go]')?.focus();
-      return host.showError(MF_TEXT.gate(templateLabel(st.kindHint as TemplateCode)));
+      return host.showError(MF_TEXT.gateBlocked(MF_TEXT.gateGo(gateLabel(st.kindHint), gateWhere(st.kindHint))));
     }
     const lvl = rules();
     const memoOn = Boolean(st.memo.trim());
