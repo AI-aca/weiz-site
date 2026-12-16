@@ -129,6 +129,15 @@ function build(): Ui {
     // 글 안의 링크: 이전 · 다음 글은 창 안에서, [목록으로]는 창 닫기, 그 밖은 그대로 이동
     const a = target?.closest('a[href]');
     if (!(a instanceof HTMLAnchorElement) || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    // 사진 묶음 크게 보기(lightbox.ts — 이 창 위에 겹쳐 연다. 받은 글 화면의 스크립트는 창 안에서 돌지 않으므로 여기서)
+    if (a.matches('[data-lb]')) {
+      e.preventDefault();
+      import('./lightbox').then(
+        (m) => m.openLightbox(a),
+        () => location.assign(a.href),
+      );
+      return;
+    }
     const reserve = modalPath(new URL(a.href));
     if (a.closest('.post__back, .detail__back')) {
       e.preventDefault();

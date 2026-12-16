@@ -70,6 +70,8 @@ export function postGlyphs(
     ...blocks.map((b) =>
       b.t === 'img'
         ? b.alt
+        : b.t === 'gallery'
+          ? b.items.map((it) => it.alt).join(' ')
         : b.t === 'list'
           ? b.items.map(inlineText).join(' ')
           : b.t === 'table'
