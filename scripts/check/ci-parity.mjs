@@ -20,8 +20,6 @@ export const CI_PARITY_EXCEPT = {
   'restore-build': 'PC 전용 — 같은 작업 폴더의 dist 를 일반 빌드로 되돌린다. GitHub 은 갈래마다 새 러너라 되돌릴 것이 없다',
   capture: 'PC 전용 — --with-capture 로 PC 에 둔 기준선 캡처와 견준다(기준선이 러너에 없음)',
   'anon-live': '운영 DB 조회 — PR 검사는 실제 DB 에 닿지 않는다(--with-live 만)',
-  'check-tests': 'GitHub 에 아직 없음 — origin/main 뒤 바뀐 시험을 임시 worktree 에서 되돌려 본다. 넣을지 총괄 결정 대기(2026-12-17)',
-  'verify-selftest': 'GitHub 에 아직 없음 — verify 자가 시험(가려짐 · 꺾임). 넣을지 총괄 결정 대기(2026-12-17)',
 };
 
 /** ci-local.mjs 글에서 단계 이름 */

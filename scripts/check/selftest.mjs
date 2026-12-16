@@ -869,7 +869,20 @@ for (const c of unitCases) {
     console.error(`✗ [ci-parity] 남은 이름: 결과 ${JSON.stringify(stale)}`);
   }
   // 지금 저장소의 두 파일(npm run check:rules 와 같은 검사)
-  const real = checkCiParity(await readFile(path.join(ROOT, 'scripts/ci-local.mjs'), 'utf8'), await readFile(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8'));
+  const realLocal = await readFile(path.join(ROOT, 'scripts/ci-local.mjs'), 'utf8');
+  const realYml = await readFile(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+  // 2026-12-17 GitHub 에 넣은 두 단계: ci.yml 에서 일부러 빼면 잡는다(예외 목록에 없으므로)
+  for (const step of ['verify-selftest', 'check-tests']) {
+    const cut = realYml.replace(new RegExp(`record\\.mjs ${step}(?![a-z0-9-])`, 'g'), 'record.mjs removed-for-selftest');
+    const got = checkCiParity(realLocal, cut).map((f) => f.step);
+    byteTotal += 1;
+    if (cut !== realYml && JSON.stringify(got) === JSON.stringify([step])) console.log(`✓ [ci-parity] 저장소 ci.yml 에서 ${step} 를 빼면 잡음`);
+    else {
+      failed += 1;
+      console.error(`✗ [ci-parity] ${step} 를 뺀 ci.yml: 기대 ["${step}"], 결과 ${JSON.stringify(got)}`);
+    }
+  }
+  const real = checkCiParity(realLocal, realYml);
   byteTotal += 1;
   if (real.length === 0) console.log('✓ [ci-parity] 저장소의 ci-local 단계는 모두 ci.yml 에 있거나 빠진 까닭이 적혀 있음');
   else {

@@ -128,6 +128,30 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # 자가 시험 두 가지(ci:local 의 verify-selftest · check-tests): verify 검사가 일부러 넣은 가려짐 · 꺾임을 잡는지(메모리 HTML, 빌드 없음),
+  # 헛시험 잡기(origin/main 뒤 바뀐 시험이 바뀐 소스를 실제로 보는지 — 임시 worktree 에서 소스만 되돌려 돌림, 이력이 필요해 fetch-depth 0).
+  # 다른 갈래와 나란히 돌아 전체 시간은 늘지 않는다(결정 2026-12-17: 각 3분 안).
+  selftest:
+    name: verify 자가 시험 · 헛시험 잡기
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - *setup-node
+      - *node-modules-cache
+      - *npm-ci
+      - *playwright-version
+      - *playwright-cache
+      - *playwright-install
+      - name: verify 자가 시험(가려짐 · 꺾임 · 좁은 폭 머리)
+        run: node scripts/quality/record.mjs verify-selftest -- npm run verify:selftest
+      - name: 헛시험 잡기(check:tests — 기준 origin/main)
+        if: ${{ !cancelled() }}
+        run: node scripts/quality/record.mjs check-tests -- node scripts/check-mutation.mjs --base origin/main
+      - *upload-part
+
   verify:
     name: 화면 검사 verify ${{ matrix.shard }}/3
     runs-on: ubuntu-latest
@@ -368,7 +392,7 @@ jobs:
     name: 품질 채점(기계 칸)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [static, verify, design, e2e-posts, e2e-editor, e2e-mask, e2e-admin, e2e-hub, e2e-forms, lighthouse]
+    needs: [static, selftest, verify, design, e2e-posts, e2e-editor, e2e-mask, e2e-admin, e2e-hub, e2e-forms, lighthouse]
     if: ${{ !cancelled() }}
     steps:
       - *checkout
