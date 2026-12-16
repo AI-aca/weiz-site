@@ -3212,7 +3212,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       ),
       isEv() ? eventSummary() : null,
     );
-    // 수업 살펴보기: AI 가 쓴 [참고] 확인 칸(옆 칸 맨 위 — ../editor/look-concept.ts). 확인 · 풀기 · 빼기는 저장 자료를 바꾸고 미리보기를 다시 그린다
+    // 수업 살펴보기: AI 가 쓴 [참고] 확인 칸(옆 칸 맨 위 — ../editor/look-concept.ts). 확인 · 풀기 · 빼기 · 글 고치기 · 카드만 빼기는 저장 자료를 바꾸고 미리보기를 다시 그린다
     const conceptBox =
       state.template === 'class_look'
         ? conceptCheckBox({
@@ -3221,7 +3221,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
               state.templateData = next;
               changed();
               draw();
+              // 고치기 · 카드 빼기는 확인 표시가 풀린다(다시 확인 — ../editor/look-concept.ts editConcept · dropCard)
               if (why === 'drop') toast(LOOK_CONCEPT_TEXT.dropped);
+              else if (why === 'edit') toast(LOOK_CONCEPT_TEXT.edited);
+              else if (why === 'card') toast(LOOK_CONCEPT_TEXT.cardDropped);
               root.querySelector<HTMLElement>(why === 'drop' ? '[data-write-step="preview"] [data-field="title"]' : '[data-concept-ok]')?.focus();
             },
           })

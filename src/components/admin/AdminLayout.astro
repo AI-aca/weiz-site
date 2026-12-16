@@ -2658,6 +2658,20 @@ const { title, active, bare = false } = Astro.props;
     overflow-wrap: anywhere;
   }
 
+  /* [참고] 글 고치기 칸(look-concept.ts editForm) */
+  .adm-concept-edit {
+    display: grid;
+    gap: 12px;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--c-line);
+    min-width: 0;
+  }
+
+  .adm-concept-edit[hidden] {
+    display: none;
+  }
+
   /* 수업 살펴보기 AI 되묻기 · 결과(src/lib/admin/ai-question.ts · screens/write.ts drawLookMake) */
   .adm-look-ask {
     display: grid;
