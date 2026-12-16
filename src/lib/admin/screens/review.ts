@@ -378,7 +378,9 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   const post = part === 'post' ? toPost(row) : null;
   // 공개 · 고쳐서 공개 · 글 만들기와 같은 관문(../template-gate.ts)
   const tcheck = post ? templateGate({ ...post, newsletter_month: str(row.newsletter_month) || null }) : null;
-  const tbad = tcheck && !tcheck.ok ? tcheck.problems : [];
+  // 본문 [참고](안내 글자가 남음 · 빈 [참고] — ../editor/concept-body.ts)는 틀 자료가 아니다 — 따로 알린다(conceptBody)
+  const conceptBody = tcheck && !tcheck.ok && tcheck.kind === 'concept_body' ? tcheck.message : '';
+  const tbad = tcheck && !tcheck.ok && tcheck.kind !== 'concept_body' ? tcheck.problems : [];
   /** [글 만들기 화면에서 열기] — AI [참고] 확인 칸이 있는 화면(돌아오면 확인 대기로, &from=review) */
   const conceptOpen = () => h('a', { class: 'adm-btn adm-btn--small', href: `/admin/write/?id=${String(row.id)}&from=review`, 'data-concept-open': String(row.id) }, CONCEPT_GATE_TEXT.open);
   // 센터 이야기 글의 사진: 사진마다 가림 기록 배지 + [공개] 앞 확인 칸(../review-ui.ts photoReview, 계획서 Kc7Lq2Wx9Tn4Rb8 9-3)
@@ -386,6 +388,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   const gateInput = post ? { ...post, author_id: row.author_id, requested_by: row.requested_by } : null;
   const photoView = gateInput && maskedPhotos(gateInput.type, gateInput.template) ? photoReview(gateInput) : null;
   if (photoView) side.append(photoView.el);
+  if (conceptBody) side.append(h('p', { class: 'adm-lock-note', role: 'note', 'data-review-concept-body': '' }, `${conceptBody} [${ACTION_LABEL['fix-publish']}]로 고칠 수 있습니다.`));
   const photoBox = photoView && photoView.confirm ? { confirm: photoView.confirm } : null;
   if (post?.template) {
     side.append(
@@ -544,6 +547,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
         errorBox.append(' ', conceptOpen());
         return;
       }
+      if (conceptBody) return fail(`${conceptBody} [${ACTION_LABEL['fix-publish']}]로 고칠 수 있습니다.`);
       if (tbad.length) return fail(`틀 자료를 고친 뒤 공개하세요: ${problemLine(tbad[0])}`);
       // 사진 가림 관문: 기록 없는 사진 · 가리지 않은 대표 · 사진 수는 [고쳐서 공개]로 고친다. 사진을 본 확인 칸
       if (post) {

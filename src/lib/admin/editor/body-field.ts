@@ -3,9 +3,11 @@
  * 글 만들기 화면(screens/write.ts)의 주요 정보 · 미리보기 걸음도 같은 조각을 쓴다(2026-12-07).
  * 서식 계산은 ./format.ts, 표 입력은 ./table.ts(tablePanel) 를 불러 쓰기만 한다.
  * data-format="heading" … · data-link-panel · data-table-panel 로 시험한다(editor.e2e.mjs · write.e2e.mjs).
+ * 수업 살펴보기 글이면 [참고 넣기](data-format="concept", ./concept-body.ts) — 본문 끝에 [참고] 틀, 이미 있으면 그 자리로.
  */
-import { h, uid } from '../dom';
+import { h, toast, uid } from '../dom';
 import { clearFieldError, showFieldErrors } from '../field-error';
+import { CONCEPT_BODY_TEXT, insertConcept } from './concept-body.ts';
 import { insertLine, insertLink, normalizeUrl, toggleBold, toggleLines, type Edit } from './format';
 import { tablePanel } from './table';
 
@@ -35,6 +37,11 @@ export interface BodyFieldOptions {
   onEdit: () => void;
   /** [사진] 버튼: 사진 고르기 창을 연다(다 올리면 커서 자리에 넣기). 없으면 버튼을 두지 않는다. */
   onPhoto?: () => void;
+  /**
+   * [참고 넣기] 버튼(수업 살펴보기 글): 'on' = 보임 · 'ai' = 보이되 누르면 AI [참고] 안내만(두 번째 상자를 만들지 않음) · 'off' = 숨김.
+   * 분류가 바뀌면 syncConcept() 로 다시 본다. 없으면 버튼을 두지 않는다.
+   */
+  concept?: () => 'on' | 'ai' | 'off';
 }
 
 export interface BodyField {
@@ -44,6 +51,10 @@ export interface BodyField {
   sel(): [number, number];
   /** 커서 자리(고른 범위 끝)에 한 줄 넣기 — 사진 [이미지 n] */
   insertLine(line: string, focus: boolean): void;
+  /** [참고 넣기] 버튼을 지금 분류에 맞춰 보이기 · 숨기기 */
+  syncConcept(): void;
+  /** 본문의 [start, start+length] 를 고르고 그 자리로(관문이 말한 고칠 곳) */
+  select(start: number, length: number): void;
 }
 
 export function bodyField(o: BodyFieldOptions): BodyField {
@@ -111,6 +122,29 @@ export function bodyField(o: BodyFieldOptions): BodyField {
     b.addEventListener('click', run);
     return b;
   };
+  const conceptBtn = o.concept
+    ? fmt(CONCEPT_BODY_TEXT.button, 'concept', () => {
+        if (o.concept?.() === 'ai') return toast(CONCEPT_BODY_TEXT.aiHas);
+        linkPanel.hidden = true;
+        table.el.hidden = true;
+        const r = insertConcept(bodyArea.value);
+        if (r.existed) select(r.start, r.end - r.start);
+        else applyEdit(r);
+        toast(r.existed ? CONCEPT_BODY_TEXT.moved : CONCEPT_BODY_TEXT.inserted);
+      })
+    : null;
+  function syncConcept() {
+    if (conceptBtn) conceptBtn.hidden = o.concept?.() === 'off';
+  }
+  function select(start: number, length: number) {
+    bodyArea.focus({ preventScroll: true });
+    bodyArea.setSelectionRange(start, start + length);
+    // 고른 줄이 칸 안에 보이도록(긴 본문) — 줄 수 비율로 스크롤
+    const lines = bodyArea.value.split('\n').length || 1;
+    const at = bodyArea.value.slice(0, start).split('\n').length - 1;
+    bodyArea.scrollTop = Math.max(0, (bodyArea.scrollHeight * at) / lines - bodyArea.clientHeight / 3);
+    bodyArea.scrollIntoView({ block: 'nearest' });
+  }
   const sel = (): [number, number] => [bodyArea.selectionStart ?? bodyArea.value.length, bodyArea.selectionEnd ?? bodyArea.value.length];
   const toolbar = h(
     'div',
@@ -133,7 +167,9 @@ export function bodyField(o: BodyFieldOptions): BodyField {
       table.open();
     }),
     o.onPhoto ? fmt('사진', 'photo', o.onPhoto) : null,
+    conceptBtn,
   );
+  syncConcept();
   const el = h(
     'div',
     { class: 'adm-field adm-field--body' },
@@ -158,5 +194,7 @@ export function bodyField(o: BodyFieldOptions): BodyField {
       const [, end] = sel();
       applyEdit(insertLine(bodyArea.value, end, line), focus);
     },
+    syncConcept,
+    select,
   };
 }

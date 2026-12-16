@@ -192,6 +192,8 @@ export function confirmGate(): { pass(hits: CheckHit[], scope?: string): boolean
 // 개인정보 모양(전화번호 · 이메일 · 주민번호)은 품질 채점과 같은 공용 모듈(src/lib/privacy-patterns.ts)에서 가져온다.
 const PLACEHOLDER_RE = /\[[^[\]\n]{1,200}\](?!\()/g;
 const IMAGE_REF_RE = /^\[이미지 \d+\]$/;
+/** 소제목 머리의 [참고](본문 [참고] 상자 표시 — 방문자 화면에서 [참고] 상자로 옮겨지고 대괄호 글자로 남지 않는다, post-concept.ts CONCEPT_HEAD) */
+const CONCEPT_HEAD_BEFORE_RE = /(?:^|\n)#{1,3}[ \t]+$/;
 
 /** 전화번호 비교 값(032-123-4567). 센터 대표 전화를 허용 목록으로 만들 때도 쓴다. */
 export function phoneKeys(text: string | null | undefined): string[] {
@@ -256,6 +258,7 @@ export function publishCheck(fields: CheckField[], options: CheckOptions = {}): 
 
     for (const m of text.matchAll(PLACEHOLDER_RE)) {
       if (IMAGE_REF_RE.test(m[0])) continue;
+      if (m[0] === '[참고]' && CONCEPT_HEAD_BEFORE_RE.test(text.slice(Math.max(0, m.index - 8), m.index))) continue;
       add('placeholder', m.index, m[0], m[0], PLACEHOLDER_WHY);
     }
 

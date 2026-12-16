@@ -5,9 +5,10 @@
  *
  * 그리고 어떤 글을 어느 화면이 여는지(글 만들기 ↔ 글쓰기)도 여기 한 곳에서 정한다(두 화면이 서로 넘기다 돌지 않게).
  */
-import { TEMPLATES, isTemplateCode, problemLine, templateMaxPhotos, templateMinPhotos, validateTemplate, type TemplateCode, type TemplateProblem } from '../post-template.ts';
+import { TEMPLATES, bundleMode, conceptMode, isTemplateCode, problemLine, templateMaxPhotos, templateMinPhotos, validateTemplate, type TemplateCode, type TemplateProblem } from '../post-template.ts';
 import { conceptShown, validateConcept } from '../post-concept.ts';
 import { toImages } from '../posts.ts';
+import { conceptBodyProblem } from './editor/concept-body.ts';
 import { readPhotoChecks } from './editor/mask/record.ts';
 import { validateTopics } from './post-event-input.ts';
 
@@ -18,7 +19,9 @@ export type GateResult =
   | { ok: true }
   | { ok: false; kind: 'class_open' | 'newsletter' | 'event_notice' | 'admission_info'; problems: TemplateProblem[]; message: string }
   /** 수업 살펴보기: AI 가 쓴 [참고]를 선생님이 아직 확인하지 않음(conceptGate) */
-  | { ok: false; kind: 'concept'; problems: TemplateProblem[]; message: string };
+  | { ok: false; kind: 'concept'; problems: TemplateProblem[]; message: string }
+  /** 손으로 쓴 본문 [참고](./editor/concept-body.ts): 안내 글자가 남았거나 빈 [참고] — start · length 는 본문에서 고칠 자리 */
+  | { ok: false; kind: 'concept_body'; problems: TemplateProblem[]; message: string; start: number; length: number };
 
 const WHAT = { class_open: '반 목록을', newsletter: '소식지 자료를', event_notice: '다루는 내용을', admission_info: '입시정보 자료를' } as const;
 
@@ -54,7 +57,20 @@ export function conceptGate(post: GateInput): GateResult {
 export function templateGate(post: GateInput, line: (p: TemplateProblem) => string = problemLine, opts: { concept?: boolean } = {}): GateResult {
   const base = dataGate(post, line);
   if (!base.ok || opts.concept === false) return base;
-  return conceptGate(post);
+  const ai = conceptGate(post);
+  return ai.ok ? conceptBodyGate(post) : ai;
+}
+
+/**
+ * 본문 [참고] 관문(./editor/concept-body.ts conceptBodyProblem): post.body 가 글자일 때만 본다(본문을 넘기지 않는 부름은 그대로).
+ * [참고 넣기] 안내 글자가 남은 글, 수업 살펴보기 글의 빈 [참고](제목 · 용어 뜻 · 원리)는 확인 요청 · 공개 · 고쳐서 공개를 막는다. 임시저장은 막지 않는다.
+ */
+export function conceptBodyGate(post: GateInput): GateResult {
+  if (typeof post.body !== 'string') return { ok: true };
+  const on = conceptMode({ type: post.type, template: post.template, category: post.category } as Parameters<typeof conceptMode>[0]);
+  const p = conceptBodyProblem(post.body, on);
+  if (!p) return { ok: true };
+  return { ok: false, kind: 'concept_body', problems: [{ row: null, item: '[참고]', field: null, message: p.message }], message: p.message, start: p.start, length: p.length };
 }
 
 function dataGate(post: GateInput, line: (p: TemplateProblem) => string): GateResult {
@@ -103,6 +119,14 @@ export function writeOpens(row: Record<string, unknown>, isOwner: boolean): bool
 export function maskedPhotos(type: unknown, template: unknown): boolean {
   if (isTemplateCode(template)) return TEMPLATES[template].type === 'story';
   return type === 'story';
+}
+
+/**
+ * 공책 사진 글(학습노트 및 우수일기 — 틀이든 분류든): 가리기 창의 공책 안내(mask/tool.ts data-mask-notebook)를 이 글에서만 보인다.
+ * 사진을 저절로 묶지 않는 글(post-template.ts bundleMode 'explicit')과 같은 조건. 이름 · 얼굴 확인 칸은 글 갈래와 관계없이 그대로다.
+ */
+export function notebookPost(post: { type: unknown; template: unknown; category: unknown }): boolean {
+  return bundleMode(post as Parameters<typeof bundleMode>[0]) === 'explicit';
 }
 
 export const PHOTO_GATE_TEXT = {
