@@ -484,6 +484,9 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-write-step] [data-field="body"]').fill('문의는 010-1234-5678 로 주세요.');
       await passMask(page, needPhotos('class_look'));
       await page.getByRole('button', { name: '다음', exact: true }).click();
+      // 만들기 걸음(AI, 화면 P5)은 [다음]으로 지난다
+      await page.locator('[data-write-step="make"]').waitFor();
+      await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-step="preview"]').waitFor();
       await page.getByRole('button', { name: '다음', exact: true }).click();
       await page.locator('[data-write-check="blocked"]').waitFor();
