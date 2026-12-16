@@ -341,6 +341,16 @@ const expectBudget = (name, ok, detail) => {
   }
 };
 {
+  // 95% 알림(budgetWarnings): 한도 안 95% 초과만, 네 예산 모두, 가장 큰 쪽 주소
+  const { budgetWarnings } = await import('./budget.mjs');
+  const B = { firstScreenJsGzip: 1000, renderBlockingCssGzip: 1000, preloadFontBytes: 1000, firstScreenImageBytes: 1000 };
+  const pg = (url, js, css, fontBytes, imageMax) => ({ url, js, css, fontBytes, imageMax });
+  const keys = (pages) => budgetWarnings(pages, B).map((w) => `${w.key}@${w.url}`).join(',');
+  expectBudget('95% 알림: 모두 95% 이하면 알림 없음', keys([pg('/a', 950, 900, 0, 10)]) === '', keys([pg('/a', 950, 900, 0, 10)]));
+  expectBudget('95% 알림: JS · CSS · 글꼴 · 이미지가 95% 를 넘으면 각각 알림(가장 큰 쪽 주소)', keys([pg('/a', 951, 960, 999, 1000), pg('/b', 10, 990, 0, 0)]) === 'js@/a,css@/b,fontBytes@/a,imageMax@/a', keys([pg('/a', 951, 960, 999, 1000), pg('/b', 10, 990, 0, 0)]));
+  expectBudget('95% 알림: 한도를 넘은 것은 알림이 아니라 실패(알림 줄에 넣지 않음)', keys([pg('/a', 1001, 0, 0, 0)]) === '', keys([pg('/a', 1001, 0, 0, 0)]));
+}
+{
   const got = staticImports('import{a as b}from"./x.js";import"./y.js";const c=()=>import("./big.js");export{d}from"./z.js";o.import("./w.js")');
   expectBudget('정적 import 만 첫 화면으로 센다', JSON.stringify(got) === JSON.stringify(['./x.js', './y.js', './z.js']), JSON.stringify(got));
 }
