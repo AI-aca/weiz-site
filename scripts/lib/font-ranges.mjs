@@ -23,7 +23,7 @@ export function ksx1001Symbols() {
   for (let lead = 0xa1; lead <= 0xac; lead++) {
     for (let trail = 0xa1; trail <= 0xfe; trail++) {
       const ch = dec.decode(new Uint8Array([lead, trail]));
-      if (ch && ch !== '�') for (const c of ch) out.add(c.codePointAt(0));
+      if (ch && ch !== '\uFFFD') for (const c of ch) out.add(c.codePointAt(0));
     }
   }
   return out;
