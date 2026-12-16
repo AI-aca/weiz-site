@@ -663,6 +663,35 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
     });
   }
 
+  // 2차: 원장님 공개 소식지 고치기에도 글쓰기 화면(공개 글 [내리기] [고쳐서 공개])과 같은 [내리기]
+  await scenario('소식지 R2 360px 원장님 공개 소식지: 마지막 걸음에 [내리기] → 묻고 임시저장으로(상태만 바꿈)', async () => {
+    const dialogs = [];
+    const page = await newPage(360, { onDialog: (d) => { dialogs.push(d.message()); d.accept(); } });
+    const pub = nlRow({ status: 'published', published_at: '2026-12-01T00:00:00Z', reviewed_at: '2026-12-01T00:00:00Z' });
+    const log = await mock(page, ref, { admin: OWNER, tables: { posts: [pub] } });
+    await page.clock.setFixedTime(TODAY);
+    await page.goto(`${base}/admin/write/?id=61`);
+    await page.locator('[data-write-step="info"] [data-nl-panel]').waitFor();
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor();
+    const down = page.locator('[data-post-actions] [data-action="unpublish"]');
+    assert.equal(await down.textContent(), '내리기');
+    await checkScreen(page, '원장님 공개 소식지 내리기 360', 360);
+    await checkBar(page, '원장님 공개 소식지 내리기 360', 360, 844);
+    await shot(page, 'nl-owner-unpublish-360.png');
+    await down.click();
+    await page.getByText('내렸습니다', { exact: false }).first().waitFor();
+    assert.equal(dialogs.at(-1), '내릴까요? 방문자 화면에서 이 글이 빠집니다. 이 화면에서 고친 내용은 저장하지 않습니다.');
+    const patches = postsOf(log, 'PATCH');
+    assert.equal(patches.length, 1);
+    assert.deepEqual(patches[0].body, { status: 'draft' });
+    // 운영실이 여는 확인 대기 소식지 · 원장님 임시저장 소식지에는 [내리기]가 없다
+    await page.locator('[data-write-step="info"]').waitFor();
+    assert.equal(await page.locator('[data-action="unpublish"]').count(), 0);
+  });
+
   await scenario('소식지 R2: 공개 소식지를 원장님이 망가뜨리면(공휴일 고르지 않음) [고쳐서 공개]가 막힘 · 운영실은 지금처럼 글쓰기 화면(내리기만)', async () => {
     const page = await newPage(390);
     const pub = nlRow({ status: 'published', published_at: '2026-12-01T00:00:00Z' });
