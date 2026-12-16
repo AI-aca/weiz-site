@@ -151,4 +151,36 @@ export async function mediaKeepScenarios({ scenario, newPage, ref, base, out }) 
       assert.deepEqual([...g.list].sort(), OLD2);
     });
   }
+
+  // 관리자 미리보기(editor/preview.ts — iframe ?preview=1)는 못 불러온 사진을 감추지 않는다(방문자 화면만 감춤 — components/posts/img-hide.ts).
+  // 원장님이 사진이 빠진 줄 모르고 공개하지 않게: 사진 주소가 404 여도 figure · 설명이 그대로 남아야 한다.
+  await scenario('보관함 바로 지움 관리자 미리보기: 사진 주소가 404 여도 본문 아래 사진 칸 · 설명을 감추지 않는다(방문자 화면만 감춤)', async () => {
+    const page = await newPage(360);
+    await mock(page, ref, { admin: OWNER, tables: { posts: [row({ status: 'draft', published_at: null, reviewed_at: null })] } });
+    await page.route(`${SUPA}/storage/v1/object/public/**`, (route) => route.fulfill({ status: 404, body: '' }));
+    await page.goto(`${base}/admin/notices/#edit-91`);
+    await page.locator('.adm-photo').nth(1).waitFor();
+    await page.getByRole('button', { name: '미리보기' }).click();
+    const frame = page.frameLocator('[data-preview-dialog] [data-preview-frame]');
+    const article = frame.locator('[data-post-article]:not([aria-busy="true"])');
+    await article.waitFor({ timeout: 15_000 });
+    const m = await article.evaluate(async (root) => {
+      const imgs = [...root.querySelectorAll('[data-f="gallery"] img')];
+      for (const img of imgs) img.loading = 'eager';
+      await Promise.all(imgs.map((i) => (i.complete ? null : new Promise((r) => {
+        i.addEventListener('load', r, { once: true });
+        i.addEventListener('error', r, { once: true });
+      }))));
+      await new Promise((r) => setTimeout(r, 200));
+      return {
+        failed: imgs.filter((i) => i.complete && i.naturalWidth === 0).length,
+        figures: root.querySelectorAll('[data-f="gallery"] figure').length,
+        captions: [...root.querySelectorAll('[data-f="gallery"] figcaption')].map((c) => c.textContent),
+      };
+    });
+    assert.equal(m.figures, 2, '관리자 미리보기에서 못 불러온 사진 칸을 감춤');
+    assert.deepEqual(m.captions, [IMG(1).alt, IMG(2).alt], '설명 줄도 그대로');
+    assert.equal(m.failed, 2, '사진 2장 모두 404(시험 전제)');
+    if (out) await page.screenshot({ path: path.join(out, 'media-preview-broken-360.png') });
+  });
 }
