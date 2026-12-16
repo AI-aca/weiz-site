@@ -119,7 +119,10 @@ export async function runExtract({ fx, answer, bytes, docxMax, centerId = CENTER
     rawBody: JSON.stringify(r.body ?? null),
   };
   if (result.kind !== 'done') return made;
-  const { template, note } = kindToTemplate(result.extracted.kind_suggest, kindChoices(centerId));
+  // 화면이 고른 틀. P7 뒤 수업 살펴보기 · 학습노트는 틀 대신 "글 만들기로 안내"(kindToTemplate 결과의 guide — 없으면 null)
+  const picked = kindToTemplate(result.extracted.kind_suggest, kindChoices(centerId));
+  const { template, note } = picked;
+  const guide = typeof picked.guide === 'string' ? picked.guide : null;
   if (note) notes.push(note);
   if (!result.passed) notes.push(`문장 검사 불합격(걸린 것 ${result.hits.map((h) => `${h.rule}:${h.match}`).join(', ') || '없음'}) — 칸 · 표만 씀`);
   if (result.blanked.length) notes.push(`서버가 비운 칸 ${result.blanked.length}개(${result.blanked.map((b) => `${b.where}:${b.problem}`).join(', ')})`);
@@ -127,6 +130,7 @@ export async function runExtract({ fx, answer, bytes, docxMax, centerId = CENTER
   return {
     ...made,
     template,
+    guide,
     extracted: result.extracted,
     composed: composeText(result.extracted, result.passed),
     classRows: template === 'class_open' ? classRows(result.extracted) : [],

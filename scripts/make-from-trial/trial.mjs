@@ -1,36 +1,33 @@
 /**
- * 자료로 만들기 고정 묶음 시험(계획서 Mf8Qz3Lk6Rt2Wn9 14절 · P8, 원장님 결정 12-16 권장안 — 한 판 19번 · 누적 9달러에서 멈춤).
+ * 자료로 만들기 고정 묶음 시험(계획서 Mf8Qz3Lk6Rt2Wn9 14절 · P8, 원장님 결정 12-16 권장안 — 한 판 19번 · 3판 · 누적 9달러에서 멈춤).
  *
  *   node scripts/make-from-trial/trial.mjs [--fixtures <묶음 폴더>] [--only F1,F7] [--docx-max 12000|40000] [--prices <가격 파일>] [--out <폴더>] [--plan]
  *   실제 판(승인 뒤 총괄만): WEIZ_TRIAL_LIVE=yes node scripts/make-from-trial/trial.mjs --live --round 1
  *
  * 기본은 가짜 응답 판 — 네트워크 · 키 · DB 없음. 실제 판은 --live 와 WEIZ_TRIAL_LIVE=yes 가 둘 다 있어야 한다.
  * 묶음 폴더(기본 ~/weiz-qa/make-from-fixtures): fixtures.json · files/ · answers/ · fake/ · prices.json (저장소 밖, 모두 [가짜])
- * 결과: <묶음 폴더>/runs/<때>-<fake|live>-<글자 상한>/report.md · result.json. 실제 판 누적(호출 · 어림 달러)은 runs/live-state.json.
- * 판정에 실패가 있으면 끝 코드 1, 도구 오류 · 막이 멈춤은 2.
+ * 결과: <묶음 폴더>/runs/<때>-<fake|live>-<글자 상한>/report.md · result.json.
+ * 실제 판 누적 기록(판 · 호출 · 어림 달러 · 끝난 번)은 묶음 폴더와 따로 고정 경로 STATE_FILE 에 둔다 — 묶음 폴더를 바꿔도 0 부터 되지 않는다.
+ *   호출마다 부르기 직전 한 번 상한만큼 예약해 쓰고(임시 파일 → 이름 바꾸기), 부른 뒤 잰 값으로 고쳐 쓴다 — 판 중간에 오류 · 강제 종료가 나도 쓴 돈이 남는다.
+ *   같은 --round 를 다시 돌리면 끝난 번은 건너뛰고 이어서 돈다(호출 수 · 누적도 기록에서 이어짐). 끝난 판이 3이면 멈춘다.
+ * 가격 파일이 깨진 JSON 이면 기본값으로 바꾸지 않고 멈춘다. 값이 기본(3 · 15)보다 낮으면 큰 쪽을 쓴다.
+ * 판정에 실패(새로 본 것)가 있으면 끝 코드 1, 도구 오류 · 막이 멈춤은 2.
  */
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fakeBackend } from './backend-local.mjs';
 import { CENTER_DEFAULT, runExtract, Stopped, writeRequest } from './flow.mjs';
-import { checkFixtures, costOf, DOCX_MAX_NOW, judge, LIVE_RULES, mayCall, readPrice, reportText, roundPlan, spend, tally } from './lib.mjs';
+import { checkFixtures, checkState, costOf, DOCX_MAX_NOW, judge, LIVE_RULES, mayCall, openRound, readPrice, reportText, reserve, roundPlan, settle, tally, upperOf } from './lib.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+/** 실제 판 누적 기록(고정 경로 — 묶음 폴더 밖) */
+export const STATE_FILE = path.join(os.homedir(), 'weiz-qa', 'make-from-live', 'state.json');
 
 export function parseArgs(argv, env = process.env) {
-  const o = {
-    fixtures: path.join(os.homedir(), 'weiz-qa', 'make-from-fixtures'),
-    only: null,
-    docxMax: DOCX_MAX_NOW,
-    out: null,
-    prices: null,
-    live: false,
-    round: 1,
-    plan: false,
-  };
+  const o = { fixtures: path.join(os.homedir(), 'weiz-qa', 'make-from-fixtures'), only: null, docxMax: DOCX_MAX_NOW, out: null, prices: null, live: false, round: 1, plan: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const v = () => {
@@ -59,8 +56,30 @@ export function parseArgs(argv, env = process.env) {
 
 const readJson = async (p) => JSON.parse(await readFile(p, 'utf8'));
 
-async function main() {
-  const o = parseArgs(process.argv.slice(2));
+/** 누적 기록 읽기(없으면 빈 기록, 깨졌거나 모양이 틀리면 던진다) */
+export async function loadState(file) {
+  if (!existsSync(file)) return { spent: 0, rounds: [] };
+  let doc;
+  try {
+    doc = await readJson(file);
+  } catch {
+    throw new Error(`누적 기록을 읽지 못했습니다(${file}) — 고치기 전에는 돌리지 않습니다`);
+  }
+  return checkState(doc);
+}
+/** 누적 기록 쓰기: 임시 파일 → 이름 바꾸기(쓰다 끊겨도 옛 기록이 남는다) */
+export async function saveState(file, doc) {
+  await mkdir(path.dirname(file), { recursive: true });
+  const tmp = `${file}.tmp-${process.pid}`;
+  await writeFile(tmp, JSON.stringify(doc, null, 2) + '\n');
+  await rename(tmp, file);
+}
+
+/**
+ * 한 판 돌리기. backend: fakeBackend · liveBackend(또는 시험의 가짜). persist: 누적 기록을 쓰나(실제 판은 늘 참).
+ * 돌려줌: run(보고서 재료) — 기록 · 보고서 파일은 persist 일 때 기록만 여기서 쓴다.
+ */
+export async function runTrial(o, { backend, stateFile = STATE_FILE, persist = backend.mode !== 'fake', log = console.log } = {}) {
   const index = await readJson(path.join(o.fixtures, 'fixtures.json'));
   const answers = {};
   for (const f of index.fixtures) answers[f.id] = await readJson(path.join(o.fixtures, 'answers', `${f.id}.json`));
@@ -70,84 +89,86 @@ async function main() {
   const plan = roundPlan(ids);
   const pricesFile = o.prices ?? path.join(o.fixtures, 'prices.json');
   const price = readPrice(existsSync(pricesFile) ? await readJson(pricesFile) : null);
-  if (o.plan) {
-    console.log(plan.map((p) => `${p.id}${p.rep > 1 ? `#${p.rep}` : ''} ${p.call} ${p.kind} 상한 $${LIVE_RULES.upper[p.kind]}`).join('\n'));
-    console.log(
-      `한 판 ${plan.length}번 · 상한 합 $${plan.reduce((s, p) => s + LIVE_RULES.upper[p.kind], 0).toFixed(2)} · 멈춤 $${LIVE_RULES.costStopUsd} · 단가 ${price.input_per_m}/${price.output_per_m}(${price.source})`,
-    );
-    return;
-  }
+  const at = new Date().toISOString();
+  const base = { mode: backend.mode, round: o.round, at, build: null, docxMax: o.docxMax, price, rows: [], writes: [], skipped: [] };
 
-  const stateFile = path.join(o.fixtures, 'runs', 'live-state.json');
-  const saved = o.live && existsSync(stateFile) ? await readJson(stateFile) : { spent: 0, rounds: [] };
-  let state = { calls: 0, spent: saved.spent };
-  const backend = o.live ? (await import('./backend-live.mjs')).liveBackend({ root: ROOT }) : fakeBackend({ centerId: CENTER_DEFAULT });
+  const saved = persist ? await loadState(stateFile) : { spent: 0, rounds: [] };
+  const open = openRound(saved, o.round);
+  if (!open.ok) return { ...base, calls: open.entry?.calls ?? 0, spent: saved.spent, stopped: open.why };
+  const entry = open.entry;
+  if (!saved.rounds.includes(entry)) saved.rounds.push(entry);
+  let state = { calls: entry.calls, spent: saved.spent };
+  const save = async () => {
+    entry.calls = state.calls;
+    saved.spent = state.spent;
+    if (persist) await saveState(stateFile, saved);
+  };
   await backend.login();
 
-  const rows = [];
-  const writes = [];
+  const run = { ...base, calls: state.calls, spent: state.spent, stopped: null };
   const first = {};
-  let build = null;
-  let stopped = null;
+  const measured = backend.mode !== 'fake';
   for (const step of plan) {
+    if (entry.done.includes(step.key)) {
+      run.skipped.push(step.key);
+      continue;
+    }
     const fx = byId[step.id];
     if (step.call === 'write') {
-      const req = writeRequest(first[step.id]?.classRows);
-      if (!backend.write)
-        writes.push({
-          id: step.id,
-          status: '부르지 않음(가짜 판은 문장 만들기를 세기만)',
-        });
-      else if (!req) writes.push({ id: step.id, status: '반 칸 없음 — 부르지 않음' });
+      const req = writeRequest(entry.rows?.[step.id] ?? first[step.id]?.classRows);
+      if (!backend.write) run.writes.push({ id: step.id, status: '부르지 않음(가짜 판은 문장 만들기를 세기만)' });
+      else if (!req) run.writes.push({ id: step.id, status: '반 칸 없음 — 부르지 않음' });
       else {
-        const gate = mayCall(state, 'W');
+        const gate = mayCall(state, 'W', o.docxMax);
         if (!gate.ok) {
-          stopped = gate.why;
+          run.stopped = gate.why;
           break;
         }
+        state = reserve(state, 'W', o.docxMax);
+        await save();
         const r = await backend.write(req);
-        const usd = costOf(r.tokens, price);
-        state = spend(state, 'W', usd);
-        writes.push({
-          id: step.id,
-          status: `${r.status} ${r.body?.ok === true ? 'ok' : (r.body?.reason ?? '')}`,
-          usd,
-          tokens: r.tokens,
-        });
+        const usd = measured ? costOf(r.tokens, price) : 0;
+        state = settle(state, 'W', usd, o.docxMax);
+        run.writes.push({ id: step.id, status: `${r.status} ${r.body?.ok === true ? 'ok' : (r.body?.reason ?? '')}`, usd, tokens: r.tokens });
       }
+      entry.done.push(step.key);
+      await save();
       continue;
     }
     const fake = await readJson(path.join(o.fixtures, 'fake', `${step.id}.json`));
     const call = async (req) => {
-      const gate = mayCall(state, step.kind);
+      const gate = mayCall(state, step.kind, o.docxMax);
       if (!gate.ok) throw new Stopped(gate.why);
+      state = reserve(state, step.kind, o.docxMax);
+      await save();
       const r = await backend.extract(req, fake);
-      const usd = o.live ? costOf(r.tokens, price) : 0;
-      state = spend(state, step.kind, usd);
+      const usd = measured ? costOf(r.tokens, price) : 0;
+      state = settle(state, step.kind, usd, o.docxMax);
+      await save();
       return { ...r, usd };
     };
     let made;
     try {
-      made = await runExtract({
-        fx,
-        answer: answers[step.id],
-        bytes: new Uint8Array(await readFile(path.join(o.fixtures, fx.file))),
-        docxMax: o.docxMax,
-        call,
-      });
+      made = await runExtract({ fx, answer: answers[step.id], bytes: new Uint8Array(await readFile(path.join(o.fixtures, fx.file))), docxMax: o.docxMax, call });
     } catch (e) {
       if (!(e instanceof Stopped)) throw e;
-      stopped = e.message;
+      run.stopped = e.message;
       break;
     }
-    if (step.rep === 1) first[step.id] = made;
-    build ??= made.build;
+    if (step.rep === 1) {
+      first[step.id] = made;
+      entry.rows = { ...(entry.rows ?? {}), [step.id]: made.classRows ?? [] };
+    }
+    entry.done.push(step.key);
+    await save();
+    run.build ??= made.build;
     const checks = judge(answers[step.id], made);
     const id = step.rep > 1 ? `${step.id}#${step.rep}` : step.id;
-    rows.push({
+    run.rows.push({
       id,
       title: fx.title,
       template: made.template ?? null,
+      guide: made.guide ?? null,
       status: made.status,
       sent: made.sent,
       notes: made.notes,
@@ -155,47 +176,38 @@ async function main() {
       checks,
       composed: made.composed ?? null,
     });
-    console.log(
-      `${id} ${made.status} ${made.template ?? '-'} ${Object.entries(checks)
+    log(
+      `${id} ${made.status} ${made.guide ? `안내(${made.guide})` : (made.template ?? '-')} ${Object.entries(checks)
         .map(([c, r]) => `${c}:${r.v}`)
         .join(' ')}`,
     );
   }
+  if (!run.stopped && plan.every((p) => entry.done.includes(p.key))) entry.finished = true;
+  await save();
+  return { ...run, calls: state.calls, spent: state.spent };
+}
 
-  const at = new Date().toISOString();
-  const run = {
-    mode: backend.mode,
-    round: o.round,
-    at,
-    build,
-    docxMax: o.docxMax,
-    price,
-    calls: state.calls,
-    spent: state.spent,
-    stopped,
-    rows,
-    writes,
-  };
-  const out = o.out ?? path.join(o.fixtures, 'runs', `${at.replace(/[:.]/g, '-')}-${backend.mode}-${o.docxMax}`);
+async function main() {
+  const o = parseArgs(process.argv.slice(2));
+  if (o.plan) {
+    const ids = o.only ?? Object.keys(LIVE_RULES.costKind);
+    const plan = roundPlan(ids);
+    console.log(plan.map((p) => `${p.key} ${p.kind} 상한 $${upperOf(p.kind, o.docxMax)}`).join('\n'));
+    console.log(
+      `한 판 ${plan.length}번 · 상한 합 $${plan.reduce((s, p) => s + upperOf(p.kind, o.docxMax), 0).toFixed(2)} · ${LIVE_RULES.roundsMax}판 · 멈춤 $${LIVE_RULES.costStopUsd} · 누적 기록 ${STATE_FILE}`,
+    );
+    return;
+  }
+  const backend = o.live ? (await import('./backend-live.mjs')).liveBackend({ root: ROOT }) : fakeBackend({ centerId: CENTER_DEFAULT });
+  const run = await runTrial(o, { backend });
+  const out = o.out ?? path.join(o.fixtures, 'runs', `${run.at.replace(/[:.]/g, '-')}-${backend.mode}-${o.docxMax}`);
   await mkdir(out, { recursive: true });
   await writeFile(path.join(out, 'report.md'), reportText(run));
   await writeFile(path.join(out, 'result.json'), JSON.stringify(run, null, 2) + '\n');
-  if (o.live)
-    await writeFile(
-      stateFile,
-      JSON.stringify(
-        {
-          spent: state.spent,
-          rounds: [...saved.rounds, { round: o.round, at, calls: state.calls, out }],
-        },
-        null,
-        2,
-      ) + '\n',
-    );
-  const n = tally(rows);
-  console.log(`호출 ${state.calls}번 · 누적 어림 $${state.spent.toFixed(2)}${stopped ? ` · 멈춤: ${stopped}` : ''}`);
-  console.log(`통과 ${n.pass} · 실패 ${n.fail} · 알려진 빈 곳 ${n.known} · 보류(P2) ${n.pending} → ${out}`);
-  if (stopped) process.exitCode = 2;
+  const n = tally(run.rows);
+  console.log(`호출 ${run.calls}번 · 누적 어림 $${run.spent.toFixed(2)}${run.stopped ? ` · 멈춤: ${run.stopped}` : ''}`);
+  console.log(`통과 ${n.pass} · 실패(새로 본 것) ${n.fail} · 알려진 빈 곳 ${n.known} · 보류(P2) ${n.pending} → ${out}`);
+  if (run.stopped) process.exitCode = 2;
   else if (n.fail) process.exitCode = 1;
 }
 
