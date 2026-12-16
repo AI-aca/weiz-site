@@ -34,7 +34,8 @@ import {
 import { KEEP_NOTE, clearDraft, draftIds, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { bodyField } from '../editor/body-field';
 import { classPanel, type ClassPanel } from '../editor/classes';
-import { TEMPLATES, isTemplateCode, templateBlockText, templatesFor, type TemplateCode } from '../../post-template';
+import { TEMPLATES, factsSaveData, isFactsTemplate, isTemplateCode, templateBlockText, templatesFor, type TemplateCode } from '../../post-template';
+import { storyFields, type StoryFields } from '../editor/story-fields';
 import { autoStore, cleanupMedia, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
 import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager } from '../editor/photos';
@@ -495,6 +496,12 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       form.append(field('분류', id, category, null, true));
     }
 
+    // ── 요점 상자 틀(일반 공지 · 수업 살펴보기 · 우수 학습노트)의 틀 칸: 글 만들기 화면과 같은 조각(../editor/story-fields.ts).
+    //    원장님이 확인 대기 · 공개 글을 고칠 때도 틀 칸(어떤 수업 · 학년 · 한 일 …)이 보인다(설명회 틀 글이 틀 화면으로 열리는 것과 같게).
+    const factsTpl = template && isFactsTemplate(template) ? template : null;
+    const facts: StoryFields | null = factsTpl ? storyFields({ template: factsTpl, initial: start.templateData, onChange: () => changed() }) : null;
+    if (facts) form.append(facts.el);
+
     // ── 본문 + 서식 버튼(../editor/body-field.ts — 글 만들기 화면과 같은 조각)
     const bodyBox = bodyField({ value: start.body, onEdit: () => changed(), onPhoto: () => photos.pick(true) });
     const bodyArea = bodyBox.area;
@@ -526,8 +533,17 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         : null;
     /** 사진이 가리기를 거치는 글(센터 이야기) */
     const masked = maskedPhotos(type, template);
-    const templateData = (): Record<string, unknown> | null => {
-      const base = classes ? { ...classes.data() } : keptData;
+    /**
+     * 요점 상자 틀 자료: 틀 칸 값 + 이 화면에 칸이 없는 정리 그림(points · timeline)은 연 그대로. raw 면 칸에 보이는 그대로(기기 보관 —
+     * 걸린 값도 잃지 않게), 아니면 검사를 거친 저장 값(post-template.ts factsSaveData — 걸리면 null, 저장 전에 act 가 막는다).
+     */
+    const factsBase = (raw: boolean): Record<string, unknown> | null => {
+      if (!facts || !factsTpl) return null;
+      const visuals = Object.fromEntries(Object.entries(keptData ?? {}).filter(([k]) => k === 'points' || k === 'timeline'));
+      return raw ? { ...visuals, ...facts.form() } : (factsSaveData(factsTpl, { ...visuals, ...facts.value() }) as Record<string, unknown> | null);
+    };
+    const templateData = (raw = false): Record<string, unknown> | null => {
+      const base = classes ? { ...classes.data() } : facts ? factsBase(raw) : keptData;
       if (!masked) return base;
       const rest: Record<string, unknown> = { ...(base ?? {}) };
       delete rest.photo_checks;
@@ -793,7 +809,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         consent: consent.checked,
       },
       template,
-      templateData: templateData(),
+      templateData: templateData(true),
       cover,
       images: photos.images(),
       files,
@@ -960,6 +976,11 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         return showError(errorBox, bad.map(([, m]) => m).join(' '), null, bad);
       }
       if (photos.busy()) return fail('사진을 올리는 중입니다. 다 올라간 뒤 다시 누르세요.');
+      // 요점 상자 틀 칸: 글 만들기 화면과 같은 검사(post-template.ts validateFacts). 임시저장은 넣은 값이 있는데 걸릴 때만 막는다(걸린 값은 저장되지 않아 사라지므로).
+      if (facts && !facts.check().ok && (next !== 'draft' || facts.filled())) {
+        const at = facts.reveal();
+        return fail(at?.message ?? '틀 칸을 고치세요.', at?.el ?? null);
+      }
       // 틀 자료(반 목록 · 소식지 자료)가 모양에 맞지 않으면 임시저장만 된다. 방문자 화면은 본문만 그리게 되므로 확인 요청 · 공개 전에 고친다.
       // 모든 저장 길이 같은 관문(../template-gate.ts)을 거친다. 소식지는 이 화면에 입력 칸이 없으므로 글 만들기 화면에서 고친다.
       const gated = next === 'draft' ? null : templateGate({ template, template_data: templateData(), newsletter_month: row?.newsletter_month });
