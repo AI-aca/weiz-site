@@ -319,6 +319,19 @@ export function fixBlock(text: string, where: string, ctx: { sent: string; answe
   return tone ? MF_FIX_TEXT.still(tone.why) : null;
 }
 
+/** ③ [이어서 글 만들기]를 막은 까닭(screens/make-from.ts) */
+export type MfBlock = 'names' | 'pending' | 'month';
+
+/**
+ * 막힌 뒤 다시 그릴 때 맨 아래 오류 글을 어떻게 할까: 까닭이 풀렸으면 clear(지움), 노란 칸이 남았으면 그 수로 고친 글, 아니면 keep.
+ * now = 지금 남은 것(답 안 한 이름 물음 수 · 확인 안 한 노란 칸 수 · 소식지 달이 있는가)
+ */
+export function blockAfter(by: MfBlock, now: { names: number; pending: number; month: boolean }): { clear: true } | { clear: false; pending: number | null } {
+  if (by === 'names') return now.names > 0 ? { clear: false, pending: null } : { clear: true };
+  if (by === 'pending') return now.pending > 0 ? { clear: false, pending: now.pending } : { clear: true };
+  return now.month ? { clear: true } : { clear: false, pending: null };
+}
+
 /** 학교 이름 목록 읽기 상한(서버 ai-extract/index.ts schoolNames 와 같음) */
 export const SCHOOL_READ_LIMIT = 2000;
 
