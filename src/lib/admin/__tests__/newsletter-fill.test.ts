@@ -136,6 +136,21 @@ test('W-D 일정 메모: 한 줄에 하나 → 일정 줄(날짜 · 종류 · �
   assert.equal(v.ok, true, JSON.stringify(v.problems));
 });
 
+test('W-D 일정 메모: 종류 낱말이 섞인 줄은 종류 칸도 노란 칸(종류 짐작) — 낱말 하나뿐인 줄은 확정', () => {
+  const memo = '3/12 영재원 대비 설명회 (모의 면접 포함)\n3/20 단원 평가\n3/5 발표회 리허설, 휴원 아님';
+  const p = scheduleFillFromMemo(memo, [], MONTH).plan!;
+  assert.deepEqual(p.events.map((e) => [e.start, e.kind]), [['2027-03-12', 'event'], ['2027-03-20', 'exam'], ['2027-03-05', 'event']]);
+  assert.equal(p.marks.get(0)!.kind!.state, 'guess');
+  assert.deepEqual(p.marks.get(0)!.kind!.guess, ['kind']);
+  assert.equal(p.marks.get(1)!.kind!.state, 'filled');
+  assert.equal(p.marks.get(2)!.kind!.state, 'guess');
+  assert.equal(p.guesses, 2);
+  assert.deepEqual(nlOpenGuesses(p.marks, p.events), [{ i: 2, f: 'kind' }, { i: 0, f: 'kind' }]);
+  // 종류를 손으로 고르면 노란 칸이 풀린다
+  const ev = p.events.map((e, i) => (i === 0 ? { ...e, kind: 'exam' as const } : e));
+  assert.deepEqual(nlOpenGuesses(p.marks, ev), [{ i: 2, f: 'kind' }]);
+});
+
 test('W-D 일정 메모: 한 줄에 날짜 둘 · 종류 낱말 없음(메모에 없음) · 요일 다름(노란 칸) · 달 밖 · 전화번호', () => {
   const memo = '3/2 개강, 3/20 단원평가\n3/9 반 편성 안내\n3/3(월) 특강\n4/2 설명회\n3/25 보강 010-1234-5678';
   const p = scheduleFillFromMemo(memo, [], MONTH).plan!;

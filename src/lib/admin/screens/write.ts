@@ -581,6 +581,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
   /** 원장님이 확인 대기 · 공개 소식지를 고치는 중(임시저장 없음 — 임시저장은 방문자 화면에서 내리는 것) */
   const fixing = (): boolean => isOwner && row !== null && statusOf(row) !== 'draft';
+  /** 원장님이 연 공개 글(설명회·간담회는 짝 칸에서 내린다) */
+  const canUnpublish = (): boolean => isOwner && row !== null && statusOf(row) === 'published' && row.template !== 'event_notice';
   /**
    * 마지막 버튼: 원장님이 확인 대기 · 공개 글을 고칠 때는 [고쳐서 공개] 하나(글쓰기 화면 · 확인 대기 화면과 같은 이름 — 송도 샘플 2026-12-16,
    * 예전에는 공개 글이면 [저장]이었다). 공개 글을 고친 뒤 안내(다시 빌드 뒤 바뀜)는 그대로 wasPublished 로 가른다.
@@ -770,6 +772,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     delete rest.photo_checks;
     return { ...rest, photo_checks: orderChecks(state.images.map((i) => i.url), state.checks) };
   }
+  /** 요점 상자 자료 가운데 입력 칸이 없는 정리 그림(points · timeline) — 다시 저장할 때 잃지 않게 */
+  function factsVisuals(data: unknown): Record<string, unknown> {
+    const r = data && typeof data === 'object' && !Array.isArray(data) ? (data as Record<string, unknown>) : {};
+    return Object.fromEntries(Object.entries(r).filter(([k]) => k === 'points' || k === 'timeline'));
+  }
   /** 저장할 틀 자료: 반 목록 · 소식지 틀이면 그 자료, 요점 상자 틀이면 factsSaveData(아는 칸만, 넣은 값이 없거나 걸리면 null), 자료 없는 틀이면 null. 센터 이야기 글은 사진 가림 기록을 붙인다(withChecks) */
   function tdata(): Record<string, unknown> | null {
     const data = rawTdata();
@@ -780,9 +787,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     // 입시정보: 입력 칸 값에서 빈 줄을 버리고 아는 칸만(../editor/admission-fields.ts admissionClean — 참고 자료 · 메모는 들어 있지 않다)
     if (state.template === 'admission_info') return admissionClean(admissionRaw(state.templateData)).data as unknown as Record<string, unknown>;
     // 입력 조각과 같은 손질(앞뒤 빈칸 · 빈 줄 뺌)을 거친 값으로 — 검사(problems)와 저장이 같은 값을 본다
+    // 이 화면에 칸이 없는 정리 그림(points · timeline)은 연 값 그대로 함께 넣는다(다시 저장해도 잃지 않게)
     // 수업 살펴보기 [참고](template_data.concept — 칸 조각 밖 자료)는 손질 뒤에 다시 붙인다(../editor/look-concept.ts — 저장 때 사라지지 않게)
     if (isFactsTemplate(state.template)) {
-      const saved = factsSaveData(state.template, factsValue(state.template, factsFrom(state.template, state.templateData))) as Record<string, unknown> | null;
+      const value = factsValue(state.template, factsFrom(state.template, state.templateData));
+      const saved = factsSaveData(state.template, { ...factsVisuals(state.templateData), ...value }) as Record<string, unknown> | null;
       return state.template === 'class_look' ? withConcept(saved, state.templateData) : saved;
     }
     const kind = TEMPLATES[state.template].data;
@@ -1855,8 +1864,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         template: factsTpl,
         initial: state.templateData,
         onChange: () => {
+          // 이 화면에 칸이 없는 정리 그림(points · timeline)은 연 그대로 둔다(글쓰기 화면 posts.ts factsBase 와 같음)
           // 칸 조각은 아는 칸만 돌려준다 — 수업 살펴보기 [참고](concept)는 앞 자료에서 옮긴다(../editor/look-concept.ts)
-          state.templateData = keepConcept(panel.value(), state.templateData);
+          state.templateData = keepConcept({ ...factsVisuals(state.templateData), ...panel.value() }, state.templateData);
           changed();
         },
       });
@@ -2782,6 +2792,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       footer([
         btn('이전', 'prev', () => go('preview')),
         ...(fixing() ? [] : [btn('임시저장', 'draft', () => void saveDraftToServer())]),
+        // 원장님 공개 글(소식지 · 입시정보): 글쓰기 화면(posts.ts 공개 글 [내리기] [고쳐서 공개])과 같게 [내리기]. 설명회·간담회는 짝 칸(pairManage)에서 내린다
+        ...(canUnpublish() ? [btn(ACTION_LABEL.unpublish, 'unpublish', () => void unpublish())] : []),
         btn(final === 'fix-publish' ? fixLabel() : ACTION_LABEL[final], final, () => void submit(), true),
       ]),
     );
@@ -3254,6 +3266,22 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     for (const url of all) if (url) await removeMedia(ctx.supabase, url);
     toast(DONE_TEXT.delete);
     location.assign(LIST_HREF.notice);
+  }
+
+  /** 원장님이 공개 글을 내린다(임시저장으로, 글쓰기 화면 posts.ts 의 [내리기]와 같은 요청 — 상태만 바꾼다. 고친 내용은 저장하지 않는다) */
+  async function unpublish(): Promise<void> {
+    if (!row || !canUnpublish()) return;
+    if (!window.confirm('내릴까요? 방문자 화면에서 이 글이 빠집니다. 이 화면에서 고친 내용은 저장하지 않습니다.')) return;
+    setBusy(true);
+    const result = await updatePostIfSame(ctx.supabase, row, statusPayload('unpublish'));
+    if (result.error) return fail(errorText(result.error));
+    row = result.data as Row;
+    state = fromRow(row);
+    dirty = false;
+    clearDraft(keyNow());
+    afterRequest = false;
+    toast(DONE_TEXT.unpublish);
+    go('info');
   }
 
   async function cancel(): Promise<void> {

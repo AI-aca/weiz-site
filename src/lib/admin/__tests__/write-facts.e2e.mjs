@@ -379,6 +379,31 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
     });
   }
 
+  // 2차(PR #167 보고 "원래 있던 문제"): 글 만들기 화면(write.ts)에서 틀 글을 다시 저장해도 정리 그림(points · timeline)을 잃지 않는다
+  await scenario('요점 상자 틀 360px 글 만들기 화면에서 다시 저장: 칸이 없는 정리 그림(points · timeline)은 그대로 실린다', async () => {
+    const page = await newPage(360);
+    const visuals = { points: ['[가짜] 요점 하나', '[가짜] 요점 둘'], timeline: [{ date: '2027-03-02', label: '[가짜] 휴원 시작' }, { date: '2027-03-05', end_date: '2027-03-06', label: '[가짜] 보강' }] };
+    const row = {
+      id: 74, type: 'notice', center_id: 'songdo', category: null, title: '[가짜] 임시저장 일반 공지', summary: '', body: '[가짜] 본문입니다.', images: [], attachments: [],
+      cover_url: null, pinned: false, consent_confirmed: false, status: 'draft', published_at: null, updated_at: '2026-12-15T00:00:00Z', created_at: '2026-12-14T00:00:00Z',
+      requested_at: null, reviewed_at: null, return_reason: null, author_id: MANAGER.id, requested_by: null, template: 'general_notice',
+      template_data: { kind: '휴원', place: '[가짜] 3층', ...visuals },
+    };
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [row] } });
+    await page.goto(`${base}/admin/write/?id=74`);
+    await page.locator('[data-write-step="info"] [data-story-fields]').waitFor();
+    // 칸을 고친 뒤(입력 값이 state 로 바로 들어가는 길) 임시저장
+    await page.getByLabel('장소').fill('[가짜] 4층 강의실');
+    await page.getByRole('button', { name: '임시저장' }).click();
+    await page.getByText('임시저장했습니다', { exact: false }).first().waitFor();
+    const patch = log.find((l) => l.method === 'PATCH' && l.table === 'posts');
+    assert.ok(patch, '임시저장 요청이 없습니다');
+    assert.equal(patch.body.template_data.place, '[가짜] 4층 강의실');
+    assert.equal(patch.body.template_data.kind, '휴원');
+    assert.deepEqual(patch.body.template_data.points, visuals.points);
+    assert.deepEqual(patch.body.template_data.timeline, visuals.timeline);
+  });
+
   await scenario('요점 상자 틀: 화면 글자(틀 설명 · 칸 안내) 말투 — 해요체 · 금지 부탁 어미 · 느낌표 없음', async () => {
     const page = await newPage(390);
     await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });

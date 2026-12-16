@@ -230,6 +230,30 @@ export async function nameCheckScenarios({ scenario, newPage, ref, base }) {
     });
   }
 
+  // 2차(채점 B6): 글 만들기 화면(write.ts goNameFix)도 낱말이 든 틀 칸으로 간다(본문 칸 아님)
+  await scenario('사람 이름 360px 글 만들기 운영실 일반 공지: 장소 칸의 낱말 [이름입니다 · 고치러 가기] → 장소 칸 초점(본문 칸 아님)', async () => {
+    const page = await newPage(360, { height: 800 });
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true });
+    await page.goto(`${base}/admin/write/?from=notice`);
+    await page.locator('[data-template="general_notice"]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    await page.getByLabel('제목').fill('[가짜] 교실 옮김 안내');
+    await page.locator('[data-write-step] [data-field="body"]').fill('[가짜] 이번 주부터 교실을 옮깁니다.');
+    const place = page.locator('[data-fact-input="place"]');
+    if (!(await place.isVisible())) await page.locator('[data-write-step="info"] details:has([data-fact-input="place"]) > summary').click();
+    await place.fill('[가짜] 윤가온 학생 반 옆 교실');
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor();
+    await page.locator('[data-write-check] [data-name-hit="윤가온"] [data-action="name-yes"]').click();
+    await page.locator('[data-write-step="info"]').waitFor();
+    await page.getByText('"윤가온" — 사람 이름이면 지우거나', { exact: false }).first().waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), null, '본문 · 제목 칸으로 갔습니다');
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-fact-input')), 'place', '장소 칸에 초점이 없습니다');
+    await shot(page, 'write-fix-place-360.png');
+  });
+
   // 항목 12: 글쓰기 #new 에서 "이름이 아닙니다" 답 기록에 실패하면 다른 화면과 같은 안내(글은 저장되고 확인 대기에서 다시 묻는다)
   await scenario('사람 이름 360px 글쓰기 #new 운영실: 답 기록 실패(권한) — 확인 요청은 되고 "답을 저장하지 못했습니다" 안내가 보인다', async () => {
     const page = await newPage(360);

@@ -108,6 +108,27 @@ export async function writeConceptScenarios({ scenario, newPage, ref, base }) {
     });
   }
 
+  // #174 · #176 병합: 글 만들기 화면에서 틀 글을 다시 저장해도 칸이 없는 정리 그림(points · timeline)과 [참고](concept)가 모두 남는다
+  await scenario('[참고] 360px 글 만들기 다시 저장: 칸을 고치고 임시저장해도 points · timeline · concept 셋 다 그대로', async () => {
+    const page = await newPage(360);
+    await fakeImages(page);
+    const visuals = { points: ['[가짜] 요점 하나', '[가짜] 요점 둘'], timeline: [{ date: '2027-03-02', label: '[가짜] 관찰 시작' }] };
+    const row = lookRow(73, 'draft');
+    row.template_data = { ...row.template_data, ...visuals };
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [row], post_sources: [] } });
+    await page.goto(`${base}/admin/write/?id=73`);
+    await page.locator('[data-write-step="info"] [data-story-fields]').waitFor();
+    await page.locator('[data-fact="lesson"] [data-fact-input]').fill('[가짜] 물의 상태 변화를 다시 본 수업');
+    await page.getByRole('button', { name: '임시저장' }).click();
+    await page.getByText('임시저장했습니다', { exact: false }).first().waitFor();
+    const saved = patches(log).at(-1)?.body;
+    assert.ok(saved, '임시저장 요청이 없습니다');
+    assert.equal(saved.template_data.lesson, '[가짜] 물의 상태 변화를 다시 본 수업');
+    assert.deepEqual(saved.template_data.points, visuals.points, 'points 가 사라졌습니다');
+    assert.deepEqual(saved.template_data.timeline, visuals.timeline, 'timeline 이 사라졌습니다');
+    assert.deepEqual(saved.template_data.concept, CONCEPT, '[참고]가 바뀌었거나 사라졌습니다');
+  });
+
   await scenario('[참고] 빼기 360px: 한 번 묻고 빼면 확인 칸이 사라지고 확인 요청 저장에 concept 없음', async () => {
     const page = await newPage(360);
     await fakeImages(page);

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX_CLASSES } from '../../post-template.ts';
 import { readExtracted } from '../make-from-read.ts';
-import { MF_NL_TEXT, nlFromExtract, pickMonth, scheduleKindOf } from '../make-from-nl.ts';
+import { MF_NL_TEXT, nlFromExtract, pickMonth, scheduleKindOf, scheduleKindRead } from '../make-from-nl.ts';
 import { MF_CLASS_TEXT, findClassTable, readClassTable } from '../make-from-classes.ts';
 import { ASK_MAX, CLASS_REQUIRED, askLines, beforeAsks, missingAsks, tooThin } from '../make-from-ask.ts';
 import { readClasses, readMemo, readSchedule } from '../memo-parse.ts';
@@ -85,12 +85,21 @@ test('소식지 채우기: 한도를 넘는 일정 · 큰 표 · 긴 글은 자�
   assert.ok(r.yellow.includes('nl.e.0.title'));
 });
 
-test('일정 종류 낱말: readSchedule 과 같은 규칙(가장 앞 낱말) — 소식지 채우기와 메모 읽기가 같은 종류를 고른다', () => {
+test('일정 종류 낱말: readSchedule 과 같은 규칙(본 내용의 가장 뒤 낱말, 섞이면 짐작) — 소식지 채우기와 메모 읽기가 같은 종류를 고른다', () => {
   for (const label of ['[가짜] 개강 및 납부', '[가짜] 교육비 납부', '[가짜] 학부모 모임', '[가짜] 3월 시험 · 휴원', '']) {
     const memo = readSchedule(`3월 5일 ${label}`, OPTS).items[0]?.kind?.value ?? null;
     assert.equal(scheduleKindOf(label), memo, label);
   }
-  assert.deepEqual(['[가짜] 개강 및 납부', '[가짜] 교육비 납부', '[가짜] 학부모 모임'].map(scheduleKindOf), ['term', 'pay', null]);
+  // 종류 낱말이 섞인 줄은 짐작(노란 칸), 한 종류뿐인 줄은 확정 — 줄 앞 머리표 "[가짜]"는 덧붙인 설명이 아니다
+  assert.deepEqual(['[가짜] 개강 및 납부', '[가짜] 교육비 납부', '[가짜] 학부모 모임'].map(scheduleKindRead), [
+    { kind: 'pay', guess: true },
+    { kind: 'pay', guess: false },
+    { kind: null, guess: false },
+  ]);
+  const r = nlFromExtract(readExtracted({ facts: { dates: [D('2027-03-05', '[가짜] 개강 및 납부'), D('2027-03-06', '[가짜] 교육비 납부')] } }));
+  assert.deepEqual(r.data.events.map((e) => e.kind), ['pay', 'pay']);
+  assert.ok(r.yellow.includes('nl.e.0.kind'), '섞인 줄의 종류는 노란 칸');
+  assert.ok(!r.yellow.includes('nl.e.1.kind'), '한 종류뿐인 줄은 확정');
 });
 
 // ── 반 표 읽기 ─────────────────────────────────────────

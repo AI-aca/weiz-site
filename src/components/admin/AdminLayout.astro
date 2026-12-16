@@ -1525,6 +1525,12 @@ const { title, active, bare = false } = Astro.props;
     margin-top: 0;
   }
 
+  /* 노란 칸(날짜 짐작 · 종류 짐작)은 줄 전체 — 둘째 칸이 오른쪽 열(auto)로 들어가 제목 열 폭이 0 이 되지 않게 */
+  .adm-nl-evcard > .adm-nl-markslot {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
   .adm-nl-evcard__meta {
     display: flex;
     flex-wrap: wrap;
