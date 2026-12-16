@@ -54,6 +54,7 @@ export const UNREAD_TEXT = {
   otherSubject: '우리 센터 과목(수학 · 과학)이 아닙니다.',
   longName: '반 이름이 40자를 넘어 읽지 않았습니다.',
   noDate: '날짜가 없어 일정으로 읽지 않았습니다.',
+  notClass: '과목 · 학년 · 요일 · 시간 가운데 둘 이상이 없어 반으로 넣지 않았습니다.',
 } as const;
 export type UnreadReason = keyof typeof UNREAD_TEXT;
 
@@ -1141,16 +1142,23 @@ function settle(text: string, items: Item[], start: number, end: number): ClassR
   return c;
 }
 
+/** 반 줄로 볼 조건: 과목 · 학년 · 요일 · 시작 시간 가운데 둘 이상 */
+const CLASS_LINE_FIELDS: readonly ClassField[] = ['subject', 'grade', 'days', 'start_time'];
+const classLike = (g: readonly Item[]) => new Set(g.map((x) => x.field).filter((f) => CLASS_LINE_FIELDS.includes(f))).size >= 2;
+
 /**
  * 반 나누기: 반 이름 또는 (이름 · 대상 밖의) 학년이 나오면 새 반을 연다 — 지금 반에 이미 이름(이름이 나온 경우) ·
  * 학년(학년이 나온 경우)이 있을 때만. 첫 반 앞의 값은 반이 하나면 그 반에, 여럿이면 그 칸이 빈 반마다 "shared" 짐작으로 넣는다.
+ * 반이 둘 이상 열린 메모에서 반 줄로 볼 조건(classLike)을 못 채운 묶음은 반으로 만들지 않고 unread(notClass)에 줄을 남긴다.
+ * 그 묶음이 첫 반 앞(머리 줄 — "2027년 1월 개강반 (모두 1월 4일 개강)")이면 반 이름을 뺀 값(공통 개강일 등)을
+ * 첫 반 앞의 값처럼 칸이 빈 반마다 "shared" 짐작(노란 칸)으로 넣는다.
  */
 export function readClasses(memo: string, opts: ReadOptions): ClassesRead {
   const read = readMemo(memo, opts);
   if (read.status !== 'read') return { read, classes: [] };
   const items = itemsOf(read);
   const lead: Item[] = [];
-  const groups: Item[][] = [];
+  let groups: Item[][] = [];
   for (const it of items) {
     const cur = groups.at(-1);
     const has = (f: ClassField) => !cur || cur.some((x) => x.field === f);
@@ -1160,7 +1168,32 @@ export function readClasses(memo: string, opts: ReadOptions): ClassesRead {
     else lead.push(it);
   }
   const span = (list: Item[]) => [Math.min(...list.map((x) => x.f.start)), Math.max(...list.map((x) => x.f.end))] as const;
-  if (groups.length <= 1) {
+  let demoted = false;
+  if (groups.length > 1) {
+    const keep: Item[][] = [];
+    for (const g of groups) {
+      if (classLike(g)) {
+        keep.push(g);
+        continue;
+      }
+      demoted = true;
+      // 읽지 않은 줄: 그 묶음이 든 줄 전체(앞뒤 빈칸 · 머리 기호 뺀 것)
+      const [gs, ge] = span(g);
+      const ls = read.text.lastIndexOf('\n', gs - 1) + 1;
+      const nl = read.text.indexOf('\n', ge);
+      const line = trimmedFound(read.text, ls, nl < 0 ? read.text.length : nl);
+      if (line) {
+        // 그 줄 안의 다른 안내("2027년 1월" 날 없는 달 등)는 줄 하나로 묶어 한 번만 보인다
+        read.unread = read.unread.filter((u) => !(u.start >= line.start && u.end <= line.end));
+        read.unread.push({ start: line.start, end: line.end, quote: line.quote, reason: 'notClass' });
+      }
+      if (!keep.length) lead.push(...g.filter((x) => x.field !== 'name'));
+    }
+    groups = keep;
+    read.unread.sort((a, b) => a.start - b.start);
+  }
+  if (demoted && !groups.length) return { read, classes: [] };
+  if (groups.length <= 1 && !demoted) {
     const all = [...lead, ...(groups[0] ?? [])].sort((a, b) => a.f.start - b.f.start);
     if (!all.length) return { read, classes: [] };
     const [s, e] = span(all);

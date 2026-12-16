@@ -594,6 +594,40 @@ test('설명회 메모: 일시 · 장소 · 대상 · 정원', () => {
   assert.deepEqual(two.conflicts, ['date']);
 });
 
+test('반 메모 머리 줄: 과목 · 학년 · 요일 · 시간 가운데 둘 이상이 없는 줄은 반이 아니라 "읽지 않은 줄", 공통 개강일은 빈 반에 노란 칸으로', () => {
+  // 송도 샘플(2026-12-16) 메모 꼴: 머리 줄이 반 이름 "개강반"인 빈 반 1이 되던 것
+  const m = '2027년 1월 개강반 (모두 1월 4일 개강)\n초5 수학 사고력반 월 수 16:00-17:30\n초6 수학 심화반 화 목 17:00-18:30 1월 11일 개강\n중1 과학 개념반 금 18:00-19:40';
+  ALL.add(m);
+  const r = readClasses(m, O);
+  assert.deepEqual(
+    r.classes.map((c) => [c.name?.value, c.start_date?.value, c.start_date?.guess.includes('shared') ?? false]),
+    [
+      ['초5 수학 사고력반', '2027-01-04', true],
+      // 줄에 제 개강일이 있으면 그것(머리 줄 값으로 덮지 않음, 노란 칸 아님)
+      ['초6 수학 심화반', '2027-01-11', false],
+      ['중1 과학 개념반', '2027-01-04', true],
+    ],
+  );
+  // 머리 줄은 한 줄로만 알린다(줄 안의 "1월" 날 없는 달 안내는 묶음)
+  assert.deepEqual(r.read.unread.map((u) => [u.quote, u.reason]), [['2027년 1월 개강반 (모두 1월 4일 개강)', 'notClass']]);
+  assert.ok(UNREAD_TEXT.notClass.includes('둘 이상'));
+  // 반 이름 "개강반"은 다른 반에 퍼지지 않는다
+  assert.ok(r.classes.every((c) => c.name?.value !== '개강반'));
+});
+
+test('반 메모: 반 사이의 반 줄이 아닌 줄도 반으로 만들지 않는다 · 반이 하나인 메모는 지금처럼', () => {
+  const m = '중1 수학 심화반 월 수 17:00\n교재 안내반\n중2 과학 실험반 화 목 18:00';
+  ALL.add(m);
+  const r = readClasses(m, O);
+  assert.deepEqual(r.classes.map((c) => c.name?.value), ['중1 수학 심화반', '중2 과학 실험반']);
+  assert.deepEqual(r.read.unread.map((u) => [u.quote, u.reason]), [['교재 안내반', 'notClass']]);
+  // 머리 줄 뒤 값은 첫 반 앞이 아니면 다른 반에 퍼지지 않는다
+  assert.equal(r.classes[1].start_date, undefined);
+  // 반 하나(이름 + 개강일만)는 지금처럼 그 반으로 읽는다
+  const one = readClasses('심화반 3월 2일 개강', O);
+  assert.deepEqual(one.classes.map((c) => [c.name?.value, c.start_date?.value]), [['심화반', '2027-03-02']]);
+});
+
 // ── 소식지 일정 줄 ───────────────────────────────────
 
 test('소식지: 한 줄에 일정 하나 · 한 줄에 여럿 · 범위 · 종류 낱말 · 날짜 없는 줄', () => {
