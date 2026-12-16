@@ -746,7 +746,7 @@ const NOUNS = new Set(
       '진도 교육과정 커리큘럼 시간표 반편성 분반 레벨 레벨테스트 진단평가 입학테스트 테스트 시험지 답안지 정답 오답 해설 해답 ' +
       '가짜 진짜 덕분 때문 눈높이 자리 역할 시범 의견 예시 경력 발문 실명 주간 중심 전통 추천사 문해력 연산력 정기 정기상담 강연회 사례집 연수회 전화 번호 전화번호 대표전화 대표번호 결과 성과 사례 후기 소감 각오 포부 비결 노하우 팁 원칙 기준 규칙 질서 예절 위생 식사 간식 휴식 놀이터 길잡이 놀이 물놀이 먹이 해돋이 옷걸이 책꽂이 목걸이 고양이 자기주도 학습자 학습량 학습시간 공부량 공부시간 수업시간 쉬는시간 점심시간 저녁시간 방과후 하교후 등교전 ' +
       // 과학 · 수학 수업 낱말 가운데 "…이"로 끝나 이름 + 이 꼴과 겉모양이 같은 명사(사전 낱말 — class_look 실제 시험 헛물음)
-      '삼발이 모눈종이 거름종이 색종이 기름종이 쇠붙이 달팽이 지렁이 올챙이 원숭이 넓이 겉넓이 밑넓이 ' +
+      '소금 삼발이 모눈종이 거름종이 색종이 기름종이 쇠붙이 달팽이 지렁이 올챙이 원숭이 넓이 겉넓이 밑넓이 ' +
       // 호칭을 품은 낱말(호칭 자리로 읽지 않게 — titleSites 가 붙인 낱말 전체를 먼저 본다)
       '조건 사진 방향 밀착 진학상담 진로상담 진학특강 유형문제 실험실 목록 게시판 좌석 대학생 중학생 고등학생 초등학생 유학생 여학생 남학생 전학생 휴학생 복학생 아가씨 아저씨 사모님 손님 형님 누님 고객님 회원님 가명 이사'
     ).split(' '),
@@ -1250,6 +1250,11 @@ function isBothPart(w: string): boolean {
   const rest = w.slice(p.length).replace(/^부분/, '');
   return rest === '' || isTail(rest);
 }
+/** 양(兩) 앞말이 이름일 수 있는가: 닫힌 목록 낱말이 아니고, 이름 길이(두 글자 · 성 + 두 글자 · 복성 + 한두 글자)이거나 이름 모양 */
+function nameBeforeBoth(p: string): boolean {
+  if (closedReason(p) !== null) return false;
+  return p.length === 2 || (p.length === 3 && startsWithSurname(p)) || (isSurname2(p) && p.length <= 4) || isNameShape(p);
+}
 function titleSites(v: View): Sites {
   if (v.sites) return v.sites;
   const ws = wordsOf(v);
@@ -1321,8 +1326,8 @@ function titleSites(v: View): Sites {
         continue;
       }
       if (segStart > 0 || k === 0 || ws[k].softBefore) continue;
-      // 띄어 쓴 "양" 뒤에 짝 낱말(끝 · 쪽 · 옆 …)이 오면 양(兩)이다("막대자석 양 끝에")
-      if (oc.title === '양' && w === '양' && k + 1 < ws.length && !ws[k + 1].hardBefore && isBothPart(ws[k + 1].text)) continue;
+      // 띄어 쓴 "양" 뒤에 짝 낱말(끝 · 쪽 · 옆 …)이 오고 앞말이 이름일 수 없으면 양(兩)이다("막대자석 양 끝에"). "김서아 양 손을" · "서아 양 옆에"는 그대로 본다
+      if (oc.title === '양' && w === '양' && k + 1 < ws.length && !ws[k + 1].hardBefore && isBothPart(ws[k + 1].text) && !nameBeforeBoth(ws[k - 1].text)) continue;
       const P = ws[k - 1].text;
       if (HANGUL_WORD.test(P) && P.length <= 5) addPre(k - 1, P, ws[k - 1].start + P.length, ti, oc.title);
       // 괄호 안 낱말이 호칭 바로 앞에 끼면 괄호 앞 낱말도 후보("노카빈(가명) 학생")
@@ -1414,13 +1419,18 @@ function tailVariants(word: string): string[] {
  * 직함 뒤 후보 → 물을 이름(조사 하나를 뗀 것). 닫힌 목록이면 null. attached = 직함에 붙여 씀. title = 앞 직함.
  * 조사는 표의 한 항목 하나만 뗀다(여러 번 떼어 닫힌 낱말을 만들지 않는다 — "담은은이"는 묻는다).
  */
+/** 직함 · 호칭 바로 뒤 낱말의 닫힌 목록 판정 — 자리 조사 끝(PLACE_TAIL)은 쓰지 않는다("선생님 카빈에서 받은 자료"는 묻는다) */
+const closedAfterTitle = (x: string) => {
+  const why = closedReason(x);
+  return why !== null && why !== 'PLACE_TAIL';
+};
 function titleFirstName(word: string, attached: boolean, title: string): string | null {
   if (isMaskedName(word)) return word;
   // 붙여 쓴 합성어가 닫힌 낱말("원생모집" · "학생상담")
   if (attached && closedReason(title + word)) return null;
   const base = stripTail(word);
   // 직함 뒤에서만 닫힌 말(인사 · 드림 · 배상 …)도 이름 모양 문을 지난다("원장 배상"은 묻는다)
-  const closed = (x: string | null) => x !== null && x.length >= 2 && (closedReason(x) !== null || (AFTER_TITLE_ONLY.has(x) && !nameShapeBlocks(x)));
+  const closed = (x: string | null) => x !== null && x.length >= 2 && (closedAfterTitle(x) || (AFTER_TITLE_ONLY.has(x) && !nameShapeBlocks(x)));
   // 낱말 전체가 이름 모양("이해인" = 성 + 이름 글자 둘)이면 조사를 뗀 꼴("이해" + 인)이 닫힌 말이어도 묻는다
   if (closed(word) || (!shapeCore(word) && closed(base))) return null;
   if (base && base.length === 1 && word === `${base}에` && NOUN_ONE.has(base)) return null;
@@ -1435,7 +1445,7 @@ function titleFirstName(word: string, attached: boolean, title: string): string 
 function titleSpacedName(ones: readonly string[], word: string): { name: string; len: number } | null {
   const base = stripTail(word) ?? word;
   if (ones.length === 1 && DEIXIS_1.has(ones[0])) {
-    if (closedReason(word) || (!shapeCore(word) && closedReason(base))) return null;
+    if (closedAfterTitle(word) || (!shapeCore(word) && closedAfterTitle(base))) return null;
     if (NUMBER_1.has(ones[0]) && isCounterWord(word)) return null;
   }
   const name = ones.join('') + base;
@@ -1460,11 +1470,8 @@ function bareNameOf(w: string): { name: string; withI: boolean } | null {
   }
   return null;
 }
-/** 목적어(을 · 를) · 꾸밈말(-게) 바로 뒤의 "…이는"은 활용형이다("물체를 움직이는" · "쉽게 움직이는" — 이름 + 이는 은 앞 낱말이 목적어 · 꾸밈말이 아니다). 이름 모양이면 그대로 묻는다 */
-const PREDICATE_PREV = /(?:을|를|게)$/;
-const predicateI = (n: string, rest: string, prev: string) => rest === '는' && PREDICATE_PREV.test(prev) && !shapeCore(n);
-function bareSites(v: View): { name: string; text: string; word: string; withI: boolean; prev: string; i: number; j: number }[] {
-  const out: { name: string; text: string; word: string; withI: boolean; prev: string; i: number; j: number }[] = [];
+function bareSites(v: View): { name: string; text: string; word: string; withI: boolean; i: number; j: number }[] {
+  const out: { name: string; text: string; word: string; withI: boolean; i: number; j: number }[] = [];
   const ws = wordsOf(v);
   for (let k = 0; k < ws.length; k++) {
     const w = ws[k].text;
@@ -1479,7 +1486,7 @@ function bareSites(v: View): { name: string; text: string; word: string; withI: 
     if (NUMBER_1.has(prev) && isCounterWord(name)) continue;
     const spaced = name.length === 2 && prev.length === 1 && SURNAMES_1.has(prev);
     const i = spaced ? ws[k - 1].start : ws[k].start;
-    out.push({ name, text: spaced ? prev + name : name, word: w, withI, prev, i, j: ws[k].start + name.length });
+    out.push({ name, text: spaced ? prev + name : name, word: w, withI, i, j: ws[k].start + name.length });
   }
   return out;
 }
@@ -2289,7 +2296,6 @@ export function maskInput(text: string, ctx: MaskContext = {}): MaskResult {
     if (closedReason(n) || (b.withI && closedReason(`${n}이`)) || closedReason(b.word) || notNameSet.has(n) || token.has(n)) continue;
     // "…이나"(또는 — "사교육이나" · "폭설이나")는 이름 모양일 때만 묻는다
     if (b.withI && b.word.slice(n.length) === '이나' && !shapeCore(n)) continue;
-    if (b.withI && predicateI(n, b.word.slice(n.length + 1), b.prev)) continue;
     const sp = spanOf(v, b.i, b.j);
     if (suspects.some((s) => sp.start < s.end && s.index < sp.end)) continue;
     suspects.push({ text: b.text, index: sp.start, end: sp.end, why: WHY_SUSPECT.nameI });
