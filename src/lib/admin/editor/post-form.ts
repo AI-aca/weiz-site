@@ -3,7 +3,7 @@
  *   - field(): 이름 + 입력 칸 + 도움말
  *   - showError() · setBusy(): 버튼 줄 위 오류 문구 · 걸린 칸 표시(aria-invalid) · 초점, 버튼 잠금
  *   - postPayload(): 서버에 보내는 글 값(새 글 insert · 고치기 update 같은 칸)
- *   - cleanupMedia(): 저장 뒤 글에서 빠진 옛 파일 · 저장하지 않은 새 파일 정리
+ *   - cleanupMedia(): 저장 뒤 글에서 빠진 옛 파일 · 저장하지 않은 새 파일 정리(공개된 적이 있는 글도 바로 지움 — review.ts mediaToRemove)
  *   - autoStore(): 기기 보관 때(화면이 가려질 때 · 창을 닫을 때 · 로그아웃 직전) + 보관하지 못했을 때 창 닫기 경고, 해제
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -11,6 +11,7 @@ import { h } from '../dom';
 import { revealBox, scrollIntoBand, showFieldErrors } from '../field-error';
 import { removeMedia } from '../media';
 import { draftsStopped } from './draft';
+import { MEDIA_DROP_TEXT, mediaToRemove, type MediaSet } from '../review';
 import type { PostFile, PostImage, PostType } from '../../posts';
 
 /**
@@ -90,18 +91,28 @@ export function postPayload(v: PostValues): Record<string, unknown> {
   };
 }
 
-export interface MediaSet {
-  cover: string | null;
-  images: PostImage[];
-  files: PostFile[];
+export { mediaToRemove, type MediaSet } from '../review';
+
+/**
+ * 공개된 적이 있는 글에서 저장된 파일을 [빼기]했을 때 그 칸 아래 한 줄(MEDIA_DROP_TEXT). 칸마다 하나(사진 · 대표 이미지 · 첨부).
+ * originalOf: 서버에 저장된 값(저장 뒤 바뀌므로 함수). update(지금 칸 값, 공개된 적 있음): 저장하면 실제로 지워질 옛 파일(mediaToRemove 와 같은 판단)이 그 칸에 있을 때만 보인다 — 되돌리면 다시 숨김.
+ */
+export function dropNotes(originalOf: () => MediaSet): { photos: HTMLElement; cover: HTMLElement; files: HTMLElement; update: (now: MediaSet, once: boolean) => void } {
+  const note = (kind: string) => h('p', { class: 'adm-help', role: 'status', 'data-media-drop': kind, hidden: true }, MEDIA_DROP_TEXT);
+  const el = { photos: note('photos'), cover: note('cover'), files: note('files') };
+  const update = (now: MediaSet, once: boolean) => {
+    const original = originalOf();
+    const gone = new Set(once ? mediaToRemove(original, now, []) : []);
+    el.photos.hidden = !original.images.some((i) => gone.has(i.url));
+    el.cover.hidden = !(original.cover && gone.has(original.cover) && !original.images.some((i) => i.url === original.cover));
+    el.files.hidden = !original.files.some((f) => gone.has(f.url));
+  };
+  return { ...el, update };
 }
 
-/** 저장 뒤: 글에서 빠진 옛 파일 · 이번에 올렸지만 글에 넣지 않은 파일을 보관함에서 지운다(실패해도 저장은 끝났다). */
+/** 저장 뒤: mediaToRemove 의 파일을 보관함에서 지운다(실패해도 저장은 끝났다) */
 export async function cleanupMedia(supabase: SupabaseClient, original: MediaSet, kept: MediaSet, fresh: Iterable<string>): Promise<void> {
-  // 사진의 작은 판(thumb)도 원본과 같이 남기고 같이 지운다
-  const keep = new Set([kept.cover, ...kept.images.flatMap((i) => [i.url, i.thumb]), ...kept.files.map((f) => f.url)].filter(Boolean));
-  const old = [original.cover, ...original.images.flatMap((i) => [i.url, i.thumb]), ...original.files.map((f) => f.url), ...fresh];
-  for (const url of new Set(old)) if (url && !keep.has(url)) await removeMedia(supabase, url);
+  for (const url of mediaToRemove(original, kept, fresh)) await removeMedia(supabase, url);
 }
 
 /** 로그아웃 직전에 화면이 쓰던 내용을 보관하게 하는 신호(boot.ts logout 이 보낸다 — 건수를 세기 전에) */

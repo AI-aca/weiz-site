@@ -12,7 +12,8 @@
  * - 저장은 posts 표에 행 하나를 넣거나 고치는 것뿐이다(외부 도구도 같은 방법으로 글을 올릴 수 있게, 화면에만 있는 가공 없음).
  *   공개 시각·수정 시각·요청/확인 시각·작성자는 DB 트리거가 넣는다. 권한은 RLS(can_manage)가 지킨다: 센터 관리자는 자기 센터 글만,
  *   통합 글(입시정보·통합 공지, center_id null)은 통합 관리자만. 화면도 권한에 맞는 선택지만 보여 준다.
- * - 저장하면 글에서 빠진 옛 파일을 지운다(실패해도 글 저장은 유지). 저장하지 않고 나간 글의 새 파일은 기기 보관본이 쓰므로 남기고,
+ * - 저장하면 글에서 빠진 옛 파일을 지운다(실패해도 글 저장은 유지). 공개된 적이 있는 글도 바로 지운다(내려 달라는 요청 — review.ts mediaToRemove).
+ *   저장하지 않고 나간 글의 새 파일은 기기 보관본이 쓰므로 남기고,
  *   보관본을 [버리기]하면 지운다.
  */
 import type { AdminContext, Mount } from '../boot';
@@ -37,7 +38,7 @@ import { classPanel, type ClassPanel } from '../editor/classes';
 import { validateConcept } from '../../post-concept';
 import { TEMPLATES, conceptMode, factsSaveData, isFactsTemplate, isTemplateCode, templateBlockText, templatesFor, type TemplateCode } from '../../post-template';
 import { storyFields, type StoryFields } from '../editor/story-fields';
-import { autoStore, cleanupMedia, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
+import { autoStore, cleanupMedia, dropNotes, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
 import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
@@ -54,6 +55,7 @@ import {
   ACTION_LABEL,
   RULE_TEXT,
   postPlan,
+  publishedOnce,
   returnReason,
   nextStatus,
   sendsContent,
@@ -324,6 +326,10 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       images: row ? toImages(row.images) : [],
       files: row ? toFiles(row.attachments) : [],
     };
+    // 공개된 적이 있는 글에서 저장된 파일을 [빼기]하면 그 칸 아래 한 줄(저장하면 바로 지워짐 — review.ts MEDIA_DROP_TEXT)
+    const drops = dropNotes(() => original);
+    const once = publishedOnce(row);
+    let dropsReady = false;
     const start = restore
       ? {
           center_id: restore.fields.center_id,
@@ -607,6 +613,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       },
     });
     form.append(photos.el);
+    photos.el.append(drops.photos);
 
     // ── 대표 이미지(사진 칸의 [대표로] 또는 따로 올리기)
     const coverBox = h('div', { class: 'adm-media', 'data-cover-box': '' });
@@ -673,6 +680,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         masked ? null : h('label', { for: coverId, class: 'adm-btn adm-file-btn' }, '대표 이미지 따로 올리기'),
         masked ? null : coverInput,
         coverState,
+        drops.cover,
       ),
     );
 
@@ -749,8 +757,11 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         h('label', { for: filesId, class: 'adm-btn adm-file-btn' }, 'PDF 올리기'),
         filesInput,
         filesState,
+        drops.files,
       ),
     );
+    dropsReady = true;
+    drops.update({ cover, images: photos.images(), files }, once);
 
     // ── 상단 고정 · 동의 확인
     const pinnedId = uid('pinned');
@@ -881,6 +892,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     function changed(): void {
       dirty = true;
       errorBox.hidden = true;
+      if (dropsReady) drops.update({ cover, images: photos.images(), files }, once);
       window.clearTimeout(timer);
       timer = window.setTimeout(storeNow, AUTOSAVE_MS);
     }
