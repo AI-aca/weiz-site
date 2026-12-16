@@ -6,7 +6,7 @@
  *   WEIZ_TRIAL_LIVE=yes node scripts/class-look-trial/trial.mjs --live --round 1 --prices <가격표.json>
  *                                                                    설치된 ai-write 를 관리자 시험 계정으로 부름(실제 AI 호출 — 승인된 판만)
  *   --fixtures <폴더>  묶음 폴더(기본 ~/weiz-qa/class-look-fixtures — fixtures.json · photos/)
- *   --only F1,F5       일부 묶음만
+ *   --only F1,F5       일부 묶음만(번 키 F5-2 도 받음 — 그 번만 다시 부르기, 장부 · 상한 셈은 그대로)
  *
  * 세는 것: AI 호출(ai_runs 줄이 생긴 부름) 이번 판 · 누적(live-ledger.json), 토큰(ai_runs 기록), 어림 비용.
  *   부르기 전마다 막이: 한 판 14번 · 누적 42번 · "누적 어림 + 다음 한 번 상한($0.35) > $5.5"(한도 $6 — 값은 lib.mjs 한 곳). 넘으면 그 자리에서 멈춘다.
@@ -283,8 +283,19 @@ export async function main(argv, deps = {}) {
       if (res && res.kind === 'questions') {
         if (item.answerMode === 'answer' || item.answerMode === 'skip') {
           const answers = pickAnswers(f, res.questions, item.answerMode);
-          const r2 = await call(rep, `호출 2(answers · ${item.answerMode === 'skip' ? '모두 건너뜀' : '답함'})`, req({ step: 'answers', facts: res.facts ?? [], answers, nameAnswers }));
+          const label = `호출 2(answers · ${item.answerMode === 'skip' ? '모두 건너뜀' : '답함'})`;
+          const facts = res.facts ?? [];
+          let r2 = await call(rep, label, req({ step: 'answers', facts, answers, nameAnswers }));
           if (rep.calls.length) rep.calls[rep.calls.length - 1].answers = answers;
+          // 답 걸음의 입력 이름 물음도 첫 걸음처럼 한 번 답하고 이어 간다(앞서 답한 것과 합침)
+          if (r2 && r2.reason === 'confirm' && r2.run_id === null && Array.isArray(r2.suspects) && r2.suspects.length) {
+            const more = answerInputNames(f, r2.suspects);
+            nameAnswers = { names: [...new Set([...(nameAnswers?.names ?? []), ...more.names])], not_names: [...new Set([...(nameAnswers?.not_names ?? []), ...more.not_names])] };
+            rep.calls[rep.calls.length - 1].nameAnswers = nameAnswers;
+            rep.calls[rep.calls.length - 1].nameWords = r2.suspects.map((s) => s.text);
+            r2 = await call(rep, `${label.slice(0, -1)}, 이름 답)`, req({ step: 'answers', facts, answers, nameAnswers }));
+            if (rep.calls.length) rep.calls[rep.calls.length - 1].answers = answers;
+          }
           if (r2) res = r2;
         } else {
           rep.steps.push('물음 받음 — 답하지 않음(되묻기 없이 완성이 목표인 묶음, 호출 아낌)');

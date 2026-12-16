@@ -213,3 +213,36 @@ test('끊긴 뒤 다시 돌리기(1판 F5-2 · 장부 빠짐 · summary 덮어�
   const md = readFileSync(path.join(r2.runDir, 'summary.md'), 'utf8');
   assert.ok(md.includes('| F1-1 |') && md.includes('| F1-2 |') && md.includes('이어 돌림 2번'), md);
 });
+
+test('답 걸음에서 입력 이름 물음(name_confirm)이 오면 묶음으로 한 번 답하고 이어 감(앞선 답과 합침)', async () => {
+  const dir = setup({ mixed: true });
+  const fx = JSON.parse(readFileSync(path.join(dir, 'fixtures.json'), 'utf8'));
+  fx.fixtures[0].answer_runs = ['answer', 'answer'];
+  writeFileSync(path.join(dir, 'fixtures.json'), JSON.stringify(fx));
+  const bodies = [];
+  let nextRun = 1;
+  const factory = async () => ({
+    login: async () => true,
+    limits: async () => ({ enabled: true }),
+    upload: async () => `https://example.invalid/storage/v1/object/public/media/songdo/posts/2026/${crypto.randomUUID()}.webp`,
+    fakeUrl: () => 'https://example.invalid/x.webp',
+    findPost: async () => null,
+    createPost: async () => 1,
+    savePost: async () => {},
+    invoke: async (body) => {
+      bodies.push(body);
+      if (body.step === 'first') return { ok: true, kind: 'questions', run_id: nextRun++, facts: [], questions: [{ id: 'q1', text: '[가짜] 무엇을 했나요?' }] };
+      if (!body.name_answers) return { ok: false, reason: 'confirm', code: 'name_confirm', run_id: null, suspects: [{ text: '예시' }, { text: '막대' }] };
+      return { ok: true, kind: 'draft', run_id: nextRun++, title: 't', summary: 's', body: '[가짜] 본문', concept: null, parts: { steps: [] }, short: false };
+    },
+    run: async () => ({ tokens_prompt: 1000, tokens_output: 100, tokens_thought: 100 }),
+  });
+  await main(['--fixtures', dir], { env: {}, canonicalDir: dir, makeBackend: factory, fetchText: async () => `[가짜] ${MODEL}`, log: () => {} });
+  // 번마다 first → answers(이름 물음) → answers(이름 답) 3번, 두 번 = 6번
+  assert.deepEqual(bodies.map((b) => [b.step, !!b.name_answers]), [
+    ['first', false], ['answers', false], ['answers', true],
+    ['first', false], ['answers', false], ['answers', true],
+  ]);
+  assert.deepEqual(bodies[2].name_answers, { names: ['예시'], not_names: ['막대'] });
+  assert.deepEqual(bodies[2].data.answers, bodies[1].data.answers);
+});

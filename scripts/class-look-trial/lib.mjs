@@ -74,12 +74,15 @@ export function photoCheckRow(url, p) {
   return { url, faces, boxes, auto: 0, none: faces + boxes === 0 };
 }
 
-/** 한 판 계획: 묶음마다 2번(따로 된 글). F5 는 1번 = 답하는 길, 2번 = 모두 건너뛰는 길 */
+/**
+ * 한 판 계획: 묶음마다 2번(따로 된 글). F5 는 1번 = 답하는 길, 2번 = 모두 건너뛰는 길.
+ * only = 묶음(F5) 또는 번(F5-2) 목록 — 번을 주면 그 번만(한 번만 다시 부르기). 장부 · 상한 셈은 그대로다
+ */
 export function roundPlan(doc, only = null) {
   const out = [];
   for (const f of doc.fixtures) {
-    if (only && !only.includes(f.id)) continue;
     for (let rep = 1; rep <= REPS; rep += 1) {
+      if (only && !only.includes(f.id) && !only.includes(`${f.id}-${rep}`)) continue;
       const answerMode = Array.isArray(f.answer_runs) ? f.answer_runs[rep - 1] ?? 'answer' : 'none';
       out.push({ fx: f.id, rep, key: `${f.id}-${rep}`, answerMode, probe: rep === 1 ? probeFor(f) : null });
     }
@@ -186,6 +189,14 @@ export function sceneRoot(f, n) {
   return cur;
 }
 
+/** 보낸 사진의 고유 장면 수(반복 사진 same_as 를 뿌리로 묶어 센다) */
+export const uniqueScenes = (f) => new Set(sentPhotos(f).map((p) => sceneRoot(f, p.n))).size;
+/** 보낸 사진 가운데 반복 사진이 함께 간 장면 뿌리들 */
+export function repeatedScenes(f) {
+  const roots = sentPhotos(f).map((p) => sceneRoot(f, p.n));
+  return new Set(roots.filter((r, i) => roots.indexOf(r) !== i));
+}
+
 /** 한 묶음 안에 같은 장면(반복 사진)이 둘 이상인 단계: [{ step, photos(원래 번호) }] */
 export function repeatGroups(f, steps) {
   const out = [];
@@ -240,9 +251,13 @@ export function judge({ f, calls, answerMode, probe }) {
     if (sizes.some((n) => n < 1 || n > TARGET.groupMax)) why.push('묶음 0장 또는 5장 이상');
     repeat = repeatGroups(f, steps);
     if (repeat.length) why.push(`반복 사진이 한 묶음에 있음(${repeat.map((r) => `단계${r.step}: 원래 ${r.photos.join('·')}`).join(', ')})`);
+    // 고유 장면 수로 본다(반복 사진을 버린 맞는 결과를 실패로 잡지 않게 — 2판 F3). 반복 사진이 있는 장면에서 한 장만 고른 묶음은
+    // 반복을 버린 것이라 "1장 묶음"으로 세지 않는다
     const sentCount = sentPhotos(f).length;
-    const ones = sizes.filter((n) => n === 1).length;
-    if (sentCount >= TARGET.manyPhotos && steps.length && ones * 2 > steps.length) why.push(`사진 ${sentCount}장인데 묶음 ${steps.length}개 중 ${ones}개가 1장`);
+    const scenes = uniqueScenes(f);
+    const repeated = repeatedScenes(f);
+    const ones = steps.filter((s) => (s.photos ?? []).length === 1 && !repeated.has(sceneRoot(f, originalOf(f, s.photos[0])))).length;
+    if (scenes >= TARGET.manyPhotos && steps.length && ones * 2 > steps.length) why.push(`고유 장면 ${scenes}개 · 사진 ${sentCount}장인데 묶음 ${steps.length}개 중 ${ones}개가 1장`);
     c2 = why.length === 0;
     notes.push(`본문 ${len}자 · 단계 ${steps.length} · 묶은 사진 ${photoCount}장 · 묶음 ${sizes.join('/') || '-'}${short ? ' · 짧게 안내' : ''}`);
     if (why.length) notes.push(`② 실패: ${why.join(' · ')}`);
