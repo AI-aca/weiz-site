@@ -1905,7 +1905,7 @@ test('사진 묶음: 가짜 글 251 · 252 — 360 · 1280 줄 배치 · 칸 비
         assert.ok(b.tap >= 44, `${bt}: 누르는 칸 44px 이상(${b.tap})`);
         assert.deepEqual(b.fit, b.tall.map((t) => (t ? 'contain' : 'cover')), `${bt}: 세로 그림만 다 보이게`);
       }
-      if (no === 252) assert.deepEqual(m.bundles[1].tall, [false, true, false, false, false, false], '5번(세로)은 is-tall');
+      if (no === 252) assert.deepEqual(m.bundles[1].tall, [4, 5, 6, 7, 8, 9].map((k) => k === BUNDLE_TALL), `${BUNDLE_TALL}번(세로)만 is-tall`);
       if (width === 360 || width === 1280) await axe(page, `사진 묶음 ${at}`);
       await unstick(page);
       const shots = page.locator('.post-bundle');
