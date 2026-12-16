@@ -1132,8 +1132,8 @@ test('360px ① 센터 이모저모: 보내지 않고 센터 이야기 글쓰기
   const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-extract': extractFn({ build: true }) } });
   await page.goto(`${base}/admin/make-from/`);
   await page.locator('[data-mf-level="new"]').waitFor();
-  await page.locator('[data-mf-hint]').selectOption('story_daily');
-  const gate = page.locator('[data-mf-gate="story_daily"]');
+  await page.locator('[data-mf-hint]').selectOption('center_misc');
+  const gate = page.locator('[data-mf-gate="center_misc"]');
   assert.equal(await gate.locator('.adm-return-box__t').textContent(), '센터 이모저모는 사진 얼굴 가리기를 거쳐야 해서 센터 이야기 글쓰기 화면에서 씁니다.');
   assert.equal(await gate.locator('[data-mf-gate-notext]').textContent(), '자료의 글자 · 사진은 넘어가지 않습니다. 그 화면에서 다시 써 주세요.');
   assert.equal(await gate.locator('[data-mf-gate-go]').getAttribute('href'), '/admin/stories/#new');
@@ -1145,6 +1145,100 @@ test('360px ① 센터 이모저모: 보내지 않고 센터 이야기 글쓰기
   await checkScreen(page, '① 이모저모 관문 360', 360);
   await shot(page, '24-gate-daily-360.png');
 });
+
+// ── D: ②·③ 센터 이모저모 → 센터 이야기 글쓰기에 제목 · 본문만 넘기기 ─────────────────────────────
+/** 가짜 응답의 제안을 센터 이모저모(서버 낱말 center_misc)로 바꾼다 — 나머지 응답은 서버 가짜 그대로 */
+function dailyFn() {
+  const base = extractFn({ build: true });
+  const fn = async (body) => {
+    const out = await base(body);
+    if (out && typeof out === 'object' && out.extracted) out.extracted.kind_suggest = 'center_misc';
+    return out;
+  };
+  fn.seen = base.seen;
+  return fn;
+}
+const HAND_KEY = `weiz.admin.mf-handoff:${MANAGER.id}`;
+
+for (const width of [360, 1280]) {
+  test(`${width}px ②·③ 센터 이모저모: 제목 · 본문만 sessionStorage 로 넘김(한 번 꺼내면 지움 · 주소에 글자 없음 · 사진 0 · 답 안 한 이름 없음) → 맨 위 안내 · 글쓰기 관문 그대로`, async () => {
+    const page = await newPage(width);
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], post_sources: [] }, keepInserts: true, functions: { 'ai-extract': dailyFn() } });
+    await page.goto(`${base}/admin/make-from/`);
+    await page.locator('[data-mf-level="new"]').waitFor();
+    await page.locator('[data-mf-photo]').setInputFiles({ name: '[가짜] 행사 사진.jpg', mimeType: 'image/jpeg', buffer: await photo() });
+    await page.locator('[data-mf-chosen="image"]').waitFor();
+    await page.getByLabel('메모 붙여넣기').fill('[가짜:이름의심] 3월 2일 개강 중1 심화수학 화목 5시~7시 안내입니다');
+    await readOn(page);
+    await stage(page, 'kind');
+    // ②: 제안 이름 · 관문 상자(넘기는 것 안내)
+    assert.equal(await page.locator('[data-mf-suggest]').getAttribute('data-mf-suggest'), 'center_misc');
+    assert.match(await page.locator('[data-mf-suggest]').textContent(), /AI 제안: 센터 이모저모/);
+    const gate2 = page.locator('[data-mf-gate="center_misc"]');
+    assert.equal(await gate2.locator('[data-mf-gate-pass]').textContent(), '제목 · 본문 글자만 넘어갑니다. 사진은 넘어가지 않습니다. 그 화면에서 사진을 넣어 주세요.');
+    assert.equal(await gate2.locator('[data-mf-gate-notext]').count(), 0);
+    await page.locator('[data-mf-keep]').click();
+    await stage(page, 'check');
+    // ③: 이름 물음에 답하지 않은 채로 넘긴다 — 그 문장은 글에 없으므로 넘어가지 않는다
+    assert.equal(await page.locator('[data-ai-ask="output"] [data-ai-ask-item]').count(), 2);
+    const go = page.locator('[data-mf-gate="center_misc"] [data-mf-gate-go]');
+    assert.equal(await go.getAttribute('href'), '/admin/stories/#new');
+    if (width === 360) {
+      // 이 기기에 쓰던 센터 이야기 새 글이 있으면 먼저 묻는다 → 취소면 넘기지 않고 그대로
+      await page.evaluate((k) => localStorage.setItem(k, JSON.stringify({ v: 1, savedAt: Date.now(), baseUpdatedAt: null, fields: { center_id: 'songdo', title: '[가짜] 쓰던 글', category: '', summary: '', body: '', pinned: false, consent: false }, cover: null, images: [], files: [], fresh: [] })), `weiz.admin.draft:${MANAGER.id}:story:new`);
+      page.removeAllListeners('dialog'); // newPage 의 늘 [확인] 대신 이 시험이 고른다
+      page.once('dialog', (d) => void d.dismiss());
+      await go.click();
+      await page.waitForTimeout(200);
+      assert.match(page.url(), /\/admin\/make-from\/$/);
+      assert.equal(await page.evaluate((k) => sessionStorage.getItem(k), HAND_KEY), null, '취소했는데 넘김');
+      page.once('dialog', (d) => void d.accept());
+    }
+    await checkScreen(page, `③ 이모저모 관문 ${width}`, width);
+    await shot(page, `25-daily-check-${width}.png`);
+    await go.click();
+    await page.waitForURL(/\/admin\/stories\/#new$/);
+    const form = page.locator('[data-post-form]');
+    await form.waitFor();
+    // 주소 · 저장소: 주소에는 글자가 없고, 넘긴 값은 꺼내자마자 지웠다
+    assert.equal(new URL(page.url()).search, '');
+    assert.equal(await page.evaluate((k) => sessionStorage.getItem(k), HAND_KEY), null, '꺼낸 뒤에도 남음');
+    const title = await page.getByLabel('제목').inputValue();
+    const bodyText = await page.locator('textarea[data-field="body"]').inputValue();
+    assert.ok(title.length > 0, '제목이 넘어오지 않음');
+    assert.ok(bodyText.length > 0, '본문이 넘어오지 않음');
+    assert.equal(await page.getByLabel('분류').inputValue(), '센터 이모저모');
+    for (const w of ['노가비', '도가람']) assert.ok(!title.includes(w) && !bodyText.includes(w), `답하지 않은 이름 의심 ${w} 이 넘어옴`);
+    assert.equal(await page.locator('.adm-photo').count(), 0, '사진이 넘어옴');
+    assert.equal(fnCalls(log).length, 1, '넘기면서 다시 읽음');
+    // 맨 위 안내 한 줄(닫을 수 있음)
+    const note = page.locator('[data-mf-handoff-note]');
+    assert.equal(await note.locator('p').textContent(), '자료로 만들기에서 가져온 제목 · 본문입니다. 사진은 이 화면에서 넣어 주세요.');
+    await checkScreen(page, `이모저모 넘겨받음 ${width}`, width);
+    await shot(page, `25-daily-write-${width}.png`);
+    if (width === 360) {
+      // 넘겨받은 글도 이 화면의 관문을 그대로 거친다: 사진 가리기(본문 그림 줄) → 이름 검사 → 저장 0
+      const area = page.locator('textarea[data-field="body"]');
+      await area.fill(`${bodyText}\n\n![가짜](https://example.test/x.webp)`);
+      const req = page.locator('[data-post-actions] button', { hasText: '확인 요청' });
+      await req.click();
+      await page.getByText(/그림이 가리기를 거친 사진이 아닙니다/).first().waitFor();
+      await area.fill(`${bodyText}\n\n[가짜] 하윤이가 발표 순서를 정했습니다.`);
+      await req.click();
+      await page.locator('[data-check-report] [data-name-hit="하윤"]').waitFor();
+      assert.equal(log.filter((l) => (l.table === 'posts' || l.table === 'post_sources') && l.method !== 'GET' && l.method !== 'HEAD').length, 0, '관문 전에 저장됨');
+      await page.locator('[data-mf-handoff-close]').click();
+      assert.equal(await note.count(), 0);
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-field')), 'title');
+      // 로그아웃하면 이 탭에 남은 넘기기 값을 관리자와 관계없이 지운다
+      await page.evaluate(() => sessionStorage.setItem('weiz.admin.mf-handoff:someone', '{}'));
+      page.on('dialog', (d) => void d.accept());
+      await page.getByRole('button', { name: '로그아웃' }).click();
+      await page.waitForURL(/\/admin\/login\//);
+      assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.startsWith('weiz.admin.mf-handoff:')).length), 0);
+    }
+  });
+}
 
 for (const width of [360, 1280]) {
   test(`${width}px 원장님 확인 화면: 자료 원문 · 만든 글 나란히(좁으면 탭, 넓으면 두 칸) · 사실 조각 → 원문 자리, 자료 기록 없는 글은 그대로`, async () => {
