@@ -65,11 +65,12 @@ const AI_HEADING_DEFAULT = 20;
 const AI_LIMITS_ADMISSION: AiLimits = { title: 40, summary: 120, heading: 20, paragraph: 300, paragraphs: 5, body: 1200 };
 
 /**
- * 수업 살펴보기(class_look) 본문 길이(수업 살펴보기 계획서 Kc7Lq2Wx9Tn4Rb8 2-2 · 5-2, 띄어쓰기 뺀 상한):
- * 문단 6개(도입 1 + 단계 4 + 마무리 1) · 문단 하나 90 · 본문 470. 사진 묶음 줄([이미지 …])은 서버가 검사 뒤에 붙이므로 세지 않는다.
- * 도입(80) · 단계 수 · [참고] 글 · 개념 카드 칸 · 하한(짧게 표시)은 CLASS_LOOK_LIMITS.
+ * 수업 살펴보기(class_look) 본문 길이(수업 살펴보기 계획서 Kc7Lq2Wx9Tn4Rb8 2-2 · 5-2, 띄어쓰기 뺀 상한 — 실제 AI 1판 뒤 총괄 목표 2026-12-16):
+ * 문단 7개(도입 1 + 단계 5 + 마무리 1) · 문단 하나 120 · 본문 560. 목표(띄어쓰기 포함 500~650자)보다 넉넉한 막이 값이다.
+ * 사진 묶음 줄([이미지 …])은 서버가 검사 뒤에 붙이므로 세지 않는다.
+ * 도입(90) · 단계 수 · [참고] 글 · 개념 카드 칸 · 하한(짧게 표시 · 짧은 글 경고)은 CLASS_LOOK_LIMITS.
  */
-const AI_LIMITS_CLASS_LOOK: AiLimits = { title: 40, summary: 120, paragraph: 90, paragraphs: 6, body: 470 };
+const AI_LIMITS_CLASS_LOOK: AiLimits = { title: 40, summary: 120, paragraph: 120, paragraphs: 7, body: 560 };
 
 /**
  * 수업 살펴보기 나머지 한도(계획서 2-2 · 4-4 · 10절, 총괄 결정 2026-12-16). 서버 함수 ai-write 와 관리자 화면이 같은 값을 쓴다.
@@ -77,23 +78,30 @@ const AI_LIMITS_CLASS_LOOK: AiLimits = { title: 40, summary: 120, paragraph: 90,
  */
 export const CLASS_LOOK_LIMITS = {
   /** 도입 문단(띄어쓰기 뺀) */
-  intro: 80,
+  intro: 90,
   /** 단계 설명 하나(띄어쓰기 뺀) — AI_LIMITS_FOR('class_look').paragraph 와 같음 */
-  step: 90,
+  step: 120,
   /** 마무리 문단(띄어쓰기 뺀) */
-  closing: 90,
-  /** 활동 단계 수 */
+  closing: 120,
+  /** 활동 단계 수(자료가 되면 stepsWant ~ stepsMax 개) */
   stepsMin: 3,
-  stepsMax: 4,
-  /** 사진: 한 글 최대 · 권하는 최소 · 묶음 하나의 장수 */
+  stepsWant: 4,
+  stepsMax: 5,
+  /** 사진: 한 글 최대 · 권하는 최소 · 묶음 하나의 장수(권함 groupMin~groupWant, groupMax 를 넘으면 막음) */
   photosMax: 12,
   photosMin: 3,
   groupMin: 2,
+  groupWant: 3,
   groupMax: 4,
-  /** 본문 하한(띄어쓰기 포함) — 못 미치면 막지 않고 "짧게 만들었습니다" 표시 */
+  /** 본문 목표(띄어쓰기 포함, 지시에 쓰는 값 — 총괄 목표 2026-12-16 "예시 695자에서 살짝 줄여") */
+  bodyWantMin: 500,
+  bodyWantMax: 650,
+  /** 본문 하한(띄어쓰기 포함) — 자료가 적은 글은 "짧게 만들었습니다" 표시, 자료가 있는데 못 미치면 경고(막지 않음) */
   bodyMin: 400,
-  /** [참고] 정의 + 원리 + 생활 예(띄어쓰기 뺀) */
-  concept: 200,
+  /** [참고] 정의 + 원리 + 생활 예: 띄어쓰기 뺀 상한 · 목표(띄어쓰기 포함) */
+  concept: 240,
+  conceptWantMin: 200,
+  conceptWantMax: 300,
   /** 생활 예 수 */
   examples: 2,
   /** 개념 카드 칸(띄어쓰기 포함, 계획서 10절) */
