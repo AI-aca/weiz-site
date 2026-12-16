@@ -1250,13 +1250,36 @@ export interface ScheduleRead {
   items: ScheduleItem[];
 }
 
+/**
+ * 종류 낱말. 앞 네 종류(휴원 · 시험·평가 · 개강·종강 · 납부)는 줄에서 가장 앞에 나온 낱말로 고르고,
+ * 행사 낱말(설명회 · 특강 …)은 그 넷이 하나도 없을 때만 쓴다 — "겨울 특강 개강"은 행사가 아니라 개강·종강이다.
+ */
 const KIND_WORDS: readonly [NlKind, readonly string[]][] = [
   ['closed', ['휴원', '휴강', '휴무', '쉽니다', '쉼']],
   ['exam', ['시험', '평가', '테스트', '고사', '모의']],
   ['term', ['개강', '종강', '방학', '개학']],
   ['pay', ['납부', '교육비', '수강료', '원비']],
-  ['event', ['설명회', '간담회', '행사', '특강', '캠프', '발표회', '대회']],
 ];
+const EVENT_WORDS: readonly [NlKind, readonly string[]][] = [['event', ['설명회', '간담회', '행사', '특강', '캠프', '발표회', '대회']]];
+
+/** 종류 낱말 찾기: 앞 네 종류에서 가장 앞에 나온 낱말, 없으면 행사 낱말 */
+function kindIn(text: string, title: Found<string>): Found<NlKind> | undefined {
+  for (const table of [KIND_WORDS, EVENT_WORDS]) {
+    let kind: Found<NlKind> | undefined;
+    let best = -1;
+    for (const [code, words] of table) {
+      for (const w of words) {
+        const at = title.quote.indexOf(w);
+        if (at >= 0 && (best < 0 || at < best)) {
+          best = at;
+          kind = found(text, title.start + at, title.start + at + w.length, code);
+        }
+      }
+    }
+    if (kind) return kind;
+  }
+  return undefined;
+}
 const TRIM_HEAD = /^[\s,;·/:|>\-~•*]+|^(?:\d+[.)]|[①-⑳])\s*/;
 const TRIM_TAIL = /[\s,;·/:|\-~]+$/;
 
@@ -1288,6 +1311,8 @@ export function readSchedule(memo: string, opts: ReadOptions): ScheduleRead {
     const le = pos + line.length;
     pos = le + 1;
     const ds = read.dates.filter((d) => d.start >= ls && d.end <= le);
+    // 줄 머리에서 날짜를 읽은 줄: 그 뒤의 날 없는 달("1/30 2월 반 편성")은 일정 내용이라 "날(일)이 없어" 안내를 내지 않는다
+    if (ds.length) read.unread = read.unread.filter((u) => !(u.reason === 'noDay' && u.start >= ds[0].end && u.end <= le));
     if (!ds.length) {
       const f = trimmedFound(text, ls, le);
       const covered = read.unread.some((u) => u.start >= ls && u.end <= le && u.reason !== 'otherSubject');
@@ -1298,19 +1323,7 @@ export function readSchedule(memo: string, opts: ReadOptions): ScheduleRead {
       const nextStart = k + 1 < ds.length ? ds[k + 1].start : le;
       let title = trimmedFound(text, d.end, nextStart);
       if (!title && ds.length === 1) title = trimmedFound(text, ls, d.start);
-      let kind: Found<NlKind> | undefined;
-      if (title) {
-        let best = -1;
-        for (const [code, words] of KIND_WORDS) {
-          for (const w of words) {
-            const at = title.quote.indexOf(w);
-            if (at >= 0 && (best < 0 || at < best)) {
-              best = at;
-              kind = found(text, title.start + at, title.start + at + w.length, code);
-            }
-          }
-        }
-      }
+      const kind = title ? kindIn(text, title) : undefined;
       items.push({ date: d, ...(title ? { title } : {}), ...(kind ? { kind } : {}) });
     });
   }
