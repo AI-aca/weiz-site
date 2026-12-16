@@ -117,6 +117,36 @@ export function jsonStringValues(text) {
 }
 
 /** @type {Rule[]} */
+/** 화면 글자에 남은 조사 괄호(은(는) · 이(가) · 을(를) · 와(과) · (으)로 · (이)라 와 거꾸로 쓴 꼴) */
+const JOSA_PAREN_RE = /은\(는\)|는\(은\)|이\(가\)|가\(이\)|을\(를\)|를\(을\)|와\(과\)|과\(와\)|\(으\)로|\(이\)라/g;
+/**
+ * josa-paren 이 보지 않는 파일과 까닭(지금 코드의 남긴 곳).
+ * - src/lib/josa.ts: 조사 도우미 자체 — 받침을 알 수 없는 글자(영문 등) 뒤에만 괄호 꼴을 돌려준다.
+ * - src/lib/admin/make-from-read.ts: 자료로 만들기 글자(gate · kindChosen) — makefrom-gaps 작업이 맡는다(관리자 작은 고침 2, 2026-12-17). 그 작업이 고치면 이 줄을 뺀다.
+ */
+export const JOSA_PAREN_SKIP = new Set(['src/lib/josa.ts', 'src/lib/admin/make-from-read.ts']);
+/** 화면 · 서버가 돌려주는 글자를 담는 코드 파일(시험 · 서버 함수용 복사본 _shared 는 뺀다 — 원본 src/lib 을 본다) */
+export function isJosaParenTarget(f) {
+  if (JOSA_PAREN_SKIP.has(f)) return false;
+  if (/(^|\/)(tests|__tests__)\//.test(f) || /\.(test|e2e|spec)\.[a-z]+$/.test(f)) return false;
+  if (f.startsWith('supabase/functions/_shared/')) return false;
+  return (/^src\//.test(f) && /\.(astro|ts|tsx|js|mjs|json|html)$/.test(f)) || (/^supabase\/functions\//.test(f) && /\.(ts|js|mjs)$/.test(f));
+}
+/** 주석을 지운 줄(// 줄 · 블록 주석 · HTML 주석). 줄 수는 그대로. 문자열 안의 "://" 는 주석으로 보지 않는다 */
+export function withoutComments(text) {
+  let out = text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' ')).replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '));
+  out = out
+    .split('\n')
+    .map((line) => {
+      const t = line.trimStart();
+      if (t.startsWith('//')) return '';
+      const at = line.search(/(^|[\s;,){}])\/\/(?!\/)/);
+      return at >= 0 && !/[:'"`]\/\/$/.test(line.slice(0, at + 3)) ? line.slice(0, at + 1) : line;
+    })
+    .join('\n');
+  return out;
+}
+
 export const rules = [
   {
     id: 'inline-color-unit',
@@ -406,6 +436,23 @@ export const rules = [
           message:
             'AI 글쓰기 프롬프트 표시 글자(supabase/functions/_shared/prompt-marker.ts 의 PROMPT_MARKER)가 있습니다. 프롬프트가 화면 코드나 빌드 결과(브라우저가 받는 파일)에 실렸습니다. 프롬프트는 서버 함수 supabase/functions/ai-write 에만 두고, 화면 코드(src)는 그 폴더와 _shared/prompt-marker.ts 를 import 하지 마세요(계획서 1-I). 표시 글자를 지워서 피하지 마세요.',
         });
+      }
+      return findings;
+    },
+  },
+  {
+    // 조사 괄호(관리자 작은 고침 2, 2026-12-17): 화면 · 오류 · 서버가 돌려주는 글자에 "은(는)" 같은 괄호 꼴을 쓰지 않는다.
+    // 값이 바뀌는 낱말 뒤에는 src/lib/josa.ts(iGa · eulReul · eunNeun · euroRo)로 받침에 맞는 조사를 고른다. 주석 · 시험 · 문서는 보지 않는다.
+    id: 'josa-paren',
+    scope: 'src',
+    applies: isJosaParenTarget,
+    check(_file, text) {
+      const body = withoutComments(text);
+      const findings = [];
+      JOSA_PAREN_RE.lastIndex = 0;
+      let m;
+      while ((m = JOSA_PAREN_RE.exec(body))) {
+        findings.push({ line: lineOf(body, m.index), message: `"${m[0]}" — 화면 글자에 조사 괄호를 쓰지 않습니다. 값 뒤의 조사는 src/lib/josa.ts(iGa · eulReul · eunNeun · euroRo)로 받침에 맞게 고르고, 고정 낱말 뒤에는 맞는 조사 하나만 쓰세요. 꼭 남겨야 하면 scripts/check/rules.mjs JOSA_PAREN_SKIP 에 까닭과 함께 넣습니다.` });
       }
       return findings;
     },
