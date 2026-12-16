@@ -229,6 +229,7 @@ export function userText(m: MaskedSource, centerName: string, kindHint: Kind | n
 /**
  * generateContent 요청 본문(문서 text-generation · document-processing · image-understanding · structured-output · thinking).
  * 파일은 inlineData 로 사용자 차례 맨 앞에 차례 그대로 싣는다(여럿이면 조각 여럿). 이 본문은 제미나이에만 보내고 기록 · 응답에 넣지 않는다.
+ * 파일이 여럿이거나 글자 + 파일이면 조각마다 앞에 "자료 n" 글 조각(이름표)을 둔다 — 자료 글의 "자료 1~n" 과 맞춰 AI 가 조각을 세지 않아도 되게(#162 검토 권고 4).
  * files 는 목록 · 파일 하나 · null(글자만)을 받는다(옛 부르는 곳이 그대로 되게).
  */
 export function geminiRequestBody(
@@ -238,7 +239,11 @@ export function geminiRequestBody(
 ): Record<string, unknown> {
   const list: readonly InlineFile[] = files === null ? [] : Array.isArray(files) ? files : [files as InlineFile];
   const parts: Record<string, unknown>[] = [];
-  for (const f of list) parts.push({ inlineData: { mimeType: f.mime, data: f.data } });
+  const label = list.length > 1 || (list.length > 0 && (m.source === 'memo' || m.source === 'docx'));
+  list.forEach((f, i) => {
+    if (label) parts.push({ text: `자료 ${i + 1}` });
+    parts.push({ inlineData: { mimeType: f.mime, data: f.data } });
+  });
   parts.push({ text: userText(m, o.centerName, o.kindHint, o.today, { files: list, classesRead: o.classesRead }) });
   return {
     system_instruction: { parts: [{ text: systemInstruction() }] },
