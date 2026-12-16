@@ -6,6 +6,7 @@
  * 그리고 어떤 글을 어느 화면이 여는지(글 만들기 ↔ 글쓰기)도 여기 한 곳에서 정한다(두 화면이 서로 넘기다 돌지 않게).
  */
 import { TEMPLATES, isTemplateCode, problemLine, templateMaxPhotos, templateMinPhotos, validateTemplate, type TemplateCode, type TemplateProblem } from '../post-template.ts';
+import { conceptShown, validateConcept } from '../post-concept.ts';
 import { toImages } from '../posts.ts';
 import { readPhotoChecks } from './editor/mask/record.ts';
 import { validateTopics } from './post-event-input.ts';
@@ -13,12 +14,50 @@ import { validateTopics } from './post-event-input.ts';
 /** 글 한 줄(posts 줄 · 화면의 글)에서 template · template_data · newsletter_month 만 본다 */
 export type GateInput = Record<string, unknown>;
 
-export type GateResult = { ok: true } | { ok: false; kind: 'class_open' | 'newsletter' | 'event_notice' | 'admission_info'; problems: TemplateProblem[]; message: string };
+export type GateResult =
+  | { ok: true }
+  | { ok: false; kind: 'class_open' | 'newsletter' | 'event_notice' | 'admission_info'; problems: TemplateProblem[]; message: string }
+  /** 수업 살펴보기: AI 가 쓴 [참고]를 선생님이 아직 확인하지 않음(conceptGate) */
+  | { ok: false; kind: 'concept'; problems: TemplateProblem[]; message: string };
 
 const WHAT = { class_open: '반 목록을', newsletter: '소식지 자료를', event_notice: '다루는 내용을', admission_info: '입시정보 자료를' } as const;
 
-/** 틀 자료 검사(소식지는 newsletter_month 와 자료의 달이 같은지까지). line: 문제 한 줄 만들기(화면이 보이는 순서로 부를 때 바꿈) */
-export function templateGate(post: GateInput, line: (p: TemplateProblem) => string = problemLine): GateResult {
+/** [참고] 확인 관문 글(계획서 Kc7Lq2Wx9Tn4Rb8 5-4 3 — 수업 살펴보기 P5) */
+export const CONCEPT_GATE_TEXT = {
+  pending: 'AI 가 쓴 [참고]를 아직 확인하지 않았습니다. 미리보기에서 읽고 "읽었고 맞습니다"를 누르거나 [참고 빼기]를 누르세요.',
+  /** 글쓰기 · 확인 대기 화면(확인 칸이 없는 화면)에서 막힐 때 덧붙이는 말과 단추 */
+  elsewhere: 'AI [참고] 확인은 글 만들기 화면의 미리보기에서 합니다.',
+  open: '글 만들기 화면에서 열기',
+} as const;
+
+/** 확인을 기다리는 AI [참고]가 있는 수업 살펴보기 글인가(template_data.concept 가 ai: true 이고 checked_by_teacher 가 아님) */
+export function conceptPending(post: GateInput): boolean {
+  if (post.template !== 'class_look') return false;
+  const data = post.template_data && typeof post.template_data === 'object' && !Array.isArray(post.template_data) ? (post.template_data as Record<string, unknown>) : null;
+  const c = validateConcept(data?.concept);
+  return c !== null && !conceptShown(c);
+}
+
+/**
+ * [참고] 확인 관문: AI 가 쓴 [참고]는 선생님이 읽고 확인해야 확인 요청 · 공개된다(교과 개념은 입력에 없어도 AI 가 쓰므로 사람 확인이 관문 — 계획서 5-4 3).
+ * 임시저장은 막지 않는다. 방문자 그리기에도 같은 조건의 끝 막이가 있다(../post-concept.ts conceptShown).
+ */
+export function conceptGate(post: GateInput): GateResult {
+  if (!conceptPending(post)) return { ok: true };
+  return { ok: false, kind: 'concept', problems: [{ row: null, item: '[참고]', field: null, message: CONCEPT_GATE_TEXT.pending }], message: CONCEPT_GATE_TEXT.pending };
+}
+
+/**
+ * 틀 자료 검사(소식지는 newsletter_month 와 자료의 달이 같은지까지). line: 문제 한 줄 만들기(화면이 보이는 순서로 부를 때 바꿈).
+ * 틀 자료가 맞으면 [참고] 확인 관문(conceptGate)까지 본다 — opts.concept false 면 빼고 본다(글 만들기 화면이 미리보기로 갈 때: 확인 칸이 미리보기에 있다).
+ */
+export function templateGate(post: GateInput, line: (p: TemplateProblem) => string = problemLine, opts: { concept?: boolean } = {}): GateResult {
+  const base = dataGate(post, line);
+  if (!base.ok || opts.concept === false) return base;
+  return conceptGate(post);
+}
+
+function dataGate(post: GateInput, line: (p: TemplateProblem) => string): GateResult {
   const template: TemplateCode | null = isTemplateCode(post.template) ? post.template : null;
   const month = typeof post.newsletter_month === 'string' && post.newsletter_month ? post.newsletter_month : null;
   const data = post.template_data && typeof post.template_data === 'object' && !Array.isArray(post.template_data) ? (post.template_data as Record<string, unknown>) : null;
@@ -49,6 +88,8 @@ export function writeOpens(row: Record<string, unknown>, isOwner: boolean): bool
   if (row.template === 'admission_info') return isOwner;
   const st = row.status === 'pending' || row.status === 'published' ? row.status : 'draft';
   if (st === 'draft') return true;
+  // 확인을 기다리는 AI [참고]가 있는 수업 살펴보기 글: 확인 칸이 이 화면(미리보기)에만 있다 — 원장님은 상태와 관계없이 연다(글쓰기 · 확인 대기 화면의 [글 만들기 화면에서 열기])
+  if (isOwner && conceptPending(row)) return true;
   if (isOwner) return TEMPLATES[row.template].data === 'newsletter';
   return st === 'pending';
 }

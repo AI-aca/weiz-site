@@ -3,17 +3,17 @@
  * 파일은 npm run images(scripts/images.mjs)가 public/img 에 만든다: /img/{이름}-{폭}.avif · .webp
  * 배정(센터별 이미지, 글 분류별 기본 이미지, alt)은 src/data/visuals.json 한 곳에서 바꾼다.
  */
-import manifest from '../data/image-manifest.json';
-import visuals from '../data/visuals.json';
-import { photoIndex, photoKindOf, photoSeq } from './notice-photo.ts';
-import type { PostSummary } from './posts.ts';
+import { images } from '../data/image-manifest.json';
+// 이름으로 가져온다(맨 위 $comment 는 브라우저 묶음에 들어가지 않게 — 첫 화면 JS 예산, docs/09)
+import { alt, centerFallback, centers, postDefaults } from '../data/visuals.json';
+import { defaultPhotoCount, defaultPhotoName, defaultPhotoSet, type DefaultPhotoPost, type DefaultPhotoTable } from './notice-photo.ts';
 
 interface Entry {
   ratio: [number, number];
   widths: number[];
 }
 
-const IMAGES = manifest.images as unknown as Record<string, Entry>;
+const IMAGES = images as unknown as Record<string, Entry>;
 
 export type ImageName = string;
 
@@ -44,34 +44,44 @@ export function imageSet(name: ImageName): ImageSet {
 
 /** 이미지의 대체 글(visuals.json). 빈 값이면 장식. */
 export function imageAlt(name: ImageName): string {
-  return (visuals.alt as Record<string, string>)[name] ?? '';
+  return (alt as Record<string, string>)[name] ?? '';
 }
 
 /** 센터 첫 화면 정물(센터마다 하나 고정). 특정 지역을 뜻하지 않는다. */
 export function centerImage(centerId: string): ImageName {
-  return (visuals.centers as Record<string, string>)[centerId] ?? visuals.centerFallback;
+  return (centers as Record<string, string>)[centerId] ?? centerFallback;
+}
+
+type DefaultPost = DefaultPhotoPost;
+
+const TABLE = postDefaults as unknown as DefaultPhotoTable;
+
+/** 기본 사진 종류 열쇠와 그 사진 목록(notice-photo.ts defaultPhotoSet — 공지 · 입시정보는 사진 종류, 센터 이야기는 'story-' + 분류의 종류) */
+export function postPhotoSet(post: DefaultPost, eventKind?: string | null): { key: string; names: string[] } {
+  return defaultPhotoSet(post, TABLE, eventKind);
+}
+
+/** 종류 열쇠의 사진 장수(차례 표 photoOrder 의 장수) */
+export function photoCountOf(key: string): number {
+  return defaultPhotoCount(TABLE, key);
 }
 
 /**
- * 대표 이미지가 없는 글의 기본 이미지.
- * - 공지 · 입시정보: 사진 종류(src/lib/notice-photo.ts — 공지 종류, 일반 공지는 제목 · 요약 낱말)의 a · b · c 가운데 글 번호 % 장수로 하나.
+ * 대표 이미지가 없는 글의 기본 이미지(글 자신의 사진이 있으면 부르는 쪽이 그 사진을 쓴다). 고르는 법은 notice-photo.ts defaultPhotoName:
+ * - 공지 · 입시정보: 사진 종류(공지 종류, 일반 공지는 제목 · 요약 낱말)의 a · b · c.
  *   eventKind 는 설명회·간담회·행사 안내 글의 짝 일정 종류(모르면 "행사" 사진). 카드와 글 화면이 같은 값을 넘겨 같은 사진을 보인다.
- * - 센터 이야기: 분류별(내신분석 · 내신 우수자 · 학습노트 및 우수일기 P2, 수업 살펴보기 P3, 센터 이모저모 P5), 그 밖은 P3.
+ * - 센터 이야기(원장님 지시 2026-12-16): 분류의 사진 목록(내신분석 · 수업 살펴보기 · 센터 이모저모 3장, 내신 우수자 · 학습노트 2장 —
+ *   visuals.json categories → storyPhotos, 내신 우수자 · 학습노트는 내신분석과 같던 post-analysis 를 빼고 두 장 — 총괄 결정 2026-12-16,
+ *   한 장씩 더 받으면 storyPhotos 목록만 고친다), 그 밖 분류는 수업 살펴보기 목록.
+ * 몇째 사진인지는 차례 표(빌드 때 그 센터 · 통합 목록에서 바로 앞 같은 종류 글과 다르게, notice-photo.ts photoOrder), 표에 없으면 글 번호 % 장수.
  */
 export function postDefaultImage(
-  post: Pick<PostSummary, 'type' | 'category'> & Partial<Pick<PostSummary, 'id' | 'template' | 'title' | 'summary'>>,
+  post: DefaultPost,
   eventKind?: string | null,
   /** 사진 차례 표(notice-photo.ts photoOrder · posts-build.ts builtPhotoOrder — 카드 · 글 화면이 같은 표). 없으면 글 번호 */
   order?: Readonly<Record<number, number>> | null,
 ): ImageName {
-  const d = visuals.postDefaults;
-  const photo = photoKindOf({ ...post, template: post.template ?? null }, eventKind);
-  if (photo) {
-    const names = (d.photos as Record<string, string[]>)[photo];
-    return names[photoIndex(photoSeq(post.id, order), names.length)];
-  }
-  const byCategory = d.categories as Record<string, string>;
-  return (post.category && byCategory[post.category]) || d.story;
+  return defaultPhotoName(post, TABLE, eventKind, order);
 }
 
 /** 공유 미리보기(og:image) 파일 — npm run og(scripts/og.mjs)가 만든다. 1200×630. */

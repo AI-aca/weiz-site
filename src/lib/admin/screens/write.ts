@@ -105,6 +105,7 @@ import { orderChecks, readPhotoChecks, type PhotoCheck } from '../editor/mask/re
 import { templateCategory, templateGroups } from '../editor/template-pick';
 import { KEEP_NOTE, clearDraft, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { BODY_HELP, bodyField } from '../editor/body-field';
+import { LOOK_CONCEPT_TEXT, conceptCheckBox, keepConcept, previewConcept, withConcept } from '../editor/look-concept';
 import { autoStore, cleanupMedia, field, postPayload, setBusy as busyIn, showError } from '../editor/post-form';
 import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager, type Photos } from '../editor/photos';
@@ -737,6 +738,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       const event = v ? previewEvent({ ...v, is_closed: eventRow?.is_closed === true }, { id: eventRow?.id, center_id: p.center_id }) : null;
       return { ...p, event } as Post;
     }
+    // 수업 살펴보기: 확인 전 AI [참고]도 미리보기에는 그린다(읽고 확인하는 곳 — 저장 자료는 그대로, ../editor/look-concept.ts previewConcept)
+    if (state.template === 'class_look') return { ...p, template_data: previewConcept(p.template_data ?? null) };
     return isNl() ? { ...p, template_data: nlPreviewData((p.template_data ?? null) as Record<string, unknown> | null) } : p;
   }
   /** 정상수업 · 휴원을 고르지 않은 공휴일 수 */
@@ -785,9 +788,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (state.template === 'admission_info') return admissionClean(admissionRaw(state.templateData)).data as unknown as Record<string, unknown>;
     // 입력 조각과 같은 손질(앞뒤 빈칸 · 빈 줄 뺌)을 거친 값으로 — 검사(problems)와 저장이 같은 값을 본다
     // 이 화면에 칸이 없는 정리 그림(points · timeline)은 연 값 그대로 함께 넣는다(다시 저장해도 잃지 않게)
+    // 수업 살펴보기 [참고](template_data.concept — 칸 조각 밖 자료)는 손질 뒤에 다시 붙인다(../editor/look-concept.ts — 저장 때 사라지지 않게)
     if (isFactsTemplate(state.template)) {
       const value = factsValue(state.template, factsFrom(state.template, state.templateData));
-      return factsSaveData(state.template, { ...factsVisuals(state.templateData), ...value }) as Record<string, unknown> | null;
+      const saved = factsSaveData(state.template, { ...factsVisuals(state.templateData), ...value }) as Record<string, unknown> | null;
+      return state.template === 'class_look' ? withConcept(saved, state.templateData) : saved;
     }
     const kind = TEMPLATES[state.template].data;
     if (kind === 'newsletter' && nl) return nl.data();
@@ -970,8 +975,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         return { message: pg.message, field, step: 'info' };
       }
     }
-    const gated = templateGate({ template: state.template, template_data: tdata() });
-    if (!gated.ok) return { message: gated.message, field: 'classes', step: 'info' };
+    const gated = templateGate({ template: state.template, template_data: tdata() }, undefined, { concept: !forPreview && !forMake });
+    if (!gated.ok) return gated.kind === 'concept' ? { message: gated.message, field: 'concept', step: 'preview' } : { message: gated.message, field: 'classes', step: 'info' };
     if (final && needsConsent(state.category) && !state.consent) {
       return { message: `${ACTION_LABEL[isOwner ? 'publish' : 'request']}하려면 확인이 필요합니다: ${CONSENT_LABEL}`, field: 'consent_confirmed', step: 'info' };
     }
@@ -1179,6 +1184,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     // 입시정보 칸(../editor/admission-fields.ts — 접힌 칸이면 펼친다)
     if (field.startsWith('adm:')) return admPanel?.find(field.slice(4)) ?? root.querySelector('[data-adm-fields]');
     if (field === 'classes') return classes?.reveal() ?? root.querySelector('[data-class-panel]');
+    // [참고] 확인 관문: 미리보기 옆 확인 칸
+    if (field === 'concept') return root.querySelector<HTMLElement>('[data-concept-ok]') ?? root.querySelector<HTMLElement>('[data-concept-check]');
     if (field === 'facts') return facts?.reveal()?.el ?? root.querySelector('[data-story-fields]');
     if (field === 'newsletter') return nl?.reveal() ?? root.querySelector('[data-nl-panel]');
     if (field === 'nl-guess') return nl?.revealGuess() ?? root.querySelector('[data-nl-panel]');
@@ -1858,7 +1865,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         initial: state.templateData,
         onChange: () => {
           // 이 화면에 칸이 없는 정리 그림(points · timeline)은 연 그대로 둔다(글쓰기 화면 posts.ts factsBase 와 같음)
-          state.templateData = { ...factsVisuals(state.templateData), ...panel.value() };
+          // 칸 조각은 아는 칸만 돌려준다 — 수업 살펴보기 [참고](concept)는 앞 자료에서 옮긴다(../editor/look-concept.ts)
+          state.templateData = keepConcept({ ...factsVisuals(state.templateData), ...panel.value() }, state.templateData);
           changed();
         },
       });
@@ -1870,7 +1878,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       value: state.body,
       required: def.data === 'none' || def.data === 'event_notice',
       rows: 10,
-      help: def.data === 'class_open' ? `반 표 위에 보입니다. ${BODY_HELP}` : def.data === 'event_notice' ? `안내 문장을 씁니다. 일시 · 장소 · 대상은 위 일정 칸에 넣습니다. ${BODY_HELP}` : undefined,
+      help:
+        def.data === 'class_open'
+          ? `반 표 위에 보입니다. ${BODY_HELP}`
+          : def.data === 'event_notice'
+            ? `안내 문장을 씁니다. 일시 · 장소 · 대상은 위 일정 칸에 넣습니다. ${BODY_HELP}`
+            : state.template === 'class_look'
+              ? `${BODY_HELP} ${LOOK_CONCEPT_TEXT.bodyHelp}`
+              : undefined,
       onEdit: () => {
         state.body = bodyArea.value;
         changed();
@@ -2671,6 +2686,21 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       ),
       isEv() ? eventSummary() : null,
     );
+    // 수업 살펴보기: AI 가 쓴 [참고] 확인 칸(옆 칸 맨 위 — ../editor/look-concept.ts). 확인 · 풀기 · 빼기는 저장 자료를 바꾸고 미리보기를 다시 그린다
+    const conceptBox =
+      state.template === 'class_look'
+        ? conceptCheckBox({
+            templateData: state.templateData,
+            onChange: (next, why) => {
+              state.templateData = next;
+              changed();
+              draw();
+              if (why === 'drop') toast(LOOK_CONCEPT_TEXT.dropped);
+              root.querySelector<HTMLElement>(why === 'drop' ? '[data-write-step="preview"] [data-field="title"]' : '[data-concept-ok]')?.focus();
+            },
+          })
+        : null;
+    if (conceptBox) side.prepend(conceptBox.el);
     scope.append(h('div', { class: 'adm-write-main' }, pane ?? notice('미리보기를 보려면 센터를 먼저 고르세요.', 'error')), side);
     const wrap = h('div', { 'data-write-step': 'preview' }, scope);
     root.append(wrap);

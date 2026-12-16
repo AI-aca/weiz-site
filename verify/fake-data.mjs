@@ -881,6 +881,7 @@ export const CONCEPT_POSTS = [
         principle: '',
         examples: ['[가짜] 계단 모양 블록을 셀 때 아래층부터 셉니다.', '[가짜] 상자를 쌓은 창고에서 층마다 셉니다.'],
         ai: true,
+        checked_by_teacher: true,
       },
     },
     images: [bundlePhoto(8), bundlePhoto(9)],

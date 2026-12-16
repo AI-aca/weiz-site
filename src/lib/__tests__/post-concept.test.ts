@@ -6,7 +6,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CONCEPT_OPEN, conceptTexts, validateConcept } from '../post-concept.ts';
+import { CONCEPT_OPEN, conceptShown, conceptTexts, validateConcept } from '../post-concept.ts';
 import { factsSaveData, postBlocks, postToHtml, renderPost, templateTexts, validateClassLook } from '../post-template.ts';
 import { postGlyphs } from '../post-fonts.ts';
 
@@ -31,13 +31,14 @@ const HAND = [
   '- [가짜] 얼음 음료가 차갑게 유지됩니다.',
 ].join('\n');
 
-/** 같은 글자를 AI 글 모양으로 */
+/** 같은 글자를 AI 글 모양으로(선생님이 확인한 것 — 확인 전 AI [참고]는 방문자 화면에 그리지 않는다) */
 const AI_CONCEPT = {
   title: '상태 변화란?',
   definition: '[가짜] 물질이 모습을 바꾸는 것을 상태 변화라고 합니다.',
   principle: '[가짜] 받은 열이 알갱이 사이의 힘을 끊는 데 쓰입니다.',
   examples: ['[가짜] 땀이 마르면 시원합니다.', '[가짜] 얼음 음료가 차갑게 유지됩니다.'],
   ai: true,
+  checked_by_teacher: true,
 };
 const AI_BODY = '[가짜] 도입 문단입니다.\n\n[가짜] 마무리 문단입니다.';
 
@@ -65,6 +66,24 @@ test('AI 글(template_data.concept)과 손으로 쓴 글은 같은 상자 — �
   assert.ok(ai.body.includes(BOX));
   // 요점 상자 자료가 없어도(운영 글 6번처럼 photo_checks 만) 상자는 그린다
   assert.ok(postToHtml(look(AI_BODY, { photo_checks: [], concept: AI_CONCEPT }), opts).body.endsWith(BOX));
+});
+
+test('끝 막이(P5): 확인 전 AI [참고](ai: true · checked_by_teacher 없음)는 방문자 화면에 그리지 않는다 — 손으로 쓴 [참고] · 확인한 AI [참고] · ai 표시 없는 자료는 그린다', () => {
+  const unchecked: Record<string, unknown> = { ...AI_CONCEPT };
+  delete unchecked.checked_by_teacher;
+  const hidden = postToHtml(look(AI_BODY, { lesson: 'x', concept: unchecked }), opts).body;
+  assert.ok(!hidden.includes('post-concept'), '확인 전 AI 글');
+  assert.ok(!postToHtml(look(AI_BODY, { lesson: 'x', concept: { ...unchecked, checked_by_teacher: false } }), opts).body.includes('post-concept'));
+  // 확인 전 AI 글이어도 본문에 손으로 쓴 [참고]는 그대로
+  const hand = postToHtml(look(HAND, { lesson: 'x', concept: unchecked }), opts).body;
+  assert.ok(hand.includes(BOX) && hand.split('class="post-concept"').length === 2, '손으로 쓴 상자 하나만');
+  assert.ok(postToHtml(look(AI_BODY, { lesson: 'x', concept: AI_CONCEPT }), opts).body.includes(BOX), '확인한 AI 글');
+  const plain: Record<string, unknown> = { ...unchecked };
+  delete plain.ai;
+  assert.ok(postToHtml(look(AI_BODY, { lesson: 'x', concept: plain }), opts).body.includes(BOX), 'ai 표시가 없으면 그린다');
+  assert.equal(conceptShown({ ai: true }), false);
+  assert.equal(conceptShown({ ai: true, checked_by_teacher: true }), true);
+  assert.equal(conceptShown({}), true);
 });
 
 test('상자 자리: 요점 상자 · 본문 · "수업에서 한 일" 뒤, 예약 상자 앞(본문 아래 사진이 있으면 예약 상자는 글 끝)', () => {
