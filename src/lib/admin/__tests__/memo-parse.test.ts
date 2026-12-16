@@ -1044,6 +1044,122 @@ test('반 이름: 우리 과목이 아닌 과목(영어 · 국어)이 낀 반 �
 
 // ── 모든 메모: 읽은 값 가운데 메모에 없는 글자 0 ─────────
 
+// ── 2차(PR #167 채점 2-2 · 4절): 종류 짐작 · 머리 줄 · 약한 반 줄 · 대상 · 장소 줄 ──
+
+test('소식지 종류: 행사 낱말과 다른 종류 낱말이 한 줄에 함께 있으면 짐작(kind) — 채점 "틀림" 5줄 + "애매" 1줄', () => {
+  const m = [
+    '1/12 영재원 대비 설명회 (모의 면접 포함)',
+    '1/25 설명회 — 새 학기 교육비 안내',
+    '1/7 학부모 간담회 (방학 일정 안내)',
+    '1/9 과학 캠프 (교육비 별도)',
+    '1/5 발표회 리허설, 휴원 아님',
+    '1/16 수학 경시대회 모의고사',
+  ].join('\n');
+  ALL.add(m);
+  const s = readSchedule(m, O);
+  assert.deepEqual(
+    s.items.map((i) => [i.date.value.start, i.kind?.value ?? '', i.kind?.guess ?? []]),
+    [
+      // 값은 본 내용(괄호 · 줄표 · 쉼표 앞)의 끝 낱말, 확정이 아니라 노란 칸
+      ['2027-01-12', 'event', ['kind']],
+      ['2027-01-25', 'event', ['kind']],
+      ['2027-01-07', 'event', ['kind']],
+      ['2027-01-09', 'event', ['kind']],
+      // "휴원 아님"은 휴원으로 읽지 않는다 — 남은 낱말(발표회)도 확정하지 않는다
+      ['2027-01-05', 'event', ['kind']],
+      ['2027-01-16', 'exam', ['kind']],
+    ],
+  );
+  assert.ok(!s.items.some((i) => i.kind?.value === 'closed'), '"휴원 아님"을 휴원으로 읽음');
+});
+
+test('소식지 종류: 낱말이 한 종류뿐인 뚜렷한 줄만 확정 · 부정된 낱말만 있으면 비움 · 괄호 안에만 있으면 짐작', () => {
+  const m = '1/2 휴원(신정 연휴)\n1/15 단원 평가\n1/20 교재비 납부\n1/10 학부모 설명회\n1/31 2월 수강료 납부 마감\n1/16 수학 모의고사\n1/6 휴원 아님\n1/28 학부모 상담 주간 (시험 결과 안내)\n1/4 겨울 특강 개강';
+  ALL.add(m);
+  const s = readSchedule(m, O);
+  assert.deepEqual(
+    s.items.map((i) => [i.kind?.value ?? '', i.kind?.guess ?? []]),
+    [
+      ['closed', []],
+      ['exam', []],
+      ['pay', []],
+      ['event', []],
+      // 수강료 · 납부는 같은 종류
+      ['pay', []],
+      // 모의 · 고사는 같은 종류
+      ['exam', []],
+      ['', []],
+      ['exam', ['kind']],
+      // 특강(행사) + 개강: 값은 끝말 개강, 노란 칸
+      ['term', ['kind']],
+    ],
+  );
+});
+
+test('반 메모: 조건이 하나뿐이어도 이름이 "…반"으로 끝나는 줄은 반(C05 · C06 · C17), 조건이 없는 "…반"은 아님', () => {
+  for (const [m, names] of [
+    ['중3 내신반\n중2 수학반 월수 5시', ['중3 내신반', '중2 수학반']],
+    ['중1 수학반 화목 4시\n중3 내신반', ['중1 수학반', '중3 내신반']],
+    ['과학 영재반 토 2시\n수학 영재반', ['과학 영재반', '수학 영재반']],
+  ] as const) {
+    ALL.add(m);
+    const r = readClasses(m, O);
+    assert.deepEqual(r.classes.map((c) => c.name?.value), names, m);
+    assert.deepEqual(r.read.unread, [], m);
+  }
+  assert.equal(readClasses('중3 내신반\n중2 수학반 월수 5시', O).classes[0].grade?.value, '중3');
+  assert.equal(readClasses('과학 영재반 토 2시\n수학 영재반', O).classes[1].subject?.value, '수학');
+});
+
+test('반 메모 머리 줄: "…개강반" 줄은 과목 · 요일이 있어도 반이 아니고(C09) 그 값은 여러 반 공통 노란 칸', () => {
+  const m = '수학 개강반 (월수금)\n중1 심화반 4시\n중2 심화반 6시';
+  ALL.add(m);
+  const r = readClasses(m, O);
+  assert.deepEqual(r.classes.map((c) => c.name?.value), ['중1 심화반', '중2 심화반']);
+  assert.deepEqual(r.read.unread.map((u) => [u.quote, u.reason]), [['수학 개강반 (월수금)', 'notClass']]);
+  for (const c of r.classes) {
+    assert.equal(c.subject?.value, '수학');
+    assert.deepEqual(c.days?.value, ['월', '수', '금']);
+    assert.ok(c.days?.guess.includes('shared'));
+  }
+  // 시작 시간이 있는 "…개강반" 줄은 반 줄이다
+  const real = readClasses('중1 수학 개강반 화목 4시\n중2 수학반 월수 5시', O);
+  assert.deepEqual(real.classes.map((c) => c.name?.value), ['중1 수학 개강반', '중2 수학반']);
+});
+
+test('반 메모 머리 줄: 날짜가 둘 이상이거나 "만 · 나머지 · 제외 · 빼고"가 있으면 공통 개강일을 퍼뜨리지 않고 안내만(C13)', () => {
+  for (const m of [
+    '1월 개강반 — 1월 4일 개강(중1반만), 나머지는 1월 11일\n중1 수학반 화목 4시\n중2 수학반 월수 5시',
+    '1월 개강반 (중3 제외 1월 4일 개강)\n중1 수학반 화목 4시\n중2 수학반 월수 5시',
+    '1월 개강반 1월 4일 · 1월 11일 개강\n중1 수학반 화목 4시\n중2 수학반 월수 5시',
+    '1월 개강반 (초6 빼고 모두 1월 4일)\n중1 수학반 화목 4시\n중2 수학반 월수 5시',
+  ]) {
+    ALL.add(m);
+    const r = readClasses(m, O);
+    assert.deepEqual(r.classes.map((c) => c.name?.value), ['중1 수학반', '중2 수학반'], m);
+    assert.deepEqual(r.classes.map((c) => c.start_date), [undefined, undefined], m);
+    assert.deepEqual(r.read.unread.map((u) => u.reason), ['notClass'], m);
+  }
+  // "모두"는 그대로 퍼뜨린다
+  const all = readClasses('2027년 1월 개강반 (모두 1월 4일 개강)\n중1 수학반 화목 4시\n중2 수학반 월수 5시', O);
+  assert.deepEqual(all.classes.map((c) => [c.start_date?.value, c.start_date?.guess.includes('shared')]), [['2027-01-04', true], ['2027-01-04', true]]);
+});
+
+test('반 메모: "대상: · 장소:" 줄은 반이 둘 이상이어도 버리지 않고 여러 반 공통 노란 칸(C07)', () => {
+  const m = '초5 사고력 수학반 토 10시~12시\n초6 사고력 수학반 토 1시~3시\n대상: 초5~초6\n장소: 2층 3강의실';
+  ALL.add(m);
+  const r = readClasses(m, O);
+  assert.deepEqual(r.classes.map((c) => c.name?.value), ['초5 사고력 수학반', '초6 사고력 수학반']);
+  for (const c of r.classes) {
+    assert.equal(c.target?.value, '초5~초6');
+    assert.equal(c.place?.value, '2층 3강의실');
+    assert.ok(c.target?.guess.includes('shared') && c.place?.guess.includes('shared'));
+  }
+  // 대상 안의 학년은 반 학년을 바꾸지 않는다
+  assert.deepEqual(r.classes.map((c) => c.grade?.value), ['초5', '초6']);
+  assert.deepEqual(r.read.unread, []);
+});
+
 test('모든 시험 메모: 모든 값 · 반 칸 · 일정 줄의 quote 가 메모 그 자리 글자이고 quote 만으로 다시 읽어 같은 값', () => {
   assert.ok(ALL.size >= 150, `시험 메모 ${ALL.size}개`);
   let values = 0;

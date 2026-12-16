@@ -198,10 +198,11 @@ export async function newsletterWdScenarios({ scenario, newPage, ref, base }) {
     // 줄 머리 날짜를 읽은 줄의 "2월"은 "날(일)이 없어" 안내를 내지 않는다
     assert.equal(await page.locator('[data-nl-memo-box] [data-memo-notes]').count(), 0);
     assert.ok(!(await page.locator('[data-nl-memo-box]').textContent()).includes('날(일)이 없어'));
-    // 요일 다름 노란 칸 2곳 → [노란 칸 2곳 모두 맞음]
-    assert.equal(await guessCount(page), 2);
+    // 노란 칸 5곳: 요일 다름 2곳 + 종류 짐작 3곳(특강 + 개강 · 특강 + 종강 · 특강 + 납부 — 종류 낱말이 섞인 줄, 2차) → [노란 칸 5곳 모두 맞음]
+    assert.equal(await guessCount(page), 5);
+    assert.equal(await page.locator('[data-nl-panel] [data-memo-mark="guess"]', { hasText: '종류 짐작' }).count(), 3);
     const all = page.locator('[data-nl-memo-box] [data-memo-ok-all]');
-    assert.equal(await all.textContent(), '노란 칸 2곳 모두 맞음');
+    assert.equal(await all.textContent(), '노란 칸 5곳 모두 맞음');
     await checkScreen(page, 'W-D 모두 맞음 360', 360);
     await shotWd(page, '5-ok-all-before-360.png');
     await all.click();
@@ -209,7 +210,7 @@ export async function newsletterWdScenarios({ scenario, newPage, ref, base }) {
     assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-memo-ok-all-undo')), true);
     await shotWd(page, '5-ok-all-after-360.png');
     await page.locator('[data-memo-ok-all-undo]').click();
-    assert.equal(await guessCount(page), 2);
+    assert.equal(await guessCount(page), 5);
     await page.context().close();
   });
 

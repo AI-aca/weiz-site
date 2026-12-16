@@ -5,7 +5,7 @@
  * - 지키는 것(계획서 1-4 규칙 · 1-7 되돌리기)
  *   1. 이미 값이 든 칸은 덮어쓰지 않는다. 메모 값이 다르면 differs 표시만 하고 [메모 값 쓰기]로 운영실이 고른다.
  *   2. 메모에 없는 값은 만들지 않는다. 빈칸은 missing("메모에 없음")으로 보인다. 한 줄 설명은 메모에서 읽지 않는다.
- *   3. 짐작(memo-parse GuessKind: 연도 · 오후 · 오전 · 쯤 · 여러 반 공통 · 예비 학년 · 요일 다름)으로 채운 칸은 guess(노란 칸) —
+ *   3. 짐작(memo-parse GuessKind: 연도 · 오후 · 오전 · 쯤 · 여러 반 공통 · 예비 학년 · 요일 다름 · 종류 짐작)으로 채운 칸은 guess(노란 칸) —
  *      [맞음]을 누르거나 값을 고치기 전에는 다음 걸음으로 가지 않는다(write.ts).
  *   4. 칸마다 메모의 원문 조각(quote)을 붙인다. quote 는 화면 메모리에만 두고 기기 보관본에는 넣지 않는다(PendingGuess 는 quote 없음).
  * - 화면 조각(markEl)은 표시 한 덩어리만 그린다. 어디에 붙일지 · 언제 다시 그릴지는 write.ts 가 정한다.
@@ -74,6 +74,7 @@ export const GUESS_SHORT: Readonly<Record<GuessKind, string>> = {
   shared: '여러 반 공통',
   prep: '예비 학년',
   weekday: '요일 다름',
+  kind: '종류 짐작',
 };
 
 export type MarkState = 'filled' | 'guess' | 'differs' | 'missing';

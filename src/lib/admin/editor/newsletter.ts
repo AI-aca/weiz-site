@@ -440,10 +440,13 @@ export function planScheduleFill(events: readonly NlEventIn[], sr: ScheduleRead,
     added++;
     // 연도는 고른 달에서 왔다(메모에 없던 값을 지어낸 것이 아님) — 그 밖의 짐작(요일 다름 · 어림)만 노란 칸
     const guess = it.date.guess.filter((g) => g !== 'year');
+    // 종류 낱말이 여럿이거나 부정하는 말이 붙은 줄은 종류도 노란 칸(memo-parse kindIn guess 'kind')
+    const kindGuess = it.kind?.guess ?? [];
     if (guess.length) guesses++;
+    if (kindGuess.length) guesses++;
     const m: NlEventMarks = {
       date: { state: guess.length ? 'guess' : 'filled', value: eventFieldValue(e, 'date'), quote: line, guess },
-      kind: it.kind ? { state: 'filled', value: e.kind, quote: it.kind.quote.trim(), guess: [] } : { state: 'missing', value: '', quote: '', guess: [] },
+      kind: it.kind ? { state: kindGuess.length ? 'guess' : 'filled', value: e.kind, quote: it.kind.quote.trim(), guess: [...kindGuess] } : { state: 'missing', value: '', quote: '', guess: [] },
       title: title ? { state: 'filled', value: title, quote: rawTitle, guess: [] } : { state: 'missing', value: '', quote: '', guess: [] },
     };
     marks.set(i, m);
@@ -931,6 +934,8 @@ export function newsletterPanel(opts: NewsletterPanelOptions): NewsletterPanel {
       h('p', { class: 'adm-card__title' }, e.title.trim() || '(내용 없음)'),
       // 메모에서 넣은 일정: 출처(메모: "3/2 새 학기 개강") 또는 노란 칸(날짜 짐작)
       fs.marks.has(i) ? markSlot(i, 'date') : null,
+      // 종류 짐작(한 줄에 종류 낱말이 섞임 · 부정하는 말) 노란 칸도 접힌 카드에 보인다 — [노란 칸 n곳 모두 맞음]의 n 과 같게
+      nlMarkState(fs.marks, n.events, i, 'kind') === 'guess' ? markSlot(i, 'kind') : null,
       h(
         'div',
         { class: 'adm-card__actions' },
