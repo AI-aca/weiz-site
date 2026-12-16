@@ -44,7 +44,7 @@ import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
 import { centerPhones, checkList, clearNameBlocked, confirmGate, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import { LEFT_TEXT, leftLine, leftoverHits, loadAiSources } from '../ai-sources';
-import { PHOTO_GATE_TEXT, maskedPhotos, photoGate, templateGate, whubImage, writeOpens, type PhotoGateResult } from '../template-gate';
+import { CONCEPT_GATE_TEXT, PHOTO_GATE_TEXT, conceptPending, maskedPhotos, photoGate, templateGate, whubImage, writeOpens, type PhotoGateResult } from '../template-gate';
 import { orderChecks, readPhotoChecks } from '../editor/mask/record';
 import { eulReul } from '../../josa';
 import { DONE_TEXT, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
@@ -305,7 +305,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
   function openEditor(row: Row | null, restore: Draft | null = null): void {
     // 소식지 자료는 글 만들기 화면에만 입력 칸이 있다. 그 화면이 여는 소식지(임시저장 · 원장님은 모든 상태)는 그리로 보낸다(template-gate.ts writeOpens).
     // 설명회·간담회 안내 글도 그 화면으로(글만 따로 바꾸면 DB 짝 규칙이 거절한다). 통합 입시정보 틀 글도 원장님은 그 화면으로(writeOpens)
-    if (row && (row.template === 'newsletter' || row.template === 'event_notice' || row.template === 'admission_info') && writeOpens(row, ctx.isOwner)) {
+    // 확인을 기다리는 AI [참고]가 있는 수업 살펴보기 글도(확인 칸이 그 화면 미리보기에만 있다 — template-gate.ts conceptPending)
+    if (row && (row.template === 'newsletter' || row.template === 'event_notice' || row.template === 'admission_info' || conceptPending(row)) && writeOpens(row, ctx.isOwner)) {
       const review = new URLSearchParams(location.search).get('from') === 'review';
       const nf = readNameFix(location.search);
       location.replace(`/admin/write/?id=${row.id}${review ? '&from=review' : ''}${nf ? `&${nameFixQuery({ match: nf.word, field: nf.field })}` : ''}`);
@@ -541,7 +542,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
      */
     const factsBase = (raw: boolean): Record<string, unknown> | null => {
       if (!facts || !factsTpl) return null;
-      const visuals = Object.fromEntries(Object.entries(keptData ?? {}).filter(([k]) => k === 'points' || k === 'timeline'));
+      // 칸 조각 밖 자료(요점 상자 그림 points · timeline, 수업 살펴보기 [참고] concept)는 저장해 둔 값을 그대로 옮긴다(저장 때 사라지지 않게)
+      const visuals = Object.fromEntries(Object.entries(keptData ?? {}).filter(([k]) => k === 'points' || k === 'timeline' || k === 'concept'));
       return raw ? { ...visuals, ...facts.form() } : (factsSaveData(factsTpl, { ...visuals, ...facts.value() }) as Record<string, unknown> | null);
     };
     const templateData = (raw = false): Record<string, unknown> | null => {
@@ -859,6 +861,11 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       setBusy(false);
       showError(errorBox, message, focus);
     };
+    /** AI [참고] 확인 전(template-gate.ts conceptGate): 안내 + [글 만들기 화면에서 열기](저장된 글일 때) */
+    const conceptFail = (message: string): void => {
+      fail(`${message} ${CONCEPT_GATE_TEXT.elsewhere}`);
+      if (row) errorBox.append(' ', h('a', { class: 'adm-btn adm-btn--small', href: `/admin/write/?id=${row.id}`, 'data-concept-open': String(row.id) }, CONCEPT_GATE_TEXT.open));
+    };
 
     function current(): Post {
       return {
@@ -999,6 +1006,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       // 모든 저장 길이 같은 관문(../template-gate.ts)을 거친다. 소식지는 이 화면에 입력 칸이 없으므로 글 만들기 화면에서 고친다.
       const gated = next === 'draft' ? null : templateGate({ template, template_data: templateData(), newsletter_month: row?.newsletter_month });
       if (gated && !gated.ok) {
+        // AI [참고] 확인 전: 확인 칸은 글 만들기 화면에 있다 — 그 화면으로 바로 여는 단추를 붙인다
+        if (gated.kind === 'concept') return conceptFail(gated.message);
         const focus = gated.kind === 'class_open' ? (classes?.reveal() ?? null) : null;
         return fail(gated.kind === 'newsletter' && row ? `${gated.message} — 소식지 자료는 글 만들기 화면에서 고칩니다.` : gated.message, focus);
       }
@@ -1067,7 +1076,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (action === 'publish' && soon) return fail(soon);
       if (action === 'publish') {
         const saved = templateGate(row);
-        if (!saved.ok) return fail(saved.message);
+        if (!saved.ok) return saved.kind === 'concept' ? conceptFail(saved.message) : fail(saved.message);
         const pg = photoGate({ ...gateRow(), type: row.type, template: row.template, images: row.images, cover_url: row.cover_url, template_data: row.template_data, body: row.body });
         if (!pg.ok) return fail(pg.message, photoFocus(pg));
       }
