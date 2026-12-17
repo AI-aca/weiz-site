@@ -7,9 +7,10 @@
 AI 글쓰기 기록 · 상한(7단계, **운영 DB 2026-12-08 적용**): `supabase/ai-write.sql` · 시험 `supabase/tests/ai-write-test.sql` (아래 "AI 글쓰기 기록 · 상한" 절). 서버 함수 `supabase/functions/ai-write`(**2026-12-09 가짜 응답 방식으로 올림**, 아래 "AI 글쓰기 서버 함수 ai-write" 절)
 입시정보 틀 허용(묶음 IA, **운영 DB 적용 완료 — 2026-12-09 적용, 2026-12-12 --read-only 재확인**): `supabase/admission-info.sql` · 시험 `supabase/tests/admission-info-test.sql` (아래 "글 틀 · 틀 자료")
 AI 사용 목적 나누기(묶음 AE, **운영 DB 적용 완료 — 2026-12-09 적용, 2026-12-12 --read-only 재확인**): `supabase/ai-extract.sql` · 시험 `supabase/tests/ai-extract-test.sql` (아래 "AI 사용 목적 나누기" 절)
-보관함 파일이 글에 붙었는지 확인(묶음 MR, **운영 DB 적용 전**): `supabase/media-referenced.sql` · 시험 `supabase/tests/media-referenced-test.sql` (아래 Storage 절 "보관함 파일을 지우는 길" — 적용 전에는 운영실 쪽 보관본 정리가 쉰다)
+보관함 파일이 글에 붙었는지 확인(묶음 MR, **운영 DB 적용됨 — 2026-12-18 00:25 총괄 읽기 전용 조회로 확인**, 적용 시각 기록 없음): `supabase/media-referenced.sql` · 시험 `supabase/tests/media-referenced-test.sql` (아래 Storage 절 "보관함 파일을 지우는 길" — 운영실 쪽 7일 지난 보관본 정리가 이제 돈다)
 활동 로그(묶음 AL, Item 155, **운영 DB 2026-12-17 21:53 적용** — 원장님 승인, 되돌림 시험 75/75): `supabase/audit-logs.sql` · 시험 `supabase/tests/audit-logs-test.sql` · 본문 같음 `supabase/tests/audit-logs-sql.test.mjs` (아래 "활동 로그(audit_logs)" 절)
 글 조회수(묶음 PV, Item 156, **운영 DB 2026-12-17 22시대 적용** — 원장님 승인, 되돌림 시험 40/40): `supabase/post-views.sql` · 시험 `supabase/tests/post-views-test.sql` · 본문 같음 `src/lib/admin/__tests__/post-views-sql.test.mjs` (아래 "글 조회수(post_views)" 절)
+AI 서버 함수 `ai-write` · `ai-extract` · `ai-image`: **2026-12-17 16:51 운영 프로젝트에 다시 설치**(최신판). AI 스위치는 꺼져 있다(총괄 확인 2026-12-18) — 켜는 값은 각 함수 절, 공개 날 할 일은 docs/17 7-4
 관리자 Google 권한 승인(묶음 GA, Item 149, **운영 DB 적용됨 — 2026-12-17 총괄 읽기 전용 확인**: `admins.is_master` · `is_active`, `admins_master_check`, `admins_guard`, `admin_approvals`, `can_manage` · `is_owner` · 정책 `ai_limits_read` 의 `is_active`. 적용 시각 기록 없음): `supabase/google-auth.sql` · 시험 `supabase/tests/google-auth-test.sql`
 예약 자동 삭제(`supabase/inquiries-retention.sql`): **적용하지 않음(원장님 결정 2026-12-17)** — 아래 보안 체크
 개발용 샘플: `supabase/seed-sample.sql` (**운영 DB에 넣지 말 것**)
@@ -42,7 +43,7 @@ AI 사용 목적 나누기(묶음 AE, **운영 DB 적용 완료 — 2026-12-09 �
 
 - "읽기"는 `is_visible = true`인 행만. 관리자는 숨김 행도 본다.
 - 권한 함수: `can_manage(center_id)` — owner면 항상 true, manager는 자기 센터일 때만. `center_id`가 null(통합)이면 owner만.
-- `media_referenced(urls)`(**운영 DB 적용 전**, `supabase/media-referenced.sql`): 넘긴 보관함 주소 가운데 어느 글에라도(센터 · 상태 무관) 붙은 것만 돌려준다. security definer · search_path 고정, 실행은 authenticated 만(함수 안에서 `admins` 계정만, anon · PUBLIC ✕), 한 번에 200개 · 주소 2048자까지, 글 내용 · 번호 · 센터는 돌려주지 않는다. 도우미 `media_path(u)` 는 실행 권한 없음.
+- `media_referenced(urls)`(**운영 DB 적용됨** — 2026-12-18 확인, `supabase/media-referenced.sql`): 넘긴 보관함 주소 가운데 어느 글에라도(센터 · 상태 무관) 붙은 것만 돌려준다. security definer · search_path 고정, 실행은 authenticated 만(함수 안에서 `admins` 계정만, anon · PUBLIC ✕), 한 번에 200개 · 주소 2048자까지, 글 내용 · 번호 · 센터는 돌려주지 않는다. 도우미 `media_path(u)` 는 실행 권한 없음.
 - "사용하지 않음" 표(원장님 결정 2026-11-30): 지우지 않고 남겨 둔다. 화면·관리자에서 쓰지 않을 뿐이며 schema.sql 에 주석을 달았다.
 
 ## posts — 글 (원장님 결정 2026-11-30)
@@ -657,7 +658,7 @@ npx --no-install supabase functions deploy ai-write --project-ref <ref> --use-ap
 - 비밀 값 이름: `AI_WRITE_MODE`(필수, 기본 off) · `GEMINI_API_KEY`(live 때, 원장님이 대시보드에서 직접) · `AI_WRITE_TEMPLATES`(선택) · `AI_WRITE_THINKING_LEVEL`(선택) · `ADMIN_ALLOWED_ORIGINS`(선택, invite-admin 과 같은 값). `SUPABASE_URL` · `SUPABASE_ANON_KEY` · `SUPABASE_SERVICE_ROLE_KEY` 는 Supabase 가 넣는다.
 - 확인됨(2026-12-09): `--use-api` 가 `../_shared` 를 함께 올림(배포 출력 파일 목록), `npm:@supabase/supabase-js@2.119.2` 를 받아 함수가 뜸. 미확인: 로그인한 관리자 요청(가짜 통과 · 걸림 · 자기 센터 거절)은 원장님이 관리자 화면에서 직접 확인한다.
 
-## AI 대표 이미지 서버 함수 ai-image — 자료로 만들기 W-J · **미배포**
+## AI 대표 이미지 서버 함수 ai-image — 자료로 만들기 W-J · **2026-12-17 16:51 운영 설치(스위치 꺼짐)**
 
 원장님 결정: 2026-12-09 글 대표 이미지는 AI 로 만든다 · 2026-12-12 모델 `gemini-nano-banana-3`, 1K 고정. 코드 `supabase/functions/ai-image/`(index · config · request · prompt · gemini · fake · handler), 화면 `src/lib/admin/ai-image.ts` · `src/lib/admin/editor/ai-cover.ts` · `screens/write.ts`(사진 칸). **DB 변경 없음**(묶음 AE 의 `purpose = 'image'` · `image_*_day` 를 그대로 씀).
 
@@ -670,7 +671,7 @@ npx --no-install supabase functions deploy ai-write --project-ref <ref> --use-ap
 - 응답: 성공 `{ ok: true, run_id, mode, theme, image: { mime, data, width, height, bytes }, checks, tries_left }` / 불합격 `{ ok: false, reason: 'rejected', code: 'quality_failed', flags, tries_left }` / 실패 `{ ok: false, reason, code, message, run_id, tries_left }`(reason 낱말은 ai-extract 와 같음). 로그인 실패 401, POST 아님 405.
 - 가짜 표시(제목 힌트): `[가짜:글자]` · `[가짜:사람]` · `[가짜:로고]` · `[가짜:색틀림]`(밝은 회색 그림 + edge_navy false) → 불합격, `[가짜:한도]` → limit_google, `[가짜:고장]` → error.
 - 시험: `node --test supabase/functions/ai-image/*.test.mjs`(24건 — 권한 · 동작 방식 · 상한 · 품질 거절 · 기록 보안 · 요청 · 그림 머리 · 가짜 응답), `src/lib/admin/__tests__/ai-image.test.ts`(7건 — checkEdgeNavy · 응답 읽기 · 요청 모양), 화면 `src/lib/admin/__tests__/ai-image.e2e.mjs`(가짜 빌드 뒤, 운영실 미노출 · 원장님 만들기 → 미리보기 → 대표로 쓰기 → 3번 소진 · 취소 · 불합격 업로드 0건).
-- 배포 전 원장님 승인 필요: 함수 배포(`supabase functions deploy ai-image --project-ref <ref> --use-api`, 처음은 `AI_IMAGE_MODE` 를 넣지 않아 off), `ai_limits` 의 `image_*_day` 숫자, 실제 호출 시험(유료), `docs/03-design-system.md` "이미지 사용 규칙"의 AI 대표 이미지 예외 문구.
+- 함수는 2026-12-17 16:51 운영 프로젝트에 설치했다(`ai-write` · `ai-extract` 와 함께, 스위치 꺼짐 — 총괄 확인 2026-12-18). 켜기 전 원장님 승인 필요: `AI_IMAGE_MODE`, `ai_limits` 의 `image_*_day` 숫자, 실제 호출 시험(유료), `docs/03-design-system.md` "이미지 사용 규칙"의 AI 대표 이미지 예외 문구.
 
 ## 활동 로그(audit_logs) — 묶음 AL (Item 155, 원장님 승인 2026-12-17 1안) · **운영 DB 2026-12-17 21:53 적용**
 
@@ -824,10 +825,10 @@ supabase.from('events').select('id,center_id,kind,title,event_at,ends_at,apply_u
   | 보관본 버리기 · 처음부터 · 서버 글로 열기 | 누를 때 | 보관본에만 있던 새 파일 |
   | 글쓰기 화면 나가기(`posts.ts leaveEditor`) | 나갈 때 | 기기 보관본이 없을 때만 새 파일 |
   | 로그아웃(`forgetAccount`) | 로그아웃 직전 | 보관본의 새 파일 |
-  | 7일 지난 보관본 정리(`purgeExpired` → `editor/orphans.ts sweepOrphans`) | 로그인 화면 · 관리자 화면을 열 때 보관본을 지우고, 새 파일 주소는 보관본 주인 몫으로 이 기기에 적어 둠 → 그 관리자가 로그인한 관리자 화면에서 | 서버의 어느 글에도 붙지 않았고(보관함 경로로 견줌) 그 관리자의 살아 있는 보관본도 쓰지 않으며 그 관리자가 다룰 수 있는 폴더(운영실은 자기 센터)의 새 파일(원본 · 작은 판 · 첨부). 원장님은 글을 모두 읽어 확인, **운영실은 DB 함수 `media_referenced`(supabase/media-referenced.sql — 운영 DB 적용 전)로 확인이 된 때만** 지운다(함수가 없으면 쉰다). 확인 실패면 지우지 않고 다음에 다시 |
+  | 7일 지난 보관본 정리(`purgeExpired` → `editor/orphans.ts sweepOrphans`) | 로그인 화면 · 관리자 화면을 열 때 보관본을 지우고, 새 파일 주소는 보관본 주인 몫으로 이 기기에 적어 둠 → 그 관리자가 로그인한 관리자 화면에서 | 서버의 어느 글에도 붙지 않았고(보관함 경로로 견줌) 그 관리자의 살아 있는 보관본도 쓰지 않으며 그 관리자가 다룰 수 있는 폴더(운영실은 자기 센터)의 새 파일(원본 · 작은 판 · 첨부). 원장님은 글을 모두 읽어 확인, **운영실은 DB 함수 `media_referenced`(supabase/media-referenced.sql — 운영 DB 적용됨 2026-12-18 확인)로 확인이 된 때만** 지운다(함수가 없으면 쉰다). 확인 실패면 지우지 않고 다음에 다시 |
 
 - 알려진 것:
-  - 기기 보관본(임시저장)이 7일이 지나 정리되면, 그 보관본에만 있던 새 파일은 보관본 주인 관리자가 이 기기에서 다시 관리자 화면을 열 때 지운다(2026-12-17, 위 표). **운영실 쪽 정리는 DB 함수 `media_referenced` 가 운영 DB 에 깔린 뒤부터 돈다**(운영실은 다른 센터의 공개 전 글을 읽을 수 없어, 그 글에 붙은 파일을 잘못 지우지 않게 — 함수가 없으면 아무것도 지우지 않고 주소 목록을 남긴다). 함수 권한: security definer · search_path 고정, 실행은 authenticated 만(anon · PUBLIC 없음) 그리고 함수 안에서 admins 에 있는 계정만, 한 번에 주소 200개까지, 돌려주는 것은 넘긴 주소 가운데 붙은 것뿐(글 내용 · 번호 · 센터 없음). 보관함 지우기 권한은 그대로(보관함 정책 can_manage — 운영실은 자기 센터 폴더). 그 관리자가 이 기기에 다시 로그인하지 않으면 파일과 적어 둔 주소 목록(주소만, 글 내용 없음)이 남는다. 다른 관리자 계정은 대신 지우지 않는다(판단이 서지 않으면 남김).
+  - 기기 보관본(임시저장)이 7일이 지나 정리되면, 그 보관본에만 있던 새 파일은 보관본 주인 관리자가 이 기기에서 다시 관리자 화면을 열 때 지운다(2026-12-17, 위 표). **운영실 쪽 정리는 DB 함수 `media_referenced` 가 운영 DB 에 깔린 뒤부터 돈다(2026-12-18 깔린 것 확인)**(운영실은 다른 센터의 공개 전 글을 읽을 수 없어, 그 글에 붙은 파일을 잘못 지우지 않게 — 함수가 없으면 아무것도 지우지 않고 주소 목록을 남긴다). 함수 권한: security definer · search_path 고정, 실행은 authenticated 만(anon · PUBLIC 없음) 그리고 함수 안에서 admins 에 있는 계정만, 한 번에 주소 200개까지, 돌려주는 것은 넘긴 주소 가운데 붙은 것뿐(글 내용 · 번호 · 센터 없음). 보관함 지우기 권한은 그대로(보관함 정책 can_manage — 운영실은 자기 센터 폴더). 그 관리자가 이 기기에 다시 로그인하지 않으면 파일과 적어 둔 주소 목록(주소만, 글 내용 없음)이 남는다. 다른 관리자 계정은 대신 지우지 않는다(판단이 서지 않으면 남김).
   - 공개 글을 고쳐 저장하면 방문자 글 화면(정적 페이지)은 다음 빌드 전까지 옛 모양이다. 지운 사진은 위 감추기로 보이지 않지만, 글자 · 사진 차례 등은 빌드 뒤 바뀐다.
 
 ## 관리자 계정 함수 (Edge Function `invite-admin`)

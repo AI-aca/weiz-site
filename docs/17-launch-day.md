@@ -16,10 +16,11 @@
 
 ## 1. 원장님 자료를 받아 채울 곳
 
-`npm run placeholders`(2026-12-04, 실제 DB 로 빌드)의 결과: **서로 다른 자리표시 73개, 페이지 35개**. 자료 종류별로 묶었다.
+`npm run placeholders`(2026-12-04, 실제 DB 로 빌드)의 결과는 **서로 다른 자리표시 73개, 페이지 35개**였고, 아래 절마다 채운 것은 "(해결)"로 적었다.
+**2026-12-18 실제 DB 로 다시 빌드한 결과: 서로 다른 자리표시 6개(페이지 45개)** — 센터 4곳의 `[○○센터 학원 등록번호 · 관할 교육지원청]` 4개(1-1), `/privacy/` 의 `[시행일 — 확정 필요]` 1개(1-3), `[샘플]` 1개(일반 실행은 `[샘플]` 도 센다 — 1-7). 산본센터는 숨김이라 센터 쪽 자리표시가 나오지 않는다.
 값을 채운 뒤 `npm run build` → `npm run placeholders` 로 다시 센다.
 
-### 1-1. 센터 법인·연락 정보 (센터마다, 5곳 × 6종 = 30개) → DB `centers`
+### 1-1. 센터 법인·연락 정보 → DB `centers` — (해결) 공개 4곳의 법인명 · 대표자 · 사업자등록번호 · 보호책임자 · 연락처. **남은 것: 학원 등록번호 · 관할 교육지원청 4개**
 
 관리자 화면 `/admin/center/`(통합 관리자) 또는 Supabase 표 `centers` 에 넣는다. 코드에 적지 않는다(HANDOFF 4절).
 
@@ -37,41 +38,40 @@
 
 ### 1-2. 사이트 운영 주체 (3개 + 1개) → 코드 `src/components/common/Footer.astro`, `src/pages/privacy/index.astro`
 
-`[운영 주체 법인명]`, `[대표자]`, `[사업자등록번호]`, `[사이트 운영 주체 법인명 — 미정]` — D2 결정 후. 공용 파일이라 별도 PR.
+(해결) 운영 주체 법인 자리표시(`[운영 주체 법인명]` · `[대표자]` · `[사업자등록번호]` · `[사이트 운영 주체 법인명 — 미정]`)는 지웠다(PR #212 · #214 · #216 · #224 무렵, 2026-12-18 빌드에 없음). 도메인 · GitHub · Supabase 계약 명의(D2)는 그대로 원장님 결정.
 
 ### 1-3. 개인정보처리방침·동의문 (공통 2개) → `/privacy/`, 예약 동의문
 
 - (해결 2026-12-15) 동의문 · 처리방침 공통 문안: 원장님 위임으로 총괄이 정한 문구로 채웠다(docs/11 2절, `src/lib/privacy.ts`). 센터별 "개인정보처리방침 문안" 자리표시 문단은 공통 문안이 맡아 지웠다.
-- 남은 것: `[시행일 — 확정 필요]`, 처리 위탁 표의 `[위탁 업무 — 확정 필요]`(사이트 운영 주체 줄 — 1-2 와 함께). 센터별 법인 · 보호책임자는 1-1.
+- 남은 것: `[시행일 — 확정 필요]` 하나(공개 날짜가 정해지면). 처리 위탁 표의 `[위탁 업무 — 확정 필요]` 는 2026-12-18 빌드에 없다(해결). 센터별 법인 · 보호책임자는 1-1.
 - 운영 공개 주소의 호스팅이 정해지면 /privacy/ 위탁 표에서 쓰지 않는 쪽(Cloudflare 또는 GitHub) 줄을 뺀다(`src/pages/privacy/index.astro` processors — 지금 배포 워크플로는 GitHub Pages, Cloudflare 는 테스트 주소 *.pages.dev).
 - 보관 기간 자동 삭제: `supabase/inquiries-retention.sql` 은 **적용하지 않음(원장님 결정 2026-12-17)** — 공개 날 실행하지 않는다. 3년이 지난 예약은 관리자가 직접 지우는 일로 남는다(삭제 요청을 받으면 바로 지운다). 관리자 화면 예약함에는 지금 지우기 단추가 없고 지우는 방법은 아직 정하지 않았다(docs/07 보안 체크).
 
-### 1-4. 검색·공유 설명 문구 (센터 5개 + 통합 5개) → 페이지 메타 description
+### 1-4. 검색·공유 설명 문구 → 페이지 메타 description — (해결)
 
-- `[○○센터 설명 문구 확정 필요 — …]` (`src/pages/[center]/index.astro`)
-- `[통합 메인 설명 문구 — 확정 필요]`, `[합격 실적 페이지 설명 문구 — 확정 필요]`, `[설명회 페이지 설명 문구 — 확정 필요]`, `[예약 페이지 설명 문구 — 확정 필요]` (개인정보처리방침 설명 문구는 2026-12-15 채움)
-- 검색 결과 아래 줄에 그대로 나오는 글이다. 비어 있으면 자리표시가 검색 결과에 보인다.
+- 센터 · 통합 페이지의 설명 문구 자리표시(`[○○센터 설명 문구 확정 필요 — …]`, `[통합 메인 설명 문구 — 확정 필요]` 등)는 채웠다(2026-12-18 빌드에 없음). 검색 결과 아래 줄에 그대로 나오는 글이므로 문구를 바꿀 때는 원장님 확인.
 
-### 1-5. 운영 안내 (3개)
+### 1-5. 운영 안내 — (해결)
 
-| 자리표시 | 위치 | 받을 것 |
-|---|---|---|
-| `[일요일 운영 여부 안내 — 센터별 확정 필요]` | 예약 양식(`BookingForm.astro`) | 센터별 일요일 운영 여부 |
-| `[영업일 기준 연락 소요 시간 — 확정 필요]` | 예약 완료 안내 | 예: "영업일 1일 안" |
-| `[센터 소개 한두 줄 — 지역 학교, 개설 학년, 특징]` | 센터 첫 화면(`CenterHero.astro`) | 센터별 소개 |
+- `[일요일 운영 여부 안내 — 센터별 확정 필요]`(예약 양식) · `[영업일 기준 연락 소요 시간 — 확정 필요]`(예약 완료 안내) · `[센터 소개 한두 줄 — …]`(센터 첫 화면 4곳)은 채웠다(2026-12-18 빌드에 없음).
 
-### 1-6. 그 밖 (2개)
+### 1-6. 그 밖 — (해결)
 
-- `[블로그·인스타그램 링크 미정]` — 통합 푸터. SNS 주소.
-- `[연도]` — 실적 각주 "집계 기준: [연도]학년도". DB `results` 에 실적이 들어가면 그 연도로 바뀐다(관리자 `/admin/results/`).
+- `[블로그·인스타그램 링크 미정]`(통합 푸터)은 지웠다. 실적 각주의 `[연도]` 는 합격 실적이 학생별 줄(`result_entries`)로 바뀌며 없어졌다(2026-12-18 빌드에 없음).
 
 **통합 조건:** `npm run placeholders` 의 남은 항목이 D4 에서 허락한 것뿐.
 
 ### 1-7. [샘플] 글 지우기 (공개 전, **원장님께 먼저 알림**)
 
-- 운영 DB 에 화면 확인용으로 넣은 `[샘플]` 표시 글 · 일정이 있으면 공개 전에 지운다. `npm run placeholders` 는 `[가짜]` · `[시험]` · `[샘플]` 을 자리표시로 세지 않으므로(`scripts/placeholders.mjs` TEST_MARKS) 이 목록에 나오지 않는다 — 관리자 글 목록 · 설명회 목록에서 제목의 `[샘플]` 로 따로 찾는다. 지금 몇 건인지는 이 문서에서 확인하지 않았다(**미확인**).
+- 운영 DB 에 화면 확인용으로 넣은 `[샘플]` 표시 글 · 일정이 있으면 공개 전에 지운다. `npm run placeholders` 는 일반 실행에서 `[샘플]` 도 자리표시로 센다(2026-12-18 빌드: `[샘플]` 이 21쪽). `[가짜]` · `[시험]` · `[샘플]` 을 빼는 것은 `--fake`(가짜 글 빌드 확인용)일 때뿐이다(`scripts/placeholders.mjs` FAKE · TEST_MARKS). 쪽 목록으로 찾되, 머리말이 없는 샘플 글(아래)은 관리자 글 목록에서 따로 본다.
+- 총괄 점검(2026-12-18, 테스트 주소 실측)의 공개 중 샘플: 글 12건(통합 입시정보 1 · 송도 공지 6 · 송도 센터 이야기 5 — 송도 공지 `2027년 1월 소식지`(10번)는 `[샘플]` 머리말이 없는 샘플 글) · 설명회 일정 3건. 신청이 붙은 일정은 DB 제약상 그 시험 예약을 먼저 지워야 지울 수 있다.
 - 순서: ① 지울 목록(글 종류 · 제목 · 센터)을 원장님께 먼저 알리고 답을 받는다 → ② 관리자 화면에서 지운다(글을 지우면 그 글의 사진 · 첨부도 지워진다, docs/07 Storage) → ③ 다시 빌드 뒤 통합 메인 · 센터 메인 · 목록에 `[샘플]` 이 없는지 본다.
 - 글을 지우면 그 글의 조회수 줄(`post_views`)도 함께 지워지고, 지운 일은 활동 로그에 남는다(관리자 화면에서 지운 경우, docs/07).
+
+### 1-8. 비공개 시험 글 · 시험용 계정 정리 (공개 전, **원장님께 먼저 알림**)
+
+- 1-7 은 방문자에게 보이는 `[샘플]` 만 다룬다. 방문자에게 보이지 않는 **임시저장 시험 글 31건(글 번호 16~18, 23~50)** 이 운영 DB 에 남아 있다(총괄 확인 2026-12-18). 순서는 1-7 과 같다: ① 번호 · 제목 목록을 원장님께 알리고 답을 받는다 → ② 관리자 글 목록(상태 거르기 "임시저장")에서 지운다(한 번도 공개된 적 없는 임시저장 글은 센터 관리자도 지울 수 있다, docs/07 "확인 흐름") → ③ 목록에 남은 건수가 0 인지 본다.
+- 시험용 관리자 계정: `/admin/accounts/` 에서 시험으로 만든 계정이 남았는지 보고, 남았으면 끈다(잔존 여부 **미확인**).
 
 ## 2. 배포 설정 (사람이 GitHub 화면에서)
 
@@ -116,7 +116,7 @@
 | robots.txt 본문 | `public/robots.txt` (`Disallow: /admin/`) | 같음 |
 
 - 2026-12-04 시험 빌드(`PUBLIC_SITE_URL=https://weiz-launch-check.kr`, 공개하지 않음): sitemap 22개 주소(관리자·404·대체 주소·RSS 제외), robots.txt 끝에 `Sitemap: https://weiz-launch-check.kr/sitemap.xml`, RSS 링크 절대 주소, `--dist` 검사 통과.
-- 브라우저가 실행 중 주소를 쓰는 곳: 관리자 비밀번호 재설정·초대 링크 `location.origin + /admin/reset/` (`src/lib/admin/auth-pages.ts`, `screens/accounts.ts`). → 5절 Supabase Redirect URLs 에 넣어야 한다.
+- 브라우저가 실행 중 주소를 쓰는 곳: 관리자 Google 로그인이 돌아오는 주소 `location.origin + /admin/login/` (`src/lib/admin/auth-pages.ts`). → 5절 Supabase Redirect URLs 에 넣어야 한다. 예전 비밀번호 재설정 · 초대 링크 `/admin/reset/` 은 2026-12-17 Google 로그인 전용으로 바꾸며 없앴다.
 
 ### 2-4. Pages 켜기와 도메인 연결
 
@@ -137,7 +137,7 @@
 
 - **2026-12-17 기준 `rebuild-site` 는 운영 Supabase 에 설치하지 않았다 — 정식 공개 때 아래 3-1 순서로 설치한다.** 같은 날 활동 로그(묶음 AL) 적용 뒤 `invite-admin` · `whub-ingest` 는 다시 설치했다. `rebuild-site` 도 수동 재빌드(MANUAL)를 활동 로그에 적는 판이므로(docs/07 "활동 로그"), 설치 전에는 `site.rebuild` 기록이 생기지 않는다.
 
-- 다시 빌드하는 변경: `posts` 에서 발행 상태였거나 지금 발행 상태인 것(공개·공개 글 수정·공개 취소·공개 글 삭제). 임시저장끼리의 변경은 건너뜀. `centers`·`events`·`results` 는 변경마다(빌드 때 정적 페이지에 들어가는 표 — 2026-12-04 코드 기준).
+- 다시 빌드하는 변경: `posts` 에서 발행 상태였거나 지금 발행 상태인 것(공개·공개 글 수정·공개 취소·공개 글 삭제). 임시저장끼리의 변경은 건너뜀. `result_entries` 는 공개(`is_visible`) 줄이 걸린 변경만. `centers`·`events`·`result_settings` 는 변경마다(빌드 때 정적 페이지에 들어가는 표 — `supabase/functions/rebuild-site/decide.ts` STATIC_TABLES. 옛 `results` 표는 빌드가 더 읽지 않아 보지 않는다).
 - 중복 줄이기: 신호 뒤 60초 기다렸다가 빌드 시작(그 사이 변경을 한 번에), 같은 그룹은 진행 중 1개 + 대기 1개만(대기 중에 새 신호가 오면 대기 것이 바뀜). 글 10개를 연달아 고쳐도 빌드는 많아야 2번. 진행 중 배포는 끊지 않는다.
 - 빌드 사이 방문자: 목록은 브라우저가 최신 글을 바로 조회하고, 아직 정적 페이지가 없는 글은 대체 주소 `…/view/?no={번호}`(noindex)로 보인다. 정적 주소로 먼저 들어오면 404 페이지가 대체 주소로 옮긴다 — **확인됨**(2026-12-04, 이 PR 빌드로 `posts.e2e.mjs` 10건 통과).
 
@@ -152,7 +152,7 @@
 | 5 | 개발 담당 | `supabase functions deploy rebuild-site --no-verify-jwt --project-ref <ref>` (JWT 검사를 끄고 공유 비밀 값으로 확인. 웹훅이 관리자 키를 싣지 않게) |
 | 6 | 개발 담당 | 시험: `curl -X POST https://<ref>.supabase.co/functions/v1/rebuild-site -H "x-rebuild-secret: <3번>" -d '{"type":"MANUAL"}'` → 202 · Actions 에 Deploy 실행이 생기되 `AUTO_DEPLOY` 가 없으면 build 가 건너뜀(skipped) |
 | 7 | 저장소 관리자 | Variables 에 `AUTO_DEPLOY` = `true` |
-| 8 | Supabase 프로젝트 관리자 | Database → Webhooks → 새 웹훅: 표 `posts`, 이벤트 Insert·Update·Delete, 종류 HTTP Request(POST) → 함수 주소, 머리글 `x-rebuild-secret: <3번>`, `Content-Type: application/json`. 같은 방식으로 `centers`·`events`·`results` |
+| 8 | Supabase 프로젝트 관리자 | Database → Webhooks → 새 웹훅: 표 `posts`, 이벤트 Insert·Update·Delete, 종류 HTTP Request(POST) → 함수 주소, 머리글 `x-rebuild-secret: <3번>`, `Content-Type: application/json`. 같은 방식으로 `centers`·`events`·`result_entries`·`result_settings`(모두 5개 — `decide.ts` STATIC_TABLES. 옛 `results` 는 걸지 않는다) |
 | 9 | 원장님(관리자 로그인) | 시험 글 하나 공개 → 2~4분 뒤 정적 주소가 열리는지, 삭제 → 다시 빌드 후 404 인지 |
 
 - 토큰이 새면: GitHub 에서 토큰 폐기 → 새로 발급 → 4번만 다시.
@@ -203,7 +203,7 @@
 |---|---|---|
 | Authentication → URL Configuration → **Site URL** | `https://도메인` | 인증 메일의 기본 주소 |
 | 같은 화면 → **Redirect URLs** | `https://도메인/admin/login/` (개발 중이면 `http://localhost:4321/admin/login/` 도) | 관리자 Google 로그인이 `location.origin + /admin/login/` 로 돌아온다(`src/lib/admin/auth-pages.ts`, 2026-12-17 Google 로그인 전용 — 예전 `/admin/reset/` 은 없앴다). 목록에 없으면 Site URL 로 돌아간다 |
-| Edge Function `invite-admin` 의 Secrets | `ADMIN_ALLOWED_ORIGINS=https://도메인` | docs/07. 다른 사이트에서 함수를 부르지 못하게(`ADMIN_RESET_URL` 은 2026-12-17 없앰 — 남아 있으면 쓰이지 않는다) |
+| Edge Functions → Secrets(프로젝트 공통 — 모든 함수가 같은 값을 읽는다) | `ADMIN_ALLOWED_ORIGINS=https://도메인` | docs/07. 다른 사이트에서 함수를 부르지 못하게. 이 값을 읽는 함수: `invite-admin` · `ai-write` · `ai-extract` · `ai-image`(각 `config.ts` · `index.ts`). `ADMIN_RESET_URL` 은 2026-12-17 없앰 — 남아 있으면 쓰이지 않는다 |
 | Authentication → Sign In / Providers | "Allow new users to sign up" 꺼짐 확인 | HANDOFF 8절 |
 | 관리자 등록 | 총괄 관리자 로그인 → `/admin/accounts/` 에서 센터 관리자 Google 계정 사전 등록(이메일 · 이름 · 역할 · 센터는 원장님 자료) 또는 로그인 화면의 권한 요청을 승인 | docs/08 "관리자 계정"(메일 초대는 2026-12-17 없앰) |
 
@@ -214,7 +214,7 @@
 도메인 없이 `https://ai-aca.github.io/weiz-site/` 로 올리면 깨진다. 2026-12-04 `PUBLIC_SITE_URL=https://ai-aca.github.io/weiz-site` 로 시험 빌드(공개하지 않음):
 
 - canonical 이 `https://ai-aca.github.io/songdo/` (하위 경로가 빠짐) — `astro.config.mjs` 의 `siteUrl()` 이 origin 만 쓰고 `base` 설정이 없다.
-- 내부 링크(통합 메인에서만 서로 다른 루트 경로 링크 18개 — `/songdo/`, `/reserve/` 등), 스크립트 `/_astro/…`, 이미지 `/img/…`, 글꼴 CSS `url(/fonts/subset/…)`, 공유 이미지 `/og/…` 가 모두 루트 경로 → 하위 경로에서는 404. 루트 경로 링크를 쓰는 `.astro` 파일 16개 이상과 `src/lib/site.ts`(`HUB_NAV`, `centerPath`), `src/lib/posts.ts`(`postPath`), 404 페이지의 대체 주소 이동, 관리자 재설정 주소(`/admin/reset/`).
+- 내부 링크(통합 메인에서만 서로 다른 루트 경로 링크 18개 — `/songdo/`, `/reserve/` 등), 스크립트 `/_astro/…`, 이미지 `/img/…`, 글꼴 CSS `url(/fonts/subset/…)`, 공유 이미지 `/og/…` 가 모두 루트 경로 → 하위 경로에서는 404. 루트 경로 링크를 쓰는 `.astro` 파일 16개 이상과 `src/lib/site.ts`(`HUB_NAV`, `centerPath`), `src/lib/posts.ts`(`postPath`), 404 페이지의 대체 주소 이동, 관리자 Google 로그인 돌아오는 주소(`/admin/login/` — 2026-12-04 시험 때는 없앤 `/admin/reset/`).
 - 고치려면: `astro.config.mjs` 에 `base` + 모든 내부 경로를 `import.meta.env.BASE_URL` 기준으로(여러 담당 영역 파일), `scripts/fonts.mjs` 가 만드는 글꼴 CSS 경로, 이미지 목록, 검사 규칙(끝 슬래시·preload 경로) 수정. 규모가 크고 도메인이 생기면 필요 없어진다.
 - 지금은 배포 검사가 하위 경로 주소를 **막는다**(`--env` 실패).
 - 도메인 없이 루트 경로로 올리는 다른 방법: 저장소 이름을 `ai-aca.github.io` 로 만든 조직 사이트(주소 `https://ai-aca.github.io/`)로 배포하면 루트 경로라 동작한다(검사 통과하는 주소). 조직 사이트 자리 사용 여부는 원장님·조직 관리자 결정.
@@ -253,6 +253,16 @@
 - [ ] **화질**: 올린 사진이 긴 변 1600px·WebP 품질 0.82(사파리 JPEG)로 줄어든다(docs/08). 글 페이지에서 휴대폰·PC 로 보고 흐리지 않은지 원장님 확인
 - [ ] 센터 관리자 계정으로 로그인해 자기 센터 예약만 보이는지(QA-REPORT 2-2 #4, 아직 확인 못 함)
 - [ ] 센터 정보(법인·전화) 수정 → 다시 빌드 뒤 센터 페이지·푸터에 반영
+
+### 7-4. 공개 전 · 당일에 더 할 일 (총괄 점검 2026-12-18, 위 절에 없던 것)
+
+| # | 할 일 | 지금 상태 | 누가 · 언제 |
+|---|---|---|---|
+| 1 | 운영실 쪽 7일 지난 임시 사진 정리용 DB 함수 `supabase/media-referenced.sql`(묶음 MR) | **적용됨**(총괄 읽기 전용 조회 2026-12-18 00:25, docs/07) — 할 일 없음 | — |
+| 2 | AI 서버 함수 `ai-write` · `ai-extract` · `ai-image` 최신판 설치 | **2026-12-17 16:51 다시 설치됨**. AI 스위치는 꺼져 있다(총괄 확인) — AI 를 쓰지 않으면 할 일 없음 | — |
+| 3 | AI 기능을 켤 때(원장님 결정 뒤에만): 비밀 값 `AI_WRITE_MODE` · `AI_EXTRACT_MODE` · `AI_EXTRACT_FILES` · `AI_IMAGE_MODE` · (자료 받기) `WHUB_INGEST_MODE`, DB `ai_limits.enabled` 와 목적별 하루 숫자 | 꺼짐 | 원장님 승인 뒤 Supabase 프로젝트 관리자. 켜는 값 · 끄는 법은 docs/07 각 함수 절 |
+| 4 | 비공개 임시저장 시험 글 31건 · 시험용 계정 정리 | 남아 있음 | 1-8 |
+| 5 | GitHub 저장소 비공개(Private) 전환 | 원장님 지시 "완성 뒤 비공개" | 정식 도메인 첫 배포 · 7-0 확인 직후. **먼저 호스팅 요금제를 본다** — GitHub Pages 는 무료 요금제에서 비공개 저장소로 배포할 수 없고(유료 요금제 필요), Cloudflare Pages 는 비공개 저장소도 무료로 배포한다(요금 조건은 전환 날 각 회사 안내로 다시 확인). 비공개로 바꾸면 Actions 무료 시간 한도도 생긴다(3-2) |
 
 ## 8. 되돌리기
 
