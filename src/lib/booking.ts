@@ -200,7 +200,7 @@ function checkPerson(input: PersonInput, errors: FieldErrors): void {
  * 예약 양식 검증(docs/06 A).
  * 설명회 참석(kind=event)은 설명회 일시가 정해져 있으므로 희망 날짜·시간을 받지 않는다.
  * 관심 분야(예전 궁금한 점)도 설명회 참석에는 받지 않는다(원장님 결정 2026-12-14, 칸이 숨으므로 검사도 하지 않음).
- * 상담은 과목을 받지 않는다(원장님 결정 2026-12-14). 진단 테스트 · 설명회 참석은 과목 필수.
+ * 과목은 진단 테스트만 필수. 상담(원장님 결정 2026-12-14) · 설명회 참석(행사가 주제를 정한다, live-ui-audit U2)은 받지 않는다.
  */
 export function validateInquiry(input: InquiryInput, today: string, centerIds: readonly string[]): FieldErrors {
   const errors: FieldErrors = {};
@@ -208,7 +208,7 @@ export function validateInquiry(input: InquiryInput, today: string, centerIds: r
   if (!isKind(kind)) errors.kind = '예약 종류를 선택해 주세요.';
   if (kind === 'event' && clean(input.event_id) === '') errors.event_id = '참석할 설명회·간담회를 선택해 주세요.';
   if (!centerIds.includes(clean(input.center_id))) errors.center_id = '센터를 선택해 주세요.';
-  if (kind !== 'consult' && !SUBJECTS.includes(clean(input.subject) as InquirySubject)) errors.subject = '과목을 선택해 주세요.';
+  if (kind === 'test' && !SUBJECTS.includes(clean(input.subject) as InquirySubject)) errors.subject = '과목을 선택해 주세요.';
   if (kind === 'consult' && !METHODS.includes(clean(input.method) as ConsultMethod))
     errors.method = '상담 방식을 선택해 주세요.';
 
@@ -257,7 +257,7 @@ export function toInquiryRow(input: InquiryInput): InquiryRow {
     center_id: clean(input.center_id),
     kind,
     event_id: kind === 'event' ? clean(input.event_id) : null,
-    subject: kind === 'consult' ? null : (clean(input.subject) as InquirySubject),
+    subject: kind === 'test' ? (clean(input.subject) as InquirySubject) : null,
     method: kind === 'consult' ? (clean(input.method) as ConsultMethod) : null,
     preferred_date: kind === 'event' ? null : clean(input.preferred_date),
     preferred_time: kind === 'event' ? null : clean(input.preferred_time),

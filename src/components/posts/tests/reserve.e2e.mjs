@@ -291,8 +291,10 @@ test('카드 [참석 예약] → 같은 창에 짧은 예약 양식(설명회 ·
     const facts = await page.locator('dialog.pmodal .pmr__event').textContent();
     assert.ok(facts.includes('[가짜] 중등 학부모 간담회') && facts.includes('[가짜] 송도센터 세미나실'), facts);
     assert.match(await page.locator('dialog.pmodal .pmr__lead').textContent(), /송도센터로 예약됩니다/);
-    // 세 예약 화면과 같은 칸 · 순서에서 누른 단추로 정해진 것(종류 · 설명회 · 센터)만 위 글로. 날짜 · 시간 · 상담 방식 · 관심 분야는 설명회 참석이라 숨김
-    assert.deepEqual(await visibleLabels(page), ['과목', '학생 이름', '학교', '학년', '학부모 연락처']);
+    // 세 예약 화면과 같은 칸 · 순서에서 누른 단추로 정해진 것(종류 · 설명회 · 센터)만 위 글로. 날짜 · 시간 · 상담 방식 · 관심 분야 · 과목은 설명회 참석이라 숨김(과목: live-ui-audit U2)
+    assert.deepEqual(await visibleLabels(page), ['학생 이름', '학교', '학년', '학부모 연락처']);
+    // 센터가 빠지고 짝(과목)도 없으므로 학생 이름에 한 줄 전체를 붙이지 않는다 — 768px+ 에서 학생 이름 | 학교 · 학년 2열 그대로
+    if (width >= 768) assert.deepEqual((await rowsOf(page, 'dialog.pmodal'))[0], ['학생 이름', '학교', '학년'], `${width}: 학생 이름 | 학교 · 학년 2열`);
     assert.equal(await page.locator('dialog.pmodal [name="privacy_agreed"]').isVisible(), true);
     assert.match(await page.locator('dialog.pmodal [data-consent-corp]').first().textContent(), /송도/);
     assert.equal(await noHScroll(page), true);
@@ -316,7 +318,7 @@ test('카드 [참석 예약] → 같은 창에 짧은 예약 양식(설명회 ·
       center_id: 'songdo',
       kind: 'event',
       event_id: EV_OPEN,
-      subject: 'math',
+      subject: null,
       method: null,
       preferred_date: null,
       preferred_time: null,
@@ -401,7 +403,7 @@ test('창 안 예약: 통합 설명회는 통합 화면에서 센터를 고른�
   await settle(r.page);
   await card(r.page, '[가짜] 5개 센터 통합 설명회 안내').locator('[data-slot="ev-reserve"]').click();
   await reserveReady(r.page);
-  assert.deepEqual(await visibleLabels(r.page), ['센터', '과목', '학생 이름', '학교', '학년', '학부모 연락처']);
+  assert.deepEqual(await visibleLabels(r.page), ['센터', '학생 이름', '학교', '학년', '학부모 연락처']);
   await r.page.evaluate(() => new Promise((res) => setTimeout(res, 3100)));
   await fillPerson(r.page);
   await r.page.locator('dialog.pmodal [data-submit]').click();
