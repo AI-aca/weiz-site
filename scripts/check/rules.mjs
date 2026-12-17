@@ -423,6 +423,29 @@ export const rules = [
     },
   },
   {
+    // Item 156(원장님 승인 2026-12-17): 글 조회수는 관리자만 본다. 표 post_views 는 방문자(anon) 권한이 없고(supabase/post-views.sql 묶음 PV),
+    // 방문자 코드는 함수 increment_post_view 로 올리기만 한다(src/lib/post-views.ts). 방문자 코드(관리자 폴더 · 시험 밖)가 표를 읽으면
+    // 권한 오류(42501)이고, 조회수를 방문자 화면에 보이려는 것이다. 관리자 읽기는 src/lib/admin/post-views.ts.
+    id: 'post-views-visitor',
+    scope: 'src',
+    applies: (f) =>
+      f.startsWith('src/') &&
+      CODE_EXT.test(f) &&
+      !/^src\/(lib|components|pages)\/admin\//.test(f) &&
+      !/(^|\/)(tests|__tests__)\//.test(f),
+    check(_file, text) {
+      const findings = [];
+      for (const m of text.matchAll(/\.from\(\s*(['"`])post_views\1\s*\)/g)) {
+        findings.push({
+          line: lineOf(text, m.index),
+          message:
+            '방문자 코드에서 조회수 표(post_views)를 읽습니다. 조회수는 관리자만 보고(Item 156, 원장님 결정 2026-12-17) 방문자 권한이 없어(supabase/post-views.sql 묶음 PV) 권한 오류(42501)입니다. 방문자 열람은 src/lib/post-views.ts 의 recordPostView(함수 increment_post_view)로 올리기만 하고, 조회수 읽기는 src/lib/admin/post-views.ts 에서만 하세요.',
+        });
+      }
+      return findings;
+    },
+  },
+  {
     // 글 자동화 7단계(계획서 1-I): AI 글쓰기 프롬프트는 서버 함수(supabase/functions/ai-write)에만 있어야 한다.
     // 프롬프트 첫 줄의 표시 글자(supabase/functions/_shared/prompt-marker.ts)가 화면 코드 · 빌드 결과에 나오면 프롬프트가 브라우저에 실린 것이다.
     id: 'ai-prompt-marker',
