@@ -1994,12 +1994,21 @@ function isBlockedShape(word: string, forms: readonly string[], schoolYear: stri
   return /학년도./u.test(last);
 }
 
+/** 두 글자 학사 낱말(앞부분 일치 예외 — 자료로 만들기 실제 시험 1판 F11: 자료 "개강일" ⊃ AI "개강") */
+const SHORT_TERM_WORDS: ReadonlySet<string> = new Set(['개강', '종강', '방학', '개학']);
+
 /**
  * AI 낱말 하나를 입력 · 일반어와 맞댄다. 허용이면 { token, source, fromReference }, 아니면 null(1-B ③ ④ ⑤ ⑥).
  * 맞대기: 같은 꼴, 또는 숫자가 없는 3글자 이상 꼴이 입력 낱말의 앞부분(권고 3 — "경기북과학고등학교" ⊃ "경기북과학고", "북과학고"는 아님).
+ * termOnly(걸림이 학사 낱말 term_word 뿐)이면 두 글자 학사 낱말(개강 · 종강 · 방학 · 개학)도 앞부분 일치로 맞댄다("개강일" ⊃ "개강").
  * 숫자가 든 꼴은 같은 꼴만(막음 4 — "경기북과학고30명" 에서 "과학고30" · "인원80" 을 꺼내 쓰지 못함).
  */
-function allowWord(word: string, index: readonly AllowEntry[], generic: boolean): { token: string; source: string; fromReference: boolean } | null {
+function allowWord(
+  word: string,
+  index: readonly AllowEntry[],
+  generic: boolean,
+  termOnly = false,
+): { token: string; source: string; fromReference: boolean } | null {
   const forms = wordForms(word);
   const schoolYear = forms.find((f) => SCHOOL_YEAR_RE.test(f));
   if (isBlockedShape(word, forms, schoolYear)) return null;
@@ -2009,7 +2018,7 @@ function allowWord(word: string, index: readonly AllowEntry[], generic: boolean)
       const numeric = HAS_NUMBER_RE.test(f);
       for (const u of e.forms) {
         if (f === u) return f;
-        if (!numeric && [...f].length >= 3 && u.startsWith(f)) return f;
+        if (!numeric && ([...f].length >= 3 || (termOnly && SHORT_TERM_WORDS.has(f))) && u.startsWith(f)) return f;
       }
     }
     return null;
@@ -2071,7 +2080,7 @@ function applyAllow(
   for (const g of groups) {
     if (g.locked || PERCENT_AFTER_RE.test(text.slice(g.e))) continue;
     const word = text.slice(g.s, g.e);
-    const r = allowWord(word, index, generic);
+    const r = allowWord(word, index, generic, g.hits.every((h) => h.rule === 'term_word'));
     if (!r) continue;
     for (const h of g.hits) allowedHits.add(h);
     allowed.push({ field, match: word, token: r.token, source: r.source, fromReference: r.fromReference });
