@@ -3081,6 +3081,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       const found = await findRecent(sent);
       const after = takeRecovered(found, sent);
       if (after === 'passed' || after === 'started') return endRecover(after);
+      // 앞선 요청이 걸림 · 실패로 끝남: 상단 안내 · 맞춘 남은 횟수 · [AI 로 글 만들기]만 — 이 504 실패 상자는 안내와 겹치므로 내린다(PR #206 채점 권고 1)
+      if (after === 'other') {
+        ai.result = null;
+        endRecover('other');
+        return void root.querySelector<HTMLElement>('[data-action="ai-make"]')?.focus();
+      }
       // 기록이 없거나(기록 시작 전에 끊김) 읽지 못함: 실패 화면 그대로 + [결과 불러오기]
       if (after === 'none') ai.recover = { kind: 'lost', note: found.status === 'error' ? AI_TEXT.recoverError : AI_TEXT.recoverNone, ...sent };
     }

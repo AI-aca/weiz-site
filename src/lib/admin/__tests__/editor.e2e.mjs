@@ -51,6 +51,8 @@ let current = 'editor';
 const listed = [];
 async function group(name, run) {
   inShard(name, SHARD); // 모르는 묶음이면 여기서 오류
+  // 다른 조각 묶음은 모듈 run() 자체를 부르지 않는다(빈 결과 파일 · 폴더 · 가짜 사진 준비가 돌지 않게)
+  if (SHARD && !inShard(name, SHARD)) return;
   current = name;
   try {
     await run();
