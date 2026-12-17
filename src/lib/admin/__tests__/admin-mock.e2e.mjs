@@ -72,7 +72,7 @@ const LONG_LEGACY = 'ABCDEFGHIJ'.repeat(20);
  * 관심 분야(원장님 결정 2026-12-14): 꼬리표 · 기타 글 · 과목 없는 상담 · 예전 "궁금한 점" 글(HTML 꼴 포함).
  * 방식은 상담만 · 희망 일시 · 관심 분야는 참석에 없음(채점 #136 고침 9). 새 글은 받지 않는 칸이 null(lib/booking toInquiryRow),
  * 예전학생은 진단 테스트인데 방식 값이 남은 예전 글(그대로 보임). 참석학생은 과목이 저장된 예전 설명회 참석(그대로 보임),
- * 새참석학생은 과목을 받지 않는 새 설명회 참석(subject null — 과목 줄 없음, live-ui-audit U2).
+ * 과목없는참석은 과목을 받지 않는 새 설명회 참석(subject null — 과목 줄 없음, live-ui-audit U2).
  */
 const INTEREST_ROWS = [
   { ...INQUIRIES[0], id: 'inq-i1', method: null, student_name: '관심학생', parent_phone: '01011112222', message: '관심 분야: 수학 교과, 과학 사고력 / 기타: <b>코딩</b> 대회', created_at: '2026-12-14T03:00:00Z' },
@@ -86,7 +86,7 @@ const INTEREST_ROWS = [
   { ...INQUIRIES[0], id: 'inq-i6', method: null, student_name: '장문학생', parent_phone: '01034340000', message: LONG_LEGACY, created_at: '2026-12-11T01:00:00Z' },
   {
     ...INQUIRIES[0], id: 'inq-i7', kind: 'event', event_id: 'ev-1', subject: null, method: null, preferred_date: null, preferred_time: null, message: null,
-    student_name: '새참석학생', parent_phone: '01056560000', created_at: '2026-12-10T01:00:00Z', events: { title: '[가짜] 학부모 간담회', event_at: '2099-05-01T05:00:00Z' },
+    student_name: '과목없는참석', parent_phone: '01056560000', created_at: '2026-12-10T01:00:00Z', events: { title: '[가짜] 학부모 간담회', event_at: '2099-05-01T05:00:00Z' },
   },
 ];
 
@@ -318,7 +318,7 @@ async function main() {
         assert.ok(!Object.values(rows).some((v) => v === '—' || v === ''), `빈 줄: ${JSON.stringify(rows)}`);
         await page.keyboard.press('Escape');
 
-        rows = await detail('새참석학생');
+        rows = await detail('과목없는참석');
         assert.ok(!['과목', '방식', '희망 일시', '관심 분야', '문의 내용'].some((k) => k in rows), `새 설명회 참석에 없는 칸 줄: ${Object.keys(rows).join()}`);
         assert.ok((rows['설명회'] ?? '').startsWith('[가짜] 학부모 간담회'), '설명회 줄');
         assert.ok(!Object.values(rows).some((v) => v === '—' || v === '' || /undefined|null/.test(v)), `빈 줄: ${JSON.stringify(rows)}`);
