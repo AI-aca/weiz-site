@@ -896,7 +896,7 @@ commit;
 -- =====================================================================
 -- 묶음 GA. 관리자 로그인 Google 권한 승인(Item 149, 원장님 승인 2026-12-17: 사전 등록 + 요청 승인 하이브리드)
 --   supabase/google-auth.sql 과 같은 본문이다(그 파일 머리말에 칸 · 트리거 · 표 규칙 · 마스터 지정 · 되돌림 · 확인 쿼리).
---   ** 운영 DB 미적용(PR 채점 · 병합 뒤 원장님 확인 하에 적용). ** 시험: supabase/tests/google-auth-test.sql
+--   ** 운영 DB 적용됨(2026-12-17 확인). ** 시험: supabase/tests/google-auth-test.sql
 --   admins.is_master(최초 마스터 1명) · is_active(false 면 can_manage · is_owner 즉시 false) · 제약 admins_master_check(마스터는 활성 총괄만),
 --   트리거 admins_guard(마스터 · 마지막 활성 총괄 보호),
 --   표 admin_approvals(사전 등록 · 승인 대기 · 거절 — 서버 함수 invite-admin(service_role)만 읽고 씀).

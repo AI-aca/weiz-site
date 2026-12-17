@@ -10,6 +10,8 @@ AI 사용 목적 나누기(묶음 AE, **운영 DB 적용 완료 — 2026-12-09 �
 보관함 파일이 글에 붙었는지 확인(묶음 MR, **운영 DB 적용 전**): `supabase/media-referenced.sql` · 시험 `supabase/tests/media-referenced-test.sql` (아래 Storage 절 "보관함 파일을 지우는 길" — 적용 전에는 운영실 쪽 보관본 정리가 쉰다)
 활동 로그(묶음 AL, Item 155, **운영 DB 2026-12-17 21:53 적용** — 원장님 승인, 되돌림 시험 75/75): `supabase/audit-logs.sql` · 시험 `supabase/tests/audit-logs-test.sql` · 본문 같음 `supabase/tests/audit-logs-sql.test.mjs` (아래 "활동 로그(audit_logs)" 절)
 글 조회수(묶음 PV, Item 156, **운영 DB 2026-12-17 22시대 적용** — 원장님 승인, 되돌림 시험 40/40): `supabase/post-views.sql` · 시험 `supabase/tests/post-views-test.sql` · 본문 같음 `src/lib/admin/__tests__/post-views-sql.test.mjs` (아래 "글 조회수(post_views)" 절)
+관리자 Google 권한 승인(묶음 GA, Item 149, **운영 DB 적용됨 — 2026-12-17 총괄 읽기 전용 확인**: `admins.is_master` · `is_active`, `admins_master_check`, `admins_guard`, `admin_approvals`, `can_manage` · `is_owner` · 정책 `ai_limits_read` 의 `is_active`. 적용 시각 기록 없음): `supabase/google-auth.sql` · 시험 `supabase/tests/google-auth-test.sql`
+예약 자동 삭제(`supabase/inquiries-retention.sql`): **적용하지 않음(원장님 결정 2026-12-17)** — 아래 보안 체크
 개발용 샘플: `supabase/seed-sample.sql` (**운영 DB에 넣지 말 것**)
 
 ## 테이블
@@ -710,7 +712,7 @@ npx --no-install supabase functions deploy ai-write --project-ref <ref> --use-ap
 ### 적지 않는 것
 
 - 방문자 예약 접수(anon 의 `inquiries` 넣기 — 원장님 결정). 예약함에서 본다.
-- 서버 함수(service_role) · SQL Editor · 예약 파기 작업(`inquiries-retention.sql`)의 표 쓰기(트리거는 관리자 JWT 일 때만 적는다. 위 `audit_log_write` 로 직접 적는 것은 예외).
+- 서버 함수(service_role) · SQL Editor · 예약 파기 작업(`inquiries-retention.sql` — 적용하지 않음)의 표 쓰기(트리거는 관리자 JWT 일 때만 적는다. 위 `audit_log_write` 로 직접 적는 것은 예외).
 - 내용이 같은 고치기(고친 시각만 바뀐 것).
 - 개인정보: 예약자 실명 · 학부모 연락처 · 문의 · 메모 원문 · 합격자 실명을 요약에 넣지 않는다(예약은 종류 · 상태 전이, 합격 실적은 가린 이름 `masked_name`, 글 · 일정은 제목 60자).
 - 표가 없는 DB(묶음 미적용)는 그 표의 트리거만 건너뛴다. `result-entries.sql` · `ai-write.sql` 등을 이 묶음 뒤에 적용했다면 `audit-logs.sql` 을 한 번 더 실행해야 그 표에도 트리거가 붙는다.
@@ -845,7 +847,7 @@ supabase.from('events').select('id,center_id,kind,title,event_at,ends_at,apply_u
 ## 관리자 화면에서 아직 못 하는 것 (DB 칸 없음 · 결정 대기)
 
 - 합격 실적 "연도별 각주 문구"(docs/08): 저장할 테이블·칸이 schema.sql 에 없다. 칸이 정해지면 관리자 화면에 추가한다. `[소유자 결정 필요]`
-- 보관 기간 지난 예약 일괄 삭제: 관리자 버튼 대신 DB 예약 작업으로(아래 보안 체크, `supabase/inquiries-retention.sql` — 적용 전).
+- 보관 기간 지난 예약 일괄 삭제: 자동 삭제 SQL(`supabase/inquiries-retention.sql`)은 **적용하지 않음(원장님 결정 2026-12-17)**. 3년이 지난 예약은 관리자가 직접 지우는 일로 남는다(자동 삭제 없음, 삭제 요청을 받으면 바로 지운다). 관리자 화면 예약함에는 지금 지우기 단추가 없다(2026-12-17 코드 확인 — DB 권한은 inq_manage 로 그 센터 관리자 · 총괄에게 있음). 지우는 방법은 아직 정하지 않았다.
 - (해결, 2026-11-30) 공지 "이미지 첨부": posts 의 `images`·`attachments` 칸과 본문 `![설명](주소)` 줄로 보여 준다.
 
 ## T4 완료 조건 확인 절차 (실제 프로젝트)
@@ -863,4 +865,4 @@ docs/08 완료 조건 3가지를 실제 Supabase 프로젝트에서 확인한 �
 - Auth 설정: 외부 가입 끄기 **적용됨(2026-11-29)**, 비밀번호 최소 길이 10 **적용됨(2026-11-29)**, (가능하면) 관리자 2단계 인증
 - 관리자 페이지 `noindex`, robots.txt에서 `/admin` 제외
 - 관리자가 입력한 본문은 이스케이프 후 출력(XSS)
-- 개인정보(inquiries) 보관 기간: **예약 접수일로부터 3년**(원장님 확정 2026-12-17 — 2026-12-15 1년을 바꿈, docs/11 2절 · `src/lib/privacy.ts` RETENTION_YEARS · `inquiries-retention.sql` `interval '3 year'`). 주기적 삭제 `supabase/inquiries-retention.sql`: pg_cron 설치 + `inquiries_purge_expired()`(security definer, 실행 권한 PUBLIC · anon · authenticated 회수) + 하루 한 번 18:30 UTC 예약 'inquiries-retention'. **적용 전** — 운영 적용은 원장님 승인 뒤 총괄. 총괄 조회(2026-12-15 15:49, 읽기 전용): pg_cron 1.6.4 설치 가능 · 미설치, inquiries 0건. 쓰지 않는 course_applications 는 이 SQL 밖.
+- 개인정보(inquiries) 보관 기간: **예약 접수일로부터 3년**(원장님 확정 2026-12-17 — 2026-12-15 1년을 바꿈, docs/11 2절 · `src/lib/privacy.ts` RETENTION_YEARS · `inquiries-retention.sql` `interval '3 year'`). 주기적 삭제 `supabase/inquiries-retention.sql`: pg_cron 설치 + `inquiries_purge_expired()`(security definer, 실행 권한 PUBLIC · anon · authenticated 회수) + 하루 한 번 18:30 UTC 예약 'inquiries-retention'. **적용하지 않음(원장님 결정 2026-12-17)** — 보관 문구는 3년 · 삭제 요청 시 즉시 파기 그대로, 3년이 지난 예약은 관리자가 직접 지우는 일로 남는다(자동 삭제 없음, 삭제 요청을 받으면 바로 지운다). 관리자 화면 예약함에는 지금 지우기 단추가 없다(2026-12-17 코드 확인 — DB 권한은 inq_manage 로 그 센터 관리자 · 총괄에게 있음). 지우는 방법은 아직 정하지 않았다. 파일은 준비된 채 남긴다. 총괄 조회(2026-12-15 15:49, 읽기 전용): pg_cron 1.6.4 설치 가능 · 미설치, inquiries 0건. 쓰지 않는 course_applications 는 이 SQL 밖.

@@ -1,7 +1,8 @@
 -- =====================================================================
 -- 묶음 GA — 관리자 로그인 Google 권한 승인 전환(Item 149 PR 1, 원장님 승인 2026-12-17: 사전 등록 + 요청 승인 하이브리드)
 --
--- ** 운영 DB 에는 아직 적용하지 않았다(PR 채점 · 병합 뒤 총괄이 원장님 확인 하에 적용). **
+-- ** 운영 DB 적용됨(2026-12-17 확인 — 총괄 읽기 전용 조회: admins.is_master · is_active 칸, admins_master_check, admins_guard 켜짐, admin_approvals 표,
+--    can_manage · is_owner 와 정책 ai_limits_read 에 is_active 포함). 적용 시각은 기록이 없어 적지 않는다. **
 --   시험: supabase/tests/google-auth-test.sql(이 묶음 본문 + 시험 + 되돌림 본문을 한 거래로, 끝은 rollback — DB 에 남는 것 없음).
 --   서버 함수: supabase/functions/invite-admin(claim · request_access · 승인 액션) — 이 묶음을 먼저 적용한 뒤 배포한다.
 --
