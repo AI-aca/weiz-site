@@ -147,7 +147,7 @@ declare
 begin
   if tg_op = 'DELETE' then
     if api and not public.is_owner() then
-      raise exception '실적 줄은 원장님만 지울 수 있습니다. 숨기기를 쓰세요.' using errcode = '42501';
+      raise exception '실적 줄은 총괄 관리자만 지울 수 있습니다. 숨기기를 쓰세요.' using errcode = '42501';
     end if;
     return old;
   end if;
@@ -168,24 +168,24 @@ begin
   -- 운영실
   if tg_op = 'INSERT' then
     if new.is_visible then
-      raise exception '실적 공개는 원장님만 할 수 있습니다. 숨긴 상태로 저장하세요.' using errcode = '42501';
+      raise exception '실적 공개는 총괄 관리자만 할 수 있습니다. 숨긴 상태로 저장하세요.' using errcode = '42501';
     end if;
     if new.center_ids is distinct from array[new.center_id] then
-      raise exception '운영실은 자기 센터만 보일 센터로 넣을 수 있습니다. 다른 센터 추가는 원장님께 요청하세요.' using errcode = '42501';
+      raise exception '센터 관리자는 자기 센터만 보일 센터로 넣을 수 있습니다. 다른 센터 추가는 총괄 관리자에게 요청하세요.' using errcode = '42501';
     end if;
     return new;
   end if;
 
   -- UPDATE
   if new.center_id is distinct from old.center_id or new.center_ids is distinct from old.center_ids then
-    raise exception '보일 센터는 원장님만 바꿀 수 있습니다.' using errcode = '42501';
+    raise exception '보일 센터는 총괄 관리자만 바꿀 수 있습니다.' using errcode = '42501';
   end if;
   if old.is_visible then
     if new.is_visible or (to_jsonb(old) - skip) is distinct from (to_jsonb(new) - skip) then
-      raise exception '공개 중인 실적은 원장님만 고칠 수 있습니다. 숨기기만 할 수 있습니다.' using errcode = '42501';
+      raise exception '공개 중인 실적은 총괄 관리자만 고칠 수 있습니다. 숨기기만 할 수 있습니다.' using errcode = '42501';
     end if;
   elsif new.is_visible then
-    raise exception '실적 공개는 원장님만 할 수 있습니다.' using errcode = '42501';
+    raise exception '실적 공개는 총괄 관리자만 할 수 있습니다.' using errcode = '42501';
   end if;
   return new;
 end

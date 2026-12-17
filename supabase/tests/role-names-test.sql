@@ -1,5 +1,5 @@
 -- =====================================================================
--- 묶음 RN(DB 트리거 안내 글의 옛 역할 이름 — supabase/role-names.sql) 시험. ** 운영 DB 미적용 묶음의 시험 **
+-- 묶음 RN(DB 트리거 안내 글의 옛 역할 이름 — supabase/role-names.sql) 시험. ** 묶음 RN 운영 DB 적용됨(2026-12-18) **
 --   supabase/role-names.sql 의 본문 · supabase/role-names-revert.sql 의 되돌림 본문 + 시험.
 --
 -- **이 스크립트는 DB 에 아무것도 남기지 않는다(함수 · 줄 · 계정).**

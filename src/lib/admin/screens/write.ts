@@ -1867,7 +1867,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     fillResultSlot = null;
     pastSlot = null;
     // AI 꺼짐(F1): AI 를 붙인 틀은 맨 위에 한 번 — 직접 쓰기로 작성한다
-    if (aiOff && aiTemplate(state.template)) form.append(aiOffBox(AI_OFF_TEXT.write));
+    if (aiOff && aiTemplate(state.template)) form.append(aiOffBox(isAdm() ? AI_OFF_TEXT.writeAdmission : AI_OFF_TEXT.write));
     if (fillsMemo()) form.append(memoBox());
 
     // 통합 입시정보: 분류 · 주제 · 하고 싶은 말 + [학교 · 일정 · 참고 글 더 넣기](../editor/admission-fields.ts). 센터 칸 · 제목 칸 · 분류 고르기 칸은 없다(통합 글, 제목은 AI)
@@ -1878,6 +1878,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         category: state.category,
         memo: ai.memo,
         reference: adm.reference,
+        aiOff,
         onData: (raw) => {
           state.templateData = raw;
           changed();

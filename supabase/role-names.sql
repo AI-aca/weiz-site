@@ -1,7 +1,7 @@
 -- =====================================================================
 -- 묶음 RN — DB 트리거 안내 글의 옛 역할 이름을 총괄 관리자 · 센터 관리자로(Item 131).
 --
--- ** 운영 DB 미적용. 총괄이 원장님 승인 뒤 적용한다. **
+-- ** 운영 DB 적용됨 — 2026-12-18(원장님 승인, 총괄 적용). **
 --   글자만 바꾼다: 트리거 함수 넷(posts_guard · events_guard · results_guard · result_entries_guard)의 raise exception 안내 글
 --     원장님만 → 총괄 관리자만 · 원장님께 → 총괄 관리자에게 · 운영실은 → 센터 관리자는(관리자 화면 머리글 · 메뉴와 같은 역할 이름, Item 131).
 --   바꾸지 않는 것: 동작(조건 · 순서 · 오류 코드 42501 · 23514), 함수 이름 · 인자 · 반환, language, search_path(public), security(invoker 그대로),
@@ -30,7 +30,7 @@
 -- 적용 뒤 확인: 위 구문이 넷 모두 새 값.
 -- 되돌리기: supabase/role-names-revert.sql(저장소 옛 정의로, 같은 md5 대조). 되돌리면 운영의 posts_guard · results_guard 는 운영 옛 본문이 아니라
 --   저장소 옛 본문(주석 · 빈 줄이 붙은 모양, md5 = 저장소 옛 값)이 된다. 실행되는 글은 같다.
--- 적용 뒤 review-flow.sql · event-notice.sql · result-entries.sql · schema.sql 의 안내 글도 이 묶음 모양으로 맞춘다(지금은 운영 DB 와 같은 옛 글 그대로 둔다).
+-- 원본 SQL(review-flow.sql · event-notice.sql · result-entries.sql · schema.sql)도 이 묶음 모양(새 역할 이름)으로 맞췄다. 새 DB 는 원본만 적용해도 운영과 같은 함수 본문(새 값)이 된다.
 -- =====================================================================
 begin;
 set local lock_timeout = '5s';
