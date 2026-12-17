@@ -8,7 +8,8 @@
 --   * 로그인은 관리자만:
 --       owner   = 통합 관리자 (5개 센터 전체 + 통합 콘텐츠)
 --       manager = 센터 관리자 (자기 센터 콘텐츠·예약만)
---   * 관리자 계정은 통합 관리자가 발급 (Auth 설정에서 "Allow new users to sign up" 끄기)
+--   * 관리자 계정은 통합 관리자가 승인한 Google 계정만(묶음 GA: 사전 등록 또는 요청 승인 → admins 행). 로그인만 한 Google 계정은
+--     admins 행이 없어 RLS 로 아무것도 못 한다(Google 최초 로그인에 Auth 의 "Allow new users to sign up" 이 켜져 있어야 함)
 --   * center_id 가 null 인 공지·설명회 = 5개 센터 통합 콘텐츠 (통합 관리자만 작성)
 --   * 센터마다 법인이 다를 수 있음: 예약 개인정보는 "예약한 센터의 법인"이 수집 주체,
 --     센터 관리자는 자기 센터 예약만 열람 (아래 RLS)
@@ -891,6 +892,127 @@ commit;
 --   commit;
 --   (시험 결과: 권한 내용은 원래와 같아지나 posts·admins 의 권한 목록에서 anon 항목이 맨 뒤로 옮겨진다 — 표시 순서만 다름)
 
+
+-- =====================================================================
+-- 묶음 GA. 관리자 로그인 Google 권한 승인(Item 149, 원장님 승인 2026-12-17: 사전 등록 + 요청 승인 하이브리드)
+--   supabase/google-auth.sql 과 같은 본문이다(그 파일 머리말에 칸 · 트리거 · 표 규칙 · 마스터 지정 · 되돌림 · 확인 쿼리).
+--   ** 운영 DB 미적용(PR 채점 · 병합 뒤 원장님 확인 하에 적용). ** 시험: supabase/tests/google-auth-test.sql
+--   admins.is_master(최초 마스터 1명) · is_active(false 면 can_manage · is_owner 즉시 false), 트리거 admins_guard(마스터 · 마지막 활성 총괄 보호),
+--   표 admin_approvals(사전 등록 · 승인 대기 · 거절 — 서버 함수 invite-admin(service_role)만 읽고 씀).
+-- =====================================================================
+begin;
+set local lock_timeout = '5s';
+
+-- ---- 묶음 GA 본문 시작 ----
+-- GA-1 admins 칸
+alter table public.admins add column if not exists is_master boolean not null default false;
+alter table public.admins add column if not exists is_active boolean not null default true;
+create unique index if not exists admins_single_master_uq on public.admins (is_master) where is_master;
+
+-- GA-2 권한 함수: 비활성 관리자는 바로 권한 없음
+create or replace function public.can_manage(c text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from admins
+    where id = auth.uid()
+      and is_active
+      and (role = 'owner' or (role = 'manager' and center_id = c))
+  )
+$$;
+
+create or replace function public.is_owner() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from admins where id = auth.uid() and role = 'owner' and is_active)
+$$;
+
+-- GA-3 마스터 · 마지막 활성 총괄 관리자 보호
+create or replace function public.admins_guard() returns trigger
+language plpgsql set search_path = public, pg_temp as $g$
+declare
+  api_role constant boolean := current_user in ('anon', 'authenticated', 'service_role');
+  was_live_owner boolean;
+  stays_live_owner boolean;
+begin
+  if tg_op = 'INSERT' then
+    if new.is_master and api_role then
+      raise exception 'admins_guard: 마스터 지정은 SQL Editor 에서만 할 수 있습니다.' using errcode = '42501';
+    end if;
+    return new;
+  end if;
+
+  if old.is_master then
+    if tg_op = 'DELETE' then
+      raise exception 'admins_guard: 최초 마스터 계정은 지울 수 없습니다.' using errcode = 'P0001';
+    end if;
+    if new.id <> old.id or not new.is_master or new.role <> 'owner' or not new.is_active then
+      raise exception 'admins_guard: 최초 마스터 계정의 권한은 해제 · 강등 · 비활성화할 수 없습니다.' using errcode = 'P0001';
+    end if;
+  elsif tg_op = 'UPDATE' and new.is_master and api_role then
+    raise exception 'admins_guard: 마스터 지정은 SQL Editor 에서만 할 수 있습니다.' using errcode = '42501';
+  end if;
+
+  was_live_owner := old.role = 'owner' and old.is_active;
+  stays_live_owner := tg_op = 'UPDATE' and new.id = old.id and new.role = 'owner' and new.is_active;
+  if was_live_owner and not stays_live_owner then
+    perform pg_advisory_xact_lock(hashtext('public.admins_guard'));
+    if not exists (select 1 from public.admins a where a.id <> old.id and a.role = 'owner' and a.is_active) then
+      raise exception 'admins_guard: 최소 1명의 활성 총괄 관리자가 필요합니다.' using errcode = 'P0001';
+    end if;
+  end if;
+
+  if tg_op = 'DELETE' then
+    return old;
+  end if;
+  return new;
+end
+$g$;
+revoke all on function public.admins_guard() from public, anon, authenticated;
+drop trigger if exists admins_guard on public.admins;
+create trigger admins_guard before insert or update or delete on public.admins
+  for each row execute function public.admins_guard();
+
+-- GA-4 사전 등록 · 승인 대기 요청
+create table if not exists public.admin_approvals (
+  email       text primary key check (email = lower(btrim(email)) and char_length(email) between 3 and 254),
+  status      text not null check (status in ('pre_approved', 'pending', 'rejected')),
+  user_id     uuid references auth.users(id) on delete cascade,
+  name        text not null check (char_length(btrim(name)) between 1 and 50),
+  role        text check (role in ('owner', 'manager')),
+  center_id   text references public.centers(id),
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now(),
+  reviewed_by uuid references auth.users(id) on delete set null,
+  constraint admin_approvals_pre_check check (
+    status <> 'pre_approved'
+    or (role is not null and (role = 'owner' or center_id is not null))
+  ),
+  constraint admin_approvals_pending_user check (
+    status <> 'pending' or user_id is not null
+  )
+);
+create index if not exists admin_approvals_status_idx on public.admin_approvals (status, created_at);
+
+create or replace function public.admin_approvals_touch() returns trigger
+language plpgsql set search_path = public, pg_temp as $t$
+begin
+  new.updated_at := now();
+  return new;
+end
+$t$;
+revoke all on function public.admin_approvals_touch() from public, anon, authenticated;
+drop trigger if exists admin_approvals_touch on public.admin_approvals;
+create trigger admin_approvals_touch before update on public.admin_approvals
+  for each row execute function public.admin_approvals_touch();
+
+alter table public.admin_approvals enable row level security;
+revoke all on public.admin_approvals from public, anon, authenticated;
+grant select, insert, update, delete on public.admin_approvals to service_role;
+-- ---- 묶음 GA 본문 끝 ----
+
+commit;
+notify pgrst, 'reload schema';   -- Data API 가 새 칸을 바로 알게
+
+-- 되돌림(GA): supabase/google-auth.sql 끝의 "되돌림 GA 본문"을 그대로 실행한다(서버 함수 invite-admin 을 먼저 되돌린다).
 
 -- =====================================================================
 -- 적용 뒤 확인(읽기 전용)
