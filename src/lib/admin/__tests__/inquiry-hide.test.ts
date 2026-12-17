@@ -150,13 +150,40 @@ test('잇기: 예약함 설정의 hide 가 canHideInquiry · setInquiryHidden ·
 test('잇기: 목록은 숨김 칸으로 거르고(숨긴 것 보기면 반대), 칸 없음이면 감추고 다시 읽고, 낡은 응답은 버린다', () => {
   const sub = src('submissions.ts');
   for (const piece of [
-    'if (hide && hideReady !== false) q = showHidden ? q.not(hide.column, \'is\', null) : q.is(hide.column, null);',
-    'if (error && hide && hideReady !== false && hide.isMissing(error)) {',
-    'markHideMissing();\n      return load(true);',
+    'function query(hiddenView = showHidden) {',
+    'if (hide && hideReady !== false) q = hiddenView ? q.not(hide.column, \'is\', null) : q.is(hide.column, null);',
+    'const filtered = !!hide && hideReady !== false;\n    const { data, error } = await query().range(from, from + PAGE - 1);',
+    'if (error && filtered && hide?.isMissing(error)) {',
+    'if (hideReady !== false) markHideMissing();\n      return load(true);',
     'const my = ++gen;',
     'if (my !== gen) return;',
     'if (loading && !reset) return;',
     "if (!hide || hideReady === false || !hide.can(row, ctx)) return null;",
+  ]) assert.ok(sub.includes(piece), piece);
+});
+
+test('잇기: 내려받기는 확인 창을 띄운 때의 숨긴 것 보기로 읽고 이름 · 확인 창에 숨긴 …, 칸 없음이면 칸 없이 처음부터 다시', () => {
+  const sub = src('submissions.ts');
+  for (const piece of [
+    'const hiddenOnly = !!hide && hideReady !== false && showHidden;',
+    'const what = hiddenOnly ? \`숨긴 \${config.noun}\` : config.noun;',
+    'await query(hiddenOnly).range(from, from + 999);',
+    'if (read.error && read.filtered && !hiddenOnly && hide?.isMissing(read.error)) {',
+    "\${config.csv.filename}\${hiddenOnly ? '-hidden' : ''}-",
+  ]) assert.ok(sub.includes(piece), piece);
+});
+
+test('잇기: 숨기기 · 완전 삭제는 한쪽 응답을 기다리는 동안 둘 다 잠그고, 창을 먼저 닫았으면 실패를 목록 위에', () => {
+  const sub = src('submissions.ts');
+  for (const piece of [
+    'if (hideBtn) hideBtn.disabled = on || hideDead;',
+    'if (removeBtn) removeBtn.disabled = on || removeDead;',
+    'hideError.hidden = true;\n        lockActions(true);',
+    'if (!window.confirm(remove.confirm(row))) return;\n        lockActions(true);',
+    "if (dialog.open) {\n        box.textContent = message;",
+    "showUndo(message, null, false, 'error');",
+    'showFailure(hideError, result.message);',
+    'showFailure(removeError, result.message);',
   ]) assert.ok(sub.includes(piece), piece);
 });
 

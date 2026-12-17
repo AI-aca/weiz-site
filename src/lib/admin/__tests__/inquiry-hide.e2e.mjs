@@ -87,6 +87,9 @@ export async function inquiryHideScenarios({ scenario, newPage, ref, base }) {
       // 카드가 사라졌으므로 초점은 [되돌리기]
       await page.waitForFunction(() => document.activeElement?.hasAttribute('data-hide-undo-btn'), null, { timeout: 3000 }).catch(() => null);
       assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-hide-undo-btn')), true, `숨긴 뒤 초점: ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80))}`);
+      // [되돌리기] 줄과 아래 건수 줄 사이 12px(PR #242 채점 참고 5)
+      const gap = await page.evaluate(() => document.querySelector('.adm-count').getBoundingClientRect().top - document.querySelector('[data-hide-undo]').getBoundingClientRect().bottom);
+      assert.equal(Math.round(gap), 12, `되돌리기 줄 아래 틈 ${gap}px`);
       await checkScreen(page, `예약 숨긴 뒤(되돌리기) 센터 관리자 ${width}`, width);
 
       await undo.getByRole('button', { name: '되돌리기' }).click();
@@ -333,5 +336,188 @@ export async function inquiryHideScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-hide-undo]').getByText(TEXT.hidden('가짜넷')).waitFor();
     await page.locator('.adm-count', { hasText: '3건' }).waitFor();
     assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-hide-undo-btn')), false, '늦은 응답이 초점을 뺏음');
+  });
+  await scenario('예약함 1280px 늦은 응답: 상태 칩 · 센터를 빠르게 바꾸면 먼저 보낸 늦은 응답은 버리고 나중 목록이 남는다(불러오는 중에 멈추지 않음)', async () => {
+    const page = await newPage(1280);
+    const t = tables();
+    t.inquiries.push(structuredClone(CHEONGNA));
+    await mock(page, ref, { admin: OWNER, tables: t, filterState: true });
+    dialogs(page);
+    await openList(page, base);
+    assert.equal(await countText(page), '6건');
+
+    // ① 상태 칩: "새 예약" 응답을 1.5초 늦추고 그 사이 "완료"를 누른다 → 끝 화면은 완료 1건(가짜셋)
+    let slowStatus = true;
+    await page.route(/\/rest\/v1\/inquiries\?/, async (route) => {
+      const u = decodeURIComponent(route.request().url());
+      if (slowStatus && route.request().method() === 'GET' && u.includes('status=eq.new')) {
+        slowStatus = false;
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+      return route.fallback();
+    });
+    await page.locator('[data-list-filter] .adm-chip', { hasText: '새 예약' }).click();
+    await page.locator('[data-list-filter] .adm-chip', { hasText: '완료' }).click();
+    await page.locator('.adm-count', { hasText: '1건' }).waitFor();
+    await page.waitForTimeout(1800);
+    assert.equal(await countText(page), '1건', '늦게 온 "새 예약" 목록이 덮어씀');
+    assert.deepEqual(await cardNames(page), ['가짜셋']);
+    assert.equal(await page.locator('.adm-more').isHidden(), true);
+
+    // ② 센터: 송도 응답을 1.5초 늦추고 그 사이 청라로 바꾼다 → 끝 화면은 청라 1건. 센터는 가짜 응답이 거른다(mock 은 센터로 거르지 않음)
+    let slowCenter = true;
+    await page.route(/\/rest\/v1\/inquiries\?/, async (route) => {
+      const req = route.request();
+      const url = new URL(req.url());
+      const center = url.searchParams.get('center_id');
+      if (req.method() !== 'GET' || !center?.startsWith('eq.')) return route.fallback();
+      if (slowCenter && center === 'eq.songdo') {
+        slowCenter = false;
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+      const rows = t.inquiries.filter((r) => r.center_id === center.slice(3) && r.hidden_at == null);
+      return route.fulfill({ json: rows });
+    });
+    const scope = page.locator('[data-admin-scope-select]');
+    await scope.selectOption('songdo');
+    await scope.selectOption('cheongna');
+    await page.locator('.adm-count', { hasText: '1건' }).waitFor();
+    await page.waitForTimeout(1800);
+    assert.equal(await countText(page), '1건', '늦게 온 송도 목록이 덮어씀');
+    assert.deepEqual(await cardNames(page), ['가짜청라']);
+    assert.notEqual(await countText(page), '불러오는 중…');
+    assert.equal(await page.locator('[data-show-hidden]').count(), 1, '숨긴 예약 보기 단추가 한 개');
+  });
+
+  /** 내려받은 파일 이름 · 내용을 모은다(실제로 내려받지 않음) */
+  async function catchDownloads(page) {
+    await page.addInitScript(() => {
+      window.__downloads = [];
+      const make = URL.createObjectURL.bind(URL);
+      URL.createObjectURL = (blob) => {
+        window.__lastBlob = blob;
+        return make(blob);
+      };
+      const click = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () {
+        if (this.download) {
+          const blob = window.__lastBlob;
+          window.__downloads.push({ name: this.download, text: blob ? blob.text() : Promise.resolve('') });
+          return;
+        }
+        return click.call(this);
+      };
+    });
+    return () => page.evaluate(() => Promise.all(window.__downloads.map(async (d) => ({ name: d.name, text: await d.text }))));
+  }
+
+  await scenario('예약 숨기기 1280px 내려받기: 숨긴 예약 보기에서는 확인 창 · 파일 이름 · 알림에 "숨긴 예약"(-hidden), 보통 목록은 그대로', async () => {
+    const page = await newPage(1280);
+    const t = tables();
+    t.inquiries.find((r) => r.id === 'inq-3').hidden_at = '2026-12-17T01:00:00Z';
+    await mock(page, ref, { admin: OWNER, tables: t });
+    const downloads = await catchDownloads(page);
+    const seen = dialogs(page, [true, true]);
+    await openList(page, base);
+    const exportBtn = page.getByRole('button', { name: '엑셀용 파일 내려받기' });
+
+    await exportBtn.click();
+    await page.locator('[data-admin-toast]', { hasText: '4건을 내려받았습니다.' }).waitFor();
+    assert.match(seen[0].message, /^5개 센터 전체 예약 목록\(지금 고른 조건대로\)/);
+
+    await page.getByRole('button', { name: '숨긴 예약 보기' }).click();
+    await page.locator('.adm-count', { hasText: '숨긴 예약 1건' }).waitFor();
+    await exportBtn.click();
+    await page.locator('[data-admin-toast]', { hasText: '숨긴 예약 1건을 내려받았습니다.' }).waitFor();
+    assert.match(seen[1].message, /^5개 센터 전체 숨긴 예약 목록\(지금 고른 조건대로\)/);
+
+    const files = await downloads();
+    assert.equal(files.length, 2);
+    assert.match(files[0].name, /^inquiries-all-\d{4}-\d{2}-\d{2}\.csv$/);
+    assert.match(files[1].name, /^inquiries-hidden-all-\d{4}-\d{2}-\d{2}\.csv$/);
+    assert.ok(files[1].text.includes('가짜셋') && !files[1].text.includes('가짜학생'), '숨긴 예약 파일 내용');
+    assert.ok(!files[0].text.includes('가짜셋'), '보통 목록 파일에 숨긴 예약');
+  });
+
+  await scenario('예약 숨기기 1280px 내려받기: 숨김 칸 없는 DB 에서 첫 목록이 뜨기 전에 눌러도 오류 없이 모든 예약을 내려받고, 목록도 오류 없이 뜬다', async () => {
+    const page = await newPage(1280);
+    const t = tables();
+    const log = await mock(page, ref, { admin: OWNER, tables: t, inquiryHidden: false });
+    const downloads = await catchDownloads(page);
+    const seen = dialogs(page, [true]);
+    // 첫 목록(숨김 칸으로 거른 읽기) 응답을 2초 늦춘다 — 그 사이 내려받기의 읽기가 먼저 칸 없음을 알아낸다
+    let slowFirst = true;
+    await page.route(/\/rest\/v1\/inquiries\?/, async (route) => {
+      const u = decodeURIComponent(route.request().url());
+      if (slowFirst && route.request().method() === 'GET' && u.includes('hidden_at=is.null')) {
+        slowFirst = false;
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+      return route.fallback();
+    });
+    await page.goto(`${base}/admin/inquiries/`);
+    const exportBtn = page.getByRole('button', { name: '엑셀용 파일 내려받기' });
+    await exportBtn.waitFor();
+    assert.equal(await page.locator('.adm-card').count(), 0, '첫 목록이 이미 뜸(시험 전제)');
+    await exportBtn.click();
+    await page.locator('[data-admin-toast]', { hasText: '5건을 내려받았습니다.' }).waitFor();
+    assert.match(seen[0].message, /^5개 센터 전체 예약 목록/);
+    const files = await downloads();
+    assert.equal(files.length, 1);
+    assert.match(files[0].name, /^inquiries-all-/);
+    await page.locator('[data-hide-not-ready]').waitFor();
+    await page.locator('.adm-count', { hasText: '5건' }).waitFor();
+    assert.equal(await page.locator('.adm-notice--error').count(), 0, '목록 오류가 보임');
+    assert.equal(await page.locator('[data-admin-toast]', { hasText: '불러오지 못했습니다' }).count(), 0);
+    const plain = log.filter((l) => l.method === 'GET' && l.table === 'inquiries' && !l.search.includes('hidden_at'));
+    assert.ok(plain.length >= 2, '칸 없이 다시 읽기(목록 · 내려받기)');
+  });
+
+  await scenario('예약 숨기기 1280px 응답 기다림: 숨기기를 기다리는 동안 완전 삭제도 잠그고(반대도), 창을 먼저 닫은 뒤 실패하면 목록 위에 실패 안내', async () => {
+    const page = await newPage(1280);
+    const t = tables();
+    await mock(page, ref, { admin: OWNER, tables: t });
+    let failPatch = true;
+    let failDelete = true;
+    await page.route(/\/rest\/v1\/inquiries\?/, async (route) => {
+      const method = route.request().method();
+      if ((method === 'PATCH' && failPatch) || (method === 'DELETE' && failDelete)) {
+        await new Promise((r) => setTimeout(r, 1000));
+        return route.abort('failed');
+      }
+      return route.fallback();
+    });
+    dialogs(page, [true]);
+    await openList(page, base);
+
+    // 숨기기 → 기다리는 동안 [숨기기] · [완전 삭제] 둘 다 잠김 → 창을 닫음 → 목록 위에 실패 안내(회선)
+    let dialog = await openCard(page, '가짜둘');
+    await dialog.getByRole('button', { name: '숨기기', exact: true }).click();
+    assert.equal(await dialog.locator('[data-delete-row]').isDisabled(), true, '숨기기를 기다리는 동안 완전 삭제가 눌림');
+    assert.equal(await dialog.locator('[data-hide-row]').isDisabled(), true);
+    await dialog.getByRole('button', { name: '닫기' }).click();
+    const box = page.locator('[data-hide-undo]');
+    await box.getByText('서버에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 누르세요.').waitFor();
+    assert.equal(await box.getAttribute('data-tone'), 'error');
+    assert.equal(await box.getByRole('button').count(), 0, '실패 안내에 되돌리기 단추');
+    assert.equal(t.inquiries.find((r) => r.id === 'inq-2').hidden_at, undefined);
+    assert.equal(await countText(page), '5건');
+
+    // 창을 닫지 않으면 실패는 단추 아래, 두 단추는 다시 눌린다
+    dialog = await openCard(page, '가짜둘');
+    await dialog.getByRole('button', { name: '숨기기', exact: true }).click();
+    await dialog.locator('[data-hide-error]:not([hidden])').waitFor();
+    assert.equal(await dialog.locator('[data-hide-row]').isEnabled(), true);
+    assert.equal(await dialog.locator('[data-delete-row]').isEnabled(), true);
+
+    // 완전 삭제 → 기다리는 동안 [숨기기]도 잠김 → 창을 닫음 → 목록 위에 실패 안내
+    await dialog.getByRole('button', { name: '완전 삭제' }).click();
+    assert.equal(await dialog.locator('[data-hide-row]').isDisabled(), true, '완전 삭제를 기다리는 동안 숨기기가 눌림');
+    assert.equal(await dialog.locator('[data-delete-row]').isDisabled(), true);
+    await dialog.getByRole('button', { name: '닫기' }).click();
+    await box.getByText('삭제됐는지는 목록을 새로 불러와 확인하세요.', { exact: false }).waitFor();
+    assert.equal(await box.getAttribute('data-tone'), 'error');
+    assert.equal(t.inquiries.some((r) => r.id === 'inq-2'), true);
+    await checkScreen(page, '예약함(창을 닫은 뒤 실패 안내) 1280', 1280);
   });
 }

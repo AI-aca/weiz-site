@@ -2,11 +2,12 @@
  * 방문자 제출함(예약함·수강신청) 공통 화면. docs/08: 예약함이 가장 중요, 모바일 카드형.
  * - 목록: 최신순, 상태 필터, 연락처 일부 가림(010-****-1234)
  * - 상세: 전체 연락처 + 전화 걸기(tel:), 상태 변경(누르면 바로 저장), 관리자 메모
- * - CSV 내보내기: 통합 관리자만, 확인창 후
+ * - CSV 내보내기: 통합 관리자만, 확인창 후. [숨긴 … 보기]를 켰으면 확인창 · 파일 이름(-hidden)에 "숨긴 …"
  * - 숨기기(설정 hide — 예약함, ./inquiry-hide.ts): 상세 맨 아래 [숨기기] · [다시 보이기], 누르면 바로(확인창 없음) + 목록 위 [되돌리기].
  *   [숨긴 예약 보기]로 숨긴 것만 본다. 숨김 칸이 없는 DB(묶음 미적용)면 칸 없음 오류를 알아보고 숨기기를 감춘 채 모두 보인다.
  * - 완전 삭제(설정 remove — 예약함, ./inquiry-delete.ts): 상세 맨 아래(숨기기 아래) 작은 위험 단추, 확인창 후
- * - 늦은 응답: 목록을 다시 읽을 때마다 번호를 올리고, 그 사이 거르기를 바꿔 낡은 응답이 늦게 오면 버린다.
+ * - 늦은 응답: 목록을 다시 읽을 때마다 번호를 올리고, 그 사이 거르기(상태 칩 · 고르기 · 숨긴 것 보기)를 바꿔 낡은 응답이 늦게 오면 버린다
+ *   (글 목록 posts.ts · resource.ts 의 차례 번호와 같은 꼴). 센터를 바꾸면 boot.ts 가 화면을 새로 그려 옛 화면의 응답은 떼어 낸 칸에만 닿는다.
  */
 import type { AdminContext } from './boot';
 import { downloadCsv, toCsv } from './csv';
@@ -223,10 +224,11 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     renderHideBar();
   }
 
-  function query() {
+  /** hiddenView: 숨긴 줄만 읽나(기본은 지금 [숨긴 … 보기] 상태 — 내려받기는 확인 창을 띄운 때의 상태를 넘긴다) */
+  function query(hiddenView = showHidden) {
     let q = ctx.supabase.from(config.table).select(config.select);
     if (ctx.scope) q = q.eq(config.centerColumn, ctx.scope);
-    if (hide && hideReady !== false) q = showHidden ? q.not(hide.column, 'is', null) : q.is(hide.column, null);
+    if (hide && hideReady !== false) q = hiddenView ? q.not(hide.column, 'is', null) : q.is(hide.column, null);
     if (status) q = q.eq('status', status);
     for (const [column, value] of Object.entries(filterValues)) if (value) q = q.eq(column, value);
     return q.order('created_at', { ascending: false });
@@ -244,13 +246,15 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       count.textContent = '불러오는 중…';
     }
     const from = rows.length;
+    // 이 읽기가 숨김 칸으로 걸렀는가(응답을 기다리는 사이 내려받기가 먼저 칸 없음을 알아내도 이 읽기는 칸 없이 다시 읽는다)
+    const filtered = !!hide && hideReady !== false;
     const { data, error } = await query().range(from, from + PAGE - 1);
     if (my !== gen) return;
     loading = false;
     more.disabled = false;
-    if (error && hide && hideReady !== false && hide.isMissing(error)) {
+    if (error && filtered && hide?.isMissing(error)) {
       // 묶음 미적용 DB: 숨김 칸 없이 다시 읽는다(모든 줄이 보인다)
-      markHideMissing();
+      if (hideReady !== false) markHideMissing();
       return load(true);
     }
     if (error) {
@@ -411,16 +415,36 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     /** 창을 닫은 까닭: 지움(건수 줄로 초점) · 숨김(되돌리기 단추로 초점) */
     let removed = false;
     let hiddenUndo: HTMLButtonElement | null = null;
+    /** 숨기기 · 완전 삭제 단추: 한쪽 응답을 기다리는 동안 둘 다 잠근다. dead 는 실패 뒤 꺼 둔 채로 두는 단추(이미 지워짐 · 숨김 칸 없음) */
+    let hideBtn: HTMLButtonElement | null = null;
+    let removeBtn: HTMLButtonElement | null = null;
+    let hideDead = false;
+    let removeDead = false;
+    const lockActions = (on: boolean): void => {
+      if (hideBtn) hideBtn.disabled = on || hideDead;
+      if (removeBtn) removeBtn.disabled = on || removeDead;
+    };
+    /** 실패 글: 창이 열려 있으면 단추 바로 아래, 응답을 기다리는 사이 창을 닫았으면 목록 위 안내 줄(창 안 글은 닫으면 사라진다) */
+    const showFailure = (box: HTMLElement, message: string): void => {
+      if (dialog.open) {
+        box.textContent = message;
+        box.hidden = false;
+        revealBox(box);
+      } else {
+        showUndo(message, null, false, 'error');
+      }
+    };
 
-    /** 맨 아래 [숨기기] · [다시 보이기](합격 실적의 [숨기기]와 같은 보통 단추 — 관리자 화면끼리 같은 글자 단추는 같은 모양): 누르면 바로 → 창 닫고 목록 위에 [되돌리기] · 목록 · 건수 다시 읽기. 실패 글은 단추 바로 아래 */
+    /** 맨 아래 [숨기기] · [다시 보이기](합격 실적의 [숨기기]와 같은 보통 단추 — 관리자 화면끼리 같은 글자 단추는 같은 모양): 누르면 바로 → 창 닫고 목록 위에 [되돌리기] · 목록 · 건수 다시 읽기. 실패 글은 단추 바로 아래(창을 먼저 닫았으면 목록 위). 응답을 기다리는 동안 [완전 삭제]도 잠근다 */
     function hideBlock(): HTMLElement | null {
       if (!hide || hideReady === false || !hide.can(row, ctx)) return null;
       const wasHidden = isHidden(row);
       const hideError = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-hide-error': '' });
       const btn = h('button', { type: 'button', class: 'adm-btn', 'data-hide-row': '' }, wasHidden ? hide.text.unhide : hide.text.hide);
+      hideBtn = btn;
       btn.addEventListener('click', async () => {
         hideError.hidden = true;
-        btn.disabled = true;
+        lockActions(true);
         const result = await hide.run(row, ctx, !wasHidden);
         if (result.ok) {
           // 응답이 늦게 와 그 사이 창을 닫았으면 초점은 건드리지 않는다(되돌리기 줄은 보인다)
@@ -435,10 +459,9 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
           if (wasOpen && undo?.isConnected) undo.focus();
           return;
         }
-        btn.disabled = result.reload === true || result.notReady === true;
-        hideError.textContent = result.message;
-        hideError.hidden = false;
-        revealBox(hideError);
+        hideDead = result.reload === true || result.notReady === true;
+        lockActions(false);
+        showFailure(hideError, result.message);
         if (result.notReady) {
           markHideMissing();
           void load(true);
@@ -453,16 +476,17 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       );
     }
 
-    /** 맨 아래 작은 [완전 삭제]: 확인 창 → 지우기 → 창 닫고 목록 · 건수 다시 읽기. 실패 글은 단추 바로 아래 */
+    /** 맨 아래 작은 [완전 삭제]: 확인 창 → 지우기 → 창 닫고 목록 · 건수 다시 읽기. 실패 글은 단추 바로 아래(창을 먼저 닫았으면 목록 위). 응답을 기다리는 동안 [숨기기]도 잠근다 */
     function removeBlock(): HTMLElement | null {
       const remove = config.remove;
       if (!remove || !remove.can(row, ctx)) return null;
       const removeError = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-delete-error': '' });
       const btn = h('button', { type: 'button', class: 'adm-btn adm-btn--small adm-btn--danger', 'data-delete-row': '' }, remove.label);
+      removeBtn = btn;
       btn.addEventListener('click', async () => {
         removeError.hidden = true;
         if (!window.confirm(remove.confirm(row))) return;
-        btn.disabled = true;
+        lockActions(true);
         const result = await remove.run(row, ctx);
         if (result.ok) {
           // 응답이 늦어 그 사이 창을 닫았으면 초점은 건드리지 않는다
@@ -479,10 +503,9 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
           return;
         }
         // 이미 지워진 줄이면 단추를 끈 채로 두고 뒤 목록을 다시 읽는다(창은 열어 둬 글을 읽게)
-        btn.disabled = result.reload === true;
-        removeError.textContent = result.message;
-        removeError.hidden = false;
-        revealBox(removeError);
+        removeDead = result.reload === true;
+        lockActions(false);
+        showFailure(removeError, result.message);
         if (result.reload) void load(true);
       });
       return h('div', { class: 'adm-detail__remove', 'data-delete-block': '' }, remove.help ? h('p', { class: 'adm-help' }, remove.help) : null, btn, removeError);
@@ -543,27 +566,45 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     dialog.showModal();
   }
 
+  /**
+   * 엑셀용 파일 내려받기(통합 관리자만). [숨긴 … 보기]를 켰으면 확인 창 · 파일 이름에 "숨긴 …"(-hidden)을 보인다.
+   * 첫 목록이 뜨기 전(숨김 칸이 있는지 모름)에 눌러 칸 없는 DB(묶음 미적용)의 오류가 오면 칸 없이 처음부터 다시 읽는다.
+   */
   async function exportCsv(): Promise<void> {
     if (!ctx.isOwner) return;
     const where = ctx.scope ? ctx.centerName(ctx.scope) : '5개 센터 전체';
+    const hiddenOnly = !!hide && hideReady !== false && showHidden;
+    const what = hiddenOnly ? `숨긴 ${config.noun}` : config.noun;
     const ok = window.confirm(
-      `${where} ${config.noun} 목록(지금 고른 조건대로)을 엑셀에서 열 수 있는 파일로 내려받습니다.\n개인정보가 들어 있습니다. 파일은 업무용 기기에만 저장하고, 쓴 뒤에는 지우세요.\n계속할까요?`,
+      `${where} ${what} 목록(지금 고른 조건대로)을 엑셀에서 열 수 있는 파일로 내려받습니다.\n개인정보가 들어 있습니다. 파일은 업무용 기기에만 저장하고, 쓴 뒤에는 지우세요.\n계속할까요?`,
     );
     if (!ok) return;
-    const all: Submission[] = [];
-    for (let from = 0; from < CSV_LIMIT; from += 1000) {
-      const { data, error } = await query().range(from, from + 999);
-      if (error) {
-        toast(`내려받을 목록을 불러오지 못했습니다. ${loadErrorText(error)}`, 'error');
-        return;
+    // 내려받는 사이 [숨긴 … 보기]를 바꿔도 확인 창 · 파일 이름과 같은 조건으로 읽는다
+    const readAll = async (): Promise<{ rows: Submission[]; error: null } | { rows: null; error: { message?: string; code?: string }; filtered: boolean }> => {
+      const filtered = !!hide && hideReady !== false;
+      const all: Submission[] = [];
+      for (let from = 0; from < CSV_LIMIT; from += 1000) {
+        const { data, error } = await query(hiddenOnly).range(from, from + 999);
+        if (error) return { rows: null, error, filtered };
+        const page = (data ?? []) as unknown as Submission[];
+        all.push(...page);
+        if (page.length < 1000) break;
       }
-      const page = (data ?? []) as unknown as Submission[];
-      all.push(...page);
-      if (page.length < 1000) break;
+      return { rows: all, error: null };
+    };
+    let read = await readAll();
+    if (read.error && read.filtered && !hiddenOnly && hide?.isMissing(read.error)) {
+      if (hideReady !== false) markHideMissing();
+      read = await readAll();
     }
+    if (read.error) {
+      toast(`내려받을 목록을 불러오지 못했습니다. ${loadErrorText(read.error)}`, 'error');
+      return;
+    }
+    const all = read.rows;
     const stamp = new Date().toISOString().slice(0, 10);
-    downloadCsv(`${config.csv.filename}-${ctx.scope ?? 'all'}-${stamp}.csv`, toCsv(config.csv.header, all.map((r) => config.csv.row(r, ctx))));
-    toast(`${all.length}건을 내려받았습니다.`);
+    downloadCsv(`${config.csv.filename}${hiddenOnly ? '-hidden' : ''}-${ctx.scope ?? 'all'}-${stamp}.csv`, toCsv(config.csv.header, all.map((r) => config.csv.row(r, ctx))));
+    toast(`${hiddenOnly ? `숨긴 ${config.noun} ` : ''}${all.length}건을 내려받았습니다.`);
   }
 
   renderChips();
