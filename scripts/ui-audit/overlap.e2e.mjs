@@ -273,7 +273,8 @@ try {
       expect(r.s2.text === '', `설명회 조회 멈춤 2초: 자리 상자에 글이 벌써 보임("${r.s2.text}")`);
       expect(r.s4.text === WAIT_TEXT, `설명회 조회 멈춤 4.5초: 기다림 글이 아님("${r.s4.text}")`);
       expect(r.s17.text === FAIL_TEXT, `설명회 조회 멈춤 17초: 못 읽음 글이 아님("${r.s17.text}")`);
-      expect(r.s2.h === 252 && r.s4.h === 252 && r.s17.h === 252, `설명회 자리 상자 높이가 바뀜(${r.s2.h} · ${r.s4.h} · ${r.s17.h}, 252 이어야)`);
+      // 첫 자리 상자 높이: 빌드 때 일정이 있으면 카드 한 장 크기(360 은 223px, EventList SKEL_CARD_H), 없으면 252px 상자 하나 — 글이 들어가도 그대로
+      expect([223, 252].includes(r.s2.h) && r.s4.h === r.s2.h && r.s17.h === r.s2.h, `설명회 자리 상자 높이가 바뀜(${r.s2.h} · ${r.s4.h} · ${r.s17.h}, 처음 높이 223 또는 252 그대로여야)`);
       expect(r.after.cards > 0, '설명회 조회를 풀어도 카드로 바뀌지 않음');
       await context.close();
     }

@@ -28,16 +28,25 @@ interface Props {
   builtIds: readonly string[];
   /** hub: 빌드 때 보일 일정(다가오는 일정 · 끝난 지 30일 안 일정)이 있었는지. 없으면 칸을 감춘 채 그린다(디자인 A: 자료 0건 칸은 감춤). */
   upcoming?: boolean;
+  /**
+   * hub: 빌드 때 보일 일정 수(감춘 센터 일정 뺌, 최대 3). 1 이상이면 자리 상자를 이 수만큼 카드 한 장 크기(화면 폭별 높이 — 아래 .events__skel--card)로 잡는다.
+   * 252px 상자 하나를 카드 3장(360 에서 685px)으로 바꾸던 밀림(CLS 360 0.227 · 1280 0.044, PR #241 채점 참고 2)을 없애려고.
+   */
+  count?: number;
   /** 빌드 때 고른 목록 일정(events-build.ts getListedEvents 차례). 주면 스켈레톤 대신 목록 · 안내 문구를 먼저 그린다 */
   initial?: readonly EventRow[];
 }
 
-const { variant, centers, builtIds, upcoming = true, initial } = Astro.props;
+const { variant, centers, builtIds, upcoming = true, count = 0, initial } = Astro.props;
 const builtSet = new Set(builtIds);
 const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
 const limit = variant === 'hub' ? 3 : 0;
 const now = Date.now();
 const thumbs = initial ? eventThumbs(initial) : [];
+/** 통합 메인 자리 상자 수: 빌드 때 보일 일정 수만큼 카드 크기(0 이면 — 칸을 감춘 채 그림 — 예전처럼 252px 상자 하나) */
+const skelCards = variant === 'hub' ? Math.min(Math.max(0, count), limit) : 0;
+/** 767 까지 카드 한 장 높이(events-card.css: 위 칸 안쪽 16 × 2 + 글 칸 128 + 테두리 1 · 아래 칸 62 — 제목 길이와 상관없이 같음). 넓은 폭은 아래 <style> */
+const SKEL_CARD_H = 223;
 /** 오른쪽 회색 알약 글자: 신청 마감 = 마감, 끝난 일정 = 완료 */
 const doneText = (state: string) => (state === 'past' ? '완료' : '마감');
 ---
@@ -76,9 +85,17 @@ const doneText = (state: string) => (state === 'past' ? '완료' : '마감');
   {
     variant === 'hub' && (
       <ul class="events__list" data-holder data-motion="stagger-list">
-        <li class="events__skel">
-          <SkeletonBlock height={252} label="설명회 및 간담회 일정을 불러오는 중" />
-        </li>
+        {skelCards > 0 ? (
+          Array.from({ length: skelCards }, (_, i) => (
+            <li class="events__skel events__skel--card">
+              <SkeletonBlock height={SKEL_CARD_H} label={i === 0 ? '설명회 및 간담회 일정을 불러오는 중' : undefined} />
+            </li>
+          ))
+        ) : (
+          <li class="events__skel">
+            <SkeletonBlock height={252} label="설명회 및 간담회 일정을 불러오는 중" />
+          </li>
+        )}
       </ul>
     )
   }
@@ -350,6 +367,25 @@ const doneText = (state: string) => (state === 'past' ? '완료' : '마감');
   /* 통합 메인 자리 칸(스켈레톤 · 빈 안내)은 두 칸 폭을 다 쓴다 */
   .events__skel {
     grid-column: 1 / -1;
+  }
+
+  /* 빌드 때 일정이 있던 통합 메인: 자리 상자를 카드 한 장씩(격자 한 칸) — 768 이상 2칸에서도 카드와 같은 자리 */
+  .events__skel--card {
+    grid-column: auto;
+  }
+
+  /* 넓은 폭 카드 한 장 높이(events-card.css, 2026-12-18 실측): 768~1023 은 제목 · 일시 줄 수에 따라 175~197px 이라 가운데 값,
+     1024 이상은 글 칸 112 + 안쪽 32 + 테두리 1 · 아래 칸 62 = 207px. 767 까지는 SKEL_CARD_H(223px) */
+  @media (min-width: 768px) {
+    .events__skel--card :global([data-skeleton]) {
+      height: 186px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .events__skel--card :global([data-skeleton]) {
+      height: 207px;
+    }
   }
 
   /* 카드(.events__item · 날짜 · 제목 · 장소) · 빈 상자 · 카드 아래 칸 · 종류 알약은 events-card.css — 통합 메인은 카드를 스크립트가 그리므로 그때 넣는다(렌더를 막는 CSS 예산 16KB, docs/09) */
