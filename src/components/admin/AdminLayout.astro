@@ -3939,6 +3939,49 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     border-radius: var(--adm-r-card);
   }
 
+  /* 목록 거르기 줄: 활동 로그 거르기 칸(.adm-logs-filters)과 같은 둥근 흰 칸 14px(관리자 점검 F10) — 종류 칩 줄(.adm-chips)은 알약 그대로 */
+  .adm-toolbar[data-list-filter] {
+    padding: 12px 16px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--adm-r-card);
+    background: var(--c-surface);
+    box-shadow: var(--adm-shadow);
+  }
+
+  /*
+   * 보조 상자 둥글기(관리자 점검 F10): 알림 꼴 상자(왼쪽 색 줄 · 옅은 바탕 — 오류 · 잠김 · 완료 · 돌려보냄 · 참고 경고)와 여닫는 상자 · 단추 줄은
+   * 알림 · 단추와 같은 10px, 안쪽 칸 꼴 상자(메모로 칸 채우기 · 합격 실적 준비 중)는 카드와 같은 14px. 각진 상자와 둥근 상자가 한 화면에 섞이지 않게.
+   */
+  .adm-form__error,
+  .adm-field__error,
+  .adm-lock-note,
+  .adm-return-box,
+  .adm-done-box,
+  .adm-check-report,
+  .adm-card__meta.adm-q-warn,
+  .adm-help[data-edit-roster-summary][data-state='warn'],
+  .adm-class-problems,
+  .adm-memo-mark,
+  .adm-nl-alert,
+  .adm-look-ask,
+  .adm-mf-suggest,
+  .adm-ai__tone-warns,
+  .adm-warn-failed,
+  .adm-concept-check,
+  .adm-fold,
+  .adm-fmtbar,
+  .adm-nl-segs,
+  .adm-res-pvbox,
+  .adm-link-panel,
+  .adm-table-panel {
+    border-radius: var(--adm-r);
+  }
+
+  .adm-memo-fill,
+  .adm-res-prep {
+    border-radius: var(--adm-r-card);
+  }
+
   /* 로그인: PC 사용 권장 안내(원장님 승인, 맨 위 한 줄) */
   .adm-auth__pc {
     margin-bottom: 20px;
@@ -4114,14 +4157,14 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     }
 
     /*
-     * 목록 화면(공지사항 · 센터 이야기 · 입시정보 · 예약함 · 설명회 · 확인 대기): 위쪽 도구(새로 만들기 · CSV 단추 줄, 칩 · 거르기 줄)를 한 줄에 —
+     * 목록 화면(공지사항 · 센터 이야기 · 입시정보 · 예약함 · 설명회 · 확인 대기): 위쪽 도구(새로 만들기 · 엑셀용 파일 단추 줄, 칩 · 거르기 줄)를 한 줄에(세로 가운데) —
      * 문서 차례(D4 머리말 → 단추 줄 → 거르기 줄 → 건수 → 목록)는 그대로 두고 화면에서만 나란히. 넘치면 다음 줄로 꺾인다.
      * 확인 대기 · 합격 실적은 목록이 화면 안쪽 칸(.adm-listwrap — 확인 대기 .adm-review-view · 합격 실적 [data-results-main])에 있어 같은 규칙을 그 칸에도 건다(관리자 점검 F3).
      */
     :is(.adm-body, .adm-listwrap):has(> .adm-list) {
       display: flex;
       flex-wrap: wrap;
-      align-items: flex-end;
+      align-items: center;
       column-gap: 12px;
     }
 
