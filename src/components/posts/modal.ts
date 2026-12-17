@@ -5,7 +5,8 @@
  *   그 화면의 스타일(<link> · <style>, 글자 조각 글꼴 포함)을 이 문서에 덧붙인다. 받지 못하면 글 화면으로 그냥 이동한다.
  * - <dialog>.showModal(): 뒤 화면은 inert(누르기 · 화면 읽기 도구 차단), 뒤 화면 스크롤은 공용 잠금(src/lib/scroll-lock.ts — 센터 전화 시트와 같음)으로 고정.
  *   html.pmodal-lock 은 인쇄에서 창 안 글만 찍는 표시로 남긴다(modal.css @media print).
- *   Tab 은 창 안에서 돈다(초점 가두기). Esc · 바깥 · [닫기] · [목록으로] → 기록 한 칸 뒤로(= 창 닫기). 닫으면 누른 카드로 초점이 돌아간다.
+ *   Tab 은 창 안에서 돈다(초점 가두기). Esc · 바깥 · [닫기] · [목록으로] → 기록 한 칸 뒤로(= 창 닫기). 닫으면 누른 카드로 초점이 돌아간다
+ *   (목록이 그사이 · 닫은 뒤 다시 그려져 카드가 바뀌면 같은 주소 카드, 그것도 없으면 구역 제목. preventScroll — 화면은 그대로).
  * - 이전 · 다음 글: 휴대폰은 위 막대 단추, 1024px 이상은 양옆 화살표, 키보드 ← → . 주소는 replaceState 로 바꾼다(뒤로 가기 한 번이면 목록).
  * - 공유: 휴대폰 공유 창(navigator.share)이 있으면 그것, 없으면 주소 복사. 인쇄 · PDF 저장: 창 안 글만 인쇄(modal.css @media print).
  * - 움직임 줄이기: 여닫는 움직임은 modal.css 가 prefers-reduced-motion: no-preference 에서만 준다.
@@ -31,6 +32,8 @@ let ui: Ui | null = null;
 /** 창을 열기 전 문서 제목 · 누른 카드 */
 let listTitle = '';
 let opener: HTMLElement | null = null;
+/** 누른 카드가 든 구역의 제목(닫을 때 카드가 다시 그려져 없으면 여기로) */
+let returnHeading: HTMLElement | null = null;
 /** 창을 연 화면의 주소(예약 양식이 센터 화면이면 그 센터를 채운다) */
 let pagePath = '';
 /** 창을 연 화면의 쿼리(공지 종류 · 분류를 골라 거른 목록인지) */
@@ -408,11 +411,16 @@ export async function openModal(path: string, { push, opener: from = null }: { p
     pagePath = location.pathname;
     pageSearch = location.search;
     opener = from ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+    returnHeading = sectionHeading(opener);
+    stopGuard();
     document.documentElement.classList.add('pmodal-lock');
     lockScroll('pmodal');
     ui.dialog.showModal();
     ui.dialog.querySelector<HTMLElement>('[data-act="close"]')?.focus({ preventScroll: true });
-  } else if (from) opener = from;
+  } else if (from) {
+    opener = from;
+    returnHeading = sectionHeading(from);
+  }
   if (push) history.pushState({ ...(history.state as object | null), pmodal: path }, '', path);
   if (path !== current || !ui.body.querySelector('[data-post-article], [data-event-detail], .pmr')) await showView(path);
 }
@@ -424,7 +432,10 @@ export function requestClose(): void {
   else closeNow();
 }
 
-/** 창을 닫고 초점을 누른 카드(지금 글의 카드가 목록에 있으면 그 카드)로 돌린다. */
+/**
+ * 창을 닫고 초점을 돌린다(Esc · [닫기] · 바깥 · 뒤로 가기 모두 이 길, 방문자 점검 2026-12-18 G1).
+ * 이전 · 다음으로 다른 글에 갔으면 그 글의 카드, 아니면 누른 카드 → 목록이 다시 그려져 없어졌으면 같은 주소 카드 → 그것도 없으면 구역 제목.
+ */
 export function closeNow(): void {
   if (!ui?.dialog.open) return;
   ticket += 1;
@@ -434,8 +445,58 @@ export function closeNow(): void {
   ui.body.replaceChildren();
   ui.note.textContent = '';
   document.title = listTitle;
-  const here = [...document.querySelectorAll<HTMLAnchorElement>('[data-post-modal] a[href]')].find((a) => new URL(a.href).pathname === current);
-  const back = here ?? (opener?.isConnected ? opener : null);
+  const openedPath = opener instanceof HTMLAnchorElement ? new URL(opener.href).pathname : '';
+  const moved = current && current !== openedPath ? cardFor(current) : null;
+  const path = moved ? current : openedPath;
+  const target = moved ?? (opener && shown(opener) ? opener : null) ?? cardFor(openedPath) ?? (returnHeading && shown(returnHeading) ? returnHeading : null);
   current = '';
-  back?.focus({ preventScroll: true });
+  if (target) returnFocus(target, path, returnHeading);
+}
+
+const shown = (node: HTMLElement) => node.isConnected && !node.closest('[hidden], dialog') && node.getClientRects().length > 0;
+
+/** 목록 안 그 주소의 보이는 카드 링크(창 안 · 숨은 링크 제외) */
+function cardFor(path: string): HTMLElement | null {
+  if (!path) return null;
+  return [...document.querySelectorAll<HTMLAnchorElement>('[data-post-modal] a[href]')].find((a) => new URL(a.href).pathname === path && shown(a)) ?? null;
+}
+
+/** 카드가 든 구역의 제목(구역 aria-labelledby → 구역 첫 제목 → 화면 h1). 열 때 정해 둔다(닫을 때 카드가 없을 수 있음). */
+function sectionHeading(from: HTMLElement | null): HTMLElement | null {
+  const section = from?.closest('section');
+  const labelled = section?.getAttribute('aria-labelledby');
+  return (labelled ? document.getElementById(labelled) : null) ?? section?.querySelector<HTMLElement>('h1, h2, h3') ?? document.querySelector<HTMLElement>('main h1');
+}
+
+/**
+ * 돌아갈 곳에 초점(preventScroll — 화면이 튀지 않게). 초점을 둔 뒤 목록이 늦게 다시 그려져(조회가 창을 닫은 뒤 도착) 그 카드가 빠지면
+ * 같은 주소 카드 → 구역 제목으로 다시 옮긴다. 방문자가 초점을 다른 곳으로 옮기면 지켜보기를 멈춘다.
+ */
+function returnFocus(target: HTMLElement, path: string, heading: HTMLElement | null): void {
+  stopGuard();
+  if (!target.matches('a[href], button, input, select, textarea, [tabindex]')) target.tabIndex = -1;
+  target.focus({ preventScroll: true });
+  if (document.activeElement !== target) return;
+  const watch = new MutationObserver(() => {
+    if (target.isConnected) return;
+    stopGuard();
+    const active = document.activeElement;
+    if (active && active !== document.body && active.isConnected) return;
+    const next = cardFor(path) ?? (heading && shown(heading) ? heading : null);
+    if (next) returnFocus(next, path, heading);
+  });
+  // 카드가 빠질 때 나는 focusout 은 위 지켜보기(마이크로태스크)가 먼저 처리한다. 카드가 그대로 있는데 초점이 떠났으면 멈춘다.
+  const left = () => setTimeout(() => target.isConnected && stopGuard());
+  target.addEventListener('focusout', left);
+  watch.observe(document.body, { childList: true, subtree: true });
+  guard = () => {
+    watch.disconnect();
+    target.removeEventListener('focusout', left);
+  };
+}
+
+let guard: (() => void) | null = null;
+function stopGuard(): void {
+  guard?.();
+  guard = null;
 }
