@@ -3,14 +3,25 @@
  *
  * - 합격 실적 장면: 영재학교 · 과학고 두 구분만, 운영 DB 합계 보기 숫자 그대로(통합 = 한 줄 한 번, 센터 = 그 센터가 든 줄).
  *   두 구분 모두 0 이면 장면을 그리지 않는다(지어낸 숫자 없음, 본사 실적 없음 — 숫자는 우리 센터 result_entries 만).
- * - 설명회 장면: 공개된 설명회(kind 'briefing') 중 끝나지 않은 것 하나. 신청 받는 중인 것을 먼저, 그다음 가까운 순.
- *   통합 메인은 보이는 센터 · 통합 일정 모두, 센터는 그 센터 일정과 통합 일정(center_id null)만. 없으면 장면을 그리지 않는다.
- *   빌드 뒤 끝난 설명회는 브라우저가 장면을 뺀다(data-hc-until, src/lib/hero-carousel.ts).
+ * - 설명회 · 간담회 장면: 공개된 설명회 · 간담회(kind 'briefing' · 'meeting', 원장님 결정 2026-12-17 Item 157) 중 끝나지 않은 것 하나.
+ *   신청 받는 중인 것을 먼저, 그다음 가까운 순. 통합 메인은 보이는 센터 · 통합 일정 모두, 센터는 그 센터 일정과 통합 일정(center_id null)만.
+ *   없으면 장면을 그리지 않는다. 빌드 뒤 끝난 일정은 브라우저가 장면을 뺀다(data-hc-until, src/lib/hero-carousel.ts).
+ *   라벨은 어느 센터 일정인지 먼저 적는다("송도센터 · 설명회", 통합 일정은 "다섯 개 센터 통합 · 간담회" — heroEventLabel).
+ * - 공지 장면(센터 페이지만, Item 157): 그 센터 + 통합 공지 중 상단 고정 먼저 · 최신 순으로, 설명회 · 간담회 안내 글이 아닌 것.
+ *   넘김 장면 전체는 5장 이하(HERO_MAX_SLIDES) — 공지 장면 수는 남은 자리만큼, 1~2장(heroNoticeRoom).
  * - 센터 페이지의 설명회는 빌드 때 한 번만 읽는다(readHeroEvents, 방문자 칸만 · 읽기만).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { centerBoardCells, hubBoardCells, type BoardCell, type ResultCategory, type ResultTotal, type ResultsLoad } from './results.ts';
-import { EVENT_PUBLIC_COLUMNS, canApply, eventEndMs, isEventPast, toPostEvent, type PostEvent } from './post-event.ts';
+import { EVENT_KIND_LABEL, EVENT_PUBLIC_COLUMNS, canApply, eventEndMs, isEventPast, toPostEvent, type EventKind, type PostEvent } from './post-event.ts';
+import { noticeKind, type PostSummary } from './posts.ts';
+
+/** 넘김 장면 수 상한(원장님 결정 2026-12-17 Item 157) */
+export const HERO_MAX_SLIDES = 5;
+/** 공지 장면 수 상한 */
+export const HERO_MAX_NOTICES = 2;
+/** 넘김 장면에 올리는 일정 종류: 설명회 · 간담회 */
+export const HERO_EVENT_KINDS: readonly EventKind[] = ['briefing', 'meeting'];
 
 /** 넘김 장면에 보일 실적 구분(계획서: 영재학교 · 과학고) */
 export const HERO_RESULT_CATEGORIES: readonly ResultCategory[] = ['gifted_school', 'science_hs'];
@@ -34,10 +45,42 @@ export function centerHeroResults(load: ResultsLoad<ResultTotal[]>, centerId: st
  */
 export function pickHeroEvent<T extends PostEvent>(events: readonly T[], now: number, scope: string | null): T | null {
   const list = events
-    .filter((e) => e.kind === 'briefing' && e.is_visible && !isEventPast(e, now))
+    .filter((e) => HERO_EVENT_KINDS.includes(e.kind) && e.is_visible && !isEventPast(e, now))
     .filter((e) => scope === null || e.center_id === null || e.center_id === scope)
     .sort((a, b) => Number(canApply(b, now)) - Number(canApply(a, now)) || Date.parse(a.event_at) - Date.parse(b.event_at));
   return list[0] ?? null;
+}
+
+/**
+ * 설명회 · 간담회 장면 라벨: 어느 센터 일정인지 + 종류("송도센터 · 설명회"). 통합 일정(center_id null)은 hubLabel("다섯 개 센터 통합").
+ * 센터 이름을 모르면(감춘 센터 등) 종류만.
+ */
+export function heroEventLabel(e: Pick<PostEvent, 'center_id' | 'kind'>, centerNames: Readonly<Record<string, string>>, hubLabel: string): string {
+  const scope = e.center_id === null ? hubLabel : (centerNames[e.center_id] ?? null);
+  return scope ? `${scope} · ${EVENT_KIND_LABEL[e.kind]}` : EVENT_KIND_LABEL[e.kind];
+}
+
+/** 공지 장면에 줄 수 있는 자리: 다른 장면 수(others)를 빼고 남은 자리, 0 ~ HERO_MAX_NOTICES */
+export function heroNoticeRoom(others: number): number {
+  return Math.max(0, Math.min(HERO_MAX_NOTICES, HERO_MAX_SLIDES - others));
+}
+
+/**
+ * 공지 장면 글 고르기. posts: 이미 목록 차례(상단 고정 먼저 · 최신 — posts.ts comparePosts)로 놓인 공지.
+ * eventKindOf: 글의 짝 일정 종류(없으면 null). 설명회 · 간담회 안내 글(공지 종류 briefing)과 장면 일정(eventId)의 안내 글은 뺀다
+ * — 설명회 · 간담회 장면과 겹치지 않게. 제목이 빈 글도 뺀다.
+ */
+export function pickHeroNotices<T extends Pick<PostSummary, 'id' | 'type' | 'template' | 'title' | 'event_id'>>(
+  posts: readonly T[],
+  eventKindOf: (post: T) => string | null,
+  room: number,
+  eventId: string | null = null,
+): T[] {
+  if (room <= 0) return [];
+  return posts
+    .filter((p) => p.type === 'notice' && p.title.trim() !== '')
+    .filter((p) => !(eventId && p.event_id === eventId) && noticeKind(p, eventKindOf(p)) !== 'briefing')
+    .slice(0, room);
 }
 
 /** 브라우저가 장면을 빼는 시각(ms): 행사가 끝나는 때 */
