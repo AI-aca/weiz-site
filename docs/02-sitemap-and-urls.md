@@ -17,20 +17,23 @@
  │    ├─ 설명회                 /events
  │    └─ 예약하기               /reserve             ?center=songdo&type=test
  │
- ├─ 통합 공지사항     /notices/  →  /notices/{번호}/   (5개 센터 공지사항에도 함께 보임)
+ ├─ 통합 공지사항     /notices/  →  /notices/{번호}/   (5개 센터 공지사항에도 함께 보임, ?kind=종류 — 예전 ?kind=meeting 은 briefing 으로 읽음)
  │
  ├─[1] 센터 메인  /songdo  /cheongna  /baegot  /gimpo  /sanbon
  │    └─[2] 센터 메뉴 (가로 스크롤 칩, 같은 페이지 앵커. 글이 없는 칸도 칩은 보임 — 칸에 "준비 중입니다", 원장님 결정 2026-12-05)
- │         ├─ 센터 소개 · 센터 실적        /[center]/#about
- │         ├─ 학년별 로드맵               /[center]/#roadmap
+ │         │   칩 차례(원장님 결정 2026-12-17, `src/lib/site.ts` CENTER_CHIPS): 센터 소개 · 센터 이야기 · 공지사항 · 입시정보 · 학습 과정 · 로드맵 · 오시는 길
+ │         ├─ 센터 소개 (첫 화면 넘김)     /[center]/#about     (센터 실적 칸 #results 는 칩 없음, 첫 화면 바로 아래)
  │         ├─ 센터 이야기                 /[center]/#stories
  │         │    ├─[3] 목록                /[center]/stories/        ?category=분류
  │         │    └─[3] 글                  /[center]/stories/{번호}/
  │         ├─ 공지사항 (통합 공지 포함)    /[center]/#notice
- │         │    ├─[3] 목록                /[center]/notices/
+ │         │    ├─[3] 목록                /[center]/notices/        ?kind=종류(소식지 newsletter · 설명회 및 간담회 briefing · 개강반 class · 행사 event · 일반 공지 general)
  │         │    └─[3] 글                  /[center]/notices/{번호}/
+ │         ├─ 입시정보 (링크)             /admission/          (같은 페이지 칸이 아니라 통합 입시정보로 가는 칩, Item 158)
+ │         ├─ 학습 과정                   /[center]/#program
+ │         ├─ 학년별 로드맵               /[center]/#roadmap   (그 아래 학습 관리 #care — 칩 없음)
  │         ├─ 오시는 길                   /[center]/#map
- │         └─ 예약 (센터 고정)            /[center]/#reserve
+ │         └─ 예약 (센터 고정)            /[center]/#reserve   (칩 없음, 머리 [상담 예약] · 하단 바 [예약하기])
  │
  ├─ RSS               /rss.xml (입시정보 + 통합 공지) · /[center]/rss.xml (센터 이야기 + 센터 공지)
  ├─ 개인정보처리방침   /privacy   (센터별 섹션 포함)
