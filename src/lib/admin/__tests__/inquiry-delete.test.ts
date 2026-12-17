@@ -6,6 +6,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   INQUIRY_DELETE_RULE,
@@ -89,4 +90,38 @@ test('오류: 42501 · RLS 글 = 권한 밖, 연결 끊김 = 회선, 그 밖은 
   const other = await deleteInquiry(fake({ error: { message: 'deadlock detected', code: '40P01' } }).client, 'a1');
   assert.equal(other.kind, 'error');
   assert.equal(deleteOutcomeText(other, 'x'), '저장하지 못했습니다. 잠시 뒤 다시 해 보세요.');
+});
+
+/**
+ * 화면 잇기(소스 조각): 예약함 설정(screens/inbox.ts)이 이 규칙 · 지우기를 쓰고, 공통 제출함 화면(submissions.ts)이 상세 맨 아래에 작은 위험 단추 ·
+ * 확인 창 · 실패 글 자리 · 지운 뒤 초점(건수 줄)을 둔다. 브라우저 동작 전체는 inquiry-delete.e2e.mjs(admin-mock 단계)가 본다 — 이 시험은 잇는 줄이 빠지면 잡는다.
+ */
+const src = (rel: string) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+
+test('잇기: 예약함 설정의 remove 가 canDeleteInquiry · deleteInquiry · 확인 창 글을 쓰고, 이미 지워짐이면 목록을 다시 읽는다', () => {
+  const inbox = src('screens/inbox.ts');
+  for (const piece of [
+    "import { canDeleteInquiry, deleteInquiry, deleteOutcomeText, INQUIRY_DELETE_TEXT } from '../inquiry-delete';",
+    'label: INQUIRY_DELETE_TEXT.button,',
+    'can: (row, ctx) => canDeleteInquiry(ctx.admin, str(row.center_id) || null),',
+    'confirm: (row) => INQUIRY_DELETE_TEXT.confirm(row.student_name),',
+    'const outcome = await deleteInquiry(ctx.supabase, row.id);',
+    "reload: outcome.kind === 'gone'",
+  ]) assert.ok(inbox.includes(piece), piece);
+});
+
+test('잇기: 상세 맨 아래 작은 위험 단추 · window.confirm · 실패 글(role=alert) · 지운 뒤 건수 줄로 초점 · 선으로 뗀 칸', () => {
+  const sub = src('submissions.ts');
+  const detail = sub.slice(sub.indexOf("{ class: 'adm-detail' }"), sub.indexOf('renderStatus();\n', sub.indexOf("{ class: 'adm-detail' }")));
+  assert.match(detail, /memoBlock,\n\s+removeBlock\(\),\n\s+\),/, '지우기 칸이 메모 다음 맨 끝이 아님');
+  for (const piece of [
+    "class: 'adm-btn adm-btn--small adm-btn--danger', 'data-delete-row': ''",
+    'if (!window.confirm(remove.confirm(row))) return;',
+    "h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-delete-error': '' })",
+    'if (!remove || !remove.can(row, ctx)) return null;',
+    'removed = true;',
+    'if (removed) {\n        count.tabIndex = -1;\n        count.focus();',
+  ]) assert.ok(sub.includes(piece), piece);
+  const css = readFileSync(new URL('../../../components/admin/AdminLayout.astro', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(css, /\.adm-detail__remove \{[^}]*border-top: 1px solid var\(--c-line\);/);
 });
