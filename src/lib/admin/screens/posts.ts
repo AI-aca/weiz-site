@@ -1106,7 +1106,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         return fail(gated.kind === 'newsletter' && row ? `${gated.message} — 소식지 자료는 글 만들기 화면에서 고칩니다.` : gated.message, focus);
       }
       // 사진 가림 관문(센터 이야기 — ../template-gate.ts photoGate): 걸린 사진 칸으로 초점
-      const pg = next === 'draft' ? null : photoGate({ ...gateRow(), type, template, category: category?.value || null, images: photos.images(), cover_url: cover, template_data: templateData(), body: bodyArea.value });
+      const pg = next === 'draft' ? null : photoGate({ ...gateRow(), type, template, category: category?.value || null, images: photos.images(), whub_images: original.images, cover_url: cover, template_data: templateData(), body: bodyArea.value });
       if (pg && !pg.ok) return fail(pg.message, photoFocus(pg));
 
       setBusy(true);

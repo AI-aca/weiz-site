@@ -7,7 +7,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PHOTO_GATE_TEXT, bodyImageLines, maskedPhotos, photoGate, whubImage } from '../template-gate.ts';
+import { PHOTO_GATE_TEXT, bodyImageLines, maskedPhotos, photoGate, storageMediaPath, whubImage } from '../template-gate.ts';
 import { postBlocks } from '../../post-template.ts';
 import { NONE_BADGE, badgeText, orderChecks, type PhotoCheck } from '../editor/mask/record.ts';
 import { THUMB_EDGE, needsThumb, thumbPath } from '../media.ts';
@@ -210,6 +210,60 @@ test('photoGate: 돌려보낸 뒤 운영실이 다시 확인 요청한 W-HUB 글
   assert.deepEqual(photoGate({ ...whub, images: [...whub.images, img(2)], template_data: { photo_checks: [check(2)] } }), { ok: true }, '가리기를 거친 사진은 기록으로 통과');
   assert.equal(photoGate({ ...whub, category: '수업 살펴보기' }).ok, false, '분류를 바꾸면 exams 그림도 기록이 있어야');
   assert.equal(photoGate({ ...whub, author_id: MANAGER_ID }).ok, false, '사람이 만든 글');
+});
+
+test('whubImage 막음(PR #211 채점 #1): 쿼리 · 해시에 끼운 경로, 바깥 호스트의 같은 경로, 다른 버킷 + 쿼리는 W-HUB 그림이 아니다', () => {
+  const tail = `/storage/v1/object/public/media/songdo/exams/${'a'.repeat(64)}.png`;
+  const pocs = [
+    `https://evil.example/face.jpg?x=${tail}`,
+    `https://evil.example/face.jpg#${tail}`,
+    `https://evil.example${tail}`,
+    `https://fakeproj.supabase.co/storage/v1/object/public/other/raw.webp?x=${tail}`,
+  ];
+  for (const u of pocs) {
+    const images = [{ url: u, alt: '' }];
+    assert.equal(whubImage({ ...RETURNED, images }, u), false, u);
+    assert.equal(whubImage({ ...SERVER, images }, u), false, `서버 글 ${u}`);
+    const g = photoGate({ ...RETURNED, type: 'story', template: null, images, template_data: { photo_checks: [] }, body: '[이미지 1]' });
+    assert.equal(g.ok, false, `관문 ${u}`);
+    assert.equal(!g.ok && g.code, 'unchecked');
+  }
+  assert.equal(whubImage({ ...RETURNED, images: [{ url: `http://fakeproj.supabase.co${tail}`, alt: '' }] }, `http://fakeproj.supabase.co${tail}`), false, '설정이 없으면 https 만');
+  assert.equal(whubImage({ ...RETURNED, images: [{ url: `ftp://fakeproj.supabase.co${tail}`, alt: '' }] }, `ftp://fakeproj.supabase.co${tail}`), false, 'ftp');
+  assert.equal(whubImage({ ...RETURNED, images: [{ url: tail, alt: '' }] }, tail), false, '상대 주소');
+});
+
+test('storageMediaPath: 경로(pathname)만 · 이 사이트 Supabase origin 과 같을 때만, 설정이 없으면 https://*.supabase.co', () => {
+  const hex = 'c'.repeat(64);
+  const site = 'https://abcd.supabase.co';
+  const tail = `/storage/v1/object/public/media/songdo/exams/${hex}.png`;
+  assert.equal(storageMediaPath(`${site}${tail}`, site), `songdo/exams/${hex}.png`);
+  assert.equal(storageMediaPath(`${site}${tail}?t=1#x`, site), `songdo/exams/${hex}.png`, '쿼리 · 해시는 떼고 본다');
+  assert.equal(storageMediaPath(`https://other.supabase.co${tail}`, site), null, '다른 프로젝트');
+  assert.equal(storageMediaPath(`http://abcd.supabase.co${tail}`, site), null, 'origin 의 scheme 다름');
+  assert.equal(storageMediaPath(`http://127.0.0.1:54329${tail}`, 'http://127.0.0.1:54329'), `songdo/exams/${hex}.png`, '가짜 서버 주소로 빌드한 사이트');
+  assert.equal(storageMediaPath(`http://127.0.0.1:54330${tail}`, 'http://127.0.0.1:54329'), null, '다른 포트');
+  assert.equal(storageMediaPath(`${site}/x.jpg?x=${tail}`, site), null, '쿼리에 끼운 경로');
+  assert.equal(storageMediaPath(`${site}/x.jpg#${tail}`, site), null, '해시에 끼운 경로');
+  assert.equal(storageMediaPath(`${site}/storage/v1/object/public/other/a.png`, site), null, '다른 버킷');
+  assert.equal(storageMediaPath(`${site}/storage/v1/object/public/media/songdo/exams/%E0%A4%A.png`, site), null, '깨진 % 인코딩');
+  assert.equal(storageMediaPath('not a url', site), null);
+  assert.equal(storageMediaPath(`https://fakeproj.supabase.co${tail}`, null), `songdo/exams/${hex}.png`, '설정 없음: supabase.co');
+  assert.equal(storageMediaPath(`https://evil.example${tail}`, null), null, '설정 없음: 바깥 호스트');
+  assert.equal(storageMediaPath(`https://supabase.co.evil.example${tail}`, null), null, '설정 없음: 이름만 비슷한 호스트');
+});
+
+test('photoGate whub_images(PR #211 채점 #2): 저장돼 있던 목록에 없는 exams/ 주소는 기기 보관본으로 들어와도 W-HUB 그림이 아니다', () => {
+  const whub = { ...RETURNED, type: 'story', template: null, template_data: { photo_checks: [] }, body: '[이미지 1]' };
+  const saved = [{ url: exam(1), alt: '' }];
+  assert.deepEqual(photoGate({ ...whub, images: saved, whub_images: saved }), { ok: true }, '저장돼 있던 W-HUB 그림');
+  const injected = photoGate({ ...whub, images: [...saved, { url: exam(2), alt: '' }], whub_images: saved });
+  assert.equal(!injected.ok && injected.code, 'unchecked', '보관본으로 들어온 새 exams 주소');
+  assert.deepEqual(!injected.ok && injected.unchecked, [2]);
+  const swapped = photoGate({ ...whub, images: [{ url: exam(2), alt: '' }], whub_images: saved });
+  assert.equal(swapped.ok, false, '저장된 그림을 다른 exams 주소로 바꿔치기');
+  assert.equal(photoGate({ ...whub, images: [{ url: exam(2), alt: '' }], whub_images: [] }).ok, false, '새 글(저장된 사진 없음)');
+  assert.deepEqual(photoGate({ ...whub, images: [{ url: exam(2), alt: '' }] }), { ok: true }, 'whub_images 를 안 주면 images 로 본다(저장된 줄 · 확인 대기 화면)');
 });
 
 test('관리자 화면은 exams/ 경로로 올리지 않는다(올리기 종류는 posts 하나)', async () => {

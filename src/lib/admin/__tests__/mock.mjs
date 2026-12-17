@@ -31,6 +31,12 @@ export async function supabaseRef() {
   return new URL(url).hostname.split('.')[0];
 }
 
+/** 빌드에 들어간 Supabase 주소의 origin(보관함 공개 주소를 이 사이트 것으로 만들 때). supabaseRef() 뒤에 쓴다. */
+export function supabaseOrigin() {
+  if (!origin) throw new Error('supabaseRef() 를 먼저 부르세요.');
+  return origin;
+}
+
 /** 가짜로 답할 Supabase 주소: part(auth · rest · storage · functions)의 요청, 없으면 전부. supabaseRef() 뒤에 쓴다. */
 export function api(part) {
   if (!origin) throw new Error('supabaseRef() 를 먼저 부르세요.');
