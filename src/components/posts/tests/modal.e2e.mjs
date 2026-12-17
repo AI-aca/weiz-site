@@ -52,7 +52,11 @@ after(async () => {
   server?.kill();
 });
 
-async function open(pathname, width = 360, { data = DATA, js = true, reduced = false, longTitle = null } = {}) {
+/**
+ * human: 자동화 표시(navigator.webdriver)를 끈 방문자 — 글 열람 집계(src/lib/post-views.ts, Item 156)가 도는지 볼 때.
+ * views: 열람 집계 함수(rpc increment_post_view)에 온 본문을 모으는 배열(주면 그 요청을 가로채 204 로 답한다).
+ */
+async function open(pathname, width = 360, { data = DATA, js = true, reduced = false, longTitle = null, human = false, views = null } = {}) {
   const context = await browser.newContext({
     viewport: { width, height: 800 },
     isMobile: width < 1024,
@@ -80,6 +84,13 @@ async function open(pathname, width = 360, { data = DATA, js = true, reduced = f
       const res = await route.fetch();
       const html = (await res.text()).replace(/(<h1[^>]*>)[^<]*(<\/h1>)/, `$1${LONG_TITLE}$2`);
       return route.fulfill({ response: res, body: html });
+    });
+  }
+  if (human) await context.addInitScript(() => Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }));
+  if (views) {
+    await context.route('**/rest/v1/rpc/increment_post_view', (route) => {
+      views.push(JSON.parse(route.request().postData() || '{}'));
+      return route.fulfill({ status: 204, body: '' });
     });
   }
   const page = await context.newPage();
@@ -465,4 +476,50 @@ test('센터 메인 공지 칸 · 센터 이야기 칸 · 통합 메인 입시�
   await hub.page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
   assert.match(new URL(hub.page.url()).pathname, /^\/admission\/\d+\/$/);
   await hub.context.close();
+});
+
+/** 조건이 참이 될 때까지(페이지 밖 값 — 가로챈 요청 수) */
+async function until(fn, label, ms = 15_000) {
+  const end = Date.now() + ms;
+  while (!fn()) {
+    if (Date.now() > end) assert.fail(`${label}: ${ms}ms 안에 되지 않음`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+test('글 열람 집계(Item 156): 카드 → 창은 한 번 · 미리 받기는 안 셈 · 다시 열어도 같은 탭은 한 번 · 정적 글 화면 · 숫자는 안 보임 · 자동화는 안 셈', async () => {
+  const views = [];
+  const { page, errors, context } = await open('/songdo/notices/', 360, { human: true, views });
+  await settle(page);
+  // 다른 카드에 손가락 · 마우스를 올려 미리 받기만(창을 열지 않음) → 세지 않는다
+  await page.locator('[data-list] a[data-slot="link"]', { hasText: '[가짜] 송도 고정 공지' }).first().hover();
+  const card = page.locator('[data-list] a[data-slot="link"]', { hasText: '[가짜] 송도 공지' }).first();
+  await card.click();
+  await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-post-article]'));
+  assert.equal(await page.locator('dialog.pmodal [data-post-article]').getAttribute('data-post-id'), '202');
+  await until(() => views.length === 1, '창으로 연 글 집계');
+  assert.deepEqual(views, [{ p_post_id: 202 }]);
+  assert.doesNotMatch(await page.locator('dialog.pmodal').innerText(), /조회\s*[\d,]+\s*회|조회수/, '창에 조회수');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+  await card.click();
+  await page.waitForFunction(() => document.querySelector('dialog.pmodal')?.open && document.querySelector('dialog.pmodal [data-post-article]'));
+  await page.waitForTimeout(1500);
+  assert.deepEqual(views, [{ p_post_id: 202 }], '같은 탭에서 다시 연 글을 또 셈');
+  assert.deepEqual(errors, []);
+  await context.close();
+
+  // 정적 글 주소로 바로 들어온 방문자(새 탭)
+  const direct = await open('/songdo/notices/202/', 1280, { human: true, views });
+  await until(() => views.length === 2, '정적 글 화면 집계');
+  assert.deepEqual(views[1], { p_post_id: 202 });
+  assert.doesNotMatch(await direct.page.locator('body').innerText(), /조회\s*[\d,]+\s*회|조회수/, '글 화면에 조회수');
+  assert.deepEqual(direct.errors, []);
+  await direct.context.close();
+
+  // 자동화 브라우저(navigator.webdriver true — 검사 도구)는 세지 않는다
+  const bot = await open('/songdo/notices/202/', 360, { views });
+  await bot.page.waitForTimeout(3000);
+  assert.equal(views.length, 2, '자동화 브라우저 열람을 셈');
+  await bot.context.close();
 });
