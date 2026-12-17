@@ -52,6 +52,7 @@ import { HANDOFF_TEXT, handoffText, putHandoff } from '../make-from-handoff';
 import { sourceView, type SourceView } from '../editor/source-view';
 import { EMPTY_EVENT_FORM } from '../post-event-input';
 import { mountWriteFrom } from './write';
+import { readAiEnabled } from '../ai-switch';
 import { MF_CLASS_TEXT, withoutClassTables } from '../make-from-classes';
 import { INPUT_HELP, INPUT_TYPE, emptyInput, gateBox, makeInput, type Done, type InputState } from './make-from-input';
 import {
@@ -234,6 +235,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
     announcer,
     centerId,
     st,
+    writeHref,
     draw,
     errorLine,
     showError,
@@ -1424,4 +1426,10 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   draw();
   // 서버 판 확인(탭마다 한 번, AI · 기록 없음) — 기다리는 동안에도 입력 칸은 바로 쓸 수 있다
   void input.probe();
+  // AI 스위치(F1): 꺼짐(false)이면 자료 넣기 대신 꺼짐 안내와 [직접 쓰기]만. 못 읽으면(null) 지금 화면 그대로 — 판 확인과 같이 자료 넣기 걸음에서만 다시 그린다
+  void readAiEnabled(ctx.supabase).then((on) => {
+    if (on !== false) return;
+    st.aiOff = true;
+    if (st.stage === 'input' && !st.busy) draw();
+  });
 }

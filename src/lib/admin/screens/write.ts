@@ -111,6 +111,7 @@ import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager, type Photos } from '../editor/photos';
 import { aiCoverPanel } from '../editor/ai-cover';
 import { buildImageRequest } from '../ai-image';
+import { AI_OFF_TEXT, readAiEnabled } from '../ai-switch';
 import { previewPane, redrawPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
 import { AI_INPUT_LIMITS, CLASS_LOOK_LIMITS, type AllowSource } from '../../ai-guard';
@@ -332,6 +333,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     );
     return;
   }
+  // AI 스위치(ai_limits.enabled, 관리자 점검 1218 F1): 글을 읽는 동안 함께 읽고 첫 그리기 전에 받는다. false 일 때만 aiOff — 못 읽으면 지금 화면 그대로
+  const aiSwitch = readAiEnabled(ctx.supabase);
+  let aiOff = false;
   /** 지금 틀의 걸음 목록(틀을 고르면 바뀐다 — 학급개설안내는 만들기 걸음이 더해짐). state 가 정해진 뒤에만 부른다. */
   const steps = (): StepDef[] => stepsFor(isOwner, state.template);
 
@@ -1434,7 +1438,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     scope.append(
       h('p', { class: 'adm-intro' }, '어떤 글을 쓸지 고르세요. 틀을 누르면 바로 주요 정보를 넣습니다. 틀은 저장한 뒤에는 바꿀 수 없습니다.'),
       // 자료로 만들기(W-H): 메모 · 파일 · 사진을 먼저 넣고 틀은 AI 제안으로(새 글만)
-      ...(row
+      ...(row || aiOff
         ? []
         : [h(
             'p',
@@ -1862,6 +1866,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     markSlots.clear();
     fillResultSlot = null;
     pastSlot = null;
+    // AI 꺼짐(F1): AI 를 붙인 틀은 맨 위에 한 번 — 직접 쓰기로 작성한다
+    if (aiOff && aiTemplate(state.template)) form.append(aiOffBox(AI_OFF_TEXT.write));
     if (fillsMemo()) form.append(memoBox());
 
     // 통합 입시정보: 분류 · 주제 · 하고 싶은 말 + [학교 · 일정 · 참고 글 더 넣기](../editor/admission-fields.ts). 센터 칸 · 제목 칸 · 분류 고르기 칸은 없다(통합 글, 제목은 AI)
@@ -1939,7 +1945,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       state.title = title.value;
       changed();
     });
-    const aiTitle = aiTemplate(state.template);
+    const aiTitle = aiTemplate(state.template) && !aiOff;
     // 입시정보는 제목 칸을 두지 않는다(필수 두 칸 + 메모만 — 제목은 AI 가 쓰고 미리보기에서 고친다)
     if (!isAdm()) form.append(field('제목', titleId, title, isEv() ? '안내 글과 일정에 같은 제목이 쓰입니다.' : aiTitle ? AI_TEXT.titleHelp : null, !aiTitle));
     const evFields = isEv() ? eventFields() : null;
@@ -2023,7 +2029,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           : def.data === 'event_notice'
             ? `안내 문장을 씁니다. 일시 · 장소 · 대상은 위 일정 칸에 넣습니다. ${BODY_HELP}`
             : state.template === 'class_look'
-              ? `${LOOK_TEXT.bodyEmpty} ${BODY_HELP} ${LOOK_CONCEPT_TEXT.bodyHelp}`
+              ? `${aiOff ? '' : `${LOOK_TEXT.bodyEmpty} `}${BODY_HELP} ${LOOK_CONCEPT_TEXT.bodyHelp}`
               : undefined,
       onEdit: () => {
         state.body = bodyArea.value;
@@ -2084,7 +2090,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     // AI 대표 이미지(W-J): 원장님에게만 사진 칸 안에 붙인다(운영실에게는 단추 자체가 없다). 대표로 쓸 때만 올린다.
     aiCover = null;
     // 사진이 가리기를 거치는 글(센터 이야기)은 대표 이미지도 가린 사진에서만 고른다(AI 대표 이미지 없음 — 계획서 Kc7Lq2Wx9Tn4Rb8 7-1)
-    if (photos && isOwner && !masked()) {
+    if (photos && isOwner && !masked() && !aiOff) {
       const panel = aiCoverPanel({
         supabase: ctx.supabase,
         request: () => buildImageRequest({ center_id: state.center_id, post_id: row?.id ?? null, template: state.template, category: state.category, title: state.title }),
@@ -2105,7 +2111,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     }
     const hasPhotos = state.images.length > 0 || Boolean(state.cover);
     if (classMore) {
-      form.append(moreFold(isAdm() ? 'admission_body' : 'class_open', '본문 · 사진', Boolean(state.body.trim()) || hasPhotos, [bodyBox.el, photos?.el ?? null]));
+      form.append(moreFold(isAdm() ? 'admission_body' : 'class_open', '본문 · 사진', Boolean(state.body.trim()) || hasPhotos || aiOff, [bodyBox.el, photos?.el ?? null]));
     } else if (evFields) {
       // 설명회 · 간담회: 끝 시각 · 신청 마감 · 정원 · 다루는 내용 · 사진은 [더 넣기](값이 있거나 노란 칸 · 다른 값이 있으면 펼침)
       const markOpen = (['end', 'capacity'] as const).some((k) => {
@@ -2389,7 +2395,40 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
 
   // ── 2½. 만들기(AI, 계획서 1-B · 1-F). 메모 → [AI 로 글 만들기] → 결과(통과 · 걸림 · 실패) → [이 글 쓰기]로 미리보기.
+  /** AI 꺼짐 안내 상자(관리자 점검 1218 F1) */
+  const aiOffBox = (text: string): HTMLElement =>
+    h('div', { class: 'adm-return-box', role: 'note', 'data-ai-off': '' }, h('p', { class: 'adm-return-box__t' }, AI_OFF_TEXT.title), h('p', {}, text));
+
+  /** AI 꺼짐의 만들기 걸음: 메모 · 남은 횟수 · AI 단추 없이 안내와 [직접 쓰기](주요 정보 본문 칸)만. [다음]은 미리보기 */
+  function drawAiOff(): void {
+    const scope = h('div', { class: 'adm-ai', 'data-write-step': 'make' });
+    scope.append(
+      statusLine(),
+      h(
+        'section',
+        { class: 'adm-section', 'aria-labelledby': 'write-ai' },
+        h('h2', { class: 'adm-h2', id: 'write-ai' }, AI_OFF_TEXT.direct),
+        aiOffBox(AI_OFF_TEXT.make),
+        h('div', { class: 'adm-card__actions' }, btn(AI_OFF_TEXT.direct, 'ai-direct', () => go('info', 'body'))),
+      ),
+    );
+    root.append(scope);
+    mountFooter(
+      scope,
+      footer([
+        btn('이전', 'prev', () => go('info')),
+        ...(canDraft() ? [btn('임시저장', 'draft', () => void saveDraftToServer())] : []),
+        btn('다음', 'next', () => {
+          const p = problems(false, false, true);
+          if (p) return showProblem(p);
+          go('preview');
+        }, true),
+      ]),
+    );
+  }
+
   function drawMake(): void {
+    if (aiOff) return drawAiOff();
     if (state.template === 'class_look') return drawLookMake();
     const scope = h('div', { class: 'adm-ai', 'data-write-step': 'make' });
     const memoId = uid('memo');
@@ -4072,6 +4111,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     go('info');
   }
 
+  aiOff = (await aiSwitch) === false;
   draw();
   // 확인 대기 [이름입니다 · 고치러 가기]로 열었으면: 주요 정보 걸음의 그 칸으로 초점 + 칸 아래 안내(자동 검사 줄의 고치러 가기와 같음)
   const nameFix = row ? readNameFix(location.search) : null;

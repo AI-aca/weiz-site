@@ -75,7 +75,7 @@ const draft = (over = {}) => ({
 });
 const questions = (over = {}) => ({ ok: true, kind: 'questions', questions: QUESTIONS, name_suspects: [], ...common(), ...over });
 
-function lookRow(id, over = {}, data = {}) {
+export function lookRow(id, over = {}, data = {}) {
   return {
     id, type: 'story', center_id: 'songdo', category: '수업 살펴보기', title: '[가짜] 물의 상태 변화', summary: '', body: '', cover_url: null, images: IMAGES, attachments: [],
     pinned: false, consent_confirmed: false, status: 'draft', published_at: null, requested_at: null, requested_by: null, reviewed_at: null, return_reason: null,
@@ -86,7 +86,7 @@ function lookRow(id, over = {}, data = {}) {
 }
 
 const calls = (log) => log.filter((l) => l.method === 'FN' && l.table === 'ai-write').map((l) => l.body);
-async function fakeImages(page) {
+export async function fakeImages(page) {
   const { default: sharp } = await import('sharp');
   const tiny = await sharp({ create: { width: 160, height: 120, channels: 3, background: '#7a8899' } }).webp().toBuffer();
   await page.route((url) => url.href.startsWith('https://fake.supabase.co/'), (r) => r.fulfill({ status: 200, contentType: 'image/webp', body: tiny }));

@@ -56,6 +56,7 @@ import { orderChecks, readPhotoChecks } from '../editor/mask/record';
 import { eulReul } from '../../josa';
 import { HANDOFF_TEXT, handoffDraft, takeHandoff } from '../make-from-handoff';
 import { presetCategory } from '../editor/template-pick';
+import { AI_OFF_TEXT, readAiEnabled } from '../ai-switch';
 import { DONE_TEXT, editedTime, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
 import {
   ACTION_LABEL,
@@ -151,6 +152,24 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     }
     renderList();
   };
+
+  // 입시정보 [새 입시정보 AI 로 쓰기](관리자 점검 1218 F1): AI 스위치가 꺼짐(ai_limits.enabled = false)이면 그 단추를 숨기고
+  // [새 입시정보 직접 쓰기]를 진한 단추로, 위에 꺼짐 안내 한 줄. 못 읽으면(null) 지금 화면 그대로(../ai-switch.ts)
+  let aiOff = false;
+  function applyAiOff(): void {
+    const bar = body.querySelector('[data-list-new]');
+    if (!aiOff || !bar || bar.previousElementSibling?.matches('[data-ai-off-row]')) return;
+    bar.querySelector('[data-new-post="ai"]')?.remove();
+    bar.querySelector('[data-new-post="direct"]')?.classList.add('adm-btn--primary');
+    // 목록 머리는 넓은 화면에서 단추 줄 · 거르기 줄을 나란히 둔다 — 안내 상자는 한 줄을 다 쓰는 칸에 넣어 단추 줄과 나란히 서지 않게
+    bar.before(h('div', { 'data-ai-off-row': '' }, h('div', { class: 'adm-return-box', role: 'note', 'data-ai-off': '' }, h('p', { class: 'adm-return-box__t' }, AI_OFF_TEXT.title), h('p', {}, AI_OFF_TEXT.admission))));
+  }
+  if (type === 'admission') {
+    void readAiEnabled(ctx.supabase).then((on) => {
+      aiOff = on === false;
+      applyAiOff();
+    });
+  }
 
   window.addEventListener('hashchange', () => void route());
   void route();
@@ -278,6 +297,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       for (const row of rows) list.append(card(row, local.has(row.id)));
     }
 
+    applyAiOff();
     void load(true);
   }
 

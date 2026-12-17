@@ -18,6 +18,7 @@ import { writeFactsScenarios } from './write-facts.e2e.mjs';
 import { newsletterScenarios } from './newsletter.e2e.mjs';
 import { ownerFixScenarios } from './owner-fix.e2e.mjs';
 import { aiWriteScenarios } from './ai-write.e2e.mjs';
+import { aiOffScenarios } from './ai-off.e2e.mjs';
 import { admissionWriteScenarios } from './admission-write.e2e.mjs';
 import { nameCheckScenarios } from './name-check.e2e.mjs';
 import { photoMaskScenarios } from './photo-mask.e2e.mjs';
@@ -801,6 +802,8 @@ async function main() {
     // 7단계 W4 만들기(AI) 걸음 · 원장님 확인 화면 AI 문장(ai-write.e2e.mjs, 가짜 응답, 캡처 reports/write/ai-*.png)
     await group('ai-write', () => aiWriteScenarios({ scenario, newPage, ref, base: BASE }));
     // 통합 입시정보 글 만들기(입시정보 계획서 1-I W-E, admission-write.e2e.mjs, 가짜 응답, 캡처 reports/admission-we/)
+    // AI 꺼짐 미리 알리기 · 자료로 만들기 들어온 목록(관리자 점검 1218 F1 · N2, ai-off.e2e.mjs, 캡처 reports/ai-off/)
+    await group('ai-off', () => aiOffScenarios({ scenario, newPage, ref, base: BASE }));
     await group('admission-write', () => admissionWriteScenarios({ scenario, newPage, ref, base: BASE }));
     // 자동 검사 사람 이름 줄 · 센터 위도 경도 범위(최종 점검 2부, name-check.e2e.mjs, 캡처 reports/name-check/)
     await group('name-check', () => nameCheckScenarios({ scenario, newPage, ref, base: BASE }));
