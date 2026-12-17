@@ -140,6 +140,12 @@ const refNumbers = (list: string): number[] => list.split(/[\s,]+/).filter(Boole
 export const imageGroupRef = (ns: readonly number[]) => `[이미지 ${ns.join(' ')}]`;
 
 /**
+ * 사진 한 장을 새 파일로 바꿨을 때(사진 칸 [바꾸기]) remapImageRefs 에 넘길 "바뀌기 전" 목록: 옛 주소를 새 주소로 적는다.
+ * 옛 목록 그대로 넘기면 옛 주소가 빠진 사진으로 보여 본문의 [이미지 n] 줄이 지워지고 뒤 번호가 당겨진다.
+ */
+export const swapRefs = (before: readonly string[], oldUrl: string, newUrl: string): string[] => before.map((u) => (u === oldUrl ? newUrl : u));
+
+/**
  * 본문 사진 순서가 바뀌거나 빠졌을 때 본문의 [이미지 N] · 묶음 [이미지 a b c] 번호를 맞춘다(묶음은 수업 살펴보기 P5 — #159 에서 넘긴 것).
  * before·after 는 바뀌기 전·후 사진 주소 목록(순서대로). 빠진 사진 번호는 묶음에서 빼고, 남은 번호가 없는 줄은 지운다.
  * 묶음 안 번호 차례는 그대로 둔다(사람이 정한 묶음 안 차례). 사진 주소를 직접 적은 줄(![설명](주소))도 빠진 사진이면 지운다(파일이 지워져 깨진 그림이 되지 않게).

@@ -26,6 +26,7 @@ import { reviewBigScenarios } from './review-big.e2e.mjs';
 import { lookWriteScenarios } from './look-write.e2e.mjs';
 import { mediaKeepScenarios } from './media-keep.e2e.mjs';
 import { draftOrphanScenarios } from './draft-orphans.e2e.mjs';
+import { photoReplaceScenarios } from './photo-replace.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'editor', 'after');
 const PORT = Number(process.env.EDITOR_MOCK_PORT ?? 4406);
@@ -784,6 +785,8 @@ async function main() {
     await mediaKeepScenarios({ scenario, newPage, ref, base: BASE, out: OUT });
     // 기한 지난 기기 보관본에만 있던 새 사진 정리(draft-orphans.e2e.mjs)
     await draftOrphanScenarios({ scenario, newPage, ref, base: BASE });
+    // 사진 칸 [바꾸기](photo-replace.e2e.mjs, 캡처 reports/editor/after/photo-swap-*.png)
+    await photoReplaceScenarios({ scenario, newPage, ref, base: BASE, out: OUT });
     // 원장님 확인 대기 미리보기 [크게 보기](flow-fix-d (나), review-big.e2e.mjs, 캡처 reports/review-big/)
     await reviewBigScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
