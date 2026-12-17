@@ -137,7 +137,7 @@ export const STORY_LIST_COLUMNS = `${POST_LIST_COLUMNS},images,body`;
 
 /**
  * 입시정보 목록 칸(Item 159 2단계): 카드 그림 칸의 본문 표 미리보기(card-table.ts admissionTable)와 주제 기본 사진
- * (notice-photo.ts admissionTopic — 제목 · 요약 · 본문 낱말)에 body 를 더 받는다. 글 안 사진(images)은 입시정보 카드에 쓰지 않는다.
+ * (notice-photo.ts admissionTopic — 제목 · 요약 · 분류 · 본문 낱말)에 body 를 더 받는다. 글 안 사진(images)은 입시정보 카드에 쓰지 않는다.
  */
 export const ADMISSION_LIST_COLUMNS = `${POST_LIST_COLUMNS},body`;
 

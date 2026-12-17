@@ -9,8 +9,10 @@ import { existsSync, readFileSync } from 'node:fs';
 import {
   ADMISSION_TOPICS,
   ADMISSION_TOPIC_DEFAULT,
+  ADMISSION_SCHOOL_TOPICS,
   ADMISSION_TOPIC_PREFIX,
   ADMISSION_TOPIC_WORDS,
+  ADMISSION_WORD_TRAPS,
   admissionTopic,
   admissionTopicByWords,
   defaultPhotoCount,
@@ -45,14 +47,47 @@ test('주제 낱말은 닫힌 목록: 주제 · 낱말 · 차례가 정한 그�
     ADMISSION_TOPIC_WORDS.map(([k, w]) => [k, [...w]]),
     [
       ['institute', ['영재교육원', '영재원', '교육청 영재', '대학부설', '영재교육 대상자']],
-      ['gifted', ['영재학교', '과학영재', '과학예술영재']],
+      ['gifted', ['영재학교', '영재고', '과학영재', '과학예술영재']],
       ['science', ['과학고', '과고']],
-      ['special', ['자사고', '특목고', '자율형사립', '자율형 사립', '외국어고', '외고', '국제고']],
+      ['special', ['자사', '특목', '자율형사립', '자율형 사립', '외국어고', '외고', '국제고']],
       ['schedule', ['일정', '전형', '원서', '접수', '모집', '요강', '면접', '선발', '합격자 발표', '마감']],
       ['strategy', ['학습', '전략', '공부', '대비', '준비', '로드맵', '선행']],
     ],
   );
   assert.deepEqual(new Set(ADMISSION_TOPIC_WORDS.map(([k]) => k)), new Set(ADMISSION_TOPICS), '여섯 주제 모두 낱말이 있다');
+  assert.deepEqual(
+    ADMISSION_TOPIC_WORDS.slice(0, ADMISSION_SCHOOL_TOPICS).map(([k]) => k),
+    ['institute', 'gifted', 'science', 'special'],
+    '앞 네 주제가 학교 종류',
+  );
+  assert.deepEqual([...ADMISSION_WORD_TRAPS], ['결과고', '효과고', '해외고']);
+});
+
+test('줄임말(채점 #236 권고 1): 영재고 → 영재학교, 특목 · 자사 → 자사고·특목고', () => {
+  assert.equal(admissionTopic({ title: '[가짜] 영재고 원서 접수 안내' }), 'gifted');
+  assert.equal(admissionTopic({ title: '[가짜] 영재고 대비' }), 'gifted');
+  assert.equal(admissionTopic({ title: '[가짜] 특목·자사 준비' }), 'special');
+  assert.equal(admissionTopic({ title: '[가짜] 중1부터 시작하는 특목·자사 로드맵' }), 'special');
+  assert.equal(admissionTopic({ title: '[가짜] 자사고와 일반고, 무엇이 다를까' }), 'special');
+});
+
+test('짧은 낱말 오탐 없음(채점 #236 권고 3): 결과고찰 · 효과고 · 해외고등학교는 과학고 · 자사고·특목고가 아니다', () => {
+  assert.equal(admissionTopicByWords('[가짜] 학습 결과고찰'), 'strategy');
+  assert.equal(admissionTopicByWords('[가짜] 결과고찰'), null);
+  assert.equal(admissionTopicByWords('[가짜] 효과고르기'), null);
+  assert.equal(admissionTopicByWords('[가짜] 해외고등학교 출신 전형'), 'schedule');
+  // 학교 이름의 줄임말은 그대로 맞는다
+  assert.equal(admissionTopicByWords('[가짜] 서울과고 · 한성과고 입시'), 'science');
+  assert.equal(admissionTopicByWords('[가짜] 대원외고 설명회'), 'special');
+  assert.equal(admissionTopicByWords('[가짜] 과고 준비 이렇게'), 'science');
+});
+
+test('학교 종류를 제목 · 요약 · 분류에서 먼저(채점 #236 권고 2), 그다음 일정 · 학습, 본문은 마지막', () => {
+  assert.equal(admissionTopic({ title: '[가짜] 2027 입시 일정 안내', category: '과학고' }), 'science', '제목의 일정보다 분류의 학교 종류');
+  assert.equal(admissionTopic({ title: '[가짜] 면접 준비', summary: '[가짜] 영재학교 2단계' }), 'gifted', '제목의 일정보다 요약의 학교 종류');
+  assert.equal(admissionTopic({ title: '[가짜] 2027 입시 일정 안내', category: '일반', body: '[가짜] 과학고' }), 'schedule', '본문의 학교 종류는 제목의 일정보다 뒤');
+  assert.equal(admissionTopic({ title: '[가짜] 알림', summary: '[가짜] 공부법', category: '일반', body: '[가짜] 자사고' }), 'strategy', '본문은 마지막');
+  assert.equal(admissionTopic({ title: '[가짜] 알림', summary: '[가짜] 학습 전략', category: '일반', body: '[가짜] 원서 접수' }), 'strategy', '요약의 학습이 본문의 일정보다 먼저');
 });
 
 test('여섯 주제: 제목 표본마다 그 주제', () => {

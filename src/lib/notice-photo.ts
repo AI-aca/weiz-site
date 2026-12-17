@@ -7,8 +7,9 @@
  * 2. 일반 공지: 제목, 그다음 요약에서 아래 낱말 목록(PHOTO_WORDS, 닫힌 목록)을 목록 차례대로 찾아 처음 맞는 사진.
  *    맞는 낱말이 없으면 general. 본문은 보지 않는다 — 목록 조회는 본문을 받지 않아(posts.ts POST_LIST_COLUMNS)
  *    카드와 글 화면이 같은 사진을 보이려면 둘 다 제목 · 요약만 본다.
- * 3. 입시정보 글(Item 159 2단계, 2026-12-17): 제목 → 요약 → 분류 → 본문 낱말로 여섯 주제(ADMISSION_TOPIC_WORDS) 가운데 하나, 없으면 학습 전략 —
- *    주제마다 a · b 두 장. 대표 이미지가 없고 본문에 표가 있으면 카드는 사진 대신 표 미리보기(card-table.ts admissionFace)다.
+ * 3. 입시정보 글(Item 159 2단계, 2026-12-17): 여섯 주제(ADMISSION_TOPIC_WORDS) 가운데 하나, 없으면 학습 전략 — 주제마다 a · b 두 장.
+ *    학교 종류 주제를 제목 → 요약 → 분류에서 먼저 찾고, 없으면 일정 · 학습 주제를 같은 차례로, 그래도 없으면 본문(admissionTopic).
+ *    대표 이미지가 없고 본문에 표가 있으면 카드는 사진 대신 표 미리보기(card-table.ts admissionTable)다.
  *    일반 공지가 입시 낱말로 고르는 admission(notice-admission a · b · c)은 그대로다.
  * 4. a · b(공지 일반의 입시 낱말 사진은 a · b · c): 빌드 때 모든 발행 글로 정한 사진 차례(photoOrder) — 글이 놓이는 목록(그 센터 목록 · 통합 목록)마다 바로 앞
  *    같은 종류 글과 다른 사진(ui-audit d4 — 예전 글 번호 % 3 은 번호 차가 3 의 배수인 이웃(가짜 302 · 311)이 같은 사진이었다).
@@ -84,40 +85,58 @@ export const ADMISSION_TOPIC_DEFAULT: AdmissionTopic = 'strategy';
 export const ADMISSION_TOPIC_PREFIX = 'admission-';
 
 /**
- * 입시정보 주제 낱말(닫힌 목록 — 낱말을 늘리거나 바꾸면 시험 notice-photo.test.ts 도 같이 고친다). 목록 차례가 우선순위다:
- * 학교 종류(영재교육원 → 영재학교 → 과학고 → 자사고·특목고)가 일정 · 학습 낱말보다 먼저다("영재학교 원서 접수 일정" 은 영재학교).
+ * 입시정보 주제 낱말(닫힌 목록 — 낱말을 늘리거나 바꾸면 시험 admission-topic.test.ts 도 같이 고친다). 목록 차례가 우선순위다:
+ * 학교 종류(영재교육원 → 영재학교 → 과학고 → 자사고·특목고, 앞 ADMISSION_SCHOOL_TOPICS 개)가 일정 · 학습 낱말보다 먼저다("영재학교 원서 접수 일정" 은 영재학교).
  * 영재교육원을 영재학교보다 먼저 본다 — "과학영재교육원" 이 영재학교 낱말 "과학영재" 에도 맞기 때문이다.
+ * 줄임말: 영재고(영재학교), 과고(과학고), 특목 · 자사(자사고 · 특목고 — "특목·자사 준비"처럼 "고" 없이 묶어 쓴다), 외고(외국어고).
  */
 export const ADMISSION_TOPIC_WORDS: readonly (readonly [AdmissionTopic, readonly string[]])[] = [
   ['institute', ['영재교육원', '영재원', '교육청 영재', '대학부설', '영재교육 대상자']],
-  ['gifted', ['영재학교', '과학영재', '과학예술영재']],
+  ['gifted', ['영재학교', '영재고', '과학영재', '과학예술영재']],
   ['science', ['과학고', '과고']],
-  ['special', ['자사고', '특목고', '자율형사립', '자율형 사립', '외국어고', '외고', '국제고']],
+  ['special', ['자사', '특목', '자율형사립', '자율형 사립', '외국어고', '외고', '국제고']],
   ['schedule', ['일정', '전형', '원서', '접수', '모집', '요강', '면접', '선발', '합격자 발표', '마감']],
   ['strategy', ['학습', '전략', '공부', '대비', '준비', '로드맵', '선행']],
 ];
 
-/** 글자에서 처음 맞는 입시정보 주제(목록 차례). 없으면 null */
-export function admissionTopicByWords(text: string | null | undefined): AdmissionTopic | null {
+/** ADMISSION_TOPIC_WORDS 앞에서 학교 종류 주제의 개수(영재교육원 · 영재학교 · 과학고 · 자사고·특목고) */
+export const ADMISSION_SCHOOL_TOPICS = 4;
+
+/**
+ * 짧은 낱말 '과고' · '외고' 가 다른 낱말 안에서 맞지 않게 찾기 전에 지우는 글자("결과고찰" · "효과고" · "해외고등학교").
+ * 앞 글자를 보는 정규식(lookbehind)은 오래된 Safari 에서 문법 오류라 쓰지 않는다.
+ */
+export const ADMISSION_WORD_TRAPS: readonly string[] = ['결과고', '효과고', '해외고'];
+
+/** 글자에서 처음 맞는 입시정보 주제(목록 차례). 없으면 null. topics: 찾을 주제 낱말(기본 전체) */
+export function admissionTopicByWords(
+  text: string | null | undefined,
+  topics: readonly (readonly [AdmissionTopic, readonly string[]])[] = ADMISSION_TOPIC_WORDS,
+): AdmissionTopic | null {
   if (!text) return null;
-  for (const [topic, words] of ADMISSION_TOPIC_WORDS) if (words.some((w) => text.includes(w))) return topic;
+  const clean = ADMISSION_WORD_TRAPS.reduce((t, trap) => t.split(trap).join(' '), text);
+  for (const [topic, words] of topics) if (words.some((w) => clean.includes(w))) return topic;
   return null;
 }
 
 /**
- * 입시정보 글의 주제: 제목 → 요약 → 분류 → 본문 차례로 처음 낱말이 맞는 글자의 주제, 어디에도 없으면 학습 전략.
+ * 입시정보 글의 주제, 어디에도 없으면 학습 전략.
+ * 1) 학교 종류 주제를 제목 → 요약 → 분류에서 찾는다("2027 입시 일정 안내" + 분류 과학고 → 과학고).
+ * 2) 없으면 일정 · 학습 주제를 제목 → 요약 → 분류에서 찾는다.
+ * 3) 그래도 없으면 본문(낱말 목록 전체 차례).
  * 분류(posts.ts ADMISSION_CATEGORIES — 영재학교 · 과학고 · 영재교육원 · 일반)는 관리자가 고른 값이라 긴 본문의 지나가는 낱말보다 먼저 본다.
  * 카드(빌드 PostCard · 브라우저 client.ts) · 글 화면(PostArticle) · 관리자 목록(list-thumb.ts)이 모두 본문을 받아 같은 주제를 고른다
  * (입시정보 목록 조회는 본문을 받는다 — posts.ts ADMISSION_LIST_COLUMNS).
  */
 export function admissionTopic(post: Partial<Pick<PostSummary, 'title' | 'summary' | 'category' | 'body'>>): AdmissionTopic {
-  return (
-    admissionTopicByWords(post.title) ??
-    admissionTopicByWords(post.summary) ??
-    admissionTopicByWords(post.category) ??
-    admissionTopicByWords(post.body) ??
-    ADMISSION_TOPIC_DEFAULT
-  );
+  const head = [post.title, post.summary, post.category];
+  for (const topics of [ADMISSION_TOPIC_WORDS.slice(0, ADMISSION_SCHOOL_TOPICS), ADMISSION_TOPIC_WORDS.slice(ADMISSION_SCHOOL_TOPICS)]) {
+    for (const text of head) {
+      const topic = admissionTopicByWords(text, topics);
+      if (topic) return topic;
+    }
+  }
+  return admissionTopicByWords(post.body) ?? ADMISSION_TOPIC_DEFAULT;
 }
 
 /**

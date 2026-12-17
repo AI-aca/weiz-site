@@ -64,7 +64,7 @@ type Query = ReturnType<ReturnType<SupabaseClient['from']>['select']>;
 
 const LIST: string = POST_LIST_COLUMNS;
 const FULL: string = POST_COLUMNS;
-/** 센터 이야기 목록: 카드 그림 칸용 images · body 를 더 받는다(posts.ts STORY_LIST_COLUMNS). 공지 · 입시정보는 LIST 그대로 */
+/** 센터 이야기 목록: 카드 그림 칸용 images · body 를 더 받는다(posts.ts STORY_LIST_COLUMNS). 공지는 LIST 그대로, 입시정보는 아래 ADMISSION_LIST */
 const STORY_LIST: string = STORY_LIST_COLUMNS;
 /** 입시정보 목록: 카드 그림 칸(본문 표 미리보기 · 주제 기본 사진)용 body 를 더 받는다(posts.ts ADMISSION_LIST_COLUMNS) */
 const ADMISSION_LIST: string = ADMISSION_LIST_COLUMNS;
