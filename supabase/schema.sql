@@ -896,7 +896,7 @@ commit;
 -- =====================================================================
 -- 묶음 GA. 관리자 로그인 Google 권한 승인(Item 149, 원장님 승인 2026-12-17: 사전 등록 + 요청 승인 하이브리드)
 --   supabase/google-auth.sql 과 같은 본문이다(그 파일 머리말에 칸 · 트리거 · 표 규칙 · 마스터 지정 · 되돌림 · 확인 쿼리).
---   ** 운영 DB 미적용(PR 채점 · 병합 뒤 원장님 확인 하에 적용). ** 시험: supabase/tests/google-auth-test.sql
+--   ** 운영 DB 적용됨(2026-12-17 확인). ** 시험: supabase/tests/google-auth-test.sql
 --   admins.is_master(최초 마스터 1명) · is_active(false 면 can_manage · is_owner 즉시 false) · 제약 admins_master_check(마스터는 활성 총괄만),
 --   트리거 admins_guard(마스터 · 마지막 활성 총괄 보호),
 --   표 admin_approvals(사전 등록 · 승인 대기 · 거절 — 서버 함수 invite-admin(service_role)만 읽고 씀).
@@ -1025,7 +1025,7 @@ notify pgrst, 'reload schema';   -- Data API 가 새 칸을 바로 알게
 -- 묶음 PV. 글 조회수(관리자 전용, 방문자 화면에는 보이지 않음 — Item 156, 원장님 승인 2026-12-17)
 --   supabase/post-views.sql 과 같은 본문이다(그 파일 머리말에 표 · 권한 · 함수 규칙 · 확인 쿼리 · 되돌림).
 --   posts 와 분리한 표 post_views(방문자 권한 없음, 관리자 select 만 — can_manage RLS) + 방문자 전용 함수 increment_post_view(void).
---   ** 운영 DB 미적용(PR 병합 전 원장님 확인 하에 적용). ** 시험: supabase/tests/post-views-test.sql
+--   ** 운영 DB 적용됨 2026-12-17 22시대(원장님 승인, 되돌림 시험 40/40). ** 시험: supabase/tests/post-views-test.sql
 -- =====================================================================
 begin;
 set local lock_timeout = '5s';
@@ -1090,7 +1090,7 @@ notify pgrst, 'reload schema';   -- Data API 가 새 표 · 함수를 바로 알
 -- =====================================================================
 -- 묶음 AL. 총괄 관리자 전용 활동 로그(Item 155, 원장님 승인 2026-12-17 1안: 관리자 활동만 · 방문자 예약 접수 제외 · 보관 기한 없음)
 --   supabase/audit-logs.sql 과 같은 본문이다(그 파일 머리말에 표 · 권한 · 자동 기록 · 개인정보 규칙 · 되돌림 · 확인 쿼리).
---   ** 운영 DB 미적용(PR 채점 · 병합 뒤 원장님 확인 하에 적용). ** 시험: supabase/tests/audit-logs-test.sql
+--   ** 운영 DB 적용됨 2026-12-17 21:53(원장님 승인, 되돌림 시험 75/75). ** 시험: supabase/tests/audit-logs-test.sql
 --   묶음 GA(is_owner 의 is_active) 다음에 둔다. result_entries · result_settings · ai_limits · ai_runs 는 다른 묶음(result-entries.sql ·
 --   ai-write.sql · ai-extract.sql)이 만들므로 이 파일만 실행하면 그 표의 트리거는 건너뛴다 — 그 묶음들 뒤에 audit-logs.sql 을 실행한다.
 -- =====================================================================

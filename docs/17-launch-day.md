@@ -44,7 +44,7 @@
 - (해결 2026-12-15) 동의문 · 처리방침 공통 문안: 원장님 위임으로 총괄이 정한 문구로 채웠다(docs/11 2절, `src/lib/privacy.ts`). 센터별 "개인정보처리방침 문안" 자리표시 문단은 공통 문안이 맡아 지웠다.
 - 남은 것: `[시행일 — 확정 필요]`, 처리 위탁 표의 `[위탁 업무 — 확정 필요]`(사이트 운영 주체 줄 — 1-2 와 함께). 센터별 법인 · 보호책임자는 1-1.
 - 운영 공개 주소의 호스팅이 정해지면 /privacy/ 위탁 표에서 쓰지 않는 쪽(Cloudflare 또는 GitHub) 줄을 뺀다(`src/pages/privacy/index.astro` processors — 지금 배포 워크플로는 GitHub Pages, Cloudflare 는 테스트 주소 *.pages.dev).
-- 보관 기간 자동 삭제: `supabase/inquiries-retention.sql` **적용 전**. 원장님 승인 뒤 총괄이 SQL Editor 에서 실행(pg_cron 설치 포함, 되돌리는 SQL 은 파일 끝). 적용 뒤 확인 조회는 파일 머리말.
+- 보관 기간 자동 삭제: `supabase/inquiries-retention.sql` 은 **적용하지 않음(원장님 결정 2026-12-17)** — 공개 날 실행하지 않는다. 3년이 지난 예약은 관리자가 직접 지우는 일로 남는다(삭제 요청을 받으면 바로 지운다). 관리자 화면 예약함에는 지금 지우기 단추가 없고 지우는 방법은 아직 정하지 않았다(docs/07 보안 체크).
 
 ### 1-4. 검색·공유 설명 문구 (센터 5개 + 통합 5개) → 페이지 메타 description
 
@@ -66,6 +66,12 @@
 - `[연도]` — 실적 각주 "집계 기준: [연도]학년도". DB `results` 에 실적이 들어가면 그 연도로 바뀐다(관리자 `/admin/results/`).
 
 **통합 조건:** `npm run placeholders` 의 남은 항목이 D4 에서 허락한 것뿐.
+
+### 1-7. [샘플] 글 지우기 (공개 전, **원장님께 먼저 알림**)
+
+- 운영 DB 에 화면 확인용으로 넣은 `[샘플]` 표시 글 · 일정이 있으면 공개 전에 지운다. `npm run placeholders` 는 `[가짜]` · `[시험]` · `[샘플]` 을 자리표시로 세지 않으므로(`scripts/placeholders.mjs` TEST_MARKS) 이 목록에 나오지 않는다 — 관리자 글 목록 · 설명회 목록에서 제목의 `[샘플]` 로 따로 찾는다. 지금 몇 건인지는 이 문서에서 확인하지 않았다(**미확인**).
+- 순서: ① 지울 목록(글 종류 · 제목 · 센터)을 원장님께 먼저 알리고 답을 받는다 → ② 관리자 화면에서 지운다(글을 지우면 그 글의 사진 · 첨부도 지워진다, docs/07 Storage) → ③ 다시 빌드 뒤 통합 메인 · 센터 메인 · 목록에 `[샘플]` 이 없는지 본다.
+- 글을 지우면 그 글의 조회수 줄(`post_views`)도 함께 지워지고, 지운 일은 활동 로그에 남는다(관리자 화면에서 지운 경우, docs/07).
 
 ## 2. 배포 설정 (사람이 GitHub 화면에서)
 
@@ -129,6 +135,8 @@
 
 코드(이 PR, 적용하지 않음): `supabase/functions/rebuild-site/index.ts`, 판단 규칙 `decide.ts`(시험 `decide.test.ts`, CI 에서 실행).
 
+- **2026-12-17 기준 `rebuild-site` 는 운영 Supabase 에 설치하지 않았다 — 정식 공개 때 아래 3-1 순서로 설치한다.** 같은 날 활동 로그(묶음 AL) 적용 뒤 `invite-admin` · `whub-ingest` 는 다시 설치했다. `rebuild-site` 도 수동 재빌드(MANUAL)를 활동 로그에 적는 판이므로(docs/07 "활동 로그"), 설치 전에는 `site.rebuild` 기록이 생기지 않는다.
+
 - 다시 빌드하는 변경: `posts` 에서 발행 상태였거나 지금 발행 상태인 것(공개·공개 글 수정·공개 취소·공개 글 삭제). 임시저장끼리의 변경은 건너뜀. `centers`·`events`·`results` 는 변경마다(빌드 때 정적 페이지에 들어가는 표 — 2026-12-04 코드 기준).
 - 중복 줄이기: 신호 뒤 60초 기다렸다가 빌드 시작(그 사이 변경을 한 번에), 같은 그룹은 진행 중 1개 + 대기 1개만(대기 중에 새 신호가 오면 대기 것이 바뀜). 글 10개를 연달아 고쳐도 빌드는 많아야 2번. 진행 중 배포는 끊지 않는다.
 - 빌드 사이 방문자: 목록은 브라우저가 최신 글을 바로 조회하고, 아직 정적 페이지가 없는 글은 대체 주소 `…/view/?no={번호}`(noindex)로 보인다. 정적 주소로 먼저 들어오면 404 페이지가 대체 주소로 옮긴다 — **확인됨**(2026-12-04, 이 PR 빌드로 `posts.e2e.mjs` 10건 통과).
@@ -178,7 +186,11 @@
 - sitemap: 정적 페이지 전부(글 페이지 포함), 제외 = `/admin/`·404·`…/view/`(대체 주소)·`*.xml`. 주소가 없으면 만들지 않는다.
 - RSS: `/rss.xml`(입시정보+통합 공지), `/{center}/rss.xml`(센터 이야기+센터 공지), 최신 50개, 주소가 있으면 절대 주소.
 
-### 4-2. 공개 전 검색 차단 장치 — **지금은 필요 없음**(판단)
+### 4-2. 공개 전 검색 차단 장치 — 테스트 주소(*.pages.dev)는 막혀 있음 · 공개 주소 빌드는 풀림(확인됨, 코드 기준)
+
+- 2026-12-15 바뀜(테스트 사이트 전수 점검 F1): 사이트 주소(`PUBLIC_SITE_URL`)가 `*.pages.dev` 로 끝나면 테스트 주소로 보고 검색에서 뺀다 — 모든 쪽 `<meta name="robots" content="noindex, nofollow">`(`src/layouts/Base.astro`), `robots.txt` 는 `Disallow: /` 하나(Sitemap 줄 없음), `dist/_headers` 로 모든 응답 `X-Robots-Tag: noindex, nofollow`. 판정은 한 곳 `src/components/seo/test-site.mjs` `isTestSite`, 빌드 뒤 검사 `scripts/check/site-url.mjs --dist`.
+- 공개 도메인으로 빌드하면 이 막음이 저절로 풀린다(관리자만 `Disallow: /admin/` + Sitemap 줄). 공개 직후 실제로 풀렸는지 7-0 에서 확인한다.
+- 아래는 2026-12-04 판단(테스트 주소가 생기기 전)이다:
 
 - 사이트가 어떤 공개 주소에도 올라가 있지 않다(Pages 꺼짐). 검색 로봇이 볼 수 있는 곳이 없다.
 - 배포 워크플로는 자리표시·시험 주소면 실패하므로, 실제 도메인이 정해지기 전에는 공개될 수 없다.
@@ -190,10 +202,10 @@
 | 곳 | 바꿀 값 | 이유 |
 |---|---|---|
 | Authentication → URL Configuration → **Site URL** | `https://도메인` | 인증 메일의 기본 주소 |
-| 같은 화면 → **Redirect URLs** | `https://도메인/admin/reset/` (개발 중이면 `http://localhost:4321/admin/reset/` 도) | 비밀번호 재설정·초대 링크가 `location.origin + /admin/reset/` 로 돌아온다. 목록에 없으면 Site URL 로 돌아간다 |
-| Edge Function `invite-admin` 의 Secrets | `ADMIN_ALLOWED_ORIGINS=https://도메인`, `ADMIN_RESET_URL=https://도메인/admin/reset/` | docs/07. 다른 사이트에서 함수를 부르지 못하게 |
+| 같은 화면 → **Redirect URLs** | `https://도메인/admin/login/` (개발 중이면 `http://localhost:4321/admin/login/` 도) | 관리자 Google 로그인이 `location.origin + /admin/login/` 로 돌아온다(`src/lib/admin/auth-pages.ts`, 2026-12-17 Google 로그인 전용 — 예전 `/admin/reset/` 은 없앴다). 목록에 없으면 Site URL 로 돌아간다 |
+| Edge Function `invite-admin` 의 Secrets | `ADMIN_ALLOWED_ORIGINS=https://도메인` | docs/07. 다른 사이트에서 함수를 부르지 못하게(`ADMIN_RESET_URL` 은 2026-12-17 없앰 — 남아 있으면 쓰이지 않는다) |
 | Authentication → Sign In / Providers | "Allow new users to sign up" 꺼짐 확인 | HANDOFF 8절 |
-| 관리자 초대 | 통합 관리자 로그인 → `/admin/accounts/` 에서 센터 관리자 5명 초대(이메일은 원장님 자료) | docs/08 |
+| 관리자 등록 | 총괄 관리자 로그인 → `/admin/accounts/` 에서 센터 관리자 Google 계정 사전 등록(이메일 · 이름 · 역할 · 센터는 원장님 자료) 또는 로그인 화면의 권한 요청을 승인 | docs/08 "관리자 계정"(메일 초대는 2026-12-17 없앰) |
 
 - 현재 값은 **미확인**(이 작업은 Supabase 설정을 읽거나 바꾸지 않았다).
 
@@ -208,6 +220,11 @@
 - 도메인 없이 루트 경로로 올리는 다른 방법: 저장소 이름을 `ai-aca.github.io` 로 만든 조직 사이트(주소 `https://ai-aca.github.io/`)로 배포하면 루트 경로라 동작한다(검사 통과하는 주소). 조직 사이트 자리 사용 여부는 원장님·조직 관리자 결정.
 
 ## 7. 공개 직후 확인
+
+### 7-0. 검색 막음 풀림 확인 → 구글 Lighthouse 다시 재기 (공개 직후 가장 먼저)
+
+1. 검색 막음이 풀렸는지(4-2): `https://도메인/robots.txt` 에 `Disallow: /` 한 줄만 있지 않고 `Disallow: /admin/` + `Sitemap:` 줄이 있다 · 통합 메인 · 센터 메인 · 글 하나의 소스에 `noindex` 메타가 없다(관리자 쪽에만 있음) · 응답 머리에 `X-Robots-Tag: noindex` 가 없다(개발자 도구 네트워크). 하나라도 남아 있으면 테스트 주소로 빌드된 것 — `PUBLIC_SITE_URL` 을 확인하고 다시 배포한다.
+2. 그다음 7-1 처럼 공개 주소에서 Google Lighthouse(PageSpeed Insights)를 다시 잰다. 검색 막음이 남은 채 재면 SEO 점수가 낮게 나온다.
 
 ### 7-1. 실제 주소에서 Lighthouse 다시 재기
 
@@ -229,7 +246,7 @@
 
 ### 7-3. 관리자 실제 로그인 (원장님 계정, 휴대폰과 PC 둘 다)
 
-- [ ] `/admin/login/` 로그인, 비밀번호 재설정 메일의 링크가 `https://도메인/admin/reset/` 으로 열림(5절 Redirect URLs)
+- [ ] `/admin/login/` [Google 계정으로 로그인] → Google 계정 고르기 → `https://도메인/admin/login/` 으로 돌아와 관리자 화면이 열림(5절 Redirect URLs)
 - [ ] 글 쓰기 → 임시저장 → 다시 열어 이어 쓰기 → 공개. 목록에 바로 보이고, 정적 주소는 3절을 켰으면 몇 분 뒤 열림(안 켰으면 대체 주소 `…/view/?no=`)
 - [ ] 사진 여러 장 올리기(휴대폰 사진첩에서). 순서 바꾸기·대표 지정·설명
 - [ ] **HEIC**: 아이폰 사진을 올렸을 때. 코드상 브라우저가 못 읽는 형식은 "JPG·PNG·WebP 로 저장해서 다시 올리세요" 안내(docs/08). 아이폰 사파리가 사진첩에서 고를 때 JPEG 로 바꿔 주는지는 **미확인** — 실제로 올려 보고 기록

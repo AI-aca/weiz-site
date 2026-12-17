@@ -8,6 +8,10 @@ AI 글쓰기 기록 · 상한(7단계, **운영 DB 2026-12-08 적용**): `supaba
 입시정보 틀 허용(묶음 IA, **운영 DB 적용 완료 — 2026-12-09 적용, 2026-12-12 --read-only 재확인**): `supabase/admission-info.sql` · 시험 `supabase/tests/admission-info-test.sql` (아래 "글 틀 · 틀 자료")
 AI 사용 목적 나누기(묶음 AE, **운영 DB 적용 완료 — 2026-12-09 적용, 2026-12-12 --read-only 재확인**): `supabase/ai-extract.sql` · 시험 `supabase/tests/ai-extract-test.sql` (아래 "AI 사용 목적 나누기" 절)
 보관함 파일이 글에 붙었는지 확인(묶음 MR, **운영 DB 적용 전**): `supabase/media-referenced.sql` · 시험 `supabase/tests/media-referenced-test.sql` (아래 Storage 절 "보관함 파일을 지우는 길" — 적용 전에는 운영실 쪽 보관본 정리가 쉰다)
+활동 로그(묶음 AL, Item 155, **운영 DB 2026-12-17 21:53 적용** — 원장님 승인, 되돌림 시험 75/75): `supabase/audit-logs.sql` · 시험 `supabase/tests/audit-logs-test.sql` · 본문 같음 `supabase/tests/audit-logs-sql.test.mjs` (아래 "활동 로그(audit_logs)" 절)
+글 조회수(묶음 PV, Item 156, **운영 DB 2026-12-17 22시대 적용** — 원장님 승인, 되돌림 시험 40/40): `supabase/post-views.sql` · 시험 `supabase/tests/post-views-test.sql` · 본문 같음 `src/lib/admin/__tests__/post-views-sql.test.mjs` (아래 "글 조회수(post_views)" 절)
+관리자 Google 권한 승인(묶음 GA, Item 149, **운영 DB 적용됨 — 2026-12-17 총괄 읽기 전용 확인**: `admins.is_master` · `is_active`, `admins_master_check`, `admins_guard`, `admin_approvals`, `can_manage` · `is_owner` · 정책 `ai_limits_read` 의 `is_active`. 적용 시각 기록 없음): `supabase/google-auth.sql` · 시험 `supabase/tests/google-auth-test.sql`
+예약 자동 삭제(`supabase/inquiries-retention.sql`): **적용하지 않음(원장님 결정 2026-12-17)** — 아래 보안 체크
 개발용 샘플: `supabase/seed-sample.sql` (**운영 DB에 넣지 말 것**)
 
 ## 테이블
@@ -33,6 +37,8 @@ AI 사용 목적 나누기(묶음 AE, **운영 DB 적용 완료 — 2026-12-09 �
 | `result_settings` (**2026-12-08 적용**) | 실적 학년도 보기 설정(통합 · 센터별) | 읽기 | 읽기 | 전체 |
 | `ai_runs` (**2026-12-08 적용**) | AI 글쓰기 기록(부를 때마다 한 줄, **누구도 지우지 못함**). 아래 "AI 글쓰기 기록 · 상한" 절 | ✕ | 자기 센터 줄 읽기만 | 전체 읽기만 |
 | `ai_limits` (**2026-12-08 적용**) | AI 사용 횟수 상한(한 줄) · 켜기 스위치 | ✕ | 읽기 | 읽기 + 숫자 · 켜기 고치기 |
+| `audit_logs` (**2026-12-17 적용**) | 관리자 활동 로그(한 일마다 한 줄, **누구도 고치거나 지우지 못함 · 보관 기한 없음**). 아래 "활동 로그(audit_logs)" 절 | ✕(권한 없음 42501) | ✕(0줄) | 읽기만(활성 총괄 관리자) |
+| `post_views` (**2026-12-17 적용**) | 글 조회수(글 1건당 한 줄). 아래 "글 조회수(post_views)" 절 | ✕(표 권한 없음). 함수 `increment_post_view` 로 공개 글 1 올리기만 | 자기 센터 글 읽기만 | 전체 읽기만 |
 
 - "읽기"는 `is_visible = true`인 행만. 관리자는 숨김 행도 본다.
 - 권한 함수: `can_manage(center_id)` — owner면 항상 true, manager는 자기 센터일 때만. `center_id`가 null(통합)이면 owner만.
@@ -51,7 +57,7 @@ AI 사용 목적 나누기(묶음 AE, **운영 DB 적용 완료 — 2026-12-09 �
 | `id` | 주소용 짧은 번호(자동 증가, 직접 넣을 수 없음) → `/songdo/stories/{id}/` |
 | `type` | `notice`(공지사항) / `story`(센터 이야기) / `admission`(입시정보) |
 | `center_id` | 센터 id 또는 null(통합). **admission 은 통합만, story 는 센터만, notice 는 둘 다**(DB 제약 `posts_scope_check`) |
-| `category` | 분류. 목록은 코드 한 곳(`src/lib/posts.ts`)에서 관리(DB 는 값을 묶지 않음). 센터 이야기: 내신분석 · 내신 우수자 · 수업 살펴보기 · 학습노트 및 우수일기 · 센터 이모저모(옛 "수업 모습"은 "수업 살펴보기"로 합침, 2026-12-09. 원장님 결정 2026-12-14: "학습노트" → "학습노트 및 우수일기", "센터 이모저모" 추가, "행사"는 공지사항 종류로 옮겨 센터 이야기 분류에서 뺌 — 그때 운영 DB 의 두 분류 글 0건). 공지사항은 분류를 비워 두고 종류(소식지 · 설명회 · 간담회 · 개강반 · 행사 · 일반 공지)를 틀 · 짝 일정 종류로 정한다(`posts.ts` `NOTICE_KINDS`). 입시정보 기본값: 영재학교 · 과학고 · 영재교육원 · 일반(원장님 확정 전) |
+| `category` | 분류. 목록은 코드 한 곳(`src/lib/posts.ts`)에서 관리(DB 는 값을 묶지 않음). 센터 이야기: 내신분석 · 내신 우수자 · 수업 살펴보기 · 학습노트 및 우수일기 · 센터 이모저모(옛 "수업 모습"은 "수업 살펴보기"로 합침, 2026-12-09. 원장님 결정 2026-12-14: "학습노트" → "학습노트 및 우수일기", "센터 이모저모" 추가, "행사"는 공지사항 종류로 옮겨 센터 이야기 분류에서 뺌 — 그때 운영 DB 의 두 분류 글 0건). 공지사항은 분류를 비워 두고 종류 5개(소식지 · 설명회 및 간담회 · 개강반 · 행사 · 일반 공지 — 2026-12-17 설명회 · 간담회를 한 종류로 합침, 짝 일정 `briefing` · `meeting` 둘 다 설명회 및 간담회. 일정 종류 `events.kind` 는 셋 그대로)를 틀 · 짝 일정 종류로 정한다(`posts.ts` `NOTICE_KINDS`). DB 변경 없음. 입시정보 기본값: 영재학교 · 과학고 · 영재교육원 · 일반(원장님 확정 전) |
 | `title` | 제목(1~200자) |
 | `summary` | 요약(목록·검색 설명). 비면 본문 앞부분 |
 | `body` | 본문 — 제한된 마크다운(docs/05 "하위 페이지 공통", 아래 "본문 표"). HTML 은 글자로 보인다 |
@@ -666,6 +672,89 @@ npx --no-install supabase functions deploy ai-write --project-ref <ref> --use-ap
 - 시험: `node --test supabase/functions/ai-image/*.test.mjs`(24건 — 권한 · 동작 방식 · 상한 · 품질 거절 · 기록 보안 · 요청 · 그림 머리 · 가짜 응답), `src/lib/admin/__tests__/ai-image.test.ts`(7건 — checkEdgeNavy · 응답 읽기 · 요청 모양), 화면 `src/lib/admin/__tests__/ai-image.e2e.mjs`(가짜 빌드 뒤, 운영실 미노출 · 원장님 만들기 → 미리보기 → 대표로 쓰기 → 3번 소진 · 취소 · 불합격 업로드 0건).
 - 배포 전 원장님 승인 필요: 함수 배포(`supabase functions deploy ai-image --project-ref <ref> --use-api`, 처음은 `AI_IMAGE_MODE` 를 넣지 않아 off), `ai_limits` 의 `image_*_day` 숫자, 실제 호출 시험(유료), `docs/03-design-system.md` "이미지 사용 규칙"의 AI 대표 이미지 예외 문구.
 
+## 활동 로그(audit_logs) — 묶음 AL (Item 155, 원장님 승인 2026-12-17 1안) · **운영 DB 2026-12-17 21:53 적용**
+
+원장님 결정: 관리자 활동만 기록한다 · 방문자 예약 접수는 적지 않는다 · 보관 기한 없음(지우는 작업을 두지 않는다). SQL `supabase/audit-logs.sql`(schema.sql "묶음 AL" 과 본문이 글자 그대로 같음 — `supabase/tests/audit-logs-sql.test.mjs`). 선행: 묶음 GA(`supabase/google-auth.sql` — `is_owner()` 의 `is_active`).
+
+### audit_logs 칸
+
+| 칸 | 내용 |
+|---|---|
+| `id` | 번호(자동 증가) |
+| `created_at` | 시각 — 트리거가 `now()` 로 덮어쓴다(넣는 쪽이 보낸 값은 쓰지 않음) |
+| `actor_id` | 관리자 id(uuid). **외래 키 없음** — 계정을 지워도 기록은 남는다. 시스템이면 null |
+| `actor_name` · `actor_role` | 그때 관리자 이름(스냅샷, 1~60자 — 비거나 길면 함수가 대체 이름 · 자름) · `owner` / `manager` / `system` |
+| `center_id` | 센터(외래 키 없음, null = 통합 · 전체) |
+| `category` | `post` · `event` · `inquiry` · `result` · `center` · `account` · `ai` · `system` |
+| `action` | 예: `post.publish` · `inquiry.status_change` · `account.disable` · `result.bulk_import` · `whub.ingest` · `site.rebuild` (화면 이름표 `src/lib/admin/logs.ts` `ACTION_LABEL`) |
+| `target_type` · `target_id` | 기록한 표 이름(`posts` · `inquiries` …) · 대상 번호(글 번호 · uuid 등) |
+| `summary` | 한 줄 요약(300자). 넣을 때 `audit_mask` 가 휴대폰 번호 → `[연락처]`, 주민등록번호 꼴 → `[가림]`, 이메일 앞부분 → 두 글자 + `***` 로 한 번 더 가린다(2차 안전망) |
+| `meta` | 비식별 부가 정보만 — 바뀐 칸 이름 · 상태 전이 · 건수(값은 적지 않음) |
+
+색인: 시각순 · 종류 · 센터 · 관리자별(모두 `created_at desc, id desc` — 화면의 [더 보기] 키셋 넘김).
+
+### 권한 · 지키기
+
+- 읽기: 정책 하나 `audit_logs_owner_read`(`is_owner()` — **활성 총괄 관리자만**). 센터 관리자 · 비활성 총괄은 0줄, 방문자(anon)는 표 권한이 없어 42501(Data API 401).
+- 넣기 · 고치기 · 지우기 정책 없음. 표 · 번호 생성기 권한을 모두 회수하고 읽기(select)만 `authenticated` · `service_role` 에 준다.
+- 트리거(모든 접속 — postgres · service_role 포함): `audit_logs_immutable`(고치기 · 지우기 42501, 넣을 때 시각 `now()` · 요약 가림 강제) · `audit_logs_no_truncate`(비우기 42501).
+- 보조 · 트리거 함수(`audit_mask` · `audit_row_change` 등)는 실행 권한을 모두 회수했다(안에서만 쓴다).
+
+### 무엇을 적나
+
+| 길 | 적는 것 |
+|---|---|
+| 자동 기록 트리거(줄마다, `audit_row_change`) | `posts` · `events` · `inquiries` · `results` · `result_settings` · `centers` · `ai_limits` — **관리자가 Data API 로 바꾼 것만**(JWT 역할 `authenticated` 이고 `admins` 에 있는 계정) |
+| 자동 기록 트리거(문장마다, `audit_result_entries`) | `result_entries` — 일괄 붙여넣기 200줄도 한 줄(`result.bulk_import` 건수 · 묶음 표시) |
+| AI 실행(`audit_ai_run`) | `ai_runs` 의 결과가 정해질 때(started → passed · rejected · failed) 한 줄 — 서버 함수 `ai_run_finish` 경유 |
+| 기록 함수 `audit_log_write(...)`(security definer, 실행은 `service_role` 만 — 브라우저 anon · authenticated 는 못 부름) | 서버 함수가 부른다: `invite-admin`(관리자 계정 — 사전 등록 · 권한 요청 · 승인 · 거절 · 정보 변경 · 비활성화 등), `whub-ingest`(W-HUB 자료 받음), `rebuild-site`(수동 재빌드만, 글 변경으로 오는 자동 재빌드는 적지 않음). 기록 실패해도 본래 작업은 그대로 |
+
+### 적지 않는 것
+
+- 방문자 예약 접수(anon 의 `inquiries` 넣기 — 원장님 결정). 예약함에서 본다.
+- 서버 함수(service_role) · SQL Editor · 예약 파기 작업(`inquiries-retention.sql` — 적용하지 않음)의 표 쓰기(트리거는 관리자 JWT 일 때만 적는다. 위 `audit_log_write` 로 직접 적는 것은 예외).
+- 내용이 같은 고치기(고친 시각만 바뀐 것).
+- 개인정보: 예약자 실명 · 학부모 연락처 · 문의 · 메모 원문 · 합격자 실명을 요약에 넣지 않는다(예약은 종류 · 상태 전이, 합격 실적은 가린 이름 `masked_name`, 글 · 일정은 제목 60자).
+- 표가 없는 DB(묶음 미적용)는 그 표의 트리거만 건너뛴다. `result-entries.sql` · `ai-write.sql` 등을 이 묶음 뒤에 적용했다면 `audit-logs.sql` 을 한 번 더 실행해야 그 표에도 트리거가 붙는다.
+
+### 운영 적용 기록
+
+- 2026-12-17 21:53 운영 DB 적용(원장님 승인, 총괄). 적용 전 되돌림 시험(`supabase/tests/audit-logs-test.sql` — 본문 + 시험 + 되돌림 한 거래, 끝 rollback) 75/75.
+- 적용 뒤 서버 함수 `invite-admin` · `whub-ingest` 를 다시 설치했다(활동 로그를 적는 판). **`rebuild-site` 는 아직 설치하지 않았다** — 정식 공개 때(docs/17 3절). 그 전에는 `site.rebuild` 기록이 생기지 않는다.
+- 화면: `/admin/logs/`(docs/08 "활동 로그").
+
+## 글 조회수(post_views) — 묶음 PV (Item 156, 원장님 승인 2026-12-17) · **운영 DB 2026-12-17 22시대 적용**
+
+관리자만 보는 글 조회수. 방문자 화면에는 조회수를 보이지도 읽지도 않는다(`npm run check` 규칙 `post-views-visitor` 가 방문자 코드의 `post_views` 읽기를 막는다). SQL `supabase/post-views.sql`(schema.sql "묶음 PV" 와 본문이 글자 그대로 같음 — `src/lib/admin/__tests__/post-views-sql.test.mjs`).
+
+### post_views 칸
+
+| 칸 | 내용 |
+|---|---|
+| `post_id` | 기본 키 → `posts(id)` **on delete cascade**(글을 지우면 조회수 줄도 지워짐) |
+| `views` | 조회수(bigint, 0 이상) |
+| `updated_at` | 마지막으로 센 때 |
+
+- `posts` 에 칸을 더하지 않은 까닭: 열람마다 `posts` 를 고치면 `posts_touch` 가 `updated_at` 을 바꿔 관리자 화면의 동시 수정 검사(`updatePostIfSame`)가 깨지고 `posts_guard` · `event_pair_check` 가 돈다. 방문자 `posts` 조회 · 정적 빌드에 조회수가 섞일 길도 없다.
+
+### 권한
+
+- 방문자(anon) · PUBLIC: 표 권한 전부 회수 → 읽기 · 쓰기 모두 42501.
+- 로그인(authenticated): select 만 — 관리자도 직접 넣기 · 고치기 · 지우기로 조회수를 바꿀 수 없다.
+- RLS `post_views_read`: `posts` 와 이어 `can_manage(p.center_id)` — 총괄은 전부(통합 공지 · 입시정보 포함), 센터 관리자는 자기 센터 글만, 비활성(`is_active = false`) · 관리자 아닌 계정은 0줄.
+- 함수 `increment_post_view(p_post_id bigint) returns void`(security definer, `search_path` 고정): **공개(`status = 'published'`) 글만 1 올린다.** 없는 글 · 비공개 글 · null · 0 이하는 오류 없이 그냥 끝낸다(비공개 글이 있는지 알려 주지 않음). 돌려주는 값이 없다. **실행 권한은 anon 만** — 로그인한 관리자가 [사이트에서 보기]로 열어도 42501 이라 본인 열람이 세어지지 않는다.
+
+### 세는 길 · 세지 않는 것 (`src/lib/post-views.ts`)
+
+- 세는 길 세 곳: 정적 글 화면 · 대체 주소(`…/view/?no=`) — `PostArticle.astro`, 목록 카드 바로 보기 창 — `modal.ts`. 미리 받기(HTML 만)는 세지 않는다.
+- 세지 않는 것: 관리자 미리보기(iframe `?preview=1`), 관리자 로그인 세션이 있는 브라우저(`sb-…-auth-token`), 자동화 브라우저(`navigator.webdriver` — 검사 도구 · Lighthouse), 같은 탭에서 같은 글 두 번째부터(sessionStorage, 못 쓰면 모듈 기억). 숨은 탭은 보일 때 한 번 센다.
+- 첫 화면 뒤(`afterFirstScreen`)에 동적 import 로 부르고, 오류(함수 없음 404 · 42501 · 회선)는 모두 조용히 넘긴다. 사람 한 명 = 1회가 아니다(탭 · 기기마다 센다).
+
+### 운영 적용 기록
+
+- 2026-12-17 22시대 운영 DB 적용(원장님 승인, 총괄). 적용 전 되돌림 시험(`supabase/tests/post-views-test.sql`, 끝 rollback) 40/40. 되돌리면 쌓인 조회수도 사라진다.
+- 화면: 관리자 글 목록 "조회 N회" · 대시보드 "조회수 많은 글"(docs/08 "글 조회수").
+
 ## 로컬 검증 결과 (PostgreSQL 16, Supabase auth 흉내)
 
 통과한 항목:
@@ -743,18 +832,22 @@ supabase.from('events').select('id,center_id,kind,title,event_at,ends_at,apply_u
 
 ## 관리자 계정 함수 (Edge Function `invite-admin`)
 
-- 위치: `supabase/functions/invite-admin/index.ts` (T4). Auth 관리자 API(초대·차단·이메일 조회)는 서비스 키가 필요해 브라우저 대신 이 함수가 부른다.
-- 운영 프로젝트 배포: **적용됨(2026-11-29)**. 통합 관리자(owner) 1명 등록: **적용됨(2026-11-29)**.
-- 함수는 요청의 access token 으로 호출자를 확인하고, `admins.role = 'owner'`가 아니면 403 을 돌려준다.
-- 동작: `list`(관리자 + 이메일·최근 로그인·초대 수락 여부·차단 여부), `invite`(센터 관리자 초대 메일 + `admins` 행 추가, 행 추가 실패 시 계정 삭제로 되돌림), `update`(이름·소속 센터), `disable`/`enable`(Auth ban, `admins` 행은 남김).
-- 비활성화한 계정은 새로 로그인할 수 없다. 이미 발급된 access token 은 만료(기본 1시간)까지 유효하다(RLS 는 `admins` 행만 보기 때문). 즉시 끊어야 하면 `admins` 행을 지운다.
-- 환경변수: `SUPABASE_URL`·`SUPABASE_ANON_KEY`·`SUPABASE_SERVICE_ROLE_KEY`는 Supabase 가 자동으로 넣는다. 선택: `ADMIN_ALLOWED_ORIGINS`(허용 출처, 쉼표 구분), `ADMIN_RESET_URL`(초대 링크 기본 주소).
-- 초대·재설정 메일 링크는 `/admin/reset/`으로 와서 비밀번호(10자 이상)를 정한다. 이 주소를 Auth → URL Configuration 의 Redirect URLs 에 넣어야 한다.
+- 위치: `supabase/functions/invite-admin/index.ts`(진입점) · `handler.ts`(흐름 · 권한 · 보호, 시험 `node --test supabase/functions/invite-admin/*.test.mjs`) (T4). Auth 관리자 API(차단 · 이메일 조회)는 서비스 키가 필요해 브라우저 대신 이 함수가 부른다.
+- **관리자 로그인은 Google 계정 권한 승인만**(Item 149, 원장님 결정 2026-12-17 — 사전 등록 + 요청 승인). 메일 초대(`inviteUserByEmail`) · 이메일 · 비밀번호 로그인 · 비밀번호 재설정 주소(`/admin/reset/`, `ADMIN_RESET_URL`)는 없앴다. DB 쪽은 묶음 GA(`supabase/google-auth.sql` — `admins.is_master` · `is_active`, 표 `admin_approvals`).
+- 동작(요청 모양은 `handler.ts` 머리말):
+  - 로그인한 Google 계정 누구나: `claim`(사전 등록된 계정이면 첫 로그인 때 `admins` 로 편입 · 상태 확인) · `request_access`(권한 요청, 대기 50건 상한).
+  - 활성 총괄 관리자만: `list` · `pre_approve` · `cancel_pre_approve` · `approve_request` · `reject_request` · `update` · `disable` / `enable`(`admins.is_active` 와 Auth 차단을 함께).
+  - 보호(DB 트리거 `admins_guard` 와 이중): 자기 자신 강등 · 비활성, 최초 마스터(`is_master`) 권한 변경 · 비활성, 마지막 활성 총괄 강등 · 비활성을 막는다.
+- 비활성화(`is_active = false`)는 권한 함수(`is_owner` · `can_manage`)가 바로 false 로 본다 — JWT 만료(1시간)를 기다리지 않는다(묶음 GA).
+- 활동 로그: 계정 작업마다 `audit_log_write` 로 한 줄(위 "활동 로그"). 기록이 실패해도 계정 작업은 그대로.
+- 운영 설치: 2026-11-29 첫 설치 · 통합 관리자 1명 등록. **2026-12-17 묶음 AL 적용 뒤 다시 설치**(활동 로그를 적는 판).
+- 환경변수: `SUPABASE_URL` · `SUPABASE_SERVICE_ROLE_KEY` 는 Supabase 가 자동으로 넣는다. 선택: `ADMIN_ALLOWED_ORIGINS`(허용 출처, 쉼표 구분).
+- Google 로그인은 `/admin/login/` 으로 돌아온다(`auth-pages.ts` `redirectTo: location.origin + '/admin/login/'`). 이 주소를 Auth → URL Configuration 의 Redirect URLs 에 넣어야 한다(docs/17 5절).
 
 ## 관리자 화면에서 아직 못 하는 것 (DB 칸 없음 · 결정 대기)
 
 - 합격 실적 "연도별 각주 문구"(docs/08): 저장할 테이블·칸이 schema.sql 에 없다. 칸이 정해지면 관리자 화면에 추가한다. `[소유자 결정 필요]`
-- 보관 기간 지난 예약 일괄 삭제: 관리자 버튼 대신 DB 예약 작업으로(아래 보안 체크, `supabase/inquiries-retention.sql` — 적용 전).
+- 보관 기간 지난 예약 일괄 삭제: 자동 삭제 SQL(`supabase/inquiries-retention.sql`)은 **적용하지 않음(원장님 결정 2026-12-17)**. 3년이 지난 예약은 관리자가 직접 지우는 일로 남는다(자동 삭제 없음, 삭제 요청을 받으면 바로 지운다). 관리자 화면 예약함에는 지금 지우기 단추가 없다(2026-12-17 코드 확인 — DB 권한은 inq_manage 로 그 센터 관리자 · 총괄에게 있음). 지우는 방법은 아직 정하지 않았다.
 - (해결, 2026-11-30) 공지 "이미지 첨부": posts 의 `images`·`attachments` 칸과 본문 `![설명](주소)` 줄로 보여 준다.
 
 ## T4 완료 조건 확인 절차 (실제 프로젝트)
@@ -772,4 +865,4 @@ docs/08 완료 조건 3가지를 실제 Supabase 프로젝트에서 확인한 �
 - Auth 설정: 외부 가입 끄기 **적용됨(2026-11-29)**, 비밀번호 최소 길이 10 **적용됨(2026-11-29)**, (가능하면) 관리자 2단계 인증
 - 관리자 페이지 `noindex`, robots.txt에서 `/admin` 제외
 - 관리자가 입력한 본문은 이스케이프 후 출력(XSS)
-- 개인정보(inquiries) 보관 기간: **예약 접수일로부터 1년**(2026-12-15, 원장님 위임 — 총괄, docs/11 2절 · `src/lib/privacy.ts` RETENTION_YEARS). 주기적 삭제 `supabase/inquiries-retention.sql`: pg_cron 설치 + `inquiries_purge_expired()`(security definer, 실행 권한 PUBLIC · anon · authenticated 회수) + 하루 한 번 18:30 UTC 예약 'inquiries-retention'. **적용 전** — 운영 적용은 원장님 승인 뒤 총괄. 총괄 조회(2026-12-15 15:49, 읽기 전용): pg_cron 1.6.4 설치 가능 · 미설치, inquiries 0건. 쓰지 않는 course_applications 는 이 SQL 밖.
+- 개인정보(inquiries) 보관 기간: **예약 접수일로부터 3년**(원장님 확정 2026-12-17 — 2026-12-15 1년을 바꿈, docs/11 2절 · `src/lib/privacy.ts` RETENTION_YEARS · `inquiries-retention.sql` `interval '3 year'`). 주기적 삭제 `supabase/inquiries-retention.sql`: pg_cron 설치 + `inquiries_purge_expired()`(security definer, 실행 권한 PUBLIC · anon · authenticated 회수) + 하루 한 번 18:30 UTC 예약 'inquiries-retention'. **적용하지 않음(원장님 결정 2026-12-17)** — 보관 문구는 3년 · 삭제 요청 시 즉시 파기 그대로, 3년이 지난 예약은 관리자가 직접 지우는 일로 남는다(자동 삭제 없음, 삭제 요청을 받으면 바로 지운다). 관리자 화면 예약함에는 지금 지우기 단추가 없다(2026-12-17 코드 확인 — DB 권한은 inq_manage 로 그 센터 관리자 · 총괄에게 있음). 지우는 방법은 아직 정하지 않았다. 파일은 준비된 채 남긴다. 총괄 조회(2026-12-15 15:49, 읽기 전용): pg_cron 1.6.4 설치 가능 · 미설치, inquiries 0건. 쓰지 않는 course_applications 는 이 SQL 밖.
