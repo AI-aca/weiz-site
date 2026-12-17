@@ -11,7 +11,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AxeBuilder } from '@axe-core/playwright';
-import { GUARDED, dbWrite, eventFk, inquiryInsertCheck, newsletterClash, pairCheck, rpcCall } from './db-rules.mjs';
+import { GUARDED, dbWrite, eventFk, inquiryInsertCheck, newsletterClash, pairCheck, postViewsRead, rpcCall } from './db-rules.mjs';
 import { resultRest } from '../../../../verify/fake-results.mjs';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -155,6 +155,8 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-header
  *        DB 함수(/rest/v1/rpc/event_notice_* — create · update(5G) · set_status · delete)는 db-rules.mjs rpcCall 이 표에 바로 반영한다
  *        (keepInserts 와 무관 — 함수가 만든 줄은 남는다). 실패하면 표는 그대로(한 거래). missingRpc: 이름을 주면 그 함수가 없는 DB 처럼 404 PGRST202.
  *        읽기: id=in.(…) · event_id=eq./in. 조건으로 거른다.
+ * 글 조회수(Item 156, supabase/post-views.sql 묶음 PV): post_views 읽기는 db-rules.mjs postViewsRead(방문자 42501 · RLS · post_id=in. ·
+ *        posts!inner 잇기 · 거르기 · 순서 · 줄 수), 함수 increment_post_view 는 rpcCall(anon 만 — 공개 글이면 tables.post_views 를 1 올림).
  * 9단계 합격 실적(result_entries · result_entry_totals · result_settings, rpc result_entries_private): verify/fake-results.mjs 가
  *        로그인한 관리자 기준으로 답한다 — 칸 권한(16칸 밖 · select=* 42501) · RLS · 고른 칸만 · 여러 줄 넣기/공개(id=in.) 한 거래 ·
  *        고친 시각 조건 · 트리거 · 제약. 쓰기는 tables 에 바로 반영된다(keepInserts 와 무관). tables 에 열쇠가 없으면 표 없음(404 PGRST205).
@@ -312,6 +314,12 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
       return reply([saved]);
     }
 
+    // 글 조회수 표(묶음 PV): 권한 · RLS · 잇기 · 거르기를 db-rules.mjs 가 본다
+    if (table === 'post_views') {
+      const r = postViewsRead({ admin, tables, params: url.searchParams });
+      if (r.error) return route.fulfill({ status: 401, json: { code: r.error.code, message: r.error.message, details: null, hint: null } });
+      return route.fulfill({ json: r.data, headers: { 'content-range': `0-${Math.max(r.data.length - 1, 0)}/${r.data.length}` } });
+    }
     let rows;
     if (table === 'admins') rows = admin ? [{ id: admin.id, name: admin.name, role: admin.role, center_id: admin.center_id }] : [];
     else if (table === 'centers' && !tables.centers) rows = CENTERS;

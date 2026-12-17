@@ -20,6 +20,8 @@
  *   - supabase/result-entries.sql(9단계) result_entries 쓰기(result_entries_check · result_entries_guard · 생성 칸 · RLS · 제약)와
  *                               실명 함수 result_entries_private — 규칙은 verify/fake-results.mjs 한 곳(방문자 가짜 서버와 같이 씀).
  *                               dbWrite('result_entries', …) · rpcCall('result_entries_private') 가 그쪽으로 넘긴다.
+ *   - supabase/post-views.sql(묶음 PV, Item 156) post_views 읽기(postViewsRead — 방문자 권한 없음 42501 · RLS can_manage · 고른 칸 · posts!inner 잇기 ·
+ *                               거르기 · 순서 · 줄 수)와 함수 increment_post_view(rpcCall — anon 만, 공개 글만 1 올림, void)
  * 흉내 내지 않는 것: auth.uid() 로 적는 *_by · author_id 칸(가짜 사용자 id 를 그대로 적음), 그 밖의 표(posts · events · results · result_entries 만).
  *   단 requestedBy: true 면 posts_guard 처럼 → pending 으로 바뀔 때 requested_by := 로그인한 관리자 id(review-flow.sql 고치기 · 상태 기록).
  */
@@ -341,6 +343,74 @@ const CONFLICT = '다른 곳에서 먼저 바뀌었습니다. 덮어쓰지 않�
  * 돌려줌: { data } 또는 { error: { code, message } }(이때 표는 그대로 — 한 거래가 통째로 취소된 것과 같다).
  */
 /**
+ * increment_post_view(supabase/post-views.sql PV-3): 실행 권한은 anon 만(로그인 관리자는 42501 — 본인 열람 제외).
+ * 공개(published) 글이면 tables.post_views 의 그 글 줄을 1 올리고(없으면 만든다), 아니면 아무것도 하지 않는다. 돌려주는 값 없음(null).
+ */
+function incrementPostView({ args, admin, tables, now }) {
+  if (admin) return { error: { code: '42501', message: 'permission denied for function increment_post_view' } };
+  const id = Number(args.p_post_id);
+  if (!Number.isSafeInteger(id) || id <= 0) return { data: null };
+  const post = (tables.posts ?? []).find((p) => Number(p.id) === id);
+  if (!post || (post.status ?? 'draft') !== 'published') return { data: null };
+  tables.post_views ??= [];
+  const row = tables.post_views.find((r) => Number(r.post_id) === id);
+  if (row) {
+    row.views = Number(row.views) + 1;
+    row.updated_at = now;
+  } else tables.post_views.push({ post_id: id, views: 1, updated_at: now });
+  return { data: null };
+}
+
+/**
+ * post_views 읽기(supabase/post-views.sql PV-2): 방문자(anon)는 표 권한이 없어 42501. 관리자는 RLS post_views_read —
+ * 이어진 글(posts)이 있고 can_manage(글의 center_id)인 줄만. 주소 조건: post_id=in.(…)/eq. · views=gt. · posts.status=eq. ·
+ * posts.center_id=eq.(posts!inner 로 이어 읽을 때 — 맞지 않는 줄은 빠진다) · order(views.desc,post_id.desc) · limit.
+ * 고른 칸: post_id · views · updated_at, posts!inner(…) 면 그 글의 고른 칸을 posts 에 붙인다.
+ * 돌려줌: { data } 또는 { error }.
+ */
+export function postViewsRead({ admin, tables, params }) {
+  if (!admin) return { error: { code: '42501', message: 'permission denied for table post_views' } };
+  const posts = new Map((tables.posts ?? []).map((p) => [Number(p.id), p]));
+  const inList = (v) => (/^in\.\((.*)\)$/.exec(v ?? '')?.[1] ?? '').split(',').filter(Boolean).map((x) => x.replace(/^"|"$/g, ''));
+  let rows = (tables.post_views ?? []).filter((r) => {
+    const post = posts.get(Number(r.post_id));
+    return post && canManage(admin, post.center_id ?? null);
+  });
+  const pid = params.get('post_id');
+  if (pid?.startsWith('in.')) rows = rows.filter((r) => inList(pid).includes(String(r.post_id)));
+  else if (pid?.startsWith('eq.')) rows = rows.filter((r) => String(r.post_id) === pid.slice(3));
+  const gt = params.get('views');
+  if (gt?.startsWith('gt.')) rows = rows.filter((r) => Number(r.views) > Number(gt.slice(3)));
+  for (const col of ['status', 'center_id']) {
+    const v = params.get(`posts.${col}`);
+    if (v?.startsWith('eq.')) rows = rows.filter((r) => String(posts.get(Number(r.post_id))?.[col] ?? null) === v.slice(3));
+  }
+  const order = params.get('order');
+  if (order) {
+    const keys = order.split(',').map((o) => o.split('.'));
+    rows = [...rows].sort((a, b) => {
+      for (const [col, dir] of keys) {
+        const d = Number(a[col]) - Number(b[col]);
+        if (d) return dir === 'desc' ? -d : d;
+      }
+      return 0;
+    });
+  }
+  const limit = Number(params.get('limit'));
+  if (Number.isInteger(limit) && limit > 0) rows = rows.slice(0, limit);
+  const select = params.get('select') ?? '*';
+  const embed = /posts!inner\(([^)]*)\)/.exec(select);
+  const own = select.replace(/,?posts!inner\([^)]*\)/, '').split(',').filter(Boolean);
+  const pick = (obj, cols) => Object.fromEntries((cols.includes('*') ? Object.keys(obj) : cols).map((c) => [c, obj[c] ?? null]));
+  const data = rows.map((r) => {
+    const out = pick({ post_id: Number(r.post_id), views: Number(r.views), updated_at: r.updated_at ?? null }, own);
+    if (embed) out.posts = pick(posts.get(Number(r.post_id)), embed[1].split(','));
+    return out;
+  });
+  return { data };
+}
+
+/**
  * media_referenced(supabase/media-referenced.sql): 넘긴 주소 가운데 어느 글에라도(센터 · 상태 무관 — security definer) 붙은 것만.
  * 관리자만(아니면 42501), 200개 넘으면 22023. 견주기는 보관함 경로(쿼리 뗌 · 디코드).
  */
@@ -368,6 +438,7 @@ function mediaReferenced({ args, admin, tables }) {
 }
 export function rpcCall({ fn, args, admin, tables, now }) {
   if (fn === 'media_referenced') return mediaReferenced({ args, admin, tables });
+  if (fn === 'increment_post_view') return incrementPostView({ args, admin, tables, now });
   // 9단계 실명 함수(security definer, 읽기만): verify/fake-results.mjs
   const fixed = resultRpc({ fn, args, admin, tables });
   if (fixed) return fixed;

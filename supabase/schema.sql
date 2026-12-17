@@ -1020,6 +1020,73 @@ notify pgrst, 'reload schema';   -- Data API 가 새 칸을 바로 알게
 
 -- 되돌림(GA): supabase/google-auth.sql 끝의 "되돌림 GA 본문"을 그대로 실행한다(서버 함수 invite-admin 을 먼저 되돌린다).
 
+
+-- =====================================================================
+-- 묶음 PV. 글 조회수(관리자 전용, 방문자 화면에는 보이지 않음 — Item 156, 원장님 승인 2026-12-17)
+--   supabase/post-views.sql 과 같은 본문이다(그 파일 머리말에 표 · 권한 · 함수 규칙 · 확인 쿼리 · 되돌림).
+--   posts 와 분리한 표 post_views(방문자 권한 없음, 관리자 select 만 — can_manage RLS) + 방문자 전용 함수 increment_post_view(void).
+--   ** 운영 DB 미적용(PR 병합 전 원장님 확인 하에 적용). ** 시험: supabase/tests/post-views-test.sql
+-- =====================================================================
+begin;
+set local lock_timeout = '5s';
+
+-- ---- 묶음 PV 본문 시작 ----
+-- PV-1 표(posts 와 분리)
+create table if not exists public.post_views (
+  post_id    bigint primary key references public.posts(id) on delete cascade,
+  views      bigint not null default 0 check (views >= 0),
+  updated_at timestamptz not null default now()
+);
+
+-- PV-2 권한: 방문자는 표에 닿지 못하고, 관리자는 자기가 다룰 수 있는 글의 조회수만 읽는다
+alter table public.post_views enable row level security;
+
+drop policy if exists "post_views_read" on public.post_views;
+create policy "post_views_read" on public.post_views
+  for select to authenticated
+  using (
+    exists (
+      select 1 from public.posts p
+      where p.id = post_id and public.can_manage(p.center_id)
+    )
+  );
+
+revoke all on public.post_views from public, anon, authenticated;
+grant select on public.post_views to authenticated;
+
+-- PV-3 조회수 올리기(방문자만): 공개 글이면 1 올리고 아무것도 돌려주지 않는다
+create or replace function public.increment_post_view(p_post_id bigint)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if p_post_id is null or p_post_id <= 0 then
+    return;
+  end if;
+  if not exists (
+    select 1 from public.posts where id = p_post_id and status = 'published'
+  ) then
+    return;
+  end if;
+  insert into public.post_views (post_id, views, updated_at)
+  values (p_post_id, 1, now())
+  on conflict (post_id) do update
+    set views = public.post_views.views + 1,
+        updated_at = now();
+end
+$$;
+
+revoke all on function public.increment_post_view(bigint) from public, anon, authenticated;
+grant execute on function public.increment_post_view(bigint) to anon;
+-- ---- 묶음 PV 본문 끝 ----
+
+commit;
+notify pgrst, 'reload schema';   -- Data API 가 새 표 · 함수를 바로 알게
+
+-- 되돌림(PV): supabase/post-views.sql 끝의 "되돌림 PV 본문"을 그대로 실행한다(쌓인 조회수 기록도 사라진다).
+
 -- =====================================================================
 -- 적용 뒤 확인(읽기 전용)
 -- =====================================================================
