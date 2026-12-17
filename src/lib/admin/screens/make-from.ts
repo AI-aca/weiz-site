@@ -1404,7 +1404,8 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
       facts: extractFacts(x, template, d.passed),
       omitted: x.omitted,
     };
-    history.replaceState(null, '', '/admin/write/');
+    // 들어온 목록(?from=)을 글 만들기 주소에도 남긴다 — 메뉴 지금 위치 · 틀 고르기 차례 · [← 목록으로]가 그 목록을 따른다(관리자 점검 1218 N2)
+    history.replaceState(null, '', writeHref);
     document.title = document.title.replace(MF_TEXT.title, '글 만들기');
     announcer.remove();
     root.replaceChildren();
