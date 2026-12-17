@@ -399,6 +399,8 @@ export const SCREENS = [
   {
     key: 'review-return-error', error: 'field', name: '확인 대기 글 돌려보내기(빈 사유)', path: '/admin/review/#post-12', roles: ['owner'], ready: '[data-post-actions]',
     open: async (page) => {
+      // 자동 검사 칸("검사하는 중…")이 늦게 받은 검사 모듈로 목록을 다 그린 뒤에 누른다 — 누른 뒤 칸 위 목록이 자라면 굴린 칸이 화면 밖으로 밀린다(시험 경합, Item 154)
+      await page.locator('[data-check-loading]').waitFor({ state: 'detached' });
       await page.locator('[data-post-actions] [data-action="return"]').click();
       await page.locator('[data-field-error], [data-post-error]:not([hidden])').first().waitFor();
     },
