@@ -21,7 +21,7 @@ import { eventReserveHref, eventState, type PostEvent } from '../../lib/post-eve
 import { cardFlags } from './meta';
 import { cardEventLong, cardEventText } from './card-event';
 import { builtPhotoOrder } from '../../lib/posts-build';
-import { storyFace, tableCountText } from '../../lib/card-table';
+import { numericColumns, storyFace, tableCountText } from '../../lib/card-table';
 
 interface Props {
   post?: PostSummary;
@@ -61,6 +61,8 @@ const face = post?.type === 'story' ? storyFace(post) : null;
 const storySlots = post ? post.type === 'story' : story;
 const cover = face ? (face.kind === 'cover' || face.kind === 'photo' ? face.src : null) : (post?.cover_url ?? null);
 const table = face?.kind === 'table' ? face.table : null;
+// 숫자 칸(객관식 수 · 점수 등)은 가운데 정렬(data-num) — client.ts fillTable 과 같은 판정 · 같은 속성
+const numCols = table ? numericColumns(table) : [];
 const blank = face?.kind === 'blank';
 const useFallback = !face && !cover && Boolean(post);
 // 감춘 그림은 받지 않도록, 바로 받기는 실제로 보이는 쪽(대표 이미지 또는 기본 정물)에만 준다.
@@ -113,8 +115,8 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
                 <span class="pcard__tbl-count" data-slot="table-count">{table ? tableCountText(table) : ''}</span>
               </span>
               <span class="pcard__tbl-grid" data-slot="table-grid" data-db-text data-cols={table ? table.head.length : undefined}>
-                {table?.head.map((c) => <span class="pcard__tbl-th">{c}</span>)}
-                {table?.rows.map((r) => r.map((c) => <span class="pcard__tbl-td">{c}</span>))}
+                {table?.head.map((c, i) => <span class="pcard__tbl-th" data-num={numCols[i] ? '' : undefined}>{c}</span>)}
+                {table?.rows.map((r) => r.map((c, i) => <span class="pcard__tbl-td" data-num={numCols[i] ? '' : undefined}>{c}</span>))}
               </span>
             </span>
           </span>

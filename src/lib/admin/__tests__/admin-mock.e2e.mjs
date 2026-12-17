@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
-import { CENTERS, MANAGER, OWNER, ROOT, api, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
+import { CENTERS, MANAGER, OWNER, ROOT, api, checkScreen, mock, startPreview, supabaseOrigin, supabaseRef } from './mock.mjs';
 import { eventScenarios } from './event.e2e.mjs';
 import { resultScenarios } from './results.e2e.mjs';
 import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
@@ -610,6 +610,68 @@ async function main() {
     }
 
     console.log(`  고정 버튼 줄 높이(px): ${JSON.stringify(barHeights)}`);
+
+    // Item 147 후속: 대표 이미지가 없는 글도 빈 회색 네모가 아니게(src/lib/admin/list-thumb.ts — 방문자 카드와 같은 규칙)
+    for (const width of [360, 1280]) {
+      await scenario(`글 목록 그림 칸 ${width}: 공지는 종류 사진(설명회는 짝 일정 종류) · 센터 이야기는 첫 사진 → 표 면 → 분류 면`, async () => {
+        const UUID = '0b6c1d2e-3f40-4a5b-8c6d-7e8f90a1b2c3';
+        const media = (p) => `${supabaseOrigin()}/storage/v1/object/public/media/songdo/posts/2026/${p}`;
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120"><rect width="160" height="120" fill="#3a6"/></svg>`;
+        const pic = { type: 'image/svg+xml', bytes: Buffer.from(svg) };
+        // 가짜 보관함(mock.mjs)의 공개 주소 읽기가 돌려줄 파일
+        const putPics = (log) => [`${UUID}.webp`, `${UUID}.w800.webp`].forEach((f) => log.files.set(`songdo/posts/2026/${f}`, pic));
+        const notices = [
+          reviewRow(31, 'published', { title: '[가짜] 겨울 특강 개강 안내', published_at: '2026-12-01T00:00:00Z' }),
+          reviewRow(32, 'draft', { title: '[가짜] 안내', template: 'event_notice', event_id: 'ev-31' }),
+          reviewRow(33, 'draft', { title: '[가짜] 대표 이미지 글', cover_url: media(`${UUID}.webp`) }),
+        ];
+        const owner = await newPage(width);
+        const nlog = await mock(owner, ref, { admin: OWNER, tables: { posts: notices, events: [{ id: 'ev-31', kind: 'briefing', center_id: 'songdo', title: '[가짜] 설명회' }] } });
+        putPics(nlog);
+        await owner.goto(`${BASE}/admin/notices/`);
+        await owner.locator('[data-post-id="33"]').waitFor();
+        const nq = nlog.find((l) => l.method === 'GET' && l.table === 'posts').search;
+        assert.ok(nq.includes('summary') && nq.includes('event_id') && !nq.includes('body') && !nq.includes('images'), nq);
+        assert.ok(nlog.some((l) => l.method === 'GET' && l.table === 'events' && l.search.includes('ev-31')), '짝 일정 종류 조회');
+        const src = (id) => owner.locator(`[data-post-id="${id}"] .adm-post-card__thumb`).getAttribute('src');
+        assert.match(await src(31), /^\/img\/notice-class-[ab]-480\.webp$/);
+        assert.match(await src(32), /^\/img\/notice-briefing-[ab]-480\.webp$/);
+        assert.equal(await src(33), media(`${UUID}.webp`));
+        assert.equal(await owner.locator('.adm-post-card__thumb:not([data-thumb])').count(), 0, '빈 네모가 남음');
+        await owner.waitForFunction(() => [...document.querySelectorAll('img.adm-post-card__thumb')].every((i) => i.complete && i.naturalWidth > 0));
+        await owner.screenshot({ path: path.join(OUT, `list-thumbs-notices-${width}.png`), fullPage: true });
+        await checkScreen(owner, `공지 목록 그림 칸 ${width}`, width);
+
+        const table = '## [가짜] 1학기 결과\n\n| 학교 | 과목 | 평균 |\n|---|---|---|\n| [가짜]중 | 수학 | 90 |';
+        const story = (id, category, extra) => ({ id, type: 'story', center_id: 'songdo', category, title: `[가짜] ${category} 글`, status: 'draft', pinned: false, published_at: null, updated_at: `2026-12-0${id - 40}T00:00:00Z`, body: '[가짜] 본문', images: [], attachments: [], cover_url: null, consent_confirmed: false, ...extra });
+        const stories = [
+          story(41, '수업 살펴보기', { images: [{ url: media(`${UUID}.webp`), thumb: media(`${UUID}.w800.webp`), alt: '' }] }),
+          story(42, '내신분석', { body: table }),
+          story(43, '학습노트 및 우수일기', {}),
+        ];
+        const manager = await newPage(width);
+        const slog = await mock(manager, ref, { admin: MANAGER, tables: { posts: stories } });
+        putPics(slog);
+        await manager.goto(`${BASE}/admin/stories/`);
+        await manager.locator('[data-post-id="43"]').waitFor();
+        const sq = slog.find((l) => l.method === 'GET' && l.table === 'posts').search;
+        assert.ok(sq.includes('images') && sq.includes('body') && !sq.includes('event_id'), sq);
+        assert.equal(await manager.locator('[data-post-id="41"] img.adm-post-card__thumb').getAttribute('src'), media(`${UUID}.w800.webp`));
+        const face42 = manager.locator('[data-post-id="42"] .adm-post-card__thumb');
+        assert.equal(await face42.getAttribute('data-thumb'), 'table');
+        assert.equal(await face42.getAttribute('aria-hidden'), 'true');
+        assert.equal((await face42.textContent()).trim(), '표내신분석');
+        const face43 = manager.locator('[data-post-id="43"] .adm-post-card__thumb');
+        assert.equal(await face43.getAttribute('data-thumb'), 'label');
+        assert.equal((await face43.textContent()).trim(), '학습노트 및 우수일기');
+        // 면은 대표 이미지 칸과 같은 크기(4:3, 칸 밖으로 넘치지 않음)
+        const box = await face43.boundingBox();
+        assert.ok(box && Math.abs(box.width / box.height - 4 / 3) < 0.05 && box.width === (width < 768 ? 64 : 96), JSON.stringify(box));
+        assert.ok(await face43.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), '분류 글자가 면 밖으로 넘침');
+        await manager.screenshot({ path: path.join(OUT, `list-thumbs-stories-${width}.png`), fullPage: true });
+        await checkScreen(manager, `센터 이야기 목록 그림 칸 ${width}`, width);
+      });
+    }
 
     await scenario('확인 흐름 운영실: 확인 요청(내용 + pending, updated_at 조건) → 요청 취소(상태만) → 다시 고칠 수 있음', async () => {
       const page = await newPage(360);

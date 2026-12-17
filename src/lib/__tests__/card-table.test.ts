@@ -4,7 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { KEY_TEXT_MAX, TABLE_FIRST_CATEGORIES, extractCardTable, keySentence, plainCell, storyFace, storyKeyText, tableCountText } from '../card-table.ts';
+import { KEY_TEXT_MAX, TABLE_FIRST_CATEGORIES, extractCardTable, keySentence, numericColumns, plainCell, storyFace, storyKeyText, tableCountText } from '../card-table.ts';
 import { POST_LIST_COLUMNS, STORY_CATEGORIES, STORY_LIST_COLUMNS, toPost, toSummary } from '../posts.ts';
 
 const UUID = '0b6f6c1e-2a3b-4c5d-8e9f-0123456789ab';
@@ -163,4 +163,14 @@ test('storyKeyText: 본문 첫 문장 → 요약 → 제목', () => {
   assert.equal(storyKeyText({ body: '## 소제목', summary: '**요약** 문장', title: '제목' }), '요약 문장');
   assert.equal(storyKeyText({ body: '', summary: null, title: '제목' }), '제목');
   assert.equal(storyKeyText({ summary: '<b>태그</b> 그대로' }), '<b>태그</b> 그대로', '태그는 글자 그대로(그리는 쪽이 escape · textContent)');
+});
+
+test('numericColumns: 자료 줄이 모두 숫자 꼴(단위 하나까지)인 칸만 숫자 칸 · 빈 칸은 건너뜀 · 전부 빈 칸이면 숫자 칸 아님', () => {
+  assert.deepEqual(numericColumns(extractCardTable(ANALYSIS)!), [false, true, true, false]);
+  assert.deepEqual(numericColumns(extractCardTable(roster(6))!), [false, false, false, true]);
+  assert.deepEqual(
+    numericColumns({ head: ['a', 'b', 'c', 'd'], rows: [['95점', '1,200', '중2', ''], ['80%', '-3.5', '2학년', '']] }),
+    [true, true, false, false],
+  );
+  assert.deepEqual(numericColumns({ head: ['단원', '객관식'], rows: [['수와 연산', '6'], ['함수', '6개 중 2']] }), [false, false]);
 });

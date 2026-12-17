@@ -45,6 +45,9 @@ import { openPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
 import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, rosterNeedsFix, rosterSummary, rosterSummaryLine, verdictText, type CheckKind } from '../publish-check';
 import { updatePostIfSame } from '../save';
+import { listThumb } from '../list-thumb';
+import { postDefaults } from '../../../data/visuals.json';
+import type { DefaultPhotoTable } from '../../notice-photo';
 import { LEFT_TEXT, leftLine, leftoverHits, loadAiSources } from '../ai-sources';
 import { CONCEPT_GATE_TEXT, PHOTO_GATE_TEXT, conceptPending, maskedPhotos, notebookPost, photoGate, templateGate, whubImage, writeOpens, type PhotoGateResult } from '../template-gate';
 import { orderChecks, readPhotoChecks } from '../editor/mask/record';
@@ -73,6 +76,15 @@ const REQUEST_BLOCKS: ReadonlySet<CheckKind> = new Set<CheckKind>(['person_name'
 const PAGE = 20;
 const LIST_COLUMNS =
   'id,type,center_id,category,title,status,pinned,cover_url,published_at,updated_at,created_at,requested_at,reviewed_at,return_reason,template';
+/**
+ * 목록 카드 그림 칸(../list-thumb.ts)에 더 받는 칸 — 종류마다 필요한 것만(Item 147 후속).
+ * - 센터 이야기: images · body(글 안 첫 사진 · 내신분석 · 내신 우수자 본문 표 — 방문자 센터 이야기 목록 STORY_LIST_COLUMNS 와 같은 칸).
+ * - 공지사항: summary(기본 사진 낱말 — notice-photo.ts photoKindOf) · event_id(설명회 · 간담회 짝 일정 종류 → 사진 종류).
+ * - 입시정보: summary. 모두 관리자가 글쓰기 화면에서 이미 읽는 칸이다(select('*') — 같은 RLS).
+ */
+const THUMB_COLUMNS: Readonly<Record<PostType, string>> = { story: ',images,body', notice: ',summary,event_id', admission: ',summary' };
+/** 기본 사진 배정표(방문자 카드와 같은 표 — src/lib/images.ts) */
+const PHOTO_TABLE = postDefaults as unknown as DefaultPhotoTable;
 
 const STATUS_OPTIONS = [
   { value: '', label: '전체' },
@@ -102,6 +114,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
   const keyOf = (id: number | null) => draftKey(ctx.admin.id, type, id);
   /** 새 글 분류 미리 정하기(글 만들기 첫 화면 [센터 이모저모] 카드 — ?category=, template-pick.ts directStoryHref). 한 번 쓰고 주소에서 뺀다 */
   let presetOnce: string | null = null;
+  /** 목록 카드 기본 사진용 짝 일정 종류(events.id → kind, readEventKinds) */
+  const eventKinds = new Map<string, string>();
 
   const route = async () => {
     if (leaveEditor && !(await leaveEditor())) return;
@@ -218,7 +232,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         status.textContent = '불러오는 중…';
       }
       more.disabled = true;
-      let q = ctx.supabase.from('posts').select(LIST_COLUMNS).eq('type', type);
+      let q = ctx.supabase.from('posts').select(LIST_COLUMNS + THUMB_COLUMNS[type]).eq('type', type);
       if (type === 'admission') q = q.is('center_id', null);
       else if (ctx.scope) q = q.eq('center_id', ctx.scope);
       if (filters.category) q = q.eq('category', filters.category);
@@ -235,7 +249,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         more.hidden = true;
         return;
       }
-      const page = (data ?? []) as Row[];
+      // 고르는 칸이 종류마다 달라(THUMB_COLUMNS) 칸 이름으로 줄 꼴을 짐작하지 못한다 — 줄은 Row 로 읽는다
+      const page = (data ?? []) as unknown as Row[];
       rows = rows.concat(page);
       more.hidden = page.length < PAGE;
       clear(list);
@@ -247,10 +262,20 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       const drafts = rows.filter((r) => statusOf(r) === 'draft').length;
       const pending = rows.filter((r) => statusOf(r) === 'pending').length;
       status.textContent = `${rows.length}건${more.hidden ? '' : ' (더 있음)'} · 임시저장 ${drafts}건 · 확인 대기 ${pending}건`;
+      await readEventKinds(page);
       for (const row of rows) list.append(card(row, local.has(row.id)));
     }
 
     void load(true);
+  }
+
+  /** 공지 목록의 짝 일정 종류(설명회 · 간담회 → 그 사진, 모르면 행사 사진 — notice-photo.ts). 못 읽으면 행사 사진으로 둔다 */
+  async function readEventKinds(page: Row[]): Promise<void> {
+    if (type !== 'notice') return;
+    const ids = [...new Set(page.filter((r) => !str(r.cover_url) && r.template === 'event_notice').map((r) => str(r.event_id)))].filter((id) => id && !eventKinds.has(id));
+    if (ids.length === 0) return;
+    const { data } = await ctx.supabase.from('events').select('id,kind').in('id', ids);
+    for (const ev of (data ?? []) as { id: unknown; kind: unknown }[]) if (typeof ev.id === 'string' && typeof ev.kind === 'string') eventKinds.set(ev.id, ev.kind);
   }
 
   function introText(): string {
@@ -268,7 +293,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     const published = st === 'published';
     const reason = returnReason(row);
     const locked = postPlan(ctx.isOwner ? 'owner' : 'manager', row).locked;
-    const cover = str(row.cover_url);
+    const thumb = listThumb(row, type, PHOTO_TABLE, eventKinds.get(str(row.event_id)) ?? null);
     const badges = [
       str(row.category),
       row.pinned === true ? '상단 고정' : '',
@@ -281,9 +306,16 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     return h(
       'li',
       { class: `adm-card adm-post-card${CARD_CLASS[st]}`, 'data-post-id': String(row.id), 'data-status': st },
-      cover
-        ? h('img', { class: 'adm-thumb adm-post-card__thumb', src: cover, alt: '', width: 96, height: 72, loading: 'lazy' })
-        : h('span', { class: 'adm-thumb adm-post-card__thumb', 'aria-hidden': 'true' }),
+      // 대표 이미지가 없어도 빈 네모가 아니게(../list-thumb.ts): 공지 · 입시정보는 방문자와 같은 기본 사진, 센터 이야기는 글 안 첫 사진 → 표 면 → 분류 면.
+      // 분류는 옆 배지 줄에도 있어 면은 장식(aria-hidden)
+      thumb.kind === 'img'
+        ? h('img', { class: 'adm-thumb adm-post-card__thumb', src: thumb.src, alt: '', width: 96, height: 72, loading: 'lazy', 'data-thumb': 'img' })
+        : h(
+            'span',
+            { class: `adm-thumb adm-post-card__thumb adm-post-card__face adm-post-card__face--${thumb.kind}`, 'aria-hidden': 'true', 'data-thumb': thumb.kind },
+            thumb.kind === 'table' ? h('span', { class: 'adm-post-card__face-mark' }, '표') : null,
+            h('span', { class: 'adm-post-card__face-text' }, thumb.label),
+          ),
       h(
         'div',
         { class: 'adm-post-card__main' },

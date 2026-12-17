@@ -6,7 +6,7 @@ import type { PostEvent } from '../../lib/post-event';
 import { applyCardEvent } from './card-event';
 import { cardFlags } from './meta';
 import { imageSet, postDefaultImage } from '../../lib/images';
-import { storyFace, tableCountText, type CardTablePreview } from '../../lib/card-table';
+import { numericColumns, storyFace, tableCountText, type CardTablePreview } from '../../lib/card-table';
 
 /** <template data-tpl="name"> 의 첫 요소를 복제한다. */
 export function cloneTpl(root: ParentNode, name: string): HTMLElement {
@@ -69,15 +69,21 @@ function fillTable(li: HTMLElement, table: CardTablePreview | null, label: strin
   }
   if (count) count.textContent = table ? tableCountText(table) : '';
   if (!grid) return;
-  const cell = (cls: string, text: string) => {
+  // 숫자 칸은 data-num(가운데 정렬) — PostCard.astro 와 같은 판정 · 같은 속성
+  const num = table ? numericColumns(table) : [];
+  const cell = (cls: string, text: string, i: number) => {
     const s = document.createElement('span');
     s.className = cls;
     s.textContent = text;
+    if (num[i]) s.dataset.num = '';
     return s;
   };
   if (table) {
     grid.dataset.cols = String(table.head.length);
-    grid.replaceChildren(...table.head.map((c) => cell('pcard__tbl-th', c)), ...table.rows.flat().map((c) => cell('pcard__tbl-td', c)));
+    grid.replaceChildren(
+      ...table.head.map((c, i) => cell('pcard__tbl-th', c, i)),
+      ...table.rows.flatMap((r) => r.map((c, i) => cell('pcard__tbl-td', c, i))),
+    );
   } else {
     delete grid.dataset.cols;
     grid.replaceChildren();
