@@ -64,6 +64,7 @@ export const RESPONSE_SCHEMA = {
   properties: {
     kind_suggest: { type: 'string', enum: [...KINDS], description: '자료에 가장 맞는 글 종류.' },
     title: { type: 'string', description: `글 제목. 한 줄, ${L.title}자 이내.` },
+    title_quotes: QUOTES,
     points: {
       type: 'array',
       items: {
@@ -106,7 +107,7 @@ export const RESPONSE_SCHEMA = {
           items: {
             type: 'object',
             properties: {
-              date: { type: 'string', description: '날짜 YYYY-MM-DD.' },
+              date: { type: 'string', description: '날짜 YYYY-MM-DD. 자료에 연도가 없으면 MM-DD 또는 빈 글.' },
               label: { type: 'string', description: '그 날의 일(자료 글자 그대로).' },
               quote: { type: 'string', description: '날짜와 일이 함께 든 자료 속 글자 그대로.' },
             },
@@ -118,7 +119,7 @@ export const RESPONSE_SCHEMA = {
     },
     omitted: { type: 'array', items: { type: 'string', description: '글에 넣지 않은 내용 한 줄.' } },
   },
-  required: ['kind_suggest', 'title', 'points', 'sections', 'tables', 'facts', 'omitted'],
+  required: ['kind_suggest', 'title', 'title_quotes', 'points', 'sections', 'tables', 'facts', 'omitted'],
 } as const;
 
 /** 안전 설정(ai-write prompt.ts 와 같은 값 — 문서 safety-settings.md) */
@@ -160,16 +161,16 @@ export function systemInstruction(): string {
     '',
     '[사실 지키기 — 하나라도 어기면 그 칸을 버린다]',
     `1. ${QUOTE_RULE}`,
-    '2. 칸 값(value)은 quote 에 든 글자에서만 읽는다. 날짜는 YYYY-MM-DD, 시각은 24시간 HH:MM, 학년은 "중1" · "초5~초6" 꼴, 요일은 "화,목" 처럼 한 글자씩 쉼표로, 정원은 숫자만 쓴다. 자료에 연도 · 오전/오후가 없으면 서버가 정하므로 짐작해 바꾸지 말고 quote 에 자료 글자를 그대로 둔다.',
+    '2. 칸 값(value)은 quote 에 든 글자에서만 읽는다. 날짜는 YYYY-MM-DD, 시각은 24시간 HH:MM, 학년은 "중1" · "초5~초6" 꼴, 요일은 "화,목" 처럼 한 글자씩 쉼표로, 정원은 숫자만 쓴다. 자료에 연도 · 오전/오후가 없으면 서버가 정하므로 짐작해 바꾸지 말고 quote 에 자료 글자를 그대로 둔다. 자료에 연도가 없는 날짜는 연도를 지어내지 말고 MM-DD(예: 03-02) 또는 빈 글로 둔다. 범위 일정(8월 30일 ~ 9월 1일)은 시작 날짜 한 줄로 적는다.',
     '3. 과목은 수학 · 과학만 칸에 넣는다. 다른 과목(영어 · 국어 · 코딩 등)은 칸에 넣지 않고 omitted 에 적는다.',
     '4. 학생 · 학부모 · 강사 이름, 전화번호, 이메일, 주민번호, 집 주소는 어느 칸에도 옮기지 않는다. 자료에 [전화번호] · [학생] · [이름] 같은 가린 표시가 있으면 그 자리의 값은 쓰지 않는다.',
     '5. 다른 학원 · 기관 이름과 와이즈만 본사 · 전국 실적은 옮기지 않는다. 합격 실적 · 수강료 · 혜택 · 강사 경력을 지어내지 않는다.',
     '',
     '[제목 · 요점 · 단락 — 문장]',
-    '6. 문장(title · points.text · sections)에는 날짜 · 시각 · 요일 · 숫자를 쓰지 않는다. 그런 값은 facts 칸과 tables 가 보여 준다. 학년 · 학교 이름은 자료에 글자 그대로 있을 때만 쓴다.',
+    '6. 문장(title · points.text · sections)에는 날짜 · 시각 · 요일 · 숫자를 쓰지 않는다. 그런 값은 facts 칸과 tables 가 보여 준다. 학년 · 학교 이름은 자료에 글자 그대로 있을 때만 쓴다. 설명이 적고 표가 주된 자료여도 제목과 요점 한 줄 이상은 숫자 · 학년 · 개강 없이 자료의 주제를 담백하게 쓴다.',
     '7. 서식을 쓰지 않는다. # * - 목록 기호, 대괄호 · 꺾쇠 · 중괄호, 이모지, 느낌표나 물음표 겹쳐 쓰기를 쓰지 않는다. 제목 · 요점 · 소제목은 한 줄이다.',
     '8. 과장 · 최상급 · 보장 표현("최고", "유일", "반드시 합격", "책임지고")을 쓰지 않는다. 존댓말(합니다 · 습니다)로 짧고 담백하게 쓴다.',
-    '9. 요점과 소제목 단락에는 근거가 된 자료 글자 조각을 quotes 에 그대로 옮긴다.',
+    '9. 요점과 소제목 단락에는 근거가 된 자료 글자 조각을 quotes 에 그대로 옮긴다. 제목에 학교 이름 · 학년 · 학년도를 쓰면 그 근거 자료 글자를 title_quotes 에 그대로 옮긴다.',
     '',
     '[긴 문서 줄이기]',
     SHORTEN_RULE,

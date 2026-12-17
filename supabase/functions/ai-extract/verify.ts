@@ -412,6 +412,24 @@ export function otherSubjectName(name: string, base: string): boolean {
   return name.split(/\s+/u).some((tok) => OTHER_SUBJECT_WORD.test(tok.replace(LEAD_GRADE_RE, '')));
 }
 
+/** AI 가 준 월 · 일만(03-02 · 3-2 · 3.2 · 3/2) */
+const MONTH_DAY_RE = /^(\d{1,2})[-./](\d{1,2})$/u;
+
+/**
+ * 연도 없는 날짜 채우기(방안 A — 실제 시험 1판 결함 3). quote 에 날짜가 하나뿐이고 그 날짜에 연도가 없을 때(guess year)만,
+ * AI 값이 빈 글이거나 MM-DD 로 그 날짜의 월 · 일과 같으면 다시 읽은 YYYY-MM-DD 를 돌려준다. 아니면 null(지어낸 연도 2026-03-02 는 그대로 mismatch).
+ */
+function yearlessDate(kind: 'date' | 'end_date', quote: string, given: string, base: string): string | null {
+  const dates = readAll(quote, base).dates;
+  if (dates.length !== 1 || !dates[0].guess.includes('year')) return null;
+  const derived = kind === 'date' ? dates[0].value.start : dates[0].value.end;
+  if (!derived) return null;
+  const g = squash(given);
+  if (g === '') return derived;
+  const m = MONTH_DAY_RE.exec(g);
+  return m && +m[1] === +derived.slice(5, 7) && +m[2] === +derived.slice(8, 10) ? derived : null;
+}
+
 /**
  * 칸 하나 맞대기. claim = AI 의 { value, quote }. 파일 자료(ctx.text '')는 규칙 1 대신 status check(quote 자체를 자료로 다시 읽는다).
  * 글자 + 파일은 quote 가 글자 자료에 있으면 글자 자료로, 없으면 파일 자료처럼(check) 본다.
@@ -453,7 +471,12 @@ export function checkField(kind: FieldKind, claim: unknown, ctx: Pick<VerifyCont
     } else return blankOf(kind, 'not_in_source');
   }
   const value = typeof rawValue === 'string' ? squash(rawValue) : rawValue;
-  const r = checkClaim(memo, CLAIM_FIELD[kind], { value, quote }, { base: ctx.base });
+  let r = checkClaim(memo, CLAIM_FIELD[kind], { value, quote }, { base: ctx.base });
+  // 연도 없는 날짜(방안 A — 실제 시험 1판 결함 3): AI 가 연도를 짓지 않고 MM-DD · 빈 값을 주면 서버가 가장 가까운 날로 채운다(노란 칸 year)
+  if (!r.ok && r.problem === 'mismatch' && (kind === 'date' || kind === 'end_date')) {
+    const filled = yearlessDate(kind, quote, given, ctx.base);
+    if (filled) r = checkClaim(memo, CLAIM_FIELD[kind], { value: filled, quote }, { base: ctx.base });
+  }
   if (!r.ok) {
     if (kind === 'subject' && r.problem === 'unreadable' && otherSubjectIn(quote, ctx.base)) return blankOf(kind, 'other_subject', quote);
     return blankOf(kind, r.problem === 'not_in_memo' ? 'not_in_source' : r.problem, quote);
@@ -525,6 +548,26 @@ export function toneBlockOf(text: string): { rule: string; match: string; why: s
     return { rule: 'exaggeration', match: x.match, why: x.why };
   }
   return null;
+}
+
+/**
+ * 학교급 단서 → 학교급 낱말(실제 시험 1판 결함 1: 자료 "초 · 중등" · 표 "초4" 에서 AI 가 쓴 "초등"이 자료 낱말에 없어 빠졌다).
+ * 자료에 실제로 있는 단서만 본다 — 단서가 없는 학교급은 넣지 않는다(지어낸 "고등"은 계속 막음).
+ */
+const GRADE_LEVEL_CUES: readonly (readonly [RegExp, string])[] = [
+  [/(?<=^|[^가-힣]|예비)초\s?[1-6](?![0-9])|(?<![가-힣])초\s*[·,/・ㆍ]\s*중등/u, '초등'],
+  [/(?<=^|[^가-힣]|예비)중\s?[1-3](?![0-9])/u, '중등'],
+  [/(?<=^|[^가-힣]|예비)고\s?[1-3](?![0-9])/u, '고등'],
+];
+
+/** 허용 출처에 학교급 낱말을 더한다(단서가 든 첫 출처의 이름 · 참고 여부로) */
+function withGradeLevels(list: readonly AllowSource[]): AllowSource[] {
+  const extra: AllowSource[] = [];
+  for (const [re, word] of GRADE_LEVEL_CUES) {
+    const at = list.find((s) => typeof s.text === 'string' && re.test(s.text.normalize('NFC')));
+    if (at) extra.push({ source: at.source, text: word, ...(at.fromReference ? { fromReference: true } : {}) });
+  }
+  return [...list, ...extra];
 }
 
 /** AI 응답(raw) → 정리 · 맞대기 결과 */
@@ -608,8 +651,11 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
       .map((p, k) => ({ k, text: sentence(p, `sections.${i}.paragraphs.${k}`, 'body') }));
     return { i, heading: sentence(o.heading, `sections.${i}.heading`, 'heading'), paragraphs, ...quotesOf(o.quotes, `sections.${i}.quotes`) };
   });
-  // 허용 출처 quote: 개인정보로 비우지 않은 요점 · 소제목의 것만(지금과 같음)
+  // 제목 근거(title_quotes — 실제 시험 1판 결함 2: PDF 는 응답 밖 글자가 없어 제목의 학교 이름 · 학년도 출처가 없었다). 개인정보로 비우지 않은 제목의 것만
+  const titleQuotes = quotesOf(r.title_quotes, 'title.quotes').quotes;
+  // 허용 출처 quote: 개인정보로 비우지 않은 제목 · 요점 · 소제목의 것만
   const quotesSoFar = () => [
+    ...(title !== '' ? titleQuotes : []),
     ...pointsAt.filter((p) => p.point.text !== '').flatMap((p) => p.point.quotes),
     ...sectionsAt.filter((s) => s.heading !== '' || s.paragraphs.some((p) => p.text !== '')).flatMap((s) => s.quotes),
   ];
@@ -667,7 +713,7 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
     const where = `tables.${ti}.caption`;
     const capRaw = str(o.caption).replace(/[\r\n\t]+/gu, ' ');
     const fromFiles = [...head, ...body.rows.flat(), ...quotesSoFar()].filter(Boolean).map((x) => ({ source: '파일에서 읽은 글자', text: x, fromReference: true }));
-    const capAllow: AllowSource[] = fileOnly ? fromFiles : [{ source: '자료', text: ctx.text }, ...(mixed ? fromFiles : [])];
+    const capAllow = withGradeLevels(fileOnly ? fromFiles : [{ source: '자료', text: ctx.text }, ...(mixed ? fromFiles : [])]);
     let caption = '';
     if (squash(capRaw) === '') caption = '';
     else if (chars(squash(capRaw)) > L.caption) blanked.push({ where, problem: 'too_long' });
@@ -732,8 +778,15 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
     .slice(0, L.dates)
     .map((d, i) => {
       const o = rec(d);
+      const claim = { value: o.date, quote: o.quote };
+      // 범위 일정("8월 30일 ~ 9월 1일")의 끝 날짜를 한 줄로 주면 끝 날짜로 받는다(실제 시험 1판 F5 · F10 — 시작 날짜로만 맞대 mismatch 였다)
+      const asEnd = (): FactField | null => {
+        if (checkField('date', claim, ctx).problem !== 'mismatch') return null;
+        const end = checkField('end_date', claim, ctx);
+        return end.problem === null && end.status !== 'empty' ? end : null;
+      };
       return {
-        date: note(`facts.dates.${i}.date`, 'date', { value: o.date, quote: o.quote }),
+        date: asEnd() ?? note(`facts.dates.${i}.date`, 'date', claim),
         label: note(`facts.dates.${i}.label`, 'label', { value: o.label, quote: o.quote }),
       };
     })
@@ -758,8 +811,12 @@ export function verifyExtract(raw: unknown, ctx: VerifyContext): VerifyResult {
       .flatMap((t) => [...t.head, ...t.rows.flat()])
       .filter(Boolean)
       .map((t) => ({ source: '파일에서 읽은 표', text: t, fromReference: true })),
+    // 맞대기를 통과한 칸의 quote(반 · 행사 · 일정 — 파일에서 읽은 글자)
+    ...[...classes.flatMap((c) => Object.values(c)), ...Object.values(eventFacts), ...dates.flatMap((d) => [d.date, d.label])]
+      .filter((x) => x.status !== 'empty' && x.quote !== '')
+      .map((x) => ({ source: '파일에서 읽은 칸', text: x.quote, fromReference: true })),
   ];
-  const allowTerms: AllowSource[] = fileOnly ? fromFile : [{ source: '자료', text: ctx.text }, ...(mixed ? fromFile : [])];
+  const allowTerms = withGradeLevels(fileOnly ? fromFile : [{ source: '자료', text: ctx.text }, ...(mixed ? fromFile : [])]);
   // 학사 낱말(방학 · 개강 …)은 자료에 있으면 허용(P1 allowTermWords — 계획서 2절). "다음 주 · 다음 방학" 같은 읽는 때로 바뀌는 말은 계속 막는다
   const guardCtx = { knownNames: ctx.knownNames, notNames: ctx.notNames, schoolNames: ctx.schoolNames, allowTerms, allowGeneric: true, allowTermWords: true, limits: EXTRACT_TEXT_LIMITS };
 

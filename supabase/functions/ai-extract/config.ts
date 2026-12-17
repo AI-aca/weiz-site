@@ -21,13 +21,13 @@ export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 export const DEFAULT_THINKING_LEVEL: ThinkingLevel = 'low';
 
 /** 프롬프트 판: 시스템 지시 · 자료 모양 · 응답 모양을 바꾸면 올린다(ai_runs.prompt_version, 40자까지) */
-export const PROMPT_VERSION = 'ai-extract-2026-12-16-b';
+export const PROMPT_VERSION = 'ai-extract-2026-12-17-a';
 
 /**
  * 설치본 표시(계획서 Mf8Qz3Lk6Rt2Wn9 10절 · 총괄 결정 C6). 이 함수 폴더나 _shared 를 바꾸는 PR 은 이 값을 올린다(날짜 + 차례 글자).
  * 꺼짐 응답(mode_off)과 모든 응답의 build 칸에 담는다 — 꺼진 상태에서 한 번 불러도 AI 를 부르지 않고 운영본이 어느 판인지 본다.
  */
-export const BUILD = 'ai-extract-build-2026-12-16-b';
+export const BUILD = 'ai-extract-build-2026-12-17-a';
 
 /** 기록의 목적(ai_runs.purpose — 묶음 AE). 하루 상한을 문장 만들기(write)와 따로 센다 */
 export const PURPOSE = 'extract';

@@ -695,3 +695,158 @@ test('학사 낱말(#166 채점 권고 5 · P1 allowTermWords): 자료에 있는
   const notIn = verifyExtract(reply({ points: [{ text: '가짜 응답입니다. 종강 뒤 보충은 없습니다.', quotes: [] }, { text: '가짜 응답입니다. 수업을 안내합니다.', quotes: [] }] }), memoCtx(M1));
   assert.deepEqual(notIn.dropped.map((d) => [d.where, d.rule]), [['points.0', 'term_word']]);
 });
+
+// ── 자료로 만들기 실제 시험 1판(2026-12-17) 결함 3건 — 계획서 m4k8r2v9q1x6p3n 3절 ─────────
+
+const R1_BASE = '2026-12-17';
+const F11_SRC = [
+  '[가짜] 봄 학기 초 · 중등 반 안내',
+  '',
+  '| 반 | 과목 | 학년 | 요일 | 시간 | 개강일 |',
+  '| --- | --- | --- | --- | --- | --- |',
+  '| [가짜] 초4 탐구 | 수학 | 초4 | 화,목 | 16:00~17:30 | 3월 2일 |',
+  '| [가짜] 초6 탐구 | 과학 | 초6 | 월,수 | 16:00~17:30 | 3월 3일 |',
+  '| [가짜] 중1 심화 | 수학 | 중1 | 화,목 | 18:00~19:30 | 3월 5일 |',
+].join('\n');
+const f11Ctx = () => ({ source: 'docx', text: F11_SRC, base: R1_BASE, ourNames: ['송도센터'] });
+const F11_TABLE = (caption) => ({
+  caption,
+  head: ['반', '과목', '학년', '요일', '시간', '개강일'],
+  rows: [['[가짜] 초4 탐구', '수학', '초4', '화,목', '16:00~17:30', '3월 2일']],
+});
+
+test('1판 F11(결함 1): 설명 한 줄 + 반 표 — 자료의 "초 · 중등" · "초4" · "개강일"로 "초등" · "개강"을 쓴 제목 · 요점 · 표 이름이 남는다', () => {
+  const raw = reply({
+    kind_suggest: 'class_open',
+    title: '봄 학기 초등 · 중등 반 안내',
+    points: [{ text: '봄 학기 초등 · 중등 개강 반을 안내합니다.', quotes: ['[가짜] 봄 학기 초 · 중등 반 안내'] }],
+    tables: [F11_TABLE('봄 학기 초등 반 안내')],
+  });
+  const v = verifyExtract(raw, f11Ctx());
+  assert.equal(v.passed, true, JSON.stringify([v.hits, v.dropped]));
+  assert.equal(v.extracted.title, '봄 학기 초등 · 중등 반 안내');
+  assert.equal(v.extracted.points.length, 1);
+  assert.equal(v.extracted.tables[0].caption, '봄 학기 초등 반 안내');
+  assert.deepEqual(v.dropped, []);
+  assert.ok(!v.blanked.some((b) => b.where === 'tables.0.caption'), JSON.stringify(v.blanked));
+});
+
+test('1판 F11(결함 1) 음성: 자료에 없는 학교급("고등") · 숫자는 계속 뺀다', () => {
+  const raw = reply({
+    kind_suggest: 'class_open',
+    title: '봄 학기 고등 반 안내',
+    points: [
+      { text: '봄 학기 고등 반을 안내합니다.', quotes: [] },
+      { text: '봄 학기 초등 반을 안내합니다.', quotes: [] },
+    ],
+    tables: [F11_TABLE('봄 학기 고등 반 안내')],
+  });
+  const v = verifyExtract(raw, f11Ctx());
+  assert.equal(v.extracted.title, '');
+  assert.deepEqual(
+    v.dropped.map((d) => [d.where, d.rule]),
+    [
+      ['title', 'grade'],
+      ['points.0', 'grade'],
+    ],
+  );
+  assert.equal(v.extracted.tables[0].caption, '');
+  assert.ok(v.blanked.some((b) => b.where === 'tables.0.caption' && b.problem === 'principle'));
+  // 단서가 없는 자료(초 · 중등 · 초4 없음)에서는 "초등"도 뺀다
+  const plain = verifyExtract(reply({ title: '봄 학기 초등 반 안내', points: [{ text: '봄 학기 반을 안내합니다.', quotes: [] }] }), memoCtx(M1));
+  assert.deepEqual(plain.dropped.map((d) => [d.where, d.rule]), [['title', 'grade']]);
+});
+
+const PDF_CTX = { source: 'pdf', text: '', base: R1_BASE, ourNames: ['송도센터'] };
+const F10_RAW = (over = {}) =>
+  reply({
+    kind_suggest: 'admission_story',
+    title: '한빛가람과학고 2027학년도 입학전형 요강',
+    title_quotes: ['[가짜] 한빛가람과학고 2027학년도 입학전형 요강'],
+    points: [{ text: '서류 평가와 출석 면담으로 전형을 진행합니다.', quotes: ['1단계 서류 평가 · 2단계 출석 면담'] }],
+    tables: [{ caption: '한빛가람과학고 전형 요약', head: ['단계', '내용'], rows: [['1단계', '서류 평가'], ['2단계', '출석 면담']] }],
+    ...over,
+  });
+
+test('1판 F10(결함 2): PDF 자료 — 제목 근거(title_quotes)의 학교 이름 · 학년도로 제목 · 표 이름이 남는다', () => {
+  const v = verifyExtract(F10_RAW(), PDF_CTX);
+  assert.equal(v.passed, true, JSON.stringify([v.hits, v.dropped]));
+  assert.equal(v.extracted.title, '한빛가람과학고 2027학년도 입학전형 요강');
+  assert.equal(v.extracted.tables[0].caption, '한빛가람과학고 전형 요약');
+  assert.ok(v.allowed.some((a) => a.field === 'title' && a.token === '한빛가람과학고' && a.fromReference === true), JSON.stringify(v.allowed));
+  // title_quotes 가 없던 1판 모양: 제목 · 표 이름이 빠진다(지금 계약 — 근거 없는 학교 이름은 쓰지 않음)
+  const old = verifyExtract(F10_RAW({ title_quotes: undefined }), PDF_CTX);
+  assert.equal(old.extracted.title, '');
+  assert.deepEqual(old.dropped.map((d) => d.where), ['title']);
+});
+
+test('1판 F10(결함 2) 음성: title_quotes 에 없는 지어낸 학교 이름은 계속 뺀다 · 글자 자료에 없는 title_quotes 는 버린다', () => {
+  const v = verifyExtract(F10_RAW({ title: '없는가짜과학고 입학전형 요강' }), PDF_CTX);
+  assert.equal(v.extracted.title, '');
+  assert.deepEqual(v.dropped.map((d) => [d.where, d.rule]), [['title', 'school']]);
+  const memo = verifyExtract(
+    reply({ title: '한빛가람과학고 입학전형 안내', title_quotes: ['[가짜] 한빛가람과학고 입학전형'], points: [{ text: '가짜 응답입니다.', quotes: [] }] }),
+    memoCtx(M1),
+  );
+  assert.equal(memo.extracted.title, '');
+  assert.equal(memo.rejected_quotes, 1);
+});
+
+test('1판 결함 3(방안 A): 자료에 연도가 없으면 AI 의 MM-DD · 빈 값을 서버가 가장 가까운 날로 채운다(노란 칸 year)', () => {
+  const ctx = { source: 'memo', text: '[가짜] 3월 2일 개강 · 1월 23일 토요일 간담회 · 1월 1일 ~ 1월 3일 휴원', base: R1_BASE, ourNames: [] };
+  const a = checkField('date', F('03-02', '3월 2일'), ctx);
+  assert.deepEqual([a.value, a.status, a.guess, a.problem], ['2027-03-02', 'guess', ['year'], null]);
+  const b = checkField('date', F('', '1월 23일 토요일'), { ...PDF_CTX });
+  assert.deepEqual([b.value, b.status, b.guess, b.problem], ['2027-01-23', 'check', ['year'], null]);
+  const c = checkField('end_date', F('01-03', '1월 1일 ~ 1월 3일'), ctx);
+  assert.deepEqual([c.value, c.status, c.guess, c.problem], ['2027-01-03', 'guess', ['year'], null]);
+  // 월 · 일이 다르면 · 지어낸 연도는 계속 mismatch
+  assert.equal(checkField('date', F('03-05', '3월 2일'), ctx).problem, 'mismatch');
+  assert.equal(checkField('date', F('2026-03-02', '3월 2일'), ctx).problem, 'mismatch', '틀린 연도를 지어냄');
+  assert.equal(checkField('date', F('3월 2일', '3월 2일'), ctx).problem, 'mismatch', 'MM-DD 꼴이 아님');
+  // 자료에 연도가 있으면 YYYY-MM-DD 가 아닌 값은 mismatch
+  const y = { source: 'memo', text: '[가짜] 2027년 3월 2일 개강', base: R1_BASE, ourNames: [] };
+  assert.equal(checkField('date', F('03-02', '2027년 3월 2일'), y).problem, 'mismatch');
+  assert.equal(checkField('date', F('', '2027년 3월 2일'), y).problem, 'mismatch');
+  assert.equal(checkField('date', F('2027-03-02', '2027년 3월 2일'), y).value, '2027-03-02');
+  // quote 앞에 다른 연도가 붙은 자료(글자 자료)는 엄격 읽기로 걸러 채우지 않는다
+  const y28 = { source: 'memo', text: '[가짜] 2028년 3월 2일 개강', base: R1_BASE, ourNames: [] };
+  assert.equal(checkField('date', F('03-02', '3월 2일'), y28).problem, 'unreadable');
+});
+
+test('1판 결함 3: 반 개강일 · 행사 날짜를 MM-DD 로 준 응답이 비워지지 않는다(F2 · F4 · F11 · F13 모양)', () => {
+  const ctx = f11Ctx();
+  const raw = reply({
+    kind_suggest: 'class_open',
+    title: '봄 학기 반 안내',
+    facts: {
+      classes: [{ ...emptyClass(), name: F('[가짜] 초4 탐구', '[가짜] 초4 탐구'), start_date: F('03-02', '3월 2일') }],
+      event: emptyEvent(),
+      dates: [],
+    },
+  });
+  const v = verifyExtract(raw, ctx);
+  assert.deepEqual(v.blanked.filter((b) => b.problem === 'mismatch'), []);
+  const d = v.extracted.facts.classes[0].start_date;
+  assert.deepEqual([d.value, d.status, d.guess], ['2027-03-02', 'guess', ['year']]);
+});
+
+test('1판 결함 3 부가: 범위 일정의 끝 날짜를 facts.dates 한 줄로 주면 끝 날짜로 받는다(F5 · F10 모양)', () => {
+  const raw = reply({
+    facts: {
+      classes: [],
+      event: emptyEvent(),
+      dates: [
+        { date: '2027-08-30', label: '원서 접수', quote: '원서 접수: 2027년 8월 30일 ~ 9월 1일' },
+        { date: '2027-09-01', label: '원서 접수', quote: '원서 접수: 2027년 8월 30일 ~ 9월 1일' },
+        { date: '2027-09-02', label: '원서 접수', quote: '원서 접수: 2027년 8월 30일 ~ 9월 1일' },
+      ],
+    },
+  });
+  const v = verifyExtract(raw, PDF_CTX);
+  assert.deepEqual(
+    v.extracted.facts.dates.map((d) => d.date.value),
+    ['2027-08-30', '2027-09-01'],
+  );
+  assert.deepEqual(v.blanked.filter((b) => b.where.startsWith('facts.dates')), [{ where: 'facts.dates.2.date', problem: 'mismatch' }]);
+});

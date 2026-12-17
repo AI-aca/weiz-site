@@ -2012,3 +2012,24 @@ test('재작업 하위 호환: sections 를 주지 않으면 결과가 지금과
   assert.ok(r.hits.every((h) => h.field !== 'heading'));
   assert.deepEqual(aiTextCheck({ ...draft, sections: undefined }), r);
 });
+
+// ── 자료로 만들기 실제 시험 1판(F11): 2글자 학사 낱말은 자료의 복합어(개강일)로 허용 ─────────
+
+test('1판 F11: 자료에 "개강일"만 있어도 학사 낱말 "개강"은 허용(allowTermWords) · 자료에 없으면 계속 막음', () => {
+  const SRC = [{ source: '자료', text: '[가짜] 봄 학기 반 안내\n| 반 | 과목 | 개강일 |' }];
+  const draft = { title: '봄 학기 개강 반 안내', summary: '봄 학기 개강 반을 안내합니다.', body: '개강을 앞둔 반을 소개합니다.' };
+  const ok = aiTextCheck(draft, { allowTermWords: true, allowTerms: SRC });
+  assert.equal(ok.passed, true, JSON.stringify(ok.hits));
+  assert.deepEqual([...new Set(ok.allowed.map((a) => `${a.token}:${a.source}`))], ['개강:자료']);
+  // 자료에 개강 관련 낱말이 없으면 막음
+  const no = aiTextCheck(draft, { allowTermWords: true, allowTerms: [{ source: '자료', text: '[가짜] 봄 학기 반 안내 | 반 | 과목 |' }] });
+  assert.ok(no.hits.some((h) => h.rule === 'term_word' && h.level === 'block'));
+  // 숫자 · 날짜가 붙은 꼴은 자료에 있어도 막음
+  const num = aiTextCheck({ ...draft, title: '3월개강 반 안내' }, { allowTermWords: true, allowTerms: [{ source: '자료', text: '3월개강일 안내 개강일' }] });
+  assert.equal(num.passed, false);
+  // allowTermWords 가 없으면(relative_date) 그대로 막음
+  assert.equal(aiTextCheck(draft, { allowTerms: SRC }).passed, false);
+  // 학사 낱말이 아닌 2글자(학년 "초등")는 앞부분 일치로 허용하지 않음(3글자 규칙 그대로)
+  const grade = aiTextCheck({ ...draft, title: '초등 반 안내' }, { allowTermWords: true, allowTerms: [{ source: '자료', text: '초등부 개강일' }] });
+  assert.ok(grade.hits.some((h) => h.rule === 'grade' && h.match === '초등'));
+});
