@@ -155,6 +155,20 @@ export function storyFace(post: StoryFaceInput): StoryFace {
   return { kind: 'blank', text: storyKeyText(post) };
 }
 
+/** 숫자 칸 글자: 숫자(소수 · 쉼표 · 부호) + 짧은 단위 하나까지(6 · 92.5 · 1,200 · 95점 · 12명 · 3문항 · 1등급 · 80%) */
+const NUMERIC_CELL = /^[-+]?\d[\d,]*(\.\d+)?\s*(%|점|명|개|문항|등급|위|회|건|학년|반)?$/;
+
+/**
+ * 칸마다 숫자 칸인가(자료 줄의 빈 칸이 아닌 글자가 모두 숫자 꼴이고 하나 이상). 숫자 칸은 카드 표에서 가운데 정렬(card-table.css).
+ * 빌드 카드(PostCard.astro)와 브라우저 카드(client.ts fillTable)가 같은 판정을 쓴다.
+ */
+export function numericColumns(table: Pick<CardTablePreview, 'head' | 'rows'>): boolean[] {
+  return table.head.map((_, i) => {
+    const cells = table.rows.map((r) => (r[i] ?? '').trim()).filter(Boolean);
+    return cells.length > 0 && cells.every((c) => NUMERIC_CELL.test(c));
+  });
+}
+
 /** 표 머리 띠 오른쪽 글자 */
 export function tableCountText(table: Pick<CardTablePreview, 'totalRows'>): string {
   return `총 ${table.totalRows}건`;
