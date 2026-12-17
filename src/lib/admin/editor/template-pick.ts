@@ -3,7 +3,7 @@
  * 화면(screens/write.ts)과 단위 시험(__tests__/memo-fill.test.ts)이 같은 함수를 쓴다. DOM 에 기대지 않는다.
  */
 import { TEMPLATES, templateReady } from '../../post-template.ts';
-import { TEMPLATE_CODES, categoriesOf, type TemplateCode } from '../../posts.ts';
+import { TEMPLATE_CODES, categoriesOf, type PostType, type TemplateCode } from '../../posts.ts';
 
 /** 자주 쓰는 틀(A1): 맨 위에 이 순서로(학급개설안내 · 설명회 · 소식지 · 일반 공지). 모두 공지사항에 올라간다. */
 export const FREQUENT_TEMPLATES: readonly TemplateCode[] = ['class_open', 'event_notice', 'newsletter', 'general_notice'];
@@ -51,4 +51,21 @@ export function templateCategory(template: TemplateCode | null): string | null {
   if (!template) return null;
   const t = TEMPLATES[template];
   return t.categoryLabel && categoriesOf(t.type).includes(t.categoryLabel) ? t.categoryLabel : null;
+}
+
+/**
+ * 틀 고르기 "센터 이야기에 올라가는 글" 묶음의 [센터 이모저모] 카드(원장님 승인 2026-12-17 Item 152): 틀이 없는 분류라
+ * 지금까지의 직접 쓰기 화면(센터 이야기 글쓰기 #new)으로 가되, 분류 칸을 센터 이모저모로 정해 둔 채 연다(바꿀 수 있음).
+ */
+export const DIRECT_STORY_CATEGORY = '센터 이모저모';
+
+/** 센터 이모저모 카드 주소: 센터 이야기 직접 쓰기 + ?category=(분류) */
+export function directStoryHref(category: string = DIRECT_STORY_CATEGORY): string {
+  return `/admin/stories/?category=${encodeURIComponent(category)}#new`;
+}
+
+/** 직접 쓰기 주소의 ?category= 값이 그 영역의 분류 목록에 있으면 그 값, 없거나 목록 밖이면 null(지금처럼 빈 칸) */
+export function presetCategory(search: string, type: PostType): string | null {
+  const v = new URLSearchParams(search).get('category');
+  return v && categoriesOf(type).includes(v) ? v : null;
 }

@@ -9,8 +9,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { lazySupabase } from '../../lib/lazy-data';
 import { eventWhenText, toPostEvent, type PostEvent } from '../../lib/post-event';
+import { pickListEvents, recentSince } from './events-pick';
 
 export { eventReserveHref } from '../../lib/post-event';
+export { RECENT_PAST_DAYS, eventThumbFiles, eventThumbs, pickListEvents, recentSince, type EventThumbName } from './events-pick';
 
 // ── 조회 ────────────────────────────────────────────────
 
@@ -40,22 +42,23 @@ export function toEvent(r: Record<string, unknown>): EventRow | null {
 const rows = (data: unknown[]): EventRow[] => data.map((r) => toEvent(r as Record<string, unknown>)).filter((e): e is EventRow => e !== null);
 
 /**
- * 다가오는 설명회(event_at >= 지금), 가까운 순. DB 연결이 없으면 빈 목록.
+ * 목록에 보일 일정(pickListEvents — 다가오는 일정 + 끝난 지 30일 안 일정). DB 연결이 없으면 빈 목록.
+ * 조회는 "끝난 시각(없으면 시작 시각)이 30일 전 뒤"인 공개 일정만 받고, 차례 · 개수는 pickListEvents 가 정한다(다가오는 일정이 지난 일정보다 앞).
  * 조회가 실패하면(오류 응답 · 네트워크 끊김) 던진다 — "설명회 없음"(빈 목록)과 구분해, 부르는 쪽(EventList)이 못 읽음 글을 보이게(채점 #153 C).
  */
-export async function fetchUpcomingEvents(limit?: number): Promise<EventRow[]> {
+export async function fetchListEvents(limit?: number): Promise<EventRow[]> {
   const sb = await client();
   if (!sb) return [];
-  let query = sb
+  const now = Date.now();
+  const since = recentSince(now);
+  const { data, error } = await sb
     .from('events')
     .select(EVENT_COLUMNS)
     .eq('is_visible', true)
-    .gte('event_at', new Date().toISOString())
+    .or(`ends_at.gte.${since},event_at.gte.${since}`)
     .order('event_at', { ascending: true });
-  if (limit) query = query.limit(limit);
-  const { data, error } = await query;
   if (error) throw new Error(`설명회 조회 실패: ${error.message}`);
-  return data ? rows(data) : [];
+  return pickListEvents(data ? rows(data) : [], now, limit);
 }
 
 /**

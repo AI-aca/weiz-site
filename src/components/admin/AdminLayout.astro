@@ -3081,6 +3081,11 @@ const { title, active, bare = false } = Astro.props;
     border-color: var(--c-ink);
   }
 
+  /* 틀 없는 직접 쓰기 카드([센터 이모저모], Item 152)는 링크 — 틀 단추와 같은 모양으로 밑줄 없이 */
+  a.adm-tpl {
+    text-decoration: none;
+  }
+
   .adm-tpl[aria-pressed='true'] {
     border-color: var(--c-ink);
     box-shadow: inset 4px 0 0 var(--c-ink);

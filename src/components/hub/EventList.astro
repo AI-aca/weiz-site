@@ -1,13 +1,15 @@
 ---
 /**
- * 설명회 일정(docs/04 6절). 다가오는 설명회(event_at >= 지금)를 가까운 순으로.
+ * 설명회 및 간담회 일정(docs/04 6절). 아직 끝나지 않은 일정을 가까운 순으로, 그 뒤에 끝난 지 30일 안 일정을 최근 순으로(hub-data.ts pickListEvents,
+ * 원장님 승인 2026-12-17 Item 152 — 통합 메인 3건이 모자라면 지난 일정으로 채우고, /events/ 는 다 보인다).
  * - variant="hub": 통합 메인 #events, 최대 3개. 머리(제목 + "전체 보기 →")는 다른 카드 줄 구역과 같은 꼴(posts/card-row.css .crow-head, ui-audit b1)
  * - variant="page": /events 목록 전체. 주소에 ?id= 가 있으면 목록 대신 상세(EventDetail)가 보인다.
  * 로딩 중에는 고정 높이 스켈레톤(CLS 방지), 없으면 안내 문구.
  * - initial 을 주면(/events/ 목록) 빌드 때 읽은 다가오는 설명회로 목록(0건이면 안내 문구)을 먼저 그린다. 브라우저가 다시 조회해
  *   같은 마크업으로 바꾸므로 자료가 같으면 높이가 그대로다(스켈레톤 336px → 짧은 안내 문구로 아래 줄이 밀리던 CLS 0.165, 채점 N11).
  * - 카드(계획서 Ux8Kd3Rp6Tn2Wq5 묶음 4): 종류 · 주체 · 일시 · 제목 · 장소 + 아래 칸에 신청 상태 · 마감일(posts/card-event.ts, 공지 카드와 같은 글자).
- *   신청 받는 중이면 [참석 예약](글 링크 밖의 따로 된 링크). 카드를 누르면 정적 상세(/events/{id}/)를 같은 화면 위 바로 보기 창에,
+ *   신청 받는 중이면 [참석 예약](글 링크 밖의 따로 된 링크), 신청 마감이면 회색 알약 [마감], 끝난 일정이면 [완료](누르지 않는 표시 — Item 152).
+ *   카드 왼쪽 작은 사진: 공지 기본 사진 중 설명회 · 간담회(briefing) · 행사(event) a · b 를 그대로 쓴다(hub-data.ts eventThumbs, 새 사진 없음). 카드를 누르면 정적 상세(/events/{id}/)를 같은 화면 위 바로 보기 창에,
  *   [참석 예약]은 같은 창에 짧은 예약 양식(posts PostModal · reserve.ts)을 연다. 스크립트가 없으면 상세 · 예약 화면으로 그냥 이동한다.
  */
 import SkeletonBlock from '../common/SkeletonBlock.astro';
@@ -17,16 +19,16 @@ import { hubScopeLabel } from '../../lib/scope-label';
 import { EVENT_KIND_LABEL, eventState } from '../../lib/post-event';
 import { cardEventText } from '../posts/card-event';
 import '../posts/card-row.css';
-import { eventHref, eventOwnerLabel, eventReserveHref, formatEventDate, type EventRow } from './hub-data';
+import { eventHref, eventOwnerLabel, eventReserveHref, eventThumbFiles, eventThumbs, formatEventDate, type EventRow } from './hub-data';
 
 interface Props {
   variant: 'hub' | 'page';
   centers: readonly Pick<Center, 'id' | 'name'>[];
   /** 빌드 때 상세 페이지가 만들어진 설명회 id */
   builtIds: readonly string[];
-  /** hub: 빌드 때 다가오는 설명회가 있었는지. 없으면 칸을 감춘 채 그린다(디자인 A: 자료 0건 칸은 감춤). */
+  /** hub: 빌드 때 보일 일정(다가오는 일정 · 끝난 지 30일 안 일정)이 있었는지. 없으면 칸을 감춘 채 그린다(디자인 A: 자료 0건 칸은 감춤). */
   upcoming?: boolean;
-  /** 빌드 때 읽은 다가오는 설명회(가까운 순). 주면 스켈레톤 대신 목록 · 안내 문구를 먼저 그린다 */
+  /** 빌드 때 고른 목록 일정(events-build.ts getListedEvents 차례). 주면 스켈레톤 대신 목록 · 안내 문구를 먼저 그린다 */
   initial?: readonly EventRow[];
 }
 
@@ -35,6 +37,9 @@ const builtSet = new Set(builtIds);
 const names = Object.fromEntries(centers.map((c) => [c.id, c.name]));
 const limit = variant === 'hub' ? 3 : 0;
 const now = Date.now();
+const thumbs = initial ? eventThumbs(initial) : [];
+/** 오른쪽 회색 알약 글자: 신청 마감 = 마감, 끝난 일정 = 완료 */
+const doneText = (state: string) => (state === 'past' ? '완료' : '마감');
 ---
 
 <section
@@ -54,15 +59,15 @@ const now = Date.now();
       <header class="crow-head" data-motion="fade-up">
         <div>
           <p class="kicker">{hubScopeLabel(centers.length)}</p>
-          <h2 id="events-title" class="h-section events__title">설명회 일정</h2>
+          <h2 id="events-title" class="h-section events__title">설명회 및 간담회 일정</h2>
         </div>
-        <a class="more-link" href="/events/" aria-label="설명회 전체 보기">
+        <a class="more-link" href="/events/" aria-label="설명회 및 간담회 일정 전체 보기">
           전체 보기 <span aria-hidden="true">→</span>
         </a>
       </header>
     ) : (
       <h2 id="events-title" class="h-section events__title" data-motion="fade-up">
-        다가오는 설명회
+        일정 목록
       </h2>
     )
   }
@@ -72,7 +77,7 @@ const now = Date.now();
     variant === 'hub' && (
       <ul class="events__list" data-holder data-motion="stagger-list">
         <li class="events__skel">
-          <SkeletonBlock height={252} label="설명회 일정을 불러오는 중" />
+          <SkeletonBlock height={252} label="설명회 및 간담회 일정을 불러오는 중" />
         </li>
       </ul>
     )
@@ -82,20 +87,27 @@ const now = Date.now();
   <div data-holder data-motion="fade-up">
     {
       !initial ? (
-        <SkeletonBlock height={336} label="설명회 일정을 불러오는 중" />
+        <SkeletonBlock height={336} label="설명회 및 간담회 일정을 불러오는 중" />
       ) : initial.length === 0 ? (
         <p class="events__empty">예정된 설명회가 없습니다. 일정이 정해지면 이 페이지에 안내합니다.</p>
       ) : (
         <ul class="events__list">
-          {initial.map((e) => {
+          {initial.map((e, i) => {
             const state = eventState(e, now);
+            const img = eventThumbFiles(thumbs[i]);
             return (
               <li class="events__card">
                 <a class="events__item" href={eventHref(e.id, builtSet)}>
-                  <span class="events__kind">{EVENT_KIND_LABEL[e.kind]}</span>
-                  <span class="events__meta" data-db-text>{`${eventOwnerLabel(e.center_id, names)} · ${formatEventDate(e.event_at, e.ends_at)}`}</span>
-                  <span class="events__name" data-db-text>{e.title}</span>
-                  {variant === 'page' && e.location && <span class="events__place" data-db-text>{e.location}</span>}
+                  <picture class="events__thumb" data-card="thumb" data-thumb={thumbs[i]}>
+                    <source type="image/avif" srcset={img.avif} />
+                    <img src={img.webp} alt="" width="112" height="112" loading="lazy" decoding="async" />
+                  </picture>
+                  <span class="events__text">
+                    <span class="events__kind">{EVENT_KIND_LABEL[e.kind]}</span>
+                    <span class="events__meta" data-db-text>{`${eventOwnerLabel(e.center_id, names)} · ${formatEventDate(e.event_at, e.ends_at)}`}</span>
+                    <span class="events__name" data-db-text>{e.title}</span>
+                    {variant === 'page' && e.location && <span class="events__place" data-db-text>{e.location}</span>}
+                  </span>
                 </a>
                 <p class="events__foot">
                   <span class="events__state" data-card="state" data-state={state}>
@@ -104,6 +116,9 @@ const now = Date.now();
                   <a class="events__reserve" data-card="reserve" href={eventReserveHref(e)} hidden={state !== 'open'} aria-label={`${e.title} 참석 예약`}>
                     참석 예약
                   </a>
+                  <span class="events__done" data-card="done" data-state={state} hidden={state === 'open'} aria-hidden="true">
+                    {doneText(state)}
+                  </span>
                 </p>
               </li>
             );
@@ -121,14 +136,21 @@ const now = Date.now();
   <template data-tpl-item>
     <li class="events__card">
       <a class="events__item">
-        <span class="events__kind" data-f="kind"></span>
-        <span class="events__meta" data-f="meta"></span>
-        <span class="events__name" data-f="title"></span>
-        <span class="events__place" data-f="place"></span>
+        <picture class="events__thumb" data-card="thumb">
+          <source type="image/avif" />
+          <img alt="" width="112" height="112" loading="lazy" decoding="async" />
+        </picture>
+        <span class="events__text">
+          <span class="events__kind" data-f="kind"></span>
+          <span class="events__meta" data-f="meta"></span>
+          <span class="events__name" data-f="title"></span>
+          <span class="events__place" data-f="place"></span>
+        </span>
       </a>
       <p class="events__foot">
         <span class="events__state" data-card="state"></span>
         <a class="events__reserve" data-card="reserve" href="/reserve/?type=event">참석 예약</a>
+        <span class="events__done" data-card="done" aria-hidden="true" hidden></span>
       </p>
     </li>
   </template>
@@ -145,11 +167,14 @@ const now = Date.now();
     eventHref,
     eventOwnerLabel,
     eventShown,
-    fetchUpcomingEvents,
+    eventThumbFiles,
+    eventThumbs,
+    fetchListEvents,
     fillTemplate,
     formatEventDate,
     whenNear,
     type EventRow,
+    type EventThumbName,
   } from './hub-data';
   import { LAZY_DEADLINE_MS, afterFirstScreen } from '../../lib/lazy-data';
   import { EVENT_KIND_LABEL, eventReserveHref, eventState } from '../../lib/post-event';
@@ -157,7 +182,7 @@ const now = Date.now();
 
   /** 자리 상자 기다림 글(겹침 점검 5번): 조회가 이만큼 지나도 안 끝나면 보인다 */
   const WAIT_MS = 3000;
-  const WAIT_TEXT = '설명회 일정을 불러오는 중입니다.';
+  const WAIT_TEXT = '설명회 및 간담회 일정을 불러오는 중입니다.';
   const FAIL_TEXT = '일정을 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.';
 
   /** 카드 모양을 한 번만 넣는다(통합 메인 — 렌더를 막는 CSS 에 더하지 않게) */
@@ -170,7 +195,7 @@ const now = Date.now();
     document.head.append(style);
   };
 
-  /** 카드 아래 칸: 신청 상태 · 마감일 · [참석 예약](지금 시각으로 판정) */
+  /** 카드 아래 칸: 신청 상태 · 마감일 · 오른쪽 [참석 예약] 또는 회색 알약 [마감] · [완료](지금 시각으로 판정) */
   const judge = (li: HTMLElement, e: EventRow) => {
     const state = eventState(e, Date.now());
     const text = li.querySelector<HTMLElement>('[data-card="state"]');
@@ -184,6 +209,22 @@ const now = Date.now();
       btn.href = eventReserveHref(e);
       btn.setAttribute('aria-label', `${e.title} 참석 예약`);
     }
+    const done = li.querySelector<HTMLElement>('[data-card="done"]');
+    if (done) {
+      done.hidden = state === 'open';
+      done.textContent = state === 'past' ? '완료' : '마감';
+      done.dataset.state = state;
+    }
+  };
+
+  /** 카드 왼쪽 작은 사진(공지 기본 사진 재사용, 장식 — alt 빈 값) */
+  const thumb = (li: HTMLElement, name: EventThumbName) => {
+    const pic = li.querySelector<HTMLElement>('[data-card="thumb"]');
+    if (!pic) return;
+    const f = eventThumbFiles(name);
+    pic.dataset.thumb = name;
+    pic.querySelector('source')?.setAttribute('srcset', f.avif);
+    pic.querySelector('img')?.setAttribute('src', f.webp);
   };
 
   const root = document.querySelector<HTMLElement>('[data-event-list]');
@@ -203,9 +244,11 @@ const now = Date.now();
 
       const draw = async () => {
         // 감춘 센터의 일정은 뺀다(hub-data.ts eventShown). 통합 메인은 카드 모양(events-card.css)을 이때 넣는다(/events/ 는 페이지가 가져옴)
-        const [rows] = await Promise.all([fetchUpcomingEvents(limit), isPage ? null : cardCss()]);
-        const events = rows.filter((e) => eventShown(e.center_id, names));
-        // 통합 메인: 다가오는 설명회가 없으면 칸을 감춘다(디자인 A). /events 는 안내 문구.
+        // 다가오는 일정 먼저, 그 뒤 끝난 지 30일 안 일정(fetchListEvents → pickListEvents). 감춘 센터 일정을 빼고 나서 개수를 자른다
+        const [rows] = await Promise.all([fetchListEvents(), isPage ? null : cardCss()]);
+        const shown = rows.filter((e) => eventShown(e.center_id, names));
+        const events = limit ? shown.slice(0, limit) : shown;
+        // 통합 메인: 보일 일정(다가오는 · 최근 지난)이 없으면 칸을 감춘다(디자인 A). /events 는 안내 문구.
         if (!isPage) root.hidden = events.length === 0;
         if (events.length === 0) {
           const empty = fillTemplate(tpl('empty'), {});
@@ -220,7 +263,8 @@ const now = Date.now();
         }
         const list = fillTemplate(tpl('list'), {});
         const ul = list.querySelector('ul')!;
-        for (const e of events) {
+        const thumbs = eventThumbs(events);
+        for (const [i, e] of events.entries()) {
           const item = fillTemplate(tpl('item'), {
             kind: EVENT_KIND_LABEL[e.kind],
             meta: `${eventOwnerLabel(e.center_id, names)} · ${formatEventDate(e.event_at, e.ends_at)}`,
@@ -229,6 +273,7 @@ const now = Date.now();
           });
           item.querySelector<HTMLAnchorElement>('a')!.href = eventHref(e.id, built);
           const li = item.querySelector<HTMLElement>('li')!;
+          thumb(li, thumbs[i]);
           judge(li, e);
           ul.append(item);
         }
@@ -240,7 +285,7 @@ const now = Date.now();
         root.dataset.loaded = '1';
       };
       // 조회가 오래 멈추면(채점 #145 재채점 2번 — 글자 없는 회색 상자만 27초) 자리 상자 안에 보이는 글을 띄운다: 3초(WAIT_MS) 뒤 기다림 글,
-      // 시간 한계(LAZY_DEADLINE_MS, data-loaded="timeout" 과 같은 때) · 조회 실패(오류 응답 · 네트워크 끊김 — fetchUpcomingEvents 가 던짐)면 못 읽었다는 글.
+      // 시간 한계(LAZY_DEADLINE_MS, data-loaded="timeout" 과 같은 때) · 조회 실패(오류 응답 · 네트워크 끊김 — fetchListEvents 가 던짐)면 못 읽었다는 글.
       // 실패해도 구역은 남는다(빈 목록이 아니므로 감추지 않음). 조회는 됐는데 0건이면 전처럼 칸을 감춘다(통합 메인) · 안내 문구(/events/). 보통 때(3초 안)는 아무 글도 보이지 않는다.
       // 상자 높이는 그대로(글은 상자 안 가운데, 모양은 인라인 — 렌더를 막는 CSS 에 더하지 않음). 늦게라도 읽히면 draw 가 상자째 카드로 바꾼다.
       const note = (text: string) => {

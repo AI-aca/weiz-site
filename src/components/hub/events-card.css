@@ -4,16 +4,42 @@
  * 통합 메인은 카드를 스크립트가 그리므로 그릴 때 넣는다(EventList 스크립트 ?inline — 통합 메인 렌더를 막는 CSS 예산 16KB, docs/09).
  * EventList 의 범위 지정 스타일(.events__item[data-astro-cid-…])보다 앞서도록 .events 를 앞에 붙인다.
  */
+/* 왼쪽 작은 사진 + 오른쪽 글(Item 152): 1023 까지는 위 줄 왼쪽 72px 정사각 사진 + 오른쪽 종류 · 일시 · 제목, 아래 상태 · 단추 줄은 카드 폭 전체.
+   1024 부터는 112px 사진이 카드 왼쪽에서 위 · 아래 칸을 걸쳐 서고, 글과 아래 줄이 그 오른쪽(아래) */
 .events .events__item {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: flex-start;
+  gap: 14px;
   min-height: 84px;
   padding: 16px 18px;
   border: 1px solid var(--c-line);
   border-radius: var(--radius);
   background: var(--c-surface);
   text-decoration: none;
+}
+
+.events .events__thumb {
+  flex: none;
+  width: 72px;
+  height: 72px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--c-bg-tint);
+}
+
+.events .events__thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.events .events__text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
 }
 
 .events .events__item:hover {
@@ -119,6 +145,57 @@
   text-decoration: none;
 }
 
-.events .events__reserve[hidden] {
+.events .events__reserve[hidden],
+.events .events__done[hidden] {
   display: none;
+}
+
+/* 신청 마감 [마감] · 끝난 일정 [완료]: [참석 예약] 자리의 누르지 않는 회색 알약(링크 아님 — 글자는 왼쪽 상태 문구가 읽힌다) */
+.events .events__done {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-pill);
+  background: var(--c-bg-alt);
+  color: var(--c-muted);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+@media (min-width: 1024px) {
+  .events .events__card {
+    position: relative;
+  }
+
+  .events .events__item,
+  .events .events__foot {
+    padding-left: 148px;
+  }
+
+  .events .events__thumb {
+    position: absolute;
+    z-index: 1;
+    top: 17px;
+    left: 19px;
+    width: 112px;
+    height: 112px;
+  }
+
+  /* 아래 줄 점선은 사진 오른쪽부터(사진 밑을 지나가지 않게) */
+  .events .events__foot {
+    position: relative;
+    border-top-color: transparent;
+  }
+
+  .events .events__foot::before {
+    content: '';
+    position: absolute;
+    top: -1px;
+    right: 18px;
+    left: 148px;
+    border-top: 1px dashed var(--c-line-strong);
+  }
 }

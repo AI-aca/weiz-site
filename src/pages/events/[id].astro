@@ -34,7 +34,7 @@ const description = `${eventOwnerLabel(event.center_id, names)} 설명회 · ${p
 ---
 
 {/* 같은 설명회의 안내 글이 있으면 그 글 주소가 canonical(점검 M9) — 두 주소가 서로 자기 주소를 내세우지 않게. sitemap 도 같은 기준(sitemap.mjs) */}
-<HubLayout title={`${event.title} | 설명회 | ${BRAND}`} description={description} seo={notice ? { canonical: postPath(notice) } : undefined}>
+<HubLayout title={`${event.title} | 설명회 및 간담회 일정 | ${BRAND}`} description={description} seo={notice ? { canonical: postPath(notice) } : undefined}>
   <EventJsonLd slot="head" events={[event]} centers={centers} pagePath={`/events/${event.id}/`} />
   <EventFonts slot="head" event={event} names={names} />
   <div class="event-page">

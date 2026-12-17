@@ -5,7 +5,7 @@
  */
 import { getCenters } from '../../lib/centers';
 import { getSupabase } from '../../lib/supabase';
-import { EVENT_COLUMNS, eventShown, toEvent, type EventRow } from './hub-data';
+import { EVENT_COLUMNS, eventShown, pickListEvents, toEvent, type EventRow } from './hub-data';
 
 let cache: Promise<EventRow[]> | undefined;
 
@@ -32,4 +32,12 @@ async function load(): Promise<EventRow[]> {
 export function getBuiltEvents(): Promise<EventRow[]> {
   cache ??= load();
   return cache;
+}
+
+/**
+ * 빌드 때 일정 목록(통합 메인 #events · /events/)에 보일 일정: 다가오는 일정 먼저, 그 뒤 끝난 지 30일 안 일정(hub-data.ts pickListEvents —
+ * 브라우저가 다시 조회해 그리는 목록과 같은 조건 · 차례). limit 는 통합 메인 3건.
+ */
+export async function getListedEvents(now: number, limit?: number): Promise<EventRow[]> {
+  return pickListEvents(await getBuiltEvents(), now, limit);
 }
