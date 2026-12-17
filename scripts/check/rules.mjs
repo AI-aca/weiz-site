@@ -7,6 +7,7 @@ import path from 'node:path';
 import { BANNED_PHRASES } from '../../src/lib/content-rules.ts';
 import { PROMPT_MARKER } from '../../supabase/functions/_shared/prompt-marker.ts';
 import { checkRemovedFeatures, isRemovedFeaturesTarget } from './removed-features.mjs';
+import { checkInvokeSignal, checkSupabaseTimeout, isInvokeTarget } from './fetch-timeout.mjs';
 import { findExaggeration } from '../../src/lib/tone.ts';
 
 /** banned-phrases 가 보지 않는 목록 파일(금지 · 과장 낱말을 그대로 적은 곳) */
@@ -455,6 +456,20 @@ export const rules = [
       }
       return findings;
     },
+  },
+  {
+    // 연결 시간 제한(2026-12-17): 공통 10초가 서버 함수에 다시 걸리면 실패. scripts/check/fetch-timeout.mjs
+    id: 'supabase-timeout',
+    scope: 'src',
+    applies: (f) => f === 'src/lib/supabase.ts',
+    check: checkSupabaseTimeout,
+  },
+  {
+    // 서버 함수 부르기에는 부르는 쪽 제한(signal)과 늦음 안내. scripts/check/fetch-timeout.mjs
+    id: 'fn-invoke-signal',
+    scope: 'src',
+    applies: isInvokeTarget,
+    check: checkInvokeSignal,
   },
   {
     // 없앤 기능 낱말(카카오톡 상담 · 수강신청 · 수강후기 · 시간표 · 내신분석 칸): 문서(HANDOFF · AGENTS · docs) · 코드 문자열 · 빌드된 화면. scripts/check/removed-features.mjs

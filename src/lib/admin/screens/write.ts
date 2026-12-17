@@ -113,7 +113,8 @@ import { aiCoverPanel } from '../editor/ai-cover';
 import { buildImageRequest } from '../ai-image';
 import { previewPane, redrawPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
-import { AI_INPUT_LIMITS, CLASS_LOOK_LIMITS } from '../../ai-guard';
+import { AI_INPUT_LIMITS, CLASS_LOOK_LIMITS, type AllowSource } from '../../ai-guard';
+import { checkRecentAiRun, type RecoverFound } from '../ai-recover';
 import {
   AI_TEXT,
   aiTemplate,
@@ -266,6 +267,15 @@ interface WState {
 }
 
 /** 검사에 걸린 곳: 문구 + 초점을 줄 칸(data-field) + 고칠 걸음 */
+/** 끊긴 AI 요청 되찾기 상태(../ai-recover.ts — 화면 메모리에만) */
+interface AiRecover {
+  kind: 'started' | 'lost';
+  note: string;
+  request: AiRequest;
+  names: string[];
+  allowTerms: AllowSource[];
+}
+
 interface Problem {
   message: string;
   field?: string;
@@ -520,7 +530,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     names: string[];
     /** 자료로 만들기에서 온 문장(W-H) — 새로 고침 뒤에도 기기 보관본의 ai.from 으로 안다 */
     fromExtract: boolean;
-  } = { memo: '', again: '', attempts: 0, left: AI_TRIES, runIds: [], result: null, lastRequest: null, busy: false, used: null, usedRequest: null, sourcesSaved: false, answers: noAnswers(), asks: [], askFirst: false, names: [], fromExtract: false };
+    /**
+     * 통신 끊김 · 시간 초과 뒤 되찾기(계획서 Kq7Vm2Rx9Tn4Wb8, ../ai-recover.ts) — 화면 메모리에만(collect() 에 넣지 않음).
+     * started = 서버가 아직 만드는 중([AI 로 글 만들기]를 숨기고 [결과 불러오기]만), lost = 기록을 못 찾음([결과 불러오기]를 함께 보임).
+     * request · names · allowTerms 는 끊긴 요청 그대로(맞대기 · 화면 재검사에 쓴다)
+     */
+    recover: AiRecover | null;
+    /** 되찾은 뒤 결과 위 한 줄(불러옴 · 앞선 요청 걸림 · 실패) */
+    recoverNotice: string;
+  } = { memo: '', again: '', attempts: 0, left: AI_TRIES, runIds: [], result: null, lastRequest: null, busy: false, used: null, usedRequest: null, sourcesSaved: false, answers: noAnswers(), asks: [], askFirst: false, names: [], fromExtract: false, recover: null, recoverNotice: '' };
   /**
    * 입시정보(admission_info) 화면 메모리: 참고 자료(붙여 넣은 모집 요강 — 기기 보관본 · template_data 에 넣지 않음, 메모와 같은 원칙)와
    * [공개] 전 노란 표시 확인 칸(저장하지 않는 화면 확인 — 입시정보 계획서 1-F). 메모는 ai.memo 를 같이 쓴다.
@@ -2402,9 +2420,27 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         askSlot,
       ),
     );
+    // 끊긴 요청을 되찾은 뒤 한 줄(결과 위) · 결과 · [결과 불러오기](서버 기록만 읽음 — AI 를 부르지 않음)
+    if (ai.recoverNotice) scope.append(h('p', { class: 'adm-progress__t', role: 'status', 'data-ai-recover-notice': '' }, ai.recoverNotice));
     if (r) scope.append(aiResult(r));
-    // 만들기 · 다시 만들기 버튼: 남은 횟수가 있고, 지금 다시 눌러도 되는 상태일 때만
-    const blocked = r?.kind === 'failed' && !canRetry(r.reason);
+    const rc = ai.recover;
+    if (rc) {
+      scope.append(
+        h(
+          'div',
+          { class: 'adm-ai__make', 'data-ai-recover': rc.kind },
+          h('p', { class: rc.kind === 'started' ? 'adm-return-box' : 'adm-help', role: 'status', 'data-ai-recover-note': '' }, rc.note),
+          h(
+            'button',
+            // 만드는 중이고 결과 상자의 진한 단추([이 글 쓰기])가 없을 때만 진하게(진한 단추 하나)
+            { type: 'button', class: `adm-btn${rc.kind === 'started' && (!r || r.kind === 'failed') ? ' adm-btn--primary' : ''}`, 'data-action': 'ai-recover', onclick: () => void checkRecover() },
+            AI_TEXT.recoverBtn,
+          ),
+        ),
+      );
+    }
+    // 만들기 · 다시 만들기 버튼: 남은 횟수가 있고, 지금 다시 눌러도 되는 상태일 때만. 앞선 요청을 서버가 아직 만드는 중이면 숨긴다(두 번 과금 막음)
+    const blocked = (r?.kind === 'failed' && !canRetry(r.reason)) || rc?.kind === 'started';
     if (ai.left > 0 && !blocked) {
       const box = h('div', { class: 'adm-ai__make' });
       if (last) {
@@ -3029,8 +3065,24 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     setBusy(true);
     const busyNote = root.querySelector<HTMLElement>('[data-ai-busy]');
     if (busyNote) busyNote.hidden = false;
+    const sent = { request, names, allowTerms };
+    // 부르기 전에 최근 기록을 먼저 본다(읽기만 — 계획서 Kq7Vm2Rx9Tn4Wb8 4-1 ②): 앞선 요청을 서버가 아직 만드는 중이면 부르지 않고 기다리게,
+    // 이 화면이 받지 못한 같은 요청의 글이 있으면 부르지 않고 그 글을 쓴다. 걸림 · 실패로 끝난 줄은 횟수만 맞추고 그대로 부른다
+    const before = takeRecovered(await findRecent(sent), sent);
+    if (before === 'passed' || before === 'started' || ai.left === 0) return endRecover(before);
+    ai.recover = null;
     // 입시정보 · 학급개설안내는 서버와 같은 문맥(허용 낱말 · 학사 낱말 · 입시정보는 일반어 · 틀 길이)으로 화면에서 다시 검사한다(PR #118 권고 1)
-    const result = await callAiWrite(ctx.supabase, request, names, undefined, ai.answers, tpl === 'admission_info' || tpl === 'class_open' ? { template: tpl, allowTerms } : undefined);
+    const result = await callAiWrite(ctx.supabase, request, names, undefined, ai.answers, recoverOpts(tpl, allowTerms));
+    ai.recoverNotice = '';
+    // 응답을 받지 못함(통신 오류 · 시간 초과 — 기록 번호 없음): 서버는 만들었을 수 있으니 기록을 한 번 읽어 본다(4-1 ①)
+    if (result.kind === 'failed' && result.run_id === null && (result.reason === 'timeout' || result.reason === 'error')) {
+      if (busyNote) busyNote.textContent = AI_TEXT.recoverChecking;
+      const found = await findRecent(sent);
+      const after = takeRecovered(found, sent);
+      if (after === 'passed' || after === 'started') return endRecover(after);
+      // 기록이 없거나(기록 시작 전에 끊김) 읽지 못함: 실패 화면 그대로 + [결과 불러오기]
+      if (after === 'none') ai.recover = { kind: 'lost', note: found.status === 'error' ? AI_TEXT.recoverError : AI_TEXT.recoverNone, ...sent };
+    }
     ai.busy = false;
     if (result.kind === 'confirm') {
       // 서버가 더 찾은 의심: 물음에 더하고 멈춘다(AI 를 부르지 않았고 횟수도 쓰지 않음)
@@ -3056,6 +3108,71 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (step !== 'make') return;
     draw();
     root.querySelector<HTMLElement>('[data-ai-result-title]')?.focus();
+  }
+
+  // ── 끊긴 요청 되찾기(계획서 Kq7Vm2Rx9Tn4Wb8 — ../ai-recover.ts). 학급개설안내 · 입시정보(같은 길의 설명회 포함). 서버 기록을 읽기만 한다.
+  /** 화면 재검사 문맥(callAiWrite 와 같은 값) */
+  const recoverOpts = (tpl: AiRequestTemplate, allowTerms: AllowSource[]) => (tpl === 'admission_info' || tpl === 'class_open' ? { template: tpl, allowTerms } : undefined);
+  /** 이 사람 · 이 틀 · 이 센터 · 이 글의 최근 기록(이 화면이 받은 기록 번호는 빼고) */
+  const findRecent = (s: Pick<AiRecover, 'request' | 'names' | 'allowTerms'>): Promise<RecoverFound> =>
+    checkRecentAiRun(ctx.supabase, { userId: ctx.admin.id, request: s.request, seenRunIds: ai.runIds, names: s.names, answers: ai.answers, opts: recoverOpts(s.request.template, s.allowTerms) });
+  /**
+   * 기록 판정을 화면 상태에 반영한다. passed = 되찾은 글을 결과로(횟수 · 기록 번호도 받은 것처럼), started = 기다림 상태,
+   * other = 앞선 요청이 걸림 · 실패로 끝남(초안 없이 기록 번호 · 남은 횟수만), none = 반영할 것 없음(읽지 못함 포함)
+   */
+  function takeRecovered(found: RecoverFound, s: Pick<AiRecover, 'request' | 'names' | 'allowTerms'>): 'passed' | 'started' | 'other' | 'none' {
+    const sent = { request: s.request, names: s.names, allowTerms: s.allowTerms };
+    if (found.status === 'passed') {
+      ai.attempts += 1;
+      ai.runIds.push(found.run_id);
+      ai.left = found.tries_left ?? Math.max(0, AI_TRIES - ai.attempts);
+      ai.lastRequest = s.request;
+      ai.again = '';
+      ai.result = found.result;
+      ai.recover = null;
+      ai.recoverNotice = AI_TEXT.recoverPassed;
+      return 'passed';
+    }
+    if (found.status === 'started') {
+      ai.recover = { kind: 'started', note: AI_TEXT.recoverStarted, ...sent };
+      // "다시 누르세요" 실패 상자는 지금 다시 누를 수 없으므로 내린다
+      if (ai.result?.kind === 'failed') ai.result = null;
+      ai.recoverNotice = '';
+      return 'started';
+    }
+    if (found.status === 'finished_other') {
+      ai.runIds.push(found.run_id);
+      // 걸림은 횟수를 쓴 시도(정상 응답의 걸림과 같게), 실패는 세지 않는다 — 저장된 글은 서버 기록 수로 맞춘다
+      if (found.outcome === 'rejected') ai.attempts += 1;
+      ai.left = found.tries_left ?? Math.max(0, AI_TRIES - ai.attempts);
+      ai.recover = null;
+      ai.recoverNotice = found.outcome === 'rejected' ? AI_TEXT.recoverRejected : AI_TEXT.recoverFailed;
+      return 'other';
+    }
+    return 'none';
+  }
+  /** 되찾기로 끝낼 때: 잠금을 풀고 다시 그린 뒤 초점(되찾은 글 → 결과 제목, 기다림 → [결과 불러오기]) */
+  function endRecover(kind: 'passed' | 'started' | 'other' | 'none'): void {
+    ai.busy = false;
+    setBusy(false);
+    if (step !== 'make') return;
+    draw();
+    const target = kind === 'started' ? '[data-action="ai-recover"]' : '[data-ai-result-title]';
+    root.querySelector<HTMLElement>(target)?.focus();
+  }
+  /** [결과 불러오기]: 서버 함수를 부르지 않고 기록만 다시 읽는다(비용 0 — 4-1 ③) */
+  async function checkRecover(): Promise<void> {
+    const rc = ai.recover;
+    if (ai.busy || !rc) return;
+    ai.busy = true;
+    setBusy(true);
+    const note = root.querySelector<HTMLElement>('[data-ai-recover-note]');
+    if (note) note.textContent = AI_TEXT.recoverChecking;
+    const found = await findRecent(rc);
+    const got = takeRecovered(found, rc);
+    // 아직 없음 · 읽지 못함: 기다림이 풀려 [AI 로 글 만들기]가 다시 보인다(3분 지난 started 도 여기로)
+    if (got === 'none') ai.recover = { kind: 'lost', note: found.status === 'error' ? AI_TEXT.recoverError : AI_TEXT.recoverNone, request: rc.request, names: rc.names, allowTerms: rc.allowTerms };
+    endRecover(got === 'none' ? 'started' : got);
   }
 
   /**

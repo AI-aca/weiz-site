@@ -17,7 +17,7 @@
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import { MANAGER, ROOT, checkScreen, mock } from './mock.mjs';
+import { MANAGER, ROOT, SLOW_MS, checkScreen, mock, slow } from './mock.mjs';
 import { checkBar, request, stepNow, waitDrawn } from './write.e2e.mjs';
 import { fakePhotos, passMask } from './photo-mask.e2e.mjs';
 import { LOOK_TEXT } from '../ai-look.ts';
@@ -244,6 +244,25 @@ export async function lookWriteScenarios({ scenario, newPage, ref, base }) {
       await shot(page, `result-again-${width}.png`);
     });
   }
+
+  // 2026-12-17: 연결의 공통 10초 제한이 서버 함수에도 걸려 [AI 로 글 만들기]가 10.0초에 끊기던 것(실제 화면 확인) — 되묻기 · 답 응답 둘 다 늦게
+  await scenario(`수업 살펴보기 AI 360px 늦은 응답(${SLOW_MS / 1000}초씩): 되묻기 → 답 → 글을 끊지 않고 받는다`, async () => {
+    const page = await newPage(360);
+    await fakeImages(page);
+    const answer = { first: questions(), answers: draft() };
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [lookRow(83, {}, { activities: [] })], post_sources: [] }, functions: { 'ai-write': slow((b) => answer[b.step]) } });
+    await openMake(page, base, 83);
+    await make(page);
+    await page.locator('[data-look-ask], [data-ai-result]').first().waitFor({ timeout: SLOW_MS + 20_000 });
+    assert.equal(await page.locator('[data-ai-result]').count(), 0, '되묻기 대신 결과 상자(늦음 · 실패)가 보임');
+    await page.locator('[data-look-q="q1"] [data-look-choice="1"]').click();
+    await page.locator('[data-look-q="q2"] [data-look-own-input]').fill('[가짜] 얼음이 10분 만에 녹았다');
+    await page.locator('[data-look-use]').click();
+    await page.locator('[data-ai-result]').waitFor({ timeout: SLOW_MS + 20_000 });
+    assert.equal(await page.locator('[data-ai-result]').getAttribute('data-ai-result'), 'passed', await page.locator('[data-ai-result]').innerText());
+    assert.deepEqual(calls(log).map((b) => b.step), ['first', 'answers']);
+    assert.equal(log.filter((l) => l.method === 'FN-ABORTED').length, 0, '화면이 서버 함수 요청을 먼저 끊음');
+  });
 
   // 3. 모두 건너뛰기 → 짧은 글
   await scenario('수업 살펴보기 AI 360px 되묻기 모두 건너뛰기 → 짧은 글 안내', async () => {

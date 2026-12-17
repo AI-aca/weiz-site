@@ -567,6 +567,12 @@ const { title, active, bare = false } = Astro.props;
     cursor: pointer;
   }
 
+  /* 사진 [바꾸기] 중에는 막힘(editor/photos.ts — 입력 disabled) — 막힌 단추와 같은 모양 */
+  .adm-file-btn[aria-disabled='true'] {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
   /* 포커스 테두리는 다른 누르는 것과 같게(전역 :focus-visible — 골드 2px, 2px 띄움) */
   .adm-file-btn:has(+ .adm-file-input:focus-visible) {
     outline: 2px solid var(--c-accent);

@@ -7,6 +7,13 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { plainServerText } from './dom.ts';
 
 export const FUNCTION_NAME = 'invite-admin';
+/**
+ * 기다리는 시간. 초대는 Auth 가 메일을 보내느라 몇 초 걸린다(예전에는 연결 공통 10초에 묶여 있었음).
+ * 연결의 서버 함수 바닥 제한(../supabase.ts FUNCTION_TIMEOUT_MS 160초)보다 짧게 — 넘으면 ACCOUNTS_LATE_TEXT.
+ */
+export const ACCOUNTS_WAIT_MS = 30_000;
+/** 늦음 안내: 서버가 이미 처리했을 수 있어 목록을 먼저 보게 한다 */
+export const ACCOUNTS_LATE_TEXT = '응답이 늦어 멈췄습니다. 처리됐을 수 있으니 목록을 새로 고쳐 확인한 뒤 다시 해 주세요.';
 
 export interface AccountRow {
   id: string;
@@ -45,8 +52,20 @@ async function messageOf(error: unknown): Promise<string> {
   return msg ? plainServerText(msg) : '요청을 처리하지 못했습니다.';
 }
 
-export async function callAccounts<T>(supabase: SupabaseClient, body: AccountRequest): Promise<T> {
-  const { data, error } = await supabase.functions.invoke(FUNCTION_NAME, { body });
-  if (error) throw new Error(await messageOf(error));
-  return data as T;
+export async function callAccounts<T>(supabase: SupabaseClient, body: AccountRequest, waitMs: number = ACCOUNTS_WAIT_MS): Promise<T> {
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ctrl.abort();
+  }, waitMs);
+  try {
+    const { data, error } = await supabase.functions.invoke(FUNCTION_NAME, { body, signal: ctrl.signal });
+    if (error) throw new Error(timedOut ? ACCOUNTS_LATE_TEXT : await messageOf(error));
+    return data as T;
+  } catch (e) {
+    throw timedOut ? new Error(ACCOUNTS_LATE_TEXT) : e;
+  } finally {
+    clearTimeout(timer);
+  }
 }
