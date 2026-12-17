@@ -10,6 +10,7 @@ import PostModal from '../posts/PostModal.astro';
 import type { Center } from '../../lib/centers';
 import { listPath, postHref } from '../../lib/posts';
 import { builtIds, builtList, builtPhotoOrderFor, builtPostEvent } from '../../lib/posts-build';
+import { POSTS_PREPARING } from '../posts/empty';
 import '../posts/card-event.css';
 import '../posts/card-row.css';
 
@@ -43,7 +44,8 @@ const events = await Promise.all(initial.map((p) => builtPostEvent(p)));
       </div>
       <a class="more-link" data-more hidden={initial.length === 0} href={listPath('notice', center.id)} aria-label="공지사항 전체 보기">전체 보기 <span aria-hidden="true">→</span></a>
     </header>
-    <p class="crow-empty notice__empty" data-empty hidden={initial.length > 0}>준비 중입니다</p>
+    {/* 글이 있으면 글자 없이(숨은 '준비 중입니다'를 HTML 에 남기지 않음 — posts/empty.ts), 화면에서 0건이 되면 showEmpty 가 넣는다 */}
+    <p class="crow-empty notice__empty" data-empty hidden={initial.length > 0}>{initial.length > 0 ? null : POSTS_PREPARING}</p>
   </div>
   <ul class="crow" aria-label={`${center.name} 공지사항 최근 글`} data-list data-post-modal data-motion="stagger-list" hidden={initial.length === 0}>
     {initial.map((post, i) => <PostCard post={post} href={postHref(post, builtSet)} notice markHub event={events[i]} />)}

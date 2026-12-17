@@ -72,9 +72,10 @@ const state = event ? eventState(event, Date.now()) : 'open';
 
   <p class="detail__loading" role="status" data-loading hidden>설명회 정보를 불러오는 중입니다.</p>
 
-  <a class="detail__back" href="/events/">
-    <span aria-hidden="true">←</span> 설명회 목록
-  </a>
+  {/* 글 화면 아래 [목록으로](posts/PostArticle.astro .post__back)와 같은 모양 · 글자(방문자 화면 점검 2026-12-17 N3) */}
+  <p class="detail__back">
+    <a href="/events/">목록으로</a>
+  </p>
 </article>
 
 <script>
@@ -184,8 +185,7 @@ const state = event ? eventState(event, Date.now()) : 'open';
   .detail__body,
   .detail__gone,
   .detail__notice a,
-  .detail__actions :global(a),
-  .detail__back {
+  .detail__actions :global(a) {
     font-family: 'WEIZ Post Text', var(--f-body);
   }
 
@@ -284,12 +284,23 @@ const state = event ? eventState(event, Date.now()) : 'open';
     color: var(--c-body);
   }
 
+  /* 글 화면 [목록으로]와 같은 흰 알약(PostArticle.astro .post__back a). 굵은 글자라 이 페이지 글꼴(WEIZ Post Text 400)이 아닌 본문 글꼴 */
   .detail__back {
+    margin-top: 32px;
+  }
+
+  .detail__back a {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    min-height: var(--tap);
-    margin-top: 24px;
-    font-size: 14px;
+    justify-content: center;
+    min-width: 160px;
+    min-height: var(--btn-h);
+    padding: 0 24px;
+    border: 1px solid var(--c-line-strong);
+    border-radius: var(--radius-pill);
+    background: var(--c-surface);
+    font-size: 15px;
+    font-weight: 700;
+    text-decoration: none;
   }
 </style>

@@ -93,7 +93,8 @@ async function assertResultsPreparing(page, preparing) {
   assert.equal(await page.locator('#results').isVisible(), true, '#results 칸은 늘 보인다');
   assert.equal(await page.locator('#results h2').textContent(), '합격 실적');
   assert.equal(await page.locator('#results [data-empty]').isVisible(), preparing, `실적 '준비 중입니다' ${preparing ? '보임' : '감춤'}`);
-  assert.equal(await page.locator('#results [data-empty]').textContent(), '준비 중입니다');
+  // 보일 때 글. 숫자가 있을 때 빌드 HTML 에 글자가 없는 것은 '빌드 HTML' 시험이 본다(그리기 미룸 칸은 다시 조회가 먼저 끝날 수 있음)
+  if (preparing) assert.equal(await page.locator('#results [data-empty]').textContent(), '준비 중입니다');
   assert.equal(await page.locator('#results [data-body]').isVisible(), !preparing);
   assert.equal(await page.locator('#results a', { hasText: '실적 전체 보기' }).isVisible(), !preparing, '준비 중이면 링크 없음');
 }
@@ -234,7 +235,8 @@ async function assertSection(page, id, title, empty) {
   assert.equal(await page.locator(`[data-chip="${id}"]`).isVisible(), true, `${id} 칩이 보여야 함`);
   const note = page.locator(`#${id} [data-empty]`);
   assert.equal(await note.isVisible(), empty, `#${id} '준비 중입니다' ${empty ? '보임' : '감춤'}`);
-  assert.equal(await note.textContent(), EMPTY);
+  // 보일 때 글. 글이 있을 때 빌드 HTML 에 글자가 없는 것은 '빌드 HTML' 시험이 본다(posts/empty.ts)
+  if (empty) assert.equal(await note.textContent(), EMPTY);
   assert.equal(await page.locator(`#${id} [data-list]`).isVisible(), !empty, `#${id} 목록 ${empty ? '감춤' : '보임'}`);
 }
 
@@ -318,6 +320,21 @@ test('산본 메인: 센터 이야기 0건 → 칸·칩은 보이고 "준비 중
     assert.deepEqual(errors, []);
     await context.close();
   }
+});
+
+test('빌드 HTML: 글 · 실적이 있는 칸에는 숨은 "준비 중" 글자가 없고 요약 없는 카드에 빈 요약 칸이 없다(송도 메인 · 목록, 방문자 화면 점검 2026-12-17 N5)', async () => {
+  for (const pathname of ['/songdo/', '/songdo/stories/', '/songdo/notices/']) {
+    // 브라우저가 채울 카드 틀(<template>)은 빼고 본다 — 틀의 요약 칸은 채울 때 요약이 없으면 뺀다(client.ts fillCard)
+    const html = (await (await fetch(`${BASE}${pathname}`)).text()).replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<template[\s\S]*?<\/template>/g, ' ');
+    // 글자만 읽는 로봇처럼: 태그 · 속성을 빼고 남는 글
+    const text = html.replace(/<[^>]*>/g, ' ');
+    assert.doesNotMatch(text, /준비 중/, `${pathname}: 내용이 있는데 '준비 중' 글자가 HTML 에 남음`);
+    assert.doesNotMatch(html, /class="pcard__summary"[^>]*>\s*<\/span>/, `${pathname}: 빈 요약 칸(.pcard__summary)이 남음`);
+  }
+  // 빈 칸이 생기기 전 시험이 실제로 무엇을 보는지: 송도 메인에 요약 없는 글 카드가 있어야 위 단언이 뜻이 있다
+  const home = await (await fetch(`${BASE}/songdo/`)).text();
+  assert.ok((home.match(/class="pcard__link"/g) ?? []).length > (home.match(/class="pcard__summary"/g) ?? []).length, '요약 없는 카드가 없어 시험이 비어 있음');
+  assert.match(home, /data-empty hidden/, '숨은 빈 상태 칸 자체는 남아 있어야(나중에 0건이 되면 글을 넣음)');
 });
 
 test('빌드 때 0건 → 브라우저 조회로 글이 생기면 "준비 중입니다"가 사라지고 글이 보인다', async () => {

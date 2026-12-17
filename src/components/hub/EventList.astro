@@ -19,7 +19,7 @@ import { hubScopeLabel } from '../../lib/scope-label';
 import { EVENT_KIND_LABEL, eventState } from '../../lib/post-event';
 import { cardEventText } from '../posts/card-event';
 import '../posts/card-row.css';
-import { eventHref, eventOwnerLabel, eventReserveHref, eventThumbFiles, eventThumbs, formatEventDate, type EventRow } from './hub-data';
+import { cardPlace, eventHref, eventOwnerLabel, eventReserveHref, eventThumbFiles, eventThumbs, formatEventDate, type EventRow } from './hub-data';
 
 interface Props {
   variant: 'hub' | 'page';
@@ -106,7 +106,11 @@ const doneText = (state: string) => (state === 'past' ? '완료' : '마감');
                     <span class="events__kind">{EVENT_KIND_LABEL[e.kind]}</span>
                     <span class="events__meta" data-db-text>{`${eventOwnerLabel(e.center_id, names)} · ${formatEventDate(e.event_at, e.ends_at)}`}</span>
                     <span class="events__name" data-db-text>{e.title}</span>
-                    {variant === 'page' && e.location && <span class="events__place" data-db-text>{e.location}</span>}
+                    {variant === 'page' && cardPlace(e.location, eventOwnerLabel(e.center_id, names)) && (
+                      <span class="events__place" data-db-text>
+                        {cardPlace(e.location, eventOwnerLabel(e.center_id, names))}
+                      </span>
+                    )}
                   </span>
                 </a>
                 <p class="events__foot">
@@ -164,6 +168,7 @@ const doneText = (state: string) => (state === 'past' ? '완료' : '마감');
 
 <script>
   import {
+    cardPlace,
     eventHref,
     eventOwnerLabel,
     eventShown,
@@ -265,11 +270,13 @@ const doneText = (state: string) => (state === 'past' ? '완료' : '마감');
         const ul = list.querySelector('ul')!;
         const thumbs = eventThumbs(events);
         for (const [i, e] of events.entries()) {
+          const owner = eventOwnerLabel(e.center_id, names);
           const item = fillTemplate(tpl('item'), {
             kind: EVENT_KIND_LABEL[e.kind],
-            meta: `${eventOwnerLabel(e.center_id, names)} · ${formatEventDate(e.event_at, e.ends_at)}`,
+            meta: `${owner} · ${formatEventDate(e.event_at, e.ends_at)}`,
             title: e.title,
-            place: isPage ? e.location : null,
+            // 장소가 주체(센터 이름)와 같으면 두 번 적지 않는다(events-pick.ts cardPlace)
+            place: isPage ? cardPlace(e.location, owner) : null,
           });
           item.querySelector<HTMLAnchorElement>('a')!.href = eventHref(e.id, built);
           const li = item.querySelector<HTMLElement>('li')!;
@@ -347,9 +354,10 @@ const doneText = (state: string) => (state === 'past' ? '완료' : '마감');
 
   /* 카드(.events__item · 날짜 · 제목 · 장소) · 빈 상자 · 카드 아래 칸 · 종류 알약은 events-card.css — 통합 메인은 카드를 스크립트가 그리므로 그때 넣는다(렌더를 막는 CSS 예산 16KB, docs/09) */
 
-  /* 768 이상 2칸: 줄 끝에 남은 카드(1 · 3건)도 다른 카드와 같은 폭으로 왼쪽부터(글 카드 줄 card-row.css 와 같게, 원장님 지시 2026-12-16) */
+  /* 768 이상 2칸: 줄 끝에 남은 카드(1 · 3건)도 다른 카드와 같은 폭으로 왼쪽부터(글 카드 줄 card-row.css 와 같게, 원장님 지시 2026-12-16).
+     /events/ 목록도 통합 메인과 같은 2칸(방문자 화면 점검 2026-12-17 F2 — 1칸 전체 폭이라 1280 에서 카드 오른쪽이 비었다) */
   @media (min-width: 768px) {
-    .events--hub .events__list {
+    .events__list {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 12px;
     }

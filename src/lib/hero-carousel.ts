@@ -199,7 +199,7 @@ function placeBar(root: HTMLElement): void {
   const btn = bar.querySelector<HTMLElement>('button');
   // 다른 장면의 사진 칸(HeroSlide data-hc-media). 칩이 띠에 있을 때 사진을 첫 장면 카드 줄과 같은 칸(띠 아래)에 둔다 —
   // 그대로 두면 사진이 글 바로 아래에서 시작해 띠 자리의 칩이 사진 윗부분을 가렸다(방문자 화면 점검 2026-12-17 F1)
-  const media = [...root.querySelectorAll<HTMLElement>('[data-hc-media]')].filter((m) => !spot.contains(m));
+  const media = root.querySelectorAll<HTMLElement>('[data-hc-media]');
   const place = () => {
     // CSS 그대로의 칩(떠 있는 칩)에서 제자리 높이(칩 높이 + 위 여백)를 잰다
     bar.style.cssText = '';

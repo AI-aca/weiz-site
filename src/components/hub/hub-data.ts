@@ -12,7 +12,7 @@ import { eventWhenText, toPostEvent, type PostEvent } from '../../lib/post-event
 import { pickListEvents, recentSince } from './events-pick';
 
 export { eventReserveHref } from '../../lib/post-event';
-export { RECENT_PAST_DAYS, eventThumbFiles, eventThumbs, pickListEvents, recentSince, type EventThumbName } from './events-pick';
+export { RECENT_PAST_DAYS, cardPlace, eventThumbFiles, eventThumbs, pickListEvents, recentSince, type EventThumbName } from './events-pick';
 
 // ── 조회 ────────────────────────────────────────────────
 

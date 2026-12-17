@@ -9,6 +9,7 @@
  *   - 첫 장면 라벨(.hero__label)과 바로 위 띠(공지 띠 · 머리) 사이 8px 이상(채점 #153).
  *   - 통합 메인 사진 카드가 첫 화면에 보이는 높이: 360×640 40px 이상 · 360×740 120px 이상(총괄 결정 2026-12-15, 320×568 은 첫 화면 밖 허용).
  *   - 묶음 자리가 장면마다 같음(위 끝 차이 0).
+ *   - 통합 메인: 묶음이 어느 장면에서도 사진(장면 2~ 사진 칸 · 첫 장면 사진 카드 줄)과 겹치지 않음(방문자 화면 점검 2026-12-17 F1 — 장면 2~4 사진 윗부분 197×44px 를 가렸다).
  * (나) 센터 전화 시트(dialog#bottom-sheet-call, 통합 메인 360×640): 연 채 휠(시트 안 · 바깥) · 손가락 끌기 → 뒤 화면 scrollY 그대로, 닫으면 연 자리 그대로.
  *   같은 동작을 시트를 열지 않고 하면 굴러가는지도 먼저 본다(시험 자체가 굴림을 만들 수 있는지).
  * (다) 통합 메인 설명회 칸 자리 상자: 조회를 멈추면 2초에는 글 없음, 4초에 기다림 글, 시간 한계(15초) 뒤 못 읽음 글, 상자 높이 그대로,
@@ -81,7 +82,11 @@ function heroState() {
   const strip = [...document.querySelectorAll('.nbar, .recent')].filter((e) => e.getClientRects().length && e.getBoundingClientRect().bottom <= (label?.getBoundingClientRect().top ?? 0) + 1);
   const above = Math.max(head, ...strip.map((e) => e.getBoundingClientRect().bottom));
   const labelGap = label ? Math.round(label.getBoundingClientRect().top - above) : null;
-  return { slide: slide.dataset.hcKind, scrollY: Math.round(scrollY), head: Math.round(head), foot: Math.round(foot), vh: innerHeight, bar: B, labelGap, items };
+  // 보이는 장면의 사진 칸(장면 2~ data-hc-media · 통합 메인 첫 장면 사진 카드 줄 data-hc-spot)
+  const pic = slide.querySelector('[data-hc-media], [data-hc-spot]');
+  const P = pic ? rect(pic) : null;
+  const photoOverlap = P ? Math.max(0, Math.min(P.r, B.r) - Math.max(P.l, B.l)) * Math.max(0, Math.min(P.b, B.b) - Math.max(P.t, B.t)) : null;
+  return { slide: slide.dataset.hcKind, scrollY: Math.round(scrollY), head: Math.round(head), foot: Math.round(foot), vh: innerHeight, bar: B, photo: P, photoOverlap, labelGap, items };
 }
 
 const { base, stop } = await startPreview(PORT);
@@ -126,6 +131,7 @@ try {
           const at = `${key} 장면 ${s.slide}`;
           expect(s.bar.t >= s.head && s.bar.b <= s.foot - 8, `${at}: 넘김 조절 묶음이 첫 화면(머리 ${s.head} ~ 하단 바 ${s.foot} - 8) 밖 — 묶음 ${s.bar.t}~${s.bar.b}`);
           expect(s.bar.t === states[0].bar.t, `${at}: 묶음 자리가 장면마다 다름(첫 장면 위 ${states[0].bar.t}, 이 장면 ${s.bar.t})`);
+          if (route === '/') expect(s.photoOverlap === 0, `${at}: 넘김 조절 묶음이 사진 칸과 ${s.photoOverlap}px² 겹침(묶음 ${JSON.stringify(s.bar)} · 사진 ${JSON.stringify(s.photo)})`);
           for (const it of s.items) {
             expect(!it.covered, `${at}: ${it.name} 가운데를 누르면 ${it.covered} 가 눌림(가려짐)`);
             expect(it.overlap === 0, `${at}: 넘김 조절 묶음이 ${it.name} 와 ${it.overlap}px² 겹침`);

@@ -35,7 +35,8 @@
 }
 
 /* 같은 목록 안 카드 높이를 같게(ui-audit 카드 줄 높이): 글 칸이 종류 24 · 일시 두 줄 44 · 제목 두 줄 52 자리(+ 틈 4 × 2)를 늘 잡고,
-   일시 · 제목은 두 줄, 장소는 한 줄까지만 보인다(줄 높이 px 고정 — 글꼴 차이로 높이가 흔들리지 않게). /events/ 는 장소 한 줄(4 + 24)을 더 잡는다 */
+   일시 · 제목은 두 줄, 장소는 한 줄까지만 보인다(줄 높이 px 고정 — 글꼴 차이로 높이가 흔들리지 않게). /events/ 는 장소 줄이 있는 카드가 하나라도 있을 때만
+   장소 한 줄(4 + 24)을 더 잡는다 — 장소가 센터 이름과 같아 빠진 카드(events-pick.ts cardPlace)만 있으면 빈 줄을 남기지 않는다(방문자 화면 점검 2026-12-17 F2) */
 .events .events__text {
   display: flex;
   flex: 1 1 auto;
@@ -45,7 +46,7 @@
   min-height: 128px;
 }
 
-.events--page .events__text {
+.events--page .events__list:has(.events__place) .events__text {
   min-height: 156px;
 }
 
