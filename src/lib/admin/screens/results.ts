@@ -7,10 +7,13 @@
  * - 권한(최종 판정은 DB 트리거 result_entries_guard): 운영실은 자기 센터의 숨긴 줄만 넣고 고치며 공개 줄은 숨기기만.
  *   공개 · 지우기 · 보일 센터 여러 곳 · 학년도 보기 설정은 원장님만. 화면은 할 수 있는 버튼만 보인다.
  * - 실명은 기기에 보관하지 않는다(localStorage · 자동 완성 기록 없음). 오류 문구에는 값을 넣지 않는다(entryErrorText).
+ * - [엑셀용 파일 내려받기](Item 166 가-14): 지금 거른 목록(보이는 센터 · 구분 · 공개 여부)을 화면에 보이는 그대로 — 실명은 읽은 줄만, 다른 센터 줄은 가린 이름.
+ *   이 화면을 여는 관리자는 누구나(화면 권한 그대로). 앞 여덟 칸은 붙여넣기 칸 순서(PASTE_COLUMNS)와 같다. 예약함과 같은 단추 이름 · 확인 창 · 알림 글(../csv.ts).
  * - 표가 없으면(운영 DB 적용 전) "준비 중입니다"(RESULTS_PREPARING)와 이유만 보인다.
  */
 import { hideScope, type AdminContext } from '../boot';
 import { euroRo } from '../../josa';
+import { CSV_BUTTON, csvConfirmText, csvDoneText, downloadCsv, toCsv } from '../csv';
 import { clear, emptyText, h, notice, toast, uid } from '../dom';
 import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
 import { centerPhones, confirmGate, hitLine, publishCheck, verdictText, type CheckField } from '../publish-check';
@@ -174,6 +177,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
         { class: 'adm-res-tools__btns', 'data-list-new': '' },
         h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-results-new': '', onclick: () => openEditor(null) }, '새 합격 실적 한 줄 넣기'),
         h('button', { type: 'button', class: 'adm-btn', 'data-results-paste': '', onclick: () => openPaste() }, '새 합격 실적 여러 줄 붙여넣기'),
+        h('button', { type: 'button', class: 'adm-btn', 'data-results-csv': '', onclick: () => exportCsv() }, CSV_BUTTON),
       ),
       h(
         'div',
@@ -215,6 +219,33 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
   }
 
   const nameOf = (e: AdminEntry) => priv.get(e.id)?.student_name ?? null;
+
+  /** 지금 거른 목록을 엑셀용 파일로(화면에 보이는 그대로 — 실명은 읽은 줄만). 확인 창 · 알림은 예약함과 같은 글 */
+  function exportCsv(): void {
+    const rows = filtered();
+    const where = filter.center ? ctx.centerName(filter.center) : '5개 센터 전체';
+    if (!window.confirm(csvConfirmText(where, '합격 실적'))) return;
+    const header = [...PASTE_COLUMNS, '방문자 화면 이름', '공개 여부', '넣은 센터', '보일 센터', '메모'];
+    const year = (e: AdminEntry) => (e.school_year === null ? '' : e.year_before ? `${e.school_year} 이전` : String(e.school_year));
+    const body = rows.map((e) => [
+      year(e),
+      CATEGORY_INFO[e.category].label,
+      e.institution,
+      e.detail ?? '',
+      nameOf(e) ?? e.masked_name,
+      e.origin_school ?? '',
+      e.origin_grade ?? '',
+      entryMarks(e).map((m) => m.short).join(''),
+      e.masked_name,
+      e.is_visible ? '공개' : '숨김',
+      ctx.centerName(e.center_id),
+      centerNames(e.center_ids),
+      priv.get(e.id)?.memo ?? '',
+    ]);
+    const stamp = new Date().toISOString().slice(0, 10);
+    downloadCsv(`results-${filter.center || 'all'}-${stamp}.csv`, toCsv(header, body));
+    toast(csvDoneText(rows.length));
+  }
   const centerNames = (ids: readonly string[]) => ids.map((c) => ctx.centerName(c)).join(' · ');
 
   function card(e: AdminEntry): HTMLElement {

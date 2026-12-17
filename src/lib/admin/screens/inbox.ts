@@ -13,6 +13,7 @@ import {
 import { canDeleteInquiry, deleteInquiry, deleteOutcomeText, INQUIRY_DELETE_TEXT } from '../inquiry-delete';
 import { canHideInquiry, HIDDEN_COLUMN, hideOutcomeText, INQUIRY_HIDE_TEXT, isMissingHiddenColumn, setInquiryHidden } from '../inquiry-hide';
 import { mountSubmissions, type Submission, type SubmissionConfig } from '../submissions';
+import { inquiryFind } from './inbox-find';
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
@@ -145,4 +146,5 @@ export const inquiriesConfig: SubmissionConfig = {
   },
 };
 
-export const inquiriesScreen = (body: HTMLElement, ctx: AdminContext) => mountSubmissions(body, ctx, inquiriesConfig);
+// 찾기 · 기간 · 설명회(Item 166): 화면을 새로 그릴 때마다(센터를 바꾸면 boot.ts 가 다시 그림) 새 칸 · 새 상태로
+export const inquiriesScreen = (body: HTMLElement, ctx: AdminContext) => mountSubmissions(body, ctx, { ...inquiriesConfig, find: inquiryFind() });

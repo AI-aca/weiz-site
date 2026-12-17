@@ -170,9 +170,12 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-header
  * inquiryHidden: 예약 숨김 칸(묶음 HV supabase/inquiries-hide.sql — hidden_at · hidden_by)이 DB 에 있는가. 기본 true:
  *        목록 조회의 hidden_at=is.null · not.is.null 로 거르고, 고칠 때 시각 · 사람을 DB 처럼 적고(hidden_by = 로그인한 관리자), 센터 관리자가 다른 센터 줄을
  *        고치면 RLS 처럼 오류 없이 0줄. false(묶음 미적용 DB): hidden_at 을 쓰는 조회는 400 42703, HEAD 건수는 400 빈 본문, 고치기는 400 PGRST204.
+ * dates: 예약함 찾기 · 기간(Item 166)과 대시보드 이번 달 요약을 시험할 때 켠다. 읽기(GET)에 걸린 날짜 조건(created_at · preferred_date · event_at 의
+ *        gte. · lte. · lt. · gt.), kind · status · center_id 의 eq., or=(…)(and( ) · eq · gte · lte · lt · in · is.null)으로 줄을 거른다(./mock.mjs rowsWhere).
+ *        기본은 끔 — 지금 시험들(대시보드 이번 주 설명회 등)은 이 조건을 거르지 않는 응답을 기대한다.
  * requestedBy: posts_guard 처럼 → pending 으로 바뀔 때 requested_by 를 로그인한 관리자 id 로 적는다(db-rules.mjs — 기본은 적지 않음).
  */
-export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false, missingRpc = [], requestedBy = false, inquiryDelete = null, inquiryHidden = true, oauth = null, oauthError = null } = {}) {
+export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false, missingRpc = [], requestedBy = false, inquiryDelete = null, inquiryHidden = true, oauth = null, oauthError = null, dates = false } = {}) {
   const log = [];
   let tick = 0;
   const files = new Map();
@@ -370,6 +373,7 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     const hq = table === 'inquiries' ? url.searchParams.get('hidden_at') : null;
     if (hq === 'is.null') rows = rows.filter((r) => r.hidden_at == null);
     else if (hq === 'not.is.null') rows = rows.filter((r) => r.hidden_at != null);
+    if (dates && method === 'GET') rows = rowsWhere(rows, url.searchParams);
     const evq = url.searchParams.get('event_id');
     if (evq?.startsWith('eq.')) rows = rows.filter((r) => String(r.event_id) === evq.slice(3));
     else if (evq?.startsWith('in.')) rows = rows.filter((r) => inList(evq).includes(String(r.event_id)));
@@ -443,6 +447,59 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
   });
 
   return log;
+}
+
+/** 날짜 · 시각 칸 비교: 날짜(YYYY-MM-DD)는 글자 그대로, 시각은 ms 로 */
+const cmpVal = (a, b) => (/^\d{4}-\d{2}-\d{2}$/.test(b) ? String(a ?? '').slice(0, 10).localeCompare(b) : Date.parse(a) - Date.parse(b));
+
+/** PostgREST 조건 한 개(col.op.val)가 줄에 맞나 */
+function termOk(row, term) {
+  const and = /^and\((.*)\)$/.exec(term);
+  if (and) return splitTop(and[1]).every((t) => termOk(row, t));
+  const m = /^([a-z_]+)\.(not\.is|is|eq|gte|lte|lt|gt|in)\.(.*)$/.exec(term);
+  if (!m) return true;
+  const [, col, op, val] = m;
+  const have = row[col] ?? null;
+  if (op === 'is') return val === 'null' ? have === null : true;
+  if (op === 'not.is') return val === 'null' ? have !== null : true;
+  if (op === 'eq') return String(have) === val;
+  if (op === 'in') return val.replace(/^\(|\)$/g, '').split(',').map((x) => x.replace(/^"|"$/g, '')).includes(String(have));
+  if (have === null) return false;
+  const c = cmpVal(have, val);
+  return op === 'gte' ? c >= 0 : op === 'lte' ? c <= 0 : op === 'lt' ? c < 0 : c > 0;
+}
+
+/** 괄호 밖 쉼표로 나눈다 */
+function splitTop(text) {
+  const out = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of text) {
+    if (ch === '(') depth += 1;
+    if (ch === ')') depth -= 1;
+    if (ch === ',' && depth === 0) {
+      out.push(cur);
+      cur = '';
+    } else cur += ch;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/**
+ * dates 켬(Item 166): 날짜 칸 범위 · kind · status · center_id eq · or=(…)으로 거른다. 같은 칸에 조건이 둘(gte · lt)이어도 모두 건다.
+ */
+export function rowsWhere(rows, params) {
+  let out = rows;
+  for (const col of ['created_at', 'preferred_date', 'event_at', 'kind', 'status', 'center_id']) {
+    for (const v of params.getAll(col)) out = out.filter((r) => termOk(r, `${col}.${v}`));
+  }
+  const or = params.get('or');
+  if (or) {
+    const terms = splitTop(or.replace(/^\(|\)$/g, ''));
+    out = out.filter((r) => terms.some((t) => termOk(r, t)));
+  }
+  return out;
 }
 
 /**

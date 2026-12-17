@@ -6,6 +6,7 @@
  *   - 짝(안내 글이 있는 일정): [안내 글 열기]는 글 만들기 화면, 공개 짝의 [내리기]는 event_notice_set_status(두 줄 함께).
  *     짝 일정의 내용 · 상태는 이 화면의 대화상자로 바꾸지 않는다(한쪽만 바꾸면 DB 짝 규칙이 거절).
  *   - [새 설명회] 대신 글 만들기(설명회·간담회 틀)로 보낸다. 안내 글 없는 옛 일정은 지금 대화상자 그대로.
+ *   - [신청자 보기](Item 166 가-7): 그 일정으로 거른 예약함(/admin/inquiries/?event=<id> — screens/inbox-find.ts). 센터 관리자는 예약함 범위대로 자기 센터 신청만 본다.
  * DB 거절은 사유별 문구(../event-pair.ts pairErrorText).
  */
 import type { AdminContext, Mount } from '../boot';
@@ -15,6 +16,9 @@ import { mountResource, type ResourceConfig, type Row } from '../resource';
 import { ACTION_LABEL, statusOf } from '../review';
 import { DONE_TEXT } from '../review-ui';
 import { eventsConfig } from './content';
+
+/** 일정 카드의 신청자 보기 단추 이름 */
+export const APPLICANTS_TEXT = '신청자 보기';
 
 export const CLOSE_TEXT = {
   close: '마감',
@@ -92,7 +96,11 @@ export function eventsScreenConfig(): ResourceConfig {
         full && !closed ? h('p', { class: 'adm-help', 'data-full-help': '' }, PAIR_TEXT.fullHelp) : null,
         common && !ctx.isOwner ? h('p', { class: 'adm-help' }, PAIR_TEXT.commonOwner) : null,
       ],
-      actions: [closeBtn, unpublishBtn],
+      actions: [
+        h('a', { class: 'adm-btn', href: `/admin/inquiries/?event=${encodeURIComponent(id)}`, 'data-applicants': id }, APPLICANTS_TEXT),
+        closeBtn,
+        unpublishBtn,
+      ],
       editHref: post ? `/admin/write/?id=${String(post.id)}&from=${fromReview ? 'review' : 'events'}` : null,
       editLabel: '안내 글 열기',
     };
