@@ -8,8 +8,8 @@ import { WARN_TEXT, nameLine, reviewWarnings, sentenceAt, toneLine, visibleBody,
 import { WHUB_CATEGORIES, headRequest, requestText, requesterOf } from '../requester.ts';
 import { loadQueue } from '../review-queue.ts';
 import { personNameSuspects } from '../../ai-guard.ts';
-import { ROSTER_SCORE_MIN, ROSTER_NAME_FIX, confirmGate, publishCheck, rosterHits, rosterNameLine, rosterSummary, rosterSummaryLine, verdict, verdictText } from '../publish-check.ts';
-import { scoreBelowMin } from '../../roster-rules.ts';
+import { ROSTER_SCORE_BAD_WHY, ROSTER_SCORE_MIN, ROSTER_SCORE_WHY, ROSTER_NAME_FIX, confirmGate, publishCheck, rosterHits, rosterNameLine, rosterNeedsFix, rosterSummary, rosterSummaryLine, verdict, verdictText } from '../publish-check.ts';
+import { ROSTER_SCORE_MAX, scoreBelowMin, scoreNotNumber } from '../../roster-rules.ts';
 import { HONORS_LIST_LIMITS } from '../../../../supabase/functions/whub-ingest/config.ts';
 import { toneCheck } from '../../tone.ts';
 
@@ -49,10 +49,10 @@ test('자동 검사 명단 요약: 몇 명 · 가린 이름 꼴 · 90점 미만 
   assert.equal(rosterSummary('그냥 글'), null);
   assert.equal(rosterSummary(null), null);
   const s = rosterSummary(ROSTER(MASKED));
-  assert.deepEqual(s, { people: 3, unmasked: 0, below: 0 });
+  assert.deepEqual(s, { people: 3, unmasked: 0, below: 0, badScore: 0 });
   assert.equal(rosterSummaryLine(s!), '명단 3명 · 가린 이름 꼴 모두 맞음 · 90점 미만 0명');
   const bad = rosterSummary(ROSTER([...MASKED, ['가나다', '가짜중학교', '중1', '89.5'], ['김민O', '가짜중', '중1', '95']]));
-  assert.deepEqual(bad, { people: 5, unmasked: 2, below: 1 });
+  assert.deepEqual(bad, { people: 5, unmasked: 2, below: 1, badScore: 0 });
   assert.equal(rosterSummaryLine(bad!), '명단 5명 · 가린 이름 꼴 안 맞음 2건 · 90점 미만 1명');
   // 묶음 여러 개를 합친다
   assert.equal(rosterSummary(`${ROSTER(MASKED)}\n\n${ROSTER(MASKED.slice(0, 1))}`)!.people, 4);
@@ -112,25 +112,69 @@ test('명단 90점 미만 줄(roster_score): 막음(한 번 더 눌러도) · �
   assert.equal(verdict(both), 'blocked');
   assert.equal(verdictText(both), `명단에 가리지 않은 이름이 1개 있습니다(중1 · 1명 1째 줄). ${ROSTER_NAME_FIX} 명단에 90점 미만 줄이 1개 있습니다(중1 · 1명 1째 줄 70점). 그 줄을 지우고 다시 눌러 주세요.`);
   assert.ok(!JSON.stringify(both).includes('가나다') && !verdictText(both).includes('가나다'));
+  // 목록 줄은 줄 자리를 두 번 적지 않는다(가린 꼴 이름이면 가린 이름 · 점수 그대로)
+  assert.equal(rosterNameLine(both[1]), '명단 "중1 · 1명" 1째 줄: 70점');
+  assert.equal(rosterNameLine(hits[0]), '명단 "중1 · 4명" 4째 줄: 최O민 85점');
 });
 
-test('명단 점수 경계: 정확히 90 · 90.0 · 95.5 · 100 통과, 89.99 막음 · 점수 칸이 숫자가 아니거나 점수 칸이 없는 명단은 세지 않음', () => {
-  for (const s of ['90', '90.0', '95.5', '100']) {
+test('명단 점수 고정 묶음 8건(서버 수신 함수와 같은 판정): 89 · 89.5 막음(미만), 90 · 90.0 · 100 통과, "90점" · 빈 칸 · "구십" 막음(숫자 아님)', () => {
+  const below = ['89', '89.5'];
+  const pass = ['90', '90.0', '100'];
+  const notNumber = ['90점', '', '구십'];
+  for (const s of below) {
+    const x = publishCheck([{ label: '본문', text: ROSTER([['가O', '가짜중', '중1', s]]) }]);
+    assert.deepEqual(x.map((y) => [y.kind, y.match, y.why]), [['roster_score', `가O ${s}점`, ROSTER_SCORE_WHY]], s);
+    assert.equal(verdict(x), 'blocked', s);
+  }
+  for (const s of pass) assert.deepEqual(publishCheck([{ label: '본문', text: ROSTER([['가O', '가짜중', '중1', s]]) }]), [], s);
+  for (const s of notNumber) {
+    const x = publishCheck([{ label: '본문', text: ROSTER([['가O', '가짜중', '중1', s]]) }]);
+    assert.deepEqual(x.map((y) => [y.kind, y.match, y.why]), [['roster_score', s ? '가O 점수 숫자 아님' : '가O 점수 빈 칸', ROSTER_SCORE_BAD_WHY]], s);
+    assert.equal(verdict(x), 'blocked', s);
+    const gate = confirmGate();
+    assert.equal(gate.pass(x), false, s);
+    assert.equal(gate.pass(x), false, `${s}: 한 번 더 눌러 지나갔습니다`);
+  }
+  // "85점"(숫자 + 점)으로 하한을 비켜 가지 못한다
+  const won = publishCheck([{ label: '본문', text: ROSTER([['가O', '가짜중', '중1', '85점']]) }]);
+  assert.equal(verdict(won), 'blocked');
+  assert.equal(verdictText(won), '명단에 점수가 숫자가 아닌 줄이 1개 있습니다(가O 점수 숫자 아님). 점수 칸에는 0~100 숫자만 적어 주세요(예: 95.5).');
+  // 90점 미만 줄과 숫자가 아닌 줄이 함께면 한 문장씩
+  const mixed = publishCheck([{ label: '본문', text: ROSTER([['가O', '가짜중', '중1', '85'], ['나O', '가짜중', '중1', '구십'], ['다O', '가짜중', '중1', '95']]) }]);
+  assert.equal(verdictText(mixed), '명단에 90점 미만 줄이 1개 있습니다(가O 85점). 그 줄을 지우고 다시 눌러 주세요. 명단에 점수가 숫자가 아닌 줄이 1개 있습니다(나O 점수 숫자 아님). 점수 칸에는 0~100 숫자만 적어 주세요(예: 95.5).');
+  assert.deepEqual(rosterSummary(ROSTER([['가O', '가짜중', '중1', '85'], ['나O', '가짜중', '중1', '구십'], ['다O', '가짜중', '중1', '95']])), { people: 3, unmasked: 0, below: 1, badScore: 1 });
+  assert.equal(rosterSummaryLine({ people: 3, unmasked: 0, below: 1, badScore: 1 }), '명단 3명 · 가린 이름 꼴 모두 맞음 · 90점 미만 1명 · 점수 숫자 아님 1건');
+  // 숫자가 아닌 칸 글자는 문구 · 목록에 옮겨 적지 않는다(자리가 어긋난 표에서 이름이 점수 칸에 올 수 있음)
+  const shifted = publishCheck([{ label: '본문', text: ROSTER([['가O', '가짜중', '중1', '김민현']]) }]);
+  assert.ok(!JSON.stringify(shifted).includes('김민현') && !verdictText(shifted).includes('김민현'));
+});
+
+test('명단 점수 경계: 90 · 90.0 · 95.5 · 100 통과, 89.99 · 0 막음(미만) · 숫자 꼴이 아닌 칸 · 100 초과 · 소수 셋째 자리는 숫자 아님으로 막음 · 점수 칸이 없는 옛 3칸 명단은 세지 않음', () => {
+  assert.equal(ROSTER_SCORE_MAX, HONORS_LIST_LIMITS.scoreMax, '관리자 화면 위 끝이 서버 수신 함수와 다릅니다');
+  for (const s of ['90', '90.0', '95.5', '100', '90.25']) {
     assert.equal(scoreBelowMin(s), null, s);
+    assert.equal(scoreNotNumber(s), false, s);
     assert.deepEqual(publishCheck([{ label: '본문', text: ROSTER([['가O', '가짜중', '중1', s]]) }]), [], s);
   }
   assert.equal(scoreBelowMin('89.99'), 89.99);
   assert.equal(scoreBelowMin(' 0 '), 0);
-  for (const s of ['', '-', '미정', '85점', '8 5', '-5', '0x10']) {
+  for (const s of ['', ' ', '-', '미정', '85점', '90점', '구십', '8 5', '-5', '0x10', '100.5', '101', '95.333', '１００']) {
     assert.equal(scoreBelowMin(s), null, s);
+    assert.equal(scoreNotNumber(s), true, s);
     const b = ROSTER([['가O', '가짜중', '중1', s]]);
-    assert.deepEqual(rosterHits([{ label: '본문', text: b }]), [], s);
-    assert.equal(rosterSummary(b)!.below, 0, s);
+    assert.deepEqual(rosterHits([{ label: '본문', text: b }]).map((x) => [x.kind, x.why]), [['roster_score', ROSTER_SCORE_BAD_WHY]], s);
+    assert.deepEqual(rosterSummary(b), { people: 1, unmasked: 0, below: 0, badScore: 1 }, s);
   }
-  // 옛 3칸 명단(점수 칸 없음): 학년 칸이 숫자여도 세지 않는다
-  const old = ['::: 명단: 중1 · 1명', '| 이름 | 학교 | 학년 |', '| --- | --- | --- |', '| 가O | 가짜중 | 2 |', ':::'].join('\n');
-  assert.deepEqual(publishCheck([{ label: '본문', text: old }]), []);
-  assert.deepEqual(rosterSummary(old), { people: 1, unmasked: 0, below: 0 });
+  // 옛 3칸 명단(점수 칸 없음): 학년 칸이 숫자여도, 숫자가 아니어도 세지 않는다
+  for (const grade of ['2', '중2', '']) {
+    const old = ['::: 명단: 중1 · 1명', '| 이름 | 학교 | 학년 |', '| --- | --- | --- |', `| 가O | 가짜중 | ${grade} |`, ':::'].join('\n');
+    assert.deepEqual(publishCheck([{ label: '본문', text: old }]), [], grade);
+    assert.deepEqual(rosterSummary(old), { people: 1, unmasked: 0, below: 0, badScore: 0 }, grade);
+  }
+  // 요약 줄 노란 표시(자동 검사 목록 · 편집 화면): 숫자가 아닌 점수만 있어도 켠다
+  assert.equal(rosterNeedsFix(rosterSummary(ROSTER([['가O', '가짜중', '중1', '구십']]))), true);
+  assert.equal(rosterNeedsFix(rosterSummary(ROSTER(MASKED))), false);
+  assert.equal(rosterNeedsFix(null), false);
 });
 
 test('잰 값은 공용 모듈(personNameSuspects · toneCheck human 경고)과 같다 — 칸마다', () => {

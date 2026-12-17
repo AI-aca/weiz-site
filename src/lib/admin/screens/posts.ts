@@ -43,7 +43,7 @@ import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
-import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, rosterSummary, rosterSummaryLine, verdictText, type CheckKind } from '../publish-check';
+import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, rosterNeedsFix, rosterSummary, rosterSummaryLine, verdictText, type CheckKind } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import { LEFT_TEXT, leftLine, leftoverHits, loadAiSources } from '../ai-sources';
 import { CONCEPT_GATE_TEXT, PHOTO_GATE_TEXT, conceptPending, maskedPhotos, notebookPost, photoGate, templateGate, whubImage, writeOpens, type PhotoGateResult } from '../template-gate';
@@ -902,7 +902,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       const s = rosterSummary(bodyArea.value);
       rosterLine.hidden = !s;
       rosterLine.textContent = s ? rosterSummaryLine(s) : '';
-      rosterLine.dataset.state = s && (s.unmasked || s.below) ? 'warn' : 'done';
+      rosterLine.dataset.state = rosterNeedsFix(s) ? 'warn' : 'done';
     }
     function changed(): void {
       syncRoster();

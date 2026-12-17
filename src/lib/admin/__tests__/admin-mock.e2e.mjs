@@ -1378,10 +1378,13 @@ async function main() {
     const ROSTER_NAME_FIX = '첫 글자와 끝 글자 말고는 모두 영문 대문자 O 로 바꿔 주세요(예: 김O현 · 이O · 남OO수).';
     const ROSTER_NAME_TEXT = (where) => `명단에 가리지 않은 이름이 1개 있습니다(${where}). ${ROSTER_NAME_FIX}`;
     const ROSTER_NAME_NOTE = `${ROSTER_NAME_FIX} 동그라미(○) · 숫자 0 · 소문자 o 는 가린 꼴로 보지 않습니다.`;
-    // 걸린 이름 글자가 자동 검사 목록 · 단추 위 문구 · 콘솔에 없는지
+    // 걸린 이름 글자가 자동 검사 목록 · 단추 위 문구 · 화면 읽기 알림 칸(aria-live · role=alert · status) · 콘솔 · 기기 저장소 열쇠 이름에 없는지
+    // (기기 저장소 값은 쓰던 글 그대로 보관하는 곳이라 본문 글자가 들어 있다 — 열쇠 이름만 본다)
     const noNameIn = async (page, logs, name) => {
-      for (const sel of ['[data-check-report], [data-review-check]', '[data-post-error]']) for (const t of await page.locator(sel).allTextContents()) assert.ok(!t.includes(name), `${sel} 에 걸린 이름 글자가 있습니다`);
+      for (const sel of ['[data-check-report], [data-review-check]', '[data-post-error]', '[aria-live], [role="alert"], [role="status"]']) for (const t of await page.locator(sel).allTextContents()) assert.ok(!t.includes(name), `${sel} 에 걸린 이름 글자가 있습니다`);
       assert.ok(!logs.some((l) => l.includes(name)), '콘솔에 걸린 이름 글자가 있습니다');
+      const keys = await page.evaluate(() => Object.keys(localStorage));
+      assert.ok(!keys.some((k) => k.includes(name)), '기기 저장소 열쇠 이름에 걸린 이름 글자가 있습니다');
     };
     const consoleOf = (page) => {
       const logs = [];
@@ -1590,7 +1593,7 @@ async function main() {
         const k = await kinds();
         for (const want of ['banned:bad', 'privacy:bad', 'roster_name:bad', 'roster_score:bad']) assert.ok(k.includes(want), `${want} 없음: ${k.join(', ')}`);
         assert.ok(!k.includes('banned:done') && !k.includes('privacy:done'), '돌지 않은(걸린) 검사를 ✓ 로 그렸습니다');
-        assert.deepEqual(await page.locator('[data-check-report] [data-check-kind="roster_score"] [data-check-hit]').allTextContents(), ['명단 "중1 · 4명" 4째 줄: 중1 · 4명 4째 줄 85점']);
+        assert.deepEqual(await page.locator('[data-check-report] [data-check-kind="roster_score"] [data-check-hit]').allTextContents(), ['명단 "중1 · 4명" 4째 줄: 85점']);
         await noNameIn(page, logs, '라마바');
         assert.equal(writes().length, 0);
         await page.locator('[data-check-report]').scrollIntoViewIfNeeded();
@@ -1625,6 +1628,70 @@ async function main() {
         await owner.locator('[data-post-error]').scrollIntoViewIfNeeded();
         await owner.screenshot({ path: path.join(OUT, `roster-name-fix-${width}.png`) });
         await checkScreen(owner, `명단 이름 고쳐서 공개 ${width}`, width);
+      });
+    }
+
+    // 명단 점수 칸이 0~100 숫자가 아님("85점" · 빈 칸 · "구십"): 90점 하한을 비켜 가지 못하게 [확인 요청]을 막는다(두 번 눌러도 — 서버 수신 함수 bad_score 와 같은 판정).
+    // 편집 요약 줄에 "점수 숫자 아님 n건"이 붙고 노란 줄(경고 색)로 바뀐다. 명단 이름 칸에 호칭 · 조사를 붙인 이름("김민현 학생")은 사람 이름 줄에 나오지 않고 roster_name 줄 자리로만 막힌다.
+    for (const width of [360, 1280]) {
+      await scenario(`명단 점수 숫자 아님 · 이름 칸 호칭 ${width}px: "85점" · 빈 칸 · "구십" [확인 요청] 막힘(두 번) · 요약 줄 노란 표시 · "김민현 학생"은 사람 이름 줄에 안 나옴`, async () => {
+        const page = await newPage(width);
+        const logs = consoleOf(page);
+        const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+        const writes = () => log.filter((l) => l.table === 'posts' && (l.method === 'PATCH' || l.method === 'POST'));
+        const kinds = () => page.locator('[data-check-report] [data-check-kind]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check-kind')}:${e.getAttribute('data-state')}`));
+        await page.goto(`${BASE}/admin/stories/#new`);
+        await page.getByLabel('제목').waitFor();
+        await page.getByLabel('제목').fill('가짜 시험 우수자 명단');
+        await page.getByLabel('분류').selectOption('내신 우수자');
+        const body = page.getByLabel('본문', { exact: true });
+        await page.getByLabel('본인·학부모 동의를 받았습니다.').check();
+        const req = page.getByRole('button', { name: '확인 요청', exact: true });
+        const err = page.locator('[data-post-error]');
+        const line = page.locator('[data-edit-roster-summary]');
+        const BAD_TEXT = (shown) => `명단에 점수가 숫자가 아닌 줄이 1개 있습니다(${shown}). 점수 칸에는 0~100 숫자만 적어 주세요(예: 95.5).`;
+        for (const [score, shown] of [['85점', '최O민 점수 숫자 아님'], ['', '최O민 점수 빈 칸'], ['구십', '최O민 점수 숫자 아님']]) {
+          await body.fill(rosterBody([...OK3, ['최O민', '가짜중학교', '중1', score]]));
+          assert.equal(await line.textContent(), '명단 4명 · 가린 이름 꼴 모두 맞음 · 90점 미만 0명 · 점수 숫자 아님 1건', score);
+          assert.equal(await line.getAttribute('data-state'), 'warn');
+          for (let i = 0; i < 2; i += 1) {
+            await req.click();
+            await page.locator('[data-post-error]:not([hidden])', { hasText: '숫자가 아닌' }).waitFor();
+            assert.equal(await err.textContent(), BAD_TEXT(shown), score);
+          }
+          assert.deepEqual(await page.locator('[data-check-report] [data-check-kind="roster_score"] [data-check-hit]').allTextContents(), [`명단 "중1 · 4명" 4째 줄: ${shown}`], score);
+        }
+        assert.equal(writes().length, 0, '숫자가 아닌 점수 줄이 있는데 확인 요청이 갔습니다');
+        // 요약 줄 경고 색: 왼쪽 노란 띠(done 일 때는 없음)
+        const border = () => line.evaluate((el) => getComputedStyle(el).borderLeftWidth);
+        assert.equal(await border(), '4px');
+        await line.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(OUT, `roster-bad-score-summary-${width}.png`) });
+        await err.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(OUT, `roster-bad-score-request-${width}.png`) });
+        await checkScreen(page, `명단 점수 숫자 아님 ${width}`, width);
+
+        // 이름 칸에 호칭 · 조사: roster_name 줄 자리로만 막히고 사람 이름 줄(person_name)에는 낱말이 없다
+        await body.fill(rosterBody([OK3[0], ['김민현 학생', '가짜중학교', '중1', '95'], ['서연이가', '가짜중학교', '중1', '95']]));
+        assert.equal(await line.textContent(), '명단 3명 · 가린 이름 꼴 안 맞음 2건 · 90점 미만 0명');
+        for (let i = 0; i < 2; i += 1) {
+          await req.click();
+          await page.locator('[data-post-error]:not([hidden])', { hasText: '가리지 않은 이름' }).waitFor();
+        }
+        assert.equal(await err.textContent(), `명단에 가리지 않은 이름이 2개 있습니다(중1 · 3명 2째 줄, 중1 · 3명 3째 줄). ${ROSTER_NAME_FIX}`);
+        const k = await kinds();
+        assert.ok(k.includes('roster_name:bad'), k.join(', '));
+        assert.equal(await page.locator('[data-check-report] [data-check-kind="person_name"] [data-check-hit], [data-check-report] [data-name-hit]').count(), 0, '명단 이름 칸이 사람 이름 줄에 나왔습니다');
+        for (const w of ['김민현', '서연']) await noNameIn(page, logs, w);
+        assert.equal(writes().length, 0);
+
+        // 고치면 노란 띠가 사라지고 요청이 간다
+        await body.fill(rosterBody(OK3));
+        assert.equal(await line.getAttribute('data-state'), 'done');
+        assert.equal(await border(), '0px');
+        await req.click();
+        await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+        assert.equal(writes().at(-1).body.status, 'pending');
       });
     }
 

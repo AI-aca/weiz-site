@@ -11,7 +11,7 @@
  *   받음: 김O현 · 이O · 김OO · 남OO수 · JOOOO · LO
  *   안 받음: 김민현 · 김o현(소문자) · 김0현(숫자 0) · 김○현(동그라미) · 김 O 현(빈칸) · O민현 · 남궁O수 · 선우O · 김민O
  *   (OOOOOO 처럼 모두 O 인 꼴은 Oliver → OOOOOO 와 구별되지 않아 받는다.)
- * 이 꼴이 아니면 실명일 수 있다고 본다(서버는 422 로 막고, 확인 화면은 공개 단추 앞에서 경고한다).
+ * 이 꼴이 아니면 실명일 수 있다고 본다(서버는 422 로 막고, 관리자 화면은 [확인 요청] · [고쳐서 공개] · [공개]를 막는다 — publish-check.ts roster_name).
  */
 export const MASKED_NAME_RE = /^[가-힣\p{Script=Latin}]O+[가-힣]?$/u;
 export const MASKED_NAME_LENGTH = { min: 2, max: 20 } as const;
@@ -27,13 +27,24 @@ export const isMaskedName = (name: string): boolean => {
  */
 export const ROSTER_SCORE_MIN = 90;
 
+/** 점수 칸 위 끝(서버 수신 함수 HONORS_LIST_LIMITS.scoreMax 와 같은 값) */
+export const ROSTER_SCORE_MAX = 100;
+/** 점수 칸 숫자 꼴: 0 이상의 수, 소수는 둘째 자리까지(90 · 90.0 · 95.5 · 89.99 — 서버 수신 함수 score() 와 같은 꼴) */
+const SCORE_RE = /^\d+(?:\.\d{1,2})?$/;
+
 /**
- * 명단 점수 칸 글자가 하한 아래면 그 점수, 아니면 null. 숫자 꼴(90 · 90.0 · 95.5)이 아닌 칸 · 빈 칸은 세지 않는다(null).
+ * 점수 칸("점수" 머리 칸이 있는 명단)의 글자가 0~100 숫자 꼴이 아니면 true — 빈 칸 · "90점" · "85점" · "구십" · "-" · 100 초과 · 소수 셋째 자리.
+ * 서버 수신 함수는 같은 값을 400 bad_score 로 막는다. 점수 칸이 없는 옛 3칸 명단은 부르는 쪽이 건너뛴다(rosterScoreColumn -1).
  */
-export function scoreBelowMin(cell: string): number | null {
+export function scoreNotNumber(cell: string): boolean {
   const t = cell.trim();
-  if (!/^\d+(?:\.\d+)?$/.test(t)) return null;
-  const v = Number(t);
+  return !SCORE_RE.test(t) || Number(t) > ROSTER_SCORE_MAX;
+}
+
+/** 명단 점수 칸 글자가 0~100 숫자 꼴이고 하한 아래면 그 점수, 아니면 null(숫자 꼴이 아닌 칸은 scoreNotNumber 가 따로 본다) */
+export function scoreBelowMin(cell: string): number | null {
+  if (scoreNotNumber(cell)) return null;
+  const v = Number(cell.trim());
   return v < ROSTER_SCORE_MIN ? v : null;
 }
 

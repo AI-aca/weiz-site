@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { maskInput } from '../../ai-guard.ts';
 import { maskInput as serverMaskInput, personNameSuspects as serverSuspects } from '../../../../supabase/functions/_shared/ai-guard.ts';
 import { maskMemo } from '../ai-write.ts';
-import { personNameHits } from '../name-check.ts';
+import { blankRosterNames, personNameHits } from '../name-check.ts';
 import {
   NAME_BLOCKED_TEXT,
   NAME_TEXT,
@@ -201,4 +201,25 @@ test('흐름 검수 #3: 다른 O 꼴(OO중학교 · O표 · X · O 문제)은 �
   // "OO중학교 학생"은 이전부터 "중학교"를 묻던 동작 그대로 — O 꼴 자체(OO중학교 · OO)는 이름 줄에 없다
   const oo = hitsOf('OO중학교 학생이 왔습니다.');
   assert.ok(oo.every((w) => w === '중학교'), JSON.stringify(oo));
+});
+
+test('명단 이름 칸("김민현 학생" · "서연이가")은 사람 이름 줄에 나오지 않고 roster_name 한 곳에서 줄 자리로만 막힌다 — 명단 밖 같은 이름은 그대로 묻는다', async () => {
+  const roster = (rows: string[]) => ['[가짜] 우수자 명단입니다.', '', '::: 명단: 중1 · ' + rows.length + '명', '| 이름 | 학교 | 학년 | 점수 |', '| --- | --- | --- | --- |', ...rows.map((n) => `| ${n} | 가짜중 | 중1 | 95 |`), ':::'].join('\n');
+  const body = roster(['가O진', '김민현 학생', '서연이가']);
+  const fields: CheckField[] = [{ label: '본문', text: body }];
+  assert.deepEqual(personNameHits(fields), [], '명단 이름 칸이 사람 이름 줄에 나왔습니다');
+  const all = [...publishCheck(fields), ...(await nameHits(fields, null))];
+  assert.deepEqual(all.filter((x) => x.kind !== 'placeholder').map((x) => [x.kind, x.where]), [['roster_name', '중1 · 3명 2째 줄'], ['roster_name', '중1 · 3명 3째 줄']]);
+  assert.equal(verdict(all), 'blocked');
+  for (const w of ['김민현', '서연']) assert.ok(!JSON.stringify(all).includes(w) && !verdictText(all).includes(w), w);
+  // 자리는 그대로(빈칸) — 줄 수 · 길이 같음, 다른 칸 글자는 남음
+  const blanked = blankRosterNames(body);
+  assert.equal(blanked.length, body.length);
+  assert.ok(blanked.includes('가짜중') && !blanked.includes('김민현'));
+  // 명단 밖 문장의 같은 이름은 지금처럼 묻는다
+  assert.deepEqual(personNameHits([{ label: '본문', text: `${body}\n\n[가짜] 김민현 학생이 발표했습니다.` }]).map((x) => x.match), ['김민현']);
+  // 칸 수가 맞지 않아 본문 해석이 보통 표로 그리는 표(5칸)는 비우지 않는다(roster_name 도 보지 않으므로 이름 줄이 본다)
+  const five = ['::: 명단: 중1 · 1명', '| 이름 | 학교 | 학년 | 점수 | 비고 |', '| --- | --- | --- | --- | --- |', '| 김민현 학생 | 가짜중 | 중1 | 95 | - |', ':::'].join('\n');
+  assert.equal(blankRosterNames(five), five);
+  assert.ok(personNameHits([{ label: '본문', text: five }]).some((x) => x.match === '김민현'));
 });

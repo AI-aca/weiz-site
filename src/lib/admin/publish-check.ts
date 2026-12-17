@@ -25,8 +25,10 @@
  *   (한 번 더 눌러도 막힘. 임시저장은 된다):
  *   - roster_name: 이름 칸이 가린 꼴(src/lib/roster-rules.ts — 서버 수신 함수와 같은 식)이 아님. 걸린 이름 글자는 문구 · 목록 · 기록에 적지 않는다
  *     (실명일 수 있음) — 어느 명단의 몇째 줄인지(where)만.
- *   - roster_score: 점수 칸("점수" 머리 칸)이 90점 미만(roster-rules.ts ROSTER_SCORE_MIN · scoreBelowMin — 서버 수신 함수와 같은 값).
- *     문구에는 가린 이름 · 점수(이름이 가린 꼴이 아니면 줄 자리 · 점수). 점수 칸이 숫자가 아니거나 점수 칸이 없는 명단은 세지 않는다.
+ *   - roster_score: 점수 칸("점수" 머리 칸)이 90점 미만이거나 0~100 숫자 꼴이 아님(빈 칸 · "90점" · "구십" — roster-rules.ts
+ *     ROSTER_SCORE_MIN · scoreBelowMin · scoreNotNumber, 서버 수신 함수의 score_below_min · bad_score 와 같은 판정).
+ *     문구에는 가린 이름 · 점수(이름이 가린 꼴이 아니면 줄 자리 · 점수). 숫자가 아닌 칸은 칸 글자를 옮겨 적지 않고 "점수 숫자 아님" · "점수 빈 칸"만.
+ *     점수 칸이 없는 옛 3칸 명단은 세지 않는다.
  *   글쓰기 화면 [확인 요청](screens/posts.ts)은 공개 검사를 모두 돌려 목록에 실제 결과를 그리고, 막는 것은 이름 줄(roster_name ·
  *   roster_score · person_name)만이다(docs/08 — 다른 검사는 [공개] 때 막는다).
  */
@@ -34,7 +36,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { findBanned } from '../content-rules.ts';
 import { conceptMode, isTemplateCode, templateTexts } from '../post-template.ts';
 import { inlineText, parseBody } from '../post-body.ts';
-import { ROSTER_SCORE_MIN, isMaskedName, rosterScoreColumn, scoreBelowMin } from '../roster-rules.ts';
+import { ROSTER_SCORE_MIN, isMaskedName, rosterScoreColumn, scoreBelowMin, scoreNotNumber } from '../roster-rules.ts';
 import { emailPattern, phoneKey, phonePattern, rrnPattern } from '../privacy-patterns.ts';
 import { hiddenTextHits, stripHidden } from '../text-guard.ts';
 import { h } from './dom.ts';
@@ -67,7 +69,7 @@ export const CHECK_LABEL: Record<CheckKind, { ok: string; bad: (n: number) => st
   hidden: { ok: '보이지 않는 글자 없음', bad: (n) => `보이지 않는 글자 ${n}건` },
   placeholder: { ok: '[자리표시] 없음', bad: (n) => `대괄호 글자 ${n}건 · 자리표시인지 확인` },
   roster_name: { ok: '명단 이름 모두 가린 꼴', bad: (n) => `명단에 가리지 않은 이름 ${n}건` },
-  roster_score: { ok: `명단 점수 모두 ${ROSTER_SCORE_MIN}점 이상`, bad: (n) => `명단에 ${ROSTER_SCORE_MIN}점 미만 줄 ${n}개` },
+  roster_score: { ok: `명단 점수 모두 ${ROSTER_SCORE_MIN}점 이상`, bad: (n) => `명단 점수 줄 ${n}개 고칠 것(${ROSTER_SCORE_MIN}점 미만 · 숫자 아님)` },
   person_name: { ok: '사람 이름으로 보이는 낱말 없음', bad: (n) => `사람 이름으로 보이는 낱말 ${n}건` },
 };
 
@@ -84,12 +86,20 @@ export function rosterNameText(hits: readonly CheckHit[]): string {
 }
 /** 명단 점수 줄 이유 */
 export const ROSTER_SCORE_WHY = `내신 우수자 명단은 ${ROSTER_SCORE_MIN}점 이상만 싣습니다.`;
-/** 90점 미만 줄만 막았을 때(어느 줄인지 — 가린 이름 · 점수, 3줄까지) */
+/** 점수 칸이 0~100 숫자 꼴이 아닌 줄의 이유 */
+export const ROSTER_SCORE_BAD_WHY = '점수 칸에는 0~100 숫자만 적습니다(예: 95.5).';
+const shownRows = (rows: readonly CheckHit[]): string => `${rows.slice(0, 3).map((x) => x.match).join(', ')}${rows.length > 3 ? ` 외 ${rows.length - 3}줄` : ''}`;
+/** 명단 점수 줄만 막았을 때(어느 줄인지 — 가린 이름 · 점수, 3줄까지). 90점 미만 줄과 숫자가 아닌 줄은 따로 한 문장씩 */
 export function rosterScoreText(hits: readonly CheckHit[]): string {
   const rows = hits.filter((x) => x.kind === 'roster_score');
-  const shown = rows.slice(0, 3).map((x) => x.match).join(', ');
-  const more = rows.length > 3 ? ` 외 ${rows.length - 3}줄` : '';
-  return `명단에 ${ROSTER_SCORE_MIN}점 미만 줄이 ${rows.length}개 있습니다(${shown}${more}). 그 줄을 지우고 다시 눌러 주세요.`;
+  const bad = rows.filter((x) => x.why === ROSTER_SCORE_BAD_WHY);
+  const below = rows.filter((x) => x.why !== ROSTER_SCORE_BAD_WHY);
+  return [
+    below.length ? `명단에 ${ROSTER_SCORE_MIN}점 미만 줄이 ${below.length}개 있습니다(${shownRows(below)}). 그 줄을 지우고 다시 눌러 주세요.` : '',
+    bad.length ? `명단에 점수가 숫자가 아닌 줄이 ${bad.length}개 있습니다(${shownRows(bad)}). 점수 칸에는 0~100 숫자만 적어 주세요(예: 95.5).` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 /** 본문의 명단 요약(명단 블록이 없으면 null) */
@@ -98,9 +108,14 @@ export interface RosterSummary {
   people: number;
   /** 가린 꼴이 아닌 이름 수 */
   unmasked: number;
-  /** 90점 미만 점수 수("점수" 머리 칸이 숫자일 때만 센다 — roster-rules.ts scoreBelowMin) */
+  /** 90점 미만 점수 수("점수" 머리 칸이 숫자 꼴일 때 — roster-rules.ts scoreBelowMin) */
   below: number;
+  /** "점수" 머리 칸이 있는데 0~100 숫자 꼴이 아닌 점수 수(빈 칸 · "90점" · "구십" — roster-rules.ts scoreNotNumber) */
+  badScore: number;
 }
+
+/** 요약에 고칠 것(가린 꼴 아닌 이름 · 90점 미만 · 숫자 아닌 점수)이 있는가 — 요약 줄 노란 표시 */
+export const rosterNeedsFix = (s: RosterSummary | null): boolean => Boolean(s && (s.unmasked || s.below || s.badScore));
 
 export { ROSTER_SCORE_MIN };
 
@@ -110,21 +125,25 @@ export function rosterSummary(body: string | null | undefined): RosterSummary | 
   let people = 0;
   let unmasked = 0;
   let below = 0;
+  let badScore = 0;
   for (const b of rosters) {
     if (b.t !== 'roster') continue;
     const col = rosterScoreColumn(b.table.head.map((x) => inlineText(x)));
     for (const row of b.table.rows) {
       people += 1;
       if (!isMaskedName(inlineText(row[0] ?? []).trim())) unmasked += 1;
-      if (col >= 0 && scoreBelowMin(inlineText(row[col] ?? [])) !== null) below += 1;
+      if (col < 0) continue;
+      const score = inlineText(row[col] ?? []);
+      if (scoreNotNumber(score)) badScore += 1;
+      else if (scoreBelowMin(score) !== null) below += 1;
     }
   }
-  return { people, unmasked, below };
+  return { people, unmasked, below, badScore };
 }
 
 /** 요약 한 줄(쉬운 말) */
 export function rosterSummaryLine(s: RosterSummary): string {
-  return `명단 ${s.people}명 · 가린 이름 꼴 ${s.unmasked ? `안 맞음 ${s.unmasked}건` : '모두 맞음'} · ${ROSTER_SCORE_MIN}점 미만 ${s.below}명`;
+  return `명단 ${s.people}명 · 가린 이름 꼴 ${s.unmasked ? `안 맞음 ${s.unmasked}건` : '모두 맞음'} · ${ROSTER_SCORE_MIN}점 미만 ${s.below}명${s.badScore ? ` · 점수 숫자 아님 ${s.badScore}건` : ''}`;
 }
 
 export const BLOCKED_TEXT = '자동 검사에 걸려 공개하지 않았습니다. 걸린 문장을 고친 뒤 다시 누르세요.';
@@ -310,8 +329,8 @@ export function publishCheck(fields: CheckField[], options: CheckOptions = {}): 
 }
 
 /**
- * 명단 줄 검사(막음) — 본문 칸만 본다. 이름 꼴 줄(roster_name, 이름 글자는 적지 않음)을 먼저, 그다음 90점 미만 줄(roster_score — "점수" 머리 칸,
- * 숫자 꼴일 때만 · roster-rules.ts). publishCheck 가 부르고, 공개 검사로 막지 않는 확인 요청 길(글쓰기 화면)도 따로 부른다.
+ * 명단 줄 검사(막음) — 본문 칸만 본다. 이름 꼴 줄(roster_name, 이름 글자는 적지 않음)을 먼저, 그다음 점수 줄(roster_score — "점수" 머리 칸이
+ * 90점 미만이거나 0~100 숫자 꼴이 아님 · roster-rules.ts. 점수 칸이 없는 옛 3칸 명단은 세지 않음). publishCheck 가 부르고, 공개 검사로 막지 않는 확인 요청 길(글쓰기 화면)도 따로 부른다.
  */
 export function rosterHits(fields: readonly CheckField[]): CheckHit[] {
   const names: CheckHit[] = [];
@@ -328,9 +347,12 @@ export function rosterHits(fields: readonly CheckField[]): CheckHit[] {
         const name = inlineText(row[0] ?? []).trim();
         const masked = isMaskedName(name);
         if (!masked) names.push({ kind: 'roster_name', field: label, sentence, match: '', why: ROSTER_NAME_WHY, where });
-        const score = col >= 0 ? inlineText(row[col] ?? []).trim() : '';
-        if (col < 0 || scoreBelowMin(score) === null) return;
-        scores.push({ kind: 'roster_score', field: label, sentence, match: `${masked ? name : where} ${score}점`, why: ROSTER_SCORE_WHY, where });
+        if (col < 0) return;
+        const score = inlineText(row[col] ?? []).trim();
+        const who = masked ? name : where;
+        // 숫자가 아닌 칸은 칸 글자를 옮겨 적지 않는다(이름 칸과 자리가 어긋난 표일 수 있음)
+        if (scoreNotNumber(score)) scores.push({ kind: 'roster_score', field: label, sentence, match: `${who} ${score ? '점수 숫자 아님' : '점수 빈 칸'}`, why: ROSTER_SCORE_BAD_WHY, where });
+        else if (scoreBelowMin(score) !== null) scores.push({ kind: 'roster_score', field: label, sentence, match: `${who} ${score}점`, why: ROSTER_SCORE_WHY, where });
       });
     }
   }
@@ -368,9 +390,14 @@ export function hitLine(hit: CheckHit): string {
   return `${hit.field}: "${hit.sentence}" — ${hit.match} · ${hit.why}`;
 }
 
-/** 결과 목록의 명단 줄: 묶음 · 몇째 줄(이름 꼴 줄은 이름 글자 없이 — 이유는 제목 아래 한 번, ROSTER_NAME_NOTE), 점수 줄은 가린 이름 · 점수 */
+/**
+ * 결과 목록의 명단 줄: 묶음 · 몇째 줄(이름 꼴 줄은 이름 글자 없이 — 이유는 제목 아래 한 번, ROSTER_NAME_NOTE), 점수 줄은 가린 이름 · 점수.
+ * 이름이 가린 꼴이 아닌 점수 줄은 match 가 줄 자리로 시작하므로 앞 자리를 떼어 두 번 적지 않는다(명단 "중1 · 4명" 4째 줄: 85점).
+ */
 export function rosterNameLine(hit: CheckHit): string {
-  return hit.match ? `${hit.sentence}: ${hit.match}` : hit.sentence;
+  if (!hit.match) return hit.sentence;
+  const rest = hit.where && hit.match.startsWith(`${hit.where} `) ? hit.match.slice(hit.where.length + 1) : hit.match;
+  return `${hit.sentence}: ${rest}`;
 }
 
 /** 결과 목록의 대괄호 줄: 칸 · 걸린 글자만(이유는 제목 아래 한 번, PLACEHOLDER_NOTE) */
@@ -386,12 +413,12 @@ export function placeholderLine(hit: CheckHit): string {
 export function checkList(hits: CheckHit[], options: { roster?: RosterSummary | null; names?: NameUi | null; namesNone?: boolean } = {}): HTMLElement {
   const roster = options.roster ?? null;
   const names = options.names ?? null;
-  // 명단 요약 한 줄(명단 글일 때만, 맨 위): 가린 꼴이 아닌 이름 · 90점 미만이 있으면 노란 확인 표시
+  // 명단 요약 한 줄(명단 글일 때만, 맨 위): 가린 꼴이 아닌 이름 · 90점 미만 · 숫자 아닌 점수가 있으면 노란 확인 표시
   const rosterItem = roster
     ? h(
         'li',
-        { 'data-state': roster.unmasked || roster.below ? 'warn' : 'done', 'data-check-kind': 'roster-summary' },
-        h('span', { class: 'adm-progress__ic', 'aria-hidden': 'true' }, roster.unmasked || roster.below ? '?' : '✓'),
+        { 'data-state': rosterNeedsFix(roster) ? 'warn' : 'done', 'data-check-kind': 'roster-summary' },
+        h('span', { class: 'adm-progress__ic', 'aria-hidden': 'true' }, rosterNeedsFix(roster) ? '?' : '✓'),
         h('div', {}, h('p', { class: 'adm-progress__t', 'data-roster-summary': '' }, rosterSummaryLine(roster))),
       )
     : null;
