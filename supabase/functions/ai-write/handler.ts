@@ -143,6 +143,8 @@ export interface AdminRow {
 
 /** 비활성 관리자(admins.is_active false) 응답 문구 */
 export const INACTIVE_ADMIN_MESSAGE = '비활성화된 관리자 계정입니다. 총괄 관리자에게 문의하세요.';
+/** 총괄 관리자 전용 틀(입시정보)을 센터 관리자가 부를 때(화면은 code owner_only 로 자기 글을 쓴다 — src/lib/admin/ai-write.ts ownerHint) */
+export const OWNER_ONLY_MESSAGE = '입시정보 AI 글 만들기는 총괄 관리자만 쓸 수 있습니다.';
 
 export interface BeginArgs {
   p_user_id: string;
@@ -369,9 +371,9 @@ export async function handle(method: string, authHeader: string, readBody: () =>
   if (!parsed.ok) return fail('input', parsed.code, { message: INPUT_MESSAGE[parsed.code] ?? FAIL_MESSAGE.input });
   const req = parsed.value;
 
-  // 3-1) 원장님 전용 틀(입시정보): 운영실은 기록 · 횟수 없이 거절
+  // 3-1) 총괄 관리자 전용 틀(입시정보): 센터 관리자는 기록 · 횟수 없이 거절
   if (OWNER_ONLY_TEMPLATES.includes(req.template) && admin.role !== 'owner') {
-    return fail('error', 'owner_only', { message: '입시정보 AI 글 만들기는 원장님만 쓸 수 있습니다.' });
+    return fail('error', 'owner_only', { message: OWNER_ONLY_MESSAGE });
   }
 
   if (!config.openTemplates.includes(req.template)) {
