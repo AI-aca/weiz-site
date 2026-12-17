@@ -2367,6 +2367,41 @@ const { title, active, bare = false } = Astro.props;
     aspect-ratio: 4 / 3;
   }
 
+  /* 사진이 없는 센터 이야기: 표 면 · 분류 면(src/lib/admin/list-thumb.ts — 빈 회색 네모 대신) */
+  .adm-post-card__face {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 4px;
+    overflow: hidden;
+    border: 1px solid var(--c-line);
+    background: var(--c-bg-tint);
+    color: var(--c-ink);
+    text-align: center;
+  }
+
+  .adm-post-card__face-mark {
+    padding: 0 6px;
+    background: var(--c-navy-cell);
+    color: var(--c-on-dark);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.5;
+  }
+
+  .adm-post-card__face-text {
+    display: -webkit-box;
+    overflow: hidden;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.3;
+    word-break: keep-all;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
   .adm-post-card__main {
     display: grid;
     grid-column: 2;
@@ -3417,6 +3452,11 @@ const { title, active, bare = false } = Astro.props;
     .adm-post-card {
       grid-template-columns: 96px minmax(0, 1fr);
       column-gap: 16px;
+    }
+
+    .adm-post-card__face-mark,
+    .adm-post-card__face-text {
+      font-size: 13px;
     }
 
     .adm-post-actions {
