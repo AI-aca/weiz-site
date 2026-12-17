@@ -58,6 +58,7 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
   class="container post"
   data-post-article
   data-mode={post ? 'static' : 'query'}
+  data-post-id={post ? String(post.id) : undefined}
   data-scope={JSON.stringify(scope)}
   data-built={JSON.stringify(built)}
   data-built-here={JSON.stringify(builtHere)}
@@ -185,6 +186,14 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     }
   }
 
+  /** 열람 집계 조각은 첫 화면 JS 에 넣지 않고 받는다(받지 못하면 세지 않음 — 화면에 영향 없음) */
+  function countView(id: number): void {
+    import('../../lib/post-views').then(
+      (m) => m.recordPostView(id),
+      () => undefined,
+    );
+  }
+
   async function main(root: HTMLElement) {
     const f = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>(`[data-f="${name}"]`)!;
     const scope = JSON.parse(root.dataset.scope ?? '{}') as Scope;
@@ -291,6 +300,8 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     f('cta').hidden = drawn.cta;
     done('');
     if (preview) return;
+    // 방문자 열람 집계(Item 156 — 대체 주소로 연 공개 글). 미리보기는 위에서 끝났다. 조회수는 이 화면에 보이지 않는다.
+    countView(post.id);
 
     const { prev, next } = await fetchNeighbors(post);
     const link = (name: 'prev' | 'next', p: PostSummary | null) => {
@@ -313,6 +324,9 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
   }
   const root = document.querySelector<HTMLElement>('[data-post-article][data-mode="query"]');
   if (root) void main(root);
+  // 방문자 열람 집계(Item 156 — 정적 글 화면). 첫 화면 뒤에 받는 작은 조각(src/lib/post-views.ts)이 가드 · 중복 막기를 한다.
+  const staticPost = document.querySelector<HTMLElement>('[data-post-article][data-mode="static"][data-post-id]');
+  if (staticPost) countView(Number(staticPost.dataset.postId));
   const staticEvent = document.querySelector<HTMLElement>('[data-post-article][data-mode="static"][data-event-id]');
   if (staticEvent?.dataset.eventId) void recheckEvent(staticEvent, staticEvent.dataset.eventId);
 

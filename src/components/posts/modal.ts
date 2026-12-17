@@ -17,6 +17,7 @@
 import modalCss from './modal.css?inline';
 import { modalKind, modalPath } from './modal-path';
 import { lockScroll, unlockScroll } from '../../lib/scroll-lock';
+import { recordPostView } from '../../lib/post-views';
 
 interface Ui {
   dialog: HTMLDialogElement;
@@ -366,6 +367,8 @@ async function showView(path: string): Promise<void> {
   }
   ui.body.replaceChildren(article);
   ui.body.removeAttribute('aria-busy');
+  // 방문자 열람 집계(Item 156): 창에 글을 넣은 뒤 한 번(글 화면 스크립트는 창 안에서 돌지 않음). 미리 받기(load)는 세지 않는다.
+  if (kind === 'post') recordPostView(Number(article.dataset.postId));
   ui.body.scrollTop = 0;
   if (doc.title) document.title = doc.title;
   const list = kind === 'post' ? listStep(path) : null;
