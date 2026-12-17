@@ -3,6 +3,7 @@
  * - buildLookRequest: 걸음별 모양 · 가리기 · 이름 물음(item = 빈 줄 포함 번호) · name_answers
  * - readLookResponse: 물음 · 글(통과 · 이름 물음 · 걸림) · 입력 이름 확인 · 실패 · 꺼짐 · 옛 서버(약속 밖 → error)
  * - 물음 답(answersOf · openQuestions · rememberPicks), 넣기(lookPlace · withLookConcept · lookGroups · lookBodyLength), draftAsks, 실패 문구
+ * - 대표 사진(cover_index 읽기 · resolveLookCover — Item 147 후속)
  * 화면 흐름은 look-write.e2e.mjs.
  * 따로: node --test src/lib/admin/__tests__/ai-look.test.ts
  */
@@ -24,6 +25,7 @@ import {
   ownOpen,
   readLookResponse,
   rememberPicks,
+  resolveLookCover,
   withLookConcept,
   type LookFact,
   type LookQuestion,
@@ -129,6 +131,38 @@ test('readLookResponse: 글 — 통과(짧음 · 의심) · 이름 물음 · 걸
   assert.equal(rejected.kind === 'draft' && rejected.hits[0].level, 'block');
   // 글 모양이 아니면 error
   assert.equal(readLookResponse({ ok: true, kind: 'draft', title: 1 }).kind, 'failed');
+});
+
+test('readLookResponse: 대표 사진 번호(cover_index) — 통과는 맨 위 칸, 이름 물음 · 걸림은 draft 안, 옛 서버 · 0 · 정수 아님은 없음', () => {
+  const at = (body: unknown) => {
+    const r = readLookResponse(body);
+    return r.kind === 'draft' ? r.draft.cover_index : 'not-draft';
+  };
+  const ok = (over: Record<string, unknown>) => ({ ok: true, kind: 'draft', title: 't', summary: '', body: 'b', checks: { passed: true, hits: [] }, ...over });
+  assert.equal(at(ok({ cover_index: 3 })), 3);
+  assert.equal(at(ok({})), undefined, '옛 서버 응답(칸 없음)도 글은 읽는다');
+  for (const bad of [0, -2, 1.5, '2', null]) assert.equal(at(ok({ cover_index: bad })), undefined, String(bad));
+  assert.equal(at({ ok: false, reason: 'confirm', code: 'name_confirm', kind: 'draft', draft: { title: 't', summary: '', body: 'b', cover_index: 4 }, hits: [] }), 4);
+  assert.equal(at({ ok: false, reason: 'rejected', kind: 'draft', draft: { title: 't', summary: '', body: 'b', cover_index: 2 }, hits: [], warns: [] }), 2);
+});
+
+test('resolveLookCover: 부를 때 번호 → 지금 사진 주소(차례 바뀜 · 뺀 사진 · 범위 밖 → 1번), 사진 2장 미만이면 null', () => {
+  const [a, b, c] = PHOTOS;
+  assert.equal(resolveLookCover(2, PHOTOS, PHOTOS), b);
+  assert.equal(resolveLookCover(3, PHOTOS, PHOTOS), c);
+  // 부른 뒤 차례를 바꿔도 같은 사진(주소로 따라감)
+  assert.equal(resolveLookCover(2, PHOTOS, [c, b, a]), b);
+  assert.equal(resolveLookCover(1, PHOTOS, [c, a, b]), a);
+  // 고른 사진을 뺐으면 지금 1번
+  assert.equal(resolveLookCover(2, PHOTOS, [c, a]), c);
+  // 번호가 없거나 범위 밖 · 정수 아님이면 부를 때 1번(서버와 같은 기준)
+  for (const bad of [undefined, 0, 4, 99, 1.5, -1]) assert.equal(resolveLookCover(bad, PHOTOS, PHOTOS), a, String(bad));
+  assert.equal(resolveLookCover(undefined, PHOTOS, [b, a, c]), a);
+  // 고를 것이 없다: 지금 사진 0 · 1장
+  assert.equal(resolveLookCover(2, PHOTOS, []), null);
+  assert.equal(resolveLookCover(2, PHOTOS, [b]), null);
+  // 부를 때 사진 기록이 없으면(화면을 다시 열었음) 지금 1번
+  assert.equal(resolveLookCover(2, [], [b, c]), b);
 });
 
 test('readLookResponse: 입력 이름 확인 · 꺼짐 · 한도 · 옛 서버(kind 없는 글) → error', () => {

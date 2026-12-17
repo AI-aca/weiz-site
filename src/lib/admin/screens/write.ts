@@ -160,6 +160,7 @@ import {
   lookPhotoFix,
   lookPlace,
   lookRestart,
+  resolveLookCover,
   questionKey,
   rememberPicks,
   withLookConcept,
@@ -1430,6 +1431,12 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   let photos: Photos | null = null;
   /** AI 대표 이미지(W-J, 원장님만 — 사진 칸 안) */
   let aiCover: { busy: () => boolean; redraw: () => void } | null = null;
+  /**
+   * 지금 대표가 AI 글(cover_index)로 자동 지정한 것인가(Item 147 후속 — 화면 메모리만). 사람이 [대표로] · [대표 해제] · [빼기]로 바꾸면 false.
+   * 대표가 있고 자동이 아니면(사람이 고름 · 저장된 글의 cover_url) AI 글을 써도 덮어쓰지 않는다
+   */
+  let coverAuto = false;
+  const coverManual = () => state.cover !== null && !coverAuto;
   const photoBusy = () => Boolean(photos?.busy() || aiCover?.busy());
 
   function statusLine(): HTMLElement {
@@ -2016,6 +2023,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       cover: () => state.cover,
       setCover: (url) => {
         state.cover = url;
+        coverAuto = false;
         // 사진을 대표로 바꾸면 AI 대표 표시([지금 대표 이미지(AI)])도 바로 내린다
         aiCover?.redraw();
         changed();
@@ -2058,6 +2066,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         cover: () => state.cover,
         setCover: (url) => {
           state.cover = url;
+          coverAuto = false;
           photos?.redraw();
           changed();
         },
@@ -2761,7 +2770,28 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       h('dt', {}, '본문'),
       h('dd', {}, view),
       ...(d.concept ? [h('dt', {}, '[참고]'), h('dd', { 'data-look-concept-title': '' }, typeof d.concept.title === 'string' ? d.concept.title : '')] : []),
+      ...lookCoverRow(d, imgs),
     );
+  }
+
+  /** 대표 사진 줄(사진 2장 이상일 때만): 사람이 고른 대표가 있으면 그대로 둔다는 안내, 없으면 AI 가 고른 사진 작은 그림 + 번호 */
+  function lookCoverRow(d: LookDraft, imgs: readonly PostImage[]): HTMLElement[] {
+    const t = LOOK_TEXT;
+    if (imgs.length < 2) return [];
+    if (coverManual()) return [h('dt', {}, t.coverLabel), h('dd', { 'data-look-cover': 'keep' }, t.coverKeep)];
+    const url = resolveLookCover(d.cover_index, look.photos, imgs.map((i) => i.url));
+    const at = url ? imgs.findIndex((i) => i.url === url) : -1;
+    if (at < 0) return [];
+    const img = imgs[at];
+    return [
+      h('dt', {}, t.coverLabel),
+      h(
+        'dd',
+        { 'data-look-cover': String(at + 1) },
+        h('img', { src: img.thumb ?? img.url, alt: `대표 사진 ${at + 1}`, width: 72, height: 72, loading: 'lazy' }),
+        h('p', { class: 'adm-help' }, t.coverAuto(at + 1)),
+      ),
+    ];
   }
 
   /** AI 가 사진에서 읽은 줄(접힘) — 줄마다 [빼기]/[되살리기]. 뺀 줄은 다시 만들 때 보내지 않는다 */
@@ -2922,6 +2952,15 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const placed = lookPlace(r.draft.body, look.photos, imgs);
     state.templateData = withLookConcept(state.templateData, r.draft.concept);
     conceptUndo = undefined;
+    // 대표 사진(Item 147 후속): 사람이 고른 대표 · 저장된 글의 대표는 그대로, 비었거나 앞서 자동 지정한 것이면 AI 가 고른 사진(주소로 맞춤)
+    if (!coverManual()) {
+      const cover = resolveLookCover(r.draft.cover_index, look.photos, imgs);
+      if (cover) {
+        state.cover = cover;
+        coverAuto = true;
+        photos?.redraw();
+      }
+    }
     const draft = { title: r.draft.title, summary: r.draft.summary, body: placed.body };
     const hits = passed ? [] : savedHits(r.hits, ai.answers.names);
     // 바꿀지 이미 물었으므로 useAi 가 다시 묻지 않게 칸을 비우고 넘긴다

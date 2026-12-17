@@ -207,7 +207,7 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
     .join('\n\n');
   const tone = toneGuard({ title: d.title, summary: d.summary, body });
   const toneOut = tone.warns.length ? { tone_warns: tone.warns } : {};
-  const draftOut = { title: d.title, summary: d.summary, body: lookBody(d), concept: conceptData(d.concept), parts: partsOf(d) };
+  const draftOut = { title: d.title, summary: d.summary, body: lookBody(d), concept: conceptData(d.concept), parts: partsOf(d), cover_index: d.cover_index };
   const shortOut = { short: checks.short, ...(checks.short ? { short_message: SHORT_MESSAGE } : {}) };
   const logHit = (h: LookHit) =>
     h.level === 'warn'
@@ -225,6 +225,7 @@ export async function handleLook(a: LookArgs): Promise<HandlerResult> {
         closing: forLog(draftOut.parts.closing, 400, logNames),
       },
       concept: d.concept ? forLog(JSON.stringify(draftOut.concept), 1500, logNames) : null,
+      cover_index: d.cover_index,
       facts: lists.facts.length,
     },
     p_checks: { passed: checks.passed, hits: checks.hits.slice(0, 40).map(logHit), hit_count: checks.hits.length, short: checks.short, allowed_count: checks.allowed.length },

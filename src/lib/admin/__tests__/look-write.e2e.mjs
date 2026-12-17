@@ -12,6 +12,8 @@
  * 6. 걸림(불합격) → 다시 만들기 → 한도(ai_limit_post) → [직접 쓰기로 계속]
  * 7. 스위치 꺼짐(template_closed) · 함수 없음(404) · 옛 서버(약속 밖 응답) → 쉬운 말, 직접 써서 확인 요청까지(본문은 확인 요청 때만 필수)
  * 8. 새 글: 저장 전이면 먼저 임시저장(제목이 비면 "어떤 수업" 줄을 임시 제목으로) 뒤 post_id 로 부름
+ * 9. 대표 사진(Item 147 후속 — cover_index): 대표가 비면 AI 가 고른 사진으로 지정 → 사진 칸 [대표로]로 바꾸면 다시 써도 그대로 ·
+ *    저장된 글의 대표(cover_url)는 덮어쓰지 않음 · AI 는 한 번만
  * 시험 글자에는 "[가짜]"를 붙인다. 캡처: reports/look-write/*.png
  */
 import assert from 'node:assert/strict';
@@ -450,6 +452,55 @@ export async function lookWriteScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-write-step="preview"]').waitFor();
     assert.deepEqual(dialogs, [], '임시 제목뿐인데 바꿀지 물음');
     assert.equal(await page.locator('[data-write-step="preview"] [data-field="title"]').inputValue(), '[가짜] 얼음이 녹는 모습을 본 수업');
+  });
+
+  // 9. 대표 사진 자동 선정(Item 147 후속, 원장님 2026-12-17)
+  await scenario('수업 살펴보기 AI 360px 대표 사진: 비면 AI 가 고른 사진(cover_index) → 사진 칸 [대표로]로 바꾸면 그대로 · 저장된 대표는 덮어쓰지 않음', async () => {
+    const page = await newPage(360, { onDialog: (d) => d.accept() });
+    await fakeImages(page);
+    const res = draft({ concept: null, cover_index: 2 });
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [lookRow(86), lookRow(87, { cover_url: u(3) })], post_sources: [] }, functions: { 'ai-write': () => res } });
+    const coverAt = () => page.locator('[data-write-step="info"] .adm-photo').evaluateAll((els) => els.flatMap((e, i) => (e.classList.contains('adm-photo--cover') ? [i + 1] : [])));
+    const back = async (to) => {
+      await page.getByRole('button', { name: '이전', exact: true }).click();
+      await page.locator(`[data-write-step="${to}"]`).waitFor();
+    };
+    // (가) 대표가 빈 글: 결과 칸에 AI 가 고른 2번 → [이 글 쓰기] → 사진 칸 대표 2번
+    await openMake(page, base, 86);
+    await make(page);
+    await page.locator('[data-ai-result="passed"]').waitFor();
+    assert.equal(await page.locator('[data-look-cover]').getAttribute('data-look-cover'), '2');
+    assert.equal(await page.locator('[data-look-cover] img').getAttribute('src'), u(2, true));
+    await checkScreen(page, '대표 사진 결과 360', 360);
+    await shot(page, 'result-cover-360.png');
+    await page.locator('[data-action="ai-use"]').click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    await back('make');
+    await back('info');
+    assert.deepEqual(await coverAt(), [2], 'AI 가 고른 사진이 대표');
+    // 사람이 3번을 [대표로] → 다시 [이 글 쓰기]를 눌러도 3번 그대로
+    await page.locator('[data-write-step="info"] .adm-photo').nth(2).locator('[data-cover]').click();
+    assert.deepEqual(await coverAt(), [3]);
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await page.locator('[data-ai-result="passed"]').waitFor();
+    assert.equal(await page.locator('[data-look-cover]').getAttribute('data-look-cover'), 'keep');
+    await page.locator('[data-action="ai-use"]').click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await request(page);
+    assert.equal(patches(log).at(-1).body.cover_url, u(3), '사람이 고른 대표');
+    assert.equal(calls(log).length, 1, 'AI 는 한 번만 부른다');
+    // (나) 저장된 대표(3번)가 있는 글: AI 가 2번을 골라도 그대로
+    await openMake(page, base, 87);
+    await make(page);
+    await page.locator('[data-ai-result="passed"]').waitFor();
+    assert.equal(await page.locator('[data-look-cover]').getAttribute('data-look-cover'), 'keep');
+    await page.locator('[data-action="ai-use"]').click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    await page.getByRole('button', { name: '다음', exact: true }).click();
+    await request(page);
+    const saved = patches(log).at(-1).body;
+    assert.equal(saved.cover_url, u(3), '저장된 대표를 덮어쓰지 않는다');
   });
 }
 

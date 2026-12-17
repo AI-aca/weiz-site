@@ -66,6 +66,8 @@ export interface LookDraft {
   body: string;
   /** template_data.concept 로 넣을 [참고](서버 모양 그대로) 또는 null */
   concept: Rec | null;
+  /** 대표 사진 번호(1부터, 부를 때의 사진 차례). cover_index 를 모르는 옛 서버 응답이면 없음 — resolveLookCover 가 1번으로 본다 */
+  cover_index?: number;
 }
 
 interface LookCommon {
@@ -151,6 +153,9 @@ export const LOOK_TEXT = {
   factDropped: '뺀 줄',
   use: '이 글 쓰기',
   useHelp: '[이 글 쓰기]를 누르면 제목 · 요약 · 본문과 [참고]에 넣고 미리보기로 갑니다.',
+  coverLabel: '대표 사진',
+  coverAuto: (n: number) => `사진 ${n}번(AI 가 글과 가장 어울리는 사진으로 고름). [이 글 쓰기]를 누르면 대표로 지정합니다. 주요 정보의 사진 칸 [대표로]로 언제든 바꿀 수 있습니다.`,
+  coverKeep: '이미 고른 대표 사진을 그대로 둡니다. 바꾸려면 주요 정보의 사진 칸에서 [대표로]를 누르세요.',
   fixDraft: '직접 고쳐 쓰기',
   again: (left: number) => `고칠 점 적고 다시 만들기(남은 ${left}번)`,
   againLabel: '고칠 점',
@@ -313,7 +318,14 @@ function draftOf(v: unknown): LookDraft | null {
   const o = obj(v);
   if (typeof o.title !== 'string' || typeof o.body !== 'string') return null;
   const c = o.concept;
-  return { title: o.title, summary: str(o.summary), body: o.body, concept: c && typeof c === 'object' && !Array.isArray(c) ? (c as Rec) : null };
+  const ci = int(o.cover_index);
+  return {
+    title: o.title,
+    summary: str(o.summary),
+    body: o.body,
+    concept: c && typeof c === 'object' && !Array.isArray(c) ? (c as Rec) : null,
+    ...(ci !== null && ci >= 1 ? { cover_index: ci } : {}),
+  };
 }
 const commonOf = (o: Rec): LookCommon => ({
   run_id: int(o.run_id),
@@ -456,6 +468,19 @@ export function lookPlace(body: string, photosAtCall: readonly string[], photosN
   const placed = placedRefs(next);
   const unplaced = photosNow.filter((_, i) => !placed.has(i + 1)).length;
   return { body: next, unplaced };
+}
+
+/**
+ * AI 가 고른 대표 사진(cover_index — 부를 때 사진 차례 1부터)을 지금 사진 주소로 맞춘다(Item 147 후속, 원장님 2026-12-17).
+ * - 지금 사진이 2장 미만이면 null(고를 것이 없다 — 자동 지정은 여러 장일 때만).
+ * - 번호가 없거나 1..부를 때 사진 수 밖이면 1번(서버와 같은 기준).
+ * - 부른 뒤 차례를 바꿨으면 주소로 따라가고, 그 사진을 뺐으면 지금 1번 사진.
+ */
+export function resolveLookCover(coverIndex: number | undefined, photosAtCall: readonly string[], photosNow: readonly string[]): string | null {
+  if (photosNow.length < 2) return null;
+  const n = coverIndex !== undefined && Number.isInteger(coverIndex) && coverIndex >= 1 && coverIndex <= photosAtCall.length ? coverIndex : 1;
+  const picked = photosAtCall[n - 1];
+  return picked !== undefined && photosNow.includes(picked) ? picked : photosNow[0];
 }
 
 /** 본문의 묶음 줄 목록(결과 칸 사진 미리보기 — 번호 1부터) */

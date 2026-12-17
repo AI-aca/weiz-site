@@ -11,9 +11,9 @@ import { CLASS_LOOK_PROMPT_VERSION } from './config.ts';
 import { INPUT_MESSAGE, parseRequest } from './request.ts';
 import { factSources, lookAllowTerms, maskLook, memoLines, teacherSources } from './look-request.ts';
 import { isPhotoCheck, mediaBase, photoGate, photoPath, PHOTO_MAX_BYTES, PHOTOS_MAX_BYTES, readPhotos, sniffImage, toBase64 } from './look-photos.ts';
-import { LOOK_CONCEPT_RULE, LOOK_EVIDENCE_RULE, LOOK_NUMBER_RULE, LOOK_PHOTO_RULE, LOOK_SCHEMA_FIRST, LOOK_SCHEMA_TEXT, LOOK_SHORT_RULE, LOOK_SUMMARY_WANT, lookInstruction, lookPayload, lookRequestBody, REACTION_STEMS } from './look-prompt.ts';
-import { checkLook, conceptData, lookBody, maskOutputLists, parseLookOutput, textParagraphs } from './look-check.ts';
-import { fakeGroups, lookFakeCase, lookFakeReply } from './look-fake.ts';
+import { DRAFT_SCHEMA, LOOK_CONCEPT_RULE, LOOK_COVER_RULE, LOOK_EVIDENCE_RULE, LOOK_NUMBER_RULE, LOOK_PHOTO_RULE, LOOK_SCHEMA_FIRST, LOOK_SCHEMA_TEXT, LOOK_SHORT_RULE, LOOK_SUMMARY_WANT, lookInstruction, lookPayload, lookRequestBody, REACTION_STEMS } from './look-prompt.ts';
+import { checkLook, conceptData, coverIndexOf, lookBody, maskOutputLists, parseLookOutput, textParagraphs } from './look-check.ts';
+import { fakeCover, fakeGroups, lookFakeCase, lookFakeReply } from './look-fake.ts';
 
 const BASE = 'https://fakeproj.supabase.co/storage/v1/object/public/media/';
 const uuid = (i) => `${String(i).padStart(8, '0')}-aaaa-4bbb-8ccc-${String(i).padStart(12, '0')}`;
@@ -264,7 +264,7 @@ test('프롬프트: 첫 줄 표시 · 판, 근거 · 수 · 짧게 규칙, 말�
 });
 
 test('프롬프트 판 b(실제 AI 1판 불합격 뒤): 분량 목표 · 재료 규칙 · 사진 묶음 · [참고] 정확성 · 되묻기 조건 · 말투 경고 낱말이 지시에 있다', () => {
-  assert.equal(CLASS_LOOK_PROMPT_VERSION, 'ai-write-class-look-2026-12-16-c');
+  assert.equal(CLASS_LOOK_PROMPT_VERSION, 'ai-write-class-look-2026-12-17-a');
   const first = lookInstruction('first');
   const text = lookInstruction('answers');
   for (const ins of [first, text]) {
@@ -375,6 +375,39 @@ test('응답 해석: 호출 1 — 틀린 자료표 줄 · 묶음 · 물음 · �
   assert.equal(parseLookOutput({ questions: [{ text: 'q', choices: [] }] }, 'answers', 4, []), null, '호출 2 는 물음을 읽지 않는다');
   const again = parseLookOutput({ draft: draft0() }, 'again', 4, facts4);
   assert.equal(again.facts.length, 4, '호출 2 · 다시 만들기는 요청 자료표');
+});
+
+test('대표 사진(cover_index, Item 147 후속): 응답 모양 필수 칸 · 지시(모든 걸음) · 1..사진 수 정수만, 아니면 1', () => {
+  // 응답 모양: 글마다 정수 하나(추가 AI 호출 없이 같은 응답에) — 호출 1 · 2 · 다시 만들기가 같은 DRAFT_SCHEMA
+  assert.equal(DRAFT_SCHEMA.properties.cover_index.type, 'integer');
+  assert.ok(DRAFT_SCHEMA.required.includes('cover_index'));
+  assert.equal(LOOK_SCHEMA_FIRST.properties.draft, DRAFT_SCHEMA);
+  assert.equal(LOOK_SCHEMA_TEXT.properties.draft, DRAFT_SCHEMA);
+  for (const step of ['first', 'answers', 'again']) assert.ok(lookInstruction(step).includes(LOOK_COVER_RULE), step);
+  for (const w of ['cover_index', '사진 번호(1부터) 한 장', 'steps 의 photos 에 넣은 사진 가운데', '사진이 1장이면 1']) assert.ok(LOOK_COVER_RULE.includes(w), w);
+  // 해석: 범위 안 정수는 그대로, 빠짐 · 0 · 사진 수 넘음 · 소수 · 글자 · 음수는 1(글을 버리지 않는다)
+  const at = (v, n = 4, step = 'again') => parseLookOutput({ draft: draft0(v === undefined ? {} : { cover_index: v }) }, step, n, facts4).draft.cover_index;
+  assert.equal(at(3), 3);
+  assert.equal(at(4), 4);
+  assert.equal(at(1), 1);
+  for (const bad of [undefined, 0, 5, 99, 1.5, '2', -1, null, Number.NaN]) assert.equal(at(bad), 1, String(bad));
+  assert.equal(at(2, 1), 1, '사진 1장이면 늘 1');
+  assert.equal(at(2, 4, 'answers'), 2);
+  const first = parseLookOutput({ facts: facts4, groups: [], questions: [], draft: draft0({ cover_index: 3 }) }, 'first', 4, []);
+  assert.equal(first.draft.cover_index, 3, '호출 1 도 같은 해석');
+  assert.equal(coverIndexOf(2, 2), 2);
+  assert.equal(coverIndexOf(3, 2), 1);
+  // 가짜 응답: 사진 2장 이상이면 2(단계 묶음 안), 1장이면 1 — 모든 글 경우
+  assert.equal(fakeCover(1), 1);
+  assert.equal(fakeCover(2), 2);
+  for (const memo of ['', '[가짜:흐름]', '[가짜:사진적음]', '[가짜:섞임]', '[가짜:근거없음]']) {
+    const r = lookFakeReply({ step: 'first', photoCount: 6, m: ['m1'], p: [], a: [], memo });
+    assert.equal(r.draft.cover_index, 2, memo);
+    assert.ok(r.draft.steps.some((s) => s.photos.includes(2)), `${memo}: 고른 사진이 단계 묶음에 있다`);
+  }
+  const ans = lookFakeReply({ step: 'answers', photoCount: 3, m: ['m1'], p: ['p1', 'p2', 'p3'], a: ['a1'], memo: '[가짜:되묻기]' });
+  assert.equal(ans.draft.cover_index, 2);
+  assert.equal(lookFakeReply({ step: 'again', photoCount: 1, m: ['m1'], p: ['p1'], a: [], memo: '' }).draft.cover_index, 1);
 });
 
 test('자료표 · 물음 가리기: 이름 · 전화 · 다른 기관 이름(우리 센터 이름은 그대로)', () => {
