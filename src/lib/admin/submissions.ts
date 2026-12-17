@@ -412,12 +412,12 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     let removed = false;
     let hiddenUndo: HTMLButtonElement | null = null;
 
-    /** 맨 아래 [숨기기] · [다시 보이기]: 누르면 바로 → 창 닫고 목록 위에 [되돌리기] · 목록 · 건수 다시 읽기. 실패 글은 단추 바로 아래 */
+    /** 맨 아래 [숨기기] · [다시 보이기](합격 실적의 [숨기기]와 같은 보통 단추 — 관리자 화면끼리 같은 글자 단추는 같은 모양): 누르면 바로 → 창 닫고 목록 위에 [되돌리기] · 목록 · 건수 다시 읽기. 실패 글은 단추 바로 아래 */
     function hideBlock(): HTMLElement | null {
       if (!hide || hideReady === false || !hide.can(row, ctx)) return null;
       const wasHidden = isHidden(row);
       const hideError = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-hide-error': '' });
-      const btn = h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-hide-row': '' }, wasHidden ? hide.text.unhide : hide.text.hide);
+      const btn = h('button', { type: 'button', class: 'adm-btn', 'data-hide-row': '' }, wasHidden ? hide.text.unhide : hide.text.hide);
       btn.addEventListener('click', async () => {
         hideError.hidden = true;
         btn.disabled = true;
