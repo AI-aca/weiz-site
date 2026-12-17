@@ -165,9 +165,11 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-header
  *        붙여 돌려보낸다(supabase-js implicit 흐름이 주소에서 세션을 읽음). oauthError({ error, error_description })면 토큰 대신 오류.
  *        로그아웃(/logout)은 log.logouts 에 센다.
  * invite-admin: functions[action](body) 이 본문(HTTP 200), 또는 { http: 상태, body: 본문 } 을 돌려준다(거절 · 보호 응답 흉내).
+ * inquiryDelete(admin, row): 예약 지우기(DELETE inquiries, Item 160)를 RLS 가 통과시키는가. 기본은 지금 DB 정책 inq_manage(총괄 관리자 · 자기 센터 관리자),
+ *        묶음 ID(supabase/inquiries-delete.sql) 적용 뒤는 (a) => a.role === 'owner'. 막히면 오류 없이 0줄(실제 DB 처럼), 지운 줄은 표에서 뺀다.
  * requestedBy: posts_guard 처럼 → pending 으로 바뀔 때 requested_by 를 로그인한 관리자 id 로 적는다(db-rules.mjs — 기본은 적지 않음).
  */
-export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false, missingRpc = [], requestedBy = false, oauth = null, oauthError = null } = {}) {
+export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false, missingRpc = [], requestedBy = false, inquiryDelete = null, oauth = null, oauthError = null } = {}) {
   const log = [];
   let tick = 0;
   const files = new Map();
@@ -295,6 +297,12 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
       // ③ 시험마다 더하는 거절
       const fail = reject ? reject({ table, method, body, row: base }) : null;
       if (fail) return refuse({ code: '42501', message: fail });
+      // 예약 지우기: RLS(inquiryDelete — 기본 inq_manage)가 막으면 오류 없이 0줄. .select() 를 붙이면 지운 줄을 돌려준다
+      if (method === 'DELETE' && table === 'inquiries') {
+        const rule = inquiryDelete ?? ((a, r) => a.role === 'owner' || (a.role === 'manager' && a.center_id === r.center_id));
+        const gone = base && admin && rule(admin, base) ? list.splice(list.indexOf(base), 1) : [];
+        return url.searchParams.has('select') ? reply(gone.map((r) => ({ id: r.id }))) : route.fulfill({ status: 204, body: '' });
+      }
       if (method === 'DELETE') {
         if (base && GUARDED.has(table)) list.splice(list.indexOf(base), 1);
         return route.fulfill({ status: 204, body: '' });

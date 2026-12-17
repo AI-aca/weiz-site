@@ -847,7 +847,7 @@ supabase.from('events').select('id,center_id,kind,title,event_at,ends_at,apply_u
 ## 관리자 화면에서 아직 못 하는 것 (DB 칸 없음 · 결정 대기)
 
 - 합격 실적 "연도별 각주 문구"(docs/08): 저장할 테이블·칸이 schema.sql 에 없다. 칸이 정해지면 관리자 화면에 추가한다. `[소유자 결정 필요]`
-- 보관 기간 지난 예약 일괄 삭제: 자동 삭제 SQL(`supabase/inquiries-retention.sql`)은 **적용하지 않음(원장님 결정 2026-12-17)**. 3년이 지난 예약은 관리자가 직접 지우는 일로 남는다(자동 삭제 없음, 삭제 요청을 받으면 바로 지운다). 관리자 화면 예약함에는 지금 지우기 단추가 없다(2026-12-17 코드 확인 — DB 권한은 inq_manage 로 그 센터 관리자 · 총괄에게 있음). 지우는 방법은 아직 정하지 않았다.
+- 보관 기간 지난 예약 일괄 삭제: 자동 삭제 SQL(`supabase/inquiries-retention.sql`)은 **적용하지 않음(원장님 결정 2026-12-17)**. 3년이 지난 예약은 관리자가 직접 지우는 일로 남는다(자동 삭제 없음, 삭제 요청을 받으면 바로 지운다). 지우는 방법: 예약함 상세 맨 아래 [이 예약 지우기](확인 창 한 번 더, Item 160 — docs/08 예약함). 누가 지우는지는 원장님 답을 기다리는 중이라 화면 상수(src/lib/admin/inquiry-delete.ts INQUIRY_DELETE_RULE) 기본값 "총괄 관리자만"이다. 지금 DB 정책 inq_manage 는 센터 관리자에게도 자기 센터 지우기를 허용하므로, "총괄 관리자만"으로 정하면 지우기만 is_owner() 로 좁히는 supabase/inquiries-delete.sql(묶음 ID, 운영 DB 미적용)을 적용한다.
 - (해결, 2026-11-30) 공지 "이미지 첨부": posts 의 `images`·`attachments` 칸과 본문 `![설명](주소)` 줄로 보여 준다.
 
 ## T4 완료 조건 확인 절차 (실제 프로젝트)
@@ -865,4 +865,4 @@ docs/08 완료 조건 3가지를 실제 Supabase 프로젝트에서 확인한 �
 - Auth 설정: 외부 가입 끄기 **적용됨(2026-11-29)**, 비밀번호 최소 길이 10 **적용됨(2026-11-29)**, (가능하면) 관리자 2단계 인증
 - 관리자 페이지 `noindex`, robots.txt에서 `/admin` 제외
 - 관리자가 입력한 본문은 이스케이프 후 출력(XSS)
-- 개인정보(inquiries) 보관 기간: **예약 접수일로부터 3년**(원장님 확정 2026-12-17 — 2026-12-15 1년을 바꿈, docs/11 2절 · `src/lib/privacy.ts` RETENTION_YEARS · `inquiries-retention.sql` `interval '3 year'`). 주기적 삭제 `supabase/inquiries-retention.sql`: pg_cron 설치 + `inquiries_purge_expired()`(security definer, 실행 권한 PUBLIC · anon · authenticated 회수) + 하루 한 번 18:30 UTC 예약 'inquiries-retention'. **적용하지 않음(원장님 결정 2026-12-17)** — 보관 문구는 3년 · 삭제 요청 시 즉시 파기 그대로, 3년이 지난 예약은 관리자가 직접 지우는 일로 남는다(자동 삭제 없음, 삭제 요청을 받으면 바로 지운다). 관리자 화면 예약함에는 지금 지우기 단추가 없다(2026-12-17 코드 확인 — DB 권한은 inq_manage 로 그 센터 관리자 · 총괄에게 있음). 지우는 방법은 아직 정하지 않았다. 파일은 준비된 채 남긴다. 총괄 조회(2026-12-15 15:49, 읽기 전용): pg_cron 1.6.4 설치 가능 · 미설치, inquiries 0건. 쓰지 않는 course_applications 는 이 SQL 밖.
+- 개인정보(inquiries) 보관 기간: **예약 접수일로부터 3년**(원장님 확정 2026-12-17 — 2026-12-15 1년을 바꿈, docs/11 2절 · `src/lib/privacy.ts` RETENTION_YEARS · `inquiries-retention.sql` `interval '3 year'`). 주기적 삭제 `supabase/inquiries-retention.sql`: pg_cron 설치 + `inquiries_purge_expired()`(security definer, 실행 권한 PUBLIC · anon · authenticated 회수) + 하루 한 번 18:30 UTC 예약 'inquiries-retention'. **적용하지 않음(원장님 결정 2026-12-17)** — 보관 문구는 3년 · 삭제 요청 시 즉시 파기 그대로, 3년이 지난 예약은 관리자가 직접 지우는 일로 남는다(자동 삭제 없음, 삭제 요청을 받으면 바로 지운다). 지우는 방법: 예약함 상세 맨 아래 [이 예약 지우기](확인 창 한 번 더, Item 160 — docs/08 예약함). 누가 지우는지는 원장님 답을 기다리는 중이라 화면 상수(src/lib/admin/inquiry-delete.ts INQUIRY_DELETE_RULE) 기본값 "총괄 관리자만"이다. 지금 DB 정책 inq_manage 는 센터 관리자에게도 자기 센터 지우기를 허용하므로, "총괄 관리자만"으로 정하면 지우기만 is_owner() 로 좁히는 supabase/inquiries-delete.sql(묶음 ID, 운영 DB 미적용)을 적용한다. 파일은 준비된 채 남긴다. 총괄 조회(2026-12-15 15:49, 읽기 전용): pg_cron 1.6.4 설치 가능 · 미설치, inquiries 0건. 쓰지 않는 course_applications 는 이 SQL 밖.

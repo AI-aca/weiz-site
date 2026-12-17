@@ -3,6 +3,7 @@
  * - 목록: 최신순, 상태 필터, 연락처 일부 가림(010-****-1234)
  * - 상세: 전체 연락처 + 전화 걸기(tel:), 상태 변경(누르면 바로 저장), 관리자 메모
  * - CSV 내보내기: 통합 관리자만, 확인창 후
+ * - 지우기(설정 remove — 예약함, ./inquiry-delete.ts): 상세 맨 아래 작은 단추, 확인창 후
  */
 import type { AdminContext } from './boot';
 import { downloadCsv, toCsv } from './csv';
@@ -36,6 +37,17 @@ export interface SubmissionConfig {
   csv: { header: string[]; row: (r: Submission, ctx: AdminContext) => unknown[]; filename: string };
   /** 상태 꼬리표 모양(총괄 결정 D2). 값 → 꼬리표 덧붙임 클래스(adm-badge--wait 등). 없으면 기본 꼬리표 */
   statusTone?: Readonly<Record<string, string>>;
+  /** 상세 창 맨 아래 작은 지우기 단추(예약함 — ./inquiry-delete.ts). can 이 false 면 단추가 없다 */
+  remove?: SubmissionRemove;
+}
+
+export interface SubmissionRemove {
+  label: string;
+  can: (row: Submission, ctx: AdminContext) => boolean;
+  /** 한 번 더 묻는 확인 창 글(window.confirm — 관리자 화면의 다른 지우기와 같은 확인 창) */
+  confirm: (row: Submission) => string;
+  /** ok: 창을 닫고 알림 띠에 message · 목록 다시 읽기. 실패: 단추 아래 message, reload 면 뒤 목록을 다시 읽고 단추를 끈다(이미 지워짐) */
+  run: (row: Submission, ctx: AdminContext) => Promise<{ ok: true; message: string } | { ok: false; message: string; reload?: boolean }>;
 }
 
 const PAGE = 20;
@@ -281,6 +293,35 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       );
     }
 
+    /** 맨 아래 작은 [이 ○○ 지우기]: 확인 창 → 지우기 → 창 닫고 목록 · 건수 다시 읽기. 실패 글은 단추 바로 아래 */
+    let removed = false;
+    function removeBlock(): HTMLElement | null {
+      const remove = config.remove;
+      if (!remove || !remove.can(row, ctx)) return null;
+      const removeError = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-delete-error': '' });
+      const btn = h('button', { type: 'button', class: 'adm-btn adm-btn--small adm-btn--danger', 'data-delete-row': '' }, remove.label);
+      btn.addEventListener('click', async () => {
+        removeError.hidden = true;
+        if (!window.confirm(remove.confirm(row))) return;
+        btn.disabled = true;
+        const result = await remove.run(row, ctx);
+        if (result.ok) {
+          removed = true;
+          dialog.close();
+          toast(result.message);
+          await load(true);
+          return;
+        }
+        // 이미 지워진 줄이면 단추를 끈 채로 두고 뒤 목록을 다시 읽는다(창은 열어 둬 글을 읽게)
+        btn.disabled = result.reload === true;
+        removeError.textContent = result.message;
+        removeError.hidden = false;
+        revealBox(removeError);
+        if (result.reload) void load(true);
+      });
+      return h('div', { class: 'adm-detail__remove', 'data-delete-block': '' }, btn, removeError);
+    }
+
     dialog.append(
       h(
         'div',
@@ -305,11 +346,19 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
           config.details(row, ctx).flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v || '—')]),
         ),
         memoBlock,
+        removeBlock(),
       ),
     );
     renderStatus();
+
     dialog.addEventListener('close', () => {
       dialog.remove();
+      // 지운 줄: 카드가 곧 사라지므로 건수 줄로 초점을 돌려준다(목록을 다시 그린 뒤에도 남는 곳)
+      if (removed) {
+        count.tabIndex = -1;
+        count.focus();
+        return;
+      }
       // 상태를 바꾸면 목록이 다시 그려져 연 카드가 바뀐다 — 같은 줄의 새 카드로 초점을 돌려준다(없으면 건수 줄)
       const back = list.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(row.id)}"]`);
       if (back) back.focus();

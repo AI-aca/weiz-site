@@ -3328,6 +3328,16 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     font-size: 14px;
   }
 
+  /* 상세 맨 아래 작은 지우기(예약함 — inquiry-delete.ts): 위 칸들과 선으로 떼어 실수로 누르지 않게, 단추는 왼쪽 끝 */
+  .adm-detail__remove {
+    display: grid;
+    justify-items: start;
+    gap: 8px;
+    margin-top: 12px;
+    padding-top: 16px;
+    border-top: 1px solid var(--c-line);
+  }
+
   /* 띄어쓰기 없는 긴 글(예약 기타 글 · 예전 문의 내용)도 칸 안에서 꺾는다 */
   .adm-dl dd {
     white-space: pre-wrap;

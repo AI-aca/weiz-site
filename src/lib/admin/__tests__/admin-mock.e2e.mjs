@@ -16,6 +16,7 @@ import { CENTERS, MANAGER, OWNER, ROOT, api, checkScreen, mock, startPreview, su
 import { eventScenarios } from './event.e2e.mjs';
 import { resultScenarios } from './results.e2e.mjs';
 import { polishScenarios } from './polish.e2e.mjs';
+import { inquiryDeleteScenarios } from './inquiry-delete.e2e.mjs';
 import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
@@ -2928,6 +2929,9 @@ async function main() {
 
     // 관리자 화면 마무리 고침(Item 131 — 조회 실패 문구 · 레이아웃 · 지금 메뉴 · 대시보드 가는 길 · 쉬운 말, polish.e2e.mjs)
     await polishScenarios({ scenario, newPage, ref, base: BASE });
+
+    // 예약 지우기(Item 160 — 총괄 관리자만 · 확인 창 · 실패 셋, inquiry-delete.e2e.mjs)
+    await inquiryDeleteScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();

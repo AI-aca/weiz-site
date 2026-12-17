@@ -10,6 +10,7 @@ import {
   labelOf,
   METHOD,
 } from '../labels';
+import { canDeleteInquiry, deleteInquiry, deleteOutcomeText, INQUIRY_DELETE_TEXT } from '../inquiry-delete';
 import { mountSubmissions, type Submission, type SubmissionConfig } from '../submissions';
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -116,6 +117,17 @@ export const inquiriesConfig: SubmissionConfig = {
   },
   // 상태 꼬리표 색(총괄 결정 D2): 새 예약 = 골드 테두리 · 예약확정 = 남색 칠 · 취소 = 점선 · 연락함 · 완료 = 기본
   statusTone: { new: 'adm-badge--wait', booked: 'adm-badge--on', canceled: 'adm-badge--draft' },
+  // 예약 지우기(Item 160): 누가 지우는지는 ../inquiry-delete.ts INQUIRY_DELETE_RULE 한 곳(기본 총괄 관리자만)
+  remove: {
+    label: INQUIRY_DELETE_TEXT.button,
+    can: (row, ctx) => canDeleteInquiry(ctx.admin, str(row.center_id) || null),
+    confirm: (row) => INQUIRY_DELETE_TEXT.confirm(row.student_name),
+    run: async (row, ctx) => {
+      const outcome = await deleteInquiry(ctx.supabase, row.id);
+      const message = deleteOutcomeText(outcome, row.student_name);
+      return outcome.kind === 'deleted' ? { ok: true, message } : { ok: false, message, reload: outcome.kind === 'gone' };
+    },
+  },
 };
 
 export const inquiriesScreen = (body: HTMLElement, ctx: AdminContext) => mountSubmissions(body, ctx, inquiriesConfig);
