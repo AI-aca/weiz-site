@@ -358,7 +358,8 @@ export type MfResult =
       allowed: MfAllowed[];
     }
   | { kind: 'confirm'; words: { word: string; index: number; end: number }[] }
-  | { kind: 'failed'; reason: string; message: string };
+  /** aiOff: 서버가 AI 스위치 꺼짐(code ai_off)으로 거절했다 — 화면은 꺼짐 안내로 바꾸고 적어 둔 메모 · 답을 남긴다 */
+  | { kind: 'failed'; reason: string; message: string; aiOff?: true };
 
 const rec = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
@@ -533,6 +534,8 @@ export function readExtractResponse(body: unknown, status: number | null = 200):
   const reason = typeof o.reason === 'string' && o.reason in MF_FAIL ? o.reason : 'error';
   // 파일 읽기가 닫힘: 일반 off 문구로 덮지 않고 메모 · 직접 넣기 안내
   if (o.code === 'files_closed') return failed('off', str(o.message) || MF_FILES_CLOSED);
+  // AI 스위치 꺼짐(ai_limits.enabled = false): 화면의 스위치 읽기가 늦어(4초 넘김) 놓쳤어도 여기서 꺼짐 화면으로 잇는다
+  if (o.code === 'ai_off') return { kind: 'failed', reason, message: MF_FAIL[reason] || MF_FAIL.error, aiOff: true };
   // 요청 값 오류는 서버 문구(정해진 문구만 온다)를 그대로
   return failed(reason, reason === 'input' ? str(o.message) : undefined);
 }

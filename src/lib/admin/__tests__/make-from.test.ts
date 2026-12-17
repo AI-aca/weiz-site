@@ -185,6 +185,10 @@ test('응답 읽기: 성공 · 불합격(문장만 걸림) · 확인 필요 · �
   assert.equal(closedBare.kind === 'failed' && closedBare.message, MF_FILES_CLOSED, 'files_closed 문구가 없어도 전용 안내');
   const off = readExtractResponse({ ok: false, reason: 'off', code: 'mode_off', message: 'x' });
   assert.equal(off.kind === 'failed' && off.message, MF_FAIL.off, '다른 off 는 일반 문구');
+  assert.equal(off.kind === 'failed' && off.aiOff, undefined, 'mode_off 는 AI 스위치 꺼짐이 아님(화면 판 꺼짐 길 그대로)');
+  // AI 스위치 꺼짐(ai_off): 화면이 스위치 읽기를 놓쳤어도 꺼짐 화면으로 잇게 표시(PR #251 채점 권고 #2)
+  const aiOff = readExtractResponse({ ok: false, reason: 'off', code: 'ai_off', message: 'x' });
+  assert.deepEqual(aiOff, { kind: 'failed', reason: 'off', message: MF_FAIL.off, aiOff: true });
   const auth = readExtractResponse(null, 401);
   assert.equal(auth.kind === 'failed' && auth.reason, 'auth');
   const notDeployed = readExtractResponse({ code: 'NOT_FOUND' }, 404);
