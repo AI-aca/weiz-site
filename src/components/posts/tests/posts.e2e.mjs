@@ -298,11 +298,11 @@ test('RSS: 통합(입시정보+통합 공지) · 센터별(센터 이야기+센�
   assert.ok(!songdo.includes('/stories/106/'), '임시저장 글 제외');
   assert.ok(!songdo.includes('/notices/203/'), '통합 공지는 통합 RSS 에만');
   assert.ok(songdo.includes('&lt;img src=x'), '제목은 XML 이스케이프');
-  // 분류는 글 화면의 분류 칩과 같은 이름(소식지 틀 = "소식지", 틀 없는 공지 = "일반 공지" — 공지 종류, 2026-12-14)
+  // 분류는 글 화면의 분류 칩과 같은 이름(소식지 틀 = "소식지", 틀 없는 공지 = "일반 공지" — 공지 종류, 2026-12-14 · 간담회는 2026-12-17 부터 "설명회 및 간담회")
   const item = (link) => songdo.split('<item>').find((x) => x.includes(`<link>${link}</link>`)) ?? '';
   assert.match(item('/songdo/notices/221/'), /<category>소식지<\/category>/);
   assert.match(item('/songdo/notices/201/'), /<category>일반 공지<\/category>/);
-  assert.match(item('/songdo/notices/231/'), /<category>간담회<\/category>/);
+  assert.match(item('/songdo/notices/231/'), /<category>설명회 및 간담회<\/category>/);
 });
 
 /**
