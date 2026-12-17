@@ -10,6 +10,7 @@ import { accountDraftCount, forgetAccount, notePurged, purgeExpired, purgedText,
 import { FLUSH_EVENT } from './editor/post-form';
 import { forgetHandoffs } from './make-from-handoff';
 import { removeMedia } from './media';
+import { sweepOrphans } from './editor/orphans';
 import { refreshNavCount } from './review-queue';
 
 export type Role = 'owner' | 'manager';
@@ -257,6 +258,8 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
   });
 
   await render();
+  // 기한이 지나 버린 보관본에만 있던 새 파일: 서버 글을 확인해 어느 글에도 붙지 않은 것만 보관함에서 조용히 지운다(editor/orphans.ts)
+  void sweepOrphans(supabase, admin).catch(() => 0);
   const purged = takePurged();
   if (purged) body.before(h('p', { class: 'adm-notice adm-notice--empty', role: 'status', 'data-draft-purged': String(purged) }, purgedText(purged)));
 }

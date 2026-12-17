@@ -7,6 +7,7 @@
 AI 글쓰기 기록 · 상한(7단계, **운영 DB 2026-12-08 적용**): `supabase/ai-write.sql` · 시험 `supabase/tests/ai-write-test.sql` (아래 "AI 글쓰기 기록 · 상한" 절). 서버 함수 `supabase/functions/ai-write`(**2026-12-09 가짜 응답 방식으로 올림**, 아래 "AI 글쓰기 서버 함수 ai-write" 절)
 입시정보 틀 허용(묶음 IA, **운영 DB 적용 완료 — 2026-12-09 적용, 2026-12-12 --read-only 재확인**): `supabase/admission-info.sql` · 시험 `supabase/tests/admission-info-test.sql` (아래 "글 틀 · 틀 자료")
 AI 사용 목적 나누기(묶음 AE, **운영 DB 적용 완료 — 2026-12-09 적용, 2026-12-12 --read-only 재확인**): `supabase/ai-extract.sql` · 시험 `supabase/tests/ai-extract-test.sql` (아래 "AI 사용 목적 나누기" 절)
+보관함 파일이 글에 붙었는지 확인(묶음 MR, **운영 DB 적용 전**): `supabase/media-referenced.sql` · 시험 `supabase/tests/media-referenced-test.sql` (아래 Storage 절 "보관함 파일을 지우는 길" — 적용 전에는 운영실 쪽 보관본 정리가 쉰다)
 개발용 샘플: `supabase/seed-sample.sql` (**운영 DB에 넣지 말 것**)
 
 ## 테이블
@@ -35,6 +36,7 @@ AI 사용 목적 나누기(묶음 AE, **운영 DB 적용 완료 — 2026-12-09 �
 
 - "읽기"는 `is_visible = true`인 행만. 관리자는 숨김 행도 본다.
 - 권한 함수: `can_manage(center_id)` — owner면 항상 true, manager는 자기 센터일 때만. `center_id`가 null(통합)이면 owner만.
+- `media_referenced(urls)`(**운영 DB 적용 전**, `supabase/media-referenced.sql`): 넘긴 보관함 주소 가운데 어느 글에라도(센터 · 상태 무관) 붙은 것만 돌려준다. security definer · search_path 고정, 실행은 authenticated 만(함수 안에서 `admins` 계정만, anon · PUBLIC ✕), 한 번에 200개 · 주소 2048자까지, 글 내용 · 번호 · 센터는 돌려주지 않는다. 도우미 `media_path(u)` 는 실행 권한 없음.
 - "사용하지 않음" 표(원장님 결정 2026-11-30): 지우지 않고 남겨 둔다. 화면·관리자에서 쓰지 않을 뿐이며 schema.sql 에 주석을 달았다.
 
 ## posts — 글 (원장님 결정 2026-11-30)
@@ -733,10 +735,10 @@ supabase.from('events').select('id,center_id,kind,title,event_at,ends_at,apply_u
   | 보관본 버리기 · 처음부터 · 서버 글로 열기 | 누를 때 | 보관본에만 있던 새 파일 |
   | 글쓰기 화면 나가기(`posts.ts leaveEditor`) | 나갈 때 | 기기 보관본이 없을 때만 새 파일 |
   | 로그아웃(`forgetAccount`) | 로그아웃 직전 | 보관본의 새 파일 |
-  | 7일 지난 보관본 정리(`purgeExpired`) | 화면을 열 때 | 기기 보관본만 지운다(보관함 파일은 남음) |
+  | 7일 지난 보관본 정리(`purgeExpired` → `editor/orphans.ts sweepOrphans`) | 로그인 화면 · 관리자 화면을 열 때 보관본을 지우고, 새 파일 주소는 보관본 주인 몫으로 이 기기에 적어 둠 → 그 관리자가 로그인한 관리자 화면에서 | 서버의 어느 글에도 붙지 않았고(보관함 경로로 견줌) 그 관리자의 살아 있는 보관본도 쓰지 않으며 그 관리자가 다룰 수 있는 폴더(운영실은 자기 센터)의 새 파일(원본 · 작은 판 · 첨부). 원장님은 글을 모두 읽어 확인, **운영실은 DB 함수 `media_referenced`(supabase/media-referenced.sql — 운영 DB 적용 전)로 확인이 된 때만** 지운다(함수가 없으면 쉰다). 확인 실패면 지우지 않고 다음에 다시 |
 
 - 알려진 것:
-  - 기기 보관본(임시저장)이 7일이 지나 정리되면, 그 보관본에만 있던 새 파일은 보관함에 남는다(위 표 마지막 줄). 지우는 정리 작업은 아직 없다.
+  - 기기 보관본(임시저장)이 7일이 지나 정리되면, 그 보관본에만 있던 새 파일은 보관본 주인 관리자가 이 기기에서 다시 관리자 화면을 열 때 지운다(2026-12-17, 위 표). **운영실 쪽 정리는 DB 함수 `media_referenced` 가 운영 DB 에 깔린 뒤부터 돈다**(운영실은 다른 센터의 공개 전 글을 읽을 수 없어, 그 글에 붙은 파일을 잘못 지우지 않게 — 함수가 없으면 아무것도 지우지 않고 주소 목록을 남긴다). 함수 권한: security definer · search_path 고정, 실행은 authenticated 만(anon · PUBLIC 없음) 그리고 함수 안에서 admins 에 있는 계정만, 한 번에 주소 200개까지, 돌려주는 것은 넘긴 주소 가운데 붙은 것뿐(글 내용 · 번호 · 센터 없음). 보관함 지우기 권한은 그대로(보관함 정책 can_manage — 운영실은 자기 센터 폴더). 그 관리자가 이 기기에 다시 로그인하지 않으면 파일과 적어 둔 주소 목록(주소만, 글 내용 없음)이 남는다. 다른 관리자 계정은 대신 지우지 않는다(판단이 서지 않으면 남김).
   - 공개 글을 고쳐 저장하면 방문자 글 화면(정적 페이지)은 다음 빌드 전까지 옛 모양이다. 지운 사진은 위 감추기로 보이지 않지만, 글자 · 사진 차례 등은 빌드 뒤 바뀐다.
 
 ## 관리자 계정 함수 (Edge Function `invite-admin`)
