@@ -164,6 +164,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     const more = h('button', { type: 'button', class: 'adm-btn adm-more', hidden: true }, '더 보기');
     const status = h('p', { class: 'adm-count', role: 'status' });
     const local = new Set(draftIds(ctx.admin.id, type));
+    /** 읽기 차례 번호: 거르기를 빨리 바꾸면 늦게 온 앞 응답이 새 목록을 덮지 않게 마지막 요청만 그린다(활동 로그 logs.ts 와 같은 꼴, 점검 229 권고 1) */
+    let loading = 0;
 
     const select = (label: string, options: readonly { value: string; label: string }[], key: keyof typeof filters) => {
       const id = uid(key);
@@ -233,6 +235,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     more.addEventListener('click', () => void load(false));
 
     async function load(reset: boolean): Promise<void> {
+      const ticket = ++loading;
       if (reset) {
         rows = [];
         clear(list);
@@ -249,6 +252,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         .order('pinned', { ascending: false })
         .order('updated_at', { ascending: false })
         .range(from, from + PAGE - 1);
+      if (ticket !== loading) return; // 거르기를 바꿔 새로 읽는 중 — 늦게 온 앞 응답은 버린다
       more.disabled = false;
       if (error) {
         status.textContent = '';
@@ -270,6 +274,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       const pending = rows.filter((r) => statusOf(r) === 'pending').length;
       status.textContent = `${rows.length}건${more.hidden ? '' : ' (더 있음)'} · 임시저장 ${drafts}건 · 확인 대기 ${pending}건`;
       await Promise.all([readEventKinds(page), readViews(page)]);
+      if (ticket !== loading) return; // 짝 일정 · 조회수를 읽는 사이 거르기가 바뀜 — 새 읽기가 그린다
       for (const row of rows) list.append(card(row, local.has(row.id)));
     }
 

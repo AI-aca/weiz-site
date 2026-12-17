@@ -106,7 +106,11 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
   const pageSize = config.pageSize ?? DEFAULT_PAGE;
   const filterValues: Record<string, string> = {};
   let rows: Row[] = [];
-  let loading = false;
+  /**
+   * 읽기 차례 번호: 늘 마지막 요청만 그린다. 전에는 읽는 중이면 새 요청을 버려(if (loading) return) 읽는 사이 거르기를 바꾸거나
+   * 저장 뒤 다시 읽기가 겹치면 화면이 앞 거르기 목록으로 남았다(글 목록 posts.ts · 활동 로그 logs.ts 와 같은 꼴, 점검 229 권고 1)
+   */
+  let loading = 0;
   /** 창을 닫은 뒤 목록을 다시 그리면 돌려줄 초점(같은 줄 카드의 [수정] · 새 줄이면 새로 만들기 단추) */
   let refocus: (() => void) | null = null;
 
@@ -157,8 +161,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
   }
 
   async function load(reset: boolean): Promise<void> {
-    if (loading) return;
-    loading = true;
+    const ticket = ++loading;
     more.disabled = true;
     if (reset) {
       rows = [];
@@ -167,7 +170,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     }
     const from = rows.length;
     const { data, error } = await scopedQuery().range(from, from + pageSize - 1);
-    loading = false;
+    if (ticket !== loading) return; // 새로 읽는 중 — 늦게 온 앞 응답은 버린다
     more.disabled = false;
     if (error) {
       status.textContent = '';
@@ -177,6 +180,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     }
     const page = (data ?? []) as Row[];
     if (config.enrich) await config.enrich(page, ctx);
+    if (ticket !== loading) return;
     rows = rows.concat(page);
     more.hidden = page.length < pageSize;
     renderList();
