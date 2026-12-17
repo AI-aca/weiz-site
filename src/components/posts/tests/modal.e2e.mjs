@@ -656,3 +656,25 @@ test('창 위 사진 크게 보기를 닫으면 안쪽부터: 크게 보기 → 
     await context.close();
   }
 });
+
+test('글 제목 · 설명회 상세 제목 크기 25 · 30 · 38px(원장님 2026-12-18) · 고른 줄 나눔 · 글 화면 = 바로 보기 창 · 본문 소제목보다 큼', async () => {
+  for (const [width, size] of [[360, '25px'], [768, '30px'], [1280, '38px']]) {
+    const { page, errors, context } = await open('/songdo/stories/101/', width);
+    const title = await page.locator('main [data-post-article] .post__title').evaluate((h) => ({ size: getComputedStyle(h).fontSize, wrap: getComputedStyle(h).textWrapStyle ?? getComputedStyle(h).textWrap }));
+    assert.equal(title.size, size, `${width}: 글 제목`);
+    assert.match(String(title.wrap), /balance/, `${width}: 고른 줄 나눔`);
+    const h2 = await page.locator('main .post-body h2').first().evaluate((h) => parseFloat(getComputedStyle(h).fontSize)).catch(() => null);
+    if (h2 !== null) assert.ok(parseFloat(size) >= h2 + 3, `${width}: 제목 ${size} 이 본문 소제목 ${h2}px 보다 분명히 큼`);
+    const ev = await open('/events/aaaaaaaa-0000-4000-8000-000000000231/', width);
+    assert.equal(await ev.page.locator('main [data-event-detail] h1').evaluate((h) => getComputedStyle(h).fontSize), size, `${width}: 설명회 상세 제목`);
+    await ev.context.close();
+    // 바로 보기 창 안 제목도 같은 크기
+    await page.goto(`${BASE}/songdo/stories/`);
+    await settle(page);
+    await page.locator('[data-list] a[href="/songdo/stories/101/"]').click();
+    await page.waitForFunction(() => document.querySelector('dialog.pmodal .post__title'));
+    assert.equal(await page.locator('dialog.pmodal .post__title').evaluate((h) => getComputedStyle(h).fontSize), size, `${width}: 창 안 글 제목`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});

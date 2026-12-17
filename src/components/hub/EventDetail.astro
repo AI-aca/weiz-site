@@ -199,9 +199,23 @@ const state = event ? eventState(event, Date.now()) : 'open';
     /* 다른 화면 h1(.h-section)과 같은 700 · -0.03em · 1.3(채점 #138 R2). 제목 글꼴 조각이 Pretendard Bold(700)라 새 글꼴 파일이 필요 없다 */
     font-family: 'WEIZ Post Title', var(--f-display);
     font-weight: 700;
-    font-size: var(--fs-h2);
+    /* 글 화면 제목(PostArticle .post__title)과 같은 25 · 30 · 38px · 고른 줄 나눔(원장님 2026-12-18 — 전에는 --fs-h2 28 · 34 · 40) */
+    font-size: 25px;
     line-height: 1.3;
     letter-spacing: -0.03em;
+    text-wrap: balance;
+  }
+
+  @media (min-width: 768px) {
+    .detail__title {
+      font-size: 30px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .detail__title {
+      font-size: 38px;
+    }
   }
 
   .detail__state {
