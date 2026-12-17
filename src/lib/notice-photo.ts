@@ -3,12 +3,12 @@
  * 대표 이미지가 없는 글에만 쓴다. 사진 이름 배정은 src/data/visuals.json postDefaults(images.ts postDefaultImage 가 이 파일로 고른다).
  *
  * 고르는 법
- * 1. 공지 종류(posts.ts noticeKind): 소식지 · 설명회 · 간담회 · 개강반 · 행사 → 그 종류 사진.
+ * 1. 공지 종류(posts.ts noticeKind): 소식지 · 설명회 및 간담회 · 개강반 · 행사 → 그 종류 사진(2026-12-17 다섯 종류 · 종류마다 바탕색이 다른 a · b 두 장).
  * 2. 일반 공지: 제목, 그다음 요약에서 아래 낱말 목록(PHOTO_WORDS, 닫힌 목록)을 목록 차례대로 찾아 처음 맞는 사진.
  *    맞는 낱말이 없으면 general. 본문은 보지 않는다 — 목록 조회는 본문을 받지 않아(posts.ts POST_LIST_COLUMNS)
  *    카드와 글 화면이 같은 사진을 보이려면 둘 다 제목 · 요약만 본다.
  * 3. 입시정보 글: admission.
- * 4. a · b · c: 빌드 때 모든 발행 글로 정한 사진 차례(photoOrder) — 글이 놓이는 목록(그 센터 목록 · 통합 목록)마다 바로 앞
+ * 4. a · b(입시정보는 a · b · c): 빌드 때 모든 발행 글로 정한 사진 차례(photoOrder) — 글이 놓이는 목록(그 센터 목록 · 통합 목록)마다 바로 앞
  *    같은 종류 글과 다른 사진(ui-audit d4 — 예전 글 번호 % 3 은 번호 차가 3 의 배수인 이웃(가짜 302 · 311)이 같은 사진이었다).
  *    차례는 빌드 때 한 번 정해 카드 · 글 화면이 같은 표를 읽으므로 같은 글은 어디서나 같은 사진이다.
  *    빌드 뒤에 새로 생긴 글(표에 없음)은 글 번호 % 장수.
@@ -20,7 +20,7 @@
  */
 import { noticeKind, type PostSummary } from './posts.ts';
 
-export const PHOTO_KINDS = ['briefing', 'meeting', 'newsletter', 'class', 'event', 'general', 'admission'] as const;
+export const PHOTO_KINDS = ['briefing', 'newsletter', 'class', 'event', 'general', 'admission'] as const;
 export type PhotoKind = (typeof PHOTO_KINDS)[number];
 
 /**
@@ -30,8 +30,7 @@ export type PhotoKind = (typeof PHOTO_KINDS)[number];
  * ai-image 의 분위기 낱말(supabase/functions/ai-image/request.ts THEME_WORDS)도 특강을 행사로 보지 않는다.
  */
 export const PHOTO_WORDS: readonly (readonly [PhotoKind, readonly string[]])[] = [
-  ['briefing', ['설명회']],
-  ['meeting', ['간담회']],
+  ['briefing', ['설명회', '간담회']],
   ['newsletter', ['소식지']],
   ['class', ['개강', '개설', '시간표', '특강']],
   ['event', ['행사', '캠프']],

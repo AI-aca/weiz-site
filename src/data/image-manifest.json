@@ -385,138 +385,6 @@
       "source": "v2/P5-event.jpg",
       "note": "센터 이모저모 · 첫 화면 설명회 칸"
     },
-    "notice-briefing-a": {
-      "ratio": [
-        1248,
-        832
-      ],
-      "widths": [
-        480,
-        900
-      ],
-      "bytes": {
-        "480": {
-          "avif": 3266,
-          "webp": 3712
-        },
-        "900": {
-          "avif": 7471,
-          "webp": 8730
-        }
-      },
-      "source": "v2/ND-briefing-a.jpg",
-      "note": "연단 · 마이크 · 의자 두 개 (설명회)"
-    },
-    "notice-briefing-b": {
-      "ratio": [
-        1248,
-        832
-      ],
-      "widths": [
-        480,
-        900
-      ],
-      "bytes": {
-        "480": {
-          "avif": 3984,
-          "webp": 4426
-        },
-        "900": {
-          "avif": 9120,
-          "webp": 10358
-        }
-      },
-      "source": "v2/ND-briefing-b.jpg",
-      "note": "줄지은 빈 의자 · 마이크 (설명회)"
-    },
-    "notice-briefing-c": {
-      "ratio": [
-        1248,
-        832
-      ],
-      "widths": [
-        480,
-        900
-      ],
-      "bytes": {
-        "480": {
-          "avif": 3925,
-          "webp": 5358
-        },
-        "900": {
-          "avif": 8952,
-          "webp": 12062
-        }
-      },
-      "source": "v2/ND-briefing-c.jpg",
-      "note": "긴 탁자 위 빈 서류철 셋 · 황동 물병 · 유리잔 둘 · 탁상 마이크 (설명회)"
-    },
-    "notice-meeting-a": {
-      "ratio": [
-        1248,
-        832
-      ],
-      "widths": [
-        480,
-        900
-      ],
-      "bytes": {
-        "480": {
-          "avif": 3408,
-          "webp": 4538
-        },
-        "900": {
-          "avif": 8113,
-          "webp": 9936
-        }
-      },
-      "source": "v2/ND-meeting-a.jpg",
-      "note": "찻잔 둘 · 펼친 빈 공책 · 펜 (간담회)"
-    },
-    "notice-meeting-b": {
-      "ratio": [
-        1248,
-        832
-      ],
-      "widths": [
-        480,
-        900
-      ],
-      "bytes": {
-        "480": {
-          "avif": 3622,
-          "webp": 4582
-        },
-        "900": {
-          "avif": 8826,
-          "webp": 10534
-        }
-      },
-      "source": "v2/ND-meeting-b.jpg",
-      "note": "둥근 탁자 위 찻잔 둘 · 빈 공책 둘 (간담회)"
-    },
-    "notice-meeting-c": {
-      "ratio": [
-        1248,
-        832
-      ],
-      "widths": [
-        480,
-        900
-      ],
-      "bytes": {
-        "480": {
-          "avif": 5513,
-          "webp": 7158
-        },
-        "900": {
-          "avif": 17598,
-          "webp": 20464
-        }
-      },
-      "source": "v2/ND-meeting-c.jpg",
-      "note": "위에서 본 황동 쟁반 · 찻주전자 · 찻잔 둘 · 빈 탁상 카드 둘 (간담회)"
-    },
     "notice-newsletter-a": {
       "ratio": [
         1248,
@@ -528,16 +396,16 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3313,
-          "webp": 4466
+          "avif": 4524,
+          "webp": 6452
         },
         "900": {
-          "avif": 7744,
-          "webp": 10442
+          "avif": 10708,
+          "webp": 15712
         }
       },
       "source": "v2/ND-newsletter-a.jpg",
-      "note": "끈으로 묶은 봉투 · 세운 봉투 · 황동 문진 (소식지)"
+      "note": "빈 탁상 링 달력 · 황동 트윈링 · 황동 클립 (소식지, 웜 아이보리)"
     },
     "notice-newsletter-b": {
       "ratio": [
@@ -550,18 +418,18 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3840,
-          "webp": 4830
+          "avif": 4752,
+          "webp": 6574
         },
         "900": {
-          "avif": 9522,
-          "webp": 11362
+          "avif": 11435,
+          "webp": 16120
         }
       },
       "source": "v2/ND-newsletter-b.jpg",
-      "note": "접은 빈 카드 · 봉투 · 노끈 · 가위 (소식지)"
+      "note": "다른 각도의 빈 탁상 링 달력 · 황동 책갈피 · 황동 문진 (소식지, 웜 아이보리)"
     },
-    "notice-newsletter-c": {
+    "notice-briefing-a": {
       "ratio": [
         1248,
         832
@@ -572,16 +440,38 @@
       ],
       "bytes": {
         "480": {
-          "avif": 4542,
-          "webp": 6692
+          "avif": 3969,
+          "webp": 5066
         },
         "900": {
-          "avif": 10772,
-          "webp": 15076
+          "avif": 9615,
+          "webp": 11918
         }
       },
-      "source": "v2/ND-newsletter-c.jpg",
-      "note": "황동 서류함 속 빈 접이 인쇄물 · 펼친 봉투 · 황동 편지칼 (소식지)"
+      "source": "v2/ND-briefing-a.jpg",
+      "note": "탁상 연단 · 황동 구즈넥 마이크 · 닫힌 빈 노트 (설명회 및 간담회, 딥 네이비)"
+    },
+    "notice-briefing-b": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 3755,
+          "webp": 4996
+        },
+        "900": {
+          "avif": 8541,
+          "webp": 10564
+        }
+      },
+      "source": "v2/ND-briefing-b.jpg",
+      "note": "찻잔 · 받침 둘 · 펼친 빈 노트 · 황동 만년필 (설명회 및 간담회, 딥 네이비)"
     },
     "notice-class-a": {
       "ratio": [
@@ -594,16 +484,16 @@
       ],
       "bytes": {
         "480": {
-          "avif": 4058,
-          "webp": 5640
+          "avif": 3790,
+          "webp": 4890
         },
         "900": {
-          "avif": 9375,
-          "webp": 12830
+          "avif": 10009,
+          "webp": 11500
         }
       },
       "source": "v2/ND-class-a.jpg",
-      "note": "빈 탁상 달력 · 황동 시계 · 금속 띠 · 지우개 없는 연필 (개강반)"
+      "note": "황동 연필꽂이 · 연필 · 남색 공책 · 황동 삼각자 (개강반, 슬레이트 블루)"
     },
     "notice-class-b": {
       "ratio": [
@@ -616,38 +506,16 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3861,
-          "webp": 4756
+          "avif": 4165,
+          "webp": 6042
         },
         "900": {
-          "avif": 10062,
-          "webp": 13134
+          "avif": 11238,
+          "webp": 13486
         }
       },
       "source": "v2/ND-class-b.jpg",
-      "note": "빈 칸 종이 · 황동 시계 · 연필 둘 (개강반)"
-    },
-    "notice-class-c": {
-      "ratio": [
-        1248,
-        832
-      ],
-      "widths": [
-        480,
-        900
-      ],
-      "bytes": {
-        "480": {
-          "avif": 3318,
-          "webp": 4088
-        },
-        "900": {
-          "avif": 8826,
-          "webp": 9860
-        }
-      },
-      "source": "v2/ND-class-c.jpg",
-      "note": "황동 연필꽂이(금속 띠 · 지우개 없는 연필 셋) · 남색 공책 · 빈 카드 (개강반)"
+      "note": "숫자 없는 황동 탁상 시계 · 빈 노트 둘 · 황동 펜 (개강반, 슬레이트 블루)"
     },
     "notice-event-a": {
       "ratio": [
@@ -660,16 +528,16 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3222,
-          "webp": 4264
+          "avif": 3611,
+          "webp": 4130
         },
         "900": {
-          "avif": 7479,
-          "webp": 9080
+          "avif": 8423,
+          "webp": 8940
         }
       },
       "source": "v2/ND-event-a.jpg",
-      "note": "세운 빈 카드 · 리본 묶은 카드 · 황동 깃발 (행사)"
+      "note": "리본으로 묶은 빈 초대 카드 · 황동 삼각 깃발 (행사, 딥 틸)"
     },
     "notice-event-b": {
       "ratio": [
@@ -682,38 +550,16 @@
       ],
       "bytes": {
         "480": {
-          "avif": 4612,
-          "webp": 5768
+          "avif": 3277,
+          "webp": 3534
         },
         "900": {
-          "avif": 11705,
-          "webp": 12858
+          "avif": 8331,
+          "webp": 8154
         }
       },
       "source": "v2/ND-event-b.jpg",
-      "note": "봉투 · 삼각 깃발 줄 · 리본 (행사)"
-    },
-    "notice-event-c": {
-      "ratio": [
-        1248,
-        832
-      ],
-      "widths": [
-        480,
-        900
-      ],
-      "bytes": {
-        "480": {
-          "avif": 4509,
-          "webp": 6452
-        },
-        "900": {
-          "avif": 10399,
-          "webp": 14280
-        }
-      },
-      "source": "v2/ND-event-c.jpg",
-      "note": "주름 종이 장식 · 황동 촛대 · 금색 종이 조각 (행사)"
+      "note": "세운 빈 접이 카드 · 황동 별 오브제 · 사선 빛 (행사, 딥 틸)"
     },
     "notice-general-a": {
       "ratio": [
@@ -726,16 +572,16 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3620,
-          "webp": 4474
+          "avif": 3027,
+          "webp": 3548
         },
         "900": {
-          "avif": 8905,
-          "webp": 10720
+          "avif": 8210,
+          "webp": 8536
         }
       },
       "source": "v2/ND-general-a.jpg",
-      "note": "황동 탁상 종 · 클립 꽂은 종이 · 압정 (일반 공지)"
+      "note": "황동 탁상 종 · 황동 집게로 고정한 빈 메모지 (일반 공지, 스틸 블루그레이)"
     },
     "notice-general-b": {
       "ratio": [
@@ -748,38 +594,16 @@
       ],
       "bytes": {
         "480": {
-          "avif": 3899,
-          "webp": 4964
+          "avif": 2674,
+          "webp": 3130
         },
         "900": {
-          "avif": 10187,
-          "webp": 11888
+          "avif": 8115,
+          "webp": 8248
         }
       },
       "source": "v2/ND-general-b.jpg",
-      "note": "자석으로 붙인 빈 종이 둘 · 집게 · 탁상 종 (일반 공지)"
-    },
-    "notice-general-c": {
-      "ratio": [
-        1248,
-        832
-      ],
-      "widths": [
-        480,
-        900
-      ],
-      "bytes": {
-        "480": {
-          "avif": 3436,
-          "webp": 4076
-        },
-        "900": {
-          "avif": 8609,
-          "webp": 9874
-        }
-      },
-      "source": "v2/ND-general-c.jpg",
-      "note": "황동 작은 이젤 위 빈 카드 · 황동 문진 · 빈 메모지 (일반 공지)"
+      "note": "황동 작은 이젤 위 빈 카드 · 황동 핀 둘 (일반 공지, 스틸 블루그레이)"
     },
     "notice-admission-a": {
       "ratio": [

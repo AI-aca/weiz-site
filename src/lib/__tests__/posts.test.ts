@@ -459,8 +459,8 @@ test('카드 종류 표시: 목록용 틀 이름(posts.ts TEMPLATE_CARD_LABEL)�
   assert.equal(cardLabel({ category: '센터 이모저모', template: 'class_look' }), '센터 이모저모');
   assert.equal(cardLabel({ category: null }), null);
   // 공지사항은 공지 종류(분류 · 틀 이름 대신): 안내 글은 짝 일정 종류, 모르면 행사, 틀 없는 글은 일반 공지
-  assert.equal(cardLabel({ type: 'notice', category: null, template: 'event_notice' }, 'briefing'), '설명회');
-  assert.equal(cardLabel({ type: 'notice', category: null, template: 'event_notice' }, 'meeting'), '간담회');
+  assert.equal(cardLabel({ type: 'notice', category: null, template: 'event_notice' }, 'briefing'), '설명회 및 간담회');
+  assert.equal(cardLabel({ type: 'notice', category: null, template: 'event_notice' }, 'meeting'), '설명회 및 간담회');
   assert.equal(cardLabel({ type: 'notice', category: null, template: 'event_notice' }, 'other'), '행사');
   assert.equal(cardLabel({ type: 'notice', category: null, template: 'event_notice' }), '행사');
   assert.equal(cardLabel({ type: 'notice', category: null, template: 'class_open' }), '개강반');
@@ -1431,16 +1431,22 @@ test('8단계 공개 버튼 검사 · 글꼴: 요점 상자 틀 자료의 글자
   for (const word of ['학습노트 한눈에', '집에서 따라 해 보기']) assert.ok(f.title.includes(word), `제목 글꼴: ${word}`);
 });
 
-test('공지 종류(원장님 결정 2026-12-14): 소식지 · 설명회 · 간담회 · 개강반 · 행사 · 일반 공지 — 안내 글은 짝 일정 종류로, 모르면 행사', async () => {
-  const { NOTICE_KINDS, NOTICE_KIND_TEMPLATES, POST_LIST_COLUMNS, noticeKind, noticeKindLabel, toSummary } = await import('../posts.ts');
-  assert.deepEqual(NOTICE_KINDS.map((k) => k.label), ['소식지', '설명회', '간담회', '개강반', '행사', '일반 공지']);
-  assert.deepEqual(NOTICE_KINDS.map((k) => k.key), ['newsletter', 'briefing', 'meeting', 'class', 'event', 'general']);
+test('공지 종류(원장님 결정 2026-12-14 · 2026-12-17 합침): 소식지 · 설명회 및 간담회 · 개강반 · 행사 · 일반 공지 — 안내 글은 짝 일정 종류로, 모르면 행사', async () => {
+  const { NOTICE_KINDS, NOTICE_KIND_TEMPLATES, POST_LIST_COLUMNS, noticeKind, noticeKindLabel, normalizeNoticeKind, toSummary } = await import('../posts.ts');
+  assert.deepEqual(NOTICE_KINDS.map((k) => k.label), ['소식지', '설명회 및 간담회', '개강반', '행사', '일반 공지']);
+  assert.deepEqual(NOTICE_KINDS.map((k) => k.key), ['newsletter', 'briefing', 'class', 'event', 'general']);
+  assert.deepEqual(NOTICE_KINDS.find((k) => k.key === 'briefing')?.eventKinds, ['briefing', 'meeting']);
+  assert.deepEqual(NOTICE_KINDS.find((k) => k.key === 'event')?.eventKinds, ['other']);
+  // 예전 간담회 주소 ?kind=meeting 은 설명회 및 간담회로, 모르는 값 · 빈 값은 전체(null)
+  assert.equal(normalizeNoticeKind('meeting'), 'briefing');
+  for (const k of NOTICE_KINDS) assert.equal(normalizeNoticeKind(k.key), k.key);
+  for (const bad of [null, undefined, '', 'other', 'nope', 'constructor', '__proto__', 'toString']) assert.equal(normalizeNoticeKind(bad), null, String(bad));
   assert.deepEqual(NOTICE_KIND_TEMPLATES, ['newsletter', 'event_notice', 'class_open']);
   // 예전 주소 열쇠(?kind=event · newsletter · class · general)는 그대로 있는 열쇠다
   for (const old of ['event', 'newsletter', 'class', 'general']) assert.ok(NOTICE_KINDS.some((k) => k.key === old), old);
   for (const k of NOTICE_KINDS) assert.equal(noticeKindLabel(k.key), k.label);
   assert.equal(noticeKind({ template: 'event_notice' }, 'briefing'), 'briefing');
-  assert.equal(noticeKind({ template: 'event_notice' }, 'meeting'), 'meeting');
+  assert.equal(noticeKind({ template: 'event_notice' }, 'meeting'), 'briefing', '간담회 짝 일정도 설명회 및 간담회');
   assert.equal(noticeKind({ template: 'event_notice' }, 'other'), 'event');
   assert.equal(noticeKind({ template: 'event_notice' }, 'nope'), 'event');
   assert.equal(noticeKind({ template: 'event_notice' }, null), 'event');

@@ -67,6 +67,8 @@ export interface LookDraft {
   steps: LookStepOut[];
   closing: LookSentence[];
   concept: LookConceptOut | null;
+  /** 대표 사진 번호(1부터 — [이미지 n]의 n). 범위 밖 · 정수 아님 · 빠짐은 1(Item 147 후속, 추가 AI 호출 없이 글과 함께 받는다) */
+  cover_index: number;
 }
 export interface LookQuestion {
   /** q1 · q2 · q3 */
@@ -131,7 +133,12 @@ function concept(v: unknown): LookConceptOut | null | 'bad' {
   return { term: v.term, title: v.title, card, definition: v.definition, principle: v.principle, examples: v.examples };
 }
 
-function draftOf(v: unknown): LookDraft | null | 'bad' {
+/** 대표 사진 번호: 1..photoCount 정수만, 아니면 1(글 전체를 버리지 않는다 — 다시 부르는 값을 쓰지 않게) */
+export function coverIndexOf(v: unknown, photoCount: number): number {
+  return isInt(v) && v >= 1 && v <= photoCount ? v : 1;
+}
+
+function draftOf(v: unknown, photoCount: number): LookDraft | null | 'bad' {
   if (v === undefined || v === null) return null;
   if (!isRecord(v) || !isStr(v.title) || !isStr(v.summary) || !Array.isArray(v.steps)) return 'bad';
   const intro = sentences(v.intro);
@@ -147,7 +154,7 @@ function draftOf(v: unknown): LookDraft | null | 'bad' {
   if (steps.length === 0) return 'bad';
   const c = concept(v.concept);
   if (c === 'bad') return 'bad';
-  return { title: v.title, summary: v.summary, intro, steps, closing, concept: c };
+  return { title: v.title, summary: v.summary, intro, steps, closing, concept: c, cover_index: coverIndexOf(v.cover_index, photoCount) };
 }
 
 /**
@@ -158,7 +165,7 @@ function draftOf(v: unknown): LookDraft | null | 'bad' {
  */
 export function parseLookOutput(raw: unknown, step: MaskedLook['step'], photoCount: number, requestFacts: readonly LookFact[], allowQuestions = true): LookOutput | null {
   if (!isRecord(raw)) return null;
-  const draft = draftOf(raw.draft);
+  const draft = draftOf(raw.draft, photoCount);
   if (draft === 'bad') return null;
   const dropped = { facts: 0, groups: 0, questions: 0, choices: 0 };
   if (step !== 'first') {

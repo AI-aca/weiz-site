@@ -54,7 +54,6 @@
     { "name": "admin-results", "path": "/admin/results/", "sections": ["main"] },
     { "name": "admin-center", "path": "/admin/center/", "sections": ["main"] },
     { "name": "admin-accounts", "path": "/admin/accounts/", "sections": ["main"] },
-    { "name": "admin-reset", "path": "/admin/reset/", "sections": ["main"] },
     { "name": "not-found", "path": "/this-page-does-not-exist/", "status": 404, "sections": ["centers"] }
   ]
 }

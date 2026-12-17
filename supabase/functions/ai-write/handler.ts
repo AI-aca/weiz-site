@@ -73,13 +73,13 @@
  *  물음(step first)  | { ok: true, kind: 'questions', run_id, questions: [{ id: 'q1', text(80자), choices: 글[](0개 또는 2~4개, 30자) }](1~3개),
  *                    |   name_suspects, facts, groups, dropped, tries_left, masked, mode, asked_before, suspects: [] }
  *                    |   → 화면은 물음마다 고르는 답 · 한 줄 답(60자) · 모름(건너뛰기)을 받아 step 'answers' 로 부른다(facts 를 함께 돌려보냄)
- *  글 성공           | { ok: true, kind: 'draft', run_id, title, summary, body, concept, parts, evidence, allowed, checks: { passed: true, hits(warn만) },
+ *  글 성공           | { ok: true, kind: 'draft', run_id, title, summary, body, concept, parts, cover_index, evidence, allowed, checks: { passed: true, hits(warn만) },
  *                    |   name_suspects: [], short, short_message?, tone_warns?, facts, groups, dropped, tries_left, masked, mode, asked_before, suspects: [] }
  *  글 이름 물음      | { ok: false, reason: 'confirm', code: 'name_confirm', message, kind: 'draft', run_id, draft, hits(name_suspect 만), warns,
  *                    |   name_suspects(1개 이상), evidence, allowed, short, … 글 성공과 같은 칸 }. 걸린 것이 이름 물음뿐일 때만.
  *                    |   → 화면은 낱말마다 "이름인가요?"를 묻고, 모두 "이름 아님"이면 이 글을 쓴다(다시 부르지 않음 — 나머지 검사는 통과).
  *                    |     하나라도 이름이면 그 낱말을 고쳐 쓰거나, again 에 name_answers({ names, not_names })로 다시 만든다
- *  글 불합격         | { ok: false, reason: 'rejected', kind: 'draft', run_id, draft: { title, summary, body, concept, parts }, hits(block), warns,
+ *  글 불합격         | { ok: false, reason: 'rejected', kind: 'draft', run_id, draft: { title, summary, body, concept, parts, cover_index }, hits(block), warns,
  *                    |   evidence, allowed, name_suspects, short, short_message?, tone_warns?, facts, groups, dropped, tries_left, masked, mode, asked_before, suspects: [] }
  *  실패              | 다른 틀과 같은 { ok: false, reason, code, message, run_id, tries_left, masked }. message 는 화면에 그대로 보여도 되는 문구.
  *                    |   처음부터 다시(물음 · 자료표 걸음이 깨짐): look_bad_facts · look_no_facts · look_bad_step · look_bad_answers · look_no_answers
@@ -95,6 +95,8 @@
  *                    |        | { kind: 'flow', steps: [{ label, line }](3~4), band }. 칸 글자 수는 CLASS_LOOK_LIMITS.card.
  *                    |   checked_by_teacher(계획서 5-1)는 서버가 넣지 않는다 — 선생님이 [참고]를 확인하면 화면이 넣는다
  *  parts             | { intro, steps: [{ photos: 번호[], text }], closing } — 미리보기 · 고치기용 문단 글
+ *  cover_index       | 대표 사진 번호(1부터, data.photos 차례 — [이미지 n] 의 n). 서버가 1..사진 수 정수만 남기고 아니면 1(Item 147 후속 —
+ *                    |   추가 AI 호출 없이 글과 함께 받는다). 화면은 대표가 비어 있을 때만 사진 주소로 맞춰 대표로 지정한다
  *  evidence          | [{ where: 'intro' | 'step1'… | 'closing', text, from: ['m1', 'p3', 'a1'] }] — 문장마다 근거(m = 선생님 글 줄: m1 어떤 수업 ·
  *                    |   m2… 한 일 → 메모 줄 / p = 자료표 사진 번호 / a = 물음 답)
  *  allowed           | 허용한 숫자 · 학년 낱말 한 줄 = { field: 'title' | 'summary' | 'body', match: 글에 쓰인 낱말(조사 포함, 예 "12mL임을"),
@@ -135,7 +137,12 @@ import { admissionAllowTerms, classOpenAllowTerms, INPUT_MESSAGE, maskRequest, p
 export interface AdminRow {
   role: string;
   center_id: string | null;
+  /** admins.is_active(묶음 GA). false 면 비활성 관리자 — JWT 가 살아 있어도 바로 403(0초 차단) */
+  is_active?: boolean;
 }
+
+/** 비활성 관리자(admins.is_active false) 응답 문구 */
+export const INACTIVE_ADMIN_MESSAGE = '비활성화된 관리자 계정입니다. 총괄 관리자에게 문의하세요.';
 
 export interface BeginArgs {
   p_user_id: string;
@@ -350,6 +357,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
     return fail('error', 'db_read');
   }
   if (!admin || (admin.role !== 'owner' && admin.role !== 'manager')) return fail('error', 'not_admin', { message: '관리자만 쓸 수 있습니다.' });
+  if (admin.is_active === false) return fail('error', 'inactive_admin', { status: 403, message: INACTIVE_ADMIN_MESSAGE });
 
   // 2) 동작 방식
   const config = readConfig(deps.env);

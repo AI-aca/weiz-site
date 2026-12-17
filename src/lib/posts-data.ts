@@ -14,6 +14,7 @@ import {
   POST_LIST_COLUMNS,
   STORY_LIST_COLUMNS,
   TEMPLATE_CODES,
+  normalizeNoticeKind,
   toPost,
   toSummary,
   type Post,
@@ -80,7 +81,7 @@ function scoped(query: Query, scope: Scope): Query {
  */
 const EVENT_ALIAS = 'ek';
 const EVENT_EMBED = `${EVENT_ALIAS}:events(id)`;
-/** 행사 칩에서 빼는 짝 일정 종류(따로 칩이 있는 설명회 · 간담회) */
+/** 행사 칩에서 빼는 짝 일정 종류(따로 칩이 있는 설명회 및 간담회 — 짝 일정 briefing · meeting) */
 const NAMED_EVENT_KINDS = ['briefing', 'meeting'] as const;
 
 /** 목록 한 쪽(page 0 부터). 다음 쪽이 있는지 알기 위해 한 개 더 받는다. */
@@ -90,17 +91,18 @@ export async function fetchPostPage(
   size: number,
   category?: string | null,
   /**
-   * 공지사항 종류(posts.ts NOTICE_KINDS 열쇠). 일반 공지 = 따로 칩이 있는 틀이 아닌 글(틀 없음 포함).
-   * 설명회 · 간담회 = 안내 글 가운데 짝 일정이 그 종류인 글, 행사 = 안내 글 가운데 짝 일정이 설명회 · 간담회가 아닌 글(모르는 일정 포함)
+   * 공지사항 종류(posts.ts NOTICE_KINDS 열쇠, 예전 열쇠 meeting 은 briefing — normalizeNoticeKind). 일반 공지 = 따로 칩이 있는 틀이 아닌 글(틀 없음 포함).
+   * 설명회 및 간담회 = 안내 글 가운데 짝 일정이 briefing · meeting 인 글, 행사 = 안내 글 가운데 짝 일정이 설명회 · 간담회가 아닌 글(모르는 일정 포함)
    * — posts.ts noticeKind 와 같은 규칙. 짝 일정(posts.event_id → events)을 끼워 넣기(ek:events(id) — 칸을 적는다, 위 EVENT_EMBED)로 끌어와 한 번에 거른다:
-   *   설명회 · 간담회는 ek.kind=in.(…) + ek=not.is.null(짝 일정이 그 종류인 글만), 행사는 ek.kind=in.(briefing,meeting) + ek=is.null
+   *   설명회 및 간담회는 ek.kind=in.(briefing,meeting) + ek=not.is.null(짝 일정이 그 종류인 글만), 행사는 ek.kind=in.(briefing,meeting) + ek=is.null
    *   (그런 짝이 없는 글 — 짝 없음 · 다른 종류 · 방문자에게 안 보이는 일정). PostgREST 문서 "Null filtering on Embedded Resources".
    *   예전처럼 공개 일정 id 를 미리 읽어 주소에 늘어놓지 않으므로 주소 길이가 일정 수와 상관없다(채점 #135 E).
    */
   kind?: string | null,
 ): Promise<Loaded<{ rows: PostSummary[]; more: boolean }>> {
   const from = page * size;
-  const kindDef = kind ? NOTICE_KINDS.find((k) => k.key === kind) : undefined;
+  const kindKey = normalizeNoticeKind(kind);
+  const kindDef = kindKey ? NOTICE_KINDS.find((k) => k.key === kindKey) : undefined;
   const eventKinds = kindDef?.eventKinds;
   const cols = scope.type === 'story' ? STORY_LIST : LIST;
   const loaded = await run<unknown[]>((sb) => {

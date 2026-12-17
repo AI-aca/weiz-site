@@ -152,25 +152,36 @@ export const TEMPLATE_CARD_LABEL: Readonly<Record<TemplateCode, string | null>> 
 };
 
 /**
- * 공지사항 종류(원장님 결정 2026-12-14 — 순서 · 이름 그대로): 소식지 / 설명회 / 간담회 / 개강반 / 행사 / 일반 공지. 주소 ?kind=열쇠.
+ * 공지사항 종류(원장님 결정 2026-12-14, 2026-12-17 설명회 · 간담회를 한 종류로 합침 — 순서 · 이름 그대로):
+ * 소식지 / 설명회 및 간담회 / 개강반 / 행사 / 일반 공지. 주소 ?kind=열쇠.
  * - 틀로 나누고, 설명회·간담회·행사 안내 틀(event_notice) 글은 짝 일정의 종류(events.kind briefing · meeting · other)로 나눈다.
+ *   짝 일정 briefing · meeting 은 둘 다 "설명회 및 간담회"(열쇠 briefing). 일정 자체의 종류(post-event.ts EVENT_KINDS)는 그대로 셋이다.
  *   짝 일정을 알 수 없는 글(event_id 없음 · 비공개 · 못 읽음)은 "행사".
  * - 틀 없는 글 · 그 밖의 틀(일반 공지 틀 포함)은 "일반 공지".
  * - 칩은 목록에 실제로 있는 종류만 보인다(PostList.astro). 예전 열쇠(?kind=event · newsletter · class · general)는 그대로 쓰이고
- *   (event 는 지금 "행사"), 칩에 없는 열쇠는 전체 목록으로 본다.
+ *   (event 는 지금 "행사"), 칩에 없는 열쇠는 전체 목록으로 본다. 예전 간담회 열쇠 ?kind=meeting 은 briefing 으로 읽는다(normalizeNoticeKind).
  */
-export type NoticeKindKey = 'newsletter' | 'briefing' | 'meeting' | 'class' | 'event' | 'general';
+export type NoticeKindKey = 'newsletter' | 'briefing' | 'class' | 'event' | 'general';
 /** 짝 일정 종류(post-event.ts EventKind 와 같은 값 — 이 파일이 post-event.ts 를 끌어오지 않게 글자로 받는다) */
 type EventKindValue = 'briefing' | 'meeting' | 'other';
 
 export const NOTICE_KINDS: readonly { key: NoticeKindKey; label: string; template: TemplateCode | null; eventKinds?: readonly EventKindValue[] }[] = [
   { key: 'newsletter', label: '소식지', template: 'newsletter' },
-  { key: 'briefing', label: '설명회', template: 'event_notice', eventKinds: ['briefing'] },
-  { key: 'meeting', label: '간담회', template: 'event_notice', eventKinds: ['meeting'] },
+  { key: 'briefing', label: '설명회 및 간담회', template: 'event_notice', eventKinds: ['briefing', 'meeting'] },
   { key: 'class', label: '개강반', template: 'class_open' },
   { key: 'event', label: '행사', template: 'event_notice', eventKinds: ['other'] },
   { key: 'general', label: '일반 공지', template: null },
 ];
+
+/** 예전 주소의 종류 열쇠 → 지금 열쇠(간담회 meeting 은 2026-12-17 설명회 및 간담회 briefing 으로 합침) */
+const LEGACY_NOTICE_KINDS: Readonly<Record<string, NoticeKindKey>> = { meeting: 'briefing' };
+
+/** 주소의 ?kind= 값을 지금 종류 열쇠로. 예전 열쇠는 바꾸고, 모르는 값 · 빈 값은 null(전체 목록) */
+export function normalizeNoticeKind(raw: string | null | undefined): NoticeKindKey | null {
+  if (!raw) return null;
+  const key = Object.prototype.hasOwnProperty.call(LEGACY_NOTICE_KINDS, raw) ? LEGACY_NOTICE_KINDS[raw] : raw;
+  return NOTICE_KINDS.find((k) => k.key === key)?.key ?? null;
+}
 
 /** 따로 칩이 있는 틀(일반 공지 = 이 틀이 아닌 글) */
 export const NOTICE_KIND_TEMPLATES: readonly TemplateCode[] = [...new Set(NOTICE_KINDS.flatMap((k) => (k.template ? [k.template] : [])))];
@@ -179,7 +190,7 @@ export const NOTICE_KIND_TEMPLATES: readonly TemplateCode[] = [...new Set(NOTICE
  * 공지 글의 종류 열쇠. eventKind: 설명회·간담회·행사 안내 글의 짝 일정 종류(모르면 null → "행사").
  */
 export function noticeKind(post: Pick<PostSummary, 'template'>, eventKind?: string | null): NoticeKindKey {
-  if (post.template === 'event_notice') return eventKind === 'briefing' ? 'briefing' : eventKind === 'meeting' ? 'meeting' : 'event';
+  if (post.template === 'event_notice') return eventKind === 'briefing' || eventKind === 'meeting' ? 'briefing' : 'event';
   return NOTICE_KINDS.find((k) => k.template !== null && k.template === post.template)?.key ?? 'general';
 }
 
@@ -188,7 +199,7 @@ export function noticeKindLabel(key: NoticeKindKey): string {
 }
 
 /**
- * 카드 · 글 화면의 종류 표시. 공지사항은 공지 종류(설명회 · 간담회 · 개강반 …, eventKind 는 짝 일정 종류),
+ * 카드 · 글 화면의 종류 표시. 공지사항은 공지 종류(설명회 및 간담회 · 개강반 …, eventKind 는 짝 일정 종류),
  * 그 밖은 분류, 없으면 틀의 분류 이름(post-template.ts categoryLabel 과 같은 값).
  */
 export function cardLabel(post: Pick<PostSummary, 'category' | 'template'> & { type?: PostType }, eventKind?: string | null): string | null {

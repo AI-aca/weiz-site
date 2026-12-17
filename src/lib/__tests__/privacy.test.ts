@@ -37,11 +37,17 @@ const formCss = read('src/components/forms/internal/form.css');
 const code = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '');
 
 test('보관 기간: 동의 묶음 · 처리방침 문장이 같은 기간 상수에서 나온다', () => {
-  assert.equal(RETENTION_PERIOD, '예약 접수일로부터 1년');
+  // 원장님 확정(2026-12-17): 3년
+  assert.equal(RETENTION_YEARS, 3);
+  assert.equal(RETENTION_PERIOD, '예약 접수일로부터 3년');
   assert.ok(RETENTION_CONSENT.startsWith(RETENTION_PERIOD), RETENTION_CONSENT);
   assert.ok(RETENTION_POLICY.startsWith(RETENTION_PERIOD), RETENTION_POLICY);
-  assert.equal(RETENTION_CONSENT, '예약 접수일로부터 1년. 그 전에 삭제를 요청하시면 바로 삭제합니다.');
-  assert.equal(RETENTION_POLICY, '예약 접수일로부터 1년 동안 보관하고, 기간이 지나거나 삭제를 요청하시면 지체 없이 파기합니다.');
+  assert.equal(RETENTION_POLICY, '예약 접수일로부터 3년 동안 보관하고, 기간이 지나거나 삭제를 요청하시면 지체 없이 파기합니다.');
+  assert.equal(RETENTION_CONSENT, RETENTION_POLICY, '동의 묶음 · 처리방침이 같은 문장');
+  for (const s of [RETENTION_CONSENT, RETENTION_POLICY]) {
+    assert.doesNotMatch(s, /1년/);
+    assert.doesNotMatch(s, /자동/);
+  }
 });
 
 test('보관 기간: 두 화면이 상수를 쓰고 기간 글자를 따로 적지 않는다(굵게 표시)', () => {

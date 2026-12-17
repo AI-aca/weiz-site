@@ -64,7 +64,11 @@ function bizRows(c: FooterCenter) {
                 개인정보처리방침
               </a>
             </li>
-            <li>[블로그·인스타그램 링크 미정]</li>
+            <li>
+              <a class="site-footer__admin" href="/admin/">
+                관리자
+              </a>
+            </li>
           </ul>
         </>
       ) : (
@@ -88,6 +92,11 @@ function bizRows(c: FooterCenter) {
             <li>
               <a class="site-footer__privacy" href={`/privacy/#${props.center.id}`}>
                 개인정보처리방침
+              </a>
+            </li>
+            <li>
+              <a class="site-footer__admin" href="/admin/">
+                관리자
               </a>
             </li>
           </ul>
@@ -200,5 +209,17 @@ function bizRows(c: FooterCenter) {
 
   .site-footer__privacy {
     font-weight: 500;
+  }
+
+  /* 관리자 들어가는 길(원장님 승인 2026-12-17): 작고 흐린 글자. 터치 높이(--tap)와 포커스 테두리는 .site-footer a 그대로, 글자가 짧아 폭도 --tap 이상.
+     흐린 글자 #B4C1D6 은 바닥 남색 #152E58 위 대비 7:1 이상. */
+  .site-footer__admin {
+    justify-content: center;
+    min-width: var(--tap);
+    font-size: 12px;
+  }
+
+  .site-footer a.site-footer__admin:not(:hover) {
+    color: var(--c-on-dark-note);
   }
 </style>

@@ -666,6 +666,9 @@ test('개인정보처리방침 수집 항목(필수 · 선택)과 보관 기간�
   const required = list(await text('#reserve .bf-terms [data-terms-required]'), '필수: ');
   const optional = list(await text('#reserve .bf-terms [data-terms-optional]'), '선택: ');
   const retention = await text('#reserve .bf-terms strong[data-terms-retention]');
+  // 보관 기간 3년(원장님 확정 2026-12-17) — 예약 동의 묶음 어디에도 "1년" 이 남지 않는다
+  assert.equal(retention, '예약 접수일로부터 3년 동안 보관하고, 기간이 지나거나 삭제를 요청하시면 지체 없이 파기합니다.');
+  assert.doesNotMatch(await text('#reserve .bf-terms'), /1년/);
   // 동의 칸은 미리 체크하지 않는다 · 동의 묶음에 "확정 필요" 자리표시 없음
   assert.equal(await page.locator('#reserve [name="privacy_agreed"]').isChecked(), false);
   assert.doesNotMatch(await text('#reserve .bf-consent'), /확정 필요/);
@@ -680,6 +683,8 @@ test('개인정보처리방침 수집 항목(필수 · 선택)과 보관 기간�
   const period = (t: string) => t.match(/^예약 접수일로부터 \d+년/)?.[0];
   assert.ok(period(retention), retention);
   assert.equal(period(policyRetention), period(retention), `동의문 "${retention}" · 방침 "${policyRetention}"`);
+  assert.equal(policyRetention, retention, '처리방침 4절 = 동의문 보유·이용 기간');
+  assert.doesNotMatch(await text('main'), /1년/, '처리방침 본문에 1년 없음');
   await page.context().close();
 });
 

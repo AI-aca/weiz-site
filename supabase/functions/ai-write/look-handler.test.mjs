@@ -414,3 +414,40 @@ test('덧고침: 사진 글자 칸(printed · handwriting)은 입력 규칙 — 
   assert.equal(b.ok, false, JSON.stringify(b));
   assert.ok(blocks(b).includes('person_name'), JSON.stringify([b.reason, b.code, blocks(b)]));
 });
+
+test('대표 사진(cover_index, Item 147 후속): 통과 · 확인 필요 · 불합격 응답과 기록에 같은 번호, 범위 밖이면 1 — AI 는 한 번만', async () => {
+  // 가짜 F1(사진 10장): 2번 — 응답 맨 위 칸과 기록(p_output_masked)에 같은 값
+  const w = world();
+  const b = await call(w, req());
+  assert.equal(b.ok, true, JSON.stringify(b.hits));
+  assert.equal(b.cover_index, 2);
+  assert.equal(w.finishes[0].p_output_masked.cover_index, 2);
+  assert.equal(w.begins.length, 1, '글과 대표 사진을 한 번에 받는다(추가 호출 없음)');
+  // 불합격(F6 섞임): draft 안에
+  const w6 = world();
+  const f6 = await call(w6, req({ memo: '[가짜:섞임]' }));
+  assert.deepEqual([f6.reason, f6.draft.cover_index], ['rejected', 2]);
+  assert.equal(w6.finishes[0].p_output_masked.cover_index, 2);
+  // live 흉내: 범위 안 값은 그대로, 사진 수를 넘거나 빠지면 1(글은 버리지 않음)
+  const live = (cover) => {
+    const reply = lookFakeReply({ step: 'first', photoCount: 10, m: ['m1', 'm2'], p: [], a: [], memo: '' });
+    if (cover === undefined) delete reply.draft.cover_index;
+    else reply.draft.cover_index = cover;
+    return world({ env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' }, live: () => geminiOk(reply) });
+  };
+  for (const [given, want] of [[7, 7], [10, 10], [11, 1], [0, 1], [undefined, 1], [2.5, 1]]) {
+    const lw = live(given);
+    const r = await call(lw, req());
+    assert.equal(r.ok, true, `${given}: ${JSON.stringify(r.hits ?? r.code)}`);
+    assert.equal(r.cover_index, want, String(given));
+    assert.equal(lw.finishes[0].p_output_masked.cover_index, want, String(given));
+    assert.equal(lw.fetches.length, 1, `${given}: 제미나이 한 번`);
+  }
+  // 확인 필요(이름 물음): draft 안에
+  const reply = lookFakeReply({ step: 'first', photoCount: 10, m: ['m1', 'm2'], p: [], a: [], memo: '' });
+  reply.draft.closing = [{ text: '민준이가 전구를 이어 밝기를 견주었습니다.', from: ['m1'] }];
+  reply.draft.cover_index = 5;
+  const wc = world({ env: { ...OPEN, AI_WRITE_MODE: 'live', GEMINI_API_KEY: 'k' }, live: () => geminiOk(reply) });
+  const c = await call(wc, req());
+  assert.deepEqual([c.reason, c.draft.cover_index], ['confirm', 5]);
+});

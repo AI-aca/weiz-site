@@ -3,7 +3,7 @@
  * 센터 첫 화면(#about, docs/05 1절). 확정 톤 시안 G(2026-12-11): 통합 메인 첫 화면과 같은 남색 바탕 · 알약 단추 · 사진 카드 1장.
  * 센터 페이지로 바로 들어오는 방문자가 많아 첫 화면에 센터명 · 가르치는 과목·과정 · 예약 버튼을 먼저 둔다.
  * 오른쪽(모바일은 아래) 정물은 센터마다 하나 고정(src/data/visuals.json centers). 정물은 장식이며 그 지역·교실을 뜻하지 않는다.
- * 소개 문구는 원장님 자료 수령 전 [자리표시]. 페이지 head 에 같은 name·sizes 로 ImagePreload 를 넣는다(heroImage).
+ * 소개 문구는 확정 문구(./lib/intro.ts, 2026-12-17)를 쓰고, 문구가 없는 센터만 [자리표시]. 페이지 head 에 같은 name·sizes 로 ImagePreload 를 넣는다(heroImage).
  *
  * 맨 위 넘김 화면(계획서 Hc4Wn8Tq2Lx6Vb9 묶음 가, 공용 HeroCarousel · HeroSlide): ① 센터 소개(아래 모양 그대로) →
  *   ② 그 센터 합격 실적(영재학교 · 과학고, 운영 DB 숫자 그대로 · 둘 다 0 이면 장면 없음) + 실적 전체 보기(/results/?center=) →
@@ -22,6 +22,7 @@ import type { BoardCell } from '../../lib/results';
 import { EVENTS_LIST_HREF, EVENTS_LIST_LABEL, EVENT_KIND_LABEL, RESERVE_LABEL, canApply, eventReserveHref, eventWhen, type PostEvent } from '../../lib/post-event';
 import { heroEventUntil } from '../../lib/hero-slides';
 import { centerEnglishName } from './lib/names';
+import { centerIntro } from './lib/intro';
 import { SUBJECT_LABEL } from './lib/format';
 import { heroSizes } from './lib/hero';
 import { resultsHref } from './lib/results-view';
@@ -36,6 +37,7 @@ interface Props {
 
 const { center, results = [], event = null } = Astro.props;
 const en = centerEnglishName(center.id);
+const intro = centerIntro(center.id);
 const subjects = (center.subjects.length ? center.subjects : (['math', 'science'] as const)).map((s) => SUBJECT_LABEL[s]).join(' · ');
 const now = Date.now();
 const count = 2 + (results.length > 0 ? 1 : 0) + (event ? 1 : 0);
@@ -49,7 +51,7 @@ const count = 2 + (results.length > 0 ? 1 : 0) + (event ? 1 : 0);
         <h1 id="about-title" class="hero__title" data-motion="hero-title">{BRAND}<br />{center.name}</h1>
         <div class="hero__teach" data-motion="hero-desc">
           <p class="hero__subjects">초등 · 중등 <strong>{subjects}</strong></p>
-          <p class="hero__desc">[센터 소개 한두 줄 — 지역 학교, 개설 학년, 특징]</p>
+          <p class="hero__desc">{intro ?? '[센터 소개 한두 줄 — 지역 학교, 개설 학년, 특징]'}</p>
         </div>
         <div class="hero__actions" data-motion="hero-actions">
           <a class="hero__btn" href="#reserve">진단 테스트 예약</a>
@@ -228,7 +230,8 @@ const count = 2 + (results.length > 0 ? 1 : 0) + (event ? 1 : 0);
   }
 
 
-  /* 낮은 화면(320×568 등): 화면 아래에 떠 있는 넘김 조작 칩이 단추 아래 끝에 닿지 않게(간격 12px 이상, 겹침 점검 2026-12-15 3번) 위 여백을 줄인다 */
+  /* 낮은 화면(320×568 등): 화면 아래에 떠 있는 넘김 조작 칩이 단추 아래 끝에 닿지 않게(간격 12px 이상, 겹침 점검 2026-12-15 3번) 위 여백을 줄인다.
+     센터 소개 문장(./lib/intro.ts)이 320px 에서 3줄이 되어 단추가 묶음과 겹쳐(PR #214) 소개 줄 간격과 소개 · 단추 위 간격도 줄인다 */
   @media (max-height: 600px) {
     .hero {
       padding-top: 12px;
@@ -236,6 +239,19 @@ const count = 2 + (results.length > 0 ? 1 : 0) + (event ? 1 : 0);
 
     .hero__title {
       margin-top: 8px;
+    }
+
+    .hero__teach {
+      margin-top: 10px;
+    }
+
+    .hero__desc {
+      margin-top: 8px;
+      line-height: 1.5;
+    }
+
+    .hero__actions {
+      margin-top: 12px;
     }
   }
 

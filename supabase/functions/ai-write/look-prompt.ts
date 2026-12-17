@@ -104,8 +104,12 @@ export const DRAFT_SCHEMA = {
     },
     closing: { ...SENTENCES, description: `마무리 문단 2~3문장. 띄어쓰기를 빼고 ${LL.closing}자 이내.` },
     concept: CONCEPT_SCHEMA,
+    cover_index: {
+      type: 'integer',
+      description: '글의 핵심 수업 활동과 가장 잘 어울리는 대표 사진 번호(1부터). steps 의 photos 에 넣은 사진 가운데 한 장을 고른다. 사진이 1장이면 1.',
+    },
   },
-  required: ['title', 'summary', 'intro', 'steps', 'closing'],
+  required: ['title', 'summary', 'intro', 'steps', 'closing', 'cover_index'],
   additionalProperties: false,
 } as const;
 
@@ -173,6 +177,9 @@ export const LOOK_PHOTO_RULE = [
   '단계 설명은 그 묶음 사진에 실제로 보이는 장면만 말한다. 사진에 없는 장면을 그 묶음 설명에 붙이지 않는다(예: 사진에 도구가 하나만 보이는데 둘을 맞대어 비교했다고 쓰지 않는다).',
   '사람이 이야기하거나 공책에 쓰는 사진만으로 "무엇에 대해 이야기했다 · 무엇을 정리했다"고 쓰지 않는다. 그 내용은 선생님 글이나 물음 답에 있을 때만 쓴다. 도구만 놓인 사진만으로 학생이 그 도구로 한 활동을 쓰지 않는다.',
 ].join(' ');
+/** 대표 사진 고르기(Item 147 후속 — 원장님 2026-12-17 "사진이 여러 개면 내용과 가장 어울리는 사진 1장". 추가 호출 없이 글과 함께 답한다) */
+export const LOOK_COVER_RULE =
+  '사진이 2장 이상이면 cover_index 에 글의 주제와 핵심 활동이 가장 잘 드러나는 사진 번호(1부터) 한 장을 적는다. steps 의 photos 에 넣은 사진 가운데 고르며, 교재 글자만 가까이 찍은 사진이나 반복 사진보다 수업 활동 장면이 잘 보이는 사진을 먼저 고른다. 사진이 1장이면 1을 적는다.';
 /** [참고] 교과 내용 정확성(어느 단원에나 통하는 지시 — 특정 단원만 고치는 문장을 넣지 않는다) */
 export const LOOK_CONCEPT_RULE = [
   '[참고]는 그 학년 교과서 수준으로 정확하게 쓰고, 교과서에 나오는 용어를 쓴다.',
@@ -251,6 +258,7 @@ export function lookInstruction(step: MaskedLook['step']): string {
     '[답하는 모양]',
     first ? '정해진 JSON 모양으로만 답한다. facts · groups · questions 는 늘 넣고, draft 는 물음이 없을 때만 넣는다.' : '정해진 JSON 모양으로만 답한다. draft 만 넣는다.',
     `title 은 ${BL.title}자를 넘지 않는 한 줄(권함 ${TITLE.recommend}자 안), summary 는 ${BL.summary}자를 넘지 않는 한 줄(권함 ${LOOK_SUMMARY_WANT}자 안)이다.`,
+    LOOK_COVER_RULE,
   ].join('\n');
 }
 

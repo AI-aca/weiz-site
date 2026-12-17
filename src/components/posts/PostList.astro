@@ -5,8 +5,9 @@
  * - 분류로 거르기: ?category=분류 (센터 이야기·입시정보). 최신순(상단 고정 먼저), 20개씩 '더 보기'(무한 스크롤 금지).
  * - 빌드 뒤 발행돼 정적 페이지가 없는 글은 대체 주소(…/view/?no=)로 연결한다.
  * - 모든 목록이 카드다(공지사항도 카드, 계획서 Ux8Kd3Rp6Tn2Wq5 묶음 1). 카드를 누르면 같은 화면 위 바로 보기 창(PostModal.astro).
- * - 공지사항은 종류로 고른다: ?kind=열쇠(posts.ts NOTICE_KINDS — 소식지 · 설명회 · 간담회 · 개강반 · 행사 · 일반 공지, 원장님 결정 2026-12-14).
- *   설명회 · 간담회 · 행사는 안내 글의 짝 일정 종류로 나눈다. 칩은 목록에 실제로 있는 종류가 둘 이상일 때만 보인다. 설명회·간담회 안내 글 카드는 신청 상태 · 마감일 · [참석 예약](card-event.ts).
+ * - 공지사항은 종류로 고른다: ?kind=열쇠(posts.ts NOTICE_KINDS — 소식지 · 설명회 및 간담회 · 개강반 · 행사 · 일반 공지, 원장님 결정 2026-12-14 ·
+ *   2026-12-17 설명회 · 간담회 합침 — 예전 주소 ?kind=meeting 은 briefing 으로 읽는다, posts.ts normalizeNoticeKind).
+ *   설명회 및 간담회 · 행사는 안내 글의 짝 일정 종류로 나눈다. 칩은 목록에 실제로 있는 종류가 둘 이상일 때만 보인다. 설명회·간담회 안내 글 카드는 신청 상태 · 마감일 · [참석 예약](card-event.ts).
  */
 import PostCard from './PostCard.astro';
 import PostModal from './PostModal.astro';
@@ -111,6 +112,7 @@ const kindChips = kinds.length > 1 ? kinds : [];
   import { afterFirstScreen } from '../../lib/lazy-data';
   import { revealChip } from '../../lib/chip-row';
   import { fetchPostEvents, fetchPostPage, type Scope } from '../../lib/posts-data';
+  import { normalizeNoticeKind } from '../../lib/posts';
   import type { PostEvent } from '../../lib/post-event';
   import { fillCard, readBuilt } from './client';
   import { judgeCards } from './card-event';
@@ -139,9 +141,9 @@ const kindChips = kinds.length > 1 ? kinds : [];
       if ((a.dataset.category || null) === category) a.setAttribute('aria-current', 'true');
       else a.removeAttribute('aria-current');
     }
-    // 공지사항 종류(칩에 있는 종류만)
+    // 공지사항 종류(칩에 있는 종류만, 예전 열쇠 meeting → briefing)
     const kinds = new Map(JSON.parse(root.dataset.kinds ?? '[]') as [string, string][]);
-    const wantedKind = params.get('kind');
+    const wantedKind = normalizeNoticeKind(params.get('kind'));
     const kind = wantedKind && kinds.has(wantedKind) ? wantedKind : null;
     for (const a of root.querySelectorAll<HTMLAnchorElement>('[data-kind-filter]')) {
       if ((a.dataset.kindFilter || null) === kind) a.setAttribute('aria-current', 'true');

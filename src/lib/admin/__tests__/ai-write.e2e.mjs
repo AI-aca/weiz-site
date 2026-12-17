@@ -1214,6 +1214,10 @@ export async function aiRecoverScenarios({ scenario, newPage, ref, base, widths 
       const count = log.find((l) => l.table === 'ai_runs' && l.method === 'HEAD');
       assert.ok(count && count.search.includes('post_id=eq.501') && count.search.includes('purpose=eq.write'), count?.search);
       assert.equal(await makeBtn(page).count(), 1, '다시 누를 수 없음');
+      // 상단 안내 하나만 — 504 실패 상자(글을 만들지 못했습니다 · 응답이 늦어 멈췄습니다)를 함께 두지 않는다(PR #206 채점 권고 1)
+      assert.equal(await page.locator('[data-ai-result]').count(), 0, '되찾기 안내와 실패 상자가 겹쳐 보임');
+      assert.equal(await page.getByText(FAIL.timeout, { exact: false }).count(), 0, '응답이 늦어 멈췄습니다 문구가 남음');
+      assert.equal(await page.getByText('글을 만들지 못했습니다', { exact: false }).count(), 0, '실패 상자 제목이 남음');
       await checkScreen(page, `되찾기 걸림 횟수 ${width}`, width);
       await shot(page, `ai-recover-rejected-${width}.png`);
       // 다시 누르면: 받은 기록(904)은 빼고 보므로 막지 않고 새로 부른다

@@ -1,4 +1,4 @@
-/** 관리자 메뉴(docs/08 메뉴 표 순서). ownerOnly 는 통합 관리자에게만 보인다. */
+/** 관리자 메뉴(docs/08 메뉴 표 순서). ownerOnly 는 총괄 관리자에게만 보인다. */
 export interface AdminNavItem {
   key: string;
   label: string;

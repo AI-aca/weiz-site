@@ -1,7 +1,11 @@
 ---
 /**
  * 관리자 화면 틀(docs/08). 빌드 결과는 빈 껍데기이고, 브라우저에서 로그인·권한을 확인한 뒤
- * src/lib/admin/boot.ts 가 메뉴·센터 선택·본문을 켠다. 검색 제외(noindex), 사이트 어디에도 링크하지 않는다.
+ * src/lib/admin/boot.ts 가 메뉴·센터 선택·본문을 켠다. 검색 제외(noindex). 방문자 화면에서는 바닥(Footer)의 작은
+ * "관리자" 글자 링크 하나만 이리로 온다(원장님 승인 2026-12-17).
+ * 휴대폰 홈 화면 바로가기: 관리자 전용 매니페스트(public/admin-manifest.webmanifest, 시작 · 범위 /admin/)와
+ * 아이폰 이름 · 전체 화면 메타를 이 틀에만 넣는다(방문자 페이지 head 에는 넣지 않음). 홈 화면 아이콘은
+ * Base.astro 의 apple-touch-icon · icon-192/512(확정 로고)를 그대로 쓴다.
  * 디자인: 사이트 토큰을 쓰되 장식 없이 흰 바탕, 정보 밀도 우선. 표 대신 카드 목록(휴대폰 우선).
  */
 import Base from '../../layouts/Base.astro';
@@ -21,6 +25,13 @@ const { title, active, bare = false } = Astro.props;
 ---
 
 <Base title={`${title} | ${BRAND} 관리자`} description="관리자 전용 화면" noindex>
+  <Fragment slot="head">
+    <link rel="manifest" href="/admin-manifest.webmanifest" />
+    <meta name="apple-mobile-web-app-title" content="와이즈만 관리자" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#1A3563" />
+  </Fragment>
   <div class="adm">
     <header class="adm-top">
       {/* 로고 그림은 alt=""(Logo.astro) — 화면 읽기 이름은 "{BRAND} 관리자" 한 번(480px 미만에서 눈에만 숨긴 글자도 읽힌다) */}
@@ -2490,6 +2501,30 @@ const { title, active, bare = false } = Astro.props;
     align-items: flex-end;
   }
 
+  /* 관리자 계정 카드의 권한 · 소속 센터 고르기(휴대폰 한 줄에 하나, 넓은 화면 둘) */
+  .adm-card__fields {
+    display: grid;
+    gap: 8px 12px;
+    margin-top: 12px;
+  }
+
+  .adm-card__fields .adm-field {
+    margin: 0;
+  }
+
+  @media (min-width: 768px) {
+    .adm-card__fields {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  /* 관리자 계정: 승인 대기 요청이 1건 이상이면 맨 위 칸을 강조 */
+  .adm-section--alert {
+    padding: 16px;
+    border: 1px solid var(--c-ink);
+    border-left: 4px solid var(--c-accent);
+  }
+
   .adm-badges {
     display: flex;
     flex-wrap: wrap;
@@ -3303,18 +3338,13 @@ const { title, active, bare = false } = Astro.props;
     max-width: 420px;
   }
 
-  .adm-auth details {
-    margin-top: 24px;
-    border-top: 1px solid var(--c-line);
+  /* 권한 요청 화면의 [다른 계정으로 로그인] — 요청 단추와 붙지 않게 */
+  .adm-auth__other {
+    margin-top: 12px;
   }
 
-  /* 접힌 칸 여는 글(.adm-fold > summary)과 같은 굵기 */
-  .adm-auth summary {
-    display: flex;
-    align-items: center;
-    min-height: var(--tap);
-    font-weight: 500;
-    cursor: pointer;
+  .adm-auth__note {
+    margin-top: 24px;
   }
 
   @media (min-width: 768px) {

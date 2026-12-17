@@ -1,16 +1,20 @@
 /**
- * /admin/login/ (이메일 + 비밀번호, 재설정 메일 요청)과 /admin/reset/ (새 비밀번호 정하기) 동작.
- * 방문자 가입 화면은 만들지 않는다. 계정은 통합 관리자가 초대한다(docs/08).
+ * /admin/login/ 동작 — Google 계정 권한 승인(Item 149, 원장님 결정 2026-12-17).
+ * 이메일 · 비밀번호 로그인과 비밀번호 재설정은 없앴다. [Google 계정으로 로그인] → Google → 이 화면으로 돌아와
+ * 함수(invite-admin)의 claim 으로 권한을 확인한다:
+ *   approved → 원래 가려던 화면(next), unregistered → 이름을 받아 권한 요청(request_access) 뒤 로그아웃,
+ *   pending · rejected · disabled → 안내 뒤 바로 로그아웃.
+ * 방문자 가입 화면은 만들지 않는다. 권한은 총괄 관리자가 승인한다(docs/08).
  */
 import { afterFirstScreen, lazySupabase } from '../lazy-data';
 import { notePurged, purgeExpired } from './editor/draft';
-import { plainServerText } from './dom';
+import { CLAIM_TEXT, type ClaimResult, callAccounts, oauthErrorText } from './accounts';
 import { clearFieldErrors, revealBox, showFieldErrors } from './field-error';
 
 /**
  * supabase-js(약 56KB gzip)는 정적 import 하지 않는다(src/lib/lazy-data.ts). 로그인 화면의 첫 화면은 정적 HTML 이라
  * 스크립트가 필요 없고, 느린 회선에서 글꼴·첫 화면보다 먼저 대역폭을 쓰지 않게 첫 화면 뒤에 받는다.
- * 제출 단추는 그 전에 눌러도 동작한다(제출 처리를 먼저 붙이고, 누르면 그때 받는다).
+ * 로그인 단추는 그 전에 눌러도 동작한다(누르면 그때 받는다). Google 에서 돌아온 때는 기다리지 않고 바로 받는다.
  */
 
 /** 로그인 후 돌아갈 주소. /admin/ 아래 경로만 허용한다(외부 주소로 보내는 열린 이동 방지). */
@@ -19,32 +23,14 @@ export function safeNext(raw: string | null): string {
   return '/admin/';
 }
 
+/** Google 왕복 동안 next 와 "로그인 단추를 눌렀음"을 남겨 두는 곳(탭마다 따로 — sessionStorage) */
+export const NEXT_KEY = 'weiz.admin.next';
+export const OAUTH_KEY = 'weiz.admin.oauth';
+/** 권한 요청 칸을 보여 준 탭 — 요청 · 로그아웃 없이 새로고침하면 "이미 로그인됨" 대신 로그아웃하고 첫 화면으로 */
+export const REQUEST_KEY = 'weiz.admin.request';
+
 const NO_CONFIG = 'Supabase 접속 정보 없이 빌드된 사이트라 로그인할 수 없습니다. 사이트 관리 담당자에게 문의하세요.';
-
-/** Auth 설정의 최소 길이와 같게 둔다(docs/07 보안 체크: 비밀번호 최소 10자). */
-export const MIN_PASSWORD = 10;
-
-/** 지금 쓰는 비밀번호로 다시 바꾸려 할 때(Supabase same_password) — 새 비밀번호 칸 바로 아래에(PR #150 채점 참고 줄, 총괄 결정) */
-export const SAME_PASSWORD_TEXT = '지금 쓰는 비밀번호와 다른 비밀번호를 정하세요.';
-export const isSamePassword = (error: { message?: string; code?: string }): boolean =>
-  error.code === 'same_password' || /different from the old password/i.test(error.message ?? '');
-
-/**
- * 새 비밀번호 저장 거절 글(Supabase Auth 영어 원문 → 쉬운 한국어, PR #149 후속).
- * 쉬운 비밀번호(weak_password · "Password is known to be weak")는 따로, 짧은 비밀번호는 칸 검사와 같은 글, 연결 실패는 errorText 와 같은 글,
- * 그 밖은 원문을 콘솔에만 남기고 "저장하지 못했습니다. 잠시 뒤 다시 해 보세요."
- */
-export function passwordErrorText(error: { message?: string; code?: string }): string {
-  const msg = error.message ?? '';
-  if (isSamePassword(error)) return SAME_PASSWORD_TEXT;
-  if (error.code === 'weak_password' || /weak|pwned|known to be/i.test(msg)) {
-    if (/at least|characters/i.test(msg)) return `비밀번호는 ${MIN_PASSWORD}자 이상이어야 합니다.`;
-    return '비밀번호를 바꾸지 못했습니다. 너무 쉬운 비밀번호입니다. 다른 비밀번호를 정하세요.';
-  }
-  if (/at least \d+ characters/i.test(msg)) return `비밀번호는 ${MIN_PASSWORD}자 이상이어야 합니다.`;
-  if (/Failed to fetch|NetworkError|aborted|timeout/i.test(msg)) return '서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.';
-  return plainServerText(msg);
-}
+const CLAIM_FAIL = '권한을 확인하지 못했습니다. 잠시 뒤 다시 로그인하세요.';
 
 function el<T extends HTMLElement>(selector: string): T {
   const found = document.querySelector<T>(selector);
@@ -59,153 +45,197 @@ function say(box: HTMLElement, text: string): void {
   revealBox(box);
 }
 
+function store(): Storage | null {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
 export async function initLogin(): Promise<void> {
   // 로그아웃 없이 남은 기기 보관본 가운데 기한(editor/draft.ts KEEP_DAYS)이 지난 것을 지운다(공용 PC).
   // 지운 건수는 로그인 뒤 첫 관리자 화면이 알린다(boot.ts, N5).
   notePurged(purgeExpired());
-  const form = el<HTMLFormElement>('[data-login-form]');
+  const start = el<HTMLElement>('[data-login-start]');
+  const google = el<HTMLButtonElement>('[data-login-google]');
   const message = el<HTMLElement>('[data-login-message]');
-  const submit = el<HTMLButtonElement>('[data-login-submit]');
-  const resetForm = el<HTMLFormElement>('[data-reset-form]');
-  const resetMessage = el<HTMLElement>('[data-reset-message]');
   const already = el<HTMLElement>('[data-login-already]');
+  const checking = el<HTMLElement>('[data-login-checking]');
+  const requestBox = el<HTMLElement>('[data-login-request]');
+  const requestForm = el<HTMLFormElement>('[data-request-form]');
+  const requestEmail = el<HTMLElement>('[data-request-email]');
+  const requestName = el<HTMLInputElement>('#request-name');
+  const requestSubmit = el<HTMLButtonElement>('[data-request-submit]');
+  const requestMessage = el<HTMLElement>('[data-request-message]');
+  const otherAccount = el<HTMLButtonElement>('[data-login-other]');
+  const done = el<HTMLElement>('[data-login-done]');
 
+  const ss = store();
+  // 주소의 next 는 단추를 누를 때 남긴다(Google 에서 돌아오면 주소에 next 가 없다)
   const next = safeNext(new URLSearchParams(location.search).get('next'));
 
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    message.hidden = true;
-    clearFieldErrors(form);
-    const fd = new FormData(form);
-    const email = String(fd.get('email') ?? '').trim();
-    const password = String(fd.get('password') ?? '');
-    if (!email || !password) {
-      say(message, '이메일과 비밀번호를 입력하세요.');
-      // 빈 칸마다 바로 아래 글, 첫 빈 칸으로 초점(총괄 결정 2026-12-15).
-      // 상자는 둘 다 비었을 때만 — 하나만 비었거나 하나를 채우면 칸 글만 남긴다(같은 글 두 번 보이지 않게, PR #149 후속)
-      showFieldErrors(
-        [
-          [email ? null : el<HTMLInputElement>('#login-email'), '이메일을 입력하세요.'],
-          [password ? null : el<HTMLInputElement>('#login-password'), '비밀번호를 입력하세요.'],
-        ],
-        { box: message, summary: (left) => (left.length > 1 ? '이메일과 비밀번호를 입력하세요.' : left.join(' ')) },
-      );
-      return;
+  // Google 에서 돌아온 주소인가: 해시의 access_token(implicit) · 주소의 code(PKCE) · 오류, 또는 단추를 누르고 온 탭
+  const hash = location.hash;
+  const fromUrl = /(?:^#|&)(?:access_token|error)=/.test(hash) || /[?&](?:code|error)=/.test(location.search);
+  const callback = fromUrl || ss?.getItem(OAUTH_KEY) === '1';
+  const oauthError = oauthErrorText(location.search, hash);
+  if (oauthError) console.warn('Google 로그인 오류:', new URLSearchParams(hash.slice(1)).get('error_description') ?? location.search);
+  ss?.removeItem(OAUTH_KEY);
+
+  /** 첫 화면(로그인 단추)으로 — 오류 글은 남긴다 */
+  const showStart = () => {
+    start.hidden = false;
+    checking.hidden = true;
+    requestBox.hidden = true;
+  };
+  /** 결과 안내(로그인 단추는 다시 보인다 — 다른 계정으로 다시 할 수 있게) */
+  const finish = (text: string, tone: 'ok' | 'error') => {
+    showStart();
+    if (tone === 'ok') {
+      message.hidden = true;
+      say(done, text);
+    } else {
+      done.hidden = true;
+      say(message, text);
     }
+  };
 
-    submit.disabled = true;
-    submit.textContent = '확인 중…';
-    const reset = () => {
-      submit.disabled = false;
-      submit.textContent = '로그인';
-    };
-
+  google.addEventListener('click', async () => {
+    message.hidden = true;
+    done.hidden = true;
+    google.disabled = true;
     const supabase = await lazySupabase().catch(() => null);
     if (!supabase) {
-      reset();
+      google.disabled = false;
       return say(message, NO_CONFIG);
     }
-    const { data: signIn, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error || !signIn.user) {
-      reset();
-      const banned = /banned/i.test(error?.message ?? '');
-      return say(message, banned ? '비활성화된 계정입니다. 통합 관리자에게 문의하세요.' : '이메일 또는 비밀번호가 맞지 않습니다.');
+    ss?.setItem(NEXT_KEY, next);
+    ss?.setItem(OAUTH_KEY, '1');
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      // 학원 공용 PC 에서 다른 직원의 Google 계정으로 저절로 들어가지 않게 계정 고르기를 늘 띄운다
+      options: { redirectTo: `${location.origin}/admin/login/`, queryParams: { prompt: 'select_account' } },
+    });
+    if (error) {
+      console.warn('Google 로그인 시작 실패:', error.message);
+      ss?.removeItem(OAUTH_KEY);
+      google.disabled = false;
+      say(message, 'Google 로그인을 시작하지 못했습니다. 잠시 뒤 다시 해 보세요.');
     }
-
-    const { data: admin, error: adminError } = await supabase.from('admins').select('id').eq('id', signIn.user.id).maybeSingle();
-    if (adminError || !admin) {
-      await supabase.auth.signOut();
-      reset();
-      return say(message, adminError ? '관리자 정보를 확인하지 못했습니다. 잠시 후 다시 시도하세요.' : '권한이 없습니다. 관리자로 등록된 계정이 아닙니다.');
-    }
-    location.assign(next);
   });
 
-  resetForm.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const email = String(new FormData(resetForm).get('email') ?? '').trim();
-    clearFieldErrors(resetForm);
-    if (!email) {
-      say(resetMessage, '이메일을 입력하세요.');
-      showFieldErrors([[el<HTMLInputElement>('#reset-email'), '이메일을 입력하세요.']], { box: resetMessage });
-      return;
-    }
-    const button = resetForm.querySelector<HTMLButtonElement>('button[type="submit"]');
-    if (button) button.disabled = true;
+  if (oauthError) say(message, oauthError);
+
+  if (!callback || oauthError) {
+    // 첫 화면 뒤: 접속 정보 확인(없으면 단추를 끈다)과 이미 로그인된 상태 안내.
+    await afterFirstScreen();
     const supabase = await lazySupabase().catch(() => null);
     if (!supabase) {
-      if (button) button.disabled = false;
-      return say(resetMessage, NO_CONFIG);
+      say(message, NO_CONFIG);
+      google.disabled = true;
+      return;
     }
-    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${location.origin}/admin/reset/` });
-    if (button) button.disabled = false;
-    // 가입 여부를 알려 주지 않도록 성공·실패 문구를 같게 둔다. 요청 횟수 제한만 따로 알린다.
-    if (error && /rate|too many/i.test(error.message)) {
-      return say(resetMessage, '요청이 너무 많습니다. 잠시 후 다시 시도하세요.');
+    const { data } = await supabase.auth.getSession();
+    if (data.session && ss?.getItem(REQUEST_KEY) === '1') {
+      // 승인 전 계정(권한 요청 칸에서 새로고침): 관리자 화면으로 가는 안내를 띄우지 않고 로그아웃
+      ss?.removeItem(REQUEST_KEY);
+      await supabase.auth.signOut().catch(() => undefined);
+      return;
     }
-    say(resetMessage, '등록된 주소라면 비밀번호 재설정 메일을 보냈습니다. 메일의 링크를 열어 새 비밀번호를 정하세요.');
-  });
+    ss?.removeItem(REQUEST_KEY);
+    if (data.session) already.hidden = false;
+    return;
+  }
 
-  // 첫 화면 뒤: 접속 정보 확인(없으면 단추를 끈다)과 이미 로그인된 상태 안내.
-  await afterFirstScreen();
+  // ── Google 에서 돌아옴: 세션을 받고(supabase-js 가 주소에서 읽음) 권한 확인 ──
+  start.hidden = true;
+  checking.hidden = false;
   const supabase = await lazySupabase().catch(() => null);
-  if (!supabase) {
-    say(message, NO_CONFIG);
-    submit.disabled = true;
-    return;
-  }
-  const { data } = await supabase.auth.getSession();
-  if (data.session) already.hidden = false;
-}
-
-export async function initReset(): Promise<void> {
-  const form = el<HTMLFormElement>('[data-newpw-form]');
-  const message = el<HTMLElement>('[data-newpw-message]');
-  const invalid = el<HTMLElement>('[data-newpw-invalid]');
-
-  // 재설정 화면은 세션 확인 결과가 곧 첫 화면이라 기다리지 않고 받는다.
-  const supabase = await lazySupabase().catch(() => null);
-  if (!supabase) {
-    invalid.hidden = false;
-    return;
+  if (!supabase) return finish(NO_CONFIG, 'error');
+  const { data: sessionData } = await supabase.auth.getSession();
+  // 주소의 토큰은 세션으로 옮겼으니 지운다(뒤로 가기 · 주소 복사로 새지 않게)
+  if (location.hash || /[?&]code=/.test(location.search)) history.replaceState(null, '', location.pathname);
+  if (!sessionData.session) {
+    // 단추만 누르고 Google 화면에서 뒤로 온 경우(주소에 토큰 없음)는 조용히 첫 화면으로
+    if (!fromUrl) return showStart();
+    return finish('Google 로그인을 마치지 못했습니다. 다시 로그인하세요.', 'error');
   }
 
-  const hashError = new URLSearchParams(location.hash.slice(1)).get('error_description');
-  const { data } = await supabase.auth.getSession();
-  if (hashError || !data.session) {
-    invalid.hidden = false;
+  const signOut = () => {
+    ss?.removeItem(REQUEST_KEY);
+    return supabase.auth.signOut().catch(() => undefined);
+  };
+  // 새 Google 왕복: 앞 요청 칸 흔적은 지운다(권한 요청 칸을 다시 띄울 때 새로 남긴다)
+  ss?.removeItem(REQUEST_KEY);
+
+  let claim: ClaimResult;
+  try {
+    claim = await callAccounts<ClaimResult>(supabase, { action: 'claim' });
+  } catch (err) {
+    await signOut();
+    return finish(err instanceof Error && err.message ? err.message : CLAIM_FAIL, 'error');
+  }
+
+  if (claim.status === 'approved') {
+    const to = safeNext(ss?.getItem(NEXT_KEY) ?? null);
+    ss?.removeItem(NEXT_KEY);
+    location.assign(to);
     return;
   }
-  form.hidden = false;
+  if (claim.status === 'pending' || claim.status === 'rejected' || claim.status === 'disabled') {
+    await signOut();
+    return finish(CLAIM_TEXT[claim.status], claim.status === 'pending' ? 'ok' : 'error');
+  }
+  if (claim.status !== 'unregistered') {
+    await signOut();
+    return finish(CLAIM_FAIL, 'error');
+  }
 
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const fd = new FormData(form);
-    const pw = String(fd.get('password') ?? '');
-    const pw2 = String(fd.get('password2') ?? '');
+  // 처음 온 Google 계정: 이름을 받아 권한 요청. 보내거나 다른 계정을 고르면 로그아웃한다.
+  checking.hidden = true;
+  requestBox.hidden = false;
+  ss?.setItem(REQUEST_KEY, '1');
+  requestEmail.textContent = claim.email;
+  requestName.value = claim.suggested_name ?? '';
+
+  otherAccount.addEventListener('click', async () => {
+    otherAccount.disabled = true;
+    await signOut();
+    otherAccount.disabled = false;
     message.hidden = true;
-    clearFieldErrors(form);
-    // 칸 오류는 한 번에 모두 — 칸 바로 아래 글, 첫 칸으로 초점. 단추 위 상자에도 같은 글
-    const bad: [HTMLElement, string][] = [];
-    if (pw.length < MIN_PASSWORD) bad.push([el<HTMLInputElement>('#newpw'), `비밀번호는 ${MIN_PASSWORD}자 이상이어야 합니다.`]);
-    if (pw !== pw2) bad.push([el<HTMLInputElement>('#newpw2'), '두 비밀번호가 같지 않습니다.']);
-    if (bad.length) {
-      say(message, bad.map(([, m]) => m).join(' '));
-      showFieldErrors(bad, { box: message });
-      return;
-    }
-    const button = form.querySelector<HTMLButtonElement>('button[type="submit"]');
-    if (button) button.disabled = true;
-    const { error } = await supabase.auth.updateUser({ password: pw });
-    if (button) button.disabled = false;
-    // 서버 영어 원문은 보이지 않는다(PR #149 후속) — 쉬운 비밀번호만 따로, 그 밖은 콘솔에만 원문
-    if (error && isSamePassword(error)) {
-      // 칸 탓 거절: 새 비밀번호 칸 바로 아래 글 · 초점(상자는 같은 글이라 띄우지 않는다)
-      say(message, SAME_PASSWORD_TEXT);
-      showFieldErrors([[el<HTMLInputElement>('#newpw'), SAME_PASSWORD_TEXT]], { box: message });
-      return;
-    }
-    if (error) return say(message, passwordErrorText(error));
-    location.assign('/admin/');
+    done.hidden = true;
+    showStart();
+    google.focus();
   });
+
+  requestForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    requestMessage.hidden = true;
+    clearFieldErrors(requestForm);
+    const name = requestName.value.trim();
+    if (!name) {
+      say(requestMessage, '이름을 입력하세요.');
+      showFieldErrors([[requestName, '이름을 입력하세요.']], { box: requestMessage });
+      return;
+    }
+    requestSubmit.disabled = true;
+    try {
+      const res = await callAccounts<ClaimResult>(supabase, { action: 'request_access', name });
+      if (res.status === 'approved') {
+        // 그 사이 총괄 관리자가 사전 등록해 바로 관리자가 됨
+        const to = safeNext(ss?.getItem(NEXT_KEY) ?? null);
+        ss?.removeItem(NEXT_KEY);
+        ss?.removeItem(REQUEST_KEY);
+        location.assign(to);
+        return;
+      }
+      await signOut();
+      finish(CLAIM_TEXT.requested, 'ok');
+    } catch (err) {
+      requestSubmit.disabled = false;
+      say(requestMessage, err instanceof Error && err.message ? err.message : '요청을 보내지 못했습니다. 잠시 뒤 다시 해 보세요.');
+    }
+  });
+  requestName.focus();
 }

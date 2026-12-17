@@ -697,8 +697,8 @@ export const ROSTER_POSTS = process.env.FAKE_ROSTER === '1' ? await rosterPosts(
  */
 const BUNDLE_DIR = '/fake/media/songdo/posts/2026/';
 const BUNDLE_ART = [
-  'post-class', 'post-analysis', 'post-notice', 'notice-class-a', 'notice-class-b', 'notice-class-c',
-  'notice-event-a', 'notice-event-b', 'notice-general-a', 'notice-general-b', 'notice-meeting-a', 'notice-briefing-a',
+  'post-class', 'post-analysis', 'post-notice', 'notice-class-a', 'notice-class-b', 'notice-newsletter-a',
+  'notice-event-a', 'notice-event-b', 'notice-general-a', 'notice-general-b', 'notice-newsletter-b', 'notice-briefing-a',
 ];
 const bundleUuid = (n) => `b0000000-0000-4000-8000-${String(250 + n).padStart(12, '0')}`;
 const artFile = (name, w) => readFileSync(new URL(`../public/img/${name}-${w}.webp`, import.meta.url));

@@ -298,11 +298,11 @@ test('RSS: 통합(입시정보+통합 공지) · 센터별(센터 이야기+센�
   assert.ok(!songdo.includes('/stories/106/'), '임시저장 글 제외');
   assert.ok(!songdo.includes('/notices/203/'), '통합 공지는 통합 RSS 에만');
   assert.ok(songdo.includes('&lt;img src=x'), '제목은 XML 이스케이프');
-  // 분류는 글 화면의 분류 칩과 같은 이름(소식지 틀 = "소식지", 틀 없는 공지 = "일반 공지" — 공지 종류, 2026-12-14)
+  // 분류는 글 화면의 분류 칩과 같은 이름(소식지 틀 = "소식지", 틀 없는 공지 = "일반 공지" — 공지 종류, 2026-12-14 · 간담회는 2026-12-17 부터 "설명회 및 간담회")
   const item = (link) => songdo.split('<item>').find((x) => x.includes(`<link>${link}</link>`)) ?? '';
   assert.match(item('/songdo/notices/221/'), /<category>소식지<\/category>/);
   assert.match(item('/songdo/notices/201/'), /<category>일반 공지<\/category>/);
-  assert.match(item('/songdo/notices/231/'), /<category>간담회<\/category>/);
+  assert.match(item('/songdo/notices/231/'), /<category>설명회 및 간담회<\/category>/);
 });
 
 /**
@@ -1335,8 +1335,8 @@ test('설명회·간담회 안내 글: 신청 중 · 신청 마감 · 끝난 행
       await evReady(page);
       const m = await evMetrics(page);
       assert.ok(m.scroll <= 0, `${no} ${width}: 가로 스크롤 ${m.scroll}px`);
-      // 분류 자리는 짝 일정 종류(원장님 결정 2026-12-14): 231 간담회 · 232 · 234 설명회 · 233 행사
-      assert.equal(m.category, { 231: '간담회', 232: '설명회', 233: '행사', 234: '설명회' }[no]);
+      // 분류 자리는 짝 일정 종류로 정한 공지 종류(원장님 결정 2026-12-14 · 2026-12-17 합침): 231 간담회 · 232 · 234 설명회 → 설명회 및 간담회, 233 행사
+      assert.equal(m.category, { 231: '설명회 및 간담회', 232: '설명회 및 간담회', 233: '행사', 234: '설명회 및 간담회' }[no]);
       assert.equal(m.first, true, '일정 상자는 본문 맨 위');
       assert.equal(m.last, true, '예약 상자 · 일정 링크는 본문 맨 아래');
       assert.equal(m.ctaHidden, true, '아래 기본 진단 테스트 예약 한 줄은 숨김');
@@ -1405,7 +1405,7 @@ test('설명회·간담회 안내 글: 세 그리기 길이 같은 마크업 —
       assert.equal(await q.page.locator('[data-f="body"]').innerHTML(), staticHtml, `${no}: 대체 주소 마크업이 정적 글과 다름`);
       assert.equal(await q.page.locator('[data-f="cta"]').isHidden(), true);
       assert.equal(await q.page.locator('[data-f="ended"]').isHidden(), staticEnded);
-      assert.equal(await q.page.locator('[data-f="category"]').textContent(), { 231: '간담회', 232: '설명회', 233: '행사' }[no], '대체 주소도 짝 일정 종류');
+      assert.equal(await q.page.locator('[data-f="category"]').textContent(), { 231: '설명회 및 간담회', 232: '설명회 및 간담회', 233: '행사' }[no], '대체 주소도 짝 일정 종류');
       assert.deepEqual(q.errors, []);
       await q.context.close();
 
