@@ -54,7 +54,7 @@ const SIZES = '(min-width: 1024px) 400px, (min-width: 768px) 44vw, 78vw';
 
 <script>
   import { fetchPostPage } from '../../lib/posts-data';
-  import { fillCard, readBuilt, showEmpty } from '../posts/client';
+  import { readBuilt } from '../posts/built';
   import { whenNear } from './hub-data';
 
   for (const root of document.querySelectorAll<HTMLElement>('[data-hub-admission]')) {
@@ -62,7 +62,11 @@ const SIZES = '(min-width: 1024px) 400px, (min-width: 768px) 44vw, 78vw';
     const built = readBuilt(root);
     const list = root.querySelector<HTMLElement>('[data-list]')!;
     const refresh = async () => {
-      const loaded = await fetchPostPage({ type: 'admission', centerId: null }, 0, limit);
+      // 카드 채우기(사진 표 · 표 미리보기 · 주제 낱말)는 칸이 가까워질 때 조회와 함께 받는다 — 첫 화면 JS 예산(posts/built.ts 주석)
+      const [loaded, { fillCard, showEmpty }] = await Promise.all([
+        fetchPostPage({ type: 'admission', centerId: null }, 0, limit),
+        import('../posts/client'),
+      ]);
       if (!loaded.ok) {
         root.dataset.loaded = loaded.reason; // 조회 끝 표시(시험이 기다림 — CenterResults 와 같음)
         return; // 조회를 못 하면 빌드 때 그린 대로 둔다.
