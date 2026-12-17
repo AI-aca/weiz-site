@@ -4,6 +4,7 @@
 import { cardLabel, formatPostDate, noticeKind, postHref, type PostSummary } from '../../lib/posts';
 import type { PostEvent } from '../../lib/post-event';
 import { applyCardEvent } from './card-event';
+import { POSTS_PREPARING } from './empty';
 import { cardFlags } from './meta';
 import { imageSet, postDefaultImage } from '../../lib/images';
 import { admissionTable, numericColumns, storyFace, tableCountText, type CardTablePreview } from '../../lib/card-table';
@@ -145,9 +146,10 @@ export function fillCard(
   setText(slot(li, 'flags'), cardFlags(post, markHub) || null);
   setDate(slot(li, 'date'), post.published_at);
   setText(slot(li, 'title'), post.title);
-  // 요약은 비어도 자리를 지킨다(hidden 을 달지 않음 — PostCard .pcard__summary 주석)
+  // 요약이 없으면 빈 칸을 남기지 않고 뺀다 — 자리는 제목 아래 여백이 지킨다(PostCard .pcard__title:last-child 주석)
   const summary = slot(li, 'summary');
-  if (summary) summary.textContent = post.summary ?? '';
+  if (summary && post.summary) summary.textContent = post.summary;
+  else summary?.remove();
   slot(li, 'ev-reserve')?.setAttribute('aria-label', `${post.title} 참석 예약`);
   applyCardEvent(li, event);
   return li;
@@ -166,6 +168,10 @@ export function showEmpty(section: HTMLElement, empty: boolean): void {
   const note = section.querySelector<HTMLElement>('[data-empty]');
   const more = section.querySelector<HTMLElement>('[data-more]');
   if (list) list.hidden = empty;
-  if (note) note.hidden = !empty;
+  if (note) {
+    note.hidden = !empty;
+    // 글이 있을 때는 글자를 비운다(숨은 '준비 중입니다'를 남기지 않음, posts/empty.ts) — 0건이 되면 여기서 넣는다
+    note.textContent = empty ? POSTS_PREPARING : '';
+  }
   if (more) more.hidden = empty;
 }

@@ -51,6 +51,11 @@
     min-height: calc(3.2em + 17px);
   }
 
+  /* 요약이 없는 카드(빈 요약 칸을 그리지 않음 — PostCard .pcard__title:last-child)도 같은 자리: 틈 8 + 14px × 3.2 + 17 */
+  .pcard.pcard--ev .pcard__title:last-child {
+    margin-bottom: 69.8px;
+  }
+
   /* 센터 메인 공지 가로 넘김 줄 320(카드 218px): 상태 칸 81px < 날짜 덩어리 "12월 30일(수)" 81.7px 이라 덩어리 안에서 접혔다 — 단추와 사이를 줄여 85px */
   .pcard .pcard__ev {
     gap: 8px;
@@ -69,6 +74,10 @@
 @container (max-width: 259px) {
   .pcard.pcard--ev:has(.pcard__ev-state[data-long]) .pcard__summary {
     min-height: calc(3.2em + 37px);
+  }
+
+  .pcard.pcard--ev:has(.pcard__ev-state[data-long]) .pcard__title:last-child {
+    margin-bottom: 89.8px;
   }
 }
 

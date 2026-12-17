@@ -477,7 +477,7 @@ test('설명회 일정(/events/ · 통합 메인): 카드 + 상태 · 마감일 
     await shot(page, `events-modal-reserve-${width}.png`);
     await page.goBack();
     await page.waitForFunction(() => document.querySelector('dialog.pmodal [data-event-detail]'));
-    await page.locator('dialog.pmodal .detail__back').click();
+    await page.locator('dialog.pmodal .detail__back a').click();
     await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
     assert.equal(new URL(page.url()).pathname, '/events/');
 

@@ -7,6 +7,8 @@
  * 768px 이상: 왼쪽 글, 오른쪽 사진 카드 4:3 — 둘 다 세로 가운데(장면 1 이 더 길면 위아래 빈 곳이 고르게 나뉨).
  *   (768 에서 사진이 장면 높이를 채우면 좁고 긴 칸이 되어 크게 잘리고 확대돼 흐려서 4:3 으로 둔다.)
  * 사진은 object-fit: cover 로 잘라 채운다(늘이거나 찌그러뜨리지 않음). 휴대폰 사진 칸은 넘김 영역 높이를 키우지 않는다(최소 높이만 셈).
+ * 통합 메인 휴대폰(넘김 조작 칩이 첫 장면 카드 위 띠에 있을 때)은 사진 칸(data-hc-media)을 넘김 스크립트가 카드 줄과 같은 칸으로 옮긴다
+ *   — 칩이 사진 위에 놓이지 않게(src/lib/hero-carousel.ts placeBar, 방문자 화면 점검 2026-12-17 F1).
  * - 사진은 교구 · 실험 정물(사람 없음, 장식 alt 빈 값). 첫 장면이 아니므로 늦게 받는다(loading="lazy", 미리 받지 않음 — docs/09 예산).
  *   숨은 장면도 자리는 배치되므로(visibility: hidden) lazy 만으로는 첫 화면 그림 · 글꼴과 함께 High 로 받았다.
  *   그래서 fetchpriority="low" 를 붙여 첫 화면 자원 뒤에 받게 한다(속도 2단계 2026-12-15, 장면 2 가 보이는 6초 전에 받아짐).
@@ -92,7 +94,7 @@ const Title = href ? 'a' : Fragment;
       <slot name="actions" />
     </div>
   </div>
-  <div class="hs__media">
+  <div class="hs__media" data-hc-media>
     {
       cover ? (
         <img class="fill-img" src={cover} width="600" height="400" alt="" loading="lazy" decoding="async" fetchpriority="low" />
