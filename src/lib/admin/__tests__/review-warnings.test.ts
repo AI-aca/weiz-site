@@ -219,11 +219,11 @@ test('요청한 사람: 요청 계정이 있으면 운영실, 둘 다 빈 W-HUB 
   assert.equal(requesterOf({ requested_by: null, author_id: null, type: 'story', category: '수업 살펴보기' }), 'none');
   assert.equal(requesterOf({ requested_by: null, author_id: null, type: 'notice', category: '내신분석' }), 'none');
   assert.equal(requesterOf({}), 'none');
-  assert.equal(requestText('staff', '2026. 12. 14. 02:36'), '2026. 12. 14. 02:36 요청 · 운영실');
+  assert.equal(requestText('staff', '2026. 12. 14. 02:36'), '2026. 12. 14. 02:36 요청 · 센터 관리자');
   assert.equal(requestText('whub', '2026. 12. 14. 02:36'), 'W-HUB 에서 받음 · 2026. 12. 14. 02:36');
   assert.equal(requestText('none', '2026. 12. 14. 02:36'), '2026. 12. 14. 02:36 요청');
   assert.equal(requestText('none', ''), '');
-  assert.equal(headRequest('staff', 'T'), '운영실 · T 요청');
+  assert.equal(headRequest('staff', 'T'), '센터 관리자 · T 요청');
   assert.equal(headRequest('whub', 'T'), 'W-HUB 에서 받음 · T');
   assert.equal(headRequest('none', 'T'), 'T 요청');
 });

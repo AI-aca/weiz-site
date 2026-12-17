@@ -3,13 +3,15 @@
  * 확인 흐름(2단계-나, 시안 dir-dashboard):
  *   - 원장님(통합 관리자): 첫 칸 "확인 대기 N건" + [확인 대기 열기], "확인 대기 · 오래된 순" 3건 + [확인 대기 N건 모두 보기].
  *     확인 대기는 머리글의 센터 선택과 상관없이 5개 센터 전부(확인 대기 메뉴 건수와 같은 수).
- *   - 운영실(센터 관리자): 자기 센터의 "확인 대기 N건" · "돌려보냄 N건".
+ *   - 운영실(센터 관리자): 자기 센터의 "확인 대기 N건" · "돌려보냄 N건". 건수가 있으면 그 글이 보이는 목록으로 가는 단추를 종류마다
+ *     (공지사항 · 센터 이야기 · 설명회·간담회 — review-queue.ts centerReviewCounts, 관리자 점검 F7). 센터 관리자는 확인 대기 화면에 못 들어간다.
+ *   이번 주 설명회 카드마다 [설명회·간담회에서 보기](그 일정 열기, 관리자 점검 N4).
  * 조회수 많은 글(Item 156, 원장님 승인 2026-12-17): 이번 주 설명회 아래에 공개 글 5건(조회 1회 이상, 많은 순).
  *   원장님은 머리글 센터 선택을 따르고(전체면 통합 글 포함 모두), 운영실은 자기 센터 글만(RLS 도 같은 범위). 위 요약 칸 수는 그대로.
  */
 import type { AdminContext } from '../boot';
-import { emptyText, errorText, formatDateTime, h, notice } from '../dom';
-import { centerReviewCounts, loadQueue, queueCard } from '../review-queue';
+import { emptyText, formatDateTime, h, loadErrorText, notice } from '../dom';
+import { centerReviewCounts, loadQueue, queueCard, type CountPlace } from '../review-queue';
 import { readTopViews, viewsCount, type TopView } from '../post-views';
 import { POST_TYPE_LABEL, type PostType } from '../../posts';
 
@@ -27,15 +29,28 @@ export function kstWeekRange(now = new Date()): { start: string; end: string } {
   return { start: start.toISOString(), end: end.toISOString() };
 }
 
-function stat(label: string, value: string, link: { href: string; text: string; primary?: boolean } | null, extra = ''): HTMLElement {
+type StatLink = { href: string; text: string; primary?: boolean };
+
+function stat(label: string, value: string, link: StatLink | StatLink[] | null, extra = '', note: string | null = null): HTMLElement {
+  const links = link === null ? [] : Array.isArray(link) ? link : [link];
+  const btn = (l: StatLink) => h('a', { class: `adm-btn${l.primary ? ' adm-btn--primary' : ''}`, href: l.href }, l.text);
   return h(
     'div',
     { class: `adm-stat${extra}`, 'data-stat': label },
     h('p', { class: 'adm-stat__label' }, label),
     h('p', { class: 'adm-stat__value' }, value),
-    link ? h('a', { class: `adm-btn${link.primary ? ' adm-btn--primary' : ''}`, href: link.href }, link.text) : null,
+    links.length > 1 ? h('div', { class: 'adm-stat__links', 'data-stat-links': '' }, links.map(btn)) : links.length ? btn(links[0]) : null,
+    note ? h('p', { class: 'adm-help', 'data-stat-note': '' }, note) : null,
   );
 }
+
+/** 센터 관리자 건수 카드의 가는 길: 종류마다 그 글이 보이는 목록(0건 · 볼 화면이 없는 종류는 단추 없음) */
+const placeLinks = (at: CountPlace[]): StatLink[] => at.flatMap((p) => (p.href ? [{ href: p.href, text: `${p.label} ${p.n}건 보기` }] : []));
+/** 센터 관리자가 볼 화면이 없는 종류(옛 실적 표의 숨긴 줄)는 글로만 알린다 */
+const placeNote = (at: CountPlace[]): string | null => {
+  const off = at.filter((p) => !p.href);
+  return off.length ? off.map((p) => `${p.label} ${p.n}건은 총괄 관리자가 확인합니다.`).join(' ') : null;
+};
 
 const countText = (n: number | null) => (n === null ? '—' : `${n}건`);
 
@@ -89,7 +104,7 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
 
   // 조회수 많은 글: 못 읽으면 이 칸에만 안내(다른 칸은 그대로)
   if (top.error) {
-    viewsBox.append(notice(`조회수를 불러오지 못했습니다. ${errorText(top.error)}`, 'error'));
+    viewsBox.append(notice(`조회수를 불러오지 못했습니다. ${loadErrorText(top.error)}`, 'error'));
   } else if (top.items.length === 0) {
     viewsBox.append(notice(emptyText('조회수가 쌓인 글', false)));
   } else {
@@ -102,17 +117,21 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
     const n = queue.error ? null : queue.items.length;
     stats.replaceChildren(stat('확인 대기', countText(n), { href: '/admin/review/', text: '확인 대기 열기', primary: true }, ' adm-stat--wait'), inquiryStat);
   } else if (own) {
-    stats.replaceChildren(inquiryStat, stat('확인 대기', countText(own.pending), null), stat('돌려보냄', countText(own.returned), null));
+    stats.replaceChildren(
+      inquiryStat,
+      stat('확인 대기', countText(own.pending), placeLinks(own.pendingAt), '', placeNote(own.pendingAt)),
+      stat('돌려보냄', countText(own.returned), placeLinks(own.returnedAt), '', placeNote(own.returnedAt)),
+    );
   } else {
     stats.replaceChildren(inquiryStat);
   }
   if (inq.error) {
-    stats.append(notice(`건수를 불러오지 못했습니다. ${errorText(inq.error as { message?: string })}`, 'error'));
+    stats.append(notice(`건수를 불러오지 못했습니다. ${loadErrorText(inq.error as { message?: string })}`, 'error'));
   }
 
   if (queueBox && queue) {
     if (queue.error) {
-      queueBox.append(notice(`확인 대기를 불러오지 못했습니다. ${errorText(queue.error)}`, 'error'));
+      queueBox.append(notice(`확인 대기를 불러오지 못했습니다. ${loadErrorText(queue.error)}`, 'error'));
     } else if (queue.items.length === 0) {
       // "아직 …" 대신(처리 끝난 대기열 · 주 단위 목록 — 총괄 결정, 재작업 2)
       queueBox.append(notice('확인을 기다리는 글이 없습니다.'));
@@ -125,7 +144,7 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
   }
 
   if (ev.error) {
-    weekBox.append(notice(`설명회를 불러오지 못했습니다. ${errorText(ev.error)}`, 'error'));
+    weekBox.append(notice(`설명회를 불러오지 못했습니다. ${loadErrorText(ev.error)}`, 'error'));
     return;
   }
   const rows = (ev.data ?? []) as { id: string; title: string; event_at: string; location: string | null; center_id: string | null }[];
@@ -146,6 +165,8 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
           h('p', { class: 'adm-card__title' }, r.title),
           h('p', { class: 'adm-card__meta' }, formatDateTime(r.event_at)),
           r.location ? h('p', { class: 'adm-card__meta' }, r.location) : null,
+          // 그 일정 열기(설명회·간담회 목록의 #edit-{id} — 안내 글이 있는 일정은 글 만들기 화면으로 이어진다, resource.ts openFromHash)
+          h('div', { class: 'adm-card__actions' }, h('a', { class: 'adm-btn', href: `/admin/events/#edit-${r.id}`, 'data-week-open': r.id }, '설명회·간담회에서 보기')),
         ),
       ),
     ),

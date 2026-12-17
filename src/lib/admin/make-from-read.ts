@@ -156,11 +156,21 @@ export const MF_TEXT = {
   directHelp: '[직접 쓰기로 계속]은 만든 제목 · 요점 · 문단 · 표를 본문 칸에 넣고 틀 고르기부터 직접 씁니다(칸 값은 넣지 않습니다).',
   draftAsk: '이 기기에 쓰던 글(서버에 저장 전)이 있습니다. 자료로 만든 글로 바꾸면 그 글은 이 기기에서 사라집니다. 바꿀까요?',
   sourceTitle: '자료 원문(가린 뒤)',
-  sourceKeep: '자료 원문은 이 기기에 보관하지 않습니다. 저장할 때 원장님 확인용으로 가린 글자만 함께 저장합니다.',
+  sourceKeep: '자료 원문은 이 기기에 보관하지 않습니다. 저장할 때 총괄 관리자 확인용으로 가린 글자만 함께 저장합니다.',
   writeLink: '자료로 만들기',
   writeLinkHelp: '메모 · 워드 · 한글 · PDF · 사진을 넣으면 글 종류와 칸을 먼저 채워 줍니다.',
   directLink: '직접 쓰기',
 } as const;
+
+/**
+ * 자료로 만들기에 들어온 목록(?from=, 글 만들기 틀 고르기의 [자료로 만들기]가 넘긴다): 메뉴의 지금 위치 · [← 글 만들기]가 그 목록을 따른다.
+ * from 이 없으면(주소를 직접 연 경우) 글 만들기(?from 없음 = 공지사항)와 같게 공지사항(관리자 점검 F5)
+ */
+export const MAKE_FROM_LIST: Readonly<Record<string, string>> = { notice: '/admin/notices/', story: '/admin/stories/', admission: '/admin/admission/' };
+const knownFrom = (from: string | null): from is string => from !== null && Object.hasOwn(MAKE_FROM_LIST, from);
+export const makeFromList = (from: string | null): string => (knownFrom(from) ? MAKE_FROM_LIST[from] : MAKE_FROM_LIST.notice);
+export const makeFromHref = (from: string | null): string => (knownFrom(from) ? `/admin/make-from/?from=${from}` : '/admin/make-from/');
+export const makeFromBack = (from: string | null): string => (knownFrom(from) ? `/admin/write/?from=${from}` : '/admin/write/');
 
 /** 한글 파일 이름표: 한글(.hwp) · 한글(.hwpx) */
 export function hangulLabel(format: HangulFormat): string {

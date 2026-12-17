@@ -18,7 +18,7 @@
  *   보관본을 [버리기]하면 지운다.
  */
 import { type AdminContext, type Mount, hideScope, showScope } from '../boot';
-import { clear, emptyText, errorText, formatDate, formatDateTime, h, notice, toast, uid } from '../dom';
+import { clear, emptyText, errorText, formatDate, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
 import { removeMedia, uploadMedia } from '../media';
 import {
   CONSENT_LABEL,
@@ -128,7 +128,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     clear(body);
     const hash = location.hash;
     // 편집 화면에는 [센터] 칸이 따로 있어 머리글 센터 선택을 숨기고(바꾸면 편집 화면이 다시 그려진다), 목록으로 오면 다시 보인다(원장님만)
-    if (hash === '#new' || /^#edit-\d+$/.test(hash)) hideScope();
+    // 입시정보는 통합 글만이라(center_id 없음) 머리글 센터 선택을 어디에도 쓰지 않는다 — 목록에서도 숨긴다(관리자 점검 F9)
+    if (hash === '#new' || /^#edit-\d+$/.test(hash) || type === 'admission') hideScope();
     else if (ctx.isOwner) showScope();
     if (hash === '#new') {
       presetOnce = presetCategory(location.search, type);
@@ -192,11 +193,12 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         'div',
         { class: 'adm-toolbar', 'data-list-new': '' },
         // 공지사항 · 센터 이야기의 새 글은 글 만들기 화면(틀 고르기부터).
-        // 입시정보(원장님 화면)는 둘: [AI 로 쓰기] → 글 만들기(입시정보 틀, 입시정보 계획서 1-C) · [직접 쓰기] → 지금 글쓰기 화면(틀 없음)
+        // 입시정보(총괄 관리자 화면)는 둘: [새 입시정보 AI 로 쓰기] → 글 만들기(입시정보 틀, 입시정보 계획서 1-C) · [새 입시정보 직접 쓰기] → 지금 글쓰기 화면(틀 없음)
+        // 단추 이름은 다른 게시판과 같은 "새 ○○ …" 꼴(관리자 점검 F11)
         type === 'admission'
-          ? h('a', { class: 'adm-btn adm-btn--primary', href: '/admin/write/?from=admission', 'data-new-post': 'ai' }, 'AI 로 쓰기')
+          ? h('a', { class: 'adm-btn adm-btn--primary', href: '/admin/write/?from=admission', 'data-new-post': 'ai' }, '새 입시정보 AI 로 쓰기')
           : h('a', { class: 'adm-btn adm-btn--primary', href: `/admin/write/?from=${type}`, 'data-new-post': '' }, `새 ${noun} 쓰기`),
-        type === 'admission' ? h('a', { class: 'adm-btn', href: '#new', 'data-new-post': 'direct' }, '직접 쓰기') : null,
+        type === 'admission' ? h('a', { class: 'adm-btn', href: '#new', 'data-new-post': 'direct' }, '새 입시정보 직접 쓰기') : null,
       ),
       h(
         'div',
@@ -250,7 +252,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       more.disabled = false;
       if (error) {
         status.textContent = '';
-        list.replaceChildren(h('li', {}, notice(`목록을 불러오지 못했습니다. ${errorText(error)}`, 'error')));
+        list.replaceChildren(h('li', {}, notice(`목록을 불러오지 못했습니다. ${loadErrorText(error)}`, 'error')));
         more.hidden = true;
         return;
       }
@@ -292,7 +294,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
   }
 
   function introText(): string {
-    if (type === 'admission') return '입시정보는 통합 메인과 /admission/ 에 보입니다. 총괄 관리자만 씁니다.';
+    if (type === 'admission') return '입시정보는 통합 메인과 홈페이지 입시정보 화면에 보입니다. 총괄 관리자만 씁니다.';
     if (type === 'notice') {
       return ctx.isOwner
         ? '센터를 "통합"으로 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다.'
@@ -372,7 +374,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     clear(body);
     if (error || !data) {
       body.append(
-        notice(error ? `글을 불러오지 못했습니다. ${errorText(error)}` : '글을 찾을 수 없습니다. 삭제되었거나 권한이 없습니다.', 'error'),
+        notice(error ? `글을 불러오지 못했습니다. ${loadErrorText(error)}` : '글을 찾을 수 없습니다. 삭제되었거나 권한이 없습니다.', 'error'),
         h('a', { class: 'adm-btn', href: '#' }, '목록으로'),
       );
       return;
@@ -1108,7 +1110,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (!row) return false;
       const src = await loadAiSources(ctx.supabase, row.id as number | string);
       if (src.error) {
-        fail(LEFT_TEXT.loadFailed(act, errorText(src.error)));
+        fail(LEFT_TEXT.loadFailed(act, loadErrorText(src.error)));
         return true;
       }
       const left = leftoverHits(src.used, now);

@@ -33,7 +33,7 @@ export function templateGroups(isOwner = false): TemplateGroup[] {
     { key: 'story', title: '센터 이야기에 올라가는 글', codes: rest.filter((c) => TEMPLATES[c].type === 'story'), fold: false },
     {
       key: 'admission',
-      title: '통합 입시정보 (원장님만)',
+      title: '통합 입시정보 (총괄 관리자만)',
       codes: isOwner ? rest.filter((c) => TEMPLATES[c].type === 'admission' && OWNER_ONLY_TEMPLATES.includes(c)) : [],
       fold: false,
     },

@@ -263,7 +263,7 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     await page.goto(`${base}/admin/write/?id=801`);
     await page.locator('[data-write-done], [data-write-step="request"]').first().waitFor();
     assert.equal(await page.locator('[data-write-step="info"]').count(), 0, '운영실에게 공개 짝의 입력 칸이 열렸습니다');
-    assert.equal(await page.locator('[data-lock-note]').textContent(), '공개된 일정은 원장님만 고칠 수 있습니다. 운영실은 내리기와 마감만 할 수 있습니다.');
+    assert.equal(await page.locator('[data-lock-note]').textContent(), '공개된 일정은 총괄 관리자만 고칠 수 있습니다. 센터 관리자는 내리기와 마감만 할 수 있습니다.');
     await checkScreen(page, '설명회 공개 짝(운영실)', 360);
     await page.screenshot({ path: path.join(OUT, 'manager-published-360.png'), fullPage: true });
     // 공개 일정 고치기를 직접 보내면 DB 가 거절한다 — db-rules.test.mjs(5B) 가 본다. 화면에는 그 길이 없다.
@@ -515,7 +515,7 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     const log = await mock(page, ref, { admin: MANAGER, tables: pair('published', { center_id: null }, { center_id: null }) });
     await page.goto(`${base}/admin/write/?id=801`);
     await page.locator('[data-lock-note]').waitFor();
-    assert.equal(await page.locator('[data-lock-note]').textContent(), '5개 센터 통합 설명회·간담회는 원장님만 고치거나 내리거나 마감할 수 있습니다.');
+    assert.equal(await page.locator('[data-lock-note]').textContent(), '5개 센터 통합 설명회·간담회는 총괄 관리자만 고치거나 내리거나 마감할 수 있습니다.');
     assert.equal(await page.locator('[data-action="unpublish"]').count(), 0, '운영실에게 통합 짝 [내리기]가 보입니다');
     assert.equal(await page.locator('[data-write-step="info"]').count(), 0);
     assert.equal(log.filter((l) => l.method === 'PATCH' || (l.method === 'POST' && !/^(token|user)$/.test(l.table))).length, 0);
@@ -574,7 +574,7 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-field="ev_location"]').fill('가짜 시험 바뀐 장소 5층');
     await page.locator('[data-post-actions] [data-action="draft"]').click();
     const msg = await page.locator('[data-post-error]:not([hidden])').textContent({ timeout: 10_000 });
-    assert.equal(msg, '설명회 함수를 서버에서 찾지 못했습니다. 저장하지 않았습니다. 원장님께 알리세요. 쓰던 내용은 이 기기에 남아 있습니다.');
+    assert.equal(msg, '설명회 함수를 서버에서 찾지 못했습니다. 저장하지 않았습니다. 총괄 관리자에게 알리세요. 쓰던 내용은 이 기기에 남아 있습니다.');
     assert.equal(JSON.stringify(t), before);
     assert.equal(patches(log).length, 0);
   });

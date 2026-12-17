@@ -35,8 +35,8 @@
  *   학급개설안내는 같은 센터의 지난 글에서 반을 가져올 수 있다(개강일은 비움).
  * data-write-step · data-template · data-step-nav · data-write-check · data-write-done 로 시험한다(__tests__/write.e2e.mjs, 설명회 event.e2e.mjs).
  */
-import { hideScope, onUnmount, type AdminContext, type Mount } from '../boot';
-import { errorText, formatDateTime, h, notice, toast, uid } from '../dom';
+import { hideScope, markNavHref, onUnmount, type AdminContext, type Mount } from '../boot';
+import { errorText, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
 import { removeMedia } from '../media';
 import { CONSENT_LABEL, POST_TYPE_LABEL, categoriesOf, needsConsent, scopeAllowed, toFiles, toImages, type Post, type PostFile, type PostImage, type PostType } from '../../posts';
 import {
@@ -178,7 +178,7 @@ import { HOLD_PRIMARY, applyHold, holdOf, waitingAsk } from '../ask-hold';
 import { ALLOWED_TEXT, aiAllowedBox, needsRefConfirm } from '../ai-allowed';
 import { ADM_TEXT, admissionClean, admissionFields, admissionProblem, admissionRaw, type AdmissionPanel } from '../editor/admission-fields';
 import type { AiRequestTemplate } from '../ai-sources';
-import { MF_TEXT } from '../make-from-read';
+import { MF_TEXT, makeFromHref } from '../make-from-read';
 import { centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, editedTime, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, publishedOnce, returnReason, statusOf, statusPayload } from '../review';
@@ -323,7 +323,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   // 통합 입시정보(입시정보 계획서 1-I W-E): 원장님만. 운영실이 ?from=admission 으로 오면 칸을 그리지 않고 막는다(서버도 owner_only 로 거절)
   if (fromType === 'admission' && !isOwner) {
     root.append(
-      h('div', { class: 'adm-return-box', role: 'alert', 'data-adm-owner-only': '' }, h('p', { class: 'adm-return-box__t' }, '입시정보는 원장님만 씁니다.'), h('p', {}, '통합 입시정보 글은 원장님 계정으로만 만들 수 있습니다.')),
+      h('div', { class: 'adm-return-box', role: 'alert', 'data-adm-owner-only': '' }, h('p', { class: 'adm-return-box__t' }, '입시정보는 총괄 관리자만 씁니다.'), h('p', {}, '통합 입시정보 글은 총괄 관리자 계정으로만 만들 수 있습니다.')),
       h('a', { class: 'adm-btn', href: LIST_HREF.notice }, '공지사항 목록으로'),
     );
     return;
@@ -338,7 +338,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     root.replaceChildren();
     if (error || !data) {
       root.append(
-        notice(error ? `글을 불러오지 못했습니다. ${errorText(error)}` : '글을 찾을 수 없습니다. 삭제되었거나 권한이 없습니다.', 'error'),
+        notice(error ? `글을 불러오지 못했습니다. ${loadErrorText(error)}` : '글을 찾을 수 없습니다. 삭제되었거나 권한이 없습니다.', 'error'),
         h('a', { class: 'adm-btn', href: LIST_HREF[fromType] }, '목록으로'),
       );
       return;
@@ -359,7 +359,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const ev = await loadEvent(ctx.supabase, row.event_id);
     root.replaceChildren();
     if (ev.error || !ev.data) {
-      root.append(notice(`일정을 불러오지 못했습니다. ${pairErrorText(ev.error)}`, 'error'), h('a', { class: 'adm-btn', href: LIST_HREF.notice }, '목록으로'));
+      root.append(notice(`일정을 불러오지 못했습니다. ${loadErrorText(ev.error)}`, 'error'), h('a', { class: 'adm-btn', href: LIST_HREF.notice }, '목록으로'));
       return;
     }
     eventRow = ev.data;
@@ -776,11 +776,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   setScreenTitle();
 
   function markNav(): void {
-    const href = listHref();
-    for (const a of document.querySelectorAll<HTMLAnchorElement>('.adm-nav__link')) {
-      if (a.getAttribute('href') === href) a.setAttribute('aria-current', 'page');
-      else if (a.getAttribute('aria-current') === 'page') a.removeAttribute('aria-current');
-    }
+    markNavHref(listHref());
   }
 
   // ── 지금 글(미리보기 · 검사 · 저장이 같은 값을 쓴다)
@@ -945,7 +941,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       .eq('newsletter_month', `${month}-01`);
     if (existingKey !== key) return existing;
     if (error) {
-      drawExisting(null, `같은 달 소식지가 있는지 확인하지 못했습니다. ${errorText(error)}`);
+      drawExisting(null, `같은 달 소식지가 있는지 확인하지 못했습니다. ${loadErrorText(error)}`);
       return null;
     }
     existing = ((data ?? []) as Row[]).find((r) => r.id !== row?.id) ?? null;
@@ -1381,7 +1377,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
                   },
                 },
                 h('span', { class: 'adm-tpl__t' }, t.label),
-                t.categoryLabel ? h('span', { class: 'adm-tpl__where' }, t.categoryLabel) : null,
+                // 분류 이름이 틀 이름과 같으면 오른쪽에 같은 글자를 두 번 보이지 않는다(관리자 점검 N3)
+                t.categoryLabel && t.categoryLabel !== t.label ? h('span', { class: 'adm-tpl__where' }, t.categoryLabel) : null,
                 // 닫힌 틀은 쓰는 법 설명 대신 닫힘 안내 한 줄만(아래)
                 templateClosedText(t.code) ? null : h('span', { class: 'adm-tpl__d' }, TEMPLATE_DESC[t.code]),
                 // 닫힌 틀(센터 입시정보)은 "준비 중"이 아니라 어디서 쓰는지를 한 줄로(계획서 1-A (2))
@@ -1429,7 +1426,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         : [h(
             'p',
             { class: 'adm-help adm-make-from-link', 'data-make-from-entry': '' },
-            h('a', { class: 'adm-btn', href: '/admin/make-from/', 'data-make-from-link': '' }, MF_TEXT.writeLink),
+            h('a', { class: 'adm-btn', href: makeFromHref(fromParam), 'data-make-from-link': '' }, MF_TEXT.writeLink),
             h('span', {}, MF_TEXT.writeLinkHelp),
           )]),
       ...groups,
@@ -1717,7 +1714,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const sel = ctx.supabase.from('posts').select('id, title, status, updated_at, template_data').eq('template', 'class_open');
     const { data, error } = await (state.center_id ? sel.eq('center_id', state.center_id) : sel.is('center_id', null)).order('updated_at', { ascending: false }).limit(10);
     past.loading = false;
-    if (error) past.error = `지난 글을 불러오지 못했습니다. ${errorText(error)}`;
+    if (error) past.error = `지난 글을 불러오지 못했습니다. ${loadErrorText(error)}`;
     else {
       past.rows = ((data ?? []) as Row[])
         .filter((r) => r.id !== row?.id)
@@ -1915,7 +1912,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       const help = centerLocked()
         ? LOCKED_CENTER_HELP
         : isEv()
-          ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다. 통합 설명회의 마감 · 내리기는 원장님만 합니다. 저장한 뒤에는 센터를 바꿀 수 없습니다.'
+          ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다. 통합 설명회의 마감 · 내리기는 총괄 관리자만 합니다. 저장한 뒤에는 센터를 바꿀 수 없습니다.'
           : type === 'notice'
             ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다.'
             : null;
@@ -2297,7 +2294,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       .lt('newsletter_month', first)
       .order('newsletter_month', { ascending: false })
       .limit(3);
-    if (error) return { error: NL_FILL_TEXT.prevError(errorText(error)) };
+    if (error) return { error: NL_FILL_TEXT.prevError(loadErrorText(error)) };
     const best = ((data ?? []) as Row[])
       .filter((r) => r.id !== row?.id && typeof r.newsletter_month === 'string' && r.newsletter_month < first)
       .sort((a, b) => String(b.newsletter_month).localeCompare(String(a.newsletter_month)))[0];
@@ -3668,7 +3665,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const act = label || ACTION_LABEL[action];
     if (aiLoadFailed && row) {
       const src = await loadAiSources(ctx.supabase, row.id);
-      if (src.error) return fail(LEFT_TEXT.loadFailed(act, errorText(src.error)));
+      if (src.error) return fail(LEFT_TEXT.loadFailed(act, loadErrorText(src.error)));
       aiLoadFailed = false;
       if (src.used && !ai.used) {
         ai.used = src.used;
@@ -3739,7 +3736,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         h(
           'div',
           { class: 'adm-done-box', role: 'status', 'data-write-done': st },
-          h('p', { class: 'adm-done-box__t' }, published ? (savedFix ? '고쳐서 공개했습니다' : '공개했습니다') : '원장님께 확인을 요청했습니다'),
+          h('p', { class: 'adm-done-box__t' }, published ? (savedFix ? '고쳐서 공개했습니다' : '공개했습니다') : '총괄 관리자에게 확인을 요청했습니다'),
           h(
             'p',
             {},
@@ -3748,8 +3745,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
                 ? SAVED_FIX_TEXT
                 : '사이트에 바로 보입니다.'
               : isEv()
-                ? `원장님이 공개하면 안내 글은 홈페이지 ${POST_TYPE_LABEL[type]}에, 일정은 설명회 목록에 함께 올라갑니다. 돌려보내면 사유와 함께 둘 다 임시저장으로 돌아옵니다.`
-                : `원장님이 공개하면 홈페이지 ${POST_TYPE_LABEL[type]}에 올라갑니다. 돌려보내면 사유와 함께 이 글이 임시저장으로 돌아옵니다.`,
+                ? `총괄 관리자가 공개하면 안내 글은 홈페이지 ${POST_TYPE_LABEL[type]}에, 일정은 설명회 목록에 함께 올라갑니다. 돌려보내면 사유와 함께 둘 다 임시저장으로 돌아옵니다.`
+                : `총괄 관리자가 공개하면 홈페이지 ${POST_TYPE_LABEL[type]}에 올라갑니다. 돌려보내면 사유와 함께 이 글이 임시저장으로 돌아옵니다.`,
           ),
         ),
       );
@@ -3766,7 +3763,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
             { class: 'adm-progress adm-progress--steps', 'data-write-status': st },
             stateItem('done', '✓', '임시저장', s(row?.created_at)),
             stateItem('now', '2', STATUS_LABEL.pending, `${s(row?.requested_at) ? `${s(row?.requested_at)} 요청 · ` : ''}이 동안에는 고칠 수 없습니다`, true),
-            stateItem('todo', '3', '공개', '원장님만 공개할 수 있습니다'),
+            stateItem('todo', '3', '공개', '총괄 관리자만 공개할 수 있습니다'),
           ),
         ),
       );

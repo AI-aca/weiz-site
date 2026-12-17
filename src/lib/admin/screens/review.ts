@@ -20,7 +20,7 @@
  *   짝 일정 주소(#event-id)로 오면 안내 글(#post-번호)로 넘긴다.
  */
 import type { AdminContext, Mount } from '../boot';
-import { emptyText, errorText, formatDateTime, h, notice, toast, uid } from '../dom';
+import { emptyText, errorText, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
 import { previewPane } from '../editor/preview';
 import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, nameFixQuery, nameHits, nameUi, notNameStore, postCheckFields, publishCheck, rosterSummary, verdictText, type CheckField, type CheckHit } from '../publish-check';
 import { KIND_LABEL, KIND_ORDER, loadQueue, queueCard, refreshNavCount, resultTitle, sortQueue, type QueueItem, type QueueKind } from '../review-queue';
@@ -62,7 +62,7 @@ export const reviewScreen: Mount = (body, ctx) => {
   if (scopeBox) scopeBox.hidden = true;
   // 주소가 바뀔 때마다 새 칸에 그린다. 앞 화면이 아직 불러오는 중이면 그 칸은 이미 떼어져 있어 늦게 와도 화면에 붙지 않는다.
   const route = () => {
-    const view = h('div', { class: 'adm-review-view' });
+    const view = h('div', { class: 'adm-review-view adm-listwrap' });
     body.replaceChildren(view);
     const m = /^#(post|event|result)-([\w-]+)$/.exec(location.hash);
     if (m) void openItem(view, ctx, m[1] as 'post' | 'event' | 'result', m[2]);
@@ -106,7 +106,7 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
     h('option', { value: 'new' }, '최근 순'),
   );
   body.append(
-    h('p', { class: 'adm-intro' }, '운영실이 확인을 요청한 글 · 일정, W-HUB 에서 받은 글과 숨긴 실적입니다. 실적은 원장님이 내린 줄도 숨긴 줄이라 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.'),
+    h('p', { class: 'adm-intro' }, '센터 관리자가 확인을 요청한 글 · 일정, W-HUB 에서 받은 글과 숨긴 실적입니다. 실적은 총괄 관리자가 내린 줄도 숨긴 줄이라 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.'),
     // 목록 화면 차례(총괄 결정 D4): 머리말 → 거르기 줄 → 건수 → 목록(새로 만들기 단추 없음)
     chips,
     h(
@@ -122,7 +122,7 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
   const { items, error } = await loadQueue(ctx.supabase, { withText: true });
   if (error) {
     count.textContent = '';
-    list.replaceChildren(h('li', {}, notice(`확인 대기를 불러오지 못했습니다. ${errorText(error)}`, 'error')));
+    list.replaceChildren(h('li', {}, notice(`확인 대기를 불러오지 못했습니다. ${loadErrorText(error)}`, 'error')));
     return;
   }
 
@@ -211,7 +211,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   loading.remove();
   const back = h('a', { class: 'adm-btn', href: '/admin/review/' }, '확인 대기 열기');
   if (res.error || !res.data) {
-    body.append(notice(res.error ? `불러오지 못했습니다. ${errorText(res.error)}` : '찾을 수 없습니다. 이미 지워졌을 수 있습니다.', 'error'), h('p', { class: 'adm-card__actions' }, back));
+    body.append(notice(res.error ? `불러오지 못했습니다. ${loadErrorText(res.error)}` : '찾을 수 없습니다. 이미 지워졌을 수 있습니다.', 'error'), h('p', { class: 'adm-card__actions' }, back));
     return;
   }
   const row = res.data as Row;
@@ -229,7 +229,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   if (part === 'post' && row.template === 'event_notice') {
     const ev = await loadEvent(ctx.supabase, row.event_id);
     if (ev.error || !ev.data) {
-      body.append(notice(`일정을 불러오지 못했습니다. ${pairErrorText(ev.error)}`, 'error'), h('p', { class: 'adm-card__actions' }, back));
+      body.append(notice(`일정을 불러오지 못했습니다. ${loadErrorText(ev.error)}`, 'error'), h('p', { class: 'adm-card__actions' }, back));
       return;
     }
     event = ev.data as Row;
@@ -466,7 +466,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     for (const [k, v] of input) dl.append(h('dt', {}, k), h('dd', {}, typeof v === 'string' ? v : JSON.stringify(v)));
     if (str(src?.memo)) dl.append(h('dt', {}, '메모'), h('dd', {}, str(src?.memo)));
     else if (memoLost) dl.append(h('dt', {}, '메모'), h('dd', { 'data-memo-lost': '' }, REVIEW_TEXT.memoLost));
-    side.append(h('section', { class: 'adm-section', 'aria-labelledby': 'adm-src-h', 'data-review-source': '' }, h('h2', { id: 'adm-src-h', class: 'adm-h2' }, '운영실이 넣은 원본'), dl));
+    side.append(h('section', { class: 'adm-section', 'aria-labelledby': 'adm-src-h', 'data-review-source': '' }, h('h2', { id: 'adm-src-h', class: 'adm-h2' }, '센터 관리자가 넣은 원본'), dl));
   }
 
   // 버튼: 글·일정은 2단계-가 전이표(원장님 × 확인 대기 = 돌려보내기 · 고쳐서 공개 · 공개). 옛 실적 표(results)는 공개만 —
@@ -480,7 +480,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
     fold = h(
       'details',
       { class: 'adm-fold', 'data-return-field': '' },
-      h('summary', {}, '돌려보낼 때 사유', h('span', { id: `${rid}-help` }, '운영실에 보입니다')),
+      h('summary', {}, '돌려보낼 때 사유', h('span', { id: `${rid}-help` }, '센터 관리자에게 보입니다')),
       h('div', { class: 'adm-fold__body' }, h('div', { class: 'adm-field' }, h('label', { for: rid }, '사유 한 줄'), reasonInput)),
     );
     side.append(fold);

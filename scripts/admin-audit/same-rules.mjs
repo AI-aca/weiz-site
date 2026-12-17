@@ -73,6 +73,7 @@ export const INTENDED = {
   emptyText: {
     '확인을 기다리는 글이 없습니다.': '확인 대기(목록 · 첫 화면) — "아직"은 앞으로 생길 것을 기다리는 말이라 처리가 끝난 대기열에 맞지 않는다',
     '이번 주 설명회가 없습니다.': '첫 화면 이번 주 설명회 — 주 단위 목록이라 "아직"이 맞지 않는다',
+    '승인 대기 요청이 없습니다.': '관리자 계정 승인 대기 요청 — 확인 대기와 같은 대기열(처리하면 빈다)이라 "아직"을 붙이지 않는다(관리자 점검 N5)',
   },
   /** 건수 줄 단위가 화면마다 다른 것("3건" · "19줄 · 공개 17 · 숨김 2" · "2명") — 낱말에 맞는 단위라 그대로(재작업 2 총괄 결정). 검사하지 않음 */
   countUnit: '예약 · 글 · 설명회 · 확인 대기 = 건, 합격 실적 = 줄(학생 한 줄씩 넣는 표), 관리자 계정 = 명',
@@ -110,9 +111,12 @@ export const DECIDED = {
   marks: ['(필수)', '(선택)', '(잠김)', '(이 줄 필수)'],
   /** D4 목록 화면 차례 */
   listRank: { new: 0, filter: 1, count: 2, list: 3 },
-  /** D4 새로 만들기 단추 이름: "새 ○○ 쓰기" · "새 ○○ 만들기". 그대로 두는 이름(합격 실적 · 입시정보 AI) */
-  newName: /^새 .+ (쓰기|만들기)$/,
-  newKeep: ['한 줄 넣기', 'AI 로 쓰기'],
+  /**
+   * D4 새로 만들기 단추 이름: "새 ○○ 쓰기" · "새 ○○ 만들기" · "새 ○○ 넣기"(합격 실적 — 창 제목 "합격 실적 한 줄 넣기"와 같은 말).
+   * 합격 실적 · 입시정보도 다른 게시판과 같은 꼴로(관리자 점검 F11, 총괄 승인 Item 131) — 한 줄 / 여러 줄 · AI 로 / 직접 구별은 이름 안에 남긴다
+   */
+  newName: /^새 .+ \S*(쓰기|만들기|넣기)$/,
+  newKeep: [],
   /** D2 상태 꼬리표가 있어야 하는 화면(예약함 목록 · 상세) */
   statusPages: ['inquiries', 'inquiry-detail', 'inquiry-detail-event'],
 };
@@ -372,7 +376,7 @@ export function checkSame(v) {
         if (seq.includes('mixed')) fails.push(`목록 화면 차례(D4): ${p.key}:${p.role ?? '-'}@${width} 단추와 거르기가 한 줄(${it.v.seq}) — 단추 줄 · 거르기 줄을 나눈다`);
         for (const t of it.v.newTexts ?? []) {
           checks += 1;
-          if (!DECIDED.newName.test(t) && !DECIDED.newKeep.includes(t)) fails.push(`새로 만들기 단추 이름(D4): ${p.key}:${p.role ?? '-'}@${width} [${t}] — "새 ○○ 쓰기" · "새 ○○ 만들기"`);
+          if (!DECIDED.newName.test(t) && !DECIDED.newKeep.includes(t)) fails.push(`새로 만들기 단추 이름(D4): ${p.key}:${p.role ?? '-'}@${width} [${t}] — "새 ○○ 쓰기" · "새 ○○ 만들기" · "새 ○○ 넣기"`);
         }
         const ranks = seq.filter((t) => t !== 'mixed').map((t) => DECIDED.listRank[t]);
         if (ranks.some((r, i) => i > 0 && r < ranks[i - 1])) fails.push(`목록 화면 차례(D4): ${p.key}:${p.role ?? '-'}@${width} ${it.v.seq}(머리말 → 단추 줄 → 거르기 줄 → 건수 → 목록)`);

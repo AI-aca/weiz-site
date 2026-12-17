@@ -54,7 +54,7 @@ export const IMAGE_FAIL_TEXT: Readonly<Record<ImageFailReason, string>> = {
   error: '그림을 만들지 못했습니다. 다시 누르거나 기본 이미지를 쓰세요.',
 };
 export const IMAGE_POST_LIMIT_TEXT = `이 글의 AI 대표 이미지는 ${MAX_IMAGE_TRIES}번까지 만들 수 있습니다. 사진을 직접 올리거나 기본 이미지를 쓰세요.`;
-export const IMAGE_OWNER_ONLY_TEXT = 'AI 대표 이미지 만들기는 원장님만 쓸 수 있습니다.';
+export const IMAGE_OWNER_ONLY_TEXT = 'AI 대표 이미지 만들기는 총괄 관리자만 쓸 수 있습니다.';
 
 /** 불합격 까닭(서버 handler.ts Flag 와 같은 낱말) */
 export const FLAG_TEXT: Readonly<Record<ImageFlag, string>> = {

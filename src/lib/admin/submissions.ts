@@ -6,7 +6,7 @@
  */
 import type { AdminContext } from './boot';
 import { downloadCsv, toCsv } from './csv';
-import { clear, emptyText, errorText, formatPhone, h, maskPhone, notice, telHref, toast, uid } from './dom';
+import { clear, emptyText, errorText, formatPhone, h, loadErrorText, maskPhone, notice, telHref, toast, uid } from './dom';
 import { euroRo } from '../josa';
 import { revealBox } from './field-error';
 import { labelOf, type Option } from './labels';
@@ -57,7 +57,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   const list = h('ul', { class: 'adm-list' });
   const more = h('button', { type: 'button', class: 'adm-btn adm-more', hidden: true }, '더 보기');
   if (ctx.isOwner) {
-    newRow.append(h('button', { type: 'button', class: 'adm-btn', onclick: () => void exportCsv() }, 'CSV 내보내기'));
+    newRow.append(h('button', { type: 'button', class: 'adm-btn', onclick: () => void exportCsv() }, '엑셀용 파일 내려받기'));
     body.append(newRow);
   }
   body.append(chips, filterBox, count, list, more);
@@ -135,7 +135,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     more.disabled = false;
     if (error) {
       count.textContent = '';
-      list.replaceChildren(h('li', {}, notice(`목록을 불러오지 못했습니다. ${errorText(error)}`, 'error')));
+      list.replaceChildren(h('li', {}, notice(`목록을 불러오지 못했습니다. ${loadErrorText(error)}`, 'error')));
       more.hidden = true;
       return;
     }
@@ -326,14 +326,14 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     if (!ctx.isOwner) return;
     const where = ctx.scope ? ctx.centerName(ctx.scope) : '5개 센터 전체';
     const ok = window.confirm(
-      `${where} ${config.noun} 목록(현재 필터 기준)을 CSV 파일로 내려받습니다.\n개인정보가 들어 있습니다. 파일은 업무용 기기에만 저장하고, 쓴 뒤에는 지우세요.\n계속할까요?`,
+      `${where} ${config.noun} 목록(지금 고른 조건대로)을 엑셀에서 열 수 있는 파일로 내려받습니다.\n개인정보가 들어 있습니다. 파일은 업무용 기기에만 저장하고, 쓴 뒤에는 지우세요.\n계속할까요?`,
     );
     if (!ok) return;
     const all: Submission[] = [];
     for (let from = 0; from < CSV_LIMIT; from += 1000) {
       const { data, error } = await query().range(from, from + 999);
       if (error) {
-        toast(errorText(error), 'error');
+        toast(`내려받을 목록을 불러오지 못했습니다. ${loadErrorText(error)}`, 'error');
         return;
       }
       const page = (data ?? []) as unknown as Submission[];
@@ -342,7 +342,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     }
     const stamp = new Date().toISOString().slice(0, 10);
     downloadCsv(`${config.csv.filename}-${ctx.scope ?? 'all'}-${stamp}.csv`, toCsv(config.csv.header, all.map((r) => config.csv.row(r, ctx))));
-    toast(`${all.length}건을 내보냈습니다.`);
+    toast(`${all.length}건을 내려받았습니다.`);
   }
 
   renderChips();
