@@ -74,7 +74,7 @@ const listId = `center-switch-${center.id}`;
         CENTER_CHIPS.map((chip) => (
           <li>
             {chip.href ? (
-              <a href={chip.href}>{chip.label}</a>
+              <a href={chip.href} data-from-center-hint={center.id}>{chip.label}</a>
             ) : (
               <a href={`${base}#${chip.id}`} data-chip={chip.id}>
                 {chip.label}
@@ -88,6 +88,20 @@ const listId = `center-switch-${center.id}`;
 </header>
 
 <script>
+  // 입시정보 칩(→ 통합 /admission/)을 누르면 이 센터를 짧은 만료와 함께 탭 기억에 적는다 — 카카오톡 · 네이버 앱 안 브라우저처럼
+  // 앞 화면 주소(referrer)를 보내지 않아도 입시정보 화면의 "← {센터}로 돌아가기" 줄 · 예약이 이어지게(원장님 결정 2026-12-18).
+  // 읽는 쪽 · 규칙: src/components/hub/from-center.ts FROM_CENTER_HINT_KEY(영역끼리 import 하지 않아 열쇠 글자를 같이 적음).
+  // 새 탭 · 수정 키 누름은 적지 않는다(새 탭은 탭 기억이 따로라 잇지 않음).
+  document.addEventListener('click', (event) => {
+    const a = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[data-from-center-hint]') : null;
+    if (!a || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    try {
+      sessionStorage.setItem('weiz-from-center-hint', JSON.stringify({ id: a.dataset.fromCenterHint, until: Date.now() + 30_000 }));
+    } catch {
+      // 기억하지 못하면 잇지 않는다
+    }
+  });
+
   for (const header of document.querySelectorAll<HTMLElement>('[data-center-header]')) {
     const toggle = header.querySelector<HTMLButtonElement>('[data-switch-toggle]');
     const list = header.querySelector<HTMLElement>('[data-switch-list]');
