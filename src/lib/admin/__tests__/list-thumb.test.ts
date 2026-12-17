@@ -83,3 +83,27 @@ test('센터 이야기: 분류가 없으면 틀 분류 이름, 그것도 없으�
   assert.deepEqual(listThumb({ id: 14, category: null, template: 'class_look' }, 'story', TABLE), { kind: 'label', label: '수업 살펴보기' });
   assert.deepEqual(listThumb({ id: 15 }, 'story', TABLE), { kind: 'label', label: STORY_FALLBACK_LABEL });
 });
+
+// ── 목록 화면과 맞물림: 조회 칸 · 면 모양(screens/posts.ts · AdminLayout.astro) ──
+const screenSrc = readFileSync(new URL('../screens/posts.ts', import.meta.url), 'utf8');
+const layoutSrc = readFileSync(new URL('../../../components/admin/AdminLayout.astro', import.meta.url), 'utf8');
+
+test('목록 조회는 listThumb 가 읽는 칸을 종류마다 받는다(센터 이야기 images · body, 공지 summary · event_id, 입시정보 summary) — 공지 · 입시정보는 본문을 받지 않는다', () => {
+  const m = /const THUMB_COLUMNS[^=]*=\s*\{([^}]*)\}/.exec(screenSrc);
+  assert.ok(m, 'screens/posts.ts 에 THUMB_COLUMNS 가 없음');
+  const cols = Object.fromEntries([...m[1].matchAll(/(\w+):\s*'([^']*)'/g)].map(([, k, v]) => [k, v.split(',').filter(Boolean).sort()]));
+  assert.deepEqual(cols, { story: ['body', 'images'], notice: ['event_id', 'summary'], admission: ['summary'] });
+  assert.match(screenSrc, /select\(LIST_COLUMNS \+ THUMB_COLUMNS\[type\]\)/);
+  // 빈 회색 네모(aria-hidden 빈 span)로 돌아가지 않고 listThumb 결과를 그린다
+  assert.match(screenSrc, /listThumb\(row, type, PHOTO_TABLE,/);
+  assert.doesNotMatch(screenSrc, /h\('span', \{ class: 'adm-thumb adm-post-card__thumb', 'aria-hidden': 'true' \}\)/);
+});
+
+test('표 면 · 분류 면 모양이 관리자 CSS 에 있다(고정 px, rem 없음)', () => {
+  for (const cls of ['adm-post-card__face', 'adm-post-card__face-mark', 'adm-post-card__face-text']) {
+    const rule = new RegExp(String.raw`\.${cls}\s*\{([^}]*)\}`).exec(layoutSrc);
+    assert.ok(rule, `.${cls} 규칙 없음`);
+    assert.doesNotMatch(rule[1], /\drem\b/);
+  }
+  assert.match(/\.adm-post-card__face-text\s*\{([^}]*)\}/.exec(layoutSrc)?.[1] ?? '', /-webkit-line-clamp:\s*2/);
+});
