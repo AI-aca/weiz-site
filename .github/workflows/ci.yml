@@ -1,7 +1,7 @@
 # PR 마다 실행. 검사를 서로 기다리지 않는 작업(job) 여러 개로 나눠 동시에 돌리고, 마지막 '품질 채점' 작업이 모아서 채점한다.
 #   폴더 소유권 · 정적 검사(빌드 · check 5종 · 정적 점검 · 자리표시 · 채점 자가 시험 · 단위 시험)
 #   · 화면 검사 verify 묶음 1/3 · 2/3 · 3/3(scripts/verify.mjs --shard, 경로를 나눠 잼 — 폭 · 검사 종류는 그대로)
-#   · 디자인 점검 · 브라우저 시험 6갈래(가짜 글 빌드마다 따로 · 얼굴 자동 찾기는 빌드 없이) · Lighthouse 기록 → 품질 채점(verify 묶음 합치기 --merge → npm run score -- --ci)
+#   · 디자인 점검 · 브라우저 시험 6갈래(가짜 글 빌드마다 따로 · 얼굴 자동 찾기는 빌드 없이 · 글쓰기 시험은 조각 1/2 · 2/2) · Lighthouse 기록 → 품질 채점(verify 묶음 합치기 --merge → npm run score -- --ci)
 # 각 단계를 scripts/quality/record.mjs 로 감싸 시험별 결과를 reports/quality/runs 에 남긴다(종료 코드는 그대로).
 # 갈래마다 reports/ 를 아티팩트(reports-<갈래>)로 올리고, 품질 채점 작업이 모두 받아 합친 결과를 아티팩트 reports 로 올린다
 # (verify 캡처·보고서, 자리표시 목록, 품질 채점 reports/quality — 실행 페이지의 Artifacts).
@@ -227,10 +227,17 @@ jobs:
         run: node scripts/quality/record.mjs stall-selftest -- node --test scripts/lib/stall-safe.e2e.mjs
       - *upload-part
 
+  # 글쓰기 시험은 한 러너에서 약 23분(279건, 실행 49950638022)이라 느린 러너에서 한도에 걸려 취소됐다 — 묶음 단위로 2조각에 나눠 나란히 돈다.
+  # 어느 묶음이 어느 조각인지는 src/lib/admin/__tests__/editor-shard.mjs EDITOR_GROUPS(합이 전체 · 겹침 0 은 editor-shard.test.mjs 단위 시험).
+  # 기록은 editor-e2e-shard-1 · -2 로 남고 품질 채점(scripts/quality/score.mjs mergeShardRuns)이 editor-e2e 하나로 합친다. ci:local 은 그대로 전체 한 번.
   e2e-editor:
-    name: 글쓰기 시험
+    name: 글쓰기 시험 ${{ matrix.shard }}/2
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - *checkout
       - *setup-node
@@ -241,17 +248,18 @@ jobs:
       - *playwright-install
       - *build-fake
       # 관리자 화면 · 글쓰기 가짜 응답 시험: 가짜 글 빌드의 Supabase 주소로 가는 요청을 Playwright 가 모두 가로채 답한다(로그인·저장·사진 올리기 흉내).
-      - name: 글쓰기 시험(가짜 응답)
+      - name: 글쓰기 시험(가짜 응답, 조각 ${{ matrix.shard }}/2)
         if: ${{ !cancelled() && steps.build-fake.outcome == 'success' }}
         env:
           PUBLIC_SUPABASE_URL: http://127.0.0.1:54329
-        run: node scripts/quality/record.mjs editor-e2e -- node src/lib/admin/__tests__/editor.e2e.mjs
+          EDITOR_SHARD: ${{ matrix.shard }}/2
+        run: node scripts/quality/record.mjs editor-e2e-shard-${{ matrix.shard }} -- node src/lib/admin/__tests__/editor.e2e.mjs
       - *upload-part
 
   # 사진 가리기 · 얼굴 자동 찾기(ci:local 의 mask-e2e · mask-detect-e2e). 얼굴 자동 찾기는 같이 둔 MediaPipe 파일(public/admin/vendor/mediapipe — 저장소 안, 내려받기 없음)로
   # 헤드리스 Chromium(SwiftShader)에서 GPU · CPU 찾기 · 실패 흉내 · 바깥 요청 0건 · 캡처. 가짜 글 빌드가 필요 없다(시험 쪽을 vite 로 묶어 띄움).
   # 저장소 밖 가상 인물 그림(MASK_FACES) · 채점자 그림(MASK_REVIEW)은 러너에 없어 그 부분은 가짜 장면으로 하거나 건너뛴다.
-  # 글쓰기 시험 갈래가 이미 약 18분이라 따로 둔다(25분 상한).
+  # 글쓰기 시험 갈래(2조각, 조각마다 약 12분)와 따로 둔다(25분 상한).
   e2e-mask:
     name: 사진 가리기 · 얼굴 자동 찾기 시험
     runs-on: ubuntu-latest

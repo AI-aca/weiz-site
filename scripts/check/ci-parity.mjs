@@ -13,6 +13,8 @@ export const CI_PARITY_ALIASES = {
   'score-selftest': 'npm run score:selftest',
   'design-probe': 'node scripts/quality/design-probe.mjs',
   verify: 'record.mjs verify-shard-',
+  // 글쓰기 시험은 ci.yml 에서 조각 1/2 · 2/2(EDITOR_SHARD)로 나눠 돈다 — 조각 수 · 묶음 합은 ci-parity.test.mjs · editor-shard.test.mjs 가 본다
+  'editor-e2e': 'record.mjs editor-e2e-shard-',
 };
 
 /** GitHub 검사에 없는 단계와 그 까닭. 넣으면 여기서 빼야 한다(남아 있으면 검사가 알린다). */
