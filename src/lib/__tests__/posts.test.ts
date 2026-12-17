@@ -1147,7 +1147,8 @@ test('8단계 등록부: 분류 이름 · 입시정보 닫기(안 A) · 사진 �
   assert.deepEqual(TEMPLATE_SWITCHES.noPhotos, []);
   for (const c of ['class_look', 'study_note', 'general_notice', 'class_open'] as const) assert.equal(templatePhotos(c), true, c);
   assert.equal(templatePhotos(null), true);
-  assert.match(templatePhotoHelp('class_look')!, /^학생 얼굴이 보이지 않게 가린 수업 사진만 올립니다/);
+  // 2장 이상 있어야 하는 틀은 필요한 장 수를 맨 앞에(관리자 점검 1218 N3)
+  assert.equal(templatePhotoHelp('class_look'), '사진이 3장 이상 필요합니다(12장까지). 학생 얼굴이 보이지 않게 가린 수업 사진만 올립니다. 총괄 관리자가 공개 전에 확인합니다.');
   assert.equal(templatePhotoHelp('study_note'), '학생 이름 · 학교가 보이지 않게 가린 노트 사진만 올립니다. 총괄 관리자가 공개 전에 확인합니다.');
   assert.equal(templatePhotoHelp('general_notice'), '학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.');
   assert.equal(templatePhotoHelp('class_open'), null);
