@@ -1,5 +1,5 @@
 /**
- * 묶음 HV(supabase/inquiries-hide.sql — 예약 숨기기, 운영 DB 미적용) 본문이 시험 SQL(supabase/tests/inquiries-hide-test.sql)과 글자 그대로 같은지,
+ * 묶음 HV(supabase/inquiries-hide.sql — 예약 숨기기, 운영 DB 2026-12-18 적용됨) 본문이 시험 SQL(supabase/tests/inquiries-hide-test.sql)과 글자 그대로 같은지,
  * 되돌림 본문이 주석 속 되돌림과 같은지, 시험 SQL 안의 묶음 ID 본문이 supabase/inquiries-delete.sql 과 같은지, 그리고 정책 · 권한을 건드리지 않는지 본다.
  * 활동 로그 함수(audit-logs.sql audit_row_change — schema.sql 과 같은 본문)가 숨기기 · 다시 보이기를 따로 적는지, 화면 작업 이름이 있는지도 본다.
  * SQL 실행 시험은 inquiries-hide-test.sql(DB 에서 — 2026-12-18 PGlite 에서 schema.sql 위에 42건 일치).
@@ -72,9 +72,9 @@ test('활동 로그 함수: 숨기기 inquiry.hide · 다시 보이기 inquiry.u
   assert.equal(ACTION_LABEL['inquiry.delete'], '예약 완전 삭제');
 });
 
-test('머리말: 운영 DB 미적용 · 적용 순서(시험 · audit-logs.sql 다시 → 시험 → 이 파일 → ID) · 되돌림 경고, 시험은 저장하지 않는다', () => {
+test('머리말: 운영 DB 적용됨(2026-12-18) · 적용 순서(시험 · audit-logs.sql 다시 → 시험 → 이 파일 → ID) · 되돌림 경고, 시험은 저장하지 않는다', () => {
   const head = SRC.slice(0, SRC.indexOf('begin;'));
-  assert.ok(head.includes('** 운영 DB 미적용.'));
+  assert.ok(head.includes('** 운영 DB 적용됨 — 2026-12-18 03:38'));
   assert.ok(head.includes('이 묶음보다 먼저 supabase/audit-logs.sql 을 한 번 더 실행한다'));
   // 적용 순서: 번호 1~7, [시험]과 [적용]이 섞이지 않고 audit-logs.sql 다시 실행(3)이 HV 시험(4) · HV(5) 앞
   const steps = [...head.matchAll(/^--   (\d)\. \[(시험|적용|확인)\] (\S+)/gm)].map((m) => `${m[1]} ${m[2]} ${m[3]}`);
