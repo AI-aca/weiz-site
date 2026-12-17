@@ -12,10 +12,19 @@
 }
 
 .bf-field {
+  --bf-label-gap: 6px;
+
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--bf-label-gap);
   min-width: 0;
+}
+
+/* 고르는 칸 묶음(fieldset)의 이름표 legend 는 칸의 flex gap 을 받지 않고 브라우저 기본 안쪽 여백(좌우 2px)이 붙는다 —
+   다른 칸(label)과 같은 아래 간격 · 같은 왼쪽 시작 자리로(관심 분야, 방문자 점검 2026-12-18. 검사: verify formGap) */
+.bf-field > legend.bf-label {
+  margin-bottom: var(--bf-label-gap);
+  padding: 0;
 }
 
 .bf-label {

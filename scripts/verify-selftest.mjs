@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright';
-import { inspectFocusCovered, inspectNarrowHeader, inspectWrap, measureCovered } from './verify.mjs';
+import { inspectFocusCovered, inspectFormGaps, inspectNarrowHeader, inspectWrap, measureCovered } from './verify.mjs';
 
 const BASE_CSS = `*{box-sizing:border-box} body{margin:0;font:16px/1.5 sans-serif;color:#0E2240;background:#fff}
 a,button{display:inline-flex;align-items:center;min-height:44px;min-width:44px;color:inherit}
@@ -209,4 +209,34 @@ test('15. 좁은 폭: 머리 밖(첫 화면 카드 등) 가로 넘침도 불합�
 test('14. header 오탐 방지: 다 들어간 머리 · 칩 띠(가로 스크롤 상자) 안 화면 밖 칩은 0건', async () => {
   assert.deepEqual(await narrow(NARROW.hubOk), []);
   assert.deepEqual(await narrow(NARROW.centerOk), []);
+});
+
+// 예약 양식 칸 간격(formGap) — 방문자 점검 2026-12-18: fieldset 의 legend 이름표는 칸의 flex gap 을 받지 않고 기본 안쪽 여백 2px 이 붙었다
+const FORM_CSS = '.bf-field{display:flex;flex-direction:column;gap:6px;min-width:0}.bf-label{font-size:14px;font-weight:700;line-height:1.4}.bf-input{height:48px;border:1px solid #999}.bf-chips{display:flex;gap:8px}';
+const formDoc = (legendCss) =>
+  doc(
+    `<main><form><div class="bf-field"><label class="bf-label" for="a">학생 이름</label><input class="bf-input" id="a"></div><div class="bf-field"><label class="bf-label" for="b">학교</label><input class="bf-input" id="b"></div><fieldset class="bf-field" style="margin:0;padding:0;border:0"><legend class="bf-label">관심 분야 <span>(선택)</span></legend><div class="bf-chips"><label><input type="checkbox">수학</label></div></fieldset></form></main>`,
+    FORM_CSS + legendCss,
+  );
+
+test('16. formGap: fieldset legend 이름표만 상자와 붙고(기본 여백) 글자가 오른쪽이면 불합격', async () => {
+  const { page, close } = await open(formDoc(''), 360, 800);
+  try {
+    const items = await page.evaluate(inspectFormGaps);
+    assert.ok(items.some((i) => i.startsWith('"관심 분야 (선택)" 이름표 ~ 상자 간격')), JSON.stringify(items));
+    assert.ok(items.some((i) => i.startsWith('"관심 분야 (선택)" 이름표 왼쪽 시작')), JSON.stringify(items));
+  } finally {
+    await close();
+  }
+});
+
+test('17. formGap 오탐 방지: legend 여백 0 · 아래 간격을 칸 간격과 같게 하면 0건(360 · 1280)', async () => {
+  for (const width of [360, 1280]) {
+    const { page, close } = await open(formDoc('.bf-field>legend.bf-label{padding:0;margin-bottom:6px}'), width, 800);
+    try {
+      assert.deepEqual(await page.evaluate(inspectFormGaps), [], String(width));
+    } finally {
+      await close();
+    }
+  }
 });
