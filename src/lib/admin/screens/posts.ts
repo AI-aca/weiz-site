@@ -80,9 +80,10 @@ const LIST_COLUMNS =
  * 목록 카드 그림 칸(../list-thumb.ts)에 더 받는 칸 — 종류마다 필요한 것만(Item 147 후속).
  * - 센터 이야기: images · body(글 안 첫 사진 · 내신분석 · 내신 우수자 본문 표 — 방문자 센터 이야기 목록 STORY_LIST_COLUMNS 와 같은 칸).
  * - 공지사항: summary(기본 사진 낱말 — notice-photo.ts photoKindOf) · event_id(설명회 · 간담회 짝 일정 종류 → 사진 종류).
- * - 입시정보: summary. 모두 관리자가 글쓰기 화면에서 이미 읽는 칸이다(select('*') — 같은 RLS).
+ * - 입시정보: summary · body(본문 표 "표" 면 · 주제 사진 낱말 — card-table.ts admissionTable · notice-photo.ts admissionTopic, Item 159 2단계).
+ *   모두 관리자가 글쓰기 화면에서 이미 읽는 칸이다(select('*') — 같은 RLS).
  */
-const THUMB_COLUMNS: Readonly<Record<PostType, string>> = { story: ',images,body', notice: ',summary,event_id', admission: ',summary' };
+const THUMB_COLUMNS: Readonly<Record<PostType, string>> = { story: ',images,body', notice: ',summary,event_id', admission: ',summary,body' };
 /** 기본 사진 배정표(방문자 카드와 같은 표 — src/lib/images.ts) */
 const PHOTO_TABLE = postDefaults as unknown as DefaultPhotoTable;
 

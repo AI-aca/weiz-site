@@ -42,9 +42,34 @@ test('공지: 설명회 · 간담회 안내 글은 짝 일정 종류로 사진�
   assert.match((listThumb(row, 'notice', TABLE, null) as { src: string }).src, /notice-event-/);
 });
 
-test('입시정보: 입시정보 사진(a · b · c 가운데 하나)', () => {
+test('입시정보: 표가 없으면 제목 · 요약 · 본문 낱말로 고른 주제 사진(a · b) — 방문자 카드와 같은 이름(Item 159 2단계)', () => {
   const t = listThumb({ id: 7, title: '[가짜] 전형 일정', cover_url: '' }, 'admission', TABLE);
-  assert.match(t.kind === 'img' ? t.src : '', /^\/img\/notice-admission-[abc]-480\.webp$/);
+  assert.deepEqual(t, { kind: 'img', src: '/img/admission-schedule-b-480.webp' });
+  const cases: [Record<string, string>, RegExp][] = [
+    [{ title: '[가짜] 영재학교 1단계' }, /admission-gifted-[ab]-480/],
+    [{ title: '[가짜] 안내', summary: '[가짜] 과학고 자기주도학습전형' }, /admission-science-[ab]-480/],
+    [{ title: '[가짜] 안내', body: '[가짜] 자사고 지원 흐름' }, /admission-special-[ab]-480/],
+    [{ title: '[가짜] 교육청 영재 선발' }, /admission-institute-[ab]-480/],
+    [{ title: '[가짜] 알려 드립니다' }, /admission-strategy-[ab]-480/],
+  ];
+  for (const [row, want] of cases) {
+    const got = listThumb({ id: 8, ...row }, 'admission', TABLE);
+    assert.match(got.kind === 'img' ? got.src : '', want, JSON.stringify(row));
+    const name = defaultPhotoName(
+      { id: 8, type: 'admission', category: null, template: null, title: row.title, summary: row.summary ?? null, body: row.body ?? '' },
+      TABLE,
+    );
+    assert.deepEqual(got, { kind: 'img', src: defaultThumbSrc(name) });
+  }
+});
+
+test('입시정보: 대표 이미지가 없고 본문에 표가 있으면 "표" 면(분류 이름, 없으면 입시정보) — 대표 이미지가 먼저', () => {
+  const body = '## [가짜] 일정\n\n| 단계 | 시기 |\n|---|---|\n| [가짜] 1단계 | 여름 |';
+  assert.deepEqual(listThumb({ id: 9, title: '[가짜] 과학고 일정', category: '과학고', body }, 'admission', TABLE), { kind: 'table', label: '과학고' });
+  assert.deepEqual(listThumb({ id: 9, title: '[가짜] 일정', body }, 'admission', TABLE), { kind: 'table', label: '입시정보' });
+  assert.deepEqual(listThumb({ id: 9, title: '[가짜] 일정', body, cover_url: U('c.webp') }, 'admission', TABLE), { kind: 'img', src: U('c.webp') });
+  // 공지는 본문 표가 있어도 공지 사진(표 면은 입시정보 · 센터 이야기만)
+  assert.equal(listThumb({ id: 9, title: '[가짜] 안내', body }, 'notice', TABLE).kind, 'img');
 });
 
 test('기본 사진 작은 판 파일: 공지 · 입시정보 모든 사진에 480 폭이 있다(image-manifest · public/img)', () => {
@@ -88,11 +113,11 @@ test('센터 이야기: 분류가 없으면 틀 분류 이름, 그것도 없으�
 const screenSrc = readFileSync(new URL('../screens/posts.ts', import.meta.url), 'utf8');
 const layoutSrc = readFileSync(new URL('../../../components/admin/AdminLayout.astro', import.meta.url), 'utf8');
 
-test('목록 조회는 listThumb 가 읽는 칸을 종류마다 받는다(센터 이야기 images · body, 공지 summary · event_id, 입시정보 summary) — 공지 · 입시정보는 본문을 받지 않는다', () => {
+test('목록 조회는 listThumb 가 읽는 칸을 종류마다 받는다(센터 이야기 images · body, 공지 summary · event_id, 입시정보 summary · body — 본문 표 · 주제 낱말) — 공지는 본문을 받지 않는다', () => {
   const m = /const THUMB_COLUMNS[^=]*=\s*\{([^}]*)\}/.exec(screenSrc);
   assert.ok(m, 'screens/posts.ts 에 THUMB_COLUMNS 가 없음');
   const cols = Object.fromEntries([...m[1].matchAll(/(\w+):\s*'([^']*)'/g)].map(([, k, v]) => [k, v.split(',').filter(Boolean).sort()]));
-  assert.deepEqual(cols, { story: ['body', 'images'], notice: ['event_id', 'summary'], admission: ['summary'] });
+  assert.deepEqual(cols, { story: ['body', 'images'], notice: ['event_id', 'summary'], admission: ['body', 'summary'] });
   assert.match(screenSrc, /select\(LIST_COLUMNS \+ THUMB_COLUMNS\[type\]\)/);
   // 빈 회색 네모(aria-hidden 빈 span)로 돌아가지 않고 listThumb 결과를 그린다
   assert.match(screenSrc, /listThumb\(row, type, PHOTO_TABLE,/);
