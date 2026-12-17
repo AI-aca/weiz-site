@@ -4135,4 +4135,268 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
       grid-column: 1 / -1;
     }
   }
+  /*
+   * ── 활동 로그(/admin/logs/, 총괄 관리자만 — Item 155, 원장님 승인 2026-12-17) ──
+   * 위 "관리자 화면 톤"과 같은 둥근 흰 칸(14px) · 단추 · 입력 칸 10px. 휴대폰: 거르기 두 칸 격자 + 둥근 카드(꼬리표 · 시각 → 요약 · 상세 → 관리자).
+   * 1024px 이상: 거르기 다섯 칸 한 줄 + 표(시각 | 관리자 | 센터 | 종류 | 내용, 넘치면 표 상자 안에서만 가로로 밀림). 크기는 px 만.
+   */
+  .adm-logs-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+    margin-bottom: 16px;
+    padding: 14px 16px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--adm-r-card);
+    background: var(--c-surface);
+    box-shadow: var(--adm-shadow);
+  }
+
+  .adm-logs-filters .adm-input {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .adm-logs-filters__date {
+    grid-column: 1 / -1;
+  }
+
+  .adm-logs-filters__actions {
+    display: flex;
+    grid-column: 1 / -1;
+    gap: 8px;
+  }
+
+  .adm-logs-filters__actions .adm-btn {
+    flex: 1 1 0;
+  }
+
+  .adm-logs-wrap {
+    min-width: 0;
+  }
+
+  .adm-logs,
+  .adm-logs tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .adm-logs thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .adm-logs tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    margin-bottom: 10px;
+    padding: 14px 16px;
+    border: 1px solid var(--c-line);
+    border-radius: var(--adm-r-card);
+    background: var(--c-surface);
+    box-shadow: var(--adm-shadow);
+  }
+
+  .adm-logs td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+  }
+
+  .adm-logs__kind {
+    order: 1;
+  }
+
+  .adm-logs__center {
+    order: 2;
+  }
+
+  .adm-logs__time {
+    order: 3;
+    margin-left: auto;
+    font-size: 13px;
+    color: var(--c-muted);
+  }
+
+  .adm-logs__summary {
+    order: 4;
+    flex: 1 1 100%;
+  }
+
+  .adm-logs__actor {
+    order: 5;
+    flex: 1 1 100%;
+    font-size: 14px;
+    color: var(--c-body);
+  }
+
+  .adm-logs__text {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 500;
+    line-height: 1.5;
+    color: var(--c-ink);
+    overflow-wrap: anywhere;
+  }
+
+  .adm-logs__name {
+    font-weight: 500;
+    color: var(--c-ink);
+  }
+
+  .adm-logs__role::before {
+    content: ' · ';
+  }
+
+  .adm-logs__fold {
+    margin-top: 8px;
+    border-radius: var(--adm-r);
+  }
+
+  .adm-logs__fold > summary {
+    min-height: var(--tap);
+    padding: 6px 12px;
+    font-size: 14px;
+  }
+
+  .adm-logs__fold .adm-dl {
+    margin: 0 12px 12px;
+    font-size: 14px;
+  }
+
+  @media (min-width: 1024px) {
+    .adm-logs-filters {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      align-items: end;
+      padding: 16px 20px;
+    }
+
+    .adm-logs-filters__date {
+      grid-column: auto;
+    }
+
+    .adm-logs-filters__actions {
+      justify-content: flex-end;
+    }
+
+    .adm-logs-filters__actions .adm-btn {
+      flex: 0 0 auto;
+      min-width: 112px;
+    }
+
+    .adm-logs-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--c-line);
+      border-radius: var(--adm-r-card);
+      background: var(--c-surface);
+      box-shadow: var(--adm-shadow);
+    }
+
+    .adm-logs {
+      display: table;
+      min-width: 720px;
+      border-collapse: collapse;
+      table-layout: fixed;
+    }
+
+    .adm-logs thead {
+      position: static;
+      display: table-header-group;
+      width: auto;
+      height: auto;
+      overflow: visible;
+      clip-path: none;
+      white-space: normal;
+    }
+
+    .adm-logs tbody {
+      display: table-row-group;
+    }
+
+    .adm-logs tr {
+      display: table-row;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: none;
+      box-shadow: none;
+    }
+
+    .adm-logs th,
+    .adm-logs td {
+      display: table-cell;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--c-line);
+      text-align: left;
+      vertical-align: top;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+
+    .adm-logs tbody tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .adm-logs th {
+      background: var(--c-bg);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--c-muted);
+    }
+
+    .adm-logs th:nth-child(1) {
+      width: 128px;
+    }
+
+    .adm-logs th:nth-child(2) {
+      width: 136px;
+    }
+
+    .adm-logs th:nth-child(3) {
+      width: 120px;
+    }
+
+    .adm-logs th:nth-child(4) {
+      width: 112px;
+    }
+
+    .adm-logs tbody tr:hover td {
+      background: var(--adm-nav-hover);
+    }
+
+    .adm-logs__time {
+      margin: 0;
+      font-size: 14px;
+      color: var(--c-body);
+    }
+
+    .adm-logs__name,
+    .adm-logs__role {
+      display: block;
+    }
+
+    .adm-logs__role {
+      font-size: 13px;
+      color: var(--c-muted);
+    }
+
+    .adm-logs__role::before {
+      content: none;
+    }
+
+    .adm-logs__text {
+      font-size: 15px;
+    }
+
+    .adm-logs__fold {
+      max-width: 640px;
+    }
+  }
 </style>

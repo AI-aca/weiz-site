@@ -288,6 +288,13 @@
         { "run": "admin-mock", "test": "총괄 관리자: 관리자 계정" }
       ]
     },
+    "admin-logs": {
+      "source": ["src/pages/admin/logs.astro"],
+      "flows": [
+        { "run": "admin-mock", "test": "센터 관리자는 활동 로그" },
+        { "run": "admin-mock", "test": "총괄 관리자 활동 로그" }
+      ]
+    },
     "not-found": {
       "source": ["src/pages/404.astro"],
       "flows": [{ "run": "posts-e2e", "test": "404:" }]
@@ -298,6 +305,7 @@
     "permissionTests": [
       { "run": "admin-mock", "test": "센터 관리자 대시보드:" },
       { "run": "admin-mock", "test": "센터 관리자는 관리자 계정" },
+      { "run": "admin-mock", "test": "센터 관리자는 활동 로그" },
       { "run": "admin-mock", "test": "입시정보는 통합 관리자만" },
       { "run": "admin-mock", "test": "센터 정보 360px:" }
     ],

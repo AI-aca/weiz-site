@@ -145,6 +145,68 @@ async function rosterClearOfBar(page, line, label) {
   await page.setViewportSize(size);
 }
 
+/**
+ * 활동 로그 가짜 줄(Item 155): 최신순(시각 내림 · 번호 내림), 종류 · 센터 · 관리자가 섞임. 요약에 HTML 꼴 한 줄(글자로 보여야 함).
+ * 개인정보는 DB 가 처음부터 적지 않으므로 가짜 줄에도 없다.
+ */
+function logRows(n) {
+  const kinds = [
+    ['post', 'post.update', 'posts', '<img src=x onerror=alert(1)> 공지 고침', { type: 'notice', fields: ['title'] }, null, OWNER],
+    ['inquiry', 'inquiry.status_change', 'inquiries', '예약(진단 테스트) 상태 변경: 새 예약 → 연락함', { kind: 'test', from: 'new', to: 'contacted' }, 'songdo', MANAGER],
+    ['result', 'result.bulk_import', 'result_entries', '합격 실적 12줄 붙여넣기(묶음 b1)', { count: 12, import_batch: 'b1' }, 'songdo', OWNER],
+    ['account', 'account.disable', 'admins', '관리자 비활성화: [가짜] 청라 실장 (센터 관리자)', { role: 'manager' }, 'cheongna', OWNER],
+    ['system', 'whub.ingest', 'whub_ingest_logs', 'W-HUB 내신 분석 받음 → 확인 대기 글 120번', { kind: 'exam_analysis', status: 'succeeded' }, 'songdo', null],
+    ['ai', 'ai.write', 'ai_runs', 'AI 문장 만들기: 통과', { purpose: 'write', outcome: 'passed' }, 'songdo', MANAGER],
+  ];
+  return Array.from({ length: n }, (_, i) => {
+    const [category, action, target_type, summary, meta, center_id, who] = kinds[i % kinds.length];
+    const at = new Date(Date.parse('2026-12-17T05:00:00Z') - i * 7 * 60_000).toISOString().replace('Z', '+00:00');
+    return {
+      id: 5000 - i,
+      created_at: at,
+      actor_id: who?.id ?? null,
+      actor_name: who?.name ?? '시스템(W-HUB)',
+      actor_role: who?.role ?? 'system',
+      center_id,
+      category,
+      action,
+      target_type,
+      target_id: String(100 + i),
+      summary,
+      meta,
+    };
+  });
+}
+
+/**
+ * audit_logs 조회를 PostgREST 처럼 답한다(mock 보다 나중에 등록 — 먼저 맞음): eq.(category · target_type · actor_role · actor_id) · is.null(center_id) ·
+ * or=(키셋) · limit · count=exact(content-range 의 총 건수). 받은 조회 조건(URLSearchParams)을 차례로 돌려준다.
+ */
+async function auditRoute(page, rows) {
+  const reqs = [];
+  await page.route(api('rest'), (route) => {
+    const url = new URL(route.request().url());
+    if (!url.pathname.endsWith('/audit_logs')) return route.fallback();
+    const p = url.searchParams;
+    reqs.push(p);
+    let out = rows.filter((r) => {
+      for (const col of ['category', 'target_type', 'actor_role', 'actor_id', 'center_id']) {
+        const v = p.get(col);
+        if (v === 'is.null' && r[col] !== null) return false;
+        if (v?.startsWith('eq.') && String(r[col]) !== v.slice(3)) return false;
+      }
+      return true;
+    });
+    const total = out.length;
+    const cursor = /^\(created_at\.lt\."([^"]+)",and\(created_at\.eq\."[^"]+",id\.lt\.(\d+)\)\)$/.exec(p.get('or') ?? '');
+    if (cursor) out = out.filter((r) => r.created_at < cursor[1] || (r.created_at === cursor[1] && r.id < Number(cursor[2])));
+    out = out.slice(0, Number(p.get('limit') ?? out.length));
+    const range = out.length ? `0-${out.length - 1}/${total}` : `*/${total}`;
+    return route.fulfill({ json: out, headers: { 'access-control-allow-origin': '*', 'access-control-expose-headers': 'content-range', 'content-range': range } });
+  });
+  return reqs;
+}
+
 const results = [];
 async function scenario(name, fn) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
@@ -188,6 +250,7 @@ async function main() {
       );
       assert.equal(await page.locator('[data-admin-scope]').isVisible(), false, '센터 관리자에게 센터 선택이 보입니다');
       assert.equal(await page.locator('.adm-nav a[href="/admin/accounts/"]').count(), 0, '센터 관리자 메뉴에 관리자 계정이 있습니다');
+      assert.equal(await page.locator('.adm-nav a[href="/admin/logs/"]').count(), 0, '센터 관리자 메뉴에 활동 로그가 있습니다');
       await page.screenshot({ path: path.join(OUT, 'dashboard-manager-390.png'), fullPage: true });
       await checkScreen(page, '대시보드', 390);
     });
@@ -376,6 +439,108 @@ async function main() {
       await page.getByText('총괄 관리자만 쓸 수 있는 화면입니다').waitFor();
     });
 
+    // 활동 로그(Item 155, 원장님 승인 2026-12-17): 총괄 관리자만 — 센터 관리자는 메뉴 없음 · 주소로 와도 막힘 · 표를 읽지 않음
+    for (const width of [360, 1280]) {
+      await scenario(`센터 관리자는 활동 로그 화면을 열 수 없음 ${width}px: 메뉴 없음 · 주소 차단 · audit_logs 조회 없음`, async () => {
+        const page = await newPage(width);
+        const log = await mock(page, ref, { admin: MANAGER, tables: { audit_logs: logRows(3) } });
+        await page.goto(`${BASE}/admin/logs/`);
+        await page.getByText('총괄 관리자만 쓸 수 있는 화면입니다').waitFor();
+        assert.equal(await page.locator('.adm-nav a[href="/admin/logs/"]').count(), 0, '센터 관리자 메뉴에 활동 로그가 있습니다');
+        assert.equal(await page.locator('[data-log-table]').count(), 0, '활동 로그 표가 그려졌습니다');
+        assert.equal(log.filter((l) => l.table === 'audit_logs').length, 0, '센터 관리자 화면이 audit_logs 를 읽었습니다');
+        await page.getByRole('link', { name: '대시보드로' }).waitFor();
+        await checkScreen(page, `활동 로그 센터 관리자 ${width}`, width);
+        await page.screenshot({ path: path.join(OUT, `logs-manager-blocked-${width}.png`), fullPage: true });
+        await page.context().close();
+      });
+    }
+
+    for (const width of [360, 1280, 1440]) {
+      await scenario(`총괄 관리자 활동 로그 ${width}px: 최신순 30줄 · 건수 · 더 보기(키셋) · 거르기 · 상세 · 글자만(XSS)`, async () => {
+        const page = await newPage(width);
+        await mock(page, ref, { admin: OWNER });
+        const rows = logRows(35);
+        const reqs = await auditRoute(page, rows);
+        await page.goto(`${BASE}/admin/logs/`);
+        await page.locator('[data-log-count]').getByText('최근 7일 · 총 35건 (30건 표시)').waitFor();
+        assert.equal(await page.locator('[data-admin-scope]').isVisible(), false, '머리글 센터 선택이 보입니다(화면의 센터 고르기 하나만)');
+        assert.equal(await page.locator('[data-log-row]').count(), 30);
+        const first = reqs[0];
+        assert.ok(first.get('created_at')?.startsWith('gte.'), '기본 기간(최근 7일) 조건이 없습니다');
+        assert.equal(first.get('order'), 'created_at.desc,id.desc');
+        assert.equal(first.get('limit'), '30');
+        assert.equal(first.get('select'), 'id,created_at,actor_id,actor_name,actor_role,center_id,category,action,target_type,target_id,summary,meta');
+        assert.equal(await page.locator('[data-log-table] img').count(), 0, '요약이 HTML 로 해석되었습니다(XSS)');
+        await page.getByText('<img src=x onerror=alert(1)> 공지 고침', { exact: false }).first().waitFor();
+        // 더 보기: 마지막 줄의 시각 · 번호 다음부터
+        await page.getByRole('button', { name: '더 보기' }).click();
+        await page.locator('[data-log-count]').getByText('최근 7일 · 총 35건', { exact: true }).waitFor();
+        assert.equal(await page.locator('[data-log-row]').count(), 35);
+        assert.equal(await page.getByRole('button', { name: '더 보기' }).isHidden(), true);
+        const last30 = rows[29];
+        assert.equal(reqs[1].get('or'), `(created_at.lt."${last30.created_at}",and(created_at.eq."${last30.created_at}",id.lt.${last30.id}))`);
+        // 상세: 상태 전이 · 예약 종류(이름 · 연락처 없음)
+        const inq = page.locator('[data-log-action="inquiry.status_change"]').first();
+        await inq.getByText('상세').click();
+        await inq.locator('dd').getByText('새 예약 → 연락함', { exact: true }).waitFor();
+        await inq.getByText('진단 테스트', { exact: true }).waitFor();
+        await checkScreen(page, `활동 로그 총괄 ${width}`, width);
+        await page.screenshot({ path: path.join(OUT, `logs-owner-${width}.png`), fullPage: true });
+        // 거르기: 종류 · 대상 · 센터(통합) · 관리자(시스템) · 기간 직접 선택
+        await page.getByLabel('종류').selectOption('inquiry');
+        await page.locator('[data-log-count]').getByText(/^최근 7일 · 총 \d+건/).waitFor();
+        assert.equal(reqs.at(-1).get('category'), 'eq.inquiry');
+        await page.getByLabel('대상').selectOption('inquiries');
+        await page.getByLabel('센터', { exact: true }).selectOption('__common');
+        await page.getByLabel('관리자', { exact: true }).selectOption('__system');
+        await page.waitForFunction(() => document.querySelector('[data-log-count]')?.textContent !== '불러오는 중…');
+        const q = reqs.at(-1);
+        assert.deepEqual([q.get('category'), q.get('target_type'), q.get('center_id'), q.get('actor_role')], ['eq.inquiry', 'eq.inquiries', 'is.null', 'eq.system']);
+        await page.getByText('조건에 맞는 활동 로그가 없습니다.').waitFor();
+        await page.getByLabel('기간').selectOption('custom');
+        await page.getByLabel('시작일').fill('2026-12-01');
+        await page.getByLabel('종료일').fill('2026-12-03');
+        await page.waitForFunction(() => document.querySelector('[data-log-count]')?.textContent !== '불러오는 중…');
+        assert.deepEqual(reqs.at(-1).getAll('created_at'), ['gte.2026-11-30T15:00:00.000Z', 'lt.2026-12-03T15:00:00.000Z']);
+        await page.getByLabel('시작일').fill('2026-12-05');
+        await page.getByText('시작일이 종료일보다 늦습니다.').waitFor();
+        if (width === 360) await page.screenshot({ path: path.join(OUT, 'logs-owner-filters-360.png'), fullPage: true });
+        await checkScreen(page, `활동 로그 거르기 ${width}`, width);
+        // 초기화: 기본(최근 7일 · 전체)으로
+        await page.getByRole('button', { name: '초기화' }).click();
+        await page.locator('[data-log-count]').getByText('최근 7일 · 총 35건 (30건 표시)').waitFor();
+        assert.equal(await page.getByLabel('시작일').isHidden(), true);
+        assert.equal(reqs.at(-1).get('category'), null);
+        // 고치기 · 지우기 단추 없음(기록은 바꿀 수 없음)
+        assert.equal(await page.locator('[data-log-table] button').count(), 0);
+        await page.context().close();
+      });
+    }
+
+    await scenario('총괄 관리자 활동 로그: 표 없음(적용 전) · 권한 오류 · 빈 목록 안내', async () => {
+      for (const [reply, text] of [
+        [{ status: 404, json: { code: 'PGRST205', message: "Could not find the table 'public.audit_logs' in the schema cache" } }, '활동 로그 표가 아직 서버에 없습니다(적용 전).'],
+        [{ status: 403, json: { code: '42501', message: 'permission denied for table audit_logs' } }, '총괄 관리자만 볼 수 있는 화면입니다.'],
+      ]) {
+        const page = await newPage(390);
+        await mock(page, ref, { admin: OWNER });
+        await page.route(api('rest'), (route) => (new URL(route.request().url()).pathname.endsWith('/audit_logs') ? route.fulfill({ ...reply, headers: { 'access-control-allow-origin': '*' } }) : route.fallback()));
+        await page.goto(`${BASE}/admin/logs/`);
+        await page.getByText(text).waitFor();
+        assert.equal(await page.getByText('Could not find', { exact: false }).count(), 0, '영어 원문이 보임');
+        await page.context().close();
+      }
+      const page = await newPage(390);
+      await mock(page, ref, { admin: OWNER });
+      await auditRoute(page, []);
+      await page.goto(`${BASE}/admin/logs/`);
+      await page.getByText('조건에 맞는 활동 로그가 없습니다.').waitFor();
+      await page.getByLabel('기간').selectOption('all');
+      await page.getByText('아직 활동 로그가 없습니다.').waitFor();
+      await page.context().close();
+    });
+
     await scenario('admins 행이 없으면 권한 없음', async () => {
       const page = await newPage();
       await mock(page, ref, { admin: { ...MANAGER, id: 'no-row' } });
@@ -393,7 +558,7 @@ async function main() {
       await page.locator('[data-review-count]').waitFor();
       assert.deepEqual(
         (await page.locator('.adm-nav a').allTextContents()).map((t) => t.replace(/\d+건$/, '')),
-        ['대시보드', '확인 대기', '예약함', '공지사항', '센터 이야기', '설명회·간담회', '합격 실적', '입시정보', '센터 정보', '관리자 계정'],
+        ['대시보드', '확인 대기', '예약함', '공지사항', '센터 이야기', '설명회·간담회', '합격 실적', '입시정보', '센터 정보', '관리자 계정', '활동 로그'],
       );
       await page.getByText('아직 공지사항 글이 없습니다.').waitFor();
       const list = log.find((l) => l.method === 'GET' && l.table === 'posts');
