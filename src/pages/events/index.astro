@@ -23,7 +23,7 @@ const now = Date.now();
 const initial = builtEvents.filter((e) => Date.parse(e.event_at) >= now);
 ---
 
-<HubLayout title={`설명회 | ${BRAND}`} description="[설명회 페이지 설명 문구 — 확정 필요]">
+<HubLayout title={`설명회 | ${BRAND}`} description="와이즈만 송도 · 청라 · 시흥배곧 · 김포한강센터의 설명회 · 간담회 일정을 안내하고 참석을 예약할 수 있습니다.">
   <PageHead title="설명회" kicker={hubScopeLabel(centers.length)} />
   <EventList variant="page" centers={centers} builtIds={builtIds} initial={initial} />
   <EventDetail centers={centers} />

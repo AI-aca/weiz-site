@@ -25,6 +25,7 @@ import CenterReserve from '../../components/center/CenterReserve.astro';
 import CenterNavState from '../../components/center/CenterNavState.astro';
 import CenterJsonLd from '../../components/seo/CenterJsonLd.astro';
 import { centerStaticPaths } from '../../components/center/lib/paths';
+import { centerDescription } from '../../components/center/lib/intro';
 import type { Subject } from '../../components/center/lib/format';
 import { readResultTotals } from '../../lib/results';
 import { getSupabase } from '../../lib/supabase';
@@ -52,7 +53,7 @@ const heroEvent = pickHeroEvent(await readHeroEvents(getSupabase()), Date.now(),
 <CenterLayout
   center={center}
   title={`${center.name} 수학·과학 학원 | ${BRAND}`}
-  description={`[${center.name} 설명 문구 확정 필요 — 지역 · 영재학교·과학고·내신 대비 수학·과학 · 주소 요약 · 진단 테스트 예약]`}
+  description={centerDescription(center.id) ?? `[${center.name} 설명 문구 확정 필요 — 지역 · 영재학교·과학고·내신 대비 수학·과학 · 주소 요약 · 진단 테스트 예약]`}
 >
   <ImagePreload slot="head" name={centerImage(center.id)} sizes={heroSizes} />
   <CenterJsonLd slot="head" center={center} />
