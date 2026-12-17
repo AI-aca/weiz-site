@@ -10,7 +10,7 @@
  *   - DB 가 거절하면 트리거의 한국어 문구를 그대로 보여 준다(dom.ts errorText).
  */
 import type { AdminContext } from './boot';
-import { clear, emptyText, errorText, fromKstInput, h, loadErrorText, notice, toKstInput, toast, uid } from './dom';
+import { clear, emptyText, errorRow, errorText, fromKstInput, h, loadErrorText, notice, toKstInput, toast, uid } from './dom';
 import type { Option } from './labels';
 import { centerPhones, confirmGate, hitLine, publishCheck, verdictText, type CheckField } from './publish-check';
 import { updateRowIfSame } from './save';
@@ -174,7 +174,7 @@ export function mountResource(body: HTMLElement, ctx: AdminContext, config: Reso
     more.disabled = false;
     if (error) {
       status.textContent = '';
-      list.replaceChildren(h('li', {}, notice(`목록을 불러오지 못했습니다. ${loadErrorText(error)}`, 'error')));
+      list.replaceChildren(errorRow(`목록을 불러오지 못했습니다. ${loadErrorText(error)}`, () => void load(true)));
       more.hidden = true;
       return;
     }

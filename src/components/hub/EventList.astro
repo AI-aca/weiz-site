@@ -312,9 +312,22 @@ const doneText = (state: string) => (state === 'past' ? '완료' : '마감');
       // 시간 한계(LAZY_DEADLINE_MS, data-loaded="timeout" 과 같은 때) · 조회 실패(오류 응답 · 네트워크 끊김 — fetchListEvents 가 던짐)면 못 읽었다는 글.
       // 실패해도 구역은 남는다(빈 목록이 아니므로 감추지 않음). 조회는 됐는데 0건이면 전처럼 칸을 감춘다(통합 메인) · 안내 문구(/events/). 보통 때(3초 안)는 아무 글도 보이지 않는다.
       // 상자 높이는 그대로(글은 상자 안 가운데, 모양은 인라인 — 렌더를 막는 CSS 에 더하지 않음). 늦게라도 읽히면 draw 가 상자째 카드로 바꾼다.
+      // 자리 상자가 카드 수만큼(여러 개)이면 안내는 한 번만: 첫 상자를 목록 전체 폭 · 지금 목록 높이 그대로의 상자 하나로 넓히고 나머지는 치운다
+      // (높이가 같아 화면이 밀리지 않고, 늦게라도 읽히면 카드로 바꿀 때도 전과 같은 높이 — PR #244 채점 참고 1)
       const note = (text: string) => {
-        const box = holder.querySelector<HTMLElement>('[data-skeleton]');
+        const boxes = holder.querySelectorAll<HTMLElement>('[data-skeleton]');
+        const box = boxes[0];
         if (!box) return;
+        if (boxes.length > 1) {
+          const h = Math.round(holder.getBoundingClientRect().height);
+          const li = box.closest('li');
+          if (li && h > 0) {
+            li.classList.remove('events__skel--card');
+            box.style.setProperty('--skeleton-h', `${h}px`);
+            box.style.height = `${h}px`;
+            holder.replaceChildren(li);
+          }
+        }
         box.style.cssText += ';display:flex;align-items:center;justify-content:center;padding:0 24px;text-align:center;font-size:15px;line-height:1.6;color:var(--c-muted)';
         box.textContent = text;
       };
