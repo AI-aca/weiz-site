@@ -14,6 +14,8 @@
  * - 걸린 초안 남음 검사: [직접 고쳐 쓰기] 그대로면 확인 요청(운영실) · 공개(원장님 새 글 · 확인 화면 · 글 목록 편집기) 막음, 띄어쓰기만 바꿔도 막음, 고치면 통과
  * - 재확인 구멍: 보이지 않는 글자 1자 끼우기 · 다른 칸으로 옮기기 · 저장 전 새로 고침(운영실 · 원장님)도 막음
  * - HTTP 401 은 본문 모양과 관계없이 로그인 만료(게이트웨이 Invalid JWT)
+ * - 통신 끊김 · 시간 초과 뒤 되찾기(aiRecoverScenarios — 계획서 Kq7Vm2Rx9Tn4Wb8): 서버가 만드는 중이면 [AI 로 글 만들기] 숨김 · [결과 불러오기],
+ *   서버 기록(passed)으로 글 되찾기(추가 호출 0), 다른 메모의 기록은 불러오지 않음, 걸림 기록은 남은 횟수만. 되찾기만: AI_RECOVER_ONLY=1
  * 화면마다 axe · 가로 스크롤 · 44px · 16px(checkScreen), 360px 고정 줄(checkBar). 캡처 reports/write/ai-*.png (360 · 390)
  *
  * editor.e2e.mjs 가 같은 미리보기 서버 · 브라우저로 이어서 부른다. 혼자 돌리기: npm run build(가짜 주소 빌드) 후
@@ -493,7 +495,10 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       assert.deepEqual(sent.name_answers, { names: ['가짜민'], not_names: ['다해'] });
       // 같은 낱말은 다시 묻지 않는다(다시 만들기 — 답 기억)
       await makeBtn(page).click();
-      await page.waitForFunction(() => document.querySelectorAll('[data-ai-result="passed"]').length === 1);
+      // 부르기 전 기록 조회(되찾기 — 읽기만)가 먼저 돌므로 두 번째 호출 · 다시 그림을 기다린다
+      for (let i = 0; i < 50 && aiCalls(log).length < 2; i += 1) await page.waitForTimeout(100);
+      await page.locator('[data-ai-result="passed"]').waitFor();
+      await page.locator('[data-action="ai-make"]:not([disabled])').waitFor();
       assert.equal(aiCalls(log).length, 2);
       assert.equal(await page.locator('[data-ai-ask-left]').getAttribute('data-ai-ask-left'), '0');
       await page.waitForTimeout(900);
@@ -829,7 +834,8 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     await previewBody(page).fill('가짜 안내입니다. 주말 오전에 시작합니다.');
     await toRequestStep(page);
     await request(page);
-    const read = log.find((l) => l.table === 'ai_runs' && l.method === 'GET');
+    // 메모 다시 읽기(id=eq.) — 부르기 전 되찾기 조회(purpose=eq.write …)와 따로 본다
+    const read = log.find((l) => l.table === 'ai_runs' && l.method === 'GET' && /[?&]id=eq\./.test(l.search));
     assert.ok(read, 'ai_runs 를 읽지 않음');
     assert.ok(read.search.includes('id=eq.201'), read.search);
     assert.ok(read.search.includes('select=memo_masked'), `가린 뒤 메모 말고 다른 칸을 읽음: ${read.search}`);
@@ -993,6 +999,218 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
       await page.screenshot({ path: path.join(OUT, `ai-review-${width}.png`), fullPage: true });
     });
   }
+
+  await aiRecoverScenarios({ scenario, newPage, ref, base });
+}
+
+/** 되찾기 문구(../ai-write.ts AI_TEXT.recover* 와 같아야 함) */
+const RECOVER = {
+  started: '앞서 누른 요청을 아직 만드는 중입니다. 잠시 뒤 [결과 불러오기]를 눌러 확인해 주세요.',
+  passed: '통신이 끊겼지만 서버에서 만든 글을 불러왔습니다.',
+  rejected: '앞서 누른 요청은 자동 검사에 걸렸습니다. 다시 눌러 새로 만들 수 있습니다.',
+};
+const REC_PARAS = ['가짜 서버 기록 안내 문장입니다. 반 정보는 아래 표에서 확인해 주세요.', '가짜 서버 기록 이어지는 문단입니다.'];
+const REC_SECTIONS = [
+  { heading: '전형 흐름', text: '가짜 응답입니다. 서류 평가를 거친 뒤 면담으로 이어지는 흐름입니다.' },
+  { heading: '준비할 점', text: '가짜 응답입니다. 탐구 경험을 차근차근 정리해 두면 면담에서 자기 생각을 말하기 쉽습니다.' },
+];
+const ADM_TOPIC = '[가짜] 2027학년도 과학고 자기주도학습전형 정리';
+
+/** 서버 함수가 받은 요청으로 만든 ai_runs 줄(가짜 — 서버 ai_run_begin 이 적는 칸과 같은 이름) */
+function runRow(body, admin, over = {}) {
+  return {
+    id: 901,
+    user_id: admin.id,
+    purpose: 'write',
+    template: body.template,
+    center_id: body.center_id,
+    post_id: body.post_id,
+    created_at: new Date().toISOString(),
+    finished_at: null,
+    outcome: 'started',
+    output_masked: null,
+    checks: null,
+    mode: 'fake',
+    error_code: null,
+    memo_masked: body.memo,
+    again_reason: body.again_reason ?? null,
+    input_masked: { template: body.template, center: body.center_id === null ? '통합' : '송도센터', ...body.data },
+    ...over,
+  };
+}
+const finished = (over) => ({ finished_at: new Date().toISOString(), checks: { passed: true, hits: [], hit_count: 0 }, ...over });
+
+/**
+ * 통신 끊김 · 시간 초과 뒤 되찾기(계획서 Kq7Vm2Rx9Tn4Wb8 — ../ai-recover.ts). 서버 함수는 가짜(mock functions['ai-write'])가 응답 대신 504 · 끊김을 내며
+ * 가짜 표 ai_runs 에 줄을 남긴다. 실제 AI · DB 에 닿지 않는다. 캡처 reports/write/ai-recover-*.png
+ */
+export async function aiRecoverScenarios({ scenario, newPage, ref, base, widths = WIDTHS }) {
+  await mkdir(OUT, { recursive: true });
+  for (const width of widths) {
+    await scenario(`AI 되찾기 ${width}px 학급개설안내: 504 → 서버가 만드는 중(started) — [AI 로 글 만들기] 숨김 → [결과 불러오기]로 글 되찾음(추가 호출 0) → 미리보기 → 확인 요청`, async () => {
+      const page = await newPage(width, { height: HEIGHT });
+      const runs = [];
+      const log = await mock(page, ref, {
+        admin: MANAGER,
+        tables: { posts: [], post_sources: [], ai_runs: runs },
+        keepInserts: true,
+        functions: { 'ai-write': (body) => (runs.push(runRow(body, MANAGER, { id: 901 })), { http: 504, body: null }) },
+      });
+      await toMake(page, base);
+      await page.getByLabel('더 전할 말').fill(MEMO);
+      await makeBtn(page).click();
+      const wait = page.locator('[data-ai-recover="started"]');
+      await wait.waitFor();
+      assert.equal(await wait.locator('[data-ai-recover-note]').textContent(), RECOVER.started);
+      assert.equal(await makeBtn(page).count(), 0, '서버가 만드는 중인데 [AI 로 글 만들기]가 보임');
+      assert.equal(await page.locator('[data-ai-result]').count(), 0, '다시 누르라는 실패 상자가 남음');
+      const recoverBtn = page.getByRole('button', { name: '결과 불러오기' });
+      assert.ok((await recoverBtn.boundingBox()).height >= 44, '[결과 불러오기] 터치 높이 44px 미만');
+      const read = log.find((l) => l.table === 'ai_runs' && l.method === 'GET' && l.search.includes('purpose=eq.write'));
+      assert.ok(read, '기록을 읽지 않음');
+      for (const part of [`user_id=eq.${MANAGER.id}`, 'template=eq.class_open', 'center_id=eq.songdo', 'post_id=is.null', 'order=created_at.desc', 'limit=5']) assert.ok(read.search.includes(part), `${part} 없음: ${read.search}`);
+      await checkScreen(page, `되찾기 만드는 중 ${width}`, width);
+      await shot(page, `ai-recover-started-${width}.png`);
+      // 아직 만드는 중이면 그대로(서버 함수를 부르지 않음)
+      const reads = () => log.filter((l) => l.table === 'ai_runs' && l.method === 'GET').length;
+      const before = reads();
+      await recoverBtn.click();
+      for (let i = 0; i < 50 && reads() === before; i += 1) await page.waitForTimeout(100);
+      assert.ok(reads() > before, '[결과 불러오기]가 기록을 읽지 않음');
+      await page.locator('[data-ai-recover="started"] [data-action="ai-recover"]:not([disabled])').waitFor();
+      assert.equal(await page.locator('[data-ai-recover-note]').textContent(), RECOVER.started);
+      // 서버가 끝냄 → [결과 불러오기]
+      Object.assign(runs[0], finished({ outcome: 'passed', output_masked: { title: '가짜 서버 기록 학급 안내', summary: '가짜 서버 기록 요약입니다.', paragraphs: REC_PARAS } }));
+      await page.getByRole('button', { name: '결과 불러오기' }).click();
+      await page.locator('[data-ai-result="passed"]').waitFor();
+      assert.equal(await page.locator('[data-ai-recover-notice]').textContent(), RECOVER.passed);
+      assert.equal(await page.locator('[data-ai-recover]').count(), 0);
+      assert.equal(aiCalls(log).length, 1, '되찾는 동안 서버 함수를 다시 부름');
+      assert.equal(await page.locator('[data-ai-tries]').getAttribute('data-ai-tries'), '2', '남은 횟수를 맞추지 않음');
+      assert.equal(await page.locator('[data-ai-draft] dd').first().textContent(), '가짜 서버 기록 학급 안내');
+      assert.equal(await makeBtn(page).textContent(), '고칠 점 적고 다시 만들기(남은 2번)');
+      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-ai-result-title')), true, '결과 제목으로 초점');
+      await checkScreen(page, `되찾기 불러옴 ${width}`, width);
+      await shot(page, `ai-recover-passed-${width}.png`);
+      await page.getByRole('button', { name: '이 글 쓰기' }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      await waitDrawn(page, 0);
+      assert.equal(await page.frameLocator('[data-preview-frame]').locator('h1').textContent(), '가짜 서버 기록 학급 안내');
+      assert.equal(await page.locator('[data-write-step="preview"] [data-field="body"]').inputValue(), REC_PARAS.join('\n\n'));
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await request(page);
+      const src = log.find((l) => l.table === 'post_sources' && l.method === 'POST').body;
+      assert.equal(src.ai_output.run_id, 901, '되찾은 글의 기록 번호');
+      assert.deepEqual(src.ai_output.run_ids, [901]);
+      assert.equal(src.ai_output.passed, true);
+      assert.equal(aiCalls(log).length, 1);
+    });
+
+    await scenario(`AI 되찾기 ${width}px 입시정보 원장님(통합 · center null): 통신 끊김 직후 서버 기록(passed)을 바로 되찾음 — 실패 화면 없음 · 소제목 본문 · 확인 상자 · 추가 호출 0`, async () => {
+      const page = await newPage(width, { height: HEIGHT });
+      const runs = [];
+      const log = await mock(page, ref, {
+        admin: OWNER,
+        tables: { posts: [], post_sources: [], ai_runs: runs },
+        functions: {
+          'ai-write': (body) => {
+            runs.push(runRow(body, OWNER, { id: 902, ...finished({ outcome: 'passed', output_masked: { title: '가짜 응답 전형 흐름 정리', summary: '가짜 응답입니다. 전형 순서를 정리했습니다.', sections: REC_SECTIONS }, checks: { passed: true, hits: [], hit_count: 0, allowed: [], allowed_count: 0 } }) }));
+            return { abort: 'failed' };
+          },
+        },
+      });
+      await page.goto(`${base}/admin/write/?from=admission`);
+      await page.locator('[data-adm-fields]').waitFor();
+      await page.locator('[data-adm-category="과학고"]').click();
+      await page.locator('[data-adm="topic"]').fill(ADM_TOPIC);
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-write-step="make"]').waitFor();
+      await makeBtn(page).click();
+      await page.locator('[data-ai-result="passed"]').waitFor();
+      assert.equal(await page.locator('[data-ai-recover-notice]').textContent(), RECOVER.passed);
+      assert.equal(await page.locator('[data-ai-fail]').count(), 0, '실패 화면이 보임');
+      assert.equal(aiCalls(log).length, 1, '되찾는 동안 서버 함수를 다시 부름');
+      const read = log.find((l) => l.table === 'ai_runs' && l.method === 'GET' && l.search.includes('purpose=eq.write'));
+      assert.ok(read.search.includes('center_id=is.null') && read.search.includes('template=eq.admission_info') && read.search.includes(`user_id=eq.${OWNER.id}`), read.search);
+      const body = await page.locator('[data-ai-draft] dd').nth(2).textContent();
+      assert.ok(body.startsWith('## 전형 흐름'), body);
+      assert.equal(await page.locator('[data-ai-allowed="make"]').count(), 1, '이름 · 값 확인 상자');
+      assert.match(await page.locator('[data-ai-owner]').textContent(), /기록 번호 902/);
+      await checkScreen(page, `되찾기 입시정보 ${width}`, width);
+      await shot(page, `ai-recover-admission-${width}.png`);
+      await page.getByRole('button', { name: '이 글 쓰기' }).click();
+      await page.locator('[data-write-step="preview"]').waitFor();
+      assert.ok((await page.locator('[data-write-step="preview"] [data-field="body"]').inputValue()).startsWith('## 전형 흐름'));
+    });
+
+    await scenario(`AI 되찾기 ${width}px 새 글(post_id null): 같은 사람 · 같은 틀의 다른 메모로 만든 passed 기록은 불러오지 않고 그대로 부른다`, async () => {
+      const page = await newPage(width, { height: HEIGHT });
+      const other = runRow({ template: 'class_open', center_id: 'songdo', post_id: null, memo: '[가짜] 다른 탭에서 쓴 메모', data: { classes: [{ subject: '수학', desc: '' }] } }, MANAGER, {
+        id: 903,
+        ...finished({ outcome: 'passed', output_masked: { title: '가짜 다른 탭 글', summary: '', paragraphs: ['가짜 다른 탭 문단입니다.'] } }),
+      });
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], ai_runs: [other] }, functions: { 'ai-write': () => PASSED(1, null) } });
+      await toMake(page, base);
+      await page.getByLabel('더 전할 말').fill(MEMO);
+      await makeBtn(page).click();
+      await page.locator('[data-ai-result="passed"]').waitFor();
+      assert.equal(aiCalls(log).length, 1, '요청이 다른데 부르지 않음');
+      assert.equal(await page.locator('[data-ai-draft] dd').first().textContent(), '가짜 학급 개설 안내', '다른 메모의 기록을 불러옴');
+      assert.equal(await page.locator('[data-ai-recover-notice]').count(), 0);
+      assert.ok(log.some((l) => l.table === 'ai_runs' && l.method === 'GET' && l.search.includes('post_id=is.null')), '부르기 전 기록을 보지 않음');
+      await checkScreen(page, `되찾기 다른 요청 ${width}`, width);
+    });
+
+    await scenario(`AI 되찾기 ${width}px 저장된 글: 504 뒤 기록이 rejected 면 초안 없이 남은 횟수만 서버 셈(per_post_tries − 기록 수)으로 → 다시 누르면 새로 부름`, async () => {
+      const page = await newPage(width, { height: HEIGHT });
+      // 같은 글의 10분 전 기록(조회 시간 밖 — 횟수에만 들어감)
+      const old = runRow({ template: 'class_open', center_id: 'songdo', post_id: 501, memo: '', data: { classes: [] } }, MANAGER, { id: 880, created_at: new Date(Date.now() - 600_000).toISOString(), ...finished({ outcome: 'passed' }) });
+      const runs = [old];
+      let n = 0;
+      const log = await mock(page, ref, {
+        admin: MANAGER,
+        tables: { posts: [], post_sources: [], ai_runs: runs, ai_limits: [{ id: 1, per_post_tries: 3 }] },
+        keepInserts: true,
+        functions: {
+          'ai-write': (body) => {
+            n += 1;
+            if (n > 1) return PASSED(2, 0);
+            runs.push(runRow(body, MANAGER, { id: 904, ...finished({ outcome: 'rejected', output_masked: { title: '가짜 걸린 글', summary: '', paragraphs: [REJ_BODY] }, checks: { passed: false, hits: [{ rule: 'day_time', field: 'body', sentence: REJ_BODY, match: '토요일' }], hit_count: 1 } }) }));
+            return { http: 504, body: null };
+          },
+        },
+      });
+      await page.goto(`${base}/admin/write/?from=notice`);
+      await page.locator('[data-template="class_open"]').click();
+      await page.locator('[data-write-step="info"]').waitFor();
+      await fillClass(page, 1, { name: '[가짜] 반 A', subject: '수학', grade: '초5', days: ['월', '수'], start: '16:00', end: '17:30', date: '2027-06-07' });
+      await page.getByLabel('제목').fill('[가짜] 되찾기 횟수 시험');
+      await page.getByRole('button', { name: '다음', exact: true }).click();
+      await page.locator('[data-write-step="make"]').waitFor();
+      await page.locator('[data-post-actions] [data-action="draft"]').click();
+      await page.getByText('임시저장했습니다', { exact: false }).first().waitFor();
+      await page.locator('[data-write-step="make"]').waitFor();
+      await page.getByLabel('더 전할 말').fill(MEMO);
+      await makeBtn(page).click();
+      await page.locator('[data-ai-recover-notice]').waitFor();
+      assert.equal(aiCalls(log)[0].body.post_id, 501, '저장된 글 번호로 부르지 않음');
+      assert.equal(await page.locator('[data-ai-recover-notice]').textContent(), RECOVER.rejected);
+      assert.equal(await page.locator('[data-ai-draft]').count(), 0, '걸린 초안을 되찾음');
+      assert.equal(await page.locator('[data-ai-recover]').count(), 0);
+      assert.equal(await page.locator('[data-ai-tries]').getAttribute('data-ai-tries'), '1', '남은 횟수를 서버 셈(3 − 2)으로 맞추지 않음');
+      const count = log.find((l) => l.table === 'ai_runs' && l.method === 'HEAD');
+      assert.ok(count && count.search.includes('post_id=eq.501') && count.search.includes('purpose=eq.write'), count?.search);
+      assert.equal(await makeBtn(page).count(), 1, '다시 누를 수 없음');
+      await checkScreen(page, `되찾기 걸림 횟수 ${width}`, width);
+      await shot(page, `ai-recover-rejected-${width}.png`);
+      // 다시 누르면: 받은 기록(904)은 빼고 보므로 막지 않고 새로 부른다
+      await makeBtn(page).click();
+      await page.locator('[data-ai-result="passed"]').waitFor();
+      assert.equal(aiCalls(log).length, 2);
+      assert.equal(await page.locator('[data-ai-recover-notice]').count(), 0, '앞선 요청 안내가 남음');
+      assert.equal(await page.locator('[data-ai-tries]').getAttribute('data-ai-tries'), '0');
+    });
+  }
 }
 
 // 혼자 돌릴 때(editor.e2e.mjs 밖)
@@ -1025,7 +1243,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     return page;
   };
   try {
-    await aiWriteScenarios({ scenario, newPage, ref, base: BASE });
+    // AI_RECOVER_ONLY=1: 되찾기 시험만(AI_RECOVER_WIDTHS=360,1280 처럼 폭을 바꿀 수 있음 — 캡처용)
+    if (process.env.AI_RECOVER_ONLY) {
+      const widths = (process.env.AI_RECOVER_WIDTHS ?? '').split(',').map(Number).filter((n) => n > 0);
+      await aiRecoverScenarios({ scenario, newPage, ref, base: BASE, ...(widths.length ? { widths } : {}) });
+    } else await aiWriteScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();

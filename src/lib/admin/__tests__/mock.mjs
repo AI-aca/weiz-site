@@ -185,8 +185,9 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
 
     if (method === 'HEAD') {
       // counts[표]: 숫자, 또는 조건(주소의 검색 부분)을 받아 건수를 돌려주는 함수(같은 표를 조건별로 셀 때)
+      // ai_runs 는 counts 를 주지 않으면 tables.ai_runs 를 걸린 조건(aiRunsWhere)으로 센다(되찾기 — 글 1건 남은 횟수)
       const c = counts[table];
-      const n = typeof c === 'function' ? c(decodeURIComponent(url.search)) : (c ?? 0);
+      const n = typeof c === 'function' ? c(decodeURIComponent(url.search)) : c === undefined && table === 'ai_runs' && tables.ai_runs ? aiRunsWhere(tables.ai_runs, url.searchParams).length : (c ?? 0);
       return route.fulfill({ status: 200, headers: { ...CORS, 'content-range': `*/${n}` }, body: '' });
     }
     if (method !== 'GET') {
@@ -284,6 +285,8 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
         if (v?.startsWith('eq.')) rows = rows.filter((r) => String(r[col]) === v.slice(3));
       }
     }
+    // AI 기록(ai_runs) 되찾기 조회(../ai-recover.ts checkRecentAiRun): 사람 · 목적 · 틀 · 센터 · 글(eq. · is.null) · 시각(gte.) · 순서 · 줄 수
+    if (table === 'ai_runs' && url.searchParams.has('purpose')) rows = aiRunsWhere(rows, url.searchParams);
     if (filterState) {
       for (const col of ['status', 'is_visible']) {
         const v = url.searchParams.get(col);
@@ -329,6 +332,8 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
       const handler = functions[name];
       if (!handler) return route.fulfill({ status: 404, headers: CORS, json: { code: 'NOT_FOUND', message: 'Requested function was not found' } });
       const out = await handler(body);
+      // { abort: 'failed' }: 응답 없이 연결이 끊김(통신 오류 — 화면은 reason error · 기록 번호 없음)
+      if (out && typeof out === 'object' && 'abort' in out) return route.abort(out.abort);
       const wrapped = out && typeof out === 'object' && 'http' in out;
       return route.fulfill({ status: wrapped ? out.http : 200, headers: CORS, json: wrapped ? out.body : out });
     }
@@ -339,6 +344,31 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
   });
 
   return log;
+}
+
+/**
+ * ai_runs 줄을 PostgREST 조건대로 거른다: user_id · purpose · template · center_id · post_id(eq. · is.null), created_at(gte.),
+ * order(created_at.desc · asc), limit. 줄에 없는 칸은 null 로 본다(purpose 는 DB 기본값 write).
+ */
+export function aiRunsWhere(rows, params) {
+  let out = [...rows];
+  for (const col of ['user_id', 'purpose', 'template', 'center_id', 'post_id']) {
+    const v = params.get(col);
+    if (v === null) continue;
+    const have = (r) => (r[col] === undefined || r[col] === null ? (col === 'purpose' ? 'write' : null) : String(r[col]));
+    if (v === 'is.null') out = out.filter((r) => have(r) === null);
+    else if (v.startsWith('eq.')) out = out.filter((r) => have(r) === v.slice(3));
+  }
+  const gte = params.get('created_at');
+  if (gte?.startsWith('gte.')) out = out.filter((r) => typeof r.created_at === 'string' && Date.parse(r.created_at) >= Date.parse(gte.slice(4)));
+  const order = params.get('order');
+  if (order?.startsWith('created_at.')) {
+    const desc = order.includes('.desc');
+    out.sort((a, b) => (Date.parse(a.created_at) - Date.parse(b.created_at)) * (desc ? -1 : 1));
+  }
+  const limit = Number(params.get('limit'));
+  if (Number.isInteger(limit) && limit > 0) out = out.slice(0, limit);
+  return out;
 }
 
 /** supabase-js 는 Blob 을 multipart(form-data)로 보낸다. 파일 부분의 형식과 바이트를 꺼낸다. */
