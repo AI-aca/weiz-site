@@ -1140,15 +1140,15 @@ test('8단계 등록부: 분류 이름 · 입시정보 닫기(안 A) · 사진 �
   // 입시정보 닫기: 한 스위치로 판정(저장 · 확인 요청 · 공개 길이 모두 templateReady 하나)
   assert.equal(TEMPLATE_SWITCHES.admissionStoryOpen, false);
   assert.equal(templateReady('admission_story'), false);
-  assert.equal(templateClosedText('admission_story'), '입시정보는 원장님이 통합으로 씁니다. 센터 이야기 화면에 자동으로 이어집니다.');
+  assert.equal(templateClosedText('admission_story'), '입시정보는 총괄 관리자가 통합으로 씁니다. 센터 이야기 화면에 자동으로 이어집니다.');
   assert.equal(templateClosedText('result_news'), null, '준비 중 틀은 닫은 틀이 아님');
-  assert.match(templateBlockText('admission_story')!, /^입시정보 틀은 닫혀 있어 저장 · 확인 요청 · 공개할 수 없습니다\. 입시정보는 원장님이/);
+  assert.match(templateBlockText('admission_story')!, /^입시정보 틀은 닫혀 있어 저장 · 확인 요청 · 공개할 수 없습니다\. 입시정보는 총괄 관리자가/);
   // 사진(원장님 결정 2026-12-09 저녁 · 1-H): 세 틀 모두 사진 칸. 수업 살펴보기 · 우수 학습노트는 1장 이상(막는 관문은 관리자 화면 몫)
   assert.deepEqual(TEMPLATE_SWITCHES.noPhotos, []);
   for (const c of ['class_look', 'study_note', 'general_notice', 'class_open'] as const) assert.equal(templatePhotos(c), true, c);
   assert.equal(templatePhotos(null), true);
   assert.match(templatePhotoHelp('class_look')!, /^학생 얼굴이 보이지 않게 가린 수업 사진만 올립니다/);
-  assert.equal(templatePhotoHelp('study_note'), '학생 이름 · 학교가 보이지 않게 가린 노트 사진만 올립니다. 원장님이 공개 전에 확인합니다.');
+  assert.equal(templatePhotoHelp('study_note'), '학생 이름 · 학교가 보이지 않게 가린 노트 사진만 올립니다. 총괄 관리자가 공개 전에 확인합니다.');
   assert.equal(templatePhotoHelp('general_notice'), '학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.');
   assert.equal(templatePhotoHelp('class_open'), null);
   assert.deepEqual((['class_look', 'study_note', 'general_notice', 'newsletter', null] as const).map(templateMinPhotos), [3, 1, 0, 0, 0]);

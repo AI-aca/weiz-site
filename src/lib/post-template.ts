@@ -256,7 +256,7 @@ export function templatesFor(type: Post['type']): TemplateDef[] {
 export const SOON_TEXT = '준비 중입니다';
 
 /** 닫은 입시정보 틀 안내(틀 고르기 버튼 아래 한 줄 · 저장 막음 안내). 계획서 1-A (2) */
-export const ADMISSION_CLOSED_TEXT = '입시정보는 원장님이 통합으로 씁니다. 센터 이야기 화면에 자동으로 이어집니다.';
+export const ADMISSION_CLOSED_TEXT = '입시정보는 총괄 관리자가 통합으로 씁니다. 센터 이야기 화면에 자동으로 이어집니다.';
 
 /**
  * 이 틀로 지금 글을 쓸 수 있나 — 자료 모양이 정해진 틀만(data 가 'pending' 이면 "준비 중", 'closed' 면 닫음). 틀 없는 글(null)은 쓸 수 있다.
@@ -295,8 +295,8 @@ export function templatePhotos(template: unknown): boolean {
  */
 export const TEMPLATE_PHOTOS: Readonly<Partial<Record<TemplateCode, { help: string; minPhotos: number; maxPhotos?: number }>>> = {
   general_notice: { help: '학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.', minPhotos: 0 },
-  class_look: { help: '학생 얼굴이 보이지 않게 가린 수업 사진만 올립니다. 여러 장 올릴 수 있습니다. 원장님이 공개 전에 확인합니다.', minPhotos: 3, maxPhotos: 12 },
-  study_note: { help: '학생 이름 · 학교가 보이지 않게 가린 노트 사진만 올립니다. 원장님이 공개 전에 확인합니다.', minPhotos: 1 },
+  class_look: { help: '학생 얼굴이 보이지 않게 가린 수업 사진만 올립니다. 여러 장 올릴 수 있습니다. 총괄 관리자가 공개 전에 확인합니다.', minPhotos: 3, maxPhotos: 12 },
+  study_note: { help: '학생 이름 · 학교가 보이지 않게 가린 노트 사진만 올립니다. 총괄 관리자가 공개 전에 확인합니다.', minPhotos: 1 },
   // 입시정보: 지금 입시정보 글과 같이 사진 칸을 두고 도움말만(입시정보 계획서 1-C "사진")
   admission_info: { help: '학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.', minPhotos: 0 },
 };
