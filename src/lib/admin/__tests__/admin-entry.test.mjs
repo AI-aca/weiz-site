@@ -28,6 +28,8 @@ test('바닥: 통합 · 센터 두 꼴 모두 개인정보처리방침 다음에
     assert.ok(privacy > -1, '개인정보처리방침 링크가 그대로 있어야 한다');
     assert.ok(admin > privacy, '관리자 링크는 개인정보처리방침 다음에 있어야 한다');
   }
+  // 블로그 · 인스타그램 자리표시는 없앤다(Item 146, 원장님 2026-12-17 "블로그나 인스타그램을 대신할 용도이기에 이건 없애주시고")
+  assert.doesNotMatch(src, /블로그|인스타그램/, '바닥에 블로그 · 인스타그램 자리표시를 두지 않는다');
   // 작고 흐린 글자 — 터치 높이는 .site-footer a 의 min-height 를 그대로 받는다
   const size = src.match(/\.site-footer__admin\s*\{([^}]*)\}/);
   assert.ok(size, '관리자 링크 글자 크기 규칙이 있어야 한다');

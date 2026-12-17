@@ -17,3 +17,13 @@ export function safeHttpUrl(value: string | null | undefined): string | null {
     return null;
   }
 }
+
+/**
+ * 오시는 길(#map) 지도 칸에 넣을 Google 지도 무료 임베드 주소(API 키 없음, 원장님 승인 2026-12-17 "지도는 안 1로").
+ * 주소가 비었으면 null — 화면은 기존 [지도 열기] · [네이버 지도 · 카카오맵 연결] 폴백을 쓴다.
+ */
+export function mapEmbedUrl(address: string | null | undefined): string | null {
+  const q = address?.trim();
+  if (!q) return null;
+  return `https://maps.google.com/maps?q=${encodeURIComponent(q)}&hl=ko&z=16&output=embed`;
+}
