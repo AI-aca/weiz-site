@@ -90,7 +90,7 @@ const tels = centerTelHrefs(centers);
   if (center) {
     linkReserveToCenter(center);
     hintAdmissionLinks(center);
-    const tels = JSON.parse(document.querySelector('[data-from-center]')?.getAttribute('data-tels') || '{}') as Record<string, string>;
+    const tels = JSON.parse(document.querySelector('[data-from-center][data-tels]')?.getAttribute('data-tels') || '{}') as Record<string, string>;
     callCenterFromBar(Object.prototype.hasOwnProperty.call(tels, center) ? tels[center] : undefined);
   }
 </script>

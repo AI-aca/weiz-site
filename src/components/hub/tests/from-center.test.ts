@@ -75,3 +75,15 @@ test('브라우저 시험 from-center.e2e 가 ci:local --with-e2e · 품질 수�
   const collect = read('../../../../scripts/quality/collect.mjs');
   assert.match(collect, /\{ id: 'from-center-e2e', cmd: \['node', '--test', '--test-concurrency=1', 'src\/components\/hub\/tests\/from-center\.e2e\.mjs'\] \}/, '품질 수집에 from-center-e2e 가 없음');
 });
+
+test('centerTelHrefs: 공개 센터의 번호만 tel: 로(첫 번호), 번호 없는 · 감춘 센터는 뺌', async () => {
+  const { centerTelHrefs } = await import('../from-center.ts');
+  assert.deepEqual(
+    centerTelHrefs([
+      { id: 'songdo', phone: '032-831-1552 / 1553', is_visible: true },
+      { id: 'cheongna', phone: null, is_visible: true },
+      { id: 'sanbon', phone: '031-000-0000', is_visible: false },
+    ]),
+    { songdo: 'tel:0328311552' },
+  );
+});
