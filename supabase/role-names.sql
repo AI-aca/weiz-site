@@ -13,18 +13,23 @@
 --   md5 대조: md5(replace(pg_get_functiondef(oid), E'\r', '')) — 2026-12-18 PGlite(PostgreSQL 17)에서 schema.sql + result-entries.sql 위에서 잰 값.
 --     옛 값  posts_guard 6d0f3324dd0518d25052dd20db0c89ed · events_guard 34cab33231097b0382934197b14adcb1 · results_guard 3775edc901e339814acac07531e89767 · result_entries_guard dc5c4003853ae9b03a0456630869edcd
 --     새 값  posts_guard e59ae10e3663a41efe40ad422abae71e · events_guard 6d9c191cacd91450c797726efb169d38 · results_guard 60499abef7daa4c84d96ef6f3e392c0b · result_entries_guard 4fc65d6924abc066f1984cd7519cb605
---     운영 DB 의 본문이 저장소와 다르면(누가 SQL Editor 에서 고쳤거나, pg_get_functiondef 출력 모양이 다르면) 아무것도 바꾸지 않고 55000 으로 멈춘다.
---     멈추면 적용하지 말고, 아래 "적용 전 확인"의 읽기 전용 구문으로 지금 md5 를 재어 개발에 알린다.
+--     운영 옛 값  posts_guard 01cbd6aa6f371a955cc25beb942736a7 · results_guard 5325eaf35cd33d7a788e7d50a04102b0
+--       (2026-12-18 총괄이 운영 DB 를 읽기 전용으로 대조한 값. 운영의 두 함수는 저장소 옛 본문에서 주석 줄 · 줄 끝 주석 · 빈 줄만 빠진 모양이고
+--        실행되는 글은 같다 — supabase/tests/role-names-sql.test.mjs 가 주석 · 빈 줄을 뺀 줄 대조로 확인. events_guard · result_entries_guard 는 저장소 옛 값과 같다.)
+--     적용 · 되돌림 모두 함수 넷이 알려진 값(저장소 옛 값 · 운영 옛 값 · 새 값) 가운데 하나일 때만 바꾼다.
+--     모르는 값이면(누가 SQL Editor 에서 고쳤거나, pg_get_functiondef 출력 모양이 다르면) 아무것도 바꾸지 않고 55000 으로 멈춘다.
+--     멈추면 적용하지 말고, 아래 읽기 전용 확인 구문으로 지금 md5 를 재어 개발에 알린다.
 --   시험: supabase/tests/role-names-test.sql(이 묶음 본문 · 되돌림 본문 + 시험을 한 거래로, 끝은 rollback — DB 에 남는 것 없음).
 --   본문 같음 확인: supabase/tests/role-names-sql.test.mjs(이 파일 · 되돌림 파일 · 시험 SQL 의 본문이 글자 그대로 같은지,
 --     함수 정의가 저장소 원본과 raise exception 줄의 글자만 다른지).
--- 적용 전 확인(읽기 전용 — 넷 모두 옛 값이어야 적용, 새 값이면 이미 적용됨):
+-- 적용 전 확인(읽기 전용 — 넷 모두 옛 값(저장소 또는 운영)이어야 적용, 새 값이면 이미 적용됨):
 --   select p.proname, md5(replace(pg_get_functiondef(p.oid), E'\r', '')) from pg_proc p
 --    where p.pronamespace = 'public'::regnamespace and p.pronargs = 0
 --      and p.proname in ('posts_guard', 'events_guard', 'results_guard', 'result_entries_guard') order by 1;
 -- 사용법: SQL Editor 에 붙여넣고 Run(begin … commit 한 거래). 다시 실행해도 안전하다(이미 새 값이면 같은 정의를 다시 넣는다).
 -- 적용 뒤 확인: 위 구문이 넷 모두 새 값.
--- 되돌리기: supabase/role-names-revert.sql(옛 정의로, 같은 md5 대조).
+-- 되돌리기: supabase/role-names-revert.sql(저장소 옛 정의로, 같은 md5 대조). 되돌리면 운영의 posts_guard · results_guard 는 운영 옛 본문이 아니라
+--   저장소 옛 본문(주석 · 빈 줄이 붙은 모양, md5 = 저장소 옛 값)이 된다. 실행되는 글은 같다.
 -- 적용 뒤 review-flow.sql · event-notice.sql · result-entries.sql · schema.sql 의 안내 글도 이 묶음 모양으로 맞춘다(지금은 운영 DB 와 같은 옛 글 그대로 둔다).
 -- =====================================================================
 begin;
@@ -36,23 +41,24 @@ declare
   r record;
   v_bad text := '';
 begin
-  -- 적용 전 확인: 함수 넷의 지금 본문 md5(pg_get_functiondef, 줄바꿈 CR 뺌)가 옛 값 또는 새 값 이어야 한다. 하나라도 다르거나 없으면 아무것도 바꾸지 않고 멈춘다.
+  -- 적용 전 확인: 함수 넷의 지금 본문 md5(pg_get_functiondef, 줄바꿈 CR 뺌)가 알려진 값(저장소 옛 값 · 운영 옛 값 · 새 값) 가운데 하나여야 한다.
+  -- 하나라도 모르는 값이거나 함수가 없으면 아무것도 바꾸지 않고 멈춘다.
   for r in
-    select x.name, x.m_from, x.m_to, (select md5(replace(pg_get_functiondef(p.oid), E'\r', ''))
-                                        from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = x.name and p.pronargs = 0) as m_now
+    select x.name, x.known, (select md5(replace(pg_get_functiondef(p.oid), E'\r', ''))
+                               from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = x.name and p.pronargs = 0) as m_now
       from (values
-    ('posts_guard', '6d0f3324dd0518d25052dd20db0c89ed', 'e59ae10e3663a41efe40ad422abae71e'),
-    ('events_guard', '34cab33231097b0382934197b14adcb1', '6d9c191cacd91450c797726efb169d38'),
-    ('results_guard', '3775edc901e339814acac07531e89767', '60499abef7daa4c84d96ef6f3e392c0b'),
-    ('result_entries_guard', 'dc5c4003853ae9b03a0456630869edcd', '4fc65d6924abc066f1984cd7519cb605')
-      ) as x(name, m_from, m_to)
+    ('posts_guard', array['6d0f3324dd0518d25052dd20db0c89ed', '01cbd6aa6f371a955cc25beb942736a7', 'e59ae10e3663a41efe40ad422abae71e']),
+    ('events_guard', array['34cab33231097b0382934197b14adcb1', '6d9c191cacd91450c797726efb169d38']),
+    ('results_guard', array['3775edc901e339814acac07531e89767', '5325eaf35cd33d7a788e7d50a04102b0', '60499abef7daa4c84d96ef6f3e392c0b']),
+    ('result_entries_guard', array['dc5c4003853ae9b03a0456630869edcd', '4fc65d6924abc066f1984cd7519cb605'])
+      ) as x(name, known)
   loop
-    if r.m_now is null or r.m_now not in (r.m_from, r.m_to) then
+    if r.m_now is null or not (r.m_now = any (r.known)) then
       v_bad := v_bad || format(' %s(%s)', r.name, coalesce(left(r.m_now, 8), '없음'));
     end if;
   end loop;
   if v_bad <> '' then
-    raise exception '함수 본문이 저장소와 다릅니다:%. 아무것도 바꾸지 않고 멈춥니다.', v_bad using errcode = '55000';
+    raise exception '함수 본문이 알려진 값과 다릅니다:%. 아무것도 바꾸지 않고 멈춥니다.', v_bad using errcode = '55000';
   end if;
 end
 $rn$;
