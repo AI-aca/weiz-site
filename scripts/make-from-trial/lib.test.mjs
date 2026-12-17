@@ -345,13 +345,13 @@ const FAKE = {
 const F2_ANSWER = { ...BASE, kinds: ['class_open'], must: ['중2 물리탐구'], table: true, rows: 1 };
 
 /** 임시 묶음 폴더(F2 하나 — 계획: 자료 읽기 1 + 문장 만들기 1) */
-async function tmpFixtures() {
+async function tmpFixtures(fake = FAKE) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'mft-'));
   for (const d of ['files', 'answers', 'fake']) await mkdir(path.join(dir, d));
   await writeFile(path.join(dir, 'files', 'F2.hwpx'), HWPX());
   await writeFile(path.join(dir, 'fixtures.json'), JSON.stringify({ fixtures: [{ id: 'F2', title: '[가짜]', file: 'files/F2.hwpx', type: 'hwpx', mime: 'application/hwp+zip' }] }));
   await writeFile(path.join(dir, 'answers', 'F2.json'), JSON.stringify(F2_ANSWER));
-  await writeFile(path.join(dir, 'fake', 'F2.json'), JSON.stringify(FAKE));
+  await writeFile(path.join(dir, 'fake', 'F2.json'), JSON.stringify(fake));
   return { dir, state: path.join(dir, 'state', 'state.json') };
 }
 /** 실제 길 흉내: 서버 함수는 가짜 길, 토큰은 정해 준 값(못 읽음 = null) */
@@ -485,4 +485,35 @@ test('한 판(가짜 판): 누적 기록 파일을 쓰지 않는다', async () =
   assert.equal(run.stopped, null);
   assert.equal(run.rows.length, 1);
   await assert.rejects(readFile(state), /ENOENT/);
+});
+
+// ── 실제 시험 1판 시험 도구 버그(계획서 m4k8r2v9q1x6p3n 4-1 · 4-3) ─────────────────
+
+test('흐름: 관문 글 종류(학습노트 · 수업 살펴보기 → 글 만들기, 센터 이모저모 → 센터 이야기)는 guide 로 안내(화면 isGated 와 같음)', async () => {
+  const be = fakeBackend({ centerId: 'songdo' });
+  const fx = { id: 'F2', type: 'hwpx', title: '[가짜]', mime: 'application/hwp+zip' };
+  const run = (kind) => runExtract({ fx, answer: F2_ANSWER, bytes: HWPX(), docxMax: 12000, call: (req) => be.extract(req, { ...FAKE, kind_suggest: kind }) });
+  const study = await run('study_note');
+  assert.equal(study.guide, 'write');
+  assert.equal(study.template, 'general_notice');
+  const f12 = { ...BASE, expect: 'guide', kinds: [] };
+  assert.equal(judge(f12, study).C1.v, 'pass');
+  assert.equal((await run('class_look')).guide, 'write');
+  assert.equal((await run('center_misc')).guide, 'stories');
+  const open = await run('class_open');
+  assert.equal(open.guide, null);
+  assert.equal(open.template, 'class_open');
+});
+
+test('한 판: 서버가 뺀 문장(dropped)은 자리 · 규칙만 기록한다(문장 글자는 남기지 않음)', async () => {
+  const { dir, state } = await tmpFixtures({
+    ...FAKE,
+    points: [
+      { text: '종강 뒤 보충 수업은 없습니다.', quotes: [] },
+      { text: '봄 학기 반을 안내합니다.', quotes: [] },
+    ],
+  });
+  const run = await runTrial(opts(dir), { backend: fakeBackend({ centerId: 'songdo' }), stateFile: state, log: () => {} });
+  assert.deepEqual(run.rows[0].dropped, [{ where: 'points.0', rule: 'term_word' }]);
+  assert.ok(!JSON.stringify(run.rows[0].dropped).includes('보충'));
 });

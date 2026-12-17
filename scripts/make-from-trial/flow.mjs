@@ -6,7 +6,7 @@
  *   3) 응답 읽기 · 틀 고르기 · 글 조립은 화면 조각(make-from-read.ts) 그대로
  */
 import { buildRequest, maskMemo, noAnswers, openAsks } from '../../src/lib/admin/ai-write.ts';
-import { classRows, composeText, kindChoices, kindToTemplate, readExtractResponse } from '../../src/lib/admin/make-from-read.ts';
+import { classRows, composeText, isGated, kindChoices, kindToTemplate, MF_DAILY, readExtractResponse } from '../../src/lib/admin/make-from-read.ts';
 import { extractDocx } from '../../src/lib/admin/doc-extract.ts';
 import { extractHwp } from '../../src/lib/admin/hwp-extract.ts';
 import { sourceOf } from './lib.mjs';
@@ -119,10 +119,10 @@ export async function runExtract({ fx, answer, bytes, docxMax, centerId = CENTER
     rawBody: JSON.stringify(r.body ?? null),
   };
   if (result.kind !== 'done') return made;
-  // 화면이 고른 틀. P7 뒤 수업 살펴보기 · 학습노트는 틀 대신 "글 만들기로 안내"(kindToTemplate 결과의 guide — 없으면 null)
-  const picked = kindToTemplate(result.extracted.kind_suggest, kindChoices(centerId));
-  const { template, note } = picked;
-  const guide = typeof picked.guide === 'string' ? picked.guide : null;
+  // 화면이 고른 틀. P7 관문(isGated): 수업 살펴보기 · 학습노트는 글 만들기(write), 센터 이모저모는 센터 이야기 글쓰기(stories)로 안내 — 관문이 아니면 null
+  const suggested = result.extracted.kind_suggest;
+  const { template, note } = kindToTemplate(suggested, kindChoices(centerId));
+  const guide = isGated(suggested) ? (suggested === MF_DAILY ? 'stories' : 'write') : null;
   if (note) notes.push(note);
   if (!result.passed) notes.push(`문장 검사 불합격(걸린 것 ${result.hits.map((h) => `${h.rule}:${h.match}`).join(', ') || '없음'}) — 칸 · 표만 씀`);
   if (result.blanked.length) notes.push(`서버가 비운 칸 ${result.blanked.length}개(${result.blanked.map((b) => `${b.where}:${b.problem}`).join(', ')})`);

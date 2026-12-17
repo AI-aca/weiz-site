@@ -175,6 +175,8 @@ export async function runTrial(o, { backend, stateFile = STATE_FILE, persist = b
       calls: made.calls,
       checks,
       composed: made.composed ?? null,
+      // 서버가 뺀 문장: 자리 · 규칙만(문장 글자는 남기지 않음 — 2판에서 탈락 원인을 바로 보려고)
+      dropped: (made.result?.kind === 'done' ? (made.result.dropped ?? []) : []).map((d) => ({ where: d.where, rule: d.rule })),
     });
     log(
       `${id} ${made.status} ${made.guide ? `안내(${made.guide})` : (made.template ?? '-')} ${Object.entries(checks)
