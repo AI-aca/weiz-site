@@ -26,8 +26,8 @@ const GROUPS: { title: string; fields: TextField[] }[] = [
       { name: 'phone', label: '전화', type: 'tel', placeholder: '예: 032-000-0000' },
       { name: 'hours', label: '운영시간', placeholder: '예: 평일 14:00~22:00' },
       { name: 'map_url', label: '지도 링크(네이버·카카오맵)', type: 'url' },
-      { name: 'lat', label: '위도', type: 'coord', help: '"내 위치에서 가까운 센터" 계산에 씁니다. 예: 37.3xxxxx' },
-      { name: 'lng', label: '경도', type: 'coord', help: '예: 126.6xxxxx' },
+      { name: 'lat', label: '위도', type: 'coord', help: '통합 메인의 [내 위치에서 가까운 센터] 거리 계산과 검색 사이트에 알리는 센터 위치에 씁니다. 지도에서 센터 자리의 좌표 두 숫자 가운데 앞 숫자입니다(예: 37.3xxxxx). 모르면 비워 두어도 저장됩니다 — 그러면 이 센터는 가까운 순 정렬에서 맨 뒤에 놓이고 검색 사이트에 위치를 알리지 않습니다.' },
+      { name: 'lng', label: '경도', type: 'coord', help: '좌표 두 숫자 가운데 뒤 숫자입니다(예: 126.6xxxxx). 위도와 함께 넣어야 쓰입니다.' },
     ],
   },
   {

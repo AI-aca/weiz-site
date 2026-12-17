@@ -26,6 +26,8 @@ import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
 
 const REQ = () => h('span', { class: 'adm-req' }, ' (필수)');
 const OWNER_WARN = '총괄 관리자는 5개 센터 자료 전부와 관리자 계정을 바꿀 수 있습니다.';
+/** 승인 대기 요청이 비었을 때 — 처리하면 비는 대기열이라 "아직"을 붙이지 않는다(확인 대기와 같은 기준 — dom.ts emptyText, 관리자 점검 N5) */
+export const QUEUE_EMPTY_TEXT = '승인 대기 요청이 없습니다.';
 
 /** 역할 고르기 + 소속 센터 고르기 한 쌍. 총괄 관리자를 고르면 센터 칸을 끈다(총괄은 센터 없음). */
 function roleCenterPair(ctx: AdminContext, init: { role: 'owner' | 'manager'; center_id: string | null }, prefix: string) {
@@ -106,7 +108,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
       // 승인 대기가 있으면 맨 위 칸을 강조(1건 이상)
       pending.box.classList.toggle('adm-section--alert', waiting.length > 0);
       pending.status.textContent = waiting.length ? `${waiting.length}건 — 역할과 센터를 골라 승인하세요` : '0건';
-      if (!waiting.length) pending.list.append(h('li', {}, notice(emptyText('승인 대기 요청', false))));
+      if (!waiting.length) pending.list.append(h('li', {}, notice(QUEUE_EMPTY_TEXT)));
       for (const r of waiting) pending.list.append(pendingCard(r));
       pre.status.textContent = `${preList.length}건`;
       if (!preList.length) pre.list.append(h('li', {}, notice(emptyText('사전 등록', false))));

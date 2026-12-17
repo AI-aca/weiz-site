@@ -1377,7 +1377,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
                   },
                 },
                 h('span', { class: 'adm-tpl__t' }, t.label),
-                t.categoryLabel ? h('span', { class: 'adm-tpl__where' }, t.categoryLabel) : null,
+                // 분류 이름이 틀 이름과 같으면 오른쪽에 같은 글자를 두 번 보이지 않는다(관리자 점검 N3)
+                t.categoryLabel && t.categoryLabel !== t.label ? h('span', { class: 'adm-tpl__where' }, t.categoryLabel) : null,
                 // 닫힌 틀은 쓰는 법 설명 대신 닫힘 안내 한 줄만(아래)
                 templateClosedText(t.code) ? null : h('span', { class: 'adm-tpl__d' }, TEMPLATE_DESC[t.code]),
                 // 닫힌 틀(센터 입시정보)은 "준비 중"이 아니라 어디서 쓰는지를 한 줄로(계획서 1-A (2))

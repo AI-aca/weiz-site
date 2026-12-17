@@ -209,6 +209,8 @@ export function notice(text: string, tone: 'empty' | 'error' = 'empty'): HTMLEle
 /**
  * 빈 목록 문구는 두 가지뿐(총괄 결정 D8): 아무것도 없으면 "아직 ○○이(가) 없습니다.",
  * 거르기(칩 · 고르기)에 맞는 것이 없으면 "조건에 맞는 ○○이(가) 없습니다." 조사는 낱말 받침에 맞춘다.
+ * "아직" 기준(관리자 점검 N5): 쌓여 가는 목록(글 · 예약 · 실적 · 로그 · 관리자)에만 붙인다. 처리하면 비는 대기열(확인 대기 · 승인 대기 요청)과
+ * 기간 목록(이번 주 설명회)은 이 함수를 쓰지 않고 "○○이 없습니다."로 쓴다(scripts/admin-audit/same-rules.mjs INTENDED.emptyText).
  */
 export function emptyText(noun: string, filtered: boolean): string {
   return `${filtered ? '조건에 맞는' : '아직'} ${noun}${iGa(noun)} 없습니다.`;

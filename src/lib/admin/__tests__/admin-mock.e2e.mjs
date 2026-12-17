@@ -15,6 +15,7 @@ import { chromium } from 'playwright';
 import { CENTERS, MANAGER, OWNER, ROOT, api, checkScreen, mock, startPreview, supabaseOrigin, supabaseRef } from './mock.mjs';
 import { eventScenarios } from './event.e2e.mjs';
 import { resultScenarios } from './results.e2e.mjs';
+import { polishScenarios } from './polish.e2e.mjs';
 import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
@@ -338,7 +339,7 @@ async function main() {
         await page.locator('dialog[open]').waitFor({ state: 'detached' });
         await page.waitForFunction(() => document.activeElement?.getAttribute('data-row-id') === 'inq-1');
         assert.equal(await page.evaluate(() => document.activeElement.closest('.adm-list') !== null), true, '닫은 뒤 초점이 목록 카드가 아닙니다');
-        assert.equal(await page.locator('button', { hasText: 'CSV 내보내기' }).count(), 0, '센터 관리자에게 CSV 버튼이 보입니다');
+        assert.equal(await page.locator('button', { hasText: '엑셀용 파일 내려받기' }).count(), 0, '센터 관리자에게 엑셀용 파일 단추가 보입니다');
       });
     }
 
@@ -1511,7 +1512,7 @@ async function main() {
         await page.goto(`${BASE}/admin/accounts/`);
         await page.locator('.adm-list').getByText(OWNER.email).waitFor();
         // 빈 목록 문구 두 꼴(D8) · 마스터 본인 카드는 "다른 총괄 관리자가 바꿉니다"가 아니라 마스터 안내(서버 · DB 도 마스터 변경을 막는다)
-        await page.locator('[data-acc-pending]').getByText('아직 승인 대기 요청이 없습니다.').waitFor();
+        await page.locator('[data-acc-pending]').getByText('승인 대기 요청이 없습니다.', { exact: true }).waitFor();
         await page.locator('[data-acc-pre]').getByText('아직 사전 등록이 없습니다.').waitFor();
         const selfMaster = page.locator(`[data-admin-card="${OWNER.email}"]`);
         await selfMaster.getByText('마스터 계정은 권한을 바꾸거나 비활성화할 수 없습니다.').waitFor();
@@ -2924,6 +2925,9 @@ async function main() {
 
     // 합격 실적 학생별 줄 9단계 ④(results.e2e.mjs, 캡처 reports/results-admin/)
     await resultScenarios({ scenario, newPage, ref, base: BASE });
+
+    // 관리자 화면 마무리 고침(Item 131 — 조회 실패 문구 · 레이아웃 · 지금 메뉴 · 대시보드 가는 길 · 쉬운 말, polish.e2e.mjs)
+    await polishScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();
