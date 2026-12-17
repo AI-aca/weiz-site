@@ -4,7 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TABLE_FIRST_CATEGORIES, extractCardTable, plainCell, storyFace, tableCountText } from '../card-table.ts';
+import { KEY_TEXT_MAX, TABLE_FIRST_CATEGORIES, extractCardTable, keySentence, plainCell, storyFace, storyKeyText, tableCountText } from '../card-table.ts';
 import { POST_LIST_COLUMNS, STORY_CATEGORIES, STORY_LIST_COLUMNS, toPost, toSummary } from '../posts.ts';
 
 const UUID = '0b6f6c1e-2a3b-4c5d-8e9f-0123456789ab';
@@ -114,13 +114,13 @@ test('storyFace: 대표 이미지 → 첫 사진(검사 통과한 작은 판 먼
   assert.deepEqual(storyFace({ ...base, cover_url: 'https://a.test/c.jpg', images: [{ url: ORIGINAL }] }), { kind: 'cover', src: 'https://a.test/c.jpg' });
   assert.deepEqual(storyFace({ ...base, images: [{ url: ORIGINAL, thumb: THUMB }] }), { kind: 'photo', src: THUMB });
   assert.deepEqual(storyFace({ ...base, images: [{ url: ORIGINAL, thumb: 'https://evil.test/x.w800.webp' }] }), { kind: 'photo', src: ORIGINAL }, '꼴이 다른 작은 판은 원본');
-  assert.deepEqual(storyFace(base), { kind: 'blank' }, '수업 살펴보기는 표가 있어도 표 카드 아님');
-  for (const category of ['학습노트 및 우수일기', '센터 이모저모', null]) assert.deepEqual(storyFace({ ...base, category }), { kind: 'blank' }, String(category));
+  assert.deepEqual(storyFace(base), { kind: 'blank', text: '시험 개요 문장입니다.' }, '수업 살펴보기는 표가 있어도 표 카드 아님 — 주요 정보 면');
+  for (const category of ['학습노트 및 우수일기', '센터 이모저모', null]) assert.deepEqual(storyFace({ ...base, category }), { kind: 'blank', text: '시험 개요 문장입니다.' }, String(category));
   for (const category of ['내신분석', '내신 우수자']) {
     assert.equal(storyFace({ ...base, category }).kind, 'table', category);
     assert.deepEqual(storyFace({ ...base, category, images: [{ url: ORIGINAL }] }), { kind: 'photo', src: ORIGINAL }, `${category}: 사진이 표보다 먼저`);
-    assert.deepEqual(storyFace({ ...base, category, body: '표 없음' }), { kind: 'blank' }, `${category}: 표 없으면 기본 면`);
-    assert.deepEqual(storyFace({ cover_url: null, category }), { kind: 'blank' }, `${category}: images · body 칸 없음(공지형 목록 칸)`);
+    assert.deepEqual(storyFace({ ...base, category, body: '표 없음' }), { kind: 'blank', text: '표 없음' }, `${category}: 표 없으면 주요 정보 면`);
+    assert.deepEqual(storyFace({ cover_url: null, category, title: '제목' }), { kind: 'blank', text: '제목' }, `${category}: images · body 칸 없음 → 제목`);
   }
 });
 
@@ -145,4 +145,22 @@ test('toSummary: images · body 칸이 오면 카드용으로 남긴다(사진�
   assert.equal(toSummary({ ...row, body: null }).body, undefined, '문자열이 아닌 body 는 버림');
   assert.equal(toPost(row).images.length, 2, '글 화면은 사진 전부');
   assert.deepEqual(storyFace({ ...s, category: '수업 살펴보기' }), { kind: 'photo', src: THUMB });
+});
+
+test('keySentence: 표 · 명단 · 소제목 · 사진 줄은 건너뛰고 첫 문장 · 목록 기호 떼기 · 꾸밈은 글자만 · 짧은 첫 문장은 줄 전체 · 길면 줄임표', () => {
+  assert.equal(keySentence(roster(3)), '머리 글입니다.');
+  assert.equal(keySentence('## 소제목\n\n[이미지 1]\n![사진](https://a.test/x.jpg)\n| a |\n| --- |\n| 1 |\n\n- **실험**으로 [끓는점](https://a.test)을 확인했습니다. 둘째 문장입니다.'), '실험으로 끓는점을 확인했습니다.');
+  assert.equal(keySentence('1) 첫째. 그리고 이어지는 글'), '첫째. 그리고 이어지는 글', '8자 미만 첫 문장은 줄 전체');
+  assert.equal(keySentence('소수 3.5점 차이로 올랐습니다! 다음'), '소수 3.5점 차이로 올랐습니다!', '숫자 안의 점은 문장 끝이 아님');
+  const long = '가'.repeat(200);
+  assert.equal(keySentence(long), `${'가'.repeat(KEY_TEXT_MAX - 1)}…`);
+  assert.equal(keySentence(''), null);
+  assert.equal(keySentence('## 소제목만\n| a |'), null);
+});
+
+test('storyKeyText: 본문 첫 문장 → 요약 → 제목', () => {
+  assert.equal(storyKeyText({ body: '본문 첫 문장입니다. 둘째', summary: '요약', title: '제목' }), '본문 첫 문장입니다.');
+  assert.equal(storyKeyText({ body: '## 소제목', summary: '**요약** 문장', title: '제목' }), '요약 문장');
+  assert.equal(storyKeyText({ body: '', summary: null, title: '제목' }), '제목');
+  assert.equal(storyKeyText({ summary: '<b>태그</b> 그대로' }), '<b>태그</b> 그대로', '태그는 글자 그대로(그리는 쪽이 escape · textContent)');
 });

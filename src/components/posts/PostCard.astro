@@ -4,7 +4,7 @@
  * post 를 주면 빌드 때 채워 그리고, 없으면 브라우저가 복제해 채우는 빈 틀(<template> 안에서 쓴다, client.ts fillCard).
  * - 대표 이미지가 없으면 기본 사진(장식, alt 빈 값 — src/lib/images.ts postDefaultImage): 센터 이야기는 분류별 사진 2 · 3장 가운데 하나,
  *   공지 · 입시정보는 종류별 사진(src/lib/notice-photo.ts, 원장님 결정 2026-12-14). 예전 공지 카드의 남색 제목 칸은 없앴다.
- * - 센터 이야기는 기본 정물 대신 글 안 첫 사진 → (내신분석 · 내신 우수자) 본문 표 미리보기 → 기본 면(분류 알약, 그림 없음) 차례
+ * - 센터 이야기는 기본 정물 대신 글 안 첫 사진 → (내신분석 · 내신 우수자) 본문 표 미리보기 → 주요 정보 면(분류 알약 + 본문 첫 문장 등, 그림 없음) 차례
  *   (src/lib/card-table.ts storyFace, 원장님 승인 2026-12-17 계획서 n7k4m9p2q8w3x5z 1단계). 표 · 기본 면 모양은 card-table.css
  *   (센터 이야기 칸 CenterStories · 목록 PostList 만 가져온다 — 통합 메인 렌더를 막는 CSS 예산). 표는 장식이라 aria-hidden.
  * - 그림 칸은 모든 글 카드가 가로 3:2 하나(공지 · 센터 이야기 · 입시정보 같은 규격 — 총괄 결정, 채점 #135 막는 것 1). 기본 사진 원본도 3:2 라 자르지 않는다.
@@ -87,20 +87,23 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
         data-slot="cover"
         hidden={!cover}
       />
-      <picture data-slot="fallback" hidden={post ? !useFallback : false}>
-        <source type="image/avif" srcset={fallback.avif} sizes={sizes} data-slot="fallback-avif" />
-        <img
-          src={fallback.src}
-          srcset={fallback.webp}
-          sizes={sizes}
-          alt=""
-          width={fallback.width}
-          height={fallback.height}
-          loading={fallbackLoading}
-          decoding="async"
-          data-slot="fallback-img"
-        />
-      </picture>
+      {/* 센터 이야기 카드(빌드 · 빈 틀)는 기본 사진 칸을 그리지 않는다 — 감춘 lazy 그림이 끝나지 않는 그림(complete false)으로 남지 않게 */}
+      {!(face || (!post && story)) && (
+        <picture data-slot="fallback" hidden={post ? !useFallback : false}>
+          <source type="image/avif" srcset={fallback.avif} sizes={sizes} data-slot="fallback-avif" />
+          <img
+            src={fallback.src}
+            srcset={fallback.webp}
+            sizes={sizes}
+            alt=""
+            width={fallback.width}
+            height={fallback.height}
+            loading={fallbackLoading}
+            decoding="async"
+            data-slot="fallback-img"
+          />
+        </picture>
+      )}
       {
         storySlots && (
           <span class="pcard__tbl" data-slot="table" aria-hidden="true" hidden={!table}>
@@ -116,9 +119,10 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
             </span>
           </span>
           <span class="pcard__blank" data-slot="blank" aria-hidden="true" hidden={!blank}>
-            <span class="pcard__blank-pill" data-slot="blank-label">{blank ? (label ?? '센터 이야기') : ''}</span>
-            <span class="pcard__blank-line" />
-            <span class="pcard__blank-line pcard__blank-line--short" />
+            <span class="pcard__blank-sheet">
+              <span class="pcard__blank-pill" data-slot="blank-label">{blank ? (label ?? '센터 이야기') : ''}</span>
+              <span class="pcard__blank-text" data-slot="blank-text">{face?.kind === 'blank' ? face.text : ''}</span>
+            </span>
           </span>
         )
       }

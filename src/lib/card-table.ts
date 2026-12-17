@@ -6,7 +6,8 @@
  *   1. 대표 이미지(cover_url)가 있으면 그것.
  *   2. 글 안 첫 사진(images[0] — 작은 판이 검사를 통과하면 작은 판).
  *   3. 내신분석 · 내신 우수자: 본문 표 미리보기(extractCardTable — 명단 블록이 먼저, 없으면 본문 첫 표).
- *   4. 그 밖: 기본 면(분류 알약 + 가는 줄 — 그림 받기 없음). AI 정물(storyPhotos)은 카드에 쓰지 않는다.
+ *   4. 그 밖: 주요 정보 면(분류 알약 + 본문 첫 문장 → 요약 → 제목 가운데 처음 있는 것, 3줄 — 그림 받기 없음,
+ *      원장님 추가 지시 2026-12-17 "내부 이미지가 없으면 표나 주요 정보를 이미지로"). AI 정물(storyPhotos)은 카드에 쓰지 않는다.
  *
  * 표 칸 글자는 평문 문자열로만 돌려준다: 굵게(**…**) · 링크([글자](주소))는 글자만 남긴다.
  * 그리는 쪽은 Astro 글자 끼우기(빌드 — 자동 escape) · textContent(브라우저)만 쓴다(XSS 방지).
@@ -100,13 +101,46 @@ export type StoryFace =
   | { kind: 'cover'; src: string }
   | { kind: 'photo'; src: string }
   | { kind: 'table'; table: CardTablePreview }
-  | { kind: 'blank' };
+  | { kind: 'blank'; text: string };
 
 export interface StoryFaceInput {
   cover_url: string | null;
   category: string | null;
+  title?: string;
+  summary?: string | null;
   images?: readonly Pick<PostImage, 'url' | 'thumb'>[];
   body?: string;
+}
+
+/** 주요 정보 면 글자 상한(3줄 자리 — 넘치면 줄임표, CSS 도 3줄에서 자름) */
+export const KEY_TEXT_MAX = 90;
+/** 본문 첫 문장 고르기에서 건너뛰는 줄: 표 · 명단 · 소제목 · 사진 줄 */
+const NOT_SENTENCE = /^(\||:::|#|!\[|\[이미지)/;
+
+function clip(s: string, max: number): string {
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+/**
+ * 본문의 첫 문장(표 · 명단 · 소제목 · 사진 줄은 건너뜀, 목록 기호는 뗌, 꾸밈은 글자만). 첫 문장이 너무 짧으면(8자 미만) 그 줄 전체.
+ * 없으면 null.
+ */
+export function keySentence(body: string | null | undefined, max = KEY_TEXT_MAX): string | null {
+  for (const raw of (body ?? '').replace(/\r\n?/g, '\n').split('\n')) {
+    const line = raw.trim();
+    if (!line || NOT_SENTENCE.test(line)) continue;
+    const text = plainCell(line.replace(/^([-*]\s+|\d+[.)]\s+)/, ''));
+    if (!text) continue;
+    const m = /^(.+?[.!?])(?:\s|$)/.exec(text);
+    return clip(m && m[1].length >= 8 ? m[1] : text, max);
+  }
+  return null;
+}
+
+/** 주요 정보 면 글자: 본문 첫 문장 → 요약 → 제목 */
+export function storyKeyText(post: Pick<StoryFaceInput, 'body' | 'summary' | 'title'>): string {
+  const summary = post.summary ? plainCell(post.summary) : '';
+  return keySentence(post.body) ?? (summary ? clip(summary, KEY_TEXT_MAX) : clip(plainCell(post.title ?? ''), KEY_TEXT_MAX));
 }
 
 /** 센터 이야기 카드 그림 칸(위 차례). */
@@ -118,7 +152,7 @@ export function storyFace(post: StoryFaceInput): StoryFace {
     const table = extractCardTable(post.body);
     if (table) return { kind: 'table', table };
   }
-  return { kind: 'blank' };
+  return { kind: 'blank', text: storyKeyText(post) };
 }
 
 /** 표 머리 띠 오른쪽 글자 */

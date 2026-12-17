@@ -92,7 +92,7 @@ export function fillCard(
   const evKind = event?.kind ?? null;
   li.dataset.kind = noticeKind(post, evKind);
   slot<HTMLAnchorElement>(li, 'link')?.setAttribute('href', postHref(post, built));
-  // 센터 이야기: 대표 이미지 → 글 안 첫 사진 → (내신분석 · 내신 우수자) 본문 표 → 기본 면(card-table.ts storyFace, PostCard.astro 와 같은 규칙)
+  // 센터 이야기: 대표 이미지 → 글 안 첫 사진 → (내신분석 · 내신 우수자) 본문 표 → 주요 정보 면(card-table.ts storyFace, PostCard.astro 와 같은 규칙)
   const face = post.type === 'story' ? storyFace(post) : null;
   const coverSrc = face ? (face.kind === 'cover' || face.kind === 'photo' ? face.src : null) : post.cover_url;
   const img = slot<HTMLImageElement>(li, 'cover');
@@ -108,6 +108,8 @@ export function fillCard(
     blank.hidden = face?.kind !== 'blank';
     const pill = slot(blank, 'blank-label');
     if (pill) pill.textContent = face?.kind === 'blank' ? (cardLabel(post, evKind) ?? '센터 이야기') : '';
+    const text = slot(blank, 'blank-text');
+    if (text) text.textContent = face?.kind === 'blank' ? face.text : '';
   }
   // 대표 이미지가 없으면 기본 사진(공지 · 입시정보는 종류별 사진 — src/lib/images.ts postDefaultImage). 센터 이야기는 위 그림 칸이 대신한다.
   const fallback = slot(li, 'fallback');

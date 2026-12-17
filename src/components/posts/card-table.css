@@ -92,39 +92,50 @@
   color: var(--c-body);
 }
 
-/* 사진도 표도 없을 때: 옅은 바탕 + 분류 알약 + 가는 줄 두 개(그림 받기 없음) */
+/* 사진도 표도 없을 때: 주요 정보 면 — 흰 종이 위 분류 알약 + 본문 첫 문장(3줄에서 자름, 그림 받기 없음) */
 .pcard__blank {
+  padding: 12px 14px;
+}
+
+.pcard__blank-sheet {
+  display: flex;
+  flex: 1;
   flex-direction: column;
-  align-items: center;
   justify-content: center;
   gap: 10px;
-  border-bottom: 1px solid var(--c-line);
+  min-width: 0;
+  padding: 14px 18px 14px 16px;
+  overflow: hidden;
+  border: 1px solid var(--c-line);
+  border-left: 4px solid var(--c-gold);
+  border-radius: 10px;
+  background: var(--c-surface);
 }
 
 .pcard__blank-pill {
-  max-width: calc(100% - 40px);
-  margin-bottom: 4px;
-  padding: 2px 12px;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 1px 10px;
   overflow: hidden;
-  border: 1px solid var(--c-line-strong);
   border-radius: var(--radius-pill);
-  background: var(--c-surface);
-  font-size: 12px;
+  background: var(--c-navy-cell);
+  font-size: 11px;
   font-weight: 700;
-  color: var(--c-ink);
+  color: var(--c-on-dark);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.pcard__blank-line {
-  width: 44%;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--c-line);
-}
-
-.pcard__blank-line--short {
-  width: 28%;
+.pcard__blank-text {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--c-ink);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 
 .pcard__tbl[hidden],
