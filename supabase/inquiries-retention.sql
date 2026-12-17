@@ -1,11 +1,12 @@
 -- =====================================================================
--- 예약(inquiries) 보관 기간 지키기: 접수 1년이 지난 예약을 하루 한 번 지운다.
+-- 예약(inquiries) 보관 기간 지키기: 접수 3년이 지난 예약을 하루 한 번 지운다.
 --
 -- ** 운영 적용은 원장님 승인 뒤 총괄이 한다. 이 파일은 준비만 했고 아무 DB 에도 실행하지 않았다(적용 전). **
+-- 보관 기간 1년 → 3년 변경(원장님 확정 2026-12-17): 이 파일의 글자만 바꿨다. 운영 DB 에는 여전히 적용하지 않았다.
 --
--- 왜: 예약 동의 묶음과 개인정보처리방침이 "예약 접수일로부터 1년" 보관을 약속한다(src/lib/privacy.ts RETENTION_YEARS,
+-- 왜: 예약 동의 묶음과 개인정보처리방침이 "예약 접수일로부터 3년" 보관을 약속한다(src/lib/privacy.ts RETENTION_YEARS,
 --     docs/11 2절). 기간이 지난 개인정보는 지체 없이 파기해야 한다(개인정보 보호법 제21조①).
---     아래 interval '1 year' 는 RETENTION_YEARS 와 같아야 한다(src/lib/__tests__/privacy.test.ts 가 본다).
+--     아래 interval '3 year' 는 RETENTION_YEARS 와 같아야 한다(src/lib/__tests__/privacy.test.ts 가 본다).
 --
 -- 전제(총괄이 운영 DB 를 읽기 전용으로 조회, 2026-12-15 15:49): pg_cron 1.6.4 를 설치할 수 있으나 아직 설치되어 있지 않다.
 --      운영 DB 의 inquiries 는 0건이다.
@@ -14,7 +15,7 @@
 --
 -- 규칙
 --   inquiries_purge_expired() → 지운 줄 수(integer)
---   * created_at 이 지금부터 1년보다 앞선 inquiries 줄을 지운다. created_at 이 비어 있는 줄은 건드리지 않는다.
+--   * created_at 이 지금부터 3년보다 앞선 inquiries 줄을 지운다. created_at 이 비어 있는 줄은 건드리지 않는다.
 --   * security definer(만든 사람 = postgres 권한)로 RLS 를 넘어 모든 센터의 줄을 지운다.
 --     그래서 실행 권한은 PUBLIC · anon · authenticated 모두 회수한다(예약 작업과 SQL Editor 만 부른다).
 --   * 하루 한 번 18:30 UTC(한국 시각 새벽 3시 30분)에 pg_cron 이 부른다. 작업 이름 'inquiries-retention'.
@@ -23,7 +24,7 @@
 --   select extname, extversion from pg_extension where extname = 'pg_cron';
 --   select jobname, schedule, command, active from cron.job where jobname = 'inquiries-retention';
 --   select proname, prosecdef, proacl from pg_proc where proname = 'inquiries_purge_expired';
---   select count(*) from public.inquiries where created_at < now() - interval '1 year';   -- 다음 날부터 0
+--   select count(*) from public.inquiries where created_at < now() - interval '3 year';   -- 다음 날부터 0
 --   select status, return_message, start_time from cron.job_run_details
 --     where jobid = (select jobid from cron.job where jobname = 'inquiries-retention') order by start_time desc limit 5;
 -- =====================================================================
@@ -40,7 +41,7 @@ declare
   v_count integer;
 begin
   delete from public.inquiries
-   where created_at < now() - interval '1 year';
+   where created_at < now() - interval '3 year';
   get diagnostics v_count = row_count;
   return v_count;
 end;
