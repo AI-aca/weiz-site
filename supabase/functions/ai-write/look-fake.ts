@@ -70,6 +70,9 @@ export function fakeGroups(n: number, max = 5): number[][] {
 
 const S = (text: string, from: string[]) => ({ text, from });
 
+/** 가짜 대표 사진 번호: 사진 2장 이상이면 2(1번이 아닌 값 — 화면 시험이 자동 지정을 가려 본다), 1장이면 1. 2번은 fakeGroups 의 단계 묶음에 늘 들어 있다 */
+export const fakeCover = (n: number): number => (n >= 2 ? 2 : 1);
+
 interface Lesson {
   title: string;
   summary: string;
@@ -204,7 +207,7 @@ function factsFor(lesson: Lesson | null, n: number, scenes: readonly string[]) {
   }));
 }
 
-function draftFor(l: Lesson, groups: number[][], p: readonly string[], m1: string) {
+function draftFor(l: Lesson, groups: number[][], p: readonly string[], m1: string, n: number) {
   const steps = groups.slice(0, l.steps.length).map((g, i) => ({ photos: g, sentences: l.steps[i].map((t) => S(t, stepFrom(g, p, m1))) }));
   return {
     title: l.title,
@@ -213,6 +216,7 @@ function draftFor(l: Lesson, groups: number[][], p: readonly string[], m1: strin
     steps,
     closing: l.closing.map((t) => S(t, [m1, ...(p.length ? [p[p.length - 1]] : [])])),
     ...(l.concept ? { concept: l.concept } : {}),
+    cover_index: fakeCover(n),
   };
 }
 
@@ -256,6 +260,7 @@ export function lookFakeReply(input: LookFakeInput): Record<string, unknown> {
       summary: '받침점 위치에 따라 달라지는 힘의 크기를 실험으로 확인했습니다.',
       intro: [S('막대와 받침점으로 지레를 만들어 물체를 들어 올려 본 과학 수업이었습니다.', [m1]), ...(a1 || a2 ? [S('받침점의 자리에 따라 막대 끝을 누르는 힘이 어떻게 달라지는지 실험으로 견주어 보았습니다.', [m1])] : [])],
       steps: g.map((grp, i) => ({ photos: grp, sentences: steps[i].map((t, j) => S(t, i === 1 && j >= 1 && a1 ? ['a1'] : stepFrom(grp, p, m1))) })),
+      cover_index: fakeCover(n),
       closing: a2 ? [S('학생들은 받침점의 자리에 따라 드는 힘이 달라진다는 점을 결론으로 삼았습니다.', ['a2']), S('얻은 결과를 교재의 지레 그림과 차례로 맞대어 보며 수업을 마쳤습니다.', ['a2', ...p.slice(-1)])] : [S('막대와 받침점으로 지레의 쓰임을 살펴보았습니다.', [m1])],
     };
     if (a1 || a2) draft.concept = LEVER_CONCEPT;
@@ -272,10 +277,11 @@ export function lookFakeReply(input: LookFakeInput): Record<string, unknown> {
         ...(groups[1] ? [{ photos: groups[1], sentences: [S('가짜비교학원에서 배운 방법과 견주어 보았습니다.', stepFrom(groups[1], p, m1))] }] : []),
       ],
       closing: [S('친구들이 모두 즐겁게 참여했습니다!', [m1])],
+      cover_index: fakeCover(n),
     });
   }
 
-  const draft = draftFor(lesson, groups, p, m1);
+  const draft = draftFor(lesson, groups, p, m1, n);
   if (kind === '근거없음') {
     draft.intro = [S(lesson.intro[0], [])];
     if (draft.steps[0]) draft.steps[0].sentences = [S(lesson.steps[0][0], ['p99'])];
