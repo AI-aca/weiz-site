@@ -9,7 +9,7 @@
  * - 실명은 기기에 보관하지 않는다(localStorage · 자동 완성 기록 없음). 오류 문구에는 값을 넣지 않는다(entryErrorText).
  * - 표가 없으면(운영 DB 적용 전) "준비 중입니다"(RESULTS_PREPARING)와 이유만 보인다.
  */
-import type { AdminContext } from '../boot';
+import { hideScope, type AdminContext } from '../boot';
 import { euroRo } from '../../josa';
 import { clear, emptyText, h, notice, toast, uid } from '../dom';
 import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
@@ -100,6 +100,9 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
   let entries: AdminEntry[] = [];
   let priv = new Map<string, EntryPrivate>();
   const filter = { center: (isOwner ? ctx.scope : myCenter) ?? '', category: '' as ResultCategory | '', visible: '' as Visible };
+  // 이 화면은 자기 거르기(보이는 센터)를 쓴다 — 머리글 센터 선택과 두 개가 겹치지 않게 숨긴다(확인 대기 화면과 같게, 관리자 점검 F9).
+  // 처음 값만 머리글 선택을 따르고, 넣은 센터 · 학년도 보기 범위의 처음 값은 이 화면의 보이는 센터를 따른다.
+  hideScope();
   let shown = PAGE;
   /** 창을 닫고 목록을 다시 그린 뒤 돌려줄 초점(같은 줄 카드의 [수정] · 새 줄이면 [한 줄 넣기] · 붙여넣기면 [여러 줄 붙여넣기]) */
   let refocus: (() => void) | null = null;
@@ -165,8 +168,8 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
       h(
         'div',
         { class: 'adm-res-tools__btns', 'data-list-new': '' },
-        h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-results-new': '', onclick: () => openEditor(null) }, '한 줄 넣기'),
-        h('button', { type: 'button', class: 'adm-btn', 'data-results-paste': '', onclick: () => openPaste() }, '여러 줄 붙여넣기'),
+        h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-results-new': '', onclick: () => openEditor(null) }, '새 합격 실적 한 줄 넣기'),
+        h('button', { type: 'button', class: 'adm-btn', 'data-results-paste': '', onclick: () => openPaste() }, '새 합격 실적 여러 줄 붙여넣기'),
       ),
       h(
         'div',
@@ -311,7 +314,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     const ownCenter = () => (isOwner ? centerSel?.value ?? '' : (row?.center_id ?? myCenter ?? ''));
     if (isOwner) {
       centerSel = h('select', { id: uid('center'), class: 'adm-input', 'data-field': 'center_id' }, h('option', { value: '' }, '센터를 고르세요'), ctx.centers.map((c) => h('option', { value: c.id }, c.name)));
-      centerSel.value = row?.center_id ?? ctx.scope ?? '';
+      centerSel.value = row?.center_id ?? filter.center;
       form.append(field('넣은 센터', 'req', centerSel));
       const fs = h('fieldset', { class: 'adm-fieldset', 'data-field': 'center_ids' }, h('legend', {}, '보일 센터'));
       for (const c of ctx.centers) {
@@ -569,7 +572,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     let centerSel: HTMLSelectElement | null = null;
     if (isOwner) {
       centerSel = h('select', { id: uid('pc'), class: 'adm-input', 'data-field': 'center_id' }, h('option', { value: '' }, '센터를 고르세요'), ctx.centers.map((c) => h('option', { value: c.id }, c.name)));
-      centerSel.value = ctx.scope ?? '';
+      centerSel.value = filter.center;
       form.append(field('넣은 센터', 'req', centerSel, h('p', { class: 'adm-help' }, '붙여 넣은 줄은 모두 이 센터 줄로 숨긴 채 저장됩니다. 보일 센터 추가 · 공개는 저장한 뒤 목록에서 합니다.')));
     } else {
       form.append(h('p', { class: 'adm-card__meta' }, `넣은 센터 ${ctx.centerName(myCenter)}`));
@@ -712,7 +715,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     const sec = h('section', { class: 'adm-section adm-res-set', 'aria-labelledby': 'adm-res-set-t', 'data-results-settings': '' });
     const inner = h('div', {});
     const scopeSel = h('select', { id: uid('scope'), class: 'adm-input', 'data-field': 'scope' }, h('option', { value: SCOPE_ALL }, '통합'), ctx.centers.map((c) => h('option', { value: c.id }, c.name)));
-    scopeSel.value = ctx.scope ?? SCOPE_ALL;
+    scopeSel.value = filter.center || SCOPE_ALL;
     sec.append(h('h2', { class: 'adm-h2', id: 'adm-res-set-t' }, '학년도 보기 설정'), h('p', { class: 'adm-help' }, T.settingsIntro), field('범위', scopeSel), inner);
     const show = async () => {
       clear(inner);
