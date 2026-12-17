@@ -412,6 +412,11 @@ test('창 안 예약: 통합 설명회는 통합 화면에서 센터를 고른�
   await card(r.page, '[가짜] 5개 센터 통합 설명회 안내').locator('[data-slot="ev-reserve"]').click();
   await reserveReady(r.page);
   assert.deepEqual(await visibleLabels(r.page), ['센터', '학생 이름', '학교', '학년', '학부모 연락처']);
+  // 재원생 대상 배지 · 안내 + 대상 학년 밖 학년(초4) 불일치 알림(막지 않음)
+  const enrText = (await r.page.locator('dialog.pmodal .pmr__enrolled').textContent()) ?? '';
+  assert.ok(enrText.includes('재원생 대상') && enrText.includes('재원생 중심의 설명회입니다'), enrText);
+  await r.page.locator('dialog.pmodal [name="grade"]').selectOption('초4');
+  assert.equal((await r.page.locator('dialog.pmodal [data-grade-mismatch]').textContent())?.trim(), '이 설명회는 초5~중1 대상입니다. 그래도 예약할 수 있습니다.');
   await r.page.evaluate(() => new Promise((res) => setTimeout(res, 3100)));
   await fillPerson(r.page);
   await r.page.locator('dialog.pmodal [data-submit]').click();
@@ -441,6 +446,7 @@ test('창 안 예약: 통합 설명회는 통합 화면에서 센터를 고른�
     await reserveReady(r.page);
     assert.equal(await r.page.locator('dialog.pmodal .bf-form').count(), 0);
     assert.match(await r.page.locator('dialog.pmodal .pmr__closed').textContent(), /지금 신청할 수 없습니다/);
+    assert.match(await r.page.locator('dialog.pmodal .pmr__more').textContent(), /설명회·간담회·행사 일정 보기/);
     await r.context.close();
   }
 });

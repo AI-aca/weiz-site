@@ -16,7 +16,7 @@ import SkeletonBlock from '../common/SkeletonBlock.astro';
 import PostModal from '../posts/PostModal.astro';
 import type { Center } from '../../lib/centers';
 import { hubScopeLabel } from '../../lib/scope-label';
-import { ENROLLED_BADGE, EVENT_KIND_LABEL, enrolledNoticeText, eventState, eventTargetText } from '../../lib/post-event';
+import { ENROLLED_BADGE, EVENT_KIND_LABEL, enrolledNoticeText, eventState, eventTargetText, formatTargetGrades } from '../../lib/post-event';
 import { cardEventText } from '../posts/card-event';
 import '../posts/card-row.css';
 import { cardPlace, eventHref, eventOwnerLabel, eventReserveHref, eventThumbFiles, eventThumbs, formatEventDate, type EventRow } from './hub-data';
@@ -112,6 +112,9 @@ const doneText = (state: string) => (state === 'past' ? '완료' : '마감');
           {initial.map((e, i) => {
             const state = eventState(e, now);
             const img = eventThumbFiles(thumbs[i]);
+            const grades = formatTargetGrades(e.target_grades);
+            const targetNote = e.target?.trim() ?? '';
+            const showGrades = grades && !targetNote.includes(grades) ? grades : '';
             return (
               <li class="events__card">
                 <a class="events__item" href={eventHref(e.id, builtSet)}>
@@ -127,7 +130,12 @@ const doneText = (state: string) => (state === 'past' ? '완료' : '마감');
                     <span class="events__meta" data-db-text>{`${eventOwnerLabel(e.center_id, names)} · ${formatEventDate(e.event_at, e.ends_at)}`}</span>
                     <span class="events__name" data-db-text>{e.title}</span>
                     {eventTargetText(e) && (
-                      <span class="events__target" data-db-text>{`대상: ${eventTargetText(e)}`}</span>
+                      <span class="events__target">
+                        {'대상: '}
+                        {showGrades}
+                        {showGrades && targetNote ? ' ' : ''}
+                        {targetNote && <span data-db-text>{targetNote}</span>}
+                      </span>
                     )}
                     {e.enrolled_only && (
                       <span class="events__enrolled-note">{enrolledNoticeText(e.kind)}</span>

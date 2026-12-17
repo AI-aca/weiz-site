@@ -340,7 +340,7 @@ export const FAKE_EVENTS = [
     event_at: '2099-07-10T05:00:00.000Z',
     ends_at: '2099-07-10T07:00:00.000Z',
     location: '[가짜] 통합 강당',
-    target: '[가짜] 초등 학부모',
+    target: '[가짜] 학부모',
     target_grades: ['초5', '초6', '중1'],
     enrolled_only: true,
   }),

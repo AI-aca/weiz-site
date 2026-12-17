@@ -104,11 +104,11 @@ export function formatTargetGrades(grades: readonly string[] | null | undefined)
   return out.join(', ');
 }
 
-/** 방문자 · 관리자 화면의 "대상" 표시 글자: 대상 학년 범위 + 덧붙이는 말(둘 다 없으면 null) */
+/** 방문자 · 관리자 화면의 "대상" 표시 글자: 대상 학년 범위 + 덧붙이는 말(이미 범위가 들어 있으면 중복 생략, 둘 다 없으면 null) */
 export function eventTargetText(e: { target_grades?: readonly string[] | null; target?: string | null }): string | null {
   const g = formatTargetGrades(e.target_grades);
   const t = e.target?.trim() ?? '';
-  const s = [g, t].filter(Boolean).join(' ');
+  const s = g && t && t.includes(g) ? t : [g, t].filter(Boolean).join(' ');
   return s || null;
 }
 

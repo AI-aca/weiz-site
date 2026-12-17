@@ -46,13 +46,33 @@
   min-height: 128px;
 }
 
+.events .events__list:has(.events__target) .events__text,
+.events .events__list:has(.events__enrolled-note) .events__text {
+  min-height: 152px;
+}
+
+.events .events__list:has(.events__target):has(.events__enrolled-note) .events__text {
+  min-height: 176px;
+}
+
 .events--page .events__list:has(.events__place) .events__text {
   min-height: 156px;
 }
 
+.events--page .events__list:has(.events__place):has(.events__target) .events__text,
+.events--page .events__list:has(.events__place):has(.events__enrolled-note) .events__text {
+  min-height: 180px;
+}
+
+.events--page .events__list:has(.events__place):has(.events__target):has(.events__enrolled-note) .events__text {
+  min-height: 204px;
+}
+
 .events .events__meta,
 .events .events__name,
-.events .events__place {
+.events .events__place,
+.events .events__target,
+.events .events__enrolled-note {
   display: -webkit-box;
   overflow: hidden;
   overflow-wrap: anywhere;
@@ -60,7 +80,9 @@
   -webkit-line-clamp: 2;
 }
 
-.events .events__place {
+.events .events__place,
+.events .events__target,
+.events .events__enrolled-note {
   -webkit-line-clamp: 1;
 }
 
@@ -229,14 +251,26 @@
    (EventList SKEL_CARD_H · .events__skel--card — 767 까지 223 · 768~1023 186 · 1024 이상 207px). 여기 높이를 바꾸면 그 값도 같이 고친다(hub.e2e 늦은 응답 밀림 시험이 잡는다) */
 @media (min-width: 768px) {
   .events .events__text,
-  .events--page .events__list:has(.events__place) .events__text {
+  .events .events__list:has(.events__target) .events__text,
+  .events .events__list:has(.events__enrolled-note) .events__text,
+  .events .events__list:has(.events__target):has(.events__enrolled-note) .events__text,
+  .events--page .events__list:has(.events__place) .events__text,
+  .events--page .events__list:has(.events__place):has(.events__target) .events__text,
+  .events--page .events__list:has(.events__place):has(.events__enrolled-note) .events__text,
+  .events--page .events__list:has(.events__place):has(.events__target):has(.events__enrolled-note) .events__text {
     min-height: 0;
   }
 }
 
 @media (min-width: 1024px) {
   .events .events__text,
-  .events--page .events__list:has(.events__place) .events__text {
+  .events .events__list:has(.events__target) .events__text,
+  .events .events__list:has(.events__enrolled-note) .events__text,
+  .events .events__list:has(.events__target):has(.events__enrolled-note) .events__text,
+  .events--page .events__list:has(.events__place) .events__text,
+  .events--page .events__list:has(.events__place):has(.events__target) .events__text,
+  .events--page .events__list:has(.events__place):has(.events__enrolled-note) .events__text,
+  .events--page .events__list:has(.events__place):has(.events__target):has(.events__enrolled-note) .events__text {
     min-height: 112px;
   }
 

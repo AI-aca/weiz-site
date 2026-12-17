@@ -1025,6 +1025,7 @@ test('설명회 대상 학년 범위 묶기 · 재원생 안내 · 학년 불일
   assert.equal(formatTargetGrades(['중1', '초5', '초6', '초5']), '초5~중1');
   assert.equal(formatTargetGrades(['초5', '초6', '중2', '중3', '고2']), '초5~초6, 중2~중3, 고2');
   assert.equal(eventTargetText({ target_grades: ['초5', '초6', '중1'], target: '학부모' }), '초5~중1 학부모');
+  assert.equal(eventTargetText({ target_grades: ['중1', '중2'], target: '중1~중2 학부모' }), '중1~중2 학부모');
   assert.equal(eventTargetText({ target_grades: ['초5', '초6', '중1'], target: null }), '초5~중1');
   assert.equal(eventTargetText({ target_grades: [], target: '학부모' }), '학부모');
   assert.equal(eventTargetText({ target_grades: [], target: '  ' }), null);
