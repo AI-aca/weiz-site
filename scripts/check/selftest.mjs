@@ -11,6 +11,7 @@ import { rules } from './rules.mjs';
 import { classify, hasSharedReason, taskKeyOf } from './ownership.mjs';
 import { checkSharedCopies } from './shared-copy.mjs';
 import { PROMPT_MARKER } from '../../supabase/functions/_shared/prompt-marker.ts';
+import { readFileSync } from 'node:fs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -18,6 +19,17 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
  * @typedef {{ tool: 'stylelint' | 'eslint' | 'rules', rule: string, file: string, code: string, expect: 'pass' | 'fail' }} Case
  * @type {Case[]}
  */
+/** 연결 파일 지금 꼴(통과해야 함)과 고치기 전 꼴(2026-12-17 전 — 모든 요청에 10초) */
+const SUPABASE_TS = readFileSync(new URL('../../src/lib/supabase.ts', import.meta.url), 'utf8');
+const OLD_SUPABASE_TS = [
+  'const REQUEST_TIMEOUT_MS = 10_000;',
+  'const fetchWithTimeout: typeof fetch = (input, init) => {',
+  '  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);',
+  '  const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;',
+  '  return fetch(input, { ...init, signal });',
+  '};',
+].join('\n');
+
 const cases = [
   // ── 색상 hex (stylelint: .css, .astro <style>) ──
   { tool: 'stylelint', rule: 'color-no-hex', expect: 'fail', file: 'src/components/hub/A.astro', code: '<div></div>\n<style>.a { color: #1C1B19; }</style>' },
@@ -153,8 +165,22 @@ const cases = [
   { tool: 'rules', rule: 'ai-prompt-marker', expect: 'fail', file: 'dist/admin/write/index.html', code: `<script>var s=\`${PROMPT_MARKER}\`</script>` },
   { tool: 'rules', rule: 'ai-prompt-marker', expect: 'fail', file: 'src/lib/admin/ai-write.ts', code: `export const SYSTEM = '${PROMPT_MARKER} 역할: 안내 문장';` },
   { tool: 'rules', rule: 'ai-prompt-marker', expect: 'fail', file: 'public/data/prompt.txt', code: `${PROMPT_MARKER}` },
-  { tool: 'rules', rule: 'ai-prompt-marker', expect: 'pass', file: 'src/lib/admin/ai-write.ts', code: "export const call = (sb, body) => sb.functions.invoke('ai-write', { body });" },
+  { tool: 'rules', rule: 'ai-prompt-marker', expect: 'pass', file: 'src/lib/admin/ai-write.ts', code: "export const call = (sb, body, c) => sb.functions.invoke('ai-write', { body, signal: c.signal });" },
   { tool: 'rules', rule: 'ai-prompt-marker', expect: 'pass', file: 'dist/_astro/write.js', code: 'const r=await s.functions.invoke("ai-write",{body:b});' },
+
+  // ── 연결 시간 제한(supabase-timeout · fn-invoke-signal, 2026-12-17: 공통 10초가 서버 함수에 걸려 AI 가 10.0초에 끊김) ──
+  { tool: 'rules', rule: 'supabase-timeout', expect: 'pass', file: 'src/lib/supabase.ts', code: SUPABASE_TS },
+  // 일부러 넣은 잘못: 고치기 전 꼴(모든 요청에 10초)
+  { tool: 'rules', rule: 'supabase-timeout', expect: 'fail', file: 'src/lib/supabase.ts', code: OLD_SUPABASE_TS },
+  // 서버 함수 주소를 공통 제한으로 되돌림 · 바닥 제한을 150초보다 짧게
+  { tool: 'rules', rule: 'supabase-timeout', expect: 'fail', file: 'src/lib/supabase.ts', code: SUPABASE_TS.replace(/return FUNCTION_TIMEOUT_MS/, 'return REQUEST_TIMEOUT_MS') },
+  { tool: 'rules', rule: 'supabase-timeout', expect: 'fail', file: 'src/lib/supabase.ts', code: SUPABASE_TS.replace(/FUNCTION_TIMEOUT_MS = [\d_]+;/, 'FUNCTION_TIMEOUT_MS = 10_000;') },
+  { tool: 'rules', rule: 'supabase-timeout', expect: 'fail', file: 'src/lib/supabase.ts', code: SUPABASE_TS.replace(/timeout\(timeoutFor\(url, method\)\)/, 'timeout(REQUEST_TIMEOUT_MS)') },
+  { tool: 'rules', rule: 'fn-invoke-signal', expect: 'fail', file: 'src/lib/admin/accounts.ts', code: "export const call = (sb, body) => sb.functions.invoke('invite-admin', { body });" },
+  { tool: 'rules', rule: 'fn-invoke-signal', expect: 'fail', file: 'src/lib/admin/x.ts', code: "export const call = (sb) =>\n  sb.functions.invoke('ai-image', {\n    body: { a: (1) },\n  });" },
+  { tool: 'rules', rule: 'fn-invoke-signal', expect: 'pass', file: 'src/lib/admin/x.ts', code: "export const call = (sb, ctrl) =>\n  sb.functions.invoke('ai-image', {\n    body: { a: (1) },\n    signal: ctrl.signal,\n  });" },
+  // 시험 파일은 보지 않는다
+  { tool: 'rules', rule: 'fn-invoke-signal', expect: 'pass', file: 'src/lib/admin/__tests__/x.test.ts', code: "export const call = (sb, body) => sb.functions.invoke('ai-write', { body });" },
 
   // ── 없앤 기능 낱말(removed-features: 카카오톡 상담 · 수강신청 · 수강후기 · 시간표 · 내신분석 칸 — 원장님 결정) ──
   // 일부러 넣은 잘못: 문서에 있는 기능처럼 남음(PR #105 에서 채점자가 찾은 꼴)

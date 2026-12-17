@@ -23,7 +23,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
+import { MANAGER, OWNER, ROOT, SLOW_MS, checkScreen, mock, slow } from './mock.mjs';
 import { checkBar, fillClass, request, shot, stepNow, waitDrawn } from './write.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'write');
@@ -180,6 +180,19 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-write-step="make"]').waitFor();
     assert.equal(await page.getByLabel('더 전할 말').inputValue(), '', '메모가 남음');
     assert.equal(await page.locator('[data-ai-result]').count(), 0);
+  });
+
+  // 2026-12-17: 연결의 공통 10초 제한이 서버 함수에도 걸려 실제 AI(60~100초)가 10.0초에 끊기고 "글을 만들지 못했습니다" 가 보이던 것
+  await scenario(`AI 만들기 360px 늦은 응답(${SLOW_MS / 1000}초): 10초에 끊지 않고 결과를 받는다 · 남은 횟수는 서버 값`, async () => {
+    const page = await newPage(360, { height: HEIGHT });
+    const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-write': slow(() => PASSED(1, 2)) } });
+    await toMake(page, base);
+    await makeBtn(page).click();
+    await page.locator('[data-ai-result]').waitFor({ timeout: SLOW_MS + 20_000 });
+    assert.equal(await page.locator('[data-ai-result]').getAttribute('data-ai-result'), 'passed', await page.locator('[data-ai-result]').innerText());
+    assert.equal(await page.locator('[data-ai-tries]').getAttribute('data-ai-tries'), '2');
+    assert.equal(aiCalls(log).length, 1);
+    assert.equal(log.filter((l) => l.method === 'FN-ABORTED').length, 0, '화면이 서버 함수 요청을 먼저 끊음');
   });
 
   const FAILS = [

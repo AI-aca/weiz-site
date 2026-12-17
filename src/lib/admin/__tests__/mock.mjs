@@ -118,6 +118,16 @@ export const CENTERS = [
   { id: 'sanbon', name: '산본센터', is_visible: true, sort_order: 5 },
 ];
 
+/**
+ * 늦은 서버 함수 응답(2026-12-17): 실제 AI 는 60~100초 걸린다. 연결(src/lib/supabase.ts)이 서버 함수에 공통 10초를 걸어
+ * 화면이 10.0초에 끊기던 것을 다시 못 지나가게, 가짜 응답을 10초보다 조금 늦게(12초) 준다 — 시험마다 한 걸음만.
+ */
+export const SLOW_MS = 12_000;
+export const slow = (fn) => async (body) => {
+  await new Promise((r) => setTimeout(r, SLOW_MS));
+  return fn(body);
+};
+
 export const MANAGER = { id: '00000000-0000-0000-0000-00000000000a', name: '테스트 실장', role: 'manager', center_id: 'songdo', email: 'manager@example.test' };
 export const OWNER = { id: '00000000-0000-0000-0000-00000000000b', name: '테스트 원장', role: 'owner', center_id: null, email: 'owner@example.test' };
 
@@ -330,7 +340,8 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
       if (!handler) return route.fulfill({ status: 404, headers: CORS, json: { code: 'NOT_FOUND', message: 'Requested function was not found' } });
       const out = await handler(body);
       const wrapped = out && typeof out === 'object' && 'http' in out;
-      return route.fulfill({ status: wrapped ? out.http : 200, headers: CORS, json: wrapped ? out.body : out });
+      // 화면이 먼저 끊은 요청(늦음)은 답할 곳이 없다 — 기록만 남긴다(slow 시험이 끊김 0건을 본다)
+      return route.fulfill({ status: wrapped ? out.http : 200, headers: CORS, json: wrapped ? out.body : out }).catch((e) => log.push({ method: 'FN-ABORTED', table: name, search: String(e?.message ?? e), body }));
     }
     log.push({ method: 'FN', table: 'invite-admin', search: '', body });
     const handler = functions[body.action];
