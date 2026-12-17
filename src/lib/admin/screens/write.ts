@@ -233,6 +233,10 @@ export const TEMPLATE_DESC: Record<TemplateCode, string> = {
 };
 
 const LIST_HREF: Record<PostType, string> = { notice: '/admin/notices/', story: '/admin/stories/', admission: '/admin/admission/' };
+/** 설명회·간담회 화면(?from=events 로 연 설명회 짝 글이 돌아갈 곳 — 목록 · 저장 완료 · 짝 지우기 · 불러오기 실패) */
+const EVENTS_HREF = '/admin/events/';
+const EVENTS_LIST_LABEL = '설명회·간담회 목록으로';
+const EVENTS_NEW_HREF = '/admin/write/?from=events&template=event_notice';
 
 /** 공개 글의 센터 칸(잠김) 도움말 */
 const LOCKED_CENTER_HELP = '공개 중인 글의 센터는 바꿀 수 없습니다.';
@@ -339,7 +343,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (error || !data) {
       root.append(
         notice(error ? `글을 불러오지 못했습니다. ${loadErrorText(error)}` : '글을 찾을 수 없습니다. 삭제되었거나 권한이 없습니다.', 'error'),
-        h('a', { class: 'adm-btn', href: LIST_HREF[fromType] }, '목록으로'),
+        h('a', { class: 'adm-btn', href: fromParam === 'events' ? EVENTS_HREF : LIST_HREF[fromType] }, '목록으로'),
       );
       return;
     }
@@ -359,7 +363,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const ev = await loadEvent(ctx.supabase, row.event_id);
     root.replaceChildren();
     if (ev.error || !ev.data) {
-      root.append(notice(`일정을 불러오지 못했습니다. ${loadErrorText(ev.error)}`, 'error'), h('a', { class: 'adm-btn', href: LIST_HREF.notice }, '목록으로'));
+      root.append(notice(`일정을 불러오지 못했습니다. ${loadErrorText(ev.error)}`, 'error'), h('a', { class: 'adm-btn', href: fromParam === 'events' ? EVENTS_HREF : LIST_HREF.notice }, '목록으로'));
       return;
     }
     eventRow = ev.data;
@@ -433,7 +437,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
    * 돌아갈 목록(← 목록으로 · 취소 · 메뉴 지금 위치): 설명회 화면에서 온 설명회 짝 글(?from=events — [새 설명회·간담회 만들기] 새 글,
    * [안내 글 열기] 저장된 글)은 설명회 목록, 그 밖(공지사항 목록에서 연 짝 글 포함)은 글 갈래 목록
    */
-  const listHref = (): string => (fromParam === 'events' && (row ? row.template : state.template) === 'event_notice' ? '/admin/events/' : LIST_HREF[typeOf()]);
+  const fromEvents = (): boolean => fromParam === 'events' && (row ? row.template : state.template) === 'event_notice';
+  const listHref = (): string => (fromEvents() ? EVENTS_HREF : LIST_HREF[typeOf()]);
+  /** 주소 끝에 붙여 설명회 화면에서 왔다는 것을 저장 · 새로 고침 뒤에도 남긴다 */
+  const fromQuery = (): string => (fromEvents() ? '&from=events' : '');
   const keyNow = () => (row ? draftKey(ctx.admin.id, row.type as PostType, row.id) : writeKey(ctx.admin.id));
   const resume = (d: Draft) => {
     resumed = d;
@@ -3787,8 +3794,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     mountFooter(
       scope,
       footer([
-        h('a', { class: 'adm-btn', href: LIST_HREF[type], 'data-action': 'list' }, `${POST_TYPE_LABEL[type]} 목록으로`),
-        h('a', { class: 'adm-btn adm-btn--primary', href: `/admin/write/?from=${type}`, 'data-action': 'new' }, '새 글 만들기'),
+        h('a', { class: 'adm-btn', href: listHref(), 'data-action': 'list' }, fromEvents() ? EVENTS_LIST_LABEL : `${POST_TYPE_LABEL[type]} 목록으로`),
+        h('a', { class: 'adm-btn adm-btn--primary', href: fromEvents() ? EVENTS_NEW_HREF : `/admin/write/?from=${type}`, 'data-action': 'new' }, fromEvents() ? '새 설명회·간담회 만들기' : '새 글 만들기'),
       ]),
     );
   }
@@ -3904,7 +3911,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     autosaveText = '';
     state = fromRow(saved);
     original = { cover: state.cover, images: state.images, files: state.files };
-    history.replaceState(null, '', `/admin/write/?id=${saved.id}`);
+    history.replaceState(null, '', `/admin/write/?id=${saved.id}${fromQuery()}`);
     return saved;
   }
 
@@ -3963,7 +3970,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         // 만들기는 끝났다: 같은 글을 두 번 만들지 않게 보관본을 지우고 그 글 주소로 연다
         clearDraft(writeKey(ctx.admin.id));
         dirty = false;
-        location.assign(`/admin/write/?id=${created.id}`);
+        location.assign(`/admin/write/?id=${created.id}${fromQuery()}`);
         return null;
       }
       eventRow = again.event;
@@ -4030,7 +4037,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const all = new Set([original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url), ...fresh]);
     for (const url of all) if (url) await removeMedia(ctx.supabase, url);
     toast(DONE_TEXT.delete);
-    location.assign(LIST_HREF.notice);
+    location.assign(listHref());
   }
 
   /** 원장님이 공개 글을 내린다(임시저장으로, 글쓰기 화면 posts.ts 의 [내리기]와 같은 요청 — 상태만 바꾼다. 고친 내용은 저장하지 않는다) */
