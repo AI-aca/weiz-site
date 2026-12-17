@@ -734,7 +734,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     assert.match(page.url(), /\/admin\/write\//);
     await page.locator('[data-admin-logout]').click();
     await page.waitForURL(/\/admin\/login\/$/);
-    await page.locator('[data-login-form]').waitFor();
+    await page.locator('[data-login-google]').waitFor();
     const left = await draftKeys(page);
     assert.deepEqual(left, [other], `로그아웃 뒤 남은 보관본: ${left.join(', ')}`);
     const raw = await page.evaluate(() => JSON.stringify(localStorage));

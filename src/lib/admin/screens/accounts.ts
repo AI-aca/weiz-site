@@ -1,140 +1,299 @@
 /**
- * 관리자 계정(owner 만, docs/08): 센터 관리자 초대(이메일), 센터 지정, 비활성화.
- * 초대 메일의 링크는 /admin/reset/ 으로 와서 비밀번호를 정한다.
+ * 관리자 계정(총괄 관리자만, docs/08) — Google 계정 권한 승인(Item 149, 원장님 결정 2026-12-17).
+ *   ① 승인 대기 요청: 로그인 화면에서 권한을 요청한 Google 계정. 역할 · 센터를 골라 [승인] 또는 [거절].
+ *   ② Google 계정 사전 등록: 이메일 · 이름 · 역할 · 센터를 미리 적어 두면 그 계정이 처음 로그인할 때 바로 관리자가 된다.
+ *      첫 로그인 전 목록에서 [취소].
+ *   ③ 관리자 목록: 역할 · 센터 변경 [권한 저장], [비활성화] / [다시 활성화]. 나 자신과 마스터 계정은 단추를 숨긴다
+ *      (함수 · DB 도 막는다 — supabase/functions/invite-admin/handler.ts, supabase/google-auth.sql).
+ * DB 값은 owner / manager 그대로, 화면 표기만 "총괄 관리자" / "센터 관리자"(../accounts.ts roleLabel).
  */
-import { type AccountRow, callAccounts } from '../accounts';
+import {
+  type AccountList,
+  type AccountRow,
+  type ApprovalRow,
+  MANAGER_LABEL,
+  OWNER_LABEL,
+  accountBadges,
+  callAccounts,
+  grantTarget,
+  isProtected,
+  preApproveProblems,
+} from '../accounts';
 import { type AdminContext, hideScope } from '../boot';
+import { eulReul } from '../../josa';
 import { clear, emptyText, formatDateTime, h, notice, toast, uid } from '../dom';
 import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
 
-export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Promise<void> {
-  // 관리자 목록은 센터와 상관없이 전부, 초대 칸에는 [소속 센터]가 따로 있다 — 머리글 센터 선택은 겹치므로 숨긴다
-  hideScope();
-  const listBox = h('section', { class: 'adm-section', 'aria-labelledby': 'adm-acc-list' }, h('h2', { id: 'adm-acc-list', class: 'adm-h2' }, '관리자 목록'));
-  const list = h('ul', { class: 'adm-list' });
-  const status = h('p', { class: 'adm-count', role: 'status' }, '불러오는 중…');
-  listBox.append(status, list);
+const REQ = () => h('span', { class: 'adm-req' }, ' (필수)');
+const OWNER_WARN = '총괄 관리자는 5개 센터 자료 전부와 관리자 계정을 바꿀 수 있습니다.';
 
-  body.append(inviteForm(ctx, () => void load()), listBox);
+/** 역할 고르기 + 소속 센터 고르기 한 쌍. 총괄 관리자를 고르면 센터 칸을 끈다(총괄은 센터 없음). */
+function roleCenterPair(ctx: AdminContext, init: { role: 'owner' | 'manager'; center_id: string | null }, prefix: string) {
+  const roleId = uid(`${prefix}-role`);
+  const centerId = uid(`${prefix}-center`);
+  const role = h(
+    'select',
+    { id: roleId, class: 'adm-input' },
+    h('option', { value: 'manager' }, MANAGER_LABEL),
+    h('option', { value: 'owner' }, OWNER_LABEL),
+  );
+  role.value = init.role;
+  const center = h(
+    'select',
+    { id: centerId, class: 'adm-input' },
+    h('option', { value: '' }, '센터를 고르세요'),
+    ctx.centers.map((c) => h('option', { value: c.id }, c.name)),
+  );
+  center.value = init.center_id ?? '';
+  const sync = () => {
+    center.disabled = role.value === 'owner';
+    if (center.disabled) center.value = '';
+  };
+  role.addEventListener('change', sync);
+  sync();
+  return {
+    role,
+    center,
+    fields: [
+      h('div', { class: 'adm-field' }, h('label', { for: roleId }, '권한', REQ()), role),
+      h('div', { class: 'adm-field' }, h('label', { for: centerId }, '소속 센터(센터 관리자만)', REQ()), center),
+    ],
+  };
+}
+
+/** 카드 안 서버 거절 글: 눌렀던 단추 줄 바로 아래(총괄 결정 2026-12-15) */
+function cardErrorBox() {
+  const box = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-card-error': '' });
+  return {
+    box,
+    hide: () => {
+      box.hidden = true;
+    },
+    show: (err: unknown) => {
+      box.textContent = err instanceof Error ? err.message : String(err);
+      box.hidden = false;
+      revealBox(box);
+    },
+  };
+}
+
+export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Promise<void> {
+  // 관리자 목록은 센터와 상관없이 전부, 칸마다 [소속 센터]가 따로 있다 — 머리글 센터 선택은 겹치므로 숨긴다
+  hideScope();
+  const section = (id: string, title: string, attr: string) => {
+    const list = h('ul', { class: 'adm-list' });
+    const status = h('p', { class: 'adm-count', role: 'status' }, '불러오는 중…');
+    const box = h('section', { class: 'adm-section', 'aria-labelledby': id, [attr]: '' }, h('h2', { id, class: 'adm-h2' }, title), status, list);
+    return { box, list, status };
+  };
+  const pending = section('adm-acc-pending', '승인 대기 요청', 'data-acc-pending');
+  const pre = section('adm-acc-pre', '사전 등록(첫 로그인 전)', 'data-acc-pre');
+  const admins = section('adm-acc-list', '관리자 목록', 'data-acc-admins');
+
+  const form = preApproveForm(ctx, () => void load());
+  body.append(pending.box, form, pre.box, admins.box);
 
   async function load(): Promise<void> {
-    status.textContent = '불러오는 중…';
-    clear(list);
-    try {
-      const { admins } = await callAccounts<{ admins: AccountRow[] }>(ctx.supabase, { action: 'list' });
-      status.textContent = `${admins.length}명`;
-      if (admins.length === 0) list.append(h('li', {}, notice(emptyText('관리자', false))));
-      for (const a of admins) list.append(accountCard(a));
-    } catch (err) {
-      status.textContent = '';
-      list.append(h('li', {}, notice(err instanceof Error ? err.message : String(err), 'error')));
+    for (const s of [pending, pre, admins]) {
+      s.status.textContent = '불러오는 중…';
+      clear(s.list);
     }
+    try {
+      const data = await callAccounts<Partial<AccountList>>(ctx.supabase, { action: 'list' });
+      const waiting = data.pending ?? [];
+      const preList = data.pre_approved ?? [];
+      const rows = data.admins ?? [];
+      // 승인 대기가 있으면 맨 위 칸을 강조(1건 이상)
+      pending.box.classList.toggle('adm-section--alert', waiting.length > 0);
+      pending.status.textContent = waiting.length ? `${waiting.length}건 — 역할과 센터를 골라 승인하세요` : '0건';
+      if (!waiting.length) pending.list.append(h('li', {}, notice(emptyText('승인 대기 요청', false))));
+      for (const r of waiting) pending.list.append(pendingCard(r));
+      pre.status.textContent = `${preList.length}건`;
+      if (!preList.length) pre.list.append(h('li', {}, notice(emptyText('사전 등록', false))));
+      for (const r of preList) pre.list.append(preCard(r));
+      admins.status.textContent = `${rows.length}명`;
+      if (!rows.length) admins.list.append(h('li', {}, notice(emptyText('관리자', false))));
+      for (const a of rows) admins.list.append(accountCard(a));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      for (const s of [pending, pre, admins]) s.status.textContent = '';
+      admins.list.append(h('li', {}, notice(msg, 'error')));
+    }
+  }
+
+  function pendingCard(r: ApprovalRow): HTMLElement {
+    const pair = roleCenterPair(ctx, { role: 'manager', center_id: null }, 'pend');
+    const err = cardErrorBox();
+    const approve = h('button', { type: 'button', class: 'adm-btn adm-btn--primary' }, '승인');
+    const reject = h('button', { type: 'button', class: 'adm-btn adm-btn--danger' }, '거절');
+    const busy = (on: boolean) => {
+      approve.disabled = on;
+      reject.disabled = on;
+    };
+    approve.addEventListener('click', async () => {
+      err.hide();
+      clearFieldErrors(card);
+      const target = grantTarget(pair.role.value, pair.center.value);
+      if (!target) {
+        showFieldErrors([[pair.center, '소속 센터를 고르세요.']]);
+        return;
+      }
+      if (target.role === 'owner' && !window.confirm(`${r.name}(${r.email})에게 총괄 관리자 권한을 줄까요? ${OWNER_WARN}`)) return;
+      busy(true);
+      try {
+        await callAccounts(ctx.supabase, { action: 'approve_request', email: r.email, ...target });
+        toast(`${r.name} 계정을 승인했습니다.`);
+        await load();
+      } catch (e) {
+        err.show(e);
+        busy(false);
+      }
+    });
+    reject.addEventListener('click', async () => {
+      if (!window.confirm(`${r.name}(${r.email})의 권한 요청을 거절할까요? 거절한 계정은 다시 요청할 수 없습니다(나중에 사전 등록으로 다시 줄 수 있음).`)) return;
+      err.hide();
+      busy(true);
+      try {
+        await callAccounts(ctx.supabase, { action: 'reject_request', email: r.email });
+        toast('권한 요청을 거절했습니다.');
+        await load();
+      } catch (e) {
+        err.show(e);
+        busy(false);
+      }
+    });
+    const card = h(
+      'li',
+      { class: 'adm-card', 'data-pending-card': r.email },
+      h('p', { class: 'adm-badges' }, h('span', { class: 'adm-badge' }, '승인 대기')),
+      h('p', { class: 'adm-card__title' }, r.name),
+      h('p', { class: 'adm-card__meta' }, r.email),
+      h('p', { class: 'adm-card__meta' }, `요청 ${formatDateTime(r.created_at)}`),
+      h('div', { class: 'adm-card__fields' }, pair.fields),
+      h('div', { class: 'adm-card__actions' }, approve, reject),
+      err.box,
+    );
+    return card;
+  }
+
+  function preCard(r: ApprovalRow): HTMLElement {
+    const err = cardErrorBox();
+    const cancel = h('button', { type: 'button', class: 'adm-btn' }, '취소');
+    cancel.addEventListener('click', async () => {
+      if (!window.confirm(`${r.email} 사전 등록을 취소할까요?`)) return;
+      err.hide();
+      cancel.disabled = true;
+      try {
+        await callAccounts(ctx.supabase, { action: 'cancel_pre_approve', email: r.email });
+        toast('사전 등록을 취소했습니다.');
+        await load();
+      } catch (e) {
+        err.show(e);
+        cancel.disabled = false;
+      }
+    });
+    const label = r.role ? (r.role === 'owner' ? OWNER_LABEL : `${ctx.centerName(r.center_id)} 관리자`) : '—';
+    return h(
+      'li',
+      { class: 'adm-card', 'data-pre-card': r.email },
+      h('p', { class: 'adm-badges' }, h('span', { class: 'adm-badge' }, label), h('span', { class: 'adm-badge' }, '첫 로그인 전')),
+      h('p', { class: 'adm-card__title' }, r.name),
+      h('p', { class: 'adm-card__meta' }, r.email),
+      h('p', { class: 'adm-card__meta' }, `등록 ${formatDateTime(r.updated_at ?? r.created_at)}`),
+      h('div', { class: 'adm-card__actions' }, cancel),
+      err.box,
+    );
   }
 
   function accountCard(a: AccountRow): HTMLElement {
     const self = a.id === ctx.admin.id;
-    const badges = [a.role === 'owner' ? '통합 관리자' : `${ctx.centerName(a.center_id)} 관리자`];
-    if (a.disabled) badges.push('비활성');
-    else if (!a.confirmed) badges.push('초대 수락 전');
-    if (self) badges.push('나');
+    const badges = accountBadges(a, ctx.centerName(a.center_id), self);
+    const err = cardErrorBox();
+    const parts: (HTMLElement | null)[] = [];
 
-    const controls: HTMLElement[] = [];
-    // 서버가 거절한 글: 이 카드의 단추 줄 바로 아래(눌렀던 단추 가까이 — 총괄 결정 2026-12-15, 4초 뒤 사라지는 알림 띠 대신)
-    const cardError = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-card-error': '' });
-    const failCard = (err: unknown) => {
-      cardError.textContent = err instanceof Error ? err.message : String(err);
-      cardError.hidden = false;
-      revealBox(cardError);
-    };
-    if (a.role === 'manager') {
-      const id = uid('acc-center');
-      const select = h(
-        'select',
-        { id, class: 'adm-input' },
-        ctx.centers.map((c) => h('option', { value: c.id }, c.name)),
-      );
-      select.value = a.center_id ?? '';
-      const save = h('button', { type: 'button', class: 'adm-btn' }, '센터 변경');
+    if (!isProtected(a, ctx.admin.id)) {
+      const pair = roleCenterPair(ctx, { role: a.role, center_id: a.center_id }, 'acc');
+      const save = h('button', { type: 'button', class: 'adm-btn' }, '권한 저장');
       save.addEventListener('click', async () => {
-        if (select.value === a.center_id) return;
-        cardError.hidden = true;
+        err.hide();
+        clearFieldErrors(card);
+        const target = grantTarget(pair.role.value, pair.center.value);
+        if (!target) {
+          showFieldErrors([[pair.center, '소속 센터를 고르세요.']]);
+          return;
+        }
+        if (target.role === a.role && target.center_id === a.center_id) {
+          err.show(new Error('바뀐 권한이 없습니다.'));
+          return;
+        }
+        if (target.role === 'owner' && a.role !== 'owner' && !window.confirm(`${a.name}에게 총괄 관리자 권한을 줄까요? ${OWNER_WARN}`)) return;
+        if (target.role === 'manager' && a.role === 'owner' && !window.confirm(`${a.name}${eulReul(a.name)} 센터 관리자로 바꿀까요? 관리자 계정 화면을 더 쓸 수 없습니다.`)) return;
         save.disabled = true;
         try {
-          await callAccounts(ctx.supabase, { action: 'update', user_id: a.id, center_id: select.value });
-          toast('소속 센터를 바꿨습니다.');
+          await callAccounts(ctx.supabase, { action: 'update', user_id: a.id, ...target });
+          toast('권한을 바꿨습니다.');
           await load();
-        } catch (err) {
-          failCard(err);
+        } catch (e) {
+          err.show(e);
           save.disabled = false;
         }
       });
-      // 이름표는 입력 칸 이름표 모양(총괄 결정 D7 — adm-filter--field)
-      controls.push(h('div', { class: 'adm-filter adm-filter--field' }, h('label', { for: id }, '소속 센터'), select), save);
-    }
-    if (!self) {
       const toggle = h('button', { type: 'button', class: `adm-btn${a.disabled ? '' : ' adm-btn--danger'}` }, a.disabled ? '다시 활성화' : '비활성화');
       toggle.addEventListener('click', async () => {
         const question = a.disabled
           ? `${a.name} 계정을 다시 쓸 수 있게 할까요?`
-          : `${a.name} 계정을 비활성화할까요? 이 계정은 더 이상 로그인할 수 없습니다(이미 열린 화면은 최대 1시간 안에 끊깁니다).`;
+          : `${a.name} 계정을 비활성화할까요? 이 계정은 바로 관리자 자료를 볼 수 없고 더 이상 로그인할 수 없습니다.`;
         if (!window.confirm(question)) return;
-        cardError.hidden = true;
+        err.hide();
         toggle.disabled = true;
         try {
           await callAccounts(ctx.supabase, { action: a.disabled ? 'enable' : 'disable', user_id: a.id });
           toast(a.disabled ? '다시 활성화했습니다.' : '비활성화했습니다.');
           await load();
-        } catch (err) {
-          failCard(err);
+        } catch (e) {
+          err.show(e);
           toggle.disabled = false;
         }
       });
-      controls.push(toggle);
+      parts.push(h('div', { class: 'adm-card__fields' }, pair.fields), h('div', { class: 'adm-card__actions' }, save, toggle), err.box);
+    } else {
+      parts.push(h('p', { class: 'adm-help' }, a.is_master ? '마스터 계정은 권한을 바꾸거나 비활성화할 수 없습니다.' : '내 계정의 권한은 다른 총괄 관리자가 바꿉니다.'));
     }
 
-    return h(
+    const card = h(
       'li',
-      { class: `adm-card${a.disabled ? ' adm-card--muted' : ''}` },
+      { class: `adm-card${a.disabled ? ' adm-card--muted' : ''}`, 'data-admin-card': a.email ?? a.id },
       // 꼬리표 줄을 제목 위에(총괄 결정 D1)
       h('p', { class: 'adm-badges' }, badges.map((b) => h('span', { class: 'adm-badge' }, b))),
       h('p', { class: 'adm-card__title' }, a.name),
       h('p', { class: 'adm-card__meta' }, a.email ?? '—'),
       h('p', { class: 'adm-card__meta' }, `최근 로그인 ${formatDateTime(a.last_sign_in_at)}`),
-      controls.length ? h('div', { class: 'adm-card__actions' }, controls) : null,
-      controls.length ? cardError : null,
+      ...parts,
     );
+    return card;
   }
 
   await load();
 }
 
-const REQ = () => h('span', { class: 'adm-req' }, ' (필수)');
-
-function inviteForm(ctx: AdminContext, onDone: () => void): HTMLElement {
-  const emailId = uid('inv-email');
-  const nameId = uid('inv-name');
-  const centerId = uid('inv-center');
-  const email = h('input', { id: emailId, type: 'email', class: 'adm-input', autocomplete: 'off', required: true });
-  const name = h('input', { id: nameId, type: 'text', class: 'adm-input', required: true, placeholder: '예: 송도 실장' });
-  const center = h(
-    'select',
-    { id: centerId, class: 'adm-input', required: true },
-    h('option', { value: '' }, '센터를 고르세요'),
-    ctx.centers.map((c) => h('option', { value: c.id }, c.name)),
-  );
-  if (ctx.scope) center.value = ctx.scope;
+/** Google 계정 사전 등록(예전 초대 메일 칸을 바꿈) */
+function preApproveForm(ctx: AdminContext, onDone: () => void): HTMLElement {
+  const emailId = uid('pre-email');
+  const nameId = uid('pre-name');
+  const email = h('input', { id: emailId, type: 'email', class: 'adm-input', autocomplete: 'off', required: true, placeholder: '예: name@gmail.com' });
+  const name = h('input', { id: nameId, type: 'text', class: 'adm-input', required: true, maxlength: 50, placeholder: '예: 송도 실장' });
+  const pair = roleCenterPair(ctx, { role: 'manager', center_id: ctx.scope }, 'pre');
   const errorBox = h('p', { class: 'adm-form__error', role: 'alert', hidden: true });
-  const submit = h('button', { type: 'submit', class: 'adm-btn adm-btn--primary' }, '초대 메일 보내기');
+  const submit = h('button', { type: 'submit', class: 'adm-btn adm-btn--primary' }, '사전 등록');
 
   const form = h(
     'form',
-    { class: 'adm-form adm-section', novalidate: true, 'aria-labelledby': 'adm-invite' },
-    h('h2', { id: 'adm-invite', class: 'adm-h2' }, '센터 관리자 초대'),
-    h('p', { class: 'adm-intro' }, '초대 메일의 링크를 누르면 비밀번호(10자 이상)를 정하고 로그인합니다. 초대한 관리자는 고른 센터 자료만 볼 수 있습니다.'),
-    // 세 칸 모두 아래 submit 검사가 막는다 — (필수)(총괄 결정 D3)
-    h('div', { class: 'adm-field' }, h('label', { for: emailId }, '이메일', REQ()), email),
+    { class: 'adm-form adm-section', novalidate: true, 'aria-labelledby': 'adm-pre-approve', 'data-pre-form': '' },
+    h('h2', { id: 'adm-pre-approve', class: 'adm-h2' }, 'Google 계정 사전 등록'),
+    h('p', { class: 'adm-intro' }, '등록한 Google 계정으로 처음 로그인하면 바로 아래 권한으로 들어옵니다. 센터 관리자는 고른 센터 자료만 볼 수 있습니다.'),
+    h('div', { class: 'adm-field' }, h('label', { for: emailId }, 'Google 계정 이메일', REQ()), email),
     h('div', { class: 'adm-field' }, h('label', { for: nameId }, '이름(화면 표시용)', REQ()), name),
-    h('div', { class: 'adm-field' }, h('label', { for: centerId }, '소속 센터', REQ()), center),
+    pair.fields,
     errorBox,
     h('div', { class: 'adm-form__actions' }, submit),
   );
@@ -143,29 +302,33 @@ function inviteForm(ctx: AdminContext, onDone: () => void): HTMLElement {
     e.preventDefault();
     errorBox.hidden = true;
     clearFieldErrors(form);
-    /** 묶음 상자(초대 단추 위)에 글. 걸린 칸은 칸 바로 아래에도 · 첫 칸으로 초점, 칸이 없으면(서버 거절) 상자를 화면 안으로(../field-error.ts) */
+    /** 묶음 상자(등록 단추 위)에 글. 걸린 칸은 칸 바로 아래에도 · 첫 칸으로 초점, 칸이 없으면(서버 거절) 상자를 화면 안으로(../field-error.ts) */
     const fail = (msg: string, fields: [HTMLElement, string][] = []) => {
       errorBox.textContent = msg;
       errorBox.hidden = false;
       if (!showFieldErrors(fields, { box: errorBox })) revealBox(errorBox);
     };
+    const values = { email: email.value, name: name.value, role: pair.role.value, center_id: pair.center.value };
+    const controls = { email, name, center: pair.center };
     // 칸 오류는 한 번에 모두
-    const bad: [HTMLElement, string][] = [];
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) bad.push([email, '이메일 주소를 확인하세요.']);
-    if (!name.value.trim()) bad.push([name, '이름을 입력하세요.']);
-    if (!center.value) bad.push([center, '소속 센터를 고르세요.']);
+    const bad = preApproveProblems(values).map(([k, m]): [HTMLElement, string] => [controls[k], m]);
     if (bad.length) return fail(bad.map(([, m]) => m).join(' '), bad);
+    const target = grantTarget(values.role, values.center_id);
+    if (!target) return fail('권한을 확인하세요.');
+    if (target.role === 'owner' && !window.confirm(`${email.value.trim()} 계정을 총괄 관리자로 등록할까요? ${OWNER_WARN}`)) return;
     submit.disabled = true;
     try {
-      await callAccounts(ctx.supabase, {
-        action: 'invite',
+      const res = await callAccounts<{ status?: string }>(ctx.supabase, {
+        action: 'pre_approve',
         email: email.value.trim(),
         name: name.value.trim(),
-        center_id: center.value,
-        redirect_to: `${location.origin}/admin/reset/`,
+        ...target,
       });
-      toast('초대 메일을 보냈습니다.');
+      // 같은 이메일이 이미 권한을 요청해 두었으면 함수가 바로 승인한다
+      toast(res?.status === 'approved' ? '이미 요청한 계정이라 바로 승인했습니다.' : '사전 등록했습니다. 그 계정으로 처음 로그인하면 바로 들어옵니다.');
       form.reset();
+      pair.role.value = 'manager';
+      pair.role.dispatchEvent(new Event('change'));
       onDone();
     } catch (err) {
       fail(err instanceof Error ? err.message : String(err));

@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
-import { CENTERS, MANAGER, OWNER, ROOT, api, checkScreen, fakeSession, mock, startPreview, supabaseRef } from './mock.mjs';
+import { CENTERS, MANAGER, OWNER, ROOT, api, checkScreen, mock, startPreview, supabaseRef } from './mock.mjs';
 import { eventScenarios } from './event.e2e.mjs';
 import { resultScenarios } from './results.e2e.mjs';
 import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
@@ -215,7 +215,7 @@ async function main() {
               docWidth: document.documentElement.scrollWidth,
             };
           });
-          const where = admin.role === 'owner' ? '통합 관리자' : `${CENTERS.find((c) => c.id === admin.center_id).name} 관리자`;
+          const where = admin.role === 'owner' ? '총괄 관리자' : `${CENTERS.find((c) => c.id === admin.center_id).name} 관리자`;
           assert.ok(m.height <= 60, `${label} ${width}px: 헤더 높이 ${m.height}px(60px 이하여야 함, docs/03)`);
           assert.ok(m.logout[0] >= 44 && m.logout[1] >= 44, `${label} ${width}px: 로그아웃 ${m.logout.join('x')}px(44px 이상)`);
           assert.ok(m.docWidth <= width, `${label} ${width}px: 가로 스크롤(${m.docWidth}px)`);
@@ -373,7 +373,7 @@ async function main() {
       const page = await newPage();
       await mock(page, ref, { admin: MANAGER });
       await page.goto(`${BASE}/admin/accounts/`);
-      await page.getByText('통합 관리자만 쓸 수 있는 화면입니다').waitFor();
+      await page.getByText('총괄 관리자만 쓸 수 있는 화면입니다').waitFor();
     });
 
     await scenario('admins 행이 없으면 권한 없음', async () => {
@@ -870,7 +870,7 @@ async function main() {
       const page = await newPage();
       await mock(page, ref, { admin: MANAGER });
       await page.goto(`${BASE}/admin/admission/`);
-      await page.getByText('통합 관리자만 쓸 수 있는 화면입니다').waitFor();
+      await page.getByText('총괄 관리자만 쓸 수 있는 화면입니다').waitFor();
 
       const owner = await newPage();
       const log = await mock(owner, ref, { admin: OWNER, tables: { posts: [] } });
@@ -894,7 +894,7 @@ async function main() {
       });
       await page.goto(`${BASE}/admin/center/`);
       await page.getByLabel('전화').fill('032-000-0000');
-      assert.equal(await page.getByText('노출 (통합 관리자)').count(), 0);
+      assert.equal(await page.getByText('노출 (총괄 관리자)').count(), 0);
       // 반영 안내는 운영진 말로(개발 도구 이름 없음)
       const centerText = await page.locator('[data-admin-body]').innerText();
       assert.ok(!centerText.includes('GitHub Actions') && centerText.includes('정기 반영 또는 수동 반영 후'), centerText.slice(0, 200));
@@ -912,34 +912,150 @@ async function main() {
       assert.equal('kakao_url' in patch.body, false, '저장 때 DB 의 kakao_url 칸을 건드리면 안 됨');
     });
 
-    await scenario('통합 관리자: 관리자 계정 목록·초대', async () => {
-      const page = await newPage();
-      const log = await mock(page, ref, {
-        admin: OWNER,
-        functions: {
-          list: () => ({
-            admins: [
-              { ...OWNER, created_at: null, last_sign_in_at: '2026-11-29T00:00:00Z', invited_at: null, confirmed: true, disabled: false },
-              { ...MANAGER, created_at: null, last_sign_in_at: null, invited_at: '2026-11-28T00:00:00Z', confirmed: false, disabled: false },
-            ],
-          }),
-          invite: () => ({ admin: { id: 'new' } }),
-        },
-      });
-      await page.goto(`${BASE}/admin/accounts/`);
-      await page.getByText('manager@example.test').waitFor();
-      await page.getByText('초대 수락 전').waitFor();
-      await page.getByLabel('이메일').fill('new@example.test');
-      await page.getByLabel('이름(화면 표시용)').fill('청라 실장');
-      await page.getByLabel('소속 센터').first().selectOption('cheongna');
-      await page.getByRole('button', { name: '초대 메일 보내기' }).click();
-      await page.getByText('초대 메일을 보냈습니다.').waitFor();
-      const invite = log.find((l) => l.method === 'FN' && l.body.action === 'invite');
-      assert.equal(invite.body.email, 'new@example.test');
-      assert.equal(invite.body.center_id, 'cheongna');
-      assert.ok(invite.body.redirect_to.endsWith('/admin/reset/'));
-      await page.screenshot({ path: path.join(OUT, 'accounts-owner-390.png'), fullPage: true });
-      await checkScreen(page, '관리자 계정', 390);
+    await scenario('총괄 관리자: 관리자 계정 — 승인 대기 승인·거절 · Google 사전 등록 · 권한 변경 · 나·마스터 보호(360 · 1280)', async () => {
+      const MASTER = { id: '00000000-0000-0000-0000-00000000000c', name: '마스터 원장', role: 'owner', center_id: null, email: 'master@example.test' };
+      const OFF = { id: '00000000-0000-0000-0000-00000000000e', name: '쉬는 실장', role: 'manager', center_id: 'gimpo', email: 'off@example.test' };
+      const view = (a, extra = {}) => ({ ...a, created_at: null, last_sign_in_at: '2026-12-16T00:00:00Z', is_master: false, is_active: true, disabled: false, ...extra });
+      const LIST = {
+        admins: [view(OWNER), view(MASTER, { is_master: true }), view(MANAGER), view(OFF, { is_active: false, disabled: true })],
+        pending: [
+          { email: 'req@example.test', name: '요청 강사', role: null, center_id: null, created_at: '2026-12-16T01:00:00Z', updated_at: '2026-12-16T01:00:00Z' },
+          { email: 'who@example.test', name: '모르는 사람', role: null, center_id: null, created_at: '2026-12-16T02:00:00Z', updated_at: '2026-12-16T02:00:00Z' },
+        ],
+        pre_approved: [{ email: 'pre@example.test', name: '사전 실장', role: 'manager', center_id: 'cheongna', created_at: '2026-12-15T01:00:00Z', updated_at: '2026-12-15T01:00:00Z' }],
+      };
+      for (const width of [360, 1280]) {
+        const page = await newPage(width);
+        const fn = (action) => log.filter((l) => l.method === 'FN' && l.body.action === action).map((l) => l.body);
+        const log = await mock(page, ref, {
+          admin: OWNER,
+          functions: {
+            list: () => LIST,
+            approve_request: (b) => ({ status: 'approved', admin: { id: 'new', name: b.name ?? '요청 강사', role: b.role, center_id: b.center_id, is_master: false } }),
+            reject_request: () => ({ ok: true }),
+            pre_approve: () => ({ status: 'pre_approved', email: 'x' }),
+            cancel_pre_approve: () => ({ ok: true }),
+            update: () => ({ ok: true }),
+            enable: () => ({ ok: true }),
+            // 함수 · DB 가 거절한 글은 카드 안 단추 줄 아래에(마지막 총괄 관리자 · 보호 계정 등)
+            disable: () => ({ http: 409, body: { error: '보호된 관리자 계정이라 바꿀 수 없습니다(마지막 활성 총괄 관리자).' } }),
+          },
+        });
+        /** 처리 뒤 목록을 n 번째로 다시 읽어 다 그렸을 때까지 */
+        const settle = async (n) => {
+          for (let i = 0; i < 100 && fn('list').length < n; i += 1) await page.waitForTimeout(50);
+          assert.equal(fn('list').length, n, `목록을 ${n}번째로 다시 읽지 않았습니다`);
+          await page.locator('[data-acc-admins] .adm-count', { hasText: '4명' }).waitFor();
+        };
+        await page.goto(`${BASE}/admin/accounts/`);
+        const pendingBox = page.locator('[data-acc-pending]');
+        const req = page.locator('[data-pending-card="req@example.test"]');
+        await req.waitFor();
+        await settle(1);
+
+        // ① 승인 대기: 맨 위 · 강조 · 이름 · 이메일 · 요청 시각
+        assert.equal(await page.locator('[data-admin-body] > section, [data-admin-body] > form').first().getAttribute('data-acc-pending'), '', '승인 대기가 맨 위가 아닙니다');
+        assert.match(await pendingBox.getAttribute('class'), /adm-section--alert/);
+        assert.match(await req.innerText(), /요청 강사[\s\S]*req@example\.test[\s\S]*요청 2026/);
+        await checkScreen(page, `관리자 계정 ${width}`, width);
+        await pendingBox.screenshot({ path: path.join(OUT, `google-accounts-pending-${width}.png`) });
+        // 센터 없이 센터 관리자로 승인 → 센터 칸 바로 아래 글, 요청은 가지 않음
+        await req.getByRole('button', { name: '승인' }).click();
+        await req.locator('.adm-field__error').getByText('소속 센터를 고르세요.').waitFor();
+        assert.equal(fn('approve_request').length, 0, '센터 없이 승인 요청이 갔습니다');
+        await req.getByLabel('소속 센터(센터 관리자만)').selectOption('cheongna');
+        await req.getByRole('button', { name: '승인' }).click();
+        await page.getByText('요청 강사 계정을 승인했습니다.').first().waitFor();
+        await settle(2);
+        assert.deepEqual(fn('approve_request')[0], { action: 'approve_request', email: 'req@example.test', role: 'manager', center_id: 'cheongna' });
+        // 총괄 관리자로 승인: 센터 칸이 꺼지고 center_id null(확인창 — 자동 수락)
+        await req.getByLabel('권한').selectOption('owner');
+        assert.equal(await req.getByLabel('소속 센터(센터 관리자만)').isDisabled(), true, '총괄 관리자인데 센터 칸이 켜져 있음');
+        await req.getByRole('button', { name: '승인' }).click();
+        await settle(3);
+        assert.deepEqual(fn('approve_request')[1], { action: 'approve_request', email: 'req@example.test', role: 'owner', center_id: null });
+        // 거절
+        await page.locator('[data-pending-card="who@example.test"]').getByRole('button', { name: '거절' }).click();
+        await page.getByText('권한 요청을 거절했습니다.').waitFor();
+        await settle(4);
+        assert.deepEqual(fn('reject_request')[0], { action: 'reject_request', email: 'who@example.test' });
+
+        // ② Google 계정 사전 등록: 빈 채 → 칸마다 글(이메일 · 이름 · 센터), 요청 없음
+        const form = page.locator('[data-pre-form]');
+        await form.getByRole('button', { name: '사전 등록' }).click();
+        assert.deepEqual(await form.locator('.adm-field__error').allTextContents(), ['Google 계정 이메일 주소를 확인하세요.', '이름을 입력하세요.', '소속 센터를 고르세요.']);
+        assert.equal(fn('pre_approve').length, 0);
+        await form.screenshot({ path: path.join(OUT, `google-accounts-pre-form-error-${width}.png`) });
+        await form.getByLabel('Google 계정 이메일').fill('newowner@example.test');
+        await form.getByLabel('이름(화면 표시용)').fill('새 총괄');
+        await form.getByLabel('권한').selectOption('owner');
+        assert.equal(await form.getByLabel('소속 센터(센터 관리자만)').isDisabled(), true);
+        await form.getByRole('button', { name: '사전 등록' }).click();
+        await page.getByText('사전 등록했습니다.', { exact: false }).first().waitFor();
+        await settle(5);
+        assert.deepEqual(fn('pre_approve')[0], { action: 'pre_approve', email: 'newowner@example.test', name: '새 총괄', role: 'owner', center_id: null });
+        assert.equal(await form.getByLabel('권한').inputValue(), 'manager', '등록 뒤 권한이 기본값(센터 관리자)으로 돌아가야 함');
+        await form.getByLabel('Google 계정 이메일').fill('songdo2@example.test');
+        await form.getByLabel('이름(화면 표시용)').fill('송도 강사');
+        await form.getByLabel('소속 센터(센터 관리자만)').selectOption('songdo');
+        await form.getByRole('button', { name: '사전 등록' }).click();
+        await settle(6);
+        assert.deepEqual(fn('pre_approve')[1], { action: 'pre_approve', email: 'songdo2@example.test', name: '송도 강사', role: 'manager', center_id: 'songdo' });
+        // 사전 등록 대기(첫 로그인 전) 목록 · [취소]
+        const pre = page.locator('[data-pre-card="pre@example.test"]');
+        assert.deepEqual(await pre.locator('.adm-badge').allTextContents(), ['청라센터 관리자', '첫 로그인 전']);
+        await page.locator('[data-acc-pre]').screenshot({ path: path.join(OUT, `google-accounts-pre-${width}.png`) });
+        await form.screenshot({ path: path.join(OUT, `google-accounts-pre-form-${width}.png`) });
+        await pre.getByRole('button', { name: '취소' }).click();
+        await page.getByText('사전 등록을 취소했습니다.').waitFor();
+        await settle(7);
+        assert.deepEqual(fn('cancel_pre_approve')[0], { action: 'cancel_pre_approve', email: 'pre@example.test' });
+
+        // ③ 관리자 목록: 꼬리표 · 나 · 마스터 보호(단추 없음)
+        const card = (email) => page.locator(`[data-admin-card="${email}"]`);
+        assert.deepEqual(await card(OWNER.email).locator('.adm-badge').allTextContents(), ['총괄 관리자', '나']);
+        assert.deepEqual(await card(MASTER.email).locator('.adm-badge').allTextContents(), ['총괄 관리자', '마스터']);
+        assert.deepEqual(await card(MANAGER.email).locator('.adm-badge').allTextContents(), ['송도센터 관리자']);
+        assert.deepEqual(await card(OFF.email).locator('.adm-badge').allTextContents(), ['김포한강센터 관리자', '비활성']);
+        for (const email of [OWNER.email, MASTER.email]) {
+          assert.equal(await card(email).locator('button, select').count(), 0, `${email}: 보호 계정에 권한 · 비활성화 단추가 있음`);
+        }
+        await card(MASTER.email).getByText('마스터 계정은 권한을 바꾸거나 비활성화할 수 없습니다.').waitFor();
+        await card(OWNER.email).getByText('내 계정의 권한은 다른 총괄 관리자가 바꿉니다.').waitFor();
+        await page.locator('[data-acc-admins]').screenshot({ path: path.join(OUT, `google-accounts-list-${width}.png`) });
+        // 그대로 저장 → 바뀐 것 없음(요청 없음)
+        const mgr = card(MANAGER.email);
+        await mgr.getByRole('button', { name: '권한 저장' }).click();
+        await mgr.getByText('바뀐 권한이 없습니다.').waitFor();
+        assert.equal(fn('update').length, 0);
+        // 센터 관리자 → 총괄 관리자(센터 null)
+        await mgr.getByLabel('권한').selectOption('owner');
+        await mgr.getByRole('button', { name: '권한 저장' }).click();
+        await page.getByText('권한을 바꿨습니다.').first().waitFor();
+        await settle(8);
+        assert.deepEqual(fn('update')[0], { action: 'update', user_id: MANAGER.id, role: 'owner', center_id: null });
+        // 센터만 바꾸기
+        await card(OFF.email).getByLabel('소속 센터(센터 관리자만)').selectOption('sanbon');
+        await card(OFF.email).getByRole('button', { name: '권한 저장' }).click();
+        await settle(9);
+        assert.deepEqual(fn('update')[1], { action: 'update', user_id: OFF.id, role: 'manager', center_id: 'sanbon' });
+        // 비활성 계정 다시 활성화
+        await card(OFF.email).getByRole('button', { name: '다시 활성화' }).click();
+        await page.getByText('다시 활성화했습니다.').waitFor();
+        await settle(10);
+        assert.deepEqual(fn('enable')[0], { action: 'enable', user_id: OFF.id });
+        // 서버 거절(보호): 카드 안 단추 줄 아래 글
+        await card(MANAGER.email).getByRole('button', { name: '비활성화' }).click();
+        await card(MANAGER.email).locator('[data-card-error]').getByText('보호된 관리자 계정이라 바꿀 수 없습니다', { exact: false }).waitFor();
+        assert.equal(fn('disable')[0].user_id, MANAGER.id);
+        // 예전 초대 메일 · 비밀번호 흔적 없음
+        assert.equal(fn('invite').length, 0);
+        const text = await page.locator('[data-admin-body]').innerText();
+        assert.doesNotMatch(text, /초대 메일|비밀번호|통합 관리자/);
+        await checkScreen(page, `관리자 계정 조작 뒤 ${width}`, width);
+        await page.screenshot({ path: path.join(OUT, `google-accounts-${width}.png`), fullPage: true });
+        await page.context().close();
+      }
     });
 
     for (const width of [360, 1280]) {
@@ -948,10 +1064,16 @@ async function main() {
         await mock(page, ref, {
           admin: OWNER,
           tables: { posts: [reviewRow(71, 'draft', { title: '[가짜] 편집 시험 공지' })] },
-          functions: { list: () => ({ admins: [{ ...OWNER, created_at: null, last_sign_in_at: null, invited_at: null, confirmed: true, disabled: false }] }) },
+          functions: { list: () => ({ admins: [{ ...OWNER, created_at: null, last_sign_in_at: null, invited_at: null, confirmed: true, disabled: false, is_master: true }] }) },
         });
         await page.goto(`${BASE}/admin/accounts/`);
         await page.locator('.adm-list').getByText(OWNER.email).waitFor();
+        // 빈 목록 문구 두 꼴(D8) · 마스터 본인 카드는 "다른 총괄 관리자가 바꿉니다"가 아니라 마스터 안내(서버 · DB 도 마스터 변경을 막는다)
+        await page.locator('[data-acc-pending]').getByText('아직 승인 대기 요청이 없습니다.').waitFor();
+        await page.locator('[data-acc-pre]').getByText('아직 사전 등록이 없습니다.').waitFor();
+        const selfMaster = page.locator(`[data-admin-card="${OWNER.email}"]`);
+        await selfMaster.getByText('마스터 계정은 권한을 바꾸거나 비활성화할 수 없습니다.').waitFor();
+        assert.equal(await selfMaster.getByText('다른 총괄 관리자가 바꿉니다', { exact: false }).count(), 0, '마스터 본인 카드에 다른 총괄 관리자가 바꾼다는 안내');
         // 건수 배지가 뒤늦게 나타나 뒤 메뉴를 밀어도 지금 화면 메뉴가 메뉴 칸 안에 다 보인다
         await page.locator('[data-review-count]').waitFor({ state: 'visible' });
         const nav = page.locator('[data-admin-nav]');
@@ -2184,89 +2306,167 @@ async function main() {
         await checkScreen(page, `운영실 대시보드 ${width}`, width);
         await page.screenshot({ path: path.join(OUT, `review-manager-dashboard-${width}.png`), fullPage: true });
         await page.goto(`${BASE}/admin/review/`);
-        await page.getByText('통합 관리자만 쓸 수 있는 화면입니다').waitFor();
+        await page.getByText('총괄 관리자만 쓸 수 있는 화면입니다').waitFor();
         assert.equal(log.filter((l) => l.method === 'GET' && l.table === 'posts').length, 0, '운영실이 확인 대기 목록을 조회함');
       });
     }
 
-    await scenario('로그인: 빈 칸 안내 · 틀린 비밀번호 안내 · 관리자 아니면 로그아웃 · 성공하면 next 로(외부 주소는 /admin/)', async () => {
-      /** 로그인 요청(token)에 답하는 가짜 Auth. password 가 맞으면 세션, 아니면 400. admins 조회는 adminRows 로 답한다. */
-      const setup = async (page, { adminRows }) => {
-        const log = await mock(page, ref, {});
-        const auth = [];
-        await page.unroute(api('auth'));
-        await page.route(api('auth'), (route) => {
-          const req = route.request();
-          const url = new URL(req.url());
-          auth.push({ path: url.pathname, grant: url.searchParams.get('grant_type'), body: req.postData() ? JSON.parse(req.postData()) : null });
-          if (url.pathname.endsWith('/logout')) return route.fulfill({ status: 204, body: '' });
-          const body = JSON.parse(req.postData() ?? '{}');
-          if (body.password !== 'fake-password-123') {
-            return route.fulfill({ status: 400, json: { code: 400, error_code: 'invalid_credentials', msg: 'Invalid login credentials' } });
-          }
-          return route.fulfill({ json: fakeSession(MANAGER) });
-        });
-        await page.unroute(api('rest'));
-        await page.route(api('rest'), (route) => {
-          const accept = route.request().headers()['accept'] ?? '';
-          if (accept.includes('vnd.pgrst.object')) {
-            return adminRows.length ? route.fulfill({ json: adminRows[0] }) : route.fulfill({ status: 406, json: { code: 'PGRST116' } });
-          }
-          return route.fulfill({ json: adminRows });
-        });
-        return { log, auth };
-      };
+    /** Google 에서 돌아온 계정의 claim 결과별 화면(로그인 화면에서 단추를 눌러 왕복) */
+    const googleLogin = async (width, { claim, admin = null, user = null, request = null, oauthError = null, next = null }) => {
+      const page = await newPage(width);
+      const log = await mock(page, ref, {
+        admin,
+        oauth: user ?? true,
+        oauthError,
+        functions: { claim: () => claim, request_access: request ?? (() => ({ status: 'pending', email: user?.email })) },
+      });
+      await page.goto(`${BASE}/admin/login/${next ? `?next=${encodeURIComponent(next)}` : ''}`);
+      return { page, log };
+    };
+    const STRANGER = { id: '00000000-0000-0000-0000-0000000000f1', email: 'newbie@example.test' };
+    const fnCalls = (log, action) => log.filter((l) => l.method === 'FN' && l.body.action === action).map((l) => l.body);
 
-      for (const width of [360, 1440]) {
-        const page = await newPage(width);
-        const { auth } = await setup(page, { adminRows: [{ id: MANAGER.id }] });
-        await page.goto(`${BASE}/admin/login/?next=${encodeURIComponent('/admin/inquiries/')}`);
-        await page.getByRole('button', { name: '로그인', exact: true }).click();
-        await page.getByText('이메일과 비밀번호를 입력하세요.').waitFor();
-        assert.equal(auth.length, 0, '빈 칸인데 로그인 요청이 갔습니다');
-        assert.equal(new URL(page.url()).search.includes('password'), false, '비밀번호가 주소에 실렸습니다(폼 기본 제출)');
-        // 빈 칸마다 바로 아래 오류 글(aria-describedby) · 첫 빈 칸 초점 · 고치면 사라짐(관리자 입력 화면 오류 통일 2026-12-15)
-        assert.deepEqual(await page.locator('.adm-field__error').allTextContents(), ['이메일을 입력하세요.', '비밀번호를 입력하세요.']);
-        assert.equal(await page.evaluate(() => document.activeElement?.id), 'login-email');
-        const emailErr = await page.locator('#login-email').getAttribute('aria-describedby');
-        assert.equal(await page.locator(`#${emailErr}`).textContent(), '이메일을 입력하세요.');
-        assert.equal(await page.locator('#login-email').getAttribute('aria-invalid'), 'true');
-        await page.getByLabel('이메일').first().fill('manager@example.test');
-        assert.deepEqual(await page.locator('.adm-field__error').allTextContents(), ['비밀번호를 입력하세요.'], '고친 칸의 오류 글은 바로 사라진다');
-        assert.equal(await page.locator('#login-email').getAttribute('aria-invalid'), null);
-        await page.getByLabel('비밀번호 (필수)', { exact: true }).fill('wrong-password');
-        await page.getByRole('button', { name: '로그인', exact: true }).click();
-        await page.getByText('이메일 또는 비밀번호가 맞지 않습니다.').waitFor();
-        assert.equal(await page.getByRole('button', { name: '로그인', exact: true }).isEnabled(), true, '실패 뒤 다시 누를 수 있어야 함');
-        assert.equal(await page.locator('[data-login-already]').isHidden(), true);
-        await checkScreen(page, `로그인 실패 ${width}`, width);
-        await page.getByLabel('비밀번호 (필수)', { exact: true }).fill('fake-password-123');
-        await page.getByRole('button', { name: '로그인', exact: true }).click();
+    await scenario('로그인: Google 단추 하나(이메일 · 비밀번호 · 재설정 없음) → Google(select_account · 돌아올 주소) → claim approved → next 로(외부 주소는 /admin/)', async () => {
+      for (const width of [360, 1280]) {
+        const { page, log } = await googleLogin(width, { admin: MANAGER, claim: { status: 'approved', admin: { ...MANAGER, is_master: false } }, next: '/admin/inquiries/' });
+        const google = page.getByRole('button', { name: 'Google 계정으로 로그인' });
+        await google.waitFor();
+        assert.equal(await page.locator('input[type="password"], input[type="email"], details, [data-reset-form]').count(), 0, '비밀번호 · 이메일 칸이나 재설정이 남아 있음');
+        await page.getByText('승인된 Google 계정으로 로그인하세요.', { exact: false }).waitFor();
+        await page.getByText('관리자 계정은 총괄 관리자가 승인한 Google 계정만 로그인할 수 있습니다.').waitFor();
+        const box = await google.boundingBox();
+        assert.ok(box.height >= 44, `Google 단추 높이 ${box.height}px`);
+        await checkScreen(page, `로그인 기본 ${width}`, width);
+        await page.screenshot({ path: path.join(OUT, `google-login-start-${width}.png`), fullPage: true });
+        await google.click();
         await page.waitForURL(`${BASE}/admin/inquiries/`);
-        const tokenCalls = auth.filter((a) => a.grant === 'password');
-        assert.equal(tokenCalls.length, 2);
-        assert.equal(tokenCalls[1].body.email, 'manager@example.test');
+        assert.equal(log.oauth.length, 1, 'Google 로그인 주소를 열지 않았습니다');
+        assert.equal(log.oauth[0].provider, 'google');
+        assert.equal(log.oauth[0].prompt, 'select_account');
+        assert.equal(log.oauth[0].redirect_to, `${BASE}/admin/login/`);
+        assert.equal(fnCalls(log, 'claim').length, 1);
+        assert.equal(log.logouts, 0, '승인된 계정을 로그아웃했습니다');
+        // 대시보드 쪽 머리글: 센터 관리자 표기
+        await page.locator('[data-admin-user]:not([hidden])').getByText('송도센터 관리자').waitFor();
+        await page.context().close();
       }
-
       // 다른 사이트 주소로 보내는 next 는 무시하고 /admin/ 으로
-      const evil = await newPage();
-      await setup(evil, { adminRows: [{ id: MANAGER.id }] });
-      await evil.goto(`${BASE}/admin/login/?next=${encodeURIComponent('//evil.example/')}`);
-      await evil.getByLabel('이메일').first().fill('manager@example.test');
-      await evil.getByLabel('비밀번호 (필수)', { exact: true }).fill('fake-password-123');
-      await evil.getByRole('button', { name: '로그인', exact: true }).click();
+      const { page: evil } = await googleLogin(390, { admin: OWNER, claim: { status: 'approved', admin: { ...OWNER, is_master: false } }, next: '//evil.example/' });
+      await evil.getByRole('button', { name: 'Google 계정으로 로그인' }).click();
       await evil.waitForURL(`${BASE}/admin/`);
+      await evil.locator('[data-admin-user]:not([hidden])').getByText('총괄 관리자').waitFor();
+    });
 
-      // 비밀번호는 맞지만 admins 에 없는 계정: 로그아웃하고 권한 없음 안내, 이동하지 않음
-      const stranger = await newPage();
-      const s = await setup(stranger, { adminRows: [] });
-      await stranger.goto(`${BASE}/admin/login/`);
-      await stranger.getByLabel('이메일').first().fill('someone@example.test');
-      await stranger.getByLabel('비밀번호 (필수)', { exact: true }).fill('fake-password-123');
-      await stranger.getByRole('button', { name: '로그인', exact: true }).click();
-      await stranger.getByText('권한이 없습니다. 관리자로 등록된 계정이 아닙니다.').waitFor();
-      assert.ok(s.auth.some((a) => a.path.endsWith('/logout')), '관리자가 아닌 계정을 로그아웃하지 않았습니다');
-      assert.equal(new URL(stranger.url()).pathname, '/admin/login/');
+    await scenario('로그인: 처음 온 Google 계정 → 이름 확인 · 권한 요청 보내기 → 요청 안내 · 로그아웃 / 다른 계정으로', async () => {
+      for (const width of [360, 1280]) {
+        const { page, log } = await googleLogin(width, { user: STRANGER, claim: { status: 'unregistered', email: STRANGER.email, suggested_name: '구글 이름' } });
+        await page.getByRole('button', { name: 'Google 계정으로 로그인' }).click();
+        const form = page.locator('[data-request-form]');
+        await form.waitFor();
+        await page.getByRole('heading', { name: '관리자 권한 요청' }).waitFor();
+        await form.getByText(STRANGER.email).waitFor();
+        assert.equal(await page.getByLabel('이름(화면 표시용) (필수)').inputValue(), '구글 이름', 'Google 이름을 기본값으로');
+        assert.equal(await page.getByRole('button', { name: 'Google 계정으로 로그인' }).isHidden(), true);
+        assert.equal(new URL(page.url()).hash, '', '주소에 토큰이 남아 있음');
+        assert.equal(log.logouts, 0);
+        await checkScreen(page, `권한 요청 ${width}`, width);
+        await page.screenshot({ path: path.join(OUT, `google-login-request-${width}.png`), fullPage: true });
+        // 이름을 비우면 칸 바로 아래 글, 요청 없음
+        await page.getByLabel('이름(화면 표시용) (필수)').fill('');
+        await page.getByRole('button', { name: '권한 요청 보내기' }).click();
+        await form.locator('.adm-field__error').getByText('이름을 입력하세요.').waitFor();
+        assert.equal(fnCalls(log, 'request_access').length, 0);
+        await page.getByLabel('이름(화면 표시용) (필수)').fill('새 강사');
+        await page.getByRole('button', { name: '권한 요청 보내기' }).click();
+        await page.getByText('승인 요청을 보냈습니다. 총괄 관리자가 승인하면 바로 로그인할 수 있습니다.').waitFor();
+        assert.deepEqual(fnCalls(log, 'request_access'), [{ action: 'request_access', name: '새 강사' }]);
+        assert.equal(log.logouts, 1, '요청 뒤 로그아웃하지 않았습니다');
+        assert.equal(await page.locator('[data-login-request]').isHidden(), true);
+        await page.getByRole('button', { name: 'Google 계정으로 로그인' }).waitFor();
+        assert.equal(new URL(page.url()).pathname, '/admin/login/');
+        await checkScreen(page, `요청 보냄 ${width}`, width);
+        await page.screenshot({ path: path.join(OUT, `google-login-requested-${width}.png`), fullPage: true });
+        await page.context().close();
+      }
+      // 함수가 거절(예: 대기 50건 넘음): 단추 위 상자에 그 글, 로그인 유지(다시 보낼 수 있음)
+      const { page: busy, log: busyLog } = await googleLogin(390, {
+        user: STRANGER,
+        claim: { status: 'unregistered', email: STRANGER.email, suggested_name: '구글 이름' },
+        request: () => ({ http: 429, body: { error: '승인 대기 요청이 너무 많습니다. 총괄 관리자에게 직접 문의하세요.' } }),
+      });
+      await busy.getByRole('button', { name: 'Google 계정으로 로그인' }).click();
+      await busy.getByRole('button', { name: '권한 요청 보내기' }).click();
+      await busy.locator('[data-request-message]').getByText('승인 대기 요청이 너무 많습니다.', { exact: false }).waitFor();
+      assert.equal(busyLog.logouts, 0);
+      assert.equal(await busy.getByRole('button', { name: '권한 요청 보내기' }).isEnabled(), true);
+      // [다른 계정으로 로그인]: 로그아웃하고 첫 화면(단추)으로
+      await busy.getByRole('button', { name: '다른 계정으로 로그인(로그아웃)' }).click();
+      await busy.getByRole('button', { name: 'Google 계정으로 로그인' }).waitFor();
+      assert.equal(busyLog.logouts, 1);
+      assert.equal(await busy.locator('[data-login-request]').isHidden(), true);
+      // 권한 요청 칸에서 요청 · 로그아웃 없이 새로고침: "이미 로그인되어 있습니다" 안내 없이 로그아웃 · 첫 화면
+      const { page: again, log: againLog } = await googleLogin(390, { user: STRANGER, claim: { status: 'unregistered', email: STRANGER.email, suggested_name: '구글 이름' } });
+      await again.getByRole('button', { name: 'Google 계정으로 로그인' }).click();
+      await again.locator('[data-request-form]').waitFor();
+      assert.equal(againLog.logouts, 0);
+      await again.reload();
+      await again.getByRole('button', { name: 'Google 계정으로 로그인' }).waitFor();
+      for (let i = 0; i < 40 && againLog.logouts < 1; i += 1) await again.waitForTimeout(50);
+      assert.equal(againLog.logouts, 1, '새로고침 뒤 승인 전 계정을 로그아웃하지 않았습니다');
+      assert.equal(await again.locator('[data-login-already]').isHidden(), true, '승인 전 계정에 "이미 로그인됨" 안내');
+      assert.equal(await again.locator('[data-login-request]').isHidden(), true);
+    });
+
+    await scenario('로그인: 승인 대기 · 거절 · 비활성 Google 계정 → 안내 뒤 바로 로그아웃(관리자 화면으로 가지 않음)', async () => {
+      const cases = [
+        ['pending', { status: 'pending', email: STRANGER.email }, '이미 승인 대기 중입니다. 총괄 관리자가 승인한 뒤 다시 로그인하세요.'],
+        ['rejected', { status: 'rejected', email: STRANGER.email }, '승인이 거절된 계정입니다. 총괄 관리자에게 문의하세요.'],
+        ['disabled', { status: 'disabled' }, '비활성화된 계정입니다. 총괄 관리자에게 문의하세요.'],
+      ];
+      for (const width of [360, 1280]) {
+        for (const [key, claim, text] of cases) {
+          const { page, log } = await googleLogin(width, { user: STRANGER, claim });
+          await page.getByRole('button', { name: 'Google 계정으로 로그인' }).click();
+          await page.getByText(text).waitFor();
+          for (let i = 0; i < 40 && log.logouts < 1; i += 1) await page.waitForTimeout(50);
+          assert.equal(log.logouts, 1, `${key}: 로그아웃하지 않았습니다`);
+          assert.equal(new URL(page.url()).pathname, '/admin/login/');
+          assert.equal(await page.locator('[data-login-request]').isHidden(), true);
+          await page.getByRole('button', { name: 'Google 계정으로 로그인' }).waitFor();
+          const stored = await page.evaluate((k) => localStorage.getItem(k), `sb-${ref}-auth-token`);
+          assert.equal(stored, null, `${key}: 세션이 남아 있음`);
+          if (key === 'pending') {
+            await checkScreen(page, `승인 대기 ${width}`, width);
+            await page.screenshot({ path: path.join(OUT, `google-login-pending-${width}.png`), fullPage: true });
+          }
+          await page.context().close();
+        }
+      }
+      // claim 이 실패(Google 계정이 아님 403 등): 함수 글 그대로 · 로그아웃
+      const { page, log } = await googleLogin(390, { user: STRANGER, claim: { http: 403, body: { error: 'Google 계정으로 로그인한 경우에만 쓸 수 있습니다.' } } });
+      await page.getByRole('button', { name: 'Google 계정으로 로그인' }).click();
+      await page.getByText('Google 계정으로 로그인한 경우에만 쓸 수 있습니다.').waitFor();
+      for (let i = 0; i < 40 && log.logouts < 1; i += 1) await page.waitForTimeout(50);
+      assert.equal(log.logouts, 1);
+    });
+
+    await scenario('로그인: Google 에서 취소 · 오류로 돌아옴 → 한국어 안내(영어 원문 없음) · claim 없음', async () => {
+      const { page, log } = await googleLogin(360, { user: STRANGER, claim: { status: 'approved' }, oauthError: { error: 'access_denied', error_description: 'The user denied the request' } });
+      await page.getByRole('button', { name: 'Google 계정으로 로그인' }).click();
+      await page.getByText('Google 로그인을 취소했습니다. 다시 하려면 아래 단추를 누르세요.').waitFor();
+      assert.equal(await page.getByText('denied', { exact: false }).count(), 0, '영어 원문이 보임');
+      assert.equal(fnCalls(log, 'claim').length, 0);
+      await checkScreen(page, '로그인 취소 360', 360);
+    });
+
+    await scenario('관리자 화면: 승인되지 않은 Google 계정이 주소로 바로 오면 권한 요청 안내 · 로그아웃 단추', async () => {
+      const page = await newPage(360);
+      await mock(page, ref, { admin: { ...MANAGER, id: 'no-row' } });
+      await page.unroute(api('rest'));
+      await page.route(api('rest'), (route) => route.fulfill({ json: [] }));
+      await page.goto(`${BASE}/admin/`);
+      await page.getByText('이 Google 계정은 아직 관리자로 승인되지 않았습니다.', { exact: false }).waitFor();
+      await page.getByRole('button', { name: '로그아웃' }).waitFor();
     });
 
     await scenario('로그인: 이미 로그인된 상태면 안내와 관리자 화면 링크', async () => {
@@ -2275,58 +2475,6 @@ async function main() {
       await page.goto(`${BASE}/admin/login/`);
       await page.locator('[data-login-already]:not([hidden])').waitFor();
       assert.equal(await page.locator('[data-login-already] a').getAttribute('href'), '/admin/');
-    });
-
-    await scenario('비밀번호 재설정: 링크(세션) 없음 → 만료 안내, 폼 숨김', async () => {
-      for (const width of [360, 1440]) {
-        const page = await newPage(width);
-        await mock(page, ref, {});
-        await page.goto(`${BASE}/admin/reset/`);
-        await page.locator('[data-newpw-invalid]:not([hidden])').waitFor();
-        assert.equal(await page.locator('[data-newpw-form]').isHidden(), true);
-        assert.equal(await page.getByRole('link', { name: '로그인 화면으로' }).getAttribute('href'), '/admin/login/');
-        await page.screenshot({ path: path.join(OUT, `reset-invalid-${width}.png`), fullPage: true });
-        await checkScreen(page, `재설정 만료 ${width}`, width);
-      }
-    });
-
-    await scenario('비밀번호 재설정: 링크 세션 → 10자 미만·불일치 막기 → 새 비밀번호 저장 → 대시보드로', async () => {
-      for (const width of [360, 1440]) {
-        const page = await newPage(width);
-        await mock(page, ref, { admin: MANAGER });
-        const updates = [];
-        page.on('request', (req) => {
-          if (req.method() === 'PUT' && /\/auth\/v1\/user$/.test(new URL(req.url()).pathname)) updates.push(JSON.parse(req.postData() ?? '{}'));
-        });
-        await page.goto(`${BASE}/admin/reset/`);
-        const form = page.locator('[data-newpw-form]:not([hidden])');
-        await form.waitFor();
-        assert.equal(await page.locator('[data-newpw-invalid]').isHidden(), true);
-        await checkScreen(page, `재설정 폼 ${width}`, width);
-        await page.getByLabel('새 비밀번호 (필수)', { exact: true }).fill('short');
-        await page.getByLabel('새 비밀번호 확인').fill('short');
-        await page.getByRole('button', { name: '비밀번호 저장' }).click();
-        await page.locator('[data-field-error]').getByText('비밀번호는 10자 이상이어야 합니다.').waitFor();
-        await page.getByLabel('새 비밀번호 (필수)', { exact: true }).fill('fake-password-123');
-        await page.getByLabel('새 비밀번호 확인').fill('fake-password-124');
-        await page.getByRole('button', { name: '비밀번호 저장' }).click();
-        await page.locator('[data-field-error]').getByText('두 비밀번호가 같지 않습니다.').waitFor();
-        assert.equal(updates.length, 0, '검사를 통과하지 않았는데 비밀번호 변경 요청이 갔습니다');
-        await page.screenshot({ path: path.join(OUT, `reset-form-${width}.png`), fullPage: true });
-        await page.getByLabel('새 비밀번호 확인').fill('fake-password-123');
-        await page.getByRole('button', { name: '비밀번호 저장' }).click();
-        await page.waitForURL(`${BASE}/admin/`);
-        assert.equal(updates.length, 1);
-        assert.equal(updates[0].password, 'fake-password-123');
-      }
-    });
-
-    await scenario('비밀번호 재설정: 링크 오류(만료된 링크) → 세션이 있어도 만료 안내', async () => {
-      const page = await newPage();
-      await mock(page, ref, { admin: MANAGER });
-      await page.goto(`${BASE}/admin/reset/#error=access_denied&error_code=otp_expired&error_description=Email+link+is+invalid+or+has+expired`);
-      await page.locator('[data-newpw-invalid]:not([hidden])').waitFor();
-      assert.equal(await page.locator('[data-newpw-form]').isHidden(), true);
     });
 
     // 설명회·간담회 5단계 화면 ② · ④ · ⑤(event.e2e.mjs, 캡처 reports/event/)

@@ -158,23 +158,54 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-header
  * 9단계 합격 실적(result_entries · result_entry_totals · result_settings, rpc result_entries_private): verify/fake-results.mjs 가
  *        로그인한 관리자 기준으로 답한다 — 칸 권한(16칸 밖 · select=* 42501) · RLS · 고른 칸만 · 여러 줄 넣기/공개(id=in.) 한 거래 ·
  *        고친 시각 조건 · 트리거 · 제약. 쓰기는 tables 에 바로 반영된다(keepInserts 와 무관). tables 에 열쇠가 없으면 표 없음(404 PGRST205).
+ * oauth: Google 로그인 흉내(Item 149). true 면 admin, 객체({ id, email })면 그 계정이 Google 에서 돌아온다. 처음에는 세션이 없고,
+ *        /auth/v1/authorize(signInWithOAuth 가 여는 주소)를 가로채 log.oauth 에 쿼리를 남긴 뒤 redirect_to 로 #access_token=… 을
+ *        붙여 돌려보낸다(supabase-js implicit 흐름이 주소에서 세션을 읽음). oauthError({ error, error_description })면 토큰 대신 오류.
+ *        로그아웃(/logout)은 log.logouts 에 센다.
+ * invite-admin: functions[action](body) 이 본문(HTTP 200), 또는 { http: 상태, body: 본문 } 을 돌려준다(거절 · 보호 응답 흉내).
  * requestedBy: posts_guard 처럼 → pending 으로 바뀔 때 requested_by 를 로그인한 관리자 id 로 적는다(db-rules.mjs — 기본은 적지 않음).
  */
-export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false, missingRpc = [], requestedBy = false } = {}) {
+export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false, missingRpc = [], requestedBy = false, oauth = null, oauthError = null } = {}) {
   const log = [];
   let tick = 0;
   const files = new Map();
   log.files = files;
-  if (admin) {
+  log.oauth = [];
+  log.logouts = 0;
+  const oauthUser = oauth === true ? admin : oauth;
+  if (admin && !oauth) {
     const session = fakeSession(admin);
     await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [`sb-${ref}-auth-token`, JSON.stringify(session)]);
   }
 
   await page.route(api('auth'), (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname.endsWith('/user')) return route.fulfill({ json: fakeSession(admin).user });
-    if (url.pathname.endsWith('/logout')) return route.fulfill({ status: 204, body: '' });
-    return route.fulfill({ json: fakeSession(admin) });
+    const who = oauthUser ?? admin;
+    // Google 로그인(signInWithOAuth 가 여는 주소): 쿼리를 남기고 redirect_to 로 토큰(또는 오류)을 붙여 돌려보낸다
+    if (url.pathname.endsWith('/authorize')) {
+      log.oauth.push(Object.fromEntries(url.searchParams));
+      const back = new URL(url.searchParams.get('redirect_to') ?? '/');
+      if (oauthError) back.hash = new URLSearchParams(oauthError).toString();
+      else {
+        const sess = fakeSession(who);
+        back.hash = new URLSearchParams({
+          access_token: sess.access_token,
+          expires_in: '3600',
+          expires_at: String(sess.expires_at),
+          refresh_token: sess.refresh_token,
+          token_type: 'bearer',
+          provider_token: 'fake-google',
+        }).toString();
+      }
+      return route.fulfill({ status: 302, headers: { location: back.toString() }, body: '' });
+    }
+    if (url.pathname.endsWith('/logout')) {
+      log.logouts += 1;
+      return route.fulfill({ status: 204, body: '' });
+    }
+    if (!who) return route.fulfill({ status: 401, json: { code: 401, error_code: 'no_authorization', msg: 'no session' } });
+    if (url.pathname.endsWith('/user')) return route.fulfill({ json: fakeSession(who).user });
+    return route.fulfill({ json: fakeSession(who) });
   });
 
   await page.route(api('rest'), async (route) => {
@@ -358,7 +389,10 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     log.push({ method: 'FN', table: 'invite-admin', search: '', body });
     const handler = functions[body.action];
     if (!handler) return route.fulfill({ status: 400, json: { error: 'unknown action' } });
-    return route.fulfill({ json: handler(body) });
+    // { http: 상태, body: 본문 } 이면 그 상태로(함수의 거절 · 보호 응답 흉내), 아니면 200
+    const out = handler(body);
+    const wrapped = out && typeof out === 'object' && 'http' in out;
+    return route.fulfill({ status: wrapped ? out.http : 200, headers: CORS, json: wrapped ? out.body : out });
   });
 
   return log;
