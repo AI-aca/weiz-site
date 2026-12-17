@@ -339,7 +339,34 @@ const CONFLICT = '다른 곳에서 먼저 바뀌었습니다. 덮어쓰지 않�
  * 5D 함수 흉내(security invoker — RLS · 트리거를 부른 사람 기준으로): 표의 복사본에서 돌리고, 모두 통과하면(짝 검사 포함) 표에 반영한다.
  * 돌려줌: { data } 또는 { error: { code, message } }(이때 표는 그대로 — 한 거래가 통째로 취소된 것과 같다).
  */
+/**
+ * media_referenced(supabase/media-referenced.sql): 넘긴 주소 가운데 어느 글에라도(센터 · 상태 무관 — security definer) 붙은 것만.
+ * 관리자만(아니면 42501), 200개 넘으면 22023. 견주기는 보관함 경로(쿼리 뗌 · 디코드).
+ */
+function mediaReferenced({ args, admin, tables }) {
+  if (!admin) return { error: { code: '42501', message: 'media_referenced: 관리자만' } };
+  const urls = Array.isArray(args.urls) ? args.urls : [];
+  if (urls.length > 200) return { error: { code: '22023', message: 'media_referenced: 200개까지' } };
+  const path = (u) => {
+    const i = typeof u === 'string' ? u.indexOf('/storage/v1/object/public/media/') : -1;
+    if (i < 0) return null;
+    try {
+      return decodeURIComponent(u.slice(i + 32).split('?')[0]);
+    } catch {
+      return null;
+    }
+  };
+  const used = new Set();
+  for (const p of tables.posts ?? []) {
+    for (const v of [p.cover_url, ...(p.images ?? []).flatMap((x) => [x?.url, x?.thumb]), ...(p.attachments ?? []).map((x) => x?.url)]) {
+      const k = path(v);
+      if (k) used.add(k);
+    }
+  }
+  return { data: [...new Set(urls.filter((u) => path(u) !== null && used.has(path(u))))].sort() };
+}
 export function rpcCall({ fn, args, admin, tables, now }) {
+  if (fn === 'media_referenced') return mediaReferenced({ args, admin, tables });
   // 9단계 실명 함수(security definer, 읽기만): verify/fake-results.mjs
   const fixed = resultRpc({ fn, args, admin, tables });
   if (fixed) return fixed;

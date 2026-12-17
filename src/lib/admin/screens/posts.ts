@@ -43,7 +43,7 @@ import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
-import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText } from '../publish-check';
+import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, rosterNeedsFix, rosterSummary, rosterSummaryLine, verdictText, type CheckKind } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import { LEFT_TEXT, leftLine, leftoverHits, loadAiSources } from '../ai-sources';
 import { CONCEPT_GATE_TEXT, PHOTO_GATE_TEXT, conceptPending, maskedPhotos, notebookPost, photoGate, templateGate, whubImage, writeOpens, type PhotoGateResult } from '../template-gate';
@@ -66,6 +66,8 @@ import {
 } from '../review';
 
 type Row = Record<string, unknown> & { id: number };
+/** 글쓰기 화면 [확인 요청]에서 막는 검사(그 밖의 검사는 목록에 보이기만 하고 [공개] 때 막는다) */
+const REQUEST_BLOCKS: ReadonlySet<CheckKind> = new Set<CheckKind>(['person_name', 'roster_name', 'roster_score']);
 
 const PAGE = 20;
 const LIST_COLUMNS =
@@ -365,6 +367,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     const fresh = new Set<string>(restore?.fresh ?? []);
     let dirty = restore !== null;
     let savedLocally = false;
+    /** 본문 아래 명단 요약 한 줄(명단 글만 — syncRoster) */
+    let rosterLine: HTMLElement | null = null;
     /** 고친 내용을 기기에 보관하지 못했다(저장소를 못 씀) — 창 닫기 경고 */
     let storeFailed = false;
     const status: ReviewStatus = statusOf(row);
@@ -537,6 +541,10 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     });
     const bodyArea = bodyBox.area;
     form.append(bodyBox.el);
+    // 내신 우수자 명단 요약 한 줄(본문에 명단 블록이 있을 때만) — 확인 대기 화면 자동 검사와 같은 함수 · 같은 문구(rosterSummary). 본문을 고치면 changed() 가 다시 잰다
+    rosterLine = h('p', { class: 'adm-help', hidden: true, 'data-edit-roster-summary': '' });
+    bodyArea.after(rosterLine);
+    syncRoster();
 
     // ── 학급개설안내: 반 목록(../editor/classes.ts). 틀을 고르면 보인다.
     let classes: ClassPanel | null = null;
@@ -889,7 +897,15 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         ? `이 기기에 자동 보관 ${formatDateTime(new Date(draft.savedAt).toISOString()).slice(-5)} · ${KEEP_NOTE} · 서버에는 저장 전`
         : '';
     };
+    function syncRoster(): void {
+      if (!rosterLine) return;
+      const s = rosterSummary(bodyArea.value);
+      rosterLine.hidden = !s;
+      rosterLine.textContent = s ? rosterSummaryLine(s) : '';
+      rosterLine.dataset.state = rosterNeedsFix(s) ? 'warn' : 'done';
+    }
     function changed(): void {
+      syncRoster();
       dirty = true;
       errorBox.hidden = true;
       if (dropsReady) drops.update({ cover, images: photos.images(), files }, once);
@@ -993,8 +1009,11 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       const fields = postCheckFields(content);
       // 본문 "## [참고]" 소제목은 [참고] 상자로 그리는 글(수업 살펴보기)에서만 대괄호 확인에서 뺀다
       const allowConceptHeading = conceptPost({ type, template: content.template, category: content.category });
-      const hits = [...(request ? [] : publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase), allowConceptHeading })), ...(await nameHits(fields, names, row?.id))];
-      if (!redraw && gate.pass(hits)) return false;
+      // 목록은 실제로 돈 검사 그대로 그린다(확인 요청에도 공개 검사를 돌린다 — 돌지 않은 검사에 ✓ 를 그리지 않게).
+      // 막는 것: 공개는 모두, 확인 요청은 사람 이름 · 명단 줄(이름 꼴 · 90점 미만)만 — 다른 검사는 지금처럼 [공개] 때 막는다(docs/08 "자동 검사 · 사람 이름").
+      const hits = [...publishCheck(fields, { allowPhones: await centerPhones(ctx.supabase), allowConceptHeading }), ...(await nameHits(fields, names, row?.id))];
+      const gating = request ? hits.filter((x) => REQUEST_BLOCKS.has(x.kind)) : hits;
+      if (!redraw && gate.pass(gating)) return false;
       const fix = (x: { field: string; match: string }) => goNameFix(x.match, x.field);
       const ui = nameUi(names, { postId: () => row?.id, redraw: () => void blocked(content, request, true), fix, failed: fail });
       const report = h('div', { class: 'adm-check-report', 'data-check-report': '' }, h('p', { class: 'adm-check-report__t' }, '자동 검사'), checkList(hits, { names: ui }));
@@ -1005,7 +1024,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         return true;
       }
       // 문구(버튼 바로 위)로 스크롤한다. 걸린 문장 목록은 그 바로 위에 붙어 있다.
-      fail(request ? verdictText(hits).replace('공개하지 않았습니다', '확인 요청하지 않았습니다') : verdictText(hits));
+      fail(request ? verdictText(gating).replace('공개하지 않았습니다', '확인 요청하지 않았습니다') : verdictText(hits));
       return true;
     }
 

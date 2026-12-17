@@ -1372,13 +1372,30 @@ async function main() {
       });
     }
 
-    // ── 내신 우수자 명단(W-HUB exam_honors_list): 자동 검사 맨 위 요약 한 줄 · 가린 꼴이 아닌 이름은 확인 받고 한 번 더 누르면 공개 ──
+    // ── 내신 우수자 명단(W-HUB exam_honors_list): 자동 검사 맨 위 요약 한 줄 · 가린 꼴이 아닌 이름은 막음(한 번 더 눌러도 — 실명일 수 있어 이름 글자는 문구 · 목록에 적지 않음) ──
     const rosterBody = (rows) =>
       ['가짜 시험 우수자를 학년별로 소개합니다.', '', '::: 명단 펼침: 중1 · ' + rows.length + '명', '| 이름 | 학교 | 학년 | 점수 |', '| --- | --- | --- | --- |', ...rows.map((r) => `| ${r.join(' | ')} |`), ':::'].join('\n');
-    const ROSTER_CONFIRM = '명단에 가리지 않은 이름이 있습니다. 실제 이름이면 [고쳐서 공개]로 가리세요. 이름이 아니면 같은 버튼을 한 번 더 누르면 그대로 공개합니다.';
+    const ROSTER_NAME_FIX = '첫 글자와 끝 글자 말고는 모두 영문 대문자 O 로 바꿔 주세요(예: 김O현 · 이O · 남OO수).';
+    const ROSTER_NAME_TEXT = (where) => `명단에 가리지 않은 이름이 1개 있습니다(${where}). ${ROSTER_NAME_FIX}`;
+    const ROSTER_NAME_NOTE = `${ROSTER_NAME_FIX} 동그라미(○) · 숫자 0 · 소문자 o 는 가린 꼴로 보지 않습니다.`;
+    // 걸린 이름 글자가 자동 검사 목록 · 단추 위 문구 · 화면 읽기 알림 칸(aria-live · role=alert · status) · 콘솔 · 기기 저장소 열쇠 이름에 없는지
+    // (기기 저장소 값은 쓰던 글 그대로 보관하는 곳이라 본문 글자가 들어 있다 — 열쇠 이름만 본다)
+    const noNameIn = async (page, logs, name) => {
+      for (const sel of ['[data-check-report], [data-review-check]', '[data-post-error]', '[aria-live], [role="alert"], [role="status"]']) for (const t of await page.locator(sel).allTextContents()) assert.ok(!t.includes(name), `${sel} 에 걸린 이름 글자가 있습니다`);
+      assert.ok(!logs.some((l) => l.includes(name)), '콘솔에 걸린 이름 글자가 있습니다');
+      const keys = await page.evaluate(() => Object.keys(localStorage));
+      assert.ok(!keys.some((k) => k.includes(name)), '기기 저장소 열쇠 이름에 걸린 이름 글자가 있습니다');
+    };
+    const consoleOf = (page) => {
+      const logs = [];
+      page.on('console', (m) => logs.push(m.text()));
+      page.on('pageerror', (e) => logs.push(e.message));
+      return logs;
+    };
     for (const width of [360, 1440]) {
-      await scenario(`명단 글 자동 검사 ${width}px: 요약 한 줄(명단 몇 명 · 가린 이름 꼴 · 90점 미만) · 가린 꼴이 아닌 이름은 공개 단추 앞에서 확인`, async () => {
+      await scenario(`명단 글 자동 검사 ${width}px: 요약 한 줄(명단 몇 명 · 가린 이름 꼴 · 90점 미만) · 가린 꼴이 아닌 이름은 [공개] 막힘(두 번 눌러도)`, async () => {
         const page = await newPage(width);
+        const logs = consoleOf(page);
         const t = { posts: [], events: [], results: [] };
         const ok = [['가O진', '가짜중학교', '중1', '100'], ['나OO윤', '가짜제일중', '중1', '95.5'], ['다O', '가짜중학교', '중1', '90']];
         t.posts.push(
@@ -1399,19 +1416,22 @@ async function main() {
         await checkScreen(page, `명단 글 확인 ${width}`, width);
 
         await page.goto(`${BASE}/admin/review/#post-42`);
-        await page.locator('[data-review-check] [data-publish-check="confirm"]').waitFor();
+        await page.locator('[data-review-check] [data-publish-check="blocked"]').waitFor();
         assert.equal(await page.locator('[data-roster-summary]').textContent(), '명단 4명 · 가린 이름 꼴 안 맞음 1건 · 90점 미만 0명');
-        assert.deepEqual(await kinds(), ['roster-summary:warn', 'banned:done', 'privacy:done', 'placeholder:done', 'roster_name:warn']);
-        assert.deepEqual(await page.locator('[data-review-check] [data-check-hit]').allTextContents(), ['명단 "중1 · 4명" 4째 줄: 가나다']);
-        await page.getByRole('button', { name: '공개', exact: true }).click();
-        assert.equal(await page.locator('[data-post-error]').textContent(), ROSTER_CONFIRM);
-        assert.equal(patches().length, 0, '첫 누름에 공개되었습니다');
+        assert.deepEqual(await kinds(), ['roster-summary:warn', 'banned:done', 'privacy:done', 'placeholder:done', 'roster_name:bad']);
+        assert.deepEqual(await page.locator('[data-review-check] [data-check-hit]').allTextContents(), ['명단 "중1 · 4명" 4째 줄']);
+        assert.equal(await page.locator('[data-review-check] [data-check-note]').textContent(), ROSTER_NAME_NOTE);
+        // 예전에는 한 번 더 누르면 공개됐다(확인만) — 실명이 그대로 나갈 수 있어 90점 미만 줄과 같은 급으로 막는다
+        for (let i = 0; i < 2; i += 1) {
+          await page.getByRole('button', { name: '공개', exact: true }).click();
+          await page.locator('[data-post-error]:not([hidden])', { hasText: '가리지 않은 이름' }).waitFor();
+          assert.equal(await page.locator('[data-post-error]').textContent(), ROSTER_NAME_TEXT('중1 · 4명 4째 줄'));
+        }
+        assert.equal(patches().length, 0, '가린 꼴이 아닌 이름이 있는데 공개되었습니다');
+        await noNameIn(page, logs, '가나다');
         await page.waitForTimeout(300);
         await page.screenshot({ path: path.join(OUT, `review-roster-warn-${width}.png`), fullPage: true });
-        await checkScreen(page, `명단 이름 확인 ${width}`, width);
-        await page.getByRole('button', { name: '공개', exact: true }).click();
-        await page.getByText('공개했습니다.', { exact: false }).waitFor();
-        assert.deepEqual(patches().pop().body, { status: 'published' });
+        await checkScreen(page, `명단 이름 막힘 ${width}`, width);
       });
     }
 
@@ -1441,6 +1461,237 @@ async function main() {
         assert.equal(post.body.status, 'pending');
         assert.match(post.body.body, /거둔 학생들/);
         if (width === 360) await page.screenshot({ path: path.join(OUT, 'roster-direct-request-360.png'), fullPage: true });
+      });
+    }
+
+    // 원장님 규칙(2026-12-14) "90점 이상자만": 명단에 90점 미만 줄이 있으면 [확인 요청] · [고쳐서 공개] · [공개]를 막는다(한 번 더 눌러도).
+    // 운영실 편집 화면에도 명단 요약 한 줄(확인 화면과 같은 rosterSummary) — 본문을 고치면 따라 바뀐다. 흐름 점검 3차 항목 3.
+    const LOW = ['최O민', '가짜중학교', '중1', '85'];
+    const OK3 = [['가O진', '가짜중학교', '중1', '100'], ['나OO윤', '가짜제일중', '중1', '95.5'], ['다O', '가짜중학교', '중1', '90']];
+    const LOW_TEXT = '명단에 90점 미만 줄이 1개 있습니다(최O민 85점). 그 줄을 지우고 다시 눌러 주세요.';
+    for (const width of [360, 1280]) {
+      await scenario(`명단 90점 미만 ${width}px: 운영실 편집 요약 한 줄 · [확인 요청] 막힘(두 번 눌러도) → 줄 지우면 요청 / 원장님 85점 줄 넣어 [고쳐서 공개] · 확인 화면 [공개] 막힘`, async () => {
+        const page = await newPage(width);
+        const t = {
+          posts: [
+            reviewRow(51, 'draft', { type: 'story', category: '내신 우수자', consent_confirmed: true, author_id: MANAGER.id, return_reason: '[가짜] 점수를 다시 보세요.', reviewed_at: '2026-12-09T03:00:00Z', title: '가짜 시험 우수자 명단', summary: '가짜 시험 요약입니다.', body: rosterBody([...OK3, LOW]) }),
+          ],
+        };
+        const log = await mock(page, ref, { admin: MANAGER, tables: t });
+        const writes = () => log.filter((l) => l.table === 'posts' && (l.method === 'PATCH' || l.method === 'POST'));
+        await page.goto(`${BASE}/admin/stories/#edit-51`);
+        const line = page.locator('[data-edit-roster-summary]');
+        await line.waitFor();
+        assert.equal(await line.textContent(), '명단 4명 · 가린 이름 꼴 모두 맞음 · 90점 미만 1명');
+        assert.equal(await line.getAttribute('data-state'), 'warn');
+        await line.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(OUT, `roster-edit-summary-${width}.png`) });
+        const consent = page.getByLabel('본인·학부모 동의를 받았습니다.');
+        if (!(await consent.isChecked())) await consent.check();
+        const req = page.getByRole('button', { name: '확인 요청', exact: true });
+        for (let i = 0; i < 2; i += 1) {
+          await req.click();
+          await page.locator('[data-post-error]:not([hidden])', { hasText: '90점 미만' }).waitFor();
+          assert.equal(await page.locator('[data-post-error]').textContent(), LOW_TEXT);
+          assert.deepEqual(await page.locator('[data-check-report] [data-check-kind="roster_score"] [data-check-hit]').allTextContents(), ['명단 "중1 · 4명" 4째 줄: 최O민 85점']);
+        }
+        assert.equal(writes().length, 0, '90점 미만 줄이 있는데 저장 요청이 갔습니다');
+        await page.locator('[data-post-error]').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(OUT, `roster-low-request-${width}.png`), fullPage: true });
+        await checkScreen(page, `명단 90점 미만 확인 요청 ${width}`, width);
+        // 줄을 지우면 요약이 따라 바뀌고 확인 요청이 된다
+        const body = page.getByLabel('본문', { exact: true });
+        await body.fill(rosterBody(OK3));
+        assert.equal(await line.textContent(), '명단 3명 · 가린 이름 꼴 모두 맞음 · 90점 미만 0명');
+        assert.equal(await line.getAttribute('data-state'), 'done');
+        if (!(await consent.isChecked())) await consent.check();
+        await req.click();
+        await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+        assert.equal(writes().at(-1).body.status, 'pending');
+
+        // 원장님: 확인 대기 글을 편집 화면에서 열어 85점 줄을 넣고 [고쳐서 공개] → 막힘(두 번 눌러도)
+        const owner = await newPage(width);
+        const t2 = { posts: [reviewRow(52, 'pending', { type: 'story', category: '내신 우수자', consent_confirmed: true, author_id: MANAGER.id, requested_by: MANAGER.id, requested_at: '2026-12-09T01:00:00Z', title: '가짜 시험 우수자 명단', summary: '가짜 시험 요약입니다.', body: rosterBody(OK3) })], events: [], results: [] };
+        const olog = await mock(owner, ref, { admin: OWNER, tables: t2, counts: queueCounts(t2) });
+        const owrites = () => olog.filter((l) => l.table === 'posts' && l.method === 'PATCH');
+        await owner.goto(`${BASE}/admin/stories/#edit-52`);
+        await owner.locator('[data-edit-roster-summary]').waitFor();
+        // 명단 블록이 없는 본문이면 요약 줄이 숨는다
+        await owner.getByLabel('본문', { exact: true }).fill('[가짜] 명단 없는 글입니다.');
+        assert.equal(await owner.locator('[data-edit-roster-summary]').isVisible(), false);
+        await owner.getByLabel('본문', { exact: true }).fill(rosterBody([...OK3, LOW]));
+        assert.equal(await owner.locator('[data-edit-roster-summary]').textContent(), '명단 4명 · 가린 이름 꼴 모두 맞음 · 90점 미만 1명');
+        const fix = owner.locator('[data-post-actions] button', { hasText: '고쳐서 공개' });
+        for (let i = 0; i < 2; i += 1) {
+          await fix.click();
+          await owner.locator('[data-post-error]:not([hidden])', { hasText: '90점 미만' }).waitFor();
+          assert.equal(await owner.locator('[data-post-error]').textContent(), LOW_TEXT);
+        }
+        assert.equal(owrites().length, 0, '원장님 [고쳐서 공개]가 90점 미만 줄로 지나갔습니다');
+        await owner.screenshot({ path: path.join(OUT, `roster-low-fix-${width}.png`), fullPage: true });
+
+        // 확인 대기 화면 [공개]: 요약 노란 표시 + 막는 줄(!) · 한 번 더 눌러도 막힘
+        t2.posts[0].body = rosterBody([...OK3, LOW]);
+        await owner.goto(`${BASE}/admin/review/#post-52`);
+        await owner.locator('[data-review-check] [data-publish-check="blocked"]').waitFor();
+        assert.equal(await owner.locator('[data-roster-summary]').textContent(), '명단 4명 · 가린 이름 꼴 모두 맞음 · 90점 미만 1명');
+        assert.equal(await owner.locator('[data-review-check] [data-check-kind="roster_score"]').getAttribute('data-state'), 'bad');
+        const pub = owner.getByRole('button', { name: '공개', exact: true });
+        for (let i = 0; i < 2; i += 1) {
+          await pub.click();
+          await owner.locator('[data-post-error]:not([hidden])', { hasText: '90점 미만' }).waitFor();
+          assert.equal(await owner.locator('[data-post-error]').textContent(), LOW_TEXT);
+        }
+        assert.equal(owrites().length, 0, '확인 화면 [공개]가 90점 미만 줄로 지나갔습니다');
+        await owner.screenshot({ path: path.join(OUT, `roster-low-review-${width}.png`), fullPage: true });
+        await checkScreen(owner, `명단 90점 미만 확인 화면 ${width}`, width);
+      });
+    }
+
+    // 가린 꼴이 아닌 이름(김○현 · 김0현 · 김o현 · 남궁O수): 운영실 [확인 요청] · 원장님 [고쳐서 공개] 막힘(두 번 눌러도) · 문구 · 목록 · 콘솔에 이름 글자 없음.
+    // 90점 미만 줄과 함께인데 이름이 가린 꼴이 아니면 점수 줄도 이름 대신 줄 자리. 임시저장은 된다.
+    // [확인 요청] 목록은 실제로 돈 검사만 그린다(흐름 점검 3차 미확인 항목): 금지 문구 · 전화번호가 있으면 ✓ 가 아니라 걸림으로 보이고,
+    // 막는 것은 docs/08 대로 이름 줄(명단 이름 · 90점 미만 · 사람 이름) — 금지 문구 · 개인정보는 [공개] 때 막는다.
+    for (const width of [360, 1280]) {
+      await scenario(`명단 가린 꼴 아닌 이름 ${width}px: 운영실 [확인 요청] · 원장님 [고쳐서 공개] 막힘(두 번) · 이름 글자 안 적음 · 확인 요청 목록은 실제 검사 결과`, async () => {
+        const page = await newPage(width);
+        const logs = consoleOf(page);
+        const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+        const writes = () => log.filter((l) => l.table === 'posts' && (l.method === 'PATCH' || l.method === 'POST'));
+        const kinds = () => page.locator('[data-check-report] [data-check-kind]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check-kind')}:${e.getAttribute('data-state')}`));
+        await page.goto(`${BASE}/admin/stories/#new`);
+        await page.getByLabel('제목').waitFor();
+        await page.getByLabel('제목').fill('[가짜] 가짜 시험 우수자 명단');
+        await page.getByLabel('분류').selectOption('내신 우수자');
+        const body = page.getByLabel('본문', { exact: true });
+        await page.getByLabel('본인·학부모 동의를 받았습니다.').check();
+        const req = page.getByRole('button', { name: '확인 요청', exact: true });
+        const err = page.locator('[data-post-error]');
+        // 자주 틀리는 꼴 넷: 줄마다 막고 줄 자리만 보인다
+        for (const bad of ['김○현', '김0현', '김o현', '남궁O수']) {
+          await body.fill(rosterBody([OK3[0], [bad, '가짜중학교', '중1', '95'], ...OK3.slice(1)]));
+          for (let i = 0; i < 2; i += 1) {
+            await req.click();
+            await page.locator('[data-post-error]:not([hidden])', { hasText: '가리지 않은 이름' }).waitFor();
+            assert.equal(await err.textContent(), ROSTER_NAME_TEXT('중1 · 4명 2째 줄'), bad);
+          }
+          assert.deepEqual(await page.locator('[data-check-report] [data-check-kind="roster_name"] [data-check-hit]').allTextContents(), ['명단 "중1 · 4명" 2째 줄'], bad);
+          await noNameIn(page, logs, bad);
+        }
+        assert.equal(writes().length, 0, '가린 꼴이 아닌 이름이 있는데 확인 요청이 갔습니다');
+        assert.equal(await page.locator('[data-check-report] [data-check-kind="roster_name"] [data-check-note]').textContent(), ROSTER_NAME_NOTE);
+        await err.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(OUT, `roster-name-request-${width}.png`), fullPage: true });
+        await page.screenshot({ path: path.join(OUT, `roster-name-request-view-${width}.png`) });
+        await checkScreen(page, `명단 이름 확인 요청 ${width}`, width);
+
+        // 가린 꼴 아닌 이름 + 90점 미만 한 줄 + 금지 문구 · 전화번호: 목록은 실제 검사 결과(✓ 아님), 문구는 막는 명단 줄만, 점수 줄도 줄 자리
+        await body.fill(`[가짜] 우리는 ${BEST}의 학원입니다. 문의 010-1234-5678\n\n${rosterBody([...OK3, ['라마바', '가짜중학교', '중1', '85']])}`);
+        await req.click();
+        await page.locator('[data-post-error]:not([hidden])', { hasText: '90점 미만' }).waitFor();
+        assert.equal(await err.textContent(), `${ROSTER_NAME_TEXT('중1 · 4명 4째 줄')} 명단에 90점 미만 줄이 1개 있습니다(중1 · 4명 4째 줄 85점). 그 줄을 지우고 다시 눌러 주세요.`);
+        const k = await kinds();
+        for (const want of ['banned:bad', 'privacy:bad', 'roster_name:bad', 'roster_score:bad']) assert.ok(k.includes(want), `${want} 없음: ${k.join(', ')}`);
+        assert.ok(!k.includes('banned:done') && !k.includes('privacy:done'), '돌지 않은(걸린) 검사를 ✓ 로 그렸습니다');
+        assert.deepEqual(await page.locator('[data-check-report] [data-check-kind="roster_score"] [data-check-hit]').allTextContents(), ['명단 "중1 · 4명" 4째 줄: 85점']);
+        await noNameIn(page, logs, '라마바');
+        assert.equal(writes().length, 0);
+        await page.locator('[data-check-report]').scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(OUT, `roster-request-truthful-${width}.png`) });
+        // 임시저장은 된다(막는 검사는 공개 · 확인 요청 단추만)
+        await page.getByRole('button', { name: '임시저장', exact: true }).click();
+        await page.getByText('임시저장했습니다', { exact: false }).first().waitFor();
+        assert.equal(writes().at(-1).body.status, 'draft');
+        // 명단을 고치면(가린 꼴 · 90점 이상) 금지 문구 · 전화번호가 남아도 확인 요청은 간다 — docs/08: 다른 검사는 [공개] 때 막는다(원장님 확인 화면에서 걸림으로 보임)
+        await body.fill(`[가짜] 우리는 ${BEST}의 학원입니다. 문의 010-1234-5678\n\n${rosterBody(OK3)}`);
+        await req.click();
+        await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+        assert.equal(writes().at(-1).body.status, 'pending');
+
+        // 원장님: 확인 대기 글을 편집 화면에서 열어 가린 꼴이 아닌 이름 줄을 넣고 [고쳐서 공개] → 막힘(두 번 눌러도)
+        const owner = await newPage(width);
+        const ologs = consoleOf(owner);
+        const t2 = { posts: [reviewRow(53, 'pending', { type: 'story', category: '내신 우수자', consent_confirmed: true, author_id: MANAGER.id, requested_by: MANAGER.id, requested_at: '2026-12-09T01:00:00Z', title: '가짜 시험 우수자 명단', summary: '가짜 시험 요약입니다.', body: rosterBody(OK3) })], events: [], results: [] };
+        const olog = await mock(owner, ref, { admin: OWNER, tables: t2, counts: queueCounts(t2) });
+        await owner.goto(`${BASE}/admin/stories/#edit-53`);
+        await owner.locator('[data-edit-roster-summary]').waitFor();
+        await owner.getByLabel('본문', { exact: true }).fill(rosterBody([OK3[0], ['김○현', '가짜중학교', '중1', '95'], ...OK3.slice(1)]));
+        assert.equal(await owner.locator('[data-edit-roster-summary]').textContent(), '명단 4명 · 가린 이름 꼴 안 맞음 1건 · 90점 미만 0명');
+        const fix = owner.locator('[data-post-actions] button', { hasText: '고쳐서 공개' });
+        for (let i = 0; i < 2; i += 1) {
+          await fix.click();
+          await owner.locator('[data-post-error]:not([hidden])', { hasText: '가리지 않은 이름' }).waitFor();
+          assert.equal(await owner.locator('[data-post-error]').textContent(), ROSTER_NAME_TEXT('중1 · 4명 2째 줄'));
+        }
+        assert.equal(olog.filter((l) => l.table === 'posts' && l.method === 'PATCH').length, 0, '원장님 [고쳐서 공개]가 가린 꼴이 아닌 이름으로 지나갔습니다');
+        await noNameIn(owner, ologs, '김○현');
+        await owner.locator('[data-post-error]').scrollIntoViewIfNeeded();
+        await owner.screenshot({ path: path.join(OUT, `roster-name-fix-${width}.png`) });
+        await checkScreen(owner, `명단 이름 고쳐서 공개 ${width}`, width);
+      });
+    }
+
+    // 명단 점수 칸이 0~100 숫자가 아님("85점" · 빈 칸 · "구십"): 90점 하한을 비켜 가지 못하게 [확인 요청]을 막는다(두 번 눌러도 — 서버 수신 함수 bad_score 와 같은 판정).
+    // 편집 요약 줄에 "점수 숫자 아님 n건"이 붙고 노란 줄(경고 색)로 바뀐다. 명단 이름 칸에 호칭 · 조사를 붙인 이름("김민현 학생")은 사람 이름 줄에 나오지 않고 roster_name 줄 자리로만 막힌다.
+    for (const width of [360, 1280]) {
+      await scenario(`명단 점수 숫자 아님 · 이름 칸 호칭 ${width}px: "85점" · 빈 칸 · "구십" [확인 요청] 막힘(두 번) · 요약 줄 노란 표시 · "김민현 학생"은 사람 이름 줄에 안 나옴`, async () => {
+        const page = await newPage(width);
+        const logs = consoleOf(page);
+        const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+        const writes = () => log.filter((l) => l.table === 'posts' && (l.method === 'PATCH' || l.method === 'POST'));
+        const kinds = () => page.locator('[data-check-report] [data-check-kind]').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-check-kind')}:${e.getAttribute('data-state')}`));
+        await page.goto(`${BASE}/admin/stories/#new`);
+        await page.getByLabel('제목').waitFor();
+        await page.getByLabel('제목').fill('가짜 시험 우수자 명단');
+        await page.getByLabel('분류').selectOption('내신 우수자');
+        const body = page.getByLabel('본문', { exact: true });
+        await page.getByLabel('본인·학부모 동의를 받았습니다.').check();
+        const req = page.getByRole('button', { name: '확인 요청', exact: true });
+        const err = page.locator('[data-post-error]');
+        const line = page.locator('[data-edit-roster-summary]');
+        const BAD_TEXT = (shown) => `명단에 점수가 숫자가 아닌 줄이 1개 있습니다(${shown}). 점수 칸에는 0~100 숫자만 적어 주세요(예: 95.5).`;
+        for (const [score, shown] of [['85점', '최O민 점수 숫자 아님'], ['', '최O민 점수 빈 칸'], ['구십', '최O민 점수 숫자 아님']]) {
+          await body.fill(rosterBody([...OK3, ['최O민', '가짜중학교', '중1', score]]));
+          assert.equal(await line.textContent(), '명단 4명 · 가린 이름 꼴 모두 맞음 · 90점 미만 0명 · 점수 숫자 아님 1건', score);
+          assert.equal(await line.getAttribute('data-state'), 'warn');
+          for (let i = 0; i < 2; i += 1) {
+            await req.click();
+            await page.locator('[data-post-error]:not([hidden])', { hasText: '숫자가 아닌' }).waitFor();
+            assert.equal(await err.textContent(), BAD_TEXT(shown), score);
+          }
+          assert.deepEqual(await page.locator('[data-check-report] [data-check-kind="roster_score"] [data-check-hit]').allTextContents(), [`명단 "중1 · 4명" 4째 줄: ${shown}`], score);
+        }
+        assert.equal(writes().length, 0, '숫자가 아닌 점수 줄이 있는데 확인 요청이 갔습니다');
+        // 요약 줄 경고 색: 왼쪽 노란 띠(done 일 때는 없음)
+        const border = () => line.evaluate((el) => getComputedStyle(el).borderLeftWidth);
+        assert.equal(await border(), '4px');
+        await line.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(OUT, `roster-bad-score-summary-${width}.png`) });
+        await err.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(OUT, `roster-bad-score-request-${width}.png`) });
+        await checkScreen(page, `명단 점수 숫자 아님 ${width}`, width);
+
+        // 이름 칸에 호칭 · 조사: roster_name 줄 자리로만 막히고 사람 이름 줄(person_name)에는 낱말이 없다
+        await body.fill(rosterBody([OK3[0], ['김민현 학생', '가짜중학교', '중1', '95'], ['서연이가', '가짜중학교', '중1', '95']]));
+        assert.equal(await line.textContent(), '명단 3명 · 가린 이름 꼴 안 맞음 2건 · 90점 미만 0명');
+        for (let i = 0; i < 2; i += 1) {
+          await req.click();
+          await page.locator('[data-post-error]:not([hidden])', { hasText: '가리지 않은 이름' }).waitFor();
+        }
+        assert.equal(await err.textContent(), `명단에 가리지 않은 이름이 2개 있습니다(중1 · 3명 2째 줄, 중1 · 3명 3째 줄). ${ROSTER_NAME_FIX}`);
+        const k = await kinds();
+        assert.ok(k.includes('roster_name:bad'), k.join(', '));
+        assert.equal(await page.locator('[data-check-report] [data-check-kind="person_name"] [data-check-hit], [data-check-report] [data-name-hit]').count(), 0, '명단 이름 칸이 사람 이름 줄에 나왔습니다');
+        for (const w of ['김민현', '서연']) await noNameIn(page, logs, w);
+        assert.equal(writes().length, 0);
+
+        // 고치면 노란 띠가 사라지고 요청이 간다
+        await body.fill(rosterBody(OK3));
+        assert.equal(await line.getAttribute('data-state'), 'done');
+        assert.equal(await border(), '0px');
+        await req.click();
+        await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+        assert.equal(writes().at(-1).body.status, 'pending');
       });
     }
 
