@@ -28,8 +28,7 @@ test('낱말 목록은 닫힌 목록: 종류 · 낱말 · 차례가 정한 그�
   assert.deepEqual(
     PHOTO_WORDS.map(([k, w]) => [k, [...w]]),
     [
-      ['briefing', ['설명회']],
-      ['meeting', ['간담회']],
+      ['briefing', ['설명회', '간담회']],
       ['newsletter', ['소식지']],
       ['class', ['개강', '개설', '시간표', '특강']],
       ['event', ['행사', '캠프']],
@@ -41,7 +40,7 @@ test('낱말 목록은 닫힌 목록: 종류 · 낱말 · 차례가 정한 그�
 test('일반 공지: 제목 → 요약 차례로 낱말을 찾고, 없으면 general', () => {
   const g = (title: string, summary: string | null = null) => photoKindOf({ type: 'notice', template: null, title, summary });
   assert.equal(g('[가짜] 겨울방학 설명회 일정'), 'briefing');
-  assert.equal(g('[가짜] 학부모 간담회'), 'meeting');
+  assert.equal(g('[가짜] 학부모 간담회'), 'briefing', '간담회는 설명회 및 간담회(2026-12-17 합침)');
   assert.equal(g('[가짜] 12월 소식지'), 'newsletter');
   assert.equal(g('[가짜] 1월 개강 안내'), 'class');
   assert.equal(g('[가짜] 새 반 개설'), 'class');
@@ -67,12 +66,12 @@ test('틀 · 짝 일정 종류가 낱말보다 먼저: 종류 사진. 입시정�
   const n = (template: string | null, title: string, ev?: string | null) =>
     photoKindOf({ type: 'notice', template: template as never, title, summary: null }, ev);
   assert.equal(n('event_notice', '[가짜] 입시 안내', 'briefing'), 'briefing');
-  assert.equal(n('event_notice', '[가짜] 입시 안내', 'meeting'), 'meeting');
+  assert.equal(n('event_notice', '[가짜] 입시 안내', 'meeting'), 'briefing', '짝 일정 간담회도 설명회 및 간담회 사진');
   assert.equal(n('event_notice', '[가짜] 설명회', 'other'), 'event');
   assert.equal(n('event_notice', '[가짜] 설명회'), 'event', '짝 일정을 모르면 행사');
   assert.equal(n('newsletter', '[가짜] 설명회 소식'), 'newsletter');
   assert.equal(n('class_open', '[가짜] 간담회'), 'class');
-  assert.equal(n('general_notice', '[가짜] 간담회'), 'meeting', '일반 공지 틀은 낱말로');
+  assert.equal(n('general_notice', '[가짜] 간담회'), 'briefing', '일반 공지 틀은 낱말로');
   assert.equal(photoKindOf({ type: 'admission', template: 'admission_info', title: '[가짜] 설명회' }), 'admission');
   assert.equal(photoKindOf({ type: 'story', template: null, title: '[가짜] 설명회' }), null);
 });
@@ -83,7 +82,7 @@ test('채점 #135 낱말 표본 12개 + 요약 특강', () => {
   const g = (title: string, summary: string | null = null) => photoKindOf({ type: 'notice', template: null, title, summary });
   const samples: [string, string][] = [
     ['겨울방학 입시 설명회 안내', 'briefing'],
-    ['중등 학부모 간담회', 'meeting'],
+    ['중등 학부모 간담회', 'briefing'],
     ['1월 개강 예정 반', 'class'],
     ['12월 소식지', 'newsletter'],
     ['겨울방학 일정 알림', 'general'],
@@ -121,24 +120,27 @@ const pick = (post: Parameters<typeof photoKindOf>[0], ev?: string | null) => {
   return names[photoIndex(post.id, names.length)];
 };
 
-test('카드 = 글 화면 같은 사진: 종류 사진 셋 가운데 번호 % 3 — 설명회 232 · 234 가 다르다', () => {
-  const ev = (id: number) => pick({ id, type: 'notice', template: 'event_notice', title: '[가짜] 안내', summary: null }, 'briefing');
-  assert.equal(ev(231), 'notice-briefing-a');
-  assert.equal(ev(232), 'notice-briefing-b');
-  assert.equal(ev(233), 'notice-briefing-c');
-  assert.notEqual(ev(232), ev(234));
+test('카드 = 글 화면 같은 사진: 종류 사진 둘 가운데 번호 % 2 — 설명회 231 · 232 가 다르고, 간담회 짝 일정도 같은 사진 목록', () => {
+  const ev = (id: number, kind = 'briefing') => pick({ id, type: 'notice', template: 'event_notice', title: '[가짜] 안내', summary: null }, kind);
+  assert.equal(ev(231), 'notice-briefing-b');
+  assert.equal(ev(232), 'notice-briefing-a');
+  assert.equal(ev(233), 'notice-briefing-b');
+  assert.notEqual(ev(231), ev(232));
   assert.equal(ev(232), ev(232));
+  assert.equal(ev(232, 'meeting'), ev(232), '간담회 짝 일정 = 설명회 및 간담회 사진');
   // 입시정보 8건 이어진 번호: 셋이 돌아가며
   const adm = [1, 2, 3, 4, 5, 6, 7, 8].map((id) => pick({ id, type: 'admission', template: null }));
   for (let i = 0; i + 1 < adm.length; i += 1) assert.notEqual(adm[i], adm[i + 1]);
   assert.equal(new Set(adm).size, 3);
 });
 
-test('배정표(visuals.json photos)와 이미지 목록(image-manifest.json): 종류마다 a · b · c 세 장, 3:2 원본 그대로(자르는 위치 없음), alt 는 장식(빈 값)', () => {
+test('배정표(visuals.json photos)와 이미지 목록(image-manifest.json): 공지 다섯 종류는 a · b 두 장(2026-12-17 5톤), 입시정보는 a · b · c 세 장, 3:2 원본 그대로(자르는 위치 없음), alt 는 장식(빈 값)', () => {
   const photos = visuals.postDefaults.photos as Record<string, string[]>;
   assert.deepEqual(Object.keys(photos).sort(), [...PHOTO_KINDS].sort());
+  assert.deepEqual([...PHOTO_KINDS], ['briefing', 'newsletter', 'class', 'event', 'general', 'admission'], '간담회(meeting) 사진 종류는 없음');
   for (const kind of PHOTO_KINDS) {
-    assert.deepEqual(photos[kind], [`notice-${kind}-a`, `notice-${kind}-b`, `notice-${kind}-c`], kind);
+    const want = kind === 'admission' ? ['a', 'b', 'c'] : ['a', 'b'];
+    assert.deepEqual(photos[kind], want.map((x) => `notice-${kind}-${x}`), kind);
     for (const name of photos[kind]) {
       const entry = manifest.images[name];
       assert.ok(entry, `${name} 이 image-manifest.json 에 없음(npm run images)`);
@@ -272,7 +274,8 @@ test('센터 이야기: 분류가 다르면 그 분류의 사진, 목록에 없�
   assert.equal(defaultPhotoSet({ id: 5, type: 'notice', category: null, template: null, title: '[가짜] 겨울 특강 개강', summary: null }, TABLE).key, 'class');
   for (const id of [1, 2, 3, 4, 302, 311]) {
     assert.equal(defaultPhotoName({ id, type: 'admission', category: null, template: null }, TABLE), `notice-admission-${'abc'[id % 3]}`);
-    assert.equal(defaultPhotoName({ id, type: 'notice', category: null, template: 'event_notice', title: '안내', summary: null }, TABLE, 'briefing'), `notice-briefing-${'abc'[id % 3]}`);
+    assert.equal(defaultPhotoName({ id, type: 'notice', category: null, template: 'event_notice', title: '안내', summary: null }, TABLE, 'briefing'), `notice-briefing-${'ab'[id % 2]}`);
+    assert.equal(defaultPhotoName({ id, type: 'notice', category: null, template: 'event_notice', title: '안내', summary: null }, TABLE, 'meeting'), `notice-briefing-${'ab'[id % 2]}`);
   }
 });
 

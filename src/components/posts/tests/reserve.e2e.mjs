@@ -123,8 +123,8 @@ async function fillPerson(page) {
   await d.locator('[name="privacy_agreed"]').check();
 }
 
-const KIND_KEYS = ['newsletter', 'briefing', 'meeting', 'class', 'event', 'general'];
-const KIND_LABELS = { newsletter: '소식지', briefing: '설명회', meeting: '간담회', class: '개강반', event: '행사', general: '일반 공지' };
+const KIND_KEYS = ['newsletter', 'briefing', 'class', 'event', 'general'];
+const KIND_LABELS = { newsletter: '소식지', briefing: '설명회 및 간담회', class: '개강반', event: '행사', general: '일반 공지' };
 test('가짜 DB: anon 은 events 를 칸별로만 — 빈 끼워 넣기 · * · 권한 밖 칸은 401 42501, 칸을 적으면 통과(운영 2026-12-14 확인과 같게)', () => {
   const base = 'http://fake/rest/v1/';
   const denied = (e) => e.status === 401 && e.body?.code === '42501';
@@ -138,31 +138,31 @@ test('가짜 DB: anon 은 events 를 칸별로만 — 빈 끼워 넣기 · * · 
 /** 최신 조회 요청(글 목록) 가운데 마지막 것 */
 const lastPostsRequest = (requests) => [...requests].reverse().find((u) => /^GET .*\/rest\/v1\/posts\?/.test(u)) ?? '';
 
-test('공지 종류 고르기: 실제 있는 종류만 칩 · 6종 모두 고르면 그 종류만(빌드 목록 · 최신 조회 모두) · 360 · 768 · 1280', async () => {
+test('공지 종류 고르기: 실제 있는 종류만 칩 · 5종 모두 고르면 그 종류만(빌드 목록 · 최신 조회 모두) · 360 · 768 · 1280', async () => {
   for (const width of [360, 768, 1280]) {
     const { page, errors, context, requests, denied } = await open('/songdo/notices/', width);
     await settle(page);
     const chips = page.locator('nav[aria-label="공지사항 종류"] a');
-    // 원장님 결정 2026-12-14: 소식지 / 설명회 / 간담회 / 개강반 / 행사 / 일반 공지(설명회 · 간담회 · 행사는 안내 글의 짝 일정 종류)
-    assert.deepEqual(await chips.allTextContents().then((t) => t.map((s) => s.trim())), ['전체', '소식지', '설명회', '간담회', '개강반', '행사', '일반 공지']);
+    // 원장님 결정 2026-12-14 · 2026-12-17 합침: 소식지 / 설명회 및 간담회 / 개강반 / 행사 / 일반 공지(설명회 및 간담회 · 행사는 안내 글의 짝 일정 종류)
+    assert.deepEqual(await chips.allTextContents().then((t) => t.map((s) => s.trim())), ['전체', '소식지', '설명회 및 간담회', '개강반', '행사', '일반 공지']);
     assert.equal(await chips.first().getAttribute('aria-current'), 'true');
     for (const c of await chips.all()) assert.ok((await c.boundingBox()).height >= 44, '칩 터치 44px');
     await shot(page, `notice-kinds-all-${width}.png`);
 
-    await chips.filter({ hasText: /^설명회$/ }).click();
+    await chips.filter({ hasText: /^설명회 및 간담회$/ }).click();
     await page.waitForURL(/\?kind=briefing$/);
     await settle(page);
     const titles = await page.locator('[data-list] [data-slot="title"]').allTextContents();
-    assert.deepEqual(titles.sort(), ['[가짜] 5개 센터 통합 설명회 안내', '[가짜] 마감된 설명회 안내'].sort());
-    assert.equal(await chips.filter({ hasText: /^설명회$/ }).getAttribute('aria-current'), 'true');
-    // 최신 조회는 짝 일정을 끼워 넣기로 끌어와 거른다(ek.kind=in.(briefing) + ek=not.is.null — 일정 id 를 늘어놓지 않음).
+    assert.deepEqual(titles.sort(), ['[가짜] 5개 센터 통합 설명회 안내', '[가짜] 마감된 설명회 안내', '[가짜] 중등 학부모 간담회 안내'].sort(), '짝 일정 설명회 · 간담회 모두');
+    assert.equal(await chips.filter({ hasText: /^설명회 및 간담회$/ }).getAttribute('aria-current'), 'true');
+    // 최신 조회는 짝 일정을 끼워 넣기로 끌어와 거른다(ek.kind=in.(briefing,meeting) + ek=not.is.null — 일정 id 를 늘어놓지 않음).
     // 끼워 넣기에는 칸(id)을 적는다: 운영 anon 은 events 를 칸별로만 읽어 빈 events() 는 401 42501(2026-12-14 운영 확인)
     assert.deepEqual(denied, [], '최신 조회가 운영 anon 권한 안(가짜 DB 거절 0건)');
     const q = decodeURIComponent(lastPostsRequest(requests));
     assert.match(q, /template=eq\.event_notice/);
     assert.match(q, /select=[^&]*ek:events\(id\)/, '끼워 넣기에 칸(id)을 적음');
     assert.doesNotMatch(q, /events\(\)/, '빈 끼워 넣기는 운영 anon 에서 401');
-    assert.match(q, /ek\.kind=in\.\(briefing\)/);
+    assert.match(q, /ek\.kind=in\.\(briefing,meeting\)/);
     assert.match(q, /ek=not\.is\.null/);
     assert.doesNotMatch(q, /event_id=(not\.)?in\./, '예전 id 늘어놓기');
     assert.equal(await noHScroll(page), true);
@@ -171,7 +171,7 @@ test('공지 종류 고르기: 실제 있는 종류만 칩 · 6종 모두 고르
     assert.deepEqual(errors, []);
     await context.close();
   }
-  // 6종 모두: 전체 목록(한 쪽 20건)의 카드 종류 표와 견줘, 칩을 누르면 그 종류 카드만 · 빠짐 없이 남는다(360 클릭 · 최신 조회 뒤)
+  // 5종 모두: 전체 목록(한 쪽 20건)의 카드 종류 표와 견줘, 칩을 누르면 그 종류 카드만 · 빠짐 없이 남는다(360 클릭 · 최신 조회 뒤)
   const all = await open('/songdo/notices/', 360);
   await settle(all.page);
   const full = await all.page.locator('[data-list] > li').evaluateAll((lis) => lis.map((li) => [li.dataset.kind, li.querySelector('[data-slot="title"]').textContent]));
@@ -188,18 +188,20 @@ test('공지 종류 고르기: 실제 있는 종류만 칩 · 6종 모두 고르
     assert.equal(await all.page.locator('nav[aria-label="공지사항 종류"] a[aria-current="true"]').textContent().then((t) => t.trim()), KIND_LABELS[key]);
     await shot(all.page, `notice-kinds-${key}-360.png`, true);
   }
-  assert.deepEqual(all.denied, [], '6종 최신 조회 모두 가짜 DB 거절 0건');
+  assert.deepEqual(all.denied, [], '5종 최신 조회 모두 가짜 DB 거절 0건');
   assert.deepEqual(all.errors, []);
   await all.context.close();
-  // 예전 주소 ?kind=event 는 지금 "행사"로 열린다(깨지지 않음) · 간담회 주소도 바로 열림
-  for (const [kind, label, want] of [
-    ['meeting', '간담회', ['[가짜] 중등 학부모 간담회 안내']],
-    ['event', '행사', ['[가짜] 지난 행사 안내']],
+  // 예전 주소 ?kind=event 는 지금 "행사"로 열린다(깨지지 않음) · 예전 간담회 주소 ?kind=meeting 은 설명회 및 간담회(briefing)로 열린다(하위 호환, 최신 조회 뒤까지)
+  for (const [kind, chip, label, want] of [
+    ['meeting', 'briefing', '설명회 및 간담회', ['[가짜] 5개 센터 통합 설명회 안내', '[가짜] 마감된 설명회 안내', '[가짜] 중등 학부모 간담회 안내']],
+    ['event', 'event', '행사', ['[가짜] 지난 행사 안내']],
   ]) {
     const k = await open(`/songdo/notices/?kind=${kind}`, 360);
     await settle(k.page);
-    assert.deepEqual(await k.page.locator('[data-list] [data-slot="title"]').allTextContents(), want, kind);
-    assert.equal(await k.page.locator(`nav[aria-label="공지사항 종류"] a[data-kind-filter="${kind}"]`).getAttribute('aria-current'), 'true');
+    assert.deepEqual((await k.page.locator('[data-list] [data-slot="title"]').allTextContents()).sort(), [...want].sort(), kind);
+    assert.equal(await k.page.locator(`nav[aria-label="공지사항 종류"] a[data-kind-filter="${chip}"]`).getAttribute('aria-current'), 'true');
+    assert.equal(await k.page.locator('nav[aria-label="공지사항 종류"] a[data-kind-filter="meeting"]').count(), 0, '간담회 칩은 따로 없음');
+    if (kind === 'meeting') assert.match(decodeURIComponent(lastPostsRequest(k.requests)), /ek\.kind=in\.\(briefing,meeting\)/, '예전 열쇠도 합친 종류로 조회');
     assert.equal(await k.page.locator('nav[aria-label="공지사항 종류"] a[aria-current="true"]').textContent().then((t) => t.trim()), label);
     assert.deepEqual(k.errors, []);
     await k.context.close();
@@ -827,7 +829,7 @@ const POPUPS = [
   {
     name: 'notice-card',
     kind: 'event',
-    from: '/songdo/notices/?kind=meeting', // 간담회는 종류 칩 meeting(#135 공지 종류 6종)
+    from: '/songdo/notices/?kind=meeting', // 예전 간담회 주소(2026-12-17 부터 설명회 및 간담회 briefing 으로 읽음 — 하위 호환)
     click: (page) => card(page, '[가짜] 중등 학부모 간담회 안내').locator('[data-slot="ev-reserve"]').click(),
   },
   {

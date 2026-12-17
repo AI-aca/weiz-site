@@ -118,23 +118,23 @@ test('공지사항 목록이 카드: 종류 표시(공지 종류) · 고정 · �
     assert.match(await first.locator('[data-slot="flags"]').textContent(), /고정/);
     assert.equal(await page.locator('[data-list] [data-slot="tile"], [data-list] .pcard__tile').count(), 0, '남색 칸이 남아 있음');
     assert.equal(await first.locator('picture[data-slot="fallback"]').isVisible(), true);
-    assert.match(await first.locator('[data-slot="fallback-img"]').getAttribute('src'), /^\/img\/notice-general-[abc]-\d+\.webp$/);
+    assert.match(await first.locator('[data-slot="fallback-img"]').getAttribute('src'), /^\/img\/notice-general-[ab]-\d+\.webp$/);
     assert.equal(await first.locator('[data-slot="title"]').isVisible(), true);
     assert.equal(await first.locator('[data-slot="title"]').textContent(), '[가짜] 송도 고정 공지');
     assert.equal(await first.locator('[data-slot="category"]').isVisible(), true);
     // 카드의 그림 칸은 모든 글 카드와 같은 가로 3:2(채점 #135 막는 것 1 — 공지 2:1 없앰)
     const box = await first.locator('.pcard__media').boundingBox();
     assert.ok(box && Math.abs(box.width / box.height - 1.5) < 0.03, `그림 칸 비율 ${box && box.width / box.height}`);
-    // 공지 종류 이름이 종류로 보인다(소식지 · 설명회 · 간담회 · 개강반 · 행사 · 일반 공지)
+    // 공지 종류 이름이 종류로 보인다(소식지 · 설명회 및 간담회 · 개강반 · 행사 · 일반 공지 — 2026-12-17 설명회 · 간담회 합침)
     const kinds = await page.locator('[data-list] [data-slot="category"]:not([hidden])').allTextContents();
-    for (const k of ['소식지', '설명회', '간담회', '개강반', '행사', '일반 공지']) assert.ok(kinds.includes(k), `종류 '${k}' 표시`);
-    for (const old of ['학급 안내', '설명회·행사', '공지']) assert.ok(!kinds.includes(old), `예전 이름 '${old}'`);
+    for (const k of ['소식지', '설명회 및 간담회', '개강반', '행사', '일반 공지']) assert.ok(kinds.includes(k), `종류 '${k}' 표시`);
+    for (const old of ['학급 안내', '설명회·행사', '공지', '설명회', '간담회']) assert.ok(!kinds.includes(old), `예전 이름 '${old}'`);
     // 종류마다 그 종류 사진(일반 공지는 낱말로 — 209 요약 "특강" → 개강반 사진)
     const photoOf = (title) => cards.filter({ hasText: title }).locator('[data-slot="fallback-img"]').getAttribute('src');
-    assert.match(await photoOf('[가짜] 중등 학부모 간담회 안내'), /notice-meeting-[abc]-/);
-    assert.match(await photoOf('[가짜] 마감된 설명회 안내'), /notice-briefing-[abc]-/);
-    assert.match(await photoOf('[가짜] 지난 행사 안내'), /notice-event-[abc]-/);
-    assert.match(await photoOf('[가짜] 겨울방학 일정 알림'), /notice-class-[abc]-/, '요약 특강 → 개강반 사진');
+    assert.match(await photoOf('[가짜] 중등 학부모 간담회 안내'), /notice-briefing-[ab]-/, '간담회 짝 일정도 설명회 및 간담회 사진');
+    assert.match(await photoOf('[가짜] 마감된 설명회 안내'), /notice-briefing-[ab]-/);
+    assert.match(await photoOf('[가짜] 지난 행사 안내'), /notice-event-[ab]-/);
+    assert.match(await photoOf('[가짜] 겨울방학 일정 알림'), /notice-class-[ab]-/, '요약 특강 → 개강반 사진');
     // 통합 공지는 "통합"
     const hub = cards.filter({ hasText: '[가짜] 통합 공지' });
     assert.match(await hub.locator('[data-slot="flags"]').textContent(), /통합/);
