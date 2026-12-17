@@ -22,7 +22,7 @@ async function load(): Promise<EventRow[]> {
   }
   // 감춘 센터의 일정은 뺀다(상세 페이지 · 목록 · 구조화 자료에 나오지 않게)
   const names = Object.fromEntries((await getCenters()).map((c) => [c.id, c.name]));
-  return (data as Record<string, unknown>[])
+  return (data as unknown as Record<string, unknown>[])
     .map(toEvent)
     .filter((e): e is EventRow => e !== null && eventShown(e.center_id, names));
 }

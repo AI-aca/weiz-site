@@ -88,7 +88,7 @@ export async function fetchEvent(id: string): Promise<EventLoaded> {
     let { data, error } = await query(EVENT_COLUMNS);
     if (error && isMissingEventTargetColumn(error)) ({ data, error } = await query(EVENT_COLUMNS_LEGACY));
     if (error) return { ok: false, reason: 'error' };
-    return { ok: true, data: data ? toEvent(data as Record<string, unknown>) : null };
+    return { ok: true, data: data ? toEvent(data as unknown as Record<string, unknown>) : null };
   } catch {
     return { ok: false, reason: 'error' };
   }

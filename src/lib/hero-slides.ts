@@ -13,7 +13,18 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { centerBoardCells, hubBoardCells, type BoardCell, type ResultCategory, type ResultTotal, type ResultsLoad } from './results.ts';
-import { EVENT_KIND_LABEL, EVENT_PUBLIC_COLUMNS, canApply, eventEndMs, isEventPast, toPostEvent, type EventKind, type PostEvent } from './post-event.ts';
+import {
+  EVENT_KIND_LABEL,
+  EVENT_PUBLIC_COLUMNS,
+  EVENT_PUBLIC_COLUMNS_LEGACY,
+  canApply,
+  eventEndMs,
+  isEventPast,
+  isMissingEventTargetColumn,
+  toPostEvent,
+  type EventKind,
+  type PostEvent,
+} from './post-event.ts';
 import { noticeKind, type PostSummary } from './posts.ts';
 
 /** 넘김 장면 수 상한(원장님 결정 2026-12-17 Item 157) */
@@ -92,7 +103,9 @@ let cache: Promise<PostEvent[]> | undefined;
 export function readHeroEvents(sb: SupabaseClient | null): Promise<PostEvent[]> {
   cache ??= (async () => {
     if (!sb) return [];
-    const { data, error } = await sb.from('events').select(EVENT_PUBLIC_COLUMNS).eq('is_visible', true).order('event_at', { ascending: true });
+    const query = (cols: string) => sb.from('events').select(cols).eq('is_visible', true).order('event_at', { ascending: true });
+    let { data, error } = await query(EVENT_PUBLIC_COLUMNS);
+    if (error && isMissingEventTargetColumn(error)) ({ data, error } = await query(EVENT_PUBLIC_COLUMNS_LEGACY));
     if (error || !data) {
       console.warn(`[hero] 빌드 시 설명회 조회 실패 → 설명회 장면 없이 빌드 (${error?.message ?? '응답 없음'})`);
       return [];

@@ -82,6 +82,8 @@ const ev = (id: string, fields: Partial<PostEvent>): PostEvent => ({
   apply_until: null,
   location: null,
   target: null,
+  target_grades: [],
+  enrolled_only: false,
   is_visible: true,
   is_closed: false,
   ...fields,

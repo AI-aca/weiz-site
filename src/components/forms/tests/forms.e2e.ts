@@ -871,10 +871,11 @@ test('설명회 대상 학년 불일치 알림(막지 않음) · 재원생 대�
 
 test('PR #248 권고 #1 · #2: 로딩 중 센터 비우기(disabled 복구 · 앞 요청 무시) · 0건으로 칸이 사라질 때 초점 유지', async () => {
   const page = await open();
-  let release: (() => void) | null = null;
+  const pending: (() => void)[] = [];
+  const flush = () => pending.splice(0).forEach((fn) => fn());
   await page.route('**/rest/v1/events**', async (route: Route) => {
     await new Promise<void>((r) => {
-      release = r;
+      pending.push(r);
     });
     await route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
   });
@@ -885,15 +886,14 @@ test('PR #248 권고 #1 · #2: 로딩 중 센터 비우기(disabled 복구 · �
   // 센터를 빈 값으로 되돌림 → disabled 즉시 복구 + 뒤늦게 온 songdo 0건 응답 무시
   await page.locator(`${form} [name="center_id"]`).selectOption('');
   assert.equal(await page.locator(`${form} [name="event_id"]`).isDisabled(), false, '센터를 비우면 선택 칸 잠금 해제');
-  release?.();
+  flush();
   await page.waitForTimeout(100);
   assert.equal(await page.locator(`${form} [data-event-empty]`).isHidden(), true, '이전 요청 응답이 화면을 덮지 않는다');
 
   // 권고 #2: 다시 센터를 골라 로딩 중에 아래 칸(#booking-student_name)에 초점을 둔 상태에서 0건 응답 완료 → BODY 가 아니라 단추로 초점 이동
-  release = null;
   await page.locator(`${form} [name="center_id"]`).selectOption('songdo');
   await page.locator(`${form} [name="student_name"]`).focus();
-  release?.();
+  flush();
   await page.locator(`${form} [data-event-empty]`).waitFor({ state: 'visible' });
   const focused = await page.evaluate(() => ({
     tag: document.activeElement?.tagName,
