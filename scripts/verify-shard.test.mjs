@@ -9,7 +9,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { mergeShardReports, parseShard, shardDirName, shardRoutes } from './verify.mjs';
+import { FIX, mergeShardReports, parseShard, shardDirName, shardRoutes } from './verify.mjs';
 import { routeInstant, siteInstant } from './quality/score.mjs';
 import { REQUIRED_WIDTHS } from './quality/config.mjs';
 
@@ -106,4 +106,12 @@ test('합친 결과로 품질 채점 즉시 불합격(F6)이 한 번에 잰 결�
   const ids = (verify) => siteInstant({ ...inpOf(verify), static: st }, null).fails.map((f) => f.id);
   assert.deepEqual(ids(merged), ids(whole));
   assert.deepEqual(ids(merged), ['F2', 'F4']);
+});
+
+test('verify 불합격 종류마다 고치는 방향 글(FIX)이 있다 — 빠지면 보고서 · 콘솔에 "undefined" 로 찍힘(PR #246 채점 권고)', async () => {
+  const src = await readFile(path.join(ROOT, 'scripts/verify.mjs'), 'utf8');
+  const kinds = [...new Set([...src.matchAll(/\bfail\(\s*route\s*,\s*width\s*,\s*'(\w+)'/g)].map((m) => m[1]))];
+  assert.ok(kinds.includes('formGap') && kinds.includes('overflow'), `찾은 종류: ${kinds.join(', ')}`);
+  for (const kind of kinds) assert.equal(typeof FIX[kind], 'string', `FIX 에 ${kind} 안내가 없음`);
+  for (const kind of kinds) assert.ok(FIX[kind].length > 20, kind);
 });

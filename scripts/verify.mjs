@@ -70,7 +70,8 @@ const DEFAULT_HEIGHT = 800;
 /** Tab 포커스 가림(C4)을 재는 폭 — 그 폭의 가장 낮은 높이에서 */
 const FOCUS_WIDTHS = [360, 390];
 
-const FIX = {
+/** 불합격 종류 → 고치는 방향(보고서 · 콘솔 줄). 새 종류를 fail() 에 쓰면 여기도 넣는다 — 빠지면 "undefined" 로 찍힌다(시험: verify-shard.test.mjs) */
+export const FIX = {
   status: '페이지가 기대한 응답 코드로 열리지 않습니다. 라우트 파일 위치·getStaticPaths·끝 슬래시 정책(docs/02)을 확인하세요.',
   section: 'verify/routes.json 에 적힌 섹션 id 가 페이지에 없습니다. id 를 바꿨다면 routes.json 도 함께 고치세요(칩 띠·앵커 링크가 이 id 를 씁니다).',
   overflow:
@@ -93,6 +94,8 @@ const FIX = {
     '@media (min-width: 360px) 에서 지금 값으로 넓히세요. 센터 머리는 360px 미만에서 글자 WEIZMANN 을 눈에만 숨깁니다(src/components/common/SiteHeader.astro · CenterHeader.astro).',
   focus:
     'Tab 으로 포커스한 요소가 고정 바에 가려집니다(WCAG 2.4.11). html 에 scroll-padding-bottom: calc(var(--bottombar-h) + 8px) 처럼 하단 바 높이만큼 스크롤 여백을 두세요(위쪽은 scroll-padding-top).',
+  formGap:
+    '예약 양식 칸의 이름표 ~ 상자 간격이나 이름표 왼쪽 시작 자리가 칸마다 다릅니다. 이름표(.bf-label — label 이든 fieldset 의 legend 든) 아래 간격은 칸 간격 값 하나(--bf-label-gap, src/components/forms/internal/form.css)를 같이 쓰고, legend · fieldset 의 기본 여백(padding · margin)을 지우세요.',
 };
 
 function parseList(flag) {
