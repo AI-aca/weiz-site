@@ -450,3 +450,24 @@ test('앞 화면 주소를 보내지 않는 브라우저(앱 안 브라우저): 
     await context.close();
   }
 });
+
+test('앞 화면 주소 없음: 바로 보기 창으로 열었다 닫은 누름은 누름 기록을 남기지 않는다 — 통합 홈을 거쳐 오면 앞 센터가 되살아나지 않음 (PR #247 증분 재채점)', async () => {
+  const { page, context, errors } = await newPage(1280, { noReferrer: true });
+  await page.goto(`${BASE}/songdo/`);
+  await page.locator('[data-center-chips] a[href="/admission/"]').click();
+  await page.waitForURL(`${BASE}/admission/`);
+  await expectLine(page, '칩(주소 없음)');
+  await settled(page);
+  await page.locator(`[data-post-list] a[data-slot="link"][href="${POST}"]`).first().click();
+  await page.waitForFunction(() => document.querySelector('dialog.pmodal')?.open);
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('weiz-from-center-hint')), null, '창으로 열린 누름(이동 없음)이 누름 기록을 남김');
+  await page.goBack();
+  await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+  await page.locator('.site-header__logo').click();
+  await page.waitForURL(`${BASE}/`);
+  await page.locator('.site-header__desk a[href="/admission/"]').click();
+  await page.waitForURL(`${BASE}/admission/`);
+  await expectNoLine(page, '창 열고 닫은 뒤 통합 홈 거쳐(주소 없음)');
+  assert.deepEqual(errors, []);
+  await context.close();
+});

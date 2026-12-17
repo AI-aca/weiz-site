@@ -97,7 +97,9 @@ export function linkReserveToCenter(center: string): void {
 
 /** 입시정보 안의 다른 입시정보 화면으로 가는 링크를 누르면 누름 기록을 적는다(앞 화면 주소가 비는 브라우저에서 줄을 잇게). */
 export function hintAdmissionLinks(center: string): void {
-  document.addEventListener('click', (e) => {
+  // window 에 단다: 문서(document)에 단 바로 보기 창(PostModal) · 글 화면 듣는 쪽보다 늦게 돌아, 창으로 열려 이동하지 않은
+  // 누름(defaultPrevented)은 적지 않는다(PR #247 증분 재채점 — 창을 열었다 닫고 통합 홈을 거쳐 오면 앞 센터가 되살아났다).
+  window.addEventListener('click', (e) => {
     if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
     const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
     if (!(a instanceof HTMLAnchorElement) || (a.target && a.target !== '_self')) return;
