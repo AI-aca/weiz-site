@@ -8,6 +8,8 @@
  * ③ 공지(가리기 없는 글): 대표인 사진 바꾸기 → 대표도 새 주소 · 옛 파일 지움.
  * ④ 바꾼 뒤 저장 없이 목록으로 → 서버 글 그대로(쓰기 요청 0 · 지우기 0) · 기기 보관본이 새 파일을 기억(나중 정리).
  * ⑤ 글 만들기 화면(수업 살펴보기 틀): 묶음 줄 [이미지 2 3] 의 2번 사진 바꾸기 → 임시저장 → 묶음 줄 · 설명 그대로, images[1] 만 새 파일.
+ * ⑥ 공지 · 보관함이 느릴 때(올리는 중): 모든 [바꾸기] · 그 칸 [빼기] · [사진 고르기] · 서식 줄 [사진] · 저장이 막히고 진행 글자가 보임 → 끝나면 다시 열림.
+ * ⑦ 공지 · 보관함 POST 500: 옛 사진 주소 · 설명 · 순서 그대로 · "바꾸지 못했습니다(지금 사진 그대로): …" → 잠금 풀림 → 다시 바꾸기 · 저장 정상.
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -25,6 +27,9 @@ const OLD2 = [`${DIR}old2.webp`, `${DIR}old2.w800.webp`];
 const CHECK = (n) => ({ url: IMG(n).url, faces: 1, boxes: 0, auto: 1, none: false });
 const BODY = '[가짜] 첫 문단입니다.\n\n[이미지 2]\n\n[가짜] 둘째 문단입니다.';
 const NOTE = '저장하면 뺀 파일은 바로 지워지고 되살릴 수 없습니다. 방문자 화면에서도 바로 보이지 않습니다.';
+/** editor/photos.ts PICK_LOCKED */
+const PICK_LOCKED = '사진을 바꾸는 중입니다. 다 바뀐 뒤 다시 골라 주세요.';
+const NOTICE = { type: 'notice', category: null, template_data: null };
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const saves = (log) => log.filter((l) => l.table === 'posts' && (l.method === 'PATCH' || l.method === 'POST'));
@@ -76,6 +81,33 @@ async function pickSwap(page, n, file) {
 /** 바꾸기가 끝날 때까지(진행 표시가 사라짐) */
 const swapDone = (page) => page.waitForFunction(() => !document.querySelector('[data-swap-state=""]'), null, { timeout: 60_000 });
 const photoUrls = (page) => page.locator('.adm-photo').evaluateAll((lis) => lis.map((li) => li.querySelector('.adm-photo__name')?.textContent));
+/** 사진 칸 잠금 상태: [바꾸기]마다 · [빼기]마다 막힘 여부, [사진 고르기] 입력 · 이름표 */
+const locks = (page) =>
+  page.locator('[data-photos]').evaluate((box) => ({
+    swap: [...box.querySelectorAll('[data-swap]')].map((b) => b.disabled),
+    remove: [...box.querySelectorAll('[data-remove]')].map((b) => b.disabled),
+    input: box.querySelector('[data-photo-input]').disabled,
+    label: box.querySelector('[data-photo-pick]').getAttribute('aria-disabled'),
+  }));
+/** 누르면 파일 고르기 창이 열리는가(ms 안에) */
+async function opensChooser(page, click, ms = 800) {
+  const chooser = page.waitForEvent('filechooser', { timeout: ms }).then(() => true, () => false);
+  await click();
+  return chooser;
+}
+/** 글쓰기 버튼 줄 단추를 눌러 오류 글자를 받는다(대괄호 확인 "한 번 더 누르면"은 한 번 더) */
+async function pressError(page, label) {
+  const button = page.locator('[data-post-actions] button', { hasText: label }).last();
+  const err = page.locator('[data-post-error]:not([hidden])');
+  let text = '';
+  for (let i = 0; i < 2; i++) {
+    await button.click();
+    await err.waitFor();
+    text = await err.innerText();
+    if (!/한 번 더 누르면/.test(text)) break;
+  }
+  return text;
+}
 
 /** 사진 칸 단추 줄(사진마다): 넘침 없음 · 한 개만 외따로 줄바꿈되지 않음 · [바꾸기] 높이 · 굵기 · 색이 [빼기]와 같음 */
 async function actionRow(page, label) {
@@ -268,5 +300,102 @@ export async function photoReplaceScenarios({ scenario, newPage, ref, base, out 
     assert.match(saved.body, /^\[이미지 1\]$/m);
     assert.deepEqual(saved.template_data.photo_checks.map((c) => c.url), saved.images.map((i) => i.url));
     assert.deepEqual([...g.list].sort(), [...OLD2].sort());
+  });
+
+  await scenario('사진 바꾸기 ⑥ 공지 · 보관함이 느릴 때(올리는 중): 모든 [바꾸기] · 그 칸 [빼기] · [사진 고르기] · 서식 줄 [사진] · 저장이 막히고 진행 글자 → 끝나면 다시 열림', async () => {
+    const page = await newPage(360);
+    page.mobile = true;
+    const g = gone();
+    let release;
+    const gate = new Promise((r) => (release = r));
+    const log = await mock(page, ref, {
+      admin: OWNER,
+      tables: { posts: [row(NOTICE)] },
+      storage: async (req) => {
+        if (req.method() === 'POST') await gate; // 올리기를 붙잡아 둔다
+        return g.storage(req);
+      },
+    });
+    await page.goto(`${base}/admin/notices/#edit-95`);
+    await page.locator('.adm-photo').nth(2).waitFor();
+    assert.deepEqual(await locks(page), { swap: [false, false, false], remove: [false, false, false], input: false, label: null }, '바꾸기 전에는 모두 열림');
+    await pickSwap(page, 2, { name: 'new.jpg', mimeType: 'image/jpeg', buffer: await photo() });
+    await page.locator('.adm-photo').nth(1).locator('[data-swap-state=""]', { hasText: '바꾸기: 올리는 중…' }).waitFor({ timeout: 30_000 });
+    for (let i = 0; i < 50 && !uploads(log).length; i++) await page.waitForTimeout(100);
+    assert.equal(uploads(log).length, 1, '보관함 올리기 요청이 붙잡혀 있음');
+    const held = await locks(page);
+    assert.deepEqual(held.swap, [true, true, true], '올리는 중 다른 [바꾸기]도 막힘');
+    assert.equal(held.remove[1], true, '올리는 중 그 칸 [빼기] 막힘');
+    assert.equal(held.input, true, '올리는 중 [사진 고르기] 입력 막힘');
+    assert.equal(held.label, 'true', '[사진 고르기] 이름표 aria-disabled');
+    assert.equal(await opensChooser(page, () => page.locator('[data-photo-pick]').click({ force: true })), false, '막힌 [사진 고르기]가 파일 창을 엶');
+    assert.equal(await opensChooser(page, () => page.locator('[data-format="photo"]').evaluate((b) => b.click())), false, '서식 줄 [사진]이 파일 창을 엶');
+    assert.equal((await page.locator('[data-photo-swap-note]').textContent()).trim(), PICK_LOCKED, '서식 줄 [사진]을 막은 까닭');
+    assert.equal(await page.locator('.adm-photo').count(), 3, '바꾸는 중에 사진 칸이 늘어남');
+    await page.locator('.adm-photo').nth(1).scrollIntoViewIfNeeded();
+    await shot(page, 'photo-swap-busy-360.png');
+    await page.locator('[data-photo-pick]').scrollIntoViewIfNeeded();
+    await shot(page, 'photo-swap-busy-pick-360.png');
+    const err = await pressError(page, '고쳐서 공개');
+    assert.match(err, /사진을 올리는 중입니다/, `올리는 중 저장이 막히지 않음: ${err}`);
+    assert.equal(saves(log).length, 0, '올리는 중 글을 저장함');
+    release();
+    await swapDone(page);
+    assert.equal((await page.locator('[data-photo-swap-note]').textContent()).trim(), '2번 사진을 바꿨습니다. 저장하면 반영됩니다.');
+    assert.deepEqual(await locks(page), { swap: [false, false, false], remove: [false, false, false], input: false, label: null }, '끝나면 다시 열림');
+    assert.equal(await opensChooser(page, () => page.locator('[data-photo-pick]').click(), 5_000), true, '끝난 뒤 [사진 고르기]가 다시 열림');
+    const fresh = uploads(log).find((p) => !p.includes('.w800.'));
+    await press(page, '고쳐서 공개', '고쳐서 공개했습니다');
+    const saved = saves(log).at(-1).body;
+    assert.deepEqual(saved.images.map((i) => i.url), [IMG(1).url, `${SUPA}/storage/v1/object/public/media/${fresh}`, IMG(3).url]);
+    assert.deepEqual([...g.list].sort(), [...OLD2].sort());
+  });
+
+  await scenario('사진 바꾸기 ⑦ 공지 · 보관함 POST 500: 옛 사진 주소 · 설명 · 순서 그대로 · 실패 글자 → 잠금 풀림 → 다시 바꾸기 · 저장 정상', async () => {
+    const page = await newPage(360);
+    page.mobile = true;
+    const g = gone();
+    let fail = true;
+    const log = await mock(page, ref, {
+      admin: OWNER,
+      tables: { posts: [row(NOTICE)] },
+      storage: (req) =>
+        fail && req.method() === 'POST'
+          ? { status: 500, json: { statusCode: '500', error: 'Internal Server Error', message: '[가짜] 보관함 오류' } }
+          : g.storage(req),
+    });
+    await page.goto(`${base}/admin/notices/#edit-95`);
+    await page.locator('.adm-photo').nth(2).waitFor();
+    await pickSwap(page, 2, { name: 'new.jpg', mimeType: 'image/jpeg', buffer: await photo() });
+    const state = page.locator('.adm-photo').nth(1).locator('[data-swap-state="error"]');
+    await state.waitFor({ timeout: 30_000 });
+    assert.match((await state.textContent()).trim(), /^바꾸지 못했습니다\(지금 사진 그대로\): \S/, '실패 글자');
+    assert.ok(uploads(log).length >= 1, '보관함 올리기를 시도하지 않음');
+    assert.equal(await page.locator('[data-swap-state=""]').count(), 0, '진행 글자가 남음');
+    assert.deepEqual(await photoUrls(page), ['[이미지 1]대표', '[이미지 2]', '[이미지 3]'], '번호 · 대표 그대로');
+    const thumbs = await page.locator('.adm-photo img.adm-thumb').evaluateAll((imgs) => imgs.map((i) => i.getAttribute('src')));
+    assert.deepEqual(thumbs, [IMG(1).thumb, IMG(2).thumb, IMG(3).thumb], '옛 사진 그대로(순서 포함)');
+    assert.deepEqual(await page.locator('[data-alt]').evaluateAll((els) => els.map((e) => e.value)), [IMG(1).alt, IMG(2).alt, IMG(3).alt], '설명 그대로');
+    assert.equal(await page.locator('[data-photo-swap-note]').textContent(), '', '바꿨다는 알림');
+    assert.equal(await page.locator('[data-media-drop="photos"]').isVisible(), false, '안 바뀌었는데 안내 줄');
+    assert.deepEqual(await locks(page), { swap: [false, false, false], remove: [false, false, false], input: false, label: null }, '실패 뒤 잠금 풀림');
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), '2번 사진 바꾸기', '실패 뒤 초점이 [바꾸기]로');
+    await state.scrollIntoViewIfNeeded();
+    await shot(page, 'photo-swap-fail-360.png');
+    // 다시: 이번에는 올라간다
+    fail = false;
+    const tried = uploads(log).length;
+    await pickSwap(page, 2, { name: 'new.jpg', mimeType: 'image/jpeg', buffer: await photo() });
+    await swapDone(page);
+    assert.equal(await page.locator('[data-swap-state="error"]').count(), 0, '다시 바꾼 뒤 실패 글자가 남음');
+    assert.equal((await page.locator('[data-photo-swap-note]').textContent()).trim(), '2번 사진을 바꿨습니다. 저장하면 반영됩니다.');
+    const fresh = uploads(log).slice(tried).find((p) => !p.includes('.w800.'));
+    assert.ok(fresh, '다시 바꾸기에서 올리지 않음');
+    await press(page, '고쳐서 공개', '고쳐서 공개했습니다');
+    const saved = saves(log).at(-1).body;
+    assert.deepEqual(saved.images.map((i) => i.url), [IMG(1).url, `${SUPA}/storage/v1/object/public/media/${fresh}`, IMG(3).url], 'images[1] 만 바뀜');
+    assert.deepEqual(saved.images.map((i) => i.alt), [IMG(1).alt, IMG(2).alt, IMG(3).alt], '설명 그대로');
+    assert.equal(saved.body, BODY);
+    assert.deepEqual([...g.list].sort(), [...OLD2].sort(), '옛 원본 + 작은 판만 지움');
   });
 }
