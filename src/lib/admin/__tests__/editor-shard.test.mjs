@@ -47,6 +47,42 @@ test('조각 1/2 + 2/2 = 전체 묶음, 겹침 0, 빈 조각 없음', () => {
   assert.deepEqual(all.filter((g) => inShard(g, null)), all);
 });
 
+/** editor.e2e.mjs 의 group 함수 본문을 그대로 꺼내 SHARD 만 바꿔 만든다(브라우저 없이 실제 코드로 확인) */
+const groupSrc = /^async function group\(name, run\) \{\r?\n[\s\S]*?\r?\n\}/m.exec(src)?.[0];
+function makeGroup(SHARD) {
+  return new Function('inShard', 'SHARD', `let current = 'editor';\n${groupSrc}\nreturn group;`)(inShard, SHARD);
+}
+
+test('group(): 다른 조각 묶음은 모듈 run() 을 부르지 않고, 조각이 없으면 모두 부른다', async () => {
+  assert.ok(groupSrc, 'editor.e2e.mjs 에 async function group(name, run) 이 없음');
+  for (const shard of [null, ...shards]) {
+    const group = makeGroup(shard);
+    const ran = [];
+    for (const g of all.filter((x) => x !== 'editor')) await group(g, async () => ran.push(g));
+    const want = all.filter((g) => g !== 'editor' && inShard(g, shard));
+    assert.deepEqual(ran, want, `조각 ${shard ? `${shard.index}/${shard.total}` : '없음'}`);
+  }
+  // 조각 1/2 에서 write-facts(2번 조각) 모듈은 불리지 않는다 — 빈 taps.json · 폴더 · 가짜 사진 준비가 돌지 않음
+  let called = false;
+  await makeGroup({ index: 1, total: 2 })('write-facts', async () => {
+    called = true;
+  });
+  assert.equal(called, false);
+});
+
+test('group(): 모르는 묶음은 조각이 있든 없든 run() 전에 오류', async () => {
+  for (const shard of [null, ...shards]) {
+    let called = false;
+    await assert.rejects(
+      makeGroup(shard)('no-such-group', async () => {
+        called = true;
+      }),
+      /EDITOR_GROUPS/,
+    );
+    assert.equal(called, false);
+  }
+});
+
 test('모르는 묶음은 조각이 있든 없든 오류', () => {
   assert.throws(() => inShard('no-such-group', null), /EDITOR_GROUPS/);
   assert.throws(() => inShard('no-such-group', { index: 1, total: 2 }), /EDITOR_GROUPS/);
