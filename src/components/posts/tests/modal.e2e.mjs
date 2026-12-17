@@ -175,10 +175,12 @@ test('글 0건 · 1건 · 여러 건 · 긴 제목 · 사진 없는 이야기 �
     await shot(r.page, `list-long-title-${width}.png`, true);
     await r.context.close();
 
-    // 사진 없는 센터 이야기 글: 기본 정물(사람 없음) · 사진 있는 글은 대표 이미지
+    // 센터 이야기(원장님 승인 2026-12-17): 기본 정물 없음 — 글 안 첫 사진 · 내신 표 미리보기 · 기본 면(card-table.ts storyFace)
     r = await open('/songdo/stories/', width);
     await settle(r.page);
-    assert.ok((await r.page.locator('[data-list] picture[data-slot="fallback"]:not([hidden])').count()) > 0);
+    assert.equal(await r.page.locator('[data-list] picture[data-slot="fallback"]:not([hidden])').count(), 0, '센터 이야기 카드에 기본 정물');
+    assert.ok((await r.page.locator('[data-list] [data-slot="table"]:not([hidden])').count()) > 0, '표 미리보기 카드');
+    assert.ok((await r.page.locator('[data-list] [data-slot="blank"]:not([hidden])').count()) > 0, '기본 면 카드');
     await shot(r.page, `list-stories-many-${width}.png`, true);
     await r.context.close();
   }
@@ -402,12 +404,12 @@ test('바로 보기 창: 긴 제목 · 사진 없는 글 · 설명회 안내 글
     await shot(r.page, `modal-long-title-${width}.png`);
     await r.context.close();
 
-    // 사진 없는 이야기 글: 글 화면처럼 기본 정물
+    // 사진 없는 이야기 글: 글 화면처럼 맨 위 기본 정물 없음(원장님 승인 2026-12-17)
     r = await open('/songdo/stories/', width);
     await settle(r.page);
     await r.page.locator('[data-list] a[href="/songdo/stories/104/"]').click();
     await r.page.waitForFunction(() => document.querySelector('dialog.pmodal h1'));
-    assert.equal(await r.page.locator('dialog.pmodal [data-f="fallback"]').isVisible(), true);
+    assert.equal(await r.page.locator('dialog.pmodal [data-f="fallback"]').isVisible(), false);
     await shot(r.page, `modal-no-photo-${width}.png`);
     await r.context.close();
 

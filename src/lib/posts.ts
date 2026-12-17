@@ -116,14 +116,24 @@ export interface Post {
   event_id?: string | null;
 }
 
-/** 목록·카드에 필요한 칸만(본문은 받지 않는다). template 은 카드 종류 표시(cardLabel)에 쓴다 — 없으면 직접 쓴 글로 본다. */
+/**
+ * 목록·카드에 필요한 칸만. template 은 카드 종류 표시(cardLabel)에 쓴다 — 없으면 직접 쓴 글로 본다.
+ * images · body 는 센터 이야기 카드 그림 칸(card-table.ts storyFace — 글 안 첫 사진 · 본문 표 미리보기)에만 쓴다.
+ * 센터 이야기 목록만 받는다(STORY_LIST_COLUMNS). 공지 · 입시정보 목록 조회에는 없다.
+ */
 export type PostSummary = Pick<
   Post,
   'id' | 'type' | 'center_id' | 'category' | 'title' | 'summary' | 'cover_url' | 'pinned' | 'published_at'
-> & { template?: TemplateCode | null; event_id?: string | null };
+> & { template?: TemplateCode | null; event_id?: string | null; images?: PostImage[]; body?: string };
 
 /** event_id: 설명회·간담회 안내 글 카드의 신청 상태 · 마감일 · [참석 예약](계획서 Ux8Kd3Rp6Tn2Wq5 묶음 1, 칸은 이미 있음 — supabase/event-notice.sql) */
 export const POST_LIST_COLUMNS = 'id,type,center_id,category,title,summary,cover_url,pinned,published_at,template,event_id';
+
+/**
+ * 센터 이야기 목록 칸: 카드 그림 칸(글 안 첫 사진 · 본문 표 미리보기 — card-table.ts)에 images · body 를 더 받는다.
+ * POST_LIST_COLUMNS 는 그대로 둔다(공지 · 입시정보 목록 응답 크기는 그대로). anon 은 두 칸을 이미 읽는다(supabase/review-flow.sql).
+ */
+export const STORY_LIST_COLUMNS = `${POST_LIST_COLUMNS},images,body`;
 
 /**
  * 카드 종류 표시용 틀 분류 이름 — post-template.ts TEMPLATES[code].categoryLabel 과 같은 값(시험 posts.test.ts 가 맞춰 본다).
@@ -252,6 +262,9 @@ export function toSummary(r: Record<string, unknown>): PostSummary {
     published_at: text(r.published_at),
     template: isTemplateCode(r.template) ? r.template : null,
     event_id: text(r.event_id),
+    // 센터 이야기 목록(STORY_LIST_COLUMNS)에만 오는 칸. 카드는 첫 사진 한 장만 쓴다(글 화면은 toPost 가 전부 다시 읽음).
+    ...(r.images !== undefined ? { images: toImages(r.images).slice(0, 1) } : {}),
+    ...(typeof r.body === 'string' ? { body: r.body } : {}),
   };
 }
 

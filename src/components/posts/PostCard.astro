@@ -4,6 +4,9 @@
  * post 를 주면 빌드 때 채워 그리고, 없으면 브라우저가 복제해 채우는 빈 틀(<template> 안에서 쓴다, client.ts fillCard).
  * - 대표 이미지가 없으면 기본 사진(장식, alt 빈 값 — src/lib/images.ts postDefaultImage): 센터 이야기는 분류별 사진 2 · 3장 가운데 하나,
  *   공지 · 입시정보는 종류별 사진(src/lib/notice-photo.ts, 원장님 결정 2026-12-14). 예전 공지 카드의 남색 제목 칸은 없앴다.
+ * - 센터 이야기는 기본 정물 대신 글 안 첫 사진 → (내신분석 · 내신 우수자) 본문 표 미리보기 → 기본 면(분류 알약, 그림 없음) 차례
+ *   (src/lib/card-table.ts storyFace, 원장님 승인 2026-12-17 계획서 n7k4m9p2q8w3x5z 1단계). 표 · 기본 면 모양은 card-table.css
+ *   (센터 이야기 칸 CenterStories · 목록 PostList 만 가져온다 — 통합 메인 렌더를 막는 CSS 예산). 표는 장식이라 aria-hidden.
  * - 그림 칸은 모든 글 카드가 가로 3:2 하나(공지 · 센터 이야기 · 입시정보 같은 규격 — 총괄 결정, 채점 #135 막는 것 1). 기본 사진 원본도 3:2 라 자르지 않는다.
  * - 종류 표시: 공지사항은 공지 종류(설명회 · 간담회 · 개강반 …, 짝 일정 종류로 나눔), 그 밖은 분류, 없으면 틀 이름(posts.ts cardLabel).
  *   공지사항은 고정 · 통합 표시(markHub)도 붙인다.
@@ -18,6 +21,7 @@ import { eventReserveHref, eventState, type PostEvent } from '../../lib/post-eve
 import { cardFlags } from './meta';
 import { cardEventLong, cardEventText } from './card-event';
 import { builtPhotoOrder } from '../../lib/posts-build';
+import { storyFace, tableCountText } from '../../lib/card-table';
 
 interface Props {
   post?: PostSummary;
@@ -32,6 +36,8 @@ interface Props {
   markHub?: boolean;
   /** 설명회·간담회 안내 글의 짝 일정(빌드 때 읽음). 없으면 상태 칸을 감춘다 */
   event?: PostEvent | null;
+  /** 빈 틀(post 없음)이 센터 이야기 카드용인가 — 표 미리보기 · 기본 면 칸을 둔다(브라우저 fillCard 가 채움) */
+  story?: boolean;
 }
 
 const {
@@ -42,16 +48,24 @@ const {
   notice = false,
   markHub = false,
   event = null,
+  story = false,
 } = Astro.props;
 const evState = event ? eventState(event, Date.now()) : null;
 const evText = event && evState ? cardEventText(event, evState) : '';
-const cover = post?.cover_url ?? null;
 const evKind = event?.kind ?? null;
 const label = post ? cardLabel(post, evKind) : null;
 const flags = post ? cardFlags(post, markHub) : '';
+// 센터 이야기: 대표 이미지 → 글 안 첫 사진 → (내신분석 · 내신 우수자) 본문 표 미리보기 → 기본 면. AI 정물은 쓰지 않는다(card-table.ts storyFace).
+// 빈 틀(post 없음)은 story 를 줄 때만 표 · 기본 면 칸을 둔다(브라우저 fillCard 가 채움 — 통합 메인 입시정보 틀에는 없음).
+const face = post?.type === 'story' ? storyFace(post) : null;
+const storySlots = post ? post.type === 'story' : story;
+const cover = face ? (face.kind === 'cover' || face.kind === 'photo' ? face.src : null) : (post?.cover_url ?? null);
+const table = face?.kind === 'table' ? face.table : null;
+const blank = face?.kind === 'blank';
+const useFallback = !face && !cover && Boolean(post);
 // 감춘 그림은 받지 않도록, 바로 받기는 실제로 보이는 쪽(대표 이미지 또는 기본 정물)에만 준다.
 const coverLoading = eager && cover ? 'eager' : 'lazy';
-const fallbackLoading = eager && !cover ? 'eager' : 'lazy';
+const fallbackLoading = eager && useFallback ? 'eager' : 'lazy';
 // 기본 사진 a · b · c 는 같은 종류 글 안 발행 차례(빌드 때 표, 글 화면과 같은 표 — ui-audit d4)
 const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : 'story', category: null }, evKind, post ? await builtPhotoOrder() : null));
 ---
@@ -73,7 +87,7 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
         data-slot="cover"
         hidden={!cover}
       />
-      <picture data-slot="fallback" hidden={Boolean(cover)}>
+      <picture data-slot="fallback" hidden={post ? !useFallback : false}>
         <source type="image/avif" srcset={fallback.avif} sizes={sizes} data-slot="fallback-avif" />
         <img
           src={fallback.src}
@@ -87,6 +101,27 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
           data-slot="fallback-img"
         />
       </picture>
+      {
+        storySlots && (
+          <span class="pcard__tbl" data-slot="table" aria-hidden="true" hidden={!table}>
+            <span class="pcard__tbl-sheet">
+              <span class="pcard__tbl-bar">
+                <span class="pcard__tbl-cap" data-slot="table-caption">{table ? (table.caption ?? label) : ''}</span>
+                <span class="pcard__tbl-count" data-slot="table-count">{table ? tableCountText(table) : ''}</span>
+              </span>
+              <span class="pcard__tbl-grid" data-slot="table-grid" data-cols={table ? table.head.length : undefined}>
+                {table?.head.map((c) => <span class="pcard__tbl-th">{c}</span>)}
+                {table?.rows.map((r) => r.map((c) => <span class="pcard__tbl-td">{c}</span>))}
+              </span>
+            </span>
+          </span>
+          <span class="pcard__blank" data-slot="blank" aria-hidden="true" hidden={!blank}>
+            <span class="pcard__blank-pill" data-slot="blank-label">{blank ? (label ?? '센터 이야기') : ''}</span>
+            <span class="pcard__blank-line" />
+            <span class="pcard__blank-line pcard__blank-line--short" />
+          </span>
+        )
+      }
     </span>
     <span class="pcard__text">
       <span class="pcard__meta">

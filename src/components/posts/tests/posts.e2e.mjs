@@ -128,8 +128,8 @@ test('센터 이야기 목록: 카드 · 분류 거르기 · 임시저장/다른
     const { page, errors, context } = await open('/songdo/stories/', width);
     await page.waitForFunction(() => [...document.querySelectorAll('[data-list] [data-slot="title"]')].some((el) => el.textContent === '[가짜] 빌드 뒤 발행된 글'));
     const titles = await page.locator('[data-list] [data-slot="title"]').allTextContents();
-    // 송도 센터 이야기 5(101~105) + 빌드 뒤 글 108 + 요점 상자 틀 글(수업 살펴보기 · 우수 학습노트) + 사진 묶음 글 251 · 252 + [참고] 상자 글 241~243
-    assert.equal(titles.length, 6 + FACTS_POSTS.filter((p) => p.type === 'story').length + BUNDLE_POSTS.length + CONCEPT_POSTS.length);
+    // 송도 센터 이야기 6(101~105 · 내신분석 표 글 109) + 빌드 뒤 글 108 + 요점 상자 틀 글(수업 살펴보기 · 우수 학습노트) + 사진 묶음 글 251 · 252 + [참고] 상자 글 241~243
+    assert.equal(titles.length, 7 + FACTS_POSTS.filter((p) => p.type === 'story').length + BUNDLE_POSTS.length + CONCEPT_POSTS.length);
     assert.ok(!titles.includes('[가짜] 임시저장 글') && !titles.includes('[가짜] 청라 이모저모'));
     assert.equal(await page.locator('[data-list] a', { hasText: '빌드 뒤 발행된 글' }).getAttribute('href'), '/songdo/stories/view/?no=108');
     assert.equal(await page.locator('[data-list] img[src="x"]').count(), 0);

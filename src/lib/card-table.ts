@@ -1,0 +1,127 @@
+/**
+ * 센터 이야기 카드 그림 칸 고르기(계획서 n7k4m9p2q8w3x5z 1단계 PR 1) — 가져오는 것이 거의 없는 순수 모듈(DOM · Supabase 없음).
+ * 빌드 카드(PostCard.astro)와 브라우저 카드(client.ts fillCard)가 같은 규칙을 쓴다.
+ *
+ * 그림 칸 차례(센터 이야기만 — 공지 · 입시정보는 지금처럼 기본 사진):
+ *   1. 대표 이미지(cover_url)가 있으면 그것.
+ *   2. 글 안 첫 사진(images[0] — 작은 판이 검사를 통과하면 작은 판).
+ *   3. 내신분석 · 내신 우수자: 본문 표 미리보기(extractCardTable — 명단 블록이 먼저, 없으면 본문 첫 표).
+ *   4. 그 밖: 기본 면(분류 알약 + 가는 줄 — 그림 받기 없음). AI 정물(storyPhotos)은 카드에 쓰지 않는다.
+ *
+ * 표 칸 글자는 평문 문자열로만 돌려준다: 굵게(**…**) · 링크([글자](주소))는 글자만 남긴다.
+ * 그리는 쪽은 Astro 글자 끼우기(빌드 — 자동 escape) · textContent(브라우저)만 쓴다(XSS 방지).
+ */
+import { splitTableRow, tableSpans } from './body-table.ts';
+import { checkedThumb } from './image-thumb.ts';
+import type { PostImage } from './posts.ts';
+
+export interface CardTablePreview {
+  /** 표 제목: 명단 제목 또는 표 바로 위 소제목(## · ###). 없으면 null */
+  caption: string | null;
+  head: string[];
+  rows: string[][];
+  /** 표 전체 자료 줄 수(잘라 내기 전) */
+  totalRows: number;
+}
+
+export interface CardTableOptions {
+  maxCols?: number;
+  maxRows?: number;
+}
+
+/** 표 미리보기를 먼저 보는 분류(W-HUB 수신 글 — 사진 없이 표만 오는 일이 많다) */
+export const TABLE_FIRST_CATEGORIES: readonly string[] = ['내신분석', '내신 우수자'];
+
+/** 접는 명단 여는 줄 · 닫는 줄 · 칸 수 — post-body.ts ROSTER_OPEN · ROSTER_CLOSE · ROSTER_COLUMNS 와 같은 규칙 */
+const ROSTER_OPEN = /^:::\s*명단(\s+펼침)?\s*:\s*(\S.*)$/;
+const ROSTER_CLOSE = /^:::$/;
+const ROSTER_COLUMNS = { min: 2, max: 4 } as const;
+const HEADING = /^#{2,3}\s+(\S.*)$/;
+
+/** 인라인 꾸밈을 글자만 남긴다(굵게 · 링크 · 줄 안 공백 정리). */
+export function plainCell(s: string): string {
+  return s
+    .replace(/\[([^\]\n]+)\]\([^)\s]*\)/g, '$1')
+    .replace(/\*\*([^*\n]+?)\*\*/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function fit(cells: string[], n: number): string[] {
+  const out = cells.slice(0, n);
+  while (out.length < n) out.push('');
+  return out;
+}
+
+/**
+ * 본문에서 카드용 표 하나를 꺼낸다. 없으면 null.
+ * - `::: 명단: 제목` 블록(바로 아래 2~4칸 표 + 닫는 줄 — 본문 해석과 같은 판정)이 있으면 그 표, 제목이 caption.
+ * - 없으면 본문 첫 표(body-table.ts tableSpans), 바로 위 빈 줄이 아닌 줄이 ## · ### 소제목이면 caption.
+ * - 칸은 앞에서 maxCols 개, 줄은 앞에서 maxRows 개만. totalRows 는 전체 자료 줄 수(240줄 명단도 앞 몇 줄만 나눈다).
+ * - 자료 줄이 없는 표(머리 줄만)는 미리볼 것이 없어 null.
+ */
+export function extractCardTable(body: string | null | undefined, opts: CardTableOptions = {}): CardTablePreview | null {
+  if (!body) return null;
+  const maxCols = Math.max(1, opts.maxCols ?? 4);
+  const maxRows = Math.max(1, opts.maxRows ?? 4);
+  const lines = body.replace(/\r\n?/g, '\n').split('\n');
+  const spans = tableSpans(lines);
+  if (spans.length === 0) return null;
+  const ends = new Map(spans.map((sp) => [sp.head, sp.end]));
+
+  let pick: { head: number; end: number; caption: string | null } | null = null;
+  for (let i = 0; i < lines.length && !pick; i += 1) {
+    const roster = ROSTER_OPEN.exec(lines[i].trim());
+    if (!roster) continue;
+    const end = ends.get(i + 1);
+    if (end === undefined || !ROSTER_CLOSE.test((lines[end + 1] ?? '').trim())) continue;
+    const cols = splitTableRow(lines[i + 1]).length;
+    if (cols < ROSTER_COLUMNS.min || cols > ROSTER_COLUMNS.max) continue;
+    pick = { head: i + 1, end, caption: plainCell(roster[2]) || null };
+  }
+  if (!pick) {
+    const sp = spans[0];
+    let above = sp.head - 1;
+    while (above >= 0 && lines[above].trim() === '') above -= 1;
+    const heading = above >= 0 ? HEADING.exec(lines[above].trim()) : null;
+    pick = { head: sp.head, end: sp.end, caption: heading ? plainCell(heading[1]) || null : null };
+  }
+
+  const totalRows = pick.end - pick.head - 1;
+  if (totalRows <= 0) return null;
+  const width = Math.min(splitTableRow(lines[pick.head]).length, maxCols);
+  const head = fit(splitTableRow(lines[pick.head]), width).map(plainCell);
+  const rows = lines.slice(pick.head + 2, pick.head + 2 + Math.min(totalRows, maxRows)).map((l) => fit(splitTableRow(l), width).map(plainCell));
+  return { caption: pick.caption, head, rows, totalRows };
+}
+
+/** 카드 그림 칸에 무엇을 그릴지 */
+export type StoryFace =
+  | { kind: 'cover'; src: string }
+  | { kind: 'photo'; src: string }
+  | { kind: 'table'; table: CardTablePreview }
+  | { kind: 'blank' };
+
+export interface StoryFaceInput {
+  cover_url: string | null;
+  category: string | null;
+  images?: readonly Pick<PostImage, 'url' | 'thumb'>[];
+  body?: string;
+}
+
+/** 센터 이야기 카드 그림 칸(위 차례). */
+export function storyFace(post: StoryFaceInput): StoryFace {
+  if (post.cover_url) return { kind: 'cover', src: post.cover_url };
+  const first = post.images?.[0];
+  if (first) return { kind: 'photo', src: checkedThumb(first) ?? first.url };
+  if (post.category && TABLE_FIRST_CATEGORIES.includes(post.category)) {
+    const table = extractCardTable(post.body);
+    if (table) return { kind: 'table', table };
+  }
+  return { kind: 'blank' };
+}
+
+/** 표 머리 띠 오른쪽 글자 */
+export function tableCountText(table: Pick<CardTablePreview, 'totalRows'>): string {
+  return `총 ${table.totalRows}건`;
+}

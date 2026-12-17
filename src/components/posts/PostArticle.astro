@@ -5,6 +5,7 @@
  * - post 를 주면(정적 글 주소) 빌드 때 그린다. 본문은 post-body.ts 가 허용한 요소만 만든 HTML(나머지는 이스케이프).
  * - post 가 없으면(대체 주소 …/view/?no=) 주소의 번호로 브라우저에서 조회해 같은 틀을 채운다(textContent).
  * - 디자인 A: 본문 읽기 폭 720px(--measure), 행간 1.85. 대표 이미지가 없으면 기본 사진(장식, src/data/visuals.json · src/lib/images.ts postDefaultImage).
+ *   센터 이야기는 맨 위 기본 사진을 두지 않는다(본문에 실제 사진 · 표 — 원장님 승인 2026-12-17).
  *   그 글의 정적 페이지가 이미 있으면 정적 주소로 옮긴다(정적 주소가 canonical).
  * - 본문과 틀 요소(학급개설안내의 반 정보 표 · 예약 상자 등)는 src/lib/post-template.ts 한 길로 그린다: 빌드는 postToHtml,
  *   대체 주소·관리자 미리보기는 renderPost. 둘은 같은 블록 목록에서 같은 마크업을 낸다. 틀이 예약 상자를 그리면 아래 예약 한 줄은 숨긴다.
@@ -46,6 +47,10 @@ const files = post?.attachments ?? [];
 // 기본 사진: 목록 카드와 같은 사진(같은 글 번호 · 종류 · 제목 · 요약 · 빌드 때 사진 차례 표 → 같은 사진, src/lib/images.ts postDefaultImage).
 // 빌드 뒤 새 글(대체 주소 view/ 가 그림)은 차례 표가 없어 카드(client.ts)도 글 화면도 글 번호로 고른다.
 const fallback = imageSet(postDefaultImage(post ?? { type: scope.type, category: null }, event?.kind ?? null, post ? await builtPhotoOrder() : null));
+// 센터 이야기는 대표 이미지가 없으면 맨 위 기본 정물을 두지 않는다 — 본문에 실제 사진 · 표가 있다(원장님 승인 2026-12-17, 계획서 n7k4m9p2q8w3x5z 1단계).
+// 칸은 남기되 감추고 lazy 로 둔다(감춘 lazy 그림은 받지 않음 — 대체 주소 view/ 의 공지 · 입시정보가 같은 칸을 쓴다).
+const noFallback = scope.type === 'story';
+const showFallback = Boolean(post) && !post?.cover_url && !noFallback;
 const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
 ---
 
@@ -76,7 +81,7 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
   <figure class="post__cover" data-f="cover" hidden={!post?.cover_url}>
     <img src={post?.cover_url ?? undefined} alt="" width="1200" height="800" decoding="async" fetchpriority="high" />
   </figure>
-  <figure class="post__cover" data-f="fallback" hidden={!post || Boolean(post.cover_url)}>
+  <figure class="post__cover" data-f="fallback" hidden={!showFallback}>
     <picture>
       <source type="image/avif" srcset={fallback.avif} sizes={COVER_SIZES} data-f="fallback-avif" />
       <img
@@ -86,8 +91,8 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
         alt=""
         width={fallback.width}
         height={fallback.height}
-        fetchpriority={post && !post.cover_url ? 'high' : undefined}
-        loading={post && !post.cover_url ? 'eager' : 'lazy'}
+        fetchpriority={showFallback ? 'high' : undefined}
+        loading={showFallback ? 'eager' : 'lazy'}
         data-f="fallback-img"
       />
     </picture>
@@ -249,10 +254,11 @@ const COVER_SIZES = '(min-width: 1024px) 960px, 100vw';
     const img = cover.querySelector('img');
     if (post.cover_url && img) img.src = post.cover_url;
     cover.hidden = !post.cover_url;
-    // 대표 이미지가 없으면 기본 사진(센터 이야기는 분류별 사진 2 · 3장 가운데 하나, 공지 · 입시정보는 종류별 사진)
+    // 대표 이미지가 없으면 기본 사진(공지 · 입시정보는 종류별 사진)
     const fb = f('fallback');
-    fb.hidden = Boolean(post.cover_url);
-    if (!post.cover_url) {
+    // 센터 이야기는 맨 위 기본 정물을 두지 않는다(위 frontmatter noFallback 과 같은 규칙)
+    fb.hidden = Boolean(post.cover_url) || post.type === 'story';
+    if (!fb.hidden) {
       const set = imageSet(postDefaultImage(post, event?.kind ?? null));
       f('fallback-avif').setAttribute('srcset', set.avif);
       const fimg = f<HTMLImageElement>('fallback-img');
