@@ -671,6 +671,270 @@
       "source": "v2/ND-admission-c.jpg",
       "note": "황동 쟁반 위 남색 끈으로 묶은 빈 두루마리 셋 · 남색 가죽 서류첩 (입시정보)"
     },
+    "admission-gifted-a": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 7837,
+          "webp": 10350
+        },
+        "900": {
+          "avif": 22897,
+          "webp": 27866
+        }
+      },
+      "source": "v2/AT-gifted-a.jpg",
+      "note": "황동 십이면체 · 황동 철사 이십면체 · 황동 컴퍼스 (영재학교)"
+    },
+    "admission-gifted-b": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 5379,
+          "webp": 6482
+        },
+        "900": {
+          "avif": 17218,
+          "webp": 17052
+        }
+      },
+      "source": "v2/AT-gifted-b.jpg",
+      "note": "황동 정육면체 · 황동 다면체 · 황동 컴퍼스 · 남색 공책 (영재학교)"
+    },
+    "admission-science-a": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 5870,
+          "webp": 7118
+        },
+        "900": {
+          "avif": 15377,
+          "webp": 17842
+        }
+      },
+      "source": "v2/AT-science-a.jpg",
+      "note": "유리 프리즘 · 받침 돋보기 · 물 담은 비커 (과학고)"
+    },
+    "admission-science-b": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 6321,
+          "webp": 7764
+        },
+        "900": {
+          "avif": 17214,
+          "webp": 19586
+        }
+      },
+      "source": "v2/AT-science-b.jpg",
+      "note": "받침 위 유리구슬 · 삼각 플라스크 · 유리 블록 (과학고)"
+    },
+    "admission-special-a": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 6303,
+          "webp": 8564
+        },
+        "900": {
+          "avif": 16839,
+          "webp": 20530
+        }
+      },
+      "source": "v2/AT-special-a.jpg",
+      "note": "자주색 가죽 다이어리 · 만년필 · 빈 메모지 (자사고·특목고)"
+    },
+    "admission-special-b": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 8257,
+          "webp": 11536
+        },
+        "900": {
+          "avif": 27171,
+          "webp": 35396
+        }
+      },
+      "source": "v2/AT-special-b.jpg",
+      "note": "펼친 빈 공책 · 만년필 · 갈색 가죽 다이어리 (자사고·특목고)"
+    },
+    "admission-institute-a": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 4653,
+          "webp": 5944
+        },
+        "900": {
+          "avif": 11017,
+          "webp": 13088
+        }
+      },
+      "source": "v2/AT-institute-a.jpg",
+      "note": "황동 받침 지구본 · 나무 블록 · 황동 돋보기 (영재교육원)"
+    },
+    "admission-institute-b": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 4957,
+          "webp": 6208
+        },
+        "900": {
+          "avif": 11414,
+          "webp": 12942
+        }
+      },
+      "source": "v2/AT-institute-b.jpg",
+      "note": "나무 원뿔 · 삼각기둥 · 아치 블록 · 작은 지구본 · 황동 돋보기 (영재교육원)"
+    },
+    "admission-schedule-a": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 7069,
+          "webp": 8356
+        },
+        "900": {
+          "avif": 23784,
+          "webp": 25384
+        }
+      },
+      "source": "v2/AT-schedule-a.jpg",
+      "note": "황동 모래시계 · 돌 블록 둘 · 황동 클립 (입시 일정·전형)"
+    },
+    "admission-schedule-b": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 3703,
+          "webp": 4590
+        },
+        "900": {
+          "avif": 8868,
+          "webp": 10534
+        }
+      },
+      "source": "v2/AT-schedule-b.jpg",
+      "note": "작은 황동 모래시계 · 돌 판 · 집게 메모지 (입시 일정·전형)"
+    },
+    "admission-strategy-a": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 11336,
+          "webp": 14776
+        },
+        "900": {
+          "avif": 37811,
+          "webp": 50280
+        }
+      },
+      "source": "v2/AT-strategy-a.jpg",
+      "note": "체스 킹 · 나이트 · 황동 나침반 · 공책 · 황동 펜 (학습 전략)"
+    },
+    "admission-strategy-b": {
+      "ratio": [
+        1248,
+        832
+      ],
+      "widths": [
+        480,
+        900
+      ],
+      "bytes": {
+        "480": {
+          "avif": 9537,
+          "webp": 12746
+        },
+        "900": {
+          "avif": 33902,
+          "webp": 41026
+        }
+      },
+      "source": "v2/AT-strategy-b.jpg",
+      "note": "체스판 · 체스 말 둘 · 공책 · 황동 펜 · 황동 나침반 (학습 전략)"
+    },
     "story-analysis-b": {
       "ratio": [
         1248,

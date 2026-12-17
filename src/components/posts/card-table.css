@@ -1,6 +1,7 @@
 /*
  * 센터 이야기 카드 그림 칸의 표 미리보기 · 기본 면(PostCard.astro data-slot="table" · "blank", 규칙은 src/lib/card-table.ts storyFace).
- * 센터 이야기가 나오는 곳(센터 메인 CenterStories · 목록 PostList)만 가져온다 — 통합 메인 렌더를 막는 CSS 예산(scripts/check/budget.mjs 16KB).
+ * 센터 이야기가 나오는 곳(센터 메인 CenterStories · 목록 PostList)과 통합 메인 입시정보 칸(AdmissionPosts — 본문 표가 있는 입시정보 카드,
+ * Item 159 2단계)이 가져온다 — 통합 메인 렌더를 막는 CSS 예산(scripts/check/budget.mjs 16KB) 안에서.
  * 3:2 칸(.pcard__media) 안을 꽉 채운다. 글자는 칸 폭에 맞춰 줄임표로 자른다(가로 넘침 없음 — 360px · 1280px 같은 모양).
  */
 .pcard__tbl,

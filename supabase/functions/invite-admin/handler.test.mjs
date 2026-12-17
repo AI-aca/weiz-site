@@ -7,7 +7,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { authUserFrom, BAN_FOREVER, corsHeaders, googleEmail, handle, PENDING_LIMIT, suggestedName, TEXT } from './handler.ts';
+import { authUserFrom, BAN_FOREVER, corsHeaders, googleEmail, handle, maskEmail, PENDING_LIMIT, suggestedName, TEXT } from './handler.ts';
 
 const NOW = Date.parse('2026-12-17T03:00:00Z');
 const ID = {
@@ -882,4 +882,82 @@ test('흐름: 원장님 사전 등록 → 첫 로그인 편입 / 모르는 계�
       ['request@example.com', 'manager', 'cheongna', false],
     ],
   );
+});
+
+// ───────────────────── 활동 로그(Item 155 — audit_log_write) ─────────────────────
+
+/** 활동 로그를 받는 가짜(audits 에 쌓음). fail 이면 그 오류를 돌려준다 */
+function withAudit(w, fail = null) {
+  w.audits = [];
+  w.deps.audit = async (entry) => {
+    w.audits.push(entry);
+    return fail;
+  };
+  return w;
+}
+
+test('maskEmail: 앞 두 글자 + *** + @도메인, 꼴이 아니면 ***', () => {
+  assert.equal(maskEmail('hong.gildong@gmail.com'), 'ho***@gmail.com');
+  assert.equal(maskEmail('a@b.c'), 'a***@b.c');
+  assert.equal(maskEmail('not-an-email'), '***');
+  assert.equal(maskEmail(null), '***');
+});
+
+test('활동 로그: 계정 작업이 성공하면 한 줄씩(누가 · 무엇 · 대상), 이메일은 가린 꼴만', async () => {
+  const w = withAudit(world());
+  await w.as(ID.master).call({ action: 'pre_approve', email: 'pre@example.com', name: '김포 실장', role: 'manager', center_id: 'gimpo' });
+  await w.as(ID.pre).call({ action: 'claim' });
+  await w.as(ID.req).call({ action: 'request_access', name: '청라 실장' });
+  await w.as(ID.master).call({ action: 'approve_request', email: 'request@example.com', role: 'manager', center_id: 'cheongna' });
+  await w.call({ action: 'update', user_id: ID.songdo, name: '송도 실장 2' });
+  await w.call({ action: 'disable', user_id: ID.songdo });
+  await w.call({ action: 'enable', user_id: ID.songdo });
+  await w.call({ action: 'pre_approve', email: 'x@example.com', name: '새 총괄', role: 'owner' });
+  await w.call({ action: 'cancel_pre_approve', email: 'x@example.com' });
+  await w.as(ID.stranger).call({ action: 'request_access', name: '모르는 사람' });
+  await w.as(ID.master).call({ action: 'reject_request', email: 'stranger@example.com' });
+  assert.deepEqual(
+    w.audits.map((a) => [a.action, a.actor_id, a.target_type, a.center_id, a.summary]),
+    [
+      ['account.pre_approve', ID.master, 'admin_approvals', 'gimpo', '관리자 사전 등록: 김포 실장 (센터 관리자, pr***@example.com)'],
+      ['account.claim', ID.pre, 'admins', 'gimpo', '첫 로그인 편입: 김포 실장 (센터 관리자)'],
+      ['account.request_access', null, 'admin_approvals', null, '관리자 권한 요청: 청라 실장 (re***@example.com)'],
+      ['account.approve', ID.master, 'admins', 'cheongna', '권한 요청 승인: 청라 실장 (센터 관리자)'],
+      ['account.update', ID.master, 'admins', 'songdo', '관리자 정보 변경: 송도 실장 2 (이름)'],
+      ['account.disable', ID.master, 'admins', 'songdo', '관리자 비활성화: 송도 실장 2 (센터 관리자)'],
+      ['account.enable', ID.master, 'admins', 'songdo', '관리자 다시 활성화: 송도 실장 2 (센터 관리자)'],
+      ['account.pre_approve', ID.master, 'admin_approvals', null, '관리자 사전 등록: 새 총괄 (총괄 관리자, x***@example.com)'],
+      ['account.cancel_pre_approve', ID.master, 'admin_approvals', null, '사전 등록 취소: x***@example.com'],
+      ['account.request_access', null, 'admin_approvals', null, '관리자 권한 요청: 모르는 사람 (st***@example.com)'],
+      ['account.reject', ID.master, 'admin_approvals', null, '권한 요청 거절: st***@example.com'],
+    ],
+  );
+  assert.equal(w.audits[2].actor_role, 'system', '권한 요청은 관리자가 아니므로 시스템');
+  assert.deepEqual(w.audits[4].meta, { fields: ['name'], role: 'manager' });
+  const text = JSON.stringify(w.audits);
+  for (const full of ['pre@example.com', 'request@example.com', 'x@example.com', 'stranger@example.com']) assert.equal(text.includes(full), false, `이메일 원문: ${full}`);
+});
+
+test('활동 로그: 거절된 요청 · 목록 보기 · 실패한 작업은 적지 않는다', async () => {
+  const w = withAudit(world());
+  await w.as(ID.master).call({ action: 'list' });
+  await w.call({ action: 'disable', user_id: ID.master }); // 자기 자신 400
+  await w.call({ action: 'cancel_pre_approve', email: 'none@example.com' }); // 404
+  await w.as(ID.songdo).call({ action: 'pre_approve', email: 'a@example.com', name: '가', role: 'owner' }); // 403
+  assert.deepEqual(w.audits, []);
+});
+
+test('활동 로그: 기록이 실패해도(함수 없음 · 예외) 계정 작업은 성공하고 코드만 남긴다', async () => {
+  const w = withAudit(world(), { code: 'PGRST202' });
+  const r = await w.as(ID.master).call({ action: 'disable', user_id: ID.songdo });
+  assert.equal(r.status, 200);
+  assert.equal(admin(w, ID.songdo).is_active, false);
+  assert.deepEqual(w.logs, ['audit:PGRST202']);
+  const v = world();
+  v.deps.audit = async () => {
+    throw new Error('network');
+  };
+  const r2 = await v.as(ID.master).call({ action: 'enable', user_id: ID.songdo });
+  assert.equal(r2.status, 200);
+  assert.deepEqual(v.logs, ['audit']);
 });

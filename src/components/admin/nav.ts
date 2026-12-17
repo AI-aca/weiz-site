@@ -16,6 +16,7 @@ export interface AdminNavGroup {
 /**
  * 원장님 결정(2026-11-30): 강좌·수강신청·시간표·내신분석·후기 메뉴를 빼고 글(공지사항·센터 이야기·입시정보)을 넣었다.
  * 원장님 승인(2026-12-17, Item 154): 메뉴를 세 묶음으로 — 운영 현황 · 홈페이지 관리 · 설정. 입시정보(총괄만)는 홈페이지 관리 맨 아래.
+ * 원장님 승인(2026-12-17, Item 155): 설정 맨 아래에 활동 로그(총괄만).
  */
 export const ADMIN_NAV_GROUPS: readonly AdminNavGroup[] = [
   {
@@ -45,6 +46,8 @@ export const ADMIN_NAV_GROUPS: readonly AdminNavGroup[] = [
     items: [
       { key: 'center', label: '센터 정보', href: '/admin/center/' },
       { key: 'accounts', label: '관리자 계정', href: '/admin/accounts/', ownerOnly: true },
+      // 원장님 승인(2026-12-17, Item 155): 활동 로그는 총괄 관리자만 — 설정 맨 아래
+      { key: 'logs', label: '활동 로그', href: '/admin/logs/', ownerOnly: true },
     ],
   },
 ];

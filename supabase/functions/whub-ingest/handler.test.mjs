@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { aiTextCheck } from '../_shared/ai-guard.ts';
 import { BODY_MAX_BYTES } from './config.ts';
 import { hmacHex } from './auth.ts';
-import { handle, stableJson } from './handler.ts';
+import { handle, ingestAudit, stableJson } from './handler.ts';
 import { checkIngestText, hasHqResult, privacyCount } from './guard.ts';
 import { parseRequest } from './request.ts';
 import { renderPost } from './render.ts';
@@ -308,4 +308,42 @@ test('stableJson: 키 순서와 무관, 배열 순서는 유지, undefined 칸�
   assert.equal(stableJson({ b: 1, a: [2, { d: 1, c: null }] }), '{"a":[2,{"c":null,"d":1}],"b":1}');
   assert.equal(stableJson({ a: 1, b: undefined }), '{"a":1}');
   assert.notEqual(stableJson([1, 2]), stableJson([2, 1]));
+});
+
+// ───────────────────── 활동 로그(Item 155 — audit_log_write, 시스템 기록) ─────────────────────
+
+test('활동 로그: 받음 · 실패를 한 줄씩(종류 · 결과 · 글 번호만 — 받은 본문 없음), 기록이 실패해도 응답은 그대로', async () => {
+  const x = world();
+  const audits = [];
+  x.deps.audit = async (e) => {
+    audits.push(e);
+    return { code: 'PGRST202' };
+  };
+  const ok = await send(x, analysisBody());
+  assert.equal(ok.status, 201);
+  assert.equal(audits.length, 1);
+  assert.deepEqual(audits[0], ingestAudit(1, 'exam_analysis', audits[0].center_id, 'succeeded', 100, null));
+  assert.equal(audits[0].summary, 'W-HUB 내신 분석 받음 → 확인 대기 글 100번');
+  assert.ok(x.codes.includes('audit_failed:PGRST202'), '기록 실패는 코드만');
+  const body = JSON.stringify(analysisBody());
+  for (const [key, v] of Object.entries(JSON.parse(body))) {
+    if (key !== 'kind' && key !== 'center_id' && typeof v === 'string' && v.length > 8) assert.equal(JSON.stringify(audits).includes(v), false, '받은 글자가 기록에 들어감');
+  }
+  const y = world({ insertFails: true });
+  const got = [];
+  y.deps.audit = async (e) => {
+    got.push(e);
+    return null;
+  };
+  assert.equal((await send(y, analysisBody())).status, 500);
+  assert.deepEqual(got.map((e) => [e.summary, e.meta.status, e.meta.error_code]), [['W-HUB 내신 분석 받기 실패(post_insert_failed)', 'failed', 'post_insert_failed']]);
+  // 서명 실패 · 503 등 기록 줄을 만들기 전 거절은 적지 않는다
+  const z = world({ env: {} });
+  const none = [];
+  z.deps.audit = async (e) => {
+    none.push(e);
+    return null;
+  };
+  await send(z, analysisBody());
+  assert.deepEqual(none, []);
 });

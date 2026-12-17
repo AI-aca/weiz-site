@@ -7,8 +7,10 @@
  * 2. 일반 공지: 제목, 그다음 요약에서 아래 낱말 목록(PHOTO_WORDS, 닫힌 목록)을 목록 차례대로 찾아 처음 맞는 사진.
  *    맞는 낱말이 없으면 general. 본문은 보지 않는다 — 목록 조회는 본문을 받지 않아(posts.ts POST_LIST_COLUMNS)
  *    카드와 글 화면이 같은 사진을 보이려면 둘 다 제목 · 요약만 본다.
- * 3. 입시정보 글: admission.
- * 4. a · b(입시정보는 a · b · c): 빌드 때 모든 발행 글로 정한 사진 차례(photoOrder) — 글이 놓이는 목록(그 센터 목록 · 통합 목록)마다 바로 앞
+ * 3. 입시정보 글(Item 159 2단계, 2026-12-17): 제목 → 요약 → 분류 → 본문 낱말로 여섯 주제(ADMISSION_TOPIC_WORDS) 가운데 하나, 없으면 학습 전략 —
+ *    주제마다 a · b 두 장. 대표 이미지가 없고 본문에 표가 있으면 카드는 사진 대신 표 미리보기(card-table.ts admissionFace)다.
+ *    일반 공지가 입시 낱말로 고르는 admission(notice-admission a · b · c)은 그대로다.
+ * 4. a · b(공지 일반의 입시 낱말 사진은 a · b · c): 빌드 때 모든 발행 글로 정한 사진 차례(photoOrder) — 글이 놓이는 목록(그 센터 목록 · 통합 목록)마다 바로 앞
  *    같은 종류 글과 다른 사진(ui-audit d4 — 예전 글 번호 % 3 은 번호 차가 3 의 배수인 이웃(가짜 302 · 311)이 같은 사진이었다).
  *    차례는 빌드 때 한 번 정해 카드 · 글 화면이 같은 표를 읽으므로 같은 글은 어디서나 같은 사진이다.
  *    빌드 뒤에 새로 생긴 글(표에 없음)은 글 번호 % 장수.
@@ -70,13 +72,64 @@ export interface DefaultPhotoTable {
   story: string;
 }
 
-export type DefaultPhotoPost = Pick<PostSummary, 'type' | 'category'> & Partial<Pick<PostSummary, 'id' | 'template' | 'title' | 'summary'>>;
+export type DefaultPhotoPost = Pick<PostSummary, 'type' | 'category'> & Partial<Pick<PostSummary, 'id' | 'template' | 'title' | 'summary' | 'body'>>;
 
 /**
- * 기본 사진 종류 열쇠와 그 사진 목록. 공지 · 입시정보: photoKindOf → photos[종류].
+ * 입시정보 주제(Item 159 2단계, 원장님 1안 승인 2026-12-17): 대표 이미지 · 본문 표가 없는 입시정보 글의 기본 사진을 주제마다 a · b 두 장으로 나눈다.
+ * 주제 사진 열쇠는 'admission-' + 주제(visuals.json postDefaults.photos). 학습 전략이 맞는 낱말이 없을 때의 기본 주제다.
+ */
+export const ADMISSION_TOPICS = ['gifted', 'science', 'special', 'institute', 'schedule', 'strategy'] as const;
+export type AdmissionTopic = (typeof ADMISSION_TOPICS)[number];
+export const ADMISSION_TOPIC_DEFAULT: AdmissionTopic = 'strategy';
+export const ADMISSION_TOPIC_PREFIX = 'admission-';
+
+/**
+ * 입시정보 주제 낱말(닫힌 목록 — 낱말을 늘리거나 바꾸면 시험 notice-photo.test.ts 도 같이 고친다). 목록 차례가 우선순위다:
+ * 학교 종류(영재교육원 → 영재학교 → 과학고 → 자사고·특목고)가 일정 · 학습 낱말보다 먼저다("영재학교 원서 접수 일정" 은 영재학교).
+ * 영재교육원을 영재학교보다 먼저 본다 — "과학영재교육원" 이 영재학교 낱말 "과학영재" 에도 맞기 때문이다.
+ */
+export const ADMISSION_TOPIC_WORDS: readonly (readonly [AdmissionTopic, readonly string[]])[] = [
+  ['institute', ['영재교육원', '영재원', '교육청 영재', '대학부설', '영재교육 대상자']],
+  ['gifted', ['영재학교', '과학영재', '과학예술영재']],
+  ['science', ['과학고', '과고']],
+  ['special', ['자사고', '특목고', '자율형사립', '자율형 사립', '외국어고', '외고', '국제고']],
+  ['schedule', ['일정', '전형', '원서', '접수', '모집', '요강', '면접', '선발', '합격자 발표', '마감']],
+  ['strategy', ['학습', '전략', '공부', '대비', '준비', '로드맵', '선행']],
+];
+
+/** 글자에서 처음 맞는 입시정보 주제(목록 차례). 없으면 null */
+export function admissionTopicByWords(text: string | null | undefined): AdmissionTopic | null {
+  if (!text) return null;
+  for (const [topic, words] of ADMISSION_TOPIC_WORDS) if (words.some((w) => text.includes(w))) return topic;
+  return null;
+}
+
+/**
+ * 입시정보 글의 주제: 제목 → 요약 → 분류 → 본문 차례로 처음 낱말이 맞는 글자의 주제, 어디에도 없으면 학습 전략.
+ * 분류(posts.ts ADMISSION_CATEGORIES — 영재학교 · 과학고 · 영재교육원 · 일반)는 관리자가 고른 값이라 긴 본문의 지나가는 낱말보다 먼저 본다.
+ * 카드(빌드 PostCard · 브라우저 client.ts) · 글 화면(PostArticle) · 관리자 목록(list-thumb.ts)이 모두 본문을 받아 같은 주제를 고른다
+ * (입시정보 목록 조회는 본문을 받는다 — posts.ts ADMISSION_LIST_COLUMNS).
+ */
+export function admissionTopic(post: Partial<Pick<PostSummary, 'title' | 'summary' | 'category' | 'body'>>): AdmissionTopic {
+  return (
+    admissionTopicByWords(post.title) ??
+    admissionTopicByWords(post.summary) ??
+    admissionTopicByWords(post.category) ??
+    admissionTopicByWords(post.body) ??
+    ADMISSION_TOPIC_DEFAULT
+  );
+}
+
+/**
+ * 기본 사진 종류 열쇠와 그 사진 목록. 공지: photoKindOf → photos[종류].
+ * 입시정보: 주제(admissionTopic) → photos['admission-' + 주제](표에 없으면 예전 photos.admission).
  * 센터 이야기: 분류 → categories(없으면 story) → storyPhotos[종류], 열쇠는 'story-' + 종류. 차례 표와 고르기가 같은 열쇠 · 장수를 쓴다.
  */
 export function defaultPhotoSet(post: DefaultPhotoPost, table: DefaultPhotoTable, eventKind?: string | null): { key: string; names: string[] } {
+  if (post.type === 'admission') {
+    const key = ADMISSION_TOPIC_PREFIX + admissionTopic(post);
+    if (table.photos[key]?.length) return { key, names: table.photos[key] };
+  }
   const photo = photoKindOf({ ...post, template: post.template ?? null }, eventKind);
   if (photo) return { key: photo, names: table.photos[photo] };
   const wanted = (post.category && table.categories[post.category]) || table.story;

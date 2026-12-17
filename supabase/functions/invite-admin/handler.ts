@@ -171,6 +171,25 @@ export interface Deps {
   now(): number;
   /** 함수 기록(코드만 — 개인정보 · 원문 넣지 않음) */
   log?(code: string): void;
+  /**
+   * 활동 로그 한 줄(Item 155 — supabase/audit-logs.sql audit_log_write, service_role 로 부른다). 없으면 적지 않는다.
+   * 실패해도 계정 작업은 그대로 끝낸다(기록 실패는 log 에 코드만).
+   */
+  audit?(entry: AuditEntry): Promise<DbError | null>;
+}
+
+/** 활동 로그 한 줄(관리자 계정 — category account). 이메일은 가린 꼴(maskEmail)만 넣는다 */
+export interface AuditEntry {
+  /** 한 사람(관리자 id). 권한 요청처럼 관리자가 아닌 사람이면 null + actor_role system */
+  actor_id: string | null;
+  actor_role?: 'system';
+  actor_name?: string;
+  action: string;
+  target_type: 'admins' | 'admin_approvals';
+  target_id: string | null;
+  center_id: string | null;
+  summary: string;
+  meta: Record<string, unknown>;
 }
 
 export interface HandleInput {
@@ -196,6 +215,39 @@ export function text(value: unknown, max: number): string | null {
   if (typeof value !== 'string') return null;
   const v = value.trim();
   return v && v.length <= max ? v : null;
+}
+
+/** 활동 로그용 이메일 가림: 앞 두 글자 + *** + @도메인(예: ho***@gmail.com). 꼴이 아니면 *** */
+export function maskEmail(email: string | null | undefined): string {
+  const m = /^([^@\s]+)@([^@\s]+)$/.exec(email ?? '');
+  return m ? `${m[1].slice(0, 2)}***@${m[2]}` : '***';
+}
+
+const ROLE_TEXT: Record<Role, string> = { owner: '총괄 관리자', manager: '센터 관리자' };
+
+/** 활동 로그를 적는다 — 실패해도 던지지 않는다(계정 작업이 이미 끝났으므로) */
+async function audit(deps: Deps, entry: AuditEntry): Promise<void> {
+  if (!deps.audit) return;
+  try {
+    const error = await deps.audit(entry);
+    if (error) deps.log?.(`audit:${error.code ?? 'unknown'}`);
+  } catch {
+    deps.log?.('audit');
+  }
+}
+
+/** 관리자로 들어온 계정(첫 로그인 편입 · 요청 승인) 기록 */
+function joined(actorId: string, action: 'account.claim' | 'account.approve', admin: AdminSummary, email: string): AuditEntry {
+  const head = action === 'account.claim' ? '첫 로그인 편입' : '권한 요청 승인';
+  return {
+    actor_id: actorId,
+    action,
+    target_type: 'admins',
+    target_id: admin.id,
+    center_id: admin.center_id,
+    summary: `${head}: ${admin.name} (${ROLE_TEXT[admin.role]})`,
+    meta: { role: admin.role, email: maskEmail(email) },
+  };
 }
 
 export function normEmail(value: unknown): string | null {
@@ -333,6 +385,7 @@ async function claim(deps: Deps, user: AuthUser): Promise<Result> {
   const approval = await deps.getApproval(email);
   if (approval?.status === 'pre_approved' && approval.role) {
     const admin = await promote(deps, user.id, { name: approval.name, role: approval.role, center_id: approval.center_id }, email, 'pre_approved');
+    await audit(deps, joined(user.id, 'account.claim', admin, email));
     return { status: 200, body: { status: 'approved', admin } };
   }
   if (approval?.status === 'pending') return { status: 200, body: { status: 'pending', email } };
@@ -349,6 +402,7 @@ async function requestAccess(deps: Deps, user: AuthUser, body: Record<string, un
     if (row.status === 'rejected') throw new HttpError(403, TEXT.rejected);
     if (row.role) {
       const admin = await promote(deps, user.id, { name: row.name, role: row.role, center_id: row.center_id }, email, 'pre_approved');
+      await audit(deps, joined(user.id, 'account.claim', admin, email));
       return { status: 200, body: { status: 'approved', admin } };
     }
     return null;
@@ -368,6 +422,17 @@ async function requestAccess(deps: Deps, user: AuthUser, body: Record<string, un
     }
     dbFail(deps, 'approval_insert', error);
   }
+  await audit(deps, {
+    actor_id: null,
+    actor_role: 'system',
+    actor_name: '시스템(권한 요청)',
+    action: 'account.request_access',
+    target_type: 'admin_approvals',
+    target_id: user.id,
+    center_id: null,
+    summary: `관리자 권한 요청: ${name} (${maskEmail(email)})`,
+    meta: { email: maskEmail(email) },
+  });
   return { status: 200, body: { status: 'pending', email } };
 }
 
@@ -434,6 +499,7 @@ async function preApprove(deps: Deps, callerId: string, body: Record<string, unk
   if (existing?.status === 'pending' && existing.user_id) {
     // 이미 요청이 와 있으면 그 계정을 바로 승인한다
     const admin = await promote(deps, existing.user_id, { name, ...rc }, email, 'pending');
+    await audit(deps, joined(callerId, 'account.approve', admin, email));
     return { status: 200, body: { status: 'approved', admin } };
   }
   const patch = { status: 'pre_approved' as const, name, role: rc.role, center_id: rc.center_id, reviewed_by: callerId };
@@ -448,19 +514,37 @@ async function preApprove(deps: Deps, callerId: string, body: Record<string, unk
       dbFail(deps, 'approval_insert', error);
     }
   }
+  await audit(deps, {
+    actor_id: callerId,
+    action: 'account.pre_approve',
+    target_type: 'admin_approvals',
+    target_id: maskEmail(email),
+    center_id: rc.center_id,
+    summary: `관리자 사전 등록: ${name} (${ROLE_TEXT[rc.role]}, ${maskEmail(email)})`,
+    meta: { role: rc.role, email: maskEmail(email) },
+  });
   return { status: 200, body: { status: 'pre_approved', email } };
 }
 
-async function cancelPreApprove(deps: Deps, body: Record<string, unknown>): Promise<Result> {
+async function cancelPreApprove(deps: Deps, callerId: string, body: Record<string, unknown>): Promise<Result> {
   const email = normEmail(body.email);
   if (!email) throw new HttpError(400, TEXT.email);
   const { count, error } = await deps.deleteApproval(email, 'pre_approved');
   if (error) dbFail(deps, 'approval_delete', error);
   if (count === 0) throw new HttpError(404, TEXT.noPre);
+  await audit(deps, {
+    actor_id: callerId,
+    action: 'account.cancel_pre_approve',
+    target_type: 'admin_approvals',
+    target_id: maskEmail(email),
+    center_id: null,
+    summary: `사전 등록 취소: ${maskEmail(email)}`,
+    meta: { email: maskEmail(email) },
+  });
   return { status: 200, body: { ok: true } };
 }
 
-async function approveRequest(deps: Deps, body: Record<string, unknown>): Promise<Result> {
+async function approveRequest(deps: Deps, callerId: string, body: Record<string, unknown>): Promise<Result> {
   const email = normEmail(body.email);
   if (!email) throw new HttpError(400, TEXT.email);
   const row = await deps.getApproval(email);
@@ -469,6 +553,7 @@ async function approveRequest(deps: Deps, body: Record<string, unknown>): Promis
   if (!name) throw new HttpError(400, TEXT.name);
   const rc = await roleAndCenter(deps, body.role, body.center_id);
   const admin = await promote(deps, row.user_id, { name, ...rc }, email, 'pending');
+  await audit(deps, joined(callerId, 'account.approve', admin, email));
   return { status: 200, body: { status: 'approved', admin } };
 }
 
@@ -478,6 +563,15 @@ async function rejectRequest(deps: Deps, callerId: string, body: Record<string, 
   const { count, error } = await deps.updateApproval(email, 'pending', { status: 'rejected', reviewed_by: callerId });
   if (error) dbFail(deps, 'approval_update', error);
   if (count === 0) throw new HttpError(404, TEXT.noPending);
+  await audit(deps, {
+    actor_id: callerId,
+    action: 'account.reject',
+    target_type: 'admin_approvals',
+    target_id: maskEmail(email),
+    center_id: null,
+    summary: `권한 요청 거절: ${maskEmail(email)}`,
+    meta: { email: maskEmail(email) },
+  });
   return { status: 200, body: { ok: true } };
 }
 
@@ -519,6 +613,20 @@ async function updateAdmin(deps: Deps, callerId: string, body: Record<string, un
   if (Object.keys(patch).length === 0) throw new HttpError(400, TEXT.nothing);
   const error = await deps.updateAdmin(target.id, patch);
   if (error) dbFail(deps, 'admin_update', error);
+  const changes = [
+    patch.name !== undefined ? '이름' : '',
+    patch.role !== undefined ? `권한 → ${ROLE_TEXT[patch.role]}` : '',
+    patch.center_id !== undefined && patch.center_id !== null ? '소속 센터' : '',
+  ].filter(Boolean);
+  await audit(deps, {
+    actor_id: callerId,
+    action: 'account.update',
+    target_type: 'admins',
+    target_id: target.id,
+    center_id: patch.center_id === undefined ? target.center_id : patch.center_id,
+    summary: `관리자 정보 변경: ${patch.name ?? target.name}${changes.length ? ` (${changes.join(', ')})` : ''}`,
+    meta: { fields: Object.keys(patch).sort(), role: nextRole },
+  });
   return { status: 200, body: { ok: true } };
 }
 
@@ -532,6 +640,8 @@ async function setActive(deps: Deps, callerId: string, body: Record<string, unkn
     const error = await deps.updateAdmin(target.id, { is_active: false });
     if (error) dbFail(deps, 'admin_update', error);
     const banError = await deps.setBan(target.id, true);
+    // 권한은 이미 끊었다(is_active false) — 로그인 차단이 실패해도 비활성화는 적는다
+    await audit(deps, activeEntry(callerId, target, false));
     if (banError) {
       deps.log?.(`ban:${banError.code ?? 'unknown'}`);
       throw new HttpError(500, TEXT.banFailed);
@@ -546,7 +656,20 @@ async function setActive(deps: Deps, callerId: string, body: Record<string, unkn
   }
   const error = await deps.updateAdmin(target.id, { is_active: true });
   if (error) dbFail(deps, 'admin_update', error);
+  await audit(deps, activeEntry(callerId, target, true));
   return { status: 200, body: { ok: true } };
+}
+
+function activeEntry(callerId: string, target: AdminRow, active: boolean): AuditEntry {
+  return {
+    actor_id: callerId,
+    action: active ? 'account.enable' : 'account.disable',
+    target_type: 'admins',
+    target_id: target.id,
+    center_id: target.center_id,
+    summary: `관리자 ${active ? '다시 활성화' : '비활성화'}: ${target.name} (${ROLE_TEXT[target.role]})`,
+    meta: { role: target.role },
+  };
 }
 
 const OWNER_ACTIONS = new Set(['list', 'pre_approve', 'cancel_pre_approve', 'approve_request', 'reject_request', 'update', 'disable', 'enable']);
@@ -575,9 +698,9 @@ export async function handle(input: HandleInput, deps: Deps): Promise<Result> {
       case 'pre_approve':
         return await preApprove(deps, user.id, body);
       case 'cancel_pre_approve':
-        return await cancelPreApprove(deps, body);
+        return await cancelPreApprove(deps, user.id, body);
       case 'approve_request':
-        return await approveRequest(deps, body);
+        return await approveRequest(deps, user.id, body);
       case 'reject_request':
         return await rejectRequest(deps, user.id, body);
       case 'update':
