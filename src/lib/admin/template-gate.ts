@@ -167,21 +167,35 @@ export function bodyImageLines(body: unknown): BodyImageLine[] {
 }
 
 const MEDIA_MARK = '/storage/v1/object/public/media/';
+/** whub-ingest storagePath(config.ts) 꼴: {센터}/exams/{sha256 소문자 64자}.{jpg|png|webp} */
+const WHUB_FILE = /^exams\/[0-9a-f]{64}\.(?:jpg|png|webp)$/;
+/** W-HUB 유형 B(exam_honors) 글의 분류(whub-ingest handler.ts KIND_CATEGORY) */
+const WHUB_CATEGORY = '내신 우수자';
 /**
- * W-HUB 가 보낸 내신 우수자 그림인가(가리기 대상에서 뺌 — 총괄 결정 2026-12-16). 셋 모두일 때만:
- * 1. 서버가 넣은 글: 글 줄의 author_id · requested_by 가 둘 다 null(사람이 만든 글은 DB 트리거가 author_id 를 넣는다 —
- *    화면에서 만드는 새 글은 이 칸이 없어(undefined) 해당하지 않는다)
- * 2. 그 글의 사진 칸(images)에 있는 그림
- * 3. 경로가 media/{그 글의 센터}/exams/ 아래(whub-ingest storagePath). 관리자 화면은 posts/ 아래로만 올린다(media.ts MediaKind)
+ * W-HUB 가 보낸 내신 우수자 그림인가(가리기 대상에서 뺌 — 총괄 결정 2026-12-16). 넷 모두일 때만:
+ * 1. 서버가 넣은 글: 글 줄의 author_id 가 null(사람이 만든 글은 DB 트리거 posts_guard 가 author_id 를 넣고 고치지 못하게 잠근다 —
+ *    화면에서 만드는 새 글은 이 칸이 없어(undefined) 해당하지 않는다). requested_by 는 보지 않는다 — 원장님이 돌려보낸 뒤 운영실이
+ *    다시 확인 요청하면 posts_guard 가 requested_by 를 운영실 계정으로 채우고, 그 뒤로는 null 로 돌아가지 않는다.
+ * 2. 분류가 '내신 우수자'(W-HUB 그림은 유형 B 뿐)
+ * 3. 그 글의 사진 칸(images)에 있는 그림
+ * 4. 경로가 정확히 media/{그 글의 센터}/exams/{sha256 64자}.{jpg|png|webp}(whub-ingest storagePath). 관리자 화면은 posts/ 아래로만 올린다(media.ts MediaKind)
  */
-export function whubImage(post: { author_id?: unknown; requested_by?: unknown; center_id?: unknown; images?: unknown }, url: string): boolean {
-  if (post.author_id !== null || post.requested_by !== null) return false;
+export function whubImage(post: { author_id?: unknown; requested_by?: unknown; center_id?: unknown; category?: unknown; images?: unknown }, url: string): boolean {
+  if (post.author_id !== null) return false;
+  if (post.category !== WHUB_CATEGORY) return false;
   if (typeof post.center_id !== 'string' || !post.center_id) return false;
   if (!toImages(post.images).some((i) => i.url === url)) return false;
   const at = url.indexOf(MEDIA_MARK);
   if (at < 0) return false;
-  const path = decodeURIComponent(url.slice(at + MEDIA_MARK.length).split('?')[0]);
-  return path.startsWith(`${post.center_id}/exams/`) && !path.includes('..');
+  let path: string;
+  try {
+    path = decodeURIComponent(url.slice(at + MEDIA_MARK.length).split(/[?#]/)[0]);
+  } catch {
+    return false;
+  }
+  if (path.includes('..')) return false;
+  const head = `${post.center_id}/`;
+  return path.startsWith(head) && WHUB_FILE.test(path.slice(head.length));
 }
 
 /** 관문에 넣는 글 값(화면의 지금 값 · 저장된 글 줄 모두) */
@@ -195,6 +209,7 @@ export interface PhotoGateInput {
   center_id?: unknown;
   author_id?: unknown;
   requested_by?: unknown;
+  category?: unknown;
 }
 
 export type PhotoGateResult =

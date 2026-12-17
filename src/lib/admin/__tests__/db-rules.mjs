@@ -21,6 +21,7 @@
  *                               실명 함수 result_entries_private — 규칙은 verify/fake-results.mjs 한 곳(방문자 가짜 서버와 같이 씀).
  *                               dbWrite('result_entries', …) · rpcCall('result_entries_private') 가 그쪽으로 넘긴다.
  * 흉내 내지 않는 것: auth.uid() 로 적는 *_by · author_id 칸(가짜 사용자 id 를 그대로 적음), 그 밖의 표(posts · events · results · result_entries 만).
+ *   단 requestedBy: true 면 posts_guard 처럼 → pending 으로 바뀔 때 requested_by := 로그인한 관리자 id(review-flow.sql 고치기 · 상태 기록).
  */
 import { entryWrite, resultRpc } from '../../../../verify/fake-results.mjs';
 
@@ -78,7 +79,7 @@ const check = (message) => {
 const NOUN = { posts: '글', events: '일정' };
 
 /** posts_guard · events_guard 의 지우기 · 새 줄 · 고치기(글과 일정은 문구만 다르다) */
-function reviewGuard(table, op, isOwner, old, row, now, uid = null) {
+function reviewGuard(table, op, isOwner, old, row, now, uid = null, requestedBy = false) {
   const noun = NOUN[table];
   const publishDenied = table === 'posts' ? '공개는 원장님만 할 수 있습니다. 확인 요청으로 저장하세요.' : '일정 공개는 원장님만 할 수 있습니다. 확인 요청으로 저장하세요.';
   if (op === 'DELETE') {
@@ -127,7 +128,7 @@ function reviewGuard(table, op, isOwner, old, row, now, uid = null) {
     } else if (status(row) === 'published') deny(publishDenied);
   }
   if (status(row) !== status(old)) {
-    if (status(row) === 'pending') Object.assign(row, { requested_at: now, return_reason: null });
+    if (status(row) === 'pending') Object.assign(row, { requested_at: now, return_reason: null }, requestedBy ? { requested_by: uid } : {});
     else if (status(row) === 'published') {
       Object.assign(row, { reviewed_at: now, return_reason: null });
       if (table === 'events') row.published_at = old.published_at ?? now;
@@ -161,7 +162,7 @@ function resultsGuard(op, isOwner, old, row) {
  * - op: 'INSERT' | 'UPDATE' | 'DELETE', old: 지금 줄(INSERT 는 null), values: 화면이 보낸 값(DELETE 는 null)
  * - 돌려줌: { skip: true }(RLS 로 고칠 · 지울 줄이 안 보임 → 0줄), { error: { code, message } }(거절), { row }(트리거가 적은 뒤의 줄, DELETE 는 null)
  */
-export function dbWrite({ table, op, admin, old, values, now }) {
+export function dbWrite({ table, op, admin, old, values, now, requestedBy = false }) {
   // 9단계 실적 줄: verify/fake-results.mjs(트리거 · 생성 칸 · 칸 권한 · RLS · 제약 · 외래키)
   if (table === 'result_entries') return entryWrite({ op, admin, old, values, now });
   const isOwner = admin?.role === 'owner';
@@ -171,7 +172,7 @@ export function dbWrite({ table, op, admin, old, values, now }) {
   try {
     let saved;
     if (table === 'results') saved = resultsGuard(op, isOwner, old, row);
-    else saved = reviewGuard(table, op, isOwner, old, row, now, admin?.id ?? null);
+    else saved = reviewGuard(table, op, isOwner, old, row, now, admin?.id ?? null, requestedBy);
     if (saved) {
       if (table === 'posts') {
         // posts_event_lock(5C): 안내 글의 일정 연결은 바꿀 수 없다

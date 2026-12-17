@@ -608,8 +608,9 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       // 공책 사진 안내(가리기 창 data-mask-notebook)는 학습노트 · 우수일기 글에서만 — 분류를 바꿔도 고르는 그때 본다
       notebook: () => notebookPost({ type, template, category: category?.value || null }),
       initialChecks: readPhotoChecks(keptData?.photo_checks),
-      // W-HUB 가 보낸 내신 우수자 그림(서버가 넣은 글의 exams/ 그림)은 가리기 대상이 아니다 — 배지만
-      whub: (url) => Boolean(row && whubImage({ ...row, images: start.images }, url)),
+      // W-HUB 가 보낸 내신 우수자 그림(서버가 넣은 글의 exams/ 그림)은 가리기 대상이 아니다 — 배지만.
+      // 사진 목록은 DB 에 저장돼 있던 것(original) 기준 — 기기 보관본(restore)으로 바뀐 목록의 사진은 W-HUB 그림으로 치지 않는다
+      whub: (url) => Boolean(row && whubImage({ ...row, images: original.images }, url)),
       onChange: (before, after) => {
         const next = remapImageRefs(bodyArea.value, before, after);
         if (next !== bodyArea.value) bodyArea.value = next;
@@ -835,7 +836,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       }
     }
     // 가리기를 거치지 않은 사진이 있는 옛 글: 글 맨 위에 한 번(무엇을 해야 하는지 — PR #159 채점 C-a)
-    const oldCount = masked ? photos.images().filter((i) => !photos.checks().some((c) => c.url === i.url) && !(row && whubImage({ ...row, images: start.images }, i.url))).length : 0;
+    const oldCount = masked ? photos.images().filter((i) => !photos.checks().some((c) => c.url === i.url) && !(row && whubImage({ ...row, images: original.images }, i.url))).length : 0;
     const oldNote = oldCount ? h('p', { class: 'adm-lock-note', role: 'note', 'data-unmasked-note': String(oldCount) }, PHOTO_GATE_TEXT.oldPost(oldCount)) : null;
     // 자료로 만들기에서 넘겨받은 글: 맨 위 한 줄(닫을 수 있음). 사진 가리기 · 이름 검사 · 확인 요청 관문은 다른 글과 같다
     const handNote = fromMakeFrom
@@ -1105,7 +1106,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         return fail(gated.kind === 'newsletter' && row ? `${gated.message} — 소식지 자료는 글 만들기 화면에서 고칩니다.` : gated.message, focus);
       }
       // 사진 가림 관문(센터 이야기 — ../template-gate.ts photoGate): 걸린 사진 칸으로 초점
-      const pg = next === 'draft' ? null : photoGate({ ...gateRow(), type, template, images: photos.images(), cover_url: cover, template_data: templateData(), body: bodyArea.value });
+      const pg = next === 'draft' ? null : photoGate({ ...gateRow(), type, template, category: category?.value || null, images: photos.images(), cover_url: cover, template_data: templateData(), body: bodyArea.value });
       if (pg && !pg.ok) return fail(pg.message, photoFocus(pg));
 
       setBusy(true);
@@ -1170,7 +1171,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (action === 'publish') {
         const saved = templateGate(row);
         if (!saved.ok) return gateFail(saved);
-        const pg = photoGate({ ...gateRow(), type: row.type, template: row.template, images: row.images, cover_url: row.cover_url, template_data: row.template_data, body: row.body });
+        const pg = photoGate({ ...gateRow(), type: row.type, template: row.template, category: row.category, images: row.images, cover_url: row.cover_url, template_data: row.template_data, body: row.body });
         if (!pg.ok) return fail(pg.message, photoFocus(pg));
       }
       setBusy(true);
