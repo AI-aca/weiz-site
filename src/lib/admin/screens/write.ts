@@ -1048,6 +1048,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         template_data: tdata(),
         body: state.body,
         center_id: state.center_id,
+        category: state.category,
         ...(row ? { author_id: row.author_id, requested_by: row.requested_by } : {}),
       });
       if (!pg.ok) {

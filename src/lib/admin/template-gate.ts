@@ -168,20 +168,68 @@ export function bodyImageLines(body: unknown): BodyImageLine[] {
 
 const MEDIA_MARK = '/storage/v1/object/public/media/';
 /**
- * W-HUB 가 보낸 내신 우수자 그림인가(가리기 대상에서 뺌 — 총괄 결정 2026-12-16). 셋 모두일 때만:
- * 1. 서버가 넣은 글: 글 줄의 author_id · requested_by 가 둘 다 null(사람이 만든 글은 DB 트리거가 author_id 를 넣는다 —
- *    화면에서 만드는 새 글은 이 칸이 없어(undefined) 해당하지 않는다)
- * 2. 그 글의 사진 칸(images)에 있는 그림
- * 3. 경로가 media/{그 글의 센터}/exams/ 아래(whub-ingest storagePath). 관리자 화면은 posts/ 아래로만 올린다(media.ts MediaKind)
+ * 이 사이트가 쓰는 Supabase 주소의 origin(빌드 때 PUBLIC_SUPABASE_URL — whub-ingest getPublicUrl 도 같은 프로젝트 주소).
+ * 설정이 없으면(node 단위 시험 · 접속 정보 없는 빌드) null — 그때는 https://*.supabase.co 만 받는다(storageMediaPath).
  */
-export function whubImage(post: { author_id?: unknown; requested_by?: unknown; center_id?: unknown; images?: unknown }, url: string): boolean {
-  if (post.author_id !== null || post.requested_by !== null) return false;
+const MEDIA_ORIGIN = originOf((import.meta as { env?: Record<string, string | undefined> }).env?.PUBLIC_SUPABASE_URL);
+
+function originOf(raw: unknown): string | null {
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    const u = new URL(raw.trim());
+    return u.protocol === 'https:' || u.protocol === 'http:' ? u.origin : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 공개 보관함(media 버킷) 주소에서 버킷 안 경로를 꺼낸다. 아니면 null.
+ * 주소를 URL 로 읽어 경로(pathname)만 본다 — 쿼리(?x=/storage/…) · 해시(#/storage/…)에 끼운 글자는 경로가 아니다.
+ * origin: 이 사이트 Supabase origin 과 같아야 한다(바깥 주소의 같은 경로 막음). null 이면 https://*.supabase.co 만.
+ * 경로는 한 번 풀어(decodeURIComponent) 돌려주고, 풀 수 없거나 '..' 가 있으면 null.
+ */
+export function storageMediaPath(url: string, origin: string | null = MEDIA_ORIGIN): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+  if (origin ? parsed.origin !== origin : !(parsed.protocol === 'https:' && parsed.hostname.endsWith('.supabase.co'))) return null;
+  if (!parsed.pathname.startsWith(MEDIA_MARK)) return null;
+  let path: string;
+  try {
+    path = decodeURIComponent(parsed.pathname.slice(MEDIA_MARK.length));
+  } catch {
+    return null;
+  }
+  return path.includes('..') ? null : path;
+}
+/** whub-ingest storagePath(config.ts) 꼴: {센터}/exams/{sha256 소문자 64자}.{jpg|png|webp} */
+const WHUB_FILE = /^exams\/[0-9a-f]{64}\.(?:jpg|png|webp)$/;
+/** W-HUB 유형 B(exam_honors) 글의 분류(whub-ingest handler.ts KIND_CATEGORY) */
+const WHUB_CATEGORY = '내신 우수자';
+/**
+ * W-HUB 가 보낸 내신 우수자 그림인가(가리기 대상에서 뺌 — 총괄 결정 2026-12-16). 넷 모두일 때만:
+ * 1. 서버가 넣은 글: 글 줄의 author_id 가 null(사람이 만든 글은 DB 트리거 posts_guard 가 author_id 를 넣고 고치지 못하게 잠근다 —
+ *    화면에서 만드는 새 글은 이 칸이 없어(undefined) 해당하지 않는다). requested_by 는 보지 않는다 — 원장님이 돌려보낸 뒤 운영실이
+ *    다시 확인 요청하면 posts_guard 가 requested_by 를 운영실 계정으로 채우고, 그 뒤로는 null 로 돌아가지 않는다.
+ * 2. 분류가 '내신 우수자'(W-HUB 그림은 유형 B 뿐)
+ * 3. 그 글의 사진 칸(images)에 있는 그림
+ * 4. 이 사이트 보관함 주소(storageMediaPath — 경로만 · 같은 origin)이고 경로가 정확히 media/{그 글의 센터}/exams/{sha256 64자}.{jpg|png|webp}
+ *    (whub-ingest storagePath). 관리자 화면은 posts/ 아래로만 올린다(media.ts MediaKind)
+ */
+export function whubImage(post: { author_id?: unknown; requested_by?: unknown; center_id?: unknown; category?: unknown; images?: unknown }, url: string): boolean {
+  if (post.author_id !== null) return false;
+  if (post.category !== WHUB_CATEGORY) return false;
   if (typeof post.center_id !== 'string' || !post.center_id) return false;
   if (!toImages(post.images).some((i) => i.url === url)) return false;
-  const at = url.indexOf(MEDIA_MARK);
-  if (at < 0) return false;
-  const path = decodeURIComponent(url.slice(at + MEDIA_MARK.length).split('?')[0]);
-  return path.startsWith(`${post.center_id}/exams/`) && !path.includes('..');
+  const path = storageMediaPath(url);
+  if (path === null) return false;
+  const head = `${post.center_id}/`;
+  return path.startsWith(head) && WHUB_FILE.test(path.slice(head.length));
 }
 
 /** 관문에 넣는 글 값(화면의 지금 값 · 저장된 글 줄 모두) */
@@ -195,6 +243,9 @@ export interface PhotoGateInput {
   center_id?: unknown;
   author_id?: unknown;
   requested_by?: unknown;
+  category?: unknown;
+  /** W-HUB 그림 판정에 쓰는 사진 목록(DB 에 저장돼 있던 것). 주면 images 대신 이것으로 본다 — 화면의 지금 목록(기기 보관본 포함)에 새로 들어온 주소는 W-HUB 그림이 아니다 */
+  whub_images?: unknown;
 }
 
 export type PhotoGateResult =
@@ -214,7 +265,7 @@ export type PhotoGateResult =
 /**
  * 확인 요청 · 공개 · 고쳐서 공개 전에 본다(임시저장은 막지 않음). 글쓰기 · 글 만들기 · 확인 대기 화면이 같은 함수를 쓴다.
  * 1. 모든 사진(posts.images)에 가림 기록(template_data.photo_checks, record.ts isPhotoCheck 모양)이 있어야 한다.
- *    W-HUB 내신 우수자 그림(whubImage)은 기록 없이 통과한다.
+ *    W-HUB 내신 우수자 그림(whubImage — whub_images 를 주면 그 목록에 있는 것만)은 기록 없이 통과한다.
  * 2. 본문 그림 줄 `![설명](주소)`은 주소가 이 글 사진 칸의 1에 맞는 사진일 때만(공지에 올린 사진 · 바깥 주소 · 기록 없는 사진은 안 됨).
  * 3. 대표 이미지는 비었거나 가림 기록이 있는 사진이어야 한다(따로 올린 그림 · AI 그림은 안 됨).
  * 4. 틀의 사진 수(post-template.ts TEMPLATE_PHOTOS — 수업 살펴보기 3~12장, 학습노트 1장 이상).
@@ -223,7 +274,7 @@ export function photoGate(post: PhotoGateInput): PhotoGateResult {
   if (!maskedPhotos(post.type, post.template)) return { ok: true };
   const urls = toImages(post.images).map((i) => i.url);
   const td = post.template_data && typeof post.template_data === 'object' && !Array.isArray(post.template_data) ? (post.template_data as Record<string, unknown>) : {};
-  const done = new Set([...readPhotoChecks(td.photo_checks).map((c) => c.url), ...urls.filter((u) => whubImage(post, u))]);
+  const done = new Set([...readPhotoChecks(td.photo_checks).map((c) => c.url), ...urls.filter((u) => whubImage({ ...post, images: post.whub_images ?? post.images }, u))]);
   const unchecked = urls.flatMap((u, i) => (done.has(u) ? [] : [i + 1]));
   if (unchecked.length) {
     const refs = `[이미지 ${unchecked[0]}]${unchecked.length > 1 ? ` 외 ${unchecked.length - 1}장` : ''}`;

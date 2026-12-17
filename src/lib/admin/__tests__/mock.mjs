@@ -31,6 +31,12 @@ export async function supabaseRef() {
   return new URL(url).hostname.split('.')[0];
 }
 
+/** 빌드에 들어간 Supabase 주소의 origin(보관함 공개 주소를 이 사이트 것으로 만들 때). supabaseRef() 뒤에 쓴다. */
+export function supabaseOrigin() {
+  if (!origin) throw new Error('supabaseRef() 를 먼저 부르세요.');
+  return origin;
+}
+
 /** 가짜로 답할 Supabase 주소: part(auth · rest · storage · functions)의 요청, 없으면 전부. supabaseRef() 뒤에 쓴다. */
 export function api(part) {
   if (!origin) throw new Error('supabaseRef() 를 먼저 부르세요.');
@@ -152,8 +158,9 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-header
  * 9단계 합격 실적(result_entries · result_entry_totals · result_settings, rpc result_entries_private): verify/fake-results.mjs 가
  *        로그인한 관리자 기준으로 답한다 — 칸 권한(16칸 밖 · select=* 42501) · RLS · 고른 칸만 · 여러 줄 넣기/공개(id=in.) 한 거래 ·
  *        고친 시각 조건 · 트리거 · 제약. 쓰기는 tables 에 바로 반영된다(keepInserts 와 무관). tables 에 열쇠가 없으면 표 없음(404 PGRST205).
+ * requestedBy: posts_guard 처럼 → pending 으로 바뀔 때 requested_by 를 로그인한 관리자 id 로 적는다(db-rules.mjs — 기본은 적지 않음).
  */
-export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false, missingRpc = [] } = {}) {
+export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false, missingRpc = [], requestedBy = false } = {}) {
   const log = [];
   let tick = 0;
   const files = new Map();
@@ -230,7 +237,7 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
       let judged = null;
       if (GUARDED.has(table) && (method === 'POST' || base)) {
         const op = method === 'POST' ? 'INSERT' : method === 'DELETE' ? 'DELETE' : 'UPDATE';
-        judged = dbWrite({ table, op, admin, old: method === 'POST' ? null : base, values: body, now });
+        judged = dbWrite({ table, op, admin, old: method === 'POST' ? null : base, values: body, now, requestedBy });
         if (judged.skip) return none();
         if (judged.error) return refuse(judged.error);
         // 유일 색인(소식지: 센터 · 달마다 한 건)

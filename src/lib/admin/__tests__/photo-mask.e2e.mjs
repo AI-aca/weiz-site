@@ -13,6 +13,8 @@
  * 4-1. 공책 안내 한 줄(flow-fix-f 나): 학습노트 · 우수일기 글(직접 쓰기 분류 · 글 만들기 틀)에서만 얼굴 수와 관계없이 보이고, 다른 분류로 바꾸면 없음.
  *      확인 칸 관문은 글 갈래와 관계없이 같다(표시 없이 [이 사진 올리기] → 막힘 · 보관함 요청 0) · 올라간 파일은 원본 바이트가 아님.
  * 5. 휴대폰 흉내(360 · 터치): 가리기 화면에서 손가락으로 스티커 놓기 · 옮기기 · 크기(막대) · 빼기 · 그만두기, 44px.
+ * 6. W-HUB 내신 우수자 그림 글(X2): 원장님 돌려보냄 → 운영실 다시 확인 요청(posts_guard 가 requested_by 를 채움 — mock requestedBy) · 요청 취소 ·
+ *    또 요청 → 원장님 공개까지 "W-HUB 에서 받은 그림" 그대로. 가리지 않은 일반 사진이 섞이면 막힘.
  * 자동 찾기 걸린 시간(장당 초)은 reports/photo-mask/speed.json, 캡처는 PHOTO_MASK_SHOTS(없으면 reports/photo-mask).
  */
 import assert from 'node:assert/strict';
@@ -20,7 +22,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
-import { MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
+import { MANAGER, OWNER, ROOT, checkScreen, mock, supabaseOrigin } from './mock.mjs';
 import { NEED_CONFIRM, NOTEBOOK_ASK } from '../editor/mask/record.ts';
 import { request } from './write.e2e.mjs';
 
@@ -681,10 +683,18 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
   // ── PR #159 재작업 ─────────────────────────────────────────────
   const STORE = 'https://fake.supabase.co/storage/v1/object/public/media/';
   const pu = (i) => `${STORE}songdo/posts/2026/${String(i).padStart(8, '0')}-aaaa-4bbb-8ccc-${String(i).padStart(12, '0')}.webp`;
-  const examUrl = `${STORE}songdo/exams/${'b'.repeat(64)}.png`;
+  // W-HUB 그림은 이 사이트 Supabase 보관함 주소여야 한다(template-gate.ts storageMediaPath — 빌드의 PUBLIC_SUPABASE_URL origin)
+  const examKey = `songdo/exams/${'b'.repeat(64)}.png`;
+  const examUrl = `${supabaseOrigin()}/${BASE_STORE}${examKey}`;
   const storyRow = (o) => ({ id: 780, type: 'story', center_id: 'songdo', category: '센터 이모저모', title: '[가짜] 재작업 시험 글', status: 'draft', template: null, template_data: null, images: [], body: '가짜 본문', cover_url: null, attachments: [], pinned: false, consent_confirmed: false, published_at: null, updated_at: '2026-12-16T00:00:00Z', author_id: MANAGER.id, requested_by: null, ...o });
   const tinyImg = await sharp({ create: { width: 320, height: 240, channels: 3, background: '#7a8899' } }).webp().toBuffer();
   const fakeStore = (page) => page.route((url) => url.href.startsWith('https://fake.supabase.co/'), (r) => r.fulfill({ status: 200, contentType: 'image/webp', body: tinyImg }));
+  /** W-HUB 시험의 mock: 보관함 공개 주소 읽기에 W-HUB 그림 파일을 둔다(작은 그림이 깨지지 않게) */
+  const whubMock = async (page, opts) => {
+    const log = await mock(page, ref, opts);
+    log.files.set(examKey, { path: examKey, type: 'image/webp', bytes: tinyImg });
+    return log;
+  };
 
   await scenario('글쓰기 화면(#edit-) 확인 요청: 기록 없는 사진 막힘 · [빼기] 초점 · 맨 위 안내 · 첨부 도움말 / 대표 관문은 대표 칸으로 초점', async () => {
     const page = await newPage(390);
@@ -775,7 +785,7 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
       const whubRow = (o) => storyRow({ id: 790, category: '내신 우수자', title: '[가짜] 2학기 중간 내신 우수자', status: 'pending', requested_at: '2026-12-16T01:00:00Z', consent_confirmed: true, author_id: null, requested_by: null, images: [{ url: examUrl, alt: '[가짜] 내신 우수자' }], body: '[가짜] 축하합니다.\n\n[이미지 1]', ...o });
       const page = await newPage(width, { height: width < 1024 ? 740 : 800 });
       await fakeStore(page);
-      const log = await mock(page, ref, { admin: OWNER, tables: { posts: [whubRow({})], post_sources: [] } });
+      const log = await whubMock(page, { admin: OWNER, tables: { posts: [whubRow({})], post_sources: [] } });
       await page.goto(`${base}/admin/review/#post-790`);
       await page.locator('[data-review-photos]').waitFor();
       assert.deepEqual(await page.locator('[data-review-photos] [data-photo-badge]').allTextContents(), ['W-HUB 에서 받은 그림']);
@@ -789,7 +799,7 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
       // 사람이 사진을 더 올렸는데 가리기를 거치지 않음 → 막힘
       const p2 = await newPage(width, { height: width < 1024 ? 740 : 800 });
       await fakeStore(p2);
-      const log2 = await mock(p2, ref, { admin: OWNER, tables: { posts: [whubRow({ id: 791, images: [{ url: examUrl, alt: '' }, { url: pu(3), alt: '' }] })], post_sources: [] } });
+      const log2 = await whubMock(p2, { admin: OWNER, tables: { posts: [whubRow({ id: 791, images: [{ url: examUrl, alt: '' }, { url: pu(3), alt: '' }] })], post_sources: [] } });
       await p2.goto(`${base}/admin/review/#post-791`);
       await p2.locator('[data-review-photos]').waitFor();
       assert.deepEqual(await p2.locator('[data-review-photos] [data-photo-badge]').allTextContents(), ['가리기 안 거침', 'W-HUB 에서 받은 그림']);
@@ -801,7 +811,7 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
       // 더 올린 사진이 가린 사진이면 확인 칸을 거쳐 공개
       const p3 = await newPage(width, { height: width < 1024 ? 740 : 800 });
       await fakeStore(p3);
-      const log3 = await mock(p3, ref, {
+      const log3 = await whubMock(p3, {
         admin: OWNER,
         tables: { posts: [whubRow({ id: 792, images: [{ url: examUrl, alt: '' }, { url: pu(4), alt: '' }], template_data: { photo_checks: [{ url: pu(4), faces: 2, boxes: 0, auto: 2, none: false }] } })], post_sources: [] },
       });
@@ -816,10 +826,109 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
     });
   }
 
+  // 돌려보낸 W-HUB 글을 운영실이 다시 확인 요청: posts_guard 가 requested_by 를 운영실 계정으로 채워도(mock requestedBy) W-HUB 그림 그대로
+  for (const width of [360, 1280]) {
+    await scenario(`${width}px X2 W-HUB 글 돌려보냄 → 운영실 다시 확인 요청(requested_by 채워짐) · 요청 취소 · 또 요청 → 원장님 공개까지 "W-HUB 에서 받은 그림" / 가리지 않은 사진은 막힘`, async () => {
+      const height = width < 1024 ? 740 : 800;
+      const WHUB_BADGE = 'W-HUB 에서 받은 그림';
+      const row = storyRow({ id: 795, category: '내신 우수자', title: '[가짜] 2학기 기말 내신 우수자', status: 'pending', requested_at: '2026-12-16T01:00:00Z', consent_confirmed: true, author_id: null, requested_by: null, images: [{ url: examUrl, alt: '[가짜] 내신 우수자' }], body: '[가짜] 축하합니다.\n\n[이미지 1]' });
+      // 한 표를 여러 화면(원장님 · 운영실)이 같이 쓴다 — 앞 화면이 쓴 줄을 다음 화면이 읽는다
+      const tables = { posts: [row], post_sources: [] };
+      const posts = () => tables.posts[0];
+
+      // 1. 원장님: 확인 대기에서 사유 적고 [돌려보내기]
+      const o1 = await newPage(width, { height });
+      await fakeStore(o1);
+      const olog1 = await whubMock(o1, { admin: OWNER, tables, requestedBy: true });
+      await o1.goto(`${base}/admin/review/#post-795`);
+      await o1.locator('[data-review-photos]').waitFor();
+      assert.deepEqual(await o1.locator('[data-review-photos] [data-photo-badge]').allTextContents(), [WHUB_BADGE]);
+      await o1.locator('[data-return-field] summary').click();
+      await o1.getByLabel('사유 한 줄').fill('[가짜] 설명을 한 줄 더 적어 주세요');
+      await o1.locator('[data-post-actions] [data-action="return"]').click();
+      await o1.waitForFunction(() => location.hash === '');
+      assert.deepEqual(olog1.filter((l) => l.method === 'PATCH' && l.table === 'posts').at(-1).body, { status: 'draft', return_reason: '[가짜] 설명을 한 줄 더 적어 주세요' });
+      assert.deepEqual([posts().status, posts().author_id, posts().requested_by], ['draft', null, null]);
+
+      // 2. 운영실: 글쓰기 화면에서 고치고 [확인 요청] → posts_guard 처럼 requested_by = 운영실 → 다시 그린 화면도 W-HUB 그림
+      const m = await newPage(width, { height });
+      await fakeStore(m);
+      const mlog = await whubMock(m, { admin: MANAGER, tables, requestedBy: true });
+      await m.goto(`${base}/admin/stories/#edit-795`);
+      await m.locator('[data-photos]').waitFor();
+      assert.deepEqual(await badges(m), [WHUB_BADGE]);
+      assert.equal(await m.locator('[data-unmasked-note]').count(), 0);
+      await m.getByLabel('본문', { exact: true }).fill('[가짜] 축하합니다. 다음 시험도 응원합니다.\n\n[이미지 1]');
+      await m.getByRole('button', { name: '확인 요청', exact: true }).click();
+      await m.locator('[data-post-state="pending"]').waitFor();
+      const req1 = mlog.filter((l) => l.method === 'PATCH' && l.table === 'posts').at(-1);
+      assert.equal(req1.body.status, 'pending');
+      assert.equal('requested_by' in req1.body, false, 'requested_by 는 트리거만 적는다');
+      assert.deepEqual([posts().status, posts().author_id, posts().requested_by], ['pending', null, MANAGER.id], 'posts_guard: requested_by := 운영실');
+      await m.locator('.adm-photo[data-status="ready"]').first().waitFor();
+      assert.deepEqual(await badges(m), [WHUB_BADGE], '다시 요청한 뒤 "가리기 안 거침"으로 바뀜');
+      assert.equal(await m.locator('[data-unmasked-note]').count(), 0, '다시 요청한 뒤 옛 글 안내(oldPost)가 보임');
+      assert.equal(await m.locator('[data-photo-check="missing"]').count(), 0);
+      await m.locator('[data-photos]').scrollIntoViewIfNeeded();
+      await shot(m, `whub-remask-edit-${width}.png`);
+
+      // 3. 운영실: [요청 취소하고 고치기](requested_by 는 그대로 남는다) → 또 [확인 요청] 막힘 없이
+      await m.getByRole('button', { name: '요청 취소하고 고치기', exact: true }).click();
+      await m.locator('[data-post-state="draft"]').waitFor();
+      assert.deepEqual([posts().status, posts().requested_by], ['draft', MANAGER.id]);
+      await m.locator('.adm-photo[data-status="ready"]').first().waitFor();
+      assert.deepEqual(await badges(m), [WHUB_BADGE]);
+      assert.equal(await m.locator('[data-unmasked-note]').count(), 0);
+      await m.getByRole('button', { name: '확인 요청', exact: true }).click();
+      await m.locator('[data-post-state="pending"]').waitFor();
+      assert.equal(await errorsNow(m), '', '또 확인 요청이 막힘');
+      assert.equal(posts().status, 'pending');
+
+      // 4. 원장님: 확인 대기에서 W-HUB 그림 · 확인 칸 없이 [공개]
+      const o2 = await newPage(width, { height });
+      await fakeStore(o2);
+      const olog2 = await whubMock(o2, { admin: OWNER, tables, requestedBy: true });
+      await o2.goto(`${base}/admin/review/#post-795`);
+      await o2.locator('[data-review-photos]').waitFor();
+      assert.deepEqual(await o2.locator('[data-review-photos] [data-photo-badge]').allTextContents(), [WHUB_BADGE]);
+      assert.equal(await o2.locator('[data-photo-seen]').count(), 0, 'W-HUB 그림뿐인 글에 가림 확인 칸');
+      // 배지가 보이게(1280 은 오른쪽 칸이 따로 넘겨지는 칸이라 그 칸도 같이 넘긴다)
+      await o2.locator('[data-review-photos] [data-photo-badge]').first().evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await shot(o2, `whub-remask-review-${width}.png`);
+      await publishClick(o2);
+      await o2.waitForFunction(() => location.hash === '');
+      assert.equal(olog2.filter((l) => l.method === 'PATCH' && l.table === 'posts').at(-1).body.status, 'published');
+      assert.equal(posts().status, 'published');
+
+      // 5. 돌려받은 W-HUB 글(requested_by 채워짐)에 가리지 않은 일반 사진이 섞이면: 운영실 확인 요청 · 원장님 공개 모두 막힘
+      const mixed = { ...row, id: 796, status: 'draft', requested_by: MANAGER.id, return_reason: '[가짜] 다시 봐 주세요', images: [{ url: examUrl, alt: '' }, { url: pu(5), alt: '' }], template_data: { photo_checks: [] } };
+      const m2 = await newPage(width, { height });
+      await fakeStore(m2);
+      const mlog2 = await whubMock(m2, { admin: MANAGER, tables: { posts: [mixed] }, requestedBy: true });
+      await m2.goto(`${base}/admin/stories/#edit-796`);
+      await m2.locator('[data-photos]').waitFor();
+      assert.deepEqual(await badges(m2), [WHUB_BADGE, '가리기 안 거침']);
+      assert.deepEqual(await m2.locator('[data-unmasked-note]').allTextContents(), [PHOTO_GATE_OLD(1)]);
+      await m2.getByRole('button', { name: '확인 요청', exact: true }).click();
+      await m2.getByText('가리기를 거치지 않은 사진이 있습니다([이미지 2])', { exact: false }).first().waitFor();
+      assert.equal(mlog2.filter((l) => l.table === 'posts' && l.method === 'PATCH').length, 0, '가리지 않은 사진인데 저장됨');
+      const o3 = await newPage(width, { height });
+      await fakeStore(o3);
+      const olog3 = await whubMock(o3, { admin: OWNER, tables: { posts: [{ ...mixed, status: 'pending', return_reason: null }] }, requestedBy: true });
+      await o3.goto(`${base}/admin/review/#post-796`);
+      await o3.locator('[data-review-photos]').waitFor();
+      assert.deepEqual(await o3.locator('[data-review-photos] [data-photo-badge]').allTextContents(), ['가리기 안 거침', WHUB_BADGE]);
+      await o3.locator('[data-photo-seen]').check();
+      await publishClick(o3);
+      await o3.getByText('가리기를 거치지 않은 사진이 있습니다([이미지 2])', { exact: false }).first().waitFor();
+      assert.equal(olog3.filter((l) => l.method === 'PATCH').length, 0);
+    });
+  }
+
   await scenario('X2 사람이 만든 글의 exams/ 그림은 가리기 대상 그대로(글쓰기 화면 배지 · 막힘)', async () => {
     const page = await newPage(390);
     await fakeStore(page);
-    const log = await mock(page, ref, { admin: OWNER, tables: { posts: [storyRow({ id: 793, category: '내신 우수자', consent_confirmed: true, images: [{ url: examUrl, alt: '' }] })] } });
+    const log = await whubMock(page, { admin: OWNER, tables: { posts: [storyRow({ id: 793, category: '내신 우수자', consent_confirmed: true, images: [{ url: examUrl, alt: '' }] })] } });
     await page.goto(`${base}/admin/stories/#edit-793`);
     await page.locator('[data-photos]').waitFor();
     assert.deepEqual(await badges(page), ['가리기 안 거침']);

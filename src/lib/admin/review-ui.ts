@@ -154,7 +154,7 @@ export interface PhotoReview {
  * - "가린 곳 없음" 그림은 한 번 열어 봐야 공개된다(unopened). 가린 곳이 있는 그림은 열기를 강제하지 않는다.
  * - 확인 칸은 가리기 대상 그림이 있을 때만(W-HUB 그림뿐이면 없음). 그림이 하나도 없으면 null.
  */
-export function photoReview(post: { images: unknown; template_data: unknown; body?: unknown; center_id?: unknown; author_id?: unknown; requested_by?: unknown }): PhotoReview | null {
+export function photoReview(post: { images: unknown; template_data: unknown; body?: unknown; center_id?: unknown; author_id?: unknown; requested_by?: unknown; category?: unknown }): PhotoReview | null {
   const images = toImages(post.images);
   const lines = bodyImageLines(post.body).filter((b) => !images.some((img) => img.url === b.url));
   if (!images.length && !lines.length) return null;
