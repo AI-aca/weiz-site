@@ -114,6 +114,10 @@ test('설명회 · 간담회 장면 라벨: 센터 이름 · 종류, 통합 일�
   assert.equal(heroEventLabel({ center_id: 'songdo', kind: 'meeting' }, names, '다섯 개 센터 통합'), '송도센터 · 간담회');
   assert.equal(heroEventLabel({ center_id: null, kind: 'meeting' }, names, '다섯 개 센터 통합'), '다섯 개 센터 통합 · 간담회');
   assert.equal(heroEventLabel({ center_id: 'gone', kind: 'briefing' }, names, '다섯 개 센터 통합'), '설명회', '모르는 센터는 종류만');
+  // PR #250 재채점 고칠 것 #4: 재원생 대상 일정은 라벨 끝에 "재원생 대상"(아니면 그대로)
+  assert.equal(heroEventLabel({ center_id: 'songdo', kind: 'briefing', enrolled_only: true }, names, '다섯 개 센터 통합'), '송도센터 · 설명회 · 재원생 대상');
+  assert.equal(heroEventLabel({ center_id: null, kind: 'meeting', enrolled_only: true }, names, '다섯 개 센터 통합'), '다섯 개 센터 통합 · 간담회 · 재원생 대상');
+  assert.equal(heroEventLabel({ center_id: 'songdo', kind: 'other', enrolled_only: false }, names, '다섯 개 센터 통합'), '송도센터 · 행사');
 });
 
 test('공지 장면 자리: 전체 5장 이하, 공지는 0~2장', () => {

@@ -14,6 +14,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { centerBoardCells, hubBoardCells, type BoardCell, type ResultCategory, type ResultTotal, type ResultsLoad } from './results.ts';
 import {
+  ENROLLED_BADGE,
   EVENT_KIND_LABEL,
   EVENT_PUBLIC_COLUMNS,
   EVENT_PUBLIC_COLUMNS_LEGACY,
@@ -64,11 +65,16 @@ export function pickHeroEvent<T extends PostEvent>(events: readonly T[], now: nu
 
 /**
  * 설명회 · 간담회 장면 라벨: 어느 센터 일정인지 + 종류("송도센터 · 설명회"). 통합 일정(center_id null)은 hubLabel("다섯 개 센터 통합").
- * 센터 이름을 모르면(감춘 센터 등) 종류만.
+ * 센터 이름을 모르면(감춘 센터 등) 종류만. 재원생 대상 일정은 끝에 " · 재원생 대상"(예약 칸을 열기 전에도 보이게 — PR #250 재채점 고칠 것 #4).
  */
-export function heroEventLabel(e: Pick<PostEvent, 'center_id' | 'kind'>, centerNames: Readonly<Record<string, string>>, hubLabel: string): string {
+export function heroEventLabel(
+  e: Pick<PostEvent, 'center_id' | 'kind'> & { enrolled_only?: boolean },
+  centerNames: Readonly<Record<string, string>>,
+  hubLabel: string,
+): string {
   const scope = e.center_id === null ? hubLabel : (centerNames[e.center_id] ?? null);
-  return scope ? `${scope} · ${EVENT_KIND_LABEL[e.kind]}` : EVENT_KIND_LABEL[e.kind];
+  const base = scope ? `${scope} · ${EVENT_KIND_LABEL[e.kind]}` : EVENT_KIND_LABEL[e.kind];
+  return e.enrolled_only === true ? `${base} · ${ENROLLED_BADGE}` : base;
 }
 
 /** 공지 장면에 줄 수 있는 자리: 다른 장면 수(others)를 빼고 남은 자리, 0 ~ HERO_MAX_NOTICES */

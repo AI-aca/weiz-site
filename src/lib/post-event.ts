@@ -104,11 +104,34 @@ export function formatTargetGrades(grades: readonly string[] | null | undefined)
   return out.join(', ');
 }
 
-/** 방문자 · 관리자 화면의 "대상" 표시 글자: 대상 학년 범위 + 덧붙이는 말(이미 범위가 들어 있으면 중복 생략, 둘 다 없으면 null) */
+/** 글자 안의 학년 모음("초5~중1" · 줄인 범위 "중1~2" · 낱 학년 "초5") — 덧붙이는 말이 대상 학년과 같은 학년을 다른 표기로 적었는지 볼 때 */
+function gradesInText(text: string): Set<string> {
+  const at = (g: string): number => (EVENT_TARGET_GRADES as readonly string[]).indexOf(g);
+  const out = new Set<string>();
+  const span = (a: string, b: string) => {
+    const [lo, hi] = [at(a), at(b)].sort((x, y) => x - y);
+    if (lo >= 0) for (let i = lo; i <= hi; i++) out.add(EVENT_TARGET_GRADES[i]);
+  };
+  const rest = text
+    .replace(/([초중고][1-6])\s*[~–-]\s*([초중고][1-6])/g, (_, a: string, b: string) => (span(a, b), ' '))
+    .replace(/([초중고])([1-6])\s*[~–-]\s*([1-6])/g, (_, l: string, a: string, b: string) => (span(l + a, l + b), ' '));
+  for (const m of rest.match(/[초중고][1-6]/g) ?? []) if (at(m) >= 0) out.add(m);
+  return out;
+}
+
+/**
+ * 방문자 · 관리자 화면의 "대상" 표시 글자: 대상 학년 범위 + 덧붙이는 말(둘 다 없으면 null).
+ * 덧붙이는 말이 같은 학년을 이미 적었으면(표기가 달라도 — "중1~2 학부모" · "중1, 중2 학부모") 덧붙이는 말만 보인다(중복 표시 방지, PR #250 재채점 고칠 것 #3).
+ */
 export function eventTargetText(e: { target_grades?: readonly string[] | null; target?: string | null }): string | null {
   const g = formatTargetGrades(e.target_grades);
   const t = e.target?.trim() ?? '';
-  const s = g && t && t.includes(g) ? t : [g, t].filter(Boolean).join(' ');
+  const same = (): boolean => {
+    const inText = gradesInText(t);
+    const picked = normalizeTargetGrades(e.target_grades);
+    return inText.size === picked.length && picked.every((x) => inText.has(x));
+  };
+  const s = g && t && (t.includes(g) || same()) ? t : [g, t].filter(Boolean).join(' ');
   return s || null;
 }
 

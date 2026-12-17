@@ -1026,6 +1026,13 @@ test('설명회 대상 학년 범위 묶기 · 재원생 안내 · 학년 불일
   assert.equal(formatTargetGrades(['초5', '초6', '중2', '중3', '고2']), '초5~초6, 중2~중3, 고2');
   assert.equal(eventTargetText({ target_grades: ['초5', '초6', '중1'], target: '학부모' }), '초5~중1 학부모');
   assert.equal(eventTargetText({ target_grades: ['중1', '중2'], target: '중1~중2 학부모' }), '중1~중2 학부모');
+  // 재채점 고칠 것 #3: 표기가 달라도 같은 학년이면 덧붙이는 말만(중복 "중1~중2 중1~2 학부모" 금지)
+  assert.equal(eventTargetText({ target_grades: ['중1', '중2'], target: '중1~2 학부모' }), '중1~2 학부모');
+  assert.equal(eventTargetText({ target_grades: ['중1', '중2'], target: '중1, 중2 학부모' }), '중1, 중2 학부모');
+  assert.equal(eventTargetText({ target_grades: ['초5', '초6', '중1'], target: '초5-중1 학부모' }), '초5-중1 학부모');
+  // 다른 학년이면 둘 다(덧붙이는 말이 학년 일부만 적었을 때도)
+  assert.equal(eventTargetText({ target_grades: ['중1', '중2'], target: '중1 학부모' }), '중1~중2 중1 학부모');
+  assert.equal(eventTargetText({ target_grades: ['초5'], target: '고1 학부모' }), '초5 고1 학부모');
   assert.equal(eventTargetText({ target_grades: ['초5', '초6', '중1'], target: null }), '초5~중1');
   assert.equal(eventTargetText({ target_grades: [], target: '학부모' }), '학부모');
   assert.equal(eventTargetText({ target_grades: [], target: '  ' }), null);

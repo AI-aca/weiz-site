@@ -46,26 +46,34 @@
   min-height: 128px;
 }
 
-.events .events__list:has(.events__target) .events__text,
+/* 대상 줄은 두 줄까지(학년 묶음이 여럿인 "초1~초3, 초5~중1 학부모 및 학생"이 360 에서 잘리지 않게 — PR #250 재채점 고칠 것 #2),
+   재원생 안내는 한 줄. 같은 목록 안 카드 높이를 맞추려고 그 줄이 있는 목록은 두 줄(20px × 2 + 틈 4px) 자리를 잡는다 */
 .events .events__list:has(.events__enrolled-note) .events__text {
   min-height: 152px;
 }
 
+.events .events__list:has(.events__target) .events__text {
+  min-height: 172px;
+}
+
 .events .events__list:has(.events__target):has(.events__enrolled-note) .events__text {
-  min-height: 176px;
+  min-height: 196px;
 }
 
 .events--page .events__list:has(.events__place) .events__text {
   min-height: 156px;
 }
 
-.events--page .events__list:has(.events__place):has(.events__target) .events__text,
 .events--page .events__list:has(.events__place):has(.events__enrolled-note) .events__text {
   min-height: 180px;
 }
 
+.events--page .events__list:has(.events__place):has(.events__target) .events__text {
+  min-height: 200px;
+}
+
 .events--page .events__list:has(.events__place):has(.events__target):has(.events__enrolled-note) .events__text {
-  min-height: 204px;
+  min-height: 224px;
 }
 
 .events .events__meta,
@@ -81,7 +89,6 @@
 }
 
 .events .events__place,
-.events .events__target,
 .events .events__enrolled-note {
   -webkit-line-clamp: 1;
 }
