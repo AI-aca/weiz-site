@@ -353,7 +353,7 @@ export async function newsletterScenarios({ scenario, newPage, ref, base }) {
     { kind: 'returned', row: { return_reason: '[가짜] 날짜 확인', requested_at: '2026-12-04T01:00:00Z', reviewed_at: '2026-12-05T00:00:00Z' }, label: '돌려보냄', text: /고친 뒤 다시 확인 요청합니다/ },
     { kind: 'unpublished', row: { published_at: '2026-12-01T00:00:00Z' }, label: '내린 글', text: /이어서 고칩니다/ },
     { kind: 'pending', row: { status: 'pending', requested_at: '2026-12-05T01:00:00Z' }, label: '확인 대기', text: /새로 만들 수 없습니다\. .*요청을 취소/ },
-    { kind: 'published', row: { status: 'published', published_at: '2026-12-01T00:00:00Z' }, label: '공개', text: /새로 만들 수 없습니다\. .*원장님/ },
+    { kind: 'published', row: { status: 'published', published_at: '2026-12-01T00:00:00Z' }, label: '공개', text: /새로 만들 수 없습니다\. .*총괄 관리자만 고칠 수 있습니다/ },
   ];
   for (const e of EXIST) {
     await scenario(`소식지: 같은 달 소식지가 이미 있음(${e.label}) — 안내 · 다음 · 임시저장 막힘 · [그 소식지 열기]`, async () => {
