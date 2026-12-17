@@ -290,7 +290,13 @@ begin
         perform public.audit_log_write(v_uid, 'inquiry', 'inquiry.memo_update', 'inquiries', v_target, v_center,
           format('예약(%s) 관리자 메모 수정', v_kind), v_meta, v_role, v_name);
       end if;
-      v_rest := array(select f from unnest(v_fields) as f where f not in ('status', 'admin_memo'));
+      -- 숨기기 · 다시 보이기(묶음 HV — supabase/inquiries-hide.sql 의 hidden_at · hidden_by 칸. 칸이 없는 DB 에서는 걸리지 않는다)
+      if 'hidden_at' = any(v_fields) then
+        perform public.audit_log_write(v_uid, 'inquiry',
+          case when v_new ->> 'hidden_at' is null then 'inquiry.unhide' else 'inquiry.hide' end, 'inquiries', v_target, v_center,
+          format('예약(%s) %s', v_kind, case when v_new ->> 'hidden_at' is null then '다시 보이기' else '숨김' end), v_meta, v_role, v_name);
+      end if;
+      v_rest := array(select f from unnest(v_fields) as f where f not in ('status', 'admin_memo', 'hidden_at', 'hidden_by'));
       if cardinality(v_rest) > 0 then
         perform public.audit_log_write(v_uid, 'inquiry', 'inquiry.update', 'inquiries', v_target, v_center,
           format('예약(%s) 내용 수정', v_kind), v_meta || jsonb_build_object('fields', to_jsonb(v_rest)), v_role, v_name);
@@ -755,7 +761,13 @@ begin
         perform public.audit_log_write(v_uid, 'inquiry', 'inquiry.memo_update', 'inquiries', v_target, v_center,
           format('예약(%s) 관리자 메모 수정', v_kind), v_meta, v_role, v_name);
       end if;
-      v_rest := array(select f from unnest(v_fields) as f where f not in ('status', 'admin_memo'));
+      -- 숨기기 · 다시 보이기(묶음 HV — supabase/inquiries-hide.sql 의 hidden_at · hidden_by 칸. 칸이 없는 DB 에서는 걸리지 않는다)
+      if 'hidden_at' = any(v_fields) then
+        perform public.audit_log_write(v_uid, 'inquiry',
+          case when v_new ->> 'hidden_at' is null then 'inquiry.unhide' else 'inquiry.hide' end, 'inquiries', v_target, v_center,
+          format('예약(%s) %s', v_kind, case when v_new ->> 'hidden_at' is null then '다시 보이기' else '숨김' end), v_meta, v_role, v_name);
+      end if;
+      v_rest := array(select f from unnest(v_fields) as f where f not in ('status', 'admin_memo', 'hidden_at', 'hidden_by'));
       if cardinality(v_rest) > 0 then
         perform public.audit_log_write(v_uid, 'inquiry', 'inquiry.update', 'inquiries', v_target, v_center,
           format('예약(%s) 내용 수정', v_kind), v_meta || jsonb_build_object('fields', to_jsonb(v_rest)), v_role, v_name);
@@ -1609,7 +1621,13 @@ begin
         perform public.audit_log_write(v_uid, 'inquiry', 'inquiry.memo_update', 'inquiries', v_target, v_center,
           format('예약(%s) 관리자 메모 수정', v_kind), v_meta, v_role, v_name);
       end if;
-      v_rest := array(select f from unnest(v_fields) as f where f not in ('status', 'admin_memo'));
+      -- 숨기기 · 다시 보이기(묶음 HV — supabase/inquiries-hide.sql 의 hidden_at · hidden_by 칸. 칸이 없는 DB 에서는 걸리지 않는다)
+      if 'hidden_at' = any(v_fields) then
+        perform public.audit_log_write(v_uid, 'inquiry',
+          case when v_new ->> 'hidden_at' is null then 'inquiry.unhide' else 'inquiry.hide' end, 'inquiries', v_target, v_center,
+          format('예약(%s) %s', v_kind, case when v_new ->> 'hidden_at' is null then '다시 보이기' else '숨김' end), v_meta, v_role, v_name);
+      end if;
+      v_rest := array(select f from unnest(v_fields) as f where f not in ('status', 'admin_memo', 'hidden_at', 'hidden_by'));
       if cardinality(v_rest) > 0 then
         perform public.audit_log_write(v_uid, 'inquiry', 'inquiry.update', 'inquiries', v_target, v_center,
           format('예약(%s) 내용 수정', v_kind), v_meta || jsonb_build_object('fields', to_jsonb(v_rest)), v_role, v_name);

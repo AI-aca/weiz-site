@@ -30,7 +30,7 @@ AI 서버 함수 `ai-write` · `ai-extract` · `ai-image`: **2026-12-17 16:51 �
 | `exam_analyses` | (2026-11-30 이후 사용하지 않음) 학교별 내신분석 글 → posts 센터 이야기 "내신분석" | 읽기 | 자기 센터 CRUD | 전체 |
 | `notices` | (2026-11-30 이후 사용하지 않음) 공지 → posts notice | 읽기 | 자기 센터 CRUD | 전체 + 통합 |
 | `events` | 설명회·간담회·행사 일정 (center_id null = 통합, 아래 "설명회·간담회 일정" 절) | 공개분의 공개용 칸만 읽기 | 자기 센터: 임시저장·확인 요청·내리기·마감(공개 불가) | 전체 + 통합 + **공개** + 통합 일정 마감 |
-| `inquiries` | 예약(진단 테스트/상담/설명회) | **쓰기만** | 자기 센터 조회·처리 | 전체 |
+| `inquiries` | 예약(진단 테스트/상담/설명회) | **쓰기만** | 자기 센터 조회·처리 · **숨기기 · 다시 보이기**(묶음 HV) · 완전 삭제 ✕(묶음 ID 적용 뒤 — 적용 전 DB 는 아직 허용, 화면에는 단추 없음) | 전체 + 숨기기 · 다시 보이기 + **완전 삭제** |
 | `reviews` | (2026-11-30 이후 사용하지 않음) 후기 | 읽기 | 자기 센터 CRUD | 전체 |
 | `results` | 합격 실적 (센터·연도·카테고리·인원) | 읽기(공개분) | 자기 센터: 숨긴 줄만 넣기·고치기, 공개 줄은 숨기기만 | 전체 + **공개** |
 | `results_total` (뷰) | 연도·카테고리별 5개 센터 합계 | 읽기 | 읽기 | 읽기 |
@@ -849,8 +849,32 @@ supabase.from('events').select('id,center_id,kind,title,event_at,ends_at,apply_u
 ## 관리자 화면에서 아직 못 하는 것 (DB 칸 없음 · 결정 대기)
 
 - 합격 실적 "연도별 각주 문구"(docs/08): 저장할 테이블·칸이 schema.sql 에 없다. 칸이 정해지면 관리자 화면에 추가한다. `[소유자 결정 필요]`
-- 보관 기간 지난 예약 일괄 삭제: 자동 삭제 SQL(`supabase/inquiries-retention.sql`)은 **적용하지 않음(원장님 결정 2026-12-17)**. 3년이 지난 예약은 관리자가 직접 지우는 일로 남는다(자동 삭제 없음, 삭제 요청을 받으면 바로 지운다). 관리자 화면 예약함에는 지금 지우기 단추가 없다(2026-12-17 코드 확인 — DB 권한은 inq_manage 로 그 센터 관리자 · 총괄에게 있음). 지우는 방법은 아직 정하지 않았다.
+- 보관 기간 지난 예약 일괄 삭제: 자동 삭제 SQL(`supabase/inquiries-retention.sql`)은 **적용하지 않음(원장님 결정 2026-12-17)**. 3년이 지난 예약은 관리자가 직접 지우는 일로 남는다(자동 삭제 없음, 삭제 요청을 받으면 바로 지운다). 지우는 방법(Item 160, 두 단계 — docs/08 "예약 숨기기 · 완전 삭제"): ① [숨기기] — 센터 관리자(자기 센터) · 총괄 관리자, DB 에 남고 되돌릴 수 있다(supabase/inquiries-hide.sql 묶음 HV, 운영 DB 미적용). ② [완전 삭제] — 총괄 관리자만(원장님 답 2026-12-18), 확인 창 뒤 되돌릴 수 없다. 지금 DB 정책 inq_manage 는 센터 관리자에게도 자기 센터 지우기를 허용하므로 지우기만 is_owner() 로 좁히는 supabase/inquiries-delete.sql(묶음 ID, 운영 DB 미적용)을 원장님 승인 뒤 적용한다. 적용 순서는 아래 "예약 숨기기 · 완전 삭제 SQL 적용 순서".
 - (해결, 2026-11-30) 공지 "이미지 첨부": posts 의 `images`·`attachments` 칸과 본문 `![설명](주소)` 줄로 보여 준다.
+
+## 예약 숨기기 · 완전 삭제 SQL 적용 순서 (Item 160, 둘 다 운영 DB 미적용 — 원장님 승인 뒤 총괄)
+
+두 단계(원장님 말씀 2026-12-18 00:45 "지우기(삭제) 하면 숨김처리로 안되나? '진짜 지우기(완전 삭제)'는 관리자만 하고,"): ① 숨기기 — 센터 관리자(자기 센터) · 총괄, 예약함 기본 목록 · 건수 · 대시보드 "새 예약"에서 빠지고 DB 에는 남는다. ② 완전 삭제 — 총괄 관리자만, 숨긴 예약 · 보이는 예약 모두(삭제 요청 시 즉시 파기).
+
+| 묶음 | 파일 | 하는 일 | 시험(한 거래 · rollback) |
+|---|---|---|---|
+| HV | `supabase/inquiries-hide.sql` | inquiries 에 `hidden_at`(숨긴 시각) · `hidden_by`(숨긴 관리자) 칸, 시각 · 사람은 트리거 `inquiries_hidden_stamp` 가 적음(브라우저 값 무시 · 넣을 때는 비움), 보이는 예약 색인. 정책은 그대로(고치기 can_manage → 센터 관리자는 자기 센터만, 다른 센터 0줄) | `supabase/tests/inquiries-hide-test.sql` — PGlite 42건 일치(2026-12-18) |
+| AL 다시 실행 | `supabase/audit-logs.sql` | audit_row_change 에 2026-12-18 더한 줄: 숨기기 `inquiry.hide` "예약(종류) 숨김" · 다시 보이기 `inquiry.unhide` "예약(종류) 다시 보이기"(이름 · 연락처 · 메모 없음). 다시 실행해도 안전 | `supabase/tests/audit-logs-test.sql` — PGlite 60건 일치 |
+| ID | `supabase/inquiries-delete.sql` | 정책 inq_manage 를 넷으로 나눠 지우기(완전 삭제)만 `is_owner()` | `supabase/tests/inquiries-delete-test.sql` — PGlite 32건 일치 |
+
+총괄이 SQL Editor 에서 아래 번호대로 한 파일씩 붙여넣고 Run 한다. [시험]은 한 거래 · rollback 이라 운영에 아무것도 남기지 않고, 운영을 바꾸는 것은 [적용](3 · 5 · 6)뿐이다. 시험이 mismatches=0 이 아니면 멈추고 다음 번호로 가지 않는다. (2026-12-18 운영과 같은 모양 — origin/main schema.sql, AL 은 2026-12-17 모양 — 에 PGlite 로 이 순서대로 돌려 1 · 2 · 4 모두 0 확인)
+
+1. [시험] `supabase/tests/inquiries-delete-test.sql` → "INQUIRIES_DELETE_TEST total=32 mismatches=0"
+2. [시험] `supabase/tests/audit-logs-test.sql` → "AUDIT_LOGS_TEST total=60 mismatches=0"(고친 audit_row_change 를 거래 안에서만 시험)
+3. [적용] `supabase/audit-logs.sql` 다시 실행 — HV 칸이 아직 없어 기록은 지금과 같다(새 줄은 칸이 생겨야 걸림). 이것을 빼고 4 를 돌리면 H5xx(숨김 기록) 넷(501~504)이 "내용 수정"으로 적혀 불일치.
+4. [시험] `supabase/tests/inquiries-hide-test.sql` → "INQUIRIES_HIDE_TEST total=42 mismatches=0"
+5. [적용] `supabase/inquiries-hide.sql`
+6. [적용] `supabase/inquiries-delete.sql`
+7. [확인] 각 파일 머리말의 "적용 뒤 확인"(읽기 전용). 화면은 다시 배포하지 않아도 바로 숨기기가 생긴다(칸이 생기면 칸 없음 오류가 사라짐).
+
+시험은 적용 전에만 돌린다. 4 는 적용 전 모양(101 · 102 칸 없음, 203 정책 이름 inq_insert · inq_manage)을 확인하므로 5 · 6 뒤에 돌리면 불일치가 난다(PGlite 확인: 5 뒤 101 · 102 · 203). 뒤따름: schema.sql 의 inquiries 칸 · 트리거 · 정책을 적용한 모양으로 맞추는 후속 PR.
+
+SQL 이 운영에 없을 때 화면: 예약함은 칸 없음 오류(42703)를 알아보고 거르지 않고 다시 읽어 모든 예약을 보인다. [숨긴 예약 보기] · [숨기기]는 감추고 "숨기기는 아직 쓸 수 없습니다. 서버 준비가 끝나면 이곳에 [숨긴 예약 보기]가 생깁니다." 한 줄. 대시보드 "새 예약"은 숨김을 빼고 세다 실패하면 칸이 있는지 물어 없을 때만 칸 없이 센다. 완전 삭제는 묶음 ID 전에도 총괄 화면에서 동작한다(센터 관리자 화면에는 단추가 없다 — 다만 DB 가 막는 것은 묶음 ID 뒤).
 
 ## T4 완료 조건 확인 절차 (실제 프로젝트)
 
@@ -867,4 +891,4 @@ docs/08 완료 조건 3가지를 실제 Supabase 프로젝트에서 확인한 �
 - Auth 설정: 외부 가입 끄기 **적용됨(2026-11-29)**, 비밀번호 최소 길이 10 **적용됨(2026-11-29)**, (가능하면) 관리자 2단계 인증
 - 관리자 페이지 `noindex`, robots.txt에서 `/admin` 제외
 - 관리자가 입력한 본문은 이스케이프 후 출력(XSS)
-- 개인정보(inquiries) 보관 기간: **예약 접수일로부터 3년**(원장님 확정 2026-12-17 — 2026-12-15 1년을 바꿈, docs/11 2절 · `src/lib/privacy.ts` RETENTION_YEARS · `inquiries-retention.sql` `interval '3 year'`). 주기적 삭제 `supabase/inquiries-retention.sql`: pg_cron 설치 + `inquiries_purge_expired()`(security definer, 실행 권한 PUBLIC · anon · authenticated 회수) + 하루 한 번 18:30 UTC 예약 'inquiries-retention'. **적용하지 않음(원장님 결정 2026-12-17)** — 보관 문구는 3년 · 삭제 요청 시 즉시 파기 그대로, 3년이 지난 예약은 관리자가 직접 지우는 일로 남는다(자동 삭제 없음, 삭제 요청을 받으면 바로 지운다). 관리자 화면 예약함에는 지금 지우기 단추가 없다(2026-12-17 코드 확인 — DB 권한은 inq_manage 로 그 센터 관리자 · 총괄에게 있음). 지우는 방법은 아직 정하지 않았다. 파일은 준비된 채 남긴다. 총괄 조회(2026-12-15 15:49, 읽기 전용): pg_cron 1.6.4 설치 가능 · 미설치, inquiries 0건. 쓰지 않는 course_applications 는 이 SQL 밖.
+- 개인정보(inquiries) 보관 기간: **예약 접수일로부터 3년**(원장님 확정 2026-12-17 — 2026-12-15 1년을 바꿈, docs/11 2절 · `src/lib/privacy.ts` RETENTION_YEARS · `inquiries-retention.sql` `interval '3 year'`). 주기적 삭제 `supabase/inquiries-retention.sql`: pg_cron 설치 + `inquiries_purge_expired()`(security definer, 실행 권한 PUBLIC · anon · authenticated 회수) + 하루 한 번 18:30 UTC 예약 'inquiries-retention'. **적용하지 않음(원장님 결정 2026-12-17)** — 보관 문구는 3년 · 삭제 요청 시 즉시 파기 그대로, 3년이 지난 예약은 관리자가 직접 지우는 일로 남는다(자동 삭제 없음, 삭제 요청을 받으면 바로 지운다). 지우는 방법(Item 160, 두 단계 — docs/08 "예약 숨기기 · 완전 삭제"): ① [숨기기] — 센터 관리자(자기 센터) · 총괄 관리자, DB 에 남고 되돌릴 수 있다(supabase/inquiries-hide.sql 묶음 HV, 운영 DB 미적용). ② [완전 삭제] — 총괄 관리자만(원장님 답 2026-12-18), 확인 창 뒤 되돌릴 수 없다. 지금 DB 정책 inq_manage 는 센터 관리자에게도 자기 센터 지우기를 허용하므로 지우기만 is_owner() 로 좁히는 supabase/inquiries-delete.sql(묶음 ID, 운영 DB 미적용)을 원장님 승인 뒤 적용한다. 적용 순서는 아래 "예약 숨기기 · 완전 삭제 SQL 적용 순서". 파일은 준비된 채 남긴다. 총괄 조회(2026-12-15 15:49, 읽기 전용): pg_cron 1.6.4 설치 가능 · 미설치, inquiries 0건. 쓰지 않는 course_applications 는 이 SQL 밖.

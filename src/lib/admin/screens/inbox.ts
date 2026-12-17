@@ -10,6 +10,8 @@ import {
   labelOf,
   METHOD,
 } from '../labels';
+import { canDeleteInquiry, deleteInquiry, deleteOutcomeText, INQUIRY_DELETE_TEXT } from '../inquiry-delete';
+import { canHideInquiry, HIDDEN_COLUMN, hideOutcomeText, INQUIRY_HIDE_TEXT, isMissingHiddenColumn, setInquiryHidden } from '../inquiry-hide';
 import { mountSubmissions, type Submission, type SubmissionConfig } from '../submissions';
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -116,6 +118,31 @@ export const inquiriesConfig: SubmissionConfig = {
   },
   // 상태 꼬리표 색(총괄 결정 D2): 새 예약 = 골드 테두리 · 예약확정 = 남색 칠 · 취소 = 점선 · 연락함 · 완료 = 기본
   statusTone: { new: 'adm-badge--wait', booked: 'adm-badge--on', canceled: 'adm-badge--draft' },
+  // 예약 지우기 두 단계(Item 160): ① 숨기기 · 다시 보이기 — 센터 관리자(자기 센터) · 총괄 관리자, 바로 되고 [되돌리기](../inquiry-hide.ts)
+  hide: {
+    column: HIDDEN_COLUMN,
+    text: INQUIRY_HIDE_TEXT,
+    can: (row, ctx) => canHideInquiry(ctx.admin, str(row.center_id) || null),
+    isMissing: isMissingHiddenColumn,
+    run: async (row, ctx, hidden) => {
+      const outcome = await setInquiryHidden(ctx.supabase, row.id, hidden);
+      const message = hideOutcomeText(outcome, row.student_name, hidden);
+      if (outcome.kind === 'done') return { ok: true, message };
+      return { ok: false, message, reload: outcome.kind === 'gone' || outcome.kind === 'already', notReady: outcome.kind === 'notReady' };
+    },
+  },
+  // ② 완전 삭제 — 총괄 관리자만(../inquiry-delete.ts INQUIRY_DELETE_RULE), 확인 창에 이름 · 접수 일시 · "되돌릴 수 없습니다"
+  remove: {
+    label: INQUIRY_DELETE_TEXT.button,
+    help: INQUIRY_DELETE_TEXT.help,
+    can: (row, ctx) => canDeleteInquiry(ctx.admin, str(row.center_id) || null),
+    confirm: (row) => INQUIRY_DELETE_TEXT.confirm(row.student_name, formatDateTime(str(row.created_at))),
+    run: async (row, ctx) => {
+      const outcome = await deleteInquiry(ctx.supabase, row.id);
+      const message = deleteOutcomeText(outcome, row.student_name);
+      return outcome.kind === 'deleted' ? { ok: true, message } : { ok: false, message, reload: outcome.kind === 'gone' };
+    },
+  },
 };
 
 export const inquiriesScreen = (body: HTMLElement, ctx: AdminContext) => mountSubmissions(body, ctx, inquiriesConfig);
