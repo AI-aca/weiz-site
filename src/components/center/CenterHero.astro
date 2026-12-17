@@ -87,7 +87,7 @@ const count = others + notices.length;
           <a class="hero__btn hero__btn--line" href="#map">오시는 길</a>
         </div>
       </div>
-      <div class="hero__media" data-motion="hero-media">
+      <div class="hero__media" data-motion="hero-media" data-hc-spot>
         <Picture name={centerImage(center.id)} sizes={heroSizes} priority class="fill-img" />
       </div>
     </div>
@@ -160,7 +160,8 @@ const count = others + notices.length;
     --c-focus: var(--c-accent-soft);
     --hero-pad: max(var(--gutter), calc((100vw - var(--container)) / 2 + var(--gutter)));
 
-    padding: 28px var(--gutter) 24px;
+    /* 위 여백 20px: 칩 띠(70px) 아래 사진이 휴대폰 첫 화면에 보이게(360×640 40px · 360×740 120px 이상 — 소개가 세 줄인 김포한강도, 겹침 시험) */
+    padding: 20px var(--gutter) 24px;
     background: var(--g-navy);
     color: var(--c-on-dark);
   }
@@ -260,8 +261,11 @@ const count = others + notices.length;
     color: var(--c-on-dark);
   }
 
+  /* 768px 미만: 단추 줄과 사진 사이 빈 띠 70px(13 + 칩 44 + 13)에 넘김 조작 칩을 둔다 — 통합 메인과 같은 규칙(hub/Hero.astro .hero__cards, src/lib/hero-carousel.ts placeBar).
+     칩은 어느 장면에서도 같은 자리, 다른 장면 사진은 이 사진과 같은 칸 · 같은 높이(장면 아래 끝)라 칩이 사진을 가리지 않는다(총괄 대조 2026-12-17 —
+     전에는 칩이 화면 아래에 떠서 사진 왼쪽 아래를 덮었고, 장면마다 사진 아래 끝이 715 · 705 · 682 로 달라 5번은 칩이 사진 밖에 걸렸다) */
   .hero__media {
-    margin-top: 24px;
+    margin-top: 70px;
     aspect-ratio: 4 / 3;
     overflow: hidden;
     border: 1px solid var(--c-on-dark-line);
@@ -330,8 +334,9 @@ const count = others + notices.length;
       padding: 48px var(--hero-pad) 36px;
     }
 
+    /* 글 | 사진 같은 폭 두 칸: 다른 장면(HeroSlide 1fr 1fr · 56px)과 사진 칸 자리 · 크기가 같다(통합 메인 1280 과 같음 — 전에는 5fr 6fr 라 첫 장면 사진만 52px 넓고 39px 높았다) */
     .hero__slide {
-      grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
       column-gap: 56px;
       align-items: center;
     }

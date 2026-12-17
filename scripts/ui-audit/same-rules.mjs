@@ -170,10 +170,12 @@ export function checkSame(v) {
             if (g.lineCounts?.[0] !== ROW_COLUMNS_1440[g.name]) fails.push(`카드 줄 칸 수: ${at2} ${g.name} 첫 줄 ${g.lineCounts?.[0]}장(${ROW_COLUMNS_1440[g.name]}칸이어야 함)`);
           }
           if (width >= 1024) checks += leftFill(g, at2, fails);
-          const hs = (g.lineHeights ?? []).flat();
-          if (hs.length >= 2) {
+          // 설명회 일정(두 칸 이상): 줄 안 카드끼리만 같으면 된다 — 긴 제목이 든 줄만 늘어남(한 줄 제목 카드의 빈자리 60px 를 없앰, 총괄 대조 2026-12-17, hub/events-card.css)
+          const perLine = g.name === 'ul.events__list' && width >= 768;
+          for (const hs of perLine ? (g.lineHeights ?? []) : [(g.lineHeights ?? []).flat()]) {
+            if (hs.length < 2) continue;
             checks += 1;
-            if (Math.max(...hs) - Math.min(...hs) > 2) fails.push(`카드 줄 높이: ${at2} 같은 목록 안 카드 높이가 줄마다 다름 ${JSON.stringify(g.lineHeights)}(요약 · 제목 자리를 늘 잡음 — PostCard)`);
+            if (Math.max(...hs) - Math.min(...hs) > 2) fails.push(`카드 줄 높이: ${at2} 같은 ${perLine ? '줄' : '목록'} 안 카드 높이가 다름 ${JSON.stringify(g.lineHeights)}(${perLine ? '같은 줄은 격자가 늘임 — hub/events-card.css' : '요약 · 제목 자리를 늘 잡음 — PostCard'})`);
           }
         }
         for (const g of (s.cards ?? []).filter((x) => x.name === 'ul.plist__list' && x.cardHeights)) {

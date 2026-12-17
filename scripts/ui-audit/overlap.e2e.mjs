@@ -2,14 +2,14 @@
  * 겹침 · 가림 시험(ci:local --with-e2e 의 ui-overlap 단계, CI e2e-hub 갈래). 겹침 점검(2026-12-15, weiz-qa/reviews/overlap-audit)의 측정을 저장소 검사로 옮겼다.
  * 가짜 글 빌드를 미리보기로 띄워(scripts/ui-audit/harness.mjs) 실제 DB 에 닿지 않는다.
  *
- * (가) 맨 위 넘김 화면 — 통합 메인 · 송도 메인 × 320×568 · 360×640 · 360×740 × 움직임 줄이기 끔 · 켬, 맨 위(scrollY 0)에서 장면마다:
+ * (가) 맨 위 넘김 화면 — 통합 메인 · 센터 메인 4곳(송도 · 청라 · 배곧 · 김포) × 320×568 · 360×640 · 360×740 × 움직임 줄이기 끔 · 켬, 맨 위(scrollY 0)에서 장면마다:
  *   - 누를 것 가림: 보이는 장면의 링크 · 단추와 통합 메인 사진 카드(a.ocard)의 가운데 점이 그 요소 자신(가운데 점이 머리 · 하단 바 밑이면 뺌).
  *   - 넘김 조절 묶음(data-hc-bar)과 누를 것이 겹치는 넓이 0, 묶음 위 단추 · 아래 카드와 간격 12px 이상(가로로 겹치는 것만).
  *   - 묶음이 화면 안 · 하단 바 위 끝과 8px 이상(첫 화면에서 멈춤 단추를 누를 수 있음).
  *   - 첫 장면 라벨(.hero__label)과 바로 위 띠(공지 띠 · 머리) 사이 8px 이상(채점 #153).
  *   - 통합 메인 사진 카드가 첫 화면에 보이는 높이: 360×640 40px 이상 · 360×740 120px 이상(총괄 결정 2026-12-15, 320×568 은 첫 화면 밖 허용).
  *   - 묶음 자리가 장면마다 같음(위 끝 차이 0).
- *   - 통합 메인: 묶음이 어느 장면에서도 사진(장면 2~ 사진 칸 · 첫 장면 사진 카드 줄)과 겹치지 않음(방문자 화면 점검 2026-12-17 F1 — 장면 2~4 사진 윗부분 197×44px 를 가렸다).
+ *   - 통합 메인 · 센터 4곳: 묶음이 어느 장면에서도 사진(장면 2~ 사진 칸 · 첫 장면 사진 카드 줄)과 겹치지 않음(방문자 화면 점검 2026-12-17 F1 — 장면 2~4 사진 윗부분 197×44px 를 가렸다).
  * (나) 센터 전화 시트(dialog#bottom-sheet-call, 통합 메인 360×640): 연 채 휠(시트 안 · 바깥) · 손가락 끌기 → 뒤 화면 scrollY 그대로, 닫으면 연 자리 그대로.
  *   같은 동작을 시트를 열지 않고 하면 굴러가는지도 먼저 본다(시험 자체가 굴림을 만들 수 있는지).
  * (다) 통합 메인 설명회 칸 자리 상자: 조회를 멈추면 2초에는 글 없음, 4초에 기다림 글, 시간 한계(15초) 뒤 못 읽음 글, 상자 높이 그대로,
@@ -27,7 +27,8 @@ import path from 'node:path';
 import { ROOT, launch, openPage, startPreview } from './harness.mjs';
 
 const PORT = Number(process.env.UI_OVERLAP_PORT ?? 4494);
-const ROUTES = ['/', '/songdo/'];
+// 통합 메인 + 센터 4곳(센터도 통합 메인과 같은 칩 띠 규칙 — 총괄 대조 2026-12-17)
+const ROUTES = ['/', '/songdo/', '/cheongna/', '/baegot/', '/gimpo/'];
 const SIZES = [
   [320, 568],
   [360, 640],
@@ -131,7 +132,7 @@ try {
           const at = `${key} 장면 ${s.slide}`;
           expect(s.bar.t >= s.head && s.bar.b <= s.foot - 8, `${at}: 넘김 조절 묶음이 첫 화면(머리 ${s.head} ~ 하단 바 ${s.foot} - 8) 밖 — 묶음 ${s.bar.t}~${s.bar.b}`);
           expect(s.bar.t === states[0].bar.t, `${at}: 묶음 자리가 장면마다 다름(첫 장면 위 ${states[0].bar.t}, 이 장면 ${s.bar.t})`);
-          if (route === '/') expect(s.photoOverlap === 0, `${at}: 넘김 조절 묶음이 사진 칸과 ${s.photoOverlap}px² 겹침(묶음 ${JSON.stringify(s.bar)} · 사진 ${JSON.stringify(s.photo)})`);
+          expect(s.photoOverlap === 0, `${at}: 넘김 조절 묶음이 사진 칸과 ${s.photoOverlap}px² 겹침(묶음 ${JSON.stringify(s.bar)} · 사진 ${JSON.stringify(s.photo)})`);
           for (const it of s.items) {
             expect(!it.covered, `${at}: ${it.name} 가운데를 누르면 ${it.covered} 가 눌림(가려짐)`);
             expect(it.overlap === 0, `${at}: 넘김 조절 묶음이 ${it.name} 와 ${it.overlap}px² 겹침`);
@@ -150,6 +151,12 @@ try {
             const seen = Math.min(c.b, states[0].foot) - Math.max(c.t, states[0].head);
             expect(seen >= MIN_CARD, `${key}: ${c.name} 가 첫 화면에 ${seen}px 보임(${MIN_CARD}px 이상이어야)`);
           }
+        }
+        // 센터 메인 첫 장면: 사진(칩 띠 아래)이 첫 화면에 보이는 높이 — 통합 메인 카드와 같은 기준(총괄 대조 2026-12-17)
+        if (route !== '/' && MIN_CARD) {
+          const P = states[0].photo;
+          const seen = P ? Math.min(P.b, states[0].foot) - Math.max(P.t, states[0].head) : 0;
+          expect(seen >= MIN_CARD, `${key}: 첫 장면 사진이 첫 화면에 ${seen}px 보임(${MIN_CARD}px 이상이어야)`);
         }
         await context.close();
       }
