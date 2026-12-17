@@ -62,7 +62,7 @@ export const reviewScreen: Mount = (body, ctx) => {
   if (scopeBox) scopeBox.hidden = true;
   // 주소가 바뀔 때마다 새 칸에 그린다. 앞 화면이 아직 불러오는 중이면 그 칸은 이미 떼어져 있어 늦게 와도 화면에 붙지 않는다.
   const route = () => {
-    const view = h('div', { class: 'adm-review-view' });
+    const view = h('div', { class: 'adm-review-view adm-listwrap' });
     body.replaceChildren(view);
     const m = /^#(post|event|result)-([\w-]+)$/.exec(location.hash);
     if (m) void openItem(view, ctx, m[1] as 'post' | 'event' | 'result', m[2]);

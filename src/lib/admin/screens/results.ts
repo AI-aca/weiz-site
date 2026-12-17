@@ -94,7 +94,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
   const gate = confirmGate();
 
   body.append(h('p', { class: 'adm-intro' }, T.intro, isOwner ? '' : ` ${T.managerIntro}`));
-  const main = h('div', { 'data-results-main': '' });
+  const main = h('div', { class: 'adm-listwrap', 'data-results-main': '' });
   body.append(main);
 
   let entries: AdminEntry[] = [];

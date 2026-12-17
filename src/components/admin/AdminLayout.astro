@@ -3292,6 +3292,18 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     line-height: 1.2;
   }
 
+  /* 센터 관리자 건수 카드의 가는 길이 둘 이상(종류마다 단추 — 관리자 점검 F7) */
+  .adm-stat__links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* 건수 오류 알림은 칸 두 줄 격자에서도 한 줄 전체(아래 칸들의 오류 알림과 같은 폭 — 관리자 점검 F8) */
+  .adm-stats > .adm-notice {
+    grid-column: 1 / -1;
+  }
+
   /* 상세 */
   .adm-detail {
     display: grid;
@@ -4040,10 +4052,24 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
       font-weight: 600;
     }
 
-    /* 본문: 최대 1160px 가운데(왼쪽에 붙지 않게). 화면 제목과 센터 선택을 한 줄에(제목 왼쪽 · 센터 선택 오른쪽) */
+    /* 왼쪽 흰 메뉴 칸이 화면 끝까지(본문 · 메뉴가 화면보다 짧을 때 메뉴 칸이 중간에서 끊기던 것 — 관리자 점검 F2) */
+    .adm {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .adm > .adm-frame {
+      flex: 1 0 auto;
+    }
+
+    /*
+     * 본문: 최대 1160px 가운데(왼쪽에 붙지 않게). 화면 제목과 센터 선택을 한 줄에(제목 왼쪽 · 센터 선택 오른쪽).
+     * 줄은 위에서부터 쌓는다(align-content: start) — 본문이 짧으면 남는 높이가 줄 사이로 퍼져 제목과 본문이 벌어지던 것(관리자 점검 F2)
+     */
     .adm-main {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
+      align-content: start;
       column-gap: 16px;
       align-items: center;
       width: 100%;
@@ -4090,49 +4116,50 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     /*
      * 목록 화면(공지사항 · 센터 이야기 · 입시정보 · 예약함 · 설명회 · 확인 대기): 위쪽 도구(새로 만들기 · CSV 단추 줄, 칩 · 거르기 줄)를 한 줄에 —
      * 문서 차례(D4 머리말 → 단추 줄 → 거르기 줄 → 건수 → 목록)는 그대로 두고 화면에서만 나란히. 넘치면 다음 줄로 꺾인다.
+     * 확인 대기 · 합격 실적은 목록이 화면 안쪽 칸(.adm-listwrap — 확인 대기 .adm-review-view · 합격 실적 [data-results-main])에 있어 같은 규칙을 그 칸에도 건다(관리자 점검 F3).
      */
-    .adm-body:has(> .adm-list) {
+    :is(.adm-body, .adm-listwrap):has(> .adm-list) {
       display: flex;
       flex-wrap: wrap;
       align-items: flex-end;
       column-gap: 12px;
     }
 
-    .adm-body:has(> .adm-list) > * {
+    :is(.adm-body, .adm-listwrap):has(> .adm-list) > * {
       flex: 1 1 100%;
       min-width: 0;
     }
 
-    .adm-body:has(> .adm-list) > :is([data-list-new], [data-list-filter]) {
+    :is(.adm-body, .adm-listwrap):has(> .adm-list) > :is([data-list-new], [data-list-filter]) {
       flex: 0 1 auto;
       margin-bottom: 16px;
     }
 
-    .adm-body:has(> .adm-list) > [data-list-new] + [data-list-filter] {
+    :is(.adm-body, .adm-listwrap):has(> .adm-list) > [data-list-new] + [data-list-filter] {
       margin-left: auto;
     }
 
-    .adm-body:has(> .adm-list) > [data-list-filter] .adm-filter {
+    :is(.adm-body, .adm-listwrap):has(> .adm-list) > [data-list-filter] .adm-filter {
       flex: 0 0 200px;
     }
 
     /* 목록 카드 두 줄(빈 목록 · 오류 알림은 한 줄 전체) */
-    .adm-body > .adm-list {
+    :is(.adm-body, .adm-listwrap) > .adm-list {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 14px;
     }
 
-    .adm-body > .adm-list > .adm-card,
-    .adm-body > .adm-list > li > .adm-card {
+    :is(.adm-body, .adm-listwrap) > .adm-list > .adm-card,
+    :is(.adm-body, .adm-listwrap) > .adm-list > li > .adm-card {
       align-content: start;
     }
 
     /* 단추 카드(예약함 — li 안 button.adm-card)는 칸 높이를 채운다 */
-    .adm-body > .adm-list > li:not(.adm-card) {
+    :is(.adm-body, .adm-listwrap) > .adm-list > li:not(.adm-card) {
       display: grid;
     }
 
-    .adm-body > .adm-list > li:has(> .adm-notice) {
+    :is(.adm-body, .adm-listwrap) > .adm-list > li:has(> .adm-notice) {
       grid-column: 1 / -1;
     }
   }
