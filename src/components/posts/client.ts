@@ -62,7 +62,11 @@ function fillTable(li: HTMLElement, table: CardTablePreview | null, label: strin
   const cap = slot(box, 'table-caption');
   const count = slot(box, 'table-count');
   const grid = slot(box, 'table-grid');
-  if (cap) cap.textContent = table ? (table.caption ?? label ?? '') : '';
+  if (cap) {
+    cap.textContent = table ? (table.caption ?? label ?? '') : '';
+    // 운영 DB 제목일 때만 DB 글자 표시(PostCard.astro 와 같은 규칙) — 대신 쓰는 분류 이름은 고정 문구
+    cap.toggleAttribute('data-db-text', Boolean(table?.caption));
+  }
   if (count) count.textContent = table ? tableCountText(table) : '';
   if (!grid) return;
   const cell = (cls: string, text: string) => {

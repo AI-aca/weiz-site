@@ -109,10 +109,10 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
           <span class="pcard__tbl" data-slot="table" aria-hidden="true" hidden={!table}>
             <span class="pcard__tbl-sheet">
               <span class="pcard__tbl-bar">
-                <span class="pcard__tbl-cap" data-slot="table-caption">{table ? (table.caption ?? label) : ''}</span>
+                <span class="pcard__tbl-cap" data-slot="table-caption" data-db-text={table?.caption ? '' : undefined}>{table ? (table.caption ?? label) : ''}</span>
                 <span class="pcard__tbl-count" data-slot="table-count">{table ? tableCountText(table) : ''}</span>
               </span>
-              <span class="pcard__tbl-grid" data-slot="table-grid" data-cols={table ? table.head.length : undefined}>
+              <span class="pcard__tbl-grid" data-slot="table-grid" data-db-text data-cols={table ? table.head.length : undefined}>
                 {table?.head.map((c) => <span class="pcard__tbl-th">{c}</span>)}
                 {table?.rows.map((r) => r.map((c) => <span class="pcard__tbl-td">{c}</span>))}
               </span>
@@ -121,7 +121,7 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
           <span class="pcard__blank" data-slot="blank" aria-hidden="true" hidden={!blank}>
             <span class="pcard__blank-sheet">
               <span class="pcard__blank-pill" data-slot="blank-label">{blank ? (label ?? '센터 이야기') : ''}</span>
-              <span class="pcard__blank-msg" data-slot="blank-text">{face?.kind === 'blank' ? face.text : ''}</span>
+              <span class="pcard__blank-msg" data-slot="blank-text" data-db-text>{face?.kind === 'blank' ? face.text : ''}</span>
             </span>
           </span>
         )
