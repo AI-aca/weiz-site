@@ -13,12 +13,12 @@ import { bodyImageLines, whubImage } from './template-gate';
 /** 처리 뒤 알림 문구(버튼 동작별) */
 export const DONE_TEXT: Record<PostAction, string> = {
   draft: '임시저장했습니다. 방문자에게는 보이지 않습니다.',
-  request: '원장님께 확인을 요청했습니다',
+  request: '총괄 관리자에게 확인을 요청했습니다',
   cancel: '요청을 취소했습니다. 고친 뒤 다시 확인 요청하세요.',
   unpublish: '내렸습니다. 방문자 화면에서 빠집니다.',
   publish: '공개했습니다. 사이트에 바로 보입니다.',
   'fix-publish': '고쳐서 공개했습니다.',
-  return: '돌려보냈습니다. 사유가 운영실에 보입니다.',
+  return: '돌려보냈습니다. 사유가 센터 관리자에게 보입니다.',
   delete: '지웠습니다.',
 };
 
@@ -71,7 +71,7 @@ export function reasonFieldset(): { field: HTMLFieldSetElement; input: HTMLInput
     'fieldset',
     { class: 'adm-fieldset', 'data-return-field': '' },
     h('legend', {}, '돌려보낼 때 사유'),
-    h('div', { class: 'adm-field' }, h('label', { for: id }, '사유 한 줄'), input, h('p', { class: 'adm-help', id: `${id}-help` }, '운영실에 보입니다')),
+    h('div', { class: 'adm-field' }, h('label', { for: id }, '사유 한 줄'), input, h('p', { class: 'adm-help', id: `${id}-help` }, '센터 관리자에게 보입니다')),
   );
   return { field, input };
 }

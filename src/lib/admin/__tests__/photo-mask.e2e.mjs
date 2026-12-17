@@ -535,7 +535,7 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
     await confirmMask(page);
     await page.waitForFunction(() => document.querySelectorAll('.adm-photo[data-status="ready"]').length === 1 && !document.querySelector('.adm-photo[data-status="working"]'), null, { timeout: 60_000 });
     await page.getByRole('button', { name: '확인 요청', exact: true }).click();
-    await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+    await page.getByText('총괄 관리자에게 확인을 요청했습니다').first().waitFor();
     const post = log.find((l) => l.method === 'POST' && l.table === 'posts').body;
     assert.equal(post.template_data.photo_checks.length, 1);
     assert.equal(post.template_data.photo_checks[0].url, post.images[0].url);

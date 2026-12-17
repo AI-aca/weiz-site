@@ -38,7 +38,7 @@ export interface AiCoverOptions {
 }
 
 export const AI_COVER_TEXT = {
-  title: 'AI 대표 이미지(원장님만)',
+  title: 'AI 대표 이미지(총괄 관리자만)',
   help: `네이비 바탕 정물 그림(1K, 가로 3:2)을 만들어 대표 이미지로 쓸 수 있습니다. 사람 · 글자 · 로고는 넣지 않고, 자동 검사를 통과한 그림만 보여 줍니다. 글 1건당 ${MAX_IMAGE_TRIES}번까지 만들 수 있습니다.`,
   make: 'AI 대표 이미지 만들기',
   again: '다시 만들기',

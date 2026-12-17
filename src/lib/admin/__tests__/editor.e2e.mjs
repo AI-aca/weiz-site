@@ -200,7 +200,7 @@ async function main() {
         await page.getByRole('button', { name: '닫기' }).click();
 
         await page.getByRole('button', { name: '확인 요청', exact: true }).click();
-        await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+        await page.getByText('총괄 관리자에게 확인을 요청했습니다').first().waitFor();
         const post = log.find((l) => l.method === 'POST' && l.table === 'posts').body;
         assert.equal(post.status, 'pending');
         assert.equal(post.images.length, 2);
@@ -335,7 +335,7 @@ async function main() {
         await page.getByRole('button', { name: '닫기' }).click();
 
         await page.getByRole('button', { name: '확인 요청', exact: true }).click();
-        await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+        await page.getByText('총괄 관리자에게 확인을 요청했습니다').first().waitFor();
         const post = log.find((l) => l.method === 'POST' && l.table === 'posts').body;
         assert.equal(post.body, `[가짜] 표 앞 문단\n\n${table}\n\n표 앞 둘째 줄`);
       });
@@ -761,7 +761,7 @@ async function main() {
         assert.equal(await row(1).locator('[data-class-field="name"]').inputValue(), '[가짜] 반 B');
         await row(2).locator('[data-class-field="desc"]').fill('[가짜] 고친 설명');
         await page.getByRole('button', { name: '확인 요청', exact: true }).click();
-        await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+        await page.getByText('총괄 관리자에게 확인을 요청했습니다').first().waitFor();
         const patch = log.filter((l) => l.method === 'PATCH' && l.table === 'posts').at(-1).body;
         assert.equal(Object.hasOwn(patch, 'template'), false, '고칠 때는 template 칸을 보내지 않음(posts_template_lock)');
         assert.equal(patch.template_data.classes[1].desc, '[가짜] 고친 설명');

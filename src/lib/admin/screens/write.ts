@@ -323,7 +323,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   // 통합 입시정보(입시정보 계획서 1-I W-E): 원장님만. 운영실이 ?from=admission 으로 오면 칸을 그리지 않고 막는다(서버도 owner_only 로 거절)
   if (fromType === 'admission' && !isOwner) {
     root.append(
-      h('div', { class: 'adm-return-box', role: 'alert', 'data-adm-owner-only': '' }, h('p', { class: 'adm-return-box__t' }, '입시정보는 원장님만 씁니다.'), h('p', {}, '통합 입시정보 글은 원장님 계정으로만 만들 수 있습니다.')),
+      h('div', { class: 'adm-return-box', role: 'alert', 'data-adm-owner-only': '' }, h('p', { class: 'adm-return-box__t' }, '입시정보는 총괄 관리자만 씁니다.'), h('p', {}, '통합 입시정보 글은 총괄 관리자 계정으로만 만들 수 있습니다.')),
       h('a', { class: 'adm-btn', href: LIST_HREF.notice }, '공지사항 목록으로'),
     );
     return;
@@ -1915,7 +1915,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       const help = centerLocked()
         ? LOCKED_CENTER_HELP
         : isEv()
-          ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다. 통합 설명회의 마감 · 내리기는 원장님만 합니다. 저장한 뒤에는 센터를 바꿀 수 없습니다.'
+          ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다. 통합 설명회의 마감 · 내리기는 총괄 관리자만 합니다. 저장한 뒤에는 센터를 바꿀 수 없습니다.'
           : type === 'notice'
             ? '통합을 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다.'
             : null;
@@ -3739,7 +3739,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         h(
           'div',
           { class: 'adm-done-box', role: 'status', 'data-write-done': st },
-          h('p', { class: 'adm-done-box__t' }, published ? (savedFix ? '고쳐서 공개했습니다' : '공개했습니다') : '원장님께 확인을 요청했습니다'),
+          h('p', { class: 'adm-done-box__t' }, published ? (savedFix ? '고쳐서 공개했습니다' : '공개했습니다') : '총괄 관리자에게 확인을 요청했습니다'),
           h(
             'p',
             {},
@@ -3748,8 +3748,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
                 ? SAVED_FIX_TEXT
                 : '사이트에 바로 보입니다.'
               : isEv()
-                ? `원장님이 공개하면 안내 글은 홈페이지 ${POST_TYPE_LABEL[type]}에, 일정은 설명회 목록에 함께 올라갑니다. 돌려보내면 사유와 함께 둘 다 임시저장으로 돌아옵니다.`
-                : `원장님이 공개하면 홈페이지 ${POST_TYPE_LABEL[type]}에 올라갑니다. 돌려보내면 사유와 함께 이 글이 임시저장으로 돌아옵니다.`,
+                ? `총괄 관리자가 공개하면 안내 글은 홈페이지 ${POST_TYPE_LABEL[type]}에, 일정은 설명회 목록에 함께 올라갑니다. 돌려보내면 사유와 함께 둘 다 임시저장으로 돌아옵니다.`
+                : `총괄 관리자가 공개하면 홈페이지 ${POST_TYPE_LABEL[type]}에 올라갑니다. 돌려보내면 사유와 함께 이 글이 임시저장으로 돌아옵니다.`,
           ),
         ),
       );
@@ -3766,7 +3766,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
             { class: 'adm-progress adm-progress--steps', 'data-write-status': st },
             stateItem('done', '✓', '임시저장', s(row?.created_at)),
             stateItem('now', '2', STATUS_LABEL.pending, `${s(row?.requested_at) ? `${s(row?.requested_at)} 요청 · ` : ''}이 동안에는 고칠 수 없습니다`, true),
-            stateItem('todo', '3', '공개', '원장님만 공개할 수 있습니다'),
+            stateItem('todo', '3', '공개', '총괄 관리자만 공개할 수 있습니다'),
           ),
         ),
       );

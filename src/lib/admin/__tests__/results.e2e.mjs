@@ -47,7 +47,7 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
       const log = await open(page, MANAGER, t);
       await card(page, 2).waitFor();
       assert.match(await page.locator('.adm-intro').textContent(), /본사 실적 입력 금지/);
-      assert.match(await page.locator('.adm-intro').textContent(), /운영실이 넣은 줄은 숨긴 채 저장됩니다/);
+      assert.match(await page.locator('.adm-intro').textContent(), /센터 관리자가 넣은 줄은 숨긴 채 저장됩니다/);
       assert.equal(await page.locator('[data-filter-center]').inputValue(), 'songdo', '운영실 기본 거르기 = 자기 센터');
       // 송도에 보이는 줄: 송도 줄 12개(숨김 1 포함) + 다른 센터가 넣고 송도에도 보이는 공개 줄 2개(4 김포 · 10 배곧)
       assert.equal(await page.locator('[data-results-count]').textContent(), '14줄 · 공개 13 · 숨김 1');
@@ -78,7 +78,7 @@ export async function resultScenarios({ scenario, newPage, ref, base }) {
       // 공개 줄 열어 보기: 칸 잠김 · 숨기기만 · 지우기 없음
       await card(page, 2).getByRole('button', { name: '열어 보기' }).click();
       const locked = page.locator('dialog[open]');
-      assert.equal(await locked.locator('[data-lock-note]').textContent(), '공개 중인 실적은 원장님만 고칠 수 있습니다. 숨기기만 할 수 있습니다.');
+      assert.equal(await locked.locator('[data-lock-note]').textContent(), '공개 중인 실적은 총괄 관리자만 고칠 수 있습니다. 숨기기만 할 수 있습니다.');
       assert.deepEqual(await locked.locator('.adm-dialog__footer button').allTextContents(), ['숨기기', '취소']);
       assert.equal(await locked.locator('[data-field="institution"]').isDisabled(), true);
       await locked.getByRole('button', { name: '취소' }).click();

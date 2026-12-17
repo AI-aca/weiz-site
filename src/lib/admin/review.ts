@@ -36,19 +36,19 @@ export const STATUS_LABEL: Record<ReviewStatus, string> = {
 /** 트리거 오류 문구(supabase/review-flow.sql) — 화면에서 막을 때도 같은 말을 쓴다. */
 export const RULE_TEXT = {
   pendingLocked: '확인 대기 중인 글은 고칠 수 없습니다. 요청을 취소한 뒤 고치세요.',
-  publishedLocked: '공개된 글은 원장님만 고칠 수 있습니다. 운영실은 내리기만 할 수 있습니다.',
-  deleteLocked: '확인 대기 중이거나 공개된 적이 있는 글은 원장님만 지울 수 있습니다.',
-  ownerPublishOnly: '공개는 원장님만 할 수 있습니다. 확인 요청으로 저장하세요.',
+  publishedLocked: '공개된 글은 총괄 관리자만 고칠 수 있습니다. 센터 관리자는 내리기만 할 수 있습니다.',
+  deleteLocked: '확인 대기 중이거나 공개된 적이 있는 글은 총괄 관리자만 지울 수 있습니다.',
+  ownerPublishOnly: '공개는 총괄 관리자만 할 수 있습니다. 확인 요청으로 저장하세요.',
   reasonRequired: '돌려보낼 때는 사유를 한 줄 적어 주세요.',
   eventPendingLocked: '확인 대기 중인 일정은 고칠 수 없습니다. 요청을 취소한 뒤 고치세요.',
   // 5단계(event-notice.sql 5B): 운영실은 공개 일정의 마감(is_closed)도 바꿀 수 있다
-  eventPublishedLocked: '공개된 일정은 원장님만 고칠 수 있습니다. 운영실은 내리기와 마감만 할 수 있습니다.',
+  eventPublishedLocked: '공개된 일정은 총괄 관리자만 고칠 수 있습니다. 센터 관리자는 내리기와 마감만 할 수 있습니다.',
   // 통합(5개 센터, center_id null) 일정은 RLS can_manage(null) 이 원장님만 통과시킨다(supabase/schema.sql events_write) — 운영실은 내리기 · 마감도 못 한다
-  eventCommonLocked: '5개 센터 통합 설명회·간담회는 원장님만 고치거나 내리거나 마감할 수 있습니다.',
-  eventDeleteLocked: '확인 대기 중이거나 공개된 적이 있는 일정은 원장님만 지울 수 있습니다.',
-  resultPublishedLocked: '공개 중인 실적은 원장님만 고칠 수 있습니다. 숨기기만 할 수 있습니다.',
-  resultDeleteLocked: '공개 중인 실적은 원장님만 지울 수 있습니다.',
-  resultOwnerPublish: '실적 공개는 원장님만 할 수 있습니다. 숨긴 상태로 저장하세요.',
+  eventCommonLocked: '5개 센터 통합 설명회·간담회는 총괄 관리자만 고치거나 내리거나 마감할 수 있습니다.',
+  eventDeleteLocked: '확인 대기 중이거나 공개된 적이 있는 일정은 총괄 관리자만 지울 수 있습니다.',
+  resultPublishedLocked: '공개 중인 실적은 총괄 관리자만 고칠 수 있습니다. 숨기기만 할 수 있습니다.',
+  resultDeleteLocked: '공개 중인 실적은 총괄 관리자만 지울 수 있습니다.',
+  resultOwnerPublish: '실적 공개는 총괄 관리자만 할 수 있습니다. 숨긴 상태로 저장하세요.',
 } as const;
 
 /** 돌려보낸 사유 최대 글자 수(DB 제약 posts_return_reason_len · events_return_reason_len) */

@@ -331,7 +331,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
         else if (t.code === 'study_note') assert.deepEqual(post.template_data, { strength: t.need.value, subject: '', unit: '', practice: [], photo_checks: post.template_data.photo_checks });
         else assert.equal(post.template_data, null, '넣은 칸이 없으면 틀 자료 없음');
         if (needPhotos(t.code).length) assert.deepEqual(post.template_data.photo_checks.map((c) => c.url), post.images.map((i) => i.url), '사진마다 가림 기록');
-        await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+        await page.getByText('총괄 관리자에게 확인을 요청했습니다').first().waitFor();
         assert.equal(await page.locator('[data-write-status]').getAttribute('data-write-status'), 'pending');
         assert.match(page.url(), /\/admin\/write\/\?id=501$/);
         const listName = t.type === 'story' ? '센터 이야기 목록으로' : '공지사항 목록으로';
@@ -367,7 +367,7 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await b.isDisabled(), true, `${code}(닫힌 틀)를 누를 수 있습니다`);
       // 닫힌 틀은 "준비 중"이 아니라 어디서 쓰는지 한 줄(post-template.ts ADMISSION_CLOSED_TEXT)
       assert.equal(await b.locator('[data-soon]').count(), 0, `${code}: 준비 중 표시`);
-      assert.equal(await b.locator('[data-closed]').textContent(), '입시정보는 원장님이 통합으로 씁니다. 센터 이야기 화면에 자동으로 이어집니다.');
+      assert.equal(await b.locator('[data-closed]').textContent(), '입시정보는 총괄 관리자가 통합으로 씁니다. 센터 이야기 화면에 자동으로 이어집니다.');
       assert.equal(await b.locator('.adm-tpl__d').count(), 0, '닫힌 틀에 예전 설명(재작업 #94 2)');
       await b.click({ force: true });
       assert.equal(await b.getAttribute('aria-pressed'), 'false');

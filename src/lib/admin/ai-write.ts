@@ -169,7 +169,7 @@ export function failText(r: { reason: AiFailReason; code?: string }): string {
 /** 원장님 줄의 확인할 곳(틀을 서버에서 아직 열지 않음은 꺼짐과 따로) */
 export function ownerHint(r: { reason: AiFailReason; code?: string }): string {
   if (r.reason === 'off' && r.code === 'template_closed') return '이 틀은 서버에서 아직 열지 않았습니다(AI_WRITE_TEMPLATES).';
-  if (r.code === 'owner_only') return '입시정보 AI 글 만들기는 원장님 계정만 쓸 수 있습니다(서버 owner_only).';
+  if (r.code === 'owner_only') return '입시정보 AI 글 만들기는 총괄 관리자 계정만 쓸 수 있습니다.';
   if (r.code === 'admission_hub_only') return '입시정보는 통합 글(센터 없음)로만 보낼 수 있습니다(서버 admission_hub_only).';
   if (r.code === 'reference_too_long' || r.code === 'input_too_long') return '참고 자료 · 메모가 서버 상한을 넘었습니다. 줄여서 다시 보내세요.';
   return OWNER_HINT[r.reason];
@@ -222,7 +222,7 @@ export const AI_TEXT = {
   fixDraft: '직접 고쳐 쓰기',
   direct: '직접 쓰기로 계속',
   useHelp: '[이 글 쓰기]를 누르면 제목 · 요약 · 본문 칸에 넣고 미리보기로 갑니다. 미리보기에서 고칠 수 있습니다.',
-  ownerOnly: '원장님께만 보임',
+  ownerOnly: '총괄 관리자에게만 보임',
   serverSays: (m: string) => `서버 설명: ${m}`,
   code: (c: string) => `코드: ${c}`,
   mode: (m: string) => `동작 방식: ${m}`,

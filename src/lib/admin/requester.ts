@@ -20,16 +20,16 @@ export function requesterOf(r: Record<string, unknown>): Requester {
   return 'none';
 }
 
-/** 요청 줄: "… 요청 · 운영실" / "W-HUB 에서 받음 · …" / "… 요청" */
+/** 요청 줄: "… 요청 · 센터 관리자" / "W-HUB 에서 받음 · …" / "… 요청" */
 export function requestText(from: Requester, when: string): string {
   if (from === 'whub') return ['W-HUB 에서 받음', when].filter(Boolean).join(' · ');
-  if (from === 'staff') return [when ? `${when} 요청` : '', '운영실'].filter(Boolean).join(' · ');
+  if (from === 'staff') return [when ? `${when} 요청` : '', '센터 관리자'].filter(Boolean).join(' · ');
   return when ? `${when} 요청` : '';
 }
 
 /** 확인 화면 머리 줄의 요청 줄(목록 카드 requestText 와 같은 판정, 순서만 "누가 · 언제") */
 export function headRequest(from: Requester, when: string): string {
   if (from === 'whub') return when ? `W-HUB 에서 받음 · ${when}` : 'W-HUB 에서 받음';
-  if (from === 'staff') return `운영실 · ${when} 요청`;
+  if (from === 'staff') return `센터 관리자 · ${when} 요청`;
   return `${when} 요청`;
 }

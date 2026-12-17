@@ -325,10 +325,10 @@ export async function writeFactsScenarios({ scenario, newPage, ref, base }) {
           assert.deepEqual(post.template_data === null ? null : savedFacts, factsSaveData(f.code, input), '저장 요청의 template_data = factsSaveData(넣은 값) + photo_checks');
           assert.equal(savedChecks?.length ?? 0, post.images.length, '사진마다 가림 기록');
           if (way === 'min' && f.code === 'general_notice') assert.equal(post.template_data, null);
-          await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+          await page.getByText('총괄 관리자에게 확인을 요청했습니다').first().waitFor();
           // 완료 화면에는 떠 있는 알림을 띄우지 않고(상태 줄을 가렸다) 화면 읽기 도구에만 알린다(재작업 #94 8)
           assert.equal(await page.locator('[data-admin-toast]:visible').count(), 0, '완료 화면에 떠 있는 알림');
-          assert.equal(await page.locator('[data-step-announce]').textContent(), '원장님께 확인을 요청했습니다');
+          assert.equal(await page.locator('[data-step-announce]').textContent(), '총괄 관리자에게 확인을 요청했습니다');
           await shot(page, `${pre}-6-done-${width}.png`);
           if (way === 'min') taps.push({ template: f.code, label: f.label, width, steps: f.code === 'class_look' ? 5 : 4, ...t.c, taps: t.taps() });
         });

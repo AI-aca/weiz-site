@@ -632,7 +632,7 @@ async function main() {
         await page.screenshot({ path: path.join(OUT, `post-editor-manager-${width}.png`), fullPage: true });
         await checkScreen(page, `글쓰기 ${width}`, width);
         await page.getByRole('button', { name: '확인 요청', exact: true }).click();
-        await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+        await page.getByText('총괄 관리자에게 확인을 요청했습니다').first().waitFor();
         const post = log.find((l) => l.method === 'POST' && l.table === 'posts');
         assert.equal(post.body.center_id, 'songdo');
         assert.equal(post.body.type, 'story');
@@ -701,7 +701,7 @@ async function main() {
       await page.locator('[data-post-state="draft"]').waitFor();
       assert.deepEqual(await page.locator('[data-post-actions] button').allTextContents(), ['미리보기', '임시저장', '확인 요청']);
       assert.equal(await page.locator('[data-action="delete"]').count(), 0);
-      assert.equal(await page.locator('[data-delete-note]').textContent(), '확인 대기 중이거나 공개된 적이 있는 글은 원장님만 지울 수 있습니다.');
+      assert.equal(await page.locator('[data-delete-note]').textContent(), '확인 대기 중이거나 공개된 적이 있는 글은 총괄 관리자만 지울 수 있습니다.');
 
       await page.goto(`${BASE}/admin/stories/#edit-8`);
       await page.getByRole('button', { name: '지우기' }).click();
@@ -1291,7 +1291,7 @@ async function main() {
       await page.locator('[data-row-id="ev-d2"]').getByRole('button', { name: '수정' }).click();
       let dialog = page.locator('dialog[open]');
       assert.equal(await dialog.getByRole('button', { name: '지우기' }).count(), 0, '공개된 적 있는 일정에 운영실 지우기 버튼');
-      assert.equal(await dialog.locator('[data-delete-note]').textContent(), '확인 대기 중이거나 공개된 적이 있는 일정은 원장님만 지울 수 있습니다.');
+      assert.equal(await dialog.locator('[data-delete-note]').textContent(), '확인 대기 중이거나 공개된 적이 있는 일정은 총괄 관리자만 지울 수 있습니다.');
       await dialog.getByRole('button', { name: '취소' }).click();
 
       await page.locator('[data-row-id="ev-d1"]').getByRole('button', { name: '수정' }).click();
@@ -1589,7 +1589,7 @@ async function main() {
         await page.locator('.adm-card').first().getByRole('button', { name: '열어 보기' }).click();
         const opened = page.locator('dialog[open]');
         await opened.locator('[data-lock-note]').waitFor();
-        assert.equal(await opened.locator('[data-lock-note]').textContent(), '공개된 일정은 원장님만 고칠 수 있습니다. 운영실은 내리기와 마감만 할 수 있습니다.');
+        assert.equal(await opened.locator('[data-lock-note]').textContent(), '공개된 일정은 총괄 관리자만 고칠 수 있습니다. 센터 관리자는 내리기와 마감만 할 수 있습니다.');
         assert.equal(await opened.getByLabel('제목').isDisabled(), true);
         assert.deepEqual(await opened.locator('.adm-dialog__footer button').allTextContents(), ['내리기', '취소']);
         await opened.getByRole('button', { name: '내리기' }).click();
@@ -1657,7 +1657,7 @@ async function main() {
         assert.deepEqual(await page.locator('[data-dashboard-queue] [data-queue-item]').evaluateAll((els) => els.map((e) => e.getAttribute('data-queue-item'))), ['result-res-q1', 'event-ev-q1', 'story-22']);
         await page.getByRole('link', { name: '확인 대기 5건 모두 보기' }).waitFor();
         assert.equal(await navBadge(page), '5건');
-        assert.equal(await page.locator('[data-dashboard-queue] [data-queue-item="event-ev-q1"] .adm-card__meta').last().textContent(), `${await page.evaluate(() => new Date('2026-12-03T01:00:00Z').toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }))} 요청 · 운영실`);
+        assert.equal(await page.locator('[data-dashboard-queue] [data-queue-item="event-ev-q1"] .adm-card__meta').last().textContent(), `${await page.evaluate(() => new Date('2026-12-03T01:00:00Z').toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }))} 요청 · 센터 관리자`);
         await checkScreen(page, `원장님 대시보드 ${width}`, width);
         await page.screenshot({ path: path.join(OUT, `review-owner-dashboard-${width}.png`), fullPage: true });
 
@@ -1669,7 +1669,7 @@ async function main() {
         assert.deepEqual(await order(), ['result-res-q1', 'event-ev-q1', 'story-22', 'notice-21', 'notice-23'], '오래된 순');
         assert.equal(await page.locator('.adm-count').textContent(), '5건');
         // 목록 안내는 실제 목록과 같게: 글 · 일정은 운영실 요청, 실적은 숨긴 줄 전부(원장님이 내린 줄 포함)
-        assert.equal(await page.locator('.adm-intro').first().textContent(), '운영실이 확인을 요청한 글 · 일정, W-HUB 에서 받은 글과 숨긴 실적입니다. 실적은 원장님이 내린 줄도 숨긴 줄이라 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.');
+        assert.equal(await page.locator('.adm-intro').first().textContent(), '센터 관리자가 확인을 요청한 글 · 일정, W-HUB 에서 받은 글과 숨긴 실적입니다. 실적은 총괄 관리자가 내린 줄도 숨긴 줄이라 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.');
         await checkScreen(page, `확인 대기 목록 ${width}`, width);
         await page.screenshot({ path: path.join(OUT, `review-queue-${width}.png`), fullPage: true });
         await page.getByRole('button', { name: '공지사항 2' }).click();
@@ -1686,7 +1686,7 @@ async function main() {
         await page.waitForURL(/#post-21$/);
         await page.locator('[data-preview-pane] iframe').waitFor();
         assert.equal(await page.locator('.adm-h1').textContent(), '글 확인');
-        assert.match(await page.locator('[data-review-head]').textContent(), /확인 대기송도센터공지사항운영실 · .+ 요청/);
+        assert.match(await page.locator('[data-review-head]').textContent(), /확인 대기송도센터공지사항센터 관리자 · .+ 요청/);
         assert.equal(await page.locator('[data-publish-check]').getAttribute('data-publish-check'), 'ok');
         assert.deepEqual(await page.locator('[data-review-check] [data-publish-check] .adm-progress__t').allTextContents(), ['금지 문구 없음', '전화번호 · 이메일 · 주민번호 없음', '[자리표시] 없음', '사람 이름으로 보이는 낱말 없음']);
         assert.equal(await page.locator('[data-review-source]').count(), 0, '원본이 없는데 칸이 있습니다');
@@ -1810,7 +1810,7 @@ async function main() {
         await page.locator('[data-queue-list] [data-queue-item]').first().waitFor();
         const card = (id) => page.locator(`[data-queue-item="${id}"]`);
         assert.equal(await card('story-31').locator('[data-queue-from]').textContent(), `W-HUB 에서 받음 · ${await when('2026-12-07T01:00:00Z')}`);
-        assert.equal(await card('notice-32').locator('[data-queue-from]').textContent(), `${await when('2026-12-07T02:00:00Z')} 요청 · 운영실`);
+        assert.equal(await card('notice-32').locator('[data-queue-from]').textContent(), `${await when('2026-12-07T02:00:00Z')} 요청 · 센터 관리자`);
         assert.equal(await card('story-33').locator('[data-queue-from]').textContent(), `${await when('2026-12-07T03:00:00Z')} 요청`, '요청한 사람이 빈 글을 운영실로 적었습니다');
         await card('story-31').locator('[data-queue-warn]:not([hidden])').waitFor();
         assert.match(await card('story-31').locator('[data-queue-warn]').textContent(), /^참고 경고: 이름 의심 \d+건 · 말투 경고 \d+건$/);
@@ -1845,7 +1845,7 @@ async function main() {
         // 운영실 글: 경고 없음 · 운영실 표기 그대로
         await page.goto(`${BASE}/admin/review/#post-32`);
         await page.locator('[data-review-warn="ok"]').waitFor();
-        assert.match(await page.locator('[data-review-head]').textContent(), /운영실 · .+ 요청/);
+        assert.match(await page.locator('[data-review-head]').textContent(), /센터 관리자 · .+ 요청/);
         // 운영실 글은 사람 이름을 자동 검사 이름 줄이 본다 — 참고 경고에는 남는 이름이 없으면 사람 이름 줄을 그리지 않는다(최종 점검 2부 재작업 1)
         assert.deepEqual(await page.locator('[data-review-warn] .adm-progress__t').allTextContents(), ['말투 경고 없음']);
         assert.equal(await page.locator('[data-review-summary]').getAttribute('data-review-summary'), 'empty');
@@ -1884,7 +1884,7 @@ async function main() {
         await card('story-34').locator('[data-queue-warn]:not([hidden])').waitFor();
         assert.equal(await card('story-34').locator('[data-queue-warn]').textContent(), '참고 경고: 이름 3건');
         assert.match(await card('story-35').locator('[data-queue-warn]').textContent(), /^참고 경고: 이름 7건 · 말투 경고 \d+건$/);
-        assert.equal(await page.locator('.adm-intro').first().textContent(), '운영실이 확인을 요청한 글 · 일정, W-HUB 에서 받은 글과 숨긴 실적입니다. 실적은 원장님이 내린 줄도 숨긴 줄이라 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.');
+        assert.equal(await page.locator('.adm-intro').first().textContent(), '센터 관리자가 확인을 요청한 글 · 일정, W-HUB 에서 받은 글과 숨긴 실적입니다. 실적은 총괄 관리자가 내린 줄도 숨긴 줄이라 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.');
         await checkScreen(page, `참고 경고 2차 목록 ${width}`, width);
         await page.screenshot({ path: path.join(OUT, `rework2-list-${width}.png`), fullPage: true });
 
@@ -2100,7 +2100,7 @@ async function main() {
         // 검수 본문 그대로(실명 없음) → 이름 물음 없이 확인 요청
         await body.fill(`[가짜] 90점 이상 우수 성적을 거둔 학생들입니다.\n\n${table}`);
         await page.getByRole('button', { name: '확인 요청', exact: true }).click();
-        await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+        await page.getByText('총괄 관리자에게 확인을 요청했습니다').first().waitFor();
         const post = log.find((l) => l.method === 'POST' && l.table === 'posts');
         assert.equal(post.body.status, 'pending');
         assert.match(post.body.body, /거둔 학생들/);
@@ -2151,7 +2151,7 @@ async function main() {
         await rosterClearOfBar(page, line, `done ${width}`);
         if (!(await consent.isChecked())) await consent.check();
         await req.click();
-        await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+        await page.getByText('총괄 관리자에게 확인을 요청했습니다').first().waitFor();
         assert.equal(writes().at(-1).body.status, 'pending');
 
         // 원장님: 확인 대기 글을 편집 화면에서 열어 85점 줄을 넣고 [고쳐서 공개] → 막힘(두 번 눌러도)
@@ -2250,7 +2250,7 @@ async function main() {
         // 명단을 고치면(가린 꼴 · 90점 이상) 금지 문구 · 전화번호가 남아도 확인 요청은 간다 — docs/08: 다른 검사는 [공개] 때 막는다(원장님 확인 화면에서 걸림으로 보임)
         await body.fill(`[가짜] 우리는 ${BEST}의 학원입니다. 문의 010-1234-5678\n\n${rosterBody(OK3)}`);
         await req.click();
-        await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+        await page.getByText('총괄 관리자에게 확인을 요청했습니다').first().waitFor();
         assert.equal(writes().at(-1).body.status, 'pending');
 
         // 원장님: 확인 대기 글을 편집 화면에서 열어 가린 꼴이 아닌 이름 줄을 넣고 [고쳐서 공개] → 막힘(두 번 눌러도)
@@ -2335,7 +2335,7 @@ async function main() {
         assert.equal(await line.getAttribute('data-state'), 'done');
         assert.equal(await border(), '0px');
         await req.click();
-        await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+        await page.getByText('총괄 관리자에게 확인을 요청했습니다').first().waitFor();
         assert.equal(writes().at(-1).body.status, 'pending');
       });
     }
@@ -2394,7 +2394,7 @@ async function main() {
         assert.deepEqual([edit.body.length, edit.below.length, edit.tail.length], [0, 1, 0], `글쓰기 미리보기 ${JSON.stringify(edit)}`);
         await page.getByRole('button', { name: '닫기' }).click();
         await page.getByRole('button', { name: '확인 요청', exact: true }).click();
-        await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
+        await page.getByText('총괄 관리자에게 확인을 요청했습니다').first().waitFor();
         const saved = log.find((l) => l.method === 'POST' && l.table === 'posts').body;
         assert.equal(saved.images.length, 1);
         await page.context().close();

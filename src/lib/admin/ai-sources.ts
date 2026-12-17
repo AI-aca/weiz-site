@@ -228,7 +228,7 @@ export const LEFT_TEXT = {
 /** 원장님 확인 화면의 "AI 가 쓴 글" 칸 문구 */
 export const REVIEW_TEXT = {
   title: 'AI 가 쓴 글',
-  memoLost: '메모 기록 없음 — 운영실이 저장하기 전에 화면을 새로 고쳐 메모가 사라졌습니다(메모는 기기에 보관하지 않습니다).',
+  memoLost: '메모 기록 없음 — 센터 관리자가 저장하기 전에 화면을 새로 고쳐 메모가 사라졌습니다(메모는 기기에 보관하지 않습니다).',
   passed: '자동 검사를 통과한 AI 글입니다.',
   notPassed: '자동 검사에 걸린 AI 초안을 넣은 글입니다.',
   allSame: '지금 글은 AI 글과 같습니다.',

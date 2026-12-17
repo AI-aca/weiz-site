@@ -937,7 +937,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     await page.goto(`${base}/admin/review/#post-42`);
     const lost = page.locator('[data-review-source] [data-memo-lost]');
     await lost.waitFor();
-    assert.equal((await lost.textContent()).trim(), '메모 기록 없음 — 운영실이 저장하기 전에 화면을 새로 고쳐 메모가 사라졌습니다(메모는 기기에 보관하지 않습니다).');
+    assert.equal((await lost.textContent()).trim(), '메모 기록 없음 — 센터 관리자가 저장하기 전에 화면을 새로 고쳐 메모가 사라졌습니다(메모는 기기에 보관하지 않습니다).');
     await checkScreen(page, '확인 대기 메모 기록 없음 360', 360);
     await lost.scrollIntoViewIfNeeded();
     await shot(page, 'ai-review-memo-lost-360.png');
