@@ -2730,7 +2730,7 @@ async function main() {
           counts: {
             inquiries: 3,
             // 설명회·간담회 짝(template=eq.event_notice)은 0건 — 짝 빼기는 event.e2e.mjs 가 본다
-            posts: (s) => (s.includes('template=eq.event_notice') ? 0 : s.includes('status=eq.pending') ? 2 : s.includes('return_reason=not.is.null') ? 1 : 0),
+            posts: (s) => (s.includes('template=eq.event_notice') || !s.includes('type=eq.notice') ? 0 : s.includes('status=eq.pending') ? 2 : s.includes('return_reason=not.is.null') ? 1 : 0),
             events: (s) => (s.includes('status=eq.pending') ? 1 : 0),
             results: (s) => (s.includes('is_visible=eq.false') ? 1 : 0),
           },
@@ -2742,7 +2742,7 @@ async function main() {
           ['새 예약 3건', '확인 대기 4건', '돌려보냄 1건'],
         );
         const heads = log.filter((l) => l.method === 'HEAD' && l.table !== 'inquiries');
-        assert.equal(heads.length, 7);
+        assert.equal(heads.length, 9, '종류별 건수(공지 · 이야기 · 일정 · 옛 실적 + 짝)');
         assert.ok(heads.every((l) => l.search.includes('center_id=eq.songdo')), '자기 센터 조건이 없는 건수 조회');
         assert.equal(await page.locator('[data-review-count]').count(), 0, '운영실 메뉴에 확인 대기');
         assert.equal(await page.locator('[data-dashboard-queue]').count(), 0);
