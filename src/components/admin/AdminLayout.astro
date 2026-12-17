@@ -6,12 +6,15 @@
  * 휴대폰 홈 화면 바로가기: 관리자 전용 매니페스트(public/admin-manifest.webmanifest, 시작 · 범위 /admin/)와
  * 아이폰 이름 · 전체 화면 메타를 이 틀에만 넣는다(방문자 페이지 head 에는 넣지 않음). 홈 화면 아이콘은
  * Base.astro 의 apple-touch-icon · icon-192/512(확정 로고)를 그대로 쓴다.
- * 디자인: 사이트 토큰을 쓰되 장식 없이 흰 바탕, 정보 밀도 우선. 표 대신 카드 목록(휴대폰 우선).
+ * 디자인: 사이트 토큰을 쓰되 장식 없이, 정보 밀도 우선. 표 대신 카드 목록(휴대폰 우선).
+ * 원장님 승인(2026-12-17, Item 154): 은은한 연회색 바탕 + 둥근 흰 카드(14px · 옅은 그림자) · 단추 · 입력 칸 10px · 꼬리표 알약,
+ * 넓은 화면은 본문 최대 1160px 가운데(목록은 카드 두 줄 · 위쪽 도구 한 줄), 입력 · 글쓰기 · 설정 폼은 860px 가운데.
+ * 왼쪽 메뉴는 세 묶음(nav.ts ADMIN_NAV_GROUPS). 맨 끝 "관리자 화면 톤" 칸이 값을 덮어쓴다.
  */
 import Base from '../../layouts/Base.astro';
 import Logo from '../common/Logo.astro';
 import { BRAND } from '../../lib/site';
-import { ADMIN_NAV } from './nav';
+import { ADMIN_NAV_GROUPS } from './nav';
 
 interface Props {
   title: string;
@@ -19,9 +22,12 @@ interface Props {
   active?: string;
   /** 로그인 전 화면(메뉴·상태 상자 없음) */
   bare?: boolean;
+  /** 입력 · 글쓰기 · 설정 화면: 넓은 화면에서 본문을 860px 가운데(목록 화면은 1160px) */
+  form?: boolean;
 }
 
-const { title, active, bare = false } = Astro.props;
+const { title, active, bare = false, form = false } = Astro.props;
+const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form'].filter(Boolean).join(' ');
 ---
 
 <Base title={`${title} | ${BRAND} 관리자`} description="관리자 전용 화면" noindex>
@@ -53,16 +59,25 @@ const { title, active, bare = false } = Astro.props;
         !bare && (
           <nav class="adm-nav" aria-label="관리자 메뉴" data-admin-nav hidden>
             <ul class="adm-nav__list">
-              {ADMIN_NAV.map((item) => (
-                <li data-owner-only={item.ownerOnly ? '' : undefined}>
-                  <a
-                    class="adm-nav__link"
-                    href={item.href}
-                    aria-current={item.key === active ? 'page' : undefined}
-                  >
-                    {item.label}
-                    {item.key === 'review' && <span class="adm-badge adm-badge--wait adm-nav__count" data-review-count hidden />}
-                  </a>
+              {ADMIN_NAV_GROUPS.map((group) => (
+                <li class="adm-nav__group">
+                  <p class="adm-nav__title" id={`adm-nav-${group.key}`}>
+                    {group.label}
+                  </p>
+                  <ul class="adm-nav__sub" aria-labelledby={`adm-nav-${group.key}`}>
+                    {group.items.map((item) => (
+                      <li data-owner-only={item.ownerOnly ? '' : undefined}>
+                        <a
+                          class="adm-nav__link"
+                          href={item.href}
+                          aria-current={item.key === active ? 'page' : undefined}
+                        >
+                          {item.label}
+                          {item.key === 'review' && <span class="adm-badge adm-badge--wait adm-nav__count" data-review-count hidden />}
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
                 </li>
               ))}
             </ul>
@@ -70,7 +85,7 @@ const { title, active, bare = false } = Astro.props;
         )
       }
 
-      <main id="main" class={bare ? 'adm-main adm-main--bare' : 'adm-main'}>
+      <main id="main" class={mainClass}>
         <h1 class="adm-h1">{title}</h1>
         {
           !bare && (
@@ -3796,6 +3811,283 @@ const { title, active, bare = false } = Astro.props;
 
     .adm-review--src .adm-review__side {
       position: static;
+    }
+  }
+
+  /*
+   * ── 관리자 화면 톤(원장님 승인 2026-12-17, Item 154 — 1안 + 부드러운 둥근 톤 + 메뉴 세 묶음) ──
+   * 이 칸은 파일 맨 끝에 두어 위의 같은 선택자 값을 덮어쓴다. 색은 토큰만(바탕 연회색은 --c-bg-alt 와 흰색을 섞음), 크기는 px 만.
+   * 둥글기: 카드 14px · 단추 · 입력 칸 10px · 꼬리표 알약(--radius-pill). tokens.css 의 관리자 --radius: 0px 은 그대로 두고
+   * (공용 파일, 다른 칸 — 일정 묶음 등은 각진 채) 아래 관리자 전용 변수로 바꾼다. 창(dialog)은 body 에 붙으므로 :root 에서 정한다.
+   */
+  :root:has(.adm) {
+    --adm-page: color-mix(in srgb, var(--c-bg-alt) 55%, var(--c-surface));
+    --adm-r: 10px;
+    --adm-r-card: 14px;
+    /* 그림자는 1024px 이상(PC)에서만 — 휴대폰은 테두리만(긴 확인 화면에서 그리기 부담을 줄여 초점 칸 굴림이 늦지 않게) */
+    --adm-shadow: none;
+    --adm-shadow-pc: 0 1px 2px color-mix(in srgb, var(--c-ink) 6%, transparent), 0 4px 14px color-mix(in srgb, var(--c-ink) 5%, transparent);
+    --adm-nav-on: color-mix(in srgb, var(--c-navy-to) 9%, var(--c-surface));
+    --adm-nav-hover: color-mix(in srgb, var(--c-navy-to) 5%, var(--c-surface));
+  }
+
+  .adm {
+    background: var(--adm-page);
+  }
+
+  /* 단추 · 입력 칸: 10px */
+  .adm-btn,
+  .adm-input {
+    border-radius: var(--adm-r);
+  }
+
+  /* 카드: 흰 바탕 · 14px · 옅은 그림자 */
+  .adm-card,
+  .adm-stat,
+  .adm-tpl {
+    border-color: var(--c-line);
+    border-radius: var(--adm-r-card);
+    box-shadow: var(--adm-shadow);
+  }
+
+  .adm-stat {
+    background: var(--c-surface);
+  }
+
+  .adm-fieldset,
+  .adm-section--alert {
+    border-radius: var(--adm-r-card);
+    background: var(--c-surface);
+  }
+
+  .adm-notice,
+  .adm-local {
+    border-radius: var(--adm-r);
+  }
+
+  .adm-thumb {
+    border-radius: 8px;
+  }
+
+  /* 꼬리표: 알약 */
+  .adm-badge {
+    padding: 1px 10px;
+    border-radius: var(--radius-pill);
+  }
+
+  /* 센터 선택 줄: 둥근 흰 칸 */
+  .adm-scope {
+    background: var(--c-surface);
+    border-radius: var(--adm-r-card);
+  }
+
+  /* 로그인: PC 사용 권장 안내(원장님 승인, 맨 위 한 줄) */
+  .adm-auth__pc {
+    margin-bottom: 20px;
+    padding: 12px 16px;
+    border: 1px solid var(--c-line);
+    border-left: 4px solid var(--c-ink);
+    border-radius: var(--adm-r);
+    background: var(--c-surface);
+    color: var(--c-ink);
+    font-weight: 500;
+    line-height: 1.6;
+  }
+
+  /*
+   * 메뉴 세 묶음(nav.ts ADMIN_NAV_GROUPS). 휴대폰: 한 줄 가로 메뉴(묶음 차례 그대로, 묶음 사이 세로 줄) — 묶음 이름은 화면 읽기에만
+   * (각 묶음 목록의 aria-labelledby). 1024px 이상: 왼쪽 메뉴에 작은 회색 묶음 이름 · 묶음 사이 여백 · 지금 메뉴는 둥근 옅은 바탕.
+   */
+  .adm-nav {
+    background: var(--c-surface);
+  }
+
+  .adm-nav__group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .adm-nav__group + .adm-nav__group::before {
+    content: '';
+    flex: none;
+    width: 1px;
+    height: 20px;
+    margin: 0 4px;
+    background: var(--c-line);
+  }
+
+  .adm-nav__title {
+    display: none;
+  }
+
+  .adm-nav__sub {
+    display: flex;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  @media (min-width: 768px) {
+    .adm-dialog {
+      border-radius: var(--adm-r-card);
+    }
+
+    .adm-main--bare .adm-auth {
+      border-radius: var(--adm-r-card);
+      background: var(--c-surface);
+      box-shadow: var(--adm-shadow);
+    }
+  }
+
+  @media (min-width: 1024px) {
+    :root:has(.adm) {
+      --adm-shadow: var(--adm-shadow-pc);
+    }
+
+    .adm-frame {
+      grid-template-columns: 224px minmax(0, 1fr);
+    }
+
+    .adm-nav__list {
+      gap: 20px;
+      padding: 24px 12px;
+    }
+
+    .adm-nav__group {
+      display: block;
+    }
+
+    .adm-nav__group + .adm-nav__group::before {
+      display: none;
+    }
+
+    .adm-nav__title {
+      display: block;
+      margin: 0 0 6px;
+      padding: 0 12px;
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1.5;
+      letter-spacing: 0.02em;
+      color: var(--c-muted);
+    }
+
+    .adm-nav__sub {
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .adm-nav__link {
+      padding: 0 12px;
+      border: 0;
+      border-radius: var(--adm-r);
+    }
+
+    .adm-nav__link:hover {
+      background: var(--adm-nav-hover);
+    }
+
+    .adm-nav__link[aria-current='page'] {
+      background: var(--adm-nav-on);
+      font-weight: 600;
+    }
+
+    /* 본문: 최대 1160px 가운데(왼쪽에 붙지 않게). 화면 제목과 센터 선택을 한 줄에(제목 왼쪽 · 센터 선택 오른쪽) */
+    .adm-main {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      column-gap: 16px;
+      align-items: center;
+      width: 100%;
+      max-width: 1160px;
+      margin: 0 auto;
+      padding: 32px 32px 72px;
+    }
+
+    .adm-main > * {
+      grid-column: 1 / -1;
+    }
+
+    .adm-main > .adm-h1 {
+      grid-row: 1;
+      grid-column: 1;
+      margin-bottom: 20px;
+    }
+
+    .adm-main > .adm-scope {
+      grid-row: 1;
+      grid-column: 2;
+      margin-bottom: 20px;
+      padding: 6px 6px 6px 16px;
+      box-shadow: var(--adm-shadow);
+    }
+
+    .adm-main > .adm-scope .adm-input {
+      flex: none;
+      width: 260px;
+    }
+
+    /* 입력 · 글쓰기 · 설정 폼: 가로로 퍼지지 않게 860px 가운데(글 미리보기 · 소식지 등 넓은 단계 .adm-main--wide 는 그대로) */
+    .adm-main.adm-main--form:not(.adm-main--wide),
+    .adm-main:has(.adm-post-form):not(.adm-main--wide) {
+      max-width: calc(860px + 64px);
+    }
+
+    .adm-main.adm-main--bare {
+      display: block;
+      max-width: calc(480px + var(--gutter) * 2);
+      padding-top: 56px;
+    }
+
+    /*
+     * 목록 화면(공지사항 · 센터 이야기 · 입시정보 · 예약함 · 설명회 · 확인 대기): 위쪽 도구(새로 만들기 · CSV 단추 줄, 칩 · 거르기 줄)를 한 줄에 —
+     * 문서 차례(D4 머리말 → 단추 줄 → 거르기 줄 → 건수 → 목록)는 그대로 두고 화면에서만 나란히. 넘치면 다음 줄로 꺾인다.
+     */
+    .adm-body:has(> .adm-list) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      column-gap: 12px;
+    }
+
+    .adm-body:has(> .adm-list) > * {
+      flex: 1 1 100%;
+      min-width: 0;
+    }
+
+    .adm-body:has(> .adm-list) > :is([data-list-new], [data-list-filter]) {
+      flex: 0 1 auto;
+      margin-bottom: 16px;
+    }
+
+    .adm-body:has(> .adm-list) > [data-list-new] + [data-list-filter] {
+      margin-left: auto;
+    }
+
+    .adm-body:has(> .adm-list) > [data-list-filter] .adm-filter {
+      flex: 0 0 200px;
+    }
+
+    /* 목록 카드 두 줄(빈 목록 · 오류 알림은 한 줄 전체) */
+    .adm-body > .adm-list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .adm-body > .adm-list > .adm-card,
+    .adm-body > .adm-list > li > .adm-card {
+      align-content: start;
+    }
+
+    /* 단추 카드(예약함 — li 안 button.adm-card)는 칸 높이를 채운다 */
+    .adm-body > .adm-list > li:not(.adm-card) {
+      display: grid;
+    }
+
+    .adm-body > .adm-list > li:has(> .adm-notice) {
+      grid-column: 1 / -1;
     }
   }
 </style>
