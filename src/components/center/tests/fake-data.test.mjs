@@ -179,7 +179,7 @@ test('송도 메인: 실적·로드맵 탭·센터 이야기(최신 조회)·공
     assert.equal(await page.locator('#stories').isVisible(), true);
     assert.equal(await page.locator('[data-chip="stories"]').isVisible(), true);
     assert.equal(await page.locator('[data-chip="notice"]').isVisible(), true);
-    assert.deepEqual(await page.locator('[data-center-chips] a').allTextContents(), ['센터 소개', '과정', '로드맵', '센터 이야기', '공지사항', '오시는 길']);
+    assert.deepEqual(await page.locator('[data-center-chips] a').allTextContents(), ['센터 소개', '센터 이야기', '공지사항', '학습 과정', '로드맵', '오시는 길']);
 
     const isTotals = (u) => new URL(u).pathname.endsWith('/rest/v1/result_entry_totals');
     await scrollThrough(page, [

@@ -26,14 +26,15 @@ export const HUB_NAV: readonly NavItem[] = [
 
 /**
  * 센터 페이지 칩 띠(docs/05 0절, 원장님 결정 2026-11-30). id 는 센터 메인의 섹션 id 와 같다.
+ * 차례는 화면 칸 차례와 같다(원장님 결정 2026-12-17: 센터 소개 · 센터 이야기 · 공지사항 · 학습 과정 · 로드맵 · 오시는 길).
  * 글이 없는 칸(센터 이야기·공지사항)도 칩을 감추지 않는다(칸에 '준비 중입니다' 표시, 원장님 결정 2026-12-05).
  */
 export const CENTER_CHIPS: readonly { id: string; label: string }[] = [
   { id: 'about', label: '센터 소개' },
-  { id: 'program', label: '과정' },
-  { id: 'roadmap', label: '로드맵' },
   { id: 'stories', label: '센터 이야기' },
   { id: 'notice', label: '공지사항' },
+  { id: 'program', label: '학습 과정' },
+  { id: 'roadmap', label: '로드맵' },
   { id: 'map', label: '오시는 길' },
 ];
 
