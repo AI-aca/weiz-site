@@ -17,7 +17,7 @@ const centers = await getCenters();
 const built = await getBuiltResults([SCOPE_ALL, ...centers.map((c) => c.id)]);
 ---
 
-<HubLayout title={`합격 실적 | ${BRAND}`} description="[합격 실적 페이지 설명 문구 — 확정 필요]">
+<HubLayout title={`합격 실적 | ${BRAND}`} description="와이즈만 송도 · 청라 · 시흥배곧 · 김포한강센터의 영재학교 · 과학고 · 영재교육원 합격 실적을 센터별로 안내합니다.">
   <PageHead title="합격 실적" kicker={resultsScopeLabel(centers.length)}>
     <p data-res-intro>{resultsIntro(hubCentersLabel(centers.length))}</p>
   </PageHead>
