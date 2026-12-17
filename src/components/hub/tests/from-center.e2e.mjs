@@ -55,7 +55,11 @@ after(async () => {
   server?.kill();
 });
 
-async function newPage(width = 360) {
+/**
+ * noReferrer: 앞 화면 주소를 보내지 않는 브라우저(카카오톡 · 네이버 앱 안 브라우저 흉내 — 문서마다 Referrer-Policy: no-referrer).
+ * tels: 줄 자료의 센터 전화 걸기 주소(가짜 빌드는 센터 전화가 비어 있어 시험에서 넣는다).
+ */
+async function newPage(width = 360, { noReferrer = false, tels = null } = {}) {
   const context = await browser.newContext({
     viewport: { width, height: width < 1024 ? 800 : 900 },
     isMobile: width < 1024,
@@ -77,6 +81,21 @@ async function newPage(width = 360) {
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(rows) });
   });
   await context.route('**/fake/**', (route) => route.fulfill({ status: 404, body: '' }));
+  if (noReferrer || tels) {
+    await context.route(
+      (url) => url.origin === BASE,
+      async (route) => {
+        if (route.request().resourceType() !== 'document') return route.fallback();
+        const res = await route.fetch();
+        let body = await res.text();
+        if (tels) body = body.replace('data-tels="{}"', `data-tels="${JSON.stringify(tels).replace(/"/g, '&quot;')}"`);
+        // 몸을 바꿨으므로 길이 · 압축 머리는 뺀다
+        const { 'content-length': _len, 'content-encoding': _enc, ...rest } = res.headers();
+        const headers = { ...rest, ...(noReferrer ? { 'referrer-policy': 'no-referrer' } : {}) };
+        return route.fulfill({ response: res, body, headers });
+      },
+    );
+  }
   // 늦게 나타나 아래를 미는지(layout-shift) — 움직인 요소를 모은다
   await context.addInitScript(() => {
     window.__shiftNodes = [];
@@ -338,4 +357,95 @@ test('빌드 HTML: 줄은 처음에 숨김 · 공개 센터만 · canonical · s
   assert.doesNotMatch(html, /rel="canonical" href="[^"]*[?&](center|from)=/);
   const sitemap = await fetch(`${BASE}/sitemap-0.xml`);
   if (sitemap.ok) assert.doesNotMatch(await sitemap.text(), /admission[^<]*[?&](center|from)=/);
+});
+
+test('하단 바 [센터 전화]: 센터에서 들어오면 그 센터로 바로 거는 [전화](센터 페이지 하단 바와 같음) · 번호 없는 센터 · 그냥 들어오면 센터 목록 그대로 (360)', async () => {
+  const TEL = 'tel:0320000000';
+  const { page, context, errors } = await newPage(360, { tels: { songdo: TEL } });
+  await page.goto(`${BASE}/songdo/`);
+  await page.locator('[data-center-chips] a[href="/admission/"]').click();
+  await page.waitForURL(`${BASE}/admission/`);
+  const call = page.locator('[data-bottom-bar] a[data-from-center-call]');
+  await call.waitFor({ state: 'visible', timeout: 3000 });
+  assert.equal(await call.getAttribute('href'), TEL, '하단 바 전화가 그 센터 번호로');
+  assert.equal((await call.innerText()).trim(), '전화', '센터 페이지 하단 바와 같은 글자');
+  assert.equal(await page.locator('[data-bottom-bar] button[data-sheet-open]').count(), 0, '센터 목록 단추가 남음');
+  const box = await call.boundingBox();
+  assert.ok(box && box.height >= 44, `전화 칸 높이 ${box?.height}`);
+  // 같은 바의 [예약하기]와 같은 칸 모양(높이)
+  const reserve = await page.locator('[data-bottom-bar] a[href^="/reserve/"]').boundingBox();
+  assert.equal(Math.round(box.height), Math.round(reserve.height), '전화 · 예약하기 칸 높이');
+  // 글 화면(새로 고침으로 온전한 글)에서도
+  await page.goto(`${BASE}${POST}`, { referer: `${BASE}/admission/` });
+  assert.equal(await page.locator('[data-bottom-bar] a[data-from-center-call]').getAttribute('href'), TEL);
+  // 번호가 없는 센터(청라)는 센터 목록 그대로
+  await page.goto(`${BASE}/admission/`, { referer: `${BASE}/cheongna/` });
+  await expectLine(page, '청라', 'cheongna', '청라센터');
+  assert.equal(await page.locator('[data-bottom-bar] button[data-sheet-open="bottom-sheet-call"]').count(), 1, '번호 없는 센터는 목록 단추');
+  assert.equal(await page.locator('[data-bottom-bar] a[data-from-center-call]').count(), 0);
+  // 그냥 들어오면 목록 단추 그대로
+  await page.goto(`${BASE}/admission/`);
+  assert.equal(await page.locator('[data-bottom-bar] button[data-sheet-open="bottom-sheet-call"]').count(), 1, '그냥 들어오면 목록 단추');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('앞 화면 주소를 보내지 않는 브라우저(앱 안 브라우저): 칩 누름 기록으로 줄 · 예약 · 분류 · 글 → 목록 · 새로 고침이 이어지고, 주소 직접 입력 · 통합 홈 · 만료 기록은 없음 (360 · 1280)', async () => {
+  for (const width of [360, 1280]) {
+    const { page, context, errors } = await newPage(width, { noReferrer: true });
+    await page.goto(`${BASE}/songdo/`);
+    await page.locator('[data-center-chips] a[href="/admission/"]').click();
+    await page.waitForURL(`${BASE}/admission/`);
+    assert.equal(await page.evaluate(() => document.referrer), '', '시험 전제: 앞 화면 주소가 비어 있음');
+    await expectLine(page, `${width} 칩(주소 없음)`);
+    await expectReserveCenter(page, `${width} 칩(주소 없음)`, 'songdo');
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('weiz-from-center-hint')), null, '누름 기록은 한 번 읽고 지움');
+    // 분류 바꾸기
+    await page.locator(`[data-post-list] a[data-category="${CATEGORY}"]`).click();
+    await page.waitForURL((u) => u.searchParams.get('category') === CATEGORY);
+    await expectLine(page, `${width} 분류(주소 없음)`);
+    // 새로 고침
+    await page.reload();
+    await expectLine(page, `${width} 새로 고침(주소 없음)`);
+    // 창 → 창 주소 새로 고침 = 글 화면 → 목록으로
+    await settled(page);
+    await page.locator(`[data-post-list] a[data-slot="link"][href="${POST}"]`).first().click();
+    await page.waitForFunction(() => document.querySelector('dialog.pmodal')?.open);
+    await page.reload();
+    await expectLine(page, `${width} 글 화면(주소 없음)`);
+    await page.locator('main .post__back a').click();
+    await page.waitForURL(`${BASE}/admission/`);
+    await expectLine(page, `${width} 글 → 목록(주소 없음)`);
+    // 뒤로
+    await page.goBack();
+    await page.waitForURL(`${BASE}${POST}`);
+    await expectLine(page, `${width} 뒤로(주소 없음)`);
+    // 주소 직접 입력
+    await page.goto(`${BASE}/admission/`);
+    await expectNoLine(page, `${width} 직접 입력(주소 없음)`);
+    // 칩 → 통합 홈 → 메뉴 입시정보
+    await page.goto(`${BASE}/songdo/`);
+    await page.locator('[data-center-chips] a[href="/admission/"]').click();
+    await page.waitForURL(`${BASE}/admission/`);
+    await expectLine(page, `${width} 칩 다시(주소 없음)`);
+    await page.locator('.site-header__logo').click();
+    await page.waitForURL(`${BASE}/`);
+    if (width < 1024) {
+      await page.locator('.site-header__toggle').click();
+      await page.locator('#site-menu a[href="/admission/"]').click();
+    } else {
+      await page.locator('.site-header__desk a[href="/admission/"]').click();
+    }
+    await page.waitForURL(`${BASE}/admission/`);
+    await expectNoLine(page, `${width} 통합 홈 거쳐(주소 없음)`);
+    // 만료된 누름 기록 · 이상한 센터 기록은 무시
+    await page.evaluate(() => sessionStorage.setItem('weiz-from-center-hint', JSON.stringify({ id: 'songdo', until: Date.now() - 1 })));
+    await page.goto(`${BASE}/admission/`);
+    await expectNoLine(page, `${width} 만료 기록`);
+    await page.evaluate(() => sessionStorage.setItem('weiz-from-center-hint', JSON.stringify({ id: 'busan', until: Date.now() + 30000 })));
+    await page.goto(`${BASE}/admission/`);
+    await expectNoLine(page, `${width} 없는 센터 기록`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
 });

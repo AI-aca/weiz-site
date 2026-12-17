@@ -5,7 +5,7 @@
  * 자바스크립트가 없으면 줄이 없다(통합 화면 그대로).
  */
 import { getCenters } from '../../lib/centers';
-import { centerBackLabels, FROM_CENTER_KEY } from './from-center.ts';
+import { centerBackLabels, centerTelHrefs, FROM_CENTER_HINT_KEY, FROM_CENTER_KEY } from './from-center.ts';
 
 interface Props {
   /** list: 목록 머리(PageHead)와 같은 왼쪽 끝 · post: 글 화면 읽기 폭(PostArticle .post__head)과 같은 왼쪽 끝 */
@@ -13,10 +13,12 @@ interface Props {
 }
 
 const { align = 'list' } = Astro.props;
-const labels = centerBackLabels(await getCenters());
+const centers = await getCenters();
+const labels = centerBackLabels(centers);
+const tels = centerTelHrefs(centers);
 ---
 
-<div class:list={['container', 'from-center', `from-center--${align}`]} data-from-center data-centers={JSON.stringify(labels)} data-key={FROM_CENTER_KEY} hidden>
+<div class:list={['container', 'from-center', `from-center--${align}`]} data-from-center data-centers={JSON.stringify(labels)} data-key={FROM_CENTER_KEY} data-hint-key={FROM_CENTER_HINT_KEY} data-tels={JSON.stringify(tels)} hidden>
   <p class="from-center__in">
     <a class="from-center__link" href="/" data-from-center-link><span aria-hidden="true">←</span><span data-from-center-text></span></a>
   </p>
@@ -40,11 +42,31 @@ const labels = centerBackLabels(await getCenters());
     } catch {
       ref = null;
     }
+    // 짧은 만료의 누름 기록(센터 칩 · 입시정보 안 링크를 누를 때 적음 — 앞 화면 주소가 비는 앱 안 브라우저용). 한 번 읽으면 지운다
+    let hint = null;
+    try {
+      const hk = box.getAttribute('data-hint-key');
+      hint = store ? JSON.parse(store.getItem(hk) || 'null') : null;
+      if (store) store.removeItem(hk);
+    } catch {
+      hint = null;
+    }
+    const hinted = hint && typeof hint.until === 'number' && hint.until > Date.now() ? hint.id : null;
+    let navType = '';
+    try {
+      navType = performance.getEntriesByType('navigation')[0]?.type || '';
+    } catch {
+      navType = '';
+    }
     let id = null;
     if (ref && ref.origin === location.origin) {
       const first = ref.pathname.split('/')[1];
       if (has(first)) id = first;
       else if (ref.pathname.startsWith('/admission/') && store) id = store.getItem(key);
+    } else if (!ref) {
+      // 앞 화면 주소가 없음: 방금 누른 기록이 있으면 그 센터, 새로 고침 · 뒤로 · 앞으로면 기억한 센터, 그 밖(주소 직접 입력)은 없음
+      if (hinted) id = hinted;
+      else if ((navType === 'reload' || navType === 'back_forward') && store) id = store.getItem(key);
     }
     if (!has(id)) id = null;
     try {
@@ -62,10 +84,15 @@ const labels = centerBackLabels(await getCenters());
 </script>
 
 <script>
-  import { linkReserveToCenter } from './from-center.ts';
+  import { callCenterFromBar, hintAdmissionLinks, linkReserveToCenter } from './from-center.ts';
 
   const center = document.documentElement.getAttribute('data-from-center');
-  if (center) linkReserveToCenter(center);
+  if (center) {
+    linkReserveToCenter(center);
+    hintAdmissionLinks(center);
+    const tels = JSON.parse(document.querySelector('[data-from-center]')?.getAttribute('data-tels') || '{}') as Record<string, string>;
+    callCenterFromBar(Object.prototype.hasOwnProperty.call(tels, center) ? tels[center] : undefined);
+  }
 </script>
 
 <style>

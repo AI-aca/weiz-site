@@ -12,9 +12,18 @@
  */
 import type { Center } from '../../lib/centers.ts';
 import { euroRo } from '../../lib/josa.ts';
+import { phoneTelHref } from '../../lib/phone.ts';
 
 /** 이 탭에 기억하는 열쇠(sessionStorage) */
 export const FROM_CENTER_KEY = 'weiz-from-center';
+
+/**
+ * 누름 기록 열쇠(sessionStorage, 값 { id, until }). 카카오톡 · 네이버 앱 안 브라우저처럼 앞 화면 주소(referrer)를 보내지 않는 곳에서
+ * 센터 칩 · 입시정보 안 링크를 누를 때 적고, 다음 입시정보 화면이 한 번 읽고 지운다(만료 FROM_CENTER_HINT_MS).
+ * 센터 칩 쪽 글쓴이는 src/components/common/CenterHeader.astro(같은 열쇠 글자 — 영역끼리 import 하지 않음).
+ */
+export const FROM_CENTER_HINT_KEY = 'weiz-from-center-hint';
+export const FROM_CENTER_HINT_MS = 30_000;
 
 /** 센터 id 꼴(modal-path.ts 예약 주소 검사와 같음) */
 const CENTER_ID = /^[a-z]{1,20}$/;
@@ -25,6 +34,16 @@ export function centerBackLabels(centers: readonly Pick<Center, 'id' | 'name' | 
   for (const c of centers) {
     if (!c.is_visible || !CENTER_ID.test(c.id)) continue;
     out[c.id] = `${c.name}${euroRo(c.name)}`;
+  }
+  return out;
+}
+
+/** 공개 센터의 전화 걸기 주소: { songdo: 'tel:0328311552' }. 번호가 없는 센터는 뺀다(하단 바는 센터 목록 그대로). */
+export function centerTelHrefs(centers: readonly Pick<Center, 'id' | 'phone' | 'is_visible'>[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const c of centers) {
+    const tel = c.is_visible && CENTER_ID.test(c.id) ? phoneTelHref(c.phone) : null;
+    if (tel) out[c.id] = tel;
   }
   return out;
 }
@@ -74,4 +93,36 @@ export function linkReserveToCenter(center: string): void {
   };
   document.addEventListener('click', onPress, true);
   document.addEventListener('auxclick', onPress, true);
+}
+
+/** 입시정보 안의 다른 입시정보 화면으로 가는 링크를 누르면 누름 기록을 적는다(앞 화면 주소가 비는 브라우저에서 줄을 잇게). */
+export function hintAdmissionLinks(center: string): void {
+  document.addEventListener('click', (e) => {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
+    if (!(a instanceof HTMLAnchorElement) || (a.target && a.target !== '_self')) return;
+    const url = new URL(a.href);
+    if (url.origin !== location.origin || !url.pathname.startsWith('/admission/')) return;
+    try {
+      sessionStorage.setItem(FROM_CENTER_HINT_KEY, JSON.stringify({ id: center, until: Date.now() + FROM_CENTER_HINT_MS }));
+    } catch {
+      // 기억하지 못하면 잇지 않는다
+    }
+  });
+}
+
+/**
+ * 하단 바 [센터 전화](센터 목록 창)를 그 센터로 바로 거는 [전화]로 바꾼다(센터 페이지 하단 바와 같은 글자 · 동작).
+ * 번호가 없으면 그대로(목록). 고정 바 안 같은 칸이라 바뀌어도 밀림이 없다.
+ */
+export function callCenterFromBar(tel: string | undefined): void {
+  if (!tel || !/^tel:[0-9+]{3,20}$/.test(tel)) return;
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-bottom-bar] button[data-sheet-open="bottom-sheet-call"]')) {
+    const a = document.createElement('a');
+    for (const attr of button.attributes) if (!['type', 'data-sheet-open'].includes(attr.name)) a.setAttribute(attr.name, attr.value);
+    a.setAttribute('href', tel);
+    a.setAttribute('data-from-center-call', '');
+    a.textContent = '전화';
+    button.replaceWith(a);
+  }
 }
