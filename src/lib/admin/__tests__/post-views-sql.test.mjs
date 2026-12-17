@@ -1,12 +1,14 @@
 /**
  * 글 조회수 묶음 PV(Item 156) — SQL 세 곳이 같은 본문인지, 가짜 응답의 DB 규칙(./db-rules.mjs)이 그 SQL 과 같은지.
  *   supabase/post-views.sql(적용 파일) · supabase/schema.sql(전체) · supabase/tests/post-views-test.sql(무흔적 시험)
+ * 검사 규칙 post-views-visitor(scripts/check/rules.mjs)와 화면 연결(글 화면 · 바로 보기 창 · 관리자 목록 · 대시보드)도 본다.
  * 실행: node --test src/lib/admin/__tests__/post-views-sql.test.mjs
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { postViewsRead, rpcCall } from './db-rules.mjs';
+import { rules } from '../../../../scripts/check/rules.mjs';
 
 const read = (p) => readFileSync(new URL(`../../../../supabase/${p}`, import.meta.url), 'utf8').replace(/\r/g, '');
 const PV = read('post-views.sql');
@@ -89,4 +91,42 @@ test('가짜 규칙 post_views 읽기: 방문자 42501 · 총괄 전부 · 센�
     q(OWNER, 'select=post_id,views,posts!inner(id,center_id)&posts.center_id=eq.songdo&order=views.desc').data.map((r) => r.post_id),
     [31, 34],
   );
+});
+
+// ── 검사 규칙(scripts/check/rules.mjs post-views-visitor)과 화면 연결 ─────────────────────
+
+const src = (p) => readFileSync(new URL(`../../../../${p}`, import.meta.url), 'utf8').replace(/\r/g, '');
+
+test('검사 규칙 post-views-visitor: 방문자 코드의 표 읽기는 잡고, 관리자 · 시험 · 함수 부르기는 통과', () => {
+  const rule = rules.find((r) => r.id === 'post-views-visitor');
+  assert.ok(rule, 'post-views-visitor 규칙이 없습니다');
+  const run = (file, code) => (rule.applies(file) ? rule.check(file, code).length : 0);
+  assert.equal(run('src/lib/post-views.ts', "await sb.from('post_views').select('views');"), 1);
+  assert.equal(run('src/components/posts/PostArticle.astro', '<script>sb.from( `post_views` )</script>'), 1);
+  assert.equal(run('src/components/hub/x.ts', 'a.from("post_views"); b.from("post_views")'), 2);
+  assert.equal(run('src/lib/admin/post-views.ts', "supabase.from('post_views').select('post_id,views')"), 0);
+  assert.equal(run('src/lib/admin/__tests__/x.e2e.mjs', "sb.from('post_views')"), 0);
+  assert.equal(run('src/lib/post-views.ts', "sb.rpc('increment_post_view', { p_post_id: 1 }); // post_views"), 0);
+  // 지금 방문자 코드(집계 · 글 화면 · 바로 보기 창)는 표를 읽지 않는다
+  for (const f of ['src/lib/post-views.ts', 'src/components/posts/PostArticle.astro', 'src/components/posts/modal.ts']) {
+    assert.equal(run(f, src(f)), 0, `${f} 가 post_views 를 읽음`);
+  }
+});
+
+test('화면 연결: 글 화면(정적 · 대체 주소) · 바로 보기 창은 집계를 부르고, 관리자 목록 · 대시보드는 조회수를 읽는다', () => {
+  const article = src('src/components/posts/PostArticle.astro');
+  assert.match(article, /data-post-id=\{post \? String\(post\.id\) : undefined\}/, '정적 글 article 에 글 번호');
+  assert.match(article, /import\('\.\.\/\.\.\/lib\/post-views'\)\.then\(\s*\(m\) => m\.recordPostView\(id\)/, '집계 조각을 동적 import(첫 화면 JS 밖)');
+  assert.match(article, /if \(preview\) return;\n\s*\/\/[^\n]*\n\s*countView\(post\.id\);/, '대체 주소: 미리보기가 끝난 뒤에만');
+  assert.match(article, /\[data-mode="static"\]\[data-post-id\]'\);\n\s*if \(staticPost\) countView\(Number\(staticPost\.dataset\.postId\)\);/, '정적 글');
+  const modal = src('src/components/posts/modal.ts');
+  assert.match(modal, /ui\.body\.replaceChildren\(article\);[\s\S]{0,200}if \(kind === 'post'\) recordPostView\(Number\(article\.dataset\.postId\)\);/, '바로 보기 창: 글을 넣은 뒤');
+  assert.doesNotMatch(modal.slice(modal.indexOf('function load('), modal.indexOf('function load(') + 1500), /recordPostView/, '미리 받기(load)에서 셈');
+  const posts = src('src/lib/admin/screens/posts.ts');
+  assert.match(posts, /await Promise\.all\(\[readEventKinds\(page\), readViews\(page\)\]\);/);
+  assert.match(posts, /viewLine\(row, published\)/);
+  const dash = src('src/lib/admin/screens/dashboard.ts');
+  assert.match(dash, /readTopViews\(ctx\.supabase, ctx\.scope\)/);
+  assert.match(dash, /'조회수 많은 글'/);
+  assert.match(dash, /notice\('조회수가 쌓인 글이 아직 없습니다\.'\)/);
 });
