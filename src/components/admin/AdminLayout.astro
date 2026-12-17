@@ -3338,6 +3338,27 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     border-top: 1px solid var(--c-line);
   }
 
+  /* 숨긴 뒤 목록 위 한 줄(예약함 — inquiry-hide.ts): 결과 글 + [되돌리기]. 좁으면 단추가 글 아래로 꺾인다 */
+  .adm-undo {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 12px 16px;
+    border-left: 3px solid var(--c-ink);
+    background: var(--c-bg);
+    color: var(--c-ink);
+  }
+
+  .adm-undo[data-tone='error'] {
+    border-left-color: var(--c-accent);
+  }
+
+  .adm-undo__text {
+    flex: 1 1 200px;
+    margin: 0;
+  }
+
   /* 띄어쓰기 없는 긴 글(예약 기타 글 · 예전 문의 내용)도 칸 안에서 꺾는다 */
   .adm-dl dd {
     white-space: pre-wrap;

@@ -13,6 +13,7 @@ import type { AdminContext } from '../boot';
 import { emptyText, formatDateTime, h, loadErrorText, notice } from '../dom';
 import { centerReviewCounts, loadQueue, queueCard, type CountPlace } from '../review-queue';
 import { readTopViews, viewsCount, type TopView } from '../post-views';
+import { HIDDEN_COLUMN, hiddenColumnReady } from '../inquiry-hide';
 import { POST_TYPE_LABEL, type PostType } from '../../posts';
 
 /** 대시보드 확인 대기 목록에 보이는 건수(시안: 오래된 순 3건) */
@@ -87,8 +88,18 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
   );
   body.append(stats, ...(queueBox ? [queueBox] : []), weekBox, viewsBox);
 
-  let inquiries = ctx.supabase.from('inquiries').select('id', { count: 'exact', head: true }).eq('status', 'new');
-  if (ctx.scope) inquiries = inquiries.eq('center_id', ctx.scope);
+  // 새 예약 수: 숨긴 예약은 빼고 센다(Item 160 숨기기). 숨김 칸이 없는 DB(묶음 HV 미적용)면 칸 없이 다시 센다 — 건수는 HEAD 라 오류 글이 비므로
+  // 실패하면 칸이 있는지 한 번 물어본다(../inquiry-hide.ts hiddenColumnReady)
+  const countNew = (withHidden: boolean) => {
+    let q = ctx.supabase.from('inquiries').select('id', { count: 'exact', head: true }).eq('status', 'new');
+    if (ctx.scope) q = q.eq('center_id', ctx.scope);
+    return withHidden ? q.is(HIDDEN_COLUMN, null) : q;
+  };
+  const inquiries = (async () => {
+    const first = await countNew(true);
+    if (!first.error) return first;
+    return (await hiddenColumnReady(ctx.supabase)) === false ? countNew(false) : first;
+  })();
 
   const { start, end } = kstWeekRange();
   let events = ctx.supabase.from('events').select('id,title,event_at,location,center_id').gte('event_at', start).lt('event_at', end).order('event_at');

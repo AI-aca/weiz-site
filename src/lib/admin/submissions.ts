@@ -3,7 +3,10 @@
  * - 목록: 최신순, 상태 필터, 연락처 일부 가림(010-****-1234)
  * - 상세: 전체 연락처 + 전화 걸기(tel:), 상태 변경(누르면 바로 저장), 관리자 메모
  * - CSV 내보내기: 통합 관리자만, 확인창 후
- * - 지우기(설정 remove — 예약함, ./inquiry-delete.ts): 상세 맨 아래 작은 단추, 확인창 후
+ * - 숨기기(설정 hide — 예약함, ./inquiry-hide.ts): 상세 맨 아래 [숨기기] · [다시 보이기], 누르면 바로(확인창 없음) + 목록 위 [되돌리기].
+ *   [숨긴 예약 보기]로 숨긴 것만 본다. 숨김 칸이 없는 DB(묶음 미적용)면 칸 없음 오류를 알아보고 숨기기를 감춘 채 모두 보인다.
+ * - 완전 삭제(설정 remove — 예약함, ./inquiry-delete.ts): 상세 맨 아래(숨기기 아래) 작은 위험 단추, 확인창 후
+ * - 늦은 응답: 목록을 다시 읽을 때마다 번호를 올리고, 그 사이 거르기를 바꿔 낡은 응답이 늦게 오면 버린다.
  */
 import type { AdminContext } from './boot';
 import { downloadCsv, toCsv } from './csv';
@@ -37,12 +40,27 @@ export interface SubmissionConfig {
   csv: { header: string[]; row: (r: Submission, ctx: AdminContext) => unknown[]; filename: string };
   /** 상태 꼬리표 모양(총괄 결정 D2). 값 → 꼬리표 덧붙임 클래스(adm-badge--wait 등). 없으면 기본 꼬리표 */
   statusTone?: Readonly<Record<string, string>>;
+  /** 상세 창 맨 아래 숨기기 · 다시 보이기와 [숨긴 … 보기](예약함 — ./inquiry-hide.ts). can 이 false 면 단추가 없다 */
+  hide?: SubmissionHide;
   /** 상세 창 맨 아래 작은 지우기 단추(예약함 — ./inquiry-delete.ts). can 이 false 면 단추가 없다 */
   remove?: SubmissionRemove;
 }
 
+export interface SubmissionHide {
+  /** 숨긴 시각 칸(비면 보이는 줄) */
+  column: string;
+  text: { hide: string; unhide: string; showHidden: string; badge: string; help: string; undo: string; notReady: string; count: (n: number, more: boolean) => string };
+  can: (row: Submission, ctx: AdminContext) => boolean;
+  /** 숨김 칸이 없는 DB(묶음 미적용)의 오류인가 — 그러면 숨기기를 감추고 거르지 않고 다시 읽는다 */
+  isMissing: (error: { message?: string; code?: string }) => boolean;
+  /** hidden: 숨기기(true) · 다시 보이기(false). ok: 창을 닫고 목록 위에 message + [되돌리기]. 실패: 단추 아래 message(reload 면 목록 다시 읽기 · notReady 면 숨기기를 감춤) */
+  run: (row: Submission, ctx: AdminContext, hidden: boolean) => Promise<{ ok: true; message: string } | { ok: false; message: string; reload?: boolean; notReady?: boolean }>;
+}
+
 export interface SubmissionRemove {
   label: string;
+  /** 단추 위 한 줄 안내(되돌릴 수 없음 등) */
+  help?: string;
   can: (row: Submission, ctx: AdminContext) => boolean;
   /** 한 번 더 묻는 확인 창 글(window.confirm — 관리자 화면의 다른 지우기와 같은 확인 창) */
   confirm: (row: Submission) => string;
@@ -60,6 +78,13 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   const filterValues: Record<string, string> = {};
   let rows: Submission[] = [];
   let loading = false;
+  /** 목록 읽기 번호: 다시 읽기마다 올린다. 응답이 왔을 때 번호가 바뀌었으면(그 사이 거르기를 바꿈) 낡은 응답이라 버린다 */
+  let gen = 0;
+  const hide = config.hide;
+  /** 숨김 칸이 DB 에 있는가: null 모름(있다고 보고 거른다) · true 있음 · false 없음(묶음 미적용 — 숨기기를 감추고 모두 보인다) */
+  let hideReady: boolean | null = hide ? null : false;
+  /** [숨긴 … 보기]를 켰는가(숨긴 줄만 본다) */
+  let showHidden = false;
 
   // 목록 화면 차례(총괄 결정 D4): 단추 줄 → 거르기 줄(칩 · 고르기) → 건수 → 목록. 단추 줄은 CSV 내보내기(통합 관리자만)
   const newRow = h('div', { class: 'adm-toolbar', 'data-list-new': '' });
@@ -68,11 +93,14 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   const count = h('p', { class: 'adm-count', role: 'status' });
   const list = h('ul', { class: 'adm-list' });
   const more = h('button', { type: 'button', class: 'adm-btn adm-more', hidden: true }, '더 보기');
+  // [숨긴 … 보기] 줄(첫 목록을 읽은 뒤 — 칸이 있는지 알고 나서 보인다) · 숨긴 뒤 [되돌리기] 줄(건수 바로 위, 다음 숨기기 · 거르기 바꿀 때까지)
+  const hideBar = h('div', { class: 'adm-toolbar', 'data-hide-bar': '', hidden: true });
+  const undoBox = h('div', { class: 'adm-undo', role: 'status', 'data-hide-undo': '', hidden: true });
   if (ctx.isOwner) {
     newRow.append(h('button', { type: 'button', class: 'adm-btn', onclick: () => void exportCsv() }, '엑셀용 파일 내려받기'));
     body.append(newRow);
   }
-  body.append(chips, filterBox, count, list, more);
+  body.append(chips, filterBox, hideBar, undoBox, count, list, more);
   more.addEventListener('click', () => void load(false));
 
   function renderChips(): void {
@@ -88,6 +116,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
             onclick: () => {
               status = option.value;
               renderChips();
+              clearUndo();
               void load(true);
             },
           },
@@ -113,6 +142,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
               class: 'adm-input',
               onchange: (e: Event) => {
                 filterValues[f.column] = (e.target as HTMLSelectElement).value;
+                clearUndo();
                 void load(true);
               },
             },
@@ -124,16 +154,88 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     }
   }
 
+  function renderHideBar(): void {
+    if (!hide || hideReady === null) return;
+    clear(hideBar);
+    if (hideReady === false) {
+      hideBar.append(h('p', { class: 'adm-help', 'data-hide-not-ready': '' }, hide.text.notReady));
+    } else {
+      hideBar.append(
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'adm-chip',
+            'aria-pressed': String(showHidden),
+            'data-show-hidden': '',
+            onclick: () => {
+              showHidden = !showHidden;
+              renderHideBar();
+              clearUndo();
+              void load(true);
+            },
+          },
+          hide.text.showHidden,
+        ),
+      );
+    }
+    hideBar.hidden = false;
+  }
+
+  function clearUndo(): void {
+    clear(undoBox);
+    undoBox.hidden = true;
+  }
+
+  /** 숨긴(또는 다시 보인) 뒤 목록 위 한 줄: message + [되돌리기](row 가 있을 때). 되돌리기는 반대로 한 번 더 — 그 뒤에는 글만 */
+  function showUndo(message: string, row: Submission | null, hidden: boolean, tone: 'ok' | 'error' = 'ok'): HTMLButtonElement | null {
+    clear(undoBox);
+    undoBox.dataset.tone = tone;
+    undoBox.append(h('p', { class: 'adm-undo__text' }, message));
+    let btn: HTMLButtonElement | null = null;
+    if (row && hide) {
+      const undoBtn = h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-hide-undo-btn': '' }, hide.text.undo);
+      undoBtn.addEventListener('click', async () => {
+        undoBtn.disabled = true;
+        const result = await hide.run(row, ctx, !hidden);
+        if (result.ok) {
+          showUndo(result.message, null, !hidden);
+        } else {
+          showUndo(result.message, result.reload || result.notReady ? null : row, hidden, 'error');
+          if (result.notReady) markHideMissing();
+        }
+        // 단추가 사라졌으므로 초점을 안내 줄로(화면 읽기 도구가 결과를 읽게)
+        undoBox.tabIndex = -1;
+        undoBox.focus();
+        if (result.ok || result.reload || result.notReady) await load(true);
+      });
+      undoBox.append(undoBtn);
+      btn = undoBtn;
+    }
+    undoBox.hidden = false;
+    return btn;
+  }
+
+  /** 숨김 칸이 없는 DB 로 밝혀짐: 숨기기를 감추고, 숨긴 것 보기를 끄고, 안내 한 줄 */
+  function markHideMissing(): void {
+    hideReady = false;
+    showHidden = false;
+    renderHideBar();
+  }
+
   function query() {
     let q = ctx.supabase.from(config.table).select(config.select);
     if (ctx.scope) q = q.eq(config.centerColumn, ctx.scope);
+    if (hide && hideReady !== false) q = showHidden ? q.not(hide.column, 'is', null) : q.is(hide.column, null);
     if (status) q = q.eq('status', status);
     for (const [column, value] of Object.entries(filterValues)) if (value) q = q.eq(column, value);
     return q.order('created_at', { ascending: false });
   }
 
   async function load(reset: boolean): Promise<void> {
-    if (loading) return;
+    // [더 보기]는 읽는 중이면 무시, 다시 읽기(거르기 바꿈 · 숨긴 뒤)는 앞선 읽기를 낡은 것으로 돌리고 새로 읽는다
+    if (loading && !reset) return;
+    const my = ++gen;
     loading = true;
     more.disabled = true;
     if (reset) {
@@ -143,13 +245,23 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     }
     const from = rows.length;
     const { data, error } = await query().range(from, from + PAGE - 1);
+    if (my !== gen) return;
     loading = false;
     more.disabled = false;
+    if (error && hide && hideReady !== false && hide.isMissing(error)) {
+      // 묶음 미적용 DB: 숨김 칸 없이 다시 읽는다(모든 줄이 보인다)
+      markHideMissing();
+      return load(true);
+    }
     if (error) {
       count.textContent = '';
       list.replaceChildren(h('li', {}, notice(`목록을 불러오지 못했습니다. ${loadErrorText(error)}`, 'error')));
       more.hidden = true;
       return;
+    }
+    if (hide && hideReady === null) {
+      hideReady = true;
+      renderHideBar();
     }
     const page = (data ?? []) as unknown as Submission[];
     rows = rows.concat(page);
@@ -157,15 +269,17 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     renderList();
   }
 
+  const isHidden = (row: Submission): boolean => !!hide && row[hide.column] != null;
+
   function renderList(): void {
     clear(list);
     if (rows.length === 0) {
       count.textContent = '';
       const filtered = status !== '' || Object.values(filterValues).some(Boolean);
-      list.append(h('li', {}, notice(emptyText(config.noun, filtered))));
+      list.append(h('li', {}, notice(emptyText(showHidden ? `숨긴 ${config.noun}` : config.noun, filtered))));
       return;
     }
-    count.textContent = `${rows.length}건${more.hidden ? '' : ' (더 있음)'}`;
+    count.textContent = showHidden && hide ? hide.text.count(rows.length, !more.hidden) : `${rows.length}건${more.hidden ? '' : ' (더 있음)'}`;
     for (const row of rows) list.append(renderCard(row));
   }
 
@@ -194,6 +308,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
           'span',
           { class: 'adm-badges' },
           statusBadge(row.status),
+          isHidden(row) ? h('span', { class: 'adm-badge', 'data-hidden-badge': '' }, hide?.text.badge ?? '') : null,
           ctx.scope ? null : h('span', { class: 'adm-badge' }, ctx.centerName(config.centerOf(row))),
           view.badges.map((b) => h('span', { class: 'adm-badge adm-badge--soft' }, b)),
         ),
@@ -293,8 +408,49 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       );
     }
 
-    /** 맨 아래 작은 [이 ○○ 지우기]: 확인 창 → 지우기 → 창 닫고 목록 · 건수 다시 읽기. 실패 글은 단추 바로 아래 */
+    /** 창을 닫은 까닭: 지움(건수 줄로 초점) · 숨김(되돌리기 단추로 초점) */
     let removed = false;
+    let hiddenUndo: HTMLButtonElement | null = null;
+
+    /** 맨 아래 [숨기기] · [다시 보이기]: 누르면 바로 → 창 닫고 목록 위에 [되돌리기] · 목록 · 건수 다시 읽기. 실패 글은 단추 바로 아래 */
+    function hideBlock(): HTMLElement | null {
+      if (!hide || hideReady === false || !hide.can(row, ctx)) return null;
+      const wasHidden = isHidden(row);
+      const hideError = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-hide-error': '' });
+      const btn = h('button', { type: 'button', class: 'adm-btn adm-btn--small', 'data-hide-row': '' }, wasHidden ? hide.text.unhide : hide.text.hide);
+      btn.addEventListener('click', async () => {
+        hideError.hidden = true;
+        btn.disabled = true;
+        const result = await hide.run(row, ctx, !wasHidden);
+        if (result.ok) {
+          // 응답이 늦게 와 그 사이 창을 닫았으면 초점은 건드리지 않는다(되돌리기 줄은 보인다)
+          const undo = showUndo(result.message, row, !wasHidden);
+          if (dialog.open) {
+            hiddenUndo = undo;
+            dialog.close();
+          }
+          await load(true);
+          return;
+        }
+        btn.disabled = result.reload === true || result.notReady === true;
+        hideError.textContent = result.message;
+        hideError.hidden = false;
+        revealBox(hideError);
+        if (result.notReady) {
+          markHideMissing();
+          void load(true);
+        } else if (result.reload) void load(true);
+      });
+      return h(
+        'div',
+        { class: 'adm-detail__remove', 'data-hide-block': '' },
+        wasHidden ? null : h('p', { class: 'adm-help' }, hide.text.help),
+        btn,
+        hideError,
+      );
+    }
+
+    /** 맨 아래 작은 [완전 삭제]: 확인 창 → 지우기 → 창 닫고 목록 · 건수 다시 읽기. 실패 글은 단추 바로 아래 */
     function removeBlock(): HTMLElement | null {
       const remove = config.remove;
       if (!remove || !remove.can(row, ctx)) return null;
@@ -319,7 +475,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
         revealBox(removeError);
         if (result.reload) void load(true);
       });
-      return h('div', { class: 'adm-detail__remove', 'data-delete-block': '' }, btn, removeError);
+      return h('div', { class: 'adm-detail__remove', 'data-delete-block': '' }, remove.help ? h('p', { class: 'adm-help' }, remove.help) : null, btn, removeError);
     }
 
     dialog.append(
@@ -346,6 +502,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
           config.details(row, ctx).flatMap(([k, v]) => [h('dt', {}, k), h('dd', {}, v || '—')]),
         ),
         memoBlock,
+        hideBlock(),
         removeBlock(),
       ),
     );
@@ -357,6 +514,11 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       if (removed) {
         count.tabIndex = -1;
         count.focus();
+        return;
+      }
+      // 숨긴 줄: 카드가 곧 사라지므로 목록 위 [되돌리기]로 초점을 준다
+      if (hiddenUndo?.isConnected) {
+        hiddenUndo.focus();
         return;
       }
       // 상태를 바꾸면 목록이 다시 그려져 연 카드가 바뀐다 — 같은 줄의 새 카드로 초점을 돌려준다(없으면 건수 줄)

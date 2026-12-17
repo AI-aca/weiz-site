@@ -1,8 +1,9 @@
 /**
- * 예약 지우기(Item 160) — 예약함 상세 맨 아래 [이 예약 지우기].
+ * 예약 완전 삭제(Item 160 두 단계 중 2단계) — 예약함 상세 맨 아래 [완전 삭제]. 1단계 숨기기는 ./inquiry-hide.ts.
  *
- * 누가 지울 수 있는지는 원장님 답을 기다리는 중이다(총괄 관리자만 / 센터 관리자도 자기 센터). 이 파일의 INQUIRY_DELETE_RULE 한 곳에서 정한다.
- *   - 'owner'(기본): 총괄 관리자만. 화면은 센터 관리자에게 단추를 보이지 않는다. DB 도 막으려면 supabase/inquiries-delete.sql(묶음 ID — 지우기만 is_owner())을
+ * 누가 완전 삭제하나: 총괄 관리자만(원장님 답 2026-12-18 00:40 "총괄 관리자만", 00:45 "'진짜 지우기(완전 삭제)'는 관리자만"). 숨긴 예약 · 보이는 예약 모두
+ * (삭제 요청이 오면 즉시 파기 — 개인정보처리방침). 이 파일의 INQUIRY_DELETE_RULE 한 곳에서 정한다.
+ *   - 'owner'(지금 값): 총괄 관리자만. 화면은 센터 관리자에게 단추를 보이지 않는다. DB 도 막으려면 supabase/inquiries-delete.sql(묶음 ID — 지우기만 is_owner())을
  *     적용한다. 적용 전 DB(정책 inq_manage — 센터 관리자도 자기 센터 지우기 허용)에서도 화면은 그대로 동작한다.
  *   - 'center': 센터 관리자도 자기 센터 예약을 지운다. 지금 DB 정책(inq_manage) 그대로이므로 묶음 ID 는 적용하지 않는다.
  *
@@ -17,10 +18,10 @@ import { errorText } from './dom.ts';
 
 export type InquiryDeleteRule = 'owner' | 'center';
 
-/** 원장님 답 전 기본값: 총괄 관리자만. 바꾸면 docs/08 · supabase/inquiries-delete.sql 머리말도 함께 맞춘다 */
+/** 총괄 관리자만(원장님 답 2026-12-18). 바꾸면 docs/08 · supabase/inquiries-delete.sql 머리말도 함께 맞춘다 */
 export const INQUIRY_DELETE_RULE: InquiryDeleteRule = 'owner';
 
-/** 이 관리자에게 [이 예약 지우기]를 보이는가(DB 가 마지막으로 막는다 — 화면은 보이기만 정한다) */
+/** 이 관리자에게 [완전 삭제]를 보이는가(DB 가 마지막으로 막는다 — 화면은 보이기만 정한다) */
 export function canDeleteInquiry(
   admin: { role: string; center_id: string | null },
   rowCenter: string | null,
@@ -31,15 +32,17 @@ export function canDeleteInquiry(
 }
 
 export const INQUIRY_DELETE_TEXT = {
-  button: '이 예약 지우기',
-  confirm: (name: string) => `${name} 님의 예약을 지웁니다. 되돌릴 수 없습니다.`,
-  done: (name: string) => `${name} 님의 예약을 지웠습니다.`,
+  button: '완전 삭제',
+  help: '완전 삭제는 되돌릴 수 없습니다. 삭제 요청을 받았을 때 씁니다.',
+  /** 확인 창: 예약자 이름 · 접수 일시 · "되돌릴 수 없습니다"(실수 방지 — 완전 삭제만 확인 창) */
+  confirm: (name: string, received: string) => `${name} 님의 예약(접수 ${received})을 완전 삭제합니다.\n되돌릴 수 없습니다.`,
+  done: (name: string) => `${name} 님의 예약을 완전 삭제했습니다.`,
   denied: (rule: InquiryDeleteRule = INQUIRY_DELETE_RULE) =>
     rule === 'owner'
-      ? '지우지 못했습니다. 예약 지우기는 총괄 관리자만 할 수 있습니다.'
-      : '지우지 못했습니다. 자기 센터 예약만 지울 수 있습니다.',
+      ? '삭제하지 못했습니다. 완전 삭제는 총괄 관리자만 할 수 있습니다.'
+      : '삭제하지 못했습니다. 자기 센터 예약만 완전 삭제할 수 있습니다.',
   gone: '이미 지워진 예약입니다. 목록을 새로 불러왔습니다.',
-  network: '서버에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 누르세요. 지워졌는지는 목록을 새로 불러와 확인하세요.',
+  network: '서버에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 누르세요. 삭제됐는지는 목록을 새로 불러와 확인하세요.',
 } as const;
 
 export type InquiryDeleteOutcome =
