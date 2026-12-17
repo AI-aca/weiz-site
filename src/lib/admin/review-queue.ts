@@ -125,24 +125,60 @@ export async function queueCount(supabase: SupabaseClient): Promise<number | nul
   return (n(p) ?? 0) + Math.max(0, (n(e) ?? 0) - (n(pair) ?? 0)) + (n(r) ?? 0);
 }
 
+/** 센터 관리자 대시보드 건수가 실제로 보이는 곳 한 칸(관리자 점검 F7). href 가 없으면 센터 관리자가 볼 화면이 없다 */
+export interface CountPlace {
+  key: 'notice' | 'story' | 'event' | 'result';
+  label: string;
+  n: number;
+  href: string | null;
+}
+
+/** 확인 대기 · 돌려보냄 글이 보이는 목록(센터 관리자가 들어갈 수 있는 화면만). 옛 실적 표(results)는 센터 관리자 화면이 없다 */
+const PLACE: Record<CountPlace['key'], { label: string; href: string | null }> = {
+  notice: { label: POST_TYPE_LABEL.notice, href: '/admin/notices/' },
+  story: { label: POST_TYPE_LABEL.story, href: '/admin/stories/' },
+  // 설명회·간담회 안내 글(짝)은 설명회·간담회 목록에서 일정과 한 줄로 본다
+  event: { label: '설명회·간담회', href: '/admin/events/' },
+  result: { label: '옛 합격 실적', href: null },
+};
+
+const places = (counts: Partial<Record<CountPlace['key'], number | null>>): CountPlace[] =>
+  (Object.keys(PLACE) as CountPlace['key'][])
+    .map((key) => ({ key, ...PLACE[key], n: counts[key] ?? 0 }))
+    .filter((p) => p.n > 0);
+
 /**
  * 운영실 대시보드: 자기 센터의 확인 대기 · 돌려보냄 건수.
+ * pendingAt · returnedAt: 종류별 건수와 그 글이 보이는 목록(0건인 종류는 뺀다 — 대시보드 카드의 가는 길).
  * 확인 대기 = 글·일정 pending + 숨긴 실적 줄, 돌려보냄 = 글·일정 중 돌려보낸 사유가 남은 임시저장(다시 요청하면 DB 가 사유를 지운다).
  */
-export async function centerReviewCounts(supabase: SupabaseClient, centerId: string): Promise<{ pending: number | null; returned: number | null }> {
-  const [pp, ep, rp, pr, er, ppair, rpair] = await Promise.all([
-    head(supabase, 'posts').eq('center_id', centerId).eq('status', 'pending'),
+export async function centerReviewCounts(
+  supabase: SupabaseClient,
+  centerId: string,
+): Promise<{ pending: number | null; returned: number | null; pendingAt: CountPlace[]; returnedAt: CountPlace[] }> {
+  const posts = (type: 'notice' | 'story') => head(supabase, 'posts').eq('center_id', centerId).eq('type', type);
+  const [pn, ps, ep, rp, rn, rs, er, ppair, rpair] = await Promise.all([
+    posts('notice').eq('status', 'pending'),
+    posts('story').eq('status', 'pending'),
     head(supabase, 'events').eq('center_id', centerId).eq('status', 'pending'),
     head(supabase, 'results').eq('center_id', centerId).eq('is_visible', false),
-    head(supabase, 'posts').eq('center_id', centerId).eq('status', 'draft').not('return_reason', 'is', null),
+    posts('notice').eq('status', 'draft').not('return_reason', 'is', null),
+    posts('story').eq('status', 'draft').not('return_reason', 'is', null),
     head(supabase, 'events').eq('center_id', centerId).eq('status', 'draft').not('return_reason', 'is', null),
     head(supabase, 'posts').eq('center_id', centerId).eq('status', 'pending').eq('template', 'event_notice'),
     head(supabase, 'posts').eq('center_id', centerId).eq('status', 'draft').eq('template', 'event_notice').not('return_reason', 'is', null),
   ]);
   const sum = (...xs: (number | null)[]) => (xs.some((x) => x === null) ? null : xs.reduce<number>((s, x) => s + (x ?? 0), 0));
-  // 짝(안내 글 + 일정)은 한 건으로 센다
+  // 짝(안내 글 + 일정)은 한 건으로 센다 — 설명회·간담회 목록 쪽(일정 줄)으로 세고 공지사항에서는 뺀다
   const less = (a: number | null, b: number | null) => (a === null || b === null ? null : Math.max(0, a - b));
-  return { pending: sum(n(pp), less(n(ep), n(ppair)), n(rp)), returned: sum(n(pr), less(n(er), n(rpair))) };
+  const pending = { notice: less(n(pn), n(ppair)), story: n(ps), event: n(ep), result: n(rp) };
+  const returned = { notice: less(n(rn), n(rpair)), story: n(rs), event: n(er) };
+  return {
+    pending: sum(pending.notice, pending.story, pending.event, pending.result),
+    returned: sum(returned.notice, returned.story, returned.event),
+    pendingAt: places(pending),
+    returnedAt: places(returned),
+  };
 }
 
 /** 메뉴의 "확인 대기" 옆 건수를 채운다(원장님만). 처리 뒤 다시 부른다. */
