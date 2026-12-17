@@ -55,8 +55,8 @@ function roleCenterPair(ctx: AdminContext, init: { role: 'owner' | 'manager'; ce
     role,
     center,
     fields: [
-      h('div', { class: 'adm-field' }, h('label', { for: roleId }, '권한'), role),
-      h('div', { class: 'adm-field' }, h('label', { for: centerId }, '소속 센터(센터 관리자만)'), center),
+      h('div', { class: 'adm-field' }, h('label', { for: roleId }, '권한', REQ()), role),
+      h('div', { class: 'adm-field' }, h('label', { for: centerId }, '소속 센터(센터 관리자만)', REQ()), center),
     ],
   };
 }
@@ -106,10 +106,10 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
       // 승인 대기가 있으면 맨 위 칸을 강조(1건 이상)
       pending.box.classList.toggle('adm-section--alert', waiting.length > 0);
       pending.status.textContent = waiting.length ? `${waiting.length}건 — 역할과 센터를 골라 승인하세요` : '0건';
-      if (!waiting.length) pending.list.append(h('li', {}, notice('승인 대기 요청이 없습니다.')));
+      if (!waiting.length) pending.list.append(h('li', {}, notice(emptyText('승인 대기 요청', false))));
       for (const r of waiting) pending.list.append(pendingCard(r));
       pre.status.textContent = `${preList.length}건`;
-      if (!preList.length) pre.list.append(h('li', {}, notice('첫 로그인을 기다리는 사전 등록이 없습니다.')));
+      if (!preList.length) pre.list.append(h('li', {}, notice(emptyText('사전 등록', false))));
       for (const r of preList) pre.list.append(preCard(r));
       admins.status.textContent = `${rows.length}명`;
       if (!rows.length) admins.list.append(h('li', {}, notice(emptyText('관리자', false))));
@@ -257,7 +257,7 @@ export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Prom
       });
       parts.push(h('div', { class: 'adm-card__fields' }, pair.fields), h('div', { class: 'adm-card__actions' }, save, toggle), err.box);
     } else {
-      parts.push(h('p', { class: 'adm-help' }, self ? '내 계정의 권한은 다른 총괄 관리자가 바꿉니다.' : '마스터 계정은 권한을 바꾸거나 비활성화할 수 없습니다.'));
+      parts.push(h('p', { class: 'adm-help' }, a.is_master ? '마스터 계정은 권한을 바꾸거나 비활성화할 수 없습니다.' : '내 계정의 권한은 다른 총괄 관리자가 바꿉니다.'));
     }
 
     const card = h(

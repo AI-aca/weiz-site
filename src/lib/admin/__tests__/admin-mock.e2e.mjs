@@ -1064,10 +1064,16 @@ async function main() {
         await mock(page, ref, {
           admin: OWNER,
           tables: { posts: [reviewRow(71, 'draft', { title: '[가짜] 편집 시험 공지' })] },
-          functions: { list: () => ({ admins: [{ ...OWNER, created_at: null, last_sign_in_at: null, invited_at: null, confirmed: true, disabled: false }] }) },
+          functions: { list: () => ({ admins: [{ ...OWNER, created_at: null, last_sign_in_at: null, invited_at: null, confirmed: true, disabled: false, is_master: true }] }) },
         });
         await page.goto(`${BASE}/admin/accounts/`);
         await page.locator('.adm-list').getByText(OWNER.email).waitFor();
+        // 빈 목록 문구 두 꼴(D8) · 마스터 본인 카드는 "다른 총괄 관리자가 바꿉니다"가 아니라 마스터 안내(서버 · DB 도 마스터 변경을 막는다)
+        await page.locator('[data-acc-pending]').getByText('아직 승인 대기 요청이 없습니다.').waitFor();
+        await page.locator('[data-acc-pre]').getByText('아직 사전 등록이 없습니다.').waitFor();
+        const selfMaster = page.locator(`[data-admin-card="${OWNER.email}"]`);
+        await selfMaster.getByText('마스터 계정은 권한을 바꾸거나 비활성화할 수 없습니다.').waitFor();
+        assert.equal(await selfMaster.getByText('다른 총괄 관리자가 바꿉니다', { exact: false }).count(), 0, '마스터 본인 카드에 다른 총괄 관리자가 바꾼다는 안내');
         // 건수 배지가 뒤늦게 나타나 뒤 메뉴를 밀어도 지금 화면 메뉴가 메뉴 칸 안에 다 보인다
         await page.locator('[data-review-count]').waitFor({ state: 'visible' });
         const nav = page.locator('[data-admin-nav]');
@@ -2398,6 +2404,17 @@ async function main() {
       await busy.getByRole('button', { name: 'Google 계정으로 로그인' }).waitFor();
       assert.equal(busyLog.logouts, 1);
       assert.equal(await busy.locator('[data-login-request]').isHidden(), true);
+      // 권한 요청 칸에서 요청 · 로그아웃 없이 새로고침: "이미 로그인되어 있습니다" 안내 없이 로그아웃 · 첫 화면
+      const { page: again, log: againLog } = await googleLogin(390, { user: STRANGER, claim: { status: 'unregistered', email: STRANGER.email, suggested_name: '구글 이름' } });
+      await again.getByRole('button', { name: 'Google 계정으로 로그인' }).click();
+      await again.locator('[data-request-form]').waitFor();
+      assert.equal(againLog.logouts, 0);
+      await again.reload();
+      await again.getByRole('button', { name: 'Google 계정으로 로그인' }).waitFor();
+      for (let i = 0; i < 40 && againLog.logouts < 1; i += 1) await again.waitForTimeout(50);
+      assert.equal(againLog.logouts, 1, '새로고침 뒤 승인 전 계정을 로그아웃하지 않았습니다');
+      assert.equal(await again.locator('[data-login-already]').isHidden(), true, '승인 전 계정에 "이미 로그인됨" 안내');
+      assert.equal(await again.locator('[data-login-request]').isHidden(), true);
     });
 
     await scenario('로그인: 승인 대기 · 거절 · 비활성 Google 계정 → 안내 뒤 바로 로그아웃(관리자 화면으로 가지 않음)', async () => {

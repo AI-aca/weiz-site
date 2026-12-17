@@ -26,6 +26,8 @@ export function safeNext(raw: string | null): string {
 /** Google 왕복 동안 next 와 "로그인 단추를 눌렀음"을 남겨 두는 곳(탭마다 따로 — sessionStorage) */
 export const NEXT_KEY = 'weiz.admin.next';
 export const OAUTH_KEY = 'weiz.admin.oauth';
+/** 권한 요청 칸을 보여 준 탭 — 요청 · 로그아웃 없이 새로고침하면 "이미 로그인됨" 대신 로그아웃하고 첫 화면으로 */
+export const REQUEST_KEY = 'weiz.admin.request';
 
 const NO_CONFIG = 'Supabase 접속 정보 없이 빌드된 사이트라 로그인할 수 없습니다. 사이트 관리 담당자에게 문의하세요.';
 const CLAIM_FAIL = '권한을 확인하지 못했습니다. 잠시 뒤 다시 로그인하세요.';
@@ -135,6 +137,13 @@ export async function initLogin(): Promise<void> {
       return;
     }
     const { data } = await supabase.auth.getSession();
+    if (data.session && ss?.getItem(REQUEST_KEY) === '1') {
+      // 승인 전 계정(권한 요청 칸에서 새로고침): 관리자 화면으로 가는 안내를 띄우지 않고 로그아웃
+      ss?.removeItem(REQUEST_KEY);
+      await supabase.auth.signOut().catch(() => undefined);
+      return;
+    }
+    ss?.removeItem(REQUEST_KEY);
     if (data.session) already.hidden = false;
     return;
   }
@@ -153,7 +162,12 @@ export async function initLogin(): Promise<void> {
     return finish('Google 로그인을 마치지 못했습니다. 다시 로그인하세요.', 'error');
   }
 
-  const signOut = () => supabase.auth.signOut().catch(() => undefined);
+  const signOut = () => {
+    ss?.removeItem(REQUEST_KEY);
+    return supabase.auth.signOut().catch(() => undefined);
+  };
+  // 새 Google 왕복: 앞 요청 칸 흔적은 지운다(권한 요청 칸을 다시 띄울 때 새로 남긴다)
+  ss?.removeItem(REQUEST_KEY);
 
   let claim: ClaimResult;
   try {
@@ -181,6 +195,7 @@ export async function initLogin(): Promise<void> {
   // 처음 온 Google 계정: 이름을 받아 권한 요청. 보내거나 다른 계정을 고르면 로그아웃한다.
   checking.hidden = true;
   requestBox.hidden = false;
+  ss?.setItem(REQUEST_KEY, '1');
   requestEmail.textContent = claim.email;
   requestName.value = claim.suggested_name ?? '';
 
@@ -211,6 +226,7 @@ export async function initLogin(): Promise<void> {
         // 그 사이 총괄 관리자가 사전 등록해 바로 관리자가 됨
         const to = safeNext(ss?.getItem(NEXT_KEY) ?? null);
         ss?.removeItem(NEXT_KEY);
+        ss?.removeItem(REQUEST_KEY);
         location.assign(to);
         return;
       }
