@@ -664,7 +664,8 @@ function eventBox(event: Row, post: Row): HTMLElement {
     ['신청 마감', formatDateTime(str(event.apply_until) || str(event.event_at))],
     ['장소', str(event.location)],
     ['대상', target],
-    ['재원생 대상', event.enrolled_only === true ? enrolledNoticeText(kind) : '아니요'],
+    // 재원생 대상 칸이 없는 DB(묶음 ET 적용 전)의 줄이면 "아니요"로도 적지 않는다(고른 값처럼 보이지 않게 — PR #250 재채점 막음 #1)
+    ...(Object.hasOwn(event, 'enrolled_only') ? [['재원생 대상', event.enrolled_only === true ? enrolledNoticeText(kind) : '아니요'] as [string, string]] : []),
     ['정원(관리자만)', typeof event.capacity === 'number' ? String(event.capacity) : ''],
     ['마감', event.is_closed === true ? '마감함' : '받는 중'],
   ];

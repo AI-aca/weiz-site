@@ -281,21 +281,13 @@ export function extractTargetGrades(raw: string): { grades: EventTargetGrade[]; 
   return { grades: normalizeTargetGrades([...found]), rest: cleaned };
 }
 
-const ENROLLED_NEG = /비\s*재원생|재원생[^\n,.]{0,16}(?:아니|않|없|무관|상관없|외부|신규|모두|누구나|전원)|외부\s*(?:생|인|학부모)|신규\s*(?:생|학부모)|모두\s*참석|누구나\s*참석/;
-const ENROLLED_POS = /재원생\s*(?:대상|전용|한정|중심|만|기준|학부모|학생)/;
-
-/** 부정 · 비재원생 · 혼합 표현이 들어 있는지 */
-export function hasEnrolledNegation(raw: string): boolean {
-  return ENROLLED_NEG.test(raw);
-}
-
 /**
- * 메모 · 자료의 대상 글자에 확실한 "재원생 대상" 뜻이 들어 있는지.
- * 부정 표현("재원생이 아닌", "아니어도", "비재원생", "모두" 등)이 있으면 절대 켜지 않으며, 확실하지 않으면 false.
+ * 메모 · 자료 글에 "재원생"이라는 말이 있는지. 재원생 대상 체크를 켜는 데는 쓰지 않는다 — 부정문("재원생 대상이 아닙니다") ·
+ * 섞인 글("재원생 및 일반 학부모")을 글자로 가를 수 없으므로 채우기는 체크를 끈 채 두고, 체크 옆에 알림만 보여 관리자가 고른다
+ * (PR #250 재채점 막음 #3, 총괄 결정 2026-12-18).
  */
-export function hasEnrolledKeyword(raw: string): boolean {
-  if (!raw || ENROLLED_NEG.test(raw)) return false;
-  return ENROLLED_POS.test(raw);
+export function mentionsEnrolled(raw: string): boolean {
+  return /재원생/.test(raw);
 }
 
 /** 설명회·간담회·행사 기본 노출 학년(초1~고1, 예약 양식 GRADE_OPTIONS 와 일치) · 접히는 학년(고2~고3) */

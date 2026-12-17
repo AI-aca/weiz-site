@@ -15,7 +15,7 @@ import { DAYS, MAX_CLASSES, type ClassRow } from '../../post-template.ts';
 import { GUESS_TEXT, UNREAD_TEXT, dateText, type ClassesRead, type EventRead, type Found, type GuessKind } from '../memo-parse.ts';
 import type { EventForm } from '../post-event-input.ts';
 import { emptyClass, type ClassMarkKey } from './classes.ts';
-import { extractTargetGrades, hasEnrolledKeyword, hasEnrolledNegation } from './grade-pick.ts';
+import { extractTargetGrades, mentionsEnrolled } from './grade-pick.ts';
 import { h } from '../dom.ts';
 
 /** 메모 칸 안내(계획서 1-7 "안내 문구") */
@@ -253,8 +253,12 @@ export function eventValue(form: EventForm, key: EventFillKey): string {
 /**
  * 설명회 · 간담회 칸 채우기 계획(일시 · 끝 시각 · 장소 · 대상 · 정원). 일시는 날짜와 시작 시각이 둘 다 메모에 있을 때만 채운다
  * (한쪽만 있으면 지어내지 않고 notes 에 남긴다). 여러 날 행사의 끝 날 · 준비물은 칸이 없어 notes 에만.
+ * 재원생 대상(enrolled_only)은 채우지 않는다 — 메모에 "재원생"이 있으면 enrolledHint 만 true(화면이 체크 옆에 알림, 관리자가 직접 고름).
+ * targetLocked(대상 학년 · 재원생 대상을 저장할 수 없는 DB): 대상 학년을 떼어 내지 않고 대상 글 그대로 덧붙이는 말 칸에 넣으며,
+ * 두 칸(target_grades · enrolled_only)은 지금 값 그대로 두고 알림도 내지 않는다.
  */
-export function planEventFill(current: EventForm, ev: EventRead, base: string): FillPlan<EventForm> {
+export function planEventFill(current: EventForm, ev: EventRead, base: string, opts: { targetLocked?: boolean } = {}): FillPlan<EventForm> & { enrolledHint: boolean } {
+  const locked = opts.targetLocked === true;
   const next: EventForm = { ...current, target_grades: [...current.target_grades] };
   const marks = new Map<MarkKey, FillMark>();
   const count = { filled: 0, guesses: 0, differs: 0 };
@@ -276,7 +280,9 @@ export function planEventFill(current: EventForm, ev: EventRead, base: string): 
   }
   put('end', ev.end_time);
   put('location', ev.place);
-  if (ev.target) {
+  if (ev.target && locked) {
+    put('target', ev.target);
+  } else if (ev.target) {
     const split = extractTargetGrades(ev.target.value);
     if (split.grades.length && next.target_grades.length === 0) {
       next.target_grades = split.grades;
@@ -287,18 +293,14 @@ export function planEventFill(current: EventForm, ev: EventRead, base: string): 
   } else {
     put('target', undefined);
   }
-  // 부정 · 비재원생 · 혼합 문맥이 메모 어디에도 없고, 확실한 "재원생 대상" 표현이 있을 때만 켠다
-  const targetText = `${ev.target?.value ?? ''} ${ev.target?.quote ?? ''}`;
-  if (!hasEnrolledNegation(ev.read.text) && (hasEnrolledKeyword(targetText) || hasEnrolledKeyword(ev.read.text)) && !next.enrolled_only) {
-    next.enrolled_only = true;
-    count.filled += 1;
-  }
+  // 재원생 대상은 켜지 않는다(부정문 · 섞인 글을 글자로 가를 수 없다) — 메모에 그 말이 있으면 알림만
+  const enrolledHint = !locked && mentionsEnrolled(`${ev.read.text} ${ev.target?.value ?? ''}`);
   put('capacity', ev.capacity);
   if (ev.end_date) notes.push(`"${ev.end_date.quote.trim()}" — 여러 날 행사의 끝 날은 칸이 없어 넣지 않았습니다. 본문에 적어 주세요.`);
   if (ev.supplies) notes.push(`"${ev.supplies.quote.trim()}" — 준비물은 칸이 없어 넣지 않았습니다. 본문에 적어 주세요.`);
   const label: Record<string, string> = { date: '날짜', time: '시각', place: '장소', target: '대상', capacity: '정원', supplies: '준비물' };
   for (const c of ev.conflicts) notes.push(`${label[c] ?? c}: 메모에 서로 다른 값이 있어 비워 두었습니다.`);
-  return { next, marks, ...count, notes };
+  return { next, marks, ...count, notes, enrolledHint };
 }
 
 /** 기기 보관본에 남기는 노란 칸(원문 조각 없이 — 메모 글자를 보관하지 않는다) */

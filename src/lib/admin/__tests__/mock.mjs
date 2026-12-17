@@ -172,8 +172,14 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-header
  *        고치면 RLS 처럼 오류 없이 0줄. false(묶음 미적용 DB): hidden_at 을 쓰는 조회는 400 42703, HEAD 건수는 400 빈 본문, 고치기는 400 PGRST204.
  * requestedBy: posts_guard 처럼 → pending 으로 바뀔 때 requested_by 를 로그인한 관리자 id 로 적는다(db-rules.mjs — 기본은 적지 않음).
  */
-export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false, missingRpc = [], requestedBy = false, inquiryDelete = null, inquiryHidden = true, oauth = null, oauthError = null } = {}) {
+export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false, missingRpc = [], requestedBy = false, inquiryDelete = null, inquiryHidden = true, eventTarget = true, oauth = null, oauthError = null } = {}) {
   const log = [];
+  // 대상 학년 · 재원생 대상 칸(묶음 ET): 'lost' 는 처음엔 있다가 짝 함수가 두 칸을 버린 뒤부터 없는 DB 처럼(저장 뒤 경고 시험)
+  let targetGone = eventTarget === false;
+  /** 'hold': 칸 확인 요청을 붙잡아 둔다 — log.releaseProbe() 를 부르면 그때 성공으로 답한다(늦은 응답 시험) */
+  let heldProbe = null;
+  log.releaseProbe = () => heldProbe?.();
+  log.probes = 0;
   let tick = 0;
   const files = new Map();
   log.files = files;
@@ -232,6 +238,29 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
       if (method === 'PATCH' && usesBody) return route.fulfill({ status: 400, headers: CORS, json: { code: 'PGRST204', message: "Could not find the 'hidden_at' column of 'inquiries' in the schema cache", details: null, hint: null } });
     }
 
+    // 대상 학년 · 재원생 대상 칸(묶음 ET supabase/events-target.sql) — eventTarget:
+    //   true(기본) 있음 · false 없는 DB(두 칸을 고르면 400 42703, 읽은 줄에 두 칸 없음, 짝 함수는 두 키를 버림) ·
+    //   'fail' 칸 확인 읽기만 500 · 'hold' 칸 확인을 log.releaseProbe() 까지 붙잡음 · 'lost' 처음엔 있다가 짝 함수가 두 키를 버림
+    const probe = table === 'events' && method === 'GET' && url.searchParams.get('select') === 'target_grades,enrolled_only';
+    if (probe) log.probes += 1;
+    if (probe && eventTarget === 'fail') return route.fulfill({ status: 500, headers: CORS, json: { code: 'XX000', message: 'fake read failure', details: null, hint: null } });
+    if (probe && eventTarget === 'hold') {
+      await new Promise((resolve) => (heldProbe = resolve));
+      return route.fulfill({ headers: CORS, json: [] });
+    }
+    if (table === 'events' && method === 'GET' && targetGone && /target_grades|enrolled_only/.test(url.searchParams.get('select') ?? '')) {
+      return route.fulfill({ status: 400, headers: CORS, json: { code: '42703', message: 'column events.target_grades does not exist', details: null, hint: null } });
+    }
+    // 짝 함수에 넘길 값(log 에는 화면이 보낸 그대로 남긴다)
+    let rpcArgs = body;
+    if (method === 'POST' && /^event_notice_(create|update)$/.test(table) && (targetGone || eventTarget === 'lost') && body?.p_event) {
+      const kept = { ...body.p_event };
+      delete kept.target_grades;
+      delete kept.enrolled_only;
+      rpcArgs = { ...body, p_event: kept };
+      targetGone = true;
+    }
+
     // 9단계 합격 실적 표 · 보기 · 설정(verify/fake-results.mjs)
     if (!url.pathname.includes('/rpc/')) {
       const fixed = resultRest({ method, url, body, accept: req.headers()['accept'] ?? '', prefer: req.headers()['prefer'] ?? '', admin: admin ?? null, tables, now: `2026-12-06T0${Math.min(9, ++tick)}:15:00Z` });
@@ -242,7 +271,7 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     if (method === 'POST' && url.pathname.includes('/rpc/')) {
       // missingRpc: 배포 전 DB 처럼 함수가 없을 때(PostgREST 404 PGRST202 — 화면은 함수 없음 문구)
       if (missingRpc.includes(table)) return route.fulfill({ status: 404, json: { code: 'PGRST202', message: `Could not find the function public.${table} in the schema cache`, details: null, hint: null } });
-      const r = rpcCall({ fn: table, args: body ?? {}, admin, tables, now: `2026-12-06T0${Math.min(9, ++tick)}:30:00Z` });
+      const r = rpcCall({ fn: table, args: rpcArgs ?? {}, admin, tables, now: `2026-12-06T0${Math.min(9, ++tick)}:30:00Z` });
       if (r.error) return route.fulfill({ status: r.error.code === '42501' ? (admin ? 403 : 401) : r.error.code === 'PGRST202' ? 404 : 400, json: { code: r.error.code, message: r.error.message, details: null, hint: null } });
       return route.fulfill({ json: r.data ?? null });
     }
@@ -389,6 +418,15 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
       }
     }
 
+    // 칸 없는 DB: 읽은 일정 줄에 두 칸이 없다(select=* — 함수가 버린 키도 줄에 남지 않게)
+    if (table === 'events' && targetGone) {
+      rows = rows.map((r) => {
+        const out = { ...r };
+        delete out.target_grades;
+        delete out.enrolled_only;
+        return out;
+      });
+    }
     const accept = req.headers()['accept'] ?? '';
     if (accept.includes('vnd.pgrst.object')) {
       if (rows.length === 0) return route.fulfill({ status: 406, json: { code: 'PGRST116', message: 'no rows' } });

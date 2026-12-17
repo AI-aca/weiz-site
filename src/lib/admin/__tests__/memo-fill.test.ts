@@ -173,18 +173,35 @@ test('설명회 메모: 일시(날짜+시각) · 장소 · 대상(학년 범위 
   const enrEv = readEvent('2027년 2월 10일 14시 세미나실 재원생 전용 초5~중1 학부모', BASE);
   const enrPlan = planEventFill({ ...EMPTY_EVENT_FORM, target_grades: [] }, enrEv, BASE.base);
   assert.deepEqual(enrPlan.next.target_grades, ['초5', '초6', '중1']);
-  assert.equal(enrPlan.next.enrolled_only, true, '확실한 "재원생 전용"은 켠다');
+  // 재채점 막음 #3: 채우기는 재원생 대상을 켜지 않는다(긍정 · 부정 · 섞인 글 모두) — 메모에 "재원생"이 있으면 알림(enrolledHint)만
+  assert.equal(enrPlan.next.enrolled_only, false, '"재원생 전용"이어도 체크는 켜지 않는다');
+  assert.equal(enrPlan.enrolledHint, true);
+  assert.equal(plan.enrolledHint, false, '재원생이라는 말이 없으면 알림 없음');
 
-  // 막음 #2: 부정 표현 · 비재원생 · 혼합 문맥에서는 절대 재원생 대상을 켜지 않는다
   for (const memo of [
+    '2027년 5월 15일 14시 세미나실 재원생 대상 초5~중1 학부모',
+    '2027년 3월 10일 14시 세미나실 재원생 대상이 아닙니다 초5~중1 학부모',
+    '2027년 3월 10일 14시 세미나실 재원생 전용이 아닙니다 초5~중1 학부모',
+    '2027년 3월 10일 14시 세미나실 재원생 학부모 및 일반 학부모 초5~중1',
+    '2027년 3월 10일 14시 세미나실 재원생 대상(일반생도 참석 가능) 초5~중1',
+    '2027년 3월 10일 14시 세미나실 재원생 · 타원생 모두 초5~중1 학부모',
     '2027년 3월 10일 14시 세미나실 재원생이 아니어도 참석 가능합니다 초5~중1 학부모',
     '2027년 3월 10일 14시 세미나실 비재원생 대상 초5~중1 학부모',
-    '2027년 3월 10일 14시 세미나실 재원생 · 비재원생 모두 참석 가능 초5~중1 학부모',
-    '2027년 3월 10일 14시 세미나실 재원생 참고 초5~중1 학부모',
   ]) {
     const p = planEventFill({ ...EMPTY_EVENT_FORM, target_grades: [] }, readEvent(memo, BASE), BASE.base);
-    assert.equal(p.next.enrolled_only, false, `거짓 양성 금지: ${memo}`);
+    assert.equal(p.next.enrolled_only, false, `체크는 켜지 않음: ${memo}`);
+    assert.equal(p.enrolledHint, true, `알림: ${memo}`);
+    // 이미 켜 둔 체크는 그대로(채우기가 끄지도 않는다)
+    const on = planEventFill({ ...EMPTY_EVENT_FORM, target_grades: [], enrolled_only: true }, readEvent(memo, BASE), BASE.base);
+    assert.equal(on.next.enrolled_only, true, `켜 둔 값 유지: ${memo}`);
   }
+
+  // 재채점 막음 #2: 두 칸이 잠긴 DB(targetLocked) — 대상 학년 · 재원생 대상을 건드리지 않고 알림도 내지 않는다. 대상 글은 학년째 덧붙이는 말 칸에
+  const locked = planEventFill({ ...EMPTY_EVENT_FORM, target_grades: [] }, readEvent('2027년 2월 10일 14시 세미나실 재원생 전용 초5~중1 학부모', BASE), BASE.base, { targetLocked: true });
+  assert.deepEqual(locked.next.target_grades, []);
+  assert.equal(locked.next.enrolled_only, false);
+  assert.equal(locked.enrolledHint, false);
+  assert.match(locked.next.target, /초5~중1/);
 
   // 예비 학년 문맥("예비 중1 학부모")은 학년만 떼어 의미가 변형되지 않게 원문 그대로 둔다
   const prePlan = planEventFill({ ...EMPTY_EVENT_FORM, target_grades: [] }, readEvent('2027년 3월 10일 14시 세미나실 예비 중1 학부모', BASE), BASE.base);

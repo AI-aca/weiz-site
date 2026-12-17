@@ -198,6 +198,35 @@ export async function loadEvent(supabase: SupabaseClient, id: unknown): Promise<
   return { data: data as AnyRow, error: null };
 }
 
+/** 대상 학년 · 재원생 대상 칸 확인을 기다리는 최대 시간(이 안에 답이 없으면 칸이 없는 것으로 보고 잠근다) */
+export const EVENT_TARGET_PROBE_MS = 11_000;
+
+/**
+ * events 에 대상 학년 · 재원생 대상 칸(target_grades · enrolled_only, supabase/events-target.sql)이 있는가 — 글 만들기 화면을 열 때 한 번.
+ * 두 칸만 1줄까지 읽어 오류가 없을 때만 true. 칸이 없는 DB(42703) · 읽기 실패 · 늦은 응답(timeoutMs)은 모두 false(잠근 쪽 — "있다"고 치지 않는다).
+ * 늦게 온 답은 버린다(한 번 잠그면 그 화면에서는 잠긴 채).
+ */
+export async function probeEventTargetCols(supabase: SupabaseClient, timeoutMs: number = EVENT_TARGET_PROBE_MS): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), timeoutMs);
+  });
+  const ask = (async (): Promise<boolean> => {
+    try {
+      // 없는 칸을 고르면 PostgREST 가 42703 으로 거절한다 — 오류 없이 답이 오면 두 칸이 있다
+      const { error } = await supabase.from('events').select('target_grades,enrolled_only').limit(1);
+      return !error;
+    } catch {
+      return false;
+    }
+  })();
+  try {
+    return await Promise.race([ask, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** 일정 번호들 → 연결된 안내 글(id · 상태 · updated_at · 제목). 못 읽으면 빈 표 + 오류. */
 export async function pairPosts(supabase: SupabaseClient, eventIds: string[]): Promise<{ map: Map<string, AnyRow>; error: SaveError | null }> {
   const map = new Map<string, AnyRow>();
