@@ -35,7 +35,7 @@
  *   학급개설안내는 같은 센터의 지난 글에서 반을 가져올 수 있다(개강일은 비움).
  * data-write-step · data-template · data-step-nav · data-write-check · data-write-done 로 시험한다(__tests__/write.e2e.mjs, 설명회 event.e2e.mjs).
  */
-import { hideScope, onUnmount, type AdminContext, type Mount } from '../boot';
+import { hideScope, markNavHref, onUnmount, type AdminContext, type Mount } from '../boot';
 import { errorText, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
 import { removeMedia } from '../media';
 import { CONSENT_LABEL, POST_TYPE_LABEL, categoriesOf, needsConsent, scopeAllowed, toFiles, toImages, type Post, type PostFile, type PostImage, type PostType } from '../../posts';
@@ -178,7 +178,7 @@ import { HOLD_PRIMARY, applyHold, holdOf, waitingAsk } from '../ask-hold';
 import { ALLOWED_TEXT, aiAllowedBox, needsRefConfirm } from '../ai-allowed';
 import { ADM_TEXT, admissionClean, admissionFields, admissionProblem, admissionRaw, type AdmissionPanel } from '../editor/admission-fields';
 import type { AiRequestTemplate } from '../ai-sources';
-import { MF_TEXT } from '../make-from-read';
+import { MF_TEXT, makeFromHref } from '../make-from-read';
 import { centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
 import { DONE_TEXT, editedTime, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, publishedOnce, returnReason, statusOf, statusPayload } from '../review';
@@ -776,11 +776,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   setScreenTitle();
 
   function markNav(): void {
-    const href = listHref();
-    for (const a of document.querySelectorAll<HTMLAnchorElement>('.adm-nav__link')) {
-      if (a.getAttribute('href') === href) a.setAttribute('aria-current', 'page');
-      else if (a.getAttribute('aria-current') === 'page') a.removeAttribute('aria-current');
-    }
+    markNavHref(listHref());
   }
 
   // ── 지금 글(미리보기 · 검사 · 저장이 같은 값을 쓴다)
@@ -1429,7 +1425,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         : [h(
             'p',
             { class: 'adm-help adm-make-from-link', 'data-make-from-entry': '' },
-            h('a', { class: 'adm-btn', href: '/admin/make-from/', 'data-make-from-link': '' }, MF_TEXT.writeLink),
+            h('a', { class: 'adm-btn', href: makeFromHref(fromParam), 'data-make-from-link': '' }, MF_TEXT.writeLink),
             h('span', {}, MF_TEXT.writeLinkHelp),
           )]),
       ...groups,

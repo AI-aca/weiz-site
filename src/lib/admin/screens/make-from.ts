@@ -16,7 +16,7 @@
  * 서버 함수: supabase/functions/ai-extract(요청 · 응답 약속은 그 handler.ts 머리말). 응답 읽기 · 글 조립은 ../make-from-read.ts(순수, 단위 시험).
  * data-mf-stage · data-mf-* 로 시험한다(__tests__/make-from.e2e.mjs).
  */
-import type { AdminContext, Mount } from '../boot';
+import { markNavHref, type AdminContext, type Mount } from '../boot';
 import { h } from '../dom';
 import { AI_TEXT, noAnswers, setAnswer, type AiUsed, type AskItem } from '../ai-write';
 import { askBox, focusAsk } from '../ai-ask';
@@ -76,6 +76,8 @@ import {
   CLASS_KEYS,
   EVENT_KEYS,
   type MfExtracted,
+  makeFromBack,
+  makeFromList,
   type MfField,
 } from '../make-from-read';
 import type { TemplateCode } from '../../post-template';
@@ -88,6 +90,10 @@ type Stage = 'input' | 'kind' | 'check';
 export const makeFromScreen: Mount = (body, ctx) => mountMakeFrom(body, ctx);
 
 function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
+  // 들어온 목록 메뉴를 지금 위치로(관리자 점검 F5): 글 만들기 틀 고르기의 [자료로 만들기]가 ?from= 을 넘긴다. 없으면 글 만들기와 같게 공지사항
+  const from = new URLSearchParams(location.search).get('from');
+  markNavHref(makeFromList(from));
+  const writeHref = makeFromBack(from);
   const centerId = ctx.isOwner ? ctx.scope : ctx.admin.center_id;
   const choices = kindChoices(centerId);
   const st: InputState & {
@@ -181,7 +187,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   }
 
   function draw(focus?: string): void {
-    root.replaceChildren(h('div', { class: 'adm-post-head' }, h('a', { class: 'adm-btn', href: '/admin/write/', 'data-mf-direct-top': '' }, '← 글 만들기')), steps());
+    root.replaceChildren(h('div', { class: 'adm-post-head' }, h('a', { class: 'adm-btn', href: writeHref, 'data-mf-direct-top': '' }, '← 글 만들기')), steps());
     if (st.stage === 'input') input.drawInput();
     else if (st.stage === 'kind') drawKind();
     else drawCheck();

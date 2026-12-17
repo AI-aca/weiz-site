@@ -64,6 +64,18 @@ export function showScope(): void {
   if (box) box.hidden = false;
 }
 
+/**
+ * 메뉴에 없는 화면(글 만들기 · 자료로 만들기)이 들어온 목록 메뉴를 지금 위치로 표시한다(aria-current="page").
+ * 휴대폰 가로 메뉴에서는 그 메뉴가 보이게 옮긴다 — 처음 그릴 때 옮긴 뒤 표시가 바뀌면 화면 밖에 남던 것(관리자 점검 F5 · F6).
+ */
+export function markNavHref(href: string): void {
+  for (const a of document.querySelectorAll<HTMLAnchorElement>('.adm-nav__link')) {
+    if (a.getAttribute('href') === href) a.setAttribute('aria-current', 'page');
+    else if (a.getAttribute('aria-current') === 'page') a.removeAttribute('aria-current');
+  }
+  scrollActiveNav();
+}
+
 /** 휴대폰의 가로 메뉴에서 지금 화면 메뉴가 끝 여백(20px)까지 보이도록 옮긴다(세로 위치는 그대로). 1024px 이상 세로 메뉴는 넘치지 않아 그대로. */
 function scrollActiveNav(): void {
   const nav = document.querySelector<HTMLElement>('[data-admin-nav]');

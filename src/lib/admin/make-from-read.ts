@@ -162,6 +162,16 @@ export const MF_TEXT = {
   directLink: '직접 쓰기',
 } as const;
 
+/**
+ * 자료로 만들기에 들어온 목록(?from=, 글 만들기 틀 고르기의 [자료로 만들기]가 넘긴다): 메뉴의 지금 위치 · [← 글 만들기]가 그 목록을 따른다.
+ * from 이 없으면(주소를 직접 연 경우) 글 만들기(?from 없음 = 공지사항)와 같게 공지사항(관리자 점검 F5)
+ */
+export const MAKE_FROM_LIST: Readonly<Record<string, string>> = { notice: '/admin/notices/', story: '/admin/stories/', admission: '/admin/admission/' };
+const knownFrom = (from: string | null): from is string => from !== null && Object.hasOwn(MAKE_FROM_LIST, from);
+export const makeFromList = (from: string | null): string => (knownFrom(from) ? MAKE_FROM_LIST[from] : MAKE_FROM_LIST.notice);
+export const makeFromHref = (from: string | null): string => (knownFrom(from) ? `/admin/make-from/?from=${from}` : '/admin/make-from/');
+export const makeFromBack = (from: string | null): string => (knownFrom(from) ? `/admin/write/?from=${from}` : '/admin/write/');
+
 /** 한글 파일 이름표: 한글(.hwp) · 한글(.hwpx) */
 export function hangulLabel(format: HangulFormat): string {
   return format === 'hwpx' ? '한글(.hwpx)' : '한글(.hwp)';
