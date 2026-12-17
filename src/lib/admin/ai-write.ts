@@ -232,6 +232,15 @@ export const AI_TEXT = {
   sourcesFailedRequest: (e: string) => `AI 가 쓴 글 기록을 저장하지 못해 확인 요청하지 않았습니다. 글은 임시저장했습니다. ${e}`,
   sourcesNoInput: 'AI 에 보낸 자료를 다시 만들지 못했습니다(글 틀 없음).',
   sourcesFailed: (e: string) => `글은 저장했지만 AI 가 쓴 글 기록을 저장하지 못했습니다. ${e}`,
+  // 통신 끊김 · 시간 초과 뒤 되찾기(계획서 Kq7Vm2Rx9Tn4Wb8 — ./ai-recover.ts). [결과 불러오기]는 서버 기록만 읽는다(AI 를 부르지 않음)
+  recoverBtn: '결과 불러오기',
+  recoverStarted: '앞서 누른 요청을 아직 만드는 중입니다. 잠시 뒤 [결과 불러오기]를 눌러 확인해 주세요.',
+  recoverPassed: '통신이 끊겼지만 서버에서 만든 글을 불러왔습니다.',
+  recoverRejected: '앞서 누른 요청은 자동 검사에 걸렸습니다. 다시 눌러 새로 만들 수 있습니다.',
+  recoverFailed: '앞서 누른 요청이 실패했습니다. 다시 눌러 새로 만들 수 있습니다.',
+  recoverNone: '아직 서버에서 만든 결과가 없습니다. 잠시 뒤 다시 확인하거나 새로 만들어 주세요.',
+  recoverChecking: '서버 기록을 확인하는 중입니다.',
+  recoverError: '서버 기록을 확인하지 못했습니다. 잠시 뒤 [결과 불러오기]를 다시 눌러 주세요.',
 } as const;
 
 /** 걸린 곳 한 줄: "본문 · 요일 · 때: "토요일" — 이유" */
