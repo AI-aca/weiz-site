@@ -6,7 +6,7 @@ import type { PostEvent } from '../../lib/post-event';
 import { applyCardEvent } from './card-event';
 import { cardFlags } from './meta';
 import { imageSet, postDefaultImage } from '../../lib/images';
-import { numericColumns, storyFace, tableCountText, type CardTablePreview } from '../../lib/card-table';
+import { admissionTable, numericColumns, storyFace, tableCountText, type CardTablePreview } from '../../lib/card-table';
 
 /** <template data-tpl="name"> 의 첫 요소를 복제한다. */
 export function cloneTpl(root: ParentNode, name: string): HTMLElement {
@@ -112,7 +112,9 @@ export function fillCard(
     img.hidden = !coverSrc;
     if (eager && coverSrc) img.loading = 'eager';
   }
-  fillTable(li, face?.kind === 'table' ? face.table : null, cardLabel(post, evKind));
+  // 입시정보: 대표 이미지가 없고 본문에 표가 있으면 표 미리보기(card-table.ts admissionTable — PostCard.astro 와 같은 규칙)
+  const admTable = post.type === 'admission' ? admissionTable(post) : null;
+  fillTable(li, face?.kind === 'table' ? face.table : admTable, cardLabel(post, evKind));
   const blank = slot(li, 'blank');
   if (blank) {
     blank.hidden = face?.kind !== 'blank';
@@ -121,10 +123,11 @@ export function fillCard(
     const text = slot(blank, 'blank-text');
     if (text) text.textContent = face?.kind === 'blank' ? face.text : '';
   }
-  // 대표 이미지가 없으면 기본 사진(공지 · 입시정보는 종류별 사진 — src/lib/images.ts postDefaultImage). 센터 이야기는 위 그림 칸이 대신한다.
+  // 대표 이미지가 없으면 기본 사진(공지는 종류별 사진, 입시정보는 주제별 사진 — src/lib/images.ts postDefaultImage).
+  // 센터 이야기 · 표가 있는 입시정보는 위 그림 칸이 대신한다.
   const fallback = slot(li, 'fallback');
   if (fallback) {
-    fallback.hidden = Boolean(coverSrc) || Boolean(face);
+    fallback.hidden = Boolean(coverSrc) || Boolean(face) || Boolean(admTable);
     if (!fallback.hidden) {
       const set = imageSet(postDefaultImage(post, evKind, photoOrderOf(root)));
       slot(li, 'fallback-avif')?.setAttribute('srcset', set.avif);

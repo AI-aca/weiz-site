@@ -2,7 +2,8 @@
 /**
  * 통합 메인 입시정보(#admission, 원장님 결정 2026-11-30): 최근 글 4개 카드. 수강후기 자리를 대신한다.
  * 카드 줄은 센터 메인 공지사항 · 센터 이야기와 같다(posts/card-row.css — 같은 크기 카드, 휴대폰 옆으로 넘기기 · 넓은 화면 3칸,
- * 차례로 올라오는 움직임. ui-audit d1 · f1 — 예전 큰 카드 1 + 작은 카드 3 은 작은 카드 아래가 비어 없앴다). 대표 이미지가 없으면 입시정보 기본 사진(PostCard).
+ * 차례로 올라오는 움직임. ui-audit d1 · f1 — 예전 큰 카드 1 + 작은 카드 3 은 작은 카드 아래가 비어 없앴다). 대표 이미지가 없으면 본문 표 미리보기,
+ * 표도 없으면 주제별 기본 사진(PostCard — 영재학교 · 과학고 · 자사고·특목고 · 영재교육원 · 입시 일정·전형 · 학습 전략, Item 159 2단계).
  * 위치: 입학 절차 · 설명회 다음, 예약 앞(디자인 A 시안 순서).
  * 빌드 때 읽은 글을 먼저 그리고, 화면에 가까워지면 최신을 다시 조회한다. 글이 0건이면 센터 이야기 · 공지사항처럼 구역은 두고
  * '준비 중입니다'를 보이며 "전체 보기 →"는 감춘다(원장님 결정 2026-12-05 규칙을 통합 입시정보에도 — 총괄 11 · 16, posts/client.ts showEmpty).
@@ -14,6 +15,8 @@ import { listPath, postHref } from '../../lib/posts';
 import { builtIds, builtList, builtPhotoOrderFor } from '../../lib/posts-build';
 import { hubScopeLabel } from '../../lib/scope-label';
 import '../posts/card-row.css';
+// 본문 표가 있는 입시정보 카드의 표 미리보기 모양(PostCard data-slot="table", Item 159 2단계)
+import '../posts/card-table.css';
 
 const LIMIT = 4;
 const centers = await getCenters();
@@ -45,7 +48,7 @@ const SIZES = '(min-width: 1024px) 400px, (min-width: 768px) 44vw, 78vw';
   <ul class="crow" aria-label="입시정보 최근 글" data-list data-post-modal data-motion="stagger-list" hidden={initial.length === 0}>
     {initial.map((post) => <PostCard post={post} href={postHref(post, builtSet)} sizes={SIZES} />)}
   </ul>
-  <template data-tpl="card"><PostCard sizes={SIZES} /></template>
+  <template data-tpl="card"><PostCard sizes={SIZES} admission /></template>
 </section>
 <PostModal />
 

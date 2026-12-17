@@ -670,6 +670,36 @@ async function main() {
         assert.ok(await face43.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), '분류 글자가 면 밖으로 넘침');
         await manager.screenshot({ path: path.join(OUT, `list-thumbs-stories-${width}.png`), fullPage: true });
         await checkScreen(manager, `센터 이야기 목록 그림 칸 ${width}`, width);
+
+        // Item 159 2단계: 입시정보는 대표 이미지 → 본문 표 "표" 면 → 제목 · 요약 · 본문 낱말로 고른 주제 사진(방문자 카드와 같은 규칙)
+        const adm = (id, extra) => reviewRow(id, 'draft', { type: 'admission', center_id: null, ...extra });
+        const admissions = [
+          adm(51, { title: '[가짜] 과학고 전형 단계', category: '과학고', body: table }),
+          adm(52, { title: '[가짜] 2027 영재학교 입시 총정리' }),
+          adm(53, { title: '[가짜] 안내', summary: '[가짜] 교육청 영재 선발 일정' }),
+          adm(54, { title: '[가짜] 안내', body: '[가짜] 올해 자사고 지원 흐름' }),
+          adm(55, { title: '[가짜] 알려 드립니다' }),
+          adm(56, { title: '[가짜] 대표 이미지 글', body: table, cover_url: media(`${UUID}.webp`) }),
+        ];
+        const aowner = await newPage(width);
+        const alog = await mock(aowner, ref, { admin: OWNER, tables: { posts: admissions } });
+        putPics(alog);
+        await aowner.goto(`${BASE}/admin/admission/`);
+        await aowner.locator('[data-post-id="56"]').waitFor();
+        const aq = alog.find((l) => l.method === 'GET' && l.table === 'posts').search;
+        assert.ok(aq.includes('summary') && aq.includes('body') && !aq.includes('images') && !aq.includes('event_id'), aq);
+        const face51 = aowner.locator('[data-post-id="51"] .adm-post-card__thumb');
+        assert.equal(await face51.getAttribute('data-thumb'), 'table');
+        assert.equal((await face51.textContent()).trim(), '표과학고');
+        const asrc = (id) => aowner.locator(`[data-post-id="${id}"] .adm-post-card__thumb`).getAttribute('src');
+        assert.match(await asrc(52), /^\/img\/admission-gifted-[ab]-480\.webp$/);
+        assert.match(await asrc(53), /^\/img\/admission-institute-[ab]-480\.webp$/);
+        assert.match(await asrc(54), /^\/img\/admission-special-[ab]-480\.webp$/);
+        assert.match(await asrc(55), /^\/img\/admission-strategy-[ab]-480\.webp$/);
+        assert.equal(await asrc(56), media(`${UUID}.webp`));
+        await aowner.waitForFunction(() => [...document.querySelectorAll('img.adm-post-card__thumb')].every((i) => i.complete && i.naturalWidth > 0));
+        await aowner.screenshot({ path: path.join(OUT, `list-thumbs-admission-${width}.png`), fullPage: true });
+        await checkScreen(aowner, `입시정보 목록 그림 칸 ${width}`, width);
       });
     }
 

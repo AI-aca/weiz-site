@@ -2,7 +2,7 @@
  * 센터 이야기 카드 그림 칸 고르기(계획서 n7k4m9p2q8w3x5z 1단계 PR 1) — 가져오는 것이 거의 없는 순수 모듈(DOM · Supabase 없음).
  * 빌드 카드(PostCard.astro)와 브라우저 카드(client.ts fillCard)가 같은 규칙을 쓴다.
  *
- * 그림 칸 차례(센터 이야기만 — 공지 · 입시정보는 지금처럼 기본 사진):
+ * 그림 칸 차례(센터 이야기 — 공지는 기본 사진, 입시정보는 대표 이미지 → 본문 표 → 주제 기본 사진, 아래 admissionTable):
  *   1. 대표 이미지(cover_url)가 있으면 그것.
  *   2. 글 안 첫 사진(images[0] — 작은 판이 검사를 통과하면 작은 판).
  *   3. 내신분석 · 내신 우수자: 본문 표 미리보기(extractCardTable — 명단 블록이 먼저, 없으면 본문 첫 표).
@@ -155,7 +155,18 @@ export function storyFace(post: StoryFaceInput): StoryFace {
   return { kind: 'blank', text: storyKeyText(post) };
 }
 
-/** 숫자 칸 글자: 숫자(소수 · 쉼표 · 부호) + 짧은 단위 하나까지(6 · 92.5 · 1,200 · 95점 · 12명 · 3문항 · 1등급 · 80%) */
+/**
+ * 입시정보 카드 그림 칸의 표 미리보기(Item 159 2단계, 원장님 1안 승인 2026-12-17): 대표 이미지가 없고 본문에 표가 있으면 그 표
+ * (센터 이야기 내신분석 · 내신 우수자와 같은 미니 표 — extractCardTable). 대표 이미지가 있거나 표가 없으면 null → 주제 기본 사진
+ * (notice-photo.ts admissionTopic). 빌드 카드(PostCard) · 브라우저 카드(client.ts) · 글 화면(PostArticle — 표가 있으면 맨 위 기본 사진을 두지 않음) ·
+ * 사진 차례 표(posts-build.ts — 표 카드는 차례에서 뺌) · 관리자 목록(list-thumb.ts "표" 면)이 같은 판정을 쓴다.
+ */
+export function admissionTable(post: { cover_url?: string | null; body?: string | null }): CardTablePreview | null {
+  if (post.cover_url) return null;
+  return extractCardTable(post.body);
+}
+
+/** 숫자 칸 글자:숫자(소수 · 쉼표 · 부호) + 짧은 단위 하나까지(6 · 92.5 · 1,200 · 95점 · 12명 · 3문항 · 1등급 · 80%) */
 const NUMERIC_CELL = /^[-+]?\d[\d,]*(\.\d+)?\s*(%|점|명|개|문항|등급|위|회|건|학년|반)?$/;
 
 /**
