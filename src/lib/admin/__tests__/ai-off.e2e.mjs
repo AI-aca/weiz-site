@@ -5,6 +5,8 @@
  * - 꺼짐: 글 만들기(개강반 · 수업 살펴보기 · 입시정보) 주요 정보 맨 위 안내, 만들기 걸음에 메모 · 남은 횟수 · AI 단추 없이 [직접 쓰기] →
  *   주요 정보 본문 칸, [다음]은 미리보기. 틀 고르기의 [자료로 만들기] · 원장님 AI 대표 이미지 단추 없음. 서버 함수(ai-write) 0번.
  * - 꺼짐: 자료로 만들기는 자료 넣기 대신 안내 + [직접 쓰기](들어온 목록의 글 만들기). 입시정보 목록은 [AI 로 쓰기]를 숨기고 [직접 쓰기]를 진하게.
+ * - 늦은 꺼짐(PR #251 채점 권고 #2 · #3): 메모 · 되묻기 답이 있으면 그 칸만 남기고 처음부터 꺼짐과 같은 모양(AI 설명 · 종류 · 파일 · 사진 · 읽기 · 되묻기 단추 없음).
+ *   스위치 읽기가 4초를 넘겨 놓친 꺼짐(11초 늦음)은 서버 ai_off 응답으로 같은 화면에 잇는다.
  * - 켜짐 · 못 읽음(500) · 줄 없음: 지금 화면 그대로(만들기 걸음에 AI 단추 · 남은 횟수).
  * - N2: 센터 이야기에서 들어온 자료로 만들기 → [직접 쓰기로 계속] 뒤 글 만들기도 센터 이야기 메뉴 · 주소 ?from=story · 센터 이야기 묶음이 맨 위.
  *
@@ -41,6 +43,48 @@ const navNow = (page) =>
   });
 
 const fnCalls = (log, name) => log.filter((l) => l.method === 'FN' && l.table === name);
+/** 자료 읽기 요청(판 확인 probe 는 source 가 없다) */
+const extractSends = (log) => fnCalls(log, 'ai-extract').filter((l) => l.body && 'source' in l.body);
+
+/** ai_limits 읽기를 늦춘다(release() 를 부르거나 ms 가 지나면 꺼짐 줄로 답한다) */
+async function lateSwitch(page, ms) {
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  await page.route(
+    (u) => u.pathname.endsWith('/rest/v1/ai_limits'),
+    async (r) => {
+      await Promise.race([gate, new Promise((resolve) => setTimeout(resolve, ms))]);
+      await r.fulfill({ status: 200, json: OFF[0] });
+    },
+  );
+  return () => release();
+}
+
+/** 처음부터 꺼짐과 같은 모양인지: 지금 쓸 수 없는 것(AI 설명 · 무엇을 만들까요 · 파일 · 사진 · 읽기 · 되묻기 · 아래 고정 줄)이 없다 */
+async function assertClosedShape(page, label) {
+  const scope = page.locator('[data-mf-stage="input"]');
+  for (const sel of ['.adm-intro', '[data-mf-hint]', '[data-mf-pick-file]', '[data-mf-pick-photo]', '[data-mf-file]', '[data-mf-photo]', '[data-mf-read]', '[data-mf-before]', '[data-mf-before-send]', '[data-mf-before-skip]', '[data-post-actions]', '[data-mf-error] *'])
+    assert.equal(await scope.locator(sel).count(), 0, `${label}: 꺼진 뒤에도 ${sel} 가 보임`);
+  assert.doesNotMatch(await scope.innerText(), /AI 가 글 종류를 고르고|모름\(AI 가 고름\)|무엇을 만들까요|파일 고르기|사진\/캡처/, `${label}: 꺼진 뒤에도 쓸 수 없는 안내 · 단추 글자`);
+  // [직접 쓰기]는 처음부터 꺼짐과 같은 자리(안내 아래 한 줄) · 같은 진한 단추
+  const direct = scope.locator('.adm-mf-actions [data-mf-direct]');
+  assert.equal(await direct.count(), 1, `${label}: [직접 쓰기] 자리가 처음부터 꺼짐과 다름`);
+  assert.match(await direct.getAttribute('class'), /adm-btn--primary/);
+  assert.equal(await direct.getAttribute('href'), '/admin/write/?from=story');
+}
+
+/** 짧은 메모로 [자료 읽기] → 되묻기 상자(개강반 칸)를 열고 첫 칸에 답을 적는다 */
+async function openBeforeBox(page, draft, answer) {
+  await page.locator('[data-mf-level="old"], [data-mf-level="new"]').first().waitFor();
+  await page.locator('[data-mf-hint]').selectOption('class_open');
+  await page.locator('[data-mf-memo]').fill(draft);
+  await page.locator('[data-mf-read]').click();
+  const box = page.locator('[data-mf-before]');
+  await box.waitFor();
+  const field = box.locator('[data-mf-before-field]').first();
+  await field.fill(answer);
+  return box;
+}
 
 /** 운영실 새 개강반 → 반 한 줄 → 만들기 걸음 */
 async function classOpenToMake(page, base) {
@@ -214,10 +258,75 @@ export async function aiOffScenarios({ scenario, newPage, ref, base }) {
       assert.match(await box.locator('p').nth(1).textContent(), /적어 둔 메모는 아래 칸에 그대로/);
       assert.equal(await page.locator('[data-mf-memo]').inputValue(), draft, '늦은 꺼짐 응답이 이미 적은 메모를 덮음');
       assert.equal(await page.locator('[data-mf-read]').count(), 0, '꺼진 뒤에도 [자료 읽기] 단추가 남음');
-      assert.match(await page.locator('[data-mf-direct]').getAttribute('class'), /adm-btn--primary/);
-      assert.equal(await page.locator('[data-mf-direct]').getAttribute('href'), '/admin/write/?from=story');
+      // PR #251 채점 권고 #3: 안내 아래 AI 설명 · 종류 고르기 · 파일 · 사진이 남지 않고 처음부터 꺼짐과 같은 모양 · 메모 칸은 그대로 써지고 복사된다
+      await assertClosedShape(page, `늦은 꺼짐 ${width}`);
+      await page.locator('[data-mf-memo]').press('End');
+      await page.locator('[data-mf-memo]').pressSequentially(' 더');
+      assert.equal(await page.locator('[data-mf-memo]').inputValue(), `${draft} 더`, '꺼진 뒤 메모 칸에 쓸 수 없음');
       await checkScreen(page, `AI 꺼짐 늦은 응답 자료로 만들기 ${width}`, width);
       await shot(page, `make-from-late-off-${width}.png`);
+    });
+
+    await scenario(`AI 꺼짐 늦은 응답 ${width}px 자료로 만들기 되묻기 상자(PR #251 권고 #2): 되묻기가 열린 뒤 꺼짐이 오면 [넣고 읽기] · [이대로 읽기]가 사라지고 메모 · 적은 답은 남음 · 자료 읽기 0번`, async () => {
+      const page = await newPage(width);
+      const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [], ai_limits: OFF }, functions: { 'ai-extract': extractFn() } });
+      const release = await lateSwitch(page, 3500);
+      const t0 = Date.now();
+      await page.goto(`${base}/admin/make-from/?from=story`);
+      const draft = '[가짜] 중1 수학';
+      const box = await openBeforeBox(page, draft, '[가짜] 중1 심화반');
+      assert.ok(await box.locator('[data-mf-before-send]').isEnabled(), '꺼짐 전 되묻기 상자가 열리지 않음');
+      assert.ok(Date.now() - t0 < 3500, '되묻기 상자를 여는 데 너무 오래 걸림(스위치 읽기 4초 안에 꺼짐을 보내야 함)');
+      await page.locator('[data-mf-before-field]').first().focus();
+      release();
+      const off = page.locator('[data-mf-stage="input"] [data-ai-off]');
+      await off.waitFor({ timeout: 5000 });
+      assert.match(await off.locator('p').nth(1).textContent(), /적어 둔 메모는 아래 칸에 그대로/);
+      await assertClosedShape(page, `되묻기 뒤 늦은 꺼짐 ${width}`);
+      assert.equal(await page.locator('[data-mf-memo]').inputValue(), draft, '늦은 꺼짐이 메모를 지움');
+      assert.match(await page.locator('[data-mf-before-keep]').inputValue(), /중1 심화반/, '되묻기에 적은 답이 사라짐');
+      assert.equal(await page.locator('[data-mf-before-keep]').getAttribute('readonly'), '');
+      // 누르던 되묻기 칸이 사라져도 초점은 꺼짐 안내로(몸통으로 떨어지지 않게)
+      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-ai-off') ?? false), true, '초점이 꺼짐 안내로 가지 않음');
+      await page.waitForTimeout(400);
+      assert.equal(extractSends(log).length, 0, '꺼진 뒤 자료 읽기를 보냄');
+      await checkScreen(page, `AI 꺼짐 되묻기 뒤 늦은 응답 ${width}`, width);
+      await shot(page, `make-from-late-off-before-${width}.png`);
+    });
+
+    await scenario(`AI 꺼짐 11초 늦은 응답 ${width}px 자료로 만들기 되묻기(PR #251 권고 #2): 스위치 읽기는 4초에 그만두고, [넣고 읽기] 뒤 서버 ai_off 로 꺼짐 화면 · 메모 · 답 그대로 · 11초 뒤 응답이 와도 그대로`, async () => {
+      const page = await newPage(width);
+      const probe = extractFn();
+      const log = await mock(page, ref, {
+        admin: MANAGER,
+        tables: { posts: [], ai_limits: OFF },
+        // 서버 ai_run_begin 이 꺼짐으로 거절하는 모양(supabase/functions/ai-extract/errors.ts — ai_off)
+        functions: { 'ai-extract': (b) => (b && 'source' in b ? { ok: false, reason: 'off', code: 'ai_off', message: '[가짜] 서버 문구' } : probe(b)) },
+      });
+      await lateSwitch(page, 11000);
+      const t0 = Date.now();
+      await page.goto(`${base}/admin/make-from/?from=story`);
+      const draft = '[가짜] 중1 수학';
+      const box = await openBeforeBox(page, draft, '[가짜] 중1 심화반');
+      // 스위치 읽기가 4초를 넘겨 그만둘 때까지 기다린다(그 사이 꺼짐 화면으로 바뀌지 않음)
+      await page.waitForTimeout(Math.max(0, 4600 - (Date.now() - t0)));
+      assert.equal(await page.locator('[data-ai-off]').count(), 0, '스위치 응답 전에 꺼짐 화면');
+      await box.locator('[data-mf-before-send]').click();
+      const off = page.locator('[data-mf-stage="input"] [data-ai-off]');
+      await off.waitFor({ timeout: 5000 });
+      assert.equal(extractSends(log).length, 1);
+      assert.doesNotMatch(await page.locator('[data-mf-stage="input"]').innerText(), /서버 문구|자료 읽기가 지금 꺼져/, '꺼짐 화면 대신 오류 줄');
+      await assertClosedShape(page, `11초 늦은 꺼짐 ${width}`);
+      assert.equal(await page.locator('[data-mf-memo]').inputValue(), draft, '서버 꺼짐 응답이 메모를 지움');
+      assert.match(await page.locator('[data-mf-before-keep]').inputValue(), /중1 심화반/, '서버 꺼짐 응답이 되묻기 답을 지움');
+      // 11초 늦은 스위치 응답이 와도 화면 · 메모 · 답 그대로
+      await page.waitForTimeout(Math.max(0, 11800 - (Date.now() - t0)));
+      await assertClosedShape(page, `11초 뒤 ${width}`);
+      assert.equal(await page.locator('[data-mf-memo]').inputValue(), draft);
+      assert.match(await page.locator('[data-mf-before-keep]').inputValue(), /중1 심화반/);
+      assert.equal(extractSends(log).length, 1, '꺼진 뒤 자료 읽기를 또 보냄');
+      await checkScreen(page, `AI 꺼짐 11초 늦은 응답 ${width}`, width);
+      await shot(page, `make-from-late-off-11s-${width}.png`);
     });
   }
 
