@@ -31,6 +31,7 @@ export const ADM_MEMO_MAX = 1000;
 /** 이 조각 · 화면이 새로 쓰는 고정 글자(말투 기준 docs/19 — 합니다체, 부탁은 "~해 주세요") */
 export const ADM_TEXT = {
   intro: '필수는 두 칸뿐입니다. 분류와 어떤 내용인지만 넣어도 AI 가 글을 만듭니다. 나머지는 비워 두면 글에 나오지 않습니다.',
+  introOff: '필수는 두 칸뿐입니다. 분류와 어떤 내용인지 적고, 아래 본문 칸에 직접 써 주세요. 나머지는 비워 두면 글에 나오지 않습니다.',
   category: '어떤 입시인가요?',
   topic: '어떤 내용인가요?',
   topicHelp: `예: 2027학년도 과학고 자기주도학습전형 정리, ${ADMISSION_INFO_LIMITS.topic}자까지`,
@@ -46,6 +47,7 @@ export const ADM_TEXT = {
   schoolOne: (n: number) => `${n}번째 학교`,
   schedules: '일정',
   schedulesHelp: `예: 원서 접수 / 4월 1일 ~ 4월 3일. ${ADMISSION_INFO_LIMITS.schedules}줄까지. "주요 일정" 카드로 보입니다. 날짜 · 시간은 AI 에게 보내지 않습니다.`,
+  schedulesHelpOff: `예: 원서 접수 / 4월 1일 ~ 4월 3일. ${ADMISSION_INFO_LIMITS.schedules}줄까지. "주요 일정" 카드로 보입니다.`,
   scheduleAdd: '일정 줄 더하기',
   scheduleOne: (n: number) => `${n}번째 일정`,
   points: '꼭 들어갈 요점',
@@ -55,6 +57,7 @@ export const ADM_TEXT = {
   drop: '빼기',
   reference: '참고할 글 붙여 넣기',
   referenceHelp: '모집 요강에서 필요한 부분을 복사해 붙여 넣으세요. 방문자에게는 보이지 않습니다. 전화번호 · 이메일 · 학생 이름 모양은 가린 뒤 AI 에게 보냅니다. 이 글은 이 기기에 자동 보관하지 않습니다.',
+  referenceHelpOff: '모집 요강에서 필요한 부분을 복사해 붙여 넣으세요. 방문자에게는 보이지 않습니다. 이 글은 이 기기에 자동 보관하지 않습니다.',
   referenceLeft: (n: number) => `남은 글자 ${n.toLocaleString('en-US')}자`,
   sourceName: '출처',
   sourceNameHelp: `예: 경기북과학고 2027학년도 입학전형 요강, ${ADMISSION_INFO_LIMITS.sourceName}자까지. 글 끝 "출처" 줄에 보입니다.`,
@@ -212,6 +215,7 @@ export function admissionFields(o: {
   category: string;
   memo: string;
   reference: string;
+  aiOff?: boolean;
   onData: (raw: AdmissionRaw) => void;
   onCategory: (category: string) => void;
   onMemo: (memo: string) => void;
@@ -427,7 +431,7 @@ export function admissionFields(o: {
       'fieldset',
       { class: 'adm-field adm-fieldset adm-fact-list', 'data-adm-group': 'schedules', 'aria-describedby': `${legendId}-help` },
       h('legend', { id: legendId }, ADM_TEXT.schedules, OPT()),
-      h('p', { class: 'adm-help', id: `${legendId}-help` }, ADM_TEXT.schedulesHelp),
+      h('p', { class: 'adm-help', id: `${legendId}-help` }, o.aiOff ? ADM_TEXT.schedulesHelpOff : ADM_TEXT.schedulesHelp),
       ol,
       add,
       say,
@@ -449,7 +453,7 @@ export function admissionFields(o: {
     showLeft();
     o.onReference(ref.value);
   });
-  const refBox = h('div', { class: 'adm-field' }, h('label', { for: refId }, ADM_TEXT.reference, OPT()), ref, h('p', { class: 'adm-help', id: `${refId}-help` }, ADM_TEXT.referenceHelp), left);
+  const refBox = h('div', { class: 'adm-field' }, h('label', { for: refId }, ADM_TEXT.reference, OPT()), ref, h('p', { class: 'adm-help', id: `${refId}-help` }, o.aiOff ? ADM_TEXT.referenceHelpOff : ADM_TEXT.referenceHelp), left);
 
   const sourceName = lineInput('source_name', ADM_TEXT.sourceName, raw.source_name, ADM_TEXT.sourceNameHelp, L.sourceName, (v) => (raw.source_name = v));
   const sourceUrl = lineInput('source_url', ADM_TEXT.sourceUrl, raw.source_url, ADM_TEXT.sourceUrlHelp, L.sourceUrl, (v) => (raw.source_url = v), { type: 'url', inputmode: 'url', placeholder: 'https://' });
@@ -471,7 +475,7 @@ export function admissionFields(o: {
   );
   more.addEventListener('toggle', () => storeMore(more.open));
 
-  const el = h('div', { class: 'adm-adm-fields', 'data-adm-fields': '' }, h('p', { class: 'adm-help', 'data-adm-intro': '' }, ADM_TEXT.intro), catBox, topic, memoBox, more);
+  const el = h('div', { class: 'adm-adm-fields', 'data-adm-fields': '' }, h('p', { class: 'adm-help', 'data-adm-intro': '' }, o.aiOff ? ADM_TEXT.introOff : ADM_TEXT.intro), catBox, topic, memoBox, more);
 
   return {
     el,

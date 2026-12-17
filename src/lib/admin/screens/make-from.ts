@@ -1427,10 +1427,10 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
   draw();
   // 서버 판 확인(탭마다 한 번, AI · 기록 없음) — 기다리는 동안에도 입력 칸은 바로 쓸 수 있다
   void input.probe();
-  // AI 스위치(F1): 꺼짐(false)이면 자료 넣기 대신 꺼짐 안내와 [직접 쓰기]만. 못 읽으면(null) 지금 화면 그대로 — 판 확인과 같이 자료 넣기 걸음에서만 다시 그린다
+  // AI 스위치(F1): 꺼짐(false)이면 자료 넣기 대신 꺼짐 안내와 [직접 쓰기]만(이미 메모 · 파일을 넣었으면 지우지 않고 맨 위 안내만). 못 읽으면(null) 지금 화면 그대로
   void readAiEnabled(ctx.supabase).then((on) => {
     if (on !== false) return;
     st.aiOff = true;
-    if (st.stage === 'input' && !st.busy) draw();
+    if (st.stage === 'input' && !st.busy) input.redraw();
   });
 }

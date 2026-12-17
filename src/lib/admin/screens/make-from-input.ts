@@ -209,7 +209,7 @@ const otherWarnings = (warnings: readonly string[], chars: number, limit: number
 export const INPUT_TYPE: Readonly<Record<AskField['input'], string>> = { date: 'date', time: 'time', month: 'month', grade: 'text', days: 'text', subject: 'text', text: 'text' };
 export const INPUT_HELP: Partial<Record<AskField['input'], string>> = { grade: '예: 초5', days: '예: 화, 목', subject: '예: 수학' };
 
-export function makeInput(host: InputHost): { drawInput(): void; probe(): Promise<void> } {
+export function makeInput(host: InputHost): { drawInput(): void; redraw(): void; probe(): Promise<void> } {
   const { ctx, root, announcer, st } = host;
   const choices = kindChoices(host.centerId);
   /** 관문 틀은 센터 이야기 — 센터가 정해졌을 때만 고르기에 보인다 */
@@ -491,7 +491,9 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
   function drawInput(): void {
     const scope = h('div', { 'data-mf-stage': 'input', 'data-mf-level': st.level });
     scope.append(h('h2', { class: 'adm-h2', tabindex: -1, 'data-mf-title': '' }, `① ${MF_TEXT.steps[0]}`));
-    if (st.aiOff || st.level === 'off') {
+    const hasDraft = Boolean(st.memo.trim()) || st.items.length > 0 || Boolean(st.picking);
+    const aiClosed = st.aiOff || st.level === 'off';
+    if (aiClosed && !hasDraft) {
       // 자료 읽기 꺼짐(서버 판 확인) · AI 스위치 꺼짐(F1): 읽기 단추 없이 직접 쓰기 길만(들어온 목록의 글 만들기 — 틀 고르기부터)
       scope.append(
         st.aiOff
@@ -501,6 +503,14 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
       );
       root.append(scope);
       return;
+    }
+    if (aiClosed) {
+      // 늦은 꺼짐 응답이 왔는데 이미 적어 둔 메모 · 고른 파일이 있다(PR #249 채점 권고 #2): 입력 칸을 지우지 않고 맨 위에 꺼짐 안내만 붙인다
+      scope.append(
+        st.aiOff
+          ? h('div', { class: 'adm-return-box', role: 'note', 'data-ai-off': '' }, h('p', { class: 'adm-return-box__t' }, AI_OFF_TEXT.title), h('p', {}, AI_OFF_TEXT.makeFromKeep))
+          : h('div', { class: 'adm-return-box', role: 'note', 'data-mf-off': '' }, h('p', { class: 'adm-return-box__t' }, MF_TEXT.off)),
+      );
     }
     const wide = st.level === 'new';
     const fileInput = h('input', {
@@ -599,25 +609,27 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
         { class: 'adm-post-actions', 'data-post-actions': '' },
         h(
           'div',
-          { class: 'adm-form__actions', 'data-count': '2' },
-          // 다른 관리자 화면처럼 [보조(왼쪽)] [주 단추(오른쪽)]
-          h('a', { class: 'adm-btn', href: '/admin/write/', 'data-mf-direct': '' }, MF_TEXT.directLink),
-          h(
-            'button',
-            {
-              type: 'button',
-              class: st.before === 'open' ? 'adm-btn' : 'adm-btn adm-btn--primary',
-              'data-mf-read': '',
-              'data-mf-busy': '',
-              // 이름 물음이 답을 기다리는 동안 옅게(누르면 "먼저 답해 주세요" — ../ask-hold.ts)
-              ...(st.before === 'open' ? {} : { [HOLD_PRIMARY]: '' }),
-              disabled: st.busy || Boolean(st.picking) || st.before === 'open',
-              // 막힌 까닭을 읽게: 위 되묻기 상자 안내([넣고 읽기] · [이대로 읽기])와 잇는다
-              'aria-describedby': st.before === 'open' ? 'mf-before-help' : undefined,
-              onclick: () => void read(),
-            },
-            MF_TEXT.read,
-          ),
+          { class: 'adm-form__actions', 'data-count': aiClosed ? '1' : '2' },
+          // 다른 관리자 화면처럼 [보조(왼쪽)] [주 단추(오른쪽)]. AI 꺼짐 + 메모 유지 상태에서는 [직접 쓰기] 하나만 진하게
+          h('a', { class: aiClosed ? 'adm-btn adm-btn--primary' : 'adm-btn', href: host.writeHref, 'data-mf-direct': '' }, MF_TEXT.directLink),
+          aiClosed
+            ? null
+            : h(
+                'button',
+                {
+                  type: 'button',
+                  class: st.before === 'open' ? 'adm-btn' : 'adm-btn adm-btn--primary',
+                  'data-mf-read': '',
+                  'data-mf-busy': '',
+                  // 이름 물음이 답을 기다리는 동안 옅게(누르면 "먼저 답해 주세요" — ../ask-hold.ts)
+                  ...(st.before === 'open' ? {} : { [HOLD_PRIMARY]: '' }),
+                  disabled: st.busy || Boolean(st.picking) || st.before === 'open',
+                  // 막힌 까닭을 읽게: 위 되묻기 상자 안내([넣고 읽기] · [이대로 읽기])와 잇는다
+                  'aria-describedby': st.before === 'open' ? 'mf-before-help' : undefined,
+                  onclick: () => void read(),
+                },
+                MF_TEXT.read,
+              ),
         ),
       ),
     );
@@ -747,5 +759,5 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
     host.onDone(done);
   }
 
-  return { drawInput, probe };
+  return { drawInput, redraw, probe };
 }

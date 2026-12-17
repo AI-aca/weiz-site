@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { readAiEnabled } from '../ai-switch.ts';
+import { AI_OFF_TEXT, readAiEnabled } from '../ai-switch.ts';
+import { ADM_TEXT } from '../editor/admission-fields.ts';
 
 /** 가짜 Supabase: from('ai_limits').select('enabled').eq('id', 1).maybeSingle() 만 */
 function fake(reply: () => Promise<{ data: unknown; error: unknown }>, seen: string[] = []): SupabaseClient {
@@ -37,4 +38,12 @@ test('readAiEnabled: 못 읽음 · 줄 없음 · 모양이 다름 · 던짐 · �
   assert.equal(await readAiEnabled(fake(async () => Promise.reject(new Error('network')))), null);
   const late = fake(() => new Promise((r) => setTimeout(() => r({ data: { enabled: false }, error: null }), 200)));
   assert.equal(await readAiEnabled(late, 20), null);
+});
+
+test('AI 꺼짐 문구: 입시정보 꺼짐 안내 · 자료로 만들기 메모 유지 안내가 준비되어 있고, 입시정보 꺼짐 칸 안내에는 AI 문구가 없다', () => {
+  assert.match(AI_OFF_TEXT.writeAdmission, /미리보기/);
+  assert.match(AI_OFF_TEXT.makeFromKeep, /메모/);
+  for (const text of [ADM_TEXT.introOff, ADM_TEXT.schedulesHelpOff, ADM_TEXT.referenceHelpOff]) {
+    assert.doesNotMatch(text, /AI/, `입시정보 꺼짐 문구에 AI 남음: ${text}`);
+  }
 });
