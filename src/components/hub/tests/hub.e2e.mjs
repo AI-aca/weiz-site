@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import { answer } from '../../../../verify/fake-postgrest.mjs';
-import { EV_HUB, FAKE_RESULT_ENTRIES, FAKE_RESULT_SETTINGS_ON, FAKE_TABLES, withoutResultTables } from '../../../../verify/fake-data.mjs';
+import { EV_OPEN, FAKE_RESULT_ENTRIES, FAKE_RESULT_SETTINGS_ON, FAKE_TABLES, withoutResultTables } from '../../../../verify/fake-data.mjs';
 import { CHIP_VIEWPORTS, checkCarousel, checkChip, checkNoScript, checkReduced, heroState, photoFit, slideBands } from '../../../lib/__tests__/hero-e2e.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -571,13 +571,14 @@ test('맨 위 넘김 화면(통합 메인): 소개 → 합격 실적(영재학�
         links: ['진단 테스트 예약 #reserve'],
         lazy: ['lazy'],
       },
+      // 설명회 · 간담회 중 신청 받는 것 먼저 · 가까운 순(Item 157) — 송도 간담회(5월)가 통합 설명회(7월)보다 먼저, 라벨에 어느 센터 일정인지
       {
         kind: 'event',
-        label: '설명회',
-        title: '[가짜] 5개 센터 통합 설명회',
-        desc: '2099년 7월\u00a010일\u2060(금) 14:00\u2060–\u206016:00',
+        label: '송도센터 · 간담회',
+        title: '[가짜] 중등 학부모 간담회',
+        desc: '2099년 5월\u00a015일\u2060(금) 10:30\u2060–\u206012:00',
         stats: [],
-        links: [`참석 예약 /reserve/?type=event&event=${EV_HUB}`],
+        links: [`참석 예약 /reserve/?type=event&event=${EV_OPEN}&center=songdo`],
         lazy: ['lazy'],
       },
     ]);

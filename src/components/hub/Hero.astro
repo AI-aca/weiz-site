@@ -3,7 +3,8 @@
  * 통합 메인 첫 화면(#brand, docs/04 1절). 확정 톤 시안 G(2026-12-11): 남색 기울기 바탕 전체 폭, 골드 알약 라벨,
  * 흰 제목("묻고"만 골드), 옅은 설명, 알약 단추 2개, 수학 · 과학 사진 카드 2장.
  * 맨 위 넘김 화면(계획서 Hc4Wn8Tq2Lx6Vb9 묶음 가, 공용 HeroCarousel · HeroSlide): ① 소개(아래 모양 그대로) → ② 합격 실적(영재학교 · 과학고,
- *   운영 DB 숫자 그대로 · 둘 다 0 이면 장면 없음) → ③ 진단 테스트 · 상담 예약(예약 칸의 확인된 문구) → ④ 설명회(끝나지 않은 공개 설명회가 있을 때만).
+ *   운영 DB 숫자 그대로 · 둘 다 0 이면 장면 없음) → ③ 진단 테스트 · 상담 예약(예약 칸의 확인된 문구) → ④ 설명회 · 간담회(끝나지 않은 공개 일정이 있을 때만,
+ *   Item 157 원장님 결정 2026-12-17: 라벨에 어느 센터 일정인지 먼저 — "송도센터 · 설명회", 통합 일정은 "다섯 개 센터 통합 · 간담회").
  *   6초마다 넘김 · 이전/멈춤/다음 · 움직임 줄이기에서는 저절로 넘기지 않음(src/lib/hero-carousel.ts). ②~④ 사진은 늦게 받는다.
  * - 휴대폰: 라벨 → 제목 → 설명 → 단추 → 사진 카드(나란히 2칸). PC(1024+): 왼쪽 글, 오른쪽 사진 카드 위아래.
  * - 넘김 조작 칩(768px 미만, 겹침 점검 2026-12-15 1번): 화면 아래에 떠 있으면(sticky) 짧은 휴대폰 첫 화면에서 사진 카드를 덮어 카드 가운데를 누르면
@@ -23,17 +24,17 @@ import HeroSlide from '../common/HeroSlide.astro';
 import programs from '../../data/programs.json';
 import { centerCountWord, type Center } from '../../lib/centers';
 import { centerPath } from '../../lib/site';
-import { resultsScopeLabel } from '../../lib/scope-label';
+import { hubScopeLabel, resultsScopeLabel } from '../../lib/scope-label';
 import type { BoardCell } from '../../lib/results';
 import { EVENTS_LIST_HREF, EVENTS_LIST_LABEL, EVENT_KIND_LABEL, RESERVE_LABEL, canApply, eventReserveHref, eventWhen, type PostEvent } from '../../lib/post-event';
-import { heroEventUntil } from '../../lib/hero-slides';
+import { heroEventLabel, heroEventUntil } from '../../lib/hero-slides';
 import { HERO_IMAGE, HERO_SCIENCE_IMAGE } from './hero-image';
 
 interface Props {
   centers: readonly Pick<Center, 'id' | 'name'>[];
   /** 합격 실적 장면 칸(영재학교 · 과학고, 0 인 구분 없음). 빈 배열이면 장면 없음 */
   results?: readonly BoardCell[];
-  /** 설명회 장면(없으면 null) */
+  /** 설명회 · 간담회 장면(없으면 null) */
   event?: PostEvent | null;
 }
 
@@ -41,6 +42,7 @@ const { centers, results = [], event = null } = Astro.props;
 const now = Date.now();
 const count = 2 + (results.length > 0 ? 1 : 0) + (event ? 1 : 0);
 const regions = centers.map((c) => c.name.replace(/센터$/, '')).join(' · ');
+const centerNames = Object.fromEntries(centers.map((c) => [c.id, c.name]));
 const recent = Object.fromEntries(centers.map((c) => [c.id, { name: c.name, href: centerPath(c.id) }]));
 
 // 카드 글자: 과목 이름 + 단계(초등 · 중등)마다 첫 과정 이름. 문구는 programs.json 한 곳에서 바뀐다.
@@ -140,7 +142,7 @@ const cards = (programs.subjects as Subject[])
         event && (
           <HeroSlide
             kind="event"
-            label={EVENT_KIND_LABEL[event.kind]}
+            label={heroEventLabel(event, centerNames, hubScopeLabel(centers.length))}
             title={[event.title || EVENT_KIND_LABEL[event.kind]]}
             desc={eventWhen(event)}
             image="post-event"

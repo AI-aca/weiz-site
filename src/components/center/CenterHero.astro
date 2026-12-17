@@ -7,7 +7,9 @@
  *
  * 맨 위 넘김 화면(계획서 Hc4Wn8Tq2Lx6Vb9 묶음 가, 공용 HeroCarousel · HeroSlide): ① 센터 소개(아래 모양 그대로) →
  *   ② 그 센터 합격 실적(영재학교 · 과학고, 운영 DB 숫자 그대로 · 둘 다 0 이면 장면 없음) + 실적 전체 보기(/results/?center=) →
- *   ③ 진단 테스트 · 상담 예약(예약 칸의 확인된 문구) → ④ 그 센터(또는 통합) 설명회(끝나지 않은 공개 설명회가 있을 때만).
+ *   ③ 진단 테스트 · 상담 예약(예약 칸의 확인된 문구) → ④ 그 센터(또는 통합) 설명회 · 간담회(끝나지 않은 공개 일정이 있을 때만,
+ *   라벨 "송도센터 · 설명회" / "다섯 개 센터 통합 · 간담회") → ⑤ 공지(그 센터 + 통합 공지, 상단 고정 먼저 · 최신 — 설명회 · 간담회 안내 글은 빼고,
+ *   글 대표 이미지 또는 공지 종류별 기본 사진, 누르면 그 글). 공지 장면은 전체 5장을 넘지 않게 1~2장(Item 157 원장님 결정 2026-12-17, src/lib/hero-slides.ts).
  *   6초마다 넘김 · 이전/멈춤/다음 · 움직임 줄이기에서는 저절로 넘기지 않음(src/lib/hero-carousel.ts). ②~④ 사진은 늦게 받는다.
  */
 import Button from '../common/Button.astro';
@@ -20,7 +22,12 @@ import { centerResultsLabel } from '../../lib/scope-label';
 import { centerImage } from '../../lib/images';
 import type { BoardCell } from '../../lib/results';
 import { EVENTS_LIST_HREF, EVENTS_LIST_LABEL, EVENT_KIND_LABEL, RESERVE_LABEL, canApply, eventReserveHref, eventWhen, type PostEvent } from '../../lib/post-event';
-import { heroEventUntil } from '../../lib/hero-slides';
+import { heroEventLabel, heroEventUntil, heroNoticeRoom, pickHeroNotices } from '../../lib/hero-slides';
+import { hubScopeLabel } from '../../lib/scope-label';
+import { getCenters } from '../../lib/centers';
+import { formatPostDate, noticeKind, noticeKindLabel, postHref } from '../../lib/posts';
+import { builtIds, builtList, builtPhotoOrder, builtPostEvent } from '../../lib/posts-build';
+import { postDefaultImage } from '../../lib/images';
 import { centerEnglishName } from './lib/names';
 import { centerIntro } from './lib/intro';
 import { SUBJECT_LABEL } from './lib/format';
@@ -40,7 +47,29 @@ const en = centerEnglishName(center.id);
 const intro = centerIntro(center.id);
 const subjects = (center.subjects.length ? center.subjects : (['math', 'science'] as const)).map((s) => SUBJECT_LABEL[s]).join(' · ');
 const now = Date.now();
-const count = 2 + (results.length > 0 ? 1 : 0) + (event ? 1 : 0);
+const others = 2 + (results.length > 0 ? 1 : 0) + (event ? 1 : 0);
+const centerCount = (await getCenters()).length;
+const eventLabel = event ? heroEventLabel(event, { [center.id]: center.name }, hubScopeLabel(centerCount)) : '';
+
+// 공지 장면: 이 센터 + 통합 공지(목록 차례 — 상단 고정 먼저 · 최신), 설명회 · 간담회 안내 글 빼고, 남은 자리만큼(전체 5장 이하)
+const posts = await builtList({ type: 'notice', centerId: center.id, withHub: true });
+const evKinds = new Map(await Promise.all(posts.map(async (p) => [p.id, (await builtPostEvent(p))?.kind ?? null] as const)));
+const picked = pickHeroNotices(posts, (p) => evKinds.get(p.id) ?? null, heroNoticeRoom(others), event?.id ?? null);
+const built = new Set(await builtIds());
+const order = picked.length ? await builtPhotoOrder() : null;
+const notices = picked.map((p) => {
+  const evKind = evKinds.get(p.id) ?? null;
+  return {
+    id: p.id,
+    label: `${p.center_id ? center.name : hubScopeLabel(centerCount)} · ${noticeKindLabel(noticeKind(p, evKind))}`,
+    title: p.title,
+    date: formatPostDate(p.published_at),
+    href: postHref(p, built),
+    cover: p.cover_url,
+    image: postDefaultImage(p, evKind, order),
+  };
+});
+const count = others + notices.length;
 ---
 
 <section id="about" class="hero" aria-labelledby="about-title">
@@ -88,7 +117,7 @@ const count = 2 + (results.length > 0 ? 1 : 0) + (event ? 1 : 0);
       event && (
         <HeroSlide
           kind="event"
-          label={event.center_id ? EVENT_KIND_LABEL[event.kind] : `통합 ${EVENT_KIND_LABEL[event.kind]}`}
+          label={eventLabel}
           title={[event.title || EVENT_KIND_LABEL[event.kind]]}
           desc={eventWhen(event)}
           image="post-event"
@@ -108,6 +137,17 @@ const count = 2 + (results.length > 0 ? 1 : 0) + (event ? 1 : 0);
           </Fragment>
         </HeroSlide>
       )
+    }
+    {
+      notices.map((n) => (
+        <HeroSlide kind="notice" label={n.label} title={[n.title]} desc={n.date} image={n.image} cover={n.cover} href={n.href}>
+          <Fragment slot="actions">
+            <Button href={n.href} size="lg">
+              공지 보기 <span aria-hidden="true">→</span>
+            </Button>
+          </Fragment>
+        </HeroSlide>
+      ))
     }
   </HeroCarousel>
 </section>
