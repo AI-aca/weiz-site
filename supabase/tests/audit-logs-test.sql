@@ -6,7 +6,7 @@
 --   * 전체가 한 거래(begin)이고 저장 문(commit)이 없다. 맨 끝은 결과를 담은 예외(raise exception)로 거래를 실패시키고 rollback 한다.
 --   * 묶음 AL 도 이 거래 안에서만 적용한다(본문은 supabase/audit-logs.sql 의 "묶음 AL 본문" · "되돌림 AL 본문"과 글자 그대로 같다 —
 --     supabase/tests/audit-logs-sql.test.mjs 가 확인).
---   * 가짜 계정 4개(이메일 @example.invalid, id …000000ad0001~ad0004)와 시험 도구(표 public._al_result, 함수 public._al_try · _al_check),
+--   * 가짜 계정 7개(이메일 @example.invalid, id …000000ad0001~ad0007 — 5~7 은 이름 빈 값 · 공백뿐 · 60자 넘음)와 시험 도구(표 public._al_result, 함수 public._al_try · _al_check),
 --     가짜 글 · 일정 · 예약 · 합격 실적 줄([가짜] 표시)은 거래 안에서만 존재한다.
 -- 실행 대상: 묶음 GA(google-auth.sql)가 적용된 DB. result_entries · ai_runs · ai_limits(9단계 · 7단계)가 없으면 그 번호(6xx · 7xx · 44x)는 건너뛴다(통과로 셈하지 않음).
 -- 실행(승인 뒤에만):
@@ -84,6 +84,7 @@ language sql immutable set search_path = public, pg_temp as $m$
              '01[016789][-. ]?\d{3,4}[-. ]?\d{4}', '[연락처]', 'g'),
            '([A-Za-z0-9._%+-]{1,2})[A-Za-z0-9._%+-]*@', '\1***@', 'g')
 $m$;
+revoke all on function public.audit_mask(text) from public, anon, authenticated, service_role;
 
 -- AL-3 고치기 · 지우기 · 비우기 막기(모든 접속), 넣을 때 시각 · 가림 강제
 create or replace function public.audit_logs_immutable() returns trigger
@@ -97,6 +98,7 @@ begin
   return new;
 end
 $i$;
+revoke all on function public.audit_logs_immutable() from public, anon, authenticated, service_role;
 drop trigger if exists audit_logs_immutable on public.audit_logs;
 create trigger audit_logs_immutable before insert or update or delete on public.audit_logs
   for each row execute function public.audit_logs_immutable();
@@ -107,6 +109,7 @@ begin
   raise exception '활동 로그는 수정하거나 삭제할 수 없습니다.' using errcode = '42501';
 end
 $n$;
+revoke all on function public.audit_logs_no_truncate() from public, anon, authenticated, service_role;
 drop trigger if exists audit_logs_no_truncate on public.audit_logs;
 create trigger audit_logs_no_truncate before truncate on public.audit_logs
   for each statement execute function public.audit_logs_no_truncate();
@@ -144,7 +147,8 @@ declare
 begin
   if p_actor_id is not null and (v_name is null or v_role is null) then
     select a.name, a.role into v_aname, v_arole from public.admins a where a.id = p_actor_id;
-    v_name := coalesce(v_name, v_aname);
+    -- 관리자 이름이 빈 값 · 공백뿐이면 대체 이름(기록 제약 때문에 그 관리자의 저장이 되돌려지지 않게)
+    v_name := coalesce(v_name, nullif(btrim(v_aname), ''));
     v_role := coalesce(v_role, v_arole);
   end if;
   if v_role is null or v_role not in ('owner', 'manager', 'system') then
@@ -545,6 +549,7 @@ language sql immutable set search_path = public, pg_temp as $m$
              '01[016789][-. ]?\d{3,4}[-. ]?\d{4}', '[연락처]', 'g'),
            '([A-Za-z0-9._%+-]{1,2})[A-Za-z0-9._%+-]*@', '\1***@', 'g')
 $m$;
+revoke all on function public.audit_mask(text) from public, anon, authenticated, service_role;
 
 -- AL-3 고치기 · 지우기 · 비우기 막기(모든 접속), 넣을 때 시각 · 가림 강제
 create or replace function public.audit_logs_immutable() returns trigger
@@ -558,6 +563,7 @@ begin
   return new;
 end
 $i$;
+revoke all on function public.audit_logs_immutable() from public, anon, authenticated, service_role;
 drop trigger if exists audit_logs_immutable on public.audit_logs;
 create trigger audit_logs_immutable before insert or update or delete on public.audit_logs
   for each row execute function public.audit_logs_immutable();
@@ -568,6 +574,7 @@ begin
   raise exception '활동 로그는 수정하거나 삭제할 수 없습니다.' using errcode = '42501';
 end
 $n$;
+revoke all on function public.audit_logs_no_truncate() from public, anon, authenticated, service_role;
 drop trigger if exists audit_logs_no_truncate on public.audit_logs;
 create trigger audit_logs_no_truncate before truncate on public.audit_logs
   for each statement execute function public.audit_logs_no_truncate();
@@ -605,7 +612,8 @@ declare
 begin
   if p_actor_id is not null and (v_name is null or v_role is null) then
     select a.name, a.role into v_aname, v_arole from public.admins a where a.id = p_actor_id;
-    v_name := coalesce(v_name, v_aname);
+    -- 관리자 이름이 빈 값 · 공백뿐이면 대체 이름(기록 제약 때문에 그 관리자의 저장이 되돌려지지 않게)
+    v_name := coalesce(v_name, nullif(btrim(v_aname), ''));
     v_role := coalesce(v_role, v_arole);
   end if;
   if v_role is null or v_role not in ('owner', 'manager', 'system') then
@@ -970,12 +978,19 @@ insert into auth.users (id, email, aud, role) values
   ('00000000-0000-4000-8000-000000ad0001', 'al-owner@example.invalid',   'authenticated', 'authenticated'),
   ('00000000-0000-4000-8000-000000ad0002', 'al-songdo@example.invalid',  'authenticated', 'authenticated'),
   ('00000000-0000-4000-8000-000000ad0003', 'al-owner2@example.invalid',  'authenticated', 'authenticated'),
-  ('00000000-0000-4000-8000-000000ad0004', 'al-cheongna@example.invalid', 'authenticated', 'authenticated');
+  ('00000000-0000-4000-8000-000000ad0004', 'al-cheongna@example.invalid', 'authenticated', 'authenticated'),
+  ('00000000-0000-4000-8000-000000ad0005', 'al-noname@example.invalid',   'authenticated', 'authenticated'),
+  ('00000000-0000-4000-8000-000000ad0006', 'al-blank@example.invalid',    'authenticated', 'authenticated'),
+  ('00000000-0000-4000-8000-000000ad0007', 'al-longname@example.invalid', 'authenticated', 'authenticated');
 insert into public.admins (id, name, role, center_id) values
   ('00000000-0000-4000-8000-000000ad0001', '[가짜] 시험 원장',   'owner',   null),
   ('00000000-0000-4000-8000-000000ad0002', '[가짜] 송도 실장',   'manager', 'songdo'),
   ('00000000-0000-4000-8000-000000ad0003', '[가짜] 총괄 2',      'owner',   null),
-  ('00000000-0000-4000-8000-000000ad0004', '[가짜] 청라 실장',   'manager', 'cheongna');
+  ('00000000-0000-4000-8000-000000ad0004', '[가짜] 청라 실장',   'manager', 'cheongna'),
+  -- 이름이 빈 값 · 공백뿐 · 60자 넘는 관리자(admins.name 은 not null 만 — 길이 검사 없음)
+  ('00000000-0000-4000-8000-000000ad0005', '',                   'owner',   null),
+  ('00000000-0000-4000-8000-000000ad0006', '   ',                'owner',   null),
+  ('00000000-0000-4000-8000-000000ad0007', '[가짜]' || repeat('긴', 70), 'owner', null);
 -- 시험 전 기록 수(이미 쌓인 DB 에서도 늘어난 만큼만 본다)
 create table public._al_base as select coalesce(max(id), 0) as max_id from public.audit_logs;
 grant select on public._al_base to anon, authenticated, service_role;
@@ -1005,6 +1020,25 @@ select public._al_check(104, 'T4 지키기 트리거 2개 · 자동 기록 트�
   (select count(*) = 2 from pg_trigger where tgrelid = 'public.audit_logs'::regclass and not tgisinternal)
   and (select count(*) = 4 from pg_trigger where tgname = 'audit_row_change'
         and tgrelid in ('public.posts'::regclass, 'public.events'::regclass, 'public.inquiries'::regclass, 'public.centers'::regclass)));
+-- 보조 · 트리거 함수: PUBLIC · anon · authenticated 실행 권한 없음(기본 PUBLIC 실행 회수 — proacl 이 비어 있으면 PUBLIC 실행 허용이므로 비어 있지 않아야 함)
+select public._al_check(105, 'T5 보조 · 트리거 함수 실행 권한 회수(PUBLIC · anon · authenticated)',
+  (select count(*) = 6 from pg_proc p
+     where p.oid in (to_regprocedure('public.audit_mask(text)'), to_regprocedure('public.audit_logs_immutable()'),
+                     to_regprocedure('public.audit_logs_no_truncate()'), to_regprocedure('public.audit_row_change()'),
+                     to_regprocedure('public.audit_result_entries()'), to_regprocedure('public.audit_ai_run()'))
+       and p.proacl is not null
+       and not exists (select 1 from aclexplode(p.proacl) x where x.grantee = 0 and x.privilege_type = 'EXECUTE')
+       and not has_function_privilege('anon', p.oid, 'execute')
+       and not has_function_privilege('authenticated', p.oid, 'execute')));
+select set_config('request.jwt.claims', '{"role":"anon"}', true);
+set local role anon;
+select public._al_try(106, 'T6 방문자가 가림 함수 부르기(rpc/audit_mask)', 'fail:42501', $q$select public.audit_mask('x')$q$);
+reset role;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-000000ad0001","role":"authenticated"}', true);
+set local role authenticated;
+select public._al_try(107, 'T7 관리자가 가림 함수 부르기', 'fail:42501', $q$select public.audit_mask('x')$q$);
+reset role;
+select set_config('request.jwt.claims', '', true);
 
 -- ===== 2xx 글 · 일정 =====
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-000000ad0001","role":"authenticated"}', true);
@@ -1146,6 +1180,44 @@ select public._al_check(513, 'X13 관리자 id 로 부르면 그때 이름 · �
 select public._al_check(514, 'X14 지키기 뒤 기록 줄 수 그대로(고치기 · 지우기 · 비우기 0줄)',
   (select count(*) >= 12 from public._al_new) and (select count(*) = 0 from public._al_new where summary = 'x'));
 
+-- ===== 55x 이름이 빈 값 · 공백뿐 · 60자 넘는 관리자도 저장 · 기록됨(행 트리거) =====
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-000000ad0005","role":"authenticated"}', true);
+set local role authenticated;
+select public._al_try(551, 'N1 이름 빈 관리자 글 저장', 'ok:1',
+  $q$insert into public.posts (type, center_id, title, body, status) values ('notice', null, '[가짜] 이름 빈 관리자 글', '본문', 'draft')$q$);
+select public._al_try(552, 'N2 이름 빈 관리자 글 고침', 'ok:1',
+  $q$update public.posts set title = '[가짜] 이름 빈 관리자 글 2' where title = '[가짜] 이름 빈 관리자 글'$q$);
+reset role;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-000000ad0006","role":"authenticated"}', true);
+set local role authenticated;
+select public._al_try(553, 'N3 이름 공백뿐인 관리자 글 저장', 'ok:1',
+  $q$insert into public.posts (type, center_id, title, body, status) values ('notice', null, '[가짜] 이름 공백 관리자 글', '본문', 'draft')$q$);
+reset role;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-000000ad0007","role":"authenticated"}', true);
+set local role authenticated;
+select public._al_try(554, 'N4 이름 60자 넘는 관리자 글 저장', 'ok:1',
+  $q$insert into public.posts (type, center_id, title, body, status) values ('notice', null, '[가짜] 이름 긴 관리자 글', '본문', 'draft')$q$);
+reset role;
+select set_config('request.jwt.claims', '', true);
+select public._al_check(555, 'N5 빈 · 공백 이름 → 대체 이름(알 수 없는 계정) · 역할 owner · 3줄',
+  (select count(*) = 3 from public._al_new
+     where actor_id in ('00000000-0000-4000-8000-000000ad0005', '00000000-0000-4000-8000-000000ad0006')
+       and actor_name = '알 수 없는 계정' and actor_role = 'owner' and action in ('post.create', 'post.update')));
+select public._al_check(556, 'N6 60자 넘는 이름 → 앞 60자로 자름',
+  (select count(*) = 1 from public._al_new where actor_id = '00000000-0000-4000-8000-000000ad0007' and action = 'post.create'
+     and actor_name = left('[가짜]' || repeat('긴', 70), 60) and char_length(actor_name) = 60));
+select public._al_check(557, 'N7 글 3개 저장됨(기록 제약으로 되돌려지지 않음)',
+  (select count(*) = 3 from public.posts where title in ('[가짜] 이름 빈 관리자 글 2', '[가짜] 이름 공백 관리자 글', '[가짜] 이름 긴 관리자 글')));
+select set_config('request.jwt.claims', '{"role":"service_role"}', true);
+set local role service_role;
+select public._al_try(558, 'N8 서버 함수 기록: 이름 빈 관리자 id · 이름 공백으로 넘김', 'ok:1',
+  $q$select public.audit_log_write('00000000-0000-4000-8000-000000ad0005', 'account', 'account.update', 'admins',
+       '00000000-0000-4000-8000-000000ad0005', null, '[가짜] 이름 빈 관리자 재개', '{}'::jsonb, null, '   ')$q$);
+reset role;
+select set_config('request.jwt.claims', '', true);
+select public._al_check(559, 'N9 서버 함수 기록도 대체 이름',
+  (select count(*) = 1 from public._al_new where action = 'account.update' and actor_id = '00000000-0000-4000-8000-000000ad0005' and actor_name = '알 수 없는 계정' and actor_role = 'owner'));
+
 -- ===== 6xx 합격 실적 학생별 줄(일괄 붙여넣기 한 줄) =====
 do $d$
 begin
@@ -1175,6 +1247,38 @@ begin
     (select count(*) = 1 from public._al_new where action = 'result.bulk_delete' and (meta ->> 'count')::int = 3));
   perform public._al_check(607, 'R7 합격 실적 기록 어디에도 실명 없음',
     (select count(*) = 0 from public._al_new where category = 'result' and (summary || meta::text) ~ '가짜(철수|영희|민수)'));
+end $d$;
+
+-- ===== 65x 이름이 빈 값 · 공백뿐 · 60자 넘는 관리자 합격 실적 저장(문장 트리거) =====
+do $d$
+begin
+  if to_regclass('public.result_entries') is null then
+    return;
+  end if;
+  perform set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-000000ad0005","role":"authenticated"}', true);
+  execute 'set local role authenticated';
+  perform public._al_try(651, 'RN1 이름 빈 관리자 합격 실적 한 줄', 'ok:1',
+    $q$insert into public.result_entries (id, center_id, center_ids, category, institution, school_year, student_name, import_batch)
+       values ('00000000-0000-4000-8000-00000000b651', 'songdo', '{songdo}', 'science_hs', '[가짜]과학고', 2026, '가짜하나', null)$q$);
+  execute 'reset role';
+  perform set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-000000ad0006","role":"authenticated"}', true);
+  execute 'set local role authenticated';
+  perform public._al_try(652, 'RN2 이름 공백뿐인 관리자 합격 실적 2줄 붙여넣기', 'ok:2',
+    $q$insert into public.result_entries (id, center_id, center_ids, category, institution, school_year, student_name, import_batch)
+       values ('00000000-0000-4000-8000-00000000b652', 'songdo', '{songdo}', 'science_hs', '[가짜]과학고', 2026, '가짜두나', 'al-bn'),
+              ('00000000-0000-4000-8000-00000000b653', 'songdo', '{songdo}', 'science_hs', '[가짜]과학고', 2026, '가짜세나', 'al-bn')$q$);
+  execute 'reset role';
+  perform set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-000000ad0007","role":"authenticated"}', true);
+  execute 'set local role authenticated';
+  perform public._al_try(653, 'RN3 이름 60자 넘는 관리자 합격 실적 3줄 지우기', 'ok:3',
+    $q$delete from public.result_entries where id in ('00000000-0000-4000-8000-00000000b651', '00000000-0000-4000-8000-00000000b652', '00000000-0000-4000-8000-00000000b653')$q$);
+  execute 'reset role';
+  perform set_config('request.jwt.claims', '', true);
+  perform public._al_check(654, 'RN4 문장 트리거 기록: 빈 · 공백 → 대체 이름, 긴 이름 → 앞 60자',
+    (select count(*) = 1 from public._al_new where action = 'result.create' and actor_id = '00000000-0000-4000-8000-000000ad0005' and actor_name = '알 수 없는 계정')
+    and (select count(*) = 1 from public._al_new where action = 'result.bulk_import' and actor_id = '00000000-0000-4000-8000-000000ad0006' and actor_name = '알 수 없는 계정')
+    and (select count(*) = 1 from public._al_new where action = 'result.bulk_delete' and actor_id = '00000000-0000-4000-8000-000000ad0007'
+           and actor_name = left('[가짜]' || repeat('긴', 70), 60)));
 end $d$;
 
 -- ===== 7xx AI 실행(서버 함수 ai_run_finish → 한 줄) =====
@@ -1299,6 +1403,7 @@ language sql immutable set search_path = public, pg_temp as $m$
              '01[016789][-. ]?\d{3,4}[-. ]?\d{4}', '[연락처]', 'g'),
            '([A-Za-z0-9._%+-]{1,2})[A-Za-z0-9._%+-]*@', '\1***@', 'g')
 $m$;
+revoke all on function public.audit_mask(text) from public, anon, authenticated, service_role;
 
 -- AL-3 고치기 · 지우기 · 비우기 막기(모든 접속), 넣을 때 시각 · 가림 강제
 create or replace function public.audit_logs_immutable() returns trigger
@@ -1312,6 +1417,7 @@ begin
   return new;
 end
 $i$;
+revoke all on function public.audit_logs_immutable() from public, anon, authenticated, service_role;
 drop trigger if exists audit_logs_immutable on public.audit_logs;
 create trigger audit_logs_immutable before insert or update or delete on public.audit_logs
   for each row execute function public.audit_logs_immutable();
@@ -1322,6 +1428,7 @@ begin
   raise exception '활동 로그는 수정하거나 삭제할 수 없습니다.' using errcode = '42501';
 end
 $n$;
+revoke all on function public.audit_logs_no_truncate() from public, anon, authenticated, service_role;
 drop trigger if exists audit_logs_no_truncate on public.audit_logs;
 create trigger audit_logs_no_truncate before truncate on public.audit_logs
   for each statement execute function public.audit_logs_no_truncate();
@@ -1359,7 +1466,8 @@ declare
 begin
   if p_actor_id is not null and (v_name is null or v_role is null) then
     select a.name, a.role into v_aname, v_arole from public.admins a where a.id = p_actor_id;
-    v_name := coalesce(v_name, v_aname);
+    -- 관리자 이름이 빈 값 · 공백뿐이면 대체 이름(기록 제약 때문에 그 관리자의 저장이 되돌려지지 않게)
+    v_name := coalesce(v_name, nullif(btrim(v_aname), ''));
     v_role := coalesce(v_role, v_arole);
   end if;
   if v_role is null or v_role not in ('owner', 'manager', 'system') then

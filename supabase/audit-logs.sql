@@ -11,7 +11,7 @@
 --   AL-1 표 public.audit_logs(누가 · 언제 · 어느 센터 · 무엇을 · 어떤 대상 · 한 줄 요약 · 비식별 부가 정보)
 --     * 외래 키 없음 — 관리자 계정 · 글 · 예약이 지워져도 기록은 남는다. 보관 기한 없음(원장님 결정 — 지우는 작업을 두지 않는다).
 --     * 색인: 시각순 · 종류 · 센터 · 관리자별(모두 created_at desc, id desc — 화면 /admin/logs/ 의 키셋 페이지 넘김).
---   AL-2 함수 audit_mask(text): 요약 글의 휴대폰 번호 → [연락처], 주민등록번호 꼴 → [가림], 이메일 앞부분 → 두 글자 + ***(2차 안전망).
+--   AL-2 함수 audit_mask(text): 요약 글의 휴대폰 번호 → [연락처], 주민등록번호 꼴 → [가림], 이메일 앞부분 → 두 글자 + ***(2차 안전망). 보조 · 트리거 함수는 실행 권한을 모두 회수(안에서만 쓴다).
 --   AL-3 지키기(모든 접속 — postgres · service_role 포함): 트리거 audit_logs_immutable(고치기 · 지우기 42501, 넣을 때 시각 now() · 요약 가림 강제),
 --        audit_logs_no_truncate(비우기 42501).
 --   AL-4 RLS · 권한: 읽기 정책 하나(audit_logs_owner_read — is_owner(): 활성 총괄 관리자만). 넣기 · 고치기 · 지우기 정책 없음.
@@ -83,6 +83,7 @@ language sql immutable set search_path = public, pg_temp as $m$
              '01[016789][-. ]?\d{3,4}[-. ]?\d{4}', '[연락처]', 'g'),
            '([A-Za-z0-9._%+-]{1,2})[A-Za-z0-9._%+-]*@', '\1***@', 'g')
 $m$;
+revoke all on function public.audit_mask(text) from public, anon, authenticated, service_role;
 
 -- AL-3 고치기 · 지우기 · 비우기 막기(모든 접속), 넣을 때 시각 · 가림 강제
 create or replace function public.audit_logs_immutable() returns trigger
@@ -96,6 +97,7 @@ begin
   return new;
 end
 $i$;
+revoke all on function public.audit_logs_immutable() from public, anon, authenticated, service_role;
 drop trigger if exists audit_logs_immutable on public.audit_logs;
 create trigger audit_logs_immutable before insert or update or delete on public.audit_logs
   for each row execute function public.audit_logs_immutable();
@@ -106,6 +108,7 @@ begin
   raise exception '활동 로그는 수정하거나 삭제할 수 없습니다.' using errcode = '42501';
 end
 $n$;
+revoke all on function public.audit_logs_no_truncate() from public, anon, authenticated, service_role;
 drop trigger if exists audit_logs_no_truncate on public.audit_logs;
 create trigger audit_logs_no_truncate before truncate on public.audit_logs
   for each statement execute function public.audit_logs_no_truncate();
@@ -143,7 +146,8 @@ declare
 begin
   if p_actor_id is not null and (v_name is null or v_role is null) then
     select a.name, a.role into v_aname, v_arole from public.admins a where a.id = p_actor_id;
-    v_name := coalesce(v_name, v_aname);
+    -- 관리자 이름이 빈 값 · 공백뿐이면 대체 이름(기록 제약 때문에 그 관리자의 저장이 되돌려지지 않게)
+    v_name := coalesce(v_name, nullif(btrim(v_aname), ''));
     v_role := coalesce(v_role, v_arole);
   end if;
   if v_role is null or v_role not in ('owner', 'manager', 'system') then

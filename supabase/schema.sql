@@ -1071,6 +1071,7 @@ language sql immutable set search_path = public, pg_temp as $m$
              '01[016789][-. ]?\d{3,4}[-. ]?\d{4}', '[연락처]', 'g'),
            '([A-Za-z0-9._%+-]{1,2})[A-Za-z0-9._%+-]*@', '\1***@', 'g')
 $m$;
+revoke all on function public.audit_mask(text) from public, anon, authenticated, service_role;
 
 -- AL-3 고치기 · 지우기 · 비우기 막기(모든 접속), 넣을 때 시각 · 가림 강제
 create or replace function public.audit_logs_immutable() returns trigger
@@ -1084,6 +1085,7 @@ begin
   return new;
 end
 $i$;
+revoke all on function public.audit_logs_immutable() from public, anon, authenticated, service_role;
 drop trigger if exists audit_logs_immutable on public.audit_logs;
 create trigger audit_logs_immutable before insert or update or delete on public.audit_logs
   for each row execute function public.audit_logs_immutable();
@@ -1094,6 +1096,7 @@ begin
   raise exception '활동 로그는 수정하거나 삭제할 수 없습니다.' using errcode = '42501';
 end
 $n$;
+revoke all on function public.audit_logs_no_truncate() from public, anon, authenticated, service_role;
 drop trigger if exists audit_logs_no_truncate on public.audit_logs;
 create trigger audit_logs_no_truncate before truncate on public.audit_logs
   for each statement execute function public.audit_logs_no_truncate();
@@ -1131,7 +1134,8 @@ declare
 begin
   if p_actor_id is not null and (v_name is null or v_role is null) then
     select a.name, a.role into v_aname, v_arole from public.admins a where a.id = p_actor_id;
-    v_name := coalesce(v_name, v_aname);
+    -- 관리자 이름이 빈 값 · 공백뿐이면 대체 이름(기록 제약 때문에 그 관리자의 저장이 되돌려지지 않게)
+    v_name := coalesce(v_name, nullif(btrim(v_aname), ''));
     v_role := coalesce(v_role, v_arole);
   end if;
   if v_role is null or v_role not in ('owner', 'manager', 'system') then
