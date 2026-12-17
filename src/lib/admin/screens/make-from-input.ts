@@ -218,16 +218,22 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
   const limit = () => (st.level === 'new' ? MF_LIMITS.docxWide : MF_LIMITS.docx);
   let seq = 0;
   let pickSeq = 0;
+  /** 자료 읽기를 지금 쓸 수 없다(AI 스위치 꺼짐 · 서버 판 꺼짐) — 읽기 · 되묻기 단추를 그리지도 받지도 않는다 */
+  const closed = () => st.aiOff || st.level === 'off';
 
   /** 다시 그리되 메모 칸 초점 · 글자 자리는 지킨다(판 확인이 늦게 와도 쓰던 것이 끊기지 않게) */
   function redraw(): void {
     const a = document.activeElement as HTMLTextAreaElement | null;
-    const keep = a && root.contains(a) && a.matches('[data-mf-memo]') ? { s: a.selectionStart, e: a.selectionEnd } : null;
+    const inside = Boolean(a && root.contains(a));
+    const keep = a && inside && a.matches('[data-mf-memo]') ? { s: a.selectionStart, e: a.selectionEnd } : null;
     host.draw();
-    if (keep) {
-      const m = root.querySelector<HTMLTextAreaElement>('[data-mf-memo]');
-      m?.focus({ preventScroll: true });
-      m?.setSelectionRange(keep.s, keep.e);
+    const m = keep ? root.querySelector<HTMLTextAreaElement>('[data-mf-memo]') : null;
+    if (keep && m) {
+      m.focus({ preventScroll: true });
+      m.setSelectionRange(keep.s, keep.e);
+    } else if (inside && !root.contains(document.activeElement)) {
+      // 누르던 칸 · 단추(되묻기 상자 등)가 꺼짐으로 사라졌다: 초점을 잃지 않게 꺼짐 안내로
+      root.querySelector<HTMLElement>('[data-ai-off], [data-mf-off]')?.focus({ preventScroll: true });
     }
   }
 
@@ -445,7 +451,9 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
   }
 
   /** 되묻기 끝(한 번만): 넣은 값은 보낼 글 끝에 "날짜: …" 줄로 */
-  function beforeDone(useValues: boolean): Promise<void> {
+  async function beforeDone(useValues: boolean): Promise<void> {
+    // 늦은 꺼짐 응답 뒤(PR #251 채점 권고 #2): 보내지 않고, 적은 답도 지우지 않는다
+    if (st.busy || closed()) return;
     if (!useValues) st.beforeValues = {};
     st.before = 'done';
     return read();
@@ -488,29 +496,60 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     );
   }
 
+  /** 메모 칸(글자 수 · 도움말 포함) — 꺼짐 화면에서도 같은 칸을 둔다(복사해 옮기게) */
+  function memoField(): HTMLElement {
+    const memoId = uid('mfmemo');
+    const memo = h('textarea', {
+      id: memoId,
+      class: 'adm-input adm-textarea',
+      rows: 6,
+      maxlength: MF_LIMITS.memo,
+      'aria-describedby': `${memoId}-help`,
+      'data-mf-memo': '',
+    });
+    memo.value = st.memo;
+    const countText = () => `${[...st.memo].length.toLocaleString('en-US')} / ${MF_LIMITS.memo.toLocaleString('en-US')}자`;
+    const count = h('p', { class: 'adm-help', 'aria-live': 'polite', 'data-mf-count': '' }, countText());
+    memo.addEventListener('input', () => {
+      st.memo = memo.value;
+      count.textContent = countText();
+      // 글을 바꾸면 이름 답은 그대로 두고 물음만 다시 찾는다(보낼 때)
+      st.asks = [];
+      root.querySelector('[data-ai-ask="input"]')?.remove();
+    });
+    return h('div', { class: 'adm-field' }, h('label', { for: memoId }, MF_TEXT.memo), memo, h('p', { class: 'adm-help', id: `${memoId}-help` }, MF_TEXT.memoHelp), count);
+  }
+
+  /** 꺼짐 화면: 되묻기에 적어 둔 답(읽기 전용 — 메모와 함께 복사해 옮기게) */
+  function keptAnswers(text: string): HTMLElement {
+    const id = uid('mfkept');
+    const box = h('textarea', { id, class: 'adm-input adm-textarea', rows: Math.max(2, text.split('\n').length), readonly: true, 'aria-describedby': `${id}-help`, 'data-mf-before-keep': '' });
+    box.value = text;
+    return h('div', { class: 'adm-field' }, h('label', { for: id }, MF_ASK_TEXT.kept), box, h('p', { class: 'adm-help', id: `${id}-help` }, MF_ASK_TEXT.keptHelp));
+  }
+
   function drawInput(): void {
     const scope = h('div', { 'data-mf-stage': 'input', 'data-mf-level': st.level });
     scope.append(h('h2', { class: 'adm-h2', tabindex: -1, 'data-mf-title': '' }, `① ${MF_TEXT.steps[0]}`));
-    const hasDraft = Boolean(st.memo.trim()) || st.items.length > 0 || Boolean(st.picking);
-    const aiClosed = st.aiOff || st.level === 'off';
-    if (aiClosed && !hasDraft) {
-      // 자료 읽기 꺼짐(서버 판 확인) · AI 스위치 꺼짐(F1): 읽기 단추 없이 직접 쓰기 길만(들어온 목록의 글 만들기 — 틀 고르기부터)
+    const aiClosed = closed();
+    if (aiClosed) {
+      // 자료 읽기 꺼짐(서버 판 확인) · AI 스위치 꺼짐(F1): 처음부터 꺼짐(PR #249)이든 늦은 꺼짐 응답(PR #251 채점 권고 #2 · #3)이든 같은 모양 —
+      // 꺼짐 안내 → (적어 둔 메모 · 되묻기 답이 있으면 그 칸만, 복사용) → [직접 쓰기](들어온 목록의 글 만들기 — 틀 고르기부터).
+      // 지금 쓸 수 없는 것(AI 설명 · 무엇을 만들까요 · 파일 · 사진 · 읽기 · 되묻기 단추)은 그리지 않는다
+      const answers = askLines(st.beforeValues);
+      const keep = Boolean(st.memo.trim()) || Boolean(answers);
       scope.append(
-        st.aiOff
-          ? h('div', { class: 'adm-return-box', role: 'note', 'data-ai-off': '' }, h('p', { class: 'adm-return-box__t' }, AI_OFF_TEXT.title), h('p', {}, AI_OFF_TEXT.makeFrom))
-          : h('div', { class: 'adm-return-box', role: 'note', 'data-mf-off': '' }, h('p', { class: 'adm-return-box__t' }, MF_TEXT.off)),
-        h('div', { class: 'adm-form__actions adm-mf-actions' }, h('a', { class: 'adm-btn adm-btn--primary', href: host.writeHref, 'data-mf-direct': '' }, MF_TEXT.directLink)),
+        ...[
+          st.aiOff
+            ? h('div', { class: 'adm-return-box', role: 'note', tabindex: -1, 'data-ai-off': '' }, h('p', { class: 'adm-return-box__t' }, AI_OFF_TEXT.title), h('p', {}, keep ? AI_OFF_TEXT.makeFromKeep : AI_OFF_TEXT.makeFrom))
+            : h('div', { class: 'adm-return-box', role: 'note', tabindex: -1, 'data-mf-off': '' }, h('p', { class: 'adm-return-box__t' }, MF_TEXT.off)),
+          keep ? memoField() : null,
+          answers ? keptAnswers(answers) : null,
+          h('div', { class: 'adm-form__actions adm-mf-actions' }, h('a', { class: 'adm-btn adm-btn--primary', href: host.writeHref, 'data-mf-direct': '' }, MF_TEXT.directLink)),
+        ].filter((x): x is HTMLElement => x !== null),
       );
       root.append(scope);
       return;
-    }
-    if (aiClosed) {
-      // 늦은 꺼짐 응답이 왔는데 이미 적어 둔 메모 · 고른 파일이 있다(PR #249 채점 권고 #2): 입력 칸을 지우지 않고 맨 위에 꺼짐 안내만 붙인다
-      scope.append(
-        st.aiOff
-          ? h('div', { class: 'adm-return-box', role: 'note', 'data-ai-off': '' }, h('p', { class: 'adm-return-box__t' }, AI_OFF_TEXT.title), h('p', {}, AI_OFF_TEXT.makeFromKeep))
-          : h('div', { class: 'adm-return-box', role: 'note', 'data-mf-off': '' }, h('p', { class: 'adm-return-box__t' }, MF_TEXT.off)),
-      );
     }
     const wide = st.level === 'new';
     const fileInput = h('input', {
@@ -544,25 +583,6 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     };
     fileInput.addEventListener('change', () => void onPick(fileInput)());
     photoInput.addEventListener('change', () => void onPick(photoInput)());
-    const memoId = uid('mfmemo');
-    const memo = h('textarea', {
-      id: memoId,
-      class: 'adm-input adm-textarea',
-      rows: 6,
-      maxlength: MF_LIMITS.memo,
-      'aria-describedby': `${memoId}-help`,
-      'data-mf-memo': '',
-    });
-    memo.value = st.memo;
-    const countText = () => `${[...st.memo].length.toLocaleString('en-US')} / ${MF_LIMITS.memo.toLocaleString('en-US')}자`;
-    const count = h('p', { class: 'adm-help', 'aria-live': 'polite', 'data-mf-count': '' }, countText());
-    memo.addEventListener('input', () => {
-      st.memo = memo.value;
-      count.textContent = countText();
-      // 글을 바꾸면 이름 답은 그대로 두고 물음만 다시 찾는다(보낼 때)
-      st.asks = [];
-      root.querySelector('[data-ai-ask="input"]')?.remove();
-    });
     const files = filesOf(st.items).length;
     const levelLine =
       st.level === 'old'
@@ -593,7 +613,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
           st.fileError ? h('p', { class: 'adm-form__error', role: 'alert', 'data-mf-file-error': '' }, st.fileError) : null,
           ...(st.picking && rules() === 'old' ? [] : st.items.map((c, i) => itemRow(c, i))),
         ),
-        h('div', { class: 'adm-field' }, h('label', { for: memoId }, MF_TEXT.memo), memo, h('p', { class: 'adm-help', id: `${memoId}-help` }, MF_TEXT.memoHelp), count),
+        memoField(),
         rules() === 'old' && hasItems && st.memo.trim() ? h('p', { class: 'adm-help', 'data-mf-both': '' }, MF_TEXT.memoAndFile) : null,
         h('p', { class: 'adm-help' }, MF_TEXT.sourceKeep),
       ].filter((x): x is HTMLElement => x !== null),
@@ -609,27 +629,25 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
         { class: 'adm-post-actions', 'data-post-actions': '' },
         h(
           'div',
-          { class: 'adm-form__actions', 'data-count': aiClosed ? '1' : '2' },
-          // 다른 관리자 화면처럼 [보조(왼쪽)] [주 단추(오른쪽)]. AI 꺼짐 + 메모 유지 상태에서는 [직접 쓰기] 하나만 진하게
-          h('a', { class: aiClosed ? 'adm-btn adm-btn--primary' : 'adm-btn', href: host.writeHref, 'data-mf-direct': '' }, MF_TEXT.directLink),
-          aiClosed
-            ? null
-            : h(
-                'button',
-                {
-                  type: 'button',
-                  class: st.before === 'open' ? 'adm-btn' : 'adm-btn adm-btn--primary',
-                  'data-mf-read': '',
-                  'data-mf-busy': '',
-                  // 이름 물음이 답을 기다리는 동안 옅게(누르면 "먼저 답해 주세요" — ../ask-hold.ts)
-                  ...(st.before === 'open' ? {} : { [HOLD_PRIMARY]: '' }),
-                  disabled: st.busy || Boolean(st.picking) || st.before === 'open',
-                  // 막힌 까닭을 읽게: 위 되묻기 상자 안내([넣고 읽기] · [이대로 읽기])와 잇는다
-                  'aria-describedby': st.before === 'open' ? 'mf-before-help' : undefined,
-                  onclick: () => void read(),
-                },
-                MF_TEXT.read,
-              ),
+          { class: 'adm-form__actions', 'data-count': '2' },
+          // 다른 관리자 화면처럼 [보조(왼쪽)] [주 단추(오른쪽)](꺼짐이면 위에서 [직접 쓰기] 하나만 그리고 끝난다)
+          h('a', { class: 'adm-btn', href: host.writeHref, 'data-mf-direct': '' }, MF_TEXT.directLink),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: st.before === 'open' ? 'adm-btn' : 'adm-btn adm-btn--primary',
+              'data-mf-read': '',
+              'data-mf-busy': '',
+              // 이름 물음이 답을 기다리는 동안 옅게(누르면 "먼저 답해 주세요" — ../ask-hold.ts)
+              ...(st.before === 'open' ? {} : { [HOLD_PRIMARY]: '' }),
+              disabled: st.busy || Boolean(st.picking) || st.before === 'open',
+              // 막힌 까닭을 읽게: 위 되묻기 상자 안내([넣고 읽기] · [이대로 읽기])와 잇는다
+              'aria-describedby': st.before === 'open' ? 'mf-before-help' : undefined,
+              onclick: () => void read(),
+            },
+            MF_TEXT.read,
+          ),
         ),
       ),
     );
@@ -660,7 +678,7 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
   }
 
   async function read(): Promise<void> {
-    if (st.busy || st.level === 'off') return;
+    if (st.busy || closed()) return;
     st.error = '';
     if (isGated(st.kindHint)) {
       // 수업 살펴보기 · 학습노트: 보내지 않는다(사진 얼굴 가리기가 있는 글 만들기로)
@@ -736,6 +754,13 @@ export function makeInput(host: InputHost): { drawInput(): void; redraw(): void;
     st.file = texts && items.length === 1 && items[0].kind === 'hwp' && !memoOn ? (items[0].format ?? null) : oldFile?.kind === 'hwp' ? (oldFile.format ?? null) : null;
     const r = await callExtract(ctx, request);
     st.busy = false;
+    if (r.kind === 'failed' && r.aiOff) {
+      // 스위치 읽기가 늦어 놓친 꺼짐을 서버가 알려 왔다: 오류 줄 대신 꺼짐 화면(적어 둔 메모 · 되묻기 답은 그대로)
+      st.aiOff = true;
+      st.error = '';
+      redraw();
+      return;
+    }
     if (r.kind === 'failed') return host.showError(r.message);
     if (r.kind === 'confirm') {
       // 서버가 더 찾은 이름 의심: 보낸 글에서 앞뒤 문맥을 붙여 묻는다
