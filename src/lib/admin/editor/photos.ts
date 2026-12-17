@@ -14,6 +14,7 @@
  * [바꾸기](사진마다): 파일 한 장을 골라 [사진 고르기]와 같은 길(가리기 모드면 같은 가리기 화면 · 같은 관문)로 올린 뒤 그 칸의 파일만 바꾼다.
  *   순서 · 설명 · 본문 [이미지 n] · 대표 표시는 그대로(photo-swap.ts). 가리기 화면을 닫거나 올리기에 실패하면 아무것도 바뀌지 않는다.
  *   옛 파일은 목록에서 빠지므로 저장할 때 [빼기]와 같은 규칙으로 지워진다(review.ts mediaToRemove). 새 파일은 onFresh 로 알린다.
+ *   바꾸는 동안(가리기 화면이 없는 공지 글도) [사진 고르기(여러 장)] · 서식 줄 [사진]은 막힌다 — 바꾸기가 끝나면(성공 · 실패 · 닫기) 다시 열린다.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { PostImage } from '../../posts';
@@ -95,6 +96,8 @@ const MASKED_HELP =
   '여러 장을 한 번에 고르면 한 장씩 차례로 가리기 화면이 열립니다. 자동 찾기가 얼굴에 스티커를 미리 놓으니, 빠진 얼굴과 이름을 더 가리고 확인한 뒤 올려 주세요. 가린 그림만 올라가고 원본은 이 기기를 떠나지 않습니다. ';
 const UNCHECKED_BADGE = '가리기 안 거침';
 const UNCHECKED_NOTE = '가리기를 거치지 않은 사진입니다. [빼기]로 빼고 [사진 고르기]로 다시 올려 주세요. 이대로는 확인 요청 · 공개할 수 없습니다.';
+/** [바꾸기] 중에 [사진 고르기]를 부르면(서식 줄 [사진] 등) 알리는 글자 */
+const PICK_LOCKED = '사진을 바꾸는 중입니다. 다 바뀐 뒤 다시 골라 주세요.';
 
 export function photoManager(o: PhotosOptions): Photos {
   const masked = o.masked === true;
@@ -129,6 +132,7 @@ export function photoManager(o: PhotosOptions): Photos {
   const list = h('ul', { class: 'adm-photos', 'aria-label': '올린 사진' });
   const inputId = uid('photos');
   const input = h('input', { id: inputId, type: 'file', accept: 'image/*', multiple: true, class: 'adm-file-input', 'data-photo-input': '' });
+  const pickLabel = h('label', { for: inputId, class: 'adm-btn adm-file-btn', 'data-photo-pick': '' }, '사진 고르기(여러 장)');
   const progress = h('p', { class: 'adm-help adm-photos__progress', role: 'status', 'aria-live': 'polite' });
   // [바꾸기]: 한 장만 고르는 따로 둔 입력 · 바꾼 뒤 알림 한 줄(다시 그려도 지워지지 않게 진행 표시와 따로)
   const swapInput = h('input', { type: 'file', accept: 'image/*', class: 'adm-file-input', tabindex: -1, 'aria-hidden': 'true', 'data-photo-swap-input': '' });
@@ -146,7 +150,7 @@ export function photoManager(o: PhotosOptions): Photos {
       '[본문에 넣기]를 누르면 본문 커서 자리에 "[이미지 번호]" 줄이 들어가 그 자리에 보입니다. 넣지 않은 사진은 본문 아래에 순서대로 붙습니다.',
     ),
     list,
-    h('label', { for: inputId, class: 'adm-btn adm-file-btn' }, '사진 고르기(여러 장)'),
+    pickLabel,
     input,
     swapInput,
     progress,
@@ -165,6 +169,7 @@ export function photoManager(o: PhotosOptions): Photos {
   input.addEventListener('change', () => {
     const picked = [...(input.files ?? [])];
     input.value = '';
+    if (swapping()) return; // 바꾸는 중에는 막혀 있다(막히기 직전에 열린 고르기 창 등)
     const insert = pickInsert;
     pickInsert = false;
     for (const file of picked) {
@@ -442,6 +447,7 @@ export function photoManager(o: PhotosOptions): Photos {
       item.swapError = err instanceof Error && err.message ? err.message : String(err);
     } finally {
       item.swap = undefined;
+      if (swapNote.textContent === PICK_LOCKED) swapNote.textContent = '';
       draw();
       focusSwap(item);
     }
@@ -453,6 +459,9 @@ export function photoManager(o: PhotosOptions): Photos {
     return el;
   };
   const busy = () => items.some((it) => it.status === 'working' || it.status === 'masking' || Boolean(it.swap));
+  /** [바꾸기]가 진행 중인가(그동안 [사진 고르기]를 막는다 — 보통 올리기 중에는 더 골라 줄 세울 수 있다) */
+  const swapping = () => items.some((it) => Boolean(it.swap));
+  let pickLocked = false;
 
   function draw(): void {
     const readyList = ready();
@@ -462,6 +471,15 @@ export function photoManager(o: PhotosOptions): Photos {
     const focusKey = active?.closest<HTMLElement>('[data-key]')?.dataset.key;
     const focusAttr = active ? ['data-insert', 'data-cover', 'data-retry', 'data-swap', 'data-remove', 'data-alt', 'data-move'].find((a) => active.hasAttribute(a)) : undefined;
     const focusMove = active?.getAttribute('data-move');
+    // [사진 고르기]: 바꾸는 동안 입력을 막는다(막힌 입력의 이름표는 눌러도 창이 열리지 않는다). 끝나면 원래대로.
+    // 바뀔 때만 건드린다 — 고칠 수 없는 글(posts.ts plan.locked)이 막아 둔 입력을 다시 그리기가 풀지 않게
+    const locked = swapping();
+    if (locked !== pickLocked) {
+      pickLocked = locked;
+      input.disabled = locked;
+      if (locked) pickLabel.setAttribute('aria-disabled', 'true');
+      else pickLabel.removeAttribute('aria-disabled');
+    }
     list.replaceChildren(
       ...items.map((item, i) => {
         const n = readyList.indexOf(item) + 1;
@@ -595,6 +613,10 @@ export function photoManager(o: PhotosOptions): Photos {
       return li.querySelector<HTMLElement>('[data-remove]') ?? li;
     },
     pick(insert) {
+      if (swapping()) {
+        swapNote.textContent = PICK_LOCKED;
+        return;
+      }
       pickInsert = insert;
       input.click();
     },
