@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { RECENT_PAST_DAYS, eventThumbFiles, eventThumbs, pickListEvents, recentSince } from '../events-pick.ts';
+import { RECENT_PAST_DAYS, cardPlace, eventThumbFiles, eventThumbs, pickListEvents, recentSince } from '../events-pick.ts';
 import type { PostEvent } from '../../../lib/post-event.ts';
 
 const NOW = Date.parse('2026-12-17T03:00:00.000Z');
@@ -66,4 +66,14 @@ test('작은 사진: 설명회 · 간담회 = 공지 briefing, 행사 = event, �
     assert.ok(manifest.images[name]?.widths.includes(480), `${name} 480 폭 파일이 없음`);
     assert.deepEqual(eventThumbFiles(name), { avif: `/img/${name}-480.avif`, webp: `/img/${name}-480.webp` });
   }
+});
+
+test('카드 장소 줄: 센터 이름과 같으면(띄어쓰기 차이 포함) 적지 않고, 다른 장소 · 통합 일정의 장소는 그대로(방문자 화면 점검 F2)', () => {
+  assert.equal(cardPlace('송도센터', '송도센터'), null);
+  assert.equal(cardPlace(' 송도 센터 ', '송도센터'), null);
+  assert.equal(cardPlace('송도센터 2층 세미나실', '송도센터'), '송도센터 2층 세미나실');
+  assert.equal(cardPlace('[가짜] 통합 강당', '통합'), '[가짜] 통합 강당');
+  assert.equal(cardPlace('청라센터', '송도센터'), '청라센터');
+  assert.equal(cardPlace(null, '송도센터'), null);
+  assert.equal(cardPlace('   ', '송도센터'), null);
 });

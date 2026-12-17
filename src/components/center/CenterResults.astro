@@ -34,7 +34,8 @@ const preparing = cells.length === 0;
       <p class="kicker">{centerResultsLabel(center.name)}</p>
       <h2 id="results-title" class="h-section">합격 실적</h2>
     </div>
-    <p class="board__empty" data-empty hidden={!preparing}>{RESULTS_PREPARING}</p>
+    {/* 숫자가 있으면 글자 없이(숨은 '준비 중입니다'를 HTML 에 남기지 않음), 다시 조회해 0이 되면 아래 스크립트가 넣는다 */}
+    <p class="board__empty" data-empty hidden={!preparing}>{preparing ? RESULTS_PREPARING : null}</p>
     <div data-body hidden={preparing}>
       <dl class="board__stats" data-board data-motion="stat-count" style={boardFitStyle(cells.map((c) => c.n))} set:html={boardHtml(cells)} />
       <a class="board__more" href={resultsHref(center.id)}>실적 전체 보기 <span aria-hidden="true">→</span></a>
@@ -43,7 +44,7 @@ const preparing = cells.length === 0;
 </section>
 
 <script>
-  import { boardFitStyle, readResultTotals } from '../../lib/results';
+  import { RESULTS_PREPARING, boardFitStyle, readResultTotals } from '../../lib/results';
   import { lazySupabase } from '../../lib/lazy-data';
   import { boardHtml, boardKey, centerBoard, shownBoardKey } from './lib/results-view';
   import { whenNear } from './lib/dom';
@@ -69,7 +70,10 @@ const preparing = cells.length === 0;
           board.setAttribute('style', boardFitStyle(cells.map((c) => c.n)));
         }
         root.querySelector<HTMLElement>('[data-body]')!.hidden = cells.length === 0;
-        root.querySelector<HTMLElement>('[data-empty]')!.hidden = cells.length > 0;
+        const empty = root.querySelector<HTMLElement>('[data-empty]')!;
+        empty.hidden = cells.length > 0;
+        // 숫자가 있으면 글자도 뺀다(숨은 '준비 중입니다'를 남기지 않음)
+        empty.textContent = empty.hidden ? '' : RESULTS_PREPARING;
       })();
     });
   }

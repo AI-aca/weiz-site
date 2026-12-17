@@ -148,7 +148,8 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
         <time datetime={post?.published_at ?? undefined} data-slot="date">{formatPostDate(post?.published_at)}</time>
       </span>
       <span class="pcard__title" data-slot="title">{post?.title}</span>
-      <span class="pcard__summary" data-slot="summary">{post?.summary}</span>
+      {/* 요약이 없는 카드는 빈 요약 칸을 그리지 않는다(빈 틀 — 브라우저가 채울 카드 — 에만 남김, client.ts fillCard 가 요약이 없으면 뺀다) */}
+      {(!post || post.summary) && <span class="pcard__summary" data-slot="summary">{post?.summary}</span>}
     </span>
   </a>
   <p class="pcard__ev" data-slot="ev" hidden={!event}>
@@ -243,8 +244,12 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
     overflow-wrap: anywhere;
   }
 
-  /* 요약이 없어도 hidden 을 달지 않는다 — 전역 [hidden]{display:none !important} 가 자리(min-height)를 없애 줄끼리 카드 높이가
-     달라졌다(채점 #138 막는 것 2). 빈 칸은 글자가 없어 화면 읽기 도구가 읽지 않는다. */
+  /* 요약 두 줄 자리(14px × 3.2 = 44.8px)를 늘 잡는다 — 줄끼리 카드 높이가 같게(채점 #138 막는 것 2).
+     요약이 없는 카드는 빈 요약 칸을 그리지 않고(방문자 화면 점검 2026-12-17 N5) 제목 아래 여백(틈 8 + 44.8)으로 같은 자리를 잡는다 */
+  .pcard__title:last-child {
+    margin-bottom: 52.8px;
+  }
+
   .pcard__summary {
     display: -webkit-box;
     min-height: 3.2em;

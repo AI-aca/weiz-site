@@ -14,6 +14,7 @@ import { getCenters } from '../../lib/centers';
 import { listPath, postHref } from '../../lib/posts';
 import { builtIds, builtList, builtPhotoOrderFor } from '../../lib/posts-build';
 import { hubScopeLabel } from '../../lib/scope-label';
+import { POSTS_PREPARING } from '../posts/empty';
 import '../posts/card-row.css';
 // 본문 표가 있는 입시정보 카드의 표 미리보기 모양(PostCard data-slot="table", Item 159 2단계)
 import '../posts/card-table.css';
@@ -43,7 +44,8 @@ const SIZES = '(min-width: 1024px) 400px, (min-width: 768px) 44vw, 78vw';
       </div>
       <a class="more-link" data-more hidden={initial.length === 0} href={listPath('admission', null)} aria-label="입시정보 전체 보기">전체 보기 <span aria-hidden="true">→</span></a>
     </header>
-    <p class="crow-empty admission__empty" data-empty hidden={initial.length > 0}>준비 중입니다</p>
+    {/* 글이 있으면 글자 없이(숨은 '준비 중입니다'를 HTML 에 남기지 않음 — posts/empty.ts), 화면에서 0건이 되면 showEmpty 가 넣는다 */}
+    <p class="crow-empty admission__empty" data-empty hidden={initial.length > 0}>{initial.length > 0 ? null : POSTS_PREPARING}</p>
   </div>
   <ul class="crow" aria-label="입시정보 최근 글" data-list data-post-modal data-motion="stagger-list" hidden={initial.length === 0}>
     {initial.map((post) => <PostCard post={post} href={postHref(post, builtSet)} sizes={SIZES} />)}

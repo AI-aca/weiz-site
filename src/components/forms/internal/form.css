@@ -25,6 +25,15 @@
   color: var(--c-ink);
 }
 
+/* 바탕을 글자 칸에도 적는다(양식은 늘 흰 칸 .reserve__form 위라 보이는 모양은 같음): 첫 화면 뒤 칸 그리기 미룸(content-visibility: auto, docs/09) 칸은
+   그리기 전이라 검사 도구(Lighthouse · axe)가 글자 뒤 바탕을 찾지 못하고 다른 곳의 남색(#152e58)으로 잡아 대비 1.05~1.75 로 잘못 셌다.
+   실제 대비는 흰 바탕 위 --c-muted 7.6 · --c-body 12.7(방문자 화면 점검 2026-12-17 — 그리기 미룸을 끄면 위반 0). */
+.bf-label__opt,
+.bf-consent__corp span,
+.bf-consent summary {
+  background-color: var(--c-surface);
+}
+
 .bf-label__opt {
   font-weight: 400;
   color: var(--c-muted);

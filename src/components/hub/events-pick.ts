@@ -26,6 +26,17 @@ export function pickListEvents<T extends PostEvent>(list: readonly T[], now: num
   return limit ? all.slice(0, limit) : all;
 }
 
+/**
+ * 카드 장소 줄(/events/ 목록): 장소가 비었거나 카드 위 줄의 주체(센터 이름 · "통합")와 같으면 null — 같은 이름을 두 번 적지 않는다
+ * (방문자 화면 점검 2026-12-17 F2: "송도센터 · 1월 16일 …" 아래에 "송도센터"). 띄어쓰기만 다른 것도 같은 이름으로 본다. 다른 장소면 그대로.
+ */
+export function cardPlace(location: string | null | undefined, owner: string): string | null {
+  const place = location?.trim() ?? '';
+  if (!place) return null;
+  const key = (s: string) => s.replace(/\s+/g, '');
+  return key(place) === key(owner) ? null : place;
+}
+
 /** 일정 카드 왼쪽 작은 사진의 이름(공지 기본 사진 재사용 — visuals.json postDefaults.photos 의 briefing · event, 새 사진 없음) */
 export type EventThumbName = `notice-${'briefing' | 'event'}-${'a' | 'b'}`;
 

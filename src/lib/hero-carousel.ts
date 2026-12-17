@@ -179,6 +179,8 @@ export function setupCarousel(root: HTMLElement): void {
  * 크기 값은 CSS(HeroCarousel.astro .hc__bar · .hc__btn) 한 곳에만 있다: 스크립트는 CSS 그대로일 때의 칩 높이 · 위 여백과 단추 높이를 재어 쓴다.
  * 띠가 좁으면(통합 메인 768px 이상 — 카드 위 여백 24px, PC 두 단) 칩은 CSS 그대로(화면 아래에 떠 있는 칩, HeroCarousel.astro).
  * 첫 장면은 다른 장면이 보일 때도 자리를 차지하므로(visibility: hidden) 장면마다 칩 자리가 같다.
+ * 칩이 띠에 있을 때 다른 장면의 사진 칸(data-hc-media)은 첫 장면 카드 줄과 같은 칸(높이 같음 · 장면 아래 끝)에 둔다 — 칩이 어느 장면에서도
+ * 사진 · 글 · 단추를 가리지 않는다(방문자 화면 점검 2026-12-17 F1: 사진이 글 바로 아래에서 시작해 칩이 사진 윗부분 197×44px 를 가렸다).
  * 모양은 인라인으로 준다: 칩은 스크립트가 준비되기 전에는 보이지 않으므로(data-ready) 렌더를 막는 CSS 에 더하지 않는다(통합 메인 CSS 예산, docs/09).
  * 글꼴이 늦게 와 줄이 바뀌거나 폭이 바뀌면 다시 잰다. 칩이 보이기 전에 한 번 재어 엉뚱한 자리가 비치지 않는다.
  */
@@ -195,9 +197,13 @@ function placeBar(root: HTMLElement): void {
   const bar = root.querySelector<HTMLElement>('[data-hc-bar]');
   if (!spot || !prev || !bar) return;
   const btn = bar.querySelector<HTMLElement>('button');
+  // 다른 장면의 사진 칸(HeroSlide data-hc-media). 칩이 띠에 있을 때 사진을 첫 장면 카드 줄과 같은 칸(띠 아래)에 둔다 —
+  // 그대로 두면 사진이 글 바로 아래에서 시작해 띠 자리의 칩이 사진 윗부분을 가렸다(방문자 화면 점검 2026-12-17 F1)
+  const media = root.querySelectorAll<HTMLElement>('[data-hc-media]');
   const place = () => {
     // CSS 그대로의 칩(떠 있는 칩)에서 제자리 높이(칩 높이 + 위 여백)를 잰다
     bar.style.cssText = '';
+    for (const m of media) m.style.cssText = '';
     const h = btn?.offsetHeight ?? bar.offsetHeight;
     const slot = bar.offsetHeight + parseFloat(getComputedStyle(bar).marginTop);
     const top = prev.getBoundingClientRect().bottom;
@@ -206,6 +212,9 @@ function placeBar(root: HTMLElement): void {
     // 제자리 높이는 그대로 두고(얇아진 만큼 위 여백을 늘림) 그 자리에서 띠까지의 거리만큼 올린다
     bar.style.cssText = `position:relative;top:0;height:${h}px;margin-top:${slot - h}px;padding-block:0;padding-left:0`;
     bar.style.top = `${top + off - bar.getBoundingClientRect().top}px`;
+    // 사진 칸 = 카드 줄 높이, 장면 아래 끝에 붙임(margin-top: auto) → 위 끝이 카드 줄 위 끝(칩 아래 SPOT_GAP 이상)과 같다.
+    // 높이가 카드 줄과 같아 넘김 화면 높이는 그대로(CLS 0), 장면마다 칩 · 사진 자리가 같다
+    for (const m of media) m.style.cssText = `flex:none;height:${spot.offsetHeight}px;min-height:0;margin-top:auto`;
   };
   place();
   if ('ResizeObserver' in window) new ResizeObserver(place).observe(spot.parentElement ?? root);

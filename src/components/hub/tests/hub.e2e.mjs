@@ -73,6 +73,28 @@ after(async () => {
   server?.kill();
 });
 
+test('통합 메인 빌드 HTML: 실적 · 입시정보가 있으면 숨은 "준비 중" 글자가 없다(글자만 읽는 로봇이 실적을 "준비 중"으로 읽지 않게, 방문자 화면 점검 2026-12-17)', async () => {
+  const html = await (await fetch(`${BASE}/`)).text();
+  const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>|<template[\s\S]*?<\/template>/g, ' ').replace(/<[^>]*>/g, ' ');
+  assert.match(html, /id="results"[\s\S]*?data-empty hidden/, '실적 칸의 숨은 빈 상태 칸은 남음');
+  assert.match(html, /admission__empty" data-empty hidden/, '입시정보 칸의 숨은 빈 상태 칸은 남음');
+  assert.doesNotMatch(text, /준비 중/, '내용이 있는데 "준비 중" 글자가 HTML 에 남음');
+});
+
+test('글자 대비(맨 위에서 스크롤 없이 — Lighthouse 휴대폰처럼): 그리기 미룸 칸의 예약 양식 · 로드맵 글자도 바탕을 맞게 읽는다(방문자 화면 점검 2026-12-17, Lighthouse 접근성 97 → 100)', async () => {
+  // 그리기 미룸(content-visibility: auto) 칸은 그리기 전이라 도구가 글자 뒤 바탕을 잘못 잡았다(양식 회색 글자 → 남색 바탕 1.05~1.75, 로드맵 골드 → 흰 바탕 1.67)
+  for (const pathname of ['/', '/songdo/']) {
+    const { page, errors, context } = await open(pathname, 412);
+    await page.waitForLoadState('load');
+    await page.waitForTimeout(800);
+    assert.equal(await page.evaluate(() => scrollY), 0);
+    const result = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
+    assert.deepEqual(result.violations.flatMap((v) => v.nodes.map((n) => `${n.target.join(' ')} ${n.any[0]?.message ?? ''}`)), [], `${pathname}: 글자 대비 위반`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
 test('통합 메인 모바일 하단 바: [센터 전화] · [예약하기] 2칸 · 카카오톡 없음(원장 결정 2026-12-12) · 44px 이상 · 센터 전화 창', async () => {
   const html = await (await fetch(`${BASE}/`)).text();
   assert.ok(!/bottom-sheet-kakao|카카오톡|pf\.kakao\.com/.test(html), '통합 메인 HTML 에 카카오톡 상담이 남아 있음');
