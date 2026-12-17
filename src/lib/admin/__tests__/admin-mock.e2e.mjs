@@ -17,6 +17,7 @@ import { eventScenarios } from './event.e2e.mjs';
 import { resultScenarios } from './results.e2e.mjs';
 import { polishScenarios } from './polish.e2e.mjs';
 import { inquiryDeleteScenarios } from './inquiry-delete.e2e.mjs';
+import { inquiryHideScenarios } from './inquiry-hide.e2e.mjs';
 import { confirmMask, waitMask } from './photo-mask.e2e.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'admin-mock');
@@ -2932,6 +2933,9 @@ async function main() {
 
     // 예약 지우기(Item 160 — 총괄 관리자만 · 확인 창 · 실패 셋, inquiry-delete.e2e.mjs)
     await inquiryDeleteScenarios({ scenario, newPage, ref, base: BASE });
+
+    // 예약 숨기기(Item 160 1단계 — 센터 관리자 · 총괄 · 숨긴 예약 보기 · 되돌리기 · 칸 없는 DB · 대시보드 건수 · 늦은 응답, inquiry-hide.e2e.mjs)
+    await inquiryHideScenarios({ scenario, newPage, ref, base: BASE });
   } finally {
     await browser.close();
     server.kill();

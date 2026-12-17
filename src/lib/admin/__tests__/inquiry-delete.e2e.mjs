@@ -1,5 +1,5 @@
 /**
- * 예약 지우기(Item 160 — ../inquiry-delete.ts · ../submissions.ts remove) 가짜 응답 시험. 실제 DB 에 닿지 않는다.
+ * 예약 완전 삭제(Item 160 2단계 — ../inquiry-delete.ts · ../submissions.ts remove) 가짜 응답 시험. 1단계 숨기기는 inquiry-hide.e2e.mjs. 실제 DB 에 닿지 않는다.
  * admin-mock.e2e.mjs 가 같은 미리보기 서버 · 브라우저로 이어서 부른다(CI 의 admin-mock 단계). 일부만: ONLY=예약 지우기.
  * 자료는 scripts/admin-audit/screens.mjs 의 [가짜] 예약(가짜학생 · 가짜둘 …)만 쓴다.
  * DB 두 상태를 모두 본다: 지금 정책 inq_manage(센터 관리자도 자기 센터 지우기 허용 — mock 기본) · 묶음 ID 적용 뒤(지우기는 총괄만 — inquiryDelete 규칙).
@@ -9,7 +9,9 @@ import assert from 'node:assert/strict';
 import { MANAGER, OWNER, checkScreen, mock } from './mock.mjs';
 import { tables } from '../../../../scripts/admin-audit/screens.mjs';
 
-const CONFIRM = (name) => `${name} 님의 예약을 지웁니다. 되돌릴 수 없습니다.`;
+// 확인 창: 이름 · 접수 일시(한국 시간) · "되돌릴 수 없습니다"
+const RECEIVED = { 가짜학생: '2026. 11. 29. 10:00' };
+const CONFIRM = (name) => `${name} 님의 예약(접수 ${RECEIVED[name]})을 완전 삭제합니다.\n되돌릴 수 없습니다.`;
 const AFTER_ID = (a) => a.role === 'owner';
 
 /** 확인 창을 answers 차례로 답하고(true 수락 · false 취소) 글을 모은다 — newPage 의 자동 수락을 끈다 */
@@ -47,7 +49,7 @@ export async function inquiryDeleteScenarios({ scenario, newPage, ref, base }) {
       assert.equal(before, `${t.inquiries.length}건`);
 
       // 맨 아래: 상세(.adm-detail)의 마지막 칸이고, 작은 단추(adm-btn--small) · 위험 색(adm-btn--danger)
-      const btn = dialog.getByRole('button', { name: '이 예약 지우기' });
+      const btn = dialog.getByRole('button', { name: '완전 삭제' });
       assert.equal(await btn.count(), 1);
       assert.equal(await dialog.locator('.adm-detail > :last-child [data-delete-row]').count(), 1, '지우기 단추가 상세 맨 아래가 아님');
       assert.match((await btn.getAttribute('class')) ?? '', /adm-btn--small/);
@@ -62,7 +64,7 @@ export async function inquiryDeleteScenarios({ scenario, newPage, ref, base }) {
 
       await btn.click();
       await page.locator('dialog[open]').waitFor({ state: 'detached' });
-      await page.locator('[data-admin-toast]', { hasText: '가짜학생 님의 예약을 지웠습니다.' }).waitFor();
+      await page.locator('[data-admin-toast]', { hasText: '가짜학생 님의 예약을 완전 삭제했습니다.' }).waitFor();
       await page.locator('.adm-card', { hasText: '가짜학생' }).waitFor({ state: 'detached' });
       assert.equal(await countText(page), `${t.inquiries.length}건`);
       assert.equal(t.inquiries.length, 4, '표에서 한 줄만 빠져야 함');
@@ -77,13 +79,16 @@ export async function inquiryDeleteScenarios({ scenario, newPage, ref, base }) {
     });
   }
 
-  await scenario('예약 지우기 360px 센터 관리자: 기본(총괄 관리자만)에서는 상세에 지우기 단추가 없다', async () => {
+  await scenario('예약 지우기 360px 센터 관리자: 총괄 관리자만이라 상세에 완전 삭제 단추가 없다(숨기기만 있다)', async () => {
     const page = await newPage(360);
     const log = await mock(page, ref, { admin: MANAGER, tables: tables() });
     const dialog = await openDetail(page, base, '가짜둘');
     await dialog.getByRole('button', { name: '메모 저장' }).waitFor();
     assert.equal(await dialog.locator('[data-delete-row], [data-delete-block]').count(), 0);
     assert.equal(await dialog.getByText('지우기', { exact: false }).count(), 0);
+    assert.equal(await dialog.getByText('완전 삭제', { exact: false }).count(), 0, '센터 관리자 화면에 완전 삭제 글이 보임');
+    // 숨기기는 센터 관리자도(자기 센터) — inquiry-hide.e2e.mjs 가 자세히 본다
+    assert.equal(await dialog.locator('[data-hide-row]').count(), 1);
     assert.equal(deletes(log).length, 0);
   });
 
@@ -93,16 +98,16 @@ export async function inquiryDeleteScenarios({ scenario, newPage, ref, base }) {
     await mock(page, ref, { admin: OWNER, tables: t, inquiryDelete: AFTER_ID });
     dialogs(page, [true]);
     const dialog = await openDetail(page, base, '가짜셋');
-    await dialog.getByRole('button', { name: '이 예약 지우기' }).click();
-    await page.locator('[data-admin-toast]', { hasText: '가짜셋 님의 예약을 지웠습니다.' }).waitFor();
+    await dialog.getByRole('button', { name: '완전 삭제' }).click();
+    await page.locator('[data-admin-toast]', { hasText: '가짜셋 님의 예약을 완전 삭제했습니다.' }).waitFor();
     assert.equal(t.inquiries.some((r) => r.id === 'inq-3'), false);
     assert.equal(await countText(page), '4건');
   });
 
   const FAIL = {
-    denied: '지우지 못했습니다. 예약 지우기는 총괄 관리자만 할 수 있습니다.',
+    denied: '삭제하지 못했습니다. 완전 삭제는 총괄 관리자만 할 수 있습니다.',
     gone: '이미 지워진 예약입니다. 목록을 새로 불러왔습니다.',
-    network: '서버에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 누르세요. 지워졌는지는 목록을 새로 불러와 확인하세요.',
+    network: '서버에 연결하지 못했습니다. 인터넷 연결을 확인한 뒤 다시 누르세요. 삭제됐는지는 목록을 새로 불러와 확인하세요.',
   };
   assert.equal(new Set(Object.values(FAIL)).size, 3);
 
@@ -115,13 +120,13 @@ export async function inquiryDeleteScenarios({ scenario, newPage, ref, base }) {
         await mock(page, ref, { admin: OWNER, tables: t, inquiryDelete: () => false });
         dialogs(page, [true]);
         const dialog = await openDetail(page, base, '가짜넷');
-        await dialog.getByRole('button', { name: '이 예약 지우기' }).click();
+        await dialog.getByRole('button', { name: '완전 삭제' }).click();
         const err = dialog.locator('[data-delete-error]:not([hidden])');
         await err.waitFor();
         assert.equal(await err.textContent(), FAIL.denied);
         assert.equal(await err.getAttribute('role'), 'alert');
         assert.equal(t.inquiries.length, 5);
-        assert.equal(await dialog.getByRole('button', { name: '이 예약 지우기' }).isEnabled(), true, '권한 거절 뒤 단추가 꺼짐');
+        assert.equal(await dialog.getByRole('button', { name: '완전 삭제' }).isEnabled(), true, '권한 거절 뒤 단추가 꺼짐');
         await checkScreen(page, `예약 지우기 권한 거절 ${width}`, width);
       }
       // ① 권한 거절 — 42501 오류로 돌아와도 같은 글
@@ -130,7 +135,7 @@ export async function inquiryDeleteScenarios({ scenario, newPage, ref, base }) {
         await mock(page, ref, { admin: OWNER, tables: tables(), reject: ({ table, method }) => (table === 'inquiries' && method === 'DELETE' ? 'permission denied for table inquiries' : null) });
         dialogs(page, [true]);
         const dialog = await openDetail(page, base, '가짜넷');
-        await dialog.getByRole('button', { name: '이 예약 지우기' }).click();
+        await dialog.getByRole('button', { name: '완전 삭제' }).click();
         assert.equal(await dialog.locator('[data-delete-error]:not([hidden])').textContent(), FAIL.denied);
       }
       // ② 이미 지워짐 — 상세를 연 사이 다른 곳에서 지움(0줄 · 다시 읽어도 없음): 단추를 끄고 뒤 목록을 다시 읽는다
@@ -141,7 +146,7 @@ export async function inquiryDeleteScenarios({ scenario, newPage, ref, base }) {
         dialogs(page, [true]);
         const dialog = await openDetail(page, base, '가짜다섯');
         t.inquiries.splice(t.inquiries.findIndex((r) => r.id === 'inq-5'), 1);
-        const btn = dialog.getByRole('button', { name: '이 예약 지우기' });
+        const btn = dialog.getByRole('button', { name: '완전 삭제' });
         await btn.click();
         await dialog.locator('[data-delete-error]:not([hidden])').waitFor();
         assert.equal(await dialog.locator('[data-delete-error]:not([hidden])').textContent(), FAIL.gone);
@@ -157,11 +162,11 @@ export async function inquiryDeleteScenarios({ scenario, newPage, ref, base }) {
         await page.route(/\/rest\/v1\/inquiries\?/, (route) => (route.request().method() === 'DELETE' ? route.abort('failed') : route.fallback()));
         dialogs(page, [true]);
         const dialog = await openDetail(page, base, '가짜둘');
-        await dialog.getByRole('button', { name: '이 예약 지우기' }).click();
+        await dialog.getByRole('button', { name: '완전 삭제' }).click();
         await dialog.locator('[data-delete-error]:not([hidden])').waitFor();
         assert.equal(await dialog.locator('[data-delete-error]:not([hidden])').textContent(), FAIL.network);
         assert.equal(t.inquiries.length, 5);
-        assert.equal(await dialog.getByRole('button', { name: '이 예약 지우기' }).isEnabled(), true);
+        assert.equal(await dialog.getByRole('button', { name: '완전 삭제' }).isEnabled(), true);
         assert.equal(await page.getByText('Failed to fetch', { exact: false }).count(), 0, '영어 원문이 보임');
       }
     });

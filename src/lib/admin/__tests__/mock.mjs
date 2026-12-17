@@ -167,9 +167,12 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-header
  * invite-admin: functions[action](body) 이 본문(HTTP 200), 또는 { http: 상태, body: 본문 } 을 돌려준다(거절 · 보호 응답 흉내).
  * inquiryDelete(admin, row): 예약 지우기(DELETE inquiries, Item 160)를 RLS 가 통과시키는가. 기본은 지금 DB 정책 inq_manage(총괄 관리자 · 자기 센터 관리자),
  *        묶음 ID(supabase/inquiries-delete.sql) 적용 뒤는 (a) => a.role === 'owner'. 막히면 오류 없이 0줄(실제 DB 처럼), 지운 줄은 표에서 뺀다.
+ * inquiryHidden: 예약 숨김 칸(묶음 HV supabase/inquiries-hide.sql — hidden_at · hidden_by)이 DB 에 있는가. 기본 true:
+ *        목록 조회의 hidden_at=is.null · not.is.null 로 거르고, 고칠 때 시각 · 사람을 DB 처럼 적고(hidden_by = 로그인한 관리자), 센터 관리자가 다른 센터 줄을
+ *        고치면 RLS 처럼 오류 없이 0줄. false(묶음 미적용 DB): hidden_at 을 쓰는 조회는 400 42703, HEAD 건수는 400 빈 본문, 고치기는 400 PGRST204.
  * requestedBy: posts_guard 처럼 → pending 으로 바뀔 때 requested_by 를 로그인한 관리자 id 로 적는다(db-rules.mjs — 기본은 적지 않음).
  */
-export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false, missingRpc = [], requestedBy = false, inquiryDelete = null, oauth = null, oauthError = null } = {}) {
+export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false, missingRpc = [], requestedBy = false, inquiryDelete = null, inquiryHidden = true, oauth = null, oauthError = null } = {}) {
   const log = [];
   let tick = 0;
   const files = new Map();
@@ -220,6 +223,15 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     const body = req.postData() ? JSON.parse(req.postData()) : null;
     log.push({ method, table, search: decodeURIComponent(url.search), body });
 
+    // 예약 숨김 칸이 없는 DB(묶음 HV 미적용): 그 칸을 쓰면 PostgREST 와 같은 오류(HEAD 는 본문 없음 — supabase-js 는 빈 글의 오류로 받는다)
+    if (table === 'inquiries' && !inquiryHidden) {
+      const usesSearch = /hidden_(at|by)/.test(decodeURIComponent(url.search));
+      const usesBody = body && typeof body === 'object' && ('hidden_at' in body || 'hidden_by' in body);
+      if (method === 'HEAD' && usesSearch) return route.fulfill({ status: 400, headers: CORS, body: '' });
+      if (method === 'GET' && usesSearch) return route.fulfill({ status: 400, headers: CORS, json: { code: '42703', message: 'column inquiries.hidden_at does not exist', details: null, hint: null } });
+      if (method === 'PATCH' && usesBody) return route.fulfill({ status: 400, headers: CORS, json: { code: 'PGRST204', message: "Could not find the 'hidden_at' column of 'inquiries' in the schema cache", details: null, hint: null } });
+    }
+
     // 9단계 합격 실적 표 · 보기 · 설정(verify/fake-results.mjs)
     if (!url.pathname.includes('/rpc/')) {
       const fixed = resultRest({ method, url, body, accept: req.headers()['accept'] ?? '', prefer: req.headers()['prefer'] ?? '', admin: admin ?? null, tables, now: `2026-12-06T0${Math.min(9, ++tick)}:15:00Z` });
@@ -261,9 +273,13 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
       if (method === 'PATCH' && base) {
         for (const [k, v] of url.searchParams) {
           if (k === 'id' || k === 'select') continue;
+          const have = base[k] === undefined || base[k] === null ? null : String(base[k]);
+          if (v === 'not.is.null') {
+            if (have === null) return none();
+            continue;
+          }
           const want = v.startsWith('eq.') ? v.slice(3) : v === 'is.null' ? null : undefined;
           if (want === undefined) continue;
-          const have = base[k] === undefined || base[k] === null ? null : String(base[k]);
           if (have !== want) return none();
         }
       }
@@ -303,6 +319,17 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
         const gone = base && admin && rule(admin, base) ? list.splice(list.indexOf(base), 1) : [];
         return url.searchParams.has('select') ? reply(gone.map((r) => ({ id: r.id }))) : route.fulfill({ status: 204, body: '' });
       }
+      // 예약 고치기(숨기기 포함): RLS(can_manage) — 센터 관리자가 다른 센터 줄이면 오류 없이 0줄. 숨긴 시각 · 사람은 DB 트리거(inquiries_hidden_stamp)처럼 적는다
+      if (method === 'PATCH' && table === 'inquiries' && !base) return none();   // 없는 줄(이미 지워짐)은 0줄
+      if (method === 'PATCH' && table === 'inquiries' && base && body) {
+        if (admin?.role === 'manager' && admin.center_id !== base.center_id) return none();
+        if ('hidden_at' in body || 'hidden_by' in body) {
+          const wasHidden = base.hidden_at != null;
+          if (body.hidden_at === null) Object.assign(body, { hidden_by: null });
+          else if ('hidden_at' in body && !wasHidden) Object.assign(body, { hidden_at: now, hidden_by: admin?.id ?? null });
+          else Object.assign(body, { hidden_at: base.hidden_at ?? null, hidden_by: base.hidden_by ?? null });
+        }
+      }
       if (method === 'DELETE') {
         if (base && GUARDED.has(table)) list.splice(list.indexOf(base), 1);
         return route.fulfill({ status: 204, body: '' });
@@ -339,6 +366,10 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     // 원본 기록(post_sources)은 글 1건씩 읽는다(post_id=eq.…)
     const pidq = url.searchParams.get('post_id');
     if (pidq?.startsWith('eq.')) rows = rows.filter((r) => String(r.post_id) === pidq.slice(3));
+    // 예약 숨김(묶음 HV): 목록은 hidden_at=is.null(보이는 예약) · not.is.null(숨긴 예약)으로 거른다. 줄에 칸이 없으면 보이는 예약
+    const hq = table === 'inquiries' ? url.searchParams.get('hidden_at') : null;
+    if (hq === 'is.null') rows = rows.filter((r) => r.hidden_at == null);
+    else if (hq === 'not.is.null') rows = rows.filter((r) => r.hidden_at != null);
     const evq = url.searchParams.get('event_id');
     if (evq?.startsWith('eq.')) rows = rows.filter((r) => String(r.event_id) === evq.slice(3));
     else if (evq?.startsWith('in.')) rows = rows.filter((r) => inList(evq).includes(String(r.event_id)));
