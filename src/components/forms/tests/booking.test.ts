@@ -108,6 +108,8 @@ test('예약 검증: 설명회는 설명회 선택 필수, 희망 일시는 받�
   assert.deepEqual(validateInquiry({ ...event, event_id: 'e1' }, TODAY, CENTERS), {});
   // 설명회 참석은 관심 분야를 받지 않으므로(칸 숨김) 검사도 하지 않는다(원장님 결정 2026-12-14)
   assert.deepEqual(validateInquiry({ ...event, event_id: 'e1', interests: ['기타'], interest_other: 'x'.repeat(101) }, TODAY, CENTERS), {});
+  // 설명회 참석은 과목도 받지 않는다(칸 숨김 — 행사가 주제를 정한다, live-ui-audit U2)
+  assert.deepEqual(validateInquiry({ ...event, event_id: 'e1', subject: '' }, TODAY, CENTERS), {});
 });
 
 test('예약 검증: 상담은 상담 방식 필수, 과목은 받지 않음(원장님 결정 2026-12-14)', () => {
@@ -143,6 +145,7 @@ test('예약 행: 종류에 맞지 않는 칸은 null, 연락처는 숫자만, s
   assert.equal(event.event_id, 'e1');
   assert.equal(event.preferred_date, null);
   assert.equal(event.preferred_time, null);
+  assert.equal(event.subject, null, '설명회 참석은 과목을 보내지 않음(기본값 수학이 남아 있어도)');
   assert.equal(toInquiryRow({ ...base, kind: 'event', event_id: 'e1', interests: ['수학 교과'] }).message, null, '설명회 참석은 관심 분야를 보내지 않음');
   assert.equal(toInquiryRow({ ...base, interests: [] }).message, null, '고른 것이 없으면 null');
   assert.equal(toInquiryRow({ ...base, interests: ['과학 사고력', '수학 교과'] }).message, '관심 분야: 수학 교과, 과학 사고력');

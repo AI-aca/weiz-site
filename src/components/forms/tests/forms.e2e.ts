@@ -263,6 +263,7 @@ test('설명회 참석: 다가오는 설명회 선택, 희망 일시 칸 숨김'
   assert.match(optionText, new RegExp(`^${when} · 가짜 설명회$`));
   assert.doesNotMatch(optionText, /오전|오후/);
   assert.equal(await page.locator('[data-booking-form] [name="preferred_date"]').isHidden(), true);
+  assert.equal(await page.locator('[data-booking-form] [name="subject"]').isHidden(), true, '설명회 참석에는 과목 칸 없음(live-ui-audit U2)');
   // 고른 설명회 줄(점검 M6): 고르기 전에는 숨김, 고르면 이름 · 일시(해 포함, 끝 시각) · 장소
   const pick = page.locator('[data-booking-form] [data-event-pick]');
   assert.equal(await pick.isHidden(), true);
@@ -283,6 +284,7 @@ test('설명회 참석: 다가오는 설명회 선택, 희망 일시 칸 숨김'
   assert.equal(body.center_id, 'gimpo');
   assert.equal(body.preferred_date, null);
   assert.equal(body.preferred_time, null);
+  assert.equal(body.subject, null, '설명회 참석은 과목을 보내지 않음(숨은 칸의 기본값 수학도)');
   await page.context().close();
 });
 
@@ -510,11 +512,12 @@ test('세 예약 화면: 종류마다 보이는 칸 이름 목록 · 순서 · �
     assert.deepEqual(first.steps, kind === 'test' ? ['01', '02', '03'] : ['01', '02'], `${kind}: 순서 단계`);
   }
   assert.ok(seen.consult['/'].labels.includes('상담 방식'));
-  // 관심 분야: 진단 테스트 · 상담만(설명회 참석은 칸 · 동의문 수집 항목 모두 숨김), 과목: 상담에는 없음(원장님 결정 2026-12-14)
+  // 관심 분야: 진단 테스트 · 상담만(설명회 참석은 칸 · 동의문 수집 항목 모두 숨김), 과목: 진단 테스트만(상담 — 원장님 결정 2026-12-14, 설명회 참석 — live-ui-audit U2)
   assert.ok(seen.test['/'].labels.includes('관심 분야') && seen.consult['/'].labels.includes('관심 분야'));
   assert.ok(!seen.event['/'].labels.includes('관심 분야'));
-  assert.ok(seen.test['/'].labels.includes('과목') && seen.event['/'].labels.includes('과목'));
+  assert.ok(seen.test['/'].labels.includes('과목'));
   assert.ok(!seen.consult['/'].labels.includes('과목'), '상담에는 과목 칸 없음');
+  assert.ok(!seen.event['/'].labels.includes('과목'), '설명회 참석에는 과목 칸 없음');
   assert.ok(!seen.test['/'].labels.includes('궁금한 점'), '궁금한 점 글 칸은 없앰');
   // 보이는 칸 = 동의문 수집 항목(채점 #151): 보이는 칸 이름 전체에서 개인정보가 아닌 칸(예약 내용 고르기)만 빼고 나머지를 모두 견준다.
   // 양식에 개인정보 칸이 새로 생기면(동의문을 고치지 않으면) 여기서 떨어진다. "(선택)" 표시 칸은 선택 줄로.
@@ -560,6 +563,9 @@ test('세 예약 화면: 참석이면 제목 "참석 예약" · 학부모 연락
         const sec = document.querySelector('#reserve')!;
         const form = sec.querySelector('[data-booking-form]')!.getBoundingClientRect();
         const phone = sec.querySelector('[name="parent_phone"]')!.closest('.bf-field')!.getBoundingClientRect();
+        const center = sec.querySelector('[name="center_id"]')!.closest('.bf-field')!.getBoundingClientRect();
+        const student = sec.querySelector('[name="student_name"]')!.closest('.bf-field')!.getBoundingClientRect();
+        const school = sec.querySelector('[name="school"]')!.closest('.bf-pair')!.getBoundingClientRect();
         const other = sec.querySelector<HTMLInputElement>('[name="interest_other"]')!;
         return {
           // 보이는 제목 글(숨은 span 뺌, <br> 은 띄어쓰기) — 통합 메인은 나타나기 움직임 전이라 innerText 를 쓰지 않는다
@@ -570,6 +576,10 @@ test('세 예약 화면: 참석이면 제목 "참석 예약" · 학부모 연락
             .replace(/\s+/g, ' ')
             .trim(),
           phoneFull: Math.abs(phone.width - form.width) < 1,
+          // 설명회 참석이면 센터의 짝(과목)이 숨으므로 센터가 한 줄 전체(live-ui-audit U2)
+          centerFull: Math.abs(center.width - form.width) < 1,
+          // 학생 이름 | 학교 · 학년은 늘 같은 줄 2열
+          studentPair: Math.round(student.top) === Math.round(school.top) && student.width < form.width / 2 + 1,
           placeholder: other.placeholder,
           otherName: other.labels?.[0]?.textContent ?? '',
         };
@@ -584,7 +594,7 @@ test('세 예약 화면: 참석이면 제목 "참석 예약" · 학부모 연락
   }
   const [first, ...rest] = pages.map((p) => seen[p]);
   for (const [i, s] of rest.entries()) assert.deepEqual(s, first, `${pages[i + 1]} 이 ${pages[0]} 와 다름`);
-  const [start, event, consult, back] = first as { title: string; phoneFull: boolean; placeholder: string; otherName: string }[];
+  const [start, event, consult, back] = first as { title: string; phoneFull: boolean; centerFull: boolean; studentPair: boolean; placeholder: string; otherName: string }[];
   assert.equal(start.title, '진단 테스트 · 상담 예약');
   assert.equal(event.title, '참석 예약', '참석이면 글 속 예약 창과 같은 제목');
   assert.equal(consult.title, '진단 테스트 · 상담 예약', '되돌리면 원래 제목');
@@ -593,6 +603,11 @@ test('세 예약 화면: 참석이면 제목 "참석 예약" · 학부모 연락
   assert.equal(event.phoneFull, true, '참석: 학부모 연락처 한 줄 전체(오른쪽 반 빈 줄 없음)');
   assert.equal(consult.phoneFull, false);
   assert.equal(back.phoneFull, false);
+  assert.equal(start.centerFull, false, '진단 테스트: 센터 | 과목 짝');
+  assert.equal(event.centerFull, true, '참석: 과목이 숨어 센터 한 줄 전체(오른쪽 반 빈칸 없음)');
+  assert.equal(consult.centerFull, false, '상담: 센터 | 상담 방식 짝');
+  assert.equal(back.centerFull, false);
+  for (const [i, r] of [start, event, consult, back].entries()) assert.equal(r.studentPair, true, `${i}: 학생 이름 | 학교 · 학년 2열`);
   assert.equal(start.placeholder, '기타 관심 분야(100자 이내)', '기타 글 칸에 보이는 안내');
   assert.equal(start.placeholder, start.otherName, '보이는 안내 = 낭독기 이름');
 });
@@ -606,7 +621,12 @@ test('/reserve/?type=event 로 바로 열면 처음부터 제목 · 탭 제목�
   assert.equal(await title(), '참석 예약');
   assert.match(await page.title(), /^참석 예약 \| /);
   assert.equal(await page.locator('#reserve [name="parent_phone"]').evaluate((el) => el.closest('.bf-field')!.classList.contains('bf-full')), true);
+  // 빌드 HTML 그대로(스크립트가 바꾸기 전에도): 과목 숨김 · 센터 한 줄 전체
+  assert.equal(await page.locator('#reserve [name="subject"]').isHidden(), true);
+  assert.equal(await page.locator('#reserve [name="center_id"]').evaluate((el) => el.closest('.bf-field')!.classList.contains('bf-full')), true);
   await page.selectOption('#reserve [data-booking-form] [name="kind"]', 'test');
+  assert.equal(await page.locator('#reserve [name="subject"]').isVisible(), true, '진단 테스트로 바꾸면 과목 칸');
+  assert.equal(await page.locator('#reserve [name="center_id"]').evaluate((el) => el.closest('.bf-field')!.classList.contains('bf-full')), false);
   assert.equal(await title(), '진단 테스트 · 상담 예약');
   assert.match(await page.title(), /^진단 테스트 · 상담 예약 \| /);
   await page.context().close();

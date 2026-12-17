@@ -100,7 +100,8 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
       <FieldError name="kind" id={err('kind')} />
     </div>
 
-    <div class="bf-field">
+    {/* 설명회 참석은 짝(과목)이 숨으므로 768px+ 에서도 한 줄 전체(data-full-when — booking-client 가 종류에 따라 바꾼다) */}
+    <div class:list={['bf-field', initialKind === 'event' && 'bf-full']} data-full-when="event">
       <label class="bf-label" for={f('center_id')}>센터</label>
       <select class="bf-input" id={f('center_id')} name="center_id" required aria-describedby={err('center_id')}>
         <option value="" selected={!preset}>
@@ -117,8 +118,8 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
       <FieldError name="center_id" id={err('center_id')} />
     </div>
 
-    {/* 상담 예약은 과목을 받지 않는다(원장님 결정 2026-12-14) */}
-    <div class="bf-field" data-when="notconsult" hidden={initialKind === 'consult'}>
+    {/* 과목은 진단 테스트만 받는다 — 상담(원장님 결정 2026-12-14) · 설명회 참석(행사가 주제를 정한다, live-ui-audit U2)은 받지 않는다 */}
+    <div class="bf-field" data-when="test" hidden={initialKind !== 'test'}>
       <label class="bf-label" for={f('subject')}>과목</label>
       <select class="bf-input" id={f('subject')} name="subject" required aria-describedby={err('subject')}>
         {SUBJECT_OPTIONS.map((o) => <option value={o.value}>{o.label}</option>)}
@@ -127,7 +128,7 @@ const homeHref = fixed ? centerPath(fixed.id) : '/';
     </div>
 
     {/* 칸 차례: 종류 → 센터 → 과목 → 설명회(센터를 골라야 그 센터 설명회를 불러온다 — 안내 글과 같은 차례, 최종 점검 2부 A 감점 1, 2026-12-16).
-        설명회 칸(한 줄 전체)을 센터 · 과목 짝 뒤에 두어 768px+ 의 두 칸 짝(센터 | 과목, 이름 | 학교 · 학년)은 그대로 */}
+        설명회 칸(한 줄 전체)을 센터 · 과목 짝 뒤에 두어 768px+ 의 두 칸 짝(센터 | 과목 · 상담 방식, 이름 | 학교 · 학년)은 그대로. 설명회 참석이면 센터가 한 줄 전체 */}
     <div class="bf-field bf-full" data-when="event" hidden={initialKind !== 'event'}>
       <label class="bf-label" for={f('event_id')}>설명회·간담회 선택</label>
       <select

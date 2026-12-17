@@ -216,8 +216,8 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
   hideField(form, 'kind');
   for (const el of form.querySelectorAll<HTMLElement>('[data-when]')) {
     const when = el.dataset.when;
-    el.hidden =
-      when === 'schedule' || when === 'notevent' ? kind === 'event' : when === 'notconsult' ? kind === 'consult' : when !== kind || when === 'event';
+    // 과목(test)은 진단 테스트만 — 설명회 참석 · 상담에는 받지 않는다
+    el.hidden = when === 'schedule' || when === 'notevent' ? kind === 'event' : when !== kind || when === 'event';
     // 설명회 고르기 칸은 미리 채워 숨긴다(고칠 수 없는 칸 — 오류는 양식 위 안내로)
     if (when === 'event') el.dataset.pmrHidden = '';
   }
@@ -235,10 +235,12 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
   if (centerControl && fixedCenter) {
     centerControl.value = fixedCenter;
     hideField(form, 'center_id');
-    // 센터 | 짝(과목, 상담이면 상담 방식)에서 센터가 빠지면 그 짝이 다음 짝(학생 이름 | 학교 · 학년)을 밀지 않게 한 줄 전체로
+    // 센터 | 짝(진단 테스트면 과목, 상담이면 상담 방식)에서 센터가 빠지면 그 짝이 다음 짝(학생 이름 | 학교 · 학년)을 밀지 않게 한 줄 전체로.
+    // 설명회 참석은 짝이 없다(과목 · 설명회 · 방식 모두 숨음) — 학생 이름까지 가서 붙이면 이름 | 학교 · 학년 짝이 깨지므로 멈춘다
+    const studentField = control(form, 'student_name')?.closest('.bf-field');
     let next = control(form, 'center_id')?.closest('.bf-field')?.nextElementSibling;
-    while (next && (next.hasAttribute('hidden') || !next.classList.contains('bf-field'))) next = next.nextElementSibling;
-    next?.classList.add('bf-full');
+    while (next && next !== studentField && (next.hasAttribute('hidden') || !next.classList.contains('bf-field'))) next = next.nextElementSibling;
+    if (next && next !== studentField) next.classList.add('bf-full');
     const name = centers.find((c) => c.id === fixedCenter)?.name ?? '';
     const strong = make('strong', {}, name);
     lead.replaceChildren(strong, `${euroRo(name)} 예약됩니다. 회원가입 없이 예약하고, 센터에서 확정 연락을 드립니다.`);

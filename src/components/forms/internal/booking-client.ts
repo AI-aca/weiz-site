@@ -206,11 +206,10 @@ function init(root: HTMLElement): void {
     const kind = kindSelect?.value ?? 'test';
     for (const el of form.querySelectorAll<HTMLElement>('[data-when]')) {
       const when = el.dataset.when;
-      // schedule(희망 날짜 · 시간) · notevent(관심 분야, 동의문의 그 수집 항목)는 설명회 참석이 아닐 때만, notconsult(과목)는 상담이 아닐 때만
-      el.hidden =
-        when === 'schedule' || when === 'notevent' ? kind === 'event' : when === 'notconsult' ? kind === 'consult' : when !== kind;
+      // schedule(희망 날짜 · 시간) · notevent(관심 분야, 동의문의 그 수집 항목)는 설명회 참석이 아닐 때만, 나머지(test 과목 · consult 방식 · event 설명회)는 그 종류일 때만
+      el.hidden = when === 'schedule' || when === 'notevent' ? kind === 'event' : when !== kind;
     }
-    // 설명회 참석은 학부모 연락처의 짝(희망 날짜)이 숨으므로 한 줄 전체로
+    // 설명회 참석은 센터의 짝(과목) · 학부모 연락처의 짝(희망 날짜)이 숨으므로 한 줄 전체로
     for (const el of form.querySelectorAll<HTMLElement>('[data-full-when]')) el.classList.toggle('bf-full', el.dataset.fullWhen === kind);
     // 양식을 둘러싼 예약 구역(ReserveSection)의 순서 단계 중 종류에 매인 것(03 은 진단 테스트만)
     const section = root.closest('[data-reserve-section]');
