@@ -128,5 +128,5 @@ test('화면 연결: 글 화면(정적 · 대체 주소) · 바로 보기 창은
   const dash = src('src/lib/admin/screens/dashboard.ts');
   assert.match(dash, /readTopViews\(ctx\.supabase, ctx\.scope\)/);
   assert.match(dash, /'조회수 많은 글'/);
-  assert.match(dash, /notice\('조회수가 쌓인 글이 아직 없습니다\.'\)/);
+  assert.match(dash, /notice\(emptyText\('조회수가 쌓인 글', false\)\)/, '빈 목록 문구는 D8 꼴(dom.ts emptyText)');
 });

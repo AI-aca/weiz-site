@@ -8,7 +8,7 @@
  *   원장님은 머리글 센터 선택을 따르고(전체면 통합 글 포함 모두), 운영실은 자기 센터 글만(RLS 도 같은 범위). 위 요약 칸 수는 그대로.
  */
 import type { AdminContext } from '../boot';
-import { errorText, formatDateTime, h, notice } from '../dom';
+import { emptyText, errorText, formatDateTime, h, notice } from '../dom';
 import { centerReviewCounts, loadQueue, queueCard } from '../review-queue';
 import { readTopViews, viewsCount, type TopView } from '../post-views';
 import { POST_TYPE_LABEL, type PostType } from '../../posts';
@@ -91,7 +91,7 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
   if (top.error) {
     viewsBox.append(notice(`조회수를 불러오지 못했습니다. ${errorText(top.error)}`, 'error'));
   } else if (top.items.length === 0) {
-    viewsBox.append(notice('조회수가 쌓인 글이 아직 없습니다.'));
+    viewsBox.append(notice(emptyText('조회수가 쌓인 글', false)));
   } else {
     viewsBox.append(h('ul', { class: 'adm-list' }, top.items.map((item) => viewCard(item, ctx))));
   }

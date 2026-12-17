@@ -803,7 +803,7 @@ async function main() {
         await mock(empty, ref, { admin: OWNER, tables: { posts } });
         await empty.goto(`${BASE}/admin/`);
         await empty.locator('[data-dashboard-views] .adm-notice').waitFor();
-        assert.equal(await empty.locator('[data-dashboard-views] .adm-notice').textContent(), '조회수가 쌓인 글이 아직 없습니다.');
+        assert.equal(await empty.locator('[data-dashboard-views] .adm-notice').textContent(), '아직 조회수가 쌓인 글이 없습니다.');
         await empty.screenshot({ path: path.join(PV_SHOTS, `admin-dashboard-views-empty-${width}.png`), fullPage: true });
         await checkScreen(empty, `대시보드 조회수 빈 상태 ${width}`, width);
         await empty.context().close();
