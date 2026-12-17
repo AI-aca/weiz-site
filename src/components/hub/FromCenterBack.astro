@@ -22,37 +22,35 @@ const labels = centerBackLabels(await getCenters());
   </p>
 </div>
 <script is:inline>
-  (function () {
-    var box = document.currentScript && document.currentScript.previousElementSibling;
+  (() => {
+    const box = document.currentScript?.previousElementSibling;
     if (!box) return;
-    var labels = JSON.parse(box.getAttribute('data-centers') || '{}');
-    var key = box.getAttribute('data-key');
-    var has = function (id) {
-      return typeof id === 'string' && Object.prototype.hasOwnProperty.call(labels, id);
-    };
-    var store = null;
+    const labels = JSON.parse(box.getAttribute('data-centers') || '{}');
+    const key = box.getAttribute('data-key');
+    const has = (v) => typeof v === 'string' && Object.prototype.hasOwnProperty.call(labels, v);
+    let store = null;
     try {
       store = window.sessionStorage;
-    } catch (e) {
+    } catch {
       store = null;
     }
-    var id = null;
-    var ref = null;
+    let ref = null;
     try {
       ref = document.referrer ? new URL(document.referrer) : null;
-    } catch (e) {
+    } catch {
       ref = null;
     }
+    let id = null;
     if (ref && ref.origin === location.origin) {
-      var first = ref.pathname.split('/')[1];
+      const first = ref.pathname.split('/')[1];
       if (has(first)) id = first;
-      else if (ref.pathname.indexOf('/admission/') === 0 && store) id = store.getItem(key);
+      else if (ref.pathname.startsWith('/admission/') && store) id = store.getItem(key);
     }
     if (!has(id)) id = null;
     try {
       if (store && id) store.setItem(key, id);
       else if (store) store.removeItem(key);
-    } catch (e) {
+    } catch {
       // 기억하지 못해도 이 화면의 줄은 그린다
     }
     if (!id) return;
