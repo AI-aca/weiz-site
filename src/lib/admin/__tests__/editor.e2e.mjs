@@ -780,7 +780,7 @@ async function main() {
         const login = await newPage(width, { height: 800 });
         await login.route(api(), (r) => r.fulfill({ json: {} }));
         await login.goto(`${BASE}/admin/login/`);
-        const box = await login.locator('[data-login-form]').boundingBox();
+        const box = await login.locator('[data-login-start]').boundingBox();
         if (width === 1440) {
           assert.ok(box.width >= 400, `로그인 폼 폭 ${box.width}`);
           assert.ok(Math.abs(box.x + box.width / 2 - 720) < 40, '로그인 폼이 가운데가 아닙니다');

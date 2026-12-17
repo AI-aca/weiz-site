@@ -2501,6 +2501,30 @@ const { title, active, bare = false } = Astro.props;
     align-items: flex-end;
   }
 
+  /* 관리자 계정 카드의 권한 · 소속 센터 고르기(휴대폰 한 줄에 하나, 넓은 화면 둘) */
+  .adm-card__fields {
+    display: grid;
+    gap: 8px 12px;
+    margin-top: 12px;
+  }
+
+  .adm-card__fields .adm-field {
+    margin: 0;
+  }
+
+  @media (min-width: 768px) {
+    .adm-card__fields {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  /* 관리자 계정: 승인 대기 요청이 1건 이상이면 맨 위 칸을 강조 */
+  .adm-section--alert {
+    padding: 16px;
+    border: 1px solid var(--c-ink);
+    border-left: 4px solid var(--c-accent);
+  }
+
   .adm-badges {
     display: flex;
     flex-wrap: wrap;
@@ -3314,18 +3338,13 @@ const { title, active, bare = false } = Astro.props;
     max-width: 420px;
   }
 
-  .adm-auth details {
-    margin-top: 24px;
-    border-top: 1px solid var(--c-line);
+  /* 권한 요청 화면의 [다른 계정으로 로그인] — 요청 단추와 붙지 않게 */
+  .adm-auth__other {
+    margin-top: 12px;
   }
 
-  /* 접힌 칸 여는 글(.adm-fold > summary)과 같은 굵기 */
-  .adm-auth summary {
-    display: flex;
-    align-items: center;
-    min-height: var(--tap);
-    font-weight: 500;
-    cursor: pointer;
+  .adm-auth__note {
+    margin-top: 24px;
   }
 
   @media (min-width: 768px) {

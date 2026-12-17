@@ -244,11 +244,11 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
   }
 
   function introText(): string {
-    if (type === 'admission') return '입시정보는 통합 메인과 /admission/ 에 보입니다. 통합 관리자만 씁니다.';
+    if (type === 'admission') return '입시정보는 통합 메인과 /admission/ 에 보입니다. 총괄 관리자만 씁니다.';
     if (type === 'notice') {
       return ctx.isOwner
         ? '센터를 "통합"으로 고르면 통합 메인과 5개 센터 공지사항에 함께 보입니다.'
-        : '우리 센터 공지사항에 보입니다. 통합 공지는 통합 관리자가 씁니다.';
+        : '우리 센터 공지사항에 보입니다. 통합 공지는 총괄 관리자가 씁니다.';
     }
     return '센터 메인의 "센터 이야기" 칸과 목록에 보입니다. 학생이 드러나는 글(내신 우수자)은 본인·학부모 동의를 받은 뒤 공개합니다.';
   }

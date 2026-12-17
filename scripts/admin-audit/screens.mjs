@@ -59,9 +59,12 @@ export function tables() {
 export const ACCOUNTS = {
   list: () => ({
     admins: [
-      { ...OWNER, created_at: null, last_sign_in_at: '2026-11-29T00:00:00Z', invited_at: null, confirmed: true, disabled: false },
-      { ...MANAGER, created_at: null, last_sign_in_at: null, invited_at: '2026-11-28T00:00:00Z', confirmed: false, disabled: false },
+      { ...OWNER, created_at: null, last_sign_in_at: '2026-11-29T00:00:00Z', is_master: false, is_active: true, disabled: false },
+      { ...MANAGER, created_at: null, last_sign_in_at: null, is_master: false, is_active: true, disabled: false },
     ],
+    // Google 권한 승인(Item 149): 승인 대기 요청 · 사전 등록(첫 로그인 전)
+    pending: [{ email: 'req@example.test', name: '[가짜] 요청 강사', role: null, center_id: null, created_at: '2026-12-16T01:00:00Z', updated_at: '2026-12-16T01:00:00Z' }],
+    pre_approved: [{ email: 'pre@example.test', name: '[가짜] 사전 실장', role: 'manager', center_id: 'cheongna', created_at: '2026-12-15T01:00:00Z', updated_at: '2026-12-15T01:00:00Z' }],
   }),
 };
 
@@ -70,8 +73,7 @@ export const ACCOUNTS = {
  * centers: centers 표를 바꿀 때(센터 정보).
  */
 export const SCREENS = [
-  { key: 'login', name: '로그인', path: '/admin/login/', roles: [null], ready: 'form' },
-  { key: 'reset', name: '비밀번호 재설정', path: '/admin/reset/', roles: [null], ready: 'main' },
+  { key: 'login', name: '로그인', path: '/admin/login/', roles: [null], ready: '[data-login-google]' },
   { key: 'dashboard', name: '첫 화면', path: '/admin/', roles: ['manager', 'owner'], ready: '.adm-stat' },
   { key: 'inquiries', name: '예약함 목록', path: '/admin/inquiries/', roles: ['manager', 'owner'], ready: '.adm-card' },
   // 재작업 2: 예약 상세 — 연락함 · 예약확정 · 취소(새 예약은 inquiry-detail, 완료는 inquiry-detail-event)
@@ -141,7 +143,6 @@ export const SCREENS = [
   { key: 'accounts', name: '관리자 계정', path: '/admin/accounts/', roles: ['owner'], ready: '.adm-card' },
 
   // ── 재작업 1: 보지 못한 화면 ─────────────────────────────
-  { key: 'reset-link', name: '비밀번호 재설정(메일 링크로 들어옴)', path: '/admin/reset/', roles: ['manager'], ready: '[data-newpw-form]:not([hidden])' },
   {
     key: 'inquiry-detail-event', name: '예약 상세(설명회 참석)', path: '/admin/inquiries/', roles: ['manager'], ready: '.adm-card',
     open: async (page) => {
@@ -267,9 +268,9 @@ export const SCREENS = [
     },
   },
   {
-    key: 'accounts-error', error: 'field', name: '관리자 초대(칸 오류)', path: '/admin/accounts/', roles: ['owner'], ready: '.adm-card',
+    key: 'accounts-error', error: 'field', name: 'Google 계정 사전 등록(칸 오류)', path: '/admin/accounts/', roles: ['owner'], ready: '.adm-card',
     open: async (page) => {
-      await page.getByRole('button', { name: '초대 메일 보내기' }).click();
+      await page.getByRole('button', { name: '사전 등록' }).click();
       await page.locator('.adm-form__error:not([hidden])').waitFor();
     },
   },
@@ -289,61 +290,8 @@ export const SCREENS = [
     key: 'long-word-events', name: '설명회 목록(긴 영문 한 낱말 제목)', path: '/admin/events/', roles: ['manager'], ready: '.adm-card',
     tables: (t) => t.events.unshift({ ...EVENTS[1], id: 'ev-9', title: LONG_WORD, location: LONG_WORD }),
   },
-  {
-    key: 'reset-link-error', error: 'field', name: '비밀번호 재설정(칸 오류)', path: '/admin/reset/', roles: ['manager'], ready: '[data-newpw-form]:not([hidden])',
-    open: async (page) => {
-      await page.getByLabel('새 비밀번호 (필수)', { exact: true }).fill('short');
-      await page.getByLabel('새 비밀번호 확인').fill('short');
-      await page.getByRole('button', { name: '비밀번호 저장' }).click();
-      await page.getByText('비밀번호는 10자 이상이어야 합니다.').first().waitFor();
-    },
-  },
   // ── 오류 장면(관리자 입력 화면 오류 통일, 2026-12-15): 빈 채 · 틀린 값 저장(error: 'field'), 서버 거절(error: 'server') ──
   // 휴대폰 폭은 360×640 으로 연다(harness.mjs). 규칙: same-rules.mjs checkErrors
-  {
-    key: 'login-error', error: 'field', name: '로그인(빈 채)', path: '/admin/login/', roles: [null], ready: 'form',
-    open: async (page) => {
-      await page.locator('[data-login-submit]').click();
-      await page.locator('[data-login-message]:not([hidden])').waitFor();
-    },
-  },
-  {
-    key: 'login-server', error: 'server', name: '로그인(틀린 비밀번호)', path: '/admin/login/', roles: [null], ready: 'form',
-    before: (page) => page.route(/\/auth\/v1\/token/, (route) => route.fulfill({ status: 400, json: { error: 'invalid_grant', error_description: 'Invalid login credentials' } })),
-    open: async (page) => {
-      await page.locator('#login-email').fill('manager@example.test');
-      await page.locator('#login-password').fill('wrong-password-1');
-      await page.locator('[data-login-submit]').click();
-      await page.getByText('이메일 또는 비밀번호가 맞지 않습니다.').waitFor();
-    },
-  },
-  {
-    key: 'login-reset-error', error: 'field', name: '비밀번호 재설정 메일(빈 채)', path: '/admin/login/', roles: [null], ready: 'form',
-    open: async (page) => {
-      await page.locator('summary', { hasText: '비밀번호를 잊었습니다' }).click();
-      await page.getByRole('button', { name: '재설정 메일 보내기' }).click();
-      await page.locator('#reset-email[aria-invalid="true"], [data-reset-message]:not([hidden])').first().waitFor();
-    },
-  },
-  {
-    key: 'reset-link-mismatch', error: 'field', name: '비밀번호 재설정(두 비밀번호 다름)', path: '/admin/reset/', roles: ['manager'], ready: '[data-newpw-form]:not([hidden])',
-    open: async (page) => {
-      await page.getByLabel('새 비밀번호 (필수)', { exact: true }).fill('long-enough-1');
-      await page.getByLabel('새 비밀번호 확인').fill('long-enough-2');
-      await page.getByRole('button', { name: '비밀번호 저장' }).click();
-      await page.getByText('두 비밀번호가 같지 않습니다.').first().waitFor();
-    },
-  },
-  {
-    key: 'reset-link-server', error: 'server', name: '비밀번호 재설정(서버 거절)', path: '/admin/reset/', roles: ['manager'], ready: '[data-newpw-form]:not([hidden])',
-    before: (page) => page.route(/\/auth\/v1\/user/, (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 422, json: { code: 422, msg: 'Password is known to be weak' } }) : route.fallback())),
-    open: async (page) => {
-      await page.getByLabel('새 비밀번호 (필수)', { exact: true }).fill('long-enough-1');
-      await page.getByLabel('새 비밀번호 확인').fill('long-enough-1');
-      await page.getByRole('button', { name: '비밀번호 저장' }).click();
-      await page.locator('[data-newpw-message]:not([hidden])').waitFor();
-    },
-  },
   {
     key: 'notice-new-server', error: 'server', name: '공지 글쓰기(서버 거절)', path: '/admin/notices/#new', roles: ['manager'], ready: '[data-post-actions]',
     before: (page) => failWrite(page, 'posts'),
@@ -416,23 +364,24 @@ export const SCREENS = [
     },
   },
   {
-    key: 'accounts-server', error: 'server', name: '관리자 초대(서버 거절)', path: '/admin/accounts/', roles: ['owner'], ready: '.adm-card',
-    before: (page) => failFunction(page, 'invite', '이미 등록된 이메일입니다.'),
+    key: 'accounts-server', error: 'server', name: 'Google 계정 사전 등록(서버 거절)', path: '/admin/accounts/', roles: ['owner'], ready: '.adm-card',
+    before: (page) => failFunction(page, 'pre_approve', '이미 관리자인 Google 계정입니다.'),
     open: async (page) => {
-      await page.getByLabel('이메일').first().fill('new@example.test');
-      await page.getByLabel('이름(화면 표시용)').fill('[가짜] 새 실장');
-      await page.locator('form select').first().selectOption('songdo');
-      await page.getByRole('button', { name: '초대 메일 보내기' }).click();
+      const form = page.locator('[data-pre-form]');
+      await form.getByLabel('Google 계정 이메일').fill('new@example.test');
+      await form.getByLabel('이름(화면 표시용)').fill('[가짜] 새 실장');
+      await form.getByLabel('소속 센터(센터 관리자만)').selectOption('songdo');
+      await page.getByRole('button', { name: '사전 등록' }).click();
       await page.locator('.adm-form__error:not([hidden])').waitFor();
     },
   },
   {
-    key: 'account-center-server', error: 'server', name: '관리자 계정 센터 변경(서버 거절)', path: '/admin/accounts/', roles: ['owner'], ready: '.adm-card',
+    key: 'account-center-server', error: 'server', name: '관리자 계정 권한 저장(서버 거절)', path: '/admin/accounts/', roles: ['owner'], ready: '.adm-card',
     before: (page) => failFunction(page, 'update', '[가짜] 센터를 바꾸지 못했습니다.'),
     open: async (page) => {
-      const card = page.locator('.adm-card', { hasText: MANAGER.name });
-      await card.locator('select').selectOption('cheongna');
-      await card.getByRole('button', { name: '센터 변경' }).click();
+      const card = page.locator('[data-admin-card]', { hasText: MANAGER.name });
+      await card.getByLabel('소속 센터(센터 관리자만)').selectOption('cheongna');
+      await card.getByRole('button', { name: '권한 저장' }).click();
       await page.getByText('[가짜] 센터를 바꾸지 못했습니다.').first().waitFor();
     },
   },
@@ -511,16 +460,16 @@ export const SCREENS = [
     },
   },
   {
-    key: 'account-english', error: 'server', name: '관리자 계정 센터 변경(함수 영어 원문)', path: '/admin/accounts/', roles: ['owner'], ready: '.adm-card',
+    key: 'account-english', error: 'server', name: '관리자 계정 권한 저장(함수 영어 원문)', path: '/admin/accounts/', roles: ['owner'], ready: '.adm-card',
     before: (page) => failFunction(page, 'update', 'unknown action'),
     open: async (page) => {
-      const card = page.locator('.adm-card', { hasText: MANAGER.name });
-      await card.locator('select').selectOption('cheongna');
-      await card.getByRole('button', { name: '센터 변경' }).click();
+      const card = page.locator('[data-admin-card]', { hasText: MANAGER.name });
+      await card.getByLabel('소속 센터(센터 관리자만)').selectOption('cheongna');
+      await card.getByRole('button', { name: '권한 저장' }).click();
       await card.locator('[data-card-error]:not([hidden])').waitFor();
     },
   },
-  // ── 오류 장면 3(PR #150 후속, 2026-12-15): 표 머리 칸 글 한 번 · 괄호 영어 · 같은 비밀번호 ──
+  // ── 오류 장면 3(PR #150 후속, 2026-12-15): 표 머리 칸 글 한 번 · 괄호 영어 ──
   {
     key: 'table-head-one', error: 'field', oneMessage: true, name: '표 넣기(머리 칸 하나만 빈 채)', path: '/admin/write/', roles: ['manager'], ready: '[data-template]',
     open: async (page) => {
@@ -554,19 +503,9 @@ export const SCREENS = [
     },
   },
   {
-    key: 'reset-same-password', error: 'field', expect: '지금 쓰는 비밀번호와 다른 비밀번호를 정하세요.', name: '비밀번호 재설정(지금과 같은 비밀번호)', path: '/admin/reset/', roles: ['manager'], ready: '[data-newpw-form]:not([hidden])',
-    before: (page) => page.route(/\/auth\/v1\/user/, (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 422, json: { code: 'same_password', error_code: 'same_password', msg: 'New password should be different from the old password.' } }) : route.fallback())),
+    key: 'accounts-fixed', error: 'fixed', gone: 'Google 계정 이메일 주소를 확인하세요.', name: 'Google 계정 사전 등록(빈 채 → 이메일만 채움)', path: '/admin/accounts/', roles: ['owner'], ready: '.adm-card',
     open: async (page) => {
-      await page.getByLabel('새 비밀번호 (필수)', { exact: true }).fill('long-enough-1');
-      await page.getByLabel('새 비밀번호 확인').fill('long-enough-1');
-      await page.getByRole('button', { name: '비밀번호 저장' }).click();
-      await page.locator('[data-newpw-message]:not([hidden]), [data-field-error]').first().waitFor();
-    },
-  },
-  {
-    key: 'accounts-fixed', error: 'fixed', gone: '이메일 주소를 확인하세요.', name: '관리자 초대(빈 채 → 이메일만 채움)', path: '/admin/accounts/', roles: ['owner'], ready: '.adm-card',
-    open: async (page) => {
-      await page.getByRole('button', { name: '초대 메일 보내기' }).click();
+      await page.getByRole('button', { name: '사전 등록' }).click();
       await page.locator('input[type="email"][aria-invalid="true"]').waitFor();
       await page.locator('input[type="email"][aria-invalid="true"]').fill('new-admin@example.test');
     },
@@ -582,14 +521,6 @@ export const SCREENS = [
     },
   },
   // 고친 뒤(error: 'fixed'): 오류 뒤 칸 하나를 고치면 그 칸의 글이 묶음 상자에 남지 않는다(gone — 상자에 남으면 안 되는 글)
-  {
-    key: 'login-fixed', error: 'fixed', gone: '이메일', name: '로그인(빈 채 → 이메일만 채움)', path: '/admin/login/', roles: [null], ready: 'form',
-    open: async (page) => {
-      await page.locator('[data-login-submit]').click();
-      await page.locator('#login-email[aria-invalid="true"]').waitFor();
-      await page.locator('#login-email').fill('manager@example.test');
-    },
-  },
   {
     key: 'event-edit-fixed', error: 'fixed', gone: '제목', name: '설명회 고치기(빈 제목 · 일시 → 제목만 채움)', path: '/admin/events/', roles: ['manager'], ready: '.adm-card',
     open: async (page) => {

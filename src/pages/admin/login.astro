@@ -1,6 +1,7 @@
 ---
 /**
- * 관리자 로그인(docs/08): 이메일 + 비밀번호(Supabase Auth), 비밀번호 재설정 메일.
+ * 관리자 로그인(docs/08): Google 계정 권한 승인(Item 149, 원장님 결정 2026-12-17).
+ * 이메일 · 비밀번호 로그인과 비밀번호 재설정은 없앴다. 총괄 관리자가 승인한 Google 계정만 들어온다.
  * 방문자 가입 화면은 없다. 검색 제외(noindex), 사이트 어디에도 링크하지 않는다.
  */
 import AdminLayout from '../../components/admin/AdminLayout.astro';
@@ -12,41 +13,36 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
       이미 로그인되어 있습니다. <a class="adm-link" href="/admin/">관리자 화면으로 가기</a>
     </p>
 
-    <form class="adm-form" data-login-form novalidate>
-      <div class="adm-field">
-        <label for="login-email">이메일<span class="adm-req"> (필수)</span></label>
-        <input id="login-email" class="adm-input" name="email" type="email" autocomplete="username" required />
-      </div>
-      <div class="adm-field">
-        <label for="login-password">비밀번호<span class="adm-req"> (필수)</span></label>
-        <input
-          id="login-password"
-          class="adm-input"
-          name="password"
-          type="password"
-          autocomplete="current-password"
-          required
-        />
-      </div>
+    <div class="adm-form" data-login-start>
+      <p class="adm-intro">
+        승인된 Google 계정으로 로그인하세요. 처음 방문한 경우 로그인한 뒤 권한을 요청할 수 있습니다.
+      </p>
+      <p class="adm-notice" role="status" data-login-done hidden></p>
       <p class="adm-form__error" role="alert" data-login-message hidden></p>
-      <button type="submit" class="adm-btn adm-btn--primary adm-btn--block" data-login-submit>로그인</button>
-    </form>
+      <button type="button" class="adm-btn adm-btn--primary adm-btn--block" data-login-google>Google 계정으로 로그인</button>
+    </div>
 
-    <details>
-      <summary>비밀번호를 잊었습니다</summary>
-      <form class="adm-form" data-reset-form novalidate>
-        <p class="adm-help">가입한 이메일로 비밀번호 재설정 링크를 보냅니다.</p>
+    <p class="adm-notice" role="status" data-login-checking hidden>Google 계정의 권한을 확인하는 중…</p>
+
+    <div data-login-request hidden>
+      <form class="adm-form" data-request-form novalidate aria-labelledby="request-title">
+        <h2 id="request-title" class="adm-h2">관리자 권한 요청</h2>
+        <p class="adm-help">
+          <span data-request-email></span> 계정은 아직 관리자로 승인되지 않았습니다. 이름을 확인하고 요청을 보내면
+          총괄 관리자가 승인한 뒤 로그인할 수 있습니다.
+        </p>
         <div class="adm-field">
-          <label for="reset-email">이메일<span class="adm-req"> (필수)</span></label>
-          <input id="reset-email" class="adm-input" name="email" type="email" autocomplete="username" required />
+          <label for="request-name">이름(화면 표시용)<span class="adm-req"> (필수)</span></label>
+          <input id="request-name" class="adm-input" name="name" type="text" autocomplete="name" maxlength="50" required />
         </div>
-        <p class="adm-notice" role="status" data-reset-message hidden></p>
-        <button type="submit" class="adm-btn">재설정 메일 보내기</button>
+        <p class="adm-form__error" role="alert" data-request-message hidden></p>
+        <button type="submit" class="adm-btn adm-btn--primary adm-btn--block" data-request-submit>권한 요청 보내기</button>
       </form>
-    </details>
+      <button type="button" class="adm-btn adm-btn--block adm-auth__other" data-login-other>다른 계정으로 로그인(로그아웃)</button>
+    </div>
 
     <p class="adm-help adm-auth__note">
-      관리자 계정은 통합 관리자가 초대합니다. 계정이 필요하면 통합 관리자에게 요청하세요.
+      관리자 계정은 총괄 관리자가 승인한 Google 계정만 로그인할 수 있습니다.
     </p>
   </div>
 </AdminLayout>

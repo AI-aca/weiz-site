@@ -119,7 +119,7 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
       h(
         'fieldset',
         { class: 'adm-fieldset' },
-        h('legend', {}, '노출 (통합 관리자)'),
+        h('legend', {}, '노출 (총괄 관리자)'),
         h('label', { class: 'adm-check', for: vId }, visibleBox, '사이트에 이 센터 보이기'),
         h('div', { class: 'adm-field' }, h('label', { for: sId }, '표시 순서', h('span', { class: 'adm-req' }, ' (선택)')), sortInput),
       ),

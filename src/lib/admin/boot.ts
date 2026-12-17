@@ -5,6 +5,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabase } from '../supabase';
+import { OWNER_LABEL, roleLabel } from './accounts';
 import { clear, h } from './dom';
 import { accountDraftCount, forgetAccount, notePurged, purgeExpired, purgedText, takePurged, watchOtherTabLogout } from './editor/draft';
 import { FLUSH_EVENT } from './editor/post-form';
@@ -76,7 +77,7 @@ function scrollActiveNav(): void {
 }
 
 export interface BootOptions {
-  /** 통합 관리자만 쓰는 화면(관리자 계정) */
+  /** 총괄 관리자만 쓰는 화면(관리자 계정) */
   ownerOnly?: boolean;
 }
 
@@ -190,7 +191,7 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
     return;
   }
   if (!adminRow) {
-    showState('권한이 없습니다', '이 계정은 관리자로 등록되어 있지 않습니다. 통합 관리자에게 문의하세요.', [
+    showState('권한이 없습니다', '이 Google 계정은 아직 관리자로 승인되지 않았습니다. 로그아웃한 뒤 로그인 화면에서 권한을 요청하거나 총괄 관리자에게 문의하세요.', [
       logoutButton(supabase, session.user.id),
     ]);
     return;
@@ -235,7 +236,7 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
   if (isOwner) void refreshNavCount(supabase).then(scrollActiveNav);
 
   if (options.ownerOnly && !isOwner) {
-    showState('통합 관리자만 쓸 수 있는 화면입니다', '센터 관리자 계정으로는 열 수 없습니다.', [
+    showState(`${OWNER_LABEL}만 쓸 수 있는 화면입니다`, '센터 관리자 계정으로는 열 수 없습니다.', [
       h('a', { class: 'adm-btn', href: '/admin/' }, '대시보드로'),
     ]);
     return;
@@ -287,7 +288,7 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
 function setupChrome(ctx: AdminContext): void {
   const user = q<HTMLElement>('[data-admin-user]');
   if (user) {
-    const where = ctx.isOwner ? '통합 관리자' : `${ctx.centerName(ctx.admin.center_id)} 관리자`;
+    const where = roleLabel(ctx.admin.role, ctx.centerName(ctx.admin.center_id));
     // 휴대폰에서는 이름·역할을 두 줄로 쌓고 말줄임한다(AdminLayout 의 .adm-top__name). 전체 글은 title 로도 남긴다.
     user.replaceChildren(
       h('span', { class: 'adm-top__who' }, ctx.admin.name),

@@ -266,7 +266,7 @@ export async function ownerFixScenarios({ scenario, newPage, ref, base }) {
     // 로그인 화면에서 지운 건수는 로그인 뒤 첫 관리자 화면이 알린다
     await put(`${DRAFT}:00000000-0000-0000-0000-00000000000d:notice:9`, draft(Date.now() - 9 * DAY));
     await page.goto(`${base}/admin/login/`);
-    await page.locator('[data-login-form]').waitFor();
+    await page.locator('[data-login-google]').waitFor();
     assert.equal(await page.evaluate((k) => localStorage.getItem(k), `${DRAFT}:00000000-0000-0000-0000-00000000000d:notice:9`), null);
     await page.goto(`${base}/admin/notices/`);
     await page.locator('[data-draft-purged="1"]').waitFor();

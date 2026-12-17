@@ -179,7 +179,10 @@
       "source": ["src/pages/admin/login.astro"],
       "flows": [
         { "run": "editor-e2e", "test": "1440px 글 목록" },
-        { "run": "admin-mock", "test": "로그인: 빈 칸 안내" },
+        { "run": "admin-mock", "test": "로그인: Google 단추 하나" },
+        { "run": "admin-mock", "test": "로그인: 처음 온 Google 계정" },
+        { "run": "admin-mock", "test": "로그인: 승인 대기 · 거절 · 비활성" },
+        { "run": "admin-mock", "test": "로그인: Google 에서 취소" },
         { "run": "admin-mock", "test": "로그인: 이미 로그인된" }
       ]
     },
@@ -282,15 +285,7 @@
       "source": ["src/pages/admin/accounts.astro"],
       "flows": [
         { "run": "admin-mock", "test": "센터 관리자는 관리자 계정" },
-        { "run": "admin-mock", "test": "통합 관리자: 관리자 계정" }
-      ]
-    },
-    "admin-reset": {
-      "source": ["src/pages/admin/reset.astro"],
-      "flows": [
-        { "run": "admin-mock", "test": "비밀번호 재설정: 링크(세션) 없음" },
-        { "run": "admin-mock", "test": "비밀번호 재설정: 링크 세션" },
-        { "run": "admin-mock", "test": "비밀번호 재설정: 링크 오류" }
+        { "run": "admin-mock", "test": "총괄 관리자: 관리자 계정" }
       ]
     },
     "not-found": {
