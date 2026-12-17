@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BANNED_PHRASES, findBanned } from '../../src/lib/content-rules.ts';
-import { rules } from './rules.mjs';
+import { BANNED_DEV_NOTE, rules } from './rules.mjs';
 import { BLOCKED_TEXT, CONFIRM_SAVE_TEXT, CONFIRM_TEXT, PLACEHOLDER_WHY, confirmGate, hitLine, phoneKeys, placeholderLine, postCheckFields, publishCheck, sentenceAt, verdict, verdictText } from '../../src/lib/admin/publish-check.ts';
 import { bodyToHtml, tableMarkdown } from '../../src/lib/post-body.ts';
 import { postToHtml } from '../../src/lib/post-template.ts';
@@ -38,6 +38,19 @@ test('배포 검사와 공개 버튼 검사가 같은 목록을 쓴다', () => {
   const publish = findBanned(sample).map((b) => `"${b.match}"`);
   assert.deepEqual(publish, deploy);
   assert.equal(BANNED_PHRASES.length, 4);
+});
+
+test('금지 문구 글(why)은 관리자 화면에 그대로 보이므로 옛 역할 이름 · 개발용 파일 경로 · 문서 번호가 없고, 개발자용 글은 검사 출력에만 붙는다(Item 131 후속)', () => {
+  for (const p of BANNED_PHRASES) {
+    assert.doesNotMatch(p.why, /원장|운영실|실장/, p.why);
+    assert.doesNotMatch(p.why, /src\/|docs\/|\.ts\b|\bPR\b/, p.why);
+    assert.ok(BANNED_DEV_NOTE[p.id], `개발자용 글 없음: ${p.id}`);
+  }
+  const sample = '[가짜] 합격자 수 1위 학원';
+  const msg = rules.find((r) => r.id === 'banned-phrases').check('src/x.astro', sample).map((f) => f.message);
+  assert.equal(msg.length, 1);
+  assert.ok(msg[0].includes('총괄 관리자에게 확인을 받으세요.') && msg[0].includes('src/lib/content-rules.ts'), msg[0]);
+  assert.ok(findBanned(sample)[0].why.endsWith('총괄 관리자에게 확인을 받으세요.'));
 });
 
 test('통과: 금지 문구 · 개인정보 · 자리표시가 없는 글, 사진 자리와 링크는 자리표시가 아님', () => {

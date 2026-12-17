@@ -201,7 +201,7 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-apply]').first().waitFor();
     assert.equal(await page.getByRole('button', { name: '새 설명회' }).count(), 0);
     assert.equal(await page.locator('[data-new-link]').getAttribute('href'), '/admin/write/?from=events&template=event_notice');
-    assert.equal(await page.locator('.adm-card [data-row-edit]').getAttribute('href'), '/admin/write/?id=801');
+    assert.equal(await page.locator('.adm-card [data-row-edit]').getAttribute('href'), '/admin/write/?id=801&from=events');
     assert.equal(await page.locator('[data-standalone]').count(), 0);
     // 누르면 틀을 다시 고르지 않고 설명회·간담회 주요 정보 걸음으로(재작업 2)
     await page.locator('[data-new-link]').click();
@@ -217,6 +217,96 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-write-step="info"]').waitFor();
     await back.click();
     await page.waitForURL(/\/admin\/events\/$/);
+    // 저장된 짝 글도: 설명회 화면 [안내 글 열기]로 열면 설명회 목록이 지금 위치 · 돌아갈 곳(Item 131 후속)
+    await page.locator('.adm-card [data-row-edit]').click();
+    await page.waitForURL(/\/admin\/write\/\?id=801&from=events$/);
+    await page.locator('[data-write-step="info"]').waitFor();
+    assert.equal(await page.getByRole('link', { name: '← 목록으로' }).getAttribute('href'), '/admin/events/');
+    assert.equal(await page.locator('.adm-nav__link[aria-current="page"]').getAttribute('href'), '/admin/events/');
+    await page.getByRole('link', { name: '← 목록으로' }).click();
+    await page.waitForURL(/\/admin\/events\/$/);
+    // 공지사항 목록에서 연 같은 짝 글(from 없음)은 공지사항 목록
+    await page.goto(`${base}/admin/write/?id=801`);
+    await page.locator('[data-write-step="info"]').waitFor();
+    assert.equal(await page.getByRole('link', { name: '← 목록으로' }).getAttribute('href'), '/admin/notices/');
+    assert.equal(await page.locator('.adm-nav__link[aria-current="page"]').getAttribute('href'), '/admin/notices/');
+  });
+
+  // PR #243 채점 막는 문제 1 · 고칠 것 1 · 2: 설명회 화면에서 연 짝 글은 저장 · 새로 고침 · 저장 완료 화면 · 짝 지우기 · 불러오기 실패 뒤에도 설명회 목록으로
+  const listBtn = (page) => page.locator('[data-action="list"]');
+  const requestPair = async (page) => {
+    await next(page);
+    await page.locator('[data-write-step="preview"]').waitFor();
+    await next(page);
+    await page.locator('[data-write-check]:not([data-write-check="loading"])').waitFor();
+    await page.locator('[data-post-actions] button', { hasText: '확인 요청' }).click();
+    await listBtn(page).waitFor();
+  };
+  for (const width of [360, 1280]) {
+    await scenario(`설명회 ② 설명회 화면에서 연 짝 글 ${width}px: 임시저장 뒤 주소에 from=events · 새로 고침 뒤 목록 · 확인 요청 완료 화면 목록 단추 = 설명회 목록`, async () => {
+      const page = await newPage(width);
+      const t = pair('draft');
+      const log = await mock(page, ref, { admin: MANAGER, tables: t });
+      await page.goto(`${base}/admin/write/?id=801&from=events`);
+      await page.locator('[data-write-step="info"]').waitFor();
+      await page.locator('[data-field="ev_target"]').fill('가짜 시험 학부모');
+      await page.locator('[data-post-actions] [data-action="draft"]').click();
+      await page.waitForFunction(() => document.querySelector('[data-admin-toast]')?.textContent?.includes('임시저장'));
+      assert.equal(rpcs(log, 'event_notice_update').length, 1);
+      assert.equal(new URL(page.url()).search, '?id=801&from=events', '저장 뒤 주소에서 from=events 가 사라졌습니다');
+      await page.reload();
+      await page.locator('[data-write-step="info"]').waitFor();
+      assert.equal(await page.getByRole('link', { name: '← 목록으로' }).getAttribute('href'), '/admin/events/');
+      assert.equal(await page.locator('.adm-nav__link[aria-current="page"]').getAttribute('href'), '/admin/events/');
+      await requestPair(page);
+      assert.equal(t.posts[0].status, 'pending');
+      assert.equal(await listBtn(page).getAttribute('href'), '/admin/events/');
+      assert.equal((await listBtn(page).textContent()).trim(), '설명회·간담회 목록으로');
+      assert.equal(await page.locator('[data-action="new"]').last().getAttribute('href'), '/admin/write/?from=events&template=event_notice');
+      assert.equal(await page.locator('.adm-nav__link[aria-current="page"]').getAttribute('href'), '/admin/events/');
+      await checkScreen(page, `설명회 짝 글 확인 요청 완료(설명회에서) ${width}`, width);
+      await listBtn(page).click();
+      await page.waitForURL(/\/admin\/events\/$/);
+    });
+  }
+
+  await scenario('설명회 ② 공지사항에서 연 짝 글: 임시저장 뒤 주소 · 확인 요청 완료 화면 목록 단추 = 공지사항 목록', async () => {
+    const page = await newPage(390);
+    const t = pair('draft');
+    await mock(page, ref, { admin: MANAGER, tables: t });
+    await page.goto(`${base}/admin/write/?id=801`);
+    await page.locator('[data-write-step="info"]').waitFor();
+    await page.locator('[data-field="ev_target"]').fill('가짜 시험 학부모');
+    await page.locator('[data-post-actions] [data-action="draft"]').click();
+    await page.waitForFunction(() => document.querySelector('[data-admin-toast]')?.textContent?.includes('임시저장'));
+    assert.equal(new URL(page.url()).search, '?id=801');
+    await requestPair(page);
+    assert.equal(await listBtn(page).getAttribute('href'), '/admin/notices/');
+    assert.equal((await listBtn(page).textContent()).trim(), '공지사항 목록으로');
+    assert.equal(await page.locator('[data-action="new"]').last().getAttribute('href'), '/admin/write/?from=notice');
+  });
+
+  await scenario('설명회 ② 설명회 화면에서 연 짝 글: 원장님 [지우기] 뒤 설명회 목록 · 글 · 일정 불러오기 실패의 [목록으로]도 설명회 목록', async () => {
+    const page = await newPage(390);
+    const t = pair('draft');
+    await mock(page, ref, { admin: OWNER, tables: t });
+    await page.goto(`${base}/admin/write/?id=801&from=events`);
+    await page.locator('[data-pair-manage] [data-action="delete"]').click();
+    await page.waitForURL(/\/admin\/events\/$/);
+    assert.equal(t.posts.length, 0);
+    // 글 없음(지운 뒤 같은 주소)
+    await page.goto(`${base}/admin/write/?id=801&from=events`);
+    await page.getByText('글을 찾을 수 없습니다', { exact: false }).waitFor();
+    assert.equal(await page.getByRole('link', { name: '목록으로', exact: true }).getAttribute('href'), '/admin/events/');
+    // 일정 없음(짝 일정만 사라짐)
+    const page2 = await newPage(390);
+    await mock(page2, ref, { admin: OWNER, tables: { posts: pair('draft').posts, events: [] } });
+    await page2.goto(`${base}/admin/write/?id=801&from=events`);
+    await page2.getByText('일정을 불러오지 못했습니다', { exact: false }).waitFor();
+    assert.equal(await page2.getByRole('link', { name: '목록으로', exact: true }).getAttribute('href'), '/admin/events/');
+    await page2.goto(`${base}/admin/write/?id=801`);
+    await page2.getByText('일정을 불러오지 못했습니다', { exact: false }).waitFor();
+    assert.equal(await page2.getByRole('link', { name: '목록으로', exact: true }).getAttribute('href'), '/admin/notices/');
   });
 
   for (const width of [360, 1440]) {

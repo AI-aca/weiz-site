@@ -63,6 +63,7 @@ test('권한: 비로그인 401 · 운영실 owner_only · 관리자 아님 거�
   assert.equal(m.body.ok, false);
   assert.equal(m.body.code, 'owner_only');
   assert.equal(m.body.message, OWNER_ONLY_MESSAGE);
+  assert.equal(OWNER_ONLY_MESSAGE, 'AI 대표 이미지 만들기는 총괄 관리자만 쓸 수 있습니다.', '옛 역할 이름(Item 131)');
   assert.equal((await run(w, undefined, 'Bearer t-viewer')).body.code, 'not_admin');
   assert.equal((await handle('GET', 'Bearer t-owner', async () => ({}), w.deps)).status, 405);
   assert.equal(w.begins.length + w.finishes.length + w.fetches.length, 0);

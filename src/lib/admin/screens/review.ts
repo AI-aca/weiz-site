@@ -106,7 +106,7 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
     h('option', { value: 'new' }, '최근 순'),
   );
   body.append(
-    h('p', { class: 'adm-intro' }, '센터 관리자가 확인을 요청한 글 · 일정, W-HUB 에서 받은 글과 숨긴 실적입니다. 실적은 총괄 관리자가 내린 줄도 숨긴 줄이라 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.'),
+    h('p', { class: 'adm-intro' }, '센터 관리자가 확인을 요청한 글 · 일정, W-HUB 에서 받은 글과 숨긴 실적입니다. 실적은 직접 숨기거나 내린 줄도 함께 나옵니다. 공개 전에는 방문자 화면에 나오지 않습니다.'),
     // 목록 화면 차례(총괄 결정 D4): 머리말 → 거르기 줄 → 건수 → 목록(새로 만들기 단추 없음)
     chips,
     h(

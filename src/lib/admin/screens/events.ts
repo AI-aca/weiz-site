@@ -93,7 +93,7 @@ export function eventsScreenConfig(): ResourceConfig {
         common && !ctx.isOwner ? h('p', { class: 'adm-help' }, PAIR_TEXT.commonOwner) : null,
       ],
       actions: [closeBtn, unpublishBtn],
-      editHref: post ? `/admin/write/?id=${String(post.id)}${fromReview ? '&from=review' : ''}` : null,
+      editHref: post ? `/admin/write/?id=${String(post.id)}&from=${fromReview ? 'review' : 'events'}` : null,
       editLabel: '안내 글 열기',
     };
   }
