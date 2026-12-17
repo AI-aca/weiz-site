@@ -655,6 +655,53 @@ test('맨 위 넘김 화면(센터 4곳): 조작 칩 — 6개 크기에서 단�
   }
 });
 
+/** 넘김 화면 장면마다 단추(링크) 글자 크기 · 줄 수 · 넘침 · 서로 겹침(장면은 겹쳐 쌓여 있어 넘기지 않아도 자리를 잰다) */
+const heroButtons = (page, section) =>
+  page.locator(`${section} [data-hc-slide]`).evaluateAll((slides) =>
+    slides.map((slide, i) => {
+      const links = [...slide.querySelectorAll('.hero__actions a, .hs__actions a')];
+      const boxes = links.map((a) => a.getBoundingClientRect());
+      const lines = (a) => {
+        const range = document.createRange();
+        range.selectNodeContents(a);
+        return new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size;
+      };
+      const overlap = boxes.some((b, j) => boxes.some((c, k) => k > j && b.left < c.right - 0.5 && c.left < b.right - 0.5 && b.top < c.bottom - 0.5 && c.top < b.bottom - 0.5));
+      return {
+        scene: i + 1,
+        kind: slide.dataset.hcKind,
+        sizes: links.map((a) => getComputedStyle(a).fontSize),
+        wrapped: links.filter((a) => lines(a) > 1).map((a) => a.textContent.trim()),
+        clipped: links.filter((a) => a.scrollWidth > a.clientWidth + 0.5).map((a) => a.textContent.trim()),
+        outside: boxes.some((b) => b.left < 0 || b.right > document.documentElement.clientWidth + 0.5),
+        overlap,
+      };
+    }),
+  );
+
+test('맨 위 넘김 화면 단추 글자 크기는 통합 메인과 같음(방문자 점검 2026-12-18 R1 — 센터 15px → 16px) · 센터 4곳 전 장면 360 · 1280 줄바꿈 · 넘침 · 겹침 없음', async () => {
+  for (const width of [360, 1280]) {
+    const hub = await open('/', width);
+    await hub.page.waitForLoadState('load');
+    const hubSizes = new Set((await heroButtons(hub.page, '#brand')).flatMap((s) => s.sizes));
+    await hub.context.close();
+    assert.deepEqual([...hubSizes], ['16px'], `${width}: 통합 메인 첫 화면 단추 글자 크기`);
+    for (const id of ['songdo', 'cheongna', 'baegot', 'gimpo']) {
+      const { page, errors, context } = await open(`/${id}/`, width, { clock: true });
+      await page.waitForLoadState('load');
+      await page.evaluate(() => document.fonts.ready);
+      for (const s of await heroButtons(page, '#about')) {
+        const tag = `${id} ${width} 장면 ${s.scene}(${s.kind}) ${JSON.stringify(s)}`;
+        assert.ok(s.sizes.length > 0, `${tag}: 단추 없음`);
+        assert.deepEqual([...new Set(s.sizes)], [...hubSizes], `${tag}: 통합 메인과 글자 크기가 다름`);
+        assert.deepEqual([s.wrapped, s.clipped, s.outside, s.overlap], [[], [], false, false], `${tag}: 줄바꿈 · 넘침 · 화면 밖 · 겹침`);
+      }
+      assert.deepEqual(errors, [], id);
+      await context.close();
+    }
+  }
+});
+
 test('맨 위 넘김 화면(센터): 6초 넘김 · 이전/멈춤/다음 · 키보드 · 밀기 · 멈춤 조건 · 움직임 줄이기 · 스크립트 꺼짐', async () => {
   for (const width of [360, 1280]) {
     const { page, errors, context } = await open('/songdo/', width, { clock: true });

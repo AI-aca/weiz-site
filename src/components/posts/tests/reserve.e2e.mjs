@@ -20,6 +20,7 @@ import { STALL_WAIT_MS, idle, stallSafe, LISTS_SETTLED } from '../../../../scrip
 import { AxeBuilder } from '@axe-core/playwright';
 import { respond, wantsObject } from '../../../../verify/fake-postgrest.mjs';
 import { EV_CLOSED, EV_HUB, EV_OPEN, EV_PAST, FAKE_FILES, FAKE_TABLES } from '../../../../verify/fake-data.mjs';
+import { inspectFormGaps } from '../../../../scripts/verify.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
 const PORT = Number(process.env.RESERVE_PORT ?? 4397);
@@ -871,6 +872,9 @@ test('창 안 예약 3종: 세 예약 화면과 같은 칸 · 순서 · 2열 짝
         .map((r) => r.filter((n) => !fixed.has(n)))
         .filter((r) => r.length > 0);
       assert.deepEqual(popupRows, want, `${p.name} ${width}: 창 안 칸 줄이 /reserve/ 와 다름`);
+      // 이름표 ~ 상자 간격 · 이름표 왼쪽 시작 자리가 모든 칸에서 같다(관심 분야 legend 포함, 방문자 점검 2026-12-18 — verify formGap 과 같은 검사)
+      assert.deepEqual(await page.evaluate(inspectFormGaps), [], `${p.name} ${width}: 창 안 예약 양식 칸 간격`);
+      assert.deepEqual(await ref.page.evaluate(inspectFormGaps), [], `${p.name} ${width}: /reserve/ 예약 양식 칸 간격`);
       if (width >= 768) assert.ok(popupRows.some((r) => r.join() === '학생 이름,학교,학년'), `${p.name} ${width}: 2열 짝(학생 이름 | 학교 · 학년)`);
       // 학부모 연락처: 참석이면 한 줄 전체(1440 에서 오른쪽 반 빈 줄 없음), 세 예약 화면과 같음
       const full = await phoneFull(page, 'dialog.pmodal');

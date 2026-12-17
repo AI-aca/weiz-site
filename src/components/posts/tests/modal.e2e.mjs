@@ -56,7 +56,7 @@ after(async () => {
  * human: 자동화 표시(navigator.webdriver)를 끈 방문자 — 글 열람 집계(src/lib/post-views.ts, Item 156)가 도는지 볼 때.
  * views: 열람 집계 함수(rpc increment_post_view)에 온 본문을 모으는 배열(주면 그 요청을 가로채 204 로 답한다).
  */
-async function open(pathname, width = 360, { data = DATA, js = true, reduced = false, longTitle = null, human = false, views = null } = {}) {
+async function open(pathname, width = 360, { data = DATA, js = true, reduced = false, longTitle = null, human = false, views = null, beforeGoto = null } = {}) {
   const context = await browser.newContext({
     viewport: { width, height: 800 },
     isMobile: width < 1024,
@@ -93,6 +93,8 @@ async function open(pathname, width = 360, { data = DATA, js = true, reduced = f
       return route.fulfill({ status: 204, body: '' });
     });
   }
+  // 쪽을 열기 전에 더 거는 가로채기(나중에 건 것이 먼저 — 늦게 도착하는 목록 조회 시험)
+  if (beforeGoto) await beforeGoto(context);
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -522,4 +524,157 @@ test('글 열람 집계(Item 156): 카드 → 창은 한 번 · 미리 받기는
   await bot.page.waitForTimeout(3000);
   assert.equal(views.length, 2, '자동화 브라우저 열람을 셈');
   await bot.context.close();
+});
+
+/**
+ * 창을 닫은 뒤 초점(방문자 점검 2026-12-18 G1 — /songdo/ 첫 글 카드 Enter → Esc 뒤 초점이 BODY).
+ * 까닭: 목록 조회가 창을 닫은 뒤 도착해 카드를 다시 그리면 초점을 둔 카드가 빠져 BODY 로 갔다.
+ * 카드가 나오는 곳마다 네 가지 닫기(Esc · [닫기] · 바깥 · 뒤로 가기) → 누른 카드 · 그 뒤 목록이 다시 그려지면 같은 주소 카드 · 카드가 없어지면 구역 제목, 화면은 그대로.
+ */
+const CLOSE_WAYS = {
+  Esc: (page) => page.keyboard.press('Escape'),
+  '[닫기] 단추': (page) => page.locator('dialog.pmodal [data-act="close"]').click(),
+  '바깥 누르기': (page) => page.mouse.click(10, 400),
+  '뒤로 가기': (page) => page.goBack(),
+};
+const RETURN_PLACES = [
+  { name: '센터 이야기', path: '/songdo/', section: '#stories', card: '#stories [data-list] a[href="/songdo/stories/101/"]', heading: '#stories-title', ready: () => document.querySelector('#stories')?.dataset.loaded },
+  { name: '통합 메인 공지 띠', path: '/', section: '#notices', card: '#notices a[data-nbar-link][href]', heading: 'main h1', ready: () => document.querySelector('#notices a[data-nbar-link][href]') },
+  { name: '통합 메인 입시정보', path: '/', section: '#admission', card: '#admission [data-list] a[data-slot="link"]', heading: '#admission-title', ready: () => document.querySelector('#admission')?.dataset.loaded },
+  { name: '공지 목록', path: '/songdo/notices/', section: null, card: '[data-list] a[href="/songdo/notices/202/"]', heading: 'main h1', ready: LISTS_SETTLED },
+  { name: '설명회 일정', path: '/events/', section: '#events', card: '#events a.events__item[href^="/events/"]', heading: '#events-title', ready: () => document.querySelector('#events')?.dataset.loaded },
+];
+
+/** 지금 초점 — 주소 · 태그 · 새로 그려진 카드인지(창을 열기 전 표시해 둔 카드와 다른 요소) */
+const focused = (page) =>
+  page.evaluate(() => {
+    const a = document.activeElement;
+    return { tag: a?.tagName, href: a?.getAttribute('href') ?? null, connected: Boolean(a?.isConnected), marked: Boolean(a?.hasAttribute('data-was-opener')), y: window.scrollY };
+  });
+
+/** 카드 목록을 그대로 다시 그린다(조회가 늦게 와 replaceChildren 하는 것과 같음) */
+const redraw = (page, href) =>
+  page.evaluate((h) => {
+    const a = [...document.querySelectorAll('[data-post-modal] a[href]')].find((x) => x.getAttribute('href') === h && x.getClientRects().length > 0);
+    const item = a.closest('li') ?? a;
+    const box = item.parentElement;
+    box.replaceChildren(...[...box.children].map((c) => { const n = c.cloneNode(true); n.querySelectorAll('[data-was-opener]').forEach((x) => x.removeAttribute('data-was-opener')); if (n.removeAttribute) n.removeAttribute('data-was-opener'); return n; }));
+  }, href);
+
+for (const [way, close] of Object.entries(CLOSE_WAYS)) {
+  test(`창을 ${way}로 닫으면 초점이 누른 카드로: 센터 · 통합 메인(공지 띠 · 입시정보) · 목록 · 설명회 일정, 닫은 뒤 다시 그려지면 같은 주소 카드 → 없으면 구역 제목`, async () => {
+    for (const place of RETURN_PLACES) {
+      const label = `${place.name} · ${way}`;
+      const { page, errors, context } = await open(place.path, 1280);
+      if (place.section) await page.locator(place.section).scrollIntoViewIfNeeded();
+      await idle(page, place.ready);
+      const card = page.locator(place.card).first();
+      const href = await card.getAttribute('href');
+      await card.evaluate((a) => a.setAttribute('data-was-opener', ''));
+      await card.focus();
+      const y = await page.evaluate(() => window.scrollY);
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => document.activeElement?.id === 'pmodal-title' && document.querySelector('dialog.pmodal [data-post-article], dialog.pmodal [data-event-detail]'));
+      await close(page);
+      await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open && !history.state?.pmodal);
+      let f = await focused(page);
+      assert.deepEqual([f.href, f.marked, f.y], [href, true, y], `${label}: 닫으면 누른 카드로 · 화면 그대로 ${JSON.stringify(f)}`);
+      // 닫은 뒤 목록이 다시 그려짐 → 같은 주소의 새 카드
+      await redraw(page, href);
+      await page.waitForFunction((h) => document.activeElement?.getAttribute('href') === h && !document.activeElement.hasAttribute('data-was-opener'), href, { timeout: 3000 }).catch(() => undefined);
+      f = await focused(page);
+      assert.deepEqual([f.href, f.marked, f.connected, f.y], [href, false, true, y], `${label}: 다시 그려지면 같은 주소 카드로 ${JSON.stringify(f)}`);
+      // 그 카드가 목록에서 빠짐 → 구역 제목
+      await page.evaluate(() => { const a = document.activeElement; (a.closest('li') ?? a).remove(); });
+      await page.waitForFunction((sel) => document.activeElement === document.querySelector(sel), place.heading, { timeout: 3000 }).catch(() => undefined);
+      f = await focused(page);
+      assert.equal(await page.evaluate((sel) => document.activeElement === document.querySelector(sel), place.heading), true, `${label}: 카드가 없으면 구역 제목(${place.heading})으로 ${JSON.stringify(f)}`);
+      assert.deepEqual(errors, [], label);
+      await context.close();
+    }
+  });
+}
+
+test('창을 닫은 뒤 도착한 목록 조회(G1 재현) · 창이 열린 동안 다시 그려진 목록 — 센터 이야기 360 · 1280', async () => {
+  for (const width of [360, 1280]) {
+    let release;
+    const gate = new Promise((r) => (release = r));
+    const { page, errors, context } = await open('/songdo/', width, {
+      beforeGoto: (ctx) => ctx.route(/\/rest\/v1\/posts\?.*type=eq\.story/, async (route) => { await gate; await route.fallback(); }),
+    });
+    await page.locator('#stories').scrollIntoViewIfNeeded();
+    const card = page.locator('#stories [data-list] a[href="/songdo/stories/101/"]');
+    await card.evaluate((a) => a.setAttribute('data-was-opener', ''));
+    await card.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.activeElement?.id === 'pmodal-title');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+    const y = await page.evaluate(() => window.scrollY);
+    assert.equal((await focused(page)).marked, true, `${width}: 닫으면 누른 카드`);
+    release();
+    await idle(page, () => document.querySelector('#stories')?.dataset.loaded);
+    await page.waitForFunction(() => !document.querySelector('[data-was-opener]'));
+    let f = await focused(page);
+    assert.deepEqual([f.href, f.connected, f.y], ['/songdo/stories/101/', true, y], `${width}: 늦은 조회로 다시 그려져도 같은 주소 카드 ${JSON.stringify(f)}`);
+
+    // 창이 열린 동안 다시 그려짐 → 닫으면 같은 주소 카드
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.activeElement?.id === 'pmodal-title');
+    await page.evaluate(() => document.querySelector('[data-post-modal] a[href="/songdo/stories/101/"]').setAttribute('data-was-opener', ''));
+    await redraw(page, '/songdo/stories/101/');
+    await page.goBack();
+    await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+    f = await focused(page);
+    assert.deepEqual([f.href, f.marked, f.connected], ['/songdo/stories/101/', false, true], `${width}: 열린 동안 다시 그려졌으면 같은 주소 카드 ${JSON.stringify(f)}`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('창 위 사진 크게 보기를 닫으면 안쪽부터: 크게 보기 → 누른 사진(창 안) → 창 → 누른 카드 (Esc · 뒤로 가기)', async () => {
+  for (const way of ['Esc', '뒤로 가기']) {
+    const { page, errors, context } = await open('/songdo/stories/', 1280);
+    await settle(page);
+    const card = page.locator('[data-list] a[href="/songdo/stories/252/"]');
+    await card.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.activeElement?.id === 'pmodal-title');
+    const photo = page.locator('dialog.pmodal .post-bundle__item').first();
+    await photo.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('dialog.plb')?.open);
+    const closeOne = () => (way === 'Esc' ? page.keyboard.press('Escape') : page.goBack());
+    await closeOne();
+    await page.waitForFunction(() => !document.querySelector('dialog.plb')?.open);
+    assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('dialog.pmodal .post-bundle__item, dialog.pmodal a[data-lb]'))), true, `${way}: 크게 보기를 닫으면 누른 사진`);
+    assert.equal(await dialogOpen(page), true, `${way}: 바로 보기 창은 열린 채`);
+    await closeOne();
+    await page.waitForFunction(() => !document.querySelector('dialog.pmodal')?.open);
+    assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('href')), '/songdo/stories/252/', `${way}: 창을 닫으면 누른 카드`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('글 제목 · 설명회 상세 제목 크기 25 · 30 · 38px(원장님 2026-12-18) · 고른 줄 나눔 · 글 화면 = 바로 보기 창 · 본문 소제목보다 큼', async () => {
+  for (const [width, size] of [[360, '25px'], [768, '30px'], [1280, '38px']]) {
+    const { page, errors, context } = await open('/songdo/stories/101/', width);
+    const title = await page.locator('main [data-post-article] .post__title').evaluate((h) => ({ size: getComputedStyle(h).fontSize, wrap: getComputedStyle(h).textWrapStyle ?? getComputedStyle(h).textWrap }));
+    assert.equal(title.size, size, `${width}: 글 제목`);
+    assert.match(String(title.wrap), /balance/, `${width}: 고른 줄 나눔`);
+    const h2 = await page.locator('main .post-body h2').first().evaluate((h) => parseFloat(getComputedStyle(h).fontSize)).catch(() => null);
+    if (h2 !== null) assert.ok(parseFloat(size) >= h2 + 3, `${width}: 제목 ${size} 이 본문 소제목 ${h2}px 보다 분명히 큼`);
+    const ev = await open('/events/aaaaaaaa-0000-4000-8000-000000000231/', width);
+    assert.equal(await ev.page.locator('main [data-event-detail] h1').evaluate((h) => getComputedStyle(h).fontSize), size, `${width}: 설명회 상세 제목`);
+    await ev.context.close();
+    // 바로 보기 창 안 제목도 같은 크기
+    await page.goto(`${BASE}/songdo/stories/`);
+    await settle(page);
+    await page.locator('[data-list] a[href="/songdo/stories/101/"]').click();
+    await page.waitForFunction(() => document.querySelector('dialog.pmodal .post__title'));
+    assert.equal(await page.locator('dialog.pmodal .post__title').evaluate((h) => getComputedStyle(h).fontSize), size, `${width}: 창 안 글 제목`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
 });

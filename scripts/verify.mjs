@@ -12,6 +12,7 @@
  *     verify/routes.json heightsByWidth 의 휴대폰 높이(360×640 · 390×664 · 390×844 · 768×1024 …)에서 scrollY = 0 과 끝을 잰다.
  *     높이는 페이지를 다시 열지 않고 setViewportSize 로만 바꾸고, axe · 전체 캡처는 폭마다 한 번(높이 800)만 한다.
  *     heightsByWidth 에만 있는 폭(1280)은 가려짐 · 꺾임만 따로 잰다(axe · 캡처 없음).
+ *   + 예약 양식 칸 간격(formGap): 같은 양식 안 모든 칸의 이름표 ~ 상자 간격 · 이름표 왼쪽 시작 자리가 같은지(가려짐 · 꺾임과 같이 — 1280 포함).
  *   + Tab 포커스 가림(C4): 폭 360 · 390 의 가장 낮은 높이에서 Tab 40번. 기본 불합격(WCAG 2.4.11, kind focus).
  *     화면 쪽 보강은 src/styles/global.css 의 html:has([data-bottom-bar]) scroll-padding-bottom.
  *     --warn-focus 면 예전처럼 경고(report.json focusWarnings, 불합격 아님)로만 남긴다.
@@ -426,6 +427,51 @@ export function inspectWrap({ viewportWidth }) {
   return out;
 }
 
+/**
+ * 페이지 안에서 실행: 예약 양식 칸(.bf-field)마다 이름표(.bf-label — label 이든 fieldset 의 legend 든) 글자 아래 끝 ~ 그 아래 첫 상자 위 끝 간격과
+ * 이름표 글자 왼쪽 시작 자리(칸 왼쪽에서 떨어진 값)가 한 양식 안 모든 칸에서 같은지(방문자 점검 2026-12-18 — "관심 분야 (선택)" legend 만
+ * 간격 2.6px · 글자 2px 오른쪽, 다른 칸 8.6px). 보이는 칸만, 0.5px 넘게 다르면 불합격. 가장 많은 값을 기준으로 다른 칸을 적는다.
+ */
+export function inspectFormGaps() {
+  const out = [];
+  const round = (n) => Math.round(n * 10) / 10;
+  for (const form of document.querySelectorAll('form')) {
+    const rows = [];
+    for (const field of form.querySelectorAll('.bf-field')) {
+      if (!field.checkVisibility({ visibilityProperty: true })) continue;
+      const label = [...field.children].find((c) => c.classList.contains('bf-label'));
+      if (!label || !label.checkVisibility({ visibilityProperty: true })) continue;
+      let box = null;
+      for (let n = label.nextElementSibling; n; n = n.nextElementSibling) {
+        if (n.checkVisibility({ visibilityProperty: true }) && n.getBoundingClientRect().height > 0) {
+          box = n;
+          break;
+        }
+      }
+      if (!box) continue;
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      const text = [...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5);
+      if (!text.length) continue;
+      const bottom = Math.max(...text.map((r) => r.bottom));
+      const left = Math.min(...text.map((r) => r.left));
+      const f = field.getBoundingClientRect();
+      const name = (label.textContent ?? '').trim().replace(/\s+/g, ' ');
+      rows.push({ name, gap: round(box.getBoundingClientRect().top - bottom), indent: round(left - f.left - (parseFloat(getComputedStyle(field).borderLeftWidth) || 0) - (parseFloat(getComputedStyle(field).paddingLeft) || 0)) });
+    }
+    if (rows.length < 2) continue;
+    for (const key of ['gap', 'indent']) {
+      const counts = new Map();
+      for (const r of rows) counts.set(r[key], (counts.get(r[key]) ?? 0) + 1);
+      const base = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+      for (const r of rows) {
+        if (Math.abs(r[key] - base) > 0.5) out.push(`"${r.name}" ${key === 'gap' ? '이름표 ~ 상자 간격' : '이름표 왼쪽 시작'} ${r[key]}px (다른 칸 ${base}px)`);
+      }
+    }
+  }
+  return out.slice(0, 10);
+}
+
 /** 두 프레임 기다린다(스크롤 · 크기 바꾼 뒤 붙박이 위치 반영) */
 async function settle(page) {
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
@@ -698,6 +744,7 @@ async function main() {
   const coverChecks = async (page, route, width) => {
     const t = performance.now();
     fail(route, width, 'wrap', await page.evaluate(inspectWrap, { viewportWidth: width }));
+    fail(route, width, 'formGap', await page.evaluate(inspectFormGaps));
     for (const height of coverHeights(width)) {
       fail(route, width, 'covered', await measureCovered(page, { width, height }), height);
     }

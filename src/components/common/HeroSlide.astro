@@ -225,7 +225,8 @@ const Title = href ? 'a' : Fragment;
     flex: 1 1 0;
     min-width: 0;
     padding: 0 12px;
-    font-size: 15px;
+    /* 첫 장면 단추(Button size="lg" — 16px)와 같은 크기. 전에는 15px 이라 .btn--lg 와 CSS 순서에 따라 통합 메인 16px · 센터 15px 로 갈렸다(방문자 점검 2026-12-18 R1) */
+    font-size: 16px;
     white-space: nowrap;
   }
 
