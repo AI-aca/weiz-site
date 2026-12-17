@@ -55,6 +55,7 @@ import { CONCEPT_GATE_TEXT, PHOTO_GATE_TEXT, conceptPending, maskedPhotos, noteb
 import { orderChecks, readPhotoChecks } from '../editor/mask/record';
 import { eulReul } from '../../josa';
 import { HANDOFF_TEXT, handoffDraft, takeHandoff } from '../make-from-handoff';
+import { presetCategory } from '../editor/template-pick';
 import { DONE_TEXT, editedTime, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
 import {
   ACTION_LABEL,
@@ -113,6 +114,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
   /** 저장 뒤 다시 연 편집 화면에서 보일 한 줄(이름 답 기록 실패 — 저장은 되었고 화면이 새로 그려지므로 건너 보낸다) */
   let carryNote: string | null = null;
   const keyOf = (id: number | null) => draftKey(ctx.admin.id, type, id);
+  /** 새 글 분류 미리 정하기(글 만들기 첫 화면 [센터 이모저모] 카드 — ?category=, template-pick.ts directStoryHref). 한 번 쓰고 주소에서 뺀다 */
+  let presetOnce: string | null = null;
   /** 목록 카드 기본 사진용 짝 일정 종류(events.id → kind, readEventKinds) */
   const eventKinds = new Map<string, string>();
   /** 글 번호 → 조회수(post_views 를 읽은 글만 열쇠가 있다 — 줄이 없으면 0. 못 읽은 글은 조회수 문구를 빼고 그린다) */
@@ -127,6 +130,13 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     if (hash === '#new' || /^#edit-\d+$/.test(hash)) hideScope();
     else if (ctx.isOwner) showScope();
     if (hash === '#new') {
+      presetOnce = presetCategory(location.search, type);
+      const q = new URLSearchParams(location.search);
+      if (q.has('category')) {
+        q.delete('category');
+        const rest = q.toString();
+        history.replaceState(null, '', `${location.pathname}${rest ? `?${rest}` : ''}${hash}`);
+      }
       // 자료로 만들기(센터 이모저모)가 넘긴 제목 · 본문: 한 번 꺼내고 바로 지운다(../make-from-handoff.ts)
       const got = type === 'story' ? takeHandoff(ctx.admin.id) : null;
       return openEditor(null, got ? handoffDraft(got) : null, got !== null);
@@ -408,7 +418,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       : {
           center_id: row ? ((row.center_id as string | null) ?? null) : null,
           title: row ? str(row.title) : '',
-          category: row ? str(row.category) : '',
+          category: row ? str(row.category) : (presetOnce ?? ''),
           summary: row ? str(row.summary) : '',
           body: row ? str(row.body) : '',
           pinned: row?.pinned === true,
@@ -419,6 +429,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
           images: original.images,
           files: original.files,
         };
+    presetOnce = null;
     let cover: string | null = start.cover;
     let files: PostFile[] = start.files.map((f) => ({ ...f }));
     /** 이번 편집에서 새로 올렸고 아직 서버 글에 들어가지 않은 파일 */

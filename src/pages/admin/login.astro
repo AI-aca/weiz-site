@@ -9,6 +9,8 @@ import AdminLayout from '../../components/admin/AdminLayout.astro';
 
 <AdminLayout title="관리자 로그인" bare>
   <div class="adm-auth">
+    {/* 원장님 승인(2026-12-17, Item 154): 관리자 화면은 PC 사용 권장 안내를 로그인 화면 맨 위에 둔다 */}
+    <p class="adm-auth__pc" data-login-pc>관리자 화면은 PC 환경에서 사용을 강력 권장합니다.</p>
     <p class="adm-notice" data-login-already hidden>
       이미 로그인되어 있습니다. <a class="adm-link" href="/admin/">관리자 화면으로 가기</a>
     </p>

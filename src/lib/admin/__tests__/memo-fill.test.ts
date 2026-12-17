@@ -26,7 +26,7 @@ import {
   type MarkKey,
 } from '../editor/memo-fill.ts';
 import { copiedText, copyClass, emptyClass } from '../editor/classes.ts';
-import { FREQUENT_TEMPLATES, templateCategory, templateGroups } from '../editor/template-pick.ts';
+import { DIRECT_STORY_CATEGORY, FREQUENT_TEMPLATES, directStoryHref, presetCategory, templateCategory, templateGroups } from '../editor/template-pick.ts';
 import { EMPTY_EVENT_FORM } from '../post-event-input.ts';
 import { MAX_CLASSES, validateClassOpen } from '../../post-template.ts';
 import { TEMPLATE_CODES } from '../../posts.ts';
@@ -230,6 +230,21 @@ test('틀이 정하는 분류(A2): 센터 이야기 두 틀만 자동, 공지 �
   assert.equal(templateCategory('study_note'), '학습노트 및 우수일기');
   for (const c of ['class_open', 'event_notice', 'newsletter', 'general_notice', 'result_news', 'admission_story'] as const) assert.equal(templateCategory(c), null, c);
   assert.equal(templateCategory(null), null);
+});
+
+test('[센터 이모저모] 카드(Item 152): 센터 이야기 직접 쓰기 #new 에 분류를 실어 보내고, 그 화면은 목록 안 분류만 받는다', () => {
+  assert.equal(DIRECT_STORY_CATEGORY, '센터 이모저모');
+  const href = directStoryHref();
+  assert.equal(href, '/admin/stories/?category=%EC%84%BC%ED%84%B0%20%EC%9D%B4%EB%AA%A8%EC%A0%80%EB%AA%A8#new');
+  const url = new URL(href, 'https://example.test');
+  assert.equal(url.pathname, '/admin/stories/');
+  assert.equal(url.hash, '#new');
+  assert.equal(presetCategory(url.search, 'story'), '센터 이모저모');
+  // 목록 밖 분류 · 공지사항(분류 목록 없음) · 값 없음은 null(지금처럼 빈 칸)
+  assert.equal(presetCategory('?category=%EC%97%86%EB%8A%94%20%EB%B6%84%EB%A5%98', 'story'), null);
+  assert.equal(presetCategory(url.search, 'notice'), null);
+  assert.equal(presetCategory('', 'story'), null);
+  assert.equal(presetCategory('?category=', 'story'), null);
 });
 
 test('지난 글 반 가져오기 알림: 이름이 "반"으로 끝나면 "반"을 겹쳐 붙이지 않는다(채점 103 작음 3)', () => {

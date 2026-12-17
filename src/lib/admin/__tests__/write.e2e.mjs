@@ -379,6 +379,29 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
     assert.equal(await stepNow(page), 'pick');
   });
 
+  await scenario('글 만들기: [센터 이모저모] 카드 → 센터 이야기 직접 쓰기 화면, 분류 칸이 센터 이모저모로 정해져 있다(Item 152) · 360 · 1280', async () => {
+    for (const width of [360, 1280]) {
+      const page = await newPage(width);
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+      await page.goto(`${base}/admin/write/`);
+      await page.locator('[data-write-step="pick"]').waitFor();
+      const card = page.locator('[data-tpl-group="story"] a[data-direct-category]');
+      assert.equal(await card.count(), 1, '센터 이야기 묶음에 이모저모 카드 하나');
+      assert.equal((await card.locator('.adm-tpl__t').textContent()).trim(), '센터 이모저모');
+      // 틀 단추와 같은 묶음 · 같은 카드 모양(틀이 아니므로 data-template 은 없다)
+      assert.equal(await card.getAttribute('data-template'), null);
+      await checkScreen(page, `틀 고르기 이모저모 카드 ${width}`, width);
+      await shot(page, `pick-imojomo-${width}.png`);
+      await card.click();
+      await page.waitForURL((u) => u.pathname === '/admin/stories/' && u.hash === '#new');
+      const category = page.locator('[data-field="category"]');
+      await category.waitFor();
+      assert.equal(await category.inputValue(), '센터 이모저모');
+      // 한 번 쓴 분류는 주소에서 뺀다(목록으로 갔다 다시 새 글을 열 때 따라오지 않게)
+      assert.equal(new URL(page.url()).search, '');
+    }
+  });
+
   await scenario('글 만들기: 중간에 나간 뒤 다시 들어오면 그 걸음부터 이어 하기(목록의 "쓰던 새 글")', async () => {
     const page = await newPage(390);
     const tables = { posts: [] };

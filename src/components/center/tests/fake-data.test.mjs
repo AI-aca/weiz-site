@@ -16,7 +16,7 @@ import { chromium } from 'playwright';
 import { STALL_WAIT_MS, idle, stallSafe } from '../../../../scripts/lib/stall-safe.mjs';
 import { AxeBuilder } from '@axe-core/playwright';
 import { answer } from '../../../../verify/fake-postgrest.mjs';
-import { EV_HUB, FAKE_FILES, FAKE_RESULT_ENTRIES, FAKE_TABLES, LATE_POSTS, withoutResultTables } from '../../../../verify/fake-data.mjs';
+import { EV_HUB, EV_OPEN, FAKE_FILES, FAKE_RESULT_ENTRIES, FAKE_TABLES, LATE_POSTS, withoutResultTables } from '../../../../verify/fake-data.mjs';
 import { CHIP_VIEWPORTS, checkCarousel, checkChip, checkNoScript, checkReduced, heroState, photoFit, slideBands } from '../../../lib/__tests__/hero-e2e.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -179,7 +179,9 @@ test('송도 메인: 실적·로드맵 탭·센터 이야기(최신 조회)·공
     assert.equal(await page.locator('#stories').isVisible(), true);
     assert.equal(await page.locator('[data-chip="stories"]').isVisible(), true);
     assert.equal(await page.locator('[data-chip="notice"]').isVisible(), true);
-    assert.deepEqual(await page.locator('[data-center-chips] a').allTextContents(), ['센터 소개', '센터 이야기', '공지사항', '학습 과정', '로드맵', '오시는 길']);
+    assert.deepEqual(await page.locator('[data-center-chips] a').allTextContents(), ['센터 소개', '센터 이야기', '공지사항', '입시정보', '학습 과정', '로드맵', '오시는 길']);
+    // 입시정보는 섹션이 아닌 /admission/ 링크라 data-chip(현재 섹션 강조 · 구역 이동 대상)이 없다.
+    assert.equal(await page.locator('[data-center-chips] a[href="/admission/"]').getAttribute('data-chip'), null);
 
     const isTotals = (u) => new URL(u).pathname.endsWith('/rest/v1/result_entry_totals');
     await scrollThrough(page, [
@@ -548,8 +550,10 @@ test('스크립트 끔: 다섯 센터 모두 빌드 때 그린 숫자판 · 링�
 
 /**
  * 맨 위 넘김 화면 장면(가짜 자료): 센터 소개 → 그 센터 합격 실적(영재학교 · 과학고, 0 인 구분 없음 · 둘 다 0 이면 장면 없음)
- * → 진단 예약 → 설명회(그 센터 · 통합 중 신청 받는 것 먼저 = 통합 설명회 EV_HUB). 산본은 실적 줄이 없어 3장.
+ * → 진단 예약 → 설명회 · 간담회(그 센터 · 통합 중 신청 받는 것 먼저 · 가까운 순 — 송도는 송도 간담회 EV_OPEN, 나머지는 통합 설명회 EV_HUB,
+ * 라벨에 어느 센터 일정인지) → 공지(그 센터 + 통합, 고정 먼저 · 최신, 설명회 · 간담회 안내 글 빼고 — Item 157). 5장 이하, 산본은 실적 줄이 없어 4장.
  */
+const HUB_SCOPE = '다섯 개 센터 통합';
 const HERO = {
   songdo: [['영재학교', '5명'], ['과학고', '3명']],
   cheongna: [['영재학교', '1명'], ['과학고', '1명']],
@@ -570,7 +574,7 @@ const heroSlides = (page) =>
     })),
   );
 
-test('맨 위 넘김 화면(센터 5곳): 센터 소개 → 그 센터 실적(영재학교 · 과학고) → 진단 예약 → 설명회, 실적 0 이면 장면 없음', async () => {
+test('맨 위 넘김 화면(센터 5곳): 센터 소개 → 그 센터 실적(영재학교 · 과학고) → 진단 예약 → 설명회 · 간담회 → 공지, 실적 0 이면 장면 없음 · 5장 이하', async () => {
   for (const id of ['songdo', 'cheongna', 'baegot', 'gimpo', 'sanbon']) {
     const { page, errors, context } = await open(`/${id}/`, 360, { clock: true });
     await page.waitForLoadState('load');
@@ -581,8 +585,14 @@ test('맨 위 넘김 화면(센터 5곳): 센터 소개 → 그 센터 실적(�
         ? [{ kind: 'results', label: `${name} · 역대 누적`, title: '합격 실적', stats: HERO[id], links: [`실적 전체 보기 → /results/?center=${id}`], lazy: ['lazy'] }]
         : []),
       { kind: 'reserve', label: name, title: '진단 테스트 · 상담 예약', stats: [], links: ['진단 테스트 예약 #reserve'], lazy: ['lazy'] },
-      { kind: 'event', label: '통합 설명회', title: '[가짜] 5개 센터 통합 설명회', stats: [], links: [`참석 예약 /reserve/?type=event&event=${EV_HUB}`], lazy: ['lazy'] },
+      id === 'songdo'
+        ? { kind: 'event', label: '송도센터 · 간담회', title: '[가짜] 중등 학부모 간담회', stats: [], links: [`참석 예약 /reserve/?type=event&event=${EV_OPEN}&center=songdo`], lazy: ['lazy'] }
+        : { kind: 'event', label: `${HUB_SCOPE} · 설명회`, title: '[가짜] 5개 센터 통합 설명회', stats: [], links: [`참석 예약 /reserve/?type=event&event=${EV_HUB}`], lazy: ['lazy'] },
+      id === 'songdo'
+        ? { kind: 'notice', label: '송도센터 · 일반 공지', title: '[가짜] 송도 고정 공지', stats: [], links: ['공지 보기 → /songdo/notices/201/'], lazy: ['lazy'] }
+        : { kind: 'notice', label: `${HUB_SCOPE} · 일반 공지`, title: '[가짜] 통합 공지', stats: [], links: ['공지 보기 → /notices/203/'], lazy: ['lazy'] },
     ];
+    assert.ok(expect.length + 1 <= 5, `${id}: 넘김 장면 5장 이하`);
     assert.deepEqual(slides.slice(1), expect, id);
     assert.equal(slides[0].kind, 'intro');
     assert.match(await page.locator('#about-title').textContent(), /^WEIZMANN/, '사이트 이름 WEIZMANN');
@@ -632,9 +642,9 @@ test('맨 위 넘김 화면(센터): 6초 넘김 · 이전/멈춤/다음 · 키�
   for (const width of [360, 1280]) {
     const { page, errors, context } = await open('/songdo/', width, { clock: true });
     await page.waitForLoadState('load');
-    await checkCarousel(page, '#about', ['intro', 'results', 'reserve', 'event'], { touch: width < 1024 });
+    await checkCarousel(page, '#about', ['intro', 'results', 'reserve', 'event', 'notice'], { touch: width < 1024 });
     // 장면마다 axe(첫 화면 칸만, 전환 0.6초가 끝난 뒤)
-    for (let i = 0; i < 4; i += 1) {
+    for (let i = 0; i < 5; i += 1) {
       await page.waitForTimeout(800);
       const result = await new AxeBuilder({ page }).include('#about').analyze();
       assert.deepEqual(result.violations.map((v) => `${v.id}: ${v.nodes.map((x) => x.target.join(' ')).join(', ')}`), [], `axe 장면 ${i + 1} ${width}`);
@@ -645,7 +655,7 @@ test('맨 위 넘김 화면(센터): 6초 넘김 · 이전/멈춤/다음 · 키�
   }
   const r = await open('/gimpo/', 390, { clock: true, ctx: { reducedMotion: 'reduce' } });
   await r.page.waitForLoadState('load');
-  await checkReduced(r.page, '#about', 4);
+  await checkReduced(r.page, '#about', 5);
   const withJs = (await heroState(r.page, '#about')).height;
   await r.context.close();
   const n = await open('/gimpo/', 390, { ctx: { javaScriptEnabled: false } });

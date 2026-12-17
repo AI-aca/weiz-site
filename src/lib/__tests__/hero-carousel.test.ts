@@ -6,9 +6,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HERO_INTERVAL_MS, counterText, keepSlides, spotOffset, swipeStep, wrapIndex } from '../hero-carousel.ts';
-import { centerHeroResults, heroEventUntil, hubHeroResults, pickHeroEvent } from '../hero-slides.ts';
+import { HERO_MAX_SLIDES, centerHeroResults, heroEventLabel, heroEventUntil, heroNoticeRoom, hubHeroResults, pickHeroEvent, pickHeroNotices } from '../hero-slides.ts';
 import type { ResultTotal, ResultsLoad } from '../results.ts';
 import type { PostEvent } from '../post-event.ts';
+import type { PostSummary } from '../posts.ts';
 
 test('넘김 간격은 6초', () => {
   assert.equal(HERO_INTERVAL_MS, 6000);
@@ -86,21 +87,60 @@ const ev = (id: string, fields: Partial<PostEvent>): PostEvent => ({
   ...fields,
 });
 
-test('설명회 장면: 설명회만 · 끝난 것 빼고 · 신청 받는 중 먼저 · 가까운 순 · 센터는 그 센터와 통합만', () => {
+test('설명회 · 간담회 장면: 행사 빼고 · 끝난 것 빼고 · 신청 받는 중 먼저 · 가까운 순 · 센터는 그 센터와 통합만', () => {
   const list = [
     ev('past', { event_at: iso(-2) }),
-    ev('meeting', { kind: 'meeting', event_at: iso(1) }),
+    ev('other', { kind: 'other', event_at: iso(1) }),
     ev('closed-songdo', { center_id: 'songdo', event_at: iso(2), is_closed: true }),
     ev('cheongna', { center_id: 'cheongna', event_at: iso(3) }),
+    ev('meeting-gimpo', { kind: 'meeting', center_id: 'gimpo', event_at: iso(4) }),
     ev('hub', { event_at: iso(9) }),
     ev('hidden', { event_at: iso(1), is_visible: false }),
   ];
   assert.equal(pickHeroEvent(list, NOW, null)?.id, 'cheongna');
   assert.equal(pickHeroEvent(list, NOW, 'songdo')?.id, 'hub', '마감된 그 센터 설명회보다 신청 받는 통합 설명회 먼저');
-  assert.equal(pickHeroEvent(list, NOW, 'gimpo')?.id, 'hub');
+  assert.equal(pickHeroEvent(list, NOW, 'gimpo')?.id, 'meeting-gimpo', '간담회도 장면에 오른다(Item 157)');
   assert.equal(pickHeroEvent([list[2]], NOW, 'songdo')?.id, 'closed-songdo', '신청 받는 것이 없으면 마감된 것이라도 끝나기 전까지');
-  assert.equal(pickHeroEvent([list[0], list[1]], NOW, null), null);
+  assert.equal(pickHeroEvent([list[0], list[1]], NOW, null), null, '끝난 것 · 행사(other)는 장면 없음');
+  assert.equal(pickHeroEvent([list[4], list[5]], NOW, null)?.id, 'meeting-gimpo', '통합 메인: 간담회가 더 가까우면 간담회');
   assert.equal(pickHeroEvent(list, NOW, 'baegot')?.id, 'hub');
+});
+
+test('설명회 · 간담회 장면 라벨: 센터 이름 · 종류, 통합 일정은 통합 범위 글자', () => {
+  const names = { songdo: '송도센터' };
+  assert.equal(heroEventLabel({ center_id: 'songdo', kind: 'briefing' }, names, '다섯 개 센터 통합'), '송도센터 · 설명회');
+  assert.equal(heroEventLabel({ center_id: 'songdo', kind: 'meeting' }, names, '다섯 개 센터 통합'), '송도센터 · 간담회');
+  assert.equal(heroEventLabel({ center_id: null, kind: 'meeting' }, names, '다섯 개 센터 통합'), '다섯 개 센터 통합 · 간담회');
+  assert.equal(heroEventLabel({ center_id: 'gone', kind: 'briefing' }, names, '다섯 개 센터 통합'), '설명회', '모르는 센터는 종류만');
+});
+
+test('공지 장면 자리: 전체 5장 이하, 공지는 0~2장', () => {
+  assert.equal(HERO_MAX_SLIDES, 5);
+  assert.equal(heroNoticeRoom(4), 1, '소개 · 실적 · 예약 · 설명회가 다 있으면 1장');
+  assert.equal(heroNoticeRoom(3), 2);
+  assert.equal(heroNoticeRoom(2), 2, '많아도 2장');
+  assert.equal(heroNoticeRoom(5), 0);
+  assert.equal(heroNoticeRoom(6), 0);
+});
+
+test('공지 장면 글: 목록 차례 그대로, 설명회 · 간담회 안내 글과 장면 일정 안내 글 빼고, 자리만큼', () => {
+  type N = { id: number; type: 'notice' | 'story'; template: PostSummary['template']; title: string; event_id: string | null };
+  const p = (id: number, fields: Partial<N> = {}): N => ({ id, type: 'notice', template: null, title: `[가짜] ${id}`, event_id: null, ...fields });
+  const posts = [
+    p(1, { template: 'event_notice', event_id: 'b1' }), // 설명회 안내(고정) — 뺌
+    p(2, { template: 'newsletter' }),
+    p(3, { template: 'event_notice', event_id: 'm1' }), // 간담회 안내 — 뺌
+    p(4, { template: 'event_notice', event_id: 'o1' }), // 행사 안내 — 남김
+    p(5, { title: '  ' }), // 빈 제목 — 뺌
+    p(6, { template: 'class_open' }),
+    p(7, { type: 'story' }),
+  ];
+  const kinds: Record<string, string> = { b1: 'briefing', m1: 'meeting', o1: 'other' };
+  const kindOf = (x: N) => (x.event_id ? (kinds[x.event_id] ?? null) : null);
+  assert.deepEqual(pickHeroNotices(posts, kindOf, 2).map((x) => x.id), [2, 4]);
+  assert.deepEqual(pickHeroNotices(posts, kindOf, 1).map((x) => x.id), [2]);
+  assert.deepEqual(pickHeroNotices(posts, kindOf, 0), []);
+  assert.deepEqual(pickHeroNotices(posts, kindOf, 2, 'o1').map((x) => x.id), [2, 6], '장면 일정의 안내 글은 뺀다');
 });
 
 test('설명회 장면이 빠지는 시각: 끝 시각, 없으면 시작 시각', () => {

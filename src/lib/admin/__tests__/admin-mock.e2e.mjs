@@ -192,7 +192,7 @@ async function main() {
       assert.ok(head.find((l) => l.table === 'inquiries' && l.search.includes('center_id=eq.songdo')), '예약 건수 조회에 송도 필터가 없습니다');
       assert.deepEqual(
         await page.locator('.adm-nav a').allTextContents(),
-        ['대시보드', '예약함', '공지사항', '센터 이야기', '설명회', '합격 실적', '센터 정보'],
+        ['대시보드', '예약함', '공지사항', '센터 이야기', '설명회·간담회', '합격 실적', '센터 정보'],
         '센터 관리자 메뉴',
       );
       assert.equal(await page.locator('[data-admin-scope]').isVisible(), false, '센터 관리자에게 센터 선택이 보입니다');
@@ -402,7 +402,7 @@ async function main() {
       await page.locator('[data-review-count]').waitFor();
       assert.deepEqual(
         (await page.locator('.adm-nav a').allTextContents()).map((t) => t.replace(/\d+건$/, '')),
-        ['대시보드', '확인 대기', '예약함', '공지사항', '센터 이야기', '입시정보', '설명회', '합격 실적', '센터 정보', '관리자 계정'],
+        ['대시보드', '확인 대기', '예약함', '공지사항', '센터 이야기', '설명회·간담회', '합격 실적', '입시정보', '센터 정보', '관리자 계정'],
       );
       await page.getByText('아직 공지사항 글이 없습니다.').waitFor();
       const list = log.find((l) => l.method === 'GET' && l.table === 'posts');

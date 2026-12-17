@@ -27,7 +27,7 @@ export const INTENDED = {
   heads: {
     '/#brand': '첫 화면 큰 제목(h1, display 크기 — docs/03 글자 크기 display)',
     '/songdo/#about': '센터 첫 화면 큰 제목(h1, display 크기)',
-    '/events/#events': '설명회 목록 안 작은 제목 "다가오는 설명회"(h3 크기 — 페이지 제목 h1 아래 목록 머리)',
+    '/events/#events': '설명회 목록 안 작은 제목 "일정 목록"(h3 크기 — 페이지 제목 h1 아래 목록 머리)',
     '/results/#results': '실적 줄 머리(res-band, 칸 안 이름 — 구역 제목 아님)',
   },
   more: {

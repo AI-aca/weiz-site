@@ -4,6 +4,7 @@
  * ‹ + 로고 그림(통합 메인으로) · WEIZMANN + 센터명 ▾(5개 센터 목록 펼침) · [상담 예약]
  * 로고 그림은 통합 메인으로 가는 링크 안에 둔다(alt="" — 링크 이름은 "통합 메인으로", 사이트 이름은 옆 글자로 한 번만 읽힌다).
  * 아래 48px 칩 띠(가로 스크롤). 칩은 /{센터}/#섹션 링크라 하위 페이지에서도 그대로 동작한다.
+ * href 가 있는 칩(입시정보 → /admission/)은 섹션이 아닌 다른 쪽 링크라 data-chip 없이 그린다(강조 · 구역 이동 대상 아님).
  *
  * 칩은 항상 모두 보인다. 글이 0건인 칸(센터 이야기·공지사항)도 칸에 '준비 중입니다'를 보이므로 칩을 감추지 않는다
  * (원장님 결정 2026-12-05).
@@ -72,9 +73,13 @@ const listId = `center-switch-${center.id}`;
       {
         CENTER_CHIPS.map((chip) => (
           <li>
-            <a href={`${base}#${chip.id}`} data-chip={chip.id}>
-              {chip.label}
-            </a>
+            {chip.href ? (
+              <a href={chip.href}>{chip.label}</a>
+            ) : (
+              <a href={`${base}#${chip.id}`} data-chip={chip.id}>
+                {chip.label}
+              </a>
+            )}
           </li>
         ))
       }

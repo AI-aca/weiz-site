@@ -102,7 +102,7 @@ import {
 } from '../editor/newsletter';
 import { PHOTO_GATE_TEXT, maskedPhotos, notebookPost, photoGate, templateGate, writeOpens } from '../template-gate';
 import { orderChecks, readPhotoChecks, type PhotoCheck } from '../editor/mask/record';
-import { templateCategory, templateGroups } from '../editor/template-pick';
+import { DIRECT_STORY_CATEGORY, directStoryHref, templateCategory, templateGroups } from '../editor/template-pick';
 import { KEEP_NOTE, clearDraft, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { BODY_HELP, bodyField } from '../editor/body-field';
 import { LOOK_CONCEPT_TEXT, conceptCheckBox, conceptUndoBox, keepConcept, previewConcept, restoreConcept, withConcept } from '../editor/look-concept';
@@ -1391,6 +1391,22 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
               return h('li', {}, b);
             }),
         );
+      // 센터 이야기 묶음 끝 [센터 이모저모](Item 152): 틀이 없는 분류라 지금까지의 직접 쓰기 화면으로, 분류만 센터 이모저모로 정해 둔다
+      if (g.key === 'story') {
+        list.append(
+          h(
+            'li',
+            {},
+            h(
+              'a',
+              { class: 'adm-tpl', href: directStoryHref(), 'data-direct-category': DIRECT_STORY_CATEGORY },
+              h('span', { class: 'adm-tpl__t' }, DIRECT_STORY_CATEGORY),
+              h('span', { class: 'adm-tpl__where' }, '직접 쓰기'),
+              h('span', { class: 'adm-tpl__d' }, '틀 없이 제목 · 본문 · 사진을 직접 씁니다. 분류는 센터 이모저모로 정해 둡니다.'),
+            ),
+          ),
+        );
+      }
       const id = `tpl-${g.key}`;
       // 지금 쓰지 않는 틀(준비 중 · 닫힘)은 접어 둔다 — 누를 수 없는 카드가 화면을 차지하지 않게
       if (g.fold) {
