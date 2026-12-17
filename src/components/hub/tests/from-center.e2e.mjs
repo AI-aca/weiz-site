@@ -90,8 +90,9 @@ async function newPage(width = 360, { noReferrer = false, tels = null } = {}) {
         let body = await res.text();
         if (tels) body = body.replace('data-tels="{}"', `data-tels="${JSON.stringify(tels).replace(/"/g, '&quot;')}"`);
         // 몸을 바꿨으므로 길이 · 압축 머리는 뺀다
-        const { 'content-length': _len, 'content-encoding': _enc, ...rest } = res.headers();
-        const headers = { ...rest, ...(noReferrer ? { 'referrer-policy': 'no-referrer' } : {}) };
+        const headers = { ...res.headers(), ...(noReferrer ? { 'referrer-policy': 'no-referrer' } : {}) };
+        delete headers['content-length'];
+        delete headers['content-encoding'];
         return route.fulfill({ response: res, body, headers });
       },
     );
