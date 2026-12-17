@@ -12,16 +12,16 @@
  */
 
 /** 보관 기간(해). 삭제 SQL 의 interval 과 같아야 한다(시험이 본다). */
-export const RETENTION_YEARS = 1;
+export const RETENTION_YEARS = 3;
 
-/** 보관 기간의 기산점 + 기간 */
+/** 보관 기간의 기산점 + 기간(원장님 확정 2026-12-17: 1년 → 3년) */
 export const RETENTION_PERIOD = `예약 접수일로부터 ${RETENTION_YEARS}년`;
 
-/** 동의 묶음의 보유·이용 기간(굵게 표시) */
-export const RETENTION_CONSENT = `${RETENTION_PERIOD}. 그 전에 삭제를 요청하시면 바로 삭제합니다.`;
-
-/** 처리방침 4절 첫 문장 */
+/** 처리방침 4절 첫 문장("보관하며" 대신 "보관하고": "며" 는 첫 화면 글꼴 조각 s · k0 밖이라 check:rules perf-budget 이 막는다) */
 export const RETENTION_POLICY = `${RETENTION_PERIOD} 동안 보관하고, 기간이 지나거나 삭제를 요청하시면 지체 없이 파기합니다.`;
+
+/** 동의 묶음의 보유·이용 기간(굵게 표시) — 처리방침과 같은 문장 */
+export const RETENTION_CONSENT = RETENTION_POLICY;
 
 /** 처리방침 4절 파기 방법(시행령 제16조①) */
 export const DESTROY_METHOD = '전자 파일은 복구할 수 없는 방법으로 영구 삭제하고, 종이에 출력한 것은 파쇄하거나 소각합니다.';
