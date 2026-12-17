@@ -57,6 +57,24 @@ export function hideScope(): void {
   if (box) box.hidden = true;
 }
 
+/** hideScope 의 짝: 목록으로 돌아오면 머리글 센터 선택을 다시 보인다(원장님만 부른다 — 센터 관리자에게는 처음부터 숨김) */
+export function showScope(): void {
+  const box = document.querySelector<HTMLElement>('[data-admin-scope]');
+  if (box) box.hidden = false;
+}
+
+/** 휴대폰의 가로 메뉴에서 지금 화면 메뉴가 끝 여백(20px)까지 보이도록 옮긴다(세로 위치는 그대로). 1024px 이상 세로 메뉴는 넘치지 않아 그대로. */
+function scrollActiveNav(): void {
+  const nav = document.querySelector<HTMLElement>('[data-admin-nav]');
+  if (!nav || nav.hidden || nav.scrollWidth <= nav.clientWidth) return;
+  const cur = nav.querySelector<HTMLElement>('[aria-current="page"]');
+  if (!cur) return;
+  cur.scrollIntoView({ block: 'nearest', inline: 'center' });
+  const navRect = nav.getBoundingClientRect();
+  const curRect = cur.getBoundingClientRect();
+  if (curRect.right + 20 > navRect.right) nav.scrollLeft += curRect.right + 20 - navRect.right;
+}
+
 export interface BootOptions {
   /** 통합 관리자만 쓰는 화면(관리자 계정) */
   ownerOnly?: boolean;
@@ -213,7 +231,8 @@ export async function boot(mount: Mount, options: BootOptions = {}): Promise<voi
 
   setupChrome(ctx);
   // 알림은 "관리자 화면에 들어오면 건수로 보임"까지(이메일 알림 없음): 원장님 메뉴의 확인 대기 건수.
-  if (isOwner) void refreshNavCount(supabase);
+  // 건수 배지가 뒤늦게 나타나면 뒤 메뉴가 그만큼 밀리므로 지금 화면 메뉴를 다시 맞춘다(360px 끝 메뉴 잘림)
+  if (isOwner) void refreshNavCount(supabase).then(scrollActiveNav);
 
   if (options.ownerOnly && !isOwner) {
     showState('통합 관리자만 쓸 수 있는 화면입니다', '센터 관리자 계정으로는 열 수 없습니다.', [
@@ -291,8 +310,7 @@ function setupChrome(ctx: AdminContext): void {
     if (!ctx.isOwner) {
       nav.querySelectorAll<HTMLElement>('[data-owner-only]').forEach((el) => el.remove());
     }
-    // 휴대폰의 가로 메뉴에서 지금 화면 메뉴가 보이도록 옮긴다(세로 위치는 그대로).
-    nav.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    scrollActiveNav();
   }
 
   const scopeBox = q<HTMLElement>('[data-admin-scope]');

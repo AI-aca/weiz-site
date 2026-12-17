@@ -16,7 +16,7 @@
  *   저장하지 않고 나간 글의 새 파일은 기기 보관본이 쓰므로 남기고,
  *   보관본을 [버리기]하면 지운다.
  */
-import type { AdminContext, Mount } from '../boot';
+import { type AdminContext, type Mount, hideScope, showScope } from '../boot';
 import { clear, emptyText, errorText, formatDate, formatDateTime, h, notice, toast, uid } from '../dom';
 import { removeMedia, uploadMedia } from '../media';
 import {
@@ -105,6 +105,9 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     leaveEditor = null;
     clear(body);
     const hash = location.hash;
+    // 편집 화면에는 [센터] 칸이 따로 있어 머리글 센터 선택을 숨기고(바꾸면 편집 화면이 다시 그려진다), 목록으로 오면 다시 보인다(원장님만)
+    if (hash === '#new' || /^#edit-\d+$/.test(hash)) hideScope();
+    else if (ctx.isOwner) showScope();
     if (hash === '#new') {
       // 자료로 만들기(센터 이모저모)가 넘긴 제목 · 본문: 한 번 꺼내고 바로 지운다(../make-from-handoff.ts)
       const got = type === 'story' ? takeHandoff(ctx.admin.id) : null;

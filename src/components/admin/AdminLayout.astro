@@ -199,8 +199,11 @@ const { title, active, bare = false } = Astro.props;
     -webkit-overflow-scrolling: touch;
   }
 
+  /* 휴대폰 가로 메뉴: 목록 폭을 글자만큼 늘려 오른쪽 여백(--gutter)까지 넘겨 볼 수 있게(끝 메뉴 잘림) */
   .adm-nav__list {
     display: flex;
+    min-width: 100%;
+    width: max-content;
     gap: 4px;
     padding: 4px var(--gutter);
     list-style: none;
@@ -216,6 +219,7 @@ const { title, active, bare = false } = Astro.props;
     text-decoration: none;
     color: var(--c-body);
     border-bottom: 2px solid transparent;
+    scroll-margin-inline: 20px;
   }
 
   .adm-nav__link[aria-current='page'] {
@@ -2832,6 +2836,11 @@ const { title, active, bare = false } = Astro.props;
   }
 
   /* 글쓰기 화면 본문 아래 명단 요약 한 줄(posts.ts rosterLine): 고칠 것(가린 꼴 아닌 이름 · 90점 미만 · 숫자 아닌 점수)이 있으면 확인 대기 목록 참고 경고와 같은 노란 줄 */
+  /* 명단 요약 줄로 옮길 때 아래 고정 단추 줄(360px 4단추 약 133px)에 가리지 않게(.adm-post-notes 와 같은 기준) */
+  .adm-help[data-edit-roster-summary] {
+    scroll-margin-bottom: 160px;
+  }
+
   .adm-help[data-edit-roster-summary][data-state='warn'] {
     padding: 4px 8px;
     border-left: 4px solid var(--c-accent);
@@ -3426,6 +3435,8 @@ const { title, active, bare = false } = Astro.props;
 
     .adm-nav__list {
       flex-direction: column;
+      min-width: 0;
+      width: auto;
       padding: 16px 0;
       white-space: normal;
     }

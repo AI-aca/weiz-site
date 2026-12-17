@@ -129,6 +129,22 @@ async function checkButtonRow(page, selector, label, width) {
   return boxes;
 }
 
+/**
+ * 명단 요약 줄(posts.ts rosterLine)로 옮겨도 아래 고정 단추 줄에 가리지 않음(scroll-margin-bottom 160px).
+ * 맨 위에서 줄로 옮긴 뒤(줄 아래 끝을 화면 아래에 맞춤) 줄 아래 끝 <= 고정 줄 위 끝 — 높이 844 · 640 둘 다.
+ */
+async function rosterClearOfBar(page, line, label) {
+  const size = page.viewportSize();
+  for (const height of [size.height, 640]) {
+    await page.setViewportSize({ width: size.width, height });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await line.evaluate((e) => e.scrollIntoView({ block: 'nearest' }));
+    const [a, b] = [await line.boundingBox(), await page.locator('[data-post-actions]').boundingBox()];
+    assert.ok(a && b && a.y + a.height <= b.y + 0.5, `명단 요약 ${label}×${height}: 줄 ${a?.y}+${a?.height} · 고정 줄 ${b?.y}`);
+  }
+  await page.setViewportSize(size);
+}
+
 const results = [];
 async function scenario(name, fn) {
   if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
@@ -879,6 +895,9 @@ async function main() {
       await page.goto(`${BASE}/admin/center/`);
       await page.getByLabel('전화').fill('032-000-0000');
       assert.equal(await page.getByText('노출 (통합 관리자)').count(), 0);
+      // 반영 안내는 운영진 말로(개발 도구 이름 없음)
+      const centerText = await page.locator('[data-admin-body]').innerText();
+      assert.ok(!centerText.includes('GitHub Actions') && centerText.includes('정기 반영 또는 수동 반영 후'), centerText.slice(0, 200));
       // 카카오톡 채널은 쓰지 않는다(원장 결정 2026-12-12): 입력 칸 없음 · 지도 링크(네이버·카카오맵)는 그대로
       assert.equal(await page.getByLabel('카카오톡 채널 주소').count(), 0, '카카오톡 채널 주소 칸이 남아 있음');
       assert.equal(await page.getByLabel(/카카오톡/).count(), 0, '이름에 카카오톡이 든 입력 칸이 남아 있음');
@@ -922,6 +941,56 @@ async function main() {
       await page.screenshot({ path: path.join(OUT, 'accounts-owner-390.png'), fullPage: true });
       await checkScreen(page, '관리자 계정', 390);
     });
+
+    for (const width of [360, 1280]) {
+      await scenario(`통합 관리자 ${width}px: 끝 메뉴(관리자 계정)가 건수 배지 뒤에도 메뉴 안에 다 보임 · 머리글 센터 선택은 관리자 계정 · 글 편집에서 숨고 글 목록에서 다시 보임`, async () => {
+        const page = await newPage(width);
+        await mock(page, ref, {
+          admin: OWNER,
+          tables: { posts: [reviewRow(71, 'draft', { title: '[가짜] 편집 시험 공지' })] },
+          functions: { list: () => ({ admins: [{ ...OWNER, created_at: null, last_sign_in_at: null, invited_at: null, confirmed: true, disabled: false }] }) },
+        });
+        await page.goto(`${BASE}/admin/accounts/`);
+        await page.locator('.adm-list').getByText(OWNER.email).waitFor();
+        // 건수 배지가 뒤늦게 나타나 뒤 메뉴를 밀어도 지금 화면 메뉴가 메뉴 칸 안에 다 보인다
+        await page.locator('[data-review-count]').waitFor({ state: 'visible' });
+        const nav = page.locator('[data-admin-nav]');
+        const cur = nav.locator('[aria-current="page"]');
+        assert.equal(await cur.textContent(), '관리자 계정');
+        await page.waitForFunction(() => {
+          const n = document.querySelector('[data-admin-nav]')?.getBoundingClientRect();
+          const c = document.querySelector('[data-admin-nav] [aria-current="page"]')?.getBoundingClientRect();
+          return n && c && c.left >= n.left - 0.5 && c.right <= n.right + 0.5;
+        }, undefined, { timeout: 5000 });
+        const [navBox, curBox] = [await nav.boundingBox(), await cur.boundingBox()];
+        assert.ok(navBox && curBox && curBox.x >= navBox.x - 0.5 && curBox.x + curBox.width <= navBox.x + navBox.width + 0.5, `메뉴 ${navBox?.x}+${navBox?.width} · 관리자 계정 ${curBox?.x}+${curBox?.width}`);
+        assert.ok(await page.evaluate((w) => document.documentElement.scrollWidth <= w, width), '문서가 가로로 넘칩니다');
+        const look = await nav.evaluate((n) => ({ overflow: getComputedStyle(n).overflowX, dir: getComputedStyle(n.querySelector('.adm-nav__list')).flexDirection }));
+        if (width < 1024) assert.equal(look.overflow, 'auto', '휴대폰 메뉴는 가로로 넘겨 봄');
+        else assert.deepEqual(look, { overflow: 'visible', dir: 'column' }, '넓은 화면은 왼쪽 세로 메뉴');
+        await page.screenshot({ path: path.join(OUT, `nav-last-accounts-${width}.png`) });
+        // 관리자 계정: [소속 센터]가 따로 있어 머리글 센터 선택은 숨김
+        assert.equal(await page.locator('[data-admin-scope]').isVisible(), false, '관리자 계정 화면에 머리글 센터 선택이 보입니다');
+
+        // 글 목록에서는 보이고(필터), 편집(#new · #edit-번호)에서는 숨고, 목록으로 돌아오면 다시 보인다
+        await page.goto(`${BASE}/admin/notices/`);
+        await page.getByText('[가짜] 편집 시험 공지').waitFor();
+        assert.equal(await page.locator('[data-admin-scope]').isVisible(), true, '글 목록에 머리글 센터 선택이 없습니다');
+        await page.goto(`${BASE}/admin/notices/#new`);
+        await page.getByLabel('센터', { exact: true }).waitFor();
+        assert.equal(await page.locator('[data-admin-scope]').isVisible(), false, '새 글 편집에 머리글 센터 선택이 보입니다');
+        await page.getByRole('link', { name: '← 목록으로' }).click();
+        await page.getByText('[가짜] 편집 시험 공지').waitFor();
+        assert.equal(await page.locator('[data-admin-scope]').isVisible(), true, '목록으로 돌아왔는데 머리글 센터 선택이 숨은 채입니다');
+        await page.evaluate(() => { location.hash = '#edit-71'; });
+        await page.getByLabel('센터', { exact: true }).waitFor();
+        assert.equal(await page.locator('[data-admin-scope]').isVisible(), false, '글 고치기에 머리글 센터 선택이 보입니다');
+        await page.screenshot({ path: path.join(OUT, `scope-hidden-edit-${width}.png`) });
+        await page.getByRole('link', { name: '← 목록으로' }).click();
+        await page.getByText('[가짜] 편집 시험 공지').waitFor();
+        assert.equal(await page.locator('[data-admin-scope]').isVisible(), true, '고치기에서 목록으로 돌아왔는데 머리글 센터 선택이 숨은 채입니다');
+      });
+    }
 
     for (const width of [390, 1440]) {
       await scenario(`설명회 관리 ${width}px: 센터 관리자는 자기 센터 목록 · 필수 칸 검사 · 새 설명회 확인 요청(한국 시간, status) · 공개 일정은 내리기만`, async () => {
@@ -1495,7 +1564,7 @@ async function main() {
         await line.waitFor();
         assert.equal(await line.textContent(), '명단 4명 · 가린 이름 꼴 모두 맞음 · 90점 미만 1명');
         assert.equal(await line.getAttribute('data-state'), 'warn');
-        await line.scrollIntoViewIfNeeded();
+        await rosterClearOfBar(page, line, `warn ${width}`);
         await page.screenshot({ path: path.join(OUT, `roster-edit-summary-${width}.png`) });
         const consent = page.getByLabel('본인·학부모 동의를 받았습니다.');
         if (!(await consent.isChecked())) await consent.check();
@@ -1515,6 +1584,7 @@ async function main() {
         await body.fill(rosterBody(OK3));
         assert.equal(await line.textContent(), '명단 3명 · 가린 이름 꼴 모두 맞음 · 90점 미만 0명');
         assert.equal(await line.getAttribute('data-state'), 'done');
+        await rosterClearOfBar(page, line, `done ${width}`);
         if (!(await consent.isChecked())) await consent.check();
         await req.click();
         await page.getByText('원장님께 확인을 요청했습니다').first().waitFor();
