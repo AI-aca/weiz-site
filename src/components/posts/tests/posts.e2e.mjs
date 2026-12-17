@@ -255,8 +255,12 @@ test('통합 메인: 수강후기 없음, 디자인 A 순서(프로그램 → �
     assert.ok(!ids.includes('reviews'));
     assert.ok(ids.indexOf('notices') < ids.indexOf('brand'), ids.join(','));
     assert.ok(ids.indexOf('program') < ids.indexOf('process') && ids.indexOf('process') < ids.indexOf('admission') && ids.indexOf('admission') < ids.indexOf('reserve'), ids.join(','));
-    // 대표 이미지가 없는 입시정보 글은 입시 기본 사진(a · b, 원장님 결정 2026-12-14)
-    assert.match((await page.locator('#admission picture[data-slot="fallback"]:not([hidden]) img').first().getAttribute('src')) ?? '', /^\/img\/notice-admission-[abc]-/);
+    // 대표 이미지가 없는 입시정보 글: 본문 표가 있으면 표 미리보기(가짜 302), 없으면 주제 기본 사진(a · b — Item 159 2단계)
+    assert.match((await page.locator('#admission picture[data-slot="fallback"]:not([hidden]) img').first().getAttribute('src')) ?? '', /^\/img\/admission-(gifted|science|special|institute|schedule|strategy)-[ab]-/);
+    const admTable = page.locator('#admission .pcard', { hasText: '[가짜] 과학고 입시정보' }).locator('[data-slot="table"]');
+    assert.equal(await admTable.isVisible(), true, '본문 표가 있는 입시정보 카드는 표 미리보기');
+    assert.equal(await admTable.locator('[data-slot="table-caption"]').textContent(), '[가짜] 단계 한눈에 보기');
+    assert.equal(await page.locator('#admission .pcard', { hasText: '[가짜] 과학고 입시정보' }).locator('picture[data-slot="fallback"]:not([hidden])').count(), 0, '표 카드는 기본 사진을 보이지 않는다');
     assert.equal(await page.locator('#admission').isVisible(), true);
     assert.deepEqual(await page.locator('#admission [data-slot="title"]').allTextContents(), ADMISSION_TITLES.slice(0, 4));
     assert.deepEqual(await page.locator('#notices [data-slot="title"]').allTextContents(), ['[가짜] 통합 공지']);
@@ -271,7 +275,31 @@ test('입시정보 목록·글, 통합 공지 글', async () => {
   const a = await open('/admission/');
   await idle(a.page, LIST_LOADED);
   assert.deepEqual(await a.page.locator('[data-list] [data-slot="title"]').allTextContents(), ADMISSION_TITLES);
+  // Item 159 2단계: 대표 이미지(301) → 본문 표 미리보기(302) → 주제 기본 사진(그 밖). 이웃한 사진 카드끼리 같은 사진이 아니다.
+  const faces = await a.page.locator('[data-list] > .pcard').evaluateAll((cards) =>
+    cards.map((li) => {
+      const shown = (el) => Boolean(el) && !el.hidden && !el.closest('[hidden]');
+      const table = li.querySelector('[data-slot="table"]');
+      const fb = li.querySelector('picture[data-slot="fallback"] img');
+      const cover = li.querySelector('img[data-slot="cover"]');
+      if (shown(cover)) return 'cover';
+      if (shown(table)) return 'table';
+      return shown(fb) ? (fb.getAttribute('src') ?? '') : '';
+    }),
+  );
+  assert.equal(faces[ADMISSION_TITLES.indexOf('[가짜] 영재학교 입시정보')], 'cover');
+  assert.equal(faces[ADMISSION_TITLES.indexOf('[가짜] 과학고 입시정보')], 'table');
+  const photos = faces.filter((f) => f !== 'cover' && f !== 'table');
+  assert.ok(photos.length > 0);
+  for (const src of photos) assert.match(src, /^\/img\/admission-(gifted|science|special|institute|schedule|strategy)-[ab]-/, src);
+  for (let i = 0; i + 1 < faces.length; i += 1) if (faces[i].startsWith('/img/')) assert.notEqual(faces[i], faces[i + 1], `이웃 ${i}: ${faces.join(' ')}`);
   await a.context.close();
+
+  // 글 화면: 표가 있는 입시정보(302)는 맨 위 기본 사진을 두지 않는다(표는 본문에 있음)
+  const t = await open('/admission/302/');
+  assert.equal(await t.page.locator('[data-f="fallback"]').count(), 0);
+  assert.ok((await t.page.locator('[data-f="body"] table').count()) > 0);
+  await t.context.close();
 
   const b = await open('/admission/301/');
   assert.equal(await b.page.title(), '[가짜] 영재학교 입시정보 | WEIZMANN');

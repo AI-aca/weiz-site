@@ -13,6 +13,7 @@ import {
   POST_COLUMNS,
   POST_LIST_COLUMNS,
   STORY_LIST_COLUMNS,
+  ADMISSION_LIST_COLUMNS,
   TEMPLATE_CODES,
   normalizeNoticeKind,
   toPost,
@@ -65,6 +66,8 @@ const LIST: string = POST_LIST_COLUMNS;
 const FULL: string = POST_COLUMNS;
 /** 센터 이야기 목록: 카드 그림 칸용 images · body 를 더 받는다(posts.ts STORY_LIST_COLUMNS). 공지 · 입시정보는 LIST 그대로 */
 const STORY_LIST: string = STORY_LIST_COLUMNS;
+/** 입시정보 목록: 카드 그림 칸(본문 표 미리보기 · 주제 기본 사진)용 body 를 더 받는다(posts.ts ADMISSION_LIST_COLUMNS) */
+const ADMISSION_LIST: string = ADMISSION_LIST_COLUMNS;
 
 function scoped(query: Query, scope: Scope): Query {
   let q = query.eq('type', scope.type).eq('status', 'published');
@@ -104,7 +107,7 @@ export async function fetchPostPage(
   const kindKey = normalizeNoticeKind(kind);
   const kindDef = kindKey ? NOTICE_KINDS.find((k) => k.key === kindKey) : undefined;
   const eventKinds = kindDef?.eventKinds;
-  const cols = scope.type === 'story' ? STORY_LIST : LIST;
+  const cols = scope.type === 'story' ? STORY_LIST : scope.type === 'admission' ? ADMISSION_LIST : LIST;
   const loaded = await run<unknown[]>((sb) => {
     let q = scoped(sb.from('posts').select(eventKinds ? `${cols},${EVENT_EMBED}` : cols), scope);
     if (category) q = q.eq('category', category);

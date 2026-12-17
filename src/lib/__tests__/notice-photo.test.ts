@@ -6,6 +6,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  ADMISSION_TOPICS,
+  ADMISSION_TOPIC_PREFIX,
   PHOTO_KINDS,
   PHOTO_WORDS,
   STORY_PHOTO_PREFIX,
@@ -136,7 +138,7 @@ test('카드 = 글 화면 같은 사진: 종류 사진 둘 가운데 번호 % 2 
 
 test('배정표(visuals.json photos)와 이미지 목록(image-manifest.json): 공지 다섯 종류는 a · b 두 장(2026-12-17 5톤), 입시정보는 a · b · c 세 장, 3:2 원본 그대로(자르는 위치 없음), alt 는 장식(빈 값)', () => {
   const photos = visuals.postDefaults.photos as Record<string, string[]>;
-  assert.deepEqual(Object.keys(photos).sort(), [...PHOTO_KINDS].sort());
+  assert.deepEqual(Object.keys(photos).sort(), [...PHOTO_KINDS, ...ADMISSION_TOPICS.map((t) => ADMISSION_TOPIC_PREFIX + t)].sort());
   assert.deepEqual([...PHOTO_KINDS], ['briefing', 'newsletter', 'class', 'event', 'general', 'admission'], '간담회(meeting) 사진 종류는 없음');
   for (const kind of PHOTO_KINDS) {
     const want = kind === 'admission' ? ['a', 'b', 'c'] : ['a', 'b'];
@@ -328,7 +330,8 @@ test('센터 이야기: 분류가 다르면 그 분류의 사진, 목록에 없�
   // 공지 · 입시정보: 종류 열쇠 · 사진은 바뀌지 않음(공지 종류 class 와 이야기 종류 class 는 다른 열쇠)
   assert.equal(defaultPhotoSet({ id: 5, type: 'notice', category: null, template: null, title: '[가짜] 겨울 특강 개강', summary: null }, TABLE).key, 'class');
   for (const id of [1, 2, 3, 4, 302, 311]) {
-    assert.equal(defaultPhotoName({ id, type: 'admission', category: null, template: null }, TABLE), `notice-admission-${'abc'[id % 3]}`);
+    // 입시정보는 주제 사진(낱말이 없으면 학습 전략 a · b — Item 159 2단계)
+    assert.equal(defaultPhotoName({ id, type: 'admission', category: null, template: null }, TABLE), `admission-strategy-${'ab'[id % 2]}`);
     assert.equal(defaultPhotoName({ id, type: 'notice', category: null, template: 'event_notice', title: '안내', summary: null }, TABLE, 'briefing'), `notice-briefing-${'ab'[id % 2]}`);
     assert.equal(defaultPhotoName({ id, type: 'notice', category: null, template: 'event_notice', title: '안내', summary: null }, TABLE, 'meeting'), `notice-briefing-${'ab'[id % 2]}`);
   }

@@ -9,6 +9,7 @@ import { inScope, type Scope } from './posts-data';
 import { EVENT_PUBLIC_COLUMNS, toPostEvent, type PostEvent } from './post-event';
 import { STORY_PHOTO_PREFIX, photoOrder } from './notice-photo';
 import { photoCountOf, postPhotoSet } from './images';
+import { admissionTable } from './card-table';
 
 let built: Promise<Post[]> | undefined;
 
@@ -89,7 +90,8 @@ let builtOrder: Promise<Record<number, number>> | undefined;
 
 /**
  * 공지 · 입시정보 · 센터 이야기 기본 사진 차례(notice-photo.ts photoOrder): 빌드 때 발행 글 전체로 한 번 센다(종류 열쇠 · 장수는 images.ts postPhotoSet).
- * 센터 이야기는 대표 이미지가 있는 글을 차례에서 뺀다(기본 사진을 쓰지 않으므로 — 사진 없는 같은 분류 글끼리 이어 다르게). 공지 · 입시정보 차례는 예전 그대로.
+ * 센터 이야기는 대표 이미지가 있는 글을, 입시정보는 대표 이미지 · 본문 표가 있는 글을 차례에서 뺀다(기본 사진을 쓰지 않으므로 —
+ * 사진 카드인 같은 분류 · 주제 글끼리 이어 다르게). 입시정보 종류 열쇠는 주제('admission-' + 주제, notice-photo.ts admissionTopic). 공지 차례는 예전 그대로.
  * 글 카드(PostCard) · 브라우저가 다시 그리는 카드(client.ts fillCard, 목록 칸의 data-photo-order) · 글 화면(PostArticle)이 같은 표를 쓴다.
  */
 export function builtPhotoOrder(): Promise<Record<number, number>> {
@@ -98,7 +100,10 @@ export function builtPhotoOrder(): Promise<Record<number, number>> {
     const kinds = await Promise.all(
       posts.map(async (p) => {
         const { key } = postPhotoSet(p, (await builtPostEvent(p))?.kind ?? null);
-        return key.startsWith(STORY_PHOTO_PREFIX) && p.cover_url ? null : key;
+        if (key.startsWith(STORY_PHOTO_PREFIX) && p.cover_url) return null;
+        // 입시정보: 대표 이미지 · 본문 표 미리보기 카드는 기본 사진을 쓰지 않으므로 차례에서 뺀다(사진 카드끼리 이웃해도 a · b 가 갈리게)
+        if (p.type === 'admission' && (p.cover_url || admissionTable(p))) return null;
+        return key;
       }),
     );
     return photoOrder(

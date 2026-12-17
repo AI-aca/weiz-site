@@ -118,8 +118,8 @@ export interface Post {
 
 /**
  * 목록·카드에 필요한 칸만. template 은 카드 종류 표시(cardLabel)에 쓴다 — 없으면 직접 쓴 글로 본다.
- * images · body 는 센터 이야기 카드 그림 칸(card-table.ts storyFace — 글 안 첫 사진 · 본문 표 미리보기)에만 쓴다.
- * 센터 이야기 목록만 받는다(STORY_LIST_COLUMNS). 공지 · 입시정보 목록 조회에는 없다.
+ * images · body 는 센터 이야기 카드 그림 칸(card-table.ts storyFace — 글 안 첫 사진 · 본문 표 미리보기)에 쓴다.
+ * 센터 이야기 목록(STORY_LIST_COLUMNS)이 둘 다, 입시정보 목록(ADMISSION_LIST_COLUMNS)이 body 만 받는다. 공지 목록 조회에는 없다.
  */
 export type PostSummary = Pick<
   Post,
@@ -134,6 +134,12 @@ export const POST_LIST_COLUMNS = 'id,type,center_id,category,title,summary,cover
  * POST_LIST_COLUMNS 는 그대로 둔다(공지 · 입시정보 목록 응답 크기는 그대로). anon 은 두 칸을 이미 읽는다(supabase/review-flow.sql).
  */
 export const STORY_LIST_COLUMNS = `${POST_LIST_COLUMNS},images,body`;
+
+/**
+ * 입시정보 목록 칸(Item 159 2단계): 카드 그림 칸의 본문 표 미리보기(card-table.ts admissionTable)와 주제 기본 사진
+ * (notice-photo.ts admissionTopic — 제목 · 요약 · 본문 낱말)에 body 를 더 받는다. 글 안 사진(images)은 입시정보 카드에 쓰지 않는다.
+ */
+export const ADMISSION_LIST_COLUMNS = `${POST_LIST_COLUMNS},body`;
 
 /**
  * 카드 종류 표시용 틀 분류 이름 — post-template.ts TEMPLATES[code].categoryLabel 과 같은 값(시험 posts.test.ts 가 맞춰 본다).
