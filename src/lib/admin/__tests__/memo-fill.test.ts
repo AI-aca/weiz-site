@@ -26,7 +26,7 @@ import {
   type MarkKey,
 } from '../editor/memo-fill.ts';
 import { copiedText, copyClass, emptyClass } from '../editor/classes.ts';
-import { DIRECT_STORY_CATEGORY, FREQUENT_TEMPLATES, directStoryHref, presetCategory, templateCategory, templateGroups } from '../editor/template-pick.ts';
+import { DIRECT_STORY_CARDS, DIRECT_STORY_CATEGORY, FREQUENT_TEMPLATES, directStoryHref, presetCategory, templateCategory, templateGroups } from '../editor/template-pick.ts';
 import { EMPTY_EVENT_FORM } from '../post-event-input.ts';
 import { MAX_CLASSES, validateClassOpen } from '../../post-template.ts';
 import { TEMPLATE_CODES } from '../../posts.ts';
@@ -223,6 +223,26 @@ test('틀 고르기 묶음: 자주 쓰는 4개가 맨 위, 모든 틀이 한 번
   assert.ok(closed?.fold);
   assert.ok(closed?.codes.includes('result_news') && closed.codes.includes('admission_story'));
   assert.ok(groups.filter((g) => g.key !== 'closed').every((g) => !g.fold));
+});
+
+test('틀 고르기 묶음(관리자 점검 1218 F2): 센터 이야기에서 오면 센터 이야기 묶음이 맨 위, 나머지 차례 · 틀은 그대로', () => {
+  const keys = (g: ReturnType<typeof templateGroups>) => g.map((x) => x.key);
+  assert.deepEqual(keys(templateGroups(false, 'story')), ['story', 'frequent', 'notice', 'closed'].filter((k) => keys(templateGroups()).includes(k as never)));
+  assert.equal(templateGroups(false, 'story')[0].key, 'story');
+  assert.deepEqual(templateGroups(false, 'notice'), templateGroups());
+  assert.deepEqual(templateGroups(true, 'admission'), templateGroups(true));
+  const codes = (g: ReturnType<typeof templateGroups>) => g.flatMap((x) => x.codes).sort();
+  assert.deepEqual(codes(templateGroups(true, 'story')), codes(templateGroups(true)));
+});
+
+test('센터 이야기 직접 쓰기 카드(관리자 점검 1218 F2): 내신분석 · 내신 우수자 · 센터 이모저모 — 모두 분류 목록 안, 주소는 분류를 싣는다', () => {
+  assert.deepEqual(DIRECT_STORY_CARDS.map((c) => c.category), ['내신분석', '내신 우수자', '센터 이모저모']);
+  for (const c of DIRECT_STORY_CARDS) {
+    const url = new URL(directStoryHref(c.category), 'https://example.test');
+    assert.equal(url.pathname, '/admin/stories/');
+    assert.equal(presetCategory(url.search, 'story'), c.category);
+    assert.ok(c.desc.includes(`분류는 ${c.category}`), c.desc);
+  }
 });
 
 test('틀이 정하는 분류(A2): 센터 이야기 두 틀만 자동, 공지 틀 · 틀 없음은 null(예전과 같은 결과)', () => {

@@ -102,7 +102,7 @@ import {
 } from '../editor/newsletter';
 import { PHOTO_GATE_TEXT, maskedPhotos, notebookPost, photoGate, templateGate, writeOpens } from '../template-gate';
 import { orderChecks, readPhotoChecks, type PhotoCheck } from '../editor/mask/record';
-import { DIRECT_STORY_CATEGORY, directStoryHref, templateCategory, templateGroups } from '../editor/template-pick';
+import { DIRECT_STORY_CARDS, directStoryHref, templateCategory, templateGroups } from '../editor/template-pick';
 import { KEEP_NOTE, clearDraft, draftKey, loadDraft, saveDraft, shouldOffer, writeKey, type Draft } from '../editor/draft';
 import { BODY_HELP, bodyField } from '../editor/body-field';
 import { LOOK_CONCEPT_TEXT, conceptCheckBox, conceptUndoBox, keepConcept, previewConcept, restoreConcept, withConcept } from '../editor/look-concept';
@@ -1349,7 +1349,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     };
     const buttons: HTMLButtonElement[] = [];
     // 통합 입시정보 틀은 원장님 틀 고르기에만(운영실에게는 묶음째 없다 — template-pick.ts templateGroups)
-    const groups = templateGroups(isOwner).map((g) => {
+    // 센터 이야기 목록에서 왔으면(?from=story) 센터 이야기 묶음이 맨 위(관리자 점검 1218 F2)
+    const groups = templateGroups(isOwner, fromType).map((g) => {
       const list = h(
           'ul',
           { class: 'adm-tpls' },
@@ -1398,18 +1399,20 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
               return h('li', {}, b);
             }),
         );
-      // 센터 이야기 묶음 끝 [센터 이모저모](Item 152): 틀이 없는 분류라 지금까지의 직접 쓰기 화면으로, 분류만 센터 이모저모로 정해 둔다
+      // 센터 이야기 묶음 끝 직접 쓰기 카드(Item 152 센터 이모저모, 관리자 점검 1218 F2 내신분석 · 내신 우수자): 틀이 없는 분류라 지금까지의 직접 쓰기 화면으로, 분류만 정해 둔다
       if (g.key === 'story') {
         list.append(
-          h(
-            'li',
-            {},
+          ...DIRECT_STORY_CARDS.map((c) =>
             h(
-              'a',
-              { class: 'adm-tpl', href: directStoryHref(), 'data-direct-category': DIRECT_STORY_CATEGORY },
-              h('span', { class: 'adm-tpl__t' }, DIRECT_STORY_CATEGORY),
-              h('span', { class: 'adm-tpl__where' }, '직접 쓰기'),
-              h('span', { class: 'adm-tpl__d' }, '틀 없이 제목 · 본문 · 사진을 직접 씁니다. 분류는 센터 이모저모로 정해 둡니다.'),
+              'li',
+              {},
+              h(
+                'a',
+                { class: 'adm-tpl', href: directStoryHref(c.category), 'data-direct-category': c.category },
+                h('span', { class: 'adm-tpl__t' }, c.category),
+                h('span', { class: 'adm-tpl__where' }, '직접 쓰기'),
+                h('span', { class: 'adm-tpl__d' }, c.desc),
+              ),
             ),
           ),
         );
