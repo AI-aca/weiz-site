@@ -29,11 +29,14 @@ test('바닥: 통합 · 센터 두 꼴 모두 개인정보처리방침 다음에
     assert.ok(admin > privacy, '관리자 링크는 개인정보처리방침 다음에 있어야 한다');
   }
   // 작고 흐린 글자 — 터치 높이는 .site-footer a 의 min-height 를 그대로 받는다
-  const rule = src.match(/\.site-footer a\.site-footer__admin\s*\{([^}]*)\}/);
-  assert.ok(rule, '관리자 링크 글자 규칙이 있어야 한다');
-  assert.match(rule[1], /font-size:\s*12px/);
-  assert.match(rule[1], /color:\s*var\(--c-on-dark-note\)/);
-  assert.doesNotMatch(rule[1], /min-height/, '터치 높이를 줄이지 않는다');
+  const size = src.match(/\.site-footer__admin\s*\{([^}]*)\}/);
+  assert.ok(size, '관리자 링크 글자 크기 규칙이 있어야 한다');
+  assert.match(size[1], /font-size:\s*12px/);
+  assert.doesNotMatch(size[1], /min-height/, '터치 높이를 줄이지 않는다');
+  assert.match(size[1], /min-width:\s*var\(--tap\)/, '글자가 짧아도 누르는 폭 44px');
+  const tone = src.match(/\.site-footer a\.site-footer__admin:not\(:hover\)\s*\{([^}]*)\}/);
+  assert.ok(tone, '관리자 링크 흐린 색 규칙이 있어야 한다');
+  assert.match(tone[1], /color:\s*var\(--c-on-dark-note\)/);
 });
 
 test('관리자 틀에만 매니페스트 · 홈 화면 메타, 공용 틀에는 없음', () => {

@@ -212,14 +212,15 @@ function bizRows(c: FooterCenter) {
     font-weight: 500;
   }
 
-  /* 관리자 들어가는 길(원장님 승인 2026-12-17): 작고 흐린 글자. 터치 높이(--tap)와 포커스 테두리는 .site-footer a 그대로 둔다.
+  /* 관리자 들어가는 길(원장님 승인 2026-12-17): 작고 흐린 글자. 터치 높이(--tap)와 포커스 테두리는 .site-footer a 그대로, 글자가 짧아 폭도 --tap 이상.
      흐린 글자 #B4C1D6 은 바닥 남색 #152E58 위 대비 7:1 이상. */
-  .site-footer a.site-footer__admin {
+  .site-footer__admin {
+    justify-content: center;
+    min-width: var(--tap);
     font-size: 12px;
-    color: var(--c-on-dark-note);
   }
 
-  .site-footer a.site-footer__admin:hover {
-    color: var(--c-accent-soft);
+  .site-footer a.site-footer__admin:not(:hover) {
+    color: var(--c-on-dark-note);
   }
 </style>
