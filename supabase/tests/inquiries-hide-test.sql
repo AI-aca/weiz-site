@@ -8,8 +8,11 @@
 --   * 가짜 계정 4개(이메일 @example.invalid, id …0000000e0001~0004)와 시험 도구(표 public._hv_result · _hv_base, 보기 _hv_new, 함수 public._hv_try · _hv_check),
 --     가짜 예약 줄([가짜] 이름 · 가짜 번호)은 거래 안에서만 존재한다.
 -- 실행 대상: 묶음 GA(google-auth.sql) · 묶음 AL(audit-logs.sql — 2026-12-18 고친 audit_row_change)이 적용된 DB.
---   운영 DB 는 AL 을 2026-12-17 모양으로 적용했다. 그 상태에서 돌리면 H5xx(숨김 기록) 셋이 "내용 수정"으로 적혀 불일치로 나온다 — 그래서 적용 순서가
---   "이 묶음 → audit-logs.sql 다시 실행"이다. 시험만 먼저 보려면 audit-logs.sql 을 다시 실행한 뒤 돌린다(다시 실행해도 안전).
+--   운영 DB 는 AL 을 2026-12-17 모양으로 적용했다. 그 상태에서 돌리면 H5xx(숨김 기록) 넷(501~504)이 "내용 수정"으로 적혀 불일치로 나온다 — 그래서
+--   이 시험은 audit-logs.sql 을 다시 실행한 뒤(적용 순서 3), 묶음 HV · ID 를 적용하기 전(순서 5 · 6 전)에만 돌린다. 적용 뒤에 돌리면 1xx · 203 이 불일치.
+--   적용 순서(docs/07 "예약 숨기기 · 완전 삭제 SQL 적용 순서", supabase/inquiries-hide.sql 머리말과 같다):
+--     1 [시험] inquiries-delete-test.sql → 2 [시험] audit-logs-test.sql → 3 [적용] audit-logs.sql 다시 실행 → 4 [시험] 이 파일
+--     → 5 [적용] inquiries-hide.sql → 6 [적용] inquiries-delete.sql → 7 [확인] 각 파일 머리말의 읽기 전용 확인.
 -- 실행(승인 뒤에만):
 --   npx --no-install supabase db query --remote=<project-ref> --yes -f supabase/tests/inquiries-hide-test.sql
 -- 결과: 오류 문구 "INQUIRIES_HIDE_TEST total=N mismatches=0" 이면 통과. 불일치가 있으면 그 줄(번호|라벨|기대|실제)이 이어서 나온다.

@@ -23,14 +23,23 @@
 --   방문자(anon)는 고치기 정책이 없어 숨길 수 없다. 완전 삭제(지우기)는 이 묶음과 상관없이 묶음 ID 가 총괄 관리자만으로 좁힌다.
 -- 활동 로그: audit-logs.sql 의 audit_row_change(2026-12-18 고침)가 숨기기는 inquiry.hide "예약(종류) 숨김", 다시 보이기는 inquiry.unhide
 --   "예약(종류) 다시 보이기"로 한 줄씩 적는다(이름 · 연락처 · 메모 없음, meta 는 종류만). 완전 삭제는 inquiry.delete. 막힌 숨기기(0줄)는 적지 않는다.
---   ** 이 묶음을 적용한 뒤 supabase/audit-logs.sql 을 한 번 더 실행한다(다시 실행해도 안전). ** 하지 않으면 숨기기가 "예약(종류) 내용 수정"으로 적힌다.
+--   ** 이 묶음보다 먼저 supabase/audit-logs.sql 을 한 번 더 실행한다(아래 적용 순서 3 — 다시 실행해도 안전, 칸이 없을 때는 새 줄이 걸리지 않음). **
+--   하지 않으면 숨기기가 "예약(종류) 내용 수정"으로 적히고, 이 묶음의 시험(순서 4)도 H5xx(숨김 기록) 넷(501~504)이 불일치로 나온다.
 -- 바꾸지 않는 것: 정책 · 표 권한(grant) · can_manage() · is_owner() · 방문자 접수 정책 inq_insert · 보관 기간 작업(inquiries-retention.sql —
 --   숨긴 예약도 3년이 지나면 그대로 파기) · 설명회 신청 수(event-pair.ts applyCount — 숨겨도 신청 수에는 남는다, 취소만 뺀다).
 --
 -- 멈춤: hidden_at · hidden_by 칸이 이미 있는데 모양(timestamptz · uuid)이 다르면 아무것도 바꾸지 않고 55000 으로 멈춘다.
 -- 사용법: SQL Editor 에 붙여넣고 Run(begin … commit 한 거래). 다시 실행해도 안전하다(add column if not exists · create or replace · drop trigger if exists).
--- 적용 순서(총괄): ① 시험 supabase/tests/inquiries-hide-test.sql 실행 → "INQUIRIES_HIDE_TEST total=N mismatches=0" 확인
---   ② 이 파일 실행 ③ supabase/audit-logs.sql 다시 실행 ④ 아래 확인. 묶음 ID(완전 삭제를 총괄만)와는 차례가 상관없다(둘 다 서로의 칸 · 정책을 건드리지 않음).
+-- 적용 순서(총괄 — docs/07 "예약 숨기기 · 완전 삭제 SQL 적용 순서"와 같다. [시험]은 저장하지 않고 [적용]만 운영을 바꾼다):
+--   1. [시험] supabase/tests/inquiries-delete-test.sql  → "INQUIRIES_DELETE_TEST total=32 mismatches=0"
+--   2. [시험] supabase/tests/audit-logs-test.sql        → "AUDIT_LOGS_TEST total=60 mismatches=0"
+--   3. [적용] supabase/audit-logs.sql 다시 실행          (HV 칸이 아직 없어 기록은 지금과 같다)
+--   4. [시험] supabase/tests/inquiries-hide-test.sql    → "INQUIRIES_HIDE_TEST total=42 mismatches=0"
+--   5. [적용] supabase/inquiries-hide.sql              (이 파일)
+--   6. [적용] supabase/inquiries-delete.sql
+--   7. [확인] 아래 "적용 뒤 확인"과 inquiries-delete.sql 머리말의 확인(읽기 전용)
+--   시험은 적용 전에만 돌린다 — 4 는 "적용 전" 모양(101 · 102 칸 없음, 203 정책 inq_insert · inq_manage)을 확인하므로 5 · 6 뒤에 돌리면 불일치가 난다.
+--   어느 시험이든 mismatches 가 0 이 아니면 멈추고 다음 걸음으로 가지 않는다.
 -- 적용 뒤 확인(읽기 전용):
 --   select column_name, data_type from information_schema.columns where table_name = 'inquiries' and column_name like 'hidden%';  → 2줄
 --   select tgname from pg_trigger where tgrelid = 'public.inquiries'::regclass and not tgisinternal order by 1;                   → inquiries_hidden_stamp 포함

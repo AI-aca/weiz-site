@@ -72,10 +72,26 @@ test('활동 로그 함수: 숨기기 inquiry.hide · 다시 보이기 inquiry.u
   assert.equal(ACTION_LABEL['inquiry.delete'], '예약 완전 삭제');
 });
 
-test('머리말: 운영 DB 미적용 · 적용 순서(시험 → 이 파일 → audit-logs.sql 다시) · 되돌림 경고, 시험은 저장하지 않는다', () => {
+test('머리말: 운영 DB 미적용 · 적용 순서(시험 · audit-logs.sql 다시 → 시험 → 이 파일 → ID) · 되돌림 경고, 시험은 저장하지 않는다', () => {
   const head = SRC.slice(0, SRC.indexOf('begin;'));
   assert.ok(head.includes('** 운영 DB 미적용.'));
-  assert.ok(head.includes('이 묶음을 적용한 뒤 supabase/audit-logs.sql 을 한 번 더 실행한다'));
+  assert.ok(head.includes('이 묶음보다 먼저 supabase/audit-logs.sql 을 한 번 더 실행한다'));
+  // 적용 순서: 번호 1~7, [시험]과 [적용]이 섞이지 않고 audit-logs.sql 다시 실행(3)이 HV 시험(4) · HV(5) 앞
+  const steps = [...head.matchAll(/^--   (\d)\. \[(시험|적용|확인)\] (\S+)/gm)].map((m) => `${m[1]} ${m[2]} ${m[3]}`);
+  assert.deepEqual(steps, [
+    '1 시험 supabase/tests/inquiries-delete-test.sql',
+    '2 시험 supabase/tests/audit-logs-test.sql',
+    '3 적용 supabase/audit-logs.sql',
+    '4 시험 supabase/tests/inquiries-hide-test.sql',
+    '5 적용 supabase/inquiries-hide.sql',
+    '6 적용 supabase/inquiries-delete.sql',
+    '7 확인 아래',
+  ]);
+  assert.ok(!head.includes('셋이'), '불일치 건수는 넷(501~504)');
+  // 시험 파일 · docs/07 도 같은 순서
+  assert.ok(TEST.includes('넷(501~504)') && TEST.includes('3 [적용] audit-logs.sql 다시 실행 → 4 [시험] 이 파일'));
+  const doc07 = readFileSync(new URL('../../docs/07-database-and-security.md', import.meta.url), 'utf8');
+  for (const s of ['1. [시험] `supabase/tests/inquiries-delete-test.sql`', '3. [적용] `supabase/audit-logs.sql` 다시 실행', '4. [시험] `supabase/tests/inquiries-hide-test.sql`', '5. [적용] `supabase/inquiries-hide.sql`', '6. [적용] `supabase/inquiries-delete.sql`']) assert.ok(doc07.includes(s), s);
   assert.ok(head.includes('숨긴 표시가 모두 사라진다'));
   assert.ok(SRC.trimEnd().endsWith('commit;'));
   assert.ok(TEST.trimEnd().endsWith('rollback;') && !/^commit;/m.test(TEST), '시험은 저장하지 않는다');

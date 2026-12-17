@@ -861,10 +861,17 @@ supabase.from('events').select('id,center_id,kind,title,event_at,ends_at,apply_u
 | AL 다시 실행 | `supabase/audit-logs.sql` | audit_row_change 에 2026-12-18 더한 줄: 숨기기 `inquiry.hide` "예약(종류) 숨김" · 다시 보이기 `inquiry.unhide` "예약(종류) 다시 보이기"(이름 · 연락처 · 메모 없음). 다시 실행해도 안전 | `supabase/tests/audit-logs-test.sql` — PGlite 60건 일치 |
 | ID | `supabase/inquiries-delete.sql` | 정책 inq_manage 를 넷으로 나눠 지우기(완전 삭제)만 `is_owner()` | `supabase/tests/inquiries-delete-test.sql` — PGlite 32건 일치 |
 
-1. 시험: `inquiries-delete-test.sql` → `audit-logs.sql` 다시 실행 → `inquiries-hide-test.sql`(AL 이 옛 모양이면 H5xx 기록 셋이 "내용 수정"으로 적혀 불일치). 각각 "… mismatches=0" 확인.
-2. 적용: `inquiries-hide.sql` → (1 에서 안 했으면) `audit-logs.sql` 다시 실행 → `inquiries-delete.sql`. HV 와 ID 는 서로의 칸 · 정책을 건드리지 않아 차례를 바꿔도 된다.
-3. 확인(읽기 전용): 각 파일 머리말의 "적용 뒤 확인". 화면은 다시 배포하지 않아도 바로 숨기기가 생긴다(칸이 생기면 칸 없음 오류가 사라짐).
-4. 뒤따름: schema.sql 의 inquiries 칸 · 트리거 · 정책을 적용한 모양으로 맞추는 후속 PR.
+총괄이 SQL Editor 에서 아래 번호대로 한 파일씩 붙여넣고 Run 한다. [시험]은 한 거래 · rollback 이라 운영에 아무것도 남기지 않고, 운영을 바꾸는 것은 [적용](3 · 5 · 6)뿐이다. 시험이 mismatches=0 이 아니면 멈추고 다음 번호로 가지 않는다. (2026-12-18 운영과 같은 모양 — origin/main schema.sql, AL 은 2026-12-17 모양 — 에 PGlite 로 이 순서대로 돌려 1 · 2 · 4 모두 0 확인)
+
+1. [시험] `supabase/tests/inquiries-delete-test.sql` → "INQUIRIES_DELETE_TEST total=32 mismatches=0"
+2. [시험] `supabase/tests/audit-logs-test.sql` → "AUDIT_LOGS_TEST total=60 mismatches=0"(고친 audit_row_change 를 거래 안에서만 시험)
+3. [적용] `supabase/audit-logs.sql` 다시 실행 — HV 칸이 아직 없어 기록은 지금과 같다(새 줄은 칸이 생겨야 걸림). 이것을 빼고 4 를 돌리면 H5xx(숨김 기록) 넷(501~504)이 "내용 수정"으로 적혀 불일치.
+4. [시험] `supabase/tests/inquiries-hide-test.sql` → "INQUIRIES_HIDE_TEST total=42 mismatches=0"
+5. [적용] `supabase/inquiries-hide.sql`
+6. [적용] `supabase/inquiries-delete.sql`
+7. [확인] 각 파일 머리말의 "적용 뒤 확인"(읽기 전용). 화면은 다시 배포하지 않아도 바로 숨기기가 생긴다(칸이 생기면 칸 없음 오류가 사라짐).
+
+시험은 적용 전에만 돌린다. 4 는 적용 전 모양(101 · 102 칸 없음, 203 정책 이름 inq_insert · inq_manage)을 확인하므로 5 · 6 뒤에 돌리면 불일치가 난다(PGlite 확인: 5 뒤 101 · 102 · 203). 뒤따름: schema.sql 의 inquiries 칸 · 트리거 · 정책을 적용한 모양으로 맞추는 후속 PR.
 
 SQL 이 운영에 없을 때 화면: 예약함은 칸 없음 오류(42703)를 알아보고 거르지 않고 다시 읽어 모든 예약을 보인다. [숨긴 예약 보기] · [숨기기]는 감추고 "숨기기는 아직 쓸 수 없습니다. 서버 준비가 끝나면 이곳에 [숨긴 예약 보기]가 생깁니다." 한 줄. 대시보드 "새 예약"은 숨김을 빼고 세다 실패하면 칸이 있는지 물어 없을 때만 칸 없이 센다. 완전 삭제는 묶음 ID 전에도 총괄 화면에서 동작한다(센터 관리자 화면에는 단추가 없다 — 다만 DB 가 막는 것은 묶음 ID 뒤).
 

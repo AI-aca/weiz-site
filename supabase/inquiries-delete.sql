@@ -5,7 +5,7 @@
 --   * 화면(src/lib/admin/inquiry-delete.ts INQUIRY_DELETE_RULE = 'owner')은 센터 관리자에게 [완전 삭제]를 보이지 않지만(센터 관리자는 [숨기기]만),
 --     화면만 숨기는 것은 막은 것이 아니다 — 지금 정책 inq_manage(for all)는 센터 관리자에게도
 --     자기 센터 예약 지우기를 허용한다(Data API 로 바로 DELETE 하면 지워진다).
---   * 적용 순서(묶음 HV 와 함께): docs/07 "예약 숨기기 · 완전 삭제 SQL 적용 순서". HV 와는 서로의 칸 · 정책을 건드리지 않아 차례가 상관없다.
+--   * 적용 순서(묶음 HV 와 함께): docs/07 "예약 숨기기 · 완전 삭제 SQL 적용 순서". 이 묶음은 6번(HV 적용 뒤) — HV 시험(4번)이 적용 전 정책 이름을 보므로 그 앞에 적용하지 않는다.
 --   * 적용 전 DB 에서도 화면은 정상 동작한다(총괄 관리자는 어느 쪽 정책에서도 지울 수 있고, 지운 줄 수로 결과를 가린다).
 --   시험: supabase/tests/inquiries-delete-test.sql(이 묶음 본문 · 되돌림 본문 + 시험을 한 거래로, 끝은 rollback — DB 에 남는 것 없음).
 --   본문 같음 확인: supabase/tests/inquiries-delete-sql.test.mjs(이 파일 · 시험 SQL 의 본문이 글자 그대로 같은지).
