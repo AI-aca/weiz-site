@@ -5,18 +5,17 @@
  */
 import { getCenters } from '../../lib/centers';
 import { getSupabase } from '../../lib/supabase';
-import { EVENT_COLUMNS, eventShown, pickListEvents, toEvent, type EventRow } from './hub-data';
+import { EVENT_COLUMNS, EVENT_COLUMNS_LEGACY, eventShown, pickListEvents, toEvent, type EventRow } from './hub-data';
+import { isMissingEventTargetColumn } from '../../lib/post-event';
 
 let cache: Promise<EventRow[]> | undefined;
 
 async function load(): Promise<EventRow[]> {
   const sb = getSupabase();
   if (!sb) return [];
-  const { data, error } = await sb
-    .from('events')
-    .select(EVENT_COLUMNS)
-    .eq('is_visible', true)
-    .order('event_at', { ascending: true });
+  const query = (cols: string) => sb.from('events').select(cols).eq('is_visible', true).order('event_at', { ascending: true });
+  let { data, error } = await query(EVENT_COLUMNS);
+  if (error && isMissingEventTargetColumn(error)) ({ data, error } = await query(EVENT_COLUMNS_LEGACY));
   if (error || !data) {
     console.warn(`[events] 빌드 시 설명회 조회 실패 → 상세 페이지 없이 빌드 (${error?.message ?? '응답 없음'})`);
     return [];

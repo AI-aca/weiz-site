@@ -16,7 +16,7 @@ import SkeletonBlock from '../common/SkeletonBlock.astro';
 import PostModal from '../posts/PostModal.astro';
 import type { Center } from '../../lib/centers';
 import { hubScopeLabel } from '../../lib/scope-label';
-import { EVENT_KIND_LABEL, eventState } from '../../lib/post-event';
+import { ENROLLED_BADGE, EVENT_KIND_LABEL, enrolledNoticeText, eventState, eventTargetText } from '../../lib/post-event';
 import { cardEventText } from '../posts/card-event';
 import '../posts/card-row.css';
 import { cardPlace, eventHref, eventOwnerLabel, eventReserveHref, eventThumbFiles, eventThumbs, formatEventDate, type EventRow } from './hub-data';
@@ -120,9 +120,18 @@ const doneText = (state: string) => (state === 'past' ? '완료' : '마감');
                     <img src={img.webp} alt="" width="112" height="112" loading="lazy" decoding="async" />
                   </picture>
                   <span class="events__text">
-                    <span class="events__kind">{EVENT_KIND_LABEL[e.kind]}</span>
+                    <span class="events__badges">
+                      <span class="events__kind">{EVENT_KIND_LABEL[e.kind]}</span>
+                      {e.enrolled_only && <span class="events__enrolled">{ENROLLED_BADGE}</span>}
+                    </span>
                     <span class="events__meta" data-db-text>{`${eventOwnerLabel(e.center_id, names)} · ${formatEventDate(e.event_at, e.ends_at)}`}</span>
                     <span class="events__name" data-db-text>{e.title}</span>
+                    {eventTargetText(e) && (
+                      <span class="events__target" data-db-text>{`대상: ${eventTargetText(e)}`}</span>
+                    )}
+                    {e.enrolled_only && (
+                      <span class="events__enrolled-note">{enrolledNoticeText(e.kind)}</span>
+                    )}
                     {variant === 'page' && cardPlace(e.location, eventOwnerLabel(e.center_id, names)) && (
                       <span class="events__place" data-db-text>
                         {cardPlace(e.location, eventOwnerLabel(e.center_id, names))}
@@ -162,9 +171,14 @@ const doneText = (state: string) => (state === 'past' ? '완료' : '마감');
           <img alt="" width="112" height="112" loading="lazy" decoding="async" />
         </picture>
         <span class="events__text">
-          <span class="events__kind" data-f="kind"></span>
+          <span class="events__badges">
+            <span class="events__kind" data-f="kind"></span>
+            <span class="events__enrolled" data-f="enrolledBadge"></span>
+          </span>
           <span class="events__meta" data-f="meta"></span>
           <span class="events__name" data-f="title"></span>
+          <span class="events__target" data-f="target"></span>
+          <span class="events__enrolled-note" data-f="enrolledNote"></span>
           <span class="events__place" data-f="place"></span>
         </span>
       </a>
@@ -199,7 +213,7 @@ const doneText = (state: string) => (state === 'past' ? '완료' : '마감');
     type EventThumbName,
   } from './hub-data';
   import { LAZY_DEADLINE_MS, afterFirstScreen } from '../../lib/lazy-data';
-  import { EVENT_KIND_LABEL, eventReserveHref, eventState } from '../../lib/post-event';
+  import { ENROLLED_BADGE, EVENT_KIND_LABEL, enrolledNoticeText, eventReserveHref, eventState, eventTargetText } from '../../lib/post-event';
   import { cardEventText } from '../posts/card-event';
 
   /** 자리 상자 기다림 글(겹침 점검 5번): 조회가 이만큼 지나도 안 끝나면 보인다 */
@@ -288,10 +302,14 @@ const doneText = (state: string) => (state === 'past' ? '완료' : '마감');
         const thumbs = eventThumbs(events);
         for (const [i, e] of events.entries()) {
           const owner = eventOwnerLabel(e.center_id, names);
+          const target = eventTargetText(e);
           const item = fillTemplate(tpl('item'), {
             kind: EVENT_KIND_LABEL[e.kind],
+            enrolledBadge: e.enrolled_only ? ENROLLED_BADGE : null,
             meta: `${owner} · ${formatEventDate(e.event_at, e.ends_at)}`,
             title: e.title,
+            target: target ? `대상: ${target}` : null,
+            enrolledNote: e.enrolled_only ? enrolledNoticeText(e.kind) : null,
             // 장소가 주체(센터 이름)와 같으면 두 번 적지 않는다(events-pick.ts cardPlace)
             place: isPage ? cardPlace(e.location, owner) : null,
           });

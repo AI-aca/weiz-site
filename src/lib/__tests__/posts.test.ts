@@ -1002,11 +1002,63 @@ test('일정 표시: 사이트 날짜 표기 하나(NOTATION · formatKoDate) �
   assert.equal(eventStateText({ apply_until: null }, 'open'), '신청 받는 중');
   assert.equal(eventStateText(e, 'closed'), '신청 마감');
   assert.equal(eventStateText(e, 'past'), '끝난 행사입니다');
-  assert.equal(eventNoteText({ kind: 'briefing' }, 'past'), '이 설명회는 끝났습니다. 다음 설명회·간담회 일정은 설명회 목록에서 확인해 주세요.');
+  assert.equal(eventNoteText({ kind: 'briefing' }, 'past'), '이 설명회는 끝났습니다. 다음 설명회·간담회·행사 일정은 일정 목록에서 확인해 주세요.');
   assert.equal(eventNoteText(e, 'open'), null);
   assert.deepEqual(EVENT_KIND_LABEL, { briefing: '설명회', meeting: '간담회', other: '행사' });
   assert.equal(eventReserveHref(e), `/reserve/?type=event&event=${EV.id}&center=songdo`);
   assert.equal(eventReserveHref({ ...e, center_id: null }), `/reserve/?type=event&event=${EV.id}`);
+});
+
+test('설명회 대상 학년 범위 묶기 · 재원생 안내 · 학년 불일치 알림 · 미적용 DB 오류 판별(Item 165)', async () => {
+  const {
+    formatTargetGrades,
+    eventTargetText,
+    enrolledNoticeText,
+    gradeMismatchNotice,
+    isMissingEventTargetColumn,
+    eventBoxNode,
+    evHtml,
+    toPostEvent,
+  } = await import('../post-event.ts');
+  assert.equal(formatTargetGrades([]), '');
+  assert.equal(formatTargetGrades(['초5']), '초5');
+  assert.equal(formatTargetGrades(['중1', '초5', '초6', '초5']), '초5~중1');
+  assert.equal(formatTargetGrades(['초5', '초6', '중2', '중3', '고2']), '초5~초6, 중2~중3, 고2');
+  assert.equal(eventTargetText({ target_grades: ['초5', '초6', '중1'], target: '학부모' }), '초5~중1 학부모');
+  assert.equal(eventTargetText({ target_grades: ['초5', '초6', '중1'], target: null }), '초5~중1');
+  assert.equal(eventTargetText({ target_grades: [], target: '학부모' }), '학부모');
+  assert.equal(eventTargetText({ target_grades: [], target: '  ' }), null);
+
+  assert.equal(enrolledNoticeText('briefing'), '재원생 중심의 설명회입니다');
+  assert.equal(enrolledNoticeText('meeting'), '재원생 중심의 간담회입니다');
+  assert.equal(enrolledNoticeText('other'), '재원생 중심의 행사입니다');
+
+  assert.equal(
+    gradeMismatchNotice({ kind: 'briefing', target_grades: ['초5', '초6', '중1'] }, '초4'),
+    '이 설명회는 초5~중1 대상입니다. 그래도 예약할 수 있습니다.',
+  );
+  assert.equal(
+    gradeMismatchNotice({ kind: 'meeting', target_grades: ['중1', '중2'] }, '초6'),
+    '이 간담회는 중1~중2 대상입니다. 그래도 예약할 수 있습니다.',
+  );
+  assert.equal(
+    gradeMismatchNotice({ kind: 'other', target_grades: ['고1'] }, '중3'),
+    '이 행사는 고1 대상입니다. 그래도 예약할 수 있습니다.',
+  );
+  assert.equal(gradeMismatchNotice({ kind: 'briefing', target_grades: ['초5', '초6', '중1'] }, '초6'), null);
+  assert.equal(gradeMismatchNotice({ kind: 'briefing', target_grades: [] }, '초4'), null);
+  assert.equal(gradeMismatchNotice({ kind: 'briefing', target_grades: ['초5'] }, ''), null);
+
+  assert.equal(isMissingEventTargetColumn({ code: '42703', message: 'column events.target_grades does not exist' }), true);
+  assert.equal(isMissingEventTargetColumn({ code: 'PGRST204', message: "Could not find the 'enrolled_only' column" }), true);
+  assert.equal(isMissingEventTargetColumn({ code: '42501', message: 'permission denied for table events' }), true);
+  assert.equal(isMissingEventTargetColumn({ code: '500', message: 'internal error' }), false);
+
+  const ev = toPostEvent({ ...EV, kind: 'briefing', target: '학부모', target_grades: ['초5', '초6', '중1'], enrolled_only: true })!;
+  const html = evHtml(eventBoxNode(ev, 'open'));
+  assert.ok(html.includes('post-ev__enrolled">재원생 대상</span>'), html);
+  assert.ok(html.includes('post-ev__enrolled-note">재원생 중심의 설명회입니다</p>'), html);
+  assert.ok(html.includes('<dt>대상</dt><dd>초5~중1 학부모</dd>'), html);
 });
 
 test('안내 글 그리기: 일정 상자 맨 위 · 다루는 내용 · 아래 예약 상자/일정 링크 · 정원 없음 · 틀린 다루는 내용은 그 목록만 뺀다', async () => {

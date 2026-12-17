@@ -295,6 +295,8 @@ const ev = (fields) => ({
   apply_until: null,
   location: null,
   target: null,
+  target_grades: [],
+  enrolled_only: false,
   body: null,
   capacity: 20,
   is_visible: true,
@@ -339,6 +341,8 @@ export const FAKE_EVENTS = [
     ends_at: '2099-07-10T07:00:00.000Z',
     location: '[가짜] 통합 강당',
     target: '[가짜] 초등 학부모',
+    target_grades: ['초5', '초6', '중1'],
+    enrolled_only: true,
   }),
 ];
 const evPost = (id, center_id, event_id, title, topics, published_at) =>

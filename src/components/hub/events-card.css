@@ -92,6 +92,21 @@
   color: var(--c-muted);
 }
 
+.events .events__target {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--c-body);
+  overflow-wrap: anywhere;
+}
+
+.events .events__enrolled-note {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 20px;
+  color: var(--c-accent);
+  overflow-wrap: anywhere;
+}
+
 /* 빈 상자는 어디서나 같은 꼴 — 안쪽 24px 16px · 15px 본문 색 · 가운데(posts/card-row.css .crow-empty 기준, 채점 #138 뒤 총괄 6). 바탕은 구역 바탕과 나뉘게 곳마다 */
 .events .events__empty {
   padding: 24px 16px;
@@ -115,6 +130,13 @@
   border-radius: var(--radius) var(--radius) 0 0;
 }
 
+.events .events__badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
 .events .events__kind {
   align-self: flex-start;
   padding: 1px 10px;
@@ -124,6 +146,17 @@
   font-weight: 700;
   line-height: 22px;
   color: var(--c-ink);
+}
+
+.events .events__enrolled {
+  align-self: flex-start;
+  padding: 1px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--c-accent);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 22px;
+  color: var(--c-on-dark);
 }
 
 /* 신청 상태 · [참석 예약]: 단추는 언제나 오른쪽 같은 자리(줄어들지 않음), 문구는 남는 폭에서 두 줄까지 — 마감 문구 길이에 따라

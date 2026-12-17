@@ -8,7 +8,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { lazySupabase } from '../../lib/lazy-data';
-import { eventWhenText, toPostEvent, type PostEvent } from '../../lib/post-event';
+import { eventWhenText, isMissingEventTargetColumn, toPostEvent, type PostEvent } from '../../lib/post-event';
 import { pickListEvents, recentSince } from './events-pick';
 
 export { eventReserveHref } from '../../lib/post-event';
@@ -29,8 +29,10 @@ export interface EventRow extends PostEvent {
   body: string | null;
 }
 
-/** 방문자 칸(supabase/event-notice.sql 5F-1 공개 칸 안, capacity 없음) */
-export const EVENT_COLUMNS = 'id, center_id, kind, title, event_at, ends_at, apply_until, location, target, body, is_visible, is_closed';
+/** 방문자 칸(supabase/event-notice.sql 5F-1 + 묶음 ET 공개 칸 안, capacity 없음) */
+export const EVENT_COLUMNS = 'id, center_id, kind, title, event_at, ends_at, apply_until, location, target, target_grades, enrolled_only, body, is_visible, is_closed';
+/** 묶음 ET 적용 전 운영 DB 폴백용 */
+export const EVENT_COLUMNS_LEGACY = 'id, center_id, kind, title, event_at, ends_at, apply_until, location, target, body, is_visible, is_closed';
 
 /** DB 줄 → 일정. id · 시작 시각이 틀리면 null(목록에서 뺀다) */
 export function toEvent(r: Record<string, unknown>): EventRow | null {
@@ -51,12 +53,15 @@ export async function fetchListEvents(limit?: number): Promise<EventRow[]> {
   if (!sb) return [];
   const now = Date.now();
   const since = recentSince(now);
-  const { data, error } = await sb
-    .from('events')
-    .select(EVENT_COLUMNS)
-    .eq('is_visible', true)
-    .or(`ends_at.gte.${since},event_at.gte.${since}`)
-    .order('event_at', { ascending: true });
+  const query = (cols: string) =>
+    sb
+      .from('events')
+      .select(cols)
+      .eq('is_visible', true)
+      .or(`ends_at.gte.${since},event_at.gte.${since}`)
+      .order('event_at', { ascending: true });
+  let { data, error } = await query(EVENT_COLUMNS);
+  if (error && isMissingEventTargetColumn(error)) ({ data, error } = await query(EVENT_COLUMNS_LEGACY));
   if (error) throw new Error(`설명회 조회 실패: ${error.message}`);
   return pickListEvents(data ? rows(data) : [], now, limit);
 }
@@ -79,7 +84,9 @@ export async function fetchEvent(id: string): Promise<EventLoaded> {
   try {
     const sb = await client();
     if (!sb) return { ok: false, reason: 'unconfigured' };
-    const { data, error } = await sb.from('events').select(EVENT_COLUMNS).eq('id', id).eq('is_visible', true).maybeSingle();
+    const query = (cols: string) => sb.from('events').select(cols).eq('id', id).eq('is_visible', true).maybeSingle();
+    let { data, error } = await query(EVENT_COLUMNS);
+    if (error && isMissingEventTargetColumn(error)) ({ data, error } = await query(EVENT_COLUMNS_LEGACY));
     if (error) return { ok: false, reason: 'error' };
     return { ok: true, data: data ? toEvent(data as Record<string, unknown>) : null };
   } catch {

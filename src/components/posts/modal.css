@@ -175,8 +175,35 @@
 }
 
 .pmr__lead[hidden],
-.pmr__event[hidden] {
+.pmr__event[hidden],
+.pmr__enrolled[hidden] {
   display: none;
+}
+
+.pmr__enrolled {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--c-accent);
+  border-radius: var(--radius-sm);
+  background: var(--c-bg-tint);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--c-ink);
+}
+
+.pmr__enrolled-badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--c-accent);
+  color: var(--c-on-dark);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
 }
 
 .pmr__event {
