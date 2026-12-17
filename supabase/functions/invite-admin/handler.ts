@@ -165,6 +165,7 @@ export interface Deps {
   /** email 이고 status 가 from 인 줄만 지운다 → 지운 줄 수 */
   deleteApproval(email: string, from: ApprovalStatus): Promise<{ count: number; error: DbError | null }>;
   centerExists(id: string): Promise<boolean>;
+  /** Auth 사용자. 없는 계정만 null — 조회 오류(일시 장애 등)는 던진다(index.ts 는 authUserFrom 으로 나눈다) */
   getAuthUser(id: string): Promise<AuthUser | null>;
   setBan(id: string, banned: boolean): Promise<DbError | null>;
   now(): number;
@@ -236,6 +237,19 @@ export function isBanned(user: AuthUser | null, nowMs: number): boolean {
   if (!until) return false;
   const t = new Date(until).getTime();
   return Number.isFinite(t) && t > nowMs;
+}
+
+/**
+ * Auth admin.getUserById 응답 → 사용자. 없는 계정(404 · user_not_found)만 null 이고, 그 밖의 오류는 던진다.
+ * 오류를 null 로 삼키면 pre_approve 의 adminEmailTaken 이 "이미 관리자인 이메일"을 놓쳐 쓸모없는 사전 등록 줄이 생긴다(PR #219 채점 권고 #3).
+ */
+export function authUserFrom(res: { data?: { user?: unknown } | null; error?: { status?: number; code?: string } | null }): AuthUser | null {
+  const error = res.error;
+  if (error) {
+    if (error.status === 404 || error.code === 'user_not_found') return null;
+    throw new Error(`auth_user:${error.code ?? error.status ?? 'unknown'}`);
+  }
+  return (res.data?.user as AuthUser | null | undefined) ?? null;
 }
 
 export function corsHeaders(origin: string | null, allowed: readonly string[]): Record<string, string> {
@@ -362,7 +376,11 @@ async function listAll(deps: Deps): Promise<Result> {
   const now = deps.now();
   const admins = await Promise.all(
     rows.map(async (r): Promise<AccountView> => {
-      const u = await deps.getAuthUser(r.id);
+      // 목록은 보여 주는 것만 — Auth 조회가 잠깐 실패한 계정은 이메일 · 최근 로그인 없이 보인다(기록만 남김)
+      const u = await deps.getAuthUser(r.id).catch(() => {
+        deps.log?.('auth_user_read');
+        return null;
+      });
       return {
         id: r.id,
         name: r.name,
@@ -391,7 +409,14 @@ async function listAll(deps: Deps): Promise<Result> {
 async function adminEmailTaken(deps: Deps, email: string): Promise<boolean> {
   const rows = await deps.listAdmins();
   for (const r of rows) {
-    const u = await deps.getAuthUser(r.id);
+    // 조회 오류를 "없음"으로 보지 않는다 — 판정할 수 없으면 사전 등록을 쓰지 않고 멈춘다
+    let u: AuthUser | null;
+    try {
+      u = await deps.getAuthUser(r.id);
+    } catch {
+      deps.log?.('auth_user_read');
+      throw new HttpError(500, TEXT.failed);
+    }
     if (normEmail(u?.email) === email) return true;
   }
   return false;

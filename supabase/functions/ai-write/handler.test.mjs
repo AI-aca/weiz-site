@@ -3,11 +3,12 @@
  * 로그인 · DB · 기록 함수 · 제미나이는 모두 가짜(deps). 네트워크 · 키 없음. 실행: node --test supabase/functions/ai-write/*.test.mjs
  */
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { PROMPT_MARKER } from '../_shared/prompt-marker.ts';
 import { MODEL, PROMPT_VERSION } from './config.ts';
 import { FAKE_OBEYED, FAKE_PASS_CLASS_OPEN } from './fake.ts';
-import { handle } from './handler.ts';
+import { handle, INACTIVE_ADMIN_MESSAGE } from './handler.ts';
 import { buildRequest, checkContext, leftoverHits, noAnswers, readResponse, savedHits, setAnswer } from '../../../src/lib/admin/ai-write.ts';
 import { classOpenAllowTerms, maskRequest, parseRequest } from './request.ts';
 import { personNames } from '../_shared/ai-guard.ts';
@@ -19,7 +20,12 @@ import { NAMES_165_R } from '../../../src/lib/__tests__/ai-name-review-89-5.mjs'
 
 const OWNER = 'u-owner';
 const SONGDO = 'u-songdo';
-const ADMINS = { [OWNER]: { role: 'owner', center_id: null }, [SONGDO]: { role: 'manager', center_id: 'songdo' } };
+const ADMINS = {
+  [OWNER]: { role: 'owner', center_id: null, is_active: true },
+  [SONGDO]: { role: 'manager', center_id: 'songdo', is_active: true },
+  'u-off-owner': { role: 'owner', center_id: null, is_active: false },
+  'u-off-songdo': { role: 'manager', center_id: 'songdo', is_active: false },
+};
 const CENTERS = { songdo: '송도센터', cheongna: '청라센터' };
 const POSTS = { 7: { center_id: 'songdo', template: 'class_open' }, 8: { center_id: 'cheongna', template: 'class_open' }, 9: { center_id: 'songdo', template: 'event_notice' } };
 
@@ -46,7 +52,8 @@ function world(over = {}) {
   };
   w.deps = {
     env: over.env ?? { AI_WRITE_MODE: 'fake' },
-    userId: async (h) => ({ 'Bearer t-owner': OWNER, 'Bearer t-songdo': SONGDO, 'Bearer t-stranger': 'u-stranger' })[h] ?? null,
+    userId: async (h) =>
+      ({ 'Bearer t-owner': OWNER, 'Bearer t-songdo': SONGDO, 'Bearer t-stranger': 'u-stranger', 'Bearer t-off-owner': 'u-off-owner', 'Bearer t-off-songdo': 'u-off-songdo' })[h] ?? null,
     admin: async (id) => ADMINS[id] ?? null,
     centerName: async (c) => CENTERS[c] ?? null,
     post: async (p) => POSTS[p] ?? null,
@@ -93,6 +100,21 @@ test('부른 사람: POST 만, 토큰 없음 · 잘못된 토큰은 401(reason a
   assert.equal(stranger.status, 200);
   assert.deepEqual([stranger.body.reason, stranger.body.code], ['error', 'not_admin']);
   assert.equal(w.begins.length, 0);
+});
+
+test('부른 사람: 비활성 관리자(admins.is_active false — 묶음 GA)는 총괄 · 운영실 모두 403 — 기록 · 상한 차감 · 제미나이 없음(0초 차단)', async () => {
+  const w = world();
+  for (const t of ['t-off-owner', 't-off-songdo']) {
+    const r = await call(w, body(), t);
+    assert.deepEqual([r.status, r.body.ok, r.body.reason, r.body.code, r.body.message], [403, false, 'error', 'inactive_admin', INACTIVE_ADMIN_MESSAGE], t);
+  }
+  assert.equal(w.begins.length + w.finishes.length + w.fetches.length, 0);
+  assert.equal((await call(w, body(), 't-songdo')).body.ok, true, '활성 운영실은 그대로');
+});
+
+test('index.ts: admins 자기 줄을 읽을 때 is_active 도 읽는다(비활성 403 판정의 재료)', () => {
+  const src = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
+  assert.match(src, /from\('admins'\)\.select\('role,center_id,is_active'\)/);
 });
 
 test('동작 방식: off(값 없음 · 모르는 값) · live 인데 키 없음 → reason off, 기록 · 제미나이 없음', async () => {

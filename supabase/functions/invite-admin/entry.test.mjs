@@ -26,6 +26,11 @@ test('index.ts: 요청은 handler.ts 의 handle 로만 답하고, 권한 판단�
   assert.match(code, /corsHeaders\(req\.headers\.get\('Origin'\), ALLOWED_ORIGINS\)/);
 });
 
+test('index.ts: Auth 사용자 조회는 authUserFrom 으로 나눈다(조회 오류를 null 로 삼키지 않음)', () => {
+  assert.match(code, /return authUserFrom\(await admin\.auth\.admin\.getUserById\(id\)\);/);
+  assert.equal(/const \{ data \} = await admin\.auth\.admin\.getUserById/.test(code), false, 'error 를 버리는 모양');
+});
+
 test('index.ts: 서버 키만 쓰고(브라우저 키 없음) 세션을 저장하지 않는다', () => {
   assert.match(code, /SUPABASE_SERVICE_ROLE_KEY/);
   assert.equal(code.includes('SUPABASE_ANON_KEY'), false);

@@ -10,6 +10,8 @@
 --   * 기록 자료 · 메모는 모두 지어낸 [가짜] 값이다. 예약 · 문의 등 개인정보 표는 읽지도 쓰지도 않는다.
 --
 -- 실행 대상: **ai-write.sql 을 아직 적용하지 않은 DB**(이 파일이 묶음 본문을 거래 안에서 적용한다).
+--   2026-12-17 보강(PR #219 채점 권고 #1): 7B · 7C 에 "and a.is_active" — 묶음 GA(admins.is_active)가 적용된 DB 여야 한다. 214 · 605 · 606(비활성 계정) 추가.
+--   2026-12-17 PGlite(schema.sql — 묶음 GA 포함)에서 131건 중 130건 일치(001 은 흉내 DB 의 접속이 슈퍼유저라 어긋남 — 보강 전 판도 같음).
 --   이미 적용된 DB 에서는 create table 이 "이미 있음" 오류로 멈춘다 — 아무것도 바뀌지 않는다.
 -- 실행: SQL Editor 에 붙여넣고 Run, 또는
 --   npx --no-install supabase db query --remote=<project-ref> --yes -f supabase/tests/ai-write-test.sql
@@ -196,7 +198,7 @@ insert into public.ai_limits (id) values (1);
 
 alter table public.ai_limits enable row level security;
 create policy "ai_limits_read" on public.ai_limits for select to authenticated
-  using (exists (select 1 from public.admins a where a.id = auth.uid()));
+  using (exists (select 1 from public.admins a where a.id = auth.uid() and a.is_active));
 create policy "ai_limits_write" on public.ai_limits for update to authenticated
   using (is_owner()) with check (is_owner());
 
@@ -253,7 +255,7 @@ begin
   perform pg_advisory_xact_lock(hashtext('public.ai_runs'));
 
   if not exists (select 1 from public.admins a
-                  where a.id = p_user_id and a.role = p_user_role
+                  where a.id = p_user_id and a.is_active and a.role = p_user_role
                     and (a.role = 'owner' or a.center_id is not distinct from p_center_id)) then
     raise exception 'ai_not_admin' using errcode = '42501', detail = '관리자 계정 · 역할 · 센터가 맞지 않습니다.';
   end if;
@@ -456,6 +458,12 @@ select public._t7_begin(211, 'S 운영실이 owner 라고 → 계정 불일치',
 select public._t7_begin(212, 'S 없는 계정 → 계정 불일치', 'fail:42501 ai_not_admin', 'x212', '00000000-0000-4000-8000-0000000000d7', 'owner', null, 9007);
 select public._t7_begin(213, 'S 운영실 센터 null → 계정 불일치', 'fail:42501 ai_not_admin', 'x213', '00000000-0000-4000-8000-0000000000c7', 'manager', null, 9007);
 reset role;
+-- 비활성(is_active false, 묶음 GA) 계정은 역할 · 센터가 맞아도 계정 불일치(0초 차단). 거래 안에서만 끄고 다시 켠다.
+update public.admins set is_active = false where id = '00000000-0000-4000-8000-0000000000c7';
+set local role service_role;
+select public._t7_begin(214, 'S 비활성 청라 운영실 → 계정 불일치(줄 안 생김)', 'fail:42501 ai_not_admin', 'x214', '00000000-0000-4000-8000-0000000000c7', 'manager', 'cheongna', 9007);
+reset role;
+update public.admins set is_active = true where id = '00000000-0000-4000-8000-0000000000c7';
 select public._t7_check(215, 'Z 상한 거절 때는 줄이 생기지 않음(어제 1 + 통과 5 = 6줄)', (select count(*) = 6 from public.ai_runs));
 select public._t7_check(216, 'Z 오류 DETAIL 에 상한 숫자 · 쓴 수(사람 3번 중 3번)',
   (select detail like '%3번 중 3번%' from public._t7_result where seq = 205));
@@ -597,7 +605,14 @@ select public._t7_try(602, 'C 송도 줄 0건', 'ok:0', $q$select id from public
 select public._t7_try(603, 'C 송도 줄 번호로 집어 읽기 0건', 'ok:0',
   format($q$select memo_masked from public.ai_runs where id = %s$q$, (select run_id from public._t7_run where tag = 'r1')));
 select public._t7_try(604, 'C 송도 줄 지우기 → 권한 없음', 'fail:42501', $q$delete from public.ai_runs where center_id = 'songdo'$q$);
+select public._t7_try(605, 'C 활성 계정은 상한 읽기 1줄', 'ok:1', $q$select enabled from public.ai_limits$q$);
 reset role;
+-- 비활성(is_active false, 묶음 GA) 운영실은 상한도 읽지 못한다(ai_limits_read 의 and a.is_active — 0초 차단). 거래 안에서만 끄고 다시 켠다.
+update public.admins set is_active = false where id = '00000000-0000-4000-8000-0000000000c7';
+set local role authenticated;
+select public._t7_try(606, 'C 비활성 계정은 상한 읽기 0줄', 'ok:0', $q$select enabled from public.ai_limits$q$);
+reset role;
+update public.admins set is_active = true where id = '00000000-0000-4000-8000-0000000000c7';
 
 -- ===== 7xx 방문자(anon) =====
 select set_config('request.jwt.claims', '{"role":"anon"}', true);

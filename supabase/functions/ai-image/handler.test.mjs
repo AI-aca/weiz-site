@@ -4,13 +4,19 @@
  * 로그인 · DB · 기록 함수 · 제미나이는 모두 가짜(deps). 네트워크 · 키 없음. 실행: node --test supabase/functions/ai-image/*.test.mjs
  */
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { CHECK_MODEL, MAX_PER_POST, MODEL, PROMPT_VERSION, PURPOSE, RUN_TEMPLATE } from './config.ts';
 import { FAKE_IMAGE_PNG } from './fake.ts';
-import { beginFailure, bodyTooLargeResult, handle, LOG_MAX_BYTES, logBytes, OWNER_ONLY_MESSAGE, POST_LIMIT_MESSAGE } from './handler.ts';
+import { beginFailure, bodyTooLargeResult, handle, INACTIVE_ADMIN_MESSAGE, LOG_MAX_BYTES, logBytes, OWNER_ONLY_MESSAGE, POST_LIMIT_MESSAGE } from './handler.ts';
 
 const OWNER = 'u-owner';
-const ADMINS = { [OWNER]: { role: 'owner', center_id: null }, 'u-songdo': { role: 'manager', center_id: 'songdo' }, 'u-viewer': { role: 'viewer', center_id: 'songdo' } };
+const ADMINS = {
+  [OWNER]: { role: 'owner', center_id: null, is_active: true },
+  'u-songdo': { role: 'manager', center_id: 'songdo', is_active: true },
+  'u-viewer': { role: 'viewer', center_id: 'songdo' },
+  'u-off-owner': { role: 'owner', center_id: null, is_active: false },
+};
 const CENTERS = { songdo: '송도센터', cheongna: '청라센터' };
 const POSTS = { 7: { center_id: 'songdo' }, 8: { center_id: 'cheongna' }, 9: { center_id: null } };
 const NOW = Date.UTC(2026, 11, 12, 3, 0);
@@ -19,7 +25,7 @@ function world(over = {}) {
   const w = { begins: [], finishes: [], fetches: [], logs: [], runs: { 7: 0, 8: 0, 9: 0, ...(over.runs ?? {}) }, beginReply: { data: { run_id: 61, tries_left: null }, error: null }, finishReply: { error: null }, ...over };
   w.deps = {
     env: over.env ?? { AI_IMAGE_MODE: 'fake' },
-    userId: async (h) => ({ 'Bearer t-owner': OWNER, 'Bearer t-songdo': 'u-songdo', 'Bearer t-viewer': 'u-viewer' })[h] ?? null,
+    userId: async (h) => ({ 'Bearer t-owner': OWNER, 'Bearer t-songdo': 'u-songdo', 'Bearer t-viewer': 'u-viewer', 'Bearer t-off-owner': 'u-off-owner' })[h] ?? null,
     admin: async (id) => ADMINS[id] ?? null,
     centerName: async (c) => CENTERS[c] ?? null,
     post: async (p) => POSTS[p] ?? null,
@@ -60,6 +66,19 @@ test('권한: 비로그인 401 · 운영실 owner_only · 관리자 아님 거�
   assert.equal((await run(w, undefined, 'Bearer t-viewer')).body.code, 'not_admin');
   assert.equal((await handle('GET', 'Bearer t-owner', async () => ({}), w.deps)).status, 405);
   assert.equal(w.begins.length + w.finishes.length + w.fetches.length, 0);
+});
+
+test('권한: 비활성 총괄(admins.is_active false — 묶음 GA)은 403 — 글 횟수 읽기 · 기록 · AI 호출 0(0초 차단)', async () => {
+  const w = world();
+  const r = await run(w, undefined, 'Bearer t-off-owner');
+  assert.deepEqual([r.status, r.body.ok, r.body.reason, r.body.code, r.body.message], [403, false, 'error', 'inactive_admin', INACTIVE_ADMIN_MESSAGE]);
+  assert.equal(w.begins.length + w.finishes.length + w.fetches.length, 0);
+  assert.equal((await run(w)).body.ok, true, '활성 총괄은 그대로');
+});
+
+test('index.ts: admins 자기 줄을 읽을 때 is_active 도 읽는다(비활성 403 판정의 재료)', () => {
+  const src = readFileSync(new URL('./index.ts', import.meta.url), 'utf8');
+  assert.match(src, /from\('admins'\)\.select\('role,center_id,is_active'\)/);
 });
 
 test('동작 방식: 값 없음 · 오타 · real → off(mode_off), live + 키 없음 → no_key, 모두 기록 0', async () => {

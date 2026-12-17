@@ -15,7 +15,9 @@
 --   * public.media_path(u text) returns text — 공개 주소에서 보관함 경로(…/object/public/media/ 뒤, ? 앞, %XX 디코드)를 뽑는다.
 --     화면의 pathFromPublicUrl(src/lib/admin/media.ts)과 같은 규칙. 보관함 주소가 아니거나 디코드가 깨지면 null. 실행 권한: 아무에게도 주지 않음(아래 함수 안에서만).
 --   * public.media_referenced(urls text[]) returns text[] — security definer, search_path 고정.
---     - admins 표에 있는 로그인 관리자만(아니면 42501). anon · public 실행 권한 없음, authenticated 만.
+--     - admins 표에 있는 활성(is_active) 로그인 관리자만(아니면 42501). anon · public 실행 권한 없음, authenticated 만.
+--       is_active 조건은 2026-12-17 보강(PR #219 채점 권고 #1 — 비활성 관리자 0초 차단). 칸은 묶음 GA(supabase/google-auth.sql)가 만든다 —
+--       묶음 GA 를 먼저 적용한다(이 묶음이 GA 보다 먼저 적용돼 있으면 google-auth.sql 의 GA-5 가 이 함수를 같은 본문으로 바꾼다).
 --     - 한 번에 200개까지(넘으면 22023). null · 빈 배열이면 빈 배열.
 --     - 2048자 넘는 주소 · 깨진 %XX 는 견주지 않는다(돌려주지 않음 — 화면은 지우지 않음. 화면 orphans.ts mediaPath 도 같은 상한). % 가 없으면 바로 경로를 돌려준다.
 --     - posts 의 cover_url · images[].url · images[].thumb · attachments[].url 를 모두(상태 · 센터 무관) 보관함 경로로 바꿔,
@@ -79,7 +81,7 @@ revoke all on function public.media_path(text) from public, anon, authenticated;
 create or replace function public.media_referenced(urls text[]) returns text[]
 language plpgsql stable security definer set search_path = public, pg_temp as $mr$
 begin
-  if not exists (select 1 from public.admins where id = auth.uid()) then
+  if not exists (select 1 from public.admins where id = auth.uid() and is_active) then
     raise exception 'media_referenced: 관리자만 쓸 수 있습니다.' using errcode = '42501';
   end if;
   if urls is null or cardinality(urls) = 0 then

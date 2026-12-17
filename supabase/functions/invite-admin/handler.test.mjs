@@ -7,7 +7,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BAN_FOREVER, corsHeaders, googleEmail, handle, PENDING_LIMIT, suggestedName, TEXT } from './handler.ts';
+import { authUserFrom, BAN_FOREVER, corsHeaders, googleEmail, handle, PENDING_LIMIT, suggestedName, TEXT } from './handler.ts';
 
 const NOW = Date.parse('2026-12-17T03:00:00Z');
 const ID = {
@@ -135,6 +135,8 @@ function world(over = {}) {
       return w.centers.has(id);
     },
     async getAuthUser(id) {
+      w.calls.push(['getAuthUser', id]);
+      if (w.fail.getAuthUser) throw new Error('auth_user:unexpected_failure');
       return w.users.get(id) ?? null;
     },
     async setBan(id, banned) {
@@ -487,6 +489,30 @@ test('list: 관리자(예전 화면 칸 + is_master · is_active, disabled = 비
   assert.equal(JSON.stringify(r.body).includes('stranger@example.com'), false);
 });
 
+test('authUserFrom: 없는 계정(404 · user_not_found)만 null, 그 밖의 Auth 조회 오류는 던진다(삼키지 않음)', () => {
+  const user = { id: ID.songdo, email: 'songdo@example.com' };
+  assert.equal(authUserFrom({ data: { user }, error: null }), user);
+  assert.equal(authUserFrom({ data: { user: null }, error: null }), null);
+  assert.equal(authUserFrom({ data: null, error: null }), null);
+  assert.equal(authUserFrom({ data: { user: null }, error: { status: 404, code: 'user_not_found' } }), null);
+  assert.equal(authUserFrom({ data: { user: null }, error: { code: 'user_not_found' } }), null);
+  assert.equal(authUserFrom({ data: { user: null }, error: { status: 404 } }), null);
+  assert.throws(() => authUserFrom({ data: { user: null }, error: { status: 500, code: 'unexpected_failure' } }), /auth_user:unexpected_failure/);
+  assert.throws(() => authUserFrom({ data: { user: null }, error: { status: 503 } }), /auth_user:503/);
+  assert.throws(() => authUserFrom({ data: { user: null }, error: { status: 403, code: 'not_admin' } }), /auth_user:not_admin/);
+  assert.throws(() => authUserFrom({ data: { user: null }, error: {} }), /auth_user:unknown/);
+});
+
+test('list: Auth 조회가 실패한 계정은 이메일 없이 보여 주고 목록은 200(기록만 남김)', async () => {
+  const w = world();
+  w.fail.getAuthUser = true;
+  const r = await w.call({ action: 'list' });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.admins.length, 3);
+  assert.ok(r.body.admins.every((a) => a.email === null));
+  assert.ok(w.logs.includes('auth_user_read'));
+});
+
 test('list: Auth 사용자를 못 찾으면 이메일 null · confirmed false 로 그대로 보여 준다', async () => {
   const w = world();
   w.users.delete(ID.songdo);
@@ -538,6 +564,22 @@ test('pre_approve: 이미 관리자인 이메일(대소문자 무시)은 409', a
   const r = await w.call({ action: 'pre_approve', email: 'SongDo@Example.com', name: '가', role: 'owner' });
   assert.deepEqual([r.status, errorOf(r)], [409, TEXT.already]);
   assert.equal(w.approvals.length, 0);
+});
+
+test('pre_approve: 기존 관리자의 Auth 조회가 실패하면 "이미 관리자" 판정을 못 하므로 500 — 사전 등록 · 승인을 쓰지 않는다', async () => {
+  const w = world();
+  w.fail.getAuthUser = true;
+  for (const email of ['songdo@example.com', 'new@example.com']) {
+    const r = await w.call({ action: 'pre_approve', email, name: '가', role: 'manager', center_id: 'songdo' });
+    assert.deepEqual([r.status, errorOf(r)], [500, TEXT.failed], email);
+  }
+  assert.equal(w.calls.some(([c]) => c === 'insertApproval' || c === 'updateApproval' || c === 'insertAdmin'), false);
+  assert.equal(w.approvals.length, 0);
+  assert.ok(w.logs.includes('auth_user_read'));
+  // 조회가 돌아오면 같은 요청이 그대로 판정된다(이미 관리자 409 · 새 이메일 200)
+  w.fail.getAuthUser = false;
+  assert.equal((await w.call({ action: 'pre_approve', email: 'songdo@example.com', name: '가', role: 'owner' })).status, 409);
+  assert.equal((await w.call({ action: 'pre_approve', email: 'new@example.com', name: '가', role: 'owner' })).status, 200);
 });
 
 test('pre_approve: 같은 이메일의 대기 요청이 있으면 지정한 권한으로 바로 승인(요청 줄 지움)', async () => {
