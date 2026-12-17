@@ -132,6 +132,13 @@ export function isJosaParenTarget(f) {
   if (f.startsWith('supabase/functions/_shared/')) return false;
   return (/^src\//.test(f) && /\.(astro|ts|tsx|js|mjs|json|html)$/.test(f)) || (/^supabase\/functions\//.test(f) && /\.(ts|js|mjs)$/.test(f));
 }
+/** 관리자 화면 옛 역할 이름(admin-role-names) — 원장(님) · 운영실 · 실장 */
+const ADMIN_OLD_ROLE_RE = /원장|운영실|실장/g;
+/** 관리자 화면 코드(src/lib/admin · src/components/admin · src/pages/admin, 시험 빼고) */
+export function isAdminCopyTarget(f) {
+  if (/(^|\/)(tests|__tests__)\//.test(f) || /\.(test|e2e|spec)\.[a-z]+$/.test(f)) return false;
+  return /^src\/(lib\/admin|components\/admin|pages\/admin)\//.test(f) && /\.(astro|ts|tsx|js|mjs)$/.test(f);
+}
 /** 주석을 지운 줄(// 줄 · 블록 주석 · HTML 주석). 줄 수는 그대로. 문자열 안의 "://" 는 주석으로 보지 않는다 */
 export function withoutComments(text) {
   let out = text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' ')).replace(/<!--[\s\S]*?-->/g, (m) => m.replace(/[^\n]/g, ' '));
@@ -476,6 +483,27 @@ export const rules = [
       let m;
       while ((m = JOSA_PAREN_RE.exec(body))) {
         findings.push({ line: lineOf(body, m.index), message: `"${m[0]}" — 화면 글자에 조사 괄호를 쓰지 않습니다. 값 뒤의 조사는 src/lib/josa.ts(iGa · eulReul · eunNeun · euroRo)로 받침에 맞게 고르고, 고정 낱말 뒤에는 맞는 조사 하나만 쓰세요. 꼭 남겨야 하면 scripts/check/rules.mjs JOSA_PAREN_SKIP 에 까닭과 함께 넣습니다.` });
+      }
+      return findings;
+    },
+  },
+  {
+    // 관리자 화면 역할 이름(관리자 점검 F1, 2026-12-17): 화면 글자는 머리글 · 메뉴와 같은 "총괄 관리자" · "센터 관리자"만 쓴다.
+    // 옛 이름(원장님 · 운영실 · 실장)이 코드 글자(주석 빼고)에 다시 들어오면 실패. 시험 · 주석은 보지 않는다.
+    // 서버 함수(supabase/functions) · DB 트리거가 돌려주는 글자는 이 검사 밖이다(따로 설치 승인이 필요 — PR 설명에 남은 곳을 적는다).
+    id: 'admin-role-names',
+    scope: 'src',
+    applies: isAdminCopyTarget,
+    check(_file, text) {
+      const body = withoutComments(text);
+      const findings = [];
+      ADMIN_OLD_ROLE_RE.lastIndex = 0;
+      let m;
+      while ((m = ADMIN_OLD_ROLE_RE.exec(body))) {
+        findings.push({
+          line: lineOf(body, m.index),
+          message: `"${m[0]}" — 관리자 화면 글자에 옛 역할 이름을 쓰지 않습니다. 머리글 · 메뉴(src/lib/admin/boot.ts)와 같게 "총괄 관리자"(owner) · "센터 관리자"(manager)로 쓰고, 조사는 받침 없는 낱말에 맞춥니다(가 · 는 · 를 · 에게). 사람 이름 칸 예시라면 직함 대신 이름 꼴(예: 홍길동)로 씁니다.`,
+        });
       }
       return findings;
     },

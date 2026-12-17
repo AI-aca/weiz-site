@@ -148,6 +148,17 @@ const cases = [
   { tool: 'rules', rule: 'josa-paren', expect: 'pass', file: 'src/lib/josa.ts', code: "if (f === null) return '을(를)';" },
   { tool: 'rules', rule: 'josa-paren', expect: 'pass', file: 'supabase/functions/_shared/x.ts', code: "const m = '이(가)';" },
 
+  // ── 관리자 화면 옛 역할 이름(관리자 점검 F1, 2026-12-17) ──
+  { tool: 'rules', rule: 'admin-role-names', expect: 'fail', file: 'src/lib/admin/review-ui.ts', code: "export const T = { request: '원장님께 확인을 요청했습니다' };" },
+  { tool: 'rules', rule: 'admin-role-names', expect: 'fail', file: 'src/lib/admin/screens/results.ts', code: 'const m = `운영실이 넣은 줄은 ${x}`;' },
+  { tool: 'rules', rule: 'admin-role-names', expect: 'fail', file: 'src/lib/admin/screens/accounts.ts', code: "h('input', { placeholder: '예: 송도 실장' });" },
+  { tool: 'rules', rule: 'admin-role-names', expect: 'fail', file: 'src/pages/admin/review.astro', code: '---\n---\n<p>원장 확인 뒤 공개</p>' },
+  { tool: 'rules', rule: 'admin-role-names', expect: 'fail', file: 'src/components/admin/nav.ts', code: "const label = '운영실'; // 메뉴" },
+  { tool: 'rules', rule: 'admin-role-names', expect: 'pass', file: 'src/lib/admin/review-ui.ts', code: "// 원장님 결정 2026-12-17\n/** 운영실 · 실장 옛 이름 */\nexport const T = { request: '총괄 관리자에게 확인을 요청했습니다', back: '센터 관리자에게 보입니다' };" },
+  { tool: 'rules', rule: 'admin-role-names', expect: 'pass', file: 'src/lib/admin/__tests__/db-rules.mjs', code: "deny('공개는 원장님만 할 수 있습니다.');" },
+  { tool: 'rules', rule: 'admin-role-names', expect: 'pass', file: 'src/lib/admin/__tests__/x.e2e.mjs', code: "await page.getByText('운영실').waitFor();" },
+  { tool: 'rules', rule: 'admin-role-names', expect: 'pass', file: 'src/lib/ai-guard.ts', code: "const WORDS = '원장님 원장 실장님 실장'.split(' ');" },
+
   // ── 방문자 코드의 합격 실적 실명 길 금지(result-entries 9B, 원장님 결정 2026-12-08) ──
   { tool: 'rules', rule: 'result-private-visitor', expect: 'fail', file: 'src/lib/results.ts', code: "export const COLS = 'id, masked_name, student_name';" },
   { tool: 'rules', rule: 'result-private-visitor', expect: 'fail', file: 'src/components/hub/results-data.ts', code: "await sb.rpc('result_entries_private', { p_ids: null });" },
