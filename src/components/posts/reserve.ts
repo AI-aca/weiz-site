@@ -50,8 +50,9 @@ const HEADING: Record<string, string> = BOOKING_HEADING;
 const NOTICE = {
   tooFast: '입력 내용을 확인한 뒤 잠시 후 다시 눌러 주세요.',
   repeat: '방금 예약이 접수되었습니다. 다시 보내시려면 1분 뒤에 시도해 주세요.',
-  unavailable: '이 설명회·간담회는 지금 신청할 수 없습니다(신청 마감 · 끝남 · 공개 끝남).',
-  loadFail: '설명회·간담회 일정을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.',
+  unavailable: '이 설명회·간담회·행사는 지금 신청할 수 없습니다(신청 마감 · 끝남 · 공개 끝남).',
+  // 못 읽음은 "없다"고 하지 않고 다시 시도 · 센터 전화를 안내한다(원장님 2026-12-18, 세 예약 화면과 같은 뜻)
+  loadFail: '설명회·간담회·행사 일정을 불러오지 못했습니다. 잠시 후 다시 시도하시거나 센터에 전화로 문의해 주세요.',
 };
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -205,6 +206,8 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     row(EVENT_KIND_LABEL[event.kind], event.title);
     row('일시', eventWhen(event));
     if (event.location) row('장소', event.location);
+    // 대상(events.target)이 있으면(원장님 2026-12-18 — 세 예약 화면의 고른 일정 줄과 같이)
+    if (event.target) row('대상', event.target);
     const until = applyUntilText(event);
     if (until) row('신청', until);
     section.append(facts);

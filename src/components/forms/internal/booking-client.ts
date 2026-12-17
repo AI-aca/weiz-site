@@ -5,6 +5,7 @@
  * - 제출: 검증 → 스팸 1단계 → inquiries.insert() → 접수 완료 화면.
  */
 import {
+  EVENT_GROUP,
   eventLabel,
   eventPickText,
   eventRejectText,
@@ -43,11 +44,14 @@ const LAST_CENTER_KEY = 'weiz.center';
 const NOTICE = {
   tooFast: '입력 내용을 확인한 뒤 잠시 후 다시 눌러 주세요.',
   repeat: '방금 예약이 접수되었습니다. 다시 보내시려면 1분 뒤에 시도해 주세요.',
-  eventUnavailable: '주소에 담긴 설명회·간담회는 이 센터에서 지금 신청할 수 없습니다(신청 마감 · 끝남 · 공개 끝남).',
+  eventUnavailable: `주소에 담긴 ${EVENT_GROUP}는 이 센터에서 지금 신청할 수 없습니다(신청 마감 · 끝남 · 공개 끝남).`,
 };
 
-/** 설명회 목록 조회 실패(0건과 다름) — 창 안 예약(posts/reserve.ts NOTICE.loadFail)과 같은 글 */
-export const EVENTS_LOAD_FAIL = '설명회·간담회 일정을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.';
+/** 설명회 목록 조회 실패(0건과 다름): "없다"고 하지 않고 다시 불러오기 · 센터 전화를 안내한다(원장님 2026-12-18) */
+export const EVENTS_LOAD_FAIL = `${EVENT_GROUP} 일정을 불러오지 못했습니다. 다시 불러오기를 누르시거나 센터에 전화로 문의해 주세요.`;
+
+/** 신청할 일정이 0건 — 아래 칸 대신 종류 바꾸기 단추를 보인다(원장님 2026-12-18) */
+export const EVENTS_EMPTY = `지금 신청할 수 있는 ${EVENT_GROUP}가 없습니다. 진단 테스트나 상담으로 예약해 주세요.`;
 
 /** supabase-js 는 설명회 목록·제출이 필요할 때 불러온다(첫 화면 JS 에 넣지 않음, docs/09). */
 async function loadClient() {
@@ -98,6 +102,9 @@ function init(root: HTMLElement): void {
   const eventSelect = control(form, 'event_id') as HTMLSelectElement | null;
   const eventStatus = form.querySelector<HTMLElement>('[data-event-status]');
   const eventRetry = form.querySelector<HTMLButtonElement>('[data-event-retry]');
+  const eventEmpty = form.querySelector<HTMLElement>('[data-event-empty]');
+  const eventFail = form.querySelector<HTMLElement>('[data-event-fail]');
+  const eventField = eventSelect?.closest<HTMLElement>('.bf-field') ?? null;
   const dateInput = control(form, 'preferred_date') as HTMLInputElement | null;
   const sundayHint = form.querySelector<HTMLElement>('[data-sunday-hint]');
   const notice = form.querySelector<HTMLElement>('[data-form-notice]');
@@ -127,6 +134,30 @@ function init(root: HTMLElement): void {
     }
   }
 
+  // ── 신청할 일정이 없거나 못 읽음: 설명회 칸 아래 칸 · 예약하기를 감춘다(원장님 2026-12-18) ──
+  // 숨긴 칸은 data-event-blocked 로 표시해 두었다가 그것만 되살린다(종류별로 원래 숨은 칸은 건드리지 않음). 적던 값은 그대로 남는다.
+  // 알림 줄(role=status · alert — 예약 거절 까닭 등)은 감추지 않는다.
+  const setBlocked = (on: boolean) => {
+    for (const el of form.querySelectorAll<HTMLElement>('[data-event-blocked]')) {
+      el.hidden = false;
+      el.removeAttribute('data-event-blocked');
+    }
+    if (!on || !eventField) return;
+    for (let el = eventField.nextElementSibling; el; el = el.nextElementSibling) {
+      if (!(el instanceof HTMLElement) || el.hidden || el.matches('[role="status"], [role="alert"]')) continue;
+      el.hidden = true;
+      el.setAttribute('data-event-blocked', '');
+    }
+  };
+  /** 지금 목록 상태: 0건(empty) · 못 읽음(fail)이면 감추고 그 단추 묶음을 보인다 */
+  let eventsState: 'idle' | 'ok' | 'empty' | 'fail' = 'idle';
+  const showEventsState = (state: typeof eventsState) => {
+    eventsState = state;
+    if (eventEmpty) eventEmpty.hidden = state !== 'empty';
+    if (eventFail) eventFail.hidden = state !== 'fail';
+    setBlocked(kindSelect?.value === 'event' && (state === 'empty' || state === 'fail'));
+  };
+
   // ── 설명회 목록 ──
   let eventsFor: string | null = null;
   let eventsRequest = 0;
@@ -137,44 +168,50 @@ function init(root: HTMLElement): void {
     if (!eventPick) return;
     const picked = eventSelect ? listed.get(eventSelect.value) : undefined;
     eventPick.hidden = !picked;
-    const text = picked ? eventPickText(picked) : { title: '', detail: '' };
+    const text = picked ? eventPickText(picked) : { title: '', detail: '', target: null };
     const title = eventPick.querySelector('[data-event-pick-title]');
     const detail = eventPick.querySelector('[data-event-pick-detail]');
     if (title) title.textContent = text.title;
     if (detail) detail.textContent = text.detail;
+    const target = eventPick.querySelector<HTMLElement>('[data-event-pick-target]');
+    const targetText = eventPick.querySelector('[data-event-pick-target-text]');
+    if (target) target.hidden = !text.target;
+    if (targetText) targetText.textContent = text.target ?? '';
   };
   eventSelect?.addEventListener('change', showPick);
   const loadEvents = async () => {
     if (!eventSelect || !eventStatus) return;
     const center = currentCenter();
-    if (eventRetry) eventRetry.hidden = true;
     if (!center) {
       eventsFor = null;
       listed = new Map();
-      eventSelect.replaceChildren(new Option('설명회·간담회를 선택해 주세요', ''));
+      eventSelect.replaceChildren(new Option(`${EVENT_GROUP}를 선택해 주세요`, ''));
       showPick();
-      eventStatus.textContent = '센터를 고르면 신청할 수 있는 설명회·간담회를 불러옵니다.';
+      eventStatus.textContent = `센터를 고르면 신청할 수 있는 ${EVENT_GROUP}를 불러옵니다.`;
+      showEventsState('idle');
       return;
     }
-    if (eventsFor === center.id) return;
+    // 같은 센터를 이미 불러왔으면(종류를 바꿨다가 돌아옴) 그때 상태 그대로
+    if (eventsFor === center.id) return showEventsState(eventsState);
     eventsFor = center.id;
     const request = ++eventsRequest;
     eventSelect.disabled = true;
-    eventStatus.textContent = '설명회·간담회 일정을 불러오는 중입니다.';
+    showEventsState('idle');
+    eventStatus.textContent = `${EVENT_GROUP} 일정을 불러오는 중입니다.`;
     const events = await fetchUpcomingEvents(await loadClient().catch(() => null), center.id);
     if (request !== eventsRequest) return;
     if (events === null) {
       // 조회 실패(DB 오류 · 회선 끊김 · 설정 없음): 0건 안내와 나눠 알리고 다시 불러오기를 보인다(창 안 예약 posts/reserve.ts 의 loadFail 과 같은 글)
       eventsFor = null;
       listed = new Map();
-      eventSelect.replaceChildren(new Option('설명회·간담회 일정을 불러오지 못했습니다', ''));
+      eventSelect.replaceChildren(new Option('일정을 불러오지 못했습니다', ''));
       showPick();
       eventStatus.textContent = EVENTS_LOAD_FAIL;
-      if (eventRetry) eventRetry.hidden = false;
+      showEventsState('fail');
       return;
     }
     eventSelect.replaceChildren(
-      new Option(events.length ? '설명회·간담회를 선택해 주세요' : '신청할 수 있는 설명회·간담회가 없습니다', ''),
+      new Option(events.length ? `${EVENT_GROUP}를 선택해 주세요` : '신청할 수 있는 일정이 없습니다', ''),
       ...events.map((e) => new Option(eventLabel(e), e.id)),
     );
     eventSelect.disabled = events.length === 0;
@@ -184,26 +221,40 @@ function init(root: HTMLElement): void {
       pendingEventId = '';
     }
     showPick();
-    const count = events.length
-      ? `${center.name} 및 통합 설명회·간담회 ${events.length}건`
-      : '신청할 수 있는 설명회·간담회가 없습니다. 진단 테스트나 상담으로 예약해 주세요.';
+    const count = events.length ? `${center.name} 및 통합 ${EVENT_GROUP} ${events.length}건` : EVENTS_EMPTY;
     // 주소(event=)로 고른 일정이 목록에 없으면(신청 마감 · 끝남 · 공개 끝남 · 다른 센터 · 없는 id) 조용히 넘기지 않고 한 줄 알린다
     eventStatus.textContent = pendingEventId ? `${NOTICE.eventUnavailable} ${count}` : count;
+    showEventsState(events.length ? 'ok' : 'empty');
   };
 
   if (eventRetry) {
     eventRetry.addEventListener('click', () => {
       eventsFor = null;
       void loadEvents().then(() => {
-        // 다시 불러오기 단추가 숨으면 초점이 사라지므로 고르기 칸으로(실패가 이어지면 단추에 그대로)
-        if (eventRetry.hidden && eventSelect && !eventSelect.disabled) eventSelect.focus();
+        // 다시 불러오기 단추가 숨으면 초점이 사라지므로 고르기 칸으로(실패가 이어지면 단추에 그대로). 0건이면 종류 바꾸기 단추로
+        if (eventsState === 'fail') return;
+        if (eventSelect && !eventSelect.disabled) eventSelect.focus();
+        else eventEmpty?.querySelector<HTMLElement>('[data-switch-kind]')?.focus();
       });
+    });
+  }
+
+  // 0건 안내의 [진단 테스트 예약] · [상담 예약]: 같은 양식에서 그 종류로(고른 센터 · 적던 값은 그대로), 초점은 예약 종류 칸
+  for (const btn of form.querySelectorAll<HTMLButtonElement>('[data-switch-kind]')) {
+    btn.addEventListener('click', () => {
+      const to = btn.dataset.switchKind;
+      if (!kindSelect || !isKind(to)) return;
+      kindSelect.value = to;
+      applyKind();
+      kindSelect.focus();
     });
   }
 
   // ── 종류별 칸 ──
   const applyKind = () => {
     const kind = kindSelect?.value ?? 'test';
+    // 감춘 칸을 먼저 되살리고(종류를 바꾸면 칸이 돌아온다) 종류별로 숨긴다. 설명회 참석이면 목록 상태에 따라 loadEvents 가 다시 감춘다
+    setBlocked(false);
     for (const el of form.querySelectorAll<HTMLElement>('[data-when]')) {
       const when = el.dataset.when;
       // schedule(희망 날짜 · 시간) · notevent(관심 분야, 동의문의 그 수집 항목)는 설명회 참석이 아닐 때만, 나머지(test 과목 · consult 방식 · event 설명회)는 그 종류일 때만

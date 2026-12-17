@@ -104,7 +104,7 @@ test('삭제 SQL 의 보관 기간이 RETENTION_YEARS 와 같다', () => {
 });
 
 test('정한 문구(원장님 위임 2026-12-15)', () => {
-  assert.equal(PURPOSE, '진단 테스트·상담·설명회 예약 접수, 일정 확인과 안내 연락');
+  assert.equal(PURPOSE, '진단 테스트·상담·설명회·간담회·행사 예약 접수, 일정 확인과 안내 연락');
   assert.deepEqual([...REQUIRED_ITEMS, SCHEDULE_ITEM], ['학생 이름', '학교', '학년', '학부모 연락처', '희망 날짜·시간']);
   assert.deepEqual(OPTIONAL_ITEMS, ['관심 분야(기타 직접 입력 포함)']);
   assert.equal(
