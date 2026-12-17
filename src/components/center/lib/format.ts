@@ -21,9 +21,18 @@ export function safeHttpUrl(value: string | null | undefined): string | null {
 /**
  * 오시는 길(#map) 지도 칸에 넣을 Google 지도 무료 임베드 주소(API 키 없음, 원장님 승인 2026-12-17 "지도는 안 1로").
  * 주소가 비었으면 null — 화면은 기존 [지도 열기] · [네이버 지도 · 카카오맵 연결] 폴백을 쓴다.
+ * 검색어는 도로명 + 건물 번호까지만(roadAddress). 건물 이름 · 층까지 넣으면 Google 이 다른 건물(청라: 우성메디피아)로 찾거나
+ * 핀 없이 엉뚱한 곳을 보여 준다(2026-12-17 4개 센터 캡처로 확인).
  */
 export function mapEmbedUrl(address: string | null | undefined): string | null {
-  const q = address?.trim();
+  const q = roadAddress(address);
   if (!q) return null;
   return `https://maps.google.com/maps?q=${encodeURIComponent(q)}&hl=ko&z=16&output=embed`;
+}
+
+/** "인천 연수구 신송로 153 마란츠 7층" → "인천 연수구 신송로 153". 도로명(…로 · …길) + 번호 꼴이 없으면 다듬은 주소 그대로. */
+export function roadAddress(address: string | null | undefined): string | null {
+  const text = address?.trim().replace(/\s+/g, ' ');
+  if (!text) return null;
+  return /^(.+?(?:로|길) ?\d+(?:-\d+)?)(?= |$)/.exec(text)?.[1] ?? text;
 }

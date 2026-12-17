@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mapEmbedUrl, safeHttpUrl } from '../lib/format.ts';
+import { mapEmbedUrl, roadAddress, safeHttpUrl } from '../lib/format.ts';
 
 test('안전한 주소만 통과', () => {
   assert.equal(safeHttpUrl('javascript:alert(1)'), null);
@@ -14,10 +14,10 @@ test('안전한 주소만 통과', () => {
 
 test('오시는 길 지도 임베드 주소: API 키 없는 Google 지도 · 주소는 인코딩 · 빈 주소는 null(Item 151)', () => {
   const url = mapEmbedUrl('인천 연수구 신송로 153 마란츠 7층');
-  assert.equal(url, `https://maps.google.com/maps?q=${encodeURIComponent('인천 연수구 신송로 153 마란츠 7층')}&hl=ko&z=16&output=embed`);
+  assert.equal(url, `https://maps.google.com/maps?q=${encodeURIComponent('인천 연수구 신송로 153')}&hl=ko&z=16&output=embed`);
   const parsed = new URL(url ?? '');
   assert.equal(parsed.origin, 'https://maps.google.com');
-  assert.equal(parsed.searchParams.get('q'), '인천 연수구 신송로 153 마란츠 7층');
+  assert.equal(parsed.searchParams.get('q'), '인천 연수구 신송로 153');
   assert.equal(parsed.searchParams.get('output'), 'embed');
   assert.equal(parsed.searchParams.has('key'), false);
   // & · # 같은 글자가 주소에 있어도 다른 인자로 새지 않는다
@@ -26,6 +26,18 @@ test('오시는 길 지도 임베드 주소: API 키 없는 Google 지도 · 주
   assert.equal(mapEmbedUrl(null), null);
   assert.equal(mapEmbedUrl(undefined), null);
   assert.equal(mapEmbedUrl('   '), null);
+});
+
+test('지도 검색어: 도로명 + 건물 번호까지만(건물 이름 · 층을 넣으면 Google 이 다른 건물을 찾는다)', () => {
+  assert.equal(roadAddress('인천 서구 청라루비로 99 대우메디피아 8층'), '인천 서구 청라루비로 99');
+  assert.equal(roadAddress('경기 시흥시 배곧4로 30 배곧타운1 3층'), '경기 시흥시 배곧4로 30');
+  assert.equal(roadAddress('경기 김포시 김포한강11로 133 중앙프라자 7층'), '경기 김포시 김포한강11로 133');
+  assert.equal(roadAddress('경기 군포시 산본로 394 대림프라자 401호'), '경기 군포시 산본로 394');
+  assert.equal(roadAddress('경기 군포시 산본로123번길 4-1 2층'), '경기 군포시 산본로123번길 4-1');
+  assert.equal(roadAddress('  인천  연수구   신송로 153  '), '인천 연수구 신송로 153');
+  assert.equal(roadAddress('지번 주소 123-4'), '지번 주소 123-4');
+  assert.equal(roadAddress(''), null);
+  assert.equal(roadAddress(null), null);
 });
 
 test('오시는 길 틀: 주소가 있으면 lazy 지도 iframe, [전화 걸기] · [길찾기](네이버 지도)는 그대로, 주소 없을 때만 [지도 열기] 폴백(Item 151)', () => {
