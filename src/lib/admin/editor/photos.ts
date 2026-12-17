@@ -10,6 +10,10 @@
  *   [이 사진 올리기]로 돌려받은 가린 그림(가림이 화소에 새겨진 한 장)만 올린다. 원본 파일은 이 기기 메모리에만 있다가 가리기 뒤 버린다.
  *   여러 장이면 "5장 중 2번째" · [이 사진 건너뛰기] · [그만두기]. 사진마다 가림 기록(record.ts PhotoCheck)을 들고,
  *   checks() 가 사진 차례대로 돌려준다(글 저장 때 template_data.photo_checks). 기록이 없는 사진(옛 글)은 "가리기 안 거침" 표시 · 대표로 고를 수 없음.
+ *
+ * [바꾸기](사진마다): 파일 한 장을 골라 [사진 고르기]와 같은 길(가리기 모드면 같은 가리기 화면 · 같은 관문)로 올린 뒤 그 칸의 파일만 바꾼다.
+ *   순서 · 설명 · 본문 [이미지 n] · 대표 표시는 그대로(photo-swap.ts). 가리기 화면을 닫거나 올리기에 실패하면 아무것도 바뀌지 않는다.
+ *   옛 파일은 목록에서 빠지므로 저장할 때 [빼기]와 같은 규칙으로 지워진다(review.ts mediaToRemove). 새 파일은 onFresh 로 알린다.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { PostImage } from '../../posts';
@@ -17,6 +21,8 @@ import { h, uid } from '../dom';
 import { AI_PHOTO_MAX_BYTES, fitBytes, isImageFile, makeThumb, resizeImage, uploadPrepared, type Prepared } from '../media';
 import { NONE_BADGE, WHUB_BADGE, badgeText, photoCheck, type MaskRecord, type PhotoCheck } from './mask/record';
 import type { DetectFaces } from './mask/tool';
+import { swapRefs } from './format';
+import { swapCover, swapImage } from './photo-swap';
 
 interface Item {
   key: string;
@@ -40,6 +46,10 @@ interface Item {
   local?: string;
   /** 다 올리면 본문 커서 자리에 넣는다(서식 줄의 [사진] 버튼으로 고른 경우) */
   autoInsert: boolean;
+  /** [바꾸기] 진행 단계(가리는 중 · 올리는 중). 그동안 옛 사진은 그대로 있다 */
+  swap?: string;
+  /** [바꾸기] 실패 글자(옛 사진은 그대로) */
+  swapError?: string;
 }
 
 export interface PhotosOptions {
@@ -120,6 +130,11 @@ export function photoManager(o: PhotosOptions): Photos {
   const inputId = uid('photos');
   const input = h('input', { id: inputId, type: 'file', accept: 'image/*', multiple: true, class: 'adm-file-input', 'data-photo-input': '' });
   const progress = h('p', { class: 'adm-help adm-photos__progress', role: 'status', 'aria-live': 'polite' });
+  // [바꾸기]: 한 장만 고르는 따로 둔 입력 · 바꾼 뒤 알림 한 줄(다시 그려도 지워지지 않게 진행 표시와 따로)
+  const swapInput = h('input', { type: 'file', accept: 'image/*', class: 'adm-file-input', tabindex: -1, 'aria-hidden': 'true', 'data-photo-swap-input': '' });
+  const swapNote = h('p', { class: 'adm-help', role: 'status', 'aria-live': 'polite', 'data-photo-swap-note': '' });
+  /** [바꾸기]를 누른 사진(파일 고르기 창이 열린 동안) */
+  let swapTarget: Item | null = null;
   const el = h(
     'fieldset',
     { class: 'adm-fieldset', 'data-photos': '' },
@@ -133,7 +148,9 @@ export function photoManager(o: PhotosOptions): Photos {
     list,
     h('label', { for: inputId, class: 'adm-btn adm-file-btn' }, '사진 고르기(여러 장)'),
     input,
+    swapInput,
     progress,
+    swapNote,
   );
 
   /** 올라간 사진 목록이 바뀌는 일을 하고, 바뀌었으면 알린다. */
@@ -338,13 +355,112 @@ export function photoManager(o: PhotosOptions): Photos {
     });
   }
 
+  swapInput.addEventListener('change', () => {
+    const file = swapInput.files?.[0];
+    swapInput.value = '';
+    const item = swapTarget;
+    swapTarget = null;
+    if (file && item && items.includes(item)) void swap(item, file);
+  });
+
+  const swapButton = (item: Item) => list.querySelector<HTMLElement>(`[data-key="${item.key}"] [data-swap]`);
+  /** 바꾼 뒤(또는 그만둔 뒤) 초점은 그 사진 칸의 [바꾸기]로 */
+  const focusSwap = (item: Item) => {
+    const li = list.querySelector<HTMLElement>(`[data-key="${item.key}"]`);
+    (li?.querySelector<HTMLElement>('[data-swap]:not(:disabled)') ?? li?.querySelector<HTMLElement>('button:not(:disabled)'))?.focus();
+  };
+
+  /**
+   * [바꾸기]: 한 장을 [사진 고르기]와 같은 길로 올리고(가리기 모드면 같은 가리기 화면 — 확인한 가린 그림만) 그 칸의 파일만 바꾼다.
+   * 가리기 화면을 닫거나(확인 없이) 줄이기 · 올리기에 실패하면 아무것도 바꾸지 않는다(옛 사진 그대로).
+   */
+  async function swap(item: Item, file: File): Promise<void> {
+    item.swapError = '';
+    swapNote.textContent = '';
+    if (!isImageFile(file)) {
+      item.swapError = '사진 파일이 아닙니다(JPG·PNG·WebP).';
+      draw();
+      focusSwap(item);
+      return;
+    }
+    try {
+      let prepared: Prepared;
+      let check: MaskRecord | undefined;
+      if (masked) {
+        item.swap = '가리는 중';
+        draw();
+        const { openMaskTool } = await import('./mask/tool');
+        const out = await openMaskTool(file, {
+          ...(o.detect !== undefined ? { detect: o.detect } : {}),
+          notebook: o.notebook?.() === true,
+          opener: swapButton(item) ?? list,
+        });
+        if (out.status !== 'done') {
+          if (out.status === 'error') item.swapError = out.message;
+          return;
+        }
+        // 원본 파일은 여기서 끝(가린 그림만 올린다)
+        prepared = out.prepared;
+        check = out.record;
+        if (prepared.blob.size > AI_PHOTO_MAX_BYTES) {
+          item.swap = '줄이는 중';
+          draw();
+          prepared = await fitBytes(prepared);
+        }
+      } else {
+        item.swap = '줄이는 중';
+        draw();
+        prepared = await resizeImage(file);
+      }
+      const small = await makeThumb(prepared).catch(() => null);
+      item.swap = '올리는 중';
+      draw();
+      const up = await uploadPrepared(o.supabase, prepared, o.centerId(), 'posts', small);
+      o.onFresh(up.url);
+      if (up.thumb) o.onFresh(up.thumb);
+      if (!items.includes(item) || !item.url) return; // 올리는 사이에 뺐다 — 새 파일은 저장 때 정리(fresh)
+      const oldUrl = item.url;
+      const before = swapRefs(readyUrls(), oldUrl, up.url);
+      const next = swapImage({ url: oldUrl, alt: item.alt, thumb: item.thumb, width: item.width, height: item.height }, up);
+      item.url = next.url;
+      item.thumb = next.thumb;
+      item.width = next.width;
+      item.height = next.height;
+      item.check = check;
+      if (item.local) URL.revokeObjectURL(item.local);
+      try {
+        item.local = URL.createObjectURL(prepared.blob);
+      } catch {
+        item.local = undefined;
+      }
+      const cover = o.cover();
+      const nextCover = swapCover(cover, oldUrl, up.url);
+      if (nextCover !== cover) o.setCover(nextCover);
+      o.onChange(before, readyUrls());
+      swapNote.textContent = `${ready().indexOf(item) + 1}번 사진을 바꿨습니다. 저장하면 반영됩니다.`;
+    } catch (err) {
+      item.swapError = err instanceof Error && err.message ? err.message : String(err);
+    } finally {
+      item.swap = undefined;
+      draw();
+      focusSwap(item);
+    }
+  }
+
+  /** 단추 수(data-count) — 여섯이면 휴대폰에서 두 칸 줄로 놓는다(하나만 외따로 줄바꿈되지 않게, AdminLayout .adm-photo__actions) */
+  const counted = (el: HTMLElement) => {
+    el.dataset.count = String(el.children.length);
+    return el;
+  };
+  const busy = () => items.some((it) => it.status === 'working' || it.status === 'masking' || Boolean(it.swap));
+
   function draw(): void {
     const readyList = ready();
     const cover = o.cover();
     // 다시 그려도 누르던 버튼·입력 칸에 포커스를 둔다(키보드·화면 읽기 사용자가 자리를 잃지 않게).
     const active = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement : null;
     const focusKey = active?.closest<HTMLElement>('[data-key]')?.dataset.key;
-    const focusAttr = active ? ['data-insert', 'data-cover', 'data-retry', 'data-remove', 'data-alt', 'data-move'].find((a) => active.hasAttribute(a)) : undefined;
+    const focusAttr = active ? ['data-insert', 'data-cover', 'data-retry', 'data-swap', 'data-remove', 'data-alt', 'data-move'].find((a) => active.hasAttribute(a)) : undefined;
     const focusMove = active?.getAttribute('data-move');
     list.replaceChildren(
       ...items.map((item, i) => {
@@ -361,7 +477,11 @@ export function photoManager(o: PhotosOptions): Photos {
             ? h('p', { class: 'adm-photo__state' }, `${item.step}…`)
             : item.status === 'failed'
               ? h('p', { class: 'adm-photo__state adm-photo__state--error' }, `실패: ${item.error}`)
-              : null;
+              : item.swap
+                ? h('p', { class: 'adm-photo__state', 'data-swap-state': '' }, `바꾸기: ${item.swap}…`)
+                : item.swapError
+                  ? h('p', { class: 'adm-photo__state adm-photo__state--error', 'data-swap-state': 'error' }, `바꾸지 못했습니다(지금 사진 그대로): ${item.swapError}`)
+                  : null;
         const alt = h('input', { id: altId, type: 'text', class: 'adm-input', value: item.alt, maxlength: 200, 'data-alt': '' });
         alt.addEventListener('input', () => {
           item.alt = alt.value;
@@ -392,9 +512,9 @@ export function photoManager(o: PhotosOptions): Photos {
           item.status === 'ready'
             ? h('div', { class: 'adm-field' }, h('label', { for: altId }, `${label} 설명`), alt)
             : null,
-          h(
+          counted(h(
             'div',
-            { class: 'adm-form__actions' },
+            { class: 'adm-form__actions adm-photo__actions' },
             item.status === 'ready'
               ? h('button', { type: 'button', class: 'adm-btn', 'data-insert': '', onclick: () => o.onInsert(n) }, '본문에 넣기')
               : null,
@@ -419,8 +539,26 @@ export function photoManager(o: PhotosOptions): Photos {
               : null,
             h('button', { type: 'button', class: 'adm-btn', 'aria-label': `${label} 위로`, 'data-move': '-1', disabled: i === 0, onclick: () => move(item, -1) }, '위로'),
             h('button', { type: 'button', class: 'adm-btn', 'aria-label': `${label} 아래로`, 'data-move': '1', disabled: i === items.length - 1, onclick: () => move(item, 1) }, '아래로'),
-            h('button', { type: 'button', class: 'adm-btn', 'data-remove': '', disabled: item.status === 'working', onclick: () => remove(item) }, '빼기'),
-          ),
+            item.status === 'ready'
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: 'adm-btn',
+                    'aria-label': `${label} 바꾸기`,
+                    'data-swap': '',
+                    // 올리는 중 · 가리는 중에는 못 누른다(가리기 화면은 한 번에 하나)
+                    disabled: busy(),
+                    onclick: () => {
+                      swapTarget = item;
+                      swapInput.click();
+                    },
+                  },
+                  '바꾸기',
+                )
+              : null,
+            h('button', { type: 'button', class: 'adm-btn', 'data-remove': '', disabled: item.status === 'working' || Boolean(item.swap), onclick: () => remove(item) }, '빼기'),
+          )),
         );
       }),
     );
@@ -460,7 +598,7 @@ export function photoManager(o: PhotosOptions): Photos {
       pickInsert = insert;
       input.click();
     },
-    busy: () => items.some((it) => it.status === 'working' || it.status === 'masking'),
+    busy,
     redraw: draw,
   };
 }

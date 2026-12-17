@@ -1798,6 +1798,24 @@ const { title, active, bare = false } = Astro.props;
     margin-bottom: 0;
   }
 
+  /* 사진 칸 단추가 여섯([바꾸기] 포함)이면 휴대폰에서 두 칸 · 세 칸 줄로 — 흐르는 줄이면 [빼기] 하나만 외따로 줄바꿈된다(대표 해제처럼 긴 단추) */
+  .adm-photo__actions[data-count='6'] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @media (min-width: 480px) {
+    .adm-photo__actions[data-count='6'] {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 768px) {
+    .adm-photo__actions[data-count='6'] {
+      display: flex;
+    }
+  }
+
   .adm-photo__head {
     display: flex;
     gap: 12px;
