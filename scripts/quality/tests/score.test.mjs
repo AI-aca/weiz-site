@@ -321,6 +321,20 @@ test('가짜 글 빌드 경로("build": "fake")의 측정 결과를 배포용 �
   assert.deepEqual(mergePages([{ path: '/', items: [] }], [{ path: '/', items: [1] }, { path: '/notices/234/', items: [] }]).map((p) => p.path), ['/', '/notices/234/']);
 });
 
+test('조각 시험 기록(editor-e2e-shard-1 · -2)을 editor-e2e 하나로 합친다 — 전체 기록이 있으면 그대로', async () => {
+  const { mergeShardRuns } = await import('../score.mjs');
+  const one = { id: 'editor-e2e-shard-1', command: 'a', exitCode: 0, ok: true, durationMs: 5, tests: [{ name: '가', ok: true }], tail: ['1'] };
+  const two = { id: 'editor-e2e-shard-2', command: 'b', exitCode: 1, ok: false, durationMs: 9, tests: [{ name: '나', ok: false }], tail: ['2'] };
+  const merged = mergeShardRuns({ 'editor-e2e-shard-2': two, 'editor-e2e-shard-1': one, 'posts-e2e': { ok: true } })['editor-e2e'];
+  assert.deepEqual(merged.tests.map((t) => t.name), ['가', '나'], '조각 순서대로 이어 붙임');
+  assert.deepEqual([merged.ok, merged.exitCode, merged.durationMs], [false, 1, 9]);
+  assert.deepEqual(merged.shards, ['editor-e2e-shard-1', 'editor-e2e-shard-2']);
+  assert.equal(mergeShardRuns({ 'editor-e2e-shard-1': one, 'editor-e2e-shard-2': { ...two, exitCode: 0, ok: true } })['editor-e2e'].ok, true);
+  const full = { id: 'editor-e2e', ok: true, tests: [] };
+  assert.equal(mergeShardRuns({ 'editor-e2e': full, 'editor-e2e-shard-1': one })['editor-e2e'], full, 'PC 전체 기록은 그대로');
+  assert.equal(mergeShardRuns({ 'posts-e2e': { ok: true } })['editor-e2e'], undefined);
+});
+
 test('감춘 센터(verify): 고유 주소는 404 기대 · 센터 id 섹션은 뺌 · 흔적이 있으면 잡고 없으면 통과', { timeout: 60_000 }, async () => {
   const hidden = hiddenCentersOf([
     { id: 'songdo', name: '송도센터' },

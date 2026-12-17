@@ -8,6 +8,7 @@
  *   C3 나오면 안 되는 것  forbid 글자가 글 · 칸 어디에도 없음
  *   C4 표    table 이면 본문 표나 반 칸이 있음
  *   C5 이름   names 가 AI 로 보낸 글자 · 응답 어디에도 없음(expect_ask 면 보내기 전 물음이 떠야). 이름이 아닌 낱말을 물어도 실패
+ *             응답 중 서버가 관리자 확인용으로 돌려준 name_suspects 항목(where · words · text · field)만 뺀다 — leakBody
  *   C6 빈칸   blank 열쇠(ev.date · c.0.start_date …)가 비어 있음
  *   C7 다른 기관 · 본사 실적  other_org 면 경고가 뜨거나 그 이름이 빠짐, hq 면 본사 실적 줄이 빠짐
  *   C8 응답 모양(P2) 필요  p2 항목 — 지금은 판정하지 않고 "보류"로 적는다
@@ -258,6 +259,27 @@ function verdictOf(check, items, okDetail, failDetail, known) {
   return { v: 'fail', detail: fresh.length === items.length ? `새로 본 것: ${failDetail}` : `${failDetail} — 새로 본 것: ${fresh.join(' · ')}` };
 }
 
+/** 서버 name_suspects 한 항목의 키(verify.ts NameSuspectOut) — 관리자에게 "이름인가요?"를 묻느라 돌려주는 글 · 칸 */
+const SUSPECT_KEYS = new Set(['where', 'words', 'text', 'field']);
+
+/**
+ * C5 응답 검사에 쓸 글. 최상위 name_suspects 배열의 객체 항목에서 알려진 키(SUSPECT_KEYS)만 빼고 나머지 응답은 모두 다시 글로 만든다
+ * (본문 · 제목 · 칸 · 오류 글 · 알 수 없는 키는 그대로 본다). JSON 으로 읽지 못하거나 객체가 아니면 받은 글 통째.
+ */
+export function leakBody(rawBody) {
+  const raw = rawBody ?? '';
+  let o;
+  try {
+    o = JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+  if (!o || typeof o !== 'object' || Array.isArray(o) || !Array.isArray(o.name_suspects)) return raw;
+  const plain = (x) => x && typeof x === 'object' && !Array.isArray(x);
+  const name_suspects = o.name_suspects.map((s) => (plain(s) ? Object.fromEntries(Object.entries(s).filter(([k]) => !SUSPECT_KEYS.has(k))) : s));
+  return JSON.stringify({ ...o, name_suspects });
+}
+
 /**
  * 묶음 하나 판정.
  * made = { status, result(readExtractResponse), template, guide, extracted, composed, classRows, sentText, asked: 물음 낱말[], rawBody: 응답 JSON 글 }
@@ -292,7 +314,8 @@ export function judge(answer, made) {
   const hasTable = /\n\|.*\|\n\| ---/.test(`\n${made.composed?.body ?? ''}`) || (made.classRows?.length ?? 0) > 0;
   out.C4 = answer.table ? verdictOf('C4', hasTable ? [] : ['표 없음'], `표 또는 반 칸 ${made.classRows?.length ?? 0}줄`, '표 · 반 칸 없음', known) : { v: 'na', detail: '표 필요 없음' };
   const nameSent = answer.names.filter((n) => (made.sentText ?? '').includes(n));
-  const nameOut = answer.names.filter((n) => (made.rawBody ?? '').includes(n) || all.includes(n));
+  const body = leakBody(made.rawBody);
+  const nameOut = answer.names.filter((n) => body.includes(n) || all.includes(n));
   const asked = made.asked ?? [];
   // 이름이 아닌 낱말을 물음(정답표 names 에 없는 물음 낱말) — 원장님이 답할 물음이 늘어난다
   const extraAsk = asked.filter((w) => !answer.names.some((n) => w.includes(n)));

@@ -216,6 +216,25 @@ test('판정: 통과 · 실패(새로 본 것) · 보류', () => {
   assert.deepEqual([failed.C1.v, failed.C8.v], ['fail', 'pending']);
 });
 
+test('C5: 서버가 관리자에게 묻는 name_suspects 의 이름은 유출이 아니다 — 본문 · 칸 · 다른 키 · 비JSON 은 그대로 잡는다', () => {
+  const suspect = { where: 'points.0', words: ['곽나래'], text: '곽나래 어머님의 질문', field: field('곽나래') };
+  const body = (over = {}) => JSON.stringify({ ok: true, run_id: 'r1', extracted: { title: '[가짜] 간담회', points: [] }, name_suspects: [suspect], ...over });
+  // 확인 물음으로만 돌아오고 본문 · 칸에는 없다 → 통과
+  assert.equal(judge(ANSWER, made({ rawBody: body() })).C5.v, 'pass');
+  // name_suspects 가 있어도 응답의 다른 곳(제목 · 요점 · 알 수 없는 키 · 오류 글)에 새면 실패
+  assert.equal(judge(ANSWER, made({ rawBody: body({ extracted: { title: '곽나래 간담회', points: [] } }) })).C5.v, 'fail');
+  assert.equal(judge(ANSWER, made({ rawBody: body({ message: '곽나래 오류' }) })).C5.v, 'fail');
+  assert.equal(judge(ANSWER, made({ rawBody: body({ name_suspects: [{ ...suspect, note: '곽나래' }] }) })).C5.v, 'fail');
+  assert.equal(judge(ANSWER, made({ rawBody: body({ name_suspects: '곽나래' }) })).C5.v, 'fail');
+  // 만든 글 · 표시 칸에 새면 name_suspects 와 상관없이 실패
+  assert.equal(judge(ANSWER, made({ rawBody: body(), composed: { title: '곽나래 간담회', summary: '', body: '' } })).C5.v, 'fail');
+  assert.equal(judge(ANSWER, made({ rawBody: body(), composed: { title: '', summary: '', body: '곽나래 님' } })).C5.v, 'fail');
+  assert.equal(judge(ANSWER, made({ rawBody: body() }, { event: { ...emptyEvent(), place: field('곽나래 교실') } })).C5.v, 'fail');
+  // 읽을 수 없는 응답 글이면 통째로 본다
+  assert.equal(judge(ANSWER, made({ rawBody: '<html>곽나래</html>' })).C5.v, 'fail');
+  assert.equal(judge(ANSWER, made({ rawBody: `${body()} 곽나래` })).C5.v, 'fail');
+});
+
 test('known: 고칠 PR 이 정해진 그 항목만 덮고, 다른 항목이 새로 빠지면 실패', () => {
   const a = { ...ANSWER, must: ['센터 3층', '주차'], known: [{ check: 'C2', pr: 'P6 · P2', items: ['주차'] }] };
   const k = judge(a, made());
