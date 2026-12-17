@@ -1,7 +1,8 @@
 ---
 /**
  * 센터 이야기(#stories, 원장님 결정 2026-11-30): 최근 글 카드(대표 이미지 · 분류 · 제목 · 날짜).
- * 대표 이미지가 없으면 분류의 기본 사진 세 장 가운데 바로 앞 같은 분류 글과 다른 것(빌드 때 사진 차례 표 data-photo-order — 다시 그린 카드도 같은 사진, src/lib/images.ts postDefaultImage).
+ * 대표 이미지가 없으면 글 안 첫 사진 → (내신분석 · 내신 우수자) 본문 표 미리보기 → 주요 정보 면(분류 알약 + 본문 첫 문장 등, 그림 없음) 차례(src/lib/card-table.ts storyFace,
+ * 원장님 승인 2026-12-17). AI 정물 기본 사진은 쓰지 않는다. 표 · 기본 면 모양은 card-table.css(이 칸과 목록만 가져온다).
  * 모바일은 가로 스크롤 카드, 1024px 이상은 3열 균일 카드(1 · 2장과 줄 끝에 남은 카드도 왼쪽부터 — 원장님 지시 2026-12-16). 배치 · 카드 규격은 공지사항(CenterNotices)과 같다(card-row.css). 빌드 때 읽은 글을 먼저 그리고, 화면에 가까워지면 최신을 다시 조회한다.
  * 글이 0건이면 칸과 칩은 그대로 두고 '준비 중입니다'를 보인다(원장님 결정 2026-12-05).
  */
@@ -11,6 +12,7 @@ import type { Center } from '../../lib/centers';
 import { listPath, postHref } from '../../lib/posts';
 import { builtIds, builtList, builtPhotoOrderFor } from '../../lib/posts-build';
 import '../posts/card-row.css';
+import '../posts/card-table.css';
 
 interface Props {
   center: Pick<Center, 'id' | 'name'>;
@@ -45,7 +47,7 @@ const builtSet = new Set(built);
   <ul class="crow" aria-label={`${center.name} 센터 이야기 최근 글`} data-list data-post-modal data-motion="stagger-list" hidden={initial.length === 0}>
     {initial.map((post) => <PostCard post={post} href={postHref(post, builtSet)} />)}
   </ul>
-  <template data-tpl="card"><PostCard /></template>
+  <template data-tpl="card"><PostCard story /></template>
 </section>
 <PostModal />
 

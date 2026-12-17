@@ -14,6 +14,7 @@ import PostModal from './PostModal.astro';
 import { NOTICE_KINDS, listPath, noticeKind, postHref, type PostSummary } from '../../lib/posts';
 import { builtPhotoOrderFor, builtPostEvent } from '../../lib/posts-build';
 import './card-event.css';
+import './card-table.css';
 import type { Scope } from '../../lib/posts-data';
 import { PAGE_SIZE } from './page-size';
 
@@ -103,7 +104,7 @@ const kindChips = kinds.length > 1 ? kinds : [];
   </ul>
   <p class="plist__status" role="status" data-status hidden={first.length > 0}>{first.length > 0 ? '' : emptyText}</p>
   <button class="plist__more" type="button" data-more hidden={initial.length <= PAGE_SIZE}>더 보기</button>
-  <template data-tpl="card"><PostCard notice={notice} /></template>
+  <template data-tpl="card"><PostCard notice={notice} story={scope.type === 'story'} /></template>
 </div>
 <PostModal />
 

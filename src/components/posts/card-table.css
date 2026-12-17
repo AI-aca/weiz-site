@@ -1,0 +1,144 @@
+/*
+ * 센터 이야기 카드 그림 칸의 표 미리보기 · 기본 면(PostCard.astro data-slot="table" · "blank", 규칙은 src/lib/card-table.ts storyFace).
+ * 센터 이야기가 나오는 곳(센터 메인 CenterStories · 목록 PostList)만 가져온다 — 통합 메인 렌더를 막는 CSS 예산(scripts/check/budget.mjs 16KB).
+ * 3:2 칸(.pcard__media) 안을 꽉 채운다. 글자는 칸 폭에 맞춰 줄임표로 자른다(가로 넘침 없음 — 360px · 1280px 같은 모양).
+ */
+.pcard__tbl,
+.pcard__blank {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  background: var(--c-bg-alt);
+}
+
+.pcard__tbl {
+  padding: 12px 14px;
+}
+
+.pcard__tbl-sheet {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--c-line);
+  border-radius: 10px;
+  background: var(--c-surface);
+}
+
+.pcard__tbl-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 26px;
+  padding: 0 10px;
+  background: var(--c-navy-cell);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--c-on-dark);
+}
+
+.pcard__tbl-cap {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pcard__tbl-count {
+  flex: none;
+  font-weight: 500;
+}
+
+.pcard__tbl-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-content: start;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.pcard__tbl-grid[data-cols="1"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.pcard__tbl-grid[data-cols="2"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.pcard__tbl-grid[data-cols="3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.pcard__tbl-th,
+.pcard__tbl-td {
+  min-width: 0;
+  padding: 4px 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pcard__tbl-th {
+  background: var(--c-bg-tint);
+  font-weight: 700;
+  color: var(--c-ink);
+}
+
+.pcard__tbl-td {
+  border-top: 1px solid var(--c-line-soft);
+  color: var(--c-body);
+}
+
+/* 사진도 표도 없을 때: 주요 정보 면 — 흰 종이 위 분류 알약 + 본문 첫 문장(3줄에서 자름, 그림 받기 없음) */
+.pcard__blank {
+  padding: 12px 14px;
+}
+
+.pcard__blank-sheet {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 18px 14px 16px;
+  overflow: hidden;
+  border: 1px solid var(--c-line);
+  border-left: 4px solid var(--c-gold);
+  border-radius: 10px;
+  background: var(--c-surface);
+}
+
+.pcard__blank-pill {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 1px 10px;
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--c-navy-cell);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--c-on-dark);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pcard__blank-msg {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--c-ink);
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.pcard__tbl[hidden],
+.pcard__blank[hidden] {
+  display: none;
+}

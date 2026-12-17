@@ -6,6 +6,7 @@ import type { PostEvent } from '../../lib/post-event';
 import { applyCardEvent } from './card-event';
 import { cardFlags } from './meta';
 import { imageSet, postDefaultImage } from '../../lib/images';
+import { storyFace, tableCountText, type CardTablePreview } from '../../lib/card-table';
 
 /** <template data-tpl="name"> 의 첫 요소를 복제한다. */
 export function cloneTpl(root: ParentNode, name: string): HTMLElement {
@@ -53,6 +54,36 @@ function photoOrderOf(root: ParentNode): Record<number, number> | null {
   return order;
 }
 
+/** 표 미리보기 칸 채우기(글자는 textContent 로만 — XSS 방지). table 이 null 이면 감춘다. */
+function fillTable(li: HTMLElement, table: CardTablePreview | null, label: string | null): void {
+  const box = slot(li, 'table');
+  if (!box) return;
+  box.hidden = !table;
+  const cap = slot(box, 'table-caption');
+  const count = slot(box, 'table-count');
+  const grid = slot(box, 'table-grid');
+  if (cap) {
+    cap.textContent = table ? (table.caption ?? label ?? '') : '';
+    // 운영 DB 제목일 때만 DB 글자 표시(PostCard.astro 와 같은 규칙) — 대신 쓰는 분류 이름은 고정 문구
+    cap.toggleAttribute('data-db-text', Boolean(table?.caption));
+  }
+  if (count) count.textContent = table ? tableCountText(table) : '';
+  if (!grid) return;
+  const cell = (cls: string, text: string) => {
+    const s = document.createElement('span');
+    s.className = cls;
+    s.textContent = text;
+    return s;
+  };
+  if (table) {
+    grid.dataset.cols = String(table.head.length);
+    grid.replaceChildren(...table.head.map((c) => cell('pcard__tbl-th', c)), ...table.rows.flat().map((c) => cell('pcard__tbl-td', c)));
+  } else {
+    delete grid.dataset.cols;
+    grid.replaceChildren();
+  }
+}
+
 export function fillCard(
   root: ParentNode,
   post: PostSummary,
@@ -65,18 +96,30 @@ export function fillCard(
   const evKind = event?.kind ?? null;
   li.dataset.kind = noticeKind(post, evKind);
   slot<HTMLAnchorElement>(li, 'link')?.setAttribute('href', postHref(post, built));
+  // 센터 이야기: 대표 이미지 → 글 안 첫 사진 → (내신분석 · 내신 우수자) 본문 표 → 주요 정보 면(card-table.ts storyFace, PostCard.astro 와 같은 규칙)
+  const face = post.type === 'story' ? storyFace(post) : null;
+  const coverSrc = face ? (face.kind === 'cover' || face.kind === 'photo' ? face.src : null) : post.cover_url;
   const img = slot<HTMLImageElement>(li, 'cover');
   if (img) {
-    if (post.cover_url) img.src = post.cover_url;
+    if (coverSrc) img.src = coverSrc;
     else img.removeAttribute('src');
-    img.hidden = !post.cover_url;
-    if (eager && post.cover_url) img.loading = 'eager';
+    img.hidden = !coverSrc;
+    if (eager && coverSrc) img.loading = 'eager';
   }
-  // 대표 이미지가 없으면 기본 사진(센터 이야기는 분류별 사진 2 · 3장 가운데 하나, 공지 · 입시정보는 종류별 사진 — src/lib/images.ts postDefaultImage)
+  fillTable(li, face?.kind === 'table' ? face.table : null, cardLabel(post, evKind));
+  const blank = slot(li, 'blank');
+  if (blank) {
+    blank.hidden = face?.kind !== 'blank';
+    const pill = slot(blank, 'blank-label');
+    if (pill) pill.textContent = face?.kind === 'blank' ? (cardLabel(post, evKind) ?? '센터 이야기') : '';
+    const text = slot(blank, 'blank-text');
+    if (text) text.textContent = face?.kind === 'blank' ? face.text : '';
+  }
+  // 대표 이미지가 없으면 기본 사진(공지 · 입시정보는 종류별 사진 — src/lib/images.ts postDefaultImage). 센터 이야기는 위 그림 칸이 대신한다.
   const fallback = slot(li, 'fallback');
   if (fallback) {
-    fallback.hidden = Boolean(post.cover_url);
-    if (!post.cover_url) {
+    fallback.hidden = Boolean(coverSrc) || Boolean(face);
+    if (!fallback.hidden) {
       const set = imageSet(postDefaultImage(post, evKind, photoOrderOf(root)));
       slot(li, 'fallback-avif')?.setAttribute('srcset', set.avif);
       const fimg = slot<HTMLImageElement>(li, 'fallback-img');

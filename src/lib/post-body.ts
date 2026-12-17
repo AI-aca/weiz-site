@@ -26,6 +26,7 @@
 import { safeUrl, type PostImage } from './posts.ts';
 import { splitTableRow, tableSpans } from './body-table.ts';
 import { bundleCells, type BundleCell } from './bundle-cells.ts';
+import { checkedThumb } from './image-thumb.ts';
 
 export { isTableLine, isTableSeparator, splitTableRow, tableSpans } from './body-table.ts';
 
@@ -181,22 +182,10 @@ const IMAGE_REF = /^\[이미지\s*(\d+(?:(?:\s*,\s*|\s+)\d+)*)\s*\]$/;
 const IMAGE_REF_LIKE = /^\[이미지[^\]]*\]$/;
 
 // ── 작은 판(thumb) 검사 ─────────────────────────────────
-// 관리자 사진 칸은 원본 {폴더}/{uuid}.{webp|jpg} 옆에 작은 판 {폴더}/{uuid}.w800.{webp|jpg} 를 올린다(src/lib/admin/media.ts thumbPath).
-// 글 자료의 thumb 가 이 꼴(같은 폴더 · 같은 uuid · .w800.)이 아니면 쓰지 않는다 — 얼굴 가리기를 거치지 않은 다른 그림이
-// thumb 로 끼어들어 격자에 보이지 않게(PR #159 채점 메모). 주소에 쉼표 · 빈칸이 있으면 srcset 이 깨지므로 그런 주소도 거른다.
-const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-const ORIGINAL_FILE = new RegExp(String.raw`^(https?://[^?#,\s]+/)(${UUID})\.(?:webp|jpe?g|png)$`, 'i');
-const THUMB_FILE = new RegExp(String.raw`^(https?://[^?#,\s]+/)(${UUID})\.w800\.(?:webp|jpe?g)$`, 'i');
+// 규칙 · 까닭은 image-thumb.ts(센터 이야기 카드도 같은 검사를 쓴다 — 카드 스크립트가 이 파일을 끌어오지 않게 따로 둠).
+export { checkedThumb };
 /** 작은 판 긴 변(src/lib/admin/media.ts THUMB_EDGE 와 같은 값) */
 export const THUMB_EDGE = 800;
-
-/** 이 사진의 작은 판 주소(검사 통과)나 undefined */
-export function checkedThumb(img: Pick<PostImage, 'url' | 'thumb'>): string | undefined {
-  if (!img.thumb) return undefined;
-  const o = ORIGINAL_FILE.exec(img.url);
-  const t = THUMB_FILE.exec(img.thumb);
-  return o && t && o[1] === t[1] && o[2].toLowerCase() === t[2].toLowerCase() ? img.thumb : undefined;
-}
 
 /** 본문 이미지(images 칸) 한 장 → 묶음 한 장 */
 export function galleryItem(img: PostImage): GalleryItem {

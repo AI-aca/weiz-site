@@ -12,6 +12,7 @@ import {
   NOTICE_KIND_TEMPLATES,
   POST_COLUMNS,
   POST_LIST_COLUMNS,
+  STORY_LIST_COLUMNS,
   TEMPLATE_CODES,
   normalizeNoticeKind,
   toPost,
@@ -62,6 +63,8 @@ type Query = ReturnType<ReturnType<SupabaseClient['from']>['select']>;
 
 const LIST: string = POST_LIST_COLUMNS;
 const FULL: string = POST_COLUMNS;
+/** 센터 이야기 목록: 카드 그림 칸용 images · body 를 더 받는다(posts.ts STORY_LIST_COLUMNS). 공지 · 입시정보는 LIST 그대로 */
+const STORY_LIST: string = STORY_LIST_COLUMNS;
 
 function scoped(query: Query, scope: Scope): Query {
   let q = query.eq('type', scope.type).eq('status', 'published');
@@ -101,8 +104,9 @@ export async function fetchPostPage(
   const kindKey = normalizeNoticeKind(kind);
   const kindDef = kindKey ? NOTICE_KINDS.find((k) => k.key === kindKey) : undefined;
   const eventKinds = kindDef?.eventKinds;
+  const cols = scope.type === 'story' ? STORY_LIST : LIST;
   const loaded = await run<unknown[]>((sb) => {
-    let q = scoped(sb.from('posts').select(eventKinds ? `${LIST},${EVENT_EMBED}` : LIST), scope);
+    let q = scoped(sb.from('posts').select(eventKinds ? `${cols},${EVENT_EMBED}` : cols), scope);
     if (category) q = q.eq('category', category);
     if (kindDef?.template) q = q.eq('template', kindDef.template);
     else if (kindDef) q = q.or(['template.is.null', ...TEMPLATE_CODES.filter((t) => !NOTICE_KIND_TEMPLATES.includes(t)).map((t) => `template.eq.${t}`)].join(','));
