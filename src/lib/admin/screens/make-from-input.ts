@@ -591,6 +591,8 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
         h(
           'div',
           { class: 'adm-form__actions', 'data-count': '2' },
+          // 다른 관리자 화면처럼 [보조(왼쪽)] [주 단추(오른쪽)]
+          h('a', { class: 'adm-btn', href: '/admin/write/', 'data-mf-direct': '' }, MF_TEXT.directLink),
           h(
             'button',
             {
@@ -607,7 +609,6 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
             },
             MF_TEXT.read,
           ),
-          h('a', { class: 'adm-btn', href: '/admin/write/', 'data-mf-direct': '' }, MF_TEXT.directLink),
         ),
       ),
     );

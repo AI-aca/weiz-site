@@ -206,6 +206,14 @@ const draftText = (page) =>
       .join('\n'),
   );
 
+/** 아래 고정 줄 단추 차례: 다른 관리자 화면처럼 [보조(왼쪽)] [주 단추(오른쪽)] — 같은 줄에서 보조가 왼쪽 */
+async function secondaryLeft(page, stageName, left, right) {
+  const bar = page.locator(`[data-mf-stage="${stageName}"] [data-post-actions]`);
+  const [a, b] = [await bar.locator(left).boundingBox(), await bar.locator(right).boundingBox()];
+  assert.ok(a && b && a.x + a.width <= b.x && Math.abs(a.y - b.y) < 1, `${stageName} 고정 줄 ${left} ${a?.x},${a?.y} · ${right} ${b?.x},${b?.y}`);
+  assert.match(await bar.locator(right).getAttribute('class'), /adm-btn--primary/, `${right} 가 주 단추`);
+}
+
 let ref;
 let server;
 let browser;
@@ -254,6 +262,7 @@ for (const width of [360, 1280]) {
     const bar = page.locator('[data-mf-stage="input"] [data-post-actions]');
     assert.equal(await bar.evaluate((e) => getComputedStyle(e).position), 'sticky');
     assert.equal(await bar.locator('[data-mf-read]').count(), 1);
+    await secondaryLeft(page, 'input', '[data-mf-direct]', '[data-mf-read]');
     await page.locator('[data-mf-memo]').evaluate((e) => e.scrollIntoView({ block: 'center' }));
     const [memoBox, barBox] = [await page.locator('[data-mf-memo]').boundingBox(), await bar.boundingBox()];
     assert.ok(memoBox && barBox && memoBox.y + memoBox.height <= barBox.y, `메모 칸 ${memoBox?.y}+${memoBox?.height} · 고정 줄 ${barBox?.y}`);
@@ -326,6 +335,7 @@ for (const width of [360, 1280]) {
     assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-source-mark')), true, '원문 자리로 초점');
     assert.ok((await page.locator('[data-source-text]').textContent()).includes('[전화번호]'), '원문은 가린 뒤 글자');
     await checkScreen(page, `③ 확인 ${width}`, width);
+    await secondaryLeft(page, 'check', '[data-mf-to-direct]', '[data-mf-next]');
     await shot(page, `4-check-${width}.png`);
     // 끝 시각은 비우고, 나머지는 [맞음]
     await page.locator('[data-mf-clear="c.0.end_time"]').click();

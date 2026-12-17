@@ -66,7 +66,7 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
   const inputs = new Map<string, HTMLInputElement>();
   form.append(
     h('p', { class: 'adm-intro' }, `${ctx.centerName(centerId)} 정보입니다. 비워 둔 칸은 방문자 화면에 [자리표시]로 나옵니다.`),
-    h('p', { class: 'adm-intro' }, '저장한 내용은 사이트를 다시 빌드할 때 방문자 화면에 반영됩니다(GitHub Actions 수동 실행 또는 예약 빌드).'),
+    h('p', { class: 'adm-intro' }, '저장한 내용은 정기 반영 또는 수동 반영 후 방문자 화면에 반영됩니다.'),
   );
 
   for (const group of GROUPS) {

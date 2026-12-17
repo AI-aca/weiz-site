@@ -3,11 +3,13 @@
  * 초대 메일의 링크는 /admin/reset/ 으로 와서 비밀번호를 정한다.
  */
 import { type AccountRow, callAccounts } from '../accounts';
-import type { AdminContext } from '../boot';
+import { type AdminContext, hideScope } from '../boot';
 import { clear, emptyText, formatDateTime, h, notice, toast, uid } from '../dom';
 import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
 
 export async function accountsScreen(body: HTMLElement, ctx: AdminContext): Promise<void> {
+  // 관리자 목록은 센터와 상관없이 전부, 초대 칸에는 [소속 센터]가 따로 있다 — 머리글 센터 선택은 겹치므로 숨긴다
+  hideScope();
   const listBox = h('section', { class: 'adm-section', 'aria-labelledby': 'adm-acc-list' }, h('h2', { id: 'adm-acc-list', class: 'adm-h2' }, '관리자 목록'));
   const list = h('ul', { class: 'adm-list' });
   const status = h('p', { class: 'adm-count', role: 'status' }, '불러오는 중…');

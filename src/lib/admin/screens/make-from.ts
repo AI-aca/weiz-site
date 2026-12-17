@@ -1293,16 +1293,7 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
         h(
           'div',
           { class: 'adm-form__actions', 'data-count': '2' },
-          h(
-            'button',
-            {
-              type: 'button',
-              class: 'adm-btn adm-btn--primary',
-              'data-mf-next': '',
-              onclick: () => void handoff('next'),
-            },
-            MF_TEXT.next,
-          ),
+          // 다른 관리자 화면처럼 [보조(왼쪽)] [주 단추(오른쪽)]
           h(
             'button',
             {
@@ -1312,6 +1303,16 @@ function mountMakeFrom(root: HTMLElement, ctx: AdminContext): void {
               onclick: () => void handoff('direct'),
             },
             MF_TEXT.direct,
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'adm-btn adm-btn--primary',
+              'data-mf-next': '',
+              onclick: () => void handoff('next'),
+            },
+            MF_TEXT.next,
           ),
         ),
       ),
