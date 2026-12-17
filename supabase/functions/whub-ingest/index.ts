@@ -6,7 +6,7 @@
  * 흐름은 handler.ts, 나머지는 순수 모듈(시험: node --test supabase/functions/whub-ingest/*.test.mjs).
  *
  * 접속: 서버 접속 하나(SUPABASE_SERVICE_ROLE_KEY) — whub_ingest_logs(select · insert · update) · posts(insert) · centers(name 읽기) ·
- *       저장소 media/{center_id}/exams/ 올리기. 키 값은 기록 · 응답에 넣지 않는다.
+ *       저장소 media/{center_id}/exams/ 올리기 · rpc audit_log_write(활동 로그, Item 155 — 실패해도 받은 글은 그대로). 키 값은 기록 · 응답에 넣지 않는다.
  * 환경 값(자동): SUPABASE_URL · SUPABASE_SERVICE_ROLE_KEY
  * 비밀 값(직접 설정, 이름만 — config.ts): WHUB_INGEST_MODE(기본 off) · WHUB_INGEST_SECRET
  *
@@ -85,6 +85,22 @@ Deno.serve(async (req: Request) => {
       return { id: typeof id === 'number' ? id : null, error: dbError(error) };
     },
     log: (code) => console.error(`whub-ingest: ${code}`),
+    async audit(entry) {
+      // 활동 로그(supabase/audit-logs.sql — 묶음 AL 적용 전 DB 면 함수가 없어 PGRST202, 받은 글은 그대로)
+      const { error } = await server.rpc('audit_log_write', {
+        p_actor_id: null,
+        p_category: 'system',
+        p_action: 'whub.ingest',
+        p_target_type: 'whub_ingest_logs',
+        p_target_id: String(entry.log_id),
+        p_center_id: entry.center_id,
+        p_summary: entry.summary,
+        p_meta: entry.meta,
+        p_actor_role: 'system',
+        p_actor_name: '시스템(W-HUB)',
+      });
+      return dbError(error);
+    },
   };
 
   try {

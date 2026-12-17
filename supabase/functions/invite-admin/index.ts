@@ -10,6 +10,7 @@
  * 접속: 서버 접속 하나(SUPABASE_SERVICE_ROLE_KEY — Supabase 가 함수 환경변수로 자동으로 넣는다. 저장소 · 화면에는 없다).
  *   Auth: getUser(토큰 확인) · admin.getUserById(이메일 · 최근 로그인 · 차단) · admin.updateUserById(ban_duration)
  *   DB: admins(select · insert · update) · admin_approvals(select · insert · update · delete — 이 함수만, supabase/google-auth.sql) · centers(id 읽기)
+ *       · rpc audit_log_write(활동 로그 — supabase/audit-logs.sql, Item 155. 실패해도 계정 작업은 그대로)
  *
  * 환경변수(선택)
  *   ADMIN_ALLOWED_ORIGINS : 호출을 허용할 사이트 주소 목록(쉼표 구분, 예: https://도메인,http://localhost:4321)
@@ -106,6 +107,22 @@ function makeDeps(): Deps {
     async setBan(id, banned) {
       const { error } = await admin.auth.admin.updateUserById(id, { ban_duration: banned ? BAN_FOREVER : 'none' });
       return error ? { code: error.code ?? String(error.status ?? '') } : null;
+    },
+    async audit(entry) {
+      // 활동 로그(supabase/audit-logs.sql — 묶음 AL 적용 전 DB 면 함수가 없어 PGRST202, 계정 작업은 그대로)
+      const { error } = await admin.rpc('audit_log_write', {
+        p_actor_id: entry.actor_id,
+        p_category: 'account',
+        p_action: entry.action,
+        p_target_type: entry.target_type,
+        p_target_id: entry.target_id,
+        p_center_id: entry.center_id,
+        p_summary: entry.summary,
+        p_meta: entry.meta,
+        p_actor_role: entry.actor_role ?? null,
+        p_actor_name: entry.actor_name ?? null,
+      });
+      return err(error);
     },
     now: () => Date.now(),
     log: (code) => console.error(`invite-admin: ${code}`),

@@ -1,0 +1,13 @@
+---
+/** 활동 로그 화면(총괄 관리자만, Item 155 — 원장님 승인 2026-12-17). 내용은 브라우저에서 로그인 확인 후 그린다. */
+import AdminLayout from '../../components/admin/AdminLayout.astro';
+---
+
+<AdminLayout title="활동 로그" active="logs" />
+
+<script>
+  import { boot } from '../../lib/admin/boot';
+  import { logsScreen } from '../../lib/admin/screens/logs';
+
+  void boot(logsScreen, { ownerOnly: true });
+</script>

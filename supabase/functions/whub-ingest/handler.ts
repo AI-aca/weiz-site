@@ -97,6 +97,42 @@ export interface Deps {
   insertPost(row: PostRow): Promise<{ id: number | null; error: DbError | null }>;
   /** 함수 기록(코드만 — 글자 · 비밀 값을 넣지 않는다) */
   log(code: string): void;
+  /**
+   * 활동 로그 한 줄(Item 155 — supabase/audit-logs.sql audit_log_write, 시스템 기록). 없으면 적지 않는다.
+   * 실패해도 받은 글 · 응답은 그대로(기록 실패는 log 에 코드만).
+   */
+  audit?(entry: IngestAudit): Promise<DbError | null>;
+}
+
+/** W-HUB 수신 활동 로그(category system · action whub.ingest). 글자는 종류 · 결과 · 글 번호만(받은 본문 · 이름 없음) */
+export interface IngestAudit {
+  log_id: number;
+  center_id: string;
+  summary: string;
+  meta: { kind: string; status: 'succeeded' | 'failed'; post_id: number | null; error_code: string | null };
+}
+
+const KIND_TEXT: Record<string, string> = { exam_analysis: '내신 분석', exam_honors: '내신 우수자 이미지', exam_honors_list: '내신 우수자 명단' };
+
+/** 수신 한 건의 활동 로그 줄(순수 함수 — 시험 handler.test.mjs) */
+export function ingestAudit(logId: number, kind: string, centerId: string, status: 'succeeded' | 'failed', postId: number | null, errorCode: string | null): IngestAudit {
+  const what = KIND_TEXT[kind] ?? kind;
+  return {
+    log_id: logId,
+    center_id: centerId,
+    summary: status === 'succeeded' ? `W-HUB ${what} 받음 → 확인 대기 글 ${postId}번` : `W-HUB ${what} 받기 실패(${errorCode ?? '알 수 없음'})`,
+    meta: { kind, status, post_id: postId, error_code: errorCode },
+  };
+}
+
+async function audit(deps: Deps, entry: IngestAudit): Promise<void> {
+  if (!deps.audit) return;
+  try {
+    const error = await deps.audit(entry);
+    if (error) deps.log(`audit_failed:${error.code ?? ''}`);
+  } catch {
+    deps.log('audit_failed');
+  }
 }
 
 export interface Result {
@@ -202,6 +238,7 @@ export async function handle(method: string, headers: HeaderGetter, readRawBody:
     const r = await deps.logFinish(logId, { status: 'failed', http_status: http, error_code: code, guard_summary: guard.summary, finished_at: new Date(deps.now()).toISOString() });
     if (r.error) deps.log(`log_finish_failed:${r.error.code ?? ''}`);
     deps.log(code);
+    await audit(deps, ingestAudit(logId, req.kind, req.center_id, 'failed', null, code));
     return fail(http, code);
   };
 
@@ -263,6 +300,7 @@ export async function handle(method: string, headers: HeaderGetter, readRawBody:
   });
   // 글은 이미 들어갔다 — 기록 마무리 실패는 함수 기록에만 남기고 201 을 돌려준다(다시 보내면 processing 으로 409)
   if (done.error) deps.log(`log_finish_failed:${done.error.code ?? ''}`);
+  await audit(deps, ingestAudit(logId, req.kind, req.center_id, 'succeeded', ins.id, null));
   return {
     status: 201,
     body: {
