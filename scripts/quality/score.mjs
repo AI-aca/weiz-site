@@ -70,12 +70,45 @@ export function mergePages(a, b) {
   return [...a, ...b.filter((p) => !seen.has(p.path))];
 }
 
+/**
+ * 조각으로 나눠 돈 시험 기록(<이름>-shard-<i>, 예: CI 글쓰기 시험 editor-e2e-shard-1 · -2)을 <이름> 하나로 합친다.
+ * 시험 목록은 이어 붙이고, 조각 하나라도 실패면 실패. <이름> 기록이 이미 있으면(PC 에서 전체로 돈 기록) 그대로 둔다.
+ * 조각 하나가 빠지면 그 조각 시험은 route-map 에서 "찾지 못함"으로 드러난다.
+ */
+export function mergeShardRuns(runs) {
+  const out = { ...runs };
+  const parts = new Map();
+  for (const [id, rec] of Object.entries(runs)) {
+    const m = /^(.+)-shard-(\d+)$/.exec(id);
+    if (!m || !rec) continue;
+    if (!parts.has(m[1])) parts.set(m[1], []);
+    parts.get(m[1]).push([Number(m[2]), id, rec]);
+  }
+  for (const [base, list] of parts) {
+    if (out[base]) continue;
+    list.sort((a, b) => a[0] - b[0]);
+    const recs = list.map(([, , r]) => r);
+    out[base] = {
+      id: base,
+      shards: list.map(([, id]) => id),
+      command: recs.map((r) => r.command).join(' ; '),
+      exitCode: recs.find((r) => r.exitCode !== 0)?.exitCode ?? 0,
+      ok: recs.every((r) => r.ok),
+      durationMs: Math.max(...recs.map((r) => r.durationMs ?? 0)),
+      tests: recs.flatMap((r) => r.tests ?? []),
+      tail: recs.flatMap((r) => r.tail ?? []),
+    };
+  }
+  return out;
+}
+
 export async function loadInputs({ root = ROOT, reviewFile = null, lighthouseFile = null } = {}) {
   const runsDir = path.join(root, 'reports', 'quality', 'runs');
-  const runs = {};
+  let runs = {};
   if (existsSync(runsDir)) {
     for (const f of await readdir(runsDir)) if (f.endsWith('.json')) runs[f.slice(0, -5)] = await readJson(path.join(runsDir, f));
   }
+  runs = mergeShardRuns(runs);
   const lhQuality = path.join(root, 'reports', 'quality', 'lighthouse', 'summary.json');
   const lhBasic = path.join(root, 'reports', 'lighthouse', 'summary.json');
   const lhFile = lighthouseFile ?? (existsSync(lhQuality) ? lhQuality : lhBasic);

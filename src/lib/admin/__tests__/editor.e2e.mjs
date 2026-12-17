@@ -28,6 +28,7 @@ import { mediaKeepScenarios } from './media-keep.e2e.mjs';
 import { slowFnScenarios } from './slow-fn.e2e.mjs';
 import { draftOrphanScenarios } from './draft-orphans.e2e.mjs';
 import { photoReplaceScenarios } from './photo-replace.e2e.mjs';
+import { inShard, parseShard } from './editor-shard.mjs';
 
 const OUT = path.join(ROOT, 'reports', 'editor', 'after');
 const PORT = Number(process.env.EDITOR_MOCK_PORT ?? 4406);
@@ -41,8 +42,30 @@ const ROWS = [
 const results = [];
 /** 혼자 돌리기: EDITOR_ONLY=정규식 이면 이름이 맞는 시나리오만(CI 는 쓰지 않음) */
 const ONLY = process.env.EDITOR_ONLY ? new RegExp(process.env.EDITOR_ONLY) : null;
+/** CI 조각: EDITOR_SHARD=1/2 · 2/2 이면 그 조각 묶음만(editor-shard.mjs). 값이 없으면 전체 */
+const SHARD = parseShard(process.env.EDITOR_SHARD);
+/** 목록만: EDITOR_LIST=1 이면 시나리오를 돌리지 않고 "· [묶음] 이름" 만 찍는다(조각 나눔 확인용) */
+const LIST = process.env.EDITOR_LIST === '1';
+/** 지금 돌고 있는 묶음(group 으로 바꾼다). 처음은 이 파일의 시나리오 묶음 */
+let current = 'editor';
+const listed = [];
+async function group(name, run) {
+  inShard(name, SHARD); // 모르는 묶음이면 여기서 오류
+  current = name;
+  try {
+    await run();
+  } finally {
+    current = 'editor';
+  }
+}
 async function scenario(name, fn) {
   if (ONLY && !ONLY.test(name)) return;
+  if (!inShard(current, SHARD)) return;
+  if (LIST) {
+    listed.push(name);
+    console.log(`· [${current}] ${name}`);
+    return;
+  }
   try {
     await fn();
     results.push({ name, ok: true });
@@ -767,38 +790,49 @@ async function main() {
     });
 
     // 글 만들기 화면(/admin/write/): 같은 서버 · 브라우저로 이어서(write.e2e.mjs, 캡처 reports/write/)
-    await writeScenarios({ scenario, newPage, ref, base: BASE });
-    await writeFactsScenarios({ scenario, newPage, ref, base: BASE });
-    await newsletterScenarios({ scenario, newPage, ref, base: BASE });
+    // 묶음마다 group('이름', …) 으로 감싼다 — CI 조각(EDITOR_SHARD)이 묶음 단위로 나눈다(editor-shard.mjs EDITOR_GROUPS 와 같은 이름)
+    await group('write', () => writeScenarios({ scenario, newPage, ref, base: BASE }));
+    await group('write-facts', () => writeFactsScenarios({ scenario, newPage, ref, base: BASE }));
+    await group('newsletter', () => newsletterScenarios({ scenario, newPage, ref, base: BASE }));
     // 재채점 N1 ~ N6 · N9(owner-fix.e2e.mjs, 캡처 reports/write/fix-*.png)
-    await ownerFixScenarios({ scenario, newPage, ref, base: BASE });
+    await group('owner-fix', () => ownerFixScenarios({ scenario, newPage, ref, base: BASE }));
     // 7단계 W4 만들기(AI) 걸음 · 원장님 확인 화면 AI 문장(ai-write.e2e.mjs, 가짜 응답, 캡처 reports/write/ai-*.png)
-    await aiWriteScenarios({ scenario, newPage, ref, base: BASE });
+    await group('ai-write', () => aiWriteScenarios({ scenario, newPage, ref, base: BASE }));
     // 통합 입시정보 글 만들기(입시정보 계획서 1-I W-E, admission-write.e2e.mjs, 가짜 응답, 캡처 reports/admission-we/)
-    await admissionWriteScenarios({ scenario, newPage, ref, base: BASE });
+    await group('admission-write', () => admissionWriteScenarios({ scenario, newPage, ref, base: BASE }));
     // 자동 검사 사람 이름 줄 · 센터 위도 경도 범위(최종 점검 2부, name-check.e2e.mjs, 캡처 reports/name-check/)
-    await nameCheckScenarios({ scenario, newPage, ref, base: BASE });
+    await group('name-check', () => nameCheckScenarios({ scenario, newPage, ref, base: BASE }));
     // 사진 칸 ↔ 가리기 화면(계획서 Kc7Lq2Wx9Tn4Rb8 P3, photo-mask.e2e.mjs, 캡처 reports/photo-mask/)
-    await photoMaskScenarios({ scenario, newPage, ref, base: BASE });
+    await group('photo-mask', () => photoMaskScenarios({ scenario, newPage, ref, base: BASE }));
     // 수업 살펴보기 [참고] 지키기 · 확인 관문(P5 PR-1, write-concept.e2e.mjs, 캡처 reports/write-concept/)
-    await writeConceptScenarios({ scenario, newPage, ref, base: BASE });
-    await lookWriteScenarios({ scenario, newPage, ref, base: BASE });
+    await group('write-concept', () => writeConceptScenarios({ scenario, newPage, ref, base: BASE }));
+    await group('look-write', () => lookWriteScenarios({ scenario, newPage, ref, base: BASE }));
     // 늦은 서버 함수 응답(12초): 자료 읽기 · AI 대표 이미지 — 연결의 10초 제한이 서버 함수에 다시 걸리면 실패(2026-12-17)
-    await slowFnScenarios({ scenario, newPage, ref, base: BASE });
-    await mediaKeepScenarios({ scenario, newPage, ref, base: BASE, out: OUT });
+    await group('slow-fn', () => slowFnScenarios({ scenario, newPage, ref, base: BASE }));
+    await group('media-keep', () => mediaKeepScenarios({ scenario, newPage, ref, base: BASE, out: OUT }));
     // 기한 지난 기기 보관본에만 있던 새 사진 정리(draft-orphans.e2e.mjs)
-    await draftOrphanScenarios({ scenario, newPage, ref, base: BASE });
+    await group('draft-orphans', () => draftOrphanScenarios({ scenario, newPage, ref, base: BASE }));
     // 사진 칸 [바꾸기](photo-replace.e2e.mjs, 캡처 reports/editor/after/photo-swap-*.png)
-    await photoReplaceScenarios({ scenario, newPage, ref, base: BASE, out: OUT });
+    await group('photo-replace', () => photoReplaceScenarios({ scenario, newPage, ref, base: BASE, out: OUT }));
     // 원장님 확인 대기 미리보기 [크게 보기](flow-fix-d (나), review-big.e2e.mjs, 캡처 reports/review-big/)
-    await reviewBigScenarios({ scenario, newPage, ref, base: BASE });
+    await group('review-big', () => reviewBigScenarios({ scenario, newPage, ref, base: BASE }));
   } finally {
     await browser.close();
     server.kill();
   }
 
+  const where = SHARD ? ` 조각 ${SHARD.index}/${SHARD.total}` : '';
+  if (LIST) {
+    console.log(`\n글쓰기 시험 목록${where}: ${listed.length}건(돌리지 않음)`);
+    return;
+  }
+  // 조각인데 0건이면 묶음 이름이 어긋난 것 — 통과로 보지 않는다
+  if (SHARD && results.length === 0) {
+    console.error(`글쓰기 시험${where}: 돌린 시나리오가 0건입니다(editor-shard.mjs EDITOR_GROUPS 확인).`);
+    process.exit(1);
+  }
   const failed = results.filter((r) => !r.ok);
-  console.log(`\n글쓰기 가짜 응답 시험: ${results.length - failed.length}/${results.length} 통과. 캡처: reports/editor/after/`);
+  console.log(`\n글쓰기 가짜 응답 시험${where}: ${results.length - failed.length}/${results.length} 통과. 캡처: reports/editor/after/`);
   if (failed.length) process.exit(1);
 }
 
