@@ -15,6 +15,7 @@ import { DAYS, MAX_CLASSES, type ClassRow } from '../../post-template.ts';
 import { GUESS_TEXT, UNREAD_TEXT, dateText, type ClassesRead, type EventRead, type Found, type GuessKind } from '../memo-parse.ts';
 import type { EventForm } from '../post-event-input.ts';
 import { emptyClass, type ClassMarkKey } from './classes.ts';
+import { extractTargetGrades, hasEnrolledKeyword } from './grade-pick.ts';
 import { h } from '../dom.ts';
 
 /** 메모 칸 안내(계획서 1-7 "안내 문구") */
@@ -254,7 +255,7 @@ export function eventValue(form: EventForm, key: EventFillKey): string {
  * (한쪽만 있으면 지어내지 않고 notes 에 남긴다). 여러 날 행사의 끝 날 · 준비물은 칸이 없어 notes 에만.
  */
 export function planEventFill(current: EventForm, ev: EventRead, base: string): FillPlan<EventForm> {
-  const next: EventForm = { ...current };
+  const next: EventForm = { ...current, target_grades: [...current.target_grades] };
   const marks = new Map<MarkKey, FillMark>();
   const count = { filled: 0, guesses: 0, differs: 0 };
   const notes = unreadNotes(ev.read);
@@ -275,7 +276,21 @@ export function planEventFill(current: EventForm, ev: EventRead, base: string): 
   }
   put('end', ev.end_time);
   put('location', ev.place);
-  put('target', ev.target);
+  if (ev.target) {
+    const split = extractTargetGrades(ev.target.value);
+    if (split.grades.length && next.target_grades.length === 0) {
+      next.target_grades = split.grades;
+      count.filled += 1;
+    }
+    if (split.rest) put('target', ev.target, split.rest);
+    else if (split.grades.length === 0) put('target', ev.target);
+  } else {
+    put('target', undefined);
+  }
+  if ((hasEnrolledKeyword(ev.target?.value ?? '') || hasEnrolledKeyword(ev.read.text)) && !next.enrolled_only) {
+    next.enrolled_only = true;
+    count.filled += 1;
+  }
   put('capacity', ev.capacity);
   if (ev.end_date) notes.push(`"${ev.end_date.quote.trim()}" — 여러 날 행사의 끝 날은 칸이 없어 넣지 않았습니다. 본문에 적어 주세요.`);
   if (ev.supplies) notes.push(`"${ev.supplies.quote.trim()}" — 준비물은 칸이 없어 넣지 않았습니다. 본문에 적어 주세요.`);

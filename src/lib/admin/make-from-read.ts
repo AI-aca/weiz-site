@@ -10,6 +10,7 @@
  */
 import { TEMPLATES, templateReady, type ClassRow, type TemplateCode } from '../post-template.ts';
 import type { EventForm } from './post-event-input.ts';
+import { extractTargetGrades, hasEnrolledKeyword } from './editor/grade-pick.ts';
 import { scopeAllowed } from '../posts.ts';
 import { euroRo } from '../josa.ts';
 
@@ -748,15 +749,19 @@ export function classRows(x: MfExtracted): ClassRow[] {
 /** 설명회 일정 칸(일시는 날짜와 시작 시각이 둘 다 있을 때만 — 지어내지 않는다) */
 export function eventForm(x: MfExtracted, empty: EventForm): EventForm {
   const e = x.facts.event;
-  if (!e) return { ...empty };
+  if (!e) return { ...empty, target_grades: [...empty.target_grades] };
   const date = val(e.date);
   const start = val(e.start_time);
+  const rawTarget = val(e.target);
+  const split = extractTargetGrades(rawTarget);
   return {
     ...empty,
     at: date && start ? `${date}T${start}` : '',
     end: date && start ? val(e.end_time) : '',
     location: val(e.place),
-    target: val(e.target),
+    target: split.rest,
+    target_grades: split.grades,
+    enrolled_only: hasEnrolledKeyword(rawTarget),
     capacity: /^\d+$/.test(val(e.capacity)) ? val(e.capacity) : '',
   };
 }

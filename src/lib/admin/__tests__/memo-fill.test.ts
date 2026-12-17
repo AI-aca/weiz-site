@@ -154,12 +154,14 @@ test('남은 노란 칸 · 보관본: 원문 조각 없이 칸 이름 · 값 · 
   assert.deepEqual(pendingFrom('nope'), []);
 });
 
-test('설명회 메모: 일시(날짜+시각) · 장소 · 대상 · 정원, 연도 짐작은 노란 칸', () => {
+test('설명회 메모: 일시(날짜+시각) · 장소 · 대상(학년 범위 + 덧붙이는 말 + 재원생) · 정원, 연도 짐작은 노란 칸', () => {
   const ev = readEvent('1월 16일 토 10시반 3층 강의실 중1~2 학부모 정원 30명', BASE);
   const plan = planEventFill({ ...EMPTY_EVENT_FORM }, ev, BASE.base);
   assert.equal(plan.next.at, '2027-01-16T10:30');
   assert.equal(plan.next.location, '3층 강의실');
-  assert.equal(plan.next.target, '중1~2 학부모');
+  assert.deepEqual(plan.next.target_grades, ['중1', '중2']);
+  assert.equal(plan.next.target, '학부모');
+  assert.equal(plan.next.enrolled_only, false);
   assert.equal(plan.next.capacity, '30');
   assert.equal(plan.next.apply, '', '신청 마감은 메모에서 채우지 않는다');
   assert.equal(plan.marks.get(eventMarkKey('at'))?.state, 'guess');
@@ -167,6 +169,11 @@ test('설명회 메모: 일시(날짜+시각) · 장소 · 대상 · 정원, 연
   assert.equal(plan.marks.get(eventMarkKey('at'))?.quote, '1월 16일 · 10시반');
   assert.equal(plan.marks.get(eventMarkKey('end'))?.state, 'missing');
   assert.equal(plan.guesses, 1);
+
+  const enrEv = readEvent('2027년 2월 10일 14시 세미나실 재원생 초5~중1 학부모', BASE);
+  const enrPlan = planEventFill({ ...EMPTY_EVENT_FORM }, enrEv, BASE.base);
+  assert.deepEqual(enrPlan.next.target_grades, ['초5', '초6', '중1']);
+  assert.equal(enrPlan.next.enrolled_only, true);
 });
 
 test('설명회: 날짜만 있으면 일시를 지어내지 않는다, 손으로 넣은 장소는 그대로', () => {

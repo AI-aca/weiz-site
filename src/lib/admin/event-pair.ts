@@ -15,7 +15,7 @@ import { errorText } from './dom.ts';
 import { CONFLICT_TEXT, type ReviewStatus } from './review.ts';
 import type { SaveError } from './save';
 import type { EventValues } from './post-event-input';
-import { EVENT_PUBLIC_COLUMNS } from '../post-event.ts';
+import { EVENT_PUBLIC_COLUMNS, normalizeTargetGrades } from '../post-event.ts';
 
 type AnyRow = Record<string, unknown>;
 
@@ -60,6 +60,7 @@ const CHECK_TEXT: Record<string, string> = {
   events_title_len: '제목은 1~200자로 씁니다.',
   events_location_len: '장소는 100자까지입니다.',
   events_target_len: '대상은 60자까지입니다.',
+  events_target_grades_check: '대상 학년은 초1~고3 가운데 고릅니다.',
   events_capacity_chk: '정원은 1~10000 사이 정수로 씁니다.',
   events_ends_chk: '끝 시각은 시작 시각보다 늦어야 합니다.',
   events_apply_chk: '신청 마감은 시작 시각보다 늦을 수 없습니다.',
@@ -77,6 +78,8 @@ export function eventPayload(v: EventValues, centerId: string | null): AnyRow {
     apply_until: v.apply_until,
     location: v.location,
     target: v.target,
+    target_grades: v.target_grades,
+    enrolled_only: v.enrolled_only,
     capacity: v.capacity,
   };
 }
@@ -113,7 +116,7 @@ export async function setPairStatus(
 }
 
 /** 고치기 함수에 보내는 키(supabase/event-notice-update.sql 이 받는 키 — 그 밖의 키는 함수가 무시한다) */
-const UPDATE_EVENT_KEYS = ['kind', 'title', 'event_at', 'ends_at', 'apply_until', 'location', 'target', 'capacity', 'body'] as const;
+const UPDATE_EVENT_KEYS = ['kind', 'title', 'event_at', 'ends_at', 'apply_until', 'location', 'target', 'target_grades', 'enrolled_only', 'capacity', 'body'] as const;
 const UPDATE_POST_KEYS = ['category', 'title', 'summary', 'body', 'cover_url', 'images', 'attachments', 'pinned', 'consent_confirmed', 'template_data'] as const;
 const pick = (src: AnyRow, keys: readonly string[]): AnyRow => Object.fromEntries(keys.filter((k) => Object.hasOwn(src, k)).map((k) => [k, src[k]]));
 
@@ -237,6 +240,8 @@ export function previewEvent(src: Readonly<Record<string, unknown>> | null | und
   const out: Record<string, unknown> = {};
   for (const k of EVENT_PUBLIC_COLUMNS.split(',')) out[k] = all[k] ?? null;
   out.id = out.id ? String(out.id) : PREVIEW_EVENT_ID;
+  out.target_grades = normalizeTargetGrades(all.target_grades);
+  out.enrolled_only = all.enrolled_only === true;
   out.is_visible = true;
   out.is_closed = all.is_closed === true;
   return out;

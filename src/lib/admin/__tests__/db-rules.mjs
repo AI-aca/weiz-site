@@ -244,6 +244,12 @@ function eventChecks(e) {
   if (len(e.title) < 1 || len(e.title) > 200) bad('events_title_len');
   if (e.location != null && len(e.location) > 100) bad('events_location_len');
   if (e.target != null && len(e.target) > 60) bad('events_target_len');
+  const VALID_GRADES = ['초1', '초2', '초3', '초4', '초5', '초6', '중1', '중2', '중3', '고1', '고2', '고3'];
+  if (e.target_grades != null) {
+    if (!Array.isArray(e.target_grades) || e.target_grades.length > 12 || !e.target_grades.every((g) => typeof g === 'string' && VALID_GRADES.includes(g))) {
+      bad('events_target_grades_check');
+    }
+  }
   // capacity 는 int 칸 — 정수 글자가 아니면 제약보다 먼저 형변환이 거절한다(event_notice_create · update 의 (->>'capacity')::int · PostgREST 의 int 칸 넣기).
   // 실제 SQL 처럼 글자로 본다: '12' · ' 12 ' · '+12' 는 통과, '12.0' · '1e3' · 'true' · 12.5 는 22P02, int 범위 밖은 22003.
   if (e.capacity != null) {
@@ -311,6 +317,8 @@ const EVENT_UPDATE = {
   apply_until: blank,
   location: blank,
   target: blank,
+  target_grades: (v) => (Array.isArray(v) ? v : []),
+  enrolled_only: toBool,
   capacity: (v) => intText(blank(v)),
   body: blank,
 };
@@ -461,7 +469,10 @@ export function rpcCall({ fn, args, admin, tables, now }) {
       const evId = `ev-new-${events.length + 1}`;
       const e = write('events', 'INSERT', null, {
         center_id: center, kind: ev.kind || 'briefing', title: ev.title, event_at: ev.event_at, ends_at: ev.ends_at || null, apply_until: ev.apply_until || null,
-        location: ev.location || null, target: ev.target || null, capacity: intText(blank(ev.capacity)), body: ev.body || null, status: args.p_status ?? 'draft',
+        location: ev.location || null, target: ev.target || null,
+        target_grades: Array.isArray(ev.target_grades) ? ev.target_grades : [],
+        enrolled_only: toBool(ev.enrolled_only),
+        capacity: intText(blank(ev.capacity)), body: ev.body || null, status: args.p_status ?? 'draft',
       });
       if (e.skip) return fail('42501', 'new row violates row-level security policy for table "events"');
       events.push({ id: evId, created_at: now, ...e.row });

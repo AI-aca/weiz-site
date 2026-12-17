@@ -46,7 +46,7 @@ import { CONCEPT_GATE_TEXT, maskedPhotos, photoGate, templateGate } from '../tem
 import { revealBox, showFieldErrors } from '../field-error';
 import { eventsConfig, resultsConfig } from './content';
 import { PAIR_TEXT, loadEvent, pairErrorText, pairPosts, previewEvent, setPairStatus } from '../event-pair';
-import { EVENT_KIND_LABEL, eventCheckTexts, isEventKind, topicsOf, validateEventRow } from '../post-event-input';
+import { EVENT_KIND_LABEL, enrolledNoticeText, eventCheckTexts, eventTargetText, isEventKind, normalizeTargetGrades, topicsOf, validateEventRow } from '../post-event-input';
 
 type Row = Record<string, unknown> & { id: string | number };
 
@@ -655,13 +655,16 @@ async function fillWarnings(box: HTMLElement, row: Row, centerNames: string[], s
 function eventBox(event: Row, post: Row): HTMLElement {
   const dl = h('dl', { class: 'adm-dl', 'data-review-event': '' });
   const end = str(event.ends_at) ? formatDateTime(str(event.ends_at)).slice(-5) : '';
+  const kind = isEventKind(event.kind) ? event.kind : 'briefing';
+  const target = eventTargetText({ target_grades: normalizeTargetGrades(event.target_grades), target: str(event.target) }) ?? '';
   const pairs: [string, string][] = [
     ['종류', isEventKind(event.kind) ? EVENT_KIND_LABEL[event.kind] : ''],
     ['일정 제목', str(event.title)],
     ['일시', `${formatDateTime(str(event.event_at))}${end ? ` – ${end}` : ''}`],
     ['신청 마감', formatDateTime(str(event.apply_until) || str(event.event_at))],
     ['장소', str(event.location)],
-    ['대상', str(event.target)],
+    ['대상', target],
+    ['재원생 대상', event.enrolled_only === true ? enrolledNoticeText(kind) : '아니요'],
     ['정원(관리자만)', typeof event.capacity === 'number' ? String(event.capacity) : ''],
     ['마감', event.is_closed === true ? '마감함' : '받는 중'],
   ];

@@ -192,13 +192,17 @@ import {
   EVENT_LIMITS,
   TOPICS_MAX,
   TOPIC_MAX,
+  enrolledNoticeText,
   eventCheckTexts,
   eventFormOf,
+  eventTargetText,
+  isEventKind,
   toEventForm,
   topicsOf,
   validateEventForm,
   type EventForm,
 } from '../post-event-input';
+import { targetGradesPicker } from '../editor/grade-pick';
 
 type Row = Record<string, unknown> & { id: number };
 
@@ -1573,7 +1577,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       return paintFill(true);
     }
     if (classes) state.templateData = { ...classes.data() };
-    const before = { templateData: state.templateData === null || state.templateData === undefined ? null : structuredClone(state.templateData), event: { ...state.event } };
+    const before = {
+      templateData: state.templateData === null || state.templateData === undefined ? null : structuredClone(state.templateData),
+      event: { ...state.event, target_grades: [...state.event.target_grades] },
+    };
     let plan: { filled: number; guesses: number; differs: number; notes: string[]; marks: Map<MarkKey, FillMark> };
     let cut = 0;
     if (isEv()) {
@@ -2179,9 +2186,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     return field('종류', id, sel, null, true);
   }
 
-  /** 일정 칸: main 은 늘 보이는 칸(일시 · 장소 · 대상), more 는 [더 넣기] 안(끝 시각 · 신청 마감 · 정원 — W-C A5) */
+  /** 일정 칸: main 은 늘 보이는 칸(일시 · 장소 · 대상 학년 · 대상 덧붙이는 말 · 재원생 대상), more 는 [더 넣기] 안(끝 시각 · 신청 마감 · 정원 — W-C A5) */
   function eventFields(): { main: HTMLElement[]; more: HTMLElement[] } {
-    const input = (key: keyof EventForm, fieldKey: string, attrs: Record<string, unknown>) => {
+    type StrKey = 'kind' | 'at' | 'end' | 'apply' | 'location' | 'target' | 'capacity';
+    const input = (key: StrKey, fieldKey: string, attrs: Record<string, unknown>) => {
       const id = uid(fieldKey);
       const el = h('input', { id, class: 'adm-input', 'data-field': fieldKey, value: state.event[key], ...attrs });
       el.addEventListener('input', () => {
@@ -2203,14 +2211,43 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const end = input('end', 'ev_end', { type: 'time' });
     const apply = input('apply', 'ev_apply', { type: 'date' });
     const loc = input('location', 'ev_location', { type: 'text', maxlength: EVENT_LIMITS.location });
-    const target = input('target', 'ev_target', { type: 'text', maxlength: EVENT_LIMITS.target, placeholder: '예: 중1~중2 학부모' });
+    const target = input('target', 'ev_target', { type: 'text', maxlength: EVENT_LIMITS.target, placeholder: '예: 학부모' });
     const cap = input('capacity', 'ev_capacity', { type: 'number', inputmode: 'numeric', min: EVENT_LIMITS.capacityMin, max: EVENT_LIMITS.capacityMax, step: 1 });
+    const gradesPick = targetGradesPicker({
+      value: state.event.target_grades,
+      label: '대상 학년',
+      help: '해당하는 학년을 모두 고릅니다. 비워 두면 모든 학년 대상으로 보입니다.',
+      fieldKey: 'ev_target_grades',
+      onChange: (next) => {
+        state.event.target_grades = next;
+        changed();
+      },
+    });
+    const enrolledId = uid('ev_enrolled_only');
+    const enrolledBox = h('input', {
+      id: enrolledId,
+      type: 'checkbox',
+      'data-field': 'ev_enrolled_only',
+      checked: state.event.enrolled_only,
+    });
+    enrolledBox.addEventListener('change', () => {
+      state.event.enrolled_only = enrolledBox.checked;
+      changed();
+    });
+    const enrolledWrap = h(
+      'div',
+      { class: 'adm-field' },
+      h('label', { class: 'adm-check', for: enrolledId }, enrolledBox, h('span', {}, '재원생 대상')),
+      h('p', { class: 'adm-help' }, '켜면 홈페이지에 "재원생 중심의 설명회(간담회·행사)입니다" 안내가 눈에 띄게 보입니다.'),
+    );
     return {
       main: [
         marked('at', field('일시', at.id, at.el, '한국 시간 기준', true)),
-        // 장소 · 대상 · 끝 시각 · 신청 마감 · 정원은 비워도 된다(post-event-input.ts validateEventForm)
+        // 장소 · 대상 학년 · 대상 덧붙이는 말 · 끝 시각 · 신청 마감 · 정원은 비워도 된다(post-event-input.ts validateEventForm)
         marked('location', field('장소', loc.id, loc.el, `${EVENT_LIMITS.location}자까지`, false)),
-        marked('target', field('대상', target.id, target.el, `${EVENT_LIMITS.target}자까지`, false)),
+        gradesPick.el,
+        marked('target', field('대상 덧붙이는 말', target.id, target.el, `선택 · 예: 학부모 (${EVENT_LIMITS.target}자까지)`, false)),
+        enrolledWrap,
       ],
       more: [
         marked('end', field('끝 시각', end.id, end.el, '같은 날 끝나는 시각. 비우면 시작 시각만 보입니다.', false)),
@@ -3547,12 +3584,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const ev = state.event;
     const v = validateEventForm(ev, state.title).values;
     const when = (iso: string | null | undefined) => (iso ? formatDateTime(iso) : '');
+    const kind = isEventKind(ev.kind) ? ev.kind : 'briefing';
     return [
-      { label: '종류', value: EVENT_KIND_LABEL[ev.kind as keyof typeof EVENT_KIND_LABEL] ?? '' },
+      { label: '종류', value: EVENT_KIND_LABEL[kind] ?? '' },
       { label: '일시', value: v ? `${when(v.event_at)}${ev.end ? ` – ${ev.end}` : ''}` : '' },
       { label: '신청 마감', value: v ? when(v.apply_until ?? v.event_at) : '' },
       { label: '장소', value: ev.location.trim() },
-      { label: '대상', value: ev.target.trim() },
+      { label: '대상', value: eventTargetText(ev) ?? '' },
+      { label: '재원생 대상', value: ev.enrolled_only ? enrolledNoticeText(kind) : '아니요' },
       { label: '정원(관리자만)', value: ev.capacity.trim() },
     ];
   }

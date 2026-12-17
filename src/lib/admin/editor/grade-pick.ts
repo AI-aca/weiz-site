@@ -8,6 +8,7 @@
  * data-grade-pick · data-grade-btn="중1" · data-grade-more · data-grade-custom-toggle · data-class-field="grade" 로 시험한다.
  */
 import { h, uid } from '../dom.ts';
+import { formatTargetGrades, normalizeTargetGrades, type EventTargetGrade } from '../../post-event.ts';
 
 export const MAIN_GRADES = ['초5', '초6', '중1', '중2', '중3', '고1'] as const;
 export const EXTRA_GRADES = ['초1', '초2', '초3', '초4', '고2', '고3'] as const;
@@ -226,5 +227,135 @@ export function gradePicker(opts: {
     customWrap,
   );
 
+  return { el };
+}
+
+/**
+ * 대상 글자에서 구체 학년(초1~고3 · 범위 초5~중1)과 덧붙이는 말을 분리한다(메모 채우기 · 자료로 만들기 공용).
+ * 구체 학년이 없으면 grades=[], rest=원문 그대로. 예: "초5~중1 학부모" → { grades: ['초5','초6','중1'], rest: '학부모' }.
+ */
+export function extractTargetGrades(raw: string): { grades: EventTargetGrade[]; rest: string } {
+  const src = raw.trim();
+  if (!src) return { grades: [], rest: '' };
+  const found = new Set<EventTargetGrade>();
+  let rest = src;
+  // 범위: 초5~중1, 초5-중1, 초5–중1
+  rest = rest.replace(/([초중고][1-6])\s*[~–-]\s*([초중고][1-6])/g, (m, a: string, b: string) => {
+    const oa = gradeOrder(a);
+    const ob = gradeOrder(b);
+    if (oa < 0 || ob < 0) return m;
+    const [lo, hi] = oa <= ob ? [oa, ob] : [ob, oa];
+    for (let i = lo; i <= hi; i++) found.add(ALL_GRADES[i]);
+    return ' ';
+  });
+  // 축약 범위: 중1~2, 초5~6
+  rest = rest.replace(/([초중고])([1-6])\s*[~–-]\s*([1-6])/g, (m, level: string, a: string, b: string) => {
+    const oa = gradeOrder(`${level}${a}`);
+    const ob = gradeOrder(`${level}${b}`);
+    if (oa < 0 || ob < 0) return m;
+    const [lo, hi] = oa <= ob ? [oa, ob] : [ob, oa];
+    for (let i = lo; i <= hi; i++) found.add(ALL_GRADES[i]);
+    return ' ';
+  });
+  // 단일 학년: 초5, 중1 등
+  rest = rest.replace(/[초중고][1-6]/g, (m) => {
+    if (isSingleGrade(m)) {
+      found.add(m);
+      return ' ';
+    }
+    return m;
+  });
+  if (found.size === 0) return { grades: [], rest: src };
+  const cleaned = rest
+    .replace(/^[\s,·/]+|[\s,·/]+$/g, '')
+    .replace(/\s*[,·/]\s*[,·/]\s*/g, ', ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return { grades: normalizeTargetGrades([...found]), rest: cleaned };
+}
+
+/** 메모 · 자료의 대상 글자에 재원생 대상 뜻이 들어 있는지 */
+export function hasEnrolledKeyword(raw: string): boolean {
+  return /재원생/.test(raw);
+}
+
+/**
+ * 설명회·간담회·행사 — 대상 학년 여러 개 단추 고르기(초1~고3, 비면 제한 없음).
+ * 학급개설안내와 같은 단추 모양(MAIN_GRADES + [다른 학년] 접기)을 쓰되, 여러 학년을 자유롭게 켜고 끈다.
+ */
+export function targetGradesPicker(opts: {
+  value: readonly EventTargetGrade[];
+  label: string;
+  help?: string;
+  fieldKey?: string;
+  onChange: (next: EventTargetGrade[]) => void;
+}): GradePicker {
+  let selected: EventTargetGrade[] = normalizeTargetGrades(opts.value);
+  let extraOpen = selected.some((g) => (EXTRA_GRADES as readonly string[]).includes(g));
+
+  const valBadge = h('span', { class: 'adm-pick__val', 'data-target-grades-value': '' });
+  const mainWrap = h('div', { class: 'adm-chips adm-pick__chips', role: 'group', 'aria-label': '자주 쓰는 학년' });
+  const extraId = uid('ev-grade-extra');
+  const extraWrap = h('div', { id: extraId, class: 'adm-chips adm-pick__extra', role: 'group', 'aria-label': '다른 학년', 'data-grade-extra': '' });
+  const moreBtn = h(
+    'button',
+    {
+      type: 'button',
+      class: 'adm-chip adm-pick__toggle',
+      'aria-controls': extraId,
+      'aria-expanded': String(extraOpen),
+      'data-grade-more': '',
+    },
+    '다른 학년',
+  );
+
+  const buttons = new Map<GradeCode, HTMLButtonElement>();
+  const makeBtn = (g: GradeCode): HTMLButtonElement => {
+    const b = h(
+      'button',
+      {
+        type: 'button',
+        class: 'adm-chip adm-pick__chip',
+        'aria-pressed': 'false',
+        'data-grade-btn': g,
+      },
+      g,
+    );
+    b.addEventListener('click', () => {
+      const next = selected.includes(g) ? selected.filter((x) => x !== g) : normalizeTargetGrades([...selected, g]);
+      selected = next;
+      sync();
+      opts.onChange(selected);
+    });
+    buttons.set(g, b);
+    return b;
+  };
+
+  mainWrap.append(...MAIN_GRADES.map((g) => makeBtn(g)), moreBtn);
+  extraWrap.append(...EXTRA_GRADES.map((g) => makeBtn(g)));
+  moreBtn.addEventListener('click', () => {
+    extraOpen = !extraOpen;
+    sync();
+  });
+
+  function sync(): void {
+    const label = formatTargetGrades(selected);
+    valBadge.textContent = label;
+    valBadge.hidden = !label;
+    for (const [g, btn] of buttons) btn.setAttribute('aria-pressed', String(selected.includes(g)));
+    moreBtn.setAttribute('aria-expanded', String(extraOpen));
+    extraWrap.hidden = !extraOpen;
+  }
+
+  sync();
+
+  const el = h(
+    'fieldset',
+    { class: 'adm-class-pick adm-class-grade', 'data-target-grades-pick': '', 'data-field': opts.fieldKey },
+    h('legend', {}, opts.label, valBadge),
+    mainWrap,
+    extraWrap,
+    opts.help ? h('p', { class: 'adm-help' }, opts.help) : null,
+  );
   return { el };
 }
