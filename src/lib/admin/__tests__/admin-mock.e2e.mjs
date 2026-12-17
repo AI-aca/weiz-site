@@ -145,6 +145,15 @@ async function rosterClearOfBar(page, line, label) {
   await page.setViewportSize(size);
 }
 
+/** 조건이 참이 될 때까지 기다린다(가짜 응답 기록처럼 페이지 밖 값 — 최대 ms) */
+async function expectSoon(fn, label, ms = 15_000) {
+  const end = Date.now() + ms;
+  while (!fn()) {
+    if (Date.now() > end) assert.fail(`${label}: ${ms}ms 안에 되지 않음`);
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 /**
  * 활동 로그 가짜 줄(Item 155): 최신순(시각 내림 · 번호 내림), 종류 · 센터 · 관리자가 섞임. 요약에 HTML 꼴 한 줄(글자로 보여야 함).
  * 개인정보는 DB 가 처음부터 적지 않으므로 가짜 줄에도 없다.
@@ -867,6 +876,182 @@ async function main() {
         await checkScreen(aowner, `입시정보 목록 그림 칸 ${width}`, width);
       });
     }
+
+    // Item 156: 글 조회수(관리자 전용) — 목록 메타 줄 "조회 N회" · 대시보드 "조회수 많은 글" 5건 · 방문자 화면은 올리기만(숫자 안 보임)
+    const PV_SHOTS = process.env.PV_SHOTS_DIR ?? OUT;
+    await mkdir(PV_SHOTS, { recursive: true });
+    for (const width of [360, 1280]) {
+      await scenario(`글 조회수 목록 ${width}: 공개 글 "조회 N회" · 공개 안 된 글은 조회가 쌓였을 때만 · 한 번에 읽기 · 넘침 없음`, async () => {
+        const notices = [
+          reviewRow(31, 'published', { title: '[가짜] 겨울 특강 개강 안내', published_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-05T00:00:00Z' }),
+          reviewRow(32, 'published', { title: '[가짜] 아직 아무도 안 본 공지', published_at: '2026-12-02T00:00:00Z', updated_at: '2026-12-04T00:00:00Z' }),
+          reviewRow(33, 'draft', { title: '[가짜] 쓰는 중인 공지', updated_at: '2026-12-03T00:00:00Z' }),
+          reviewRow(34, 'pending', { title: '[가짜] 확인 대기 공지', requested_at: '2026-12-02T05:00:00Z', updated_at: '2026-12-02T05:00:00Z' }),
+          reviewRow(35, 'draft', { title: '[가짜] 내린 공지(공개된 적 있음)', published_at: '2026-11-20T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' }),
+        ];
+        const views = [{ post_id: 31, views: 1234567 }, { post_id: 35, views: 12 }];
+        const page = await newPage(width);
+        const log = await mock(page, ref, { admin: OWNER, tables: { posts: notices, post_views: views } });
+        await page.goto(`${BASE}/admin/notices/`);
+        await page.locator('[data-post-id="31"] [data-post-views]').waitFor();
+        const meta = (id) => page.locator(`[data-post-id="${id}"] [data-post-times]`).textContent();
+        assert.match(await meta(31), / · 조회 1,234,567회$/);
+        assert.match(await meta(32), / · 조회 0회$/, '공개 글은 0회도');
+        assert.doesNotMatch(await meta(33), /조회/, '임시저장 글에 조회수');
+        assert.doesNotMatch(await meta(34), /조회/, '확인 대기 글에 조회수');
+        assert.match(await meta(35), / · 조회 12회$/, '공개된 적 있어 조회가 쌓인 글');
+        assert.equal(await page.locator('[data-post-id="31"] [data-post-views]').getAttribute('data-post-views'), '1234567');
+        const reads = log.filter((l) => l.method === 'GET' && l.table === 'post_views');
+        assert.equal(reads.length, 1, `조회수를 글마다 따로 읽음: ${reads.length}번`);
+        assert.match(reads[0].search, /post_id=in\.\(31,32,33,34,35\)/);
+        // 메타 줄이 카드 밖으로 넘치지 않음(긴 숫자 — 360 에서 꺾임만)
+        const over = await page.locator('[data-post-times]').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().right > document.documentElement.clientWidth).length);
+        assert.equal(over, 0, '메타 줄 넘침');
+        await page.screenshot({ path: path.join(PV_SHOTS, `admin-notices-views-${width}.png`), fullPage: true });
+        await checkScreen(page, `글 조회수 목록 ${width}`, width);
+
+        // 표가 아직 없는 DB(묶음 PV 적용 전): 목록은 그대로, 조회수 문구만 빠짐
+        const before = await newPage(width);
+        await mock(before, ref, { admin: OWNER, tables: { posts: notices }, reject: null });
+        await before.route(api('rest'), (route) => (new URL(route.request().url()).pathname.endsWith('/post_views') ? route.fulfill({ status: 404, json: { code: 'PGRST205', message: "Could not find the table 'public.post_views' in the schema cache" } }) : route.fallback()));
+        await before.goto(`${BASE}/admin/notices/`);
+        await before.locator('[data-post-id="35"]').waitFor();
+        assert.equal(await before.locator('[data-post-views]').count(), 0, '표 없음인데 조회수 문구');
+        assert.equal(await before.locator('.adm-card').count(), 5, '조회수 읽기 실패로 목록이 안 보임');
+        await before.context().close();
+        await page.context().close();
+      });
+
+      await scenario(`글 조회수 운영실 센터 이야기 ${width}: 자기 센터 글 조회수만(RLS)`, async () => {
+        const stories = [
+          { ...reviewRow(41, 'published', { type: 'story', category: '수업 살펴보기', title: '[가짜] 송도 수업 이야기', published_at: '2026-12-01T00:00:00Z' }) },
+          { ...reviewRow(42, 'draft', { type: 'story', category: '수업 살펴보기', title: '[가짜] 송도 쓰는 중' }) },
+        ];
+        const page = await newPage(width);
+        await mock(page, ref, { admin: MANAGER, tables: { posts: stories, post_views: [{ post_id: 41, views: 40 }, { post_id: 42, views: 0 }] } });
+        await page.goto(`${BASE}/admin/stories/`);
+        await page.locator('[data-post-id="41"] [data-post-views]').waitFor();
+        assert.match(await page.locator('[data-post-id="41"] [data-post-times]').textContent(), / · 조회 40회$/);
+        assert.equal(await page.locator('[data-post-id="42"] [data-post-views]').count(), 0);
+        await page.screenshot({ path: path.join(PV_SHOTS, `admin-stories-views-manager-${width}.png`), fullPage: true });
+        await checkScreen(page, `운영실 센터 이야기 조회수 ${width}`, width);
+        await page.context().close();
+      });
+
+      await scenario(`대시보드 조회수 많은 글 ${width}: 공개 글 5건 많은 순 · 센터 선택 따라 · 운영실은 자기 센터 · 빈 상태`, async () => {
+        const pub = (id, center, title, extra = {}) => reviewRow(id, 'published', { center_id: center, title, published_at: '2026-12-01T00:00:00Z', ...extra });
+        const posts = [
+          pub(51, 'songdo', '[가짜] 송도 겨울 특강 안내'),
+          pub(52, 'cheongna', '[가짜] 청라 설명회 안내'),
+          pub(53, null, '[가짜] 통합 공지 — 연말 휴원 안내'),
+          pub(54, null, '[가짜] 2027 영재학교 입시 정리', { type: 'admission' }),
+          pub(55, 'songdo', '[가짜] 송도 수업 이야기 — 띄어쓰기없이아주길게이어지는센터이야기제목으로카드폭을넘기려는시험', { type: 'story', category: '수업 살펴보기' }),
+          pub(56, 'gimpo', '[가짜] 김포 공지'),
+          reviewRow(57, 'draft', { center_id: 'songdo', title: '[가짜] 내린 글', published_at: '2026-11-01T00:00:00Z' }),
+        ];
+        const views = [
+          { post_id: 51, views: 320 }, { post_id: 52, views: 1500 }, { post_id: 53, views: 77 }, { post_id: 54, views: 2048 },
+          { post_id: 55, views: 15 }, { post_id: 56, views: 3 }, { post_id: 57, views: 9999 },
+        ];
+        const page = await newPage(width);
+        const log = await mock(page, ref, { admin: OWNER, tables: { posts, post_views: views } });
+        await page.goto(`${BASE}/admin/`);
+        const box = page.locator('[data-dashboard-views]');
+        await box.locator('[data-top-view]').first().waitFor();
+        const ids = () => box.locator('[data-top-view]').evaluateAll((els) => els.map((e) => e.getAttribute('data-top-view')));
+        assert.deepEqual(await ids(), ['54', '52', '51', '53', '55'], '공개 글 많은 순 5건(내린 글 빠짐)');
+        assert.equal(await box.locator('h2').textContent(), '조회수 많은 글');
+        const first = box.locator('[data-top-view="54"]');
+        assert.equal(await first.locator('.adm-card__meta').textContent(), '조회 2,048회');
+        assert.deepEqual(await first.locator('.adm-badge').allTextContents(), ['입시정보']);
+        assert.deepEqual(await box.locator('[data-top-view="52"] .adm-badge').allTextContents(), ['청라센터', '공지사항']);
+        assert.equal(await first.getByRole('link', { name: '글 관리에서 보기' }).getAttribute('href'), '/admin/admission/#edit-54');
+        assert.equal(await box.locator('[data-top-view="55"] a').getAttribute('href'), '/admin/stories/#edit-55');
+        assert.equal(await page.locator('.adm-stats .adm-stat').count(), 2, '원장님 위 요약 칸 수가 바뀜');
+        const read = log.filter((l) => l.method === 'GET' && l.table === 'post_views').at(-1).search;
+        assert.ok(read.includes('posts!inner(') && read.includes('views=gt.0') && read.includes('order=views.desc') && read.includes('limit=5') && !read.includes('posts.center_id'), read);
+        await page.screenshot({ path: path.join(PV_SHOTS, `admin-dashboard-views-owner-${width}.png`), fullPage: true });
+        await checkScreen(page, `대시보드 조회수 원장님 ${width}`, width);
+
+        // 머리글 센터 선택 → 그 센터 글만
+        await page.locator('[data-admin-scope-select]').selectOption('songdo');
+        await page.waitForFunction(() => {
+          const els = [...document.querySelectorAll('[data-dashboard-views] [data-top-view]')];
+          return els.length === 2;
+        });
+        assert.deepEqual(await ids(), ['51', '55']);
+        assert.ok(log.filter((l) => l.table === 'post_views').at(-1).search.includes('posts.center_id=eq.songdo'));
+        await page.context().close();
+
+        // 운영실: 자기 센터 글만(RLS — 통합 · 다른 센터 글 조회수는 받지 못함)
+        const mgr = await newPage(width);
+        await mock(mgr, ref, { admin: MANAGER, tables: { posts, post_views: views } });
+        await mgr.goto(`${BASE}/admin/`);
+        await mgr.locator('[data-dashboard-views] [data-top-view]').first().waitFor();
+        assert.deepEqual(await mgr.locator('[data-dashboard-views] [data-top-view]').evaluateAll((els) => els.map((e) => e.getAttribute('data-top-view'))), ['51', '55']);
+        await mgr.screenshot({ path: path.join(PV_SHOTS, `admin-dashboard-views-manager-${width}.png`), fullPage: true });
+        await checkScreen(mgr, `대시보드 조회수 운영실 ${width}`, width);
+        await mgr.context().close();
+
+        // 빈 상태
+        const empty = await newPage(width);
+        await mock(empty, ref, { admin: OWNER, tables: { posts } });
+        await empty.goto(`${BASE}/admin/`);
+        await empty.locator('[data-dashboard-views] .adm-notice').waitFor();
+        assert.equal(await empty.locator('[data-dashboard-views] .adm-notice').textContent(), '아직 조회수가 쌓인 글이 없습니다.');
+        await empty.screenshot({ path: path.join(PV_SHOTS, `admin-dashboard-views-empty-${width}.png`), fullPage: true });
+        await checkScreen(empty, `대시보드 조회수 빈 상태 ${width}`, width);
+        await empty.context().close();
+      });
+    }
+
+    await scenario('방문자 글 화면(대체 주소): 공개 글 열람을 한 번만 올리고 숫자는 보이지 않음 · 자동화 · 관리자 본인은 세지 않음', async () => {
+      const posts = [reviewRow(90061, 'published', { center_id: null, title: '[가짜] 통합 공지 열람 시험', published_at: '2026-12-01T00:00:00Z' })];
+      const tables = { posts, post_views: [{ post_id: 90061, views: 41 }] };
+      // 자동화 표시(navigator.webdriver)를 끈 방문자(가드 3은 따로 본다)
+      const human = async (page) => page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }));
+      const page = await newPage(360);
+      await human(page);
+      const log = await mock(page, ref, { admin: null, tables });
+      const rpcs = () => log.filter((l) => l.table === 'increment_post_view');
+      await page.goto(`${BASE}/notices/view/?no=90061`);
+      await page.locator('[data-post-article]:not([aria-busy])').waitFor();
+      await page.waitForFunction(() => sessionStorage.getItem('weiz:pv:90061') === '1', null, { timeout: 15_000 });
+      await expectSoon(() => rpcs().length === 1, '방문자 열람이 한 번 올라감');
+      assert.deepEqual(rpcs()[0].body, { p_post_id: 90061 });
+      assert.equal(tables.post_views[0].views, 42);
+      await page.reload();
+      await page.locator('[data-post-article]:not([aria-busy])').waitFor();
+      await page.waitForTimeout(1500);
+      assert.equal(rpcs().length, 1, '같은 탭 다시 읽기에 또 올라감');
+      const text = await page.locator('body').innerText();
+      assert.doesNotMatch(text, /조회\s*[\d,]+\s*회|조회수/, '방문자 화면에 조회수');
+      assert.ok(!(await page.content()).includes('post_views'), '방문자 HTML 에 post_views');
+      assert.equal(log.filter((l) => l.table === 'post_views').length, 0, '방문자가 조회수 표를 읽음');
+      await page.screenshot({ path: path.join(PV_SHOTS, 'visitor-post-360.png'), fullPage: true });
+      await page.context().close();
+
+      // 자동화 브라우저(기본 Playwright — navigator.webdriver true)는 세지 않음
+      const bot = await newPage(360);
+      const blog = await mock(bot, ref, { admin: null, tables });
+      await bot.goto(`${BASE}/notices/view/?no=90061`);
+      await bot.locator('[data-post-article]:not([aria-busy])').waitFor();
+      await bot.waitForTimeout(2500);
+      assert.equal(blog.filter((l) => l.table === 'increment_post_view').length, 0, '자동화 브라우저 열람을 셈');
+      await bot.context().close();
+
+      // 로그인한 관리자가 [사이트에서 보기]로 연 글: 부르지 않음(DB 도 anon 만 실행)
+      const admin = await newPage(1280);
+      await human(admin);
+      const alog = await mock(admin, ref, { admin: OWNER, tables });
+      await admin.goto(`${BASE}/notices/view/?no=90061`);
+      await admin.locator('[data-post-article]:not([aria-busy])').waitFor();
+      await admin.waitForTimeout(2500);
+      assert.equal(alog.filter((l) => l.table === 'increment_post_view').length, 0, '관리자 본인 열람을 셈');
+      await admin.screenshot({ path: path.join(PV_SHOTS, 'visitor-post-admin-1280.png') });
+      await admin.context().close();
+      assert.equal(tables.post_views[0].views, 42);
+    });
 
     await scenario('확인 흐름 운영실: 확인 요청(내용 + pending, updated_at 조건) → 요청 취소(상태만) → 다시 고칠 수 있음', async () => {
       const page = await newPage(360);

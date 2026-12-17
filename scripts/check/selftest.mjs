@@ -160,6 +160,15 @@ const cases = [
   { tool: 'rules', rule: 'result-private-visitor', expect: 'pass', file: 'src/lib/admin/result-entries.ts', code: "c.rpc('result_entries_private', { p_ids: null }); const x = r.student_name;" },
   { tool: 'rules', rule: 'result-private-visitor', expect: 'pass', file: 'src/components/hub/tests/results.e2e.mjs', code: "const ROW = { student_name: '가짜하나' };" },
 
+  // ── 방문자 코드의 조회수 표 읽기 금지(Item 156 묶음 PV, 원장님 결정 2026-12-17) ──
+  { tool: 'rules', rule: 'post-views-visitor', expect: 'fail', file: 'src/lib/post-views.ts', code: "const { data } = await sb.from('post_views').select('views').eq('post_id', id);" },
+  { tool: 'rules', rule: 'post-views-visitor', expect: 'fail', file: 'src/components/posts/PostArticle.astro', code: '---\n---\n<script>\n  sb.from( `post_views` ).select("*");\n</script>' },
+  { tool: 'rules', rule: 'post-views-visitor', expect: 'fail', file: 'src/components/hub/x.ts', code: 'sb.from("post_views")\n  .select("post_id,views")' },
+  { tool: 'rules', rule: 'post-views-visitor', expect: 'pass', file: 'src/lib/post-views.ts', code: "/** 표 post_views 는 읽지 않는다 */\nawait sb.rpc('increment_post_view', { p_post_id: id });" },
+  { tool: 'rules', rule: 'post-views-visitor', expect: 'pass', file: 'src/lib/admin/post-views.ts', code: "await supabase.from('post_views').select('post_id,views').in('post_id', ids);" },
+  { tool: 'rules', rule: 'post-views-visitor', expect: 'pass', file: 'src/lib/admin/__tests__/x.e2e.mjs', code: "page.evaluate(() => sb.from('post_views').select());" },
+  { tool: 'rules', rule: 'post-views-visitor', expect: 'pass', file: 'src/components/posts/tests/posts.e2e.mjs', code: "const q = sb.from('post_views');" },
+
   // ── AI 글쓰기 프롬프트 표시 글자가 화면 코드 · 빌드 결과에 없음(글 자동화 7단계, 계획서 1-I) ──
   { tool: 'rules', rule: 'ai-prompt-marker', expect: 'fail', file: 'dist/_astro/write.js', code: `const p="${PROMPT_MARKER}\\n너는 학원 안내 문장을 쓴다";` },
   { tool: 'rules', rule: 'ai-prompt-marker', expect: 'fail', file: 'dist/admin/write/index.html', code: `<script>var s=\`${PROMPT_MARKER}\`</script>` },
