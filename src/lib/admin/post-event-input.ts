@@ -15,6 +15,7 @@
  * 안내 글의 틀 자료(posts.template_data): { topics: [글자 60자 × 0~10] } = "다루는 내용". 일시 · 장소 · 대상 · 정원 · 종류는 일정 표(events)에만 둔다.
  */
 import { textProblem } from '../text-guard.ts';
+import { eunNeun } from '../josa.ts';
 import { MAX_TOPICS, TOPIC_MAX } from '../post-template.ts';
 import { isEventKind, type EventKind } from '../post-event.ts';
 
@@ -131,8 +132,8 @@ export function toEventForm(v: unknown): EventForm {
 function lineProblem(text: string, label: string, max: number): string | null {
   const p = textProblem(text);
   if (p) return p;
-  if (/\n/.test(text)) return `${label}은 줄바꿈 없이 한 줄로 씁니다.`;
-  if (text.length > max) return `${label}은 ${max}자까지입니다(지금 ${text.length}자).`;
+  if (/\n/.test(text)) return `${label}${eunNeun(label)} 줄바꿈 없이 한 줄로 씁니다.`;
+  if (text.length > max) return `${label}${eunNeun(label)} ${max}자까지입니다(지금 ${text.length}자).`;
   return null;
 }
 

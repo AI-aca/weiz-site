@@ -295,15 +295,22 @@ export function templatePhotos(template: unknown): boolean {
  */
 export const TEMPLATE_PHOTOS: Readonly<Partial<Record<TemplateCode, { help: string; minPhotos: number; maxPhotos?: number }>>> = {
   general_notice: { help: '학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.', minPhotos: 0 },
-  class_look: { help: '학생 얼굴이 보이지 않게 가린 수업 사진만 올립니다. 여러 장 올릴 수 있습니다. 총괄 관리자가 공개 전에 확인합니다.', minPhotos: 3, maxPhotos: 12 },
+  class_look: { help: '학생 얼굴이 보이지 않게 가린 수업 사진만 올립니다. 총괄 관리자가 공개 전에 확인합니다.', minPhotos: 3, maxPhotos: 12 },
   study_note: { help: '학생 이름 · 학교가 보이지 않게 가린 노트 사진만 올립니다. 총괄 관리자가 공개 전에 확인합니다.', minPhotos: 1 },
   // 입시정보: 지금 입시정보 글과 같이 사진 칸을 두고 도움말만(입시정보 계획서 1-C "사진")
   admission_info: { help: '학원 · 수업 · 사람이 보이는 사진은 올리지 않습니다.', minPhotos: 0 },
 };
 
-/** 이 틀의 사진 칸 도움말. 사진 칸이 없거나 도움말이 없으면 null */
+/**
+ * 이 틀의 사진 칸 도움말. 사진 칸이 없거나 도움말이 없으면 null.
+ * 2장 이상 있어야 하는 틀(수업 살펴보기 3장)은 필요한 장 수를 맨 앞에 적는다 — [다음]을 누르기 전에 알게(관리자 점검 1218 N3).
+ */
 export function templatePhotoHelp(template: unknown): string | null {
-  return isTemplateCode(template) && templatePhotos(template) ? (TEMPLATE_PHOTOS[template]?.help ?? null) : null;
+  if (!isTemplateCode(template) || !templatePhotos(template)) return null;
+  const p = TEMPLATE_PHOTOS[template];
+  if (!p?.help) return null;
+  if (p.minPhotos < 2) return p.help;
+  return `사진이 ${p.minPhotos}장 이상 필요합니다${p.maxPhotos ? `(${p.maxPhotos}장까지)` : ''}. ${p.help}`;
 }
 
 /** 이 틀의 글에 있어야 하는 사진 수(규칙 없는 틀 · 틀 없는 글은 0) */

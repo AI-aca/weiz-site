@@ -185,7 +185,7 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
   });
 
   // 2026-12-17: 연결의 공통 10초 제한이 서버 함수에도 걸려 실제 AI(60~100초)가 10.0초에 끊기고 "글을 만들지 못했습니다" 가 보이던 것
-  await scenario(`AI 만들기 360px 늦은 응답(${SLOW_MS / 1000}초): 10초에 끊지 않고 결과를 받는다 · 남은 횟수는 서버 값`, async () => {
+  await scenario(`AI 만들기 360px 늦은 응답(${SLOW_MS / 1000}초): 10초에 끊지 않고 결과를 받는다 · 남은 횟수는 서버 값 · [이 글 쓰기]로 칸 · 미리보기에 반영`, async () => {
     const page = await newPage(360, { height: HEIGHT });
     const log = await mock(page, ref, { admin: MANAGER, tables: { posts: [] }, functions: { 'ai-write': slow(() => PASSED(1, 2)) } });
     await toMake(page, base);
@@ -195,6 +195,12 @@ export async function aiWriteScenarios({ scenario, newPage, ref, base }) {
     assert.equal(await page.locator('[data-ai-tries]').getAttribute('data-ai-tries'), '2');
     assert.equal(aiCalls(log).length, 1);
     assert.equal(log.filter((l) => l.method === 'FN-ABORTED').length, 0, '화면이 서버 함수 요청을 먼저 끊음');
+    // 늦게 받은 결과도 [이 글 쓰기]로 제목 · 본문 칸에 들어가고 미리보기에 보인다(관리자 점검 1218 못 본 것 3)
+    await page.getByRole('button', { name: '이 글 쓰기' }).click();
+    await page.locator('[data-write-step="preview"]').waitFor();
+    await waitDrawn(page, 0);
+    assert.equal(await page.frameLocator('[data-preview-frame]').locator('h1').textContent(), '가짜 학급 개설 안내');
+    assert.equal(await page.locator('[data-write-step="preview"] [data-field="body"]').inputValue(), PASSED(1, 2).body);
   });
 
   const FAILS = [

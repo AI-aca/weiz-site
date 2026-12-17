@@ -48,6 +48,8 @@ import { MF_ASK_TEXT, askLines, beforeAsks, tooThin, type AskField } from '../ma
 import { readClassTable } from '../make-from-classes';
 import type { TemplateCode } from '../../post-template';
 
+import { AI_OFF_TEXT } from '../ai-switch';
+
 export const EXTRACT_FUNCTION = 'ai-extract';
 /** 서버 판 확인 기다림 상한(넘으면 옛 화면) */
 export const PROBE_WAIT_MS = 8000;
@@ -90,6 +92,8 @@ export interface InputState {
   classNotes: string[];
   /** 이름 물음에 다 답하기 전에 [자료 읽기]를 다시 눌렀다(글 만들기와 같은 알림 띠) */
   askFirst: boolean;
+  /** AI 스위치가 꺼짐(ai_limits.enabled = false — ../ai-switch.ts, 관리자 점검 1218 F1). 못 읽으면 false(지금 화면 그대로) */
+  aiOff: boolean;
 }
 
 export const emptyInput = (answers: NameAnswers): InputState => ({
@@ -110,6 +114,7 @@ export const emptyInput = (answers: NameAnswers): InputState => ({
   file: null,
   classNotes: [],
   askFirst: false,
+  aiOff: false,
 });
 
 export interface InputHost {
@@ -118,6 +123,8 @@ export interface InputHost {
   announcer: HTMLElement;
   centerId: string | null;
   st: InputState;
+  /** [직접 쓰기] 주소(들어온 목록을 따른다 — ?from=, ../make-from-read.ts makeFromBack) */
+  writeHref: string;
   draw(focus?: string): void;
   errorLine(): HTMLElement;
   showError(message: string, field?: HTMLElement | null): void;
@@ -484,11 +491,13 @@ export function makeInput(host: InputHost): { drawInput(): void; probe(): Promis
   function drawInput(): void {
     const scope = h('div', { 'data-mf-stage': 'input', 'data-mf-level': st.level });
     scope.append(h('h2', { class: 'adm-h2', tabindex: -1, 'data-mf-title': '' }, `① ${MF_TEXT.steps[0]}`));
-    if (st.level === 'off') {
-      // 자료 읽기 꺼짐: 읽기 단추 없이 직접 쓰기 길만
+    if (st.aiOff || st.level === 'off') {
+      // 자료 읽기 꺼짐(서버 판 확인) · AI 스위치 꺼짐(F1): 읽기 단추 없이 직접 쓰기 길만(들어온 목록의 글 만들기 — 틀 고르기부터)
       scope.append(
-        h('div', { class: 'adm-return-box', role: 'note', 'data-mf-off': '' }, h('p', { class: 'adm-return-box__t' }, MF_TEXT.off)),
-        h('div', { class: 'adm-form__actions adm-mf-actions' }, h('a', { class: 'adm-btn adm-btn--primary', href: '/admin/write/', 'data-mf-direct': '' }, MF_TEXT.directLink)),
+        st.aiOff
+          ? h('div', { class: 'adm-return-box', role: 'note', 'data-ai-off': '' }, h('p', { class: 'adm-return-box__t' }, AI_OFF_TEXT.title), h('p', {}, AI_OFF_TEXT.makeFrom))
+          : h('div', { class: 'adm-return-box', role: 'note', 'data-mf-off': '' }, h('p', { class: 'adm-return-box__t' }, MF_TEXT.off)),
+        h('div', { class: 'adm-form__actions adm-mf-actions' }, h('a', { class: 'adm-btn adm-btn--primary', href: host.writeHref, 'data-mf-direct': '' }, MF_TEXT.directLink)),
       );
       root.append(scope);
       return;

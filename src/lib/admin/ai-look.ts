@@ -12,6 +12,7 @@
  * - 프롬프트(지시 글)는 이 파일에 없다(서버 함수에만 — check 규칙 ai-prompt-marker).
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { euroRo } from '../josa.ts';
 import { AI_INPUT_LIMITS, CLASS_LOOK_LIMITS, maskInput } from '../ai-guard.ts';
 import { AI_FUNCTION, AI_WAIT_MS, maskMemo, noAnswers, readResponse, type AiResult, type AskItem, type NameAnswers } from './ai-write.ts';
 import { imageGroupRef, placedRefs, remapImageRefs } from './editor/format.ts';
@@ -101,7 +102,7 @@ export type LookDone = Exclude<LookResult, { kind: 'confirm' }>;
 export const LOOK_TEXT = {
   section: 'AI 로 글 만들기',
   intro: (photos: number, lines: number) =>
-    `사진 ${photos}장${lines ? ` · 한 일 · 메모 ${lines}줄` : ''}로 글을 만듭니다. 자료가 모자라면 AI 가 먼저 묻습니다(최대 3개). AI 는 사진과 넣은 글에 없는 것을 지어 쓰지 않습니다.`,
+    `사진 ${photos}장${lines ? ` · 한 일 · 메모 ${lines}줄` : ''}${euroRo(lines ? '줄' : '장')} 글을 만듭니다. 자료가 모자라면 AI 가 먼저 묻습니다(최대 3개). AI 는 사진과 넣은 글에 없는 것을 지어 쓰지 않습니다.`,
   thin: '한 일이나 메모를 한 줄이라도 넣으면 물음이 줄고 글이 길어집니다.',
   memoLabel: '메모',
   memoHelp: `사진에 안 보이는 것(결과 · 학생들이 알게 된 것)을 몇 줄로 적습니다. ${AI_INPUT_LIMITS.memo}자까지. 학생 이름 · 전화번호는 적지 마세요. 이 기기에 보관하지 않습니다.`,

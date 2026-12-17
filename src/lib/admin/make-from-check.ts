@@ -9,6 +9,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { TemplateCode } from '../post-template.ts';
 import type { AskItem, NameAnswers } from './ai-write.ts';
+import { eulReul } from '../josa.ts';
 import { CLASS_REQUIRED } from './make-from-ask.ts';
 import { CLASS_KEYS, EVENT_KEYS, MF_TEXT, yellowKeys, type ClassKey, type EventKey, type MfExtra, type MfExtracted, type MfField, type MfNameSuspect } from './make-from-read.ts';
 import { aiTextCheck, type AiField, type AiLimits } from '../ai-guard.ts';
@@ -29,7 +30,7 @@ export const MF_CHECK_TEXT = {
   filterLabel: '반 보기',
   filterNone: '확인할 반이 없습니다. [모든 반]을 누르면 모두 보입니다.',
   /** [이어서 글 만들기]가 막힌 반을 펼쳤을 때 */
-  opened: (label: string) => `${label}을 펼쳤습니다.`,
+  opened: (label: string) => `${label}${eulReul(label)} 펼쳤습니다.`,
 } as const;
 
 const norm = (w: string) => w.normalize('NFC').replace(/\s+/g, '');

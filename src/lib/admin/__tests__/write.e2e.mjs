@@ -385,8 +385,10 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
       await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
       await page.goto(`${base}/admin/write/`);
       await page.locator('[data-write-step="pick"]').waitFor();
-      const card = page.locator('[data-tpl-group="story"] a[data-direct-category]');
-      assert.equal(await card.count(), 1, '센터 이야기 묶음에 이모저모 카드 하나');
+      // 센터 이야기 묶음의 직접 쓰기 카드: 내신분석 · 내신 우수자 · 센터 이모저모(관리자 점검 1218 F2)
+      const cards = page.locator('[data-tpl-group="story"] a[data-direct-category]');
+      assert.deepEqual(await cards.evaluateAll((as) => as.map((a) => a.getAttribute('data-direct-category'))), ['내신분석', '내신 우수자', '센터 이모저모']);
+      const card = page.locator('[data-tpl-group="story"] a[data-direct-category="센터 이모저모"]');
       assert.equal((await card.locator('.adm-tpl__t').textContent()).trim(), '센터 이모저모');
       // 틀 단추와 같은 묶음 · 같은 카드 모양(틀이 아니므로 data-template 은 없다)
       assert.equal(await card.getAttribute('data-template'), null);
@@ -399,6 +401,34 @@ export async function writeScenarios({ scenario, newPage, ref, base }) {
       assert.equal(await category.inputValue(), '센터 이모저모');
       // 한 번 쓴 분류는 주소에서 뺀다(목록으로 갔다 다시 새 글을 열 때 따라오지 않게)
       assert.equal(new URL(page.url()).search, '');
+    }
+  });
+
+  await scenario('글 만들기: 센터 이야기에서 오면 센터 이야기 묶음이 맨 위, [내신분석] · [내신 우수자] 카드 → 분류를 채운 직접 쓰기(관리자 점검 1218 F2) · 360 · 1280', async () => {
+    for (const width of [360, 1280]) {
+      const page = await newPage(width);
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [] } });
+      await page.goto(`${base}/admin/write/?from=story`);
+      await page.locator('[data-write-step="pick"]').waitFor();
+      const order = await page.locator('[data-tpl-group]').evaluateAll((els) => els.map((e) => e.getAttribute('data-tpl-group')));
+      assert.equal(order[0], 'story', `센터 이야기 묶음이 맨 위가 아닙니다(${order})`);
+      // 맨 위 묶음이 화면 첫머리에 보인다(공지사항 틀보다 위)
+      const y = async (sel) => (await page.locator(sel).boundingBox()).y;
+      assert.ok((await y('[data-tpl-group="story"]')) < (await y('[data-tpl-group="frequent"]')));
+      await checkScreen(page, `센터 이야기 틀 고르기 ${width}`, width);
+      await shot(page, `pick-story-first-${width}.png`);
+      for (const category of ['내신분석', '내신 우수자']) {
+        await page.goto(`${base}/admin/write/?from=story`);
+        await page.locator(`[data-tpl-group="story"] a[data-direct-category="${category}"]`).click();
+        await page.waitForURL((u) => u.pathname === '/admin/stories/' && u.hash === '#new');
+        const field = page.locator('[data-field="category"]');
+        await field.waitFor();
+        assert.equal(await field.inputValue(), category);
+      }
+      // 공지사항에서 오면 지금처럼 자주 쓰는 글이 맨 위
+      await page.goto(`${base}/admin/write/?from=notice`);
+      await page.locator('[data-write-step="pick"]').waitFor();
+      assert.equal(await page.locator('[data-tpl-group]').first().getAttribute('data-tpl-group'), 'frequent');
     }
   });
 
