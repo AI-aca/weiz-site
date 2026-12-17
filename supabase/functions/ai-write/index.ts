@@ -77,7 +77,7 @@ Deno.serve(async (req: Request) => {
       return error || !data.user ? null : data.user.id;
     },
     async admin(id) {
-      return must(await user.from('admins').select('role,center_id').eq('id', id).maybeSingle()) as { role: string; center_id: string | null } | null;
+      return must(await user.from('admins').select('role,center_id,is_active').eq('id', id).maybeSingle()) as { role: string; center_id: string | null; is_active: boolean } | null;
     },
     async centerName(centerId) {
       const row = must(await user.from('centers').select('name').eq('id', centerId).maybeSingle()) as { name?: unknown } | null;

@@ -11,7 +11,12 @@
 -- 전제(2026-12-09 운영 DB 읽기 전용 조회로 확인):
 --   * supabase/ai-write.sql 7A~7C 적용됨. ai_runs 42줄(모두 마침), ai_limits 1줄(꺼짐 · 하루 숫자 없음 · 글 1건당 3).
 --   * ai_run_begin(uuid, text, text, bigint, text, text, text, text, text, jsonb, text, text, int) 의
---     pg_get_functiondef md5 = 4ad9ba7a3e3e812286261cfb9665e74c(ai-write.sql 7C 본문 그대로). 다르면 이 묶음은 아무것도 바꾸지 않고 멈춘다.
+--     pg_get_functiondef md5 = f8e29d337d8ba94e1d9bbf3752f31995(ai-write.sql 7C 본문 그대로). 다르면 이 묶음은 아무것도 바꾸지 않고 멈춘다.
+--     (2026-12-09 운영 DB 의 7C md5 는 아래 is_active 보강 전 값 4ad9ba7a3e3e812286261cfb9665e74c 였다.)
+-- 2026-12-17 보강(PR #219 채점 권고 #1 — 비활성 관리자 0초 차단): 7C · 이 묶음의 ai_run_begin 관리자 확인에 "and a.is_active".
+--   md5: 7C 4ad9ba7a… → f8e29d33…, 이 묶음 9ee733af364d0aeba064459f6496113b → 738ecb92fafb9c70f75458eb69d9c171(PGlite 17 에서 잼 — 이전 두 값도 PGlite 에서 운영 DB 와 같게 나옴).
+--   운영 DB 반영은 supabase/google-auth.sql 의 GA-5(이 묶음과 같은 ai_run_begin 본문)로 한다. GA-5 적용 뒤 이 파일을 다시 실행하면 "이미 적용",
+--   GA-5 적용 전 운영 DB(AE md5 9ee733af…)에서 다시 실행하면 55000 으로 멈춘다(바뀐 것 없음). admins.is_active 는 묶음 GA 가 만든다.
 --
 -- 바뀌는 것
 --   * ai_runs.purpose text not null default 'write' + 제약 ai_runs_purpose_chk(write · extract · image).
@@ -51,8 +56,8 @@ set local lock_timeout = '5s';
 -- ---- 묶음 AE 본문 시작 ----
 do $ae$
 declare
-  v_old_md5 constant text := '4ad9ba7a3e3e812286261cfb9665e74c';   -- ai-write.sql 7C 의 ai_run_begin
-  v_new_md5 constant text := '9ee733af364d0aeba064459f6496113b';   -- 이 묶음의 ai_run_begin
+  v_old_md5 constant text := 'f8e29d337d8ba94e1d9bbf3752f31995';   -- ai-write.sql 7C 의 ai_run_begin
+  v_new_md5 constant text := '738ecb92fafb9c70f75458eb69d9c171';   -- 이 묶음의 ai_run_begin
   v_old regprocedure := to_regprocedure('public.ai_run_begin(uuid, text, text, bigint, text, text, text, text, text, jsonb, text, text, int)');
   v_new regprocedure := to_regprocedure('public.ai_run_begin(uuid, text, text, bigint, text, text, text, text, text, jsonb, text, text, int, text)');
   v_has_col boolean := exists (select 1 from pg_attribute where attrelid = 'public.ai_runs'::regclass and attname = 'purpose' and not attisdropped);
@@ -127,7 +132,7 @@ begin
     perform pg_advisory_xact_lock(hashtext('public.ai_runs'));
 
     if not exists (select 1 from public.admins a
-                    where a.id = p_user_id and a.role = p_user_role
+                    where a.id = p_user_id and a.is_active and a.role = p_user_role
                       and (a.role = 'owner' or a.center_id is not distinct from p_center_id)) then
       raise exception 'ai_not_admin' using errcode = '42501', detail = '관리자 계정 · 역할 · 센터가 맞지 않습니다.';
     end if;
@@ -215,8 +220,8 @@ commit;
 --   -- ---- 되돌림 AE 본문 시작 ----
 --   do $ae_undo$
 --   declare
---     v_old_md5 constant text := '4ad9ba7a3e3e812286261cfb9665e74c';
---     v_new_md5 constant text := '9ee733af364d0aeba064459f6496113b';
+--     v_old_md5 constant text := 'f8e29d337d8ba94e1d9bbf3752f31995';
+--     v_new_md5 constant text := '738ecb92fafb9c70f75458eb69d9c171';
 --     v_old regprocedure := to_regprocedure('public.ai_run_begin(uuid, text, text, bigint, text, text, text, text, text, jsonb, text, text, int)');
 --     v_new regprocedure := to_regprocedure('public.ai_run_begin(uuid, text, text, bigint, text, text, text, text, text, jsonb, text, text, int, text)');
 --     v_has_col boolean := exists (select 1 from pg_attribute where attrelid = 'public.ai_runs'::regclass and attname = 'purpose' and not attisdropped);
@@ -265,7 +270,7 @@ commit;
 --     perform pg_advisory_xact_lock(hashtext('public.ai_runs'));
 --
 --     if not exists (select 1 from public.admins a
---                     where a.id = p_user_id and a.role = p_user_role
+--                     where a.id = p_user_id and a.is_active and a.role = p_user_role
 --                       and (a.role = 'owner' or a.center_id is not distinct from p_center_id)) then
 --       raise exception 'ai_not_admin' using errcode = '42501', detail = '관리자 계정 · 역할 · 센터가 맞지 않습니다.';
 --     end if;

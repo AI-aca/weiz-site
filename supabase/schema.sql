@@ -897,8 +897,11 @@ commit;
 -- 묶음 GA. 관리자 로그인 Google 권한 승인(Item 149, 원장님 승인 2026-12-17: 사전 등록 + 요청 승인 하이브리드)
 --   supabase/google-auth.sql 과 같은 본문이다(그 파일 머리말에 칸 · 트리거 · 표 규칙 · 마스터 지정 · 되돌림 · 확인 쿼리).
 --   ** 운영 DB 미적용(PR 채점 · 병합 뒤 원장님 확인 하에 적용). ** 시험: supabase/tests/google-auth-test.sql
---   admins.is_master(최초 마스터 1명) · is_active(false 면 can_manage · is_owner 즉시 false), 트리거 admins_guard(마스터 · 마지막 활성 총괄 보호),
+--   admins.is_master(최초 마스터 1명) · is_active(false 면 can_manage · is_owner 즉시 false) · 제약 admins_master_check(마스터는 활성 총괄만),
+--   트리거 admins_guard(마스터 · 마지막 활성 총괄 보호),
 --   표 admin_approvals(사전 등록 · 승인 대기 · 거절 — 서버 함수 invite-admin(service_role)만 읽고 씀).
+--   google-auth.sql 의 GA-5(ai_limits_read · ai_run_begin · media_referenced 에 is_active)는 여기 넣지 않는다 — 그 표 · 함수는 ai-write.sql ·
+--   ai-extract.sql · media-referenced.sql 이 만들고, 그 파일 본문에 이미 "is_active" 조건이 있다(이 schema.sql 다음에 적용).
 -- =====================================================================
 begin;
 set local lock_timeout = '5s';
@@ -908,6 +911,9 @@ set local lock_timeout = '5s';
 alter table public.admins add column if not exists is_master boolean not null default false;
 alter table public.admins add column if not exists is_active boolean not null default true;
 create unique index if not exists admins_single_master_uq on public.admins (is_master) where is_master;
+-- 마스터는 활성 총괄만(SQL Editor 오조작 방지 — 긴급 복구로 트리거를 꺼도 남는 표 제약)
+alter table public.admins drop constraint if exists admins_master_check;
+alter table public.admins add constraint admins_master_check check (not is_master or (role = 'owner' and is_active));
 
 -- GA-2 권한 함수: 비활성 관리자는 바로 권한 없음
 create or replace function public.can_manage(c text) returns boolean

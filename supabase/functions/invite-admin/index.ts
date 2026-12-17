@@ -21,7 +21,7 @@
  * 타입: Deno 전역은 같은 폴더 deno-env.d.ts 의 선언(저장소 타입 검사용).
  */
 import { createClient } from 'npm:@supabase/supabase-js@2.119.2';
-import { BAN_FOREVER, corsHeaders, handle, type AdminRow, type ApprovalRow, type AuthUser, type Deps } from './handler.ts';
+import { authUserFrom, BAN_FOREVER, corsHeaders, handle, type AdminRow, type ApprovalRow, type AuthUser, type Deps } from './handler.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
@@ -100,8 +100,8 @@ function makeDeps(): Deps {
       return Boolean(data);
     },
     async getAuthUser(id) {
-      const { data } = await admin.auth.admin.getUserById(id);
-      return (data.user as unknown as AuthUser | null) ?? null;
+      // 없는 계정만 null, 조회 오류는 던진다(handler.ts authUserFrom — 오류를 "없음"으로 삼키지 않음)
+      return authUserFrom(await admin.auth.admin.getUserById(id));
     },
     async setBan(id, banned) {
       const { error } = await admin.auth.admin.updateUserById(id, { ban_duration: banned ? BAN_FOREVER : 'none' });

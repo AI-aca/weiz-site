@@ -8,6 +8,9 @@
 --
 -- 전제: schema.sql(admins · centers · can_manage · is_owner) + review-flow.sql 이 적용된 DB(운영 DB 2026-12-08 상태).
 --       이 파일은 기존 표 · 함수 · 정책을 바꾸지 않는다(post_sources 도 그대로).
+-- 2026-12-17 보강(PR #219 채점 권고 #1 — 비활성 관리자 0초 차단): 7B ai_limits_read · 7C ai_run_begin 의 admins 조회에 "and a.is_active".
+--   admins.is_active 는 묶음 GA(supabase/google-auth.sql — schema.sql 에 포함)가 만든다. 새 DB 는 schema.sql 다음에 이 파일을 적용한다.
+--   운영 DB 는 이 파일을 다시 실행하지 않는다 — google-auth.sql 의 GA-5 가 ai_limits_read 와 ai_run_begin(ai-extract.sql 묶음 AE 판)을 바꾼다.
 -- 사용법: SQL Editor 에 붙여넣고 Run, 또는 묶음 하나씩. **이미 적용된 DB 에 다시 실행하지 않는다**(create table 이 "이미 있음"으로 멈춘다).
 -- 되돌리기: 각 묶음 끝 주석의 "되돌림" SQL 을 역순(7C → 7B → 7A)으로. **7A 는 기록이 생긴 뒤에는 되돌리지 않는다**(7A 끝 경고).
 --
@@ -216,7 +219,7 @@ insert into public.ai_limits (id) values (1);
 
 alter table public.ai_limits enable row level security;
 create policy "ai_limits_read" on public.ai_limits for select to authenticated
-  using (exists (select 1 from public.admins a where a.id = auth.uid()));
+  using (exists (select 1 from public.admins a where a.id = auth.uid() and a.is_active));
 create policy "ai_limits_write" on public.ai_limits for update to authenticated
   using (is_owner()) with check (is_owner());
 
@@ -287,7 +290,7 @@ begin
   perform pg_advisory_xact_lock(hashtext('public.ai_runs'));
 
   if not exists (select 1 from public.admins a
-                  where a.id = p_user_id and a.role = p_user_role
+                  where a.id = p_user_id and a.is_active and a.role = p_user_role
                     and (a.role = 'owner' or a.center_id is not distinct from p_center_id)) then
     raise exception 'ai_not_admin' using errcode = '42501', detail = '관리자 계정 · 역할 · 센터가 맞지 않습니다.';
   end if;

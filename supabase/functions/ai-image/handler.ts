@@ -31,7 +31,12 @@ import { INPUT_MESSAGE, parseRequest } from './request.ts';
 export interface AdminRow {
   role: string;
   center_id: string | null;
+  /** admins.is_active(묶음 GA). false 면 비활성 관리자 — JWT 가 살아 있어도 바로 403(0초 차단) */
+  is_active?: boolean;
 }
+
+/** 비활성 관리자(admins.is_active false) 응답 문구 */
+export const INACTIVE_ADMIN_MESSAGE = '비활성화된 관리자 계정입니다. 총괄 관리자에게 문의하세요.';
 
 export interface DbError {
   code?: string | null;
@@ -175,6 +180,7 @@ export async function handle(method: string, authHeader: string, readBody: () =>
     return fail('error', 'db_read');
   }
   if (!admin || (admin.role !== 'owner' && admin.role !== 'manager')) return fail('error', 'not_admin', { message: '관리자만 쓸 수 있습니다.' });
+  if (admin.is_active === false) return fail('error', 'inactive_admin', { status: 403, message: INACTIVE_ADMIN_MESSAGE });
   if (admin.role !== 'owner') return fail('error', 'owner_only', { message: OWNER_ONLY_MESSAGE });
 
   // 2) 동작 방식(기본 꺼짐)

@@ -11,7 +11,8 @@
 --   npx --no-install supabase db query --remote=<project-ref> --yes -f supabase/tests/media-referenced-test.sql
 -- 결과: 오류 문구 "MEDIA_REFERENCED_TEST total=N mismatches=0" 이면 통과. 불일치가 있으면 그 줄(번호|라벨|기대|실제)이 이어서 나온다.
 -- 실행 뒤 확인(읽기 전용): media_path · media_referenced 함수 0(적용 전 DB), _mr 표 · 함수 0, 시험 계정(@example.invalid 의 …f1~f3) 0.
--- 번호: 1xx 원장님 · 3xx 송도 운영실 · 6xx 방문자 · 관리자 아님 · 8xx 끝 상태 · 9xx 되돌림 · 다시 적용
+-- 번호: 1xx 원장님 · 3xx 송도 운영실 · 6xx 방문자 · 관리자 아님 · 비활성 관리자(603) · 8xx 끝 상태 · 9xx 되돌림 · 다시 적용
+-- 전제: 묶음 GA(admins.is_active — supabase/google-auth.sql)가 적용된 DB(2026-12-17 보강, PR #219 채점 권고 #1).
 -- =====================================================================
 begin;
 set local lock_timeout = '5s';
@@ -84,7 +85,7 @@ revoke all on function public.media_path(text) from public, anon, authenticated;
 create or replace function public.media_referenced(urls text[]) returns text[]
 language plpgsql stable security definer set search_path = public, pg_temp as $mr$
 begin
-  if not exists (select 1 from public.admins where id = auth.uid()) then
+  if not exists (select 1 from public.admins where id = auth.uid() and is_active) then
     raise exception 'media_referenced: 관리자만 쓸 수 있습니다.' using errcode = '42501';
   end if;
   if urls is null or cardinality(urls) = 0 then
@@ -180,6 +181,14 @@ set local role authenticated;
 select public._mr_try(602, 'N 관리자 아닌 로그인 계정 거절', 'fail:42501',
   $q$select public.media_referenced(array['https://x.supabase.co/storage/v1/object/public/media/songdo/posts/2026/mr-a.webp'])::text$q$);
 reset role;
+-- 비활성(is_active false, 묶음 GA) 관리자도 거절(0초 차단). 거래 안에서만 끄고 다시 켠다.
+update public.admins set is_active = false where id = '00000000-0000-4000-8000-0000000000f2';
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000f2","role":"authenticated"}', true);
+set local role authenticated;
+select public._mr_try(603, 'N 비활성 송도 운영실 거절', 'fail:42501',
+  $q$select public.media_referenced(array['https://x.supabase.co/storage/v1/object/public/media/songdo/posts/2026/mr-a.webp'])::text$q$);
+reset role;
+update public.admins set is_active = true where id = '00000000-0000-4000-8000-0000000000f2';
 
 -- ===== 8xx 끝 상태(시스템) =====
 select set_config('request.jwt.claims', '', true);

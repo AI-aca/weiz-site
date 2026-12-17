@@ -20,7 +20,11 @@
 -- 결과: 오류 문구 "AI_EXTRACT_TEST total=N mismatches=0" 이면 통과. 불일치가 있으면 그 줄(번호|라벨|기대|실제)이 이어서 나온다.
 -- 번호 생성기 ai_runs_id_seq 는 rollback 으로 돌아가지 않아, 끝에서 시작 값으로 setval 한다(거래와 상관없이 남음 — 시험 중 다른 기록이 생기지 않는 때(ai_limits 꺼짐)에 돌린다).
 -- 실행 뒤 확인(읽기 전용, --read-only): ai_runs 에 purpose 칸 없음 · 42줄 · 번호 생성기 값 그대로, ai_limits 에 extract_ · image_ 칸 없음,
---   ai_run_begin 이 13개 인자 하나(md5 4ad9ba7a3e3e812286261cfb9665e74c), _ae 표 · 함수 0, 시험 계정(…f1~…f5) 0.
+--   ai_run_begin 이 13개 인자 하나(md5 f8e29d337d8ba94e1d9bbf3752f31995), _ae 표 · 함수 0, 시험 계정(…f1~…f5) 0.
+-- 2026-12-17 보강(PR #219 채점 권고 #1): 7C · AE 의 ai_run_begin 에 "and a.is_active"(묶음 GA 의 admins.is_active 필요) — md5 가 4ad9ba7a… → f8e29d33…,
+--   9ee733af… → 738ecb92… 로 바뀌었고, 226(비활성 계정 → ai_not_admin)을 더했다. 아래 기록은 보강 전 값이다.
+--   2026-12-17 PGlite(schema.sql(묶음 GA 포함) + ai-write.sql 7A~7C)에서 72건 중 69건 일치 — 불일치 006 · 310 · 907 은 흉내 DB 의 구조 요약 차이로,
+--   보강 전 판(origin/main)도 같은 흉내 DB 에서 같은 3건이 어긋난다.
 -- 기록: 2026-12-09 PGlite(PostgreSQL 17.5)에 ai-write.sql 7A~7C 를 그대로 적용한 흉내 DB(함수 7개 md5 가 운영 DB 와 같음)에서
 --   71건 일치.
 --   2026-12-09 운영 DB(원장님 승인, 묶음 AE 미적용)에서 "AI_EXTRACT_TEST total=71 mismatches=0"(rollback) 뒤 적용 완료.
@@ -134,8 +138,8 @@ create table public._ae_sql (k text primary key, sql text not null);
 insert into public._ae_sql values
   ('apply', $q$do $ae$
 declare
-  v_old_md5 constant text := '4ad9ba7a3e3e812286261cfb9665e74c';   -- ai-write.sql 7C 의 ai_run_begin
-  v_new_md5 constant text := '9ee733af364d0aeba064459f6496113b';   -- 이 묶음의 ai_run_begin
+  v_old_md5 constant text := 'f8e29d337d8ba94e1d9bbf3752f31995';   -- ai-write.sql 7C 의 ai_run_begin
+  v_new_md5 constant text := '738ecb92fafb9c70f75458eb69d9c171';   -- 이 묶음의 ai_run_begin
   v_old regprocedure := to_regprocedure('public.ai_run_begin(uuid, text, text, bigint, text, text, text, text, text, jsonb, text, text, int)');
   v_new regprocedure := to_regprocedure('public.ai_run_begin(uuid, text, text, bigint, text, text, text, text, text, jsonb, text, text, int, text)');
   v_has_col boolean := exists (select 1 from pg_attribute where attrelid = 'public.ai_runs'::regclass and attname = 'purpose' and not attisdropped);
@@ -210,7 +214,7 @@ begin
     perform pg_advisory_xact_lock(hashtext('public.ai_runs'));
 
     if not exists (select 1 from public.admins a
-                    where a.id = p_user_id and a.role = p_user_role
+                    where a.id = p_user_id and a.is_active and a.role = p_user_role
                       and (a.role = 'owner' or a.center_id is not distinct from p_center_id)) then
       raise exception 'ai_not_admin' using errcode = '42501', detail = '관리자 계정 · 역할 · 센터가 맞지 않습니다.';
     end if;
@@ -284,8 +288,8 @@ end
 $ae$$q$),
   ('undo', $q$do $ae_undo$
 declare
-  v_old_md5 constant text := '4ad9ba7a3e3e812286261cfb9665e74c';
-  v_new_md5 constant text := '9ee733af364d0aeba064459f6496113b';
+  v_old_md5 constant text := 'f8e29d337d8ba94e1d9bbf3752f31995';
+  v_new_md5 constant text := '738ecb92fafb9c70f75458eb69d9c171';
   v_old regprocedure := to_regprocedure('public.ai_run_begin(uuid, text, text, bigint, text, text, text, text, text, jsonb, text, text, int)');
   v_new regprocedure := to_regprocedure('public.ai_run_begin(uuid, text, text, bigint, text, text, text, text, text, jsonb, text, text, int, text)');
   v_has_col boolean := exists (select 1 from pg_attribute where attrelid = 'public.ai_runs'::regclass and attname = 'purpose' and not attisdropped);
@@ -334,7 +338,7 @@ begin
   perform pg_advisory_xact_lock(hashtext('public.ai_runs'));
 
   if not exists (select 1 from public.admins a
-                  where a.id = p_user_id and a.role = p_user_role
+                  where a.id = p_user_id and a.is_active and a.role = p_user_role
                     and (a.role = 'owner' or a.center_id is not distinct from p_center_id)) then
     raise exception 'ai_not_admin' using errcode = '42501', detail = '관리자 계정 · 역할 · 센터가 맞지 않습니다.';
   end if;
@@ -401,7 +405,7 @@ $ae_undo$$q$);
 select public._ae_check(1, 'Z 적용 전: purpose 칸 · 목적별 숫자 칸 없음, ai_run_begin 은 7C 본문(13개 인자) 하나',
   not exists (select 1 from pg_attribute where attrelid in ('public.ai_runs'::regclass, 'public.ai_limits'::regclass) and not attisdropped
                 and attname in ('purpose', 'extract_user_day', 'extract_center_day', 'extract_total_day', 'image_user_day', 'image_center_day', 'image_total_day'))
-  and (select count(*) = 1 and bool_and(md5(replace(pg_get_functiondef(oid), E'\r', '')) = '4ad9ba7a3e3e812286261cfb9665e74c')
+  and (select count(*) = 1 and bool_and(md5(replace(pg_get_functiondef(oid), E'\r', '')) = 'f8e29d337d8ba94e1d9bbf3752f31995')
          from pg_proc where pronamespace = 'public'::regnamespace and proname = 'ai_run_begin'));
 select public._ae_check(2, 'Z 적용 전: 시험 계정 없음 · 기존 기록 모두 마침(started 0)',
   not exists (select 1 from auth.users where id::text like '00000000-0000-4000-8000-0000000000f_')
@@ -410,8 +414,8 @@ select public._ae_check(2, 'Z 적용 전: 시험 계정 없음 · 기존 기록 
 -- ---- 묶음 AE 본문 시작 ----
 do $ae$
 declare
-  v_old_md5 constant text := '4ad9ba7a3e3e812286261cfb9665e74c';   -- ai-write.sql 7C 의 ai_run_begin
-  v_new_md5 constant text := '9ee733af364d0aeba064459f6496113b';   -- 이 묶음의 ai_run_begin
+  v_old_md5 constant text := 'f8e29d337d8ba94e1d9bbf3752f31995';   -- ai-write.sql 7C 의 ai_run_begin
+  v_new_md5 constant text := '738ecb92fafb9c70f75458eb69d9c171';   -- 이 묶음의 ai_run_begin
   v_old regprocedure := to_regprocedure('public.ai_run_begin(uuid, text, text, bigint, text, text, text, text, text, jsonb, text, text, int)');
   v_new regprocedure := to_regprocedure('public.ai_run_begin(uuid, text, text, bigint, text, text, text, text, text, jsonb, text, text, int, text)');
   v_has_col boolean := exists (select 1 from pg_attribute where attrelid = 'public.ai_runs'::regclass and attname = 'purpose' and not attisdropped);
@@ -486,7 +490,7 @@ begin
     perform pg_advisory_xact_lock(hashtext('public.ai_runs'));
 
     if not exists (select 1 from public.admins a
-                    where a.id = p_user_id and a.role = p_user_role
+                    where a.id = p_user_id and a.is_active and a.role = p_user_role
                       and (a.role = 'owner' or a.center_id is not distinct from p_center_id)) then
       raise exception 'ai_not_admin' using errcode = '42501', detail = '관리자 계정 · 역할 · 센터가 맞지 않습니다.';
     end if;
@@ -578,7 +582,7 @@ select public._ae_check(5, 'Z 적용 뒤: ai_run_begin 은 14개 인자 하나 �
   (select count(*) = 1
           and bool_and(oid::regprocedure::text = 'ai_run_begin(uuid,text,text,bigint,text,text,text,text,text,jsonb,text,text,integer,text)'
                        and prosecdef and proconfig = array['search_path=public'] and pg_get_function_arguments(oid) like '%p_purpose text DEFAULT ''write''::text%'
-                       and md5(replace(pg_get_functiondef(oid), E'\r', '')) = '9ee733af364d0aeba064459f6496113b')
+                       and md5(replace(pg_get_functiondef(oid), E'\r', '')) = '738ecb92fafb9c70f75458eb69d9c171')
      from pg_proc where pronamespace = 'public'::regnamespace and proname = 'ai_run_begin'));
 select public._ae_check(6, 'Z 적용 뒤: 다른 칸 · 제약 · 색인 · 트리거 · 정책 · 표 권한 · 다른 ai_ 함수 · 기존 줄 · 상한 줄 값 그대로',
   not exists (select k, v from public._ae_state except select k, v from public._ae_snap()));
@@ -658,6 +662,13 @@ select public._ae_begin(220, 'S 목적 null → ai_bad_purpose', 'fail:22023 ai_
 select public._ae_begin(221, 'S 송도 운영실2 가 청라 센터로 extract → 계정 불일치', 'fail:42501 ai_not_admin', 'x221',
   '00000000-0000-4000-8000-0000000000f3', 'manager', 'cheongna', null, 'extract');
 reset role;
+-- 비활성(is_active false, 묶음 GA) 계정은 역할 · 센터가 맞아도 계정 불일치(0초 차단). 거래 안에서만 끄고 다시 켠다.
+update public.admins set is_active = false where id = '00000000-0000-4000-8000-0000000000f3';
+set local role service_role;
+select public._ae_begin(226, 'S 비활성 송도 운영실2 자기 센터 extract → 계정 불일치(줄 안 생김)', 'fail:42501 ai_not_admin', 'x226',
+  '00000000-0000-4000-8000-0000000000f3', 'manager', 'songdo', null, 'extract');
+reset role;
+update public.admins set is_active = true where id = '00000000-0000-4000-8000-0000000000f3';
 select public._ae_try(222, 'L 끄기', 'ok:1', $q$update public.ai_limits set enabled = false$q$);
 set local role service_role;
 select public._ae_begin(223, 'S 꺼짐 → extract ai_off', 'fail:P0001 ai_off', 'x223',
@@ -770,7 +781,7 @@ select public._ae_check(904, 'R 903 뒤: 칸 · 제약 없음, ai_run_begin 은 
   not exists (select 1 from pg_attribute where attrelid in ('public.ai_runs'::regclass, 'public.ai_limits'::regclass) and not attisdropped
                 and attname in ('purpose', 'extract_user_day', 'extract_center_day', 'extract_total_day', 'image_user_day', 'image_center_day', 'image_total_day'))
   and not exists (select 1 from pg_constraint where conname in ('ai_runs_purpose_chk', 'ai_limits_purpose_numbers_chk'))
-  and (select count(*) = 1 and bool_and(md5(replace(pg_get_functiondef(oid), E'\r', '')) = '4ad9ba7a3e3e812286261cfb9665e74c'
+  and (select count(*) = 1 and bool_and(md5(replace(pg_get_functiondef(oid), E'\r', '')) = 'f8e29d337d8ba94e1d9bbf3752f31995'
                                         and proacl::text = '{postgres=X/postgres,service_role=X/postgres}')
          from pg_proc where pronamespace = 'public'::regnamespace and proname = 'ai_run_begin')
   and not exists (select k, v from public._ae_state where k <> 'lim' except select k, v from public._ae_snap() where k <> 'lim'));
@@ -781,7 +792,7 @@ select public._ae_try(906, 'A 다시 적용', 'ok',
 select public._ae_check(907, 'A 906 뒤: purpose 칸 · 새 함수(md5 같음) · 기존 줄 모두 write · 나머지 그대로',
   exists (select 1 from pg_attribute where attrelid = 'public.ai_runs'::regclass and attname = 'purpose' and not attisdropped)
   and not exists (select 1 from public.ai_runs where purpose <> 'write')
-  and (select count(*) = 1 and bool_and(md5(replace(pg_get_functiondef(oid), E'\r', '')) = '9ee733af364d0aeba064459f6496113b')
+  and (select count(*) = 1 and bool_and(md5(replace(pg_get_functiondef(oid), E'\r', '')) = '738ecb92fafb9c70f75458eb69d9c171')
          from pg_proc where pronamespace = 'public'::regnamespace and proname = 'ai_run_begin')
   and not exists (select k, v from public._ae_state where k <> 'lim' except select k, v from public._ae_snap() where k <> 'lim'));
 select public._ae_try(908, 'A 다시 적용 두 번째(이미 적용 — 알림만)', 'ok',

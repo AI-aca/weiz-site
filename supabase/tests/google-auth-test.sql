@@ -15,7 +15,11 @@
 -- 결과: 오류 문구 "GOOGLE_AUTH_TEST total=N mismatches=0" 이면 통과. 불일치가 있으면 그 줄(번호|라벨|기대|실제)이 이어서 나온다.
 -- 실행 뒤 확인(읽기 전용): admin_approvals 표 없음(적용 전 DB), _ga 표 · 함수 0, 시험 계정(@example.invalid 의 …ca0001~ca0006) 0, admins 줄 수 그대로.
 -- 번호: 1xx 칸 · 제약 · 2xx 사전 등록 · 요청 · 승인 · 거절(서버 함수 역할 service_role) · 3xx 마지막 활성 총괄 관리자 ·
---       4xx 최초 마스터 · 5xx 비활성 즉시 차단 · 6xx anon · authenticated 의 admin_approvals 차단 · 9xx 되돌림 · 다시 적용
+--       4xx 최초 마스터(391~395 · 441~445 표 제약 admins_master_check — SQL Editor 오조작 · 트리거 끈 긴급 복구 중에도 막음) ·
+--       5xx 비활성 즉시 차단 · 6xx anon · authenticated 의 admin_approvals 차단 · 9xx 되돌림 · 다시 적용
+-- GA-5(ai_limits_read · ai_run_begin · media_referenced 의 is_active)는 이 시험에 넣지 않는다 — ai-write-test.sql 214 · 606, ai-extract-test.sql 226,
+--   media-referenced-test.sql 603 이 본다. 되돌림 본문은 ai_limits 표가 있으면 ai_limits_read 를 묶음 GA 전 모양으로 되돌린 뒤 칸을 지운다(906).
+-- 기록: 2026-12-17 PGlite(운영 흉내 — PR #219 전 schema.sql + ai-write · ai-extract · media-referenced 적용 뒤 google-auth.sql 2회, 그리고 schema.sql 만)에서 105건 일치.
 -- =====================================================================
 begin;
 set local lock_timeout = '5s';
@@ -62,6 +66,9 @@ end $$;
 alter table public.admins add column if not exists is_master boolean not null default false;
 alter table public.admins add column if not exists is_active boolean not null default true;
 create unique index if not exists admins_single_master_uq on public.admins (is_master) where is_master;
+-- 마스터는 활성 총괄만(SQL Editor 오조작 방지 — 긴급 복구로 트리거를 꺼도 남는 표 제약)
+alter table public.admins drop constraint if exists admins_master_check;
+alter table public.admins add constraint admins_master_check check (not is_master or (role = 'owner' and is_active));
 
 -- GA-2 권한 함수: 비활성 관리자는 바로 권한 없음
 create or replace function public.can_manage(c text) returns boolean
@@ -169,6 +176,9 @@ grant select, insert, update, delete on public.admin_approvals to service_role;
 alter table public.admins add column if not exists is_master boolean not null default false;
 alter table public.admins add column if not exists is_active boolean not null default true;
 create unique index if not exists admins_single_master_uq on public.admins (is_master) where is_master;
+-- 마스터는 활성 총괄만(SQL Editor 오조작 방지 — 긴급 복구로 트리거를 꺼도 남는 표 제약)
+alter table public.admins drop constraint if exists admins_master_check;
+alter table public.admins add constraint admins_master_check check (not is_master or (role = 'owner' and is_active));
 
 -- GA-2 권한 함수: 비활성 관리자는 바로 권한 없음
 create or replace function public.can_manage(c text) returns boolean
@@ -294,6 +304,10 @@ select public._ga_check(103, 'C3 admins_guard 트리거 1개 · admin_approvals_
   (select count(*) = 2 from pg_trigger where not tgisinternal and tgname in ('admins_guard', 'admin_approvals_touch')));
 select public._ga_check(104, 'C4 admin_approvals RLS 켜짐',
   (select relrowsecurity from pg_class where oid = 'public.admin_approvals'::regclass));
+select public._ga_check(105, 'C5 admins_master_check 제약 1개(두 번 적용해도) · 마스터는 활성 총괄만',
+  (select count(*) = 1 from pg_constraint where conrelid = 'public.admins'::regclass and contype = 'c' and conname = 'admins_master_check')
+  and (select pg_get_constraintdef(oid) like '%is_master%owner%is_active%' from pg_constraint
+        where conrelid = 'public.admins'::regclass and conname = 'admins_master_check'));
 select public._ga_try(111, 'C11 대문자 이메일 막음', 'fail:23514',
   $q$insert into public.admin_approvals (email, status, name, role) values ('GA-X@example.invalid', 'pre_approved', '가', 'owner')$q$);
 select public._ga_try(112, 'C12 앞뒤 공백 이메일 막음', 'fail:23514',
@@ -390,6 +404,20 @@ select public._ga_try(323, 'L23 총괄 2 가 원장 다시 활성', 'ok:1',
 reset role;
 
 -- ===== 4xx 최초 마스터 보호 =====
+-- 표 제약 admins_master_check(마스터는 활성 총괄만): SQL Editor(postgres) 오조작도 막는다. 아직 마스터 없음.
+select public._ga_try(391, 'K1 SQL Editor 실수: 센터 관리자를 마스터로 → 제약 막음', 'fail:23514',
+  $q$update public.admins set is_master = true where id = '00000000-0000-4000-8000-000000ca0003'$q$);
+select public._ga_try(392, 'K2 SQL Editor 실수: 비활성으로 바꾸며 마스터로 → 제약 막음', 'fail:23514',
+  $q$update public.admins set is_master = true, is_active = false where id = '00000000-0000-4000-8000-000000ca0002'$q$);
+select public._ga_try(393, 'K3 SQL Editor 실수: 마스터 지정과 함께 강등 → 제약 막음', 'fail:23514',
+  $q$update public.admins set is_master = true, role = 'manager', center_id = 'songdo' where id = '00000000-0000-4000-8000-000000ca0001'$q$);
+select public._ga_try(394, 'K4 SQL Editor 실수: 센터 관리자 마스터 줄 새로 넣기 → 제약 막음', 'fail:23514',
+  $q$insert into public.admins (id, name, role, center_id, is_master) values ('00000000-0000-4000-8000-000000ca0006', '가', 'manager', 'songdo', true)$q$);
+select public._ga_check(395, 'K5 K1~K4 뒤 마스터 없음 · 줄 그대로(총괄 2 활성 · 송도 운영실)',
+  (select count(*) = 0 from public.admins where is_master)
+  and (select is_active and role = 'owner' from public.admins where id = '00000000-0000-4000-8000-000000ca0002')
+  and (select role = 'manager' from public.admins where id = '00000000-0000-4000-8000-000000ca0003')
+  and not exists (select 1 from public.admins where id = '00000000-0000-4000-8000-000000ca0006'));
 select public._ga_try(401, 'M1 SQL Editor(postgres)에서 마스터 지정', 'ok:1',
   $q$update public.admins set is_master = true where id = '00000000-0000-4000-8000-000000ca0001'$q$);
 select public._ga_try(402, 'M2 마스터 두 명 막음(유니크 인덱스)', 'fail:23505',
@@ -432,6 +460,20 @@ select public._ga_try(423, 'M23 서버 함수(service_role)도 마스터 삭제 
 reset role;
 select public._ga_check(431, 'M31 마스터 줄 그대로(총괄 · 활성 · 마스터)',
   (select role = 'owner' and is_active and is_master from public.admins where id = '00000000-0000-4000-8000-000000ca0001'));
+-- 긴급 복구(SQL Editor 에서 트리거를 거래 안에서 끔) 중에도 표 제약이 마스터 강등 · 비활성화를 막는다. 트리거는 바로 다시 켠다.
+alter table public.admins disable trigger admins_guard;
+select public._ga_try(441, 'K11 트리거 끔: 마스터 강등 → 제약 막음', 'fail:23514',
+  $q$update public.admins set role = 'manager', center_id = 'songdo' where id = '00000000-0000-4000-8000-000000ca0001'$q$);
+select public._ga_try(442, 'K12 트리거 끔: 마스터 비활성 → 제약 막음', 'fail:23514',
+  $q$update public.admins set is_active = false where id = '00000000-0000-4000-8000-000000ca0001'$q$);
+select public._ga_try(443, 'K13 트리거 끔: 마스터 해제와 함께 비활성은 됨(제약은 마스터만 봄 — 긴급 복구 길)', 'ok:1',
+  $q$update public.admins set is_master = false, is_active = false where id = '00000000-0000-4000-8000-000000ca0001'$q$);
+select public._ga_try(444, 'K14 트리거 끔: 원래대로(마스터 · 활성)', 'ok:1',
+  $q$update public.admins set is_master = true, is_active = true where id = '00000000-0000-4000-8000-000000ca0001'$q$);
+alter table public.admins enable trigger admins_guard;
+select public._ga_check(445, 'K15 트리거 다시 켜짐 · 마스터 줄 그대로',
+  (select tgenabled = 'O' from pg_trigger where tgrelid = 'public.admins'::regclass and tgname = 'admins_guard')
+  and (select role = 'owner' and is_active and is_master from public.admins where id = '00000000-0000-4000-8000-000000ca0001'));
 
 -- ===== 5xx 비활성 즉시 차단(권한 함수) =====
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-000000ca0003","role":"authenticated"}', true);
@@ -515,6 +557,17 @@ create or replace function public.is_owner() returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from admins where id = auth.uid() and role = 'owner')
 $$;
+do $r$
+begin
+  -- GA-5 의 ai_limits_read 는 admins.is_active 칸에 기대므로 칸을 지우기 전에 묶음 GA 전 모양으로 되돌린다(표가 없는 DB 는 건너뜀)
+  if to_regclass('public.ai_limits') is not null then
+    drop policy if exists "ai_limits_read" on public.ai_limits;
+    create policy "ai_limits_read" on public.ai_limits for select to authenticated
+      using (exists (select 1 from public.admins a where a.id = auth.uid()));
+  end if;
+end
+$r$;
+alter table public.admins drop constraint if exists admins_master_check;
 drop index if exists public.admins_single_master_uq;
 alter table public.admins drop column if exists is_active;
 alter table public.admins drop column if exists is_master;
@@ -531,11 +584,18 @@ select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-000000c
 set local role authenticated;
 select public._ga_check(905, 'R5 되돌림 뒤 총괄 2 는 다시 총괄(예전 판정)', public.is_owner());
 reset role;
+select public._ga_check(906, 'R6 되돌림 뒤 admins_master_check 없음 · ai_limits_read(있으면) 에 is_active 없음',
+  not exists (select 1 from pg_constraint where conrelid = 'public.admins'::regclass and conname = 'admins_master_check')
+  and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'ai_limits' and policyname = 'ai_limits_read'
+                    and qual like '%is_active%'));
 -- ---- 묶음 GA 본문 마지막 시작 ----
 -- GA-1 admins 칸
 alter table public.admins add column if not exists is_master boolean not null default false;
 alter table public.admins add column if not exists is_active boolean not null default true;
 create unique index if not exists admins_single_master_uq on public.admins (is_master) where is_master;
+-- 마스터는 활성 총괄만(SQL Editor 오조작 방지 — 긴급 복구로 트리거를 꺼도 남는 표 제약)
+alter table public.admins drop constraint if exists admins_master_check;
+alter table public.admins add constraint admins_master_check check (not is_master or (role = 'owner' and is_active));
 
 -- GA-2 권한 함수: 비활성 관리자는 바로 권한 없음
 create or replace function public.can_manage(c text) returns boolean
@@ -643,6 +703,8 @@ select public._ga_check(911, 'R11 다시 적용 뒤 칸 · 표 · 트리거 있�
   and (select count(*) = 2 from pg_trigger where not tgisinternal and tgname in ('admins_guard', 'admin_approvals_touch')));
 select public._ga_check(912, 'R12 다시 적용 뒤 기존 줄은 활성 · 마스터 없음',
   (select bool_and(is_active and not is_master) from public.admins));
+select public._ga_check(913, 'R13 다시 적용 뒤 admins_master_check 1개',
+  (select count(*) = 1 from pg_constraint where conrelid = 'public.admins'::regclass and conname = 'admins_master_check'));
 
 -- ===== 결과(예외로 돌려받고 거래 실패 → 아무것도 남지 않음) =====
 do $$
