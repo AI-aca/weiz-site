@@ -293,6 +293,11 @@ test('카드 [참석 예약] → 같은 창에 짧은 예약 양식(설명회 ·
     // 미리 채운 설명회 · 센터
     const facts = await page.locator('dialog.pmodal .pmr__event').textContent();
     assert.ok(facts.includes('[가짜] 중등 학부모 간담회') && facts.includes('[가짜] 송도센터 세미나실'), facts);
+    // 대상(events.target)이 있으면 대상 줄(원장님 2026-12-18)
+    assert.deepEqual(await page.locator('dialog.pmodal .pmr__event dt').allTextContents(), ['간담회', '일시', '장소', '대상', '신청'], '일정 정보 줄 차례');
+    assert.ok(facts.includes('[가짜] 중1~중2 학부모'), facts);
+    // 학년은 초1~고1(원장님 결정 2026-12-18) — 세 예약 화면과 같은 고르기 칸
+    assert.deepEqual(await page.locator('dialog.pmodal [name="grade"] option').allTextContents(), ['선택', '초1', '초2', '초3', '초4', '초5', '초6', '중1', '중2', '중3', '고1']);
     assert.match(await page.locator('dialog.pmodal .pmr__lead').textContent(), /송도센터로 예약됩니다/);
     // 세 예약 화면과 같은 칸 · 순서에서 누른 단추로 정해진 것(종류 · 설명회 · 센터)만 위 글로. 날짜 · 시간 · 상담 방식 · 관심 분야 · 과목은 설명회 참석이라 숨김(과목: live-ui-audit U2)
     assert.deepEqual(await visibleLabels(page), ['학생 이름', '학교', '학년', '학부모 연락처']);
@@ -867,7 +872,7 @@ test('창 안 예약 3종: 세 예약 화면과 같은 칸 · 순서 · 2열 짝
       // 같은 센터 · 종류의 /reserve/ 화면
       const ref = await open(`/reserve/?type=${p.kind}&center=songdo`, width);
       await ref.page.locator('#reserve').scrollIntoViewIfNeeded();
-      const fixed = new Set(['예약 종류', '설명회·간담회 선택', '센터']);
+      const fixed = new Set(['예약 종류', '설명회·간담회·행사 선택', '센터']);
       const want = (await rowsOf(ref.page, '#reserve'))
         .map((r) => r.filter((n) => !fixed.has(n)))
         .filter((r) => r.length > 0);

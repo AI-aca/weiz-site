@@ -7,7 +7,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { phoneTelHref } from './phone.ts';
-import { canApply, eventWhenText, toPostEvent } from './post-event.ts';
+import { canApply, EVENT_KIND_LABEL, eventWhenText, toPostEvent, type EventKind } from './post-event.ts';
 
 // ── 선택지 ────────────────────────────────────────────────
 
@@ -15,10 +15,16 @@ export type InquiryKind = 'test' | 'consult' | 'event';
 export type InquirySubject = 'math' | 'science' | 'both';
 export type ConsultMethod = 'visit' | 'phone';
 
+/**
+ * 예약 종류 event 로 받는 일정의 묶음 이름 — 행사도 여기서 예약한다는 것이 보이게(원장님 결정 2026-12-18, 예전 "설명회·간담회").
+ * 예약 종류 · 고르기 칸 · 안내 · 오류가 이 이름을 쓴다. 저장 값(kind=event)은 그대로.
+ */
+export const EVENT_GROUP = '설명회·간담회·행사';
+
 export const KIND_OPTIONS: readonly { value: InquiryKind; label: string }[] = [
   { value: 'test', label: '진단 테스트' },
   { value: 'consult', label: '상담' },
-  { value: 'event', label: '설명회·간담회 참석' }, // 원장님 결정 2026-12-07
+  { value: 'event', label: `${EVENT_GROUP} 참석` }, // 원장님 결정 2026-12-07 · 2026-12-18(행사 더함)
 ];
 
 export const SUBJECT_OPTIONS: readonly { value: InquirySubject; label: string }[] = [
@@ -209,7 +215,7 @@ export function validateInquiry(input: InquiryInput, today: string, centerIds: r
   const errors: FieldErrors = {};
   const kind = clean(input.kind);
   if (!isKind(kind)) errors.kind = '예약 종류를 선택해 주세요.';
-  if (kind === 'event' && clean(input.event_id) === '') errors.event_id = '참석할 설명회·간담회를 선택해 주세요.';
+  if (kind === 'event' && clean(input.event_id) === '') errors.event_id = `참석할 ${EVENT_GROUP}를 선택해 주세요.`;
   if (!centerIds.includes(clean(input.center_id))) errors.center_id = '센터를 선택해 주세요.';
   if (kind === 'test' && !SUBJECTS.includes(clean(input.subject) as InquirySubject)) errors.subject = '과목을 선택해 주세요.';
   if (kind === 'consult' && !METHODS.includes(clean(input.method) as ConsultMethod))
@@ -344,10 +350,10 @@ export async function submitInquiry(client: Client | null, row: InquiryRow): Pro
  * 방문자에게 보일 문구. 거절 문구가 아니면 null(지금의 "잠시 후 다시 시도" 안내).
  */
 export const EVENT_REJECT_TEXT: readonly { db: string; text: string }[] = [
-  { db: '신청이 마감된 설명회입니다.', text: '고른 설명회·간담회는 신청이 마감되었습니다. 목록을 새로 불러왔으니 다른 일정을 고르시거나 진단 테스트 · 상담으로 예약해 주세요.' },
-  { db: '신청 기간이 끝난 설명회입니다.', text: '고른 설명회·간담회는 신청 기간이 끝났습니다. 목록을 새로 불러왔으니 다른 일정을 골라 주세요.' },
-  { db: '고른 센터의 설명회가 아닙니다.', text: '고른 설명회·간담회는 이 센터의 일정이 아닙니다. 센터를 확인하고 일정을 다시 골라 주세요.' },
-  { db: '신청할 수 없는 설명회입니다.', text: '고른 설명회·간담회는 지금 신청할 수 없습니다. 목록을 새로 불러왔으니 다른 일정을 골라 주세요.' },
+  { db: '신청이 마감된 설명회입니다.', text: '고른 설명회·간담회·행사는 신청이 마감되었습니다. 목록을 새로 불러왔으니 다른 일정을 고르시거나 진단 테스트 · 상담으로 예약해 주세요.' },
+  { db: '신청 기간이 끝난 설명회입니다.', text: '고른 설명회·간담회·행사는 신청 기간이 끝났습니다. 목록을 새로 불러왔으니 다른 일정을 골라 주세요.' },
+  { db: '고른 센터의 설명회가 아닙니다.', text: '고른 설명회·간담회·행사는 이 센터의 일정이 아닙니다. 센터를 확인하고 일정을 다시 골라 주세요.' },
+  { db: '신청할 수 없는 설명회입니다.', text: '고른 설명회·간담회·행사는 지금 신청할 수 없습니다. 목록을 새로 불러왔으니 다른 일정을 골라 주세요.' },
 ];
 
 export function eventRejectText(error: string | undefined): string | null {
@@ -363,12 +369,15 @@ export interface UpcomingEvent {
   /** 끝 시각 · 장소(고른 설명회 줄에 보인다, 없을 수 있음) */
   ends_at?: string | null;
   location?: string | null;
+  /** 종류(설명회 · 간담회 · 행사 — 고르기 칸의 일정마다 앞에 보인다, 원장님 2026-12-18) · 대상(있으면 고른 일정 줄에 "대상: …") */
+  kind?: EventKind;
+  target?: string | null;
 }
 
 /**
- * 신청할 수 있는 설명회·간담회: 선택한 센터 것 + 통합(center_id null) 가운데 공개 · 마감 아님 · 신청 마감 전(post-event.ts canApply).
+ * 신청할 수 있는 설명회·간담회·행사: 선택한 센터 것 + 통합(center_id null) 가운데 공개 · 마감 아님 · 신청 마감 전(post-event.ts canApply).
  * 정원(capacity)은 읽지 않는다. 걸러도 목록을 띄운 뒤 마감될 수 있어 DB 가 한 번 더 막는다(eventRejectText).
- * 설정이 없거나(client null) 조회에 실패하면 null — 화면은 0건("신청할 수 있는 설명회·간담회가 없습니다")과 나눠
+ * 설정이 없거나(client null) 조회에 실패하면 null — 화면은 0건(종류 바꾸기 단추 안내)과 나눠
  * "불러오지 못했습니다" + 다시 불러오기를 보인다(최종 점검 2부 D 2-②, 2026-12-16). 센터 id 꼴이 틀리면 빈 목록.
  */
 export async function fetchUpcomingEvents(
@@ -381,7 +390,7 @@ export async function fetchUpcomingEvents(
   try {
     const { data, error } = await client
       .from('events')
-      .select('id,title,event_at,ends_at,center_id,location,apply_until,is_visible,is_closed')
+      .select('id,kind,title,event_at,ends_at,center_id,location,target,apply_until,is_visible,is_closed')
       .eq('is_visible', true)
       .eq('is_closed', false)
       .gte('event_at', now.toISOString())
@@ -393,27 +402,31 @@ export async function fetchUpcomingEvents(
       .map((r) => toPostEvent(r))
       .filter((e): e is NonNullable<typeof e> => e !== null && canApply(e, now.getTime()))
       .slice(0, 20)
-      .map((e) => ({ id: e.id, title: e.title, event_at: e.event_at, center_id: e.center_id, ends_at: e.ends_at, location: e.location }));
+      .map((e) => ({ id: e.id, kind: e.kind, title: e.title, event_at: e.event_at, center_id: e.center_id, ends_at: e.ends_at, location: e.location, target: e.target }));
   } catch {
     return null;
   }
 }
 
 /**
- * 설명회 선택지 글자: "12월 6일(토) 14:00–15:30 · 제목"(한국 시간, 사이트 날짜 표기 하나 — post-event.ts eventWhenText · tone.ts formatKoDate).
+ * 설명회 선택지 글자: "간담회 · 12월 6일(토) 14:00–15:30 · 제목"(한국 시간, 사이트 날짜 표기 하나 — post-event.ts eventWhenText · tone.ts formatKoDate).
+ * 종류(설명회 · 간담회 · 행사)를 맨 앞에 — 360 에서 고르기 칸 끝이 잘려도 종류는 보인다(원장님 2026-12-18). 종류를 모르면 일시부터.
  * 바로 아래 고른 설명회 줄과 같은 일시 글자(올해가 아니면 연도). now: "올해"를 정하는 지금(시험용, 기본 지금).
  */
-export function eventLabel(event: Pick<UpcomingEvent, 'title' | 'event_at' | 'ends_at'>, now?: string | number | Date): string {
-  return `${eventWhenText({ event_at: event.event_at, ends_at: event.ends_at ?? null }, now)} · ${event.title}`;
+export function eventLabel(event: Pick<UpcomingEvent, 'title' | 'event_at' | 'ends_at' | 'kind'>, now?: string | number | Date): string {
+  const when = eventWhenText({ event_at: event.event_at, ends_at: event.ends_at ?? null }, now);
+  return [event.kind ? EVENT_KIND_LABEL[event.kind] : '', when, event.title].filter(Boolean).join(' · ');
 }
 
 /**
  * 고른 설명회 줄(점검 M6): 고르기 칸은 좁은 폭(360)에서 이름이 잘리므로 칸 아래에 이름 · 일시 · 장소를 따로 보인다.
  * 창 안 예약의 일정 줄(posts/reserve.ts)과 같은 글: 일시는 고르기 칸과 같은 eventWhenText, 장소는 있을 때만.
+ * target: 대상(events.target)이 있을 때만 "대상: …"(원장님 2026-12-18), 없으면 null — 화면은 그 줄을 숨긴다.
  */
-export function eventPickText(event: UpcomingEvent, now?: string | number | Date): { title: string; detail: string } {
+export function eventPickText(event: UpcomingEvent, now?: string | number | Date): { title: string; detail: string; target: string | null } {
   const when = eventWhenText({ event_at: event.event_at, ends_at: event.ends_at ?? null }, now);
-  return { title: event.title, detail: event.location ? `${when} · ${event.location}` : when };
+  const target = event.target?.trim() ? `대상: ${event.target.trim()}` : null;
+  return { title: event.title, detail: event.location ? `${when} · ${event.location}` : when, target };
 }
 
 /** 화면에 보일 전화 링크. 첫 번호의 숫자·+ 만 남긴다("032-831-1552 / 1553" → tel:0328311552, src/lib/phone.ts). */

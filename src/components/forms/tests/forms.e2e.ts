@@ -249,7 +249,7 @@ test('설명회 참석: 다가오는 설명회 선택, 희망 일시 칸 숨김'
   const at = new Date(Date.now() + 30 * 86_400_000);
   at.setUTCHours(5, 0, 0, 0);
   const captured = await mockSupabase(page, {
-    events: [{ id: eventId, title: '가짜 설명회', event_at: at.toISOString(), ends_at: new Date(at.getTime() + 90 * 60_000).toISOString(), center_id: null, location: '[가짜] 세미나실' }],
+    events: [{ id: eventId, kind: 'meeting', title: '가짜 설명회', event_at: at.toISOString(), ends_at: new Date(at.getTime() + 90 * 60_000).toISOString(), center_id: null, location: '[가짜] 세미나실', target: '[가짜] 초5~중1 학부모' }],
     // DB 쪽: 공개 · 마감 안 함 · 신청 마감 먼 미래 → DB 판정을 통과한다
     dbEvents: [{ id: eventId, status: 'published', is_closed: false, center_id: null, event_at: '2099-12-12T05:00:00Z', apply_until: null }],
   });
@@ -257,14 +257,14 @@ test('설명회 참석: 다가오는 설명회 선택, 희망 일시 칸 숨김'
   await page.clock.fastForward(4_000);
   const select = page.locator('[data-booking-form] [name="event_id"]');
   await page.waitForFunction(() => document.querySelectorAll('[name="event_id"] option').length > 1);
-  // 사이트 날짜 표기 하나(NOTATION): "1월 16일(토) 14:00–15:30 · 제목", 올해가 아니면 연도(보는 때 기준)
+  // 사이트 날짜 표기 하나(NOTATION): "간담회 · 1월 16일(토) 14:00–15:30 · 제목" — 종류가 맨 앞(원장님 2026-12-18), 올해가 아니면 연도(보는 때 기준)
   const when = `${at.getUTCFullYear() !== new Date().getFullYear() ? `${at.getUTCFullYear()}년\\s` : ''}${at.getUTCMonth() + 1}월\\s${at.getUTCDate()}일\u2060\\([월화수목금토일]\\) 14:00\u2060–\u206015:30`;
   const optionText = (await select.locator('option').nth(1).textContent()) ?? '';
-  assert.match(optionText, new RegExp(`^${when} · 가짜 설명회$`));
+  assert.match(optionText, new RegExp(`^간담회 · ${when} · 가짜 설명회$`), '일정마다 종류(설명회 · 간담회 · 행사)가 보인다');
   assert.doesNotMatch(optionText, /오전|오후/);
   assert.equal(await page.locator('[data-booking-form] [name="preferred_date"]').isHidden(), true);
   assert.equal(await page.locator('[data-booking-form] [name="subject"]').isHidden(), true, '설명회 참석에는 과목 칸 없음(live-ui-audit U2)');
-  // 고른 설명회 줄(점검 M6): 고르기 전에는 숨김, 고르면 이름 · 일시(해 포함, 끝 시각) · 장소
+  // 고른 설명회 줄(점검 M6): 고르기 전에는 숨김, 고르면 이름 · 일시(해 포함, 끝 시각) · 장소 · 대상(있을 때, 2026-12-18)
   const pick = page.locator('[data-booking-form] [data-event-pick]');
   assert.equal(await pick.isHidden(), true);
   await select.selectOption(eventId);
@@ -272,7 +272,9 @@ test('설명회 참석: 다가오는 설명회 선택, 희망 일시 칸 숨김'
   assert.equal(await pick.locator('[data-event-pick-title]').textContent(), '가짜 설명회');
   const pickText = (await pick.locator('[data-event-pick-detail]').textContent()) ?? '';
   assert.match(pickText, new RegExp(`^${when} · \\[가짜\\] 세미나실$`));
-  assert.equal(pickText.split(' · ')[0], optionText.split(' · ')[0], '고르는 칸과 아래 줄의 일시가 같은 글자');
+  assert.equal(pickText.split(' · ')[0], optionText.split(' · ')[1], '고르는 칸과 아래 줄의 일시가 같은 글자');
+  assert.equal(await pick.locator('[data-event-pick-target]').isVisible(), true, '대상이 있으면 대상 줄');
+  assert.equal(await pick.locator('[data-event-pick-target]').textContent(), '대상: [가짜] 초5~중1 학부모');
   const pickId = (await pick.getAttribute('id')) ?? '';
   assert.ok(((await select.getAttribute('aria-describedby')) ?? '').split(' ').includes(pickId), '고르기 칸이 고른 설명회 줄을 설명으로 읽는다');
   await fillValid(page);
@@ -295,8 +297,13 @@ test('설명회 참석: 목록 조회가 실패하면 0건 안내가 아니라 �
   await page.goto(`${BASE}/reserve/?center=songdo&type=event`);
   const status = page.locator('[data-booking-form] [data-event-status]');
   await page.waitForFunction(() => /불러오지 못했습니다/.test(document.querySelector('[data-event-status]')?.textContent ?? ''));
-  assert.equal(await status.textContent(), '설명회·간담회 일정을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');
+  assert.equal(await status.textContent(), '설명회·간담회·행사 일정을 불러오지 못했습니다. 다시 불러오기를 누르시거나 센터에 전화로 문의해 주세요.');
   assert.doesNotMatch((await page.locator('[data-booking-form] [name="event_id"]').textContent()) ?? '', /없습니다/, '실패를 0건처럼 보이지 않음');
+  assert.equal(await page.locator('[data-booking-form] [data-event-empty]').isHidden(), true, '못 읽음에는 0건의 종류 바꾸기 단추를 보이지 않음');
+  // 일정 없이는 보낼 수 없으므로 아래 칸 · 예약하기를 감추고, 센터 전화(송도센터 전화번호가 있음)를 보인다(원장님 2026-12-18)
+  assert.equal(await page.locator('[data-booking-form] [name="student_name"]').isHidden(), true, '못 읽음: 아래 칸 감춤');
+  assert.equal(await page.locator('[data-booking-form] [data-submit]').isHidden(), true, '못 읽음: 예약하기 감춤');
+  assert.equal(await page.locator('[data-booking-form] [data-event-fail] [data-center-phone-link]').isVisible(), true, '못 읽음: 센터 전화 걸기');
   const retry = page.locator('[data-booking-form] [data-event-retry]');
   assert.equal(await retry.isVisible(), true, '다시 불러오기 단추가 보임');
   assert.ok(((await retry.boundingBox())?.height ?? 0) >= 44, '다시 불러오기 단추 높이 44px 이상');
@@ -306,6 +313,8 @@ test('설명회 참석: 목록 조회가 실패하면 0건 안내가 아니라 �
   await page.waitForFunction(() => /1건/.test(document.querySelector('[data-event-status]')?.textContent ?? ''));
   assert.equal(captured.eventGets, before + 1, '누르면 한 번 더 조회');
   assert.equal(await retry.isHidden(), true, '불러온 뒤 단추가 숨음');
+  assert.equal(await page.locator('[data-booking-form] [name="student_name"]').isVisible(), true, '불러온 뒤 칸이 돌아옴');
+  assert.equal(await page.locator('[data-booking-form] [data-submit]').isVisible(), true, '불러온 뒤 예약하기가 돌아옴');
   assert.equal(await page.locator('[data-booking-form] [name="event_id"] option[value="00000000-0000-4000-8000-000000000031"]').count(), 1);
   await page.context().close();
 });
@@ -321,17 +330,74 @@ test('설명회 참석: 칸 차례가 센터 → 설명회(안내 "센터를 고
   await page.context().close();
 });
 
-test('설명회 참석: 예정된 설명회가 없으면 안내', async () => {
+test('설명회 참석: 예정된 일정이 없으면 이름 · 연락처를 적기 전에 안내 + 종류 바꾸기 단추, 아래 칸은 감추고 적던 값은 남는다(원장님 2026-12-18)', async () => {
   const page = await open();
   await mockSupabase(page, { events: [] });
-  await page.goto(`${BASE}/reserve/?center=songdo&type=event`);
-  await page.waitForFunction(() => /신청할 수 있는 설명회·간담회가 없습니다/.test(document.querySelector('[data-event-status]')?.textContent ?? ''));
-  assert.equal(await page.locator('[data-booking-form] [name="event_id"]').isDisabled(), true);
+  await page.goto(`${BASE}/reserve/?center=songdo&type=test`);
+  const form = '[data-booking-form]';
+  await page.fill(`${form} [name="student_name"]`, '홍길동');
+  await page.selectOption(`${form} [name="grade"]`, '초2');
+  await page.selectOption(`${form} [name="kind"]`, 'event');
+  await page.waitForFunction(() => /없습니다/.test(document.querySelector('[data-event-status]')?.textContent ?? ''));
+  assert.equal(await page.locator(`${form} [data-event-status]`).textContent(), '지금 신청할 수 있는 설명회·간담회·행사가 없습니다. 진단 테스트나 상담으로 예약해 주세요.');
+  assert.equal(await page.locator(`${form} [name="event_id"]`).isDisabled(), true);
+  const switches = page.locator(`${form} [data-event-empty] [data-switch-kind]`);
+  assert.deepEqual(await switches.allTextContents().then((t) => t.map((s) => s.trim())), ['진단 테스트 예약', '상담 예약']);
+  for (const b of await switches.all()) assert.ok(((await b.boundingBox())?.height ?? 0) >= 44, '단추 높이 44px 이상');
+  for (const name of ['student_name', 'school', 'grade', 'parent_phone', 'privacy_agreed']) {
+    assert.equal(await page.locator(`${form} [name="${name}"]`).isHidden(), true, `0건: ${name} 칸 감춤`);
+  }
+  assert.equal(await page.locator(`${form} [data-submit]`).isHidden(), true, '0건: 예약하기 감춤');
+  assert.equal(await page.locator(`${form} [data-event-fail]`).isHidden(), true, '0건은 못 읽음 안내가 아님');
   assert.equal(
-    await page.locator('[data-booking-form] [name="kind"] option[value="event"]').textContent(),
-    '설명회·간담회 참석',
-    '예약 종류 이름(원장님 결정 2026-12-07)',
+    await page.locator(`${form} [name="kind"] option[value="event"]`).textContent(),
+    '설명회·간담회·행사 참석',
+    '예약 종류 이름(원장님 결정 2026-12-07 · 2026-12-18 행사 더함)',
   );
+  // [상담 예약] → 같은 양식에서 상담으로, 센터 · 적던 값은 그대로, 초점은 예약 종류 칸
+  await switches.filter({ hasText: '상담 예약' }).click();
+  assert.equal(await page.locator(`${form} [name="kind"]`).inputValue(), 'consult');
+  assert.equal(await activeName(page), 'kind');
+  assert.equal(await page.locator(`${form} [name="center_id"]`).inputValue(), 'songdo', '고른 센터 유지');
+  assert.equal(await page.locator(`${form} [name="student_name"]`).inputValue(), '홍길동', '적던 이름 남음');
+  assert.equal(await page.locator(`${form} [name="grade"]`).inputValue(), '초2', '고른 학년 남음');
+  for (const name of ['student_name', 'parent_phone', 'method', 'preferred_date']) {
+    assert.equal(await page.locator(`${form} [name="${name}"]`).isVisible(), true, `상담: ${name} 칸 돌아옴`);
+  }
+  assert.equal(await page.locator(`${form} [data-submit]`).isVisible(), true);
+  assert.equal(await page.locator(`${form} [name="preferred_date"]`).isVisible(), true);
+  // 다시 설명회 참석(같은 센터, 이미 불러온 0건) → 다시 감춤, 진단 테스트로 바꾸면 과목 칸까지 돌아옴
+  await page.selectOption(`${form} [name="kind"]`, 'event');
+  assert.equal(await page.locator(`${form} [data-submit]`).isHidden(), true, '같은 센터로 돌아와도 0건이면 감춤');
+  await switches.filter({ hasText: '진단 테스트 예약' }).click();
+  assert.equal(await page.locator(`${form} [name="kind"]`).inputValue(), 'test');
+  assert.equal(await page.locator(`${form} [name="subject"]`).isVisible(), true);
+  assert.equal(await page.locator(`${form} [name="method"]`).isHidden(), true, '진단 테스트에 상담 방식은 숨은 채');
+  assert.equal(await page.locator(`${form} [data-submit]`).isVisible(), true);
+  await page.context().close();
+});
+
+test('설명회 참석: 0건인 센터에서 일정이 있는 센터로 바꾸면 칸이 돌아온다(원장님 2026-12-18)', async () => {
+  const page = await open();
+  const id = '00000000-0000-4000-8000-000000000041';
+  await mockSupabase(page, { events: [] });
+  await page.route('**/rest/v1/events**', (route) =>
+    new URL(route.request().url()).searchParams.get('or')?.includes('cheongna')
+      ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([{ id, kind: 'other', title: '가짜 행사', event_at: '2099-01-16T05:00:00Z', ends_at: null, center_id: 'cheongna', location: null, target: null, apply_until: null, is_visible: true, is_closed: false }]) })
+      : route.fallback(),
+  );
+  await page.goto(`${BASE}/reserve/?center=songdo&type=event`);
+  const form = '[data-booking-form]';
+  await page.waitForFunction(() => /없습니다/.test(document.querySelector('[data-event-status]')?.textContent ?? ''));
+  assert.equal(await page.locator(`${form} [data-submit]`).isHidden(), true);
+  await page.selectOption(`${form} [name="center_id"]`, 'cheongna');
+  await page.waitForFunction(() => /1건/.test(document.querySelector('[data-event-status]')?.textContent ?? ''));
+  assert.equal(await page.locator(`${form} [data-submit]`).isVisible(), true, '일정이 있는 센터: 예약하기 돌아옴');
+  assert.equal(await page.locator(`${form} [name="student_name"]`).isVisible(), true);
+  assert.equal(await page.locator(`${form} [data-event-empty]`).isHidden(), true);
+  assert.match((await page.locator(`${form} [name="event_id"] option`).nth(1).textContent()) ?? '', /^행사 · /, '행사도 종류가 앞에');
+  await page.selectOption(`${form} [name="event_id"]`, id);
+  assert.equal(await page.locator(`${form} [data-event-pick-target]`).isHidden(), true, '대상이 없으면 대상 줄 숨김');
   await page.context().close();
 });
 
@@ -372,7 +438,7 @@ test('설명회 참석: 주소(event=)의 일정이 마감 · 끝남 · 없음�
     { id: '00000000-0000-4000-8000-000000000022', title: '가짜 마감', event_at: '2099-12-13T05:00:00Z', center_id: null, apply_until: null, is_visible: true, is_closed: true },
     { id: '00000000-0000-4000-8000-000000000023', title: '가짜 신청 지남', event_at: '2099-12-14T05:00:00Z', center_id: null, apply_until: '2000-01-01T00:00:00Z', is_visible: true, is_closed: false },
   ];
-  const line = '주소에 담긴 설명회·간담회는 이 센터에서 지금 신청할 수 없습니다(신청 마감 · 끝남 · 공개 끝남).';
+  const line = '주소에 담긴 설명회·간담회·행사는 이 센터에서 지금 신청할 수 없습니다(신청 마감 · 끝남 · 공개 끝남).';
   for (const id of ['00000000-0000-4000-8000-000000000022', '00000000-0000-4000-8000-000000000023', '00000000-0000-4000-8000-0000000000ff']) {
     const page = await open();
     await mockSupabase(page, { events });
@@ -382,7 +448,7 @@ test('설명회 참석: 주소(event=)의 일정이 마감 · 끝남 · 없음�
     assert.equal(await page.locator('[data-booking-form] [name="event_id"]').inputValue(), '', `${id}: 골라지지 않음`);
     const status = (await page.locator('[data-event-status]').textContent()) ?? '';
     assert.ok(status.startsWith(line), `${id}: 안내 없음 — ${status}`);
-    assert.match(status, /설명회·간담회 1건$/);
+    assert.match(status, /설명회·간담회·행사 1건$/);
     if (id.endsWith('22')) await page.screenshot({ path: 'reports/forms-event-direct-closed-360.png', fullPage: true });
     await page.context().close();
   }
@@ -521,7 +587,7 @@ test('세 예약 화면: 종류마다 보이는 칸 이름 목록 · 순서 · �
   assert.ok(!seen.test['/'].labels.includes('궁금한 점'), '궁금한 점 글 칸은 없앰');
   // 보이는 칸 = 동의문 수집 항목(채점 #151): 보이는 칸 이름 전체에서 개인정보가 아닌 칸(예약 내용 고르기)만 빼고 나머지를 모두 견준다.
   // 양식에 개인정보 칸이 새로 생기면(동의문을 고치지 않으면) 여기서 떨어진다. "(선택)" 표시 칸은 선택 줄로.
-  const NOT_PERSONAL = new Set(['예약 종류', '센터', '과목', '상담 방식', '설명회·간담회 선택']);
+  const NOT_PERSONAL = new Set(['예약 종류', '센터', '과목', '상담 방식', '설명회·간담회·행사 선택']);
   /** 희망 날짜 · 희망 시간 두 칸은 동의문에서 "희망 날짜·시간" 한 항목 */
   const merge = (names: string[]) => {
     const out: string[] = [];
@@ -544,7 +610,7 @@ test('세 예약 화면: 종류마다 보이는 칸 이름 목록 · 순서 · �
     }
   }
   assert.ok(seen.test['/'].otherShown, '기타를 고르면 한 줄 글 칸이 보인다');
-  assert.ok(seen.event['/'].labels.includes('설명회·간담회 선택') && !seen.event['/'].labels.includes('희망 날짜'));
+  assert.ok(seen.event['/'].labels.includes('설명회·간담회·행사 선택') && !seen.event['/'].labels.includes('희망 날짜'));
 });
 
 /**

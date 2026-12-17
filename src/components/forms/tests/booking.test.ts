@@ -255,7 +255,7 @@ test('설명회 조회: 센터 + 통합, 공개 · 마감 아님 · 신청 마�
   const seen: string[] = [];
   const now = new Date('2026-12-01T00:00:00Z');
   const rows = [
-    { id: 'e1', title: '설명회', event_at: '2026-12-06T05:00:00Z', ends_at: '2026-12-06T06:30:00Z', center_id: null, location: '세미나실', apply_until: null, is_visible: true, is_closed: false },
+    { id: 'e1', kind: 'other', title: '설명회', event_at: '2026-12-06T05:00:00Z', ends_at: '2026-12-06T06:30:00Z', center_id: null, location: '세미나실', target: '초1~초3 학부모', apply_until: null, is_visible: true, is_closed: false },
     // 신청 마감이 지남 → 뺀다
     { id: 'e2', title: '지난 신청', event_at: '2026-12-08T05:00:00Z', center_id: 'songdo', apply_until: '2026-11-30T14:59:00Z', is_visible: true, is_closed: false },
     // 마감 누름(DB 조건이 빠진 응답이어도 화면에서 한 번 더 거른다)
@@ -271,8 +271,10 @@ test('설명회 조회: 센터 + 통합, 공개 · 마감 아님 · 신청 마�
   };
   const client = { from: (t: string) => (seen.push(`from:${t}`), chain) };
   assert.deepEqual(await fetchUpcomingEvents(client as never, 'songdo', now), [
-    { id: 'e1', title: '설명회', event_at: '2026-12-06T05:00:00Z', center_id: null, ends_at: '2026-12-06T06:30:00Z', location: '세미나실' },
+    { id: 'e1', kind: 'other', title: '설명회', event_at: '2026-12-06T05:00:00Z', center_id: null, ends_at: '2026-12-06T06:30:00Z', location: '세미나실', target: '초1~초3 학부모' },
   ]);
+  // 종류(고르기 칸 앞) · 대상(고른 일정 줄)을 함께 읽는다 — 둘 다 방문자 공개 칸(post-event EVENT_PUBLIC_COLUMNS)
+  assert.ok(seen.some((s) => s.startsWith('select:') && s.split(/[:,]/).includes('kind') && s.split(/[:,]/).includes('target')), '종류 · 대상 칸을 읽는다');
   assert.ok(seen.includes('from:events'));
   assert.ok(seen.includes('eq:is_visible=true') && seen.includes('eq:is_closed=false'));
   assert.ok(!seen.some((s) => /capacity|select:\*/.test(s)), '정원 · 전체 칸을 고르지 않는다');
@@ -307,6 +309,15 @@ test('설명회 고르기 칸 글자 · 고른 설명회 줄: 사이트 날짜 �
   const IN_2026 = '2026-12-15T00:00:00Z';
   assert.equal(plain(eventLabel(ev, IN_2027)), '1월 16일(토) 14:00–15:30 · [가짜] 초등 학부모 설명회');
   assert.equal(plain(eventLabel(ev, IN_2026)), '2027년 1월 16일(토) 14:00–15:30 · [가짜] 초등 학부모 설명회');
+  // 종류가 있으면 맨 앞(원장님 2026-12-18): 설명회 · 간담회 · 행사
+  assert.equal(plain(eventLabel({ ...ev, kind: 'briefing' }, IN_2027)), '설명회 · 1월 16일(토) 14:00–15:30 · [가짜] 초등 학부모 설명회');
+  assert.equal(plain(eventLabel({ ...ev, kind: 'meeting' }, IN_2027)).split(' · ')[0], '간담회');
+  assert.equal(plain(eventLabel({ ...ev, kind: 'other' }, IN_2027)).split(' · ')[0], '행사');
+  // 대상: 있으면 "대상: …", 없거나 빈 글이면 null
+  assert.equal(eventPickText({ ...ev, target: '[가짜] 초1~초3 학부모' }, IN_2027).target, '대상: [가짜] 초1~초3 학부모');
+  assert.equal(eventPickText({ ...ev, target: null }, IN_2027).target, null);
+  assert.equal(eventPickText({ ...ev, target: '  ' }, IN_2027).target, null);
+  assert.equal(eventPickText(ev, IN_2027).target, null);
   for (const now of [IN_2026, IN_2027]) {
     const pick = eventPickText(ev, now);
     assert.equal(pick.title, '[가짜] 초등 학부모 설명회');
