@@ -1,0 +1,121 @@
+---
+/**
+ * 입시정보 화면 맨 위 "← {센터}로 돌아가기" 줄(원장님 결정 2026-12-18). 센터에서 들어왔을 때만 보인다 — 고르는 규칙은 from-center.ts.
+ * 줄은 처음엔 숨겨 두고, 바로 뒤 스크립트가 첫 그리기 전에(동기) 보이게 한다 — 늦게 나타나 아래를 밀지 않는다(CLS 0).
+ * 자바스크립트가 없으면 줄이 없다(통합 화면 그대로).
+ */
+import { getCenters } from '../../lib/centers';
+import { centerBackLabels, FROM_CENTER_KEY } from './from-center.ts';
+
+interface Props {
+  /** list: 목록 머리(PageHead)와 같은 왼쪽 끝 · post: 글 화면 읽기 폭(PostArticle .post__head)과 같은 왼쪽 끝 */
+  align?: 'list' | 'post';
+}
+
+const { align = 'list' } = Astro.props;
+const labels = centerBackLabels(await getCenters());
+---
+
+<div class:list={['container', 'from-center', `from-center--${align}`]} data-from-center data-centers={JSON.stringify(labels)} data-key={FROM_CENTER_KEY} hidden>
+  <p class="from-center__in">
+    <a class="from-center__link" href="/" data-from-center-link><span aria-hidden="true">←</span><span data-from-center-text></span></a>
+  </p>
+</div>
+<script is:inline>
+  (function () {
+    var box = document.currentScript && document.currentScript.previousElementSibling;
+    if (!box) return;
+    var labels = JSON.parse(box.getAttribute('data-centers') || '{}');
+    var key = box.getAttribute('data-key');
+    var has = function (id) {
+      return typeof id === 'string' && Object.prototype.hasOwnProperty.call(labels, id);
+    };
+    var store = null;
+    try {
+      store = window.sessionStorage;
+    } catch (e) {
+      store = null;
+    }
+    var id = null;
+    var ref = null;
+    try {
+      ref = document.referrer ? new URL(document.referrer) : null;
+    } catch (e) {
+      ref = null;
+    }
+    if (ref && ref.origin === location.origin) {
+      var first = ref.pathname.split('/')[1];
+      if (has(first)) id = first;
+      else if (ref.pathname.indexOf('/admission/') === 0 && store) id = store.getItem(key);
+    }
+    if (!has(id)) id = null;
+    try {
+      if (store && id) store.setItem(key, id);
+      else if (store) store.removeItem(key);
+    } catch (e) {
+      // 기억하지 못해도 이 화면의 줄은 그린다
+    }
+    if (!id) return;
+    box.querySelector('[data-from-center-link]').setAttribute('href', '/' + id + '/');
+    box.querySelector('[data-from-center-text]').textContent = labels[id] + ' 돌아가기';
+    box.hidden = false;
+    document.documentElement.setAttribute('data-from-center', id);
+  })();
+</script>
+
+<script>
+  import { linkReserveToCenter } from './from-center.ts';
+
+  const center = document.documentElement.getAttribute('data-from-center');
+  if (center) linkReserveToCenter(center);
+</script>
+
+<style>
+  .from-center {
+    padding-top: 8px;
+  }
+
+  /* 글 화면: 글 덩어리(.post 960px · 읽기 폭 --measure)와 같은 왼쪽 끝 */
+  .from-center--post {
+    max-width: calc(960px + var(--gutter) * 2);
+  }
+
+  .from-center--post .from-center__in {
+    max-width: var(--measure);
+    margin-right: auto;
+    margin-left: auto;
+  }
+
+  /* 줄이 보일 때는 아래 제목 머리 위 여백을 줄인다(줄이 제목에 붙어 보이게). 첫 그리기 전에 정해져 밀림이 없다 */
+  .from-center:not([hidden]) ~ :global(.page-head),
+  .from-center:not([hidden]) ~ :global(.post) {
+    padding-top: 16px;
+  }
+
+  @media (min-width: 1024px) {
+    .from-center:not([hidden]) ~ :global(.page-head),
+    .from-center:not([hidden]) ~ :global(.post) {
+      padding-top: 32px;
+    }
+  }
+
+  .from-center[hidden] {
+    display: none;
+  }
+
+  .from-center__link {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    min-height: var(--tap);
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--c-ink);
+    text-decoration: none;
+  }
+
+  .from-center__link:hover span:last-child {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+</style>

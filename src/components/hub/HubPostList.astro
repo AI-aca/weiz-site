@@ -6,6 +6,7 @@
 import HubLayout from '../../layouts/HubLayout.astro';
 import PageHead from '../common/PageHead.astro';
 import PostList from '../posts/PostList.astro';
+import FromCenterBack from './FromCenterBack.astro';
 import { BRAND } from '../../lib/site';
 import { centerCountWord, getCenters } from '../../lib/centers';
 import { hubScopeLabel } from '../../lib/scope-label';
@@ -31,6 +32,8 @@ const description =
 ---
 
 <HubLayout title={`${label} | ${BRAND}`} description={description}>
+  {/* 센터에서 들어왔으면 "← {센터}로 돌아가기" 줄(FromCenterBack · from-center.ts, 원장님 결정 2026-12-18) */}
+  {type === 'admission' && <FromCenterBack />}
   <PageHead title={label} kicker={hubScopeLabel(centers.length)} />
   <PostList
     scope={scope}
