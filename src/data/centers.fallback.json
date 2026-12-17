@@ -6,7 +6,10 @@
     "address": "인천 연수구 신송로 153 마란츠 7층",
     "phone": "032-831-1552 / 1553",
     "hours": "화–금 · 토 운영 (일 · 월 정기휴무)",
-    "map_url": "https://map.naver.com/p/entry/place/20264401"
+    "map_url": "https://map.naver.com/p/entry/place/20264401",
+    "corp_name": "주식회사 송도와이즈만영재교육학원",
+    "ceo_name": "박영옥",
+    "biz_no": "131-86-65295"
   },
   {
     "id": "cheongna",
@@ -15,7 +18,10 @@
     "address": "인천 서구 청라루비로 99 대우메디피아 8층",
     "phone": "032-716-6060",
     "hours": "매일 운영 (월–일)",
-    "map_url": "https://map.naver.com/p/entry/place/85131467"
+    "map_url": "https://map.naver.com/p/entry/place/85131467",
+    "corp_name": "주식회사 와이즈만교육",
+    "ceo_name": "이재명",
+    "biz_no": "599-81-02230"
   },
   {
     "id": "baegot",
@@ -24,7 +30,10 @@
     "address": "경기 시흥시 배곧4로 30 배곧타운1 3층",
     "phone": "031-434-9425",
     "hours": "월–금 · 토 운영 (일 정기휴무)",
-    "map_url": "https://map.naver.com/p/entry/place/1770990091"
+    "map_url": "https://map.naver.com/p/entry/place/1770990091",
+    "corp_name": "배곧와이즈만영재교육학원",
+    "ceo_name": "박영옥",
+    "biz_no": "850-85-03239"
   },
   {
     "id": "gimpo",
@@ -33,7 +42,10 @@
     "address": "경기 김포시 김포한강11로 133 중앙프라자 7층",
     "phone": "031-996-5880",
     "hours": "화–금 · 토 운영 (일 · 월 정기휴무)",
-    "map_url": "https://map.naver.com/p/entry/place/38300987"
+    "map_url": "https://map.naver.com/p/entry/place/38300987",
+    "corp_name": "한강와이즈만영재교육학원",
+    "ceo_name": "박영옥",
+    "biz_no": "891-85-00247"
   },
   {
     "id": "sanbon",
