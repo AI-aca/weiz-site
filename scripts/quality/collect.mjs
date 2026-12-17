@@ -55,6 +55,7 @@ export const STEPS = [
   { id: 'posts-e2e', cmd: ['node', '--test', 'src/components/posts/tests/posts.e2e.mjs'] },
   { id: 'center-fake', cmd: ['node', '--test', 'src/components/center/tests/fake-data.test.mjs'] },
   { id: 'hub-e2e', cmd: ['node', '--test', 'src/components/hub/tests/hub.e2e.mjs'] },
+  { id: 'from-center-e2e', cmd: ['node', '--test', '--test-concurrency=1', 'src/components/hub/tests/from-center.e2e.mjs'] },
   { id: 'admin-mock', cmd: ['node', 'src/lib/admin/__tests__/admin-mock.e2e.mjs'], env: { PUBLIC_SUPABASE_URL: FAKE_URL } },
   { id: 'editor-e2e', cmd: ['node', 'src/lib/admin/__tests__/editor.e2e.mjs'], env: { PUBLIC_SUPABASE_URL: FAKE_URL } },
   { id: 'forms-e2e', cmd: ['node', '--test', 'src/components/forms/tests/forms.e2e.ts'], env: { WEIZ_BASE: `http://127.0.0.1:${FORMS_PORT}` }, server: true },

@@ -195,6 +195,8 @@ async function planSteps(ports) {
       { name: 'reserve-e2e', label: '공지 종류 칩 · 센터 카드 규격 · 창 안 예약 시험', cmd: t('src/components/posts/tests/reserve.e2e.mjs'), ...fake },
       { name: 'center-fake', label: '센터 가짜 데이터 시험', cmd: t('src/components/center/tests/fake-data.test.mjs'), ...fake },
       { name: 'hub-e2e', label: '합격 실적 · 설명회 시험', cmd: t('src/components/hub/tests/hub.e2e.mjs'), ...fake },
+      // 센터에서 들어온 입시정보 화면의 돌아가기 줄 · 예약 센터 잇기(원장님 결정 2026-12-18) — hub-e2e 와 차례로 돌므로 같은 포트를 쓴다
+      { name: 'from-center-e2e', label: '센터에서 들어온 입시정보 시험', cmd: t('src/components/hub/tests/from-center.e2e.mjs'), env: { FROM_CENTER_PORT: String(ports.HUB_PORT) }, ...fake },
       { name: 'results-board', label: '실적 숫자판 배치 시험', cmd: t('src/components/hub/tests/results-board.e2e.mjs'), ...fake },
       adminMock,
       adminSame,
