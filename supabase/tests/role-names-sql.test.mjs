@@ -3,12 +3,15 @@
  *   - 시험 SQL(supabase/tests/role-names-test.sql)의 본문과 글자 그대로 같은지
  *   - 함수 정의 넷이 저장소 원본(review-flow.sql · event-notice.sql · result-entries.sql 의 마지막 정의)과 raise exception 줄의 글자만 다른지
  *     (되돌림은 원본과 글자 그대로 같은지) — 동작 · 권한 · search_path 그대로
- *   - 적용 전 · 뒤 md5 대조 값이 머리말 · 확인 블록에서 같은지
- * 를 본다. SQL 실행 시험은 role-names-test.sql(DB 에서 — 2026-12-18 PGlite 에서 schema.sql + result-entries.sql 위에 64건 일치).
+ *   - 적용 전 · 뒤 md5 대조 값이 머리말 · 확인 블록에서 같은지(알려진 옛 값 = 저장소 옛 값 + 운영 옛 값)
+ *   - 운영 본문(2026-12-18 총괄 읽기 전용 대조, 시험 SQL 80xx 의 fixture)이 머리말 운영 옛 값과 같은 md5 이고, 주석 · 빈 줄을 빼면
+ *     저장소 옛 본문과 같으며 새 본문과는 raise exception 줄의 역할 이름만 다른지
+ * 를 본다. SQL 실행 시험은 role-names-test.sql(DB 에서 — 2026-12-18 PGlite 에서 schema.sql + result-entries.sql 위에 123건 일치).
  * 실행: node --test supabase/tests/role-names-sql.test.mjs
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -57,6 +60,10 @@ test('묶음 RN 본문 · 되돌림 본문이 시험 SQL(적용 · 다시 적용
   assert.equal(between(TEST, '-- ---- 묶음 RN 본문 시작 ----\n', '-- ---- 묶음 RN 본문 끝 ----', '시험 적용'), BODY);
   assert.equal(between(TEST, '-- ---- 묶음 RN 본문 다시 시작 ----\n', '-- ---- 묶음 RN 본문 다시 끝 ----', '시험 다시 적용'), BODY);
   assert.equal(between(TEST, '-- ---- 되돌림 RN 본문 시작 ----\n', '-- ---- 되돌림 RN 본문 끝 ----', '시험 되돌림'), REVERT);
+  // 운영 본문 위(80xx~87xx)에서도 같은 본문
+  assert.equal(between(TEST, '-- ---- 묶음 RN 본문 운영 시작 ----\n', '-- ---- 묶음 RN 본문 운영 끝 ----', '운영 적용'), BODY);
+  assert.equal(between(TEST, '-- ---- 묶음 RN 본문 운영 다시 시작 ----\n', '-- ---- 묶음 RN 본문 운영 다시 끝 ----', '운영 다시 적용'), BODY);
+  assert.equal(between(TEST, '-- ---- 되돌림 RN 본문 운영 시작 ----\n', '-- ---- 되돌림 RN 본문 운영 끝 ----', '운영 되돌림'), REVERT);
 });
 
 test('함수 정의 넷: 되돌림은 저장소 원본 그대로, 묶음은 raise exception 줄의 역할 이름만 다르다(동작 · search_path · security 그대로)', () => {
@@ -92,7 +99,7 @@ test('함수 정의 넷: 되돌림은 저장소 원본 그대로, 묶음은 rais
   }
 });
 
-test('md5 대조: 적용은 옛 값 또는 새 값에서만, 되돌림은 그 반대. 머리말 값과 확인 블록 값이 같고 다르면 55000 으로 멈춘다', () => {
+test('md5 대조: 적용 · 되돌림 모두 알려진 값(저장소 옛 값 · 운영 옛 값 · 새 값)에서만. 머리말 값과 확인 블록 값이 같고 모르면 55000 으로 멈춘다', () => {
   const vals = (label) => {
     const line = SRC.split('\n').find((l) => l.startsWith(`--     ${label}  `));
     assert.ok(line, label);
@@ -100,14 +107,19 @@ test('md5 대조: 적용은 옛 값 또는 새 값에서만, 되돌림은 그 �
   };
   const oldV = vals('옛 값');
   const newV = vals('새 값');
+  const prodV = vals('운영 옛 값');
   assert.equal(Object.keys(oldV).length, 4);
   assert.equal(Object.keys(newV).length, 4);
+  // 2026-12-18 총괄 읽기 전용 대조: 운영에서 저장소와 다른 두 함수
+  assert.deepEqual(prodV, { posts_guard: '01cbd6aa6f371a955cc25beb942736a7', results_guard: '5325eaf35cd33d7a788e7d50a04102b0' });
   for (const [name] of FUNCS) {
     assert.notEqual(oldV[name], newV[name]);
-    assert.ok(BODY.includes(`('${name}', '${oldV[name]}', '${newV[name]}')`), `${name} 적용 전 확인`);
+    const known = [oldV[name], ...(prodV[name] ? [prodV[name]] : []), newV[name]].map((v) => `'${v}'`).join(', ');
+    assert.ok(BODY.includes(`('${name}', array[${known}])`), `${name} 적용 전 확인`);
     assert.ok(BODY.includes(`('${name}', '${newV[name]}')`), `${name} 적용 뒤 확인`);
-    assert.ok(REVERT.includes(`('${name}', '${newV[name]}', '${oldV[name]}')`), `${name} 되돌리기 전 확인`);
+    assert.ok(REVERT.includes(`('${name}', array[${known}])`), `${name} 되돌리기 전 확인`);
     assert.ok(REVERT.includes(`('${name}', '${oldV[name]}')`), `${name} 되돌린 뒤 확인`);
+    if (prodV[name]) assert.ok(TEST.includes(`public._rn_md5('${name}') = '${prodV[name]}'`), `${name} 운영 옛 값 시험`);
     assert.ok(TEST.includes(`public._rn_md5('${name}') = '${oldV[name]}'`) && TEST.includes(`public._rn_md5('${name}') = '${newV[name]}'`), name);
   }
   assert.ok(BODY.startsWith('do $rn$') && REVERT.startsWith('do $rn$'), '맨 앞이 확인 블록');
@@ -128,4 +140,51 @@ test('머리말 · 시험: 운영 DB 미적용, 한 거래, 시험은 저장하�
   assert.ok(TEST.includes("'ROLE_NAMES_TEST total=%s mismatches=%s%s'"));
   for (const m of TEST.matchAll(/@([\w.-]+)'/g)) assert.equal(m[1], 'example.invalid');
   for (const m of TEST.matchAll(/'(\[가짜\][^']*|가나다)'/g)) assert.ok(m[1].startsWith('[가짜]') || m[1] === '가나다');
+});
+
+/** 함수 본문(달러 따옴표 안)만, 주석(-- 부터 줄 끝, 따옴표 밖) · 줄 끝 공백 · 빈 줄을 뺀 줄들 */
+function execLines(def) {
+  const tag = /\bas (\$\w*\$)/i.exec(def)[1];
+  const open = def.indexOf(tag) + tag.length;
+  const body = def.slice(open, def.indexOf(tag, open));
+  return body
+    .split('\n')
+    .map((line) => {
+      let q = false;
+      for (let i = 0; i < line.length; i += 1) {
+        if (line[i] === "'") q = !q;
+        else if (!q && line[i] === '-' && line[i + 1] === '-') return line.slice(0, i).trimEnd();
+      }
+      return line.trimEnd();
+    })
+    .filter((line) => line.trim() !== '');
+}
+
+test('운영 본문(2026-12-18 읽기 전용 대조 fixture): md5 = 운영 옛 값, 주석 · 빈 줄을 빼면 저장소 옛 본문과 같고 새 본문과는 raise exception 역할 이름만 다르다', () => {
+  const fixture = between(TEST, '-- ---- 운영 본문 2026-12-18 시작 ----\n', '-- ---- 운영 본문 2026-12-18 끝 ----', '운영 본문');
+  const defs = fixture.split(/;\n(?=CREATE OR REPLACE FUNCTION|$)/).map((d) => d.trim()).filter(Boolean);
+  assert.equal(defs.length, 2);
+  const prodLine = SRC.split('\n').find((l) => l.startsWith('--     운영 옛 값  '));
+  for (const def of defs) {
+    const name = /^CREATE OR REPLACE FUNCTION public\.(\w+)\(\)/.exec(def)[1];
+    const want = new RegExp(`${name} ([0-9a-f]{32})`).exec(prodLine)[1];
+    // pg_get_functiondef 원문(끝 줄바꿈 포함)의 md5 — 시험 SQL 은 원문 뒤에 ";" 를 붙여 실행한다
+    assert.equal(createHash('md5').update(`${def}\n`).digest('hex'), want, `${name} 운영 원문 md5`);
+    const prod = execLines(def);
+    const repoOld = execLines(fnDefs(REVERT, name)[0]);
+    const repoNew = execLines(fnDefs(BODY, name)[0]);
+    assert.deepEqual(prod, repoOld, `${name}: 운영 본문과 저장소 옛 본문의 실행되는 줄이 다르다`);
+    assert.equal(prod.length, repoNew.length);
+    let changed = 0;
+    prod.forEach((line, i) => {
+      if (line === repoNew[i]) return;
+      changed += 1;
+      assert.match(line, /^\s*raise exception '/, `${name} raise exception 밖이 다름: ${line}`);
+      assert.equal(SWAP.reduce((t, [x, y]) => t.split(x).join(y), line), repoNew[i]);
+    });
+    assert.ok(changed >= 1);
+    // 운영 원문에는 주석 줄이 없고, 저장소 옛 본문에는 있다(되돌리면 주석이 붙는 차이)
+    assert.equal(/^\s*--/m.test(def), false);
+    assert.equal(/^\s*--/m.test(fnDefs(REVERT, name)[0]), true);
+  }
 });
