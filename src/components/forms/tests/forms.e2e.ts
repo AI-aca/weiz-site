@@ -107,7 +107,7 @@ test('키보드만으로 예약 제출 → 접수 완료 화면', async () => {
   await tabTo(page, `${form} [name="school"]`);
   await page.keyboard.type(LIVE ? '[테스트]' : '송도중');
   await tabTo(page, `${form} [name="grade"]`);
-  for (let i = 0; i < 4; i += 1) await page.keyboard.press('ArrowDown'); // 선택 → 초4 → 초5 → 초6 → 중1
+  for (let i = 0; i < 7; i += 1) await page.keyboard.press('ArrowDown'); // 선택 → 초1 … 초6 → 중1(학년 초1~고1, 2026-12-18)
   await tabTo(page, `${form} [name="parent_phone"]`);
   await page.keyboard.type(LIVE ? '010-0000-0000' : '010-1234-5678');
   await tabTo(page, `${form} [name="preferred_date"]`);

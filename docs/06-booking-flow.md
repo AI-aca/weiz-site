@@ -21,7 +21,7 @@
 | 설명회 선택 | event_id | select | kind=event일 때 ● | 다가오는 `events` 목록. 센터를 고른 뒤 그 센터 + 통합 일정을 불러온다(칸은 센터 · 과목 뒤). 조회 실패는 0건과 나눠 "설명회·간담회 일정을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요." + [다시 불러오기], 0건은 "신청할 수 있는 설명회·간담회가 없습니다" |
 | 상담 방식 | method | select | (consult일 때) | `visit` / `phone` |
 | 학생 이름 | student_name | text | ● | 2~20자 |
-| 학교 · 학년 | school, grade | text / select | ● | 학교명 자유 입력, 학년 select(초4~중3, 고1) |
+| 학교 · 학년 | school, grade | text / select | ● | 학교명 자유 입력, 학년 select(초1~초6, 중1~중3, 고1 — 원장님 결정 2026-12-18 "초1부터 고1까지", 예전 초4~고1). 예약함은 받은 글자 그대로 보이고 내려받는다(학년 거르기 없음) |
 | 학부모 연락처 | parent_phone | tel | ● | `inputmode="tel" autocomplete="tel"`, 숫자만 저장 `01012345678` |
 | 희망 날짜 | preferred_date | date | ● | 오늘 이후, 일요일 선택 시 안내 |
 | 희망 시간 | preferred_time | select | ● | 평일 14–16 / 16–18 / 18–20 / 토 오전 / 토 오후 (센터별 다르면 `centers.hours` 기반으로 확장) |

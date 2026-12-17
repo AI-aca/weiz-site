@@ -32,8 +32,11 @@ export const METHOD_OPTIONS: readonly { value: ConsultMethod; label: string }[] 
   { value: 'phone', label: '전화 상담' },
 ];
 
-/** 학년(docs/06: 초4~중3, 고1). 저장 값과 화면 글자가 같다. */
-export const GRADE_OPTIONS: readonly string[] = ['초4', '초5', '초6', '중1', '중2', '중3', '고1'];
+/**
+ * 학년(docs/06: 초1~고1). 저장 값과 화면 글자가 같다.
+ * 원장님 결정 2026-12-18 "우리 센터들은 초1부터 고1까지 폭넓게 선택할 수 있어야 해요"(예전 초4~고1).
+ */
+export const GRADE_OPTIONS: readonly string[] = ['초1', '초2', '초3', '초4', '초5', '초6', '중1', '중2', '중3', '고1'];
 
 /** 희망 시간(docs/06). 저장 값과 화면 글자가 같다. 센터별로 다르면 centers.hours 기반으로 확장한다. */
 export const TIME_OPTIONS: readonly string[] = [

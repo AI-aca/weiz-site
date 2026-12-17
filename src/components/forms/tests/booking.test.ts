@@ -9,6 +9,7 @@ import {
   eventPickText,
   fetchUpcomingEvents,
   formatInterest,
+  GRADE_OPTIONS,
   TIME_OPTIONS,
   parseInterest,
   INTEREST_OPTIONS,
@@ -65,6 +66,12 @@ test('일요일 판정', () => {
 
 test('예약 검증: 올바른 입력은 오류 없음', () => {
   assert.deepEqual(validateInquiry(base, TODAY, CENTERS), {});
+});
+
+test('예약 검증: 학년은 초1부터 고1까지(원장님 결정 2026-12-18), 고2 · 고3 · 빈 값은 오류', () => {
+  assert.deepEqual(GRADE_OPTIONS, ['초1', '초2', '초3', '초4', '초5', '초6', '중1', '중2', '중3', '고1']);
+  for (const grade of ['초1', '초2', '초3', '고1']) assert.deepEqual(validateInquiry({ ...base, grade }, TODAY, CENTERS), {}, grade);
+  for (const grade of ['고2', '고3', '', '초0']) assert.ok(validateInquiry({ ...base, grade }, TODAY, CENTERS).grade, grade);
 });
 
 test('예약 검증: 필수 칸·형식 오류', () => {
