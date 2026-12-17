@@ -34,7 +34,13 @@
         "notice-admission-a",
         "notice-admission-b",
         "notice-admission-c"
-      ]
+      ],
+      "admission-gifted": ["admission-gifted-a", "admission-gifted-b"],
+      "admission-science": ["admission-science-a", "admission-science-b"],
+      "admission-special": ["admission-special-a", "admission-special-b"],
+      "admission-institute": ["admission-institute-a", "admission-institute-b"],
+      "admission-schedule": ["admission-schedule-a", "admission-schedule-b"],
+      "admission-strategy": ["admission-strategy-a", "admission-strategy-b"]
     },
     "story": "class",
     "categories": {
@@ -83,6 +89,18 @@
     "notice-admission-a": "",
     "notice-admission-b": "",
     "notice-admission-c": "",
+    "admission-gifted-a": "",
+    "admission-gifted-b": "",
+    "admission-science-a": "",
+    "admission-science-b": "",
+    "admission-special-a": "",
+    "admission-special-b": "",
+    "admission-institute-a": "",
+    "admission-institute-b": "",
+    "admission-schedule-a": "",
+    "admission-schedule-b": "",
+    "admission-strategy-a": "",
+    "admission-strategy-b": "",
     "story-analysis-b": "",
     "story-analysis-c": "",
     "story-honors-a": "",

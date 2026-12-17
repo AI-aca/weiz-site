@@ -79,6 +79,21 @@ export const IMAGES = [
   { name: 'notice-admission-a', v2: { file: 'ND-admission-a.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '빈 서류철(황동 걸쇠) · 봉투 · 무늬 없는 검은 펜 (입시정보)' },
   { name: 'notice-admission-b', v2: { file: 'ND-admission-b.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '황동 모래시계 · 큰 집게로 묶은 빈 서류 (입시정보)' },
   { name: 'notice-admission-c', v2: { file: 'ND-admission-c.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '황동 쟁반 위 남색 끈으로 묶은 빈 두루마리 셋 · 남색 가죽 서류첩 (입시정보)' },
+  // 입시정보 주제별 기본 사진(3:2, Item 159 2단계 — 원장님 1안 승인 2026-12-17). 대표 이미지 · 본문 표가 없는 입시정보 글을 제목 · 요약 · 본문 낱말로
+  // 여섯 주제(영재학교 · 과학고 · 자사고·특목고 · 영재교육원 · 입시 일정·전형 · 학습 전략)로 나눠 주제마다 a · b 두 장(고르는 법 src/lib/notice-photo.ts admissionTopic).
+  // 생성 원본 1248×832 PNG 를 크기 그대로 JPG 로 옮김(원본 C:/Users/slrud/weiz-qa/design/admission-topics/, 총괄 육안 검수 통과).
+  { name: 'admission-gifted-a', v2: { file: 'AT-gifted-a.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '황동 십이면체 · 황동 철사 이십면체 · 황동 컴퍼스 (영재학교)' },
+  { name: 'admission-gifted-b', v2: { file: 'AT-gifted-b.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '황동 정육면체 · 황동 다면체 · 황동 컴퍼스 · 남색 공책 (영재학교)' },
+  { name: 'admission-science-a', v2: { file: 'AT-science-a.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '유리 프리즘 · 받침 돋보기 · 물 담은 비커 (과학고)' },
+  { name: 'admission-science-b', v2: { file: 'AT-science-b.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '받침 위 유리구슬 · 삼각 플라스크 · 유리 블록 (과학고)' },
+  { name: 'admission-special-a', v2: { file: 'AT-special-a.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '자주색 가죽 다이어리 · 만년필 · 빈 메모지 (자사고·특목고)' },
+  { name: 'admission-special-b', v2: { file: 'AT-special-b.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '펼친 빈 공책 · 만년필 · 갈색 가죽 다이어리 (자사고·특목고)' },
+  { name: 'admission-institute-a', v2: { file: 'AT-institute-a.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '황동 받침 지구본 · 나무 블록 · 황동 돋보기 (영재교육원)' },
+  { name: 'admission-institute-b', v2: { file: 'AT-institute-b.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '나무 원뿔 · 삼각기둥 · 아치 블록 · 작은 지구본 · 황동 돋보기 (영재교육원)' },
+  { name: 'admission-schedule-a', v2: { file: 'AT-schedule-a.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '황동 모래시계 · 돌 블록 둘 · 황동 클립 (입시 일정·전형)' },
+  { name: 'admission-schedule-b', v2: { file: 'AT-schedule-b.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '작은 황동 모래시계 · 돌 판 · 집게 메모지 (입시 일정·전형)' },
+  { name: 'admission-strategy-a', v2: { file: 'AT-strategy-a.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '체스 킹 · 나이트 · 황동 나침반 · 공책 · 황동 펜 (학습 전략)' },
+  { name: 'admission-strategy-b', v2: { file: 'AT-strategy-b.jpg', crop: [0, 0, 1248, 832] }, widths: [480, 900], note: '체스판 · 체스 말 둘 · 공책 · 황동 펜 · 황동 나침반 (학습 전략)' },
   // 센터 이야기 기본 사진 b · c(3:2, 원장님 지시 2026-12-16 — 사진 없는 글이 나란히 있을 때 같은 사진이 이어지지 않게. 생성 원본 1248×832 PNG 를
   // 크기 그대로 JPG 로 옮김). a 는 위 post-analysis · post-class · post-event, 내신 우수자 · 학습노트는 내신분석과 겹치지 않게 따로 만든 a(2026-12-17)
   // — 분류마다 세 장(배정 src/data/visuals.json storyPhotos).
