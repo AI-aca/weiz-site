@@ -126,7 +126,7 @@
   white-space: nowrap;
 }
 
-.pcard__blank-text {
+.pcard__blank-msg {
   display: -webkit-box;
   overflow: hidden;
   font-size: 15px;

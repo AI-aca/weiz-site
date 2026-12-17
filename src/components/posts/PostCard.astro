@@ -121,7 +121,7 @@ const fallback = imageSet(postDefaultImage(post ?? { type: notice ? 'notice' : '
           <span class="pcard__blank" data-slot="blank" aria-hidden="true" hidden={!blank}>
             <span class="pcard__blank-sheet">
               <span class="pcard__blank-pill" data-slot="blank-label">{blank ? (label ?? '센터 이야기') : ''}</span>
-              <span class="pcard__blank-text" data-slot="blank-text">{face?.kind === 'blank' ? face.text : ''}</span>
+              <span class="pcard__blank-msg" data-slot="blank-text">{face?.kind === 'blank' ? face.text : ''}</span>
             </span>
           </span>
         )
