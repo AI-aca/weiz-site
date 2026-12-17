@@ -233,12 +233,18 @@ export function gradePicker(opts: {
 /**
  * 대상 글자에서 구체 학년(초1~고3 · 범위 초5~중1)과 덧붙이는 말을 분리한다(메모 채우기 · 자료로 만들기 공용).
  * 구체 학년이 없으면 grades=[], rest=원문 그대로. 예: "초5~중1 학부모" → { grades: ['초5','초6','중1'], rest: '학부모' }.
+ * "예비 중1"처럼 예비 문맥이 붙은 학년은 의미 변형을 막기 위해 분리하지 않고 원문 그대로 둔다.
  */
 export function extractTargetGrades(raw: string): { grades: EventTargetGrade[]; rest: string } {
   const src = raw.trim();
   if (!src) return { grades: [], rest: '' };
   const found = new Set<EventTargetGrade>();
-  let rest = src;
+  const kept: string[] = [];
+  // "예비 중1" · "예비 초5~중1" 문맥은 분리하지 않고 보호한다
+  let rest = src.replace(/예비\s*[초중고][1-6](?:\s*[~–-]\s*(?:[초중고])?[1-6])?/g, (m) => {
+    const idx = kept.push(m) - 1;
+    return `\uE000${idx}\uE001`;
+  });
   // 범위: 초5~중1, 초5-중1, 초5–중1
   rest = rest.replace(/([초중고][1-6])\s*[~–-]\s*([초중고][1-6])/g, (m, a: string, b: string) => {
     const oa = gradeOrder(a);
@@ -265,6 +271,7 @@ export function extractTargetGrades(raw: string): { grades: EventTargetGrade[]; 
     }
     return m;
   });
+  rest = rest.replace(/\uE000(\d+)\uE001/g, (_, i: string) => kept[Number(i)] ?? '');
   if (found.size === 0) return { grades: [], rest: src };
   const cleaned = rest
     .replace(/^[\s,·/]+|[\s,·/]+$/g, '')
@@ -274,27 +281,44 @@ export function extractTargetGrades(raw: string): { grades: EventTargetGrade[]; 
   return { grades: normalizeTargetGrades([...found]), rest: cleaned };
 }
 
-/** 메모 · 자료의 대상 글자에 재원생 대상 뜻이 들어 있는지 */
-export function hasEnrolledKeyword(raw: string): boolean {
-  return /재원생/.test(raw);
+const ENROLLED_NEG = /비\s*재원생|재원생[^\n,.]{0,16}(?:아니|않|없|무관|상관없|외부|신규|모두|누구나|전원)|외부\s*(?:생|인|학부모)|신규\s*(?:생|학부모)|모두\s*참석|누구나\s*참석/;
+const ENROLLED_POS = /재원생\s*(?:대상|전용|한정|중심|만|기준|학부모|학생)/;
+
+/** 부정 · 비재원생 · 혼합 표현이 들어 있는지 */
+export function hasEnrolledNegation(raw: string): boolean {
+  return ENROLLED_NEG.test(raw);
 }
 
 /**
+ * 메모 · 자료의 대상 글자에 확실한 "재원생 대상" 뜻이 들어 있는지.
+ * 부정 표현("재원생이 아닌", "아니어도", "비재원생", "모두" 등)이 있으면 절대 켜지 않으며, 확실하지 않으면 false.
+ */
+export function hasEnrolledKeyword(raw: string): boolean {
+  if (!raw || ENROLLED_NEG.test(raw)) return false;
+  return ENROLLED_POS.test(raw);
+}
+
+/** 설명회·간담회·행사 기본 노출 학년(초1~고1, 예약 양식 GRADE_OPTIONS 와 일치) · 접히는 학년(고2~고3) */
+export const EVENT_MAIN_GRADES = ['초1', '초2', '초3', '초4', '초5', '초6', '중1', '중2', '중3', '고1'] as const;
+export const EVENT_EXTRA_GRADES = ['고2', '고3'] as const;
+
+/**
  * 설명회·간담회·행사 — 대상 학년 여러 개 단추 고르기(초1~고3, 비면 제한 없음).
- * 학급개설안내와 같은 단추 모양(MAIN_GRADES + [다른 학년] 접기)을 쓰되, 여러 학년을 자유롭게 켜고 끈다.
+ * 초1~고1을 기본 단추로 바로 두고 고2~고3은 [다른 학년]으로 접는다. 여러 학년을 자유롭게 켜고 끈다.
  */
 export function targetGradesPicker(opts: {
   value: readonly EventTargetGrade[];
   label: string;
   help?: string;
   fieldKey?: string;
+  disabled?: boolean;
   onChange: (next: EventTargetGrade[]) => void;
 }): GradePicker {
   let selected: EventTargetGrade[] = normalizeTargetGrades(opts.value);
-  let extraOpen = selected.some((g) => (EXTRA_GRADES as readonly string[]).includes(g));
+  let extraOpen = selected.some((g) => (EVENT_EXTRA_GRADES as readonly string[]).includes(g));
 
   const valBadge = h('span', { class: 'adm-pick__val', 'data-target-grades-value': '' });
-  const mainWrap = h('div', { class: 'adm-chips adm-pick__chips', role: 'group', 'aria-label': '자주 쓰는 학년' });
+  const mainWrap = h('div', { class: 'adm-chips adm-pick__chips', role: 'group', 'aria-label': '대상 학년' });
   const extraId = uid('ev-grade-extra');
   const extraWrap = h('div', { id: extraId, class: 'adm-chips adm-pick__extra', role: 'group', 'aria-label': '다른 학년', 'data-grade-extra': '' });
   const moreBtn = h(
@@ -305,6 +329,7 @@ export function targetGradesPicker(opts: {
       'aria-controls': extraId,
       'aria-expanded': String(extraOpen),
       'data-grade-more': '',
+      disabled: opts.disabled ? true : undefined,
     },
     '다른 학년',
   );
@@ -318,10 +343,12 @@ export function targetGradesPicker(opts: {
         class: 'adm-chip adm-pick__chip',
         'aria-pressed': 'false',
         'data-grade-btn': g,
+        disabled: opts.disabled ? true : undefined,
       },
       g,
     );
     b.addEventListener('click', () => {
+      if (opts.disabled) return;
       const next = selected.includes(g) ? selected.filter((x) => x !== g) : normalizeTargetGrades([...selected, g]);
       selected = next;
       sync();
@@ -331,8 +358,8 @@ export function targetGradesPicker(opts: {
     return b;
   };
 
-  mainWrap.append(...MAIN_GRADES.map((g) => makeBtn(g)), moreBtn);
-  extraWrap.append(...EXTRA_GRADES.map((g) => makeBtn(g)));
+  mainWrap.append(...EVENT_MAIN_GRADES.map((g) => makeBtn(g)), moreBtn);
+  extraWrap.append(...EVENT_EXTRA_GRADES.map((g) => makeBtn(g)));
   moreBtn.addEventListener('click', () => {
     extraOpen = !extraOpen;
     sync();

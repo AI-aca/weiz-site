@@ -134,7 +134,7 @@ export function applyUntilIso(applyDate: string, eventAtIso: string | null): str
 
 /** 일정 한 줄(events) → 화면 입력 값 */
 export function eventFormOf(row: Readonly<Record<string, unknown>> | null | undefined): EventForm {
-  if (!row) return { ...EMPTY_EVENT_FORM };
+  if (!row) return { ...EMPTY_EVENT_FORM, target_grades: [] };
   const str = (v: unknown) => (typeof v === 'string' ? v : '');
   const at = kstParts(str(row.event_at));
   const end = kstParts(str(row.ends_at));

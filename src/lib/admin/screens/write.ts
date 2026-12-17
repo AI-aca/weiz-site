@@ -366,6 +366,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   }
   // 설명회·간담회: 짝인 일정 한 줄(../event-pair.ts). 못 읽으면 고칠 수 없으므로 멈춘다.
   let eventRow: Record<string, unknown> | null = null;
+  const hasEventTargetCols = (ev: Record<string, unknown> | null | undefined): boolean =>
+    !!ev && Object.hasOwn(ev, 'target_grades') && Object.hasOwn(ev, 'enrolled_only');
+  let eventTargetDbMissing = false;
+  let eventTargetLostWarning = '';
+  const EVENT_TARGET_LOST_MSG = '대상 학년 · 재원생 대상은 아직 운영 DB에 칸이 없어 저장되지 않았습니다. DB 적용 뒤 다시 설정해 주세요.';
   if (row && row.template === 'event_notice') {
     root.append(h('p', { class: 'adm-count', role: 'status' }, '일정을 불러오는 중…'));
     const ev = await loadEvent(ctx.supabase, row.event_id);
@@ -375,6 +380,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       return;
     }
     eventRow = ev.data;
+    if (!hasEventTargetCols(eventRow)) eventTargetDbMissing = true;
   }
   const isEventRow = row !== null && row.template === 'event_notice';
   /** 기기 보관본과 비교할 서버 기준: 설명회는 글 · 일정 두 줄의 고친 시각 */
@@ -400,14 +406,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     consent: r.consent_confirmed === true,
     pinned: r.pinned === true,
     templateData: r.template === 'event_notice' ? { topics: topicsOf(r.template_data) } : (r.template_data ?? null),
-    event: r.template === 'event_notice' ? eventFormOf(eventRow) : { ...EMPTY_EVENT_FORM },
+    event: r.template === 'event_notice' ? eventFormOf(eventRow) : { ...EMPTY_EVENT_FORM, target_grades: [] },
     cover: str(r.cover_url) || null,
     images: toImages(r.images),
     files: toFiles(r.attachments),
     checks: checksOf(r.template_data),
   });
   const draftEvent = (d: Draft): { templateData: unknown; event: EventForm } => {
-    if (d.template !== 'event_notice') return { templateData: d.templateData ?? null, event: { ...EMPTY_EVENT_FORM } };
+    if (d.template !== 'event_notice') return { templateData: d.templateData ?? null, event: { ...EMPTY_EVENT_FORM, target_grades: [] } };
     const td = d.templateData && typeof d.templateData === 'object' ? (d.templateData as Record<string, unknown>) : {};
     return { templateData: { topics: topicsOf(td) }, event: toEventForm(td.event) };
   };
@@ -431,7 +437,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   // ── 처음 상태: 서버 글 → 기기 보관본이 있으면 그것으로 이어 하기
   let state: WState = row
     ? fromRow(row)
-    : { template: null, center_id: isOwner ? ctx.scope : ctx.admin.center_id, title: '', category: '', summary: '', body: '', consent: false, pinned: false, templateData: null, event: { ...EMPTY_EVENT_FORM }, cover: null, images: [], files: [], checks: [] };
+    : { template: null, center_id: isOwner ? ctx.scope : ctx.admin.center_id, title: '', category: '', summary: '', body: '', consent: false, pinned: false, templateData: null, event: { ...EMPTY_EVENT_FORM, target_grades: [] }, cover: null, images: [], files: [], checks: [] };
   let original = { cover: state.cover, images: state.images, files: state.files };
   /** 공개된 적이 있는 글에서 저장된 사진 · 대표 이미지를 [빼기]하면 사진 칸 아래 한 줄(저장하면 바로 지워짐 — review.ts MEDIA_DROP_TEXT) */
   let drops: ReturnType<typeof dropNotes> | null = null;
@@ -470,7 +476,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       summary: handoff.summary,
       body: handoff.body,
       templateData: handoff.templateData,
-      event: handoff.event ? { ...handoff.event } : { ...EMPTY_EVENT_FORM },
+      event: handoff.event ? { ...handoff.event, target_grades: [...handoff.event.target_grades] } : { ...EMPTY_EVENT_FORM, target_grades: [] },
     };
     step = handoff.template ? handoff.step : 'pick';
   } else {
@@ -2218,6 +2224,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       label: '대상 학년',
       help: '해당하는 학년을 모두 고릅니다. 비워 두면 모든 학년 대상으로 보입니다.',
       fieldKey: 'ev_target_grades',
+      disabled: eventTargetDbMissing,
       onChange: (next) => {
         state.event.target_grades = next;
         changed();
@@ -2227,8 +2234,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const enrolledBox = h('input', {
       id: enrolledId,
       type: 'checkbox',
+      class: 'adm-check__box',
       'data-field': 'ev_enrolled_only',
       checked: state.event.enrolled_only,
+      disabled: eventTargetDbMissing ? true : undefined,
     });
     enrolledBox.addEventListener('change', () => {
       state.event.enrolled_only = enrolledBox.checked;
@@ -2239,6 +2248,9 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       { class: 'adm-field' },
       h('label', { class: 'adm-check', for: enrolledId }, enrolledBox, h('span', {}, '재원생 대상')),
       h('p', { class: 'adm-help' }, '켜면 홈페이지에 "재원생 중심의 설명회(간담회·행사)입니다" 안내가 눈에 띄게 보입니다.'),
+      eventTargetDbMissing
+        ? h('p', { class: 'adm-notice adm-notice--error', role: 'status', 'data-ev-target-db-missing': '' }, '운영 DB에 대상 학년 · 재원생 대상 칸이 아직 적용되지 않아 지금은 저장되지 않습니다.')
+        : null,
     );
     return {
       main: [
@@ -3810,8 +3822,16 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     // 화면 읽기 도구에는 걸음 알림 자리(한 번 만든 알림 영역)로 알린다.
     announcer.textContent = doneText;
     // 원본 기록 · "이름이 아닙니다" 답 기록 실패는 함께 알린다(항목 12 — 글쓰기 화면과 같은 안내)
-    const notes = [srcErr ? AI_TEXT.sourcesFailed(srcErr) : '', nameErr ? NAME_TEXT.saveFailed(nameErr) : ''].filter(Boolean);
-    if (notes.length) fail(notes.join(' '));
+    const notes = [
+      srcErr ? AI_TEXT.sourcesFailed(srcErr) : '',
+      nameErr ? NAME_TEXT.saveFailed(nameErr) : '',
+      eventTargetLostWarning,
+    ].filter(Boolean);
+    eventTargetLostWarning = '';
+    if (notes.length) {
+      fail(notes.join(' '));
+      toast(notes.join(' '), 'error');
+    }
   }
 
   // ── 요청 뒤(시안 op-5): 상태 안내 + 목록으로 · 새 글 만들기
@@ -3921,8 +3941,16 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const saved = await save('draft');
     if (!saved) return;
     const srcErr = await writeSources();
-    toast(DONE_TEXT.draft);
-    draw();
+    const lostMsg = eventTargetLostWarning;
+    eventTargetLostWarning = '';
+    if (lostMsg) {
+      toast(lostMsg, 'error');
+      draw();
+      fail(lostMsg);
+    } else {
+      toast(DONE_TEXT.draft);
+      draw();
+    }
     if (srcErr) fail(AI_TEXT.sourcesFailed(srcErr));
   }
 
@@ -4055,6 +4083,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         return null;
       }
       eventRow = again.event;
+      const missingCols = !hasEventTargetCols(again.event);
+      if (missingCols) eventTargetDbMissing = true;
+      eventTargetLostWarning =
+        missingCols && (checked.values.target_grades.length > 0 || checked.values.enrolled_only) ? EVENT_TARGET_LOST_MSG : '';
       return afterSave(again.post);
     }
     // 저장된 짝: 일정 칸 + 안내 글 칸 + 상태를 event_notice_update 한 번(한 거래). 실패하면 두 줄 모두 그대로다.
@@ -4078,6 +4110,10 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       return null;
     }
     eventRow = again.event;
+    const missingCols = !hasEventTargetCols(again.event);
+    if (missingCols) eventTargetDbMissing = true;
+    eventTargetLostWarning =
+      missingCols && (checked.values.target_grades.length > 0 || checked.values.enrolled_only) ? EVENT_TARGET_LOST_MSG : '';
     return afterSave(again.post);
   }
 

@@ -15,7 +15,7 @@ import { DAYS, MAX_CLASSES, type ClassRow } from '../../post-template.ts';
 import { GUESS_TEXT, UNREAD_TEXT, dateText, type ClassesRead, type EventRead, type Found, type GuessKind } from '../memo-parse.ts';
 import type { EventForm } from '../post-event-input.ts';
 import { emptyClass, type ClassMarkKey } from './classes.ts';
-import { extractTargetGrades, hasEnrolledKeyword } from './grade-pick.ts';
+import { extractTargetGrades, hasEnrolledKeyword, hasEnrolledNegation } from './grade-pick.ts';
 import { h } from '../dom.ts';
 
 /** 메모 칸 안내(계획서 1-7 "안내 문구") */
@@ -287,7 +287,9 @@ export function planEventFill(current: EventForm, ev: EventRead, base: string): 
   } else {
     put('target', undefined);
   }
-  if ((hasEnrolledKeyword(ev.target?.value ?? '') || hasEnrolledKeyword(ev.read.text)) && !next.enrolled_only) {
+  // 부정 · 비재원생 · 혼합 문맥이 메모 어디에도 없고, 확실한 "재원생 대상" 표현이 있을 때만 켠다
+  const targetText = `${ev.target?.value ?? ''} ${ev.target?.quote ?? ''}`;
+  if (!hasEnrolledNegation(ev.read.text) && (hasEnrolledKeyword(targetText) || hasEnrolledKeyword(ev.read.text)) && !next.enrolled_only) {
     next.enrolled_only = true;
     count.filled += 1;
   }

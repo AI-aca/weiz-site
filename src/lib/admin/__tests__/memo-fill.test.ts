@@ -170,10 +170,26 @@ test('설명회 메모: 일시(날짜+시각) · 장소 · 대상(학년 범위 
   assert.equal(plan.marks.get(eventMarkKey('end'))?.state, 'missing');
   assert.equal(plan.guesses, 1);
 
-  const enrEv = readEvent('2027년 2월 10일 14시 세미나실 재원생 초5~중1 학부모', BASE);
-  const enrPlan = planEventFill({ ...EMPTY_EVENT_FORM }, enrEv, BASE.base);
+  const enrEv = readEvent('2027년 2월 10일 14시 세미나실 재원생 전용 초5~중1 학부모', BASE);
+  const enrPlan = planEventFill({ ...EMPTY_EVENT_FORM, target_grades: [] }, enrEv, BASE.base);
   assert.deepEqual(enrPlan.next.target_grades, ['초5', '초6', '중1']);
-  assert.equal(enrPlan.next.enrolled_only, true);
+  assert.equal(enrPlan.next.enrolled_only, true, '확실한 "재원생 전용"은 켠다');
+
+  // 막음 #2: 부정 표현 · 비재원생 · 혼합 문맥에서는 절대 재원생 대상을 켜지 않는다
+  for (const memo of [
+    '2027년 3월 10일 14시 세미나실 재원생이 아니어도 참석 가능합니다 초5~중1 학부모',
+    '2027년 3월 10일 14시 세미나실 비재원생 대상 초5~중1 학부모',
+    '2027년 3월 10일 14시 세미나실 재원생 · 비재원생 모두 참석 가능 초5~중1 학부모',
+    '2027년 3월 10일 14시 세미나실 재원생 참고 초5~중1 학부모',
+  ]) {
+    const p = planEventFill({ ...EMPTY_EVENT_FORM, target_grades: [] }, readEvent(memo, BASE), BASE.base);
+    assert.equal(p.next.enrolled_only, false, `거짓 양성 금지: ${memo}`);
+  }
+
+  // 예비 학년 문맥("예비 중1 학부모")은 학년만 떼어 의미가 변형되지 않게 원문 그대로 둔다
+  const prePlan = planEventFill({ ...EMPTY_EVENT_FORM, target_grades: [] }, readEvent('2027년 3월 10일 14시 세미나실 예비 중1 학부모', BASE), BASE.base);
+  assert.deepEqual(prePlan.next.target_grades, []);
+  assert.equal(prePlan.next.target, '예비 중1 학부모');
 });
 
 test('설명회: 날짜만 있으면 일시를 지어내지 않는다, 손으로 넣은 장소는 그대로', () => {

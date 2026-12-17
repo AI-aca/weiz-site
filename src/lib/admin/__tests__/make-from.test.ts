@@ -306,12 +306,25 @@ test('반 칸 · 설명회 일정 칸: 빈 반은 빼고, 일시는 날짜와 �
   const noTime = eventForm(ev({ date: F('2027-01-16', '1월 16일'), end_time: F('12:00', '12시'), capacity: F('스무', '스무 명') }), EMPTY_EVENT_FORM);
   assert.deepEqual([noTime.at, noTime.end, noTime.capacity], ['', '', ''], '날짜만 있으면 일시를 지어내지 않는다');
   const withTarget = eventForm(
-    ev({ date: F('2027-01-16', '1월 16일'), start_time: F('10:30', '10시반'), target: F('재원생 초5~중1 학부모', '재원생 초5~중1 학부모') }),
+    ev({ date: F('2027-01-16', '1월 16일'), start_time: F('10:30', '10시반'), target: F('재원생 대상 초5~중1 학부모', '재원생 대상 초5~중1 학부모') }),
     EMPTY_EVENT_FORM,
   );
   assert.deepEqual(withTarget.target_grades, ['초5', '초6', '중1']);
-  assert.equal(withTarget.target, '재원생 학부모');
+  assert.equal(withTarget.target, '재원생 대상 학부모');
   assert.equal(withTarget.enrolled_only, true);
+  // 부정 표현 · 비재원생 · 예비 학년 경계(막음 #2)
+  const nonEnr = eventForm(
+    ev({ date: F('2027-01-16', '1월 16일'), start_time: F('10:30', '10시반'), target: F('비재원생 초5~중1 학부모', '비재원생 초5~중1 학부모') }),
+    EMPTY_EVENT_FORM,
+  );
+  assert.deepEqual(nonEnr.target_grades, ['초5', '초6', '중1']);
+  assert.equal(nonEnr.enrolled_only, false, '비재원생은 재원생 대상을 켜지 않는다');
+  const preGrade = eventForm(
+    ev({ date: F('2027-01-16', '1월 16일'), start_time: F('10:30', '10시반'), target: F('예비 중1 학부모', '예비 중1 학부모') }),
+    EMPTY_EVENT_FORM,
+  );
+  assert.deepEqual(preGrade.target_grades, []);
+  assert.equal(preGrade.target, '예비 중1 학부모');
   assert.deepEqual(eventForm(readExtracted({}), EMPTY_EVENT_FORM), EMPTY_EVENT_FORM);
 });
 
