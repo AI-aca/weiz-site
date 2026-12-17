@@ -133,7 +133,7 @@ test('머리말 · 시험: 운영 DB 미적용, 한 거래, 시험은 저장하�
   for (const text of [SRC, REV]) {
     const head = text.slice(0, text.indexOf('begin;'));
     assert.ok(head.includes('** 운영 DB 미적용'), '머리말');
-    assert.ok(head.includes('적용 전 확인(읽기 전용'));
+    assert.ok(head.includes(text === SRC ? '적용 전 확인(읽기 전용 — 넷 모두 옛 값' : '되돌리기 전 확인(읽기 전용 — 넷 모두 새 값'));
     assert.ok(text.trimEnd().endsWith('commit;'));
   }
   assert.ok(TEST.trimEnd().endsWith('rollback;') && !/^commit;/m.test(TEST), '시험은 저장하지 않는다');

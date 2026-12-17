@@ -18,7 +18,7 @@
 --        실행되는 글은 같다 — supabase/tests/role-names-sql.test.mjs 가 주석 · 빈 줄을 뺀 줄 대조로 확인. events_guard · result_entries_guard 는 저장소 옛 값과 같다.)
 --     적용 · 되돌림 모두 함수 넷이 알려진 값(저장소 옛 값 · 운영 옛 값 · 새 값) 가운데 하나일 때만 바꾼다.
 --     모르는 값이면(누가 SQL Editor 에서 고쳤거나, pg_get_functiondef 출력 모양이 다르면) 아무것도 바꾸지 않고 55000 으로 멈춘다.
---     멈추면 적용하지 말고, 아래 "적용 전 확인"의 읽기 전용 구문으로 지금 md5 를 재어 개발에 알린다.
+--     멈추면 적용하지 말고, 아래 읽기 전용 확인 구문으로 지금 md5 를 재어 개발에 알린다.
 --   시험: supabase/tests/role-names-test.sql(이 묶음 본문 · 되돌림 본문 + 시험을 한 거래로, 끝은 rollback — DB 에 남는 것 없음).
 --   본문 같음 확인: supabase/tests/role-names-sql.test.mjs(이 파일 · 되돌림 파일 · 시험 SQL 의 본문이 글자 그대로 같은지,
 --     함수 정의가 저장소 원본과 raise exception 줄의 글자만 다른지).

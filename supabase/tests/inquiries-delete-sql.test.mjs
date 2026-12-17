@@ -1,5 +1,5 @@
 /**
- * 묶음 ID(supabase/inquiries-delete.sql — 예약 지우기를 총괄 관리자만으로, 운영 DB 미적용) 본문이 시험 SQL(supabase/tests/inquiries-delete-test.sql)과
+ * 묶음 ID(supabase/inquiries-delete.sql — 예약 지우기를 총괄 관리자만으로, 운영 DB 2026-12-18 적용됨) 본문이 시험 SQL(supabase/tests/inquiries-delete-test.sql)과
  * 글자 그대로 같은지, 되돌림 본문이 주석 속 되돌림과 같은지, 그리고 지우기만 좁히고 넣기 · 읽기 · 고치기는 그대로인지 본문 조각으로 본다.
  * SQL 실행 시험은 inquiries-delete-test.sql(DB 에서 — 2026-12-18 PGlite 에서 schema.sql 위에 32건 일치).
  * 화면 상수(src/lib/admin/inquiry-delete.ts INQUIRY_DELETE_RULE)와 묶음 머리말이 같은 기본값(총괄 관리자만)을 말하는지도 본다.
@@ -59,9 +59,9 @@ test('지우기만 is_owner() 로 좁히고, 읽기 · 넣기 · 고치기는 in
   assert.ok(schema.includes('create policy "inq_manage" on public.inquiries for all\n  using (can_manage(center_id)) with check (can_manage(center_id));'));
 });
 
-test('머리말: 운영 DB 미적용 · 화면 상수와 같은 기본값(총괄 관리자만) · 외래 키 · 활동 로그 확인을 적는다', () => {
+test('머리말: 운영 DB 적용됨(2026-12-18) · 화면 상수와 같은 기본값(총괄 관리자만) · 외래 키 · 활동 로그 확인을 적는다', () => {
   const head = SRC.slice(0, SRC.indexOf('begin;'));
-  assert.ok(head.includes('** 운영 DB 미적용.'));
+  assert.ok(head.includes('** 운영 DB 적용됨 — 2026-12-18 03:38'));
   assert.match(read('src/lib/admin/inquiry-delete.ts'), /export const INQUIRY_DELETE_RULE: InquiryDeleteRule = 'owner';/);
   assert.ok(head.includes("INQUIRY_DELETE_RULE = 'owner'"));
   assert.ok(head.includes('예약을 가리키는 외래 키는 없다'));

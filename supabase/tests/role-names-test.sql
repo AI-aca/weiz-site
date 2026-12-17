@@ -96,9 +96,9 @@ insert into public.result_entries (id, center_id, center_ids, category, institut
   ('00000000-0000-4000-8000-00000000e9f1', 'songdo', '{songdo}', 'science_hs', '[가짜] 나래과학고', 2026, '가나다', false);
 
 -- ===== 1xx 적용 전 =====
-select public._rn_check(101, '적용 전 posts_guard md5 = 옛 값', public._rn_md5('posts_guard') = '6d0f3324dd0518d25052dd20db0c89ed');
+select public._rn_check(101, '적용 전 posts_guard md5 = 옛 값(저장소 또는 운영)', public._rn_md5('posts_guard') in ('6d0f3324dd0518d25052dd20db0c89ed', '01cbd6aa6f371a955cc25beb942736a7'));
 select public._rn_check(102, '적용 전 events_guard md5 = 옛 값', public._rn_md5('events_guard') = '34cab33231097b0382934197b14adcb1');
-select public._rn_check(103, '적용 전 results_guard md5 = 옛 값', public._rn_md5('results_guard') = '3775edc901e339814acac07531e89767');
+select public._rn_check(103, '적용 전 results_guard md5 = 옛 값(저장소 또는 운영)', public._rn_md5('results_guard') in ('3775edc901e339814acac07531e89767', '5325eaf35cd33d7a788e7d50a04102b0'));
 select public._rn_check(104, '적용 전 result_entries_guard md5 = 옛 값', public._rn_md5('result_entries_guard') = 'dc5c4003853ae9b03a0456630869edcd');
 -- ===== 1xx 적용 전: 송도 관리자가 막히는 경우 — 오류 코드 42501 그대로, 안내 글은 옛 이름 =====
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000e0002","role":"authenticated"}', true);

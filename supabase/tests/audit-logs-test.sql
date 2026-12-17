@@ -11,7 +11,8 @@
 -- 실행 대상: 묶음 GA(google-auth.sql)가 적용된 DB. result_entries · ai_runs · ai_limits(9단계 · 7단계)가 없으면 그 번호(6xx · 7xx · 44x)는 건너뛴다(통과로 셈하지 않음).
 -- 실행(승인 뒤에만):
 --   npx --no-install supabase db query --remote=<project-ref> --yes -f supabase/tests/audit-logs-test.sql
--- 결과: 오류 문구 "AUDIT_LOGS_TEST total=N mismatches=0" 이면 통과. 불일치가 있으면 그 줄(번호|라벨|기대|실제)이 이어서 나온다.
+-- 결과: 오류 문구 "AUDIT_LOGS_TEST total=N mismatches=0" 이면 통과. N 은 운영 DB 75(합격 실적 · AI 표가 있어 건너뛰는 번호 없음 — 2026-12-17 · 12-18),
+--   PGlite(schema.sql 위 — 그 표들이 없어 6xx · 7xx · 44x 를 건너뜀) 60. 불일치가 있으면 그 줄(번호|라벨|기대|실제)이 이어서 나온다.
 -- 번호: 1xx 표 · 권한 · 트리거 · 2xx 글 · 일정(원장님 · 운영실) · 3xx 예약함(방문자 접수 제외 · 개인정보 없음) · 4xx 센터 · 설정 · 상한 ·
 --       5xx 고치기 · 지우기 · 비우기 막기 · 기록 함수 권한 · 가림 · 6xx 합격 실적 일괄 · 7xx AI 실행 · 8xx 읽기 권한(운영실 · 방문자 · 비활성 총괄) ·
 --       9xx 되돌림 · 다시 적용

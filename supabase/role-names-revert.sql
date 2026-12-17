@@ -18,9 +18,9 @@
 --        실행되는 글은 같다 — supabase/tests/role-names-sql.test.mjs 가 주석 · 빈 줄을 뺀 줄 대조로 확인. events_guard · result_entries_guard 는 저장소 옛 값과 같다.)
 --     적용 · 되돌림 모두 함수 넷이 알려진 값(저장소 옛 값 · 운영 옛 값 · 새 값) 가운데 하나일 때만 바꾼다.
 --     모르는 값이면(누가 SQL Editor 에서 고쳤거나, pg_get_functiondef 출력 모양이 다르면) 아무것도 바꾸지 않고 55000 으로 멈춘다.
---     멈추면 적용하지 말고, 아래 "적용 전 확인"의 읽기 전용 구문으로 지금 md5 를 재어 개발에 알린다.
+--     멈추면 적용하지 말고, 아래 읽기 전용 확인 구문으로 지금 md5 를 재어 개발에 알린다.
 --   시험: supabase/tests/role-names-test.sql 이 이 본문을 글자 그대로 쓴다.
--- 적용 전 확인(읽기 전용 — 넷 모두 옛 값(저장소 또는 운영)이어야 적용, 새 값이면 이미 적용됨):
+-- 되돌리기 전 확인(읽기 전용 — 넷 모두 새 값이어야 되돌림, 저장소 옛 값이면 이미 되돌려짐, 운영 옛 값이면 묶음 RN 을 적용한 적 없음):
 --   select p.proname, md5(replace(pg_get_functiondef(p.oid), E'\r', '')) from pg_proc p
 --    where p.pronamespace = 'public'::regnamespace and p.pronargs = 0
 --      and p.proname in ('posts_guard', 'events_guard', 'results_guard', 'result_entries_guard') order by 1;

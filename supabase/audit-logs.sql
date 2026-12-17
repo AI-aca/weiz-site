@@ -3,7 +3,7 @@
 --
 -- ** 운영 DB 적용됨 — 2026-12-17 21:53(원장님 승인, 총괄 적용. 적용 전 되돌림 시험 75/75 통과). **
 --   적용 뒤 서버 함수 invite-admin · whub-ingest 를 다시 설치했다(활동 로그 기록). rebuild-site 는 아직 설치하지 않았다(정식 공개 때 — docs/17 3절).
---   ** 2026-12-18 고침(운영 DB 미반영): audit_row_change 에 예약 숨기기 · 다시 보이기 줄(inquiry.hide · inquiry.unhide — 묶음 HV supabase/inquiries-hide.sql 의
+--   ** 2026-12-18 고침(운영 DB 적용됨 — 2026-12-18 03:38(원장님 승인, 총괄 적용 — audit-logs.sql 다시 실행 → inquiries-hide.sql → inquiries-delete.sql 순서, 시험 셋 모두 mismatches=0, 적용 뒤 확인 통과)): audit_row_change 에 예약 숨기기 · 다시 보이기 줄(inquiry.hide · inquiry.unhide — 묶음 HV supabase/inquiries-hide.sql 의
 --     hidden_at 칸)을 더했다. 묶음 HV 를 적용하기 전에 이 파일을 한 번 더 실행한다(다시 실행해도 안전 —
 --     순서는 docs/07 "예약 숨기기 · 완전 삭제 SQL 적용 순서" 3번). 칸이 없는 DB 에서는 새 줄이 걸리지 않아 지금과 같다. **
 --   선행: 묶음 GA(supabase/google-auth.sql — is_owner() 의 is_active 0초 차단)를 먼저 적용한다.
