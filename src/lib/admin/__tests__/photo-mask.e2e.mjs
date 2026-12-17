@@ -884,7 +884,8 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
       await o2.locator('[data-review-photos]').waitFor();
       assert.deepEqual(await o2.locator('[data-review-photos] [data-photo-badge]').allTextContents(), [WHUB_BADGE]);
       assert.equal(await o2.locator('[data-photo-seen]').count(), 0, 'W-HUB 그림뿐인 글에 가림 확인 칸');
-      await o2.locator('[data-review-photos]').scrollIntoViewIfNeeded();
+      // 배지가 보이게(1280 은 오른쪽 칸이 따로 넘겨지는 칸이라 그 칸도 같이 넘긴다)
+      await o2.locator('[data-review-photos] [data-photo-badge]').first().evaluate((el) => el.scrollIntoView({ block: 'center' }));
       await shot(o2, `whub-remask-review-${width}.png`);
       await publishClick(o2);
       await o2.waitForFunction(() => location.hash === '');
