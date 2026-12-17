@@ -2369,8 +2369,9 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     background: var(--c-surface);
   }
 
-  /* 목록 카드: 대표 이미지 · 상태 */
-  .adm-post-card {
+  /* 목록 카드: 대표 이미지 · 상태(공지 · 센터 이야기 · 입시정보 목록 같음).
+     .adm-card 를 함께 적는다 — 아래 .adm-card { gap: 4px } 가 같은 무게로 뒤에 있어 사진 · 제목 사이가 4px 로 붙었다(2026-12-17 360 캡처) */
+  .adm-card.adm-post-card {
     grid-template-columns: 64px minmax(0, 1fr);
     column-gap: 12px;
     align-items: start;
@@ -3469,7 +3470,7 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
       display: flex;
     }
 
-    .adm-post-card {
+    .adm-card.adm-post-card {
       grid-template-columns: 96px minmax(0, 1fr);
       column-gap: 16px;
     }

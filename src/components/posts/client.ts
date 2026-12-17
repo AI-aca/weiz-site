@@ -153,15 +153,8 @@ export function fillCard(
   return li;
 }
 
-/** data-built="[1,2]" → 정적 페이지가 있는 글 번호 */
-export function readBuilt(el: HTMLElement | null): Set<number> {
-  try {
-    const list = JSON.parse(el?.dataset.built ?? '[]') as unknown;
-    return new Set(Array.isArray(list) ? list.filter((n): n is number => Number.isInteger(n)) : []);
-  } catch {
-    return new Set();
-  }
-}
+/** data-built="[1,2]" → 정적 페이지가 있는 글 번호(built.ts — 통합 메인 첫 화면은 이 조각만 받는다) */
+export { readBuilt } from './built';
 
 /**
  * 글 카드 줄 구역(센터 이야기 · 센터 공지사항 · 통합 입시정보)의 빈 상태: 글이 0건이면 목록([data-list])과 "전체 보기 →"([data-more])를

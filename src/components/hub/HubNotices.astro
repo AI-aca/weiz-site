@@ -36,7 +36,7 @@ const builtSet = new Set(built);
 <script>
   import { fetchPostPage } from '../../lib/posts-data';
   import { postHref } from '../../lib/posts';
-  import { readBuilt } from '../posts/client';
+  import { readBuilt } from '../posts/built';
   import { afterFirstScreen } from '../../lib/lazy-data';
 
   for (const root of document.querySelectorAll<HTMLElement>('[data-hub-notices]')) {
