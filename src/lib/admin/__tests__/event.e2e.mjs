@@ -201,7 +201,7 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-apply]').first().waitFor();
     assert.equal(await page.getByRole('button', { name: '새 설명회' }).count(), 0);
     assert.equal(await page.locator('[data-new-link]').getAttribute('href'), '/admin/write/?from=events&template=event_notice');
-    assert.equal(await page.locator('.adm-card [data-row-edit]').getAttribute('href'), '/admin/write/?id=801');
+    assert.equal(await page.locator('.adm-card [data-row-edit]').getAttribute('href'), '/admin/write/?id=801&from=events');
     assert.equal(await page.locator('[data-standalone]').count(), 0);
     // 누르면 틀을 다시 고르지 않고 설명회·간담회 주요 정보 걸음으로(재작업 2)
     await page.locator('[data-new-link]').click();
@@ -217,6 +217,19 @@ export async function eventScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-write-step="info"]').waitFor();
     await back.click();
     await page.waitForURL(/\/admin\/events\/$/);
+    // 저장된 짝 글도: 설명회 화면 [안내 글 열기]로 열면 설명회 목록이 지금 위치 · 돌아갈 곳(Item 131 후속)
+    await page.locator('.adm-card [data-row-edit]').click();
+    await page.waitForURL(/\/admin\/write\/\?id=801&from=events$/);
+    await page.locator('[data-write-step="info"]').waitFor();
+    assert.equal(await page.getByRole('link', { name: '← 목록으로' }).getAttribute('href'), '/admin/events/');
+    assert.equal(await page.locator('.adm-nav__link[aria-current="page"]').getAttribute('href'), '/admin/events/');
+    await page.getByRole('link', { name: '← 목록으로' }).click();
+    await page.waitForURL(/\/admin\/events\/$/);
+    // 공지사항 목록에서 연 같은 짝 글(from 없음)은 공지사항 목록
+    await page.goto(`${base}/admin/write/?id=801`);
+    await page.locator('[data-write-step="info"]').waitFor();
+    assert.equal(await page.getByRole('link', { name: '← 목록으로' }).getAttribute('href'), '/admin/notices/');
+    assert.equal(await page.locator('.adm-nav__link[aria-current="page"]').getAttribute('href'), '/admin/notices/');
   });
 
   for (const width of [360, 1440]) {

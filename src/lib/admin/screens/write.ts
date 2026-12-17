@@ -429,8 +429,11 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   /** 보관 뒤 서버 글이 바뀌었다: 어느 것으로 이어 할지 고를 때까지 칸을 그리지 않는다(W4) */
   let conflict: Draft | null = null;
   const typeOf = (): PostType => (row ? (row.type as PostType) : state.template ? TEMPLATES[state.template].type : fromType);
-  /** 돌아갈 목록: 설명회 화면 [새 설명회·간담회 만들기](?from=events)로 온 새 글은 설명회 목록, 그 밖은 글 갈래 목록 */
-  const listHref = (): string => (!row && fromParam === 'events' && state.template === 'event_notice' ? '/admin/events/' : LIST_HREF[typeOf()]);
+  /**
+   * 돌아갈 목록(← 목록으로 · 취소 · 메뉴 지금 위치): 설명회 화면에서 온 설명회 짝 글(?from=events — [새 설명회·간담회 만들기] 새 글,
+   * [안내 글 열기] 저장된 글)은 설명회 목록, 그 밖(공지사항 목록에서 연 짝 글 포함)은 글 갈래 목록
+   */
+  const listHref = (): string => (fromParam === 'events' && (row ? row.template : state.template) === 'event_notice' ? '/admin/events/' : LIST_HREF[typeOf()]);
   const keyNow = () => (row ? draftKey(ctx.admin.id, row.type as PostType, row.id) : writeKey(ctx.admin.id));
   const resume = (d: Draft) => {
     resumed = d;
