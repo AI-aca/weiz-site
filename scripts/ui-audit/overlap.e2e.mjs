@@ -245,7 +245,9 @@ try {
             // 보이는 글만(화면 읽기용 .sr-only "설명회 일정을 불러오는 중" 은 처음부터 있음)
             const c = el.cloneNode(true);
             c.querySelectorAll('.sr-only').forEach((x) => x.remove());
-            return { text: el.checkVisibility() ? c.textContent.trim() : '', h: Math.round(el.getBoundingClientRect().height) };
+            // h: 자리 상자 목록(holder) 전체 높이 — 상자가 여러 개면 안내 때 하나로 합쳐도 이 높이는 그대로여야. n: 남은 상자 수(안내는 한 상자에만)
+            const holder = document.querySelector('#events [data-holder]');
+            return { text: el.checkVisibility() ? c.textContent.trim() : '', h: Math.round(holder.getBoundingClientRect().height), n: document.querySelectorAll('#events [data-skeleton]').length };
           })()
         : { text: null, cards: document.querySelectorAll('#events .events__card').length };
     // 멈춤: 설명회 조회(rest/v1/events)를 풀 때까지 잡아 둔다
@@ -273,7 +275,9 @@ try {
       expect(r.s2.text === '', `설명회 조회 멈춤 2초: 자리 상자에 글이 벌써 보임("${r.s2.text}")`);
       expect(r.s4.text === WAIT_TEXT, `설명회 조회 멈춤 4.5초: 기다림 글이 아님("${r.s4.text}")`);
       expect(r.s17.text === FAIL_TEXT, `설명회 조회 멈춤 17초: 못 읽음 글이 아님("${r.s17.text}")`);
-      expect(r.s2.h === 252 && r.s4.h === 252 && r.s17.h === 252, `설명회 자리 상자 높이가 바뀜(${r.s2.h} · ${r.s4.h} · ${r.s17.h}, 252 이어야)`);
+      // 자리 상자 목록 높이: 빌드 때 일정 수만큼 카드 크기 상자(360 은 223px 씩, EventList SKEL_CARD_H) 또는 252px 상자 하나 — 안내 글이 들어가도(상자를 하나로 합쳐도) 그대로
+      expect(r.s2.h > 0 && r.s4.h === r.s2.h && r.s17.h === r.s2.h, `설명회 자리 상자 높이가 바뀜(${r.s2.h} · ${r.s4.h} · ${r.s17.h}, 처음 높이 그대로여야)`);
+      expect(r.s4.n === 1 && r.s17.n === 1, `설명회 안내 글이 보일 때 자리 상자가 하나가 아님(${r.s4.n} · ${r.s17.n}) — 빈 회색 상자가 남음`);
       expect(r.after.cards > 0, '설명회 조회를 풀어도 카드로 바뀌지 않음');
       await context.close();
     }

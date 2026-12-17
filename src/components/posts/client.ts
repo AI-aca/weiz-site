@@ -5,7 +5,7 @@ import { cardLabel, formatPostDate, noticeKind, postHref, type PostSummary } fro
 import type { PostEvent } from '../../lib/post-event';
 import { applyCardEvent } from './card-event';
 import { POSTS_PREPARING } from './empty';
-import { cardFlags } from './meta';
+import { cardFlags, cardSummary } from './meta';
 import { imageSet, postDefaultImage } from '../../lib/images';
 import { admissionTable, numericColumns, storyFace, tableCountText, type CardTablePreview } from '../../lib/card-table';
 
@@ -148,7 +148,8 @@ export function fillCard(
   setText(slot(li, 'title'), post.title);
   // 요약이 없으면 빈 칸을 남기지 않고 뺀다 — 자리는 제목 아래 여백이 지킨다(PostCard .pcard__title:last-child 주석)
   const summary = slot(li, 'summary');
-  if (summary && post.summary) summary.textContent = post.summary;
+  const summaryText = cardSummary(post.summary);
+  if (summary && summaryText) summary.textContent = summaryText;
   else summary?.remove();
   slot(li, 'ev-reserve')?.setAttribute('aria-label', `${post.title} 참석 예약`);
   applyCardEvent(li, event);

@@ -207,6 +207,19 @@ export function notice(text: string, tone: 'empty' | 'error' = 'empty'): HTMLEle
 }
 
 /**
+ * 목록 불러오기 오류 줄: 오류 안내 옆에 같은 조건으로 바로 다시 읽는 [다시 시도](PR #244 채점 참고 3). 목록(ul)의 한 줄(li)로 넣는다.
+ * 좁은 화면에서는 단추가 안내 아래 줄로 내려간다(AdminLayout .adm-retryrow).
+ */
+export function errorRow(text: string, retry: () => void): HTMLElement {
+  return h(
+    'li',
+    { class: 'adm-retryrow' },
+    notice(text, 'error'),
+    h('button', { type: 'button', class: 'adm-btn', 'data-list-retry': '', onclick: retry }, '다시 시도'),
+  );
+}
+
+/**
  * 빈 목록 문구는 두 가지뿐(총괄 결정 D8): 아무것도 없으면 "아직 ○○이(가) 없습니다.",
  * 거르기(칩 · 고르기)에 맞는 것이 없으면 "조건에 맞는 ○○이(가) 없습니다." 조사는 낱말 받침에 맞춘다.
  * "아직" 기준(관리자 점검 N5): 쌓여 가는 목록(글 · 예약 · 실적 · 로그 · 관리자)에만 붙인다. 처리하면 비는 대기열(확인 대기 · 승인 대기 요청)과

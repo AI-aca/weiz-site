@@ -226,4 +226,90 @@ export async function polishScenarios({ scenario, newPage, ref, base }) {
       assert.doesNotMatch(await m.locator('main').innerText(), /원장|운영실|실장/);
     });
   }
+
+  for (const width of [360, 1280]) {
+    await scenario(`마무리 고침 ${width}px PR #244 참고 3: 글 목록 · 공용 목록(설명회) 불러오기 오류 옆 [다시 시도] — 같은 조건으로 다시 읽음 · 360 은 단추가 아래 줄로`, async () => {
+      for (const [path, table, ready] of [
+        ['/admin/stories/', 'posts', '.adm-list .adm-card'],
+        ['/admin/events/', 'events', '.adm-list .adm-card'],
+      ]) {
+        const page = await newPage(width);
+        const log = await mock(page, ref, { admin: OWNER, tables: tables() });
+        await failRead(page, table);
+        await page.goto(`${base}${path}`);
+        const row = page.locator('.adm-list > li.adm-retryrow');
+        await row.waitFor();
+        assert.equal(await row.locator('.adm-notice--error').textContent(), '목록을 불러오지 못했습니다. 잠시 뒤 다시 해 보세요.', path);
+        const btn = row.getByRole('button', { name: '다시 시도' });
+        const [n, b] = await Promise.all([row.locator('.adm-notice').boundingBox(), btn.boundingBox()]);
+        assert.ok(b.height >= 44 && b.height < 60, `${path} ${width}: 단추 높이 ${b.height}(44 이상 · 글자 한 줄)`);
+        assert.ok(b.x + b.width <= width, `${path} ${width}: 단추가 화면 밖`);
+        if (width === 360) assert.ok(b.y >= n.y + n.height - 1, `${path} 360: 단추가 안내 아래 줄로 내려가지 않음(안내 ${JSON.stringify(n)} · 단추 ${JSON.stringify(b)})`);
+        else assert.ok(b.x >= n.x + n.width - 1 && Math.abs(b.y + b.height / 2 - (n.y + n.height / 2)) < 30, `${path} ${width}: 단추가 안내 옆이 아님(안내 ${JSON.stringify(n)} · 단추 ${JSON.stringify(b)})`);
+        await checkScreen(page, `목록 오류 다시 시도 ${path} ${width}`, width);
+        const reads = () => log.filter((l) => l.method === 'GET' && l.table === table).length;
+        const was = reads();
+        await page.unroute(new RegExp(`/rest/v1/${table}(\\?|$)`));
+        await btn.click();
+        await page.locator(ready).first().waitFor();
+        assert.ok(reads() > was, `${path}: [다시 시도] 가 다시 읽지 않음`);
+        assert.equal(await page.locator('.adm-retryrow').count(), 0);
+        await page.context().close();
+      }
+    });
+  }
+
+  /** 그 표 GET 중 주소(풀어 쓴 것)가 match 에 걸리는 것만 ms 늦게 답한다(늦게 온 앞 응답 시험) */
+  const late = (page, table, match, ms) =>
+    page.route(new RegExp(`/rest/v1/${table}\\?`), async (route) => {
+      if (route.request().method() === 'GET' && match.test(decodeURIComponent(route.request().url()))) await new Promise((r) => setTimeout(r, ms));
+      await route.fallback();
+    });
+
+  await scenario('마무리 고침 390px 점검 229 권고 1: 글 목록 거르기를 빨리 바꾸면 늦게 온 앞 응답이 새 목록을 덮지 않는다', async () => {
+    const page = await newPage(390);
+    const row = (id, status, title) => ({ id, type: 'story', center_id: 'songdo', category: '센터 이모저모', title, status, pinned: false, published_at: status === 'published' ? '2026-11-20T00:00:00Z' : null, updated_at: `2026-11-2${id % 10}T00:00:00Z`, body: '[가짜] 본문', images: [], attachments: [], cover_url: null, consent_confirmed: false });
+    await mock(page, ref, { admin: MANAGER, tables: { posts: [row(7, 'published', '[가짜] 공개 글'), row(8, 'draft', '[가짜] 임시저장 글')] }, filterState: true });
+    await page.goto(`${base}/admin/stories/`);
+    await page.getByText('[가짜] 공개 글').waitFor();
+    // 임시저장 거르기 응답만 1.5초 늦게 — 그사이 공개로 바꾼다
+    await late(page, 'posts', /status=eq\.draft/, 1500);
+    await page.getByLabel('상태').selectOption('draft');
+    await page.getByLabel('상태').selectOption('published');
+    await page.waitForTimeout(2500);
+    const titles = await page.locator('.adm-list .adm-card__title').allTextContents();
+    assert.deepEqual(titles, ['[가짜] 공개 글'], `늦게 온 임시저장 응답이 공개 목록을 덮음: ${titles.join(' / ')}`);
+    assert.match(await page.locator('.adm-count').textContent(), /^1건 · 임시저장 0건/);
+  });
+
+  await scenario('마무리 고침 1280px 점검 240 참고: 합격 실적 학년도 보기 설정 범위가 위 "보이는 센터" 거르기를 따라감 · 늦은 앞 범위 응답은 버림 · 고치던 설정은 그대로', async () => {
+    const page = await newPage(1280);
+    await mock(page, ref, { admin: OWNER, tables: tables() });
+    await page.goto(`${base}/admin/results/`);
+    await page.locator('[data-settings-form="all"]').waitFor();
+    const scope = page.locator('[data-results-settings] [data-field="scope"]');
+    const forms = () => page.locator('[data-settings-form]').evaluateAll((fs) => fs.map((f) => f.dataset.settingsForm));
+    // 송도 설정 응답만 1.5초 늦게 — 그사이 청라로 바꾼다
+    await late(page, 'result_settings', /scope=eq\.songdo/, 1500);
+    await page.locator('[data-filter-center]').selectOption('songdo');
+    assert.equal(await scope.inputValue(), 'songdo', '보이는 센터를 바꿔도 설정 범위가 그대로');
+    await page.locator('[data-filter-center]').selectOption('cheongna');
+    await page.waitForTimeout(2500);
+    assert.equal(await scope.inputValue(), 'cheongna');
+    assert.deepEqual(await forms(), ['cheongna'], '늦게 온 송도 설정이 청라 칸에 붙음');
+    // 고치고 저장하지 않은 설정은 거르기를 바꿔도 지우지 않는다
+    const form = page.locator('[data-settings-form="cheongna"]');
+    await form.getByLabel('켬').check();
+    await page.locator('[data-filter-center]').selectOption('gimpo');
+    await page.waitForTimeout(500);
+    assert.equal(await scope.inputValue(), 'cheongna', '고치던 설정이 있는데 범위가 바뀜');
+    assert.equal(await form.getByLabel('켬').isChecked(), true, '고치던 설정이 지워짐');
+    // 저장한 뒤에는 다시 따라간다
+    await form.getByRole('button', { name: '설정 저장' }).click();
+    await page.getByText('설정을 저장했습니다.').waitFor();
+    await page.locator('[data-filter-center]').selectOption('');
+    await page.locator('[data-settings-form="all"]').waitFor();
+    assert.equal(await scope.inputValue(), 'all');
+    await checkScreen(page, '학년도 보기 설정 범위 따라감 1280', 1280);
+  });
 }

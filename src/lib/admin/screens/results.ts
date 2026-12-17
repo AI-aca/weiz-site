@@ -80,6 +80,7 @@ export const RESULTS_SCREEN_TEXT = {
   settingsIntro: '실적 페이지를 방문자에게 어떻게 보여 줄지 범위(통합 · 센터)마다 정합니다.',
   yearViewHelp: '끄면 합계는 역대 누적 한 가지만 보이고 기간 버튼이 없습니다(기본). 켜면 합계 위에 아래에서 고른 기간 버튼이 생깁니다.',
   currentYearHelp: '새 학년도 결과를 다 넣은 뒤 바꿉니다.',
+  scopeHelp: '위 목록의 "보이는 센터"를 바꾸면 이 범위도 같이 바뀝니다. 고치고 저장하지 않은 설정이 있으면 그대로 둡니다.',
 } as const;
 
 
@@ -106,6 +107,8 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
   let shown = PAGE;
   /** 창을 닫고 목록을 다시 그린 뒤 돌려줄 초점(같은 줄 카드의 [수정] · 새 줄이면 [한 줄 넣기] · 붙여넣기면 [여러 줄 붙여넣기]) */
   let refocus: (() => void) | null = null;
+  /** 학년도 보기 설정 범위를 목록 거르기(보이는 센터)에 맞춘다 — settingsSection 이 그릴 때 정한다(원장님 화면만) */
+  let followScope: ((center: string) => void) | null = null;
 
   const status = h('p', { class: 'adm-count', role: 'status', 'data-results-count': '' });
   const bulk = h('div', { class: 'adm-res-bulk' });
@@ -158,6 +161,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
         (filter as Record<string, string>)[key] = select.value;
         shown = PAGE;
         renderList();
+        if (key === 'center') followScope?.(select.value);
       });
       return h('div', { class: 'adm-filter' }, h('label', { for: id }, label), select);
     };
@@ -716,22 +720,41 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
     const inner = h('div', {});
     const scopeSel = h('select', { id: uid('scope'), class: 'adm-input', 'data-field': 'scope' }, h('option', { value: SCOPE_ALL }, '통합'), ctx.centers.map((c) => h('option', { value: c.id }, c.name)));
     scopeSel.value = filter.center || SCOPE_ALL;
-    sec.append(h('h2', { class: 'adm-h2', id: 'adm-res-set-t' }, '학년도 보기 설정'), h('p', { class: 'adm-help' }, T.settingsIntro), field('범위', scopeSel), inner);
+    sec.append(
+      h('h2', { class: 'adm-h2', id: 'adm-res-set-t' }, '학년도 보기 설정'),
+      h('p', { class: 'adm-help' }, T.settingsIntro),
+      field('범위', scopeSel, h('p', { class: 'adm-help', 'data-scope-help': '' }, T.scopeHelp)),
+      inner,
+    );
+    // 범위가 위 목록 거르기와 따로 놀던 것(점검 240 참고): 보이는 센터를 바꾸면 범위도 따라간다. 고치고 저장하지 않은 설정이 있으면 지우지 않게 그대로 둔다
+    let dirty = false;
+    inner.addEventListener('change', () => (dirty = true));
+    // 읽기 차례 번호: 범위를 빨리 바꾸면 늦게 온 앞 범위 설정이 새 범위 칸에 붙지 않게(전에는 두 양식이 같이 붙을 수 있었다)
+    let reading = 0;
     const show = async () => {
+      const ticket = ++reading;
+      dirty = false;
       clear(inner);
       const r = await readResultSettings(ctx.supabase, scopeSel.value);
+      if (ticket !== reading) return;
       if (!r.ok) {
         inner.append(h('p', { class: 'adm-help', 'data-settings-preparing': r.reason }, `${RESULTS_PREPARING} ${r.reason === 'missing' ? '설정 표가 아직 서버에 없습니다(적용 전).' : '설정을 읽지 못했습니다.'}`));
         return;
       }
-      inner.append(settingsForm(r.data));
+      inner.append(settingsForm(r.data, () => (dirty = false)));
     };
     scopeSel.addEventListener('change', () => void show());
+    followScope = (center) => {
+      const next = center || SCOPE_ALL;
+      if (dirty || scopeSel.value === next) return;
+      scopeSel.value = next;
+      void show();
+    };
     void show();
     return sec;
   }
 
-  function settingsForm(s: ResultSettings): HTMLElement {
+  function settingsForm(s: ResultSettings, onSaved: () => void): HTMLElement {
     const now = new Date().getFullYear();
     const maxYear = Math.max(now + 1, ...entries.map((e) => e.school_year ?? 0));
     const years = Array.from({ length: maxYear - 2014 }, (_, i) => maxYear - i);
@@ -814,6 +837,7 @@ export async function resultsScreen(body: HTMLElement, ctx: AdminContext): Promi
                 revealBox(errorBox);
                 return;
               }
+              onSaved();
               toast('설정을 저장했습니다.');
             },
           },

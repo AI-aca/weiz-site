@@ -2603,6 +2603,23 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     color: var(--c-ink);
   }
 
+  /* 목록 불러오기 오류 줄(dom.ts errorRow): 안내 옆 [다시 시도], 좁으면 단추가 아래 줄로(단추 글자는 꺾지 않음) */
+  .adm-list > .adm-retryrow {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+
+  .adm-list > .adm-retryrow > .adm-notice {
+    flex: 1 1 240px;
+    margin: 0;
+  }
+
+  .adm-list > .adm-retryrow > .adm-btn {
+    flex: none;
+  }
+
   /* 확인 대기(2단계-나, 시안 dir-dashboard · dir-queue · dir-review) */
   .adm-stat.adm-stat--wait {
     border-color: var(--c-ink);
@@ -4197,8 +4214,8 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
       align-content: start;
     }
 
-    /* 단추 카드(예약함 — li 안 button.adm-card)는 칸 높이를 채운다 */
-    :is(.adm-body, .adm-listwrap) > .adm-list > li:not(.adm-card) {
+    /* 단추 카드(예약함 — li 안 button.adm-card)는 칸 높이를 채운다. 불러오기 오류 줄(.adm-retryrow)은 안내 옆 단추 한 줄(flex) 그대로 */
+    :is(.adm-body, .adm-listwrap) > .adm-list > li:not(.adm-card, .adm-retryrow) {
       display: grid;
     }
 

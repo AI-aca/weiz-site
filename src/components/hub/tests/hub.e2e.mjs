@@ -138,12 +138,14 @@ test('통합 메인 모바일 하단 바: [센터 전화] · [예약하기] 2칸
  * data: 브라우저 조회에 돌려줄 표. fail: 'abort'(네트워크 끊김) · '500'(서버 오류)이면 events 조회를 그렇게 실패시킨다.
  * ctx: 브라우저 창 설정 덧붙임(reducedMotion · javaScriptEnabled 등). clock: 시계를 흉내 내어(page.clock) 6초 넘김을 기다리지 않고 돌린다.
  */
-async function open(pathname, width = 390, { data = DATA, fail = null, ctx = {}, clock = false } = {}) {
+async function open(pathname, width = 390, { data = DATA, fail = null, ctx = {}, clock = false, holdEvents = null } = {}) {
   const context = await browser.newContext({ viewport: { width, height: 800 }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR', timezoneId: 'Asia/Seoul', ...ctx });
   if (clock) await context.clock.install();
   const log = [];
-  await context.route('**/rest/v1/**', (route) => {
+  await context.route('**/rest/v1/**', async (route) => {
     const req = route.request();
+    // 늦게 오는 설명회 응답: 시험이 holdEvents 를 풀 때까지 잡아 둔다
+    if (holdEvents && req.url().includes('/rest/v1/events?')) await holdEvents;
     requests.push(req.method());
     log.push(decodeURIComponent(req.url()));
     urls.push(decodeURIComponent(req.url()));
@@ -422,6 +424,85 @@ test('설명회 목록: 빌드 때 목록을 먼저 그림(스켈레톤 → 짧�
   const html = await (await fetch(`${BASE}/events/`)).text();
   assert.ok(!html.includes('설명회 일정을 불러오는 중'), '/events/ 는 스켈레톤 대신 빌드 때 목록 · 안내 문구');
   assert.ok(/class="events__list"|class="events__empty"/.test(html));
+});
+
+test('통합 메인 설명회 칸: 응답이 늦게 와도 자리 상자가 카드 수 · 크기만큼이라 화면이 밀리지 않는다(CLS 0.02 미만 — 전에는 252px 상자 하나 → 카드 3장, 360 0.227 · 1280 0.044, PR #241 채점 참고 2)', async () => {
+  // 가짜 빌드 자료의 보일 일정은 3건 이상(자리 상자 3장), 조회 답도 3건(DATA.events: 송도 · 통합 · 지난 청라)
+  for (const width of [360, 768, 1280]) {
+    let release;
+    const holdEvents = new Promise((r) => (release = r));
+    const { page, errors, context } = await open('/', width, { holdEvents });
+    await page.waitForLoadState('load');
+    await page.evaluate(() => document.getElementById('events').scrollIntoView({ block: 'start' }));
+    await page.waitForTimeout(800);
+    const skel = await page.locator('#events .events__skel').evaluateAll((lis) => lis.map((li) => Math.round(li.getBoundingClientRect().height)));
+    assert.equal(skel.length, 3, `${width}: 자리 상자가 카드 수(3)만큼이 아님 (${skel.join(', ')})`);
+    // 구역이 화면 안에 있는 채로 응답을 풀고, 그 뒤의 밀림만 더한다(입력 없는 밀림 — Lighthouse CLS 와 같은 셈)
+    await page.evaluate(() => {
+      window.__cls = 0;
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) if (!e.hadRecentInput) window.__cls += e.value;
+      }).observe({ type: 'layout-shift' });
+    });
+    release();
+    await page.locator('[data-event-list][data-loaded="1"] .events__card').first().waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(1000);
+    const r = await page.evaluate(() => ({ cls: window.__cls, cards: document.querySelectorAll('#events .events__card').length, skel: document.querySelectorAll('#events .events__skel').length }));
+    assert.deepEqual([r.cards, r.skel], [3, 0], `${width}: 카드로 바뀌지 않음`);
+    assert.ok(r.cls < 0.02, `${width}: 설명회 칸이 늦게 채워질 때 밀림 CLS ${r.cls.toFixed(4)} (0.02 미만이어야)`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+test('통합 메인 설명회 칸: 조회가 늦거나(3초 넘게) 실패하면 안내는 한 번만 — 자리 상자 여러 개는 하나로 합치고 목록 높이 · 화면 위치는 그대로(PR #244 채점 참고 1)', async () => {
+  const WAIT = '설명회 및 간담회 일정을 불러오는 중입니다.';
+  const FAIL = '일정을 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.';
+  /** 자리 상자 수 · 보이는 글(화면 읽기 글 빼고) · 목록 높이 */
+  const look = (page) =>
+    page.evaluate(() => {
+      const boxes = [...document.querySelectorAll('#events [data-skeleton]')];
+      const texts = boxes.map((b) => {
+        const c = b.cloneNode(true);
+        c.querySelectorAll('.sr-only').forEach((x) => x.remove());
+        return c.textContent.trim();
+      });
+      return { n: boxes.length, texts, h: Math.round(document.querySelector('#events [data-holder]').getBoundingClientRect().height) };
+    });
+  for (const width of [360, 1280]) {
+    // 늦음: 응답을 풀지 않고 3초가 지나 기다림 글
+    const { page, errors, context } = await open('/', width, { holdEvents: new Promise(() => undefined) });
+    await page.waitForLoadState('load');
+    await page.evaluate(() => document.getElementById('events').scrollIntoView({ block: 'start' }));
+    await page.waitForTimeout(500);
+    const before = await look(page);
+    assert.equal(before.n, 3, `${width}: 빌드 때 일정 수만큼 자리 상자`);
+    await page.evaluate(() => {
+      window.__cls = 0;
+      new PerformanceObserver((list) => {
+        for (const e of list.getEntries()) if (!e.hadRecentInput) window.__cls += e.value;
+      }).observe({ type: 'layout-shift' });
+    });
+    await page.waitForFunction((t) => document.querySelector('#events [data-skeleton]')?.textContent.includes(t), WAIT, { timeout: 8000 });
+    await page.waitForTimeout(300);
+    const after = await look(page);
+    assert.deepEqual([after.n, after.texts], [1, [WAIT]], `${width}: 안내는 상자 하나에만 · 빈 회색 상자가 남지 않음`);
+    assert.equal(after.h, before.h, `${width}: 상자를 합쳐도 목록 높이 그대로`);
+    const cls = await page.evaluate(() => window.__cls);
+    assert.ok(cls < 0.02, `${width}: 기다림 글로 바뀔 때 밀림 CLS ${cls.toFixed(4)}`);
+    assert.deepEqual(errors, []);
+    await context.close();
+
+    // 실패(서버 오류): 못 읽음 글 하나, 높이는 카드 세 장 자리 그대로
+    const f = await open('/', width, { fail: '500' });
+    await f.page.waitForLoadState('load');
+    await f.page.evaluate(() => document.getElementById('events').scrollIntoView({ block: 'start' }));
+    await f.page.waitForFunction((t) => document.querySelector('#events [data-skeleton]')?.textContent.includes(t), FAIL, { timeout: 20_000 });
+    const failed = await look(f.page);
+    assert.deepEqual([failed.n, failed.texts], [1, [FAIL]], `${width}: 실패 안내는 상자 하나에만`);
+    assert.equal(failed.h, before.h, `${width}: 실패해도 목록 높이 그대로`);
+    await f.context.close();
+  }
 });
 
 test('설명회 및 간담회 일정 목록: 다가오는 일정 가까운 순 → 끝난 지 30일 안 일정 [완료] · 주체 표시 · 작은 사진 · 상세 링크 · 제목은 글자로 · 0건 안내', async () => {
