@@ -6,7 +6,7 @@
  */
 import type { AdminContext } from './boot';
 import { downloadCsv, toCsv } from './csv';
-import { clear, emptyText, errorText, formatPhone, h, maskPhone, notice, telHref, toast, uid } from './dom';
+import { clear, emptyText, errorText, formatPhone, h, loadErrorText, maskPhone, notice, telHref, toast, uid } from './dom';
 import { euroRo } from '../josa';
 import { revealBox } from './field-error';
 import { labelOf, type Option } from './labels';
@@ -135,7 +135,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     more.disabled = false;
     if (error) {
       count.textContent = '';
-      list.replaceChildren(h('li', {}, notice(`목록을 불러오지 못했습니다. ${errorText(error)}`, 'error')));
+      list.replaceChildren(h('li', {}, notice(`목록을 불러오지 못했습니다. ${loadErrorText(error)}`, 'error')));
       more.hidden = true;
       return;
     }

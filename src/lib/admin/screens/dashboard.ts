@@ -8,7 +8,7 @@
  *   원장님은 머리글 센터 선택을 따르고(전체면 통합 글 포함 모두), 운영실은 자기 센터 글만(RLS 도 같은 범위). 위 요약 칸 수는 그대로.
  */
 import type { AdminContext } from '../boot';
-import { emptyText, errorText, formatDateTime, h, notice } from '../dom';
+import { emptyText, formatDateTime, h, loadErrorText, notice } from '../dom';
 import { centerReviewCounts, loadQueue, queueCard } from '../review-queue';
 import { readTopViews, viewsCount, type TopView } from '../post-views';
 import { POST_TYPE_LABEL, type PostType } from '../../posts';
@@ -89,7 +89,7 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
 
   // 조회수 많은 글: 못 읽으면 이 칸에만 안내(다른 칸은 그대로)
   if (top.error) {
-    viewsBox.append(notice(`조회수를 불러오지 못했습니다. ${errorText(top.error)}`, 'error'));
+    viewsBox.append(notice(`조회수를 불러오지 못했습니다. ${loadErrorText(top.error)}`, 'error'));
   } else if (top.items.length === 0) {
     viewsBox.append(notice(emptyText('조회수가 쌓인 글', false)));
   } else {
@@ -107,12 +107,12 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
     stats.replaceChildren(inquiryStat);
   }
   if (inq.error) {
-    stats.append(notice(`건수를 불러오지 못했습니다. ${errorText(inq.error as { message?: string })}`, 'error'));
+    stats.append(notice(`건수를 불러오지 못했습니다. ${loadErrorText(inq.error as { message?: string })}`, 'error'));
   }
 
   if (queueBox && queue) {
     if (queue.error) {
-      queueBox.append(notice(`확인 대기를 불러오지 못했습니다. ${errorText(queue.error)}`, 'error'));
+      queueBox.append(notice(`확인 대기를 불러오지 못했습니다. ${loadErrorText(queue.error)}`, 'error'));
     } else if (queue.items.length === 0) {
       // "아직 …" 대신(처리 끝난 대기열 · 주 단위 목록 — 총괄 결정, 재작업 2)
       queueBox.append(notice('확인을 기다리는 글이 없습니다.'));
@@ -125,7 +125,7 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
   }
 
   if (ev.error) {
-    weekBox.append(notice(`설명회를 불러오지 못했습니다. ${errorText(ev.error)}`, 'error'));
+    weekBox.append(notice(`설명회를 불러오지 못했습니다. ${loadErrorText(ev.error)}`, 'error'));
     return;
   }
   const rows = (ev.data ?? []) as { id: string; title: string; event_at: string; location: string | null; center_id: string | null }[];

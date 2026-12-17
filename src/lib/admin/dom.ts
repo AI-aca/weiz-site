@@ -172,21 +172,33 @@ export function plainServerText(message: string | null | undefined, fallback: st
   return msg;
 }
 
-/** Supabase 오류를 관리자가 이해할 문구로 바꾼다. */
-export function errorText(error: { message?: string; code?: string } | null | undefined): string {
+/** 조회(읽기) 실패에서 서버 글을 알 수 없을 때. 앞에 "○○을 불러오지 못했습니다."가 붙으므로 "저장하지 못했습니다"를 쓰지 않는다(관리자 점검 B1) */
+export const UNKNOWN_LOAD_TEXT = '잠시 뒤 다시 해 보세요.';
+
+/**
+ * Supabase 오류를 관리자가 이해할 문구로 바꾼다. kind 'save'(기본)는 저장 · 바꾸기 실패, 'load' 는 조회 실패 —
+ * 알 수 없는 영어 원문 · 권한 거절 문구만 다르다(조회 실패에 "저장하지 못했습니다"가 붙지 않게).
+ */
+export function errorText(error: { message?: string; code?: string } | null | undefined, kind: 'save' | 'load' = 'save'): string {
   if (!error) return '알 수 없는 오류가 났습니다.';
+  const fallback = kind === 'load' ? UNKNOWN_LOAD_TEXT : UNKNOWN_SAVE_TEXT;
   const msg = error.message ?? '';
-  // DB 트리거(supabase/review-flow.sql)가 거절할 때 쓰는 한국어 문구는 그대로 보여 준다(예: "공개는 원장님만 할 수 있습니다…").
-  if (/[가-힣]/.test(msg)) return plainServerText(msg);
+  // DB 트리거(supabase/review-flow.sql)가 거절할 때 쓰는 한국어 문구는 그대로 보여 준다.
+  if (/[가-힣]/.test(msg)) return plainServerText(msg, fallback);
   if (error.code === '42501' || /row-level security|permission denied/i.test(msg)) {
-    return '권한이 없습니다. 자기 센터 자료만 고칠 수 있습니다.';
+    return kind === 'load' ? '권한이 없습니다. 자기 센터 자료만 볼 수 있습니다.' : '권한이 없습니다. 자기 센터 자료만 고칠 수 있습니다.';
   }
   if (/JWT|token/i.test(msg)) return '로그인이 만료되었습니다. 다시 로그인하세요.';
   if (/Failed to fetch|NetworkError|aborted|timeout/i.test(msg)) {
     return '서버에 연결하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.';
   }
   // 그 밖의 영어 원문은 보이지 않는다(콘솔에만)
-  return plainServerText(msg);
+  return plainServerText(msg, fallback);
+}
+
+/** 조회 실패 문구(errorText 의 'load'). "○○을 불러오지 못했습니다. ${loadErrorText(error)}" 꼴로 쓴다 */
+export function loadErrorText(error: { message?: string; code?: string } | null | undefined): string {
+  return errorText(error, 'load');
 }
 
 /** 빈 목록·오류 안내 문단 */

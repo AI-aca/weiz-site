@@ -36,7 +36,7 @@
  * data-write-step · data-template · data-step-nav · data-write-check · data-write-done 로 시험한다(__tests__/write.e2e.mjs, 설명회 event.e2e.mjs).
  */
 import { hideScope, onUnmount, type AdminContext, type Mount } from '../boot';
-import { errorText, formatDateTime, h, notice, toast, uid } from '../dom';
+import { errorText, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
 import { removeMedia } from '../media';
 import { CONSENT_LABEL, POST_TYPE_LABEL, categoriesOf, needsConsent, scopeAllowed, toFiles, toImages, type Post, type PostFile, type PostImage, type PostType } from '../../posts';
 import {
@@ -338,7 +338,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     root.replaceChildren();
     if (error || !data) {
       root.append(
-        notice(error ? `글을 불러오지 못했습니다. ${errorText(error)}` : '글을 찾을 수 없습니다. 삭제되었거나 권한이 없습니다.', 'error'),
+        notice(error ? `글을 불러오지 못했습니다. ${loadErrorText(error)}` : '글을 찾을 수 없습니다. 삭제되었거나 권한이 없습니다.', 'error'),
         h('a', { class: 'adm-btn', href: LIST_HREF[fromType] }, '목록으로'),
       );
       return;
@@ -359,7 +359,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const ev = await loadEvent(ctx.supabase, row.event_id);
     root.replaceChildren();
     if (ev.error || !ev.data) {
-      root.append(notice(`일정을 불러오지 못했습니다. ${pairErrorText(ev.error)}`, 'error'), h('a', { class: 'adm-btn', href: LIST_HREF.notice }, '목록으로'));
+      root.append(notice(`일정을 불러오지 못했습니다. ${loadErrorText(ev.error)}`, 'error'), h('a', { class: 'adm-btn', href: LIST_HREF.notice }, '목록으로'));
       return;
     }
     eventRow = ev.data;
@@ -945,7 +945,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       .eq('newsletter_month', `${month}-01`);
     if (existingKey !== key) return existing;
     if (error) {
-      drawExisting(null, `같은 달 소식지가 있는지 확인하지 못했습니다. ${errorText(error)}`);
+      drawExisting(null, `같은 달 소식지가 있는지 확인하지 못했습니다. ${loadErrorText(error)}`);
       return null;
     }
     existing = ((data ?? []) as Row[]).find((r) => r.id !== row?.id) ?? null;
@@ -1717,7 +1717,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const sel = ctx.supabase.from('posts').select('id, title, status, updated_at, template_data').eq('template', 'class_open');
     const { data, error } = await (state.center_id ? sel.eq('center_id', state.center_id) : sel.is('center_id', null)).order('updated_at', { ascending: false }).limit(10);
     past.loading = false;
-    if (error) past.error = `지난 글을 불러오지 못했습니다. ${errorText(error)}`;
+    if (error) past.error = `지난 글을 불러오지 못했습니다. ${loadErrorText(error)}`;
     else {
       past.rows = ((data ?? []) as Row[])
         .filter((r) => r.id !== row?.id)
@@ -2297,7 +2297,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       .lt('newsletter_month', first)
       .order('newsletter_month', { ascending: false })
       .limit(3);
-    if (error) return { error: NL_FILL_TEXT.prevError(errorText(error)) };
+    if (error) return { error: NL_FILL_TEXT.prevError(loadErrorText(error)) };
     const best = ((data ?? []) as Row[])
       .filter((r) => r.id !== row?.id && typeof r.newsletter_month === 'string' && r.newsletter_month < first)
       .sort((a, b) => String(b.newsletter_month).localeCompare(String(a.newsletter_month)))[0];
@@ -3668,7 +3668,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const act = label || ACTION_LABEL[action];
     if (aiLoadFailed && row) {
       const src = await loadAiSources(ctx.supabase, row.id);
-      if (src.error) return fail(LEFT_TEXT.loadFailed(act, errorText(src.error)));
+      if (src.error) return fail(LEFT_TEXT.loadFailed(act, loadErrorText(src.error)));
       aiLoadFailed = false;
       if (src.used && !ai.used) {
         ai.used = src.used;

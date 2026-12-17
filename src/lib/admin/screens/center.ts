@@ -5,7 +5,7 @@
  * 센터 정보는 빌드 시 정적으로 만들어지므로 저장 후 사이트를 다시 빌드해야 방문자 화면에 반영된다(docs/02).
  */
 import type { AdminContext } from '../boot';
-import { errorText, h, notice, toast, uid } from '../dom';
+import { errorText, h, loadErrorText, notice, toast, uid } from '../dom';
 import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
 import { SUBJECT } from '../labels';
 import { coordCheck, type CoordName } from '../center-coord';
@@ -57,7 +57,7 @@ export async function centerScreen(body: HTMLElement, ctx: AdminContext): Promis
 
   const { data, error } = await ctx.supabase.from('centers').select('*').eq('id', centerId).maybeSingle();
   if (error || !data) {
-    body.append(notice(`센터 정보를 불러오지 못했습니다. ${error ? errorText(error) : ''}`, 'error'));
+    body.append(notice(`센터 정보를 불러오지 못했습니다. ${error ? loadErrorText(error) : ''}`, 'error'));
     return;
   }
   const row = data as Record<string, unknown>;

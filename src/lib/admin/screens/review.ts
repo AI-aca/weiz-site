@@ -20,7 +20,7 @@
  *   짝 일정 주소(#event-id)로 오면 안내 글(#post-번호)로 넘긴다.
  */
 import type { AdminContext, Mount } from '../boot';
-import { emptyText, errorText, formatDateTime, h, notice, toast, uid } from '../dom';
+import { emptyText, errorText, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
 import { previewPane } from '../editor/preview';
 import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, nameFixQuery, nameHits, nameUi, notNameStore, postCheckFields, publishCheck, rosterSummary, verdictText, type CheckField, type CheckHit } from '../publish-check';
 import { KIND_LABEL, KIND_ORDER, loadQueue, queueCard, refreshNavCount, resultTitle, sortQueue, type QueueItem, type QueueKind } from '../review-queue';
@@ -122,7 +122,7 @@ async function renderList(body: HTMLElement, ctx: AdminContext): Promise<void> {
   const { items, error } = await loadQueue(ctx.supabase, { withText: true });
   if (error) {
     count.textContent = '';
-    list.replaceChildren(h('li', {}, notice(`확인 대기를 불러오지 못했습니다. ${errorText(error)}`, 'error')));
+    list.replaceChildren(h('li', {}, notice(`확인 대기를 불러오지 못했습니다. ${loadErrorText(error)}`, 'error')));
     return;
   }
 
@@ -211,7 +211,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   loading.remove();
   const back = h('a', { class: 'adm-btn', href: '/admin/review/' }, '확인 대기 열기');
   if (res.error || !res.data) {
-    body.append(notice(res.error ? `불러오지 못했습니다. ${errorText(res.error)}` : '찾을 수 없습니다. 이미 지워졌을 수 있습니다.', 'error'), h('p', { class: 'adm-card__actions' }, back));
+    body.append(notice(res.error ? `불러오지 못했습니다. ${loadErrorText(res.error)}` : '찾을 수 없습니다. 이미 지워졌을 수 있습니다.', 'error'), h('p', { class: 'adm-card__actions' }, back));
     return;
   }
   const row = res.data as Row;
@@ -229,7 +229,7 @@ async function openItem(body: HTMLElement, ctx: AdminContext, part: 'post' | 'ev
   if (part === 'post' && row.template === 'event_notice') {
     const ev = await loadEvent(ctx.supabase, row.event_id);
     if (ev.error || !ev.data) {
-      body.append(notice(`일정을 불러오지 못했습니다. ${pairErrorText(ev.error)}`, 'error'), h('p', { class: 'adm-card__actions' }, back));
+      body.append(notice(`일정을 불러오지 못했습니다. ${loadErrorText(ev.error)}`, 'error'), h('p', { class: 'adm-card__actions' }, back));
       return;
     }
     event = ev.data as Row;

@@ -18,7 +18,7 @@
  *   보관본을 [버리기]하면 지운다.
  */
 import { type AdminContext, type Mount, hideScope, showScope } from '../boot';
-import { clear, emptyText, errorText, formatDate, formatDateTime, h, notice, toast, uid } from '../dom';
+import { clear, emptyText, errorText, formatDate, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
 import { removeMedia, uploadMedia } from '../media';
 import {
   CONSENT_LABEL,
@@ -250,7 +250,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       more.disabled = false;
       if (error) {
         status.textContent = '';
-        list.replaceChildren(h('li', {}, notice(`목록을 불러오지 못했습니다. ${errorText(error)}`, 'error')));
+        list.replaceChildren(h('li', {}, notice(`목록을 불러오지 못했습니다. ${loadErrorText(error)}`, 'error')));
         more.hidden = true;
         return;
       }
@@ -372,7 +372,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     clear(body);
     if (error || !data) {
       body.append(
-        notice(error ? `글을 불러오지 못했습니다. ${errorText(error)}` : '글을 찾을 수 없습니다. 삭제되었거나 권한이 없습니다.', 'error'),
+        notice(error ? `글을 불러오지 못했습니다. ${loadErrorText(error)}` : '글을 찾을 수 없습니다. 삭제되었거나 권한이 없습니다.', 'error'),
         h('a', { class: 'adm-btn', href: '#' }, '목록으로'),
       );
       return;
@@ -1108,7 +1108,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       if (!row) return false;
       const src = await loadAiSources(ctx.supabase, row.id as number | string);
       if (src.error) {
-        fail(LEFT_TEXT.loadFailed(act, errorText(src.error)));
+        fail(LEFT_TEXT.loadFailed(act, loadErrorText(src.error)));
         return true;
       }
       const left = leftoverHits(src.used, now);
