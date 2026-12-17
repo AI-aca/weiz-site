@@ -134,9 +134,18 @@ export function isJosaParenTarget(f) {
 }
 /** 관리자 화면 옛 역할 이름(admin-role-names) — 원장(님) · 운영실 · 실장 */
 const ADMIN_OLD_ROLE_RE = /원장|운영실|실장/g;
-/** 관리자 화면 코드(src/lib/admin · src/components/admin · src/pages/admin, 시험 빼고) */
+/**
+ * 관리자 화면에 글자가 나오는 코드(시험 빼고):
+ *   - 관리자 화면 코드 src/lib/admin · src/components/admin · src/pages/admin
+ *   - 관리자 화면에도 글이 나오는 공용 파일 ADMIN_COPY_SHARED(글 틀 사진 도움말 · 공개 전 검사 금지 문구 글)
+ *   - 서버 함수가 관리자 화면에 돌려주는 글(supabase/functions, _shared 복사본은 원본 src/lib 을 본다). 빼는 것: AI 지시문 prompt.ts(글 결과에 영향 —
+ *     옛 이름을 그대로 둔다, Item 131) · 가짜 AI 응답 fake.ts(가짜 자료 속 사람 직함).
+ */
+export const ADMIN_COPY_SHARED = new Set(['src/lib/post-template.ts', 'src/lib/content-rules.ts']);
 export function isAdminCopyTarget(f) {
   if (/(^|\/)(tests|__tests__)\//.test(f) || /\.(test|e2e|spec)\.[a-z]+$/.test(f)) return false;
+  if (ADMIN_COPY_SHARED.has(f)) return true;
+  if (/^supabase\/functions\//.test(f)) return !f.startsWith('supabase/functions/_shared/') && !/\/(prompt|fake)\.ts$/.test(f) && /\.(ts|js|mjs)$/.test(f);
   return /^src\/(lib\/admin|components\/admin|pages\/admin)\//.test(f) && /\.(astro|ts|tsx|js|mjs)$/.test(f);
 }
 /** 주석을 지운 줄(// 줄 · 블록 주석 · HTML 주석). 줄 수는 그대로. 문자열 안의 "://" 는 주석으로 보지 않는다 */
@@ -281,7 +290,7 @@ export const rules = [
         phrase.re.lastIndex = 0;
         let m;
         while ((m = phrase.re.exec(text))) {
-          findings.push({ line: lineOf(text, m.index), message: `"${m[0]}" — ${phrase.why}` });
+          findings.push({ line: lineOf(text, m.index), message: `"${m[0]}" — ${phrase.why} ${BANNED_DEV_NOTE[phrase.id]}` });
         }
       }
       return findings;
@@ -490,7 +499,8 @@ export const rules = [
   {
     // 관리자 화면 역할 이름(관리자 점검 F1, 2026-12-17): 화면 글자는 머리글 · 메뉴와 같은 "총괄 관리자" · "센터 관리자"만 쓴다.
     // 옛 이름(원장님 · 운영실 · 실장)이 코드 글자(주석 빼고)에 다시 들어오면 실패. 시험 · 주석은 보지 않는다.
-    // 서버 함수(supabase/functions) · DB 트리거가 돌려주는 글자는 이 검사 밖이다(따로 설치 승인이 필요 — PR 설명에 남은 곳을 적는다).
+    // 서버 함수(supabase/functions — AI 지시문 prompt.ts · 가짜 응답 fake.ts 빼고)와 관리자 화면에도 나오는 공용 파일(ADMIN_COPY_SHARED)도 본다(Item 131 후속).
+    // DB 트리거 · 함수가 돌려주는 글자(supabase/*.sql)는 이 검사 밖이다 — supabase/role-names.sql(묶음 RN)이 바꾸고 시험한다.
     id: 'admin-role-names',
     scope: 'src',
     applies: isAdminCopyTarget,
@@ -591,6 +601,14 @@ export const PRIVATE_NAME_REASON =
 
 // ── 금지 문구 ─────────────────────────────────────────────
 // 목록(BANNED_PHRASES)은 src/lib/content-rules.ts 한 곳에 있다. 관리자 화면의 공개 버튼 자동 검사도 같은 목록을 쓴다(설계안 T9).
+// 목록의 why 는 관리자 화면에 그대로 보이므로 선생님이 읽을 말만 둔다. 검사 출력에만 덧붙이는 개발자용 글(근거 문서 · 규칙 파일 경로)은 여기 —
+// 브라우저 번들(content-rules.ts)에 실리지 않게 이 파일에 둔다(Item 131 후속).
+/** @type {Readonly<Record<import("../../src/lib/content-rules.ts").BannedPhrase["id"], string>>} */
+export const BANNED_DEV_NOTE = {
+  removed: '근거: docs/11 6절.',
+  exaggeration: '근거: docs/11 6절.',
+  superlative: '근거: docs/11 4절. 근거 자료로 예외를 둘 때는 총괄 관리자 확인 뒤 이 규칙(src/lib/content-rules.ts)을 고치는 PR 로 등록합니다.',
+};
 
 // ── 영역 간 import ────────────────────────────────────────
 
