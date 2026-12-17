@@ -14,6 +14,9 @@
  * - 빌드 결과에서 inert(보이지 않음). 넘김 스크립트가 보일 장면만 inert 를 푼다.
  * - 합격 실적 숫자(stats): 넘겨받은 칸 그대로(운영 DB 합계, 0 인 칸은 부르는 쪽이 뺀다). 숫자는 골드, 화면 읽기는 "6명" 한 번.
  * - slot "actions" = 단추 줄.
+ * - 공지 장면(센터 페이지, Item 157 원장님 결정 2026-12-17): cover(글 대표 이미지 주소)가 있으면 정물 대신 그 그림을 같은 칸 · 같은 우선순위로 그리고,
+ *   href(글 주소)가 있으면 제목이 그 글로 가는 링크가 된다(단추와 함께). 그림 칸은 링크로 두지 않는다 — 휴대폰에서 넘김 조작 칩이
+ *   그림 위에 떠 있어 그림 가운데를 누르면 칩이 눌린다(scripts/ui-audit/overlap.e2e.mjs 누를 것 가림).
  */
 import { imageAlt, imageSet } from '../../lib/images';
 import { formatCount, type BoardCell } from '../../lib/results';
@@ -33,29 +36,37 @@ interface Props {
   note?: string | null;
   /** 합격 실적 숫자 칸(없으면 그리지 않음) */
   stats?: readonly BoardCell[];
-  /** 장면 종류(시험용 표시: results · reserve · event) */
+  /** 장면 종류(시험용 표시: results · reserve · event · notice) */
   kind: string;
+  /** 정물 대신 보일 그림 주소(공지 글 대표 이미지, 없으면 정물) */
+  cover?: string | null;
+  /** 제목을 누르면 갈 주소(공지 글, 없으면 링크 아님) */
+  href?: string | null;
 }
 
-const { label, title, desc, note, stats = [], image, until, kind } = Astro.props;
+const { label, title, desc, note, stats = [], image, until, kind, cover = null, href = null } = Astro.props;
 const SIZES = '(min-width: 1024px) 600px, (min-width: 768px) 50vw, 100vw';
 const pic = imageSet(image);
-// 설명회 장면의 제목 · 일시 · 장소는 운영 DB 글자라 글꼴 조각 검사(budget.mjs 첫 페인트 글자)에서 뺀다.
-const db = kind === 'event' ? '' : undefined;
+// 설명회 · 공지 장면의 제목 · 일시 · 장소는 운영 DB 글자라 글꼴 조각 검사(budget.mjs 첫 페인트 글자)에서 뺀다.
+const db = kind === 'event' || kind === 'notice' ? '' : undefined;
+// 제목 줄 묶음: 주소가 있으면 제목이 그 글 링크
+const Title = href ? 'a' : Fragment;
 ---
 
 <div class="hs" data-hc-slide data-hc-kind={kind} data-hc-until={until === undefined ? undefined : String(until)} inert>
   <div class="hs__text">
     <p class="hs__label">{label}</p>
     <h2 class="hs__title" data-db-text={db}>
-      {
-        title.map((line, i) => (
-          <>
-            {i > 0 && <br />}
-            {line}
-          </>
-        ))
-      }
+      <Title {...(href ? { href, class: 'hs__link' } : {})}>
+        {
+          title.map((line, i) => (
+            <>
+              {i > 0 && <br />}
+              {line}
+            </>
+          ))
+        }
+      </Title>
     </h2>
     {desc && <p class="hs__desc" data-db-text={db}>{desc}</p>}
     {note && <p class="hs__note" data-db-text={db}>{note}</p>}
@@ -82,10 +93,16 @@ const db = kind === 'event' ? '' : undefined;
     </div>
   </div>
   <div class="hs__media">
-    <picture class="fill-img">
-      <source type="image/avif" srcset={pic.avif} sizes={SIZES} />
-      <img src={pic.src} srcset={pic.webp} sizes={SIZES} width={pic.width} height={pic.height} alt={imageAlt(image)} loading="lazy" decoding="async" fetchpriority="low" />
-    </picture>
+    {
+      cover ? (
+        <img class="fill-img" src={cover} width="600" height="400" alt="" loading="lazy" decoding="async" fetchpriority="low" />
+      ) : (
+        <picture class="fill-img">
+          <source type="image/avif" srcset={pic.avif} sizes={SIZES} />
+          <img src={pic.src} srcset={pic.webp} sizes={SIZES} width={pic.width} height={pic.height} alt={imageAlt(image)} loading="lazy" decoding="async" fetchpriority="low" />
+        </picture>
+      )
+    }
   </div>
 </div>
 
@@ -123,6 +140,21 @@ const db = kind === 'event' ? '' : undefined;
     overflow-wrap: anywhere;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
+  }
+
+  /* 공지 장면 제목 링크: 제목 모양 그대로(세 줄까지), 누르는 높이 44px 이상 */
+  .hs__link {
+    display: -webkit-box;
+    min-height: var(--tap);
+    overflow: hidden;
+    color: inherit;
+    text-decoration: none;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+  }
+
+  .hs__link:hover {
+    color: var(--c-accent-soft);
   }
 
   .hs__desc {
@@ -208,7 +240,8 @@ const db = kind === 'event' ? '' : undefined;
     background: var(--c-navy-from);
   }
 
-  .hs__media > :global(picture) {
+  .hs__media > :global(picture),
+  .hs__media > :global(img) {
     position: absolute;
     inset: 0;
   }
