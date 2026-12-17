@@ -425,11 +425,14 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
         if (result.ok) {
           // 응답이 늦게 와 그 사이 창을 닫았으면 초점은 건드리지 않는다(되돌리기 줄은 보인다)
           const undo = showUndo(result.message, row, !wasHidden);
-          if (dialog.open) {
+          const wasOpen = dialog.open;
+          if (wasOpen) {
             hiddenUndo = undo;
             dialog.close();
           }
           await load(true);
+          // 닫힘 이벤트(초점 옮김)와 목록 응답의 차례는 정해져 있지 않다 — 다시 그린 뒤에도 [되돌리기]에 초점을 둔다
+          if (wasOpen && undo?.isConnected) undo.focus();
           return;
         }
         btn.disabled = result.reload === true || result.notReady === true;
@@ -462,10 +465,17 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
         btn.disabled = true;
         const result = await remove.run(row, ctx);
         if (result.ok) {
-          removed = true;
+          // 응답이 늦어 그 사이 창을 닫았으면 초점은 건드리지 않는다
+          const wasOpen = dialog.open;
+          removed = wasOpen;
           dialog.close();
           toast(result.message);
           await load(true);
+          // 닫힘 이벤트와 목록 응답의 차례는 정해져 있지 않다 — 다시 그린 뒤에도 건수 줄에 초점을 둔다
+          if (wasOpen) {
+            count.tabIndex = -1;
+            count.focus();
+          }
           return;
         }
         // 이미 지워진 줄이면 단추를 끈 채로 두고 뒤 목록을 다시 읽는다(창은 열어 둬 글을 읽게)

@@ -85,7 +85,8 @@ export async function inquiryHideScenarios({ scenario, newPage, ref, base }) {
       assert.ok(row.hidden_at, '숨긴 시각 없음');
       assert.equal(row.hidden_by, MANAGER.id);
       // 카드가 사라졌으므로 초점은 [되돌리기]
-      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-hide-undo-btn')), true, '숨긴 뒤 초점');
+      await page.waitForFunction(() => document.activeElement?.hasAttribute('data-hide-undo-btn'), null, { timeout: 3000 }).catch(() => null);
+      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-hide-undo-btn')), true, `숨긴 뒤 초점: ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80))}`);
       await checkScreen(page, `예약 숨긴 뒤(되돌리기) 센터 관리자 ${width}`, width);
 
       await undo.getByRole('button', { name: '되돌리기' }).click();

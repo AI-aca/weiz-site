@@ -74,7 +74,9 @@ export async function inquiryDeleteScenarios({ scenario, newPage, ref, base }) {
       assert.match(del[0].search, /id=eq\.inq-1/);
       assert.match(del[0].search, /select=id/);
       // 지운 카드 대신 건수 줄로 초점
-      assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('adm-count')), true, '지운 뒤 초점');
+      // 창의 open 이 빠진 뒤 닫힘 이벤트가 와서 초점을 옮긴다 — 잠시 기다려 본다(어디 있는지 글로 남김)
+      await page.waitForFunction(() => document.activeElement?.classList.contains('adm-count'), null, { timeout: 3000 }).catch(() => null);
+      assert.equal(await page.evaluate(() => document.activeElement?.classList.contains('adm-count')), true, `지운 뒤 초점: ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80))}`);
       await checkScreen(page, `예약 지운 뒤 ${width}`, width);
     });
   }

@@ -121,7 +121,8 @@ test('잇기: 상세 맨 아래(숨기기 아래) 작은 위험 단추 · window
     'if (!window.confirm(remove.confirm(row))) return;',
     "h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-delete-error': '' })",
     'if (!remove || !remove.can(row, ctx)) return null;',
-    'removed = true;',
+    'removed = wasOpen;',
+    'if (wasOpen) {\n            count.tabIndex = -1;\n            count.focus();',
     'if (removed) {\n        count.tabIndex = -1;\n        count.focus();',
   ]) assert.ok(sub.includes(piece), piece);
   const css = readFileSync(new URL('../../../components/admin/AdminLayout.astro', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
