@@ -113,14 +113,18 @@ export interface PhotoOrderPost {
   center_id: string | null;
   published_at: string | null;
   kind: string | null;
+  /** 상단 고정(posts.ts comparePosts — 목록 맨 위). 없으면 고정 아님 */
+  pinned?: boolean;
 }
 
 /**
  * 기본 사진 차례(0 ~ count-1): 글이 놓이는 모든 목록에서 이웃한 같은 종류 글과 다른 사진이 되게 고른다.
- * 목록은 발행 최신순이고, 센터 글은 그 센터 목록에, 통합 글은 통합 목록과 모든 센터 목록(센터 공지는 통합 공지를 함께 보임)에 놓인다.
+ * 목록은 화면 차례(posts.ts comparePosts: 상단 고정 먼저 → 발행 최신순 → 번호 큰 것)이고, 센터 글은 그 센터 목록에, 통합 글은 통합 목록과 모든 센터 목록(센터 공지는 통합 공지를 함께 보임)에 놓인다.
  * 1) 통합 글: 종류마다 오래된 글부터 a → b → c 로 돌린다(통합 목록의 이웃은 늘 다름).
  * 2) 센터 글: 그 센터 목록(센터 글 + 통합 글)에서 오래된 글부터, 바로 앞 글과 바로 뒤 통합 글(이미 정함)의 사진을 피하고
  *    남은 것 가운데 앞 글의 다음 사진부터 고른다. 피할 것이 둘 이하라 사진 셋이면 늘 고를 수 있다.
+ * '오래된 글부터'는 화면 차례를 거꾸로 센 것 — 고정 아닌 글(오래된 → 최신) 다음에 고정 글(오래된 → 최신)이다.
+ *   고정 글은 발행이 오래돼도 목록 맨 위라, 발행일만 보면 바로 아래 글과 같은 사진이 될 수 있었다(채점 #218 권고 1).
  * 같은 날 발행은 글 번호 차례. 사진 종류가 없는 글은 넣지 않는다.
  * count: 장수(숫자) 또는 종류마다 장수(함수 — 센터 이야기는 분류마다 2 · 3장). 두 장이면 번갈아 쓴다(센터 글끼리는 앞 글과 늘 다름).
  */
@@ -131,7 +135,7 @@ export function photoOrder(posts: readonly PhotoOrderPost[], count: number | ((k
   const out: Record<number, number> = {};
   for (const [kind, list] of byKind) {
     const n = typeof count === 'function' ? Math.max(1, count(kind)) : count;
-    list.sort((x, y) => time(x) - time(y) || x.id - y.id);
+    list.sort((x, y) => Number(x.pinned ?? false) - Number(y.pinned ?? false) || time(x) - time(y) || x.id - y.id);
     list.filter((p) => p.center_id === null).forEach((p, i) => (out[p.id] = i % n));
     for (const center of new Set(list.map((p) => p.center_id).filter((c): c is string => c !== null))) {
       const row = list.filter((p) => p.center_id === center || p.center_id === null);

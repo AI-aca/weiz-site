@@ -206,6 +206,61 @@ test('사진 차례: 다섯 센터 · 통합 글이 무작위로 섞인 200 묶�
   }
 });
 
+/** 화면 목록 정렬(posts.ts comparePosts: 상단 고정 → 발행 최신 → 번호 큰 것)으로 늘어놓은 차례 */
+const shownOrder = (x: PhotoOrderPost, y: PhotoOrderPost) => {
+  const t = (p: PhotoOrderPost) => (p.published_at ? Date.parse(p.published_at) : 0);
+  return Number(y.pinned ?? false) - Number(x.pinned ?? false) || t(y) - t(x) || y.id - x.id;
+};
+
+test('사진 차례: 상단 고정 공지(오래된 글)와 바로 아래 일반 공지는 두 장(a · b)일 때도 다른 사진(채점 #218 권고 1)', () => {
+  const g = (id: number, center: string | null, day: number, pinned = false): PhotoOrderPost => ({
+    id,
+    center_id: center,
+    published_at: `2026-11-${String(day).padStart(2, '0')}T00:00:00Z`,
+    kind: 'general',
+    pinned,
+  });
+  // 통합 목록: 고정 401(11-01) 이 맨 위, 그 아래 403(11-10) · 402(11-09). 발행일 차례만 보면 401 · 403 이 같은 a
+  const all = [g(401, null, 1, true), g(402, null, 9), g(403, null, 10)];
+  const order = photoOrder(all, 2);
+  const shown = [...all].sort(shownOrder).map((p) => order[p.id]);
+  assert.deepEqual([...all].sort(shownOrder).map((p) => p.id), [401, 403, 402], '화면 차례(전제)');
+  for (let i = 0; i + 1 < shown.length; i += 1) assert.notEqual(shown[i], shown[i + 1], JSON.stringify(shown));
+  // 센터 목록: 센터 고정 글 · 통합 고정 글이 섞여도 이웃은 다른 사진(세 장)
+  const mixed = [g(501, 'songdo', 2, true), g(502, null, 3, true), g(503, 'songdo', 12), g(504, 'songdo', 11), g(505, null, 4), g(506, 'songdo', 1)];
+  const order3 = photoOrder(mixed, 3);
+  for (const center of [null, 'songdo']) {
+    const list = mixed
+      .filter((p) => (center ? p.center_id === center || p.center_id === null : p.center_id === null))
+      .sort(shownOrder)
+      .map((p) => order3[p.id]);
+    for (let i = 0; i + 1 < list.length; i += 1) assert.notEqual(list[i], list[i + 1], `${center} ${JSON.stringify(list)}`);
+  }
+});
+
+test('사진 차례: 고정 글이 섞인 다섯 센터 · 통합 글 200 묶음에서도 화면 차례 이웃은 다른 사진', () => {
+  let seed = 11;
+  const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+  const CENTERS = ['songdo', 'cheongna', 'baegot', 'gimpo', 'sanbon'];
+  for (let round = 0; round < 200; round += 1) {
+    const posts: PhotoOrderPost[] = Array.from({ length: 30 }, (_, i) => ({
+      id: 2000 + i,
+      center_id: rand() < 0.25 ? null : CENTERS[Math.floor(rand() * 5)],
+      published_at: new Date(Date.UTC(2026, 0, 1 + Math.floor(rand() * 60))).toISOString(),
+      kind: 'general',
+      pinned: rand() < 0.2,
+    }));
+    const order = photoOrder(posts);
+    for (const center of [null, ...CENTERS]) {
+      const list = posts
+        .filter((x) => (center ? x.center_id === center || x.center_id === null : x.center_id === null))
+        .sort(shownOrder)
+        .map((x) => order[x.id]);
+      for (let i = 0; i + 1 < list.length; i += 1) assert.notEqual(list[i], list[i + 1], `round ${round} ${center}`);
+    }
+  }
+});
+
 test('사진 차례: 종류마다 따로 세고, 사진 종류가 없는 글(센터 이야기)은 넣지 않는다 · 표에 없는 글은 글 번호', () => {
   const at = '2026-11-01T00:00:00Z';
   const order = photoOrder([

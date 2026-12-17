@@ -102,7 +102,7 @@ export function builtPhotoOrder(): Promise<Record<number, number>> {
       }),
     );
     return photoOrder(
-      posts.map((p, i) => ({ id: p.id, center_id: p.center_id, published_at: p.published_at, kind: kinds[i] })),
+      posts.map((p, i) => ({ id: p.id, center_id: p.center_id, published_at: p.published_at, kind: kinds[i], pinned: p.pinned })),
       photoCountOf,
     );
   })();
