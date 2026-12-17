@@ -2,6 +2,7 @@
  * 글 관리(공지사항 · 센터 이야기 · 입시정보) — 원장님 결정(2026-11-30), docs/08 "글".
  *
  * - 목록: 분류·상태(임시저장 · 확인 대기 · 공개)로 거르기. 카드마다 상태 · 돌려보낸 사유 · 요청/확인 시각 · 대표 이미지 · 이 기기에 저장 안 한 글 표시.
+ *   공개 글(또는 조회가 쌓인 글)은 메타 줄 끝에 "조회 N회"(Item 156 — post_views, ../post-views.ts. 방문자 화면에는 보이지 않음).
  * - 글쓰기(주소 #new, #edit-번호): 제목 · 분류 · 요약 · 본문(서식 버튼: 소제목 · 굵게 · 목록 · 번호 · 링크 · 사진) ·
  *   사진 여러 장(editor/photos.ts: 순서 · 빼기 · 대표 · 설명 · 진행 · 다시 시도) · 대표 이미지 · 첨부(PDF) · 상단 고정 · 동의 확인 ·
  *   미리보기(방문자 화면과 같은 모양, editor/preview.ts) · 확인 흐름 버튼(역할 × 상태, ../review.ts) · 지우기.
@@ -46,6 +47,7 @@ import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
 import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, rosterNeedsFix, rosterSummary, rosterSummaryLine, verdictText, type CheckKind } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import { listThumb } from '../list-thumb';
+import { readPostViews, viewsText } from '../post-views';
 import { postDefaults } from '../../../data/visuals.json';
 import type { DefaultPhotoTable } from '../../notice-photo';
 import { LEFT_TEXT, leftLine, leftoverHits, loadAiSources } from '../ai-sources';
@@ -113,6 +115,8 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
   const keyOf = (id: number | null) => draftKey(ctx.admin.id, type, id);
   /** 목록 카드 기본 사진용 짝 일정 종류(events.id → kind, readEventKinds) */
   const eventKinds = new Map<string, string>();
+  /** 글 번호 → 조회수(post_views 를 읽은 글만 열쇠가 있다 — 줄이 없으면 0. 못 읽은 글은 조회수 문구를 빼고 그린다) */
+  const views = new Map<number, number>();
 
   const route = async () => {
     if (leaveEditor && !(await leaveEditor())) return;
@@ -252,11 +256,19 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
       const drafts = rows.filter((r) => statusOf(r) === 'draft').length;
       const pending = rows.filter((r) => statusOf(r) === 'pending').length;
       status.textContent = `${rows.length}건${more.hidden ? '' : ' (더 있음)'} · 임시저장 ${drafts}건 · 확인 대기 ${pending}건`;
-      await readEventKinds(page);
+      await Promise.all([readEventKinds(page), readViews(page)]);
       for (const row of rows) list.append(card(row, local.has(row.id)));
     }
 
     void load(true);
+  }
+
+  /** 이 쪽(최대 20건) 글의 조회수를 한 번에 읽는다(더 보기는 더한 쪽만). 실패해도 목록은 그대로 */
+  async function readViews(page: Row[]): Promise<void> {
+    const ids = page.map((r) => r.id);
+    const got = await readPostViews(ctx.supabase, ids);
+    if (!got) return;
+    for (const id of ids) views.set(id, got.get(id) ?? 0);
   }
 
   /** 공지 목록의 짝 일정 종류(설명회 · 간담회 → 그 사진, 모르면 행사 사진 — notice-photo.ts). 못 읽으면 행사 사진으로 둔다 */
@@ -276,6 +288,12 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         : '우리 센터 공지사항에 보입니다. 통합 공지는 총괄 관리자가 씁니다.';
     }
     return '센터 메인의 "센터 이야기" 칸과 목록에 보입니다. 학생이 드러나는 글(내신 우수자)은 본인·학부모 동의를 받은 뒤 공개합니다.';
+  }
+
+  /** 메타 줄 끝 "· 조회 N회": 공개 글은 0회도, 공개된 적 없는 임시저장 · 확인 대기 글은 조회가 쌓였을 때만(계획서 7-3) */
+  function viewLine(row: Row, published: boolean): HTMLElement | null {
+    const text = viewsText(views.get(row.id), published);
+    return text === null ? null : h('span', { 'data-post-views': String(views.get(row.id)) }, ` · ${text}`);
   }
 
   function card(row: Row, hasLocal: boolean): HTMLElement {
@@ -317,7 +335,12 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
           badges.map((b) => h('span', { class: 'adm-badge' }, b)),
         ),
         h('p', { class: 'adm-card__title' }, str(row.title) || '(제목 없음)'),
-        h('p', { class: 'adm-card__meta', 'data-post-times': '' }, [...reviewTimes(row, { fmt: formatDate, published: true }), `수정 ${formatDateTime(str(row.updated_at))}`].join(' · ')),
+        h(
+          'p',
+          { class: 'adm-card__meta', 'data-post-times': '' },
+          [...reviewTimes(row, { fmt: formatDate, published: true }), `수정 ${formatDateTime(str(row.updated_at))}`].join(' · '),
+          viewLine(row, published),
+        ),
         reason ? h('p', { class: 'adm-return', 'data-return-reason': '' }, `돌려보낸 사유: ${reason}`) : null,
       ),
       // 단추 줄은 카드 폭 전체(다른 목록 카드와 같은 자리 — 360 에서 대표 이미지 옆 좁은 단에 세로로 쌓이지 않게)

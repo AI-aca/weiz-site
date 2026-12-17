@@ -4,10 +4,14 @@
  *   - 원장님(통합 관리자): 첫 칸 "확인 대기 N건" + [확인 대기 열기], "확인 대기 · 오래된 순" 3건 + [확인 대기 N건 모두 보기].
  *     확인 대기는 머리글의 센터 선택과 상관없이 5개 센터 전부(확인 대기 메뉴 건수와 같은 수).
  *   - 운영실(센터 관리자): 자기 센터의 "확인 대기 N건" · "돌려보냄 N건".
+ * 조회수 많은 글(Item 156, 원장님 승인 2026-12-17): 이번 주 설명회 아래에 공개 글 5건(조회 1회 이상, 많은 순).
+ *   원장님은 머리글 센터 선택을 따르고(전체면 통합 글 포함 모두), 운영실은 자기 센터 글만(RLS 도 같은 범위). 위 요약 칸 수는 그대로.
  */
 import type { AdminContext } from '../boot';
 import { errorText, formatDateTime, h, notice } from '../dom';
 import { centerReviewCounts, loadQueue, queueCard } from '../review-queue';
+import { readTopViews, viewsCount, type TopView } from '../post-views';
+import { POST_TYPE_LABEL, type PostType } from '../../posts';
 
 /** 대시보드 확인 대기 목록에 보이는 건수(시안: 오래된 순 3건) */
 const QUEUE_PREVIEW = 3;
@@ -35,13 +39,38 @@ function stat(label: string, value: string, link: { href: string; text: string; 
 
 const countText = (n: number | null) => (n === null ? '—' : `${n}건`);
 
+/** 관리자 글 목록 주소(src/pages/admin) */
+const POST_LIST: Readonly<Record<PostType, string>> = { notice: '/admin/notices/', story: '/admin/stories/', admission: '/admin/admission/' };
+
+/** 조회수 많은 글 한 줄: 센터 · 종류 꼬리표 → 제목 → 조회수 → [글 관리에서 보기] */
+function viewCard(item: TopView, ctx: AdminContext): HTMLElement {
+  return h(
+    'li',
+    { class: 'adm-card', 'data-top-view': String(item.id) },
+    h(
+      'p',
+      { class: 'adm-badges' },
+      item.type === 'admission' ? null : h('span', { class: 'adm-badge' }, ctx.centerName(item.centerId)),
+      h('span', { class: 'adm-badge' }, POST_TYPE_LABEL[item.type]),
+    ),
+    h('p', { class: 'adm-card__title' }, item.title),
+    h('p', { class: 'adm-card__meta', 'data-views': String(item.views) }, viewsCount(item.views)),
+    h('div', { class: 'adm-card__actions' }, h('a', { class: 'adm-btn', href: `${POST_LIST[item.type]}#edit-${item.id}` }, '글 관리에서 보기')),
+  );
+}
+
 export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Promise<void> {
   const stats = h('div', { class: 'adm-stats' }, h('p', { class: 'adm-count', role: 'status' }, '불러오는 중…'));
   const queueBox = ctx.isOwner
     ? h('section', { class: 'adm-section', 'aria-labelledby': 'adm-queue', 'data-dashboard-queue': '' }, h('h2', { id: 'adm-queue', class: 'adm-h2' }, '확인 대기 · 오래된 순'))
     : null;
   const weekBox = h('section', { class: 'adm-section', 'aria-labelledby': 'adm-week' }, h('h2', { id: 'adm-week', class: 'adm-h2' }, '이번 주 설명회'));
-  body.append(stats, ...(queueBox ? [queueBox] : []), weekBox);
+  const viewsBox = h(
+    'section',
+    { class: 'adm-section', 'aria-labelledby': 'adm-views', 'data-dashboard-views': '' },
+    h('h2', { id: 'adm-views', class: 'adm-h2' }, '조회수 많은 글'),
+  );
+  body.append(stats, ...(queueBox ? [queueBox] : []), weekBox, viewsBox);
 
   let inquiries = ctx.supabase.from('inquiries').select('id', { count: 'exact', head: true }).eq('status', 'new');
   if (ctx.scope) inquiries = inquiries.eq('center_id', ctx.scope);
@@ -50,12 +79,22 @@ export async function dashboardScreen(body: HTMLElement, ctx: AdminContext): Pro
   let events = ctx.supabase.from('events').select('id,title,event_at,location,center_id').gte('event_at', start).lt('event_at', end).order('event_at');
   if (ctx.scope) events = events.or(`center_id.eq.${ctx.scope},center_id.is.null`);
 
-  const [inq, ev, queue, own] = await Promise.all([
+  const [inq, ev, queue, own, top] = await Promise.all([
     inquiries,
     events,
     ctx.isOwner ? loadQueue(ctx.supabase) : null,
     !ctx.isOwner && ctx.admin.center_id ? centerReviewCounts(ctx.supabase, ctx.admin.center_id) : null,
+    readTopViews(ctx.supabase, ctx.scope),
   ]);
+
+  // 조회수 많은 글: 못 읽으면 이 칸에만 안내(다른 칸은 그대로)
+  if (top.error) {
+    viewsBox.append(notice(`조회수를 불러오지 못했습니다. ${errorText(top.error)}`, 'error'));
+  } else if (top.items.length === 0) {
+    viewsBox.append(notice('조회수가 쌓인 글이 아직 없습니다.'));
+  } else {
+    viewsBox.append(h('ul', { class: 'adm-list' }, top.items.map((item) => viewCard(item, ctx))));
+  }
 
   const inqCount = inq.error || inq.count === null ? null : inq.count;
   const inquiryStat = stat('새 예약', countText(inqCount), { href: '/admin/inquiries/?status=new', text: '예약함 열기' });
