@@ -17,6 +17,7 @@ import {
   type AiRunRow,
 } from '../ai-recover.ts';
 import type { AiRequest } from '../ai-sources.ts';
+import { AI_TEXT } from '../ai-write.ts';
 
 const NOW = Date.parse('2026-12-17T03:00:00.000Z');
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
@@ -265,4 +266,18 @@ test('checkRecentAiRun: passed + 저장된 글 → 남은 횟수를 서버 셈�
 test('checkRecentAiRun: 읽기 실패 · 던짐은 error(던지지 않는다)', async () => {
   assert.deepEqual(await checkRecentAiRun(fakeDb({ runsError: { message: 'x' } }).db, { userId: USER, request: CLASS_REQ, seenRunIds: [], now: NOW }), { status: 'error' });
   assert.deepEqual(await checkRecentAiRun(fakeDb({ throws: true }).db, { userId: USER, request: CLASS_REQ, seenRunIds: [], now: NOW }), { status: 'error' });
+});
+
+// ── 화면 문구(../ai-write.ts AI_TEXT — 계획서 1단계 2-(2) 그대로, docs/19 합니다체) ──
+
+test('AI_TEXT 되찾기 문구: 계획서 문구 그대로 · [결과 불러오기] 이름', () => {
+  assert.equal(AI_TEXT.recoverBtn, '결과 불러오기');
+  assert.equal(AI_TEXT.recoverStarted, '앞서 누른 요청을 아직 만드는 중입니다. 잠시 뒤 [결과 불러오기]를 눌러 확인해 주세요.');
+  assert.equal(AI_TEXT.recoverPassed, '통신이 끊겼지만 서버에서 만든 글을 불러왔습니다.');
+  assert.equal(AI_TEXT.recoverRejected, '앞서 누른 요청은 자동 검사에 걸렸습니다. 다시 눌러 새로 만들 수 있습니다.');
+  assert.equal(AI_TEXT.recoverFailed, '앞서 누른 요청이 실패했습니다. 다시 눌러 새로 만들 수 있습니다.');
+  assert.equal(AI_TEXT.recoverNone, '아직 서버에서 만든 결과가 없습니다. 잠시 뒤 다시 확인하거나 새로 만들어 주세요.');
+  assert.equal(AI_TEXT.recoverChecking, '서버 기록을 확인하는 중입니다.');
+  assert.match(AI_TEXT.recoverError, /\[결과 불러오기\]/);
+  assert.ok(AI_TEXT.recoverError.endsWith('다시 눌러 주세요.'));
 });
