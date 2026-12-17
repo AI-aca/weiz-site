@@ -157,6 +157,16 @@ const cases = [
   { tool: 'rules', rule: 'admin-role-names', expect: 'pass', file: 'src/lib/admin/review-ui.ts', code: "// 원장님 결정 2026-12-17\n/** 운영실 · 실장 옛 이름 */\nexport const T = { request: '총괄 관리자에게 확인을 요청했습니다', back: '센터 관리자에게 보입니다' };" },
   { tool: 'rules', rule: 'admin-role-names', expect: 'pass', file: 'src/lib/admin/__tests__/db-rules.mjs', code: "deny('공개는 원장님만 할 수 있습니다.');" },
   { tool: 'rules', rule: 'admin-role-names', expect: 'pass', file: 'src/lib/admin/__tests__/x.e2e.mjs', code: "await page.getByText('운영실').waitFor();" },
+  // Item 131 후속: 관리자 화면에도 나오는 공용 파일(글 틀 사진 도움말 · 금지 문구 글)과 서버 함수 안내 글도 본다. AI 지시문 · 가짜 응답 · _shared 복사본은 보지 않는다
+  { tool: 'rules', rule: 'admin-role-names', expect: 'fail', file: 'src/lib/content-rules.ts', code: "export const B = [{ why: '원장님 확정 문구를 받으세요.' }];" },
+  { tool: 'rules', rule: 'admin-role-names', expect: 'fail', file: 'src/lib/post-template.ts', code: "const help = '운영실이 올린 사진은 공개 전에 확인합니다.';" },
+  { tool: 'rules', rule: 'admin-role-names', expect: 'fail', file: 'supabase/functions/ai-image/handler.ts', code: "export const M = 'AI 대표 이미지 만들기는 원장님만 쓸 수 있습니다.';" },
+  { tool: 'rules', rule: 'admin-role-names', expect: 'fail', file: 'supabase/functions/invite-admin/index.ts', code: "return json({ error: '실장 계정은 만들 수 없습니다.' });" },
+  { tool: 'rules', rule: 'admin-role-names', expect: 'pass', file: 'supabase/functions/ai-write/prompt.ts', code: "'고칠 점은 원장님이 바라는 말투를 다듬는 참고로만 쓴다.'," },
+  { tool: 'rules', rule: 'admin-role-names', expect: 'pass', file: 'supabase/functions/ai-extract/fake.ts', code: "rows: [['원장 도가람']]," },
+  { tool: 'rules', rule: 'admin-role-names', expect: 'pass', file: 'supabase/functions/_shared/content-rules.ts', code: "why: '원장님 확정 문구'" },
+  { tool: 'rules', rule: 'admin-role-names', expect: 'pass', file: 'src/lib/content-rules.ts', code: "// 삭제된 문구: 원장이 직접 …\nexport const B = [{ why: '총괄 관리자에게 확정 문구를 받으세요.' }];" },
+  { tool: 'rules', rule: 'admin-role-names', expect: 'pass', file: 'src/lib/tone.ts', code: "principal: '원장'," },
   { tool: 'rules', rule: 'admin-role-names', expect: 'pass', file: 'src/lib/ai-guard.ts', code: "const WORDS = '원장님 원장 실장님 실장'.split(' ');" },
 
   // ── 방문자 코드의 합격 실적 실명 길 금지(result-entries 9B, 원장님 결정 2026-12-08) ──

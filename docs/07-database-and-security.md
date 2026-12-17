@@ -12,6 +12,7 @@ AI 사용 목적 나누기(묶음 AE, **운영 DB 적용 완료 — 2026-12-09 �
 글 조회수(묶음 PV, Item 156, **운영 DB 2026-12-17 22시대 적용** — 원장님 승인, 되돌림 시험 40/40): `supabase/post-views.sql` · 시험 `supabase/tests/post-views-test.sql` · 본문 같음 `src/lib/admin/__tests__/post-views-sql.test.mjs` (아래 "글 조회수(post_views)" 절)
 관리자 Google 권한 승인(묶음 GA, Item 149, **운영 DB 적용됨 — 2026-12-17 총괄 읽기 전용 확인**: `admins.is_master` · `is_active`, `admins_master_check`, `admins_guard`, `admin_approvals`, `can_manage` · `is_owner` · 정책 `ai_limits_read` 의 `is_active`. 적용 시각 기록 없음): `supabase/google-auth.sql` · 시험 `supabase/tests/google-auth-test.sql`
 예약 자동 삭제(`supabase/inquiries-retention.sql`): **적용하지 않음(원장님 결정 2026-12-17)** — 아래 보안 체크
+트리거 안내 글의 역할 이름(묶음 RN, Item 131, **운영 DB 미적용** — 원장님 승인 뒤 총괄이 적용): `supabase/role-names.sql` · 되돌림 `supabase/role-names-revert.sql` · 시험 `supabase/tests/role-names-test.sql` · 본문 같음 `supabase/tests/role-names-sql.test.mjs`. posts_guard · events_guard · results_guard · result_entries_guard 의 raise exception 글자만(원장님만 → 총괄 관리자만, 원장님께 → 총괄 관리자에게, 운영실은 → 센터 관리자는) 바꾸고 동작 · 오류 코드 · search_path · 권한은 그대로. 적용 전 함수 본문 md5 를 저장소 값과 대조해 다르면 아무것도 바꾸지 않고 멈춘다. 화면은 DB 안내 글을 글자로 판별하지 않으므로(코드 42501 로 판별, 한글 글은 그대로 보임) 적용 전 · 뒤 모두 같게 동작한다. 적용 전까지 review-flow.sql · event-notice.sql · result-entries.sql · schema.sql 의 안내 글은 운영 DB 와 같은 옛 글 그대로 둔다.
 개발용 샘플: `supabase/seed-sample.sql` (**운영 DB에 넣지 말 것**)
 
 ## 테이블

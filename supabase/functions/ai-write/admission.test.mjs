@@ -270,6 +270,8 @@ test('권한: 입시정보는 원장님만 — 운영실은 기록 · 제미나�
   const w = world();
   const mgr = await call(w, adm(), 't-songdo');
   assert.deepEqual([mgr.body.ok, mgr.body.reason, mgr.body.code], [false, 'error', 'owner_only']);
+  // 안내 글은 머리글 · 메뉴와 같은 역할 이름(Item 131 — 화면은 code 로 자기 글을 쓰지만 서버 글도 맞춘다)
+  assert.equal(mgr.body.message, '입시정보 AI 글 만들기는 총괄 관리자만 쓸 수 있습니다.');
   const mgrOwn = await call(w, adm({}, { center_id: 'songdo' }), 't-songdo');
   assert.equal(mgrOwn.body.reason, 'input', '센터 값은 요청 검사에서 먼저 걸린다');
   const hub = await call(w, adm({}, { center_id: 'songdo' }));

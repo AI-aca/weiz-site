@@ -13,8 +13,16 @@
 export interface BannedPhrase {
   /** g 깃발 정규식. 쓰기 전에 lastIndex 를 0 으로 되돌린다. */
   re: RegExp;
-  /** 왜 금지인지 + 무엇으로 고칠지 */
+  /**
+   * 왜 금지인지 + 무엇으로 고칠지. 관리자 화면(공개 버튼 자동 검사 · AI 글 검사 · 자료로 만들기)에 그대로 보이므로
+   * 선생님이 읽을 말만 쓴다 — 개발용 파일 경로 · 문서 번호 · 옛 역할 이름(원장님 · 운영실 · 실장)은 넣지 않는다(검사 admin-role-names).
+   */
   why: string;
+  /**
+   * 규칙 이름. 검사 프로그램(scripts/check/rules.mjs BANNED_DEV_NOTE)이 이 이름으로 개발자용 글(근거 문서 · 규칙 파일 경로)을 덧붙인다 —
+   * 그 글은 브라우저 번들에 실리지 않게 이 파일에 두지 않는다.
+   */
+  id: 'removed' | 'exaggeration' | 'superlative';
 }
 
 /** 띄어쓰기를 몇 칸이든(0칸 포함) 허용하는 정규식 */
@@ -42,19 +50,23 @@ const SUPERLATIVE = [w(0xcd5c, 0xb2e4), w(0xcd5c, 0xace0)];
 export const BANNED_PHRASES: readonly BannedPhrase[] = [
   {
     re: flexible(REMOVED_1),
-    why: '이전 시안에서 삭제된 문구입니다(docs/11 6절, 사실 확인 안 됨). [자리표시]로 두고 원장님 확정 문구를 받으세요.',
+    why: '이전 시안에서 삭제된 문구입니다(사실 확인 안 됨). [자리표시]로 두고 총괄 관리자에게 확정 문구를 받으세요.',
+    id: 'removed',
   },
   {
     re: flexible(REMOVED_2),
-    why: '이전 시안에서 삭제된 문구입니다(docs/11 6절, 사실 확인 안 됨). [자리표시]로 두고 원장님 확정 문구를 받으세요.',
+    why: '이전 시안에서 삭제된 문구입니다(사실 확인 안 됨). [자리표시]로 두고 총괄 관리자에게 확정 문구를 받으세요.',
+    id: 'removed',
   },
   {
     re: new RegExp(EXAGGERATION.join('|'), 'g'),
-    why: '과장 형용사는 쓰지 않습니다(docs/11 6절, 학원법 과대광고 위험). 사실을 담은 짧은 문장으로 바꾸세요.',
+    why: '과장 형용사는 쓰지 않습니다(학원법 과대광고 위험). 사실을 담은 짧은 문장으로 바꾸세요.',
+    id: 'exaggeration',
   },
   {
     re: new RegExp([RANK, ...SUPERLATIVE].join('|'), 'g'),
-    why: '비교·최상급 표현은 객관적 근거 없이 쓸 수 없습니다(docs/11 4절, 학원법 제17조 과대광고). 표현을 빼거나, 근거 자료가 있으면 원장님 확인을 받은 뒤 이 규칙(src/lib/content-rules.ts)을 고치는 PR 로 예외를 등록하세요.',
+    why: '비교·최상급 표현은 객관적 근거 없이 쓸 수 없습니다(학원법 제17조 과대광고). 표현을 빼거나, 근거 자료가 있으면 총괄 관리자에게 확인을 받으세요.',
+    id: 'superlative',
   },
 ];
 

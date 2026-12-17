@@ -98,6 +98,12 @@ test('같은 값이면 통과', () => {
   assert.ok(checks > 20);
 });
 
+test('설명회 일정 1440: 줄끼리 높이가 달라도(긴 제목 줄만 늘어남) 통과', () => {
+  const v = sample();
+  v.pages['/@1440'].sections[1].cards[0].lineHeights = [[250, 250], [206]];
+  assert.deepEqual(checkSame(v).fails, []);
+});
+
 const cases = {
   '구역 제목 크기 한 곳만 다름': (v) => (v.pages['/songdo/@360'].sections[1].head.fs = 28),
   '작은 윗글 색 한 곳만 다름': (v) => (v.pages['/songdo/@1440'].sections[0].head.kicker.color = 'red'),
@@ -125,6 +131,7 @@ const cases = {
   '카드 줄 1440 칸 수 다름': (v) => (v.pages['/songdo/@1440'].sections[0].cards[0].lineCounts = [2, 2]),
   '카드 줄 360 카드 폭 비율 다름': (v) => (v.pages['/songdo/@360'].sections[1].cards[0].cardRatio = 0.85),
   '같은 목록 안 줄끼리 카드 높이 다름': (v) => (v.pages['/songdo/@1440'].sections[0].cards[0].lineHeights = [[444, 444, 444], [391]]),
+  '설명회 같은 줄 안 카드 높이 다름(1440)': (v) => (v.pages['/@1440'].sections[1].cards[0].lineHeights = [[206, 250], [206]]),
   '설명회 줄 끝 카드가 가운데': (v) => (v.pages['/@1440'].sections[1].cards[0].lastLineShift = 313),
   '작은 윗글 → 제목 간격 한 곳만 다름(360)': (v) => (v.pages['/@360'].sections[1].head.kicker.gap = 16),
   '글 목록 카드 높이 다름(신청 상태 칸)': (v) => Object.assign(v.pages['/notices/@1440'].sections[0].cards[0], { cardHeights: [446, 519, 446], titleLines: [2, 2, 2] }),
