@@ -300,10 +300,13 @@ test('설명회 참석: 목록 조회가 실패하면 0건 안내가 아니라 �
   assert.equal(await status.textContent(), '설명회·간담회·행사 일정을 불러오지 못했습니다. 다시 불러오기를 누르시거나 센터에 전화로 문의해 주세요.');
   assert.doesNotMatch((await page.locator('[data-booking-form] [name="event_id"]').textContent()) ?? '', /없습니다/, '실패를 0건처럼 보이지 않음');
   assert.equal(await page.locator('[data-booking-form] [data-event-empty]').isHidden(), true, '못 읽음에는 0건의 종류 바꾸기 단추를 보이지 않음');
-  // 일정 없이는 보낼 수 없으므로 아래 칸 · 예약하기를 감추고, 센터 전화(송도센터 전화번호가 있음)를 보인다(원장님 2026-12-18)
+  // 일정 없이는 보낼 수 없으므로 아래 칸 · 예약하기를 감추고, 센터 전화를 보인다(원장님 2026-12-18) — 번호가 있는 센터만(가짜 빌드는 번호 없음 → 숨김)
   assert.equal(await page.locator('[data-booking-form] [name="student_name"]').isHidden(), true, '못 읽음: 아래 칸 감춤');
   assert.equal(await page.locator('[data-booking-form] [data-submit]').isHidden(), true, '못 읽음: 예약하기 감춤');
-  assert.equal(await page.locator('[data-booking-form] [data-event-fail] [data-center-phone-link]').isVisible(), true, '못 읽음: 센터 전화 걸기');
+  const songdoPhone = await page.evaluate(() => (JSON.parse(document.querySelector<HTMLElement>('[data-booking-root]')?.dataset.centers ?? '[]') as { id: string; phone: string | null }[]).find((c) => c.id === 'songdo')?.phone ?? null);
+  const phoneLink = page.locator('[data-booking-form] [data-event-fail] [data-center-phone-link]');
+  assert.equal(await phoneLink.isVisible(), Boolean(songdoPhone), `못 읽음: 센터 전화 걸기는 번호가 있을 때만(번호 ${songdoPhone ?? '없음'})`);
+  if (songdoPhone) assert.match((await phoneLink.getAttribute('href')) ?? '', /^tel:\d+$/);
   const retry = page.locator('[data-booking-form] [data-event-retry]');
   assert.equal(await retry.isVisible(), true, '다시 불러오기 단추가 보임');
   assert.ok(((await retry.boundingBox())?.height ?? 0) >= 44, '다시 불러오기 단추 높이 44px 이상');
