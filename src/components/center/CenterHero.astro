@@ -230,7 +230,8 @@ const count = 2 + (results.length > 0 ? 1 : 0) + (event ? 1 : 0);
   }
 
 
-  /* 낮은 화면(320×568 등): 화면 아래에 떠 있는 넘김 조작 칩이 단추 아래 끝에 닿지 않게(간격 12px 이상, 겹침 점검 2026-12-15 3번) 위 여백을 줄인다 */
+  /* 낮은 화면(320×568 등): 화면 아래에 떠 있는 넘김 조작 칩이 단추 아래 끝에 닿지 않게(간격 12px 이상, 겹침 점검 2026-12-15 3번) 위 여백을 줄인다.
+     센터 소개 문장(./lib/intro.ts)이 320px 에서 3줄이 되어 단추가 묶음과 겹쳐(PR #214) 소개 줄 간격과 소개 · 단추 위 간격도 줄인다 */
   @media (max-height: 600px) {
     .hero {
       padding-top: 12px;
@@ -238,6 +239,19 @@ const count = 2 + (results.length > 0 ? 1 : 0) + (event ? 1 : 0);
 
     .hero__title {
       margin-top: 8px;
+    }
+
+    .hero__teach {
+      margin-top: 10px;
+    }
+
+    .hero__desc {
+      margin-top: 8px;
+      line-height: 1.5;
+    }
+
+    .hero__actions {
+      margin-top: 12px;
     }
   }
 
