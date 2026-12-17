@@ -27,15 +27,15 @@ export const RETENTION_CONSENT = RETENTION_POLICY;
 export const DESTROY_METHOD = '전자 파일은 복구할 수 없는 방법으로 영구 삭제하고, 종이에 출력한 것은 파쇄하거나 소각합니다.';
 
 /** 수집·이용 목적(동의 묶음 · 처리방침 3절). 홍보 연락 목적은 넣지 않는다. */
-export const PURPOSE = '진단 테스트·상담·설명회 예약 접수, 일정 확인과 안내 연락';
+export const PURPOSE = '진단 테스트·상담·설명회·간담회·행사 예약 접수, 일정 확인과 안내 연락';
 
 /** 필수 항목 — 모든 예약 종류에서 받는 칸 */
 export const REQUIRED_ITEMS: readonly string[] = ['학생 이름', '학교', '학년', '학부모 연락처'];
 
-/** 필수 항목 — 진단 테스트 · 상담에서만 받는 칸(설명회·간담회 참석에는 없음) */
+/** 필수 항목 — 진단 테스트 · 상담에서만 받는 칸(설명회·간담회·행사 참석에는 없음) */
 export const SCHEDULE_ITEM = '희망 날짜·시간';
 
-/** 선택 항목 — 진단 테스트 · 상담의 관심 분야 단추와 기타 한 줄 글 칸(설명회·간담회 참석에는 없음) */
+/** 선택 항목 — 진단 테스트 · 상담의 관심 분야 단추와 기타 한 줄 글 칸(설명회·간담회·행사 참석에는 없음) */
 export const OPTIONAL_ITEMS: readonly string[] = ['관심 분야(기타 직접 입력 포함)'];
 
 /** 동의를 거부할 권리와 불이익 — 앞 두 문장(모든 종류). action = "예약" */
@@ -43,7 +43,7 @@ export function refusalMain(action: string): string {
   return `동의를 거부할 수 있습니다. 필수 항목에 동의하지 않으면 온라인으로 ${action}할 수 없으며, 센터 전화로 문의하실 수 있습니다.`;
 }
 
-/** 동의를 거부할 권리 — 뒷문장. 선택 항목이 있는 종류(진단 테스트 · 상담)에서만 보인다(설명회·간담회 참석은 선택 항목 없음) */
+/** 동의를 거부할 권리 — 뒷문장. 선택 항목이 있는 종류(진단 테스트 · 상담)에서만 보인다(설명회·간담회·행사 참석은 선택 항목 없음) */
 export function refusalOptional(action: string): string {
   return `선택 항목은 적지 않아도 ${action}할 수 있습니다.`;
 }

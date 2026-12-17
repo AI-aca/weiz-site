@@ -79,7 +79,7 @@ export const inquiriesConfig: SubmissionConfig = {
     return [
       ['센터', ctx.centerName(str(row.center_id))],
       ['종류', labelOf(INQUIRY_KIND, str(row.kind))],
-      ...(ev ? ([['설명회', `${ev.title ?? ''} (${formatDateTime(ev.event_at)})`]] as [string, string][]) : []),
+      ...(ev ? ([['설명회·간담회·행사', `${ev.title ?? ''} (${formatDateTime(ev.event_at)})`]] as [string, string][]) : []),
       // 종류마다 받는 칸만 줄로(원장님 결정 2026-12-14): 과목은 진단 테스트만(설명회 참석은 live-ui-audit U2), 방식은 상담만, 희망 일시는 설명회 참석 아님.
       // 받지 않는 칸도 값이 있는 예전 글(과목이 저장된 예전 설명회 참석 등)은 그대로 보인다
       ...fieldRow(row.kind === 'test', '과목', row.subject, labelOf(INQUIRY_SUBJECT, str(row.subject))),
@@ -97,7 +97,7 @@ export const inquiriesConfig: SubmissionConfig = {
   },
   csv: {
     filename: 'inquiries',
-    header: ['접수일시', '센터', '종류', '상태', '학생', '학교', '학년', '학부모 연락처', '과목', '방식', '희망일', '희망시간', '설명회', '문의 내용', '관리자 메모'],
+    header: ['접수일시', '센터', '종류', '상태', '학생', '학교', '학년', '학부모 연락처', '과목', '방식', '희망일', '희망시간', '설명회·간담회·행사', '문의 내용', '관리자 메모'],
     row: (r, ctx) => [
       formatDateTime(str(r.created_at)),
       ctx.centerName(str(r.center_id)),

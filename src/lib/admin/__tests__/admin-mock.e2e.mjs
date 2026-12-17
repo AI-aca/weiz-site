@@ -411,7 +411,7 @@ async function main() {
 
         rows = await detail('과목없는참석');
         assert.ok(!['과목', '방식', '희망 일시', '관심 분야', '문의 내용'].some((k) => k in rows), `새 설명회 참석에 없는 칸 줄: ${Object.keys(rows).join()}`);
-        assert.ok((rows['설명회'] ?? '').startsWith('[가짜] 학부모 간담회'), '설명회 줄');
+        assert.ok((rows['설명회·간담회·행사'] ?? '').startsWith('[가짜] 학부모 간담회'), '설명회·간담회·행사 줄(예약 종류 이름과 같게, 2026-12-18)');
         assert.ok(!Object.values(rows).some((v) => v === '—' || v === '' || /undefined|null/.test(v)), `빈 줄: ${JSON.stringify(rows)}`);
         await page.keyboard.press('Escape');
 

@@ -202,7 +202,7 @@ const STATUS_LABEL: Readonly<Record<string, Readonly<Record<string, string>>>> =
 };
 
 const POST_TYPE: Readonly<Record<string, string>> = { notice: '공지사항', story: '센터 이야기', admission: '입시정보' };
-const INQUIRY_KIND: Readonly<Record<string, string>> = { test: '진단 테스트', consult: '상담', event: '설명회·간담회 참석' };
+const INQUIRY_KIND: Readonly<Record<string, string>> = { test: '진단 테스트', consult: '상담', event: '설명회·간담회·행사 참석' };
 const OUTCOME: Readonly<Record<string, string>> = { passed: '통과', rejected: '검사에 걸림', failed: '실패', succeeded: '성공' };
 
 export const actionLabel = (action: string): string => ACTION_LABEL[action] ?? action;
