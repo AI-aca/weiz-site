@@ -34,12 +34,33 @@
   object-fit: cover;
 }
 
+/* 같은 목록 안 카드 높이를 같게(ui-audit 카드 줄 높이): 글 칸이 종류 24 · 일시 두 줄 44 · 제목 두 줄 52 자리(+ 틈 4 × 2)를 늘 잡고,
+   일시 · 제목은 두 줄, 장소는 한 줄까지만 보인다(줄 높이 px 고정 — 글꼴 차이로 높이가 흔들리지 않게). /events/ 는 장소 한 줄(4 + 24)을 더 잡는다 */
 .events .events__text {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+  min-height: 128px;
+}
+
+.events--page .events__text {
+  min-height: 156px;
+}
+
+.events .events__meta,
+.events .events__name,
+.events .events__place {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.events .events__place {
+  -webkit-line-clamp: 1;
 }
 
 .events .events__item:hover {
@@ -53,6 +74,7 @@
 .events .events__meta {
   font-size: 13px;
   font-weight: 700;
+  line-height: 22px;
   color: var(--c-accent);
 }
 
@@ -60,11 +82,12 @@
   font-family: var(--f-display);
   font-weight: 700;
   font-size: 18px;
-  line-height: 1.45;
+  line-height: 26px;
 }
 
 .events .events__place {
   font-size: 14px;
+  line-height: 24px;
   color: var(--c-muted);
 }
 
@@ -98,6 +121,7 @@
   background: var(--c-bg-tint);
   font-size: 13px;
   font-weight: 700;
+  line-height: 22px;
   color: var(--c-ink);
 }
 
