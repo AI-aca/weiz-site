@@ -12,33 +12,23 @@
     "photos": {
       "briefing": [
         "notice-briefing-a",
-        "notice-briefing-b",
-        "notice-briefing-c"
-      ],
-      "meeting": [
-        "notice-meeting-a",
-        "notice-meeting-b",
-        "notice-meeting-c"
+        "notice-briefing-b"
       ],
       "newsletter": [
         "notice-newsletter-a",
-        "notice-newsletter-b",
-        "notice-newsletter-c"
+        "notice-newsletter-b"
       ],
       "class": [
         "notice-class-a",
-        "notice-class-b",
-        "notice-class-c"
+        "notice-class-b"
       ],
       "event": [
         "notice-event-a",
-        "notice-event-b",
-        "notice-event-c"
+        "notice-event-b"
       ],
       "general": [
         "notice-general-a",
-        "notice-general-b",
-        "notice-general-c"
+        "notice-general-b"
       ],
       "admission": [
         "notice-admission-a",
@@ -82,22 +72,14 @@
     "post-event": "",
     "notice-briefing-a": "",
     "notice-briefing-b": "",
-    "notice-briefing-c": "",
-    "notice-meeting-a": "",
-    "notice-meeting-b": "",
-    "notice-meeting-c": "",
     "notice-newsletter-a": "",
     "notice-newsletter-b": "",
-    "notice-newsletter-c": "",
     "notice-class-a": "",
     "notice-class-b": "",
-    "notice-class-c": "",
     "notice-event-a": "",
     "notice-event-b": "",
-    "notice-event-c": "",
     "notice-general-a": "",
     "notice-general-b": "",
-    "notice-general-c": "",
     "notice-admission-a": "",
     "notice-admission-b": "",
     "notice-admission-c": "",

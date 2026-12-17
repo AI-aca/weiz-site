@@ -1335,8 +1335,8 @@ test('설명회·간담회 안내 글: 신청 중 · 신청 마감 · 끝난 행
       await evReady(page);
       const m = await evMetrics(page);
       assert.ok(m.scroll <= 0, `${no} ${width}: 가로 스크롤 ${m.scroll}px`);
-      // 분류 자리는 짝 일정 종류(원장님 결정 2026-12-14): 231 간담회 · 232 · 234 설명회 · 233 행사
-      assert.equal(m.category, { 231: '간담회', 232: '설명회', 233: '행사', 234: '설명회' }[no]);
+      // 분류 자리는 짝 일정 종류로 정한 공지 종류(원장님 결정 2026-12-14 · 2026-12-17 합침): 231 간담회 · 232 · 234 설명회 → 설명회 및 간담회, 233 행사
+      assert.equal(m.category, { 231: '설명회 및 간담회', 232: '설명회 및 간담회', 233: '행사', 234: '설명회 및 간담회' }[no]);
       assert.equal(m.first, true, '일정 상자는 본문 맨 위');
       assert.equal(m.last, true, '예약 상자 · 일정 링크는 본문 맨 아래');
       assert.equal(m.ctaHidden, true, '아래 기본 진단 테스트 예약 한 줄은 숨김');
@@ -1405,7 +1405,7 @@ test('설명회·간담회 안내 글: 세 그리기 길이 같은 마크업 —
       assert.equal(await q.page.locator('[data-f="body"]').innerHTML(), staticHtml, `${no}: 대체 주소 마크업이 정적 글과 다름`);
       assert.equal(await q.page.locator('[data-f="cta"]').isHidden(), true);
       assert.equal(await q.page.locator('[data-f="ended"]').isHidden(), staticEnded);
-      assert.equal(await q.page.locator('[data-f="category"]').textContent(), { 231: '간담회', 232: '설명회', 233: '행사' }[no], '대체 주소도 짝 일정 종류');
+      assert.equal(await q.page.locator('[data-f="category"]').textContent(), { 231: '설명회 및 간담회', 232: '설명회 및 간담회', 233: '행사' }[no], '대체 주소도 짝 일정 종류');
       assert.deepEqual(q.errors, []);
       await q.context.close();
 
