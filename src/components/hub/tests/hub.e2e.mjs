@@ -30,11 +30,14 @@ const EVENT_A = '11111111-1111-4111-8111-111111111111';
 const EVENT_B = '22222222-2222-4222-8222-222222222222';
 const EVENT_PAST = '33333333-3333-4333-8333-333333333333';
 const EVENT_HIDDEN = '44444444-4444-4444-8444-444444444444';
+const EVENT_OLD = '55555555-5555-4555-8555-555555555555';
 const EVENTS = [
   { id: EVENT_A, center_id: null, kind: 'briefing', title: '[가짜] 통합 설명회', event_at: at(10), location: '[가짜] 통합 강당', body: '[가짜] 설명회 안내 본문', capacity: 30, is_visible: true },
   { id: EVENT_B, center_id: 'songdo', kind: 'meeting', title: '<img src=x onerror="window.__xss=1">[가짜] 송도 설명회', event_at: at(3), location: null, body: null, capacity: null, is_visible: true },
   { id: EVENT_PAST, center_id: 'cheongna', kind: 'briefing', title: '[가짜] 지난 청라 설명회', event_at: at(-5), location: '[가짜] 청라 교실', body: null, capacity: 20, is_visible: true },
   { id: EVENT_HIDDEN, center_id: 'gimpo', kind: 'briefing', title: '[가짜] 숨긴 설명회', event_at: at(5), location: null, body: null, capacity: null, is_visible: false },
+  // 끝난 지 30일이 넘은 일정은 목록에 나오지 않는다(Item 152)
+  { id: EVENT_OLD, center_id: 'songdo', kind: 'other', title: '[가짜] 40일 전 행사', event_at: at(-40), location: null, body: null, capacity: null, is_visible: true },
 ];
 
 const DATA = { ...FAKE_TABLES, events: EVENTS };
@@ -399,28 +402,48 @@ test('설명회 목록: 빌드 때 목록을 먼저 그림(스켈레톤 → 짧�
   assert.ok(/class="events__list"|class="events__empty"/.test(html));
 });
 
-test('설명회 목록: 다가오는 설명회만 가까운 순 · 주체 표시 · 상세 링크 · 제목은 글자로 · 0건 안내', async () => {
+test('설명회 및 간담회 일정 목록: 다가오는 일정 가까운 순 → 끝난 지 30일 안 일정 [완료] · 주체 표시 · 작은 사진 · 상세 링크 · 제목은 글자로 · 0건 안내', async () => {
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/events/', width);
-    assert.equal(await page.title(), '설명회 | WEIZMANN');
+    assert.equal(await page.title(), '설명회 및 간담회 일정 | WEIZMANN');
+    assert.equal((await page.locator('h1').textContent()).trim(), '설명회 및 간담회 일정');
     assert.equal(await page.locator('[data-event-detail]').isHidden(), true, '목록 주소에서는 상세가 숨어 있다');
     await page.locator('#events').scrollIntoViewIfNeeded();
     // 빌드 때 그린 목록(가짜 빌드 자료)을 브라우저 조회 결과로 바꾼 뒤(data-loaded)
     await page.locator('[data-event-list][data-loaded="1"] .events__list li').first().waitFor({ timeout: 10_000 });
     const names = await page.locator('.events__name').allTextContents();
-    // 지난 설명회·숨긴 설명회는 빠지고, 가까운 순(송도 3일 뒤 → 통합 10일 뒤)
-    assert.deepEqual(names, ['<img src=x onerror="window.__xss=1">[가짜] 송도 설명회', '[가짜] 통합 설명회']);
+    // 숨긴 일정 · 30일 넘게 지난 일정은 빠지고, 가까운 순(송도 3일 뒤 → 통합 10일 뒤) 뒤에 5일 전 끝난 청라 일정(Item 152)
+    assert.deepEqual(names, ['<img src=x onerror="window.__xss=1">[가짜] 송도 설명회', '[가짜] 통합 설명회', '[가짜] 지난 청라 설명회']);
     const metas = await page.locator('.events__meta').allTextContents();
     // 사이트 날짜 표기 하나(NOTATION): 요일 붙여 씀 · 24시간 "14:00" · 끝 시각이 있으면 "–15:30"(줄표 앞뒤 묶음) · 올해가 아니면 연도
     assert.match(metas[0], /^송도센터 · (\d{4}년\s)?\d{1,2}월\s\d{1,2}일\u2060\([월화수목금토일]\) \d{2}:\d{2}(\u2060–\u2060\d{2}:\d{2})?$/);
     assert.match(metas[1], /^통합 · /);
+    assert.match(metas[2], /^청라센터 · /);
+    // 오른쪽: 신청 받는 중 = [참석 예약], 끝난 일정 = 회색 [완료](링크 아님)
+    const right = await page.locator('.events__card').evaluateAll((lis) =>
+      lis.map((li) => {
+        const btn = li.querySelector('.events__reserve');
+        const done = li.querySelector('.events__done');
+        return { reserve: !btn.hidden && btn.getClientRects().length > 0, done: done.hidden ? null : done.textContent.trim(), doneTag: done.tagName };
+      }),
+    );
+    assert.deepEqual(right, [
+      { reserve: true, done: null, doneTag: 'SPAN' },
+      { reserve: true, done: null, doneTag: 'SPAN' },
+      { reserve: false, done: '완료', doneTag: 'SPAN' },
+    ]);
+    // 카드 왼쪽 작은 사진: 공지 기본 사진(간담회 · 설명회 = briefing, 같은 종류끼리 a · b 번갈아), 정사각 · 360 은 72px · 1440 은 112px
+    const thumbs = await page.locator('.events__thumb img').evaluateAll((imgs) => imgs.map((i) => ({ src: i.getAttribute('src'), w: Math.round(i.getBoundingClientRect().width), h: Math.round(i.getBoundingClientRect().height) })));
+    const side = width < 1024 ? 72 : 112;
+    assert.deepEqual(thumbs.map((t) => t.src), ['/img/notice-briefing-a-480.webp', '/img/notice-briefing-b-480.webp', '/img/notice-briefing-a-480.webp']);
+    for (const t of thumbs) assert.deepEqual([t.w, t.h], [side, side], `${width}: 작은 사진 크기`);
     // 장소가 비면 그 줄을 뺀다(지어내지 않음)
     assert.deepEqual(
       await page.locator('.events__list li').evaluateAll((lis) => lis.map((li) => li.querySelector('.events__place')?.textContent ?? '(없음)')),
-      ['(없음)', '[가짜] 통합 강당'],
+      ['(없음)', '[가짜] 통합 강당', '[가짜] 청라 교실'],
     );
     // 빌드 때 상세 페이지가 없는 설명회는 목록 페이지의 상세 보기 주소
-    assert.deepEqual(await page.locator('.events__item').evaluateAll((as) => as.map((a) => a.getAttribute('href'))), [`/events/?id=${EVENT_B}`, `/events/?id=${EVENT_A}`]);
+    assert.deepEqual(await page.locator('.events__item').evaluateAll((as) => as.map((a) => a.getAttribute('href'))), [`/events/?id=${EVENT_B}`, `/events/?id=${EVENT_A}`, `/events/?id=${EVENT_PAST}`]);
     assert.equal(await page.locator('#events img[src="x"]').count(), 0, '제목의 HTML 이 해석되면 안 됨');
     assert.equal(await page.evaluate(() => window.__xss), undefined);
     await axe(page, `설명회 목록 ${width}`);
@@ -455,7 +478,7 @@ test('설명회 상세 보기(?id=): 내용·참석 예약 링크 · 빈 칸은 
     assert.equal(await page.locator('[data-f="state"]').textContent(), '신청 받는 중');
     assert.equal(await page.locator('[data-reserve]').isHidden(), false);
     assert.equal(await page.locator('[data-reserve-link]').getAttribute('href'), `/reserve/?type=event&event=${EVENT_A}`);
-    assert.equal(await page.title(), '[가짜] 통합 설명회 | 설명회 | WEIZMANN');
+    assert.equal(await page.title(), '[가짜] 통합 설명회 | 설명회 및 간담회 일정 | WEIZMANN');
     await axe(page, `설명회 상세 ${width}`);
     await page.screenshot({ path: path.join(SHOTS, `events-detail-${width}.png`), fullPage: true });
     assert.deepEqual(errors, []);

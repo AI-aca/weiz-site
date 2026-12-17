@@ -34,7 +34,7 @@ const SIZES = [
 ];
 /** 묶음과 위 단추 · 아래 카드 사이 최소 간격(총괄 결정 2026-12-15) */
 const MIN_GAP = 12;
-const WAIT_TEXT = '설명회 일정을 불러오는 중입니다.';
+const WAIT_TEXT = '설명회 및 간담회 일정을 불러오는 중입니다.';
 const FAIL_TEXT = '일정을 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.';
 
 const fails = [];
