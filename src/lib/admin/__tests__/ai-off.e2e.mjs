@@ -158,8 +158,17 @@ export async function aiOffScenarios({ scenario, newPage, ref, base }) {
       await page.goto(`${base}/admin/write/?from=admission`);
       const info = page.locator('[data-write-step="info"]');
       await info.waitFor();
-      assert.equal(await info.locator('[data-ai-off] .adm-return-box__t').textContent(), OFF_TITLE);
+      const box = info.locator('[data-ai-off]');
+      assert.equal(await box.locator('.adm-return-box__t').textContent(), OFF_TITLE);
+      assert.equal(await box.locator('p').nth(1).textContent(), '이 글은 직접 쓰기로 작성합니다. 아래 본문 칸에 글을 쓰고, 다음 걸음(미리보기)에서 제목을 적어 주세요.');
+      assert.doesNotMatch(await info.locator('[data-adm-intro]').textContent(), /AI/);
       assert.equal(await info.locator('[data-ai-image]').count(), 0, '꺼진 동안 AI 대표 이미지 단추');
+      // 펼침 칸 안의 일정 · 참고 글 도움말에도 AI 문구가 없다(PR #249 채점 권고 #1)
+      const more = info.locator('[data-adm="more"]');
+      await more.locator('summary').click();
+      assert.doesNotMatch(await info.locator('[data-adm-fields]').innerText(), /AI 가 글을 만듭니다|AI 에게/);
+      await more.locator('summary').click();
+      await checkScreen(page, `AI 꺼짐 입시정보 주요 정보 ${width}`, width);
       await shot(page, `admission-info-off-${width}.png`);
     });
   }
@@ -182,6 +191,33 @@ export async function aiOffScenarios({ scenario, newPage, ref, base }) {
       await page.locator('[data-mf-direct]').click();
       await page.locator('[data-write-step="pick"]').waitFor();
       assert.equal(await page.locator('[data-tpl-group]').first().getAttribute('data-tpl-group'), 'story');
+    });
+
+    await scenario(`AI 꺼짐 늦은 응답 ${width}px 자료로 만들기(PR #249 권고 #2): 이미 적은 메모를 덮지 않고 맨 위 꺼짐 안내만 붙이고 [직접 쓰기]로 잇는다`, async () => {
+      const page = await newPage(width);
+      await mock(page, ref, { admin: MANAGER, tables: { posts: [], ai_limits: OFF }, functions: { 'ai-extract': extractFn() } });
+      await page.route(
+        (u) => u.pathname.endsWith('/rest/v1/ai_limits'),
+        async (r) => {
+          await new Promise((resolve) => setTimeout(resolve, 900));
+          await r.fulfill({ status: 200, json: OFF[0] });
+        },
+      );
+      await page.goto(`${base}/admin/make-from/?from=story`);
+      const memo = page.locator('[data-mf-memo]');
+      await memo.waitFor();
+      const draft = '[가짜] 3월 2일 개강 중1 심화수학 화목 5시~7시';
+      await memo.fill(draft);
+      const box = page.locator('[data-mf-stage="input"] [data-ai-off]');
+      await box.waitFor({ timeout: 5000 });
+      assert.equal(await box.locator('.adm-return-box__t').textContent(), OFF_TITLE);
+      assert.match(await box.locator('p').nth(1).textContent(), /적어 둔 메모는 아래 칸에 그대로/);
+      assert.equal(await page.locator('[data-mf-memo]').inputValue(), draft, '늦은 꺼짐 응답이 이미 적은 메모를 덮음');
+      assert.equal(await page.locator('[data-mf-read]').count(), 0, '꺼진 뒤에도 [자료 읽기] 단추가 남음');
+      assert.match(await page.locator('[data-mf-direct]').getAttribute('class'), /adm-btn--primary/);
+      assert.equal(await page.locator('[data-mf-direct]').getAttribute('href'), '/admin/write/?from=story');
+      await checkScreen(page, `AI 꺼짐 늦은 응답 자료로 만들기 ${width}`, width);
+      await shot(page, `make-from-late-off-${width}.png`);
     });
   }
 

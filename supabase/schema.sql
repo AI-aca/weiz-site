@@ -453,7 +453,7 @@ begin
   -- 지우기 ------------------------------------------------------------
   if tg_op = 'DELETE' then
     if not is_own and (old.status <> 'draft' or old.published_at is not null) then
-      raise exception '확인 대기 중이거나 공개된 적이 있는 글은 원장님만 지울 수 있습니다.' using errcode = '42501';
+      raise exception '확인 대기 중이거나 공개된 적이 있는 글은 총괄 관리자만 지울 수 있습니다.' using errcode = '42501';
     end if;
     return old;
   end if;
@@ -467,7 +467,7 @@ begin
       new.author_id    := uid;          -- 작성자를 다른 사람으로 적을 수 없다
       new.published_at := null;
       if new.status = 'published' then
-        raise exception '공개는 원장님만 할 수 있습니다. 확인 요청으로 저장하세요.' using errcode = '42501';
+        raise exception '공개는 총괄 관리자만 할 수 있습니다. 확인 요청으로 저장하세요.' using errcode = '42501';
       end if;
     end if;
     if new.status = 'pending' then
@@ -496,7 +496,7 @@ begin
     if old.status = 'published' then
       -- 운영실: 공개된 글은 "내리기"(→ 임시저장)만, 내용은 그대로
       if new.status <> 'draft' or not public.same_content(to_jsonb(old), to_jsonb(new)) then
-        raise exception '공개된 글은 원장님만 고칠 수 있습니다. 운영실은 내리기만 할 수 있습니다.' using errcode = '42501';
+        raise exception '공개된 글은 총괄 관리자만 고칠 수 있습니다. 센터 관리자는 내리기만 할 수 있습니다.' using errcode = '42501';
       end if;
     elsif old.status = 'pending' then
       -- 운영실: 확인 대기 중에는 "요청 취소"(→ 임시저장)만, 내용은 그대로
@@ -504,7 +504,7 @@ begin
         raise exception '확인 대기 중인 글은 고칠 수 없습니다. 요청을 취소한 뒤 고치세요.' using errcode = '42501';
       end if;
     elsif new.status = 'published' then
-      raise exception '공개는 원장님만 할 수 있습니다. 확인 요청으로 저장하세요.' using errcode = '42501';
+      raise exception '공개는 총괄 관리자만 할 수 있습니다. 확인 요청으로 저장하세요.' using errcode = '42501';
     end if;
   end if;
 
@@ -725,7 +725,7 @@ begin
 
   if tg_op = 'DELETE' then
     if not is_own and (old.status <> 'draft' or old.published_at is not null) then
-      raise exception '확인 대기 중이거나 공개된 적이 있는 일정은 원장님만 지울 수 있습니다.' using errcode = '42501';
+      raise exception '확인 대기 중이거나 공개된 적이 있는 일정은 총괄 관리자만 지울 수 있습니다.' using errcode = '42501';
     end if;
     return old;
   end if;
@@ -737,7 +737,7 @@ begin
     new.reviewed_at  := null; new.reviewed_by  := null; new.return_reason := null;
     new.published_at := null;
     if new.status = 'published' and not is_own then
-      raise exception '일정 공개는 원장님만 할 수 있습니다. 확인 요청으로 저장하세요.' using errcode = '42501';
+      raise exception '일정 공개는 총괄 관리자만 할 수 있습니다. 확인 요청으로 저장하세요.' using errcode = '42501';
     end if;
     if new.status = 'pending' then
       new.requested_at := now(); new.requested_by := uid;
@@ -762,14 +762,14 @@ begin
   if not is_own then
     if old.status = 'published' then
       if new.status <> 'draft' or not public.same_content(to_jsonb(old), to_jsonb(new)) then
-        raise exception '공개된 일정은 원장님만 고칠 수 있습니다. 운영실은 내리기만 할 수 있습니다.' using errcode = '42501';
+        raise exception '공개된 일정은 총괄 관리자만 고칠 수 있습니다. 센터 관리자는 내리기만 할 수 있습니다.' using errcode = '42501';
       end if;
     elsif old.status = 'pending' then
       if new.status <> 'draft' or not public.same_content(to_jsonb(old), to_jsonb(new)) then
         raise exception '확인 대기 중인 일정은 고칠 수 없습니다. 요청을 취소한 뒤 고치세요.' using errcode = '42501';
       end if;
     elsif new.status = 'published' then
-      raise exception '일정 공개는 원장님만 할 수 있습니다. 확인 요청으로 저장하세요.' using errcode = '42501';
+      raise exception '일정 공개는 총괄 관리자만 할 수 있습니다. 확인 요청으로 저장하세요.' using errcode = '42501';
     end if;
   end if;
 
@@ -828,23 +828,23 @@ begin
   end if;
   if tg_op = 'DELETE' then
     if coalesce(old.is_visible, false) then
-      raise exception '공개 중인 실적은 원장님만 지울 수 있습니다.' using errcode = '42501';
+      raise exception '공개 중인 실적은 총괄 관리자만 지울 수 있습니다.' using errcode = '42501';
     end if;
     return old;
   end if;
   if tg_op = 'INSERT' then
     if coalesce(new.is_visible, false) then
-      raise exception '실적 공개는 원장님만 할 수 있습니다. 숨긴 상태로 저장하세요.' using errcode = '42501';
+      raise exception '실적 공개는 총괄 관리자만 할 수 있습니다. 숨긴 상태로 저장하세요.' using errcode = '42501';
     end if;
     return new;
   end if;
   -- UPDATE
   if coalesce(old.is_visible, false) then
     if coalesce(new.is_visible, false) or not public.same_content(to_jsonb(old), to_jsonb(new)) then
-      raise exception '공개 중인 실적은 원장님만 고칠 수 있습니다. 숨기기만 할 수 있습니다.' using errcode = '42501';
+      raise exception '공개 중인 실적은 총괄 관리자만 고칠 수 있습니다. 숨기기만 할 수 있습니다.' using errcode = '42501';
     end if;
   elsif coalesce(new.is_visible, false) then
-    raise exception '실적 공개는 원장님만 할 수 있습니다.' using errcode = '42501';
+    raise exception '실적 공개는 총괄 관리자만 할 수 있습니다.' using errcode = '42501';
   end if;
   return new;
 end
@@ -1689,7 +1689,7 @@ begin
 
   if tg_op = 'DELETE' then
     if not is_own and (old.status <> 'draft' or old.published_at is not null) then
-      raise exception '확인 대기 중이거나 공개된 적이 있는 일정은 원장님만 지울 수 있습니다.' using errcode = '42501';
+      raise exception '확인 대기 중이거나 공개된 적이 있는 일정은 총괄 관리자만 지울 수 있습니다.' using errcode = '42501';
     end if;
     return old;
   end if;
@@ -1704,7 +1704,7 @@ begin
     if new.is_closed then new.closed_at := now(); new.closed_by := uid;
     else new.closed_at := null; new.closed_by := null; end if;
     if new.status = 'published' and not is_own then
-      raise exception '일정 공개는 원장님만 할 수 있습니다. 확인 요청으로 저장하세요.' using errcode = '42501';
+      raise exception '일정 공개는 총괄 관리자만 할 수 있습니다. 확인 요청으로 저장하세요.' using errcode = '42501';
     end if;
     if new.status = 'pending' then
       new.requested_at := now(); new.requested_by := uid;
@@ -1738,13 +1738,13 @@ begin
       if not (new.status = 'draft' or new.status = old.status)
          or not public.same_content(to_jsonb(old), to_jsonb(new)) then
         if old.status = 'published' then
-          raise exception '공개된 일정은 원장님만 고칠 수 있습니다. 운영실은 내리기와 마감만 할 수 있습니다.' using errcode = '42501';
+          raise exception '공개된 일정은 총괄 관리자만 고칠 수 있습니다. 센터 관리자는 내리기와 마감만 할 수 있습니다.' using errcode = '42501';
         else
           raise exception '확인 대기 중인 일정은 고칠 수 없습니다. 요청을 취소한 뒤 고치세요.' using errcode = '42501';
         end if;
       end if;
     elsif new.status = 'published' then
-      raise exception '일정 공개는 원장님만 할 수 있습니다. 확인 요청으로 저장하세요.' using errcode = '42501';
+      raise exception '일정 공개는 총괄 관리자만 할 수 있습니다. 확인 요청으로 저장하세요.' using errcode = '42501';
     end if;
   end if;
 

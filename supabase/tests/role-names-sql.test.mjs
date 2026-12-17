@@ -1,8 +1,8 @@
 /**
- * 묶음 RN(supabase/role-names.sql — DB 트리거 안내 글의 옛 역할 이름, 운영 DB 미적용)과 되돌림(supabase/role-names-revert.sql)이
+ * 묶음 RN(supabase/role-names.sql — DB 트리거 안내 글의 옛 역할 이름, 운영 DB 적용됨 2026-12-18)과 되돌림(supabase/role-names-revert.sql)이
  *   - 시험 SQL(supabase/tests/role-names-test.sql)의 본문과 글자 그대로 같은지
- *   - 함수 정의 넷이 저장소 원본(review-flow.sql · event-notice.sql · result-entries.sql 의 마지막 정의)과 raise exception 줄의 글자만 다른지
- *     (되돌림은 원본과 글자 그대로 같은지) — 동작 · 권한 · search_path 그대로
+ *   - 함수 정의 넷이 저장소 원본(review-flow.sql · event-notice.sql · result-entries.sql · schema.sql 의 마지막 정의)과 글자 그대로 같은지
+ *     (되돌림은 원본에서 raise exception 줄의 역할 이름만 옛 이름으로 바꾼 것) — 동작 · 권한 · search_path 그대로
  *   - 적용 전 · 뒤 md5 대조 값이 머리말 · 확인 블록에서 같은지(알려진 옛 값 = 저장소 옛 값 + 운영 옛 값)
  *   - 운영 본문(2026-12-18 총괄 읽기 전용 대조, 시험 SQL 80xx 의 fixture)이 머리말 운영 옛 값과 같은 md5 이고, 주석 · 빈 줄을 빼면
  *     저장소 옛 본문과 같으며 새 본문과는 raise exception 줄의 역할 이름만 다른지
@@ -66,17 +66,17 @@ test('묶음 RN 본문 · 되돌림 본문이 시험 SQL(적용 · 다시 적용
   assert.equal(between(TEST, '-- ---- 되돌림 RN 본문 운영 시작 ----\n', '-- ---- 되돌림 RN 본문 운영 끝 ----', '운영 되돌림'), REVERT);
 });
 
-test('함수 정의 넷: 되돌림은 저장소 원본 그대로, 묶음은 raise exception 줄의 역할 이름만 다르다(동작 · search_path · security 그대로)', () => {
+test('함수 정의 넷: 묶음 RN 본문 = 저장소 원본(새 역할 이름), 되돌림은 raise exception 줄의 역할 이름만 옛 이름(동작 · search_path · security 그대로)', () => {
   for (const [name, file] of FUNCS) {
     const orig = fnDefs(read(file), name).at(-1);
     const [inBody] = fnDefs(BODY, name);
     const [inRev] = fnDefs(REVERT, name);
     assert.ok(orig && inBody && inRev, name);
     assert.equal(fnDefs(BODY, name).length, 1, `${name} 정의가 묶음에 한 번`);
-    assert.equal(inRev, orig, `${name} 되돌림 = 원본`);
-    // schema.sql 의 마지막 정의도 원본과 같다(새 DB 도 같은 본문)
+    assert.equal(inBody, orig, `${name} 묶음 RN = 원본`);
+    // schema.sql 의 마지막 정의도 원본(= 묶음 RN 새 본문)과 같다(새 DB 도 운영과 같은 본문)
     assert.equal(fnDefs(read('supabase/schema.sql'), name).at(-1) ?? orig, orig, `${name} schema.sql`);
-    const a = orig.split('\n');
+    const a = inRev.split('\n');
     const b = inBody.split('\n');
     assert.equal(a.length, b.length, `${name} 줄 수`);
     let changed = 0;
@@ -129,10 +129,10 @@ test('md5 대조: 적용 · 되돌림 모두 알려진 값(저장소 옛 값 · 
   assert.ok(TEST.includes(`$g$${guard(BODY)}$g$`) && TEST.includes(`$g$${guard(REVERT)}$g$`));
 });
 
-test('머리말 · 시험: 운영 DB 미적용, 한 거래, 시험은 저장하지 않고 가짜 자료만', () => {
+test('머리말 · 시험: 운영 DB 적용됨(2026-12-18), 한 거래, 시험은 저장하지 않고 가짜 자료만', () => {
   for (const text of [SRC, REV]) {
     const head = text.slice(0, text.indexOf('begin;'));
-    assert.ok(head.includes('** 운영 DB 미적용'), '머리말');
+    assert.ok(head.includes(text === SRC ? '** 운영 DB 적용됨 — 2026-12-18' : '** 묶음 RN 운영 DB 적용됨(2026-12-18)'), '머리말');
     assert.ok(head.includes(text === SRC ? '적용 전 확인(읽기 전용 — 넷 모두 옛 값' : '되돌리기 전 확인(읽기 전용 — 넷 모두 새 값'));
     assert.ok(text.trimEnd().endsWith('commit;'));
   }
