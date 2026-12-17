@@ -35,7 +35,7 @@ const STARTS = [0, 1500, 3000, 5000, 'end'];
 /** 시험 시간(쪽 한 번 ≈ 3초)을 줄이려고 기본은 고르게 덜어 낸다. 점검 1부에서 걸린 폭(360 · 768)의 예약 단추는 시작 위치 전부 */
 const reserveStarts = (w) => (FULL || w === 360 || w === 768 ? STARTS : [3000, 'end']);
 const sideStarts = (w) => (FULL ? STARTS : w === 360 ? [1500, 5000] : [1500]);
-const CHIPS = ['about', 'program', 'roadmap', 'stories', 'notice', 'map'];
+const CHIPS = ['about', 'stories', 'notice', 'program', 'roadmap', 'map'];
 /** 합격 범위: 구역 위 끝 − 머리 아래 끝 */
 const MIN = -4;
 const MAX = 24;
