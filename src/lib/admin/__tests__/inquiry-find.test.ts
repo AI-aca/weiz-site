@@ -83,3 +83,9 @@ test('이번 달: 한국 시간 1일 0시 ~ 다음 달 1일 0시, 12월은 다�
   assert.equal(kstMonthRange(Date.parse('2026-12-31T15:00:00Z')).label, '2027년 1월');
   assert.equal(kstMonthRange(Date.parse('2027-03-05T00:00:00Z')).lt, '2027-03-31T15:00:00.000Z');
 });
+
+test('찾기: 점으로 나눈 번호(010.1234.5678)도 연락처로(PR #253 채점 권고 #4)', () => {
+  assert.equal(matchesFind(ROW, '010.1234.5678'), true);
+  assert.equal(matchesFind(ROW, '1234.5678'), true);
+  assert.equal(matchesFind(ROW, '010.9999.0000'), false);
+});

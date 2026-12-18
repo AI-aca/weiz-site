@@ -172,7 +172,7 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-expose-header
  *        고치면 RLS 처럼 오류 없이 0줄. false(묶음 미적용 DB): hidden_at 을 쓰는 조회는 400 42703, HEAD 건수는 400 빈 본문, 고치기는 400 PGRST204.
  * dates: 예약함 찾기 · 기간(Item 166)과 대시보드 이번 달 요약을 시험할 때 켠다. 읽기(GET)에 걸린 날짜 조건(created_at · preferred_date · event_at 의
  *        gte. · lte. · lt. · gt.), kind · status · center_id 의 eq., or=(…)(and( ) · eq · gte · lte · lt · in · is.null)으로 줄을 거른다(./mock.mjs rowsWhere).
- *        기본은 끔 — 지금 시험들(대시보드 이번 주 설명회 등)은 이 조건을 거르지 않는 응답을 기대한다.
+ *        읽기 쪽(offset · limit)도 자른다. 기본은 끔 — 지금 시험들(대시보드 이번 주 설명회 등)은 이 조건을 거르지 않는 응답을 기대한다.
  * requestedBy: posts_guard 처럼 → pending 으로 바뀔 때 requested_by 를 로그인한 관리자 id 로 적는다(db-rules.mjs — 기본은 적지 않음).
  */
 export async function mock(page, ref, { admin, tables = {}, counts = {}, functions = {}, storage = null, reject = null, filterState = false, keepInserts = false, missingRpc = [], requestedBy = false, inquiryDelete = null, inquiryHidden = true, eventTarget = true, oauth = null, oauthError = null, dates = false } = {}) {
@@ -435,6 +435,11 @@ export async function mock(page, ref, { admin, tables = {}, counts = {}, functio
     if (accept.includes('vnd.pgrst.object')) {
       if (rows.length === 0) return route.fulfill({ status: 406, json: { code: 'PGRST116', message: 'no rows' } });
       return route.fulfill({ json: rows[0] });
+    }
+    // dates 켬: 읽기 쪽(offset · limit)도 실제 PostgREST 처럼 자른다(예약함 찾기 2000건 상한 시험)
+    if (dates && method === 'GET' && url.searchParams.has('limit')) {
+      const off = Number(url.searchParams.get('offset') ?? 0);
+      rows = rows.slice(off, off + Number(url.searchParams.get('limit')));
     }
     return route.fulfill({ json: rows, headers: { 'content-range': `0-${Math.max(rows.length - 1, 0)}/${rows.length}` } });
   });

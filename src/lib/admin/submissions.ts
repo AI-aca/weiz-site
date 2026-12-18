@@ -13,9 +13,9 @@
  *   (글 목록 posts.ts · resource.ts 의 차례 번호와 같은 꼴). 센터를 바꾸면 boot.ts 가 화면을 새로 그려 옛 화면의 응답은 떼어 낸 칸에만 닿는다.
  */
 import type { AdminContext } from './boot';
-import { CSV_BUTTON, csvConfirmText, csvDoneText, downloadCsv, toCsv } from './csv';
-import { clear, emptyText, errorText, formatPhone, h, loadErrorText, maskPhone, notice, telHref, toast, uid } from './dom';
-import { euroRo } from '../josa';
+import { CSV_BUTTON, csvConfirmText, csvDoneText, csvStamp, downloadCsv, toCsv } from './csv';
+import { clear, emptyText, errorRow, errorText, formatPhone, h, loadErrorText, maskPhone, notice, telHref, toast, uid } from './dom';
+import { euroRo, eulReul } from '../josa';
 import { revealBox } from './field-error';
 import { labelOf, type Option } from './labels';
 
@@ -31,6 +31,12 @@ export interface SubmissionConfig {
   table: string;
   noun: string;
   select: string;
+  /**
+   * 글자 찾기(상한까지 읽기)에 쓰는 칸 — 목록 카드 · 찾기 비교에 꼭 필요한 칸만(예약함: 관리자 메모 · 숨긴 사람 · 동의 · 과목 · 방식 · 일정 잇기 없음).
+   * 숨김 칸(hide.column)은 칸이 있는 DB 면 붙인다. 이렇게 읽은 줄의 상세를 열면 그 한 건만 select 로 다시 읽는다(PR #253 채점 막는 문제 #2).
+   * 없으면 select 그대로. 찾기를 쓰지 않는 목록(PAGE 건씩)과 내려받기는 지금처럼 select.
+   */
+  listSelect?: string;
   /** 센터 범위를 거는 칸(수강신청은 강좌를 거친다: courses.center_id) */
   centerColumn: string;
   statuses: readonly Option[];
@@ -107,6 +113,14 @@ export interface SubmissionRemove {
 const PAGE = 20;
 const CSV_LIMIT = 5000;
 
+/** 화면 주소에서 조건 이름을 지운다(방문 기록을 늘리지 않음) */
+export function dropParams(names: readonly string[]): void {
+  const url = new URL(location.href);
+  let changed = false;
+  for (const n of names) if (url.searchParams.has(n)) (url.searchParams.delete(n), (changed = true));
+  if (changed) history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
 export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: SubmissionConfig): void {
   const params = new URLSearchParams(location.search);
   const initialStatus = params.get('status');
@@ -134,7 +148,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   const filterBox = h('div', { class: config.find ? 'adm-find-box' : 'adm-toolbar', 'data-list-filter': '' });
   const count = h('p', { class: 'adm-count', role: 'status' });
   // 글자로 찾을 때 읽은 줄이 상한에 닿았으면 건수 아래 한 줄(더 오래된 예약은 기간을 골라 찾게)
-  const capNote = h('p', { class: 'adm-help adm-find-capped', 'data-find-capped': '', hidden: true });
+  const capNote = h('p', { class: 'adm-help adm-find-capped', role: 'status', 'data-find-capped': '', hidden: true });
   const list = h('ul', { class: 'adm-list' });
   const more = h('button', { type: 'button', class: 'adm-btn adm-more', hidden: true }, '더 보기');
   // [숨긴 … 보기] 줄(첫 목록을 읽은 뒤 — 칸이 있는지 알고 나서 보인다) · 숨긴 뒤 [되돌리기] 줄(건수 바로 위, 다음 숨기기 · 거르기 바꿀 때까지)
@@ -223,6 +237,8 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
                 for (const key of Object.keys(filterValues)) filterValues[key] = '';
                 for (const s of selects) s.value = '';
                 find.reset();
+                // 주소의 처음 조건(?status= · ?event=)도 지운다 — 새로고침 · 센터를 바꿔 화면을 다시 그릴 때 되살아나지 않게(PR #253 채점 권고 #2)
+                dropParams(['status', 'event']);
                 changed();
               },
             },
@@ -302,13 +318,12 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     renderHideBar();
   }
 
-  /** hiddenView: 숨긴 줄만 읽나(기본은 지금 [숨긴 … 보기] 상태 — 내려받기는 확인 창을 띄운 때의 상태를 넘긴다) */
   /**
    * 목록 조회. hiddenView: 숨긴 줄만 읽나(기본은 지금 [숨긴 … 보기] 상태 — 내려받기는 확인 창을 띄운 때의 상태를 넘긴다).
    * 찾기 설정의 서버 조건(기간 · 설명회)까지 건다. 날짜가 틀리면 invalid, 조건을 만들다 읽기에 실패하면 error.
    */
-  async function query(hiddenView = showHidden) {
-    let q = ctx.supabase.from(config.table).select(config.select);
+  async function query(hiddenView = showHidden, select = config.select) {
+    let q = ctx.supabase.from(config.table).select(select);
     if (ctx.scope) q = q.eq(config.centerColumn, ctx.scope);
     if (hide && hideReady !== false) q = hiddenView ? q.not(hide.column, 'is', null) : q.is(hide.column, null);
     if (status) q = q.eq('status', status);
@@ -323,28 +338,36 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
 
   type Read = { rows: Submission[]; capped: boolean; error: null } | { rows: null; error: { message?: string; code?: string }; filtered: boolean } | { rows: null; invalid: string; error: null };
 
-  /** 조건에 맞는 줄을 limit 건까지 1000건씩 읽는다(글자 찾기 · 내려받기) */
-  async function readAll(hiddenView: boolean, limit: number): Promise<Read> {
+  /** 글자 찾기에 읽는 칸: listSelect + 숨김 칸(칸이 있는 DB) */
+  const findSelect = (): string => (config.listSelect ? `${config.listSelect}${hide && hideReady !== false ? `,${hide.column}` : ''}` : config.select);
+  /** listSelect 로 읽은 줄(상세를 열 때 나머지 칸을 한 건 읽는다) */
+  const partial = new WeakSet<Submission>();
+
+  /**
+   * 조건에 맞는 줄을 limit 건까지 1000건씩 읽는다(글자 찾기 · 내려받기). limit + 1 건째까지 읽어 넘쳤는지 안다(정확히 limit 건이면 넘친 것이 아님).
+   */
+  async function readAll(hiddenView: boolean, limit: number, select = config.select): Promise<Read> {
     const filtered = !!hide && hideReady !== false;
-    const built = await query(hiddenView);
+    const built = await query(hiddenView, select);
     if ('invalid' in built) return { rows: null, invalid: built.invalid, error: null };
     if ('error' in built) return { rows: null, error: built.error, filtered: false };
     const all: Submission[] = [];
-    for (let from = 0; from < limit; from += 1000) {
+    for (let from = 0; from <= limit; from += 1000) {
       // 같은 조건을 쪽마다 다시 보낸다(range 는 offset · limit 을 덮어쓴다 — 조건을 만드는 읽기는 처음 한 번만)
-      const { data, error } = await built.q.range(from, Math.min(from + 999, limit - 1));
+      const { data, error } = await built.q.range(from, Math.min(from + 999, limit));
       if (error) return { rows: null, error, filtered };
       const got = (data ?? []) as unknown as Submission[];
       all.push(...got);
-      if (got.length < 1000) return { rows: all, capped: false, error: null };
+      if (got.length < 1000) break;
     }
-    return { rows: all, capped: all.length >= limit, error: null };
+    return { rows: all.slice(0, limit), capped: all.length > limit, error: null };
   }
 
-  function showListError(text: string): void {
+  /** 목록 자리 오류: 읽기 실패면 [다시 시도](errorRow), 날짜 조건이 틀린 글(retry 없음)은 글만 */
+  function showListError(text: string, retry = true): void {
     count.textContent = '';
     capNote.hidden = true;
-    list.replaceChildren(h('li', {}, notice(text, 'error')));
+    list.replaceChildren(retry ? errorRow(text, () => void load(true)) : h('li', {}, notice(text, 'error')));
     more.hidden = true;
   }
 
@@ -367,7 +390,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     const filtered = !!hide && hideReady !== false;
     if (text && find) {
       // 글자 찾기: 서버 조건에 맞는 줄을 상한까지 읽어 브라우저에서 거른다(찾는 글은 요청에 싣지 않는다)
-      const read = await readAll(showHidden, find.limit);
+      const read = await readAll(showHidden, find.limit, findSelect());
       if (my !== gen) return;
       loading = false;
       more.disabled = false;
@@ -376,13 +399,14 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
         return load(true);
       }
       if (read.error) return showListError(`목록을 불러오지 못했습니다. ${loadErrorText(read.error)}`);
-      if (!read.rows) return showListError('invalid' in read ? read.invalid : '목록을 불러오지 못했습니다.');
+      if (!read.rows) return showListError('invalid' in read ? read.invalid : '목록을 불러오지 못했습니다.', !('invalid' in read));
       if (hide && hideReady === null) {
         hideReady = true;
         renderHideBar();
       }
       searching = true;
       rows = read.rows.filter((r) => find.match(r, text));
+      if (config.listSelect) for (const r of rows) partial.add(r);
       capNote.textContent = find.cappedText(find.limit);
       capNote.hidden = !read.capped;
       renderList();
@@ -395,7 +419,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     if (!('q' in built)) {
       loading = false;
       more.disabled = false;
-      return showListError('invalid' in built ? built.invalid : `목록을 불러오지 못했습니다. ${loadErrorText(built.error)}`);
+      return 'invalid' in built ? showListError(built.invalid, false) : showListError(`목록을 불러오지 못했습니다. ${loadErrorText(built.error)}`);
     }
     const { data, error } = await built.q.range(from, from + PAGE - 1);
     if (my !== gen) return;
@@ -422,10 +446,12 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   function renderList(): void {
     clear(list);
     if (rows.length === 0) {
-      count.textContent = '';
       more.hidden = true;
       const filtered = status !== '' || Object.values(filterValues).some(Boolean) || !!find?.active();
-      list.append(h('li', {}, notice(emptyText(showHidden ? `숨긴 ${config.noun}` : config.noun, filtered))));
+      const empty = emptyText(showHidden ? `숨긴 ${config.noun}` : config.noun, filtered);
+      // 빈 목록 글은 건수 줄(role=status)에도 화면 읽기용으로 — "찾는 중…" 뒤 결과가 읽히게(PR #253 채점 권고 #3). 눈에는 목록 자리 글 하나
+      count.replaceChildren(h('span', { class: 'sr-only' }, empty));
+      list.append(h('li', {}, notice(empty)));
       return;
     }
     // 글자로 찾은 목록은 다 읽은 줄이라 총 건수를 알고, [더 보기]는 화면에서 PAGE 건씩
@@ -453,7 +479,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
           class: `adm-card adm-card--button${row.status === 'new' ? ' adm-card--new' : ''}`,
           'aria-haspopup': 'dialog',
           'data-row-id': row.id,
-          onclick: () => openDetail(row),
+          onclick: () => void openDetail(row),
         },
         // 꼬리표 줄을 제목 위에(총괄 결정 D1 — 모든 목록 카드 같은 차례)
         h(
@@ -471,7 +497,29 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     );
   }
 
-  function openDetail(row: Submission): void {
+  /** 상세 열기: 글자 찾기로 읽은 줄(listSelect 칸만)이면 그 한 건의 나머지 칸을 읽은 뒤 연다 */
+  async function openDetail(row: Submission): Promise<void> {
+    if (!partial.has(row)) return showDetail(row);
+    let q = ctx.supabase.from(config.table).select(config.select).eq('id', row.id);
+    if (ctx.scope) q = q.eq(config.centerColumn, ctx.scope);
+    const { data, error } = await q.limit(1);
+    if (error) {
+      toast(`${config.noun}${eulReul(config.noun)} 열지 못했습니다. ${loadErrorText(error)}`, 'error');
+      return;
+    }
+    const full = ((data ?? []) as unknown as Submission[])[0];
+    if (!full) {
+      toast(`이미 지워졌거나 볼 수 없는 ${config.noun}입니다.`, 'error');
+      await load(true);
+      return;
+    }
+    // 목록의 같은 줄을 다 읽은 줄로 바꾼다(상태 · 메모를 고치면 이 줄이 바뀐다)
+    const at = rows.indexOf(row);
+    if (at >= 0) rows[at] = full;
+    showDetail(full);
+  }
+
+  function showDetail(row: Submission): void {
     const titleId = uid('dlg');
     const dialog = h('dialog', { class: 'adm-dialog', 'aria-labelledby': titleId });
     const tel = telHref(row.parent_phone);
@@ -741,7 +789,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       return;
     }
     const all = text && find ? read.rows.filter((r) => find.match(r, text)) : read.rows;
-    const stamp = new Date().toISOString().slice(0, 10);
+    const stamp = csvStamp();
     downloadCsv(`${config.csv.filename}${hiddenOnly ? '-hidden' : ''}-${ctx.scope ?? 'all'}-${stamp}.csv`, toCsv(config.csv.header, all.map((r) => config.csv.row(r, ctx))));
     toast(csvDoneText(all.length, hiddenOnly ? `숨긴 ${config.noun} ` : ''));
   }

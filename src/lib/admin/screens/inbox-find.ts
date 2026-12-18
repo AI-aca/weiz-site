@@ -40,6 +40,14 @@ interface EventRow {
 
 const ID_RE = /^[0-9A-Za-z-]{1,64}$/;
 
+/** 주소의 ?event= 를 고른 일정으로(빈 값이면 지움). 방문 기록은 늘리지 않는다. 일정 id 는 개인정보가 아니다 */
+function syncEventParam(id: string): void {
+  const url = new URL(location.href);
+  if (id) url.searchParams.set('event', id);
+  else url.searchParams.delete('event');
+  history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
 interface Period {
   value: string;
   from: string;
@@ -104,6 +112,8 @@ export function inquiryFind(): SubmissionFind {
     select.addEventListener('change', () => {
       eventId = select.value;
       note.hidden = true;
+      // 주소의 ?event= 를 지금 고른 일정과 맞춘다(새로고침 · 센터를 바꿔 다시 그릴 때 지운 조건이 되살아나지 않게 — PR #253 채점 권고 #2)
+      syncEventParam(eventId);
       changed();
     });
     resets.push(() => {
@@ -117,9 +127,13 @@ export function inquiryFind(): SubmissionFind {
       if (ctx.scope) q = q.or(`center_id.eq.${ctx.scope},center_id.is.null`);
       const { data, error } = await q.order('event_at', { ascending: false }).limit(EVENT_OPTIONS);
       const rows = (data ?? []) as EventRow[];
-      // 설명회 화면에서 고르고 온 일정이 목록 밖(오래된 일정)이면 그 한 건만 더 읽는다
+      // 설명회 화면에서 고르고 온 일정이 목록 밖(오래된 일정)이면 그 한 건만 더 읽는다 — 목록과 같은 센터 범위(자기 센터 · 통합 일정)로만(PR #253 채점 권고 #1)
+      let oneError = false;
       if (eventId && !rows.some((r) => r.id === eventId)) {
-        const one = await ctx.supabase.from('events').select('id,title,event_at,center_id').eq('id', eventId).limit(1);
+        let oq = ctx.supabase.from('events').select('id,title,event_at,center_id').eq('id', eventId);
+        if (ctx.scope) oq = oq.or(`center_id.eq.${ctx.scope},center_id.is.null`);
+        const one = await oq.limit(1);
+        oneError = !!one.error;
         const found = ((one.data ?? []) as EventRow[])[0];
         if (found) rows.unshift(found);
       }
@@ -128,7 +142,8 @@ export function inquiryFind(): SubmissionFind {
         if (!rows.some((r) => r.id === eventId)) {
           // 못 찾은 일정도 고른 채 둔다(목록은 그 일정으로 걸러 비어 보인다) — 무엇을 골랐는지 안내
           select.append(h('option', { value: eventId }, FIND_TEXT.eventMissingOption));
-          note.textContent = FIND_TEXT.eventMissing;
+          // 읽기 실패면 "찾지 못함" 대신 불러오기 실패 글
+          note.textContent = oneError ? FIND_TEXT.eventLoadError : FIND_TEXT.eventMissing;
           note.hidden = false;
         }
         select.value = eventId;

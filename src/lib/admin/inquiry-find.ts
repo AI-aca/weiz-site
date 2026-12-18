@@ -129,14 +129,14 @@ export const tidyFind = (raw: string): string => raw.trim().replace(/\s+/g, ' ')
 const squash = (s: string): string => s.replace(/\s+/g, '').toLowerCase();
 
 /**
- * 한 줄이 찾는 글에 맞는가. 숫자(사이 - · 공백 허용)만이면 연락처 숫자 안에서(뒤 4자리 · 가운데 · 전체),
+ * 한 줄이 찾는 글에 맞는가. 숫자(사이 - · . · 공백 허용)만이면 연락처 숫자 안에서(뒤 4자리 · 가운데 · 전체),
  * 아니면 학생 이름 · 학교에서 공백을 빼고 찾는다(대소문자 무시). 빈 글이면 늘 맞음.
  */
 export function matchesFind(row: { student_name?: unknown; school?: unknown; parent_phone?: unknown }, raw: string): boolean {
   const q = tidyFind(raw);
   if (!q) return true;
   const str = (v: unknown) => (typeof v === 'string' ? v : '');
-  if (/^[\d\s-]+$/.test(q)) {
+  if (/^[\d\s.-]+$/.test(q)) {
     const want = q.replace(/\D/g, '');
     return want.length > 0 && str(row.parent_phone).replace(/\D/g, '').includes(want);
   }
