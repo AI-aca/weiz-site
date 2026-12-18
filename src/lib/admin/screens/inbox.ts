@@ -16,11 +16,13 @@ import { canDeleteInquiry, deleteInquiry, deleteOutcomeText, INQUIRY_DELETE_TEXT
 import { canHideInquiry, HIDDEN_COLUMN, hideOutcomeText, INQUIRY_HIDE_TEXT, isMissingHiddenColumn, setInquiryHidden } from '../inquiry-hide';
 import { mountSubmissions, type Submission, type SubmissionConfig } from '../submissions';
 import { adminEntryLabel, entryText, INQUIRY_ENTRY_COLUMNS } from '../inquiry-edit';
+import { ATTEND_LABEL, DONE_OR_ATTEND, inquiryStatusLabel } from '../inbox-more';
 import { inquiryFind } from './inbox-find';
-import { createButton, editBlock, editReadiness } from './inbox-edit';
+import { createButton, editBlock, editReadiness, setInboxExtras } from './inbox-edit';
+import { inboxExtras, type InboxExtras } from './inbox-tools';
 
-/** 글자 찾기 목록 칸(카드: 이름 · 종류 · 상태 · 센터 · 연락처(가림) · 학교 · 학년 · 희망 일시 · 접수 · 관심 분야 꼬리표, 찾기: 이름 · 학교 · 연락처) */
-export const INQUIRY_LIST_COLUMNS = 'id,center_id,kind,status,student_name,school,grade,parent_phone,preferred_date,preferred_time,message,created_at';
+/** 글자 찾기 목록 칸(카드: 이름 · 종류 · 상태 · 센터 · 연락처(가림) · 학교 · 학년 · 희망 일시 · 접수 · 관심 분야 꼬리표 · 설명회 이름 · 일시(관리자 점검 1219 A-2), 찾기: 이름 · 학교 · 연락처) */
+export const INQUIRY_LIST_COLUMNS = 'id,center_id,kind,status,student_name,school,grade,parent_phone,preferred_date,preferred_time,message,created_at,event_id,events(title,event_at)';
 /** 글자 찾기 1단계 칸(찾기 비교: 이름 · 학교 · 연락처) — 상한까지 이 칸만 읽고, 맞은 줄 중 화면에 보일 줄만 INQUIRY_LIST_COLUMNS 로 */
 export const INQUIRY_MATCH_COLUMNS = 'id,student_name,school,parent_phone';
 
@@ -115,6 +117,8 @@ export const inquiriesConfig: SubmissionConfig = {
       ['개인정보 동의', h('span', {}, row.privacy_agreed === true ? (entry?.consent ?? '동의함') : '—', h('span', { class: 'adm-help', style: 'display: block' }, GUARDIAN_ADMIN_HINT))],
     ];
   },
+  // 설명회 참석 예약의 완료는 "참석"(관리자 점검 1219 B-6 — DB 값 done 그대로, 진단 테스트 · 상담은 "완료"). 종류를 모르는 상태 칩은 "완료 · 참석"
+  statusLabel: (value, kind) => (value === 'done' ? (kind === 'event' ? ATTEND_LABEL : kind ? labelOf(INQUIRY_STATUS, value) : DONE_OR_ATTEND) : labelOf(INQUIRY_STATUS, value)),
   csv: {
     filename: 'inquiries',
     header: ['접수일시', '센터', '종류', '상태', '학생', '학교', '학년', '학부모 연락처', '과목', '방식', '희망일', '희망시간', '설명회·간담회·행사', '문의 내용', '관리자 메모', '접수한 곳'],
@@ -122,14 +126,16 @@ export const inquiriesConfig: SubmissionConfig = {
       formatDateTime(str(r.created_at)),
       ctx.centerName(str(r.center_id)),
       labelOf(INQUIRY_KIND, str(r.kind)),
-      labelOf(INQUIRY_STATUS, r.status),
+      // 상태 이름은 화면과 같게(설명회 참석 예약의 완료 = 참석)
+      inquiryStatusLabel(r.kind, r.status),
       r.student_name,
       str(r.school),
       str(r.grade),
       formatPhone(r.parent_phone),
       labelOf(INQUIRY_SUBJECT, str(r.subject)),
       labelOf(METHOD, str(r.method)),
-      str(r.preferred_date),
+      // 날짜 꼴은 관리자 화면 · 접수일시와 같은 "2026. 12. 23."(관리자 점검 1219 X-1 — 한 파일 안에 두 꼴이 섞이지 않게)
+      r.preferred_date ? formatDate(str(r.preferred_date)) : '',
       str(r.preferred_time),
       eventOf(r)?.title ?? '',
       str(r.message),
@@ -180,5 +186,28 @@ export const inquiriesConfig: SubmissionConfig = {
   },
 };
 
-// 찾기 · 기간 · 설명회(Item 166): 화면을 새로 그릴 때마다(센터를 바꾸면 boot.ts 가 다시 그림) 새 칸 · 새 상태로
-export const inquiriesScreen = (body: HTMLElement, ctx: AdminContext) => mountSubmissions(body, ctx, { ...inquiriesConfig, find: inquiryFind() });
+/** 카드에 설명회 이름 · 일시(A-2)와 같은 연락처 꼬리표(A-1)를 더한다 */
+function withExtras(extras: InboxExtras): SubmissionConfig['card'] {
+  return (row) => {
+    const view = inquiriesConfig.card(row);
+    const ev = extras.eventText(row);
+    const same = extras.contactBadge(row);
+    return { ...view, badges: same ? [...view.badges, same] : view.badges, meta: ev ? [`설명회: ${ev}`, ...view.meta] : view.meta };
+  };
+}
+
+// 찾기 · 기간 · 설명회(Item 166): 화면을 새로 그릴 때마다(센터를 바꾸면 boot.ts 가 다시 그림) 새 칸 · 새 상태로.
+// 관리자 점검 고침 2차(1219): 설명회 줄 · 자리, 같은 연락처, [참석 · 불참 한꺼번에 표시](./inbox-tools.ts)도 화면마다 새로
+export const inquiriesScreen = (body: HTMLElement, ctx: AdminContext) => {
+  const extras = inboxExtras();
+  setInboxExtras(extras);
+  mountSubmissions(body, ctx, {
+    ...inquiriesConfig,
+    find: inquiryFind(),
+    card: withExtras(extras),
+    afterLoad: extras.afterLoad,
+    detailExtra: extras.detailExtra,
+    statusChanged: extras.statusChanged,
+    tools: extras.tools,
+  });
+};

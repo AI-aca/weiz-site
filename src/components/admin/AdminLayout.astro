@@ -4756,4 +4756,52 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
       grid-template-columns: 1fr 1fr;
     }
   }
+
+  /* 관리자 점검 고침 2차(1219) — 예약함 */
+  /* A-5 휴대폰 찾기 상자: 찾기 칸 아래 거르기 칸(종류 · 설명회 · 기간 · [조건 지우기])을 접는다(submissions.ts — 767px 이하에서만 만든다) */
+  .adm-find-more {
+    flex: 1 1 100%;
+  }
+
+  .adm-find-more__summary {
+    display: flex;
+    align-items: center;
+    min-height: var(--tap);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .adm-find-more__inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    padding-top: 8px;
+  }
+
+  .adm-find-more__inner .adm-filter {
+    flex: 1 1 100%;
+  }
+
+  /* B-1 설명회를 고르면 보이는 [참석 · 불참 한꺼번에 표시] 줄 · 창 안 신청자 목록 */
+  .adm-bulk {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    margin-bottom: 12px;
+  }
+
+  .adm-bulk__rows {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* A-1 같은 연락처 예약 펼침 목록 */
+  .adm-same-contact {
+    margin: 8px 0 0;
+    padding-left: 20px;
+  }
 </style>

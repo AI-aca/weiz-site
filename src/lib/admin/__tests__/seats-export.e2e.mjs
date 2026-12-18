@@ -127,7 +127,7 @@ export async function seatsExportScenarios({ scenario, newPage, ref, base }) {
       const btn = page.getByRole('button', { name: EXPORT_BTN });
       await btn.waitFor();
       assert.deepEqual(rpcs(log, 'admin_export_check').map((l) => l.body), [{ p_kind: 'inquiries', p_center: 'songdo' }]);
-      assert.deepEqual(await chipTexts(page), ['전체', '새 예약', '연락함', '예약확정', '완료', '불참', '취소']);
+      assert.deepEqual(await chipTexts(page), ['전체', '새 예약', '연락함', '예약확정', '완료 · 참석', '불참', '취소']);
       // 불참 꼬리표
       const ns = page.locator('.adm-card', { hasText: '가짜불참' });
       await ns.waitFor();
@@ -201,7 +201,7 @@ export async function seatsExportScenarios({ scenario, newPage, ref, base }) {
     await page.waitForResponse((r) => r.url().includes('/rpc/admin_export_check')).catch(() => null);
     await page.waitForTimeout(300);
     assert.equal(await page.getByRole('button', { name: EXPORT_BTN }).count(), 0);
-    assert.deepEqual(await chipTexts(page), ['전체', '새 예약', '연락함', '예약확정', '완료', '취소']);
+    assert.deepEqual(await chipTexts(page), ['전체', '새 예약', '연락함', '예약확정', '완료 · 참석', '취소']);
     await shot(page, 'before-inbox-manager-360');
     await page.locator('.adm-card--button').first().click();
     const dialog = page.locator('dialog[open]');
@@ -249,7 +249,7 @@ export async function seatsExportScenarios({ scenario, newPage, ref, base }) {
     await page.clock.runFor(500);
     await page.waitForTimeout(800);
     assert.equal(await page.getByRole('button', { name: EXPORT_BTN }).count(), 0, '늦은 허락으로 단추가 생겼습니다');
-    assert.deepEqual(await chipTexts(page), ['전체', '새 예약', '연락함', '예약확정', '완료', '취소']);
+    assert.deepEqual(await chipTexts(page), ['전체', '새 예약', '연락함', '예약확정', '완료 · 참석', '취소']);
   });
 
   // ── 합격 실적: 총괄 내려받기 기록 ──

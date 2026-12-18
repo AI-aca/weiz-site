@@ -20,12 +20,14 @@ import {
   METHOD_OPTIONS,
   SUBJECT_OPTIONS,
   TIME_OPTIONS,
-  eventLabel,
   kstToday,
   type InquiryKind,
 } from '../../booking';
 import type { EventKind } from '../../post-event';
-import { clear, h, toast, uid } from '../dom';
+import { clear, formatDateTime, h, toast, uid } from '../dom';
+import { CONTACT_TEXT, CREATE_STATUS, CREATE_TEXT, inquiryStatusLabel, seatFilledText, type ContactRow } from '../inbox-more';
+import { INQUIRY_KIND, labelOf } from '../labels';
+import type { InboxExtras } from './inbox-tools';
 import { clearFieldErrors, revealBox, showFieldErrors } from '../field-error';
 import {
   INQUIRY_EDIT_TEXT,
@@ -109,9 +111,59 @@ async function eventChoices(ctx: AdminContext, centerId: string): Promise<EventC
   );
 }
 
-/** 고르기 칸에 보일 일정 이름: 마감 · 기간 끝이면 뒤에 붙인다(관리자는 확인하고 넣을 수 있음) */
+/** 지금 예약함 화면의 덧붙임(같은 연락처 · 설명회 자리 — ./inbox-tools.ts). 화면을 그릴 때 ./inbox.ts 가 넣는다 */
+let extras: InboxExtras | null = null;
+export function setInboxExtras(next: InboxExtras | null): void {
+  extras = next;
+}
+
+/**
+ * 같은 연락처 알림(관리자 점검 1219 A-1): 연락처 칸 아래 한 줄 + 펼치면 그 예약들(이름 · 종류 · 상태 · 접수). 막지 않는다.
+ * 양식을 닫지 않고 볼 수 있게 펼침 상자로 둔다(적던 내용이 그대로).
+ */
+function contactNote(phone: HTMLInputElement, selfId: string | null, ctx: AdminContext): HTMLElement {
+  const box = h('div', { class: 'adm-lock-note', role: 'status', hidden: true, 'data-form-same-contact': '' });
+  const sync = () => {
+    const same: ContactRow[] = extras?.contacts(phone.value, selfId) ?? [];
+    clear(box);
+    box.hidden = !same.length;
+    if (!same.length) return;
+    box.dataset.formSameContact = String(same.length);
+    box.append(
+      h('p', {}, CONTACT_TEXT.formLine(same.length)),
+      h(
+        'details',
+        {},
+        h('summary', { class: 'adm-find-more__summary' }, CONTACT_TEXT.formShow(same.length)),
+        h(
+          'ul',
+          { class: 'adm-same-contact' },
+          same.map((r) =>
+            h(
+              'li',
+              {},
+              [String(r.student_name ?? ''), labelOf(INQUIRY_KIND, String(r.kind ?? '')), inquiryStatusLabel(r.kind, r.status), ctx.scope ? '' : ctx.centerName(String(r.center_id ?? '') || null), `접수 ${formatDateTime(String(r.created_at ?? ''))}`]
+                .filter(Boolean)
+                .join(' · '),
+            ),
+          ),
+        ),
+      ),
+    );
+  };
+  phone.addEventListener('change', sync);
+  phone.addEventListener('blur', sync);
+  // 연락처가 다 적히면(9자리 이상) 바로
+  phone.addEventListener('input', () => {
+    if (phone.value.replace(/\D/g, '').length >= 10) sync();
+  });
+  sync();
+  return box;
+}
+
+/** 고르기 칸에 보일 일정 이름: "2026. 12. 26. 10:00 제목" — 관리자 화면 날짜 꼴 하나(관리자 점검 1219 X-1). 마감 · 기간 끝이면 뒤에 붙인다(관리자는 확인하고 넣을 수 있음) */
 function choiceLabel(e: EventChoice): string {
-  const base = eventLabel({ title: e.title, event_at: e.event_at, ends_at: e.ends_at, kind: e.kind });
+  const base = `${formatDateTime(e.event_at)} ${e.title}`;
   if (e.is_closed) return `${base} (마감)`;
   if (e.apply_until && e.apply_until <= new Date().toISOString()) return `${base} (신청 기간 끝)`;
   return base;
@@ -201,6 +253,7 @@ export function editBlock(row: Submission, ctx: AdminContext, ready: Promise<Edi
       labelled(ids.grade, '학년', REQ(), controls.grade as HTMLElement),
       labelled(ids.parent_phone, '학부모 연락처', REQ(), controls.parent_phone as HTMLElement, '숫자만 적어도 됩니다. 예: 01012345678'),
     ];
+    fields[3].append(contactNote(controls.parent_phone as HTMLInputElement, row.id, ctx));
     const schoolLabel = fields[1].querySelector('label');
     // 도움말 "유치부(7세)는 비워도 됩니다."는 넣기 양식처럼 유치부일 때만(PR #265 채점 권고 3)
     const schoolHelp = fields[1].querySelector<HTMLElement>('.adm-help');
@@ -292,6 +345,7 @@ export function editBlock(row: Submission, ctx: AdminContext, ready: Promise<Edi
       if (outcome.kind === 'done') {
         const moved = outcome.data as { from_closed?: boolean } | null;
         const name = (changes.student_name ?? row.student_name).trim();
+        if ('parent_phone' in changes) await extras?.refreshContacts(ctx);
         await refresh(`${INQUIRY_EDIT_TEXT.saved(name)}${moved?.from_closed ? ` ${INQUIRY_EDIT_TEXT.sourceStillClosed}` : ''}`);
         return;
       }
@@ -403,7 +457,7 @@ function openCreate(ctx: AdminContext, centers: { id: string; name: string }[], 
     labelled(id('name'), '학생 이름', REQ(), name),
     h('div', { class: 'adm-field' }, h('label', { for: id('school') }, '학교', REQ()), school, schoolHelp),
     labelled(id('grade'), '학년', REQ(), grade),
-    labelled(id('phone'), '학부모 연락처', REQ(), phone, '숫자만 적어도 됩니다. 예: 01012345678'),
+    h('div', { class: 'adm-field' }, h('label', { for: id('phone') }, '학부모 연락처', REQ()), phone, h('p', { class: 'adm-help' }, '숫자만 적어도 됩니다. 예: 01012345678'), contactNote(phone, null, ctx)),
     interestField,
     h('div', { class: 'adm-field' }, h('label', { class: 'adm-check', for: id('verbal') }, verbal, h('span', {}, VERBAL_CONSENT_LABEL, REQ())), h('p', { class: 'adm-help' }, VERBAL_CONSENT_HELP)),
     errorBox,
@@ -523,8 +577,21 @@ function openCreate(ctx: AdminContext, centers: { id: string; name: string }[], 
     cancel.disabled = false;
     if (!outcome) return;
     if (outcome.kind === 'done' && typeof outcome.data === 'string') {
+      const newId = outcome.data;
+      const who = inputValue.student_name.trim();
+      // 처음 상태는 예약확정(원장님 결정 2026-12-19 · 관리자 점검 1219 A-4): 서버 함수는 새 예약(new)으로 넣으므로 넣은 뒤 상태 단추와 같은 고치기로 바꾼다.
+      // 바꾸지 못하면 새 예약으로 남았다고 알린다(예약은 이미 들어갔다)
+      const st = await ctx.supabase.from('inquiries').update({ status: CREATE_STATUS }).eq('id', newId).select('id');
+      let message: string = st.error || !(st.data ?? []).length ? CREATE_TEXT.statusFailed(who) : CREATE_TEXT.created(who);
+      // 설명회 참석이면 이 신청으로 정원이 찼는지(관리자 점검 1219 B-4)
+      if (inputValue.kind === 'event' && extras) {
+        const seat = await extras.seatOf(ctx, inputValue.event_id);
+        const full = seat ? seatFilledText(seat) : null;
+        if (full) message = `${message} ${full}`;
+      }
+      await extras?.refreshContacts(ctx);
       dialog.close();
-      await opened(outcome.data, INQUIRY_EDIT_TEXT.created(inputValue.student_name.trim()));
+      await opened(newId, message);
       return;
     }
     if (outcome.kind === 'missing') {

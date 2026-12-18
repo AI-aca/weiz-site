@@ -10,7 +10,7 @@
  */
 import type { AdminContext } from '../boot';
 import { mineOrCommon, mineWhenAll } from '../my-centers';
-import { formatDate, h, uid } from '../dom';
+import { formatDateTime, h, uid } from '../dom';
 import {
   FIND_LIMIT,
   FIND_TEXT,
@@ -63,6 +63,8 @@ export function inquiryFind(): SubmissionFind {
   const received: Period = { value: '', from: '', to: '' };
   const visit: Period = { value: '', from: '', to: '' };
   const resets: (() => void)[] = [];
+  /** 찾기 칸(같은 연락처 예약 보기가 글을 넣는다 — 관리자 점검 1219 A-1) */
+  let textInput: HTMLInputElement | null = null;
 
   function periodField(label: string, short: string, key: string, options: readonly PeriodOption[], state: Period, changed: () => void, after?: () => void) {
     const id = uid('find');
@@ -123,7 +125,7 @@ export function inquiryFind(): SubmissionFind {
       select.value = '';
       note.hidden = true;
     });
-    const label = (e: EventRow) => eventOptionLabel(e, e.event_at ? formatDate(e.event_at) : '', ctx.scope ? null : ctx.centerName(e.center_id));
+    const label = (e: EventRow) => eventOptionLabel(e, e.event_at ? formatDateTime(e.event_at) : '', ctx.scope ? null : ctx.centerName(e.center_id));
     void (async () => {
       let q = ctx.supabase.from('events').select('id,title,event_at,center_id');
       if (ctx.scope) q = q.or(`center_id.eq.${ctx.scope},center_id.is.null`);
@@ -174,6 +176,12 @@ export function inquiryFind(): SubmissionFind {
       text = '';
       for (const r of resets) r();
     },
+    eventId: () => eventId,
+    setText: (next: string) => {
+      text = tidyFind(next);
+      if (textInput) textInput.value = text;
+    },
+    tailActive: () => Boolean(eventId || received.value || visit.value),
 
     mount(ctx, changed) {
       // 찾기 칸: 찾는 글은 이 칸 · 이 변수에만(주소 · 보관함 · 요청에 싣지 않음)
@@ -190,6 +198,7 @@ export function inquiryFind(): SubmissionFind {
         'aria-describedby': helpId,
         'data-find-text': '',
       });
+      textInput = input;
       const form = h(
         'form',
         { class: 'adm-filter adm-find', role: 'search', 'data-find-form': '' },
