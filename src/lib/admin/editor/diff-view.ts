@@ -14,10 +14,10 @@ const KIND: Record<string, string> = { briefing: '설명회', meeting: '간담�
 export interface DiffTags {
   /** 왼쪽 · 오른쪽 이름(수정 요청: 지금 · 바꾼 뒤) */
   sides: readonly [string, string];
-  /** 틀 내용(표 · 목록)이 다를 때 덧붙이는 말 */
+  /** 틀 내용(표 · 목록)이 다를 때 보이는 말(수정 요청 쪽은 옮기기 전 문구 그대로 — PR #266 채점 권고 6) */
   templateNote: string;
 }
-export const REQUEST_TAGS: DiffTags = { sides: ['지금', '바꾼 뒤'], templateNote: '[바꾼 뒤 미리보기]로 확인하세요.' };
+export const REQUEST_TAGS: DiffTags = { sides: ['지금', '바꾼 뒤'], templateNote: '표 · 목록 내용이 바뀌었습니다. [바꾼 뒤 미리보기]로 확인하세요.' };
 
 /** 칸 하나의 두 값을 나란히(수정 요청 확인 화면 — 글쓰기 화면의 "이 기기에 남은 글"도 같은 부품, E-1) */
 export function diffBlock(d: DiffRow, tags: DiffTags = REQUEST_TAGS): HTMLElement {
@@ -62,7 +62,7 @@ function valueView(d: DiffRow, v: unknown, tags: DiffTags): HTMLElement {
       const o = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
       const topics = o && Array.isArray(o.topics) ? o.topics.filter((x): x is string => typeof x === 'string') : null;
       if (topics) return topics.length ? h('ul', { class: 'adm-diff__files' }, topics.map((t) => h('li', {}, t))) : h('p', {}, EMPTY);
-      return h('p', {}, o ? `표 · 목록 내용이 다릅니다. ${tags.templateNote}` : EMPTY);
+      return h('p', {}, o ? tags.templateNote : EMPTY);
     }
     default: {
       if (d.key === 'event.kind' && typeof v === 'string') return h('p', {}, KIND[v] ?? v);
@@ -93,7 +93,7 @@ function longPair(before: string, after: string): [HTMLElement, HTMLElement] {
 /** 글쓰기 화면 "이 기기에 남은 글"이 서버 글과 다를 때(E-1) */
 export const KEPT_TAGS = {
   sides: ['지금 서버', '내 글(이 기기)'],
-  templateNote: '[미리보기]로 확인하세요.',
+  templateNote: '표 · 목록 내용이 다릅니다. [미리보기]로 확인하세요.',
   newer: '이 기기에 보관한 뒤 다른 사람(또는 다른 기기)이 서버의 글을 고쳤습니다. 아래에서 다른 곳을 보고 고르세요. 내 글로 이어 쓰고 저장하면 서버 내용을 덮어씁니다.',
   head: '서버 글과 다른 곳',
   same: '내용은 서버 글과 같습니다(고친 시각만 다릅니다).',
