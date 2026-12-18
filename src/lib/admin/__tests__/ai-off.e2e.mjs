@@ -258,6 +258,9 @@ export async function aiOffScenarios({ scenario, newPage, ref, base }) {
       assert.match(await box.locator('p').nth(1).textContent(), /적어 둔 메모는 아래 칸에 그대로/);
       assert.equal(await page.locator('[data-mf-memo]').inputValue(), draft, '늦은 꺼짐 응답이 이미 적은 메모를 덮음');
       assert.equal(await page.locator('[data-mf-read]').count(), 0, '꺼진 뒤에도 [자료 읽기] 단추가 남음');
+      // PR #252 권고 #2: 메모 칸에 초점이 남아 안내 상자를 읽지 않으니 화면 읽기 알림 줄에 꺼짐 안내
+      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-mf-memo') ?? false), true, '늦은 꺼짐이 메모 칸 초점을 빼앗음');
+      assert.match(await page.locator('[data-mf-announce]').textContent(), /^지금은 AI 글 만들기가 꺼져 있습니다\. 자료로 만들기는 .*적어 둔 메모는 아래 칸에 그대로/, '늦은 꺼짐을 화면 읽기에 알리지 않음');
       // PR #251 채점 권고 #3: 안내 아래 AI 설명 · 종류 고르기 · 파일 · 사진이 남지 않고 처음부터 꺼짐과 같은 모양 · 메모 칸은 그대로 써지고 복사된다
       await assertClosedShape(page, `늦은 꺼짐 ${width}`);
       await page.locator('[data-mf-memo]').press('End');
@@ -316,6 +319,8 @@ export async function aiOffScenarios({ scenario, newPage, ref, base }) {
       await off.waitFor({ timeout: 5000 });
       assert.equal(extractSends(log).length, 1);
       assert.doesNotMatch(await page.locator('[data-mf-stage="input"]').innerText(), /서버 문구|자료 읽기가 지금 꺼져/, '꺼짐 화면 대신 오류 줄');
+      // PR #252 권고 #1: [넣고 읽기]가 잠기며 빠진 초점은 몸통이 아니라 꺼짐 안내로
+      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-ai-off') ?? false), true, '서버 ai_off 뒤 초점이 꺼짐 안내로 가지 않음');
       await assertClosedShape(page, `11초 늦은 꺼짐 ${width}`);
       assert.equal(await page.locator('[data-mf-memo]').inputValue(), draft, '서버 꺼짐 응답이 메모를 지움');
       assert.match(await page.locator('[data-mf-before-keep]').inputValue(), /중1 심화반/, '서버 꺼짐 응답이 되묻기 답을 지움');
@@ -327,6 +332,40 @@ export async function aiOffScenarios({ scenario, newPage, ref, base }) {
       assert.equal(extractSends(log).length, 1, '꺼진 뒤 자료 읽기를 또 보냄');
       await checkScreen(page, `AI 꺼짐 11초 늦은 응답 ${width}`, width);
       await shot(page, `make-from-late-off-11s-${width}.png`);
+    });
+
+    await scenario(`AI 꺼짐 읽는 도중 늦은 응답 ${width}px 자료로 만들기(PR #252 권고 #3): [넣고 읽기] 응답을 기다리는 사이 꺼짐이 오고 서버가 500 으로 끝나도 오류 줄 · 다시 살아난 [자료 읽기] 대신 꺼짐 화면 · 메모 · 답 그대로 · 초점은 꺼짐 안내`, async () => {
+      const page = await newPage(width);
+      const probe = extractFn();
+      let answer;
+      const answered = new Promise((resolve) => (answer = resolve));
+      const log = await mock(page, ref, {
+        admin: MANAGER,
+        tables: { posts: [], ai_limits: OFF },
+        functions: { 'ai-extract': async (b) => (b && 'source' in b ? (await answered, { http: 500, body: { ok: false, reason: 'error', message: '[가짜] 서버 오류' } }) : probe(b)) },
+      });
+      const release = await lateSwitch(page, 20000);
+      await page.goto(`${base}/admin/make-from/?from=story`);
+      const draft = '[가짜] 중1 수학';
+      const box = await openBeforeBox(page, draft, '[가짜] 중1 심화반');
+      await box.locator('[data-mf-before-send]').click();
+      await page.locator('[data-mf-wait]').waitFor();
+      release();
+      await page.waitForTimeout(400);
+      // 읽는 중에는 화면을 바꾸지 않는다(응답을 기다리는 줄 그대로)
+      assert.equal(await page.locator('[data-ai-off]').count(), 0, '읽는 도중 화면을 바꿈');
+      answer();
+      const off = page.locator('[data-mf-stage="input"] [data-ai-off]');
+      await off.waitFor({ timeout: 5000 });
+      assert.equal(extractSends(log).length, 1);
+      await assertClosedShape(page, `읽는 도중 꺼짐 · 500 ${width}`);
+      assert.doesNotMatch(await page.locator('[data-mf-stage="input"]').innerText(), /서버 오류|자료를 읽지 못했/, '꺼짐 화면 대신 오류 줄');
+      assert.equal(await page.locator('[data-mf-wait]').count(), 0, '기다리는 줄이 남음');
+      assert.equal(await page.locator('[data-mf-memo]').inputValue(), draft, '메모가 사라짐');
+      assert.match(await page.locator('[data-mf-before-keep]').inputValue(), /중1 심화반/, '되묻기 답이 사라짐');
+      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-ai-off') ?? false), true, '초점이 꺼짐 안내로 가지 않음');
+      await checkScreen(page, `AI 꺼짐 읽는 도중 500 ${width}`, width);
+      await shot(page, `make-from-late-off-500-${width}.png`);
     });
   }
 
