@@ -128,6 +128,8 @@ export function sourceCompare(record: ExtractRecord & { lost?: boolean }, made: 
 export const PHOTO_REVIEW_TEXT = {
   title: '사진 가림 확인',
   help: '사진마다 가린 기록입니다. "가리기 안 거침" · "가린 곳 없음" 사진이 먼저 보입니다. 그림을 누르면 크게 봅니다. "가린 곳 없음" 사진은 한 번 크게 열어 봐야 공개할 수 있습니다.',
+  /** 수정 요청 반영(openMissing): "가리기 안 거침" 옛 사진도 한 번 열어 봐야 함(PR #261 채점 권고 3) */
+  helpOpenMissing: '사진마다 가린 기록입니다. "가리기 안 거침" · "가린 곳 없음" 사진이 먼저 보입니다. 그림을 누르면 크게 봅니다. "가리기 안 거침" · "가린 곳 없음" 사진은 한 번 크게 열어 봐야 확인 · 반영할 수 있습니다.',
   confirm: '사진의 얼굴과 이름이 모두 가려진 것을 보았습니다',
   missing: '가리기 안 거침',
   open: (label: string) => `${label} 크게 보기`,
@@ -135,6 +137,8 @@ export const PHOTO_REVIEW_TEXT = {
   bodyLine: (line: number) => `본문 ${line}번째 줄 그림`,
   /** "가린 곳 없음" 사진을 열지 않고 [공개]를 누를 때 */
   unopened: (label: string) => `"가린 곳 없음" 사진은 한 번 크게 열어 봐야 공개할 수 있습니다: ${label}. 그림을 눌러 확인해 주세요.`,
+  /** 수정 요청 반영(openMissing): "가리기 안 거침" 옛 사진을 열지 않고 확인 칸을 누르거나 [반영]을 누를 때(PR #261 채점 권고 3) */
+  missingUnopened: (label: string) => `"가리기 안 거침" 사진은 한 번 크게 열어 본 뒤 확인할 수 있습니다: ${label}. 그림을 눌러 확인해 주세요.`,
   whubOnly: 'W-HUB 에서 받은 그림은 W-HUB 가 이름을 가려 보내고 동의 확인을 거쳐 들어옵니다. 가림 확인 칸 없이 공개할 수 있습니다.',
 } as const;
 
@@ -142,8 +146,16 @@ export interface PhotoReview {
   el: HTMLElement;
   /** [공개] 앞 확인 칸. 가리기 대상 그림이 없으면(W-HUB 그림뿐) null */
   confirm: HTMLInputElement | null;
-  /** 아직 열어 보지 않은 "가린 곳 없음" 그림의 누름 단추 · 이름(없으면 null) */
-  unopened(): { button: HTMLElement; label: string } | null;
+  /** 아직 열어 보지 않은 "가린 곳 없음"(openMissing 이면 "가리기 안 거침"도) 그림의 누름 단추 · 이름 · 알림 글(없으면 null) */
+  unopened(): { button: HTMLElement; label: string; message: string } | null;
+}
+
+export interface PhotoReviewOptions {
+  /**
+   * "가리기 안 거침" 그림도 한 번 열어 봐야 확인 칸을 누를 수 있고 반영된다 — 수정 요청 반영 화면(이미 공개된 옛 사진을 이번에 한 번 점검, PR #261 채점 권고 3).
+   * 이 그림이 남아 있으면 확인 칸을 눌러도 표시되지 않고 칸 아래에 열어 볼 그림을 알린다.
+   */
+  openMissing?: boolean;
 }
 
 /**
@@ -154,7 +166,10 @@ export interface PhotoReview {
  * - "가린 곳 없음" 그림은 한 번 열어 봐야 공개된다(unopened). 가린 곳이 있는 그림은 열기를 강제하지 않는다.
  * - 확인 칸은 가리기 대상 그림이 있을 때만(W-HUB 그림뿐이면 없음). 그림이 하나도 없으면 null.
  */
-export function photoReview(post: { images: unknown; template_data: unknown; body?: unknown; center_id?: unknown; author_id?: unknown; requested_by?: unknown; category?: unknown }): PhotoReview | null {
+export function photoReview(
+  post: { images: unknown; template_data: unknown; body?: unknown; center_id?: unknown; author_id?: unknown; requested_by?: unknown; category?: unknown },
+  opts: PhotoReviewOptions = {},
+): PhotoReview | null {
   const images = toImages(post.images);
   const lines = bodyImageLines(post.body).filter((b) => !images.some((img) => img.url === b.url));
   if (!images.length && !lines.length) return null;
@@ -176,6 +191,22 @@ export function photoReview(post: { images: unknown; template_data: unknown; bod
   const id = uid('photo-seen');
   const needsConfirm = rows.some((r) => r.state !== 'whub');
   const confirm = needsConfirm ? h('input', { id, type: 'checkbox', class: 'adm-check__box', 'data-photo-seen': '' }) : null;
+  const mustOpen = (r: Row): boolean => r.state === 'none' || (opts.openMissing === true && r.state === 'missing');
+  const firstUnopened = () => {
+    const r = rows.find((x) => mustOpen(x) && !opened.has(x.key));
+    return r ? { button: buttons.get(r.key)!, label: r.label, message: r.state === 'missing' ? PHOTO_REVIEW_TEXT.missingUnopened(r.label) : PHOTO_REVIEW_TEXT.unopened(r.label) } : null;
+  };
+  // openMissing: 열어 볼 "가리기 안 거침" 그림이 남았으면 확인 칸을 눌러도 표시하지 않고 칸 아래에 알린다
+  const seenHint = confirm && opts.openMissing ? h('p', { class: 'adm-help', role: 'status', 'data-photo-seen-hint': '' }) : null;
+  if (confirm && seenHint) {
+    confirm.addEventListener('click', (e) => {
+      const left = rows.find((x) => x.state === 'missing' && !opened.has(x.key));
+      if (confirm.checked && left) {
+        e.preventDefault();
+        seenHint.textContent = PHOTO_REVIEW_TEXT.missingUnopened(left.label);
+      } else seenHint.textContent = '';
+    });
+  }
 
   // 크게 보기 창(하나를 돌려 쓴다)
   const bigImg = h('img', { class: 'adm-photo-big__img', alt: '' });
@@ -202,7 +233,7 @@ export function photoReview(post: { images: unknown; template_data: unknown; bod
     'section',
     { class: 'adm-section', 'aria-labelledby': `${id}-h`, 'data-review-photos': '' },
     h('h2', { id: `${id}-h`, class: 'adm-h2' }, PHOTO_REVIEW_TEXT.title),
-    h('p', { class: 'adm-help' }, needsConfirm ? PHOTO_REVIEW_TEXT.help : PHOTO_REVIEW_TEXT.whubOnly),
+    h('p', { class: 'adm-help' }, needsConfirm ? (opts.openMissing ? PHOTO_REVIEW_TEXT.helpOpenMissing : PHOTO_REVIEW_TEXT.help) : PHOTO_REVIEW_TEXT.whubOnly),
     h(
       'ul',
       { class: 'adm-photo-review' },
@@ -229,14 +260,11 @@ export function photoReview(post: { images: unknown; template_data: unknown; bod
         );
       }),
     ),
-    confirm ? h('div', { class: 'adm-field adm-photo-review__confirm' }, h('label', { class: 'adm-check', for: id }, confirm, h('span', {}, PHOTO_REVIEW_TEXT.confirm))) : null,
+    confirm ? h('div', { class: 'adm-field adm-photo-review__confirm' }, h('label', { class: 'adm-check', for: id }, confirm, h('span', {}, PHOTO_REVIEW_TEXT.confirm)), seenHint) : null,
   );
   return {
     el,
     confirm,
-    unopened() {
-      const r = rows.find((x) => x.state === 'none' && !opened.has(x.key));
-      return r ? { button: buttons.get(r.key)!, label: r.label } : null;
-    },
+    unopened: firstUnopened,
   };
 }

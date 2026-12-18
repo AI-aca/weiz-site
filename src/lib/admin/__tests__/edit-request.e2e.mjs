@@ -437,6 +437,9 @@ export async function editRequestScenarios({ scenario, newPage, ref, base }) {
     const msg = await page.locator('[data-post-error]').textContent();
     assert.doesNotMatch(msg, /이 기기에 남아 있습니다/, '보관하지 못했는데 이 기기에 남아 있다고 합니다');
     assert.match(msg, /이 기기에 보관하지 못했습니다/);
+    // 두 문장이 다른 행동을 권하지 않는다: 충돌(다시 열어 확인)이면 "따로 복사해 둔 뒤 다시 열어 확인" 하나(PR #261 채점 권고 2)
+    assert.doesNotMatch(msg, /닫지 말고 다시 누르세요/, msg);
+    assert.match(msg, /쓴 내용을 따로 복사해 둔 뒤 다시 열어 확인하세요\./, msg);
     assert.equal(rpcs(log, 'post_edit_request_submit').length, 1);
     await shot(page, 'p6-notkept-360');
   });
@@ -450,7 +453,17 @@ export async function editRequestScenarios({ scenario, newPage, ref, base }) {
     await page.locator('[data-edit-gates="ok"]').waitFor();
     await page.locator('[data-review-photos]').waitFor();
     await shot(page, 'p6-old-story-360');
+    // "가리기 안 거침" 옛 사진은 한 번 크게 열어 본 뒤에만 확인 칸이 표시된다(PR #261 채점 권고 3)
+    await page.locator('[data-photo-seen]').click();
+    assert.equal(await page.locator('[data-photo-seen]').isChecked(), false, '열어 보지 않고 확인 칸이 표시됨');
+    assert.equal(await page.locator('[data-photo-seen-hint]').textContent(), '"가리기 안 거침" 사진은 한 번 크게 열어 본 뒤 확인할 수 있습니다: [이미지 1]. 그림을 눌러 확인해 주세요.');
+    await shot(page, 'p6-old-story-unopened-360');
+    assert.match(await page.locator('[data-review-photos] > .adm-help').first().textContent(), /"가리기 안 거침" · "가린 곳 없음" 사진은 한 번 크게 열어 봐야 확인 · 반영할 수 있습니다/);
+    await page.locator('[data-photo-open="1"]').click();
+    await page.locator('[data-photo-big][open]').waitFor();
+    await page.locator('[data-photo-big-close]').click();
     await page.locator('[data-photo-seen]').check();
+    assert.equal(await page.locator('[data-photo-seen-hint]').textContent(), '');
     await applyTwice(page);
     assert.equal(rpcs(log, 'post_edit_request_apply').length, 1, '옛 사진 글의 요청을 반영하지 못했습니다');
     await page.getByText('반영했습니다. 공개 글이 바뀌었습니다.').waitFor();

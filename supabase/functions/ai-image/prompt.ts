@@ -2,7 +2,7 @@
  * ai-image 그림 지시 · 검사 지시 · 요청 본문 만들기(W-J, wij-prep.md 2-1 · 2-2). 순수 모듈.
  *
  * 그림 지시(MODEL)
- *   - 고정 문장: 네이비 종이(#152E58~#1A3563) 배경 위 황동 · 유리 · 흰 종이 정물, 3:2 가로, 1K.
+ *   - 고정 문장: 네이비 종이(#1E3D6E~#2E5594, 가운데 #244478 — 사이트 남색을 조금 뺀 톤, PR #263 · 다듬기 8차) 배경 위 황동 · 유리 · 흰 종이 정물, 3:2 가로, 1K.
  *   - 사람 · 손 · 얼굴 · 교실 · 글자 · 숫자 · 로고 · 워터마크 금지.
  *   - 글 제목 · 분류 같은 원문 글자는 넣지 않는다. 분위기(config.ts THEMES) 하나에 맞춘 소품 묶음 문장만 바꾼다.
  *   - PROMPT_MARKER(프롬프트 표시 글자)는 **그림 지시에는 넣지 않는다**: 그림 모델이 그 글자를 그림에 그릴 위험이 있어서다.
@@ -33,7 +33,7 @@ export const IMAGE_BANS =
 
 /** 고정 배경 문장 */
 export const IMAGE_BACKGROUND =
-  'Background: a seamless deep navy blue paper backdrop (hex #152E58 to #1A3563) filling the whole frame edge to edge, including all four borders.';
+  'Background: a seamless deep navy blue paper backdrop (hex #1E3D6E to #2E5594, centered around #244478) filling the whole frame edge to edge, including all four borders.';
 
 /** 그림 지시 한 덩어리(분위기만 바뀐다) */
 export function imagePrompt(theme: Theme): string {

@@ -15,7 +15,10 @@ const ok = (parts, finishReason = 'STOP') => ({ candidates: [{ content: { parts 
 test('그림 지시: 네이비 배경 · 금지 문장 고정, 프롬프트 표시 글자 없음(그림에 그려질 위험), 원문 글자 자리 없음', () => {
   for (const t of THEMES) {
     const p = imagePrompt(t);
-    assert.ok(p.includes(IMAGE_BANS) && p.includes(IMAGE_BACKGROUND) && p.includes('#152E58'));
+    assert.ok(p.includes(IMAGE_BANS) && p.includes(IMAGE_BACKGROUND));
+    // 사이트 남색을 조금 뺀 새 톤(PR #263 · 다듬기 8차) — 옛 값(#152E58 · #1A3563)은 남지 않는다
+    assert.ok(p.includes('#1E3D6E') && p.includes('#2E5594') && p.includes('#244478'), p);
+    assert.ok(!/#152E58|#1A3563/i.test(p), p);
     assert.ok(!p.includes(PROMPT_MARKER));
     assert.ok(!/[가-힣]/.test(p), '한글(원문) 글자가 그림 지시에 있음');
   }

@@ -505,7 +505,7 @@ test('통합 메인 설명회 칸: 조회가 늦거나(3초 넘게) 실패하면
   }
 });
 
-test('설명회 및 간담회 일정 목록: 다가오는 일정 가까운 순 → 끝난 지 30일 안 일정 [완료] · 주체 표시 · 작은 사진 · 상세 링크 · 제목은 글자로 · 0건 안내', async () => {
+test('설명회·간담회·행사 일정 목록: 다가오는 일정 가까운 순 → 끝난 지 30일 안 일정 [완료] · 주체 표시 · 작은 사진 · 상세 링크 · 제목은 글자로 · 0건 안내', async () => {
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/events/', width);
     assert.equal(await page.title(), '설명회·간담회·행사 일정 | WEIZMANN');
@@ -842,4 +842,37 @@ test('설명회 목록 센터별 골라 보기(운영 점검 Item 166): 입시�
   assert.equal(await u.page.locator('.events__name').count(), 3);
   assert.equal((await u.page.locator('.events__filter a[aria-current="true"]').textContent()).trim(), '전체');
   await u.context.close();
+});
+
+// 통합 머리 PC 메뉴(1024 부터 가운데 메뉴): 로고 · 메뉴 · [상담 예약] 사이 빈자리 하한. 메뉴 이름이 길어지면(다듬기 7차 "설명회·간담회·행사 일정") 1024 에서 양쪽 21px 만 남았다(PR #264 채점 권고 2)
+const HEADER_GAP_MIN = 16;
+test(`통합 머리 PC 메뉴: 1024 · 1280 · 1440 에서 로고 ↔ 메뉴 ↔ [상담 예약] 빈자리 ${HEADER_GAP_MIN}px 이상 · 메뉴 이름 한 줄 · 가로 넘침 없음`, async () => {
+  for (const width of [1024, 1280, 1440]) {
+    for (const at of ['/', '/events/']) {
+      const { page, errors, context } = await open(at, width);
+      await page.waitForLoadState('load');
+      const m = await page.evaluate(() => {
+        const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+        const links = [...document.querySelectorAll('.site-header__desk a')];
+        const lines = (a) => {
+          const range = document.createRange();
+          range.selectNodeContents(a);
+          return new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size;
+        };
+        return {
+          left: Math.round(links[0].getBoundingClientRect().left - box('.site-header__logo').right),
+          right: Math.round(box('.site-header__cta').left - links[links.length - 1].getBoundingClientRect().right),
+          wrapped: links.filter((a) => lines(a) > 1).map((a) => a.textContent.trim()),
+          scroll: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        };
+      });
+      const tag = `${at} ${width}: ${JSON.stringify(m)}`;
+      assert.ok(m.left >= HEADER_GAP_MIN, `${tag} 로고 ↔ 메뉴`);
+      assert.ok(m.right >= HEADER_GAP_MIN, `${tag} 메뉴 ↔ [상담 예약]`);
+      assert.deepEqual(m.wrapped, [], tag);
+      assert.equal(m.scroll, 0, tag);
+      assert.deepEqual(errors, [], tag);
+      await context.close();
+    }
+  }
 });

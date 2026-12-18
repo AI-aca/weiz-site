@@ -15,7 +15,7 @@ import { exportReady, logExport } from '../export-log';
 import { canDeleteInquiry, deleteInquiry, deleteOutcomeText, INQUIRY_DELETE_TEXT } from '../inquiry-delete';
 import { canHideInquiry, HIDDEN_COLUMN, hideOutcomeText, INQUIRY_HIDE_TEXT, isMissingHiddenColumn, setInquiryHidden } from '../inquiry-hide';
 import { mountSubmissions, type Submission, type SubmissionConfig } from '../submissions';
-import { entryText } from '../inquiry-edit';
+import { adminEntryLabel, entryText } from '../inquiry-edit';
 import { inquiryFind } from './inbox-find';
 import { createButton, editBlock, editReadiness } from './inbox-edit';
 
@@ -87,6 +87,8 @@ export const inquiriesConfig: SubmissionConfig = {
       [str(row.school), str(row.grade)].filter(Boolean).join(' '),
       preferred(row) ? `희망 ${preferred(row)}` : '',
       `접수 ${formatDateTime(str(row.created_at))}`,
+      // 관리자가 넣은 예약(묶음 IE): 상세 창과 같은 글자(첫 채점 권고 7)
+      adminEntryLabel(row),
     ],
   }),
   details: (row, ctx) => {
@@ -115,7 +117,7 @@ export const inquiriesConfig: SubmissionConfig = {
   },
   csv: {
     filename: 'inquiries',
-    header: ['접수일시', '센터', '종류', '상태', '학생', '학교', '학년', '학부모 연락처', '과목', '방식', '희망일', '희망시간', '설명회·간담회·행사', '문의 내용', '관리자 메모'],
+    header: ['접수일시', '센터', '종류', '상태', '학생', '학교', '학년', '학부모 연락처', '과목', '방식', '희망일', '희망시간', '설명회·간담회·행사', '문의 내용', '관리자 메모', '접수한 곳'],
     row: (r, ctx) => [
       formatDateTime(str(r.created_at)),
       ctx.centerName(str(r.center_id)),
@@ -132,6 +134,8 @@ export const inquiriesConfig: SubmissionConfig = {
       eventOf(r)?.title ?? '',
       str(r.message),
       str(r.admin_memo),
+      // 관리자가 넣은 예약은 "관리자가 넣음 (넣은 사람)", 방문자 예약은 빈 칸(첫 채점 권고 7 — 맨 끝 칸이라 예전 파일의 칸 차례는 그대로)
+      adminEntryLabel(r),
     ],
   },
   // 상태 꼬리표 색(총괄 결정 D2): 새 예약 = 골드 테두리 · 예약확정 = 남색 칠 · 취소 · 불참 = 점선(오지 않은 예약) · 연락함 · 완료 = 기본

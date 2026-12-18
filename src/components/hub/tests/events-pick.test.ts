@@ -1,5 +1,5 @@
 /**
- * 설명회 및 간담회 일정 목록 고르기 · 작은 사진(events-pick.ts, Item 152) 시험 — [가짜] 일정. 실행: node --test src/components/hub/tests/events-pick.test.ts
+ * 설명회·간담회·행사 일정 목록 고르기 · 작은 사진(events-pick.ts, Item 152) 시험 — [가짜] 일정. 실행: node --test src/components/hub/tests/events-pick.test.ts
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

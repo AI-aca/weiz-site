@@ -288,6 +288,15 @@ export function failText(outcome: SaveOutcome): string {
   }
 }
 
+/**
+ * 목록 카드 · 내려받기 파일의 "관리자가 넣음 (넣은 사람)" 글자. 방문자 예약 · 칸이 없는 DB(묶음 전)면 ''(첫 채점 Hq7Tz2Lm9Wx4Rb8 권고 7 — 상세 창에만 있었음).
+ * 글자 찾기로 읽은 줄(INQUIRY_LIST_COLUMNS — 묶음 전 DB 에서도 되게 이 칸을 고르지 않음)은 칸이 없어 ''.
+ */
+export function adminEntryLabel(row: Record<string, unknown>): string {
+  const entry = entryText(row);
+  return entry && entry.by !== INQUIRY_EDIT_TEXT.visitor ? entry.by : '';
+}
+
 /** 상세 창 "접수" 줄: 관리자가 넣은 예약은 넣은 사람 · 구두 안내, 방문자 예약은 양식. 칸이 없는 DB(묶음 전)면 null(줄 없음) */
 export function entryText(row: Record<string, unknown>): { by: string; consent: string } | null {
   if (!('privacy_method' in row)) return null;

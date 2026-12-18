@@ -10,6 +10,9 @@
  * 브랜드명은 src/lib/site.ts 의 BRAND, 센터 목록은 src/data/centers.fallback.json 에서 읽는다.
  * 감춘 센터(is_visible: false, 예: 산본)는 기본판 센터 이름에 넣지 않고 센터판도 새로 만들지 않는다(있던 파일은 지우지 않고 그대로 둔다).
  * 다시 켜면 이 스크립트를 다시 실행한다. 브랜드명이 바뀌거나 센터가 늘 때도. 처음 한 번: npx playwright install chromium
+ *
+ *   node scripts/og.mjs --only sanbon  — 그 센터판만 다시 만든다(감춘 센터도 — 바탕 톤이 바뀌었을 때 다시 켤 날을 위해 원본을 맞춰 둔다,
+ *                                        빌드 결과에서는 scripts/build/hidden-centers.mjs 가 여전히 뺀다). 기본판 · 다른 센터판은 건드리지 않는다.
  */
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -26,7 +29,14 @@ const siteTs = await readFile(path.join(ROOT, 'src/lib/site.ts'), 'utf8');
 const BRAND = /export const BRAND = '([^']+)'/.exec(siteTs)?.[1];
 if (!BRAND) throw new Error('src/lib/site.ts 에서 BRAND 를 읽지 못했습니다.');
 // 보이는 센터만(src/lib/centers.ts 와 같은 기준: is_visible 이 false 가 아니면 보인다)
-const centers = JSON.parse(await readFile(path.join(ROOT, 'src/data/centers.fallback.json'), 'utf8')).filter((c) => c.is_visible !== false);
+const allCenters = JSON.parse(await readFile(path.join(ROOT, 'src/data/centers.fallback.json'), 'utf8'));
+const centers = allCenters.filter((c) => c.is_visible !== false);
+const onlyAt = process.argv.indexOf('--only');
+const ONLY = onlyAt >= 0 ? (process.argv[onlyAt + 1] ?? '').split(',').filter(Boolean) : null;
+if (ONLY) {
+  const unknown = ONLY.filter((id) => !allCenters.some((c) => c.id === id));
+  if (!ONLY.length || unknown.length) throw new Error(`--only 에 모르는 센터: ${unknown.join(', ') || '(비어 있음)'}`);
+}
 
 // 색은 src/styles/tokens.css 값을 그대로 읽어 쓴다(이 파일에 색을 따로 적지 않는다).
 const tokens = await readFile(path.join(ROOT, 'src/styles/tokens.css'), 'utf8');
@@ -76,10 +86,10 @@ body { display: grid; grid-template-columns: minmax(0, 1fr) 420px; align-items: 
 </body></html>`;
 }
 
-const jobs = [
-  { file: 'default.jpg', title: '수학과 과학,<br>스스로 <em>묻고</em> 답을 찾습니다', sub: centers.map((c) => c.name.replace(/센터$/, '')).join(' · ') },
-  ...centers.map((c) => ({ file: `${c.id}.jpg`, title: c.name, sub: '수학 · 과학' })),
-];
+const centerJob = (c) => ({ file: `${c.id}.jpg`, title: c.name, sub: '수학 · 과학' });
+const jobs = ONLY
+  ? allCenters.filter((c) => ONLY.includes(c.id)).map(centerJob)
+  : [{ file: 'default.jpg', title: '수학과 과학,<br>스스로 <em>묻고</em> 답을 찾습니다', sub: centers.map((c) => c.name.replace(/센터$/, '')).join(' · ') }, ...centers.map(centerJob)];
 
 await mkdir(OUT, { recursive: true });
 const browser = await chromium.launch();

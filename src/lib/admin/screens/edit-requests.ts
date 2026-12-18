@@ -272,7 +272,7 @@ export async function openEditRequest(body: HTMLElement, ctx: AdminContext, post
   const afterPost = toPost({ ...after, status: 'published' });
   const tcheck = templateGate({ ...afterPost, newsletter_month: str(post.newsletter_month) || null });
   const gateInput = { ...afterPost, author_id: post.author_id, requested_by: req.requested_by };
-  const photoView = maskedPhotos(post.type, post.template) ? photoReview(gateInput) : null;
+  const photoView = maskedPhotos(post.type, post.template) ? photoReview(gateInput, { openMissing: true }) : null;
   // 이미 공개된 사진(가림 기록이 없는 옛 센터 이야기 포함)은 막지 않는다 — DB post_edit_guard 와 같게, 총괄은 사진 확인 칸에서 보고 확인(PR #259 재채점 권고 6)
   const kept = { images: toImages(post.images).map((i) => i.url), body: bodyImageLines(post.body).map((b) => b.url), cover: str(post.cover_url) || null };
   const pg = photoGate({ ...gateInput, kept });
@@ -308,7 +308,7 @@ export async function openEditRequest(body: HTMLElement, ctx: AdminContext, post
     if (!tcheck.ok) return fail(`${tcheck.message} ${EDIT_TEXT.fixByReturn}`);
     if (!pg.ok) return fail(`${pg.message} ${EDIT_TEXT.fixByReturn}`);
     const unopened = photoView?.unopened();
-    if (unopened) return fail(PHOTO_REVIEW_TEXT.unopened(unopened.label), unopened.button);
+    if (unopened) return fail(unopened.message, unopened.button);
     if (photoView?.confirm && !photoView.confirm.checked) return fail(`${EDIT_TEXT.apply}하려면 확인이 필요합니다: ${PHOTO_REVIEW_TEXT.confirm}`, photoView.confirm);
     if (consentMissing) return fail(`${EDIT_TEXT.apply}하려면 확인이 필요합니다: ${CONSENT_LABEL} ${EDIT_TEXT.fixByReturn}`);
     if (eventBad) return fail(`일정을 고친 뒤 ${EDIT_TEXT.apply}하세요: ${eventBad.message} ${EDIT_TEXT.fixByReturn}`);

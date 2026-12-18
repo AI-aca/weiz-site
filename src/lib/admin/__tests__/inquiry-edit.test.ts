@@ -17,6 +17,7 @@ import {
   editChanges,
   editInitial,
   entryText,
+  adminEntryLabel,
   inquiryEditReady,
   isMissingFn,
   saveInquiryEdit,
@@ -151,6 +152,13 @@ test('예약함 설정 · 목록 엔진이 고치기 · 넣기를 잇는다(상�
   // 상세 창 차례: 일정 줄(dl) 다음, 관리자 메모 앞
   assert.match(sub, /\n\s+editNode,\n\s+memoBlock,/);
   assert.match(sub, /notice \? h\('p', \{ class: 'adm-help', role: 'status', 'data-detail-notice': '' \}, notice\) : null/);
+});
+
+test('목록 카드 · 내려받기 파일의 "관리자가 넣음": 관리자가 넣은 예약만, 방문자 예약 · 묶음 전 DB · 찾기로 읽은 줄은 빈 글자(첫 채점 권고 7)', () => {
+  assert.equal(adminEntryLabel({ privacy_method: 'verbal', entered_by: 'u1', entered_by_name: '송도 관리자' }), '관리자가 넣음 (송도 관리자)');
+  assert.equal(adminEntryLabel({ privacy_method: 'verbal', entered_by: null, entered_by_name: null }), '관리자가 넣음');
+  assert.equal(adminEntryLabel({ privacy_method: 'form', entered_by: null }), '');
+  assert.equal(adminEntryLabel({ student_name: 'x' }), '');
 });
 
 test('넣기 단추 이름은 관리자 화면의 새로 만들기 단추 꼴(D4 "새 ○○ 넣기")', () => {
