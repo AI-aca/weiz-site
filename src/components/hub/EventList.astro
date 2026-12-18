@@ -8,6 +8,8 @@
  * - /events/ 센터별 골라 보기(운영 점검 Item 166 가) 8): 입시정보 목록의 분류 단추(posts/PostList.astro .plist__filter)와 같은 모양 · 같은 동작 —
  *   링크 ?center={센터 id}(주소에 남음, 새로 열어도 그대로), 고른 단추 aria-current, 줄 밖이면 보이게 옮김(chip-row). 센터를 고르면 그 센터 일정과
  *   통합 일정(center_id 없음 — 모든 센터 학부모 대상)을 보이고 그 사실을 한 줄 알린다. 빌드 때 그린 목록도 곧바로 거른다.
+ *   고른 센터 일정이 0건이면 "'○○센터' 일정이 없습니다" 아래에 작은 머리 "다른 센터 일정" + 다른 센터의 신청 받는 일정을 곧바로 보인다
+ *   ([전체]를 한 번 더 누르지 않게 — 방문자 점검 2026-12-19 나1). 다른 센터에도 신청 받는 일정이 없으면 안내 한 줄만.
  * - initial 을 주면(/events/ 목록) 빌드 때 읽은 다가오는 설명회로 목록(0건이면 안내 문구)을 먼저 그린다. 브라우저가 다시 조회해
  *   같은 마크업으로 바꾸므로 자료가 같으면 높이가 그대로다(스켈레톤 336px → 짧은 안내 문구로 아래 줄이 밀리던 CLS 0.165, 채점 N11).
  * - 카드(계획서 Ux8Kd3Rp6Tn2Wq5 묶음 4): 종류 · 주체 · 일시 · 제목 · 장소 + 아래 칸에 신청 상태 · 마감일(posts/card-event.ts, 공지 카드와 같은 글자).
@@ -311,6 +313,20 @@ const filterCenters = variant === 'page' ? centers : [];
       const isList = holder.tagName === 'UL';
       const tpl = (name: string) => root.querySelector<HTMLTemplateElement>(`[data-tpl-${name}]`)!;
 
+      /** 고른 센터 일정이 0건일 때 그 아래 "다른 센터 일정"(작은 머리 h3 + 카드 목록). 카드가 없으면 아무것도 넣지 않는다 */
+      const others = (cards: readonly HTMLElement[]): HTMLElement[] => {
+        if (cards.length === 0) return [];
+        const h = document.createElement('h3');
+        h.className = 'events__others-title';
+        h.dataset.othersTitle = '';
+        h.textContent = '다른 센터 일정';
+        const ul = document.createElement('ul');
+        ul.className = 'events__list';
+        ul.dataset.others = '';
+        ul.append(...cards);
+        return [h, ul];
+      };
+
       // ── /events/ 센터별 골라 보기: ?center= (모르는 값이면 전체) ──
       const wanted = isPage ? new URLSearchParams(location.search).get('center') : null;
       const center = wanted && names[wanted] ? wanted : null;
@@ -331,14 +347,41 @@ const filterCenters = variant === 'page' ? centers : [];
         // 빌드 때 그린 목록도 조회를 기다리지 않고 곧바로 거른다(다른 센터 카드가 보였다 사라지지 않게)
         const built = holder.querySelector('ul.events__list');
         if (center && built) {
-          for (const li of [...built.children] as HTMLElement[]) if (!inCenter(li.dataset.center || null)) li.remove();
+          const out: HTMLElement[] = [];
+          for (const li of [...built.children] as HTMLElement[]) {
+            if (inCenter(li.dataset.center || null)) continue;
+            li.remove();
+            if (li.querySelector<HTMLElement>('[data-card="state"]')?.dataset.state === 'open') out.push(li);
+          }
           if (built.children.length === 0) {
             const empty = fillTemplate(tpl('empty'), {});
             empty.querySelector('p')!.textContent = emptyText;
-            holder.replaceChildren(empty);
+            holder.replaceChildren(empty, ...others(out));
           }
         }
       }
+
+      /** 일정 카드 한 장(목록 · 다른 센터 일정이 같이 씀) */
+      const card = (e: EventRow, name: EventThumbName): HTMLElement => {
+        const owner = eventOwnerLabel(e.center_id, names);
+        const target = eventTargetText(e);
+        const item = fillTemplate(tpl('item'), {
+          kind: EVENT_KIND_LABEL[e.kind],
+          enrolledBadge: e.enrolled_only ? ENROLLED_BADGE : null,
+          meta: `${owner} · ${formatEventDate(e.event_at, e.ends_at)}`,
+          title: e.title,
+          target: target ? `대상: ${target}` : null,
+          enrolledNote: e.enrolled_only ? enrolledNoticeText(e.kind) : null,
+          // 장소가 주체(센터 이름)와 같으면 두 번 적지 않는다(events-pick.ts cardPlace)
+          place: isPage ? cardPlace(e.location, owner) : null,
+        });
+        item.querySelector<HTMLAnchorElement>('a')!.href = eventHref(e.id, built);
+        const li = item.querySelector<HTMLElement>('li')!;
+        li.dataset.center = e.center_id ?? '';
+        thumb(li, name);
+        judge(li, e);
+        return li;
+      };
 
       const draw = async () => {
         // 감춘 센터의 일정은 뺀다(hub-data.ts eventShown). 통합 메인은 카드 모양(events-card.css)을 이때 넣는다(/events/ 는 페이지가 가져옴)
@@ -351,6 +394,14 @@ const filterCenters = variant === 'page' ? centers : [];
         if (events.length === 0) {
           const empty = fillTemplate(tpl('empty'), {});
           if (emptyText) empty.querySelector('p')!.textContent = emptyText;
+          if (center) {
+            const now = Date.now();
+            const rest = rows.filter((e) => eventShown(e.center_id, names) && !inCenter(e.center_id) && eventState(e, now) === 'open');
+            const thumbs = eventThumbs(rest);
+            holder.replaceChildren(empty, ...others(rest.map((e, i) => card(e, thumbs[i]))));
+            root.dataset.loaded = '1';
+            return;
+          }
           if (isList) {
             const li = document.createElement('li');
             li.className = 'events__skel';
@@ -363,26 +414,7 @@ const filterCenters = variant === 'page' ? centers : [];
         const list = fillTemplate(tpl('list'), {});
         const ul = list.querySelector('ul')!;
         const thumbs = eventThumbs(events);
-        for (const [i, e] of events.entries()) {
-          const owner = eventOwnerLabel(e.center_id, names);
-          const target = eventTargetText(e);
-          const item = fillTemplate(tpl('item'), {
-            kind: EVENT_KIND_LABEL[e.kind],
-            enrolledBadge: e.enrolled_only ? ENROLLED_BADGE : null,
-            meta: `${owner} · ${formatEventDate(e.event_at, e.ends_at)}`,
-            title: e.title,
-            target: target ? `대상: ${target}` : null,
-            enrolledNote: e.enrolled_only ? enrolledNoticeText(e.kind) : null,
-            // 장소가 주체(센터 이름)와 같으면 두 번 적지 않는다(events-pick.ts cardPlace)
-            place: isPage ? cardPlace(e.location, owner) : null,
-          });
-          item.querySelector<HTMLAnchorElement>('a')!.href = eventHref(e.id, built);
-          const li = item.querySelector<HTMLElement>('li')!;
-          li.dataset.center = e.center_id ?? '';
-          thumb(li, thumbs[i]);
-          judge(li, e);
-          ul.append(item);
-        }
+        for (const [i, e] of events.entries()) ul.append(card(e, thumbs[i]));
         if (isList) holder.replaceChildren(...ul.children);
         else holder.replaceChildren(list);
         // 늦게 그린 목록이 스켈레톤보다 길면 이미 포커스 받은 카드 링크가 하단 바 밑으로 밀린다(WCAG 2.4.11 · verify C4) — scroll-padding 안으로 다시 끌어온다.
@@ -491,6 +523,14 @@ const filterCenters = variant === 'page' ? centers : [];
     margin: -8px 0 16px;
     font-size: 14px;
     color: var(--c-muted);
+  }
+
+  /* 고른 센터 일정 0건 아래 "다른 센터 일정" 작은 머리 */
+  .events__others-title {
+    margin: 28px 0 12px;
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 1.4;
   }
 
   .events__list {

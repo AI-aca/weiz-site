@@ -4,13 +4,16 @@
  * PC 첫 줄 넓게는 센터 수가 홀수일 때만(5곳: 넓은 1 + 2×2). 짝수(센터를 감춰 4곳 등)면 2×2 로 채워 마지막 줄이 혼자 남지 않게 한다.
  * 행 전체가 /[center]/ 링크.
  * [내 위치에서 가까운 센터]: navigator.geolocation → 하버사인 거리 → 가까운 순 정렬 + "약 2.3km".
- * 권한 거부·실패·좌표 미등록이면 원래 순서를 유지하고 짧은 안내만 보여 준다.
+ * 권한 거부·실패면 원래 순서를 유지하고 짧은 안내만 보여 준다.
+ * 좌표(lat · lng)가 있는 센터가 하나도 없으면 단추 · 안내 줄을 아예 그리지 않는다(늘 실패하는 단추를 두지 않음 — 방문자 점검 2026-12-19 가1, ./locate.ts).
+ *   관리자가 센터 좌표를 넣고 다시 빌드되면 지금 동작 그대로 돌아온다.
  * 동 이름은 DB 칸이 없어 hub-data.ts 의 CENTER_AREA(본사 센터 목록 표기 주소의 동, docs/16 8절)에서 읽는다. 없으면 자리표시.
  */
 import { type Center } from '../../lib/centers';
 import { hubCentersLabel } from '../../lib/scope-label';
 import { centerPath } from '../../lib/site';
 import { CENTER_AREA } from './hub-data';
+import { canLocate } from './locate';
 
 interface Props {
   centers: readonly Pick<Center, 'id' | 'name' | 'lat' | 'lng' | 'subjects'>[];
@@ -18,6 +21,7 @@ interface Props {
 
 const { centers } = Astro.props;
 const SUBJECT_LABEL = { math: '수학', science: '과학' } as const;
+const locatable = canLocate(centers);
 ---
 
 <section id="centers" class="picker" aria-labelledby="centers-title" data-picker>
@@ -25,14 +29,20 @@ const SUBJECT_LABEL = { math: '수학', science: '과학' } as const;
     <div class="picker__head" data-motion="fade-up">
       <p class="kicker">{hubCentersLabel(centers.length)}</p>
       <h2 id="centers-title" class="h-section">센터 선택</h2>
-      <button class="picker__locate" type="button" data-locate>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.8"></circle>
-          <path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="1.8"></path>
-        </svg>
-        내 위치에서 가까운 센터
-      </button>
-      <p class="picker__notice" role="status" data-notice></p>
+      {
+        locatable && (
+          <>
+            <button class="picker__locate" type="button" data-locate>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="1.8" />
+                <path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="1.8" />
+              </svg>
+              내 위치에서 가까운 센터
+            </button>
+            <p class="picker__notice" role="status" data-notice />
+          </>
+        )
+      }
     </div>
     <ul class="picker__list" data-list data-motion="stagger-list">
       {
