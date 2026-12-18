@@ -92,6 +92,8 @@ export const MONTH_TEXT = {
   center: '센터',
   total: '합계',
   fresh: '새 예약',
+  /** 표 상자(좁으면 옆으로 밀림 — 키보드로도 밀 수 있게 초점을 받는다) 이름. 칸 제목과 다르게(같은 이름 영역 둘 — axe landmark-unique) */
+  tableLabel: '센터별 예약 건수 표',
   all: '전체',
   error: '이번 달 예약을 불러오지 못했습니다.',
   capped: (n: number) => `건수가 많아 앞 ${n}건만 셌습니다.`,
@@ -136,7 +138,7 @@ function monthTable(rows: MonthRow[], ctx: AdminContext, label: string): HTMLEle
   const body = centers.map((id) => line(ctx.centerName(id), tally((r) => r.center_id === id), id));
   return h(
     'div',
-    { class: 'adm-month-wrap', role: 'region', 'aria-label': MONTH_TEXT.title(label), tabindex: 0 },
+    { class: 'adm-month-wrap', role: 'region', 'aria-label': MONTH_TEXT.tableLabel, tabindex: 0 },
     h(
       'table',
       { class: 'adm-month', 'data-month-table': '' },
