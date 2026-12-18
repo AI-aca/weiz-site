@@ -773,15 +773,67 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     margin-bottom: 12px;
   }
 
-  /* 내신 우수자 명단 넣는 칸(editor/roster-input.ts): 360px 은 이름 · 점수를 한 줄에 둘, 768px 이상은 다섯 칸 한 줄 */
+  /*
+   * 내신 우수자 명단 넣는 칸(editor/roster-input.ts): 한 줄을 낮게(관리자 고침 3차 2 — 20명이면 화면이 9,000px 넘던 것).
+   * 360px 은 이름 · 점수 · [빼기] 한 줄 + 학교 · 학년 · 과목 한 줄, 768px 이상은 여섯 칸 한 줄. 입력칸 높이(52px)는 docs/03 그대로
+   */
+  .adm-roster .adm-roster__set {
+    padding: 4px 10px 10px;
+  }
+
+  .adm-roster .adm-roster__set > legend {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--c-muted);
+  }
+
   .adm-roster__grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 12px;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) 48px;
+    grid-template-areas:
+      'name name score score drop'
+      'school school grade subject subject';
+    gap: 8px;
+    align-items: end;
   }
 
   .adm-roster__grid > .adm-field {
-    margin-bottom: 12px;
+    gap: 2px;
+    margin-bottom: 0;
+  }
+
+  .adm-roster__grid > .adm-field > label {
+    font-size: 13px;
+  }
+
+  .adm-roster__grid .adm-input {
+    padding: 8px;
+  }
+
+  .adm-roster__field--name {
+    grid-area: name;
+  }
+
+  .adm-roster__field--school {
+    grid-area: school;
+  }
+
+  .adm-roster__field--grade {
+    grid-area: grade;
+  }
+
+  .adm-roster__field--subject {
+    grid-area: subject;
+  }
+
+  .adm-roster__field--score {
+    grid-area: score;
+  }
+
+  .adm-roster__drop {
+    grid-area: drop;
+    min-height: var(--btn-h);
+    padding: 0 4px;
   }
 
   .adm-class-pick {
@@ -1343,7 +1395,8 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     }
 
     .adm-roster__grid {
-      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+      grid-template-areas: 'name school grade subject score drop';
     }
 
     .adm-class-grade,

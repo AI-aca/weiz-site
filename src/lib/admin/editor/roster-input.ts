@@ -32,7 +32,7 @@ export const ROSTER_NO_SUBJECT = '명단';
 
 export const ROSTER_TEXT = {
   legend: '명단',
-  help: `줄마다 이름 · 학교 · 학년 · 과목 · 점수를 넣습니다. 이름은 넣는 순간 가린 꼴(예: 김O현)로 바뀌고 실명은 저장하지 않습니다. ${ROSTER_SCORE_MIN}점 이상만 넣을 수 있습니다.`,
+  help: `줄마다 이름 · 학교 · 학년 · 과목 · 점수를 넣습니다. 이름은 넣는 순간 가린 꼴(예: 김O현)로 바뀌고 실명은 저장하지 않습니다. ${ROSTER_SCORE_MIN}점 이상만 넣을 수 있습니다. [줄 더하기]를 누르면 학교 · 학년 · 과목은 위 줄 값으로 채웁니다(다르면 고치세요).`,
   paste: '엑셀에서 이름 · 학교 · 학년 · 과목 · 점수 순서로 복사한 줄을 아무 칸에나 붙여넣으면 줄로 들어갑니다(첫 줄이 머리 줄이면 칸 이름을 보고 맞춥니다).',
   add: '줄 더하기',
   drop: '빼기',
@@ -68,8 +68,17 @@ export function rosterRowError(r: RosterRow): string | null {
   return null;
 }
 
-/** 빈 줄(칸이 모두 빈 줄 — 까닭을 보이지 않고 본문에도 넣지 않는다) */
-export const blankRosterRow = (r: RosterRow): boolean => ROSTER_KEYS.every((k) => !r[k].trim());
+/**
+ * 아직 넣지 않은 줄(이름 · 점수가 모두 빈 줄 — 까닭을 보이지 않고 본문에도 넣지 않는다). [줄 더하기]가 학교 · 학년 · 과목을 위 줄 값으로
+ * 채운 줄도 이름 · 점수를 넣기 전에는 이 줄이다(관리자 고침 3차 2).
+ */
+export const blankRosterRow = (r: RosterRow): boolean => !r.name.trim() && !r.score.trim();
+
+/** [줄 더하기]로 더하는 줄: 학교 · 학년 · 과목은 마지막으로 값이 있는 줄과 같게, 이름 · 점수는 빈 칸(관리자 고침 3차 2 — 권고 4) */
+export function nextRosterRow(rows: readonly RosterRow[]): RosterRow {
+  const prev = [...rows].reverse().find((r) => r.school.trim() || r.grade.trim() || r.subject.trim());
+  return prev ? { ...emptyRosterRow(), school: prev.school, grade: prev.grade, subject: prev.subject } : emptyRosterRow();
+}
 
 const cell = (s: string) => s.trim().replace(/\|/g, '\\|').replace(/\s+/g, ' ');
 const SCHOOL_ORDER = new Intl.Collator('ko');
@@ -239,13 +248,14 @@ export function rosterPanel(opts: { getBody: () => string; setBody: (v: string) 
         showErr();
         write();
       });
-      return h('div', { class: `adm-field adm-roster__field adm-roster__field--${k}` }, h('label', { for: id }, ROSTER_LABEL[k]), inp);
+      return [k, h('div', { class: `adm-field adm-roster__field adm-roster__field--${k}` }, h('label', { for: id }, ROSTER_LABEL[k]), inp)] as const;
     });
+    const field = (k: keyof RosterRow) => fields.find(([key]) => key === k)?.[1] ?? null;
     const drop = h(
       'button',
       {
         type: 'button',
-        class: 'adm-btn adm-btn--small',
+        class: 'adm-btn adm-btn--small adm-roster__drop',
         'data-roster-drop': '',
         onclick: () => {
           rows = rows.filter((r) => r !== row);
@@ -259,7 +269,15 @@ export function rosterPanel(opts: { getBody: () => string; setBody: (v: string) 
     return h(
       'li',
       { 'data-roster-row': String(i) },
-      h('fieldset', { class: 'adm-class__set adm-roster__set' }, h('legend', {}, `줄 ${i + 1}`), h('div', { class: 'adm-roster__grid' }, ...fields), err, drop),
+      // 한 줄을 낮게(권고 4): 360 은 이름 · 점수 · [빼기] 한 줄 + 학교 · 학년 · 과목 한 줄, 768 이상은 여섯 칸 한 줄(자리는 CSS grid-template-areas).
+      // 칸 차례(Tab)는 보이는 차례와 같게 이름 · 점수 · 빼기 · 학교 · 학년 · 과목
+      h(
+        'fieldset',
+        { class: 'adm-class__set adm-roster__set' },
+        h('legend', {}, `줄 ${i + 1}`),
+        h('div', { class: 'adm-roster__grid' }, field('name'), field('score'), drop, field('school'), field('grade'), field('subject')),
+        err,
+      ),
     );
   }
 
@@ -269,7 +287,7 @@ export function rosterPanel(opts: { getBody: () => string; setBody: (v: string) 
   }
 
   addBtn.addEventListener('click', () => {
-    rows.push(emptyRosterRow());
+    rows.push(nextRosterRow(rows));
     draw();
     list.querySelector<HTMLInputElement>(`[data-roster-row="${rows.length - 1}"] [data-roster-field="name"]`)?.focus();
   });
