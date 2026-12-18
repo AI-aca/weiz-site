@@ -15,6 +15,8 @@
 --     2) 트리거 함수 posts_honor_roster_guard + 트리거 posts_honor_roster_guard(posts, before insert or update, 줄마다):
 --        분류가 '내신 우수자'이고 공개(published)로 바뀌거나 공개 글의 본문 · 분류가 바뀔 때 honor_roster_problems 가 비어 있지 않으면
 --        23514 로 거절한다. 임시저장(draft) · 확인 대기(pending) · 공개 글의 본문 밖 칸(맨 위 고정 등)만 바꾸는 것은 막지 않는다.
+--     3) 실행 권한: 함수 여섯 개를 public · anon · authenticated 에서 거두고 service_role 에만 준다(REST /rpc 로 직접 부르지 못하게).
+--        트리거 함수는 security definer(함수 주인 권한)라 authenticated 의 글 저장에서도 그대로 돈다.
 --   보는 규칙(화면의 확실한 것만 — 화면에서 통과하는 글이 DB 에서 막히면 안 된다. supabase/tests/honor-roster-guard-pglite.test.mjs 가 같은 표본을 두 쪽에 돌린다):
 --     - 접는 명단(::: 명단: 제목 + 2~4칸 표 + :::): 첫 칸(이름)과 머리 칸이 "점수"인 칸.
 --     - 본문 표(머리 줄 + 나눔 줄): 머리 줄이 머리 칸 낱말(이름 · 학교 · 학년 · 점수 …)로만 되어 있고 이름 머리 칸(이름 · 성명 · 성함 · 학생 · 학생 이름 · 학생명)이
@@ -121,8 +123,9 @@ begin
   -- 본문 해석(post-body.ts parseBody)과 같은 차례: 접는 명단 → 표
   i := 1;
   while i <= n loop
-    -- 접는 명단: 여는 줄 바로 아래가 2~4칸 표이고 표 바로 아래가 닫는 줄(:::)
-    if public.honor_roster_trim(v_lines[i]) ~ '^:::[ \t]*명단([ \t]+펼침)?[ \t]*:[ \t]*[0-9A-Za-z가-힣]'
+    -- 접는 명단: 여는 줄 바로 아래가 2~4칸 표이고 표 바로 아래가 닫는 줄(:::).
+    -- 여는 줄은 화면(post-body.ts ROSTER_OPEN ^:::\s*명단(\s+펼침)?\s*:\s*(\S.*)$)과 같은 규칙 — 빈칸 목록은 자바스크립트 \s, 제목 첫 글자는 빈칸이 아닌 무엇이든("[2학기] 수학" · "★ 수학", 고침 4차 2)
+    if public.honor_roster_trim(v_lines[i]) ~ '^:::[ \t\n\r\v\f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*명단([ \t\n\r\v\f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+펼침)?[ \t\n\r\v\f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*:[ \t\n\r\v\f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*[^ \t\n\r\v\f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff][^\u2028\u2029]*$'
        and i < n and v_span[i + 1] > 0 then
       v_end := v_span[i + 1];
       v_head := public.honor_roster_cells(v_lines[i + 1]);
@@ -141,6 +144,11 @@ begin
         i := v_end + 2;
         continue;
       end if;
+    end if;
+    -- 안전망(고침 4차 2): 위 규칙에 맞지 않아도 ::: 로 시작하고 "명단"이 든 줄 바로 아래 표는 보지 않는다(DB 는 화면보다 느슨하게만 — 보이지 않는 글자 차이 등)
+    if left(public.honor_roster_trim(v_lines[i]), 3) = ':::' and strpos(v_lines[i], '명단') > 0 and i < n and v_span[i + 1] > 0 then
+      i := v_span[i + 1] + 1;
+      continue;
     end if;
     -- 본문 표: 머리 줄이 머리 칸 낱말로만 되어 있고 이름 머리 칸이 있을 때만(굵게 · 링크가 든 머리 칸이 있으면 보지 않음)
     if v_span[i] > 0 then
@@ -182,7 +190,7 @@ end
 $$;
 
 create or replace function public.posts_honor_roster_guard() returns trigger
-language plpgsql set search_path = public as $$
+language plpgsql security definer set search_path = public as $$
 declare
   v text[];
 begin
@@ -206,6 +214,13 @@ $$;
 drop trigger if exists posts_honor_roster_guard on public.posts;
 create trigger posts_honor_roster_guard before insert or update on public.posts
   for each row execute function public.posts_honor_roster_guard();
+
+-- 실행 권한(고침 4차 나): 함수는 트리거로만 쓴다. 방문자(anon) · 로그인 사용자(authenticated)가 REST(/rpc)로 직접 부르지 못하게 거둔다.
+-- 트리거 함수는 security definer(함수 주인 권한)라 거둔 뒤에도 authenticated 의 글 저장에서 그대로 돈다(도우미 함수는 주인 권한으로 부른다).
+revoke execute on function public.honor_roster_trim(text), public.honor_roster_cells(text), public.honor_roster_bad_name(text),
+  public.honor_roster_bad_score(text), public.honor_roster_problems(text), public.posts_honor_roster_guard() from public, anon, authenticated;
+grant execute on function public.honor_roster_trim(text), public.honor_roster_cells(text), public.honor_roster_bad_name(text),
+  public.honor_roster_bad_score(text), public.honor_roster_problems(text), public.posts_honor_roster_guard() to service_role;
 -- ---- 묶음 HR 본문 끝 ----
 
 commit;

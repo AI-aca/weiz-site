@@ -102,8 +102,9 @@ begin
   -- 본문 해석(post-body.ts parseBody)과 같은 차례: 접는 명단 → 표
   i := 1;
   while i <= n loop
-    -- 접는 명단: 여는 줄 바로 아래가 2~4칸 표이고 표 바로 아래가 닫는 줄(:::)
-    if pg_temp.honor_roster_trim(v_lines[i]) ~ '^:::[ \t]*명단([ \t]+펼침)?[ \t]*:[ \t]*[0-9A-Za-z가-힣]'
+    -- 접는 명단: 여는 줄 바로 아래가 2~4칸 표이고 표 바로 아래가 닫는 줄(:::).
+    -- 여는 줄은 화면(post-body.ts ROSTER_OPEN ^:::\s*명단(\s+펼침)?\s*:\s*(\S.*)$)과 같은 규칙 — 빈칸 목록은 자바스크립트 \s, 제목 첫 글자는 빈칸이 아닌 무엇이든("[2학기] 수학" · "★ 수학", 고침 4차 2)
+    if pg_temp.honor_roster_trim(v_lines[i]) ~ '^:::[ \t\n\r\v\f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*명단([ \t\n\r\v\f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+펼침)?[ \t\n\r\v\f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*:[ \t\n\r\v\f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*[^ \t\n\r\v\f\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff][^\u2028\u2029]*$'
        and i < n and v_span[i + 1] > 0 then
       v_end := v_span[i + 1];
       v_head := pg_temp.honor_roster_cells(v_lines[i + 1]);
@@ -122,6 +123,11 @@ begin
         i := v_end + 2;
         continue;
       end if;
+    end if;
+    -- 안전망(고침 4차 2): 위 규칙에 맞지 않아도 ::: 로 시작하고 "명단"이 든 줄 바로 아래 표는 보지 않는다(DB 는 화면보다 느슨하게만 — 보이지 않는 글자 차이 등)
+    if left(pg_temp.honor_roster_trim(v_lines[i]), 3) = ':::' and strpos(v_lines[i], '명단') > 0 and i < n and v_span[i + 1] > 0 then
+      i := v_span[i + 1] + 1;
+      continue;
     end if;
     -- 본문 표: 머리 줄이 머리 칸 낱말로만 되어 있고 이름 머리 칸이 있을 때만(굵게 · 링크가 든 머리 칸이 있으면 보지 않음)
     if v_span[i] > 0 then
