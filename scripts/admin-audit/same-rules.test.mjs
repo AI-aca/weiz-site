@@ -146,7 +146,7 @@ test('D2 예약 화면에 상태 꼬리표가 없거나 D4 새로 만들기 단�
   assert.equal(r.fails.filter((f) => !f.startsWith('목록 화면 머리말') && (f.includes('notices') || f.includes('results'))).length, 0, r.fails.join('\n'));
 });
 
-test('재작업 2: 목록 머리말 · 빈 목록 건수 줄 · D2 다섯 상태 · D3 표시 빠짐', () => {
+test('재작업 2: 목록 머리말 · 빈 목록 건수 줄 · D2 여섯 상태(묶음 SX 불참 포함) · D3 표시 빠짐', () => {
   const list = item('listOrder', 'page', '', { seq: 'filter count list', newTexts: [] });
   const intro = item('intro', 'adm-intro', '머리말', { fs: 16, color: 'c' }, 'main', 'adm-intro');
   const empty = item('notice', 'adm-notice', '아직 공지사항 글이 없습니다.', { fs: 16 }, 'main', 'adm-notice adm-notice--empty');
@@ -163,7 +163,7 @@ test('재작업 2: 목록 머리말 · 빈 목록 건수 줄 · D2 다섯 상태
   assert.ok(has('목록 화면 머리말(D4)', 'notices'), r.fails.join('\n'));
   assert.ok(!has('목록 화면 머리말(D4)', 'inquiries'), '예약함은 INTENDED.noIntro');
   assert.ok(has('빈 목록 건수 줄', '"0건"'), r.fails.join('\n'));
-  assert.ok(has('예약 상태 꼬리표(D2) 360: 목록 카드', 'contacted · booked · canceled'), r.fails.join('\n'));
+  assert.ok(has('예약 상태 꼬리표(D2) 360: 목록 카드', 'contacted · booked · no_show · canceled'), r.fails.join('\n'));
   assert.ok(has('예약 상태 꼬리표(D2) 360: 상세 창'), r.fails.join('\n'));
   assert.ok(has('필수 · 선택 표시(D3)', '[주소]'), r.fails.join('\n'));
   assert.ok(!has('필수 · 선택 표시(D3)', '[전화]') && !has('필수 · 선택 표시(D3)', '[상태]'), r.fails.join('\n'));

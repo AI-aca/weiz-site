@@ -2,7 +2,9 @@
  * 방문자 제출함(예약함·수강신청) 공통 화면. docs/08: 예약함이 가장 중요, 모바일 카드형.
  * - 목록: 최신순, 상태 필터, 연락처 일부 가림(010-****-1234)
  * - 상세: 전체 연락처 + 전화 걸기(tel:), 상태 변경(누르면 바로 저장), 관리자 메모
- * - CSV 내보내기: 통합 관리자만, 확인창 후. [숨긴 … 보기]를 켰으면 확인창 · 파일 이름(-hidden)에 "숨긴 …"
+ * - CSV 내보내기: 통합 관리자, 그리고 서버가 허락한 센터 관리자(설정 gate — 예약함, ./export-log.ts · 묶음 SX). 확인창 후. [숨긴 … 보기]를 켰으면 확인창 · 파일 이름(-hidden)에 "숨긴 …".
+ *   기록이 남는 DB 면 파일을 주기 전에 활동 로그에 한 줄(누가 · 몇 건 · 조건 — 찾는 글 없음), 기록이 실패하면 파일을 주지 않는다.
+ * - 묶음이 있어야 보이는 상태(gate.newStatuses — 예약함 불참): 서버 확인 뒤에만 칩 · 상태 단추에 보인다
  * - 숨기기(설정 hide — 예약함, ./inquiry-hide.ts): 상세 맨 아래 [숨기기] · [다시 보이기], 누르면 바로(확인창 없음) + 목록 위 [되돌리기].
  *   [숨긴 예약 보기]로 숨긴 것만 본다. 숨김 칸이 없는 DB(묶음 미적용)면 칸 없음 오류를 알아보고 숨기기를 감춘 채 모두 보인다.
  * - 완전 삭제(설정 remove — 예약함, ./inquiry-delete.ts): 상세 맨 아래(숨기기 아래) 작은 위험 단추, 확인창 후
@@ -14,6 +16,7 @@
  */
 import type { AdminContext } from './boot';
 import { CSV_BUTTON, csvConfirmText, csvDoneText, csvStamp, downloadCsv, toCsv } from './csv';
+import { EXPORT_LOG_TEXT, mayDownload, type ExportFilters, type ExportLogResult, type ExportReadiness } from './export-log';
 import { clear, emptyText, errorRow, errorText, formatPhone, h, loadErrorText, maskPhone, notice, telHref, toast, uid } from './dom';
 import { euroRo, eulReul } from '../josa';
 import { revealBox } from './field-error';
@@ -56,6 +59,17 @@ export interface SubmissionConfig {
   remove?: SubmissionRemove;
   /** 찾기 · 기간 · 설명회 거르기(예약함 — ./screens/inbox-find.ts) */
   find?: SubmissionFind;
+  /** 서버 묶음(예약함 — 묶음 SX): 센터 관리자 내려받기 · 내려받기 기록 · 묶음이 있어야 보이는 상태 */
+  gate?: SubmissionGate;
+}
+
+export interface SubmissionGate {
+  /** 화면을 열 때 한 번: 묶음이 있는지 · 이 관리자가 내려받을 수 있는지(서버 판정) */
+  ready: (ctx: AdminContext) => Promise<ExportReadiness>;
+  /** 묶음이 있어야 보이는 상태 값(예약함: 불참) */
+  newStatuses: readonly string[];
+  /** 파일을 주기 전 기록 한 줄 */
+  log: (ctx: AdminContext, count: number, filters: ExportFilters) => Promise<ExportLogResult>;
 }
 
 /** 찾기 설정이 조건을 더하는 조회(PostgREST 거르기 — 쓰는 메서드만) */
@@ -79,6 +93,8 @@ export interface SubmissionFind {
   match: (row: Submission, text: string) => boolean;
   /** 찾기 · 기간 · 설명회 중 하나라도 걸렸나(빈 목록 글 "조건에 맞는") */
   active: () => boolean;
+  /** 내려받기 기록에 남길 조건(일정 id · 기간 날짜 · 글자 찾기 씀 여부 — 찾는 글은 넣지 않는다) */
+  conditions?: () => ExportFilters;
   /** 칸을 처음으로(바꿈 알림 없이) */
   reset: () => void;
   /** 글자로 찾을 때 읽는 최대 줄 수 · 넘었을 때 글 · 찾는 동안 건수 줄 글 · [조건 지우기] 이름 */
@@ -128,7 +144,12 @@ export function dropParams(names: readonly string[]): void {
 export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: SubmissionConfig): void {
   const params = new URLSearchParams(location.search);
   const initialStatus = params.get('status');
-  let status = config.statuses.some((s) => s.value === initialStatus) ? (initialStatus as string) : '';
+  const gate = config.gate;
+  /** 칩 · 상태 단추에 보일 상태: 묶음이 있어야 보이는 상태(불참)는 서버 확인 뒤에 더한다(묶음 없는 DB 에서는 끝까지 없음) */
+  let statuses: readonly Option[] = gate ? config.statuses.filter((s) => !gate.newStatuses.includes(s.value)) : config.statuses;
+  /** 내려받기 단추: 총괄 관리자는 처음부터(지금처럼), 센터 관리자는 서버가 허락하면(gate) */
+  let canExport = ctx.isOwner;
+  let status = statuses.some((s) => s.value === initialStatus) ? (initialStatus as string) : '';
   const filterValues: Record<string, string> = {};
   let rows: Submission[] = [];
   let loading = false;
@@ -158,11 +179,28 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   // [숨긴 … 보기] 줄(첫 목록을 읽은 뒤 — 칸이 있는지 알고 나서 보인다) · 숨긴 뒤 [되돌리기] 줄(건수 바로 위, 다음 숨기기 · 거르기 바꿀 때까지)
   const hideBar = h('div', { class: 'adm-toolbar', 'data-hide-bar': '', hidden: true });
   const undoBox = h('div', { class: 'adm-undo', role: 'status', 'data-hide-undo': '', hidden: true });
+  const exportBtn = h('button', { type: 'button', class: 'adm-btn', onclick: () => void exportCsv() }, CSV_BUTTON);
   if (ctx.isOwner) {
-    newRow.append(h('button', { type: 'button', class: 'adm-btn', onclick: () => void exportCsv() }, CSV_BUTTON));
+    newRow.append(exportBtn);
     body.append(newRow);
   }
   body.append(chips, filterBox, hideBar, undoBox, count, capNote, list, more);
+  /** 묶음 확인(gate): 늦거나 실패하면 지금처럼(센터 관리자 단추 없음 · 불참 없음) */
+  const ready: Promise<ExportReadiness> = gate ? gate.ready(ctx) : Promise.resolve({ state: 'missing' });
+  void ready.then((r) => {
+    if (r.state !== 'ready' || !body.isConnected) return;
+    statuses = config.statuses;
+    if (!status && statuses.some((s) => s.value === initialStatus)) {
+      status = initialStatus as string;
+      void load(true);
+    }
+    renderChips();
+    if (r.allowed && !canExport) {
+      canExport = true;
+      newRow.append(exportBtn);
+      chips.before(newRow);
+    }
+  });
   more.addEventListener('click', () => {
     if (searching) {
       shown += PAGE;
@@ -174,7 +212,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
 
   function renderChips(): void {
     clear(chips);
-    for (const option of [{ value: '', label: '전체' }, ...config.statuses]) {
+    for (const option of [{ value: '', label: '전체' }, ...statuses]) {
       chips.append(
         h(
           'button',
@@ -538,7 +576,7 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
     const renderStatus = () => {
       statusNow.replaceChildren(statusBadge(row.status));
       clear(statusGroup);
-      for (const option of config.statuses) {
+      for (const option of statuses) {
         statusGroup.append(
           h(
             'button',
@@ -768,18 +806,24 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
   }
 
   /**
-   * 엑셀용 파일 내려받기(통합 관리자만). [숨긴 … 보기]를 켰으면 확인 창 · 파일 이름에 "숨긴 …"(-hidden)을 보인다.
+   * 엑셀용 파일 내려받기(통합 관리자 · 서버가 허락한 센터 관리자 — 자기 센터 범위 그대로). [숨긴 … 보기]를 켰으면 확인 창 · 파일 이름에 "숨긴 …"(-hidden)을 보인다.
+   * 기록이 남는 DB(gate)면 파일을 주기 전에 기록 한 줄 — 실패하면 파일을 주지 않는다(함수가 없는 DB 의 총괄 관리자만 지금처럼 기록 없이).
    * 첫 목록이 뜨기 전(숨김 칸이 있는지 모름)에 눌러 칸 없는 DB(묶음 미적용)의 오류가 오면 칸 없이 처음부터 다시 읽는다.
    */
   async function exportCsv(): Promise<void> {
-    if (!ctx.isOwner) return;
+    if (!canExport) return;
     const where = ctx.scope ? ctx.centerName(ctx.scope) : '5개 센터 전체';
     const hiddenOnly = !!hide && hideReady !== false && showHidden;
     const what = hiddenOnly ? `숨긴 ${config.noun}` : config.noun;
-    const ok = window.confirm(csvConfirmText(where, what));
+    // 묶음 확인 결과(아직이면 기다린다 — 늦으면 EXPORT_PROBE_MS 에 unknown). 함수가 없는 DB(missing)는 기록 요청을 보내지 않고 지금처럼
+    const readiness = gate ? await ready : null;
+    const logged = readiness?.state === 'ready';
+    const ok = window.confirm(logged ? `${csvConfirmText(where, what)}\n${EXPORT_LOG_TEXT.notice}` : csvConfirmText(where, what));
     if (!ok) return;
     // 내려받는 사이 [숨긴 … 보기] · 찾는 글을 바꿔도 확인 창 · 파일 이름과 같은 조건으로 읽는다(찾는 글은 확인 창을 띄운 때의 글)
     const text = find?.text() ?? '';
+    // 기록에 남길 조건(확인 창을 띄운 때 — 찾는 글은 "씀"만)
+    const conditions = { status, ...filterValues, ...(find?.conditions?.() ?? {}), hidden: hiddenOnly } as ExportFilters;
     let read = await readAll(hiddenOnly, CSV_LIMIT);
     if (read.error && 'filtered' in read && read.filtered && !hiddenOnly && hide?.isMissing(read.error)) {
       if (hideReady !== false) markHideMissing();
@@ -794,6 +838,13 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       return;
     }
     const all = text && find ? read.rows.filter((r) => find.match(r, text)) : read.rows;
+    if (gate && readiness?.state !== 'missing') {
+      const result = await gate.log(ctx, all.length, conditions);
+      if (!mayDownload(result, ctx.isOwner)) {
+        toast(result.ok ? EXPORT_LOG_TEXT.failed : result.message, 'error');
+        return;
+      }
+    }
     const stamp = csvStamp();
     downloadCsv(`${config.csv.filename}${hiddenOnly ? '-hidden' : ''}-${ctx.scope ?? 'all'}-${stamp}.csv`, toCsv(config.csv.header, all.map((r) => config.csv.row(r, ctx))));
     toast(csvDoneText(all.length, hiddenOnly ? `숨긴 ${config.noun} ` : ''));

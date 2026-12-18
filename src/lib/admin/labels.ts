@@ -10,8 +10,13 @@ export const INQUIRY_STATUS: readonly Option[] = [
   { value: 'contacted', label: '연락함' },
   { value: 'booked', label: '예약확정' },
   { value: 'done', label: '완료' },
+  // 불참(안 옴, 원장님 결정 2026-12-18): 묶음 SX(supabase/seats-export.sql)가 있는 DB 에서만 단추 · 칩이 보인다(예약함 gate.newStatuses)
+  { value: 'no_show', label: '불참' },
   { value: 'canceled', label: '취소' },
 ];
+
+/** 묶음 SX 가 있어야 저장되는 예약 상태(없는 DB 는 상태 제약이 거절한다) */
+export const INQUIRY_STATUS_NEW: readonly string[] = ['no_show'];
 
 export const INQUIRY_KIND: readonly Option[] = [
   { value: 'test', label: '진단 테스트' },
