@@ -21,7 +21,7 @@ import { BRAND } from '../../lib/site';
 import { centerResultsLabel } from '../../lib/scope-label';
 import { centerImage } from '../../lib/images';
 import type { BoardCell } from '../../lib/results';
-import { EVENTS_LIST_HREF, EVENTS_LIST_LABEL, EVENT_KIND_LABEL, RESERVE_LABEL, canApply, eventReserveHref, eventWhen, type PostEvent } from '../../lib/post-event';
+import { EVENTS_LIST_LABEL, eventsListHref, EVENT_KIND_LABEL, RESERVE_LABEL, canApply, eventReserveHref, eventWhen, type PostEvent } from '../../lib/post-event';
 import { heroEventLabel, heroEventUntil, heroNoticeRoom, pickHeroNotices } from '../../lib/hero-slides';
 import { hubScopeLabel } from '../../lib/scope-label';
 import { getCenters } from '../../lib/centers';
@@ -130,7 +130,7 @@ const count = others + notices.length;
                 {RESERVE_LABEL}
               </Button>
             ) : (
-              <Button href={EVENTS_LIST_HREF} size="lg">
+              <Button href={eventsListHref(center.id)} size="lg">
                 {EVENTS_LIST_LABEL}
               </Button>
             )}

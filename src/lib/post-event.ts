@@ -323,7 +323,20 @@ export function eventReserveHref(e: Pick<PostEvent, 'id' | 'center_id'>): string
 
 /** 끝난 · 마감된 뒤 "일정 보기" 링크(원장님 결정 2026-12-07: 지금 있는 통합 설명회 목록, 2026-12-18 행사 포함) */
 export const EVENTS_LIST_HREF = '/events/';
-export const EVENTS_LIST_LABEL = '설명회·간담회·행사 일정 보기';
+/**
+ * 일정 목록 이름 하나(총괄 결정 2026-12-18 다듬기 7차 3-5): 목록 제목 · 링크 · 머리 메뉴(src/lib/site.ts HUB_NAV) · 검색용 제목이 같은 이름.
+ * 공지 분류 이름 "설명회 및 간담회"(posts.ts NOTICE_KINDS, 원장님 확정)는 다른 것이라 바꾸지 않는다.
+ */
+export const EVENTS_LIST_TITLE = '설명회·간담회·행사 일정';
+export const EVENTS_LIST_LABEL = `${EVENTS_LIST_TITLE} 보기`;
+
+/**
+ * 일정 목록 주소: 센터 일정이면 그 센터로 거른 목록(/events/?center=송도 id — 통합 일정도 함께 보이는 지금 규칙 그대로), 통합 일정 · 모름은 전체.
+ * 센터 화면(센터 첫 화면 · 센터 글 · 창 안 예약)에서 가는 "설명회·간담회·행사 일정 보기"가 쓴다(총괄 결정 2026-12-18 다듬기 7차 3-4).
+ */
+export function eventsListHref(centerId?: string | null): string {
+  return centerId ? `${EVENTS_LIST_HREF}?center=${encodeURIComponent(centerId)}` : EVENTS_LIST_HREF;
+}
 export const RESERVE_LABEL = '참석 예약';
 export const RESERVE_TITLE = '참석 예약';
 export const RESERVE_TEXT = '미리 신청해 주세요. 회원가입 없이 신청할 수 있습니다.';
@@ -388,8 +401,8 @@ export function eventBoxNode(e: PostEvent, state: EventState): EvNode {
 }
 
 /** 글 맨 아래 일정 목록 링크(마감 · 끝남 · 공개 끝남). data-ev="end" */
-function eventListLinkNode(): EvNode {
-  return n('p', { class: 'post-ev-link', 'data-ev': 'end' }, n('a', { href: EVENTS_LIST_HREF }, `${EVENTS_LIST_LABEL} `, arrow()));
+function eventListLinkNode(e: Pick<PostEvent, 'center_id'>): EvNode {
+  return n('p', { class: 'post-ev-link', 'data-ev': 'end' }, n('a', { href: eventsListHref(e.center_id) }, `${EVENTS_LIST_LABEL} `, arrow()));
 }
 
 /** 글 맨 아래: 신청 중이면 예약 상자(학급개설안내 예약 상자와 같은 모양), 아니면 일정 목록 링크. data-ev="end" */
@@ -402,7 +415,7 @@ export function eventEndNode(e: PostEvent, state: EventState): EvNode {
       n('a', { class: 'post-cta-box__btn', href: eventReserveHref(e) }, `${RESERVE_LABEL} `, arrow()),
     );
   }
-  return eventListLinkNode();
+  return eventListLinkNode(e);
 }
 
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -448,8 +461,9 @@ export function redrawEvent(body: HTMLElement, e: PostEvent, state: EventState):
 /**
  * 다시 읽은 결과가 빈 응답(일정이 내려감 · 지워짐)일 때: 빌드 때 그린 일정 상자의 참석 예약 단추를 없애고
  * 상태를 "공개 끝남"으로, 아래 칸은 일정 목록 링크로 바꾼다. 일시 · 장소 줄은 그대로 둔다. 상자가 없으면(빌드 때 못 읽음) 그대로.
+ * centerId: 빌드 때 일정의 센터(센터 일정이면 그 센터로 거른 목록, 다듬기 7차 3-4).
  */
-export function markEventGone(body: HTMLElement): void {
+export function markEventGone(body: HTMLElement, centerId?: string | null): void {
   const doc = body.ownerDocument;
   const box = body.querySelector<HTMLElement>('[data-ev="box"]');
   if (!box) return;
@@ -464,7 +478,7 @@ export function markEventGone(body: HTMLElement): void {
     box.append(note);
   }
   note.textContent = EVENT_GONE_NOTE;
-  const end = evDom(doc, eventListLinkNode());
+  const end = evDom(doc, eventListLinkNode({ center_id: centerId ?? null }));
   const oldEnd = body.querySelector('[data-ev="end"]');
   if (oldEnd) oldEnd.replaceWith(end);
   else body.append(end);

@@ -456,7 +456,7 @@ test('통합 메인 설명회 칸: 응답이 늦게 와도 자리 상자가 카�
 });
 
 test('통합 메인 설명회 칸: 조회가 늦거나(3초 넘게) 실패하면 안내는 한 번만 — 자리 상자 여러 개는 하나로 합치고 목록 높이 · 화면 위치는 그대로(PR #244 채점 참고 1)', async () => {
-  const WAIT = '설명회 및 간담회 일정을 불러오는 중입니다.';
+  const WAIT = '설명회·간담회·행사 일정을 불러오는 중입니다.';
   const FAIL = '일정을 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.';
   /** 자리 상자 수 · 보이는 글(화면 읽기 글 빼고) · 목록 높이 */
   const look = (page) =>
@@ -508,8 +508,8 @@ test('통합 메인 설명회 칸: 조회가 늦거나(3초 넘게) 실패하면
 test('설명회 및 간담회 일정 목록: 다가오는 일정 가까운 순 → 끝난 지 30일 안 일정 [완료] · 주체 표시 · 작은 사진 · 상세 링크 · 제목은 글자로 · 0건 안내', async () => {
   for (const width of [360, 1440]) {
     const { page, errors, context } = await open('/events/', width);
-    assert.equal(await page.title(), '설명회 및 간담회 일정 | WEIZMANN');
-    assert.equal((await page.locator('h1').textContent()).trim(), '설명회 및 간담회 일정');
+    assert.equal(await page.title(), '설명회·간담회·행사 일정 | WEIZMANN');
+    assert.equal((await page.locator('h1').textContent()).trim(), '설명회·간담회·행사 일정');
     assert.equal(await page.locator('[data-event-detail]').isHidden(), true, '목록 주소에서는 상세가 숨어 있다');
     await page.locator('#events').scrollIntoViewIfNeeded();
     // 빌드 때 그린 목록(가짜 빌드 자료)을 브라우저 조회 결과로 바꾼 뒤(data-loaded)
@@ -581,7 +581,7 @@ test('설명회 상세 보기(?id=): 내용·참석 예약 링크 · 빈 칸은 
     assert.equal(await page.locator('[data-f="state"]').textContent(), '신청 받는 중');
     assert.equal(await page.locator('[data-reserve]').isHidden(), false);
     assert.equal(await page.locator('[data-reserve-link]').getAttribute('href'), `/reserve/?type=event&event=${EVENT_A}`);
-    assert.equal(await page.title(), '[가짜] 통합 설명회 | 설명회 및 간담회 일정 | WEIZMANN');
+    assert.equal(await page.title(), '[가짜] 통합 설명회 | 설명회·간담회·행사 일정 | WEIZMANN');
     await axe(page, `설명회 상세 ${width}`);
     await page.screenshot({ path: path.join(SHOTS, `events-detail-${width}.png`), fullPage: true });
     assert.deepEqual(errors, []);
