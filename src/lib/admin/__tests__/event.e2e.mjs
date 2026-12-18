@@ -41,8 +41,8 @@ const patches = (log) => log.filter((l) => l.method === 'PATCH');
 const CONFLICT = '다른 곳에서 먼저 바뀌었습니다. 덮어쓰지 않았습니다. 다시 열어 확인하세요.';
 
 async function fillEvent(page, v) {
-  // W-C A5: 끝 시각 · 신청 마감 · 정원 · 다루는 내용 · 사진은 [더 넣기] 안 — 넣을 값이 있으면 먼저 펼친다
-  if (v.end !== undefined || v.apply !== undefined || v.capacity !== undefined) await openMore(page);
+  // W-C A5: 끝 시각 · 신청 마감 · 다루는 내용 · 사진은 [더 넣기] 안 — 넣을 값이 있으면 먼저 펼친다(정원은 접기 밖 — 관리자 점검 1219 B-5)
+  if (v.end !== undefined || v.apply !== undefined) await openMore(page);
   if (v.kind) await page.locator('[data-field="ev_kind"]').selectOption(v.kind);
   if (v.title !== undefined) await page.locator('[data-field="title"]').fill(v.title);
   if (v.at !== undefined) await page.locator('[data-field="ev_at"]').fill(v.at);

@@ -82,10 +82,12 @@ export async function seatsExportScenarios({ scenario, newPage, ref, base }) {
       const auto = page.locator('.adm-card', { hasText: '[가짜] 겨울 설명회' });
       await auto.locator('[data-apply-count="30"]').waitFor();
       assert.ok((await auto.locator('.adm-badge').allTextContents()).includes('정원이 차서 자동 마감'));
-      assert.equal(await auto.locator('[data-reopen-help]').textContent(), '[마감 풀기]를 누르면 정원을 넘겨 신청을 받습니다. 다시 닫으려면 [마감]을 누르세요.');
+      // [마감 풀기] 안내는 설명회 화면 맨 위 글 · 카드 글이 같은 한 문장(관리자 점검 1219 B-7 — 자리 남음 · 다 참 두 경우)
+      const RULE = '[마감 풀기]를 누르면 다시 받습니다. 자리가 남았으면 남은 만큼 받고 다시 차면 저절로 마감되며, 다 찬 채로 풀면 [마감]을 누를 때까지 정원을 넘겨 받습니다.';
+      assert.equal(await auto.locator('[data-reopen-help]').textContent(), RULE);
       const left = page.locator('.adm-card', { hasText: '[가짜] 자리 남은 설명회' });
       await left.locator('[data-apply-count="8"]').waitFor();
-      assert.equal(await left.locator('[data-reopen-help]').textContent(), '[마감 풀기]를 누르면 남은 자리만큼 다시 받고, 정원이 다시 차면 저절로 마감됩니다.');
+      assert.equal(await left.locator('[data-reopen-help]').textContent(), RULE);
       const over = page.locator('.adm-card', { hasText: '[가짜] 넘겨 받는 설명회' });
       await over.locator('[data-apply-count="3"]').waitFor();
       assert.equal(await over.locator('[data-over-help]').textContent(), '마감을 풀어 정원을 넘겨 받는 중입니다. 더 받지 않으려면 [마감]을 누르세요.');
@@ -93,7 +95,7 @@ export async function seatsExportScenarios({ scenario, newPage, ref, base }) {
       assert.ok((await hand.locator('.adm-badge').allTextContents()).includes('마감'));
       assert.ok(!(await hand.locator('.adm-badge').allTextContents()).includes('정원이 차서 자동 마감'));
       assert.equal(await page.locator('[data-full-help]').count(), 0, '묶음 있는 DB 에 "저절로 닫히지 않습니다"');
-      assert.equal(await page.locator('[data-new-note]').textContent(), '설명회·간담회는 글 만들기의 "설명회·간담회" 틀로 일정과 안내 글을 함께 만듭니다. 정원을 채우는 신청이 들어오면 저절로 마감됩니다. [마감 풀기]를 누르면 정원을 넘겨 받습니다.');
+      assert.equal(await page.locator('[data-new-note]').textContent(), `설명회·간담회는 글 만들기의 "설명회·간담회" 틀로 일정과 안내 글을 함께 만듭니다. 정원을 채우는 신청이 들어오면 저절로 마감됩니다. ${RULE}`);
       assert.ok(!(await page.locator('body').textContent()).includes('저절로 닫히지 않'));
       await checkScreen(page, `설명회 자동 마감 ${width}`, width);
       await shot(page, `events-autoclose-${width}`);

@@ -46,7 +46,7 @@ import { imageRef, remapImageRefs } from '../editor/format';
 import { photoManager } from '../editor/photos';
 import { openPreview } from '../editor/preview';
 import { followKeyboard, keepFocusAboveBar } from '../editor/viewport';
-import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, rosterNeedsFix, rosterSummary, rosterSummaryLine, verdictText, type CheckKind } from '../publish-check';
+import { centerPhones, checkList, clearNameBlocked, conceptPost, confirmGate, HONOR_CATEGORY, nameField, nameFixQuery, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, rosterNeedsFix, rosterSummary, rosterSummaryLine, verdictText, type CheckKind } from '../publish-check';
 import { updatePostIfSame } from '../save';
 import { listThumb } from '../list-thumb';
 import { readPostViews, viewsText } from '../post-views';
@@ -59,11 +59,14 @@ import { eulReul } from '../../josa';
 import { HANDOFF_TEXT, handoffDraft, takeHandoff } from '../make-from-handoff';
 import { presetCategory } from '../editor/template-pick';
 import { AI_OFF_TEXT, readAiEnabled } from '../ai-switch';
+import { rosterPanel } from '../editor/roster-input';
+import { KEPT_TAGS, keptDiff } from '../editor/diff-view';
 import { POST_FIND_MAX, POST_FIND_TEXT, postFindFilter } from '../post-find';
 import { DONE_TEXT, editedTime, reasonFieldset, returnedBadge, reviewTimes, statusBadge } from '../review-ui';
 import {
   EDIT_TEXT,
   failKeptText,
+  keptDiffRows,
   loadEditRequest,
   loadEditRequests,
   mediaAfterSubmit,
@@ -95,6 +98,8 @@ type Row = Record<string, unknown> & { id: number };
 const REQUEST_BLOCKS: ReadonlySet<CheckKind> = new Set<CheckKind>(['person_name', 'roster_name', 'roster_score']);
 
 const PAGE = 20;
+/** 공개 글 수정 요청의 걸음 이름(글 만들기 화면 screens/write.ts 의 수정 요청 걸음과 같은 말 — 틀 고르기는 이 화면에 없음) */
+const ASK_STEPS = ['주요 정보', '미리보기', '수정 요청'] as const;
 const LIST_COLUMNS =
   'id,type,center_id,category,title,status,pinned,cover_url,published_at,updated_at,created_at,requested_at,reviewed_at,return_reason,template';
 /**
@@ -603,6 +608,14 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         )
       : null;
 
+    /** 남은 글과 서버 글의 센터가 다르면 그 칸 하나(센터 이름으로) */
+    const centerDiff = (server: Row, kept: Draft) => {
+      const a = (server.center_id as string | null) ?? null;
+      const b = kept.fields.center_id ?? null;
+      if (type === 'admission' || a === b) return null;
+      const name = (id: string | null) => (id ? (pickableCenters(ctx).find((c) => c.id === id)?.name ?? id) : '통합');
+      return { key: 'post.center_id', label: '센터', kind: 'text' as const, before: name(a), after: name(b) };
+    };
     // ── 기기 보관본이 있으면 이어 쓸지 묻기
     let banner: HTMLElement | null = null;
     const stored = restore ? null : loadDraft(key);
@@ -612,7 +625,9 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
         'div',
         { class: 'adm-local', role: 'region', 'aria-label': '이 기기에 남은 글', 'data-restore': '' },
         h('p', {}, h('span', { class: 'adm-badge adm-badge--local' }, '이 기기에 남은 글'), ` ${formatDateTime(new Date(stored.savedAt).toISOString())}에 자동 보관한 내용이 있습니다.`),
-        newerOnServer ? h('p', { class: 'adm-help' }, '그 뒤에 서버의 글이 바뀌었습니다. 이어 쓰고 저장하면 서버 내용을 덮어씁니다.') : null,
+        newerOnServer ? h('p', { class: 'adm-help' }, KEPT_TAGS.newer) : null,
+        // E-1: 다른 사람(다른 기기)이 먼저 고친 글 — 덮어쓰기 전에 다른 칸(지금 서버 / 내 글)을 보이고 고르게 한다
+        newerOnServer && reqRow ? keptDiff(keptDiffRows(reqRow, stored), centerDiff(reqRow, stored)) : null,
         h(
           'div',
           { class: 'adm-form__actions' },
@@ -628,7 +643,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
                 openEditor(row, stored, false, edit);
               },
             },
-            '이어 쓰기',
+            newerOnServer ? KEPT_TAGS.useMine : '이어 쓰기',
           ),
           h(
             'button',
@@ -644,7 +659,7 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
                 for (const url of stored.fresh) if (!inRow.has(url)) await removeMedia(ctx.supabase, url);
               },
             },
-            '버리기',
+            newerOnServer ? KEPT_TAGS.useServer : '버리기',
           ),
         ),
       );
@@ -752,6 +767,27 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     rosterLine = h('p', { class: 'adm-help', hidden: true, 'data-edit-roster-summary': '' });
     bodyArea.after(rosterLine);
     syncRoster();
+    // 내신 우수자 직접 쓰기: 명단 넣는 칸(../editor/roster-input.ts — 이름은 가린 꼴로만, 90점 미만 줄은 넣지 않음, 본문에는 명단 문법 그대로)
+    const roster = type === 'story' && categories.includes(HONOR_CATEGORY)
+      ? rosterPanel({
+          getBody: () => bodyArea.value,
+          setBody: (v) => {
+            bodyArea.value = v;
+            changed();
+          },
+        })
+      : null;
+    if (roster) {
+      form.append(roster.el);
+      const syncRosterPanel = () => {
+        const want = category?.value === HONOR_CATEGORY;
+        if (want && roster.el.hidden) roster.reload();
+        roster.el.hidden = !want;
+      };
+      roster.el.hidden = true;
+      category?.addEventListener('change', syncRosterPanel);
+      syncRosterPanel();
+    }
 
     // ── 학급개설안내: 반 목록(../editor/classes.ts). 틀을 고르면 보인다.
     let classes: ClassPanel | null = null;
@@ -1018,7 +1054,10 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     // ── 아래 고정 버튼 줄: 미리보기 + 역할 × 상태별 버튼(../review.ts postPlan) + 자동 보관 표시 + 오류
     const errorBox = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-post-error': '' });
     const autosave = h('p', { class: 'adm-autosave', 'aria-live': 'polite', 'data-autosave': '' });
-    const shown = soon ? plan.actions.filter((a) => a === 'cancel' || a === 'unpublish' || a === 'return') : plan.actions;
+    const shown0 = soon ? plan.actions.filter((a) => a === 'cancel' || a === 'unpublish' || a === 'return') : plan.actions;
+    // 수정 요청(센터 관리자의 공개 글): 글 만들기 화면의 수정 요청 걸음과 같게 고정 줄은 [미리보기] [수정 요청 보내기] 둘, [내리기]는 글 아래 따로(관리자 점검 1219 C-4)
+    const asideDown = asking && !soon && shown0.includes('unpublish');
+    const shown = asideDown ? shown0.filter((a) => a !== 'unpublish') : shown0;
     const actions = h('div', { class: 'adm-form__actions', 'data-count': String(shown.length + 1) });
     const previewBtn = h('button', { type: 'button', class: 'adm-btn', 'data-action': 'preview', onclick: () => preview() }, '미리보기');
     const buttons = [
@@ -1039,6 +1078,17 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
     const notes = h('div', { class: 'adm-post-notes', 'data-post-notes': '' }, errorBox, autosave);
     const bar = h('div', { class: 'adm-post-actions', 'data-post-actions': '' }, actions);
     form.append(notes, bar);
+    if (asideDown) {
+      form.append(
+        h(
+          'section',
+          { class: 'adm-section', 'aria-labelledby': 'post-down-h', 'data-unpublish-box': '' },
+          h('h2', { class: 'adm-h2', id: 'post-down-h' }, '내리기'),
+          h('p', { class: 'adm-help' }, '수정 요청을 보내지 않고 이 글을 방문자 화면에서 내릴 수도 있습니다.'),
+          h('button', { type: 'button', class: 'adm-btn', 'data-action': 'unpublish', onclick: () => void act('unpublish') }, ACTION_LABEL.unpublish),
+        ),
+      );
+    }
     if (row && (plan.canDelete || plan.deleteNote)) {
       form.append(
         h(
@@ -1081,7 +1131,15 @@ function mountPosts(body: HTMLElement, ctx: AdminContext, type: PostType): void 
           ),
         )
       : null;
-    body.append(head, ...[handNote, lockNote, editBox, reasonNote, oldNote, banner].filter((el): el is HTMLElement => el !== null), form);
+    // 걸음 표시(C-4): 한 장 화면이라 누르는 걸음은 아니고, 글 만들기 화면 수정 요청과 같은 이름 · 꼴로 지금 할 일을 보인다
+    const askSteps = asking
+      ? h(
+          'ol',
+          { class: 'adm-steps', 'aria-label': '공개 글 수정 요청 단계', 'data-step-nav': '' },
+          ASK_STEPS.map((label, i) => h('li', { 'data-done': false, 'aria-current': i === 0 ? 'step' : undefined }, label)),
+        )
+      : null;
+    body.append(head, ...[askSteps, handNote, lockNote, editBox, reasonNote, oldNote, banner].filter((el): el is HTMLElement => el !== null), form);
     const stopKeyboard = followKeyboard(bar);
     // 초점 받은 칸이 아래 고정 줄에 겹치지 않게(360px · 버튼 넷에서 본문 칸 아래가 가려졌다)
     const stopFocusFit = keepFocusAboveBar(form, bar);

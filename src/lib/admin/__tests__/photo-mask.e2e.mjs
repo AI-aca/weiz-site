@@ -7,7 +7,7 @@
  *    한 장 건너뛰기 → 사람 없는 사진(수업 살펴보기라 공책 한 줄 없음) → 올림. 올라간 파일 = 가린 그림(원본 바이트 아님 · 네모 자리 화소 진회색 · EXIF 없음),
  *    작은 판(.w800.) · 글의 thumb · photo_checks(사진 차례) → 순서 바꾸기 · 빼기 → 사진 수 관문(3장) → 더 올림 → 확인 요청.
  * 2. 가리기를 거치지 않은 사진이 섞인 글: 확인 요청이 막히고 그 사진 칸으로 초점 → 빼고 다시 올리면 통과.
- * 3. 원장님 확인 화면: 사진마다 작은 그림 + 배지("얼굴 n · 이름 n 가림" / "가린 곳 없음 — 선생님 확인" 먼저) · 확인 칸 없이 [공개] 막힘 →
+ * 3. 원장님 확인 화면: 사진마다 작은 그림 + 배지("얼굴 n · 이름 n 가림" / "가린 곳 없음 — 올린 관리자 확인" 먼저) · 확인 칸 없이 [공개] 막힘 →
  *    확인 칸 → 공개. 기록 없는 사진이 섞이면 공개 막힘.
  * 4. 직접 쓰기(센터 이야기, 틀 없음): 가리기 거쳐 올림 · 대표 따로 올리기 없음 · 저장 template_data.photo_checks. 공지사항은 가리기 없이 그대로.
  * 4-1. 공책 안내 한 줄(flow-fix-f 나): 학습노트 · 우수일기 글(직접 쓰기 분류 · 글 만들기 틀)에서만 얼굴 수와 관계없이 보이고, 다른 분류로 바꾸면 없음.
@@ -303,7 +303,7 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
       const b = await badges(page);
       assert.equal(b.length, 3);
       assert.match(b[0], /^(얼굴 \d+ · )?이름 1( · 자동 \d+)?$/);
-      if (auto3 === 0) assert.equal(b[1], '가린 곳 없음 — 선생님 확인');
+      if (auto3 === 0) assert.equal(b[1], '가린 곳 없음 — 올린 관리자 확인');
       assert.equal(await page.locator('.adm-photo[data-photo-check="none"]').count(), auto3 === 0 ? 1 : 0);
       await page.locator('[data-photos]').scrollIntoViewIfNeeded();
       await shot(page, `5-photos-${width}.png`);
@@ -454,7 +454,7 @@ export async function photoMaskScenarios({ scenario, newPage, ref, base }) {
         ['1', 'masked'],
         ['3', 'masked'],
       ]);
-      assert.deepEqual(await sec.locator('[data-photo-badge]').allTextContents(), ['가린 곳 없음 — 선생님 확인', '얼굴 3 · 이름 1 · 자동 2', '얼굴 5 · 자동 5']);
+      assert.deepEqual(await sec.locator('[data-photo-badge]').allTextContents(), ['가린 곳 없음 — 올린 관리자 확인', '얼굴 3 · 이름 1 · 자동 2', '얼굴 5 · 자동 5']);
       // 360 에서 한 줄 2장(그림 폭이 칸의 절반 가까이)
       const w = await sec.locator('[data-photo-open]').first().evaluate((e) => [e.getBoundingClientRect().width, e.closest('ul').getBoundingClientRect().width]);
       assert.ok(w[0] >= w[1] * 0.4, `확인 화면 그림이 작음 ${w}`);

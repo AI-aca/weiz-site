@@ -773,6 +773,17 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     margin-bottom: 12px;
   }
 
+  /* 내신 우수자 명단 넣는 칸(editor/roster-input.ts): 360px 은 이름 · 점수를 한 줄에 둘, 768px 이상은 다섯 칸 한 줄 */
+  .adm-roster__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 12px;
+  }
+
+  .adm-roster__grid > .adm-field {
+    margin-bottom: 12px;
+  }
+
   .adm-class-pick {
     min-width: 0;
     margin: 0 0 12px;
@@ -1329,6 +1340,10 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
   @media (min-width: 768px) {
     .adm-class__grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .adm-roster__grid {
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
     }
 
     .adm-class-grade,
@@ -3262,6 +3277,13 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
     color: var(--c-muted);
   }
 
+  /* 상태 줄 조각은 줄 폭을 넘지 않게(관리자 점검 1219 R-1 — 360 에서 "저장 안 됨"이 오른쪽에서 잘린 캡처, 이 환경 Chromium 에서는 재현 안 됨) */
+  .adm-status-line > * {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
   .adm-done-box {
     display: grid;
     gap: 6px;
@@ -4669,6 +4691,17 @@ const mainClass = ['adm-main', bare && 'adm-main--bare', form && 'adm-main--form
   .adm-diff {
     display: grid;
     gap: 16px;
+  }
+
+  /* 글쓰기 화면 이 기기에 남은 글 — 서버 글과 다른 곳(E-1) */
+  .adm-local .adm-diff {
+    margin: 12px 0;
+  }
+
+  .adm-diff__head {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
   }
 
   .adm-diff__row {

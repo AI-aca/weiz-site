@@ -31,7 +31,7 @@
  *   학급개설안내 · 설명회는 주요 정보 맨 위에 메모 칸과 [칸 채우기](../memo-parse.ts 규칙 읽기, AI 없음) — 채우기 계획 · 표시는 ../editor/memo-fill.ts.
  *   손으로 넣은 칸은 덮어쓰지 않고, 짐작 값은 노란 칸([맞음] 전에는 다음 걸음으로 가지 않음), [채우기 되돌리기]는 채우기 직전 값으로 한 번에.
  *   메모 글자는 화면 메모리에만 둔다(기기 보관본에는 남은 노란 칸의 칸 이름 · 값 · 짐작 종류만 — Draft.fill).
- *   학급개설안내 본문 · 사진, 설명회 끝 시각 · 신청 마감 · 정원 · 다루는 내용 · 사진은 [더 넣기]로 접는다(값이 있거나 검사에 걸리면 펼침).
+ *   학급개설안내 본문 · 사진, 설명회 끝 시각 · 신청 마감 · 다루는 내용 · 사진은 [더 넣기]로 접는다(정원은 대상 학년 아래 — 관리자 점검 1219 B-5)(값이 있거나 검사에 걸리면 펼침).
  *   학급개설안내는 같은 센터의 지난 글에서 반을 가져올 수 있다(개강일은 비움).
  * data-write-step · data-template · data-step-nav · data-write-check · data-write-done 로 시험한다(__tests__/write.e2e.mjs, 설명회 event.e2e.mjs).
  */
@@ -182,7 +182,7 @@ import { ADM_TEXT, admissionClean, admissionFields, admissionProblem, admissionR
 import type { AiRequestTemplate } from '../ai-sources';
 import { MF_TEXT, makeFromHref } from '../make-from-read';
 import { centerPhones, checkList, conceptPost, clearNameBlocked, confirmGate, nameField, nameFixText, nameHits, nameTarget, NAME_TEXT, nameUi, notNameStore, readNameFix, postCheckFields, publishCheck, verdictText, type CheckHit } from '../publish-check';
-import { DONE_TEXT, editedTime, returnedBadge, statusBadge } from '../review-ui';
+import { DONE_TEXT, SITE_TEXT, editedTime, returnedBadge, statusBadge } from '../review-ui';
 import { ACTION_LABEL, RULE_TEXT, STATUS_LABEL, nextStatus, publishedOnce, returnReason, statusOf, statusPayload } from '../review';
 import { updatePostIfSame } from '../save';
 import {
@@ -190,6 +190,7 @@ import {
   eventChanges,
   eventWithRequest,
   failKeptText,
+  keptDiffRows,
   loadEditRequest,
   mediaAfterSubmit,
   mediaAfterWithdraw,
@@ -201,6 +202,7 @@ import {
   type EditLoad,
   type EditRequest,
 } from '../edit-request';
+import { KEPT_TAGS, keptDiff } from '../editor/diff-view';
 import { PAIR_TEXT, createPair, deletePair, eventPayload, isLostRequest, loadEvent, pairErrorText, pairUpdateErrorText, previewEvent, probeEventTargetCols, setPairStatus, updatePair, hasSeatsBundle } from '../event-pair';
 import {
   EMPTY_EVENT_FORM,
@@ -258,6 +260,12 @@ export const TEMPLATE_DESC: Record<TemplateCode, string> = {
 
 const LIST_HREF: Record<PostType, string> = { notice: '/admin/notices/', story: '/admin/stories/', admission: '/admin/admission/' };
 /** 설명회·간담회 화면(?from=events 로 연 설명회 짝 글이 돌아갈 곳 — 목록 · 저장 완료 · 짝 지우기 · 불러오기 실패) */
+/** 이 기기에 남은 새 글을 서버에 임시저장하고 다른 글을 시작하는 길(C-1) */
+export const RESUME_OTHER = {
+  help: '새로 쓰는 글은 이 기기에 한 건만 남습니다. 다른 틀의 글을 쓰려면 이 글을 [서버에 두고 새 글 쓰기]로 서버에 임시저장한 뒤 시작하세요(버리지 않아도 됩니다). 임시저장한 글은 글 목록에서 다시 엽니다.',
+  button: '서버에 두고 새 글 쓰기',
+} as const;
+
 const EVENTS_HREF = '/admin/events/';
 const EVENTS_LIST_LABEL = '설명회·간담회 목록으로';
 const EVENTS_NEW_HREF = '/admin/write/?from=events&template=event_notice';
@@ -272,7 +280,7 @@ export const SWITCH_ASK = (n: number) => `가리지 않은 사진 ${n}장은 빠
 
 /** 원장님이 공개 글을 고쳐 [저장]한 뒤 안내(N2): 공개된 글의 페이지는 빌드 때 만든 정적 페이지라 사이트를 다시 빌드한 뒤 바뀐다
  *  (docs/12 "발행 후 자동 빌드" · docs/17 3절 — 자동 다시 빌드는 AUTO_DEPLOY 를 켜야 돈다). 언제 빌드되는지는 이 화면이 알 수 없어 적지 않는다. */
-export const SAVED_FIX_TEXT = '방문자 글 페이지는 사이트를 다시 빌드한 뒤 바뀝니다.';
+export const SAVED_FIX_TEXT = SITE_TEXT.later;
 
 /** 자동 보관 간격(입력이 멈춘 뒤) — 글쓰기 화면과 같다 */
 const AUTOSAVE_MS = 600;
@@ -840,7 +848,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     const keep = row ? offer(d) : true;
     const ok = keep ? saveDraft(keyNow(), d) : (clearDraft(keyNow()), false);
     storeFailed = keep && !ok;
-    autosaveText = ok ? `이 기기에 자동 보관 ${formatDateTime(new Date(d.savedAt).toISOString()).slice(-5)} · ${KEEP_NOTE} · 서버에는 저장 전` : '';
+    // 확인 요청 · 수정 요청을 보낸 뒤에는 "서버에는 저장 전"을 남기지 않는다(관리자 점검 1219 C-5)
+    autosaveText = ok && !afterRequest ? `이 기기에 자동 보관 ${formatDateTime(new Date(d.savedAt).toISOString()).slice(-5)} · ${KEEP_NOTE} · 서버에는 저장 전` : '';
     const el = root.querySelector('[data-autosave]');
     if (el) el.textContent = autosaveText;
   }
@@ -1247,7 +1256,8 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   function stepNav(): HTMLElement {
     const list = steps();
     const at = list.findIndex((s) => s.key === step);
-    const finished = afterRequest || (row !== null && statusOf(row) !== 'draft');
+    // 공개 글의 수정 요청(asking)은 보내기 전까지 마지막 걸음을 끝남으로 표시하지 않는다(관리자 점검 1219 C-6)
+    const finished = afterRequest || (row !== null && statusOf(row) !== 'draft' && !asking());
     return h(
       'ol',
       { class: 'adm-steps', 'aria-label': `${screenTitle()} 단계`, 'data-step-nav': '' },
@@ -1290,11 +1300,13 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
           ` ${formatDateTime(new Date(d.savedAt).toISOString())}에 이 기기에 자동 보관한 뒤 서버의 글이 바뀌었습니다(서버 ${formatDateTime(str(row?.updated_at))}).`,
         ),
         h('p', { class: 'adm-help' }, '어느 것으로 이어 할지 고르세요. 서버 글로 열면 이 기기에 남은 내용은 지웁니다.'),
+        // E-1: 다른 칸(지금 서버 / 내 글)을 먼저 보인다 — 수정 요청의 바뀐 곳과 같은 부품
+        row ? keptDiff(keptDiffRows(asking() && ereq ? withRequest(row, ereq) : row, d)) : null,
         h(
           'div',
           { class: 'adm-form__actions' },
           h('button', { type: 'button', class: 'adm-btn adm-btn--primary', 'data-conflict-server': '', onclick: () => void choose(false) }, '서버 글로 열기'),
-          h('button', { type: 'button', class: 'adm-btn', 'data-conflict-local': '', onclick: () => void choose(true) }, '이 기기 글로 이어 하기'),
+          h('button', { type: 'button', class: 'adm-btn', 'data-conflict-local': '', onclick: () => void choose(true) }, KEPT_TAGS.useMine),
         ),
       ),
     );
@@ -1308,23 +1320,45 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       { class: 'adm-local', role: 'region', 'aria-label': '이 기기에 남은 글', 'data-resume': '' },
       h('p', {}, h('span', { class: 'adm-badge adm-badge--local' }, '이 기기에 남은 글'), ` ${at}에 자동 보관한 내용으로 이어 합니다.`),
       newer ? h('p', { class: 'adm-help' }, '그 뒤에 서버의 글이 바뀌었습니다. 이어 쓰고 저장하면 서버 내용을 덮어씁니다.') : null,
+      // 새 글은 이 기기에 한 건만 남는다(관리자 점검 1219 C-1): 다른 틀을 쓰려고 버리지 않아도 되게, 서버에 임시저장한 뒤 새로 시작하는 길
+      row ? null : h('p', { class: 'adm-help', 'data-resume-other-help': '' }, RESUME_OTHER.help),
       h(
-        'button',
-        {
-          type: 'button',
-          class: 'adm-btn',
-          'data-resume-drop': '',
-          onclick: async () => {
-            if (!window.confirm('이 기기에 남은 내용을 버릴까요? 되돌릴 수 없습니다.')) return;
-            window.clearTimeout(timer);
-            dirty = false;
-            clearDraft(keyNow());
-            const inRow = new Set([original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url)]);
-            for (const url of fresh) if (!inRow.has(url)) await removeMedia(ctx.supabase, url);
-            location.reload();
+        'div',
+        { class: 'adm-form__actions' },
+        row || fixing()
+          ? null
+          : h(
+              'button',
+              {
+                type: 'button',
+                class: 'adm-btn',
+                'data-resume-other': '',
+                onclick: async () => {
+                  await saveDraftToServer();
+                  // 저장이 됐으면(새 글 번호가 생기고 고친 것 없음) 빈 글 만들기로. 막혔으면 그 까닭이 화면에 남는다
+                  if (row && !dirty) location.assign('/admin/write/');
+                },
+              },
+              RESUME_OTHER.button,
+            ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'adm-btn',
+            'data-resume-drop': '',
+            onclick: async () => {
+              if (!window.confirm('이 기기에 남은 내용을 버릴까요? 되돌릴 수 없습니다.')) return;
+              window.clearTimeout(timer);
+              dirty = false;
+              clearDraft(keyNow());
+              const inRow = new Set([original.cover, ...original.images.map((i) => i.url), ...original.files.map((f) => f.url)]);
+              for (const url of fresh) if (!inRow.has(url)) await removeMedia(ctx.supabase, url);
+              location.reload();
+            },
           },
-        },
-        '버리고 처음부터',
+          '버리고 처음부터',
+        ),
       ),
     );
   }
@@ -1332,7 +1366,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
   /** 아래 고정 버튼 줄(버튼만) + 바로 위 안내 · 오류 · 자동 보관 표시. 글쓰기 화면과 같은 틀(.adm-post-actions). */
   function footer(buttons: HTMLElement[], note = ''): { notes: HTMLElement; bar: HTMLElement } {
     const errorBox = h('p', { class: 'adm-form__error', role: 'alert', hidden: true, 'data-post-error': '' });
-    const autosave = h('p', { class: 'adm-autosave', 'aria-live': 'polite', 'data-autosave': '' }, autosaveText);
+    const autosave = h('p', { class: 'adm-autosave', 'aria-live': 'polite', 'data-autosave': '' }, afterRequest ? '' : autosaveText);
     const notes = h('div', { class: 'adm-post-notes', 'data-post-notes': '' }, note ? h('p', { class: 'adm-help', 'data-step-note': '' }, note) : null, errorBox, autosave);
     const bar = h('div', { class: 'adm-post-actions', 'data-post-actions': '' }, h('div', { class: 'adm-form__actions', 'data-count': String(buttons.length) }, buttons));
     return { notes, bar };
@@ -2066,7 +2100,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     });
     const aiTitle = aiTemplate(state.template) && !aiOff;
     // 입시정보는 제목 칸을 두지 않는다(필수 두 칸 + 메모만 — 제목은 AI 가 쓰고 미리보기에서 고친다)
-    if (!isAdm()) form.append(field('제목', titleId, title, isEv() ? '안내 글과 일정에 같은 제목이 쓰입니다.' : aiTitle ? AI_TEXT.titleHelp : null, !aiTitle));
+    if (!isAdm()) form.append(field('제목', titleId, title, isEv() ? '안내 글과 일정에 같은 제목이 쓰입니다.' : aiTitle ? AI_TEXT.titleHelp : null, true));
     const evFields = isEv() ? eventFields() : null;
     if (evFields) form.append(...evFields.main);
 
@@ -2232,14 +2266,14 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     if (classMore) {
       form.append(moreFold(isAdm() ? 'admission_body' : 'class_open', '본문 · 사진', Boolean(state.body.trim()) || hasPhotos || aiOff, [bodyBox.el, photos?.el ?? null]));
     } else if (evFields) {
-      // 설명회 · 간담회: 끝 시각 · 신청 마감 · 정원 · 다루는 내용 · 사진은 [더 넣기](값이 있거나 노란 칸 · 다른 값이 있으면 펼침)
-      const markOpen = (['end', 'capacity'] as const).some((k) => {
+      // 설명회 · 간담회: 끝 시각 · 신청 마감 · 다루는 내용 · 사진은 [더 넣기](값이 있거나 노란 칸 · 다른 값이 있으면 펼침). 정원은 접기 밖(B-5)
+      const markOpen = (['end'] as const).some((k) => {
         const m = fill.marks.get(eventMarkKey(k));
         const st = m ? liveState(m, eventValue(state.event, k)) : null;
         return st === 'guess' || st === 'differs';
       });
-      const evOpen = Boolean(state.event.end.trim() || state.event.apply.trim() || state.event.capacity.trim()) || topicsOf(state.templateData).some((x) => x.trim()) || hasPhotos || markOpen;
-      form.append(moreFold('event_notice', '끝 시각 · 신청 마감 · 정원 · 다루는 내용 · 사진', evOpen, [...evFields.more, topicsPanel(), photos?.el ?? null]));
+      const evOpen = Boolean(state.event.end.trim() || state.event.apply.trim()) || topicsOf(state.templateData).some((x) => x.trim()) || hasPhotos || markOpen;
+      form.append(moreFold('event_notice', '끝 시각 · 신청 마감 · 다루는 내용 · 사진', evOpen, [...evFields.more, topicsPanel(), photos?.el ?? null]));
     } else {
       form.append(photos.el);
     }
@@ -2298,7 +2332,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
     return field('종류', id, sel, null, true);
   }
 
-  /** 일정 칸: main 은 늘 보이는 칸(일시 · 장소 · 대상 학년 · 대상 덧붙이는 말 · 재원생 대상), more 는 [더 넣기] 안(끝 시각 · 신청 마감 · 정원 — W-C A5) */
+  /** 일정 칸: main 은 늘 보이는 칸(일시 · 장소 · 대상 학년 · 정원 · 대상 덧붙이는 말 · 재원생 대상), more 는 [더 넣기] 안(끝 시각 · 신청 마감 — W-C A5) */
   function eventFields(): { main: HTMLElement[]; more: HTMLElement[] } {
     type StrKey = 'kind' | 'at' | 'end' | 'apply' | 'location' | 'target' | 'capacity';
     const input = (key: StrKey, fieldKey: string, attrs: Record<string, unknown>) => {
@@ -2386,22 +2420,26 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
         marked('location', field('장소', loc.id, loc.el, `${EVENT_LIMITS.location}자까지`, false)),
         ...(lockNote ? [lockNote] : []),
         gradesPick.el,
+        // 정원은 대상 학년 바로 아래(관리자 점검 1219 B-5 — 자동 마감에 쓰이는데 [자세히] 안에 접혀 있어 놓쳤다)
+        marked('capacity', field('정원', cap.id, cap.el, capacityHelp(eventRow), false)),
         marked('target', field('대상 덧붙이는 말', target.id, target.el, `선택 · 예: 학부모 (${EVENT_LIMITS.target}자까지)`, false)),
         enrolledWrap,
       ],
       more: [
         marked('end', field('끝 시각', end.id, end.el, '같은 날 끝나는 시각. 비우면 시작 시각만 보입니다.', false)),
         field('신청 마감', apply.id, apply.el, '날짜만 고르면 그날 23:59(한국 시간)까지 받습니다. 행사 당일을 고르면 시작 시각까지 받습니다. 비우면 시작 시각까지 받습니다.', false),
-        marked('capacity', field('정원', cap.id, cap.el, capacityHelp(eventRow), false)),
       ],
     };
   }
 
-  /** 정원 칸 도움말 — 저장된 짝은 읽은 일정 줄로 묶음 SX(정원 자동 마감) 유무를 안다. 새 글은 모르므로 마감 문장을 빼고 둔다 */
+  /**
+   * 정원 칸 도움말 한 줄(관리자 점검 1219 B-5): "비우면 정원 없이 받습니다 · 넣으면 차는 순간 저절로 마감됩니다." + 방문자에게 안 보임.
+   * 묶음 SX(정원 자동 마감)는 운영 DB 에 적용됨(2026-12-18) — 새 글은 그 문장. 읽은 일정 줄에 묶음 칸이 없는 DB 면 닫히지 않는다고 적는다.
+   */
   function capacityHelp(ev: Record<string, unknown> | null): string {
-    const base = '방문자에게 보이지 않습니다. 설명회 화면에 "신청 n / 정원 m"으로 보입니다.';
-    if (!ev) return base;
-    return hasSeatsBundle(ev) ? `${base} 정원이 차면 저절로 마감됩니다.` : `${base} 정원이 차도 저절로 닫히지 않습니다.`;
+    const tail = '방문자에게는 보이지 않고, 설명회 화면에 "신청 n / 정원 m"으로 보입니다.';
+    if (ev && !hasSeatsBundle(ev)) return `비우면 정원 없이 받습니다. 넣어도 차는 순간 저절로 닫히지는 않습니다. ${tail}`;
+    return `비우면 정원 없이 받습니다 · 넣으면 차는 순간 저절로 마감됩니다. ${tail}`;
   }
 
   /** 다루는 내용(0~10줄, 줄마다 60자) — 틀 자료 template_data.topics */
@@ -4063,6 +4101,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
       ereq = again.req;
     }
     afterRequest = true;
+    autosaveText = '';
     draw();
     announcer.textContent = EDIT_TEXT.sent;
   }
@@ -4137,7 +4176,7 @@ async function mountWrite(root: HTMLElement, ctx: AdminContext, handoff?: WriteH
             published
               ? savedFix
                 ? SAVED_FIX_TEXT
-                : '사이트에 바로 보입니다.'
+                : SITE_TEXT.now
               : isEv()
                 ? `총괄 관리자가 공개하면 안내 글은 홈페이지 ${POST_TYPE_LABEL[type]}에, 일정은 설명회 목록에 함께 올라갑니다. 돌려보내면 사유와 함께 둘 다 임시저장으로 돌아옵니다.`
                 : `총괄 관리자가 공개하면 홈페이지 ${POST_TYPE_LABEL[type]}에 올라갑니다. 돌려보내면 사유와 함께 이 글이 임시저장으로 돌아옵니다.`,

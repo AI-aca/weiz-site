@@ -17,6 +17,7 @@ import type { AdminContext } from '../boot';
 import { errorText, formatDateTime, h, loadErrorText, notice, toast, uid } from '../dom';
 import { removeMedia } from '../media';
 import { openPreview } from '../editor/preview';
+import { diffBlock } from '../editor/diff-view';
 import {
   centerPhones,
   checkList,
@@ -47,7 +48,6 @@ import {
   applyEditRequest,
   eventWithRequest,
   diffRows,
-  lineMarks,
   loadEditRequest,
   loadOpenRequests,
   mediaAfterApply,
@@ -57,13 +57,11 @@ import {
   closeOnlyChange,
   loadEventLogs,
   withRequest,
-  type DiffRow,
   type EditRequest,
 } from '../edit-request';
 
 type Row = Record<string, unknown>;
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
-const KIND: Record<string, string> = { briefing: '설명회', meeting: '간담회', other: '그 밖의 행사' };
 
 /** 확인 대기 목록 위 "공개 글 수정 요청" 칸. 표가 없으면(적용 전) null 을 돌려받은 자리에 아무것도 그리지 않는다 */
 export function editRequestSection(ctx: AdminContext): HTMLElement {
@@ -221,7 +219,7 @@ export async function openEditRequest(body: HTMLElement, ctx: AdminContext, post
       'section',
       { class: 'adm-section', 'aria-labelledby': 'edit-diff-h' },
       h('h2', { class: 'adm-h2', id: 'edit-diff-h' }, `바뀐 곳 ${rows.length}곳`),
-      rows.length ? h('div', { class: 'adm-diff', 'data-edit-diff': '' }, rows.map(diffBlock)) : notice('지금 공개 글과 다른 곳이 없습니다(그 사이 같은 값으로 고쳐졌습니다). 반영해도 바뀌는 것이 없습니다.'),
+      rows.length ? h('div', { class: 'adm-diff', 'data-edit-diff': '' }, rows.map((d) => diffBlock(d))) : notice('지금 공개 글과 다른 곳이 없습니다(그 사이 같은 값으로 고쳐졌습니다). 반영해도 바뀌는 것이 없습니다.'),
     ),
     h('section', { class: 'adm-section', 'aria-labelledby': 'edit-check-h' }, h('h2', { class: 'adm-h2', id: 'edit-check-h' }, '바꾼 뒤 글 자동 검사'), report, gateBox),
     staleBox ? h('div', { class: 'adm-field', 'data-edit-stale-field': '' }, h('label', { class: 'adm-check', for: staleId }, staleBox, h('span', {}, EDIT_TEXT.staleConfirm))) : null,
@@ -358,76 +356,4 @@ async function adminNames(ctx: AdminContext, ids: (string | null)[]): Promise<Ma
 function requestLine(names: Map<string, string>, r: EditRequest): string {
   const who = (r.requested_by && names.get(r.requested_by)) || '센터 관리자';
   return `${who} · ${formatDateTime(r.requested_at)} 요청`;
-}
-
-// ── 칸 하나의 전 · 후 ─────────────────────────────────
-
-function diffBlock(d: DiffRow): HTMLElement {
-  const side = (which: 'before' | 'after', label: string, content: HTMLElement) =>
-    h('div', { class: 'adm-diff__side', 'data-side': which }, h('p', { class: 'adm-diff__tag' }, label), content);
-  const [b, a] = d.kind === 'long' ? longPair(str(d.before), str(d.after)) : [valueView(d, d.before), valueView(d, d.after)];
-  return h(
-    'section',
-    { class: 'adm-diff__row', 'data-diff': d.key },
-    h('h3', { class: 'adm-diff__label' }, d.label),
-    h('div', { class: 'adm-diff__pair' }, side('before', '지금', b), side('after', '바꾼 뒤', a)),
-  );
-}
-
-const EMPTY = '(비어 있음)';
-
-function valueView(d: DiffRow, v: unknown): HTMLElement {
-  switch (d.kind) {
-    case 'bool':
-      return h('p', {}, v === true ? '예' : '아니요');
-    case 'datetime':
-      return h('p', {}, typeof v === 'string' && v ? formatDateTime(v) : EMPTY);
-    case 'list':
-      return h('p', {}, Array.isArray(v) && v.length ? v.join(', ') : '제한 없음');
-    case 'cover':
-      return typeof v === 'string' && v ? h('img', { class: 'adm-diff__img', src: v, alt: '대표 이미지', width: 120, height: 90, loading: 'lazy' }) : h('p', {}, EMPTY);
-    case 'images': {
-      const imgs = toImages(v);
-      if (!imgs.length) return h('p', {}, '사진 없음');
-      return h(
-        'div',
-        {},
-        h('p', { class: 'adm-help' }, `사진 ${imgs.length}장`),
-        h('ul', { class: 'adm-diff__imgs' }, imgs.map((i) => h('li', {}, h('img', { class: 'adm-diff__img', src: i.thumb || i.url, alt: i.alt || '사진', width: 96, height: 72, loading: 'lazy' })))),
-      );
-    }
-    case 'files': {
-      const files = toFiles(v);
-      return files.length ? h('ul', { class: 'adm-diff__files' }, files.map((f) => h('li', {}, f.name))) : h('p', {}, '첨부 없음');
-    }
-    case 'template': {
-      const o = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
-      const topics = o && Array.isArray(o.topics) ? o.topics.filter((x): x is string => typeof x === 'string') : null;
-      if (topics) return topics.length ? h('ul', { class: 'adm-diff__files' }, topics.map((t) => h('li', {}, t))) : h('p', {}, EMPTY);
-      return h('p', {}, o ? '표 · 목록 내용이 바뀌었습니다. [바꾼 뒤 미리보기]로 확인하세요.' : EMPTY);
-    }
-    default: {
-      if (d.key === 'event.kind' && typeof v === 'string') return h('p', {}, KIND[v] ?? v);
-      if (d.key === 'event.capacity') return h('p', {}, v === null || v === '' || v === undefined ? '정원 없음' : `${v}명`);
-      const t = v === null || v === undefined ? '' : String(v);
-      return h('p', { class: 'adm-diff__text' }, t || EMPTY);
-    }
-  }
-}
-
-/** 본문: 줄마다, 지금 쪽에서 빠진 줄 · 바꾼 뒤 쪽에 새로 든 줄을 표시(글자로도 "빠짐 · 새로" — 색만으로 알리지 않는다) */
-function longPair(before: string, after: string): [HTMLElement, HTMLElement] {
-  const m = lineMarks(before, after);
-  const box = (lines: { text: string; mark: boolean }[], mark: string, cls: string) =>
-    h(
-      'div',
-      { class: 'adm-diff__long' },
-      lines.map((l) =>
-        h('p', { class: `adm-diff__line${l.mark ? ` ${cls}` : ''}`, ...(l.mark ? { 'data-mark': mark } : {}) }, l.mark ? h('span', { class: 'sr-only' }, `${mark}: `) : null, l.text || ' '),
-      ),
-    );
-  return [
-    before ? box(m.before.map((l) => ({ text: l.text, mark: l.gone })), '빠짐', 'adm-diff__line--gone') : h('p', {}, EMPTY),
-    after ? box(m.after.map((l) => ({ text: l.text, mark: l.added })), '새로', 'adm-diff__line--added') : h('p', {}, EMPTY),
-  ];
 }

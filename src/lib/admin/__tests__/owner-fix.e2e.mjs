@@ -122,7 +122,9 @@ export async function ownerFixScenarios({ scenario, newPage, ref, base }) {
       assert.equal(patch.body.template_data.events[0].title, '[가짜] 새로 고침 전 일정');
       const done = await page.locator('[data-write-done]').innerText();
       assert.match(done, /고쳐서 공개했습니다/);
-      assert.match(done, /방문자 글 페이지는 사이트를 다시 빌드한 뒤 바뀝니다\./);
+      // 쉬운 말 한 꼴(관리자 점검 1219 D-7 — "빌드" 없음)
+      assert.match(done, /방문자 화면에는 사이트를 새로 올리면 바뀝니다\(자동 반영을 켜 두면 몇 분 뒤\)\./);
+      assert.doesNotMatch(done, /빌드/);
       assert.doesNotMatch(done, /바로 보입니다/, '완료 문구가 반영 때를 지어냅니다');
       assert.deepEqual(await draftKeys(page), [], '저장 뒤 보관본이 남았습니다');
       await shot(page, `fix-owner-done-${width}.png`);

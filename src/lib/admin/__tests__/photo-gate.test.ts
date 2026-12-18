@@ -89,13 +89,13 @@ test('orderChecks: 사진 차례대로, 뺀 사진 · 겹친 줄은 버림', () 
   assert.deepEqual(orderChecks([], c), []);
 });
 
-test('badgeText: 계획서 9-3 그대로 "얼굴 3 · 이름 1 · 자동 2" · "가린 곳 없음 — 선생님 확인"', () => {
+test('badgeText: 계획서 9-3 그대로 "얼굴 3 · 이름 1 · 자동 2" · "가린 곳 없음 — 올린 관리자 확인"', () => {
   assert.equal(badgeText({ faces: 3, boxes: 1, auto: 2, none: false }), '얼굴 3 · 이름 1 · 자동 2');
   assert.equal(badgeText({ faces: 2, boxes: 0, auto: 0, none: false }), '얼굴 2', '자동 0 이면 쓰지 않음');
   assert.equal(badgeText({ faces: 0, boxes: 4, auto: 0, none: false }), '이름 4');
   assert.equal(badgeText({ faces: 5, boxes: 0, auto: 5, none: false }), '얼굴 5 · 자동 5');
   assert.equal(badgeText({ faces: 0, boxes: 0, auto: 0, none: true }), NONE_BADGE);
-  assert.equal(NONE_BADGE, '가린 곳 없음 — 선생님 확인');
+  assert.equal(NONE_BADGE, '가린 곳 없음 — 올린 관리자 확인');
 });
 
 test('작은 판 이름: 원본 옆 {uuid}.w800.확장자 · 800px 넘는 사진만 · 서버 AI 원본 꼴(uuid.webp|jpg)에 맞지 않음', () => {

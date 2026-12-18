@@ -11,12 +11,23 @@ import { NONE_BADGE, WHUB_BADGE, badgeText, readPhotoChecks } from './editor/mas
 import { bodyImageLines, whubImage } from './template-gate';
 
 /** 처리 뒤 알림 문구(버튼 동작별) */
+/**
+ * 사이트 반영 안내 말(관리자 점검 1219 D-7 — "빌드" 같은 설계 말을 쓰지 않고 한 꼴로). 실제 반영 방식:
+ *   글 목록 · 대체 주소(…/view/?no=)는 공개하는 순간 읽어 오므로 바로 보인다(now).
+ *   글 페이지 · 센터 정보는 사이트를 새로 올릴 때 바뀐다(later) — 자동 반영(rebuild-site, docs/17 3절)을 켜면 몇 분 뒤,
+ *   2026-12-17 기준 운영에는 켜지 않았다(docs/17 3절)라 "몇 분 뒤"라고 못 박지 않는다.
+ */
+export const SITE_TEXT = {
+  now: '사이트 목록에 바로 보입니다.',
+  later: '방문자 화면에는 사이트를 새로 올리면 바뀝니다(자동 반영을 켜 두면 몇 분 뒤).',
+} as const;
+
 export const DONE_TEXT: Record<PostAction, string> = {
   draft: '임시저장했습니다. 방문자에게는 보이지 않습니다.',
   request: '총괄 관리자에게 확인을 요청했습니다',
   cancel: '요청을 취소했습니다. 고친 뒤 다시 확인 요청하세요.',
   unpublish: '내렸습니다. 방문자 화면에서 빠집니다.',
-  publish: '공개했습니다. 사이트에 바로 보입니다.',
+  publish: `공개했습니다. ${SITE_TEXT.now}`,
   'fix-publish': '고쳐서 공개했습니다.',
   return: '돌려보냈습니다. 사유가 센터 관리자에게 보입니다.',
   delete: '지웠습니다.',
@@ -160,7 +171,7 @@ export interface PhotoReviewOptions {
 
 /**
  * 원장님 확인 화면의 사진 가림 칸(계획서 Kc7Lq2Wx9Tn4Rb8 9-3, PR #159 재작업): 사진 칸(images)과 본문 그림 줄(![설명](주소))을 같이 띄운다.
- * - 그림마다 크게(360 에서 한 줄 2장) + 배지: "얼굴 3 · 이름 1 · 자동 2" / "가린 곳 없음 — 선생님 확인" / "가리기 안 거침" /
+ * - 그림마다 크게(360 에서 한 줄 2장) + 배지: "얼굴 3 · 이름 1 · 자동 2" / "가린 곳 없음 — 올린 관리자 확인" / "가리기 안 거침" /
  *   "W-HUB 에서 받은 그림"(서버가 넣은 글의 exams/ 그림 — template-gate.ts whubImage).
  * - 차례: 가리기 안 거침 → 가린 곳 없음 → 가린 사진 → W-HUB 그림. 누르면 화면 안 큰 그림 창(가린 뒤 원본).
  * - "가린 곳 없음" 그림은 한 번 열어 봐야 공개된다(unopened). 가린 곳이 있는 그림은 열기를 강제하지 않는다.
