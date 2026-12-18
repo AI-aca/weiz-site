@@ -128,6 +128,8 @@ export function sourceCompare(record: ExtractRecord & { lost?: boolean }, made: 
 export const PHOTO_REVIEW_TEXT = {
   title: '사진 가림 확인',
   help: '사진마다 가린 기록입니다. "가리기 안 거침" · "가린 곳 없음" 사진이 먼저 보입니다. 그림을 누르면 크게 봅니다. "가린 곳 없음" 사진은 한 번 크게 열어 봐야 공개할 수 있습니다.',
+  /** 수정 요청 반영(openMissing): "가리기 안 거침" 옛 사진도 한 번 열어 봐야 함(PR #261 채점 권고 3) */
+  helpOpenMissing: '사진마다 가린 기록입니다. "가리기 안 거침" · "가린 곳 없음" 사진이 먼저 보입니다. 그림을 누르면 크게 봅니다. "가리기 안 거침" · "가린 곳 없음" 사진은 한 번 크게 열어 봐야 확인 · 반영할 수 있습니다.',
   confirm: '사진의 얼굴과 이름이 모두 가려진 것을 보았습니다',
   missing: '가리기 안 거침',
   open: (label: string) => `${label} 크게 보기`,
@@ -231,7 +233,7 @@ export function photoReview(
     'section',
     { class: 'adm-section', 'aria-labelledby': `${id}-h`, 'data-review-photos': '' },
     h('h2', { id: `${id}-h`, class: 'adm-h2' }, PHOTO_REVIEW_TEXT.title),
-    h('p', { class: 'adm-help' }, needsConfirm ? PHOTO_REVIEW_TEXT.help : PHOTO_REVIEW_TEXT.whubOnly),
+    h('p', { class: 'adm-help' }, needsConfirm ? (opts.openMissing ? PHOTO_REVIEW_TEXT.helpOpenMissing : PHOTO_REVIEW_TEXT.help) : PHOTO_REVIEW_TEXT.whubOnly),
     h(
       'ul',
       { class: 'adm-photo-review' },

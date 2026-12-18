@@ -458,6 +458,7 @@ export async function editRequestScenarios({ scenario, newPage, ref, base }) {
     assert.equal(await page.locator('[data-photo-seen]').isChecked(), false, '열어 보지 않고 확인 칸이 표시됨');
     assert.equal(await page.locator('[data-photo-seen-hint]').textContent(), '"가리기 안 거침" 사진은 한 번 크게 열어 본 뒤 확인할 수 있습니다: [이미지 1]. 그림을 눌러 확인해 주세요.');
     await shot(page, 'p6-old-story-unopened-360');
+    assert.match(await page.locator('[data-review-photos] > .adm-help').first().textContent(), /"가리기 안 거침" · "가린 곳 없음" 사진은 한 번 크게 열어 봐야 확인 · 반영할 수 있습니다/);
     await page.locator('[data-photo-open="1"]').click();
     await page.locator('[data-photo-big][open]').waitFor();
     await page.locator('[data-photo-big-close]').click();
