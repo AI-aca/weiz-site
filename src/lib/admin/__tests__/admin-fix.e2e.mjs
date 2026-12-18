@@ -3,6 +3,8 @@
  * 이름 · 학교는 모두 지어낸 [가짜].
  *
  * - X2 내신 우수자 글의 본문 표 명단: 실명 · 90점 미만 줄이 있으면 [확인 요청] 막힘(글 저장 없음)
+ * - X2 첫 줄(머리 줄 자리)에 학생을 적은 표(PR #266 채점 막는 문제 1): 네 길 — 운영실 [확인 요청] · 총괄 글 화면 [공개] ·
+ *   총괄 확인 대기 [공개] · 수정 요청 보내기 · 총괄 [반영] — 모두 막힘(쓰기 · 함수 부름 없음, 알림에 실명 없음)
  * - X1 내신 우수자 직접 쓰기 명단 칸: 이름은 넣는 순간 가린 꼴 · 90점 미만 줄은 그 줄에서 알림 · 엑셀 붙여넣기 · 본문은 명단 문법 · 보내는 값에 실명 없음
  * - C-3 글 만들기 제목 칸은 처음부터 (필수) · R-1 360 상태 줄이 화면 밖으로 넘치지 않음
  * - E-1 이 기기에 남은 글이 서버 글과 다르면 다른 칸(지금 서버 / 내 글)을 보이고 고르게
@@ -15,7 +17,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { MANAGER, ROOT, checkScreen, mock } from './mock.mjs';
+import { MANAGER, OWNER, ROOT, checkScreen, mock } from './mock.mjs';
 import { tables as auditTables } from '../../../../scripts/admin-audit/screens.mjs';
 import { EV, NP } from './event.e2e.mjs';
 
@@ -25,7 +27,7 @@ async function shot(page, name) {
   await page.screenshot({ path: path.join(OUT, `fix1-${name}.png`), fullPage: true });
   await page.evaluate(() => document.querySelector('[data-post-actions]')?.style.removeProperty('position'));
 }
-const writes = (log, table = 'posts') => log.filter((l) => l.table === table && l.method !== 'GET');
+const writes = (log, table = 'posts') => log.filter((l) => l.table === table && l.method !== 'GET' && l.method !== 'HEAD');
 const DRAFT = 'weiz.admin.draft';
 
 /** 버튼을 누르고(대괄호 글자 확인이 나오면 한 번 더) 오류 또는 끝을 기다린다 */
@@ -48,7 +50,119 @@ async function openHonor(page, base) {
   await page.locator('[data-consent] input[type="checkbox"]').check();
 }
 
+/** 머리 칸 없이 학생 줄부터 쓴 표(본문 문법은 첫 줄을 머리 줄로 그린다) — 채점 고정 묶음 ④-가 */
+const HEADLESS = '[가짜] 2학기 내신 우수자입니다.\n\n| 김민수 | [가짜]중 | 2 | 85 |\n| --- | --- | --- | --- |';
+/** 내신 우수자 글 한 줄(동의 확인됨) */
+const honorRow = (id, status, o = {}) => ({
+  id, type: 'story', center_id: 'songdo', category: '내신 우수자', title: '[가짜] 2학기 내신 우수자', summary: '[가짜] 요약입니다.', body: HEADLESS,
+  cover_url: null, images: [], attachments: [], pinned: false, consent_confirmed: true, template: null, template_data: null, event_id: null, status,
+  published_at: status === 'published' ? '2026-12-01T00:00:00Z' : null, requested_at: status === 'pending' ? '2026-12-06T01:00:00Z' : null,
+  requested_by: MANAGER.id, author_id: MANAGER.id, reviewed_at: status === 'published' ? '2026-12-01T00:00:00Z' : null, return_reason: null,
+  created_at: '2026-11-30T00:00:00Z', updated_at: '2026-12-06T00:00:00Z', ...o,
+});
+const rpcCalls = (log, fn) => log.filter((l) => l.method === 'POST' && l.table === fn);
+/** 막혔는지: 오류 줄에 막은 까닭 · 실명 없음 */
+async function assertBlocked(page, sel, label) {
+  const err = page.locator(`${sel}:not([hidden])`);
+  await err.waitFor();
+  const said = await err.innerText();
+  assert.match(said, /가리지 않은 이름|90점 미만/, `${label}: 막은 까닭이 다릅니다 — ${said}`);
+  assert.doesNotMatch(said, /김민수/, `${label}: 알림에 실명을 적었습니다`);
+}
+
 export async function adminFixScenarios({ scenario, newPage, ref, base }) {
+  // ── 막는 문제 1: 첫 줄에 학생을 적은 표 — 네 길 모두
+  for (const width of [360, 1280]) {
+    await scenario(`점검1219 X2 첫 줄 학생 표 ${width}px 길1 운영실 [확인 요청] 막힘(막는 문제 1)`, async () => {
+      const page = await newPage(width);
+      const log = await mock(page, ref, { admin: MANAGER, tables: auditTables(), keepInserts: true });
+      await openHonor(page, base);
+      await page.locator('[data-field="body"]').fill(HEADLESS);
+      for (let i = 0; i < 2; i += 1) {
+        await page.locator('[data-post-actions] [data-action="request"]').click();
+        await assertBlocked(page, '[data-post-error]', '확인 요청');
+      }
+      await page.waitForTimeout(300);
+      assert.equal(writes(log).length, 0, '첫 줄에 실명 · 85점을 적은 글이 저장되었습니다');
+      await shot(page, `x2-headless-request-${width}`);
+    });
+  }
+
+  await scenario('점검1219 X2 첫 줄 학생 표 360px 길2 총괄 글 화면 [공개] 막힘(막는 문제 1)', async () => {
+    const page = await newPage(360);
+    const t = auditTables();
+    t.posts.push(honorRow(61, 'pending'));
+    const log = await mock(page, ref, { admin: OWNER, tables: t });
+    await page.goto(`${base}/admin/stories/#edit-61`);
+    const pub = page.locator('[data-post-actions] [data-action="publish"]');
+    await pub.waitFor();
+    for (let i = 0; i < 2; i += 1) {
+      await pub.click();
+      await assertBlocked(page, '[data-post-error]', '총괄 글 화면 공개');
+    }
+    await page.waitForTimeout(300);
+    assert.equal(writes(log).length, 0, `총괄 [공개]가 지나갔습니다 ${JSON.stringify(writes(log))}`);
+    assert.equal(t.posts.find((x) => x.id === 61).status, 'pending');
+  });
+
+  await scenario('점검1219 X2 첫 줄 학생 표 360px 길3 총괄 확인 대기 [공개] 막힘(막는 문제 1)', async () => {
+    const page = await newPage(360);
+    const t = auditTables();
+    t.posts.push(honorRow(61, 'pending'));
+    const log = await mock(page, ref, { admin: OWNER, tables: t });
+    await page.goto(`${base}/admin/review/#post-61`);
+    await page.locator('[data-review-check] [data-publish-check="blocked"]').waitFor();
+    const pub = page.getByRole('button', { name: '공개', exact: true });
+    for (let i = 0; i < 2; i += 1) {
+      await pub.click();
+      await assertBlocked(page, '[data-post-error]', '확인 대기 공개');
+    }
+    await page.waitForTimeout(300);
+    assert.equal(writes(log).length, 0, `확인 대기 [공개]가 지나갔습니다 ${JSON.stringify(writes(log))}`);
+    await shot(page, 'x2-headless-review-360');
+  });
+
+  await scenario('점검1219 X2 첫 줄 학생 표 360px 길4 센터 관리자 수정 요청 보내기 막힘(막는 문제 1)', async () => {
+    const page = await newPage(360);
+    const t = auditTables();
+    t.posts.push(honorRow(62, 'published', { body: '[가짜] 2학기 내신 우수자입니다.' }));
+    t.post_edit_requests = [];
+    const log = await mock(page, ref, { admin: MANAGER, tables: t });
+    await page.goto(`${base}/admin/stories/#edit-62`);
+    await page.locator('[data-action="edit-request"]').waitFor();
+    await page.locator('[data-field="body"]').fill(HEADLESS);
+    for (let i = 0; i < 2; i += 1) {
+      await page.locator('[data-action="edit-request"]').click();
+      await assertBlocked(page, '[data-post-error]', '수정 요청 보내기');
+    }
+    await page.waitForTimeout(300);
+    assert.equal(rpcCalls(log, 'post_edit_request_submit').length, 0, '실명이 든 수정 요청을 보냈습니다');
+  });
+
+  await scenario('점검1219 X2 첫 줄 학생 표 360px 길4 총괄 수정 요청 [반영] 막힘(막는 문제 1)', async () => {
+    const page = await newPage(360);
+    const t = auditTables();
+    t.posts.push(honorRow(62, 'published', { body: '[가짜] 2학기 내신 우수자입니다.' }));
+    t.post_edit_requests = [{
+      post_id: 62, status: 'open', post_values: { body: HEADLESS }, event_values: null, base_updated_at: '2026-12-06T00:00:00Z', base_event_updated_at: null,
+      requested_by: MANAGER.id, requested_at: '2026-12-06T03:00:00Z', return_reason: null, reviewed_at: null, updated_at: '2026-12-06T03:00:00Z',
+    }];
+    const log = await mock(page, ref, { admin: OWNER, tables: t });
+    await page.goto(`${base}/admin/review/#edit-62`);
+    await page.locator('[data-edit-check="hits"]').waitFor();
+    for (let i = 0; i < 2; i += 1) {
+      await page.locator('[data-action="edit-apply"]').click();
+      await page.locator('[data-edit-error]:not([hidden])').waitFor();
+      await page.waitForTimeout(200);
+    }
+    const said = await page.locator('[data-edit-error]').innerText();
+    assert.match(said, /가리지 않은 이름|90점 미만/, said);
+    assert.doesNotMatch(said, /김민수/);
+    assert.equal(rpcCalls(log, 'post_edit_request_apply').length, 0, '실명이 든 수정 요청을 반영했습니다');
+    assert.equal(t.posts.find((x) => x.id === 62).body, '[가짜] 2학기 내신 우수자입니다.');
+    await shot(page, 'x2-headless-apply-360');
+  });
+
   for (const width of [360, 1280]) {
     await scenario(`점검1219 X2 ${width}px: 내신 우수자 본문 표에 실명 · 85점 줄 → [확인 요청] 막힘 · 글 저장 없음`, async () => {
       const page = await newPage(width);
@@ -113,7 +227,8 @@ export async function adminFixScenarios({ scenario, newPage, ref, base }) {
     assert.doesNotMatch(sent, /김민수|이도윤|박서연/, '보낸 값에 실명이 있습니다');
   });
 
-  await scenario('점검1219 C-3 · R-1 360px: 글 만들기 제목 칸 (필수) · 상태 줄이 화면 밖으로 넘치지 않음', async () => {
+  // R-1 단언(상태 줄 넘침)은 이 환경에서 재현되지 않아 고치기 전 코드에서도 통과한다(회귀를 잡지 못함 — 방지 CSS 확인용). 이 시나리오가 옛 코드에서 떨어지는 것은 C-3 단언 때문
+  await scenario('점검1219 C-3 · R-1 360px: 글 만들기 제목 칸 (필수) · 상태 줄이 화면 밖으로 넘치지 않음(R-1 은 옛 코드에서도 통과 — 재현 안 됨)', async () => {
     const page = await newPage(360);
     await mock(page, ref, { admin: MANAGER, tables: auditTables() });
     await page.goto(`${base}/admin/write/?from=story`);
