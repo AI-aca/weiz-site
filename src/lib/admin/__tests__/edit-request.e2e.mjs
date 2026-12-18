@@ -414,4 +414,118 @@ export async function editRequestScenarios({ scenario, newPage, ref, base }) {
     assert.equal(rpcs(log, 'post_edit_request_apply').length, 0);
     await shot(op, 'fix1-paused-owner-360');
   });
+  // ── PR #259 재채점 권고(polish-6) ────────────────────────────────
+  await scenario('묶음 ER 권고 3 센터 관리자 360px: 공지 수정 요청 보내기가 실패하고 기기 보관도 못 했으면 "이 기기에 남아 있습니다"라고 하지 않음', async () => {
+    const t = bundleTables([]);
+    const page = await newPage(360);
+    // 이 기기 보관(글 보관본)만 실패하게 — 로그인 정보 등 다른 저장은 그대로
+    await page.addInitScript(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (k, v) {
+        if (String(k).startsWith('weiz.admin.draft')) throw new DOMException('full', 'QuotaExceededError');
+        return set.call(this, k, v);
+      };
+    });
+    const log = await mock(page, ref, { admin: MANAGER, tables: t });
+    await page.goto(`${base}/admin/notices/#edit-13`);
+    await page.locator('[data-edit-box="none"]').waitFor();
+    await page.getByLabel('제목').fill(NEW_TITLE);
+    // 그 사이 다른 기기에서 요청이 생김 → 보내기 실패
+    t.post_edit_requests.push(request({ post_values: { title: '[가짜] 다른 기기 제목' }, updated_at: '2026-12-06T05:00:00Z' }));
+    await page.locator('[data-action="edit-request"]').click();
+    await page.locator('[data-post-error]:not([hidden])').waitFor();
+    const msg = await page.locator('[data-post-error]').textContent();
+    assert.doesNotMatch(msg, /이 기기에 남아 있습니다/, '보관하지 못했는데 이 기기에 남아 있다고 합니다');
+    assert.match(msg, /이 기기에 보관하지 못했습니다/);
+    assert.equal(rpcs(log, 'post_edit_request_submit').length, 1);
+    await shot(page, 'p6-notkept-360');
+  });
+
+  await scenario('묶음 ER 권고 6 총괄 360px: 가림 기록 없이 공개된 옛 센터 이야기 사진은 제목만 고친 요청을 막지 않음(사진 확인 칸을 보고 반영)', async () => {
+    const OLD = 'https://example.invalid/old-story.webp';
+    const t = bundleTables([request({ post_id: 21, post_values: { title: '[가짜] 이야기 고친 제목' } })]);
+    Object.assign(t.posts.find((p) => p.id === 21), { images: [{ url: OLD, alt: '수업' }], cover_url: OLD, body: `[가짜] 본문입니다.\n![수업](${OLD})`, template_data: null });
+    const { page, log } = await owner(360, t);
+    await page.goto(`${base}/admin/review/#edit-21`);
+    await page.locator('[data-edit-gates="ok"]').waitFor();
+    await page.locator('[data-review-photos]').waitFor();
+    await shot(page, 'p6-old-story-360');
+    await page.locator('[data-photo-seen]').check();
+    await applyTwice(page);
+    assert.equal(rpcs(log, 'post_edit_request_apply').length, 1, '옛 사진 글의 요청을 반영하지 못했습니다');
+    await page.getByText('반영했습니다. 공개 글이 바뀌었습니다.').waitFor();
+    assert.equal(t.posts.find((p) => p.id === 21).title, '[가짜] 이야기 고친 제목');
+  });
+
+  await scenario('묶음 ER 권고 6 총괄 360px: 옛 이야기라도 요청에 새로 넣은 사진은 가림 기록이 없으면 그대로 막힘', async () => {
+    const OLD = 'https://example.invalid/old-story.webp';
+    const t = bundleTables([request({ post_id: 21, post_values: { images: [{ url: OLD, alt: '수업' }, { url: 'https://example.invalid/raw-new.webp', alt: '새' }] } })]);
+    Object.assign(t.posts.find((p) => p.id === 21), { images: [{ url: OLD, alt: '수업' }], template_data: null });
+    const { page, log } = await owner(360, t);
+    await page.goto(`${base}/admin/review/#edit-21`);
+    await page.locator('[data-edit-gates="bad"]').waitFor();
+    assert.match(await page.locator('[data-edit-gates]').textContent(), /이미지 2/);
+    assert.equal(rpcs(log, 'post_edit_request_apply').length, 0);
+  });
+
+  const eventAsk = (o = {}) => {
+    const t = bundleTables([request({ post_id: 801, post_values: {}, event_values: { location: '가짜 시험 5층 강의실' }, base_updated_at: '2026-12-05T00:00:00Z', base_event_updated_at: '2026-12-05T00:00:00Z' })]);
+    t.posts = [NP({ status: 'published', published_at: '2026-12-04T00:00:00Z' })];
+    t.events = [EV({ status: 'published', is_visible: true, published_at: '2026-12-04T00:00:00Z', ...o })];
+    t.audit_logs = [];
+    return t;
+  };
+
+  await scenario('묶음 ER 권고 1 총괄 360px: 요청 뒤 일정 마감만 했으면 "요청 뒤 바뀜" 확인 없이 반영(목록 카드도 표시 없음)', async () => {
+    const t = eventAsk({ is_closed: true, closed_at: '2026-12-06T02:00:00Z', closed_reason: 'manual', updated_at: '2026-12-06T02:00:00Z' });
+    t.audit_logs.push({ id: 1, target_type: 'events', target_id: 'ev-a', action: 'event.close', created_at: '2026-12-06T02:00:00Z', meta: { fields: ['closed_reason', 'is_closed'] } });
+    const { page, log } = await owner(360, t);
+    await page.goto(`${base}/admin/review/`);
+    await page.locator('[data-edit-item="801"]').waitFor();
+    assert.doesNotMatch(await page.locator('[data-edit-item="801"] [data-edit-from]').textContent(), /요청 뒤 공개 글이 바뀜/, '마감만 했는데 목록이 바뀜이라고 합니다');
+    await page.goto(`${base}/admin/review/#edit-801`);
+    await page.locator('[data-edit-close-only]').waitFor();
+    assert.equal(await page.locator('[data-edit-stale], [data-edit-stale-ok]').count(), 0, '마감만 했는데 "요청 뒤 바뀜" 확인을 묻습니다');
+    await shot(page, 'p6-close-only-360');
+    await page.locator('[data-action="edit-apply"]').click();
+    await page.getByText('반영했습니다. 공개 글이 바뀌었습니다.').waitFor();
+    const call = rpcs(log, 'post_edit_request_apply')[0].body;
+    assert.equal(call.p_event_updated_at, '2026-12-06T02:00:00Z');
+    assert.equal(call.p_stale_ok, true, '일정 시각이 바뀐 반영은 DB 가 "다시 보았음"을 받아야 합니다');
+    assert.equal(t.events[0].location, '가짜 시험 5층 강의실');
+    assert.equal(t.events[0].is_closed, true, '마감이 풀렸습니다');
+  });
+
+  await scenario('묶음 ER 권고 1 총괄 360px: 방문자 신청으로 정원이 차 자동 마감된 것(기록 없음)도 마감뿐으로 봄', async () => {
+    const t = eventAsk({ is_closed: true, closed_at: '2026-12-06T02:00:00Z', closed_reason: 'full', updated_at: '2026-12-06T02:00:00Z' });
+    const { page } = await owner(360, t);
+    await page.goto(`${base}/admin/review/#edit-801`);
+    await page.locator('[data-edit-close-only]').waitFor();
+    assert.equal(await page.locator('[data-edit-stale-ok]').count(), 0);
+  });
+
+  await scenario('묶음 ER 권고 1 · 2 총괄 360px: 마감 뒤 일정 내용(장소)을 고쳤으면 그대로 확인을 묻고, 목록 카드에도 "요청 뒤 공개 글이 바뀜"', async () => {
+    const t = eventAsk({ location: '가짜 시험 4층 강의실', updated_at: '2026-12-06T03:00:00Z' });
+    t.audit_logs.push(
+      { id: 1, target_type: 'events', target_id: 'ev-a', action: 'event.close', created_at: '2026-12-06T02:00:00Z', meta: { fields: ['is_closed'] } },
+      { id: 2, target_type: 'events', target_id: 'ev-a', action: 'event.update', created_at: '2026-12-06T03:00:00Z', meta: { fields: ['location'] } },
+    );
+    const { page } = await owner(360, t);
+    await page.goto(`${base}/admin/review/`);
+    await page.locator('[data-edit-item="801"]').waitFor();
+    assert.match(await page.locator('[data-edit-item="801"] [data-edit-from]').textContent(), /요청 뒤 공개 글이 바뀜/, '일정만 바뀐 요청을 목록이 표시하지 않습니다');
+    await shot(page, 'p6-list-event-stale-360');
+    await page.goto(`${base}/admin/review/#edit-801`);
+    await page.locator('[data-edit-stale]').waitFor();
+    assert.equal(await page.locator('[data-edit-close-only]').count(), 0);
+  });
+
+  await scenario('묶음 ER 권고 1 총괄 360px: 활동 기록을 못 읽으면 마감뿐인지 모르므로 확인을 물음(안전한 쪽)', async () => {
+    const t = eventAsk({ is_closed: true, closed_at: '2026-12-06T02:00:00Z', closed_reason: 'manual', updated_at: '2026-12-06T02:00:00Z' });
+    const { page } = await owner(360, t);
+    await page.route(/\/rest\/v1\/audit_logs/, (route) => route.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' }, json: { code: 'XX000', message: 'boom' } }));
+    await page.goto(`${base}/admin/review/#edit-801`);
+    await page.locator('[data-edit-stale]').waitFor();
+    assert.equal(await page.locator('[data-edit-stale-ok]').count(), 1);
+  });
 }

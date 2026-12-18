@@ -6,7 +6,7 @@
 --   ** 2026-12-18 고침(운영 DB 적용됨 — 2026-12-18 03:38(원장님 승인, 총괄 적용 — audit-logs.sql 다시 실행 → inquiries-hide.sql → inquiries-delete.sql 순서, 시험 셋 모두 mismatches=0, 적용 뒤 확인 통과)): audit_row_change 에 예약 숨기기 · 다시 보이기 줄(inquiry.hide · inquiry.unhide — 묶음 HV supabase/inquiries-hide.sql 의
 --     hidden_at 칸)을 더했다. 묶음 HV 를 적용하기 전에 이 파일을 한 번 더 실행한다(다시 실행해도 안전 —
 --     순서는 docs/07 "예약 숨기기 · 완전 삭제 SQL 적용 순서" 3번). 칸이 없는 DB 에서는 새 줄이 걸리지 않아 지금과 같다. **
---   ** 2026-12-18 고침 2(운영 DB 미적용 — 묶음 SX supabase/seats-export.sql 적용 차례 1 · 2): audit_row_change 의 예약 상태 글에 불참(no_show),
+--   ** 2026-12-18 고침 2(2026-12-18 운영 DB 적용됨(시험 줄: AUDIT_LOGS_TEST total=75 mismatches=0, SEATS_EXPORT_TEST total=95 mismatches=0, EDIT_REQUESTS_TEST total=108 mismatches=0) — audit-logs.sql 다시 실행, 묶음 SX supabase/seats-export.sql 적용 차례 1 · 2): audit_row_change 의 예약 상태 글에 불참(no_show),
 --     일정 마감 줄에 "정원이 차서 자동 마감"(event.autoclose — 묶음 SX 의 closed_reason = 'full')을 더했다. 칸 · 값이 없는 DB 에서는 지금과 같은 기록. **
 --   선행: 묶음 GA(supabase/google-auth.sql — is_owner() 의 is_active 0초 차단)를 먼저 적용한다.
 --   시험: supabase/tests/audit-logs-test.sql(이 묶음 본문 + 시험 + 되돌림 본문을 한 거래로, 끝은 rollback — DB 에 남는 것 없음).

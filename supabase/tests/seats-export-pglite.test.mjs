@@ -85,7 +85,7 @@ test('시험 SQL 의 본문 · 되돌림 본문이 seats-export.sql · seats-exp
   ]) {
     assert.equal(between(TEST, s, e, 'seats-export-test.sql 되돌림'), REVERT, s.trim());
   }
-  assert.ok(APPLY.includes('** 운영 DB 미적용. 총괄이 원장님 승인 뒤 적용한다. **'));
+  assert.ok(APPLY.includes('** 2026-12-18 운영 DB 적용됨(시험 줄: AUDIT_LOGS_TEST total=75 mismatches=0, SEATS_EXPORT_TEST total=95 mismatches=0, EDIT_REQUESTS_TEST total=108 mismatches=0). **'), '머리말: 운영 DB 적용 기록(시험 줄)');
   assert.ok(APPLY.includes(`"SEATS_EXPORT_TEST total=${TOTAL} mismatches=0"`), '머리말의 시험 건수가 이 시험과 같다');
 });
 

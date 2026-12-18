@@ -11,7 +11,7 @@
 
 - 모바일 기본 CSS + `@media (min-width: 768px)`, `@media (min-width: 1024px)`로 확장
 - `100vh` 대신 `100svh`/`100dvh` (주소창 높이 변화 대응)
-- 하단 고정 바는 `padding-bottom: env(safe-area-inset-bottom)`, 본문 마지막에 바 높이만큼 여백
+- 하단 고정 바는 `padding-bottom: env(safe-area-inset-bottom)`, 본문 마지막에 바 높이만큼 여백 (`/reserve/` 는 바를 고정하지 않고 페이지 끝에 둔다 — docs/03 "하단 고정 바" 예외, 총괄 결정 2026-12-18)
 - `<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">` — `maximum-scale`, `user-scalable=no` **금지**
 - 가로 스크롤 영역(칩, 후기)은 `overscroll-behavior-x: contain`, 스크롤바 숨김, 끝에 다음 카드가 살짝 보이게(82%)
 

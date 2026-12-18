@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  closeOnlyChange,
   countOpenRequests,
   diffRows,
   eventChanges,
@@ -157,4 +158,27 @@ test('묶음 적용 전 DB 의 오류(표 · 함수 없음)만 꺼짐으로 본�
   assert.equal(r?.status, 'returned');
   assert.equal(r?.event_values, null, '배열은 일정 칸으로 받지 않는다');
   assert.equal(r?.return_reason, '줄여 주세요');
+});
+
+test('closeOnlyChange: 요청 뒤 일정 마감 · 마감 풀기만 했으면 true(PR #259 재채점 권고 1), 내용 고침 · 모르는 변화 · 기록 못 읽음은 false', () => {
+  const base = '2026-12-18T01:00:00+00:00';
+  const r = req({ base_event_updated_at: base });
+  const at = '2026-12-18T02:00:00+00:00';
+  const ev = (o: Record<string, unknown> = {}) => ({ ...EVENT, updated_at: at, is_closed: true, closed_reason: 'manual', closed_at: at, ...o });
+  const log = (action: string, created_at = at, fields: string[] = ['is_closed']) => ({ target_id: 'e1', action, created_at, meta: { fields } });
+  assert.equal(closeOnlyChange(POST, r, ev(), [log('event.close')]), true, '마감');
+  assert.equal(closeOnlyChange(POST, r, ev({ is_closed: false, closed_at: null, closed_reason: null }), [log('event.close', '2026-12-18T01:30:00+00:00'), log('event.reopen')]), true, '마감 뒤 풀기');
+  assert.equal(closeOnlyChange(POST, r, ev({ closed_reason: 'full' }), []), true, '방문자 신청으로 정원 자동 마감(기록 없음)');
+  assert.equal(closeOnlyChange(POST, r, ev(), [log('event.update', at, ['closed_reason', 'is_closed'])]), true, '마감 칸만 바뀐 고침 기록');
+  // 내용이 바뀜
+  assert.equal(closeOnlyChange(POST, r, ev(), [log('event.close', '2026-12-18T01:30:00+00:00'), log('event.update', at, ['location'])]), false, '마감 뒤 장소 고침');
+  assert.equal(closeOnlyChange(POST, r, ev(), [log('event.update', '2026-12-18T01:30:00+00:00', ['location']), log('event.close')]), false, '장소 고친 뒤 마감');
+  assert.equal(closeOnlyChange(POST, r, ev(), [log('event.unpublish')]), false, '내림 · 다시 공개');
+  // 설명되지 않는 변화 · 기록 못 읽음 · 글도 바뀜 · 일정 시각 그대로
+  assert.equal(closeOnlyChange(POST, r, ev({ closed_at: null, is_closed: false }), []), false, '기록 없는 변화(자동 마감 아님)');
+  assert.equal(closeOnlyChange(POST, r, ev(), null), false, '기록을 못 읽음');
+  assert.equal(closeOnlyChange({ ...POST, updated_at: at }, r, ev(), [log('event.close')]), false, '글도 바뀜');
+  assert.equal(closeOnlyChange(POST, r, ev({ updated_at: base }), []), false, '일정 시각 그대로(바뀐 것 없음)');
+  assert.equal(closeOnlyChange(POST, r, null, []), false, '일정 없는 글');
+  assert.equal(closeOnlyChange(POST, r, ev(), [{ ...log('event.close'), target_id: 'other' }]), false, '다른 일정의 기록은 설명이 안 됨');
 });

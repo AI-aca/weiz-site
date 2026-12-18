@@ -267,13 +267,17 @@ export function syncSchedule(form: HTMLFormElement, center: ScheduleCenter | und
 /**
  * 보내기 때 날짜 칸 오류가 날짜 칸 아래 안내([data-day-hint] — 일요일 · 쉬는 날 · 고를 시간 없음)와 같은 말이면 오류 상자를 숨긴다
  * (같은 문장이 두 번 나오지 않게 — 운영 점검 live-1218d 고칠 것 1). 칸은 aria-invalid 그대로 두고, 안내 줄을 aria-describedby 로 읽는다.
+ * 숨길 때 글자도 비운다: aria-describedby 로 직접 가리킨 요소는 hidden 이어도 그 글자가 칸 설명에 들어가 화면 읽기가 같은 말을 두 번 읽는다(PR #258 채점 고칠 것 1).
  * 오류 상자를 그린 뒤(showErrors) 부른다. 안내 줄이 같은 말이 아니면 오류 상자를 그대로 둔다.
  */
 export function quietDayError(form: HTMLFormElement): void {
   const box = form.querySelector<HTMLElement>('[data-error-for="preferred_date"]');
   const text = box?.querySelector('[data-error-text]')?.textContent?.trim() ?? '';
   const hint = form.querySelector<HTMLElement>('[data-day-hint]')?.textContent?.trim() ?? '';
-  if (box && !box.hidden && text && hint.startsWith(text)) box.hidden = true;
+  if (box && !box.hidden && text && hint.startsWith(text)) {
+    box.hidden = true;
+    box.querySelector('[data-error-text]')?.replaceChildren();
+  }
 }
 
 // ── 접수 요약 ────────────────────────────────────────────

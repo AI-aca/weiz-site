@@ -1,7 +1,7 @@
 -- =====================================================================
 -- 묶음 ER — 공개된 글의 "수정 요청"(Item 166, 원장님 결정 2026-12-18 "글은 그대로 보이고 수정 요청 → 총괄 확인 뒤 바뀜").
 --
--- ** 운영 DB 미적용. 총괄이 원장님께 여쭌 뒤 적용한다. **
+-- ** 2026-12-18 운영 DB 적용됨(시험 줄: AUDIT_LOGS_TEST total=75 mismatches=0, SEATS_EXPORT_TEST total=95 mismatches=0, EDIT_REQUESTS_TEST total=108 mismatches=0). **
 --   센터 관리자가 공개된 글(공지사항 · 센터 이야기 · 설명회·간담회 안내 글과 그 일정)을 고쳐 보내면
 --     * 방문자에게는 고치기 전 글이 그대로 보인다(posts · events 는 바뀌지 않는다).
 --     * 고친 내용은 이 표(post_edit_requests)에 "수정 요청"으로 따로 저장된다 — 글 하나에 요청 하나(post_id 가 기본 키).
@@ -36,7 +36,7 @@
 --        post.edit_apply(반영) 한 줄씩. 반영하면 글 · 일정이 바뀐 줄(post.update · event.update — audit_row_change)도 함께 남는다.
 --        요약은 글 갈래 + 제목 60자, meta 는 바뀐 칸 이름만(사유 · 본문 원문은 적지 않는다).
 -- 바꾸지 않는 것: posts · events 표 · 칸 · 제약 · 트리거(posts_guard · events_guard · event_pair_check 포함) · 정책 · 방문자 칸 권한,
---   can_manage() · is_owner() · audit_log_write · event_notice_*, 보관함 정책. 이 묶음을 넣기 전(지금 운영) 화면은 표가 없음(PGRST205)을 보고 지금처럼 움직인다.
+--   can_manage() · is_owner() · audit_log_write · event_notice_*, 보관함 정책. 이 묶음을 넣기 전(2026-12-18 적용 전 운영) 화면은 표가 없음(PGRST205)을 보고 지금처럼 움직인다.
 --
 -- 적용 차례(총괄 — [시험]은 저장하지 않고 [적용]만 운영을 바꾼다. mismatches 가 0 이 아니면 멈춘다):
 --   1. [시험] supabase/tests/edit-requests-test.sql → "EDIT_REQUESTS_TEST total=108 mismatches=0"(이 묶음 본문 + 시험 + 되돌림을 한 거래로, 끝은 rollback)

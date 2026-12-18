@@ -181,6 +181,11 @@ test('빈 양식 제출: 칸 아래 오류 + 첫 오류 칸 포커스, 전송 �
   // 칸을 고치면 그 칸 오류가 사라진다
   await page.selectOption('[data-booking-form] [name="center_id"]', 'cheongna');
   assert.equal(await page.locator('[data-error-for="center_id"]').isHidden(), true);
+  // 화면 읽기도: 고친 칸 설명에 지난 오류가 남지 않는다(숨긴 오류 상자의 글자도 aria-describedby 로 읽힘 — PR #258 채점 고칠 것 1)
+  assert.match(await axDescription(page, '[data-booking-form] [name="student_name"]'), /학생 이름을 입력해 주세요/, '고치기 전 칸 설명에 오류');
+  await page.fill('[data-booking-form] [name="student_name"]', '홍길동');
+  assert.equal(await page.locator('[data-error-for="student_name"]').isHidden(), true);
+  assert.doesNotMatch(await axDescription(page, '[data-booking-form] [name="student_name"]'), /입력해 주세요/, '고친 칸 설명에 지난 오류가 남지 않음');
   await page.context().close();
 });
 
@@ -1014,6 +1019,22 @@ async function dayErrorOnce(page: Page, form: string, text: string, label: strin
   const seen = await page.locator(form).evaluate((el) => (el as HTMLElement).innerText);
   assert.equal(seen.split(text).length - 1, 1, `${label}: 안내 "${text}" 가 화면에 한 번만`);
   assert.ok(((await page.locator(`${form} [data-day-hint]`).textContent()) ?? '').startsWith(text), `${label}: 날짜 칸 아래 안내`);
+  // 화면 읽기도 한 번만: 날짜 칸 설명(aria-describedby = 안내 줄 + 오류 상자)은 숨긴 오류 상자의 글자도 읽으므로, 상자를 숨길 때 글자도 비워야 한다(PR #258 채점 고칠 것 1)
+  const desc = await axDescription(page, `${form} [name="preferred_date"]`);
+  assert.equal(desc.split(text).length - 1, 1, `${label}: 날짜 칸 설명(화면 읽기)에 안내 한 번만 — "${desc}"`);
+}
+
+/** Chrome 접근성 트리가 계산한 칸 설명(accessible description) — 화면 읽기 프로그램이 칸에 들어갈 때 읽는 글 */
+async function axDescription(page: Page, selector: string): Promise<string> {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const { root } = await cdp.send('DOM.getDocument', { depth: 0 });
+    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+    const { nodes } = await cdp.send('Accessibility.getPartialAXTree', { nodeId, fetchRelatives: false });
+    return String(nodes[0]?.description?.value ?? '');
+  } finally {
+    await cdp.detach();
+  }
 }
 
 /** 오늘(로컬)에서 days 일 뒤부터 처음 오는 그 요일(0=일 … 6=토) */

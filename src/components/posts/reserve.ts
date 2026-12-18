@@ -123,9 +123,15 @@ function control(form: HTMLFormElement, name: string): Control | null {
 
 const value = (form: HTMLFormElement, name: string) => control(form, name)?.value ?? '';
 
+/** 오류 상자를 숨기고 글자도 비운다 — 칸의 aria-describedby 가 가리키는 상자는 hidden 이어도 글자가 칸 설명에 들어가, 고친 칸에서 지난 오류를 화면 읽기가 계속 읽는다(예약 화면 forms/internal/form-client clearError 와 같게, PR #258 채점 고칠 것 1) */
+function hideError(box: HTMLElement): void {
+  box.hidden = true;
+  box.querySelector('[data-error-text]')?.replaceChildren();
+}
+
 function showErrors(form: HTMLFormElement, errors: FieldErrors): boolean {
   for (const box of form.querySelectorAll<HTMLElement>('[data-error-for]')) {
-    box.hidden = true;
+    hideError(box);
     control(form, box.dataset.errorFor ?? '')?.removeAttribute('aria-invalid');
   }
   const names = Object.keys(errors);
@@ -325,7 +331,7 @@ export async function renderReserve(host: HTMLElement, path: string, doc: Docume
     const t = e.target;
     if (!isControl(t) || !t.name) return;
     const box = form.querySelector<HTMLElement>(`[data-error-for="${t.name}"]`);
-    if (box) box.hidden = true;
+    if (box) hideError(box);
     t.removeAttribute('aria-invalid');
   };
   form.addEventListener('input', clear);
