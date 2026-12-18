@@ -117,7 +117,11 @@ const CSV_LIMIT = 5000;
 export function dropParams(names: readonly string[]): void {
   const url = new URL(location.href);
   let changed = false;
-  for (const n of names) if (url.searchParams.has(n)) (url.searchParams.delete(n), (changed = true));
+  for (const n of names) {
+    if (!url.searchParams.has(n)) continue;
+    url.searchParams.delete(n);
+    changed = true;
+  }
   if (changed) history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
 }
 
@@ -449,8 +453,8 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
       more.hidden = true;
       const filtered = status !== '' || Object.values(filterValues).some(Boolean) || !!find?.active();
       const empty = emptyText(showHidden ? `숨긴 ${config.noun}` : config.noun, filtered);
-      // 빈 목록 글은 건수 줄(role=status)에도 화면 읽기용으로 — "찾는 중…" 뒤 결과가 읽히게(PR #253 채점 권고 #3). 눈에는 목록 자리 글 하나
-      count.replaceChildren(h('span', { class: 'sr-only' }, empty));
+      // 빈 목록이면 건수 줄(role=status)은 눈에는 비우고(admin-same "빈 목록 건수 줄") 화면 읽기용 짧은 글만 — "찾는 중…" 뒤 결과가 읽히게(PR #253 채점 권고 #3)
+      count.replaceChildren(h('span', { class: 'sr-only', 'data-empty-status': '' }, `${filtered ? '맞는 ' : ''}${showHidden ? `숨긴 ${config.noun}` : config.noun} 없음`));
       list.append(h('li', {}, notice(empty)));
       return;
     }
@@ -479,7 +483,8 @@ export function mountSubmissions(body: HTMLElement, ctx: AdminContext, config: S
           class: `adm-card adm-card--button${row.status === 'new' ? ' adm-card--new' : ''}`,
           'aria-haspopup': 'dialog',
           'data-row-id': row.id,
-          onclick: () => void openDetail(row),
+          // 상세를 한 번 다 읽은 줄은 목록 안 줄이 바뀌어 있다 — id 로 지금 줄을 찾는다
+          onclick: () => void openDetail(rows.find((r) => r.id === row.id) ?? row),
         },
         // 꼬리표 줄을 제목 위에(총괄 결정 D1 — 모든 목록 카드 같은 차례)
         h(
