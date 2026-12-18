@@ -763,12 +763,26 @@ async function updateAdmin(deps: Deps, callerId: string, body: Record<string, un
     deps.setCenters!(target.id, centers).catch(() => ({ code: 'throw' }));
 
   if (ready && nextRole === 'manager' && !roleChanges && extrasChange) {
-    // 센터 관리자 그대로: 맡은 센터 전체를 한 거래로 먼저 맞추고(빼는 센터가 실패로 남지 않게), 이름 · 대표 센터는 그다음
-    const failed = await setCenters([primary as string, ...wantExtra]);
+    // 센터 관리자 그대로: 맡은 센터 전체를 한 거래로 먼저 맞춘다(빼는 센터가 실패로 남지 않게).
+    // 맞추기 함수(admin_centers_set)는 대표 센터를 스스로 정한다 — 지금 대표 센터가 목록에 있으면 그대로, 없으면 센터 차례 첫 센터.
+    // 고른 대표 센터가 그와 다르면 대표 센터만 고친 뒤 한 번 더 맞춘다(그래야 그 센터가 더 맡은 센터 줄에서 빠지고 DB 가 고른 센터가 더 맡은 센터로 남는다).
+    // admins.center_id 를 맞추기 뒤에 그냥 덮어쓰면 센터 1곳이 사라지고 대표 센터와 같은 줄이 남는다(PR #257 채점 막음 1).
+    const set = [primary as string, ...wantExtra];
+    const failed = await setCenters(set);
     if (failed) dbFail(deps, 'centers_set', failed);
-    if (Object.keys(patch).length) {
-      const error = await deps.updateAdmin(target.id, patch);
+    const { center_id: wantPrimary, ...rest } = patch;
+    const primaryMoves = wantPrimary !== undefined && wantPrimary !== null;
+    const update = primaryMoves ? { ...rest, center_id: wantPrimary } : rest;
+    if (Object.keys(update).length) {
+      const error = await deps.updateAdmin(target.id, update);
       if (error) dbFail(deps, 'admin_update', error);
+    }
+    if (primaryMoves) {
+      const again = await setCenters(set);
+      if (again) {
+        deps.log?.(`centers_set:${again.code ?? 'unknown'}`);
+        throw new HttpError(500, TEXT.centersFailed);
+      }
     }
   } else {
     const error = Object.keys(patch).length ? await deps.updateAdmin(target.id, patch) : null;

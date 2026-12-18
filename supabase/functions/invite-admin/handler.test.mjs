@@ -1043,9 +1043,9 @@ test('여러 센터 · 권한 저장: 센터 관리자 그대로면 맞추기 �
   assert.equal(r.status, 200);
   assert.equal(admin(w, ID.songdo).center_id, 'cheongna');
   assert.deepEqual(extraOf(w, ID.songdo), ['gimpo']);
-  // 맞추기를 먼저 부르고(한 거래) 대표 센터 고치기는 그다음
-  const order = w.calls.filter((c) => c[0] === 'setCenters' || c[0] === 'updateAdmin').slice(-2).map((c) => c[0]);
-  assert.deepEqual(order, ['setCenters', 'updateAdmin']);
+  // 맞추기를 먼저 부르고(한 거래 — 빼는 센터부터), 대표 센터를 고친 뒤 한 번 더 맞춘다(대표 센터와 같은 줄이 남지 않게)
+  const order = w.calls.filter((c) => c[0] === 'setCenters' || c[0] === 'updateAdmin').slice(-3).map((c) => c[0]);
+  assert.deepEqual(order, ['setCenters', 'updateAdmin', 'setCenters']);
   // 다시 1곳으로: 더 맡은 센터 줄이 비어 지금과 같은 한 센터 관리자
   r = await w.call({ action: 'update', user_id: ID.songdo, center_ids: ['gimpo'] });
   assert.equal(r.status, 200);
@@ -1131,4 +1131,35 @@ test('여러 센터 · 승인: 대기 요청을 여러 센터로 승인, 맞추�
   r = await w3.as(ID.pre).call({ action: 'claim' });
   assert.deepEqual([r.body.status, r.body.admin.center_ids], ['approved', ['gimpo']]);
   assert.ok(w3.logs.includes('centers_set:XX000'));
+});
+
+test('여러 센터 · 권한 저장: 고른 대표 센터가 맞추기 함수가 고르는 센터(센터 차례 첫 곳)와 달라도 센터가 사라지지 않고 대표 센터와 같은 줄이 남지 않는다(PR #257 채점 막음 1)', async () => {
+  const check = (w, primary, extra) => {
+    const a = admin(w, ID.songdo);
+    assert.equal(a.center_id, primary, '대표 센터');
+    assert.deepEqual(extraOf(w, ID.songdo), extra, '더 맡은 센터');
+    assert.ok(!extraOf(w, ID.songdo).includes(a.center_id), '대표 센터와 같은 더 맡은 센터 줄');
+  };
+  // ① 대표 센터를 따로 보내지 않음: 목록 첫 센터(배곧)가 대표, 청라는 더 맡은 센터
+  let w = world({ mc: true });
+  let r = await w.call({ action: 'update', user_id: ID.songdo, center_ids: ['baegot', 'cheongna'] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  check(w, 'baegot', ['cheongna']);
+  // ② 대표 센터를 따로 보냄(목록 차례와 다름)
+  w = world({ mc: true });
+  r = await w.call({ action: 'update', user_id: ID.songdo, center_id: 'baegot', center_ids: ['cheongna', 'baegot'] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  check(w, 'baegot', ['cheongna']);
+  // ③ 지금 대표 센터(송도)가 목록에 남는데 다른 대표를 고름
+  w = world({ mc: true });
+  r = await w.call({ action: 'update', user_id: ID.songdo, center_id: 'gimpo', center_ids: ['songdo', 'gimpo'] });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  check(w, 'gimpo', ['songdo']);
+  // ④ 두 번째 맞추기가 실패하면 500(다시 저장하라는 글) — 조용히 200 이 아님
+  w = world({ mc: true });
+  const set = w.deps.setCenters;
+  let n = 0;
+  w.deps.setCenters = async (id, c) => (++n === 2 ? { code: 'XX000' } : set(id, c));
+  r = await w.call({ action: 'update', user_id: ID.songdo, center_ids: ['baegot', 'cheongna'] });
+  assert.deepEqual([r.status, errorOf(r)], [500, TEXT.centersFailed]);
 });
