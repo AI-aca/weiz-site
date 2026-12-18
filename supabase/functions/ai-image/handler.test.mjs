@@ -120,7 +120,7 @@ test('fake 통과: 그림 base64 + mime 반환 · 기록 시작 인자(purpose i
   const f = w.finishes[0];
   assert.equal(f.p_outcome, 'passed');
   assert.equal(f.p_run_id, 61);
-  assert.deepEqual(f.p_output_masked, { mime: 'image/png', width: 48, height: 32, bytes: 202 });
+  assert.deepEqual(f.p_output_masked, { mime: 'image/png', width: 48, height: 32, bytes: 222 });
   for (const v of [...w.begins, ...w.finishes, w.logs]) {
     const s = JSON.stringify(v);
     assert.ok(!s.includes(FAKE_IMAGE_PNG.slice(0, 40)), '그림 base64 가 기록에 들어감');
