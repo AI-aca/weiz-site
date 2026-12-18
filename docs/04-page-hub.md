@@ -84,7 +84,8 @@
   - `/results/` 긴 구분 접기(Item 131, 2026-12-19 — 배포 360 에서 26,594px, 영재교육원만 약 13,000px): 줄이 30개 넘는 구분은 앞 10줄(휴대폰 두 단이 비지 않게 짝수로 올림)만 보이고 구분 끝 `[{구분} {n}명 모두 보기]`(경시대회는 건)로 편다. 펼치면 같은 단추가 `[{구분} 접기]`, 접으면 단추가 화면의 같은 자리에 남는다. 틀(인쇄물형 res-r1 · 다섯 구분 · 순서 · 띠 숫자)은 그대로다.
     - 모든 줄은 HTML 에 있다 — 스크립트 꺼짐 · 검색 로봇은 모두 펼친 꼴(띠 숫자와 명단이 늘 같다). 접기는 페이지 인라인 스크립트의 `html[data-res-fold]` 가 있을 때만(첫 그리기 전).
     - 찾기(Ctrl+F) · 글자 조각 주소: 접힌 칸은 `hidden="until-found"` 라 찾으면 그 구분이 펴진다(Chrome · Edge · Firefox. 모르는 브라우저는 펼친 뒤 찾기). 인쇄 · PDF 저장은 모두 펼친 꼴, 단추는 찍지 않는다.
-    - 펼친 구분은 `history.state` 에 적어 두어 뒤로 가기 · 다시 불러오기에서 펼친 채(스크롤 자리 맞음). 단추는 `aria-expanded` · `aria-controls`, 높이 `--btn-h`(52px).
+    - 펼친 구분은 `history.state` 에 적어 두어 뒤로 · 앞으로 가기 · 새로고침에서 펼친 채. 스크롤 자리: 브라우저가 되돌리면 아직 접힌 짧은 페이지라 깊은 자리가 잘렸다(채점 #270) — 이 페이지는 `history.scrollRestoration = 'manual'` 로 두고 스크롤이 멈출 때 · 떠날 때 · 바로가기 누르기 직전에 보던 목록 요소와 그 화면 위치를 그 기록에 적어, 펼침을 되살린 뒤 `results-fold.ts` `keepScroll` 이 같은 화면 위치에 놓는다(같은 페이지 안 바로가기 뒤 뒤로 가기도). bfcache 복원은 화면이 그대로라 손대지 않는다. Chromium · Firefox · WebKit 시험(CI 는 Chromium).
+    - 잘린 자리: 접힌 동안 보이는 줄 아래 `…`(그 학년도 · 학교에 이름이 더 있음), 단추는 `aria-expanded` · `aria-controls`, 높이 `--btn-h`(52px). 그리기 전 높이는 펼친 꼴(`--res-h`)과 접힌 꼴(`--res-h-fold`)을 둘 다 적고 CSS 가 고른다(스크립트 꺼짐은 펼친 높이).
     - 코드: `src/components/hub/results-view.ts`(`FOLD_MIN` · `FOLD_PEEK`, 나머지 칸 `.res-more`) · `results-fold.ts` · `ResultsPage.astro`. 시험: `tests/results-fold.test.ts`(HTML), `tests/hub.e2e.mjs` "긴 구분 접기"(배포 짜임의 가짜 줄 약 1,000개 — `verify/fake-data.mjs` `bulkResultEntries`, `FAKE_RESULTS_BULK=1` 빌드로 속도 측정).
 - 데이터: 합계 보기 `result_entry_totals`(scope `all`), `src/lib/results.ts` 의 `readResultTotals`. 빌드 때 그리고, 화면 가까이 오면 다시 읽어 칸 구성이나 숫자가 바뀌었을 때만 칸을 다시 그린다(같으면 그대로 — 숫자 세는 움직임이 끊기지 않게).
 
