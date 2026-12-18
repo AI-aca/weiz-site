@@ -167,9 +167,10 @@ export const EDGE_RATIO = 0.08;
 
 /**
  * 네이비 범위(wij-prep.md 2-2 1단계 — 시안 V2 정물 배경 #0E2240~#234680 근처, 남색을 조금 뺀 새 지시 톤 #1E3D6E~#2E5594 도 들어감 — PR #263):
- * R ≤ 65, G ≤ 95, B ≤ 150, B > R + 15, B > G(짙은 녹색 [0, 95, 16] 거절), 밝기(상대 휘도) ≤ 0.35.
+ * R ≤ 65, G ≤ 110, B ≤ 175, B > R + 15, B > G(짙은 녹색 [0, 95, 16] 거절), 밝기(상대 휘도) ≤ 0.35.
+ * G · B 상한은 새 지시 윗값 #2E5594(B 148)에 조명으로 가장자리가 15% 밝아진 값(약 #3562AA)까지 받게 여유를 두었다(전에는 G 95 · B 150 — PR #265 채점 권고 1).
  */
-export const NAVY_RANGE = { maxR: 65, maxG: 95, maxB: 150, minBlueOverRed: 15, maxLuma: 0.35 } as const;
+export const NAVY_RANGE = { maxR: 65, maxG: 110, maxB: 175, minBlueOverRed: 15, maxLuma: 0.35 } as const;
 
 export interface PixelData {
   data: ArrayLike<number>;

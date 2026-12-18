@@ -232,6 +232,11 @@ export function photoReview(
   big.addEventListener('close', () => returnTo?.focus({ preventScroll: true }));
   const open = (r: Row, button: HTMLElement) => {
     opened.add(r.key);
+    // 열어 볼 "가리기 안 거침" 사진이 더 없으면 확인 칸 아래 안내를 지운다(남은 사진이 있으면 그 사진 이름으로, PR #265 채점 권고 2)
+    if (seenHint?.textContent) {
+      const left = rows.find((x) => x.state === 'missing' && !opened.has(x.key));
+      seenHint.textContent = left ? PHOTO_REVIEW_TEXT.missingUnopened(left.label) : '';
+    }
     button.dataset.photoOpened = '';
     returnTo = button;
     bigTitle.textContent = r.label;

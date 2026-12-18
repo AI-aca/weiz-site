@@ -1,6 +1,6 @@
 /**
  * 가짜 응답 묶음(AI_IMAGE_MODE=fake, 단위 · 화면 시험). 제미나이를 부르지 않고 generateContent 와 같은 모양으로 답한다.
- * 그림 모델 주소(MODEL)에는 48×32 정물 PNG(네이비 #152E58 바탕 + 황동 원 · 흰 종이), 검사 모델 주소(CHECK_MODEL)에는 검사 JSON.
+ * 그림 모델 주소(MODEL)에는 48×32 정물 PNG(네이비 #244478 바탕 + 황동 원 · 흰 종이 — 사이트 남색을 조금 뺀 톤, 다듬기 9차), 검사 모델 주소(CHECK_MODEL)에는 검사 JSON.
  * 가짜 모드도 요청 만들기 · 응답 해석 · 그림 머리 검사 · 기록 길이 실제와 같게 돈다.
  *
  * 요청 힌트(theme_hint — 보통 글 제목)에 아래 표시가 있으면 그 경우를 흉내 낸다
@@ -18,9 +18,9 @@ import type { FetchLike } from './gemini.ts';
 export const FAKE_MARKS = ['글자', '사람', '로고', '색틀림', '한도', '고장'] as const;
 export type FakeCase = (typeof FAKE_MARKS)[number] | 'pass';
 
-/** 48×32 정물 PNG(네이비 #152E58 바탕 · 황동 원 · 흰 종이 사다리꼴 · 받침 그림자), 202바이트 */
+/** 48×32 정물 PNG(네이비 #244478 바탕 · 황동 원 · 흰 종이 사다리꼴 · 받침 #2E5594), 222바이트 — 옛 #152E58 · #2A4A80 판을 새 톤으로 바꿈(다듬기 9차) */
 export const FAKE_IMAGE_PNG =
-  'iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAIAAADbtmxLAAAAkUlEQVR42u3WsQnAIBCFYZfIEikySArrjJNZ3MZV7AQHSBEQiRf1wEskefCXV3woHKemZRsqBRBAAAEEUC+QNXoIkDU67zUQqSmYgneCoILmziQIqmpI01ig4N3ZD0CNmtQUNVyT1AsBxPkvlklkDz0EatzUpKbdVAHN636J1ORj5XqCUhnX0QGEAw0ggL4HOgDZD8GhIc4LSwAAAABJRU5ErkJggg==';
+  'iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAIAAADbtmxLAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAkElEQVRYw+3WwQmAMAyF4Q7j2Sk8e3MXB3ECt3EVb4IDWChIsTFtoNGgD/5jDh8thLimG03lAAIIIIAAqgVa5t4EyDvSXgORGsa0b6siiNHcmRRBWQ1psgXymtAPQIWa2HRqpCatFwJI8l8ik8oeeghUuKlJTbkpA2qH6RKpScf4aoJimdRRAYQDDSCAvgc6AO0wJEcvJfUGAAAAAElFTkSuQmCC';
 /** 같은 정물, 밝은 회색(#D8D8D8) 바탕 — 네이비가 아닌 그림 */
 export const FAKE_IMAGE_LIGHT_PNG =
   'iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAIAAADbtmxLAAAAjUlEQVR42u3WwQnAIAwFUOfpKD04U2dxGzfoDN4EB+ihUETTaMC00v7wjzk8Eggx+2RlAAIIIIAAGgXyzk4B8s7WeQ1EahhTikERxGjuTIqgpoY0zQVKMZz5AahTk5sujdSkNSGAJPsSmVTu0EOgzktNavpNDdCybkVITd3GZyQol0kdA0B40AAC6HugA6aUdnmUEFA6AAAAAElFTkSuQmCC';
