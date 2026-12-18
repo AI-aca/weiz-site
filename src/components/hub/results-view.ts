@@ -176,10 +176,11 @@ function category(c: CategoryGroup): string {
   const body = `<div class="res-cat__body">${schools}${rest ? more('div', rest) : ''}</div>`;
   // 펴기 단추: 스크립트가 켜졌을 때만 보인다(ResultsPage.astro). 글자는 results-fold.ts 가 펼침 · 접힘에 맞게 바꾼다.
   const button = moreIds.length
-    ? `<div class="res-fold"><button type="button" class="res-fold__btn" aria-expanded="false" aria-controls="${moreIds.join(' ')}" data-res-fold data-label="${esc(c.label)}" data-total="${c.count}${c.unit}">${esc(foldLabel(c.label, `${c.count}${c.unit}`, false))}</button></div>`
+    ? `<div class="res-fold"><p class="res-fold__cut" aria-hidden="true">…</p><button type="button" class="res-fold__btn" aria-expanded="false" aria-controls="${moreIds.join(' ')}" data-res-fold data-label="${esc(c.label)}" data-total="${c.count}${c.unit}">${esc(foldLabel(c.label, `${c.count}${c.unit}`, false))}</button></div>`
     : '';
-  const height = moreIds.length ? foldedHeight(c) : categoryHeight(c);
-  return `<section class="res-cat" id="res-${c.code}" style="contain-intrinsic-size: auto ${height}px" aria-labelledby="res-h-${c.code}"${moreIds.length ? ' data-res-folds' : ''}><h2 class="res-band" id="res-h-${c.code}"><span>${esc(c.label)}</span><span class="res-band__n"><b>${c.count}</b>${c.unit}</span></h2>${body}${button}</section>`;
+  // 그리기 전 자리 높이: 펼친 꼴(스크립트 꺼짐 · 펼침)과 접힌 꼴을 둘 다 적고 CSS 가 고른다(ResultsPage.astro .res-cat — 채점 #270 권고 2)
+  const sizes = moreIds.length ? `--res-h: ${categoryHeight(c)}px; --res-h-fold: ${foldedHeight(c)}px` : `--res-h: ${categoryHeight(c)}px`;
+  return `<section class="res-cat" id="res-${c.code}" style="${sizes}" aria-labelledby="res-h-${c.code}"${moreIds.length ? ' data-res-folds' : ''}><h2 class="res-band" id="res-h-${c.code}"><span>${esc(c.label)}</span><span class="res-band__n"><b>${c.count}</b>${c.unit}</span></h2>${body}${button}</section>`;
 }
 
 /** 펴기 단추 글자: 접힘 "영재교육원 610명 모두 보기" · 펼침 "영재교육원 접기" */

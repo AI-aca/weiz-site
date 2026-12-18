@@ -13,7 +13,7 @@ import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
+import { chromium, firefox, webkit } from 'playwright';
 import { AxeBuilder } from '@axe-core/playwright';
 import { answer } from '../../../../verify/fake-postgrest.mjs';
 import { EV_OPEN, FAKE_RESULT_ENTRIES, FAKE_RESULT_SETTINGS_ON, FAKE_TABLES, bulkResultEntries, withoutResultTables } from '../../../../verify/fake-data.mjs';
@@ -1046,9 +1046,11 @@ async function bulkHtml() {
   });
   return bulkHtmlCache;
 }
-async function openBulk(pathname, width, { js = true, height = 800 } = {}) {
+async function openBulk(pathname, width, { js = true, height = 800, engine = browser } = {}) {
   const html = await bulkHtml();
-  const context = await browser.newContext({ viewport: { width, height }, isMobile: width < 1024, hasTouch: width < 1024, locale: 'ko-KR', javaScriptEnabled: js });
+  // Firefox 는 isMobile 을 모른다
+  const mobile = engine.browserType().name() === 'firefox' ? {} : { isMobile: width < 1024, hasTouch: width < 1024 };
+  const context = await engine.newContext({ viewport: { width, height }, ...mobile, locale: 'ko-KR', javaScriptEnabled: js });
   await context.route(/\/results\/(\?[^#]*)?$/, (route) => (route.request().resourceType() === 'document' ? route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html }) : route.continue()));
   const reads = [];
   await context.route('**/rest/v1/**', (route) => {
@@ -1212,4 +1214,68 @@ test('합격 실적 긴 구분 접기: 구분 바로가기 · 찾기(접힌 칸 
   assert.equal(await c.page.locator('#res-gifted_center button[data-res-fold]').getAttribute('aria-expanded'), 'true');
   assert.deepEqual(c.errors, []);
   await c.context.close();
+});
+
+test('합격 실적 긴 구분 접기: 펼친 목록 깊은 곳에서 떠났다가 뒤로 · 앞으로 가기 · 새로고침하면 보던 줄이 같은 화면 자리(채점 #270 막는 문제 1 — 전에는 접힌 높이로 잘려 약 2,400px 위) · Chromium · Firefox · WebKit', async () => {
+  // CI 는 Chromium 만 설치한다 — 다른 엔진은 이 PC 처럼 깔려 있을 때만 잰다
+  const engines = [['chromium', browser]];
+  for (const [name, type] of [['firefox', firefox], ['webkit', webkit]]) {
+    const b = await type.launch().catch(() => null);
+    if (b) engines.push([name, b]);
+    else console.log(`  ${name}: 설치되지 않아 건너뜀`);
+  }
+  try {
+    for (const [name, engine] of engines) {
+      const { page, context, errors } = await openBulk('/', 360, { height: 640, engine });
+      await page.goto(`${BASE}/results/`);
+      await page.waitForLoadState('load');
+      await page.locator('#res-gifted_center button[data-res-fold]').click();
+      const row = page.locator('#res-gifted_center .res-row').nth(200);
+      const top = async () => Math.round(await row.evaluate((el) => el.getBoundingClientRect().top));
+      const place = async () => {
+        await row.evaluate((el) => window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 300, behavior: 'instant' }));
+        await page.waitForTimeout(600); // 스크롤이 멈추면 자리를 적는다(300ms)
+        assert.ok(Math.abs((await top()) - 300) <= 2);
+      };
+      const back = async (label) => {
+        await page.waitForLoadState('load');
+        await page.waitForTimeout(600);
+        assert.equal(await page.locator('#res-gifted_center button[data-res-fold]').getAttribute('aria-expanded'), 'true', `${name} ${label}: 펼친 채`);
+        const t = await top();
+        assert.ok(Math.abs(t - 300) <= 4, `${name} ${label}: 보던 줄(영재교육원 201번째)이 화면 위 ${t}px — 300px 이어야 함(y=${await page.evaluate(() => Math.round(scrollY))})`);
+      };
+      await place();
+      await page.reload();
+      await back('새로고침');
+      await place();
+      await page.evaluate(() => (location.href = '/events/'));
+      await page.waitForURL('**/events/');
+      await page.goBack();
+      await back('뒤로 가기');
+      await place();
+      await page.goBack(); // 통합 메인으로
+      await page.waitForURL(`${BASE}/`);
+      await page.goForward();
+      await back('앞으로 가기');
+      // 같은 페이지 안: 바로가기(#res-contest) 뒤 뒤로 가기는 바로가기 누르기 전 자리
+      await place();
+      await page.evaluate(() => document.querySelector('.res-jump a[href="#res-contest"]')?.click());
+      await page.waitForFunction(() => location.hash === '#res-contest');
+      await page.waitForTimeout(400);
+      await page.goBack();
+      await page.waitForFunction(() => location.hash === '');
+      await back('바로가기 뒤 뒤로 가기');
+      // bfcache 로 돌아온 것과 같은 길(pagehide → pageshow persisted): 화면을 다시 그리지 않으므로 자리 · 펼침을 건드리지 않는다
+      await page.evaluate(() => {
+        window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+        window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      });
+      await back('bfcache 복원 흉내');
+      // Firefox · WebKit 은 늦게 불러오는 모듈(바로가기 칩 · 하단 바)을 받는 중에 화면을 떠나면 그 불러오기를 오류로 남긴다 — 떠나는 시험 탓이라 뺀다
+      assert.deepEqual(errors.filter((e) => name === 'chromium' || !/error loading dynamically imported module|Importing a module script failed/.test(e)), [], name);
+      await context.close();
+    }
+  } finally {
+    for (const [name, b] of engines) if (name !== 'chromium') await b.close();
+  }
 });
