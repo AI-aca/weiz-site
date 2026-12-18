@@ -246,6 +246,11 @@ export interface PhotoGateInput {
   category?: unknown;
   /** W-HUB 그림 판정에 쓰는 사진 목록(DB 에 저장돼 있던 것). 주면 images 대신 이것으로 본다 — 화면의 지금 목록(기기 보관본 포함)에 새로 들어온 주소는 W-HUB 그림이 아니다 */
   whub_images?: unknown;
+  /**
+   * 이미 공개된 글의 사진(공개 글 수정 요청을 반영할 때만 — 묶음 ER). 가림 기록이 없어도 막지 않는다(DB post_edit_guard 와 같게 — 옛 사진은 그대로).
+   * images: 공개 글 사진 칸 주소, body: 공개 글 본문 그림 줄 주소, cover: 공개 글 대표 이미지. 총괄은 사진 확인 칸에서 그대로 보고 확인한다.
+   */
+  kept?: { images: string[]; body: string[]; cover: string | null };
 }
 
 export type PhotoGateResult =
@@ -275,15 +280,17 @@ export function photoGate(post: PhotoGateInput): PhotoGateResult {
   const urls = toImages(post.images).map((i) => i.url);
   const td = post.template_data && typeof post.template_data === 'object' && !Array.isArray(post.template_data) ? (post.template_data as Record<string, unknown>) : {};
   const done = new Set([...readPhotoChecks(td.photo_checks).map((c) => c.url), ...urls.filter((u) => whubImage({ ...post, images: post.whub_images ?? post.images }, u))]);
+  for (const u of post.kept?.images ?? []) done.add(u);
+  const keptBody = new Set(post.kept?.body ?? []);
   const unchecked = urls.flatMap((u, i) => (done.has(u) ? [] : [i + 1]));
   if (unchecked.length) {
     const refs = `[이미지 ${unchecked[0]}]${unchecked.length > 1 ? ` 외 ${unchecked.length - 1}장` : ''}`;
     return { ok: false, code: 'unchecked', index: unchecked[0], unchecked, message: PHOTO_GATE_TEXT.unchecked(refs) };
   }
-  const badLine = bodyImageLines(post.body).find((b) => !(done.has(b.url) && urls.includes(b.url)));
+  const badLine = bodyImageLines(post.body).find((b) => !keptBody.has(b.url) && !(done.has(b.url) && urls.includes(b.url)));
   if (badLine) return { ok: false, code: 'body', index: null, unchecked, bodyLine: badLine, message: PHOTO_GATE_TEXT.body(badLine.line) };
   const cover = typeof post.cover_url === 'string' && post.cover_url ? post.cover_url : null;
-  if (cover && !(done.has(cover) && urls.includes(cover))) return { ok: false, code: 'cover', index: null, unchecked, message: PHOTO_GATE_TEXT.cover };
+  if (cover && cover !== post.kept?.cover && !(done.has(cover) && urls.includes(cover))) return { ok: false, code: 'cover', index: null, unchecked, message: PHOTO_GATE_TEXT.cover };
   const min = templateMinPhotos(post.template);
   if (urls.length < min) return { ok: false, code: 'few', index: null, unchecked, message: PHOTO_GATE_TEXT.few(min, urls.length) };
   const max = templateMaxPhotos(post.template);
