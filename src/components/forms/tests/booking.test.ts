@@ -26,6 +26,7 @@ import {
   LAST_SUBMIT_KEY,
   type InquiryInput,
 } from '../../../lib/booking.ts';
+import * as booking from '../../../lib/booking.ts';
 
 const CENTERS = ['songdo', 'cheongna', 'baegot', 'gimpo', 'sanbon'];
 const TODAY = '2026-11-29';
@@ -55,6 +56,10 @@ test('연락처: 하이픈 제거 후 01X 형식만 통과', () => {
   assert.ok(!isValidPhone('0212345678'));
   assert.ok(!isValidPhone('01212345678'));
   assert.ok(!isValidPhone('010123456789'));
+});
+
+test('일요일 고정 규칙(isSunday — 모든 센터에 "일요일은 상담 불가") 없음: 쉬는 요일은 센터 정보에서 읽는다(lib/booking-more.ts, Item 166)', () => {
+  assert.equal('isSunday' in booking, false);
 });
 
 test('예약 검증: 올바른 입력은 오류 없음', () => {
