@@ -1,6 +1,7 @@
 /**
  * npm run check:rules — scripts/check/rules.mjs 의 규칙을 src·public 과 빌드 결과(dist)에 적용한다.
  * dist 가 없으면 빌드 결과 검사는 건너뛰고 그 사실을 출력한다(CI 는 build 뒤에 실행).
+ * dist 가 있으면 감춘 센터(센터 페이지가 없는 센터)의 이름 · 주소 · 전화 · id 가 방문자 HTML · JS · 자료 파일에 없는지(scripts/check/hidden-centers.mjs)도 본다.
  * dist 가 있으면 방문자 페이지가 받는 HTML · JS 에 합격 실적 실명 칸 · 실명 함수 이름이 없는지(scripts/check/private-names.mjs)와 성능 예산(scripts/check/budget.mjs: 첫 화면 JS·preload 글꼴·첫 화면 이미지·렌더를 막는 CSS·첫 화면 제목 글자의 preload 조각 포함·첫 화면 뒤 칸 그리기 미룸)도 검사한다.
  * dist 와 상관없이 서버 함수용 복사본(supabase/functions/_shared)이 원본(src/lib)과 같은지도 본다(scripts/check/shared-copy.mjs).
  * ci-local 단계가 모두 GitHub 검사(ci.yml)에 있거나 빠진 까닭이 적혀 있는지도 본다(scripts/check/ci-parity.mjs).
@@ -15,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { isJosaParenTarget, rules } from './rules.mjs';
 import { BUDGET, BUDGET_WARN_RATIO, budgetWarnings, checkBudget } from './budget.mjs';
 import { checkPrivateNames } from './private-names.mjs';
+import { checkHiddenCenters } from './hidden-centers.mjs';
 import { checkSharedCopies, SHARED_COPY_FILES } from './shared-copy.mjs';
 import { checkEncoding, ENCODING_ROOTS, isEncodingTarget } from './encoding.mjs';
 import { isRemovedFeaturesTarget } from './removed-features.mjs';
@@ -120,6 +122,12 @@ if (hasDist) {
     count += 1;
     console.error(`dist${f.file}  [result-private-dist] ${f.message}`);
   }
+  const hid = await checkHiddenCenters(path.join(ROOT, 'dist'));
+  for (const f of hid.findings) {
+    count += 1;
+    console.error(`dist${f.file}  [hidden-center-dist] ${f.message}`);
+  }
+  budgetNote += `, 감춘 센터 검사: ${hid.hidden.length ? hid.hidden.join(' · ') : '없음'}${hid.skipped ? '(센터 페이지 없음 — 건너뜀)' : ''}`;
   budgetNote += `, 실명 길 검사: 방문자 페이지 ${priv.pages}개 · 스크립트 ${priv.scripts}개, 성능 예산:`;
   budgetNote += ` 첫 화면 JS 최대 ${(maxJs / 1024).toFixed(1)}/${BUDGET.firstScreenJsGzip / 1024}KB gzip · preload 글꼴 최대 ${(maxFont / 1024).toFixed(1)}/${BUDGET.preloadFontBytes / 1024}KB · 첫 화면 이미지 최대 ${(maxImage / 1024).toFixed(1)}/${BUDGET.firstScreenImageBytes / 1024}KB · 렌더를 막는 CSS 최대 ${(maxCss / 1024).toFixed(1)}/${BUDGET.renderBlockingCssGzip / 1024}KB gzip`;
 }
